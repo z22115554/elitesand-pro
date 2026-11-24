@@ -548,6 +548,13 @@ function createAppState(io) {
    */
   // styles 僅屬於 setlist 顯示與控制面板；絕不能跟著每次 state:sync
   // 廣播給所有角色。正式 setlist:update 仍保留完整資料供初始載入。
+  // 日文歌標 ja：歌單頁的歌名不做簡轉繁（千本桜 這種全漢字的日文歌名只看假名擋不住）。
+  // 結果由 library-store 依歌詞算一次後記住，不是每次廣播都重算；只加在「是」的歌上，不是就不帶欄位。
+  function withJapanese(item, id) {
+    try { if (libraryStore.isJapaneseEntry?.(id)) item.ja = true; } catch (_) { /* 判斷失敗就照舊轉 */ }
+    return item;
+  }
+
   function setlistPayload({ includeStyles = true } = {}) {
     const pl = Array.isArray(playState.playlist) ? playState.playlist : [];
     const cur = playState.currentTrack;
@@ -582,14 +589,14 @@ function createAppState(io) {
         rest = pl.filter((track) => !isCurrentTrack(track)
           && !playedEntryIds.has(playlistEntryId(track)));
       }
-      upcoming = rest.map((t) => ({ title: t.title || '', artist: t.artist || '' }));
+      upcoming = rest.map((t) => withJapanese({ title: t.title || '', artist: t.artist || '' }, t.id));
     }
     const payload = {
       active: session.active,
       startedAt: session.startedAt,
       source: session.source,
-      songs: [...session.songs],
-      current: cur ? { id: cur.id, title: cur.title || '', artist: cur.artist || '', playing: !!playState.isPlaying } : null,
+      songs: session.songs.map((song) => withJapanese({ ...song }, song.id)),
+      current: cur ? withJapanese({ id: cur.id, title: cur.title || '', artist: cur.artist || '', playing: !!playState.isPlaying }, cur.id) : null,
       upcoming,
       theme: playState.setlistTheme || 'glass',
       layout: playState.setlistLayout || 'classic',

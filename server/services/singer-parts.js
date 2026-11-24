@@ -41,25 +41,42 @@ const SECTION_WORDS = new Set([
   'refrain', 'interlude', 'drop', 'breakdown', 'coda', 'vamp',
 ]);
 
-// 句首前綴：`<標籤><冒號>`，標籤 1~6 個非空白非括號非冒號字元。
+// 句首前綴：`<標籤><冒號>`，標籤 1~6 個非空白非括號非冒號字元；
+// 多人合唱寫成「李秉成+卢昶宇：」「A&B：」時放寬到 13 字，每個名字各自仍要符合單一標籤規則。
 // 分四段擷取，方便同時拿到「要剝掉的完整前綴字串」與「剩餘文字」。
-const PREFIX_RE = /^(\s*)([^\s:：()（）[\]【】]{1,6})(\s*[:：]\s*)([\s\S]*)$/;
+const PREFIX_RE = /^(\s*)([^\s:：()（）[\]【】]{1,13})(\s*[:：]\s*)([\s\S]*)$/;
+const JOINT_SPLIT_RE = /[+＋&＆、]/;
+
+function isSingleTag(tag) {
+  if (!tag || tag.length > 6) return false;
+  // 時間碼、軌號（「00：」「1：」「3a：」）不是聲部；但英文字母開頭的團名可以帶數字（BY2、SHE2）。
+  if (/\d/.test(tag) && !/^[A-Za-z][A-Za-z.'-]*\d+[A-Za-z]*$/.test(tag)) return false;
+  if (SECTION_WORDS.has(tag.toLowerCase())) return false;
+  // 「我說：」「媽媽问：」「他道：」是歌詞裡的對白，不是演唱者：當成聲部的話「我說」會被剝掉，
+  // 歌詞少一截，後面每一行還被掛上同一個假聲部。
+  if (/[說说講讲問问道曰喊叫想]$/.test(tag) && !KNOWN_TAGS.has(tag)) return false;
+  const isCjk = /^[㐀-鿿぀-ヿｦ-ﾟ]+$/.test(tag);
+  const isLatin = /^[A-Za-z][A-Za-z0-9.'-]*$/.test(tag);
+  return isCjk || isLatin;
+}
 
 function parsePrefix(text) {
   const s = String(text == null ? '' : text);
   const m = s.match(PREFIX_RE);
   if (!m) return null;
   const tag = m[2];
-  if (/\d/.test(tag)) return null; // 帶數字（時間碼、軌號）不是聲部
-  const lower = tag.toLowerCase();
-  if (SECTION_WORDS.has(lower)) return null;
-  // 「我說：」「媽媽问：」「他道：」是歌詞裡的對白，不是演唱者：當成聲部的話「我說」會被剝掉，
-  // 歌詞少一截，後面每一行還被掛上同一個假聲部。
-  if (/[說说講讲問问道曰喊叫想]$/.test(tag) && !KNOWN_TAGS.has(tag)) return null;
-  const isCjk = /^[㐀-鿿぀-ヿｦ-ﾟ]+$/.test(tag);
-  const isLatin = /^[A-Za-z][A-Za-z.'-]*$/.test(tag);
-  if (!isCjk && !isLatin) return null;
-  return { tag, prefix: m[1] + m[2] + m[3], rest: m[4].trim() };
+  const result = { tag, prefix: m[1] + m[2] + m[3], rest: m[4].trim() };
+  if (JOINT_SPLIT_RE.test(tag)) {
+    const parts = tag.split(JOINT_SPLIT_RE).map((part) => part.trim());
+    if (parts.length < 2 || !parts.every(isSingleTag)) return null;
+    return { ...result, parts };
+  }
+  return isSingleTag(tag) ? result : null;
+}
+
+// 「合」「合唱」「素人合」「全员合唱」這類：整組一起唱，不是另一位演唱者。
+function isGroupTag(tag) {
+  return KNOWN_TAGS.get(tag) === 'both' || (tag.length <= 6 && /^.+合(唱)?$/.test(tag));
 }
 
 // 丟掉開頭「累積文字 === 前綴」的 word 單位；對不上就回 null（呼叫端改為整行不附 words）。
@@ -95,17 +112,27 @@ function annotateSingerParts(lines, opts = {}) {
   const markers = parsed.filter((x) => x.pfx);
   if (markers.length < minMarkers) return lines;
 
-  const distinct = new Set(markers.map((x) => x.pfx.tag));
+  // 只數「各自獨立的演唱者」：合唱標記（合、素人合）與多人前綴（A+B）不另算一位，
+  // 多人前綴裡的名字照樣算進去。
+  const distinct = new Set();
+  let hasGroup = false;
+  for (const { pfx } of markers) {
+    if (pfx.parts) { hasGroup = true; pfx.parts.forEach((part) => distinct.add(part)); }
+    else if (isGroupTag(pfx.tag)) hasGroup = true;
+    else distinct.add(pfx.tag);
+  }
   if (distinct.size > maxDistinctTags) return lines;
-  const hasStrong = [...distinct].some((t) => STRONG_TAGS.has(t));
+  const hasStrong = hasGroup || [...distinct].some((t) => STRONG_TAGS.has(t));
   // 只有單一種泛用前綴（例如整首都是「他說：」）多半是敘事，不是聲部 → 不啟用。
   if (distinct.size < 2 && !hasStrong) return lines;
 
   const codeByName = new Map();
   const codePool = ['a', 'b', 'c', 'd'];
   let poolIndex = 0;
-  const canonOf = (tag) => {
+  const canonOf = (tag, pfx) => {
+    if (pfx && pfx.parts) return 'both';
     if (KNOWN_TAGS.has(tag)) return KNOWN_TAGS.get(tag);
+    if (isGroupTag(tag)) return 'both';
     const upper = tag.toUpperCase();
     if (KNOWN_TAGS.has(upper)) return KNOWN_TAGS.get(upper);
     if (!codeByName.has(tag)) codeByName.set(tag, codePool[poolIndex++] || 'x');
@@ -117,7 +144,7 @@ function annotateSingerParts(lines, opts = {}) {
   let currentLabel = null;
   for (const { line, pfx } of parsed) {
     if (pfx) {
-      const canon = canonOf(pfx.tag);
+      const canon = canonOf(pfx.tag, pfx);
       current = canon;
       currentLabel = pfx.tag;
       if (pfx.rest === '') continue; // 獨占標記行：設定當前聲部，本行不輸出

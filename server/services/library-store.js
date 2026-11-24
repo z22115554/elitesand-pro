@@ -25,6 +25,7 @@ const { createLogger } = require('../utils/logger');
 const { createJsonStore, atomicWrite } = require('./json-store');
 const log = createLogger('Library');
 const { sanitizeTrack } = require('../utils/track-schema');
+const { isJapaneseSong } = require('../utils/japanese-song');
 
 const { dataDir: DATA_DIR, downloadsDir: DOWNLOADS_DIR } = require('../utils/app-paths');
 const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
@@ -51,6 +52,7 @@ const _dirtyEntryIds = new Set();
 // 歌詞分檔狀態（見檔頭說明）
 const _hydrated = new Set();          // 記憶體歌詞欄位為權威值的 entry id
 const _lyricsCheck = new Set();       // 下次存檔要比對歌詞是否需要寫出的 entry id
+const _japaneseMemo = new Map();      // id → 這首是不是日文歌（歌詞一動就丟掉重算）
 const _lyricsDigest = new Map();      // id → 磁碟上那份歌詞的雜湊（用來判斷「真的有變」）
 const _pendingLyricDeletes = new Set(); // 已從媒體庫移除、等 library.json 落盤後才刪歌詞檔的 id
 // Entries are exposed by getEntry()/peekEntry(), so callers can mutate identity
@@ -183,6 +185,7 @@ function deletePendingLyricFiles() {
 }
 
 function forgetLyricsState(id) {
+  _japaneseMemo.delete(String(id));
   _hydrated.delete(id);
   _lyricsCheck.delete(id);
   _pendingLyricDeletes.add(id);
@@ -426,6 +429,7 @@ function recordPlay(track) {
 // 只改 key/播放次數這類中繼資料時雜湊不變，就不會重寫歌詞檔。
 function markLyricsTouched(id) {
   id = String(id);
+  _japaneseMemo.delete(id);
   if (_pendingLyricDeletes.has(id)) {
     // 同一首在存檔前被移除又重新加入：磁碟上那份是舊 entry 的歌詞，新 entry 的記憶體值
     // 才是權威。用不會跟任何內容相符的雜湊強迫下一次存檔覆寫（或刪掉）舊檔。
@@ -489,6 +493,24 @@ function updateMeta(id, partial) {
   if (touchesLyrics || _hydrated.has(id)) markLyricsTouched(id);
   markDirty(id);
   scheduleSave();
+}
+
+/**
+ * 這首是不是日文歌（看已解析的歌詞，規則見 utils/japanese-song.js）。歌單／面板用來決定歌名要不要簡轉繁。
+ * 第一次問會讀一次歌詞檔，之後記在記憶體，歌詞改動（markLyricsTouched）或移除時才重算。
+ */
+function isJapaneseEntry(id) {
+  if (id === undefined || id === null || id === '') return false;
+  id = String(id);
+  if (_japaneseMemo.has(id)) return _japaneseMemo.get(id);
+  if (!library[id]) return false;
+  let result = false;
+  try {
+    const entry = getEntry(id);
+    result = !!entry && isJapaneseSong(entry.parsedLyrics);
+  } catch (_) { result = false; }
+  _japaneseMemo.set(id, result);
+  return result;
 }
 
 /** 取得單筆記錄（含歌詞/檔名/變調），供從媒體庫即時還原。需要時會從磁碟讀回歌詞。 */
@@ -792,7 +814,7 @@ require('../utils/exit-hooks').onExit(() => { if (_saveTimer) { clearTimeout(_sa
 
 function setErrorReporter(fn) { _errorReporter = typeof fn === 'function' ? fn : null; }
 module.exports = {
-  recordPlay, rememberImport, updateMeta, getEntry, peekEntry, hasEntry, findByIdentity,
+  recordPlay, rememberImport, updateMeta, getEntry, peekEntry, hasEntry, findByIdentity, isJapaneseEntry,
   audioExists, audioStatus, getAudioExistsLookup, resetAudioStatusCache,
   getLibrary, getLibrarySummary, toLibrarySummary,
   collectMediaFilenames, getProcessingMediaFilenames,

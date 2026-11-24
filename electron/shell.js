@@ -1688,9 +1688,13 @@ function createElectronShell({
     }
   }
 
+  function logShutdownStepError(label) {
+    return (error) => console.error?.(`[Shell] 結束時關閉${label}失敗（繼續關其他部分）:`, error?.message || error);
+  }
+
   async function shutdown() {
-    await stopSpoutDisplayOutput();
-    await stopWebgpuEngineWindow();
+    await stopSpoutDisplayOutput().catch(logShutdownStepError('Spout 輸出'));
+    await stopWebgpuEngineWindow().catch(logShutdownStepError('WebGPU 引擎視窗'));
     closeStartupUpdateProgressWindow();
     startupUpdateRequester?.close?.();
     startupUpdateRequester = null;
@@ -1750,10 +1754,12 @@ function createElectronShell({
       const needsAsyncCleanup = !!spoutDisplayOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
       if (!needsAsyncCleanup) return;
       event.preventDefault();
+      // 每一步各自接住錯誤：Spout／WebGPU 隱藏視窗關不掉時，仍一定要關掉自己啟動的伺服器，
+      // 否則會留下孤兒伺服器、下次開啟還誤報「上次未正常關閉」（錯誤也不能變成未處理的 rejection）。
       Promise.resolve()
-        .then(stopSpoutDisplayOutput)
-        .then(stopWebgpuEngineWindow)
-        .then(shutdownOwnedServer)
+        .then(stopSpoutDisplayOutput).catch(logShutdownStepError('Spout 輸出'))
+        .then(stopWebgpuEngineWindow).catch(logShutdownStepError('WebGPU 引擎視窗'))
+        .then(shutdownOwnedServer).catch(logShutdownStepError('伺服器'))
         .finally(() => app.exit(0));
     });
     try {

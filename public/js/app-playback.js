@@ -1629,7 +1629,7 @@
     const line = idx >= 0 ? lines[idx] : lines[0];
     renderNowLineWithMarks(tr, line, idx >= 0 ? idx : 0, adjusted, idx >= 0 ? '' : '♪ ');
     if (dom.lyricNextLine) {
-      dom.lyricNextLine.textContent = lines[idx + 1] ? AppShared.lyricS2T.convert(lines[idx + 1].text) : '';
+      dom.lyricNextLine.textContent = lines[idx + 1] ? AppShared.lyricS2T.convert(lines[idx + 1].text, null, tr.parsedLyrics) : '';
     }
   }
   AppShared.renderHomeLyricNow = renderHomeLyricNow;
@@ -1664,12 +1664,13 @@
     const host = dom.lyricNowLine;
     if (!host) return;
     // 簡轉繁只轉顯示；opencc cn→tw 逐字 1:1、不改長度，所以逐字對時點的位置不受影響。
-    const text = AppShared.lyricS2T.convert(String(line.text || ''));
+    const songLines = tr && tr.parsedLyrics;
+    const text = AppShared.lyricS2T.convert(String(line.text || ''), null, songLines);
     const s2tTag = AppShared.lyricS2T.ready() && AppShared.lyricS2T.enabled() ? 't' : 's';
     const rawWords = (tr && tr.lyricsType === 'krc' && Array.isArray(line.words))
       ? line.words.filter((w) => w && typeof w.start === 'number' && String(w.text || '').trim())
       : [];
-    const words = rawWords.map((w) => ({ ...w, text: AppShared.lyricS2T.convert(String(w.text || ''), line.text) }));
+    const words = rawWords.map((w) => ({ ...w, text: AppShared.lyricS2T.convert(String(w.text || ''), line.text, songLines) }));
     if (!words.length || !text) {
       host.classList.remove('has-word-marks');
       host.textContent = prefix + text;

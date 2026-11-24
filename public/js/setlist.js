@@ -113,6 +113,11 @@
     try { return conv(str); } catch (e) { return str; }
   }
 
+  // 伺服器依歌詞判定是日文歌（ja）就整首不轉：全漢字的日文歌名（千本桜）沒有假名可擋。
+  function s2tSong(song, str) {
+    return song && song.ja ? String(str || '') : s2t(str || '');
+  }
+
   // socket 資料 → 統一模型
   function normalize(data) {
     data = data || {};
@@ -127,17 +132,17 @@
     let current = null, past = songs;
     if (lastIsCurrent) { current = last; past = songs.slice(0, -1); }
     else if (data.current) { current = data.current; past = songs; }
-    const pastMapped = past.map((s) => ({ title: s2t(s.title || ''), artist: s2t(s.artist || ''), offset: s.offset, key: keyOf(s) }));
+    const pastMapped = past.map((s) => ({ title: s2tSong(s, s.title), artist: s2tSong(s, s.artist), offset: s.offset, key: keyOf(s) }));
     return {
       active: !!data.active,
       startedAt: data.startedAt || null,
       showTime: pastMapped.some((s) => (s.offset || 0) > 0), // 時間全 0（未開台）就不顯示時間欄
       past: pastMapped,
-      current: current ? { title: s2t(current.title || ''), artist: s2t(current.artist || ''), key: keyOf(current) } : null,
+      current: current ? { title: s2tSong(current, current.title), artist: s2tSong(current, current.artist), key: keyOf(current) } : null,
       // 正在播放（不是暫停）：只給音波、唱片轉盤這類裝飾用。哪首是目前歌曲照上面的 id 判斷，
       // 絕不可拿這個旗標來分組（暫停時歌還沒唱完，見「歌單暫停時仍將目前歌曲保留在正在播放」）。
       playing: !!current && isPlayingFlag(data),
-      upcoming: upcoming.map((s) => ({ title: s2t(s.title || ''), artist: s2t(s.artist || ''), key: keyOf(s) })),
+      upcoming: upcoming.map((s) => ({ title: s2tSong(s, s.title), artist: s2tSong(s, s.artist), key: keyOf(s) })),
     };
   }
 

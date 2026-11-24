@@ -751,6 +751,8 @@ server.listen(PORT, '0.0.0.0', () => {
       libraryStore: require('./services/library-store'),
       parse: (raw, type) => LyricsEngine.parseByType(raw, type),
       onUpdated: (id, lines) => socketApi.replaceTrackParsedLyrics(id, lines),
+      isPlaceholder: (raw, type) => LyricsEngine.isNoLyricsPlaceholder(raw, type),
+      onCleared: (id) => io.emit('library:lyrics-updated', { trackId: id, hasLyrics: false, lyricsType: null, lyricsSuspect: false }),
       manual: {
         list: () => socketApi.listManualLyrics(),
         replace: (id, lines) => socketApi.replaceManualParsedLyrics(id, lines),

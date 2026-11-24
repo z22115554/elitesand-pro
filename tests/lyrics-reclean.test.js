@@ -110,3 +110,36 @@ test('歌詞選擇器選定的歌詞也重洗；使用者自己貼上的、手�
   assert.equal(cache.get('pasted').parsedLyrics.length, 4, '自己貼上的歌詞不碰');
   assert.equal(cache.get('xieyin').parsedLyrics.length, 4, '有手動諧音的不碰');
 });
+
+test('純音樂佔位歌詞：清成沒有歌詞並通知面板；鎖定、有正文、手動歌詞的不碰', async () => {
+  const { LyricsEngine } = require('../server/services/lyrics-engine');
+  const placeholder = '[00:00.00]此歌曲为没有填词的纯音乐，请您欣赏';
+  const entries = {
+    p: { id: 'p', title: 'P', lyricsType: 'lrc', lyrics: placeholder, parsedLyrics: [] },
+    locked: { id: 'locked', title: 'L', lyricsType: 'lrc', lyrics: placeholder, parsedLyrics: [], lyricsLocked: true },
+    text: { id: 'text', title: 'T', lyricsType: 'lrc', lyrics: placeholder, parsedLyrics: [line(0, '使用者自己補的一句')] },
+    m: { id: 'm', title: 'M', lyricsType: 'lrc', lyrics: placeholder, parsedLyrics: [], manualLyrics: { lyrics: 'k' } },
+  };
+  const libraryStore = {
+    getLibrary: () => Object.values(entries),
+    getEntry: (id) => { const { lyricsLocked, ...rest } = entries[id]; return rest; }, // 原始 entry 沒有鎖定欄位
+    updateMeta: (id, partial) => { entries[id] = { ...entries[id], ...partial }; },
+  };
+  const cleared = [];
+  const changed = await recleanLibrary({
+    libraryStore, parse: (r, t) => LyricsEngine.parseByType(r, t),
+    isPlaceholder: (r, t) => LyricsEngine.isNoLyricsPlaceholder(r, t), onCleared: (id) => cleared.push(id),
+  });
+  assert.deepEqual(changed, ['p']);
+  assert.deepEqual(cleared, ['p']);
+  assert.equal(entries.p.lyrics, '');
+  assert.equal(entries.locked.lyrics, placeholder);
+  assert.equal(entries.text.lyrics, placeholder);
+  assert.equal(entries.m.lyrics, placeholder);
+});
+
+test('啟動流程的重洗有接上純音樂佔位清理', () => {
+  const index = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8');
+  assert.match(index, /isPlaceholder:\s*\(raw, type\) => LyricsEngine\.isNoLyricsPlaceholder/);
+  assert.match(index, /onCleared:[^\n]*library:lyrics-updated[^\n]*hasLyrics: false/);
+});

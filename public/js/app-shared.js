@@ -184,6 +184,24 @@ window.AppShared = (function () {
   // ─── 簡轉繁（面板側，跟 OBS 顯示端同一個 opencc cn→tw converter）───
   // opencc-cn2t.js 有 1MB，index.html 不預載；第一個需要它的地方（對時視圖）才動態載入。
   // convert() 在字典載好前回傳原文，呼叫端載好後自行重繪一次。開關讀 lyricSettings.convertTraditional（預設開）。
+  const KANA_RE = /[぀-ゟ゠-ヿㇰ-ㇿｦ-ﾟ]/;
+  const japaneseMemo = new WeakMap(); // 同一份歌詞陣列只算一次（每幀都會問）
+  function isJapaneseSong(lines) {
+    if (!Array.isArray(lines)) return false;
+    if (japaneseMemo.has(lines)) return japaneseMemo.get(lines);
+    let total = 0;
+    let kana = 0;
+    for (const l of lines) {
+      const text = l && typeof l.text === 'string' ? l.text : '';
+      if (!/[぀-ヿ㐀-鿿]/.test(text)) continue;
+      total += 1;
+      if (KANA_RE.test(text)) kana += 1;
+    }
+    const result = kana > 0 && kana * 3 >= total;
+    japaneseMemo.set(lines, result);
+    return result;
+  }
+
   const lyricS2T = (() => {
     let conv = null;
     let promise = null;
@@ -219,9 +237,12 @@ window.AppShared = (function () {
         if (!str || !conv) return str;
         try { return conv(str); } catch (_) { return str; }
       },
-      convert(str, lineText) {
+      // songLines\uFF1A\u6574\u9996\u7684\u6B4C\u8A5E\u9663\u5217\u3002\u65E5\u6587\u6B4C\uFF08\u6709\u5047\u540D\u7684\u53E5\u5B50\u4F54\u4E09\u5206\u4E4B\u4E00\u4EE5\u4E0A\uFF09\u9023\u5168\u6F22\u5B57\u7684\u53E5\u5B50\u4E5F\u4E0D\u8F49\uFF0C
+      // \u8DDF OBS \u986F\u793A\u7AEF\uFF08karaoke.js isJapaneseSong\uFF09\u4E00\u81F4\uFF1B\u53EA\u770B\u55AE\u53E5\u6703\u628A\u65E5\u6587\u6B4C\u88E1\u7684\u300C\u6C38\u9060\u300D\u300C\u685C\u300D\u63DB\u6210\u7E41\u9AD4\u5B57\u5F62\u3002
+      convert(str, lineText, songLines) {
         if (!str || !conv || !this.enabled()) return str;
-        if (/[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF\uFF66-\uFF9F]/.test(String(lineText || str))) return str;
+        if (KANA_RE.test(String(lineText || str))) return str;
+        if (songLines && isJapaneseSong(songLines)) return str;
         try { return conv(str); } catch (_) { return str; }
       },
     };

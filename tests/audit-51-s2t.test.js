@@ -38,7 +38,7 @@ test('#61 簡轉繁不可套在日文歌詞／歌名上（会いたい→會い�
   ctx.setLyrics([{ text: '会いたい' }, { text: 'I love you' }, { text: 'Baby baby' }, { text: 'Oh yeah' }, { text: 'Hold me tight' }, { text: '残響散歌' }]);
   assert.equal(ctx.s2tLine('残響散歌', '残響散歌'), '残響散歌');
   // 面板、歌單、跟唱視圖同一條規則
-  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/app-shared.js'), 'utf8'), /convert\(str, lineText\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/app-shared.js'), 'utf8'), /convert\(str, lineText, songLines\)/);
   assert.match(fs.readFileSync(path.join(__dirname, '../public/js/setlist.js'), 'utf8'), /日文歌名不轉/);
   assert.match(fs.readFileSync(path.join(__dirname, '../public/js/prompter.js'), 'utf8'), /japaneseSong \|\| KANA_RE\.test/);
 });

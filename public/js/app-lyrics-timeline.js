@@ -55,7 +55,7 @@
 
   // 簡轉繁只影響對時編輯器的顯示，不動 ltWorkingLines 的原文。共用 AppShared.lyricS2T（懶載 opencc）。
   const ensureS2T = () => AppShared.lyricS2T.ensure();
-  const s2tText = (str) => AppShared.lyricS2T.convert(str);
+  const s2tText = (str) => AppShared.lyricS2T.convert(str, null, ltWorkingLines);
 
   function renderLyricsTimelineRows() {
     dom.ltRows.innerHTML = ltWorkingLines.map((l, i) => `

@@ -20,7 +20,8 @@ const fs = require('fs');
 const path = require('path');
 
 // 11-23：加洗 manualLyricsCache；版本換掉讓 11-21 已跑過的人再跑一次
-const RECLEAN_VERSION = 'credits-2026-11-23';
+// 11-25：加清「純音樂」佔位歌詞（來源只回「此歌曲为没有填词的纯音乐」，面板卻當成有歌詞）
+const RECLEAN_VERSION = 'credits-2026-11-25';
 const SUPPORTED_TYPES = new Set(['krc', 'lrc']);
 
 const lineKey = (line) => `${line && line.time}|${line && line.text}`;
@@ -63,19 +64,34 @@ function planReclean(stored, raw, type, parse) {
   return lines;
 }
 
+/**
+ * 存的原始歌詞只是「純音樂／暫無歌詞」佔位文字，而且解析結果本來就是空的（OBS 什麼都不顯示）：
+ * 清掉原始文字，面板才不會掛「逐句歌詞」、純文字區也不會顯示那句提示。
+ * 解析結果有任何一行（使用者可能看過、對過時間）就不碰。
+ */
+function shouldClearPlaceholder(entry, isPlaceholder) {
+  if (typeof isPlaceholder !== 'function') return false;
+  if (typeof entry.lyrics !== 'string' || !entry.lyrics.trim()) return false;
+  if (Array.isArray(entry.parsedLyrics) && entry.parsedLyrics.some((line) => line && String(line.text || '').trim())) return false;
+  try { return !!isPlaceholder(entry.lyrics, entry.lyricsType || 'lrc'); } catch (_) { return false; }
+}
+
 const yieldToEventLoop = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * 掃整個歌曲庫。每 10 首讓出一次事件迴圈，不卡住啟動中的直播。
  * @returns {Promise<string[]>} 實際改寫的歌曲 id
  */
-async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile, manual = null }) {
+async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile, manual = null, isPlaceholder = null, onCleared = null }) {
   if (markerFile) {
     try {
       if (JSON.parse(fs.readFileSync(markerFile, 'utf8')).version === RECLEAN_VERSION) return [];
     } catch (_) { /* 沒有標記＝還沒做過 */ }
   }
-  const ids = libraryStore.getLibrary().map((entry) => entry && entry.id).filter(Boolean);
+  const summaries = libraryStore.getLibrary().filter((entry) => entry && entry.id);
+  const ids = summaries.map((entry) => entry.id);
+  // 「鎖定」（使用者手動選過歌詞）只在摘要上算得出來，原始 entry 沒有這個欄位
+  const lockedIds = new Set(summaries.filter((entry) => entry.lyricsLocked).map((entry) => String(entry.id)));
   const changed = [];
   for (let n = 0; n < ids.length; n++) {
     if (n % 10 === 9) await yieldToEventLoop();
@@ -83,6 +99,13 @@ async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile,
     try {
       const entry = libraryStore.getEntry(id);
       if (!entry || entry.manualLyrics) continue;
+      if (!lockedIds.has(String(id)) && shouldClearPlaceholder(entry, isPlaceholder)) {
+        libraryStore.updateMeta(id, { lyrics: '', parsedLyrics: [] });
+        changed.push(id);
+        log?.info?.(`歌詞重洗：${entry.title || id} 只有純音樂佔位文字，改成沒有歌詞`);
+        try { onCleared?.(id); } catch (e) { log?.warn?.(`重洗通知面板失敗：${e.message}`); }
+        continue;
+      }
       const lines = planReclean(entry.parsedLyrics, entry.lyrics, entry.lyricsType, parse);
       if (!lines) continue;
       libraryStore.updateMeta(id, { parsedLyrics: lines });

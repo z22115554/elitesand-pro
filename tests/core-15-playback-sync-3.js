@@ -365,6 +365,16 @@ testAsync('Electron P1：關窗可明確選擇結束或收到系統匣，四項�
   eq(windowInstance.hideCalls, 1, '選確認關閉不可誤藏到系統匣：');
 });
 
+test('Electron 結束：WebGPU／Spout 視窗關不掉也要照樣關伺服器，錯誤不可變成未處理 rejection', () => {
+  const shellSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'shell.js'), 'utf8');
+  const quit = shellSrc.slice(shellSrc.indexOf("app.on('before-quit'"), shellSrc.indexOf('.finally(() => app.exit(0));'));
+  ok(/\.then\(stopSpoutDisplayOutput\)\.catch\(/.test(quit), 'Spout 失敗要接住：');
+  ok(/\.then\(stopWebgpuEngineWindow\)\.catch\(/.test(quit), 'WebGPU 視窗失敗要接住，後面的關伺服器才會跑：');
+  ok(/\.then\(shutdownOwnedServer\)\.catch\(/.test(quit), '關伺服器失敗也要接住：');
+  const shutdownFn = shellSrc.slice(shellSrc.indexOf('async function shutdown()'), shellSrc.indexOf('await shutdownOwnedServer();'));
+  ok(/await stopWebgpuEngineWindow\(\)\.catch\(/.test(shutdownFn) && /await stopSpoutDisplayOutput\(\)\.catch\(/.test(shutdownFn), 'shutdown() 也要逐步接住：');
+});
+
 test('Electron 關閉確認要有取消，且強制更新公告遮罩會阻斷點擊', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const chrome = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'electron-shell-chrome.js'), 'utf8');

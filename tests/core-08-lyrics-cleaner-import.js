@@ -78,6 +78,44 @@ test('合唱聲部：一般歌詞（無標記）原封不動、不新增欄位',
   ok(out.every((l) => !('singer' in l)), '沒有任何 singer 欄位');
 });
 
+test('合唱聲部：帶數字的團名（BY2：）也是演唱者，不被當成時間碼', () => {
+  const raw = [
+    { time: 1000, text: '汪：摘一颗苹果' },
+    { time: 2000, text: '等你从门前经过' },
+    { time: 3000, text: 'BY2：像夏天的可乐' },
+    { time: 4000, text: '像冬天的可可' },
+    { time: 5000, text: '汪：已经约定过' },
+    { time: 6000, text: '合：有点甜' },
+  ];
+  const out = annotateSingerParts(raw);
+  eq(out.map((l) => `${l.singerLabel}|${l.text}`).join(' / '), '汪|摘一颗苹果 / 汪|等你从门前经过 / BY2|像夏天的可乐 / BY2|像冬天的可可 / 汪|已经约定过 / 合|有点甜');
+  eq(out[2].singer === out[0].singer, false, 'BY2 與汪是不同聲部');
+});
+
+test('合唱聲部：多人前綴（李秉成+卢昶宇：）算合唱，「素人合」不另算一位演唱者', () => {
+  const raw = [
+    { time: 1000, text: '张靓颖：啊' },
+    { time: 2000, text: '李秉成：看不穿 是你失落的魂魄' },
+    { time: 3000, text: '王艺陶：一阵风 一场梦' },
+    { time: 4000, text: '卢昶宇：你的轮廓在黑夜之中淹没' },
+    { time: 5000, text: '李秉成+卢昶宇：看着你抱着我' },
+    { time: 6000, text: '素人合：的歌' },
+    { time: 7000, text: '合：爱着你' },
+    { time: 8000, text: '王艺陶：像心跳难触摸' },
+  ];
+  const out = annotateSingerParts(raw);
+  eq(out.length, 8);
+  eq(out[4].text, '看着你抱着我', '多人前綴要剝掉');
+  eq(out[4].singer, 'both');
+  eq(out[5].singer, 'both');
+  ok(out.every((l) => !/[：:]/.test(l.text)), '所有前綴都剝掉了');
+});
+
+test('合唱聲部：時間碼、軌號、對白前綴仍不算演唱者', () => {
+  const { parsePrefix } = require('../server/services/singer-parts');
+  for (const text of ['00：12', '1：開始', '3a：x', '我說：好', '我+你说：x', 'Chorus：x']) eq(parsePrefix(text), null, text);
+});
+
 test('合唱聲部：單一泛用前綴（敘事「他說：」）不觸發，避免誤剝正文', () => {
   const raw = [
     { time: 1000, text: '他說：這是最後一次' },
@@ -980,4 +1018,33 @@ test('使用者回報實例：貼上歌詞（無時間軸）走 autoParseLyrics 
   eq(result.lines.length, 3, '應只剩 3 句正文: ');
   eq(result.lines[0].text, '当你的天空突然下起了大雨');
   eq(result.lines[2].text, 'Lalalalala...');
+});
+
+test('日文歌判斷：有假名的句子佔三分之一以上才算，英文行不算分母', () => {
+  const { isJapaneseSong } = require('../server/utils/japanese-song');
+  const L = (...texts) => texts.map((text, i) => ({ time: i * 1000, text }));
+  eq(isJapaneseSong(L('千本桜 夜ニ紛レ', '永遠', '桜', 'I love you')), true, '日文歌裡全漢字的句子也算日文歌');
+  eq(isJapaneseSong(L('我爱你', '你爱我', '一起走', 'ありがとう')), false, '中文歌裡夾一句日文不算');
+  eq(isJapaneseSong(L('Hello', 'World')), false);
+  eq(isJapaneseSong(null), false);
+});
+
+test('日文歌的歌名不簡轉繁：歌單資料帶 ja，面板預覽看整首', () => {
+  const appState = fs.readFileSync(path.join(__dirname, '..', 'server', 'state', 'app-state.js'), 'utf8');
+  ok(/songs: session\.songs\.map\(\(song\) => withJapanese\(/.test(appState), '已唱歌單要帶 ja');
+  ok(/current: cur \? withJapanese\(/.test(appState), '正在播放要帶 ja');
+  ok(/upcoming = rest\.map\(\(t\) => withJapanese\(/.test(appState), '接下來要帶 ja');
+  const setlist = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'setlist.js'), 'utf8');
+  ok(/song && song\.ja \? String\(str/.test(setlist), '歌單頁遇到 ja 不轉');
+  ok(!/title: s2t\(/.test(setlist), '歌單頁歌名不可再直接 s2t');
+  const shared = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app-shared.js'), 'utf8');
+  ok(/if \(songLines && isJapaneseSong\(songLines\)\) return str;/.test(shared), '面板轉換要看整首');
+  const playback = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app-playback.js'), 'utf8');
+  ok(/convert\(String\(line\.text \|\| ''\), null, songLines\)/.test(playback), '面板目前歌詞要帶整首');
+});
+
+test('library-store：isJapaneseEntry 記住結果，歌詞一改就重算', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'services', 'library-store.js'), 'utf8');
+  ok(/function markLyricsTouched\(id\) \{\s*id = String\(id\);\s*_japaneseMemo\.delete\(id\);/.test(src), '歌詞改動要丟掉記憶');
+  ok(/function forgetLyricsState\(id\) \{\s*_japaneseMemo\.delete\(String\(id\)\);/.test(src), '移除要丟掉記憶');
 });
