@@ -12,7 +12,7 @@ const { krcDecode, krcTextToKrc } = require('./krc-decoder');
 const { decryptQrc } = require('./qrc-decoder');
 const { parseTTML, cleanQuery } = require('./ttml-parser');
 const { parseLrc, parseTimestampToMs, msToLrcTime, autoParseLyrics } = require('./lrc-parser');
-const { cleanLyrics, isCreditLine } = require('./lyrics-cleaner');
+const { cleanLyrics, isCreditLine, NO_LYRICS_RE } = require('./lyrics-cleaner');
 const { annotateSingerParts, parsePrefix: parseSingerPrefix } = require('./singer-parts');
 const { fetchWithTimeout: transportFetch } = require('../utils/helpers');
 const { AsyncLocalStorage } = require('async_hooks');
@@ -378,6 +378,13 @@ class LyricsEngine {
         const result = outcome.result;
         const sourceDuration = outcome.durationMs;
         if (outcome.status === 'success' && result && result.lyrics) {
+          if (this.isNoLyricsPlaceholder(result.lyrics, result.type)) {
+            // 網易雲等來源對純音樂會回一句「此歌曲为没有填词的纯音乐，请您欣赏」當歌詞；
+            // 解析時會被洗掉、OBS 不顯示，但存下來面板就以為這首有歌詞。當成沒找到，繼續問下一個來源。
+            log.info(`來源 ${source.name} 只回了「純音樂／無歌詞」佔位文字，當成沒找到`);
+            sourceVerdicts.set(source.name, false);
+            continue;
+          }
           const totalDuration = Date.now() - searchStart;
           log.info(`✓ 找到歌詞 (來源: ${source.name}, 類型: ${result.type})`);
           log.perf(`lyrics-${source.name}`, sourceDuration, { query });
@@ -1708,6 +1715,22 @@ class LyricsEngine {
     }
     if (lines._lrcOffset !== undefined) out._lrcOffset = lines._lrcOffset;
     return out;
+  }
+
+  /**
+   * 來源只回了「純音樂／暫無歌詞」佔位文字：原文裡有這種提示行，而且清洗後一行正文都不剩。
+   * 兩個條件都要成立，解析不出來的怪格式不會被誤判成佔位文字。
+   */
+  static isNoLyricsPlaceholder(raw, type) {
+    const rawTexts = String(raw || '').split(/\r?\n/)
+      .map((line) => line.replace(/\[[^\]]*\]|<[^>]*>/g, '').trim())
+      .filter(Boolean);
+    if (!rawTexts.some((text) => NO_LYRICS_RE.test(text))) return false;
+    // 網易雲常在佔位文字前面掛「作词 : 无／作曲 : 某人」，行數太少清洗不會砍，名單行也不算正文
+    return !this.parseByType(raw, type).some((line, index) => {
+      const text = String((line && line.text) || '').trim();
+      return text && !NO_LYRICS_RE.test(text) && !isCreditLine(line, index);
+    });
   }
 
   /** 真的歌詞至少要有幾行有字；只有一兩行的多半是來源的佔位文字（例如「酷狗音乐 就是歌多」「纯音乐，请欣赏」）。 */

@@ -312,7 +312,7 @@ testAsync('Electron P1：關窗可明確選擇結束或收到系統匣，四項�
     app,
     BrowserWindow: FakeWindow,
     utilityProcess: { fork: () => { throw new Error('reused server must not fork'); } },
-    dialog: { showErrorBox: () => {}, showMessageBoxSync: (options) => { closeDialogs.push(options); return closeChoice; } },
+    dialog: { showErrorBox: () => {}, showMessageBoxSync: (options) => { closeDialogs.push(options); return 0; } }, // 不該被叫到；真被叫到時由下方 closeDialogs.length 斷言報錯，而不是 ReferenceError
     shell: { openExternal: () => {} },
     Tray: FakeTray,
     Menu: { buildFromTemplate: (template) => ({ template }) },

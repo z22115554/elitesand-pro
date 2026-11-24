@@ -79,6 +79,8 @@
   // 首頁重構：本場直播（Session 狀態 + 已唱歌曲）已從獨立 Modal 攤平成「本場直播」分頁，
   // 直接展開在頁面上，不再需要開關視窗的邏輯。
 
+  let lastRenderedSongCount = 0;
+
   function renderSetlistPanel(data) {
     sessionState = data || { active: false, startedAt: null, source: null, songs: [] };
     const songs = sessionState.songs || [];
@@ -108,7 +110,14 @@
         empty.textContent = workspaceText('home.session.empty', '開台後播放歌曲，歌單會自動在此顯示。');
         dom.setlistPanel.appendChild(empty);
       } else {
-        dom.setlistPanel.innerHTML = '';
+        // 每次 state:sync 都會整批重建；先記下使用者目前捲到哪裡，重建後只有「本來就在底部附近」
+        // 或「多了新的一首」才跟到底，否則留在原位（直播中往上看舊歌不會被拉回去）。
+        const panel = dom.setlistPanel;
+        const hadRows = panel.querySelector('.playlist-item') !== null;
+        const prevScrollTop = panel.scrollTop;
+        const wasNearBottom = !hadRows || panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 24;
+        const grew = songs.length > lastRenderedSongCount;
+        panel.innerHTML = '';
         const showTime = songs.some((s) => (s.offset || 0) > 0); // 時間全 0（未開台）就不顯示時間
         for (let i = 0; i < songs.length; i++) {
           const s = songs[i];
@@ -147,10 +156,10 @@
           }
           dom.setlistPanel.appendChild(row);
         }
-        // 自動捲到底（最新一首）
-        dom.setlistPanel.scrollTop = dom.setlistPanel.scrollHeight;
+        panel.scrollTop = (wasNearBottom || grew) ? panel.scrollHeight : prevScrollTop;
       }
     }
+    lastRenderedSongCount = songs.length;
   }
 
   window.addEventListener('i18n:change', () => renderSetlistPanel(sessionState));
