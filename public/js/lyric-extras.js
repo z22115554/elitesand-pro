@@ -65,6 +65,8 @@
   const JIZURA_PLACEMENTS = ['right', 'left', 'sides', 'full'];
   const JIZURA_MOTIONS = ['smooth', 'koma'];
   const JIZURA_PARTS = ['base', 'extended'];
+  const JIZURA_HORROR_LEVELS = ['accent', 'dense'];
+  const JIZURA_INTERLUDES = ['auto', 'rings', 'off'];
   const PARTICLE_ENTRANCES = ['auto', 'quaddrift'];
   const PAPERSTRIP_ORIENTS = ['horizontal', 'vertical'];
   // 排向切換時一併帶入的色彩預設：橫式＝白條黑字（原預設）、直式＝黑條白字
@@ -142,6 +144,9 @@
           if (id === 'jizura' && !JIZURA_MOTIONS.includes(out[id].jizuraMotion)) out[id].jizuraMotion = 'smooth';
           if (id === 'jizura' && !JIZURA_PARTS.includes(out[id].jizuraParts)) out[id].jizuraParts = 'base';
           if (id === 'jizura') ['jizuraHeavy', 'jizuraLarge', 'jizuraHorror'].forEach((k) => { out[id][k] = out[id][k] === true; });
+          if (id === 'jizura' && !JIZURA_HORROR_LEVELS.includes(out[id].jizuraHorrorLevel)) out[id].jizuraHorrorLevel = 'accent';
+          if (id === 'jizura') out[id].jizuraHorrorPalette = out[id].jizuraHorrorPalette !== false; // 預設開
+          if (id === 'jizura' && !JIZURA_INTERLUDES.includes(out[id].jizuraInterlude)) out[id].jizuraInterlude = 'auto';
         }
       });
     }
@@ -317,6 +322,7 @@
     { id: 'ls-jizura-heavy', key: 'jizuraHeavy' },
     { id: 'ls-jizura-large', key: 'jizuraLarge' },
     { id: 'ls-jizura-horror', key: 'jizuraHorror' },
+    { id: 'ls-jizura-horror-palette', key: 'jizuraHorrorPalette' },
     { id: 'ls-lightboard-idle', key: 'lightboardIdleMarquee' },
     { id: 'ls-lightboard-slide', key: 'lightboardSlideIn' },
     { id: 'ls-spellbook-position', key: 'spellbookPosition' },
@@ -973,6 +979,14 @@
     document.querySelectorAll('#jizura-parts-buttons .style-thumb').forEach((b) => {
       b.classList.toggle('active', b.dataset.jizuraParts === (settings.jizuraParts || 'base'));
     });
+    document.querySelectorAll('#jizura-horror-level-buttons .style-thumb').forEach((b) => {
+      b.classList.toggle('active', b.dataset.jizuraHorrorLevel === (settings.jizuraHorrorLevel || 'accent'));
+    });
+    const jizuraInterludeField = document.getElementById('jizura-interlude-field');
+    if (jizuraInterludeField) jizuraInterludeField.hidden = settings.template !== 'jizura';
+    document.querySelectorAll('#jizura-interlude-buttons .style-thumb').forEach((b) => {
+      b.classList.toggle('active', b.dataset.jizuraInterlude === (settings.jizuraInterlude || 'auto'));
+    });
     if (columnflowMaxLinesField) columnflowMaxLinesField.hidden = !isColumnflow;
     if (columnflowSafeMarginField) columnflowSafeMarginField.hidden = !isColumnflow;
     document.querySelectorAll('#columnflow-variant-buttons .style-thumb').forEach((b) => {
@@ -1191,6 +1205,24 @@
         const parts = btn.dataset.jizuraParts;
         if (settings.template !== 'jizura' || !JIZURA_PARTS.includes(parts)) return;
         settings.jizuraParts = parts;
+        syncTemplateButtons();
+        pushSettings();
+      });
+    });
+    document.querySelectorAll('#jizura-horror-level-buttons .style-thumb').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const level = btn.dataset.jizuraHorrorLevel;
+        if (settings.template !== 'jizura' || !JIZURA_HORROR_LEVELS.includes(level)) return;
+        settings.jizuraHorrorLevel = level;
+        syncTemplateButtons();
+        pushSettings();
+      });
+    });
+    document.querySelectorAll('#jizura-interlude-buttons .style-thumb').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.jizuraInterlude;
+        if (settings.template !== 'jizura' || !JIZURA_INTERLUDES.includes(mode)) return;
+        settings.jizuraInterlude = mode;
         syncTemplateButtons();
         pushSettings();
       });

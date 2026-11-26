@@ -83,6 +83,9 @@
     jizuraHeavy: false,           // 文字PV 自選：加入高耗能部件（稽核耗時超標，可能掉幀）
     jizuraLarge: false,           // 文字PV 自選：加入大面積部件（稽核覆蓋率超標，可能遮到角色）
     jizuraHorror: false,          // 文字PV 自選：加入恐怖風部件（不含全畫面特效、背景、轉場、恐怖配色）
+    jizuraHorrorLevel: 'accent',  // 文字PV 恐怖濃度（恐怖風開著才有作用）：'accent' 點綴（恐怖部件摻在一般部件裡）| 'dense' 濃厚（恐怖部件為主、恐怖 style、自動納入大面積恐怖部件）
+    jizuraHorrorPalette: true,    // 文字PV 濃厚模式：用恐怖 style 的字色與強調色（關掉＝照面板的文字色／強調色）
+    jizuraInterlude: 'auto',      // 文字PV 間奏畫面：'auto' 倒數與圓環（引擎隨機）| 'rings' 只有圓環 | 'off' 不顯示
     columnflowMaxLines: 4, // 直書句流：同時保留 1–6 句
     columnflowSafeMargin: 11, // 直書句流：中央安全距離（%，5–25），兩側直行不會跨入
     columnflowShowSafeZoneOnObs: false, // 直書句流：安全距離引導線是否也疊在真正的 OBS 來源上（預設只有面板預覽看得到）
@@ -113,7 +116,7 @@
     lightboard: { template: 'lightboard', paddingX: 0, maxWidth: 94, fontSize: 44, fontWeight: 400, color: 'rgba(255,176,60,0.5)', activeColor: '#ffce8a', shadow: 'none', verticalPosition: 'center', lyricPosition: 'center', lightboardFont: 'cubic11', lightboardPan: true, lightboardIdleMarquee: true, lightboardIdleGapMs: 2500, lightboardSlideIn: false },
     typewriter: { template: 'typewriter', fontWeight: 700, fontSize: 36, color: '#f4f7fa', activeColor: '#a9cfe5', shadow: 'none', verticalPosition: 'center', lyricPosition: 'split', paddingX: 96, twBubbleRight: '#0b93f6', twBubbleLeft: '#3b3b3d', twStickerEnabled: true, twStickerGapMs: 6000 },
     // 文字 PV 目前由引擎選字體與字級。
-    jizura: { template: 'jizura', verticalPosition: 'center', paddingX: 0, paddingY: 0, maxWidth: 100, color: '#ffffff', activeColor: '#ffd166', animationIntensity: 'normal', jizuraPlacement: 'sides', jizuraMotion: 'smooth', jizuraParts: 'base', jizuraHeavy: false, jizuraLarge: false, jizuraHorror: false },
+    jizura: { template: 'jizura', verticalPosition: 'center', paddingX: 0, paddingY: 0, maxWidth: 100, color: '#ffffff', activeColor: '#ffd166', animationIntensity: 'normal', jizuraPlacement: 'sides', jizuraMotion: 'smooth', jizuraParts: 'base', jizuraHeavy: false, jizuraLarge: false, jizuraHorror: false, jizuraHorrorLevel: 'accent', jizuraHorrorPalette: true, jizuraInterlude: 'auto' },
     particle: { template: 'particle', fontFamily: '', fontWeight: 400, fontSize: 64, color: '#f6f0e5', activeColor: '#e97855', verticalPosition: 'center', lyricPosition: 'center', paddingX: 96, paddingY: 90, stageSafeMargin: 13, particleOrient: 'vertical', particleEntrance: 'auto', animationIntensity: 'normal' },
     spellbook: { template: 'spellbook', fontSize: 60, fontWeight: 900, color: '#f4ead6', activeColor: '#ff9a3c', shadow: 'none', verticalPosition: 'center', lyricPosition: 'center', letterSpacing: 2, animationIntensity: 'normal', spellbookEffect: 'rune', spellbookPosition: 'bottom' },
   };

@@ -489,6 +489,132 @@
     return OPTIN_LAYOUTS.filter(([, needs, where]) => (needs & flags) === needs && (where & (sides ? 2 : 1))).map(([k]) => k);
   }
 
+  // ─── 恐怖濃度「濃厚」（面板：恐怖風開關底下的子選項，預設「點綴」＝上面 withOptin 的行為）───
+  // 點綴：恐怖部件摻進幾百個一般部件一起抽，實際出現比例很低（使用者回報「不夠恐怖」）。
+  // 濃厚：各組的 enabled 清單改成「恐怖部件為主」，只在某組恐怖部件太少時補幾個安靜的一般部件
+  //   （DENSE_FILLER，依序取、只取原本搭配池裡就有的），讓相鄰 cut 仍有不同的候選可換；
+  //   再用上游的 style bias（權重）把恐怖部件的抽中權重乘 DENSE_BOOST、補位的一般部件乘 DENSE_FILLER_W。
+  //   停留（hold）的抽選不看 style bias，只能靠 enabled 清單控制。
+  // 自動納入需要「大面積」的恐怖部件（遮蔽本來就是恐怖演出的一部分）；需要「高耗能」的仍要使用者自己開高耗能。
+  // 兩側模式仍照各部件的 sidesOk／where 標記（稽核時兩側中央保留區不透明比例 ≤2%）。
+  // 安靜段落仍只用 q 級的恐怖動作；版面沒有分級，安靜段落不用帶 glitch tag 的恐怖版面（同動作分級的規則）。
+  // 全畫面的 bg／fx／trans 一律不開（鐵則 #11）；配色與書體改用上游三套恐怖 style 之一（見 denseStyle）。
+  const DENSE_MIN = { layout: 5, quietLayout: 3, enter: 4, exit: 4, hold: 3, cam: 3, decor: 4 };
+  const DENSE_FILLER = {
+    enter: ['fadeStagger', 'riseMask', 'wipe', 'type', 'trackIn', 'cut'],
+    exit: ['sinkMask', 'wipe', 'shrink', 'riseOut', 'cut'],
+    hold: ['still', 'breathe', 'drift', 'float'],
+    cam: ['push', 'pullOut', 'tiltDown', 'panL', 'panR'],
+    decor: ['cropMarks', 'brackets', 'leaders', 'constellation', 'waveLine'],
+  };
+  const DENSE_LAYOUT_FILLER = ['center', 'vcols', 'lowerThird', 'quote', 'type', 'footnote', 'halfVertical', 'genkou'];
+  // 光敏：2026-11-26 在離線 Chromium（軟體繪製）逐一單獨規劃每個恐怖部件、30fps 取樣，看畫面上任一 25% 區塊的相對亮度
+  // 一秒內來回變化（≥0.1、WCAG 一般閃爍的定義）幾次。這兩個版面在置中／偏左／偏右會讓大面積暗幕忽明忽暗
+  // （街燈 7 次／秒、近づく人影 4 次／秒，超過 WCAG 的 3 次），濃厚模式在這三種版位不收；兩側模式量到 <3 次照收。
+  // 點綴＋大面積（原本的行為）不動。只動到字本身的明滅（hrFlickerDie 等，點綴也有）靠警告文字說明。
+  const DENSE_FLASH_EXCLUDE_FULL = ['hzStreetLamp', 'hzCloser'];
+  const DENSE_BOOST = 3;
+  const DENSE_FILLER_W = 0.35;
+  const DENSE_STYLES = ['hrRuin', 'hrNightRec', 'hrCurse'];
+  // 再開「高耗能」會多出的恐怖部件數（needs 5／7）；面板提示文字寫的是這個數字，測試會核對。
+  // 置中／偏左／偏右少一個（hzCloser 在 DENSE_FLASH_EXCLUDE_FULL）。
+  const DENSE_HEAVY_EXTRA = Object.values(OPTIN_PARTS).flat().concat(OPTIN_LAYOUTS)
+    .filter((row) => (row[1] & OPTIN_HORROR) && (row[1] & OPTIN_HEAVY)).length;
+
+  function horrorLevel() {
+    return document.body.dataset.jizuraHorrorLevel === 'dense' ? 'dense' : 'accent';
+  }
+  function horrorPaletteOn() {
+    return document.body.dataset.jizuraHorrorPalette !== '0';
+  }
+  function interludeMode() {
+    const v = document.body.dataset.jizuraInterlude;
+    return v === 'rings' || v === 'off' ? v : 'auto';
+  }
+
+  // 濃厚模式：恐怖部件只看「恐怖＋大面積＋使用者有開的高耗能」；一般部件（補位用）照舊只用原本的搭配池
+  function denseFlags(flags) { return flags | OPTIN_LARGE; }
+
+  function denseComponents(components, composition, flags, sides) {
+    const tiers = composition === 'quiet' ? ['q'] : composition === 'normal' ? ['q', 'n'] : ['q', 'n', 'c'];
+    const hf = denseFlags(flags);
+    const out = {};
+    for (const [g, keys] of Object.entries(components)) {
+      if (g === 'fx' || !OPTIN_PARTS[g]) { out[g] = keys; continue; }
+      const horror = OPTIN_PARTS[g]
+        .filter(([, needs, tier, sidesOk]) => (needs & OPTIN_HORROR) && (needs & hf) === needs && tiers.includes(tier) && (!sides || sidesOk))
+        .map(([k]) => k);
+      if (g === 'treat') {
+        // 文字處理大多數 cut 本來就是 none；安靜段只有 none
+        out[g] = composition === 'quiet' ? keys : ['none'].concat(horror);
+        continue;
+      }
+      const need = Math.max(0, (DENSE_MIN[g] || 3) - horror.length);
+      const filler = (DENSE_FILLER[g] || []).filter((k) => keys.includes(k)).concat(keys).filter((k, i, a) => a.indexOf(k) === i && !horror.includes(k)).slice(0, need);
+      out[g] = horror.concat(filler);
+    }
+    return out;
+  }
+
+  // 恐怖版面：版面沒有動作分級，比照動作分級的規則（有 glitch tag → 不給安靜段），安靜段不用雜訊／故障類的恐怖版面；
+  // 不夠時從安全清單補安靜的一般版面
+  function denseLayouts(flags, sides, quiet, safe) {
+    const hf = denseFlags(flags);
+    const horror = OPTIN_LAYOUTS
+      .filter(([k, needs, where]) => (needs & OPTIN_HORROR) && (needs & hf) === needs && (where & (sides ? 2 : 1)) && J.LAYOUTS[k]
+        && (sides || !DENSE_FLASH_EXCLUDE_FULL.includes(k))
+        && (!quiet || !(J.LAYOUTS[k].tags || []).includes('glitch')))
+      .map(([k]) => k);
+    const min = quiet ? DENSE_MIN.quietLayout : DENSE_MIN.layout;
+    const filler = DENSE_LAYOUT_FILLER.concat([...safe]).filter((k, i, a) => a.indexOf(k) === i && safe.has(k) && !horror.includes(k))
+      .slice(0, Math.max(0, min - horror.length));
+    return { horror, pool: horror.concat(filler) };
+  }
+
+  // 恐怖 style：依 seed 從上游三套恐怖 style 選一套，衍生一份給轉接層用的 style（不改上游的定義）：
+  //   - 只留深底的 scheme（呪いの手紙的第一組是黃紙黑字，透明疊加時會變成深色字壓在直播畫面上）
+  //   - 非日文歌詞不用點陣字（DotGothic16 只有日文漢字，中文／韓文會一半點陣一半黑體）
+  //   - bias：恐怖部件權重 ×DENSE_BOOST、補位的一般部件 ×DENSE_FILLER_W（上游 style 原本的偏好保留在乘數裡）
+  function denseStyle(seed, lang, pools) {
+    const key = DENSE_STYLES[seed % DENSE_STYLES.length];
+    const base = J.STYLES[key];
+    if (!base) return null;
+    const st = JSON.parse(JSON.stringify(base));
+    const dark = st.schemes.filter((s) => J.lum(s.bg) < 0.3);
+    st.schemes = dark.length ? dark : st.schemes;
+    if (lang !== 'ja') for (const role of Object.keys(st.fonts)) {
+      const keep = st.fonts[role].filter((k) => k !== 'dot');
+      st.fonts[role] = keep.length ? keep : ['mono'];
+    }
+    st.bias = st.bias || {};
+    const weigh = (map, group, keys, horrorSet, defW) => {
+      const out = Object.assign({}, map || {});
+      for (const k of keys) {
+        const def = group === 'layout' ? J.LAYOUTS[k] : (J.registry(group) || {})[k];
+        const w = out[k] != null ? out[k] : defW(def);
+        out[k] = w * (horrorSet.has(k) ? DENSE_BOOST : DENSE_FILLER_W);
+      }
+      return out;
+    };
+    const wOf = (d) => (d && d.w != null ? d.w : 1);
+    for (const g of ['layout', 'enter', 'exit', 'cam', 'treat']) {
+      const keys = pools[g] || [];
+      st.bias[g] = weigh(st.bias[g], g, keys.filter((k) => k !== 'none'), pools.horror, wOf);
+    }
+    st.decor = weigh(st.decor, 'decor', pools.decor || [], pools.horror, (d) => (d && d.w != null ? d.w * 0.5 : 0.35));
+    const id = '__jzDense_' + key + (lang !== 'ja' ? '_nodot' : '') + '_' + hashString(JSON.stringify([st.bias, st.decor]));
+    if (!J.STYLES[id]) J.STYLES[id] = st;
+    return { id, key, scheme: st.schemes[0] };
+  }
+
+  // 恐怖配色：文字色＝該 style 深底 scheme 的字色、強調色＝它的 accent。檔頭說明引擎的對比計算以「亮字疊暗處」為前提，
+  // 直播畫面的實際底色未知，所以以轉接層固定的暗底 #101014 為準：字色至少 7:1、強調色至少 4.5:1（WCAG AA），
+  // 不夠就往亮的方向推（暗紅會被推成稍亮的紅，仍是紅色系）。
+  const OVERLAY_BG = '#101014';
+  function horrorColors(scheme) {
+    return { fg: J.fitContrast(scheme.fg, OVERLAY_BG, 7).toLowerCase(), accent: J.fitContrast(scheme.accent, OVERLAY_BG, 4.5).toLowerCase() };
+  }
+
   let rootEl = null;
   let canvas = null;
   let ctx2d = null;
@@ -962,15 +1088,19 @@
     const koma = motionMode() === 'koma';
     const sections = meta && Array.isArray(meta.sections) && meta.sections.length ? meta.sections : null;
     const seed = hashString((meta && meta.id) || (lines[0] && lines[0].text) || 'elitesand');
-    const style = pickStyle(seed);
+    let style = pickStyle(seed);
     const scale = intensityScale();
-    const fg = toHex(cssVar('--lyric-color', '#ffffff'), '#ffffff');
-    const accent = toHex(cssVar('--lyric-color-active', '#ffd6a5'), '#ffd6a5');
+    let fg = toHex(cssVar('--lyric-color', '#ffffff'), '#ffffff');
+    let accent = toHex(cssVar('--lyric-color-active', '#ffd6a5'), '#ffd6a5');
+    const dense = !!(optin & OPTIN_HORROR) && horrorLevel() === 'dense';
 
     const usable = lines
       .map((line) => ({ time: Number(line.time) || 0, text: escapeLyricText(line.text), words: Array.isArray(line.words) ? line.words : null }))
       .filter((line) => !isInterludeText(line.text));
     if (!usable.length) return null;
+    // 濃厚：語言要在規劃前知道（決定要不要拿掉點陣字）；用引擎自己的偵測
+    const denseLang = dense && J.resolveLang ? J.resolveLang({ lang: 'auto', lyrics: usable.map((l) => l.text).join('\n'), title: (meta && meta.title) || '' }) : 'ja';
+    let denseStyleKey = null;
 
     // 用「這句前段」判斷段落，不是句首那一瞬間：歌詞時間與模型切的段落邊界常差個零點幾秒，
     // 副歌第一句的句首偶爾會落在前一段（主歌）的尾巴上。取句首到下一句之間的中點，最多 1.5 秒。
@@ -992,7 +1122,24 @@
     for (const profileId of used) {
       const prof = profiles[profileId];
       const composition = prof.quietOnly ? 'quiet' : mode === 'chaotic' ? 'chaotic' : 'normal';
-      const components = withOptin(extended ? EXTENDED_POOLS[composition] : COMPONENT_POOLS[composition], composition, optin, sides);
+      const basePool = extended ? EXTENDED_POOLS[composition] : COMPONENT_POOLS[composition];
+      const components = dense ? denseComponents(basePool, composition, optin, sides) : withOptin(basePool, composition, optin, sides);
+      // 兩側模式下安靜清單跟輕量清單的交集只剩少數幾個，不夠時退回全部輕量版面（動作仍只用 calm 部品）
+      const quietPool = quietLayouts.filter((k) => safe.has(k));
+      let layoutPool = prof.quietOnly && quietPool.length >= 3 ? quietPool : [...safe];
+      let profStyle = style;
+      if (dense) {
+        const dl = denseLayouts(optin, sides, !!prof.quietOnly, new Set(prof.quietOnly && quietPool.length >= 3 ? quietPool : [...safe]));
+        layoutPool = dl.pool;
+        const horrorKeys = new Set(dl.horror);
+        for (const [g, rows] of Object.entries(OPTIN_PARTS)) for (const [k, needs] of rows) if (needs & OPTIN_HORROR) horrorKeys.add(k);
+        const ds = denseStyle(seed, denseLang, Object.assign({ layout: layoutPool, horror: horrorKeys }, components));
+        if (ds) {
+          profStyle = ds.id;
+          denseStyleKey = ds.key;
+          if (horrorPaletteOn()) ({ fg, accent } = horrorColors(ds.scheme));
+        }
+      }
       const lrc = usable.map((line, i) => {
         // 高潮段落的第一句＝衝擊句（引擎會給大字、閃爍與震動）
         const impact = prof.impactFirst && lineProfile[i] === profileId && (i === 0 || lineProfile[i - 1] !== profileId);
@@ -1004,7 +1151,7 @@
         lyrics: lrc,
         title: (meta && meta.title) || '',
         artist: (meta && meta.artist) || '',
-        style,
+        style: profStyle,
         seed,
         extra: true,
         wa: true,
@@ -1031,9 +1178,6 @@
         flash: false,     // 全畫面閃白＝鐵則 #11 的全螢幕遮罩
         bgSwitch: 0,      // 不切 scheme：見檔頭「文字色」
       });
-      // 兩側模式下安靜清單跟輕量清單的交集只剩少數幾個，不夠時退回全部輕量版面（動作仍只用 calm 部品）
-      const quietPool = quietLayouts.filter((k) => safe.has(k));
-      const layoutPool = prof.quietOnly && quietPool.length >= 3 ? quietPool : [...safe];
       const componentPool = (group) => Object.fromEntries(J.order(group).map((k) => [k, components[group].includes(k)]));
       noteMissing(components, layoutPool);
       project.enabled = {
@@ -1078,19 +1222,36 @@
 
     cuts.sort((a, b) => a.start - b.start);
     alignCutsToWords(cuts, events, usable);
+    applyInterludeMode(cuts, interludeMode());
     cuts.sort((a, b) => a.start - b.start);
     cuts.forEach((c, i) => { c.index = i; });
     events.sort((a, b) => a.t - b.t);
     const merged = Object.assign({}, base, { cuts, events, hud: false, beats: [], energy: null });
+    if (dense) merged.__jzHorrorStyle = denseStyleKey;
     merged.__jzOffset = (cut) => cutOffset(merged, cut);
     return merged;
+  }
+
+  // 間奏畫面（面板「間奏畫面」）：引擎在歌詞空檔超過 1.3 秒時自動插入間奏卡，版面參數隨機抽
+  // counter（正中央一個高度 36% 的倒數數字＋三個同心圓）或 rings（只有同心圓）。
+  //   auto＝照引擎（預設，跟以前一模一樣）；rings＝倒數一律換成只有圓環；off＝整張間奏卡拿掉（空檔畫面全空）。
+  // 片頭歌名卡（layout 'title'）不受影響。引擎檔不改，規劃完在轉接層處理。
+  function applyInterludeMode(cuts, mode) {
+    if (mode === 'auto') return;
+    for (let i = cuts.length - 1; i >= 0; i--) {
+      const c = cuts[i];
+      if (c.layout !== 'interlude') continue;
+      if (mode === 'off') cuts.splice(i, 1);
+      else if (c.params && c.params.variant === 'counter') c.params = Object.assign({}, c.params, { variant: 'rings' });
+    }
   }
 
   function currentPlanKey(lines, meta) {
     const secs = meta && Array.isArray(meta.sections) ? meta.sections.length + ':' + (meta.sections[0] ? meta.sections[0].label : '') : '-';
     return [
       lines.length, lines[0] ? lines[0].time : 0, lines.length ? lines[lines.length - 1].time : 0,
-      meta ? meta.id : '', secs, placement(), motionMode(), partsMode(), optinFlags(), document.body.dataset.lyricIntensity || '',
+      meta ? meta.id : '', secs, placement(), motionMode(), partsMode(), optinFlags(), horrorLevel(), horrorPaletteOn(), interludeMode(),
+      document.body.dataset.lyricIntensity || '',
       cssVar('--lyric-color', ''), cssVar('--lyric-color-active', ''), JSON.stringify(typography),
     ].join('|');
   }
@@ -1195,6 +1356,9 @@
       { type: 'bool01', key: 'jizuraHeavy', target: 'data:jizuraHeavy', default: false },
       { type: 'bool01', key: 'jizuraLarge', target: 'data:jizuraLarge', default: false },
       { type: 'bool01', key: 'jizuraHorror', target: 'data:jizuraHorror', default: false },
+      { type: 'enum', key: 'jizuraHorrorLevel', target: 'data:jizuraHorrorLevel', values: ['accent', 'dense'], default: 'accent' },
+      { type: 'bool01', key: 'jizuraHorrorPalette', target: 'data:jizuraHorrorPalette', default: true },
+      { type: 'enum', key: 'jizuraInterlude', target: 'data:jizuraInterlude', values: ['auto', 'rings', 'off'], default: 'auto' },
     ],
 
     mount(container, tctx) {

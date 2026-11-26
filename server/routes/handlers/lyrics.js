@@ -126,8 +126,14 @@ function sanitizeLyricTemplateSettings(value) {
       if (id === 'jizura' && out[id].jizuraParts && !['base', 'extended'].includes(out[id].jizuraParts)) {
         delete out[id].jizuraParts;
       }
+      if (id === 'jizura' && out[id].jizuraHorrorLevel && !['accent', 'dense'].includes(out[id].jizuraHorrorLevel)) {
+        delete out[id].jizuraHorrorLevel;
+      }
+      if (id === 'jizura' && out[id].jizuraInterlude && !['auto', 'rings', 'off'].includes(out[id].jizuraInterlude)) {
+        delete out[id].jizuraInterlude;
+      }
       if (id === 'jizura') {
-        for (const key of ['jizuraHeavy', 'jizuraLarge', 'jizuraHorror']) {
+        for (const key of ['jizuraHeavy', 'jizuraLarge', 'jizuraHorror', 'jizuraHorrorPalette']) {
           if (out[id][key] !== undefined && typeof out[id][key] !== 'boolean') delete out[id][key];
         }
       }

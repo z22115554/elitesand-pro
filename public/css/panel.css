@@ -2315,6 +2315,13 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 /* 恐怖風打開時直接顯示光敏提醒（瘦身面板把一般說明收成滑鼠提示，安全提醒不能藏） */
 .jizura-horror-warning { display: none; margin: 4px 0 0; padding: 8px 10px; border-left: 3px solid var(--warn); border-radius: var(--r-sm, 4px); background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 12px; line-height: 1.55; color: var(--text); }
 .switch-row:has(#ls-jizura-horror:checked) + .jizura-horror-warning { display: block; }
+/* 恐怖濃度：恐怖風開著才顯示；選濃厚時改顯示濃厚的光敏警告，「使用恐怖配色」只在濃厚時有作用 */
+.jizura-horror-sub { display: none; margin-top: 8px; }
+#jizura-optin-field:has(#ls-jizura-horror:checked) .jizura-horror-sub { display: block; }
+.jizura-horror-sub .jizura-horror-palette-row { display: none; }
+.jizura-horror-sub:has([data-jizura-horror-level="dense"].active) .jizura-horror-palette-row { display: flex; }
+#jizura-optin-field:has([data-jizura-horror-level="dense"].active) .switch-row:has(#ls-jizura-horror:checked) + .jizura-horror-warning { display: none; }
+#jizura-optin-field:has(#ls-jizura-horror:checked):has([data-jizura-horror-level="dense"].active) .jizura-horror-warning-dense { display: block; }
 .oslim-panel #lyric-pos-grid-wrap .pos-head { display: none; }
 .oslim-font-extra { display: flex; flex-direction: column; gap: 12px; }
 .oslim-font-extra[hidden] { display: none; }

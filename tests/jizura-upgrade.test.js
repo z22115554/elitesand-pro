@@ -281,7 +281,7 @@ test('optional parts switches are validated, persisted, default off and labelled
     assert(fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-defaults.js'), 'utf8').includes(`${k}: false`), 'panel default ' + k);
     assert.equal(require('../server/state/app-state.js').createAppState({ emit() {} }).playState.lyricSettings.lyricTemplateSettings.jizura[k], false, 'server default ' + k);
   }
-  assert(fs.readFileSync(path.join(ROOT, 'server/routes/handlers/lyrics.js'), 'utf8').includes("for (const key of ['jizuraHeavy', 'jizuraLarge', 'jizuraHorror'])"));
+  assert(fs.readFileSync(path.join(ROOT, 'server/routes/handlers/lyrics.js'), 'utf8').includes("for (const key of ['jizuraHeavy', 'jizuraLarge', 'jizuraHorror', 'jizuraHorrorPalette'])"));
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   for (const id of ['ls-jizura-heavy', 'ls-jizura-large', 'ls-jizura-horror']) assert(html.includes(`id="${id}"`), id);
   assert(/id="jizura-optin-field"[\s\S]{0,200}data-new-feature="jizura-optin"/.test(html), 'NEW badge');

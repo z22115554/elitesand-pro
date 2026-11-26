@@ -1378,6 +1378,28 @@
                   <label class="switch"><input id="ls-jizura-horror" data-ls-control="jizuraHorror" type="checkbox"><span class="track"></span></label>
                 </div>
                 <p class="jizura-horror-warning" role="note" data-i18n="jizura.horrorWarning">已開啟恐怖風：含跳嚇與快速閃爍，可能讓光敏感的觀眾不適。開台前先用預覽看過。</p>
+                <p class="jizura-horror-warning jizura-horror-warning-dense" role="note" data-i18n="jizura.horrorWarningDense">已開啟濃厚恐怖：大部分歌詞都會用恐怖版面與動作，包含跳嚇、字的快速明滅與抖動（實測最多每秒約 7 次）、雜訊畫面，以及大面積暗幕；置中／偏左／偏右時暗幕可能蓋住大半個畫面。可能讓光敏感的觀眾不適，開台前先用預覽看過。</p>
+                <div class="jizura-horror-sub">
+                  <label data-i18n="jizura.horrorLevelLabel" data-new-feature="jizura-horror-level" data-new-placement="after">恐怖濃度</label>
+                  <div class="style-thumb-row" id="jizura-horror-level-buttons">
+                    <button class="style-thumb active" data-jizura-horror-level="accent" type="button" data-i18n-title="jizura.horrorLevelAccentTitle" title="點綴：恐怖部件摻在一般部件裡，偶爾出現"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">點</span></span><span class="style-thumb-label" data-i18n="jizura.horrorLevelAccent">點綴</span></button>
+                    <button class="style-thumb" data-jizura-horror-level="dense" type="button" data-i18n-title="jizura.horrorLevelDenseTitle" title="濃厚：大部分歌詞改用恐怖版面與動作，書體與配色換成恐怖風"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">濃</span></span><span class="style-thumb-label" data-i18n="jizura.horrorLevelDense">濃厚</span></button>
+                  </div>
+                  <p class="field-hint" data-i18n="jizura.horrorLevelHint">濃厚會自動加入需要「大面積」的恐怖版面（暗幕、門縫、手電筒光圈等），置中／偏左／偏右時可能蓋住大半個畫面；兩側模式仍不蓋中央。需要「高耗能」的恐怖部件不會自動加入，再開高耗能最多會多出 14 個恐怖部件（兩側 14 個、其他版位 13 個）。</p>
+                  <div class="switch-row jizura-horror-palette-row">
+                    <div><div class="label" data-i18n="jizura.horrorPaletteLabel">使用恐怖配色</div><div class="sub" data-i18n="jizura.horrorPaletteHint">濃厚模式用恐怖風的字色與強調色（會自動調亮，暗處也看得清楚）；關掉就照你設定的文字色與強調色。</div></div>
+                    <label class="switch"><input id="ls-jizura-horror-palette" data-ls-control="jizuraHorrorPalette" type="checkbox" checked><span class="track"></span></label>
+                  </div>
+                </div>
+              </div>
+              <div class="field" id="jizura-interlude-field" hidden>
+                <label data-i18n="jizura.interludeLabel" data-new-feature="jizura-interlude" data-new-placement="after">間奏畫面</label>
+                <div class="style-thumb-row" id="jizura-interlude-buttons">
+                  <button class="style-thumb active" data-jizura-interlude="auto" type="button" data-i18n-title="jizura.interludeAutoTitle" title="倒數與圓環：歌詞空檔較長時，畫面中央顯示剩餘秒數與同心圓（引擎原本的樣子，兩種隨機出現）"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">數</span></span><span class="style-thumb-label" data-i18n="jizura.interludeAuto">倒數與圓環</span></button>
+                  <button class="style-thumb" data-jizura-interlude="rings" type="button" data-i18n-title="jizura.interludeRingsTitle" title="只有圓環：不顯示倒數數字，只留同心圓與「— interlude —」字樣"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">環</span></span><span class="style-thumb-label" data-i18n="jizura.interludeRings">只有圓環</span></button>
+                  <button class="style-thumb" data-jizura-interlude="off" type="button" data-i18n-title="jizura.interludeOffTitle" title="不顯示：間奏時畫面全空；片頭的歌名卡照常顯示"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">無</span></span><span class="style-thumb-label" data-i18n="jizura.interludeOff">不顯示</span></button>
+                </div>
+                <p class="field-hint" data-i18n="jizura.interludeHint">間奏畫面畫在畫面正中央（兩側模式也一樣）；不想讓倒數數字壓到主播，選「只有圓環」或「不顯示」。</p>
               </div>
               <div class="field" id="columnflow-max-lines-field" hidden>
                 <label><span data-i18n="columnflow.maxLinesLabel">同時保留句數</span> <span id="ls-columnflow-max-lines-val" class="val">4 句</span></label>
