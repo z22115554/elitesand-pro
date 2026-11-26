@@ -186,8 +186,10 @@
     try {
       const res = await PinAuth.fetchWithPin('/api/upload', { method: 'POST', body: form });
       const data = await res.json();
-      if (!data.success) throw new Error(data.error || 'upload failed');
+      const failedFiles = AppShared.getAudioUploadFailure(data);
+      if (!data.success) throw new Error(failedFiles || data.error || 'upload failed');
       say('library.add.uploaded', { count: (data.tracks || []).length }, 'ok');
+      if (failedFiles) AppShared.showToast(failedFiles, 'warning');
       refreshLibrary();
     } catch (error) {
       say('import.uploadFailed', { message: error.message }, 'error');

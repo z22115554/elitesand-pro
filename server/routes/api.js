@@ -48,7 +48,8 @@ const storage = multer.diskStorage({
   filename: (req, file, cb) => {
     // path.basename 防止 originalname 帶路徑穿越（如 "../../evil.mp3"）逃出 downloads 目錄
     const safeName = path.basename(Buffer.from(file.originalname, 'latin1').toString('utf8'));
-    cb(null, `${Date.now()}-${safeName}`);
+    // 同名檔可能同時上傳，每個匯入必須獨占自己的音檔與封面。
+    cb(null, `${crypto.randomBytes(9).toString('base64url')}-${safeName}`);
   },
 });
 
@@ -115,16 +116,14 @@ router.post('/upload', requirePin, upload.array('files', 50), async (req, res) =
     }
 
     log.info(`開始處理 ${req.files.length} 個上傳檔案`);
-    // At most two tracks hold metadata/cover buffers and search providers at once.
-    // FFmpeg retains its existing global single-job lock.
-    const processed = await mapConcurrent(req.files, 2, async file => {
+    async function processFile(item) {
       const warnings = [];
-      const filePath = file.path;
+      const filePath = item.path;
       const metadata = await parseMusicFile(filePath);
 
       // file.originalname 由 busboy 以 latin1 解碼（把 UTF-8 位元組逐一當字元），中日文檔名會亂碼；
       // 落盤檔名（multer storage）已各自還原，這裡同樣先還原成 UTF-8 再用於歌名/歌手。
-      const decodedName = Buffer.from(file.originalname, 'latin1').toString('utf8');
+      const decodedName = item.name;
       const nameWithoutExt = path.basename(decodedName, path.extname(decodedName));
       // 沒有內嵌 ID3 標籤時，比照 YouTube 匯入從檔名自動拆歌手/歌名（如「周杰倫 - 稻香」）。
       const parsedName = AudioProcessor.parseVideoTitle(nameWithoutExt);
@@ -157,8 +156,8 @@ router.post('/upload', requirePin, upload.array('files', 50), async (req, res) =
         const coverExtByMime = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
         const coverExt = coverExtByMime[String(pic.format || '').toLowerCase()] || 'jpg';
         const coverFilename = `${track.id}-cover.${coverExt}`;
-        const coverPath = path.join(downloadsDir, coverFilename);
-        fs.writeFileSync(coverPath, pic.data);
+        item.coverPath = path.join(downloadsDir, coverFilename);
+        fs.writeFileSync(item.coverPath, pic.data);
         track.cover = `/api/cover/${coverFilename}`;
       }
 
@@ -190,19 +189,61 @@ router.post('/upload', requirePin, upload.array('files', 50), async (req, res) =
       }
 
       track.loudnessLufs = await loudness;
-      return { track: sanitizeTrack(track), warnings };
+      const clean = sanitizeTrack(track);
+      if (!clean) throw new Error('無法建立歌曲資料');
+      return { ...item, track: clean, warnings };
+    }
+
+    async function discardFile(item, error) {
+      log.warn(`音訊匯入失敗 (${item.name}): ${error.message}`);
+      for (const ownedPath of [item.path, item.coverPath].filter(Boolean)) {
+        try {
+          await fs.promises.unlink(ownedPath);
+        } catch (cleanupError) {
+          if (cleanupError.code !== 'ENOENT') log.warn(`無法清理匯入檔案 (${path.basename(ownedPath)}): ${cleanupError.message}`);
+        }
+      }
+      return { failedFile: item.name };
+    }
+
+    // At most two tracks hold metadata/cover buffers and search providers at once.
+    // FFmpeg retains its existing global single-job lock.
+    const processed = await mapConcurrent(req.files, 2, async (file) => {
+      const item = { path: file.path, name: Buffer.from(file.originalname, 'latin1').toString('utf8') };
+      try {
+        return await processFile(item);
+      } catch (error) {
+        return discardFile(item, error);
+      }
     });
-    const results = processed.map(result => result.track).filter(Boolean);
-    const warnings = processed.flatMap(result => result.warnings);
 
     // Library-only and BGM uploads never enter the main playlist or playback.
-    // Remember completed imports here so every upload entry point can use them.
-    results.forEach(track => libraryStore.rememberImport(track));
+    // Keep the library and response in the order in which the files were selected.
+    const tracks = [], warnings = [], failedFiles = [];
+    for (const item of processed) {
+      if (!item.track) {
+        failedFiles.push(item.failedFile);
+        continue;
+      }
+      try {
+        libraryStore.rememberImport(item.track);
+      } catch (error) {
+        if (libraryStore.peekEntry(item.track.id)?.filename !== item.track.filename) {
+          const failure = await discardFile(item, error);
+          failedFiles.push(failure.failedFile);
+          continue;
+        }
+        log.warn(`歌曲已登錄，但匯入收尾失敗 (${item.name}): ${error.message}`);
+      }
+      tracks.push(item.track);
+      warnings.push(...item.warnings);
+    }
 
     const duration = Date.now() - start;
-    log.info(`上傳處理完成: ${results.length} 首歌曲 (${duration}ms)`);
-    log.perf('upload', duration, { trackCount: results.length });
-    res.json({ success: true, tracks: results, warnings });
+    log.info(`上傳處理完成: ${tracks.length} 首歌曲，${failedFiles.length} 首失敗 (${duration}ms)`);
+    log.perf('upload', duration, { trackCount: tracks.length });
+    if (!tracks.length) return res.status(500).json({ error: '檔案處理失敗', failedFiles });
+    res.json({ success: true, tracks, warnings, failedFiles });
   } catch (err) {
     const duration = Date.now() - start;
     log.error(`上傳處理失敗 (${duration}ms)`, err);

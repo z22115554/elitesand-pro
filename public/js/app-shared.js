@@ -248,5 +248,11 @@ window.AppShared = (function () {
     };
   })();
 
-  return { dom, state, lyricS2T };
+  function getAudioUploadFailure(data) {
+    if (!Array.isArray(data?.failedFiles) || !data.failedFiles.length) return '';
+    const files = data.failedFiles.join(', ');
+    return window.I18n?.t('import.failedAudioFiles', { files }) || `無法匯入這些音訊檔案：${files}`;
+  }
+
+  return { dom, state, lyricS2T, getAudioUploadFailure };
 })();

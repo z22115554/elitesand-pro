@@ -1726,6 +1726,7 @@
     'twitch.auth.deauthorized': ['Twitch 授權已解除。', 'Twitch authorization has been removed.', 'Twitch の認証を解除しました。', 'Twitch 인증을 해제했습니다.', 'Twitch 授权已解除。'],
     'twitch.auth.deauthorizeFailed': ['解除 Twitch 授權失敗：{message}', 'Could not deauthorize Twitch: {message}', 'Twitch の認証を解除できません：{message}', 'Twitch 인증을 해제하지 못했습니다: {message}', '解除 Twitch 授权失败：{message}'],
     'import.uploadFailed': ['上傳失敗：{message}', 'Upload failed: {message}', 'アップロードに失敗しました：{message}', '업로드 실패: {message}', '上传失败：{message}'],
+    'import.failedAudioFiles': ['無法匯入這些音訊檔案：{files}', 'Could not import these audio files: {files}', '次の音声ファイルを取り込めませんでした：{files}', '다음 오디오 파일을 가져오지 못했습니다: {files}', '无法导入这些音频文件：{files}'],
     'import.fileRejected': ['伺服器未接受檔案', 'The server did not accept the file', 'サーバーがファイルを受け付けませんでした', '서버가 파일을 받지 않았습니다', '服务器未接受该文件'],
     'errorHistory.empty': ['目前沒有錯誤記錄', 'No error records yet', 'エラー記録はありません', '오류 기록이 없습니다', '当前没有错误记录'],
     // Import jobs keep transport/state data untouched and localize only their UI framing.

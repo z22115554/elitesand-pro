@@ -352,7 +352,9 @@
     try {
       const res = await PinAuth.fetchWithPin('/api/upload', { method: 'POST', body: formData });
       const data = await res.json();
-      if (!data.success || !Array.isArray(data.tracks)) throw new Error(data.error || 'upload failed');
+      const failedFiles = AppShared.getAudioUploadFailure(data);
+      if (!data.success || !Array.isArray(data.tracks)) throw new Error(failedFiles || data.error || 'upload failed');
+      if (failedFiles) AppShared.showToast?.(failedFiles, 'warning');
       const ids = data.tracks.map((track) => track.id).filter(Boolean);
       if (!ids.length) return;
       SocketClient.sendWithCallback('bgm:addTracks', { trackIds: ids }, (result) => {

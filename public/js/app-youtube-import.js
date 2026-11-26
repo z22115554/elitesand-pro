@@ -134,6 +134,7 @@
       });
 
       const data = await res.json();
+      const failedFiles = AppShared.getAudioUploadFailure(data);
       if (data.success && data.tracks) {
         state.playlist.push(...data.tracks);
         AppShared.renderPlaylist();
@@ -142,9 +143,11 @@
         if (state.currentTrackIndex === -1 && state.playlist.length > 0) {
           AppShared.playTrack(0, false); // 匯入後載入待命，不自動播放
         }
-        if (Array.isArray(data.warnings) && data.warnings.length) AppShared.showToast(data.warnings.join('；'), 'warning');
+        const warnings = Array.isArray(data.warnings) ? [...data.warnings] : [];
+        if (failedFiles) warnings.unshift(failedFiles);
+        if (warnings.length) AppShared.showToast(warnings.join('；'), 'warning');
       } else {
-        const reason = data.error || t('import.fileRejected');
+        const reason = failedFiles || data.error || t('import.fileRejected');
         const detail = data.details ? `（${data.details}）` : '';
         AppShared.showToast(t('import.uploadFailed', { message: reason + detail }), 'error');
       }

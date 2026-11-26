@@ -4,6 +4,7 @@ require('./import-process-tree.test');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
@@ -309,4 +310,57 @@ test('actual upload route overlaps loudness/lyrics for two tracks and returns or
   assert.equal(res.body.tracks[0].loudnessLufs, null); assert.equal(res.body.tracks[1].loudnessLufs, -19);
   assert.equal(res.body.tracks[2].lrcOffset, 75); assert.equal(res.body.tracks[2].lyricsSource, 'betterlyrics');
   assert.equal(res.body.tracks[2].originalName, '歌曲2.m4a'); assert.equal(covers.length, 3); assert.ok(covers.every(p => p.endsWith('.png')));
+});
+
+test('a failed file leaves no audio or artwork and does not stop the rest of a local upload', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-upload-failure-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const files = ['unreadable', 'first', 'cover-failure', 'library-failure', 'last'].map(name => ({
+    path: path.join(dir, `${name}.wav`), originalname: `${name}.wav`,
+  }));
+  for (const file of files) fs.writeFileSync(file.path, 'fixture audio');
+  const unrelated = path.join(dir, 'existing-cover.png');
+  fs.writeFileSync(unrelated, 'existing artwork');
+
+  const remembered = [];
+  const handler = uploadHandler({
+    parseMusicFile: async (file) => {
+      if (file === files[0].path) throw new Error('metadata unreadable');
+      return { common: { picture: [{ format: 'image/png', data: Buffer.from('fixture artwork') }] }, format: {} };
+    },
+    AudioProcessor: { parseVideoTitle: title => ({ title }), measureLoudnessQueued: async () => null },
+    LyricsEngine: { search: async () => null },
+    libraryStore: {
+      rememberImport(track) {
+        if (track.title === 'library-failure') throw new Error('library registration failed');
+        remembered.push(track);
+      },
+      peekEntry: () => null,
+    },
+    fs: {
+      promises: fs.promises,
+      writeFileSync(file, data) {
+        fs.writeFileSync(file, data);
+        if (path.basename(file) === 'cover-failure-cover.png') throw new Error('artwork write interrupted');
+      },
+    },
+    downloadsDir: dir, sanitizeTrack: track => track,
+  });
+  const response = responseFixture();
+  await handler({ files }, response);
+
+  assert.equal(response.code, 200);
+  assert.equal(response.body.success, true);
+  assert.deepEqual(Array.from(response.body.tracks, track => track.title), ['first', 'last']);
+  assert.deepEqual(Array.from(response.body.failedFiles), ['unreadable.wav', 'cover-failure.wav', 'library-failure.wav']);
+  assert.deepEqual(remembered.map(track => track.title), ['first', 'last']);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['existing-cover.png', 'first-cover.png', 'first.wav', 'last-cover.png', 'last.wav']);
+  assert.equal(fs.readFileSync(unrelated, 'utf8'), 'existing artwork');
+
+  fs.writeFileSync(files[0].path, 'fixture audio');
+  const allFailed = responseFixture();
+  await handler({ files: [files[0]] }, allFailed);
+  assert.equal(allFailed.code, 500);
+  assert.deepEqual(Array.from(allFailed.body.failedFiles), ['unreadable.wav']);
+  assert.equal(fs.existsSync(files[0].path), false);
 });
