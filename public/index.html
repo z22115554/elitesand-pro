@@ -50,6 +50,7 @@
               <button type="button" role="tab" data-group="sub" data-i18n="alertShow.tabSub">訂閱</button>
               <button type="button" role="tab" data-group="gift" data-i18n="alertShow.tabGift">贈送訂閱</button>
               <button type="button" role="tab" data-group="raid" data-i18n="alertShow.tabRaid">揪團</button>
+              <button type="button" role="tab" data-group="donation" data-new-feature="donation-show-tab"><span data-i18n="donation.tab">斗內</span></button>
               <button type="button" role="tab" data-group="character" data-i18n="alertShow.tabCharacter">角色</button>
               <button type="button" role="tab" data-group="timing" data-i18n="alertShow.tabTiming">時機與測試</button>
             </div>
@@ -117,6 +118,57 @@
               </div>
             </section>
             <input id="alert-show-file" type="file" accept="image/png,image/webp" hidden>
+          </div>
+          <div id="alert-show-donation" class="alert-show-tiers alert-show-donation" hidden>
+            <section class="alert-tier">
+              <div class="alert-tier-head">
+                <div class="alert-tier-title"><span class="alert-tier-name" data-i18n="donation.settingsTitle">斗內演出</span></div>
+                <label class="switch" title="斗內時演出" data-i18n-title="donation.enabled"><input id="donation-show-enabled-modal" type="checkbox" aria-label="斗內時演出" data-i18n-aria-label="donation.enabled"><span class="track"></span></label>
+              </div>
+              <p class="field-hint alert-char-hint" data-i18n="donation.settingsHint">斗內依約當新台幣分五級，越多越華麗。外幣用概略匯率換算，只用來決定演哪一級。</p>
+              <div class="switch-row"><div class="label" data-i18n="donation.showMessage">顯示觀眾留言</div><label class="switch"><input id="donation-show-message" type="checkbox"><span class="track"></span></label></div>
+              <div class="donation-themes">
+                <div class="label" data-i18n="donation.themes">演出主題</div>
+                <p class="field-hint" data-i18n="donation.themesHint">勾一個就固定演那個主題，勾幾個就每次從裡面隨機。</p>
+                <ul class="alert-variants" id="donation-show-themes"></ul>
+              </div>
+              <div class="donation-steps" id="donation-show-steps">
+                <div class="donation-step"><label for="donation-show-min" data-i18n="donation.minAmount">最低金額（NT$）</label><input id="donation-show-min" class="input" type="number" min="1" max="100000" step="1" inputmode="numeric"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d1" data-i18n="donation.testLevel1">試播第 1 級</button></div>
+                <div class="donation-step"><label for="donation-show-d2" data-i18n="donation.level2">第 2 級（NT$ 起）</label><input id="donation-show-d2" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d2"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d2" data-i18n="donation.test">試播</button></div>
+                <div class="donation-step"><label for="donation-show-d3" data-i18n="donation.level3">第 3 級（NT$ 起）</label><input id="donation-show-d3" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d3"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d3" data-i18n="donation.test">試播</button></div>
+                <div class="donation-step"><label for="donation-show-d4" data-i18n="donation.level4">第 4 級（NT$ 起）</label><input id="donation-show-d4" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d4"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d4" data-i18n="donation.test">試播</button></div>
+                <div class="donation-step"><label for="donation-show-d5" data-i18n="donation.level5">第 5 級（NT$ 起）</label><input id="donation-show-d5" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d5"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d5" data-i18n="donation.test">試播</button></div>
+              </div>
+            </section>
+            <section class="alert-tier">
+              <div class="alert-tier-head">
+                <div class="alert-tier-title"><span class="alert-tier-name">NekoLive</span></div>
+                <span id="donation-neko-state" class="donation-neko-state" role="status" aria-live="polite"></span>
+              </div>
+              <p class="field-hint alert-char-hint" data-i18n="donation.nekoHint">連結後，觀眾在你的 NekoLive 斗內頁斗內就會自動演出。錢直接進你在 NekoLive 綁的金流帳戶，聲嶼只讀取斗內紀錄。</p>
+              <div class="donation-neko-actions">
+                <button id="donation-neko-connect" class="btn btn-sm" type="button" data-i18n="donation.nekoConnect">連結 NekoLive</button>
+                <button id="donation-neko-disconnect" class="btn btn-sm btn-ghost" type="button" data-i18n="donation.nekoDisconnect" hidden>解除連結</button>
+              </div>
+              <p id="donation-neko-note" class="alert-show-now" role="status" aria-live="polite"></p>
+            </section>
+            <section class="alert-tier">
+              <div class="alert-tier-head">
+                <div class="alert-tier-title"><span class="alert-tier-name" data-i18n="donation.manualTitle">手動斗內</span></div>
+              </div>
+              <p class="field-hint alert-char-hint" data-i18n="donation.manualHint">給沒有串接的斗內平台用：在這裡輸入，就跟真的斗內一樣照規則演出，唱歌時會等。</p>
+              <div class="donation-manual">
+                <input id="donation-manual-name" class="input" type="text" maxlength="40" autocomplete="off" placeholder="名字" data-i18n-placeholder="donation.name" aria-label="名字" data-i18n-aria-label="donation.name">
+                <input id="donation-manual-amount" class="input" type="number" min="1" step="1" inputmode="decimal" placeholder="金額" data-i18n-placeholder="donation.amount" aria-label="金額" data-i18n-aria-label="donation.amount">
+                <select id="donation-manual-currency" class="input" aria-label="幣別" data-i18n-aria-label="donation.currency">
+                  <option value="TWD">TWD</option><option value="USD">USD</option><option value="JPY">JPY</option><option value="HKD">HKD</option><option value="MYR">MYR</option><option value="KRW">KRW</option><option value="CNY">CNY</option>
+                </select>
+                <input id="donation-manual-message" class="input donation-manual-message" type="text" maxlength="140" autocomplete="off" placeholder="留言" data-i18n-placeholder="donation.message" aria-label="留言" data-i18n-aria-label="donation.message">
+                <label class="donation-manual-anon"><input id="donation-manual-anonymous" type="checkbox"><span data-i18n="donation.anonymous">匿名</span></label>
+                <button id="donation-manual-send" class="btn btn-sm" type="button" data-i18n="donation.send">送出斗內</button>
+              </div>
+              <p id="donation-manual-result" class="alert-show-now alert-sim-result" role="status" aria-live="polite"></p>
+            </section>
           </div>
           <div id="alert-show-timing" class="alert-show-tiers alert-show-timing" hidden>
             <section class="alert-tier">
@@ -2168,6 +2220,7 @@
               </div>
               <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
               <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
+              <div class="switch-row" data-new-feature="donation-show"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
               <div id="alert-show-waiting" class="alert-show-waiting" role="status" aria-live="polite" hidden>
                 <span id="alert-show-waiting-text" class="alert-show-waiting-text"></span>
                 <button id="alert-show-release" class="btn btn-sm" type="button" data-i18n="alertShow.releaseNow">現在演</button>
@@ -4382,6 +4435,7 @@
   <script src="/js/app-public-requests.js"></script>
   <script src="/js/app-overlay-show.js"></script>
   <script src="/js/app-alert-show.js"></script>
+  <script src="/js/app-donation-show.js"></script>
   <script src="/js/app-playlist.js"></script>
   <script src="/js/playback-sequence.js"></script>
   <script src="/js/app-bgm.js"></script>

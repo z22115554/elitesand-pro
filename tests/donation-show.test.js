@@ -1,0 +1,181 @@
+'use strict';
+// 斗內演出：金額換算與分級、佇列規則（開關、去重、最低金額、留言開關）、手動斗內與試播的 socket 入口。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const tiers = require('../server/services/donation-tiers');
+const { createOverlayShow } = require('../server/services/overlay-show');
+const registerOverlayShowHandlers = require('../server/routes/handlers/overlay-show');
+
+// 預設假裝還沒有任何斗內畫面，秒數走備用表；測畫面清單的地方自己帶 donationCatalog
+function makeService({ donationCatalog = [], random } = {}) {
+  const sent = [];
+  let saved = null;
+  const service = createOverlayShow({
+    emit: (event, payload) => sent.push({ event, payload }),
+    store: { load: () => saved, save: (value) => { saved = value; } },
+    timers: { setTimeout: () => 0, clearTimeout: () => {} },
+    donationCatalog,
+    ...(random ? { random } : {}),
+  });
+  const plays = () => sent.filter((item) => item.event === 'overlay-show:play').map((item) => item.payload);
+  return { service, plays };
+}
+
+const D5_ONLY = [{ id: 'd5', variants: [{ index: 0, name: '全場起立', dur: 13 }, { index: 1, name: '夜市大獎', dur: 13 }, { index: 2, name: '激熱斗內', dur: 12.5 }] }];
+
+test('主題與畫面：還沒畫面的級數暫用最近有畫面的級數，秒數讀畫面清單，主題照勾選', () => {
+  const { service, plays } = makeService({ donationCatalog: D5_ONLY, random: () => 0.99 });
+  service.updateSettings({ donations: { enabled: true, themesOff: [0, 1] } });
+  const r = service.handleDonation({ eventId: 'a', source: 'manual', name: 'A', amount: 50 });
+  assert.equal(r.ok, true);
+  assert.equal(r.tier, 'd1', '回報給面板的是金額實際的級數');
+  const show = plays()[0];
+  assert.deepEqual({ tier: show.payload.tier, level: show.payload.level, variant: show.payload.variant }, { tier: 'd5', level: 'd1', variant: 2 });
+  assert.equal(show.durationMs, 12500);
+
+  // 勾兩個：輪流不連續重複
+  service.skip();
+  service.updateSettings({ donations: { themesOff: [2] } });
+  const picks = [];
+  for (let i = 0; i < 4; i += 1) {
+    service.handleDonation({ eventId: `b${i}`, source: 'manual', name: 'B', amount: 9000 });
+    picks.push(plays().at(-1).payload.variant);
+    service.skip();
+  }
+  assert.ok(picks.every((v) => v === 0 || v === 1), `只演勾選的主題：${picks}`);
+  for (let i = 1; i < picks.length; i += 1) assert.notEqual(picks[i], picks[i - 1], '同一級不連續重複');
+
+  // 試播可以指定沒勾的主題
+  assert.ok(service.test('donation', { tier: 'd5', variant: 2 }));
+  assert.equal(plays().at(-1).payload.variant, 2);
+
+  // 全部取消：演第一個主題，不會什麼都不演
+  service.skip();
+  service.updateSettings({ donations: { themesOff: [0, 1, 2] } });
+  service.handleDonation({ eventId: 'c', source: 'manual', name: 'C', amount: 9000 });
+  assert.equal(plays().at(-1).payload.variant, 0);
+});
+
+test('新主題只做了 d5：只勾新主題時小額斗內演新主題的 d5，舊主題照樣演自己的級數', () => {
+  const catalog = [
+    { id: 'd1', variants: [{ index: 0, name: 'a', dur: 5 }, { index: 1, name: 'b', dur: 5 }, { index: 2, name: 'c', dur: 5 }] },
+    { id: 'd5', variants: [0, 1, 2, 3, 4].map((index) => ({ index, name: `v${index}`, dur: 13 })) },
+  ];
+  const { service, plays } = makeService({ donationCatalog: catalog });
+  service.updateSettings({ donations: { enabled: true, themesOff: [0, 1, 2, 4] } });
+  service.handleDonation({ eventId: 'n', source: 'manual', name: 'N', amount: 10 });
+  assert.deepEqual(
+    { tier: plays().at(-1).payload.tier, level: plays().at(-1).payload.level, variant: plays().at(-1).payload.variant, ms: plays().at(-1).durationMs },
+    { tier: 'd5', level: 'd1', variant: 3, ms: 13000 },
+  );
+  service.skip();
+  service.updateSettings({ donations: { themesOff: [1, 2, 3, 4] } });
+  service.handleDonation({ eventId: 'o', source: 'manual', name: 'O', amount: 10 });
+  assert.deepEqual({ tier: plays().at(-1).payload.tier, variant: plays().at(-1).payload.variant, ms: plays().at(-1).durationMs }, { tier: 'd1', variant: 0, ms: 5000 });
+});
+
+test('主題設定：記取消勾選的主題，新主題預設會加入；只收合理的編號', () => {
+  assert.deepEqual(tiers.normalizeDonationSettings({ themesOff: [2, 2, '1', -1, 1.5, 99] }).themesOff, [1, 2]);
+  assert.deepEqual(tiers.normalizeDonationSettings(undefined, { enabled: true }).themesOff, []);
+  assert.deepEqual(tiers.normalizeDonationSettings({ minTwd: 5 }, { themesOff: [3] }).themesOff, [3], '沒帶就沿用');
+});
+
+test('金額換算：外幣換成約當新台幣分級，金額文字照幣別排', () => {
+  assert.equal(tiers.toTwd(100, 'TWD'), 100);
+  assert.equal(tiers.toTwd(10, 'usd'), 320);
+  assert.equal(tiers.toTwd(50, 'XYZ'), 50, '不認得的幣別當新台幣');
+  assert.equal(tiers.toTwd(-5, 'TWD'), 0);
+  assert.equal(tiers.formatAmount(1000, 'TWD'), 'NT$1,000');
+  assert.equal(tiers.formatAmount(4.5, 'USD'), 'US$4.5');
+  assert.equal(tiers.formatAmount(500, 'JPY'), '¥500');
+  assert.equal(tiers.formatAmount(7, 'CHF'), '7 CHF');
+});
+
+test('門檻：後一級不能比前一級低，最低金額會把門檻往上推', () => {
+  const s = tiers.normalizeDonationSettings({ minTwd: 200, steps: { d2: 50, d3: 40, d4: 3000, d5: 1000 } });
+  assert.deepEqual(s.steps, { d2: 200, d3: 200, d4: 3000, d5: 3000 });
+  assert.equal(tiers.tierForTwd(199, s.steps), 'd1');
+  assert.equal(tiers.tierForTwd(200, s.steps), 'd3', '同時達到用大的那一級');
+  assert.equal(tiers.tierForTwd(5000, s.steps), 'd5');
+  const old = tiers.normalizeDonationSettings(undefined, undefined);
+  assert.equal(old.enabled, false, '舊存檔沒有斗內設定：預設關閉');
+});
+
+test('斗內佇列：關閉時不演、去重、低於最低金額不演、留言開關', () => {
+  const { service, plays } = makeService();
+  assert.equal(service.handleDonation({ eventId: '1', source: 'nekolive', name: 'A', amount: 100 }).reason, 'disabled');
+  service.updateSettings({ donations: { enabled: true, minTwd: 30 } });
+  assert.equal(service.handleDonation({ eventId: '2', source: 'nekolive', name: 'B', amount: 20 }).reason, 'below-min');
+  const ok = service.handleDonation({ eventId: '3', source: 'nekolive', name: 'C\n\u0007', amount: 600, message: '晚安\n<b>x</b>' });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.tier, 'd3');
+  assert.equal(service.handleDonation({ eventId: '3', source: 'nekolive', name: 'C', amount: 600 }).reason, 'duplicate');
+  assert.equal(service.handleDonation({ eventId: '3', source: 'manual', name: 'C', amount: 600 }).ok, true, '不同來源的同編號不算重複');
+  const first = plays()[0];
+  assert.equal(first.kind, 'donation');
+  assert.equal(first.durationMs, tiers.TIER_DURATION_MS.d3);
+  assert.deepEqual(
+    { name: first.payload.name, message: first.payload.message, amountText: first.payload.amountText, source: first.payload.source },
+    { name: 'C', message: '晚安 <b>x</b>', amountText: 'NT$600', source: 'nekolive' },
+  );
+  service.updateSettings({ donations: { showMessage: false } });
+  service.skip();
+  service.handleDonation({ eventId: '4', source: 'manual', name: 'D', amount: 100, message: '不該出現' });
+  service.skip();
+  assert.equal(plays().at(-1).payload.message, '');
+});
+
+test('匿名斗內不帶名字；試播不看開關、馬上演', () => {
+  const { service, plays } = makeService();
+  service.updateSettings({ donations: { enabled: true } });
+  service.handleDonation({ eventId: 'a', source: 'nekolive', name: 'Secret', anonymous: true, amount: 100 });
+  assert.equal(plays()[0].payload.name, '');
+  assert.equal(plays()[0].payload.anonymous, true);
+  const { service: s2, plays: p2 } = makeService();
+  assert.ok(s2.test('donation', { tier: 'd4' }));
+  assert.equal(p2()[0].payload.tier, 'd4');
+  assert.equal(p2()[0].payload.amount, 1000, '沒填金額就用該級門檻');
+});
+
+test('手動斗內與試播的 socket 入口：只給桌面面板，欄位清洗', () => {
+  const handlers = {};
+  const calls = [];
+  const fakeService = {
+    handleDonation: (input) => { calls.push(['donate', input]); return { ok: true, tier: 'd1' }; },
+    test: (kind, options) => { calls.push(['test', kind, options]); return 'id'; },
+  };
+  const socket = { clientType: 'controller', on: (event, fn) => { handlers[event] = fn; } };
+  registerOverlayShowHandlers({}, socket, { getOverlayShow: () => fakeService });
+  let reply = null;
+  handlers['overlay-show:donate']({ name: 'X', amount: '150', currency: 'twd', message: 'm', anonymous: 'yes', extra: 1 }, (r) => { reply = r; });
+  assert.equal(reply.ok, true);
+  const [, input] = calls[0];
+  assert.equal(input.source, 'manual');
+  assert.equal(input.amount, 150);
+  assert.equal(input.anonymous, false, '只有真的 true 才算匿名');
+  assert.ok(input.eventId);
+  handlers['overlay-show:donate']({ amount: 0 }, (r) => { reply = r; });
+  assert.equal(reply.reason, 'no-amount');
+  handlers['overlay-show:test']({ kind: 'donation', tier: 'd2', amount: 99 }, (r) => { reply = r; });
+  assert.equal(reply.ok, true);
+  assert.equal(calls.at(-1)[1], 'donation');
+
+  const remoteHandlers = {};
+  registerOverlayShowHandlers({}, { clientType: 'remote', on: (event, fn) => { remoteHandlers[event] = fn; } }, { getOverlayShow: () => fakeService });
+  assert.equal(remoteHandlers['overlay-show:donate'], undefined, '手機遙控不能觸發斗內');
+});
+
+test('NekoLive 路由：開始授權與解除連結要 PIN，回呼不用（靠 state）；Electron 只放行 NekoLive 授權頁', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../server/routes/nekolive-auth.js'), 'utf8');
+  assert.match(src, /router\.get\('\/api\/nekolive\/status', requirePin/);
+  assert.match(src, /router\.post\('\/api\/nekolive\/authorize', requirePin/);
+  assert.match(src, /router\.post\('\/api\/nekolive\/disconnect', requirePin/);
+  assert.match(src, /router\.get\(CALLBACK_PATH, async/);
+  const index = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8');
+  assert.match(index, /require\('\.\/routes\/nekolive-auth'\)\(nekolive/);
+  assert.match(index, /emitToControlClients\(io, 'nekolive:status'/, '連結狀態只推給控制端');
+  const shell = fs.readFileSync(path.join(__dirname, '../electron/shell.js'), 'utf8');
+  assert.match(shell, /isNekoliveAuthorizeUrl\(url\)/);
+});

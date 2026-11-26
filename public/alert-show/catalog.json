@@ -296,5 +296,92 @@
         }
       ]
     }
+  ],
+  "donation": [
+    {
+      "id": "d1",
+      "variants": [
+        {
+          "index": 0,
+          "name": "小螢幕",
+          "dur": 5
+        }
+      ]
+    },
+    {
+      "id": "d2",
+      "variants": [
+        {
+          "index": 0,
+          "name": "應援橫幅",
+          "dur": 6.5
+        }
+      ]
+    },
+    {
+      "id": "d3",
+      "variants": [
+        {
+          "index": 0,
+          "name": "大螢幕",
+          "dur": 8
+        }
+      ]
+    },
+    {
+      "id": "d4",
+      "variants": [
+        {
+          "index": 0,
+          "name": "安可舞台",
+          "dur": 10
+        }
+      ]
+    },
+    {
+      "id": "d5",
+      "variants": [
+        {
+          "index": 0,
+          "name": "全場起立",
+          "dur": 13
+        },
+        {
+          "index": 1,
+          "name": "夜市大獎",
+          "dur": 13
+        },
+        {
+          "index": 2,
+          "name": "激熱斗內",
+          "dur": 13
+        },
+        {
+          "index": 3,
+          "name": "緊急快報",
+          "dur": 13
+        },
+        {
+          "index": 4,
+          "name": "蠟筆塗鴉",
+          "dur": 13
+        },
+        {
+          "index": 5,
+          "name": "必殺一擊",
+          "dur": 13
+        },
+        {
+          "index": 6,
+          "name": "天燈花火",
+          "dur": 13
+        },
+        {
+          "index": 7,
+          "name": "傳說寶箱",
+          "dur": 13
+        }
+      ]
+    }
   ]
 }

@@ -201,6 +201,20 @@ function isTwitchVerificationUrl(rawUrl) {
   }
 }
 
+// NekoLive 斗內來源的授權頁：面板拿到伺服器產生的授權網址後 window.open，交給系統瀏覽器開
+// （主播在那裡登入、按「允許」，再跳回 http://localhost:<port>/auth/nekolive/callback）。
+// 只放行 NekoLive 創作者後台的 /oauth/authorize 這一條路徑。
+function isNekoliveAuthorizeUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    return url.protocol === 'https:'
+      && url.hostname.toLowerCase() === 'streamer.nekolive.net'
+      && url.pathname === '/oauth/authorize';
+  } catch (_) {
+    return false;
+  }
+}
+
 // 跟唱視圖（面板頂欄「跟唱視圖」按鈕）走 window.open 開新分頁；殼裡預設 deny 一切
 // window.open（見下方 setWindowOpenHandler），不特別放行的話按了會完全沒反應。
 // 只收斂到自己 server 的 /prompter 這條路徑，不是任何同源網址都放行。
@@ -1478,7 +1492,7 @@ function createElectronShell({
     window.on('unmaximize', () => window.webContents.send?.('elitesand:window-maximized', false));
     window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
     window.webContents.setWindowOpenHandler(({ url }) => {
-      if (isProjectReleaseUrl(url) || isTwitchVerificationUrl(url)) {
+      if (isProjectReleaseUrl(url) || isTwitchVerificationUrl(url) || isNekoliveAuthorizeUrl(url)) {
         shell.openExternal(url);
         return { action: 'deny' };
       }

@@ -504,9 +504,13 @@ const socketApi = socketHandler(io);
 // 未填 twitchClientId 時 service 保持閒置，零外連；設定後才會在登入成功後建立 EventSub。
 const { TwitchService } = require('./services/twitch-service');
 // OBS 互動演出（點歌明信片、揪團感謝）：一次只演一個的佇列，純轉播給 /display，不進 state。
+let nekolive = null; // 斗內來源（下方建立）；斗內演出開關一改就重新決定要不要輪詢
 const overlayShow = require('./services/overlay-show').createOverlayShow({
   emit: (event, payload) => io.emit(event, payload),
-  onSettingsChange: (settings) => io.emit('overlay-show:settings', settings),
+  onSettingsChange: (settings) => {
+    io.emit('overlay-show:settings', settings);
+    nekolive?.syncPolling();
+  },
 });
 socketApi.setOverlayShow(overlayShow);
 let retiredEventCleanup = null;
@@ -538,6 +542,16 @@ retiredEventCleanup = require('./services/retired-event-cleanup').createRetiredE
 twitch.setRedemptionInterceptor(retiredEventCleanup.handleRedemption);
 app.use(require('./routes/twitch-auth')(twitch));
 twitch.start();
+
+// ─── 斗內來源：NekoLive（只讀斗內紀錄，不碰金流；token 只存 data/nekolive-auth.json）───
+nekolive = require('./services/nekolive-service').createNekoliveService({
+  onDonation: (event) => overlayShow.handleDonation(event),
+  isEnabled: () => !!overlayShow.getSettings().donations?.enabled,
+  onStatus: (status) => require('./utils/socket-broadcast').emitToControlClients(io, 'nekolive:status', status),
+});
+app.use(require('./routes/nekolive-auth')(nekolive, { getPort: () => server.address()?.port || Number(PORT) }));
+nekolive.start();
+require('./utils/exit-hooks').onExit(() => nekolive.stop());
 // 活動已結束（啟動時判斷）：等 Twitch 連上後把大鍋的兌換項目暫停，觀眾不會再看到能兌換的項目。
 retiredEventCleanup.start();
 require('./utils/exit-hooks').onExit(() => { retiredEventCleanup.stop(); twitch.stop(); });

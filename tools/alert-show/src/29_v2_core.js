@@ -239,7 +239,7 @@ function subLine(ctx, t, a, X = 800, Y = 750, SC = 1.25) {
 }
 
 // ---------- 大標題字型：Dela Gothic One 缺的字（揪、閱、號…）整行改用 Noto Sans TC 900，不讓同一行出現兩種字體 ----------
-const DELA_MISSING = /[揪閱號]/;
+const DELA_MISSING = /[揪閱號內]/;   // 內：斗內演出的標題（2026-11-25）
 function titleFont(txt) { return DELA_MISSING.test(txt) ? "900 200px 'Noto Sans TC'" : "200px 'Dela Gothic One', 'Noto Sans TC'"; }
 let _titleNoFit = false;   // heroTitle 自己會算縮放，不要再縮一次
 function titleFit(x) { if (_titleNoFit) return 1; const av = 2 * Math.min(x - 40, W - 40 - x); return Math.min(1, av / ((titleW(CFG.title) + 70) * 1.08)); }

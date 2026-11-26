@@ -51,6 +51,7 @@
     mascotUpload: el('alert-show-mascot-upload'),
     file: el('alert-show-file'),
     timing: el('alert-show-timing'),
+    donation: el('alert-show-donation'),
     singing: el('alert-show-singing'),
     pauseDelay: el('alert-show-pause-delay'),
     pauseDelayValue: el('alert-show-pause-delay-value'),
@@ -167,14 +168,19 @@
     });
     const isCharacter = activeGroup === 'character';
     const isTiming = activeGroup === 'timing';
-    ui.tiers.hidden = isCharacter || isTiming;
+    // 斗內分頁的內容由 app-donation-show.js 負責，這裡只管切換顯示
+    const isDonation = activeGroup === 'donation';
+    ui.tiers.hidden = isCharacter || isTiming || isDonation;
     if (ui.raidSettings) ui.raidSettings.hidden = true;
     ui.character.hidden = !isCharacter;
     ui.timing.hidden = !isTiming;
-    if (isCharacter || isTiming) {
+    if (ui.donation) ui.donation.hidden = !isDonation;
+    if (isCharacter || isTiming || isDonation) {
       ui.presets.hidden = true;
       ui.note.hidden = true;
-      if (isCharacter) renderCharacter(); else renderTiming();
+      if (isCharacter) renderCharacter();
+      else if (isTiming) renderTiming();
+      else window.DonationShowPanel?.render();
       return;
     }
     const raidCard = activeGroup === 'raid' && settings.raid?.mode !== 'show';

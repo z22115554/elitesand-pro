@@ -23,6 +23,8 @@ const path = require('path');
 const KIND_POSTCARD = 'postcard';
 const KIND_RAID = 'raid';
 const KIND_ALERT = 'alert';
+const KIND_DONATION = 'donation';
+const donationTiers = require('./donation-tiers');
 
 const CATALOG = require('../../public/alert-show/catalog.json');
 const TIER_BY_ID = new Map(CATALOG.tiers.map((tier) => [tier.id, tier]));
@@ -52,6 +54,7 @@ const DEFAULTS = Object.freeze({
     timing: Object.freeze({ singing: 'wait', pauseDelaySec: 3, endDelaySec: 5, bgm: 'duck', bgmDuck: 25 }),
   }),
   postcard: Object.freeze({ durationSec: 10, style: 'paper', anchor: 'top-right' }),
+  donations: donationTiers.DEFAULT_DONATIONS,
 });
 
 function pickAnchor(...candidates) {
@@ -228,6 +231,8 @@ function normalizeSettings(input, current = DEFAULTS) {
       style: POSTCARD_STYLES.includes(postcard.style) ? postcard.style : (POSTCARD_STYLES.includes(current.postcard.style) ? current.postcard.style : DEFAULTS.postcard.style),
       anchor: pickAnchor(postcard.anchor, src.anchor, current.postcard.anchor, current.anchor),
     },
+    // 舊存檔沒有這塊：沿用預設（關閉）
+    donations: donationTiers.normalizeDonationSettings(src.donations, current.donations || DEFAULTS.donations),
   };
 }
 
@@ -254,8 +259,12 @@ function createDiskSettingsStore() {
  * @param {{load:Function,save:Function}} [deps.store]         設定存取；不給就用磁碟版
  * @param {{setTimeout:Function,clearTimeout:Function}} [deps.timers]
  */
-function createOverlayShow({ emit, store = null, timers = globalThis, now = Date.now, onSettingsChange = null, random = Math.random } = {}) {
+function createOverlayShow({ emit, store = null, timers = globalThis, now = Date.now, onSettingsChange = null, random = Math.random, donationCatalog = CATALOG.donation } = {}) {
   const send = typeof emit === 'function' ? emit : () => {};
+  // 斗內畫面清單（catalog.json 的 donation 區塊）：哪幾級有畫面、每個主題演幾秒
+  const donationVisuals = new Map((Array.isArray(donationCatalog) ? donationCatalog : [])
+    .filter((tier) => tier && donationTiers.DONATION_TIERS.includes(tier.id) && Array.isArray(tier.variants) && tier.variants.length)
+    .map((tier) => [tier.id, tier]));
   const settingsStore = store || createDiskSettingsStore();
   let settings;
   try { settings = normalizeSettings(settingsStore.load()); } catch (_) { settings = normalizeSettings(DEFAULTS); }
@@ -286,6 +295,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return {
       raid: { ...settings.raid },
       postcard: { ...settings.postcard },
+      donations: { ...settings.donations, steps: { ...settings.donations.steps }, themesOff: [...settings.donations.themesOff] },
       alerts: {
         ...settings.alerts,
         giftMin: { ...settings.alerts.giftMin },
@@ -477,6 +487,89 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return id ? { ok: true, id, tier: 'sub', waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
   }
 
+  // ─── 斗內 ───
+
+  function hasVisual(tierId, theme) {
+    return !!donationVisuals.get(tierId)?.variants.some((variant) => variant.index === theme);
+  }
+
+  /** 這個主題在這一級還沒有畫面時，暫用最近一個有這主題畫面的級數（先往下找、再往上找）；整個都沒畫面就照原級。 */
+  function visualTierFor(tierId, theme) {
+    if (hasVisual(tierId, theme)) return tierId;
+    const order = donationTiers.DONATION_TIERS;
+    const at = order.indexOf(tierId);
+    for (let i = at - 1; i >= 0; i -= 1) if (hasVisual(order[i], theme)) return order[i];
+    for (let i = at + 1; i < order.length; i += 1) if (hasVisual(order[i], theme)) return order[i];
+    return tierId;
+  }
+
+  /** catalog 裡出現過的主題（任何一級有畫面就算）；還沒有斗內畫面時用預設三個。 */
+  function donationThemes() {
+    const seen = new Set();
+    for (const tier of donationVisuals.values()) for (const variant of tier.variants) seen.add(variant.index);
+    return seen.size ? [...seen].sort((a, b) => a - b) : [...donationTiers.DONATION_THEMES];
+  }
+
+  /**
+   * 先挑主題、再找畫面：在主播沒取消的主題裡隨機（同一金額級數不連續重複），全取消就演第一個。
+   * 指定 preferred（試播）就照指定的演。這樣主播只勾新主題時，小額斗內也演新主題，不會跑回取消掉的主題。
+   */
+  function pickDonationTheme(tierId, preferred) {
+    const available = donationThemes();
+    if (Number.isInteger(preferred) && available.includes(preferred)) return preferred;
+    let pool = available.filter((index) => !settings.donations.themesOff.includes(index));
+    if (!pool.length) pool = [available[0]];
+    const key = `donation:${tierId}`;
+    const last = lastVariant.get(key);
+    if (pool.length > 1 && last != null) pool = pool.filter((index) => index !== last);
+    const pick = pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
+    lastVariant.set(key, pick);
+    return pick;
+  }
+
+  function donationDurationMs(visualTier, theme) {
+    const variant = donationVisuals.get(visualTier)?.variants.find((item) => item.index === theme);
+    const sec = Number(variant?.dur);
+    return Number.isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : donationTiers.TIER_DURATION_MS[visualTier];
+  }
+
+  function enqueueDonation(event, { bypassWait = false, force = false, variant = null } = {}) {
+    const cfg = settings.donations;
+    const twd = donationTiers.toTwd(event.amount, event.currency);
+    if (!force && twd < cfg.minTwd) return { ok: false, reason: 'below-min' };
+    const tierId = donationTiers.tierForTwd(twd, cfg.steps);
+    const theme = pickDonationTheme(tierId, variant);
+    const visualTier = visualTierFor(tierId, theme);
+    const id = enqueue({
+      kind: KIND_DONATION,
+      bypassWait,
+      durationMs: donationDurationMs(visualTier, theme),
+      payload: {
+        tier: visualTier,
+        level: tierId,
+        variant: theme,
+        name: event.anonymous ? '' : cleanText(event.name, TEXT_LIMITS.name),
+        anonymous: !!event.anonymous,
+        amount: event.amount,
+        currency: event.currency,
+        amountText: donationTiers.formatAmount(event.amount, event.currency),
+        message: cfg.showMessage ? cleanText(event.message, TEXT_LIMITS.message) : '',
+        source: event.source,
+        volume: settings.alerts.volume,
+      },
+    });
+    return id ? { ok: true, id, tier: tierId, waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
+  }
+
+  /** 各來源的斗內（手動觸發、NekoLive）都走這裡：看總開關、去重、最低金額。 */
+  function handleDonation(input = {}) {
+    const event = donationTiers.toDonationEvent(input);
+    if (event.eventId && rememberEvent(event.eventId)) return { ok: false, reason: 'duplicate' };
+    if (!settings.donations.enabled) return { ok: false, reason: 'disabled' };
+    if (!(event.amount > 0)) return { ok: false, reason: 'no-amount' };
+    return enqueueDonation(event);
+  }
+
   // ─── 揪團感謝 ───
 
   function handleRaid({ eventId = '', fromName = '', viewers = 0 } = {}) {
@@ -593,6 +686,23 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       }
       return enqueue({ kind: KIND_RAID, bypassWait: true, durationMs: settings.raid.durationSec * 1000, payload: { name: 'SampleChannel', viewers: 23, style: settings.raid.style } });
     }
+    if (kind === KIND_DONATION) {
+      // 試播：不看總開關與最低金額，馬上演；金額沒填就用該級門檻
+      const tierId = donationTiers.DONATION_TIERS.includes(options.tier) ? options.tier : 'd1';
+      const amount = Number(options.amount) > 0
+        ? Number(options.amount)
+        : (tierId === 'd1' ? Math.max(1, settings.donations.minTwd) : settings.donations.steps[tierId]);
+      const event = donationTiers.toDonationEvent({
+        source: 'manual',
+        name: options.name == null || options.name === '' ? 'SampleViewer' : options.name,
+        amount,
+        currency: options.currency || 'TWD',
+        message: options.message == null ? 'Thanks for the stream!' : options.message,
+      });
+      const theme = options.variant == null || options.variant === '' ? null : Number(options.variant);
+      const result = enqueueDonation(event, { bypassWait: true, force: true, variant: Number.isInteger(theme) ? theme : null });
+      return result.ok ? result.id : null;
+    }
     if (kind === KIND_POSTCARD) {
       return enqueue({
         kind: KIND_POSTCARD,
@@ -609,7 +719,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   return {
     getSettings, updateSettings,
-    handleRaid, handleSupport, armPostcard, dropPostcard, onTrackChanged, onTrackPlaying,
+    handleRaid, handleSupport, handleDonation, armPostcard, dropPostcard, onTrackChanged, onTrackPlaying,
     skip, clearAll, test, snapshot,
     setSongState, releaseWaiting, clearWaiting, status,
   };
@@ -617,6 +727,6 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
 module.exports = {
   createOverlayShow, normalizeSettings, cleanText,
-  DEFAULTS, LIMITS, ANCHORS, RAID_STYLES, RAID_MODES, POSTCARD_STYLES, KIND_POSTCARD, KIND_RAID, KIND_ALERT, MAX_QUEUE,
+  DEFAULTS, LIMITS, ANCHORS, RAID_STYLES, RAID_MODES, POSTCARD_STYLES, KIND_POSTCARD, KIND_RAID, KIND_ALERT, KIND_DONATION, MAX_QUEUE,
   CATALOG, GIFT_STEPS, RAID_STEPS, tierForCount, MAX_WAITING,
 };

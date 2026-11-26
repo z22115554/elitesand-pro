@@ -74,6 +74,11 @@
   // 下一版要發布的內容：發版時搬進 RELEASES（帶上版本號與日期）
   const UNRELEASED = [
     {
+      feature: 'donation-show',
+      title: ['斗內演出', 'Donation shows', '投げ銭の演出', '후원 연출', '打赏演出'],
+      desc: ['觀眾斗內時在 OBS 播全畫面演出，金額越多越華麗（分五級）。可連結 NekoLive 自動接收斗內，或在面板手動輸入其他平台的斗內；主題可勾一個固定或勾幾個隨機，唱歌時會先等。聲嶼只讀斗內紀錄，不經手金流。', 'Play a full-screen show in OBS when viewers donate, bigger for larger amounts (five tiers). Connect NekoLive to pick up donations automatically, or enter donations from other platforms in the panel. Check one theme to always use it or several to pick at random; shows wait while you sing. Elitesand Pro only reads donation records and never handles payments.', '視聴者が投げ銭すると OBS で全画面の演出を流し、金額が大きいほど豪華になります（5 段階）。NekoLive と連携すると自動で受け取れ、他のサービスの投げ銭はパネルから手動で入力できます。テーマは 1 つ選べば固定、複数選べばランダムで、歌っている間は待ちます。Elitesand Pro は投げ銭の記録を読むだけで、お金は扱いません。', '시청자가 후원하면 OBS에 전체 화면 연출을 띄우고, 금액이 클수록 화려해집니다(5단계). NekoLive를 연결하면 자동으로 받고, 다른 플랫폼의 후원은 패널에서 직접 입력할 수 있습니다. 테마는 하나만 고르면 고정, 여러 개를 고르면 무작위이며, 노래하는 동안에는 기다립니다. Elitesand Pro는 후원 기록만 읽고 결제는 다루지 않습니다.', '观众打赏时在 OBS 播全画面演出，金额越多越华丽（分五级）。可连接 NekoLive 自动接收打赏，或在面板手动输入其他平台的打赏；主题可勾一个固定或勾几个随机，唱歌时会先等。声屿只读取打赏记录，不经手资金。'],
+    },
+    {
       feature: 'jizura-horror-level',
       title: ['文字PV 濃厚恐怖', 'Dense horror for Lyric PV', '文字PV の濃厚ホラー', '텍스트 PV 진한 호러', '文字PV 浓厚恐怖'],
       desc: ['恐怖風部件多了「恐怖濃度」：選濃厚時大部分歌詞改用恐怖版面與動作，書體與配色也換成恐怖風（可關掉恐怖配色、保留自己的字色）。', 'Horror parts now have an intensity option: Dense uses horror layouts and motions for most lines and switches to horror fonts and colors (you can turn the horror colors off to keep your own).', 'ホラーパーツに「ホラーの濃さ」を追加しました。濃厚にすると、ほとんどの歌詞がホラーのレイアウトと動きになり、書体と配色もホラー風になります（ホラー配色はオフにして自分の文字色のままにもできます）。', '호러 파츠에 "호러 농도"가 생겼습니다. 진하게를 고르면 대부분의 가사가 호러 레이아웃과 동작을 쓰고 서체와 색도 호러풍으로 바뀝니다(호러 색상은 끄고 내 글자색을 유지할 수도 있습니다).', '恐怖风部件多了“恐怖浓度”：选浓厚时大部分歌词改用恐怖版面与动作，字体与配色也换成恐怖风（可关掉恐怖配色、保留自己的字色）。'],

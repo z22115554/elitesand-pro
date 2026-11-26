@@ -4,7 +4,7 @@
  * - 只動自己的元素（#overlay-show-root），不碰歌詞與 OBS 透明底色（鐵則 11）。
  * - 文字一律 textContent，伺服器已清洗；這裡再不吃任何 HTML。
  * - 純轉播：overlay-show:play 開演、overlay-show:clear 收場；來源重載後不會殘留。
- * - 全畫面演出（kind: alert）畫在內嵌的 /alert-show/stage.html（透明、不吃滑鼠事件）：
+ * - 全畫面演出（kind: alert／donation）畫在內嵌的 /alert-show/stage.html（透明、不吃滑鼠事件）：
  *   引擎有四百多 KB、一堆全域函式，放在 iframe 裡才不會跟歌詞頁的程式互相影響，
  *   也只有真的開了演出的人才會載入它。
  */
@@ -219,6 +219,11 @@
       volume: Math.max(0, Math.min(100, Number(payload.volume))) / 100,
       muted: stageMuted,
     };
+    if (message.kind === 'donation') {   // 斗內：金額字串、留言（舞台只用 canvas 畫字，不會當 HTML）
+      command.amountText = String(payload.amountText || '');
+      command.message = String(payload.message || '');
+      command.anonymous = payload.anonymous === true;
+    }
     if (host.ready) postToStage(command); else host.pending = command; // 還在載入：載好馬上演
   }
 
@@ -239,14 +244,14 @@
       stageCharacter = alerts.character;
       if (stage && stage.ready) postToStage({ type: 'character', character: stageCharacter });
     }
-    if (alerts.subEnabled || alerts.giftEnabled || (raid.enabled && raid.mode === 'show')) ensureStage();
+    if (alerts.subEnabled || alerts.giftEnabled || (raid.enabled && raid.mode === 'show') || (settings.donations && settings.donations.enabled)) ensureStage();
   }
 
   function play(message) {
     if (!message || typeof message !== 'object') return;
     const kind = message.kind;
     const payload = message.payload && typeof message.payload === 'object' ? message.payload : {};
-    if (kind === 'alert') { playAlert(message, payload); return; }
+    if (kind === 'alert' || kind === 'donation') { playAlert(message, payload); return; }
     if (kind !== 'postcard' && kind !== 'raid') return;
     stopAlert('');
     // 伺服器保證一次一個；萬一舊的沒收到 clear（斷線重連），先立即收掉，不疊兩張。
@@ -274,7 +279,7 @@
   }
 
   function clear(message) {
-    if (message && message.kind === 'alert') { stopAlert(String(message.id || '')); return; }
+    if (message && (message.kind === 'alert' || message.kind === 'donation')) { stopAlert(String(message.id || '')); return; }
     if (!current) return;
     if (message && message.id && String(message.id) !== current.id) return;
     leave(current);

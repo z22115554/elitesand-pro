@@ -253,7 +253,7 @@ test('訂閱演出：舞台與外層頁面之間只收同源、而且只收彼�
   ok(/function stop\([\s\S]{0,260}clearCanvas\(\)/.test(stage), '被收掉時也要清空');
   const display = read('public/js/overlay-show.js');
   ok(display.includes('event.origin !== window.location.origin || event.source !== stage.frame.contentWindow'));
-  ok(display.includes("if (kind === 'alert') { playAlert(message, payload); return; }"));
+  ok(display.includes("if (kind === 'alert' || kind === 'donation') { playAlert(message, payload); return; }"));
   ok(display.includes("SocketClient.on('overlay-show:settings', prepareStage)"), '有開演出才預先載入舞台');
   ok(/connection-change[\s\S]{0,160}stopAlert\(''\)/.test(display), '斷線時收掉演出');
   const css = read('public/css/overlay-show.css');
@@ -525,4 +525,71 @@ test('演出時機：演出時 BGM 讓路（壓低／暫停／不變），斷線
   ok(bgm.includes("if (alertActive && alertTiming.bgm === 'pause') { pausedForAlert = true; return; }"), '暫停模式下演出中不讓 BGM 自己接回來');
   ok(bgm.indexOf('let alertActive') < bgm.indexOf('function startPlayback'), '狀態變數要在使用前宣告');
   ok(bgm.includes('fadeGainNode.connect(duckGainNode);'), '壓低用獨立的音量節點，不跟淡入淡出互相蓋掉');
+});
+
+// ───────── 斗內演出（d5：演唱會／夜市／柏青哥）─────────
+test('斗內演出：目錄另外放一份 donation（不混進訂閱／贈訂／揪團），三個主題都有音效檔與合理秒數', () => {
+  const catalog = overlay.CATALOG;
+  ok(Array.isArray(catalog.donation), 'catalog.json 要有 donation');
+  eq(catalog.tiers.some((tier) => /^d\d$/.test(tier.id)), false, '斗內不可混進 tiers（設定畫面與停用清單會看到它）');
+  const d5 = catalog.donation.find((tier) => tier.id === 'd5');
+  ok(d5, '要有 d5');
+  eq(d5.variants.map((v) => v.name).join('、'), '全場起立、夜市大獎、激熱斗內、緊急快報、蠟筆塗鴉、必殺一擊、天燈花火、傳說寶箱');
+  const maxDur = (tier) => Math.max(...tier.variants.map((v) => v.dur));
+  for (const tier of catalog.donation) {
+    ok(/^d[1-5]$/.test(tier.id), `斗內級數名稱不對：${tier.id}`);
+    for (const v of tier.variants) {
+      ok(fs.existsSync(path.join(ROOT, 'public/alert-show/sfx', `${tier.id}_${v.index}.ogg`)), `缺音效 ${tier.id}_${v.index}.ogg`);
+      ok(v.dur >= 4 && v.dur <= 15, `${tier.id}:${v.index} 的秒數不合理`);
+    }
+  }
+  for (let i = 1; i < catalog.donation.length; i++) ok(maxDur(catalog.donation[i - 1]) <= maxDur(catalog.donation[i]), '金額越小的級數演出不可比較大的長');
+});
+
+test('斗內演出：引擎清洗留言（控制字元、換行、最多 140 字），匿名依語言顯示，標題與金額照資料', () => {
+  const vm = require('vm');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  const win = loadEngine(buildEngine());
+  const run = (code) => JSON.parse(vm.runInContext(code, win));
+  const a = run(`setTier('d5', 0); setLang('zh-TW'); setDonation({ name: '', anonymous: true, amountText: 'NT$100', message: 'a' + String.fromCharCode(7) + 'b' + String.fromCharCode(10) + 'c' + 'x'.repeat(300) }); JSON.stringify({ name: P.name, msg: P.msg, title: CFG.title, sub2: CFG.sub2, dur: DUR })`);
+  eq(a.name, '匿名');
+  eq(Array.from(a.msg).length, 140, '留言最多 140 字');
+  eq(a.msg.slice(0, 5), 'a b c', '控制字元與換行要變成空白');
+  eq(a.title, '全場起立!!');
+  eq(a.sub2, 'NT$100');
+  eq(a.dur, 13);
+  const b = run(`setLang('en'); JSON.stringify({ name: P.name, title: CFG.title })`);
+  eq(b.name, 'Anonymous');
+  eq(b.title, 'STANDING OVATION!!');
+  const c = run(`setLang('zh-TW'); setTier('d5', 1); setDonation({ name: '星見', anonymous: false, amountText: '¥500', message: '<b>hi</b>' }); JSON.stringify({ name: P.name, msg: P.msg, title: CFG.title })`);
+  eq(c.name, '星見');
+  eq(c.msg, '<b>hi</b>', '留言原樣保留，畫面只用 canvas 畫字');
+  eq(c.title, '夜市大獎!!');
+  for (const lang of ['zh-TW', 'zh-CN', 'ja', 'ko', 'en']) {
+    const d = run(`setLang('${lang}'); setTier('d5', 2); JSON.stringify({ title: CFG.title, stamp: LX('mkPrize'), anon: LX('anon'), thanks: LX('thanks'), extra: [LX('nwShow'), LX('nwFlash'), LX('nwMsg'), LX('nwExtra'), LX('nwIndex'), LX('cyStamp'), LX('mgSfx1'), LX('mgSfx2'), LX('mgSfx3'), LX('mgCrit'), LX('mgAtk', 'x'), LX('pxFound', 'x'), LX('pxGot', 'x', 'y'), LX('pxRare'), LX('pxItem')] })`);
+    ok(d.extra.every((v) => typeof v === 'string' && v.length > 0), `${lang} 缺新主題用字`);
+    for (let v = 0; v < 8; v++) ok(run(`setLang('${lang}'); setTier('d5', ${v}); JSON.stringify(CFG.title)`), `${lang} d5:${v} 沒有標題`);
+    ok(d.title && d.stamp && d.anon && d.thanks, `${lang} 缺斗內用字`);
+  }
+});
+
+test('斗內演出：/display 把 kind donation 交給舞台、舞台只用 canvas 畫留言，第一場之前先預熱', () => {
+  const display = read('public/js/overlay-show.js');
+  ok(display.includes("if (kind === 'alert' || kind === 'donation') { playAlert(message, payload); return; }"));
+  ok(/message\.kind === 'alert' \|\| message\.kind === 'donation'\)\) \{ stopAlert/.test(display), '收場也要收斗內');
+  ok(/kind === 'donation'\) \{[^}]*command\.amountText[^}]*command\.message[^}]*command\.anonymous/.test(display));
+  ok(display.includes('settings.donations && settings.donations.enabled'), '有開斗內演出就先載入舞台');
+  const stage = read('public/alert-show/stage.js');
+  ok(stage.includes('window.DON_TIERS && window.DON_TIERS[tier]') && stage.includes('window.setDonation(don)'));
+  ok(/waitFonts\(name \+ \(don \? don\.message/.test(stage), '留言的字也要等字型');
+  const engine = read('public/alert-show/engine.js');
+  ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(engine), '演出引擎不可把文字當 HTML');
+  const src = read('tools/alert-show/src/95_donation_warm.js');
+  ok(src.includes('window.warmDonation = function') && src.includes('g.clearRect(0, 0, W, H)') && !src.includes('window.ready ='), '預熱畫完要清空，而且不可掛在 window.ready 上（會拖慢載入後馬上要演的第一場）');
+  ok(stage.includes("setTimeout(function () { if (!current && typeof window.warmDonation === 'function') window.warmDonation(function () { return !!current; }); }, 1000);"), '舞台載好一秒後、沒在演才預熱，開演就停');
+  ok(src.includes('if (isBusy()) return;') && src.includes('setTimeout(step, 30)'), '預熱要一支一支做、中間讓出主執行緒');
+  for (const file of fs.readdirSync(path.join(ROOT, 'tools/alert-show/src')).filter((name) => /^(5\d|95)_.*\.js$/.test(name))) {
+    const text = read(`tools/alert-show/src/${file}`);
+    ok(![...text].some((ch) => ch.codePointAt(0) >= 0x1F300), `${file} 不可有 emoji`);
+  }
 });

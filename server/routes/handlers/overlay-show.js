@@ -42,6 +42,21 @@ function buildSimulatedEvent(payload) {
   }
 }
 
+/** 面板送來的斗內欄位：只收這幾個，型別不對就丟掉（清洗與截長度在 overlay-show 裡做）。 */
+function donationInput(payload) {
+  const src = payload && typeof payload === 'object' ? payload : {};
+  const amount = Number(src.amount);
+  return {
+    tier: typeof src.tier === 'string' ? src.tier : '',
+    variant: Number.isInteger(src.variant) ? src.variant : null, // 只有試播會指定主題
+    name: typeof src.name === 'string' ? src.name.slice(0, 60) : '',
+    anonymous: src.anonymous === true,
+    amount: Number.isFinite(amount) && amount > 0 ? amount : 0,
+    currency: typeof src.currency === 'string' ? src.currency.slice(0, 3) : 'TWD',
+    message: typeof src.message === 'string' ? src.message.slice(0, 400) : '',
+  };
+}
+
 function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
   if (socket.clientType !== 'controller') return;
 
@@ -63,10 +78,10 @@ function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
     const service = getOverlayShow();
     if (!service) { reply(ack, { ok: false, error: '互動演出服務尚未啟動' }); return; }
     const kind = payload && payload.kind;
-    if (kind !== 'postcard' && kind !== 'raid' && kind !== 'alert') { reply(ack, { ok: false, error: '不認得的演出類型' }); return; }
-    const options = kind === 'alert'
-      ? { tier: payload.tier, variant: payload.variant, count: payload.count, name: typeof payload.name === 'string' ? payload.name : '' }
-      : {};
+    if (kind !== 'postcard' && kind !== 'raid' && kind !== 'alert' && kind !== 'donation') { reply(ack, { ok: false, error: '不認得的演出類型' }); return; }
+    let options = {};
+    if (kind === 'alert') options = { tier: payload.tier, variant: payload.variant, count: payload.count, name: typeof payload.name === 'string' ? payload.name : '' };
+    if (kind === 'donation') options = donationInput(payload);
     reply(ack, service.test(kind, options) ? { ok: true } : { ok: false, error: '演出佇列已滿，請稍後再試' });
   });
 
@@ -102,6 +117,17 @@ function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
     const support = toSupportEvent(event.notification, eventId);
     if (!support) { reply(ack, { ok: false, reason: 'ignored', simulated: true }); return; }
     reply(ack, { ...service.handleSupport(support), simulated: true });
+  });
+
+  // 手動斗內：給沒有開放 API 的斗內平台用，主播或房管在面板輸入名字、金額、留言。
+  // 跟試播不同，這是真的斗內：照總開關、最低金額、唱歌時等待的規則走。
+  socket.on('overlay-show:donate', (payload, ack) => {
+    const service = getOverlayShow();
+    if (!service) { reply(ack, { ok: false, error: '互動演出服務尚未啟動' }); return; }
+    const input = donationInput(payload);
+    if (!(input.amount > 0)) { reply(ack, { ok: false, reason: 'no-amount' }); return; }
+    const eventId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    reply(ack, service.handleDonation({ ...input, eventId, source: 'manual' }));
   });
 
   socket.on('overlay-show:skip', (payload, ack) => {

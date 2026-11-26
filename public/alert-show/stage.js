@@ -66,9 +66,17 @@
     if (!Array.isArray(list) || !list.length) { post('error', { id: message.id, error: 'unknown-tier' }); return; }
     var variant = clampInt(message.variant, 0, list.length - 1, 0);
     if (!list[variant]) variant = 0;
+    var donation = !!(window.DON_TIERS && window.DON_TIERS[tier]);
     var count = tier === 'sub' ? 0 : clampInt(message.n, 1, 9999999, 1);
     var lang = LANGS.indexOf(message.lang) >= 0 ? message.lang : 'zh-TW';
     var name = String(message.name == null ? '' : message.name).slice(0, 60);
+    // 斗內：金額字串由伺服器排好；留言只會用 canvas 畫字（不當 HTML），長度與控制字元引擎會再清一次
+    var don = donation ? {
+      name: name,
+      anonymous: message.anonymous === true,
+      amountText: String(message.amountText == null ? '' : message.amountText).slice(0, 24),
+      message: String(message.message == null ? '' : message.message).slice(0, 400),
+    } : null;
     var volume = Math.max(0, Math.min(1, Number(message.volume)));
     if (!isFinite(volume)) volume = 0.7;
 
@@ -77,13 +85,13 @@
     current = { id: String(message.id || '') };
 
     // 換角色圖是非同步的：等最近一次換圖完成再開演，不會演到一半才換臉。
-    window.ready.then(function () { return characterJob; }).then(function () { return waitFonts(name); }).then(function () {
+    window.ready.then(function () { return characterJob; }).then(function () { return waitFonts(name + (don ? don.message + don.amountText : '')); }).then(function () {
       if (mine !== token) return;
-      P.n = count;
+      P.n = donation ? 1 : count;
       P.bg = "0";
       window.setTier(tier, variant);
       window.setLang(lang);
-      window.setName(name);
+      if (don) window.setDonation(don); else window.setName(name);
       var duration = Number(window.DUR) || 4;
 
       if (volume > 0 && !message.muted) {
@@ -198,6 +206,8 @@
   window.ready.then(function () {
     clearCanvas();
     post('ready', {});
+    // 斗內演出的快取先建好（載好一秒後、而且沒有在演才做；馬上要演的時候不搶第一場的時間）
+    setTimeout(function () { if (!current && typeof window.warmDonation === 'function') window.warmDonation(function () { return !!current; }); }, 1000);
     // 開發用：stage.html?autoplay=g50:1&n=50&name=xxx 直接演一次（沒有外層頁面時）。
     var query = new URLSearchParams(location.search);
     var auto = query.get('autoplay');

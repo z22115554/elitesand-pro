@@ -1,0 +1,279 @@
+/**
+ * 斗內演出（面板）：卡片上的開關、「演出與門檻」的斗內分頁（分級門檻、試播、手動斗內、NekoLive 連結）。
+ * 設定以伺服器為準（overlay-show 設定的 donations 區塊），這裡只送部分更新、收到廣播再重畫。
+ * NekoLive 的 token 永遠留在伺服器，面板只看得到「有沒有連結、帳號名稱、最近一次錯誤」。
+ */
+(function () {
+  'use strict';
+
+  const el = (id) => document.getElementById(id);
+  const t = (key, vars) => (window.I18n ? window.I18n.t(key, vars) : key);
+  const pane = el('alert-show-donation');
+  if (!pane || typeof SocketClient === 'undefined') return;
+
+  const STEPS = ['d2', 'd3', 'd4', 'd5'];
+  const ui = {
+    cardEnabled: el('donation-show-enabled'),
+    enabled: el('donation-show-enabled-modal'),
+    showMessage: el('donation-show-message'),
+    min: el('donation-show-min'),
+    steps: Object.fromEntries(STEPS.map((id) => [id, el(`donation-show-${id}`)])),
+    nekoState: el('donation-neko-state'),
+    nekoConnect: el('donation-neko-connect'),
+    nekoDisconnect: el('donation-neko-disconnect'),
+    nekoNote: el('donation-neko-note'),
+    name: el('donation-manual-name'),
+    amount: el('donation-manual-amount'),
+    currency: el('donation-manual-currency'),
+    message: el('donation-manual-message'),
+    anonymous: el('donation-manual-anonymous'),
+    send: el('donation-manual-send'),
+    result: el('donation-manual-result'),
+  };
+
+  let donations = null;
+  let neko = null;
+  let nekoBusy = false;
+
+  function tierName(tierId) {
+    const n = Number(String(tierId || '').replace('d', '')) || 1;
+    return t('donation.tierName', { n });
+  }
+
+  function render() {
+    if (donations) {
+      [ui.cardEnabled, ui.enabled].forEach((box) => { if (box) box.checked = !!donations.enabled; });
+      if (ui.showMessage) ui.showMessage.checked = donations.showMessage !== false;
+      // 正在輸入的欄位不要被廣播蓋掉
+      if (ui.min && document.activeElement !== ui.min) ui.min.value = donations.minTwd;
+      STEPS.forEach((id) => {
+        const input = ui.steps[id];
+        if (input && document.activeElement !== input) input.value = donations.steps?.[id] ?? '';
+      });
+      renderThemes();
+    }
+    renderNeko();
+  }
+
+  function renderNeko() {
+    if (!ui.nekoState) return;
+    const s = neko || { connected: false };
+    let text = t('donation.nekoNotConnected');
+    if (s.connected && s.needsReauth) text = t('donation.nekoNeedsReauth');
+    else if (s.connected) text = s.account?.name ? t('donation.nekoConnected', { name: s.account.name }) : t('donation.nekoConnectedNoName');
+    ui.nekoState.textContent = text;
+    ui.nekoState.dataset.state = s.connected ? (s.needsReauth ? 'warn' : 'on') : 'off';
+    ui.nekoConnect.hidden = !!s.connected && !s.needsReauth;
+    ui.nekoDisconnect.hidden = !s.connected;
+    ui.nekoConnect.disabled = nekoBusy;
+    ui.nekoDisconnect.disabled = nekoBusy;
+    if (s.connected && !s.needsReauth && donations && !donations.enabled) ui.nekoNote.textContent = t('donation.nekoPausedOff');
+    else if (s.lastError) ui.nekoNote.textContent = t('donation.nekoError', { error: s.lastError });
+    else if (!nekoBusy) ui.nekoNote.textContent = '';
+  }
+
+  function applySettings(settings) {
+    if (!settings || !settings.donations) return;
+    donations = settings.donations;
+    render();
+  }
+
+  function send(partial) {
+    SocketClient.sendWithCallback('overlay-show:settings:update', { donations: partial }, (result) => {
+      if (result?.ok && result.settings) applySettings(result.settings);
+    });
+  }
+
+  function readSteps() {
+    const steps = {};
+    STEPS.forEach((id) => { steps[id] = Number(ui.steps[id]?.value) || 0; });
+    return steps;
+  }
+
+  function resultText(result) {
+    if (result?.ok) return result.waiting ? t('donation.resultWaiting', { tier: tierName(result.tier) }) : t('donation.resultPlayed', { tier: tierName(result.tier) });
+    switch (result?.reason) {
+      case 'disabled': return t('donation.resultDisabled');
+      case 'below-min': return t('donation.resultBelowMin');
+      case 'no-amount': return t('donation.resultNoAmount');
+      case 'queue-full': return t('alertShow.simQueueFull');
+      default: return result?.error || t('donation.resultFailed');
+    }
+  }
+
+  // ─── 設定 ───
+  [ui.cardEnabled, ui.enabled].forEach((box) => box?.addEventListener('change', () => send({ enabled: box.checked })));
+  ui.showMessage?.addEventListener('change', () => send({ showMessage: ui.showMessage.checked }));
+  ui.min?.addEventListener('change', () => send({ minTwd: Number(ui.min.value) || 1, steps: readSteps() }));
+  STEPS.forEach((id) => ui.steps[id]?.addEventListener('change', () => send({ steps: readSteps() })));
+
+  // ─── 主題：照 /alert-show/catalog.json 的 donation 區塊長出來，新主題加進 catalog 就自動出現 ───
+  // 伺服器記的是「取消勾選的主題」（themesOff），所以新主題預設是勾選的。勾一個＝固定，勾幾個＝隨機；至少留一個。
+  const themeList = el('donation-show-themes');
+  let themes = null; // [{ index, tier（試播用：有這主題畫面的最高一級）, name（catalog 的演出名，翻譯表沒有時備用） }]
+
+  function loadThemes() {
+    return fetch('/alert-show/catalog.json', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((catalog) => {
+        const byIndex = new Map();
+        const tiers = Array.isArray(catalog?.donation) ? catalog.donation : [];
+        // 由低到高掃，同一主題留最高一級（試播演最華麗的那支）
+        ['d1', 'd2', 'd3', 'd4', 'd5'].forEach((tierId) => {
+          const tier = tiers.find((item) => item && item.id === tierId);
+          (tier?.variants || []).forEach((variant) => {
+            if (Number.isInteger(variant.index)) byIndex.set(variant.index, { index: variant.index, tier: tierId, name: String(variant.name || '') });
+          });
+        });
+        themes = byIndex.size
+          ? [...byIndex.values()].sort((a, b) => a.index - b.index)
+          : [0, 1, 2].map((index) => ({ index, tier: 'd5', name: '' })); // 還沒有斗內畫面（只有資料流分支）
+        renderThemes();
+      });
+  }
+
+  function label(key, fallback) {
+    const text = t(key);
+    return text && text !== key ? text : fallback;
+  }
+
+  function renderThemes() {
+    if (!themeList || !themes) return;
+    const off = new Set(Array.isArray(donations?.themesOff) ? donations.themesOff : []);
+    const focused = document.activeElement?.dataset?.focusKey || '';
+    themeList.replaceChildren(...themes.map((theme) => {
+      const item = document.createElement('li');
+      item.className = 'alert-variant';
+      const check = document.createElement('label');
+      check.className = 'alert-variant-check';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.dataset.donationTheme = String(theme.index);
+      box.dataset.focusKey = `theme-${theme.index}`;
+      box.checked = !off.has(theme.index);
+      const name = document.createElement('span');
+      name.className = 'alert-variant-name';
+      name.textContent = label(`donation.theme${theme.index}`, theme.name || t('donation.themeN', { n: theme.index + 1 }));
+      check.append(box, name);
+      const show = document.createElement('span');
+      show.className = 'alert-variant-dur';
+      show.textContent = label(`donation.v.${theme.tier}.${theme.index}`, theme.name);
+      const preview = document.createElement('button');
+      preview.type = 'button';
+      preview.className = 'btn btn-sm btn-ghost';
+      preview.textContent = t('donation.test');
+      preview.dataset.donationTest = theme.tier;
+      preview.dataset.donationVariant = String(theme.index);
+      preview.dataset.focusKey = `theme-test-${theme.index}`;
+      preview.setAttribute('aria-label', `${t('donation.test')}：${name.textContent}`);
+      item.append(check, show, preview);
+      return item;
+    }));
+    if (focused) themeList.querySelector(`[data-focus-key="${focused}"]`)?.focus();
+  }
+
+  themeList?.addEventListener('change', (event) => {
+    const box = event.target.closest('input[data-donation-theme]');
+    if (!box || !themes) return;
+    const boxes = [...themeList.querySelectorAll('input[data-donation-theme]')];
+    if (!boxes.some((item) => item.checked)) {
+      box.checked = true;
+      ui.result.textContent = t('donation.keepOneTheme');
+      return;
+    }
+    send({ themesOff: boxes.filter((item) => !item.checked).map((item) => Number(item.dataset.donationTheme)) });
+  });
+  window.addEventListener('i18n:change', renderThemes);
+  loadThemes();
+
+  // ─── 試播：不看開關，馬上演；金額用該級門檻 ───
+  pane.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-donation-test]');
+    if (!button) return;
+    const variant = button.dataset.donationVariant;
+    SocketClient.sendWithCallback('overlay-show:test', {
+      kind: 'donation',
+      tier: button.dataset.donationTest,
+      ...(variant == null ? {} : { variant: Number(variant) }), // 主題列的試播指定主題；分級的試播照勾選隨機
+      name: t('alertShow.sampleName'),
+      message: t('donation.sampleMessage'),
+    }, (result) => {
+      ui.result.textContent = result?.ok ? t('donation.resultPlayed', { tier: tierName(button.dataset.donationTest) }) : (result?.error || t('donation.resultFailed'));
+    });
+  });
+
+  // ─── 手動斗內 ───
+  ui.send?.addEventListener('click', () => {
+    const amount = Number(ui.amount.value);
+    if (!(amount > 0)) { ui.result.textContent = t('donation.resultNoAmount'); ui.amount.focus(); return; }
+    ui.send.disabled = true;
+    SocketClient.sendWithCallback('overlay-show:donate', {
+      name: ui.name.value.trim(),
+      amount,
+      currency: ui.currency.value,
+      message: ui.message.value.trim(),
+      anonymous: ui.anonymous.checked,
+    }, (result) => {
+      ui.send.disabled = false;
+      ui.result.textContent = resultText(result);
+      if (result?.ok) { ui.amount.value = ''; ui.message.value = ''; }
+    });
+  });
+
+  // ─── NekoLive ───
+  async function api(path, method = 'GET') {
+    const response = await PinAuth.fetchWithPin(path, { method, headers: { 'Content-Type': 'application/json' } });
+    let data = null;
+    try { data = await response.json(); } catch (_) { data = null; }
+    if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`);
+    return data;
+  }
+
+  async function loadNeko() {
+    try { neko = await api('/api/nekolive/status'); } catch (_) { /* PIN 還沒驗或伺服器沒起來：維持原樣 */ }
+    renderNeko();
+  }
+
+  ui.nekoConnect?.addEventListener('click', async () => {
+    nekoBusy = true;
+    renderNeko();
+    try {
+      const { url } = await api('/api/nekolive/authorize', 'POST');
+      // 桌面版會交給系統瀏覽器開（electron/shell.js 只放行 NekoLive 授權頁）；瀏覽器版開新分頁
+      window.open(url, '_blank', 'noopener');
+      ui.nekoNote.textContent = t('donation.nekoWaiting');
+    } catch (error) {
+      ui.nekoNote.textContent = error.message;
+    } finally {
+      nekoBusy = false;
+      renderNeko();
+    }
+  });
+
+  ui.nekoDisconnect?.addEventListener('click', async () => {
+    nekoBusy = true;
+    renderNeko();
+    try { neko = await api('/api/nekolive/disconnect', 'POST'); ui.nekoNote.textContent = ''; } catch (error) { ui.nekoNote.textContent = error.message; }
+    nekoBusy = false;
+    renderNeko();
+  });
+
+  SocketClient.on('nekolive:status', (status) => {
+    const wasConnected = !!neko?.connected;
+    neko = status;
+    if (!wasConnected && status?.connected) ui.nekoNote.textContent = '';
+    renderNeko();
+  });
+  SocketClient.on('overlay-show:settings', applySettings);
+  SocketClient.on('connection-change', (connected) => { if (connected) { loadSettings(); loadNeko(); } });
+  window.addEventListener('i18n:change', render);
+
+  function loadSettings() {
+    SocketClient.sendWithCallback('overlay-show:settings:get', {}, (result) => { if (result?.ok) applySettings(result.settings); });
+  }
+
+  window.DonationShowPanel = { render: () => { render(); loadNeko(); } };
+  loadSettings();
+  loadNeko();
+})();

@@ -21,7 +21,7 @@ const COUNT = { g1: 1, g5: 5, g10: 10, g25: 25, g50: 50, g100: 100, r1: 5, r2: 2
   await page.evaluate(() => window.ready);
   const catalog = await (await fetch(`${base}/alert-show/catalog.json`)).json();
   const jobs = [];
-  for (const tier of catalog.tiers) for (const v of tier.variants) {
+  for (const tier of catalog.tiers.concat(catalog.donation || [])) for (const v of tier.variants) {
     const key = `${tier.id}:${v.index}`;
     if (!only.length || only.includes(key)) jobs.push({ tier: tier.id, variant: v.index, name: v.name, dur: v.dur });
   }
@@ -32,7 +32,7 @@ const COUNT = { g1: 1, g5: 5, g10: 10, g25: 25, g50: 50, g100: 100, r1: 5, r2: 2
       const orig = window.draw;
       window.draw = (t) => { const a = performance.now(); orig(t); ms.push(performance.now() - a); };
       window.__alertStagePerf = null;
-      window.__alertStage.play({ id: 'perf', tier, variant, n, name: '星見ほたる', muted: true });
+      window.__alertStage.play({ id: 'perf', tier, variant, n, name: '星見ほたる', muted: true, amountText: 'NT$5,000', message: '第一次斗內！每次聽你唱歌，一整天的疲勞都不見了。今天的歌回也超讚，繼續加油喔～' });
       const timer = setInterval(() => {
         const p = window.__alertStagePerf;
         if (!p) return;

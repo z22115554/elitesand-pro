@@ -25,8 +25,8 @@ function buildEngine() {
   return `window.__V2_TEXT = ${JSON.stringify(chars)};\n${body}`;
 }
 
-/** 在假的瀏覽器環境跑一次引擎，把演出登記表讀出來（只需要等級、順序、秒數）。 */
-function readCatalog(engineSource) {
+/** 在假的瀏覽器環境跑一次引擎，回傳那個環境；extra 是接在引擎後面一起跑的程式（測試也用它檢查斗內資料的清洗）。 */
+function loadEngine(engineSource, extra = '') {
   const vm = require('vm');
   const noop = () => {};
   const ctx2d = new Proxy(function () {}, {
@@ -50,23 +50,32 @@ function readCatalog(engineSource) {
   };
   win.window = win; win.globalThis = win; win.self = win;
   vm.createContext(win);
-  vm.runInContext(`${engineSource}\n;window.__CAT = { VARS: Object.fromEntries(Object.keys(VARS).map((id) => [id, VARS[id].map((v, i) => ({ name: v.name, dur: setTier(id, i) }))])), TIER_MIN: window.TIER_MIN, RAID_MIN: window.RAID_MIN };`, win, { filename: 'engine.js' });
+  vm.runInContext(`${engineSource}\n;${extra}`, win, { filename: 'engine.js' });
   if (win.ready && typeof win.ready.catch === 'function') win.ready.catch(noop);
+  return win;
+}
+
+/** 把演出登記表讀出來（只需要等級、順序、秒數）。 */
+function readCatalog(engineSource) {
+  const win = loadEngine(engineSource, 'window.__CAT = { VARS: Object.fromEntries(Object.keys(VARS).map((id) => [id, VARS[id].map((v, i) => ({ name: v.name, dur: setTier(id, i) }))])), TIER_MIN: window.TIER_MIN, RAID_MIN: window.RAID_MIN };');
   const { VARS, TIER_MIN, RAID_MIN } = win.__CAT;
   const order = ['sub', 'g1', 'g5', 'g10', 'g25', 'g50', 'g100', 'r1', 'r2', 'r3', 'r4'];
+  const variantsOf = (id, list) => list.map((v, index) => {
+    if (!v || typeof v.dur !== 'number') throw new Error(`${id} 第 ${index} 種演出沒有秒數`);
+    return { index, name: String(v.name || ''), dur: Math.round(v.dur * 100) / 100 };
+  });
   const tiers = order.map((id) => {
     const list = VARS[id];
     if (!Array.isArray(list) || !list.length) throw new Error(`演出登記表缺少等級 ${id}`);
-    return {
-      id,
-      group: id === 'sub' ? 'sub' : (id[0] === 'r' ? 'raid' : 'gift'),
-      variants: list.map((v, index) => {
-        if (!v || typeof v.dur !== 'number') throw new Error(`${id} 第 ${index} 種演出沒有秒數`);
-        return { index, name: String(v.name || ''), dur: Math.round(v.dur * 100) / 100 };
-      }),
-    };
+    return { id, group: id === 'sub' ? 'sub' : (id[0] === 'r' ? 'raid' : 'gift'), variants: variantsOf(id, list) };
   });
-  return { version: 1, giftMin: { ...TIER_MIN }, raidMin: { ...RAID_MIN }, tiers };
+  // 斗內（d1～d5）另外放一份：第幾種＝第幾個主題。不混進 tiers，訂閱／贈訂／揪團的設定畫面與停用清單不會看到它。
+  const donation = Object.keys(VARS).filter((id) => /^d[1-5]$/.test(id) && VARS[id].length).sort().map((id) => {
+    const list = VARS[id];
+    if (list.some((v) => !v)) throw new Error(`${id} 的主題編號有缺號`);
+    return { id, variants: variantsOf(id, list) };
+  });
+  return { version: 1, giftMin: { ...TIER_MIN }, raidMin: { ...RAID_MIN }, tiers, donation };
 }
 
 function main() {
@@ -88,4 +97,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { buildEngine, readCatalog };
+module.exports = { buildEngine, readCatalog, loadEngine };
