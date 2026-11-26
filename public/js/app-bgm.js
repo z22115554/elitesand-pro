@@ -176,7 +176,7 @@
   }
 
   function onAlertStart(message) {
-    if (!message || (message.kind !== 'alert' && message.kind !== 'raid')) return;
+    if (!message || (message.kind !== 'alert' && message.kind !== 'raid' && message.kind !== 'donation')) return;
     alertActive = String(message.id || 'alert');
     clearTimeout(alertSafetyTimer);
     alertSafetyTimer = setTimeout(() => onAlertEnd({ id: alertActive }), Math.max(3000, Number(message.durationMs) || 8000) + 3000);

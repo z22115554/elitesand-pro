@@ -35,6 +35,7 @@ const registerTwitchHandlers = require('./handlers/twitch');
 const registerPublicRequestHandlers = require('./handlers/public-request');
 const registerBgmHandlers = require('./handlers/bgm');
 const registerOverlayShowHandlers = require('./handlers/overlay-show');
+const { AUDIENCE_CLIENT_TYPE } = registerOverlayShowHandlers;
 const { registerMoonEventHandlers, registerHalloweenEventHandlers, moonEvent, halloweenEvent } = require('../services/retired-seasonal-events');
 // 限時節慶活動疊加層：clientType 同時是 socket 事件前綴（moon:update、halloween:update…）。
 const SEASONAL_OVERLAYS = new Map([['moon', moonEvent], ['halloween', halloweenEvent]]);
@@ -60,7 +61,7 @@ const log = createLogger('Socket');
 // 疊加層豁免 PIN；但它不是「畫面唯讀」而是「引擎回報結果」，允許送的事件見下面
 // READ_ONLY_EVENTS 的 webgpu:job:* 那幾個，且每個 handler 都會再驗證真的是這個 socket。
 // practice-overlay：練唱 OBS 疊加層（音軌、評等、結算），同樣唯讀、豁免 PIN（鐵則 14）。
-const PIN_EXEMPT_CLIENT_TYPES = new Set(['display', 'display-spout', 'setlist', 'display-preview', 'setlist-preview', 'webgpu-engine', 'practice-overlay', ...SEASONAL_OVERLAYS.keys()]);
+const PIN_EXEMPT_CLIENT_TYPES = new Set(['display', 'display-spout', 'setlist', 'display-preview', 'setlist-preview', 'webgpu-engine', 'practice-overlay', AUDIENCE_CLIENT_TYPE, ...SEASONAL_OVERLAYS.keys()]);
 // prompter（跟唱視圖）給主播自己看，不是唯讀的 OBS 疊加層——跟 remote 一樣要 PIN、也能送播放指令。
 const CLIENT_TYPES = new Set(['controller', 'remote', 'prompter', ...PIN_EXEMPT_CLIENT_TYPES]);
 const READ_ONLY_EVENTS = new Set([
@@ -530,7 +531,10 @@ module.exports = function socketHandler(io, {
       else if (type === 'webgpu-engine') webgpuSeparationJobs.handleEngineConnected(socket);
       // Room membership is assigned only after the handshake-fixed type is confirmed.
       // All state/media broadcasts below can therefore choose the least-privilege payload.
-      if (typeof socket.join === 'function') socket.join(socket.readOnly ? READ_ONLY_ROOM : CONTROL_ROOM);
+      if (typeof socket.join === 'function') {
+        socket.join(socket.readOnly ? READ_ONLY_ROOM : CONTROL_ROOM);
+        registerOverlayShowHandlers.joinOutputRoom(socket);
+      }
       runtimeEvidence.recordSocketConnected({ socketId: socket.id, clientType: type });
       // 正式 OBS 輸出連線本身就是核心功能使用；面板內預覽不計入。
       if (type === 'display' || type === 'setlist') {
@@ -546,7 +550,7 @@ module.exports = function socketHandler(io, {
       // 面板內的預覽 iframe 也要收，預覽才會跟正式來源顯示同一種語言。
       // controller 也收：面板要用 mode 還原「OBS 顯示語言」選單的選項（不會動面板自己的語言）。
       if (type === 'controller' || type === 'display' || type === 'display-spout' || type === 'display-preview'
-        || type === 'setlist' || type === 'setlist-preview' || type === 'practice-overlay' || SEASONAL_OVERLAYS.has(type)) {
+        || type === 'setlist' || type === 'setlist-preview' || type === 'practice-overlay' || type === AUDIENCE_CLIENT_TYPE || SEASONAL_OVERLAYS.has(type)) {
         socket.emit('obs-locale:update', {
           mode: ctx.playState.obsLocale,
           panelLocale: ctx.playState.panelLocale,
@@ -571,7 +575,7 @@ module.exports = function socketHandler(io, {
       } else if (type === 'practice-overlay') {
         // 練唱疊加層不需要整份 state：只要目前的練唱歌曲、外觀與時鐘
         practiceOverlay.greet(socket);
-      } else if (type !== 'webgpu-engine') {
+      } else if (type !== 'webgpu-engine' && type !== AUDIENCE_CLIENT_TYPE) {
         // webgpu-engine 不需要完整 state（歌詞、播放清單等）——它只回應伺服器主動
         // 派發的 webgpu:job:start，不需要自己知道目前播放狀態，省一份無用的大 payload。
         socket.emit('state:sync', ctx.getPublicState());

@@ -327,6 +327,7 @@ app.use((req, res, next) => {
     ['/practice-overlay', 'practice-overlay.html'], ['/practice-overlay.html', 'practice-overlay.html'],
     ['/display', 'display.html'], ['/display.html', 'display.html'],
     ['/setlist', 'setlist.html'], ['/setlist.html', 'setlist.html'],
+    ['/audience-overlay', 'audience-overlay.html'], ['/audience-overlay.html', 'audience-overlay.html'],
   ]).get(pathname);
   if (!sourcePage) return next();
   return requireSourceAccess(req, res, () => sendNoCache(res, sourcePage));
@@ -503,10 +504,12 @@ const socketApi = socketHandler(io);
 // ─── Twitch：本機 Device Code Flow + EventSub WebSocket ───
 // 未填 twitchClientId 時 service 保持閒置，零外連；設定後才會在登入成功後建立 EventSub。
 const { TwitchService } = require('./services/twitch-service');
-// OBS 互動演出（點歌明信片、揪團感謝）：一次只演一個的佇列，純轉播給 /display，不進 state。
-let nekolive = null; // 斗內來源（下方建立）；斗內演出開關一改就重新決定要不要輪詢
+// OBS 觀眾演出：共用一條佇列，畫面在歌詞來源或獨立的觀眾演出來源呈現。
+// 斗內來源（nekolive，下方建立）：斗內演出開關一改就重新決定要不要輪詢。
+const { emitOverlayEvent } = require('./routes/handlers/overlay-show');
+let nekolive = null;
 const overlayShow = require('./services/overlay-show').createOverlayShow({
-  emit: (event, payload) => io.emit(event, payload),
+  emit: (event, payload, output) => emitOverlayEvent(io, event, payload, output),
   onSettingsChange: (settings) => {
     io.emit('overlay-show:settings', settings);
     nekolive?.syncPolling();

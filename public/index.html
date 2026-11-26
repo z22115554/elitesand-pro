@@ -2176,9 +2176,23 @@
             <div class="playlist-head">
               <div>
                 <p id="overlay-show-title" class="eyebrow m-0 overlay-show-title"><span data-i18n="overlayShow.title">觀眾演出</span><span data-new-badge-slot></span></p>
-                <p class="sub" data-i18n="overlayShow.hint">顯示在 OBS 的歌詞來源（/display）上，一次只演一個。</p>
+                <p class="sub" data-i18n="overlayShow.hint">在選定的 OBS 來源上一次播放一個演出。</p>
               </div>
               <button id="overlay-show-skip" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.skip">收掉目前演出</button>
+            </div>
+
+            <div class="field">
+              <label for="overlay-show-output" data-i18n="overlayShow.output">演出顯示來源</label>
+              <select id="overlay-show-output" class="input" aria-describedby="overlay-show-output-hint">
+                <option value="lyrics" data-i18n="overlayShow.outputLyrics">跟隨歌詞來源（預設）</option>
+                <option value="standalone" data-i18n="overlayShow.outputStandalone">獨立觀眾演出來源</option>
+              </select>
+              <p id="overlay-show-output-hint" class="field-hint" data-i18n="overlayShow.outputHint">先將下方網址新增為 OBS 瀏覽器來源，再切到「獨立觀眾演出來源」。切換從下一個演出開始生效。</p>
+              <label for="overlay-show-source-url" data-i18n="overlayShow.sourceUrl">獨立 OBS 來源網址</label>
+              <div class="public-request-share-input-row">
+                <input id="overlay-show-source-url" class="input" type="text" readonly>
+                <button id="overlay-show-copy-source" class="btn btn-sm btn-ghost" type="button" data-i18n="common.copy">複製</button>
+              </div>
             </div>
 
             <div id="overlay-show-postcard-group" class="overlay-show-group">

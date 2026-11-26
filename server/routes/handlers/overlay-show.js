@@ -5,8 +5,28 @@
 'use strict';
 
 const { toSupportEvent } = require('../../services/twitch-service');
+const { CONTROL_ROOM } = require('../../utils/socket-broadcast');
 
 const DISPLAY_CLIENT_TYPES = new Set(['display', 'display-preview', 'display-spout']);
+const AUDIENCE_CLIENT_TYPE = 'audience-overlay';
+const OUTPUT_ROOMS = Object.freeze({ lyrics: 'overlay-show:lyrics', standalone: 'overlay-show:standalone' });
+
+function outputForClient(type) {
+  if (type === AUDIENCE_CLIENT_TYPE) return 'standalone';
+  if (DISPLAY_CLIENT_TYPES.has(type)) return 'lyrics';
+  return null;
+}
+
+function joinOutputRoom(socket) {
+  const output = outputForClient(socket.clientType);
+  if (output) socket.join(OUTPUT_ROOMS[output]);
+}
+
+function emitOverlayEvent(io, event, payload, output) {
+  // 面板仍要接收開始、結束以控制 BGM，渲染則只送到這場演出選定的來源。
+  const rooms = output ? [CONTROL_ROOM, OUTPUT_ROOMS[output]] : [CONTROL_ROOM];
+  io.to(rooms).emit(event, payload);
+}
 
 /**
  * OBS 顯示端一連上就給它目前的設定：有開全畫面演出的話，先把舞台與角色圖載好，第一次演出才不會慢半拍。
@@ -14,7 +34,7 @@ const DISPLAY_CLIENT_TYPES = new Set(['display', 'display-preview', 'display-spo
  * 只送出設定內容（開關、門檻、音量、角色圖），不給它任何修改或觸發的事件。
  */
 function sendSettingsToDisplay(socket, service) {
-  if (!service || !DISPLAY_CLIENT_TYPES.has(socket.clientType)) return false;
+  if (!service || !outputForClient(socket.clientType)) return false;
   socket.emit('overlay-show:settings', service.getSettings());
   return true;
 }
@@ -139,4 +159,7 @@ function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
 
 module.exports = registerOverlayShowHandlers;
 module.exports.sendSettingsToDisplay = sendSettingsToDisplay;
+module.exports.joinOutputRoom = joinOutputRoom;
+module.exports.emitOverlayEvent = emitOverlayEvent;
+module.exports.AUDIENCE_CLIENT_TYPE = AUDIENCE_CLIENT_TYPE;
 module.exports.buildSimulatedEvent = buildSimulatedEvent;

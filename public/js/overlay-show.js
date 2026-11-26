@@ -1,5 +1,5 @@
 /**
- * OBS 互動演出（/display 疊加）：點歌明信片、Twitch 揪團感謝，以及訂閱／贈訂／揪團的全畫面演出。
+ * OBS 互動演出：點歌明信片、Twitch 揪團感謝，以及訂閱／贈訂／揪團的全畫面演出。
  *
  * - 只動自己的元素（#overlay-show-root），不碰歌詞與 OBS 透明底色（鐵則 11）。
  * - 文字一律 textContent，伺服器已清洗；這裡再不吃任何 HTML。
@@ -14,6 +14,7 @@
   if (typeof document === 'undefined' || typeof SocketClient === 'undefined') return;
 
   const t = (key, vars) => (window.I18n ? window.I18n.t(key, vars) : key);
+  const output = document.documentElement.dataset.audienceOutput === 'standalone' ? 'standalone' : 'lyrics';
   const ANCHORS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
   const EXIT_MS = 520;
 
@@ -244,7 +245,7 @@
       stageCharacter = alerts.character;
       if (stage && stage.ready) postToStage({ type: 'character', character: stageCharacter });
     }
-    if (alerts.subEnabled || alerts.giftEnabled || (raid.enabled && raid.mode === 'show') || (settings.donations && settings.donations.enabled)) ensureStage();
+    if ((settings.output || 'lyrics') === output && (alerts.subEnabled || alerts.giftEnabled || (raid.enabled && raid.mode === 'show') || (settings.donations && settings.donations.enabled))) ensureStage();
   }
 
   function play(message) {
@@ -290,4 +291,5 @@
   // 換歌、停止時伺服器會送 clear；斷線時直接收掉，避免畫面卡一張卡。
   SocketClient.on('overlay-show:settings', prepareStage);
   SocketClient.on('connection-change', (connected) => { if (!connected) { if (current) remove(current); stopAlert(''); } });
+  if (output === 'standalone') SocketClient.init('audience-overlay');
 })();

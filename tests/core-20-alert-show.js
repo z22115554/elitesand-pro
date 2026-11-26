@@ -23,7 +23,7 @@ function makeHarness({ initial = null, random = () => 0 } = {}) {
     clearTimeout: (timer) => { if (timer) timer.cleared = true; },
   };
   const service = overlay.createOverlayShow({
-    emit: (event, payload) => events.push({ event, payload }),
+    emit: (event, payload, output) => events.push({ event, payload, output }),
     store: { load: () => initial, save: (value) => { saved = value; } },
     timers,
     random,
@@ -239,10 +239,44 @@ test('訂閱演出：只有桌面面板能改設定與試播；顯示端只收�
   const sent = [];
   const fake = (clientType) => ({ clientType, emit: (event, payload) => sent.push([clientType, event, !!payload]) });
   const service = makeHarness().service;
-  ['display', 'display-preview', 'display-spout', 'setlist', 'remote', 'controller'].forEach((type) => sendSettingsToDisplay(fake(type), service));
-  eq(sent.map((item) => item[0]).join(','), 'display,display-preview,display-spout', '只送給歌詞顯示端');
+  ['display', 'display-preview', 'display-spout', 'audience-overlay', 'setlist', 'remote', 'controller'].forEach((type) => sendSettingsToDisplay(fake(type), service));
+  eq(sent.map((item) => item[0]).join(','), 'display,display-preview,display-spout,audience-overlay', '只送給能顯示觀眾演出的來源');
   ok(handler.indexOf("if (socket.clientType !== 'controller') return;") < handler.indexOf("socket.on('overlay-show:test'"));
   ok(handler.includes("kind !== 'postcard' && kind !== 'raid' && kind !== 'alert'"));
+});
+
+test('觀眾演出：舊設定沿用歌詞來源，切換後由下一場使用獨立來源', () => {
+  const h = makeHarness({ initial: { raid: { enabled: true } } });
+  eq(h.service.getSettings().output, 'lyrics');
+  h.service.test('postcard');
+  h.service.updateSettings({ output: 'standalone' });
+  h.service.updateSettings({ output: 'invalid' });
+  eq(makeHarness({ initial: h.getSaved() }).service.getSettings().output, 'standalone');
+  h.service.test('raid');
+  eq(h.plays().length, 1);
+  h.service.skip();
+  const events = h.events.filter(({ event }) => event === 'overlay-show:play' || event === 'overlay-show:clear');
+  eq(events.map(({ event, output }) => `${event}:${output}`).join(','), 'overlay-show:play:lyrics,overlay-show:clear:lyrics,overlay-show:play:standalone');
+  eq(events[0].payload.id, events[1].payload.id);
+});
+
+test('觀眾演出：獨立來源和歌詞分房，控制面板仍收演出開始與結束', () => {
+  const { joinOutputRoom, emitOverlayEvent } = require('../server/routes/handlers/overlay-show');
+  const joined = [];
+  for (const clientType of ['display', 'display-spout', 'display-preview', 'audience-overlay', 'setlist']) {
+    joinOutputRoom({ clientType, join: room => joined.push(`${clientType}:${room}`) });
+  }
+  eq(joined.join(','), 'display:overlay-show:lyrics,display-spout:overlay-show:lyrics,display-preview:overlay-show:lyrics,audience-overlay:overlay-show:standalone');
+  const routed = [];
+  const io = { to: rooms => ({ emit: event => routed.push([event, ...rooms]) }) };
+  emitOverlayEvent(io, 'overlay-show:play', {}, 'standalone');
+  emitOverlayEvent(io, 'overlay-show:clear', {}, 'lyrics');
+  emitOverlayEvent(io, 'overlay-show:status', {});
+  eq(JSON.stringify(routed), JSON.stringify([
+    ['overlay-show:play', 'access:control', 'overlay-show:standalone'],
+    ['overlay-show:clear', 'access:control', 'overlay-show:lyrics'],
+    ['overlay-show:status', 'access:control'],
+  ]));
 });
 
 test('訂閱演出：舞台與外層頁面之間只收同源、而且只收彼此的訊息；演完一定清空畫布', () => {

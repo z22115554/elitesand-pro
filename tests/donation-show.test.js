@@ -179,3 +179,27 @@ test('NekoLive 路由：開始授權與解除連結要 PIN，回呼不用（靠 
   const shell = fs.readFileSync(path.join(__dirname, '../electron/shell.js'), 'utf8');
   assert.match(shell, /isNekoliveAuthorizeUrl\(url\)/);
 });
+
+test('斗內演出跟訂閱演出一樣：BGM 讓路、多留舞台載入時間', () => {
+  const bgm = fs.readFileSync(path.join(__dirname, '../public/js/app-bgm.js'), 'utf8');
+  assert.match(bgm, /message\.kind !== 'donation'/, 'BGM 讓路要包含斗內演出');
+  const service = fs.readFileSync(path.join(__dirname, '../server/services/overlay-show.js'), 'utf8');
+  assert.match(service, /active\.kind === KIND_ALERT \|\| active\.kind === KIND_DONATION\) \? ALERT_START_SLACK_MS/);
+});
+
+test('觀眾演出選獨立來源時，斗內演出與收場都送到獨立來源', () => {
+  const sent = [];
+  const service = createOverlayShow({
+    emit: (event, payload, output) => sent.push({ event, payload, output }),
+    store: { load: () => null, save() {} },
+    timers: { setTimeout: () => 0, clearTimeout: () => {} },
+    donationCatalog: [],
+  });
+  service.updateSettings({ output: 'standalone', donations: { enabled: true } });
+  assert.equal(service.handleDonation({ eventId: 'x', source: 'manual', name: 'A', amount: 500 }).ok, true);
+  const play = sent.find((item) => item.event === 'overlay-show:play');
+  assert.equal(play.payload.kind, 'donation');
+  assert.equal(play.output, 'standalone');
+  service.skip();
+  assert.equal(sent.find((item) => item.event === 'overlay-show:clear').output, 'standalone');
+});

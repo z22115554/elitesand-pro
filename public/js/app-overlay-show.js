@@ -9,6 +9,9 @@
   const t = (key, vars) => (window.I18n ? window.I18n.t(key, vars) : key);
   const card = el('overlay-show-card');
   if (!card || typeof SocketClient === 'undefined') return;
+  const outputSelect = el('overlay-show-output');
+  const sourceUrl = el('overlay-show-source-url');
+  let savedOutput = 'lyrics';
 
   const fields = {
     raidEnabled: el('overlay-show-raid-enabled'),
@@ -28,6 +31,8 @@
 
   function render(settings) {
     if (!settings) return;
+    savedOutput = settings.output === 'standalone' ? 'standalone' : 'lyrics';
+    if (outputSelect) outputSelect.value = savedOutput;
     if (fields.raidEnabled) fields.raidEnabled.checked = !!settings.raid?.enabled;
     if (fields.raidMin && document.activeElement !== fields.raidMin) fields.raidMin.value = settings.raid?.minViewers ?? 1;
     if (fields.raidSeconds && document.activeElement !== fields.raidSeconds) fields.raidSeconds.value = settings.raid?.durationSec ?? 7;
@@ -74,9 +79,13 @@
     };
   }
 
-  function save() {
-    SocketClient.sendWithCallback('overlay-show:settings:update', collect(), (result) => {
-      if (!result?.ok) { toast(t('overlayShow.saveFailed'), 'error'); return; } // 伺服器的 error 是中文，畫面上用翻譯過的說明
+  function save(patch) {
+    SocketClient.sendWithCallback('overlay-show:settings:update', patch, (result) => {
+      if (!result?.ok) {
+        if (outputSelect && patch.output) outputSelect.value = savedOutput;
+        toast(t('overlayShow.saveFailed'), 'error');
+        return;
+      }
       render(result.settings); // 伺服器夾過範圍後的值才是真值
     });
   }
@@ -87,8 +96,28 @@
     });
   }
 
-  Object.values(fields).forEach((field) => field && field.addEventListener('change', save));
+  Object.values(fields).forEach((field) => field?.addEventListener('change', () => save(collect())));
+  outputSelect?.addEventListener('change', () => save({ output: outputSelect.value }));
   fields.raidMode?.addEventListener('change', syncRaidMode);
+
+  function refreshSourceUrl() {
+    if (sourceUrl) sourceUrl.value = AccessAuth.sourceUrl('/audience-overlay');
+  }
+  el('overlay-show-copy-source')?.addEventListener('click', async () => {
+    const url = sourceUrl.value;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch (_) {
+      sourceUrl.select();
+      if (!document.execCommand('copy')) {
+        toast(t('overlayShow.copyFailed'), 'warning');
+        return;
+      }
+    }
+    toast(t('common.copied'), 'success');
+  });
+  window.addEventListener('access:source-token', refreshSourceUrl);
+  refreshSourceUrl();
 
   function test(kind) {
     SocketClient.sendWithCallback('overlay-show:test', { kind }, (result) => {

@@ -1,4 +1,10 @@
 /* OBS 互動演出：點歌明信片、揪團感謝。只畫自己的卡片，背景保持透明。 */
+html[data-audience-output="standalone"],
+html[data-audience-output="standalone"] body {
+  margin: 0;
+  background: transparent;
+}
+
 #overlay-show-root {
   position: fixed;
   inset: 0;

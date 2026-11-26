@@ -4,14 +4,14 @@
  * OBS 互動演出佇列：點歌明信片、Twitch 揪團感謝共用同一條「一次只演一個」的軌道。
  *
  * 設計取捨：
- * - 演出是純轉播（io.emit），不寫 playState、不進 state:sync，OBS 重載後不會殘留前一張
+ * - 演出是純轉播，不寫 playState、不進 state:sync，OBS 重載後不會殘留前一張
  *   （比照 setlist:demo，鐵則 5／9）。
  * - 所有文字進來先過 cleanText（去控制字元、截長度）；顯示端一律 textContent，不吃 HTML。
  * - 明信片只在「主播核准時明確勾了允許上畫面」才會登記（armPostcard），預設不上畫面。
  *   登記只放記憶體、有上限；重啟後沒演的明信片不補演，寧可不演也不誤演。
  * - 揪團事件依 Twitch message id 去重（EventSub 重連／重送時同一筆不會演兩次）。
  * - 訂閱／贈訂／揪團的「全畫面演出」（kind: alert）走同一條佇列：伺服器只決定演哪一級、哪一種、
- *   演多久，畫面由 /display 內嵌的 /alert-show/stage.html 畫。演出清單與秒數讀
+ *   演多久，畫面由 OBS 來源內嵌的 /alert-show/stage.html 畫。演出清單與秒數讀
  *   public/alert-show/catalog.json（tools/alert-show/build.js 產生），不必載入引擎。
  * - 唱歌時收到的演出（全畫面演出、揪團小卡）預設先排進「等待中」，歌曲暫停或唱完、
  *   再等設定的秒數才演（跟 BGM 的兩個恢復延遲同一套概念）。點歌明信片跟著歌走，不受影響。
@@ -23,6 +23,7 @@ const path = require('path');
 const KIND_POSTCARD = 'postcard';
 const KIND_RAID = 'raid';
 const KIND_ALERT = 'alert';
+const OUTPUTS = Object.freeze(['lyrics', 'standalone']);
 const KIND_DONATION = 'donation';
 const donationTiers = require('./donation-tiers');
 
@@ -40,6 +41,7 @@ const RAID_STYLES = Object.freeze(['gold', 'neon', 'sakura', 'stage', 'classic']
 
 // 位置各自設定：揪團感謝通常想放在醒目的上方，明信片常放在不擋臉的下方角落。
 const DEFAULTS = Object.freeze({
+  output: 'lyrics',
   raid: Object.freeze({ enabled: false, minViewers: 1, durationSec: 8, style: 'gold', anchor: 'top-right', mode: 'card' }),
   alerts: Object.freeze({
     subEnabled: false,
@@ -217,6 +219,7 @@ function normalizeSettings(input, current = DEFAULTS) {
   const postcard = src.postcard && typeof src.postcard === 'object' ? src.postcard : {};
   // 舊版只有一個共用的 src.anchor：沒有各自的值時兩邊都沿用它。
   return {
+    output: OUTPUTS.includes(src.output) ? src.output : (current.output || DEFAULTS.output),
     raid: {
       enabled: typeof raid.enabled === 'boolean' ? raid.enabled : !!current.raid.enabled,
       minViewers: clampInt(raid.minViewers, current.raid.minViewers, LIMITS.raidMinViewersMin, LIMITS.raidMinViewersMax),
@@ -255,7 +258,7 @@ function createDiskSettingsStore() {
 
 /**
  * @param {object} deps
- * @param {(event:string,payload:object)=>void} deps.emit      廣播給 OBS 顯示端
+ * @param {(event:string,payload:object,output?:string)=>void} deps.emit
  * @param {{load:Function,save:Function}} [deps.store]         設定存取；不給就用磁碟版
  * @param {{setTimeout:Function,clearTimeout:Function}} [deps.timers]
  */
@@ -293,6 +296,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   function getSettings() {
     return {
+      output: settings.output,
       raid: { ...settings.raid },
       postcard: { ...settings.postcard },
       donations: { ...settings.donations, steps: { ...settings.donations.steps }, themesOff: [...settings.donations.themesOff] },
@@ -389,22 +393,23 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     if (!active) return;
     const done = active;
     active = null;
-    send('overlay-show:clear', { id: done.id, kind: done.kind });
+    send('overlay-show:clear', { id: done.id, kind: done.kind }, done.output);
     playNext();
   }
 
   function playNext() {
     if (active || !queue.length) return;
-    active = queue.shift();
+    // 已開演的項目留在原來源；切換設定從下一場開始，clear 仍送回原來源。
+    active = { ...queue.shift(), output: settings.output };
     send('overlay-show:play', {
       id: active.id,
       kind: active.kind,
       durationMs: active.durationMs,
       anchor: active.kind === KIND_RAID ? settings.raid.anchor : settings.postcard.anchor,
       payload: active.payload,
-    });
+    }, active.output);
     // 卡片多留一點讓退場動畫跑完；全畫面演出要等舞台載入，留更多。
-    activeTimer = timers.setTimeout(finishActive, active.durationMs + (active.kind === KIND_ALERT ? ALERT_START_SLACK_MS : 600));
+    activeTimer = timers.setTimeout(finishActive, active.durationMs + ((active.kind === KIND_ALERT || active.kind === KIND_DONATION) ? ALERT_START_SLACK_MS : 600));
     if (activeTimer && typeof activeTimer.unref === 'function') activeTimer.unref();
   }
 
