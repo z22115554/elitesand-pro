@@ -323,12 +323,19 @@
   }
 
   const setlistLayoutSel = document.getElementById('setlist-layout');
+  const setlistIdleLayoutSel = document.getElementById('setlist-idle-layout');
+  const previewActivitySel = document.getElementById('setlist-preview-activity');
 
   // Setlist OBS URL 固定；版型、主題與外觀都由 socket state 同步，
   // 歌單大小則由使用者在 OBS 拉 Browser Source 的寬高決定，不需要換網址。
   function buildSetlistUrl({ preview = false, relative = false } = {}) {
     const url = new URL('/setlist', window.location.origin);
-    if (preview) url.searchParams.set('preview', '1');
+    if (preview) {
+      url.searchParams.set('preview', '1');
+      if (setlistLayoutSel?.value === 'now-playing' && previewActivitySel?.value) {
+        url.searchParams.set('activity', previewActivitySel.value);
+      }
+    }
     if (!preview && typeof AccessAuth !== 'undefined' && AccessAuth.sourceToken()) url.searchParams.set('source', AccessAuth.sourceToken());
     // 語言同樣不寫進網址，理由見 app-style-sync.js 的 buildObsUrl()。
     return relative ? `${url.pathname}${url.search}` : url.toString();
@@ -387,6 +394,7 @@
     });
     applySetlistPreviewSize();
   }
+  previewActivitySel?.addEventListener('change', refreshSetlistUrl);
   window.addEventListener('i18n:change', refreshSetlistUrl);
   window.addEventListener('access:source-token', refreshSetlistUrl);
 
@@ -421,6 +429,18 @@
   // 暫停提供的場景模板仍留在 renderer／server 驗證清單，讓已保存的 OBS 畫面不會被自動改版。
   // 它們只從「新選擇」入口與設定面板隱藏，使用者選到其他現行模板後才會真正切換。
   const SETLIST_HIDDEN_LAYOUTS = ['diagonal', 'timeline', 'constellation'];
+  if (setlistIdleLayoutSel) {
+    for (const layout of SETLIST_LAYOUTS) {
+      if (layout !== 'now-playing' && !SETLIST_HIDDEN_LAYOUTS.includes(layout)) {
+        setlistIdleLayoutSel.add(new Option(translateText(SETLIST_LAYOUT_UI[layout].name), layout));
+      }
+    }
+    window.addEventListener('i18n:change', () => {
+      for (const option of setlistIdleLayoutSel.options) {
+        if (option.value) option.textContent = translateText(SETLIST_LAYOUT_UI[option.value].name);
+      }
+    });
+  }
   const setlistLayoutButtons = Array.from(document.querySelectorAll('[data-setlist-layout]'));
   // 清單型模板＝來源即畫布；場景型維持原本的全幅舞台語意。
   const SETLIST_SKIN_LAYOUTS = ['label', 'glow', 'round', 'pager', 'haunt'];
@@ -822,13 +842,13 @@
       styleSaveStatus = { state, key, fallback, vars: vars || null, savedAt: savedAt || null };
       renderStyleSaveStatus();
     }
-    function confirmStyleSaved(patch) {
+    function saveSetlistSetting(event, payload) {
       const requestId = ++latestStyleSaveRequest;
       setStyleSaveStatus('saving', 'settings.workspace.saving', '儲存中…');
       // 伺服器端的 state-store 已有 800ms 磁碟 debounce；前端不應再等待，
       // 否則面板與真實 OBS 來源都會延遲。每次操作只送一個帶 ACK 的事件，
       // 並以 requestId 忽略較舊回應，避免舊狀態覆蓋最新儲存結果。
-      SocketClient.sendWithCallback('setlist:style', { ...patch, target: setlistTarget() }, (result, transportError) => {
+      SocketClient.sendWithCallback(event, payload, (result, transportError) => {
         if (requestId !== latestStyleSaveRequest) return;
         if (result?.ok) {
           setStyleSaveStatus('saved', 'settings.workspace.savedAt', '已儲存', null, result.savedAt || Date.now());
@@ -838,9 +858,49 @@
         }
       });
     }
-    function sendStyle(patch) {
-      confirmStyleSaved(patch);
+    function sendStyle(patch, target = setlistTarget()) {
+      saveSetlistSetting('setlist:style', { ...patch, target });
     }
+    setlistIdleLayoutSel?.addEventListener('change', () => {
+      saveSetlistSetting('setlist:idle-layout', setlistIdleLayoutSel.value || null);
+    });
+    // 排版模式（preview-layout-setlist-panel.js）用的窄介面：只讀寫目前版型的歌單面板框，
+    // 送出仍走同一條 setlist:style（伺服器照 schema 驗證、廣播給預覽與 OBS、存檔）。
+    window.SetlistPanelBridge = Object.freeze({
+      target: setlistTarget,
+      editTarget(previewLayout) {
+        const selected = setlistTarget();
+        const idle = setlistIdleLayoutSel?.value;
+        return selected === 'now-playing' && idle && previewLayout === idle ? idle : selected;
+      },
+      label: (layout) => translateText(SETLIST_LAYOUT_UI[layout].name),
+      getPanel(target = setlistTarget()) {
+        const st = slStores[target] || {};
+        const w = Number(st.panelW) || 0;
+        const h = Number(st.panelH) || 0;
+        return w > 0 && h > 0 ? { x: Number(st.panelX) || 0, y: Number(st.panelY) || 0, w, h } : { x: 0, y: 0, w: 0, h: 0 };
+      },
+      setPanel(rect, { persist = true, target = setlistTarget() } = {}) {
+        const patch = { panelX: rect.x, panelY: rect.y, panelW: rect.w, panelH: rect.h };
+        // 先寫進本地快照：連按方向鍵時，下一次讀到的是剛送出的值，不必等伺服器回彈。
+        slStores[target] = { ...(slStores[target] || {}), ...patch };
+        if (persist) sendStyle(patch, target);
+      },
+      // 區塊位移與連動（排版模式第二階段）：一次讀寫整組，復原紀錄才能一步還原。
+      getBlocks(target = setlistTarget()) {
+        const st = slStores[target] || {};
+        const n = (k) => Number(st[k]) || 0;
+        return { nx: n('blockNowX'), ny: n('blockNowY'), lx: n('blockListX'), ly: n('blockListY'), link: ['linked', 'free'].includes(st.blockLink) ? st.blockLink : 'auto' };
+      },
+      setBlocks(b, { persist = true, target = setlistTarget() } = {}) {
+        const patch = { blockNowX: b.nx, blockNowY: b.ny, blockListX: b.lx, blockListY: b.ly, blockLink: b.link };
+        slStores[target] = { ...(slStores[target] || {}), ...patch };
+        if (persist) sendStyle(patch, target);
+      },
+      demoPayload: demoSetlistPayload,
+      // 排版模式要在 1920×1080 的畫布上排，跟 OBS 建議的來源尺寸一致。
+      useFullCanvas: () => chooseSetlistPreviewSize('16x9'),
+    });
     renderStyleSaveStatus();
     window.addEventListener('i18n:change', renderStyleSaveStatus);
 
@@ -1044,6 +1104,9 @@
         if (sess.sceneStyles) SETLIST_SCENE.forEach((layout) => { if (sess.sceneStyles[layout]) slStores[layout] = sess.sceneStyles[layout]; });
       }
       if (sess.theme && dom.setlistTheme) { dom.setlistTheme.value = sess.theme; refreshSetlistUrl(); }
+      if (setlistIdleLayoutSel && Object.hasOwn(sess, 'idleLayout')) {
+        setlistIdleLayoutSel.value = sess.idleLayout || '';
+      }
       if (sess.layout && setlistLayoutSel) { setlistLayoutSel.value = sess.layout; syncSetlistControlsForLayout(); syncSetlistLayoutPicker(); refreshSetlistUrl(); workspace?.sync(); }
       const cur = slStores[setlistTarget()];
       if (cur) adoptStyleUI(cur);

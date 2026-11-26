@@ -817,7 +817,8 @@ test('Live session records live on the home view and no longer occupy setlist se
 
 test('Setlist style save stays immediate, sends once, and ignores stale acknowledgements', () => {
   const setlistPanel = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app-setlist-panel.js'), 'utf8');
-  ok(setlistPanel.includes("SocketClient.sendWithCallback('setlist:style', { ...patch, target: setlistTarget() }"));
+  ok(setlistPanel.includes("saveSetlistSetting('setlist:style', { ...patch, target })"));
+  ok(setlistPanel.includes('SocketClient.sendWithCallback(event, payload,'));
   ok(setlistPanel.includes('sendStyle({ [f.key]: readVal(f, el) })'), '單欄更新不能重寫其他滑桿的數值');
   ok(!setlistPanel.includes("SocketClient.send('setlist:style', collectStyle())"), '不可在 ACK 儲存前再額外送一次：');
   ok(!setlistPanel.includes('styleSaveTimer'), '歌單預覽不可再因前端 debounce 延遲：');

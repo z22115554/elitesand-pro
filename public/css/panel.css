@@ -1029,6 +1029,29 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
 .settings-preview-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .settings-preview-head .save-status { flex: 0 0 auto; }
 .settings-preview-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 排版模式開關：開的時候用主色點＋狀態字標示，一眼看得出「現在拖得動」 */
+.preview-layout-toggle__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--track-off); transition: background 0.12s; }
+.preview-layout-toggle__state { min-width: 1.5em; padding: 1px 6px; border-radius: var(--r-sm); background: var(--bg-raised); color: var(--text-faint); font-size: 11px; font-weight: 600; }
+.preview-layout-toggle[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.preview-layout-toggle[aria-pressed="true"] .preview-layout-toggle__dot { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.preview-layout-toggle[aria-pressed="true"] .preview-layout-toggle__state { background: var(--accent); color: var(--accent-text); }
+.preview-layout-tools { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-left: 2px solid var(--accent); border-radius: var(--r-md); background: var(--bg-surface); }
+.preview-layout-tools[hidden] { display: none; }
+.preview-layout-tools__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* 不用 .field-hint：精簡版畫面頁（.oslim-stage）會把 field-hint 全部藏起來，這段操作說明要留著 */
+.preview-layout-tools__hint { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-dim); }
+.preview-layout-tools__note { padding-left: 8px; border-left: 2px solid var(--warn); color: var(--text); }
+.preview-layout-tools__blocks { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.preview-layout-tools__blocks[hidden] { display: none; }
+.preview-layout-link[aria-pressed="true"] { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 60%, transparent); }
+.preview-layout-link[aria-pressed="true"] .preview-layout-toggle__dot { background: var(--ok); }
+.preview-layout-slot { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.preview-layout-slot > .preview-layout-toggle { align-self: flex-start; }
+.preview-layout-tools__readout { margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--text); }
+.setlist-preview-wrap.is-layout-mode { border-color: var(--accent); }
+.setlist-preview-wrap.is-layout-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.obs-preview-wrap.is-layout-mode { border-color: var(--accent); }
+.obs-preview-wrap.is-layout-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-preview-bar .obs-preview-wrap { width: 100%; max-width: none; }
 .settings-preview-bar .url-field { min-width: 0; }
 .settings-preview-bar .url-field code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

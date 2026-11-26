@@ -141,10 +141,12 @@ test('歌單已開始的目前歌曲暫停後仍不可回到未唱區', () => {
   const paused = appState.setlistPayload();
   eq(paused.current.title, '暫停中的歌');
   eq(paused.current.playing, false);
+  eq(paused.currentTrackStarted, true);
   eq(paused.upcoming.map((track) => track.title).join(','), '下一首');
 
   appState.playState.currentTrackStarted = false;
   const standby = appState.setlistPayload();
+  eq(standby.currentTrackStarted, false);
   eq(standby.upcoming.map((track) => track.title).join(','), '暫停中的歌,下一首');
 });
 

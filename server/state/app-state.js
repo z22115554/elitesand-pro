@@ -91,6 +91,7 @@ function getDefaultLyricSettings() {
 // 重置規則清空），使用者實測回報調了沒反應；真正能動它的「場景版設定」滑桿反而被藏起來。
 const SETLIST_SCENE = ['timeline', 'diagonal', 'constellation', 'film'];
 const SETLIST_LAYOUTS = ['classic', 'simple', 'timeline', 'diagonal', 'constellation', 'terminal', 'billboard', 'cards', 'signal', 'index', 'label', 'glow', 'round', 'pager', 'haunt', 'flap', 'note', 'film', 'now-playing', 'minimal-board'];
+const SETLIST_IDLE_LAYOUTS = SETLIST_LAYOUTS.filter((layout) => !['now-playing', 'timeline', 'diagonal', 'constellation'].includes(layout));
 
 /**
  * 建立狀態容器
@@ -143,6 +144,7 @@ function createAppState(io) {
     panelLocale: 'zh-TW',
     setlistTheme: 'glass',  // 直播歌單 OBS 外觀主題（glass/neon/minimal）
     setlistLayout: 'classic', // 直播歌單版型
+    setlistIdleLayout: null,
     // 直播歌單 OBS 外觀細項：每個模板一份，預設值單一事實來源見 schema。
     setlistTemplateStyles: {},
     // Twitch 聊天室回覆設定；面板與 server 共用 public/js/twitch-reply-settings.js 契約。
@@ -377,6 +379,7 @@ function createAppState(io) {
     if (typeof saved.panelLocale === 'string') playState.panelLocale = obsLocale.normalizeLocale(saved.panelLocale);
     if (typeof saved.setlistTheme === 'string') playState.setlistTheme = saved.setlistTheme;
     if (typeof saved.setlistLayout === 'string') playState.setlistLayout = saved.setlistLayout;
+    playState.setlistIdleLayout = SETLIST_IDLE_LAYOUTS.includes(saved.setlistIdleLayout) ? saved.setlistIdleLayout : null;
     // v1 相容：舊 shared 樣式先複製給每個模板，三個場景的獨立值再覆蓋。
     if (saved.setlistStyle && typeof saved.setlistStyle === 'object') {
       SETLIST_LAYOUTS.forEach((layout) => {
@@ -507,6 +510,7 @@ function createAppState(io) {
       panelLocale: playState.panelLocale,
       setlistTheme: playState.setlistTheme,
       setlistLayout: playState.setlistLayout,
+      setlistIdleLayout: playState.setlistIdleLayout,
       setlistTemplateStyles: playState.setlistTemplateStyles,
       twitchReplySettings: playState.twitchReplySettings,
       twitchRequestSettings: playState.twitchRequestSettings,
@@ -597,9 +601,11 @@ function createAppState(io) {
       source: session.source,
       songs: session.songs.map((song) => withJapanese({ ...song }, song.id)),
       current: cur ? withJapanese({ id: cur.id, title: cur.title || '', artist: cur.artist || '', playing: !!playState.isPlaying }, cur.id) : null,
+      currentTrackStarted,
       upcoming,
       theme: playState.setlistTheme || 'glass',
       layout: playState.setlistLayout || 'classic',
+      idleLayout: playState.setlistIdleLayout,
     };
     if (!includeStyles) return payload;
     return {
@@ -900,4 +906,4 @@ function createAppState(io) {
   };
 }
 
-module.exports = { createAppState, SETLIST_SCENE, SETLIST_LAYOUTS };
+module.exports = { createAppState, SETLIST_SCENE, SETLIST_LAYOUTS, SETLIST_IDLE_LAYOUTS };

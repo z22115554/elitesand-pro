@@ -794,7 +794,7 @@ html[data-layout="classic"] #setlist-root {
 /* 襯底一律純色填滿。曾經用 104deg 漸層往右淡出，但來源被拉成很寬或很扁時
    淡出區會佔掉大半個容器、右側文字懸在半透明上，反而更難讀。 */
 [data-layout="classic"] .classic-shell {
-  width: min(var(--sl-w), calc(100vw - 24px));
+  width: min(var(--sl-w), calc(var(--sl-avail-w, 100vw) - 24px));
   padding: 13px 14px 12px;
   border-left: max(2px, var(--sl-bw)) solid var(--sl-acc);
   background: var(--sl-bg-card);
@@ -884,7 +884,7 @@ html[data-layout="classic"] #setlist-root {
   grid-template-columns: auto minmax(190px, 1fr) minmax(145px, .56fr);
   align-items: center;
   gap: 16px;
-  width: min(calc(var(--sl-w) * 1.95), calc(100vw - 28px));
+  width: min(calc(var(--sl-w) * 1.95), calc(var(--sl-avail-w, 100vw) - 28px));
   min-height: 88px;
   padding: 13px 18px 13px 20px;
   border-bottom: max(1px, var(--sl-bw)) solid var(--sl-bc);
@@ -924,7 +924,7 @@ html[data-layout="classic"] #setlist-root {
    原創的側邊曲序表：以曲序與細狀態線導引閱讀，正播行唯一加重。 */
 .index-stage { display: inline-block; font-family: var(--es-sans); }
 .index-sheet {
-  width: min(calc(var(--sl-w) * 1.08), calc(100vw - 28px));
+  width: min(calc(var(--sl-w) * 1.08), calc(var(--sl-avail-w, 100vw) - 28px));
   padding: 12px 0 7px;
   border-top: max(2px, var(--sl-bw)) solid var(--sl-acc);
   background: var(--sl-bg-card);
@@ -964,12 +964,18 @@ html[data-layout="classic"] #setlist-root {
 :root[data-hide-num] .index-total { display: none !important; }
 :root[data-strike] .index-item.done .index-title { text-decoration: line-through; text-decoration-color: currentColor; }
 
+/* 窄版排法：沒有歌單面板框時看來源寬度（@media）；有框時改看框寬，由 setlist.js 依框寬
+   加上 data-sl-narrow。兩組選擇器都用 :where() 包住新增的條件，特異度跟原本完全相同。 */
 @media (max-width: 560px) {
-  .signal-strip { grid-template-columns: 1fr; gap: 8px; width: min(calc(var(--sl-w) * 1.12), calc(100vw - 24px)); }
-  .signal-status { flex-direction: row; align-items: center; }
-  .signal-ordinal { margin-left: auto; }
-  .signal-next { padding: 8px 0 0; border-top: 1px solid var(--sl-readable-border, var(--sl-bc)); border-left: 0; }
+  :where(html:not([data-sl-panel])) .signal-strip { grid-template-columns: 1fr; gap: 8px; width: min(calc(var(--sl-w) * 1.12), calc(var(--sl-avail-w, 100vw) - 24px)); }
+  :where(html:not([data-sl-panel])) .signal-status { flex-direction: row; align-items: center; }
+  :where(html:not([data-sl-panel])) .signal-ordinal { margin-left: auto; }
+  :where(html:not([data-sl-panel])) .signal-next { padding: 8px 0 0; border-top: 1px solid var(--sl-readable-border, var(--sl-bc)); border-left: 0; }
 }
+:where(html[data-sl-narrow]) .signal-strip { grid-template-columns: 1fr; gap: 8px; width: min(calc(var(--sl-w) * 1.12), calc(var(--sl-avail-w, 100vw) - 24px)); }
+:where(html[data-sl-narrow]) .signal-status { flex-direction: row; align-items: center; }
+:where(html[data-sl-narrow]) .signal-ordinal { margin-left: auto; }
+:where(html[data-sl-narrow]) .signal-next { padding: 8px 0 0; border-top: 1px solid var(--sl-readable-border, var(--sl-bc)); border-left: 0; }
 
 /* ══ 來源即畫布（清單型模板）══
    OBS Browser Source 的實際寬高就是歌單的版面框：來源拉多大、歌單就排多大，
@@ -1241,22 +1247,34 @@ html[data-sl-fit="fill"] .term-group { flex: 0 0 auto; }
 /* 很窄的來源（例如直式 600px）：導播資訊條改成單欄堆疊。
    必須放在上面填滿規則之後，否則同分特異度會被前面的三欄設定蓋掉。 */
 @media (max-width: 560px) {
-  html[data-sl-fit="fill"][data-layout="signal"] .signal-strip {
+  html[data-sl-fit="fill"][data-layout="signal"]:where(:not([data-sl-panel])) .signal-strip {
     grid-template-columns: 1fr;
     gap: calc(8px * var(--sl-fit));
   }
-  html[data-sl-fit="fill"][data-layout="signal"] .signal-status { flex-direction: row; align-items: center; }
-  html[data-sl-fit="fill"][data-layout="signal"] .signal-ordinal { margin-left: auto; }
-  html[data-sl-fit="fill"][data-layout="signal"] .signal-next {
+  html[data-sl-fit="fill"][data-layout="signal"]:where(:not([data-sl-panel])) .signal-status { flex-direction: row; align-items: center; }
+  html[data-sl-fit="fill"][data-layout="signal"]:where(:not([data-sl-panel])) .signal-ordinal { margin-left: auto; }
+  html[data-sl-fit="fill"][data-layout="signal"]:where(:not([data-sl-panel])) .signal-next {
     padding: calc(var(--sl-pv) * .8) 0 0;
     border-top: 1px solid var(--sl-readable-border, var(--sl-bc));
     border-left: 0;
   }
 }
+/* 有歌單面板框且框很窄時（setlist.js 加 data-sl-narrow）：同一組窄版規則。 */
+html[data-sl-fit="fill"][data-layout="signal"]:where([data-sl-narrow]) .signal-strip {
+  grid-template-columns: 1fr;
+  gap: calc(8px * var(--sl-fit));
+}
+html[data-sl-fit="fill"][data-layout="signal"]:where([data-sl-narrow]) .signal-status { flex-direction: row; align-items: center; }
+html[data-sl-fit="fill"][data-layout="signal"]:where([data-sl-narrow]) .signal-ordinal { margin-left: auto; }
+html[data-sl-fit="fill"][data-layout="signal"]:where([data-sl-narrow]) .signal-next {
+  padding: calc(var(--sl-pv) * .8) 0 0;
+  border-top: 1px solid var(--sl-readable-border, var(--sl-bc));
+  border-left: 0;
+}
 
 html[data-layout="simple"] #setlist-root {
   display: inline-block;
-  width: min(calc(var(--sl-w) * 1.08), 92vw);
+  width: min(calc(var(--sl-w) * 1.08), calc(var(--sl-avail-w, 100vw) * 0.92));
   min-width: 0;
   max-width: none;
 }
@@ -2340,3 +2358,30 @@ html[data-sl-fit="fill"][data-layout="now-playing"] .lay-stage { align-items: ce
   .np-card.is-leaving, :root[data-np-skin] .np-card.is-leaving { animation: none !important; opacity: 0; }
   .np-deco i { animation: none !important; }
 }
+
+/* ── 歌單面板框（面板「排版模式」拖出來的位置與大小，見 setlist.js applyPanelRect）──
+   有框時 #setlist-root 的位置與大小由 setlist.js 以 inline style 指定，版型在框裡重排；
+   超出框的內容裁掉，跟「OBS 來源多大就畫多大」的語意一致。沒有框時這段完全不生效。
+   少數版型原本用 100vw 限制最大寬度，已改成 var(--sl-avail-w, 100vw)：沒有框時就是 100vw。 */
+html[data-sl-panel] #setlist-root { overflow: hidden; }
+/* 筆記本（note）在框裡水平置中（沒有框時維持靠左）；框比紙張窄時由 setlist.js 等比縮小。 */
+html[data-sl-panel][data-layout="note"] .note-stage { justify-content: center; }
+/* ── 區塊位移（「正在唱」與「清單」各自拖，setlist.js applyBlockOffsets）──
+   選擇器要跟 setlist-style-schema.js 的 BLOCK_LAYOUTS 一致（測試會比對）。用 translate 屬性，
+   跟版型原本的 transform（旋轉、進出場動畫）疊加；沒有位移時沒有 data-sl-blocks，這段完全不生效。 */
+html[data-sl-blocks][data-layout="classic"] .classic-now { translate: var(--sl-bnx, 0px) var(--sl-bny, 0px); }
+html[data-sl-blocks][data-layout="classic"] .cl-cols { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }
+html[data-sl-blocks][data-layout="glow"] .sk-now { translate: var(--sl-bnx, 0px) var(--sl-bny, 0px); }
+html[data-sl-blocks][data-layout="glow"] .sk-cols { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }
+html[data-sl-blocks][data-layout="haunt"] .sk-now { translate: var(--sl-bnx, 0px) var(--sl-bny, 0px); }
+html[data-sl-blocks][data-layout="haunt"] .sk-cols { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }
+html[data-sl-blocks][data-layout="pager"] .sk-now { translate: var(--sl-bnx, 0px) var(--sl-bny, 0px); }
+html[data-sl-blocks][data-layout="pager"] .sk-stack { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }
+html[data-sl-blocks][data-layout="signal"] .signal-now { translate: var(--sl-bnx, 0px) var(--sl-bny, 0px); }
+html[data-sl-blocks][data-layout="signal"] .signal-next { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }
+html[data-sl-blocks][data-layout="flap"] .flap-now { translate: var(--sl-bnx, 0px) var(--sl-bny, 0px); }
+html[data-sl-blocks][data-layout="flap"] .flap-strip { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }
+html[data-sl-blocks][data-layout="label"] .sk-now { translate: var(--sl-bnx, 0px) var(--sl-bny, 0px); }
+html[data-sl-blocks][data-layout="label"] .sk-cols { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }
+html[data-sl-blocks][data-layout="round"] .sk-now { translate: var(--sl-bnx, 0px) var(--sl-bny, 0px); }
+html[data-sl-blocks][data-layout="round"] .sk-cols { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }

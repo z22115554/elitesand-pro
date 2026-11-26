@@ -797,7 +797,58 @@
     }
   }
 
-  SocketClient.on('lyric-settings:update', applyLyricSettings);
+  // 排版模式拖動中，收到的設定先暫存、伺服器回彈的舊位移要讓位給本地位置（見 preview-layout-frame.js
+  // 的 filterIncoming）；沒開排版模式（含所有正式 OBS 來源）時 layoutController 永遠是 null，行為跟以前一樣。
+  function applyIncomingLyricSettings(s, source) {
+    const next = layoutController ? layoutController.filterIncoming(s, source) : s;
+    if (next) applyLyricSettings(next);
+  }
+  SocketClient.on('lyric-settings:update', (s) => applyIncomingLyricSettings(s, 'socket'));
+
+  // ─── 排版模式（只有面板內嵌的預覽 iframe 會用到）───
+  // 正式 OBS 來源沒有 preview=1，下面的 message 監聽一開頭就擋掉；排版用的兩支腳本也只在父視窗
+  // 要求時才動態載入，所以 OBS 不會多任何事件監聽、外框或腳本。
+  let layoutController = null;
+  let layoutQueue = null;
+  function loadLayoutScript(src) {
+    return new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = src;
+      el.onload = resolve;
+      el.onerror = reject;
+      document.head.appendChild(el);
+    });
+  }
+  function setLayoutMode(msg) {
+    if (!isPreview) return;
+    if (!msg.on && !layoutController && !layoutQueue) return;
+    if (!layoutQueue) {
+      layoutQueue = loadLayoutScript('/js/preview-layout.js')
+        .then(() => loadLayoutScript('/js/preview-layout-frame.js'))
+        .then(() => {
+          layoutController = window.PreviewLayoutFrame.attach({
+            root: () => document.getElementById('karaoke-display'),
+            getSettings: () => lastLyricSettings,
+            // 只換位移、其他設定沿用最新一份；DOM 模板因此只改 CSS 變數，不重建歌詞。
+            applyOffset: (x, y) => {
+              if (lastLyricSettings) applyLyricSettings({ ...lastLyricSettings, offsetX: x, offsetY: y });
+              else {
+                document.documentElement.style.setProperty('--lyric-offset-x', `${x}px`);
+                document.documentElement.style.setProperty('--lyric-offset-y', `${y}px`);
+              }
+            },
+            applySettings: applyLyricSettings,
+            hasCanvasLyrics: () => Boolean(document.querySelector('#particle-root, #spellbook-root, #jizura-root')),
+            isPlaying: () => isControllerPlaying && !previewSampleActive,
+            showSample: renderPreviewSample,
+            post: (data) => window.parent.postMessage(data, window.location.origin),
+          });
+        });
+    }
+    // 依序套用：開了又馬上關時，關的那一次一定排在開的後面。
+    layoutQueue = layoutQueue.then(() => { if (layoutController) layoutController.set(msg); })
+      .catch(() => { layoutQueue = null; });
+  }
 
   // 面板即時預覽：控制面板內嵌的 /display?preview=1 iframe 會收到 postMessage，
   // 即時預覽只信任同源控制面板的父視窗。正式 OBS 來源透過 socket 更新。
@@ -805,7 +856,10 @@
     if (!isPreview || window.parent === window || e.source !== window.parent || e.origin !== window.location.origin) return;
     const d = e.data;
     if (d && d.type === 'lyric-settings:preview' && d.settings) {
-      applyLyricSettings(d.settings);
+      applyIncomingLyricSettings(d.settings, 'panel');
+      if (layoutController) layoutController.refresh();
+    } else if (d && d.type === 'lyric-layout:set') {
+      setLayoutMode(d);
     } else if (d && d.type === 'lyrics-preview:sample') {
       // replay＝面板自動要求的示範（萬聖咒字選效果）；真的有歌在播時不能把歌詞換掉
       if (d.replay && isControllerPlaying && !previewSampleActive) return;

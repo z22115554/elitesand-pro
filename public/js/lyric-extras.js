@@ -180,6 +180,8 @@
   // 是否已採用「伺服器端持久化設定」。每次（重）連線後採用一次，避免拖滑桿時被回推迴圈。
 
   let serverSettingsApplied = false;
+  // 排版模式拖動中由 preview-layout-panel.js 設定：回傳 {x, y, template} 時，伺服器回彈的位移讓位給它。
+  let offsetHold = null;
   let latestSaveRequest = 0;
   let lyricSaveStatus = {
     state: 'saved',
@@ -400,6 +402,12 @@
     lyricPresets = normalizePresets(srv[PRESET_KEY]);
     const tpl = TEMPLATE_IDS.includes(clean.template) ? clean.template : 'classic';
     settings = normalizeAnchor({ ...templateDefaults(tpl), ...(templateSettings[tpl] || {}), ...clean, template: tpl }, tpl);
+    // 排版模式拖動中，伺服器回彈的是拖動途中較舊的位移；以拖動中的位置為準，滑桿與預覽才不會來回跳。
+    const hold = offsetHold ? offsetHold() : null;
+    if (hold && hold.template === settings.template) {
+      settings.offsetX = hold.x;
+      settings.offsetY = hold.y;
+    }
     saveSettings();
     refreshControls();
     renderLyricPresetUI();
@@ -504,6 +512,37 @@
     previewToIframe(settings);
     confirmSettingsSaved(payload);
   }
+
+  // ─── 排版模式（preview-layout-panel.js）用的窄介面 ───
+  // 只讀寫目前模板的 offsetX／offsetY，其他設定一律不碰；存檔仍走同一條 lyric-settings:update。
+  function syncOffsetControls() {
+    for (const [id, key] of [['ls-offset-x', 'offsetX'], ['ls-offset-y', 'offsetY']]) {
+      const input = document.getElementById(id);
+      if (input) input.value = String(settings[key] ?? 0);
+      const val = document.getElementById(`${id}-val`);
+      if (val) val.textContent = `${settings[key] ?? 0}px`;
+    }
+  }
+  window.LyricOffsetBridge = Object.freeze({
+    get: () => ({
+      x: Number.isFinite(settings.offsetX) ? settings.offsetX : 0,
+      y: Number.isFinite(settings.offsetY) ? settings.offsetY : 0,
+      template: settings.template,
+    }),
+    // preview：是否 postMessage 給預覽（拖動中那份預覽自己已經動了，不必再送）；persist：是否送 OBS 並存檔。
+    set(x, y, opts = {}) {
+      const clampOffset = (v) => Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, Math.round(Number(v) || 0)));
+      settings.offsetX = clampOffset(x);
+      settings.offsetY = clampOffset(y);
+      syncOffsetControls();
+      if (opts.preview !== false) previewToIframe(settings);
+      if (opts.persist !== false) {
+        saveSettings();
+        confirmSettingsSaved(buildSettingsPayload());
+      }
+    },
+    setHold(fn) { offsetHold = typeof fn === 'function' ? fn : null; },
+  });
 
   document.querySelectorAll('.btn-preview-sample-lyrics').forEach((button) => {
     button.addEventListener('click', showSampleLyricsInPreview);

@@ -873,6 +873,8 @@
             </div>
             <div class="live-preview-actions">
               <button class="btn btn-sm btn-preview-sample-lyrics" type="button" data-i18n="preview.sampleLyrics">示範歌詞</button>
+              <!-- 這裡的預覽太小、直播中也容易誤觸，不放排版開關，只給捷徑到畫面頁 -->
+              <button class="btn btn-sm btn-ghost" type="button" data-layout-goto="lyrics" data-i18n="previewLayout.goto">到畫面頁排版</button>
               <span class="field-hint" data-i18n="livePreview.hint">這裡只是預覽，不是 OBS 的連線狀態；收起時不會載入。</span>
             </div>
           </section>
@@ -1218,8 +1220,19 @@
             </div>
             <div class="settings-preview-controls">
               <button id="btn-settings-preview-sample-lyrics" class="btn btn-sm btn-preview-sample-lyrics" type="button" data-i18n="preview.sampleLyrics">示範歌詞</button>
+              <!-- 排版模式：開了才能在下面的預覽裡直接拖歌詞（preview-layout-panel.js） -->
+              <button id="btn-preview-layout" class="btn btn-sm preview-layout-toggle" type="button" aria-pressed="false" aria-controls="preview-layout-tools" data-new-feature="preview-layout-drag"><span class="preview-layout-toggle__dot" aria-hidden="true"></span><span data-i18n="previewLayout.toggle">排版模式</span><span class="preview-layout-toggle__state" data-layout-state>關</span></button>
             </div>
-            <div class="obs-preview-wrap">
+            <div id="preview-layout-tools" class="preview-layout-tools" hidden>
+              <p class="preview-layout-tools__hint preview-layout-tools__note" data-i18n="previewLayout.liveWarning">拖動會即時反映到 OBS 的直播畫面，直播中請小心操作。</p>
+              <p class="preview-layout-tools__hint" data-i18n="previewLayout.hint">在預覽裡按住歌詞拖動，靠近中線、三分線會吸附（按住 Alt 不吸附）。點一下預覽後可用方向鍵微調，Shift 一次 10px。</p>
+              <div class="preview-layout-tools__actions" role="toolbar" aria-label="排版工具" data-i18n-aria-label="previewLayout.toolsLabel">
+                <button id="btn-preview-layout-undo" data-layout-action="undo" class="btn btn-sm btn-ghost" type="button" data-i18n="previewLayout.undo" data-i18n-title="previewLayout.undoTitle" title="復原上一次的位置（Ctrl／⌘+Z）" disabled>復原</button>
+                <button id="btn-preview-layout-redo" data-layout-action="redo" class="btn btn-sm btn-ghost" type="button" data-i18n="previewLayout.redo" data-i18n-title="previewLayout.redoTitle" title="重做（Ctrl／⌘+Shift+Z）" disabled>重做</button>
+                <button id="btn-preview-layout-reset" data-layout-action="reset" class="btn btn-sm btn-ghost" type="button" data-i18n="previewLayout.reset" data-i18n-title="previewLayout.resetTitle" title="把這個模板的歌詞位移歸零">重置位置</button>
+              </div>
+            </div>
+            <div class="obs-preview-wrap" data-layout-target="lyrics">
               <iframe class="obs-preview" data-preview-src="/display?preview=1" title="OBS 歌詞即時預覽" data-i18n-title="preview.obsTitle" scrolling="no"></iframe>
               <div class="obs-preview-tag" data-i18n="preview.obs">OBS 預覽</div>
             </div>
@@ -1799,6 +1812,8 @@
                   <button class="settings-workspace__tab" type="button" data-settings-workspace-tab="advanced" aria-pressed="false" data-i18n="settings.workspace.advanced">進階</button>
                 </nav>
                 <div class="mw-preview">
+                  <!-- 排版模式：開關與工具列由 preview-layout-panel.js 從畫面頁那份複製過來 -->
+                  <div class="preview-layout-slot" data-layout-clone="lyrics"></div>
                   <div class="obs-preview-wrap">
                     <iframe class="obs-preview" data-preview-src="/display?preview=1" title="OBS 歌詞即時預覽" data-i18n-title="preview.obsTitle" scrolling="no"></iframe>
                     <div class="obs-preview-tag" data-i18n="settings.workspace.livePreview">即時預覽</div>
@@ -3202,6 +3217,12 @@
               <p class="setlist-layout-hint setlist-sizing-hint" id="setlist-sizing-hint" role="status">大小與顯示首數跟著你在 OBS 拉的 Browser Source 寬高變化。</p>
               <p class="field-hint setlist-legacy-layout-notice" id="setlist-legacy-layout-notice" role="status" hidden>這個模板已暫停提供。你目前的 OBS 畫面與已保存設定不會自動改變；選擇其他模板後才會切換。</p>
             </div>
+            <div class="field" data-sl-layout="now-playing" hidden>
+              <label for="setlist-idle-layout" data-i18n="settings.setlist.idleLayout">未演唱時顯示</label>
+              <select id="setlist-idle-layout" class="input">
+                <option value="" data-i18n="settings.setlist.idleLayoutStandby">單曲看板待機畫面</option>
+              </select>
+            </div>
           </section>
           </div><!-- /.setlist-template-column -->
 
@@ -3466,6 +3487,8 @@
                         <button class="setlist-preview-size" type="button" data-setlist-preview-size="strip" role="radio" aria-checked="false" data-i18n="settings.setlist.sizeStrip">橫條 1920×320</button>
                         <button class="setlist-preview-size" type="button" data-setlist-preview-size="small" role="radio" aria-checked="false" data-i18n="settings.setlist.sizeSmall">小框 640×480</button>
                       </div>
+                      <!-- 排版模式：開關與工具列由 preview-layout-setlist-panel.js 從側欄那份複製過來 -->
+                      <div class="preview-layout-slot" data-layout-clone="setlist"></div>
                       <div class="setlist-preview-wrap">
                         <iframe id="setlist-preview-modal" class="setlist-preview" data-preview-src="/setlist?preview=1" title="歌單預覽" data-i18n-title="settings.setlist.previewFrameTitle" scrolling="no"></iframe>
                         <div class="setlist-preview-tag">橫式 1920×1080</div>
@@ -3829,9 +3852,39 @@
           </div><!-- /.setlist-main -->
           <aside class="setlist-preview-bar" aria-label="歌單即時預覽" data-i18n-aria-label="settings.setlist.previewTitle">
             <div class="setlist-preview-head"><div><p class="eyebrow m-0" data-i18n="settings.setlist.previewTitle">歌單即時預覽</p><p class="field-hint m-0" data-i18n="settings.preview.hint">調整設定時，這裡會即時顯示 OBS 輸出。</p></div><span class="save-status saved" data-setlist-save-status role="status" aria-live="polite" data-i18n="settings.workspace.liveSaved">已即時儲存</span></div>
+            <div class="field" data-sl-layout="now-playing" hidden>
+              <label for="setlist-preview-activity" data-i18n="settings.setlist.previewActivity">預覽狀態</label>
+              <select id="setlist-preview-activity" class="input">
+                <option value="" data-i18n="settings.setlist.previewActivityLive">跟隨目前播放</option>
+                <option value="singing" data-i18n="settings.setlist.previewActivitySinging">唱歌中</option>
+                <option value="idle" data-i18n="settings.setlist.previewActivityIdle">閒聊中</option>
+              </select>
+            </div>
             <div class="setlist-template-controls">
               <button class="btn btn-sm btn-setlist-demo" type="button" data-i18n="settings.setlist.demoLoad">載入示範資料</button>
               <button class="btn btn-sm btn-ghost btn-setlist-demo-clear" type="button" data-i18n="settings.setlist.demoClear">清除示範資料</button>
+              <!-- 排版模式：在下面的預覽裡拖歌單面板框的位置與大小（preview-layout-setlist-panel.js） -->
+              <button id="btn-setlist-layout" class="btn btn-sm preview-layout-toggle" type="button" aria-pressed="false" aria-controls="setlist-layout-tools" data-new-feature="setlist-layout-panel"><span class="preview-layout-toggle__dot" aria-hidden="true"></span><span data-i18n="previewLayout.toggle">排版模式</span><span class="preview-layout-toggle__state" data-layout-state>關</span></button>
+            </div>
+            <div id="setlist-layout-tools" class="preview-layout-tools" hidden>
+              <p class="preview-layout-tools__hint preview-layout-tools__note" data-i18n="previewLayout.liveWarning">拖動會即時反映到 OBS 的直播畫面，直播中請小心操作。</p>
+              <p class="preview-layout-tools__hint" data-i18n="setlistLayout.hint">在預覽裡拖框移動、拖四角或四邊的把手調整大小，版型會在框裡重新排；按住 Shift 等比例，按住 Alt 不吸附。點一下預覽後可用方向鍵移動，Alt＋方向鍵調整大小。</p>
+              <p class="preview-layout-tools__hint" data-i18n="setlistLayout.obsHint">要照預覽裡的位置顯示，OBS 的歌單來源請設成 1920×1080 並對齊整個畫面；來源是其他尺寸時，框會依比例換算。</p>
+              <p id="setlist-layout-film-hint" data-layout-part="film-hint" class="preview-layout-tools__hint preview-layout-tools__note" data-i18n="setlistLayout.filmHint" hidden>「底片邊條」版型的直條會貼在框的右緣；想換位置就移動或縮放整個框。</p>
+              <div id="setlist-layout-blocks" data-layout-part="blocks" class="preview-layout-tools__blocks" hidden>
+                <p class="preview-layout-tools__hint" data-i18n="setlistLayout.blocksHint">這個版型的「正在唱」與「清單」也能各自拖（綠色點線框）。點一下外框選取，方向鍵移動選取的那一塊；連動開著時兩塊一起動。</p>
+                <div class="preview-layout-tools__actions" role="toolbar" aria-label="區塊工具" data-i18n-aria-label="setlistLayout.blocksLabel">
+                  <button id="btn-setlist-layout-link" data-layout-action="link" class="btn btn-sm btn-ghost preview-layout-link" type="button" aria-pressed="true"><span class="preview-layout-toggle__dot" aria-hidden="true"></span><span data-i18n="setlistLayout.link">兩塊連動</span></button>
+                  <button id="btn-setlist-layout-reset-now" data-layout-action="reset-now" class="btn btn-sm btn-ghost" type="button" data-i18n="setlistLayout.resetNow">重置正在唱</button>
+                  <button id="btn-setlist-layout-reset-list" data-layout-action="reset-list" class="btn btn-sm btn-ghost" type="button" data-i18n="setlistLayout.resetList">重置清單</button>
+                </div>
+              </div>
+              <p id="setlist-layout-readout" data-layout-part="readout" class="preview-layout-tools__readout" role="status" aria-live="polite">填滿整個來源</p>
+              <div class="preview-layout-tools__actions" role="toolbar" aria-label="排版工具" data-i18n-aria-label="previewLayout.toolsLabel">
+                <button id="btn-setlist-layout-undo" data-layout-action="undo" class="btn btn-sm btn-ghost" type="button" data-i18n="previewLayout.undo" data-i18n-title="previewLayout.undoTitle" title="復原上一次的位置（Ctrl／⌘+Z）" disabled>復原</button>
+                <button id="btn-setlist-layout-redo" data-layout-action="redo" class="btn btn-sm btn-ghost" type="button" data-i18n="previewLayout.redo" data-i18n-title="previewLayout.redoTitle" title="重做（Ctrl／⌘+Shift+Z）" disabled>重做</button>
+                <button id="btn-setlist-layout-reset" data-layout-action="reset" class="btn btn-sm btn-ghost" type="button" data-i18n="setlistLayout.reset" data-i18n-title="setlistLayout.resetTitle" title="取消面板框，回到歌單填滿整個來源">重置為填滿來源</button>
+              </div>
             </div>
             <div class="setlist-preview-sizes" role="radiogroup" aria-label="模擬 OBS 來源尺寸" data-i18n-aria-label="settings.setlist.previewSizeLabel">
               <button class="setlist-preview-size" type="button" data-setlist-preview-size="16x9" role="radio" aria-checked="true" data-i18n="settings.setlist.sizeLandscape">橫式 1920×1080</button>
@@ -4479,6 +4532,9 @@
   <script src="/js/media-library.js"></script>
   <script src="/js/style-tuner.js"></script>
   <script src="/js/preview-scale.js"></script>
+  <script src="/js/preview-layout.js"></script>
+  <script src="/js/preview-layout-panel.js"></script>
+  <script src="/js/preview-layout-setlist-panel.js"></script>
   <script src="/js/obs-websocket.js"></script>
   <script src="/js/home-prep-tabs.js"></script>
   <script src="/js/home-ai-separation-panel.js"></script>

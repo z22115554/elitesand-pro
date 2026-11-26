@@ -20,6 +20,8 @@
   let model = { active: false, startedAt: null, past: [], current: null, upcoming: [] };
   let layoutId = 'classic';
   const q = new URLSearchParams(location.search);
+  const isPreviewClient = q.get('preview') === '1';
+  const previewActivity = isPreviewClient ? q.get('activity') : null;
 
   // ─── 來源即畫布（清單型模板）───
   // OBS Browser Source 的實際寬高就是歌單的版面框：來源拉多大，歌單就排多大。
@@ -60,6 +62,78 @@
     const raw = Math.min(w / FIT_REF_W, h / FIT_REF_H);
     const userScale = Number(curStyle.scale) > 0 ? Number(curStyle.scale) : 1;
     return Math.min(FIT_MAX, Math.max(FIT_MIN, raw)) * userScale;
+  }
+
+  // ─── 歌單面板框（排版模式在預覽裡拖出來的位置與大小）───
+  // 有設定時，#setlist-root 從「填滿整個來源」改成框的位置與大小；填滿型版型的 fit 本來就量
+  // rootEl 的寬高，所以版型會在框裡用同一套縮放與排版重排，不必逐一改各版型的樣式。
+  // 沒設定（預設、舊設定）時完全不碰 rootEl 的 inline style，畫面跟以前一樣。
+  let panelKey = '';
+  const NARROW_PANEL_W = 560;
+  // 筆記本（note）的紙張有最小寬度；框比紙張窄時整張等比縮到放得下（以上緣中心為基準），
+  // 沒有框時不處理（維持原本行為）。
+  function fitNoteSheet() {
+    const sheet = layoutId === 'note' ? rootEl.querySelector('.note-sheet') : null;
+    if (!sheet || typeof sheet.getBoundingClientRect !== 'function') return;
+    sheet.style.removeProperty('transform');
+    sheet.style.removeProperty('transform-origin');
+    if (!document.documentElement.hasAttribute('data-sl-panel')) return;
+    const avail = rootEl.clientWidth;
+    const w = sheet.offsetWidth;
+    if (avail > 0 && w > avail) {
+      sheet.style.setProperty('transform', `scale(${Math.round((avail / w) * 1000) / 1000})`);
+      sheet.style.setProperty('transform-origin', 'top center');
+    }
+  }
+  function applyPanelRect() {
+    const schema = window.SetlistStyleSchema;
+    const rect = schema && typeof schema.resolvePanel === 'function'
+      ? schema.resolvePanel(curStyle, window.innerWidth, window.innerHeight) : null;
+    const key = rect ? `${rect.left},${rect.top},${rect.width},${rect.height}` : '';
+    if (key === panelKey) return false;
+    panelKey = key;
+    const html = document.documentElement;
+    // 窄版排法（signal）原本看來源寬度（@media max-width: 560px）；有框時改看框寬。
+    html.toggleAttribute('data-sl-narrow', !!rect && rect.width <= NARROW_PANEL_W);
+    if (!rect) {
+      html.removeAttribute('data-sl-panel');
+      ['inset', 'left', 'top', 'width', 'height'].forEach((p) => rootEl.style.removeProperty(p));
+      html.style.removeProperty('--sl-avail-w');
+      html.style.removeProperty('--sl-avail-h');
+      return true;
+    }
+    html.setAttribute('data-sl-panel', '');
+    rootEl.style.setProperty('inset', 'auto');
+    rootEl.style.setProperty('left', `${rect.left}px`);
+    rootEl.style.setProperty('top', `${rect.top}px`);
+    rootEl.style.setProperty('width', `${rect.width}px`);
+    rootEl.style.setProperty('height', `${rect.height}px`);
+    // 少數版型用 100vw 限制最大寬度；有框時改成框寬（見 setlist.css 的 --sl-avail-w）。
+    html.style.setProperty('--sl-avail-w', `${rect.width}px`);
+    html.style.setProperty('--sl-avail-h', `${rect.height}px`);
+    return true;
+  }
+
+  // ─── 區塊位移（「正在唱」與「清單」各自拖；可分開的版型見 schema 的 BLOCK_LAYOUTS）───
+  // 用 CSS 的 translate 屬性（不是 transform）套在兩塊容器上：跟版型原本寫在 transform 上的
+  // 旋轉、進出場動畫會疊加而不是互相覆蓋。全部為 0 時不加屬性、不寫變數，畫面跟原本一樣。
+  function applyBlockOffsets() {
+    const schema = window.SetlistStyleSchema;
+    const b = schema && typeof schema.resolveBlocks === 'function' ? schema.resolveBlocks(curStyle, layoutId) : null;
+    const html = document.documentElement;
+    const moved = !!b && (b.now.x || b.now.y || b.list.x || b.list.y);
+    html.toggleAttribute('data-sl-blocks', moved);
+    if (!moved) {
+      ['--sl-bnx', '--sl-bny', '--sl-blx', '--sl-bly'].forEach((v) => html.style.removeProperty(v));
+      return;
+    }
+    const sx = (window.innerWidth || 1920) / 1920;
+    const sy = (window.innerHeight || 1080) / 1080;
+    const px = (v, k) => `${Math.round(v * k * 100) / 100}px`;
+    html.style.setProperty('--sl-bnx', px(b.now.x, sx));
+    html.style.setProperty('--sl-bny', px(b.now.y, sy));
+    html.style.setProperty('--sl-blx', px(b.list.x, sx));
+    html.style.setProperty('--sl-bly', px(b.list.y, sy));
   }
 
   // ─── 共用工具（去重：現在統一在 shared-utils.js） ───
@@ -220,6 +294,9 @@
     if (fitTimer) return;
     fitTimer = setTimeout(() => {
       fitTimer = null;
+      // 來源尺寸變了，框換算出來的實際位置也要跟著變。
+      applyPanelRect();
+      applyBlockOffsets();
       const changed = applyFit();
       if (changed || isFillLayout()) renderActive();
     }, 60);
@@ -246,7 +323,7 @@
     });
   }
 
-  function applyStyle(s) {
+  function applyStyle(s, { rerender = true } = {}) {
     if (!s || typeof s !== 'object') return;
     const root = document.documentElement;
     const r = root.style;
@@ -256,6 +333,8 @@
     // 先更新 curStyle，讓 measuredFit() 讀得到這次的「整體縮放」，再套用會被 fit 帶動的欄位。
     curStyle = s;
     if (typeof s.timeFormat === 'string') curTimeFormat = s.timeFormat;
+    applyPanelRect();
+    applyBlockOffsets();
     applyFit({ reapply: false });
     applyGenericFields(s, root, r);
     // 填滿模式的縮放已折進 --sl-fit（原生字級），不再疊 transform 放大點陣。
@@ -375,7 +454,7 @@
     // 才變──這裡改動時主動觸發一次重繪，避免「設定改了沒反應」。
     const schema = window.SetlistStyleSchema;
     const needsRerender = schema && schema.FIELDS.some((f) => f.needsRerender && has(f.key));
-    if (needsRerender) renderActive();
+    if (rerender && needsRerender) renderActive();
 
     applyLabels();
   }
@@ -1279,15 +1358,15 @@
 
   // ─── 版型掛載/切換 ───
   function setLayout(id) {
-    if (!LAYOUTS[id]) id = 'classic';
+    if (!Object.hasOwn(LAYOUTS, id)) id = 'classic';
     layoutId = id;
     document.documentElement.dataset.layout = id;
     syncOutputMode();
     rootEl.innerHTML = '';
     LAYOUTS[id].mount(rootEl);
+    applyBlockOffsets();
     // 切版型會改變填滿/場景語意，字級與間距的 px 基準也跟著換算方式改變。
     applyFit({ force: true });
-    renderActive();
   }
   function isPlayingFlag(data) {
     const cur = data ? data.current : null;
@@ -1304,6 +1383,7 @@
     lay.render(rootEl);
     applyLabels();
     if (isFillLayout()) fitRows();
+    fitNoteSheet();
     requestAnimationFrame(() => {
       applyMarquees();
       applyQueueScrolls();
@@ -1336,7 +1416,9 @@
 
   // 初始 layout/theme：URL 參數作為 socket 連上前的 fallback
   if (q.get('theme')) applyTheme(q.get('theme'));
-  setLayout(q.get('layout') || 'classic');
+  let configuredLayout = q.get('layout') || 'classic';
+  setLayout(configuredLayout);
+  renderActive();
 
   // 來源尺寸變化（OBS 直接拉 Browser Source、面板預覽切換模擬尺寸）都要重排。
   // 部分嵌入式 WebView 的 ResizeObserver 會在 observe() 當下丟錯，故包 try 並保留 resize 事件。
@@ -1362,6 +1444,55 @@
   // 記住最近一次收到的原始資料，簡轉繁設定切換時要用同一份原始資料重新 normalize，
   // 不能只改旗標不重繪——normalize() 是唯一做轉換的地方，且轉換結果已經寫進 model 裡。
   let lastRawData = null;
+  let setlistSnapshot = null;
+  let editingLayout = null;
+  let layoutDemoData = null;
+  let layoutController = null;
+
+  function renderSetlist({ refreshStyle = false } = {}) {
+    let data = layoutDemoData || lastRawData || {};
+    let nextLayout = editingLayout || configuredLayout;
+    if (configuredLayout === 'now-playing' || editingLayout === 'now-playing') {
+      const idleLayout = editingLayout && editingLayout !== 'now-playing' ? editingLayout : setlistSnapshot?.idleLayout;
+      // 編輯期間固定進入時的版型，避免播放狀態改變後把位移寫到另一份版型。
+      const activity = editingLayout ? (editingLayout === 'now-playing' ? 'singing' : 'idle') : previewActivity;
+      const trackStarted = !!data.current && data.currentTrackStarted !== false;
+      if (activity === 'singing') {
+        if (!trackStarted) {
+          data = { ...data, current: { id: 'preview-song', title: t('settings.setlist.previewSampleSong', { n: 1 }), playing: true } };
+        }
+      } else if (activity === 'idle' || (!trackStarted && idleLayout)) {
+        // 待命的曲目已經由伺服器排進 upcoming，避免同時顯示為「正在播放」。
+        data = { ...data, current: null };
+        if (idleLayout && Object.hasOwn(LAYOUTS, idleLayout)) {
+          nextLayout = idleLayout;
+          if (activity === 'idle' && !data.songs?.length && !data.upcoming?.length) {
+            data.songs = [{ id: 'preview-done', title: t('settings.setlist.previewSampleSong', { n: 1 }) }];
+            data.upcoming = [{ title: t('settings.setlist.previewSampleSong', { n: 2 }) }];
+          }
+        }
+      }
+    }
+    model = normalize(data);
+    const changed = nextLayout !== layoutId;
+    if (changed) setLayout(nextLayout);
+    if (changed || refreshStyle) {
+      const style = effStyleFrom(setlistSnapshot, layoutId);
+      applyStyle(layoutController ? layoutController.filterIncoming(style) : style, { rerender: false });
+    }
+    renderActive();
+  }
+
+  function applySetlistSnapshot(data, refreshStyle = false) {
+    if (!data) return;
+    const firstSnapshot = !setlistSnapshot;
+    setlistSnapshot = data;
+    lastRawData = data;
+    if (data.current || data.songs?.length || data.upcoming?.length) layoutDemoData = null;
+    if (data.layout) configuredLayout = data.layout;
+    if (data.theme) applyTheme(data.theme);
+    renderSetlist({ refreshStyle: firstSnapshot || refreshStyle });
+  }
   // 字體別名：同一款字型可能有一個以上「家族名稱」（見 setlist-style-schema.js 的
   // setFontAliases 註解），這裡抓一次 /api/fonts 灌進 schema，讓 fontDisplay/fontBody/
   // fontMono 這三個欄位的 cssTransform 套用時能對到候選清單，不只賭使用者選的那個名稱
@@ -1373,27 +1504,102 @@
     }
   }).catch(() => { /* 靜默：拿不到別名就照舊只用單一名稱 */ });
   // 面板內嵌的預覽 iframe（?preview=1）註冊成 setlist-preview：資料照餵、不計入連線數（同 display）。
-  const isPreviewClient = new URLSearchParams(location.search).get('preview') === '1';
   SocketClient.init(isPreviewClient ? 'setlist-preview' : 'setlist');
-  SocketClient.on('setlist:update', (data) => { lastRawData = data; model = normalize(data); renderActive(); });
+  SocketClient.on('setlist:update', applySetlistSnapshot);
   SocketClient.on('setlist:theme', ({ theme } = {}) => applyTheme(theme));
   // payload = { target, style }（向後相容：直接是 style 物件）；只套用符合目前版型的那一份
   SocketClient.on('setlist:style', (payload) => {
-    const t = (payload && payload.target) || layoutId;
-    const style = (payload && payload.style) ? payload.style : payload;
-    if (t === effTarget(layoutId) || t === 'shared') applyStyle(style);
+    const target = payload?.target || layoutId;
+    const style = payload?.style || payload;
+    const templateStyles = setlistSnapshot?.styles;
+    if (templateStyles) {
+      if (target === 'shared') return;
+      if (Object.hasOwn(templateStyles, target)) templateStyles[target] = style;
+    }
+    if (target !== effTarget(layoutId) && target !== 'shared') return;
+    // 排版模式拖動中，伺服器回彈的是拖動途中較舊的框；以預覽本地的框為準（見 preview-layout-setlist.js）。
+    applyStyle(layoutController ? layoutController.filterIncoming(style) : style);
   });
-  SocketClient.on('setlist:layout', ({ layout } = {}) => { if (layout !== layoutId) setLayout(layout); });
+
+  // ─── 排版模式（只有面板內嵌的預覽 iframe 會用到）───
+  // 正式 OBS 來源沒有 preview=1、也不在面板的 iframe 裡，訊息一律不理；排版用的兩支腳本只在父視窗
+  // 要求時才動態載入，OBS 不會多任何腳本、事件監聽或外框。
+  let layoutQueue = null;
+  function loadLayoutScript(src) {
+    return new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = src;
+      el.onload = resolve;
+      el.onerror = reject;
+      document.head.appendChild(el);
+    });
+  }
+  function hasSetlistData() {
+    return !!(model.current || (model.past && model.past.length) || (model.upcoming && model.upcoming.length));
+  }
+  function setLayoutMode(msg) {
+    if (!msg.on && !layoutController && !layoutQueue) return;
+    if (!layoutQueue) {
+      layoutQueue = loadLayoutScript('/js/preview-layout.js')
+        .then(() => loadLayoutScript('/js/preview-layout-setlist.js'))
+        .then(() => {
+          layoutController = window.PreviewLayoutSetlist.attach({
+            root: rootEl,
+            getStyle: () => curStyle,
+            // 只換框的四個欄位、其他外觀沿用最新一份，在本地立刻重排（不等伺服器回彈）。
+            applyPanel: (rect) => applyStyle({ ...curStyle, panelX: rect.x, panelY: rect.y, panelW: rect.w, panelH: rect.h }),
+            applyStyle,
+            getLayout: () => layoutId,
+            // 區塊位移同理：只換那五個欄位，本地立刻套用。
+            applyBlocks: (b) => applyStyle({ ...curStyle, blockNowX: b.nx, blockNowY: b.ny, blockListX: b.lx, blockListY: b.ly, blockLink: b.link }),
+            hasData: hasSetlistData,
+            // 示範資料只畫在這個預覽裡，不經伺服器廣播（廣播會連真正的 OBS 歌單一起換掉）。
+            showDemo: (data) => { layoutDemoData = data; renderSetlist(); },
+            restoreData: () => { layoutDemoData = null; renderSetlist(); },
+            post: (data) => window.parent.postMessage(data, window.location.origin),
+          });
+        });
+    }
+    // 依序套用：開了又馬上關時，關的那一次一定排在開的後面。
+    layoutQueue = layoutQueue.then(() => {
+      if (!layoutController) return;
+      if (msg.on && Object.hasOwn(LAYOUTS, msg.layout)) {
+        if (editingLayout !== msg.layout) {
+          editingLayout = msg.layout;
+          renderSetlist();
+        }
+        layoutController.set(msg);
+      } else {
+        layoutController.set({ ...msg, on: false });
+        editingLayout = null;
+        renderSetlist();
+      }
+    })
+      .catch(() => { layoutQueue = null; });
+  }
+  if (isPreviewClient) {
+    window.addEventListener('message', (e) => {
+      if (window.parent === window || e.source !== window.parent || e.origin !== window.location.origin) return;
+      const d = e.data;
+      if (d && d.type === 'setlist-layout:set') setLayoutMode(d);
+      else if (d && d.type === 'setlist-layout:apply' && layoutController) layoutController.applyState(d);
+    });
+  }
+  SocketClient.on('setlist:layout', ({ layout } = {}) => {
+    if (!layout || layout === configuredLayout) return;
+    configuredLayout = layout;
+    renderSetlist();
+  });
   // 示範資料：伺服器純轉播（不落地存檔），面板內預覽 iframe 與真實 OBS 來源都會收到同一份，
   // 讓使用者不必真的開台也能看到外觀設定的效果。
-  SocketClient.on('setlist:demo', (data) => { lastRawData = data; model = normalize(data); renderActive(); });
+  SocketClient.on('setlist:demo', (data) => { layoutDemoData = null; lastRawData = data; renderSetlist(); });
   // 簡轉繁等歌詞設定：歌單頁跟歌詞顯示頁共用同一份 lyricSettings（同一套 lyric-settings:update
   // 事件），設定改變時用剛才記住的原始資料重新 normalize+渲染，不必等下一次 setlist:update。
   SocketClient.on('lyric-settings:update', (settings) => {
     if (!settings || typeof settings.convertTraditional !== 'boolean') return;
     if (settings.convertTraditional === s2tEnabled) return;
     s2tEnabled = settings.convertTraditional;
-    if (lastRawData) { model = normalize(lastRawData); renderActive(); }
+    if (lastRawData) renderSetlist();
   });
   // 剛連線／重連時：state:sync 帶著伺服器持久化的 lyricSettings，讓 OBS 來源一載入就套用
   // 正確的簡轉繁設定，不必等某個無關操作觸發下一次 lyric-settings:update 才補上。
@@ -1401,33 +1607,20 @@
     if (state && state.lyricSettings && typeof state.lyricSettings.convertTraditional === 'boolean') {
       if (s2tEnabled === state.lyricSettings.convertTraditional) return;
       s2tEnabled = state.lyricSettings.convertTraditional;
-      if (lastRawData) { model = normalize(lastRawData); renderActive(); }
+      if (lastRawData) renderSetlist();
     }
   });
   // 清除示範資料：向伺服器要一次真實狀態，還原成原本畫面（開台中就是真實已唱/未唱，
   // 沒開台就是空清單，不是「回到示範資料出現之前的畫面」這種本地快取邏輯）。
-  SocketClient.on('setlist:demo-clear', () => {
-    SocketClient.sendWithCallback('setlist:get', null, (data) => {
-      lastRawData = data || {};
-      model = normalize(data || {});
-      renderActive();
-      const eff = effStyleFrom(data, layoutId);
-      if (eff) applyStyle(eff);
-    });
-  });
+  function requestSetlist() {
+    SocketClient.sendWithCallback('setlist:get', null, (data) => applySetlistSnapshot(data, true));
+  }
+  SocketClient.on('setlist:demo-clear', requestSetlist);
   SocketClient.on('connection-change', (ok) => {
-    if (ok) SocketClient.sendWithCallback('setlist:get', null, (data) => {
-      if (data && data.theme) applyTheme(data.theme);
-      lastRawData = data || {};
-      model = normalize(data || {});
-      const layout = (data && data.layout) || layoutId;
-      setLayout(layout);
-      const eff = effStyleFrom(data, layout);
-      if (eff) applyStyle(eff);
-    });
+    if (ok) requestSetlist();
   });
   window.addEventListener('i18n:change', () => {
     localizeDefaultLabels();
-    renderActive();
+    renderSetlist();
   });
 })();

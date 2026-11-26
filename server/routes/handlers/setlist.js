@@ -5,7 +5,7 @@
  */
 
 const { createLogger } = require('../../utils/logger');
-const { SETLIST_LAYOUTS } = require('../../state/app-state');
+const { SETLIST_LAYOUTS, SETLIST_IDLE_LAYOUTS } = require('../../state/app-state');
 // 歌單外觀（setlistStyle）預設值 + 驗證邊界的單一事實來源，client 端也讀同一份定義
 // （public/js/setlist-style-schema.js，UMD 包裝可同時被 Node require 與瀏覽器 <script> 使用）
 const setlistStyleSchema = require('../../../public/js/setlist-style-schema');
@@ -177,6 +177,18 @@ function registerSetlistHandlers(io, socket, ctx) {
     // 連同該版型「生效的那一份」設定推給顯示端，切版型即套對應外觀
     emitTemplateStyle(playState.setlistLayout);
     persistState();
+  });
+
+  socket.on('setlist:idle-layout', (layout, ack) => {
+    if (layout !== null && !SETLIST_IDLE_LAYOUTS.includes(layout)) {
+      if (typeof ack === 'function') ack({ ok: false, error: 'Invalid idle setlist layout' });
+      return;
+    }
+    playState.setlistIdleLayout = layout;
+    emitSetlist();
+    persistState((result) => {
+      if (typeof ack === 'function') ack(result);
+    });
   });
 
   socket.on('setlist:style', (style = {}, ack) => {

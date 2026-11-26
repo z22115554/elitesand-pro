@@ -88,6 +88,16 @@
       title: ['文字PV 間奏畫面', 'Lyric PV interlude screen', '文字PV の間奏画面', '텍스트 PV 간주 화면', '文字PV 间奏画面'],
       desc: ['間奏時畫面中央的倒數可以關掉：可選倒數與圓環、只有圓環，或整個不顯示。', 'The countdown shown in the middle of the screen during interludes can now be turned off: choose countdown and rings, rings only, or nothing at all.', '間奏中に画面中央に出るカウントダウンをオフにできるようになりました。カウントダウンと円、円だけ、何も表示しない、から選べます。', '간주 중 화면 가운데에 나오는 카운트다운을 끌 수 있습니다. 카운트다운과 원, 원만, 아무것도 표시하지 않음 중에서 고르세요.', '间奏时画面中央的倒数可以关掉：可选倒数与圆环、只有圆环，或整个不显示。'],
     },
+    {
+      feature: 'setlist-layout-panel',
+      title: ['歌單在預覽裡移動、拉大小', 'Move and resize the setlist in the preview', 'プレビューでセットリストを移動・拡大縮小', '미리보기에서 세트리스트 이동·크기 조절', '歌单在预览里移动、拉大小'],
+      desc: ['歌單頁的預覽打開「排版模式」，拖框就能決定歌單的位置，拉四角或四邊調整大小，每個版型都會在框裡重新排，OBS 會跟著動。OBS 的歌單來源設成 1920×1080 就跟預覽一樣。部分版型的「正在唱」與清單還能分開擺。', 'Turn on Layout mode in the Setlist preview to drag the setlist where you want it and pull the corners or edges to resize it. Every layout reflows inside the box and OBS follows along. Set the OBS setlist source to 1920×1080 to match the preview exactly. In some layouts you can also place Now singing and the list separately.', 'セットリストのプレビューで「レイアウトモード」をオンにすると、枠をドラッグして位置を決め、四隅や四辺を引いてサイズを変えられます。どのレイアウトも枠の中で並べ直され、OBS も一緒に動きます。OBS のセットリストソースを 1920×1080 にするとプレビューと同じになります。一部のレイアウトでは「歌唱中」とリストを別々に配置することもできます。', '세트리스트 미리보기에서 「레이아웃 모드」를 켜면 상자를 끌어 위치를 정하고 네 모서리나 변을 당겨 크기를 바꿀 수 있습니다. 모든 레이아웃이 상자 안에서 다시 배치되고 OBS도 함께 움직입니다. OBS 세트리스트 소스를 1920×1080으로 설정하면 미리보기와 똑같아집니다. 일부 레이아웃은 「지금 부르는 곡」과 목록을 따로 배치할 수도 있습니다.', '歌单页的预览打开「排版模式」，拖框就能决定歌单的位置，拉四角或四边调整大小，每个版式都会在框里重新排，OBS 会跟着动。OBS 的歌单来源设成 1920×1080 就跟预览一样。部分版式的「正在唱」与清单还能分开摆。'],
+    },
+    {
+      feature: 'preview-layout-drag',
+      title: ['在預覽裡直接拖歌詞', 'Drag lyrics right in the preview', 'プレビューで歌詞を直接ドラッグ', '미리보기에서 가사 바로 끌기', '在预览里直接拖歌词'],
+      desc: ['畫面頁或歌詞詳細設定的預覽打開「排版模式」，就能用滑鼠或觸控把歌詞拖到想要的位置，OBS 會跟著動。靠近中線會吸附，方向鍵可以微調，拖錯了按復原就好。', 'Turn on Layout mode in the Overlays page or lyric settings preview and drag the lyrics where you want them with a mouse or touch; OBS follows along. It snaps to the center lines, the arrow keys fine-tune, and Undo takes back a wrong move.', '「画面」ページまたは歌詞の詳細設定のプレビューで「レイアウトモード」をオンにすると、マウスやタッチで歌詞を好きな位置にドラッグでき、OBS も一緒に動きます。中央線に吸着し、矢印キーで微調整、間違えたら元に戻すだけです。', '「화면」 페이지나 가사 상세 설정 미리보기에서 「레이아웃 모드」를 켜면 마우스나 터치로 가사를 원하는 위치로 끌 수 있고 OBS도 함께 움직입니다. 중앙선에 붙고, 방향키로 미세 조정하며, 잘못 옮기면 실행 취소하면 됩니다.', '画面页或歌词详细设置的预览打开「排版模式」，就能用鼠标或触控把歌词拖到想要的位置，OBS 会跟着动。靠近中线会吸附，方向键可以微调，拖错了按撤销就好。'],
+    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

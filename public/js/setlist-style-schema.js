@@ -77,6 +77,12 @@
   // cssVar: 若設定，applyStyle 會通用套用（配合 format 轉換單位）；composite 欄位
   //        （多欄位合成一個變數，如 accent 衍生 4 個變數）不設 cssVar，由 setlist.js
   //        另外寫的 composite 區塊處理，schema 只提供預設值/驗證。
+  // 歌單面板框的基準畫布與最小尺寸（見下方 panelX/Y/W/H 與 resolvePanel）。
+  const PANEL_BASE_W = 1920;
+  const PANEL_BASE_H = 1080;
+  const PANEL_MIN_W = 160;
+  const PANEL_MIN_H = 90;
+
   const SETLIST_STYLE_FIELDS = [
     // ── 舊欄位（classic 效果，向後相容）──
     { key: 'scale', type: 'number', default: 1.0, min: 0.6, max: 1.8, domId: 'sls-scale', format: 'multiplierPercent', cssVar: '--sl-scale' },
@@ -249,7 +255,81 @@
     // 關掉 nowIdleShow＝沒歌時整個畫面完全清空。兩者都在 render 讀取，所以標 needsRerender。
     { key: 'nowIdleText', type: 'string', default: '', maxLength: 40, domId: 'sls-now-idle-text', needsRerender: true },
     { key: 'nowIdleShow', type: 'boolean', default: true, domId: 'sls-now-idle-show', needsRerender: true },
+
+    // ── 歌單面板框（面板「排版模式」在預覽裡拖出來的位置與大小）──
+    // 以 1920×1080 為基準的像素；實際來源不是這個尺寸時由 resolvePanel() 依比例換算。
+    // 寬或高為 0＝沒設定＝填滿整個來源（預設，也是舊設定沒有這幾個欄位時的行為），
+    // 畫面跟加入這個功能之前完全一樣。沒有面板控制項（domId: null），只由排版模式寫入。
+    { key: 'panelX', type: 'number', default: 0, min: -PANEL_BASE_W, max: PANEL_BASE_W, domId: null },
+    { key: 'panelY', type: 'number', default: 0, min: -PANEL_BASE_H, max: PANEL_BASE_H, domId: null },
+    { key: 'panelW', type: 'number', default: 0, min: 0, max: PANEL_BASE_W, domId: null },
+    { key: 'panelH', type: 'number', default: 0, min: 0, max: PANEL_BASE_H, domId: null },
+
+    // ── 區塊位移（排版模式第二階段：「正在唱」與「清單」各自拖）──
+    // 相對於版型原本位置的位移，1920×1080 基準像素（實際來源依比例換算，同面板框）。
+    // 只對 BLOCK_LAYOUTS 列出的版型有效；其他版型就算存了值也不套用。全部為 0＝跟原本完全一樣。
+    { key: 'blockNowX', type: 'number', default: 0, min: -PANEL_BASE_W, max: PANEL_BASE_W, domId: null },
+    { key: 'blockNowY', type: 'number', default: 0, min: -PANEL_BASE_H, max: PANEL_BASE_H, domId: null },
+    { key: 'blockListX', type: 'number', default: 0, min: -PANEL_BASE_W, max: PANEL_BASE_W, domId: null },
+    { key: 'blockListY', type: 'number', default: 0, min: -PANEL_BASE_H, max: PANEL_BASE_H, domId: null },
+    // 兩塊是否連動：'auto' 依版型預設（BLOCK_LAYOUTS 的 link），'linked'／'free' 是使用者選的。
+    // 用三態而不是布林，是因為預設值依版型不同，而 schema 的預設值是所有版型共用的一份。
+    { key: 'blockLink', type: 'enum', default: 'auto', values: ['auto', 'linked', 'free'], domId: null },
   ];
+
+  /**
+   * 可以把「正在唱」與「清單」分開擺的版型。now／list 是版型裡那兩塊的容器選擇器（從各版型實際
+   * 的 DOM 結構挑的：兩個兄弟容器，一個只有正在唱、一個是接下來＋已唱）。link：原本兩塊是同一張
+   * 底板上緊貼的一體（預設連動）；或原本就是各自獨立的卡片（預設不連動）。
+   * 沒列在這裡的版型（整條時間軸、單張紙、跑馬燈、正在唱夾在清單中間等）不開放區塊拖動。
+   */
+  const BLOCK_LAYOUTS = Object.freeze({
+    classic: Object.freeze({ now: '.classic-now', list: '.cl-cols', link: true }),
+    glow: Object.freeze({ now: '.sk-now', list: '.sk-cols', link: true }),
+    haunt: Object.freeze({ now: '.sk-now', list: '.sk-cols', link: true }),
+    pager: Object.freeze({ now: '.sk-now', list: '.sk-stack', link: true }),
+    signal: Object.freeze({ now: '.signal-now', list: '.signal-next', link: true }),
+    flap: Object.freeze({ now: '.flap-now', list: '.flap-strip', link: true }),
+    label: Object.freeze({ now: '.sk-now', list: '.sk-cols', link: false }),
+    round: Object.freeze({ now: '.sk-now', list: '.sk-cols', link: false }),
+  });
+
+  /** 這個版型目前的區塊設定；不開放的版型回傳 null。位移是 1920×1080 基準像素。 */
+  function resolveBlocks(style, layout) {
+    const def = BLOCK_LAYOUTS[layout];
+    if (!def) return null;
+    const s = style || {};
+    const num = (k) => (Number.isFinite(Number(s[k])) ? Number(s[k]) : 0);
+    const link = s.blockLink === 'linked' ? true : s.blockLink === 'free' ? false : def.link;
+    return {
+      now: { x: num('blockNowX'), y: num('blockNowY') },
+      list: { x: num('blockListX'), y: num('blockListY') },
+      link,
+      selectors: { now: def.now, list: def.list },
+    };
+  }
+
+  /**
+   * 歌單面板框 → 這個來源上的實際矩形（CSS 像素）。沒設定（寬或高為 0）回傳 null＝填滿來源。
+   * 位置與大小各軸依「來源尺寸 / 1920×1080」換算：OBS 來源設成 1920×1080 時就是 1:1，
+   * 其他尺寸則框住來源上相對應的同一塊區域。過小的框夾到最小尺寸，避免版型擠壞。
+   */
+  function resolvePanel(style, viewW, viewH) {
+    const s = style || {};
+    const w = Number(s.panelW);
+    const h = Number(s.panelH);
+    if (!(w > 0) || !(h > 0)) return null;
+    const vw = Number(viewW) > 0 ? Number(viewW) : PANEL_BASE_W;
+    const vh = Number(viewH) > 0 ? Number(viewH) : PANEL_BASE_H;
+    const sx = vw / PANEL_BASE_W;
+    const sy = vh / PANEL_BASE_H;
+    const bw = Math.min(PANEL_BASE_W, Math.max(PANEL_MIN_W, w));
+    const bh = Math.min(PANEL_BASE_H, Math.max(PANEL_MIN_H, h));
+    const x = Number.isFinite(Number(s.panelX)) ? Number(s.panelX) : 0;
+    const y = Number.isFinite(Number(s.panelY)) ? Number(s.panelY) : 0;
+    const round = (v) => Math.round(v * 100) / 100;
+    return { left: round(x * sx), top: round(y * sy), width: round(bw * sx), height: round(bh * sy) };
+  }
 
   const FIELD_BY_KEY = {};
   SETLIST_STYLE_FIELDS.forEach((f) => { FIELD_BY_KEY[f.key] = f; });
@@ -305,6 +385,10 @@
     FORMATS,
     getDefaultStyle,
     validateAndApply,
+    resolvePanel,
+    resolveBlocks,
+    BLOCK_LAYOUTS,
+    PANEL: Object.freeze({ BASE_W: PANEL_BASE_W, BASE_H: PANEL_BASE_H, MIN_W: PANEL_MIN_W, MIN_H: PANEL_MIN_H }),
     setFontAliases,
   };
 }));

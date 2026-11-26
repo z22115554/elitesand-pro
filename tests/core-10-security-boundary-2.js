@@ -533,6 +533,40 @@ test('歌單每個模板保存獨立外觀，正在播放字級也套到 active 
   ['showReserve', 'labelReserve', 'glowSize'].forEach((key) => ok(!schema.FIELD_BY_KEY[key], `${key} 尚未實作時不得留成假設定`));
 });
 
+test('單曲看板的待機模板獨立保存，只接受目前可選的一般模板', () => {
+  const registerSetlistHandlers = require('../server/routes/handlers/setlist');
+  const { createAppState } = require('../server/state/app-state');
+  const emitted = [];
+  const io = { emit: (...args) => emitted.push(args) };
+  const ctx = createAppState(io);
+  const events = new Map();
+  let saveCount = 0;
+  ctx.persistState = (callback) => {
+    saveCount++;
+    callback({ ok: true });
+  };
+  ctx.playState.setlistLayout = 'now-playing';
+  registerSetlistHandlers(io, { on: (event, handler) => events.set(event, handler) }, ctx);
+  const setIdleLayout = events.get('setlist:idle-layout');
+  eq(ctx.setlistPayload().idleLayout, null);
+
+  setIdleLayout('cards', (result) => eq(result.ok, true));
+  eq(ctx.setlistPayload().layout, 'now-playing');
+  eq(ctx.setlistPayload().idleLayout, 'cards');
+  eq(emitted.at(-1)[0], 'setlist:update');
+  eq(emitted.at(-1)[1].idleLayout, 'cards');
+
+  for (const invalid of ['now-playing', 'timeline', 'unknown', { layout: 'classic' }]) {
+    setIdleLayout(invalid, (result) => eq(result.ok, false));
+  }
+  eq(saveCount, 1);
+  eq(ctx.setlistPayload().idleLayout, 'cards');
+
+  setIdleLayout(null, (result) => eq(result.ok, true));
+  eq(ctx.setlistPayload().idleLayout, null);
+  eq(saveCount, 2);
+});
+
 test('setlist queue scrolling is limited to the intended vertical templates', () => {
   const setlistSource = fs.readFileSync(path.join(__dirname, '../public/js/setlist.js'), 'utf8');
   const setlistCss = fs.readFileSync(path.join(__dirname, '../public/css/setlist.css'), 'utf8');

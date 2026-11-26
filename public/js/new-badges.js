@@ -14,6 +14,8 @@
   'use strict';
 
   const FEATURES = {
+    'setlist-layout-panel': '2026-11-25', // 歌單頁預覽的「排版模式」：拖歌單面板框的位置與大小
+    'preview-layout-drag': '2026-11-25', // 畫面頁預覽的「排版模式」：直接拖歌詞位置
     'donation-show': '2026-11-25',     // 觀眾演出卡片「斗內時演出」開關
     'donation-show-tab': '2026-11-25', // 演出與門檻視窗的「斗內」分頁（分級、試播、手動斗內、NekoLive）
     'outro-pause-finish': '2026-11-23', // 直播頁清單下方「尾奏暫停後自動收尾」秒數
