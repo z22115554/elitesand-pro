@@ -748,7 +748,8 @@ function createAppState(io) {
       duration: track.duration || 0,
       ...(track.cover ? { cover: track.cover } : {}),
       ...(track.filename ? { filename: track.filename } : {}),
-      ...(track.url ? { url: track.url } : {}),
+      // 音檔遺失時面板要拿網址自動重新下載：清單那份沒存網址（舊資料）就退回媒體庫那筆的。
+      ...(track.url ? { url: track.url } : (audio.audioMissing && libraryStore.recoveryUrlFor ? (() => { const url = libraryStore.recoveryUrlFor(track); return url ? { url } : {}; })() : {})),
       lyricsType: effectiveLyricsType || null,
       hasLyrics,
       ...(effectiveOffset ? { offset: effectiveOffset } : {}),
@@ -766,7 +767,7 @@ function createAppState(io) {
       ...(track.sectionsStatus && track.sectionsStatus !== 'none' ? { sectionsStatus: track.sectionsStatus } : {}),
       ...(Array.isArray(track.sections) && track.sections.length ? { sectionCount: track.sections.length } : {}),
       ...(manual ? { manualLyrics: true } : {}),
-      ...(audio.audioMissing ? { audioMissing: true } : {}),
+      ...(audio.audioMissing ? { audioMissing: true, ...(audio.audioRecovery ? { audioRecovery: audio.audioRecovery } : {}) } : {}),
     };
     if (includeLyrics) {
       payload.lyrics = effectiveLyrics == null ? null : effectiveLyrics;

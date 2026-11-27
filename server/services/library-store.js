@@ -214,9 +214,58 @@ const libraryDiskStore = createJsonStore({
   onError: (error) => _errorReporter?.({ area: '媒體庫保存', message: error.message }),
 });
 
+// ─── 舊資料補回 YouTube 網址 ───
+// 音檔遺失時要能自動重新下載，前提是紀錄裡有網址。現在所有 YouTube 匯入路徑都會存 url，
+// 但早期版本／手動搬移過的 library.json 可能只剩 id、檔名或封面網址。下面這幾種線索都是
+// 程式自己寫進去的、能「可靠地」推回影片 id 的形狀；任何一條對不上就維持沒有網址，不猜。
+// 補回只發生在記憶體（載入時），不改其他欄位，下一次正常存檔才會連同 url 一起寫出。
+const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+const YOUTUBE_THUMBNAIL = /^https:\/\/i\d?\.ytimg\.com\/(?:vi|vi_webp)\/([A-Za-z0-9_-]{11})\//;
+const YOUTUBE_TEMP_FILENAME = /^([A-Za-z0-9_-]{11})\.(?:mp3|m4a|webm|opus|ogg|aac)$/i;
+
+function youtubeWatchUrl(videoId) {
+  return `https://www.youtube.com/watch?v=${videoId}`;
+}
+
+/** 從紀錄其他欄位推回影片 id；回傳 { videoId, clue } 或 null。本機匯入（source=local）一律不推。 */
+function deriveYouTubeVideoId(entry) {
+  if (!entry || typeof entry !== 'object' || entry.source === 'local') return null;
+  const id = typeof entry.id === 'string' ? entry.id : '';
+  const idLooksLikeVideo = YOUTUBE_VIDEO_ID.test(id);
+  if (typeof entry.videoId === 'string' && YOUTUBE_VIDEO_ID.test(entry.videoId)) return { videoId: entry.videoId, clue: 'videoId' };
+  // 1. YouTube 匯入的 track.id 就是 yt-dlp 的 info.id（影片 id）；只有明確標了 youtube 才採信，
+  //    本機上傳的 id 是 12 字元亂數＋檔名，長度與形狀都不會撞到。
+  if (entry.source === 'youtube' && idLooksLikeVideo) return { videoId: id, clue: 'id' };
+  // 2. 封面用的是 YouTube 縮圖（i.ytimg.com/vi/<id>/…）。id 也像影片 id 時兩者必須一致。
+  const thumb = typeof entry.cover === 'string' ? entry.cover.match(YOUTUBE_THUMBNAIL) : null;
+  if (thumb && (!idLooksLikeVideo || thumb[1] === id)) return { videoId: thumb[1], clue: 'cover' };
+  // 3. 改名失敗時 yt-dlp 的暫存檔名「<影片 id>.mp3」會直接留在 filename。
+  const temp = typeof entry.filename === 'string' ? entry.filename.match(YOUTUBE_TEMP_FILENAME) : null;
+  if (temp && (!idLooksLikeVideo || temp[1] === id)) return { videoId: temp[1], clue: 'filename' };
+  return null;
+}
+
+/** 有可靠線索就補上 url（與 source／videoId）；回傳用到的線索，沒補回傳 null。 */
+function backfillYouTubeUrl(entry) {
+  if (!entry || typeof entry !== 'object' || entry.url) return null;
+  const derived = deriveYouTubeVideoId(entry);
+  if (!derived) return null;
+  entry.url = youtubeWatchUrl(derived.videoId);
+  if (!entry.source) entry.source = 'youtube';
+  if (!entry.videoId) entry.videoId = derived.videoId;
+  return derived.clue;
+}
+
 (function load() {
   library = Object.assign(Object.create(null), libraryDiskStore.load() || {});
   _entryCount = Object.keys(library).length;
+  const recovered = {};
+  for (const entry of Object.values(library)) {
+    const clue = backfillYouTubeUrl(entry);
+    if (clue) recovered[clue] = (recovered[clue] || 0) + 1;
+  }
+  const recoveredCount = Object.values(recovered).reduce((sum, n) => sum + n, 0);
+  if (recoveredCount) log.info(`媒體庫舊資料補回 YouTube 網址 ${recoveredCount} 首（${Object.entries(recovered).map(([k, n]) => `${k}:${n}`).join(', ')}）`);
   // 舊版（v1）媒體庫的歌詞內嵌在 entry 裡：這些值就是權威值，標成已 hydrate 並排進
   // 下一次存檔搬到分檔。搬完之前 library.json 仍保有內嵌歌詞，所以一直都是 durable。
   let inline = 0;
@@ -372,6 +421,8 @@ function recordPlay(track) {
     cover: pick(track.cover, prev && prev.cover) || null,
     duration: pick(track.duration, prev && prev.duration) || 0,
     source: pick(track.source, prev && prev.source) || (track.url ? 'youtube' : 'local'),
+    // 影片 id：重新下載與「是不是同一支影片」的比對都靠它；播放的 payload 通常沒帶，保留 prev 的。
+    ...((track.videoId || (prev && prev.videoId)) ? { videoId: track.videoId || prev.videoId } : {}),
     // 還原所需：本機檔名 + 歌詞（含已羅馬化的 parsedLyrics）
     filename: pick(track.filename, prev && prev.filename) || null,
     lyrics: pick(track.lyrics, prev && prev.lyrics) || null,
@@ -628,11 +679,34 @@ function audioExists(filename) {
   try { return fs.existsSync(path.join(DOWNLOADS_DIR, filename)); } catch (e) { return false; }
 }
 
+/**
+ * 音檔遺失時能怎麼補回（給面板決定要顯示「自動補回」還是「重新匯入」）：
+ * - 'redownload'：有 YouTube 網址（紀錄本身或媒體庫那筆），可以自動重新下載。
+ * - 'no-source'：標成 YouTube 來源，但網址不見、也推不回來；只能重新匯入檔案或重新搜尋。
+ * - 'reimport'：使用者自己匯入的本機檔案，需要重新匯入。
+ */
+function recoveryUrlFor(track) {
+  if (!track || typeof track !== 'object') return null;
+  const { isYouTubeUrl } = require('../utils/youtube-url');
+  if (isYouTubeUrl(track.url)) return track.url;
+  const entry = track.id !== undefined && track.id !== null ? library[String(track.id)] : null;
+  if (entry && isYouTubeUrl(entry.url)) return entry.url;
+  return null;
+}
+
+function audioRecoveryKind(track) {
+  if (recoveryUrlFor(track)) return 'redownload';
+  const entry = track && track.id !== undefined && track.id !== null ? library[String(track.id)] : null;
+  const source = (track && track.source) || (entry && entry.source) || '';
+  return source === 'youtube' ? 'no-source' : 'reimport';
+}
+
 /** 衍生播放可用性，不寫回持久化資料；exists 參數讓故障測試不必碰真 downloads/。 */
 function audioStatus(track, exists = audioExists) {
   const filename = track && typeof track.filename === 'string' ? track.filename : '';
   const available = !!filename && exists(filename);
-  return { audioAvailable: available, audioMissing: !available };
+  if (available) return { audioAvailable: true, audioMissing: false };
+  return { audioAvailable: false, audioMissing: true, audioRecovery: audioRecoveryKind(track) };
 }
 
 /** 取得媒體庫清單（依播放次數→最近排序） */
@@ -647,9 +721,12 @@ function getLibrary() {
  * 就變成數 MB；10k 媒體庫若把完整內容塞進 Socket 會完全失去擴充性。
  * 單曲完整資料仍由 getEntry()/library:reimport 按需取得。
  */
-function toLibrarySummary(entry) {
+function toLibrarySummary(entry, exists = null) {
   if (!entry || typeof entry !== 'object') return null;
+  // 「音檔遺失」篩選與批次補回：用目錄快照判斷，跟播放清單同一套（每秒至多一次 readdir）。
+  const audio = exists ? audioStatus(entry, exists) : null;
   return {
+    ...(audio && audio.audioMissing ? { audioMissing: true, audioRecovery: audio.audioRecovery } : {}),
     id: entry.id,
     title: entry.title || '未知歌曲',
     artist: entry.artist || '',
@@ -674,7 +751,8 @@ function toLibrarySummary(entry) {
 }
 
 function getLibrarySummary() {
-  return getLibrary().map(toLibrarySummary).filter(Boolean);
+  const exists = getAudioExistsLookup();
+  return getLibrary().map((entry) => toLibrarySummary(entry, exists)).filter(Boolean);
 }
 
 /** 一首邏輯歌曲可能有原音訊＋人聲＋伴奏三個實體資產。 */
@@ -815,7 +893,8 @@ require('../utils/exit-hooks').onExit(() => { if (_saveTimer) { clearTimeout(_sa
 function setErrorReporter(fn) { _errorReporter = typeof fn === 'function' ? fn : null; }
 module.exports = {
   recordPlay, rememberImport, updateMeta, getEntry, peekEntry, hasEntry, findByIdentity, isJapaneseEntry,
-  audioExists, audioStatus, getAudioExistsLookup, resetAudioStatusCache,
+  audioExists, audioStatus, getAudioExistsLookup, resetAudioStatusCache, noteAudioSnapshot,
+  recoveryUrlFor, audioRecoveryKind, deriveYouTubeVideoId, backfillYouTubeUrl, youtubeWatchUrl,
   getLibrary, getLibrarySummary, toLibrarySummary,
   collectMediaFilenames, getProcessingMediaFilenames,
   isEntryDurable, setDurabilityListener, setBeforeRemovalListener, setProtectedEntryIdsProvider, setLyricsLockedProvider,

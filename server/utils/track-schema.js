@@ -180,6 +180,8 @@ function sanitizeTrack(value) {
     filename,
     originalName: text(value.originalName, 500),
     url: safeUrl(value.url),
+    // YouTube 影片 id（音檔遺失時重新下載、驗證是不是同一支影片用）；只在形狀正確時才帶。
+    ...(typeof value.videoId === 'string' && /^[A-Za-z0-9_-]{6,18}$/.test(value.videoId) ? { videoId: value.videoId } : {}),
     source: text(value.source, 40),
     lyrics: typeof value.lyrics === 'string' ? lyricsText(value.lyrics, MAX_LYRICS_LENGTH) : null,
     lyricsType,

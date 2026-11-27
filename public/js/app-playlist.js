@@ -358,9 +358,10 @@
     const offsetBadge = offsetMs !== 0
       ? `<span class="pi-badge">${offsetMs > 0 ? '+' : ''}${(offsetMs / 1000).toFixed(1)}s</span>`
       : '';
-    const audioBadge = track.audioMissing
-      ? '<span class="pi-badge pi-badge--danger" title="音檔遺失，播放前需要重新下載">音檔遺失</span>'
-      : '';
+    // 音檔遺失：YouTube 來源顯示「可自動補回」與下載進度，本機檔顯示「需要重新匯入」（missing-audio-recovery.js）
+    const audioBadge = !track.audioMissing ? ''
+      : window.MissingAudio ? window.MissingAudio.badgeHtml(track, i)
+        : '<span class="pi-badge pi-badge--danger" title="音檔遺失，播放前需要重新下載">音檔遺失</span>';
     const separatedBadge = track.separationStatus === 'done'
       ? `<span class="pi-badge pi-badge--separated" title="${escapeHtml(t('playlist.separatedAutoTitle'))}">已分離</span>`
       : '';

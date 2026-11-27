@@ -581,6 +581,10 @@ class AudioProcessor {
     throwIfCancelled(options.signal);
     const processStart = Date.now();
     log.info(`開始處理: ${url}`);
+    // 音檔遺失後的重新下載（restoreTrackId）：結果要掛回同一筆紀錄。路由已驗過網址的影片 id
+    // 跟那筆紀錄相符；這裡先記下舊紀錄，歌詞／歌名沿用它，不必重新搜尋歌詞、查官方時長。
+    const restoreSnapshot = options.restoreTrackId ? require('./audio-restore').snapshotEntry(options.restoreTrackId) : null;
+    const restoreEntry = restoreSnapshot ? require('./library-store').getEntry(options.restoreTrackId) : null;
     const progress = (stage, percent) => {
       log.info(`匯入階段: ${stage}${Number.isFinite(percent) ? ` ${percent}%` : ''}`);
       if (typeof this._progressEmitter === 'function') this._progressEmitter({ requestId: options.requestId, stage, percent });
@@ -598,8 +602,19 @@ class AudioProcessor {
     try { info = await downloadTask.metadata; }
     catch (primaryError) {
       throwIfCancelled(options.signal);
+      const { isNetworkOfflineError } = require('../utils/import-error');
+      if (isNetworkOfflineError(primaryError)) throw primaryError;
       log.warn(`單次流程在 metadata 前失敗，啟用 client/oEmbed 降級: ${primaryError.message}`);
-      info = await this.getVideoInfo(url, options.signal, { cookieBrowser: options.cookieBrowser, allowNightly: false });
+      // 降級查詢與還在跑的下載同時進行；下載那邊一確認「連不上網路」就整個結束，
+      // 不必等降級查詢自己再逾時一輪。
+      const networkFailure = downloadTask.completed.then(
+        () => new Promise(() => {}),
+        (err) => (isNetworkOfflineError(err) ? Promise.reject(err) : new Promise(() => {})),
+      );
+      info = await Promise.race([
+        this.getVideoInfo(url, options.signal, { cookieBrowser: options.cookieBrowser, allowNightly: false }),
+        networkFailure,
+      ]);
       if (!info) throw primaryError;
       // metadata 輸出格式不相容／解析失敗時，原本的 yt-dlp 下載仍在正常進行；沿用它可避免
       // 為同一支影片再跑一次 extractor。只有 yt-dlp 子程序本身失敗才重啟下載。
@@ -641,15 +656,17 @@ class AudioProcessor {
     };
     // The catalog only changes identities below 0.8 confidence. Confident original
     // tracks can start lyrics now; uncertain titles and covers retain correction first.
-    let lyricsPromise = !cover && identity.artist && Number(identity.confidence) >= 0.8
-      ? startLyrics(identity.artist, identity.title)
-      : null;
+    let lyricsPromise = restoreEntry?.lyrics
+      ? Promise.resolve(null) // 重新下載：舊紀錄的歌詞會原封不動沿用，不必再搜一次
+      : !cover && identity.artist && Number(identity.confidence) >= 0.8
+        ? startLyrics(identity.artist, identity.title)
+        : null;
     // 官方時長：拿 Apple Music 目錄時長比對下載的影片，抓出額外片段。
     // 身分信心不足時先校正歌手/歌名；已確定的歌曲則與歌詞查詢並行。
     // resolveAppleMusicMetadata 內部走斷路器，Apple 端被打爆時會自動跳過查詢直接回 null，
     // 不拋錯、不重試，確保匯入與歌詞照常完成。
     let officialDurationSec = null;
-    if (this.shouldResolveAppleMetadata(info, identity, cover)) {
+    if (!restoreEntry && this.shouldResolveAppleMetadata(info, identity, cover)) {
       try {
         const catalogResult = await LyricsEngine.resolveAppleMusicMetadata({
           artist: identity.artist,
@@ -746,7 +763,10 @@ class AudioProcessor {
       loudnessLufs,
       source: 'youtube',
       url,
+      ...(extractVideoId(url) ? { videoId: extractVideoId(url) } : {}),
     };
+    // 重新下載一定掛回原本那筆：就算 yt-dlp 沒回 info.id，也不能變成一筆新紀錄。
+    if (restoreEntry) track.id = String(options.restoreTrackId);
 
     // 落地前去重：同一首歌被不同 YouTube 上傳各匯入一次，videoId 不同，上面的快取命中
     // 完全擋不住（2026-09-08 實測：「北極雪」被兩個上傳各收一份）。這裡用「歌手+歌名」
@@ -776,7 +796,8 @@ class AudioProcessor {
         lrcOffset: Number.isFinite(previous.lrcOffset) ? previous.lrcOffset : 0,
       });
     }
-    const duplicate = libraryStore.findByIdentity(track.artist, track.title, track.id);
+    // 重新下載是「補回同一筆」，不是新匯入：另一筆同名歌曲不算重複，不能被它吸走或取代。
+    const duplicate = restoreEntry ? null : libraryStore.findByIdentity(track.artist, track.title, track.id);
     if (duplicate && !options.forceReplace) {
       const referenced = libraryStore.getLibrary().some((entry) => libraryStore.collectMediaFilenames(entry).has(filename));
       if (!referenced && fs.existsSync(path.join(downloaded.outputDir, filename))) {
@@ -804,6 +825,17 @@ class AudioProcessor {
     }
 
     libraryStore.rememberImport(track);
+    if (restoreEntry) {
+      const restore = require('./audio-restore').applyRestoredAudio(track.id, {
+        filename: track.filename,
+        duration: track.duration,
+        loudnessLufs: track.loudnessLufs,
+        previous: restoreSnapshot,
+        via: 'redownload',
+      });
+      const restored = libraryStore.getEntry(track.id) || track;
+      return { ...restored, id: track.id, restore };
+    }
     return track;
   }
 
@@ -1423,6 +1455,11 @@ class AudioProcessor {
       } catch (err) {
         if (signal?.aborted) throw new ImportCancelledError();
         if (isYouTubeMusicPremiumError(err)) throw createYouTubeMusicPremiumError();
+        // 連不上網路時換 client／EJS／PO token 都一樣連不上，直接停，不再一條條等逾時。
+        if (require('../utils/import-error').isNetworkOfflineError(err)) {
+          log.warn(`yt-dlp 影片資訊失敗 (${id}): 連不上網路，停止嘗試其他路徑`);
+          throw err;
+        }
         lastError = err;
         if (isYouTubeAuthRequiredError(err)) sawAuthRequired = true;
         const strategyDuration = Date.now() - strategyStart;
@@ -1667,7 +1704,8 @@ class AudioProcessor {
           // 只有換下載策略也救不回來的錯誤才提早結束。「影片不可用」與「逾時」不在此列：
           // YouTube 遇到機器人驗證、PO token、單一 client 塞車時也會回這兩種訊息，
           // 換下一個策略常常就成功，提早放棄會讓匯入成功率下降。
-          if (['DISK_FULL', 'REGION_RESTRICTED'].includes(classified.code)) {
+          // 連不上網路（DNS／代理／網路不可達）也一樣：每條策略都會各等十幾秒再失敗，輪完要一分多鐘。
+          if (['DISK_FULL', 'REGION_RESTRICTED', 'NETWORK_OFFLINE'].includes(classified.code)) {
             cleanupTempImport();
             rejectMetadata(err.message);
             throw err;

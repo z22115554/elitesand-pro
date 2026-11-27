@@ -111,7 +111,10 @@
     els.load.classList.toggle('btn-danger', playing);
 
     // 01 音檔與 AI 伴奏
-    setPill(els.audioState, T(track.audioMissing ? 'livePrep.audioMissing' : 'livePrep.audioReady'), track.audioMissing ? 'warn' : 'ok');
+    // 音檔遺失的說法跟播放清單、歌曲庫一致：YouTube 來源可自動補回（含進度）、本機檔需要重新匯入
+    const missingStatus = track.audioMissing && window.MissingAudio ? window.MissingAudio.statusOf(track) : null;
+    if (missingStatus) setPill(els.audioState, missingStatus.text, missingStatus.tone || 'warn');
+    else setPill(els.audioState, T(track.audioMissing ? 'livePrep.audioMissing' : 'livePrep.audioReady'), track.audioMissing ? 'warn' : 'ok');
     const ai = window.HomeAiSeparation ? window.HomeAiSeparation.statusOf(track) : { key: track.separationStatus === 'done' ? 'done' : 'none' };
     let aiText = '';
     let aiTone = '';
@@ -334,6 +337,7 @@
     if (event.detail && event.detail.view === 'karaoke') setTimeout(drawWave, 0);
   });
   document.addEventListener('playlist:rendered', scheduleRender);
+  document.addEventListener('missing-audio:change', scheduleRender);
   document.addEventListener('lyrics-picker:applied', scheduleRender);
   window.addEventListener('i18n:change', scheduleRender);
   if (window.SocketClient) {

@@ -821,6 +821,9 @@
     stDesiredStartTime = startTime;
 
     const track = playlist[index];
+    // 音檔遺失：YouTube 來源自動重新下載（補好再播）、直播中自動接歌先跳過、本機檔提示重新匯入。
+    // options.auto＝自動接歌／錯誤跳下一首（不是使用者自己選的），見 missing-audio-recovery.js。
+    if (track.audioMissing && window.MissingAudio) return window.MissingAudio.onPlayMissing(index, autoplay, options);
     if (track.audioMissing) {
       AppShared.showToast(track.url
         ? `找不到「${track.title}」的音檔，請重新下載後再播放。`
@@ -832,6 +835,7 @@
     const loadToken = ++stLoadToken;
     state.currentTrackIndex = index;
     loadedTrackEntryId = track.entryId || track.id || null;
+    if (window.MissingAudio) window.MissingAudio.onTrackLoaded(track);
     practiceSourceEntryId = null;
     notifyPracticePlayback();
     if (autoplay) markLocalTrackPlayed(track);
@@ -1300,8 +1304,8 @@
       continuousPlay,
     );
     if (next) {
-      playTrack(next.index, next.autoplay);
-      return;
+      // 輪到的歌音檔遺失時 playTrack 會先跳到後面可播的（回傳 false＝後面都不能播，照播完收尾）。
+      if (playTrack(next.index, next.autoplay, { auto: true }) !== false) return;
     }
     // 單曲模式不論後面還有沒有歌，都要清空「正在播放」與歌詞，等待使用者主動按下一首。
     // 連續模式只有播到最後一首時會走到這裡。SoundTouch 與原生 audio 共用同一段，
@@ -1386,7 +1390,7 @@
     if (audioErrorCount >= 3 && state.playlist.length > 1) {
       AppShared.showToast('音訊解碼失敗次數過多，自動跳到下一首', 'error');
       const nextIndex = (state.currentTrackIndex + 1) % state.playlist.length;
-      setTimeout(() => playTrack(nextIndex), 1500);
+      setTimeout(() => playTrack(nextIndex, true, { auto: true }), 1500);
     }
 
     SocketClient.send('audio:error', {

@@ -162,6 +162,25 @@
     return `<button class="btn btn-sm btn-ghost lib-edit" type="button" title="${label}" aria-label="${label}"${badge}>✎</button>`;
   }
 
+  // 音檔遺失：跟播放清單、直播準備頁同一套說法（YouTube 來源可自動補回／本機檔需要重新匯入）。
+  function missingAudioHtml(item) {
+    if (!item.audioMissing || !window.MissingAudio) return '';
+    const status = window.MissingAudio.statusOf(item);
+    const attr = `data-missing-audio-track="${escapeHtml(String(item.id))}" data-missing-audio-title="${escapeHtml(item.title || '')}"`;
+    const kind = status.kind || item.audioRecovery;
+    let action = '';
+    if (status.key === 'working') {
+      action = window.MissingAudio.get(item.id) ? `<button type="button" class="pi-audio-action" data-missing-audio-action="cancel" ${attr}>${escapeHtml(tx('missingAudio.cancel'))}</button>` : '';
+    } else if (kind === 'redownload' && !(status.key === 'failed' && status.retryable === false)) {
+      action = `<button type="button" class="pi-audio-action" data-missing-audio-action="redownload" ${attr}>${escapeHtml(tx(status.key === 'failed' ? 'missingAudio.retry' : 'missingAudio.redownloadNow'))}</button>`;
+    } else {
+      // 本機檔、沒有來源，或影片已下架（再試也不會好）：給「重新匯入」。
+      action = `<button type="button" class="pi-audio-action" data-missing-audio-action="reimport" ${attr}>${escapeHtml(tx('missingAudio.reimport'))}</button>`;
+    }
+    const progressAttr = status.key === 'working' && window.MissingAudio.get(item.id) ? ` data-missing-audio-progress="${escapeHtml(String(item.id))}"` : '';
+    return `<span class="lib-audio-state pi-badge ${status.key === 'working' ? 'pi-badge--recovering' : 'pi-badge--warning'}"${progressAttr} title="${escapeHtml(status.text)}">${escapeHtml(status.text)}</span> ${action}`;
+  }
+
   function removeButtonHtml() {
     return `<button class="btn btn-sm btn-ghost lib-remove" type="button" title="${tr('從媒體庫移除')}" aria-label="${tr('從媒體庫移除')}">✕</button>`;
   }
@@ -180,14 +199,15 @@
     const compact = viewMode === 'grid';
     const checked = selectedIds.has(String(item.id));
     if (checked) row.className = 'lib-row is-selected';
+    if (item.audioMissing) row.classList.add('lib-audio-missing');
     row.innerHTML = `
       <input class="lib-select" type="checkbox"${checked ? ' checked' : ''} aria-label="${escapeHtml(tx('library.batch.selectOne', { title: item.title || '' }))}">
       ${reorderable ? `<span class="lib-handle" title="${escapeHtml(tx('library.playlists.dragToReorder'))}" aria-hidden="true">⋮⋮</span>` : ''}
-      <div class="lib-cover">${coverUrl ? '' : '♪'}${compact && hasBacking(item) ? `<span class="lib-cover-badge">${escapeHtml(tx('library.grid.backingBadge'))}</span>` : ''}${compact ? coverProgressHtml(item) : ''}${compact ? `<div class="lib-cover-tools">${editButtonHtml(tagNew)}${playlistButtonHtml()}${removeButtonHtml()}</div>` : ''}</div>
+      <div class="lib-cover">${coverUrl ? '' : '♪'}${compact && hasBacking(item) ? `<span class="lib-cover-badge">${escapeHtml(tx('library.grid.backingBadge'))}</span>` : ''}${compact ? coverProgressHtml(item) : ''}${compact && item.audioMissing ? `<div class="lib-audio-line lib-audio-line--cover">${missingAudioHtml(item)}</div>` : ''}${compact ? `<div class="lib-cover-tools">${editButtonHtml(tagNew)}${playlistButtonHtml()}${removeButtonHtml()}</div>` : ''}</div>
       <div class="lib-meta">
         <div class="lib-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
         <div class="lib-sub">${escapeHtml(item.artist || tr('未知歌手'))}${item.duration ? ' · ' + fmtDuration(item.duration) : ''}</div>
-        <div class="lib-stats">▶ ${tr(`${item.playCount || 0} 次`)} · ${!compact && item.lastPlayed ? `${fmtDate(item.lastPlayed)} · ` : ''}<button type="button" class="lib-lyrics-state lib-lyrics-state--${level}" data-lib-lyrics title="${escapeHtml(tx(item.lyricsLocked ? 'library.lyrics.manualHint' : 'library.lyrics.change'))}">${escapeHtml(tx(`library.lyrics.${level}`))}${item.lyricsLocked && item.hasLyrics ? escapeHtml(tx('library.lyrics.manualSuffix')) : ''}</button>${item.lyricsSuspect ? ` <button type="button" class="lib-lyrics-flag" data-lib-lyrics title="${escapeHtml(tx('library.lyrics.suspectHint'))}">${escapeHtml(tx('library.lyrics.suspect'))}</button>` : ''}</div>
+        <div class="lib-stats">▶ ${tr(`${item.playCount || 0} 次`)} · ${!compact && item.lastPlayed ? `${fmtDate(item.lastPlayed)} · ` : ''}<button type="button" class="lib-lyrics-state lib-lyrics-state--${level}" data-lib-lyrics title="${escapeHtml(tx(item.lyricsLocked ? 'library.lyrics.manualHint' : 'library.lyrics.change'))}">${escapeHtml(tx(`library.lyrics.${level}`))}${item.lyricsLocked && item.hasLyrics ? escapeHtml(tx('library.lyrics.manualSuffix')) : ''}</button>${item.lyricsSuspect ? ` <button type="button" class="lib-lyrics-flag" data-lib-lyrics title="${escapeHtml(tx('library.lyrics.suspectHint'))}">${escapeHtml(tx('library.lyrics.suspect'))}</button>` : ''}</div>${!compact && item.audioMissing ? `<div class="lib-audio-line">${missingAudioHtml(item)}</div>` : ''}
       </div>
       <div class="lib-actions">
         <button class="btn btn-sm lib-reimport" type="button"${restoreLabel ? ' disabled' : ''}>${restoreLabel || (compact ? tx('library.grid.add') : tr('加入清單'))}</button>
@@ -286,6 +306,8 @@
     'line-lyrics': (it) => lyricsLevel(it) === 'line' && !it.lyricsLocked,
     backing: hasBacking,
     'no-backing': (it) => !hasBacking(it),
+    // 音檔遺失（換電腦、清過下載資料夾）：可以在這個篩選下「補回全部」（missing-audio-recovery.js）
+    'missing-audio': (it) => !!it.audioMissing,
   };
 
   // 歌詞狀態字樣：跟直播頁準備區用同一套判斷（逐字／逐句／純文字／無歌詞）
@@ -795,6 +817,20 @@
         } else {
           fail(tr(`加入播放清單失敗：${result?.error || tr('伺服器沒有確認')}`));
         }
+      } else if (resp?.needsDownload && resp.url && window.MissingAudio) {
+        // 音檔遺失：先把音檔補回同一筆紀錄（保留歌詞、偏移、分離結果等），再照一般流程加入清單。
+        restorePendingIds.set(itemKey, tr('排隊下載中…'));
+        setButton(tr('排隊下載中…'), true);
+        const final = await window.MissingAudio.recover({ id: item.id, title: item.title, url: resp.url, duration: item.duration });
+        const again = final.status === 'done' ? await requestSocket('library:reimport', item.id) : null;
+        const added = again?.track ? await window.VKState.addLibraryTrack(again.track) : null;
+        if (added?.ok) {
+          toast(tr(`已加入清單：${item.title}`), 'success');
+          restorePendingIds.delete(itemKey);
+          setButton(tr('已加入'), true);
+        } else {
+          fail(tr(`重新匯入失敗：${final.status === 'done' ? (added?.error || tr('伺服器沒有確認')) : window.MissingAudio.failureText(final.category)}`));
+        }
       } else if (resp?.needsDownload && resp.url && window.VKState.importYouTubeUrl) {
         restorePendingIds.set(itemKey, tr('排隊下載中…'));
         setButton(tr('排隊下載中…'), true);
@@ -1026,6 +1062,68 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     applyView();
+    renderMissingBatch();
+  });
+
+  // ─── 批次補回（「音檔遺失」篩選）───
+  // 換電腦或清過下載資料夾：有網址的歌逐首排隊重新下載（同一個匯入佇列，一次一首），可取消，
+  // 結束列出成功幾首、失敗幾首與原因。本機匯入的檔案沒辦法自動補，只會算在「需要重新匯入」。
+  const missingBatchEl = document.createElement('div');
+  missingBatchEl.className = 'lib-missing-batch';
+  missingBatchEl.id = 'lib-missing-batch';
+  missingBatchEl.hidden = true;
+  if (filterEl && filterEl.parentNode) filterEl.parentNode.insertBefore(missingBatchEl, filterEl.nextSibling);
+  let missingBatchState = null; // { done, total, ok, failed, running, finished }
+
+  function renderMissingBatch() {
+    const show = filterMode === 'missing-audio' && !!window.MissingAudio;
+    missingBatchEl.hidden = !show;
+    if (!show) return;
+    const missing = cache.filter((it) => it.audioMissing);
+    const recoverable = missing.filter((it) => it.audioRecovery === 'redownload');
+    const local = missing.length - recoverable.length;
+    const st = missingBatchState;
+    let html = '';
+    if (st && st.running) {
+      const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
+      html = `<span>${escapeHtml(tx('missingAudio.batch.running', { done: st.done, total: st.total }))}</span>
+        <span class="lib-missing-batch-progress" style="--ma-progress:${pct}%"><span></span></span>
+        <button type="button" class="btn btn-sm btn-ghost" data-missing-batch="cancel">${escapeHtml(tx('missingAudio.cancel'))}</button>`;
+    } else {
+      html = `<span>${escapeHtml(tx('missingAudio.batch.summary', { recoverable: recoverable.length, local }))}</span>
+        <button type="button" class="btn btn-sm" data-missing-batch="start"${recoverable.length ? '' : ' disabled'}>${escapeHtml(tx('missingAudio.batch.start', { count: recoverable.length }))}</button>`;
+    }
+    if (st && st.finished) {
+      html += `<p class="lib-missing-batch-result" role="status">${escapeHtml(tx('missingAudio.batch.result', { ok: st.ok, failed: st.failed.length, cancelled: st.cancelled || 0 }))}</p>`;
+      if (st.failed.length) {
+        html += `<ul class="lib-missing-batch-result">${st.failed.slice(0, 50).map((f) => `<li>${escapeHtml(f.title || f.id)}：${escapeHtml(window.MissingAudio.failureText(f.category))}</li>`).join('')}</ul>`;
+      }
+    }
+    missingBatchEl.innerHTML = html;
+  }
+
+  missingBatchEl.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-missing-batch]');
+    if (!button || !window.MissingAudio) return;
+    if (button.dataset.missingBatch === 'cancel') { window.MissingAudio.cancelBatch(); return; }
+    if (window.MissingAudio.isBatchRunning()) return;
+    const items = cache.filter((it) => it.audioMissing && it.audioRecovery === 'redownload');
+    if (!items.length) return;
+    missingBatchState = { done: 0, total: items.length, ok: 0, failed: [], running: true, finished: false };
+    renderMissingBatch();
+    const summary = await window.MissingAudio.runBatch(items, {
+      onProgress: (progress) => { missingBatchState = { ...progress, running: true, finished: false }; renderMissingBatch(); },
+    });
+    missingBatchState = { ...(summary || missingBatchState), running: false, finished: true };
+    renderMissingBatch();
+    if (summary) {
+      toast(tx('missingAudio.batch.result', { ok: summary.ok, failed: summary.failed.length, cancelled: summary.cancelled || 0 }), summary.failed.length ? 'warning' : 'success');
+    }
+  });
+  document.addEventListener('missing-audio:change', (event) => {
+    if (event.detail && event.detail.progress) return; // 進度由徽章就地更新
+    if (filterMode === 'missing-audio' || cache.some((it) => it.audioMissing)) scheduleVirtualRender(true);
+    renderMissingBatch();
   });
 
   // ─── 多選批次 ───
@@ -1615,7 +1713,7 @@
       refreshBgmMembership();
     }
   });
-  SocketClient.on('library:list', (list) => { render(list || []); renderPlaylistChips(); });
+  SocketClient.on('library:list', (list) => { render(list || []); renderPlaylistChips(); renderMissingBatch(); });
   // 語系切換時重繪：render() 只在收到伺服器資料才會跑，光切語言不會自動更新已經畫出來的列。
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('i18n:change', () => { renderPlaylistChips(); if (cache.length) applyView(); });

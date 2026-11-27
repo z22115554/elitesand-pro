@@ -86,6 +86,13 @@
     importYouTubeUrl: (url) => AppShared.queueYouTubeImport(url),
     redownloadMissingTrack: (trackId) => {
       const track = playlist.find((item) => item.id === trackId);
+      // 新流程：掛回同一筆紀錄（missing-audio-recovery.js），清單那一列顯示進度
+      if (track && window.MissingAudio) {
+        return window.MissingAudio.recover(track).then((final) => {
+          if (final.status !== 'done') throw new Error(final.status === 'cancelled' ? t('missingAudio.failure.cancelled') : window.MissingAudio.failureText(final.category));
+          return final.result?.track || track;
+        });
+      }
       if (!track?.url) return Promise.reject(new Error('找不到可重新下載的 YouTube 來源'));
       return AppShared.queueYouTubeImport(track.url, { source: '重新下載', sourceKey: 'import.job.redownloadSource', replaceTrackId: track.id });
     },
@@ -517,6 +524,19 @@
 
   // Phase 5: 音訊錯誤通知
   SocketClient.on('audio:error', async (data) => {
+    // 音檔遺失：交給補回流程（自動重新下載，清單那一列顯示進度，補好後自動播放），不再跳確認視窗。
+    if (data?.code === 'AUDIO_FILE_MISSING' && data.trackId && window.MissingAudio) {
+      const index = playlist.findIndex((item) => item.id === data.trackId);
+      if (index >= 0) {
+        // 伺服器比面板早發現檔案不見（清單還沒同步到）：先在本機標上，補回流程才知道要做什麼。
+        const row = playlist[index];
+        row.audioMissing = true;
+        if (data.url && !row.url) row.url = data.url;
+        if (!row.audioRecovery) row.audioRecovery = data.retryable ? 'redownload' : (row.source === 'youtube' ? 'no-source' : 'reimport');
+        window.MissingAudio.onPlayMissing(index, true, {});
+        return;
+      }
+    }
     if (data?.code === 'AUDIO_FILE_MISSING' && data.retryable && data.trackId) {
       const accepted = await window.PanelConfirm?.request({
         title: `重新下載「${data.title || '這首歌'}」？`,

@@ -138,6 +138,17 @@ module.exports = function socketHandler(io, {
     updateLibraryMeta: libraryStore.updateMeta,
   });
 
+  // ─── 音檔遺失後掛回同一筆紀錄（YouTube 重新下載／本機重新匯入），同樣寫回 playState（鐵則 17）───
+  require('../services/audio-restore').wireDependencies({
+    io,
+    playState: ctx.playState,
+    persistState: ctx.persistState,
+    broadcastState: ctx.broadcastState,
+    trackSyncConfirmed: ctx.trackSyncConfirmed,
+  });
+  // 程式開著時音檔被刪掉／放回來，面板不用重新整理就會更新「音檔遺失」狀態。
+  require('../services/audio-restore').startPresenceWatch();
+
   // ─── 歌曲段落分析（SongFormer，實驗性）：V1 只有 CUDA，跟 AI 分離共用 GPU 互斥檢查
   // （ai-separation-jobs.isGpuBusy() / section-analysis-jobs.isGpuBusy() 互相查詢）───
   require('../services/section-analysis-jobs').wireDependencies({

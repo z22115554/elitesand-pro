@@ -105,6 +105,7 @@ router.use(require('./api/display-assets'));
 router.use(require('./api/alert-show-assets'));
 router.use(require('./api/fonts'));
 router.use(require('./api/separation'));
+router.use(require('./api/audio-restore'));
 
 // ─── 本地檔案上傳 ───
 router.post('/upload', requirePin, upload.array('files', 50), async (req, res) => {
@@ -132,6 +133,8 @@ router.post('/upload', requirePin, upload.array('files', 50), async (req, res) =
         id: path.basename(filePath, path.extname(filePath)),
         filename: path.basename(filePath),
         originalName: decodedName,
+        // 明確標成本機匯入：音檔遺失時面板據此顯示「重新匯入」而不是「重新下載」。
+        source: 'local',
         title: metadata.common.title || parsedName.title || nameWithoutExt,
         artist: metadata.common.artist || parsedName.artist || '',
         album: metadata.common.album || '',
@@ -278,14 +281,28 @@ router.post('/youtube', requirePin, async (req, res) => {
       return res.status(400).json({ error: '請提供有效的 YouTube 連結（支援 youtube.com/watch?v=, youtu.be/, youtube.com/shorts/ 等格式）' });
     }
 
+    // 音檔遺失後的重新下載：只接受「網址的影片 id 就是那筆紀錄的影片」，避免拿別支影片
+    // 蓋掉一首歌的歌詞與設定。驗證細節見 routes/api/audio-restore.js。
+    const restoreTrackId = req.body.restoreTrackId ? String(req.body.restoreTrackId) : '';
+    if (restoreTrackId) {
+      const check = require('./api/audio-restore').validateRestoreTarget(restoreTrackId, url);
+      if (!check.ok) return res.status(check.status).json({ error: check.error, code: check.code });
+    }
+
     log.info(`處理 YouTube 連結: ${url}`);
-    const result = await AudioProcessor.processYouTube(url, {
+    let result = await AudioProcessor.processYouTube(url, {
       priority: 'interactive',
       requestId: req.body.requestId,
       isBatch: req.body.isBatch === true,
       forceReplace: req.body.forceReplace === true,
       cookieBrowser,
+      ...(restoreTrackId ? { restoreTrackId } : {}),
     });
+    // 快取命中（媒體庫那份音檔其實還在、只是清單那列的檔名過期）或併入同一支影片進行中的匯入：
+    // 沒走到下載收尾，這裡補一次「掛回」，清單那幾列才會改指到現在的檔案。
+    if (restoreTrackId && result && !result.duplicate && !result.restore) {
+      result = require('./api/audio-restore').relinkExisting(restoreTrackId, result);
+    }
     // 落地前去重：伺服器發現這是「歌手+歌名」已存在的另一個 YouTube 上傳，交回客戶端問
     // 使用者要取代還是略過（批次匯入不會走到這裡，見 audio-processor.js 的 findByIdentity）。
     // 這不是失敗，用 200 回，不要走 classifyImportError 那條錯誤分類與遙測路徑。
@@ -303,7 +320,7 @@ router.post('/youtube', requirePin, async (req, res) => {
       return res.status(422).json({ error: '音訊處理結果格式無效' });
     }
     usageTelemetry.recordOutcome('import', true);
-    res.json({ success: true, track: safeTrack });
+    res.json({ success: true, track: safeTrack, ...(result.restore ? { restore: result.restore } : {}) });
   } catch (err) {
     const duration = Date.now() - start;
     log.error(`YouTube 處理失敗 (${duration}ms)`, err);

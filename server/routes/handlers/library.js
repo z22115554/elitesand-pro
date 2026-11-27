@@ -39,6 +39,7 @@ function buildTrackFromEntry(entry) {
     duration: entry.duration || 0,
     filename: entry.filename,
     url: entry.url || null,
+    ...(entry.videoId ? { videoId: entry.videoId } : {}),
     source: entry.source || (entry.url ? 'youtube' : 'local'),
     lyrics: entry.lyrics || null,
     lyricsType: entry.lyricsType || 'lrc',

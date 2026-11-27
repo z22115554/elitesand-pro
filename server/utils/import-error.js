@@ -1,5 +1,19 @@
 'use strict';
 
+// 連線層失敗（這台電腦根本連不到 YouTube）：DNS 解析失敗、代理連不上、網路不可達、
+// 連線被拒。這類錯誤換下載策略也不會好，應該立刻停下來告訴使用者，不要每條路各等十幾秒
+// （2026-11-28 實測：沒網路時要輪完 5 條策略、70 秒才報錯）。
+// 只認「連線本身」的字樣；「Unable to download API page: HTTP Error 403」這種有連上、
+// 只是被 YouTube 擋的錯誤不算，那類換策略常常會成功。
+const NETWORK_OFFLINE_PATTERN = /unable to connect to proxy|proxyerror|getaddrinfo (?:failed|enotfound|eai_again)|failed to resolve|temporary failure in name resolution|name or service not known|nodename nor servname|no address associated with hostname|network is unreachable|\benetunreach\b|\behostunreach\b|\benotfound\b|\beai_again\b|\beconnrefused\b|winerror 1005[01]\b|winerror 10061\b|winerror 1100[12]\b|errno 1100[12]\b/;
+
+function isNetworkOfflineError(error) {
+  if (!error) return false;
+  if (String(error.code || '').toUpperCase() === 'NETWORK_OFFLINE') return true;
+  const text = `${error.message || error} ${error.stderr || ''}`.toLowerCase();
+  return NETWORK_OFFLINE_PATTERN.test(text);
+}
+
 function classifyImportError(error) {
   const technical = String(error?.message || error || '').trim();
   const code = String(error?.code || '').toUpperCase();
@@ -33,6 +47,9 @@ function classifyImportError(error) {
   if (/video unavailable|private video|has been removed|deleted video|this video is unavailable|影片.*下架|私人影片/.test(text)) {
     return { code: 'VIDEO_UNAVAILABLE', status: 404, message: '影片已下架、設為私人或目前不可用。', recovery: '換一個仍可公開播放的 YouTube 連結。', retryable: false, technical };
   }
+  if (code === 'NETWORK_OFFLINE' || NETWORK_OFFLINE_PATTERN.test(text)) {
+    return { code: 'NETWORK_OFFLINE', status: 503, message: '連不上網路，這次沒有下載到音檔。', recovery: '確認網路連線後再試一次。', retryable: true, technical };
+  }
   if (code === 'ETIMEDOUT' || /timed?\s*out|timeout|逾時|超時/.test(text)) {
     return { code: 'IMPORT_TIMEOUT', status: 504, message: 'YouTube 回應逾時，這次匯入沒有完成。', recovery: '確認網路後重試；若持續發生，先更新 yt-dlp。', retryable: true, technical };
   }
@@ -61,6 +78,7 @@ const TELEMETRY_CODE_BY_IMPORT_CODE = {
   VIDEO_UNAVAILABLE: 'ytdlp_private',
   IMPORT_TIMEOUT: 'ytdlp_timeout',
   FFMPEG_MISSING: 'ffmpeg_missing',
+  NETWORK_OFFLINE: 'network',
 };
 
 function toImportTelemetryCode(classifiedCode) {
@@ -70,4 +88,4 @@ function toImportTelemetryCode(classifiedCode) {
   return classifiedCode; // 未知碼原樣交給 mapError()，會被歸類 'other'
 }
 
-module.exports = { classifyImportError, toImportTelemetryCode };
+module.exports = { classifyImportError, toImportTelemetryCode, isNetworkOfflineError };

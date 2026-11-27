@@ -76,6 +76,10 @@ function registerPlaybackHandlers(io, socket, ctx) {
           ? `找不到「${track.title}」的音檔，請重新下載後再播放。`
           : `找不到「${track.title}」的音檔，且沒有可重新下載的來源。`,
       });
+      // 手機遙控器／跟唱視圖點到遺失的歌：它們沒有匯入佇列，請桌面面板接手補回（鐵則 12：下載只走面板）。
+      if (socket.clientType === 'remote' || socket.clientType === 'prompter') {
+        emitToControlClients(io, 'audio:recovery-requested', { trackId, entryId: track.entryId || null, autoplay });
+      }
       return;
     }
 

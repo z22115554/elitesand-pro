@@ -729,6 +729,8 @@
       url: job.url,
       requestId: job.requestId,
       isBatch: job.isBatch === true,
+      // 音檔遺失補回：伺服器把下載結果掛回這一筆媒體庫紀錄（見 missing-audio-recovery.js）
+      ...(job.restoreTrackId ? { restoreTrackId: job.restoreTrackId } : {}),
       ...extra,
     };
     // Cookie 來源只活在「目前這一個 job」；不寫 localStorage、不進 playlist/state。
@@ -890,8 +892,15 @@
     if ((Object.prototype.hasOwnProperty.call(next, 'stage') || Object.prototype.hasOwnProperty.call(next, 'messageKey'))
       && !Object.prototype.hasOwnProperty.call(next, 'progressStage')) next.progressStage = '';
     Object.assign(job, next, { updatedAt: Date.now() });
+    // 音檔遺失補回（silentFailure）的失敗／取消由那首歌自己那一列顯示原因與「再試一次」；
+    // 這裡再留一張通用失敗卡會出現兩套說法，而且補回成功後那張卡還留著（2026-11-28 實測）。
+    if (job.silentFailure && ['cancelled', 'failed'].includes(job.status)) {
+      const index = ytImportJobs.indexOf(job);
+      if (index >= 0) ytImportJobs.splice(index, 1);
+    }
     if (['completed', 'cancelled', 'failed'].includes(job.status)) pruneTerminalImportJobs();
     renderWorkCenter();
+    if (typeof job.onUpdate === 'function') { try { job.onUpdate(job); } catch (_) { /* 呼叫端 UI 錯誤不影響匯入 */ } }
   }
 
   function pruneTerminalImportJobs() {
@@ -967,6 +976,8 @@
         autoSeparate: job.autoSeparate,
         autoSync: job.autoSync,
         practice: job.practice,
+        restoreTrackId: job.restoreTrackId,
+        skipPlaylistInsert: job.skipPlaylistInsert,
       }).catch(() => {});
     }
   });
@@ -1083,6 +1094,9 @@
         labelKey: options.labelKey || '',
         labelVars: options.labelVars || {},
         replaceTrackId: options.replaceTrackId || null,
+        restoreTrackId: options.restoreTrackId || null,
+        onUpdate: typeof options.onUpdate === 'function' ? options.onUpdate : null,
+        silentFailure: options.silentFailure === true,
         placement: options.placement === 'next' ? 'next' : 'end',
         assessment: options.assessment || null,
         autoSeparate: options.autoSeparate === true,
@@ -1098,6 +1112,11 @@
       };
       ytImportQueue.push(job);
       ytImportJobs.unshift(job);
+      // 呼叫端（音檔遺失補回）可以用 AbortSignal 取消：排隊中直接移除，進行中走跟按鈕一樣的取消。
+      if (options.signal) {
+        if (options.signal.aborted) { setTimeout(() => cancelImportJob(job), 0); }
+        else options.signal.addEventListener('abort', () => cancelImportJob(job), { once: true });
+      }
       renderWorkCenter();
       if (ytImportActive) updateYtQueueProgress();
       if (!ytImportActive) drainYtImportQueue();
@@ -1309,8 +1328,9 @@
           const error = new Error(`${errorMsg}${recovery}`);
           error.code = data.code || 'IMPORT_FAILED';
           error.retryable = data.retryable !== false;
+          if (data.details) error.details = String(data.details);
           notifyFfmpegInvalidated(error.code);
-          AppShared.showToast(t('import.error.importFailed', { message: error.message }), error.code === 'IMPORT_CANCELLED' ? 'info' : 'error');
+          if (!job.silentFailure) AppShared.showToast(t('import.error.importFailed', { message: error.message }), error.code === 'IMPORT_CANCELLED' ? 'info' : 'error');
           fail++;
           updateJob(job, {
             status: error.code === 'IMPORT_CANCELLED' ? 'cancelled' : 'failed',
@@ -1321,7 +1341,7 @@
       } catch (err) {
         const intentionallyStopped = err.code === 'IMPORT_CANCELLED' || err.code === 'IMPORT_SKIPPED';
         notifyFfmpegInvalidated(err.code);
-        if (!intentionallyStopped) AppShared.showToast(t('import.error.importFailed', { message: err.message }), 'error');
+        if (!intentionallyStopped && !job.silentFailure) AppShared.showToast(t('import.error.importFailed', { message: err.message }), 'error');
         if (!intentionallyStopped) fail++;
         updateJob(job, {
           status: intentionallyStopped ? 'cancelled' : 'failed',
