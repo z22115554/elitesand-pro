@@ -67,6 +67,7 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
   font-family: var(--font-mono); font-size: 10px; font-weight: 700; line-height: 1.2; letter-spacing: 0.04em;
 }
 .new-badge { align-self: center; margin-left: 6px; }
+.new-badge[data-feature] { cursor: pointer; }
 /* 更新後跳出的「這版更新了什麼」（whats-new.js） */
 .whats-new-modal .modal-card { width: min(560px, calc(100vw - 32px)); }
 .whats-new-body { display: flex; flex-direction: column; gap: 16px; max-height: min(70vh, 640px); overflow-y: auto; }

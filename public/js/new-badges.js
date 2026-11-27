@@ -98,9 +98,14 @@
       badge.dataset.feature = id;
       badge.textContent = 'NEW';
       badge.setAttribute('aria-label', 'NEW');
+      // 點 NEW 本身也算看過（2026-11-28 使用者：A–B 循環的 NEW 點不掉）
+      badge.addEventListener('click', () => markSeenAndRefresh(id));
+      // 會被停用的按鈕（例如練唱還沒準備好時的 A–B 循環）：停用時整顆按鈕連點擊事件都收不到，
+      // NEW 放在裡面就永遠點不掉，所以改放在按鈕後面
+      const disableable = el.matches('button, input, select, textarea');
       const slot = el.querySelector('[data-new-badge-slot]');
       if (slot) slot.append(badge);
-      else if (el.dataset.newPlacement === 'after') el.after(badge);
+      else if (el.dataset.newPlacement === 'after' || (disableable && el.disabled)) el.after(badge);
       else el.append(badge);
     });
   }
