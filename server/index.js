@@ -30,6 +30,9 @@ const { requireSourceAccess } = require('./middleware/require-source-access');
 const deviceAccess = require('./services/device-access-store');
 const { renderDisplayRuntimePage } = require('./services/display-runtime-build');
 const templateDelivery = require('./services/template-delivery');
+// 客製歌詞模板：要在 socketHandler 建立（讀回 state）之前初始化，已安裝模板的 id
+// 才會先註冊進歌詞設定的白名單。
+const customTemplates = require('./services/custom-template-store').getCustomTemplateStore();
 const { moonEvent, halloweenEvent } = require('./services/retired-seasonal-events');
 const ytdlpCompatibility = require('./services/ytdlp-compatibility');
 const PORT = process.env.PORT || config.port || 3000;
@@ -353,8 +356,27 @@ const practiceGuideService = createPracticeGuideService({ getLyrics: (trackId) =
 app.use('/api/practice', createPracticeRouter({ service: practiceGuideService }));
 
 const apiRoutes = require('./routes/api');
-app.use(['/audio', '/beatmap', '/background', '/typewriter-sticker', '/alert-show/custom', '/api/cover'],
+app.use(['/audio', '/beatmap', '/background', '/typewriter-sticker', '/alert-show/custom', '/api/cover', '/custom-templates'],
   require('./middleware/require-media-access').requireMediaAccess);
+{
+  // 客製歌詞模板（匯入／移除／開發者模式）。socketApi 在下面才建立，回呼只在請求進來時才用到它。
+  const { createCustomTemplatesRouter } = require('./routes/api/custom-templates');
+  // 安裝、更新、移除、開發者模式重新載入、或載入前檢查發現檔案被改過：通知所有面板與歌詞頁。
+  // 歌詞頁收到後就地載入新模板（不重新整理頁面、不影響播放）。
+  let changeTimer = null;
+  customTemplates.onChange(() => {
+    clearTimeout(changeTimer);
+    changeTimer = setTimeout(() => io.emit('custom-templates:changed', {
+      runtime: customTemplates.runtimeList(),
+      templates: customTemplates.listInstalled(),
+    }), 30);
+  });
+  app.use('/api/custom-templates', createCustomTemplatesRouter({
+    store: customTemplates,
+    onInstalled: (id) => socketApi.refreshCustomTemplateSettings(id),
+    onRemoved: (id) => socketApi.dropCustomTemplate(id),
+  }));
+}
 app.use('/api', apiRoutes);
 
 // ─── Page Routes ───
@@ -494,6 +516,30 @@ app.get('/background/:filename', (req, res) => {
     }
   });
 });
+
+// ─── 客製歌詞模板：已安裝模板的檔案與兩支動態清單 script（唯讀，同 /background 先例，
+// 區網裝置要有 Source Token 或已配對；本機不擋）。檔案路徑由 store 依安裝索引自己組，
+// 每次提供前都重新比對 SHA-256，對不上就 404 並停用該模板。───
+{
+  const { registryScript, runtimeScript } = require('./routes/api/custom-templates');
+  const sendScript = (res, code) => {
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.type('application/javascript; charset=utf-8').send(code);
+  };
+  app.get('/custom-templates/registry.js', (req, res) => sendScript(res, registryScript(customTemplates)));
+  app.get('/custom-templates/runtime.js', (req, res) => sendScript(res, runtimeScript(customTemplates)));
+  app.get(/^\/custom-templates\/(x-[a-z0-9-]{1,46})\/([a-z0-9]{16})\/files\/(.+)$/, (req, res) => {
+    const [id, rev, rel] = [req.params[0], req.params[1], req.params[2]];
+    let relPath;
+    try { relPath = decodeURIComponent(rel); } catch (_) { return res.status(400).end(); }
+    const file = customTemplates.readFile(id, rev, relPath);
+    if (!file) return res.status(404).type('text/plain').send('not found');
+    res.set('Cache-Control', 'no-cache');
+    res.set('Cross-Origin-Resource-Policy', 'same-origin');
+    res.set('Content-Type', file.mime);
+    return res.send(file.buffer);
+  });
+}
 
 // ─── 訂閱／贈訂／揪團演出：使用者上傳的角色圖（唯讀，不掛 PIN，同 /background 先例）───
 // 種類只收 girl／mascot，檔案路徑由伺服器自己組，不吃網址裡的檔名。

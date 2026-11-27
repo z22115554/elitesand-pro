@@ -46,7 +46,8 @@
   };
 
   function getTemplateUI(template) {
-    return TEMPLATE_UI[template] || TEMPLATE_UI.classic;
+    // 客製模板（使用者匯入的 x-… 模板）的說明與「可調」範圍由 custom-template-panel.js 依 manifest 產生
+    return TEMPLATE_UI[template] || window.CustomTemplatePanel?.templateUI?.(template) || TEMPLATE_UI.classic;
   }
   const SPELLBOOK_EFFECTS = ['rune', 'ouija', 'bats', 'drip', 'talisman', 'moon', 'thread', 'cycle'];
   const SPELLBOOK_HINTS = {
@@ -121,6 +122,10 @@
     Object.keys(DEFAULT_SETTINGS).forEach((key) => {
       if (src && src[key] !== undefined) out[key] = src[key];
     });
+    // 客製模板自己的設定（依 manifest 宣告，伺服器端驗證）只跟著該模板的快照走
+    if (src && src.customOptions && typeof src.customOptions === 'object' && LyricTemplateDefaults.isCustomTemplate?.(src.template)) {
+      out.customOptions = { ...src.customOptions };
+    }
     return out;
   }
 
@@ -1160,6 +1165,8 @@
     });
     const effectsCard = document.getElementById('classic-only-advanced-effect-card');
     if (effectsCard) effectsCard.hidden = !supportsShadow;
+    // 客製模板：依 manifest 的「沿用設定」顯示／隱藏欄位，並畫出它自己的設定項
+    window.CustomTemplatePanel?.afterSync?.(settings);
     document.getElementById('display-advanced-modal')?._settingsWorkspace?.sync();
   }
 
@@ -1830,6 +1837,18 @@
       },
       current: () => settings.template,
       available: visibleTemplateIds,
+    });
+    // 給 custom-template-panel.js：讀目前設定、改客製模板自己的設定、重畫設定區
+    window.LyricSettingsBridge = Object.freeze({
+      current: () => settings,
+      setCustomOptions(values) {
+        if (!LyricTemplateDefaults.isCustomTemplate?.(settings.template)) return false;
+        settings.customOptions = { ...(values || {}) };
+        pushSettings();
+        return true;
+      },
+      select: (id, options) => selectTemplate(id, options || {}),
+      refresh: () => syncTemplateButtons(),
     });
     window.dispatchEvent(new CustomEvent('lyric-templates:ready'));
     initLyricPresetControls();

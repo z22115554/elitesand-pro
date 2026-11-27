@@ -135,6 +135,11 @@
       title: ['在預覽裡直接拖歌詞', 'Drag lyrics right in the preview', 'プレビューで歌詞を直接ドラッグ', '미리보기에서 가사 바로 끌기', '在预览里直接拖歌词'],
       desc: ['畫面頁或歌詞詳細設定的預覽打開「排版模式」，就能用滑鼠或觸控把歌詞拖到想要的位置，OBS 會跟著動。靠近中線會吸附，方向鍵可以微調，拖錯了按復原就好。', 'Turn on Layout mode in the Overlays page or lyric settings preview and drag the lyrics where you want them with a mouse or touch; OBS follows along. It snaps to the center lines, the arrow keys fine-tune, and Undo takes back a wrong move.', '「画面」ページまたは歌詞の詳細設定のプレビューで「レイアウトモード」をオンにすると、マウスやタッチで歌詞を好きな位置にドラッグでき、OBS も一緒に動きます。中央線に吸着し、矢印キーで微調整、間違えたら元に戻すだけです。', '「화면」 페이지나 가사 상세 설정 미리보기에서 「레이아웃 모드」를 켜면 마우스나 터치로 가사를 원하는 위치로 끌 수 있고 OBS도 함께 움직입니다. 중앙선에 붙고, 방향키로 미세 조정하며, 잘못 옮기면 실행 취소하면 됩니다.', '画面页或歌词详细设置的预览打开「排版模式」，就能用鼠标或触控把歌词拖到想要的位置，OBS 会跟着动。靠近中线会吸附，方向键可以微调，拖错了按撤销就好。'],
     },
+    {
+      feature: 'custom-templates',
+      title: ['匯入客製歌詞模板', 'Import custom lyric templates', 'カスタム歌詞テンプレートの読み込み', '커스텀 가사 템플릿 가져오기', '导入自定义歌词模板'],
+      desc: ['收到專屬的 .estemplate 模板檔時，拖進面板或按「匯入客製模板…」就會多一張模板卡片，字型、顏色、位置等設定照常可調。只接受作者簽章過的檔案。', 'Drag a .estemplate file onto the panel or use “Import custom template…” to add it to the template picker; font, color and position settings work as usual. Only author-signed files are accepted.', '.estemplate ファイルをパネルにドラッグするか「カスタムテンプレートを読み込む…」を押すと、テンプレート一覧に追加されます。フォント・色・位置などの設定もそのまま使えます。作者の署名付きファイルのみ受け付けます。', '.estemplate 파일을 패널에 끌어다 놓거나 “커스텀 템플릿 가져오기…”를 누르면 템플릿 목록에 추가됩니다. 글꼴·색·위치 설정도 그대로 쓸 수 있습니다. 제작자가 서명한 파일만 받습니다.', '收到专属的 .estemplate 模板文件时，拖进面板或按“导入自定义模板…”就会多一张模板卡片，字体、颜色、位置等设置照常可调。只接受作者签名过的文件。'],
+    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

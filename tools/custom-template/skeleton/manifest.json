@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "id": "x-yourname-template-name",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "name": {
+    "zh-TW": "我的模板",
+    "en": "My Template"
+  },
+  "description": {
+    "zh-TW": "一句話說明這個模板的畫面。",
+    "en": "One sentence about how this template looks."
+  },
+  "author": "你的名字",
+  "madeFor": "這個模板是做給誰的（顯示用，可刪掉這一行）",
+  "main": "template.js",
+  "style": "template.css",
+  "preview": "preview.png",
+  "inherits": ["font", "color", "position", "layout", "typography", "shadow"],
+  "defaults": {
+    "fontSize": 52,
+    "color": "#ffffff",
+    "activeColor": "#ffd166"
+  },
+  "supports": { "romaji": false, "xieyin": false, "translation": false, "wordTiming": true },
+  "options": [
+    {
+      "key": "showBox",
+      "type": "toggle",
+      "default": true,
+      "label": { "zh-TW": "顯示底框", "en": "Show backdrop" }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "id": "x-elitesand-simple-line",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "name": {
+    "zh-TW": "單句上色",
+    "en": "Simple Line",
+    "ja": "シンプルライン",
+    "ko": "심플 라인",
+    "zh-CN": "单句上色"
+  },
+  "description": {
+    "zh-TW": "最小範例：只顯示正在唱的那一句，唱到的字依序換成「正在唱」的顏色。字型、顏色、九宮格位置、對齊與陰影都吃面板設定。",
+    "en": "Minimal example: shows the current line and colors each character as it is sung. Uses your font, colors, position, alignment and shadow settings.",
+    "ja": "最小構成の例：歌っている行だけを表示し、歌った文字から色が変わります。フォント・色・位置・揃え・影はパネルの設定を使います。",
+    "ko": "최소 예제: 지금 부르는 줄만 보여 주고, 부른 글자부터 색이 바뀝니다. 글꼴·색·위치·정렬·그림자는 패널 설정을 따릅니다.",
+    "zh-CN": "最小示例：只显示正在唱的那一句，唱到的字依序换成“正在唱”的颜色。字体、颜色、九宫格位置、对齐与阴影都用面板设置。"
+  },
+  "author": "Elitesand",
+  "main": "template.js",
+  "style": "template.css",
+  "preview": "preview.png",
+  "inherits": ["font", "color", "position", "layout", "typography", "shadow"],
+  "defaults": {
+    "fontSize": 54,
+    "color": "#d8d8d8",
+    "activeColor": "#ffd166"
+  },
+  "supports": { "wordTiming": true }
+}

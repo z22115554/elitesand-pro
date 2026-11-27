@@ -84,6 +84,8 @@ function cancelLyricOffsetSync(ctx, trackId) {
 }
 
 const { TEMPLATE_IDS: LYRIC_TEMPLATES, sanitizeLyricPosition } = require('../../../public/js/lyric-template-defaults');
+// 已安裝的客製模板 id 由這個 store 在執行期加進 LYRIC_TEMPLATES（同一個陣列參照）。
+const customTemplateStore = () => require('../../services/custom-template-store').getCustomTemplateStore();
 
 function sanitizeParticleSettings(settings) {
   if (settings.particleVerticalPosition !== undefined && !['top', 'middle', 'bottom'].includes(settings.particleVerticalPosition)) delete settings.particleVerticalPosition;
@@ -525,6 +527,9 @@ function registerLyricsHandlers(io, socket, ctx) {
     sanitizeLyricPosition(settings, settings.template || playState.lyricSettings.template);
     if (templateSettings) settings.lyricTemplateSettings = templateSettings;
     else delete settings.lyricTemplateSettings;
+    // 客製模板：模板自己的設定（customOptions，含各模板快照裡的）依它 manifest 的宣告驗證；
+    // 不是客製模板就不留。
+    customTemplateStore().sanitizeLyricSettings(settings, playState.lyricSettings.template);
     const lyricPresets = sanitizeLyricPresets(settings.lyricPresets);
     if (lyricPresets) settings.lyricPresets = lyricPresets;
     else delete settings.lyricPresets;
@@ -597,6 +602,7 @@ function registerLyricsHandlers(io, socket, ctx) {
     }
     // 合併（容許部分更新）
     playState.lyricSettings = { ...playState.lyricSettings, ...settings };
+    customTemplateStore().finalizeLyricSettings(playState.lyricSettings);
     // 只發 lyric-settings:update（顯示端據此直接套 CSS 變數）。
     // 不再 broadcastState()：整包 state:sync 會讓顯示端跑到 setRomanizationMode/狀態恢復等流程、
     // 重渲染當前行 → 每次拖滑桿 OBS 都重跑入場動畫+粒子（卡頓感來源）。設定本來就不需要整包同步。

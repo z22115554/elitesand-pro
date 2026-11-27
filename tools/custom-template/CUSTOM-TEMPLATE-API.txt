@@ -1,0 +1,258 @@
+聲嶼 Elitesand Pro　客製歌詞模板 作者說明（模板 API v1）
+========================================================
+
+這份文件寫給「替個別實況主做專屬歌詞模板」的作者。照這裡寫的東西做，發出去的模板在
+之後的程式更新裡會一直能用；文件沒寫、或寫在「不保證」的東西，程式更新時可能改變。
+
+目錄
+  1. 一個模板長什麼樣子（資料夾與 .estemplate 檔）
+  2. manifest.json 欄位
+  3. 沿用現有歌詞設定（inherits）與 CSS 變數
+  4. 模板自己的設定（options）
+  5. 模板程式：ElitesandTemplates.define() 與生命週期
+  6. ctx（v1 保證的欄位）
+  7. DOM 與 CSS 規矩
+  8. 出錯時會發生什麼事
+  9. 保證不變的東西 ／ 不保證的東西
+ 10. 版本：apiVersion、version、minAppVersion
+ 11. 開發、打包、簽章、發送
+ 12. 檔案限制
+
+
+1. 一個模板長什麼樣子
+--------------------
+一個模板就是一個資料夾（範本：tools/custom-template/skeleton/）：
+
+  manifest.json     模板資訊、沿用哪些設定、自己的設定項
+  template.js       模板程式（必要，檔名固定）
+  template.css      樣式（選填，檔名固定）
+  preview.png       選擇器卡片與匯入確認框用的預覽圖（也可以是 .jpg／.jpeg／.webp，建議 640×360）
+  assets/           吉祥物、角色圖、字型等素材（子資料夾最多 3 層）
+  LICENSE.txt、README.txt（選填）
+
+打包工具會把資料夾驗證、簽章後做成一個 <id>-<version>.estemplate 檔（實際上是 zip，
+多了一個 signature.json）。實況主把這個檔拖進聲嶼面板就會安裝。
+
+範例：
+  tools/custom-template/examples/simple-line/   最小可行模板
+  tools/custom-template/examples/mascot-stage/  吉祥物、名稱牌、自己的設定、拼音與翻譯
+
+
+2. manifest.json 欄位
+---------------------
+  format       必填，固定 1（套件格式版本）
+  id           必填，x-<作者代號>-<模板名>，全部小寫英數與連字號，最長 48 字。
+               例：x-elitesand-mascot-stage。x- 開頭保證不會跟內建模板撞名；作者代號
+               讓不同作者不會撞名。同一個 id 再匯入＝更新（使用者的設定會保留）。
+  version      必填，三段數字，例：1.0.0。每次發新版請往上加。
+  apiVersion   必填，整數。目前是 1。
+  name         必填，顯示名稱。字串，或多語物件 { "zh-TW": "...", "en": "...", "ja": "...", "ko": "...", "zh-CN": "..." }
+               （至少一種語言，缺的語言會用 zh-TW → en 的順序代替），每種最多 32 字。
+  description  選填，多語，每種最多 300 字。面板模板說明欄顯示。
+  author       必填，作者名（最多 40 字）。
+  madeFor      選填，「製作給誰」（最多 40 字），只是顯示用。
+  main         必填，固定 "template.js"
+  style        選填，固定 "template.css"
+  preview      必填，"preview.png"／"preview.jpg"／"preview.jpeg"／"preview.webp"
+  minAppVersion 選填，需要的最低程式版本（例 "1.4.0"）。程式比這個舊時模板不會載入，卡片顯示「需要更新程式」。
+  inherits     必填（可為空陣列），要沿用的現有歌詞設定群組，見第 3 節。
+  defaults     選填，沿用群組裡設定的「這個模板的預設值」，見第 3 節。
+  options      選填，模板自己的設定項（最多 16 個），見第 4 節。
+  supports     選填，{ "romaji": bool, "xieyin": bool, "translation": bool, "wordTiming": bool }。
+               romaji／xieyin 為 true 時面板才會顯示「歌詞顯示模式」與拼音諧音外觀；
+               ctx.phonetics() 也只在宣告支援時回傳 true。
+  其他欄位一律拒絕（避免拼錯欄位名卻沒人發現）。
+
+
+3. 沿用現有歌詞設定（inherits）
+-----------------------------
+面板上的字型、顏色、位置等設定已經很細。模板宣告沿用哪些群組，面板就只顯示那些欄位，
+使用者調整後即時套到模板上（OBS 與面板預覽都是）。
+
+  群組        包含的設定（ctx.getSettings() 的鍵）        容器上的 CSS 變數
+  ---------  -----------------------------------------  ------------------------------------------
+  font       fontFamily fontFamilyLatin fontSize        --ct-font-family（已含使用者選的本機字型）
+             fontWeight                                 --ct-font-size（px） --ct-font-weight
+  color      color activeColor                          --ct-color --ct-active-color
+  position   verticalPosition horizontalAlign           （自動）模板容器位在九宮格選的位置，並套用 X/Y 微調
+             offsetX offsetY
+  layout     paddingX paddingY maxWidth                 （自動）邊距與歌詞區最大寬度
+  typography textAlign lineHeight letterSpacing         --ct-text-align --ct-line-height --ct-letter-spacing（px）
+  shadow     shadow（完整的 text-shadow 字串）            --ct-shadow
+  effects    strokeWidth strokeColor glow textBg        --ct-stroke-width（px） --ct-stroke-color --ct-glow
+             textBgPad                                  --ct-text-bg --ct-text-bg-pad
+  phonetic   romajiColor romajiSize xieyinColor         --ct-romaji-color --ct-romaji-size（em）
+             xieyinSize                                 --ct-xieyin-color --ct-xieyin-size（em）
+  intensity  animationIntensity（calm／normal／chaotic）  （無）
+
+沒有沿用的群組：CSS 變數不會設定，ctx.getSettings() 裡也沒有那些鍵。CSS 請一律寫後備值，
+例如 color: var(--ct-color, #fff)。
+
+defaults 可以指定的鍵（必須屬於已沿用的群組）：
+  font: fontFamily fontSize(20–96) fontWeight(400/600/700/900)
+  color: color activeColor（#rrggbb）
+  position: verticalPosition horizontalAlign（flex-start/center/flex-end） offsetX offsetY（±1080）
+  layout: paddingX paddingY（0–300） maxWidth（20–100）
+  typography: textAlign（left/center/right） lineHeight（1–2.4） letterSpacing（-2–12）
+  shadow: shadowPreset（none/soft/hard/glow/outline） shadowColor
+  effects: strokeWidth（0–6） strokeColor glowStrength（0–40） glowColor bgOpacity（0–1） bgColor
+  phonetic: romajiColor romajiSize（0.3–1） xieyinColor xieyinSize（0.4–1.2）
+  intensity: animationIntensity
+
+目前接不上的現有設定（v1 不提供）：經典疊層專屬的動畫風格與風格微調、歷史行（保留行數／字級／透明度）、
+當前行放大、動畫模板的「置中／偏左／偏右／左右分散」四鍵、中央安全距離、段落搭配。
+
+
+4. 模板自己的設定（options）
+--------------------------
+宣告之後面板會自動產生控制項，伺服器依宣告驗證，不需要改程式。
+
+  共通：key（小寫字母開頭的英數 camelCase，最長 32）、type、label（多語，每種最多 60 字）、
+        hint（選填，多語，最多 200 字）、default
+  range   min max default step（選填） unit（選填，最多 8 字，例 "px"）。值會被夾在範圍內並對齊 step。
+  toggle  default: true/false
+  select  choices: [{ value: "小寫英數-", label: 多語 }]（2–12 個） default: 其中一個 value
+  color   default: "#rrggbb"
+  text    default: 字串 maxLength（1–80，預設 40）。控制字元會被換成空白。
+
+讀取：ctx.getSettings().options.<key> 或 ctx.getOption('<key>')。值一定已經是合法的
+（沒存過就是 default），不用自己再檢查型別與範圍。
+
+
+5. 模板程式
+-----------
+template.js 在頁面上以一般 <script> 執行一次，必須在「最外層」（不能放在 setTimeout、
+Promise 裡）呼叫：
+
+  ElitesandTemplates.define({
+    id: 'x-作者-模板名',        // 必須跟 manifest.id 一模一樣
+    apiVersion: 1,              // 必須跟 manifest.apiVersion 一樣
+    mount(root, ctx) {},        // 模板被選用時：在 root 裡建立自己的 DOM
+    destroy(ctx) {},            // 換掉模板時：清掉計時器等（root 會由程式移除）
+    onLyricsLoaded(lines, ctx) {},   // 換歌、歌詞換來源
+    onLineChange(prevIndex, nextIndex, ctx) {},  // 換句（播放中正常前進）
+    onFrame(timeMs, ctx) {},    // 每一幀；timeMs＝目前歌詞時間（已含偏移）
+    onSeek(timeMs, ctx) {},     // 倒帶、大跳轉、開始播放前：請把畫面直接畫到 timeMs 的狀態
+    onSettings(settings, ctx) {},    // 沿用的設定或自己的設定有變（settings＝ctx.getSettings()）
+  });
+
+所有方法都可以省略。方法裡的 this 是你傳給 define() 的那個物件。
+建議做法：畫面「完全由時間決定」（在 onFrame／onSeek 用 timeMs 算出該長什麼樣子），
+倒帶、暫停、面板預覽才不會錯亂。可以用 CSS animation／transition 做小裝飾。
+
+
+6. ctx（v1 保證的欄位）
+----------------------
+  ctx.apiVersion            1
+  ctx.templateId            模板 id
+  ctx.root                  模板容器元素（跟 mount 收到的 root 同一個）
+  ctx.getLines()            整首歌詞（凍結的陣列，不要改它）。每一句：
+                              { index, time, endTime, text, words, phonetic, xieyin, translation, singer }
+                              time／endTime：毫秒；endTime＝這句結束（沒有資料時是下一句開始）
+                              words：逐字歌詞 [{ text, startMs, endMs }]（絕對毫秒），逐句歌詞是空陣列
+                              phonetic：拼音／羅馬字；xieyin：諧音；translation：翻譯（沒有就是空字串）
+                              singer：對唱聲部代碼（'a'～'d'、'both' 或空字串）
+                              已經套用「簡轉繁」設定。
+  ctx.getLineIndex()        目前這一句的 index（前奏時是 -1）
+  ctx.getTimeMs()           目前歌詞時間（毫秒）
+  ctx.getWordTimings(i)     第 i 句每個「字」（grapheme）的時間 [{ text, startMs, endMs }]；
+                              有逐字歌詞就用，沒有就平均分配，字數一定等於這句的字數
+  ctx.getSettings()         { ...沿用的設定, options: { ...自己的設定 } }（凍結物件）
+  ctx.getOption(key)        自己的設定的值
+  ctx.phonetics()           { romaji: bool, xieyin: bool }：使用者的歌詞顯示模式要不要顯示拼音／諧音
+                              （manifest.supports 沒宣告的一律 false）
+  ctx.asset('assets/x.png') 套件內素材的網址（只接受 assets/ 底下的路徑；不存在的檔案會 404）
+  ctx.locale()              面板介面語言：'zh-TW' 'en' 'ja' 'ko' 'zh-CN'
+  ctx.pick({ 'zh-TW': …, en: … })  依介面語言挑字串
+  ctx.track()               { title, artist } 或 null
+  ctx.isPreview()           是不是面板裡的預覽（不是 OBS）
+  ctx.reducedMotion()       使用者系統是否設定「減少動態」
+  ctx.util                  clamp(v,min,max) lerp(a,b,t) smoothstep(e0,e1,x) easeOutCubic(t)
+                            easeInOutSine(t) easeOutBack(t) hash(seed, salt)→0..1 graphemes(text)→字陣列
+  ctx.log(...)              在主控台留訊息（帶模板 id）
+
+除了 ElitesandTemplates 與瀏覽器本身的標準 API（DOM、CSS、requestAnimationFrame、Canvas…），
+模板程式不可以使用頁面上的任何其他全域變數（例如 gsap、LyricMotion、KaraokeEngine、SocketClient）。
+它們是程式內部的東西，任何一次更新都可能改名或消失。
+
+
+7. DOM 與 CSS 規矩
+------------------
+- 只在 root 底下建立與修改元素。不要改 document.body、其他元素、或其他模板的東西。
+- root 是 <div class="ct-root" data-ct-root="<id>">，位在歌詞區塊裡（沿用 position／layout 時，
+  它就在使用者選的九宮格位置、套用邊距與最大寬度）。要做大範圍的裝飾，可以在 root 裡用
+  position: absolute 往外畫（root 本身不裁切）。
+- template.css 的每個選擇器都要以 [data-ct-root="<id>"] 開頭（逗號分隔的每一段都要），
+  @keyframes 與 @font-face 的名稱要以 <id>- 開頭。不能用 @import、@page 等其他 at-rule，
+  url() 只能指向套件內的檔案（例 url(assets/font.woff2)）。打包與安裝時都會檢查。
+- 不能載入外部網址的程式（CSP 只允許同源 script）。圖片與字型請放在套件裡。
+- 每幀的工作要輕：onFrame 每幀都會呼叫，不要每幀重建 DOM、不要呼叫 getComputedStyle。
+
+
+8. 出錯時會發生什麼事
+--------------------
+直播畫面優先：只要模板出狀況，歌詞頁會「自動改用經典疊層」並在面板提示，不會空白或卡住。
+  - template.js 載入失敗、6 秒內沒有呼叫 define()、define() 的 id／apiVersion 跟 manifest 不符
+  - mount() 丟例外
+  - 其他生命週期方法在 10 秒內丟例外 3 次
+  - onFrame() 連續 3 幀超過 200 毫秒
+退回之後這個頁面就不會再用這個版本的模板（不會反覆重試），直到使用者匯入新版本或重新載入頁面。
+注意：程式無法中斷「無限迴圈」這種卡死整個頁面的錯誤，請自己避免。
+
+
+9. 保證不變的東西 ／ 不保證的東西
+--------------------------------
+保證（apiVersion 1 的模板在之後的程式版本都能照常運作，除非官方宣布停止支援 v1）：
+  - ElitesandTemplates.define() 的參數與生命週期方法名稱、呼叫時機與參數
+  - 第 6 節列出的 ctx 欄位與回傳的資料形狀
+  - 第 3 節的 inherits 群組名、群組內的設定鍵名、CSS 變數名
+  - 第 4 節的 options 型別與驗證規則
+  - root 的結構（data-ct-root 屬性）與 CSS 範圍規則
+  - manifest 欄位（format 1）與套件檔案規則
+  - 已安裝的模板不會因為程式更新被刪除或改動
+不保證（可能在任何更新裡改變）：
+  - 頁面上除了 ElitesandTemplates 之外的所有全域變數、內建模板的 CSS 類別名稱與 DOM 結構
+  - 歌詞頁其他元素（#lyrics-container、#lyrics-active…）的 id、class、樣式
+  - --ct-* 以外的 CSS 變數（例如 --lyric-color、--display-font-family）
+  - 面板上設定欄位的位置與外觀
+  - 每一幀的確切呼叫頻率（大約跟螢幕更新率一致）
+如果之後推出 apiVersion 2，程式會同時支援 1 與 2 一段很長的時間；真的要停止支援某一版時，
+那一版的模板卡片會顯示「需要作者更新模板」，而不是讓歌詞畫面壞掉。
+
+
+10. 版本
+-------
+  apiVersion：模板用的 API 版本。比程式支援的新 → 卡片顯示「需要更新程式」；
+              比程式支援的舊且已停止支援 → 「需要作者更新模板」。這兩種情況都不會載入。
+  version：模板自己的版本。同 id 匯入較新版本＝更新（設定保留）；匯入較舊版本會先警告。
+  minAppVersion：模板用到某版之後才有的修正時可以設定。
+
+
+11. 開發、打包、簽章、發送
+------------------------
+開發：
+  1. 複製 tools/custom-template/skeleton/ 到任何地方、改 id 與名稱
+  2. 本機面板「動畫風格 › 管理客製模板 › 開發者模式」打開、填入資料夾完整路徑、按套用
+     （只有在這台電腦的面板能設定；會載入未簽章的資料夾，請只用在自己寫的資料夾）
+  3. 改完檔案按「重新載入」，OBS 與預覽會就地換新（不必重新加來源）
+
+打包與簽章（在倉庫根目錄）：
+  node tools/custom-template/pack.js <模板資料夾>
+  node tools/custom-template/pack.js <模板資料夾> --out <輸出資料夾或檔名> --key <私鑰檔>
+  - 預設私鑰：.local/template-signing/template-signing-private-key.pem
+  - 工具會先用跟安裝時一模一樣的規則驗證，再確認私鑰對應的公鑰在程式的信任清單裡
+    （server/services/custom-template-trust.js），最後簽章並自我檢查一次。
+  - --test-key 只給測試用：用 tests/fixtures 的測試金鑰簽，正式版程式不接受。
+
+發送：把 .estemplate 檔傳給實況主即可。檔案只要被改過一個位元就會被拒絕安裝。
+
+
+12. 檔案限制
+-----------
+  .estemplate 本身最大 32 MB；解開後全部最大 64 MB；最多 128 個檔案
+  template.js 2 MB；template.css 256 KB；預覽圖 2 MB；每張圖片 8 MB；每個字型 12 MB；txt 64 KB
+  允許的類型：根目錄 manifest.json template.js template.css preview.* LICENSE.txt README.txt；
+             assets/ 底下 png jpg jpeg webp gif woff2 woff ttf otf txt
+  檔名只能用英數與 . _ -，大小寫不同但其餘相同的檔名不行（Windows／Mac 會互相覆蓋）
+  不接受 SVG（可能內含程式）、HTML、其他 JS 檔、符號連結、加密 zip
+  檔案內容必須跟副檔名相符（例如 .png 真的是 PNG）

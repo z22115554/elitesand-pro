@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/css/onboarding-tour.css">
   <link rel="stylesheet" href="/css/font-picker.css">
   <link rel="stylesheet" href="/css/template-picker.css">
+  <link rel="stylesheet" href="/css/custom-templates.css">
 </head>
 <body data-i18n-auto>
   <header class="desktop-windowbar" aria-label="聲嶼 Elitesand Pro 控制面板">
@@ -4586,6 +4587,11 @@
   <script src="/js/font-probe.js"></script>
   <script src="/js/font-picker.js"></script>
   <script src="/js/lyric-template-defaults.js"></script>
+  <!-- 客製歌詞模板：已安裝清單（server 動態產生）＋面板端卡片／匯入／設定。要在 lyric-extras.js 之前，
+       卡片才會在模板選擇器初始化前就位。 -->
+  <script src="/js/custom-template-schema.js"></script>
+  <script src="/custom-templates/registry.js"></script>
+  <script src="/js/custom-template-panel.js"></script>
   <script src="/js/lyric-extras.js"></script>
   <script src="/js/media-library.js"></script>
   <script src="/js/style-tuner.js"></script>

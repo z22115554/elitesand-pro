@@ -83,6 +83,11 @@
   <script src="/js/jizura-pack-elitesand.js"></script>
   <script src="/js/lyric-template-jizura-original.js"></script>
   <script src="/js/lyric-template-jizura.js"></script>
+  <!-- 客製歌詞模板（使用者匯入、作者簽章的 .estemplate）：清單由 server 動態產生，
+       轉接層提供模板 API v1 並負責出錯時退回經典疊層。沒安裝任何客製模板時清單是空的、什麼都不做。 -->
+  <script src="/js/custom-template-schema.js"></script>
+  <script src="/custom-templates/runtime.js"></script>
+  <script src="/js/custom-template-host.js"></script>
   <script src="/js/error-handler.js"></script>
   <script src="/js/obs-locale-follow.js"></script>
   <script src="/js/overlay-show.js"></script>

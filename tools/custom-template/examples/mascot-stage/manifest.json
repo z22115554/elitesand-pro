@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "id": "x-elitesand-mascot-stage",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "name": {
+    "zh-TW": "砂糰糰舞台",
+    "en": "Sandumpling Stage",
+    "ja": "すなだんごステージ",
+    "ko": "모래경단 스테이지",
+    "zh-CN": "砂团团舞台"
+  },
+  "description": {
+    "zh-TW": "客製化範例：吉祥物「砂糰糰」站在歌詞旁，每唱完一句就跳一下；上方有實況主名稱牌，下方可顯示拼音／諧音與翻譯。",
+    "en": "Customization example: the mascot Sandumpling stands beside the lyrics and hops at the end of each line, with a streamer name plate and optional romaji/xieyin and translation.",
+    "ja": "カスタマイズの例：マスコット「すなだんご」が歌詞の横に立ち、1 行歌い終えるたびに跳ねます。配信者の名前プレートと、ローマ字／諧音・翻訳の表示つき。",
+    "ko": "커스터마이즈 예제: 마스코트 ‘모래경단’이 가사 옆에 서서 한 줄을 다 부를 때마다 폴짝 뜁니다. 스트리머 이름판과 로마자/해음, 번역 표시를 지원합니다.",
+    "zh-CN": "定制化示例：吉祥物“砂团团”站在歌词旁，每唱完一句就跳一下；上方有主播名牌，下方可显示拼音／谐音与翻译。"
+  },
+  "author": "Elitesand",
+  "madeFor": "Mofulu（虛構的示範實況主）",
+  "main": "template.js",
+  "style": "template.css",
+  "preview": "preview.png",
+  "inherits": ["font", "color", "position", "layout", "typography", "shadow", "phonetic"],
+  "defaults": {
+    "fontSize": 46,
+    "fontWeight": 700,
+    "color": "#fff7ea",
+    "activeColor": "#ff9f6b",
+    "verticalPosition": "flex-end",
+    "horizontalAlign": "center"
+  },
+  "supports": { "romaji": true, "xieyin": true, "translation": true, "wordTiming": true },
+  "options": [
+    {
+      "key": "mascotSize",
+      "type": "range",
+      "min": 60,
+      "max": 220,
+      "step": 2,
+      "default": 128,
+      "unit": "px",
+      "label": { "zh-TW": "吉祥物大小", "en": "Mascot size", "ja": "マスコットの大きさ", "ko": "마스코트 크기", "zh-CN": "吉祥物大小" }
+    },
+    {
+      "key": "mascotSide",
+      "type": "select",
+      "default": "left",
+      "choices": [
+        { "value": "left", "label": { "zh-TW": "左邊", "en": "Left", "ja": "左", "ko": "왼쪽", "zh-CN": "左边" } },
+        { "value": "right", "label": { "zh-TW": "右邊", "en": "Right", "ja": "右", "ko": "오른쪽", "zh-CN": "右边" } }
+      ],
+      "label": { "zh-TW": "吉祥物位置", "en": "Mascot side", "ja": "マスコットの位置", "ko": "마스코트 위치", "zh-CN": "吉祥物位置" }
+    },
+    {
+      "key": "showNameplate",
+      "type": "toggle",
+      "default": true,
+      "label": { "zh-TW": "顯示名稱牌", "en": "Show name plate", "ja": "名前プレートを表示", "ko": "이름판 표시", "zh-CN": "显示名牌" }
+    },
+    {
+      "key": "nameplateText",
+      "type": "text",
+      "maxLength": 24,
+      "default": "Mofulu Ch.",
+      "label": { "zh-TW": "名稱牌文字", "en": "Name plate text", "ja": "名前プレートの文字", "ko": "이름판 문구", "zh-CN": "名牌文字" }
+    },
+    {
+      "key": "plateColor",
+      "type": "color",
+      "default": "#ff8a5b",
+      "label": { "zh-TW": "名稱牌顏色", "en": "Name plate color", "ja": "名前プレートの色", "ko": "이름판 색", "zh-CN": "名牌颜色" }
+    },
+    {
+      "key": "showTranslation",
+      "type": "toggle",
+      "default": true,
+      "label": { "zh-TW": "顯示翻譯（歌詞有譯文時）", "en": "Show translation (when the lyrics have one)", "ja": "翻訳を表示（訳がある場合）", "ko": "번역 표시(가사에 번역이 있을 때)", "zh-CN": "显示翻译（歌词有译文时）" }
+    }
+  ]
+}

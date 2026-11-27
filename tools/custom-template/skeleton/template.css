@@ -1,0 +1,26 @@
+/* 選擇器一律以 [data-ct-root="<你的模板 id>"] 開頭；@keyframes 名稱以模板 id 開頭。 */
+[data-ct-root="x-yourname-template-name"] {
+  width: 100%;
+  font-family: var(--ct-font-family, sans-serif);
+  font-size: var(--ct-font-size, 52px);
+  font-weight: var(--ct-font-weight, 700);
+  line-height: var(--ct-line-height, 1.3);
+  letter-spacing: var(--ct-letter-spacing, 0px);
+  text-align: var(--ct-text-align, center);
+}
+
+[data-ct-root="x-yourname-template-name"] .line {
+  color: var(--ct-color, #fff);
+  text-shadow: var(--ct-shadow, none);
+}
+
+[data-ct-root="x-yourname-template-name"] .line.boxed {
+  display: inline-block;
+  padding: .2em .6em;
+  border-radius: .4em;
+  background: rgba(0, 0, 0, .45);
+}
+
+[data-ct-root="x-yourname-template-name"] .ch.on {
+  color: var(--ct-active-color, #ffd166);
+}

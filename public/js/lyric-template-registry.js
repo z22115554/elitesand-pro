@@ -43,11 +43,19 @@ const LyricTemplates = (() => {
     return registry.has(id);
   }
 
+  // 只給客製模板的轉接層（custom-template-host.js）用：模板出錯被隔離、或被移除時拿掉註冊，
+  // 之後 setTemplate(id) 自然退回經典疊層。內建模板沒有人會呼叫這個。
+  function unregister(id) {
+    if (id === DEFAULT_ID) return false;
+    return registry.delete(id);
+  }
+
   return {
     register,
     get,
     list,
     has,
+    unregister,
     DEFAULT: DEFAULT_ID,
   };
 })();

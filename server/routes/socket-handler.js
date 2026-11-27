@@ -74,6 +74,8 @@ const READ_ONLY_EVENTS = new Set([
   'font-probe:report',
   // 文字PV 後景頁回報「模板已掛好、正在畫」：只改記憶體裡的一個布林、廣播小小的狀態，不寫 state。
   'back-layer:ready',
+  // 歌詞頁的客製模板轉接層回報「模板出錯、已退回經典疊層」：只轉送給控制端顯示提示。
+  'custom-template:fault',
 ]);
 // font-probe:report 每個 socket 的最小間隔（防 PIN-exempt 的 display 灌事件）。
 const FONT_PROBE_REPORT_MIN_INTERVAL_MS = 5000;
@@ -691,6 +693,22 @@ module.exports = function socketHandler(io, {
       emitToControlClients(io, 'font-probe:warning', { name, ts: now });
     });
 
+    // ─── 客製歌詞模板出錯回報（診斷用）───
+    // 歌詞頁已經自己退回經典疊層；這裡只驗形狀、限流、轉送給控制端，不改 state。
+    socket.on('custom-template:fault', (payload) => {
+      if (!['display', 'display-spout', 'display-preview'].includes(socket.clientType)) return;
+      if (!payload || typeof payload !== 'object') return;
+      const now = Date.now();
+      if (now - (socket._customTemplateFaultAt || 0) < 2000) return;
+      socket._customTemplateFaultAt = now;
+      const id = typeof payload.id === 'string' && /^x-[a-z0-9-]{1,46}$/.test(payload.id) ? payload.id : '';
+      if (!id) return;
+      const phase = ['load', 'api-version', 'mount', 'lifecycle', 'slow'].includes(payload.phase) ? payload.phase : 'lifecycle';
+      const message = typeof payload.message === 'string' ? payload.message.replace(/[\u0000-\u001f]+/g, ' ').slice(0, 200) : '';
+      log.warn(`客製模板出錯已退回經典疊層: ${id} (${phase}) ${message}`);
+      emitToControlClients(io, 'custom-template:fault', { id, phase, message, source: socket.clientType, ts: now });
+    });
+
     // OBS 顯示端（唯讀）：連上就給觀眾演出的設定，有開全畫面演出時先把舞台載好。只送設定，不掛事件。
     registerOverlayShowHandlers.sendSettingsToDisplay(socket, overlayShow);
 
@@ -829,6 +847,40 @@ module.exports = function socketHandler(io, {
     broadcastTwitchRequests,
     broadcastTwitchHistory,
     persistTwitchRequestSettingsFromService,
+    // 客製模板更新後：如果它正在使用，依新版的設定宣告重新整理「模板自己的設定」並廣播。
+    refreshCustomTemplateSettings(id) {
+      const ls = ctx.playState.lyricSettings;
+      if (!ls || ls.template !== id) return false;
+      require('../services/custom-template-store').getCustomTemplateStore().finalizeLyricSettings(ls);
+      io.emit('lyric-settings:update', ls);
+      ctx.persistState();
+      return true;
+    },
+    // 客製模板被移除：正在使用就退回經典疊層（換成經典的快照），並丟掉它的設定快照。
+    dropCustomTemplate(id) {
+      const ls = ctx.playState.lyricSettings;
+      if (!ls) return false;
+      let changed = false;
+      if (ls.lyricTemplateSettings && ls.lyricTemplateSettings[id]) {
+        delete ls.lyricTemplateSettings[id];
+        changed = true;
+      }
+      if (ls.template === id) {
+        const classic = (ls.lyricTemplateSettings && ls.lyricTemplateSettings.classic) || {};
+        Object.assign(ls, classic, { template: 'classic' });
+        delete ls.customOptions;
+        changed = true;
+      }
+      if (ls.sectionTemplateMap && typeof ls.sectionTemplateMap === 'object') {
+        for (const [section, tpl] of Object.entries(ls.sectionTemplateMap)) {
+          if (tpl === id) { ls.sectionTemplateMap[section] = '__follow__'; changed = true; }
+        }
+      }
+      if (!changed) return false;
+      io.emit('lyric-settings:update', ls);
+      ctx.persistState();
+      return true;
+    },
     setHalloweenInteractions(service) {
       halloweenInteractions = service;
     },

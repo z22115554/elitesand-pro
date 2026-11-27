@@ -125,7 +125,30 @@
     particle: { template: 'particle', fontFamily: '', fontWeight: 400, fontSize: 64, color: '#f6f0e5', activeColor: '#e97855', verticalPosition: 'center', lyricPosition: 'center', paddingX: 96, paddingY: 90, stageSafeMargin: 13, particleOrient: 'vertical', particleEntrance: 'auto', animationIntensity: 'normal' },
     spellbook: { template: 'spellbook', fontSize: 60, fontWeight: 900, color: '#f4ead6', activeColor: '#ff9a3c', shadow: 'none', verticalPosition: 'center', lyricPosition: 'center', letterSpacing: 2, animationIntensity: 'normal', spellbookEffect: 'rune', spellbookPosition: 'bottom' },
   };
-  const TEMPLATE_IDS = Object.freeze(Object.keys(TEMPLATE_DEFAULTS));
+  // 內建模板 id 固定不變；TEMPLATE_IDS 另外會在執行期加上「已安裝的客製模板」
+  // （registerCustomTemplate，id 一律 x- 開頭），所以不再 freeze——其他模組都是拿同一個陣列參照
+  // 做 includes()，客製模板因此自動走跟內建模板一樣的白名單、快照與切換流程。
+  const BUILTIN_TEMPLATE_IDS = Object.freeze(Object.keys(TEMPLATE_DEFAULTS));
+  const TEMPLATE_IDS = BUILTIN_TEMPLATE_IDS.slice();
+  // 客製模板：id → 是否吃九宮格位置（不吃的模板跟其他動畫模板一樣鎖定上下位置）
+  const CUSTOM_POSITIONABLE = new Map();
+  function registerCustomTemplate(id, overrides, { positionable = false } = {}) {
+    if (typeof id !== 'string' || !/^x-[a-z0-9-]+$/.test(id)) return false;
+    TEMPLATE_DEFAULTS[id] = { ...(overrides || {}), template: id };
+    if (!TEMPLATE_DEFAULTS[id].verticalPosition) TEMPLATE_DEFAULTS[id].verticalPosition = positionable ? 'flex-end' : 'center';
+    CUSTOM_POSITIONABLE.set(id, !!positionable);
+    if (!TEMPLATE_IDS.includes(id)) TEMPLATE_IDS.push(id);
+    return true;
+  }
+  function unregisterCustomTemplate(id) {
+    if (!CUSTOM_POSITIONABLE.has(id)) return false;
+    CUSTOM_POSITIONABLE.delete(id);
+    delete TEMPLATE_DEFAULTS[id];
+    const index = TEMPLATE_IDS.indexOf(id);
+    if (index >= 0) TEMPLATE_IDS.splice(index, 1);
+    return true;
+  }
+  function isCustomTemplate(id) { return CUSTOM_POSITIONABLE.has(id); }
   // 固定輸入上限，與畫面尺寸無關。±1080 足以從任一錨點移到 1080p 畫面另一側，
   // 又不會讓滑桿每拖 1px 就跳幾十 px（±4096 時微調幾乎不可能，也容易把歌詞推出畫面）。
   const MAX_OFFSET = 1080;
@@ -149,7 +172,7 @@
     return settings;
   }
   function normalizeAnchor(settings, template) {
-    if (TEMPLATE_IDS.includes(template) && template !== 'classic') {
+    if (TEMPLATE_IDS.includes(template) && template !== 'classic' && CUSTOM_POSITIONABLE.get(template) !== true) {
       settings.verticalPosition = TEMPLATE_DEFAULTS[template].verticalPosition;
     }
     return lockPadding(settings, template);
@@ -206,7 +229,7 @@
     return settings;
   }
 
-  const api = { DEFAULT_SETTINGS: Object.freeze(DEFAULT_SETTINGS), TEMPLATE_IDS, MAX_OFFSET, PADDING_LOCKED_TEMPLATES, templateDefaults, templateOverrides, normalizeOffset, normalizeAnchor, lockPadding, sanitizeLyricPosition, migrateLegacyAppearance, APPEARANCE_VERSION };
+  const api = { DEFAULT_SETTINGS: Object.freeze(DEFAULT_SETTINGS), TEMPLATE_IDS, BUILTIN_TEMPLATE_IDS, registerCustomTemplate, unregisterCustomTemplate, isCustomTemplate, MAX_OFFSET, PADDING_LOCKED_TEMPLATES, templateDefaults, templateOverrides, normalizeOffset, normalizeAnchor, lockPadding, sanitizeLyricPosition, migrateLegacyAppearance, APPEARANCE_VERSION };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.LyricTemplateDefaults = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -1227,7 +1227,11 @@ const KaraokeEngine = (() => {
   /**
    * 切換排版模板。id 未註冊時退回 'classic'；同 id 早退（避免高頻 lyric-settings 重送時反覆重建）。
    */
+  // 最後一次被要求的模板 id（可能還沒註冊，例如客製模板的程式還在載入中）。
+  // refreshTemplate() 依它重掛：客製模板載入完成、更新版本或出錯被隔離時用。
+  let requestedTemplateId = 'classic';
   function setTemplate(id) {
+    requestedTemplateId = typeof id === 'string' ? id : 'classic';
     const hasRegistry = typeof LyricTemplates !== 'undefined';
     const nextId = (hasRegistry && LyricTemplates.has(id)) ? id : 'classic';
     if (nextId === templateId) return;
@@ -1265,6 +1269,21 @@ const KaraokeEngine = (() => {
     }
   }
 
+  /**
+   * 依「最後一次被要求的模板」重新掛載目前模板（即使 id 沒變）。給客製模板轉接層用：
+   * 模板程式晚一步載入完成、換了新版本，或出錯被拿掉註冊（此時自然退回經典疊層）。
+   */
+  function refreshTemplate() {
+    if (templateId !== 'classic' && activeTemplateObj && activeTemplateObj.destroy) {
+      try { activeTemplateObj.destroy(); } catch (e) { console.warn(`[Karaoke] 模板 ${templateId} 卸載錯誤:`, e); }
+    }
+    activeTemplateObj = null;
+    templateId = null;
+    setTemplate(requestedTemplateId);
+  }
+
+  function getRequestedTemplate() { return requestedTemplateId; }
+
   if (typeof LyricTemplates !== 'undefined') {
     // 純標記用：classic 走內建管線、不透過 registry 分派，這裡註冊只是讓它出現在 list() 裡。
     LyricTemplates.register({ id: 'classic', label: '經典疊層' });
@@ -1285,6 +1304,8 @@ const KaraokeEngine = (() => {
     getFirstLineTime,
     getLyricsEndTime,
     setTemplate,
+    refreshTemplate,
+    getRequestedTemplate,
     notifyTemplateSettings,
     setTrackMeta,
   };
