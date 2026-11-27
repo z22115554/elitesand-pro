@@ -28,6 +28,7 @@ const { getCachedCudaAvailable } = require('../../services/ai-separation');
 const webgpuRuntimeProvider = require('../../services/webgpu-runtime-provider');
 const webgpuSeparationJobs = require('../../services/webgpu-separation-jobs');
 const webgpuSeparationSettings = require('../../services/webgpu-separation-settings');
+const macBetaDiagnostics = require('../../services/mac-beta-diagnostics');
 const libraryStore = require('../../services/library-store');
 const waveformPeaks = require('../../services/waveform-peaks');
 
@@ -62,13 +63,17 @@ router.get('/ai-separation/cuda-status', requireControlAccess, async (req, res) 
 
 router.post('/ai-separation/bundle/download', requirePin, async (req, res) => {
   try {
+    if (process.platform === 'darwin' && aiSeparationBundle.getStatus().supported) macBetaDiagnostics.milestone('separation_precheck', 'ok');
     const result = await aiSeparationBundle.downloadBundle();
+    macBetaDiagnostics.milestone('separation_click', 'install_ok');
     res.json(result);
   } catch (err) {
+    macBetaDiagnostics.milestone('separation_click', macBetaDiagnostics.classifySeparationInstallError(err));
     // 使用者自己按取消不是錯誤，不記 error log、也不回 5xx。
     if (err.code === 'CANCELLED') return res.json({ ok: false, cancelled: true });
     log.error('AI 伴奏完整元件下載失敗', err);
-    res.status(502).json({ ok: false, reason: err.message });
+    // code 讓前端顯示對應語言的訊息（例如 MAC_UNSUPPORTED／DISK_FULL）；reason 保留給舊前端
+    res.status(err.code === 'MAC_UNSUPPORTED' ? 409 : 502).json({ ok: false, code: err.code || null, unsupportedReason: err.reason || null, reason: err.message });
   }
 });
 
@@ -276,6 +281,7 @@ router.post('/library/:id/separate', requirePin, async (req, res) => {
   }
 
   if (!aiSeparationBundle.isAvailable()) {
+    macBetaDiagnostics.milestone('separation_click', 'runtime_not_ready');
     return res.status(409).json({ ok: false, error: 'AI_RUNTIME_NOT_READY' });
   }
   try {
@@ -291,6 +297,7 @@ router.post('/library/:id/separate', requirePin, async (req, res) => {
     // （playState + libraryStore 兩邊，鐵則 #17）；這裡不再單寫 libraryStore，避免重開後不一致。
     // jobId 為 null 代表已經有另一首在跑，這首排進佇列了（見 ai-separation-jobs.js 的
     // startJobForTrack）——不是失敗，前端靠 separation:progress 的 stage:'queued' 顯示排隊中。
+    macBetaDiagnostics.milestone('separation_click', jobId === null ? 'queued' : 'started');
     res.json({ ok: true, jobId, queued: jobId === null });
   } catch (err) {
     log.error(`啟動 AI 分離失敗 track=${trackId}`, err);
@@ -317,16 +324,20 @@ router.get('/align-model/runtime-status', (req, res) => {
   res.json({
     available: !!installed,
     device: installed ? installed.device : null,
-    supported: process.platform === 'win32',
+    // supported／unsupportedReason／platform；Mac 另外帶照實的下載與安裝後大小
+    ...alignRuntimeProvider.getStatusInfo(),
     ...alignRuntimeProvider.getDownloadStatus(),
   });
 });
 
-// 觸發網路下載（Python＋套件約 45MB、模型 51–90MB）＋寫入本機檔案，依鐵則 15 手動掛 requirePin。
-// 立刻回應，進度由前端輪詢 runtime-status。
+// 觸發網路下載（Windows：Python＋套件約 45MB、模型 51–90MB；Mac：Python＋套件約 57MB、int8 模型 51MB）
+// ＋寫入本機檔案，依鐵則 15 手動掛 requirePin。立刻回應，進度由前端輪詢 runtime-status。
 router.post('/align-model/runtime/download', requirePin, (req, res) => {
   if (alignRuntimeProvider.isAvailable()) return res.json({ ok: true, alreadyAvailable: true });
-  if (process.platform !== 'win32') return res.status(400).json({ ok: false, reason: 'UNSUPPORTED_PLATFORM' });
+  const support = alignRuntimeProvider.platformSupport();
+  if (!support.supported) {
+    return res.status(400).json({ ok: false, reason: process.platform === 'darwin' ? 'MAC_UNSUPPORTED' : 'UNSUPPORTED_PLATFORM', unsupportedReason: support.reason });
+  }
   alignRuntimeProvider.downloadRuntime({}).catch((err) => log.error('精準對時元件下載失敗', err));
   res.json({ ok: true, started: true });
 });
@@ -340,6 +351,7 @@ router.get('/section-analysis/runtime-status', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({
     available: sectionRuntimeProvider.isAvailable() && sectionRuntimeProvider.isWeightsAvailable(),
+    supported: process.platform === 'win32',
     ...sectionRuntimeProvider.getDownloadStatus(),
   });
 });
@@ -363,6 +375,9 @@ router.post('/section-analysis/runtime/download', requirePin, async (req, res) =
 // 啟動一次段落分析 job。會觸發真正的 GPU 運算，依鐵則 15 必須手動掛 requirePin。
 // 只回傳 jobId；實際進度/完成走 Socket.io 的 sections:progress 事件。
 router.post('/library/:id/analyze-sections', requirePin, async (req, res) => {
+  // 段落分析的 runtime（SongFormer＋CUDA torch）只有 Windows 版；Mac 先明確說暫不支援，
+  // 不要讓人按下去才看到「目前只支援 Windows 的自動下載」。
+  if (process.platform !== 'win32') return res.status(409).json({ ok: false, error: 'UNSUPPORTED_PLATFORM' });
   const trackId = req.params.id;
   const entry = libraryStore.getEntry(trackId);
   if (!entry || !entry.filename) {

@@ -1,4 +1,6 @@
 'use strict';
+
+const { ytdlpReleaseAssetName } = require('../utils/platform-binaries');
 const fs = require('fs');
 const path = require('path');
 
@@ -17,7 +19,11 @@ function verificationKey() {
   return keyPromise;
 }
 
-async function verifySignedChecksums(checksums, signatureBytes) {
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function verifySignedChecksums(checksums, signatureBytes, { assetName = ytdlpReleaseAssetName() } = {}) {
   if (!Buffer.isBuffer(checksums) || checksums.length > 65536 || !Buffer.isBuffer(signatureBytes) || signatureBytes.length > 16384) {
     throw new Error('Invalid yt-dlp signed checksum size');
   }
@@ -32,7 +38,7 @@ async function verifySignedChecksums(checksums, signatureBytes) {
   if (result.signatures.length !== 1) throw new Error('yt-dlp requires exactly one trusted checksum signature');
   await result.signatures[0].verified;
   const matches = checksums.toString('utf8').split(/\r?\n/)
-    .map(line => /^([a-f0-9]{64})\s+\*?yt-dlp\.exe$/i.exec(line.trim())).filter(Boolean);
+    .map(line => new RegExp(`^([a-f0-9]{64})\\s+\\*?${escapeRegExp(assetName)}$`, 'i').exec(line.trim())).filter(Boolean);
   if (matches.length !== 1) throw new Error('Signed yt-dlp checksum is missing or ambiguous');
   return matches[0][1].toLowerCase();
 }

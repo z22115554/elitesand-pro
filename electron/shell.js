@@ -11,6 +11,7 @@ const { execFileSync } = require('child_process');
 const { validateUpdatePlanShape, OFFICIAL_GITHUB_OWNER, OFFICIAL_GITHUB_REPOSITORY } = require('../server/services/update-policy');
 const { preparePackagedMediaStorage } = require('./packaged-media-storage');
 const { fallbackPortsFor } = require('../server/utils/port-candidates');
+const { packagedYtdlpName, bundledNodeName } = require('../server/utils/platform-binaries');
 const {
   normalizeHash,
   normalizeVersion,
@@ -103,7 +104,7 @@ function readConfiguredMediaDir(userDataPath, fsImpl = fs) {
   }
 }
 
-function resolveMediaRuntime(userDataPath, { isPackaged = false, executablePath = '', fsImpl = fs } = {}) {
+function resolveMediaRuntime(userDataPath, { isPackaged = false, executablePath = '', fsImpl = fs, platform = process.platform } = {}) {
   const legacyDir = path.join(path.resolve(userDataPath), 'downloads');
   const configuredDir = readConfiguredMediaDir(userDataPath, fsImpl);
   // A migration writes this setting for both the development shell and the
@@ -116,6 +117,8 @@ function resolveMediaRuntime(userDataPath, { isPackaged = false, executablePath 
   // The server will automatically search the legacy locations during a
   // migration, without asking the user to locate them manually.
   if (configuredDir) return { downloadsDir: configuredDir, mode: 'configured-missing' };
+  // macOS 的執行檔在 .app/Contents/MacOS 裡，旁邊寫檔會破壞簽章（從 DMG 直接開還是唯讀）。
+  if (platform === 'darwin') return { downloadsDir: path.join(path.resolve(userDataPath), MEDIA_FOLDER_NAME), mode: 'install-default' };
   const installRoot = path.dirname(path.resolve(executablePath || process.execPath));
   return { downloadsDir: path.join(installRoot, MEDIA_FOLDER_NAME), mode: 'install-default' };
 }
@@ -388,7 +391,7 @@ function verifyPackagedResourceIntegrity(resourcesPath, manifest, fsImpl = fs, {
     try {
       actualHash = crypto.createHash('sha256').update(fsImpl.readFileSync(target)).digest('hex');
     } catch (error) {
-      if (allowMissingOptionalTools && relativePath === 'tools/yt-dlp.exe' && error?.code === 'ENOENT') {
+      if (allowMissingOptionalTools && relativePath === `tools/${packagedYtdlpName()}` && error?.code === 'ENOENT') {
         missingOptionalTools.push(relativePath);
         continue;
       }
@@ -421,17 +424,25 @@ function readYtdlpVersionSync(command) {
   }
 }
 
+function stripQuarantine(file, execImpl = execFileSync) {
+  try {
+    execImpl('/usr/bin/xattr', ['-d', 'com.apple.quarantine', file], { stdio: 'ignore', timeout: 5000 });
+  } catch (_) { /* 沒有這個屬性時 xattr 會回錯誤，屬正常情況 */ }
+}
+
 function prepareMutableYtdlp(resourcesPath, userDataPath, options = fs) {
-  const isOptions = options && (options.fsImpl || options.expectedSeedHash || options.versionResolver);
+  const isOptions = options && (options.fsImpl || options.expectedSeedHash || options.versionResolver || options.platform);
   const fsImpl = isOptions ? (options.fsImpl || fs) : options;
   const expectedSeedHash = normalizeHash(isOptions ? options.expectedSeedHash : null);
   const versionResolver = isOptions && typeof options.versionResolver === 'function'
     ? options.versionResolver
     : readYtdlpVersionSync;
   const packagedToolsDir = path.join(path.resolve(resourcesPath), 'tools');
-  const seed = path.join(packagedToolsDir, 'yt-dlp.exe');
+  const binaryPlatform = isOptions && options.platform ? options.platform : process.platform;
+  const binaryName = packagedYtdlpName(binaryPlatform);
+  const seed = path.join(packagedToolsDir, binaryName);
   const runtimeDir = path.join(path.resolve(userDataPath), 'tools', MUTABLE_YTDLP_DIR_NAME);
-  const target = path.join(runtimeDir, 'yt-dlp.exe');
+  const target = path.join(runtimeDir, binaryName);
   const temporary = `${target}.seed.tmp`;
   const statePath = path.join(runtimeDir, MUTABLE_YTDLP_STATE_NAME);
 
@@ -452,6 +463,13 @@ function prepareMutableYtdlp(resourcesPath, userDataPath, options = fs) {
     const copied = fsImpl.statSync(temporary);
     if (!copied.isFile() || copied.size === 0) throw new Error('yt-dlp seed copy is empty');
     fsImpl.renameSync(temporary, target);
+    // macOS／Linux：複製後要確定仍可執行（copyFile 一般會保留權限，這裡明確補上）。
+    if (path.sep === '/' && typeof fsImpl.chmodSync === 'function') {
+      try { fsImpl.chmodSync(target, 0o755); } catch (_) { /* 權限不足時交給後續 --version 驗證失敗 */ }
+    }
+    // macOS：從網路下載的 DMG 裡的檔案帶 com.apple.quarantine，copyFile 會連同擴充屬性
+    // 一起複製，導致 Gatekeeper 擋下這份已驗過 SHA-256 的 yt-dlp。只對這一份副本移除。
+    if (binaryPlatform === 'darwin') stripQuarantine(target);
     const runtimeHash = hashFileSync(target, fsImpl);
     if (runtimeHash !== seedHash) throw new Error('yt-dlp seeded runtime hash mismatch');
     writeTrustStateAtomic(statePath, {
@@ -888,7 +906,13 @@ function createElectronShell({
   function createTray() {
     if (headless) return null;
     try {
-      const icon = nativeImage.createFromPath(path.join(projectRoot, 'public', 'img', 'logo-icon.png'));
+      let icon = nativeImage.createFromPath(path.join(projectRoot, 'public', 'img', 'logo-icon.png'));
+      // macOS 選單列圖示以點為單位直接顯示原圖尺寸；不縮的話大圖會撐滿整條選單列。
+      if (processObject.platform === 'darwin' && typeof icon?.resize === 'function') {
+        icon = icon.resize({ width: 18, height: 18 });
+        // 黑色透明底的 logo 當 template image：系統會依淺色／深色選單列自動反白。
+        icon.setTemplateImage?.(true);
+      }
       tray = new Tray(icon);
       tray.setToolTip?.('Elitesand Pro');
       tray.setContextMenu(Menu.buildFromTemplate([
@@ -968,6 +992,7 @@ function createElectronShell({
   function runtimeEnvironment() {
     const mediaRuntime = resolveMediaRuntime(app.getPath('userData'), {
       isPackaged: app.isPackaged,
+      platform: processObject.platform,
       executablePath: app.getPath?.('exe') || processObject.execPath,
       fsImpl,
     });
@@ -998,7 +1023,7 @@ function createElectronShell({
         // 關掉 runAsNode fuse，不能拿 Elitesand Pro.exe 冒充 node；Installer 已經
         // 隨附完整、完整性保護的 updater-node.exe，直接把同一份 runtime 路徑交給
         // server，後端會以 --js-runtimes node:<absolute-path> 顯式指定。
-        ELITESAND_YTDLP_NODE_PATH: path.join(packagedTools, 'updater-node.exe'),
+        ELITESAND_YTDLP_NODE_PATH: path.join(packagedTools, bundledNodeName(processObject.platform)),
         ...(packagedYtdlpRuntime.seedVersion ? { ELITESAND_YTDLP_SEED_VERSION: packagedYtdlpRuntime.seedVersion } : {}),
       } : {}),
       PORT: String(port),
@@ -1019,7 +1044,8 @@ function createElectronShell({
       ...(packagedTools ? { ELITESAND_AI_SCRIPT_DIR: path.join(packagedTools, 'ai') } : {}),
       // 日文諧音 v2 的 Haqumei 是 installer 隨附的獨立 Python runtime；打包版不可
       // 回退到使用者 PATH 上的 Python，否則不同機器會出現「有 sidecar、沒套件」的假可用。
-      ...(packagedTools ? { ELITESAND_G2P_PYTHON: path.join(packagedTools, 'g2p', 'python.exe') } : {}),
+      // macOS 版沒有隨附這個 Windows Python runtime：不設定，讓 provider 走既有的 fallback（舊版諧音）。
+      ...(packagedTools && processObject.platform === 'win32' ? { ELITESAND_G2P_PYTHON: path.join(packagedTools, 'g2p', 'python.exe') } : {}),
     };
   }
 
@@ -1193,9 +1219,13 @@ function createElectronShell({
   }
 
   async function runStartupUpdateGate() {
-    const eligible = app.isPackaged && ownsServer && !isSpoutExperiment;
+    // 增量更新／安裝檔交接都是 Windows 專用（替換 .exe、cmd.exe 重啟）。macOS 版
+    // 不跑啟動更新流程，新版由面板的「檢查更新」導向 Release 頁手動下載。
+    const supportedPlatform = processObject.platform === 'win32';
+    const eligible = app.isPackaged && ownsServer && !isSpoutExperiment && supportedPlatform;
     if (!eligible) {
       startupUpdateGate = createStartupUpdateGate({ request: async () => ({ ok: false }) });
+      if (!supportedPlatform && app.isPackaged && ownsServer) return startupUpdateGate.lock('unsupported-platform');
       return startupUpdateGate.lock(ownsServer ? 'non-production-shell' : 'reused-server');
     }
     startupUpdateRequester = createStartupUpdateRequester({ child: serverProcess });
@@ -1766,6 +1796,8 @@ function createElectronShell({
       return { started: false, reason: 'second-instance' };
     }
     app.on('second-instance', focusWindow);
+    // macOS：視窗收進選單列後，點 Dock 圖示要把面板叫回來。
+    if (processObject.platform === 'darwin') app.on('activate', focusWindow);
     app.on('before-quit', (event) => {
       stopPowerSaveBlocker();
       globalHotkeys?.stop();
@@ -1808,6 +1840,7 @@ function createElectronShell({
         const mediaPreparation = preparePackagedMediaStorage({
           userDataPath: app.getPath('userData'),
           executablePath: app.getPath('exe'),
+          platform: processObject.platform,
           fsImpl,
           onBeforeCopy: ({ entries }) => {
             if (headless) return;
@@ -1845,7 +1878,7 @@ function createElectronShell({
           { allowMissingOptionalTools: true },
         );
         packagedYtdlpRuntime = resourceHealth.missingOptionalTools.length ? {
-          command: path.join(processObject.resourcesPath || process.resourcesPath, 'tools', 'yt-dlp.exe'),
+          command: path.join(processObject.resourcesPath || process.resourcesPath, 'tools', packagedYtdlpName(processObject.platform)),
           mutable: false, reason: 'Bundled YouTube tool is missing; repair using the official installer.',
           statePath: '', seed: '', seedHash: '',
         } : prepareMutableYtdlp(
@@ -1853,7 +1886,8 @@ function createElectronShell({
           app.getPath('userData'),
           {
             fsImpl,
-            expectedSeedHash: packagedResourceIntegrity?.files?.['tools/yt-dlp.exe'],
+            expectedSeedHash: packagedResourceIntegrity?.files?.[`tools/${packagedYtdlpName(processObject.platform)}`],
+            platform: processObject.platform,
           },
         );
         if (!packagedYtdlpRuntime.mutable) {
