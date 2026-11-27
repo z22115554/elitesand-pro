@@ -247,12 +247,9 @@ router.post('/upload', requirePin, upload.array('files', 50), async (req, res) =
     const duration = Date.now() - start;
     log.info(`上傳處理完成: ${tracks.length} 首歌曲，${failedFiles.length} 首失敗 (${duration}ms)`);
     log.perf('upload', duration, { trackCount: tracks.length });
+    macBetaDiagnostics.milestone('local_import', tracks.length ? 'ok' : 'failed');
     if (!tracks.length) return res.status(500).json({ error: '檔案處理失敗', failedFiles });
     res.json({ success: true, tracks, warnings, failedFiles });
-    log.info(`上傳處理完成: ${results.length} 首歌曲 (${duration}ms)`);
-    log.perf('upload', duration, { trackCount: results.length });
-    macBetaDiagnostics.milestone('local_import', results.length ? 'ok' : 'failed');
-    res.json({ success: true, tracks: results, warnings });
   } catch (err) {
     const duration = Date.now() - start;
     log.error(`上傳處理失敗 (${duration}ms)`, err);
