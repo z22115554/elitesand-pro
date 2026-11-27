@@ -159,6 +159,8 @@
       if (!active(el.dataset.newFeature)) return;
       doorsFor(el).forEach((door) => {
         if (marked.has(door)) return;
+        // 已經展開的收合區塊：裡面的 NEW 都看得到了，摘要列不再掛（2026-11-28 使用者：展開了 NEW 還在、按不掉）
+        if (door.tagName === 'SUMMARY' && door.parentElement && door.parentElement.open) return;
         // 門本身已經看得到自己的 NEW（例如摘要列就是另一個新功能）就不再疊一個
         if (door.matches('[data-new-feature]') || visibleBadge(door)) return;
         marked.add(door);
@@ -181,5 +183,9 @@
   document.addEventListener('click', (event) => {
     if (event.target.closest('[data-new-feature]')) setTimeout(refreshDoors, 0);
   });
+  // 收合區塊開／關：toggle 不會冒泡，用捕獲階段接
+  document.addEventListener('toggle', (event) => {
+    if (event.target && event.target.tagName === 'DETAILS') refreshDoors();
+  }, true);
   window.NewBadges = Object.freeze({ scan, markSeen: markSeenAndRefresh, refreshDoors, doorsFor });
 })();
