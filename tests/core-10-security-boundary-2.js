@@ -1366,7 +1366,7 @@ test('首頁重構後歌詞預覽只在設定頁完整呈現；首頁 Live Bar �
   ok(indexHtml.includes('id="btn-settings-preview-sample-lyrics"'));
   ok(styleSync.includes('refreshObsUrls()'));
   ok(styleSync.includes("buildObsUrl({ preview: true, relative: true })"));
-  ok(styleSync.includes("document.querySelectorAll('iframe.obs-preview')"));
+  ok(styleSync.includes("document.querySelectorAll('iframe.obs-preview:not(.obs-preview-back)')")); // 文字PV 後景預覽有自己的網址
   ok(styleSync.includes('copyObsUrlSettingsPreview.addEventListener'));
   ok(panelCss.includes('.settings-preview-head'));
   ok(panelCss.includes('.settings-preview-controls'));

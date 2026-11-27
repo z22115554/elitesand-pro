@@ -60,6 +60,8 @@
   <script src="/js/lyric-template-settings.js"></script>
   <script src="/js/karaoke.js"></script>
   <script src="/js/lyric-word-engine.js"></script>
+  <!-- 共用歌詞斷詞（LyricPhrases）：給以「詞」為單位做動畫的新模板用；既有模板目前沒有呼叫它 -->
+  <script src="/js/lyric-phrases.js"></script>
   <!-- 批次 C-1：自訂模板改由 server 動態遞送（開發模式讀原始碼；production build
        封裝後讀加密 blob 並解密），不再是安裝目錄裡具名可讀的 .js 檔。 -->
   <script src="/js/t/pulse"></script>
@@ -76,8 +78,10 @@
     <script src="/js/lyric-template-particle.js"></script>
     <script src="/js/halloween-art.js"></script>
     <script src="/js/lyric-template-spellbook.js"></script>
-  <!-- 文字PV：JIZURA 引擎（MIT，授權全文在 /vendor/jizura/LICENSE）＋ Elitesand 轉接層 -->
+  <!-- 文字PV：JIZURA 引擎（MIT，授權全文在 /vendor/jizura/LICENSE）＋ 聲嶼原創部件包與搭配政策 ＋ Elitesand 轉接層 -->
   <script src="/vendor/jizura/jizura-engine.js"></script>
+  <script src="/js/jizura-pack-elitesand.js"></script>
+  <script src="/js/lyric-template-jizura-original.js"></script>
   <script src="/js/lyric-template-jizura.js"></script>
   <script src="/js/error-handler.js"></script>
   <script src="/js/obs-locale-follow.js"></script>

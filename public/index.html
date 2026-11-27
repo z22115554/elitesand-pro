@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/css/practice-showcase.css">
   <link rel="stylesheet" href="/css/onboarding-tour.css">
   <link rel="stylesheet" href="/css/font-picker.css">
+  <link rel="stylesheet" href="/css/template-picker.css">
 </head>
 <body data-i18n-auto>
   <header class="desktop-windowbar" aria-label="聲嶼 Elitesand Pro 控制面板">
@@ -1412,6 +1413,27 @@
                 </div>
                 <p class="field-hint" data-i18n="jizura.placementHint">預設兩側：每句拆成左右兩半，中間整片留給主播，版面只用較輕、不佔畫面的那一組。偏左／偏右時裝飾一律鋪滿全畫面，歌詞依每句版面寬度盡量往側邊推，太寬的版面（例如跑馬燈）推不動就維持原位。</p>
               </div>
+              <!-- 文字PV 華麗度：一個選項背後放寬多項限制（lyric-template-jizura.js 的華麗度段） -->
+              <div class="field" id="jizura-flair-field" hidden>
+                <label data-i18n="jizura.flairLabel" data-new-feature="jizura-flair" data-new-placement="after">華麗度</label>
+                <div class="style-thumb-row" id="jizura-flair-buttons">
+                  <button class="style-thumb" data-jizura-flair="restrained" type="button" data-i18n-title="jizura.flairRestrainedTitle" title="內斂：直播疊加不搶戲，只用小而輕的版面與溫和動作（跟以前一樣）"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">斂</span></span><span class="style-thumb-label" data-i18n="jizura.flairRestrained">內斂</span></button>
+                  <button class="style-thumb" data-jizura-flair="ornate" type="button" data-i18n-title="jizura.flairOrnateTitle" title="華麗：每句換不同的大版面、轉場、色偏殘影，跟著節拍動；原創與キネティック部件優先"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">華</span></span><span class="style-thumb-label" data-i18n="jizura.flairOrnate">華麗</span></button>
+                  <button class="style-thumb" data-jizura-flair="full" type="button" data-i18n-title="jizura.flairFullTitle" title="全開：再加強烈鏡頭、拆筆畫、整片掃過的轉場與畫面特效；給「這場歌詞就是主秀」的歌回"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">全</span></span><span class="style-thumb-label" data-i18n="jizura.flairFull">全開</span></button>
+                </div>
+                <p class="field-hint" id="jizura-flair-auto" data-i18n="jizura.flairAutoHint">還沒選過：依歌詞位置自動決定——置中＝華麗（歌詞當主秀），兩側／偏左／偏右＝內斂（讓開主播）。</p>
+                <p class="field-hint" data-i18n="jizura.flairHint">華麗以上會跟著歌曲的節拍與音量動（第一次播一首歌時分析約一兩秒，之後直接用）；兩側模式仍然不蓋中間。全開較吃效能（本機實測每幀約內斂的 2.4 倍，華麗約 1.6 倍），開台前請先用預覽確認。不閃白、不做每秒超過 3 次的大面積明滅。</p>
+                <p class="field-hint" id="jizura-flair-forced-note" data-i18n="jizura.flairForcedNote" hidden>這一級已包含擴充部件、大面積部件、聲嶼原創部件（全開再加高耗能部件），下面那幾個開關會顯示為已開；想個別關掉請先選「內斂」。恐怖風、恐怖濃度、動畫強度、動作節奏仍照你的設定。</p>
+              </div>
+              <!-- 文字PV 閃爍類效果（預設關）：只因閃爍量測超標被排除的部件，lyric-template-jizura.js 的 FLASH_TABLE -->
+              <div class="field" id="jizura-flashy-field" hidden>
+                <label data-i18n="jizura.flashySection" data-new-feature="jizura-flashy" data-new-placement="after">閃爍類效果</label>
+                <div class="switch-row">
+                  <div><div class="label" data-i18n="jizura.flashyLabel">允許閃爍類效果</div><div class="sub" data-i18n="jizura.flashyHint">放回因為「快速明滅」而被排除的部件：閃光、反轉、頻閃類特效，會閃的轉場，燈光明滅的版面。照樣受華麗度與恐怖風的條件限制，兩側模式仍然不蓋中間。</div></div>
+                  <label class="switch"><input id="ls-jizura-flashy" data-ls-control="jizuraFlashy" type="checkbox"><span class="track"></span></label>
+                </div>
+                <p class="jizura-flashy-warning" role="note" data-i18n="jizura.flashyWarning">已開啟閃爍類效果：畫面會出現快速明滅（實測最多每秒約 3 次），可能讓光敏感的觀眾不適。建議開台時先提醒觀眾。</p>
+              </div>
               <div class="field" id="jizura-motion-field" hidden>
                 <label data-i18n="jizura.motionLabel">動作節奏</label>
                 <div class="style-thumb-row" id="jizura-motion-buttons">
@@ -1463,8 +1485,31 @@
                   <button class="style-thumb active" data-jizura-interlude="auto" type="button" data-i18n-title="jizura.interludeAutoTitle" title="倒數與圓環：歌詞空檔較長時，畫面中央顯示剩餘秒數與同心圓（引擎原本的樣子，兩種隨機出現）"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">數</span></span><span class="style-thumb-label" data-i18n="jizura.interludeAuto">倒數與圓環</span></button>
                   <button class="style-thumb" data-jizura-interlude="rings" type="button" data-i18n-title="jizura.interludeRingsTitle" title="只有圓環：不顯示倒數數字，只留同心圓與「— interlude —」字樣"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">環</span></span><span class="style-thumb-label" data-i18n="jizura.interludeRings">只有圓環</span></button>
                   <button class="style-thumb" data-jizura-interlude="off" type="button" data-i18n-title="jizura.interludeOffTitle" title="不顯示：間奏時畫面全空；片頭的歌名卡照常顯示"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">無</span></span><span class="style-thumb-label" data-i18n="jizura.interludeOff">不顯示</span></button>
+                  <button class="style-thumb" data-jizura-interlude="beats" type="button" data-i18n-title="jizura.interludeBeatsTitle" title="數拍格：一排小方格逐格填滿，填完剛好開唱；畫在畫面下緣，兩側模式拆在左右兩側，不壓中央"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">格</span></span><span class="style-thumb-label" data-i18n="jizura.interludeBeats">數拍格</span></button>
                 </div>
-                <p class="field-hint" data-i18n="jizura.interludeHint">間奏畫面畫在畫面正中央（兩側模式也一樣）；不想讓倒數數字壓到主播，選「只有圓環」或「不顯示」。</p>
+                <p class="field-hint" data-i18n="jizura.interludeHint">倒數與圓環、只有圓環畫在畫面正中央（兩側模式也一樣）；不想壓到主播，選「數拍格」（畫在下緣或兩側）或「不顯示」。</p>
+              </div>
+              <div class="field" id="jizura-original-field" hidden>
+                <label data-i18n="jizura.originalSection" data-new-feature="jizura-original" data-new-placement="after">聲嶼原創</label>
+                <div class="switch-row">
+                  <div><div class="label" data-i18n="jizura.originalLabel">聲嶼原創部件</div><div class="sub" data-i18n="jizura.originalHint">聲嶼自己做的版面與效果：跟著實際唱到的字填色、落字、拉長音；貼邊的直播側欄構圖；春聯、鐵窗花；下一句預告、重複次數印。逐字歌詞效果最好（只有逐句時間的歌會自動略過跟唱類效果）。</div></div>
+                  <label class="switch"><input id="ls-jizura-original" data-ls-control="jizuraOriginal" type="checkbox"><span class="track"></span></label>
+                </div>
+              </div>
+              <!-- 文字PV 後景層：OBS 多一個「歌詞後景」來源放在角色下面（lyric-template-jizura.js 的後景段） -->
+              <div class="field" id="jizura-backlayer-field" hidden>
+                <label data-i18n="jizura.backLayerTitle" data-new-feature="jizura-back-layer" data-new-placement="after">後景層</label>
+                <div class="switch-row">
+                  <div><div class="label" data-i18n="jizura.backLayerLabel">使用後景層</div><div class="sub" data-i18n="jizura.backLayerHint">多開一個「歌詞後景」來源放在角色下面，畫背景圖形與歌詞後面的裝飾；歌詞來源照舊放在角色上面。不用的話畫面跟現在一樣。</div></div>
+                  <label class="switch"><input id="ls-jizura-back-layer" data-ls-control="jizuraBackLayer" type="checkbox"><span class="track"></span></label>
+                </div>
+                <div class="jizura-backlayer-sub">
+                  <p class="jizura-backlayer-status" id="jizura-backlayer-status" role="status" aria-live="polite" data-state="none" data-i18n="jizura.backLayerStatusNone">後景來源：尚未連線。在連上之前，後景裝飾仍畫在歌詞來源上，背景圖形不會出現。</p>
+                  <p class="jizura-backlayer-order" data-i18n="jizura.backLayerOrder">在 OBS 的來源清單裡，把「歌詞後景」放在角色來源的下面、歌詞來源放在角色上面（清單越上面的越在前面）。到「系統」頁的「拖到 OBS 直接建立來源」把「歌詞後景」方塊拖進 OBS。</p>
+                  <label for="ls-jizura-back-opacity"><span data-i18n="jizura.backOpacityLabel">後景濃淡</span> <span id="ls-jizura-back-opacity-val" class="val">100%</span></label>
+                  <input id="ls-jizura-back-opacity" data-ls-control="jizuraBackOpacity" type="range" min="20" max="100" step="5" value="100">
+                  <p class="field-hint" data-i18n="jizura.backOpacityHint">後景整層的濃淡。直播背景比較亮或比較花時調淡一點，讓背景圖形不搶畫面。</p>
+                </div>
               </div>
               <div class="field" id="columnflow-max-lines-field" hidden>
                 <label><span data-i18n="columnflow.maxLinesLabel">同時保留句數</span> <span id="ls-columnflow-max-lines-val" class="val">4 句</span></label>
@@ -2755,6 +2800,8 @@
               <div><div class="label" data-i18n="system.lyricsDisplay">歌詞畫面</div><div id="obs-url-row" class="url-field"><code id="obs-url">http://localhost:3000/display</code><button id="copy-obs-url" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
               <div><div class="label" data-i18n="system.setlistDisplay">歌單畫面</div><div class="url-field"><code id="setlist-url-general">http://localhost:3000/setlist</code><button id="copy-setlist-url-general" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
               <div><div class="label" data-new-feature="practice-obs-url"><span data-i18n="system.practiceDisplay">練唱畫面</span></div><div class="url-field"><code id="practice-url-general">http://localhost:3000/practice-overlay</code><button id="copy-practice-url-general" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
+              <!-- 文字PV 後景層：放在角色下面的另一個來源（只在文字PV 開了「使用後景層」時有內容） -->
+              <div><div class="label" data-new-feature="jizura-back-layer"><span data-i18n="system.lyricsBackDisplay">歌詞後景（文字PV，放在角色下面）</span></div><div class="url-field"><code id="lyrics-back-url-general">http://localhost:3000/display?layer=back</code><button id="copy-lyrics-back-url-general" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
             </div>
             <p class="val mt-10" data-i18n="system.obsUrlHint">在 OBS 新增「瀏覽器」來源後貼上對應網址；或用下方 OBS 連動一次建立兩個來源。</p>
             <!-- 🔬 OBS 啟動頁原型：拖進 OBS 直接建來源，且來源不綁 port（本機檔案自己找 port） -->
@@ -2770,10 +2817,17 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
                   <span data-i18n="system.obsLauncherSetlist">歌單畫面</span>
                 </div>
+                <div class="obs-launcher-chip" draggable="true" data-launcher="lyrics-back" role="button" tabindex="0" data-new-feature="jizura-back-layer">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="9" width="13" height="11" rx="1"/><path d="M8 4h13v11"/></svg>
+                  <span data-i18n="system.obsLauncherLyricsBack">歌詞後景（放在角色下面）</span>
+                </div>
               </div>
+              <p class="obs-launcher-back-hint" data-i18n="system.obsLauncherBackHint">「歌詞後景」只給文字PV 的「使用後景層」用：拖進 OBS 後，在來源清單把它往下拉到角色來源的下面（清單越下面越在後面），歌詞畫面放在角色上面。來源名稱已經寫著要放在角色下面。</p>
+              <p class="obs-launcher-status" id="obs-launcher-back-status" role="status" aria-live="polite" data-state="none" data-i18n="jizura.backLayerStatusNone">後景來源：尚未連線。在連上之前，後景裝飾仍畫在歌詞來源上，背景圖形不會出現。</p>
               <div class="obs-launcher-paths">
                 <div class="url-field"><code id="obs-launcher-path-lyrics"></code><button class="btn btn-sm" type="button" data-launcher-copy="lyrics" data-i18n="system.obsLauncherCopyLyrics">複製歌詞畫面檔案路徑</button></div>
                 <div class="url-field"><code id="obs-launcher-path-setlist"></code><button class="btn btn-sm" type="button" data-launcher-copy="setlist" data-i18n="system.obsLauncherCopySetlist">複製歌單畫面檔案路徑</button></div>
+                <div class="url-field"><code id="obs-launcher-path-lyrics-back"></code><button class="btn btn-sm" type="button" data-launcher-copy="lyrics-back" data-i18n="system.obsLauncherCopyLyricsBack">複製歌詞後景檔案路徑</button></div>
               </div>
               <p class="field-hint" id="obs-launcher-mode-hint" data-i18n="system.obsLauncherHintFile">拖不進去的話：在 OBS 新增「瀏覽器」來源 → 勾「本機檔案」→ 選上面這個檔案。</p>
             </div>
@@ -4515,6 +4569,7 @@
   <script src="/js/app-toast-utils.js"></script>
   <script src="/js/app-style-sync.js"></script>
   <script src="/js/app-obs-launcher.js"></script>
+  <script src="/js/jizura-back-preview.js"></script>
   <script src="/js/app-diagnostics.js"></script>
   <script src="/js/app-feedback.js"></script>
   <script src="/js/usage-telemetry-settings.js"></script>
@@ -4545,6 +4600,7 @@
   <script src="/js/auto-sync.js"></script>
   <script src="/js/align-model-client.js"></script>
   <script src="/js/output-slim.js"></script>
+  <script src="/js/template-picker-previews.js"></script>
   <script src="/js/library-add.js"></script>
   <script src="/js/live-slim.js"></script>
   <script src="/js/import-prefs.js"></script>

@@ -18,6 +18,9 @@
  * 保留正式可用的非強烈鏡頭；耗時是這個受控組合的成本，不是單獨 layout.draw 的成本。
  * --with-effects 再測實際搭配；兩側模式跟正式播放一樣關閉殘影。
  * --fail-fast：同版面有一組超過耗時門檻就停止測其餘歌詞（仍會繼續下一個版面）。
+ * --with-pack：引擎之後再載入聲嶼原創部件包（public/js/jizura-pack-elitesand.js）與搭配政策（lyric-template-jizura-original.js），
+ *   跟 /display 的載入順序相同，才量得到 es* 部件。
+ *   間奏專用的 esBeatGrid（special，不進隨機挑選）改量「歌詞空檔插入的間奏卡換成數拍格」那一張。
  * 稽核產生候選清單，不會自動更動正式白名單，也不是 OBS 端到端 FPS 保證。
  */
 'use strict';
@@ -49,6 +52,9 @@ const layouts = layoutsIdx >= 0 ? (args[layoutsIdx + 1] || '').split(',').filter
 if (layouts && !layouts.length) throw new Error('--layouts 需要至少一個版面 ID');
 const outIdx = args.indexOf('--out');
 const outFile = outIdx >= 0 ? args[outIdx + 1] : null;
+const withPack = args.includes('--with-pack');
+// 斷詞模組在 /display 也比部件包早載入（第二批的主角詞）
+const PACK_FILES = ['lyric-phrases.js', 'jizura-pack-elitesand.js', 'lyric-template-jizura-original.js'].map((f) => path.join(__dirname, '..', 'public', 'js', f));
 
 const PAGE_SCRIPT = (opts) => `
 (async () => {
@@ -67,7 +73,9 @@ const PAGE_SCRIPT = (opts) => `
   for (const layout of layouts) {
     const cases = [];
     fixtureLoop: for (const fixture of fixtures) for (const seed of [7, 29]) {
-      const lines = [2, 6, 10, 14].map(s => '[00:' + String(s).padStart(2, '0') + '.00]' + fixture.text);
+      // 間奏專用版面（esBeatGrid）：句與句之間空 8 秒，讓引擎插入間奏卡，再換成這個版面量那一張
+      const special = !!J.LAYOUTS[layout].special;
+      const lines = (special ? [2, 14, 18, 22] : [2, 6, 10, 14]).map(s => '[00:' + String(s).padStart(2, '0') + '.00]' + fixture.text);
       const info = { lang: fixture.lang, text: fixture.text, seed };
       const project = Object.assign(J.defaultProject(), {
         lyrics: lines.join('\\n'), seed, style: 'noir', extra: true, wa: true, lang: fixture.lang, aspect: '16:9',
@@ -78,7 +86,7 @@ const PAGE_SCRIPT = (opts) => `
       });
       project.fx = Object.assign(J.defaultProject().fx, { hud: 'off', flash: false, bgSwitch: 0, koma: 30, onTwos: false, motion: 0.6, decor: 0.5, density: 0.5 });
       project.enabled = {
-        layout: Object.fromEntries(J.order('layout').map((k) => [k, k === layout])),
+        layout: Object.fromEntries(J.order('layout').map((k) => [k, special ? k === 'center' : k === layout])),
         bg: Object.fromEntries(J.order('bg').map((k) => [k, k === 'none'])),
         trans: Object.fromEntries(J.order('trans').map((k) => [k, false])),
         cam: Object.fromEntries(J.order('cam').map((k) => [k, !(J.CAMERA[k] && J.CAMERA[k].strong)])),
@@ -88,6 +96,17 @@ const PAGE_SCRIPT = (opts) => `
       }
       let plan;
       try { plan = J.plan(project, null); } catch (e) { cases.push({ ...info, error: String(e && e.message || e) }); continue; }
+      if (special && window.JizuraOriginal) for (const c of plan.cuts) if (c.layout === 'interlude') window.JizuraOriginal.toBeatGrid(c, 0);
+      // 聲嶼原創第二批的整句版面：跟正式播放一樣併 cut、掛合成逐字時間（每字 0.25 秒、每 4 個單位一個 1 秒長音）
+      if (!special && window.JizuraOriginal && window.JizuraOriginal.mergeLines && /^es[A-Z]/.test(layout)) {
+        const unitsOf = (t) => (/[A-Za-z\\uac00-\\ud7af]/.test(t) && /\\s/.test(t) ? t.match(/\\S+\\s*/g) : [...t]);
+        const usable = [2, 6, 10, 14].map((s) => {
+          let at = 0; const words = unitsOf(fixture.text).map((w, i) => { const d = i % 4 === 3 ? 1000 : 250; const o = { text: w, start: at, duration: d }; at += d + 20; return o; });
+          return { time: s * 1000, text: fixture.text, words };
+        });
+        window.JizuraOriginal.mergeLines(plan.cuts);
+        window.JizuraOriginal.attachTimelines(plan.cuts, usable);
+      }
       const cuts = plan.cuts.filter((c) => c.line >= 0 && c.layout === layout);
       if (!cuts.length) { cases.push({ ...info, skipped: 'not planned (fits() refused this lyric)' }); continue; }
       const c = cuts[1] || cuts[0];
@@ -141,7 +160,8 @@ app.whenReady().then(async () => {
     webPreferences: { offscreen: true, contextIsolation: false, sandbox: false, backgroundThrottling: false },
   });
   const engineUrl = 'file:///' + ENGINE.replace(/\\/g, '/');
-  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:transparent"><script src="${engineUrl}"></script></body>`;
+  const extra = withPack ? PACK_FILES.map((f) => `<script src="file:///${f.replace(/\\/g, '/')}"></script>`).join('') : '';
+  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:transparent"><script src="${engineUrl}"></script>${extra}</body>`;
   const tmp = path.join(app.getPath('temp'), `jizura-audit-${process.pid}.html`);
   fs.writeFileSync(tmp, html, 'utf8');
   await win.loadFile(tmp);

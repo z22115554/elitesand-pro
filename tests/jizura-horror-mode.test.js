@@ -44,7 +44,7 @@ function defaultHash(env, extra) {
   const h = crypto.createHash('sha256');
   for (const flags of [{}, { jizuraHorror: '1' }, { jizuraHorror: '1', jizuraLarge: '1' }, { jizuraHeavy: '1', jizuraLarge: '1', jizuraHorror: '1' }]) {
     for (const placement of ['sides', 'full']) for (const mode of ['calm', 'normal', 'chaotic']) {
-      env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, lyricIntensity: mode, jizuraParts: 'extended' }, flags, extra);
+      env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraParts: 'extended' }, flags, extra);
       h.update(ser(env.buildPlan(LINES, { id: 'pin-song', title: 'Fake', sections: SECTIONS })));
     }
   }
@@ -58,16 +58,16 @@ test('defaults (unset or explicit) produce exactly the plans from before these s
   assert.equal(defaultHash(env, {}), PINNED_BEFORE);
   assert.equal(defaultHash(env, { jizuraInterlude: 'auto', jizuraHorrorLevel: 'accent', jizuraHorrorPalette: '1' }), PINNED_BEFORE);
   // 濃厚／恐怖配色在恐怖風關著時沒有作用（第一組 flags 是全關）
-  env.c.document.body.dataset = { jizuraPlacement: 'full', lyricIntensity: 'normal', jizuraHorrorLevel: 'dense', jizuraHorrorPalette: '0', jizuraLarge: '1' };
+  env.c.document.body.dataset = { jizuraPlacement: 'full', jizuraFlair: 'restrained', lyricIntensity: 'normal', jizuraHorrorLevel: 'dense', jizuraHorrorPalette: '0', jizuraLarge: '1' };
   const a = ser(env.buildPlan(LINES, { id: 'pin-song' }));
-  env.c.document.body.dataset = { jizuraPlacement: 'full', lyricIntensity: 'normal', jizuraLarge: '1' };
+  env.c.document.body.dataset = { jizuraPlacement: 'full', jizuraFlair: 'restrained', lyricIntensity: 'normal', jizuraLarge: '1' };
   assert.equal(a, ser(env.buildPlan(LINES, { id: 'pin-song' })));
 });
 
 test('interlude screen: rings drops only the countdown, off removes the interlude cards but keeps the title card', () => {
   const env = load();
   const planFor = (mode) => {
-    env.c.document.body.dataset = Object.assign({ jizuraPlacement: 'full', lyricIntensity: 'normal' }, mode ? { jizuraInterlude: mode } : {});
+    env.c.document.body.dataset = Object.assign({ jizuraPlacement: 'full', jizuraFlair: 'restrained', lyricIntensity: 'normal' }, mode ? { jizuraInterlude: mode } : {});
     return env.buildPlan(LINES, { id: 'interlude-d', title: 'Fake Song' });
   };
   const auto = planFor(null), rings = planFor('rings'), off = planFor('off');
@@ -105,7 +105,7 @@ const SONG_SECTIONS = [{ start: 0, end: 16, label: 'verse' }, { start: 16, end: 
 function densePlans(env, flags) {
   const out = [];
   for (const [lang, texts] of Object.entries(SONGS)) for (const placement of ['sides', 'full']) for (const mode of ['calm', 'normal', 'chaotic']) for (const secs of [0, 1]) {
-    env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, lyricIntensity: mode, jizuraHorror: '1', jizuraHorrorLevel: 'dense' }, flags);
+    env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraHorror: '1', jizuraHorrorLevel: 'dense' }, flags);
     out.push({ key: [lang, placement, mode, secs].join('/'), placement, mode, secs, p: env.buildPlan(songLines(texts), { id: 'dense-' + lang, sections: secs ? SONG_SECTIONS : undefined }) });
   }
   return out;
@@ -217,7 +217,7 @@ test('dense plans render every frame in both placements without throwing', () =>
   const r = new env.J.Renderer();
   const ctx = env.c.document.createElement('canvas').getContext('2d');
   for (const placement of ['sides', 'full']) {
-    env.c.document.body.dataset = { jizuraPlacement: placement, lyricIntensity: 'chaotic', jizuraHorror: '1', jizuraHorrorLevel: 'dense', jizuraHeavy: '1' };
+    env.c.document.body.dataset = { jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: 'chaotic', jizuraHorror: '1', jizuraHorrorLevel: 'dense', jizuraHeavy: '1' };
     const p = env.buildPlan(songLines(SONGS.ja).slice(0, 8), { id: 'render-dense', sections: SONG_SECTIONS });
     for (let t = 0; t < 46; t += 0.29) r.frame(ctx, p, t, { scale: 0.25, transparent: true, noHud: true, noTrans: true, noPost: true });
   }
@@ -227,16 +227,16 @@ test('new settings are declared, validated, persisted with defaults and labelled
   const tpl = fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura.js'), 'utf8');
   assert(tpl.includes("{ type: 'enum', key: 'jizuraHorrorLevel', target: 'data:jizuraHorrorLevel', values: ['accent', 'dense'], default: 'accent' }"));
   assert(tpl.includes("{ type: 'bool01', key: 'jizuraHorrorPalette', target: 'data:jizuraHorrorPalette', default: true }"));
-  assert(tpl.includes("{ type: 'enum', key: 'jizuraInterlude', target: 'data:jizuraInterlude', values: ['auto', 'rings', 'off'], default: 'auto' }"));
+  assert(tpl.includes("{ type: 'enum', key: 'jizuraInterlude', target: 'data:jizuraInterlude', values: ['auto', 'rings', 'off', 'beats'], default: 'auto' }"));
   const defaults = require('../public/js/lyric-template-defaults').templateDefaults('jizura');
   assert.equal(defaults.jizuraHorrorLevel, 'accent'); assert.equal(defaults.jizuraHorrorPalette, true); assert.equal(defaults.jizuraInterlude, 'auto');
   const server = require('../server/state/app-state.js').createAppState({ emit() {} }).playState.lyricSettings.lyricTemplateSettings.jizura;
   assert.equal(server.jizuraHorrorLevel, 'accent'); assert.equal(server.jizuraHorrorPalette, true); assert.equal(server.jizuraInterlude, 'auto');
   const handler = fs.readFileSync(path.join(ROOT, 'server/routes/handlers/lyrics.js'), 'utf8');
-  assert(handler.includes("['accent', 'dense'].includes(out[id].jizuraHorrorLevel)") && handler.includes("['auto', 'rings', 'off'].includes(out[id].jizuraInterlude)"));
-  assert(handler.includes("'jizuraHorrorPalette']"));
+  assert(handler.includes("['accent', 'dense'].includes(out[id].jizuraHorrorLevel)") && handler.includes("['auto', 'rings', 'off', 'beats'].includes(out[id].jizuraInterlude)"));
+  assert(handler.includes("'jizuraHorrorPalette', 'jizuraBackLayer']"));
   const extras = fs.readFileSync(path.join(ROOT, 'public/js/lyric-extras.js'), 'utf8');
-  assert(extras.includes("const JIZURA_HORROR_LEVELS = ['accent', 'dense'];") && extras.includes("const JIZURA_INTERLUDES = ['auto', 'rings', 'off'];"));
+  assert(extras.includes("const JIZURA_HORROR_LEVELS = ['accent', 'dense'];") && extras.includes("const JIZURA_INTERLUDES = ['auto', 'rings', 'off', 'beats'];"));
   assert(extras.includes("{ id: 'ls-jizura-horror-palette', key: 'jizuraHorrorPalette' }"));
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   assert(html.includes('class="style-thumb active" data-jizura-horror-level="accent"') && html.includes('data-jizura-horror-level="dense"'));

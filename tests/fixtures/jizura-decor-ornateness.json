@@ -1,0 +1,859 @@
+{
+ "about": "上游 JIZURA 裝飾（搭配池＋自選部件會用到的 decor）的華麗程度分類：華麗 ornate／普通 normal／偏素 plain。給面板「華麗度」在較高等級少抽偏素、多抽華麗用。",
+ "method": "同一首自編歌、版面固定 center、配色固定，每個裝飾在進場後與停留中各截一張 1280x720（scratchpad/parts2/harness/decos.js），縮到 640x360 跟所有截圖的逐像素中位數（≈沒有裝飾的畫面）比，算變動像素比例 area 與邊緣密度 edges；分數 area＋2×edges 由低到高，最低 35% 偏素、最高 25% 華麗，其餘普通，再目視總表確認（scratchpad/parts2/out/ornate/上游裝飾分類總表.png）。粒子類（螢火、閃光）只在某些時刻出現，取樣時剛好很少時會被分到偏素。",
+ "measuredAt": "2026-11-26T17:20:19Z",
+ "counts": {
+  "ornate": 42,
+  "normal": 68,
+  "plain": 59
+ },
+ "classes": {
+  "hzFingers": "plain",
+  "xmTriLattice": "plain",
+  "fireflies": "plain",
+  "tyGlyphBody": "plain",
+  "tzDotLeader": "plain",
+  "tzNumStrip": "plain",
+  "tzReadCaret": "plain",
+  "sparks": "plain",
+  "hzPairEyes": "plain",
+  "dots": "plain",
+  "hzFilmDirt": "plain",
+  "kzBounceDot": "plain",
+  "hzPeeker": "plain",
+  "xlHandArrow": "plain",
+  "xlAccentTicks": "plain",
+  "xnBattery": "plain",
+  "xlHopCorners": "plain",
+  "xnLegend": "plain",
+  "xnPager": "plain",
+  "xnTyping": "plain",
+  "xlPennant": "plain",
+  "tzHeadEnd": "plain",
+  "xnBoxCoords": "plain",
+  "tzCornerNums": "plain",
+  "xnSyllables": "plain",
+  "knWordTicks": "plain",
+  "xnTooltip": "plain",
+  "hzStrayGlyph": "plain",
+  "progressRing": "plain",
+  "xnAsciiGauge": "plain",
+  "xnFootnote": "plain",
+  "kzImpactTicks": "plain",
+  "xnVersionTags": "plain",
+  "arrows": "plain",
+  "xlAngleMark": "plain",
+  "twinkle": "plain",
+  "xnSparkline": "plain",
+  "petals": "plain",
+  "xmPong": "plain",
+  "xlEdgeTether": "plain",
+  "xnBreadcrumb": "plain",
+  "xnStars": "plain",
+  "seal": "plain",
+  "xnSliders": "plain",
+  "hzFootprints": "plain",
+  "xnClock": "plain",
+  "xlCheckBox": "plain",
+  "hzHandprints": "plain",
+  "constellation": "plain",
+  "kzWhooshCurls": "plain",
+  "xnPrompt": "plain",
+  "xnRemain": "plain",
+  "musicNotes": "plain",
+  "confetti": "plain",
+  "hrDustBeam": "plain",
+  "heartsStars": "plain",
+  "hzDoorAjar": "plain",
+  "xnDiff": "plain",
+  "wzChidori": "plain",
+  "xnGlyphStats": "normal",
+  "tzNoteMark": "normal",
+  "xmGauge": "normal",
+  "wzKazaguruma": "normal",
+  "cropMarks": "normal",
+  "xnTrackList": "normal",
+  "xmBeatSteps": "normal",
+  "xnKeycaps": "normal",
+  "xlWingLines": "normal",
+  "xlPlumb": "normal",
+  "xmScatter": "normal",
+  "snow": "normal",
+  "tzSideCaption": "normal",
+  "hrWatchEye": "normal",
+  "brackets": "normal",
+  "sonarArcs": "normal",
+  "kzMetronome": "normal",
+  "xlCurlyBrace": "normal",
+  "xmFountain": "normal",
+  "indexNum": "normal",
+  "leaders": "normal",
+  "xnSearch": "normal",
+  "xmMagnet": "normal",
+  "xmFuse": "normal",
+  "xmSettle": "normal",
+  "xnVowels": "normal",
+  "xnLevelMeter": "normal",
+  "xnDropdown": "normal",
+  "tzProgRule": "normal",
+  "tyColophon": "normal",
+  "xnTimeline": "normal",
+  "orbitDots": "normal",
+  "xnMicroPara": "normal",
+  "xlRepeatBars": "normal",
+  "xlCompass": "normal",
+  "crosshair": "normal",
+  "xmSortBars": "normal",
+  "tzTrackMarks": "normal",
+  "hzBareBulb": "normal",
+  "xlSlur": "normal",
+  "dimension": "normal",
+  "beatRing": "normal",
+  "xlCutLine": "normal",
+  "xmSlide": "normal",
+  "xmBounce": "normal",
+  "kzPushRods": "normal",
+  "xmIsoCubes": "normal",
+  "xlNestBracket": "normal",
+  "tyTypeScale": "normal",
+  "wzYagasuri": "normal",
+  "xmSwarm": "normal",
+  "hzCobweb": "normal",
+  "xmGears": "normal",
+  "xmPie": "normal",
+  "wzYukiwa": "normal",
+  "tyRunningHead": "normal",
+  "kzUnderRun": "normal",
+  "xmStairs": "normal",
+  "hrScratches": "normal",
+  "xlLevel": "normal",
+  "wzUme": "normal",
+  "kzWobbleArcs": "normal",
+  "tyTextRule": "normal",
+  "wzMizuhiki": "normal",
+  "xlProtractor": "normal",
+  "kzSpringCoils": "normal",
+  "scribbleUnder": "normal",
+  "xlBezier": "normal",
+  "wzRyusui": "ornate",
+  "kzChevronRun": "ornate",
+  "bracketsJP": "ornate",
+  "xmTruchet": "ornate",
+  "hrStaticPatch": "ornate",
+  "kzMarchFrame": "ornate",
+  "knSpeedTrail": "ornate",
+  "hrCracks": "ornate",
+  "tzEmBox": "ornate",
+  "tyBigPunct": "ornate",
+  "xlHairpin": "ornate",
+  "xlArrowRules": "ornate",
+  "waveLine": "ornate",
+  "waveform": "ornate",
+  "rulerEdge": "ornate",
+  "wzUroko": "ornate",
+  "xmPendulum": "ornate",
+  "wzTake": "ornate",
+  "xmPolyGrow": "ornate",
+  "xlDashTrack": "ornate",
+  "xmDominoes": "ornate",
+  "xlLadder": "ornate",
+  "xlGapFrame": "ornate",
+  "xlTransformBox": "ornate",
+  "xmSpiro": "ornate",
+  "xlBubbleLine": "ornate",
+  "xnTicker": "ornate",
+  "xlCaliper": "ornate",
+  "xlDoubleRule": "ornate",
+  "xmConveyor": "ornate",
+  "xlSketchBox": "ornate",
+  "hrDrips": "ornate",
+  "xmIris": "ornate",
+  "xmDotWave": "ornate",
+  "xlSeam": "ornate",
+  "hrSigil": "ornate",
+  "xmContour": "ornate",
+  "xmHatch": "ornate",
+  "xmMoire": "ornate",
+  "wzShippo": "ornate",
+  "xmWaves": "ornate",
+  "xmWhirl": "ornate"
+ },
+ "metrics": {
+  "hzFingers": {
+   "area": 0,
+   "edges": 0
+  },
+  "xmTriLattice": {
+   "area": 0.0001,
+   "edges": 0.0003
+  },
+  "fireflies": {
+   "area": 0.0002,
+   "edges": 0.0003
+  },
+  "tyGlyphBody": {
+   "area": 0.0002,
+   "edges": 0.0003
+  },
+  "tzDotLeader": {
+   "area": 0.0001,
+   "edges": 0.0004
+  },
+  "tzNumStrip": {
+   "area": 0.0002,
+   "edges": 0.0004
+  },
+  "tzReadCaret": {
+   "area": 0.0004,
+   "edges": 0.0003
+  },
+  "sparks": {
+   "area": 0.0004,
+   "edges": 0.0004
+  },
+  "hzPairEyes": {
+   "area": 0.0004,
+   "edges": 0.0004
+  },
+  "dots": {
+   "area": 0.0003,
+   "edges": 0.0006
+  },
+  "hzFilmDirt": {
+   "area": 0.0003,
+   "edges": 0.0006
+  },
+  "kzBounceDot": {
+   "area": 0.0007,
+   "edges": 0.0004
+  },
+  "hzPeeker": {
+   "area": 0.0008,
+   "edges": 0.0004
+  },
+  "xlHandArrow": {
+   "area": 0.0006,
+   "edges": 0.0007
+  },
+  "xlAccentTicks": {
+   "area": 0.0006,
+   "edges": 0.0007
+  },
+  "xnBattery": {
+   "area": 0.0006,
+   "edges": 0.0007
+  },
+  "xlHopCorners": {
+   "area": 0.0007,
+   "edges": 0.0007
+  },
+  "xnLegend": {
+   "area": 0.0007,
+   "edges": 0.0008
+  },
+  "xnPager": {
+   "area": 0.0007,
+   "edges": 0.0008
+  },
+  "xnTyping": {
+   "area": 0.0012,
+   "edges": 0.0006
+  },
+  "xlPennant": {
+   "area": 0.0013,
+   "edges": 0.0006
+  },
+  "tzHeadEnd": {
+   "area": 0.0008,
+   "edges": 0.0009
+  },
+  "xnBoxCoords": {
+   "area": 0.0008,
+   "edges": 0.0009
+  },
+  "tzCornerNums": {
+   "area": 0.0006,
+   "edges": 0.001
+  },
+  "xnSyllables": {
+   "area": 0.0007,
+   "edges": 0.001
+  },
+  "knWordTicks": {
+   "area": 0.0011,
+   "edges": 0.0008
+  },
+  "xnTooltip": {
+   "area": 0.0019,
+   "edges": 0.0005
+  },
+  "hzStrayGlyph": {
+   "area": 0.0009,
+   "edges": 0.001
+  },
+  "progressRing": {
+   "area": 0.0007,
+   "edges": 0.0011
+  },
+  "xnAsciiGauge": {
+   "area": 0.0007,
+   "edges": 0.0012
+  },
+  "xnFootnote": {
+   "area": 0.0009,
+   "edges": 0.0011
+  },
+  "kzImpactTicks": {
+   "area": 0.0011,
+   "edges": 0.001
+  },
+  "xnVersionTags": {
+   "area": 0.0012,
+   "edges": 0.001
+  },
+  "arrows": {
+   "area": 0.0009,
+   "edges": 0.0012
+  },
+  "xlAngleMark": {
+   "area": 0.0007,
+   "edges": 0.0013
+  },
+  "twinkle": {
+   "area": 0.0009,
+   "edges": 0.0013
+  },
+  "xnSparkline": {
+   "area": 0.0009,
+   "edges": 0.0013
+  },
+  "petals": {
+   "area": 0.0013,
+   "edges": 0.0011
+  },
+  "xmPong": {
+   "area": 0.0015,
+   "edges": 0.001
+  },
+  "xlEdgeTether": {
+   "area": 0.0012,
+   "edges": 0.0012
+  },
+  "xnBreadcrumb": {
+   "area": 0.0009,
+   "edges": 0.0014
+  },
+  "xnStars": {
+   "area": 0.0009,
+   "edges": 0.0015
+  },
+  "seal": {
+   "area": 0.0024,
+   "edges": 0.0008
+  },
+  "xnSliders": {
+   "area": 0.0011,
+   "edges": 0.0015
+  },
+  "hzFootprints": {
+   "area": 0.0018,
+   "edges": 0.0012
+  },
+  "xnClock": {
+   "area": 0.001,
+   "edges": 0.0016
+  },
+  "xlCheckBox": {
+   "area": 0.0015,
+   "edges": 0.0014
+  },
+  "hzHandprints": {
+   "area": 0.002,
+   "edges": 0.0012
+  },
+  "constellation": {
+   "area": 0.0007,
+   "edges": 0.0019
+  },
+  "kzWhooshCurls": {
+   "area": 0.0015,
+   "edges": 0.0015
+  },
+  "xnPrompt": {
+   "area": 0.0013,
+   "edges": 0.0016
+  },
+  "xnRemain": {
+   "area": 0.0013,
+   "edges": 0.0016
+  },
+  "musicNotes": {
+   "area": 0.0016,
+   "edges": 0.0015
+  },
+  "confetti": {
+   "area": 0.0014,
+   "edges": 0.0016
+  },
+  "hrDustBeam": {
+   "area": 0.0008,
+   "edges": 0.0019
+  },
+  "heartsStars": {
+   "area": 0.0022,
+   "edges": 0.0013
+  },
+  "hzDoorAjar": {
+   "area": 0.0017,
+   "edges": 0.0017
+  },
+  "xnDiff": {
+   "area": 0.0019,
+   "edges": 0.0016
+  },
+  "wzChidori": {
+   "area": 0.0023,
+   "edges": 0.0014
+  },
+  "xnGlyphStats": {
+   "area": 0.0022,
+   "edges": 0.0015
+  },
+  "tzNoteMark": {
+   "area": 0.0016,
+   "edges": 0.0018
+  },
+  "xmGauge": {
+   "area": 0.0016,
+   "edges": 0.0018
+  },
+  "wzKazaguruma": {
+   "area": 0.003,
+   "edges": 0.0011
+  },
+  "cropMarks": {
+   "area": 0.0011,
+   "edges": 0.0021
+  },
+  "xnTrackList": {
+   "area": 0.0017,
+   "edges": 0.0018
+  },
+  "xmBeatSteps": {
+   "area": 0.002,
+   "edges": 0.0017
+  },
+  "xnKeycaps": {
+   "area": 0.0024,
+   "edges": 0.0015
+  },
+  "xlWingLines": {
+   "area": 0.0017,
+   "edges": 0.0019
+  },
+  "xlPlumb": {
+   "area": 0.0018,
+   "edges": 0.0019
+  },
+  "xmScatter": {
+   "area": 0.0018,
+   "edges": 0.0019
+  },
+  "snow": {
+   "area": 0.0013,
+   "edges": 0.0022
+  },
+  "tzSideCaption": {
+   "area": 0.0013,
+   "edges": 0.0022
+  },
+  "hrWatchEye": {
+   "area": 0.0018,
+   "edges": 0.002
+  },
+  "brackets": {
+   "area": 0.0017,
+   "edges": 0.0021
+  },
+  "sonarArcs": {
+   "area": 0.0011,
+   "edges": 0.0024
+  },
+  "kzMetronome": {
+   "area": 0.0021,
+   "edges": 0.0019
+  },
+  "xlCurlyBrace": {
+   "area": 0.0018,
+   "edges": 0.0021
+  },
+  "xmFountain": {
+   "area": 0.002,
+   "edges": 0.002
+  },
+  "indexNum": {
+   "area": 0.0018,
+   "edges": 0.0022
+  },
+  "leaders": {
+   "area": 0.0013,
+   "edges": 0.0025
+  },
+  "xnSearch": {
+   "area": 0.0017,
+   "edges": 0.0023
+  },
+  "xmMagnet": {
+   "area": 0.0015,
+   "edges": 0.0024
+  },
+  "xmFuse": {
+   "area": 0.0019,
+   "edges": 0.0024
+  },
+  "xmSettle": {
+   "area": 0.0022,
+   "edges": 0.0023
+  },
+  "xnVowels": {
+   "area": 0.003,
+   "edges": 0.0019
+  },
+  "xnLevelMeter": {
+   "area": 0.0026,
+   "edges": 0.0022
+  },
+  "xnDropdown": {
+   "area": 0.0026,
+   "edges": 0.0026
+  },
+  "tzProgRule": {
+   "area": 0.0017,
+   "edges": 0.0031
+  },
+  "tyColophon": {
+   "area": 0.002,
+   "edges": 0.003
+  },
+  "xnTimeline": {
+   "area": 0.0039,
+   "edges": 0.0021
+  },
+  "orbitDots": {
+   "area": 0.0014,
+   "edges": 0.0034
+  },
+  "xnMicroPara": {
+   "area": 0.0024,
+   "edges": 0.0029
+  },
+  "xlRepeatBars": {
+   "area": 0.0031,
+   "edges": 0.0027
+  },
+  "xlCompass": {
+   "area": 0.0024,
+   "edges": 0.0032
+  },
+  "crosshair": {
+   "area": 0.002,
+   "edges": 0.0035
+  },
+  "xmSortBars": {
+   "area": 0.0044,
+   "edges": 0.0024
+  },
+  "tzTrackMarks": {
+   "area": 0.0019,
+   "edges": 0.0037
+  },
+  "hzBareBulb": {
+   "area": 0.0071,
+   "edges": 0.0011
+  },
+  "xlSlur": {
+   "area": 0.0021,
+   "edges": 0.0038
+  },
+  "dimension": {
+   "area": 0.0021,
+   "edges": 0.0041
+  },
+  "beatRing": {
+   "area": 0.0013,
+   "edges": 0.0045
+  },
+  "xlCutLine": {
+   "area": 0.002,
+   "edges": 0.0042
+  },
+  "xmSlide": {
+   "area": 0.0068,
+   "edges": 0.002
+  },
+  "xmBounce": {
+   "area": 0.0024,
+   "edges": 0.0043
+  },
+  "kzPushRods": {
+   "area": 0.0059,
+   "edges": 0.0026
+  },
+  "xmIsoCubes": {
+   "area": 0.0093,
+   "edges": 0.001
+  },
+  "xlNestBracket": {
+   "area": 0.0033,
+   "edges": 0.0043
+  },
+  "tyTypeScale": {
+   "area": 0.0036,
+   "edges": 0.0042
+  },
+  "wzYagasuri": {
+   "area": 0.0058,
+   "edges": 0.0031
+  },
+  "xmSwarm": {
+   "area": 0.0033,
+   "edges": 0.0044
+  },
+  "hzCobweb": {
+   "area": 0.0019,
+   "edges": 0.0053
+  },
+  "xmGears": {
+   "area": 0.005,
+   "edges": 0.0038
+  },
+  "xmPie": {
+   "area": 0.0087,
+   "edges": 0.002
+  },
+  "wzYukiwa": {
+   "area": 0.0031,
+   "edges": 0.0048
+  },
+  "tyRunningHead": {
+   "area": 0.0028,
+   "edges": 0.005
+  },
+  "kzUnderRun": {
+   "area": 0.0055,
+   "edges": 0.0037
+  },
+  "xmStairs": {
+   "area": 0.0104,
+   "edges": 0.0013
+  },
+  "hrScratches": {
+   "area": 0.005,
+   "edges": 0.0043
+  },
+  "xlLevel": {
+   "area": 0.0032,
+   "edges": 0.0053
+  },
+  "wzUme": {
+   "area": 0.0069,
+   "edges": 0.0035
+  },
+  "kzWobbleArcs": {
+   "area": 0.005,
+   "edges": 0.0045
+  },
+  "tyTextRule": {
+   "area": 0.0036,
+   "edges": 0.0053
+  },
+  "wzMizuhiki": {
+   "area": 0.0068,
+   "edges": 0.0037
+  },
+  "xlProtractor": {
+   "area": 0.0037,
+   "edges": 0.0053
+  },
+  "kzSpringCoils": {
+   "area": 0.0046,
+   "edges": 0.0052
+  },
+  "scribbleUnder": {
+   "area": 0.0082,
+   "edges": 0.0036
+  },
+  "xlBezier": {
+   "area": 0.0047,
+   "edges": 0.0055
+  },
+  "wzRyusui": {
+   "area": 0.0042,
+   "edges": 0.0059
+  },
+  "kzChevronRun": {
+   "area": 0.0043,
+   "edges": 0.0061
+  },
+  "bracketsJP": {
+   "area": 0.0111,
+   "edges": 0.0029
+  },
+  "xmTruchet": {
+   "area": 0.0027,
+   "edges": 0.0075
+  },
+  "hrStaticPatch": {
+   "area": 0.0058,
+   "edges": 0.0061
+  },
+  "kzMarchFrame": {
+   "area": 0.0053,
+   "edges": 0.0069
+  },
+  "knSpeedTrail": {
+   "area": 0.0074,
+   "edges": 0.0066
+  },
+  "hrCracks": {
+   "area": 0.0048,
+   "edges": 0.008
+  },
+  "tzEmBox": {
+   "area": 0.0041,
+   "edges": 0.0085
+  },
+  "tyBigPunct": {
+   "area": 0.0119,
+   "edges": 0.005
+  },
+  "xlHairpin": {
+   "area": 0.0065,
+   "edges": 0.0079
+  },
+  "xlArrowRules": {
+   "area": 0.0061,
+   "edges": 0.0081
+  },
+  "waveLine": {
+   "area": 0.0039,
+   "edges": 0.0093
+  },
+  "waveform": {
+   "area": 0.0053,
+   "edges": 0.0086
+  },
+  "rulerEdge": {
+   "area": 0.0045,
+   "edges": 0.0092
+  },
+  "wzUroko": {
+   "area": 0.0107,
+   "edges": 0.0065
+  },
+  "xmPendulum": {
+   "area": 0.0058,
+   "edges": 0.009
+  },
+  "wzTake": {
+   "area": 0.0152,
+   "edges": 0.0045
+  },
+  "xmPolyGrow": {
+   "area": 0.0057,
+   "edges": 0.0101
+  },
+  "xlDashTrack": {
+   "area": 0.0054,
+   "edges": 0.0106
+  },
+  "xmDominoes": {
+   "area": 0.0107,
+   "edges": 0.0086
+  },
+  "xlLadder": {
+   "area": 0.0067,
+   "edges": 0.0107
+  },
+  "xlGapFrame": {
+   "area": 0.0098,
+   "edges": 0.0104
+  },
+  "xlTransformBox": {
+   "area": 0.0056,
+   "edges": 0.0126
+  },
+  "xmSpiro": {
+   "area": 0.0057,
+   "edges": 0.0129
+  },
+  "xlBubbleLine": {
+   "area": 0.0093,
+   "edges": 0.0118
+  },
+  "xnTicker": {
+   "area": 0.0111,
+   "edges": 0.011
+  },
+  "xlCaliper": {
+   "area": 0.0088,
+   "edges": 0.0122
+  },
+  "xlDoubleRule": {
+   "area": 0.0105,
+   "edges": 0.0117
+  },
+  "xmConveyor": {
+   "area": 0.0123,
+   "edges": 0.0114
+  },
+  "xlSketchBox": {
+   "area": 0.0125,
+   "edges": 0.0121
+  },
+  "hrDrips": {
+   "area": 0.0269,
+   "edges": 0.0083
+  },
+  "xmIris": {
+   "area": 0.008,
+   "edges": 0.0178
+  },
+  "xmDotWave": {
+   "area": 0.0146,
+   "edges": 0.0173
+  },
+  "xlSeam": {
+   "area": 0.0129,
+   "edges": 0.0224
+  },
+  "hrSigil": {
+   "area": 0.01,
+   "edges": 0.0247
+  },
+  "xmContour": {
+   "area": 0.0103,
+   "edges": 0.0263
+  },
+  "xmHatch": {
+   "area": 0.0135,
+   "edges": 0.0285
+  },
+  "xmMoire": {
+   "area": 0.0115,
+   "edges": 0.0299
+  },
+  "wzShippo": {
+   "area": 0.024,
+   "edges": 0.0301
+  },
+  "xmWaves": {
+   "area": 0.0723,
+   "edges": 0.0089
+  },
+  "xmWhirl": {
+   "area": 0.0216,
+   "edges": 0.0515
+  }
+ }
+}

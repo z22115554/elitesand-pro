@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "loopMs": 7600,
+  "song": {
+    "title": "星光口袋",
+    "artist": "聲嶼示範"
+  },
+  "items": {
+    "aura": {
+      "video": "aura.webm",
+      "poster": "aura.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "classic": {
+      "video": "classic.webm",
+      "poster": "classic.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "columnflow": {
+      "video": "columnflow.webm",
+      "poster": "columnflow.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "drift": {
+      "video": "drift.webm",
+      "poster": "drift.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "facet": {
+      "video": "facet.webm",
+      "poster": "facet.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "jizura": {
+      "video": "jizura.webm",
+      "poster": "jizura.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "ktv": {
+      "video": "ktv.webm",
+      "poster": "ktv.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "lightboard": {
+      "video": "lightboard.webm",
+      "poster": "lightboard.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "mirror": {
+      "video": "mirror.webm",
+      "poster": "mirror.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "paperstrip": {
+      "video": "paperstrip.webm",
+      "poster": "paperstrip.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "particle": {
+      "video": "particle.webm",
+      "poster": "particle.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "pulse": {
+      "video": "pulse.webm",
+      "poster": "pulse.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "spellbook": {
+      "video": "spellbook.webm",
+      "poster": "spellbook.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "typewriter": {
+      "video": "typewriter.webm",
+      "poster": "typewriter.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    }
+  }
+}

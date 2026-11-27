@@ -1,0 +1,242 @@
+{
+ "measuredAt": "2026-11-26",
+ "environment": "Linux sandbox, Playwright Chromium headless (software rendering, no GPU), 1280x720, 30 fps; three-layer composite (fake stream background, back page, fake streamer, front page)",
+ "song": "self-made: lyrics, title and 128 BPM synthesized drums + chords (tests/helpers/synth-beat.js); same seed for every level",
+ "method": {
+  "flashes": "video decoded to 64x36 grey at 30 fps; 4x4 grid, every 2x2 block (25% of the frame); opposing relative-luminance changes >=0.1 with the darker side <0.8, counted as flashes (pairs) inside any 1 s window",
+  "center": "front (lyrics) canvas scaled to 192x108, share of pixels with alpha>25 inside x=36%..64% (sides mode centre reserve), sampled every 3rd frame; title card and interlude card counted separately (interludeCenterMax)",
+  "beatLift": "mean absolute frame difference (128x72 grey) folded by beat phase of the true 128 BPM grid; average of the two bins around the beat divided by the overall mean (1 = no relation to the beat)"
+ },
+ "limits": {
+  "maxFlashesPerSec": 3,
+  "centerMax": 0.002
+ },
+ "perf": {
+  "full/restrained": {
+   "mean": 3.61,
+   "p50": 1.5,
+   "p95": 7.6,
+   "p99": 46.4,
+   "n": 841
+  },
+  "full/ornate": {
+   "mean": 3.78,
+   "p50": 2.8,
+   "p95": 11.8,
+   "p99": 21.8,
+   "n": 841,
+   "meanX": 1.05,
+   "p95X": 1.55
+  },
+  "full/full": {
+   "mean": 5.22,
+   "p50": 3.4,
+   "p95": 17.9,
+   "p99": 37,
+   "n": 841,
+   "meanX": 1.45,
+   "p95X": 2.36
+  },
+  "sides/restrained": {
+   "mean": 2.07,
+   "p50": 1.8,
+   "p95": 3.6,
+   "p99": 12.8,
+   "n": 841
+  },
+  "sides/ornate": {
+   "mean": 2.17,
+   "p50": 1.9,
+   "p95": 5.1,
+   "p99": 6.1,
+   "n": 841,
+   "meanX": 1.05,
+   "p95X": 1.42
+  },
+  "sides/full": {
+   "mean": 2.22,
+   "p50": 2,
+   "p95": 4.1,
+   "p99": 6.5,
+   "n": 841,
+   "meanX": 1.07,
+   "p95X": 1.14
+  }
+ },
+ "videos": [
+  {
+   "level": "restrained",
+   "place": "full",
+   "frames": 1800,
+   "maxFlashesPerSec": 2,
+   "flashAt": 33.77,
+   "nearWhiteMax": 0.2023,
+   "centerMax": 1,
+   "centerSamples": 527,
+   "backLayerCenterMax": 0.1145,
+   "interludeCenterMax": 0.0278,
+   "beatLift": 1.14,
+   "beatLiftChorus": 1.17,
+   "phaseProfile": [
+    0.95,
+    0.99,
+    0.85,
+    0.8,
+    1.29,
+    0.82,
+    0.99,
+    1.01,
+    1.01,
+    1.32
+   ],
+   "distinctLayouts": 26
+  },
+  {
+   "level": "ornate",
+   "place": "full",
+   "frames": 1800,
+   "maxFlashesPerSec": 3,
+   "flashAt": 45.33,
+   "nearWhiteMax": 0.4957,
+   "centerMax": 0.9363,
+   "centerSamples": 527,
+   "backLayerCenterMax": 0.1145,
+   "interludeCenterMax": 0.0237,
+   "beatLift": 1.51,
+   "beatLiftChorus": 1.36,
+   "phaseProfile": [
+    1.59,
+    1.17,
+    0.81,
+    0.7,
+    1.37,
+    0.86,
+    0.86,
+    0.64,
+    0.58,
+    1.43
+   ],
+   "distinctLayouts": 27
+  },
+  {
+   "level": "full",
+   "place": "full",
+   "frames": 1800,
+   "maxFlashesPerSec": 2.5,
+   "flashAt": 47.03,
+   "nearWhiteMax": 0.4939,
+   "centerMax": 1,
+   "centerSamples": 527,
+   "backLayerCenterMax": 1,
+   "interludeCenterMax": 0.0304,
+   "beatLift": 1.4,
+   "beatLiftChorus": 1.4,
+   "phaseProfile": [
+    1.57,
+    1.14,
+    0.89,
+    0.77,
+    1.1,
+    0.84,
+    0.87,
+    0.81,
+    0.79,
+    1.22
+   ],
+   "distinctLayouts": 29
+  },
+  {
+   "level": "restrained",
+   "place": "sides",
+   "frames": 1800,
+   "maxFlashesPerSec": 1.5,
+   "flashAt": 26.17,
+   "nearWhiteMax": 0.0829,
+   "centerMax": 0,
+   "centerSamples": 527,
+   "backLayerCenterMax": 0.1145,
+   "interludeCenterMax": 0.0278,
+   "beatLift": 1.08,
+   "beatLiftChorus": 1.23,
+   "phaseProfile": [
+    1.08,
+    1.04,
+    0.86,
+    0.78,
+    0.87,
+    1.14,
+    0.96,
+    1,
+    1.18,
+    1.08
+   ],
+   "distinctLayouts": 12
+  },
+  {
+   "level": "ornate",
+   "place": "sides",
+   "frames": 1800,
+   "maxFlashesPerSec": 1,
+   "flashAt": 29.97,
+   "nearWhiteMax": 0.0408,
+   "centerMax": 0,
+   "centerSamples": 550,
+   "backLayerCenterMax": 0.1145,
+   "interludeCenterMax": 0,
+   "beatLift": 1.49,
+   "beatLiftChorus": 1.94,
+   "phaseProfile": [
+    1.7,
+    1.29,
+    0.94,
+    0.79,
+    0.8,
+    0.7,
+    0.88,
+    0.77,
+    0.84,
+    1.28
+   ],
+   "distinctLayouts": 13
+  },
+  {
+   "level": "full",
+   "place": "sides",
+   "frames": 1800,
+   "maxFlashesPerSec": 1.5,
+   "flashAt": 48.93,
+   "nearWhiteMax": 0.2578,
+   "centerMax": 0,
+   "centerSamples": 550,
+   "backLayerCenterMax": 0.1145,
+   "interludeCenterMax": 0,
+   "beatLift": 1.35,
+   "beatLiftChorus": 1.98,
+   "phaseProfile": [
+    1.57,
+    1.19,
+    0.81,
+    0.77,
+    0.9,
+    0.91,
+    1.02,
+    0.79,
+    0.88,
+    1.14
+   ],
+   "distinctLayouts": 13
+  }
+ ],
+ "flashyOn": {
+  "note": "閃爍類效果打開時（置中・全開、同一首自編歌、128 BPM）；不受每秒 3 次的上限約束，只記錄實測。天花板見 lyric-template-jizura.js 的 FLASHY_* 常數",
+  "video": "jizura-full-full-flashy.mp4",
+  "maxFlashesPerSec": 3,
+  "at": 26.1,
+  "largeAreaMaxPerSec": 3,
+  "offSameSong": {
+   "video": "jizura-full-full.mp4",
+   "maxFlashesPerSec": 2.5,
+   "largeAreaMaxPerSec": 2
+  }
+ }
+}

@@ -41,6 +41,15 @@ function resolveShellPort(value) {
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_PORT;
 }
 
+// 文字PV 後景層的 OBS 啟動頁檔名（依面板語言）：OBS 用檔名當來源名稱，所以檔名本身寫著「放在角色下面」。
+// 必須跟 server/services/obs-launcher.js 的 BACK_LAUNCHERS 一致（測試會核對）。
+const OBS_BACK_LAUNCHER_FILES = Object.freeze({
+  'zh-TW': 'Elitesand Pro 歌詞後景（放在角色下方）.html',
+  en: 'Elitesand Pro Lyrics Back (place below avatar).html',
+  ja: 'Elitesand Pro 歌詞の背景（キャラクターの下に配置）.html',
+  ko: 'Elitesand Pro 가사 뒷배경 (캐릭터 아래에 배치).html',
+  'zh-CN': 'Elitesand Pro 歌词后景（放在角色下方）.html',
+});
 const MEDIA_FOLDER_NAME = 'Elitesand Pro Media';
 const MEDIA_MARKER_NAME = '.elitesand-pro-media-root';
 const MUTABLE_YTDLP_DIR_NAME = 'yt-dlp';
@@ -1438,9 +1447,10 @@ function createElectronShell({
       // OBS 啟動頁拖放（🔬 原型）：renderer 在 dragstart 裡 preventDefault 後叫這條，
       // 主程序用 startDrag 把 data/obs-sources 的實體 HTML 檔拖出去，丟進 OBS 就是一個
       // 「本機檔案」瀏覽器來源。kind 只認兩個固定值，檔名由主程序決定，renderer 不能指定路徑。
-      ipcMain.on('elitesand:obs-launcher-drag', (event, kind) => {
+      ipcMain.on('elitesand:obs-launcher-drag', (event, kind, locale) => {
         if (event?.sender !== window.webContents) return;
-        const file = kind === 'setlist' ? 'Elitesand-Pro-Setlist.html' : kind === 'lyrics' ? 'Elitesand-Pro-Lyrics.html' : null;
+        const file = kind === 'setlist' ? 'Elitesand-Pro-Setlist.html' : kind === 'lyrics' ? 'Elitesand-Pro-Lyrics.html'
+          : kind === 'lyrics-back' && Object.prototype.hasOwnProperty.call(OBS_BACK_LAUNCHER_FILES, locale) ? OBS_BACK_LAUNCHER_FILES[locale] : null;
         if (!file) return;
         const target = path.join(getRuntimePaths(app.getPath('userData')).dataDir, 'obs-sources', file);
         if (!fsImpl.existsSync(target)) return;

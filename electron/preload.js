@@ -65,8 +65,10 @@ contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
   // 不用重啟整個 App。設定本身的持久化走既有 HTTP（/api/webgpu-separation/settings），
   // 這裡只負責讓 Electron 主程序知道「現在要不要讓那個隱藏視窗活著」。
   // OBS 啟動頁拖放：只送固定 kind，路徑由主程序決定。
-  startObsLauncherDrag(kind) {
+  // 文字PV 後景（lyrics-back）另帶面板語言，主程序依語言挑檔名（OBS 用檔名當來源名稱）；語言也只認固定值。
+  startObsLauncherDrag(kind, locale) {
     if (kind === 'lyrics' || kind === 'setlist') ipcRenderer.send('elitesand:obs-launcher-drag', kind);
+    else if (kind === 'lyrics-back' && ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].includes(locale)) ipcRenderer.send('elitesand:obs-launcher-drag', kind, locale);
   },
   // 快捷鍵：讀／存整份設定（全域那份由主程序註冊），以及收到全域快捷鍵時要執行的動作 id。
   hotkeys: Object.freeze({

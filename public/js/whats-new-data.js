@@ -88,9 +88,42 @@
       desc: ['恐怖風部件多了「恐怖濃度」：選濃厚時大部分歌詞改用恐怖版面與動作，書體與配色也換成恐怖風（可關掉恐怖配色、保留自己的字色）。', 'Horror parts now have an intensity option: Dense uses horror layouts and motions for most lines and switches to horror fonts and colors (you can turn the horror colors off to keep your own).', 'ホラーパーツに「ホラーの濃さ」を追加しました。濃厚にすると、ほとんどの歌詞がホラーのレイアウトと動きになり、書体と配色もホラー風になります（ホラー配色はオフにして自分の文字色のままにもできます）。', '호러 파츠에 "호러 농도"가 생겼습니다. 진하게를 고르면 대부분의 가사가 호러 레이아웃과 동작을 쓰고 서체와 색도 호러풍으로 바뀝니다(호러 색상은 끄고 내 글자색을 유지할 수도 있습니다).', '恐怖风部件多了“恐怖浓度”：选浓厚时大部分歌词改用恐怖版面与动作，字体与配色也换成恐怖风（可关掉恐怖配色、保留自己的字色）。'],
     },
     {
+      feature: 'jizura-back-layer',
+      title: ['文字PV 後景層', 'Lyric PV back layer', '文字PV の背景レイヤー', '텍스트 PV 뒷배경 레이어', '文字PV 后景层'],
+      desc: ['文字PV 可以多開一個「歌詞後景」來源放在角色下面，畫背景圖形與歌詞後面的裝飾，歌詞照舊在角色上面。在「系統」頁把「歌詞後景」方塊拖進 OBS 就能建立，來源名稱會提醒你放在角色下面；沒開的話畫面跟以前一樣。', 'Lyric PV can now use a second "Lyrics back" source placed below your avatar for background graphics and the decorations behind the lyrics, while the lyrics stay above your avatar. Drag the "Lyrics back" tile on the System page into OBS to create it — the source name reminds you to put it below your avatar. With the option off, nothing changes.', '文字PV で「歌詞の背景」ソースをもう 1 つ追加し、キャラクターの下に置いて背景グラフィックと歌詞の後ろの装飾を描けるようになりました。歌詞はこれまでどおりキャラクターの上です。「システム」ページの「歌詞の背景」タイルを OBS にドラッグすると作成でき、ソース名にキャラクターの下に置くよう書かれています。オフなら今までと同じ表示です。', '텍스트 PV에서 "가사 뒷배경" 소스를 하나 더 만들어 캐릭터 아래에 두고 배경 그래픽과 가사 뒤 장식을 그릴 수 있습니다. 가사는 지금처럼 캐릭터 위에 있습니다. "시스템" 페이지의 "가사 뒷배경" 타일을 OBS로 드래그하면 만들어지고, 소스 이름이 캐릭터 아래에 두라고 알려 줍니다. 끄면 이전과 같습니다.', '文字PV 可以多开一个“歌词后景”来源放在角色下面，画背景图形与歌词后面的装饰，歌词照旧在角色上面。在“系统”页把“歌词后景”方块拖进 OBS 就能创建，来源名称会提醒你放在角色下面；没开的话画面跟以前一样。'],
+    },
+    {
       feature: 'jizura-interlude',
       title: ['文字PV 間奏畫面', 'Lyric PV interlude screen', '文字PV の間奏画面', '텍스트 PV 간주 화면', '文字PV 间奏画面'],
-      desc: ['間奏時畫面中央的倒數可以關掉：可選倒數與圓環、只有圓環，或整個不顯示。', 'The countdown shown in the middle of the screen during interludes can now be turned off: choose countdown and rings, rings only, or nothing at all.', '間奏中に画面中央に出るカウントダウンをオフにできるようになりました。カウントダウンと円、円だけ、何も表示しない、から選べます。', '간주 중 화면 가운데에 나오는 카운트다운을 끌 수 있습니다. 카운트다운과 원, 원만, 아무것도 표시하지 않음 중에서 고르세요.', '间奏时画面中央的倒数可以关掉：可选倒数与圆环、只有圆环，或整个不显示。'],
+      desc: ['間奏時畫面中央的倒數可以關掉：可選倒數與圓環、只有圓環、數拍格（一排小方格逐格填滿，畫在下緣或兩側，不壓到主播），或整個不顯示。', 'The countdown shown in the middle of the screen during interludes can now be turned off: choose countdown and rings, rings only, a beat grid (small squares that fill one by one along the bottom or on both sides, never over you), or nothing at all.', '間奏中に画面中央に出るカウントダウンをオフにできるようになりました。カウントダウンと円、円だけ、拍のマス（小さなマスが一つずつ埋まる表示。下端か左右に出て、自分には重なりません）、何も表示しない、から選べます。', '간주 중 화면 가운데에 나오는 카운트다운을 끌 수 있습니다. 카운트다운과 원, 원만, 박자 칸(작은 칸이 하나씩 채워지며 아래쪽이나 양옆에 표시되어 나를 가리지 않음), 아무것도 표시하지 않음 중에서 고르세요.', '间奏时画面中央的倒数可以关掉：可选倒数与圆环、只有圆环、数拍格（一排小方格逐格填满，画在下缘或两侧，不压到主播），或整个不显示。'],
+    },
+    {
+      feature: 'jizura-original',
+      title: ['文字PV 聲嶼原創部件', 'Elitesand original parts for Lyric PV', '文字PV の聲嶼オリジナルパーツ', '텍스트 PV 성서 오리지널 파츠', '文字PV 声屿原创部件'],
+      desc: ['新開關「聲嶼原創部件」（預設關）：跟著實際唱到的字填色、落字、拉出長音線、標出起音時間；貼邊的直播側欄構圖（窄欄瀑布、L 字轉角）；春聯、鐵窗花、視力表；下一句預告與重複次數印。', 'New switch "Elitesand original parts" (off by default): colour fills, landing glyphs, sustain lines and an onset ruler that follow the actual sung timing; edge-hugging sidebar layouts for streams (edge waterfall, corner L); spring couplets, window-grille corners and an eye chart; a next-line preview and a repeat stamp.', '新しいスイッチ「聲嶼オリジナルパーツ」（初期設定はオフ）：実際に歌った文字に合わせた色塗り・文字の着地・のばし線・発音タイミングの目盛り、画面の端に沿う配信向けの構図（端の滝、L 字の角）、春聯・窓格子・視力表、次の歌詞の予告と繰り返し回数のスタンプ。', '새 스위치 "성서 오리지널 파츠"(기본값 꺼짐): 실제로 부른 글자에 맞춘 색 채우기·글자 착지·늘임선·발성 시점 눈금, 화면 가장자리에 붙는 방송용 구도(가장자리 폭포, L자 모서리), 춘련·창살 장식·시력표, 다음 소절 미리보기와 반복 횟수 도장.', '新开关“声屿原创部件”（默认关）：跟着实际唱到的字填色、落字、拉出长音线、标出起音时间；贴边的直播侧栏构图（窄栏瀑布、L 字转角）；春联、铁窗花、视力表；下一句预告与重复次数印。'],
+    },
+    {
+      feature: 'jizura-flair',
+      title: ['文字PV 華麗度', 'Flair for Lyric PV', '文字PV の華やかさ', '텍스트 PV 화려함', '文字PV 华丽度'],
+      desc: ['文字PV 多了「華麗度」：內斂（跟以前一樣）／華麗／全開。華麗以上每句換不同的大版面、加轉場與色偏殘影、優先用聲嶼原創與キネティック部件，並跟著歌曲的節拍與音量動；全開再加強烈鏡頭與拆筆畫。沒選過時置中預設華麗、兩側／偏左／偏右預設內斂；兩側模式一律不蓋中間。',
+        'Lyric PV has a new Flair setting: Restrained (as before), Ornate and All out. Ornate and above use a different, bigger layout every line, add transitions and colour ghosts, favour Elitesand originals and kinetic parts, and move with the song\'s beat and loudness; All out adds strong camera moves and shattering glyphs. Until you choose, Centre defaults to Ornate and Sides / Left / Right to Restrained; Sides never covers the centre.',
+        '文字PV に「華やかさ」を追加：控えめ（従来どおり）／華やか／全開。華やか以上は行ごとに違う大きなレイアウト、トランジションと色ズレ残像、聲嶼オリジナルとキネティック系を優先し、曲のビートと音量に合わせて動きます。全開では強いカメラと文字の分解も。未選択時は中央＝華やか、両側／左寄せ／右寄せ＝控えめ。両側モードは中央を覆いません。',
+        '텍스트 PV에 "화려함"이 생겼습니다: 절제(기존과 같음)/화려하게/풀가동. 화려하게 이상은 줄마다 다른 큰 레이아웃, 전환과 색 번짐 잔상, 성서 오리지널·키네틱 파츠 우선, 곡의 박자와 음량에 맞춘 움직임을 씁니다. 풀가동은 강한 카메라와 글자 분해까지. 선택 전에는 가운데＝화려하게, 양쪽/왼쪽/오른쪽＝절제이며, 양쪽 모드는 가운데를 가리지 않습니다.',
+        '文字PV 多了“华丽度”：内敛（跟以前一样）／华丽／全开。华丽以上每句换不同的大版面、加转场与色偏残影、优先用声屿原创与キネティック部件，并跟着歌曲的节拍与音量动；全开再加强烈镜头与拆笔画。没选过时置中默认华丽、两侧／偏左／偏右默认内敛；两侧模式一律不盖中间。'],
+    },
+    {
+      feature: 'jizura-flashy',
+      title: ['文字PV 閃爍類效果', 'Flashing effects for Lyric PV', '文字PV の点滅系エフェクト', '텍스트 PV 깜박임 효과', '文字PV 闪烁类效果'],
+      desc: ['新開關「閃爍類效果」（預設關）：放回因為快速明滅而被排除的閃光、反轉、頻閃特效，會閃的轉場與燈光明滅的版面。打開時畫面會快速明滅，可能讓光敏感的觀眾不適，建議開台時先提醒觀眾。',
+        'New "Flashing effects" switch (off by default): brings back flash, invert and strobe effects, flashing transitions and flickering-light layouts that were left out because they flash. When on, the screen flashes quickly and may affect viewers with photosensitivity — consider warning your viewers.',
+        '新しいスイッチ「点滅系エフェクト」（既定はオフ）：速い明滅のために外していたフラッシュ・反転・ストロボ系エフェクト、点滅するトランジション、明かりが明滅するレイアウトを戻します。オンにすると画面が速く明滅し、光過敏の視聴者に影響する可能性があるため、配信前に注意を伝えることをおすすめします。',
+        '새 스위치 "깜박임 효과"(기본 꺼짐): 빠른 깜박임 때문에 제외했던 플래시·반전·스트로브 효과, 깜박이는 전환, 조명이 깜박이는 레이아웃을 되돌립니다. 켜면 화면이 빠르게 깜박여 빛에 민감한 시청자에게 불편을 줄 수 있으니 미리 알려 주세요.',
+        '新开关“闪烁类效果”（默认关）：放回因为快速明灭而被排除的闪光、反转、频闪特效，会闪的转场与灯光明灭的版面。打开时画面会快速明灭，可能让光敏感的观众不适，建议开播时先提醒观众。'],
+    },
+    {
+      feature: 'template-previews',
+      title: ['歌詞模板動態預覽', 'Animated lyric template previews', '歌詞テンプレートの動くプレビュー', '가사 템플릿 움직이는 미리보기', '歌词模板动态预览'],
+      desc: ['「畫面 › 歌詞畫面」的每個模板都有一小段真實畫面的循環預覽，滑鼠移上去就會播，一眼看出差別，點一下立刻套用。', 'Every template under Overlays › Lyrics display now has a short looping preview of the real overlay. Hover to play it, click to apply.', '「画面 › 歌詞画面」の各テンプレートに、実際の画面を録った短いループプレビューが付きました。マウスを乗せると再生、クリックですぐ適用されます。', '「화면 › 가사 화면」의 모든 템플릿에 실제 화면을 녹화한 짧은 반복 미리보기가 생겼습니다. 마우스를 올리면 재생되고, 클릭하면 바로 적용됩니다.', '「画面 › 歌词画面」的每个模板都有一小段真实画面的循环预览，鼠标移上去就会播放，一眼看出差别，点一下立即套用。'],
     },
     {
       feature: 'setlist-layout-panel',

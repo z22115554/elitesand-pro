@@ -1,0 +1,4951 @@
+{
+ "engine": "JIZURA v0.13.0（public/vendor/jizura/jizura-engine.js，4c8278c）",
+ "date": "2026-11-26",
+ "purpose": "文字PV 後景層（/display?layer=back）可用的背景圖形（J.BG）。lyric-template-jizura.js 的 BACK_BG 必須等於這裡 verdict=ok 的列（tests/jizura-back-layer.test.js 核對）。",
+ "method": {
+  "environment": "離線 Chromium（Playwright headless），沒有實體 GPU：2D canvas 與 WebGL 都是軟體繪製（WebGL 是 SwiftShader）。耗時只能當同機相對比較，不是 OBS 實機 FPS。",
+  "pipeline": "用轉接層的 debugDrawBackground：鋪底色 #101014 → 畫背景 → WebGL 去底色（color to alpha）→ 疊到透明畫布，跟後景頁同一條管線。恐怖背景畫在濃厚恐怖的 plan（恐怖 style 配色）上，其他畫在一般 plan 上。",
+  "sampling": "每個背景單獨畫 1.2–4.2 秒、30fps、1280×720，縮成 192×108 取樣；另外在原尺寸量 6 個時間點的 alpha≥0.1／≥0.3 像素比例（fullResAlpha10／30，判斷是不是畫出空白）。",
+  "flashing": "畫面切 4×4，任一 2×2（25% 畫面）區塊疊在 #101014、#808080、#d8d8d8 三種底上的平均相對亮度，一秒內「≥0.1 且較暗一側 <0.8」的相反變化對數（沿用上一輪恐怖稽核的 WCAG 一般閃爍近似）。另含第一輪（不去底色、6 秒視窗、#101014／#808080）的量測。",
+  "timing": "drawP95Ms＝背景本身的繪製（不去底色），讀回一個像素強制完成繪製再計時；withColorToAlphaP95Ms 含去底色（這台的軟體 WebGL 每幀固定多約 20–30ms，實機 GPU 應遠低於此）。",
+  "medianDrawP95Ms": 5.2
+ },
+ "thresholds": {
+  "reject": {
+   "error": "繪製丟例外或引擎警告",
+   "draws-lyrics": "背景把歌詞文字畫出來（後景不能有歌詞）",
+   "flashing": "25% 區塊每秒超過 3 次",
+   "blank": "原尺寸 alpha≥0.1 的像素 <0.2% 且 alpha≥0.3 <0.05%（透明底上幾乎看不見）"
+  },
+  "needs": {
+   "heavy": "drawP95 ≥ 10ms（約全部背景中位數 5.2ms 的兩倍）→ 要開「高耗能部件」",
+   "large": "去底色後平均不透明度 ≥ 0.1 或 alpha>0.12 覆蓋 ≥ 40% → 要開「大面積部件」（濃厚恐怖自動納入恐怖的）",
+   "horror": "set=horror → 要開「恐怖風部件」"
+  },
+  "quiet": "安靜段可用：tag 有 calm 且沒有 glitch（同動作分級規則）"
+ },
+ "summary": {
+  "total": 129,
+  "ok": 124,
+  "rejected": {
+   "draws-lyrics": 2,
+   "blank": 5
+  },
+  "needs": {
+   "heavy": 10,
+   "large": 6,
+   "horror": 10
+  },
+  "quiet": 73
+ },
+ "parts": {
+  "auroraRibbons": {
+   "name": "オーロラ",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "emotional",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.037,
+    "alphaMax": 0.037,
+    "coverage": 0.08,
+    "visibleArea": 0.42,
+    "centralMax": 0.093,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 7.1,
+    "drawP95Ms": 9.6,
+    "withColorToAlphaP95Ms": 33.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.043,
+    "coverage6s": 0.144,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "meshBlobs": {
+   "name": "メッシュグラデ",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "emotional",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 2,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.136,
+    "alphaMax": 0.142,
+    "coverage": 0.703,
+    "visibleArea": 0.971,
+    "centralMax": 0.805,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 6.3,
+    "drawP95Ms": 8.2,
+    "withColorToAlphaP95Ms": 33.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.689,
+    "coverage6s": 0.987,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "duotoneSweep": {
+   "name": "二色スイープ",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "pop",
+    "graphic",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.098,
+    "alphaMax": 0.103,
+    "coverage": 0.131,
+    "visibleArea": 1,
+    "centralMax": 0.019,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 6,
+    "drawP95Ms": 8.3,
+    "withColorToAlphaP95Ms": 34.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.903,
+    "coverage6s": 1,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "horizonGlow": {
+   "name": "惑星の縁",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "emotional",
+    "calm",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 1,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.086,
+    "alphaMax": 0.087,
+    "coverage": 0.23,
+    "visibleArea": 0.46,
+    "centralMax": 0.279,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 6.9,
+    "drawP95Ms": 10.3,
+    "withColorToAlphaP95Ms": 34
+   },
+   "plainTransparent": {
+    "alphaMean": 0.206,
+    "coverage6s": 0.236,
+    "cutJump6s": 6.6,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "seigaiha": {
+   "name": "青海波",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "editorial",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.027,
+    "alphaMax": 0.027,
+    "coverage": 0,
+    "visibleArea": 0.36,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.3,
+    "drawP95Ms": 4.8,
+    "withColorToAlphaP95Ms": 34.5
+   },
+   "plainTransparent": {
+    "alphaMean": 0.34,
+    "coverage6s": 0.397,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "asanoha": {
+   "name": "麻の葉",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "editorial",
+    "graphic",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.013,
+    "alphaMax": 0.013,
+    "coverage": 0.001,
+    "visibleArea": 0.173,
+    "centralMax": 0.002,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5,
+    "drawP95Ms": 6.5,
+    "withColorToAlphaP95Ms": 31.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.135,
+    "coverage6s": 0.207,
+    "cutJump6s": 1.8,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "houndstooth": {
+   "name": "千鳥格子",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "graphic",
+    "editorial",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.05,
+    "alphaMax": 0.051,
+    "coverage": 0,
+    "visibleArea": 0.506,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3,
+    "drawP95Ms": 4.1,
+    "withColorToAlphaP95Ms": 28.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.493,
+    "coverage6s": 0.532,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "herringbone": {
+   "name": "ヘリンボーン",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "editorial",
+    "calm",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.041,
+    "alphaMax": 0.044,
+    "coverage": 0,
+    "visibleArea": 0.699,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.3,
+    "drawP95Ms": 5.5,
+    "withColorToAlphaP95Ms": 29.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.72,
+    "coverage6s": 0.768,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "argyle": {
+   "name": "アーガイル",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "pop",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.051,
+    "alphaMax": 0.053,
+    "coverage": 0.24,
+    "visibleArea": 0.505,
+    "centralMax": 0.281,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.8,
+    "drawP95Ms": 7.4,
+    "withColorToAlphaP95Ms": 40.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.496,
+    "coverage6s": 0.53,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "tartan": {
+   "name": "タータン",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "pop",
+    "calm",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.07,
+    "alphaMax": 0.072,
+    "coverage": 0.05,
+    "visibleArea": 0.882,
+    "centralMax": 0.075,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.9,
+    "drawP95Ms": 4.7,
+    "withColorToAlphaP95Ms": 35.1
+   },
+   "plainTransparent": {
+    "alphaMean": 0.639,
+    "coverage6s": 0.893,
+    "cutJump6s": 4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "chevron": {
+   "name": "山形",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "pop",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.033,
+    "alphaMax": 0.034,
+    "coverage": 0,
+    "visibleArea": 0.504,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 3.9,
+    "withColorToAlphaP95Ms": 31.7
+   },
+   "plainTransparent": {
+    "alphaMean": 0.499,
+    "coverage6s": 0.518,
+    "cutJump6s": 2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "isoCubes": {
+   "name": "立方体",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "graphic",
+    "pop",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.053,
+    "alphaMax": 0.055,
+    "coverage": 0,
+    "visibleArea": 0.881,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 6.7,
+    "drawP95Ms": 8,
+    "withColorToAlphaP95Ms": 28.7
+   },
+   "plainTransparent": {
+    "alphaMean": 0.628,
+    "coverage6s": 1,
+    "cutJump6s": 1.5,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hexGrid": {
+   "name": "六角格子",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "graphic",
+    "glitch",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 1,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.023,
+    "alphaMax": 0.026,
+    "coverage": 0.033,
+    "visibleArea": 0.267,
+    "centralMax": 0.082,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 7.3,
+    "drawP95Ms": 10.4,
+    "withColorToAlphaP95Ms": 31.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.25,
+    "coverage6s": 0.296,
+    "cutJump6s": 1.7,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "triTess": {
+   "name": "三角モザイク",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "graphic",
+    "calm",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.058,
+    "alphaMax": 0.06,
+    "coverage": 0,
+    "visibleArea": 0.792,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5.9,
+    "drawP95Ms": 9.5,
+    "withColorToAlphaP95Ms": 36.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.963,
+    "coverage6s": 0.976,
+    "cutJump6s": 27.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "moire": {
+   "name": "モアレ",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "glitch",
+    "graphic",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.057,
+    "alphaMax": 0.06,
+    "coverage": 0,
+    "visibleArea": 0.708,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.7,
+    "drawP95Ms": 4.9,
+    "withColorToAlphaP95Ms": 27.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.673,
+    "coverage6s": 0.741,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "squareTunnel": {
+   "name": "四角トンネル",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "glitch",
+    "graphic",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.032,
+    "alphaMax": 0.033,
+    "coverage": 0,
+    "visibleArea": 0.516,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.7,
+    "drawP95Ms": 3.5,
+    "withColorToAlphaP95Ms": 22.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.512,
+    "coverage6s": 0.496,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "spiralArms": {
+   "name": "渦巻き",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "glitch",
+    "pop",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.031,
+    "alphaMax": 0.032,
+    "coverage": 0,
+    "visibleArea": 0.492,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.6,
+    "drawP95Ms": 6.3,
+    "withColorToAlphaP95Ms": 30.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.543,
+    "coverage6s": 0.621,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "topoLines": {
+   "name": "等高線",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "editorial",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 1,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.007,
+    "alphaMax": 0.008,
+    "coverage": 0.017,
+    "visibleArea": 0.06,
+    "centralMax": 0.015,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.03203,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 7.7,
+    "drawP95Ms": 10.6,
+    "withColorToAlphaP95Ms": 31.7
+   },
+   "plainTransparent": {
+    "alphaMean": 0.038,
+    "coverage6s": 0.062,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "ridgePlot": {
+   "name": "稜線グラフ",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "editorial",
+    "emotional",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 1,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.02,
+    "alphaMax": 0.02,
+    "coverage": 0.023,
+    "visibleArea": 0.274,
+    "centralMax": 0.027,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 8.3,
+    "drawP95Ms": 13.2,
+    "withColorToAlphaP95Ms": 37.5
+   },
+   "plainTransparent": {
+    "alphaMean": 0.239,
+    "coverage6s": 0.28,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "starfield": {
+   "name": "星空",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "emotional",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0,
+    "alphaMax": 0.001,
+    "coverage": 0.001,
+    "visibleArea": 0.003,
+    "centralMax": 0.004,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00168,
+    "fullResAlpha30": 0.00061,
+    "drawP50Ms": 2.8,
+    "drawP95Ms": 3.3,
+    "withColorToAlphaP95Ms": 31.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.001,
+    "cutJump6s": 1.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "nightMoon": {
+   "name": "月夜",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "emotional",
+    "calm",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.006,
+    "alphaMax": 0.006,
+    "coverage": 0.01,
+    "visibleArea": 0.065,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00985,
+    "fullResAlpha30": 0.00002,
+    "drawP50Ms": 4,
+    "drawP95Ms": 5,
+    "withColorToAlphaP95Ms": 30
+   },
+   "plainTransparent": {
+    "alphaMean": 0.041,
+    "coverage6s": 0.074,
+    "cutJump6s": 2.5,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "skyline": {
+   "name": "街並み",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "emotional",
+    "editorial",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.03,
+    "alphaMax": 0.031,
+    "coverage": 0.009,
+    "visibleArea": 0.34,
+    "centralMax": 0.009,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.2,
+    "drawP95Ms": 5.8,
+    "withColorToAlphaP95Ms": 32.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.251,
+    "coverage6s": 0.244,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "sunsetSun": {
+   "name": "夕日",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "emotional",
+    "calm",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.043,
+    "alphaMax": 0.043,
+    "coverage": 0.097,
+    "visibleArea": 0.386,
+    "centralMax": 0.139,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.3,
+    "drawP95Ms": 6.6,
+    "withColorToAlphaP95Ms": 33.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.079,
+    "coverage6s": 0.143,
+    "cutJump6s": 3.8,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "oceanWaves": {
+   "name": "海の波",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "emotional",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.005,
+    "alphaMax": 0.005,
+    "coverage": 0.017,
+    "visibleArea": 0.048,
+    "centralMax": 0.023,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.02669,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 6.4,
+    "drawP95Ms": 8.7,
+    "withColorToAlphaP95Ms": 31.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.037,
+    "coverage6s": 0.053,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "rainWindow": {
+   "name": "雨の窓",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "emotional",
+    "calm",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.011,
+    "alphaMax": 0.012,
+    "coverage": 0.004,
+    "visibleArea": 0.179,
+    "centralMax": 0.008,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5,
+    "drawP95Ms": 6.6,
+    "withColorToAlphaP95Ms": 36.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.021,
+    "coverage6s": 0.025,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "snowLayers": {
+   "name": "雪",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.002,
+    "alphaMax": 0.002,
+    "coverage": 0.006,
+    "visibleArea": 0.01,
+    "centralMax": 0.008,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00666,
+    "fullResAlpha30": 0.0012,
+    "drawP50Ms": 3.5,
+    "drawP95Ms": 5,
+    "withColorToAlphaP95Ms": 31.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.002,
+    "coverage6s": 0.006,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "fireworks": {
+   "name": "花火",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "pop",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.002,
+    "alphaMax": 0.004,
+    "coverage": 0.006,
+    "visibleArea": 0.014,
+    "centralMax": 0.025,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01009,
+    "fullResAlpha30": 0.00466,
+    "drawP50Ms": 5,
+    "drawP95Ms": 7.2,
+    "withColorToAlphaP95Ms": 38.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.002,
+    "coverage6s": 0.006,
+    "cutJump6s": 2.7,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "cloudLayers": {
+   "name": "雲",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "emotional",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.02,
+    "alphaMax": 0.021,
+    "coverage": 0,
+    "visibleArea": 0.305,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.1,
+    "drawP95Ms": 6.6,
+    "withColorToAlphaP95Ms": 35.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.306,
+    "coverage6s": 0.301,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "mountains": {
+   "name": "山並み",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "emotional",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.03,
+    "alphaMax": 0.03,
+    "coverage": 0,
+    "visibleArea": 0.363,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.6,
+    "drawP95Ms": 6.8,
+    "withColorToAlphaP95Ms": 35.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.424,
+    "coverage6s": 0.43,
+    "cutJump6s": 1.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "filmStrip": {
+   "name": "フィルム",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "editorial",
+    "emotional",
+    "glitch"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.012,
+    "alphaMax": 0.012,
+    "coverage": 0.027,
+    "visibleArea": 0.167,
+    "centralMax": 0.028,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.3,
+    "drawP95Ms": 5.1,
+    "withColorToAlphaP95Ms": 34.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.167,
+    "coverage6s": 0.167,
+    "cutJump6s": 2.8,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "vhsBand": {
+   "name": "VHSノイズ",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "glitch",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.011,
+    "alphaMax": 0.012,
+    "coverage": 0.021,
+    "visibleArea": 0.122,
+    "centralMax": 0.036,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.6,
+    "drawP95Ms": 4.5,
+    "withColorToAlphaP95Ms": 29.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.012,
+    "coverage6s": 0.017,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "tornPaper": {
+   "name": "破れ紙",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "editorial",
+    "emotional",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.018,
+    "alphaMax": 0.018,
+    "coverage": 0.004,
+    "visibleArea": 0.239,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.6,
+    "drawP95Ms": 4.3,
+    "withColorToAlphaP95Ms": 25.1
+   },
+   "plainTransparent": {
+    "alphaMean": 0.238,
+    "coverage6s": 0.24,
+    "cutJump6s": 0.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "godRays": {
+   "name": "光芒",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "emotional",
+    "calm",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 1,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.006,
+    "alphaMax": 0.007,
+    "coverage": 0.003,
+    "visibleArea": 0.079,
+    "centralMax": 0.001,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00846,
+    "fullResAlpha30": 0.00008,
+    "drawP50Ms": 6.9,
+    "drawP95Ms": 10,
+    "withColorToAlphaP95Ms": 33.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.006,
+    "coverage6s": 0.003,
+    "cutJump6s": 3.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "vignettePulse": {
+   "name": "色の周辺光",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "emotional",
+    "calm",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.055,
+    "alphaMax": 0.08,
+    "coverage": 0.071,
+    "visibleArea": 0.733,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5.7,
+    "drawP95Ms": 7.6,
+    "withColorToAlphaP95Ms": 42.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.097,
+    "coverage6s": 0.236,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "kaleidoscope": {
+   "name": "万華鏡",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "pop",
+    "glitch",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.012,
+    "alphaMax": 0.014,
+    "coverage": 0.002,
+    "visibleArea": 0.139,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.8,
+    "drawP95Ms": 5.5,
+    "withColorToAlphaP95Ms": 27.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.137,
+    "coverage6s": 0.13,
+    "cutJump6s": 1.6,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "marble": {
+   "name": "大理石",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "calm",
+    "editorial",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.011,
+    "alphaMax": 0.011,
+    "coverage": 0.015,
+    "visibleArea": 0.121,
+    "centralMax": 0.001,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.8,
+    "drawP95Ms": 5.1,
+    "withColorToAlphaP95Ms": 24.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.011,
+    "coverage6s": 0.015,
+    "cutJump6s": 4.6,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "paperCut": {
+   "name": "切り絵",
+   "en": "",
+   "set": "",
+   "pack": "bgcamB",
+   "tags": [
+    "pop",
+    "emotional",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.034,
+    "alphaMax": 0.034,
+    "coverage": 0.015,
+    "visibleArea": 0.453,
+    "centralMax": 0.014,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.9,
+    "drawP95Ms": 5.5,
+    "withColorToAlphaP95Ms": 27.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.457,
+    "coverage6s": 0.462,
+    "cutJump6s": 1.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hrFailingLamp": {
+   "name": "切れかけの灯",
+   "en": "",
+   "set": "horror",
+   "pack": "horror",
+   "tags": [
+    "horror",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 5,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.046,
+    "alphaMax": 0.047,
+    "coverage": 0.024,
+    "visibleArea": 0.611,
+    "centralMax": 0.004,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 8,
+    "drawP95Ms": 10.5,
+    "withColorToAlphaP95Ms": 29.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.196,
+    "coverage6s": 0.705,
+    "cutJump6s": 3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hrCorridor": {
+   "name": "暗い廊下",
+   "en": "",
+   "set": "horror",
+   "pack": "horror",
+   "tags": [
+    "horror",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 6,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.14,
+    "alphaMax": 0.144,
+    "coverage": 0.613,
+    "visibleArea": 0.891,
+    "centralMax": 0.306,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 6.4,
+    "drawP95Ms": 8.1,
+    "withColorToAlphaP95Ms": 29
+   },
+   "plainTransparent": {
+    "alphaMean": 0.213,
+    "coverage6s": 0.716,
+    "cutJump6s": 1.8,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hrMold": {
+   "name": "広がる染み",
+   "en": "",
+   "set": "horror",
+   "pack": "horror",
+   "tags": [
+    "horror",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 4,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.011,
+    "alphaMax": 0.015,
+    "coverage": 0,
+    "visibleArea": 0.155,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.6,
+    "drawP95Ms": 5.2,
+    "withColorToAlphaP95Ms": 24.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.138,
+    "coverage6s": 0.179,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hrDeadTrees": {
+   "name": "枯れ木の森",
+   "en": "",
+   "set": "horror",
+   "pack": "horror",
+   "tags": [
+    "horror",
+    "calm",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 5,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.034,
+    "alphaMax": 0.034,
+    "coverage": 0.055,
+    "visibleArea": 0.477,
+    "centralMax": 0.04,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 9.3,
+    "drawP95Ms": 11.5,
+    "withColorToAlphaP95Ms": 30.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.203,
+    "coverage6s": 0.216,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "sunburst": {
+   "name": "放射",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "pop",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.04,
+    "alphaMax": 0.04,
+    "coverage": 0,
+    "visibleArea": 0.491,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.7,
+    "drawP95Ms": 6.9,
+    "withColorToAlphaP95Ms": 30.5
+   },
+   "plainTransparent": {
+    "alphaMean": 0.573,
+    "coverage6s": 0.692,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "concentric": {
+   "name": "同心円",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "calm",
+    "graphic",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.015,
+    "alphaMax": 0.024,
+    "coverage": 0,
+    "visibleArea": 0.187,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.1,
+    "drawP95Ms": 5.4,
+    "withColorToAlphaP95Ms": 26.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.191,
+    "coverage6s": 0.203,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "halftoneFade": {
+   "name": "網点グラデ",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "pop",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.049,
+    "alphaMax": 0.049,
+    "coverage": 0.288,
+    "visibleArea": 0.358,
+    "centralMax": 0.292,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5.9,
+    "drawP95Ms": 8.2,
+    "withColorToAlphaP95Ms": 30.7
+   },
+   "plainTransparent": {
+    "alphaMean": 0.322,
+    "coverage6s": 0.356,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "bigStripes": {
+   "name": "大きな斜線",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "graphic",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.035,
+    "alphaMax": 0.035,
+    "coverage": 0,
+    "visibleArea": 0.503,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.3,
+    "drawP95Ms": 4,
+    "withColorToAlphaP95Ms": 24.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.5,
+    "coverage6s": 0.509,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "splitV": {
+   "name": "左右二色",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "graphic",
+    "editorial",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.04,
+    "alphaMax": 0.04,
+    "coverage": 0.002,
+    "visibleArea": 0.456,
+    "centralMax": 0.019,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 4,
+    "withColorToAlphaP95Ms": 27.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.454,
+    "coverage6s": 0.449,
+    "cutJump6s": 6.8,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "splitH": {
+   "name": "上下二色",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "graphic",
+    "editorial",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.041,
+    "alphaMax": 0.042,
+    "coverage": 0.002,
+    "visibleArea": 0.472,
+    "centralMax": 0.009,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3,
+    "drawP95Ms": 4,
+    "withColorToAlphaP95Ms": 31.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.47,
+    "coverage6s": 0.468,
+    "cutJump6s": 5.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "splitDiag": {
+   "name": "斜め二色",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "graphic",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.051,
+    "alphaMax": 0.051,
+    "coverage": 0.002,
+    "visibleArea": 0.465,
+    "centralMax": 0.007,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.8,
+    "drawP95Ms": 3.7,
+    "withColorToAlphaP95Ms": 26.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.464,
+    "coverage6s": 0.462,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "gradientSweep": {
+   "name": "グラデ",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "calm",
+    "emotional",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.092,
+    "alphaMax": 0.095,
+    "coverage": 0.228,
+    "visibleArea": 0.966,
+    "centralMax": 0.399,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5.8,
+    "drawP95Ms": 8.5,
+    "withColorToAlphaP95Ms": 32
+   },
+   "plainTransparent": {
+    "alphaMean": 0.61,
+    "coverage6s": 0.995,
+    "cutJump6s": 2.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "spotlight": {
+   "name": "スポットライト",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "emotional",
+    "calm",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 2,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.142,
+    "alphaMax": 0.151,
+    "coverage": 0.434,
+    "visibleArea": 0.834,
+    "centralMax": 0.163,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 7.1,
+    "drawP95Ms": 9.5,
+    "withColorToAlphaP95Ms": 29.5
+   },
+   "plainTransparent": {
+    "alphaMean": 0.186,
+    "coverage6s": 0.786,
+    "cutJump6s": 1.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "tvBars": {
+   "name": "テレビの帯",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "glitch",
+    "graphic",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.024,
+    "alphaMax": 0.026,
+    "coverage": 0.054,
+    "visibleArea": 0.265,
+    "centralMax": 0.083,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 3.7,
+    "withColorToAlphaP95Ms": 24.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.253,
+    "coverage6s": 0.284,
+    "cutJump6s": 2.8,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "checker": {
+   "name": "市松",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "graphic",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.023,
+    "alphaMax": 0.024,
+    "coverage": 0,
+    "visibleArea": 0.494,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.2,
+    "drawP95Ms": 3.6,
+    "withColorToAlphaP95Ms": 25
+   },
+   "plainTransparent": {
+    "alphaMean": 0.499,
+    "coverage6s": 0.511,
+    "cutJump6s": 4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "bigChar": {
+   "name": "巨大文字",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "editorial",
+    "emotional",
+    "graphic",
+    "calm"
+   ],
+   "verdict": "reject",
+   "reasons": [
+    "draws-lyrics",
+    "blank"
+   ],
+   "needs": null,
+   "quiet": null,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.003,
+    "coverage": 0,
+    "visibleArea": 0.047,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.9,
+    "drawP95Ms": 4.8,
+    "withColorToAlphaP95Ms": 33.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.046,
+    "coverage6s": 0.287,
+    "cutJump6s": 1114.5,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "speedLines": {
+   "name": "集中線",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "pop",
+    "emotional",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.011,
+    "alphaMax": 0.012,
+    "coverage": 0.046,
+    "visibleArea": 0.066,
+    "centralMax": 0.007,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.05631,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 4.4,
+    "drawP95Ms": 6,
+    "withColorToAlphaP95Ms": 31.1
+   },
+   "plainTransparent": {
+    "alphaMean": 0.052,
+    "coverage6s": 0.064,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "scanBars": {
+   "name": "走査線の帯",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "calm",
+    "glitch",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.01,
+    "alphaMax": 0.013,
+    "coverage": 0.002,
+    "visibleArea": 0.162,
+    "centralMax": 0.019,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.7,
+    "drawP95Ms": 5.7,
+    "withColorToAlphaP95Ms": 34.7
+   },
+   "plainTransparent": {
+    "alphaMean": 0.009,
+    "coverage6s": 0.003,
+    "cutJump6s": 1.5,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "dotGrid": {
+   "name": "ドット格子",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "calm",
+    "editorial",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.003,
+    "coverage": 0.012,
+    "visibleArea": 0.018,
+    "centralMax": 0.016,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01321,
+    "fullResAlpha30": 0.00096,
+    "drawP50Ms": 3.9,
+    "drawP95Ms": 5.8,
+    "withColorToAlphaP95Ms": 39
+   },
+   "plainTransparent": {
+    "alphaMean": 0.012,
+    "coverage6s": 0.017,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "retroGrid": {
+   "name": "レトロ格子",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "pop",
+    "glitch",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.014,
+    "alphaMax": 0.019,
+    "coverage": 0.03,
+    "visibleArea": 0.146,
+    "centralMax": 0.041,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5.4,
+    "drawP95Ms": 7.4,
+    "withColorToAlphaP95Ms": 28.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.036,
+    "coverage6s": 0.119,
+    "cutJump6s": 1.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "bokehBg": {
+   "name": "ボケ玉",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "emotional",
+    "calm",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.015,
+    "alphaMax": 0.016,
+    "coverage": 0.042,
+    "visibleArea": 0.159,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.8,
+    "drawP95Ms": 6.3,
+    "withColorToAlphaP95Ms": 25.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.017,
+    "coverage6s": 0.046,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "particlesBg": {
+   "name": "舞い上がる粒",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "emotional",
+    "calm",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0.003,
+    "visibleArea": 0.005,
+    "centralMax": 0.005,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00393,
+    "fullResAlpha30": 0.00056,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 3.4,
+    "withColorToAlphaP95Ms": 24
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.004,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "ripples": {
+   "name": "波紋",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "calm",
+    "emotional",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.004,
+    "coverage": 0.009,
+    "visibleArea": 0.019,
+    "centralMax": 0.029,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01469,
+    "fullResAlpha30": 0.00148,
+    "drawP50Ms": 3.2,
+    "drawP95Ms": 3.8,
+    "withColorToAlphaP95Ms": 24.5
+   },
+   "plainTransparent": {
+    "alphaMean": 0.003,
+    "coverage6s": 0.01,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "polka": {
+   "name": "水玉",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "pop",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.026,
+    "alphaMax": 0.026,
+    "coverage": 0.172,
+    "visibleArea": 0.187,
+    "centralMax": 0.183,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.4,
+    "drawP95Ms": 4.4,
+    "withColorToAlphaP95Ms": 27.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.179,
+    "coverage6s": 0.185,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "eqBars": {
+   "name": "背景イコライザー",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "pop",
+    "glitch",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.008,
+    "alphaMax": 0.01,
+    "coverage": 0.004,
+    "visibleArea": 0.083,
+    "centralMax": 0.006,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3,
+    "drawP95Ms": 3.8,
+    "withColorToAlphaP95Ms": 29.5
+   },
+   "plainTransparent": {
+    "alphaMean": 0.079,
+    "coverage6s": 0.087,
+    "cutJump6s": 1.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "borderFrame": {
+   "name": "太枠",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "graphic",
+    "pop",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.055,
+    "alphaMax": 0.055,
+    "coverage": 0.054,
+    "visibleArea": 0.067,
+    "centralMax": 0.037,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3,
+    "drawP95Ms": 3.6,
+    "withColorToAlphaP95Ms": 28.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.055,
+    "coverage6s": 0.054,
+    "cutJump6s": 0,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "letterbox": {
+   "name": "シネスコ帯",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "emotional",
+    "editorial",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 2,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.179,
+    "alphaMax": 0.179,
+    "coverage": 0.204,
+    "visibleArea": 0.222,
+    "centralMax": 0.204,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.5,
+    "drawP95Ms": 3.3,
+    "withColorToAlphaP95Ms": 24.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.207,
+    "coverage6s": 0.222,
+    "cutJump6s": 0,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "noiseField": {
+   "name": "ノイズの揺らぎ",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "glitch",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.011,
+    "alphaMax": 0.013,
+    "coverage": 0.002,
+    "visibleArea": 0.219,
+    "centralMax": 0.014,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.4,
+    "drawP95Ms": 4,
+    "withColorToAlphaP95Ms": 25.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.233,
+    "coverage6s": 0.245,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpDriftBars": {
+   "name": "漂う帯",
+   "en": "Drifting Bars",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.064,
+    "alphaMax": 0.065,
+    "coverage": 0.258,
+    "visibleArea": 0.573,
+    "centralMax": 0.113,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3,
+    "drawP95Ms": 4,
+    "withColorToAlphaP95Ms": 24.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.065,
+    "coverage6s": 0.218,
+    "cutJump6s": 2.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpBigPolygon": {
+   "name": "回る多角形",
+   "en": "Turning Polygon",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "graphic",
+    "calm",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.044,
+    "alphaMax": 0.044,
+    "coverage": 0,
+    "visibleArea": 0.653,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.1,
+    "drawP95Ms": 4.8,
+    "withColorToAlphaP95Ms": 29
+   },
+   "plainTransparent": {
+    "alphaMean": 0.045,
+    "coverage6s": 0,
+    "cutJump6s": 0.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpShiftRows": {
+   "name": "ずれる段",
+   "en": "Shifting Rows",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "graphic",
+    "pop",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.021,
+    "alphaMax": 0.021,
+    "coverage": 0,
+    "visibleArea": 0.491,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 4,
+    "withColorToAlphaP95Ms": 38.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.021,
+    "coverage6s": 0,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpNestTri": {
+   "name": "ねじれ三角",
+   "en": "Twisted Triangles",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "graphic",
+    "calm",
+    "glitch"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.004,
+    "alphaMax": 0.004,
+    "coverage": 0,
+    "visibleArea": 0.043,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.02652,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.5,
+    "drawP95Ms": 4.7,
+    "withColorToAlphaP95Ms": 33.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.004,
+    "coverage6s": 0,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpCornerArcs": {
+   "name": "角の扇",
+   "en": "Corner Fans",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "graphic",
+    "calm",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.01,
+    "alphaMax": 0.01,
+    "coverage": 0,
+    "visibleArea": 0.153,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.4,
+    "drawP95Ms": 5.8,
+    "withColorToAlphaP95Ms": 27.1
+   },
+   "plainTransparent": {
+    "alphaMean": 0.01,
+    "coverage6s": 0,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpPanels": {
+   "name": "動く仕切り",
+   "en": "Sliding Panels",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "editorial",
+    "graphic",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.027,
+    "alphaMax": 0.027,
+    "coverage": 0.003,
+    "visibleArea": 0.576,
+    "centralMax": 0.019,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.6,
+    "drawP95Ms": 3.9,
+    "withColorToAlphaP95Ms": 23.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.027,
+    "coverage6s": 0.004,
+    "cutJump6s": 3.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpPlusField": {
+   "name": "回る十字",
+   "en": "Turning Crosses",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "graphic",
+    "pop",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.002,
+    "alphaMax": 0.002,
+    "coverage": 0,
+    "visibleArea": 0.017,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01012,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.5,
+    "drawP95Ms": 4.4,
+    "withColorToAlphaP95Ms": 27.1
+   },
+   "plainTransparent": {
+    "alphaMean": 0.002,
+    "coverage6s": 0,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpFoldPlanes": {
+   "name": "折り重なる面",
+   "en": "Folded Planes",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "emotional",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.086,
+    "alphaMax": 0.086,
+    "coverage": 0.308,
+    "visibleArea": 0.877,
+    "centralMax": 0.485,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4,
+    "drawP95Ms": 5.4,
+    "withColorToAlphaP95Ms": 40.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.087,
+    "coverage6s": 0.311,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpFlowLines": {
+   "name": "流れる線",
+   "en": "Flow Lines",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "emotional",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.008,
+    "alphaMax": 0.008,
+    "coverage": 0.018,
+    "visibleArea": 0.08,
+    "centralMax": 0.022,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5.7,
+    "drawP95Ms": 7.6,
+    "withColorToAlphaP95Ms": 40.7
+   },
+   "plainTransparent": {
+    "alphaMean": 0.007,
+    "coverage6s": 0.024,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpHorizonLines": {
+   "name": "遠近の横線",
+   "en": "Depth Rules",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "graphic",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.007,
+    "alphaMax": 0.012,
+    "coverage": 0.002,
+    "visibleArea": 0.082,
+    "centralMax": 0.009,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.04722,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.2,
+    "drawP95Ms": 5.4,
+    "withColorToAlphaP95Ms": 39.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.007,
+    "coverage6s": 0.001,
+    "cutJump6s": 1.8,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpDialTicks": {
+   "name": "目盛りの輪",
+   "en": "Dial Ticks",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "editorial",
+    "graphic",
+    "glitch"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0.005,
+    "visibleArea": 0.009,
+    "centralMax": 0.008,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00592,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.6,
+    "drawP95Ms": 4.6,
+    "withColorToAlphaP95Ms": 31.1
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.005,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpSineWeave": {
+   "name": "編む波線",
+   "en": "Woven Waves",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "pop",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.003,
+    "coverage": 0.013,
+    "visibleArea": 0.03,
+    "centralMax": 0.017,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01926,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 4.1,
+    "drawP95Ms": 7,
+    "withColorToAlphaP95Ms": 31.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.003,
+    "coverage6s": 0.015,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpLissajous": {
+   "name": "リサージュ",
+   "en": "Lissajous Curve",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.006,
+    "alphaMax": 0.006,
+    "coverage": 0.018,
+    "visibleArea": 0.062,
+    "centralMax": 0.025,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5.6,
+    "drawP95Ms": 8.4,
+    "withColorToAlphaP95Ms": 32.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.006,
+    "coverage6s": 0.019,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpPendulums": {
+   "name": "振り子の糸",
+   "en": "Pendulum Strings",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "emotional",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.002,
+    "alphaMax": 0.003,
+    "coverage": 0.008,
+    "visibleArea": 0.018,
+    "centralMax": 0.016,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01139,
+    "fullResAlpha30": 0.00017,
+    "drawP50Ms": 3.5,
+    "drawP95Ms": 5.3,
+    "withColorToAlphaP95Ms": 42.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.002,
+    "coverage6s": 0.009,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpOrbits": {
+   "name": "軌道",
+   "en": "Orbits",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "emotional",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.003,
+    "coverage": 0.005,
+    "visibleArea": 0.026,
+    "centralMax": 0.008,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01313,
+    "fullResAlpha30": 0.00132,
+    "drawP50Ms": 3.8,
+    "drawP95Ms": 5.2,
+    "withColorToAlphaP95Ms": 33.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.003,
+    "coverage6s": 0.008,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpMarchDash": {
+   "name": "流れる破線",
+   "en": "Marching Dashes",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "graphic",
+    "pop",
+    "glitch"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.008,
+    "alphaMax": 0.008,
+    "coverage": 0.044,
+    "visibleArea": 0.055,
+    "centralMax": 0.05,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.0248,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 4.4,
+    "withColorToAlphaP95Ms": 43
+   },
+   "plainTransparent": {
+    "alphaMean": 0.008,
+    "coverage6s": 0.045,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpDepthGrid": {
+   "name": "迫る方眼",
+   "en": "Zooming Grid",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "glitch",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.006,
+    "alphaMax": 0.015,
+    "coverage": 0,
+    "visibleArea": 0.087,
+    "centralMax": 0.004,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.9,
+    "drawP95Ms": 6.8,
+    "withColorToAlphaP95Ms": 40.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.005,
+    "coverage6s": 0.001,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpStringArt": {
+   "name": "糸の曲線",
+   "en": "String Curves",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.004,
+    "alphaMax": 0.005,
+    "coverage": 0,
+    "visibleArea": 0.057,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.02124,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 6.6,
+    "drawP95Ms": 9.4,
+    "withColorToAlphaP95Ms": 43
+   },
+   "plainTransparent": {
+    "alphaMean": 0.004,
+    "coverage6s": 0,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpDotSheet": {
+   "name": "波打つ点の面",
+   "en": "Waving Dot Sheet",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "emotional",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.002,
+    "alphaMax": 0.002,
+    "coverage": 0.009,
+    "visibleArea": 0.013,
+    "centralMax": 0.012,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01012,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.8,
+    "drawP95Ms": 4.7,
+    "withColorToAlphaP95Ms": 28.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.002,
+    "coverage6s": 0.009,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpWindStreaks": {
+   "name": "風の筋",
+   "en": "Wind Streaks",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "emotional",
+    "calm",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0.002,
+    "visibleArea": 0.006,
+    "centralMax": 0.004,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00377,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3,
+    "drawP95Ms": 3.6,
+    "withColorToAlphaP95Ms": 24
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.002,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpPlexus": {
+   "name": "点と線の網",
+   "en": "Node Network",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "glitch",
+    "editorial",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.002,
+    "alphaMax": 0.002,
+    "coverage": 0.003,
+    "visibleArea": 0.024,
+    "centralMax": 0.008,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00694,
+    "fullResAlpha30": 0.00084,
+    "drawP50Ms": 4.3,
+    "drawP95Ms": 6.4,
+    "withColorToAlphaP95Ms": 25.5
+   },
+   "plainTransparent": {
+    "alphaMean": 0.002,
+    "coverage6s": 0.004,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpPhyllo": {
+   "name": "螺旋の点",
+   "en": "Seed Spiral",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "pop",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.002,
+    "coverage": 0.007,
+    "visibleArea": 0.01,
+    "centralMax": 0.012,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01023,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.2,
+    "drawP95Ms": 4,
+    "withColorToAlphaP95Ms": 25.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.009,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpBlinkCells": {
+   "name": "明滅タイル",
+   "en": "Blinking Cells",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "glitch",
+    "graphic",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.014,
+    "alphaMax": 0.016,
+    "coverage": 0,
+    "visibleArea": 0.164,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.1,
+    "drawP95Ms": 3.9,
+    "withColorToAlphaP95Ms": 24.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.014,
+    "coverage6s": 0,
+    "cutJump6s": 2.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpDriftMarks": {
+   "name": "漂う記号",
+   "en": "Drifting Marks",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "pop",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0.003,
+    "visibleArea": 0.005,
+    "centralMax": 0.002,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00358,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3,
+    "drawP95Ms": 3.4,
+    "withColorToAlphaP95Ms": 23.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.003,
+    "cutJump6s": 1.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpRingDots": {
+   "name": "巡る点の輪",
+   "en": "Circling Dots",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "graphic",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0.008,
+    "visibleArea": 0.011,
+    "centralMax": 0.008,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00945,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.3,
+    "drawP95Ms": 4.8,
+    "withColorToAlphaP95Ms": 26.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.008,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpTwinDiscs": {
+   "name": "重なる円",
+   "en": "Overlapping Discs",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "emotional",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.052,
+    "alphaMax": 0.052,
+    "coverage": 0,
+    "visibleArea": 0.894,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 4.1,
+    "withColorToAlphaP95Ms": 27.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.053,
+    "coverage6s": 0,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpLeanVignette": {
+   "name": "傾く周辺の影",
+   "en": "Leaning Vignette",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "emotional",
+    "calm",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 1,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.078,
+    "alphaMax": 0.081,
+    "coverage": 0.299,
+    "visibleArea": 0.741,
+    "centralMax": 0.035,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 7.2,
+    "drawP95Ms": 10.1,
+    "withColorToAlphaP95Ms": 30.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.088,
+    "coverage6s": 0.264,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpCapsules": {
+   "name": "滑るカプセル",
+   "en": "Sliding Capsules",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "pop",
+    "graphic",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.01,
+    "alphaMax": 0.01,
+    "coverage": 0,
+    "visibleArea": 0.169,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.1,
+    "drawP95Ms": 4.1,
+    "withColorToAlphaP95Ms": 24.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.01,
+    "coverage6s": 0,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpSlitLight": {
+   "name": "ブラインドの光",
+   "en": "Blind Light",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "emotional",
+    "calm",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.009,
+    "alphaMax": 0.009,
+    "coverage": 0,
+    "visibleArea": 0.123,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.3,
+    "drawP95Ms": 4.7,
+    "withColorToAlphaP95Ms": 26
+   },
+   "plainTransparent": {
+    "alphaMean": 0.009,
+    "coverage6s": 0,
+    "cutJump6s": 1.7,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpPosterGrad": {
+   "name": "階段グラデ",
+   "en": "Stepped Gradient",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "graphic",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.051,
+    "alphaMax": 0.051,
+    "coverage": 0,
+    "visibleArea": 0.846,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.5,
+    "drawP95Ms": 4.8,
+    "withColorToAlphaP95Ms": 23.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.051,
+    "coverage6s": 0,
+    "cutJump6s": 0.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpBigRing": {
+   "name": "大きな輪",
+   "en": "Great Ring",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "calm",
+    "graphic",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.012,
+    "alphaMax": 0.012,
+    "coverage": 0,
+    "visibleArea": 0.194,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.3,
+    "drawP95Ms": 4.1,
+    "withColorToAlphaP95Ms": 24.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.011,
+    "coverage6s": 0,
+    "cutJump6s": 2.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpCurtain": {
+   "name": "カーテンのひだ",
+   "en": "Curtain Folds",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "emotional",
+    "calm",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.02,
+    "alphaMax": 0.02,
+    "coverage": 0,
+    "visibleArea": 0.308,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 7.5,
+    "drawP95Ms": 8.9,
+    "withColorToAlphaP95Ms": 29.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.126,
+    "coverage6s": 0.292,
+    "cutJump6s": 1.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpRuler": {
+   "name": "定規の目盛り",
+   "en": "Ruler Scales",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "editorial",
+    "graphic",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.002,
+    "alphaMax": 0.002,
+    "coverage": 0.009,
+    "visibleArea": 0.012,
+    "centralMax": 0.004,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00759,
+    "fullResAlpha30": 0.00017,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 3.6,
+    "withColorToAlphaP95Ms": 23.7
+   },
+   "plainTransparent": {
+    "alphaMean": 0.002,
+    "coverage6s": 0.009,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpGreekText": {
+   "name": "ダミー組版",
+   "en": "Greeked Text",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "editorial",
+    "calm",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.01,
+    "alphaMax": 0.016,
+    "coverage": 0,
+    "visibleArea": 0.179,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.6,
+    "drawP95Ms": 3.6,
+    "withColorToAlphaP95Ms": 23.7
+   },
+   "plainTransparent": {
+    "alphaMean": 0.01,
+    "coverage6s": 0,
+    "cutJump6s": 3.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpSevenSeg": {
+   "name": "巨大7セグ",
+   "en": "Giant Segments",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "glitch",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.007,
+    "alphaMax": 0.008,
+    "coverage": 0,
+    "visibleArea": 0.092,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.2,
+    "drawP95Ms": 3.9,
+    "withColorToAlphaP95Ms": 26.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.008,
+    "coverage6s": 0,
+    "cutJump6s": 0,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpCropMarks": {
+   "name": "見当マーク",
+   "en": "Register Marks",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "editorial",
+    "graphic",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0.005,
+    "visibleArea": 0.01,
+    "centralMax": 0.004,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00521,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.1,
+    "drawP95Ms": 3.9,
+    "withColorToAlphaP95Ms": 24.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.003,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpScanner": {
+   "name": "スキャナーの光",
+   "en": "Scanner Beam",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "glitch",
+    "editorial",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.034,
+    "alphaMax": 0.04,
+    "coverage": 0.007,
+    "visibleArea": 0.878,
+    "centralMax": 0.038,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.3,
+    "drawP95Ms": 4.2,
+    "withColorToAlphaP95Ms": 24.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.033,
+    "coverage6s": 0.008,
+    "cutJump6s": 1.4,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpStepBlocks": {
+   "name": "階段ブロック",
+   "en": "Stair Blocks",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "pop",
+    "graphic",
+    "glitch"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.031,
+    "alphaMax": 0.031,
+    "coverage": 0,
+    "visibleArea": 0.597,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 3.8,
+    "withColorToAlphaP95Ms": 24.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.031,
+    "coverage6s": 0,
+    "cutJump6s": 0.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpRadar": {
+   "name": "レーダー",
+   "en": "Radar Sweep",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "glitch",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.006,
+    "alphaMax": 0.008,
+    "coverage": 0.002,
+    "visibleArea": 0.079,
+    "centralMax": 0.008,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.7,
+    "drawP95Ms": 5,
+    "withColorToAlphaP95Ms": 24.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.006,
+    "coverage6s": 0.004,
+    "cutJump6s": 2.7,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "xpLoadBars": {
+   "name": "進む横棒",
+   "en": "Progress Bars",
+   "set": "extra2",
+   "pack": "x2bg",
+   "tags": [
+    "glitch",
+    "pop",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.008,
+    "alphaMax": 0.009,
+    "coverage": 0.017,
+    "visibleArea": 0.086,
+    "centralMax": 0.028,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.5,
+    "drawP95Ms": 3,
+    "withColorToAlphaP95Ms": 22.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.008,
+    "coverage6s": 0.02,
+    "cutJump6s": 1.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hzFogBanks": {
+   "name": "流れる霧",
+   "en": "Drifting Fog",
+   "set": "horror",
+   "pack": "x2horrorA",
+   "tags": [
+    "horror",
+    "calm",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 5,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.051,
+    "alphaMax": 0.052,
+    "coverage": 0.137,
+    "visibleArea": 0.552,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 9.8,
+    "drawP95Ms": 14.4,
+    "withColorToAlphaP95Ms": 42.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.146,
+    "coverage6s": 0.583,
+    "cutJump6s": 6.6,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hzSwingLight": {
+   "name": "揺れる灯り",
+   "en": "Swinging Light",
+   "set": "horror",
+   "pack": "x2horrorA",
+   "tags": [
+    "horror",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 6,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.325,
+    "alphaMax": 0.326,
+    "coverage": 0.851,
+    "visibleArea": 0.995,
+    "centralMax": 0.651,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.9,
+    "drawP95Ms": 5.4,
+    "withColorToAlphaP95Ms": 29.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.439,
+    "coverage6s": 0.888,
+    "cutJump6s": 1.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hzFarWindows": {
+   "name": "消える窓明かり",
+   "en": "Windows Going Out",
+   "set": "horror",
+   "pack": "x2horrorA",
+   "tags": [
+    "horror",
+    "calm",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 4,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.048,
+    "alphaMax": 0.048,
+    "coverage": 0.102,
+    "visibleArea": 0.55,
+    "centralMax": 0.011,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5.8,
+    "drawP95Ms": 8.3,
+    "withColorToAlphaP95Ms": 29.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.279,
+    "coverage6s": 0.525,
+    "cutJump6s": 2.3,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hzHeadlights": {
+   "name": "通り過ぎる光",
+   "en": "Passing Headlights",
+   "set": "horror",
+   "pack": "x2horrorA",
+   "tags": [
+    "horror",
+    "calm",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 4,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.089,
+    "alphaMax": 0.1,
+    "coverage": 0.36,
+    "visibleArea": 0.751,
+    "centralMax": 0.129,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 5,
+    "drawP95Ms": 6.4,
+    "withColorToAlphaP95Ms": 28.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.119,
+    "coverage6s": 0.464,
+    "cutJump6s": 46.9,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hzHallLights": {
+   "name": "消えていく照明",
+   "en": "Lights Going Out",
+   "set": "horror",
+   "pack": "x2horrorA",
+   "tags": [
+    "horror",
+    "graphic",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 6,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.119,
+    "alphaMax": 0.12,
+    "coverage": 0.492,
+    "visibleArea": 0.792,
+    "centralMax": 0.163,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 7,
+    "drawP95Ms": 9.3,
+    "withColorToAlphaP95Ms": 30
+   },
+   "plainTransparent": {
+    "alphaMean": 0.178,
+    "coverage6s": 0.674,
+    "cutJump6s": 12.7,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "hzWires": {
+   "name": "たるんだ電線",
+   "en": "Sagging Wires",
+   "set": "horror",
+   "pack": "x2horrorA",
+   "tags": [
+    "horror",
+    "calm",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 4,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.047,
+    "alphaMax": 0.047,
+    "coverage": 0.097,
+    "visibleArea": 0.618,
+    "centralMax": 0.007,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 6.5,
+    "drawP95Ms": 8.1,
+    "withColorToAlphaP95Ms": 29.1
+   },
+   "plainTransparent": {
+    "alphaMean": 0.099,
+    "coverage6s": 0.329,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "kzKickStreaks": {
+   "name": "加速する筋",
+   "en": "Kick Streaks",
+   "set": "kinetic",
+   "pack": "x2kineticA",
+   "tags": [
+    "pop",
+    "graphic",
+    "glitch"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0,
+    "alphaMax": 0.001,
+    "coverage": 0,
+    "visibleArea": 0.007,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00281,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 2.8,
+    "drawP95Ms": 4.5,
+    "withColorToAlphaP95Ms": 26.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0,
+    "cutJump6s": 20.8,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "kzRollSquare": {
+   "name": "転がる四角",
+   "en": "Rolling Square",
+   "set": "kinetic",
+   "pack": "x2kineticA",
+   "tags": [
+    "graphic",
+    "pop",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.009,
+    "coverage": 0,
+    "visibleArea": 0.085,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00401,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 2.7,
+    "drawP95Ms": 4.2,
+    "withColorToAlphaP95Ms": 23.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.004,
+    "coverage6s": 0,
+    "cutJump6s": 2.5,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "kzBounceDiscs": {
+   "name": "弾む円",
+   "en": "Bouncing Discs",
+   "set": "kinetic",
+   "pack": "x2kineticA",
+   "tags": [
+    "pop",
+    "calm",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.01,
+    "alphaMax": 0.011,
+    "coverage": 0.001,
+    "visibleArea": 0.191,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.1,
+    "drawP95Ms": 4.1,
+    "withColorToAlphaP95Ms": 24.9
+   },
+   "plainTransparent": {
+    "alphaMean": 0.01,
+    "coverage6s": 0,
+    "cutJump6s": 2.7,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "kzRockHorizon": {
+   "name": "揺れる地平",
+   "en": "Rocking Horizon",
+   "set": "kinetic",
+   "pack": "x2kineticA",
+   "tags": [
+    "calm",
+    "emotional",
+    "graphic",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.015,
+    "alphaMax": 0.015,
+    "coverage": 0.002,
+    "visibleArea": 0.306,
+    "centralMax": 0.002,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 2.9,
+    "drawP95Ms": 3.5,
+    "withColorToAlphaP95Ms": 28
+   },
+   "plainTransparent": {
+    "alphaMean": 0.015,
+    "coverage6s": 0.002,
+    "cutJump6s": 1.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "kzBigGears": {
+   "name": "噛み合う歯車",
+   "en": "Meshing Gears",
+   "set": "kinetic",
+   "pack": "x2kineticA",
+   "tags": [
+    "graphic",
+    "editorial",
+    "pop",
+    "glitch"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.015,
+    "alphaMax": 0.015,
+    "coverage": 0.002,
+    "visibleArea": 0.359,
+    "centralMax": 0.006,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.6,
+    "drawP95Ms": 6.9,
+    "withColorToAlphaP95Ms": 47.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.015,
+    "coverage6s": 0.003,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "kzSqueezeLines": {
+   "name": "疎密の波",
+   "en": "Compression Wave",
+   "set": "kinetic",
+   "pack": "x2kineticA",
+   "tags": [
+    "calm",
+    "graphic",
+    "editorial",
+    "glitch"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.012,
+    "alphaMax": 0.019,
+    "coverage": 0.017,
+    "visibleArea": 0.138,
+    "centralMax": 0.046,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.1,
+    "drawP95Ms": 4.7,
+    "withColorToAlphaP95Ms": 37
+   },
+   "plainTransparent": {
+    "alphaMean": 0.011,
+    "coverage6s": 0.023,
+    "cutJump6s": 1.6,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "tzBgBaseGrid": {
+   "name": "基線グリッド",
+   "en": "Baseline Grid",
+   "set": "typo",
+   "pack": "x2typoA",
+   "tags": [
+    "editorial",
+    "calm",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.006,
+    "coverage": 0.003,
+    "visibleArea": 0.042,
+    "centralMax": 0.009,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.01468,
+    "fullResAlpha30": 0.00002,
+    "drawP50Ms": 3.2,
+    "drawP95Ms": 4.6,
+    "withColorToAlphaP95Ms": 34.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.003,
+    "coverage6s": 0.005,
+    "cutJump6s": 1.6,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "tzBgNumField": {
+   "name": "数字の野",
+   "en": "Numeral Field",
+   "set": "typo",
+   "pack": "x2typoA",
+   "tags": [
+    "editorial",
+    "graphic",
+    "glitch",
+    "calm"
+   ],
+   "verdict": "reject",
+   "reasons": [
+    "blank"
+   ],
+   "needs": null,
+   "quiet": null,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0,
+    "visibleArea": 0.001,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.8,
+    "drawP95Ms": 5.9,
+    "withColorToAlphaP95Ms": 32
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.002,
+    "cutJump6s": 6.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "tzBgColumns": {
+   "name": "段組ガイド",
+   "en": "Column Guides",
+   "set": "typo",
+   "pack": "x2typoA",
+   "tags": [
+    "editorial",
+    "calm",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.009,
+    "alphaMax": 0.011,
+    "coverage": 0,
+    "visibleArea": 0.074,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 3.4,
+    "drawP95Ms": 4.4,
+    "withColorToAlphaP95Ms": 26.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.011,
+    "coverage6s": 0,
+    "cutJump6s": 3.7,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "tzBgBigDigits": {
+   "name": "淡い大数字",
+   "en": "Pale Counter",
+   "set": "typo",
+   "pack": "x2typoA",
+   "tags": [
+    "editorial",
+    "graphic",
+    "calm",
+    "emotional"
+   ],
+   "verdict": "reject",
+   "reasons": [
+    "blank"
+   ],
+   "needs": null,
+   "quiet": null,
+   "backLayer": {
+    "alphaMean": 0.002,
+    "alphaMax": 0.002,
+    "coverage": 0,
+    "visibleArea": 0.036,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.4,
+    "drawP95Ms": 4.4,
+    "withColorToAlphaP95Ms": 30.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.002,
+    "coverage6s": 0,
+    "cutJump6s": 110.2,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "tzBgGlyphField": {
+   "name": "字の地紋",
+   "en": "Glyph Field",
+   "set": "typo",
+   "pack": "x2typoA",
+   "tags": [
+    "editorial",
+    "emotional",
+    "calm",
+    "graphic"
+   ],
+   "verdict": "reject",
+   "reasons": [
+    "draws-lyrics",
+    "blank"
+   ],
+   "needs": null,
+   "quiet": null,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0,
+    "visibleArea": 0.001,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.2,
+    "drawP95Ms": 6.9,
+    "withColorToAlphaP95Ms": 35.5
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0,
+    "cutJump6s": 15.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "tzBgRules": {
+   "name": "罫線の呼吸",
+   "en": "Breathing Rules",
+   "set": "typo",
+   "pack": "x2typoA",
+   "tags": [
+    "editorial",
+    "calm",
+    "emotional",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0,
+    "visibleArea": 0.01,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.00632,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.4,
+    "drawP95Ms": 4.5,
+    "withColorToAlphaP95Ms": 33.2
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.003,
+    "cutJump6s": 0.8,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "wzBgShippo": {
+   "name": "七宝つなぎ",
+   "en": "Circle Chain Field",
+   "set": "extra2",
+   "pack": "x2waA",
+   "tags": [
+    "calm",
+    "editorial",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 1,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.01,
+    "alphaMax": 0.011,
+    "coverage": 0,
+    "visibleArea": 0.147,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 8,
+    "drawP95Ms": 11.3,
+    "withColorToAlphaP95Ms": 34
+   },
+   "plainTransparent": {
+    "alphaMean": 0.011,
+    "coverage6s": 0,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "wzBgSayagata": {
+   "name": "紗綾形",
+   "en": "Key Fret Pattern",
+   "set": "extra2",
+   "pack": "x2waA",
+   "tags": [
+    "editorial",
+    "graphic",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.008,
+    "alphaMax": 0.008,
+    "coverage": 0,
+    "visibleArea": 0.131,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 6.3,
+    "drawP95Ms": 9.5,
+    "withColorToAlphaP95Ms": 39.6
+   },
+   "plainTransparent": {
+    "alphaMean": 0.008,
+    "coverage6s": 0,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "wzBgTatewaku": {
+   "name": "立涌",
+   "en": "Rising Steam Lines",
+   "set": "extra2",
+   "pack": "x2waA",
+   "tags": [
+    "calm",
+    "emotional",
+    "editorial"
+   ],
+   "verdict": "reject",
+   "reasons": [
+    "blank"
+   ],
+   "needs": null,
+   "quiet": null,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.003,
+    "coverage": 0,
+    "visibleArea": 0.042,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 4.6,
+    "drawP95Ms": 6.3,
+    "withColorToAlphaP95Ms": 27.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.003,
+    "coverage6s": 0,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "wzBgRyusui": {
+   "name": "流水紋",
+   "en": "Flowing Water Lines",
+   "set": "extra2",
+   "pack": "x2waA",
+   "tags": [
+    "calm",
+    "emotional",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.004,
+    "coverage": 0,
+    "visibleArea": 0.047,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0.0049,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 4.8,
+    "drawP95Ms": 6.3,
+    "withColorToAlphaP95Ms": 28.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.003,
+    "coverage6s": 0,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "wzBgYukiwa": {
+   "name": "雪輪散らし",
+   "en": "Scattered Snow Rings",
+   "set": "extra2",
+   "pack": "x2waA",
+   "tags": [
+    "calm",
+    "emotional",
+    "pop"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.005,
+    "alphaMax": 0.005,
+    "coverage": 0.002,
+    "visibleArea": 0.064,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.3,
+    "drawP95Ms": 6.1,
+    "withColorToAlphaP95Ms": 29.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.005,
+    "coverage6s": 0.002,
+    "cutJump6s": 1.1,
+    "flashesPerSec25Dark6s": 0
+   }
+  },
+  "wzBgYagasuri": {
+   "name": "矢絣",
+   "en": "Arrow Feather Field",
+   "set": "extra2",
+   "pack": "x2waA",
+   "tags": [
+    "graphic",
+    "pop",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.021,
+    "alphaMax": 0.021,
+    "coverage": 0,
+    "visibleArea": 0.461,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": null,
+    "fullResAlpha30": null,
+    "drawP50Ms": 4.2,
+    "drawP95Ms": 5.5,
+    "withColorToAlphaP95Ms": 26.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.021,
+    "coverage6s": 0,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   }
+  }
+ }
+}

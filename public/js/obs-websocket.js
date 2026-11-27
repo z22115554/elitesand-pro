@@ -3,6 +3,7 @@
  *
  * 面板直接連 OBS 內建的 WebSocket 伺服器（預設 ws://127.0.0.1:4455），做兩件事：
  *   1. 一鍵在目前場景建立「歌詞」「歌單」兩個瀏覽器來源，尺寸自動吃 OBS 畫布大小。
+ *      文字PV 開了「使用後景層」時另外建「歌詞後景」來源（名稱寫著放在角色下方），新建時放到場景最底層。
  *   2. 讀取推流狀態（是否開台、開台時間），供歌單章節時間戳參考。
  *
  * 刻意走瀏覽器端而非伺服器端：瀏覽器原生有 WebSocket 與 crypto.subtle（做 v5 的
@@ -252,9 +253,35 @@ const ObsWs = (() => {
   }
 
   /**
+   * 文字PV 後景來源：名稱依面板語言（跟拖放建立的同一套字樣）。已經有任一語言版本的就沿用那一個，
+   * 換了面板語言再按也不會多出第二個。新建或剛加進這個場景時移到場景最底層（obs-websocket v5：
+   * sceneItemIndex 0 是最下面）；已經在場景裡的不動，尊重使用者自己排好的位置。
+   * 最底層可能在不透明的背景圖下面而看不到，所以完成訊息會請使用者把它拉到背景圖之上、角色之下。
+   */
+  async function ensureBackSource(sceneName, back, width, height) {
+    let inputName = back.name;
+    try {
+      const list = await request('GetInputList', { inputKind: 'browser_source' });
+      const names = new Set((list.inputs || []).map((i) => i.inputName));
+      const existing = (back.allNames || []).find((n) => names.has(n));
+      if (existing) inputName = existing;
+    } catch (_) { /* 查不到清單就用目前語言的名稱 */ }
+    const result = await ensureBrowserSource(sceneName, inputName, back.url, width, height);
+    let bottom = false;
+    if (result === 'created' || result === 'added') {
+      try {
+        const item = await request('GetSceneItemId', { sceneName, sourceName: inputName });
+        await request('SetSceneItemIndex', { sceneName, sceneItemId: item.sceneItemId, sceneItemIndex: 0 });
+        bottom = true;
+      } catch (_) { /* 排序失敗不影響來源本身；訊息會照樣提醒要放在角色下面 */ }
+    }
+    return { result, name: inputName, bottom };
+  }
+
+  /**
    * 一鍵建立歌詞＋歌單瀏覽器來源到目前場景，尺寸吃 OBS 畫布大小。
-   * @param {{displayUrl:string, setlistUrl:string}} urls
-   * @returns {Promise<{scene:string, width:number, height:number, display:string, setlist:string}>}
+   * @param {{displayUrl:string, setlistUrl:string, back?:{url:string, name:string, allNames:string[]}}} urls
+   * @returns {Promise<{scene:string, width:number, height:number, display:string, setlist:string, back?:object}>}
    */
   async function createBrowserSources(urls) {
     const scene = await request('GetCurrentProgramScene');
@@ -264,7 +291,9 @@ const ObsWs = (() => {
     const height = video.baseHeight || 1080;
     const display = await ensureBrowserSource(sceneName, DISPLAY_SOURCE, urls.displayUrl, width, height);
     const setlist = await ensureBrowserSource(sceneName, SETLIST_SOURCE, urls.setlistUrl, width, height);
-    return { scene: sceneName, width, height, display, setlist };
+    const out = { scene: sceneName, width, height, display, setlist };
+    if (urls.back && urls.back.url && urls.back.name) out.back = await ensureBackSource(sceneName, urls.back, width, height);
+    return out;
   }
 
   // 查不到（OBS 忙到逾時、剛重連）不等於「沒在推流」：回傳 active:null 讓呼叫端維持現狀。
@@ -391,11 +420,25 @@ const ObsWs = (() => {
       displayUrl: (typeof AccessAuth !== 'undefined') ? AccessAuth.sourceUrl('/display') : window.location.origin + '/display',
       setlistUrl: (typeof AccessAuth !== 'undefined') ? AccessAuth.sourceUrl('/setlist') : window.location.origin + '/setlist',
     };
+    // 文字PV 開了「使用後景層」才一起建後景來源（名稱跟拖放建立的一樣，寫著放在角色下方）
+    const backField = document.getElementById('jizura-backlayer-field');
+    const backBox = document.getElementById('ls-jizura-back-layer');
+    if (backField && !backField.hidden && backBox && backBox.checked && window.ObsLauncherUrls) {
+      const allNames = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map((l) => window.I18n && window.I18n.catalogs?.[l]?.['system.obsLauncherBackSourceName']).filter(Boolean);
+      urls.back = { url: window.ObsLauncherUrls.backUrl(), name: window.ObsLauncherUrls.backSourceName(), allNames };
+    }
     createBtn.disabled = true;
     showMsg('建立中…');
     ObsWs.createBrowserSources(urls).then((r) => {
       const verb = (v) => (v === 'created' ? '已建立' : (v === 'added' ? '已加入這個場景' : '已更新'));
       showMsg(`場景「${r.scene}」（${r.width}×${r.height}）：\n歌詞來源${verb(r.display)}、歌單來源${verb(r.setlist)}。\n若沒看到，檢查該來源是否被其他來源蓋住。`);
+      if (r.back) {
+        // 另起一段，翻譯（i18n-auto）才對得上原本那段
+        const line = r.back.bottom
+          ? `歌詞後景來源「${r.back.name}」${verb(r.back.result)}，已放到場景最底層。請在 OBS 來源清單把它拉到角色來源的正下方（背景圖之上），歌詞來源留在角色上面。`
+          : `歌詞後景來源「${r.back.name}」${verb(r.back.result)}（位置沒有變）。請確認它在角色來源的下面、背景圖之上，歌詞來源在角色上面。`;
+        msgEl.append('\n', line);
+      }
       AppShared.showToast('OBS 來源已就緒', 'success');
     }).catch((err) => {
       showMsg(`${tr('建立失敗：')} ${err.message || tr('未知錯誤')}`);

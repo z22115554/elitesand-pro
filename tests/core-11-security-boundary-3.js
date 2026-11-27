@@ -1040,6 +1040,8 @@ test('OBS 啟動頁拖放（🔬）：面板可拖方塊、桌面殼只認固定
   ok(preload.includes("if (kind === 'lyrics' || kind === 'setlist') ipcRenderer.send('elitesand:obs-launcher-drag', kind);"), 'preload 只放行兩個固定 kind: ');
   const handler = shell.slice(shell.indexOf("ipcMain.on('elitesand:obs-launcher-drag'"));
   ok(handler.includes('if (event?.sender !== window.webContents) return;'), '主程序必須檢查 IPC 來源: ');
-  ok(handler.includes("kind === 'setlist' ? 'Elitesand-Pro-Setlist.html' : kind === 'lyrics' ? 'Elitesand-Pro-Lyrics.html' : null"), '路徑由主程序決定，renderer 不可指定: ');
+  ok(handler.includes("kind === 'setlist' ? 'Elitesand-Pro-Setlist.html' : kind === 'lyrics' ? 'Elitesand-Pro-Lyrics.html'"), '路徑由主程序決定，renderer 不可指定: ');
+  // 文字PV 後景（lyrics-back）：檔名從主程序的固定對照表依語言挑，其他值一律 null
+  ok(handler.includes("kind === 'lyrics-back' && Object.prototype.hasOwnProperty.call(OBS_BACK_LAUNCHER_FILES, locale) ? OBS_BACK_LAUNCHER_FILES[locale] : null"), '後景 kind 也只認固定語言: ');
   ok(handler.includes('event.sender.startDrag({ file: target'), '要用 startDrag 拖實體檔: ');
 });

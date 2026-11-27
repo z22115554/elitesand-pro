@@ -12,6 +12,10 @@
  *   - visible：停留中段是否有畫出東西（避免空白）
  *   - coverage／centralCoverage：同 layout 稽核（≤35%／兩側中央 ≤2%）
  *   - p95Ms：每幀 frame()＋1px getImageData 的 p95（門檻 25ms，跟 layout 稽核一致）
+ * --with-pack：引擎之後再載入聲嶼原創部件包（public/js/jizura-pack-elitesand.js）與搭配政策（lyric-template-jizura-original.js），
+ *   跟 /display 的載入順序相同，才量得到 es* 部件。
+ *   需要逐字時間的部件（esSungFill 等）會掛上合成的逐字時間（每字 0.25 秒、每 4 個字一個 1 秒長音），跟正式播放一樣經過
+ *   JizuraOriginal.attachTimelines；不掛重複計數印（四句同一句歌詞會讓每個 cut 都換成計數印，量不到受測部件）。
  * --new-since：只測「舊引擎沒有的部件」。結果只產生候選清單，不會自動改正式池；
  * 也不是 Windows／OBS 端到端 FPS 保證。
  */
@@ -44,6 +48,9 @@ const keysFilter = arg('--keys') ? arg('--keys').split(',').filter(Boolean) : nu
 const centerFree = args.includes('--center-free');
 const outFile = arg('--out');
 const since = arg('--new-since');
+const withPack = args.includes('--with-pack');
+// 斷詞模組在 /display 也比部件包早載入（第二批的主角詞）
+const PACK_FILES = ['lyric-phrases.js', 'jizura-pack-elitesand.js', 'lyric-template-jizura-original.js'].map((f) => path.join(__dirname, '..', 'public', 'js', f));
 
 // 舊引擎的部件清單（只在 Node 端讀名單，不在稽核頁面載入）
 function oldKeys(file) {
@@ -91,6 +98,15 @@ const PAGE_SCRIPT = (opts) => `
         for (const g of Object.keys(FIXED)) project.enabled[g] = Object.fromEntries(J.order(g).map(k => [k, g === group ? k === key : k === FIXED[g]]));
         let plan;
         try { plan = J.plan(project, null); } catch (e) { row.cases.push({ ...info, error: 'plan: ' + (e && e.message || e) }); continue; }
+        // 聲嶼原創部件：掛合成的逐字時間（每字 0.25 秒、每 4 個單位一個 1 秒長音）
+        if (window.JizuraOriginal && /^es[A-Z]/.test(key)) {
+          const unitsOf = (t) => (/[A-Za-z\\uac00-\\ud7af]/.test(t) && /\\s/.test(t) ? t.match(/\\S+\\s*/g) : [...t]);
+          const usable = [2, 6, 10, 14].map((s) => {
+            let at = 0; const words = unitsOf(fixture.text).map((w, i) => { const d = i % 4 === 3 ? 1000 : 250; const o = { text: w, start: at, duration: d }; at += d + 20; return o; });
+            return { time: s * 1000, text: fixture.text, words };
+          });
+          window.JizuraOriginal.attachTimelines(plan.cuts, usable);
+        }
         const uses = c => group === 'decor' ? (c.decor || []).some(d => d.id === key) : c[group] === key;
         const cuts = plan.cuts.filter(c => c.line >= 0 && uses(c));
         if (!cuts.length) { row.cases.push({ ...info, skipped: 'not planned' }); continue; }
@@ -141,7 +157,8 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 1920, height: 1080,
     webPreferences: { offscreen: true, contextIsolation: false, sandbox: false, backgroundThrottling: false } });
   const tmp = path.join(app.getPath('temp'), `jizura-parts-audit-${process.pid}.html`);
-  fs.writeFileSync(tmp, `<!doctype html><meta charset="utf-8"><body style="margin:0;background:transparent"><script src="file:///${ENGINE.replace(/\\/g, '/')}"></script></body>`, 'utf8');
+  const extra = withPack ? PACK_FILES.map((f) => `<script src="file:///${f.replace(/\\/g, '/')}"></script>`).join('') : '';
+  fs.writeFileSync(tmp, `<!doctype html><meta charset="utf-8"><body style="margin:0;background:transparent"><script src="file:///${ENGINE.replace(/\\/g, '/')}"></script>${extra}</body>`, 'utf8');
   await win.loadFile(tmp);
   let results;
   try {

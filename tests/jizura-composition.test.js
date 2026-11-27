@@ -159,7 +159,7 @@ test('extra ghost passes are reserved for expressive full-frame non-quiet sectio
   const lines = Array.from({ length: 12 }, (_, i) => ({ time: 1000 + i * 4000, text: '我們一起唱歌' + i }));
   const meta = { id: 'ghost-budget', sections: [{ start: 0, end: 25, label: 'verse' }, { start: 25, end: 60, label: 'chorus' }] };
   for (const placement of ['sides', 'full']) for (const mode of ['calm', 'normal', 'chaotic']) {
-    c.document.body.dataset = { jizuraPlacement: placement, lyricIntensity: mode };
+    c.document.body.dataset = { jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode };
     const p = buildPlan(lines, meta);
     for (const cut of p.cuts.filter(cut => cut.line >= 0 && cut.layout !== 'interlude')) {
       assert.equal(cut.__jzNoGhost, placement === 'sides' || mode !== 'chaotic' || cut.line < 6);

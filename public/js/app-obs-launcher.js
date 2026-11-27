@@ -9,7 +9,11 @@
  *   port 綁死在網址裡——跟現在複製網址的做法等價，只是少貼一次。
  *
  * 檔案路徑由 /api/obs-launcher 提供，只拿來顯示與複製；拖曳時 renderer 不指定路徑，
- * 主程序只認 lyrics / setlist 兩個 kind。
+ * 主程序只認 lyrics / setlist / lyrics-back 三個 kind。
+ *
+ * 文字PV 後景（lyrics-back，/display?layer=back）：OBS 建來源時的名稱就是提醒「放在角色下面」。
+ * - 拖檔：OBS 用檔名（含 .html）當來源名稱 → 伺服器依語言各產一個檔名就是提醒文字的檔案，主程序依面板語言挑。
+ * - 拖 URL：OBS 用網址的 layer-name 參數當來源名稱（沒有就用主機名稱 127.0.0.1），建好後會把這個參數從網址拿掉。
  */
 (function () {
   'use strict';
@@ -26,20 +30,55 @@
     if (typeof ErrorHandler !== 'undefined' && ErrorHandler.showToast) ErrorHandler.showToast(message, type || 'info');
   }
 
-  function targetUrl(kind) {
+  const BACK_LOCALES = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
+  function panelLocale() {
+    const current = window.I18n && typeof window.I18n.current === 'function' ? window.I18n.current() : 'zh-TW';
+    return BACK_LOCALES.includes(current) ? current : 'zh-TW';
+  }
+  // 拖 URL 時 OBS 用來命名來源的文字（跟檔名同一套，伺服器回的 backNames）
+  function backSourceName() {
+    const names = paths && paths.backNames;
+    return (names && (names[panelLocale()] || names['zh-TW'])) || t('system.obsLauncherBackSourceName');
+  }
+
+  function targetUrl(kind, { forDrag = false } = {}) {
     // 跟 app-style-sync.js 的 buildObsUrl 同一條規則：非 loopback 才需要 Source Token。
     const url = new URL(kind === 'setlist' ? '/setlist' : '/display', window.location.origin);
+    if (kind === 'lyrics-back') url.searchParams.set('layer', 'back');
     if (typeof AccessAuth !== 'undefined' && AccessAuth.sourceToken()) url.searchParams.set('source', AccessAuth.sourceToken());
+    if (kind === 'lyrics-back' && forDrag) url.searchParams.set('layer-name', backSourceName());
     return url.toString();
+  }
+  window.ObsLauncherUrls = { backUrl: () => targetUrl('lyrics-back'), backSourceName };
+
+  // 「OBS 來源網址」清單裡的歌詞後景網址（不在拖放區塊裡，區網裝置開面板也看得到）
+  const backUrlEl = document.getElementById('lyrics-back-url-general');
+  const backUrlCopy = document.getElementById('copy-lyrics-back-url-general');
+  function renderBackUrl() { if (backUrlEl) backUrlEl.textContent = targetUrl('lyrics-back'); }
+  if (backUrlCopy) backUrlCopy.addEventListener('click', () => copyText(targetUrl('lyrics-back'), t('common.copied')));
+
+  function copyText(text, message) {
+    navigator.clipboard.writeText(text).then(() => toast(message, 'success')).catch(() => {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      toast(message, 'success');
+    });
   }
 
   function render() {
+    renderBackUrl();
     root.hidden = !paths;
     if (!paths) return;
     const lyrics = document.getElementById('obs-launcher-path-lyrics');
     const setlist = document.getElementById('obs-launcher-path-setlist');
+    const back = document.getElementById('obs-launcher-path-lyrics-back');
     if (lyrics) lyrics.textContent = paths.files?.lyrics || '';
     if (setlist) setlist.textContent = paths.files?.setlist || '';
+    if (back) back.textContent = paths.backFiles?.[panelLocale()] || '';
     if (hint) {
       hint.textContent = t(canDragFile ? 'system.obsLauncherHintFile' : 'system.obsLauncherHintUrl');
       hint.dataset.i18n = canDragFile ? 'system.obsLauncherHintFile' : 'system.obsLauncherHintUrl';
@@ -61,11 +100,12 @@
       if (canDragFile) {
         // Electron：交給主程序做 OS 層級的檔案拖曳；這裡的 HTML5 drag 必須取消，否則兩個拖曳互搶。
         event.preventDefault();
-        shell.startObsLauncherDrag(kind);
+        if (kind === 'lyrics-back') shell.startObsLauncherDrag(kind, panelLocale());
+        else shell.startObsLauncherDrag(kind);
         setTimeout(() => chip.classList.remove('dragging'), 300);
         return;
       }
-      const url = targetUrl(kind);
+      const url = targetUrl(kind, { forDrag: true });
       try {
         event.dataTransfer.effectAllowed = 'copyLink';
         event.dataTransfer.setData('text/uri-list', url);
@@ -77,7 +117,8 @@
 
   root.querySelectorAll('[data-launcher-copy]').forEach((button) => {
     button.addEventListener('click', () => {
-      const file = paths?.files?.[button.dataset.launcherCopy];
+      const which = button.dataset.launcherCopy;
+      const file = which === 'lyrics-back' ? paths?.backFiles?.[panelLocale()] : paths?.files?.[which];
       if (!file) return;
       navigator.clipboard.writeText(file).then(() => toast(t('system.obsLauncherCopied'), 'success')).catch(() => {
         const textarea = document.createElement('textarea');

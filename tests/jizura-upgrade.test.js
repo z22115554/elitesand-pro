@@ -40,7 +40,7 @@ const hash = (v) => crypto.createHash('sha256').update(JSON.stringify(v)).digest
 function plans(env, parts) {
   const out = {};
   for (const placement of ['sides', 'full', 'right']) for (const mode of ['calm', 'normal', 'chaotic']) for (const secs of [0, 1]) {
-    env.c.document.body.dataset = { jizuraPlacement: placement, lyricIntensity: mode, ...(parts ? { jizuraParts: parts } : {}) };
+    env.c.document.body.dataset = { jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, ...(parts ? { jizuraParts: parts } : {}) };
     out[[placement, mode, secs].join('/')] = env.buildPlan(LINES, { id: 'upgrade-song', sections: secs ? SECTIONS : undefined });
   }
   return out;
@@ -142,7 +142,7 @@ test('missing parts are dropped with a traceable warning instead of silently fal
   assert(env.warnings.some((w) => w.includes('enter.definitelyNotAPart')));
   // 正式清單本身不能缺件
   const fresh = load();
-  fresh.c.document.body.dataset = { jizuraPlacement: 'full', lyricIntensity: 'chaotic', jizuraParts: 'extended' };
+  fresh.c.document.body.dataset = { jizuraPlacement: 'full', jizuraFlair: 'restrained', lyricIntensity: 'chaotic', jizuraParts: 'extended' };
   fresh.buildPlan(LINES, { id: 'x' });
   fresh.c.document.body.dataset = { jizuraPlacement: 'sides', lyricIntensity: 'calm' };
   fresh.buildPlan(LINES, { id: 'x' });
@@ -152,13 +152,13 @@ test('missing parts are dropped with a traceable warning instead of silently fal
 test('renderer survives unknown part ids and plans for both modes render every frame without throwing', () => {
   const env = load();
   for (const parts of ['base', 'extended']) for (const placement of ['sides', 'full']) {
-    env.c.document.body.dataset = { jizuraPlacement: placement, lyricIntensity: 'chaotic', jizuraParts: parts };
+    env.c.document.body.dataset = { jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: 'chaotic', jizuraParts: parts };
     const p = env.buildPlan(LINES.slice(0, 12), { id: 'render', sections: SECTIONS });
     const ctx = env.c.document.createElement('canvas').getContext('2d');
     const r = new env.J.Renderer();
     for (let t = 0; t < 46; t += 0.37) r.frame(ctx, p, t, { scale: 0.25, transparent: true, noHud: true, noTrans: true, noGhost: true });
   }
-  env.c.document.body.dataset = { jizuraPlacement: 'full', lyricIntensity: 'normal' };
+  env.c.document.body.dataset = { jizuraPlacement: 'full', jizuraFlair: 'restrained', lyricIntensity: 'normal' };
   const p = env.buildPlan(LINES.slice(0, 3), { id: 'bogus' });
   for (const c of p.cuts) { c.layout = 'noSuchLayout'; c.enter = 'noSuchEnter'; c.cam = 'noSuchCam'; c.decor = [{ id: 'noSuchDecor' }]; }
   const r = new env.J.Renderer();
@@ -215,7 +215,7 @@ test('optional parts: every opted-in part is in the recorded local audit and nev
 function optinPlans(env, flags) {
   const out = {};
   for (const placement of ['sides', 'full']) for (const mode of ['calm', 'normal', 'chaotic']) {
-    env.c.document.body.dataset = { jizuraPlacement: placement, lyricIntensity: mode, jizuraParts: 'extended', ...flags };
+    env.c.document.body.dataset = { jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraParts: 'extended', ...flags };
     out[placement + '/' + mode] = env.buildPlan(LINES, { id: 'optin-song', sections: SECTIONS });
   }
   return out;
@@ -281,7 +281,7 @@ test('optional parts switches are validated, persisted, default off and labelled
     assert(fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-defaults.js'), 'utf8').includes(`${k}: false`), 'panel default ' + k);
     assert.equal(require('../server/state/app-state.js').createAppState({ emit() {} }).playState.lyricSettings.lyricTemplateSettings.jizura[k], false, 'server default ' + k);
   }
-  assert(fs.readFileSync(path.join(ROOT, 'server/routes/handlers/lyrics.js'), 'utf8').includes("for (const key of ['jizuraHeavy', 'jizuraLarge', 'jizuraHorror', 'jizuraHorrorPalette'])"));
+  assert(fs.readFileSync(path.join(ROOT, 'server/routes/handlers/lyrics.js'), 'utf8').includes("for (const key of ['jizuraHeavy', 'jizuraLarge', 'jizuraHorror', 'jizuraHorrorPalette', 'jizuraBackLayer'])"));
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   for (const id of ['ls-jizura-heavy', 'ls-jizura-large', 'ls-jizura-horror']) assert(html.includes(`id="${id}"`), id);
   assert(/id="jizura-optin-field"[\s\S]{0,200}data-new-feature="jizura-optin"/.test(html), 'NEW badge');

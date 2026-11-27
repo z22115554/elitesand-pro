@@ -129,12 +129,20 @@ function sanitizeLyricTemplateSettings(value) {
       if (id === 'jizura' && out[id].jizuraHorrorLevel && !['accent', 'dense'].includes(out[id].jizuraHorrorLevel)) {
         delete out[id].jizuraHorrorLevel;
       }
-      if (id === 'jizura' && out[id].jizuraInterlude && !['auto', 'rings', 'off'].includes(out[id].jizuraInterlude)) {
+      if (id === 'jizura' && out[id].jizuraInterlude && !['auto', 'rings', 'off', 'beats'].includes(out[id].jizuraInterlude)) {
         delete out[id].jizuraInterlude;
       }
+      if (id === 'jizura' && out[id].jizuraOriginal !== undefined && typeof out[id].jizuraOriginal !== 'boolean') delete out[id].jizuraOriginal;
+      if (id === 'jizura' && out[id].jizuraFlashy !== undefined && typeof out[id].jizuraFlashy !== 'boolean') delete out[id].jizuraFlashy;
+      if (id === 'jizura' && out[id].jizuraFlair !== undefined && !['auto', 'restrained', 'ornate', 'full'].includes(out[id].jizuraFlair)) delete out[id].jizuraFlair;
       if (id === 'jizura') {
-        for (const key of ['jizuraHeavy', 'jizuraLarge', 'jizuraHorror', 'jizuraHorrorPalette']) {
+        for (const key of ['jizuraHeavy', 'jizuraLarge', 'jizuraHorror', 'jizuraHorrorPalette', 'jizuraBackLayer']) {
           if (out[id][key] !== undefined && typeof out[id][key] !== 'boolean') delete out[id][key];
+        }
+        // 後景濃淡（整層不透明度 %）：20–100 的整數
+        if (out[id].jizuraBackOpacity !== undefined
+          && (!Number.isInteger(out[id].jizuraBackOpacity) || out[id].jizuraBackOpacity < 20 || out[id].jizuraBackOpacity > 100)) {
+          delete out[id].jizuraBackOpacity;
         }
       }
       if (id === 'columnflow' && out[id].columnflowMaxLines !== undefined) {

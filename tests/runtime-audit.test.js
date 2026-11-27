@@ -3,6 +3,7 @@ require('./audit-storage.test');
 require('./spout-output-lifecycle.test');
 require('./jizura-word-wrap.test');
 require('./jizura-horror-mode.test');
+require('./jizura-back-layer.test');
 require('./shell-health-identity.test');
 require('./library-restore-memory.test');
 require('./webgpu-audio-budget.test');
@@ -12,6 +13,7 @@ require('./display-clock-skew.test');
 require('./track-scoped-controls.test');
 require('./spout-controller-lifecycle.test');
 require('./twitch-eventsub-handoff.test');
+require('./jizura-original-parts.test');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

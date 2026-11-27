@@ -110,7 +110,8 @@
     if (dom.obsUrl) dom.obsUrl.textContent = url;
     if (dom.settingsPreviewObsUrl) dom.settingsPreviewObsUrl.textContent = url;
     const previewUrl = buildObsUrl({ preview: true, relative: true });
-    document.querySelectorAll('iframe.obs-preview').forEach((frame) => {
+    // 文字PV 後景預覽（.obs-preview-back）有自己的網址，由 jizura-back-preview.js 管
+    document.querySelectorAll('iframe.obs-preview:not(.obs-preview-back)').forEach((frame) => {
       frame.dataset.previewSrc = previewUrl;
       if (frame.hasAttribute('src') && frame.getAttribute('src') !== previewUrl) frame.setAttribute('src', previewUrl);
     });

@@ -21,13 +21,68 @@
   // It only receives a separate read-only socket identity; no rendering or
   // lyric-state logic is duplicated for the native output path.
   const isSpoutOutput = displayQuery.get('output') === 'spout';
-  SocketClient.init(isPreviewClient ? 'display-preview' : (isSpoutOutput ? 'display-spout' : 'display'));
+  // 文字PV 後景層：/display?layer=back 是放在主播角色「下面」的另一個 OBS 來源，只畫背景圖形與後景裝飾。
+  // 正式來源註冊成 display-back（不算進 OBS 歌詞來源數，另外回報「後景在畫了」）；面板預覽仍是 display-preview。
+  const isBackLayer = displayQuery.get('layer') === 'back' && !isSpoutOutput;
+  const layerState = createDisplayLayer(isBackLayer ? 'back' : 'front');
+  SocketClient.init(isPreviewClient ? 'display-preview' : (isSpoutOutput ? 'display-spout' : (isBackLayer ? 'display-back' : 'display')));
+
+  // 前景／後景的共用狀態（文字PV 轉接層讀 window.ElitesandDisplayLayer）：
+  //   role       這一頁是 front 還是 back
+  //   backReady  前景頁用：有沒有後景頁正在畫（正式來源看伺服器的 back-layer:status，面板預覽看父視窗）
+  //   reportReady(bool)  後景頁用：文字PV 掛好／卸下時回報
+  function createDisplayLayer(role) {
+    const subs = new Set();
+    const state = {
+      role,
+      backReady: false,
+      subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+      setBackReady(ready) {
+        const next = !!ready;
+        if (next === state.backReady) return;
+        state.backReady = next;
+        subs.forEach((fn) => { try { fn(next); } catch (e) { console.warn('[Display] 後景狀態通知失敗:', e && e.message); } });
+      },
+      reportReady(ready) {
+        if (role !== 'back') return;
+        state.selfReady = !!ready;
+        if (isPreviewClient) {
+          if (window.parent !== window) window.parent.postMessage({ type: 'lyrics-preview:back-ready', ready: !!ready }, window.location.origin);
+        } else if (SocketClient.connected()) {
+          SocketClient.send('back-layer:ready', { ready: !!ready });
+        }
+      },
+      selfReady: false,
+    };
+    window.ElitesandDisplayLayer = state;
+    return state;
+  }
+
+  if (isBackLayer) {
+    document.body.classList.add('display-layer-back');
+    // 後景頁只跑文字PV：其他模板一律換成什麼都不畫的空模板，整頁保持全透明（也不白跑 DOM 動畫）。
+    if (typeof LyricTemplates !== 'undefined') LyricTemplates.register({ id: '__back-blank', label: '' });
+    const setTemplate = KaraokeEngine.setTemplate;
+    KaraokeEngine.setTemplate = (id) => setTemplate(id === 'jizura' ? 'jizura' : '__back-blank');
+    // 重新連上伺服器（伺服器重啟、OBS 來源重整）時重報一次
+    SocketClient.on('connection-change', (connected) => {
+      if (connected && !isPreviewClient && layerState.selfReady) SocketClient.send('back-layer:ready', { ready: true });
+    });
+  } else if (!isPreviewClient) {
+    SocketClient.on('back-layer:status', (status) => layerState.setBackReady(!!(status && status.ready > 0)));
+  } else {
+    // 面板預覽：後景預覽 iframe 疊在這個 iframe 下面時，父視窗轉告它畫好了沒有
+    window.addEventListener('message', (e) => {
+      if (window.parent === window || e.source !== window.parent || e.origin !== window.location.origin) return;
+      if (e.data && e.data.type === 'lyrics-preview:back-layer') layerState.setBackReady(!!e.data.ready);
+    });
+  }
 
   // /display 由 server 注入整組本機 JS/CSS 的內容指紋。正式 OBS 來源回報它，讓面板可以
   // 直接告知「已連線但仍跑舊快取」；預覽 iframe 不納入正式 OBS 狀態，刻意不回報。
   const displayRuntimeBuild = document.documentElement.dataset.elitesandDisplayBuild || '';
   SocketClient.on('connection-change', (connected) => {
-    if (connected && !isPreviewClient && displayRuntimeBuild) {
+    if (connected && !isPreviewClient && !isBackLayer && displayRuntimeBuild) {
       SocketClient.send('client:build', { displayBuild: displayRuntimeBuild });
     }
   });

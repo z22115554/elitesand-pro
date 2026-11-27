@@ -347,7 +347,7 @@ const practiceGuideService = createPracticeGuideService({ getLyrics: (trackId) =
 app.use('/api/practice', createPracticeRouter({ service: practiceGuideService }));
 
 const apiRoutes = require('./routes/api');
-app.use(['/audio', '/background', '/typewriter-sticker', '/alert-show/custom', '/api/cover'],
+app.use(['/audio', '/beatmap', '/background', '/typewriter-sticker', '/alert-show/custom', '/api/cover'],
   require('./middleware/require-media-access').requireMediaAccess);
 app.use('/api', apiRoutes);
 
@@ -450,6 +450,27 @@ app.get('/audio/:filename', (req, res) => {
       if (!res.headersSent) res.status(404).json({ error: '音訊檔案不存在' });
     }
   });
+});
+
+// ─── 文字PV 華麗度：歌曲的節拍與音量（server/services/beat-analysis.js）───
+// 歌詞頁（OBS 來源與面板預覽）用；跟 /audio 同一套存取規則（本機或帶來源權杖，見上面的 requireMediaAccess）。
+// 第一次會跑 ffmpeg 解碼並寫快取（約一兩秒），之後直接讀快取。前景頁與後景頁拿到同一份結果。
+app.get('/beatmap/:id', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const entry = require('./services/library-store').getEntry(String(req.params.id || ''));
+  if (!entry || !entry.filename) return res.status(404).json({ ok: false, error: 'NO_AUDIO' });
+  try {
+    const data = await require('./services/beat-analysis').getBeatmap(path.join(downloadsDir, path.basename(entry.filename)), {
+      cacheDir: path.join(dataDir, 'beatmaps'),
+      runQueued: (job) => require('./services/audio-processor').runFfmpegQueued(job),
+      log,
+    });
+    if (!data) return res.status(422).json({ ok: false, error: 'BEATMAP_FAILED' });
+    res.json({ ok: true, bpm: data.bpm, beats: data.beats, energyRate: data.energyRate, energy: data.energy });
+  } catch (err) {
+    log.warn(`節拍讀取失敗 track=${req.params.id}: ${err.message}`);
+    res.status(500).json({ ok: false, error: 'BEATMAP_FAILED' });
+  }
 });
 
 // ─── OBS 顯示端自訂背景圖（唯讀，不掛 PIN：<img>/CSS background 帶不了自訂 header，

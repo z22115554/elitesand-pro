@@ -1,0 +1,176 @@
+/* 歌詞模板選擇器：預覽是主角（public/js/template-picker-previews.js 加上 .tpl-* 結構）
+ * 獨立成一支檔案，不改 panel.css 既有的卡片規則；這裡的選擇器都帶 .tpl-picker／.tpl-card，
+ * 只有載到預覽模組時才生效。 */
+
+#template-buttons.tpl-picker,
+.oslim-panel #template-buttons.tpl-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 172px), 1fr));
+  gap: 10px;
+}
+
+#template-buttons .lyric-template-card.tpl-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r-md, 6px);
+  text-align: left;
+}
+#template-buttons .lyric-template-card.tpl-card[hidden],
+#template-buttons .lyric-template-card.tpl-card.oslim-folded { display: none; }
+#template-buttons .lyric-template-card.tpl-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 預覽框：固定 16:9，一律深色（內容本來就是直播畫面），淺色主題也一樣 */
+.oslim-panel #template-buttons .lyric-template-card.tpl-card > span.tpl-media,
+#template-buttons .tpl-card > .tpl-media {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #10111a;
+  border-bottom: 1px solid var(--border);
+}
+.tpl-media .tpl-poster,
+.tpl-media .tpl-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.tpl-media .tpl-video { opacity: 0; transition: opacity .18s ease; }
+.tpl-card--playing .tpl-media .tpl-video { opacity: 1; }
+/* 各模板的舊縮圖有自己的 display 規則（#template-buttons [data-template=…] 等級），這裡要壓過去 */
+#template-buttons .tpl-card:not(.tpl-card--no-preview) .tpl-media > .style-thumb-preview { display: none !important; }
+#template-buttons .tpl-card--no-preview .tpl-media .tpl-poster { display: none; }
+#template-buttons .tpl-card--no-preview .tpl-media > .style-thumb-preview {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+/* 選中：右上角打勾 */
+.tpl-media .tpl-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .45);
+  opacity: 0;
+  transform: scale(.6);
+  transition: opacity .12s, transform .12s;
+}
+.tpl-media .tpl-check::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 4px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--accent-contrast, #1a1406);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.tpl-card[aria-checked="true"] .tpl-media .tpl-check { opacity: 1; transform: scale(1); }
+
+/* 文字區：名稱、一句話特色、支援項目 */
+.oslim-panel #template-buttons .lyric-template-card.tpl-card > span.tpl-body,
+#template-buttons .tpl-card > .tpl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 0;
+  padding: 8px 10px 10px;
+  min-width: 0;
+}
+#template-buttons .tpl-card .tpl-body strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text);
+}
+.oslim-panel #template-buttons .tpl-card .tpl-body .tpl-desc,
+#template-buttons .tpl-card .tpl-body .tpl-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.oslim-panel #template-buttons .tpl-card .tpl-body .tpl-chips,
+#template-buttons .tpl-card .tpl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.oslim-panel #template-buttons .tpl-card .tpl-chips .tpl-chip,
+#template-buttons .tpl-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+#template-buttons .tpl-chip--phonetic { border-color: var(--accent); color: var(--accent-ink, var(--accent)); background: var(--accent-soft); }
+#template-buttons .tpl-chip--original { border-style: dashed; color: var(--text-faint); }
+#template-buttons .tpl-chip--experimental { border-color: color-mix(in srgb, #e5484d 55%, var(--border-strong)); color: color-mix(in srgb, #e5484d 70%, var(--text)); }
+
+#template-buttons .tpl-card .new-badge { align-self: flex-start; }
+
+/* 「關於這個模板」：長說明與可調項目 */
+.tpl-about {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm, 4px);
+  background: var(--bg-raised);
+}
+.tpl-about[hidden] { display: none; }
+.tpl-about-summary {
+  cursor: pointer;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-dim);
+  list-style: none;
+}
+.tpl-about-summary::-webkit-details-marker { display: none; }
+.tpl-about-summary::before { content: '▸'; display: inline-block; width: 1em; transition: transform .12s; }
+.tpl-about[open] .tpl-about-summary::before { transform: rotate(90deg); }
+.tpl-about-body { padding: 0 10px 10px; }
+.oslim-panel .tpl-about-body p,
+.tpl-about-body p { display: block; margin: 0 0 6px; color: var(--text-dim); font-size: 12px; line-height: 1.55; }
+.oslim-panel .tpl-about-body .tpl-about-scope,
+.tpl-about-body .tpl-about-scope { margin: 0; color: var(--text-faint); font-size: 11.5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tpl-media .tpl-video { display: none; }
+  .tpl-media .tpl-check { transition: none; }
+}
+
+/* NEW 標記緊貼「選一個樣子」標題，不被推到最右邊 */
+.oslim-section-head > [data-new-feature="template-previews"] + .new-badge { margin-left: 8px; margin-right: auto; }

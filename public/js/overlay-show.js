@@ -12,6 +12,8 @@
   'use strict';
 
   if (typeof document === 'undefined' || typeof SocketClient === 'undefined') return;
+  // 文字PV 後景頁（/display?layer=back）只畫歌詞後面的背景，互動演出只在歌詞來源上演一次
+  if (new URLSearchParams(location.search).get('layer') === 'back') return;
 
   const t = (key, vars) => (window.I18n ? window.I18n.t(key, vars) : key);
   const output = document.documentElement.dataset.audienceOutput === 'standalone' ? 'standalone' : 'lyrics';

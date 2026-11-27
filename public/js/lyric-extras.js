@@ -66,7 +66,8 @@
   const JIZURA_MOTIONS = ['smooth', 'koma'];
   const JIZURA_PARTS = ['base', 'extended'];
   const JIZURA_HORROR_LEVELS = ['accent', 'dense'];
-  const JIZURA_INTERLUDES = ['auto', 'rings', 'off'];
+  const JIZURA_INTERLUDES = ['auto', 'rings', 'off', 'beats'];
+  const JIZURA_FLAIRS = ['auto', 'restrained', 'ornate', 'full'];
   const PARTICLE_ENTRANCES = ['auto', 'quaddrift'];
   const PAPERSTRIP_ORIENTS = ['horizontal', 'vertical'];
   // 排向切換時一併帶入的色彩預設：橫式＝白條黑字（原預設）、直式＝黑條白字
@@ -95,6 +96,12 @@
     const parsed = Math.round(Number(value));
     if (!Number.isFinite(parsed)) return DEFAULT_SETTINGS.columnflowMaxLines;
     return Math.max(COLUMNFLOW_MIN_LINES, Math.min(COLUMNFLOW_MAX_LINES, parsed));
+  }
+
+  // 文字PV 後景濃淡：20–100 的整數（%），其他一律 100
+  function normalizeJizuraBackOpacity(value) {
+    const parsed = Math.round(Number(value));
+    return Number.isFinite(parsed) ? Math.max(20, Math.min(100, parsed)) : 100;
   }
 
   function normalizeColumnflowSafeMargin(value) {
@@ -147,6 +154,11 @@
           if (id === 'jizura' && !JIZURA_HORROR_LEVELS.includes(out[id].jizuraHorrorLevel)) out[id].jizuraHorrorLevel = 'accent';
           if (id === 'jizura') out[id].jizuraHorrorPalette = out[id].jizuraHorrorPalette !== false; // 預設開
           if (id === 'jizura' && !JIZURA_INTERLUDES.includes(out[id].jizuraInterlude)) out[id].jizuraInterlude = 'auto';
+          if (id === 'jizura') out[id].jizuraBackLayer = out[id].jizuraBackLayer === true;
+          if (id === 'jizura') out[id].jizuraBackOpacity = normalizeJizuraBackOpacity(out[id].jizuraBackOpacity);
+          if (id === 'jizura') out[id].jizuraOriginal = out[id].jizuraOriginal === true; // 聲嶼原創部件，預設關
+          if (id === 'jizura' && !JIZURA_FLAIRS.includes(out[id].jizuraFlair)) out[id].jizuraFlair = 'auto'; // 華麗度，沒選過＝依版位
+          if (id === 'jizura') out[id].jizuraFlashy = out[id].jizuraFlashy === true; // 閃爍類效果，預設關
         }
       });
     }
@@ -325,6 +337,10 @@
     { id: 'ls-jizura-large', key: 'jizuraLarge' },
     { id: 'ls-jizura-horror', key: 'jizuraHorror' },
     { id: 'ls-jizura-horror-palette', key: 'jizuraHorrorPalette' },
+    { id: 'ls-jizura-back-layer', key: 'jizuraBackLayer' },
+    { id: 'ls-jizura-back-opacity', key: 'jizuraBackOpacity', valId: 'ls-jizura-back-opacity-val', fmt: v => Math.round(Number(v)) + '%' },
+    { id: 'ls-jizura-original', key: 'jizuraOriginal' },
+    { id: 'ls-jizura-flashy', key: 'jizuraFlashy' },
     { id: 'ls-lightboard-idle', key: 'lightboardIdleMarquee' },
     { id: 'ls-lightboard-slide', key: 'lightboardSlideIn' },
     { id: 'ls-spellbook-position', key: 'spellbookPosition' },
@@ -853,6 +869,41 @@
     'romaji-xieyin-card', 'classic-only-display-mode',
   ];
 
+  // 文字PV 華麗度：沒選過（auto）時依版位顯示目前生效的那一級；華麗以上把「當下限」的細項開關顯示成已開、不能關
+  // （轉接層把它們當下限，見 lyric-template-jizura.js 的華麗度段），回到內斂就照使用者自己的設定。
+  function effectiveJizuraFlair() {
+    const v = settings.jizuraFlair;
+    if (v === 'restrained' || v === 'ornate' || v === 'full') return v;
+    return settings.jizuraPlacement === 'full' ? 'ornate' : 'restrained';
+  }
+  function syncJizuraFlair() {
+    const field = document.getElementById('jizura-flair-field');
+    if (field) field.hidden = settings.template !== 'jizura';
+    const flashyField = document.getElementById('jizura-flashy-field');
+    if (flashyField) flashyField.hidden = settings.template !== 'jizura';
+    if (settings.template !== 'jizura') return;
+    const eff = effectiveJizuraFlair();
+    const auto = !['restrained', 'ornate', 'full'].includes(settings.jizuraFlair);
+    document.querySelectorAll('#jizura-flair-buttons .style-thumb').forEach((b) => b.classList.toggle('active', b.dataset.jizuraFlair === eff));
+    const autoNote = document.getElementById('jizura-flair-auto');
+    if (autoNote) autoNote.hidden = !auto;
+    const forced = { jizuraLarge: eff !== 'restrained', jizuraOriginal: eff !== 'restrained', jizuraHeavy: eff === 'full' };
+    for (const [key, on] of Object.entries(forced)) {
+      const input = document.querySelector(`[data-ls-control="${key}"]`);
+      if (!input) continue;
+      input.checked = on || !!settings[key];
+      input.disabled = on;
+      const row = input.closest('.switch-row');
+      if (row) row.classList.toggle('jizura-flair-forced', on);
+    }
+    document.querySelectorAll('#jizura-parts-buttons .style-thumb').forEach((b) => {
+      b.disabled = eff !== 'restrained';
+      if (eff !== 'restrained') b.classList.toggle('active', b.dataset.jizuraParts === 'extended');
+    });
+    const note = document.getElementById('jizura-flair-forced-note');
+    if (note) note.hidden = eff === 'restrained';
+  }
+
   function syncTemplateButtons() {
     const ui = getTemplateUI(settings.template);
     document.querySelectorAll('#template-buttons [data-template]').forEach((b) => {
@@ -1023,6 +1074,13 @@
     });
     const jizuraInterludeField = document.getElementById('jizura-interlude-field');
     if (jizuraInterludeField) jizuraInterludeField.hidden = settings.template !== 'jizura';
+    const jizuraBackLayerField = document.getElementById('jizura-backlayer-field');
+    if (jizuraBackLayerField) jizuraBackLayerField.hidden = settings.template !== 'jizura';
+    // 面板預覽：開了後景層就把後景預覽疊在歌詞預覽下面（jizura-back-preview.js 管載入與轉告）
+    if (window.JizuraBackPreview) window.JizuraBackPreview.setEnabled(settings.template === 'jizura' && settings.jizuraBackLayer === true);
+    const jizuraOriginalField = document.getElementById('jizura-original-field');
+    if (jizuraOriginalField) jizuraOriginalField.hidden = settings.template !== 'jizura';
+    syncJizuraFlair();
     document.querySelectorAll('#jizura-interlude-buttons .style-thumb').forEach((b) => {
       b.classList.toggle('active', b.dataset.jizuraInterlude === (settings.jizuraInterlude || 'auto'));
     });
@@ -1254,6 +1312,15 @@
         if (settings.template !== 'jizura' || !JIZURA_HORROR_LEVELS.includes(level)) return;
         settings.jizuraHorrorLevel = level;
         syncTemplateButtons();
+        pushSettings();
+      });
+    });
+    document.querySelectorAll('#jizura-flair-buttons .style-thumb').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const flair = btn.dataset.jizuraFlair;
+        if (settings.template !== 'jizura' || !JIZURA_FLAIRS.includes(flair)) return;
+        settings.jizuraFlair = flair;
+        refreshControls();
         pushSettings();
       });
     });

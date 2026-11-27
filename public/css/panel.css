@@ -2367,6 +2367,18 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .jizura-horror-sub:has([data-jizura-horror-level="dense"].active) .jizura-horror-palette-row { display: flex; }
 #jizura-optin-field:has([data-jizura-horror-level="dense"].active) .switch-row:has(#ls-jizura-horror:checked) + .jizura-horror-warning { display: none; }
 #jizura-optin-field:has(#ls-jizura-horror:checked):has([data-jizura-horror-level="dense"].active) .jizura-horror-warning-dense { display: block; }
+/* 文字PV 後景層：開了才顯示連線狀態、擺放說明與濃淡；狀態列依後景來源有沒有連上換色 */
+.jizura-backlayer-sub { display: none; margin-top: 8px; }
+#jizura-backlayer-field:has(#ls-jizura-back-layer:checked) .jizura-backlayer-sub { display: block; }
+.jizura-backlayer-status { margin: 0 0 6px; padding: 6px 10px; border-left: 3px solid var(--warn); border-radius: var(--r-sm, 4px); background: color-mix(in srgb, var(--warn) 10%, transparent); font-size: 12px; line-height: 1.55; color: var(--text); }
+.jizura-backlayer-status[data-state="ready"] { border-left-color: var(--ok, #3fb950); background: color-mix(in srgb, var(--ok, #3fb950) 12%, transparent); }
+/* 擺放順序（後景在角色下面、歌詞在角色上面）是必要資訊：瘦身面板也照常顯示，不收成滑鼠提示 */
+.jizura-backlayer-order, .obs-launcher-back-hint { margin: 0 0 6px; font-size: 12px; line-height: 1.55; color: var(--text-dim, var(--text)); }
+.obs-launcher-status { margin: 4px 0 0; font-size: 12px; color: var(--text-dim, inherit); }
+.obs-launcher-status[data-state="ready"] { color: var(--ok, #3fb950); }
+/* 面板預覽：後景預覽 iframe 疊在歌詞預覽下面（同一個縮放），不吃滑鼠事件 */
+.obs-preview-wrap:has(.obs-preview-back) { isolation: isolate; }
+.obs-preview-wrap .obs-preview.obs-preview-back { z-index: -1; pointer-events: none; }
 .oslim-panel #lyric-pos-grid-wrap .pos-head { display: none; }
 .oslim-font-extra { display: flex; flex-direction: column; gap: 12px; }
 .oslim-font-extra[hidden] { display: none; }
@@ -2608,3 +2620,9 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 /* 頂欄 OBS 的文字狀態（未連線／1/2／已連線） */
 .lslim-obs-state { margin-left: 5px; font-size: 11px; font-weight: 500; color: var(--text-faint); }
 .lslim-obs:has(.lslim-obs-dot[data-state="ok"]) .lslim-obs-state { color: var(--text-dim); }
+/* 文字PV 華麗度：華麗以上當下限的細項開關（已開、不能關） */
+.switch-row.jizura-flair-forced { opacity: 0.6; }
+#jizura-parts-buttons .style-thumb:disabled { cursor: not-allowed; opacity: 0.6; }
+/* 文字PV 閃爍類效果：打開時常駐警告（同恐怖風） */
+.jizura-flashy-warning { display: none; margin: 4px 0 0; padding: 8px 10px; border-left: 3px solid var(--warn); border-radius: var(--r-sm, 4px); background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 12px; line-height: 1.55; color: var(--text); }
+.switch-row:has(#ls-jizura-flashy:checked) + .jizura-flashy-warning { display: block; }

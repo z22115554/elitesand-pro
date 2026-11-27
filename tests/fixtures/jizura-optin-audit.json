@@ -6486,5 +6486,323 @@
    ]
   }
  ],
- "excluded": []
+ "excluded": [],
+ "original": {
+  "measuredAt": "2026-11-26T11:52:31.803Z",
+  "machine": "雲端沙盒 Linux，Electron 離屏 1920x1080 透明，Chromium 軟體繪製（無 GPU）",
+  "perf": "未在實機量測：sandboxP95 只當同機相對參考（同一次量測的正式池部件見 reference），不能跟上面 Windows 實機的 p95 比較；上實機前請用 tools/audit-jizura-parts.js／audit-jizura-layouts.js --with-pack 重測",
+  "tool": "tools/audit-jizura-parts.js --with-pack [--center-free] / tools/audit-jizura-layouts.js --with-pack [--center-free]；逐字時間類掛合成逐字時間",
+  "reference": {
+   "enter": [
+    {
+     "key": "type",
+     "full": 3,
+     "sides": 3.6
+    },
+    {
+     "key": "fadeStagger",
+     "full": 5.7,
+     "sides": 3.6
+    }
+   ],
+   "hold": [
+    {
+     "key": "still",
+     "full": 2.9,
+     "sides": 5.1
+    },
+    {
+     "key": "breathe",
+     "full": 4.6,
+     "sides": 2.7
+    }
+   ],
+   "treat": [
+    {
+     "key": "marker",
+     "full": 4.3,
+     "sides": 3.5
+    },
+    {
+     "key": "underline",
+     "full": 2.3,
+     "sides": 2.2
+    }
+   ],
+   "decor": [
+    {
+     "key": "brackets",
+     "full": 2.5,
+     "sides": 2.6
+    },
+    {
+     "key": "leaders",
+     "full": 2.7,
+     "sides": 3.1
+    },
+    {
+     "key": "cropMarks",
+     "full": 2.4,
+     "sides": 3.1
+    }
+   ],
+   "layout": [
+    {
+     "key": "center",
+     "full": 54.3,
+     "sides": 43.7
+    },
+    {
+     "key": "vcols",
+     "full": 37.2,
+     "sides": null
+    },
+    {
+     "key": "lowerThird",
+     "full": 39.5,
+     "sides": 42.5
+    }
+   ]
+  },
+  "evidence": [
+   {
+    "id": "enter.esSungLand",
+    "full": {
+     "cov": 0.0783,
+     "central": 0.132,
+     "sandboxP95": 3.3,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0645,
+     "central": 0,
+     "sandboxP95": 2.8,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    }
+   },
+   {
+    "id": "hold.esSustainTail",
+    "full": {
+     "cov": 0.0786,
+     "central": 0.1197,
+     "sandboxP95": 3,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0633,
+     "central": 0,
+     "sandboxP95": 2.8,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    }
+   },
+   {
+    "id": "treat.esSungFill",
+    "full": {
+     "cov": 0.07,
+     "central": 0.1566,
+     "sandboxP95": 3.3,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0649,
+     "central": 0,
+     "sandboxP95": 5.9,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    }
+   },
+   {
+    "id": "decor.esOnsetRuler",
+    "full": {
+     "cov": 0.117,
+     "central": 0.1539,
+     "sandboxP95": 3.4,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0691,
+     "central": 0,
+     "sandboxP95": 3.8,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    }
+   },
+   {
+    "id": "decor.esNextLine",
+    "full": {
+     "cov": 0.1077,
+     "central": 0.1514,
+     "sandboxP95": 2.8,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.065,
+     "central": 0,
+     "sandboxP95": 3.2,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    }
+   },
+   {
+    "id": "decor.esWindowGrille",
+    "full": {
+     "cov": 0.1226,
+     "central": 0.1429,
+     "sandboxP95": 3.9,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0722,
+     "central": 0,
+     "sandboxP95": 3.5,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    }
+   },
+   {
+    "id": "decor.esRepeatMark",
+    "full": {
+     "cov": 0.1027,
+     "central": 0.1364,
+     "sandboxP95": 2.1,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0633,
+     "central": 0,
+     "sandboxP95": 3.7,
+     "measured": 5,
+     "visible": 5,
+     "errors": 0
+    }
+   },
+   {
+    "id": "layout.esEdgeFall",
+    "full": {
+     "cov": 0.0231,
+     "central": 0,
+     "sandboxP95": 2.3,
+     "measured": 12,
+     "visible": 12,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0179,
+     "central": 0,
+     "sandboxP95": 2.5,
+     "measured": 12,
+     "visible": 12,
+     "errors": 0
+    }
+   },
+   {
+    "id": "layout.esCornerL",
+    "full": {
+     "cov": 0.0864,
+     "central": 0.0775,
+     "sandboxP95": 4.7,
+     "measured": 12,
+     "visible": 12,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0377,
+     "central": 0,
+     "sandboxP95": 3.5,
+     "measured": 12,
+     "visible": 12,
+     "errors": 0
+    }
+   },
+   {
+    "id": "layout.esChunlian",
+    "full": {
+     "cov": 0.0248,
+     "central": 0,
+     "sandboxP95": 2.1,
+     "measured": 12,
+     "visible": 12,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0302,
+     "central": 0,
+     "sandboxP95": 33.4,
+     "measured": 12,
+     "visible": 12,
+     "errors": 0
+    }
+   },
+   {
+    "id": "layout.esEyeChart",
+    "full": {
+     "cov": 0.0607,
+     "central": 0.1764,
+     "sandboxP95": 41.5,
+     "measured": 12,
+     "visible": 12,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0721,
+     "central": 0,
+     "sandboxP95": 40.1,
+     "measured": 12,
+     "visible": 12,
+     "errors": 0
+    }
+   },
+   {
+    "id": "layout.esBeatGrid",
+    "full": {
+     "cov": 0.0125,
+     "central": 0.0336,
+     "sandboxP95": 1,
+     "measured": 8,
+     "visible": 8,
+     "errors": 0
+    },
+    "sides": {
+     "cov": 0.0131,
+     "central": 0,
+     "sandboxP95": 2.6,
+     "measured": 8,
+     "visible": 8,
+     "errors": 0
+    }
+   }
+  ]
+ },
+  "original2": {"measuredAt":"2026-11-26T16:23:42.766Z","machine":"雲端沙盒 Linux，Electron 離屏 1920x1080 透明，Chromium 軟體繪製（無 GPU）；量測時同機有其他工作在跑","perf":"未在實機量測：sandboxP95 只當同一次量測的相對參考（同組正式池部件見 reference），不能跟 Windows 實機的 p95 比較；上實機前請用 tools/audit-jizura-parts.js／audit-jizura-layouts.js --with-pack 重測","tool":"tools/audit-jizura-parts.js --with-pack [--center-free] / tools/audit-jizura-layouts.js --with-pack [--center-free]；--with-pack 會先載入 lyric-phrases.js；逐字時間掛合成逐字時間，整句版面照正式播放併 cut","note":"esStepStack 全畫面最大覆蓋率超過版面預設上限 25%，標成大面積（ORIGINAL_PARTS2.large）；版面的 visible＝覆蓋率大於 0 的案例數","reference":{"enter":[{"key":"type","full":2.6,"sides":2.6},{"key":"wipe","full":2.9,"sides":4.7},{"key":"fadeStagger","full":3.5,"sides":3.9}],"exit":[{"key":"drift","full":10.1,"sides":10.9},{"key":"wipe","full":2.1,"sides":2.3}],"hold":[{"key":"still","full":2.1,"sides":2.6},{"key":"drift","full":1.9,"sides":2.7},{"key":"breathe","full":2.1,"sides":2.6}],"treat":[{"key":"marker","full":2.1,"sides":2.1},{"key":"underline","full":2.4,"sides":2.7}],"layout":[{"key":"center","full":29.5,"sides":26.9}]},"evidence":[
+    {"id":"enter.esWordSlam","full":{"cov":0.1439,"central":0.1587,"sandboxP95":1.9,"measured":5,"visible":3,"errors":0},"sides":{"cov":0.0776,"central":0,"sandboxP95":2.4,"measured":5,"visible":4,"errors":0}},
+    {"id":"enter.esGatherIn","full":{"cov":0.0783,"central":0.1169,"sandboxP95":1.9,"measured":5,"visible":5,"errors":0},"sides":{"cov":0.0633,"central":0,"sandboxP95":7.2,"measured":5,"visible":5,"errors":0}},
+    {"id":"enter.esInkBloom","full":{"cov":0.0783,"central":0.1189,"sandboxP95":1.7,"measured":5,"visible":3,"errors":0},"sides":{"cov":0.0633,"central":0,"sandboxP95":2.5,"measured":5,"visible":4,"errors":0}},
+    {"id":"exit.esTailHold","full":{"cov":0.0817,"central":0.1438,"sandboxP95":2.6,"measured":5,"visible":5,"errors":0},"sides":{"cov":0.0623,"central":0,"sandboxP95":4.3,"measured":5,"visible":5,"errors":0}},
+    {"id":"hold.esLongSwell","full":{"cov":0.093,"central":0.1386,"sandboxP95":1.9,"measured":5,"visible":5,"errors":0},"sides":{"cov":0.0633,"central":0,"sandboxP95":2.6,"measured":5,"visible":5,"errors":0}},
+    {"id":"treat.esHeroBlock","full":{"cov":0.1969,"central":0.4081,"sandboxP95":1.9,"measured":5,"visible":5,"errors":0},"sides":{"cov":0.1507,"central":0,"sandboxP95":2.4,"measured":5,"visible":5,"errors":0}},
+    {"id":"layout.esHeroClose","full":{"cov":0.1906,"central":0.2913,"sandboxP95":2.2,"measured":12,"visible":12,"errors":0},"sides":{"cov":0.0648,"central":0,"sandboxP95":2.5,"measured":12,"visible":12,"errors":0}},
+    {"id":"layout.esWordStory","full":{"cov":0.2337,"central":0.3584,"sandboxP95":34.1,"measured":12,"visible":12,"errors":0},"sides":{"cov":0.0547,"central":0,"sandboxP95":5.4,"measured":10,"visible":8,"errors":0}},
+    {"id":"layout.esStepStack","full":{"cov":0.28,"central":0.3443,"sandboxP95":26.8,"measured":12,"visible":10,"errors":0},"sides":{"cov":0.0351,"central":0,"sandboxP95":25.3,"measured":8,"visible":6,"errors":0}}]}
 }
