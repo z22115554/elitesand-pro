@@ -115,7 +115,38 @@
     else state.visible = true;
   }
 
+  // 「動態預覽」開關（2026-11-28 使用者：預覽很佔位，要能自己選開或關）。
+  // 關掉＝卡片收成只有名稱、特色與標記的小卡，也不載預覽檔。這是面板自己的顯示偏好，跟歌詞設定無關，存在這台瀏覽器。
+  const PREVIEW_PREF_KEY = 'elitesand.templatePreviews';
+  let previewsOn = true;
+  try { previewsOn = localStorage.getItem(PREVIEW_PREF_KEY) !== 'off'; } catch (_) { /* 無痕模式：照預設開 */ }
+
+  function applyPreviewPref() {
+    picker.classList.toggle('tpl-picker--compact', !previewsOn);
+    schedule();
+  }
+
+  function buildPreviewToggle() {
+    const wrap = el('label', 'tpl-preview-toggle');
+    const text = el('span', 'tpl-preview-toggle-text', { 'data-i18n': 'templatePreview.toggle', 'data-new-feature': 'template-preview-toggle', 'data-new-placement': 'after' });
+    text.textContent = T('templatePreview.toggle', '動態預覽');
+    const sw = el('span', 'switch');
+    const input = el('input', '', { type: 'checkbox', id: 'tpl-preview-toggle' });
+    input.checked = previewsOn;
+    input.addEventListener('change', () => {
+      previewsOn = input.checked;
+      try { localStorage.setItem(PREVIEW_PREF_KEY, previewsOn ? 'on' : 'off'); } catch (_) { /* 不能存就只套用這一次 */ }
+      applyPreviewPref();
+    });
+    sw.append(input, el('span', 'track'));
+    wrap.append(text, sw);
+    const head = picker.closest('.oslim-section')?.querySelector('.oslim-section-head');
+    if (head) head.appendChild(wrap);
+    else picker.before(wrap);
+  }
+
   function wantsPlay(card, state) {
+    if (!previewsOn) return false;
     if (reduceMotion.matches || document.hidden) return false;
     if (card.classList.contains('tpl-card--no-preview') || card.hidden || card.classList.contains('oslim-folded')) return false;
     if (!state.visible) return false;
@@ -192,7 +223,9 @@
     const pScope = el('p', 'tpl-about-scope');
     body.append(pDesc, pScope);
     about.append(summary, body);
-    picker.after(about);
+    // 放在「全部 N 種」按鈕下面（output-slim.js 把按鈕放在縮圖正下方）
+    const more = picker.nextElementSibling;
+    (more && more.classList.contains('oslim-more-row') ? more : picker).after(about);
     const sync = () => {
       const active = picker.querySelector('.lyric-template-card[aria-checked="true"] strong');
       const name = active ? active.textContent.trim() : '';
@@ -226,6 +259,8 @@
   }
 
   enhanceAll();
+  buildPreviewToggle();
+  applyPreviewPref();
   const syncAbout = buildAbout();
   syncAbout();
   markNew();

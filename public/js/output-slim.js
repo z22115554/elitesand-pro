@@ -86,9 +86,10 @@
     });
   }
 
-  // 樣式縮圖：先露 6 個，其餘收在「全部 N 種」；目前選的那個永遠看得到
+  // 樣式縮圖：先露 6 個，其餘收在「全部 N 種」；目前選的那個永遠看得到。
+  // 按鈕整列寬、緊貼在縮圖正下方（2026-11-28 使用者：原本小小一顆擠在「儲存外觀」旁邊，找不到）
   function collapsibleGallery(picker, cardSelector, toggleHost) {
-    const btn = el('button', 'btn btn-sm btn-ghost oslim-more', { type: 'button' });
+    const btn = el('button', 'btn oslim-more', { type: 'button' });
     let expanded = false;
     function render() {
       const cards = Array.from(picker.querySelectorAll(cardSelector)).filter((c) => !c.hidden);
@@ -142,9 +143,11 @@
     const tplHeading = $('.lyric-template-heading');
     s1.sec.appendChild(picker);
     if (tplHeading) { tplHeading.classList.add('oslim-hidden'); }
+    const moreRow = el('div', 'oslim-more-row');
+    s1.sec.appendChild(moreRow);
     const galleryFoot = el('div', 'oslim-section-foot');
     s1.sec.appendChild(galleryFoot);
-    const renderGallery = collapsibleGallery(picker, '.lyric-template-card', galleryFoot);
+    const renderGallery = collapsibleGallery(picker, '.lyric-template-card', moreRow);
     if (presets) {
       presets.classList.add('oslim-presets');
       galleryFoot.appendChild(presets);
@@ -160,6 +163,8 @@
       spellbookField.classList.add('oslim-featured');
       s1.sec.appendChild(spellbookField);
     }
+    // 匯入／管理客製模板不是常用功能：放在這一區最後面（custom-template-panel.js 的 placeUnderPicker 也照這個規則）
+    ['ct-toolbar', 'ct-manage'].forEach((id) => { const node = document.getElementById(id); if (node) s1.sec.appendChild(node); });
 
     // 2 快速調整
     [
@@ -206,6 +211,34 @@
     ];
     intents.forEach((box) => s3.sec.appendChild(box));
 
+    // 文字PV 專屬（2026-11-28 使用者：選項太多太亂）：常用的歌詞位置／華麗度／間奏畫面放最前面，
+    // 其餘收進「進階設定」，後景層（要在 OBS 多開一個來源）自成一組；兩組預設收起。
+    // 欄位本身、id 與「依模板顯示／隱藏」都不動，只換位置；子分組的顯示由 refresh() 依欄位 hidden 決定。
+    const templateOnlyBody = intents[3].querySelector('.oslim-intent-body');
+    function subGroup(id, titleKey, nodes) {
+      const box = el('details', 'oslim-sub', { id });
+      const summary = el('summary', 'oslim-sub-summary');
+      summary.appendChild(i18nNode('span', 'oslim-sub-title', titleKey));
+      const inner = el('div', 'oslim-sub-body');
+      nodes.filter(Boolean).forEach((node) => inner.appendChild(node));
+      box.append(summary, inner);
+      return box;
+    }
+    const jizuraInterlude = byId('jizura-interlude-field');
+    if (jizuraInterlude && templateOnlyBody.contains(jizuraInterlude)) {
+      ['jizura-placement-field', 'jizura-flair-field'].map(byId).filter(Boolean)
+        .forEach((node) => templateOnlyBody.insertBefore(node, jizuraInterlude));
+      const forcedNote = byId('jizura-flair-forced-note');
+      if (forcedNote) forcedNote.classList.add('oslim-note');
+      const advanced = subGroup('jizura-advanced', 'jizura.advancedTitle', [
+        forcedNote,
+        byId('jizura-motion-field'), byId('jizura-parts-field'), byId('jizura-original-field'),
+        byId('jizura-optin-field'), byId('jizura-flashy-field'), byId('jizura-typography-field'),
+      ]);
+      const backGroup = subGroup('jizura-backlayer-group', 'jizura.backLayerTitle', [byId('jizura-backlayer-field')]);
+      jizuraInterlude.after(advanced, backGroup);
+    }
+
     // 保險：舊容器裡還留著控制項的欄位（之後新增、忘了分組的）一律收進「其他顯示選項」，
     // 不能因為舊容器被藏起來就讓設定消失（2026-10-04 實測漏了字重與燈牌字體）
     const moreBody = intents[4].querySelector('.oslim-intent-body');
@@ -241,6 +274,11 @@
       const q = templateOnly.querySelector('.oslim-intent-q');
       const title = T('outputSlim.templateOnly.q', { name: active ? active.textContent.trim() : '' });
       if (q && q.textContent !== title) q.textContent = title;
+      // 子分組裡的欄位全被「依模板隱藏」時整組藏起來（說明列不算），換到別的模板才不會留下空的「進階設定」
+      panel.querySelectorAll('.oslim-sub').forEach((box) => {
+        const any = Array.from(box.querySelector('.oslim-sub-body').children).some((node) => !node.hidden && !node.classList.contains('oslim-note'));
+        if (box.hidden !== !any) box.hidden = !any;
+      });
       refreshIntents(panel);
       renderGallery();
     }
@@ -286,9 +324,11 @@
     s1.sec.appendChild(layoutField);
     layoutField.querySelectorAll('.setlist-layout-group-title, .setlist-layout-heading, #setlist-sizing-hint')
       .forEach((n) => n.classList.add('oslim-hidden'));
+    const moreRow = el('div', 'oslim-more-row');
+    s1.sec.appendChild(moreRow);
     const galleryFoot = el('div', 'oslim-section-foot');
     s1.sec.appendChild(galleryFoot);
-    const renderGallery = collapsibleGallery(layoutField, '.setlist-layout-card', galleryFoot);
+    const renderGallery = collapsibleGallery(layoutField, '.setlist-layout-card', moreRow);
     const presets = collapse.querySelector('.setlist-quick-presets');
     if (presets) { presets.classList.add('oslim-presets'); galleryFoot.appendChild(presets); }
 

@@ -298,12 +298,25 @@
   // ─── 模板自己的設定：依宣告自動產生控制項 ───
   // 精簡版面（output-slim.js）會把模板選擇器搬到「選一個樣子」區塊、其他欄位收進各分組；
   // 匯入工具列、模板自己的設定、管理清單要跟著放在選擇器正下方，才看得到。
+  // 2026-11-28：匯入／管理不是常用功能，精簡版面改放在「選一個樣子」這一區最後面；
+  // 模板自己的設定仍緊貼在選擇器（與「全部 N 種」按鈕）下面。
   function placeUnderPicker() {
     const picker = document.getElementById('template-buttons');
     if (!picker || !picker.parentElement) return;
+    const section = picker.closest('.oslim-section');
+    if (section) {
+      let anchor = picker;
+      const next = picker.nextElementSibling;
+      if (next && next.classList.contains('oslim-more-row')) anchor = next;
+      const options = document.getElementById('custom-template-options');
+      if (options && anchor.nextElementSibling !== options) anchor.insertAdjacentElement('afterend', options);
+      for (const id of ['ct-toolbar', 'ct-manage']) {
+        const node = document.getElementById(id);
+        if (node) section.appendChild(node);
+      }
+      return;
+    }
     let anchor = picker;
-    const next = picker.nextElementSibling;
-    if (next && next.classList.contains('oslim-section-foot')) anchor = next;
     for (const id of ['ct-toolbar', 'custom-template-options', 'ct-manage']) {
       const el = document.getElementById(id);
       if (!el) continue;

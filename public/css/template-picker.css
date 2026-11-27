@@ -174,3 +174,29 @@
 
 /* NEW 標記緊貼「選一個樣子」標題，不被推到最右邊 */
 .oslim-section-head > [data-new-feature="template-previews"] + .new-badge { margin-left: 8px; margin-right: auto; }
+
+/* 「動態預覽」開關：放在「選一個樣子」標題列右側 */
+.tpl-preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+.tpl-preview-toggle .new-badge { margin-left: -2px; }
+
+/* 關掉動態預覽：卡片收成只有文字的小卡（不顯示也不載入預覽框） */
+#template-buttons.tpl-picker.tpl-picker--compact,
+.oslim-panel #template-buttons.tpl-picker.tpl-picker--compact {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr));
+  gap: 6px;
+}
+.oslim-panel #template-buttons.tpl-picker--compact .lyric-template-card.tpl-card > span.tpl-media,
+#template-buttons.tpl-picker--compact .tpl-card > .tpl-media { display: none; }
+.oslim-panel #template-buttons.tpl-picker--compact .lyric-template-card.tpl-card > span.tpl-body,
+#template-buttons.tpl-picker--compact .tpl-card > .tpl-body { padding: 8px 10px; }
+.oslim-panel #template-buttons.tpl-picker--compact .tpl-card .tpl-body .tpl-desc,
+#template-buttons.tpl-picker--compact .tpl-card .tpl-body .tpl-desc { -webkit-line-clamp: 1; }

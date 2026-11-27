@@ -2392,7 +2392,26 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 /* 收掉卡片說明，但 NEW 標記也是 <span>，要留著（否則新模板的 NEW 永遠看不到） */
 .oslim-panel .setlist-layout-card > span:not(.new-badge) { display: none; }
 .oslim-panel .setlist-quick-presets > summary .field-group-desc { display: none; }
-.oslim-more { padding: 0; height: auto; color: var(--accent-ink); }
+/* 「全部 N 種」：整列寬、緊貼縮圖正下方 */
+.oslim-more-row { display: flex; }
+.oslim-more-row:not(:has(> .oslim-more:not([hidden]))) { display: none; }
+.oslim-more { flex: 1; justify-content: center; height: 34px; font-size: 13px; font-weight: 600; }
+/* 文字PV 等模板專屬設定裡的子分組（進階、後景層）：預設收起 */
+.oslim-sub { border: 1px solid var(--border); border-radius: var(--r-sm, 4px); }
+.oslim-sub[hidden] { display: none; }
+.oslim-sub > summary { display: flex; align-items: center; padding: 9px 10px; list-style: none; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); }
+.oslim-sub > summary::-webkit-details-marker { display: none; }
+.oslim-sub > summary::after { content: '+'; margin-left: auto; font-family: var(--font-mono); color: var(--text-faint); }
+.oslim-sub[open] > summary::after { content: '\2212'; }
+.oslim-sub-body { display: flex; flex-direction: column; gap: 12px; padding: 2px 10px 12px; }
+/* 華麗度選「華麗」以上時被鎖成已開的部件開關：不再顯示一排按不動的開關，改由上方一行說明交代 */
+.oslim-panel .switch-row.jizura-flair-forced,
+.oslim-panel #jizura-parts-field:has(.style-thumb:disabled),
+.oslim-panel #jizura-original-field:has(.jizura-flair-forced) { display: none; }
+.oslim-panel #jizura-flair-forced-note.oslim-note:not([hidden]) { display: block !important; margin: 0; padding: 8px 10px; border-left: 3px solid var(--accent); border-radius: var(--r-sm, 4px); background: var(--accent-soft); font-size: 12px; line-height: 1.55; color: var(--text); }
+/* 後景層分組：標題已經寫「後景層」，欄位自己的同名標籤收掉 */
+#jizura-backlayer-group #jizura-backlayer-field > label:first-child,
+#jizura-backlayer-group #jizura-backlayer-field > label:first-child + .new-badge { display: none; }
 .oslim-presets { flex: 1; margin: 0; border-top: 0; }
 .oslim-presets > summary { padding: 0; justify-content: flex-end; }
 .oslim-presets > summary > [data-i18n="lyricStyle.saveAppearanceHint"] { display: none; }
