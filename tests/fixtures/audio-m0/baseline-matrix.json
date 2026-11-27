@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "baseline": {
+    "commit": "568ac7eabed78d81ef24c27d7127ffdcc2aca32d",
+    "version": "1.3.1"
+  },
+  "environment": "Private Windows OBS recording with synthetic signals, a disposable EP profile and shared-mode devices",
+  "initialHardwareStatus": "BLOCKED",
+  "routes": [
+    {
+      "id": "desktop-audio",
+      "capture": "OBS Desktop Audio",
+      "independentProgram": false
+    },
+    {
+      "id": "application-audio",
+      "capture": "OBS Application Audio Capture for the EP playback process",
+      "independentProgram": null
+    },
+    {
+      "id": "secondary-loopback",
+      "capture": "EP secondary output to a verified dedicated device and hardware loopback",
+      "independentProgram": null
+    }
+  ],
+  "cases": [
+    {
+      "id": "steady-playback",
+      "steps": ["Record full route with both signals", "Check mute/unmute by operator and markers", "Verify return to steady playback"],
+      "coverage": ["continuity", "peaks", "sync", "separation", "intentional-mute"]
+    },
+    {
+      "id": "renderer-kill",
+      "steps": ["Stop only the confirmed panel renderer of the private test profile", "Observe before manually restoring playback"],
+      "coverage": ["continuity", "recovery", "paused-restore"]
+    },
+    {
+      "id": "renderer-hang",
+      "steps": ["Apply a bounded lab-only panel UI stall", "Observe audio and UI separately through recovery"],
+      "coverage": ["continuity", "recovery", "lyrics"]
+    },
+    {
+      "id": "renderer-reload",
+      "steps": ["Reload the owner panel", "Record position and mute state before manually resuming"],
+      "coverage": ["continuity", "recovery", "paused-restore", "capture-reconnect"]
+    },
+    {
+      "id": "main-kill",
+      "steps": ["Terminate only the confirmed main process of the private test profile", "Check for continued EP output, restart and manually resume"],
+      "coverage": ["continuity", "recovery", "capture-reconnect", "orphan-audio"]
+    },
+    {
+      "id": "server-kill",
+      "steps": ["Terminate only the confirmed EP utility server for the private test profile", "Log player state and the reconnect or manual resume path"],
+      "coverage": ["continuity", "recovery", "lyrics", "capture-reconnect"]
+    },
+    {
+      "id": "minimized",
+      "steps": ["Minimize the EP panel during steady playback", "Restore the window and check lyric timing"],
+      "coverage": ["continuity", "lyrics", "sync"]
+    },
+    {
+      "id": "fully-occluded",
+      "steps": ["Cover the whole panel with an opaque window on the same display", "Uncover the panel and check timing"],
+      "coverage": ["continuity", "lyrics", "sync"]
+    },
+    {
+      "id": "dual-output",
+      "steps": ["Record first play and song change with confirmed distinct devices", "Repeat on the single-device setup and a missing or denied second sink", "Check monitor-only guide and the click feature separately"],
+      "coverage": ["continuity", "peaks", "sync", "guide-leakage", "first-play-offset"]
+    },
+    {
+      "id": "practice-mic",
+      "steps": ["Start and stop practice capture with the isolated test input", "Repeat previously granted permission after panel reload and device-list refresh"],
+      "coverage": ["continuity", "peaks", "privacy", "resource-contention"]
+    },
+    {
+      "id": "device-event",
+      "steps": ["Disconnect and reconnect a dedicated EP test output", "Run a separate format-change case through the offline OS/device UI", "Check recording of the confirmed endpoint and confirm any fallback target"],
+      "coverage": ["continuity", "recovery", "routing", "guide-leakage"]
+    },
+    {
+      "id": "ai-obs-vts-spout",
+      "steps": ["Record control load with OBS, VTS and Spout", "Repeat with the same local AI separation input and record CPU, GPU and OBS render/encoder drops"],
+      "coverage": ["continuity", "peaks", "recovery", "resource-contention"]
+    },
+    {
+      "id": "ep-restart",
+      "steps": ["Close and reopen the private EP instance while OBS records", "Test capture before manually changing the source selection"],
+      "coverage": ["continuity", "recovery", "capture-reconnect"]
+    },
+    {
+      "id": "obs-restart",
+      "steps": ["Stop the private recording, restart OBS and start a second private segment", "Record the interruption and capture reacquisition across segments"],
+      "coverage": ["capture-reconnect", "cross-segment-outage"]
+    },
+    {
+      "id": "source-reselect",
+      "steps": ["Manually reselect the intended source in the private scene collection", "Record reacquisition time and check for channel duplication"],
+      "coverage": ["capture-reconnect", "duplicate-capture"]
+    },
+    {
+      "id": "duplicate-capture",
+      "steps": ["Capture one valid route as control", "Repeat with two sources capturing the same synthetic path at low levels, then remove the deliberate duplicate"],
+      "coverage": ["duplicate-capture", "peaks", "track-contamination"]
+    },
+    {
+      "id": "eight-hour-drift",
+      "steps": ["Record periodic synchronized markers on the same device and separate devices", "Measure Mic versus Program and Monitor versus Program against the initial calibration"],
+      "coverage": ["sync", "drift", "resource-contention"]
+    },
+    {
+      "id": "lyrics-practice-regression",
+      "steps": ["Use a known pitch sequence and paired visual flash and click markers", "Repeat seek, rate and Key changes and inspect stem alignment"],
+      "coverage": ["lyrics", "practice", "stem-alignment"]
+    }
+  ],
+  "requiredEvidence": [
+    "Exact app commit and version, Windows/OBS/device/driver versions, route and capture-track map",
+    "Actual endpoint sample rate and period with measurement provenance or an explicit unknown",
+    "Synthetic-source reference hashes, run timestamps and markers, raw OBS recording and channel-preserving exports",
+    "Separate Mic continuity and Program recovery, missing/repeated markers, peaks, sync and boundary uncertainty",
+    "Fault/outage time, capture lock and manual resume times, plus CPU/GPU and OBS encoder/render observations for load cases"
+  ]
+}
