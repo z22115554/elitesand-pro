@@ -271,6 +271,7 @@ const PAGE_BUNDLES = [
   { html: 'halloween.html', bundleName: 'halloween' },
   { html: 'webgpu-separation-worker.html', bundleName: 'webgpu-separation-worker' },
   { html: 'practice-overlay.html', bundleName: 'practice-overlay' },
+  { html: 'audience-overlay.html', bundleName: 'audience-overlay' },
 ];
 
 function scanForSoundTouchFingerprint(files) {

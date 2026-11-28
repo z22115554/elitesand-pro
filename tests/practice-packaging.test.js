@@ -112,3 +112,21 @@ if (process.env.ELITESAND_PRACTICE_STAGING_PATH) {
     }
   });
 }
+
+// 2026-11-29：觀眾演出獨立來源（audience-overlay.html）沒登記進 PAGE_BUNDLES，它用到的腳本被別頁的 bundle
+// 併走後刪掉，打包時才被 assertLocalScriptReferencesExist 擋下。新增頁面時在這裡就先擋。
+test('沒有登記進 PAGE_BUNDLES 的頁面，不能共用會被別頁 bundle 併走刪掉的腳本', () => {
+  const publicDir = path.join(__dirname, '..', 'public');
+  const scriptsOf = (html) => Array.from(fs.readFileSync(path.join(publicDir, html), 'utf8').matchAll(/<script[^>]+src="(\/js\/[^"]+)"/g)).map((m) => m[1]);
+  const listed = new Set(PAGE_BUNDLES.map((page) => page.html));
+  const consumed = new Set();
+  for (const page of PAGE_BUNDLES) {
+    if (!fs.existsSync(path.join(publicDir, page.html))) continue;
+    const skip = new Set((page.skipMerge || []).map((name) => `/js/${name}`));
+    scriptsOf(page.html).filter((src) => !skip.has(src)).forEach((src) => consumed.add(src));
+  }
+  for (const html of fs.readdirSync(publicDir).filter((name) => name.endsWith('.html') && !listed.has(name))) {
+    const shared = scriptsOf(html).filter((src) => consumed.has(src));
+    assert.deepEqual(shared, [], `${html} 沒有登記進 tools/build-production-bundles.js 的 PAGE_BUNDLES，這些腳本打包時會被刪掉`);
+  }
+});
