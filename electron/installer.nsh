@@ -142,6 +142,9 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
   Var EsStartMenuShortcutCheckbox
 
   ; Serialize setup and app startup without consulting any persisted session.
+  ; Uses the nsProcess plugin, whose folder electron-builder registers only after
+  ; this file is included. Defined from customPageAfterChangeDir (top level, later).
+  !macro EsGuardRunningAppFunction
   Function EsGuardRunningApp
     CreateDirectory "$APPDATA\Elitesand Pro\data"
     ; OPEN_ALWAYS lets a later installer acquire a stale file left after power loss.
@@ -156,6 +159,7 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
     Abort
   EsSafeToInstall:
   FunctionEnd
+  !macroend
 
   ; v0.9.9.7 could store media at <install root>\Elitesand Pro Media. Before an
   ; Installer can replace that old application folder, copy the library to a
@@ -508,6 +512,7 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
     PageEx custom
       PageCallbacks EsShortcutOptionsPre EsShortcutOptionsLeave
     PageExEnd
+    !insertmacro EsGuardRunningAppFunction
   !macroend
 
   Function EsShortcutOptionsPre
