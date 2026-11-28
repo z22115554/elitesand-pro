@@ -306,6 +306,17 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
   Var EsDataRadioKeep
   Var EsDataRadioAi
   Var EsDataRadioAll
+  Var EsDataIsUpdate      ; "1" when this uninstaller runs as part of an update
+
+  ; ${isUpdated} needs the StdUtils plugin, which electron-builder registers only
+  ; after this file is included: inside a Function here makensis cannot find it.
+  ; customUnInit is expanded inside un.onInit, where the plugin is available.
+  !macro customUnInit
+    StrCpy $EsDataIsUpdate "0"
+    ${If} ${isUpdated}
+      StrCpy $EsDataIsUpdate "1"
+    ${EndIf}
+  !macroend
 
   !macro customUnWelcomePage
     !insertmacro MUI_UNPAGE_WELCOME
@@ -314,9 +325,8 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
 
   Function un.EsDataChoicePre
     StrCpy $EsDataChoice "0"
-    ${If} ${isUpdated}
-      Abort
-    ${EndIf}
+    StrCmp $EsDataIsUpdate "1" 0 +2
+    Abort
     IfSilent 0 +2
     Abort
     !insertmacro MUI_HEADER_TEXT "$(EsDataTitle)" "$(EsDataSubtitle)"

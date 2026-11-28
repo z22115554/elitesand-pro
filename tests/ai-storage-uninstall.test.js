@@ -57,7 +57,7 @@ test('purge is launched only from the real-uninstall, non-silent branch, with a 
   const remove = executable.slice(executable.indexOf('Function un.EsDataRemove'), executable.indexOf('FunctionEnd', executable.indexOf('Function un.EsDataRemove')));
   assert.ok(remove.indexOf('IfSilent EsDataDone') < remove.indexOf('nsExec::Exec'), 'silent never reaches the launch');
   const pre = executable.slice(executable.indexOf('Function un.EsDataChoicePre'), executable.indexOf('FunctionEnd', executable.indexOf('Function un.EsDataChoicePre')));
-  assert.ok(pre.includes('StrCpy $EsDataChoice "0"') && /\$\{If\} \$\{isUpdated\}\s*\n\s*Abort/.test(pre) && /IfSilent 0 \+2\s*\n\s*Abort/.test(pre), 'page skipped on upgrade and silent; default keep');
+  assert.ok(pre.includes('StrCpy $EsDataChoice "0"') && /StrCmp \$EsDataIsUpdate "1" 0 \+2\s*\n\s*Abort/.test(pre) && !pre.includes('${isUpdated}') && /IfSilent 0 \+2\s*\n\s*Abort/.test(pre), 'page skipped on upgrade and silent; default keep');
   assert.ok(pre.includes('${NSD_Check} $EsDataRadioKeep'), 'keep is pre-selected');
   const leave = executable.slice(executable.indexOf('Function un.EsDataChoiceLeave'), executable.indexOf('FunctionEnd', executable.indexOf('Function un.EsDataChoiceLeave')));
   assert.match(leave, /MessageBox MB_YESNO\|MB_ICONEXCLAMATION\|MB_DEFBUTTON2 "\$\(EsDataAllConfirm\)" \/SD IDNO IDYES \+2\s*\n\s*Abort\s*\n\s*StrCpy \$EsDataChoice "2"/, 'all data needs a second Yes, default No');
