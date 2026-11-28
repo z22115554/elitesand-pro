@@ -1,0 +1,266 @@
+/**
+ * 設定 → 元件與更新 → AI 元件存放位置。
+ *
+ * 只在 Windows 桌面版出現（主程序橋接 ElitesandShell.aiStorage 回報可用才顯示）；
+ * Mac、瀏覽器、手機遙控器維持隱藏，行為不變。
+ * 版面原則：平常只看到位置、空間與一顆按鈕；一次只顯示一則狀態說明與它的按鈕；
+ * 搬移與移除收在「變更位置與移除元件」裡。所有搬移／刪除都在重新啟動後、伺服器啟動前執行。
+ */
+(function () {
+  'use strict';
+  const card = document.getElementById('ai-storage-card');
+  const ipc = window.ElitesandShell?.aiStorage;
+  if (!card || typeof ipc !== 'function') return;
+  const t = (key, vars) => (window.I18n ? window.I18n.t(key, vars) : key);
+  const locale = () => (window.I18n?.current?.() || 'zh-TW');
+  const byId = (id) => document.getElementById(id);
+  const pathEl = byId('ai-storage-path');
+  const spaceEl = byId('ai-storage-space');
+  const labelEl = card.querySelector('[data-i18n="aiStorage.location"], [data-ai-storage-label]');
+  const openBtn = byId('ai-storage-open');
+  const statusEl = byId('ai-storage-status');
+  const detailEl = byId('ai-storage-status-detail');
+  const actionsEl = byId('ai-storage-actions');
+  const moreEl = byId('ai-storage-more');
+  const GROUPS = ['separation', 'align', 'section'];
+  const COMPONENT_KEYS = { separation: 'aiInstall.featureName', align: 'alignModel.featureName', section: 'aiStorage.section' };
+  let current = null;
+  let disk = null;
+  let busy = false;
+  let measured = false;
+
+  function fmt(bytes) {
+    if (!Number.isFinite(bytes)) return t('aiStorage.unknown');
+    return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+  }
+  const aboutSize = (bytes) => (Number.isFinite(bytes) && bytes > 0 ? t('aiStorage.aboutSize', { size: fmt(bytes) }) : '');
+  const errorText = (code) => {
+    const key = `aiStorage.error.${code}`;
+    const text = t(key);
+    return text && text !== key ? text : t('aiStorage.error.IO');
+  };
+  const toast = (text, type = 'error') => window.AppShared?.showToast?.(text, type);
+  const artefactLabel = (key) => { const k = `aiStorage.artefact.${key}`; const v = t(k); return v && v !== k ? v : t('aiStorage.artefact.other'); };
+  const itemsText = (items) => (Array.isArray(items) && items.length ? [...new Set(items.map(artefactLabel))].join(locale().startsWith('zh') || locale() === 'ja' ? '、' : ', ') : '');
+  const withItems = (text, items) => (itemsText(items) ? `${text} ${t('aiStorage.itemsLine', { items: itemsText(items) })}` : text);
+  const component = (group) => t(COMPONENT_KEYS[group] || 'aiStorage.section');
+  // 用面板已有的狀態判斷「正在播放或直播中」，不另外偵測。
+  function playingOrLive() {
+    const audio = byId('audio-player');
+    const session = byId('session-status');
+    return !!((audio && !audio.paused && !audio.ended) || session?.classList.contains('is-active'));
+  }
+
+  function button(label, { tone = '', onClick }) {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = `btn btn-sm${tone ? ` ${tone}` : ''}`;
+    node.textContent = label;
+    node.disabled = busy;
+    node.addEventListener('click', onClick);
+    return node;
+  }
+
+  // 一次只呈現一則狀態（最需要處理的那則）。
+  function notice() {
+    const c = current;
+    if (c.mode === 'unsafe-configured' && !c.restartNeeded) {
+      const issue = c.reason === 'config' ? 'config' : (['missing', 'unsafe', 'transient'].includes(c.issue) ? c.issue : 'unsafe');
+      const reasonKey = `aiStorage.reason.${c.reason}`;
+      const reason = t(reasonKey);
+      return {
+        text: t(`aiStorage.state.${issue}`), tone: issue === 'unsafe' || issue === 'config' ? 'danger' : '',
+        detail: reason && reason !== reasonKey ? t('aiStorage.reasonLine', { text: reason }) : '',
+        actions: [
+          ...(issue === 'config' ? [] : [[t('aiStorage.recheck'), 'btn-primary', () => run('recheck')]]),
+          [t('aiStorage.useDefault'), '', confirmUseDefault],
+          [t('aiStorage.choose'), '', () => run('choose', {}, { quiet: true })],
+        ],
+      };
+    }
+    if (c.restartNeeded) {
+      return { text: t(`aiStorage.restartNeeded.${c.restartNeeded}`), actions: [[t('aiStorage.restart'), 'btn-primary', () => run('restart')]] };
+    }
+    if (c.pending) {
+      const vars = { component: c.pending.group ? component(c.pending.group) : '' };
+      return { text: t(`aiStorage.pending.${c.pending.action}`, vars), actions: [[t('aiStorage.cancelPending'), 'btn-ghost', () => run('cancel')]] };
+    }
+    if (c.result) {
+      const r = c.result;
+      const text = r.ok
+        ? t(`aiStorage.result.${r.action}`, { size: fmt(r.bytes), component: r.group ? component(r.group) : '' })
+        : t('aiStorage.resultFailed', { verb: t(`aiStorage.verb.${r.action}`), error: withItems(errorText(r.code), r.items) });
+      return { text, tone: r.ok ? '' : 'danger', detail: !r.ok && r.detail ? r.detail : '', actions: [[t('aiStorage.gotIt'), 'btn-ghost', () => run('dismiss')]] };
+    }
+    if (c.backup && c.other?.state === 'missing') {
+      return {
+        text: t('aiStorage.otherMissing', { path: c.backup }),
+        actions: [
+          [t('aiStorage.recheck'), '', () => run('refresh')],
+          [t('aiStorage.forget'), 'btn-ghost', () => confirmForget(c.backup)],
+        ],
+      };
+    }
+    if (c.backup && c.other?.state === 'incomplete') {
+      return {
+        text: t('aiStorage.otherIncomplete', { path: c.backup }), tone: 'danger',
+        actions: [[t('aiStorage.discard'), 'btn-ghost btn-danger', () => queueWithChoice('discard', { path: c.backup, size: aboutSize(c.backupBytes) })]],
+      };
+    }
+    if (c.backup && c.other?.onlyThere?.length) {
+      return {
+        text: t('aiStorage.onlyThere', { path: c.backup, items: itemsText(c.other.onlyThere) }),
+        actions: [[t('aiStorage.switchBack'), '', () => queueWithChoice('restore', { path: c.backup })]],
+      };
+    }
+    if (c.backup) {
+      return {
+        text: t('aiStorage.twoCopies', { path: c.backup, size: aboutSize(c.backupBytes) }),
+        actions: [
+          [t('aiStorage.discard'), 'btn-ghost btn-danger', () => queueWithChoice('discard', { path: c.backup, size: aboutSize(c.backupBytes) })],
+          [t('aiStorage.switchBack'), '', () => queueWithChoice('restore', { path: c.backup })],
+        ],
+      };
+    }
+    if (c.leftovers?.length) {
+      const total = c.leftovers.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
+      return {
+        text: t('aiStorage.leftovers', { size: aboutSize(total) }),
+        detail: c.leftovers.map((item) => item.path).join('\n'),
+        actions: [[t('aiStorage.purge'), 'btn-ghost btn-danger', () => queueWithChoice('purge', { size: aboutSize(total) })]],
+      };
+    }
+    if (c.mode === 'install-drive-unchecked') return { text: t('aiStorage.fallbackUnchecked'), actions: [[t('aiStorage.recheck'), 'btn-primary', () => run('retry-auto')]] };
+    if (c.mode === 'install-drive-unavailable') return { text: t(c.issue === 'transient' ? 'aiStorage.fallbackTransient' : 'aiStorage.fallback'), actions: [] };
+    return null;
+  }
+
+  function render() {
+    if (!current) { card.hidden = true; return; }
+    card.hidden = false;
+    const unusable = current.mode === 'unsafe-configured';
+    const shown = unusable && current.configured ? current.configured : current.directory;
+    pathEl.textContent = shown || '—';
+    pathEl.title = shown || '';
+    if (labelEl) labelEl.textContent = t(unusable && current.configured ? 'aiStorage.locationPaused' : current.isDefault ? 'aiStorage.locationDefault' : 'aiStorage.location');
+    const total = current.sizes ? Object.values(current.sizes).reduce((sum, value) => sum + (Number(value) || 0), 0) : null;
+    const free = disk?.known ? fmt(disk.freeBytes) : null;
+    spaceEl.textContent = unusable || !free ? '' : (total ? t('aiStorage.spaceTotal', { free, size: fmt(total) }) : t('aiStorage.space', { free }));
+    spaceEl.hidden = !spaceEl.textContent;
+    openBtn.hidden = unusable;
+    openBtn.disabled = busy;
+    const n = notice();
+    statusEl.hidden = !n;
+    statusEl.textContent = n ? n.text : '';
+    statusEl.classList.toggle('val--danger', !!n && n.tone === 'danger');
+    detailEl.hidden = !(n && n.detail);
+    detailEl.textContent = n?.detail || '';
+    actionsEl.replaceChildren(...(n ? n.actions.map(([label, tone, onClick]) => button(label, { tone, onClick })) : []));
+    actionsEl.hidden = !n || !n.actions.length;
+    // 搬移與移除：位置無法使用、已有排定、或還有另一份副本時不提供（後端也會拒絕）。
+    moreEl.hidden = unusable;
+    const blocked = busy || !!current.pending || !!current.backup || !!current.restartNeeded;
+    for (const node of moreEl.querySelectorAll('[data-ai-storage]')) node.disabled = blocked;
+    for (const group of GROUPS) {
+      const size = current.sizes?.[group];
+      const sub = byId(`ai-storage-size-${group}`);
+      if (sub) sub.textContent = current.sizes ? (size ? fmt(size) : t('aiStorage.notInstalled')) : '—';
+      const remove = moreEl.querySelector(`[data-ai-storage="remove"][data-ai-group="${group}"]`);
+      if (remove) remove.hidden = !!current.sizes && !size;
+    }
+  }
+
+  async function refresh() {
+    let value = null;
+    try { value = await ipc('status', { locale: locale() }); } catch (_) { value = null; }
+    current = value && value.ok ? value : null;
+    if (current && current.mode !== 'unsafe-configured') {
+      try {
+        const res = await fetch('/api/ai-storage/preflight?component=separation', { cache: 'no-store' });
+        disk = res.ok ? await res.json() : null;
+      } catch (_) { disk = null; }
+      // 使用量只算一次（只走訪檔案清單，不讀內容）。
+      if (!measured && !current.sizes) {
+        measured = true;
+        ipc('measure', { locale: locale() }).then((r) => { if (r?.ok) { current = r; render(); } }).catch(() => {});
+      }
+    }
+    render();
+  }
+
+  async function run(action, options = {}, { quiet = false } = {}) {
+    if (busy) return null;
+    busy = true;
+    render();
+    let result = null;
+    try {
+      result = await ipc(action, { locale: locale(), ...options });
+      if (result?.ok && result.mode) current = result;
+      else if (result && !result.ok && !result.cancelled) toast(withItems(errorText(result.error), result.items));
+      if (action === 'recheck' && result?.ok && result.recheck?.state !== 'ok') toast(t('aiStorage.recheckFailed'), 'warning');
+    } catch (_) {
+      toast(errorText('IO'));
+    } finally {
+      busy = false;
+      if (!result?.restarting) { if (!quiet || result?.ok) await refresh(); else render(); }
+    }
+    return result;
+  }
+
+  async function confirmForget(pathText) {
+    const ok = await window.PanelConfirm?.request({
+      title: t('aiStorage.confirm.forget.title'),
+      summary: t('aiStorage.confirm.forget.summary', { path: pathText }),
+      impact: t('aiStorage.confirm.forget.impact'),
+      confirmLabel: t('aiStorage.forget'),
+    });
+    if (ok) await run('forget-backup');
+  }
+
+  async function confirmUseDefault() {
+    const ok = await window.PanelConfirm?.request({
+      title: t('aiStorage.confirm.useDefault.title'),
+      summary: t('aiStorage.confirm.useDefault.summary'),
+      impact: t('aiStorage.confirm.keepFiles'),
+      confirmLabel: t('aiStorage.useDefault'),
+    });
+    if (ok) await run('use-default');
+  }
+
+  // 三選一：立即重新啟動並執行／下次開啟時再執行／取消。
+  async function queueWithChoice(action, vars = {}, extra = {}) {
+    const live = playingOrLive();
+    const choice = await window.PanelConfirm?.choose({
+      title: t(`aiStorage.confirm.title.${action}`, vars),
+      summary: t(`aiStorage.confirm.summary.${action}`, vars),
+      impact: t(`aiStorage.confirm.body.${action}`),
+      warning: live ? t('aiStorage.confirm.live') : '',
+      focusAlternate: live,
+      confirmLabel: t(`aiStorage.confirm.now.${action}`),
+      alternateLabel: t(`aiStorage.confirm.later.${action}`),
+    });
+    if (!choice) return null;
+    return run(action, { ...extra, when: choice === 'primary' ? 'restart' : 'later' });
+  }
+
+  async function startMove() {
+    const picked = await run('pick', {}, { quiet: true });
+    if (!picked?.ok || !picked.choice) return;
+    const total = current?.sizes ? Object.values(current.sizes).reduce((sum, value) => sum + (Number(value) || 0), 0) : null;
+    await queueWithChoice('move', { path: picked.parent, size: aboutSize(total) }, { choice: picked.choice });
+  }
+
+  openBtn.addEventListener('click', () => run('open', {}, { quiet: true }));
+  for (const node of card.querySelectorAll('[data-ai-storage]')) {
+    node.addEventListener('click', () => {
+      if (node.dataset.aiStorage === 'move') startMove();
+      else if (node.dataset.aiStorage === 'remove') {
+        const group = node.dataset.aiGroup;
+        queueWithChoice('remove', { component: component(group), size: aboutSize(current?.sizes?.[group]) }, { group });
+      }
+    });
+  }
+  window.addEventListener('i18n:change', render);
+  document.addEventListener('view:change', (event) => { if (event.detail?.view === 'general') refresh(); });
+  refresh();
+})();

@@ -3022,6 +3022,49 @@
             </div>
           </details>
 
+          <!-- ═══ 卡片：AI 元件存放位置（ai-storage-client.js）═══
+               桌面版 Windows 才顯示（需要主程序橋接）；Mac、瀏覽器與手機遙控器維持隱藏。
+               一般情況只看到位置、空間與一顆按鈕；搬移與移除收在下方「變更位置與移除元件」。 -->
+          <section class="card" id="ai-storage-card" data-new-feature="ai-storage" hidden>
+            <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M5.5 13 8 4h8l2.5 9"/><line x1="6" y1="17" x2="6.01" y2="17"/><line x1="10" y1="17" x2="10.01" y2="17"/></svg><span data-i18n="aiStorage.title">AI 元件存放位置</span><span data-new-badge-slot></span></p>
+            <p class="sub section-intro" data-i18n="aiStorage.intro">AI 伴奏製作、精準對時與歌曲段落分析的元件都放在這裡，合計可能好幾 GB。解除安裝聲嶼時會詢問要保留哪些資料，預設全部保留。</p>
+            <div class="switch-row">
+              <div class="ai-storage-where">
+                <div class="label" data-i18n="aiStorage.location">目前位置</div>
+                <div class="sub ai-storage-path" id="ai-storage-path">—</div>
+                <div class="sub" id="ai-storage-space"></div>
+              </div>
+              <button id="ai-storage-open" class="btn btn-sm" type="button" data-i18n="aiStorage.open">開啟資料夾</button>
+            </div>
+            <p id="ai-storage-status" class="val val--status-message ai-storage-path" aria-live="polite" hidden></p>
+            <p id="ai-storage-status-detail" class="field-hint ai-storage-detail ai-storage-path" hidden></p>
+            <div id="ai-storage-actions" class="inline-row inline-row--wrap mt-10" hidden></div>
+            <details class="collapse" id="ai-storage-more">
+              <summary data-i18n="aiStorage.more">變更位置與移除元件</summary>
+              <div class="collapse-body">
+                <!-- ai-storage-move-sub / ai-storage-move-hint 的 id 不給 JS 用：設定頁瘦身 CSS 會收起沒有 id 的 .sub 與 p.val，
+                     有 id 這兩句才會一直顯示。 -->
+                <div class="switch-row">
+                  <div><div class="label" data-i18n="aiStorage.moveLabel">搬到其他硬碟</div><div class="sub" id="ai-storage-move-sub" data-i18n="aiStorage.moveSub">選一個有足夠空間的硬碟，聲嶼會複製並檢查後才切換。</div></div>
+                  <button class="btn btn-sm" type="button" data-ai-storage="move" data-i18n="aiStorage.change">變更位置</button>
+                </div>
+                <div class="switch-row" data-ai-group-row="separation">
+                  <div><div class="label" data-i18n="aiInstall.featureName">AI 伴奏製作</div><div class="sub" id="ai-storage-size-separation">—</div></div>
+                  <button class="btn btn-sm btn-ghost btn-danger" type="button" data-ai-storage="remove" data-ai-group="separation" data-i18n="aiStorage.remove">移除</button>
+                </div>
+                <div class="switch-row" data-ai-group-row="align">
+                  <div><div class="label" data-i18n="alignModel.featureName">精準對時（中文歌）</div><div class="sub" id="ai-storage-size-align">—</div></div>
+                  <button class="btn btn-sm btn-ghost btn-danger" type="button" data-ai-storage="remove" data-ai-group="align" data-i18n="aiStorage.remove">移除</button>
+                </div>
+                <div class="switch-row" data-ai-group-row="section">
+                  <div><div class="label" data-i18n="aiStorage.section">歌曲段落分析</div><div class="sub" id="ai-storage-size-section">—</div></div>
+                  <button class="btn btn-sm btn-ghost btn-danger" type="button" data-ai-storage="remove" data-ai-group="section" data-i18n="aiStorage.remove">移除</button>
+                </div>
+                <p id="ai-storage-move-hint" class="val mt-8" data-i18n="aiStorage.hint">搬移需要重新啟動聲嶼，過程中會大量讀寫硬碟，請避開直播時段。</p>
+              </div>
+            </details>
+          </section>
+
           <section class="card" id="app-update-card">
             <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 5v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"/></svg><span data-i18n="appUpdate.title">程式更新</span></p>
             <p class="sub section-intro" data-i18n="appUpdate.intro">請先按「檢查更新」查看是否有新版本；確認後才會由你決定是否重新啟動更新，直播中不會自動中斷。</p>
@@ -4341,8 +4384,10 @@
           <label for="danger-confirm-input">請輸入「<span id="danger-confirm-phrase"></span>」才能繼續</label>
           <input id="danger-confirm-input" class="input" type="text" autocomplete="off" spellcheck="false">
         </div>
+        <p id="danger-confirm-warning" class="danger-confirm-warning" role="alert" hidden></p>
         <div class="danger-confirm-actions">
           <button id="danger-confirm-cancel" class="btn btn-ghost" type="button">取消</button>
+          <button id="danger-confirm-alternate" class="btn" type="button" hidden></button>
           <button id="danger-confirm-submit" class="btn danger-confirm-submit" type="button" disabled>確認</button>
         </div>
       </div>
@@ -4632,6 +4677,7 @@
   <script src="/js/live-prep.js"></script>
   <script src="/js/auto-sync.js"></script>
   <script src="/js/align-model-client.js"></script>
+  <script src="/js/ai-storage-client.js"></script>
   <script src="/js/output-slim.js"></script>
   <script src="/js/template-picker-previews.js"></script>
   <script src="/js/library-add.js"></script>

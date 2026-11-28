@@ -294,6 +294,11 @@ try {
   }
   Copy-Item -LiteralPath $UpdaterNodeSource -Destination $UpdaterNodeTarget -Force
 
+  # The uninstaller runs this script with updater-node.exe to delete data the
+  # user chose to delete (electron/installer.nsh only asks and launches it).
+  # Plain Node cannot read app.asar, so it ships as a plain tools file.
+  Copy-Item -LiteralPath (Join-Path $Root "electron\uninstall-purge.js") -Destination (Join-Path $Resources "tools\uninstall-purge.js") -Force
+
   foreach ($name in @("electron", "assets")) {
     $source = Join-Path $Root $name
     if (-not (Test-Path -LiteralPath $source)) { throw "Missing required Electron application directory: $source" }
@@ -394,7 +399,7 @@ try {
 
   $UnpackedRoot = Join-Path $InstallerOutput "win-unpacked"
   $UnpackedResources = Join-Path $InstallerOutput "win-unpacked\resources"
-  foreach ($required in @("app.asar", "tools\spout\elitesand_spout_output.node", "tools\yt-dlp.exe", "tools\updater-node.exe", "tools\ai\supervisor.py", "tools\ai\worker.py", "tools\ai\haqumei_sidecar.py", "tools\ai\section_supervisor.py", "tools\ai\section_worker.py", "tools\ai\pitch_guide_worker.py", "tools\g2p\python.exe", "tools\g2p\python311.dll", "tools\g2p\python311.zip", "tools\g2p\python311._pth", "tools\g2p\Lib\site-packages\haqumei\haqumei.pyd")) {
+  foreach ($required in @("app.asar", "tools\spout\elitesand_spout_output.node", "tools\yt-dlp.exe", "tools\updater-node.exe", "tools\uninstall-purge.js", "tools\ai\supervisor.py", "tools\ai\worker.py", "tools\ai\haqumei_sidecar.py", "tools\ai\section_supervisor.py", "tools\ai\section_worker.py", "tools\ai\pitch_guide_worker.py", "tools\g2p\python.exe", "tools\g2p\python311.dll", "tools\g2p\python311.zip", "tools\g2p\python311._pth", "tools\g2p\Lib\site-packages\haqumei\haqumei.pyd")) {
     if (-not (Test-Path -LiteralPath (Join-Path $UnpackedResources $required))) {
       throw "Installer output is missing $required; the built installer would be broken on user machines."
     }

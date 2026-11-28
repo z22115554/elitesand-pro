@@ -1,0 +1,131 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+global.window = global.window || {};
+const I18n = require('../public/js/i18n.js');
+const { ERRORS } = require('../electron/ai-storage-i18n');
+
+function catalog() {
+  const entries = I18n.catalogs || {};
+  return entries;
+}
+
+test('every aiStorage string exists in all five languages, plain words, no emoji or product names', () => {
+  const source = read('public/js/i18n.js');
+  const keys = [...source.matchAll(/'(aiStorage\.[A-Za-z0-9_.-]+)':/g)].map((m) => m[1]);
+  assert.ok(keys.length > 100, 'strings found');
+  assert.equal(new Set(keys).size, keys.length, 'no duplicate keys');
+  for (const key of keys) {
+    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+      I18n.setLocale?.(locale, { persist: false, updateQuery: false });
+      const text = I18n.t(key);
+      assert.ok(text && text !== key, `${key} ${locale}`);
+      assert.ok(!/\p{Extended_Pictographic}/u.test(text), `${key} ${locale}: emoji`);
+      assert.ok(!/OBS|Streamlabs|XSplit/.test(text), `${key} ${locale}: product name`);
+      // Technical words only in the secondary "technical detail" lines.
+      if (!key.startsWith('aiStorage.reason.')) assert.ok(!/ACL|NTFS|junction|SHA-256|AppData/i.test(text), `${key} ${locale}: ${text}`);
+    }
+  }
+  I18n.setLocale?.('zh-TW', { persist: false, updateQuery: false });
+  assert.ok(catalog());
+});
+
+test('panel error texts are the same as the native dialog texts', () => {
+  for (const [code, values] of Object.entries(ERRORS)) {
+    ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].forEach((locale, i) => {
+      I18n.setLocale?.(locale, { persist: false, updateQuery: false });
+      assert.equal(I18n.t(`aiStorage.error.${code}`), values[i], `${code} ${locale}`);
+    });
+  }
+  I18n.setLocale?.('zh-TW', { persist: false, updateQuery: false });
+});
+
+test('approved zh-TW wording for the hint, the in-panel confirm and the queued state', () => {
+  I18n.setLocale?.('zh-TW', { persist: false, updateQuery: false });
+  assert.equal(I18n.t('aiStorage.hint'), '搬移需要重新啟動聲嶼，過程中會大量讀寫硬碟，請避開直播時段。');
+  assert.equal(I18n.t('aiStorage.confirm.body.move'), '搬移 AI 元件需要重新啟動聲嶼，大約需要幾分鐘，這段時間無法播放歌曲。如果正在直播，請等下播後再進行。');
+  assert.equal(I18n.t('aiStorage.confirm.live'), '目前正在播放或直播中，重新啟動會中斷伴奏。');
+  assert.equal(I18n.t('aiStorage.confirm.now.move'), '立即重新啟動並搬移');
+  assert.equal(I18n.t('aiStorage.confirm.later.move'), '下次開啟時再搬');
+  assert.equal(I18n.t('aiStorage.pending.move'), '已排定搬移，下次開啟聲嶼時會先問你再開始。');
+});
+
+test('panel code uses the in-panel confirm, CSS classes and existing components only', () => {
+  for (const file of ['public/js/ai-storage-client.js', 'public/js/section-analysis-client.js', 'public/js/ai-separation-client.js', 'public/js/align-model-client.js']) {
+    const text = read(file);
+    assert.ok(!/window\.confirm|window\.alert|window\.prompt|[^.\w]confirm\(|[^.\w]alert\(/.test(text), `${file}: native dialog`);
+    // CSS custom properties for progress bars are the existing pattern; fixed inline styles are not.
+    assert.ok(!/\.style\.(?!setProperty\('--)|style=/.test(text), `${file}: inline style`);
+  }
+  const client = read('public/js/ai-storage-client.js');
+  assert.ok(client.includes('PanelConfirm?.choose') && client.includes('PanelConfirm?.request'));
+  assert.ok(client.includes("byId('session-status')") && client.includes("byId('audio-player')"), 'reuses existing playing/live state');
+  const html = read('public/index.html');
+  const card = html.slice(html.indexOf('id="ai-storage-card"'), html.indexOf('id="app-update-card"'));
+  assert.ok(!card.includes('style='), 'no inline styles in the card');
+  assert.ok(card.includes('class="eyebrow"') && card.includes('<span data-i18n="aiStorage.title">'), 'title in a span so the settings help button survives translation');
+  assert.ok(card.includes('details class="collapse"'), 'rare and destructive actions grouped in the shared collapse');
+  assert.ok(card.includes('btn btn-sm btn-ghost btn-danger'), 'destructive buttons use the existing danger style');
+  assert.ok(card.includes(' hidden>'), 'hidden until the desktop bridge reports it');
+  const slim = read('public/js/settings-slim.js');
+  assert.ok(/'ytdlp-card', 'ai-storage-card', 'app-update-card'/.test(slim), 'listed next to the download tools card');
+  const confirm = read('public/js/danger-confirm.js');
+  assert.ok(confirm.includes('window.PanelConfirm = { request: requestSimple, choose }'));
+  const css = read('public/css/panel.css');
+  assert.ok(css.includes('.ai-storage-path { overflow-wrap: anywhere; }'));
+  assert.ok(/\.danger-confirm-warning \{[^}]*var\(--warning\)/.test(css), 'existing colour token');
+});
+
+test('three-choice confirm resolves primary, alternate or nothing and shows the warning above the buttons', async () => {
+  class El {
+    constructor(id) { this.id = id; this.hidden = true; this.textContent = ''; this.value = ''; this.disabled = false; this.listeners = {}; this.classList = { toggle() {}, remove() {} }; }
+    addEventListener(type, fn) { this.listeners[type] = fn; }
+    focus() {}
+    click() { this.listeners.click?.({ target: this }); }
+  }
+  const ids = ['danger-confirm-modal', 'danger-confirm-title', 'danger-confirm-summary', 'danger-confirm-impact', 'danger-confirm-phrase', 'danger-confirm-input', 'danger-confirm-input-field', 'danger-confirm-cancel', 'danger-confirm-submit', 'danger-confirm-alternate', 'danger-confirm-warning'];
+  const els = Object.fromEntries(ids.map((id) => [id, new El(id)]));
+  const saved = { window: global.window, document: global.document, raf: global.requestAnimationFrame };
+  global.window = { I18n: { t: (k) => k, translate: (v) => v } };
+  global.document = { getElementById: (id) => els[id], activeElement: null, contains: () => false, addEventListener() {} };
+  global.requestAnimationFrame = (fn) => fn();
+  try {
+    const src = read('public/js/danger-confirm.js');
+    new Function('window', 'document', 'requestAnimationFrame', src)(global.window, global.document, global.requestAnimationFrame);
+    const { choose } = global.window.PanelConfirm;
+    let p = choose({ title: 't', summary: 's', impact: 'i', confirmLabel: 'now', alternateLabel: 'later', warning: 'live!' });
+    assert.equal(els['danger-confirm-warning'].hidden, false);
+    assert.equal(els['danger-confirm-warning'].textContent, 'live!');
+    assert.equal(els['danger-confirm-alternate'].textContent, 'later');
+    els['danger-confirm-alternate'].click();
+    assert.equal(await p, 'alternate');
+    assert.equal(els['danger-confirm-warning'].hidden, true, 'reset after closing');
+    p = choose({ confirmLabel: 'now', alternateLabel: 'later' });
+    assert.equal(els['danger-confirm-warning'].hidden, true, 'no warning when not playing or live');
+    els['danger-confirm-submit'].click();
+    assert.equal(await p, 'primary');
+    p = choose({ confirmLabel: 'now', alternateLabel: 'later' });
+    els['danger-confirm-cancel'].click();
+    assert.equal(await p, null);
+    p = global.window.PanelConfirm.request({ title: 'x' });
+    assert.equal(els['danger-confirm-alternate'].hidden, true, 'ordinary confirms keep two buttons');
+    els['danger-confirm-submit'].click();
+    assert.equal(await p, true);
+  } finally {
+    global.window = saved.window; global.document = saved.document; global.requestAnimationFrame = saved.raf;
+  }
+});
+
+test('whats-new and NEW badge entries exist for the card', () => {
+  const data = require('../public/js/whats-new-data.js');
+  const item = data.UNRELEASED.find((entry) => entry.feature === 'ai-storage');
+  assert.ok(item && item.title.length === 5 && item.desc.length === 5);
+  assert.ok(item.desc.every((text) => !/OBS|Streamlabs|\p{Extended_Pictographic}/u.test(text)));
+  assert.ok(/'ai-storage': '\d{4}-\d{2}-\d{2}', \/\/ /.test(read('public/js/new-badges.js')));
+  assert.ok(read('public/index.html').includes('data-new-feature="ai-storage"'));
+});

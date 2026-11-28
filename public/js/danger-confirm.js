@@ -18,6 +18,9 @@
   const inputField = document.getElementById('danger-confirm-input-field');
   const cancel = document.getElementById('danger-confirm-cancel');
   const submit = document.getElementById('danger-confirm-submit');
+  // 選用：第三顆按鈕與按鈕上方的提醒句（PanelConfirm.choose）。缺少時一般確認照常運作。
+  const alternate = document.getElementById('danger-confirm-alternate');
+  const warning = document.getElementById('danger-confirm-warning');
 
   let pending = null;
   let expectedPhrase = '';
@@ -26,6 +29,8 @@
 
   function close(accepted) {
     if (!pending) return;
+    if (alternate) { alternate.hidden = true; alternate.textContent = ''; }
+    if (warning) { warning.hidden = true; warning.textContent = ''; }
     const resolve = pending;
     pending = null;
     modal.hidden = true;
@@ -78,12 +83,30 @@
     return new Promise((resolve) => { pending = resolve; });
   }
 
+  // 三選一：resolve 'primary'（確認鍵）、'alternate'（第三顆）或 null（取消／Esc／點背景）。
+  // warning 有內容時以醒目文字放在按鈕正上方，只是提醒、不會擋住操作。
+  function choose(options) {
+    const config = options && typeof options === 'object' ? options : {};
+    if (!alternate || !warning || pending) return Promise.resolve(null);
+    const result = request({ ...config, requirePhrase: false, tone: config.tone || 'neutral' });
+    if (!pending) return result.then(() => null);
+    alternate.textContent = tr(String(config.alternateLabel || ''));
+    alternate.hidden = !config.alternateLabel;
+    const text = config.warning ? tr(String(config.warning)) : '';
+    warning.textContent = text;
+    warning.hidden = !text;
+    // 正在播放／直播中時，Enter 不該直接觸發重新啟動：焦點改放在較安全的那顆。
+    if (config.focusAlternate && config.alternateLabel) requestAnimationFrame(() => requestAnimationFrame(() => alternate.focus()));
+    return result.then((value) => (value === 'alternate' ? 'alternate' : value === true ? 'primary' : null));
+  }
+
   function requestSimple(options) {
     const config = options && typeof options === 'object' ? options : {};
     return request({ ...config, requirePhrase: false, tone: config.tone || 'neutral' });
   }
 
   cancel.addEventListener('click', () => close(false));
+  if (alternate) alternate.addEventListener('click', () => close('alternate'));
   submit.addEventListener('click', () => {
     if (inputMatches()) close(true);
   });
@@ -104,5 +127,5 @@
   });
 
   window.DangerConfirm = { request };
-  window.PanelConfirm = { request: requestSimple };
+  window.PanelConfirm = { request: requestSimple, choose };
 })();

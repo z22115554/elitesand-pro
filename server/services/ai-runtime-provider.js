@@ -26,7 +26,7 @@ const { Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const { spawn } = require('child_process');
 const AdmZip = require('adm-zip');
-const { dataDir } = require('../utils/app-paths');
+const { aiDataDir, assertAiStorageWritable } = require('../utils/app-paths');
 const { createLogger } = require('../utils/logger');
 const { safeRemove } = require('../utils/safe-remove');
 const { inspectDiskSpace } = require('./disk-space');
@@ -36,7 +36,7 @@ const packageTrust = require('./python-package-trust');
 
 const log = createLogger('AIRuntimeProvider');
 
-const RUNTIME_DIR = path.join(dataDir, 'ai-runtime');
+const RUNTIME_DIR = path.join(aiDataDir, 'ai-runtime');
 const PYTHON_DIR = path.join(RUNTIME_DIR, 'python');
 const { MAC_PYTHON, MAC_RUNTIME_ID, MIN_DARWIN_MAJOR } = require('./python-mac-runtime-trust');
 const os = require('os');
@@ -51,7 +51,7 @@ function sitePackagesFor(platform = process.platform, pythonDir = PYTHON_DIR) {
 }
 const PYTHON_EXE = pythonExeFor();
 const MARKER_FILE = path.join(RUNTIME_DIR, '.installed.json');
-const MODEL_DIR = path.join(dataDir, 'ai-models');
+const MODEL_DIR = path.join(aiDataDir, 'ai-models');
 const MODEL_FILENAME = 'vocals_mel_band_roformer.ckpt';
 const MODEL_FILE = path.join(MODEL_DIR, MODEL_FILENAME);
 const MODEL_MIN_BYTES = 850 * 1024 * 1024;
@@ -384,6 +384,7 @@ function killProcessTree(proc) {
 function runPythonStep(args, { cwd, pythonExe = PYTHON_EXE, onOutput, spawnImpl = spawn, timeoutMs = 20 * 60 * 1000, env, abortSignal } = {}) {
   return new Promise((resolve, reject) => {
     if (abortSignal?.aborted) { reject(cancelledError()); return; }
+    assertAiStorageWritable();
     let settled = false;
     let cancelled = false;
     let cancelFallback = null;
@@ -395,7 +396,20 @@ function runPythonStep(args, { cwd, pythonExe = PYTHON_EXE, onOutput, spawnImpl 
       abortSignal?.removeEventListener('abort', onAbort);
       fn(value);
     };
-    const proc = spawnImpl(pythonExe, args, {
+    // pip wheels and extraction scratch files should not silently fill C:.
+    // Use a private per-step directory when the desktop chose external storage.
+    let scratch = null;
+    const childEnv = { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', ...env };
+    if (process.platform === 'win32' && process.env.ELITESAND_AI_STORAGE_MODE && process.env.ELITESAND_AI_DATA_DIR !== process.env.ELITESAND_DATA_DIR) {
+      const root = path.join(aiDataDir, '.install-tmp');
+      fs.mkdirSync(root, { recursive: true });
+      scratch = fs.mkdtempSync(path.join(root, 'step-'));
+      for (const key of Object.keys(childEnv)) if (['TEMP', 'TMP', 'TMPDIR'].includes(key.toUpperCase())) delete childEnv[key];
+      Object.assign(childEnv, { TEMP: scratch, TMP: scratch, TMPDIR: scratch });
+    }
+    const cleanScratch = () => { if (scratch) fs.promises.rm(scratch, { recursive: true, force: true }).catch(() => {}); };
+    let proc;
+    try { proc = spawnImpl(pythonExe, args, {
       cwd,
       windowsHide: true,
       // withFfmpegOnPath：audio-separator 的 Separator.__init__ 無條件用裸指令檢查 ffmpeg，
@@ -403,8 +417,8 @@ function runPythonStep(args, { cwd, pythonExe = PYTHON_EXE, onOutput, spawnImpl 
       // FileNotFoundError 擋掉（使用者用程式內按鈕下載的 ffmpeg 在 dataDir/bin，不在 PATH 上）。
       // env 參數：其他呼叫端（例如 section-runtime-provider.js 需要另外設 HF_HOME/TORCH_HOME）
       // 可以疊加自己的變數，預設值不變，不影響既有呼叫。
-      env: withFfmpegOnPath({ ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', ...env }),
-    });
+      env: withFfmpegOnPath(childEnv),
+    }); } catch (error) { cleanScratch(); reject(error); return; }
     let stderrTail = '';
     const timer = setTimeout(() => {
       killProcessTree(proc);
@@ -425,8 +439,9 @@ function runPythonStep(args, { cwd, pythonExe = PYTHON_EXE, onOutput, spawnImpl 
       stderrTail = (stderrTail + text).slice(-4000);
       onOutput?.(text);
     });
-    proc.on('error', (err) => settle(reject, cancelled ? cancelledError() : err));
+    proc.on('error', (err) => { cleanScratch(); settle(reject, cancelled ? cancelledError() : err); });
     proc.on('exit', (code) => {
+      cleanScratch();
       if (cancelled) settle(reject, cancelledError());
       else if (code === 0) settle(resolve);
       else settle(reject, new Error(`指令失敗（exit ${code}）：python ${args.join(' ')}\n${stderrTail}`));
@@ -533,6 +548,7 @@ async function downloadRuntime({
     };
 
     try {
+      assertAiStorageWritable();
       fs.mkdirSync(RUNTIME_DIR, { recursive: true });
       safeRemove(tmpZip);
       safeRemove(tmpPythonDir);
@@ -641,6 +657,7 @@ async function downloadRuntime({
  * audio-separator 內建、全部指向 GitHub 的 --download_model_only。
  */
 async function downloadPrimaryModel({ downloadImpl = downloadPrimaryModelFile, onProgress, abortSignal } = {}) {
+  assertAiStorageWritable();
   if (!isAvailable()) throw new Error('AI 分離 Python 元件尚未安裝。');
   if (isModelAvailable()) {
     ensureSupportFiles(MODEL_DIR);

@@ -17,7 +17,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { dataDir } = require('../utils/app-paths');
+const { aiDataDir, assertAiStorageWritable } = require('../utils/app-paths');
 const { createLogger } = require('../utils/logger');
 const { inspectDiskSpace } = require('./disk-space');
 const { fetchToFile } = require('./ai-runtime-provider');
@@ -25,7 +25,7 @@ const { safeRemove } = require('../utils/safe-remove');
 
 const log = createLogger('WebgpuRuntimeProvider');
 
-const MODEL_DIR = path.join(dataDir, 'ai-models', 'webgpu');
+const MODEL_DIR = path.join(aiDataDir, 'ai-models', 'webgpu');
 const MARKER_FILE = path.join(MODEL_DIR, '.installed.json');
 
 const GRAPH_FILE = 'syhft_core_folded_fp16_webgpu.onnx';
@@ -92,6 +92,7 @@ async function downloadModel({
   if (downloadInFlight) return downloadInFlight;
 
   downloadInFlight = (async () => {
+    assertAiStorageWritable();
     fs.mkdirSync(MODEL_DIR, { recursive: true });
     let stage = 'start';
     const progress = (nextStage, extra = {}) => {

@@ -13,6 +13,21 @@
     return b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
   }
 
+  const storageEl = document.createElement('p');
+  storageEl.className = 'val mt-8 ai-storage-path';
+  storageEl.id = 'align-model-storage';
+  if (hintEl) hintEl.after(storageEl);
+  async function refreshStorage() {
+    let info = null;
+    try {
+      const response = await fetch('/api/ai-storage/preflight?component=align', { cache: 'no-store' });
+      if (response.ok) info = await response.json();
+    } catch (_) { /* Existing server check remains authoritative. */ }
+    storageEl.textContent = info?.mode === 'unsafe-configured' ? T('aiStorage.unavailable') : info?.directory
+      ? T('aiStorage.detail', { path: info.directory, free: info.known ? fmtBytes(info.freeBytes) : T('aiStorage.unknown'), required: fmtBytes(info.thresholdBytes) })
+      : T('aiStorage.localOnly');
+    return info;
+  }
   const isMac = (s) => s && s.platform === 'darwin';
 
   // Mac：說明改成 CPU 版＋照實的大小（Windows 維持 data-i18n 的原文）
@@ -89,11 +104,15 @@
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     try {
+      const info = await refreshStorage();
+      if (info?.mode === 'unsafe-configured') throw new Error(T('aiStorage.unavailable'));
+      if (info?.low) throw new Error(T('aiStorage.insufficient', { path: info.directory, free: fmtBytes(info.freeBytes), required: fmtBytes(info.thresholdBytes) }));
       const res = await PinAuth.fetchWithPin('/api/align-model/runtime/download', { method: 'POST' });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         AppShared.showToast?.(body.reason === 'MAC_UNSUPPORTED'
           ? unsupportedText(body.unsupportedReason)
+          : body.code === 'AI_STORAGE_UNAVAILABLE' || body.reason === 'AI_STORAGE_UNAVAILABLE' ? T('aiStorage.unavailable')
           : T('alignModel.failed', { error: body.reason || `HTTP ${res.status}` }), 'error');
       }
     } catch (err) {
@@ -103,9 +122,10 @@
   });
 
   // 狀態文字是程式填的，換語言時要重畫
-  window.addEventListener('i18n:change', () => refresh());
+  window.addEventListener('i18n:change', () => { refresh(); refreshStorage(); });
   document.addEventListener('view:change', (event) => {
-    if (event.detail?.view === 'general') refresh();
+    if (event.detail?.view === 'general') { refresh(); refreshStorage(); }
   });
   refresh();
+  refreshStorage();
 })();

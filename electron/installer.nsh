@@ -3,10 +3,14 @@
 ; renders its required agreement page before the destination and shortcut pages.
 ;
 ; DATA-SAFETY CONTRACT:
-; Installer, update, reinstall and uninstall flows must never delete songs,
-; settings, history, credentials, user configuration, or any other persistent
-; user data. Destructive cleanup belongs only to explicit in-app actions that
-; target a specific item and can validate what is being removed.
+; Installer, update and reinstall flows must never delete songs, settings,
+; history, credentials, user configuration, or any other persistent user data.
+; Uninstall deletes data ONLY when the user explicitly chooses it on the
+; uninstall page ("only AI components", or "all data" confirmed a second time;
+; default: keep everything; never on upgrade/reinstall, never when silent).
+; All of that deletion is performed by the validated, unit-tested script
+; resources\tools\uninstall-purge.js (electron/uninstall-purge.js), never by
+; NSIS itself: this file contains no recursive delete of any data path.
 
 !include "LogicLib.nsh"
 !include "nsDialogs.nsh"
@@ -33,6 +37,68 @@
 
 ; Keep the language choice consistent across built-in and custom pages.
 LangString EsCloseBeforeSetup 1033 "Close Elitesand Pro from the system tray before running setup again."
+; Uninstall data choice (see un.EsDataChoicePre / un.EsDataRemove).
+LangString EsDataTitle 1033 "What should be kept?"
+LangString EsDataSubtitle 1033 "You can choose whether to delete your data as well."
+LangString EsDataKeep 1033 "Keep all data"
+LangString EsDataAi 1033 "Delete only the AI components (they can be downloaded again)"
+LangString EsDataAll 1033 "Delete all data (songs, lyrics, settings)"
+LangString EsDataAllConfirm 1033 "Really delete all songs, lyrics and settings? This cannot be undone. If you are only reinstalling to fix a problem, keep your data."
+LangString EsDataKeptAt 1033 "Your data was kept in:"
+LangString EsDataSongsAt 1033 "Songs folder:"
+LangString EsDataForeignKept 1033 "Your own song folder still holds other files, which were not deleted:"
+LangString EsDataSomeSkipped 1033 "Some files were in use or could not be deleted and were skipped. Details:"
+LangString EsDataNoRuntime 1033 "The part needed to delete data is missing, so nothing was deleted. Your data is in:"
+LangString EsDataMediaMissing 1033 "The drive with the songs folder is not connected, so the songs there were not deleted:"
+LangString EsDataTitle 1028 "要保留哪些資料？"
+LangString EsDataSubtitle 1028 "解除安裝聲嶼時，可以選擇是否一併刪除資料。"
+LangString EsDataKeep 1028 "保留所有資料"
+LangString EsDataAi 1028 "只刪除 AI 元件（之後可以重新下載）"
+LangString EsDataAll 1028 "刪除所有資料（歌曲、歌詞、設定）"
+LangString EsDataAllConfirm 1028 "確定要刪除所有歌曲、歌詞和設定嗎？刪除後無法復原。如果只是要重新安裝來排除問題，建議保留資料。"
+LangString EsDataKeptAt 1028 "你的資料保留在："
+LangString EsDataSongsAt 1028 "歌曲資料夾："
+LangString EsDataForeignKept 1028 "你自己選的歌曲資料夾裡還有其他檔案，沒有刪除："
+LangString EsDataSomeSkipped 1028 "有些檔案正在使用中或無法刪除，已略過。詳細清單："
+LangString EsDataNoRuntime 1028 "找不到刪除資料需要的元件，沒有刪除任何資料。資料在："
+LangString EsDataMediaMissing 1028 "歌曲資料夾所在的硬碟沒有接上，那裡的歌曲沒有刪除："
+LangString EsDataTitle 1041 "どのデータを残しますか？"
+LangString EsDataSubtitle 1041 "アンインストール時に、データも削除するかを選べます。"
+LangString EsDataKeep 1041 "すべてのデータを残す"
+LangString EsDataAi 1041 "AI コンポーネントだけ削除する（後で再ダウンロードできます）"
+LangString EsDataAll 1041 "すべてのデータを削除する（曲・歌詞・設定）"
+LangString EsDataAllConfirm 1041 "曲・歌詞・設定をすべて削除しますか？元に戻せません。問題解決のために再インストールするだけなら、データは残しておくことをおすすめします。"
+LangString EsDataKeptAt 1041 "データは次の場所に残っています："
+LangString EsDataSongsAt 1041 "曲のフォルダー："
+LangString EsDataForeignKept 1041 "自分で選んだ曲のフォルダーに他のファイルがあるため、削除していません："
+LangString EsDataSomeSkipped 1041 "使用中などで削除できなかったファイルはスキップしました。詳細："
+LangString EsDataNoRuntime 1041 "データの削除に必要な部品が見つからないため、何も削除していません。データの場所："
+LangString EsDataMediaMissing 1041 "曲のフォルダーがあるドライブが接続されていないため、そこにある曲は削除していません："
+LangString EsDataTitle 1042 "어떤 데이터를 남길까요?"
+LangString EsDataSubtitle 1042 "제거할 때 데이터도 함께 삭제할지 선택할 수 있습니다."
+LangString EsDataKeep 1042 "모든 데이터 유지"
+LangString EsDataAi 1042 "AI 구성 요소만 삭제(나중에 다시 다운로드 가능)"
+LangString EsDataAll 1042 "모든 데이터 삭제(노래, 가사, 설정)"
+LangString EsDataAllConfirm 1042 "모든 노래, 가사, 설정을 삭제할까요? 되돌릴 수 없습니다. 문제 해결을 위해 다시 설치하는 것이라면 데이터를 유지하는 것을 권장합니다."
+LangString EsDataKeptAt 1042 "데이터가 남아 있는 위치:"
+LangString EsDataSongsAt 1042 "노래 폴더:"
+LangString EsDataForeignKept 1042 "직접 고른 노래 폴더에 다른 파일이 있어 삭제하지 않았습니다:"
+LangString EsDataSomeSkipped 1042 "사용 중이거나 삭제할 수 없는 파일은 건너뛰었습니다. 자세한 내용:"
+LangString EsDataNoRuntime 1042 "데이터 삭제에 필요한 구성 요소가 없어 아무것도 삭제하지 않았습니다. 데이터 위치:"
+LangString EsDataMediaMissing 1042 "노래 폴더가 있는 드라이브가 연결되어 있지 않아 그곳의 노래는 삭제하지 않았습니다:"
+LangString EsDataTitle 2052 "要保留哪些数据？"
+LangString EsDataSubtitle 2052 "卸载聲嶼时，可以选择是否一并删除数据。"
+LangString EsDataKeep 2052 "保留所有数据"
+LangString EsDataAi 2052 "只删除 AI 组件（之后可以重新下载）"
+LangString EsDataAll 2052 "删除所有数据（歌曲、歌词、设置）"
+LangString EsDataAllConfirm 2052 "确定要删除所有歌曲、歌词和设置吗？删除后无法恢复。如果只是要重新安装来排除问题，建议保留数据。"
+LangString EsDataKeptAt 2052 "你的数据保留在："
+LangString EsDataSongsAt 2052 "歌曲文件夹："
+LangString EsDataForeignKept 2052 "你自己选的歌曲文件夹里还有其他文件，没有删除："
+LangString EsDataSomeSkipped 2052 "有些文件正在使用中或无法删除，已跳过。详细清单："
+LangString EsDataNoRuntime 2052 "找不到删除数据需要的组件，没有删除任何数据。数据在："
+LangString EsDataMediaMissing 2052 "歌曲文件夹所在的硬盘没有接上，那里的歌曲没有删除："
+
 LangString EsShortcutIntro 1033 "Choose the shortcuts you want to create. You can remove them later."
 LangString EsShortcutDesktop 1033 "Create an Elitesand Pro shortcut on the desktop"
 LangString EsShortcutStartMenu 1033 "Create an Elitesand Pro shortcut in the Start menu"
@@ -190,6 +256,8 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
       Push "$APPDATA\Elitesand Pro\data\updates-v2"
       Call un.EsRemoveUpdateWorkspace
     EsUninstallUpdatesDone:
+      ; Uninstall data choice: real uninstalls only (inside IfNot isUpdated).
+      Call un.EsDataRemove
     ${EndIf}
   !macroend
 
@@ -228,6 +296,175 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
     Pop $1
     Pop $0
   FunctionEnd
+
+  ; ── Uninstall data choice (BEGIN) ────────────────────────────────────────
+  ; NSIS only asks and launches. Every validation and every deletion is done
+  ; by resources\tools\uninstall-purge.js with the bundled Node runtime
+  ; (resources\tools\updater-node.exe), which is still in $INSTDIR here:
+  ; electron-builder runs customUnInstall before it removes the program files.
+  Var EsDataChoice        ; 0 keep everything (default), 1 AI components, 2 all data
+  Var EsDataRadioKeep
+  Var EsDataRadioAi
+  Var EsDataRadioAll
+
+  !macro customUnWelcomePage
+    !insertmacro MUI_UNPAGE_WELCOME
+    UninstPage custom un.EsDataChoicePre un.EsDataChoiceLeave
+  !macroend
+
+  Function un.EsDataChoicePre
+    StrCpy $EsDataChoice "0"
+    ${If} ${isUpdated}
+      Abort
+    ${EndIf}
+    IfSilent 0 +2
+    Abort
+    !insertmacro MUI_HEADER_TEXT "$(EsDataTitle)" "$(EsDataSubtitle)"
+    nsDialogs::Create 1018
+    Pop $0
+    ${NSD_CreateRadioButton} 0u 6u 300u 14u "$(EsDataKeep)"
+    Pop $EsDataRadioKeep
+    ${NSD_AddStyle} $EsDataRadioKeep ${WS_GROUP}
+    ${NSD_CreateRadioButton} 0u 28u 300u 14u "$(EsDataAi)"
+    Pop $EsDataRadioAi
+    ${NSD_CreateRadioButton} 0u 50u 300u 14u "$(EsDataAll)"
+    Pop $EsDataRadioAll
+    ${NSD_Check} $EsDataRadioKeep
+    nsDialogs::Show
+  FunctionEnd
+
+  Function un.EsDataChoiceLeave
+    StrCpy $EsDataChoice "0"
+    ${NSD_GetState} $EsDataRadioAi $0
+    ${If} $0 == ${BST_CHECKED}
+      StrCpy $EsDataChoice "1"
+    ${EndIf}
+    ${NSD_GetState} $EsDataRadioAll $0
+    ${If} $0 == ${BST_CHECKED}
+      ; Second confirmation, default No: answering No stays on this page.
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$(EsDataAllConfirm)" /SD IDNO IDYES +2
+      Abort
+      StrCpy $EsDataChoice "2"
+    ${EndIf}
+  FunctionEnd
+
+  ; Runs inside the uninstall section (customUnInstall, real uninstall only).
+  ; The script gets its paths from environment variables (no quoting issues,
+  ; e.g. an install folder "D:\") and reports back through a result file the
+  ; uninstaller creates: UTF-16LE lines = log file, song folder kept because
+  ; it holds other files, song folder on a drive that is not connected, and
+  ; (mode "locate", which deletes nothing) where the songs are.
+  Function un.EsDataRemove
+    Push $R0
+    Push $R1
+    Push $R2
+    Push $R3
+    Push $R4
+    Push $R5
+    Push $R6
+    Push $R7
+    Push $R8
+    ; Silent uninstall: keep everything, say nothing.
+    IfSilent EsDataDone
+    StrCpy $R1 "locate"
+    StrCmp $EsDataChoice "1" 0 +2
+    StrCpy $R1 "ai"
+    StrCmp $EsDataChoice "2" 0 +2
+    StrCpy $R1 "all"
+    StrCpy $R5 ""
+    StrCpy $R6 ""
+    StrCpy $R7 ""
+    StrCpy $R8 ""
+    StrCpy $R0 "error"
+    IfFileExists "$INSTDIR\resources\tools\updater-node.exe" 0 EsDataReported
+    IfFileExists "$INSTDIR\resources\tools\uninstall-purge.js" 0 EsDataReported
+    GetTempFileName $R2
+    System::Call 'kernel32::SetEnvironmentVariable(t "ELITESAND_PURGE_INSTALL", t "$INSTDIR") i'
+    System::Call 'kernel32::SetEnvironmentVariable(t "ELITESAND_PURGE_APPDATA", t "$APPDATA") i'
+    System::Call 'kernel32::SetEnvironmentVariable(t "ELITESAND_PURGE_TEMP", t "$TEMP") i'
+    System::Call 'kernel32::SetEnvironmentVariable(t "ELITESAND_PURGE_RESULT", t "$R2") i'
+    System::Call 'kernel32::SetEnvironmentVariable(t "ELITESAND_PURGE_PROTECT", t "$PROFILE|$DOCUMENTS|$DESKTOP|$MUSIC|$PICTURES|$VIDEOS|$APPDATA|$LOCALAPPDATA|$TEMP") i'
+    nsExec::Exec '"$INSTDIR\resources\tools\updater-node.exe" "$INSTDIR\resources\tools\uninstall-purge.js" $R1'
+    Pop $R0
+    ClearErrors
+    FileOpen $R3 "$R2" r
+    IfErrors EsDataResultRead
+    FileSeek $R3 2 SET
+    FileReadUTF16LE $R3 $R5
+    FileReadUTF16LE $R3 $R6
+    FileReadUTF16LE $R3 $R7
+    FileReadUTF16LE $R3 $R8
+    FileClose $R3
+  EsDataResultRead:
+    Delete "$R2"
+    Push $R5
+    Call un.EsDataTrim
+    Pop $R5
+    Push $R6
+    Call un.EsDataTrim
+    Pop $R6
+    Push $R7
+    Call un.EsDataTrim
+    Pop $R7
+    Push $R8
+    Call un.EsDataTrim
+    Pop $R8
+  EsDataReported:
+    StrCmp $R1 "locate" 0 EsDataAfterDelete
+    ; Keep: where the data is (and the songs, if the script could tell).
+    StrCpy $R3 "$(EsDataKeptAt)$\r$\n$APPDATA\Elitesand Pro"
+    StrCmp $R8 "" +2
+    StrCpy $R3 "$R3$\r$\n$(EsDataSongsAt)$\r$\n$R8"
+    MessageBox MB_OK|MB_ICONINFORMATION "$R3" /SD IDOK
+    Goto EsDataDone
+  EsDataAfterDelete:
+    StrCmp $R0 "error" EsDataNoRuntime
+    StrCmp $R0 "timeout" EsDataNoRuntime
+    ; Exit code bits: 1 skipped, 2 own song folder kept, 4 refused, 8 failed,
+    ; 16 song folder on a drive that is not connected.
+    IntOp $R3 $R0 & 2
+    StrCmp $R3 0 +2
+    MessageBox MB_OK|MB_ICONINFORMATION "$(EsDataForeignKept)$\r$\n$R6" /SD IDOK
+    IntOp $R3 $R0 & 16
+    StrCmp $R3 0 +2
+    MessageBox MB_OK|MB_ICONINFORMATION "$(EsDataMediaMissing)$\r$\n$R7" /SD IDOK
+    IntOp $R3 $R0 & 13
+    StrCmp $R3 0 EsDataDone
+    StrCmp $R5 "" 0 +2
+    StrCpy $R5 "$TEMP"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(EsDataSomeSkipped)$\r$\n$R5" /SD IDOK
+    Goto EsDataDone
+  EsDataNoRuntime:
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(EsDataNoRuntime)$\r$\n$APPDATA\Elitesand Pro" /SD IDOK
+  EsDataDone:
+    Pop $R8
+    Pop $R7
+    Pop $R6
+    Pop $R5
+    Pop $R4
+    Pop $R3
+    Pop $R2
+    Pop $R1
+    Pop $R0
+  FunctionEnd
+
+  ; Remove the trailing CR/LF that FileReadUTF16LE keeps.
+  Function un.EsDataTrim
+    Exch $0
+    Push $1
+  EsDataTrimLoop:
+    StrCpy $1 $0 1 -1
+    StrCmp $1 "$\r" EsDataTrimCut
+    StrCmp $1 "$\n" EsDataTrimCut
+    Goto EsDataTrimDone
+  EsDataTrimCut:
+    StrCpy $0 $0 -1
+    Goto EsDataTrimLoop
+  EsDataTrimDone:
+    Pop $1
+    Exch $0
+  FunctionEnd
+  ; ── Uninstall data choice (END) ──────────────────────────────────────────
 !endif
 
 !macro customInstallMode

@@ -33,7 +33,7 @@
     { key: 'connect', cards: ['obs-url-card', 'obs-ws-card', 'lan-info-card', 'twitch-card'] },
     { key: 'audio', cards: ['dual-audio-card'] },
     { key: 'hotkeys', cards: ['hotkeys-card'] },
-    { key: 'components', cards: ['ytdlp-card', 'app-update-card', 'announcement-card'] },
+    { key: 'components', cards: ['ytdlp-card', 'ai-storage-card', 'app-update-card', 'announcement-card'] },
     { key: 'privacy', cards: ['pin-settings-card', 'usage-telemetry-card', 'lyric-offset-sync-card'] },
     { key: 'troubleshoot', cards: ['error-history-card', 'feedback-card'] },
   ];

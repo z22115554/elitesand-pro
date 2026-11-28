@@ -24,7 +24,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { dataDir } = require('../utils/app-paths');
+const { aiDataDir, assertAiStorageWritable } = require('../utils/app-paths');
 const { createLogger } = require('../utils/logger');
 const { inspectDiskSpace } = require('./disk-space');
 const { safeRemove } = require('../utils/safe-remove');
@@ -47,7 +47,7 @@ const packageTrust = require('./python-package-trust');
 
 const log = createLogger('AlignRuntimeProvider');
 
-const RUNTIME_DIR = path.join(dataDir, 'align-runtime');
+const RUNTIME_DIR = path.join(aiDataDir, 'align-runtime');
 const PYTHON_DIR = path.join(RUNTIME_DIR, 'python');
 // Windows：embeddable 的 python.exe；Mac：python-build-standalone 的 bin/python3
 const PYTHON_EXE = pythonExeFor(process.platform, PYTHON_DIR);
@@ -211,6 +211,7 @@ function warmup(files, { abortSignal, runPythonStepImpl = runPythonStep } = {}) 
 }
 
 async function downloadRuntime({ onProgress, abortSignal, platform = process.platform, forceCpu = false, ...macOptions } = {}) {
+  assertAiStorageWritable();
   if (platform === 'darwin') return downloadMacRuntime({ onProgress, abortSignal, ...macOptions });
   if (platform !== 'win32') throw new Error('目前只支援 Windows 的自動下載。');
   if (downloadInFlight) return downloadInFlight;
@@ -263,7 +264,7 @@ async function downloadRuntime({ onProgress, abortSignal, platform = process.pla
 
         progress('install-packages', { step: 'pip-resolve', detail: null, downloadedBytes: 0, totalBytes: null, percent: null });
         fs.writeFileSync(REQUIREMENTS_FILE, `${PIP_REQUIREMENTS.join('\n')}\n`, 'utf8');
-        await runPythonStep(['-m', 'pip', 'install', '--no-warn-script-location', '--progress-bar', 'on', '--only-binary', ':all:',
+        await runPythonStep(['-m', 'pip', 'install', '--no-cache-dir', '--no-warn-script-location', '--progress-bar', 'on', '--only-binary', ':all:',
           '--no-deps', '--require-hashes', '-r', REQUIREMENTS_FILE], {
           cwd: tmpPythonDir,
           pythonExe: tmpPythonExe,

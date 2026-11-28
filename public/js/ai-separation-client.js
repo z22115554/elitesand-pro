@@ -199,8 +199,9 @@
   function installErrorText(result) {
     const r = result || {};
     if (r.code === 'MAC_UNSUPPORTED') return t(r.unsupportedReason === 'intel' ? 'aiInstall.macUnsupportedIntel' : 'aiInstall.macUnsupportedOs');
-    if (r.code === 'DISK_FULL') return t('aiInstall.diskFull');
+    if (r.code === 'DISK_FULL') return t('aiInstall.diskFull') + (r.reason ? ' — ' + r.reason : '');
     if (r.code === 'FFMPEG_MISSING') return t('aiInstall.ffmpegFailed');
+    if (r.code === 'AI_STORAGE_UNAVAILABLE') return t('aiStorage.unavailable');
     return r.reason || '';
   }
 
@@ -246,6 +247,30 @@
     const fill = progress?.querySelector('.ai-install-progress-track span');
     if (!modal || !cancel || !confirm || !progress || !stageEl || !percentEl || !fill) return Promise.resolve(false);
     applyMacInstallCopy(modal, initialStatus);
+    const summary = modal.querySelector('#ai-separation-install-summary');
+    let storage = modal.querySelector('#ai-separation-install-storage');
+    if (!storage && summary) {
+      storage = document.createElement('p');
+      storage.id = 'ai-separation-install-storage';
+      storage.className = 'ai-install-summary ai-storage-path';
+      storage.setAttribute('aria-live', 'polite');
+      summary.after(storage);
+    }
+    const refreshStorage = async () => {
+      let info = null;
+      try {
+        const response = await fetch('/api/ai-storage/preflight?component=separation', { cache: 'no-store' });
+        if (response.ok) info = await response.json();
+      } catch (_) { /* Existing server preflight remains authoritative. */ }
+      if (storage) storage.textContent = info?.directory
+        ? t('aiStorage.detail', { path: info.directory, free: info.known ? fmtBytes(info.freeBytes) : t('aiStorage.unknown'), required: fmtBytes(info.thresholdBytes) })
+          + (initialStatus?.expectedDownloadBytes == null ? ' — ' + t('aiStorage.downloadUnknown') : '')
+          + (info.low ? ' — ' + t('aiInstall.diskFull') : '')
+          + (info.mode === 'unsafe-configured' ? ' — ' + t('aiStorage.unavailable') : '')
+        : t('aiStorage.localOnly');
+      return info;
+    };
+    refreshStorage();
 
     return new Promise((resolve) => {
       let polling = null;
@@ -417,6 +442,9 @@
         paint(initialStatus || { stage: 'preparing', percent: 0 });
         try {
           // 先補 FFmpeg，再開始輪詢 bundle 進度——否則輪詢會把 FFmpeg 的階段文字蓋掉。
+          const disk = await refreshStorage();
+          if (disk?.mode === 'unsafe-configured') throw new Error(t('aiStorage.unavailable'));
+          if (disk?.low) throw new Error(t('aiStorage.insufficient', { path: disk.directory, free: fmtBytes(disk.freeBytes), required: fmtBytes(disk.thresholdBytes) }));
           await ensureFfmpeg();
           if (!polling) polling = setInterval(poll, 500);
           // 新一輪伺服器安裝開始：上一輪（重試前）留下的 runSettled 要清掉，否則「取消安裝」

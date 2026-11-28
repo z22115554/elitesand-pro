@@ -29,13 +29,28 @@ function resolveFromEnv(name, fallback) {
 }
 
 const dataDir = resolveFromEnv('ELITESAND_DATA_DIR', path.join(projectRoot, 'data'));
+const aiDataDir = resolveFromEnv('ELITESAND_AI_DATA_DIR', dataDir);
 const downloadsDir = resolveFromEnv('ELITESAND_DOWNLOADS_DIR', path.join(projectRoot, 'downloads'));
 const logsDir = resolveFromEnv('ELITESAND_LOGS_DIR', path.join(projectRoot, 'logs'));
 const configPath = path.join(projectRoot, 'server', 'config.js');
 
+// Downloads and Python steps refuse to write while the configured AI folder
+// could not be verified this start (the desktop then points aiDataDir at the
+// private profile folder only so that nothing runs from an unverified place),
+// or when a verified external folder vanished mid-session. The panel shows
+// the AI_STORAGE_UNAVAILABLE code in the user's language.
+function assertAiStorageWritable({ env = process.env, exists = fs.existsSync, current = aiDataDir, profile = dataDir } = {}) {
+  const mode = env.ELITESAND_AI_STORAGE_MODE;
+  if (mode === 'unsafe-configured' || (mode && current !== profile && !exists(current))) {
+    throw Object.assign(new Error('AI 元件存放位置目前無法使用，請到「設定 → 元件與更新」查看。'), { code: 'AI_STORAGE_UNAVAILABLE' });
+  }
+}
+
 module.exports = {
+  assertAiStorageWritable,
   projectRoot,
   dataDir,
+  aiDataDir,
   downloadsDir,
   logsDir,
   configPath,

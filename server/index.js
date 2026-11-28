@@ -751,6 +751,11 @@ attachStartupUpdateCoordinator({
   getProgress: () => { try { return getUpdateProgress(); } catch (_) { return null; } },
   onError: (err) => log.error(`Startup update coordinator failed: ${err.message}`, err),
 });
+// AI storage: the desktop asks for the components' own checks before the user
+// may delete a second copy (private parentPort channel, no HTTP surface).
+require('./services/ai-storage-verify').attachAiStorageVerifyCoordinator({
+  onError: (err) => log.error(`AI storage verification failed: ${err.message}`, err),
+});
 // Independent channel for the running panel's manual "check for update"
 // button: safe to call repeatedly post-boot, and never touches the startup
 // defer-cooldown store (see manual-update-check-coordinator.js header).

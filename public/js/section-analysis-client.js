@@ -155,6 +155,7 @@
     if (code === 'GPU_OOM') return t('sections.failedOom');
     if (code === 'TIMEOUT') return t('sections.failedTimeout');
     if (code === 'INPUT_UNREADABLE') return t('sections.failedInput');
+    if (code === 'AI_STORAGE_UNAVAILABLE') return t('aiStorage.unavailable');
     const reason = String(message || code || '').trim();
     return reason ? t('sections.failed', { reason: reason.length > 160 ? `${reason.slice(0, 160)}…` : reason }) : t('sections.failedGeneric');
   }
@@ -275,6 +276,31 @@
           return;
         }
         if (body.error === 'RUNTIME_NOT_READY') {
+          let info = null;
+          try {
+            const response = await fetch('/api/ai-storage/preflight?component=section', { cache: 'no-store' });
+            if (response.ok) info = await response.json();
+          } catch (_) { /* Existing server check remains authoritative. */ }
+          if (info?.low) {
+            dom.result.textContent = t('aiStorage.insufficient', { path: info.directory, free: fmtBytes(info.freeBytes), required: fmtBytes(info.thresholdBytes) });
+            renderIdle(true);
+            return;
+          }
+          if (info?.mode === 'unsafe-configured') {
+            dom.result.textContent = t('aiStorage.unavailable');
+            renderIdle(true);
+            return;
+          }
+          // 下載前先讓使用者看到位置、可用空間與需要的空間（面板內確認，不用瀏覽器原生 confirm）。
+          if (info?.directory) {
+            const proceed = await window.PanelConfirm?.request({
+              title: t('aiStorage.downloadTitle'),
+              summary: t('aiStorage.detail', { path: info.directory, free: info.known ? fmtBytes(info.freeBytes) : t('aiStorage.unknown'), required: fmtBytes(info.thresholdBytes) }),
+              impact: t('aiStorage.downloadImpact'),
+              confirmLabel: t('aiStorage.startDownload'),
+            });
+            if (!proceed) { renderIdle(true); return; }
+          }
           downloading = true;
           renderDownload({ stage: 'disk-space-check', overallPercent: 0 });
           const stopPolling = pollRuntimeDownload();

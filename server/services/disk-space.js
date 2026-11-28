@@ -48,7 +48,8 @@ function inspectDiskSpace(directory, options = {}) {
     const stats = statfsSync(target);
     const availableBlocks = toPositiveBigInt(stats?.bavail);
     const blockSize = toPositiveBigInt(stats?.bsize || stats?.frsize);
-    if (!availableBlocks || !blockSize) return result;
+    // A full volume reports bavail=0, which is a known low-space result.
+    if (!blockSize || stats?.bavail == null || Number(stats.bavail) < 0 || !Number.isFinite(Number(stats.bavail))) return result;
     const freeBytes = toSafeByteNumber(availableBlocks * blockSize);
     return {
       known: true,

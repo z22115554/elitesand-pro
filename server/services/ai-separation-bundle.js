@@ -16,7 +16,7 @@ const aiRuntimeProvider = require('./ai-runtime-provider');
 const webgpuRuntimeProvider = require('./webgpu-runtime-provider');
 const { createLogger } = require('../utils/logger');
 const { inspectDiskSpace } = require('./disk-space');
-const { dataDir } = require('../utils/app-paths');
+const { aiDataDir } = require('../utils/app-paths');
 const ffmpegProvider = require('./ffmpeg-provider');
 
 const log = createLogger('AISeparationBundle');
@@ -101,9 +101,22 @@ function macDiag(fn) {
   try { fn(require('./mac-beta-diagnostics')); } catch (_) { /* 診斷不影響安裝 */ }
 }
 
+function requiredInstallBytes(before = components()) {
+  return isMac()
+    ? (!before.python ? MAC_REQUIRED_FREE_BYTES : 2 * 1024 * 1024 * 1024)
+    : !before.python
+    ? REQUIRED_FREE_BYTES
+    : (!before.primaryModel && !before.webgpu ? 3 * 1024 * 1024 * 1024
+      : (!before.primaryModel ? 2 * 1024 * 1024 * 1024 : 1.5 * 1024 * 1024 * 1024));
+}
+
+function getStoragePreflight() {
+  return inspectDiskSpace(aiDataDir, { thresholdBytes: requiredInstallBytes() });
+}
+
 function macDiskLow() {
   try {
-    const disk = inspectDiskSpace(dataDir, { thresholdBytes: aiRuntimeProvider.isAvailable() ? 2 * 1024 * 1024 * 1024 : MAC_REQUIRED_FREE_BYTES });
+    const disk = inspectDiskSpace(aiDataDir, { thresholdBytes: aiRuntimeProvider.isAvailable() ? 2 * 1024 * 1024 * 1024 : MAC_REQUIRED_FREE_BYTES });
     return !!(disk.known && disk.low);
   } catch (_) {
     return false;
@@ -237,14 +250,8 @@ async function downloadBundle() {
       }
 
       setStatus({ webgpuUnavailable: null });
-      const before = components();
-      const requiredNow = isMac()
-        ? (!before.python ? MAC_REQUIRED_FREE_BYTES : 2 * 1024 * 1024 * 1024)
-        : !before.python
-        ? REQUIRED_FREE_BYTES
-        : (!before.primaryModel && !before.webgpu ? 3 * 1024 * 1024 * 1024
-          : (!before.primaryModel ? 2 * 1024 * 1024 * 1024 : 1.5 * 1024 * 1024 * 1024));
-      const disk = inspectDiskSpace(dataDir, { thresholdBytes: requiredNow });
+      const requiredNow = requiredInstallBytes();
+      const disk = inspectDiskSpace(aiDataDir, { thresholdBytes: requiredNow });
       if (disk.known && disk.low) {
         throw Object.assign(new Error(`磁碟空間不足：目前安裝階段需要至少 ${Math.ceil(requiredNow / 1024 / 1024 / 1024)} GB 可用空間。`), { code: 'DISK_FULL' });
       }
@@ -361,6 +368,7 @@ function resetForTests() {
 }
 
 module.exports = {
+  getStoragePreflight,
   _setPlatformForTests: (value, archValue, releaseValue) => { platform = value || process.platform; arch = archValue || process.arch; release = releaseValue; },
   MAC_EXPECTED_INSTALLED_BYTES,
   MAC_EXPECTED_DOWNLOAD_BYTES,

@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
     ipcRenderer.on('elitesand:window-maximized', listener);
     return () => ipcRenderer.removeListener('elitesand:window-maximized', listener);
   },
+  aiStorage(action, group) {
+    return ipcRenderer.invoke('elitesand:ai-storage', action, group);
+  },
   chooseMediaLocation() {
     return ipcRenderer.invoke('elitesand:choose-media-location');
   },

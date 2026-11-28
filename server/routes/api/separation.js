@@ -9,8 +9,9 @@ const { isDirectLoopback } = require('../../utils/direct-loopback');
 const multer = require('multer');
 const crypto = require('crypto');
 const path = require('path');
-const { dataDir, downloadsDir } = require('../../utils/app-paths');
+const { dataDir, aiDataDir, downloadsDir } = require('../../utils/app-paths');
 const fs = require('fs');
+const { inspectDiskSpace } = require('../../services/disk-space');
 
 const { createLogger } = require('../../utils/logger');
 const log = createLogger('API');
@@ -39,6 +40,17 @@ const waveformPeaks = require('../../services/waveform-peaks');
 
 // 對前端公開的唯一安裝入口。Python/WebGPU/CPU 是內部備援順序，不再要求使用者
 // 分別理解或下載；舊的個別 runtime 端點暫時保留給既有測試與維修工具。
+// Absolute filesystem paths are only disclosed to the local desktop.
+router.get('/ai-storage/preflight', require('./ai-storage-preflight').createPreflightHandler({
+  aiDataDir,
+  inspect: inspectDiskSpace,
+  separationPreflight: () => aiSeparationBundle.getStoragePreflight(),
+  thresholds: {
+    align: () => (process.platform === 'darwin' ? alignRuntimeProvider.MAC_REQUIRED_DISK_BYTES : 600 * 1024 * 1024),
+    section: () => sectionRuntimeProvider.REQUIRED_DISK_BYTES,
+  },
+}));
+
 router.get('/ai-separation/bundle-status', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({
@@ -290,7 +302,7 @@ router.post('/library/:id/separate', requirePin, async (req, res) => {
       // /audio/:filename 只認 downloadsDir 直接底下的檔名（server/index.js），輸出必須
       // 直接落在這裡，分離出來的兩個檔案才能透過既有的 /audio 端點播放，不用另開路由。
       outputDir: downloadsDir,
-      modelFileDir: path.join(dataDir, 'ai-models'),
+      modelFileDir: path.join(aiDataDir, 'ai-models'),
       sourceFilename: entry.filename,
     });
     // separationStatus:'processing' 現在由 aiSeparationJobs.startJobForTrack 統一寫入

@@ -4,6 +4,10 @@
 // HTTP server.  It does not replace the socket, PIN, OBS, or playback layers.
 const fs = require('fs');
 const { INSTALLER_MUTEX } = require('../server/services/live-safety-runtime');
+const { resolveAiStorage } = require('./ai-storage');
+const { createAiStorageIpc } = require('./ai-storage-ipc');
+const { runQueuedAiStorageOperation } = require('./ai-storage-startup');
+const { REQUEST_TYPE: AI_VERIFY_REQUEST, RESPONSE_TYPE: AI_VERIFY_RESPONSE } = require('../server/services/ai-storage-verify');
 const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
@@ -611,6 +615,11 @@ function createElectronShell({
   let ownsServer = false;
   let isQuitting = false;
   let serverReady = false;
+  // Where AI components live for this app start. Resolved (with the
+  // asynchronous folder check) once per start and cached: a server
+  // crash-restart reuses it instead of running the check again mid-session.
+  let activeAiStorage = null;
+  let aiStorageResolved = false;
   let serverHealthKey = crypto.randomBytes(32).toString('hex');
   let startupExitCode = null;
   let hasShownTrayBalloon = false;
@@ -990,6 +999,55 @@ function createElectronShell({
     powerSaveBlockerId = null;
   }
 
+  function aiStorageApplies() {
+    return app.isPackaged && processObject.platform === 'win32' && !isSpoutExperiment && !headless;
+  }
+
+  // The server only ever receives a verified AI directory. Before the
+  // once-per-start check has finished (it always has by the first fork) a
+  // packaged Windows build falls back to the private profile folder.
+  function currentAiStorage(dataDir) {
+    if (activeAiStorage) return activeAiStorage;
+    if (!app.isPackaged || processObject.platform !== 'win32') return { directory: dataDir, mode: 'app-data' };
+    return { directory: dataDir, mode: 'unsafe-configured', issue: 'transient', reason: 'not-checked' };
+  }
+
+  async function resolveAiStorageForStart({ force = false } = {}) {
+    if (aiStorageResolved && !force) return activeAiStorage;
+    const dataDir = getRuntimePaths(app.getPath('userData')).dataDir;
+    try {
+      activeAiStorage = await resolveAiStorage(dataDir, {
+        platform: processObject.platform, isPackaged: app.isPackaged,
+        executablePath: app.getPath?.('exe') || processObject.execPath, fsImpl,
+      });
+    } catch (error) {
+      console.error('[AI storage] location check failed:', error?.message || error);
+      activeAiStorage = currentAiStorage(dataDir);
+    }
+    aiStorageResolved = true;
+    // Keep the uninstaller's plain-text folder list present and current.
+    if (app.isPackaged && processObject.platform === 'win32') require('./ai-storage').syncFolderList(dataDir, { fsImpl });
+    return activeAiStorage;
+  }
+
+  // Ask the owned server to run the components' own checks on the copy in
+  // use (private utility-process channel, no HTTP surface).
+  function requestAiComponentVerification(timeoutMs = 10 * 60 * 1000) {
+    const child = serverProcess;
+    if (!child || typeof child.postMessage !== 'function') return Promise.resolve(null);
+    const requestId = crypto.randomBytes(16).toString('hex');
+    return new Promise((resolve) => {
+      const done = (value) => { clearTimeout(timer); child.off?.('message', onMessage); child.removeListener?.('message', onMessage); resolve(value); };
+      const onMessage = (event) => {
+        const message = event?.data || event;
+        if (message?.type === AI_VERIFY_RESPONSE && message.requestId === requestId) done(message.ok ? message.artefacts || null : null);
+      };
+      const timer = setTimeout(() => done(null), timeoutMs);
+      child.on('message', onMessage);
+      try { child.postMessage({ type: AI_VERIFY_REQUEST, requestId }); } catch (_) { done(null); }
+    });
+  }
+
   function runtimeEnvironment() {
     const mediaRuntime = resolveMediaRuntime(app.getPath('userData'), {
       isPackaged: app.isPackaged,
@@ -1000,6 +1058,7 @@ function createElectronShell({
     const runtimePaths = getRuntimePaths(app.getPath('userData'), mediaRuntime.downloadsDir);
     ensureRuntimePaths(runtimePaths, fsImpl, { includeDownloads: mediaRuntime.mode !== 'configured-missing' });
     if (app.isPackaged) persistPackagedMediaReference(runtimePaths, mediaRuntime, fsImpl);
+    const aiStorage = currentAiStorage(runtimePaths.dataDir);
     const packagedTools = app.isPackaged
       ? path.join(processObject.resourcesPath || process.resourcesPath, 'tools')
       : '';
@@ -1036,6 +1095,8 @@ function createElectronShell({
       // Electron shell. The packaged installer deliberately receives `0`.
       ELITESAND_SHELL_DEVELOPMENT: app.isPackaged ? '0' : '1',
       ELITESAND_DATA_DIR: runtimePaths.dataDir,
+      ELITESAND_AI_DATA_DIR: aiStorage.directory,
+      ELITESAND_AI_STORAGE_MODE: aiStorage.mode,
       ELITESAND_DOWNLOADS_DIR: runtimePaths.downloadsDir,
       ELITESAND_LOGS_DIR: runtimePaths.logsDir,
       ELITESAND_MEDIA_STORAGE_MODE: mediaRuntime.mode,
@@ -1339,6 +1400,28 @@ function createElectronShell({
         if (!ownsServer || !isLiveSafetyPanel(event)) return false;
         return (await requestLiveSafety(serverProcess, 'renderer-release')).released === true;
       });
+      // AI storage card: fixed actions only, caller-checked in ai-storage-ipc.js.
+      const aiStorageIpc = createAiStorageIpc({
+        getContext: () => {
+          if (!activeAiStorage) return null;
+          const exe = app.getPath?.('exe') || processObject.execPath;
+          return {
+            dataDir: getRuntimePaths(app.getPath('userData')).dataDir,
+            active: activeAiStorage,
+            installRoot: path.dirname(exe),
+            executablePath: exe,
+            locale: app.getLocale?.() || 'zh-TW',
+            caller: { window, port, ownsServer, isPackaged: app.isPackaged, platform: processObject.platform, isSpoutExperiment, headless },
+          };
+        },
+        dialog, shell,
+        getWindow: () => window,
+        // Same restart as after a media migration: before-quit shuts the
+        // server down gracefully, so the next start sees a clean shutdown.
+        relaunch: () => { app.relaunch?.(); app.quit?.(); },
+        requestVerification: () => requestAiComponentVerification(),
+      });
+      ipcMain.handle('elitesand:ai-storage', (event, action, options) => aiStorageIpc.handle(event, action, options));
       ipcMain.handle('elitesand:choose-media-location', async (event) => {
         if (event?.sender !== window.webContents || typeof dialog.showOpenDialog !== 'function') return null;
         const result = await dialog.showOpenDialog(window, {
@@ -1818,6 +1901,34 @@ function createElectronShell({
       if (fallback.state === 'healthy') return { reused: true, health: fallback.payload, portFallback };
     }
     ownsServer = true;
+    // AI storage: decide the location once for this start, then run a queued
+    // move/delete only here: a cold start that owns the server, before the
+    // server or any AI worker opens component files, after a clean shutdown
+    // and after the user confirmed (or chose "restart now" moments ago).
+    // Never in the crash-restart path (handleUnexpectedServerExit).
+    if (aiStorageApplies()) {
+      const active = await resolveAiStorageForStart();
+      if (active.mode !== 'unsafe-configured') {
+        const exe = app.getPath?.('exe') || processObject.execPath;
+        try {
+          const outcome = await runQueuedAiStorageOperation({
+            dataDir: getRuntimePaths(app.getPath('userData')).dataDir,
+            activeDirectory: active.directory, installRoot: path.dirname(exe),
+            locale: app.getLocale?.() || 'zh-TW', dialog, BrowserWindow,
+          });
+          // A completed move/restore changes the location: check it again.
+          if (outcome.ran) await resolveAiStorageForStart({ force: true });
+        } catch (error) {
+          console.error('[AI storage] queued operation failed:', error?.message || error);
+        }
+      } else {
+        // The location cannot be used this start: nothing runs, and a
+        // "restart now" token must not survive to a later launch.
+        try { require('./ai-storage-maintenance').consumeRestartToken(getRuntimePaths(app.getPath('userData')).dataDir, null); } catch (_) { /* best effort */ }
+      }
+    } else {
+      await resolveAiStorageForStart();
+    }
     startServer();
     return { reused: false, health: await waitForHealthyServer(), portFallback };
   }

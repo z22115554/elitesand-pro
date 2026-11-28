@@ -1601,6 +1601,16 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
 .danger-confirm-modal.is-neutral .modal-card { border-color: var(--border); }
 .danger-confirm-modal.is-neutral .danger-confirm-head h3 { color: var(--text); }
 .danger-confirm-modal.is-neutral .danger-confirm-submit { background: var(--accent); border-color: var(--accent); }
+/* 三選一確認（例：立即重新啟動並搬移／下次開啟時再搬／取消）：提醒句放在按鈕正上方；窄視窗時按鈕換行 */
+.danger-confirm-warning { margin: 0 0 4px; color: var(--warning); font-size: 13px; font-weight: 600; line-height: 1.6; }
+.danger-confirm-actions { flex-wrap: wrap; }
+
+/* AI 元件存放位置（ai-storage-client.js）：Windows 長路徑在任何字元處換行，不撐破卡片；
+   完整路徑另放在 title，滑鼠停留即可看到。 */
+.ai-storage-where { flex: 1; min-width: 0; }
+.ai-storage-path { overflow-wrap: anywhere; }
+#ai-storage-card .switch-row > .btn { flex-shrink: 0; }
+#ai-storage-card .ai-storage-detail { margin-top: 4px; }
 
 /* 加寬彈窗（詳細設定）：近全螢幕、左預覽右多欄 */
 .modal-wide .modal-card { max-width: 1180px; width: 96vw; max-height: 90vh; }

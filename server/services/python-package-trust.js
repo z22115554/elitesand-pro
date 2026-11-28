@@ -44,7 +44,7 @@ async function bootstrapPackages(directory, fetchBytes, run, { abortSignal } = {
     if (abortSignal?.aborted) throw Object.assign(new Error('安裝已取消'), { code: 'CANCELLED' });
     // get-pip implicitly adds an unpinned pip request, incompatible with hashed
     // -r files. Only our independently verified, offline wheels may satisfy it.
-    return await run(['get-pip.py', '--no-setuptools', '--no-wheel', '--isolated', '--no-index',
+    return await run(['get-pip.py', '--no-setuptools', '--no-wheel', '--isolated', '--no-cache-dir', '--no-index',
       '--find-links', wheelhouse, '--no-deps', '--only-binary=:all:', '--disable-pip-version-check',
       '--no-warn-script-location', ...bootstrapWheels.map(wheel => `${wheel.name}==${wheel.version}`)]);
   } finally {
@@ -53,7 +53,7 @@ async function bootstrapPackages(directory, fetchBytes, run, { abortSignal } = {
 }
 
 function installArgs(name, directory, { noDeps = false, forceReinstall = false } = {}) {
-  return ['-m', 'pip', '--isolated', 'install', '--require-hashes', '--no-build-isolation', '--prefer-binary',
+  return ['-m', 'pip', '--isolated', 'install', '--no-cache-dir', '--require-hashes', '--no-build-isolation', '--prefer-binary',
     '--disable-pip-version-check', '--no-warn-script-location', '--progress-bar', 'on',
     '--index-url', 'https://pypi.org/simple', '--extra-index-url', 'https://download.pytorch.org/whl/cu124',
     ...(noDeps ? ['--no-deps'] : []), ...(forceReinstall ? ['--force-reinstall'] : []),
@@ -65,7 +65,7 @@ function installArgs(name, directory, { noDeps = false, forceReinstall = false }
  * --no-deps（鎖定清單本身就是完整的相依閉包；刻意排除的 diffq 不能被 pip 補回來）。
  */
 function macInstallArgs(name, directory, { forceReinstall = false } = {}) {
-  return ['-m', 'pip', '--isolated', 'install', '--require-hashes', '--no-deps', '--only-binary=:all:',
+  return ['-m', 'pip', '--isolated', 'install', '--no-cache-dir', '--require-hashes', '--no-deps', '--only-binary=:all:',
     '--disable-pip-version-check', '--no-warn-script-location', '--progress-bar', 'on',
     '--index-url', 'https://pypi.org/simple',
     ...(forceReinstall ? ['--force-reinstall'] : []),
@@ -75,7 +75,7 @@ function macInstallArgs(name, directory, { forceReinstall = false } = {}) {
 function installLocalArgs(directory) {
   // MuQ's source archive is separately pinned. Its runtime and build
   // dependencies have already been installed from the packaged hash locks.
-  return ['-m', 'pip', '--isolated', 'install', '--no-deps', '--no-build-isolation', '--no-index',
+  return ['-m', 'pip', '--isolated', 'install', '--no-cache-dir', '--no-deps', '--no-build-isolation', '--no-index',
     '--disable-pip-version-check', '--no-warn-script-location', directory];
 }
 

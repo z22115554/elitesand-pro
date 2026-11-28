@@ -39,7 +39,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const AdmZip = require('adm-zip');
-const { dataDir } = require('../utils/app-paths');
+const { aiDataDir, assertAiStorageWritable } = require('../utils/app-paths');
 const { createLogger } = require('../utils/logger');
 const { inspectDiskSpace } = require('./disk-space');
 const { safeRemove } = require('../utils/safe-remove');
@@ -56,7 +56,7 @@ const {
 
 const log = createLogger('SectionRuntimeProvider');
 
-const RUNTIME_DIR = path.join(dataDir, 'section-runtime');
+const RUNTIME_DIR = path.join(aiDataDir, 'section-runtime');
 const PYTHON_DIR = path.join(RUNTIME_DIR, 'python');
 const PYTHON_EXE = path.join(PYTHON_DIR, 'python.exe');
 const MARKER_FILE = path.join(RUNTIME_DIR, '.installed.json');
@@ -438,6 +438,7 @@ function verifyPackages({ abortSignal } = {}) {
  * 會被官方函式誤判成「已經下載過」而跳過。
  */
 async function downloadRuntime({ onProgress, abortSignal, platform = process.platform } = {}) {
+  assertAiStorageWritable();
   if (platform !== 'win32') throw new Error('目前只支援 Windows 的自動下載。');
   if (downloadInFlight) return downloadInFlight;
 
