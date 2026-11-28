@@ -23,6 +23,15 @@ test('constants mirror the app', () => {
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'api.js'), 'utf8').includes("path.join(downloadsDir, 'lyrics')"));
 });
 
+// fs.rmSync on a non-ASCII Windows path can make Node 24 exit silently (no
+// error, no output), so this test deletes one entry at a time and never
+// follows a link or junction. Same call shape as fs.rmSync(path, options).
+function remove(p) {
+  const st = fs.lstatSync(p);
+  if (st.isSymbolicLink()) { try { fs.unlinkSync(p); } catch (_) { fs.rmdirSync(p); } return; }
+  if (st.isDirectory()) { for (const name of fs.readdirSync(p)) remove(path.join(p, name)); fs.rmdirSync(p); return; }
+  fs.unlinkSync(p);
+}
 function write(file, content = 'x') { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function utf16(lines) { return Buffer.from('\ufeff' + lines.map((l) => l + '\r\n').join(''), 'utf16le'); }
 
@@ -30,7 +39,7 @@ function utf16(lines) { return Buffer.from('\ufeff' + lines.map((l) => l + '\r\n
 // install folder, an external AI folder, and the user's own files around.
 function machine(t, { media = 'sibling', marker = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-purge-創作者-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => { try { remove(root, { recursive: true }); } catch (_) { /* temp folder: best effort */ } });
   const home = path.join(root, 'home');
   const appData = path.join(home, 'AppData', 'Roaming');
   const profile = path.join(appData, 'Elitesand Pro');
@@ -70,6 +79,14 @@ function machine(t, { media = 'sibling', marker = true } = {}) {
   const run = (mode, opts = {}) => purge.createPurge(opts).run({ mode, installDir, appData, env });
   return { root, home, appData, profile, data, installDir, sibling, custom, ext, mediaDir, run, env };
 }
+// Folder junctions need no privilege on Windows; file symlinks do (Developer
+// Mode or administrator). Without it, only the file-link checks are skipped.
+const fileSymlinksAllowed = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-purge-link-'));
+  try { fs.writeFileSync(path.join(dir, 'a'), ''); fs.symlinkSync(path.join(dir, 'a'), path.join(dir, 'b')); return true; }
+  catch (_) { return false; }
+  finally { try { remove(dir, { recursive: true }); } catch (_) { /* best effort */ } }
+})();
 const exists = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
 function userFilesIntact(m) {
   assert.ok(exists(path.join(m.home, 'Music', 'precious.flac')), 'user music');
@@ -131,14 +148,17 @@ test('links are never followed: profile, component folder, media folder, library
   {
     // Component folder is a link to the user's music; a library entry is a link to a file elsewhere.
     const m = machine(t, { media: 'custom' });
-    fs.rmSync(path.join(m.data, 'section-runtime'), { recursive: true });
+    remove(path.join(m.data, 'section-runtime'), { recursive: true });
     fs.symlinkSync(path.join(m.home, 'Music'), path.join(m.data, 'section-runtime'), 'junction');
-    fs.rmSync(path.join(m.custom, 'song-a.webm'));
-    fs.symlinkSync(path.join(m.home, 'Music', 'precious.flac'), path.join(m.custom, 'song-a.webm'));
+    if (fileSymlinksAllowed) {
+      remove(path.join(m.custom, 'song-a.webm'));
+      fs.symlinkSync(path.join(m.home, 'Music', 'precious.flac'), path.join(m.custom, 'song-a.webm'));
+    } else t.diagnostic('file symlinks not permitted here: library-entry file link not checked');
     fs.symlinkSync(path.join(m.home, 'Documents'), path.join(m.data, 'ai-runtime', 'docs-link'), 'junction');
     m.run('all');
     userFilesIntact(m);
-    assert.ok(!exists(path.join(m.data, 'section-runtime')) && !exists(path.join(m.custom, 'song-a.webm')), 'links themselves removed');
+    assert.ok(!exists(path.join(m.data, 'section-runtime')), 'links themselves removed');
+    if (fileSymlinksAllowed) assert.ok(!exists(path.join(m.custom, 'song-a.webm')), 'file link itself removed');
   }
   {
     // The media folder itself is a link.
@@ -220,15 +240,15 @@ test('external AI folder validation (Windows rules)', () => {
 test('corrupt or missing library: a chosen media folder is not guessed at', (t) => {
   const m = machine(t, { media: 'custom' });
   fs.writeFileSync(path.join(m.data, 'library.json'), '{broken');
-  fs.rmSync(path.join(m.data, 'state.json'));
+  remove(path.join(m.data, 'state.json'));
   const r = m.run('all');
   assert.ok(exists(path.join(m.custom, 'song-a.webm')) && exists(path.join(m.custom, 'lyrics', '1764300000000-up.lrc')), 'nothing guessed');
   assert.deepEqual(r.foreignKept, [m.custom]);
   assert.ok(!exists(m.data), 'the profile (app-owned) is still removed');
   // Missing media config entirely: media untouched, profile removed.
   const n = machine(t, { media: 'custom' });
-  fs.rmSync(path.join(n.data, 'media-storage.json'));
-  fs.rmSync(path.join(n.profile, 'media-storage.ini'));
+  remove(path.join(n.data, 'media-storage.json'));
+  remove(path.join(n.profile, 'media-storage.ini'));
   n.run('all');
   assert.ok(exists(path.join(n.custom, 'song-a.webm')) && !exists(n.profile));
 });
@@ -285,10 +305,12 @@ test('CLI: mode argument, paths from environment variables, result file and an e
   assert.equal(purge.writeLog({ deleted: [], skipped: ['x'], refused: [], foreignKept: [], mediaMissing: [], notes: [] }, 'all', m.root).startsWith(m.root), true);
   assert.equal(fs.readFileSync(planted, 'utf8'), 'keep me');
   // A result path that is a link is not written through.
-  const link = path.join(m.root, 'result-link');
-  fs.symlinkSync(planted, link);
-  purge.main(['ai'], { ...env, ELITESAND_PURGE_RESULT: link });
-  assert.equal(fs.readFileSync(planted, 'utf8'), 'keep me');
+  if (fileSymlinksAllowed) {
+    const link = path.join(m.root, 'result-link');
+    fs.symlinkSync(planted, link);
+    purge.main(['ai'], { ...env, ELITESAND_PURGE_RESULT: link });
+    assert.equal(fs.readFileSync(planted, 'utf8'), 'keep me');
+  } else t.diagnostic('file symlinks not permitted here: linked result file not checked');
   assert.equal(purge.main(['bogus'], env), purge.EXIT.FATAL);
   assert.equal(purge.main(['all'], { ...env, ELITESAND_PURGE_APPDATA: 'relative' }), purge.EXIT.FATAL);
 });
@@ -310,7 +332,7 @@ test('round 4: "lyrics" in a folder that is not provably the app\'s own is never
     const own = path.join(m.root, 'E', 'Karaoke');
     fs.mkdirSync(path.dirname(own));
     fs.renameSync(m.custom, own);
-    if (!marker) fs.rmSync(path.join(own, purge.MEDIA_MARKER_NAME));
+    if (!marker) remove(path.join(own, purge.MEDIA_MARKER_NAME));
     write(path.join(own, 'lyrics', 'my-own.lrc'), 'mine');
     fs.writeFileSync(path.join(m.data, 'media-storage.json'), JSON.stringify({ mediaDir: own }));
     fs.writeFileSync(path.join(m.profile, 'media-storage.ini'), `[media]\npath=${own}\n`);
@@ -332,14 +354,14 @@ test('round 4: inside the app\'s own folder, "lyrics" loses only app-named lyric
   assert.ok(exists(m.custom), 'kept because of the user file');
   const n = machine(t, { media: 'custom' });
   write(path.join(n.custom, 'lyrics', '1764300000000-a.lrc'), 'app');
-  fs.rmSync(path.join(n.custom, 'lyrics', '1764300000000-up.lrc'));
+  remove(path.join(n.custom, 'lyrics', '1764300000000-up.lrc'));
   assert.equal(n.run('all').code, purge.EXIT.OK);
   assert.ok(!exists(n.custom), 'only app files: the folder goes');
 });
 
 test('round 4: library.json lost but state.json present -> the chosen folder is not touched', (t) => {
   const m = machine(t, { media: 'custom' });
-  fs.rmSync(path.join(m.data, 'library.json'));
+  remove(path.join(m.data, 'library.json'));
   const r = m.run('all');
   assert.ok(exists(path.join(m.custom, 'playlist-only.webm')) && exists(path.join(m.custom, 'lyrics', '1764300000000-up.lrc')));
   assert.deepEqual(r.foreignKept, [m.custom]);
@@ -347,7 +369,7 @@ test('round 4: library.json lost but state.json present -> the chosen folder is 
 
 test('round 4: songs on a disconnected drive are reported with their own exit bit', (t) => {
   const m = machine(t, { media: 'custom' });
-  fs.rmSync(path.join(m.root, 'songs'), { recursive: true });
+  remove(path.join(m.root, 'songs'), { recursive: true });
   const r = m.run('all');
   assert.deepEqual(r.mediaMissing, [m.custom]);
   assert.ok(r.code & purge.EXIT.MEDIA_MISSING);
@@ -380,7 +402,7 @@ test('round 4: media-preserve.ini in the system code page is ignored, not misrea
 test('as a separate process: the exact contract the uninstaller uses (mode argument, env paths, exit code, result file)', (t) => {
   const { spawnSync } = require('node:child_process');
   const m = machine(t, { media: 'custom' });
-  fs.rmSync(path.join(m.root, 'songs'), { recursive: true });
+  remove(path.join(m.root, 'songs'), { recursive: true });
   const result = path.join(m.root, 'result.tmp');
   fs.writeFileSync(result, '');
   const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'electron', 'uninstall-purge.js'), 'all'], {
