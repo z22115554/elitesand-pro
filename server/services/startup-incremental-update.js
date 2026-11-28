@@ -46,6 +46,9 @@ function createStartupIncrementalUpdateExecutor({
     }
 
     try {
+      if (updater.needsInstallerGeneration?.()) {
+        return { ok: false, code: appUpdater.FULL_INSTALLER_REQUIRED };
+      }
       updater.setProgress?.('downloading-artifact', '正在下載更新套件（依網路速度可能需要數分鐘，請勿關閉程式）', {
         percent: 0, loadedBytes: 0, totalBytes: verified.plan.artifact.size,
       });
@@ -73,7 +76,11 @@ function createStartupIncrementalUpdateExecutor({
         currentVersion,
       });
       if (!guard.isCurrent()) return { ok: false, code: BLOCKED, reason: MESSAGE };
-      if (!result?.launched) return { ok: false, reason: result?.reason || 'updater handoff was rejected' };
+      if (!result?.launched) return {
+        ok: false,
+        ...(result?.code === appUpdater.FULL_INSTALLER_REQUIRED ? { code: result.code } : {}),
+        reason: result?.reason || 'updater handoff was rejected',
+      };
       return { ok: true, planId: verified.plan.planId, targetVersion: verified.plan.targetVersion };
     } catch (error) {
       if (!guard.isCurrent()) {

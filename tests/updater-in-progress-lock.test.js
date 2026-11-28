@@ -93,6 +93,44 @@ try {
     'malformed update plan must fail open rather than brick startup'
   );
 
+  const dataDir = path.join(root, 'data');
+  const durableRoot = path.join(dataDir, 'updates-v2', 'update-test');
+  const journal = path.join(durableRoot, 'update-transaction.json');
+  const options = { dataDir, tempDir: path.join(root, 'missing'), now: () => nowMs,
+    isUpdaterAlive: (pid) => pid === 4242 };
+  fs.mkdirSync(durableRoot, { recursive: true });
+  fs.copyFileSync(makeWorkspace('latest').planFile, path.join(durableRoot, 'update-plan.json'));
+  const ready = path.join(durableRoot, 'updater.ready');
+  fs.writeFileSync(ready, '4242');
+  const fiveMinutesAgo = new Date(nowMs - 300000);
+  fs.utimesSync(ready, fiveMinutesAgo, fiveMinutesAgo);
+  assert.strictEqual(inspectUpdateLock(exe, options).active, true, 'live durable updater remains active beyond legacy TTL');
+  assert.strictEqual(inspectUpdateLock(exe, { ...options, isUpdaterAlive: () => false }).active, false,
+    'dead updater with no transaction does not block startup');
+  fs.writeFileSync(journal, JSON.stringify({ schemaVersion: 1, phase: 'applying' }));
+  assert.strictEqual(inspectUpdateLock(exe, { ...options, isUpdaterAlive: () => false }).active, true,
+    'interrupted replacements block startup until recovery');
+  assert.strictEqual(inspectUpdateLock(exe, options).working, true, 'an active updater blocks startup silently');
+  assert.strictEqual(inspectUpdateLock(exe, { ...options, isUpdaterAlive: () => false }).working, false,
+    'an abandoned update can display recovery instructions');
+  const repairMarker = path.join(durableRoot, 'recovery-repair-required');
+  fs.writeFileSync(repairMarker, 'bad backup');
+  assert.strictEqual(inspectUpdateLock(exe, options).repairRequired, true);
+  assert.strictEqual(inspectUpdateLock(exe, { ...options, isUpdaterAlive: () => false }).working, false);
+  fs.unlinkSync(repairMarker);
+  assert.strictEqual(inspectUpdateLock(exe, { ...options, env: { ELITESAND_UPDATE_CHILD: '1' } }).active, true,
+    'an updater restart cannot bypass an incomplete durable transaction');
+  fs.writeFileSync(journal, JSON.stringify({ schemaVersion: 1, phase: 'committed', ownerPid: 4242, plan: { schemaVersion: 2 }, records: [] }));
+  assert.strictEqual(inspectUpdateLock(exe, options).active, false, 'a committed transaction permits startup');
+  fs.writeFileSync(journal, JSON.stringify({ schemaVersion: 1, phase: 'rolling-back' }));
+  const alias = path.join(root, 'redirected-appdata');
+  fs.symlinkSync(dataDir, alias, 'junction');
+  assert.strictEqual(inspectUpdateLock(exe, { ...options, dataDir: alias }).active, true,
+    'AppData junction resolves to the same durable workspace');
+  fs.writeFileSync(path.join(installRoot, '.full-install-generation'), '134090000000000000-1234');
+  assert.strictEqual(inspectUpdateLock(exe, { ...options, isUpdaterAlive: () => false, platform: 'linux' }).active, false,
+    'a full install makes an older recovery obsolete');
+
   console.log('updater-in-progress-lock: all tests passed');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });

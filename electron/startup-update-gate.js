@@ -56,6 +56,7 @@ function createStartupUpdateGate({
   promptRequired = async () => 'exit',
   onRequiredFailure = async () => {},
   onRequiredSafetyHold = async () => {},
+  onFullInstallerRequired = async () => {},
   allowApply = async () => true,
   deferStore = null,
   now = () => Date.now(),
@@ -113,6 +114,10 @@ function createStartupUpdateGate({
     session.phase = PHASES.PREPARING;
     try {
       const response = await requestAction(ACTIONS.ACCEPT_INCREMENTAL, PHASES.OPTIONAL_PROMPT, plan.planId);
+      if (response?.code === 'FULL_INSTALLER_REQUIRED') {
+        await onFullInstallerRequired();
+        return lock('full-installer-required');
+      }
       if (!response?.ok) return lock('accept-rejected');
       acceptedPlan = plan;
       session.phase = PHASES.EXIT_FOR_UPDATER;
@@ -143,6 +148,12 @@ function createStartupUpdateGate({
     try {
       const response = await requestAction(action, PHASES.REQUIRED_GATE, plan.planId);
       if (response?.code === 'LIVE_SAFETY_LOCKED') return holdRequiredUpdate(plan);
+      if (response?.code === 'FULL_INSTALLER_REQUIRED') {
+        await onFullInstallerRequired({ required: true });
+        session.phase = PHASES.EXIT_FOR_INSTALLER_OR_UPDATER;
+        session.decision = 'full-installer-required';
+        return snapshot();
+      }
       if (!response?.ok) throw new Error(response?.error || 'required update preparation failed');
       acceptedPlan = plan;
       session.phase = PHASES.EXIT_FOR_INSTALLER_OR_UPDATER;

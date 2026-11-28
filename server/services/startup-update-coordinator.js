@@ -133,7 +133,7 @@ function attachStartupUpdateCoordinator({
       else if (message.action === 'accept-incremental') result = await provider.acceptIncremental(selectedPlan);
       else result = await provider.openRequiredInstaller(selectedPlan);
       if (result?.ok === false) {
-        reply(message, { ok: false, code: result.code === 'LIVE_SAFETY_LOCKED' ? result.code : 'ACTION_REJECTED' });
+        reply(message, { ok: false, code: ['LIVE_SAFETY_LOCKED', 'FULL_INSTALLER_REQUIRED'].includes(result.code) ? result.code : 'ACTION_REJECTED' });
         return false;
       }
       phase = 'TERMINAL';

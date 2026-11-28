@@ -71,3 +71,17 @@ test('v2 updater refuses missing cold-start capability and has no metadata-downl
   const prepareBody = source.slice(source.indexOf('async function prepareUpdate'), source.indexOf('async function launchUpdater'));
   assert.ok(!prepareBody.includes('downloadLatestUpdate('), 'prepareUpdate must never select or download a GitHub release');
 });
+
+test('unknown installer generation asks for the full Installer before downloading a signed artifact', async () => {
+  const calls = [];
+  const executor = createStartupIncrementalUpdateExecutor({
+    verifyPlan: () => ({ ok: true, plan }),
+    downloadArtifact: async () => { calls.push('download'); },
+    updater: {
+      needsInstallerGeneration: () => true,
+      prepareAndLaunchUpdate: async () => { calls.push('prepare'); },
+    },
+  });
+  assert.deepStrictEqual(await executor.accept(plan), { ok: false, code: 'FULL_INSTALLER_REQUIRED' });
+  assert.deepStrictEqual(calls, []);
+});

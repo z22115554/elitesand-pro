@@ -2,6 +2,8 @@
 
 const CATALOGS = Object.freeze({
   'zh-TW': Object.freeze({
+    recoveryRepairRequired: "聲嶼更新中斷，無法自動復原。關閉這個提示後，請用官方 Windows 安裝程式重新安裝。",
+    recoveryNeedsSignIn: "聲嶼更新中斷。請登出 Windows 後重新登入，讓復原程式繼續處理。若仍無法開啟，請使用官方 Windows 安裝程式。",
     liveSafetyTitle: "直播安全鎖",
     liveSafetyUnavailable: "目前無法讀取鎖定狀態。確認聲嶼伺服器已連線後再試。",
     liveSafetyActive: "偵測到直播中。請在 OBS 或 Twitch 下播，或結束手動開啟的場次，再檢查一次。",
@@ -14,6 +16,7 @@ const CATALOGS = Object.freeze({
     liveSafetySaveFailed: "解鎖無法儲存。請檢查資料夾權限與剩餘空間後重試。",
     panelRecoveryTitle: "聲嶼控制面板已停止",
     panelRecoveryDetail: "控制面板無法安全復原，伴奏會維持暫停。請保留 OBS，從系統匣結束聲嶼後再開啟。",
+    fullInstallerRequired: "這次更新需要使用官方完整安裝程式。請到聲嶼的發布頁下載。",
     requiredSafetyHold: "必要更新 v{version} 被直播安全鎖暫停",
     requiredSafetyHoldDetail: "聲嶼將關閉。下播後重新開啟聲嶼，選擇「我沒有在直播，解除鎖定」，就能繼續更新。",
     installerRunning: "安裝程式正在執行，或聲嶼無法清除安裝鎖。請等安裝結束後重試。",
@@ -35,6 +38,8 @@ const CATALOGS = Object.freeze({
     cancel: '取消',
   }),
   en: Object.freeze({
+    recoveryRepairRequired: "Elitesand Pro could not recover the interrupted update. Close this message and reinstall with the official Windows Installer.",
+    recoveryNeedsSignIn: "An update was interrupted. Sign out of Windows and sign back in to run recovery. If the app still cannot open, use the official Windows Installer.",
     liveSafetyTitle: "Live safety lock",
     liveSafetyUnavailable: "The lock status is unavailable. Check the desktop server and try again.",
     liveSafetyActive: "A stream is active. Stop it in OBS or Twitch, or end your manual session, then check again.",
@@ -47,6 +52,7 @@ const CATALOGS = Object.freeze({
     liveSafetySaveFailed: "Could not save the unlock. Check profile permissions and disk space, then retry.",
     panelRecoveryTitle: "The Elitesand Pro control panel stopped",
     panelRecoveryDetail: "The control panel could not recover safely. Playback stays paused. Leave OBS open, quit Elitesand Pro from the system tray, then reopen it.",
+    fullInstallerRequired: "This update requires the official full Installer. Download it from the Elitesand Pro releases page.",
     requiredSafetyHold: "Live safety paused the required v{version} update",
     requiredSafetyHoldDetail: "Elitesand Pro will close. After ending the stream, reopen the app and choose “I am offline · Unlock” to continue the update.",
     installerRunning: "Setup is running, or the setup lock could not be cleared. Finish setup and try again.",
@@ -68,6 +74,8 @@ const CATALOGS = Object.freeze({
     cancel: 'Cancel',
   }),
   ja: Object.freeze({
+    recoveryRepairRequired: "中断した更新を復旧できませんでした。このメッセージを閉じて、公式の Windows インストーラーで再インストールしてください。",
+    recoveryNeedsSignIn: "更新が中断しました。Windows からサインアウトし、再度サインインして復旧を実行してください。開けない場合は公式の Windows インストーラーをお使いください。",
     liveSafetyTitle: "配信セーフティロック",
     liveSafetyUnavailable: "ロックの状態を取得できません。サーバーを確認して再試行してください。",
     liveSafetyActive: "配信中です。OBS や Twitch で配信を終了するか、手動セッションを終了してから再確認してください。",
@@ -80,6 +88,7 @@ const CATALOGS = Object.freeze({
     liveSafetySaveFailed: "解除を保存できません。フォルダー権限と空き容量を確認して再試行してください。",
     panelRecoveryTitle: "Elitesand Pro の操作パネルが停止しました",
     panelRecoveryDetail: "操作パネルを安全に復旧できませんでした。伴奏は一時停止したままです。OBS は開いたまま、タスクトレイから Elitesand Pro を終了して起動し直してください。",
+    fullInstallerRequired: "今回の更新には公式の完全版インストーラーが必要です。Elitesand Pro のリリースページからダウンロードしてください。",
     requiredSafetyHold: "配信セーフティにより必須更新 v{version} を保留しました",
     requiredSafetyHoldDetail: "Elitesand Pro を終了します。配信が終わったら再起動し、「配信していないので解除」を選ぶと更新を続けられます。",
     installerRunning: "セットアップを実行中か、セットアップのロックを解除できませんでした。セットアップ完了後に再試行してください。",
@@ -101,6 +110,8 @@ const CATALOGS = Object.freeze({
     cancel: 'キャンセル',
   }),
   ko: Object.freeze({
+    recoveryRepairRequired: "중단된 업데이트를 복구하지 못했습니다. 이 안내를 닫고 공식 Windows 설치 프로그램으로 다시 설치하세요.",
+    recoveryNeedsSignIn: "업데이트가 중단되었습니다. Windows에서 로그아웃한 뒤 다시 로그인하여 복구를 실행하세요. 앱이 계속 열리지 않으면 공식 Windows 설치 프로그램을 사용하세요.",
     liveSafetyTitle: "방송 안전 잠금",
     liveSafetyUnavailable: "잠금 상태를 확인할 수 없습니다. 서버를 확인하고 다시 시도하세요.",
     liveSafetyActive: "방송 중입니다. OBS 또는 Twitch에서 방송을 종료하거나 수동 세션을 끝낸 뒤 다시 확인하세요.",
@@ -113,6 +124,7 @@ const CATALOGS = Object.freeze({
     liveSafetySaveFailed: "잠금 해제를 저장할 수 없습니다. 폴더 권한과 디스크 여유 공간을 확인하고 다시 시도하세요.",
     panelRecoveryTitle: "Elitesand Pro 제어 패널이 중지되었습니다",
     panelRecoveryDetail: "제어 패널을 안전하게 복구하지 못했습니다. 반주는 일시 정지 상태로 유지됩니다. OBS를 열어 둔 채 시스템 트레이에서 Elitesand Pro를 종료한 뒤 다시 실행하세요.",
+    fullInstallerRequired: "이번 업데이트에는 공식 전체 설치 프로그램이 필요합니다. Elitesand Pro 릴리스 페이지에서 다운로드하세요.",
     requiredSafetyHold: "방송 안전 잠금으로 필수 업데이트 v{version}이 보류되었습니다",
     requiredSafetyHoldDetail: "Elitesand Pro가 종료됩니다. 방송을 종료하고 앱을 다시 연 뒤 “방송 중이 아님 · 잠금 해제”를 선택하면 업데이트를 계속할 수 있습니다.",
     installerRunning: "설치 중이거나 설치 잠금을 해제할 수 없습니다. 설치를 마친 후 다시 실행하세요.",
@@ -134,6 +146,8 @@ const CATALOGS = Object.freeze({
     cancel: '취소',
   }),
   'zh-CN': Object.freeze({
+    recoveryRepairRequired: "声屿更新中断，无法自动恢复。关闭提示后，请用官方 Windows 安装程序重新安装。",
+    recoveryNeedsSignIn: "声屿更新中断。请退出 Windows 后重新登录，让恢复程序继续处理。若仍无法打开，请使用官方 Windows 安装程序。",
     liveSafetyTitle: "直播安全锁",
     liveSafetyUnavailable: "目前无法读取锁定状态。确认声屿服务器已连接后重试。",
     liveSafetyActive: "检测到直播中。请在 OBS 或 Twitch 下播，或结束手动开启的场次，再检查一次。",
@@ -146,6 +160,7 @@ const CATALOGS = Object.freeze({
     liveSafetySaveFailed: "解锁无法保存。请检查文件夹权限与剩余空间后重试。",
     panelRecoveryTitle: "声屿控制面板已停止",
     panelRecoveryDetail: "控制面板无法安全恢复，伴奏会保持暂停。请保留 OBS，从系统托盘退出声屿后再打开。",
+    fullInstallerRequired: "这次更新需要使用官方完整安装程序。请到声屿的发布页下载。",
     requiredSafetyHold: "必要更新 v{version} 被直播安全锁暂停",
     requiredSafetyHoldDetail: "声屿将关闭。下播后重新打开声屿，选择“我没有在直播，解除锁定”，即可继续更新。",
     installerRunning: "安装程序正在运行，或声屿无法清除安装锁。请等安装结束后重试。",

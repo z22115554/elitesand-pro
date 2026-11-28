@@ -118,7 +118,7 @@ function attachManualUpdateCheckCoordinator({
         // `reason` here is the same class of local diagnostic detail already
         // surfaced through getProgress().error — never raw remote/filesystem
         // detail, just which named step in the accept flow rejected it.
-        reply(message, { ok: false, code: result.code === 'LIVE_SAFETY_LOCKED' ? result.code : 'ACTION_REJECTED', reason: typeof result?.reason === 'string' ? result.reason : null });
+        reply(message, { ok: false, code: ['LIVE_SAFETY_LOCKED', 'FULL_INSTALLER_REQUIRED'].includes(result.code) ? result.code : 'ACTION_REJECTED', reason: typeof result?.reason === 'string' ? result.reason : null });
         return false;
       }
       reply(message, { ok: true, kind: 'accepted', plan });

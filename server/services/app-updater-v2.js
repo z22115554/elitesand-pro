@@ -32,7 +32,6 @@ const crypto = require('crypto');
 const fs = require('fs');
 let physicalFs = fs;
 try { physicalFs = require('original-fs'); } catch (_) { /* Plain Node runtime. */ }
-const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const fetch = require('node-fetch');
@@ -47,9 +46,13 @@ const {
 } = require('./release-client');
 const config = require('../utils/load-config');
 const { APP_VERSION, appUserAgent, githubJsonHeaders } = require('../utils/app-version');
-const { logsDir } = require('../utils/app-paths');
+const { logsDir, dataDir } = require('../utils/app-paths');
 const { verifyUpdateManifestSignature } = require('./update-signature');
-const { UPDATE_RESULT_MARKER_NAME } = require('./app-updater-runner-v2');
+const {
+  UPDATE_RESULT_MARKER_NAME, WORK_DIRECTORY_NAME, CANCELLED_MARKER_NAME, cleanupCompletedWorkspace,
+  INSTALL_GENERATION_NAME, INVALID_INSTALL_GENERATION_NAME, JOURNAL_NAME, REPAIR_MARKER_NAME,
+  TERMINAL_PHASES, hasUpdateJournalShape, isUpdaterProcessAlive, readInstallGeneration, writeDurable,
+} = require('./app-updater-runner-v2');
 const usageTelemetry = require('./usage-telemetry');
 const { createGitHubReleaseProvider, assertNormalizedUpdatePlan } = require('./update-provider');
 const { registerUpdateHandoff, MESSAGE } = require('./live-safety-runtime');
@@ -66,11 +69,77 @@ const PROTECTED_UPDATER_RUNTIME = 'resources/tools/updater-node.exe';
 const MAX_ZIP_BYTES = 384 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 768 * 1024 * 1024;
 const MAX_ENTRIES = 10000;
-const WORK_BASE = path.join(os.tmpdir(), 'Elitesand-Pro-updates-v2');
+function resolveWorkBase() {
+  physicalFs.mkdirSync(dataDir, { recursive: true });
+  const workBase = path.join(physicalFs.realpathSync(dataDir), WORK_DIRECTORY_NAME);
+  physicalFs.mkdirSync(workBase, { recursive: true });
+  if (physicalFs.lstatSync(workBase).isSymbolicLink()) throw new Error('更新工作目錄不能是連結');
+  return workBase;
+}
 
 // Capability is fail-closed: old/source-tree installations without the
 // physical install root and dedicated updater runtime still receive Installer.
 const INCREMENTAL_UPDATES_DISABLED = false;
+const FULL_INSTALLER_REQUIRED = 'FULL_INSTALLER_REQUIRED';
+const INSTALL_GENERATION_MISSING = '無法識別目前安裝版本，請使用官方完整 Windows 安裝程式更新。';
+
+function statIfPresent(file) {
+  try { return physicalFs.lstatSync(file); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+}
+
+function hasUnfinishedUpdates(profileData) {
+  const workBase = path.join(path.resolve(profileData), WORK_DIRECTORY_NAME);
+  const baseStat = statIfPresent(workBase);
+  if (!baseStat) return false;
+  if (!baseStat.isDirectory() || baseStat.isSymbolicLink()) return true;
+  return physicalFs.readdirSync(workBase, { withFileTypes: true }).some((entry) => {
+    if (!/^update-[a-z0-9]+$/i.test(entry.name)) return false;
+    if (entry.isSymbolicLink()) return true;
+    if (!entry.isDirectory()) return false;
+    const workRoot = path.join(workBase, entry.name);
+    if (statIfPresent(path.join(workRoot, REPAIR_MARKER_NAME))) return true;
+    const journalPath = path.join(workRoot, JOURNAL_NAME);
+    const stat = statIfPresent(journalPath);
+    if (stat) {
+      if (!stat.isFile() || stat.size > 4 * 1024 * 1024) return true;
+      const journal = JSON.parse(physicalFs.readFileSync(journalPath, 'utf8'));
+      if (!hasUpdateJournalShape(journal) || !TERMINAL_PHASES.has(journal.phase)) return true;
+    }
+    return ['updater.ready', 'recovery.ready'].some((name) => {
+      const ready = path.join(workRoot, name);
+      const readyStat = statIfPresent(ready);
+      if (!readyStat) return false;
+      if (!readyStat.isFile() || readyStat.size > 32) return true;
+      return isUpdaterProcessAlive(Number(physicalFs.readFileSync(ready, 'ascii')));
+    });
+  });
+}
+
+function ensureInstallGeneration(targetRoot, profileData) {
+  const generation = readInstallGeneration(targetRoot, physicalFs);
+  if (generation) return generation;
+  const marker = path.join(targetRoot, INSTALL_GENERATION_NAME);
+  try {
+    // A failed marker or unfinished recovery remains authoritative. Only
+    // installations that genuinely predate the marker can adopt 0-0.
+    if (statIfPresent(marker) || statIfPresent(path.join(targetRoot, INVALID_INSTALL_GENERATION_NAME))
+        || hasUnfinishedUpdates(profileData)) return null;
+    try { writeDurable(marker, '0-0', { replace: false }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    return readInstallGeneration(targetRoot, physicalFs);
+  } catch (error) {
+    log.warn(`舊版安裝識別無法安全補寫：${error.message}`);
+    return null;
+  }
+}
+
+function needsInstallerGeneration(options = {}) {
+  const target = resolveInstallRoot(options);
+  if (target && ensureInstallGeneration(target, options.dataDir || dataDir)) return false;
+  log.warn(INSTALL_GENERATION_MISSING);
+  return true;
+}
 
 let currentProgress = {
   active: false,
@@ -427,19 +496,6 @@ function ensureInside(child, parent) {
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-function removeTreeInside(target, parent) {
-  // Only ever called on our own staging/backup temp directories, which may
-  // contain a staged replacement app.asar — always the ASAR-bypassing fs.
-  const resolvedTarget = path.resolve(target);
-  const resolvedParent = path.resolve(parent);
-  if (!ensureInside(resolvedTarget, resolvedParent)) throw new Error(`拒絕清理更新暫存目錄外的路徑：${resolvedTarget}`);
-  let stat;
-  try { stat = physicalFs.lstatSync(resolvedTarget); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  if (!stat.isDirectory() || stat.isSymbolicLink()) { physicalFs.unlinkSync(resolvedTarget); return; }
-  for (const name of physicalFs.readdirSync(resolvedTarget)) removeTreeInside(path.join(resolvedTarget, name), resolvedTarget);
-  physicalFs.rmdirSync(resolvedTarget);
-}
-
 function extractToStaging(inspection, stagingRoot) {
   // Writing a brand-new file named resources/app.asar into staging: use the
   // ASAR-bypassing fs so Electron never tries to validate the destination as
@@ -478,14 +534,23 @@ async function prepareUpdate(options = {}) {
     return { prepared: false, needsFull: false, reason: '冷啟動簽章政策缺少版本或計畫識別。' };
   }
 
-  const targetRoot = resolveInstallRoot(options);
-  if (!targetRoot || !hostCanIncremental({ ...options, targetRoot })) {
+  const installRoot = resolveInstallRoot(options);
+  if (!installRoot || !hostCanIncremental({ ...options, targetRoot: installRoot })) {
     return { prepared: false, needsFull: true, reason: '目前安裝版本缺少安全 updater runtime，請先使用完整 Windows Installer 升級。' };
   }
 
   currentProgress = { active: true, phase: 'checking', message: '正在檢查更新', startedAt: Date.now(), updatedAt: Date.now() };
   let workRoot = null;
   try {
+    // Resolve only established roots. The runner still rejects links inside
+    // the installation and the individual transaction workspace.
+    const targetRoot = physicalFs.realpathSync(installRoot);
+    const installGeneration = ensureInstallGeneration(targetRoot, options.dataDir || dataDir);
+    if (!installGeneration) {
+      log.warn(INSTALL_GENERATION_MISSING);
+      setProgress('failed', INSTALL_GENERATION_MISSING, { error: FULL_INSTALLER_REQUIRED });
+      return { prepared: false, needsFull: true, code: FULL_INSTALLER_REQUIRED, reason: INSTALL_GENERATION_MISSING };
+    }
     const buffer = options.zipBuffer;
     const latestVersion = options.latestVersion;
     setProgress('verifying-hash', '正在驗證 SHA-256');
@@ -507,8 +572,10 @@ async function prepareUpdate(options = {}) {
       return { prepared: false, needsFull: true, reason };
     }
 
-    fs.mkdirSync(WORK_BASE, { recursive: true });
-    workRoot = options.workRoot ? path.resolve(options.workRoot) : fs.mkdtempSync(path.join(WORK_BASE, 'update-'));
+    const workBase = resolveWorkBase();
+    workRoot = options.workRoot ? path.resolve(options.workRoot) : physicalFs.mkdtempSync(path.join(workBase, 'update-'));
+    physicalFs.mkdirSync(logsDir, { recursive: true });
+    const resolvedLogs = physicalFs.realpathSync(logsDir);
     const stagingRoot = path.join(workRoot, 'staging');
     const backupRoot = path.join(workRoot, 'backup');
     const readyFile = path.join(workRoot, 'updater.ready');
@@ -516,7 +583,7 @@ async function prepareUpdate(options = {}) {
     const runnerPath = path.join(workRoot, 'app-updater-runner-v2.js');
     setProgress('staging', '正在準備安全更新');
     extractToStaging(inspection, stagingRoot);
-    fs.copyFileSync(path.join(__dirname, 'app-updater-runner-v2.js'), runnerPath);
+    writeDurable(runnerPath, fs.readFileSync(path.join(__dirname, 'app-updater-runner-v2.js')));
 
     const hostPid = Number(options.parentPid || process.env.ELITESAND_HOST_PID || 0);
     if (!Number.isInteger(hostPid) || hostPid <= 0) throw new Error('無法取得 Electron 主程序 PID，拒絕更新');
@@ -531,8 +598,9 @@ async function prepareUpdate(options = {}) {
       backupRoot,
       workRoot,
       readyFile,
-      logFile: path.join(logsDir, `update-v2-${new Date().toISOString().replace(/[:.]/g, '-')}.log`),
-      rollbackErrorLog: path.join(logsDir, `update-v2-rollback-error-${Date.now()}.log`),
+      logFile: path.join(resolvedLogs, `update-v2-${new Date().toISOString().replace(/[:.]/g, '-')}.log`),
+      rollbackErrorLog: path.join(resolvedLogs, `update-v2-rollback-error-${Date.now()}.log`),
+      installGeneration,
       files: inspection.files,
       baselineRuntimeFingerprint: inspection.baselineRuntimeFingerprint,
       baselineImmutableFiles: inspection.baselineImmutableFiles,
@@ -541,7 +609,7 @@ async function prepareUpdate(options = {}) {
       restart: { type: 'electron-app', command: restartCommand },
       waitTimeoutMs: options.waitTimeoutMs || 10 * 60 * 1000,
     };
-    fs.writeFileSync(planPath, JSON.stringify(plan, null, 2), 'utf8');
+    writeDurable(planPath, JSON.stringify(plan, null, 2));
     setProgress('prepared', '更新已準備完成', { version: inspection.version });
     return {
       prepared: true,
@@ -554,9 +622,7 @@ async function prepareUpdate(options = {}) {
       latestVersion: inspection.version,
     };
   } catch (error) {
-    if (workRoot && !options.workRoot) {
-      try { removeTreeInside(workRoot, WORK_BASE); } catch (_) {}
-    }
+    if (workRoot && !options.workRoot) cleanupCompletedWorkspace({ workRoot }, { onlyUnstarted: true, fsImpl: physicalFs });
     setProgress('failed', `更新失敗，程式仍可繼續使用：${error.message}`, { error: error.message });
     log.warn(`更新準備失敗：${error.message}`);
     return { prepared: false, needsFull: false, reason: error.message };
@@ -566,7 +632,13 @@ async function prepareUpdate(options = {}) {
 async function launchUpdater(prepared, options = {}) {
   if (!prepared?.prepared) return { launched: false, reason: '更新尚未準備完成' };
   const guard = options.liveSafetyGuard;
-  if (guard && !guard.isCurrent()) return { launched: false, reason: MESSAGE };
+  const cleanup = () => {
+    if (!options.workRoot) cleanupCompletedWorkspace(prepared.plan, { onlyUnstarted: true, fsImpl: physicalFs });
+  };
+  if (guard && !guard.isCurrent()) {
+    cleanup();
+    return { launched: false, reason: MESSAGE };
+  }
   const spawnImpl = options.spawnImpl || spawn;
   let child;
   try {
@@ -574,16 +646,30 @@ async function launchUpdater(prepared, options = {}) {
       detached: true,
       windowsHide: true,
       stdio: 'ignore',
-      cwd: prepared.workRoot,
+      cwd: path.dirname(prepared.workRoot),
       env: { ...process.env },
     });
     if (!child || typeof child.once !== 'function') throw new Error('無法建立 updater-v2 程序');
     child.unref?.();
   } catch (error) {
+    cleanup();
     setProgress('failed', `updater-v2 啟動失敗：${error.message}`, { error: error.message });
     return { launched: false, reason: `updater-v2 啟動失敗：${error.message}` };
   }
 
+  let exited = false;
+  child.once('exit', () => { exited = true; });
+  const cancel = () => {
+    if (!options.workRoot) {
+      try {
+        const marker = path.join(prepared.workRoot, CANCELLED_MARKER_NAME);
+        fs.writeFileSync(marker, '', { flag: 'wx' });
+      } catch (_) { /* The child may have already disposed of the workspace. */ }
+    }
+    if (exited || !child.pid) cleanup();
+    else child.once('exit', cleanup);
+    try { child.kill(); } catch (_) { /* A later startup can clean the cancelled workspace. */ }
+  };
   const timeoutMs = options.readyTimeoutMs || 5000;
   const ready = await new Promise((resolve) => {
     let settled = false;
@@ -594,20 +680,18 @@ async function launchUpdater(prepared, options = {}) {
     child.once('exit', () => { if (!fs.existsSync(prepared.readyFile)) finish(false); });
   });
   if (!ready) {
-    try { child.kill(); } catch (_) {}
+    cancel();
     setProgress('failed', 'updater-v2 未能完成啟動握手', { error: 'UPDATER_V2_NOT_READY' });
     return { launched: false, reason: 'updater-v2 未能完成啟動握手' };
   }
   if (guard && !guard.isCurrent()) {
-    try { child.kill(); } catch (_) {}
-    try { fs.unlinkSync(prepared.readyFile); } catch (_) {}
+    cancel();
     setProgress('failed', MESSAGE);
     return { launched: false, reason: MESSAGE };
   }
   registerUpdateHandoff(guard, prepared.workRoot);
   guard?.signal?.addEventListener('abort', () => {
-    try { child.kill(); } catch (_) {}
-    try { fs.unlinkSync(prepared.readyFile); } catch (_) {}
+    cancel();
     setProgress('failed', MESSAGE);
   }, { once: true });
   setProgress('ready', '安全更新已準備完成，即將重新啟動', { version: prepared.latestVersion });
@@ -634,6 +718,8 @@ module.exports = {
   UPDATE_MODE,
   PROTECTED_UPDATER_RUNTIME,
   INCREMENTAL_UPDATES_DISABLED,
+  FULL_INSTALLER_REQUIRED,
+  needsInstallerGeneration,
   MAX_ZIP_BYTES,
   MAX_UNPACKED_BYTES,
   parseStrictHash,

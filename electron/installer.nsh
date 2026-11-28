@@ -62,6 +62,12 @@ LangString EsShortcutDesktop 2052 "在桌面创建 Elitesand Pro 快捷方式"
 LangString EsShortcutStartMenu 2052 "在开始菜单创建 Elitesand Pro 快捷方式"
 LangString EsMediaPreserveFailed 2052 "为保护已下载歌曲，安装已停止。Elitesand Pro 无法建立并验证旧安装目录中媒体文件的安全副本。请先关闭 Elitesand Pro，再重新运行安装程序。本次检查没有删除任何源媒体文件。"
 
+LangString EsInstallGenerationFailed 1033 "Could not write the installation marker. Use the full Installer for the next update."
+LangString EsInstallGenerationFailed 1028 "無法寫入安裝識別。下次更新請使用完整安裝程式。"
+LangString EsInstallGenerationFailed 1041 "インストール識別情報を書き込めませんでした。次回の更新は完全版インストーラーを使用してください。"
+LangString EsInstallGenerationFailed 1042 "설치 식별 정보를 기록하지 못했습니다. 다음 업데이트에는 전체 설치 프로그램을 사용하세요."
+LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更新请使用完整安装程序。"
+
 !ifndef BUILD_UNINSTALLER
   Var EsCreateDesktopShortcut
   Var EsCreateStartMenuShortcut
@@ -155,10 +161,73 @@ LangString EsMediaPreserveFailed 2052 "为保护已下载歌曲，安装已停�
 !endif
 
 !ifdef BUILD_UNINSTALLER
-  ; Intentionally empty. Only application runtime files are removed. Persistent
-  ; Electron userData, sibling media, and custom media locations are untouched.
+  ; Delete only this user's updater workspaces and Run values, leaving other
+  ; application data untouched. NSIS invokes this uninstaller on upgrades too.
   !macro customUnInstall
+    ${IfNot} ${isUpdated}
+      StrCpy $0 0
+    EsUninstallRunNext:
+      ClearErrors
+      EnumRegValue $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" $0
+      IfErrors EsUninstallRunDone
+      StrCpy $2 "$1" 16
+      StrCmp $2 "ElitesandUpdate-" 0 EsUninstallRunSkip
+      ClearErrors
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "$1"
+      IfErrors EsUninstallRunSkip EsUninstallRunNext
+    EsUninstallRunSkip:
+      IntOp $0 $0 + 1
+      Goto EsUninstallRunNext
+    EsUninstallRunDone:
+      ; The profile or its data folder can be redirected. Do not recurse
+      ; through a reparse point when uninstalling the updater workspace.
+      System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\Elitesand Pro") i .r0'
+      IntOp $0 $0 & 0x400
+      StrCmp $0 0 0 EsUninstallUpdatesDone
+      System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\Elitesand Pro\data") i .r0'
+      IntOp $0 $0 & 0x400
+      StrCmp $0 0 0 EsUninstallUpdatesDone
+      Push "$APPDATA\Elitesand Pro\data\updates-v2"
+      Call un.EsRemoveUpdateWorkspace
+    EsUninstallUpdatesDone:
+    ${EndIf}
   !macroend
+
+  Function un.EsRemoveUpdateWorkspace
+    Exch $0
+    Push $1
+    Push $2
+    Push $3
+    System::Call 'kernel32::GetFileAttributesW(w r0) i .r3'
+    StrCmp $3 "-1" EsRemoveUpdateDone
+    IntOp $2 $3 & 0x10
+    StrCmp $2 0 EsRemoveUpdateFile
+    IntOp $3 $3 & 0x400
+    StrCmp $3 0 0 EsRemoveUpdateDirectory
+    ClearErrors
+    FindFirst $1 $2 "$0\*"
+    IfErrors EsRemoveUpdateDirectory
+  EsRemoveUpdateNext:
+    StrCmp $2 "." EsRemoveUpdateAdvance
+    StrCmp $2 ".." EsRemoveUpdateAdvance
+    Push "$0\$2"
+    Call un.EsRemoveUpdateWorkspace
+  EsRemoveUpdateAdvance:
+    ClearErrors
+    FindNext $1 $2
+    IfErrors 0 EsRemoveUpdateNext
+    FindClose $1
+  EsRemoveUpdateDirectory:
+    RMDir "$0"
+    Goto EsRemoveUpdateDone
+  EsRemoveUpdateFile:
+    Delete "$0"
+  EsRemoveUpdateDone:
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
 !endif
 
 !macro customInstallMode
@@ -209,7 +278,6 @@ LangString EsMediaPreserveFailed 2052 "为保护已下载歌曲，安装已停�
 !endif
 
 !macro customInstall
-  System::Call 'kernel32::CloseHandle(p $EsLiveSafetyMutex)'
   ${If} $EsCreateDesktopShortcut == ${BST_CHECKED}
     CreateShortCut "$newDesktopLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
     ClearErrors
@@ -239,4 +307,59 @@ LangString EsMediaPreserveFailed 2052 "为保护已下载歌曲，安装已停�
   FileOpen $1 "$APPDATA\Elitesand Pro\installer-locale.txt" w
   FileWrite $1 "$0"
   FileClose $1
+
+  Call EsWriteInstallGeneration
+  System::Call 'kernel32::CloseHandle(p $EsLiveSafetyMutex)'
 !macroend
+
+!ifndef BUILD_UNINSTALLER
+  Function EsWriteInstallGeneration
+    ; Invalidate the previous marker even if the final rename gets locked.
+    ; A failed full install marker can only fall back to a full Installer.
+    ClearErrors
+    FileOpen $3 "$INSTDIR\.full-install-generation.invalid" w
+    IfErrors EsInstallGenerationInvalidateOld
+    FileClose $3
+  EsInstallGenerationInvalidateOld:
+    Delete "$INSTDIR\.full-install-generation"
+    System::Call 'kernel32::GetSystemTimeAsFileTime(*l .r4)'
+    System::Call 'kernel32::GetCurrentProcessId() i .r5'
+    StrCpy $6 0
+  EsInstallGenerationTry:
+    StrCpy $2 ""
+    ClearErrors
+    GetTempFileName $2 "$INSTDIR"
+    IfErrors EsInstallGenerationRetry
+    StrCmp $2 "" EsInstallGenerationRetry
+    ClearErrors
+    FileOpen $3 "$2" w
+    IfErrors EsInstallGenerationRetry
+    FileWrite $3 "$4-$5"
+    IfErrors EsInstallGenerationCloseFailed
+    FileClose $3
+    System::Call 'kernel32::MoveFileExW(w "$2", w "$INSTDIR\.full-install-generation", i 9) i .r3'
+    StrCmp $3 0 EsInstallGenerationRetry
+    IfFileExists "$INSTDIR\.full-install-generation.invalid" 0 EsInstallGenerationDone
+    ClearErrors
+    Delete "$INSTDIR\.full-install-generation.invalid"
+    IfErrors EsInstallGenerationRetry EsInstallGenerationDone
+  EsInstallGenerationCloseFailed:
+    FileClose $3
+  EsInstallGenerationRetry:
+    StrCmp $2 "" +2
+    Delete "$2"
+    IntOp $6 $6 + 1
+    StrCmp $6 1 0 EsInstallGenerationLog
+    Sleep 150
+    Goto EsInstallGenerationTry
+  EsInstallGenerationLog:
+    DetailPrint "$(EsInstallGenerationFailed)"
+    CreateDirectory "$APPDATA\Elitesand Pro\logs"
+    ClearErrors
+    FileOpen $3 "$APPDATA\Elitesand Pro\logs\installer.log" a
+    IfErrors EsInstallGenerationDone
+    FileWrite $3 "Could not save .full-install-generation.$\r$\n"
+    FileClose $3
+  EsInstallGenerationDone:
+  FunctionEnd
+!endif

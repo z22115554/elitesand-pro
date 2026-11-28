@@ -285,3 +285,21 @@ test('Electron shell only evaluates the gate after a new packaged server is heal
   assert.ok(source.includes('const eligible = app.isPackaged && ownsServer && !isSpoutExperiment;'));
   assert.ok(source.includes("return startupUpdateGate.lock(ownsServer ? 'non-production-shell' : 'reused-server');"));
 });
+
+test('full Installer fallback leaves optional startup usable and retains the mandatory gate', async () => {
+  for (const urgency of ['optional', 'required']) {
+    const selected = { planId: 'full-installer-test', urgency, delivery: 'incremental', targetVersion: '1.4.0' };
+    const notices = [];
+    const gate = createStartupUpdateGate({
+      request: async ({ action }) => action === 'check' ? { ok: true, kind: 'plan', plan: selected }
+        : { ok: false, code: 'FULL_INSTALLER_REQUIRED' },
+      promptOptional: async () => 'accept',
+      promptRequired: async () => 'open',
+      onFullInstallerRequired: async ({ required } = {}) => notices.push(Boolean(required)),
+    });
+    const state = await gate.run();
+    assert.strictEqual(state.decision, 'full-installer-required');
+    assert.strictEqual(state.phase, urgency === 'required' ? PHASES.EXIT_FOR_INSTALLER_OR_UPDATER : PHASES.RUNNING_LOCKED);
+    assert.deepStrictEqual(notices, [urgency === 'required']);
+  }
+});

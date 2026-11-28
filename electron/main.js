@@ -26,15 +26,35 @@ if (process.env.ELITESAND_SPOUT_DISPLAY_AUTOSTART === '1') {
 }
 
 const isPackaged = app.isPackaged;
-const updateBlocked = isPackaged && inspectUpdateLock(app.getPath('exe')).active;
+const userDataPath = process.env.ELITESAND_SHELL_USER_DATA_DIR || app.getPath('userData');
+const updateDataDir = path.join(path.resolve(userDataPath), 'data');
+const updateLock = isPackaged && inspectUpdateLock(app.getPath('exe'), { dataDir: updateDataDir });
 
 // During updater-v2 handoff the original Electron host has already exited, so
 // the normal single-instance lock no longer protects the replacement window.
 // A shortcut click here must exit immediately: keeping another Electron process
 // alive (even just to show a dialog) can itself hold EXE/app.asar open and delay
 // the updater. The visible warning is shown before the user confirms the update.
-if (updateBlocked) {
-  app.exit(0);
+if (updateLock?.active) {
+  // Keep the EXE available while the updater or watcher is working. If
+  // recovery stopped, explain how to get the app open again.
+  if (updateLock.recoveryPending && !updateLock.working) {
+    app.whenReady().then(async () => {
+      const { getCatalog } = require('./startup-update-i18n');
+      const { OFFICIAL_GITHUB_OWNER, OFFICIAL_GITHUB_REPOSITORY } = require('../server/services/update-policy');
+      const text = getCatalog(app.getLocale());
+      const url = `https://github.com/${OFFICIAL_GITHUB_OWNER}/${OFFICIAL_GITHUB_REPOSITORY}/releases/latest`;
+      const result = await electron.dialog.showMessageBox({
+        type: 'error', title: text.title,
+        message: updateLock.repairRequired ? text.recoveryRepairRequired : text.recoveryNeedsSignIn,
+        detail: url, buttons: [text.exit, text.openInstaller], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      if (result.response === 1) await electron.shell.openExternal(url);
+    }).catch((error) => console.error('[Elitesand Pro] Update recovery notice failed:', error))
+      .finally(() => app.exit(0));
+  } else {
+    app.exit(0);
+  }
 } else {
   const { BrowserWindow, utilityProcess, dialog, shell, Tray, Menu, nativeImage, clipboard, powerSaveBlocker, ipcMain, screen, globalShortcut } = electron;
   const { createElectronShell, probeHealth } = require('./shell');
@@ -146,7 +166,13 @@ if (updateBlocked) {
     probeHealthImpl: recoveringHealthProbe,
   });
 
-  desktop.start().catch((error) => {
+  desktop.start().then((result) => {
+    if (!result?.started || !updateLock?.cleanupNeeded) return;
+    const cleanup = utilityProcess.fork(require.resolve('./update-in-progress-lock'), [
+      '--cleanup-update-workspaces', app.getPath('exe'), updateDataDir,
+    ], { serviceName: 'Elitesand Update Workspace Cleanup', stdio: 'ignore' });
+    cleanup.on('error', (error) => console.warn('[Elitesand Pro] Update workspace cleanup failed:', error));
+  }).catch((error) => {
     // The visible startup error is handled by the shell. Keep a console trace
     // as well so development launches retain actionable diagnostics.
     console.error('[Elitesand Pro Electron]', error);

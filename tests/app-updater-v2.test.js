@@ -1,5 +1,7 @@
 'use strict';
 
+require('./app-updater-recovery.test');
+
 const assert = require('assert');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -241,6 +243,7 @@ test('runner atomically replaces EXE/ASAR and leaves updater-node untouched', ()
   const backupRoot = path.join(workRoot, 'backup');
   fs.mkdirSync(path.join(targetRoot, 'resources', 'tools'), { recursive: true });
   fs.mkdirSync(path.join(stagingRoot, 'resources'), { recursive: true });
+  fs.writeFileSync(path.join(targetRoot, runner.INSTALL_GENERATION_NAME), '134089000000000000-1234');
   fs.writeFileSync(path.join(targetRoot, 'Elitesand Pro.exe'), 'old-exe');
   fs.writeFileSync(path.join(targetRoot, 'resources', 'app.asar'), 'old-asar');
   fs.writeFileSync(path.join(targetRoot, 'resources', 'tools', 'updater-node.exe'), 'immutable-node');
@@ -257,6 +260,7 @@ test('runner atomically replaces EXE/ASAR and leaves updater-node untouched', ()
     sha256: sha(Buffer.from('immutable-node')),
   }];
   const plan = {
+    installGeneration: '134089000000000000-1234',
     schemaVersion: 2,
     mode: 'electron-asar-v1',
     parentPid: 999999,
@@ -286,7 +290,7 @@ test('runner atomically replaces EXE/ASAR and leaves updater-node untouched', ()
  * 建立一組跟上面那個測試相同結構的合法 plan fixture，供下面兩個更新結果
  * 標記檔測試共用，避免重複整組 90 行的 fixture 建置。
  */
-function buildRunnerFixture() {
+function buildRunnerFixture({ legacy = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-runner-v2-marker-'));
   const targetRoot = path.join(root, 'installed');
   const workRoot = path.join(root, 'work');
@@ -294,6 +298,7 @@ function buildRunnerFixture() {
   const backupRoot = path.join(workRoot, 'backup');
   fs.mkdirSync(path.join(targetRoot, 'resources', 'tools'), { recursive: true });
   fs.mkdirSync(path.join(stagingRoot, 'resources'), { recursive: true });
+  if (!legacy) fs.writeFileSync(path.join(targetRoot, runner.INSTALL_GENERATION_NAME), '134089000000000000-1234');
   fs.writeFileSync(path.join(targetRoot, 'Elitesand Pro.exe'), 'old-exe');
   fs.writeFileSync(path.join(targetRoot, 'resources', 'app.asar'), 'old-asar');
   fs.writeFileSync(path.join(targetRoot, 'resources', 'tools', 'updater-node.exe'), 'immutable-node');
@@ -314,6 +319,7 @@ function buildRunnerFixture() {
     mode: 'electron-asar-v1',
     parentPid: 999999,
     targetRoot,
+    installGeneration: legacy ? undefined : '134089000000000000-1234',
     stagingRoot,
     backupRoot,
     workRoot,
@@ -331,6 +337,23 @@ function buildRunnerFixture() {
 function readMarker(targetRoot) {
   return JSON.parse(fs.readFileSync(path.join(targetRoot, runner.UPDATE_RESULT_MARKER_NAME), 'utf8'));
 }
+
+testAsync('a Windows installation that predates the marker can prepare and apply an incremental update', async () => {
+  const { root, targetRoot, plan } = buildRunnerFixture({ legacy: true });
+  try {
+    assert.equal(runner.readInstallGeneration(targetRoot), null);
+    // Acceptance runs the same preflight before attempting a signed download.
+    assert.equal(updater.needsInstallerGeneration({ targetRoot, dataDir: root }), false);
+    plan.installGeneration = runner.readInstallGeneration(targetRoot);
+    assert.equal(plan.installGeneration, '0-0');
+    plan.fromVersion = pkg.version;
+    plan.toVersion = nextPatch(pkg.version);
+    const result = await runner.applyStagedUpdate(plan, { skipRestart: true });
+    assert.equal(result.ok, true);
+    assert.equal(fs.readFileSync(path.join(targetRoot, 'resources', 'app.asar'), 'utf8'), 'new-asar');
+    assert.equal(runner.readInstallGeneration(targetRoot), '0-0');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 testAsync('ESP-006: cleanup failure after commit preserves every new payload and a successful marker', async () => {
   const { root, targetRoot, plan } = buildRunnerFixture();

@@ -1221,6 +1221,17 @@ function createElectronShell({
     return 'exit';
   }
 
+  async function offerOfficialFullInstaller({ required = false } = {}) {
+    closeStartupUpdateProgressWindow();
+    const text = getNativeUpdateCatalog();
+    const url = `https://github.com/${OFFICIAL_GITHUB_OWNER}/${OFFICIAL_GITHUB_REPOSITORY}/releases/latest`;
+    const result = await showNativeUpdateDialog({
+      type: 'info', title: text.title, message: text.fullInstallerRequired, detail: url,
+      buttons: [text.openInstaller, required ? text.exit : text.cancel], defaultId: 0, cancelId: 1, noLink: true,
+    });
+    if (result?.response === 0 && !(await liveSafetyControl.status()).locked) await shell.openExternal(url);
+  }
+
   async function runStartupUpdateGate() {
     // 增量更新／安裝檔交接都是 Windows 專用（替換 .exe、cmd.exe 重啟）。macOS 版
     // 不跑啟動更新流程，新版由面板的「檢查更新」導向 Release 頁手動下載。
@@ -1261,6 +1272,7 @@ function createElectronShell({
           noLink: true,
         });
       },
+      onFullInstallerRequired: offerOfficialFullInstaller,
       onRequiredFailure: async () => {
         closeStartupUpdateProgressWindow();
         const text = getNativeUpdateCatalog();
@@ -1447,6 +1459,10 @@ function createElectronShell({
           logManualUpdateDebug(`accept response: ${JSON.stringify(accepted)}`);
           if (accepted?.code === 'LIVE_SAFETY_LOCKED') {
             return { status: 'live-safety-held', targetVersion: plan.targetVersion };
+          }
+          if (accepted?.code === 'FULL_INSTALLER_REQUIRED') {
+            await offerOfficialFullInstaller();
+            return { status: 'declined', targetVersion: plan.targetVersion };
           }
           if (!accepted?.ok) {
             // The interval above may not have gotten one more tick in before
