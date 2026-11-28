@@ -50,6 +50,8 @@ test('real Electron shell manual dialog wires all three buttons to update, next 
   const { EventEmitter } = require('node:events');
   const { createElectronShell } = require('../electron/shell');
   const { attachManualUpdateCheckCoordinator } = require('../server/services/manual-update-check-coordinator');
+  const { createLiveLock } = require('../server/services/live-safety-lock');
+  const { attachLiveSafetyCoordinator } = require('../server/services/live-safety-coordinator');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-reminder-shell-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const child = new EventEmitter();
@@ -57,7 +59,9 @@ test('real Electron shell manual dialog wires all three buttons to update, next 
   child.pid = 4321;
   child.postMessage = (message) => parentPort.emit('message', { data: message });
   child.kill = () => {};
-  parentPort.postMessage = (message) => child.emit('message', { data: message });
+  parentPort.postMessage = (message) => child.emit('message', message);
+  const lock = createLiveLock({ profileDirectory: root, previousShutdownWasUnclean: true });
+  attachLiveSafetyCoordinator(lock, parentPort);
   let accepts = 0;
   const coordinator = attachManualUpdateCheckCoordinator({ parentPort, provider: {
     check: async () => ({ kind: 'plan', plan: { planId: 'manual-reminder-plan', targetVersion: '1.1.1', urgency: 'optional', delivery: 'incremental' } }),
@@ -72,7 +76,7 @@ test('real Electron shell manual dialog wires all three buttons to update, next 
   });
   let window;
   class FakeWindow extends EventEmitter {
-    constructor() { super(); window = this; this.webContents = { setWindowOpenHandler() {}, on() {}, isDestroyed: () => false }; }
+    constructor() { super(); window = this; this.webContents = { setWindowOpenHandler() {}, on() {}, send() {}, isDestroyed: () => false }; }
     async loadURL() { this.emit('ready-to-show'); }
     show() {} hide() {} focus() {} isMinimized() { return false; }
   }
@@ -84,6 +88,10 @@ test('real Electron shell manual dialog wires all three buttons to update, next 
   const desktop = createElectronShell({
     app, BrowserWindow: FakeWindow, utilityProcess: { fork: () => child },
     dialog: { showErrorBox() {}, showMessageBox: async (options) => {
+      if (options.title === '直播安全鎖') {
+        assert.deepEqual(options.buttons, ['保持鎖定', '我沒有在直播，解除鎖定']);
+        return { response: response === 0 ? 1 : 0 };
+      }
       assert.deepEqual(options.buttons, ['更新', '稍後', '三天後提醒我']);
       assert.equal(options.cancelId, 1);
       prompts++;
@@ -103,6 +111,14 @@ test('real Electron shell manual dialog wires all three buttons to update, next 
   // no real Electron executable, server, download or user profile is touched.
   app.isPackaged = true;
   const check = () => handlers.get('elitesand:cloudflare-update-check')({ sender: window.webContents });
+  assert.equal((await check()).status, 'live-safety-held');
+  assert.equal(accepts, 0);
+  assert.equal(prompts, 0);
+  response = 0;
+  assert.equal((await check()).status, 'accept-failed');
+  assert.equal(lock.getStatus().locked, false);
+  assert.equal(accepts, 1);
+  response = 2;
   const before = Date.now();
   assert.equal((await check()).status, 'declined');
   const store = createStartupUpdateDeferStore(root);
@@ -112,6 +128,6 @@ test('real Electron shell manual dialog wires all three buttons to update, next 
   assert.equal(store.getDeferUntil('1.1.1'), null);
   response = 0;
   assert.equal((await check()).status, 'accept-failed');
-  assert.equal(accepts, 1);
-  assert.equal(prompts, 3);
+  assert.equal(accepts, 2);
+  assert.equal(prompts, 4);
 });

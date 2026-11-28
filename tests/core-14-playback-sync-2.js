@@ -686,9 +686,10 @@ test('分離完成會把「目前載入中的那首歌」換成伴奏軌', () =>
   ok(playback.includes('function reloadLoadedTrackForSeparation('), '缺少分離完成後的重載入口：');
   ok(/SocketClient\.on\('separation:progress'[\s\S]{0,220}reloadLoadedTrackForSeparation\(/.test(playback),
     'separation:progress 完成時必須觸發重載：');
-  ok(playback.includes('const wantSeparation = trackSupportsSeparation(track);')
+  ok(playback.includes('const hasStems = trackSupportsSeparation(track);')
+    && playback.includes('const wantSeparation = hasStems && !playSingle;')
     && playback.includes('separationActive = wantSeparation;')
-    && playback.includes('const masterFilename = wantSeparation ? track.instrumentalFile : track.filename;'),
+    && playback.includes('const masterFilename = hasStems ? track.instrumentalFile : track.filename;'),
     '已分離歌曲必須自動選雙 stem，不可再依賴已移除的「分離播放模式」開關：');
   ok(playback.includes('if (separationActive) return;'), '已經在用分離音軌就不該再重載：');
   ok(playback.includes("if (!track || String(track.id) !== String(trackId)) return;"),

@@ -6,6 +6,7 @@
 const { APP_VERSION } = require('../utils/app-version');
 const appUpdater = require('./app-updater-v2');
 const { verifyUpdatePlan } = require('./update-policy');
+const { beginProtectedUpdate, BLOCKED, MESSAGE } = require('./live-safety-runtime');
 const { downloadSignedIncrementalArtifact } = require('./signed-update-artifact');
 
 function createStartupIncrementalUpdateExecutor({
@@ -25,6 +26,8 @@ function createStartupIncrementalUpdateExecutor({
   }
 
   async function accept(plan) {
+    const guard = beginProtectedUpdate();
+    if (!guard) return { ok: false, code: BLOCKED, reason: MESSAGE };
     // Verify again at the execution boundary. The coordinator only transfers a
     // private selected plan, but this guards future refactors from turning the
     // outer verification into a mere display-time check.
@@ -47,6 +50,7 @@ function createStartupIncrementalUpdateExecutor({
         percent: 0, loadedBytes: 0, totalBytes: verified.plan.artifact.size,
       });
       const artifact = await downloadArtifact(verified.plan, {
+        signal: guard.signal,
         onProgress: (loadedBytes, totalBytes) => {
           const percent = totalBytes > 0 ? Math.floor((loadedBytes / totalBytes) * 100) : 0;
           updater.setProgress?.('downloading-artifact', '正在下載更新套件（依網路速度可能需要數分鐘，請勿關閉程式）', {
@@ -54,21 +58,28 @@ function createStartupIncrementalUpdateExecutor({
           });
         },
       });
+      if (!guard.isCurrent()) return { ok: false, code: BLOCKED, reason: MESSAGE };
       if (!artifact || !Buffer.isBuffer(artifact.buffer) || artifact.size !== verified.plan.artifact.size || artifact.sha256 !== verified.plan.artifact.sha256) {
         updater.setProgress?.('failed', '更新套件下載驗證失敗，程式仍可正常使用', { error: 'artifact-mismatch' });
         return { ok: false, reason: 'signed artifact verification did not produce the expected bytes' };
       }
       const result = await updater.prepareAndLaunchUpdate({
         authorizedColdStart: true,
+        liveSafetyGuard: guard,
         outerPlanId: verified.plan.planId,
         zipBuffer: artifact.buffer,
         expectedHash: verified.plan.artifact.sha256,
         latestVersion: verified.plan.targetVersion,
         currentVersion,
       });
+      if (!guard.isCurrent()) return { ok: false, code: BLOCKED, reason: MESSAGE };
       if (!result?.launched) return { ok: false, reason: result?.reason || 'updater handoff was rejected' };
       return { ok: true, planId: verified.plan.planId, targetVersion: verified.plan.targetVersion };
     } catch (error) {
+      if (!guard.isCurrent()) {
+        updater.setProgress?.('failed', MESSAGE, { error: BLOCKED });
+        return { ok: false, code: BLOCKED, reason: MESSAGE };
+      }
       // Do not expose remote/installation details to the Electron gate (the
       // returned `reason` stays generic). The real message still goes into
       // getProgress()'s error field, which is local-only diagnostic state a

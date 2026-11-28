@@ -14,6 +14,8 @@
   'use strict';
 
   const FEATURES = {
+    'live-safety': '2026-11-28',
+    'live-preflight': '2026-11-28',
     'custom-templates': '2026-11-26', // 匯入客製歌詞模板（模板選擇器下方「匯入客製模板…」）
     'template-previews': '2026-11-26', // 歌詞模板選擇器：每個模板都有動態預覽
     'template-preview-toggle': '2026-11-28', // 歌詞模板選擇器標題列的「動態預覽」開關（關掉＝只有文字的小卡）

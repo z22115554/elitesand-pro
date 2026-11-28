@@ -12,7 +12,6 @@
 
 const { execFile } = require('child_process');
 const { promisify } = require('util');
-const fs = require('fs');
 const path = require('path');
 const execFileAsync = promisify(execFile);
 const { createLogger } = require('../utils/logger');

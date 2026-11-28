@@ -114,9 +114,12 @@ module.exports = function socketHandler(io, {
   runtimeEvidence = defaultRuntimeEvidence,
   getDisplayBuild = () => getDisplayRuntimeBuild(path.join(projectRoot, 'public')).build,
   usageTelemetry = defaultUsageTelemetry,
+  createLiveSafety = null,
 } = {}) {
   // ─── 全域狀態（單一事實來源，含 state.json 還原）───
-  const ctx = createAppState(io);
+  let restoredLive = false;
+  const ctx = createAppState(io, { onRestoreLiveSession: (active) => { restoredLive = active; } });
+  ctx.liveSafety = createLiveSafety?.(restoredLive) ?? null;
   const practiceOverlay = createPracticeOverlay();
   // 問題回報只需要「有沒有載入歌、有沒有在播」兩個布林值，不帶歌名。
   runtimeEvidence.setPlaybackProbe?.(() => ({
@@ -317,6 +320,7 @@ module.exports = function socketHandler(io, {
     // EventSub 會重送通知；相同 message id 只能重設歌單一次。
     if (eventId && eventId === lastTwitchStreamEventId) return;
     const resolvedStartedAt = Number.isFinite(startedAt) ? startedAt : Date.now();
+    ctx.liveSafety?.observeSession({ active: true, source: 'twitch' });
     // 已經在「同一場」Twitch session 裡就不要重設——否則 EventSub 每次重連、
     // 或 refreshLiveState() 的權威對帳（都會走到這裡，且沒有 message id）都會把
     // 已唱歌單清空。Twitch 的 started_at 對同一場直播是固定值，給 60 秒容差即可。
@@ -366,6 +370,7 @@ module.exports = function socketHandler(io, {
   function stopTwitchSession({ eventId } = {}) {
     if (eventId && eventId === lastTwitchStreamEventId) return;
     lastTwitchStreamEventId = eventId || null;
+    ctx.liveSafety?.reportOffline('twitch');
     // 使用者手動停止 session 後又收到延遲的 offline，維持原本狀態即可。
     if (!ctx.session.active || (ctx.session.source && ctx.session.source !== 'twitch')) return;
     ctx.session.active = false;
@@ -800,6 +805,24 @@ module.exports = function socketHandler(io, {
   });
 
   return {
+    liveSafety: ctx.liveSafety,
+    pauseAfterRendererLoss() {
+      const { playState } = ctx;
+      playState.rendererRecoveryPending = true;
+      playState.isPlaying = false;
+      playState.bgmSettings.playing = false;
+      playState.lastStateUpdateTimestamp = Date.now();
+      ctx.overlayShow?.setSongState?.(false, 'pause');
+      io.emit('play:toggle', { playing: false, _originSocketId: null, _originClientType: null });
+      ctx.emitSetlist();
+      ctx.broadcastState();
+      return { paused: true };
+    },
+    releaseRendererRecovery() {
+      ctx.playState.rendererRecoveryPending = false;
+      ctx.broadcastState();
+      return { released: true };
+    },
     command: createDeckCommands(io, ctx),
     getState: ctx.getPublicState,
     // 歌曲庫背景重洗歌詞後，播放清單／目前歌曲裡同一首的副本一起換掉（鐵則 17：

@@ -40,11 +40,11 @@ async function latestRelease(fetchImpl = fetch) {
   return parseRelease(JSON.parse(bytes.toString('utf8')));
 }
 
-async function fetchBytes(url, fetchImpl, maxBytes, timeoutMs = 20000) {
+async function fetchBytes(url, fetchImpl, maxBytes, timeoutMs = 20000, signal) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetchImpl(url, { headers: HEADERS, size: maxBytes, signal: controller.signal });
+    const response = await fetchImpl(url, { headers: HEADERS, size: maxBytes, signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal });
     if (!response.ok) throw new Error(`yt-dlp release download failed (HTTP ${response.status})`);
     const bytes = await response.buffer();
     if (bytes.length > maxBytes) throw new Error('yt-dlp signed checksum exceeds its size limit');
@@ -58,6 +58,7 @@ async function stageVerifiedRelease(target, release, {
   verifyChecksumsImpl = verifySignedChecksums,
   assetName = release?.assetName || ytdlpReleaseAssetName(),
   platform = process.platform,
+  signal,
 } = {}) {
   const staging = `${target}.${process.pid}.verified-next${platform === 'darwin' ? '' : '.exe'}`;
   if (fs.existsSync(staging)) throw new Error('yt-dlp staged update already exists');
@@ -71,18 +72,23 @@ async function stageVerifiedRelease(target, release, {
       throw new Error('yt-dlp release has not passed its six-hour adoption delay');
     }
     const [checksums, signature] = await Promise.all([
-      fetchBytes(`${base}SHA2-256SUMS`, fetchImpl, 65536),
-      fetchBytes(`${base}SHA2-256SUMS.sig`, fetchImpl, 16384),
+      fetchBytes(`${base}SHA2-256SUMS`, fetchImpl, 65536, 20000, signal),
+      fetchBytes(`${base}SHA2-256SUMS.sig`, fetchImpl, 16384, 20000, signal),
     ]);
     const signedDigest = await verifyChecksumsImpl(checksums, signature, { assetName });
     if (signedDigest !== release.digest) throw new Error('Signed yt-dlp SHA-256 differs from release metadata');
-    const response = await fetchImpl(release.url, { headers: HEADERS, size: MAX_BINARY_BYTES, signal: controller.signal });
+    signal?.throwIfAborted();
+    const response = await fetchImpl(release.url, {
+      headers: HEADERS, size: MAX_BINARY_BYTES,
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+    });
     if (!response.ok) throw new Error(`yt-dlp binary download failed (HTTP ${response.status})`);
     // The response must be fully received before any trusted executable is replaced.
     const binary = await response.buffer();
     if (binary.length !== release.size) throw new Error('yt-dlp downloaded binary size mismatch');
     const digest = crypto.createHash('sha256').update(binary).digest('hex');
     if (digest !== release.digest) throw new Error('yt-dlp downloaded binary SHA-256 mismatch');
+    signal?.throwIfAborted();
     fs.writeFileSync(staging, binary, { flag: 'wx', mode: 0o755 });
     if (platform === 'darwin') fs.chmodSync(staging, 0o755);
     const { stdout } = await execImpl(staging, ['--version'], { timeout: 10000, windowsHide: true });

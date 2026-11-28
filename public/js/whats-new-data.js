@@ -74,6 +74,16 @@
   // 下一版要發布的內容：發版時搬進 RELEASES（帶上版本號與日期）
   const UNRELEASED = [
     {
+      feature: 'live-safety',
+      title: ["直播安全鎖", "Live safety lock", "配信セーフティロック", "방송 안전 잠금", "直播安全锁"],
+      desc: ["開播時暫停聲嶼更新。下播後可在面板確認解鎖。", "Pause app updates during streams. Confirm that you are offline in the panel to unlock.", "配信中はアプリの更新を保留します。配信終了後にパネルで確認して解除できます。", "방송 중에는 앱 업데이트를 보류합니다. 방송이 끝나면 패널에서 확인하여 잠금을 해제할 수 있습니다.", "开播时暂停声屿更新。下播后可在面板确认解锁。"],
+    },
+    {
+      feature: 'live-preflight',
+      title: ["直播預檢", "Stream preflight", "配信前チェック", "방송 전 점검", "直播预检"],
+      desc: ["開播前在 OBS 錄一小段，跟著指引確認人聲與伴奏各只出現一次，直播軌也沒有耳機導唱。", "Make a short OBS recording before going live, then check that the mic and accompaniment each play once and the headphone guide is absent from the stream.", "配信前に OBS で短く録画し、マイクと伴奏の二重音声がなく、配信トラックにガイド音声が入っていないことを確認できます。", "방송 전에 OBS로 짧게 녹화한 뒤 마이크와 반주가 각각 한 번만 들리고 방송 트랙에 가이드가 없는지 확인하세요.", "开播前在 OBS 录一小段，按指引确认人声与伴奏各只出现一次，直播轨也没有耳机导唱。"],
+    },
+    {
       title: ['音檔遺失自動補回', 'Restore missing audio', '音声ファイルの自動復元', '없어진 오디오 자동 복구', '音频丢失自动补回'],
       desc: ['YouTube 匯入的歌音檔不見了，按播放會自動從原本的網址重新下載，清單上看得到進度，下載完就接著播；歌詞、偏移、設定都保留。直播中輪到這種歌會先跳到下一首，接下來的一兩首也會先在背景補好。自己匯入的檔案會顯示「重新匯入」，選檔或把檔案拖到那一列即可。換電腦或清過下載資料夾，可以在歌曲庫的「音檔遺失」篩選一次補回全部。', 'If the audio of a song imported from YouTube is gone, pressing play downloads it again from the original link, shows the progress in the playlist and starts playing when done; lyrics, offsets and settings are kept. During a live show such songs are skipped for now and the next one or two songs are restored in the background. Files you imported yourself show "Re-import": choose the file or drag it onto the row. After moving to a new computer or clearing the downloads folder, use the "Missing audio" filter in the library to restore everything at once.', 'YouTube から取り込んだ曲の音声ファイルがなくなっていても、再生すると元のリンクから自動で再ダウンロードし、進捗をリストに表示して、終わり次第そのまま再生します。歌詞・オフセット・設定はそのままです。配信中にこうした曲の番になったら次の曲に進み、この後の 1〜2 曲もバックグラウンドで先に復元します。自分で取り込んだファイルは「再インポート」と表示され、ファイルを選ぶか行にドラッグするだけです。パソコンを替えたりダウンロードフォルダを消したりしたときは、ライブラリの「音声ファイルなし」フィルターでまとめて復元できます。', 'YouTube에서 가져온 곡의 오디오 파일이 없어져도 재생을 누르면 원래 링크에서 자동으로 다시 내려받고, 재생 목록에 진행률을 표시하며, 끝나면 바로 재생합니다. 가사, 오프셋, 설정은 그대로입니다. 방송 중 이런 곡 차례가 오면 다음 곡으로 넘어가고, 다음 한두 곡은 백그라운드에서 미리 복구합니다. 직접 가져온 파일은 "다시 가져오기"로 표시되며 파일을 고르거나 그 줄로 끌어다 놓으면 됩니다. 컴퓨터를 바꾸거나 다운로드 폴더를 지웠다면 라이브러리의 "오디오 파일 없음" 필터에서 한 번에 복구할 수 있습니다.', 'YouTube 导入的歌音频不见了，按播放会自动从原来的链接重新下载，列表上看得到进度，下载完就接着播；歌词、偏移、设置都保留。直播中轮到这种歌会先跳到下一首，接下来的一两首也会先在后台补好。自己导入的文件会显示“重新导入”，选择文件或把文件拖到那一行即可。换电脑或清过下载文件夹，可以在曲库的“音频丢失”筛选一次补回全部。'],
     },

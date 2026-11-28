@@ -62,7 +62,7 @@ function registerBgmHandlers(io, socket, ctx) {
   // 這裡純粹轉播給其他端顯示，不驅動任何邏輯，也不因此觸發 persistState（高頻事件，
   // 且「正在播放」本來就不該持久化，見 app-state.js 的 restore 註解）。
   socket.on('bgm:status', (data) => {
-    const playing = data?.playing === true;
+    const playing = !playState.rendererRecoveryPending && data?.playing === true;
     if (playState.bgmSettings.playing === playing) return;
     playState.bgmSettings.playing = playing;
     io.emit('bgm:settings:update', { ...playState.bgmSettings });

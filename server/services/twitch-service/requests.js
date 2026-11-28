@@ -283,11 +283,22 @@ module.exports = {
   },
 
   async refreshLiveState() {
-    if (!this.auth?.userId) return this.streamOnline;
-    const response = await this.helix(`/streams?user_id=${encodeURIComponent(this.auth.userId)}`);
+    if (!this.auth?.userId || this.closed) return this.streamOnline;
+    if (this.liveStateRefresh) return this.liveStateRefresh;
+    const userId = this.auth.userId;
+    const eventRevision = this.streamEventRevision;
+    this.liveStateRefresh = this.reconcileLiveState(userId, eventRevision);
+    try { return await this.liveStateRefresh; }
+    finally { this.liveStateRefresh = null; }
+  },
+
+  async reconcileLiveState(userId, eventRevision) {
+    const response = await this.helix(`/streams?user_id=${encodeURIComponent(userId)}`);
     if (!response.ok) throw new Error(`Twitch 開台狀態確認失敗（${response.status}）`);
-    const data = await response.json().catch(() => ({}));
-    const stream = Array.isArray(data.data) ? data.data[0] : null;
+    const { data } = await response.json();
+    if (!Array.isArray(data)) throw new Error('無法讀取 Twitch 開台狀態');
+    if (this.closed || this.auth?.userId !== userId || this.streamEventRevision !== eventRevision) return this.streamOnline;
+    const stream = data[0];
     // 這是「權威對帳」：EventSub 期間漏收的 stream.online / stream.offline
     // （下播時 app 沒開、EventSub 斷線重連、token 過期）都要在這裡把歌單 session
     //  拉回跟 Twitch 實際狀態一致，否則「開台中」會永久卡住、把面板的

@@ -75,7 +75,7 @@ process.on('unhandledRejection', (reason) => {
 
 // 非正常結束偵測：寫下本輪啟動標記，同時把「上一輪是否乾淨關閉」定案在記憶體。
 // 必須在這裡（安全網之後、服務啟動之前）——才能涵蓋啟動過程本身就崩潰的情況。
-require('./services/session-marker').markStarted({ version: require('./utils/app-version').APP_VERSION });
+const startupSession = require('./services/session-marker').markStarted({ version: require('./utils/app-version').APP_VERSION });
 
 const app = express();
 app.locals.shellHealthProof = (challenge, port) => createShellHealthProof(shellHealthKey, challenge, port);
@@ -575,7 +575,19 @@ const usageTelemetry = require('./services/usage-telemetry');
 const macBetaDiagnostics = require('./services/mac-beta-diagnostics');
 macBetaDiagnostics.attachToUsageTelemetry(usageTelemetry);
 const { consumeUpdateResultMarker, getProgress: getUpdateProgress } = require('./services/app-updater-v2');
-const socketApi = socketHandler(io);
+const { createLiveLock } = require('./services/live-safety-lock');
+const { attachLiveSafetyCoordinator } = require('./services/live-safety-coordinator');
+const desktopLiveSafety = process.env.ELITESAND_SHELL === '1' && !!process.parentPort;
+const socketApi = socketHandler(io, {
+  createLiveSafety: desktopLiveSafety ? (previousSessionWasActive) => createLiveLock({
+    profileDirectory: dataDir,
+    previousSessionWasActive,
+    previousShutdownWasUnclean: startupSession.wasClean !== true || startupSession.unavailable === true,
+    previousShutdownWasClean: startupSession.previousCleanlyClosed === true,
+  }) : null,
+});
+const { setLiveSafetyLock, finishProtectedShutdown } = require('./services/live-safety-runtime');
+setLiveSafetyLock(socketApi.liveSafety);
 
 // ─── Twitch：本機 Device Code Flow + EventSub WebSocket ───
 // 未填 twitchClientId 時 service 保持閒置，零外連；設定後才會在登入成功後建立 EventSub。
@@ -614,6 +626,7 @@ const twitch = new TwitchService({
   getPlaybackSnapshot: () => socketApi.getState(),
 });
 socketApi.setTwitchService(twitch);
+attachLiveSafetyCoordinator(socketApi.liveSafety, process.parentPort, socketApi, () => twitch.refreshLiveState());
 
 // Campaign modules stay archived. Only pause/refund rewards that this app
 // previously created; never recreate a missing expired reward or touch records.
@@ -708,6 +721,8 @@ async function gracefulShutdown({ reason = 'signal', exitCode = 0 } = {}) {
     clearTimeout(forceTimer);
     clearTimeout(hardExitTimer);
     await shutdownLogger();
+    try { finishProtectedShutdown({ reason }); }
+    catch (err) { log.warn(`直播安全鎖關閉記錄失敗：${err.message}`); }
     process.exit(exitCode);
   })();
   return shutdownPromise;

@@ -678,7 +678,7 @@ test('播放前預檢：音檔遺失時不改播放狀態並回傳可恢復錯�
     on(event, handler) { events.set(event, handler); },
     emit(event, data) { emitted.push({ event, data }); },
   };
-  registerPlaybackHandlers({ emit() { throw new Error('遺失音檔不可廣播播放事件'); } }, socket, {});
+  registerPlaybackHandlers({ emit() { throw new Error('遺失音檔不可廣播播放事件'); } }, socket, { playState: {} });
   events.get('play:track')({
     id: 'missing-track', title: '遺失測試歌曲', filename: `definitely-missing-${Date.now()}.mp3`,
     url: 'https://www.youtube.com/watch?v=fixture', autoplay: true,

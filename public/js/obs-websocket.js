@@ -301,7 +301,7 @@ const ObsWs = (() => {
   async function getStreamStatus() {
     try {
       const s = await request('GetStreamStatus');
-      return { active: !!s.outputActive, timecode: s.outputTimecode || null };
+      return { active: typeof s.outputActive === 'boolean' && !s.outputReconnecting ? s.outputActive : null, timecode: s.outputTimecode || null };
     } catch (e) { return { active: null, timecode: null }; }
   }
 
@@ -369,7 +369,10 @@ const ObsWs = (() => {
   let observedStreamActive = false;
   function syncSessionWithStream(stream = {}) {
     // 推流狀態不明（查詢逾時）：不開台也不收台，保留目前的直播 Session。
-    if (stream.active !== true && stream.active !== false) return;
+    if (stream.active !== true && stream.active !== false) {
+      SocketClient.send('session:observer-unknown');
+      return;
+    }
     if (stream.active) {
       const elapsed = parseTimecodeMs(stream.timecode);
       SocketClient.send('session:start', {
@@ -386,7 +389,10 @@ const ObsWs = (() => {
     }
   }
 
-  ObsWs.on('status', setConnectedUI);
+  ObsWs.on('status', (state) => {
+    setConnectedUI(state);
+    if (!state?.connected) SocketClient.send('session:observer-unknown');
+  });
   ObsWs.on('stream', syncSessionWithStream);
 
   connectBtn.addEventListener('click', () => {

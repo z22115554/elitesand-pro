@@ -166,7 +166,7 @@
         const cf = await cloudflareCheck();
         if (cf?.status && cf.status !== 'unavailable') {
           cloudflareTargetVersion = cf.targetVersion || null;
-          if (cf.status === 'declined') {
+          if (cf.status === 'declined' || cf.status === 'live-safety-held') {
             state = 'cfDeclined';
             // The user chose "Later" — the update still exists, so keep the
             // sidebar dot and remember the version for the pending state.

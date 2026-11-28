@@ -84,6 +84,7 @@ async function downloadSignedIncrementalArtifact(plan, {
   timeoutMs = ARTIFACT_TIMEOUT_MS,
   totalTimeoutMs = ARTIFACT_TOTAL_TIMEOUT_MS,
   onProgress,
+  signal,
 } = {}) {
   const artifact = assertIncrementalArtifactPlan(plan);
   if (typeof fetchImpl !== 'function') throw new Error('fetch is unavailable');
@@ -102,7 +103,7 @@ async function downloadSignedIncrementalArtifact(plan, {
     const response = await fetchImpl(artifact.url, {
       method: 'GET',
       redirect: 'error',
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
       headers: { Accept: 'application/zip', 'User-Agent': appUserAgent('signed-update-artifact') },
     });
     if (!response || response.status !== 200) throw new Error(`update artifact HTTP ${response?.status || 'failure'}`);

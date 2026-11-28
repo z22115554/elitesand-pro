@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const path = require('path');
+const { isLiveSafetyLocked, BLOCKED, MESSAGE } = require('./live-safety-runtime');
 const { APP_VERSION, appUserAgent } = require('../utils/app-version');
 const { dataDir } = require('../utils/app-paths');
 const { verifyUpdatePlan } = require('./update-policy');
@@ -219,7 +220,9 @@ function createCloudflareUpdateProvider({
       if (plan?.delivery !== 'incremental') return { ok: false, reason: 'plan delivery is not incremental' };
       return executor.accept(plan);
     },
-    openRequiredInstaller: async (plan) => ({ ok: verifyRequiredInstaller(plan) }),
+    openRequiredInstaller: async (plan) => isLiveSafetyLocked()
+      ? { ok: false, code: BLOCKED, reason: MESSAGE }
+      : { ok: verifyRequiredInstaller(plan) },
   });
 }
 

@@ -365,6 +365,9 @@ module.exports = {
     const subscription = message.payload && message.payload.subscription;
     const event = message.payload && message.payload.event;
     if (!subscription || !event) return;
+    if (subscription.type === 'stream.online' || subscription.type === 'stream.offline') {
+      this.streamEventRevision = (this.streamEventRevision || 0) + 1;
+    }
     if (subscription.type === 'stream.online') {
       this.startRequestSession(toTimestamp(event.started_at));
       this.onStreamOnline({ startedAt: toTimestamp(event.started_at), eventId: message.metadata.message_id });

@@ -23,6 +23,9 @@ function createDeckCommands(io, ctx) {
   } = ctx;
 
   return function executeCommand(action, params = {}) {
+    if (playState.rendererRecoveryPending && ['play-toggle', 'prev', 'next'].includes(action)) {
+      return { ok: false, message: '播放已暫停，請在聲嶼主視窗確認後再播放。' };
+    }
     switch (action) {
       case 'play-toggle': {
         playState.isPlaying = !playState.isPlaying;

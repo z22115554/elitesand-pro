@@ -143,6 +143,15 @@ function removeTreeInside(target, parent) {
   withFileLockRetry(() => fs.rmdirSync(resolvedTarget), `Unable to remove directory ${resolvedTarget}`);
 }
 
+function assertLiveSafetyHandoff(plan, fsImpl = fs) {
+  if (plan.liveSafetyCommitId === undefined && process.env.ELITESAND_SHELL !== '1') return;
+  if (!/^[a-f0-9-]{36}$/.test(plan.liveSafetyCommitId || '')) throw new Error('Live safety approval is missing.');
+  const approval = path.join(plan.workRoot, 'live-safety-approved');
+  if (fsImpl.readFileSync(approval, 'utf8') !== plan.liveSafetyCommitId) {
+    throw new Error('Live safety approval does not match this update.');
+  }
+}
+
 function validatePlan(plan) {
   if (!plan || plan.schemaVersion !== 2 || plan.mode !== UPDATE_MODE) throw new Error('Invalid update-v2 plan.');
   for (const key of ['targetRoot', 'stagingRoot', 'backupRoot', 'workRoot', 'readyFile', 'logFile']) {
@@ -361,7 +370,9 @@ async function applyStagedUpdate(plan, options = {}) {
   let count = 0;
   try {
     appendLog(plan.logFile, `Applying secure desktop update ${plan.fromVersion || '?'} -> ${plan.toVersion || '?'}`);
+    assertLiveSafetyHandoff(plan);
     records = backupFiles(plan);
+    assertLiveSafetyHandoff(plan);
     count = installFiles(plan, options);
     appendLog(plan.logFile, `Replaced ${count} integrity-verified desktop payload file(s).`);
   } catch (error) {
@@ -430,6 +441,7 @@ module.exports = {
   canonicalBaselineFingerprint,
   verifyImmutableRuntime,
   validatePlan,
+  assertLiveSafetyHandoff,
   waitForExit,
   waitForUpdateOwnersToExit,
   withFileLockRetry,

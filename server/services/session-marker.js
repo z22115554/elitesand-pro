@@ -78,6 +78,7 @@ function markStarted(options = {}) {
   startupState = previous
     ? {
       wasClean: previous.clean === true || upgraded,
+      previousCleanlyClosed: previous.clean === true,
       upgraded,
       previousStartedAt: previous.startedAt || null,
       previousReason: previous.reason || null,

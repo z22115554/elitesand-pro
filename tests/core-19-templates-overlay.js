@@ -498,7 +498,7 @@ test('每首記憶的音量：面板調音量只記給這首、不改預設；�
   const playback = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
   ok(playback.includes('applyTrackVolume(track);'), '載入歌曲時要套用這首的記憶音量');
   ok(playback.includes("AudioProcessor.setVolume(vol, { remember: !transientVolumeChange && !perSong })"), '每首調整不可改預設音量');
-  ok(/volumeBeforeMute = current;\s*return setVolumeTransient\(0\);/.test(playback), '靜音不可被記成這首的音量');
+  ok(/volumeBeforeMute = current;\s*writeIntentionalMute\(\);\s*return setVolumeTransient\(0\);/.test(playback), '靜音不可被記成這首的音量');
   const processor = fs.readFileSync(path.join(__dirname, '../public/js/audio-processor.js'), 'utf8');
   ok(processor.includes("if (options.remember === false) return;") && processor.includes('getDefaultVolume'));
   const panel = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');

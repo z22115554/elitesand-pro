@@ -97,7 +97,7 @@ const SETLIST_IDLE_LAYOUTS = SETLIST_LAYOUTS.filter((layout) => !['now-playing',
  * 建立狀態容器
  * @param {import('socket.io').Server} io - 廣播用
  */
-function createAppState(io) {
+function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
   const stateSyncMetrics = {
     samples: 0,
     lastBytes: 0,
@@ -113,6 +113,7 @@ function createAppState(io) {
   const playState = {
     currentTrack: null,
     isPlaying: false,
+    rendererRecoveryPending: false,
     // Distinguishes an unstarted standby track from a track paused after playback began.
     currentTrackStarted: false,
     currentTime: 0,
@@ -360,6 +361,7 @@ function createAppState(io) {
       if (typeof saved.session.active === 'boolean') session.active = saved.session.active;
       if (typeof saved.session.startedAt === 'number') session.startedAt = saved.session.startedAt;
       if (['obs', 'twitch', 'manual'].includes(saved.session.source)) session.source = saved.session.source;
+      onRestoreLiveSession(session.active);
       // 殭屍 session 防護：直播不會連續開超過一天，還原到一個 age > 24h 的「開台中」
       // 幾乎一定是上次沒收到收台事件（OBS/Twitch 斷線、EventSub 漏收 stream.offline、
       // 當機）留下的殘影。降級成非開台，否則面板的「清除歌單 / 開始新場次」會被
@@ -824,6 +826,7 @@ function createAppState(io) {
         ? getTrackPayload(playState.currentTrack, { includeLyrics: true, offset: playState.currentOffset, exists })
         : null,
       isPlaying: playState.isPlaying,
+      rendererRecoveryPending: playState.rendererRecoveryPending,
       currentTrackStarted: !!playState.currentTrackStarted,
       currentTime: playState.currentTime,
       playedEntryIds: [...playState.playedEntryIds],

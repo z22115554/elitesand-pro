@@ -644,14 +644,16 @@
       }
 
       function fillSelect(sel, devices, savedId) {
-        sel.innerHTML = '';
-        devices.forEach((d) => {
-          const opt = document.createElement('option');
-          opt.value = d.deviceId;
-          opt.textContent = d.label || d.deviceId;
-          sel.appendChild(opt);
-        });
-        if (savedId && devices.some((d) => d.deviceId === savedId)) sel.value = savedId;
+        sel.replaceChildren();
+        const entry = (value, label) => {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          sel.appendChild(option);
+        };
+        entry('', window.I18n.t('dualAudio.selectPlaceholder'));
+        for (const device of devices) entry(device.deviceId, device.label || device.deviceId);
+        sel.value = devices.some((device) => device.deviceId === savedId) ? savedId : '';
       }
 
       async function populateDevices({ silent = false } = {}) {
@@ -659,12 +661,13 @@
         refreshBtn.textContent = '偵測中…';
         try {
           // 裝置 label 要先取得任一個媒體權限才拿得到；用完立刻停止，不留下常駐的麥克風佔用。
-          try {
+          if (!silent) try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             stream.getTracks().forEach((t) => t.stop());
           } catch (e) { /* 使用者拒絕權限：裝置清單可能沒有 label，仍繼續嘗試列舉 */ }
           const all = await navigator.mediaDevices.enumerateDevices();
           const outputs = dedupedOutputDevices(all);
+          AppShared.rememberAudioOutputLabels?.(outputs);
           const st = (typeof AppShared.getDualAudioState === 'function') ? AppShared.getDualAudioState() : {};
           fillSelect(streamSel, outputs, st.streamDeviceId);
           fillSelect(headphoneSel, outputs, st.headphoneDeviceId);
@@ -694,22 +697,32 @@
         }).catch(() => { /* 瀏覽器不支援這個查詢，安靜跳過 */ });
       }
 
-      function pushDevices() {
+      async function pushDevices() {
         if (typeof AppShared.setDualAudioDevices === 'function') {
-          AppShared.setDualAudioDevices({ streamDeviceId: streamSel.value, headphoneDeviceId: headphoneSel.value });
+          const accepted = await AppShared.setDualAudioDevices({ streamDeviceId: streamSel.value, headphoneDeviceId: headphoneSel.value });
+          if (accepted === false) {
+            const saved = AppShared.getDualAudioState();
+            streamSel.value = saved.streamDeviceId;
+            headphoneSel.value = saved.headphoneDeviceId;
+          }
         }
       }
       streamSel.addEventListener('change', pushDevices);
       headphoneSel.addEventListener('change', pushDevices);
 
-      toggle.addEventListener('change', () => {
-        if (typeof AppShared.setDualAudioMode === 'function') AppShared.setDualAudioMode(toggle.checked);
+      toggle.addEventListener('change', async () => {
+        if (typeof AppShared.setDualAudioMode === 'function'
+          && await AppShared.setDualAudioMode(toggle.checked) === false) toggle.checked = AppShared.getDualAudioState().enabled;
       });
 
-      offsetSlider.addEventListener('input', () => {
+      offsetSlider.addEventListener('input', async () => {
         const ms = parseInt(offsetSlider.value, 10) || 0;
         offsetVal.textContent = `${ms}ms`;
-        if (typeof AppShared.setDualAudioSyncOffset === 'function') AppShared.setDualAudioSyncOffset(ms);
+        if (typeof AppShared.setDualAudioSyncOffset === 'function'
+          && await AppShared.setDualAudioSyncOffset(ms) === false) {
+          offsetSlider.value = AppShared.getDualAudioState().syncOffsetMs;
+          offsetVal.textContent = `${offsetSlider.value}ms`;
+        }
       });
 
       // 本地監聽／對外各自的音量：疊加在主音量之上，互不影響（這就是「調大聲、OBS

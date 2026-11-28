@@ -3,6 +3,7 @@
 // The Electron main process is deliberately a thin host around the existing
 // HTTP server.  It does not replace the socket, PIN, OBS, or playback layers.
 const fs = require('fs');
+const { INSTALLER_MUTEX } = require('../server/services/live-safety-runtime');
 const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
@@ -1055,7 +1056,9 @@ function createElectronShell({
     const marker = path.join(runtimePaths.root, '.portable-data-migration-notice-v1');
     const isEmpty = [runtimePaths.dataDir, runtimePaths.downloadsDir]
       .every((directory) => {
-        try { return fsImpl.readdirSync(directory).length === 0; } catch (_) { return true; }
+        try {
+          return fsImpl.readdirSync(directory).every((entry) => directory === runtimePaths.dataDir && entry === INSTALLER_MUTEX);
+        } catch (_) { return true; }
       });
     return isEmpty && !fsImpl.existsSync?.(marker);
   }
@@ -1229,10 +1232,35 @@ function createElectronShell({
       return startupUpdateGate.lock(ownsServer ? 'non-production-shell' : 'reused-server');
     }
     startupUpdateRequester = createStartupUpdateRequester({ child: serverProcess });
+    let allowedUpdateRevision = null;
     startupUpdateGate = createStartupUpdateGate({
-      request: startupUpdateRequester.request,
+      request: async (message) => {
+        if (message.action === 'accept-incremental' || message.action === 'open-required-installer') {
+          const status = await liveSafetyControl.status();
+          if (status.locked || status.revision !== allowedUpdateRevision) return { ok: false, code: 'LIVE_SAFETY_LOCKED' };
+        }
+        return startupUpdateRequester.request(message);
+      },
+      allowApply: async (plan) => {
+        rememberPendingUpdate(plan);
+        const status = await liveSafetyControl.confirmOffline();
+        if (!status.locked) allowedUpdateRevision = status.revision;
+        return !status.locked;
+      },
       promptOptional: promptOptionalUpdate,
       promptRequired: promptRequiredUpdate,
+      onRequiredSafetyHold: async (plan) => {
+        closeStartupUpdateProgressWindow();
+        const text = getNativeUpdateCatalog();
+        await showNativeUpdateDialog({
+          type: 'warning',
+          title: text.title,
+          message: formatUpdateText(text.requiredSafetyHold, { version: plan.targetVersion }),
+          detail: text.requiredSafetyHoldDetail,
+          buttons: [text.exit],
+          noLink: true,
+        });
+      },
       onRequiredFailure: async () => {
         closeStartupUpdateProgressWindow();
         const text = getNativeUpdateCatalog();
@@ -1240,7 +1268,7 @@ function createElectronShell({
         const result = await showNativeUpdateDialog({ type: 'error', title: text.title,
           message: text.requiredDownloadFailed, detail: url,
           buttons: [text.openInstaller, text.exit], defaultId: 0, cancelId: 1, noLink: true });
-        if (result?.response === 0) await shell.openExternal(url);
+        if (result?.response === 0 && !(await liveSafetyControl.status()).locked) await shell.openExternal(url);
       },
       deferStore: createStartupUpdateDeferStore(app.getPath('userData'), { fsImpl }),
     });
@@ -1253,6 +1281,13 @@ function createElectronShell({
       closeStartupUpdateProgressWindow();
     }
   }
+
+  const { createLiveSafetyControl, inspectInstallerMutex, requestLiveSafety } = require('./live-safety-control');
+  const liveSafetyControl = createLiveSafetyControl({
+    getChild: () => ownsServer ? serverProcess : null,
+    showDialog: showNativeUpdateDialog,
+    getLocale: () => app.getLocale?.() || 'zh-TW',
+  });
 
   async function createWindow() {
     const window = new BrowserWindow({
@@ -1278,6 +1313,20 @@ function createElectronShell({
     mainWindow = window;
     window.removeMenu?.();
     if (ipcMain?.handle) {
+      const isLiveSafetyPanel = (event) => event.sender === window.webContents
+        && event.senderFrame === window.webContents.mainFrame
+        && isTrustedLocalUrl(event.senderFrame?.url, port)
+        && ['/', '/panel', '/index.html'].includes(new URL(event.senderFrame.url).pathname);
+      ipcMain.handle('elitesand:live-safety-status', (event) => {
+        return isLiveSafetyPanel(event) ? liveSafetyControl.status() : null;
+      });
+      ipcMain.handle('elitesand:live-safety-manage', (event) => {
+        return isLiveSafetyPanel(event) ? liveSafetyControl.manage() : null;
+      });
+      ipcMain.handle('elitesand:confirm-renderer-recovery', async (event) => {
+        if (!ownsServer || !isLiveSafetyPanel(event)) return false;
+        return (await requestLiveSafety(serverProcess, 'renderer-release')).released === true;
+      });
       ipcMain.handle('elitesand:choose-media-location', async (event) => {
         if (event?.sender !== window.webContents || typeof dialog.showOpenDialog !== 'function') return null;
         const result = await dialog.showOpenDialog(window, {
@@ -1296,6 +1345,8 @@ function createElectronShell({
       });
       ipcMain.handle('elitesand:restart-for-update-check', async (event) => {
         if (event?.sender !== window.webContents) return false;
+        const allowed = await liveSafetyControl.confirmOffline();
+        if (allowed.locked) return false;
         const text = getNativeUpdateCatalog();
         const result = await showNativeUpdateDialog({
           type: 'question',
@@ -1308,15 +1359,17 @@ function createElectronShell({
           noLink: true,
         });
         if (result?.response !== 0) return false;
+        const current = await liveSafetyControl.status();
+        if (current.locked || current.revision !== allowed.revision) return false;
         app.relaunch?.();
         // Let before-quit own the server shutdown. A renderer can only ask for
         // this after the native confirmation above; it cannot start a check.
         app.quit?.();
         return true;
       });
-      ipcMain.handle('elitesand:open-github-release-page', (event, url) => {
+      ipcMain.handle('elitesand:open-github-release-page', async (event, url) => {
         if (event?.sender !== window.webContents) return false;
-        if (!isTrustedGithubReleaseUrl(url)) return false;
+        if (!isTrustedGithubReleaseUrl(url) || (await liveSafetyControl.confirmOffline()).locked) return false;
         shell.openExternal(url);
         return true;
       });
@@ -1351,6 +1404,9 @@ function createElectronShell({
             return { status: 'up-to-date' };
           }
           const plan = checked.plan;
+          rememberPendingUpdate(plan);
+          const allowed = await liveSafetyControl.confirmOffline();
+          if (allowed.locked) return { status: 'live-safety-held', targetVersion: plan.targetVersion };
           const choice = plan.urgency === 'required'
             ? (await promptRequiredUpdate(plan)) === 'open' ? 'accept' : 'defer'
             : await promptOptionalUpdate(plan);
@@ -1362,6 +1418,10 @@ function createElectronShell({
               });
             }
             return { status: 'declined', targetVersion: plan.targetVersion };
+          }
+          const current = await liveSafetyControl.status();
+          if (current.locked || current.revision !== allowed.revision) {
+            return { status: 'live-safety-held', targetVersion: plan.targetVersion };
           }
           // Accepting can take minutes (download + verify + stage a real,
           // hundreds-of-MB artifact) before it replies at all. Poll the
@@ -1385,6 +1445,9 @@ function createElectronShell({
             clearInterval(progressTimer);
           }
           logManualUpdateDebug(`accept response: ${JSON.stringify(accepted)}`);
+          if (accepted?.code === 'LIVE_SAFETY_LOCKED') {
+            return { status: 'live-safety-held', targetVersion: plan.targetVersion };
+          }
           if (!accepted?.ok) {
             // The interval above may not have gotten one more tick in before
             // this settled; ask once more so the real getProgress().error is
@@ -1396,6 +1459,14 @@ function createElectronShell({
               logManualUpdateDebug(`final progress request failed: ${error?.message || error}`);
             }
             return { status: 'accept-failed', targetVersion: plan.targetVersion };
+          }
+          const beforeQuit = await liveSafetyControl.status();
+          if (beforeQuit.locked || beforeQuit.revision !== allowed.revision) {
+            return { status: 'live-safety-held', targetVersion: plan.targetVersion };
+          }
+          if (plan.delivery === 'installer') {
+            if (!isRequiredInstallerHandoffPlan(plan)) return { status: 'accept-failed', targetVersion: plan.targetVersion };
+            await shell.openExternal(plan.installer.url);
           }
           // The updater runtime is already spawned and detached, waiting only
           // for this Electron host (and its owned server child) to fully
@@ -1532,7 +1603,13 @@ function createElectronShell({
     window.on('unmaximize', () => window.webContents.send?.('elitesand:window-maximized', false));
     window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
     window.webContents.setWindowOpenHandler(({ url }) => {
-      if (isProjectReleaseUrl(url) || isTwitchVerificationUrl(url) || isNekoliveAuthorizeUrl(url)) {
+      if (isProjectReleaseUrl(url)) {
+        void liveSafetyControl.confirmOffline().then((status) => {
+          if (!status.locked) return shell.openExternal(url);
+        }).catch(() => {});
+        return { action: 'deny' };
+      }
+      if (isTwitchVerificationUrl(url) || isNekoliveAuthorizeUrl(url)) {
         shell.openExternal(url);
         return { action: 'deny' };
       }
@@ -1577,7 +1654,23 @@ function createElectronShell({
     });
     const installerLocale = consumeInstallerLocale(app.getPath('userData'));
     const localeQuery = installerLocale ? `&lang=${installerLocale}` : '';
-    await window.loadURL(`http://127.0.0.1:${port}/panel?electronShell=1${localeQuery}`);
+    const panelUrl = `http://127.0.0.1:${port}/panel?electronShell=1${localeQuery}`;
+    await window.loadURL(panelUrl);
+    if (ownsServer && !isSpoutExperiment) {
+      const { createPanelRendererRecovery } = require('./panel-renderer-recovery');
+      const recovery = createPanelRendererRecovery({
+        canRun: () => !isQuitting && mainWindow === window && !window.isDestroyed?.(),
+        pauseServer: async () => (await requestLiveSafety(serverProcess, 'renderer-lost')).paused === true,
+        reloadPanel: () => window.loadURL(panelUrl),
+        reportFailure: () => {
+          if (headless) return;
+          const text = getUpdateCatalog(installerLocale || app.getLocale?.());
+          dialog.showErrorBox(text.panelRecoveryTitle, text.panelRecoveryDetail);
+        },
+      });
+      window.webContents.on('render-process-gone', (_event, details) => void recovery.gone(details?.reason));
+      window.once('closed', recovery.stop);
+    }
     return window;
   }
 
@@ -1820,6 +1913,21 @@ function createElectronShell({
     });
     try {
       await app.whenReady();
+      if (app.isPackaged && processObject.platform === 'win32') {
+        const profile = getRuntimePaths(app.getPath('userData')).dataDir;
+        const blocker = inspectInstallerMutex(path.join(profile, INSTALLER_MUTEX), fsImpl);
+        if (blocker) {
+          const text = getNativeUpdateCatalog();
+          // During active setup, exit immediately so the installer can replace
+          // this EXE without waiting on a desktop dialog.
+          if (blocker === 'stale' && !headless) await showNativeUpdateDialog({
+            type: 'warning', title: text.title, message: text.installerRunning,
+            buttons: [text.exit], noLink: true,
+          });
+          app.exit(0);
+          return { started: false, reason: 'installer-running' };
+        }
+      }
       // 測試用的無頭模式與 Spout 實驗版不搶系統的全域按鍵。
       if (globalShortcut && !headless && !isSpoutExperiment) {
         globalHotkeys = createGlobalHotkeys({
@@ -1910,7 +2018,10 @@ function createElectronShell({
         const installerPlan = startupUpdateGate?.getAcceptedPlan?.();
         const exitedByUser = await runRequiredInstallerHandoff({
           plan: installerPlan,
-          openExternal: (url) => shell.openExternal(url),
+          openExternal: async (url) => {
+            if ((await liveSafetyControl.status()).locked) throw new Error('Live safety lock is active');
+            return shell.openExternal(url);
+          },
           prompt: ({ plan, openFailed }) => promptRequiredUpdate(plan, { openFailed }),
         });
         if (!exitedByUser) throw new Error('已拒絕不受信任的必要 Installer 交接。');

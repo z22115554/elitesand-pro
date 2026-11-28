@@ -32,26 +32,31 @@
 !macroend
 
 ; Keep the language choice consistent across built-in and custom pages.
+LangString EsCloseBeforeSetup 1033 "Close Elitesand Pro from the system tray before running setup again."
 LangString EsShortcutIntro 1033 "Choose the shortcuts you want to create. You can remove them later."
 LangString EsShortcutDesktop 1033 "Create an Elitesand Pro shortcut on the desktop"
 LangString EsShortcutStartMenu 1033 "Create an Elitesand Pro shortcut in the Start menu"
 LangString EsMediaPreserveFailed 1033 "Setup stopped to protect your downloaded songs. Elitesand Pro could not create and verify a safe copy of media stored inside the old installation folder. Close Elitesand Pro and run the installer again. No source media was deleted by this check."
 
+LangString EsCloseBeforeSetup 1028 "請先從系統匣結束 Elitesand Pro，再執行安裝程式。"
 LangString EsShortcutIntro 1028 "可依需要建立以下捷徑；之後仍可自行刪除。"
 LangString EsShortcutDesktop 1028 "在桌面建立 Elitesand Pro 捷徑"
 LangString EsShortcutStartMenu 1028 "在開始功能表建立 Elitesand Pro 捷徑"
 LangString EsMediaPreserveFailed 1028 "為了保護已下載歌曲，安裝已停止。Elitesand Pro 無法建立並驗證舊安裝目錄內媒體檔案的安全副本。請先關閉 Elitesand Pro，再重新執行安裝程式。本次檢查沒有刪除任何來源媒體檔案。"
 
+LangString EsCloseBeforeSetup 1041 "タスクトレイから Elitesand Pro を終了して、インストーラーを再実行してください。"
 LangString EsShortcutIntro 1041 "必要なショートカットを作成できます。後から削除することもできます。"
 LangString EsShortcutDesktop 1041 "デスクトップに Elitesand Pro のショートカットを作成"
 LangString EsShortcutStartMenu 1041 "スタートメニューに Elitesand Pro のショートカットを作成"
 LangString EsMediaPreserveFailed 1041 "ダウンロード済みの曲を保護するため、インストールを中止しました。旧インストール先のメディアを安全にコピーして検証できませんでした。Elitesand Pro を終了してから、インストーラーをもう一度実行してください。元のメディアは削除されていません。"
 
+LangString EsCloseBeforeSetup 1042 "시스템 트레이에서 Elitesand Pro를 종료한 후 설치 프로그램을 다시 실행하세요."
 LangString EsShortcutIntro 1042 "필요한 바로 가기를 만드세요. 나중에 삭제할 수 있습니다."
 LangString EsShortcutDesktop 1042 "바탕 화면에 Elitesand Pro 바로 가기 만들기"
 LangString EsShortcutStartMenu 1042 "시작 메뉴에 Elitesand Pro 바로 가기 만들기"
 LangString EsMediaPreserveFailed 1042 "다운로드한 노래를 보호하기 위해 설치를 중단했습니다. 이전 설치 폴더의 미디어를 안전하게 복사하고 검증하지 못했습니다. Elitesand Pro를 종료한 뒤 설치 프로그램을 다시 실행해 주세요. 원본 미디어는 삭제되지 않았습니다."
 
+LangString EsCloseBeforeSetup 2052 "请先从系统托盘退出 Elitesand Pro，再运行安装程序。"
 LangString EsShortcutIntro 2052 "可按需创建以下快捷方式；之后仍可自行删除。"
 LangString EsShortcutDesktop 2052 "在桌面创建 Elitesand Pro 快捷方式"
 LangString EsShortcutStartMenu 2052 "在开始菜单创建 Elitesand Pro 快捷方式"
@@ -60,8 +65,25 @@ LangString EsMediaPreserveFailed 2052 "为保护已下载歌曲，安装已停�
 !ifndef BUILD_UNINSTALLER
   Var EsCreateDesktopShortcut
   Var EsCreateStartMenuShortcut
+  Var EsLiveSafetyMutex
   Var EsDesktopShortcutCheckbox
   Var EsStartMenuShortcutCheckbox
+
+  ; Serialize setup and app startup without consulting any persisted session.
+  Function EsGuardRunningApp
+    CreateDirectory "$APPDATA\Elitesand Pro\data"
+    ; OPEN_ALWAYS lets a later installer acquire a stale file left after power loss.
+    System::Call 'kernel32::CreateFileW(w "$APPDATA\Elitesand Pro\data\.live-safety-installer-running", i 0x40010000, i 0, p 0, i 4, i 0x04000080, p 0) p .r0'
+    StrCpy $EsLiveSafetyMutex $0
+    StrCmp $0 "-1" EsAppRunning
+    nsProcess::_FindProcess "Elitesand Pro.exe"
+    Pop $0
+    StrCmp $0 "603" EsSafeToInstall
+  EsAppRunning:
+    MessageBox MB_ICONSTOP|MB_OK "$(EsCloseBeforeSetup)" /SD IDOK
+    Abort
+  EsSafeToInstall:
+  FunctionEnd
 
   ; v0.9.9.7 could store media at <install root>\Elitesand Pro Media. Before an
   ; Installer can replace that old application folder, copy the library to a
@@ -152,6 +174,7 @@ LangString EsMediaPreserveFailed 2052 "为保护已下载歌曲，安装已停�
 !macro customInit
   !insertmacro setInstallModePerUser
   !ifndef BUILD_UNINSTALLER
+    Call EsGuardRunningApp
     Call EsPreserveVulnerableMedia
     StrCpy $EsCreateDesktopShortcut ${BST_CHECKED}
     StrCpy $EsCreateStartMenuShortcut ${BST_CHECKED}
@@ -186,6 +209,7 @@ LangString EsMediaPreserveFailed 2052 "为保护已下载歌曲，安装已停�
 !endif
 
 !macro customInstall
+  System::Call 'kernel32::CloseHandle(p $EsLiveSafetyMutex)'
   ${If} $EsCreateDesktopShortcut == ${BST_CHECKED}
     CreateShortCut "$newDesktopLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
     ClearErrors

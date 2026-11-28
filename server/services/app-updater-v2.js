@@ -52,6 +52,7 @@ const { verifyUpdateManifestSignature } = require('./update-signature');
 const { UPDATE_RESULT_MARKER_NAME } = require('./app-updater-runner-v2');
 const usageTelemetry = require('./usage-telemetry');
 const { createGitHubReleaseProvider, assertNormalizedUpdatePlan } = require('./update-provider');
+const { registerUpdateHandoff, MESSAGE } = require('./live-safety-runtime');
 
 const log = createLogger('AppUpdaterV2');
 const UPDATE_SCHEMA_VERSION = 2;
@@ -456,6 +457,7 @@ function extractToStaging(inspection, stagingRoot) {
 }
 
 async function prepareUpdate(options = {}) {
+  if (options.liveSafetyGuard && !options.liveSafetyGuard.isCurrent()) return { prepared: false, reason: MESSAGE };
   if (INCREMENTAL_UPDATES_DISABLED) return { prepared: false, needsFull: true, reason: '程式內增量更新已停用，請使用完整 Windows Installer。' };
   if (currentProgress.active) return { prepared: false, busy: true, reason: '已有更新工作正在進行' };
 
@@ -523,6 +525,7 @@ async function prepareUpdate(options = {}) {
       schemaVersion: UPDATE_SCHEMA_VERSION,
       mode: UPDATE_MODE,
       parentPid: hostPid,
+      ...(options.liveSafetyGuard?.commitId ? { liveSafetyCommitId: options.liveSafetyGuard.commitId } : {}),
       targetRoot,
       stagingRoot,
       backupRoot,
@@ -562,6 +565,8 @@ async function prepareUpdate(options = {}) {
 
 async function launchUpdater(prepared, options = {}) {
   if (!prepared?.prepared) return { launched: false, reason: '更新尚未準備完成' };
+  const guard = options.liveSafetyGuard;
+  if (guard && !guard.isCurrent()) return { launched: false, reason: MESSAGE };
   const spawnImpl = options.spawnImpl || spawn;
   let child;
   try {
@@ -593,6 +598,18 @@ async function launchUpdater(prepared, options = {}) {
     setProgress('failed', 'updater-v2 未能完成啟動握手', { error: 'UPDATER_V2_NOT_READY' });
     return { launched: false, reason: 'updater-v2 未能完成啟動握手' };
   }
+  if (guard && !guard.isCurrent()) {
+    try { child.kill(); } catch (_) {}
+    try { fs.unlinkSync(prepared.readyFile); } catch (_) {}
+    setProgress('failed', MESSAGE);
+    return { launched: false, reason: MESSAGE };
+  }
+  registerUpdateHandoff(guard, prepared.workRoot);
+  guard?.signal?.addEventListener('abort', () => {
+    try { child.kill(); } catch (_) {}
+    try { fs.unlinkSync(prepared.readyFile); } catch (_) {}
+    setProgress('failed', MESSAGE);
+  }, { once: true });
   setProgress('ready', '安全更新已準備完成，即將重新啟動', { version: prepared.latestVersion });
   return { launched: true, updaterPid: child.pid };
 }

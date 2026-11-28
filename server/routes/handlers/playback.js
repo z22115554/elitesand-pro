@@ -29,6 +29,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
   } = ctx;
 
   socket.on('play:track', (track) => {
+    if (playState.rendererRecoveryPending) return;
     // 驗證 track 必須有 id 和 title
     if (!track || typeof track !== 'object') {
       log.warn(`play:track 收到無效的 track 物件: ${socket.id}`);
@@ -201,6 +202,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
   });
 
   socket.on('play:toggle', (val) => {
+    if (playState.rendererRecoveryPending && val !== false) return;
     // 有給明確布林值就採用（用於「載入待命=暫停」同步），否則切換
     playState.isPlaying = (typeof val === 'boolean') ? val : !playState.isPlaying;
     if (playState.isPlaying && playState.currentTrack) {
@@ -245,10 +247,12 @@ function registerPlaybackHandlers(io, socket, ctx) {
   });
 
   socket.on('play:prev', () => {
+    if (playState.rendererRecoveryPending) return;
     io.emit('play:prev');
   });
 
   socket.on('play:next', () => {
+    if (playState.rendererRecoveryPending) return;
     io.emit('play:next');
   });
 
@@ -281,6 +285,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
   // ─── 歌詞同步管線（純轉播）───
 
   socket.on('lyrics:sync', (data) => {
+    if (playState.rendererRecoveryPending) return;
     if (!data || typeof data !== 'object' || Array.isArray(data)
       || typeof data.currentTime !== 'number' || !Number.isFinite(data.currentTime)) {
       log.warn('lyrics:sync 收到無效 payload');

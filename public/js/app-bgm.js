@@ -117,18 +117,22 @@
   // 又馬上繼續），舊計時器會在新的播放開始後把它暫停，畫面顯示播放中、其實沒有聲音。
   let pauseAfterFadeTimer = null;
 
+  function isPlaybackHeld() {
+    return window.ElitesandShell?.confirmRendererRecovery && window.AppShared?.rendererRecoveryPending !== false;
+  }
+
   function startPlayback() {
     clearPendingResume();
     clearTimeout(pauseAfterFadeTimer);
     pauseAfterFadeTimer = null;
-    if (!enabled || !tracks.length || songIsPlaying) return;
+    if (!enabled || !tracks.length || songIsPlaying || isPlaybackHeld()) return;
     if (alertActive && alertTiming.bgm === 'pause') { pausedForAlert = true; return; } // 演出結束後再接回來
     ensureAudioGraph();
     if (currentIndex === -1 || !audioEl.src) loadTrack(0, false);
     audioEl.play().then(() => {
       // play() 要等音檔載入才 resolve（幾百毫秒）。這段時間內開始唱歌、關掉 BGM、手動暫停或演出要求暫停時，
       // pausePlayback() 看到 localPlaying 還是 false 就直接略過——舊版這裡照樣淡入，BGM 疊在歌上一起播。
-      if (songIsPlaying || !enabled || manualPause || (alertActive && alertTiming.bgm === 'pause')) {
+      if (songIsPlaying || !enabled || manualPause || isPlaybackHeld() || (alertActive && alertTiming.bgm === 'pause')) {
         try { audioEl.pause(); } catch (e) { /* 靜默 */ }
         if (alertActive && alertTiming.bgm === 'pause') pausedForAlert = true;
         return;
@@ -146,6 +150,15 @@
       pauseAfterFadeTimer = null;
       try { audioEl.pause(); } catch (e) { /* 靜默 */ }
     }, FADE_SECONDS * 1000 + 30);
+    reportStatus(false);
+  }
+
+  function holdPlayback() {
+    manualPause = true;
+    songIsPlaying = false;
+    clearPendingResume();
+    clearTimeout(pauseAfterFadeTimer);
+    audioEl.pause();
     reportStatus(false);
   }
 
@@ -457,6 +470,8 @@
 
   window.AppBgm = {
     syncWithPlayback,
+    holdAfterRendererLoss: holdPlayback,
+    isPlaying: () => localPlaying,
     // 只讀：給自動化測試確認「演出時 BGM 讓路」有生效
     alertDebug: () => ({ alertActive, pausedForAlert, localPlaying, duck: duckGainNode ? duckGainNode.gain.value : null, timing: { ...alertTiming } }),
   };

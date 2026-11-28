@@ -223,7 +223,7 @@ test('#33 OBS 推流狀態查不到時不可收台；同一場直播被誤收台
   const path = require('path');
   const obs = fs.readFileSync(path.join(__dirname, '../public/js/obs-websocket.js'), 'utf8');
   assert.match(obs, /catch \(e\) \{ return \{ active: null, timecode: null \}; \}/, '查詢失敗要回報「不明」而不是「沒推流」');
-  assert.match(obs, /if \(stream\.active !== true && stream\.active !== false\) return;/, '狀態不明時不動 Session');
+  assert.match(obs, /if \(stream\.active !== true && stream\.active !== false\) \{\s*SocketClient\.send\('session:observer-unknown'\);\s*return;\s*\}/, '狀態不明時只回報觀測失效，保留 Session');
 
   const registerSetlistHandlers = require('../server/routes/handlers/setlist');
   const events = new Map();

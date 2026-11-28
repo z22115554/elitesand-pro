@@ -434,6 +434,10 @@
   // ═══════════════════════════════════════════
 
   SocketClient.on('state:sync', (state) => {
+    const recovering = state.rendererRecoveryPending === true;
+    if (recovering && !AppShared.rendererRecoveryPending) window.AppBgm?.holdAfterRendererLoss?.();
+    AppShared.rendererRecoveryPending = recovering;
+    window.AppLiveSafety?.showRecovery(AppShared.rendererRecoveryPending);
     if (state.style) {
       StylePresets.setStyle(state.style);
       document.querySelectorAll('#style-buttons .style-thumb').forEach((b) => {

@@ -55,6 +55,8 @@ function createStartupUpdateGate({
   promptOptional = async () => 'defer',
   promptRequired = async () => 'exit',
   onRequiredFailure = async () => {},
+  onRequiredSafetyHold = async () => {},
+  allowApply = async () => true,
   deferStore = null,
   now = () => Date.now(),
 } = {}) {
@@ -103,10 +105,6 @@ function createStartupUpdateGate({
   }
 
   async function decideOptional(plan) {
-    const nowMs = now();
-    if (plan.delivery !== 'incremental') return lock('optional-delivery-rejected');
-    if (isDeferred(deferStore, plan.targetVersion, nowMs)) return lock('deferred-target');
-
     session.phase = PHASES.OPTIONAL_PROMPT;
     let choice = 'defer';
     try { choice = await promptOptional(plan); } catch (_) { choice = 'defer'; }
@@ -125,6 +123,13 @@ function createStartupUpdateGate({
     }
   }
 
+  async function holdRequiredUpdate(plan) {
+    try { await onRequiredSafetyHold(plan); } catch (_) { /* The verified policy still requires exit. */ }
+    session.phase = PHASES.EXIT_FOR_INSTALLER_OR_UPDATER;
+    session.decision = 'required-live-safety-held';
+    return snapshot();
+  }
+
   async function decideRequired(plan) {
     session.phase = PHASES.REQUIRED_GATE;
     let choice = 'exit';
@@ -137,6 +142,7 @@ function createStartupUpdateGate({
     const action = plan.delivery === 'installer' ? ACTIONS.OPEN_REQUIRED_INSTALLER : ACTIONS.ACCEPT_INCREMENTAL;
     try {
       const response = await requestAction(action, PHASES.REQUIRED_GATE, plan.planId);
+      if (response?.code === 'LIVE_SAFETY_LOCKED') return holdRequiredUpdate(plan);
       if (!response?.ok) throw new Error(response?.error || 'required update preparation failed');
       acceptedPlan = plan;
       session.phase = PHASES.EXIT_FOR_INSTALLER_OR_UPDATER;
@@ -169,6 +175,14 @@ function createStartupUpdateGate({
 
     const plan = response.plan;
     session.planId = plan.planId;
+    if (plan.urgency === 'optional') {
+      if (plan.delivery !== 'incremental') return lock('optional-delivery-rejected');
+      if (isDeferred(deferStore, plan.targetVersion, now())) return lock('deferred-target');
+    }
+    if (!await allowApply(plan)) {
+      if (plan.urgency === 'optional') return lock('live-safety-held');
+      return holdRequiredUpdate(plan);
+    }
     return plan.urgency === 'optional' ? decideOptional(plan) : decideRequired(plan);
   }
 

@@ -5,6 +5,7 @@
  */
 
 const { createLogger } = require('../../utils/logger');
+const { isLoopbackAddress } = require('../../utils/pin-setup-policy');
 const { SETLIST_LAYOUTS, SETLIST_IDLE_LAYOUTS } = require('../../state/app-state');
 // 歌單外觀（setlistStyle）預設值 + 驗證邊界的單一事實來源，client 端也讀同一份定義
 // （public/js/setlist-style-schema.js，UMD 包裝可同時被 Node require 與瀏覽器 <script> 使用）
@@ -47,6 +48,7 @@ function registerSetlistHandlers(io, socket, ctx) {
 
   socket.on('session:start', ({ source, startedAt } = {}) => {
     const sessionSource = normalizeSessionSource(source);
+    ctx.liveSafety?.observeSession({ active: true, source: sessionSource });
     const fromObs = sessionSource === 'obs';
     const obsStartedAt = Number(startedAt);
     const validObsTime = Number.isFinite(obsStartedAt)
@@ -115,6 +117,9 @@ function registerSetlistHandlers(io, socket, ctx) {
     const sessionSource = ['obs', 'twitch', 'manual'].includes(source) ? source : null;
     // OBS 與 Twitch 都可能回報「未直播」。只能停止自己建立的 Session；
     // 來源未知的舊版資料則可由第一個權威回報安全收掉。
+    if (socket.clientType === 'controller' && isLoopbackAddress(socket.handshake?.address)) {
+      ctx.liveSafety?.reportOffline(sessionSource || 'manual');
+    }
     if (sessionSource && session.source && session.source !== sessionSource) return;
     session.active = false;
     session.source = null;
@@ -122,6 +127,12 @@ function registerSetlistHandlers(io, socket, ctx) {
     emitSetlist();
     broadcastState();
     persistState();
+  });
+
+  socket.on('session:observer-unknown', () => {
+    if (socket.clientType === 'controller' && isLoopbackAddress(socket.handshake?.address)) {
+      ctx.liveSafety?.reportUnknown('obs');
+    }
   });
 
   socket.on('session:reset', () => {
