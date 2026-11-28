@@ -321,8 +321,13 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
   !macro customUnWelcomePage
     !insertmacro MUI_UNPAGE_WELCOME
     UninstPage custom un.EsDataChoicePre un.EsDataChoiceLeave
+    !insertmacro EsDataChoicePageFunctions
   !macroend
 
+  ; The page functions use MUI_HEADER_TEXT, which exists only after electron-builder
+  ; includes MUI2.nsh (after this file). customUnWelcomePage is expanded after that,
+  ; at the top level of the script, so the functions are defined from there.
+  !macro EsDataChoicePageFunctions
   Function un.EsDataChoicePre
     StrCpy $EsDataChoice "0"
     StrCmp $EsDataIsUpdate "1" 0 +2
@@ -357,6 +362,7 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
       StrCpy $EsDataChoice "2"
     ${EndIf}
   FunctionEnd
+  !macroend
 
   ; Runs inside the uninstall section (customUnInstall, real uninstall only).
   ; The script gets its paths from environment variables (no quoting issues,
