@@ -238,7 +238,8 @@
       title: t(`aiStorage.confirm.title.${action}`, vars),
       summary: t(`aiStorage.confirm.summary.${action}`, vars),
       impact: t(`aiStorage.confirm.body.${action}`),
-      warning: live ? t('aiStorage.confirm.live') : '',
+      // 確認文字本來就寫了「需要重新啟動、這段時間無法播放」，播放中不再另加警告；
+      // 只把預設焦點放在比較安全的「下次開啟時再搬」，順手按 Enter 不會馬上重開。
       focusAlternate: live,
       confirmLabel: t(`aiStorage.confirm.now.${action}`),
       alternateLabel: t(`aiStorage.confirm.later.${action}`),

@@ -300,3 +300,26 @@ test('delete the old copy right after a move: no second full verification while 
   assert.equal(again.pending.action, 'discard');
   assert.equal(verifications, 1, 'a file touched since the move brings back the full verification');
 });
+
+test('diagnostic trail: each request is logged with its name, duration and result code only', async t => {
+  const lines = [];
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'elitesand-ai-ipc-log-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const data = path.join(root, 'data');
+  await fsp.mkdir(path.join(data, 'ai-runtime'), { recursive: true });
+  const { window, event } = desktop();
+  let clock = 1000;
+  const ipc = createAiStorageIpc({
+    getContext: () => ({ dataDir: data, active: { directory: data, mode: 'configured' }, installRoot: path.join(root, 'install'), locale: 'zh-TW',
+      caller: { window, port: PORT, ownsServer: true, isPackaged: true, platform: 'win32', isSpoutExperiment: false, headless: false } }),
+    dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) }, shell: { openPath: async () => '' },
+    getWindow: () => window, relaunch: () => {}, requestVerification: async () => ({}),
+    debugLog: (line) => lines.push(line), now: () => (clock += 250),
+  });
+  await ipc.handle(event, 'status');
+  await ipc.handle(event, 'pick');
+  await ipc.handle(event, 'purge');
+  await ipc.handle({ sender: {}, senderFrame: {} }, 'status');
+  assert.deepEqual(lines, ['status 250ms ok', 'pick 250ms cancelled', 'purge 250ms error=INVALID', 'status 250ms error=LOCAL_DESKTOP_REQUIRED']);
+  assert.ok(lines.every(line => !line.includes(root) && !line.includes(path.sep)), 'no paths in the trail');
+});

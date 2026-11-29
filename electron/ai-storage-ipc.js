@@ -39,6 +39,7 @@ const KEEPS_COUNTS = new Set(['dismiss', 'open', 'measure']);
 function createAiStorageIpc({
   getContext, dialog, shell, getWindow, relaunch, requestVerification,
   maintenance = defaultMaintenance, storageImpl = storage, randomBytes = crypto.randomBytes,
+  debugLog = () => {}, now = Date.now,
 }) {
   let busy = false;
   let restartNeeded = null; // 'recheck-ok' | 'switched'
@@ -139,7 +140,7 @@ function createAiStorageIpc({
     return { ok: true, keep: { digest: after.digest, artefacts: after.artefacts } };
   }
 
-  async function handle(event, action, options = {}) {
+  async function handleAction(event, action, options = {}) {
     const ctx = getContext();
     if (!ctx || !isTrustedCaller(event, ctx.caller)) return failure('LOCAL_DESKTOP_REQUIRED');
     if (typeof action !== 'string') return failure('INVALID');
@@ -224,6 +225,22 @@ function createAiStorageIpc({
     } catch (error) {
       return failure(maintenance.codeOf(error));
     } finally { busy = false; }
+  }
+
+  // Diagnostic trail: which request, how long it took and how it ended. Only
+  // the action name and codes are written, never paths or options.
+  async function handle(event, action, options = {}) {
+    const started = now();
+    let result;
+    try {
+      result = await handleAction(event, action, options);
+      return result;
+    } finally {
+      const name = typeof action === 'string' ? action.replace(/[^a-z-]/g, '').slice(0, 24) : 'invalid';
+      const code = String(result?.error || '').replace(/[^A-Z_]/g, '');
+      const outcome = result?.ok === false ? (result.cancelled ? 'cancelled' : `error=${code}`) : (result?.restarting ? 'restarting' : 'ok');
+      try { debugLog(`${name} ${now() - started}ms ${outcome}`); } catch (_) { /* diagnostics never break the card */ }
+    }
   }
 
   return { handle };

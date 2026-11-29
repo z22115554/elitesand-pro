@@ -67,6 +67,8 @@ test('panel code uses the in-panel confirm, CSS classes and existing components 
   assert.ok(client.includes("byId('session-status')") && client.includes("byId('audio-player')"), 'reuses existing playing/live state');
   // The pitch-shift chain does not play through <audio>: the panel's own playing flag decides.
   const playing = client.slice(client.indexOf('function playingOrLive()'), client.indexOf('function button('));
+  // The confirmation already says the restart interrupts playback: no extra warning line.
+  assert.ok(!client.includes("t('aiStorage.confirm.live')"), 'no separate playing warning');
   assert.ok(playing.indexOf('AppShared?.isPlaying') > 0 && playing.indexOf('AppShared?.isPlaying') < playing.indexOf("byId('audio-player')"), 'AppShared.isPlaying() before the <audio> fallback');
   const html = read('public/index.html');
   const card = html.slice(html.indexOf('id="ai-storage-card"'), html.indexOf('id="app-update-card"'));

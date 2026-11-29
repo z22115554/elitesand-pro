@@ -1423,6 +1423,15 @@ function createElectronShell({
         // server down gracefully, so the next start sees a clean shutdown.
         relaunch: () => { app.relaunch?.(); app.quit?.(); },
         requestVerification: () => requestAiComponentVerification(),
+        // Diagnostic trail for slow card actions (action, duration, result
+        // code only): runs in the main process, outside the server's logger.
+        debugLog: (line) => {
+          try {
+            const file = path.join(app.getPath('userData'), 'logs', 'ai-storage-debug.log');
+            fsImpl.mkdirSync(path.dirname(file), { recursive: true });
+            fsImpl.appendFileSync(file, `[${new Date().toISOString()}] ${line}\n`, 'utf8');
+          } catch (_) { /* best-effort diagnostic only */ }
+        },
       });
       ipcMain.handle('elitesand:ai-storage', (event, action, options) => aiStorageIpc.handle(event, action, options));
       ipcMain.handle('elitesand:choose-media-location', async (event) => {
