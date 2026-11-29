@@ -33,6 +33,8 @@ function isTrustedCaller(event, { window, port, ownsServer, isPackaged, platform
 }
 
 function failure(code) { return { ok: false, error: code }; }
+// Actions that change no copy on disk: the counted state of each copy stays valid.
+const KEEPS_COUNTS = new Set(['dismiss', 'open', 'measure']);
 
 function createAiStorageIpc({
   getContext, dialog, shell, getWindow, relaunch, requestVerification,
@@ -58,18 +60,27 @@ function createAiStorageIpc({
       // Where the other copy stands: missing (drive unplugged / deleted),
       // incomplete (e.g. an interrupted deletion), or complete; and what it
       // holds that the copy in use does not.
+      // Each of these walks every file of a copy (tens of thousands; about
+      // half a minute each on a real install), so they run side by side.
+      const work = [];
       if (!otherCache.has(base.backup)) {
-        const state = await maintenance.completeness(ctx.dataDir, base.backup);
-        let mine = [];
-        try { mine = (await maintenance.fingerprint(ctx.active.directory)).artefacts; } catch (_) { /* unreadable */ }
-        otherCache.set(base.backup, { state: state.state, items: state.items || [], onlyThere: (state.artefacts || []).filter(key => !mine.includes(key)) });
+        work.push((async () => {
+          const [state, mine] = await Promise.all([
+            maintenance.completeness(ctx.dataDir, base.backup),
+            maintenance.fingerprint(ctx.active.directory).then(f => f.artefacts, () => [] /* unreadable */),
+          ]);
+          otherCache.set(base.backup, { state: state.state, items: state.items || [], onlyThere: (state.artefacts || []).filter(key => !mine.includes(key)) });
+        })());
       }
-      other = otherCache.get(base.backup);
       if (!leftoverSizes.has('backup:' + base.backup)) {
-        let measured = null;
-        try { measured = Object.values(await maintenance.measure(base.backup)).reduce((a, b) => a + b, 0); } catch (_) { /* unreachable copy */ }
-        leftoverSizes.set('backup:' + base.backup, measured);
+        work.push((async () => {
+          let measured = null;
+          try { measured = Object.values(await maintenance.measure(base.backup)).reduce((a, b) => a + b, 0); } catch (_) { /* unreachable copy */ }
+          leftoverSizes.set('backup:' + base.backup, measured);
+        })());
       }
+      await Promise.all(work);
+      other = otherCache.get(base.backup);
       backupBytes = leftoverSizes.get('backup:' + base.backup);
     }
     const saved = storageImpl.readConfig(ctx.dataDir).config;
@@ -191,8 +202,12 @@ function createAiStorageIpc({
           return { ok: true, restarting: true };
         }
       } else return failure('INVALID');
-      leftoverSizes.clear();
-      otherCache.clear();
+      // Recount the copies only after an action that can change them; a
+      // full recount of a real install takes over a minute.
+      if (!KEEPS_COUNTS.has(action)) {
+        leftoverSizes.clear();
+        otherCache.clear();
+      }
       return status(ctx);
     } catch (error) {
       return failure(maintenance.codeOf(error));

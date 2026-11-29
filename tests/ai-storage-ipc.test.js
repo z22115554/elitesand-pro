@@ -35,7 +35,7 @@ test('IPC caller check: only the main frame of our own panel, packaged Windows, 
   }
 });
 
-async function fixture(t, { mode = 'configured', verify = async () => ({ 'ai-runtime': true, 'align-runtime': true }) } = {}) {
+async function fixture(t, { mode = 'configured', verify = async () => ({ 'ai-runtime': true, 'align-runtime': true }), maintenance } = {}) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'elitesand-ai-ipc-'));
   t.after(() => fsp.rm(root, { recursive: true, force: true }));
   const data = path.join(root, 'data');
@@ -57,6 +57,7 @@ async function fixture(t, { mode = 'configured', verify = async () => ({ 'ai-run
     getWindow: () => window,
     relaunch: () => { calls.relaunch++; },
     requestVerification: verify,
+    ...(maintenance ? { maintenance } : {}),
     storageImpl: { ...storage,
       recheckConfigured: async () => { calls.recheck++; return { state: 'ok', reason: 'verified' }; },
       useDefaultLocation: () => { calls.useDefault++; return {}; } },
@@ -243,4 +244,25 @@ test('restore refuses an incomplete other copy before queueing', async t => {
   assert.equal((await f.ipc.handle(f.event, 'status')).other.state, 'incomplete');
   assert.equal((await f.ipc.handle(f.event, 'restore', { when: 'later' })).error, 'OTHER_INCOMPLETE');
   assert.equal(m.pending(f.data), null);
+});
+
+test('light actions (got it, open folder, measure) do not recount the copies; a refresh does', async t => {
+  let walks = 0;
+  const counting = { ...m,
+    status: (dataDir, directory) => ({ ...m.status(dataDir, directory), backup: path.join(path.dirname(dataDir), 'old') }),
+    completeness: async () => { walks += 1; return { state: 'ok', items: [], artefacts: [] }; },
+    fingerprint: async () => { walks += 1; return { artefacts: [] }; },
+    measure: async () => { walks += 1; return { separation: 1 }; },
+  };
+  const f = await fixture(t, { maintenance: counting });
+  assert.equal((await f.ipc.handle(f.event, 'status')).ok, true);
+  const first = walks;
+  assert.equal(first, 3, 'first status counts the old copy, the copy in use and the old copy size once each');
+  for (const action of ['dismiss', 'open']) assert.equal((await f.ipc.handle(f.event, action)).ok, true);
+  await f.ipc.handle(f.event, 'status');
+  assert.equal(walks, first, 'no recount after got-it, open folder or a plain status');
+  await f.ipc.handle(f.event, 'measure');
+  assert.equal(walks, first + 1, 'measure walks only the copy in use');
+  await f.ipc.handle(f.event, 'refresh');
+  assert.equal(walks, first + 1 + 3, 'refresh recounts everything');
 });

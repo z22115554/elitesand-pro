@@ -391,3 +391,74 @@ test('round 3: the practice pitch add-on is its own piece', () => {
   assert.equal(m.artefactOf(['ai-runtime', 'python', 'Lib', 'site-packages', 'torchcrepe-0.0.24.dist-info', 'RECORD'].join(sep)), 'ai-runtime/practice-pitch');
   assert.equal(m.artefactOf(['ai-runtime', 'python', 'Lib', 'site-packages', 'torch', 'x.dll'].join(sep)), 'ai-runtime');
 });
+
+// ── Faster move (files a few at a time, hashes taken while copying) ─────────
+async function manyFiles(f, count) {
+  for (let i = 0; i < count; i += 1) {
+    const dir = path.join(f.data, i % 2 ? 'section-runtime' : 'ai-runtime', `pkg${i % 7}`, `sub${i % 3}`);
+    await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(path.join(dir, `f${i}.py`), `content ${i} `.repeat(1 + (i % 50)));
+  }
+}
+
+test('faster move: the recorded digest equals the one the hashed listing gives, so later cleanup still accepts it', async t => {
+  const f = await fixture(t);
+  await manyFiles(f, 300);
+  const expected = require('node:crypto').createHash('sha256').update(JSON.stringify(await m.manifest(f.data))).digest('hex');
+  const r = await m.apply(f.data, f.data, f.install, { action: 'move', source: f.data, parent: f.parent }, f.options);
+  assert.equal(config(f.data).backupDigest, expected, 'same digest as hashing the source with manifest()');
+  assert.deepEqual(await m.manifest(r.directory), await m.manifest(f.data), 'every file copied byte for byte');
+  // Timestamps are kept: section-runtime recognises verified weights by size and mtime.
+  const a = await m.manifest(f.data, undefined, { hashes: false, times: true });
+  const b = await m.manifest(r.directory, undefined, { hashes: false, times: true });
+  assert.deepEqual(b, a, 'size and modification time kept for every file');
+  // The new location can be cleaned up afterwards (the digest is accepted).
+  m.queue(f.data, r.directory, { action: 'cleanup' });
+  await fsp.writeFile(path.join(f.data, '.session-marker'), '{"clean":true}');
+  const clean = await m.executePending(f.data, r.directory, f.install, f.options);
+  assert.equal(clean.ok, true, 'cleanup of the old copy is accepted');
+});
+
+test('faster move: a same-size change to a source file after the scan is caught and nothing is switched', async t => {
+  const f = await fixture(t);
+  await manyFiles(f, 40);
+  const target = path.join(f.data, 'ai-runtime', 'sample.bin');
+  const op = { action: 'move', source: f.data, parent: f.parent };
+  await assert.rejects(m.apply(f.data, f.data, f.install, op, { ...f.options, disk: () => {
+    fs.writeFileSync(target, 'AI-RUNTIME'); // same length as "ai-runtime"
+    return { known: true, low: false };
+  } }), { code: 'COPY_MISMATCH' });
+  assert.equal(fs.existsSync(path.join(f.data, 'ai-storage.json')), false, 'never half-switched');
+});
+
+test('faster move: stopping during the copy stops cleanly, keeps the original and leaves no write running', async t => {
+  const f = await fixture(t);
+  await manyFiles(f, 300);
+  const controller = new AbortController();
+  const op = { action: 'move', source: f.data, parent: f.parent };
+  // The first copy event comes before any file; stop once files are being copied.
+  let copyEvents = 0;
+  await assert.rejects(m.apply(f.data, f.data, f.install, op, { ...f.options, signal: controller.signal,
+    onProgress: (p) => { if (p.step === 'copy' && ++copyEvents === 2) controller.abort(); } }), { code: 'STOPPED' });
+  assert.equal(fs.existsSync(path.join(f.data, 'ai-storage.json')), false, 'configuration untouched');
+  const [partial] = await fsp.readdir(f.parent);
+  const count = async () => (await m.manifest(path.join(f.parent, partial), undefined, { hashes: false })).length;
+  const atStop = await count();
+  await new Promise((res) => setTimeout(res, 100));
+  assert.equal(await count(), atStop, 'no copy still writing after the stop was reported');
+  assert.equal(m.detectLeftovers(f.data, f.data)[0].kind, 'partial', 'the partial copy is listed for cleanup');
+});
+
+test('faster move: the first failing file stops new work and the error surfaces after running ones finish', async () => {
+  const started = [];
+  let running = 0, peak = 0;
+  await assert.rejects(m.inParallel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], async (n) => {
+    started.push(n); running += 1; peak = Math.max(peak, running);
+    await new Promise((res) => setTimeout(res, n === 2 ? 5 : 20));
+    running -= 1;
+    if (n === 2) throw new Error('boom');
+  }), /boom/);
+  assert.equal(running, 0, 'nothing still running when the error is thrown');
+  assert.ok(peak <= 4, 'at most four at a time');
+  assert.ok(started.length < 10, 'no new item starts after the failure');
+});

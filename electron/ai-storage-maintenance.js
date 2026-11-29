@@ -75,21 +75,25 @@ async function hash(file, onBytes) {
 }
 // Only the four component trees are traversed. No app state, songs, logs or
 // arbitrary children of a chosen parent are ever copied or deleted.
+// times: true records mtimeMs (rounded, as section-runtime does); 'ns' records
+// the exact mtimeNs, used to notice a same-size rewrite within one millisecond.
 async function manifest(root, names = COMPONENTS, { hashes = true, times = false, onBytes, checkStop } = {}) {
   await assertDirectory(root);
   const entries = [];
+  const exact = times === 'ns';
   async function visit(relative, optional = false) {
     const absolute = path.join(root, relative);
     checkStop?.();
     let stat;
-    try { stat = await fsp.lstat(absolute); }
+    try { stat = await fsp.lstat(absolute, exact ? { bigint: true } : undefined); }
     catch (e) { if (optional && e.code === 'ENOENT') return; throw e; }
     if (stat.isSymbolicLink() || !same(await fsp.realpath(absolute), absolute)) throw fail('LINKED', root);
     if (stat.isDirectory()) {
       entries.push({ relative, type: 'directory' });
       for (const name of (await fsp.readdir(absolute)).sort()) await visit(path.join(relative, name));
     } else if (stat.isFile()) {
-      entries.push({ relative, type: 'file', size: stat.size, ...(times ? { mtimeMs: Math.round(stat.mtimeMs) } : {}), ...(hashes ? { sha256: await hash(absolute, onBytes) } : {}) });
+      const time = exact ? { mtimeNs: String(stat.mtimeNs) } : times ? { mtimeMs: Math.round(stat.mtimeMs) } : {};
+      entries.push({ relative, type: 'file', size: Number(stat.size), ...time, ...(hashes ? { sha256: await hash(absolute, onBytes) } : {}) });
     } else throw fail('LINKED', root);
   }
   for (const name of names) await visit(name, true);
@@ -256,22 +260,81 @@ function progressReporter(onProgress, steps, total, onStep) {
   };
 }
 
-async function copyVerified(source, destination, before, report, checkStop = () => {}) {
+// The runtimes are tens of thousands of small files, so the cost per file
+// (open, security scan) dominates. Four in flight measured about a third
+// faster than one; more did not help.
+const COPY_CONCURRENCY = 4;
+
+// Runs fn over items, a few at a time. After the first failure no new item
+// starts and every running one finishes before the error is thrown, so the
+// caller's cleanup never races a write that is still in progress.
+async function inParallel(items, fn, limit = COPY_CONCURRENCY) {
+  let next = 0, failed = false, failure = null;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      const index = next++;
+      try { await fn(items[index]); }
+      catch (error) { if (!failed) { failed = true; failure = error; } }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  if (failed) throw failure;
+}
+
+// The hashed form manifest(root) returns, for the entries a stat-only
+// manifest(root, names, { hashes: false }) listed, with files hashed a few at
+// a time. Shape and order must stay identical: backupDigest is computed over
+// it and re-checked later against manifest(backup).
+function hashedForm(entries, sums) {
+  return entries.map((entry, index) => entry.type === 'file'
+    ? { relative: entry.relative, type: 'file', size: entry.size, sha256: sums[index] }
+    : { relative: entry.relative, type: entry.type });
+}
+function fileItems(entries) {
+  return entries.map((entry, index) => ({ entry, index })).filter(item => item.entry.type === 'file');
+}
+async function withHashes(root, entries, { onBytes, checkStop } = {}) {
+  const sums = new Array(entries.length);
+  await inParallel(fileItems(entries), async ({ entry, index }) => {
+    checkStop?.();
+    sums[index] = await hash(path.join(root, entry.relative), onBytes);
+  });
+  return hashedForm(entries, sums);
+}
+
+// scanned: stat-only listing of the source with exact modification times,
+// taken before the free-space check. Each file is hashed and then copied (the
+// copy reads it again from the system cache); copyFile keeps the timestamps
+// section-runtime uses to recognise weights it has already verified.
+// The copy is verified by hashing it; the source is re-checked by size and
+// exact modification time, which change on any write. Returns the hashed
+// listing of what was copied, in manifest() form.
+async function copyVerified(source, destination, scanned, report, checkStop = () => {}) {
   report.start('copy');
-  for (const entry of before) {
+  for (const entry of scanned) {
+    if (entry.type !== 'directory') continue;
+    checkStop();
+    await fsp.mkdir(path.join(destination, entry.relative));
+  }
+  const sums = new Array(scanned.length);
+  await inParallel(fileItems(scanned), async ({ entry, index }) => {
     checkStop();
     report.entry(entry.relative);
-    const from = path.join(source, entry.relative), to = path.join(destination, entry.relative);
-    if (entry.type === 'directory') await fsp.mkdir(to);
-    else { await fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL); report.bytes(entry.size || 0); }
-  }
+    const from = path.join(source, entry.relative);
+    sums[index] = await hash(from);
+    await fsp.copyFile(from, path.join(destination, entry.relative), fs.constants.COPYFILE_EXCL);
+    report.bytes(entry.size || 0);
+  });
+  const before = hashedForm(scanned, sums);
   report.start('verify');
   checkStop();
-  const copied = await manifest(destination, COMPONENTS, { onBytes: report.bytes, checkStop });
+  const copied = await withHashes(destination, await manifest(destination, COMPONENTS, { hashes: false, checkStop }), { onBytes: report.bytes, checkStop });
   report.start('recheck');
   checkStop();
-  const again = await manifest(source, COMPONENTS, { onBytes: report.bytes, checkStop });
-  if (!equal(before, copied) || !equal(before, again)) throw fail('COPY_MISMATCH', destination);
+  const again = await manifest(source, COMPONENTS, { hashes: false, times: 'ns', checkStop });
+  if (!equal(before, copied) || !equal(scanned, again)) throw fail('COPY_MISMATCH', destination);
+  report.bytes(bytes(scanned));
+  return before;
 }
 
 // Delete component trees file by file so progress is visible.
@@ -441,12 +504,15 @@ async function apply(dataDir, active, installRoot, operation, { secure = checkPr
     const parent = operation.parent;
     if (!path.isAbsolute(parent) || inside(active, parent) || inside(installRoot, parent) || inside(dataDir, parent)) throw fail('LOCATION_INSIDE_APP', parent);
     await assertDirectory(parent);
-    const plain = await manifest(active, COMPONENTS, { hashes: false });
-    const total = bytes(plain);
+    // Stat-only baseline (size + exact modification time), taken before the
+    // free-space check: hashes are computed while copying, and any change to
+    // the source from here on is caught by the recheck after the copy.
+    const scanned = await manifest(active, COMPONENTS, { hashes: false, times: 'ns', checkStop });
+    const total = bytes(scanned);
     const report = progressReporter(onProgress, STEPS.move, total, step);
     report.start('scan');
-    const before = await manifest(active, COMPONENTS, { onBytes: report.bytes, checkStop });
-    const required = bytes(before) + 64 * 1024 * 1024;
+    report.bytes(total);
+    const required = total + 64 * 1024 * 1024;
     const space = disk(parent, { thresholdBytes: required });
     if (!space.known) throw fail('SPACE_UNKNOWN', parent);
     if (space.low) throw fail('DISK_FULL', parent);
@@ -468,7 +534,7 @@ async function apply(dataDir, active, installRoot, operation, { secure = checkPr
       }
       await assertDirectory(destination);
       try { await fsp.writeFile(path.join(destination, ROOT_MARKER), JSON.stringify({ app: 'Elitesand Pro', created: new Date().toISOString() }), { flag: 'wx' }); } catch (_) { /* optional */ }
-      await copyVerified(active, destination, before, report, checkStop);
+      const before = await copyVerified(active, destination, scanned, report, checkStop);
       await validate(destination);
       checkStop();
       saveConfig(dataDir, { directory: destination, backup: before.length ? active : null, backupDigest: before.length ? digest(before) : null });
@@ -645,4 +711,5 @@ module.exports = {
   status, pending, queue, cancel, dismissResult, requireCleanShutdown, measure, fingerprint, apply, executePending, manifest,
   detectLeftovers, leftoverSize, armRestart, consumeRestartToken, codeOf, GROUPS, STEPS, RESTART_WINDOW_MS,
   forgetBackup, completeness, missingSinceSnapshot, artefactsOf, artefactOf, snapshotOf, TOMBSTONE,
+  inParallel,
 };
