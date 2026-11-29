@@ -329,3 +329,17 @@ test('progress page has the stop control hidden by default and signals through t
   assert.ok(html.includes(`document.title = '${STOP_TITLE}'`));
   assert.ok(/\.stall\{display:none/.test(html));
 });
+
+test('shell: a queued AI storage operation at start does not end the app when its progress window closes', () => {
+  const shell = fs.readFileSync(path.join(__dirname, '..', 'electron', 'shell.js'), 'utf8');
+  // Without a listener Electron quits when the last window closes; the
+  // progress window is the only window until the panel exists.
+  const listener = shell.slice(shell.indexOf("app.on('window-all-closed'"), shell.indexOf("app.on('before-quit'"));
+  assert.ok(listener.includes('if (holdOpenForStartupWindows) return;') && listener.includes('app.quit()'), 'default (quit) kept outside the hold');
+  const start = shell.slice(shell.indexOf('async function startServerOrReuseExisting()'), shell.indexOf('async function shutdownOwnedServer()'));
+  const holdAt = start.indexOf('holdOpenForStartupWindows = true');
+  assert.ok(holdAt > 0 && holdAt < start.indexOf('runQueuedAiStorageOperation('), 'held before the operation opens its window');
+  const ready = shell.slice(shell.indexOf('await createWindow();'));
+  assert.ok(ready.indexOf('holdOpenForStartupWindows = false') > 0 && ready.indexOf('holdOpenForStartupWindows = false') < ready.indexOf('return { started: true'), 'released once the panel window exists');
+  assert.ok(shell.indexOf("app.on('window-all-closed'") < shell.indexOf('await createWindow();'), 'listener registered before the start sequence');
+});

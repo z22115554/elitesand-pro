@@ -634,6 +634,9 @@ function createElectronShell({
   let manualUpdateRequester = null;
   let startupUpdateProgressWindow = null;
   let startupUpdateProgressPoll = null;
+  // True from a queued AI storage operation at start until the panel window
+  // exists (see the 'window-all-closed' listener).
+  let holdOpenForStartupWindows = false;
   let pendingUpdatePlan = null;
   let packagedYtdlpRuntime = null;
   // 預設 port 被非 Elitesand 程式佔用時改用的備援：{ from, to }。會經 env 交給 server，
@@ -1910,6 +1913,7 @@ function createElectronShell({
       const active = await resolveAiStorageForStart();
       if (active.mode !== 'unsafe-configured') {
         const exe = app.getPath?.('exe') || processObject.execPath;
+        holdOpenForStartupWindows = true;
         try {
           const outcome = await runQueuedAiStorageOperation({
             dataDir: getRuntimePaths(app.getPath('userData')).dataDir,
@@ -2016,6 +2020,15 @@ function createElectronShell({
       return { started: false, reason: 'second-instance' };
     }
     app.on('second-instance', focusWindow);
+    // Electron quits by itself when its last window closes, unless this event
+    // has a listener. A queued AI storage operation runs in its own progress
+    // window before the panel exists; closing that window (and its result
+    // dialog) must not end the start. Otherwise keep the default: quit.
+    // Startup failures leave through app.exit in start()'s catch.
+    app.on('window-all-closed', () => {
+      if (holdOpenForStartupWindows) return;
+      app.quit();
+    });
     // macOS：視窗收進選單列後，點 Dock 圖示要把面板叫回來。
     if (processObject.platform === 'darwin') app.on('activate', focusWindow);
     app.on('before-quit', (event) => {
@@ -2166,6 +2179,7 @@ function createElectronShell({
       createTray();
       await startExperimentalSpoutDisplayOutput();
       await createWindow();
+      holdOpenForStartupWindows = false;
       // Optional engine settings/loadURL must not delay the usable panel.
       void syncWebgpuEngineWindow().catch((error) => {
         console.error?.('[WebGPU Engine] 啟動時同步失敗（不影響主程式）:', error.message);

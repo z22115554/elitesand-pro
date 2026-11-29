@@ -462,3 +462,20 @@ test('faster move: the first failing file stops new work and the error surfaces 
   assert.ok(peak <= 4, 'at most four at a time');
   assert.ok(started.length < 10, 'no new item starts after the failure');
 });
+
+test('keep the copy in use with the practice pitch add-on: the queued keep list holds it and the deletion runs', async t => {
+  const f = await fixture(t);
+  const addon = path.join(f.data, 'ai-runtime', 'python', 'Lib', 'site-packages', 'torchcrepe');
+  await fsp.mkdir(addon, { recursive: true });
+  await fsp.writeFile(path.join(addon, 'tiny.pth'), 'pitch');
+  const moved = await m.apply(f.data, f.data, f.install, { action: 'move', source: f.data, parent: f.parent }, f.options);
+  const fp = await m.fingerprint(moved.directory);
+  assert.ok(fp.artefacts.includes('ai-runtime/practice-pitch'));
+  const queued = m.queue(f.data, moved.directory, { action: 'discard', keep: { digest: fp.digest, artefacts: fp.artefacts } });
+  assert.ok(queued.keep.artefacts.includes('ai-runtime/practice-pitch'), 'not dropped when queued');
+  await fsp.writeFile(path.join(f.data, '.session-marker'), '{"clean":true}');
+  const r = await m.executePending(f.data, moved.directory, f.install, f.options);
+  assert.equal(r.ok, true, `deletion ran (got ${r.code || 'ok'})`);
+  assert.equal(fs.existsSync(path.join(f.data, 'ai-runtime')), false, 'the other copy was deleted');
+  assert.ok(fs.existsSync(path.join(moved.directory, 'ai-runtime', 'python', 'Lib', 'site-packages', 'torchcrepe', 'tiny.pth')));
+});

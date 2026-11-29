@@ -141,6 +141,16 @@ function artefactOf(relative) {
   if (parts.length === 2 && (MODEL_SUPPORT.test(parts[1]) || /\.(part|tmp|download)$/i.test(parts[1]))) return null;
   return `ai-models/${parts[1]}`;
 }
+// Is this one of the keys artefactOf() hands out? The practice pitch key is
+// derived from a file deep inside site-packages, so it does not map back to
+// itself as a path: checking only artefactOf(key) === key dropped it, and a
+// queued "keep the copy in use" then refused because the other copy seemed to
+// hold something the kept one did not.
+function isArtefactKey(key) {
+  if (typeof key !== 'string') return false;
+  if (key === 'ai-runtime/practice-pitch') return true;
+  return artefactOf(key.split('/').join(path.sep)) === key;
+}
 function artefactsOf(entries) {
   return [...new Set(entries.filter(entry => entry.type === 'file' && !generatedBytecode(entry)).map(entry => artefactOf(entry.relative)).filter(Boolean))].sort();
 }
@@ -436,7 +446,7 @@ function queue(dataDir, directory, operation, { restartNonce = null } = {}) {
       // The kept copy has just passed the components' own verification
       // (see ai-storage-ipc.js); bind the deletion to that exact state.
       if (!operation.keep || typeof operation.keep.digest !== 'string' || !Array.isArray(operation.keep.artefacts)) throw fail('INVALID');
-      item.keep = { digest: operation.keep.digest, artefacts: operation.keep.artefacts.filter(key => typeof key === 'string' && artefactOf(key.split('/').join(path.sep)) === key) };
+      item.keep = { digest: operation.keep.digest, artefacts: operation.keep.artefacts.filter(isArtefactKey) };
     }
   }
   if (restartNonce) item.restartNonce = restartNonce;
