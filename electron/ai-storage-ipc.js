@@ -107,14 +107,26 @@ function createAiStorageIpc({
   // may have gone missing (for example removed by a security program).
   async function verifiedKeep(ctx) {
     const backup = maintenance.status(ctx.dataDir, ctx.active.directory).backup;
-    const other = backup ? await maintenance.completeness(ctx.dataDir, backup) : { state: 'missing', artefacts: [] };
+    // Both walk every file (about half a minute each on a real install).
+    const [other, before] = await Promise.all([
+      backup ? maintenance.completeness(ctx.dataDir, backup) : { state: 'missing', artefacts: [] },
+      maintenance.fingerprint(ctx.active.directory),
+    ]);
     if (other.state === 'missing') return failure('BACKUP_MISSING');
-    const before = await maintenance.fingerprint(ctx.active.directory);
     // An interrupted deletion already passed this check before it started.
     const onlyThere = other.reason === 'interrupted-delete' ? [] : (other.artefacts || []).filter(key => !before.artefacts.includes(key));
     if (onlyThere.length) return { ...failure('KEEP_INCOMPLETE'), items: onlyThere };
     const damaged = maintenance.missingSinceSnapshot(ctx.dataDir, ctx.active.directory, before.entries);
     if (damaged.length) return { ...failure('VERIFY_FAILED'), items: damaged };
+    // Quick path: the copy in use was verified file by file when it was moved
+    // there, and not one file has changed size or modification time since.
+    // Anything else (an older move, a file touched or quarantined since) gets
+    // the components' full verification below. The deletion itself re-checks
+    // this digest before it starts.
+    const verifiedAtMove = maintenance.snapshotOf(ctx.dataDir, ctx.active.directory)?.fingerprint;
+    if (typeof verifiedAtMove === 'string' && verifiedAtMove === before.digest) {
+      return { ok: true, keep: { digest: before.digest, artefacts: before.artefacts }, quick: true };
+    }
     let verdicts;
     try { verdicts = await requestVerification(); } catch (_) { return failure('VERIFY_UNAVAILABLE'); }
     if (!verdicts) return failure('VERIFY_UNAVAILABLE');

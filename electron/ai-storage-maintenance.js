@@ -242,6 +242,22 @@ async function fingerprint(root) {
   const entries = (await manifest(root, COMPONENTS, { hashes: false, times: true })).filter(entry => !generatedBytecode(entry));
   return { digest: digest(entries), groups: groupsPresent(entries), artefacts: artefactsOf(entries), entries };
 }
+// fingerprint(destination).digest right after a move, derived from the source
+// listing: copyFile keeps sizes and modification times. If the derivation ever
+// differs from a real fingerprint the quick path is simply not taken.
+// mtimeMs exactly as a non-bigint stat reports it (seconds * 1e3 + the
+// nanosecond remainder / 1e6); dividing the whole nanosecond count differs in
+// rounding for about one file in seven thousand.
+function msFromNs(ns) {
+  const value = BigInt(ns);
+  return Number(value / 1000000000n) * 1e3 + Number(value % 1000000000n) / 1e6;
+}
+function copiedFingerprint(scanned) {
+  const entries = scanned.filter(entry => !generatedBytecode(entry)).map(entry => entry.type === 'file'
+    ? { relative: entry.relative, type: 'file', size: entry.size, mtimeMs: Math.round(msFromNs(entry.mtimeNs)) }
+    : { relative: entry.relative, type: entry.type });
+  return digest(entries);
+}
 
 function progressReporter(onProgress, steps, total, onStep) {
   let step = 0, done = 0, component = null, last = 0;
@@ -539,7 +555,10 @@ async function apply(dataDir, active, installRoot, operation, { secure = checkPr
       checkStop();
       saveConfig(dataDir, { directory: destination, backup: before.length ? active : null, backupDigest: before.length ? digest(before) : null });
       committed = true;
-      try { saveSnapshots(dataDir, [[destination, makeSnapshot(destination, before)], [active, before.length ? makeSnapshot(active, before) : null]]); }
+      // The new copy was just verified file by file. Its quick fingerprint
+      // (what fingerprint() would compute now) lets "delete the old copy"
+      // skip a second full verification while nothing in it has changed.
+      try { saveSnapshots(dataDir, [[destination, { ...makeSnapshot(destination, before), fingerprint: copiedFingerprint(scanned) }], [active, before.length ? makeSnapshot(active, before) : null]]); }
       catch (_) { /* snapshots only make later checks stronger */ }
       report.finish();
       return { action: 'move', directory: destination, bytes: bytes(before) };

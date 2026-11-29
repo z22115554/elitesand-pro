@@ -111,7 +111,15 @@ test('remove/cleanup/purge are queued only, errors come back as codes', async t 
   assert.ok(fs.existsSync(path.join(f.data, 'align-runtime', 'x.bin')));
 });
 
-test('keep-in-use (discard) requires the components\' own verification of the copy in use', async t => {
+// A file of the copy in use touched after the move: the quick path (verified
+// at the move, unchanged since) no longer applies, so full verification is due.
+function touchedSinceMove(directory) {
+  const file = path.join(directory, 'ai-runtime', 'x.bin');
+  const later = new Date(Date.now() + 60 * 1000);
+  fs.utimesSync(file, later, later);
+}
+
+test('keep-in-use (discard) requires the components\' own verification of a copy changed since the move', async t => {
   for (const [verify, expected] of [
     [async () => ({ 'ai-runtime': false, 'align-runtime': true }), 'VERIFY_FAILED'],
     [async () => ({ 'align-runtime': true }), 'VERIFY_FAILED'],
@@ -121,12 +129,14 @@ test('keep-in-use (discard) requires the components\' own verification of the co
     const f = await fixture(t, { verify });
     const moved = await m.apply(f.data, f.data, '/nowhere', { action: 'move', source: f.data, parent: f.dest }, { secure: async () => ({ state: 'ok' }), disk: () => ({ known: true, low: false }) });
     f.setActive({ directory: moved.directory, mode: 'configured' });
+    touchedSinceMove(moved.directory);
     assert.equal((await f.ipc.handle(f.event, 'discard', { when: 'later' })).error, expected);
     assert.equal(m.pending(f.data), null);
   }
   const f = await fixture(t);
   const moved = await m.apply(f.data, f.data, '/nowhere', { action: 'move', source: f.data, parent: f.dest }, { secure: async () => ({ state: 'ok' }), disk: () => ({ known: true, low: false }) });
   f.setActive({ directory: moved.directory, mode: 'configured' });
+  touchedSinceMove(moved.directory);
   const queued = await f.ipc.handle(f.event, 'discard', { when: 'later' });
   assert.equal(queued.pending.action, 'discard');
   assert.equal(queued.pending.backup, f.data);
@@ -265,4 +275,21 @@ test('light actions (got it, open folder, measure) do not recount the copies; a 
   assert.equal(walks, first + 1, 'measure walks only the copy in use');
   await f.ipc.handle(f.event, 'refresh');
   assert.equal(walks, first + 1 + 3, 'refresh recounts everything');
+});
+
+test('delete the old copy right after a move: no second full verification while nothing has changed', async t => {
+  let verifications = 0;
+  const f = await fixture(t, { verify: async () => { verifications += 1; return { 'ai-runtime': true, 'align-runtime': true }; } });
+  const moved = await m.apply(f.data, f.data, '/nowhere', { action: 'move', source: f.data, parent: f.dest }, { secure: async () => ({ state: 'ok' }), disk: () => ({ known: true, low: false }) });
+  assert.equal(m.snapshotOf(f.data, moved.directory).fingerprint, (await m.fingerprint(moved.directory)).digest, 'recorded quick fingerprint equals the real one');
+  f.setActive({ directory: moved.directory, mode: 'configured' });
+  const queued = await f.ipc.handle(f.event, 'discard', { when: 'later' });
+  assert.equal(queued.pending.action, 'discard');
+  assert.equal(verifications, 0, 'components not re-verified: the copy was verified file by file at the move');
+  assert.equal(queued.pending.keep.digest, (await m.fingerprint(moved.directory)).digest, 'the deletion still re-checks this digest');
+  await f.ipc.handle(f.event, 'cancel');
+  touchedSinceMove(moved.directory);
+  const again = await f.ipc.handle(f.event, 'discard', { when: 'later' });
+  assert.equal(again.pending.action, 'discard');
+  assert.equal(verifications, 1, 'a file touched since the move brings back the full verification');
 });
