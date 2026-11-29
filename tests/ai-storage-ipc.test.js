@@ -212,6 +212,13 @@ test('server verification channel answers only well-formed private requests', as
     fs.writeFileSync(path.join(root, 'ai-models', 'vocals_mel_band_roformer.ckpt'), 'small');
     // Per artefact: a present-but-failing model is false, absent ones are not listed.
     assert.deepEqual(await verifyInstalledComponents({ root, providers }), { 'ai-runtime': true, 'ai-models/primary': false, 'section-runtime': false });
+    // Section analysis from before a package revision bump: intact, only not
+    // the newest package set. It counts as verified when its weights pass.
+    const outdated = (weights) => ({ ...providers, section: { isAvailable: () => false, needsPackageRepair: () => true, verifyWeights: async () => weights } });
+    assert.equal((await verifyInstalledComponents({ root, providers: outdated(true) }))['section-runtime'], true, 'older package set, weights intact');
+    assert.equal((await verifyInstalledComponents({ root, providers: outdated(false) }))['section-runtime'], false, 'older package set, damaged weights');
+    const broken = { ...providers, section: { isAvailable: () => false, needsPackageRepair: () => false, verifyWeights: async () => true } };
+    assert.equal((await verifyInstalledComponents({ root, providers: broken }))['section-runtime'], false, 'neither installed nor repairable: not verified');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

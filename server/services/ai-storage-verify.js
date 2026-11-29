@@ -36,7 +36,14 @@ async function verifyInstalledComponents({ root = aiDataDir, providers = null } 
   if (has('ai-models', 'vocals_mel_band_roformer.ckpt')) artefacts['ai-models/primary'] = p.ai.isModelAvailable() === true;
   if (has('ai-models', 'webgpu')) artefacts['ai-models/webgpu'] = p.webgpu.isAvailable() === true;
   if (has('align-runtime')) artefacts['align-runtime'] = p.align.isAvailable() === true;
-  if (has('section-runtime')) artefacts['section-runtime'] = p.section.isAvailable() === true && (await p.section.verifyWeights()) === true;
+  // This answers "is the copy intact", not "is it the newest package set": an
+  // install from before a package revision bump (needsPackageRepair) is the
+  // same in both copies, so deleting the other one loses nothing. Its
+  // weights must still pass their MD5 check.
+  if (has('section-runtime')) {
+    const installed = p.section.isAvailable() === true || p.section.needsPackageRepair?.() === true;
+    artefacts['section-runtime'] = installed && (await p.section.verifyWeights()) === true;
+  }
   return artefacts;
 }
 
