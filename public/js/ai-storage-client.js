@@ -45,10 +45,14 @@
   const withItems = (text, items) => (itemsText(items) ? `${text} ${t('aiStorage.itemsLine', { items: itemsText(items) })}` : text);
   const component = (group) => t(COMPONENT_KEYS[group] || 'aiStorage.section');
   // 用面板已有的狀態判斷「正在播放或直播中」，不另外偵測。
+  // 播放以 AppShared.isPlaying() 為準：變調主鏈（SoundTouch）不經過 <audio> 元素，
+  // 只看 audio-player 會把正在播的歌當成沒在播。<audio> 只在拿不到前者時備用。
   function playingOrLive() {
-    const audio = byId('audio-player');
     const session = byId('session-status');
-    return !!((audio && !audio.paused && !audio.ended) || session?.classList.contains('is-active'));
+    if (session?.classList.contains('is-active')) return true;
+    if (typeof window.AppShared?.isPlaying === 'function') return window.AppShared.isPlaying() === true;
+    const audio = byId('audio-player');
+    return !!(audio && !audio.paused && !audio.ended);
   }
 
   function button(label, { tone = '', onClick }) {
