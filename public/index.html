@@ -3437,6 +3437,15 @@
                   <div class="label">已唱歌曲加上刪除線</div>
                   <label class="switch"><input id="sls-strikethrough" type="checkbox"><span class="track"></span></label>
                 </div>
+                <!-- 沒播歌時的待機文字：所有版型共用同一段文字；單曲看板的開關（預設開）跟其他版型的開關（預設關）
+                     是兩個欄位，依版型輪流顯示在同一個位置。 -->
+                <div class="switch-row" data-sl-layout="now-playing"><div class="label" data-i18n="setlist.nowIdleShowLabel">沒播歌時顯示待機文字</div><label class="switch"><input id="sls-now-idle-show" type="checkbox" checked><span class="track"></span></label></div>
+                <div class="switch-row" data-sl-layout-not="now-playing" data-new-feature="setlist-idle-slot"><div class="label"><span data-i18n="setlist.nowIdleShowLabel">沒播歌時顯示待機文字</span> <span data-new-badge-slot></span></div><label class="switch"><input id="sls-idle-slot-show" type="checkbox"><span class="track"></span></label></div>
+                <div class="field" id="sls-idle-text-field">
+                  <label for="sls-now-idle-text" data-i18n="setlist.nowIdleTextLabel">待機文字</label>
+                  <input id="sls-now-idle-text" type="text" class="input" maxlength="40" value="" placeholder="留空＝依顯示語言顯示「準備中」" data-i18n-placeholder="setlist.nowIdlePlaceholder">
+                  <p class="field-hint" data-i18n="setlist.idleSlotHint">沒在唱歌時，「正在播放」那一格改顯示這段文字；關掉就跟以前一樣不顯示。</p>
+                </div>
 
                 <div class="field-group-title">大小</div>
                 <div class="field" data-sl-scope="classic list skin">
@@ -3513,9 +3522,6 @@
                     <option value="center" data-i18n="setlist.nowAlignCenter">置中</option>
                     <option value="right" data-i18n="setlist.nowAlignRight">靠右</option>
                   </select>
-                  <div class="switch-row mt-8"><div class="label" data-i18n="setlist.nowIdleShowLabel">沒播歌時顯示待機文字</div><label class="switch"><input id="sls-now-idle-show" type="checkbox" checked><span class="track"></span></label></div>
-                  <label for="sls-now-idle-text" class="mt-8" data-i18n="setlist.nowIdleTextLabel">待機文字</label>
-                  <input id="sls-now-idle-text" type="text" class="input" maxlength="40" value="" placeholder="留空＝依顯示語言顯示「準備中」" data-i18n-placeholder="setlist.nowIdlePlaceholder">
                   <p class="field-hint" data-i18n="setlist.nowHint">畫面上只有正在播放的這首，背景固定透明；換歌時舊的淡出、新的進場。字型、顏色、字級沿用上方的通用設定。</p>
                 </div>
                 <div class="field" data-sl-layout="note">
@@ -4721,6 +4727,8 @@
   <script src="/js/preview-layout-panel.js"></script>
   <script src="/js/preview-layout-setlist-panel.js"></script>
   <script src="/js/obs-websocket.js"></script>
+  <script src="/js/obs-live-backdrop.js"></script>
+  <script src="/js/window-capture-backdrop.js"></script>
   <script src="/js/home-prep-tabs.js"></script>
   <script src="/js/home-ai-separation-panel.js"></script>
   <script src="/js/live-prep.js"></script>

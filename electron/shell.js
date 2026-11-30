@@ -569,6 +569,7 @@ function createElectronShell({
   powerSaveBlocker,
   ipcMain = null,
   screen = null,
+  desktopCapturer = null,
   globalShortcut = null,
   processObject = process,
   fsImpl = fs,
@@ -1473,6 +1474,15 @@ function createElectronShell({
         && event.senderFrame === window.webContents.mainFrame
         && isTrustedLocalUrl(event.senderFrame?.url, port)
         && ['/', '/panel', '/index.html'].includes(new URL(event.senderFrame.url).pathname);
+      // 預覽底圖「擷取視窗」：只給主面板用（見 window-capture.js）
+      const isPanelFrame = (frame) => !!frame && frame === window.webContents.mainFrame && isTrustedLocalUrl(frame.url, port);
+      require('./window-capture').registerWindowCapture({
+        ipcMain,
+        desktopCapturer,
+        session: window.webContents.session,
+        isPanelEvent: (event) => event?.sender === window.webContents && isPanelFrame(event.senderFrame),
+        isPanelFrame,
+      });
       ipcMain.handle('elitesand:confirm-renderer-recovery', async (event) => {
         if (!ownsServer || !isLiveSafetyPanel(event)) return false;
         return (await requestLiveSafety(serverProcess, 'renderer-release')).released === true;

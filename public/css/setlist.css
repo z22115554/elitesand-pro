@@ -2385,3 +2385,10 @@ html[data-sl-blocks][data-layout="label"] .sk-now { translate: var(--sl-bnx, 0px
 html[data-sl-blocks][data-layout="label"] .sk-cols { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }
 html[data-sl-blocks][data-layout="round"] .sk-now { translate: var(--sl-bnx, 0px) var(--sl-bny, 0px); }
 html[data-sl-blocks][data-layout="round"] .sk-cols { translate: var(--sl-blx, 0px) var(--sl-bly, 0px); }
+
+/* 沒在唱歌時的待機文字（各版型「正在播放」那格，idleSlotShow 開著才會出現）：
+   只留待機文字本身，「正在播放」標籤、狀態點、曲序都不顯示，免得看起來像有歌在唱。 */
+.classic-now.is-idle .classic-now-meta,
+.sk-now.is-idle .sk-now-eye,
+.sk-now.is-idle .sk-now-ordinal { display: none; }
+.index-item.is-idle .index-number { visibility: hidden; }

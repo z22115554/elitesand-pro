@@ -1010,6 +1010,41 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
 .preview-bg-toggle:hover { background: rgba(0,0,0,0.7); }
 .bg-light .preview-bg-toggle { background: rgba(255,255,255,0.7); color: #111; border-color: rgba(0,0,0,0.2); }
 .bg-light .preview-bg-toggle:hover { background: rgba(255,255,255,0.95); }
+/* OBS 即時畫面當預覽底圖（obs-live-backdrop.js）：連上 OBS 才出現開關；截圖鋪在 iframe 底下 */
+.has-obs-live { isolation: isolate; }
+/* 底圖開著時，iframe 元素的 color-scheme 要跟裡面那份文件一致（◐ 切換會把內部設成 light／dark）：
+   兩邊不一致時瀏覽器會把 iframe 畫成不透明的底色，整個蓋住底下的 OBS 畫面／擷取畫面。 */
+.has-obs-live.bg-light > iframe, .has-capture.bg-light > iframe { color-scheme: light; }
+.has-obs-live:not(.bg-light) > iframe, .has-capture:not(.bg-light) > iframe { color-scheme: dark; }
+.obs-live-backdrop { position: absolute; inset: 0; z-index: -2; pointer-events: none; background-repeat: no-repeat; opacity: 0; transition: opacity 0.2s; }
+.has-obs-live > .obs-live-backdrop { opacity: 1; }
+.obs-live-toggle { position: absolute; top: 8px; right: 42px; z-index: 3; height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); background: rgba(0,0,0,0.45); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+.obs-live-toggle[hidden] { display: none; }
+.obs-live-toggle:hover { background: rgba(0,0,0,0.7); }
+.obs-live-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.obs-live-note { position: absolute; left: 8px; right: 8px; top: 42px; z-index: 3; padding: 6px 10px; background: rgba(0,0,0,0.7); color: #fff; font-size: 12px; line-height: 1.5; pointer-events: none; }
+.obs-live-note[hidden] { display: none; }
+/* 桌面版沒連 OBS 時的「擷取視窗」（window-capture-backdrop.js）：即時影像鋪在預覽底下，位置跟 OBS 畫面開關同一格（兩者不會同時出現） */
+.has-capture { isolation: isolate; }
+.capture-backdrop { position: absolute; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; display: none; }
+.has-capture > .capture-backdrop { display: block; }
+.capture-backdrop video { position: absolute; max-width: none; object-fit: fill; }
+.capture-toggle { position: absolute; top: 8px; right: 42px; z-index: 3; height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); background: rgba(0,0,0,0.45); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+.capture-toggle[hidden] { display: none; }
+.capture-toggle:hover { background: rgba(0,0,0,0.7); }
+.capture-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.capture-picker { width: min(860px, 92vw); max-height: 80vh; padding: 0; border: 1px solid var(--border-strong); background: var(--bg-surface); color: var(--text); }
+.capture-picker::backdrop { background: rgba(0,0,0,0.55); }
+.capture-picker-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.capture-picker-title { flex: 1; font-size: 15px; }
+.capture-picker-tip { margin: 0; padding: 10px 16px; font-size: 13px; line-height: 1.6; color: var(--text-dim); border-bottom: 1px solid var(--border); }
+.capture-picker-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; padding: 14px 16px; overflow: auto; max-height: 56vh; }
+.capture-picker-item { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--border); background: var(--bg-inset); color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.capture-picker-item:hover, .capture-picker-item:focus-visible { border-color: var(--accent); outline: none; }
+.capture-picker-item img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
+.capture-picker-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.capture-picker-status { margin: 0; padding: 0 16px 14px; font-size: 13px; color: var(--text-dim); }
+.capture-picker-status:empty { display: none; }
 /* 預覽＝OBS 的等比縮小：iframe 以真實 OBS 解析度(1920×1080)渲染，再整體 scale 縮到容器寬，
    字級/位置/邊距的「相對比例」才會和 OBS 輸出一模一樣（不再是小框裡的大字）。 */
 .obs-preview, .setlist-preview { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; border: 0; display: block; background: transparent; transform: scale(var(--preview-scale, 0.2)); transform-origin: top left; }
@@ -2350,8 +2385,16 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
    左＝大預覽（跟著捲動固定在上方），右＝三層設定：選樣子／快速調整／哪裡不對？
    說明段落在這裡一律隱藏（文字已由 output-slim.js 掛到標籤的 title，滑鼠停留可看）。 */
 .view.has-oslim.is-active { display: block; max-width: none; }
-.oslim { display: grid; grid-template-columns: minmax(0, 1fr) 440px; align-items: start; border: 1px solid var(--border); background: var(--bg-surface); }
-.oslim-stage { position: sticky; top: 0; padding: 16px 20px; background: var(--bg-inset); border-right: 1px solid var(--border); min-height: 70vh; }
+/* 2026-12-01 使用者：預覽太大、設定太窄。預覽縮到約四成五（16:9 照樣看得清楚位置），設定欄拿到一半以上，
+   欄位在寬設定欄裡排成兩欄。 */
+.oslim { display: grid; grid-template-columns: var(--oslim-stage-w, minmax(380px, 0.82fr)) 7px minmax(0, 1fr); align-items: start; border: 1px solid var(--border); background: var(--bg-surface); }
+/* 預覽與設定之間的分隔線：拖動調整預覽寬度（output-slim.js resizableStage） */
+.oslim-resizer { position: sticky; top: 0; align-self: stretch; min-height: 70vh; cursor: col-resize; touch-action: none; background: var(--bg-inset); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.oslim-resizer::after { content: ""; position: absolute; top: 50%; left: 2px; width: 1px; height: 36px; margin-top: -18px; box-shadow: 0 0 0 0 transparent, 2px 0 0 var(--text-faint); background: var(--text-faint); }
+.oslim-resizer:hover, .oslim-resizer:focus-visible, .oslim.is-resizing .oslim-resizer { background: var(--accent-soft, rgba(233, 185, 73, 0.16)); outline: none; }
+.oslim.is-resizing { cursor: col-resize; user-select: none; }
+.oslim.is-resizing iframe { pointer-events: none; }
+.oslim-stage { position: sticky; top: 0; min-width: 0; padding: 16px 20px; background: var(--bg-inset); min-height: 70vh; }
 .oslim-stage .settings-preview-bar,
 .oslim-stage .setlist-preview-bar { position: static; }
 .oslim-stage .field-hint,
@@ -2359,6 +2402,24 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .oslim-panel { min-width: 0; }
 .oslim-section { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border); }
 .oslim-section:last-child { border-bottom: 0; }
+/* 分頁＋搜尋：工具列固定在設定欄頂端；一次只顯示一個分頁，搜尋時跨分頁只留符合的設定 */
+.oslim-toolbar { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 10px; padding: 12px 18px 0; background: var(--bg-surface); border-bottom: 1px solid var(--border); }
+.oslim-search { width: 100%; }
+.oslim-tabs { display: flex; gap: 2px; }
+.oslim-tab { height: 36px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-dim); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.oslim-tab:hover { color: var(--text); }
+.oslim-tab.is-active { color: var(--text); border-bottom-color: var(--accent); }
+.oslim-panel .oslim-tab-off, .oslim-panel .oslim-search-off { display: none !important; }
+.oslim-panel:has(> .oslim-toolbar) .oslim-section-head { display: none; }
+.oslim-panel.is-searching .oslim-section-head { display: flex; }
+.oslim-panel.is-searching .oslim-section { border-bottom: 1px solid var(--border); }
+.oslim-search-empty { margin: 0; padding: 18px; color: var(--text-faint); font-size: 13px; }
+.oslim-search-empty[hidden] { display: none; }
+/* 寬設定欄：快速調整與「哪裡不對？」裡的欄位排成兩欄（窄的時候自動回一欄） */
+.oslim-section[data-oslim-tab="quick"], .oslim-intent-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px 20px; align-content: start; }
+.oslim-section[data-oslim-tab="quick"] > .oslim-section-head { grid-column: 1 / -1; }
+.oslim-intent-body > details, .oslim-intent-body > .oslim-sub, .oslim-intent-body > .card, .oslim-intent-body > .oslim-note { grid-column: 1 / -1; }
+.oslim-section[data-oslim-tab="quick"] > #lyric-pos-field, .oslim-section[data-oslim-tab="quick"] > #font-family-fields { grid-column: 1 / -1; }
 .oslim-section-head { display: flex; align-items: center; justify-content: space-between; }
 .oslim-section-title { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; color: var(--text-faint); }
 .oslim-section-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -2416,10 +2477,10 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .oslim-font-extra { display: flex; flex-direction: column; gap: 12px; }
 .oslim-font-extra[hidden] { display: none; }
 /* 樣式縮圖：三欄小卡，只留縮圖＋名稱 */
-.oslim-panel .lyric-template-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.oslim-panel .lyric-template-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
 .oslim-panel .lyric-template-card > span:not(.style-thumb-preview) { display: none; }
 .oslim-panel .oslim-folded { display: none !important; }
-.oslim-panel .setlist-layout-field { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; position: relative; }
+.oslim-panel .setlist-layout-field { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 0; position: relative; }
 .oslim-panel .setlist-layout-picker { display: contents; }
 .oslim-panel .setlist-layout-card { min-height: 44px; }
 /* 收掉卡片說明，但 NEW 標記也是 <span>，要留著（否則新模板的 NEW 永遠看不到） */
@@ -2467,6 +2528,7 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .oslim-embedded > .card-collapse-body { padding: 0; }
 @media (max-width: 1100px) {
   .oslim { grid-template-columns: minmax(0, 1fr); }
+  .oslim-resizer { display: none; }
   .oslim-stage { position: static; min-height: 0; border-right: 0; border-bottom: 1px solid var(--border); }
 }
 /* ═══ 設定頁瘦身（settings-slim.js）═══ */

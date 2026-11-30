@@ -366,7 +366,7 @@
     document.querySelectorAll('.setlist-preview').forEach((frame) => {
       try { frame.contentWindow?.dispatchEvent(new Event('resize')); } catch (e) { /* 跨來源或尚未載入 */ }
     });
-    const sizeLabel = workspaceText(size.labelKey, size.fallback);
+    const sizeLabel = workspaceText(size.labelKey, size.fallback, size.vars);
     document.querySelectorAll('.setlist-preview-tag').forEach((tag) => { tag.textContent = sizeLabel; });
     setlistPreviewButtons.forEach((button) => {
       const selected = button.dataset.setlistPreviewSize === setlistPreviewSize;
@@ -380,6 +380,48 @@
     setlistPreviewSize = key;
     applySetlistPreviewSize();
   }
+
+  // 連上 OBS 且找得到歌單來源時（obs-live-backdrop.js 告訴我們），多一個「跟 OBS 一樣」的尺寸，
+  // 第一次找到時直接切過去：預覽跟 OBS 裡的來源同寬高，底下的 OBS 畫面才不會被拉變形。
+  // 使用者自己選過別的尺寸就不再自動切。找不到來源時拿掉這個選項。
+  let setlistPreviewPicked = false;
+  function setObsPreviewSize(size) {
+    // 尺寸按鈕有兩排（畫面頁＋另一處預覽），每一排各補一顆
+    const groups = [...new Set(setlistPreviewButtons.filter((b) => b.dataset.setlistPreviewSize !== 'obs').map((b) => b.parentElement))].filter(Boolean);
+    if (!size || !(size.w > 0 && size.h > 0)) {
+      if (!SETLIST_PREVIEW_SIZES.obs) return;
+      delete SETLIST_PREVIEW_SIZES.obs;
+      for (let i = setlistPreviewButtons.length - 1; i >= 0; i -= 1) {
+        if (setlistPreviewButtons[i].dataset.setlistPreviewSize === 'obs') { setlistPreviewButtons[i].remove(); setlistPreviewButtons.splice(i, 1); }
+      }
+      if (setlistPreviewSize === 'obs') setlistPreviewSize = '16x9';
+      applySetlistPreviewSize();
+      return;
+    }
+    const w = Math.round(size.w);
+    const h = Math.round(size.h);
+    const prev = SETLIST_PREVIEW_SIZES.obs;
+    if (prev && prev.w === w && prev.h === h) return;
+    const label = workspaceText('settings.setlist.sizeObs', `OBS 實際 ${w}×${h}`, { w, h });
+    SETLIST_PREVIEW_SIZES.obs = { w, h, labelKey: 'settings.setlist.sizeObs', fallback: label, vars: { w, h } };
+    groups.forEach((group) => {
+      let button = group.querySelector('[data-setlist-preview-size="obs"]');
+      if (!button) {
+        button = document.createElement('button');
+        button.className = 'setlist-preview-size';
+        button.type = 'button';
+        button.dataset.setlistPreviewSize = 'obs';
+        button.setAttribute('role', 'radio');
+        button.addEventListener('click', () => { setlistPreviewPicked = true; chooseSetlistPreviewSize('obs'); });
+        group.prepend(button);
+        setlistPreviewButtons.unshift(button);
+      }
+      button.textContent = label;
+    });
+    if (!setlistPreviewPicked) setlistPreviewSize = 'obs';
+    applySetlistPreviewSize();
+  }
+  window.SetlistPreviewSize = { setObs: setObsPreviewSize };
 
   function refreshSetlistUrl() {
     if (dom.setlistObsUrl) dom.setlistObsUrl.textContent = buildSetlistUrl();
@@ -515,7 +557,7 @@
     });
   });
   setlistPreviewButtons.forEach((button, index) => {
-    button.addEventListener('click', () => chooseSetlistPreviewSize(button.dataset.setlistPreviewSize));
+    button.addEventListener('click', () => { setlistPreviewPicked = true; chooseSetlistPreviewSize(button.dataset.setlistPreviewSize); });
     button.addEventListener('keydown', (event) => {
       const lastIndex = setlistPreviewButtons.length - 1;
       let nextIndex = null;

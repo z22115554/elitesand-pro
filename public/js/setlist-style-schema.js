@@ -255,6 +255,9 @@
     // 關掉 nowIdleShow＝沒歌時整個畫面完全清空。兩者都在 render 讀取，所以標 needsRerender。
     { key: 'nowIdleText', type: 'string', default: '', maxLength: 40, domId: 'sls-now-idle-text', needsRerender: true },
     { key: 'nowIdleShow', type: 'boolean', default: true, domId: 'sls-now-idle-show', needsRerender: true },
+    // 其他版型沒在播歌時，「正在播放」那格改顯示待機文字（文字共用上面的 nowIdleText）。
+    // 預設關：舊設定沒有這個欄位，更新後畫面照舊（沒歌就藏起來或顯示下一首）。
+    { key: 'idleSlotShow', type: 'boolean', default: false, domId: 'sls-idle-slot-show', needsRerender: true },
 
     // ── 歌單面板框（面板「排版模式」在預覽裡拖出來的位置與大小）──
     // 以 1920×1080 為基準的像素；實際來源不是這個尺寸時由 resolvePanel() 依比例換算。

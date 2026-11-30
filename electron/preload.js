@@ -85,6 +85,12 @@ contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
       return () => ipcRenderer.removeListener('elitesand:hotkey', listener);
     },
   }),
+  // 預覽底圖「擷取視窗」：列出視窗／螢幕、選定一個（只對下一次 getDisplayMedia 有效）。
+  // 影像串流本身由頁面用標準的 navigator.mediaDevices.getDisplayMedia 取得，這裡不傳任何影像。
+  windowCapture: Object.freeze({
+    listSources() { return ipcRenderer.invoke('elitesand:capture-sources'); },
+    arm(id) { return typeof id === 'string' ? ipcRenderer.invoke('elitesand:capture-arm', id) : Promise.resolve(false); },
+  }),
   webgpuEngine: Object.freeze({
     setEnabled(enabled) { return ipcRenderer.invoke('elitesand:webgpu-engine-toggle', !!enabled); },
   }),

@@ -28,6 +28,7 @@
     'import-prefs': '2026-10-28',  // 加歌框下方「匯入後：…」設定
     'setlist-minimal': '2026-11-10',  // OBS 極簡歌單版型
     'setlist-now-playing': '2026-11-22',  // OBS 單曲看板版型（只顯示正在唱＋待機文字）
+    'setlist-idle-slot': '2026-12-01',     // 各歌單版型沒播歌時「正在播放」那格顯示待機文字
     'prompter-translation': '2026-11-11', // 跟唱視圖顯示雙語歌詞的譯文
     'library-word-upgrade': '2026-11-11', // 歌曲庫「逐句歌詞」篩選與批次升級成逐字
     'library-edit-meta': '2026-11-11',    // 歌曲庫直接改歌名／歌手

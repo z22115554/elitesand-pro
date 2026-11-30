@@ -56,7 +56,7 @@ if (updateLock?.active) {
     app.exit(0);
   }
 } else {
-  const { BrowserWindow, utilityProcess, dialog, shell, Tray, Menu, nativeImage, clipboard, powerSaveBlocker, ipcMain, screen, globalShortcut } = electron;
+  const { BrowserWindow, utilityProcess, dialog, shell, Tray, Menu, nativeImage, clipboard, powerSaveBlocker, ipcMain, screen, globalShortcut, desktopCapturer } = electron;
   const { createElectronShell, probeHealth } = require('./shell');
   const { createRecoveringHealthProbe } = require('./port-occupancy-recovery');
 
@@ -161,6 +161,7 @@ if (updateLock?.active) {
     powerSaveBlocker,
     ipcMain,
     screen,
+    desktopCapturer,
     globalShortcut,
     projectRoot,
     shellRoot,

@@ -110,6 +110,177 @@
     return render;
   }
 
+  // ═══ 分頁＋搜尋（2026-12-01 使用者：預覽太大、設定太窄、東西不好找）═══
+  // 三層設定改成三個分頁（樣式／快速調整／細部調整），一次只看一頁；最上方的搜尋框打字就跨分頁找，
+  // 只留下字面或滑鼠提示裡有這個字的設定，「哪裡不對？」的分組有符合的會自動展開。
+  // 控制項本身一個都不動，只切 class，所以「依樣式顯示／隱藏」照舊由原本的程式負責。
+  const TAB_STORE_KEY = 'elitesand:oslim-tab:';
+  function readTab(scope) {
+    try { return localStorage.getItem(TAB_STORE_KEY + scope) || ''; } catch (_) { return ''; }
+  }
+  function writeTab(scope, key) {
+    try { localStorage.setItem(TAB_STORE_KEY + scope, key); } catch (_) { /* 私密視窗等：不記也沒關係 */ }
+  }
+  function textOf(node) {
+    const base = window.I18n && typeof window.I18n.searchText === 'function' ? window.I18n.searchText(node) : node.textContent;
+    const titles = [node, ...node.querySelectorAll('[title], [placeholder], [aria-label]')]
+      .map((n) => [n.getAttribute('title'), n.getAttribute('placeholder'), n.getAttribute('aria-label')].filter(Boolean).join(' '))
+      .join(' ');
+    return `${base} ${titles}`.toLowerCase();
+  }
+  function tabsAndSearch(scope, panel, tabs) {
+    const bar = el('div', 'oslim-toolbar');
+    const search = el('input', 'input oslim-search', { type: 'search', 'data-i18n-placeholder': 'outputSlim.searchPlaceholder', 'data-i18n-aria-label': 'outputSlim.searchPlaceholder' });
+    search.placeholder = T('outputSlim.searchPlaceholder');
+    search.setAttribute('aria-label', T('outputSlim.searchPlaceholder'));
+    const tabRow = el('div', 'oslim-tabs', { role: 'tablist' });
+    const empty = i18nNode('p', 'oslim-search-empty', 'outputSlim.searchEmpty');
+    empty.hidden = true;
+    const buttons = tabs.map((tab) => {
+      const btn = i18nNode('button', 'oslim-tab', tab.labelKey);
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.dataset.tab = tab.key;
+      tab.sec.dataset.oslimTab = tab.key;
+      tab.sec.setAttribute('role', 'tabpanel');
+      btn.addEventListener('click', () => { search.value = ''; select(tab.key); });
+      tabRow.appendChild(btn);
+      return btn;
+    });
+    bar.append(search, tabRow);
+    panel.prepend(bar);
+    panel.appendChild(empty);
+
+    let active = tabs.some((t) => t.key === readTab(scope)) ? readTab(scope) : tabs[0].key;
+    const openedBySearch = new Set();
+
+    function clearSearchMarks() {
+      panel.querySelectorAll('.oslim-search-off').forEach((n) => n.classList.remove('oslim-search-off'));
+      openedBySearch.forEach((box) => { box.open = false; });
+      openedBySearch.clear();
+    }
+    function select(key) {
+      active = key;
+      writeTab(scope, key);
+      clearSearchMarks();
+      panel.classList.remove('is-searching');
+      empty.hidden = true;
+      buttons.forEach((btn) => {
+        const on = btn.dataset.tab === key;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      tabs.forEach((tab) => { tab.sec.classList.toggle('oslim-tab-off', tab.key !== key); });
+    }
+    // 搜尋單位：樣式縮圖一張一張比，其他是每個欄位／開關列，「哪裡不對？」分組裡也逐欄比
+    function units(sec) {
+      const cards = sec.querySelectorAll('.lyric-template-card, .setlist-layout-card');
+      if (cards.length) return Array.from(cards);
+      const list = [];
+      Array.from(sec.children).forEach((child) => {
+        if (child.classList.contains('oslim-section-head')) return;
+        if (child.classList.contains('oslim-intent')) {
+          Array.from(child.querySelector('.oslim-intent-body').children).forEach((n) => list.push(n));
+        } else list.push(child);
+      });
+      return list;
+    }
+    function runSearch() {
+      const q = search.value.trim().toLowerCase();
+      if (!q) { select(active); return; }
+      clearSearchMarks();
+      panel.classList.add('is-searching');
+      tabs.forEach((tab) => tab.sec.classList.remove('oslim-tab-off'));
+      buttons.forEach((btn) => { btn.classList.remove('is-active'); btn.setAttribute('aria-selected', 'false'); });
+      let hits = 0;
+      tabs.forEach((tab) => {
+        let secHits = 0;
+        units(tab.sec).forEach((node) => {
+          const match = textOf(node).includes(q);
+          node.classList.toggle('oslim-search-off', !match);
+          if (match && isShown(node)) {
+            secHits += 1;
+            const box = node.closest('.oslim-intent');
+            if (box && !box.open) { box.open = true; openedBySearch.add(box); }
+          }
+        });
+        tab.sec.querySelectorAll('.oslim-intent').forEach((box) => {
+          const any = Array.from(box.querySelectorAll('.oslim-intent-body > *')).some((n) => !n.classList.contains('oslim-search-off') && isShown(n));
+          box.classList.toggle('oslim-search-off', !any);
+        });
+        tab.sec.classList.toggle('oslim-search-off', secHits === 0);
+        hits += secHits;
+      });
+      empty.hidden = hits > 0;
+    }
+    search.addEventListener('input', runSearch);
+    search.addEventListener('keydown', (event) => { if (event.key === 'Escape') { search.value = ''; select(active); } });
+    window.addEventListener('i18n:change', () => { if (search.value.trim()) runSearch(); });
+    select(active);
+    return { select };
+  }
+
+  // ═══ 可拖拉的預覽寬度（2026-12-01 使用者：改成可調整的預覽窗）═══
+  // 預覽與設定之間一條分隔線：拖動改預覽寬度、放開記住（每個畫面各記各的），雙擊回到預設。
+  // 鍵盤也能調（左右鍵每次 24px），寬度夾在 320px 與「留給設定至少 380px」之間。
+  const WIDTH_STORE_KEY = 'elitesand:oslim-stage-w:';
+  const STAGE_MIN = 320;
+  const PANEL_MIN = 380;
+  function resizableStage(scope, shell, stage) {
+    const handle = el('div', 'oslim-resizer', { role: 'separator', 'aria-orientation': 'vertical', tabindex: '0', 'data-i18n-title': 'outputSlim.resizeHint', 'data-i18n-aria-label': 'outputSlim.resizeHint' });
+    handle.title = T('outputSlim.resizeHint');
+    handle.setAttribute('aria-label', T('outputSlim.resizeHint'));
+    stage.after(handle);
+    const clamp = (px) => Math.max(STAGE_MIN, Math.min(px, shell.clientWidth - PANEL_MIN));
+    function apply(px) {
+      if (!px) { shell.style.removeProperty('--oslim-stage-w'); return; }
+      shell.style.setProperty('--oslim-stage-w', `${Math.round(clamp(px))}px`);
+    }
+    function save(px) {
+      try { if (px) localStorage.setItem(WIDTH_STORE_KEY + scope, String(Math.round(px))); else localStorage.removeItem(WIDTH_STORE_KEY + scope); } catch (_) { /* 記不住就算了 */ }
+    }
+    let saved = 0;
+    try { saved = Number(localStorage.getItem(WIDTH_STORE_KEY + scope)) || 0; } catch (_) { saved = 0; }
+    if (saved) apply(saved);
+    // 視窗變窄時把記住的寬度重新夾一次，設定欄不會被擠到看不見
+    window.addEventListener('resize', () => { if (shell.style.getPropertyValue('--oslim-stage-w')) apply(stage.getBoundingClientRect().width); });
+
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startW = stage.getBoundingClientRect().width;
+      handle.setPointerCapture(event.pointerId);
+      shell.classList.add('is-resizing');
+      let frame = 0;
+      const move = (e) => {
+        apply(startW + (e.clientX - startX));
+        // 拖動中就讓預覽跟著縮放（preview-scale.js 平常只聽視窗 resize）
+        if (!frame) frame = requestAnimationFrame(() => { frame = 0; window.PreviewScale?.apply?.(); });
+      };
+      const up = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+        shell.classList.remove('is-resizing');
+        save(stage.getBoundingClientRect().width);
+        window.dispatchEvent(new Event('resize'));
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    });
+    handle.addEventListener('dblclick', () => { apply(0); save(0); window.dispatchEvent(new Event('resize')); });
+    handle.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const next = stage.getBoundingClientRect().width + (event.key === 'ArrowRight' ? 24 : -24);
+      apply(next);
+      save(stage.getBoundingClientRect().width);
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
+
   function section(numberKey, titleKey) {
     const sec = el('section', 'oslim-section');
     const head = el('div', 'oslim-section-head');
@@ -133,6 +304,7 @@
     // 先把外殼掛進文件：後面的 getElementById 才找得到已搬進新容器的元素
     shell.append(stage, panel);
     view.prepend(shell);
+    resizableStage('lyrics', shell, stage);
 
     // 1 選一個樣子
     const s1 = section(1, 'outputSlim.pick');
@@ -266,6 +438,11 @@
     $('#btn-display-advanced')?.closest('.preview-detail-card')?.setAttribute('hidden', '');
 
     hintsToTooltips(panel);
+    tabsAndSearch('lyrics', panel, [
+      { key: 'pick', labelKey: 'outputSlim.tabPick', sec: s1.sec },
+      { key: 'quick', labelKey: 'outputSlim.quick', sec: s2.sec },
+      { key: 'fine', labelKey: 'outputSlim.tabFine', sec: s3.sec },
+    ]);
 
     // 「{目前樣式}專屬」：標題跟著目前樣式；沒有專屬設定時整組藏起來
     const templateOnly = intents[3];
@@ -314,6 +491,7 @@
     stage.appendChild(stageBar);
     shell.append(stage, panel);
     split.parentElement.insertBefore(shell, split);
+    resizableStage('setlist', shell, stage);
 
     const s1 = section(1, 'outputSlim.pickLayout');
     const s2 = section(2, 'outputSlim.quick');
@@ -341,6 +519,8 @@
       // 單曲看板的外觀／對齊／待機文字與閒聊歌單
       fieldOf('sls-now-skin'),
       fieldOf('setlist-idle-layout'),
+      // 沒播歌時的待機文字（所有版型；單曲看板與其他版型各有一個開關，依版型輪流顯示）
+      fieldOf('sls-now-idle-show'), fieldOf('sls-idle-slot-show'), byId('sls-idle-text-field'),
       fieldOf('sls-show-artist'),
       fieldOf('sls-done-opacity'), fieldOf('sls-strikethrough'),
     ].filter(Boolean).forEach((node) => s2.sec.appendChild(node));
@@ -363,6 +543,11 @@
     main.classList.add('oslim-retired');
     stageBar.querySelector('.preview-detail-card')?.setAttribute('hidden', '');
     hintsToTooltips(panel);
+    tabsAndSearch('setlist', panel, [
+      { key: 'pick', labelKey: 'outputSlim.tabPickLayout', sec: s1.sec },
+      { key: 'quick', labelKey: 'outputSlim.quick', sec: s2.sec },
+      { key: 'fine', labelKey: 'outputSlim.tabFine', sec: s3.sec },
+    ]);
 
     const templateOnly = intents[3];
     function refresh() {
