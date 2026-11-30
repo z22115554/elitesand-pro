@@ -35,12 +35,6 @@ contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
     return ipcRenderer.invoke('elitesand:restart-after-media-migration');
   },
   confirmRendererRecovery() { return ipcRenderer.invoke('elitesand:confirm-renderer-recovery'); },
-  liveSafetyStatus() {
-    return ipcRenderer.invoke('elitesand:live-safety-status');
-  },
-  manageLiveSafety() {
-    return ipcRenderer.invoke('elitesand:live-safety-manage');
-  },
   restartForUpdateCheck() {
     return ipcRenderer.invoke('elitesand:restart-for-update-check');
   },

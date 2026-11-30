@@ -11,28 +11,31 @@ const { createStartupUpdateGate } = require('../electron/startup-update-gate');
 const { assertLiveSafetyHandoff } = require('../server/services/app-updater-runner-v2');
 const { beginProtectedUpdate, setLiveSafetyLock, registerUpdateHandoff, finishProtectedShutdown } = require('../server/services/live-safety-runtime');
 
-test('a crash and a revoked handoff cannot authorize the detached updater', (t) => {
+// 直播安全鎖已停用，但這段交接保護照舊：更新器只有在程式「正常關閉」後才動手。
+test('only a clean shutdown authorizes the detached updater, even with the lock retired', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-m1-handoff-'));
   t.after(() => { setLiveSafetyLock(null); fs.rmSync(directory, { recursive: true, force: true }); });
   const lock = createLiveLock({ profileDirectory: directory });
   setLiveSafetyLock(lock);
-  assert.equal(beginProtectedUpdate(), null);
-  assert.equal(lock.confirmUnlock(lock.getStatus().revision).ok, true);
+
+  // 不用先解鎖：一啟動就拿得到許可，直播狀態改變也不會撤銷它。
   const first = beginProtectedUpdate();
+  assert.ok(first && /^[a-f0-9-]{36}$/.test(first.commitId));
+  lock.observeSession({ active: true, source: 'obs' });
+  lock.observeSession({ active: true, source: 'twitch' });
+  assert.equal(first.isCurrent(), true);
+  assert.equal(first.signal.aborted, false);
+
   registerUpdateHandoff(first, directory);
   const plan = { workRoot: directory, liveSafetyCommitId: first.commitId };
+  // 程式還沒正常關閉（或當機、被強制結束）：沒有許可檔，更新器拒絕動手。
   assert.throws(() => assertLiveSafetyHandoff(plan), { code: 'ENOENT' });
-  lock.observeSession({ active: true, source: 'obs' });
-  assert.equal(first.signal.aborted, true);
-  lock.reportOffline('obs');
-  finishProtectedShutdown({ reason: 'parent-message' });
+  finishProtectedShutdown({ reason: 'crash' });
   assert.throws(() => assertLiveSafetyHandoff(plan), { code: 'ENOENT' });
-
-  const second = beginProtectedUpdate();
-  registerUpdateHandoff(second, directory);
+  // 正常關閉：寫下許可，更新器放行；許可只對這一次更新有效。
   finishProtectedShutdown({ reason: 'parent-message' });
-  assert.doesNotThrow(() => assertLiveSafetyHandoff({ ...plan, liveSafetyCommitId: second.commitId }));
-  assert.throws(() => assertLiveSafetyHandoff(plan), /does not match/);
+  assert.doesNotThrow(() => assertLiveSafetyHandoff(plan));
+  assert.throws(() => assertLiveSafetyHandoff({ ...plan, liveSafetyCommitId: '00000000-0000-4000-8000-000000000000' }), /does not match/);
 });
 
 test('a held required update cannot apply and the same signed policy can run on a later startup', async () => {

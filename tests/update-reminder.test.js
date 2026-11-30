@@ -88,10 +88,8 @@ test('real Electron shell manual dialog wires all three buttons to update, next 
   const desktop = createElectronShell({
     app, BrowserWindow: FakeWindow, utilityProcess: { fork: () => child },
     dialog: { showErrorBox() {}, showMessageBox: async (options) => {
-      if (options.title === '直播安全鎖') {
-        assert.deepEqual(options.buttons, ['保持鎖定', '我沒有在直播，解除鎖定']);
-        return { response: response === 0 ? 1 : 0 };
-      }
+      // 直播安全鎖已停用：上次異常結束也不會再跳鎖定對話框。
+      assert.notEqual(options.title, '直播安全鎖');
       assert.deepEqual(options.buttons, ['更新', '稍後', '三天後提醒我']);
       assert.equal(options.cancelId, 1);
       prompts++;
@@ -111,9 +109,6 @@ test('real Electron shell manual dialog wires all three buttons to update, next 
   // no real Electron executable, server, download or user profile is touched.
   app.isPackaged = true;
   const check = () => handlers.get('elitesand:cloudflare-update-check')({ sender: window.webContents });
-  assert.equal((await check()).status, 'live-safety-held');
-  assert.equal(accepts, 0);
-  assert.equal(prompts, 0);
   response = 0;
   assert.equal((await check()).status, 'accept-failed');
   assert.equal(lock.getStatus().locked, false);

@@ -74,16 +74,6 @@
   // 下一版要發布的內容：發版時搬進 RELEASES（帶上版本號與日期）
   const UNRELEASED = [
     {
-      feature: 'live-safety',
-      title: ["直播安全鎖", "Live safety lock", "配信セーフティロック", "방송 안전 잠금", "直播安全锁"],
-      desc: ["開播時暫停聲嶼更新。下播後可在面板確認解鎖。", "Pause app updates during streams. Confirm that you are offline in the panel to unlock.", "配信中はアプリの更新を保留します。配信終了後にパネルで確認して解除できます。", "방송 중에는 앱 업데이트를 보류합니다. 방송이 끝나면 패널에서 확인하여 잠금을 해제할 수 있습니다.", "开播时暂停声屿更新。下播后可在面板确认解锁。"],
-    },
-    {
-      feature: 'live-preflight',
-      title: ["直播預檢", "Stream preflight", "配信前チェック", "방송 전 점검", "直播预检"],
-      desc: ["開播前在 OBS 錄一小段，跟著指引確認人聲與伴奏各只出現一次，直播軌也沒有耳機導唱。", "Make a short OBS recording before going live, then check that the mic and accompaniment each play once and the headphone guide is absent from the stream.", "配信前に OBS で短く録画し、マイクと伴奏の二重音声がなく、配信トラックにガイド音声が入っていないことを確認できます。", "방송 전에 OBS로 짧게 녹화한 뒤 마이크와 반주가 각각 한 번만 들리고 방송 트랙에 가이드가 없는지 확인하세요.", "开播前在 OBS 录一小段，按指引确认人声与伴奏各只出现一次，直播轨也没有耳机导唱。"],
-    },
-    {
       feature: 'ai-storage',
       title: ['AI 元件存放位置', 'AI component location', 'AI コンポーネントの保存場所', 'AI 구성 요소 저장 위치', 'AI 组件存放位置'],
       desc: ['Windows 版把聲嶼裝在 C 槽以外的硬碟時，新下載的 AI 元件（好幾 GB）會放在同一顆硬碟，不再塞滿 C 槽；已經裝好的不會被搬動。下載前會先列出位置與可用空間。設定 › 元件與更新可以查看位置、搬到其他硬碟或移除元件，搬移會在重新啟動時進行並顯示進度。', 'On Windows, when Elitesand Pro is installed on a drive other than C, newly downloaded AI components (several GB) go to that same drive instead of filling up C; components you already have are not moved. Downloads show the location and free space first. In Settings › Components & updates you can see the location, move it to another drive or remove components; moving happens during a restart with a progress window.', 'Windows 版で Elitesand Pro を C 以外のドライブにインストールした場合、新しくダウンロードする AI コンポーネント（数 GB）は同じドライブに保存され、C ドライブを圧迫しません。インストール済みのものは移動しません。ダウンロード前に保存場所と空き容量を表示します。「設定 › コンポーネントと更新」で保存場所の確認、別のドライブへの移動、コンポーネントの削除ができます。移動は再起動時に進捗を表示しながら行います。', 'Windows에서 Elitesand Pro를 C 이외의 드라이브에 설치하면 새로 내려받는 AI 구성 요소(몇 GB)가 같은 드라이브에 저장되어 C 드라이브를 채우지 않습니다. 이미 설치된 것은 옮기지 않습니다. 다운로드 전에 위치와 여유 공간을 먼저 보여 줍니다. 설정 › 구성 요소와 업데이트에서 위치를 확인하고, 다른 드라이브로 옮기거나 구성 요소를 제거할 수 있으며, 이동은 다시 시작할 때 진행률을 보여 주며 진행됩니다.', 'Windows 版把聲嶼装在 C 盘以外的硬盘时，新下载的 AI 组件（好几 GB）会放在同一块硬盘，不再塞满 C 盘；已经装好的不会被搬动。下载前会先列出位置与可用空间。设置 › 组件与更新可以查看位置、搬到其他硬盘或移除组件，搬移会在重新启动时进行并显示进度。'],

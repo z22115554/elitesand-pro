@@ -134,43 +134,30 @@ test('a failed operation on the restart path leaves nothing half-switched and sh
   assert.equal(m.status(f.data, f.data).result.code, 'DISK_FULL', 'the settings card shows the result');
 });
 
-test('live-safety record: never blocks, only the stronger wording when it says live', async t => {
+// 直播安全鎖已停用：啟動時的確認一律用一般語氣，磁碟上留著舊版的鎖定紀錄也一樣。
+test('retired live-safety record: start-up questions always use the normal wording', async t => {
   const f = await fixture(t);
   const file = path.join(f.data, RECORD_NAME);
-  assert.deepEqual(readLiveSafetyHint(f.data), { level: 'normal', record: 'none' });
-  await fsp.writeFile(file, JSON.stringify({ version: 1, manual: false, held: true }));
-  assert.deepEqual(readLiveSafetyHint(f.data), { level: 'live', record: 'locked' });
-  await fsp.writeFile(file, JSON.stringify({ version: 1, manual: true, held: true }));
-  assert.equal(readLiveSafetyHint(f.data).level, 'live');
-  await fsp.writeFile(file, JSON.stringify({ version: 1, manual: false, held: false }));
-  assert.deepEqual(readLiveSafetyHint(f.data), { level: 'normal', record: 'unlocked' });
-  for (const corrupt of ['{', '', 'null', JSON.stringify({ version: 2, manual: false, held: true }), JSON.stringify({ version: 1, held: 'yes', manual: false })]) {
-    await fsp.writeFile(file, corrupt);
-    assert.deepEqual(readLiveSafetyHint(f.data), { level: 'normal', record: 'unreadable' }, corrupt);
-  }
-  // Wording chosen in the startup question.
-  m.queue(f.data, f.data, { action: 'remove', group: 'align' });
-  await fsp.writeFile(file, JSON.stringify({ version: 1, manual: false, held: true }));
-  await f.run();
-  assert.ok(f.prompts[0].detail.startsWith('上次關閉聲嶼時可能還在直播。請先確認已經下播，再開始移除。'));
-  assert.equal(f.prompts[0].defaultId, 0);
-  await fsp.writeFile(file, '{');
-  await f.run();
-  assert.ok(f.prompts[1].detail.startsWith('移除需要幾分鐘'));
-  assert.equal(m.pending(f.data).action, 'remove', 'never refused, only asked');
-});
-
-test('the lock reader agrees with the real record format: version 1, manual, held', () => {
-  // Field names and file name of server/services/live-safety-lock.js
-  // (integration branch); this branch must not import that module.
-  const source = fs.readFileSync(path.join(__dirname, '..', 'electron', 'live-safety-record.js'), 'utf8');
   assert.equal(RECORD_NAME, 'live-safety-lock.json');
-  assert.ok(!source.includes("require('../server/services/live-safety-lock')"));
-  const lockModule = path.join(__dirname, '..', 'server', 'services', 'live-safety-lock.js');
-  if (fs.existsSync(lockModule)) {
-    const lock = fs.readFileSync(lockModule, 'utf8');
-    assert.ok(lock.includes(`RECORD_NAME = '${RECORD_NAME}'`) && lock.includes('RECORD_VERSION = 1') && /manual: nextManual/.test(lock) && /held: nextManual/.test(lock));
+  assert.deepEqual(readLiveSafetyHint(f.data), { level: 'normal', record: 'none' });
+  const leftovers = [
+    JSON.stringify({ version: 1, manual: false, held: true }),
+    JSON.stringify({ version: 1, manual: true, held: true }),
+    JSON.stringify({ version: 1, manual: false, held: false }),
+    '{', '', 'null', JSON.stringify({ version: 2, manual: false, held: true }),
+  ];
+  for (const content of leftovers) {
+    await fsp.writeFile(file, content);
+    assert.deepEqual(readLiveSafetyHint(f.data), { level: 'normal', record: 'none' }, content);
   }
+  // A stale "held" record no longer changes the wording of the start-up question.
+  m.queue(f.data, f.data, { action: 'remove', group: 'align' });
+  await fsp.writeFile(file, JSON.stringify({ version: 1, manual: true, held: true }));
+  await f.run();
+  assert.ok(f.prompts[0].detail.startsWith('移除需要幾分鐘'));
+  // The record reader does not read the disk or import the server's lock module.
+  const source = fs.readFileSync(path.join(__dirname, '..', 'electron', 'live-safety-record.js'), 'utf8');
+  assert.ok(!/require\(/.test(source));
 });
 
 test('startup texts: five languages, the approved zh-TW wording, no product names', () => {

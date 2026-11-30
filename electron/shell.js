@@ -1393,12 +1393,6 @@ function createElectronShell({
         && event.senderFrame === window.webContents.mainFrame
         && isTrustedLocalUrl(event.senderFrame?.url, port)
         && ['/', '/panel', '/index.html'].includes(new URL(event.senderFrame.url).pathname);
-      ipcMain.handle('elitesand:live-safety-status', (event) => {
-        return isLiveSafetyPanel(event) ? liveSafetyControl.status() : null;
-      });
-      ipcMain.handle('elitesand:live-safety-manage', (event) => {
-        return isLiveSafetyPanel(event) ? liveSafetyControl.manage() : null;
-      });
       ipcMain.handle('elitesand:confirm-renderer-recovery', async (event) => {
         if (!ownsServer || !isLiveSafetyPanel(event)) return false;
         return (await requestLiveSafety(serverProcess, 'renderer-release')).released === true;

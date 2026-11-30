@@ -62,16 +62,9 @@
   // Each row is [繁中, English, 日本語, 한국어, 简中].
   // Keeping all five values together makes missing translations mechanically testable.
   const ROWS = {
-    'liveSafety.locked': ["直播安全鎖已開啟 · 管理解鎖", "Live safety on · Manage lock", "配信セーフティ有効 · ロックを管理", "방송 안전 잠금 켜짐 · 잠금 관리", "直播安全锁已开启 · 管理解锁"],
-    'liveSafety.enable': ["啟用直播安全鎖", "Enable live safety lock", "配信セーフティロックを有効にする", "방송 안전 잠금 켜기", "启用直播安全锁"],
     'liveSafety.recover': ["伴奏已暫停，確認復原", "Playback paused · Confirm recovery", "伴奏を一時停止 · 復旧を確認", "반주 일시 정지 · 복구 확인", "伴奏已暂停，确认恢复"],
     'liveSafety.recovered': ["已回到暫停位置。準備好後，請手動按播放。", "Restored to the paused position. Press Play when ready.", "一時停止位置に戻りました。準備ができたら再生を押してください。", "일시 정지 위치로 돌아왔습니다. 준비되면 재생을 누르세요.", "已回到暂停位置。准备好后，请手动按播放。"],
     'liveSafety.recoveryFailed': ["暫時無法確認復原。伴奏維持暫停。", "Recovery could not be confirmed. Playback stays paused.", "復旧を確認できません。伴奏は一時停止したままです。", "복구를 확인할 수 없습니다. 반주는 일시 정지 상태를 유지합니다.", "暂时无法确认恢复。伴奏保持暂停。"],
-    'liveSafety.preflight': ["直播預檢", "Stream preflight", "配信前チェック", "방송 전 점검", "直播预检"],
-    'liveSafety.record': ["開播前，在 OBS 按「開始錄影」。用平常的麥克風說話，再從聲嶼播放一段伴奏。", "Before streaming, start a recording in OBS. Speak into your usual mic, then play a short accompaniment in Elitesand.", "配信前に OBS で録画を開始し、普段のマイクで話してから Elitesand で伴奏を短く再生します。", "방송 전에 OBS에서 녹화를 시작하세요. 평소 마이크로 말한 뒤 Elitesand에서 반주를 짧게 재생하세요.", "开播前，在 OBS 按“开始录制”。用平常的麦克风说话，再从声屿播放一段伴奏。"],
-    'liveSafety.review': ["停止錄影並回聽。確認麥克風和伴奏各只出現一次。使用分軌時，分別回聽人聲與伴奏軌，確認直播軌聽不到耳機導唱。", "Stop and replay the recording. Make sure the mic and accompaniment are each heard once. With separate tracks, check both and verify the stream track has no headphone guide.", "録画を停止して再生し、マイクと伴奏が二重に聞こえないことを確認します。別トラックを使う場合は両方を聴き、配信トラックにガイド音声が入っていないことを確かめます。", "녹화를 멈추고 다시 들으세요. 마이크와 반주가 각각 한 번만 들리는지 확인하세요. 트랙을 나눴다면 두 트랙을 듣고 방송 트랙에 헤드폰 가이드가 없는지 확인하세요.", "停止录制并回听。确认麦克风和伴奏各只出现一次。使用分轨时，分别回听人声与伴奏轨，确认直播轨听不到耳机导唱。"],
-    'liveSafety.armAfterReview': ["回聽結果符合預期後，再啟用直播安全鎖。", "Enable the live safety lock after checking the recording.", "録画を確認できたら配信セーフティロックを有効にします。", "녹화를 확인한 뒤 방송 안전 잠금을 켜세요.", "回听结果符合预期后，再启用直播安全锁。"],
-    'liveSafety.emergencyMute': ["需要緊急靜音時，請在 OBS 將聲嶼的伴奏來源靜音。", "To mute in an emergency, mute the Elitesand accompaniment source in OBS.", "緊急時は OBS で Elitesand の伴奏ソースをミュートしてください。", "긴급히 음소거하려면 OBS에서 Elitesand 반주 소스를 음소거하세요.", "需要紧急静音时，请在 OBS 将声屿的伴奏来源静音。"],
     // ── 歌詞模板選擇器的動態預覽（template-picker-previews.js）──
     'templatePreview.chip.phonetic': ['拼音／諧音', 'Romanization', 'ローマ字・読み', '로마자·발음', '拼音／谐音'],
     'templatePreview.chip.original': ['只顯示原文', 'Original only', '原文のみ', '원문만', '只显示原文'],

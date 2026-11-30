@@ -4,170 +4,48 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { atomicWriteRaw } = require('./atomic-store-file');
 
-const RECORD_VERSION = 1;
 const RECORD_NAME = 'live-safety-lock.json';
-const SESSION_SOURCES = new Set(['manual', 'obs', 'twitch']);
 
-function readRecord(file) {
-  let raw;
-  try {
-    raw = fs.readFileSync(file, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return { record: null, issue: null };
-    return { record: null, issue: 'unreadable' };
+// 直播安全鎖已停用（2026-11-30）。
+//
+// 這支程式沒有「執行中自動更新」：更新只在每次啟動、面板出現之前決定一次，
+// 之後只有使用者自己按「檢查更新」才會開始。鎖能擋的只剩使用者自己在直播中
+// 去按更新，代價卻是一條常駐、沒人看得懂的橫幅，以及「必要更新＋鎖著 → 說明後
+// 關閉程式」這條更糟的路。所以鎖不再生效：永遠回報未鎖定，觀察到直播也不做任何事。
+//
+// 這個物件還留著，是因為同一條通道還負責兩件跟鎖無關、仍然需要的事：
+//   1. 面板當掉時暫停伴奏並等使用者確認（live-safety-coordinator 的
+//      renderer-lost／renderer-release，需要有 lock 物件才會掛上）。
+//   2. 更新交接的許可：captureUpdatePermit／isUpdatePermitCurrent 讓
+//      live-safety-runtime 只在「正常關閉」時寫下 live-safety-approved，
+//      更新器看到它才動手（當機或被強制結束就不動）。這個保護照舊。
+//
+// 舊版留下的鎖定紀錄檔不再讀取，啟動時順手刪掉（刪不掉也沒關係）。
+function createLiveLock({ profileDirectory } = {}) {
+  if (profileDirectory) {
+    try { fs.unlinkSync(path.join(profileDirectory, RECORD_NAME)); }
+    catch (_) { /* 沒有檔案或刪不掉都不影響：這個檔案已經沒有人讀。 */ }
   }
-
-  let record;
-  try {
-    record = JSON.parse(raw);
-  } catch {
-    return { record: null, issue: 'invalid' };
-  }
-  if (Number.isInteger(record?.version) && record.version > RECORD_VERSION) {
-    return { record: null, issue: 'newer-version' };
-  }
-  if (record?.version !== RECORD_VERSION
-    || typeof record.manual !== 'boolean'
-    || typeof record.held !== 'boolean'
-    || (record.manual && !record.held)) {
-    return { record: null, issue: 'invalid' };
-  }
-  return { record, issue: null };
-}
-
-function createLiveLock({
-  profileDirectory,
-  previousSessionWasActive = false,
-  previousShutdownWasUnclean = false,
-  previousShutdownWasClean = false,
-  write = atomicWriteRaw,
-}) {
-  const file = path.join(profileDirectory, RECORD_NAME);
-  const saved = readRecord(file);
-  let manual = saved.record?.manual === true;
-  let recoveryPending = saved.record?.held === true || previousSessionWasActive === true;
-  let storageIssue = saved.issue;
-  // An unclean idle restart has unknown status until a trusted observer or the
-  // user confirms it. A previously observed live session still requires consent.
-  const cleanIdle = previousShutdownWasClean && !previousShutdownWasUnclean && !recoveryPending && !storageIssue;
-  let sessionActive = cleanIdle ? false : null;
-  let source = null;
-  const liveSources = new Set();
-  let revision = randomUUID();
-  let updateWork = new AbortController();
-  let lastRecord = saved.record ? JSON.stringify(saved.record) : null;
-
-  function canWriteAutomatically() {
-    return storageIssue === null || storageIssue === 'write-failed';
-  }
-
-  function invalidate() {
-    revision = randomUUID();
-    updateWork.abort();
-    updateWork = new AbortController();
-  }
-
-  function getStatus() {
-    return Object.freeze({
-      locked: sessionActive !== false || manual || recoveryPending || storageIssue !== null,
-      sessionActive, source, manual, recoveryPending, storageIssue, revision,
-    });
-  }
-
-  function persist(nextManual, nextRecovery) {
-    if (storageIssue === 'newer-version') return false;
-    const nextRecord = JSON.stringify({
-      version: RECORD_VERSION,
-      manual: nextManual,
-      held: nextManual || nextRecovery || sessionActive === true,
-    });
-    if (nextRecord === lastRecord && storageIssue === null) return true;
-    try {
-      write(file, nextRecord, { mode: 0o600 });
-      lastRecord = nextRecord;
-      storageIssue = null;
-      return true;
-    } catch {
-      storageIssue = 'write-failed';
-      recoveryPending = true;
-      invalidate();
-      return false;
-    }
-  }
-
-  function setSession(session) {
-    const active = typeof session?.active === 'boolean' ? session.active : null;
-    const nextSource = active !== null && SESSION_SOURCES.has(session.source) ? session.source : null;
-    if (active === sessionActive && nextSource === source) return getStatus();
-    if (active === null && sessionActive === true) recoveryPending = true;
-    sessionActive = active;
-    source = nextSource;
-    invalidate();
-    // Preserve bad/future records on read. Repair requires an explicit
-    // confirmation and a verified stopped session.
-    if (canWriteAutomatically() && (manual || recoveryPending || active === true || lastRecord !== null)) {
-      persist(manual, recoveryPending);
-    }
-    return getStatus();
-  }
-
-  function observeSession(session) {
-    if (session?.active === true) liveSources.add(SESSION_SOURCES.has(session.source) ? session.source : 'manual');
-    else liveSources.clear();
-    return setSession(session);
-  }
-
-  function reportOffline(observer) {
-    liveSources.delete(observer);
-    if (liveSources.size) return setSession({ active: true, source: [...liveSources].at(-1) });
-    return setSession({ active: false, source: observer });
-  }
-
-  function reportUnknown(observer) {
-    if (!liveSources.delete(observer)) return getStatus();
-    recoveryPending = true;
-    invalidate();
-    if (canWriteAutomatically()) persist(manual, recoveryPending);
-    if (liveSources.size) return setSession({ active: true, source: [...liveSources].at(-1) });
-    return setSession(null);
-  }
-
-  function engageManual() {
-    if (manual && storageIssue === null) return { ok: true, status: getStatus() };
-    manual = true;
-    invalidate();
-    const ok = canWriteAutomatically() && persist(true, recoveryPending);
-    return { ok, status: getStatus() };
-  }
-
-  function confirmUnlock(expectedRevision) {
-    if (expectedRevision !== revision || sessionActive === true) {
-      return { ok: false, status: getStatus() };
-    }
-    if (!getStatus().locked) return { ok: true, status: getStatus() };
-    if (!persist(false, false)) return { ok: false, status: getStatus() };
-    sessionActive = false;
-    source = 'manual';
-    manual = false;
-    recoveryPending = false;
-    invalidate();
-    return { ok: true, status: getStatus() };
-  }
-
-  function captureUpdatePermit() {
-    return getStatus().locked ? null : revision;
-  }
-
-  function isUpdatePermitCurrent(permit) {
-    return permit === revision && !getStatus().locked;
-  }
+  const revision = randomUUID();
+  const neverAborted = new AbortController().signal;
+  const status = Object.freeze({
+    locked: false, sessionActive: false, source: null, manual: false,
+    recoveryPending: false, storageIssue: null, revision,
+  });
+  const getStatus = () => status;
+  const unlocked = () => ({ ok: true, status });
 
   return {
-    getStatus, observeSession, reportOffline, reportUnknown, engageManual, confirmUnlock,
-    captureUpdatePermit, isUpdatePermitCurrent,
-    updateSignal: (permit) => isUpdatePermitCurrent(permit) ? updateWork.signal : AbortSignal.abort(),
+    getStatus,
+    observeSession: getStatus,
+    reportOffline: getStatus,
+    reportUnknown: getStatus,
+    engageManual: unlocked,
+    confirmUnlock: unlocked,
+    captureUpdatePermit: () => revision,
+    isUpdatePermitCurrent: (permit) => permit === revision,
+    updateSignal: (permit) => (permit === revision ? neverAborted : AbortSignal.abort()),
   };
 }
 

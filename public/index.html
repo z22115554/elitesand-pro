@@ -23,9 +23,7 @@
     <span class="desktop-windowbar-brand" data-i18n="app.brand">聲嶼 Elitesand Pro</span>
     <span class="desktop-windowbar-divider" aria-hidden="true"></span>
     <span class="desktop-windowbar-context">控制面板</span>
-    <button id="live-safety-control" class="btn btn-sm btn-ghost" type="button" hidden><span data-i18n="liveSafety.locked">直播安全鎖</span></button>
     <button id="renderer-recovery-confirm" class="btn btn-sm btn-ghost" type="button" hidden>伴奏已暫停，確認復原</button>
-    <button id="live-preflight-open" class="btn btn-sm btn-ghost" type="button" aria-haspopup="dialog" data-i18n="liveSafety.preflight" hidden>直播預檢</button>
     <div class="desktop-windowbar-controls" aria-label="視窗控制">
       <button id="electron-window-minimize" class="desktop-windowbar-control" type="button" aria-label="最小化" data-window-action="minimize">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5h10"/></svg>
@@ -4585,19 +4583,6 @@
       </div>
     </div>
   </div>
-
-  <dialog id="live-preflight" class="live-preflight" aria-labelledby="live-preflight-title">
-    <h2 id="live-preflight-title" data-i18n="liveSafety.preflight">直播預檢</h2>
-    <ol>
-      <li data-i18n="liveSafety.record"></li>
-      <li data-i18n="liveSafety.review"></li>
-      <li data-i18n="liveSafety.armAfterReview"></li>
-    </ol>
-    <p class="live-preflight-emergency" data-i18n="liveSafety.emergencyMute"></p>
-    <form method="dialog" class="audio-setup-actions">
-      <button class="btn btn-primary" data-i18n="common.close" autofocus>關閉</button>
-    </form>
-  </dialog>
 
   <dialog id="audio-setup-modal" class="audio-setup" aria-modal="true" aria-labelledby="audio-setup-title" aria-describedby="audio-setup-description">
     <h2 id="audio-setup-title" data-i18n="audioSetup.title">準備音訊處理元件</h2>

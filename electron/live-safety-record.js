@@ -1,33 +1,13 @@
 'use strict';
 
-// Tolerant, read-only view of the live-safety record that the server's
-// live-safety lock persists (data/live-safety-lock.json, written by
-// server/services/live-safety-lock.js once that module is merged):
-//   { "version": 1, "manual": <bool>, "held": <bool> }
-// "held" stays true while a live session was observed, while the user's
-// manual lock is on, and while recovery after an unexpected exit is pending.
-//
-// AI maintenance runs before the server starts, so it reads the file
-// directly. It never refuses because of it: the record only decides whether
-// the confirmation shows the stronger "you may still be live" wording.
-// Missing, unreadable, corrupt or newer-version records give the normal
-// wording, exactly like a branch where the lock module does not exist yet.
-const fs = require('node:fs');
-const path = require('node:path');
-
+// 直播安全鎖已停用（見 server/services/live-safety-lock.js 的說明）。
+// 以前 AI 元件的啟動維護會讀鎖定紀錄，決定確認視窗要不要用「你可能還在直播」
+// 的加強語氣。鎖停用後不再有這份紀錄，所以一律回一般語氣；就算磁碟上還留著
+// 舊版寫的檔案也不讀，免得舊紀錄讓加強語氣永遠留著。
 const RECORD_NAME = 'live-safety-lock.json';
-const RECORD_VERSION = 1;
 
-function readLiveSafetyHint(dataDir, { readFileSync = fs.readFileSync } = {}) {
-  let raw;
-  try { raw = readFileSync(path.join(dataDir, RECORD_NAME), 'utf8'); }
-  catch (error) { return { level: 'normal', record: error?.code === 'ENOENT' ? 'none' : 'unreadable' }; }
-  let record;
-  try { record = JSON.parse(raw); } catch (_) { return { level: 'normal', record: 'unreadable' }; }
-  if (!record || record.version !== RECORD_VERSION || typeof record.manual !== 'boolean' || typeof record.held !== 'boolean') {
-    return { level: 'normal', record: 'unreadable' };
-  }
-  return record.held || record.manual ? { level: 'live', record: 'locked' } : { level: 'normal', record: 'unlocked' };
+function readLiveSafetyHint() {
+  return { level: 'normal', record: 'none' };
 }
 
 module.exports = { readLiveSafetyHint, RECORD_NAME };
