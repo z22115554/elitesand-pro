@@ -53,7 +53,7 @@
               <button type="button" role="tab" data-group="sub" data-i18n="alertShow.tabSub">訂閱</button>
               <button type="button" role="tab" data-group="gift" data-i18n="alertShow.tabGift">贈送訂閱</button>
               <button type="button" role="tab" data-group="raid" data-i18n="alertShow.tabRaid">揪團</button>
-              <button type="button" role="tab" data-group="donation" data-new-feature="donation-show-tab"><span data-i18n="donation.tab">斗內</span></button>
+              <button type="button" role="tab" data-group="donation" data-new-feature="donation-show-tab" data-held-feature="donation-show"><span data-i18n="donation.tab">斗內</span></button>
               <button type="button" role="tab" data-group="character" data-i18n="alertShow.tabCharacter">角色</button>
               <button type="button" role="tab" data-group="timing" data-i18n="alertShow.tabTiming">時機與測試</button>
             </div>
@@ -2323,7 +2323,7 @@
               </div>
               <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
               <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
-              <div class="switch-row" data-new-feature="donation-show"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
+              <div class="switch-row" data-new-feature="donation-show" data-held-feature="donation-show"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
               <div id="alert-show-waiting" class="alert-show-waiting" role="status" aria-live="polite" hidden>
                 <span id="alert-show-waiting-text" class="alert-show-waiting-text"></span>
                 <button id="alert-show-release" class="btn btn-sm" type="button" data-i18n="alertShow.releaseNow">現在演</button>

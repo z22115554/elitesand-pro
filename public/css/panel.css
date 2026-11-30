@@ -2669,3 +2669,7 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 #ai-storage-card .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 /* 第一次下載 AI 元件的視窗裡「變更位置」：一顆小按鈕＋一行說明，跟下載位置那行對齊。 */
 .ai-storage-first-location { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+
+/* 暫緩上線的功能入口（程式保留、使用者看不到）。用 !important 是因為入口元素自己宣告了 display，
+   單靠 hidden 屬性會被蓋掉。做好時拿掉 index.html 上的 data-held-feature 即可。 */
+[data-held-feature] { display: none !important; }
