@@ -1439,11 +1439,22 @@
                 <p class="field-hint" data-i18n="jizura.flairHint">華麗以上會跟著歌曲的節拍與音量動（第一次播一首歌時分析約一兩秒，之後直接用）；兩側模式仍然不蓋中間。全開較吃效能（本機實測每幀約內斂的 2.4 倍，華麗約 1.6 倍），開台前請先用預覽確認。不閃白、不做每秒超過 3 次的大面積明滅。</p>
                 <p class="field-hint" id="jizura-flair-forced-note" data-i18n="jizura.flairForcedNote" hidden>這一級已自動包含擴充、大面積與聲嶼原創部件（全開再加高耗能部件），這幾個開關先收起來；想個別調整請先把華麗度選「內斂」。</p>
               </div>
+              <!-- 文字PV「換一組演出」：只換目前這首歌的規劃 seed，伺服器每首記一個變化號（jizura-variation.js） -->
+              <div class="field" id="jizura-variation-field" hidden>
+                <label data-i18n="jizura.variationLabel">演出組合</label>
+                <div class="switch-row jizura-variation-row">
+                  <div><div class="label" id="jizura-variation-current" role="status" aria-live="polite">這首歌：原本那一組</div><div class="sub" data-i18n="jizura.variationHint">同一首歌每次播都是同一組版面、動作與配色。換一組只套用在目前這首歌，會記住；下次播這首還是這一組，其他歌不受影響。</div></div>
+                  <div class="jizura-variation-actions">
+                    <button id="jizura-variation-next" class="btn btn-sm" type="button" data-i18n="jizura.variationNext" data-i18n-title="jizura.variationNextTitle" title="替目前這首歌換一組版面、動作與配色（OBS 畫面會立刻換）">換一組演出</button>
+                    <button id="jizura-variation-reset" class="btn btn-sm btn-ghost" type="button" data-i18n="jizura.variationReset" hidden>還原成原本那一組</button>
+                  </div>
+                </div>
+              </div>
               <!-- 文字PV 閃爍類效果（預設關）：只因閃爍量測超標被排除的部件，lyric-template-jizura.js 的 FLASH_TABLE -->
               <div class="field" id="jizura-flashy-field" hidden>
                 <label data-i18n="jizura.flashySection" data-new-feature="jizura-flashy" data-new-placement="after">閃爍類效果</label>
                 <div class="switch-row">
-                  <div><div class="label" data-i18n="jizura.flashyLabel">允許閃爍類效果</div><div class="sub" data-i18n="jizura.flashyHint">放回因為「快速明滅」而被排除的部件：閃光、反轉、頻閃類特效，會閃的轉場，燈光明滅的版面。照樣受華麗度與恐怖風的條件限制，兩側模式仍然不蓋中間。</div></div>
+                  <div><div class="label" data-i18n="jizura.flashyLabel">允許閃爍類效果</div><div class="sub" data-i18n="jizura.flashyHint">放回因為「快速明滅」而被排除的部件：閃光、反轉、頻閃類特效，會閃的轉場，燈光明滅的版面，以及會明滅的進場、停留與退場動作。照樣受華麗度與恐怖風的條件限制，兩側模式仍然不蓋中間。</div></div>
                   <label class="switch"><input id="ls-jizura-flashy" data-ls-control="jizuraFlashy" type="checkbox"><span class="track"></span></label>
                 </div>
                 <p class="jizura-flashy-warning" role="note" data-i18n="jizura.flashyWarning">已開啟閃爍類效果：畫面會出現快速明滅（實測最多每秒約 3 次），可能讓光敏感的觀眾不適。建議開台時先提醒觀眾。</p>
@@ -1462,16 +1473,16 @@
                   <button class="style-thumb active" data-jizura-parts="base" type="button" data-i18n-title="jizura.partsBaseTitle" title="標準：只用原本稽核過的版面與動作，跟升級前一樣"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">標</span></span><span class="style-thumb-label" data-i18n="jizura.partsBase">標準</span></button>
                   <button class="style-thumb" data-jizura-parts="extended" type="button" data-i18n-title="jizura.partsExtendedTitle" title="擴充：另外加入 JIZURA 新版（追加分2 等）稽核過的版面、動作與裝飾，變化更多"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">擴</span></span><span class="style-thumb-label" data-i18n="jizura.partsExtended">擴充</span></button>
                 </div>
-                <p class="field-hint" data-i18n="jizura.partsHint">擴充只會用通過覆蓋率與效能稽核的新部件，不含恐怖風與全畫面特效；直播前建議先預覽一次。</p>
+                <p class="field-hint" data-i18n="jizura.partsHint">擴充另外加入幾百個上游的版面、動作與裝飾（都通過覆蓋率與效能稽核，兩側模式也不蓋中間），不含恐怖風與全畫面特效；直播前建議先預覽一次。</p>
               </div>
               <div class="field" id="jizura-optin-field" hidden>
                 <label data-i18n="jizura.optinLabel" data-new-feature="jizura-optin" data-new-placement="after">自選部件</label>
                 <div class="switch-row">
-                  <div><div class="label" data-i18n="jizura.heavyLabel">高耗能部件</div><div class="sub" data-i18n="jizura.heavyHint">效能稽核超標的版面與動作。畫面更豐富，但可能掉幀；請先用預覽確認你的電腦跑得動。</div></div>
+                  <div><div class="label" data-i18n="jizura.heavyLabel">高耗能部件</div><div class="sub" data-i18n="jizura.heavyHint">效能稽核超標的版面、動作、鏡頭與全開的畫面特效，數量很多。畫面更豐富，但可能掉幀；請先用預覽確認你的電腦跑得動（全開會自動打開）。</div></div>
                   <label class="switch"><input id="ls-jizura-heavy" data-ls-control="jizuraHeavy" type="checkbox"><span class="track"></span></label>
                 </div>
                 <div class="switch-row">
-                  <div><div class="label" data-i18n="jizura.largeLabel">大面積部件</div><div class="sub" data-i18n="jizura.largeHint">會佔用較大畫面範圍的版面與裝飾，可能遮到角色或其他畫面元素。</div></div>
+                  <div><div class="label" data-i18n="jizura.largeLabel">大面積部件</div><div class="sub" data-i18n="jizura.largeHint">會佔用較大畫面範圍的版面與裝飾（雜誌、報紙、看板這類大板也在內），可能遮到角色或其他畫面元素。置中的華麗以上會自動使用；華麗時大板不會連著兩句、而且多半留給副歌。</div></div>
                   <label class="switch"><input id="ls-jizura-large" data-ls-control="jizuraLarge" type="checkbox"><span class="track"></span></label>
                 </div>
                 <div class="switch-row">
@@ -1486,7 +1497,7 @@
                     <button class="style-thumb active" data-jizura-horror-level="accent" type="button" data-i18n-title="jizura.horrorLevelAccentTitle" title="點綴：恐怖部件摻在一般部件裡，偶爾出現"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">點</span></span><span class="style-thumb-label" data-i18n="jizura.horrorLevelAccent">點綴</span></button>
                     <button class="style-thumb" data-jizura-horror-level="dense" type="button" data-i18n-title="jizura.horrorLevelDenseTitle" title="濃厚：大部分歌詞改用恐怖版面與動作，書體與配色換成恐怖風"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">濃</span></span><span class="style-thumb-label" data-i18n="jizura.horrorLevelDense">濃厚</span></button>
                   </div>
-                  <p class="field-hint" data-i18n="jizura.horrorLevelHint">濃厚會自動加入需要「大面積」的恐怖版面（暗幕、門縫、手電筒光圈等），置中／偏左／偏右時可能蓋住大半個畫面；兩側模式仍不蓋中央。需要「高耗能」的恐怖部件不會自動加入，再開高耗能最多會多出 14 個恐怖部件（兩側 14 個、其他版位 13 個）。</p>
+                  <p class="field-hint" data-i18n="jizura.horrorLevelHint">濃厚會自動加入需要「大面積」的恐怖版面（暗幕、門縫、手電筒光圈等），置中／偏左／偏右時可能蓋住大半個畫面；兩側模式仍不蓋中央。需要「高耗能」的恐怖部件不會自動加入，再開高耗能最多會多出 14 個恐怖部件（兩側 14 個、其他版位 14 個）。</p>
                   <div class="switch-row jizura-horror-palette-row">
                     <div><div class="label" data-i18n="jizura.horrorPaletteLabel">使用恐怖配色</div><div class="sub" data-i18n="jizura.horrorPaletteHint">濃厚模式用恐怖風的字色與強調色（會自動調亮，暗處也看得清楚）；關掉就照你設定的文字色與強調色。</div></div>
                     <label class="switch"><input id="ls-jizura-horror-palette" data-ls-control="jizuraHorrorPalette" type="checkbox" checked><span class="track"></span></label>
@@ -1522,7 +1533,13 @@
                   <p class="jizura-backlayer-order" data-i18n="jizura.backLayerOrder">在 OBS 的來源清單裡，把「歌詞後景」放在角色來源的下面、歌詞來源放在角色上面（清單越上面的越在前面）。到「系統」頁的「拖到 OBS 直接建立來源」把「歌詞後景」方塊拖進 OBS。</p>
                   <label for="ls-jizura-back-opacity"><span data-i18n="jizura.backOpacityLabel">後景濃淡</span> <span id="ls-jizura-back-opacity-val" class="val">100%</span></label>
                   <input id="ls-jizura-back-opacity" data-ls-control="jizuraBackOpacity" type="range" min="20" max="100" step="5" value="100">
-                  <p class="field-hint" data-i18n="jizura.backOpacityHint">後景整層的濃淡。直播背景比較亮或比較花時調淡一點，讓背景圖形不搶畫面。</p>
+                  <p class="field-hint" data-i18n="jizura.backOpacityHint">後景的背景圖形與裝飾的濃淡（背後大字照它自己的濃淡）。直播背景比較亮或比較花時調淡一點，讓背景圖形不搶畫面。</p>
+                  <label data-i18n="jizura.bgSwitchLabel">換景</label>
+                  <div class="style-thumb-row" id="jizura-bgswitch-buttons">
+                    <button class="style-thumb active" data-jizura-bg-switch="section" type="button" data-i18n-title="jizura.bgSwitchSectionTitle" title="跟著段落：段落交界（或每 6 句）換一次背景圖形，段落之間淡入淡出"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">段</span></span><span class="style-thumb-label" data-i18n="jizura.bgSwitchSection">跟著段落</span></button>
+                    <button class="style-thumb" data-jizura-bg-switch="line" type="button" data-i18n-title="jizura.bgSwitchLineTitle" title="每一句：每句換一個背景圖形，短暫交叉淡化；很短的句子沿用上一句的背景，最近用過的幾個不會馬上再出現"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">句</span></span><span class="style-thumb-label" data-i18n="jizura.bgSwitchLine">每一句</span></button>
+                  </div>
+                  <p class="field-hint" data-i18n="jizura.bgSwitchHint">背景圖形多久換一次。每一句換得比較熱鬧；很短的句子（不到約 1.2 秒）沿用上一句的背景，不會一直閃換。</p>
                 </div>
               </div>
               <div class="field" id="columnflow-max-lines-field" hidden>
@@ -4601,6 +4618,7 @@
   <script src="/js/shared-utils.js"></script>
   <script src="/js/i18n-auto.js"></script>
   <script src="/js/i18n.js"></script>
+  <script src="/js/jizura-part-tables.js"></script>
   <script src="/vendor/Tone.js"></script>
   <script src="/js/theme.js"></script>
   <script src="/js/access-auth.js"></script>
@@ -4653,6 +4671,7 @@
   <script src="/js/missing-audio-recovery.js"></script>
   <script src="/js/hotkeys.js"></script>
   <script src="/js/quick-templates.js"></script>
+  <script src="/js/jizura-variation.js"></script>
   <script src="/js/app-hotkeys.js"></script>
   <script src="/js/app-spout-output.js"></script>
   <script src="/js/font-assets.js"></script>

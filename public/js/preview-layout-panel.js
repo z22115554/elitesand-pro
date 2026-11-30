@@ -88,6 +88,7 @@
       labels: {
         hint: t('previewLayout.dragHint', '按住拖動'),
         approx: t('previewLayout.approxHint', '按住拖動（範圍為概略）'),
+        zone: t('previewLayout.avatarZone', '角色區域'),
       },
     });
   }
@@ -135,6 +136,13 @@
   }
 
   function current() { return bridge.get(); }
+  // 角色區域（文字PV）：復原紀錄的 scope 是「模板＋#zone」，跟歌詞位移的紀錄分得開
+  const zoneBridge = window.LyricZoneBridge || null;
+  const ZONE_SUFFIX = '#zone';
+  let zdrag = null;
+  let zholdValue = null;
+  let zholdUntil = 0;
+  const zoneOf = (z) => ({ x: z.x, y: z.y, w: z.w, h: z.h });
 
   // 拖完後有新的調整時，就不能再把伺服器回彈改回放開的位置，否則新調整會被蓋掉。
   function releaseHold() { holdValue = null; holdUntil = 0; }
@@ -200,6 +208,51 @@
     else if (msg.phase === 'end') finishDrag({ x: msg.x, y: msg.y });
   }
 
+  // ─── 角色區域的拖動（iframe 回報，千分比） ───
+  function onZoneMessage(msg) {
+    if (!zoneBridge || !['x', 'y', 'w', 'h'].every((k) => Number.isFinite(msg[k]))) return;
+    const z = zoneOf(msg);
+    if (msg.phase === 'start' || !zdrag) {
+      if (!zdrag) {
+        zdrag = { before: zoneOf(zoneBridge.get()), template: zoneBridge.get().template, latest: null, lastSentAt: 0, timer: 0 };
+        zholdValue = null;
+        zoneBridge.setHold(() => (zdrag && zdrag.latest ? zdrag.latest : (zholdValue && performance.now() < zholdUntil ? zholdValue : null)));
+      }
+      if (msg.phase === 'start') return;
+    }
+    zdrag.latest = { ...z, template: zdrag.template };
+    if (msg.phase === 'move') {
+      zoneBridge.set(z, { preview: false, persist: false });
+      const now = performance.now();
+      if (now - zdrag.lastSentAt >= SEND_EVERY_MS) { zdrag.lastSentAt = now; zoneBridge.set(z, { preview: false, persist: true }); }
+      else if (!zdrag.timer) zdrag.timer = setTimeout(() => { if (zdrag && zdrag.latest) { zdrag.timer = 0; zdrag.lastSentAt = performance.now(); zoneBridge.set(zdrag.latest, { preview: false, persist: true }); } }, SEND_EVERY_MS);
+    } else if (msg.phase === 'end') {
+      const d = zdrag;
+      if (d.timer) clearTimeout(d.timer);
+      zdrag = null;
+      zholdValue = { ...z, template: d.template };
+      zholdUntil = performance.now() + ECHO_HOLD_MS;
+      zoneBridge.set(z, { preview: true, persist: true });
+      history.push({ before: d.before, after: z, scope: d.template + ZONE_SUFFIX });
+      render();
+    }
+  }
+  function nudgeZone(key, shift, alt) {
+    if (!zoneBridge) return false;
+    const before = zoneOf(zoneBridge.get());
+    const W = L.OUTPUT_W, H = L.OUTPUT_H;
+    const px = { x: before.x * W / 1000, y: before.y * H / 1000, w: before.w * W / 1000, h: before.h * H / 1000 };
+    const r = L.nudgeRect(px, key, shift, alt, { w: W * 0.05, h: H * 0.05 });
+    if (!r) return false;
+    const w = Math.max(50, Math.min(1000, Math.round(r.w * 1000 / W))), h = Math.max(50, Math.min(1000, Math.round(r.h * 1000 / H)));
+    const next = { x: Math.max(0, Math.min(1000 - w, Math.round(r.x * 1000 / W))), y: Math.max(0, Math.min(1000 - h, Math.round(r.y * 1000 / H))), w, h };
+    zholdValue = null;
+    zoneBridge.set(next, { preview: true, persist: true });
+    history.push({ before, after: next, scope: zoneBridge.get().template + ZONE_SUFFIX }, { mergeKey: 'zone-nudge', mergeWindowMs: NUDGE_MERGE_MS });
+    render();
+    return true;
+  }
+
   // ─── 方向鍵、復原、重做、重設 ───
   function nudgeBy(key, shift) {
     const before = current();
@@ -214,8 +267,11 @@
     if (drag) return;
     const result = action === 'redo' ? history.redo() : history.undo();
     if (!result) return;
-    if (result.scope !== current().template) { history.clear(); render(); return; }
-    apply(result.value);
+    const isZone = String(result.scope).endsWith(ZONE_SUFFIX);
+    const scopeTpl = isZone ? String(result.scope).slice(0, -ZONE_SUFFIX.length) : result.scope;
+    if (scopeTpl !== current().template) { history.clear(); render(); return; }
+    if (isZone) { if (zoneBridge) { zholdValue = null; zoneBridge.set(result.value, { preview: true, persist: true }); } }
+    else apply(result.value);
     render();
   }
 
@@ -241,6 +297,8 @@
     const data = event.data;
     if (!data || typeof data.type !== 'string' || !data.type.startsWith('lyric-layout:')) return;
     if (data.type === 'lyric-layout:drag') onDragMessage(data);
+    else if (data.type === 'lyric-layout:zone') onZoneMessage(data);
+    else if (data.type === 'lyric-layout:nudge' && data.target === 'zone') nudgeZone(data.key, !!data.shift, !!data.alt);
     else if (data.type === 'lyric-layout:nudge') nudgeBy(data.key, !!data.shift);
     else if (data.type === 'lyric-layout:history') step(data.action === 'redo' ? 'redo' : 'undo');
     else if (data.type === 'lyric-layout:ready') { if (data.sample) sampleUsed = true; }

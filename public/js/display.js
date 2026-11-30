@@ -29,10 +29,13 @@
 
   // 前景／後景的共用狀態（文字PV 轉接層讀 window.ElitesandDisplayLayer）：
   //   role       這一頁是 front 還是 back
-  //   backReady  前景頁用：有沒有後景頁正在畫（正式來源看伺服器的 back-layer:status，面板預覽看父視窗）
+  //   backReady  前景頁用：有沒有後景頁正在畫、而且看得見（正式來源看伺服器的 back-layer:status，面板預覽看父視窗）
   //   reportReady(bool)  後景頁用：文字PV 掛好／卸下時回報
+  // 「後景在畫」＝掛好了 且 這個 OBS 來源看得見（見 backVisibility）：後景來源放在沒切到的場景裡時不算，
+  // 前景頁就不會把後景裝飾交出去（交出去也沒人畫，觀眾看到的是少了一塊）。
   function createDisplayLayer(role) {
     const subs = new Set();
+    let lastSent = null;
     const state = {
       role,
       backReady: false,
@@ -46,10 +49,17 @@
       reportReady(ready) {
         if (role !== 'back') return;
         state.selfReady = !!ready;
+        state.sendReady(true);
+      },
+      // 實際送出的值＝掛好了 且 看得見；跟上次送的一樣就不送（force：重新連線時重報）
+      sendReady(force) {
+        const value = !!state.selfReady && backVisibility.visible();
+        if (!force && value === lastSent) return;
+        lastSent = value;
         if (isPreviewClient) {
-          if (window.parent !== window) window.parent.postMessage({ type: 'lyrics-preview:back-ready', ready: !!ready }, window.location.origin);
+          if (window.parent !== window) window.parent.postMessage({ type: 'lyrics-preview:back-ready', ready: value }, window.location.origin);
         } else if (SocketClient.connected()) {
-          SocketClient.send('back-layer:ready', { ready: !!ready });
+          SocketClient.send('back-layer:ready', { ready: value });
         }
       },
       selfReady: false,
@@ -57,6 +67,37 @@
     window.ElitesandDisplayLayer = state;
     return state;
   }
+
+  // 後景來源看不看得見。OBS 瀏覽器來源（obs-browser）會在來源顯示／隱藏時送 obsSourceVisibleChanged（detail.visible），
+  // 在節目畫面上線／下線時送 obsSourceActiveChanged（detail.active）；舊版只有 window.obsstudio.onVisibilityChange／onActiveChange。
+  // 這些事件只在「變化」時送，頁面載入時已經在顯示的來源不會收到——初始值改看 document.visibilityState
+  // （obs-browser 建立瀏覽器時對沒顯示的來源呼叫 WasHidden(true)）。不在 OBS 裡（沒有 window.obsstudio）或查不到時，
+  // 一律當作看得見，行為跟以前一樣。看得見＝顯示中 且 不是「已知下線」。這幾個訊號在真的 OBS 裡的時序要實機確認。
+  const backVisibility = (function () {
+    const s = { shown: null, active: null };
+    const docHidden = () => typeof document.visibilityState === 'string' && document.visibilityState === 'hidden';
+    const changed = () => { if (layerState && layerState.role === 'back') layerState.sendReady(false); };
+    function install() {
+      if (!window.obsstudio) return;
+      window.addEventListener('obsSourceVisibleChanged', (e) => { s.shown = !!(e && e.detail && e.detail.visible); changed(); });
+      window.addEventListener('obsSourceActiveChanged', (e) => { s.active = !!(e && e.detail && e.detail.active); changed(); });
+      // 舊版 obs-browser：只有回呼（新版兩種都會呼叫，結果一樣）
+      const prevVis = window.obsstudio.onVisibilityChange;
+      window.obsstudio.onVisibilityChange = function (v) { s.shown = !!v; changed(); if (typeof prevVis === 'function') prevVis.apply(this, arguments); };
+      const prevAct = window.obsstudio.onActiveChange;
+      window.obsstudio.onActiveChange = function (v) { s.active = !!v; changed(); if (typeof prevAct === 'function') prevAct.apply(this, arguments); };
+    }
+    if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', changed);
+    return {
+      install,
+      visible() {
+        if (!window.obsstudio) return true;
+        const shown = s.shown != null ? s.shown : !docHidden();
+        return shown && s.active !== false;
+      },
+      state: () => ({ obs: !!window.obsstudio, shown: s.shown, active: s.active, docHidden: docHidden() }),
+    };
+  }());
 
   if (isBackLayer) {
     document.body.classList.add('display-layer-back');
@@ -66,9 +107,12 @@
     KaraokeEngine.setTemplate = (id) => setTemplate(id === 'jizura' ? 'jizura' : '__back-blank');
     // 重新連上伺服器（伺服器重啟、OBS 來源重整）時重報一次
     SocketClient.on('connection-change', (connected) => {
-      if (connected && !isPreviewClient && layerState.selfReady) SocketClient.send('back-layer:ready', { ready: true });
+      if (connected && !isPreviewClient && layerState.selfReady) layerState.sendReady(true);
     });
-  } else if (!isPreviewClient) {
+    backVisibility.install();
+  } else if (!isPreviewClient && !isSpoutOutput) {
+    // Spout 輸出是另一路獨立的畫面（沒有後景層疊在它下面）：不管 OBS 裡有沒有後景來源都畫完整的單層，
+    // 不可以因為 OBS 的後景來源在畫就把後景裝飾交出去
     SocketClient.on('back-layer:status', (status) => layerState.setBackReady(!!(status && status.ready > 0)));
   } else {
     // 面板預覽：後景預覽 iframe 疊在這個 iframe 下面時，父視窗轉告它畫好了沒有
@@ -455,6 +499,15 @@
 
   // ─── Socket 事件處理 ───
 
+  // 文字PV「換一組演出」：面板換了這首的變化號，換一份新的 track meta，模板下一幀就重新規劃（不重載頁面）
+  SocketClient.on('track-jizura-salt:update', (data) => {
+    if (!data || !currentTrackData || String(data.trackId) !== String(currentTrackData.id)) return;
+    const salt = Number.isInteger(data.salt) && data.salt > 0 ? data.salt : 0;
+    if ((currentTrackData.jizuraSalt || 0) === salt) return;
+    currentTrackData = Object.assign({}, currentTrackData, { jizuraSalt: salt });
+    syncTrackMetaDataset(currentTrackData);
+  });
+
   // 播放歌曲
   SocketClient.on('play:track', (track) => {
     console.log('[Display] 收到播放指令:', track.title);
@@ -696,6 +749,8 @@
         title,
         artist,
         sections: Array.isArray(track.sections) ? track.sections : null,
+        // 文字PV「換一組演出」的變化號（前景頁與後景頁都從同一首的這個欄位拿，規劃才會一致）
+        jizuraSalt: Number.isInteger(track.jizuraSalt) && track.jizuraSalt > 0 ? track.jizuraSalt : 0,
       } : null);
     }
   }
@@ -893,6 +948,10 @@
               }
             },
             applySettings: applyLyricSettings,
+            // 文字PV 的角色區域（千分比）：只換這四個值，其他設定沿用最新一份
+            applyZone: (z) => {
+              if (lastLyricSettings) applyLyricSettings({ ...lastLyricSettings, jizuraAvatarX: z.x, jizuraAvatarY: z.y, jizuraAvatarW: z.w, jizuraAvatarH: z.h });
+            },
             hasCanvasLyrics: () => Boolean(document.querySelector('#particle-root, #spellbook-root, #jizura-root')),
             isPlaying: () => isControllerPlaying && !previewSampleActive,
             showSample: renderPreviewSample,

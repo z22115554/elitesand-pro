@@ -925,7 +925,7 @@ J.drawItem = (env, it) => {
       ctx.save(); ctx.translate(gx, gy); if (crot) ctx.rotate(crot * J.DEG); if (csx * fk !== 1 || csy * fk !== 1) ctx.scale(csx * fk, csy * fk);   // Elitesand Pro: fk
       const T = ctx.getTransform(); ctx.restore();
       env.glyphLog.push({ ch, m: [T.a, T.b, T.c, T.d, T.e, T.f], font: ctx.font, px: fq, color: typeof gcol === 'string' ? gcol : (it.color || '#fff'), a: a * (fill ? fillA : 1),
-        stroke: it.stroke > 0 ? it.stroke : 0, strokeColor: typeof sCol === 'string' ? sCol : null, fill: fill && !(c && c.outline) });
+        stroke: it.stroke > 0 ? it.stroke : 0, strokeColor: typeof sCol === 'string' ? sCol : null, fill: fill && !(c && c.outline), cut: env.cut || null });   // Elitesand Pro: cut
     }
     if (env.hideText) continue;
     // ---- piece mode ----
@@ -4196,7 +4196,7 @@ class Renderer {
       const env = this.makeEnv(X, plan, cut, csc, {
         pass: P.pass, passColor: P.pass === 'A' ? csc.ghostA : P.pass === 'B' ? csc.ghostB : null,
         t: tp, lt, ltb: lt + P.lag, step: Math.floor(tp / clock + 1e-6), scale, allowFilter, energy, beat: beatInfo, layer, zone: Z,
-        hideText: morphOn, glyphLog: P.pass === 'main' ? opt.glyphLog || null : null,
+        hideText: morphOn || !!opt.hideText, glyphLog: P.pass === 'main' ? opt.glyphLog || null : null,   // Elitesand Pro: opt.hideText
       });
       X.save();
       // 中央を空ける: the cut (text, decorations, its camera) is drawn in its band and clipped to it
@@ -4404,6 +4404,7 @@ class Renderer {
   drawCut(env) {
     const cut = env.cut, L = J.LAYOUTS[cut.layout] || J.LAYOUTS.center;
     const decor = cut.decor || [];
+    if (env.layer === 'glyphs') { try { return L.render(env); } catch (e) { return null; } }   // Elitesand Pro: layout only (glyph positions for the back page)
     if (env.layer !== 'front') for (const d of decor) { const D = J.DECOR[d.id]; if (D && D.layer === 'back') try { D.draw(env, null, d); } catch (e) { console.warn(e); } }
     if (env.layer === 'back') return null;                // 後景だけ: the lyrics and the front decorations go to the other layer
     let bb = null;

@@ -352,6 +352,25 @@ const PATCHES = [
       + '      else if (it.strokeDash) ctx.setLineDash(fk === 1 ? it.strokeDash : it.strokeDash.map(v => v / fk));',
   },
 
+  // 後景字（depth 部件）：後景頁要知道「這一刻每個歌詞字在哪裡」但不畫出來（跟モーフ同一套 glyphLog／hideText）。
+  // 字的記錄多帶它屬於哪個 cut（兩側模式的左右兩半各自對逐字時間）；layer:'glyphs' 只排版面、不畫裝飾。
+  {
+    file: '03_text.js',
+    find: "        stroke: it.stroke > 0 ? it.stroke : 0, strokeColor: typeof sCol === 'string' ? sCol : null, fill: fill && !(c && c.outline) });",
+    replace: "        stroke: it.stroke > 0 ? it.stroke : 0, strokeColor: typeof sCol === 'string' ? sCol : null, fill: fill && !(c && c.outline), cut: env.cut || null });   // Elitesand Pro: cut",
+  },
+  {
+    file: '09_render.js',
+    find: "        hideText: morphOn, glyphLog: P.pass === 'main' ? opt.glyphLog || null : null,",
+    replace: "        hideText: morphOn || !!opt.hideText, glyphLog: P.pass === 'main' ? opt.glyphLog || null : null,   // Elitesand Pro: opt.hideText",
+  },
+  {
+    file: '09_render.js',
+    find: "    if (env.layer !== 'front') for (const d of decor) {",
+    replace: "    if (env.layer === 'glyphs') { try { return L.render(env); } catch (e) { return null; } }   // Elitesand Pro: layout only (glyph positions for the back page)\n"
+      + "    if (env.layer !== 'front') for (const d of decor) {",
+  },
+
   // 09_render：透明模式下 chroma／shake 在 frame() 裡畫，這裡的後製不用處理它們——
   // 否則透明模式的 alpha 保護會為一個什麼都不畫的效果複製、重新遮罩整張畫布（3 次全畫面合成）
   {

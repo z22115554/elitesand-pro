@@ -87,7 +87,12 @@
     jizuraHorrorPalette: true,    // 文字PV 濃厚模式：用恐怖 style 的字色與強調色（關掉＝照面板的文字色／強調色）
     jizuraInterlude: 'auto',      // 文字PV 間奏畫面：'auto' 倒數與圓環（引擎隨機）| 'rings' 只有圓環 | 'off' 不顯示 | 'beats' 數拍格（下緣／兩側帶，不在中央）
     jizuraBackLayer: false,       // 文字PV 後景層：另一個 OBS 來源（/display?layer=back）放在角色下面，畫背景圖形與後景裝飾；關＝單層，跟以前一樣
-    jizuraBackOpacity: 100,       // 文字PV 後景濃淡：後景整層的不透明度（%，20–100）
+    jizuraBgSwitch: 'section',    // 文字PV 後景換景：'section' 跟著段落（段落交界或每 6 句）| 'line' 每一句
+    jizuraBackOpacity: 100,       // 文字PV 後景濃淡：後景背景圖形與後景裝飾的不透明度（%，20–100；後景字由部件自己決定）
+    jizuraAvatarX: 330,           // 文字PV 角色區域（主播角色站的位置，千分比 0–1000；預設置中、寬 34%、高 80%、貼齊下緣）
+    jizuraAvatarY: 200,
+    jizuraAvatarW: 340,
+    jizuraAvatarH: 800,
     jizuraOriginal: false,        // 文字PV 聲嶼原創部件（逐字時間、直播側欄構圖、華語母題等；預設關，關著時輸出跟以前相同）
     jizuraFlashy: false,          // 文字PV 閃爍類效果：只因閃爍量測超標被排除的部件（lyric-template-jizura.js 的 FLASH_TABLE）；關＝一律不出現
     jizuraFlair: 'auto',          // 文字PV 華麗度：'auto' 依版位（置中＝華麗；兩側／偏左／偏右＝內斂）| 'restrained' 內斂 | 'ornate' 華麗 | 'full' 全開
@@ -121,7 +126,7 @@
     lightboard: { template: 'lightboard', paddingX: 0, maxWidth: 94, fontSize: 44, fontWeight: 400, color: 'rgba(255,176,60,0.5)', activeColor: '#ffce8a', shadow: 'none', verticalPosition: 'center', lyricPosition: 'center', lightboardFont: 'cubic11', lightboardPan: true, lightboardIdleMarquee: true, lightboardIdleGapMs: 2500, lightboardSlideIn: false },
     typewriter: { template: 'typewriter', fontWeight: 700, fontSize: 36, color: '#f4f7fa', activeColor: '#a9cfe5', shadow: 'none', verticalPosition: 'center', lyricPosition: 'split', paddingX: 96, twBubbleRight: '#0b93f6', twBubbleLeft: '#3b3b3d', twStickerEnabled: true, twStickerGapMs: 6000 },
     // 文字 PV 目前由引擎選字體與字級。
-    jizura: { template: 'jizura', verticalPosition: 'center', paddingX: 0, paddingY: 0, maxWidth: 100, color: '#ffffff', activeColor: '#ffd166', animationIntensity: 'normal', jizuraPlacement: 'sides', jizuraMotion: 'smooth', jizuraParts: 'base', jizuraHeavy: false, jizuraLarge: false, jizuraHorror: false, jizuraHorrorLevel: 'accent', jizuraHorrorPalette: true, jizuraInterlude: 'auto', jizuraBackLayer: false, jizuraBackOpacity: 100, jizuraOriginal: false, jizuraFlair: 'auto', jizuraFlashy: false },
+    jizura: { template: 'jizura', verticalPosition: 'center', paddingX: 0, paddingY: 0, maxWidth: 100, color: '#ffffff', activeColor: '#ffd166', animationIntensity: 'normal', jizuraPlacement: 'sides', jizuraMotion: 'smooth', jizuraParts: 'base', jizuraHeavy: false, jizuraLarge: false, jizuraHorror: false, jizuraHorrorLevel: 'accent', jizuraHorrorPalette: true, jizuraInterlude: 'auto', jizuraBackLayer: false, jizuraBackOpacity: 100, jizuraBgSwitch: 'section', jizuraAvatarX: 330, jizuraAvatarY: 200, jizuraAvatarW: 340, jizuraAvatarH: 800, jizuraOriginal: false, jizuraFlair: 'auto', jizuraFlashy: false },
     particle: { template: 'particle', fontFamily: '', fontWeight: 400, fontSize: 64, color: '#f6f0e5', activeColor: '#e97855', verticalPosition: 'center', lyricPosition: 'center', paddingX: 96, paddingY: 90, stageSafeMargin: 13, particleOrient: 'vertical', particleEntrance: 'auto', animationIntensity: 'normal' },
     spellbook: { template: 'spellbook', fontSize: 60, fontWeight: 900, color: '#f4ead6', activeColor: '#ff9a3c', shadow: 'none', verticalPosition: 'center', lyricPosition: 'center', letterSpacing: 2, animationIntensity: 'normal', spellbookEffect: 'rune', spellbookPosition: 'bottom' },
   };

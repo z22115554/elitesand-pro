@@ -12,6 +12,8 @@ const { addRomanization, needsRomanization, needsFurigana } = require('../../ser
 const { sanitizeTrack, sanitizeJsonObject, lrcDefaultOffset } = require('../../utils/track-schema');
 const usageTelemetry = require('../../services/usage-telemetry');
 const { LYRIC_TEMPLATES } = require('./lyrics');
+// 文字PV「換一組演出」的變化號上限（跟 server/state/app-state.js 的 JIZURA_SALT_MAX 一致；測試會比對）
+const JIZURA_SALT_MAX = 999;
 const PlaybackSequence = require('../../../public/js/playback-sequence');
 
 const log = createLogger('Socket');
@@ -23,7 +25,7 @@ const log = createLogger('Socket');
  */
 function registerPlaybackHandlers(io, socket, ctx) {
   const {
-    playState, trackOffsets, trackPitch, trackSpeed, trackVolume = new Map(), trackTemplate = new Map(), manualLyricsCache,
+    playState, trackOffsets, trackPitch, trackSpeed, trackVolume = new Map(), trackTemplate = new Map(), trackJizuraSalt = new Map(), manualLyricsCache,
     persistState, emitSetlist, recordSessionSong, broadcastState, getEffectiveLyrics,
     markTrackPlayed, redactTrackForReadOnly = (track) => track,
   } = ctx;
@@ -102,6 +104,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
     track.pitchShift = savedPitch;
     track.volume = savedVolume;
     track.lyricTemplate = savedTemplate;
+    track.jizuraSalt = trackJizuraSalt.get(trackId) || 0;
     track.playbackRate = savedSpeed;
     playState.currentTrack = track;
     playState.isPlaying = autoplay;
@@ -130,6 +133,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
       playbackRate: savedSpeed,
       volume: savedVolume,
       lyricTemplate: savedTemplate,
+      jizuraSalt: track.jizuraSalt,
       manualLyrics: !!manualLyricsCache.has(trackId),
       // 面板據此判斷這是不是自己剛送出的回音（io.emit 會連寄件者自己也收到一份），
       // 不落地進 playState，純粹給面板的 play:track 監聽器做來源判斷用。
@@ -461,6 +465,31 @@ function registerPlaybackHandlers(io, socket, ctx) {
     emitToControlClients(io, 'track-template:update', { trackId, template: lyricTemplate });
     persistState();
     reply({ ok: true, trackId, template: lyricTemplate });
+  });
+
+  // 文字PV「換一組演出」：每首記一個變化號，混進規劃的 seed（0／null＝原本那一組）。
+  // OBS 前景頁與後景頁都要拿到同一個號碼，所以廣播給所有頁面（不只控制端）；號碼本身不敏感。
+  socket.on('track-jizura-salt:set', (data, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const trackId = data && typeof data.trackId === 'string' ? data.trackId.slice(0, 200) : '';
+    if (!trackId) return reply({ ok: false, error: 'INVALID_TRACK' });
+    const raw = data.salt;
+    if (raw === null || raw === 0) {
+      trackJizuraSalt.delete(trackId);
+    } else if (Number.isInteger(raw) && raw >= 1 && raw <= JIZURA_SALT_MAX) {
+      trackJizuraSalt.set(trackId, raw);
+    } else {
+      return reply({ ok: false, error: 'INVALID_SALT' });
+    }
+    const salt = trackJizuraSalt.get(trackId) || 0;
+    if (playState.currentTrack && playState.currentTrack.id === trackId) playState.currentTrack.jizuraSalt = salt;
+    // 鐵則 17：播放清單裡的同一首也要回寫
+    for (const entry of playState.playlist || []) {
+      if (entry && entry.id === trackId) entry.jizuraSalt = salt;
+    }
+    io.emit('track-jizura-salt:update', { trackId, salt });
+    persistState();
+    reply({ ok: true, trackId, salt });
   });
 
   socket.on('speed:change', (command) => {

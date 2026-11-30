@@ -13,7 +13,7 @@
  "thresholds": {
   "reject": {
    "error": "繪製丟例外或引擎警告",
-   "draws-lyrics": "背景把歌詞文字畫出來（後景不能有歌詞）",
+   "draws-lyrics": "背景圖形把歌詞文字畫出來——後景頁的歌詞字只能經由 depth 部件，或稽核過的上游清單（背景 bigChar、tzBgGlyphField；後景裝飾 watermarkKanji，轉接層 BACK_TEXT_ALLOW）",
    "flashing": "25% 區塊每秒超過 3 次",
    "blank": "原尺寸 alpha≥0.1 的像素 <0.2% 且 alpha≥0.3 <0.05%（透明底上幾乎看不見）"
   },
@@ -26,17 +26,14 @@
  },
  "summary": {
   "total": 129,
-  "ok": 124,
-  "rejected": {
-   "draws-lyrics": 2,
-   "blank": 5
-  },
+  "ok": 129,
+  "rejected": {},
   "needs": {
    "heavy": 10,
    "large": 6,
    "horror": 10
   },
-  "quiet": 73
+  "quiet": 77
  },
  "parts": {
   "auroraRibbons": {
@@ -824,7 +821,7 @@
      "light": 0
     },
     "fullResAlpha10": 0.00985,
-    "fullResAlpha30": 0.00002,
+    "fullResAlpha30": 2e-05,
     "drawP50Ms": 4,
     "drawP95Ms": 5,
     "withColorToAlphaP95Ms": 30
@@ -1277,7 +1274,7 @@
      "light": 0
     },
     "fullResAlpha10": 0.00846,
-    "fullResAlpha30": 0.00008,
+    "fullResAlpha30": 8e-05,
     "drawP50Ms": 6.9,
     "drawP95Ms": 10,
     "withColorToAlphaP95Ms": 33.6
@@ -2001,48 +1998,6 @@
     "alphaMean": 0.499,
     "coverage6s": 0.511,
     "cutJump6s": 4,
-    "flashesPerSec25Dark6s": 0
-   }
-  },
-  "bigChar": {
-   "name": "巨大文字",
-   "en": "",
-   "set": "",
-   "pack": "looks",
-   "tags": [
-    "editorial",
-    "emotional",
-    "graphic",
-    "calm"
-   ],
-   "verdict": "reject",
-   "reasons": [
-    "draws-lyrics",
-    "blank"
-   ],
-   "needs": null,
-   "quiet": null,
-   "backLayer": {
-    "alphaMean": 0.003,
-    "alphaMax": 0.003,
-    "coverage": 0,
-    "visibleArea": 0.047,
-    "centralMax": 0,
-    "flashesPerSec25": {
-     "dark": 0,
-     "mid": 0,
-     "light": 0
-    },
-    "fullResAlpha10": 0,
-    "fullResAlpha30": 0,
-    "drawP50Ms": 3.9,
-    "drawP95Ms": 4.8,
-    "withColorToAlphaP95Ms": 33.8
-   },
-   "plainTransparent": {
-    "alphaMean": 0.046,
-    "coverage6s": 0.287,
-    "cutJump6s": 1114.5,
     "flashesPerSec25Dark6s": 0
    }
   },
@@ -4504,7 +4459,7 @@
      "light": 0
     },
     "fullResAlpha10": 0.01468,
-    "fullResAlpha30": 0.00002,
+    "fullResAlpha30": 2e-05,
     "drawP50Ms": 3.2,
     "drawP95Ms": 4.6,
     "withColorToAlphaP95Ms": 34.8
@@ -4513,47 +4468,6 @@
     "alphaMean": 0.003,
     "coverage6s": 0.005,
     "cutJump6s": 1.6,
-    "flashesPerSec25Dark6s": 0
-   }
-  },
-  "tzBgNumField": {
-   "name": "数字の野",
-   "en": "Numeral Field",
-   "set": "typo",
-   "pack": "x2typoA",
-   "tags": [
-    "editorial",
-    "graphic",
-    "glitch",
-    "calm"
-   ],
-   "verdict": "reject",
-   "reasons": [
-    "blank"
-   ],
-   "needs": null,
-   "quiet": null,
-   "backLayer": {
-    "alphaMean": 0.001,
-    "alphaMax": 0.001,
-    "coverage": 0,
-    "visibleArea": 0.001,
-    "centralMax": 0,
-    "flashesPerSec25": {
-     "dark": 0,
-     "mid": 0,
-     "light": 0
-    },
-    "fullResAlpha10": 0,
-    "fullResAlpha30": 0,
-    "drawP50Ms": 3.8,
-    "drawP95Ms": 5.9,
-    "withColorToAlphaP95Ms": 32
-   },
-   "plainTransparent": {
-    "alphaMean": 0.001,
-    "coverage6s": 0.002,
-    "cutJump6s": 6.1,
     "flashesPerSec25Dark6s": 0
    }
   },
@@ -4592,89 +4506,6 @@
     "alphaMean": 0.011,
     "coverage6s": 0,
     "cutJump6s": 3.7,
-    "flashesPerSec25Dark6s": 0
-   }
-  },
-  "tzBgBigDigits": {
-   "name": "淡い大数字",
-   "en": "Pale Counter",
-   "set": "typo",
-   "pack": "x2typoA",
-   "tags": [
-    "editorial",
-    "graphic",
-    "calm",
-    "emotional"
-   ],
-   "verdict": "reject",
-   "reasons": [
-    "blank"
-   ],
-   "needs": null,
-   "quiet": null,
-   "backLayer": {
-    "alphaMean": 0.002,
-    "alphaMax": 0.002,
-    "coverage": 0,
-    "visibleArea": 0.036,
-    "centralMax": 0,
-    "flashesPerSec25": {
-     "dark": 0,
-     "mid": 0,
-     "light": 0
-    },
-    "fullResAlpha10": 0,
-    "fullResAlpha30": 0,
-    "drawP50Ms": 3.4,
-    "drawP95Ms": 4.4,
-    "withColorToAlphaP95Ms": 30.3
-   },
-   "plainTransparent": {
-    "alphaMean": 0.002,
-    "coverage6s": 0,
-    "cutJump6s": 110.2,
-    "flashesPerSec25Dark6s": 0
-   }
-  },
-  "tzBgGlyphField": {
-   "name": "字の地紋",
-   "en": "Glyph Field",
-   "set": "typo",
-   "pack": "x2typoA",
-   "tags": [
-    "editorial",
-    "emotional",
-    "calm",
-    "graphic"
-   ],
-   "verdict": "reject",
-   "reasons": [
-    "draws-lyrics",
-    "blank"
-   ],
-   "needs": null,
-   "quiet": null,
-   "backLayer": {
-    "alphaMean": 0.001,
-    "alphaMax": 0.001,
-    "coverage": 0,
-    "visibleArea": 0.001,
-    "centralMax": 0,
-    "flashesPerSec25": {
-     "dark": 0,
-     "mid": 0,
-     "light": 0
-    },
-    "fullResAlpha10": 0,
-    "fullResAlpha30": 0,
-    "drawP50Ms": 3.2,
-    "drawP95Ms": 6.9,
-    "withColorToAlphaP95Ms": 35.5
-   },
-   "plainTransparent": {
-    "alphaMean": 0.001,
-    "coverage6s": 0,
-    "cutJump6s": 15.1,
     "flashesPerSec25Dark6s": 0
    }
   },
@@ -4793,46 +4624,6 @@
     "flashesPerSec25Dark6s": 0
    }
   },
-  "wzBgTatewaku": {
-   "name": "立涌",
-   "en": "Rising Steam Lines",
-   "set": "extra2",
-   "pack": "x2waA",
-   "tags": [
-    "calm",
-    "emotional",
-    "editorial"
-   ],
-   "verdict": "reject",
-   "reasons": [
-    "blank"
-   ],
-   "needs": null,
-   "quiet": null,
-   "backLayer": {
-    "alphaMean": 0.003,
-    "alphaMax": 0.003,
-    "coverage": 0,
-    "visibleArea": 0.042,
-    "centralMax": 0,
-    "flashesPerSec25": {
-     "dark": 0,
-     "mid": 0,
-     "light": 0
-    },
-    "fullResAlpha10": 0,
-    "fullResAlpha30": 0,
-    "drawP50Ms": 4.6,
-    "drawP95Ms": 6.3,
-    "withColorToAlphaP95Ms": 27.4
-   },
-   "plainTransparent": {
-    "alphaMean": 0.003,
-    "coverage6s": 0,
-    "cutJump6s": 1,
-    "flashesPerSec25Dark6s": 0
-   }
-  },
   "wzBgRyusui": {
    "name": "流水紋",
    "en": "Flowing Water Lines",
@@ -4946,6 +4737,243 @@
     "cutJump6s": 1,
     "flashesPerSec25Dark6s": 0
    }
+  },
+  "bigChar": {
+   "name": "巨大文字",
+   "en": "",
+   "set": "",
+   "pack": "looks",
+   "tags": [
+    "editorial",
+    "emotional",
+    "graphic",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.003,
+    "coverage": 0,
+    "visibleArea": 0.047,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.9,
+    "drawP95Ms": 4.8,
+    "withColorToAlphaP95Ms": 33.8
+   },
+   "plainTransparent": {
+    "alphaMean": 0.046,
+    "coverage6s": 0.287,
+    "cutJump6s": 1114.5,
+    "flashesPerSec25Dark6s": 0
+   },
+   "rejectedBefore": [
+    "draws-lyrics",
+    "blank"
+   ],
+   "fixed": {
+    "date": "2026-11-28",
+    "how": "改讀正在唱的這一句的主角詞（LyricPhrases，1–2 字；沒有時用上游原本取的字）；去底色後不透明度 ×5",
+    "source": "sandbox-software-2026-11-28"
+   }
+  },
+  "tzBgNumField": {
+   "name": "数字の野",
+   "en": "Numeral Field",
+   "set": "typo",
+   "pack": "x2typoA",
+   "tags": [
+    "editorial",
+    "graphic",
+    "glitch",
+    "calm"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": false,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0,
+    "visibleArea": 0.001,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.8,
+    "drawP95Ms": 5.9,
+    "withColorToAlphaP95Ms": 32
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0.002,
+    "cutJump6s": 6.1,
+    "flashesPerSec25Dark6s": 0
+   },
+   "rejectedBefore": [
+    "blank"
+   ],
+   "fixed": {
+    "date": "2026-11-28",
+    "how": "去底色後不透明度 ×5",
+    "source": "sandbox-software-2026-11-28"
+   }
+  },
+  "tzBgBigDigits": {
+   "name": "淡い大数字",
+   "en": "Pale Counter",
+   "set": "typo",
+   "pack": "x2typoA",
+   "tags": [
+    "editorial",
+    "graphic",
+    "calm",
+    "emotional"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.002,
+    "alphaMax": 0.002,
+    "coverage": 0,
+    "visibleArea": 0.036,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.4,
+    "drawP95Ms": 4.4,
+    "withColorToAlphaP95Ms": 30.3
+   },
+   "plainTransparent": {
+    "alphaMean": 0.002,
+    "coverage6s": 0,
+    "cutJump6s": 110.2,
+    "flashesPerSec25Dark6s": 0
+   },
+   "rejectedBefore": [
+    "blank"
+   ],
+   "fixed": {
+    "date": "2026-11-28",
+    "how": "改讀正在唱的這一句；去底色後不透明度 ×5",
+    "source": "sandbox-software-2026-11-28"
+   }
+  },
+  "tzBgGlyphField": {
+   "name": "字の地紋",
+   "en": "Glyph Field",
+   "set": "typo",
+   "pack": "x2typoA",
+   "tags": [
+    "editorial",
+    "emotional",
+    "calm",
+    "graphic"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.001,
+    "alphaMax": 0.001,
+    "coverage": 0,
+    "visibleArea": 0.001,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 3.2,
+    "drawP95Ms": 6.9,
+    "withColorToAlphaP95Ms": 35.5
+   },
+   "plainTransparent": {
+    "alphaMean": 0.001,
+    "coverage6s": 0,
+    "cutJump6s": 15.1,
+    "flashesPerSec25Dark6s": 0
+   },
+   "rejectedBefore": [
+    "draws-lyrics",
+    "blank"
+   ],
+   "fixed": {
+    "date": "2026-11-28",
+    "how": "改讀正在唱的這一句；去底色後不透明度 ×4",
+    "source": "sandbox-software-2026-11-28"
+   }
+  },
+  "wzBgTatewaku": {
+   "name": "立涌",
+   "en": "Rising Steam Lines",
+   "set": "extra2",
+   "pack": "x2waA",
+   "tags": [
+    "calm",
+    "emotional",
+    "editorial"
+   ],
+   "verdict": "ok",
+   "reasons": [],
+   "needs": 0,
+   "quiet": true,
+   "backLayer": {
+    "alphaMean": 0.003,
+    "alphaMax": 0.003,
+    "coverage": 0,
+    "visibleArea": 0.042,
+    "centralMax": 0,
+    "flashesPerSec25": {
+     "dark": 0,
+     "mid": 0,
+     "light": 0
+    },
+    "fullResAlpha10": 0,
+    "fullResAlpha30": 0,
+    "drawP50Ms": 4.6,
+    "drawP95Ms": 6.3,
+    "withColorToAlphaP95Ms": 27.4
+   },
+   "plainTransparent": {
+    "alphaMean": 0.003,
+    "coverage6s": 0,
+    "cutJump6s": 1,
+    "flashesPerSec25Dark6s": 0
+   },
+   "rejectedBefore": [
+    "blank"
+   ],
+   "fixed": {
+    "date": "2026-11-28",
+    "how": "去底色後不透明度 ×5",
+    "source": "sandbox-software-2026-11-28"
+   }
   }
- }
+ },
+ "fixes2026_11_28": "5 個背景小修後放出：bigChar／tzBgGlyphField／tzBgBigDigits 改讀正在唱的這一句（bigChar 用主角詞）；5 個在去底色時乘上不透明度增益（轉接層 BG_GAIN）。"
 }

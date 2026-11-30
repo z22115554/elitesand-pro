@@ -34,6 +34,9 @@
     console.warn('[文字PV] JIZURA 引擎未載入，模板停用');
     return;
   }
+  // 部件表（自選部件與 2026-11-28 放出的上游部件；jizura-part-tables.js，display.html 在這支之前載入）
+  const PT = (typeof window !== 'undefined' && window.JizuraPartTables) || (typeof JizuraPartTables !== 'undefined' ? JizuraPartTables : null);
+  if (!PT) { console.warn('[文字PV] 部件表（jizura-part-tables.js）未載入，模板停用'); return; }
 
   // 全畫面／偏左／偏右的白名單（新增候選覆蓋率 ≤35%，見檔頭）。偏左／偏右只移動歌詞本身。
   // 影絵（shadowPlay）雖然過了覆蓋率門檻，本質是一塊不透明的深色幕布，非常突兀，手動排除。
@@ -347,6 +350,23 @@
       ],
     },
   };
+  // 2026-11-28 放出的上游部件（jizura-part-tables.js 的 RELEASE.ext；稽核 jizura-release-audit.json）：依動作分級加進擴充池
+  // （q＝三級都加、n＝標準＋狂放、c＝只給狂放；文字處理在安靜段一律 none，跟原本一樣）
+  const RELEASE_TIERS = { q: ['quiet', 'normal', 'chaotic'], n: ['normal', 'chaotic'], c: ['chaotic'] };
+  for (const [g, rows] of Object.entries(PT.RELEASE.ext)) {
+    for (const [k, tier] of rows) {
+      for (const level of RELEASE_TIERS[tier] || []) {
+        if (g === 'treat' && level === 'quiet') continue;
+        const list = EXTENDED_ADDITIONS[level][g] || (EXTENDED_ADDITIONS[level][g] = []);
+        if (!list.includes(k)) list.push(k);
+      }
+    }
+  }
+  for (const [k, quietOk] of PT.RELEASE.extLayouts) {
+    if (!EXT_SAFE_LAYOUTS.includes(k)) EXT_SAFE_LAYOUTS.push(k);
+    if (!EXT_CENTER_FREE_LAYOUTS.includes(k)) EXT_CENTER_FREE_LAYOUTS.push(k);
+    if (quietOk && !EXT_QUIET_LAYOUTS.includes(k)) EXT_QUIET_LAYOUTS.push(k);
+  }
   const EXTENDED_POOLS = Object.fromEntries(Object.entries(COMPONENT_POOLS).map(([tier, pool]) => [tier,
     Object.fromEntries(Object.entries(pool).map(([g, keys]) => [g, keys.concat((EXTENDED_ADDITIONS[tier][g] || []).filter((k) => !keys.includes(k)))]))]));
 
@@ -361,109 +381,12 @@
   const OPTIN_LARGE = 2;
   const OPTIN_HORROR = 4;
   // [key, needs, tier, sidesOk]
-  const OPTIN_PARTS = {
-    enter: [
-      ['hrBlinkCreep', 4, 'n', 1], ['hrJumpScare', 6, 'c', 1], ['hrUneasy', 4, 'n', 1], ['hrVhold', 4, 'c', 1],
-      ['hrMirrorSnap', 4, 'c', 1], ['hrManifest', 4, 'q', 1], ['hrClawReveal', 4, 'n', 1], ['knWordSlam', 2, 'c', 1],
-      ['knReplaceIn', 1, 'c', 1], ['knWordSpin', 1, 'n', 1], ['tyKeyFirst', 1, 'n', 1], ['tyLineWipe', 1, 'q', 1],
-      ['xfHolesMerge', 1, 'n', 1], ['xfSpiral', 1, 'n', 1], ['xfCrossOpen', 1, 'n', 1], ['xfTwoFields', 1, 'c', 1],
-      ['xfStripSort', 1, 'c', 1], ['xfEqualizer', 1, 'c', 1], ['xfDiagStrips', 1, 'n', 1], ['xfRingDial', 1, 'c', 1],
-      ['xgPushBar', 1, 'n', 1], ['xgWallHit', 2, 'c', 1], ['xgStampLift', 2, 'n', 1], ['xgPaperFall', 1, 'q', 1],
-      ['xgComet', 2, 'c', 1], ['xgFillDock', 1, 'n', 1], ['xgBlockSink', 2, 'n', 1], ['hzAlreadyThere', 4, 'q', 1],
-      ['hzUnwatched', 4, 'n', 1], ['hzShakyHand', 4, 'n', 1], ['hzFloorSeep', 4, 'n', 1], ['hzTooClose', 4, 'c', 1],
-      ['hzWrongGlyph', 4, 'c', 1], ['hzFromScratch', 4, 'c', 1], ['hzLateSnap', 4, 'n', 1], ['hzLampSweep', 4, 'n', 1],
-      ['kzPunchThrough', 1, 'c', 1], ['kzTowerUnstack', 1, 'n', 1], ['tzBaseAlign', 1, 'n', 1], ['wzMisu', 2, 'q', 1],
-      ['wzSeigaiha', 2, 'q', 1],
-    ],
-    exit: [
-      ['hrPulledDown', 4, 'c', 1], ['hrLookBack', 4, 'n', 1], ['hrTurnAway', 4, 'q', 1], ['hrShiver', 4, 'c', 1],
-      ['hrFlickerDie', 4, 'c', 1], ['hrDrain', 4, 'n', 1], ['xiMothHoles', 1, 'q', 1], ['xiRedact', 2, 'c', 1],
-      ['xjDoubleVision', 2, 'c', 1], ['hzOutOfLight', 4, 'q', 1], ['hzTaken', 4, 'c', 1], ['hzRetinal', 4, 'c', 1],
-      ['hzDragCorner', 4, 'n', 1], ['hzFlatline', 4, 'n', 1], ['hzShadowOff', 6, 'n', 1], ['hzBackAway', 4, 'q', 1],
-      ['tzSelectDelete', 2, 'c', 1], ['wzSumiNijimi', 2, 'q', 1],
-    ],
-    hold: [
-      ['hrTwitch', 4, 'c', 1], ['hrStare', 4, 'n', 1], ['hrLagOne', 4, 'q', 1], ['hrFlickerLight', 4, 'c', 1],
-      ['xkHeatHaze', 1, 'c', 1], ['xkLoudWeight', 1, 'n', 1], ['xkCradle', 1, 'q', 1], ['hzSlowBreath', 4, 'q', 1],
-      ['hzLoneTremor', 4, 'c', 1], ['hzPassing', 4, 'n', 1], ['hzPresence', 4, 'q', 1], ['hzLoom', 5, 'n', 1],
-    ],
-    cam: [
-      ['hrNervous', 4, 'c', 1], ['hzCreepFreeze', 4, 'q', 1], ['hzGlanceBack', 4, 'n', 1], ['hzHeldBreath', 4, 'q', 1],
-      ['hzColdShiver', 4, 'c', 1],
-    ],
-    treat: [
-      ['hrEroded', 4, 'n', 1], ['hrRedact', 6, 'n', 1], ['hrDoubleExp', 4, 'c', 1], ['tyHeadRules', 1, 'q', 1],
-      ['hzUneven', 4, 'n', 1], ['hzHairlines', 4, 'c', 1], ['hzColdRim', 4, 'n', 1], ['hzHusk', 4, 'n', 1],
-      ['hzDragMarks', 6, 'n', 1], ['kzSpeedShadow', 1, 'c', 1], ['kzOnionSkin', 1, 'n', 1], ['kzStepShear', 1, 'c', 1],
-      ['xoGraphFill', 1, 'n', 1], ['xoHalfScreen', 1, 'n', 1], ['xoContour', 2, 'c', 1], ['xoCutLine', 2, 'n', 1],
-      ['xoTwinOutline', 1, 'c', 1], ['xoBlobKnock', 2, 'n', 1], ['xoBandExtrude', 2, 'n', 1], ['xoFloorShadow', 1, 'q', 1],
-      ['xoHollowBlock', 1, 'n', 1], ['xoBlowUp', 2, 'c', 1], ['xoThread', 1, 'q', 1], ['xoHiliter', 2, 'n', 1],
-      ['xoAltWeight', 1, 'n', 1], ['xoMixedFills', 1, 'n', 1], ['xoHalfKnock', 2, 'n', 1], ['xoOverlapKern', 2, 'n', 1],
-    ],
-    decor: [
-      ['hrScratches', 6, 'c', 1], ['hrSigil', 6, 'n', 1], ['hrWatchEye', 4, 'n', 1], ['hrStaticPatch', 7, 'c', 1],
-      ['hrDustBeam', 4, 'q', 1], ['hrDrips', 6, 'n', 1], ['hrCracks', 4, 'c', 1], ['tyTextRule', 2, 'q', 1],
-      ['tyBigPunct', 2, 'n', 1], ['xlGapFrame', 2, 'q', 1], ['xlSketchBox', 2, 'n', 1], ['xlBubbleLine', 2, 'n', 1],
-      ['xlDoubleRule', 2, 'q', 1], ['xlArrowRules', 2, 'n', 1], ['xlSlur', 2, 'q', 1], ['xlLadder', 2, 'c', 1],
-      ['xlCaliper', 2, 'n', 1], ['xlSeam', 2, 'q', 1], ['xmPendulum', 2, 'q', 1], ['xmDominoes', 2, 'n', 1],
-      ['xmPong', 1, 'c', 1], ['xmConveyor', 2, 'n', 1], ['xmStairs', 2, 'n', 1], ['xmIsoCubes', 2, 'n', 1],
-      ['xmSlide', 2, 'c', 1], ['xmGears', 2, 'n', 1], ['xmSortBars', 2, 'c', 1], ['xmPie', 2, 'n', 1],
-      ['xmHatch', 3, 'n', 1], ['xmPolyGrow', 2, 'q', 1], ['xmTriLattice', 2, 'c', 1], ['xmDotWave', 2, 'c', 1],
-      ['xmContour', 2, 'q', 1], ['xmMoire', 2, 'c', 1], ['xmSpiro', 2, 'q', 1], ['xmIris', 2, 'n', 1],
-      ['xmWhirl', 2, 'c', 1], ['xmWaves', 2, 'q', 1], ['xnMicroPara', 2, 'q', 1], ['xnAsciiGauge', 1, 'c', 1],
-      ['xnTicker', 2, 'c', 1], ['hzPairEyes', 4, 'n', 1], ['hzPeeker', 4, 'n', 1], ['hzFootprints', 4, 'n', 1],
-      ['hzStrayGlyph', 4, 'c', 1], ['hzFingers', 4, 'n', 1], ['hzHandprints', 6, 'n', 1], ['hzBareBulb', 6, 'n', 1],
-      ['hzDoorAjar', 4, 'n', 1], ['hzCobweb', 4, 'q', 1], ['hzFilmDirt', 4, 'c', 1], ['wzShippo', 2, 'q', 1],
-      ['wzYagasuri', 2, 'n', 1], ['wzUroko', 2, 'c', 1], ['wzMizuhiki', 2, 'q', 1], ['wzYukiwa', 2, 'q', 1],
-      ['wzChidori', 2, 'q', 1], ['wzTake', 2, 'q', 1], ['wzKazaguruma', 2, 'q', 1],
-    ],
-  };
-  // [key, needs, where]：where 1＝全畫面可用、2＝兩側可用
-  const OPTIN_LAYOUTS = [
-    ['knSlamStack', 2, 3], ['knSwapCenter', 1, 3], ['knZoomDive', 2, 3], ['knFlowSnap', 1, 3],
-    ['knTypeSlam', 2, 3], ['knRhythmCuts', 2, 3], ['knGearWords', 2, 3], ['knReflow', 1, 3],
-    ['knPadGrid', 2, 3], ['tyKeySplit', 1, 3], ['tyCropGiant', 1, 3], ['tyCross', 1, 3],
-    ['tyBandHide', 2, 3], ['tyRuby', 1, 3], ['tyJustify', 1, 3], ['tyIndexTable', 1, 3],
-    ['tySplitType', 1, 3], ['tyErode', 1, 3], ['tyVRuler', 1, 3], ['tyFullTrack', 1, 3],
-    ['tyStatCount', 1, 3], ['tyMargin', 1, 3], ['tyRotBlock', 1, 3], ['tySquare', 1, 3],
-    ['kzConveyor', 1, 3], ['kzSwingKnock', 1, 3], ['kzReadLens', 1, 3], ['kzGateSwing', 1, 3],
-    ['kzSlingshot', 1, 3], ['kzTiltTray', 1, 3], ['kzRelay', 1, 3], ['kzInchworm', 1, 3],
-    ['xaPullQuote', 1, 3], ['xaReceipt', 3, 3], ['xaCatalogCard', 3, 3], ['xaTimetable', 2, 3],
-    ['xaThumbIndex', 1, 3], ['xaColumns', 2, 3], ['xaInitialPlate', 1, 3], ['xaHalfKnock', 3, 3],
-    ['xaWaybill', 2, 3], ['xaTriBand', 2, 3], ['xaAirmail', 3, 3], ['xaFigure', 2, 3],
-    ['xaLineNumbers', 2, 3], ['xaPunchCard', 2, 3], ['xaBlockquote', 1, 3], ['xaScreenplay', 1, 3],
-    ['xaTearTabs', 3, 3], ['xaBrace', 1, 3], ['xaNutrition', 2, 3], ['xaDogEar', 2, 3],
-    ['xaRuleSpecimen', 1, 3], ['xaSwatchFan', 3, 3], ['xbHalfDisc', 3, 3], ['xbDiagSplit', 3, 3],
-    ['xbChevronChain', 3, 3], ['xbTwistFrames', 3, 3], ['xbIsoStack', 3, 3], ['xbPolyTrack', 1, 3],
-    ['xbPrimitives', 3, 3], ['xbArcPoster', 1, 3], ['xbZiggurat', 3, 3], ['xbHoneycomb', 3, 3],
-    ['xbShear', 3, 3], ['xbPatternPanel', 2, 3], ['xbDiamond', 2, 3], ['xbShapeLens', 3, 3],
-    ['xbConstruct', 2, 3], ['xbGolden', 2, 3], ['xbVenn', 3, 3], ['xbSlitDisc', 2, 3],
-    ['xbDial', 1, 3], ['xbStripeDisc', 2, 3], ['xbWedge', 3, 3], ['xbGraph', 1, 3],
-    ['xbCircleFit', 3, 3], ['xbTriangleSet', 3, 3], ['xcBrowser', 3, 3], ['xcPlayer', 2, 3],
-    ['xcLoading', 3, 3], ['xcMapPin', 2, 3], ['xcVending', 3, 3], ['xcFolder', 2, 3],
-    ['xcScoreboard', 3, 3], ['xcWeather', 3, 3], ['xcBattery', 3, 3], ['xcPopups', 3, 3],
-    ['xcGauge', 1, 3], ['xcChipCard', 3, 3], ['xcPaperCup', 3, 3], ['xcTshirt', 3, 3],
-    ['xcHandheld', 3, 3], ['xcBlackboard', 3, 3], ['xcTruck', 3, 3], ['xcPlate', 3, 3],
-    ['xcDropdown', 3, 3], ['xcSelect', 3, 3], ['xcRadio', 2, 3], ['xcFloppy', 3, 3],
-    ['xcMegaphone', 1, 3], ['xcDrawers', 3, 3], ['xcPoll', 3, 3], ['xcAwning', 2, 3],
-    ['xdHelix', 1, 3], ['xdConstellation', 1, 3], ['xdUpSide', 1, 3], ['xdPivotFan', 3, 3],
-    ['xdSlowSpread', 1, 3], ['xdBentRoad', 1, 3], ['xdStaff', 1, 3], ['xdOverlap', 2, 3],
-    ['xdKaraoke', 1, 3], ['xdPassing', 1, 3], ['xdChecker', 2, 3], ['xdSquareWave', 1, 3],
-    ['xdAxisAlt', 1, 3], ['xdSkewSweep', 1, 3], ['xdStretchEcho', 3, 3], ['xdRipple', 1, 3],
-    ['xdTrace', 3, 3], ['xdTide', 3, 3], ['tzWarichu', 1, 3], ['tzDetail', 3, 3],
-    ['tzAxis', 1, 3], ['tzSlash', 1, 3], ['tzHorizon', 1, 3], ['tzFunnel', 1, 3],
-    ['tzZoomBox', 1, 3], ['tzPointSym', 1, 3], ['tzCanon', 1, 3], ['wzByobu', 2, 3],
-    ['wzNobori', 2, 3], ['wzSenjafuda', 2, 3], ['wzAndon', 2, 3], ['wzShikishi', 2, 3],
-    ['wzBanzuke', 2, 3], ['wzTenugui', 2, 3], ['wzChikkan', 2, 3], ['wzShogi', 2, 3],
-    ['wzNoshi', 2, 3], ['wzGenjiGumo', 2, 3], ['wzTorii', 2, 3], ['wzUchiwa', 3, 3],
-    ['wzSudare', 3, 3], ['hrFlashlight', 6, 3], ['hrDoorGap', 6, 3], ['hrWallScrawl', 5, 3],
-    ['hrCctv', 7, 3], ['hrOuija', 7, 3], ['hrMissing', 7, 3], ['hrWrongOne', 5, 3],
-    ['hrRisingDark', 6, 3], ['hrRedacted', 5, 3], ['hrStaticTv', 6, 3], ['hrSpiritPhoto', 6, 3],
-    ['hrWrongShadow', 7, 3], ['hzKeyhole', 6, 3], ['hzEmptyRoom', 4, 3], ['hzWrongCopy', 7, 3],
-    ['hzHangSign', 6, 3], ['hzElevator', 4, 3], ['hzReflection', 7, 3], ['hzFogWindow', 7, 3],
-    ['hzVoicemail', 6, 3], ['hzStreetLamp', 6, 3], ['hzTornNote', 6, 3], ['hzUnderDoor', 4, 3],
-    ['hzSlats', 6, 3], ['hzStoppedClock', 5, 3], ['hzCloser', 7, 3], ['hzStairs', 6, 3],
-  ];
+  const OPTIN_FLASHY = PT.OPTIN_FLASHY;
+  const OPTIN_PARTS = PT.OPTIN_PARTS;
+
+  // [key, needs, where(, cov)]：where 1＝全畫面可用、2＝兩側可用（表在 jizura-part-tables.js）
+  const OPTIN_LAYOUTS = PT.OPTIN_LAYOUTS;
+
 
   function optinFlags() {
     const d = document.body.dataset;
@@ -512,7 +435,7 @@
   // 一秒內來回變化（≥0.1、WCAG 一般閃爍的定義）幾次。這兩個版面在置中／偏左／偏右會讓大面積暗幕忽明忽暗
   // （街燈 7 次／秒、近づく人影 4 次／秒，超過 WCAG 的 3 次），濃厚模式在這三種版位不收；兩側模式量到 <3 次照收。
   // 點綴＋大面積（原本的行為）不動。只動到字本身的明滅（hrFlickerDie 等，點綴也有）靠警告文字說明。
-  const DENSE_FLASH_EXCLUDE_FULL = ['hzStreetLamp', 'hzCloser'];
+  const DENSE_FLASH_EXCLUDE_FULL = PT.DENSE_FLASH_EXCLUDE_FULL;
   const DENSE_BOOST = 3;
   const DENSE_FILLER_W = 0.35;
   const DENSE_STYLES = ['hrRuin', 'hrNightRec', 'hrCurse'];
@@ -547,8 +470,8 @@
   };
   // 全開才加：拆筆畫（碎片）進退場；強烈鏡頭只在全畫面（兩側的窄帶會把字推出帶子被切掉）
   const FLAIR_FULL_PARTS = {
-    enter: ['xePieceRain', 'xePieceVortex', 'xePieceStrata', 'xePiecePile'],
-    exit: ['xhPieceStrata', 'xhPieceThin', 'xhPieceSpin', 'xhPieceHeap', 'xhPieceParts'],
+    enter: ['xePieceRain', 'xePieceVortex', 'xePieceStrata', 'xePiecePile'].concat(PT.RELEASE.fullOnly.enter || []),
+    exit: ['xhPieceStrata', 'xhPieceThin', 'xhPieceSpin', 'xhPieceHeap', 'xhPieceParts'].concat(PT.RELEASE.fullOnly.exit || []),
   };
   const FLAIR_STRONG_CAMS = ['knCardFlip', 'knRushIn', 'xqWhipSpring', 'kzRecoil', 'kzKnockback'];
   // 畫面特效（全畫面才有；透明疊加時引擎的 alphaGuard 讓特效只作用在已經畫出來的字上）。
@@ -1047,7 +970,38 @@
     ['kzSqueezeLines', 0, 0], ['tzBgBaseGrid', 0, 1], ['tzBgColumns', 0, 1], ['tzBgRules', 0, 1],
     ['wzBgShippo', 1, 1], ['wzBgSayagata', 0, 1], ['wzBgRyusui', 0, 1], ['wzBgYukiwa', 0, 1], ['wzBgYagasuri', 0, 0],
   ];
+  // 2026-11-28 小修後放出的 5 個背景（jizura-part-tables.js RELEASE.bg）：畫歌詞字的兩個改讀「這一句」、太淡的三個去底色時加增益（BG_GAIN）
+  for (const row of PT.RELEASE.bg) if (!BACK_BG.some((r) => r[0] === row[0])) BACK_BG.push(row.slice());
+  // 讀 cut 文字的背景：用「正在唱的這一句」（不是背景段的第一句）
+  const TEXT_BG = ['bigChar', 'tzBgGlyphField', 'tzBgBigDigits'];
+  // 去底色後太淡的背景：去底色得到的不透明度乘上增益（顏色不變）——原本只比底色亮 3–10%，去底色後幾乎全透明
+  const BG_GAIN = { bigChar: 5, tzBgGlyphField: 4, tzBgBigDigits: 5, tzBgNumField: 5, wzBgTatewaku: 5 };
+  // bigChar 在後景頁的樣子（2026-11-28 看疊上前景的比較圖後選 C：白色全不透明的 A 會跟正在唱的歌詞搶）：A＝今天（×5、白）｜B＝×3、白｜C＝×3、染成強調色（同背後大字外框的規則）、
+  // 最濃 0.6。換樣子只改 BIGCHAR_LOOK 這一行。
+  const BIGCHAR_LOOKS = { A: { gain: 5 }, B: { gain: 3 }, C: { gain: 3, tint: true, cap: 0.6 } };
+  const BIGCHAR_LOOK = 'C';
+  let bigCharLookOverride = null; // 只給比較圖用（debugBigCharLook）
+  function bigCharLook() { return BIGCHAR_LOOKS[bigCharLookOverride || BIGCHAR_LOOK] || BIGCHAR_LOOKS.A; }
+  // 跟音樂動的六個背景（業主要求看得出在跟音樂）：本身畫得很淡、去底色後幾乎看不見，起伏也小。去底色時的增益改跟著
+  // 音量（0.45–1.55 倍）與拍點（拍上再 ×1.6、0.17 秒內退回）走。只在擴充部件或華麗以上（標準＋內斂的後景跟以前一樣）
+  const AUDIO_BG = { vignettePulse: 2, paperCut: 2.5, concentric: 3, ripples: 5, eqBars: 3, noiseField: 3 };
+  function audioGain(key, env) {
+    const g = AUDIO_BG[key];
+    if (!g) return 1;
+    const en = env.energy == null ? 0.5 : J.clamp(env.energy);
+    const bt = env.beat ? Math.exp(-env.beat.since * 6) : 0;
+    return g * (0.45 + 1.1 * en) * (1 + 0.6 * bt);
+  }
+  // 後景頁可以畫歌詞字的只有：depth 部件，以及這張稽核過的上游清單（背景 bigChar／tzBgGlyphField、後景裝飾 watermarkKanji）
+  const BACK_TEXT_ALLOW = { bg: ['bigChar', 'tzBgGlyphField'], decor: ['watermarkKanji'] };
   const BG_BLOCK_LINES = 6;
+  // 換景「每一句」：最短在畫面上的時間、交叉淡化、避開最近幾個用過的
+  const BG_LINE_MIN = 1.2;
+  const BG_FADE_LINE = 0.45;
+  const BG_LINE_RECENT = 4;
+  function bgSwitchMode() {
+    return document.body.dataset.jizuraBgSwitch === 'line' ? 'line' : 'section';
+  }
   const BG_FADE = 0.8;
   const BG_NONE_CHANCE = { quiet: 0.35, build: 0.2, loud: 0.1 };
   const BG_DENSE_MIN = 4;
@@ -1065,9 +1019,424 @@
     const L = window.ElitesandDisplayLayer;
     return !!(L && L.backReady);
   }
+  // 後景濃淡：只作用在後景的背景圖形與後景裝飾（畫完後乘上這個不透明度）；後景字（depth 部件）的濃淡由部件自己決定
   function backOpacity() {
     const v = Number(document.body.dataset.jizuraBackOpacity);
     return Number.isFinite(v) ? Math.max(0.2, Math.min(1, v / 100)) : 1;
+  }
+
+  // ─── 角色區域（jizuraAvatarX/Y/W/H，千分比 0–1000；預設置中、寬 34%、高 80%、貼齊下緣）───
+  // 給部件讀的 env.avatar = {x, y, w, h, cx, cy}：整個畫面的設計座標（1920×1080；兩側模式的側欄 env 也一樣，不是側欄內座標）。
+  // 這一輪只吃面板設定（排版模式可以拖）；之後要從 OBS 自動偵測角色時，透過
+  //   window.ElitesandAvatarZone.provide(() => ({ x, y, w, h }) /* 0–1 正規化；回傳 null＝沿用設定 */)
+  // 接進來即可（例如 OBS 場景項目的位置大小換算成 0–1），部件與轉接層其他地方都不用改。
+  const AVATAR_DEFAULT = { x: 330, y: 200, w: 340, h: 800 };
+  const avatarSeam = { provider: null };
+  if (typeof window !== 'undefined' && !window.ElitesandAvatarZone) {
+    window.ElitesandAvatarZone = Object.freeze({ provide(fn) { avatarSeam.provider = typeof fn === 'function' ? fn : null; } });
+  }
+  function avatarNorm() {
+    if (avatarSeam.provider) {
+      try {
+        const r = avatarSeam.provider();
+        if (r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0.02 && r.h > 0.02) return { x: r.x, y: r.y, w: r.w, h: r.h };
+      } catch (_) { /* 來源出錯就用設定 */ }
+    }
+    const ds = document.body.dataset;
+    const n = (k, d) => { const v = Number(ds[k]); return Number.isFinite(v) && ds[k] !== '' && ds[k] != null ? Math.max(0, Math.min(1000, v)) : d; };
+    let w = Math.max(50, n('jizuraAvatarW', AVATAR_DEFAULT.w)), h = Math.max(50, n('jizuraAvatarH', AVATAR_DEFAULT.h));
+    let x = Math.min(n('jizuraAvatarX', AVATAR_DEFAULT.x), 1000 - Math.min(w, 1000)), y = Math.min(n('jizuraAvatarY', AVATAR_DEFAULT.y), 1000 - Math.min(h, 1000));
+    w = Math.min(w, 1000 - x); h = Math.min(h, 1000 - y);
+    return { x: x / 1000, y: y / 1000, w: w / 1000, h: h / 1000 };
+  }
+  function avatarZone(W, H) {
+    const r = avatarNorm();
+    const a = { x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H };
+    a.cx = a.x + a.w / 2; a.cy = a.y + a.h / 2;
+    return a;
+  }
+  // 每個部件的 env 都帶 env.avatar（只多一個欄位，不影響任何繪製）
+  let avatarNow = null;
+  (function wrapMakeEnv() {
+    const proto = J.Renderer.prototype;
+    if (proto.__jzAvatarWrapped) return;
+    const make = proto.makeEnv;
+    proto.makeEnv = function (ctx, p, cut, sc, o) {
+      const env = make.call(this, ctx, p, cut, sc, o);
+      env.avatar = avatarNow || (p ? avatarZone(p.W, p.H) : null);
+      return env;
+    };
+    proto.__jzAvatarWrapped = true;
+  }());
+
+  // ─── 後景字（depth 部件）───
+  // 後景頁平常只畫背景圖形與後景裝飾；depth 部件是唯一能在後景頁畫「歌詞字」的管道（主播站在字裡、字從主播後面露出來）。
+  // 契約（給寫部件的人）：
+  //   J.register('decor', key, { name, depth: true, special: true, layer: 'back', back(env, glyphs, bb, P), front?(env, glyphs, bb, P),
+  //     plan?(rng, cut, ctx) → P, fits?(cut, ctx) → bool, rate?: { quiet, build, loud }, draw() {} }, pack)
+  //   - special：不進 DECOR_ORDER，規劃器永遠抽不到；只由這裡在規劃「之後」用自己的亂數流指定（plan 本身一位元都不變）。
+  //   - 前景頁可讀的那一句永遠照畫，部件不能拿掉或縮小它；front() 只能額外加東西（目前只有後景頁真的在畫、而且看得見時才呼叫）。
+  //   - glyphs：這一刻主繪製的每一個字（前景頁實際畫在哪裡），欄位見 depthGlyphs()。bb：這些字的設計座標範圍（沒有字時 null）。
+  //   - env：引擎同一套 env（ctx 已是設計座標、不套鏡頭；pass 一律 main），另有 env.avatar、env.depth（rest／handoff／energyAt…）。
+  //   - 決定性：不可用 Math.random；每次呼叫約 2ms 以內；進場、退場都要有動畫；null 都要防。
+  //   - layout?(info) → { box: {x0,y0,x1,y1}, … } | null：部件在這個 cut 要佔的範圍（設計座標）。每個 cut 在第一次要畫時
+  //     算一次（info＝{ W, H, avatar, cut, P, rest, sides, zones }），回 null＝這個 cut 不用；結果放在 env.depth.layout。
+  //   - 共用的不用規則（所有 depth 部件都適用）：前景版面是 busy（整片鋪滿）的 cut 規劃時就不排；
+  //     第一次要畫時用低解析度量一次前景（停留時刻、一個 cut 一次，不是每幀）：蓋住畫面超過 35%、
+  //     或蓋住部件自己的範圍一半以上，這個 cut 就不畫。
+  const DEPTH_SKIP_LAYOUTS = ['interlude', 'title', 'esBeatGrid'];
+  const DEPTH_MIN_DUR = 1.0;
+  const DEPTH_COVER_FRAME = 0.35;   // 前景蓋住畫面超過這個比例：不用
+  const DEPTH_COVER_PART = 0.5;     // 前景蓋住部件自己的範圍超過這個比例：不用
+  const DEPTH_RATE = { quiet: 0.22, build: 0.32, loud: 0.45 };
+  function depthKeys() {
+    return Object.keys(J.DECOR).filter((k) => { const D = J.DECOR[k]; return D && D.depth === true && typeof D.back === 'function'; }).sort();
+  }
+  // 用不用：後景層開著、原創部件（或華麗以上）有開、而且有載入任何 depth 部件
+  function depthOn() {
+    return backLayerOn() && !!(originalParts() || flairLevel() !== 'restrained') && depthKeys().length > 0;
+  }
+  // 逐字時間（秒）：每個字的起音 s、收音 e、第幾個詞 w（同 lyric-template-jizura-original.js 的 timeline）
+  function depthTimeline(line) {
+    if (!line || !Array.isArray(line.words) || line.words.length < 2) return null;
+    const chars = []; const s = []; const e = []; const w = [];
+    let wi = -1;
+    for (const wd of line.words) {
+      const cs = canonChars(wd && wd.text);
+      const st = Number(wd && wd.start); const dur = Math.max(0, Number(wd && wd.duration) || 0);
+      if (!cs.length || !Number.isFinite(st)) continue;
+      wi++;
+      cs.forEach((ch, i) => { chars.push(ch); s.push((line.time + st + dur * (i / cs.length)) / 1000); e.push((line.time + st + dur * ((i + 1) / cs.length)) / 1000); w.push(wi); });
+    }
+    return chars.join('') === canonChars(line.text).join('') ? { chars, s, e, w } : null;
+  }
+  function depthEligible(c) {
+    const L = c && J.LAYOUTS[c.layout];
+    return !!c && c.line >= 0 && !DEPTH_SKIP_LAYOUTS.includes(c.layout) && c.dur >= DEPTH_MIN_DUR && canonChars(c.text).length > 0 && !(L && L.busy);
+  }
+  // 前景在停留時刻蓋住多少（192×108 的不透明像素；一個 cut 量一次）：frame＝佔整個畫面的比例，box＝佔 box（設計座標）的比例
+  let coverCtx = null;
+  let coverRenderer = null;
+  function frontCoverage(p, cut, t, box) {
+    if (!coverCtx) {
+      const c = document.createElement('canvas'); c.width = 192; c.height = 108;
+      coverCtx = c.getContext('2d', { willReadFrequently: true });
+      coverRenderer = new J.Renderer();
+    }
+    const k = 192 / p.W, savedFx = p.fx;
+    try {
+      if (cut.fx) p.fx = cut.fx;
+      coverRenderer.frame(coverCtx, p, t, { scale: k, transparent: true, noHud: true, noTrans: true, noPost: true, noGhost: true, fast: true });
+      const d = coverCtx.getImageData(0, 0, 192, 108).data;
+      if (!d || !d.length) return { frame: 0, box: 0 };
+      let all = 0, inBox = 0, boxN = 0;
+      const bx0 = box ? Math.max(0, Math.floor(box.x0 * k)) : 0, bx1 = box ? Math.min(192, Math.ceil(box.x1 * k)) : 0;
+      const by0 = box ? Math.max(0, Math.floor(box.y0 * k)) : 0, by1 = box ? Math.min(108, Math.ceil(box.y1 * k)) : 0;
+      for (let y = 0; y < 108; y++) for (let x = 0; x < 192; x++) {
+        const on = d[(y * 192 + x) * 4 + 3] > 40;
+        if (on) all++;
+        if (box && x >= bx0 && x < bx1 && y >= by0 && y < by1) { boxN++; if (on) inBox++; }
+      }
+      return { frame: all / (192 * 108), box: boxN ? inBox / boxN : 0 };
+    } catch (e) {
+      return { frame: 0, box: 0 };
+    } finally { p.fx = savedFx; }
+  }
+  // 部件在這個 cut 的範圍＋共用的「被前景蓋住就不用」；null＝這個 cut 不畫
+  function depthLayout(p, cut, rec, D) {
+    let L = { box: null };
+    if (typeof D.layout === 'function') {
+      const twin = cut.companion && typeof cut.companion === 'object' ? cut.companion : null;
+      try { L = D.layout({ W: p.W, H: p.H, avatar: avatarNow || avatarZone(p.W, p.H), cut, P: rec.P || {}, rest: rec.rest, sides: !!p.centerFree, zones: [cut.zone, twin && twin.zone].filter(Boolean) }); } catch (e) { L = null; }
+    }
+    if (!L) return null;
+    const cov = frontCoverage(p, cut, rec.rest.t, L.box);
+    rec.cover = cov;
+    if (cov.frame > DEPTH_COVER_FRAME || (L.box && cov.box > DEPTH_COVER_PART)) return null;
+    return L;
+  }
+  // 規劃完之後才決定哪個 cut 用哪個 depth 部件：自己的亂數流（seed＋':depth'），每個 cut 固定抽兩個數，
+  // 所以結果只看 plan 與設定，前景頁、後景頁算出來一樣；同一個部件不會用在相鄰兩個 cut。
+  function planDepth(p) {
+    const info = p && p.__jzLines;
+    const map = new Map();
+    if (!info) return map;
+    const keys = depthKeys();
+    const rng = J.rng(hashString(info.seed + ':depth'));
+    const trackLines = info.usable;
+    // 巨大字一家（背後大字、watermarkKanji、bigChar）：同一句或前後一句已經有另外兩個的，這裡不排
+    const familyLines = new Set();
+    const addAround = (l) => { familyLines.add(l - 1); familyLines.add(l); familyLines.add(l + 1); };
+    for (const c of p.cuts) if (c.line >= 0 && (c.decor || []).some((d) => d.id === 'watermarkKanji')) addAround(c.line);
+    for (const b of ensureBackgrounds(p) || []) if (b.key === 'bigChar') for (let l = b.lines[0]; l <= b.lines[1]; l++) addAround(l);
+    let prev = null;
+    p.cuts.forEach((c, i) => {
+      const roll = rng(); const pick = rng();
+      if (!depthEligible(c) || familyLines.has(c.line)) { prev = null; return; }
+      const profile = info.quietAll ? 'quiet' : (info.lineProfile[c.line] || 'build');
+      const twin = c.companion && typeof c.companion === 'object' ? c.companion : null;
+      const tl = depthTimeline(trackLines[c.line]);
+      const ctx = { profile, loud: profile === 'loud' || !!c.__jzLoud, sides: !!p.centerFree, W: p.W, H: p.H, flair: info.flair || 'restrained',
+        text: twin ? String(c.text || '') + (/[A-Za-z]$/.test(String(c.text || '')) ? ' ' : '') + String(twin.text || '') : String(c.text || ''),
+        lineText: String(c.lineText || c.text || ''), timeline: tl, off: -1, twinOff: -1 };
+      if (tl) {
+        const a = findSeq(tl.chars, canonChars(c.text), 0);
+        ctx.off = a;
+        if (twin && a >= 0) ctx.twinOff = findSeq(tl.chars, canonChars(twin.text), a + canonChars(c.text).length);
+      }
+      const cands = keys.filter((k) => {
+        const D = J.DECOR[k];
+        if (prev && prev.key === k && prev.index === i - 1) return false;
+        try { return !D.fits || D.fits(c, ctx); } catch (e) { return false; }
+      });
+      const rateOf = (k) => { const r = J.DECOR[k].rate || DEPTH_RATE; return Number.isFinite(r[profile]) ? r[profile] : DEPTH_RATE[profile]; };
+      const total = cands.reduce((a, k) => a + rateOf(k), 0);
+      if (!cands.length || roll >= Math.min(1, total)) { prev = null; return; }
+      let acc = 0, key = cands[cands.length - 1];
+      for (const k of cands) { acc += rateOf(k) / total; if (pick < acc) { key = k; break; } }
+      const D = J.DECOR[key];
+      let P = {};
+      try { P = (D.plan && D.plan(J.rng(hashString(info.seed + ':depth:' + key + ':' + i)), c, ctx)) || {}; } catch (e) { P = null; }
+      if (!P) { prev = null; return; }
+      map.set(c, { key, index: i, P, ctx, rest: null });
+      prev = { key, index: i };
+    });
+    return map;
+  }
+  function depthMap(p) {
+    if (!p) return null;
+    const on = depthOn();
+    const key = on ? depthKeys().join(',') + '|' + bgSwitchMode() + optinFlags() + horrorLevel() : '';
+    if (p.__jzDepthKey === key && p.__jzDepth) return p.__jzDepth;
+    let map = new Map();
+    if (on) { try { map = planDepth(p); } catch (e) { console.warn('[文字PV] 後景字規劃失敗:', e); map = new Map(); } }
+    Object.defineProperty(p, '__jzDepth', { value: map, enumerable: false, configurable: true, writable: true });
+    Object.defineProperty(p, '__jzDepthKey', { value: key, enumerable: false, configurable: true, writable: true });
+    return map;
+  }
+  function isDepthCut(p, c) {
+    const m = p && p.__jzDepth ? p.__jzDepth : (p ? depthMap(p) : null);
+    return !!(m && c && m.has(c));
+  }
+
+  // 主繪製的字在哪裡：跑一次「只排版、不畫字」的 frame（layer:'glyphs'＋hideText＋glyphLog，同モーフ的做法），
+  // 畫在 2×2 的小畫布上（變換矩陣跟畫布大小無關），所以跟前景頁同一個 t 的字位置一致。只有 depth cut 才跑。
+  let probeRenderer = null;
+  let probeCtx = null;
+  function probeGlyphs(p, t, scale) {
+    if (!probeCtx) {
+      const c = document.createElement('canvas'); c.width = 2; c.height = 2;
+      probeCtx = c.getContext('2d');
+      probeRenderer = new J.Renderer();
+    }
+    const log = [];
+    try {
+      probeRenderer.frame(probeCtx, p, t, { scale, transparent: true, noHud: true, noTrans: true, noPost: true, noGhost: true, fast: true, layer: 'glyphs', glyphLog: log, hideText: true });
+    } catch (e) { return []; }
+    return log;
+  }
+  /* glyphs 每一筆：
+   *   ch       這個字（畫出來的字元）
+   *   m        裝置座標的變換矩陣 [a,b,c,d,e,f]（canvas 像素；字的中心在 (e,f)，字形以 font 的 px 大小畫在原點、置中）
+   *   x, y     字中心的設計座標（1920×1080 空間；= m[4]／scale、m[5]／scale）
+   *   size     字在設計座標的大小（px × √|det m| ／ scale）；rot 旋轉（弧度）
+   *   font     canvas font 字串；px 字型像素；color 字色；a 不透明度（含進退場）；fill／stroke／strokeColor 同引擎
+   *   part     'main'｜'twin'（兩側模式的另一半）
+   *   k        這個字在整句逐字時間裡的位置（-1＝對不上）；s、e 起音／收音秒；w 第幾個詞（沒有逐字時間時都是 null）
+   */
+  function depthGlyphs(p, cut, t, scale, rec) {
+    const log = probeGlyphs(p, t, scale);
+    const twin = cut.companion && typeof cut.companion === 'object' ? cut.companion : null;
+    const tl = rec && rec.ctx ? rec.ctx.timeline : null;
+    const seqs = { main: canonChars(cut.text), twin: twin ? canonChars(twin.text) : [] };
+    const offs = { main: rec && rec.ctx ? rec.ctx.off : -1, twin: rec && rec.ctx ? rec.ctx.twinOff : -1 };
+    const ptr = { main: 0, twin: 0 };
+    const out = [];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const g of log) {
+      const part = g.cut === cut ? 'main' : (twin && g.cut === twin ? 'twin' : null);
+      if (!part || !g.m) continue;
+      const m = g.m, det = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+      const ch = FULLWIDTH[g.ch] || g.ch;
+      const seq = seqs[part];
+      let idx = seq.indexOf(ch, ptr[part]);
+      if (idx < 0) idx = seq.indexOf(ch);
+      if (idx >= 0) ptr[part] = idx + 1;
+      const k = idx >= 0 && offs[part] >= 0 && tl ? offs[part] + idx : -1;
+      const x = m[4] / scale, y = m[5] / scale, size = (g.px || 0) * det / scale;
+      out.push({ ch: g.ch, m: m.slice(), x, y, size, rot: Math.atan2(m[1], m[0]), font: g.font, px: g.px, color: g.color, a: g.a, fill: g.fill, stroke: g.stroke, strokeColor: g.strokeColor,
+        part, k, s: k >= 0 ? tl.s[k] : null, e: k >= 0 ? tl.e[k] : null, w: k >= 0 ? tl.w[k] : null });
+      x0 = Math.min(x0, x - size / 2); x1 = Math.max(x1, x + size / 2); y0 = Math.min(y0, y - size / 2); y1 = Math.max(y1, y + size / 2);
+    }
+    const bb = out.length ? { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 } : null;
+    return { glyphs: out, bb };
+  }
+
+  // 換層的元素（同一個東西從後景換到前景、或反過來）一律交疊：進來的那一層至少早 2 幀出現、離開的那一層至少晚 2 幀才消失，
+  // 中間交叉淡化，不是瞬間切換——兩個 OBS 來源的時鐘差一兩幀也不會出現「兩邊都沒有」的空檔。
+  // 回傳 { back, front }：兩層這一刻各自的不透明度（0–1）。幀數以 30fps 計（60fps 時餘量是 4 幀）。
+  const HANDOFF_FRAMES = 2;
+  const HANDOFF_FPS = 30;
+  function layerHandoff(t, tx, from, opt = {}) {
+    const m = Math.max(HANDOFF_FRAMES / HANDOFF_FPS, Number(opt.fade) > 0 ? Number(opt.fade) : 0.12);
+    const ease = (v) => { const x = J.clamp(v); return x * x * (3 - 2 * x); };
+    const incoming = ease((t - (tx - m)) / m);   // tx−m 開始出現，tx 時全亮
+    const outgoing = 1 - ease((t - tx) / m);     // tx 之前全亮，tx＋m 才完全消失
+    return from === 'front' ? { front: outgoing, back: incoming } : { back: outgoing, front: incoming };
+  }
+
+  // 後景頁也拿節拍與音量（背景圖形與 depth 部件用）；只在後景頁、而且後景層開著時才去抓。
+  // 不掛到 plan 上（plan.beats／energy 只在華麗以上掛，前後景一致）：掛上去會讓跟拍的停留動作在兩頁不一樣，字就對不齊。
+  let sideAudio = null;
+  function beatInfoAt(beats, t) {
+    if (!beats || !beats.length) return null;
+    let lo = 0, hi = beats.length - 1, i = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (beats[m] <= t) { i = m; lo = m + 1; } else hi = m - 1; }
+    if (i < 0) return null;
+    const len = i + 1 < beats.length ? beats[i + 1] - beats[i] : (i > 0 ? beats[i] - beats[i - 1] : 0.5);
+    return { since: t - beats[i], len: Math.max(0.2, len), index: i };
+  }
+  function energyAt(audio, t, win = 0) {
+    const e = audio && audio.energy, rate = audio && audio.energyRate;
+    if (!e || !e.length || !(rate > 0)) return null;
+    const at = (x) => e[Math.min(e.length - 1, Math.max(0, Math.floor(x * rate)))];
+    if (!(win > 0)) return at(t);
+    const n = Math.max(1, Math.min(64, Math.round(win * rate)));
+    let s = 0;
+    for (let k = 0; k < n; k++) s += at(t - win + (k + 0.5) * win / n);
+    return s / n;
+  }
+  function audioFor(p) {
+    if (p && p.__jzAudio) return p.__jzAudio;
+    return layerRole() === 'back' ? sideAudio : null;
+  }
+
+  // 畫一個 depth 部件（side＝'back'｜'front'）。ctx 換到設計座標、不套鏡頭。
+  function drawDepth(ctx, p, t, scale, cut, rec, side) {
+    const D = J.DECOR[rec.key];
+    const fn = D && (side === 'front' ? D.front : D.back);
+    if (typeof fn !== 'function') return false;
+    const stepDur = J.stepDur(p.fx, p.fps);
+    const clock = J.komaOf(p.fx) > 0 ? stepDur : 1 / 24;
+    const tq = Math.floor(t / stepDur + 1e-6) * stepDur;
+    // 停留時（進場完成後）的字範圍：部件決定位置用（每個 cut 量一次；畫布大小或字型變了就重量）
+    const A = avatarNow || avatarZone(p.W, p.H);
+    const restKey = scale.toFixed(4) + ':' + fontsReadyFor + ':' + [A.x, A.y, A.w, A.h].map(Math.round).join(',');
+    if (!rec.rest || rec.rest.key !== restKey) {
+      const tr = cut.start + Math.min((cut.inDur || 0.3) + 0.15, cut.dur * 0.5);
+      const r = depthGlyphs(p, cut, tr, scale, rec);
+      rec.rest = { key: restKey, t: tr, glyphs: r.glyphs, bb: r.bb };
+      rec.layout = depthLayout(p, cut, rec, D);
+    }
+    if (!rec.layout) return false;
+    const { glyphs, bb } = depthGlyphs(p, cut, t, scale, rec);
+    const audio = audioFor(p);
+    const sc = p.style.schemes[cut.scheme % p.style.schemes.length] || p.style.schemes[0];
+    const lt = tq - cut.start;
+    const env = renderer.makeEnv(ctx, p, cut, sc, { pass: 'main', t: tq, lt, ltb: lt, step: Math.floor(tq / clock + 1e-6), scale,
+      allowFilter: renderer.filterOK, energy: energyAt(audio, t), beat: beatInfoAt(audio && audio.beats, tq), layer: side });
+    env.depth = {
+      side, key: rec.key, rest: rec.rest, ctx: rec.ctx, layout: rec.layout,
+      handoff: (tx, from, o) => layerHandoff(t, tx, from, o),
+      energyAt: (tt, win) => energyAt(audio, tt, win),
+    };
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+    try { fn.call(D, env, glyphs, bb, rec.P || {}); } catch (e) { console.warn('[文字PV] 後景字繪製失敗:', rec.key, e); }
+    ctx.restore();
+    return true;
+  }
+
+  // 已經畫好的內容整體乘上 a（destination-in）：後景濃淡只壓背景圖形與後景裝飾
+  function dimCanvas(ctx, a) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`;
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+  }
+
+  // ─── 兩個 OBS 來源的對時 ───
+  // (1) 除錯探針：網址加 ?jzprobe=1（介面沒有入口，預設關）時，前景頁在左上角、後景頁緊貼在它右邊各畫一條時間碼，
+  //     錄下 OBS 畫面就能逐幀比對兩頁實際差幾幀。每條：上排 16 格＝t（10ms 為單位）的二進位、下排一格亮塊每秒掃過 10 格。
+  // (2) 同源的 BroadcastChannel：前景頁每畫一幀就廣播它的 t，後景頁收得到就跟著它（推算到現在），收不到就照自己的時鐘。
+  //     兩個 OBS 瀏覽器來源是不是共用同一個 BroadcastChannel（同一個 CEF 行程／同一個儲存分區）要在實機上確認；
+  //     收不到時行為跟以前一模一樣。面板預覽與 OBS 來源用不同頻道，Spout 輸出不廣播。
+  const QS = (() => {
+    const out = new Map();
+    let q = '';
+    try { q = String((window.location && window.location.search) || ''); } catch (_) { q = ''; }
+    for (const part of q.replace(/^\?/, '').split('&')) {
+      if (!part) continue;
+      const i = part.indexOf('=');
+      try { out.set(decodeURIComponent(i < 0 ? part : part.slice(0, i)), decodeURIComponent(i < 0 ? '' : part.slice(i + 1))); } catch (_) { /* 壞掉的參數略過 */ }
+    }
+    return out;
+  })();
+  const PROBE_ON = QS.get('jzprobe') === '1';
+  const CLOCK_CHANNEL = 'elitesand-jizura-clock:' + (QS.get('preview') === '1' ? 'preview' : 'obs');
+  const CLOCK_FRESH_MS = 250;
+  const clock = { ch: null, last: null, rate: 1, following: false };
+  function clockChannel() {
+    if (clock.ch !== null) return clock.ch;
+    clock.ch = false;
+    if (QS.get('output') === 'spout' || typeof BroadcastChannel !== 'function') return clock.ch;
+    try {
+      clock.ch = new BroadcastChannel(CLOCK_CHANNEL);
+      clock.ch.onmessage = (e) => {
+        const d = e && e.data;
+        if (!d || d.type !== 'jz-clock' || !Number.isFinite(d.t) || !Number.isFinite(d.wall)) return;
+        const prev = clock.last;
+        if (prev && prev.song === d.song && d.wall > prev.wall + 4) {
+          // 速度＝前景時間走多快（變速播放、暫停＝0）；跳轉（差太多）不算進去
+          const r = (d.t - prev.t) / ((d.wall - prev.wall) / 1000);
+          if (Math.abs(d.t - prev.t) < 0.002) clock.rate = 0;
+          else if (r >= 0.2 && r <= 3) clock.rate = clock.rate > 0 ? clock.rate * 0.7 + r * 0.3 : r;
+          else clock.rate = clock.rate > 0 ? clock.rate : 1;
+        }
+        clock.last = { t: d.t, wall: d.wall, song: d.song };
+      };
+    } catch (_) { clock.ch = false; }
+    return clock.ch;
+  }
+  function songKey(tctx) {
+    const meta = tctx && tctx.getTrackMeta ? tctx.getTrackMeta() : null;
+    return String((meta && meta.id) || '');
+  }
+  function broadcastClock(t, tctx) {
+    const ch = clockChannel();
+    if (!ch) return;
+    try { ch.postMessage({ type: 'jz-clock', t, wall: Date.now(), song: songKey(tctx) }); } catch (_) { /* 頻道關了 */ }
+  }
+  // 後景頁：前景頁的 t 推算到現在；沒有新鮮的前景時間（或不同首歌）時回 null
+  function followedTime(tctx) {
+    if (!clockChannel() || !clock.last) { clock.following = false; return null; }
+    const age = Date.now() - clock.last.wall;
+    if (age > CLOCK_FRESH_MS || age < -50 || clock.last.song !== songKey(tctx)) { clock.following = false; return null; }
+    clock.following = true;
+    return clock.last.t + Math.max(0, age) / 1000 * clock.rate;
+  }
+  function drawProbe(ctx, t, back) {
+    const cw = ctx.canvas.width, ch = ctx.canvas.height;
+    const u = Math.max(2, Math.round(ch / 108)), cell = u * 2, bits = 16;
+    const x0 = Math.round(cw * 0.01) + (back ? bits * cell + cell * 2 : 0), y0 = Math.round(ch * 0.01);
+    const code = Math.max(0, Math.floor(t * 100)) & 0xffff;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+    ctx.fillStyle = '#000000'; ctx.fillRect(x0 - u, y0 - u, bits * cell + u * 2, cell * 2 + u * 3);
+    for (let b = 0; b < bits; b++) {
+      ctx.fillStyle = (code >> (bits - 1 - b)) & 1 ? (back ? '#00e5ff' : '#ffea00') : '#333333';
+      ctx.fillRect(x0 + b * cell, y0, cell - 1, cell);
+    }
+    const sweep = Math.floor((t % 1) * 10);
+    for (let k = 0; k < 10; k++) {
+      ctx.fillStyle = k === sweep ? '#ffffff' : '#222222';
+      ctx.fillRect(x0 + k * (bits * cell / 10), y0 + cell + u, bits * cell / 10 - 1, cell);
+    }
+    ctx.restore();
   }
 
   let rootEl = null;
@@ -1215,16 +1584,20 @@
     return { x0: at(0.03) / scale, x1: (at(0.97) + 1) / scale, center: (at(0.5) + 0.5) / scale };
   }
 
-  // 後景頁只畫後景裝飾：沒有後景裝飾的 cut 在後景頁什麼都不畫，不必量歌詞範圍
+  // 後景頁只畫後景裝飾與後景字：兩者都沒有的 cut 在後景頁什麼都不畫，不必量歌詞範圍。
+  // 有後景字的 cut 一定要量（字要跟前景頁的位置對齊，兩頁量法相同、字型載完會重量，見 ensurePlan）
   function hasBackDecor(cut) {
     return !!(cut && (cut.decor || []).some((d) => J.DECOR[d.id] && J.DECOR[d.id].layer === 'back'));
+  }
+  function backNeedsOffset(p, cut) {
+    return hasBackDecor(cut) || isDepthCut(p, cut);
   }
 
   function cutOffset(p, cut) {
     const sign = sideSign();
     if (!cut || !sign || measuring) return 0;
     if (cut.__jzDx !== undefined) return cut.__jzDx;
-    if (layerRole() === 'back' && !hasBackDecor(cut)) return 0;
+    if (layerRole() === 'back' && !backNeedsOffset(p, cut)) return 0;
     const ext = measureCutExtent(p, cut);
     let dx = 0;
     if (ext) {
@@ -1262,7 +1635,7 @@
       const back = layerRole() === 'back';
       while (i < order.length && (did === 0 ? (deadline.didTimeout || deadline.timeRemaining() > 4) : deadline.timeRemaining() > 6)) {
         const c = order[i++];
-        if (c.__jzDx === undefined && (!back || hasBackDecor(c))) { cutOffset(p, c); did++; }
+        if (c.__jzDx === undefined && (!back || backNeedsOffset(p, c))) { cutOffset(p, c); did++; }
       }
       if (i < order.length) idle(step);
     };
@@ -1552,6 +1925,8 @@
       if (flair === 'full' && !quiet && !sides && g === 'cam') extra.push(...FLAIR_STRONG_CAMS);
       if (g === 'fx') {
         list = sides ? ['chroma', 'shake'] : FLAIR_FX[flair].slice();
+        // 2026-11-28 放出的畫面特效：只在全開的全畫面，開關照表（全開本來就強制開高耗能）
+        if (!sides && flair === 'full' && fctx) for (const [k, needs] of PT.RELEASE.fx) if ((needs & fctx.optin) === needs && !list.includes(k)) list.push(k);
         // 閃爍類效果開著：表裡的畫面特效放回（只在置中、照表的華麗度與恐怖風條件；安靜段不放）
         if (fctx && !quiet) for (const k of flashAllowed('fx', fctx).concat(flashAllowed('event', fctx))) if (!list.includes(k)) list.push(k);
       }
@@ -1578,6 +1953,45 @@
       corner: rng.chance(0.5), big: false, mode: rng.pick(['count', 'index']), from: rng.int(0, 20), to: rng.int(30, 999), v: rng.int(0, 5), r: rng() }]);
   }
 
+  // ─── 蓋住畫面的大板版面（華麗的全畫面）───
+  // 業主規則：全畫面可以蓋到主播（要夠華麗），但大板不要連著兩句、而且偏好高潮段。全開不限。
+  const COVER_SET = new Set(PT.COVER_LAYOUTS);
+  const COVER_DAMP = 0.5;
+  function coverBias(styleKey, pool, mul) {
+    const base = J.STYLES[styleKey];
+    const hit = pool.filter((k) => COVER_SET.has(k));
+    if (!base || !hit.length) return styleKey;
+    const st = JSON.parse(JSON.stringify(base));
+    st.bias = st.bias || {};
+    const map = Object.assign({}, st.bias.layout || {});
+    for (const k of hit) { const d = J.LAYOUTS[k]; const w = map[k] != null ? map[k] : (d && d.w != null ? d.w : 1); map[k] = +(w * mul).toFixed(4); }
+    st.bias.layout = map;
+    const id = '__jzCover_' + styleKey + '_' + hashString(JSON.stringify(map));
+    if (!J.STYLES[id]) J.STYLES[id] = st;
+    return id;
+  }
+  // 規劃後：前一句（任一個 cut）用了大板，這一句的大板換成同一段落池裡不蓋畫面、排得下的版面（依 seed 決定，前後景一致）。
+  // 非高潮段的大板再有一半（依 seed）換掉：上游的段落調色盤會把權重攤平，只調 style 權重偏不過去
+  function spaceCoverLayouts(cuts, lineProfile, pools, seed, plan0) {
+    let prevLineCover = false, curLine = -1, curCover = false;
+    for (const c of cuts) {
+      if (c.line < 0 || c.layout === 'interlude') continue;
+      if (c.line !== curLine) { prevLineCover = curLine >= 0 && curLine === c.line - 1 ? curCover : false; curLine = c.line; curCover = false; }
+      if (!COVER_SET.has(c.layout)) continue;
+      const damp = lineProfile[c.line] !== 'loud' && hashString(seed + ':coverdamp:' + c.line) % 2 === 0;
+      if (!prevLineCover && !damp) { curCover = true; continue; }
+      const n = canonChars(c.text).length;
+      const pool = (pools[lineProfile[c.line]] || []).filter((k) => !COVER_SET.has(k) && J.LAYOUTS[k] && (!J.LAYOUTS[k].fits || J.LAYOUTS[k].fits(n)));
+      if (!pool.length) { curCover = true; continue; }
+      const k = pool[hashString(seed + ':cover:' + c.index + ':' + c.start.toFixed(3)) % pool.length];
+      const LD = J.LAYOUTS[k];
+      let params = {};
+      try { params = LD.plan(J.rng(hashString(seed + ':coverp:' + c.start.toFixed(3))), { text: c.text, n, W: plan0.W, H: plan0.H, dur: c.dur }, plan0.style) || {}; } catch (e) { params = {}; }
+      c.layout = k; c.params = params;
+      if (LD.treat === false && c.treat !== 'none') { c.treat = 'none'; c.treatP = {}; }
+    }
+  }
+
   function buildPlan(lines, meta) {
     const aspect = '16:9';
     const flair = flairLevel();
@@ -1591,17 +2005,22 @@
     const extended = F || partsMode() === 'extended';
     // 華麗以上：大面積（全開再加高耗能）當下限；使用者另外開的照樣算
     const optin = optinFlags() | (F ? OPTIN_LARGE : 0) | (flair === 'full' ? OPTIN_HEAVY : 0);
+    // 部件表的列另外看「閃爍類」（位元 8，華麗以上才算）；optin 本身維持原本的意義（決定要不要開上游的部件組）
+    const optinRows = optin | (F && flashyOn() ? OPTIN_FLASHY : 0);
     const layoutCandidates = (sides
       ? CENTER_FREE_LAYOUTS.concat(extended ? EXT_CENTER_FREE_LAYOUTS : [])
-      : SAFE_LAYOUTS_LANDSCAPE.concat(extended ? EXT_SAFE_LAYOUTS : [])).concat(optinLayouts(optin, sides));
+      : SAFE_LAYOUTS_LANDSCAPE.concat(extended ? EXT_SAFE_LAYOUTS : [])).concat(optinLayouts(optinRows, sides));
     const quietLayouts = QUIET_LAYOUTS.concat(extended ? EXT_QUIET_LAYOUTS : []);
     // 全畫面的華麗以上不限覆蓋率：吵的版面也收（安靜段除外，見下面）；全開再加幾個較重的版面
     const safe = new Set(layoutCandidates.filter((k) => !heavy.has(k) && (mode === 'chaotic' || !busy.has(k) || (F && !sides))));
     if (flair === 'full' && !sides) for (const k of FLAIR_HEAVY_LAYOUTS) if (J.LAYOUTS[k]) safe.add(k);
     const profiles = mode === 'calm' ? PROFILES_CALM : PROFILES;
     const koma = motionMode() === 'koma';
-    const sections = meta && Array.isArray(meta.sections) && meta.sections.length ? meta.sections : null;
-    const seed = hashString((meta && meta.id) || (lines[0] && lines[0].text) || 'elitesand');
+    let sections = meta && Array.isArray(meta.sections) && meta.sections.length ? meta.sections : null;
+    // 「換一組演出」：每首的變化號（0＝原本那一組，seed 不變）
+    const salt = meta && Number.isInteger(meta.jizuraSalt) && meta.jizuraSalt > 0 ? meta.jizuraSalt : 0;
+    const baseSeed = hashString((meta && meta.id) || (lines[0] && lines[0].text) || 'elitesand');
+    const seed = salt ? hashString(baseSeed + ':variation:' + salt) : baseSeed;
     let style = pickStyle(seed);
     const scale = intensityScale();
     let fg = toHex(cssVar('--lyric-color', '#ffffff'), '#ffffff');
@@ -1614,6 +2033,8 @@
       .map((line) => ({ time: Number(line.time) || 0, text: escapeLyricText(line.text), words: Array.isArray(line.words) ? line.words : null }))
       .filter((line) => !isInterludeText(line.text));
     if (!usable.length) return null;
+    // 沒有段落分析：用歌詞重複與長空檔推估段落（lyric-sections.js，只看文字與時間，前後景一致；信心不夠時維持整首一段）
+    if (!sections && window.LyricSections) sections = window.LyricSections.forPlan(usable);
     const hasWords = original ? original.songHasWords(usable) : false;
     // 濃厚：語言要在規劃前知道（決定要不要拿掉點陣字）；用引擎自己的偵測
     const denseLang = dense && J.resolveLang ? J.resolveLang({ lang: 'auto', lyrics: usable.map((l) => l.text).join('\n'), title: (meta && meta.title) || '' }) : 'ja';
@@ -1632,6 +2053,7 @@
       return sectionIndexAt(sections, (line.time + Math.min(1500, Math.max(0, next - line.time) / 2)) / 1000);
     });
     const used = [...new Set(lineProfile)];
+    const poolOfProfile = {};
     const cuts = [];
     const events = [];
     let base = null;
@@ -1642,8 +2064,8 @@
       // 華麗以上：部件池往上推一級（安靜段用標準池、標準用狂放池）
       const poolTier = F ? FLAIR_TIER[flair][composition] : composition;
       const basePool = extended ? EXTENDED_POOLS[poolTier] : COMPONENT_POOLS[poolTier];
-      let components = dense ? denseComponents(basePool, poolTier, optin, sides) : withOptin(basePool, poolTier, optin, sides);
-      const fctx = { flashy, flair, placement: placement(), sides, horror: !!(optin & OPTIN_HORROR), dense, quiet: !!prof.quietOnly };
+      let components = dense ? denseComponents(basePool, poolTier, optinRows, sides) : withOptin(basePool, poolTier, optinRows, sides);
+      const fctx = { flashy, flair, placement: placement(), sides, horror: !!(optin & OPTIN_HORROR), dense, quiet: !!prof.quietOnly, optin: optinRows };
       if (F) components = flairComponents(components, flair, sides, !!prof.quietOnly, fctx);
       // 兩側模式下安靜清單跟輕量清單的交集只剩少數幾個，不夠時退回全部輕量版面（動作仍只用 calm 部品）
       const quietPool = quietLayouts.filter((k) => safe.has(k));
@@ -1669,6 +2091,9 @@
       if (F && !sides) layoutPool = layoutPool.filter((k) => !FLAIR_FULL_SKIP_LAYOUTS.includes(k));
       if (F && !flashy) layoutPool = layoutPool.filter((k) => !FLAIR_FLICKER_LAYOUTS.includes(k));
       if (F) profStyle = flairStyle(profStyle, Object.assign({ layout: layoutPool }, components), flair);
+      // 華麗的全畫面：蓋住畫面的大板版面（COVER_LAYOUTS）偏好高潮段，其他段權重 ×0.5（全開不限）
+      if (flair === 'ornate' && !sides && profileId !== 'loud') profStyle = coverBias(profStyle, layoutPool, COVER_DAMP);
+      poolOfProfile[profileId] = layoutPool;
       const lrc = usable.map((line, i) => {
         // 高潮段落的第一句＝衝擊句（引擎會給大字、閃爍與震動）
         const impact = prof.impactFirst && lineProfile[i] === profileId && (i === 0 || lineProfile[i - 1] !== profileId);
@@ -1721,7 +2146,8 @@
       };
       // 華麗以上的全畫面：只動到字的轉場；全開的非安靜段再加整片掃過的板（都不閃）
       if (F && !sides) {
-        const tr = TRANS_TEXT.concat(flair === 'full' && !prof.quietOnly ? TRANS_PANEL.concat(flashAllowed('trans', fctx)) : []);
+        const tr = TRANS_TEXT.concat(flair === 'full' && !prof.quietOnly ? TRANS_PANEL.concat(flashAllowed('trans', fctx))
+          .concat(PT.RELEASE.trans.filter(([, needs]) => (needs & optinRows) === needs).map(([k]) => k)) : []);
         project.enabled.trans = Object.fromEntries(J.order('trans').map((k) => [k, tr.includes(k)]));
       }
 
@@ -1779,6 +2205,19 @@
     }
 
     cuts.sort((a, b) => a.start - b.start);
+    if (flair === 'ornate' && !sides) spaceCoverLayouts(cuts, lineProfile, poolOfProfile, seed, base);
+    // 巨大字一家：watermarkKanji 不連著兩個 cut（第二個拿掉，兩側模式的另一半一起）
+    let prevWm = false;
+    for (const c of cuts) {
+      const wm = (c.decor || []).some((d) => d.id === 'watermarkKanji');
+      if (wm && prevWm) {
+        c.decor = c.decor.filter((d) => d.id !== 'watermarkKanji');
+        if (c.companion && typeof c.companion === 'object') c.companion.decor = c.decor;
+        prevWm = false;
+        continue;
+      }
+      prevWm = wm;
+    }
     alignCutsToWords(cuts, events, usable);
     if (original) original.annotate(cuts, usable);
     // 華麗以上的兩側：間奏「自動」改用數拍格（中央的倒數會壓到主播；有節拍時一格一拍）
@@ -1802,8 +2241,10 @@
   // ─── 後景：背景段的規劃 ───
   // 候選：BACK_BG 裡、引擎有載入、需要的開關都有開（濃厚時恐怖背景自動納入大面積）；安靜段只用 quiet 的。
   // 恐怖風關著時恐怖背景不進候選；濃厚時以恐怖背景為主（權重 ×DENSE_BOOST，不夠 BG_DENSE_MIN 個才補安靜的一般背景）。
-  function backgroundPool(flags, quiet, dense) {
-    const rows = BACK_BG.filter(([k, needs, q]) => J.BG[k] && (!quiet || q));
+  // released：2026-11-28 小修後放出的 5 個背景（PT.RELEASE.bg）只在擴充部件或華麗以上出現；標準部件＋內斂的後景跟以前一樣
+  const RELEASED_BG = new Set(PT.RELEASE.bg.map((r) => r[0]));
+  function backgroundPool(flags, quiet, dense, released) {
+    const rows = BACK_BG.filter(([k, needs, q]) => J.BG[k] && (!quiet || q) && (released || !RELEASED_BG.has(k)));
     const ok = (needs, f) => (needs & f) === needs;
     if (dense) {
       const horror = rows.filter(([, needs]) => (needs & OPTIN_HORROR) && ok(needs, denseFlags(flags)));
@@ -1814,23 +2255,116 @@
     return rows.filter(([, needs]) => ok(needs, flags)).map(([k]) => [k, 1]);
   }
 
+  // ─── 上游的「巨大字」部件改用主角詞（跟「背後大字」同一套主角詞規則：部件包的 depthHero，斷詞在部件包裡呼叫；這支檔案不直接用斷詞模組）───
+  // bigChar 原本取這句第一個非標點字、watermarkKanji 隨機取一個漢字；改成把 cut 的文字換成主角詞（1–2 個中日文字）再交給它們畫。
+  // 沒有主角詞（英文、斷詞模組不在、主角詞太長）時照上游原本的選法。cut 的替身每個 cut 只建一次（上游用 cut 當 WeakMap 的鍵記時間）。
+  const heroCuts = new WeakMap();
+  function heroText(p, cut) {
+    const pack = J.ES_PACK;
+    if (!pack || typeof pack.depthHero !== 'function' || !cut) return null;
+    const twin = cut.companion && typeof cut.companion === 'object' ? cut.companion : null;
+    const text = twin ? String(cut.text || '') + String(twin.text || '') : String(cut.text || '');
+    const info = p && p.__jzLines;
+    const tl = info && cut.line >= 0 ? depthTimeline(info.usable[cut.line]) : null;
+    let off = -1;
+    if (tl) off = findSeq(tl.chars, canonChars(cut.text), 0);
+    try { const h = pack.depthHero(cut, { text, timeline: tl, off, twinOff: -1, heroOnly: true }); return h && h.text ? h.text : null; } catch (e) { return null; }
+  }
+  function heroCut(p, cut, key) {
+    let m = heroCuts.get(cut);
+    if (!m) { m = {}; heroCuts.set(cut, m); }
+    if (m.v === undefined) {
+      // 單字部件（bigChar、watermarkKanji）一律用主角詞的第一個字，兩個部件同一句會是同一個字
+      const full = heroText(p, cut);
+      const hero = full ? [...full][0] : null;
+      m.v = hero ? Object.create(cut, { text: { value: hero, enumerable: true }, lineText: { value: hero, enumerable: true }, __jzHeroOf: { value: cut } }) : cut;
+    }
+    return m.v;
+  }
+  // ─── 太淡的後景裝飾：後景頁上跟背景圖形一樣走去底色＋增益 ───
+  // 2026-11-28 第四輪：放出的後景裝飾裡有幾個在後景頁幾乎看不見（上游用接近底色的顏色、或很低的 alpha 畫，
+  // 疊在直播畫面上等於沒有）。只在後景頁：先鋪 scheme 底色、畫裝飾，再用跟背景同一個去底色 shader 乘上增益，
+  // 讓最濃的地方到 45–60% 左右（數字見 shots3/INDEX.txt）。這些裝飾只在擴充池，標準部件的畫面不變。
+  const FAINT_DECOR_GAIN = { grid: 7.5, halftonePatch: 3.6, smoke: 2.3, starField: 2.1, rainStreaks: 1.8, bokeh: 1.7, seigaiha: 1.6, asanoha: 1.5, ruledLines: 1.3 };
+  let faintCv = null;
+  (function wrapFaintDecor() {
+    for (const [k, gain] of Object.entries(FAINT_DECOR_GAIN)) {
+      const D = J.DECOR[k];
+      if (!D || D.__jzFaint) continue;
+      const draw = D.draw;
+      D.draw = function (env, bb, P) {
+        const ctx = env && env.ctx;
+        if (!ctx || !ctx.canvas || layerRole() !== 'back' || c2a === false || !env.sc) return draw.call(this, env, bb, P);
+        const dev = ctx.canvas;
+        if (!faintCv) faintCv = document.createElement('canvas');
+        if (faintCv.width !== dev.width || faintCv.height !== dev.height) { faintCv.width = dev.width; faintCv.height = dev.height; }
+        const x = faintCv.getContext('2d');
+        x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none';
+        x.fillStyle = env.sc.bg; x.fillRect(0, 0, dev.width, dev.height);
+        x.setTransform(ctx.getTransform()); x.globalAlpha = ctx.globalAlpha;
+        // 引擎的 env 小工具（line、rect、circle…）綁死在原本的 ctx 上：用同一個 Renderer 重建一份綁在暫存畫布的 env，
+        // 再把狀態欄位（時間、進退場、zone…）照抄過去
+        if (!renderer || typeof renderer.makeEnv !== 'function' || !env.plan) return draw.call(this, env, bb, P);
+        const fenv = renderer.makeEnv(x, env.plan, env.cut, env.sc, { pass: env.pass, t: env.t, lt: env.lt, ltb: env.ltb, step: env.step, scale: env.scale });
+        for (const key of Object.keys(env)) if (key !== 'ctx' && typeof env[key] !== 'function') fenv[key] = env[key];
+        let r;
+        try { r = draw.call(this, fenv, bb, P); } catch (e) { return draw.call(this, env, bb, P); }
+        const img = colorToAlpha(faintCv, env.sc.bg, gain);
+        if (!img) return draw.call(this, env, bb, P);
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(img, 0, 0, dev.width, dev.height);
+        ctx.restore();
+        return r;
+      };
+      D.__jzFaint = true;
+    }
+  }());
+
+  (function wrapHeroParts() {
+    const D = J.DECOR.watermarkKanji;
+    if (!D || D.__jzHero) return;
+    const draw = D.draw;
+    D.draw = function (env, bb, P) {
+      const cut = env && env.cut;
+      if (!cut || cut.line < 0) return draw.call(this, env, bb, P);
+      const hc = heroCut(env.plan, cut, 'watermarkKanji');
+      return draw.call(this, hc === cut ? env : Object.assign({}, env, { cut: hc }), bb, P);
+    };
+    D.__jzHero = true;
+  }());
+
   function planBackgrounds(p) {
     const info = p && p.__jzLines;
     if (!info || !info.usable.length) return [];
     const { usable, lineProfile, lineSection, seed, quietAll, dense, flair } = info;
     const F = flair && flair !== 'restrained';
     const flags = optinFlags() | (F ? OPTIN_LARGE : 0) | (flair === 'full' ? OPTIN_HEAVY : 0);
-    // 句子分段：段落交界一定換；同一段太長就平均切成每段不超過 BG_BLOCK_LINES 句
+    const perLine = bgSwitchMode() === 'line';
     const groups = [];
-    let i = 0;
-    while (i < usable.length) {
-      let j = i;
-      while (j + 1 < usable.length && lineSection[j + 1] === lineSection[i]) j++;
-      const n = j - i + 1, parts = Math.ceil(n / BG_BLOCK_LINES);
-      for (let k = 0; k < parts; k++) groups.push([i + Math.floor(n * k / parts), i + Math.floor(n * (k + 1) / parts) - 1]);
-      i = j + 1;
-    }
     const cuts = p.cuts;
+    if (perLine) {
+      // 換景「每一句」：一句一段；這句在畫面上不到 BG_LINE_MIN 秒（到下一句開始）就併進上一段，背景不會一直閃換
+      const lineEnd = (li) => (li + 1 < usable.length ? usable[li + 1].time / 1000 : Math.max(usable[li].time / 1000 + 4, ...cuts.filter((c) => c.line === li).map((c) => c.end)));
+      for (let li = 0; li < usable.length; li++) {
+        const short = lineEnd(li) - usable[li].time / 1000 < BG_LINE_MIN;
+        if (short && groups.length) groups[groups.length - 1][1] = li;
+        else groups.push([li, li]);
+      }
+    } else {
+      // 換景「跟著段落」：段落交界一定換；同一段太長就平均切成每段不超過 BG_BLOCK_LINES 句（段落來自 profileAt／sectionIndexAt 那條路）
+      let i = 0;
+      while (i < usable.length) {
+        let j = i;
+        while (j + 1 < usable.length && lineSection[j + 1] === lineSection[i]) j++;
+        const n = j - i + 1, parts = Math.ceil(n / BG_BLOCK_LINES);
+        for (let k = 0; k < parts; k++) groups.push([i + Math.floor(n * k / parts), i + Math.floor(n * (k + 1) / parts) - 1]);
+        i = j + 1;
+      }
+    }
+    // 巨大字一家（背後大字、watermarkKanji、bigChar）不同時、不前後相連：有 watermarkKanji 的句子前後一句不放 bigChar
+    const wmLines = new Set();
+    for (const c of cuts) if (c.line >= 0 && (c.decor || []).some((d) => d.id === 'watermarkKanji')) { wmLines.add(c.line - 1); wmLines.add(c.line); wmLines.add(c.line + 1); }
     const first = cuts.length ? cuts[0].start : usable[0].time / 1000;
     const last = cuts.length ? Math.max(...cuts.map((c) => c.end)) : usable[usable.length - 1].time / 1000 + 4;
     const blocks = [];
@@ -1839,18 +2373,24 @@
       const t0 = gi === 0 ? Math.max(0, Math.min(first, usable[a].time / 1000)) : usable[a].time / 1000;
       const profile = quietAll ? 'quiet' : lineProfile[a];
       const quiet = quietAll || PROFILES[profile].quietOnly;
-      const rng = J.rng(hashString(seed + ':bg:' + gi));
+      const rng = J.rng(hashString(seed + (perLine ? ':bgl:' : ':bg:') + gi));
       let key = 'none';
-      if (!rng.chance((F ? BG_NONE_CHANCE_FLAIR : BG_NONE_CHANCE)[profile] ?? 0.2)) {
-        const cands = backgroundPool(flags, quiet, dense)
+      // 每一句換景時不抽「空白」：忙碌的句子之間突然整片沒背景，看起來像沒載入（跟著段落照舊有機會空白）
+      const noneRoll = rng.chance((F ? BG_NONE_CHANCE_FLAIR : BG_NONE_CHANCE)[profile] ?? 0.2);
+      if (perLine || !noneRoll) {
+        const bigBlocked = blocks.length && blocks[blocks.length - 1].key === 'bigChar' || [...Array(b - a + 1).keys()].some((d) => wmLines.has(a + d));
+        // 每一句換的時候最近 BG_LINE_RECENT 個用過的直接不抽（池子太小時退回降權）
+        const pool = backgroundPool(flags, quiet, dense, F || partsMode() === 'extended').filter(([k]) => !(k === 'bigChar' && bigBlocked));
+        const fresh = perLine ? pool.filter(([k]) => !recent.includes(k)) : pool;
+        const cands = (fresh.length >= 3 ? fresh : pool)
           .map(([k, w]) => [k, w * (J.BG[k].w ?? 1) * (recent.includes(k) ? 0.15 : 1)]);
         if (cands.length) key = rng.wpick(cands);
       }
       const anchor = cuts.find((c) => c.line >= a && c.line <= b && c.layout !== 'interlude') || cuts[0] || null;
       let P = {};
       if (key !== 'none' && J.BG[key].plan) { try { P = J.BG[key].plan(rng, p.style) || {}; } catch (e) { P = {}; } }
-      blocks.push({ key, P, t0, t1: 0, anchor, lines: [a, b] });
-      recent.push(key); if (recent.length > 2) recent.shift();
+      blocks.push({ key, P, t0, t1: 0, anchor, lines: [a, b], fade: perLine ? BG_FADE_LINE : BG_FADE });
+      recent.push(key); if (recent.length > (perLine ? BG_LINE_RECENT : 2)) recent.shift();
     });
     for (let k = 0; k < blocks.length; k++) blocks[k].t1 = k + 1 < blocks.length ? blocks[k + 1].t0 : last + 0.5;
     return blocks;
@@ -1862,8 +2402,9 @@
     const bi = blocks.findIndex((b) => t >= b.t0 && t < b.t1);
     if (bi < 0) return out;
     const b = blocks[bi], prev = blocks[bi - 1];
-    const fin = J.clamp((t - b.t0) / BG_FADE);
-    const fout = bi === blocks.length - 1 ? J.clamp((b.t1 - t) / BG_FADE) : 1;
+    const fade = b.fade || BG_FADE;
+    const fin = J.clamp((t - b.t0) / fade);
+    const fout = bi === blocks.length - 1 ? J.clamp((b.t1 - t) / fade) : 1;
     if (b.key !== 'none') out.push({ block: b, alpha: (prev || bi === 0 ? fin : 1) * fout });
     if (prev && prev.key !== 'none' && fin < 1) out.push({ block: prev, alpha: 1 - fin, ending: true });
     return out.filter((x) => x.alpha > 0.002);
@@ -1872,14 +2413,14 @@
   // ─── 後景：去底色（color to alpha，WebGL）───
   // 輸入是「鋪滿底色 bg 再畫背景」的不透明畫布；每個像素算它離底色多遠（各色版取最大，往亮、往暗分開算），
   // 那就是不透明度，顏色再除回去。疊回 bg 時跟原圖一樣；疊在別的畫面上就是同色調的半透明薄層。
-  const C2A_FS = 'precision mediump float;uniform sampler2D u_tex;uniform vec3 u_bg;varying vec2 v_uv;'
+  const C2A_FS = 'precision mediump float;uniform sampler2D u_tex;uniform vec3 u_bg;uniform float u_gain;uniform vec3 u_tint;uniform float u_tintK;uniform float u_cap;varying vec2 v_uv;'
     + 'void main(){vec3 c=texture2D(u_tex,v_uv).rgb;vec3 d=c-u_bg;'
     + 'vec3 up=d/max(vec3(1.0)-u_bg,vec3(0.001));vec3 dn=-d/max(u_bg,vec3(0.001));vec3 a3=max(up,dn);'
     + 'float a=clamp(max(max(a3.r,a3.g),a3.b),0.0,1.0);'
-    + 'vec3 col=a>0.002?clamp(u_bg+d/a,0.0,1.0):vec3(0.0);gl_FragColor=vec4(col*a,a);}';
+    + 'vec3 col=a>0.002?clamp(u_bg+d/a,0.0,1.0):vec3(0.0);a=min(clamp(a*u_gain,0.0,1.0),u_cap);col=mix(col,u_tint,u_tintK);gl_FragColor=vec4(col*a,a);}';
   const C2A_VS = 'attribute vec2 a_p;varying vec2 v_uv;void main(){v_uv=vec2(a_p.x*0.5+0.5,0.5-a_p.y*0.5);gl_Position=vec4(a_p,0.0,1.0);}';
   let c2a = null; // { canvas, gl, tex, uBg } | false（不支援）
-  function colorToAlpha(src, bgHex) {
+  function colorToAlpha(src, bgHex, gain = 1, look = null) {
     if (c2a === false) return null;
     if (!c2a) {
       try {
@@ -1901,7 +2442,7 @@
         gl.bindTexture(gl.TEXTURE_2D, tex);
         for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_tex'), 0);
-        c2a = { canvas: cv, gl, uBg: gl.getUniformLocation(prog, 'u_bg') };
+        c2a = { canvas: cv, gl, uBg: gl.getUniformLocation(prog, 'u_bg'), uGain: gl.getUniformLocation(prog, 'u_gain'), uTint: gl.getUniformLocation(prog, 'u_tint'), uTintK: gl.getUniformLocation(prog, 'u_tintK'), uCap: gl.getUniformLocation(prog, 'u_cap') };
       } catch (e) {
         console.warn('[文字PV] 後景去底色無法使用 WebGL，背景改直接畫在透明底上:', e && e.message);
         c2a = false;
@@ -1916,6 +2457,11 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     const n = parseInt(String(bgHex).slice(1), 16);
     gl.uniform3f(uBg, ((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+    gl.uniform1f(c2a.uGain, gain);
+    const tn = look && look.tint ? parseInt(String(look.tint).slice(1), 16) : 0;
+    gl.uniform3f(c2a.uTint, ((tn >> 16) & 255) / 255, ((tn >> 8) & 255) / 255, (tn & 255) / 255);
+    gl.uniform1f(c2a.uTintK, look && look.tint ? 1 : 0);
+    gl.uniform1f(c2a.uCap, look && look.cap ? look.cap : 1);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return cv;
@@ -1950,19 +2496,31 @@
       if (useC2A) { bx.fillStyle = sc.bg; bx.fillRect(0, 0, bw, bh); } else bx.clearRect(0, 0, bw, bh);
       bx.setTransform(scale * bw / cw, 0, 0, scale * bh / ch, 0, 0);
       const lt = Math.max(0, tq - block.t0);
-      const env = renderer.makeEnv(bx, p, block.anchor, sc, { pass: 'main', t: tq, lt, ltb: lt, step: Math.floor(tq / clock + 1e-6), scale,
-        allowFilter: renderer.filterOK && !opts.fast, energy: null, beat: null, bgOnly: true });
+      const audio = audioFor(p);
+      // 讀歌詞的背景跟著正在唱的這一句（片頭卡、間奏卡時沿用背景段的第一句）
+      const cur = TEXT_BG.includes(block.key) ? J.cutAt(p, t) : null;
+      const anchor = cur && cur.line >= 0 && cur.layout !== 'interlude' ? (block.key === 'bigChar' ? heroCut(p, cur, block.key) : cur) : block.anchor;
+      const env = renderer.makeEnv(bx, p, anchor, sc, { pass: 'main', t: tq, lt, ltb: lt, step: Math.floor(tq / clock + 1e-6), scale,
+        allowFilter: renderer.filterOK && !opts.fast, energy: energyAt(audio, t), beat: beatInfoAt(audio && audio.beats, tq), bgOnly: true });
       env.pIn = 1; env.pOut = 0;
       bx.save();
       try { D.draw(env, block.P || {}); } catch (e) { console.warn('[文字PV] 背景繪製失敗:', block.key, e); }
       bx.restore();
-      const img = useC2A ? colorToAlpha(bgCv, sc.bg) : bgCv;
+      const lively = (p.__jzLines && p.__jzLines.flair && p.__jzLines.flair !== 'restrained') || partsMode() === 'extended';
+      let gain = BG_GAIN[block.key] || (lively ? audioGain(block.key, env) : 1), look = null;
+      if (block.key === 'bigChar') {
+        const L = bigCharLook();
+        gain = L.gain;
+        // 強調色：跟背後大字外框同一條規則（強調色跟底色對比 ≥1.8 才用，不然用字色）
+        if (L.tint) look = { tint: J.contrast(sc.accent || sc.fg || '#ffffff', sc.bg) >= 1.8 && sc.accent ? sc.accent : (sc.fg || '#ffffff'), cap: L.cap };
+      }
+      const img = useC2A ? colorToAlpha(bgCv, sc.bg, gain, look) : bgCv;
       // WebGL 剛好不能用（第一次初始化失敗、context 遺失）：整批重畫一次（失敗就改成直接畫在透明底上）
       if (!img) { if (!opts.retried) return drawBackgrounds(ctx, p, t, scale, Object.assign({}, opts, { retried: true })); continue; }
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = 'destination-over';
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = alpha * (opts.alpha == null ? 1 : opts.alpha);
       ctx.drawImage(img, 0, 0, cw, ch);
       ctx.restore();
       drawn++;
@@ -1990,7 +2548,7 @@
     const secs = meta && Array.isArray(meta.sections) ? meta.sections.length + ':' + (meta.sections[0] ? meta.sections[0].label : '') : '-';
     return [
       lines.length, lines[0] ? lines[0].time : 0, lines.length ? lines[lines.length - 1].time : 0,
-      meta ? meta.id : '', secs, placement(), flairLevel(), flashyOn(), motionMode(), partsMode(), optinFlags(), horrorLevel(), horrorPaletteOn(), interludeMode(), !!originalParts(),
+      meta ? meta.id : '', meta ? meta.jizuraSalt || 0 : 0, secs, placement(), flairLevel(), flashyOn(), motionMode(), partsMode(), optinFlags(), horrorLevel(), horrorPaletteOn(), interludeMode(), !!originalParts(),
       document.body.dataset.lyricIntensity || '',
       cssVar('--lyric-color', ''), cssVar('--lyric-color-active', ''), JSON.stringify(typography),
     ].join('|');
@@ -2027,7 +2585,10 @@
         const forKey = planKey;
         const keys = typeof J.fontsOfPlan === 'function' ? J.fontsOfPlan(plan) : null;
         J.ensureFonts(text, keys).then(() => {
-          if (planKey === forKey) { fontsReadyFor = forKey; lastStepKey = ''; }
+          if (planKey !== forKey) return;
+          fontsReadyFor = forKey; lastStepKey = '';
+          // 系統字頂著時量的偏左／偏右位移作廢、照真正的字型重量：前景頁與後景頁字型載完的時間不同，不重量的話兩頁會各自留著不同的位移
+          if (plan && sideSign()) { for (const c of plan.cuts) { delete c.__jzDx; if (c.companion && typeof c.companion === 'object') delete c.companion.__jzDx; } scheduleMeasure(plan); }
         }).catch(() => {});
       }
     }
@@ -2035,11 +2596,16 @@
   }
 
   // 華麗以上：有節拍資料就掛上（不重新規劃）；每幀只做一次 Map 查詢
+  // 後景頁（後景層開著時）不論華麗度都取：背景圖形與後景字用（sideAudio，不掛到 plan，見 audioFor）。
+  // 取用是惰性的：第一次真的要畫這首歌時才發 /beatmap/:id，同一首只取一次（伺服器那邊第一次要解碼分析、之後讀快取）。
   function syncAudio(p, tctx) {
-    if (!p || !p.__jzFlair) return;
+    const side = layerRole() === 'back' && backLayerOn();
+    if (!p || (!p.__jzFlair && !side)) return;
     const meta = tctx && tctx.getTrackMeta ? tctx.getTrackMeta() : null;
     const entry = requestAudio(meta);
     const data = entry && entry.status === 'ok' ? entry.data : null;
+    if (side && sideAudio !== data) { sideAudio = data; lastStepKey = ''; }
+    if (!p.__jzFlair) return;
     if (p.__jzAudio !== data && (data || p.__jzAudio)) { attachAudio(p, data); lastStepKey = ''; }
     else if (p.__jzAudio === undefined) p.__jzAudio = null;
   }
@@ -2074,7 +2640,7 @@
   // 後景頁：背景段只在後景頁（與除錯）才排，前景頁完全不碰
   function ensureBackgrounds(p) {
     if (!p) return null;
-    const key = String(optinFlags()) + horrorLevel();
+    const key = String(optinFlags()) + horrorLevel() + bgSwitchMode() + partsMode();
     if (p.__jzBgBlocks && p.__jzBgKey === key) return p.__jzBgBlocks;
     p.__jzBgKey = key;
     try { p.__jzBgBlocks = planBackgrounds(p); } catch (e) { console.warn('[文字PV] 背景規劃失敗:', e); p.__jzBgBlocks = []; }
@@ -2089,16 +2655,22 @@
     const p = ensurePlan(tctx);
     if (!p) { ctx2d.clearRect(0, 0, canvas.width, canvas.height); lastStepKey = ''; return; }
     syncAudio(p, tctx);
-    const t = Math.max(0, timeMs / 1000);
+    // 後景頁：收得到前景頁廣播的時間就跟它走（見「兩個 OBS 來源的對時」），收不到照自己的時鐘
+    const followT = back && backLayerOn() ? followedTime(tctx) : null;
+    const t = Math.max(0, followT != null ? followT : timeMs / 1000);
+    if (!back && backLayerOn()) broadcastClock(t, tctx);
     const cut = J.cutAt(p, t);
+    avatarNow = avatarZone(p.W, p.H);
     // 每個 cut 用自己段落的 fx（動作強度、コマ打ち…）；renderer 從 plan.fx 讀
     if (cut && cut.fx) p.fx = cut.fx;
     // コマ打ち（12 張/秒）時同一格內畫面不變，不必每個 60fps 幀都重畫——OBS 裡省 GPU
     const stepDur = J.stepDur(p.fx, p.fps);
     // 前景頁：設定開著且有後景頁在畫 → 只畫前景（後景裝飾交給後景頁）；否則跟以前一樣單層
     const split = !back && backLayerOn() && backPeerReady();
+    // 後景字：只有後景頁真的在畫（而且看得見）時才用；這個 cut 沒排到就完全不跑
+    const depthRec = (back || split) && cut ? (depthMap(p) || new Map()).get(cut) || null : null;
     const stepKey = `${cut ? cut.index : -1}:${Math.floor(t / stepDur + 1e-6)}:${canvas.width}${split ? ':f' : ''}`;
-    if (!force && stepKey === lastStepKey && J.komaOf(p.fx) > 0) return;
+    if (!force && stepKey === lastStepKey && J.komaOf(p.fx) > 0 && !PROBE_ON) return;
     lastStepKey = stepKey;
     const drawWall = Date.now(); // 這一幀取用時間點的牆鐘（除錯對時用；繪製本身要花的時間不算進去）
     try {
@@ -2112,12 +2684,16 @@
         opt.noPost = true;
         ensureBackgrounds(p);
         renderer.frame(ctx2d, p, t, opt);
-        drawBackgrounds(ctx2d, p, t, opt.scale);
-        const o = String(backOpacity());
-        if (canvas.style.opacity !== o) canvas.style.opacity = o;
+        // 後景濃淡只壓背景圖形與後景裝飾：先把後景裝飾乘上去、再畫後景字（部件自己的濃淡）、最後背景圖形墊在最下面
+        const op = backOpacity();
+        if (op < 0.999) dimCanvas(ctx2d, op);
+        if (depthRec) drawDepth(ctx2d, p, t, opt.scale, cut, depthRec, 'back');
+        drawBackgrounds(ctx2d, p, t, opt.scale, { alpha: op });
+        if (canvas.style.opacity) canvas.style.opacity = '';
       } else {
         if (split) opt.layer = 'front';
         renderer.frame(ctx2d, p, t, opt);
+        if (split && depthRec) drawDepth(ctx2d, p, t, opt.scale, cut, depthRec, 'front');
         // 踩拍閃光：整個畫布疊一層短暫的半透明白（只在前景頁；不畫圖形）
         const fv = p.__jzFlashy ? flashLevel(p, t) : 0;
         if (fv > 0.004) {
@@ -2126,6 +2702,7 @@
           ctx2d.fillRect(0, 0, canvas.width, canvas.height); ctx2d.restore();
         }
       }
+      if (PROBE_ON) drawProbe(ctx2d, t, back);
     } catch (e) {
       console.warn('[文字PV] 繪製失敗:', e);
     }
@@ -2150,6 +2727,13 @@
       { type: 'enum', key: 'jizuraInterlude', target: 'data:jizuraInterlude', values: ['auto', 'rings', 'off', 'beats'], default: 'auto' },
       { type: 'bool01', key: 'jizuraBackLayer', target: 'data:jizuraBackLayer', default: false },
       { type: 'int', key: 'jizuraBackOpacity', target: 'data:jizuraBackOpacity', min: 20, max: 100, default: 100 },
+      // 換景：跟著段落（預設，原本的行為）／每一句
+      { type: 'enum', key: 'jizuraBgSwitch', target: 'data:jizuraBgSwitch', values: ['section', 'line'], default: 'section' },
+      // 角色區域（千分比；排版模式拖）：給部件的 env.avatar
+      { type: 'int', key: 'jizuraAvatarX', target: 'data:jizuraAvatarX', min: 0, max: 1000, default: 330 },
+      { type: 'int', key: 'jizuraAvatarY', target: 'data:jizuraAvatarY', min: 0, max: 1000, default: 200 },
+      { type: 'int', key: 'jizuraAvatarW', target: 'data:jizuraAvatarW', min: 50, max: 1000, default: 340 },
+      { type: 'int', key: 'jizuraAvatarH', target: 'data:jizuraAvatarH', min: 50, max: 1000, default: 800 },
       { type: 'bool01', key: 'jizuraOriginal', target: 'data:jizuraOriginal', default: false },
       { type: 'enum', key: 'jizuraFlair', target: 'data:jizuraFlair', values: ['auto', 'restrained', 'ornate', 'full'], default: 'auto' },
       { type: 'bool01', key: 'jizuraFlashy', target: 'data:jizuraFlashy', default: false },
@@ -2216,8 +2800,17 @@
     // 除錯：最後一次實際繪製的時間點與 plan 指紋（兩個來源對時用）
     debugState() {
       return { role: layerRole(), t: lastDrawnT, wall: lastDrawnWall, cut: lastDrawn ? lastDrawn.index : -1,
-        split: layerRole() === 'front' && backLayerOn() && backPeerReady(), backOn: backLayerOn(),
+        split: layerRole() === 'front' && backLayerOn() && backPeerReady(), backOn: backLayerOn(), clock: clock.following ? 'front' : 'own',
+        depth: plan && depthOn() ? [...depthMap(plan).values()].map((r) => [r.index, r.key]) : [],
         plan: plan ? hashString(JSON.stringify(plan.cuts.map((c) => [c.text, c.layout, c.enter, c.exit, +c.start.toFixed(3), +c.end.toFixed(3), (c.decor || []).map((d) => d.id)]))) : 0 };
+    },
+
+    // 後景字除錯（唯讀）：哪些 cut 排到哪個 depth 部件、部件的 plan 參數
+    debugDepth() {
+      if (!plan) return null;
+      return { on: depthOn(), keys: depthKeys(), cuts: [...depthMap(plan).values()].map((r) => { const c = plan.cuts[r.index]; return { index: r.index, key: r.key, text: c.text, start: c.start, end: c.end, layout: c.layout, P: r.P,
+        state: r.layout === undefined ? 'pending' : r.layout ? 'ok' : 'skipped', cover: r.cover || null, size: r.layout ? r.layout.size : null,
+        cols: r.rest ? [-1, 1].map((sd) => { const gs = r.rest.glyphs.filter((g) => (g.x < plan.W / 2) === (sd < 0)); return gs.length ? [Math.min(...gs.map((g) => g.x - g.size / 2)), Math.max(...gs.map((g) => g.x + g.size / 2)), Math.min(...gs.map((g) => g.y - g.size / 2)), Math.max(...gs.map((g) => g.y + g.size / 2))].map(Math.round) : null; }) : null }; }) };
     },
 
     // 後景除錯／稽核：這一刻的背景段與候選池（唯讀）
@@ -2230,6 +2823,9 @@
     },
 
     // 稽核工具用：把指定背景依後景頁的同一條管線（含去底色）畫進 ctx；不影響目前的 plan
+    // 比較圖用：暫時把 bigChar 換成 A／B／C 的樣子（null＝照 BIGCHAR_LOOK）
+    debugBigCharLook(v) { bigCharLookOverride = v && BIGCHAR_LOOKS[v] ? v : null; return bigCharLookOverride || BIGCHAR_LOOK; },
+
     debugDrawBackground(ctx, key, tSec, opts = {}) {
       const p = opts.plan || plan;
       if (!p || !J.BG[key]) return 0;

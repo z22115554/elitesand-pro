@@ -89,6 +89,7 @@ async function adapterFrames(browser, engine) {
       return plan(legacy, audio);
     };
   });
+  await page.addScriptTag({ path: path.join(__dirname, '../public/js/jizura-part-tables.js') });
   await page.addScriptTag({ path: path.join(__dirname, '../public/js/lyric-template-jizura.js') });
   const results = await page.evaluate(async () => {
     const texts = ['我們在夜空下唱著最初那首歌', '君がくれた光を覚えている', 'Never gonna give you up', '너와 함께 노래하고 싶어'];

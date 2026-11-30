@@ -2381,6 +2381,10 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .jizura-horror-sub:has([data-jizura-horror-level="dense"].active) .jizura-horror-palette-row { display: flex; }
 #jizura-optin-field:has([data-jizura-horror-level="dense"].active) .switch-row:has(#ls-jizura-horror:checked) + .jizura-horror-warning { display: none; }
 #jizura-optin-field:has(#ls-jizura-horror:checked):has([data-jizura-horror-level="dense"].active) .jizura-horror-warning-dense { display: block; }
+/* 文字PV「換一組演出」：狀態（這首歌第幾組）在左、按鈕在右；窄欄或長字串時按鈕換到下一行 */
+.jizura-variation-row { flex-wrap: wrap; }
+.jizura-variation-row > div:first-child { flex: 1 1 160px; min-width: 0; }
+.jizura-variation-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 /* 文字PV 後景層：開了才顯示連線狀態、擺放說明與濃淡；狀態列依後景來源有沒有連上換色 */
 .jizura-backlayer-sub { display: none; margin-top: 8px; }
 #jizura-backlayer-field:has(#ls-jizura-back-layer:checked) .jizura-backlayer-sub { display: block; }

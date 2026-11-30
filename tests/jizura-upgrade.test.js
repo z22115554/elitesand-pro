@@ -13,8 +13,11 @@ const AUDIT = require('./fixtures/jizura-v0.13.0-audit.json');
 function load() {
   const makeCanvas = () => {
     const canvas = { width: 2, height: 2 };
-    const ctx = new Proxy({ canvas, measureText: (s) => ({ width: 50 * [...String(s)].length }),
-      createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }, { get: (o, k) => (k in o ? o[k] : () => {}) });
+    // 原型上放空的 fillRect／clearRect／drawImage：引擎的透明模式特效保護（alphaGuard）會直接呼叫原型上的方法，
+    // 沒有的話假 canvas 在有畫面特效的那一幀丟例外（2026-11-28 放出部件後，這首測試歌第一次排到這種特效）
+    const proto = { fillRect() {}, clearRect() {}, drawImage() {}, getTransform() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; } };
+    const ctx = new Proxy(Object.assign(Object.create(proto), { canvas, measureText: (s) => ({ width: 50 * [...String(s)].length }),
+      createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }), { get: (o, k) => (k in o ? o[k] : () => {}) });
     canvas.getContext = () => ctx; return canvas;
   };
   const warnings = [];
@@ -24,6 +27,7 @@ function load() {
   vm.createContext(c);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/vendor/jizura/jizura-engine.js'), 'utf8'), c);
   c.J = c.window.J;
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/jizura-part-tables.js'), 'utf8'), c); // 部件表（display.html 在轉接層之前載入）
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura.js'), 'utf8')
     .replace('  LyricTemplates.register({', '  window.audit={buildPlan,COMPONENT_POOLS,EXTENDED_POOLS,SAFE_LAYOUTS_LANDSCAPE,CENTER_FREE_LAYOUTS,'
       + 'EXT_SAFE_LAYOUTS,EXT_CENTER_FREE_LAYOUTS,EXT_QUIET_LAYOUTS,QUIET_LAYOUTS,HEAVY_LAYOUTS,BUSY_LAYOUTS,noteMissing,missingParts,OPTIN_PARTS,OPTIN_LAYOUTS};\n  LyricTemplates.register({'), c);
@@ -89,8 +93,11 @@ const PINNED_STANDARD = '012dd54467165a69cc066091b2777ad63b3f85e62b81beae867463e
 test('extended parts mode only uses parts that passed the recorded v0.13.0 audit', () => {
   const env = load();
   const { J, EXTENDED_POOLS, EXT_SAFE_LAYOUTS, EXT_CENTER_FREE_LAYOUTS, SAFE_LAYOUTS_LANDSCAPE, CENTER_FREE_LAYOUTS } = env;
-  const accepted = new Set(AUDIT.parts.filter((r) => r.accepted).map((r) => r.group + '.' + r.key));
-  const layoutsOk = (mode) => new Set(AUDIT.layouts.filter((r) => r.accepted && (mode === 'sides' ? r.sidesOk : true)).map((r) => r.key));
+  // 2026-11-28：業主核准放出的上游部件（沙盒稽核 jizura-release-audit.json）也算稽核過
+  const accepted = new Set(AUDIT.parts.filter((r) => r.accepted).map((r) => r.group + '.' + r.key).concat(RELEASE_AUDIT.evidence.map((e) => e.id)));
+  const layoutsOk = (mode) => new Set(AUDIT.layouts.filter((r) => r.accepted && (mode === 'sides' ? r.sidesOk : true)).map((r) => r.key)
+    .concat(RELEASE_AUDIT.evidence.filter((e) => e.id.startsWith('layout.') && (mode === 'sides' ? e.sidesOk : true)).map((e) => e.id.slice(7))));
+  for (const o of RELEASE_AUDIT.omitted) assert(!EXT_SAFE_LAYOUTS.includes(o.id.slice(7)) && !EXT_CENTER_FREE_LAYOUTS.includes(o.id.slice(7)), '目視不收的不可放出: ' + o.id);
   for (const [tier, pool] of Object.entries(EXTENDED_POOLS)) {
     for (const [g, keys] of Object.entries(pool)) {
       assert.equal(new Set(keys).size, keys.length, tier + '.' + g + ' duplicates');
@@ -183,17 +190,20 @@ test('jizuraParts is a validated, persisted template setting defaulting to stand
 
 // ─── 自選部件（高耗能／大面積／恐怖風）───
 const OPTIN_AUDIT = require('./fixtures/jizura-optin-audit.json');
+const RELEASE_AUDIT = require('./fixtures/jizura-release-audit.json');
 
-test('optional parts: every opted-in part is in the recorded local audit and never a full-screen effect, background or transition', () => {
+test('optional parts: every opted-in part has audit evidence; full-screen effects, transitions and backgrounds sit behind switches only through the release tables (jizura-part-tables.js RELEASE.fx/trans/bg, Full flair in Center)', () => {
   const env = load();
   const { J, OPTIN_PARTS, OPTIN_LAYOUTS } = env;
-  const evidence = new Map(OPTIN_AUDIT.evidence.map((e) => [e.id, e]));
+  // 證據：Windows 實測（jizura-optin-audit.json）或 2026-11-28 放出時的沙盒稽核（jizura-release-audit.json，source 標明是沙盒數字）
+  const evidence = new Map(OPTIN_AUDIT.evidence.map((e) => [e.id, e]).concat(RELEASE_AUDIT.evidence.map((e) => [e.id, e])));
+  for (const e of RELEASE_AUDIT.evidence) assert.equal(e.source, 'sandbox-software-2026-11-28', e.id);
   for (const [g, rows] of Object.entries(OPTIN_PARTS)) {
     assert(['enter', 'exit', 'hold', 'cam', 'treat', 'decor'].includes(g), 'group ' + g);
     for (const [k, needs, tier, sidesOk] of rows) {
       assert(J.registry(g)[k], g + '.' + k);
       assert(evidence.has(g + '.' + k), 'not in local audit: ' + g + '.' + k);
-      assert(needs >= 1 && needs <= 7, g + '.' + k + ' needs');
+      assert(needs >= 1 && needs <= 15, g + '.' + k + ' needs');   // 8＝閃爍類（2026-11-28 起）
       assert(['q', 'n', 'c'].includes(tier));
       assert(sidesOk === 0 || sidesOk === 1);
       assert.equal(!!(needs & 4), J.registry(g)[k].set === 'horror', 'horror bit must match the engine set: ' + k);

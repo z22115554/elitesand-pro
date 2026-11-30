@@ -25,6 +25,7 @@ function load() {
   vm.createContext(c);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/vendor/jizura/jizura-engine.js'), 'utf8'), c);
   c.J = c.window.J;
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/jizura-part-tables.js'), 'utf8'), c); // 部件表（display.html 在轉接層之前載入）
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura.js'), 'utf8')
     .replace('  LyricTemplates.register({', '  window.audit={buildPlan,OPTIN_PARTS,OPTIN_LAYOUTS,COMPONENT_POOLS,EXTENDED_POOLS,CENTER_FREE_LAYOUTS,'
       + 'DENSE_HEAVY_EXTRA,DENSE_STYLES,DENSE_FLASH_EXCLUDE_FULL};\n  LyricTemplates.register({'), c);
@@ -40,22 +41,26 @@ const LINES = ['走廊盡頭的燈又熄了一次', '廊下の灯りがまた消
   .map((text, i) => ({ time: 1500 + i * 3600 + (i >= 4 ? 9000 : 0), text }));
 const SECTIONS = [{ start: 0, end: 12, label: 'verse' }, { start: 12, end: 30, label: 'chorus' }, { start: 30, end: 99, label: 'verse' }];
 
-function defaultHash(env, extra) {
+function defaultHash(env, extra, parts = 'extended', flagsList = [{}, { jizuraHorror: '1' }, { jizuraHorror: '1', jizuraLarge: '1' }, { jizuraHeavy: '1', jizuraLarge: '1', jizuraHorror: '1' }]) {
   const h = crypto.createHash('sha256');
-  for (const flags of [{}, { jizuraHorror: '1' }, { jizuraHorror: '1', jizuraLarge: '1' }, { jizuraHeavy: '1', jizuraLarge: '1', jizuraHorror: '1' }]) {
+  for (const flags of flagsList) {
     for (const placement of ['sides', 'full']) for (const mode of ['calm', 'normal', 'chaotic']) {
-      env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraParts: 'extended' }, flags, extra);
+      env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraParts: parts }, flags, extra);
       h.update(ser(env.buildPlan(LINES, { id: 'pin-song', title: 'Fake', sections: SECTIONS })));
     }
   }
   return h.digest('hex');
 }
 // 用加這兩個設定之前的 lyric-template-jizura.js（origin/main 5fa7de1）以同一個 defaultHash() 算出來的值
-const PINNED_BEFORE = 'df5d6aa6c1619fccec79b0e3406920f6e114b6b5f9aeefecd680e97dee3c4942';
+// 2026-11-28 業主核准放出被擋的上游部件（擴充池、自選開關後面；tests/fixtures/jizura-release-audit.json），擴充＋開關這組的畫面刻意改變，重新釘住；
+// 預設（部件範圍＝標準、自選開關全關）另外用 PINNED_BASE 釘住，值是放出之前的轉接層（9c28498）算的——預設畫面一位元都沒變。
+const PINNED_BEFORE = '724b2d2ec8e748ea7be7e5a6b54f8fd0fc48249014e505b69ed83c8ff30ef30f';
+const PINNED_BASE = '3dfb85a3bfcff64560687fc3d02079e41524956d943997c7c0b7632e8dc05525';
 
 test('defaults (unset or explicit) produce exactly the plans from before these settings existed', () => {
   const env = load();
   assert.equal(defaultHash(env, {}), PINNED_BEFORE);
+  assert.equal(defaultHash(env, {}, 'base', [{}]), PINNED_BASE, '預設（標準部件、開關全關）跟放出之前一樣');
   assert.equal(defaultHash(env, { jizuraInterlude: 'auto', jizuraHorrorLevel: 'accent', jizuraHorrorPalette: '1' }), PINNED_BEFORE);
   // 濃厚／恐怖配色在恐怖風關著時沒有作用（第一組 flags 是全關）
   env.c.document.body.dataset = { jizuraPlacement: 'full', jizuraFlair: 'restrained', lyricIntensity: 'normal', jizuraHorrorLevel: 'dense', jizuraHorrorPalette: '0', jizuraLarge: '1' };
@@ -187,7 +192,10 @@ test('dense: parts respect their switches and tiers, never add full-screen fx/bg
     if (bits === 6) assert.equal(heavyUsed, 0, 'heavy parts need the heavy switch');
     else assert(heavyUsed > 0, 'heavy switch adds heavy horror parts');
   }
-  assert.equal(env.DENSE_HEAVY_EXTRA, 14);
+  // 數字從部件表算（2026-11-28 放出部件後是 15：多了 treat.hrInkBleed），面板提示文字也從同一張表代入，不再寫死
+  const tables = require('../public/js/jizura-part-tables.js');
+  assert.equal(env.DENSE_HEAVY_EXTRA, tables.heavyHorrorCount().total);
+  assert.deepEqual(JSON.parse(JSON.stringify(Array.from(env.DENSE_FLASH_EXCLUDE_FULL))), tables.DENSE_FLASH_EXCLUDE_FULL);
 });
 
 test('dense: horror palette lifts the style colours to stay readable on dark areas; switching it off keeps the panel colours', () => {
@@ -248,12 +256,18 @@ test('new settings are declared, validated, persisted with defaults and labelled
     assert(require('../public/js/whats-new-data').UNRELEASED.some((item) => item.feature === id), 'whats-new ' + id);
   }
   const i18n = require('../public/js/i18n');
+  const tables = require('../public/js/jizura-part-tables.js');
+  const vars = tables.hintVars();
+  assert.deepEqual(vars, { jzHeavyHorror: Math.max(vars.jzHeavyHorrorSides, vars.jzHeavyHorrorOther), jzHeavyHorrorSides: tables.heavyHorrorCount(tables.DENSE_FLASH_EXCLUDE_FULL).sides, jzHeavyHorrorOther: tables.heavyHorrorCount(tables.DENSE_FLASH_EXCLUDE_FULL).other });
+  assert(html.includes('<script src="/js/i18n.js"></script>\n  <script src="/js/jizura-part-tables.js"></script>'), '面板在 i18n 之後載入部件表');
   const keys = ['horrorLevelLabel', 'horrorLevelAccent', 'horrorLevelDense', 'horrorLevelAccentTitle', 'horrorLevelDenseTitle', 'horrorLevelHint',
     'horrorPaletteLabel', 'horrorPaletteHint', 'horrorWarningDense', 'interludeLabel', 'interludeAuto', 'interludeRings', 'interludeOff',
     'interludeAutoTitle', 'interludeRingsTitle', 'interludeOffTitle', 'interludeHint'];
   for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
     for (const k of keys) assert(i18n.catalogs?.[locale]?.['jizura.' + k], locale + ' jizura.' + k);
-    // 「再開高耗能會多出 N 個」要跟實際清單一致
-    assert(i18n.catalogs[locale]['jizura.horrorLevelHint'].includes('14'), locale + ' heavy count');
+    // 「再開高耗能會多出 N 個」：數字是佔位符，面板載入部件表（jizura-part-tables.js）後代入從表算出來的值
+    const hint = i18n.catalogs[locale]['jizura.horrorLevelHint'];
+    for (const v of ['{jzHeavyHorror}', '{jzHeavyHorrorSides}', '{jzHeavyHorrorOther}']) assert(hint.includes(v), locale + ' ' + v);
+    assert(!/\d/.test(hint), locale + ' no hard-coded count');
   }
 });

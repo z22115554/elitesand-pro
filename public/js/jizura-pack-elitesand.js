@@ -156,15 +156,42 @@ function cutTimes(env) {
 /* =================================================================== 1 esSungFill — 真唱填色（treat）
    顏色照實際唱到的字推進：每個字從起音到收音由前往後填滿強調色（直書由上往下）。長音的字慢慢填，
    空拍不動、快的字一下就滿——跟上游 karaoke（整個 cut 均速掃過）的差別在時間來源與「一字一字」的填法。 */
+/* 還沒唱的字的顏色：從字色往底色或往字色（scheme 的 fg）挪，挑「跟填色至少差 2.6:1、跟底色至少 2.6:1（讀得到）」最穩的那個；
+   兩個條件怎樣都達不到時回 null（呼叫端改用外框變體） */
+function unsungColor(sc, col, hot) {
+  let best = null, bv = -1;
+  for (const toward of [sc.bg, sc.fg]) {
+    if (!toward) continue;
+    for (let k = 0; k <= 15; k++) {
+      const c = J.mix(col, toward, k * 0.05);
+      const v = Math.min(ctr(c, hot) / 2.6, ctr(c, sc.bg) / 2.6) - k * 0.002;
+      if (v > bv) { bv = v; best = c; }
+    }
+  }
+  return bv >= 0.97 ? best : null;
+}
 reg('treat', 'esSungFill', { name: '真唱填色', en: 'Sung Fill', tags: ['calm', 'emotional', 'editorial', 'pop'], w: 1,
   plan: rng => ({ dim: rng.chance(0.5) }),
   apply(env, it, P) {
     if (!alive(it, 0.5)) return;
     const sc = env.sc, col = it.color || sc.fg;
     if (ctr(col, sc.bg) < 1.5) return;                       // 字在版面自己的色板上：不改色
-    const hot = accentFor(sc, col);
-    // 還沒唱的字稍微退一點（只在 dim 變體、主 pass），讓填色看得出前後
-    if (P.dim && env.pass === 'main') it.color = J.mix(col, sc.bg, 0.22);
+    // 填色本身也要讀得到（深紫強調色疊在透明底上幾乎看不見）：跟底色不到 2.2:1 就往亮處推到 2.6:1
+    const hot0 = accentFor(sc, col), hot = ctr(hot0, sc.bg) < 2.2 ? J.fitContrast(hot0, sc.bg, 2.6) : hot0;
+    // 唱過／還沒唱一定要分得出來（白字配淺色強調色時兩者亮度幾乎一樣）：兩個變體都讓還沒唱的字換成
+    // unsungColor（跟填色至少 2.6:1、跟底色至少 2.6:1）（兩個變體目前一樣；plan 的 dim 參數保留，plan 才跟以前一位元不差）。
+    // 怎麼調都拉不開時，大字改成「還沒唱只剩細外框、唱到填實心」。顏色只從 scheme（字色、強調色、底色）推出來。
+    // （外框不當成一般變體：字型沒載到時瀏覽器的假粗體套在描邊上會糊成一團）
+    const un = unsungColor(sc, col, hot);
+    const big = it.size * (env.scale || 1) >= 40 && !(it.stroke > 0);
+    // 配色怎麼調都拉不開（例如強調色太接近底色）時，大字一律改外框變體
+    const outlineV = big && !un;
+    if (env.pass === 'main') {
+      // 外框用讀得到的顏色（字色本身太接近底色時往 fg 挪）
+      if (outlineV) Object.assign(it, { fill: false, stroke: Math.max(1.2, it.size * 0.02), strokeColor: ctr(col, sc.bg) >= 2.6 ? col : J.fitContrast(col, sc.bg, 2.6) });
+      else if (un) it.color = un;
+      else it.color = J.mix(col, sc.bg, 0.45);
+    }
     addPost(it, (e, i) => {
       if (e.pass !== 'main' || tracing(i) || (i.alpha ?? 1) < 0.3) return;
       const T = itemTimes(e, i, 'treat'), t = e.t, base = i.charFn;
@@ -189,7 +216,8 @@ reg('treat', 'esSungFill', { name: '真唱填色', en: 'Sung Fill', tags: ['calm
       const lay = J.layoutText(i);
       for (const g of lay) { if (!isSp(g.ch) && T.S[g.i] <= t) { any = true; break; } }
       if (!any) return;
-      withFx(e, i, () => J.drawItem(e, bare(i, { color: hot, strokeColor: i.stroke > 0 ? hot : i.strokeColor, charFn: fn, alpha: i.alpha ?? 1 })), false);
+      const solid = outlineV ? { fill: true, stroke: 0 } : {};
+      withFx(e, i, () => J.drawItem(e, bare(i, Object.assign({ color: hot, strokeColor: i.stroke > 0 ? hot : i.strokeColor, charFn: fn, alpha: i.alpha ?? 1 }, solid))), false);
     });
   },
 });
@@ -1728,6 +1756,224 @@ reg('exit', 'esTailHold', { name: '句尾定格', en: 'Tail Hold', tags: ['emoti
   },
 });
 
+/* ###################################################################################################
+   後景字（depth 部件）：畫在 OBS 的後景來源（主播角色下面）的歌詞字。契約在 lyric-template-jizura.js「後景字」一節：
+   J.register('decor', key, { depth: true, special: true, layer: 'back', back(env, glyphs, bb, P), plan?, fits?, rate? })。
+   special＝不進 DECOR_ORDER（規劃器抽不到、cut.decor 裡不會出現）；由轉接層在規劃後另外指定，前景頁那句照畫。
+   ################################################################################################### */
+const DEPTH_PUNCT = /[\s、。，．,.!！?？…・「」『』（）()"'“”‘’~〜ー―\-:：;；]/g;
+/* 這個 cut（兩側模式含另一半）的主角詞：背後大字、bigChar、watermarkKanji 共用（2026-11-28 第四輪改規則）。
+   候選＝LyricPhrases 的全部主角詞候選。每個候選的「實字」：中文＝去掉 WEAK_ZH（虛字：助詞、介詞、方位、數詞、量詞、代詞、
+   否定／副詞／能願、補語）後剩下、且連在一起的字；日文（詞裡有假名）＝去掉句尾助詞後，詞頭那一串漢字（全假名不收）。
+   沒有實字、或實字不連在一起的候選不收。調整分數＝原分數＋1.5（整個詞都是實字）＋1（前一節是／結尾是「的／の」）
+   ＋再 1.5（那個「的」後面的詞剛好是整句最後一節：句尾的中心名詞，「不會睡的燈」→燈）。分數最高的勝，同分照原順序；
+   字面＝實字（1–2 個），3 個以上換下一個候選；都不行＝這個 cut 沒有主角詞。
+   沒有斷詞模組（舊版 OBS 沒有 Intl.Segmenter）時退回句尾 1–2 個字（背後大字才用；heroOnly 不猜）。英文不用。
+   s／e＝起音與收音（秒；沒有逐字時間時 null） */
+const CJK1 = /^[㐀-鿿豈-﫿぀-ヿ]$/;
+const KANA = /[぀-ヿ]/;
+const WEAK_ZH = new Set(Array.from(
+  '的了嗎呢吧啊呀啦喔哦嘛' +                 // 語氣助詞
+  '在把被給讓以從向往為和跟與而但卻於及' +     // 介詞、連詞
+  '前後裡里內外上下中間邊另' +               // 方位、時間
+  '一二兩三四五六七八九十百千萬幾零' +        // 數詞
+  '個首艘盞次些點張片顆朵條隻雙場段句聲' +   // 量詞
+  '這那哪我你妳他她它們誰咱' +                // 代詞、指示
+  '不沒有無還就都也很太又再才會能要想可' +     // 否定、副詞、能願
+  '過到進出來去起著得地是成'));               // 補語、助詞性動詞
+const JA_TAIL_PARTICLE = /[がのをにへとではもやねよかな]+$/;
+function heroStrong(word) {
+  const w = String(word || '').replace(DEPTH_PUNCT, '');
+  if (!w) return null;
+  if (KANA.test(w)) {
+    const stem = w.replace(JA_TAIL_PARTICLE, '');
+    const m = stem.match(/^[㐀-鿿豈-﫿]+/);
+    return m ? { text: m[0], all: m[0] === stem } : null;
+  }
+  const ch = [...w];
+  if (!ch.every((c) => HAN.test(c))) return null;
+  const keep = ch.map((c) => !WEAK_ZH.has(c));
+  const first = keep.indexOf(true), last = keep.lastIndexOf(true);
+  if (first < 0 || keep.slice(first, last + 1).some((k) => !k)) return null;   // 沒有實字、或實字不連在一起
+  return { text: ch.slice(first, last + 1).join(''), all: first === 0 && last === ch.length - 1 };
+}
+function heroPick(a) {
+  const phrases = (a.phrases || []).map((p) => String(typeof p === 'string' ? p : (p && (p.text || p.phrase)) || ''));
+  const realIdx = phrases.map((t, i) => (t.replace(DEPTH_PUNCT, '') ? i : -1)).filter((i) => i >= 0);
+  const lastIdx = realIdx.length ? realIdx[realIdx.length - 1] : -1;
+  const cands = [];
+  (a.heroes || []).forEach((h, order) => {
+    const st = heroStrong(h && h.phrase);
+    if (!st) return;
+    let score = Number(h.score) || 0;
+    if (st.all) score += 1.5;
+    const i = Number.isInteger(h.index) ? h.index : -1;
+    const prev = i > 0 ? phrases[i - 1].replace(DEPTH_PUNCT, '') : '';
+    if (prev && /[的の]$/.test(prev)) { score += 1; if (i === lastIdx) score += 1.5; }
+    cands.push({ text: st.text, score, order });
+  });
+  cands.sort((x, y) => y.score - x.score || x.order - y.order);
+  const hit = cands.find((c) => [...c.text].length <= 2);
+  return hit ? hit.text : null;
+}
+function depthHero(cut, ctx) {
+  const text = String(ctx.text || ''), cs = canonSeq(text);
+  const clean = t => String(t || '').replace(DEPTH_PUNCT, '');
+  const ok = t => { const a = [...t]; return a.length >= 1 && a.length <= 2 && a.every(ch => CJK1.test(ch)); };
+  const tl = ctx.timeline && ctx.off >= 0 ? ctx.timeline : null;
+  const mainN = canonSeq(cut.text).length;
+  const kOf = at => (at < mainN ? ctx.off + at : (ctx.twinOff >= 0 ? ctx.twinOff + (at - mainN) : -1));
+  const timeOf = (t) => {
+    const seq = canonSeq(t), at = findSeq(cs, seq, 0);
+    if (!tl || at < 0) return { s: null, e: null };
+    const k0 = kOf(at), k1 = kOf(at + seq.length - 1);
+    return { s: k0 >= 0 && tl.s[k0] != null ? tl.s[k0] : null, e: k1 >= 0 && tl.e[k1] != null ? tl.e[k1] : null };
+  };
+  const LP = LPx();
+  let analysed = false;
+  if (LP) {
+    try {
+      const a = LP.analyze(text);
+      if (!(a.method === 'fallback' && HAN.test(text)) && a.heroes && a.heroes.length) {
+        analysed = true;
+        const t = heroPick(a);
+        if (t && ok(t)) return Object.assign({ text: t }, timeOf(t));
+      }
+    } catch (_) { /* 斷詞失敗走下面 */ }
+  }
+  // heroOnly：上游巨大字部件（bigChar／watermarkKanji）用；沒有斷詞結果就不猜，讓它們照上游原本的選法
+  if (analysed || ctx.heroOnly) return null;
+  const chars = [...clean(text)];
+  if (!chars.length || !CJK1.test(chars[chars.length - 1])) return null;
+  const n = chars.length >= 2 && HAN.test(chars[chars.length - 1]) && HAN.test(chars[chars.length - 2]) ? 2 : 1;
+  const t = chars.slice(-n).join('');
+  return Object.assign({ text: t }, timeOf(t));
+}
+const BIGW = { cv: null };   // 後景大字的離屏畫布（只建一次，跟著畫布大小調整）
+/* 大字的構圖（設計座標）：角色站在字與字「中間」，不是把字吞掉。
+   2 個字：角色區域左右各一個，同一條基線、在角色區域中上段，每個字靠角色那一邊壓進角色區域 15% 字寬（看得出被擋、不會整字被擋）。
+   1 個字：中心對準角色、在頭和肩膀後面，字寬約角色區域的 1.6 倍（兩側和頭頂都露出來，像名牌掛在人物後面；畫面高度不夠時縮）。
+   兩側模式：字還要跟左右兩條歌詞欄（停留時的前景字範圍）至少隔 4% 畫面寬；一路縮到字高 34% 還放不下就不用。 */
+function bigWordLayout(info) {
+  const { W, H, P } = info, A = info.avatar || { x: W * 0.33, y: H * 0.2, w: W * 0.34, h: H * 0.8, cx: W * 0.5 };
+  const chars = [...String(P.text || '')], n = chars.length;
+  if (n < 1 || n > 2) return null;
+  const rest = info.rest && info.rest.glyphs ? info.rest.glyphs : [];
+  // 兩側模式：左右歌詞欄的範圍（停留時的前景字）
+  const cols = [];
+  if (info.sides) {
+    for (const side of [-1, 1]) {
+      const gs = rest.filter(g => (g.x < W / 2) === (side < 0) && g.size > 2);
+      if (!gs.length) continue;
+      cols.push({ x0: Math.min(...gs.map(g => g.x - g.size / 2)), x1: Math.max(...gs.map(g => g.x + g.size / 2)), y0: Math.min(...gs.map(g => g.y - g.size / 2)), y1: Math.max(...gs.map(g => g.y + g.size / 2)) });
+    }
+  }
+  const gap = W * 0.04, m = Math.min(W, H) * 0.015;
+  const place = (size) => {
+    let items;
+    if (n === 2) {
+      const ov = size * 0.15, cy = A.y + A.h * 0.36;
+      items = [{ ch: chars[0], x: A.x + ov - size / 2, y: cy }, { ch: chars[1], x: A.x + A.w - ov + size / 2, y: cy }];
+    } else {
+      const top = Math.max(H * 0.02, A.y - H * 0.08);
+      items = [{ ch: chars[0], x: A.cx, y: top + size / 2 }];
+    }
+    const boxes = items.map(it => ({ x0: it.x - size / 2, x1: it.x + size / 2, y0: it.y - size / 2, y1: it.y + size / 2 }));
+    if (boxes.some(b => b.x0 < m || b.x1 > W - m || b.y0 < m || b.y1 > H - m)) return null;
+    for (const b of boxes) for (const c of cols) {
+      if (b.x0 < c.x1 + gap && b.x1 > c.x0 - gap && b.y0 < c.y1 + gap && b.y1 > c.y0 - gap) return null;
+    }
+    return { items, size, box: { x0: Math.min(...boxes.map(b => b.x0)), x1: Math.max(...boxes.map(b => b.x1)), y0: Math.min(...boxes.map(b => b.y0)), y1: Math.max(...boxes.map(b => b.y1)) } };
+  };
+  // 想要的字高：2 個字＝畫面高 58%（50–65%）；1 個字＝角色寬 1.6 倍、但不超過畫面能放的高度
+  const want = n === 2 ? H * 0.58 : Math.min(A.w * 1.6, H * 0.97 - Math.max(H * 0.02, A.y - H * 0.08));
+  const floor = info.sides ? H * 0.34 : (n === 2 ? H * 0.5 : A.w * 1.2);
+  for (let size = want; size >= floor - 1e-6; size -= H * 0.02) {
+    const r = place(size);
+    if (r) return r;
+  }
+  return null;
+}
+/* =================================================================== D1 esBackBigWord — 背後大字（depth）
+   這句的主角詞（1–2 個字）放得很大畫在後景層，主播角色站在字與字中間（或站在單字前面）。
+   高潮段（__jzLoud）是強調色同色相的上下漸層實心字，安靜段是粗外框（字高 2.2%、不透明）；
+   進退場靠縮放（約 0.5 秒 outExpo 落定、退場往內收），半透明的時間很短（0.12 秒）；跟著 0.6 秒平均音量 ±3% 呼吸，不閃。
+   前景那句照常畫在角色上面，前景字的位置在大字上鏤空一圈。前景整片蓋住時（共用規則）、兩側模式跟歌詞欄擠在一起時不用。 */
+reg('decor', 'esBackBigWord', { name: '背後大字', en: 'Big Word Behind', tags: ['pop', 'graphic', 'emotional'], w: 1, ae: 'counter',
+  layer: 'back', depth: true, special: true,
+  rate: { quiet: 0.2, build: 0.3, loud: 0.45 },
+  fits: (cut, ctx) => !!depthHero(cut, ctx),
+  plan(rng, cut, ctx) {
+    const h = depthHero(cut, ctx);
+    if (!h) return null;
+    const outAt = cut.end - 0.35;
+    const t0 = clamp(Math.min(h.s != null ? h.s - 0.2 : cut.start + 0.1, cut.start + cut.dur * 0.45), cut.start, Math.max(cut.start, outAt - 0.9));
+    return { text: h.text, t0, solid: !!ctx.loud, sides: !!ctx.sides };
+  },
+  layout: bigWordLayout,
+  draw() {},
+  back(env, glyphs, bb, P) {
+    const cut = env.cut, L = env.depth && env.depth.layout;
+    if (!cut || !P || !P.text || !L || !L.items) return;
+    const t = env.t;
+    if (t < P.t0 || t > cut.end) return;
+    const sc = env.sc;
+    // 進場：0.5 秒縮放落定、前 0.12 秒淡入；退場：最後 0.35 秒往內收、最後 0.12 秒淡出
+    const settle = E.outExpo(clamp((t - P.t0) / 0.5)), outK = E.inCubic(clamp((t - (cut.end - 0.35)) / 0.35));
+    const alpha = Math.min(clamp((t - P.t0) / 0.12), clamp((cut.end - t) / 0.12));
+    if (alpha <= 0.01) return;
+    const en = env.depth.energyAt ? env.depth.energyAt(t, 0.6) : null;
+    const k = (1.12 - 0.12 * settle) * (1 - 0.14 * outK) * (en == null ? 1 : 1 + 0.03 * clamp((en - 0.5) * 2, -1, 1));
+    const font = (env.st.fonts.display && env.st.fonts.display[0]) || 'gothic_black';
+    let lineFont = font;
+    try { const f = J.faceOf ? J.faceOf(font) : null; if (!f || !(f.weight <= 500)) lineFont = 'gothic_med'; } catch (_) { lineFont = 'gothic_med'; }
+    // 顏色只用 scheme：實心＝強調色往 ink（版面色板色，沒有時用底色）混 30% 的同色相上下漸層，兩端都跟前景字色拉開 3:1；
+    // 外框＝強調色（不夠亮就用字色）
+    const fg = sc.fg || '#ffffff';
+    const c1 = J.fitContrast(sc.accent || fg, fg, 3), c2 = J.fitContrast(J.mix(sc.accent || fg, sc.ink || sc.bg, 0.3), fg, 3);
+    const line = ctr(sc.accent || fg, sc.bg) >= 1.8 ? sc.accent : fg;
+    const size = L.size;
+    const ctx = env.ctx, dev = ctx.canvas;
+    if (!BIGW.cv) BIGW.cv = document.createElement('canvas');
+    const cv = BIGW.cv;
+    if (cv.width !== dev.width || cv.height !== dev.height) { cv.width = dev.width; cv.height = dev.height; }
+    const x = cv.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none';
+    x.clearRect(0, 0, cv.width, cv.height);
+    x.setTransform(ctx.getTransform());
+    const benv = Object.assign({}, env, { ctx: x });
+    benv.draw = it => J.drawItem(benv, it);
+    // 每個字各自以自己的中心縮放（兩個字分在角色兩側，不會一起往中間擠）
+    for (const it of L.items) {
+      x.save();
+      x.translate(it.x, it.y); x.scale(k, k); x.translate(-it.x, -it.y);
+      // 細的底色描邊（scheme 的 bg，深色）墊在下面：疊在淺色場景上時字的邊緣仍然清楚，疊在深色場景上看不出來
+      if (P.solid) benv.draw({ text: it.ch, font, size, x: it.x, y: it.y, color: c1, gradient: [c1, c2], stroke: Math.max(2, size * 0.016), strokeColor: sc.bg, strokeUnder: true, alpha: 1, ghost: false, plain: true, noWeight: true });
+      else {
+        benv.draw({ text: it.ch, font: lineFont, size, x: it.x, y: it.y, color: sc.bg, fill: false, stroke: Math.max(5, size * 0.04), strokeColor: sc.bg, alpha: 0.55, ghost: false, plain: true, noWeight: true });
+        benv.draw({ text: it.ch, font: lineFont, size, x: it.x, y: it.y, color: line, fill: false, stroke: Math.max(3, size * 0.022), strokeColor: line, alpha: 1, ghost: false, plain: true, noWeight: true });
+      }
+      x.restore();
+    }
+    // 前景字底下鏤空（圓角方框，比字大一圈）：字還沒出現或很淡時不挖
+    x.globalCompositeOperation = 'destination-out';
+    for (const g of glyphs || []) {
+      if (!(g.a > 0.25) || !(g.size > 2)) continue;
+      const r = g.size * 0.64, rr = g.size * 0.18;
+      x.globalAlpha = Math.min(1, g.a * 1.1);
+      x.beginPath();
+      if (typeof x.roundRect === 'function') x.roundRect(g.x - r, g.y - r, r * 2, r * 2, rr); else x.rect(g.x - r, g.y - r, r * 2, r * 2);
+      x.fill();
+    }
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(cv, 0, 0);
+    ctx.restore();
+  },
+});
+
 /* 給轉接層／測試讀的清單：group、key、中文名 */
 J.ES_PACK = {
   parts: [
@@ -1741,6 +1987,9 @@ J.ES_PACK = {
     ['enter', 'esWordSlam', '逐詞砸入'], ['enter', 'esGatherIn', '提前聚攏'], ['enter', 'esInkBloom', '墨染顯影'],
     ['hold', 'esLongSwell', '長音放大'], ['treat', 'esHeroBlock', '重點詞色塊'], ['exit', 'esTailHold', '句尾定格'],
   ],
+  // 後景字（depth）：不進隨機池，由轉接層在規劃後指定（lyric-template-jizura.js planDepth）
+  depth: [['decor', 'esBackBigWord', '背後大字']],
+  bigWordLayout, depthHero, heroStrong, WEAK_ZH,
   phraseModel,
 };
 })();

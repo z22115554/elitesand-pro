@@ -48,13 +48,16 @@ function longSong() {
 
 // 加這個功能之前的轉接層（c3cad5a，三條分支整合後）用同一個 drawLog() 算出來的值。
 // 置中／偏右沒選過時的預設已改成依版位，這裡用「明確選內斂」比；兩側同時比「沒選過」。
-const PINNED_BEFORE = { explicit: 'c6369d84463ee6adbf34ef4cc8bc68466f920339531ed787ca2414dea671048b', sidesDefault: 'fbeebdd7568ac771d0485436a81b89110a02bab560ac0d5dc81422eceb3c9965' };
-function drawLog(env, flairFor) {
+// 2026-11-28 業主核准放出被擋的上游部件（擴充池、自選開關後面；tests/fixtures/jizura-release-audit.json），擴充＋開關這組的畫面刻意改變，重新釘住；
+// 預設（部件範圍＝標準、自選開關全關）另外用 PINNED_BASE 釘住，值是放出之前的轉接層（9c28498）算的——預設畫面一位元都沒變。
+const PINNED_BEFORE = { explicit: 'a1316423119f153dbc3eca8a5965e016dae1ccab865c0a0f49d2f35069f8b632', sidesDefault: 'a7a544452b67e38bdb38715d8894c957e351d6046d334aa098829d9fb0a92845' };
+const PINNED_BASE = { explicit: '422af07173af46b00b1d4b4be5cdcaa8038cdd5958da83dd8566e146ae0111d3', sidesDefault: '50768e2f1800d6444cc75eff249e076a6294d5472f3d23a4d0cae59ed6a859ad' };
+function drawLog(env, flairFor, parts = 'extended') {
   const out = [];
   for (const placement of ['sides', 'full', 'right']) for (const mode of ['normal', 'chaotic']) {
     const flair = flairFor(placement);
     if (flair === null) continue;
-    const ds = Object.assign({ jizuraPlacement: placement, lyricIntensity: mode, jizuraParts: 'extended' }, flair ? { jizuraFlair: flair } : {});
+    const ds = Object.assign({ jizuraPlacement: placement, lyricIntensity: mode, jizuraParts: parts }, flair ? { jizuraFlair: flair } : {});
     out.push(...env.record(() => {
       const m = env.mount(LINES, { id: 'pin-' + placement, title: 'Fake', sections: SECTIONS }, ds);
       for (let ms = 0; ms < 44000; ms += 800) m.at(ms);
@@ -71,6 +74,9 @@ test('restrained output is unchanged: explicit 內斂 everywhere, and the untouc
   const env = loadJizura();
   assert.equal(drawLog(env, explicitRestrained), PINNED_BEFORE.explicit);
   assert.equal(drawLog(loadJizura(), sidesDefault), PINNED_BEFORE.sidesDefault);
+  // 預設部件範圍（標準）：跟放出上游部件之前一模一樣
+  assert.equal(drawLog(loadJizura(), explicitRestrained, 'base'), PINNED_BASE.explicit);
+  assert.equal(drawLog(loadJizura(), sidesDefault, 'base'), PINNED_BASE.sidesDefault);
 });
 
 test('default flair follows the placement: centre = ornate, sides / left / right = restrained', () => {

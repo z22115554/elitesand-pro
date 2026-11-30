@@ -195,7 +195,7 @@
     const workspaceCard = (group) => document.querySelector(`#display-advanced-modal [data-settings-workspace-group="${group}"], .settings-workspace details[data-settings-workspace-group="${group}"][data-lyrics-search]`);
     const templateOnlyIds = [
       'columnflow-variant-field', 'columnflow-entrance-field', 'columnflow-placement-field', 'columnflow-max-lines-field',
-      'jizura-typography-field', 'jizura-placement-field', 'jizura-flair-field', 'jizura-flashy-field', 'jizura-motion-field', 'jizura-parts-field', 'jizura-optin-field', 'jizura-interlude-field', 'jizura-backlayer-field', 'jizura-original-field', 'lightboard-scroll-field',
+      'jizura-typography-field', 'jizura-placement-field', 'jizura-flair-field', 'jizura-flashy-field', 'jizura-motion-field', 'jizura-parts-field', 'jizura-optin-field', 'jizura-interlude-field', 'jizura-backlayer-field', 'jizura-original-field', 'jizura-variation-field', 'lightboard-scroll-field',
       'particle-orient-field', 'particle-entrance-field', 'particle-effects-field',
       'paperstrip-orient-field', 'paperstrip-color-field', 'ktv-text-field',
       'typewriter-colors-field', 'tw-sticker-field',
@@ -226,7 +226,7 @@
     }
     const jizuraInterlude = byId('jizura-interlude-field');
     if (jizuraInterlude && templateOnlyBody.contains(jizuraInterlude)) {
-      ['jizura-placement-field', 'jizura-flair-field'].map(byId).filter(Boolean)
+      ['jizura-placement-field', 'jizura-flair-field', 'jizura-variation-field'].map(byId).filter(Boolean)
         .forEach((node) => templateOnlyBody.insertBefore(node, jizuraInterlude));
       const forcedNote = byId('jizura-flair-forced-note');
       if (forcedNote) forcedNote.classList.add('oslim-note');

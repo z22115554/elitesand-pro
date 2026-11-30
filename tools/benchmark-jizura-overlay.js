@@ -57,12 +57,14 @@ async function runOne(browser, setup) {
   const src = fs.readFileSync(setup.engine, 'utf8');
   // 把 buildPlan 暴露出來（跟 tests/jizura-composition.test.js 一樣的手法）
   const tpl = fs.readFileSync(setup.template, 'utf8').replace('  LyricTemplates.register({', '  window.__audit = { buildPlan };\n  LyricTemplates.register({');
-  const bootMs = await page.evaluate(({ src, tpl }) => {
+  const tables = fs.readFileSync(path.join(ROOT, 'public/js/jizura-part-tables.js'), 'utf8');
+  const bootMs = await page.evaluate(({ src, tables, tpl }) => {
     const t0 = performance.now();
     (0, eval)(src);
+    (0, eval)(tables);
     (0, eval)(tpl);
     return performance.now() - t0;
-  }, { src, tpl });
+  }, { src, tables, tpl });
   const result = await page.evaluate(async ({ lines, sections, heap0 }) => {
     const heap = () => (performance.memory ? performance.memory.usedJSHeapSize : 0);
     const afterBoot = heap();

@@ -32,6 +32,7 @@ function load({ lp = 'seg' } = {}) {
   c.J = c.window.J;
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/jizura-pack-elitesand.js'), 'utf8'), c);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura-original.js'), 'utf8'), c);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/jizura-part-tables.js'), 'utf8'), c); // 部件表（display.html 在轉接層之前載入）
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura.js'), 'utf8')
     .replace('  LyricTemplates.register({', '  window.audit={buildPlan};\n  LyricTemplates.register({'), c);
   return { c, J: c.J, warns, makeCanvas, ORIG: c.window.JizuraOriginal, ...c.window.audit };

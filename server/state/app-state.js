@@ -68,6 +68,9 @@ function deferParsedLyrics(track, id) {
 // OBS / setlist renderers need song identity and lyrics, but never the media
 // file location or its original remote source. Keep this as a narrow,
 // explicit deny-list so access-room payloads cannot accidentally leak them.
+// 文字PV「換一組演出」的變化號上限（面板按到這裡就從 1 重新開始）
+const JIZURA_SALT_MAX = 999;
+
 function redactTrackForReadOnly(track) {
   if (!track || typeof track !== 'object') return track;
   const safe = { ...track };
@@ -178,6 +181,7 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
   const trackPitch = new Map();         // semitones (-12 ~ 12)
   const trackVolume = new Map();        // 每首記憶的播放音量（0 ~ 100，面板音量滑桿的值）
   const trackTemplate = new Map();      // 每首記憶的歌詞模板 ID（面板開了「記住每首歌的模板」才會寫）
+  const trackJizuraSalt = new Map();    // 文字PV「換一組演出」：每首的變化號（1 ~ 999；沒有＝原本那一組）
   const trackSpeed = new Map();         // rate (0.5 ~ 1.5)
   const manualLyricsCache = new Map();  // { lyrics, lyricsType, parsedLyrics, source, timestamp }
   // trackId -> debounce Timeout；歌詞偏移社群回饋用，見 handlers/lyrics.js。放在這裡
@@ -352,6 +356,11 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
         if (typeof v === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(v)) trackTemplate.set(id, v);
       }
     }
+    if (saved.trackJizuraSalt && typeof saved.trackJizuraSalt === 'object') {
+      for (const [id, v] of Object.entries(saved.trackJizuraSalt)) {
+        if (Number.isInteger(v) && v >= 1 && v <= JIZURA_SALT_MAX) trackJizuraSalt.set(id, v);
+      }
+    }
     if (saved.trackSpeed && typeof saved.trackSpeed === 'object') {
       for (const [id, v] of Object.entries(saved.trackSpeed)) {
         if (typeof v === 'number') trackSpeed.set(id, v);
@@ -500,6 +509,7 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
       trackSpeed: Object.fromEntries(trackSpeed),
       trackVolume: Object.fromEntries(trackVolume),
       trackTemplate: Object.fromEntries(trackTemplate),
+      trackJizuraSalt: Object.fromEntries(trackJizuraSalt),
       playback: {
         currentEntryId: playlistEntryId(playState.currentTrack),
         currentTrackId: playState.currentTrack ? playState.currentTrack.id : null,
@@ -720,6 +730,7 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
     const effectiveRate = trackSpeed.has(track.id) ? trackSpeed.get(track.id) : 1.0;
     const effectiveVolume = trackVolume.has(track.id) ? trackVolume.get(track.id) : null;
     const effectiveTemplate = trackTemplate.has(track.id) ? trackTemplate.get(track.id) : null;
+    const effectiveSalt = trackJizuraSalt.get(track.id) || 0;
     const hasLyrics = !!effectiveLyrics || deferred || (Array.isArray(effectiveParsedLyrics) && effectiveParsedLyrics.length > 0);
     const audio = libraryStore.audioStatus(track, exists);
 
@@ -736,6 +747,7 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
       playbackRate: effectiveRate,
       volume: effectiveVolume,
       lyricTemplate: effectiveTemplate,
+      jizuraSalt: effectiveSalt,
       manualLyrics: !!manual,
       ...audio,
     } : {
@@ -760,6 +772,7 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
       ...(effectiveRate !== 1 ? { playbackRate: effectiveRate } : {}),
       ...(effectiveVolume !== null ? { volume: effectiveVolume } : {}),
       ...(effectiveTemplate !== null ? { lyricTemplate: effectiveTemplate } : {}),
+      ...(effectiveSalt ? { jizuraSalt: effectiveSalt } : {}),
       ...(typeof track.loudnessLufs === 'number' ? { loudnessLufs: track.loudnessLufs } : {}),
       ...(track.vocalsFile ? { vocalsFile: track.vocalsFile } : {}),
       ...(track.instrumentalFile ? { instrumentalFile: track.instrumentalFile } : {}),
@@ -886,6 +899,7 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
     trackSpeed,
     trackVolume,
     trackTemplate,
+    trackJizuraSalt,
     manualLyricsCache,
     lyricOffsetSyncTimers,
     session,
@@ -910,4 +924,4 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
   };
 }
 
-module.exports = { createAppState, SETLIST_SCENE, SETLIST_LAYOUTS, SETLIST_IDLE_LAYOUTS };
+module.exports = { createAppState, SETLIST_SCENE, SETLIST_LAYOUTS, SETLIST_IDLE_LAYOUTS, JIZURA_SALT_MAX };

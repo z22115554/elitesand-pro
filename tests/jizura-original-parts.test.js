@@ -30,6 +30,7 @@ function load({ pack = true } = {}) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/jizura-pack-elitesand.js'), 'utf8'), c);
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura-original.js'), 'utf8'), c);
   }
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/jizura-part-tables.js'), 'utf8'), c); // 部件表（display.html 在轉接層之前載入）
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura.js'), 'utf8')
     .replace('  LyricTemplates.register({', '  window.audit={buildPlan,COMPONENT_POOLS,EXTENDED_POOLS};\n  LyricTemplates.register({'), c);
   return { c, J: c.J, warns, makeCanvas, ORIG: c.window.JizuraOriginal, ...c.window.audit };
@@ -43,18 +44,21 @@ const PIN_LINES = ['走廊盡頭的燈又熄了一次', '廊下の灯りがま�
   'Do not turn around', '門縫底下有影子在等', '鏡の中のわたしが遅れてる', 'My reflection moves a beat too late']
   .map((text, i) => ({ time: 1500 + i * 3600 + (i >= 4 ? 9000 : 0), text }));
 const PIN_SECTIONS = [{ start: 0, end: 12, label: 'verse' }, { start: 12, end: 30, label: 'chorus' }, { start: 30, end: 99, label: 'verse' }];
-function defaultHash(env, extra) {
+function defaultHash(env, extra, parts = 'extended', flagsList = [{}, { jizuraHorror: '1' }, { jizuraHorror: '1', jizuraLarge: '1' }, { jizuraHeavy: '1', jizuraLarge: '1', jizuraHorror: '1' }]) {
   const h = crypto.createHash('sha256');
-  for (const flags of [{}, { jizuraHorror: '1' }, { jizuraHorror: '1', jizuraLarge: '1' }, { jizuraHeavy: '1', jizuraLarge: '1', jizuraHorror: '1' }]) {
+  for (const flags of flagsList) {
     for (const placement of ['sides', 'full']) for (const mode of ['calm', 'normal', 'chaotic']) {
-      env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraParts: 'extended' }, flags, extra);
+      env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraParts: parts }, flags, extra);
       h.update(ser(env.buildPlan(PIN_LINES, { id: 'pin-song', title: 'Fake', sections: PIN_SECTIONS })));
     }
   }
   return h.digest('hex');
 }
 // 加這批部件之前的 lyric-template-jizura.js（origin/jizura-horror-mode b57ed71）以同一個 defaultHash() 算出來的值
-const PINNED_BEFORE = 'df5d6aa6c1619fccec79b0e3406920f6e114b6b5f9aeefecd680e97dee3c4942';
+// 2026-11-28 業主核准放出被擋的上游部件（擴充池、自選開關後面；tests/fixtures/jizura-release-audit.json），擴充＋開關這組的畫面刻意改變，重新釘住；
+// 預設（部件範圍＝標準、自選開關全關）另外用 PINNED_BASE 釘住，值是放出之前的轉接層（9c28498）算的——預設畫面一位元都沒變。
+const PINNED_BEFORE = '724b2d2ec8e748ea7be7e5a6b54f8fd0fc48249014e505b69ed83c8ff30ef30f';
+const PINNED_BASE = '3dfb85a3bfcff64560687fc3d02079e41524956d943997c7c0b7632e8dc05525';
 
 // ─── 自編假歌詞（不是任何真實歌曲）＋合成的逐字時間（有長音、有空拍） ───
 function rand(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
@@ -95,6 +99,7 @@ const usedES = (env, c) => {
 test('switch off (or no pack loaded) gives exactly the plans from before the original parts existed', () => {
   const env = load();
   assert.equal(defaultHash(env, {}), PINNED_BEFORE);
+  assert.equal(defaultHash(env, {}, 'base', [{}]), PINNED_BASE, '預設（標準部件、開關全關）跟放出之前一樣');
   assert.equal(defaultHash(env, { jizuraOriginal: '0' }), PINNED_BEFORE);
   assert.equal(defaultHash(load({ pack: false }), {}), PINNED_BEFORE);
   // 引擎的部件順序表多了 es*，但關著時 enabled 一律 false，抽選不受影響

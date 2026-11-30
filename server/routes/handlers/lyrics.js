@@ -134,6 +134,7 @@ function sanitizeLyricTemplateSettings(value) {
       if (id === 'jizura' && out[id].jizuraInterlude && !['auto', 'rings', 'off', 'beats'].includes(out[id].jizuraInterlude)) {
         delete out[id].jizuraInterlude;
       }
+      if (id === 'jizura' && out[id].jizuraBgSwitch !== undefined && !['section', 'line'].includes(out[id].jizuraBgSwitch)) delete out[id].jizuraBgSwitch;
       if (id === 'jizura' && out[id].jizuraOriginal !== undefined && typeof out[id].jizuraOriginal !== 'boolean') delete out[id].jizuraOriginal;
       if (id === 'jizura' && out[id].jizuraFlashy !== undefined && typeof out[id].jizuraFlashy !== 'boolean') delete out[id].jizuraFlashy;
       if (id === 'jizura' && out[id].jizuraFlair !== undefined && !['auto', 'restrained', 'ornate', 'full'].includes(out[id].jizuraFlair)) delete out[id].jizuraFlair;
@@ -146,6 +147,12 @@ function sanitizeLyricTemplateSettings(value) {
           && (!Number.isInteger(out[id].jizuraBackOpacity) || out[id].jizuraBackOpacity < 20 || out[id].jizuraBackOpacity > 100)) {
           delete out[id].jizuraBackOpacity;
         }
+        // 角色區域（千分比）：0–1000 的整數；寬高至少 50；整個框要在畫面內
+        for (const [key, min] of [['jizuraAvatarX', 0], ['jizuraAvatarY', 0], ['jizuraAvatarW', 50], ['jizuraAvatarH', 50]]) {
+          if (out[id][key] !== undefined && (!Number.isInteger(out[id][key]) || out[id][key] < min || out[id][key] > 1000)) delete out[id][key];
+        }
+        if (Number.isInteger(out[id].jizuraAvatarX) && Number.isInteger(out[id].jizuraAvatarW) && out[id].jizuraAvatarX + out[id].jizuraAvatarW > 1000) { delete out[id].jizuraAvatarX; delete out[id].jizuraAvatarW; }
+        if (Number.isInteger(out[id].jizuraAvatarY) && Number.isInteger(out[id].jizuraAvatarH) && out[id].jizuraAvatarY + out[id].jizuraAvatarH > 1000) { delete out[id].jizuraAvatarY; delete out[id].jizuraAvatarH; }
       }
       if (id === 'columnflow' && out[id].columnflowMaxLines !== undefined) {
         if (!Number.isInteger(out[id].columnflowMaxLines) || out[id].columnflowMaxLines < 1 || out[id].columnflowMaxLines > 6) {

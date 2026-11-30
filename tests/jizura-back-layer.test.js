@@ -1,7 +1,9 @@
 'use strict';
 // 文字PV 後景層（jizuraBackLayer）：
 // - 設定關、或設定開了但沒有後景來源連上時，前景頁的繪製指令跟加這個功能之前一模一樣（釘住舊版轉接層的雜湊）
-// - 兩層時：前景不畫後景裝飾與背景圖形、後景不畫歌詞；防呆：後景來源連上才切、斷線就退回，plan 不重排
+// - 兩層時：前景不畫後景裝飾與背景圖形；後景頁的歌詞字只能由 depth 部件，或稽核過的短清單（背景 bigChar、tzBgGlyphField；
+//   後景裝飾 watermarkKanji；轉接層 BACK_TEXT_ALLOW，2026-11-28 業主核准）畫。這裡這首歌沒排到清單裡的部件、也沒有 depth 部件＝一個歌詞字都沒有；
+//   有 depth 部件的情形在 tests/jizura-depth-layer.test.js，清單部件在 tests/jizura-hero-bg.test.js；防呆：後景來源連上才切、斷線就退回，plan 不重排
 // - 背景候選照稽核結果與開關（恐怖背景只在恐怖風開著時、濃厚以恐怖為主、安靜段只用安靜的、不收的永遠抽不到）
 // - 拖放 kind 白名單、OBS 來源名稱、伺服器的後景連線狀態、設定管線與五語
 const assert = require('node:assert/strict');
@@ -23,14 +25,17 @@ const LYRIC_CHARS = new Set([...LINES.map((l) => l.text).join('')].filter((ch) =
 
 // 加這個功能之前的轉接層（b57ed71）用同一個 drawLog() 算出來的值：12 種設定組合、每組掛載後畫 55 幀＋一次跳轉，
 // 把假 canvas 收到的每一個 2D 指令（含參數）串起來的雜湊。
-const PINNED_BEFORE = 'c552e653d32987e99d120ada8a926395013a1bfbc907cf8059b3f9b4e052b1c2';
-function drawLog(extra, layer) {
+// 2026-11-28 業主核准放出被擋的上游部件（擴充池、自選開關後面；tests/fixtures/jizura-release-audit.json），擴充＋開關這組的畫面刻意改變，重新釘住；
+// 預設（部件範圍＝標準、自選開關全關）另外用 PINNED_BASE 釘住，值是放出之前的轉接層（9c28498）算的——預設畫面一位元都沒變。
+const PINNED_BEFORE = '2f15d08cbeb6ac9fc92584f3b58823c0b60a088e9f09d23fc484ad7e9d66f5c7';
+const PINNED_BASE = '3a139c62d6cd3125fba65e0c51b8e9c18f05271b62a0a1c3e988ed5be34c8886';
+function drawLog(extra, layer, parts = 'extended', horrors = [0, 1]) {
   const crypto = require('node:crypto');
   const out = [];
-  for (const placement of ['sides', 'full', 'right']) for (const mode of ['normal', 'chaotic']) for (const horror of [0, 1]) {
+  for (const placement of ['sides', 'full', 'right']) for (const mode of ['normal', 'chaotic']) for (const horror of horrors) {
     const env = loadJizura();
     if (layer) env.setLayer(layer());
-    const ds = Object.assign({ jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraParts: 'extended' },
+    const ds = Object.assign({ jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraParts: parts },
       horror ? { jizuraHorror: '1', jizuraHorrorLevel: 'dense', jizuraLarge: '1' } : {}, extra);
     const log = env.record(() => { const m = env.mount(LINES, { id: 'pin-' + placement, title: 'Fake', sections: SECTIONS }, ds); for (let ms = 0; ms < 40000; ms += 733) m.at(ms); m.seek(5000); });
     out.push(env.hash(log) + ':' + log.length);
@@ -43,6 +48,9 @@ test('setting off, or on with no back source connected: the lyrics source draws 
   assert.equal(drawLog({ jizuraBackLayer: '0', jizuraBackOpacity: '100' }), PINNED_BEFORE, '明確關');
   // 開了但沒有後景來源（伺服器回報 0 個）：防呆退回單層，指令完全一樣
   assert.equal(drawLog({ jizuraBackLayer: '1' }, () => fakeLayer('front')), PINNED_BEFORE, '開了、沒有後景來源');
+  // 預設部件範圍（標準）、沒開恐怖風：跟放出上游部件之前一模一樣
+  assert.equal(drawLog({}, null, 'base', [0]), PINNED_BASE, '標準部件');
+  assert.equal(drawLog({ jizuraBackLayer: '1' }, () => fakeLayer('front'), 'base', [0]), PINNED_BASE, '標準部件、開了、沒有後景來源');
 });
 
 test('the lyric plan is the same with the setting on or off (backgrounds are planned separately, only on the back page)', () => {
@@ -86,11 +94,12 @@ function playThrough(role, ready, ds) {
   layer.backReady = ready;
   env.setLayer(layer);
   const calls = instrument(env);
-  const log = env.record(() => { const m = env.mount(LINES, { id: 'two-layers', title: 'Fake', sections: SECTIONS }, ds); for (let ms = 0; ms < 44000; ms += 211) m.at(ms); });
+  // 歌的 id 決定亂數：2026-11-28 擴充池多了放出的上游部件後，原本的 'two-layers' 剛好一個後景裝飾都沒排到，改用有排到的 id
+  const log = env.record(() => { const m = env.mount(LINES, { id: 'two-layers-2', title: 'Fake', sections: SECTIONS }, ds); for (let ms = 0; ms < 44000; ms += 211) m.at(ms); });
   return { env, layer, calls, log };
 }
 
-test('two layers: the lyrics source drops the back decorations, the back source draws no lyrics', () => {
+test('two layers: the lyrics source drops the back decorations; without depth parts the back source draws no lyrics', () => {
   const ds = { jizuraPlacement: 'full', jizuraFlair: 'restrained', lyricIntensity: 'chaotic', jizuraParts: 'extended', jizuraBackLayer: '1', jizuraLarge: '1' };
   const single = playThrough('front', false, ds);
   assert(single.calls.back > 0, '測試歌要排到後景裝飾（單層時畫在前景）');
@@ -100,14 +109,14 @@ test('two layers: the lyrics source drops the back decorations, the back source 
   assert.equal(front.calls.bg, 0, '前景永遠不畫背景圖形');
   assert(front.calls.layout > 0 && front.calls.front > 0, '前景照樣畫歌詞與前景裝飾');
   const back = playThrough('back', false, ds);
-  assert.equal(back.calls.layout, 0, '後景不排歌詞版面');
+  assert.equal(back.calls.layout, 0, '沒有 depth 部件時後景不排歌詞版面（後景頁只為 depth cut 跑版面）');
   assert.equal(back.calls.front, 0, '後景不畫前景裝飾');
   assert(back.calls.back > 0, '後景畫後景裝飾');
   assert(back.calls.bg > 0, '後景畫背景圖形');
   const cjk = (ch) => /[\u3040-\u30ff\u3400-\u9fff]/.test(ch) && LYRIC_CHARS.has(ch);
   const lyricText = back.log.filter((l) => /\.(fillText|strokeText)\(/.test(l) && [...l].some(cjk));
   assert(single.log.some((l) => /\.(fillText|strokeText)\(/.test(l) && [...l].some(cjk)), '對照：前景會畫出歌詞的字');
-  assert.deepEqual(lyricText, [], '後景不畫出歌詞的字');
+  assert.deepEqual(lyricText, [], '後景頁的歌詞字只能由 depth 部件或稽核清單畫：這首歌兩者都沒有就一個都沒有');
   assert.deepEqual(back.layer.reported, [true], '後景頁掛好就回報在畫了');
   for (const k of back.calls.bgKeys) assert(AUDIT.parts[k] && AUDIT.parts[k].verdict === 'ok', '只用稽核通過的背景: ' + k);
 });
