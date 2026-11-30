@@ -224,7 +224,7 @@ test('文案五語齊全，更新說明與 NEW 標記有登記', () => {
     assert.ok(langs.every((v) => typeof v === 'string' && v.trim()), `previewLayout.${key} 不可有空字串`);
   }
   assert.ok(I18n, 'i18n.js 可以在 Node 載入');
-  const item = WhatsNew.UNRELEASED.find((i) => i.feature === 'preview-layout-drag');
+  const item = [...WhatsNew.UNRELEASED, ...WhatsNew.RELEASES.flatMap((r) => r.items)].find((i) => i.feature === 'preview-layout-drag');
   assert.ok(item, '更新說明要有排版模式');
   assert.equal(item.title.length, 5);
   assert.equal(item.desc.length, 5);

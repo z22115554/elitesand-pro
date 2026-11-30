@@ -111,7 +111,7 @@ test('五語：預覽用到的字串都有翻譯', () => {
 test('NEW 標記與更新說明（UNRELEASED）都有登記', () => {
   assert.match(read('public/js/new-badges.js'), /'template-previews': '\d{4}-\d{2}-\d{2}'/);
   const data = require('../public/js/whats-new-data.js');
-  const item = data.UNRELEASED.find((it) => it.feature === 'template-previews');
+  const item = [...data.UNRELEASED, ...data.RELEASES.flatMap((r) => r.items)].find((it) => it.feature === 'template-previews');
   assert.ok(item);
   assert.equal(item.title.length, 5);
   assert.equal(item.desc.length, 5);

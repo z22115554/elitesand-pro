@@ -215,5 +215,5 @@ test("暫緩上線：斗內分頁與觀眾演出卡片的開關都藏起來，�
   const css = fs.readFileSync(path.join(__dirname, "..", "public", "css", "panel.css"), "utf8");
   assert.ok(css.includes("[data-held-feature] { display: none !important; }"), "panel.css 要有藏入口的規則");
   const WhatsNew = require("../public/js/whats-new-data");
-  assert.ok(!WhatsNew.UNRELEASED.some((item) => item.feature === "donation-show"), "更新說明不可列斗內演出");
+  assert.ok(![...WhatsNew.UNRELEASED, ...WhatsNew.RELEASES.flatMap((r) => r.items)].some((item) => item.feature === "donation-show"), "更新說明不可列斗內演出");
 });

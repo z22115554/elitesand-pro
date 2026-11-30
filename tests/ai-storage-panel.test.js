@@ -128,7 +128,7 @@ test('three-choice confirm resolves primary, alternate or nothing and shows the 
 
 test('whats-new and NEW badge entries exist for the card', () => {
   const data = require('../public/js/whats-new-data.js');
-  const item = data.UNRELEASED.find((entry) => entry.feature === 'ai-storage');
+  const item = [...data.UNRELEASED, ...data.RELEASES.flatMap((r) => r.items)].find((entry) => entry.feature === 'ai-storage');
   assert.ok(item && item.title.length === 5 && item.desc.length === 5);
   assert.ok(item.desc.every((text) => !/OBS|Streamlabs|\p{Extended_Pictographic}/u.test(text)));
   assert.ok(/'ai-storage': '\d{4}-\d{2}-\d{2}', \/\/ /.test(read('public/js/new-badges.js')));

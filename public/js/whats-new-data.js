@@ -15,6 +15,91 @@
 
   const RELEASES = [
     {
+      version: '1.3.2',
+      date: '2026-12-01',
+      items: [
+        {
+          feature: 'ai-storage',
+          title: ['AI 元件存放位置', 'AI component location', 'AI コンポーネントの保存場所', 'AI 구성 요소 저장 위치', 'AI 组件存放位置'],
+          desc: ['Windows 版把聲嶼裝在 C 槽以外的硬碟時，新下載的 AI 元件（好幾 GB）會放在同一顆硬碟，不再塞滿 C 槽；已經裝好的不會被搬動。下載前會先列出位置與可用空間。設定 › 元件與更新可以查看位置、搬到其他硬碟或移除元件，搬移會在重新啟動時進行並顯示進度。', 'On Windows, when Elitesand Pro is installed on a drive other than C, newly downloaded AI components (several GB) go to that same drive instead of filling up C; components you already have are not moved. Downloads show the location and free space first. In Settings › Components & updates you can see the location, move it to another drive or remove components; moving happens during a restart with a progress window.', 'Windows 版で Elitesand Pro を C 以外のドライブにインストールした場合、新しくダウンロードする AI コンポーネント（数 GB）は同じドライブに保存され、C ドライブを圧迫しません。インストール済みのものは移動しません。ダウンロード前に保存場所と空き容量を表示します。「設定 › コンポーネントと更新」で保存場所の確認、別のドライブへの移動、コンポーネントの削除ができます。移動は再起動時に進捗を表示しながら行います。', 'Windows에서 Elitesand Pro를 C 이외의 드라이브에 설치하면 새로 내려받는 AI 구성 요소(몇 GB)가 같은 드라이브에 저장되어 C 드라이브를 채우지 않습니다. 이미 설치된 것은 옮기지 않습니다. 다운로드 전에 위치와 여유 공간을 먼저 보여 줍니다. 설정 › 구성 요소와 업데이트에서 위치를 확인하고, 다른 드라이브로 옮기거나 구성 요소를 제거할 수 있으며, 이동은 다시 시작할 때 진행률을 보여 주며 진행됩니다.', 'Windows 版把聲嶼装在 C 盘以外的硬盘时，新下载的 AI 组件（好几 GB）会放在同一块硬盘，不再塞满 C 盘；已经装好的不会被搬动。下载前会先列出位置与可用空间。设置 › 组件与更新可以查看位置、搬到其他硬盘或移除组件，搬移会在重新启动时进行并显示进度。'],
+        },
+        {
+          title: ['音檔遺失自動補回', 'Restore missing audio', '音声ファイルの自動復元', '없어진 오디오 자동 복구', '音频丢失自动补回'],
+          desc: ['YouTube 匯入的歌音檔不見了，按播放會自動從原本的網址重新下載，清單上看得到進度，下載完就接著播；歌詞、偏移、設定都保留。直播中輪到這種歌會先跳到下一首，接下來的一兩首也會先在背景補好。自己匯入的檔案會顯示「重新匯入」，選檔或把檔案拖到那一列即可。換電腦或清過下載資料夾，可以在歌曲庫的「音檔遺失」篩選一次補回全部。', 'If the audio of a song imported from YouTube is gone, pressing play downloads it again from the original link, shows the progress in the playlist and starts playing when done; lyrics, offsets and settings are kept. During a live show such songs are skipped for now and the next one or two songs are restored in the background. Files you imported yourself show "Re-import": choose the file or drag it onto the row. After moving to a new computer or clearing the downloads folder, use the "Missing audio" filter in the library to restore everything at once.', 'YouTube から取り込んだ曲の音声ファイルがなくなっていても、再生すると元のリンクから自動で再ダウンロードし、進捗をリストに表示して、終わり次第そのまま再生します。歌詞・オフセット・設定はそのままです。配信中にこうした曲の番になったら次の曲に進み、この後の 1〜2 曲もバックグラウンドで先に復元します。自分で取り込んだファイルは「再インポート」と表示され、ファイルを選ぶか行にドラッグするだけです。パソコンを替えたりダウンロードフォルダを消したりしたときは、ライブラリの「音声ファイルなし」フィルターでまとめて復元できます。', 'YouTube에서 가져온 곡의 오디오 파일이 없어져도 재생을 누르면 원래 링크에서 자동으로 다시 내려받고, 재생 목록에 진행률을 표시하며, 끝나면 바로 재생합니다. 가사, 오프셋, 설정은 그대로입니다. 방송 중 이런 곡 차례가 오면 다음 곡으로 넘어가고, 다음 한두 곡은 백그라운드에서 미리 복구합니다. 직접 가져온 파일은 "다시 가져오기"로 표시되며 파일을 고르거나 그 줄로 끌어다 놓으면 됩니다. 컴퓨터를 바꾸거나 다운로드 폴더를 지웠다면 라이브러리의 "오디오 파일 없음" 필터에서 한 번에 복구할 수 있습니다.', 'YouTube 导入的歌音频不见了，按播放会自动从原来的链接重新下载，列表上看得到进度，下载完就接着播；歌词、偏移、设置都保留。直播中轮到这种歌会先跳到下一首，接下来的一两首也会先在后台补好。自己导入的文件会显示“重新导入”，选择文件或把文件拖到那一行即可。换电脑或清过下载文件夹，可以在曲库的“音频丢失”筛选一次补回全部。'],
+        },
+        {
+          feature: 'jizura-horror-level',
+          title: ['文字PV 濃厚恐怖', 'Dense horror for Lyric PV', '文字PV の濃厚ホラー', '텍스트 PV 진한 호러', '文字PV 浓厚恐怖'],
+          desc: ['恐怖風部件多了「恐怖濃度」：選濃厚時大部分歌詞改用恐怖版面與動作，書體與配色也換成恐怖風（可關掉恐怖配色、保留自己的字色）。', 'Horror parts now have an intensity option: Dense uses horror layouts and motions for most lines and switches to horror fonts and colors (you can turn the horror colors off to keep your own).', 'ホラーパーツに「ホラーの濃さ」を追加しました。濃厚にすると、ほとんどの歌詞がホラーのレイアウトと動きになり、書体と配色もホラー風になります（ホラー配色はオフにして自分の文字色のままにもできます）。', '호러 파츠에 "호러 농도"가 생겼습니다. 진하게를 고르면 대부분의 가사가 호러 레이아웃과 동작을 쓰고 서체와 색도 호러풍으로 바뀝니다(호러 색상은 끄고 내 글자색을 유지할 수도 있습니다).', '恐怖风部件多了“恐怖浓度”：选浓厚时大部分歌词改用恐怖版面与动作，字体与配色也换成恐怖风（可关掉恐怖配色、保留自己的字色）。'],
+        },
+        {
+          feature: 'jizura-back-layer',
+          title: ['文字PV 後景層', 'Lyric PV back layer', '文字PV の背景レイヤー', '텍스트 PV 뒷배경 레이어', '文字PV 后景层'],
+          desc: ['文字PV 可以多開一個「歌詞後景」來源放在角色下面，畫背景圖形與歌詞後面的裝飾，歌詞照舊在角色上面。在「系統」頁把「歌詞後景」方塊拖進 OBS 就能建立，來源名稱會提醒你放在角色下面；沒開的話畫面跟以前一樣。', 'Lyric PV can now use a second "Lyrics back" source placed below your avatar for background graphics and the decorations behind the lyrics, while the lyrics stay above your avatar. Drag the "Lyrics back" tile on the System page into OBS to create it — the source name reminds you to put it below your avatar. With the option off, nothing changes.', '文字PV で「歌詞の背景」ソースをもう 1 つ追加し、キャラクターの下に置いて背景グラフィックと歌詞の後ろの装飾を描けるようになりました。歌詞はこれまでどおりキャラクターの上です。「システム」ページの「歌詞の背景」タイルを OBS にドラッグすると作成でき、ソース名にキャラクターの下に置くよう書かれています。オフなら今までと同じ表示です。', '텍스트 PV에서 "가사 뒷배경" 소스를 하나 더 만들어 캐릭터 아래에 두고 배경 그래픽과 가사 뒤 장식을 그릴 수 있습니다. 가사는 지금처럼 캐릭터 위에 있습니다. "시스템" 페이지의 "가사 뒷배경" 타일을 OBS로 드래그하면 만들어지고, 소스 이름이 캐릭터 아래에 두라고 알려 줍니다. 끄면 이전과 같습니다.', '文字PV 可以多开一个“歌词后景”来源放在角色下面，画背景图形与歌词后面的装饰，歌词照旧在角色上面。在“系统”页把“歌词后景”方块拖进 OBS 就能创建，来源名称会提醒你放在角色下面；没开的话画面跟以前一样。'],
+        },
+        {
+          feature: 'jizura-interlude',
+          title: ['文字PV 間奏畫面', 'Lyric PV interlude screen', '文字PV の間奏画面', '텍스트 PV 간주 화면', '文字PV 间奏画面'],
+          desc: ['間奏時畫面中央的倒數可以關掉：可選倒數與圓環、只有圓環、數拍格（一排小方格逐格填滿，畫在下緣或兩側，不壓到主播），或整個不顯示。', 'The countdown shown in the middle of the screen during interludes can now be turned off: choose countdown and rings, rings only, a beat grid (small squares that fill one by one along the bottom or on both sides, never over you), or nothing at all.', '間奏中に画面中央に出るカウントダウンをオフにできるようになりました。カウントダウンと円、円だけ、拍のマス（小さなマスが一つずつ埋まる表示。下端か左右に出て、自分には重なりません）、何も表示しない、から選べます。', '간주 중 화면 가운데에 나오는 카운트다운을 끌 수 있습니다. 카운트다운과 원, 원만, 박자 칸(작은 칸이 하나씩 채워지며 아래쪽이나 양옆에 표시되어 나를 가리지 않음), 아무것도 표시하지 않음 중에서 고르세요.', '间奏时画面中央的倒数可以关掉：可选倒数与圆环、只有圆环、数拍格（一排小方格逐格填满，画在下缘或两侧，不压到主播），或整个不显示。'],
+        },
+        {
+          feature: 'jizura-original',
+          title: ['文字PV 聲嶼原創部件', 'Elitesand original parts for Lyric PV', '文字PV の聲嶼オリジナルパーツ', '텍스트 PV 성서 오리지널 파츠', '文字PV 声屿原创部件'],
+          desc: ['新開關「聲嶼原創部件」（預設關）：跟著實際唱到的字填色、落字、拉出長音線、標出起音時間；貼邊的直播側欄構圖（窄欄瀑布、L 字轉角）；春聯、鐵窗花、視力表；下一句預告與重複次數印。', 'New switch "Elitesand original parts" (off by default): colour fills, landing glyphs, sustain lines and an onset ruler that follow the actual sung timing; edge-hugging sidebar layouts for streams (edge waterfall, corner L); spring couplets, window-grille corners and an eye chart; a next-line preview and a repeat stamp.', '新しいスイッチ「聲嶼オリジナルパーツ」（初期設定はオフ）：実際に歌った文字に合わせた色塗り・文字の着地・のばし線・発音タイミングの目盛り、画面の端に沿う配信向けの構図（端の滝、L 字の角）、春聯・窓格子・視力表、次の歌詞の予告と繰り返し回数のスタンプ。', '새 스위치 "성서 오리지널 파츠"(기본값 꺼짐): 실제로 부른 글자에 맞춘 색 채우기·글자 착지·늘임선·발성 시점 눈금, 화면 가장자리에 붙는 방송용 구도(가장자리 폭포, L자 모서리), 춘련·창살 장식·시력표, 다음 소절 미리보기와 반복 횟수 도장.', '新开关“声屿原创部件”（默认关）：跟着实际唱到的字填色、落字、拉出长音线、标出起音时间；贴边的直播侧栏构图（窄栏瀑布、L 字转角）；春联、铁窗花、视力表；下一句预告与重复次数印。'],
+        },
+        {
+          feature: 'jizura-flair',
+          title: ['文字PV 華麗度', 'Flair for Lyric PV', '文字PV の華やかさ', '텍스트 PV 화려함', '文字PV 华丽度'],
+          desc: ['文字PV 多了「華麗度」：內斂（跟以前一樣）／華麗／全開。華麗以上每句換不同的大版面、加轉場與色偏殘影、優先用聲嶼原創與キネティック部件，並跟著歌曲的節拍與音量動；全開再加強烈鏡頭與拆筆畫。沒選過時置中預設華麗、兩側／偏左／偏右預設內斂；兩側模式一律不蓋中間。',
+            'Lyric PV has a new Flair setting: Restrained (as before), Ornate and All out. Ornate and above use a different, bigger layout every line, add transitions and colour ghosts, favour Elitesand originals and kinetic parts, and move with the song\'s beat and loudness; All out adds strong camera moves and shattering glyphs. Until you choose, Centre defaults to Ornate and Sides / Left / Right to Restrained; Sides never covers the centre.',
+            '文字PV に「華やかさ」を追加：控えめ（従来どおり）／華やか／全開。華やか以上は行ごとに違う大きなレイアウト、トランジションと色ズレ残像、聲嶼オリジナルとキネティック系を優先し、曲のビートと音量に合わせて動きます。全開では強いカメラと文字の分解も。未選択時は中央＝華やか、両側／左寄せ／右寄せ＝控えめ。両側モードは中央を覆いません。',
+            '텍스트 PV에 "화려함"이 생겼습니다: 절제(기존과 같음)/화려하게/풀가동. 화려하게 이상은 줄마다 다른 큰 레이아웃, 전환과 색 번짐 잔상, 성서 오리지널·키네틱 파츠 우선, 곡의 박자와 음량에 맞춘 움직임을 씁니다. 풀가동은 강한 카메라와 글자 분해까지. 선택 전에는 가운데＝화려하게, 양쪽/왼쪽/오른쪽＝절제이며, 양쪽 모드는 가운데를 가리지 않습니다.',
+            '文字PV 多了“华丽度”：内敛（跟以前一样）／华丽／全开。华丽以上每句换不同的大版面、加转场与色偏残影、优先用声屿原创与キネティック部件，并跟着歌曲的节拍与音量动；全开再加强烈镜头与拆笔画。没选过时置中默认华丽、两侧／偏左／偏右默认内敛；两侧模式一律不盖中间。'],
+        },
+        {
+          feature: 'jizura-flashy',
+          title: ['文字PV 閃爍類效果', 'Flashing effects for Lyric PV', '文字PV の点滅系エフェクト', '텍스트 PV 깜박임 효과', '文字PV 闪烁类效果'],
+          desc: ['新開關「閃爍類效果」（預設關）：放回因為快速明滅而被排除的閃光、反轉、頻閃特效，會閃的轉場與燈光明滅的版面。打開時畫面會快速明滅，可能讓光敏感的觀眾不適，建議開台時先提醒觀眾。',
+            'New "Flashing effects" switch (off by default): brings back flash, invert and strobe effects, flashing transitions and flickering-light layouts that were left out because they flash. When on, the screen flashes quickly and may affect viewers with photosensitivity — consider warning your viewers.',
+            '新しいスイッチ「点滅系エフェクト」（既定はオフ）：速い明滅のために外していたフラッシュ・反転・ストロボ系エフェクト、点滅するトランジション、明かりが明滅するレイアウトを戻します。オンにすると画面が速く明滅し、光過敏の視聴者に影響する可能性があるため、配信前に注意を伝えることをおすすめします。',
+            '새 스위치 "깜박임 효과"(기본 꺼짐): 빠른 깜박임 때문에 제외했던 플래시·반전·스트로브 효과, 깜박이는 전환, 조명이 깜박이는 레이아웃을 되돌립니다. 켜면 화면이 빠르게 깜박여 빛에 민감한 시청자에게 불편을 줄 수 있으니 미리 알려 주세요.',
+            '新开关“闪烁类效果”（默认关）：放回因为快速明灭而被排除的闪光、反转、频闪特效，会闪的转场与灯光明灭的版面。打开时画面会快速明灭，可能让光敏感的观众不适，建议开播时先提醒观众。'],
+        },
+        {
+          feature: 'template-previews',
+          title: ['歌詞模板動態預覽', 'Animated lyric template previews', '歌詞テンプレートの動くプレビュー', '가사 템플릿 움직이는 미리보기', '歌词模板动态预览'],
+          desc: ['「畫面 › 歌詞畫面」的每個模板都有一小段真實畫面的循環預覽，滑鼠移上去就會播，一眼看出差別，點一下立刻套用。', 'Every template under Overlays › Lyrics display now has a short looping preview of the real overlay. Hover to play it, click to apply.', '「画面 › 歌詞画面」の各テンプレートに、実際の画面を録った短いループプレビューが付きました。マウスを乗せると再生、クリックですぐ適用されます。', '「화면 › 가사 화면」의 모든 템플릿에 실제 화면을 녹화한 짧은 반복 미리보기가 생겼습니다. 마우스를 올리면 재생되고, 클릭하면 바로 적용됩니다.', '「画面 › 歌词画面」的每个模板都有一小段真实画面的循环预览，鼠标移上去就会播放，一眼看出差别，点一下立即套用。'],
+        },
+        {
+          feature: 'setlist-layout-panel',
+          title: ['歌單在預覽裡移動、拉大小', 'Move and resize the setlist in the preview', 'プレビューでセットリストを移動・拡大縮小', '미리보기에서 세트리스트 이동·크기 조절', '歌单在预览里移动、拉大小'],
+          desc: ['歌單頁的預覽打開「排版模式」，拖框就能決定歌單的位置，拉四角或四邊調整大小，每個版型都會在框裡重新排，OBS 會跟著動。OBS 的歌單來源設成 1920×1080 就跟預覽一樣。部分版型的「正在唱」與清單還能分開擺。', 'Turn on Layout mode in the Setlist preview to drag the setlist where you want it and pull the corners or edges to resize it. Every layout reflows inside the box and OBS follows along. Set the OBS setlist source to 1920×1080 to match the preview exactly. In some layouts you can also place Now singing and the list separately.', 'セットリストのプレビューで「レイアウトモード」をオンにすると、枠をドラッグして位置を決め、四隅や四辺を引いてサイズを変えられます。どのレイアウトも枠の中で並べ直され、OBS も一緒に動きます。OBS のセットリストソースを 1920×1080 にするとプレビューと同じになります。一部のレイアウトでは「歌唱中」とリストを別々に配置することもできます。', '세트리스트 미리보기에서 「레이아웃 모드」를 켜면 상자를 끌어 위치를 정하고 네 모서리나 변을 당겨 크기를 바꿀 수 있습니다. 모든 레이아웃이 상자 안에서 다시 배치되고 OBS도 함께 움직입니다. OBS 세트리스트 소스를 1920×1080으로 설정하면 미리보기와 똑같아집니다. 일부 레이아웃은 「지금 부르는 곡」과 목록을 따로 배치할 수도 있습니다.', '歌单页的预览打开「排版模式」，拖框就能决定歌单的位置，拉四角或四边调整大小，每个版式都会在框里重新排，OBS 会跟着动。OBS 的歌单来源设成 1920×1080 就跟预览一样。部分版式的「正在唱」与清单还能分开摆。'],
+        },
+        {
+          feature: 'preview-layout-drag',
+          title: ['在預覽裡直接拖歌詞', 'Drag lyrics right in the preview', 'プレビューで歌詞を直接ドラッグ', '미리보기에서 가사 바로 끌기', '在预览里直接拖歌词'],
+          desc: ['畫面頁或歌詞詳細設定的預覽打開「排版模式」，就能用滑鼠或觸控把歌詞拖到想要的位置，OBS 會跟著動。靠近中線會吸附，方向鍵可以微調，拖錯了按復原就好。', 'Turn on Layout mode in the Overlays page or lyric settings preview and drag the lyrics where you want them with a mouse or touch; OBS follows along. It snaps to the center lines, the arrow keys fine-tune, and Undo takes back a wrong move.', '「画面」ページまたは歌詞の詳細設定のプレビューで「レイアウトモード」をオンにすると、マウスやタッチで歌詞を好きな位置にドラッグでき、OBS も一緒に動きます。中央線に吸着し、矢印キーで微調整、間違えたら元に戻すだけです。', '「화면」 페이지나 가사 상세 설정 미리보기에서 「레이아웃 모드」를 켜면 마우스나 터치로 가사를 원하는 위치로 끌 수 있고 OBS도 함께 움직입니다. 중앙선에 붙고, 방향키로 미세 조정하며, 잘못 옮기면 실행 취소하면 됩니다.', '画面页或歌词详细设置的预览打开「排版模式」，就能用鼠标或触控把歌词拖到想要的位置，OBS 会跟着动。靠近中线会吸附，方向键可以微调，拖错了按撤销就好。'],
+        },
+        {
+          feature: 'custom-templates',
+          title: ['匯入客製歌詞模板', 'Import custom lyric templates', 'カスタム歌詞テンプレートの読み込み', '커스텀 가사 템플릿 가져오기', '导入自定义歌词模板'],
+          desc: ['收到專屬的 .estemplate 模板檔時，拖進面板或按「匯入客製模板…」就會多一張模板卡片，字型、顏色、位置等設定照常可調。只接受作者簽章過的檔案。', 'Drag a .estemplate file onto the panel or use “Import custom template…” to add it to the template picker; font, color and position settings work as usual. Only author-signed files are accepted.', '.estemplate ファイルをパネルにドラッグするか「カスタムテンプレートを読み込む…」を押すと、テンプレート一覧に追加されます。フォント・色・位置などの設定もそのまま使えます。作者の署名付きファイルのみ受け付けます。', '.estemplate 파일을 패널에 끌어다 놓거나 “커스텀 템플릿 가져오기…”를 누르면 템플릿 목록에 추가됩니다. 글꼴·색·위치 설정도 그대로 쓸 수 있습니다. 제작자가 서명한 파일만 받습니다.', '收到专属的 .estemplate 模板文件时，拖进面板或按“导入自定义模板…”就会多一张模板卡片，字体、颜色、位置等设置照常可调。只接受作者签名过的文件。'],
+        },
+        {
+          title: ['匿名使用統計多記幾項', 'Anonymous usage statistics cover a bit more', '匿名利用統計の項目を追加', '익명 사용 통계 항목 추가', '匿名使用统计多记几项'],
+          desc: ['每日匿名統計新增：更新與啟動是否順利、用到哪些功能與歌詞模板，以及電腦的大概等級與介面語言。一樣是匿名的，也可以在「設定」關閉。', 'The daily anonymous statistics now also note whether updates and startup went smoothly, which features and lyric templates were used, and the rough class of your computer and interface language. It is still anonymous and can be turned off in Settings.', '毎日の匿名統計に、更新と起動が順調だったか、使った機能と歌詞テンプレート、パソコンのおおよその性能と表示言語を追加しました。これまでどおり匿名で、「設定」でオフにできます。', '매일 익명 통계에 업데이트와 시작이 순조로웠는지, 사용한 기능과 가사 템플릿, 컴퓨터의 대략적인 사양과 화면 언어를 추가했습니다. 여전히 익명이며 「설정」에서 끌 수 있습니다.', '每日匿名统计新增：更新与启动是否顺利、用到哪些功能与歌词模板，以及电脑的大概等级与界面语言。一样是匿名的，也可以在「设置」关闭。'],
+        },
+        {
+          title: ['修正與改善', 'Fixes and improvements', '修正と改善', '수정 및 개선', '修正与改进'],
+          desc: ['雙路音訊不再讓 Windows 把電腦其他聲音調小；練唱調 Key 後，音符方塊與 OBS 練唱畫面會跟著移；韓文、日文字型在字型清單裡顯示原本的名稱，也能用別名搜尋。',
+            'Dual audio output no longer makes Windows turn down other sounds; after changing the key in Practice, the note blocks and the OBS practice overlay move with it; Korean and Japanese fonts show their native names in the font list and can be found by alias.',
+            'デュアル音声出力で Windows がほかの音を小さくしなくなりました。練習でキーを変えると、ノートのブロックと OBS の練習オーバーレイも一緒に動きます。韓国語・日本語フォントはフォント一覧で本来の名前で表示され、別名でも検索できます。',
+            '듀얼 오디오 출력 시 Windows가 다른 소리를 줄이지 않습니다. 연습에서 키를 바꾸면 음표 블록과 OBS 연습 오버레이도 함께 움직입니다. 한국어·일본어 글꼴이 글꼴 목록에 원래 이름으로 표시되고 별칭으로도 검색할 수 있습니다.',
+            '双路音频不再让 Windows 把电脑其他声音调小；练唱调 Key 后，音符方块与 OBS 练唱画面会跟着移动；韩文、日文字体在字体列表中显示原本的名称，也能用别名搜索。'],
+        },
+      ],
+    },
+    {
       version: '1.3.1',
       date: '2026-11-24',
       items: [
@@ -84,77 +169,6 @@
   ];
 
   const UNRELEASED = [
-    {
-      feature: 'ai-storage',
-      title: ['AI 元件存放位置', 'AI component location', 'AI コンポーネントの保存場所', 'AI 구성 요소 저장 위치', 'AI 组件存放位置'],
-      desc: ['Windows 版把聲嶼裝在 C 槽以外的硬碟時，新下載的 AI 元件（好幾 GB）會放在同一顆硬碟，不再塞滿 C 槽；已經裝好的不會被搬動。下載前會先列出位置與可用空間。設定 › 元件與更新可以查看位置、搬到其他硬碟或移除元件，搬移會在重新啟動時進行並顯示進度。', 'On Windows, when Elitesand Pro is installed on a drive other than C, newly downloaded AI components (several GB) go to that same drive instead of filling up C; components you already have are not moved. Downloads show the location and free space first. In Settings › Components & updates you can see the location, move it to another drive or remove components; moving happens during a restart with a progress window.', 'Windows 版で Elitesand Pro を C 以外のドライブにインストールした場合、新しくダウンロードする AI コンポーネント（数 GB）は同じドライブに保存され、C ドライブを圧迫しません。インストール済みのものは移動しません。ダウンロード前に保存場所と空き容量を表示します。「設定 › コンポーネントと更新」で保存場所の確認、別のドライブへの移動、コンポーネントの削除ができます。移動は再起動時に進捗を表示しながら行います。', 'Windows에서 Elitesand Pro를 C 이외의 드라이브에 설치하면 새로 내려받는 AI 구성 요소(몇 GB)가 같은 드라이브에 저장되어 C 드라이브를 채우지 않습니다. 이미 설치된 것은 옮기지 않습니다. 다운로드 전에 위치와 여유 공간을 먼저 보여 줍니다. 설정 › 구성 요소와 업데이트에서 위치를 확인하고, 다른 드라이브로 옮기거나 구성 요소를 제거할 수 있으며, 이동은 다시 시작할 때 진행률을 보여 주며 진행됩니다.', 'Windows 版把聲嶼装在 C 盘以外的硬盘时，新下载的 AI 组件（好几 GB）会放在同一块硬盘，不再塞满 C 盘；已经装好的不会被搬动。下载前会先列出位置与可用空间。设置 › 组件与更新可以查看位置、搬到其他硬盘或移除组件，搬移会在重新启动时进行并显示进度。'],
-    },
-    {
-      title: ['音檔遺失自動補回', 'Restore missing audio', '音声ファイルの自動復元', '없어진 오디오 자동 복구', '音频丢失自动补回'],
-      desc: ['YouTube 匯入的歌音檔不見了，按播放會自動從原本的網址重新下載，清單上看得到進度，下載完就接著播；歌詞、偏移、設定都保留。直播中輪到這種歌會先跳到下一首，接下來的一兩首也會先在背景補好。自己匯入的檔案會顯示「重新匯入」，選檔或把檔案拖到那一列即可。換電腦或清過下載資料夾，可以在歌曲庫的「音檔遺失」篩選一次補回全部。', 'If the audio of a song imported from YouTube is gone, pressing play downloads it again from the original link, shows the progress in the playlist and starts playing when done; lyrics, offsets and settings are kept. During a live show such songs are skipped for now and the next one or two songs are restored in the background. Files you imported yourself show "Re-import": choose the file or drag it onto the row. After moving to a new computer or clearing the downloads folder, use the "Missing audio" filter in the library to restore everything at once.', 'YouTube から取り込んだ曲の音声ファイルがなくなっていても、再生すると元のリンクから自動で再ダウンロードし、進捗をリストに表示して、終わり次第そのまま再生します。歌詞・オフセット・設定はそのままです。配信中にこうした曲の番になったら次の曲に進み、この後の 1〜2 曲もバックグラウンドで先に復元します。自分で取り込んだファイルは「再インポート」と表示され、ファイルを選ぶか行にドラッグするだけです。パソコンを替えたりダウンロードフォルダを消したりしたときは、ライブラリの「音声ファイルなし」フィルターでまとめて復元できます。', 'YouTube에서 가져온 곡의 오디오 파일이 없어져도 재생을 누르면 원래 링크에서 자동으로 다시 내려받고, 재생 목록에 진행률을 표시하며, 끝나면 바로 재생합니다. 가사, 오프셋, 설정은 그대로입니다. 방송 중 이런 곡 차례가 오면 다음 곡으로 넘어가고, 다음 한두 곡은 백그라운드에서 미리 복구합니다. 직접 가져온 파일은 "다시 가져오기"로 표시되며 파일을 고르거나 그 줄로 끌어다 놓으면 됩니다. 컴퓨터를 바꾸거나 다운로드 폴더를 지웠다면 라이브러리의 "오디오 파일 없음" 필터에서 한 번에 복구할 수 있습니다.', 'YouTube 导入的歌音频不见了，按播放会自动从原来的链接重新下载，列表上看得到进度，下载完就接着播；歌词、偏移、设置都保留。直播中轮到这种歌会先跳到下一首，接下来的一两首也会先在后台补好。自己导入的文件会显示“重新导入”，选择文件或把文件拖到那一行即可。换电脑或清过下载文件夹，可以在曲库的“音频丢失”筛选一次补回全部。'],
-    },
-    {
-      feature: 'jizura-horror-level',
-      title: ['文字PV 濃厚恐怖', 'Dense horror for Lyric PV', '文字PV の濃厚ホラー', '텍스트 PV 진한 호러', '文字PV 浓厚恐怖'],
-      desc: ['恐怖風部件多了「恐怖濃度」：選濃厚時大部分歌詞改用恐怖版面與動作，書體與配色也換成恐怖風（可關掉恐怖配色、保留自己的字色）。', 'Horror parts now have an intensity option: Dense uses horror layouts and motions for most lines and switches to horror fonts and colors (you can turn the horror colors off to keep your own).', 'ホラーパーツに「ホラーの濃さ」を追加しました。濃厚にすると、ほとんどの歌詞がホラーのレイアウトと動きになり、書体と配色もホラー風になります（ホラー配色はオフにして自分の文字色のままにもできます）。', '호러 파츠에 "호러 농도"가 생겼습니다. 진하게를 고르면 대부분의 가사가 호러 레이아웃과 동작을 쓰고 서체와 색도 호러풍으로 바뀝니다(호러 색상은 끄고 내 글자색을 유지할 수도 있습니다).', '恐怖风部件多了“恐怖浓度”：选浓厚时大部分歌词改用恐怖版面与动作，字体与配色也换成恐怖风（可关掉恐怖配色、保留自己的字色）。'],
-    },
-    {
-      feature: 'jizura-back-layer',
-      title: ['文字PV 後景層', 'Lyric PV back layer', '文字PV の背景レイヤー', '텍스트 PV 뒷배경 레이어', '文字PV 后景层'],
-      desc: ['文字PV 可以多開一個「歌詞後景」來源放在角色下面，畫背景圖形與歌詞後面的裝飾，歌詞照舊在角色上面。在「系統」頁把「歌詞後景」方塊拖進 OBS 就能建立，來源名稱會提醒你放在角色下面；沒開的話畫面跟以前一樣。', 'Lyric PV can now use a second "Lyrics back" source placed below your avatar for background graphics and the decorations behind the lyrics, while the lyrics stay above your avatar. Drag the "Lyrics back" tile on the System page into OBS to create it — the source name reminds you to put it below your avatar. With the option off, nothing changes.', '文字PV で「歌詞の背景」ソースをもう 1 つ追加し、キャラクターの下に置いて背景グラフィックと歌詞の後ろの装飾を描けるようになりました。歌詞はこれまでどおりキャラクターの上です。「システム」ページの「歌詞の背景」タイルを OBS にドラッグすると作成でき、ソース名にキャラクターの下に置くよう書かれています。オフなら今までと同じ表示です。', '텍스트 PV에서 "가사 뒷배경" 소스를 하나 더 만들어 캐릭터 아래에 두고 배경 그래픽과 가사 뒤 장식을 그릴 수 있습니다. 가사는 지금처럼 캐릭터 위에 있습니다. "시스템" 페이지의 "가사 뒷배경" 타일을 OBS로 드래그하면 만들어지고, 소스 이름이 캐릭터 아래에 두라고 알려 줍니다. 끄면 이전과 같습니다.', '文字PV 可以多开一个“歌词后景”来源放在角色下面，画背景图形与歌词后面的装饰，歌词照旧在角色上面。在“系统”页把“歌词后景”方块拖进 OBS 就能创建，来源名称会提醒你放在角色下面；没开的话画面跟以前一样。'],
-    },
-    {
-      feature: 'jizura-interlude',
-      title: ['文字PV 間奏畫面', 'Lyric PV interlude screen', '文字PV の間奏画面', '텍스트 PV 간주 화면', '文字PV 间奏画面'],
-      desc: ['間奏時畫面中央的倒數可以關掉：可選倒數與圓環、只有圓環、數拍格（一排小方格逐格填滿，畫在下緣或兩側，不壓到主播），或整個不顯示。', 'The countdown shown in the middle of the screen during interludes can now be turned off: choose countdown and rings, rings only, a beat grid (small squares that fill one by one along the bottom or on both sides, never over you), or nothing at all.', '間奏中に画面中央に出るカウントダウンをオフにできるようになりました。カウントダウンと円、円だけ、拍のマス（小さなマスが一つずつ埋まる表示。下端か左右に出て、自分には重なりません）、何も表示しない、から選べます。', '간주 중 화면 가운데에 나오는 카운트다운을 끌 수 있습니다. 카운트다운과 원, 원만, 박자 칸(작은 칸이 하나씩 채워지며 아래쪽이나 양옆에 표시되어 나를 가리지 않음), 아무것도 표시하지 않음 중에서 고르세요.', '间奏时画面中央的倒数可以关掉：可选倒数与圆环、只有圆环、数拍格（一排小方格逐格填满，画在下缘或两侧，不压到主播），或整个不显示。'],
-    },
-    {
-      feature: 'jizura-original',
-      title: ['文字PV 聲嶼原創部件', 'Elitesand original parts for Lyric PV', '文字PV の聲嶼オリジナルパーツ', '텍스트 PV 성서 오리지널 파츠', '文字PV 声屿原创部件'],
-      desc: ['新開關「聲嶼原創部件」（預設關）：跟著實際唱到的字填色、落字、拉出長音線、標出起音時間；貼邊的直播側欄構圖（窄欄瀑布、L 字轉角）；春聯、鐵窗花、視力表；下一句預告與重複次數印。', 'New switch "Elitesand original parts" (off by default): colour fills, landing glyphs, sustain lines and an onset ruler that follow the actual sung timing; edge-hugging sidebar layouts for streams (edge waterfall, corner L); spring couplets, window-grille corners and an eye chart; a next-line preview and a repeat stamp.', '新しいスイッチ「聲嶼オリジナルパーツ」（初期設定はオフ）：実際に歌った文字に合わせた色塗り・文字の着地・のばし線・発音タイミングの目盛り、画面の端に沿う配信向けの構図（端の滝、L 字の角）、春聯・窓格子・視力表、次の歌詞の予告と繰り返し回数のスタンプ。', '새 스위치 "성서 오리지널 파츠"(기본값 꺼짐): 실제로 부른 글자에 맞춘 색 채우기·글자 착지·늘임선·발성 시점 눈금, 화면 가장자리에 붙는 방송용 구도(가장자리 폭포, L자 모서리), 춘련·창살 장식·시력표, 다음 소절 미리보기와 반복 횟수 도장.', '新开关“声屿原创部件”（默认关）：跟着实际唱到的字填色、落字、拉出长音线、标出起音时间；贴边的直播侧栏构图（窄栏瀑布、L 字转角）；春联、铁窗花、视力表；下一句预告与重复次数印。'],
-    },
-    {
-      feature: 'jizura-flair',
-      title: ['文字PV 華麗度', 'Flair for Lyric PV', '文字PV の華やかさ', '텍스트 PV 화려함', '文字PV 华丽度'],
-      desc: ['文字PV 多了「華麗度」：內斂（跟以前一樣）／華麗／全開。華麗以上每句換不同的大版面、加轉場與色偏殘影、優先用聲嶼原創與キネティック部件，並跟著歌曲的節拍與音量動；全開再加強烈鏡頭與拆筆畫。沒選過時置中預設華麗、兩側／偏左／偏右預設內斂；兩側模式一律不蓋中間。',
-        'Lyric PV has a new Flair setting: Restrained (as before), Ornate and All out. Ornate and above use a different, bigger layout every line, add transitions and colour ghosts, favour Elitesand originals and kinetic parts, and move with the song\'s beat and loudness; All out adds strong camera moves and shattering glyphs. Until you choose, Centre defaults to Ornate and Sides / Left / Right to Restrained; Sides never covers the centre.',
-        '文字PV に「華やかさ」を追加：控えめ（従来どおり）／華やか／全開。華やか以上は行ごとに違う大きなレイアウト、トランジションと色ズレ残像、聲嶼オリジナルとキネティック系を優先し、曲のビートと音量に合わせて動きます。全開では強いカメラと文字の分解も。未選択時は中央＝華やか、両側／左寄せ／右寄せ＝控えめ。両側モードは中央を覆いません。',
-        '텍스트 PV에 "화려함"이 생겼습니다: 절제(기존과 같음)/화려하게/풀가동. 화려하게 이상은 줄마다 다른 큰 레이아웃, 전환과 색 번짐 잔상, 성서 오리지널·키네틱 파츠 우선, 곡의 박자와 음량에 맞춘 움직임을 씁니다. 풀가동은 강한 카메라와 글자 분해까지. 선택 전에는 가운데＝화려하게, 양쪽/왼쪽/오른쪽＝절제이며, 양쪽 모드는 가운데를 가리지 않습니다.',
-        '文字PV 多了“华丽度”：内敛（跟以前一样）／华丽／全开。华丽以上每句换不同的大版面、加转场与色偏残影、优先用声屿原创与キネティック部件，并跟着歌曲的节拍与音量动；全开再加强烈镜头与拆笔画。没选过时置中默认华丽、两侧／偏左／偏右默认内敛；两侧模式一律不盖中间。'],
-    },
-    {
-      feature: 'jizura-flashy',
-      title: ['文字PV 閃爍類效果', 'Flashing effects for Lyric PV', '文字PV の点滅系エフェクト', '텍스트 PV 깜박임 효과', '文字PV 闪烁类效果'],
-      desc: ['新開關「閃爍類效果」（預設關）：放回因為快速明滅而被排除的閃光、反轉、頻閃特效，會閃的轉場與燈光明滅的版面。打開時畫面會快速明滅，可能讓光敏感的觀眾不適，建議開台時先提醒觀眾。',
-        'New "Flashing effects" switch (off by default): brings back flash, invert and strobe effects, flashing transitions and flickering-light layouts that were left out because they flash. When on, the screen flashes quickly and may affect viewers with photosensitivity — consider warning your viewers.',
-        '新しいスイッチ「点滅系エフェクト」（既定はオフ）：速い明滅のために外していたフラッシュ・反転・ストロボ系エフェクト、点滅するトランジション、明かりが明滅するレイアウトを戻します。オンにすると画面が速く明滅し、光過敏の視聴者に影響する可能性があるため、配信前に注意を伝えることをおすすめします。',
-        '새 스위치 "깜박임 효과"(기본 꺼짐): 빠른 깜박임 때문에 제외했던 플래시·반전·스트로브 효과, 깜박이는 전환, 조명이 깜박이는 레이아웃을 되돌립니다. 켜면 화면이 빠르게 깜박여 빛에 민감한 시청자에게 불편을 줄 수 있으니 미리 알려 주세요.',
-        '新开关“闪烁类效果”（默认关）：放回因为快速明灭而被排除的闪光、反转、频闪特效，会闪的转场与灯光明灭的版面。打开时画面会快速明灭，可能让光敏感的观众不适，建议开播时先提醒观众。'],
-    },
-    {
-      feature: 'template-previews',
-      title: ['歌詞模板動態預覽', 'Animated lyric template previews', '歌詞テンプレートの動くプレビュー', '가사 템플릿 움직이는 미리보기', '歌词模板动态预览'],
-      desc: ['「畫面 › 歌詞畫面」的每個模板都有一小段真實畫面的循環預覽，滑鼠移上去就會播，一眼看出差別，點一下立刻套用。', 'Every template under Overlays › Lyrics display now has a short looping preview of the real overlay. Hover to play it, click to apply.', '「画面 › 歌詞画面」の各テンプレートに、実際の画面を録った短いループプレビューが付きました。マウスを乗せると再生、クリックですぐ適用されます。', '「화면 › 가사 화면」의 모든 템플릿에 실제 화면을 녹화한 짧은 반복 미리보기가 생겼습니다. 마우스를 올리면 재생되고, 클릭하면 바로 적용됩니다.', '「画面 › 歌词画面」的每个模板都有一小段真实画面的循环预览，鼠标移上去就会播放，一眼看出差别，点一下立即套用。'],
-    },
-    {
-      feature: 'setlist-layout-panel',
-      title: ['歌單在預覽裡移動、拉大小', 'Move and resize the setlist in the preview', 'プレビューでセットリストを移動・拡大縮小', '미리보기에서 세트리스트 이동·크기 조절', '歌单在预览里移动、拉大小'],
-      desc: ['歌單頁的預覽打開「排版模式」，拖框就能決定歌單的位置，拉四角或四邊調整大小，每個版型都會在框裡重新排，OBS 會跟著動。OBS 的歌單來源設成 1920×1080 就跟預覽一樣。部分版型的「正在唱」與清單還能分開擺。', 'Turn on Layout mode in the Setlist preview to drag the setlist where you want it and pull the corners or edges to resize it. Every layout reflows inside the box and OBS follows along. Set the OBS setlist source to 1920×1080 to match the preview exactly. In some layouts you can also place Now singing and the list separately.', 'セットリストのプレビューで「レイアウトモード」をオンにすると、枠をドラッグして位置を決め、四隅や四辺を引いてサイズを変えられます。どのレイアウトも枠の中で並べ直され、OBS も一緒に動きます。OBS のセットリストソースを 1920×1080 にするとプレビューと同じになります。一部のレイアウトでは「歌唱中」とリストを別々に配置することもできます。', '세트리스트 미리보기에서 「레이아웃 모드」를 켜면 상자를 끌어 위치를 정하고 네 모서리나 변을 당겨 크기를 바꿀 수 있습니다. 모든 레이아웃이 상자 안에서 다시 배치되고 OBS도 함께 움직입니다. OBS 세트리스트 소스를 1920×1080으로 설정하면 미리보기와 똑같아집니다. 일부 레이아웃은 「지금 부르는 곡」과 목록을 따로 배치할 수도 있습니다.', '歌单页的预览打开「排版模式」，拖框就能决定歌单的位置，拉四角或四边调整大小，每个版式都会在框里重新排，OBS 会跟着动。OBS 的歌单来源设成 1920×1080 就跟预览一样。部分版式的「正在唱」与清单还能分开摆。'],
-    },
-    {
-      feature: 'preview-layout-drag',
-      title: ['在預覽裡直接拖歌詞', 'Drag lyrics right in the preview', 'プレビューで歌詞を直接ドラッグ', '미리보기에서 가사 바로 끌기', '在预览里直接拖歌词'],
-      desc: ['畫面頁或歌詞詳細設定的預覽打開「排版模式」，就能用滑鼠或觸控把歌詞拖到想要的位置，OBS 會跟著動。靠近中線會吸附，方向鍵可以微調，拖錯了按復原就好。', 'Turn on Layout mode in the Overlays page or lyric settings preview and drag the lyrics where you want them with a mouse or touch; OBS follows along. It snaps to the center lines, the arrow keys fine-tune, and Undo takes back a wrong move.', '「画面」ページまたは歌詞の詳細設定のプレビューで「レイアウトモード」をオンにすると、マウスやタッチで歌詞を好きな位置にドラッグでき、OBS も一緒に動きます。中央線に吸着し、矢印キーで微調整、間違えたら元に戻すだけです。', '「화면」 페이지나 가사 상세 설정 미리보기에서 「레이아웃 모드」를 켜면 마우스나 터치로 가사를 원하는 위치로 끌 수 있고 OBS도 함께 움직입니다. 중앙선에 붙고, 방향키로 미세 조정하며, 잘못 옮기면 실행 취소하면 됩니다.', '画面页或歌词详细设置的预览打开「排版模式」，就能用鼠标或触控把歌词拖到想要的位置，OBS 会跟着动。靠近中线会吸附，方向键可以微调，拖错了按撤销就好。'],
-    },
-    {
-      feature: 'custom-templates',
-      title: ['匯入客製歌詞模板', 'Import custom lyric templates', 'カスタム歌詞テンプレートの読み込み', '커스텀 가사 템플릿 가져오기', '导入自定义歌词模板'],
-      desc: ['收到專屬的 .estemplate 模板檔時，拖進面板或按「匯入客製模板…」就會多一張模板卡片，字型、顏色、位置等設定照常可調。只接受作者簽章過的檔案。', 'Drag a .estemplate file onto the panel or use “Import custom template…” to add it to the template picker; font, color and position settings work as usual. Only author-signed files are accepted.', '.estemplate ファイルをパネルにドラッグするか「カスタムテンプレートを読み込む…」を押すと、テンプレート一覧に追加されます。フォント・色・位置などの設定もそのまま使えます。作者の署名付きファイルのみ受け付けます。', '.estemplate 파일을 패널에 끌어다 놓거나 “커스텀 템플릿 가져오기…”를 누르면 템플릿 목록에 추가됩니다. 글꼴·색·위치 설정도 그대로 쓸 수 있습니다. 제작자가 서명한 파일만 받습니다.', '收到专属的 .estemplate 模板文件时，拖进面板或按“导入自定义模板…”就会多一张模板卡片，字体、颜色、位置等设置照常可调。只接受作者签名过的文件。'],
-    },
-    {
-      title: ['匿名使用統計多記幾項', 'Anonymous usage statistics cover a bit more', '匿名利用統計の項目を追加', '익명 사용 통계 항목 추가', '匿名使用统计多记几项'],
-      desc: ['每日匿名統計新增：更新與啟動是否順利、用到哪些功能與歌詞模板，以及電腦的大概等級與介面語言。一樣是匿名的，也可以在「設定」關閉。', 'The daily anonymous statistics now also note whether updates and startup went smoothly, which features and lyric templates were used, and the rough class of your computer and interface language. It is still anonymous and can be turned off in Settings.', '毎日の匿名統計に、更新と起動が順調だったか、使った機能と歌詞テンプレート、パソコンのおおよその性能と表示言語を追加しました。これまでどおり匿名で、「設定」でオフにできます。', '매일 익명 통계에 업데이트와 시작이 순조로웠는지, 사용한 기능과 가사 템플릿, 컴퓨터의 대략적인 사양과 화면 언어를 추가했습니다. 여전히 익명이며 「설정」에서 끌 수 있습니다.', '每日匿名统计新增：更新与启动是否顺利、用到哪些功能与歌词模板，以及电脑的大概等级与界面语言。一样是匿名的，也可以在「设置」关闭。'],
-    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

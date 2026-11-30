@@ -783,7 +783,7 @@ test('統計開關旁的說明跟著更新，不再宣稱完全不送硬體資�
   const row = i18n.split('\n').find((l) => l.startsWith("    'system.usageDailyHint':"));
   assert.ok(row && (row.match(/', '/g) || []).length === 4, '五種語言都要有');
   const whatsNew = require('../public/js/whats-new-data');
-  const entry = whatsNew.UNRELEASED.find((item) => item.title[0] === '匿名使用統計多記幾項');
+  const entry = [...whatsNew.UNRELEASED, ...whatsNew.RELEASES.flatMap((r) => r.items)].find((item) => item.title[0] === '匿名使用統計多記幾項');
   assert.ok(entry, '尚未發布的更新內容要有這一項');
   assert.strictEqual(entry.title.length, 5);
   assert.strictEqual(entry.desc.length, 5);

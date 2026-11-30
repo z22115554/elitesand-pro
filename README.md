@@ -7,7 +7,7 @@
 **為 VTuber 歌回與直播演出打造的本機歌詞演出系統**
 *A local lyric-performance system for VTubers, singing streamers, and live performers*
 
-**最新版本 / Latest：`v1.3.1`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
+**最新版本 / Latest：`v1.3.2`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
 
 繁體中文 · [English](#english) · [日本語](#日本語) · [한국어](#한국어) · [简体中文](#简体中文)
 
@@ -53,6 +53,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 記住每首歌的音量：某首歌調過音量，下次播放自動回到那個音量；沒調過的歌用預設音量。
 - 尾奏暫停自動收尾：最後一句唱完後按暫停，停滿設定的秒數（關閉或 3～30 秒，預設 8 秒）就當作唱完，OBS 歌詞清除、歌單不再顯示正在播放。
 - 歌曲庫可直接修改歌名／歌手；手動選的歌詞與疑似對錯歌的歌詞會標出來，逐句歌詞可批次升級成逐字。
+- 音檔遺失自動補回：YouTube 匯入的歌音檔不見時，按播放會從原本的網址重新下載，歌詞與設定都保留；自己匯入的檔案可以重新選檔或拖進來補回。
 
 #### 歌詞
 
@@ -91,6 +92,9 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 快捷模板：5～20 個槽位，直播頁一鍵切換或用 Ctrl+Alt+數字；可記住每首歌用哪個模板。
 - 跟唱視圖可置頂、可顯示雙語譯文，並可寫只有主播看得到的歌曲筆記（整首與逐句）。
 - 文字PV 新增「自選部件」：高耗能、大面積、恐怖風三個開關（預設關），讓你自己評估要不要用。
+- 排版模式：在預覽裡直接拖歌詞、拖歌單、拉大小，OBS 會跟著動，拖錯可以復原；模板挑選時有動態預覽。
+- 可以匯入作者簽章過的客製歌詞模板（`.estemplate`）。
+- 文字PV 新增華麗度（內斂／華麗／全開）、間奏畫面選項、聲嶼原創部件、濃厚恐怖與閃爍類效果開關；可多開一個「歌詞後景」來源放在角色下面。
 
 #### 直播歌單
 
@@ -124,6 +128,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 自動對時：用分離出的人聲比對歌詞，一鍵算出整首的時間偏移；可設定匯入後自動執行。
 - 精準對時（中文歌）：聽歌詞內容判斷整首偏移，並逐句校正版本不同的段落；跟 AI 伴奏元件一起安裝，已裝分離的人第一次對中文歌時會在背景補裝。
 - 練唱（測試版）：分析原唱音高，邊唱邊看自己的音準與逐句評等，支援升降 Key、A–B 循環與跳到下一段，評分有寬鬆／嚴格兩種模式；唱完列出最需要練的句子、跟上次與最佳成績比較，也能開放觀眾點歌挑戰（預設關閉）。另有 OBS 練唱疊加層 `/practice-overlay`。歌曲庫可以多選批次建立練唱音軌。
+- AI 元件存放位置：聲嶼裝在 C 槽以外時，AI 元件下載到同一顆硬碟；設定 › 元件與更新可查看位置、搬到其他硬碟或移除。
 
 > 實驗性功能，不建議在正式直播前才第一次啟用。
 
@@ -153,7 +158,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 請只從官方 GitHub Releases 下載，並核對隨附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
 ```
 
 ### OBS 設定
@@ -237,6 +242,7 @@ Everything runs on your own machine; OBS loads transparent lyrics and setlist ov
 - Per-song volume memory: adjust the volume during a song and it comes back the next time that song plays; other songs use the default volume.
 - Auto-finish on outro pause: pause after the last lyric line and, once the set time passes (off or 3–30 s, default 8 s), the song counts as finished: OBS lyrics clear and the setlist stops showing it as playing.
 - Edit titles and artists right in the song library; manually picked lyrics and lyrics that may belong to another song are flagged, and line-synced lyrics can be batch-upgraded to word-synced.
+- Missing audio recovery: if a YouTube-imported song's audio is gone, pressing play downloads it again from the original URL, keeping lyrics and settings; for your own files, pick or drop the file again.
 
 #### Lyrics
 
@@ -275,6 +281,9 @@ Ten performance templates, each with independent style settings (font, size, col
 - Quick templates: 5–20 slots, switch with one click on the Live page or with Ctrl+Alt+number; optionally remember the template per song.
 - The sing-along view can stay on top, show translations of bilingual lyrics, and hold song notes only you can see (whole song and per line).
 - Lyric PV gains optional parts: heavy, large-area, and horror switches (all off by default) so you can decide for yourself.
+- Layout mode: drag lyrics and the setlist right in the preview and resize them, and OBS follows; mistakes can be undone. Templates show an animated preview when you pick one.
+- Import custom lyric templates (`.estemplate`) signed by their author.
+- Lyric PV adds flair levels (restrained / ornate / full), interlude display options, Elitesand original parts, and switches for dense horror and flashing effects; an extra "lyrics back layer" source can sit below your avatar.
 
 #### Live setlist
 
@@ -308,6 +317,7 @@ Ten performance templates, each with independent style settings (font, size, col
 - Auto sync: matches the separated vocal against the lyrics to find the whole-song timing offset in one click; can run automatically after import.
 - Precise sync (Chinese songs): listens to the lyric content to find the whole-song offset and corrects individual lines where versions differ; installs together with the AI backing-track component, and is added in the background the first time you sync a Chinese song if separation is already installed.
 - Practice (beta): analyzes the original vocal pitch so you can see your own pitch and per-line ratings as you sing, with key shifting, A–B looping, skip-to-next-section, and relaxed or strict scoring. After a take it lists the lines to work on and compares with your previous and best scores; you can also open song challenges to viewers (off by default). Includes an OBS practice overlay at `/practice-overlay`, and practice tracks can be built in bulk from the library.
+- AI component location: when Elitesand Pro is installed outside drive C, AI components download to the same drive; Settings › Components & updates shows the location and can move or remove them.
 
 > Experimental — don't enable it for the first time right before a live stream.
 
@@ -337,7 +347,7 @@ The build is **currently unsigned**, so Windows SmartScreen shows a blue warning
 Download only from the official GitHub Releases page and verify the bundled `.sha256`:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
 ```
 
 ### OBS setup
@@ -421,6 +431,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 曲ごとの音量を記憶：再生中に音量を変えた曲は、次回も同じ音量で再生。変えていない曲は既定の音量。
 - アウトロ停止で自動終了：最後の歌詞のあとで一時停止し、設定した秒数（オフまたは 3～30 秒、既定 8 秒）が経つと歌い終えたとみなし、OBS の歌詞とセットリストの再生中表示を消します。
 - 曲ライブラリで曲名／歌手名を直接編集。手動で選んだ歌詞や別の曲の可能性がある歌詞には印が付き、行同期の歌詞を単語同期へ一括アップグレードできます。
+- 音声ファイルの自動復元：YouTube から取り込んだ曲の音声が消えていても、再生すると元の URL から再ダウンロードし、歌詞と設定はそのまま残ります。自分で取り込んだファイルは選び直すかドロップで復元できます。
 
 #### 歌詞
 
@@ -458,6 +469,9 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - クイックテンプレート：5～20 スロット、ライブページでワンクリックまたは Ctrl+Alt+数字で切り替え。曲ごとのテンプレートを記憶することもできます。
 - 歌唱ビューは最前面表示、対訳表示、配信者だけが見られる曲メモ（曲全体と行ごと）に対応。
 - 文字PV に「任意パーツ」を追加：高負荷・広範囲・ホラーの 3 つのスイッチ（既定オフ）。使うかどうかはご自身で判断できます。
+- レイアウトモード：プレビューで歌詞やセットリストを直接ドラッグ・サイズ変更でき、OBS も追従します。元に戻すも可能。テンプレート選択時はアニメーションでプレビューできます。
+- 作者の署名付きカスタム歌詞テンプレート（`.estemplate`）を取り込めます。
+- 文字PV に華やかさ（控えめ／華やか／全開）、間奏表示の選択、聲嶼オリジナルパーツ、濃厚ホラーと点滅系エフェクトのスイッチを追加。キャラクターの下に置く「歌詞後景」ソースも追加できます。
 
 #### セットリスト
 
@@ -491,6 +505,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 自動タイミング合わせ：分離したボーカルを歌詞と照合し、曲全体のずれをワンクリックで算出。インポート後に自動実行も可能。
 - 精密タイミング合わせ（中国語の曲）：歌詞の内容を聞き取って曲全体のずれを判定し、バージョン違いの行も 1 行ずつ補正します。AI 伴奏コンポーネントと一緒にインストールされ、分離をインストール済みの場合は初めて中国語の曲を合わせるときにバックグラウンドで追加されます。
 - 練習（ベータ版）：原曲ボーカルの音程を解析し、歌いながら自分の音程と 1 行ごとの評価を確認できます。キー変更、A–B ループ、次のパートへ移動、ゆるめ／厳しめの採点モードに対応。歌い終わると練習すべき行と前回・ベストとの比較を表示し、視聴者のリクエスト挑戦も受け付けられます（初期設定はオフ）。OBS 用の練習オーバーレイ `/practice-overlay` 付きで、ライブラリから練習トラックをまとめて作成できます。
+- AI コンポーネントの保存場所：C ドライブ以外にインストールした場合、AI コンポーネントも同じドライブにダウンロードされます。設定 › コンポーネントと更新で場所の確認、別ドライブへの移動、削除ができます。
 
 > 試験的機能です。本番配信の直前に初めて有効化しないでください。
 
@@ -520,7 +535,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 配布元は公式 GitHub Releases のみ。同梱の `.sha256` を照合してください：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
 ```
 
 ### OBS 設定
@@ -604,6 +619,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 곡별 음량 기억: 재생 중 음량을 바꾼 곡은 다음에도 같은 음량으로 재생, 바꾸지 않은 곡은 기본 음량.
 - 아웃트로 정지 시 자동 종료: 마지막 가사 이후 일시정지한 채 설정한 시간(끄기 또는 3~30초, 기본 8초)이 지나면 다 부른 것으로 보고 OBS 가사와 세트리스트의 재생 중 표시를 지웁니다.
 - 곡 라이브러리에서 곡명/가수명을 바로 수정. 직접 고른 가사와 다른 곡일 수 있는 가사는 표시되며, 문장 동기화 가사를 단어 동기화로 일괄 업그레이드할 수 있습니다.
+- 없어진 오디오 자동 복구: YouTube에서 가져온 곡의 오디오가 없어지면 재생할 때 원래 주소에서 다시 내려받고, 가사와 설정은 그대로 유지됩니다. 직접 가져온 파일은 다시 선택하거나 끌어다 놓으면 됩니다.
 
 #### 가사
 
@@ -641,6 +657,9 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 빠른 템플릿: 5~20개 슬롯, 라이브 페이지에서 한 번 클릭 또는 Ctrl+Alt+숫자로 전환. 곡마다 템플릿을 기억하게 할 수도 있습니다.
 - 따라 부르기 화면은 항상 위에 표시, 번역 표시, 방송인만 보는 곡 메모(곡 전체와 줄별)를 지원합니다.
 - 문자 PV에 「선택 부품」 추가: 고부하·넓은 면적·호러 스위치 3개(기본 꺼짐). 사용 여부는 직접 판단할 수 있습니다.
+- 레이아웃 모드: 미리보기에서 가사와 세트리스트를 직접 끌어 옮기고 크기를 바꾸면 OBS도 따라 움직이며, 실행 취소도 됩니다. 템플릿을 고를 때 움직이는 미리보기를 볼 수 있습니다.
+- 제작자 서명이 있는 커스텀 가사 템플릿(`.estemplate`)을 가져올 수 있습니다.
+- 텍스트 PV에 화려함 단계(절제／화려／전부), 간주 화면 옵션, 성서 오리지널 파츠, 진한 호러와 깜빡임 효과 스위치를 추가했습니다. 캐릭터 아래에 두는 "가사 후경" 소스도 추가할 수 있습니다.
 
 #### 라이브 세트리스트
 
@@ -674,6 +693,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 자동 싱크: 분리된 보컬을 가사와 비교해 곡 전체의 시간 오차를 한 번에 계산합니다. 가져온 뒤 자동 실행도 가능합니다.
 - 정밀 싱크(중국어 곡): 가사 내용을 듣고 곡 전체의 오차를 판단하며, 버전이 다른 줄은 한 줄씩 보정합니다. AI 반주 구성 요소와 함께 설치되며, 분리를 이미 설치했다면 중국어 곡을 처음 맞출 때 백그라운드에서 추가 설치됩니다.
 - 연습(베타): 원곡 보컬의 음정을 분석해 부르면서 내 음정과 줄별 평가를 볼 수 있습니다. 키 변경, A–B 반복, 다음 구간 이동, 느슨함/엄격함 채점 모드를 지원합니다. 다 부르면 연습할 줄과 지난번·최고 기록 비교를 보여 주고, 시청자 신청곡 도전도 열 수 있습니다(기본 꺼짐). OBS 연습 오버레이 `/practice-overlay`를 제공하며 라이브러리에서 연습 트랙을 한꺼번에 만들 수 있습니다.
+- AI 구성 요소 위치: C 드라이브가 아닌 곳에 설치했다면 AI 구성 요소도 같은 드라이브에 내려받습니다. 설정 › 구성 요소와 업데이트에서 위치 확인, 다른 드라이브로 이동, 제거가 가능합니다.
 
 > 실험적 기능입니다. 실제 방송 직전에 처음 켜지 마세요.
 
@@ -703,7 +723,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 공식 GitHub Releases에서만 내려받고 동봉된 `.sha256`을 확인하세요:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
 ```
 
 ### OBS 설정
@@ -787,6 +807,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 记住每首歌的音量：某首歌调过音量，下次播放自动回到那个音量；没调过的歌用默认音量。
 - 尾奏暂停自动收尾：最后一句唱完后按暂停，停满设定的秒数（关闭或 3～30 秒，默认 8 秒）就当作唱完，OBS 歌词清除、歌单不再显示正在播放。
 - 歌曲库可直接修改歌名／歌手；手动选的歌词与疑似对错歌的歌词会标出来，逐句歌词可批量升级成逐字。
+- 音频丢失自动补回：YouTube 导入的歌曲音频不见时，按播放会从原来的网址重新下载，歌词与设置都保留；自己导入的文件可以重新选择或拖进来补回。
 
 #### 歌词
 
@@ -824,6 +845,9 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 快捷模板：5～20 个槽位，直播页一键切换或用 Ctrl+Alt+数字；可记住每首歌用哪个模板。
 - 跟唱视图可置顶、可显示双语译文，并可写只有主播看得到的歌曲笔记（整首与逐句）。
 - 文字PV 新增「自选部件」：高耗能、大面积、恐怖风三个开关（默认关），让你自己评估要不要用。
+- 排版模式：在预览里直接拖动歌词、歌单并调整大小，OBS 会跟着动，拖错可以撤销；挑选模板时有动态预览。
+- 可以导入作者签名过的自定义歌词模板（`.estemplate`）。
+- 文字PV 新增华丽度（内敛／华丽／全开）、间奏画面选项、声屿原创部件、浓厚恐怖与闪烁类效果开关；可多开一个“歌词后景”来源放在角色下面。
 
 #### 直播歌单
 
@@ -857,6 +881,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 自动对时：用分离出的人声比对歌词，一键算出整首的时间偏移；可设置导入后自动执行。
 - 精准对时（中文歌）：听歌词内容判断整首偏移，并逐句校正版本不同的段落；跟 AI 伴奏组件一起安装，已装分离的人第一次对中文歌时会在后台补装。
 - 练唱（测试版）：分析原唱音高，边唱边看自己的音准与逐句评等，支持升降 Key、A–B 循环与跳到下一段，评分有宽松／严格两种模式；唱完列出最需要练的句子、跟上次与最佳成绩比较，也能开放观众点歌挑战（默认关闭）。另有 OBS 练唱叠加层 `/practice-overlay`。歌曲库可以多选批量建立练唱音轨。
+- AI 组件存放位置：Elitesand Pro 装在 C 盘以外时，AI 组件下载到同一块硬盘；设置 › 组件与更新可查看位置、移到其他硬盘或移除。
 
 > 实验性功能，不建议在正式直播前才第一次启用。
 
@@ -886,7 +911,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 请只从官方 GitHub Releases 下载，并核对随附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
 ```
 
 ### OBS 设置

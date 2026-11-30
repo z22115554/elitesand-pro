@@ -309,7 +309,7 @@ test('jizuraFlair is a validated, persisted template setting wired through the p
   for (const k of ['jizura.flairLabel', 'jizura.flairRestrained', 'jizura.flairOrnate', 'jizura.flairFull', 'jizura.flairHint', 'jizura.flairAutoHint', 'jizura.flairForcedNote']) assert(i18n.includes(`'${k}': [`), k);
   assert(!i18n.includes('__FULLX__'));
   assert(fs.readFileSync(path.join(ROOT, 'public/js/new-badges.js'), 'utf8').includes("'jizura-flair':"));
-  assert(require('../public/js/whats-new-data').UNRELEASED.some((item) => item.feature === 'jizura-flair'));
+  assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === 'jizura-flair'));
   assert(fs.readFileSync(path.join(ROOT, 'public/js/output-slim.js'), 'utf8').includes("'jizura-flair-field'"));
   const server = fs.readFileSync(path.join(ROOT, 'server/index.js'), 'utf8');
   assert(server.includes("app.use(['/audio', '/beatmap',"), '/beatmap 跟 /audio 同一套存取規則');
@@ -435,7 +435,7 @@ test('jizuraFlashy setting is wired through defaults, panel (with warning), serv
   for (const k of ['jizura.flashySection', 'jizura.flashyLabel', 'jizura.flashyHint', 'jizura.flashyWarning']) assert(i18n.includes(`'${k}': [`), k);
   assert(fs.readFileSync(path.join(ROOT, 'public/css/panel.css'), 'utf8').includes('#ls-jizura-flashy:checked'), '打開時常駐警告');
   assert(fs.readFileSync(path.join(ROOT, 'public/js/new-badges.js'), 'utf8').includes("'jizura-flashy':"));
-  assert(require('../public/js/whats-new-data').UNRELEASED.some((item) => item.feature === 'jizura-flashy'));
+  assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === 'jizura-flashy'));
   assert(fs.readFileSync(path.join(ROOT, 'public/js/output-slim.js'), 'utf8').includes("'jizura-flashy-field'"));
 });
 

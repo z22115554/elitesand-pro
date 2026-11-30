@@ -299,7 +299,7 @@ test('settings pipeline: declared, validated, persisted with defaults, panel con
   assert(fs.readFileSync(path.join(ROOT, 'public/js/output-slim.js'), 'utf8').includes("'jizura-backlayer-field'"));
   const badges = fs.readFileSync(path.join(ROOT, 'public/js/new-badges.js'), 'utf8');
   assert(html.includes('data-new-feature="jizura-back-layer"') && badges.includes("'jizura-back-layer':"));
-  assert(require('../public/js/whats-new-data').UNRELEASED.some((item) => item.feature === 'jizura-back-layer'));
+  assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === 'jizura-back-layer'));
   const i18n = require('../public/js/i18n');
   const keys = ['jizura.backLayerTitle', 'jizura.backLayerLabel', 'jizura.backLayerHint', 'jizura.backLayerStatusNone', 'jizura.backLayerStatusConnected',
     'jizura.backLayerStatusReady', 'jizura.backLayerOrder', 'jizura.backOpacityLabel', 'jizura.backOpacityHint',

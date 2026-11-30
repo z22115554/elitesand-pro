@@ -253,7 +253,7 @@ test('new settings are declared, validated, persisted with defaults and labelled
   const badges = fs.readFileSync(path.join(ROOT, 'public/js/new-badges.js'), 'utf8');
   for (const id of ['jizura-horror-level', 'jizura-interlude']) {
     assert(html.includes(`data-new-feature="${id}"`) && badges.includes(`'${id}':`), id);
-    assert(require('../public/js/whats-new-data').UNRELEASED.some((item) => item.feature === id), 'whats-new ' + id);
+    assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === id), 'whats-new ' + id);
   }
   const i18n = require('../public/js/i18n');
   const tables = require('../public/js/jizura-part-tables.js');

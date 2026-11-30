@@ -182,7 +182,7 @@ test('歌單排版文案五語齊全，更新說明有登記', () => {
     assert.equal(langs.length, 5);
     assert.ok(langs.every((v) => typeof v === 'string' && v.trim()));
   }
-  const item = WhatsNew.UNRELEASED.find((i) => i.feature === 'setlist-layout-panel');
+  const item = [...WhatsNew.UNRELEASED, ...WhatsNew.RELEASES.flatMap((r) => r.items)].find((i) => i.feature === 'setlist-layout-panel');
   assert.ok(item && item.title.length === 5 && item.desc.length === 5);
 });
 

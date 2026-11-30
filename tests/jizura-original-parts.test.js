@@ -292,7 +292,7 @@ test('original-parts switch is declared, validated, persisted with defaults, lab
   assert(html.includes('<input id="ls-jizura-original" data-ls-control="jizuraOriginal" type="checkbox">'), '預設不勾');
   assert(html.includes('data-jizura-interlude="beats"'));
   assert(fs.readFileSync(path.join(ROOT, 'public/js/new-badges.js'), 'utf8').includes("'jizura-original':"));
-  assert(require('../public/js/whats-new-data').UNRELEASED.some((item) => item.feature === 'jizura-original'));
+  assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === 'jizura-original'));
   assert(fs.readFileSync(path.join(ROOT, 'public/js/output-slim.js'), 'utf8').includes("'jizura-original-field'"));
   const display = fs.readFileSync(path.join(ROOT, 'public/display.html'), 'utf8');
   const at = (s) => display.indexOf(s);
