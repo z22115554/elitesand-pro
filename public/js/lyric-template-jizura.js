@@ -2647,6 +2647,28 @@
     return p.__jzBgBlocks;
   }
 
+  // 後景頁的畫布不整張跟著歌詞位移（display.css：body.display-layer-back），背景圖形才鋪得滿；
+  // 後景裝飾與後景字要跟前景字（前景畫布照樣整張位移）對齊，所以畫完它們之後在畫布裡挪同樣的距離。
+  // 位移是 CSS 像素（--lyric-offset-x／y），換成畫布像素；'copy' 會把挪出來的空位清成透明，背景接著墊在下面。
+  function lyricOffsetPx() {
+    try {
+      const cs = getComputedStyle(document.documentElement);
+      const x = parseFloat(cs.getPropertyValue('--lyric-offset-x')) || 0;
+      const y = parseFloat(cs.getPropertyValue('--lyric-offset-y')) || 0;
+      const k = canvas && canvas.clientWidth ? canvas.width / canvas.clientWidth : 1;
+      return { x: Math.round(x * k), y: Math.round(y * k) };
+    } catch (_) { return { x: 0, y: 0 }; }
+  }
+  function shiftByLyricOffset(ctx) {
+    const o = lyricOffsetPx();
+    if (!o.x && !o.y) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'copy';
+    ctx.drawImage(ctx.canvas, o.x, o.y);
+    ctx.restore();
+  }
+
   function draw(timeMs, tctx, force) {
     if (!ctx2d) return;
     const back = layerRole() === 'back';
@@ -2688,6 +2710,7 @@
         const op = backOpacity();
         if (op < 0.999) dimCanvas(ctx2d, op);
         if (depthRec) drawDepth(ctx2d, p, t, opt.scale, cut, depthRec, 'back');
+        shiftByLyricOffset(ctx2d);
         drawBackgrounds(ctx2d, p, t, opt.scale, { alpha: op });
         if (canvas.style.opacity) canvas.style.opacity = '';
       } else {

@@ -1947,3 +1947,6 @@ body.display-layer-back #display-background,
 body.display-layer-back #connection-banner,
 body.display-layer-back #intro-metronome,
 body.display-layer-back #obs-progress-bar { display: none !important; }
+/* 後景頁的畫布不整張跟著歌詞位移：背景圖形要鋪滿整個畫面（整張移動會在邊緣空出一條）。
+   後景裝飾與後景字仍要跟前景字對齊——由 lyric-template-jizura.js 在畫布裡把它們挪同樣的距離（shiftByLyricOffset）。 */
+body.display-layer-back #jizura-root .jizura-canvas { transform: none; }
