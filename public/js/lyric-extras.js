@@ -69,6 +69,7 @@
   const JIZURA_HORROR_LEVELS = ['accent', 'dense'];
   const JIZURA_INTERLUDES = ['auto', 'rings', 'off', 'beats'];
   const JIZURA_BG_SWITCHES = ['section', 'line'];
+  const JIZURA_BACK_MODES = ['depth', 'center'];
   const JIZURA_FLAIRS = ['auto', 'restrained', 'ornate', 'full'];
   const PARTICLE_ENTRANCES = ['auto', 'quaddrift'];
   const PAPERSTRIP_ORIENTS = ['horizontal', 'vertical'];
@@ -176,6 +177,7 @@
           if (id === 'jizura') out[id].jizuraHorrorPalette = out[id].jizuraHorrorPalette !== false; // 預設開
           if (id === 'jizura' && !JIZURA_INTERLUDES.includes(out[id].jizuraInterlude)) out[id].jizuraInterlude = 'auto';
           if (id === 'jizura' && !JIZURA_BG_SWITCHES.includes(out[id].jizuraBgSwitch)) out[id].jizuraBgSwitch = 'section'; // 換景，預設跟著段落
+          if (id === 'jizura' && !JIZURA_BACK_MODES.includes(out[id].jizuraBackMode)) out[id].jizuraBackMode = 'depth'; // 後景方案，預設原本的做法
           if (id === 'jizura') out[id].jizuraBackLayer = out[id].jizuraBackLayer === true;
           if (id === 'jizura') out[id].jizuraBackOpacity = normalizeJizuraBackOpacity(out[id].jizuraBackOpacity);
           if (id === 'jizura') Object.assign(out[id], normalizeJizuraAvatar(out[id]));
@@ -1129,6 +1131,9 @@
     document.querySelectorAll('#jizura-bgswitch-buttons .style-thumb').forEach((b) => {
       b.classList.toggle('active', b.dataset.jizuraBgSwitch === (settings.jizuraBgSwitch || 'section'));
     });
+    document.querySelectorAll('#jizura-backmode-buttons .style-thumb').forEach((b) => {
+      b.classList.toggle('active', b.dataset.jizuraBackMode === (settings.jizuraBackMode || 'depth'));
+    });
     document.querySelectorAll('#jizura-interlude-buttons .style-thumb').forEach((b) => {
       b.classList.toggle('active', b.dataset.jizuraInterlude === (settings.jizuraInterlude || 'auto'));
     });
@@ -1371,6 +1376,15 @@
         if (settings.template !== 'jizura' || !JIZURA_FLAIRS.includes(flair)) return;
         settings.jizuraFlair = flair;
         refreshControls();
+        pushSettings();
+      });
+    });
+    document.querySelectorAll('#jizura-backmode-buttons .style-thumb').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.jizuraBackMode;
+        if (settings.template !== 'jizura' || !JIZURA_BACK_MODES.includes(mode)) return;
+        settings.jizuraBackMode = mode;
+        syncTemplateButtons();
         pushSettings();
       });
     });

@@ -16,7 +16,9 @@ test('Spout CP05/CP07 keeps the native controls Electron-only and exposes bounde
   const feedbackScript = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app-feedback.js'), 'utf8');
   const preload = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.js'), 'utf8');
   const shellSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'shell.js'), 'utf8');
-  const nativeAddon = fs.readFileSync(path.join(__dirname, '..', 'native', 'spout-output', 'src', 'addon.cpp'), 'utf8');
+  // sender 的實作在 sender-impl.inc（addon.cpp 把它包成前景／後景兩份）
+  const nativeAddon = ['addon.cpp', 'sender-impl.inc']
+    .map((f) => fs.readFileSync(path.join(__dirname, '..', 'native', 'spout-output', 'src', f), 'utf8')).join('\n');
   const i18n = require('../public/js/i18n');
   ok(panelHtml.includes('id="spout-output-card"') && panelHtml.includes('hidden'), 'browser panel must begin without a visible Spout control: ');
   ok(!/<p id="spout-output-message"[^>]*data-i18n/.test(panelHtml)

@@ -629,6 +629,10 @@ function createElectronShell({
   let shouldShowPortableDataMigrationNotice = false;
   let spoutDisplayOutput = null;
   let spoutOutputOptions = null;
+  // 文字PV 後景的第二路 Spout（/display?output=spout&layer=back）：只跟著前景一起開關，設定另存一份
+  let spoutBackOutput = null;
+  let spoutBackOptions = null;
+  let spoutBackError = null;
   let startupUpdateGate = null;
   let startupUpdateRequester = null;
   let manualUpdateRequester = null;
@@ -660,24 +664,54 @@ function createElectronShell({
     return spoutOutputOptions;
   }
 
-  function saveSpoutOutputOptions(options) {
+  // 面板送來的設定可能帶 back（後景輸出）：前景的 options 只留那四個欄位，後景另外存
+  function splitSpoutInput(input) {
+    if (!input || typeof input !== 'object') return { front: null, back: null };
+    const { back = null, ...front } = input;
+    return { front, back };
+  }
+
+  function getSpoutBackOptions() {
+    if (spoutBackOptions) return spoutBackOptions;
+    spoutBackOptions = require('./spout-settings').loadBack(app.getPath('userData'), fsImpl);
+    return spoutBackOptions;
+  }
+
+  function saveSpoutOutputOptions(input) {
     const spoutSettings = require('./spout-settings');
+    const { front, back } = splitSpoutInput(input);
+    const options = spoutSettings.normalize(front || {});
+    // 後景名稱先驗（不可跟前景同名），兩份都過了才寫檔
+    const backOptions = back ? spoutSettings.normalizeBack(back, options.senderName) : null;
     spoutOutputOptions = spoutSettings.save(app.getPath('userData'), options, fsImpl);
+    if (backOptions) spoutBackOptions = spoutSettings.saveBack(app.getPath('userData'), backOptions, options.senderName, fsImpl);
     return spoutOutputOptions;
   }
 
   async function startSpoutDisplayOutput(nextOptions = null, { persist = true } = {}) {
     const spoutSettings = require('./spout-settings');
-    const options = spoutSettings.normalize(nextOptions || getSpoutOutputOptions());
+    const { front: frontInput, back: backInput } = splitSpoutInput(nextOptions);
+    const options = spoutSettings.normalize(frontInput || getSpoutOutputOptions());
+    // 實驗用的 env 自動啟動（persist:false）不帶後景
+    const backOptions = persist
+      ? spoutSettings.normalizeBack(backInput || getSpoutBackOptions(), options.senderName)
+      : spoutSettings.normalizeBack({ enabled: false });
     const active = spoutDisplayOutput?.getStatus?.();
     const activeOptionsMatch = !!active && JSON.stringify(options) === JSON.stringify({
       senderName: active.senderName, width: active.width, height: active.height, fps: active.fps,
     });
+    const activeBack = spoutBackOutput?.getStatus?.();
+    const backMatches = backOptions.enabled
+      ? !!activeBack && (activeBack.state === 'starting' || activeBack.state === 'running') && activeBack.senderName === backOptions.senderName
+      : !spoutBackOutput;
     // A paint event is what changes the output from starting to running. Do
     // not tear down and recreate that one window when the user double-clicks.
-    if ((active?.state === 'starting' || active?.state === 'running') && activeOptionsMatch) return active;
-    if (spoutDisplayOutput) await stopSpoutDisplayOutput();
-    if (persist) saveSpoutOutputOptions(options);
+    if ((active?.state === 'starting' || active?.state === 'running') && activeOptionsMatch && backMatches) return active;
+    if (spoutDisplayOutput || spoutBackOutput) await stopSpoutDisplayOutput();
+    if (persist) {
+      saveSpoutOutputOptions(options);
+      spoutBackOptions = spoutSettings.saveBack(app.getPath('userData'), backOptions, options.senderName, fsImpl);
+    }
     const { createSpoutDisplayOutput, loadSpoutAddon } = require('./spout-display-output');
     const addon = spoutAddonLoader
       ? spoutAddonLoader()
@@ -697,14 +731,57 @@ function createElectronShell({
     // 先開始取樣再啟動輸出，啟動失敗的那一刻才會被記到。
     spoutIssueDiagnostics.start(getSpoutOutputStatus);
     await spoutDisplayOutput.start();
+    // 後景：前景起來之後才開。後景失敗只記在後景狀態，不拖垮前景輸出。
+    spoutBackError = null;
+    if (backOptions.enabled) {
+      if (!addon.back || typeof addon.back.create !== 'function') {
+        spoutBackError = Object.assign(new Error('This Spout native addon cannot send a second (back) output. Update Elitesand Pro.'), { code: 'SPOUT_BACK_UNSUPPORTED' });
+      } else {
+        try {
+          spoutBackOutput = createSpoutDisplayOutput({
+            BrowserWindow,
+            addon: addon.back,
+            port,
+            senderName: backOptions.senderName,
+            width: options.width,
+            height: options.height,
+            fps: options.fps,
+            nativeAdapterPreference: nativeAdapterPreference(),
+            displayPath: '/display?output=spout&layer=back',
+          });
+          await spoutBackOutput.start();
+        } catch (error) {
+          spoutBackError = error instanceof Error ? error : new Error(String(error));
+          const failed = spoutBackOutput;
+          spoutBackOutput = null;
+          await failed?.stop?.().catch(() => {});
+        }
+      }
+    }
     return spoutDisplayOutput.getStatus();
   }
 
   async function stopSpoutDisplayOutput() {
     const output = spoutDisplayOutput;
+    const back = spoutBackOutput;
     spoutIssueDiagnostics.stop();
     spoutDisplayOutput = null;
-    if (output) await output.stop();
+    spoutBackOutput = null;
+    spoutBackError = null;
+    // 兩路各自停；後景停失敗不影響前景（錯誤照樣往上丟）
+    const results = await Promise.allSettled([back ? back.stop() : null, output ? output.stop() : null]);
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+
+  function getSpoutBackStatus() {
+    const output = spoutBackOutput?.getStatus?.();
+    return Object.freeze({
+      options: getSpoutBackOptions(),
+      output: output || (spoutBackError
+        ? { state: 'error', lastError: { code: spoutBackError.code || 'SPOUT_BACK_ERROR', message: spoutBackError.message } }
+        : { state: 'idle' }),
+    });
   }
 
   function appliedGpu() {
@@ -745,6 +822,7 @@ function createElectronShell({
       gpu: getGpuPreferenceStatus(),
       options: getSpoutOutputOptions(),
       output: spoutDisplayOutput?.getStatus?.() || { state: 'idle' },
+      back: getSpoutBackStatus(),
     });
   }
 
@@ -2047,7 +2125,7 @@ function createElectronShell({
       // 卡住。這對「重用既有 server（ownsServer=false）」尤其關鍵：那條路徑本來不會
       // 設 isQuitting，於是系統匣「結束」與確認關閉都會被關窗攔截而永遠關不掉。
       isQuitting = true;
-      const needsAsyncCleanup = !!spoutDisplayOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
+      const needsAsyncCleanup = !!spoutDisplayOutput || !!spoutBackOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
       if (!needsAsyncCleanup) return;
       event.preventDefault();
       // 每一步各自接住錯誤：Spout／WebGPU 隱藏視窗關不掉時，仍一定要關掉自己啟動的伺服器，

@@ -135,6 +135,8 @@ function sanitizeLyricTemplateSettings(value) {
         delete out[id].jizuraInterlude;
       }
       if (id === 'jizura' && out[id].jizuraBgSwitch !== undefined && !['section', 'line'].includes(out[id].jizuraBgSwitch)) delete out[id].jizuraBgSwitch;
+      // 後景方案：depth＝背景＋裝飾＋背後大字（預設）｜center＝背景＋裝飾＋文字PV 置中
+      if (id === 'jizura' && out[id].jizuraBackMode !== undefined && !['depth', 'center'].includes(out[id].jizuraBackMode)) delete out[id].jizuraBackMode;
       if (id === 'jizura' && out[id].jizuraOriginal !== undefined && typeof out[id].jizuraOriginal !== 'boolean') delete out[id].jizuraOriginal;
       if (id === 'jizura' && out[id].jizuraFlashy !== undefined && typeof out[id].jizuraFlashy !== 'boolean') delete out[id].jizuraFlashy;
       if (id === 'jizura' && out[id].jizuraFlair !== undefined && !['auto', 'restrained', 'ornate', 'full'].includes(out[id].jizuraFlair)) delete out[id].jizuraFlair;

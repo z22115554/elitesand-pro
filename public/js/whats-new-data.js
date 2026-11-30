@@ -169,6 +169,16 @@
   ];
 
   const UNRELEASED = [
+    {
+      feature: 'jizura-back-mode',
+      title: ["文字PV 後景可以畫置中的文字PV","Lyric PV back layer can show a centered lyric PV","歌詞PV の背景に中央の歌詞PV を表示","가사 PV 뒷배경에 가운데 가사 PV 표시","文字PV 后景可以画居中的文字PV"],
+      desc: ["後景層多一個選項「背景＋置中文字PV」：角色後面用原構圖置中畫一份完整的文字PV（歌詞、裝飾、背景），角色前面的歌詞照常顯示。原本的「背景＋背後大字」仍是預設。","The back layer has a new option, \"Background + centered lyric PV\": a full lyric PV in the original centered layout (lyrics, decorations and background) plays behind your avatar, while the lyrics in front still show as usual. \"Background + big word\" stays the default.","背景レイヤーに「背景＋中央の歌詞PV」を追加しました。キャラクターの後ろで、元の中央構図の歌詞PV（歌詞・装飾・背景）をまるごと描き、前面の歌詞もいつもどおり表示します。これまでの「背景＋後ろの大きな文字」が引き続き既定です。","뒷배경 레이어에 \"배경 + 가운데 가사 PV\" 옵션이 생겼습니다. 캐릭터 뒤에 원래의 가운데 구도로 가사 PV 전체(가사, 장식, 배경)를 그리고, 앞쪽 가사도 평소처럼 나옵니다. 기존 \"배경 + 뒤쪽 큰 글자\"가 계속 기본값입니다.","后景层多一个选项“背景＋居中文字PV”：角色后面用原构图居中画一份完整的文字PV（歌词、装饰、背景），角色前面的歌词照常显示。原本的“背景＋背后大字”仍是默认。"],
+    },
+    {
+      feature: 'spout-back',
+      title: ["Spout 可以同時輸出歌詞後景","Spout can also send the lyrics back layer","Spout で歌詞の背景レイヤーも送れます","Spout로 가사 뒷배경도 함께 보내기","Spout 可以同时输出歌词后景"],
+      desc: ["桌面版 Spout 透明輸出勾「同時輸出歌詞後景」，會多一個後景 Sender：在 Shoost 等接收軟體把後景放在角色下面、歌詞放在角色上面，跟 OBS 的兩個來源一樣分層。","In the desktop Spout output, turn on \"Also send the lyrics back layer\" to get a second back-layer sender. In Shoost or another receiver, put the back layer below your avatar and the lyrics above it, just like the two OBS sources.","デスクトップ版の Spout 透過出力で「歌詞の背景レイヤーも送る」をオンにすると、背景用の Sender が 1 つ増えます。Shoost などの受信ソフトで背景をキャラクターの下、歌詞を上に置けば、OBS の 2 つのソースと同じように重ねられます。","데스크톱 Spout 투명 출력에서 \"가사 뒷배경도 함께 보내기\"를 켜면 뒷배경 Sender가 하나 더 생깁니다. Shoost 등 수신 프로그램에서 뒷배경은 캐릭터 아래, 가사는 위에 두면 OBS의 두 소스처럼 층을 나눌 수 있습니다.","桌面版 Spout 透明输出勾“同时输出歌词后景”，会多一个后景 Sender：在 Shoost 等接收软件把后景放在角色下面、歌词放在角色上面，跟 OBS 的两个来源一样分层。"],
+    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

@@ -1281,6 +1281,15 @@
                 <select id="spout-fps" class="input"><option value="30">30</option><option value="60">60</option></select>
               </div>
               <p class="field-hint m-0" data-i18n="spout.fpsHint">建議使用 30 FPS；60 FPS 仍可選擇，但需要足夠的 GPU 效能。</p>
+              <!-- 文字PV 後景的第二路 Spout：跟著「開始透明輸出」一起開關（electron/shell.js 的 spoutBackOutput） -->
+              <div class="switch-row spout-back-row">
+                <div><div class="label" data-i18n="spout.backLabel" data-new-feature="spout-back" data-new-placement="after">同時輸出歌詞後景</div><div class="sub" data-i18n="spout.backHint">文字PV 開了「後景層」時，多送一路後景畫面：在接收端把它放在角色下面，歌詞這一路放在角色上面。沒開後景層時這一路是全透明的。</div></div>
+                <label class="switch"><input id="spout-back-enabled" type="checkbox"><span class="track"></span></label>
+              </div>
+              <div class="spout-output-grid" id="spout-back-grid" hidden>
+                <label for="spout-back-sender-name" data-i18n="spout.backSenderName">後景 Sender</label>
+                <input id="spout-back-sender-name" class="input" type="text" maxlength="64" autocomplete="off">
+              </div>
               <p id="spout-output-message" class="field-hint m-0" aria-live="polite">預設不會自動啟動；開始後在 Shoost 的 Spout 捕捉選擇 Sender 名稱。</p>
               <p id="spout-output-metrics" class="field-hint m-0 spout-output-metrics" aria-live="polite" hidden></p>
               <label class="spout-gpu-field" data-new-feature="spout-gpu">
@@ -1527,6 +1536,12 @@
                   <label class="switch"><input id="ls-jizura-back-layer" data-ls-control="jizuraBackLayer" type="checkbox"><span class="track"></span></label>
                 </div>
                 <div class="jizura-backlayer-sub">
+                  <label data-i18n="jizura.backModeLabel" data-new-feature="jizura-back-mode" data-new-placement="after">後景畫什麼</label>
+                  <div class="style-thumb-row" id="jizura-backmode-buttons">
+                    <button class="style-thumb active" data-jizura-back-mode="depth" type="button" data-i18n-title="jizura.backModeDepthTitle" title="背景＋背後大字：後景畫背景圖形、歌詞後面的裝飾，和跟著歌詞動的背後大字；歌詞只在前景（角色上面）"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">字</span></span><span class="style-thumb-label" data-i18n="jizura.backModeDepth">背景＋背後大字</span></button>
+                    <button class="style-thumb" data-jizura-back-mode="center" type="button" data-i18n-title="jizura.backModeCenterTitle" title="背景＋置中文字PV：後景用原構圖置中畫一份完整的文字PV（歌詞＋裝飾）再墊背景，放在角色後面；前景歌詞照常顯示"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">PV</span></span><span class="style-thumb-label" data-i18n="jizura.backModeCenter">背景＋置中文字PV</span></button>
+                  </div>
+                  <p class="field-hint" data-i18n="jizura.backModeHint">選「背景＋置中文字PV」時畫面上會有兩份歌詞：角色前面的歌詞來源，和角色後面置中的文字PV。只想留後面那份，就在 OBS 把歌詞來源隱藏。</p>
                   <p class="jizura-backlayer-status" id="jizura-backlayer-status" role="status" aria-live="polite" data-state="none" data-i18n="jizura.backLayerStatusNone">後景來源：尚未連線。在連上之前，後景裝飾仍畫在歌詞來源上，背景圖形不會出現。</p>
                   <p class="jizura-backlayer-order" data-i18n="jizura.backLayerOrder">在 OBS 的來源清單裡，把「歌詞後景」放在角色來源的下面、歌詞來源放在角色上面（清單越上面的越在前面）。到「系統」頁的「拖到 OBS 直接建立來源」把「歌詞後景」方塊拖進 OBS。</p>
                   <label for="ls-jizura-back-opacity"><span data-i18n="jizura.backOpacityLabel">後景濃淡</span> <span id="ls-jizura-back-opacity-val" class="val">100%</span></label>

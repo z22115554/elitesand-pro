@@ -65,7 +65,9 @@ const log = createLogger('Socket');
 // practice-overlay：練唱 OBS 疊加層（音軌、評等、結算），同樣唯讀、豁免 PIN（鐵則 14）。
 // display-back：文字PV 的後景來源（/display?layer=back，放在主播角色下面），同樣唯讀、豁免 PIN；
 // 不算進「OBS 歌詞來源已連線」，另外計數（後景來源數、已在畫的數量），前景頁靠它決定要不要把後景裝飾交出去。
-const PIN_EXEMPT_CLIENT_TYPES = new Set(['display', 'display-spout', 'display-back', 'setlist', 'display-preview', 'setlist-preview', 'webgpu-engine', 'practice-overlay', AUDIENCE_CLIENT_TYPE, ...SEASONAL_OVERLAYS.keys()]);
+// display-spout-back：桌面版 Spout 的後景輸出（/display?output=spout&layer=back），同樣唯讀、豁免 PIN。
+// 它只跟 Spout 前景（display-spout）成對：OBS 的前景只看 display-back、Spout 的前景只看它，兩對互不影響。
+const PIN_EXEMPT_CLIENT_TYPES = new Set(['display', 'display-spout', 'display-back', 'display-spout-back', 'setlist', 'display-preview', 'setlist-preview', 'webgpu-engine', 'practice-overlay', AUDIENCE_CLIENT_TYPE, ...SEASONAL_OVERLAYS.keys()]);
 // prompter（跟唱視圖）給主播自己看，不是唯讀的 OBS 疊加層——跟 remote 一樣要 PIN、也能送播放指令。
 const CLIENT_TYPES = new Set(['controller', 'remote', 'prompter', ...PIN_EXEMPT_CLIENT_TYPES]);
 const READ_ONLY_EVENTS = new Set([
@@ -279,11 +281,14 @@ module.exports = function socketHandler(io, {
     setlists: new Set(),
     prompters: new Set(),
     backLayers: new Set(),
+    spoutBackLayers: new Set(),
   };
-  // 已回報「在畫了」的後景來源（clients.backLayers 的子集合）
+  // 已回報「在畫了」的後景來源（clients.backLayers 的子集合）；Spout 後景另外一組（spoutBackLayers 的子集合）
   const backLayersReady = new Set();
+  const spoutBackLayersReady = new Set();
   function backLayerStatus() {
-    return { connected: clients.backLayers.size, ready: backLayersReady.size };
+    return { connected: clients.backLayers.size, ready: backLayersReady.size,
+      spoutConnected: clients.spoutBackLayers.size, spoutReady: spoutBackLayersReady.size };
   }
   function emitBackLayerStatus() {
     io.emit('back-layer:status', backLayerStatus());
@@ -609,6 +614,7 @@ module.exports = function socketHandler(io, {
       else if (type === 'setlist') clients.setlists.add(socket.id);
       else if (type === 'prompter') clients.prompters.add(socket.id);
       else if (type === 'display-back') clients.backLayers.add(socket.id);
+      else if (type === 'display-spout-back') clients.spoutBackLayers.add(socket.id);
       else if (type === 'webgpu-engine') webgpuSeparationJobs.handleEngineConnected(socket);
       // Room membership is assigned only after the handshake-fixed type is confirmed.
       // All state/media broadcasts below can therefore choose the least-privilege payload.
@@ -635,7 +641,7 @@ module.exports = function socketHandler(io, {
       // 面板內的預覽 iframe 也要收，預覽才會跟正式來源顯示同一種語言。
       // controller 也收：面板要用 mode 還原「OBS 顯示語言」選單的選項（不會動面板自己的語言）。
       if (type === 'controller' || type === 'display' || type === 'display-spout' || type === 'display-preview' || type === 'display-back'
-        || type === 'setlist' || type === 'setlist-preview' || type === 'practice-overlay' || type === AUDIENCE_CLIENT_TYPE || SEASONAL_OVERLAYS.has(type)) {
+        || type === 'display-spout-back' || type === 'setlist' || type === 'setlist-preview' || type === 'practice-overlay' || type === AUDIENCE_CLIENT_TYPE || SEASONAL_OVERLAYS.has(type)) {
         socket.emit('obs-locale:update', {
           mode: ctx.playState.obsLocale,
           panelLocale: ctx.playState.panelLocale,
@@ -643,7 +649,7 @@ module.exports = function socketHandler(io, {
         });
       }
       // 顯示端發送完整恢復狀態（含歌詞），而非基本狀態；預覽 iframe 吃跟正式來源一樣的資料
-      if (type === 'display' || type === 'display-spout' || type === 'display-preview' || type === 'display-back') {
+      if (type === 'display' || type === 'display-spout' || type === 'display-preview' || type === 'display-back' || type === 'display-spout-back') {
         socket.emit('state:recovery', ctx.getReadOnlyState());
       } else if (type === 'setlist' || type === 'setlist-preview') {
         socket.emit('setlist:update', ctx.setlistPayload());
@@ -676,7 +682,7 @@ module.exports = function socketHandler(io, {
       syncBgmSettings(socket);
       // 前景頁（歌詞來源、Spout 輸出）與面板一連上就要知道目前有沒有後景頁在畫
       if (type === 'display' || type === 'display-spout' || type === 'controller') socket.emit('back-layer:status', backLayerStatus());
-      if (type === 'display-back') emitBackLayerStatus();
+      if (type === 'display-back' || type === 'display-spout-back') emitBackLayerStatus();
       const c = getClientCounts();
       emitClientCounts();
       log.info(`${socket.id} 註冊為 ${type} (controllers: ${c.controllers}, displays: ${c.displays}, remotes: ${c.remotes}, setlists: ${c.setlists})`);
@@ -694,12 +700,15 @@ module.exports = function socketHandler(io, {
       emitClientCounts();
     });
 
-    // 文字PV 後景頁：模板掛好（ready:true）／卸下（false）。只接受後景來源本身送的。
+    // 文字PV 後景頁：模板掛好（ready:true）／卸下（false）。只接受後景來源本身送的（OBS 後景與 Spout 後景各記各的）。
     socket.on('back-layer:ready', (data) => {
-      if (socket.clientType !== 'display-back' || !clients.backLayers.has(socket.id)) return;
+      const spout = socket.clientType === 'display-spout-back';
+      const members = spout ? clients.spoutBackLayers : clients.backLayers;
+      const readySet = spout ? spoutBackLayersReady : backLayersReady;
+      if ((socket.clientType !== 'display-back' && !spout) || !members.has(socket.id)) return;
       const ready = !!(data && data.ready === true);
-      if (ready === backLayersReady.has(socket.id)) return;
-      if (ready) backLayersReady.add(socket.id); else backLayersReady.delete(socket.id);
+      if (ready === readySet.has(socket.id)) return;
+      if (ready) readySet.add(socket.id); else readySet.delete(socket.id);
       emitBackLayerStatus();
       emitClientCounts();
     });
@@ -832,8 +841,9 @@ module.exports = function socketHandler(io, {
       clients.remotes.delete(socket.id);
       clients.setlists.delete(socket.id);
       clients.prompters.delete(socket.id);
-      const hadBackLayer = clients.backLayers.delete(socket.id);
+      const hadBackLayer = clients.backLayers.delete(socket.id) || clients.spoutBackLayers.delete(socket.id);
       backLayersReady.delete(socket.id);
+      spoutBackLayersReady.delete(socket.id);
       if (hadBackLayer) emitBackLayerStatus();
       forgetDisplayConnection(socket.id);
       webgpuSeparationJobs.handleEngineDisconnected(socket.id);

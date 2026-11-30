@@ -22,6 +22,28 @@ function register({ test, eq }) {
       fs.rmSync(userData, { recursive: true, force: true });
     }
   });
+
+  test('Spout back output: off by default, own file, ASCII name that must differ from the lyrics sender', () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-spout-back-'));
+    try {
+      const fresh = settings.loadBack(userData);
+      eq(fresh.enabled, false);
+      eq(fresh.senderName, settings.BACK_DEFAULT_SENDER);
+      const saved = settings.saveBack(userData, { enabled: true, senderName: '  Back Test  ' }, 'Elitesand Test');
+      eq(saved.senderName, 'Back Test');
+      eq(settings.backSettingsPath(userData), path.join(userData, settings.BACK_SETTINGS_FILE));
+      assert.notEqual(settings.BACK_SETTINGS_FILE, settings.SETTINGS_FILE);
+      eq(settings.loadBack(userData).enabled, true);
+      // 前景的 options 仍只有原本四個欄位（啟動時用它比對設定有沒有變）
+      eq(Object.keys(settings.load(userData)).sort().join(','), 'fps,height,senderName,width');
+      assert.throws(() => settings.normalizeBack({ senderName: 'elitesand test' }, 'Elitesand Test'), (error) => error.code === 'INVALID_SPOUT_BACK_SENDER_NAME');
+      assert.throws(() => settings.normalizeBack({ senderName: '後景' }), (error) => error.code === 'INVALID_SPOUT_BACK_SENDER_NAME');
+      assert.throws(() => settings.normalizeBack({ senderName: 'x'.repeat(65) }), (error) => error.code === 'INVALID_SPOUT_BACK_SENDER_NAME');
+      eq(settings.normalizeBack({ senderName: '' }).senderName, settings.BACK_DEFAULT_SENDER);
+    } finally {
+      fs.rmSync(userData, { recursive: true, force: true });
+    }
+  });
 }
 
 module.exports = { register };

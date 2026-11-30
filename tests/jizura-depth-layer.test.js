@@ -237,19 +237,23 @@ test('character zone: settings in per-mille, defaults, clamping, and the provide
   assert(handler.includes("for (const [key, min] of [['jizuraAvatarX', 0], ['jizuraAvatarY', 0], ['jizuraAvatarW', 50], ['jizuraAvatarH', 50]])"));
 });
 
-test('display page: back ready means visible in OBS; the Spout output never hands back decorations away', () => {
+test('display page: back ready means visible in OBS; the Spout front only pairs with the Spout back output, never with OBS', () => {
   const display = fs.readFileSync(path.join(ROOT, 'public/js/display.js'), 'utf8');
-  assert(display.includes("} else if (!isPreviewClient && !isSpoutOutput) {"), 'Spout 不聽 OBS 後景來源的狀態');
+  // OBS 前景只看 OBS 後景（ready）、Spout 前景只看 Spout 後景（spoutReady）：兩對互不影響
+  assert(display.includes("const readyKey = isSpoutOutput ? 'spoutReady' : 'ready';"), 'Spout 不聽 OBS 後景來源的狀態');
+  assert(display.includes("layerState.setBackReady(!!(status && status[readyKey] > 0))"));
+  assert(display.includes("(isSpoutBack ? 'display-spout-back' : 'display-spout')"), 'Spout 後景另外註冊');
   assert(display.includes("window.addEventListener('obsSourceVisibleChanged'") && display.includes("window.addEventListener('obsSourceActiveChanged'"));
   assert(display.includes('const value = !!state.selfReady && backVisibility.visible();'), '回報的是 掛好 且 看得見');
   assert(display.includes("if (!window.obsstudio) return true;"), '不在 OBS 裡時照舊');
   assert(display.includes('backVisibility.install();'));
 });
 
-test('debug probe and clock channel: off by default, query-only, Spout does not broadcast', () => {
+test('debug probe and clock channel: off by default, query-only, Spout uses its own channel', () => {
   const tpl = fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura.js'), 'utf8');
   assert(tpl.includes("const PROBE_ON = QS.get('jzprobe') === '1';"));
-  assert(tpl.includes("if (QS.get('output') === 'spout' || typeof BroadcastChannel !== 'function') return clock.ch;"));
+  // 面板預覽、OBS、Spout（前景＋後景兩個離屏視窗）各用各的頻道：Spout 後景跟著 Spout 前景，不會聽到 OBS 或預覽的時間
+  assert(tpl.includes("const CLOCK_CHANNEL = 'elitesand-jizura-clock:' + (QS.get('preview') === '1' ? 'preview' : QS.get('output') === 'spout' ? 'spout' : 'obs');"));
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   assert(!html.includes('jzprobe'), '介面上沒有入口');
   // 探針開著時兩頁都畫時間碼，後景頁的緊貼在前景頁右邊

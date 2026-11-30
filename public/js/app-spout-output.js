@@ -14,6 +14,12 @@
     height: document.getElementById('spout-height'),
     fps: document.getElementById('spout-fps'),
   };
+  // 文字PV 後景的第二路輸出（跟著開始／停止一起開關；設定由殼層另外存一份）
+  const backFields = {
+    enabled: document.getElementById('spout-back-enabled'),
+    senderName: document.getElementById('spout-back-sender-name'),
+  };
+  const backGrid = document.getElementById('spout-back-grid');
   const status = document.getElementById('spout-output-status');
   const message = document.getElementById('spout-output-message');
   const metrics = document.getElementById('spout-output-metrics');
@@ -36,7 +42,15 @@
     width: Number.parseInt(fields.width.value, 10),
     height: Number.parseInt(fields.height.value, 10),
     fps: Number.parseInt(fields.fps.value, 10),
+    ...(backFields.enabled ? { back: { enabled: !!backFields.enabled.checked, senderName: (backFields.senderName?.value || '').trim() } } : {}),
   });
+  const writeBackOptions = (back) => {
+    if (!backFields.enabled) return;
+    const options = (back && back.options) || {};
+    backFields.enabled.checked = options.enabled === true;
+    if (backFields.senderName && document.activeElement !== backFields.senderName) backFields.senderName.value = options.senderName || '';
+    if (backGrid) backGrid.hidden = !backFields.enabled.checked;
+  };
   const writeOptions = (options = {}) => {
     fields.senderName.value = options.senderName || '';
     fields.width.value = Number.isInteger(options.width) ? String(options.width) : '';
@@ -45,7 +59,7 @@
   };
   const setPending = (value) => {
     pending = value;
-    [...Object.values(fields), start, stop].forEach((element) => { if (element) element.disabled = value; });
+    [...Object.values(fields), ...Object.values(backFields), start, stop].forEach((element) => { if (element) element.disabled = value; });
     if (value && status) status.textContent = t('spout.starting', '正在更新輸出…');
   };
   const stopStatusPolling = () => {
@@ -93,6 +107,9 @@
     if (!snapshot) return;
     latest = snapshot;
     writeOptions(snapshot.options);
+    writeBackOptions(snapshot.back);
+    const backOutput = (snapshot.back && snapshot.back.output) || { state: 'idle' };
+    const backRunning = backOutput.state === 'running' || backOutput.state === 'starting';
     const output = snapshot.output || { state: 'idle' };
     const running = output.state === 'running';
     const active = running || output.state === 'starting';
@@ -120,13 +137,22 @@
       }
       const lastMs = Number.isFinite(Number(native.lastGpuSyncMs)) ? Number(native.lastGpuSyncMs).toFixed(2) : '—';
       const avgMs = Number.isFinite(Number(native.avgGpuSyncMs)) ? Number(native.avgGpuSyncMs).toFixed(2) : '—';
-      message.textContent = output.state === 'error'
+      const mainText = output.state === 'error'
         ? t('spout.errorDetail', '無法啟動 Spout 輸出：{message}', { message: output.lastError?.message || '' })
+        : running && backRunning
+          ? t('spout.runningBackHint', 'Shoost 請選「{name}」（歌詞，放在角色上面）與「{back}」（後景，放在角色下面）。GPU 同步：最近 {lastMs} ms，平均 {avgMs} ms，送出約 {fps} fps。', {
+            name: output.senderName, back: backOutput.senderName, lastMs, avgMs, fps,
+          })
         : running
           ? t('spout.runningPerfHint', 'Shoost 請選擇「{name}」。GPU 同步：最近 {lastMs} ms，平均 {avgMs} ms，送出約 {fps} fps。', {
             name: output.senderName, lastMs, avgMs, fps,
           })
           : t('spout.idleHint', '預設不會自動啟動；開始後在 Shoost 的 Spout 捕捉選擇 Sender 名稱。');
+      // 後景出錯（例如舊版元件不支援第二路）只附在後面：前景照常輸出
+      const backText = backOutput.state === 'error'
+        ? ' ' + t('spout.backError', '後景輸出沒有啟動：{message}', { message: backOutput.lastError?.message || '' })
+        : '';
+      message.textContent = mainText + backText;
     }
     if (metrics) {
       const native = output.native || {};
@@ -158,6 +184,7 @@
       // Changing size or sender while frames are live would silently produce a
       // second sender. Stop first, edit, then start the selected output again.
       Object.values(fields).forEach((field) => { if (field) field.disabled = active; });
+      Object.values(backFields).forEach((field) => { if (field) field.disabled = active; });
       if (start) start.disabled = active;
       if (stop) stop.disabled = !active;
     }
@@ -185,6 +212,11 @@
     if (snapshot?.output?.state === 'starting' || snapshot?.output?.state === 'running') pollStatusUntilSettled();
   }).catch((error) => render({ options: readOptions(), output: { state: 'error', lastError: error } }));
   Object.values(fields).forEach((field) => field?.addEventListener('change', save));
+  backFields.enabled?.addEventListener('change', () => {
+    if (backGrid) backGrid.hidden = !backFields.enabled.checked;
+    void save();
+  });
+  backFields.senderName?.addEventListener('change', save);
   start?.addEventListener('click', async () => {
     setPending(true);
     try {

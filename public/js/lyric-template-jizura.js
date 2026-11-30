@@ -1009,6 +1009,16 @@
   function backLayerOn() {
     return document.body.dataset.jizuraBackLayer === '1';
   }
+  // 後景方案（jizuraBackMode，預設 depth）：
+  //   depth  ＝背景圖形＋後景裝飾＋背後大字（depth 部件），歌詞在前景；前景把後景裝飾交給後景頁（原本的做法）
+  //   center ＝背景圖形＋裝飾＋文字PV 置中：後景頁自己用「原構圖置中」畫一份完整的文字PV（歌詞、全部裝飾）再墊背景，
+  //            放在角色後面；前景頁完全照單層畫（不交出後景裝飾、沒有背後大字），所以前景跟沒開後景層時一模一樣
+  function backMode() {
+    return document.body.dataset.jizuraBackMode === 'center' ? 'center' : 'depth';
+  }
+  function backCenter() {
+    return layerRole() === 'back' && backLayerOn() && backMode() === 'center';
+  }
   // 這一頁的角色：/display?layer=back 是後景頁，其餘（含 Spout 輸出）都是前景頁。由 display.js 提供。
   function layerRole() {
     const L = window.ElitesandDisplayLayer;
@@ -1018,6 +1028,10 @@
   function backPeerReady() {
     const L = window.ElitesandDisplayLayer;
     return !!(L && L.backReady);
+  }
+  // 前景頁要不要把後景裝飾交出去：後景層開著、方案是 depth、而且有成對的後景頁在畫
+  function frontSplit() {
+    return layerRole() === 'front' && backLayerOn() && backMode() === 'depth' && backPeerReady();
   }
   // 後景濃淡：只作用在後景的背景圖形與後景裝飾（畫完後乘上這個不透明度）；後景字（depth 部件）的濃淡由部件自己決定
   function backOpacity() {
@@ -1094,7 +1108,7 @@
   }
   // 用不用：後景層開著、原創部件（或華麗以上）有開、而且有載入任何 depth 部件
   function depthOn() {
-    return backLayerOn() && !!(originalParts() || flairLevel() !== 'restrained') && depthKeys().length > 0;
+    return backLayerOn() && backMode() === 'depth' && !!(originalParts() || flairLevel() !== 'restrained') && depthKeys().length > 0;
   }
   // 逐字時間（秒）：每個字的起音 s、收音 e、第幾個詞 w（同 lyric-template-jizura-original.js 的 timeline）
   function depthTimeline(line) {
@@ -1364,7 +1378,7 @@
   //     錄下 OBS 畫面就能逐幀比對兩頁實際差幾幀。每條：上排 16 格＝t（10ms 為單位）的二進位、下排一格亮塊每秒掃過 10 格。
   // (2) 同源的 BroadcastChannel：前景頁每畫一幀就廣播它的 t，後景頁收得到就跟著它（推算到現在），收不到就照自己的時鐘。
   //     兩個 OBS 瀏覽器來源是不是共用同一個 BroadcastChannel（同一個 CEF 行程／同一個儲存分區）要在實機上確認；
-  //     收不到時行為跟以前一模一樣。面板預覽與 OBS 來源用不同頻道，Spout 輸出不廣播。
+  //     收不到時行為跟以前一模一樣。面板預覽、OBS 來源、Spout 輸出（前景＋後景兩個離屏視窗）各用各的頻道，互不干擾。
   const QS = (() => {
     const out = new Map();
     let q = '';
@@ -1377,13 +1391,13 @@
     return out;
   })();
   const PROBE_ON = QS.get('jzprobe') === '1';
-  const CLOCK_CHANNEL = 'elitesand-jizura-clock:' + (QS.get('preview') === '1' ? 'preview' : 'obs');
+  const CLOCK_CHANNEL = 'elitesand-jizura-clock:' + (QS.get('preview') === '1' ? 'preview' : QS.get('output') === 'spout' ? 'spout' : 'obs');
   const CLOCK_FRESH_MS = 250;
   const clock = { ch: null, last: null, rate: 1, following: false };
   function clockChannel() {
     if (clock.ch !== null) return clock.ch;
     clock.ch = false;
-    if (QS.get('output') === 'spout' || typeof BroadcastChannel !== 'function') return clock.ch;
+    if (typeof BroadcastChannel !== 'function') return clock.ch;
     try {
       clock.ch = new BroadcastChannel(CLOCK_CHANNEL);
       clock.ch.onmessage = (e) => {
@@ -1519,6 +1533,8 @@
   }
 
   function placement() {
+    // 後景「文字PV 置中」：後景頁一律用原構圖置中（plan、華麗度自動、版位都跟著它走），前景頁照使用者選的版位
+    if (backCenter()) return 'full';
     const v = document.body.dataset.jizuraPlacement;
     return v === 'left' || v === 'right' || v === 'full' ? v : 'sides';
   }
@@ -2687,10 +2703,11 @@
     if (cut && cut.fx) p.fx = cut.fx;
     // コマ打ち（12 張/秒）時同一格內畫面不變，不必每個 60fps 幀都重畫——OBS 裡省 GPU
     const stepDur = J.stepDur(p.fx, p.fps);
-    // 前景頁：設定開著且有後景頁在畫 → 只畫前景（後景裝飾交給後景頁）；否則跟以前一樣單層
-    const split = !back && backLayerOn() && backPeerReady();
-    // 後景字：只有後景頁真的在畫（而且看得見）時才用；這個 cut 沒排到就完全不跑
-    const depthRec = (back || split) && cut ? (depthMap(p) || new Map()).get(cut) || null : null;
+    // 前景頁：設定開著、後景方案是 depth 且有後景頁在畫 → 只畫前景（後景裝飾交給後景頁）；否則跟以前一樣單層
+    const center = back && backMode() === 'center';
+    const split = frontSplit();
+    // 後景字：只有後景頁真的在畫（而且看得見）時才用；這個 cut 沒排到就完全不跑（文字PV 置中不畫後景字）
+    const depthRec = ((back && !center) || split) && cut ? (depthMap(p) || new Map()).get(cut) || null : null;
     const stepKey = `${cut ? cut.index : -1}:${Math.floor(t / stepDur + 1e-6)}:${canvas.width}${split ? ':f' : ''}`;
     if (!force && stepKey === lastStepKey && J.komaOf(p.fx) > 0 && !PROBE_ON) return;
     lastStepKey = stepKey;
@@ -2700,7 +2717,15 @@
       // 轉場與モーフ只在華麗以上的全畫面畫（兩側會把字移過中央）
       const opt = { scale: canvas.width / p.W, transparent: true, noHud: true, noTrans: !(p.__jzFlair && !p.centerFree),
         noGhost: !!p.centerFree || !!(cut && cut.__jzNoGhost) };
-      if (back) {
+      if (center) {
+        // 後景頁「文字PV 置中」：整份文字PV（歌詞＋全部裝飾＋畫面特效）照單層畫法畫，背景圖形墊在最下面。
+        // 後景濃淡只壓背景圖形（歌詞與裝飾畫在同一次，分不開；歌詞也不該被壓淡）
+        ensureBackgrounds(p);
+        renderer.frame(ctx2d, p, t, opt);
+        shiftByLyricOffset(ctx2d);
+        drawBackgrounds(ctx2d, p, t, opt.scale, { alpha: backOpacity() });
+        if (canvas.style.opacity) canvas.style.opacity = '';
+      } else if (back) {
         // 後景頁：後景裝飾＋背景圖形。畫面特效（post）只留給前景，大面積背景不跟著反相／切片。
         opt.layer = 'back';
         opt.noPost = true;
@@ -2750,6 +2775,8 @@
       { type: 'enum', key: 'jizuraInterlude', target: 'data:jizuraInterlude', values: ['auto', 'rings', 'off', 'beats'], default: 'auto' },
       { type: 'bool01', key: 'jizuraBackLayer', target: 'data:jizuraBackLayer', default: false },
       { type: 'int', key: 'jizuraBackOpacity', target: 'data:jizuraBackOpacity', min: 20, max: 100, default: 100 },
+      // 後景方案：depth＝背景＋裝飾＋背後大字（預設，原本的做法）｜center＝背景＋裝飾＋文字PV 置中
+      { type: 'enum', key: 'jizuraBackMode', target: 'data:jizuraBackMode', values: ['depth', 'center'], default: 'depth' },
       // 換景：跟著段落（預設，原本的行為）／每一句
       { type: 'enum', key: 'jizuraBgSwitch', target: 'data:jizuraBgSwitch', values: ['section', 'line'], default: 'section' },
       // 角色區域（千分比；排版模式拖）：給部件的 env.avatar
@@ -2823,7 +2850,7 @@
     // 除錯：最後一次實際繪製的時間點與 plan 指紋（兩個來源對時用）
     debugState() {
       return { role: layerRole(), t: lastDrawnT, wall: lastDrawnWall, cut: lastDrawn ? lastDrawn.index : -1,
-        split: layerRole() === 'front' && backLayerOn() && backPeerReady(), backOn: backLayerOn(), clock: clock.following ? 'front' : 'own',
+        split: frontSplit(), backOn: backLayerOn(), clock: clock.following ? 'front' : 'own',
         depth: plan && depthOn() ? [...depthMap(plan).values()].map((r) => [r.index, r.key]) : [],
         plan: plan ? hashString(JSON.stringify(plan.cuts.map((c) => [c.text, c.layout, c.enter, c.exit, +c.start.toFixed(3), +c.end.toFixed(3), (c.decor || []).map((d) => d.id)]))) : 0 };
     },
@@ -2840,7 +2867,7 @@
     debugBackground(tSec) {
       if (!plan) return null;
       const blocks = ensureBackgrounds(plan) || [];
-      return { role: layerRole(), on: backLayerOn(), split: layerRole() === 'front' && backLayerOn() && backPeerReady(), webgl: c2a ? 'on' : c2a === false ? 'off' : 'unused',
+      return { role: layerRole(), on: backLayerOn(), split: frontSplit(), webgl: c2a ? 'on' : c2a === false ? 'off' : 'unused',
         blocks: blocks.map((b) => ({ key: b.key, t0: +b.t0.toFixed(2), t1: +b.t1.toFixed(2), lines: b.lines })),
         at: tSec == null ? null : backgroundsAt(blocks, tSec).map((x) => ({ key: x.block.key, alpha: +x.alpha.toFixed(3) })) };
     },

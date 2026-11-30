@@ -68,6 +68,21 @@ async function run() {
     await display.until('back-layer:status', (s) => s.ready === 1, '再回報');
     await back.close();
     await display.until('back-layer:status', (s) => s.ready === 0 && s.connected === 0, '後景斷線');
+    // Spout 那一對（display-spout ＋ display-spout-back）：另外計數，跟 OBS 那一對互不影響
+    const spout = await new Client(url, 'display-spout').connect(); clients.push(spout);
+    await spout.until('back-layer:status', (s) => s.spoutConnected === 0 && s.spoutReady === 0, 'Spout 前景一連上就收到狀態');
+    const spoutBack = await new Client(url, 'display-spout-back').connect(); clients.push(spoutBack);
+    await spoutBack.until('state:recovery', (s) => !!s && typeof s === 'object', 'Spout 後景收到恢復狀態');
+    await spout.until('back-layer:status', (s) => s.spoutConnected === 1 && s.spoutReady === 0 && s.connected === 0, 'Spout 後景連上但還沒畫');
+    spout.send('back-layer:ready', { ready: true });
+    await wait(150);
+    if (spout.last('back-layer:status').spoutReady !== 0) throw new Error('Spout 前景不可回報後景在畫');
+    spoutBack.send('back-layer:ready', { ready: true });
+    await spout.until('back-layer:status', (s) => s.spoutReady === 1 && s.ready === 0 && s.connected === 0, 'Spout 後景在畫，OBS 那一對不受影響');
+    const spoutCounts = await display.until('client:counts', (c) => c.backLayers && c.backLayers.spoutReady === 1, 'client:counts 帶 Spout 後景');
+    if (spoutCounts.displays !== 1) throw new Error('Spout 後景不可算進 OBS 歌詞來源數：' + spoutCounts.displays);
+    await spoutBack.close();
+    await spout.until('back-layer:status', (s) => s.spoutReady === 0 && s.spoutConnected === 0, 'Spout 後景斷線');
     process.stdout.write(`${MARK}${JSON.stringify({ ok: true })}\n`);
   } catch (error) {
     exitCode = 1;

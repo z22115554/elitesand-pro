@@ -24,8 +24,12 @@
   // 文字PV 後景層：/display?layer=back 是放在主播角色「下面」的另一個 OBS 來源，只畫背景圖形與後景裝飾。
   // 正式來源註冊成 display-back（不算進 OBS 歌詞來源數，另外回報「後景在畫了」）；面板預覽仍是 display-preview。
   const isBackLayer = displayQuery.get('layer') === 'back' && !isSpoutOutput;
-  const layerState = createDisplayLayer(isBackLayer ? 'back' : 'front');
-  SocketClient.init(isPreviewClient ? 'display-preview' : (isSpoutOutput ? 'display-spout' : (isBackLayer ? 'display-back' : 'display')));
+  // 桌面版 Spout 也可以多開一路後景輸出（/display?output=spout&layer=back）：註冊成 display-spout-back，
+  // 只跟 Spout 前景成對（OBS 的前景、後景完全不看它；反之亦然）。
+  const isSpoutBack = isSpoutOutput && displayQuery.get('layer') === 'back';
+  const layerState = createDisplayLayer(isBackLayer || isSpoutBack ? 'back' : 'front');
+  SocketClient.init(isPreviewClient ? 'display-preview'
+    : (isSpoutOutput ? (isSpoutBack ? 'display-spout-back' : 'display-spout') : (isBackLayer ? 'display-back' : 'display')));
 
   // 前景／後景的共用狀態（文字PV 轉接層讀 window.ElitesandDisplayLayer）：
   //   role       這一頁是 front 還是 back
@@ -99,7 +103,7 @@
     };
   }());
 
-  if (isBackLayer) {
+  if (isBackLayer || isSpoutBack) {
     document.body.classList.add('display-layer-back');
     // 後景頁只跑文字PV：其他模板一律換成什麼都不畫的空模板，整頁保持全透明（也不白跑 DOM 動畫）。
     if (typeof LyricTemplates !== 'undefined') LyricTemplates.register({ id: '__back-blank', label: '' });
@@ -110,10 +114,11 @@
       if (connected && !isPreviewClient && layerState.selfReady) layerState.sendReady(true);
     });
     backVisibility.install();
-  } else if (!isPreviewClient && !isSpoutOutput) {
-    // Spout 輸出是另一路獨立的畫面（沒有後景層疊在它下面）：不管 OBS 裡有沒有後景來源都畫完整的單層，
-    // 不可以因為 OBS 的後景來源在畫就把後景裝飾交出去
-    SocketClient.on('back-layer:status', (status) => layerState.setBackReady(!!(status && status.ready > 0)));
+  } else if (!isPreviewClient) {
+    // OBS 前景只看 OBS 後景來源（ready）；Spout 前景只看 Spout 後景輸出（spoutReady）。Spout 沒開後景時照舊畫完整的單層，
+    // 不可以因為 OBS 的後景來源在畫就把後景裝飾交出去（反過來也一樣）
+    const readyKey = isSpoutOutput ? 'spoutReady' : 'ready';
+    SocketClient.on('back-layer:status', (status) => layerState.setBackReady(!!(status && status[readyKey] > 0)));
   } else {
     // 面板預覽：後景預覽 iframe 疊在這個 iframe 下面時，父視窗轉告它畫好了沒有
     window.addEventListener('message', (e) => {
@@ -126,7 +131,7 @@
   // 直接告知「已連線但仍跑舊快取」；預覽 iframe 不納入正式 OBS 狀態，刻意不回報。
   const displayRuntimeBuild = document.documentElement.dataset.elitesandDisplayBuild || '';
   SocketClient.on('connection-change', (connected) => {
-    if (connected && !isPreviewClient && !isBackLayer && displayRuntimeBuild) {
+    if (connected && !isPreviewClient && !isBackLayer && !isSpoutBack && displayRuntimeBuild) {
       SocketClient.send('client:build', { displayBuild: displayRuntimeBuild });
     }
   });

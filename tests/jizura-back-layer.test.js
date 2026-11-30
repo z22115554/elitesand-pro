@@ -148,6 +148,60 @@ test('fallback: the lyrics source switches to front-only when a back source is d
   assert.equal(frames[frames.length - 1].layer, null);
 });
 
+test('back mode "center": the back page draws a whole centered lyric PV over the background; the lyrics source stays single-layer', () => {
+  const ds = { jizuraPlacement: 'sides', jizuraFlair: 'restrained', lyricIntensity: 'chaotic', jizuraParts: 'extended', jizuraBackLayer: '1', jizuraLarge: '1', jizuraBackMode: 'center' };
+  // 前景：就算後景頁在畫也不交出後景裝飾、不畫背後大字——指令跟單層一模一樣（使用者選的版位照舊）
+  const single = playThrough('front', false, ds);
+  const front = playThrough('front', true, ds);
+  assert.equal(single.env.hash(front.log), single.env.hash(single.log), '前景跟單層一模一樣');
+  assert(front.calls.back > 0, '後景裝飾照樣畫在前景');
+  assert.equal(front.calls.bg, 0, '前景永遠不畫背景圖形');
+  assert.equal(front.env.c.def.debugLayouts().placement, 'sides', '前景照使用者選的版位');
+  // 後景：原構圖置中的整份文字PV（版面、歌詞、前景＋後景裝飾）＋背景圖形
+  const back = playThrough('back', false, ds);
+  assert.equal(back.env.c.def.debugLayouts().placement, 'full', '後景用原構圖置中');
+  assert(back.calls.layout > 0, '後景排歌詞版面');
+  assert(back.calls.front > 0 && back.calls.back > 0, '前景與後景裝飾都畫');
+  assert(back.calls.bg > 0, '後景畫背景圖形');
+  const cjk = (ch) => /[\u3040-\u30ff\u3400-\u9fff]/.test(ch) && LYRIC_CHARS.has(ch);
+  assert(back.log.some((l) => /\.(fillText|strokeText)\(/.test(l) && [...l].some(cjk)), '後景畫出歌詞的字');
+  assert.deepEqual(back.layer.reported, [true], '後景頁掛好就回報在畫了');
+  assert.equal(back.env.c.def.debugDepth?.() ? back.env.c.def.debugDepth().on : false, false, '文字PV 置中不畫背後大字');
+  for (const k of back.calls.bgKeys) assert(AUDIT.parts[k] && AUDIT.parts[k].verdict === 'ok', '只用稽核通過的背景: ' + k);
+  // 預設（depth）照舊：不設定 jizuraBackMode 跟明確選 depth 一樣
+  const depthDs = Object.assign({}, ds, { jizuraBackMode: 'depth' });
+  const defDs = Object.assign({}, ds); delete defDs.jizuraBackMode;
+  assert.equal(single.env.hash(playThrough('front', true, depthDs).log), single.env.hash(playThrough('front', true, defDs).log), '沒設定＝depth（前景）');
+  assert.equal(single.env.hash(playThrough('back', false, depthDs).log), single.env.hash(playThrough('back', false, defDs).log), '沒設定＝depth（後景）');
+});
+
+test('back mode switch while paused: the lyrics source returns to single-layer immediately, the back page replans as centered', () => {
+  const env = loadJizura();
+  const layer = fakeLayer('front');
+  layer.backReady = true;
+  env.setLayer(layer);
+  const frames = [];
+  const orig = env.J.Renderer.prototype.frame;
+  env.J.Renderer.prototype.frame = function (ctx, plan, t, opt) { if (!opt.fast) frames.push({ plan, layer: opt.layer || null }); return orig.call(this, ctx, plan, t, opt); };
+  const m = env.mount(LINES, { id: 'mode-switch', title: 'Fake', sections: SECTIONS }, { jizuraPlacement: 'sides', jizuraBackLayer: '1' });
+  m.at(4000);
+  assert.equal(frames[frames.length - 1].layer, 'front', 'depth：後景在畫就只畫前景');
+  const plan0 = frames[frames.length - 1].plan;
+  env.c.document.body.dataset.jizuraBackMode = 'center';
+  env.c.def.onSettings({}, m.tctx);
+  assert.equal(frames[frames.length - 1].layer, null, 'center：前景退回單層');
+  assert.equal(frames[frames.length - 1].plan.cuts.length, plan0.cuts.length);
+  // 後景頁：換成 center 要重排（版位變原構圖置中）
+  const b = loadJizura();
+  b.setLayer(fakeLayer('back'));
+  const bm = b.mount(LINES, { id: 'mode-switch', title: 'Fake', sections: SECTIONS }, { jizuraPlacement: 'sides', jizuraBackLayer: '1' });
+  bm.at(4000);
+  assert.equal(b.c.def.debugLayouts().placement, 'sides');
+  b.c.document.body.dataset.jizuraBackMode = 'center';
+  b.c.def.onSettings({}, bm.tctx);
+  assert.equal(b.c.def.debugLayouts().placement, 'full');
+});
+
 test('back source with the setting off stays fully transparent and does not even plan', () => {
   const env = loadJizura();
   const layer = fakeLayer('back');
@@ -300,8 +354,19 @@ test('settings pipeline: declared, validated, persisted with defaults, panel con
   const badges = fs.readFileSync(path.join(ROOT, 'public/js/new-badges.js'), 'utf8');
   assert(html.includes('data-new-feature="jizura-back-layer"') && badges.includes("'jizura-back-layer':"));
   assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === 'jizura-back-layer'));
+  // 後景方案（jizuraBackMode）：預設 depth，伺服器只收 depth／center，面板按鈕、NEW、更新說明
+  assert(tpl.includes("{ type: 'enum', key: 'jizuraBackMode', target: 'data:jizuraBackMode', values: ['depth', 'center'], default: 'depth' }"));
+  assert.equal(defaults.jizuraBackMode, 'depth');
+  assert.equal(server.jizuraBackMode, 'depth');
+  assert.equal((fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-defaults.js'), 'utf8').match(/jizuraBackMode: 'depth'/g) || []).length, 2, 'DEFAULT_SETTINGS 與文字PV 的模板預設');
+  assert(handler.includes("out[id].jizuraBackMode !== undefined && !['depth', 'center'].includes(out[id].jizuraBackMode)"));
+  assert(extras.includes("const JIZURA_BACK_MODES = ['depth', 'center'];") && extras.includes("out[id].jizuraBackMode = 'depth'") && extras.includes('settings.jizuraBackMode = mode;'));
+  assert(html.includes('id="jizura-backmode-buttons"') && html.includes('data-jizura-back-mode="depth"') && html.includes('data-jizura-back-mode="center"'));
+  assert(html.includes('data-new-feature="jizura-back-mode"') && badges.includes("'jizura-back-mode':"));
+  assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === 'jizura-back-mode'));
+  assert(!fs.readFileSync(path.join(ROOT, 'server/services/telemetry-fields.js'), 'utf8').includes('jizuraBackMode'), '新設定不進匿名統計（要改 EULA 才能加）');
   const i18n = require('../public/js/i18n');
-  const keys = ['jizura.backLayerTitle', 'jizura.backLayerLabel', 'jizura.backLayerHint', 'jizura.backLayerStatusNone', 'jizura.backLayerStatusConnected',
+  const keys = ['jizura.backLayerTitle', 'jizura.backModeLabel', 'jizura.backModeDepth', 'jizura.backModeCenter', 'jizura.backModeDepthTitle', 'jizura.backModeCenterTitle', 'jizura.backModeHint', 'jizura.backLayerLabel', 'jizura.backLayerHint', 'jizura.backLayerStatusNone', 'jizura.backLayerStatusConnected',
     'jizura.backLayerStatusReady', 'jizura.backLayerOrder', 'jizura.backOpacityLabel', 'jizura.backOpacityHint',
     'system.lyricsBackDisplay', 'system.obsLauncherLyricsBack', 'system.obsLauncherCopyLyricsBack', 'system.obsLauncherBackHint', 'system.obsLauncherBackSourceName'];
   for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of keys) assert(i18n.catalogs?.[locale]?.[k], locale + ' ' + k);
@@ -319,10 +384,14 @@ test('display page: back role only runs Lyric PV, registers as display-back, and
   const display = fs.readFileSync(path.join(ROOT, 'public/js/display.js'), 'utf8');
   assert(display.includes("const isBackLayer = displayQuery.get('layer') === 'back' && !isSpoutOutput;"));
   assert(display.includes("(isBackLayer ? 'display-back' : 'display')"));
+  // Spout 的後景輸出（/display?output=spout&layer=back）也是後景角色，但另外註冊成 display-spout-back
+  assert(display.includes("const isSpoutBack = isSpoutOutput && displayQuery.get('layer') === 'back';"));
+  assert(display.includes("createDisplayLayer(isBackLayer || isSpoutBack ? 'back' : 'front')"));
+  assert(display.includes('if (isBackLayer || isSpoutBack) {'));
   assert(display.includes("KaraokeEngine.setTemplate = (id) => setTemplate(id === 'jizura' ? 'jizura' : '__back-blank');"));
   const css = fs.readFileSync(path.join(ROOT, 'public/css/display.css'), 'utf8');
   assert(/body\.display-layer-back #obs-progress-bar \{ display: none !important; \}/.test(css));
   assert(fs.readFileSync(path.join(ROOT, 'public/js/overlay-show.js'), 'utf8').includes("get('layer') === 'back') return;"), '互動演出只在歌詞來源演一次');
   const sock = fs.readFileSync(path.join(ROOT, 'server/routes/socket-handler.js'), 'utf8');
-  assert(sock.includes("'back-layer:ready',") && sock.includes("const PIN_EXEMPT_CLIENT_TYPES = new Set(['display', 'display-spout', 'display-back',"));
+  assert(sock.includes("'back-layer:ready',") && sock.includes("const PIN_EXEMPT_CLIENT_TYPES = new Set(['display', 'display-spout', 'display-back', 'display-spout-back',"));
 });
