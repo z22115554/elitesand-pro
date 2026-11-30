@@ -200,6 +200,11 @@ test('back mode switch while paused: the lyrics source returns to single-layer i
   b.c.document.body.dataset.jizuraBackMode = 'center';
   b.c.def.onSettings({}, bm.tctx);
   assert.equal(b.c.def.debugLayouts().placement, 'full');
+  // 華麗度「自動」看使用者自己的版位（兩側＝內斂），跟面板顯示的一樣；不因後景強制置中就偷偷升成華麗
+  assert.equal(b.c.def.debugLayouts().flair, 'restrained');
+  b.c.document.body.dataset.jizuraPlacement = 'full';
+  b.c.def.onSettings({}, bm.tctx);
+  assert.equal(b.c.def.debugLayouts().flair, 'ornate', '使用者自己選置中時照舊是華麗');
 });
 
 test('back source with the setting off stays fully transparent and does not even plan', () => {
@@ -365,8 +370,11 @@ test('settings pipeline: declared, validated, persisted with defaults, panel con
   assert(html.includes('data-new-feature="jizura-back-mode"') && badges.includes("'jizura-back-mode':"));
   assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === 'jizura-back-mode'));
   assert(!fs.readFileSync(path.join(ROOT, 'server/services/telemetry-fields.js'), 'utf8').includes('jizuraBackMode'), '新設定不進匿名統計（要改 EULA 才能加）');
+  // 只用 Spout 後景（OBS 沒有後景來源）時，面板狀態列不可說「尚未連線」
+  const backPreview = fs.readFileSync(path.join(ROOT, 'public/js/jizura-back-preview.js'), 'utf8');
+  assert(backPreview.includes("const spoutOnly = status.connected === 0 && status.spoutReady > 0;") && backPreview.includes("'jizura.backLayerStatusSpout'"));
   const i18n = require('../public/js/i18n');
-  const keys = ['jizura.backLayerTitle', 'jizura.backModeLabel', 'jizura.backModeDepth', 'jizura.backModeCenter', 'jizura.backModeDepthTitle', 'jizura.backModeCenterTitle', 'jizura.backModeHint', 'jizura.backLayerLabel', 'jizura.backLayerHint', 'jizura.backLayerStatusNone', 'jizura.backLayerStatusConnected',
+  const keys = ['jizura.backLayerTitle', 'jizura.backModeLabel', 'jizura.backModeDepth', 'jizura.backModeCenter', 'jizura.backModeDepthTitle', 'jizura.backModeCenterTitle', 'jizura.backModeHint', 'jizura.backLayerStatusSpout', 'jizura.backLayerLabel', 'jizura.backLayerHint', 'jizura.backLayerStatusNone', 'jizura.backLayerStatusConnected',
     'jizura.backLayerStatusReady', 'jizura.backLayerOrder', 'jizura.backOpacityLabel', 'jizura.backOpacityHint',
     'system.lyricsBackDisplay', 'system.obsLauncherLyricsBack', 'system.obsLauncherCopyLyricsBack', 'system.obsLauncherBackHint', 'system.obsLauncherBackSourceName'];
   for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of keys) assert(i18n.catalogs?.[locale]?.[k], locale + ' ' + k);

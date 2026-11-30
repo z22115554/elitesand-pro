@@ -457,7 +457,8 @@
   function flairLevel() {
     const v = document.body.dataset.jizuraFlair;
     if (FLAIR_LEVELS.includes(v)) return v;
-    return placement() === 'full' ? 'ornate' : 'restrained';
+    // 自動：看使用者自己選的版位（後景「文字PV 置中」強制用原構圖置中，但華麗度要跟面板顯示的一樣，不偷偷升級）
+    return userPlacement() === 'full' ? 'ornate' : 'restrained';
   }
   // 部件池往上推一級（安靜段用標準池、標準用狂放池），再加上下面各級的額外部件
   const FLAIR_TIER = { ornate: { quiet: 'normal', normal: 'chaotic', chaotic: 'chaotic' }, full: { quiet: 'normal', normal: 'chaotic', chaotic: 'chaotic' } };
@@ -1533,8 +1534,11 @@
   }
 
   function placement() {
-    // 後景「文字PV 置中」：後景頁一律用原構圖置中（plan、華麗度自動、版位都跟著它走），前景頁照使用者選的版位
+    // 後景「文字PV 置中」：後景頁一律用原構圖置中（plan 與版位跟著它走；華麗度自動仍看使用者的版位），前景頁照使用者選的版位
     if (backCenter()) return 'full';
+    return userPlacement();
+  }
+  function userPlacement() {
     const v = document.body.dataset.jizuraPlacement;
     return v === 'left' || v === 'right' || v === 'full' ? v : 'sides';
   }
@@ -2720,9 +2724,9 @@
       if (center) {
         // 後景頁「文字PV 置中」：整份文字PV（歌詞＋全部裝飾＋畫面特效）照單層畫法畫，背景圖形墊在最下面。
         // 後景濃淡只壓背景圖形（歌詞與裝飾畫在同一次，分不開；歌詞也不該被壓淡）
+        // 歌詞位置微調（--lyric-offset）是給前景歌詞讓開角色用的，置中的文字PV 不跟著挪
         ensureBackgrounds(p);
         renderer.frame(ctx2d, p, t, opt);
-        shiftByLyricOffset(ctx2d);
         drawBackgrounds(ctx2d, p, t, opt.scale, { alpha: backOpacity() });
         if (canvas.style.opacity) canvas.style.opacity = '';
       } else if (back) {

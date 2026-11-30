@@ -66,10 +66,13 @@
   if (box) box.addEventListener('change', () => setEnabled(box.checked && !(field && field.hidden)));
 
   // ─── 後景來源連線狀態（OBS 裡的正式來源，不含面板預覽）───
-  let status = { connected: 0, ready: 0 };
+  // OBS 沒有後景來源、但桌面版的 Spout 後景輸出在畫時（只用 Shoost 的人），另外顯示 Spout 那一路在畫，不說「尚未連線」
+  let status = { connected: 0, ready: 0, spoutConnected: 0, spoutReady: 0 };
   function renderStatus() {
-    const state = status.ready > 0 ? 'ready' : (status.connected > 0 ? 'connected' : 'none');
-    const key = state === 'ready' ? 'jizura.backLayerStatusReady' : (state === 'connected' ? 'jizura.backLayerStatusConnected' : 'jizura.backLayerStatusNone');
+    const spoutOnly = status.connected === 0 && status.spoutReady > 0;
+    const state = status.ready > 0 || spoutOnly ? 'ready' : (status.connected > 0 ? 'connected' : 'none');
+    const key = spoutOnly ? 'jizura.backLayerStatusSpout'
+      : (state === 'ready' ? 'jizura.backLayerStatusReady' : (state === 'connected' ? 'jizura.backLayerStatusConnected' : 'jizura.backLayerStatusNone'));
     const text = t(key, { count: status.ready || status.connected });
     document.querySelectorAll('#jizura-backlayer-status, #obs-launcher-back-status').forEach((el) => {
       el.dataset.state = state;
@@ -79,7 +82,8 @@
   }
   if (typeof SocketClient !== 'undefined') {
     SocketClient.on('back-layer:status', (s) => {
-      status = { connected: Math.max(0, Number(s && s.connected) || 0), ready: Math.max(0, Number(s && s.ready) || 0) };
+      const n = (k) => Math.max(0, Number(s && s[k]) || 0);
+      status = { connected: n('connected'), ready: n('ready'), spoutConnected: n('spoutConnected'), spoutReady: n('spoutReady') };
       renderStatus();
     });
   }
