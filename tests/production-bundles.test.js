@@ -51,6 +51,25 @@ function register({ test, eq, ok }) {
     }
   });
 
+  // 2026-11-29：audience-overlay.html 新增時沒登記，打包在 assertLocalScriptReferencesExist 才停下。
+  // 新頁面一律要登記；確定不合併的頁面才放進下面的例外清單，並寫明原因。
+  test('production bundler：public/*.html 每一頁都要登記進 PAGE_BUNDLES', () => {
+    const INTENTIONALLY_UNBUNDLED = new Map([
+      // 啟動更新進度小視窗：只載自己專用的一支腳本，沒有和其他頁共用，不合併也不會被刪
+      ['startup-update-progress.html', '只用 startup-update-progress.js'],
+    ]);
+    const publicDir = path.join(__dirname, '..', 'public');
+    const listed = new Set(PAGE_BUNDLES.map((page) => page.html));
+    const missing = fs.readdirSync(publicDir)
+      .filter((name) => name.endsWith('.html'))
+      .filter((name) => !listed.has(name) && !INTENTIONALLY_UNBUNDLED.has(name));
+    eq(missing.join(', '), '', '這些頁面沒登記進 tools/build-production-bundles.js 的 PAGE_BUNDLES：');
+    for (const name of INTENTIONALLY_UNBUNDLED.keys()) {
+      ok(fs.existsSync(path.join(publicDir, name)) && !listed.has(name),
+        `例外清單裡的 ${name} 已不存在或已登記，請從例外清單移除：`);
+    }
+  });
+
   test('production bundler：中秋 /moon 頁必須納入 release bundle', () => {
     ok(PAGE_BUNDLES.some((page) => page.html === 'moon.html' && page.bundleName === 'moon'),
       'moon.html 不可漏出 production bundler 頁面清單：');
