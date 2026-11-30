@@ -172,7 +172,7 @@
     {
       feature: 'jizura-back-mode',
       title: ["文字PV 後景可以畫置中的文字PV","Lyric PV back layer can show a centered lyric PV","歌詞PV の背景に中央の歌詞PV を表示","가사 PV 뒷배경에 가운데 가사 PV 표시","文字PV 后景可以画居中的文字PV"],
-      desc: ["後景層多一個選項「背景＋置中文字PV」：角色後面用原構圖置中畫一份完整的文字PV（歌詞、裝飾、背景），角色前面的歌詞照常顯示。原本的「背景＋背後大字」仍是預設。","The back layer has a new option, \"Background + centered lyric PV\": a full lyric PV in the original centered layout (lyrics, decorations and background) plays behind your avatar, while the lyrics in front still show as usual. \"Background + big word\" stays the default.","背景レイヤーに「背景＋中央の歌詞PV」を追加しました。キャラクターの後ろで、元の中央構図の歌詞PV（歌詞・装飾・背景）をまるごと描き、前面の歌詞もいつもどおり表示します。これまでの「背景＋後ろの大きな文字」が引き続き既定です。","뒷배경 레이어에 \"배경 + 가운데 가사 PV\" 옵션이 생겼습니다. 캐릭터 뒤에 원래의 가운데 구도로 가사 PV 전체(가사, 장식, 배경)를 그리고, 앞쪽 가사도 평소처럼 나옵니다. 기존 \"배경 + 뒤쪽 큰 글자\"가 계속 기본값입니다.","后景层多一个选项“背景＋居中文字PV”：角色后面用原构图居中画一份完整的文字PV（歌词、装饰、背景），角色前面的歌词照常显示。原本的“背景＋背后大字”仍是默认。"],
+      desc: ["後景層多一個選項「置中PV」：角色後面用原構圖置中畫一份完整的文字PV（歌詞、裝飾、背景），角色前面的歌詞照常顯示。原本的「背後大字」仍是預設。","The back layer has a new option, \"Centered PV\": a full lyric PV in the original centered layout (lyrics, decorations and background) plays behind your avatar, while the lyrics in front still show as usual. \"Big word\" stays the default.","背景レイヤーに「中央PV」を追加しました。キャラクターの後ろで、元の中央構図の歌詞PV（歌詞・装飾・背景）をまるごと描き、前面の歌詞もいつもどおり表示します。これまでの「大きな文字」が引き続き既定です。","뒷배경 레이어에 \"가운데 PV\" 옵션이 생겼습니다. 캐릭터 뒤에 원래의 가운데 구도로 가사 PV 전체(가사, 장식, 배경)를 그리고, 앞쪽 가사도 평소처럼 나옵니다. 기존 \"큰 글자\"가 계속 기본값입니다.","后景层多一个选项“居中PV”：角色后面用原构图居中画一份完整的文字PV（歌词、装饰、背景），角色前面的歌词照常显示。原本的“背后大字”仍是默认。"],
     },
     {
       feature: 'spout-back',
