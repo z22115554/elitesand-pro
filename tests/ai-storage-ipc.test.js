@@ -58,6 +58,7 @@ async function fixture(t, { mode = 'configured', verify = async () => ({ 'ai-run
     relaunch: () => { calls.relaunch++; },
     requestVerification: verify,
     ...(maintenance ? { maintenance } : {}),
+    maintenanceOptions: { secure: async () => ({ state: 'ok', reason: 'verified' }) },
     storageImpl: { ...storage,
       recheckConfigured: async () => { calls.recheck++; return { state: 'ok', reason: 'verified' }; },
       useDefaultLocation: () => { calls.useDefault++; return {}; } },
@@ -322,4 +323,66 @@ test('diagnostic trail: each request is logged with its name, duration and resul
   await ipc.handle({ sender: {}, senderFrame: {} }, 'status');
   assert.deepEqual(lines, ['status 250ms ok', 'pick 250ms cancelled', 'purge 250ms error=INVALID', 'status 250ms error=LOCAL_DESKTOP_REQUIRED']);
   assert.ok(lines.every(line => !line.includes(root) && !line.includes(path.sep)), 'no paths in the trail');
+});
+
+test('delete the other copy without a restart: runs in the background, other actions wait, result recorded', async t => {
+  const f = await fixture(t);
+  const moved = await m.apply(f.data, f.data, '/nowhere', { action: 'move', source: f.data, parent: f.dest }, { secure: async () => ({ state: 'ok' }), disk: () => ({ known: true, low: false }) });
+  f.setActive({ directory: moved.directory, mode: 'configured' });
+  const started = await f.ipc.handle(f.event, 'delete-other');
+  assert.equal(started.ok, true);
+  assert.ok(started.working, 'reported as running');
+  assert.equal(f.calls.relaunch, 0, 'no restart');
+  assert.equal((await f.ipc.handle(f.event, 'move', { choice: 'x' })).error, 'BUSY', 'other actions wait');
+  for (let i = 0; i < 200 && (await f.ipc.handle(f.event, 'status')).working; i += 1) await new Promise(r => setTimeout(r, 10));
+  const done = await f.ipc.handle(f.event, 'status');
+  assert.equal(done.working, null);
+  assert.equal(done.result.code, undefined, JSON.stringify(done.result));
+  assert.equal(done.backup, null, 'no other copy any more');
+  assert.equal(done.result.ok, true);
+  assert.equal(done.result.action, 'discard');
+  assert.equal(fs.existsSync(path.join(f.data, 'ai-runtime')), false, 'the other copy was deleted');
+  assert.ok(fs.existsSync(path.join(moved.directory, 'ai-runtime', 'x.bin')), 'the copy in use is untouched');
+});
+
+test('delete the other copy now: a copy in use that changed since verification is not trusted', async t => {
+  const f = await fixture(t, { verify: async () => ({ 'ai-runtime': false, 'align-runtime': true }) });
+  const moved = await m.apply(f.data, f.data, '/nowhere', { action: 'move', source: f.data, parent: f.dest }, { secure: async () => ({ state: 'ok' }), disk: () => ({ known: true, low: false }) });
+  f.setActive({ directory: moved.directory, mode: 'configured' });
+  touchedSinceMove(moved.directory);
+  const r = await f.ipc.handle(f.event, 'delete-other');
+  assert.equal(r.error, 'VERIFY_FAILED');
+  assert.ok(fs.existsSync(path.join(f.data, 'ai-runtime', 'x.bin')), 'nothing deleted');
+});
+
+test('choose the location before the first download: only while no component exists; takes effect after a restart', async t => {
+  // Components present: refused before any picker opens.
+  const f = await fixture(t);
+  assert.equal((await f.ipc.handle(f.event, 'choose-first')).error, 'HAS_COMPONENTS');
+  assert.equal(f.calls.picker.length, 0, 'no folder picker');
+  // Nothing installed yet: picker, the setting switches, a restart is asked for.
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'elitesand-ai-first-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const data = path.join(root, 'data');
+  await fsp.mkdir(data, { recursive: true });
+  const target = path.join(root, 'D-drive');
+  await fsp.mkdir(target);
+  const { window, event } = desktop();
+  const chosen = [];
+  let picked = target;
+  const ipc = createAiStorageIpc({
+    getContext: () => ({ dataDir: data, active: { directory: data, mode: 'app-data' }, installRoot: path.join(root, 'install'), locale: 'zh-TW',
+      caller: { window, port: PORT, ownsServer: true, isPackaged: true, platform: 'win32', isSpoutExperiment: false, headless: false } }),
+    dialog: { showOpenDialog: async () => (picked ? { canceled: false, filePaths: [picked] } : { canceled: true, filePaths: [] }) },
+    shell: { openPath: async () => '' }, getWindow: () => window, relaunch: () => {}, requestVerification: async () => ({}),
+    storageImpl: { ...storage, chooseLocation: async (dataDir, folder) => { chosen.push(folder); return { ok: true, directory: path.join(folder, 'Elitesand-Pro-AI-test') }; } },
+  });
+  picked = null;
+  assert.deepEqual(await ipc.handle(event, 'choose-first'), { ok: false, cancelled: true }, 'cancelled picker changes nothing');
+  assert.deepEqual(chosen, []);
+  picked = target;
+  const r = await ipc.handle(event, 'choose-first');
+  assert.equal(r.ok, true);
+  assert.deepEqual(chosen, [target]);
+  assert.equal(r.restartNeeded, 'switched');
 });

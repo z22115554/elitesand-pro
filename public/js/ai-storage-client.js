@@ -27,6 +27,7 @@
   let current = null;
   let disk = null;
   let busy = false;
+  let pollTimer = null;
   let measured = false;
 
   function fmt(bytes) {
@@ -68,6 +69,8 @@
   // 一次只呈現一則狀態（最需要處理的那則）。
   function notice() {
     const c = current;
+    if (c.working) return { text: t('aiStorage.deleting', { percent: Math.max(0, Math.min(100, Math.round(c.working.percent || 0))) }), actions: [] };
+    if (busy) return { text: t('aiStorage.working'), actions: [] };
     if (c.mode === 'unsafe-configured' && !c.restartNeeded) {
       const issue = c.reason === 'config' ? 'config' : (['missing', 'unsafe', 'transient'].includes(c.issue) ? c.issue : 'unsafe');
       const reasonKey = `aiStorage.reason.${c.reason}`;
@@ -108,7 +111,7 @@
     if (c.backup && c.other?.state === 'incomplete') {
       return {
         text: t('aiStorage.otherIncomplete', { path: c.backup }), tone: 'danger',
-        actions: [[t('aiStorage.discard'), 'btn-ghost btn-danger', () => queueWithChoice('discard', { path: c.backup, size: aboutSize(c.backupBytes) })]],
+        actions: [[t('aiStorage.discard'), 'btn-ghost btn-danger', () => confirmDeleteOther(c.backup, aboutSize(c.backupBytes))]],
       };
     }
     if (c.backup && c.other?.onlyThere?.length) {
@@ -121,7 +124,7 @@
       return {
         text: t('aiStorage.twoCopies', { path: c.backup, size: aboutSize(c.backupBytes) }),
         actions: [
-          [t('aiStorage.discard'), 'btn-ghost btn-danger', () => queueWithChoice('discard', { path: c.backup, size: aboutSize(c.backupBytes) })],
+          [t('aiStorage.discard'), 'btn-ghost btn-danger', () => confirmDeleteOther(c.backup, aboutSize(c.backupBytes))],
           [t('aiStorage.switchBack'), '', () => queueWithChoice('restore', { path: c.backup })],
         ],
       };
@@ -163,8 +166,17 @@
     actionsEl.hidden = !n || !n.actions.length;
     // 搬移與移除：位置無法使用、已有排定、或還有另一份副本時不提供（後端也會拒絕）。
     moreEl.hidden = unusable;
-    const blocked = busy || !!current.pending || !!current.backup || !!current.restartNeeded;
+    const blocked = busy || !!current.working || !!current.pending || !!current.backup || !!current.restartNeeded;
     for (const node of moreEl.querySelectorAll('[data-ai-storage]')) node.disabled = blocked;
+    // 鎖住時把原因寫在「搬到其他硬碟」下面，不然按鈕看起來像壞掉。
+    const moveSub = byId('ai-storage-move-sub');
+    if (moveSub) {
+      const lockKey = current.working || busy ? 'aiStorage.locked.busy'
+        : current.backup ? 'aiStorage.locked.backup'
+          : current.pending ? 'aiStorage.locked.pending'
+            : current.restartNeeded ? 'aiStorage.locked.restart' : 'aiStorage.moveSub';
+      moveSub.textContent = t(lockKey);
+    }
     for (const group of GROUPS) {
       const size = current.sizes?.[group];
       const sub = byId(`ai-storage-size-${group}`);
@@ -190,6 +202,21 @@
       }
     }
     render();
+    // 背景刪除另一份時，每秒更新一次進度，做完就停。
+    clearTimeout(pollTimer);
+    if (current?.working) pollTimer = setTimeout(refresh, 1000);
+  }
+
+  // 刪除沒在用的那一份：不用重新啟動，確認後直接在背景刪，卡片顯示進度。
+  async function confirmDeleteOther(pathText, size) {
+    const ok = await window.PanelConfirm?.request({
+      title: t('aiStorage.confirm.title.discard', { path: pathText, size }),
+      summary: t('aiStorage.confirm.summary.discard', { path: pathText, size }),
+      impact: t('aiStorage.confirm.deleteNow'),
+      confirmLabel: t('aiStorage.deleteNow'),
+      requirePhrase: false,
+    });
+    if (ok) await run('delete-other');
   }
 
   async function run(action, options = {}, { quiet = false } = {}) {
@@ -265,6 +292,38 @@
       }
     });
   }
+
+  // 第一次下載 AI 元件前改位置（AI 伴奏製作／精準對時的首次下載視窗都會掛這顆鈕）。
+  // 只改設定、不搬檔案，所以後端只在一個元件都還沒有時接受；伺服器啟動時才決定下載位置，
+  // 改完要重新啟動才生效。已經有元件的人請用設定頁的「變更位置」整份搬過去。
+  function attachFirstLocation(anchor) {
+    if (!anchor || anchor.dataset.aiFirstLocation) return;
+    anchor.dataset.aiFirstLocation = '1';
+    const row = document.createElement('div');
+    row.className = 'ai-storage-first-location';
+    const note = document.createElement('span');
+    note.className = 'sub';
+    let restartReady = false;
+    const action = button(t('aiStorage.change'), { tone: 'btn-ghost', onClick: async () => {
+      if (restartReady) { await ipc('restart', { locale: locale() }).catch(() => null); return; }
+      action.disabled = true;
+      note.textContent = t('aiStorage.working');
+      let result = null;
+      try { result = await ipc('choose-first', { locale: locale() }); } catch (_) { result = null; }
+      action.disabled = false;
+      if (result?.ok) {
+        restartReady = true;
+        note.textContent = t('aiStorage.restartNeeded.switched');
+        action.textContent = t('aiStorage.restart');
+        action.classList.replace('btn-ghost', 'btn-primary');
+      } else note.textContent = result?.cancelled ? '' : errorText(result?.error || 'IO');
+    } });
+    action.disabled = false;
+    row.append(action, note);
+    anchor.after(row);
+  }
+  window.AiStorageFirstLocation = { attach: attachFirstLocation };
+
   window.addEventListener('i18n:change', render);
   document.addEventListener('view:change', (event) => { if (event.detail?.view === 'general') refresh(); });
   refresh();

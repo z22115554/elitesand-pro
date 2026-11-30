@@ -2665,3 +2665,7 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .audio-output-issue { flex: none; margin: 6px 16px; padding: 10px 14px; border: 1px solid var(--danger); border-radius: var(--r-md); }
 .audio-output-issue p { margin: 0 0 6px; }
 .audio-output-issue p:last-child { margin: 6px 0 0; }
+/* 卡片裡被鎖住（處理中、有兩份、已排定）的按鈕要看得出來不能按，原因寫在「搬到其他硬碟」下方。 */
+#ai-storage-card .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+/* 第一次下載 AI 元件的視窗裡「變更位置」：一顆小按鈕＋一行說明，跟下載位置那行對齊。 */
+.ai-storage-first-location { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }

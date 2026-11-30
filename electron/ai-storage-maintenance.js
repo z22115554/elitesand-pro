@@ -453,8 +453,36 @@ function status(dataDir, directory) {
   };
 }
 
+// Deleting the copy that is not in use needs no restart: neither the server
+// nor any AI worker has its files open (they only use the copy in use). Runs
+// right away with the same checks and the same deletion as a queued discard,
+// and records its result the same way.
+async function deleteOtherNow(dataDir, active, installRoot, keep, options = {}) {
+  if (pending(dataDir)) throw fail('ALREADY_PENDING');
+  const item = prepare(dataDir, active, { action: 'discard', keep });
+  removeFile(resultPath(dataDir));
+  let result;
+  try { result = { ok: true, ...await apply(dataDir, active, installRoot, item, options) }; }
+  catch (error) {
+    result = { ok: false, action: 'discard', code: codeOf(error), detail: typeof error.detail === 'string' ? error.detail : null, ...(Array.isArray(error.items) ? { items: error.items } : {}) };
+    console.error('[AI storage] delete of the other copy failed:', error.code || '', error.message);
+  }
+  result.at = new Date().toISOString();
+  writeJsonDurable(resultPath(dataDir), result);
+  return result;
+}
+
 function queue(dataDir, directory, operation, { restartNonce = null } = {}) {
   if (pending(dataDir)) throw fail('ALREADY_PENDING');
+  const item = prepare(dataDir, directory, operation);
+  if (restartNonce) item.restartNonce = restartNonce;
+  writeJsonDurable(pendingPath(dataDir), item);
+  removeFile(resultPath(dataDir)); // a new operation replaces the last result
+  return item;
+}
+
+// Checks an operation and builds what apply() runs (queued or right away).
+function prepare(dataDir, directory, operation) {
   if (!operation || !ACTIONS.includes(operation.action)) throw fail('INVALID');
   const item = { action: operation.action, source: directory, queuedAt: new Date().toISOString() };
   const saved = configuration(dataDir);
@@ -480,9 +508,6 @@ function queue(dataDir, directory, operation, { restartNonce = null } = {}) {
       item.keep = { digest: operation.keep.digest, artefacts: operation.keep.artefacts.filter(isArtefactKey) };
     }
   }
-  if (restartNonce) item.restartNonce = restartNonce;
-  writeJsonDurable(pendingPath(dataDir), item);
-  removeFile(resultPath(dataDir)); // a new operation replaces the last result
   return item;
 }
 function cancel(dataDir) {
@@ -790,5 +815,5 @@ module.exports = {
   status, pending, queue, cancel, dismissResult, requireCleanShutdown, measure, fingerprint, apply, executePending, manifest,
   detectLeftovers, leftoverSize, armRestart, consumeRestartToken, codeOf, GROUPS, STEPS, RESTART_WINDOW_MS,
   forgetBackup, completeness, missingSinceSnapshot, artefactsOf, artefactOf, snapshotOf, TOMBSTONE,
-  inParallel,
+  inParallel, deleteOtherNow,
 };

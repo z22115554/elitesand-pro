@@ -268,6 +268,8 @@
           + (info.low ? ' — ' + t('aiInstall.diskFull') : '')
           + (info.mode === 'unsafe-configured' ? ' — ' + t('aiStorage.unavailable') : '')
         : t('aiStorage.localOnly');
+      // 第一次下載前可以改位置（只在 Windows 桌面版、一個元件都還沒有時）。
+      if (storage && info?.directory && !initialStatus?.active) window.AiStorageFirstLocation?.attach(storage);
       return info;
     };
     refreshStorage();

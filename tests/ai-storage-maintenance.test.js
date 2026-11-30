@@ -505,3 +505,23 @@ test('switch back right after a move: quick (nothing re-read) while both copies 
   assert.equal(full.quick, undefined, 'full verification');
   assert.equal(config(f.data).directory, f.data);
 });
+
+test('deleteOtherNow: same checks and deletion as a queued discard, result recorded, no pending needed', async t => {
+  const f = await fixture(t);
+  const moved = await m.apply(f.data, f.data, f.install, { action: 'move', source: f.data, parent: f.parent }, f.options);
+  const fp = await m.fingerprint(moved.directory);
+  const r = await m.deleteOtherNow(f.data, moved.directory, f.install, { digest: fp.digest, artefacts: fp.artefacts }, f.options);
+  assert.equal(r.ok, true);
+  assert.equal(m.status(f.data, moved.directory).backup, null);
+  assert.equal(m.status(f.data, moved.directory).result.action, 'discard');
+  assert.equal(fs.existsSync(path.join(f.data, 'ai-runtime')), false);
+  // A stale fingerprint (the copy in use changed) refuses before deleting anything.
+  const g = await fixture(t);
+  const moved2 = await m.apply(g.data, g.data, g.install, { action: 'move', source: g.data, parent: g.parent }, g.options);
+  const fp2 = await m.fingerprint(moved2.directory);
+  await fsp.writeFile(path.join(moved2.directory, 'ai-runtime', 'sample.bin'), 'changed!');
+  const r2 = await m.deleteOtherNow(g.data, moved2.directory, g.install, { digest: fp2.digest, artefacts: fp2.artefacts }, g.options);
+  assert.equal(r2.ok, false);
+  assert.equal(r2.code, 'KEEP_CHANGED');
+  assert.ok(fs.existsSync(path.join(g.data, 'ai-runtime', 'sample.bin')), 'nothing deleted');
+});

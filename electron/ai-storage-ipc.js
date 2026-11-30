@@ -40,12 +40,16 @@ function createAiStorageIpc({
   getContext, dialog, shell, getWindow, relaunch, requestVerification,
   maintenance = defaultMaintenance, storageImpl = storage, randomBytes = crypto.randomBytes,
   debugLog = () => {}, now = Date.now,
+  // Options for a deletion run right away (tests pass a stand-in permission check).
+  maintenanceOptions = {},
 }) {
   let busy = false;
   let restartNeeded = null; // 'recheck-ok' | 'switched'
   let lastRecheck = null;
   let choice = null; // { id, parent } picked in the native dialog, used once
   let sizes = null;
+  // A deletion running in the background: { action, percent, step }.
+  let working = null;
   const leftoverSizes = new Map();
   const otherCache = new Map();
 
@@ -91,7 +95,7 @@ function createAiStorageIpc({
       configured: ctx.active.configured || saved?.directory || null,
       isDefault: ctx.active.directory === ctx.dataDir,
       defaultDirectory: ctx.dataDir,
-      restartNeeded, recheck: lastRecheck, sizes, backupBytes, other,
+      restartNeeded, recheck: lastRecheck, sizes, backupBytes, other, working,
     };
   }
 
@@ -148,7 +152,7 @@ function createAiStorageIpc({
     const locale = PANEL_LOCALES.has(opts.locale) ? opts.locale : ctx.locale;
     const unusable = ctx.active.mode === 'unsafe-configured';
     if (action === 'status') return status(ctx);
-    if (busy) return failure('BUSY');
+    if (busy || working) return failure('BUSY');
     if (unusable && !RECOVERY_ACTIONS.has(action)) return failure('INVALID');
     busy = true;
     try {
@@ -189,6 +193,31 @@ function createAiStorageIpc({
         if (!picked) return { ok: false, cancelled: true };
         choice = { id: randomBytes(16).toString('hex'), parent: picked };
         return { ok: true, choice: choice.id, parent: picked };
+      } else if (action === 'choose-first') {
+        // Before the first AI download: only the location setting changes and
+        // nothing is moved, so it is accepted only while no component exists
+        // yet (nothing would be left behind). Takes effect after a restart.
+        let present = null;
+        try { present = await maintenance.measure(ctx.active.directory); } catch (_) { return failure('IO'); }
+        if (Object.values(present || {}).some(bytes => bytes > 0)) return failure('HAS_COMPONENTS');
+        const picked = await pickFolder(locale);
+        if (!picked) return { ok: false, cancelled: true };
+        const result = await storageImpl.chooseLocation(ctx.dataDir, picked, { installRoot: ctx.installRoot });
+        if (!result.ok) return failure(result.code);
+        restartNeeded = 'switched';
+      } else if (action === 'delete-other') {
+        // Keep the copy in use, delete the other one now, without a restart
+        // (nothing has the other copy's files open). Same verification as a
+        // queued discard; the deletion then runs in the background and the
+        // card polls `working` for its progress.
+        const keep = await verifiedKeep(ctx);
+        if (!keep.ok) return keep;
+        working = { action: 'discard', percent: 0, step: null };
+        const job = maintenance.deleteOtherNow(ctx.dataDir, ctx.active.directory, ctx.installRoot, keep.keep, {
+          ...maintenanceOptions,
+          onProgress: (p) => { working = { action: 'discard', percent: Number(p?.percent) || 0, step: p?.step || null }; },
+        });
+        job.catch(() => { /* recorded as the result */ }).finally(() => { working = null; leftoverSizes.clear(); otherCache.clear(); });
       } else if (QUEUE_ACTIONS.has(action)) {
         const operation = { action };
         if (action === 'move') {
