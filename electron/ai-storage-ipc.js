@@ -205,6 +205,8 @@ function createAiStorageIpc({
         const result = await storageImpl.chooseLocation(ctx.dataDir, picked, { installRoot: ctx.installRoot });
         if (!result.ok) return failure(result.code);
         restartNeeded = 'switched';
+        // The download dialog shows where the next start will download to.
+        return { ...(await status(ctx)), chosen: result.directory || picked };
       } else if (action === 'delete-other') {
         // Keep the copy in use, delete the other one now, without a restart
         // (nothing has the other copy's files open). Same verification as a

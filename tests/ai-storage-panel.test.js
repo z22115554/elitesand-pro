@@ -142,15 +142,15 @@ test('first download: change the location, then "restart and download" continues
   const client = read('public/js/ai-storage-client.js');
   const first = client.slice(client.indexOf('function attachFirstLocation('), client.indexOf('window.AiStorageFirstLocation'));
   assert.ok(first.indexOf("localStorage.setItem(DOWNLOAD_AFTER_RESTART") > 0 && first.indexOf("localStorage.setItem(DOWNLOAD_AFTER_RESTART") < first.indexOf("ipc('restart'"), 'note written before the restart');
-  assert.ok(first.includes("ipc('choose-first'") && first.includes('onChanged?.({ restartAndDownload })'), 'the dialog hears about the change');
+  assert.ok(first.includes("ipc('choose-first'") && first.includes('onChanged?.({ restartAndDownload, directory: result.chosen || null })'), 'the dialog hears about the change');
   const sep = read('public/js/ai-separation-client.js');
   const resume = sep.slice(sep.indexOf('function resumeDownloadAfterRestart()'), sep.indexOf('window.AiSeparation = Object.freeze'));
   assert.ok(resume.indexOf('localStorage.removeItem(KEY)') > 0 && resume.indexOf('localStorage.removeItem(KEY)') < resume.indexOf('ensureReady()'), 'note removed before anything starts (never downloads twice)');
   assert.ok(resume.includes('10 * 60 * 1000') && resume.includes("window.ElitesandShell?.aiStorage"), 'expires, desktop only');
   // The main button bottom-right becomes the next step; nothing else competes with it.
-  const changed = sep.slice(sep.indexOf('onChanged: ({ restartAndDownload }) => {'), sep.indexOf('} });', sep.indexOf('onChanged: ({ restartAndDownload }) => {')));
+  const changed = sep.slice(sep.indexOf('onChanged: ({ restartAndDownload, directory }) => {'), sep.indexOf('} });', sep.indexOf('onChanged: ({ restartAndDownload, directory }) => {')));
   assert.ok(changed.includes("confirm.textContent = t('aiStorage.firstLocation.restartAndDownload')") && changed.includes('confirm.onclick = () => { confirm.disabled = true; restartAndDownload(); }'), 'main button becomes restart-and-download');
   assert.ok(first.includes("button(t('aiStorage.change')") && !first.includes("t('aiStorage.firstLocation.restartAndDownload')"), 'the small button stays Change location');
-  assert.ok(first.includes('if (state.changed) { try { onChanged?.({ restartAndDownload }); }'), 'reopened before the restart: still restart-and-download');
+  assert.ok(first.includes('if (state.changed) { try { onChanged?.({ restartAndDownload, directory: state.directory }); }'), 'reopened before the restart: still restart-and-download');
   assert.ok(sep.includes('} else if (autoStartNext) {') && sep.includes('autoStartNext = false;\n        start();'.replace(/\n/g, '\n')) || sep.includes('autoStartNext = false;\r\n        start();'), 'starts by itself after the restart');
 });
