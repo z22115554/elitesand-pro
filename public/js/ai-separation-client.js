@@ -269,7 +269,16 @@
           + (info.mode === 'unsafe-configured' ? ' — ' + t('aiStorage.unavailable') : '')
         : t('aiStorage.localOnly');
       // 第一次下載前可以改位置（只在 Windows 桌面版、一個元件都還沒有時）。
-      if (storage && info?.directory && !initialStatus?.active) window.AiStorageFirstLocation?.attach(storage);
+      // 改好位置後鎖住「下載並啟用」：位置要重新啟動才生效，現在按會下載到舊位置。
+      if (storage && info?.directory && !initialStatus?.active) window.AiStorageFirstLocation?.attach(storage, { onChanged: ({ restartAndDownload, directory }) => {
+        // 「會下載到」改顯示新位置，免得跟下面「已經改好」那行互相矛盾。
+        if (directory) storage.textContent = t('aiStorage.firstLocation.downloadTo', { path: directory });
+        // 右下角的主按鈕直接變成「重新啟動並下載」（新位置要重開才生效，原本的下載會下到舊位置）。
+        confirm.hidden = false;
+        confirm.disabled = false;
+        confirm.textContent = t('aiStorage.firstLocation.restartAndDownload');
+        confirm.onclick = () => { confirm.disabled = true; restartAndDownload(); };
+      } });
       return info;
     };
     refreshStorage();
@@ -501,6 +510,10 @@
         setDownloading();
         polling = setInterval(poll, 500);
         poll();
+      } else if (autoStartNext) {
+        // 剛才選了新位置並按「重新啟動並下載」：重開後直接開始，不用再按一次。
+        autoStartNext = false;
+        start();
       } else {
         confirm.focus();
       }
@@ -554,6 +567,19 @@
 
   // 初次載入即把 server 仍在跑的工作灌進同一份快取；畫面晚開或重繪時可立即回放。
   getBundleStatus().catch(() => {});
+
+  // 「重新啟動並下載」（AI 元件存放位置卡片寫的一次性便條）：面板開起來先把便條刪掉，
+  // 再打開首次下載視窗並直接開始下載。超過 10 分鐘的便條視為過期，不會突然自己下載。
+  let autoStartNext = false;
+  (function resumeDownloadAfterRestart() {
+    const KEY = 'vk-ai-download-after-restart';
+    let note = null;
+    try { note = JSON.parse(localStorage.getItem(KEY) || 'null'); localStorage.removeItem(KEY); } catch (_) { note = null; }
+    if (!note || note.component !== 'separation' || !(Date.now() - Number(note.at) < 10 * 60 * 1000)) return;
+    if (typeof window.ElitesandShell?.aiStorage !== 'function') return;
+    autoStartNext = true;
+    setTimeout(() => { ensureReady().catch(() => {}).finally(() => { autoStartNext = false; }); }, 1500);
+  })();
 
   window.AiSeparation = Object.freeze({
     ensureReady,

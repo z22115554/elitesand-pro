@@ -296,27 +296,40 @@
   // 第一次下載 AI 元件前改位置（AI 伴奏製作／精準對時的首次下載視窗都會掛這顆鈕）。
   // 只改設定、不搬檔案，所以後端只在一個元件都還沒有時接受；伺服器啟動時才決定下載位置，
   // 改完要重新啟動才生效。已經有元件的人請用設定頁的「變更位置」整份搬過去。
-  function attachFirstLocation(anchor) {
-    if (!anchor || anchor.dataset.aiFirstLocation) return;
-    anchor.dataset.aiFirstLocation = '1';
+  // 改好位置後「重新啟動並下載」：重開前留一張一次性的便條，面板開起來看到就接著下載。
+  const DOWNLOAD_AFTER_RESTART = 'vk-ai-download-after-restart';
+  function attachFirstLocation(anchor, { onChanged } = {}) {
+    if (!anchor) return;
+    // 改好位置後要「重新啟動並下載」：重開前留便條，面板開起來看到就接著下載。
+    const restartAndDownload = async () => {
+      try { localStorage.setItem(DOWNLOAD_AFTER_RESTART, JSON.stringify({ component: 'separation', at: Date.now() })); } catch (_) { /* 沒有便條就是重開後自己再按一次下載 */ }
+      await ipc('restart', { locale: locale() }).catch(() => null);
+    };
+    const state = anchor._aiFirstLocation;
+    if (state) {
+      // 視窗關掉又打開（還沒重開）：主按鈕要繼續是「重新啟動並下載」，不能變回會下載到舊位置的鈕。
+      if (state.changed) { try { onChanged?.({ restartAndDownload, directory: state.directory }); } catch (_) { /* 視窗自己的事 */ } }
+      return;
+    }
+    anchor._aiFirstLocation = { changed: false };
     const row = document.createElement('div');
     row.className = 'ai-storage-first-location';
     const note = document.createElement('span');
     note.className = 'sub';
-    let restartReady = false;
+    // 這顆永遠是「變更位置」（選錯可以再選）；真正的下一步由視窗右下角的主按鈕接手。
     const action = button(t('aiStorage.change'), { tone: 'btn-ghost', onClick: async () => {
-      if (restartReady) { await ipc('restart', { locale: locale() }).catch(() => null); return; }
+      const before = note.textContent;
       action.disabled = true;
       note.textContent = t('aiStorage.working');
       let result = null;
       try { result = await ipc('choose-first', { locale: locale() }); } catch (_) { result = null; }
       action.disabled = false;
       if (result?.ok) {
-        restartReady = true;
-        note.textContent = t('aiStorage.restartNeeded.switched');
-        action.textContent = t('aiStorage.restart');
-        action.classList.replace('btn-ghost', 'btn-primary');
-      } else note.textContent = result?.cancelled ? '' : errorText(result?.error || 'IO');
+        anchor._aiFirstLocation.changed = true;
+        anchor._aiFirstLocation.directory = result.chosen || null;
+        note.textContent = t('aiStorage.firstLocation.changed');
+        try { onChanged?.({ restartAndDownload, directory: result.chosen || null }); } catch (_) { /* 視窗自己的事 */ }
+      } else note.textContent = result?.cancelled ? before : errorText(result?.error || 'IO');
     } });
     action.disabled = false;
     row.append(action, note);
