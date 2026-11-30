@@ -252,7 +252,12 @@
       seek(time);
     }
 
-    function setKey(key) { state.key = Number.isFinite(key) ? key : 0; renderDirty = true; }
+    function setKey(key) {
+      const next = Number.isFinite(key) ? key : 0;
+      if (next === state.key) return;
+      state.key = next; renderDirty = true;
+      syncFrame();   // 暫停中調 Key 也要馬上讓 OBS 的方塊跟著移（syncFrame 只在面板端、有歌時才送）
+    }
 
     // 新音訊來源、校準或播放邊界不能接上上一段的積分／平滑歷史。
     function resetInput() {
@@ -632,7 +637,8 @@
         sync.dirty.delete(i);
       }
       const clock = options.clock ? options.clock() : null;
-      options.onSync({ type: 'frame', clock: { playing: state.playing, t: now, tempo: clock && clock.tempo || 1 }, trail: pts, notes,
+      // key 跟著時鐘送：OBS 端要照目前的 Key 畫方塊（暫停中調 Key 也會跟著送）
+      options.onSync({ type: 'frame', clock: { playing: state.playing, t: now, tempo: clock && clock.tempo || 1, key: state.key }, trail: pts, notes,
         user: state.user, score: { target: state.scoreTarget, unscorable: state.unscorable, result: state.result }, events: sync.events.splice(0) });
       trimTrail(now);
       emit('score');
@@ -674,7 +680,10 @@
         return;
       }
       if (m.type !== 'frame') return;
-      if (m.clock) { state.clock = { ...m.clock, at: Date.now() }; followClock.sync(m.clock, performance.now() / 1000); }
+      if (m.clock) {
+        state.clock = { ...m.clock, at: Date.now() }; followClock.sync(m.clock, performance.now() / 1000);
+        if (Number.isFinite(m.clock.key)) state.key = m.clock.key;   // 面板調 Key，OBS 的方塊一起移
+      }
       if (m.trail) state.trail.push(...m.trail);
       for (const [i, fills, hit, seen, voiced] of m.notes || []) {
         const n = state.guide.notes[i]; if (n) Object.assign(n, { fills, hit, seen, voiced });
@@ -891,16 +900,22 @@
       tweenScore();
       // 音域整首固定：上下不跟著段落跑，眼睛才記得住「這個高度＝這個音」
       if (!state.view) state.view = songRange(guide);
-      const VH = state.view.hi, left = obs ? 6 : 44, padT = 14, padB = 14, rowH = (H - padT - padB) / (state.view.hi - state.view.lo + 1);
+      // 畫面依「目前的 Key」畫：調 Key 時音符方塊、自己的音高線、上一次的虛線一起上下移，主播才看得出 Key 變了。
+      // 音符與唱聲在資料裡仍是原調（計分不動），只在畫的時候加上 Key。
+      // 音域以原調為準；移動後超出原本預留的上下 3 個半音（保留 1 格）才往外擴，小幅調 Key 時比例不變、看得出在移動。
+      const keyShift = Number.isFinite(state.key) ? state.key : 0;
+      const view = { lo: Math.min(state.view.lo, state.view.lo + keyShift + 2), hi: Math.max(state.view.hi, state.view.hi + keyShift - 2) };
+      const VH = view.hi, left = obs ? 6 : 44, padT = 14, padB = 14, rowH = (H - padT - padB) / (view.hi - view.lo + 1);
       const px = (W - left) / RULE.window, x0 = left + (W - left) * RULE.playhead;
       state.x0 = x0;
-      const X = (s) => x0 + (s - time) * px, Y = (m) => padT + (VH - m) * rowH;
+      // Yd：畫面上的音高（已含 Key）；Y：原調的音高（音符、唱聲、上一次）換到畫面上
+      const X = (s) => x0 + (s - time) * px, Yd = (m) => padT + (VH - m) * rowH, Y = (m) => Yd(m + keyShift);
       const accent = C().fill;
 
-      // 半音列：C 列加深；音名跟著目前的 Key（畫面在原調空間，只有標籤加回 Key）
+      // 半音列：C 列加深；列在畫面音高空間，音名就是實際要唱的音
       g2.font = `10px ${mono}`; g2.textBaseline = 'middle';
-      for (let m = Math.floor(state.view.lo) - 1; m <= Math.ceil(state.view.hi) + 1; m++) {
-        const y = Y(m), pc = ((m % 12) + 12) % 12, shown = m + Math.round(state.key);
+      for (let m = Math.floor(view.lo) - 1; m <= Math.ceil(view.hi) + 1; m++) {
+        const y = Yd(m), pc = ((m % 12) + 12) % 12, shown = m;
         if ([0, 1, 3, 6, 8, 10].includes(pc)) {
           g2.fillStyle = pc === 0 ? `rgba(237,235,228,${obs ? 0.05 : 0.045})` : `rgba(237,235,228,${obs ? 0.02 : 0.018})`;
           g2.fillRect(left, y, W - left, rowH);
@@ -947,7 +962,7 @@
       for (let i = firstAtOrAfter(guide.notes, 'prefixEnd', time - RULE.window * RULE.playhead - 0.2); i < guide.notes.length; i++) {
         const n = guide.notes[i];
         if (n.end < time - RULE.window * RULE.playhead - 0.2) continue; if (n.start > time + RULE.window) break;
-        const x = X(n.start), w = Math.max(3, X(n.end) - x - 2), y = Y(Math.max(state.view.lo, Math.min(state.view.hi, n.midi))) + (rowH - blockH) / 2;   // 極端音貼邊畫，不消失
+        const x = X(n.start), w = Math.max(3, X(n.end) - x - 2), y = Yd(Math.max(view.lo, Math.min(view.hi, n.midi + keyShift))) + (rowH - blockH) / 2;   // 極端音貼邊畫，不消失
         const passed = n.end < time, current = n.start <= time && time <= n.end;
         if (obs) {
           g2.fillStyle = rgba(C().note, current ? 0.9 : passed ? 0.4 : 0.7);

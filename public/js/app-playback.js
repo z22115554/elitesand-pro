@@ -390,6 +390,38 @@
     else if (!available(dualStreamDeviceId)) reportOutputFault({ code: 'removed', role: 'program' });
   });
 
+  /**
+   * 觀眾／串流路的輸出：用第二個 AudioContext 播 MediaStream，介面跟 <audio> 一樣
+   * （setSinkId／play／pause／paused），上面的裝置切換流程不用改。
+   *
+   * 不用 <audio srcObject=MediaStream>：Chromium 會把 MediaStream 的播放當成即時通話音訊，
+   * Windows 視為「通訊活動」，預設把電腦其他聲音降低 80%。使用者實測：開雙路音訊時，
+   * 開聲嶼會短暫變小、播歌時變小；把 Windows 通訊設定改成「不執行任何動作」就沒事。
+   * AudioContext 的輸出是一般媒體播放，不會觸發。
+   */
+  function createDualStreamOutput(stream) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx({ latencyHint: 'interactive' });
+    ctx.createMediaStreamSource(stream).connect(ctx.destination);
+    let paused = true;
+    ctx.suspend().catch(() => { /* 還沒開始就是暫停狀態 */ });
+    return {
+      get paused() { return paused; },
+      get sinkId() { return typeof ctx.sinkId === 'string' ? ctx.sinkId : ''; },
+      setSinkId: typeof ctx.setSinkId === 'function' ? (id) => ctx.setSinkId(id) : undefined,
+      // 跟 <audio>.play() 一樣：起不來就丟錯，不要無限等（瀏覽器版在使用者還沒點過畫面前，
+      // resume() 可能一直不結束，會卡住整條裝置切換佇列）。下一次播歌會再試。
+      play: async () => {
+        await Promise.race([ctx.resume(), new Promise((resolve) => setTimeout(resolve, 1500))]);
+        if (ctx.state !== 'running') throw new Error('dual stream output not running');
+        paused = false;
+      },
+      pause: () => { paused = true; ctx.suspend().catch(() => { /* 靜默 */ }); },
+      // 桌面版的輸出故障偵測要聽 error（AudioContext 在輸出裝置失效時會發 error）
+      addEventListener: (type, fn) => ctx.addEventListener?.(type, fn),
+    };
+  }
+
   function ensureDualAudioRouting() {
     if (dualStreamDelay) return;
     stInitChain(); // 確保 stCtx 存在（idempotent，可安全重複呼叫）
@@ -403,8 +435,7 @@
     dualStreamDelay.connect(dualStreamGain);
     dualStreamMediaDest = stCtx.createMediaStreamDestination();
     dualStreamGain.connect(dualStreamMediaDest);
-    dualStreamAudioEl = new Audio();
-    dualStreamAudioEl.srcObject = dualStreamMediaDest.stream;
+    dualStreamAudioEl = createDualStreamOutput(dualStreamMediaDest.stream);
     if (desktopRouting) {
       dualStreamAudioEl.addEventListener('error', () => {
         if (dualSinkAppliedKey && isPlaying) reportOutputFault({ code: 'connect', role: 'program' });

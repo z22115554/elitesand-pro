@@ -80,7 +80,9 @@ function sanitizeSong(input) {
 
 function sanitizeClock(input) {
   if (!input || typeof input !== 'object') return null;
-  return { playing: input.playing === true, t: round(finite(input.t, 0, 20 * 60)), at: Date.now(), tempo: round(finite(input.tempo, 0.5, 1.5, 1)) };
+  // key：目前的升降 Key（半音），OBS 端照它把音符方塊上下移；計分不看這個值
+  return { playing: input.playing === true, t: round(finite(input.t, 0, 20 * 60)), at: Date.now(), tempo: round(finite(input.tempo, 0.5, 1.5, 1)),
+    key: round(finite(input.key, -24, 24, 0), 2) };
 }
 
 function sanitizeScore(input) {
