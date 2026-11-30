@@ -479,3 +479,29 @@ test('keep the copy in use with the practice pitch add-on: the queued keep list 
   assert.equal(fs.existsSync(path.join(f.data, 'ai-runtime')), false, 'the other copy was deleted');
   assert.ok(fs.existsSync(path.join(moved.directory, 'ai-runtime', 'python', 'Lib', 'site-packages', 'torchcrepe', 'tiny.pth')));
 });
+
+test('switch back right after a move: quick (nothing re-read) while both copies are unchanged; full when one changed', async t => {
+  const f = await fixture(t);
+  await manyFiles(f, 60);
+  const moved = await m.apply(f.data, f.data, f.install, { action: 'move', source: f.data, parent: f.parent }, f.options);
+  const digestAtMove = config(f.data).backupDigest;
+  // Switch back: quick, roles swapped, same content digest.
+  const back = await m.apply(f.data, moved.directory, f.install, { action: 'restore', source: moved.directory, backup: f.data }, f.options);
+  assert.equal(back.quick, true);
+  assert.equal(config(f.data).directory, f.data);
+  assert.equal(config(f.data).backup, moved.directory);
+  assert.equal(config(f.data).backupDigest, digestAtMove, 'identical content, same digest');
+  const hashed = require('node:crypto').createHash('sha256').update(JSON.stringify(await m.manifest(moved.directory))).digest('hex');
+  assert.equal(config(f.data).backupDigest, hashed, 'the digest really describes the other copy');
+  // And forth again: still quick.
+  const forth = await m.apply(f.data, f.data, f.install, { action: 'restore', source: f.data, backup: moved.directory }, f.options);
+  assert.equal(forth.quick, true);
+  assert.equal(config(f.data).directory, moved.directory);
+  // A file of the other copy touched since: the full check runs instead.
+  const file = path.join(f.data, 'ai-runtime', 'sample.bin');
+  const later = new Date(Date.now() + 60 * 1000);
+  fs.utimesSync(file, later, later);
+  const full = await m.apply(f.data, moved.directory, f.install, { action: 'restore', source: moved.directory, backup: f.data }, f.options);
+  assert.equal(full.quick, undefined, 'full verification');
+  assert.equal(config(f.data).directory, f.data);
+});

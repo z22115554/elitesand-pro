@@ -77,26 +77,35 @@ async function hash(file, onBytes) {
 // arbitrary children of a chosen parent are ever copied or deleted.
 // times: true records mtimeMs (rounded, as section-runtime does); 'ns' records
 // the exact mtimeNs, used to notice a same-size rewrite within one millisecond.
+// Without hashes, the folders of a level are listed side by side (same checks,
+// same order): about 7 s instead of 23 s for a real install of ~80k files.
+// With hashes, files stay one at a time.
 async function manifest(root, names = COMPONENTS, { hashes = true, times = false, onBytes, checkStop } = {}) {
   await assertDirectory(root);
-  const entries = [];
   const exact = times === 'ns';
   async function visit(relative, optional = false) {
     const absolute = path.join(root, relative);
     checkStop?.();
     let stat;
     try { stat = await fsp.lstat(absolute, exact ? { bigint: true } : undefined); }
-    catch (e) { if (optional && e.code === 'ENOENT') return; throw e; }
+    catch (e) { if (optional && e.code === 'ENOENT') return []; throw e; }
     if (stat.isSymbolicLink() || !same(await fsp.realpath(absolute), absolute)) throw fail('LINKED', root);
     if (stat.isDirectory()) {
-      entries.push({ relative, type: 'directory' });
-      for (const name of (await fsp.readdir(absolute)).sort()) await visit(path.join(relative, name));
-    } else if (stat.isFile()) {
+      const children = (await fsp.readdir(absolute)).sort().map(name => path.join(relative, name));
+      const parts = [];
+      if (hashes) { for (const child of children) parts.push(await visit(child)); }
+      else parts.push(...await Promise.all(children.map(child => visit(child))));
+      return [{ relative, type: 'directory' }, ...parts.flat()];
+    }
+    if (stat.isFile()) {
       const time = exact ? { mtimeNs: String(stat.mtimeNs) } : times ? { mtimeMs: Math.round(stat.mtimeMs) } : {};
-      entries.push({ relative, type: 'file', size: Number(stat.size), ...time, ...(hashes ? { sha256: await hash(absolute, onBytes) } : {}) });
-    } else throw fail('LINKED', root);
+      return [{ relative, type: 'file', size: Number(stat.size), ...time, ...(hashes ? { sha256: await hash(absolute, onBytes) } : {}) }];
+    }
+    throw fail('LINKED', root);
   }
-  for (const name of names) await visit(name, true);
+  // concat, not push(...list): a component can hold tens of thousands of entries.
+  let entries = [];
+  for (const name of names) entries = entries.concat(await visit(name, true));
   return entries;
 }
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -590,7 +599,10 @@ async function apply(dataDir, active, installRoot, operation, { secure = checkPr
       // The new copy was just verified file by file. Its quick fingerprint
       // (what fingerprint() would compute now) lets "delete the old copy"
       // skip a second full verification while nothing in it has changed.
-      try { saveSnapshots(dataDir, [[destination, { ...makeSnapshot(destination, before), fingerprint: copiedFingerprint(scanned) }], [active, before.length ? makeSnapshot(active, before) : null]]); }
+      // Both copies are now known to be identical, file by file; their quick
+      // fingerprints are the same (copyFile keeps sizes and times).
+      const quick = copiedFingerprint(scanned);
+      try { saveSnapshots(dataDir, [[destination, { ...makeSnapshot(destination, before), fingerprint: quick }], [active, before.length ? { ...makeSnapshot(active, before), fingerprint: quick } : null]]); }
       catch (_) { /* snapshots only make later checks stronger */ }
       report.finish();
       return { action: 'move', directory: destination, bytes: bytes(before) };
@@ -615,6 +627,22 @@ async function apply(dataDir, active, installRoot, operation, { secure = checkPr
       // that was force-quit halfway.
       const state = await completeness(dataDir, backup);
       if (state.state !== 'ok') throw fail('OTHER_INCOMPLETE', backup, state.items || null);
+      // Quick path: both copies were verified identical, file by file, when
+      // they were made, and neither has changed a size or modification time
+      // since. Then nothing needs to be read again: the copy in use becomes the
+      // other copy with the same content digest as before.
+      const quickBackup = snapshotOf(dataDir, backup)?.fingerprint;
+      const quickActive = snapshotOf(dataDir, active)?.fingerprint;
+      if (typeof quickBackup === 'string' && quickBackup === quickActive && typeof saved.backupDigest === 'string') {
+        report.start('check-old');
+        const [nowBackup, nowActive] = await Promise.all([fingerprint(backup), fingerprint(active)]);
+        checkStop();
+        if (nowBackup.digest === quickBackup && nowActive.digest === quickActive) {
+          saveConfig(dataDir, { directory: backup, backup: active, backupDigest: saved.backupDigest });
+          report.finish();
+          return { action: 'restore', directory: backup, quick: true };
+        }
+      }
       report.start('check-old');
       const backupManifest = await manifest(backup, COMPONENTS, { onBytes: report.bytes, checkStop }); // reject redirected or unreadable trees before switching
       report.start('check-current');
