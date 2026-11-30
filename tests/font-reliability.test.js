@@ -116,3 +116,89 @@ test('bad or blocked storage is non-fatal, failed refresh keeps saved fonts and 
   const blocked = picker({ getItem() { throw Error(); }, setItem() { throw Error(); } }, async () => response(data));
   assert.equal((await blocked.get()).fonts[0], 'Font A');
 });
+
+
+// Minimal Unicode SFNT name-table fixture: no third-party font binaries or licensing assumptions.
+function nameTableFixture(records) {
+  const encoded = records.map(record => Buffer.from(record[2], 'utf16le').swap16());
+  const names = Buffer.alloc(6 + 12 * records.length + encoded.reduce((sum, value) => sum + value.length, 0));
+  names.writeUInt16BE(records.length, 2);
+  const stringStart = 6 + 12 * records.length;
+  names.writeUInt16BE(stringStart, 4);
+  let offset = 0;
+  records.forEach(([language, nameId], i) => {
+    const r = 6 + i * 12;
+    names.writeUInt16BE(3, r);
+    names.writeUInt16BE(1, r + 2);
+    names.writeUInt16BE(language, r + 4);
+    names.writeUInt16BE(nameId, r + 6);
+    names.writeUInt16BE(encoded[i].length, r + 8);
+    names.writeUInt16BE(offset, r + 10);
+    encoded[i].copy(names, stringStart + offset);
+    offset += encoded[i].length;
+  });
+  const header = Buffer.alloc(28);
+  header.writeUInt32BE(0x00010000, 0);
+  header.writeUInt16BE(1, 4);
+  header.write('name', 12);
+  header.writeUInt32BE(header.length, 20);
+  header.writeUInt32BE(names.length, 24);
+  return Buffer.concat([header, names]);
+}
+
+test('scanner retains Korean, Japanese, other Unicode locales and legacy names', async () => {
+  const os = require('node:os');
+  const source = fs.readFileSync(path.join(__dirname, '../server/services/font-scanner.js'), 'utf8');
+  const context = { require, Buffer, module: { exports: {} } };
+  vm.runInNewContext(source + '\nmodule.exports.parseFontFile = parseFontFile;', context);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ep-font-test-'));
+  try {
+    const file = path.join(dir, 'fixture.ttf');
+    fs.writeFileSync(file, nameTableFixture([
+      [0x0404, 1, '測試舊字體'], [0x0404, 16, '測試字體'],
+      [0x0409, 1, 'Test Legacy'], [0x0409, 16, 'Test Font'],
+      [0x0412, 1, '한글 옛글꼴'], [0x0412, 16, '한글 글꼴'],
+      [0x0411, 16, '日本語フォント'], [0x0419, 16, 'Русский шрифт'],
+    ]));
+    const [face] = await context.module.exports.parseFontFile(file);
+    for (const name of ['測試字體', 'Test Font', '한글 글꼴', '日本語フォント', 'Русский шрифт']) {
+      assert.ok(face.displayNames.includes(name), name);
+    }
+    for (const name of ['測試舊字體', 'Test Legacy', '한글 옛글꼴']) assert.ok(face.aliasGroup.includes(name), name);
+    fs.writeFileSync(file, nameTableFixture([[0x0412, 1, '한국어 전용']]));
+    const [korean] = await context.module.exports.parseFontFile(file);
+    assert.deepEqual(Array.from(korean.displayNames), ['한국어 전용']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('font search matches localized aliases and canonically equivalent Hangul', () => {
+  const context = { window: {} };
+  const source = read('font-picker.js').replace(
+    'window.ElitesandFontPicker = { get, refresh, attach,',
+    'window.ElitesandFontPicker = { matchesFontName, normalizeName, get, refresh, attach,'
+  );
+  vm.runInNewContext(source, context);
+  const { matchesFontName, normalizeName } = context.window.ElitesandFontPicker;
+  const aliases = { 'Test Font': ['한글 글꼴', '日本語フォント'] };
+  assert.equal(matchesFontName('Test Font', normalizeName('한글'.normalize('NFD')), aliases), true);
+  assert.equal(matchesFontName('Test Font', normalizeName('日本語'), aliases), true);
+  assert.equal(matchesFontName('Test Font', normalizeName('FONT'), aliases), true);
+  assert.equal(matchesFontName('Test Font', normalizeName('missing'), aliases), false);
+});
+
+test('font probe recognizes Hangul-only and explicitly selected Noto faces', async () => {
+  const canvas = { width: 0, height: 0 };
+  const ctx = {
+    canvas,
+    measureText(sample) { return { width: /한글/.test(sample) && /Korean Face|Noto Sans KR/.test(this.font) ? 110 : 100 }; },
+    clearRect() {}, fillText() {},
+    getImageData() { return { data: new Uint8Array(4) }; },
+  };
+  canvas.getContext = () => ctx;
+  const context = { window: {}, document: { createElement: () => canvas }, requestAnimationFrame: fn => fn() };
+  vm.runInNewContext(read('font-probe.js'), context);
+  const api = context.window.ElitesandFontProbe;
+  assert.equal((await api.check(['Korean Face'])).resolved, true);
+  assert.equal((await api.check(['Noto Sans KR'])).resolved, true);
+  assert.equal((await api.check(['Missing Face', 'Noto Sans KR'])).resolved, false);
+});

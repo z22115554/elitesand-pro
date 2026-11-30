@@ -69,7 +69,7 @@ async function readAt(fd, offset, length) {
 // 錯 face 的結果，比乾脆失敗更糟。集合字型改由客戶端用系統字型「名稱堆疊」（在地名
 // ＋英文別名，見 aliasGroup）直接叫出——OBS 瀏覽器來源與面板同機時 CEF 認得系統名。
 
-// name table 語言優先序（Windows platform 3）：繁中 > 簡中 > 英文
+// 舊版顯示名稱的優先序（保留已儲存名稱）；其他語系也完整收集，絕不以此過濾。
 const LANG_PRIORITY = { 0x0404: 0, 0x0c04: 1, 0x0804: 2, 0x0409: 3 };
 
 /**
@@ -117,6 +117,8 @@ async function parseSfntNames(fd, base) {
     // 每個 nameID(1=相容家族, 16=印刷家族) 依語言優先序分開收集，兩者都要保留。
     const byLangName1 = new Map(); // langPriority -> name (nameID 1)
     const byLangName16 = new Map(); // langPriority -> name (nameID 16)
+    const localized = new Map(); // platform/language -> { compatible, typographic }
+    const unicodeAliases = new Set();
     for (let i = 0; i < count; i++) {
       const r = 6 + i * 12;
       if (r + 12 > nt.length) break;
@@ -140,6 +142,16 @@ async function parseSfntNames(fd, base) {
       const prio = (platformID === 3 && LANG_PRIORITY[languageID] != null) ? LANG_PRIORITY[languageID] : 9;
       const target = nameID === 16 ? byLangName16 : byLangName1;
       if (!target.has(prio)) target.set(prio, name);
+      // Each Unicode language must retain its own names; priority 9 is not a language.
+      // Keep nameID 1 and 16 as aliases even when they differ in the same language.
+      if (platformID === 0 || platformID === 3) {
+        unicodeAliases.add(name);
+        const key = platformID + ':' + languageID;
+        let entry = localized.get(key);
+        if (!entry) { entry = {}; localized.set(key, entry); }
+        const field = nameID === 16 ? 'typographic' : 'compatible';
+        if (!entry[field]) entry[field] = name;
+      }
     }
     if (!byLangName1.size && !byLangName16.size) return null;
     const prios = [...new Set([...byLangName1.keys(), ...byLangName16.keys()])].sort((a, b) => a - b);
@@ -149,9 +161,11 @@ async function parseSfntNames(fd, base) {
     // 顯示名稱維持原本偏好（印刷家族優先，較接近使用者對「這款字」的認知）。
     const primary = localized16 || localized1;
     const enName = byLangName16.get(3) || byLangName1.get(3);
-    const aliasGroup = [...new Set([localized16, localized1, enName].filter(Boolean))];
-    const displayNames = [primary];
-    if (enName && enName !== primary) displayNames.push(enName);
+    const aliasGroup = [...new Set([localized16, localized1, enName, ...unicodeAliases].filter(Boolean))];
+    // Keep old selectable names and add the preferred name of every Unicode locale.
+    const displayNames = [...new Set([primary, enName,
+      ...Array.from(localized.values(), entry => entry.typographic || entry.compatible),
+    ].filter(Boolean))];
     // OS/2.usWeightClass 是 OpenType 的標準字重欄位；讀不到時保守當作 normal。
     let weight = 400;
     if (os2Off >= 0 && os2Len >= 6) {

@@ -19,8 +19,8 @@
   'use strict';
 
   const GENERICS = ['serif', 'sans-serif', 'monospace'];
-  // 高頻漢字：幾乎每個 CJK 字型都有，避免生僻字缺 glyph 造成額外 fallback 干擾探針。
-  const PROBE_TEXT = '永東國語愛萬水心';
+  // Separate scripts: mixed text can conceal the failure of a script-specific face.
+  const PROBE_TEXTS = ['永東國語愛萬水心', '한글사랑노래', 'あいうえおカタカナ', 'Hamburgefontsiv'];
   const PROBE_PX = 96;
   const DIFF_PX = 1.0;    // 寬度／bounding box：差 > 1px 視為不同
   const DIFF_INK = 0.02;  // canvas alpha ink count：相對差 > 2% 視為不同
@@ -35,10 +35,11 @@
     const list = Array.isArray(names) ? names : [names];
     return list
       .map((n) => String(n || '').trim().replace(/^['"]|['"]$/g, '').trim())
-      .filter((bare) => {
+      .filter((bare, index) => {
         if (!bare) return false;
         if (GENERIC_NAMES.has(bare.toLowerCase())) return false;
-        if (/^noto\s/i.test(bare)) return false;
+        // A selected Noto font is a real candidate; only ignore trailing Noto fallbacks.
+        if (index > 0 && /^noto\s/i.test(bare)) return false;
         return true;
       });
   }
@@ -47,10 +48,10 @@
     return /[,'"]/.test(name) ? name : `'${name}'`;
   }
 
-  function measure(ctx, family) {
+  function measure(ctx, family, sample) {
     const font = `${PROBE_PX}px ${family}`;
     ctx.font = font;
-    const m = ctx.measureText(PROBE_TEXT);
+    const m = ctx.measureText(sample);
     const width = m.width;
     const bbox = (m.actualBoundingBoxAscent || 0) + (m.actualBoundingBoxDescent || 0)
       + (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || 0);
@@ -60,7 +61,7 @@
     ctx.fillStyle = '#000';
     ctx.textBaseline = 'top';
     ctx.font = font;
-    ctx.fillText(PROBE_TEXT, 4, 4);
+    ctx.fillText(sample, 4, 4);
     const data = ctx.getImageData(0, 0, w, h).data;
     let ink = 0;
     for (let i = 3; i < data.length; i += 4) if (data[i] > 16) ink += 1;
@@ -99,11 +100,16 @@
     }
 
     const stack = cands.map(quote).join(', ');
-    const groups = GENERICS.map((g) => {
-      const base = measure(ctx, g);
-      const test = measure(ctx, `${stack}, ${g}`);
-      return { generic: g, differs: differs(base, test) };
-    });
+    const groups = [];
+    for (const sample of PROBE_TEXTS) {
+      for (const g of GENERICS) {
+        const base = measure(ctx, g, sample);
+        const test = measure(ctx, `${stack}, ${g}`, sample);
+        const changed = differs(base, test);
+        groups.push({ generic: g, sample, differs: changed });
+        if (changed) return { resolved: true, stack, groups };
+      }
+    }
     return { resolved: groups.some((x) => x.differs), stack, groups };
   }
 

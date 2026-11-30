@@ -56,6 +56,15 @@
     return refresh();
   }
 
+  function normalizeName(value) {
+    return value.normalize('NFC').toLocaleLowerCase();
+  }
+
+  function matchesFontName(name, query, aliases = catalog?.aliases) {
+    return normalizeName(name).includes(query)
+      || (aliases?.[name] || []).some(alias => normalizeName(alias).includes(query));
+  }
+
   function attach(select, placeholderKey, onRefresh, onOpen) {
     const ROW = 40, OVERSCAN = 3;
     let names = [], matches = [], active = 0, open = false, lastStart = -1;
@@ -118,8 +127,8 @@
       else search.removeAttribute('aria-activedescendant');
     }
     function filter() {
-      const query = search.value.trim().toLocaleLowerCase();
-      matches = query ? names.filter(name => name.toLocaleLowerCase().includes(query)) : ['', ...names];
+      const query = normalizeName(search.value.trim());
+      matches = query ? names.filter(name => matchesFontName(name, query)) : ['', ...names];
       active = Math.max(0, matches.indexOf(select.value));
       viewport.scrollTop = 0; lastStart = -1;
       status.textContent = matches.length ? t('count', { count: query ? matches.length : names.length }) : t('empty');
