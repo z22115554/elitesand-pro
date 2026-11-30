@@ -598,6 +598,8 @@ const { emitOverlayEvent } = require('./routes/handlers/overlay-show');
 let nekolive = null;
 const overlayShow = require('./services/overlay-show').createOverlayShow({
   emit: (event, payload, output) => emitOverlayEvent(io, event, payload, output),
+  // 匿名統計（EULA §7.9(b)，2.4.0 起）：真的有訂閱／揪團／斗內排進演出；試播不算
+  onRealShow: (kind) => usageTelemetry.recordFeature(kind === 'donation' ? 'donation_show' : 'alert_show'),
   onSettingsChange: (settings) => {
     io.emit('overlay-show:settings', settings);
     nekolive?.syncPolling();
@@ -854,6 +856,12 @@ server.listen(PORT, '0.0.0.0', () => {
   // 上一輪更新（若有）留在安裝目錄的結果標記檔，讀到就當場消費掉：可攜版／
   // 開發環境沒有 ELITESAND_INSTALL_ROOT 會直接跳過，不影響一般啟動。
   try { consumeUpdateResultMarker(); } catch (error) { log.warn(`更新結果標記讀取失敗：${error.message}`); }
+  // 匿名日彙總（EULA §7.9(i)(k)(l)）：上次是否正常關閉、電腦等級與安裝天數。排到下一輪事件
+  // 迴圈才做，不擋啟動；兩個函式本身都不會丟例外。
+  setImmediate(() => {
+    usageTelemetry.recordStartup(startupSession);
+    usageTelemetry.recordEnvironment();
+  });
   usageTelemetry.start().catch((error) => log.warn(`匿名使用統計啟動失敗：${error.message}`));
   macBetaDiagnostics.start().catch(() => { /* 診斷回報失敗不影響啟動 */ });
   log.info('╚══════════════════════════════════════════╝');

@@ -358,8 +358,9 @@ test('system-check 真的重新探測時會記依賴狀態遙測，命中快取�
     const payload = JSON.parse((result.stdout.split('__RESULT__')[1] || '{}').trim());
 
     eq(payload.afterProbe.length, 2, '應該各記一次 ytdlp 與 ffmpeg 的狀態: ');
-    ok(payload.afterProbe.some(([name, v]) => name === 'ytdlp' && v === true), 'yt-dlp 可用應記為 true: ');
-    ok(payload.afterProbe.some(([name, v]) => name === 'ffmpeg' && v === false), 'ffmpeg 探測失敗應記為 false: ');
+    ok(payload.afterProbe.some(([name, v]) => name === 'ytdlp' && v === 'ok'), 'yt-dlp 可用應記為 ok: ');
+    // 丟出的是沒有 code 的一般錯誤：不是「找不到」也不是逾時，只能是 error（2.4.0 起 missing 只代表找不到）
+    ok(payload.afterProbe.some(([name, v]) => name === 'ffmpeg' && v === 'error'), 'ffmpeg 探測失敗（原因不明）應記為 error: ');
     eq(payload.afterCacheHit.length, 0, '快取命中不該重複記錄依賴狀態: ');
   } finally { fs.rmSync(tempData, { recursive: true, force: true }); }
 });

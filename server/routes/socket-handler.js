@@ -47,6 +47,7 @@ const { isLoopbackAddress } = require('../utils/pin-setup-policy');
 const stateStore = require('../services/state-store');
 const defaultRuntimeEvidence = require('../services/runtime-evidence');
 const defaultUsageTelemetry = require('../services/usage-telemetry');
+const telemetryFields = require('../services/telemetry-fields');
 const macBetaDiagnostics = require('../services/mac-beta-diagnostics');
 const { CONTROL_ROOM, READ_ONLY_ROOM, emitToControlClients } = require('../utils/socket-broadcast');
 const { createPracticeOverlay } = require('../services/practice-overlay');
@@ -103,6 +104,16 @@ const CORE_USAGE_FEATURE_BY_EVENT = Object.freeze({
   'offset:set': 'lyrics_offset_edit',
   'offset:reset': 'lyrics_offset_edit',
 });
+// 這幾種頁面連上本身就是功能被用到（EULA §7.9(b)，2.4.0 起）
+const CONNECTED_CLIENT_FEATURES = Object.freeze({
+  prompter: 'prompter',
+  'display-spout': 'spout_output',
+  'audience-overlay': 'audience_overlay',
+});
+// 歌詞真的在 OBS 顯示的判斷：開始播放後等面板把「這首記住的模板」套上去再看（quick-templates.js
+// 收到 track:loaded 才切模板），所以延後幾秒；之後每次換模板也再記一次。
+const TEMPLATE_SHOWN_DELAY_MS = 4000;
+const LYRIC_OUTPUT_CLIENT_TYPES = new Set(['display', 'display-spout']);
 const DISPLAY_BUILD_REPORT_GRACE_MS = 3500;
 // Socket.IO 斷線原因中，非使用者／非伺服器主動結束連線的那幾種——用來判斷
 // OBS 疊加層斷線是否算「意外事故」該計入遙測。'client namespace disconnect'
@@ -121,6 +132,40 @@ module.exports = function socketHandler(io, {
   const ctx = createAppState(io, { onRestoreLiveSession: (active) => { restoredLive = active; } });
   ctx.liveSafety = createLiveSafety?.(restoredLive) ?? null;
   const practiceOverlay = createPracticeOverlay();
+
+  // ─── 匿名統計：歌詞真的在 OBS 顯示時用的是哪個模板（EULA §7.9(j)，2.4.0 起）───
+  // 條件：正在播放、這首有歌詞、正式歌詞輸出（OBS 歌詞來源或 Spout）有連上。面板預覽不算。
+  // 一律排到計時器裡做，不在播放事件的處理路徑上多花任何時間。
+  let templateShownTimer = null;
+  function lyricOutputConnected() {
+    for (const client of io.sockets?.sockets?.values?.() || []) {
+      if (client && client.connected && LYRIC_OUTPUT_CLIENT_TYPES.has(client.clientType)) return true;
+    }
+    return false;
+  }
+  function noteTemplateShown() {
+    try {
+      const { playState } = ctx;
+      const track = playState.currentTrack;
+      const hasLyrics = !!track && ((Array.isArray(track.parsedLyrics) && track.parsedLyrics.length > 0)
+        || (typeof track.lyrics === 'string' && track.lyrics.trim() !== ''));
+      if (!playState.isPlaying || !hasLyrics || !lyricOutputConnected()) return;
+      usageTelemetry.recordLyricTemplateShown?.(playState.lyricSettings);
+    } catch (_) { /* 統計不影響播放 */ }
+  }
+  function scheduleTemplateShown() {
+    if (templateShownTimer) clearTimeout(templateShownTimer);
+    templateShownTimer = setTimeout(() => { templateShownTimer = null; noteTemplateShown(); }, TEMPLATE_SHOWN_DELAY_MS);
+    if (typeof templateShownTimer?.unref === 'function') templateShownTimer.unref();
+  }
+  if (typeof ctx.markTrackPlayed === 'function') {
+    const baseMarkTrackPlayed = ctx.markTrackPlayed;
+    ctx.markTrackPlayed = (track) => {
+      const result = baseMarkTrackPlayed(track);
+      scheduleTemplateShown();
+      return result;
+    };
+  }
   // 問題回報只需要「有沒有載入歌、有沒有在播」兩個布林值，不帶歌名。
   runtimeEvidence.setPlaybackProbe?.(() => ({
     trackLoaded: !!ctx.playState.currentTrack,
@@ -402,6 +447,8 @@ module.exports = function socketHandler(io, {
   // 開了第二個分頁/視窗的主播漏掉新請求通知；跟同樣是「本場全部 controller 都要看到」
   // 的 broadcastPublicRequests()／broadcastPublicRequestStatus() 對齊，一律廣播。
   function dispatchPublicSongRequest(request) {
+    // 觀眾真的從公開點歌頁送出點歌（EULA §7.9(b)，2.4.0 起）
+    usageTelemetry.recordFeature('song_request_page');
     let delivered = false;
     for (const id of clients.controllers) {
       const target = io.sockets.sockets.get(id);
@@ -578,6 +625,10 @@ module.exports = function socketHandler(io, {
       // 手機遙控連上（PIN 已驗證過才能連到這裡）本身就是使用了這個功能，
       // 不需要等它送出第一個指令才算——跟上面 display/setlist 的判斷邏輯一致。
       if (type === 'remote') usageTelemetry.recordFeature('remote_control');
+      // 2.4.0 起（EULA §7.9(b)）：跟唱視圖、Spout 歌詞輸出、OBS 觀眾演出來源連上就是在用。
+      // 面板內的預覽不算（它們是 *-preview 類型，不會走到這裡）。
+      const connectedFeature = CONNECTED_CLIENT_FEATURES[type];
+      if (connectedFeature) usageTelemetry.recordFeature(connectedFeature);
 
       // 疊加層一連上就先告訴它該用哪個語言：頁面自己只能解析 ?lang=／自己的
       // localStorage，而 OBS 是另一個瀏覽器 profile，讀不到面板選的語言。
@@ -723,6 +774,8 @@ module.exports = function socketHandler(io, {
       socket.onAny((event) => {
         if (!CORE_USAGE_EVENTS.has(event)) return;
         if (event === 'play:track') macBetaDiagnostics.milestone('playback_start');
+        // 播放中換了模板或設定：等它套上去再看一次用的是哪個（2.4.0 起）
+        if (event === 'lyric-settings:update' && ctx.playState.isPlaying) scheduleTemplateShown();
         usageTelemetry.markCoreUsed().catch((error) => log.warn(`匿名使用統計標記失敗：${error.message}`));
         const feature = CORE_USAGE_FEATURE_BY_EVENT[event];
         if (feature) usageTelemetry.recordFeature(feature);
@@ -759,6 +812,13 @@ module.exports = function socketHandler(io, {
         socket.on('practice:verdict', (data) => {
           if (!data || typeof data !== 'object' || Array.isArray(data)) return;
           usageTelemetry.recordPracticeVerdict({ verdict: data.verdict, scoreMode: data.scoreMode });
+        });
+        // 只有面板自己知道有沒有發生的功能（雙路音訊、練唱、直播預檢、快捷模板），由面板
+        // 回報名字。只收 telemetry-fields.js 的 PANEL_REPORTED_FEATURES，其他一律忽略。
+        socket.on('usage:feature', (data) => {
+          const name = data && typeof data === 'object' ? data.name : null;
+          if (!telemetryFields.PANEL_REPORTED_FEATURES.includes(name)) return;
+          usageTelemetry.recordFeature(name);
         });
       }
       registerHalloweenEventHandlers(io, socket, { getInteractions: () => halloweenInteractions, getCauldron: () => halloweenCauldron });

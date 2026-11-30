@@ -220,9 +220,10 @@ function createCloudflareUpdateProvider({
       if (plan?.delivery !== 'incremental') return { ok: false, reason: 'plan delivery is not incremental' };
       return executor.accept(plan);
     },
-    openRequiredInstaller: async (plan) => isLiveSafetyLocked()
-      ? { ok: false, code: BLOCKED, reason: MESSAGE }
-      : { ok: verifyRequiredInstaller(plan) },
+    openRequiredInstaller: async (plan) => {
+      if (!isLiveSafetyLocked()) return { ok: verifyRequiredInstaller(plan) };
+      return { ok: false, code: BLOCKED, reason: MESSAGE };
+    },
   });
 }
 

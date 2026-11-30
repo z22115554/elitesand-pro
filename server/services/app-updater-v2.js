@@ -434,7 +434,12 @@ function consumeUpdateResultMarker(options = {}) {
     try { fs.unlinkSync(markerPath); } catch (_) { /* 刪不掉不影響回報本身 */ }
   }
   if (typeof marker?.ok !== 'boolean') return null;
-  (options.usageTelemetry || usageTelemetry).recordUpdateResult(marker.ok);
+  const telemetry = options.usageTelemetry || usageTelemetry;
+  telemetry.recordUpdateResult(marker.ok);
+  // 2.4.0 起：失敗分類與自動還原結果。標記檔裡只會有封閉代碼；記錄端再過一次白名單。
+  if (typeof telemetry.recordUpdateMarker === 'function') {
+    telemetry.recordUpdateMarker({ ok: marker.ok, code: marker.code, recovery: marker.recovery });
+  }
   return marker;
 }
 
@@ -513,7 +518,7 @@ function extractToStaging(inspection, stagingRoot) {
 }
 
 async function prepareUpdate(options = {}) {
-  if (options.liveSafetyGuard && !options.liveSafetyGuard.isCurrent()) return { prepared: false, reason: MESSAGE };
+  if (options.liveSafetyGuard && !options.liveSafetyGuard.isCurrent()) return { prepared: false, liveSafetyBlocked: true, reason: MESSAGE };
   if (INCREMENTAL_UPDATES_DISABLED) return { prepared: false, needsFull: true, reason: '程式內增量更新已停用，請使用完整 Windows Installer。' };
   if (currentProgress.active) return { prepared: false, busy: true, reason: '已有更新工作正在進行' };
 
@@ -555,13 +560,15 @@ async function prepareUpdate(options = {}) {
     const latestVersion = options.latestVersion;
     setProgress('verifying-hash', '正在驗證 SHA-256');
     const expected = parseStrictHash(options.expectedHash);
-    if (sha256Buffer(buffer) !== expected) throw new Error('更新檔 SHA-256 驗證失敗，正式目錄未變更');
+    if (sha256Buffer(buffer) !== expected) {
+      throw Object.assign(new Error('更新檔 SHA-256 驗證失敗，正式目錄未變更'), { updateFailure: 'verify' });
+    }
 
     setProgress('inspecting-zip', '正在檢查 ASAR 更新包');
     const inspection = inspectUpdateZip(buffer, { expectedVersion: latestVersion, currentVersion: options.currentVersion || APP_VERSION });
     if (!inspection.ok) {
       setProgress('failed', inspection.reason, { error: inspection.reason });
-      return { prepared: false, needsFull: inspection.needsFull, reason: inspection.reason };
+      return { prepared: false, needsFull: inspection.needsFull, failure: 'verify', reason: inspection.reason };
     }
 
     setProgress('verifying-runtime', '正在驗證目前 Electron runtime');
@@ -625,7 +632,9 @@ async function prepareUpdate(options = {}) {
     if (workRoot && !options.workRoot) cleanupCompletedWorkspace({ workRoot }, { onlyUnstarted: true, fsImpl: physicalFs });
     setProgress('failed', `更新失敗，程式仍可繼續使用：${error.message}`, { error: error.message });
     log.warn(`更新準備失敗：${error.message}`);
-    return { prepared: false, needsFull: false, reason: error.message };
+    // 匿名統計的失敗分類：只看結構化欄位（自己標的 updateFailure、系統的 ENOSPC），不看訊息
+    const failure = error?.updateFailure || (error?.code === 'ENOSPC' ? 'disk_full' : 'other');
+    return { prepared: false, needsFull: false, failure, reason: error.message };
   }
 }
 
@@ -637,7 +646,7 @@ async function launchUpdater(prepared, options = {}) {
   };
   if (guard && !guard.isCurrent()) {
     cleanup();
-    return { launched: false, reason: MESSAGE };
+    return { launched: false, liveSafetyBlocked: true, reason: MESSAGE };
   }
   const spawnImpl = options.spawnImpl || spawn;
   let child;
@@ -654,7 +663,7 @@ async function launchUpdater(prepared, options = {}) {
   } catch (error) {
     cleanup();
     setProgress('failed', `updater-v2 啟動失敗：${error.message}`, { error: error.message });
-    return { launched: false, reason: `updater-v2 啟動失敗：${error.message}` };
+    return { launched: false, failure: 'launch', reason: `updater-v2 啟動失敗：${error.message}` };
   }
 
   let exited = false;
@@ -682,12 +691,12 @@ async function launchUpdater(prepared, options = {}) {
   if (!ready) {
     cancel();
     setProgress('failed', 'updater-v2 未能完成啟動握手', { error: 'UPDATER_V2_NOT_READY' });
-    return { launched: false, reason: 'updater-v2 未能完成啟動握手' };
+    return { launched: false, failure: 'launch', reason: 'updater-v2 未能完成啟動握手' };
   }
   if (guard && !guard.isCurrent()) {
     cancel();
     setProgress('failed', MESSAGE);
-    return { launched: false, reason: MESSAGE };
+    return { launched: false, liveSafetyBlocked: true, reason: MESSAGE };
   }
   registerUpdateHandoff(guard, prepared.workRoot);
   guard?.signal?.addEventListener('abort', () => {
@@ -702,7 +711,13 @@ async function prepareAndLaunchUpdate(options = {}) {
   const prepared = await prepareUpdate(options);
   if (!prepared.prepared) return prepared;
   const launched = await launchUpdater(prepared, options);
-  if (!launched.launched) return { prepared: false, needsFull: false, reason: launched.reason };
+  if (!launched.launched) {
+    return {
+      prepared: false, needsFull: false, reason: launched.reason,
+      ...(launched.failure ? { failure: launched.failure } : {}),
+      ...(launched.liveSafetyBlocked ? { liveSafetyBlocked: true } : {}),
+    };
+  }
   return { ...prepared, ...launched };
 }
 

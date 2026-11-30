@@ -262,8 +262,14 @@ function createDiskSettingsStore() {
  * @param {{load:Function,save:Function}} [deps.store]         設定存取；不給就用磁碟版
  * @param {{setTimeout:Function,clearTimeout:Function}} [deps.timers]
  */
-function createOverlayShow({ emit, store = null, timers = globalThis, now = Date.now, onSettingsChange = null, random = Math.random, donationCatalog = CATALOG.donation } = {}) {
+function createOverlayShow({ emit, store = null, timers = globalThis, now = Date.now, onSettingsChange = null, random = Math.random, donationCatalog = CATALOG.donation, onRealShow = null } = {}) {
   const send = typeof emit === 'function' ? emit : () => {};
+  // 匿名統計用：真的事件（不是試播）排進演出時通知一次，kind 是 'alert' 或 'donation'。
+  function noteRealShow(kind, result) {
+    if (!result || !result.ok || typeof onRealShow !== 'function') return result;
+    try { onRealShow(kind); } catch (_) { /* 統計不影響演出 */ }
+    return result;
+  }
   // 斗內畫面清單（catalog.json 的 donation 區塊）：哪幾級有畫面、每個主題演幾秒
   const donationVisuals = new Map((Array.isArray(donationCatalog) ? donationCatalog : [])
     .filter((tier) => tier && donationTiers.DONATION_TIERS.includes(tier.id) && Array.isArray(tier.variants) && tier.variants.length)
@@ -476,7 +482,15 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
    * Twitch 的訂閱類通知。type：sub（新訂閱）／resub（續訂分享）／gift（贈訂，count＝這一次送出的份數）。
    * 匿名贈訂 name 留空，畫面上顯示各語言的「觀眾」。
    */
-  function handleSupport({ eventId = '', type = '', name = '', count = 1 } = {}) {
+  // 面板的「模擬事件」（eventId 以 sim- 開頭）跟試播一樣是在設定頁測試，不算真的用到
+  const simulated = (event) => String(event?.eventId || '').startsWith('sim-');
+
+  function handleSupport(event = {}) {
+    const result = queueSupport(event);
+    return simulated(event) ? result : noteRealShow('alert', result);
+  }
+
+  function queueSupport({ eventId = '', type = '', name = '', count = 1 } = {}) {
     if (type !== 'sub' && type !== 'resub' && type !== 'gift') return { ok: false, reason: 'unknown-type' };
     if (rememberEvent(String(eventId || ''))) return { ok: false, reason: 'duplicate' };
     if (type === 'gift') {
@@ -568,6 +582,10 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   /** 各來源的斗內（手動觸發、NekoLive）都走這裡：看總開關、去重、最低金額。 */
   function handleDonation(input = {}) {
+    return noteRealShow('donation', queueDonation(input));
+  }
+
+  function queueDonation(input = {}) {
     const event = donationTiers.toDonationEvent(input);
     if (event.eventId && rememberEvent(event.eventId)) return { ok: false, reason: 'duplicate' };
     if (!settings.donations.enabled) return { ok: false, reason: 'disabled' };
@@ -577,7 +595,12 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   // ─── 揪團感謝 ───
 
-  function handleRaid({ eventId = '', fromName = '', viewers = 0 } = {}) {
+  function handleRaid(event = {}) {
+    const result = queueRaid(event);
+    return simulated(event) ? result : noteRealShow('alert', result);
+  }
+
+  function queueRaid({ eventId = '', fromName = '', viewers = 0 } = {}) {
     if (rememberEvent(String(eventId || ''))) return { ok: false, reason: 'duplicate' };
     if (!settings.raid.enabled) return { ok: false, reason: 'disabled' };
     const count = Math.max(0, Math.floor(Number(viewers) || 0));

@@ -86,15 +86,29 @@ function assertCurrentInstall(plan) {
  * 不保證在下次啟動時還存在；targetRoot 保證存在（它就是安裝目錄本身）。
  * 主程式下次啟動用同一個 resolveInstallRoot() 找到這裡讀取並清掉標記檔。
  *
- * 內容故意只留 ok / appliedAt：遙測欄位表（telemetry-fields.js）目前只定義了
- * update.ok／update.failed 兩個布林旗標，沒有進一步的失敗原因分類，所以這裡
- * 也不需要、不多寫使用者機器上的路徑或錯誤細節。
+ * 內容只有 ok／appliedAt，失敗時再加一個封閉分類 code，自動還原時加 recovery
+ * （'recovered' 已還原成更新前的版本、'repair' 需要完整安裝程式修復）。這兩個值都只能
+ * 是下面清單裡的固定字串（對應遙測欄位表 update.fail.*／update.recovered／
+ * update.recovery_failed），從不寫錯誤訊息、路徑或任何使用者機器上的細節。
+ * 這支 runner 會被單獨複製出去由 updater-node.exe 執行，不能 require 其他模組，
+ * 所以清單在這裡自己列一份；主程式讀取時還會再用 telemetry-fields.js 過一次。
  */
-function writeUpdateResultMarker(targetRoot, ok) {
+const MARKER_FAILURE_CODES = new Set(['verify', 'disk_full', 'apply', 'launch', 'other']);
+const MARKER_RECOVERY = new Set(['recovered', 'repair']);
+
+/** 只看結構化的 error.code：磁碟滿是 ENOSPC，其他都不猜 */
+function failureCodeFor(error, fallback) {
+  return error && error.code === 'ENOSPC' ? 'disk_full' : fallback;
+}
+
+function writeUpdateResultMarker(targetRoot, ok, details = {}) {
   try {
+    const marker = { ok: !!ok, appliedAt: new Date().toISOString() };
+    if (!ok && MARKER_FAILURE_CODES.has(details.code)) marker.code = details.code;
+    if (MARKER_RECOVERY.has(details.recovery)) marker.recovery = details.recovery;
     fs.writeFileSync(
       path.join(targetRoot, UPDATE_RESULT_MARKER_NAME),
-      JSON.stringify({ ok: !!ok, appliedAt: new Date().toISOString() }),
+      JSON.stringify(marker),
       'utf8',
     );
   } catch (_) {
@@ -576,7 +590,7 @@ async function applyStagedUpdate(plan, options = {}) {
       try { await (options.spawnRestartImpl || spawnRestart)(plan.restart); appendLog(plan.logFile, 'Restarted the rolled-back application.'); }
       catch (restartError) { appendLog(plan.logFile, `Rollback restart failed: ${restartError.message}`); }
     }
-    writeUpdateResultMarker(plan.targetRoot, false);
+    writeUpdateResultMarker(plan.targetRoot, false, { code: failureCodeFor(error, 'apply') });
     return { ok: false, consistent, error: error.message };
   }
   appendLog(plan.logFile, `Replaced ${count} integrity-verified desktop payload file(s).`);
@@ -657,7 +671,7 @@ async function recoverTransaction(file, options = {}) {
   verifyTerminal(journal);
   saveJournal(plan, journal);
   appendLog(plan.logFile, 'Independent recovery restored the previous application.');
-  writeUpdateResultMarker(plan.targetRoot, journal.phase === 'committed');
+  writeUpdateResultMarker(plan.targetRoot, journal.phase === 'committed', { recovery: 'recovered' });
   // Keep the transaction until the guard unregisters the sign-in recovery entry.
   if (journal.phase === 'rolled-back' && !options.skipRestart) {
     let fd;
@@ -872,6 +886,9 @@ async function runRecoveryGuard(planPath, ownerPid, options = {}) {
     } finally {
       registration.unregister();
     }
+    // Read on the next start after the full Installer repaired the app. Only
+    // the closed telemetry category is written, never the error text.
+    if (plan?.targetRoot) writeUpdateResultMarker(plan.targetRoot, false, { recovery: 'repair' });
     if (plan) appendLog(plan.logFile, error.message);
     throw repairRequired(error.message);
   }
@@ -898,7 +915,7 @@ async function runFromPlanFile(planPath, options = {}) {
     appendLog(plan.logFile, `Runtime baseline changed after handoff: ${runtimeCheck.reason}; update aborted.`);
     try { await spawnRestart(plan.restart); appendLog(plan.logFile, 'Restarted the unchanged application after baseline rejection.'); }
     catch (restartError) { appendLog(plan.logFile, `Failed to restart after baseline rejection: ${restartError.message}`); }
-    writeUpdateResultMarker(plan.targetRoot, false);
+    writeUpdateResultMarker(plan.targetRoot, false, { code: 'verify' });
     cleanupCompletedWorkspace(plan);
     return { ok: false, error: runtimeCheck.reason };
   }
@@ -917,7 +934,7 @@ async function runFromPlanFile(planPath, options = {}) {
       catch (cleanupError) { appendLog(plan.logFile, cleanupError.message); }
     }
     if (!options.skipRestart) await (options.spawnRestartImpl || spawnRestart)(plan.restart);
-    writeUpdateResultMarker(plan.targetRoot, false);
+    writeUpdateResultMarker(plan.targetRoot, false, { code: failureCodeFor(error, 'launch') });
     return { ok: false, error: error.message };
   }
   return applyStagedUpdate(plan, options);

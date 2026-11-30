@@ -116,4 +116,21 @@ function listAdapters({ isPackaged, projectRoot, resourcesPath, manifest, addonP
   }
 }
 
-module.exports = { FILE, listAdapters, MODES, normalize, load, save, withOrdinals, recommended, choose, luidSwitchValue, nativePreference, plan };
+// PCI 廠商代碼 → 匿名統計的廠牌分類（telemetry-fields.js 的 GPU_VENDORS）
+const VENDOR_IDS = Object.freeze({ 0x10de: 'nvidia', 0x1002: 'amd', 0x1022: 'amd', 0x8086: 'intel', 0x106b: 'apple' });
+
+/**
+ * 匿名統計用的顯示卡分類（EULA §7.9(k)）：只用啟動時已經列舉好的清單，不另外偵測。
+ * 取這次實際套用的那張（key 對得上），否則取顯示記憶體最大的那張。只回傳
+ * 「廠牌:記憶體區間」，從不帶型號名稱或精確容量；不知道就是 unknown。
+ */
+function usageClass(adapters, appliedKey = '') {
+  const { vramBucket } = require('../server/services/telemetry-fields');
+  const list = withOrdinals(Array.isArray(adapters) ? adapters : []);
+  const adapter = (appliedKey && list.find((item) => item.key === appliedKey)) || recommended(list);
+  if (!adapter) return 'unknown:unknown';
+  const vendor = VENDOR_IDS[adapter.vendorId] || 'unknown';
+  return `${vendor}:${vramBucket(adapter.dedicatedMemoryMb)}`;
+}
+
+module.exports = { FILE, listAdapters, usageClass, MODES, normalize, load, save, withOrdinals, recommended, choose, luidSwitchValue, nativePreference, plan };

@@ -32,7 +32,35 @@ const FEATURES = Object.freeze([
   'media_library',
   'ai_separation',
   'lyrics_offset_edit',
+  // EULA §7.9(b)（2.4.0 起）：近幾版新增的功能。各自在「真的用到」的那一刻記，不是打開設定頁就算。
+  ...featuresSince240(),
 ]);
+
+/**
+ * 2.4.0 起新增的功能旗標。用函式包起來只是為了讓 FEATURES 宣告時就能展開，
+ * 同時讓 KEY_DISCLOSED_SINCE 用同一份清單登記揭露版本，兩邊不會各寫一份而漂移。
+ */
+function featuresSince240() {
+  return [
+    'song_request_page',   // 公開點歌頁：有觀眾從點歌頁送出點歌
+    'audience_overlay',    // OBS 觀眾演出來源：正式來源連上（面板預覽不算）
+    'alert_show',          // 訂閱／贈訂／揪團演出：真的有事件排進演出（試播不算）
+    'donation_show',       // 斗內演出：真的有斗內排進演出（試播不算）
+    'custom_template_import', // 匯入客製歌詞模板：安裝成功
+    'dual_audio',          // 雙路音訊輸出：以雙路路由開始播一首歌
+    'practice',            // 練唱：完成或停止一次練唱（任何長度、任何來源）
+    'section_analysis',    // 歌曲段落分析：分析工作已啟動
+    'auto_sync',           // 自動對時：對一首有人聲檔的歌執行自動對時
+    'precise_sync',        // 精準對時：自動對時時真的用到逐句對齊模型
+    'prompter',            // 跟唱視圖：跟唱頁連上
+    'spout_output',        // Spout 輸出：Spout 歌詞輸出連上
+    'quick_templates',     // 快捷歌詞模板：按快捷槽位或快捷鍵套用模板
+    'bgm',                 // 背景音樂：BGM 開始播放
+  ];
+}
+
+/** 只能由桌面控制面板回報的功能（只有面板自己知道有沒有發生）；伺服器只收這幾個名字。 */
+const PANEL_REPORTED_FEATURES = Object.freeze(['dual_audio', 'practice', 'quick_templates']);
 
 /** 有成功／失敗率的功能族。每族都必須同時有 attempt 與 ok，否則算不出率。 */
 const OUTCOME_FAMILIES = Object.freeze(['import', 'lyrics', 'twitch', 'ai']);
@@ -72,6 +100,53 @@ const INCIDENTS = Object.freeze([
 
 /** 必要依賴初始化狀態 */
 const DEPENDENCIES = Object.freeze(['ytdlp', 'ffmpeg']);
+/**
+ * 依賴檢查的結果分類（2.4.0 起細分）：missing 只代表「找不到執行檔」；
+ * 檢查逾時是 timeout；其他原因（權限、執行失敗、版本輸出異常）一律 error。
+ * 分類只看 spawn 錯誤的結構化欄位（code／killed），不看錯誤訊息。
+ */
+const DEPENDENCY_STATES = Object.freeze(['ok', 'missing', 'timeout', 'error']);
+
+/**
+ * 更新失敗的封閉分類（EULA §7.9(i)，2.4.0 起）。對應更新流程裡真實的失敗點：
+ * download 下載更新套件失敗／逾時；verify 簽章、雜湊、套件內容或執行環境驗證不過；
+ * disk_full 磁碟空間不足（ENOSPC）；apply 替換檔案失敗並已還原；launch 更新程式
+ * 或獨立還原保護沒能啟動；其他一律 other。只從程式內的結構化代碼對應，從不讀錯誤訊息。
+ */
+const UPDATE_FAILURE_CODES = Object.freeze(['download', 'verify', 'disk_full', 'apply', 'launch', 'other']);
+/** 更新與啟動健康度的當日布林（EULA §7.9(i)） */
+const UPDATE_EVENTS = Object.freeze(['recovered', 'recovery_failed', 'full_installer_required']);
+const STARTUP_STATES = Object.freeze(['clean', 'unclean']);
+
+/**
+ * 內建歌詞模板（EULA §7.9(j)）。必須與 public/js/lyric-template-defaults.js 的
+ * BUILTIN_TEMPLATE_IDS 一致（測試會比對）；匯入的客製模板一律記成 custom，不送模板 ID。
+ */
+const LYRIC_TEMPLATES = Object.freeze([
+  'classic', 'pulse', 'facet', 'drift', 'aura', 'ktv', 'columnflow', 'paperstrip',
+  'mirror', 'lightboard', 'typewriter', 'jizura', 'particle', 'spellbook',
+]);
+/** 文字PV（jizura）各設定的值，照 lyric-template-defaults.js 的實際選項 */
+const PV_SETTINGS = Object.freeze({
+  placement: Object.freeze(['left', 'right', 'sides', 'full']),
+  flair: Object.freeze(['auto', 'restrained', 'ornate', 'full']),
+  parts: Object.freeze(['base', 'extended']),
+  back_layer: Object.freeze(['on', 'off']),
+  horror: Object.freeze(['off', 'accent', 'dense']),
+  motion: Object.freeze(['smooth', 'koma']),
+  original: Object.freeze(['on', 'off']),
+});
+const PV_OPTINS = Object.freeze(['heavy', 'large', 'flashy']);
+
+/** 電腦等級（EULA §7.9(k)）：一律分桶，不送型號、精確容量或版本號 */
+const ENV_OS = Object.freeze(['win10', 'win11', 'mac', 'other']);
+const ENV_ARCH = Object.freeze(['x64', 'arm64']);
+const RAM_BUCKETS = Object.freeze(['lt8g', '8-16g', '16-32g', 'ge32g']);
+const CORE_BUCKETS = Object.freeze(['le4', '5-8', '9-16', 'gt16']);
+/** 介面語言。key 只能小寫，所以 zh-TW／zh-CN 寫成 zh-tw／zh-cn */
+const UI_LANGUAGES = Object.freeze(['zh-tw', 'en', 'ja', 'ko', 'zh-cn']);
+/** 安裝天數（EULA §7.9(l)）：只送區間，首次使用日期本身留在本機 */
+const INSTALL_AGE_BUCKETS = Object.freeze(['d0', 'd1-6', 'd7-29', 'd30-89', 'ge90']);
 
 /** 次數分桶：精確次數不改變決策，卻增加指紋面 */
 const COUNT_BUCKETS = Object.freeze(['0', '1-2', '3-10', '10+']);
@@ -147,6 +222,96 @@ function durationBucket(seconds) {
   return 'ge10m';
 }
 
+/** 更新失敗代碼：只認本表的代碼字串，其他（含任何訊息原文）一律 other */
+function updateFailureCode(code) {
+  return typeof code === 'string' && UPDATE_FAILURE_CODES.includes(code) ? code : 'other';
+}
+
+/**
+ * Windows 10 與 11 的核心版本號都是 10.0，只能看組建號：22000 起是 Windows 11。
+ * release 是 os.release() 的結果（例如 '10.0.22631'）；只取組建號比大小，不送出。
+ */
+function osBucket(platform, release) {
+  if (platform === 'darwin') return 'mac';
+  if (platform !== 'win32') return 'other';
+  const parts = String(release || '').split('.').map((part) => Number.parseInt(part, 10));
+  if (parts[0] !== 10) return 'other';
+  return Number.isFinite(parts[2]) && parts[2] >= 22000 ? 'win11' : 'win10';
+}
+
+function archBucket(arch) {
+  return ENV_ARCH.includes(arch) ? arch : null;
+}
+
+/**
+ * 記憶體區間以「標示容量」為準：作業系統回報的總量會被內顯與硬體保留吃掉一些
+ * （8GB 的筆電常回報 7.7GB 上下），所以門檻放在 7／14／28 GiB，讓 8GB、16GB、32GB 的
+ * 機器落在自己那一格，而不是全部掉到下一格。
+ */
+function ramBucket(bytes) {
+  const gib = Number(bytes) / 1073741824;
+  if (!Number.isFinite(gib) || gib <= 0) return null;
+  if (gib < 7) return 'lt8g';
+  if (gib < 14) return '8-16g';
+  if (gib < 28) return '16-32g';
+  return 'ge32g';
+}
+
+/** 邏輯核心數 */
+function coreBucket(count) {
+  const n = Math.floor(Number(count));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n <= 4) return 'le4';
+  if (n <= 8) return '5-8';
+  if (n <= 16) return '9-16';
+  return 'gt16';
+}
+
+/** 面板語言代碼（zh-TW 等）→ key 用的小寫代碼；不是五種介面語言之一就不記 */
+function uiLanguage(locale) {
+  const value = typeof locale === 'string' ? locale.toLowerCase() : '';
+  return UI_LANGUAGES.includes(value) ? value : null;
+}
+
+/** 首次使用日到今天的天數區間。兩個參數都是 YYYY-MM-DD（UTC 日）。 */
+function installAgeBucket(firstDay, today) {
+  const from = Date.parse(`${firstDay}T00:00:00.000Z`);
+  const to = Date.parse(`${today}T00:00:00.000Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  const days = Math.floor((to - from) / 86400000);
+  if (days <= 0) return 'd0';
+  if (days <= 6) return 'd1-6';
+  if (days <= 29) return 'd7-29';
+  if (days <= 89) return 'd30-89';
+  return 'ge90';
+}
+
+/** 歌詞模板 ID → key 用的名字：內建的照原名，其他（客製、未知）一律 custom */
+function lyricTemplateKey(id) {
+  return LYRIC_TEMPLATES.includes(id) ? id : 'custom';
+}
+
+/**
+ * 文字PV 目前的設定 → 一組 pv.* key。只讀 lyric-template-defaults.js 定義的那幾個欄位，
+ * 認不得的值不記（不會猜，也不會把原值帶出去）。
+ */
+function pvSettingKeys(settings) {
+  const s = settings && typeof settings === 'object' ? settings : {};
+  const keys = [];
+  const pick = (name, value) => { if (PV_SETTINGS[name].includes(value)) keys.push(`pv.${name}.${value}`); };
+  pick('placement', s.jizuraPlacement);
+  pick('flair', s.jizuraFlair);
+  pick('parts', s.jizuraParts);
+  pick('back_layer', s.jizuraBackLayer === true ? 'on' : 'off');
+  pick('horror', s.jizuraHorror === true ? (s.jizuraHorrorLevel === 'dense' ? 'dense' : 'accent') : 'off');
+  pick('motion', s.jizuraMotion);
+  pick('original', s.jizuraOriginal === true ? 'on' : 'off');
+  if (s.jizuraHeavy === true) keys.push('pv.optin.heavy');
+  if (s.jizuraLarge === true) keys.push('pv.optin.large');
+  if (s.jizuraFlashy === true) keys.push('pv.optin.flashy');
+  return keys;
+}
+
 /**
  * 把任意錯誤轉成封閉錯誤碼。**唯一允許的錯誤入口**。
  * 只讀 code 這種結構化欄位；絕不把 message 原文放進回傳值。
@@ -170,8 +335,27 @@ function buildAllowedKeys() {
   keys.push('lyrics.auto_result_edited');
   for (const name of INCIDENTS) keys.push(`incident.${name}`);
   for (const bucket of COUNT_BUCKETS) keys.push(`incident.socket_reconnect.${bucket}`);
-  for (const name of DEPENDENCIES) keys.push(`dep.${name}_ok`, `dep.${name}_missing`);
+  for (const name of DEPENDENCIES) for (const state of DEPENDENCY_STATES) keys.push(`dep.${name}_${state}`);
   keys.push('update.ok', 'update.failed');
+  // EULA §7.9(i)（2.4.0 起）：更新與啟動健康度
+  for (const code of UPDATE_FAILURE_CODES) keys.push(`update.fail.${code}`);
+  for (const name of UPDATE_EVENTS) keys.push(`update.${name}`);
+  for (const state of STARTUP_STATES) keys.push(`startup.${state}`);
+  // EULA §7.9(j)（2.4.0 起）：歌詞模板與文字PV 設定
+  for (const id of LYRIC_TEMPLATES) keys.push(`template.${id}`);
+  keys.push('template.custom');
+  for (const [name, values] of Object.entries(PV_SETTINGS)) for (const value of values) keys.push(`pv.${name}.${value}`);
+  for (const name of PV_OPTINS) keys.push(`pv.optin.${name}`);
+  // EULA §7.9(k)（2.4.0 起）：電腦等級、平台與介面語言
+  for (const name of ENV_OS) keys.push(`env.os.${name}`);
+  for (const name of ENV_ARCH) keys.push(`env.arch.${name}`);
+  for (const vendor of GPU_VENDORS) keys.push(`env.gpu.${vendor}`);
+  for (const bucket of VRAM_BUCKETS) keys.push(`env.vram.${bucket}`);
+  for (const bucket of RAM_BUCKETS) keys.push(`env.ram.${bucket}`);
+  for (const bucket of CORE_BUCKETS) keys.push(`env.cores.${bucket}`);
+  for (const lang of UI_LANGUAGES) keys.push(`env.lang.${lang}`);
+  // EULA §7.9(l)（2.4.0 起）：安裝天數
+  for (const bucket of INSTALL_AGE_BUCKETS) keys.push(`install.age.${bucket}`);
   for (const backend of AI_BACKENDS) keys.push(`ai.backend.${backend}`);
   for (const vendor of GPU_VENDORS) keys.push(`ai.gpu.${vendor}`);
   for (const bucket of VRAM_BUCKETS) keys.push(`ai.vram.${bucket}`);
@@ -205,7 +389,8 @@ function isDailyBooleanKey(key) {
   if (key.startsWith('feature.')) return true;
   if (key.startsWith('incident.') && !key.startsWith('incident.socket_reconnect.')) return true;
   if (key.startsWith('dep.')) return true;
-  if (key === 'update.ok' || key === 'update.failed') return true;
+  if (key.startsWith('update.')) return true;
+  if (/^(startup|lock|template|pv|env|install)\./.test(key)) return true;
   if (key === 'lyrics.auto_result_edited') return true;
   if (/^ai\.(backend|gpu|vram|rtf|duration)\./.test(key)) return true;
   if (key === 'ai.fallback_to_cpu' || key === 'ai.retried') return true;
@@ -218,13 +403,27 @@ function isDailyBooleanKey(key) {
  * 同意的版本還沒到，就算其他欄位照送，這些欄位也一個都不收。
  */
 const KEY_DISCLOSED_SINCE = Object.freeze([
+  // 2.4.0：§7.9(b) 新功能旗標、(e) 依賴檢查細分、(i)～(l)。update.ok／update.failed 與
+  // dep.*_ok／dep.*_missing 是 1.6.0 就有的舊欄位，不在這裡。
+  ...featuresSince240().map((name) => [`feature.${name}`, '2.4.0']),
+  ...DEPENDENCIES.flatMap((name) => [[`dep.${name}_timeout`, '2.4.0'], [`dep.${name}_error`, '2.4.0']]),
+  ['update.fail.', '2.4.0'],
+  ...UPDATE_EVENTS.map((name) => [`update.${name}`, '2.4.0']),
+  ['startup.', '2.4.0'],
+  ['lock.', '2.4.0'],
+  ['template.', '2.4.0'],
+  ['pv.', '2.4.0'],
+  ['env.', '2.4.0'],
+  ['install.', '2.4.0'],
   ['practice.strict.', '2.2.0'],
   ['practice.verdict.', '2.2.0'],
   ['practice.', '2.1.0'],
 ]);
 
 function disclosedSince(key) {
-  const hit = KEY_DISCLOSED_SINCE.find(([prefix]) => key.startsWith(prefix));
+  // 'feature.practice' 之類的完整 key 必須整個相符，不能當前綴（否則會誤吃同前綴的舊欄位）；
+  // 結尾是 '.' 的才是前綴。
+  const hit = KEY_DISCLOSED_SINCE.find(([prefix]) => (prefix.endsWith('.') ? key.startsWith(prefix) : key === prefix));
   return hit ? hit[1] : null;
 }
 
@@ -242,6 +441,20 @@ module.exports = {
   LYRIC_SOURCES,
   INCIDENTS,
   DEPENDENCIES,
+  DEPENDENCY_STATES,
+  PANEL_REPORTED_FEATURES,
+  UPDATE_FAILURE_CODES,
+  UPDATE_EVENTS,
+  STARTUP_STATES,
+  LYRIC_TEMPLATES,
+  PV_SETTINGS,
+  PV_OPTINS,
+  ENV_OS,
+  ENV_ARCH,
+  RAM_BUCKETS,
+  CORE_BUCKETS,
+  UI_LANGUAGES,
+  INSTALL_AGE_BUCKETS,
   COUNT_BUCKETS,
   AI_BACKENDS,
   GPU_VENDORS,
@@ -263,4 +476,13 @@ module.exports = {
   durationBucket,
   practiceScoreBucket,
   disclosedSince,
+  updateFailureCode,
+  osBucket,
+  archBucket,
+  ramBucket,
+  coreBucket,
+  uiLanguage,
+  installAgeBucket,
+  lyricTemplateKey,
+  pvSettingKeys,
 };

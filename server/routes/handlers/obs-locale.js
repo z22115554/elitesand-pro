@@ -45,6 +45,11 @@ function registerObsLocaleHandlers(io, socket, ctx) {
   // 面板介面語言變了。mode 若不是 follow，OBS 端不受影響——但仍要記下來，
   // 之後使用者把選單切回「跟隨面板」時才有正確的值可用。
   socket.on('obs-locale:panel', ({ locale } = {}) => {
+    // 匿名統計的介面語言（EULA §7.9(k)，2.4.0 起）：只收桌面面板、只收五種介面語言之一。
+    // 面板每次開啟都會報一次，所以放在「沒變就不處理」之前。
+    if (socket.clientType === 'controller' && obsLocale.LOCALES.includes(locale)) {
+      try { require('../../services/usage-telemetry').recordLanguage(locale); } catch (_) { /* 不影響語言設定 */ }
+    }
     const next = obsLocale.normalizeLocale(locale);
     if (next === playState.panelLocale) return;
     playState.panelLocale = next;

@@ -465,7 +465,8 @@ function createMacBetaDiagnostics(options = {}) {
       return original.recordIncident.call(this, name);
     };
     usageTelemetry.recordDependency = function (name, ok) {
-      try { if (name === 'ytdlp') component('ytdlp_available', ok ? 'ok' : 'missing'); } catch (_) { /* 同上 */ }
+      // ok 可能是舊的布林，也可能是 2.4.0 起的狀態字串（'ok'／'missing'／'timeout'／'error'）
+      try { if (name === 'ytdlp') component('ytdlp_available', ok === true || ok === 'ok' ? 'ok' : 'missing'); } catch (_) { /* 同上 */ }
       return original.recordDependency.call(this, name, ok);
     };
     Object.defineProperty(usageTelemetry, '__macBetaDiagAttached', { value: true });

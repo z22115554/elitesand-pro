@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const fetch = require('node-fetch');
 const config = require('../utils/load-config');
@@ -25,8 +26,10 @@ const DAILY_PAYLOAD_SCHEMA_VERSION = 2;
 // 程式層的保證，而不是靠流程紀律。改欄位登錄表時記得同步這個版本。
 // 1.6.0：§7.9 首次揭露。1.8.0：§7.9(f) 增列「是否曾在同一後端重試」布林（ai.retried）。
 // 之後新增的欄位不再推高這個整體門檻，而是在 telemetry-fields.js 的 KEY_DISCLOSED_SINCE
-// 各自登記揭露版本（2.1.0：§7.9(g) 練唱分數分布），舊欄位不受新版 EULA 是否同意影響。
+// 各自登記揭露版本（2.1.0：§7.9(g) 練唱分數分布；2.4.0：§7.9(b)(e) 擴充與 (i)～(l)），
+// 舊欄位不受新版 EULA 是否同意影響。
 const DAILY_DISCLOSED_EULA_VERSION = '1.8.0';
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** 只比較點分數字，非數字段落一律視為 0（EULA 版本行的格式是 x.y.z） */
 function versionAtLeast(actual, required) {
@@ -103,6 +106,20 @@ function sanitizePending(value, fieldsImpl) {
   return cleaned;
 }
 
+/**
+ * Electron 殼算好的顯示卡分類（'nvidia:ge8g' 這種格式）。兩段都必須是白名單裡的值，
+ * 任何其他內容（包括型號字串）一律當成不知道。Apple Silicon 的 Mac 沒有獨立顯示卡，
+ * 廠牌可以直接判斷；記憶體是共用的，記 unknown。
+ */
+function parseGpuClass(value, platform, arch) {
+  const match = /^([a-z]+):([a-z0-9.-]+)$/.exec(typeof value === 'string' ? value : '');
+  if (match && fields.GPU_VENDORS.includes(match[1]) && fields.VRAM_BUCKETS.includes(match[2])) {
+    return { vendor: match[1], vram: match[2] };
+  }
+  if (platform === 'darwin' && arch === 'arm64') return { vendor: 'apple', vram: 'unknown' };
+  return { vendor: 'unknown', vram: 'unknown' };
+}
+
 function validEndpoint(endpoint) {
   if (endpoint.startsWith('https://')) return true;
   return /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//.test(endpoint);
@@ -123,10 +140,28 @@ function createUsageTelemetry(options = {}) {
     eulaAccepted: options.eulaAccepted || (() => eulaStore.isAccepted()),
     eulaAcceptedVersion: options.eulaAcceptedVersion || (() => eulaStore.getStatus().acceptedVersion),
     log: options.log || createLogger('UsageTelemetry'),
+    // 首次使用日沒有記錄時（舊版升級上來的使用者）用資料夾建立時間當起點，
+    // 否則每個既有使用者在升級當天都會被算成「第 0 天」。只取到日，不送出。
+    firstSeenSeedMs: options.firstSeenSeedMs || (() => fs.statSync(options.dataDir || dataDir).birthtimeMs),
   };
   const stateFile = path.join(dependencies.dataDir, 'usage-telemetry.json');
   let stateCache = null;
   let startupSent = false;
+  // 啟動時才知道、之後就再也拿不到的結果（上次是否正常關閉、上一輪更新的結果標記）。
+  // EULA 改版後第一次啟動時，這些在使用者按下同意之前就已經讀完了；統計開著、只差
+  // 同意的話先留在記憶體，使用者這次同意後（start() 會被呼叫）才補記。不寫磁碟，
+  // 沒同意就隨程式結束丟掉。
+  let deferredUntilConsent = [];
+  const MAX_DEFERRED = 8;
+
+  function recordAtStartup(fn) {
+    const state = loadState();
+    if (state.enabled && isAvailable() && !dependencies.eulaAccepted()) {
+      if (deferredUntilConsent.length < MAX_DEFERRED) deferredUntilConsent.push(fn);
+      return false;
+    }
+    return fn();
+  }
 
   function newSecret() {
     return dependencies.randomBytes(32).toString('hex');
@@ -138,6 +173,7 @@ function createUsageTelemetry(options = {}) {
       enabled: dependencies.config.anonymousUsageEnabled !== false,
       localSecret: newSecret(),
       coreUseAttemptDay: null,
+      firstSeenDay: null,
       pending: {},
     };
   }
@@ -156,6 +192,8 @@ function createUsageTelemetry(options = {}) {
           ? (/^[a-f0-9]{64}$/.test(parsed.localSecret || '') ? parsed.localSecret : newSecret())
           : null,
         coreUseAttemptDay: typeof parsed.coreUseAttemptDay === 'string' ? parsed.coreUseAttemptDay : null,
+        // 可選欄位（2.4.0 起）：只存日期，只用來算安裝天數區間，本身從不送出
+        firstSeenDay: typeof parsed.firstSeenDay === 'string' && DAY_RE.test(parsed.firstSeenDay) ? parsed.firstSeenDay : null,
         // 舊版 state 沒有這個欄位，缺少時視為空，不觸發 schema 不符
         pending: sanitizePending(parsed.pending, fields),
       };
@@ -208,6 +246,7 @@ function createUsageTelemetry(options = {}) {
     if (!enabled) state.localSecret = null;
     // 關閉統計＝連同尚未送出的當日彙總一起丟棄，不可留在磁碟等下次開啟才送
     state.pending = {};
+    deferredUntilConsent = [];
     startupSent = false;
     saveState();
     return getSettings();
@@ -255,6 +294,11 @@ function createUsageTelemetry(options = {}) {
     const settings = getSettings();
     if (startupSent || !settings.enabled || !settings.available || !settings.eulaAccepted) return { skipped: true };
     startupSent = true;
+    const replay = deferredUntilConsent;
+    deferredUntilConsent = [];
+    for (const fn of replay) {
+      try { fn(); } catch (_) { /* 補記失敗不影響啟動 */ }
+    }
     const result = await send('startup');
     // 上次工作階段沒送出去的彙總（含當機遺留）在這裡補送
     try { await flushPending({ force: true }); } catch (_) { /* 不影響啟動 */ }
@@ -306,10 +350,7 @@ function createUsageTelemetry(options = {}) {
     if (since && !versionAtLeast(dependencies.eulaAcceptedVersion(), since)) return false;
     if (!Number.isFinite(step) || step <= 0) return false;
 
-    const today = utcPeriods(dependencies.now()).day;
-    const bucketKey = bucketKeyFor(today);
-    if (!state.pending[bucketKey]) state.pending[bucketKey] = { counters: {}, sentAt: 0 };
-    const bucket = state.pending[bucketKey];
+    const bucket = ensureBucket(state);
     // 「當天是否發生」的欄位只能是 0 或 1：EULA §7.9 明講這類欄位「不含使用
     // 次數」，用跟其他欄位一樣的累加邏輯會讓文件承諾變假的。已經是 1 就不用
     // 再寫一次、也不用觸發 persist／flush。
@@ -322,6 +363,57 @@ function createUsageTelemetry(options = {}) {
     persistSoon(false);
     if (!deferFlush) flushPending().catch(function () { /* 送不出去不影響程式運作 */ });
     return true;
+  }
+
+  /** 這個 key 在目前同意的 EULA 版本下能不能收（白名單＋各欄位的揭露版本） */
+  function keyDisclosed(key) {
+    if (!fields.isAllowedKey(key)) return false;
+    const since = fields.disclosedSince(key);
+    return !since || versionAtLeast(dependencies.eulaAcceptedVersion(), since);
+  }
+
+  // ── 當日背景欄位（電腦等級、介面語言、安裝天數）──────────────────────────
+  // 這些欄位描述的是「這一天是哪一種機器、哪一種使用者」，每一格當日彙總都要帶，
+  // 否則程式跨過午夜一直開著時，第二天那格就沒有，分組統計會漏掉這些人。
+  // 做法：開新的一格時自動補上；值本身只在啟動（電腦等級）與面板連上（語言）時算一次。
+  let environmentKeys = [];
+  let languageKey = null;
+
+  function installAgeKey(state, today) {
+    if (!state.firstSeenDay) {
+      let seedDay = today;
+      try {
+        const seedMs = Number(dependencies.firstSeenSeedMs());
+        const nowMs = dependencies.now().getTime();
+        // 只接受合理範圍：檔案系統不支援建立時間（回 0）或時鐘亂掉時就從今天算
+        if (Number.isFinite(seedMs) && seedMs > Date.UTC(2024, 0, 1) && seedMs <= nowMs) {
+          seedDay = new Date(seedMs).toISOString().slice(0, 10);
+        }
+      } catch (_) { /* 讀不到就從今天算 */ }
+      state.firstSeenDay = seedDay;
+    }
+    const bucket = fields.installAgeBucket(state.firstSeenDay, today);
+    return bucket ? 'install.age.' + bucket : null;
+  }
+
+  function contextKeys(state, today) {
+    const keys = environmentKeys.slice();
+    if (languageKey) keys.push(languageKey);
+    const age = installAgeKey(state, today);
+    if (age) keys.push(age);
+    return keys.filter(keyDisclosed);
+  }
+
+  /** 取得今天這一格；第一次開這一格時順便補上當日背景欄位 */
+  function ensureBucket(state) {
+    const today = utcPeriods(dependencies.now()).day;
+    const bucketKey = bucketKeyFor(today);
+    if (!state.pending[bucketKey]) {
+      const counters = {};
+      for (const key of contextKeys(state, today)) counters[key] = 1;
+      state.pending[bucketKey] = { counters, sentAt: 0 };
+    }
+    return state.pending[bucketKey];
   }
 
   function flushSoon() {
@@ -438,10 +530,7 @@ function createUsageTelemetry(options = {}) {
     const key = 'incident.socket_reconnect.' + bucket;
     if (!fields.isAllowedKey(key)) return false;
 
-    const today = utcPeriods(dependencies.now()).day;
-    const bucketKey = bucketKeyFor(today);
-    if (!state.pending[bucketKey]) state.pending[bucketKey] = { counters: {}, sentAt: 0 };
-    const counters = state.pending[bucketKey].counters;
+    const counters = ensureBucket(state).counters;
     for (const b of fields.COUNT_BUCKETS) {
       const siblingKey = 'incident.socket_reconnect.' + b;
       if (siblingKey !== key) delete counters[siblingKey];
@@ -470,7 +559,7 @@ function createUsageTelemetry(options = {}) {
   }
 
   function recordUpdateResult(ok) {
-    return record(ok ? 'update.ok' : 'update.failed');
+    return recordAtStartup(() => record(ok ? 'update.ok' : 'update.failed'));
   }
 
   /** AI 分離：硬體資訊一律分桶，絕不送精確型號或秒數 */
@@ -520,17 +609,142 @@ function createUsageTelemetry(options = {}) {
     return record(`practice.verdict.${mode}.${data.verdict}`);
   }
 
+  // ── 2.4.0 起的記錄 API（EULA §7.9(i)～(l)）────────────────────────────────
+  // 這些都掛在啟動、播放、更新這類不能被拖慢的流程上：一律吞掉自己的例外，
+  // 回傳布林，絕不往呼叫端丟錯。
+
+  function safely(fn) {
+    return function guarded(...args) {
+      try { return fn(...args); } catch (error) {
+        try { dependencies.log.warn('匿名統計記錄失敗：' + (error && error.code ? error.code : 'error')); } catch (_) { /* 連記錄都失敗就算了 */ }
+        return false;
+      }
+    };
+  }
+
+  /** 更新失敗：code 只能是本表的分類代碼，其他（包括任何錯誤訊息）都會變成 other */
+  function recordUpdateFailure(code) {
+    return record('update.fail.' + fields.updateFailureCode(code));
+  }
+
+  function recordUpdateEvent(name) {
+    return fields.UPDATE_EVENTS.includes(name) ? record('update.' + name) : false;
+  }
+
+  /**
+   * 上一輪更新留下的結果標記（app-updater-runner-v2.js 寫在安裝目錄）。只讀三個欄位：
+   * ok（布林，舊欄位 update.ok／update.failed 另外記）、code（封閉分類）、recovery
+   * （'recovered' 自動還原完成／'repair' 需要完整安裝程式修復）。其他欄位一律忽略。
+   */
+  function recordUpdateMarker(marker) {
+    const data = marker && typeof marker === 'object' ? marker : {};
+    return recordAtStartup(() => recordMarkerNow(data));
+  }
+
+  function recordMarkerNow(data) {
+    let recorded = false;
+    if (data.ok === false && typeof data.code === 'string') recorded = record('update.fail.' + fields.updateFailureCode(data.code), 1, true) || recorded;
+    if (data.recovery === 'recovered') recorded = record('update.recovered', 1, true) || recorded;
+    if (data.recovery === 'repair') recorded = record('update.recovery_failed', 1, true) || recorded;
+    flushSoon();
+    return recorded;
+  }
+
+  /** startupState 是 session-marker.js markStarted() 的結果 */
+  function recordStartup(startupState) {
+    const data = startupState || {};
+    // 第一次執行、偵測停用（開發模式）、標記檔寫不進去：不知道上一次怎麼結束，不記
+    if (data.firstRun || data.disabled || data.unavailable) return false;
+    if (data.wasClean === true) return recordAtStartup(() => record('startup.clean'));
+    if (data.wasClean === false) return recordAtStartup(() => record('startup.unclean'));
+    return false;
+  }
+
+  /**
+   * 依賴檢查結果。status：'ok'／'missing'（找不到執行檔）／'timeout'／'error'。
+   * 舊呼叫端傳布林：true＝ok；false 無法分辨原因，記成 error（不再記成 missing）。
+   */
+  function recordDependency(name, status) {
+    if (!fields.DEPENDENCIES.includes(name)) return false;
+    const state = status === true ? 'ok' : (fields.DEPENDENCY_STATES.includes(status) ? status : 'error');
+    return record('dep.' + name + '_' + state);
+  }
+
+  /**
+   * 歌詞真的在播放中顯示時呼叫：記用了哪個模板；是文字PV 時再記它的幾個設定值。
+   * settings 是 playState.lyricSettings（目前套用中的模板與它的設定）。
+   */
+  function recordLyricTemplateShown(settings) {
+    const data = settings && typeof settings === 'object' ? settings : {};
+    const id = typeof data.template === 'string' && data.template ? data.template : 'classic';
+    const templateKey = fields.lyricTemplateKey(id);
+    const recorded = record('template.' + templateKey, 1, true);
+    if (templateKey === 'jizura') {
+      for (const key of fields.pvSettingKeys(data)) record(key, 1, true);
+    }
+    flushSoon();
+    return recorded;
+  }
+
+  /**
+   * 啟動時記一次電腦等級。info 的每一項都可省略（測試用）；省略時讀 Node 現成的值，
+   * 不啟動外部程式、不做耗時的偵測。顯示卡只吃 Electron 殼在啟動時已經算好的分類字串
+   * （ELITESAND_GPU_CLASS，格式「廠牌:記憶體區間」），從不讀型號。
+   */
+  function recordEnvironment(info) {
+    const data = info || {};
+    const platform = data.platform || process.platform;
+    const arch = data.arch || process.arch;
+    const keys = [];
+    keys.push('env.os.' + fields.osBucket(platform, data.release !== undefined ? data.release : os.release()));
+    const archKey = fields.archBucket(arch);
+    if (archKey) keys.push('env.arch.' + archKey);
+    const gpu = parseGpuClass(data.gpuClass !== undefined ? data.gpuClass : process.env.ELITESAND_GPU_CLASS, platform, arch);
+    keys.push('env.gpu.' + gpu.vendor, 'env.vram.' + gpu.vram);
+    const ram = fields.ramBucket(data.totalmem !== undefined ? data.totalmem : os.totalmem());
+    if (ram) keys.push('env.ram.' + ram);
+    const cores = fields.coreBucket(data.cores !== undefined ? data.cores
+      : (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length));
+    if (cores) keys.push('env.cores.' + cores);
+    environmentKeys = keys.filter(fields.isAllowedKey);
+    let recorded = false;
+    for (const key of environmentKeys) recorded = record(key, 1, true) || recorded;
+    // 開機當天就算沒有其他動作，安裝天數也要進今天這一格
+    const state = loadState();
+    if (state.enabled && dependencies.eulaAccepted() && isAvailable() && keyDisclosed('install.age.d0')) {
+      const age = installAgeKey(state, utcPeriods(dependencies.now()).day);
+      if (age) recorded = record(age, 1, true) || recorded;
+    }
+    flushSoon();
+    return recorded;
+  }
+
+  /** 面板連上時回報的介面語言（zh-TW、en、ja、ko、zh-CN） */
+  function recordLanguage(locale) {
+    const lang = fields.uiLanguage(locale);
+    if (!lang) return false;
+    languageKey = 'env.lang.' + lang;
+    return record(languageKey);
+  }
+
   return {
     getSettings, setEnabled, start, markCoreUsed, isAvailable,
     flushPending, dailyDisclosed,
     recordFeature, recordOutcome, recordIncident, recordSocketReconnects,
-    recordLyricSource, recordAutoResultEdited, recordDependency,
+    recordLyricSource, recordAutoResultEdited, recordDependency: safely(recordDependency),
     recordUpdateResult, recordAiSeparation, recordPracticeScore, recordPracticeVerdict,
+    recordUpdateFailure: safely(recordUpdateFailure),
+    recordUpdateEvent: safely(recordUpdateEvent),
+    recordUpdateMarker: safely(recordUpdateMarker),
+    recordStartup: safely(recordStartup),
+    recordLyricTemplateShown: safely(recordLyricTemplateShown),
+    recordEnvironment: safely(recordEnvironment),
+    recordLanguage: safely(recordLanguage),
   };
 }
 
 const singleton = createUsageTelemetry();
 module.exports = Object.assign(singleton, {
-  createUsageTelemetry, utcPeriods, deriveId, validEndpoint, versionAtLeast,
+  createUsageTelemetry, utcPeriods, deriveId, validEndpoint, versionAtLeast, parseGpuClass,
   DAILY_DISCLOSED_EULA_VERSION,
 });

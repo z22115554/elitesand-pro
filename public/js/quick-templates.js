@@ -67,6 +67,7 @@
     const result = window.LyricTemplates.select(id);
     if (result === 'unknown') { toast(t('quickTemplates.toast.unavailable', { name: templateName(id) }), 'error'); return false; }
     if (result === 'ok') toast(t('quickTemplates.toast.applied', { name: templateName(id) }));
+    window.UsageFeatures?.report('quick_templates');
     return true;
   }
 

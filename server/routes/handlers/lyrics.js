@@ -317,6 +317,8 @@ function registerLyricsHandlers(io, socket, ctx) {
     if (!vocalsPath || !fs.existsSync(vocalsPath)) return reply({ ok: false, code: 'NEEDS_SEPARATION' });
     if (autoSyncRunning.has(trackId)) return reply({ ok: false, code: 'BUSY' });
     autoSyncRunning.add(trackId);
+    // 匿名統計（EULA §7.9(b)，2.4.0 起）：真的開始對一首有人聲檔的歌做自動對時
+    try { require('../../services/usage-telemetry').recordFeature('auto_sync'); } catch (_) { /* 不影響對時 */ }
     try {
       // 鐵則 12：ffmpeg 一律排進共用佇列，不跟匯入轉碼同時跑（兩邊各解一首 15 分鐘的音檔很吃記憶體）。
       const samples = await AudioProcessor.runFfmpegQueued(() => autoSync.decodeMono(vocalsPath));

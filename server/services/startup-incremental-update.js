@@ -20,12 +20,39 @@ function createStartupIncrementalUpdateExecutor({
   verifyPlan = verifyUpdatePlan,
   downloadArtifact = downloadSignedIncrementalArtifact,
   updater = appUpdater,
+  telemetry = null,
 } = {}) {
   if (typeof verifyPlan !== 'function' || typeof downloadArtifact !== 'function' || !updater || typeof updater.prepareAndLaunchUpdate !== 'function') {
     throw new TypeError('startup incremental update executor dependencies are invalid');
   }
 
+  // 匿名統計（EULA §7.9(i)）：這次接受更新在哪一步停下來。只記封閉分類，
+  // 從不帶錯誤訊息；記錄本身吞掉所有例外，不影響更新流程與回傳值。
+  function report(outcome) {
+    if (!outcome) return;
+    try {
+      const sink = telemetry || require('./usage-telemetry');
+      if (outcome === 'blocked') return; // 直播安全鎖已停用，不再統計
+      if (outcome === 'full') sink.recordUpdateEvent('full_installer_required');
+      else sink.recordUpdateFailure(outcome);
+    } catch (_) { /* 統計失敗不影響更新 */ }
+  }
+
+  function outcomeOf(result, failure) {
+    if (!result || result.ok || failure === 'none') return null;
+    if (result.code === BLOCKED) return 'blocked';
+    if (result.code === appUpdater.FULL_INSTALLER_REQUIRED) return 'full';
+    return failure || 'other';
+  }
+
   async function accept(plan) {
+    const step = { failure: null };
+    const result = await acceptPlan(plan, step);
+    report(outcomeOf(result, step.failure));
+    return result;
+  }
+
+  async function acceptPlan(plan, step) {
     const guard = beginProtectedUpdate();
     if (!guard) return { ok: false, code: BLOCKED, reason: MESSAGE };
     // Verify again at the execution boundary. The coordinator only transfers a
@@ -41,6 +68,7 @@ function createStartupIncrementalUpdateExecutor({
       nowMs: nowMs(),
     });
     if (!verified?.ok || verified.plan.delivery !== 'incremental') {
+      step.failure = 'verify';
       updater.setProgress?.('failed', '更新方案驗證失敗，程式仍可正常使用', { error: verified?.reason || 'plan-rejected' });
       return { ok: false, reason: 'signed policy was rejected at execution' };
     }
@@ -63,6 +91,7 @@ function createStartupIncrementalUpdateExecutor({
       });
       if (!guard.isCurrent()) return { ok: false, code: BLOCKED, reason: MESSAGE };
       if (!artifact || !Buffer.isBuffer(artifact.buffer) || artifact.size !== verified.plan.artifact.size || artifact.sha256 !== verified.plan.artifact.sha256) {
+        step.failure = 'verify';
         updater.setProgress?.('failed', '更新套件下載驗證失敗，程式仍可正常使用', { error: 'artifact-mismatch' });
         return { ok: false, reason: 'signed artifact verification did not produce the expected bytes' };
       }
@@ -76,6 +105,12 @@ function createStartupIncrementalUpdateExecutor({
         currentVersion,
       });
       if (!guard.isCurrent()) return { ok: false, code: BLOCKED, reason: MESSAGE };
+      if (!result?.launched) {
+        // 舊安裝缺安全 updater、套件要求完整安裝等「請改用完整安裝程式」的情況另外記
+        if (result?.needsFull) step.failure = 'full';
+        else if (result?.liveSafetyBlocked) step.failure = 'blocked';
+        else step.failure = result?.busy ? 'none' : (result?.failure || 'other');
+      }
       if (!result?.launched) return {
         ok: false,
         ...(result?.code === appUpdater.FULL_INSTALLER_REQUIRED ? { code: result.code } : {}),
@@ -87,6 +122,7 @@ function createStartupIncrementalUpdateExecutor({
         updater.setProgress?.('failed', MESSAGE, { error: BLOCKED });
         return { ok: false, code: BLOCKED, reason: MESSAGE };
       }
+      step.failure = error?.updateFailure || (error?.code === 'ENOSPC' ? 'disk_full' : 'other');
       // Do not expose remote/installation details to the Electron gate (the
       // returned `reason` stays generic). The real message still goes into
       // getProgress()'s error field, which is local-only diagnostic state a

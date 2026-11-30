@@ -193,13 +193,20 @@ async function request(op, payload, samples, cacheKey) {
 }
 
 /** 每份歌詞各自的整首偏移與信心。回傳 { key: { offsetMs, peakZ, peakRatio, units } } 或 null。 */
+// 匿名統計（EULA §7.9(b)，2.4.0 起）：自動對時真的用到精準對時模型
+function notePreciseSyncUsed() {
+  try { require('./usage-telemetry').recordFeature('precise_sync'); } catch (_) { /* 不影響對時 */ }
+}
+
 async function analyzeGlobal(samples, cacheKey, versions) {
+  notePreciseSyncUsed();
   const res = await request('global', { versions }, samples, cacheKey);
   return res ? res.results : null;
 }
 
 /** 以整首偏移為中心逐句強制對齊。回傳 { onsets: {line: ms}, conf: {line: x} } 或 null。 */
 async function alignLines(samples, cacheKey, lines, offsetMs, bandSec = 8) {
+  notePreciseSyncUsed();
   const res = await request('lines', { lines, offsetMs, bandSec }, samples, cacheKey);
   return res ? { onsets: res.onsets || {}, conf: res.conf || {} } : null;
 }

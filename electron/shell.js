@@ -1312,7 +1312,9 @@ function createElectronShell({
       request: async (message) => {
         if (message.action === 'accept-incremental' || message.action === 'open-required-installer') {
           const status = await liveSafetyControl.status();
-          if (status.locked || status.revision !== allowedUpdateRevision) return { ok: false, code: 'LIVE_SAFETY_LOCKED' };
+          if (status.locked || status.revision !== allowedUpdateRevision) {
+            return { ok: false, code: 'LIVE_SAFETY_LOCKED' };
+          }
         }
         return startupUpdateRequester.request(message);
       },
@@ -1507,7 +1509,9 @@ function createElectronShell({
           const plan = checked.plan;
           rememberPendingUpdate(plan);
           const allowed = await liveSafetyControl.confirmOffline();
-          if (allowed.locked) return { status: 'live-safety-held', targetVersion: plan.targetVersion };
+          if (allowed.locked) {
+            return { status: 'live-safety-held', targetVersion: plan.targetVersion };
+          }
           const choice = plan.urgency === 'required'
             ? (await promptRequiredUpdate(plan)) === 'open' ? 'accept' : 'defer'
             : await promptOptionalUpdate(plan);

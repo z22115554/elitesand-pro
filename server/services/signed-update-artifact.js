@@ -46,14 +46,22 @@ function throttledProgress(onProgress, minIntervalMs = 200) {
   };
 }
 
+/**
+ * 失敗分類只供匿名統計用（telemetry-fields.js 的 UPDATE_FAILURE_CODES）：內容與簽章政策
+ * 不符是 verify，其餘下載問題是 download。錯誤訊息本身不變，也從不被拿去分類。
+ */
+function artifactError(message, updateFailure) {
+  return Object.assign(new Error(message), { updateFailure });
+}
+
 async function readExactBytes(response, expectedSize, onProgress, onChunk = () => {}) {
   const declared = response.headers?.get?.('content-length');
   if (declared != null && declared !== '') {
     const size = Number.parseInt(declared, 10);
-    if (!Number.isSafeInteger(size) || size !== expectedSize) throw new Error('update artifact Content-Length does not match signed policy');
+    if (!Number.isSafeInteger(size) || size !== expectedSize) throw artifactError('update artifact Content-Length does not match signed policy', 'verify');
   }
   const body = response.body;
-  if (!body || typeof body.getReader !== 'function') throw new Error('update artifact response is not a readable stream');
+  if (!body || typeof body.getReader !== 'function') throw artifactError('update artifact response is not a readable stream', 'download');
   const reader = body.getReader();
   const reportProgress = throttledProgress(onProgress);
   const chunks = [];
@@ -64,7 +72,7 @@ async function readExactBytes(response, expectedSize, onProgress, onChunk = () =
       if (done) break;
       const chunk = Buffer.from(value);
       total += chunk.length;
-      if (total > expectedSize) throw new Error('update artifact exceeds signed size');
+      if (total > expectedSize) throw artifactError('update artifact exceeds signed size', 'verify');
       chunks.push(chunk);
       if (chunk.length) onChunk();
       reportProgress(total, expectedSize);
@@ -74,7 +82,7 @@ async function readExactBytes(response, expectedSize, onProgress, onChunk = () =
       try { await reader.cancel(); } catch (_) { /* best effort */ }
     }
   }
-  if (total !== expectedSize) throw new Error('update artifact size does not match signed policy');
+  if (total !== expectedSize) throw artifactError('update artifact size does not match signed policy', 'verify');
   reportProgress(total, expectedSize);
   return Buffer.concat(chunks, total);
 }
@@ -106,14 +114,15 @@ async function downloadSignedIncrementalArtifact(plan, {
       signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
       headers: { Accept: 'application/zip', 'User-Agent': appUserAgent('signed-update-artifact') },
     });
-    if (!response || response.status !== 200) throw new Error(`update artifact HTTP ${response?.status || 'failure'}`);
+    if (!response || response.status !== 200) throw artifactError(`update artifact HTTP ${response?.status || 'failure'}`, 'download');
     resetIdle();
     const buffer = await readExactBytes(response, artifact.size, onProgress, resetIdle);
     const actual = crypto.createHash('sha256').update(buffer).digest('hex');
-    if (actual !== artifact.sha256) throw new Error('update artifact SHA-256 does not match signed policy');
+    if (actual !== artifact.sha256) throw artifactError('update artifact SHA-256 does not match signed policy', 'verify');
     return Object.freeze({ buffer, sha256: actual, size: buffer.length, url: artifact.url });
   } catch (error) {
-    if (controller.signal.aborted || error?.name === 'AbortError') throw new Error('update artifact download timed out');
+    if (controller.signal.aborted || error?.name === 'AbortError') throw artifactError('update artifact download timed out', 'download');
+    if (error && !error.updateFailure) error.updateFailure = 'download';
     throw error;
   } finally {
     clearTimeout(timer);

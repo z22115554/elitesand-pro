@@ -65,6 +65,8 @@ function registerBgmHandlers(io, socket, ctx) {
     const playing = !playState.rendererRecoveryPending && data?.playing === true;
     if (playState.bgmSettings.playing === playing) return;
     playState.bgmSettings.playing = playing;
+    // 匿名統計（EULA §7.9(b)，2.4.0 起）：BGM 真的開始播
+    if (playing) { try { require('../../services/usage-telemetry').recordFeature('bgm'); } catch (_) { /* 不影響 BGM */ } }
     io.emit('bgm:settings:update', { ...playState.bgmSettings });
   });
 

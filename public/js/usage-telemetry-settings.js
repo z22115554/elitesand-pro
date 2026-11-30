@@ -1,6 +1,21 @@
 (function () {
   'use strict';
 
+  // 只有面板自己知道有沒有發生的功能（雙路音訊、練唱、快捷模板）：
+  // 用到時告訴伺服器一個名字，收不收、記不記由伺服器的白名單與統計開關決定。
+  // 同一天同一個名字只送一次；沒連上就不送（不跳「操作沒有送出」的提示）。
+  const reportedFeatures = new Set();
+  window.UsageFeatures = Object.freeze({
+    report(name) {
+      try {
+        const key = new Date().toISOString().slice(0, 10) + ':' + name;
+        if (reportedFeatures.has(key) || typeof SocketClient === 'undefined') return;
+        if (typeof SocketClient.connected === 'function' && !SocketClient.connected()) return;
+        if (SocketClient.send('usage:feature', { name })) reportedFeatures.add(key);
+      } catch (_) { /* 統計不影響面板操作 */ }
+    },
+  });
+
   const card = document.getElementById('usage-telemetry-card');
   const toggle = document.getElementById('usage-telemetry-enabled');
   const status = document.getElementById('usage-telemetry-status');

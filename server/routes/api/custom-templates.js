@@ -54,6 +54,8 @@ function createCustomTemplatesRouter({ store, onRemoved = () => {}, onInstalled 
     const result = store.install(req.body && req.body.token);
     if (!result.ok) return res.status(400).json(result);
     onInstalled(result.id);
+    // 匿名統計（EULA §7.9(b)，2.4.0 起）：只記「今天匯入過客製模板」，不送模板 ID 或名稱
+    try { require('../../services/usage-telemetry').recordFeature('custom_template_import'); } catch (_) { /* 不影響安裝 */ }
     return res.json({ ...result, templates: store.listInstalled() });
   });
 

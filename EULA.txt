@@ -2,8 +2,8 @@ Elitesand Pro
 END-USER LICENSE AGREEMENT AND DISCLAIMER
 最終使用者授權暨免責聲明
 
-Version: 2.3.0
-Effective Date / 生效日期：2026-11-11
+Version: 2.4.0
+Effective Date / 生效日期：2026-11-29
 
 IMPORTANT INFORMATION / 重要資訊
 --------------------------------
@@ -280,8 +280,8 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
    運作，不排隊且不在之後補傳。記錄至多保留 730 天後自動清除。
 
 9. 為了解核心功能的實際成功率、了解哪些功能真正有人使用、及早發現直播中的
-   高風險事故，並在你使用 AI 人聲分離功能時了解其在不同硬體上的表現，本軟體
-   提供「核心功能與直播穩定度統計」。本功能**與第 7 項匿名活躍統計共用同一個
+   高風險事故、確認更新是否順利，並在你使用 AI 人聲分離功能時了解其在不同
+   硬體上的表現，本軟體提供「核心功能與直播穩定度統計」。本功能**與第 7 項匿名活躍統計共用同一個
    開關與本機隨機密鑰**，不是獨立功能：在「連線與系統」設定關閉第 7 項統計，
    本項也會一併關閉；本項不因此設有獨立的開關。你同意本版（1.6.0）以上的
    EULA 後，本功能即納入第 7 項統計傳送的內容。
@@ -297,14 +297,19 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
        路徑或網址；
    (b) 你當天是否使用過手機遙控、Twitch 點歌、OBS 歌單、OBS 畫面輸出、
        變調、變速、媒體庫、AI 人聲分離、歌詞偏移調整等特定功能，僅記錄
-       「當天用過／沒用過」，不含使用次數與時間點；
+       「當天用過／沒用過」，不含使用次數與時間點。自本版（2.4.0）起，另含
+       公開點歌頁、OBS 觀眾演出來源、訂閱與揪團演出、斗內演出、匯入客製歌詞
+       模板、雙路音訊輸出、練唱、歌曲段落分析、自動對時、精準對時、
+       跟唱視圖、Spout 輸出、快捷歌詞模板與背景音樂；
    (c) 各歌詞來源的命中或未命中次數（以來源名稱分類，不含歌名或歌詞內容）、
        自動配對結果當天是否曾被你手動修改；
    (d) 直播期間下列事故當天是否發生：播放器錯誤、找不到音檔、OBS 畫面或
        歌單連線意外中斷、播放異常中斷、AI 人聲分離資源不足；Socket 重新
        連線次數僅以區間分類（例如 0 次、1 至 2 次、3 至 10 次、10 次以上）
        記錄，不含精確次數與時間點；
-   (e) yt-dlp 與 FFmpeg 當天是否可正常運作、上一次更新是否成功；
+   (e) yt-dlp 與 FFmpeg 當天是否可正常運作、上一次更新是否成功。自本版
+       （2.4.0）起，無法運作時另區分為「找不到程式」「檢查逾時」或「其他
+       錯誤」三類；
    (f) 若你當天使用 AI 人聲分離：使用的運算後端類型（例如 CUDA、WebGPU、
        DirectML 或 CPU）、顯示卡廠牌與粗略架構世代、顯示卡記憶體所屬區間
        （例如小於 4GB、4 至 6GB、6 至 8GB、8GB 以上）、處理速度所屬區間、
@@ -319,7 +324,26 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
    (h) 自本版（2.2.0）起：若你使用「嚴格」評分模式，上述分數區間會與「寬鬆」
        模式分開計數；若你在唱完後回答判定是否準確，「寬鬆」與「嚴格」模式
        各自的「準」與「不準」回答次數。不含單次的回答時間、歌名、歌詞或
-       錄音。此項用於判斷練唱判定是否需要改善。
+       錄音。此項用於判斷練唱判定是否需要改善；
+   (i) 自本版（2.4.0）起：更新與啟動的狀況——更新失敗時屬於哪一類（下載、
+       驗證、磁碟空間不足、替換檔案、更新程式未能啟動或其他）、中斷的更新
+       是否已自動還原或需要以完整安裝程式修復、是否需要改用完整安裝程式，
+       以及上次是否正常關閉本軟體。更新程式與還原程序本身不連網，其
+       結果於下次啟動時才由本軟體納入當天的彙總。不含錯誤訊息原文、檔案
+       路徑或發生的時間點。此項用於確認更新與還原機制在實際環境中是否正常；
+   (j) 自本版（2.4.0）起：播放中實際顯示歌詞時使用的內建歌詞模板名稱（你
+       匯入的客製模板一律只記為「客製模板」，不含其名稱或識別碼）；使用
+       「文字PV」模板時，另含其版位、華麗度、部件組、後景層、自選加入的部件
+       類別、恐怖風濃度、動態方式與原創部件開關等設定值。此項用於決定歌詞
+       模板的開發重心；
+   (k) 自本版（2.4.0）起：電腦的粗略等級與使用環境——作業系統類別（Windows
+       10、Windows 11、macOS 或其他）、處理器架構、顯示卡廠牌與顯示記憶體
+       所屬區間、系統記憶體所屬區間（例如 8 至 16GB）、邏輯核心數所屬區間
+       （例如 5 至 8 核），以及介面語言。不含電腦名稱、顯示卡型號、作業系統
+       版本號或精確容量。此項用於訂定效能標準與翻譯的優先順序；
+   (l) 自本版（2.4.0）起：自本機第一次使用本軟體起算的天數所屬區間（例如
+       當天、1 至 6 天、90 天以上）。首次使用的日期只儲存於本機，不會傳送。
+       此項用於了解新使用者是否持續使用。
 
    接收端不會收到固定安裝識別碼，亦不會收到或儲存姓名、電子郵件、電腦
    名稱、精確顯示卡型號或其他可識別特定裝置的精確硬體資訊、歌名、歌詞
@@ -746,8 +770,8 @@ are not retried later. Records are automatically deleted after no more than
 
 7.9 To understand the real success rate of core features, learn which
 features are actually used, catch high-risk incidents during a live stream
-early, and understand how AI vocal separation performs across different
-hardware, the Software provides "core feature and live-stability
+early, confirm that updates work, and understand how AI vocal separation
+performs across different hardware, the Software provides "core feature and live-stability
 statistics." This feature **shares the same on/off switch and local random
 secret as the anonymous usage statistics in Section 7**; it is not
 independent. Turning off the statistics in Section 7 under Connection &
@@ -770,7 +794,13 @@ categorized or bucketed counts are added:
 (b) Whether you used specific features on a given day -- remote control,
     Twitch requests, OBS setlist, OBS display output, pitch shift, tempo
     shift, media library, AI vocal separation, lyric offset adjustment --
-    recorded only as used/not used that day, never a count or a time;
+    recorded only as used/not used that day, never a count or a time. From
+    this version (2.4.0) this also covers the public song-request page, the
+    OBS audience show source, subscription and raid shows, donation shows,
+    importing custom lyric templates, dual audio output, practice, song
+    section analysis, automatic sync, precise sync, the
+    sing-along view, Spout output, quick lyric templates, and background
+    music;
 (c) Hit/miss counts per lyric source (categorized by source name, never
     song titles or lyric content), and whether an automatic lyric match was
     manually edited that day;
@@ -780,7 +810,9 @@ categorized or bucketed counts are added:
     socket reconnect counts are recorded only in ranges (for example 0,
     1-2, 3-10, 10+), never an exact count or time;
 (e) Whether yt-dlp and FFmpeg were working that day, and whether the last
-    update succeeded;
+    update succeeded. From this version (2.4.0), when a tool is not working
+    it is further recorded as one of "program not found," "check timed
+    out," or "other error";
 (f) If you used AI vocal separation that day: the compute backend used
     (for example CUDA, WebGPU, DirectML, or CPU), GPU vendor and a coarse
     architecture generation, a VRAM range (for example under 4GB, 4-6GB,
@@ -803,7 +835,38 @@ categorized or bucketed counts are added:
     answer whether the judging was accurate after singing, the number of
     "accurate" and "not accurate" answers for each mode. This never includes
     the time of an answer, song titles, lyrics, or recordings. This item is
-    used to decide whether practice judging needs improvement.
+    used to decide whether practice judging needs improvement;
+(i) From this version (2.4.0): update and startup health -- which category
+    an update failure fell into (download, verification, disk full,
+    replacing files, the updater failed to start, or other), whether an
+    interrupted update was restored automatically or needs repair with the
+    full installer, whether the full installer was required, and whether
+    the Software was last closed normally. The updater and the
+    recovery process themselves never connect to the network; their result
+    is added to that day's aggregate the next time the Software starts. This
+    never includes original error messages, file paths, or the time of an
+    event. This item is used to confirm that the update and recovery
+    mechanisms work in real environments;
+(j) From this version (2.4.0): the name of the built-in lyric template used
+    when lyrics are actually shown during playback (a custom template you
+    imported is recorded only as "custom template," never its name or
+    identifier); when the "text PV" template is used, also its placement,
+    flair level, part set, back layer, which optional part groups you
+    added, horror intensity, motion style, and original-parts switch. This
+    item is used to decide where lyric template development should focus;
+(k) From this version (2.4.0): the approximate class of your computer and
+    environment -- operating system category (Windows 10, Windows 11, macOS,
+    or other), processor architecture, GPU vendor and a VRAM range, a
+    system memory range (for example 8-16GB), a logical core count range
+    (for example 5-8 cores), and the interface language. This never
+    includes the computer name, the GPU model, the operating system version
+    number, or exact capacities. This item is used to set performance
+    targets and translation priorities;
+(l) From this version (2.4.0): a range for the number of days since the
+    Software was first used on this computer (for example the same day,
+    1-6 days, or 90 days or more). The date of first use is stored only on
+    this computer and is never sent. This item is used to understand
+    whether new users keep using the Software.
 
 The receiver does not obtain a permanent installation identifier and does
 not receive or store names, email addresses, computer names, exact GPU

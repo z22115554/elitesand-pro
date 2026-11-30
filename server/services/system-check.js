@@ -15,20 +15,45 @@ const YTDLP_COMMAND = getYtdlpCommand();
 let cache = null;
 let pendingProbe = null;
 
-async function toolStatus(command, args, options = {}) {
+const TOOL_TIMEOUT_MS = 2500;
+
+/**
+ * 檢查失敗的原因分類，只給匿名統計用（UI 一律只看 available）。只讀 execFile 錯誤的
+ * 結構化欄位：spawn 回 ENOENT＝找不到執行檔；被 timeout 砍掉（killed／ETIMEDOUT）＝逾時；
+ * 其餘（權限、程式自己結束碼非 0、輸出過大…）都是 error。從不看錯誤訊息。
+ */
+function classifyToolFailure(error) {
+  if (error && error.code === 'ENOENT') return 'missing';
+  // execFile 逾時：killed=true、有 signal、code 是 null。輸出過大也會被砍（killed=true），
+  // 但那時 code 是 ERR_CHILD_PROCESS_STDIO_MAXBUFFER，不能算成逾時。
+  if (error && (error.code === 'ETIMEDOUT' || (error.killed === true && error.signal && error.code == null))) return 'timeout';
+  return 'error';
+}
+
+async function probeTool(command, args, options = {}) {
   const run = options.execFileImpl || execFileAsync;
   try {
     const { stdout, stderr } = await run(command, args, {
-      timeout: 2500,
+      timeout: TOOL_TIMEOUT_MS,
       windowsHide: true,
       maxBuffer: 256 * 1024,
       env: TOOL_ENV,
     });
     const firstLine = String(stdout || stderr || '').split(/\r?\n/).find(Boolean) || '';
-    return { available: true, version: firstLine.slice(0, 160) };
-  } catch (_) {
-    return { available: false, version: null };
+    return { result: { available: true, version: firstLine.slice(0, 160) }, state: 'ok' };
+  } catch (error) {
+    return { result: { available: false, version: null }, state: classifyToolFailure(error) };
   }
+}
+
+async function toolStatus(command, args, options = {}) {
+  return (await probeTool(command, args, options)).result;
+}
+
+/** ffmpeg 與 ffprobe 要兩個都能用才算可用；不能用時取較嚴重的原因（找不到 > 逾時 > 其他） */
+function combinedState(...states) {
+  for (const state of ['missing', 'timeout', 'error']) if (states.includes(state)) return state;
+  return 'ok';
 }
 
 // Deliberately contains public product/tool state only: callers may show it in
@@ -60,11 +85,14 @@ async function getSystemCheck(options = {}) {
 
 async function probeTools(options, nowMs) {
   const resolvedFfmpeg = ffmpegProvider.resolveFfmpegPaths();
-  const [ytdlp, ffmpeg, ffprobe] = await Promise.all([
-    toolStatus(YTDLP_COMMAND, ['--version'], options),
-    toolStatus(resolvedFfmpeg?.ffmpeg || 'ffmpeg', ['-version'], options),
-    toolStatus(resolvedFfmpeg?.ffprobe || 'ffprobe', ['-version'], options),
+  const [ytdlpProbe, ffmpegProbe, ffprobeProbe] = await Promise.all([
+    probeTool(YTDLP_COMMAND, ['--version'], options),
+    probeTool(resolvedFfmpeg?.ffmpeg || 'ffmpeg', ['-version'], options),
+    probeTool(resolvedFfmpeg?.ffprobe || 'ffprobe', ['-version'], options),
   ]);
+  const ytdlp = ytdlpProbe.result;
+  const ffmpeg = ffmpegProbe.result;
+  const ffprobe = ffprobeProbe.result;
   const audioToolsAvailable = ffmpeg.available && ffprobe.available;
   const payload = {
     appVersion: APP_VERSION,
@@ -77,8 +105,9 @@ async function probeTools(options, nowMs) {
   };
   // 只在真的重新探測時記錄（跳過快取命中），避免 60 秒內同一個結果被記很多次；
   // 布林語意本身已經冪等，這裡只是不必要地少做幾次函式呼叫。
-  usageTelemetry.recordDependency('ytdlp', ytdlp.available);
-  usageTelemetry.recordDependency('ffmpeg', audioToolsAvailable);
+  // 2.4.0 起細分原因：ok／missing（找不到）／timeout／error。畫面上顯示的內容不變。
+  usageTelemetry.recordDependency('ytdlp', ytdlpProbe.state);
+  usageTelemetry.recordDependency('ffmpeg', combinedState(ffmpegProbe.state, ffprobeProbe.state));
   return {
     checkedAt: nowMs,
     payload,
@@ -94,4 +123,4 @@ function clearCache() {
   pendingProbe = null;
 }
 
-module.exports = { getSystemCheck, toolStatus, clearCache, _resetForTests: clearCache };
+module.exports = { getSystemCheck, toolStatus, probeTool, classifyToolFailure, combinedState, clearCache, _resetForTests: clearCache };

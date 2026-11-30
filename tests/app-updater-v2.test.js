@@ -399,16 +399,17 @@ testAsync('applyStagedUpdate 安裝失敗觸發回滾時，標記檔記 ok:false
     const marker = readMarker(targetRoot);
     assert.equal(marker.ok, false);
     assert.equal(typeof marker.appliedAt, 'string');
-    // 標記檔的欄位表只有 ok/appliedAt——telemetry-fields.js 目前只定義
-    // update.ok／update.failed 兩個布林旗標，故意不含技術性錯誤內容。
-    assert.deepEqual(Object.keys(marker).sort(), ['appliedAt', 'ok']);
+    // 標記檔只有 ok／appliedAt，加上封閉分類 code（2.4.0 起對應 update.fail.*）；
+    // 故意不含錯誤訊息、路徑或其他技術細節。
+    assert.deepEqual(Object.keys(marker).sort(), ['appliedAt', 'code', 'ok']);
+    assert.equal(marker.code, 'apply', '替換失敗並已還原的分類是 apply: ');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('immutable runtime 驗證失敗（handoff 後基準被動過）的分支也會寫失敗標記', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'server', 'services', 'app-updater-runner-v2.js'), 'utf8');
   const block = source.slice(source.indexOf('if (!runtimeCheck.ok)'), source.indexOf('appendLog(plan.logFile, \'Immutable runtime baseline verified'));
-  assert.ok(block.includes('writeUpdateResultMarker(plan.targetRoot, false)'),
+  assert.ok(block.includes("writeUpdateResultMarker(plan.targetRoot, false, { code: 'verify' })"),
     'runtime baseline 被拒的分支必須也寫失敗標記，否則這條路徑的更新結果永遠不會被回報: ');
 });
 

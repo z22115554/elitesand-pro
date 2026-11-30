@@ -405,6 +405,8 @@ router.post('/library/:id/analyze-sections', requirePin, async (req, res) => {
     const jobId = await sectionAnalysisJobs.startJobForTrack(trackId, {
       inputPath: path.join(downloadsDir, entry.filename),
     });
+    // 匿名統計（EULA §7.9(b)，2.4.0 起）：段落分析已啟動（含排進佇列）
+    try { require('../../services/usage-telemetry').recordFeature('section_analysis'); } catch (_) { /* 不影響分析 */ }
     // jobId 為 null 代表已經有另一首在跑，這首排進佇列了（見 section-analysis-jobs.js）
     // ——不是失敗，前端靠 sections:progress 的 stage:'queued' 顯示排隊中。
     res.json({ ok: true, jobId, queued: jobId === null });

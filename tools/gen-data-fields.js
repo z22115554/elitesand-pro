@@ -42,8 +42,22 @@ const groups = [
     ...f.COUNT_BUCKETS.map((b) => `incident.socket_reconnect.${b}`),
   ]],
   ['依賴與更新健康度', [
-    ...f.DEPENDENCIES.flatMap((d) => [`dep.${d}_ok`, `dep.${d}_missing`]),
+    ...f.DEPENDENCIES.flatMap((d) => f.DEPENDENCY_STATES.map((s) => `dep.${d}_${s}`)),
     'update.ok', 'update.failed',
+    ...f.UPDATE_FAILURE_CODES.map((c) => `update.fail.${c}`),
+    ...f.UPDATE_EVENTS.map((n) => `update.${n}`),
+    ...f.STARTUP_STATES.map((n) => `startup.${n}`),
+  ]],
+  ['歌詞模板與文字PV 設定', [
+    ...f.LYRIC_TEMPLATES.map((id) => `template.${id}`), 'template.custom',
+    ...Object.entries(f.PV_SETTINGS).flatMap(([n, values]) => values.map((v) => `pv.${n}.${v}`)),
+    ...f.PV_OPTINS.map((n) => `pv.optin.${n}`),
+  ]],
+  ['電腦等級、平台、語言與安裝天數（全部分桶）', [
+    ...f.ENV_OS.map((n) => `env.os.${n}`), ...f.ENV_ARCH.map((n) => `env.arch.${n}`),
+    ...f.GPU_VENDORS.map((n) => `env.gpu.${n}`), ...f.VRAM_BUCKETS.map((n) => `env.vram.${n}`),
+    ...f.RAM_BUCKETS.map((n) => `env.ram.${n}`), ...f.CORE_BUCKETS.map((n) => `env.cores.${n}`),
+    ...f.UI_LANGUAGES.map((n) => `env.lang.${n}`), ...f.INSTALL_AGE_BUCKETS.map((n) => `install.age.${n}`),
   ]],
   ['AI 分離（硬體一律分桶）', [
     ...f.AI_BACKENDS.map((b) => `ai.backend.${b}`),

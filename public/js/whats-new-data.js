@@ -145,6 +145,10 @@
       title: ['匯入客製歌詞模板', 'Import custom lyric templates', 'カスタム歌詞テンプレートの読み込み', '커스텀 가사 템플릿 가져오기', '导入自定义歌词模板'],
       desc: ['收到專屬的 .estemplate 模板檔時，拖進面板或按「匯入客製模板…」就會多一張模板卡片，字型、顏色、位置等設定照常可調。只接受作者簽章過的檔案。', 'Drag a .estemplate file onto the panel or use “Import custom template…” to add it to the template picker; font, color and position settings work as usual. Only author-signed files are accepted.', '.estemplate ファイルをパネルにドラッグするか「カスタムテンプレートを読み込む…」を押すと、テンプレート一覧に追加されます。フォント・色・位置などの設定もそのまま使えます。作者の署名付きファイルのみ受け付けます。', '.estemplate 파일을 패널에 끌어다 놓거나 “커스텀 템플릿 가져오기…”를 누르면 템플릿 목록에 추가됩니다. 글꼴·색·위치 설정도 그대로 쓸 수 있습니다. 제작자가 서명한 파일만 받습니다.', '收到专属的 .estemplate 模板文件时，拖进面板或按“导入自定义模板…”就会多一张模板卡片，字体、颜色、位置等设置照常可调。只接受作者签名过的文件。'],
     },
+    {
+      title: ['匿名使用統計多記幾項', 'Anonymous usage statistics cover a bit more', '匿名利用統計の項目を追加', '익명 사용 통계 항목 추가', '匿名使用统计多记几项'],
+      desc: ['每日匿名統計新增：更新與啟動是否順利、用到哪些功能與歌詞模板，以及電腦的大概等級與介面語言。一樣是匿名的，也可以在「設定」關閉。', 'The daily anonymous statistics now also note whether updates and startup went smoothly, which features and lyric templates were used, and the rough class of your computer and interface language. It is still anonymous and can be turned off in Settings.', '毎日の匿名統計に、更新と起動が順調だったか、使った機能と歌詞テンプレート、パソコンのおおよその性能と表示言語を追加しました。これまでどおり匿名で、「設定」でオフにできます。', '매일 익명 통계에 업데이트와 시작이 순조로웠는지, 사용한 기능과 가사 템플릿, 컴퓨터의 대략적인 사양과 화면 언어를 추가했습니다. 여전히 익명이며 「설정」에서 끌 수 있습니다.', '每日匿名统计新增：更新与启动是否顺利、用到哪些功能与歌词模板，以及电脑的大概等级与界面语言。一样是匿名的，也可以在「设置」关闭。'],
+    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

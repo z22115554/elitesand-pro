@@ -80,7 +80,7 @@
     clock: currentClock,
     getOptions: () => prefs,
     onSync: sendOverlay,
-    onFinish: (take) => { if (feedback) feedback.finish(take); reportScore(take); },
+    onFinish: (take) => { if (feedback) feedback.finish(take); window.UsageFeatures?.report('practice'); reportScore(take); },
     onLevel: renderLevel,
     onHint: (kind) => { if (kind === 'quiet' && detector.mode === 'mic') toast(t('practice.micQuiet'), 'warning'); },
     onUpdate: (kind) => { if (kind !== 'score') renderStats(); else renderScore(); },

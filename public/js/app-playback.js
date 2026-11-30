@@ -1084,6 +1084,8 @@
     const wantSeparation = hasStems && !playSingle;
     separationActive = wantSeparation;
     dualAudioActive = wantDualAudio;
+    // 只有真的要播（不是載入待命）才算用了雙路輸出
+    if (wantDualAudio && autoplay) window.UsageFeatures?.report('dual_audio');
     if (wantSeparation) ensureVocalsChain();
     if (!playSingle) wireDualRouting(wantDualAudio);
     // sink 切換與 stem decode 平行進行，但真正 SoundTouch.play() 會等兩邊都 settled。
