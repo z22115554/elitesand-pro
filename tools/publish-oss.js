@@ -185,7 +185,9 @@ function syncMode(args, target) {
     const staged = git(target, ['diff', '--cached', '--name-only'], { stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     if (!staged) continue; // 公開範圍沒變化，跳過
 
-    const body = git(ROOT, ['log', '-1', '--format=%B', sha], { stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd();
+    // 私人工作紀錄（Claude 工作階段網址）不帶進公開倉
+    const body = git(ROOT, ['log', '-1', '--format=%B', sha], { stdio: ['ignore', 'pipe', 'ignore'] })
+      .replace(/^Claude-Session:.*(?:\n|$)/gm, '').trimEnd();
     const authorDate = git(ROOT, ['log', '-1', '--format=%aI', sha], { stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     const message = `${body}\n\n${SOURCE_TRAILER}${sha}\n`;
     const msgFile = path.join(target, '.oss-commit-msg.tmp');
