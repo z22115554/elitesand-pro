@@ -95,6 +95,8 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 排版模式：在預覽裡直接拖歌詞、拖歌單、拉大小，OBS 會跟著動，拖錯可以復原；模板挑選時有動態預覽。
 - 可以匯入作者簽章過的客製歌詞模板（`.estemplate`）。
 - 文字PV 新增華麗度（內斂／華麗／全開）、間奏畫面選項、聲嶼原創部件、濃厚恐怖與閃爍類效果開關；可多開一個「歌詞後景」來源放在角色下面。
+- 文字PV 版位：兩側／置中／下半（下半只避開頭臉框）。後景層可選「背後大字」或「置中PV」（角色後面畫一份置中的完整文字PV，間奏畫面可另外設定）；Spout 可同時輸出後景，前後景各一個 Sender。
+- 連上 OBS 時，預覽底下看得到目前直播場景的即時畫面；設定分頁並可搜尋。
 
 #### 直播歌單
 
@@ -105,6 +107,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 可建立、保存與切換不同直播場次。
 - 極簡歌單：大字顯示正在唱、底部跑馬燈列出已唱，四種外觀，附常駐小動畫與跟著播放狀態動的音波。
 - 單曲看板：只顯示正在唱的歌，沒在唱時顯示自訂待機文字，十種外觀。
+- 每個歌單版型都能在沒播歌時顯示待機文字。
 
 #### Twitch 點歌
 
@@ -284,6 +287,8 @@ Ten performance templates, each with independent style settings (font, size, col
 - Layout mode: drag lyrics and the setlist right in the preview and resize them, and OBS follows; mistakes can be undone. Templates show an animated preview when you pick one.
 - Import custom lyric templates (`.estemplate`) signed by their author.
 - Lyric PV adds flair levels (restrained / ornate / full), interlude display options, Elitesand original parts, and switches for dense horror and flashing effects; an extra "lyrics back layer" source can sit below your avatar.
+- Lyric PV placement: Sides / Centre / Bottom (Bottom only avoids the face box). The back layer can draw a big word behind you or a full centred Lyric PV (with its own interlude display); Spout can also output the back layer as a second sender.
+- When connected to OBS, the previews show your live scene underneath; settings are split into tabs with search.
 
 #### Live setlist
 
@@ -294,6 +299,7 @@ Ten performance templates, each with independent style settings (font, size, col
 - Create, save, and switch between stream sessions.
 - Minimal setlist: big "now singing" text with a ticker of sung songs, four looks, a gentle idle animation, and a waveform that follows playback.
 - Now-playing board: shows only the current song, with your own idle text between songs, in ten looks.
+- Every setlist layout can show idle text when nothing is playing.
 
 #### Twitch song requests
 
@@ -472,6 +478,8 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - レイアウトモード：プレビューで歌詞やセットリストを直接ドラッグ・サイズ変更でき、OBS も追従します。元に戻すも可能。テンプレート選択時はアニメーションでプレビューできます。
 - 作者の署名付きカスタム歌詞テンプレート（`.estemplate`）を取り込めます。
 - 文字PV に華やかさ（控えめ／華やか／全開）、間奏表示の選択、聲嶼オリジナルパーツ、濃厚ホラーと点滅系エフェクトのスイッチを追加。キャラクターの下に置く「歌詞後景」ソースも追加できます。
+- 文字PV の配置：両側／中央／下半分（下半分は顔の枠だけを避けます）。後景レイヤーは「背後の大きな文字」か「中央PV」（キャラクターの後ろに中央構図の文字PV を丸ごと描画、間奏表示は別設定可）を選べ、Spout で後景も 2 つ目の Sender として出力できます。
+- OBS に接続すると、プレビューの下に配信中のシーンが表示されます。設定はタブ分けと検索に対応。
 
 #### セットリスト
 
@@ -482,6 +490,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - セッションの作成・保存・切り替え。
 - ミニマルセットリスト：歌唱中の曲を大きく表示し、歌い終えた曲を下部のティッカーで流します。外観は 4 種類、常時の小さなアニメーションと再生に合わせて動く波形付き。
 - 単曲ボード：歌唱中の曲だけを表示し、歌っていない間は自分で決めた待機文字を表示。外観は 10 種類。
+- すべてのセットリスト型で、再生していないときに待機テキストを出せます。
 
 #### Twitch リクエスト
 
@@ -660,6 +669,8 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 레이아웃 모드: 미리보기에서 가사와 세트리스트를 직접 끌어 옮기고 크기를 바꾸면 OBS도 따라 움직이며, 실행 취소도 됩니다. 템플릿을 고를 때 움직이는 미리보기를 볼 수 있습니다.
 - 제작자 서명이 있는 커스텀 가사 템플릿(`.estemplate`)을 가져올 수 있습니다.
 - 텍스트 PV에 화려함 단계(절제／화려／전부), 간주 화면 옵션, 성서 오리지널 파츠, 진한 호러와 깜빡임 효과 스위치를 추가했습니다. 캐릭터 아래에 두는 "가사 후경" 소스도 추가할 수 있습니다.
+- 텍스트 PV 배치: 양쪽／가운데／아래쪽(아래쪽은 얼굴 틀만 피함). 후경 레이어는 "뒤쪽 큰 글자" 또는 "가운데 PV"(캐릭터 뒤에 가운데 구도의 텍스트 PV 전체, 간주 화면은 따로 설정 가능)를 고를 수 있고, Spout로 후경도 두 번째 Sender로 출력할 수 있습니다.
+- OBS에 연결하면 미리보기 아래에 방송 중인 장면이 보입니다. 설정은 탭으로 나뉘고 검색할 수 있습니다.
 
 #### 라이브 세트리스트
 
@@ -670,6 +681,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 세션 생성·저장·전환.
 - 미니멀 세트리스트: 지금 부르는 곡을 크게, 부른 곡은 아래 티커로 표시. 외관 4종, 상시 작은 애니메이션과 재생에 맞춰 움직이는 파형 포함.
 - 단일 곡 보드: 지금 부르는 곡만 표시하고, 부르지 않을 때는 직접 정한 대기 문구를 표시. 외관 10종.
+- 모든 세트리스트 레이아웃에서 재생하지 않을 때 대기 문구를 띄울 수 있습니다.
 
 #### Twitch 신청곡
 
@@ -848,6 +860,8 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 排版模式：在预览里直接拖动歌词、歌单并调整大小，OBS 会跟着动，拖错可以撤销；挑选模板时有动态预览。
 - 可以导入作者签名过的自定义歌词模板（`.estemplate`）。
 - 文字PV 新增华丽度（内敛／华丽／全开）、间奏画面选项、声屿原创部件、浓厚恐怖与闪烁类效果开关；可多开一个“歌词后景”来源放在角色下面。
+- 文字PV 版位：两侧／置中／下半（下半只避开头脸框）。后景层可选“背后大字”或“置中PV”（角色后面画一份置中的完整文字PV，间奏画面可另外设置）；Spout 可同时输出后景，前后景各一个 Sender。
+- 连上 OBS 时，预览下方看得到当前直播场景的实时画面；设置分成标签页并可搜索。
 
 #### 直播歌单
 
@@ -858,6 +872,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 可创建、保存与切换不同直播场次。
 - 极简歌单：大字显示正在唱、底部跑马灯列出已唱，四种外观，附常驻小动画与跟着播放状态动的音波。
 - 单曲看板：只显示正在唱的歌，没在唱时显示自定义待机文字，十种外观。
+- 每个歌单版型都能在没播歌时显示待机文字。
 
 #### Twitch 点歌
 

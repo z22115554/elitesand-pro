@@ -16,7 +16,7 @@
   const RELEASES = [
     {
       version: '1.3.2',
-      date: '2026-12-01',
+      date: '2026-12-02',
       items: [
         {
           feature: 'ai-storage',
@@ -50,11 +50,11 @@
         {
           feature: 'jizura-flair',
           title: ['文字PV 華麗度', 'Flair for Lyric PV', '文字PV の華やかさ', '텍스트 PV 화려함', '文字PV 华丽度'],
-          desc: ['文字PV 多了「華麗度」：內斂（跟以前一樣）／華麗／全開。華麗以上每句換不同的大版面、加轉場與色偏殘影、優先用聲嶼原創與キネティック部件，並跟著歌曲的節拍與音量動；全開再加強烈鏡頭與拆筆畫。沒選過時置中預設華麗、兩側／偏左／偏右預設內斂；兩側模式一律不蓋中間。',
-            'Lyric PV has a new Flair setting: Restrained (as before), Ornate and All out. Ornate and above use a different, bigger layout every line, add transitions and colour ghosts, favour Elitesand originals and kinetic parts, and move with the song\'s beat and loudness; All out adds strong camera moves and shattering glyphs. Until you choose, Centre defaults to Ornate and Sides / Left / Right to Restrained; Sides never covers the centre.',
-            '文字PV に「華やかさ」を追加：控えめ（従来どおり）／華やか／全開。華やか以上は行ごとに違う大きなレイアウト、トランジションと色ズレ残像、聲嶼オリジナルとキネティック系を優先し、曲のビートと音量に合わせて動きます。全開では強いカメラと文字の分解も。未選択時は中央＝華やか、両側／左寄せ／右寄せ＝控えめ。両側モードは中央を覆いません。',
-            '텍스트 PV에 "화려함"이 생겼습니다: 절제(기존과 같음)/화려하게/풀가동. 화려하게 이상은 줄마다 다른 큰 레이아웃, 전환과 색 번짐 잔상, 성서 오리지널·키네틱 파츠 우선, 곡의 박자와 음량에 맞춘 움직임을 씁니다. 풀가동은 강한 카메라와 글자 분해까지. 선택 전에는 가운데＝화려하게, 양쪽/왼쪽/오른쪽＝절제이며, 양쪽 모드는 가운데를 가리지 않습니다.',
-            '文字PV 多了“华丽度”：内敛（跟以前一样）／华丽／全开。华丽以上每句换不同的大版面、加转场与色偏残影、优先用声屿原创与キネティック部件，并跟着歌曲的节拍与音量动；全开再加强烈镜头与拆笔画。没选过时置中默认华丽、两侧／偏左／偏右默认内敛；两侧模式一律不盖中间。'],
+          desc: ['文字PV 多了「華麗度」：內斂（跟以前一樣）／華麗／全開。華麗以上每句換不同的大版面、加轉場與色偏殘影、優先用聲嶼原創與キネティック部件，並跟著歌曲的節拍與音量動；全開再加強烈鏡頭與拆筆畫。沒選過時置中預設華麗、兩側／下半預設內斂；兩側模式一律不蓋中間。',
+            'Lyric PV has a new Flair setting: Restrained (as before), Ornate and All out. Ornate and above use a different, bigger layout every line, add transitions and colour ghosts, favour Elitesand originals and kinetic parts, and move with the song\'s beat and loudness; All out adds strong camera moves and shattering glyphs. Until you choose, Centre defaults to Ornate and Sides / Bottom to Restrained; Sides never covers the centre.',
+            '文字PV に「華やかさ」を追加：控えめ（従来どおり）／華やか／全開。華やか以上は行ごとに違う大きなレイアウト、トランジションと色ズレ残像、聲嶼オリジナルとキネティック系を優先し、曲のビートと音量に合わせて動きます。全開では強いカメラと文字の分解も。未選択時は中央＝華やか、両側／下半分＝控えめ。両側モードは中央を覆いません。',
+            '텍스트 PV에 "화려함"이 생겼습니다: 절제(기존과 같음)/화려하게/풀가동. 화려하게 이상은 줄마다 다른 큰 레이아웃, 전환과 색 번짐 잔상, 성서 오리지널·키네틱 파츠 우선, 곡의 박자와 음량에 맞춘 움직임을 씁니다. 풀가동은 강한 카메라와 글자 분해까지. 선택 전에는 가운데＝화려하게, 양쪽/아래쪽＝절제이며, 양쪽 모드는 가운데를 가리지 않습니다.',
+            '文字PV 多了“华丽度”：内敛（跟以前一样）／华丽／全开。华丽以上每句换不同的大版面、加转场与色偏残影、优先用声屿原创与キネティック部件，并跟着歌曲的节拍与音量动；全开再加强烈镜头与拆笔画。没选过时置中默认华丽、两侧／下半默认内敛；两侧模式一律不盖中间。'],
         },
         {
           feature: 'jizura-flashy',
@@ -88,6 +88,53 @@
         {
           title: ['匿名使用統計多記幾項', 'Anonymous usage statistics cover a bit more', '匿名利用統計の項目を追加', '익명 사용 통계 항목 추가', '匿名使用统计多记几项'],
           desc: ['每日匿名統計新增：更新與啟動是否順利、用到哪些功能與歌詞模板，以及電腦的大概等級與介面語言。一樣是匿名的，也可以在「設定」關閉。', 'The daily anonymous statistics now also note whether updates and startup went smoothly, which features and lyric templates were used, and the rough class of your computer and interface language. It is still anonymous and can be turned off in Settings.', '毎日の匿名統計に、更新と起動が順調だったか、使った機能と歌詞テンプレート、パソコンのおおよその性能と表示言語を追加しました。これまでどおり匿名で、「設定」でオフにできます。', '매일 익명 통계에 업데이트와 시작이 순조로웠는지, 사용한 기능과 가사 템플릿, 컴퓨터의 대략적인 사양과 화면 언어를 추가했습니다. 여전히 익명이며 「설정」에서 끌 수 있습니다.', '每日匿名统计新增：更新与启动是否顺利、用到哪些功能与歌词模板，以及电脑的大概等级与界面语言。一样是匿名的，也可以在「设置」关闭。'],
+        },
+        {
+          feature: 'jizura-back-interlude',
+          title: ["後景置中PV 的間奏畫面可以另外選","Centered PV: its own interlude screen","中央PV の間奏画面を別に選べます","가운데 PV 간주 화면 따로 선택","后景居中PV 的间奏画面可以另外选"],
+          desc: ["預設跟前景一樣；也可以讓前景不顯示、後景照樣倒數，或反過來。","By default it follows the front; you can also hide the front interlude while the back keeps its countdown, or the other way round.","既定は前面と同じです。前面は非表示にして背景だけカウントダウン、またはその逆にもできます。","기본은 앞쪽과 같습니다. 앞쪽은 숨기고 뒷배경만 카운트다운하거나 그 반대도 됩니다.","默认跟前景一样；也可以让前景不显示、后景照样倒数，或反过来。"],
+        },
+        {
+          feature: 'jizura-placement-bottom',
+          title: ["文字PV 新版位「下半」","Lyric PV: new \"Bottom\" placement","歌詞PV に新しい配置「下半分」","가사 PV 새 위치 \"아래쪽\"","文字PV 新版位“下半”"],
+          desc: ["整份文字PV 放在頭臉框以下的畫面下半，蓋到身體沒關係、頭臉留給主播；頭臉框在排版模式拉。偏左／偏右拿掉了（實際上閃不開角色），原本選偏左／偏右的會改成兩側。","The whole lyric PV sits in the lower part of the screen below the face box: covering the body is fine, the face stays clear. Drag the face box in layout mode. Left and Right were removed (they did not really avoid the avatar); if you used them you now get Sides.","歌詞PV 全体を顔枠より下の画面下半分に置きます。体に重なるのはかまわず、顔は空けます。顔枠はレイアウトモードで調整します。左寄せ／右寄せは削除しました（実際にはキャラクターを避けきれないため）。使っていた場合は両側になります。","가사 PV 전체를 얼굴 상자 아래 화면 아래쪽에 둡니다. 몸은 가려도 되고 얼굴은 비워 둡니다. 얼굴 상자는 배치 모드에서 조정합니다. 왼쪽/오른쪽은 없앴습니다(실제로 캐릭터를 피하지 못해서). 쓰고 있었다면 양쪽으로 바뀝니다.","整份文字PV 放在头脸框以下的画面下半，盖到身体没关系、头脸留给主播；头脸框在排版模式拉。偏左／偏右拿掉了（实际上避不开角色），原本选偏左／偏右的会改成两侧。"],
+        },
+        {
+          feature: 'jizura-layer-size',
+          title: ["排版模式可以調文字PV 前景／後景大小","Layout mode: Lyric PV front and back size","レイアウトモードで歌詞PV の前面／背景のサイズを調整","배치 모드에서 가사 PV 앞쪽/뒷배경 크기 조정","排版模式可以调文字PV 前景／后景大小"],
+          desc: ["排版模式的工具列多了「前景大小」「後景大小」（50%～150%，整層縮放、背景圖形照樣鋪滿；後景大小用在「置中PV」）。","The layout mode toolbar now has Front size and Back size (50%–150%, scaling the whole layer while background graphics stay full screen; Back size applies to Centered PV).","レイアウトモードのツールバーに「前面のサイズ」「背景のサイズ」を追加しました（50%～150%、レイヤー全体を拡大縮小し、背景グラフィックは全面のまま。背景のサイズは「中央PV」で使います）。","배치 모드 도구 모음에 \"앞쪽 크기\", \"뒷배경 크기\"가 생겼습니다(50%~150%, 층 전체를 확대·축소하고 배경 그래픽은 전체 화면 유지. 뒷배경 크기는 \"가운데 PV\"에 적용).","排版模式的工具列多了“前景大小”“后景大小”（50%～150%，整层缩放、背景图形照样铺满；后景大小用在“居中PV”）。"],
+        },
+        {
+          feature: 'jizura-back-seed',
+          title: ["後景置中PV 可選跟前景同一組或另一組演出","Centered PV: same variation as the front, or a different one","中央PV を前面と同じパターンにするか別にするか選べます","가운데 PV를 앞쪽과 같은 조합으로 할지 다르게 할지 선택","后景居中PV 可选跟前景同一组或另一组演出"],
+          desc: ["選「跟前景相同」兩層看起來是同一套（字型、配色）；選「另一組」後景自己變化。","\"Same as front\" makes both layers look like one set (fonts and colours); \"Different\" lets the back layer vary on its own.","「前面と同じ」は 2 層がひとそろいに見え（書体・配色）、「別のパターン」は背景が独自に変化します。","\"앞쪽과 같게\"는 두 층이 한 세트로 보이고(글꼴·배색), \"다른 조합\"은 뒷배경이 따로 바뀝니다.","选“跟前景相同”两层看起来是同一套（字体、配色）；选“另一组”后景自己变化。"],
+        },
+        {
+          feature: 'jizura-back-mode',
+          title: ["文字PV 後景可以畫置中的文字PV","Lyric PV back layer can show a centered lyric PV","歌詞PV の背景に中央の歌詞PV を表示","가사 PV 뒷배경에 가운데 가사 PV 표시","文字PV 后景可以画居中的文字PV"],
+          desc: ["後景層多一個選項「置中PV」：角色後面用原構圖置中畫一份完整的文字PV（歌詞、裝飾、背景），角色前面的歌詞照常顯示。原本的「背後大字」仍是預設。","The back layer has a new option, \"Centered PV\": a full lyric PV in the original centered layout (lyrics, decorations and background) plays behind your avatar, while the lyrics in front still show as usual. \"Big word\" stays the default.","背景レイヤーに「中央PV」を追加しました。キャラクターの後ろで、元の中央構図の歌詞PV（歌詞・装飾・背景）をまるごと描き、前面の歌詞もいつもどおり表示します。これまでの「大きな文字」が引き続き既定です。","뒷배경 레이어에 \"가운데 PV\" 옵션이 생겼습니다. 캐릭터 뒤에 원래의 가운데 구도로 가사 PV 전체(가사, 장식, 배경)를 그리고, 앞쪽 가사도 평소처럼 나옵니다. 기존 \"큰 글자\"가 계속 기본값입니다.","后景层多一个选项“居中PV”：角色后面用原构图居中画一份完整的文字PV（歌词、装饰、背景），角色前面的歌词照常显示。原本的“背后大字”仍是默认。"],
+        },
+        {
+          feature: 'spout-back',
+          title: ["Spout 可以同時輸出歌詞後景","Spout can also send the lyrics back layer","Spout で歌詞の背景レイヤーも送れます","Spout로 가사 뒷배경도 함께 보내기","Spout 可以同时输出歌词后景"],
+          desc: ["桌面版 Spout 透明輸出勾「同時輸出歌詞後景」，會多一個後景 Sender：在 Shoost 等接收軟體把後景放在角色下面、歌詞放在角色上面，跟 OBS 的兩個來源一樣分層。","In the desktop Spout output, turn on \"Also send the lyrics back layer\" to get a second back-layer sender. In Shoost or another receiver, put the back layer below your avatar and the lyrics above it, just like the two OBS sources.","デスクトップ版の Spout 透過出力で「歌詞の背景レイヤーも送る」をオンにすると、背景用の Sender が 1 つ増えます。Shoost などの受信ソフトで背景をキャラクターの下、歌詞を上に置けば、OBS の 2 つのソースと同じように重ねられます。","데스크톱 Spout 투명 출력에서 \"가사 뒷배경도 함께 보내기\"를 켜면 뒷배경 Sender가 하나 더 생깁니다. Shoost 등 수신 프로그램에서 뒷배경은 캐릭터 아래, 가사는 위에 두면 OBS의 두 소스처럼 층을 나눌 수 있습니다.","桌面版 Spout 透明输出勾“同时输出歌词后景”，会多一个后景 Sender：在 Shoost 等接收软件把后景放在角色下面、歌词放在角色上面，跟 OBS 的两个来源一样分层。"],
+        },
+        {
+          feature: 'setlist-idle-slot',
+          title: ['每個歌單版型都能顯示待機文字', 'Idle text for every setlist layout', 'すべてのセットリスト型で待機テキスト', '모든 세트리스트 레이아웃에 대기 문구', '每个歌单版型都能显示待机文字'],
+          desc: ['沒播歌時，歌單「正在播放」那格可以改成顯示自訂的待機文字，所有版型都能用（預設關）。',
+            'When nothing is playing, the "now playing" slot of any setlist layout can show your own idle text (off by default).',
+            '曲を再生していないとき、どのセットリスト型でも「再生中」の枠に自分で決めた待機テキストを出せます（既定はオフ）。',
+            '곡을 재생하지 않을 때 모든 세트리스트 레이아웃의 "재생 중" 칸에 직접 정한 대기 문구를 띄울 수 있습니다(기본 꺼짐).',
+            '没播歌时，歌单“正在播放”那格可以改成显示自定义的待机文字，所有版型都能用（默认关闭）。'],
+        },
+        {
+          title: ['畫面頁預覽看得到 OBS 畫面', 'See your OBS scene under the preview', '画面ページのプレビューで OBS の画面を確認', '화면 페이지 미리보기에서 OBS 화면 보기', '画面页预览看得到 OBS 画面'],
+          desc: ['連上 OBS 時，歌詞與歌單預覽底下會鋪上目前直播場景的即時畫面；沒連 OBS 的桌面版也能擷取 OBS 預覽視窗當底圖（影像不存檔、不外送）。預覽與設定之間可以拖拉調寬，設定分成分頁並可搜尋。',
+            'When connected to OBS, the lyric and setlist previews show your current scene underneath; without OBS, the desktop app can capture the OBS preview window instead (never saved or sent anywhere). The preview and settings can be resized by dragging, and settings are split into tabs with search.',
+            'OBS に接続していると、歌詞とセットリストのプレビューの下に現在のシーンが表示されます。OBS 未接続でもデスクトップ版は OBS のプレビューウィンドウを取り込めます（映像は保存も送信もしません）。プレビューと設定の境目はドラッグで調整でき、設定はタブ分けと検索に対応しました。',
+            'OBS에 연결되면 가사·세트리스트 미리보기 아래에 현재 장면이 실시간으로 깔립니다. OBS에 연결하지 않아도 데스크톱 앱은 OBS 미리보기 창을 캡처해 쓸 수 있습니다(영상은 저장·전송하지 않음). 미리보기와 설정 사이는 끌어서 폭을 바꿀 수 있고, 설정은 탭으로 나뉘며 검색할 수 있습니다.',
+            '连上 OBS 时，歌词与歌单预览下方会铺上当前直播场景的实时画面；没连 OBS 的桌面版也能捕获 OBS 预览窗口当底图（画面不保存、不外传）。预览与设置之间可以拖拽调宽，设置分成标签页并可搜索。'],
         },
         {
           title: ['修正與改善', 'Fixes and improvements', '修正と改善', '수정 및 개선', '修正与改进'],
@@ -169,36 +216,6 @@
   ];
 
   const UNRELEASED = [
-    {
-      feature: 'jizura-back-interlude',
-      title: ["後景置中PV 的間奏畫面可以另外選","Centered PV: its own interlude screen","中央PV の間奏画面を別に選べます","가운데 PV 간주 화면 따로 선택","后景居中PV 的间奏画面可以另外选"],
-      desc: ["預設跟前景一樣；也可以讓前景不顯示、後景照樣倒數，或反過來。","By default it follows the front; you can also hide the front interlude while the back keeps its countdown, or the other way round.","既定は前面と同じです。前面は非表示にして背景だけカウントダウン、またはその逆にもできます。","기본은 앞쪽과 같습니다. 앞쪽은 숨기고 뒷배경만 카운트다운하거나 그 반대도 됩니다.","默认跟前景一样；也可以让前景不显示、后景照样倒数，或反过来。"],
-    },
-    {
-      feature: 'jizura-placement-bottom',
-      title: ["文字PV 新版位「下半」","Lyric PV: new \"Bottom\" placement","歌詞PV に新しい配置「下半分」","가사 PV 새 위치 \"아래쪽\"","文字PV 新版位“下半”"],
-      desc: ["整份文字PV 放在頭臉框以下的畫面下半，蓋到身體沒關係、頭臉留給主播；頭臉框在排版模式拉。偏左／偏右拿掉了（實際上閃不開角色），原本選偏左／偏右的會改成兩側。","The whole lyric PV sits in the lower part of the screen below the face box: covering the body is fine, the face stays clear. Drag the face box in layout mode. Left and Right were removed (they did not really avoid the avatar); if you used them you now get Sides.","歌詞PV 全体を顔枠より下の画面下半分に置きます。体に重なるのはかまわず、顔は空けます。顔枠はレイアウトモードで調整します。左寄せ／右寄せは削除しました（実際にはキャラクターを避けきれないため）。使っていた場合は両側になります。","가사 PV 전체를 얼굴 상자 아래 화면 아래쪽에 둡니다. 몸은 가려도 되고 얼굴은 비워 둡니다. 얼굴 상자는 배치 모드에서 조정합니다. 왼쪽/오른쪽은 없앴습니다(실제로 캐릭터를 피하지 못해서). 쓰고 있었다면 양쪽으로 바뀝니다.","整份文字PV 放在头脸框以下的画面下半，盖到身体没关系、头脸留给主播；头脸框在排版模式拉。偏左／偏右拿掉了（实际上避不开角色），原本选偏左／偏右的会改成两侧。"],
-    },
-    {
-      feature: 'jizura-layer-size',
-      title: ["排版模式可以調文字PV 前景／後景大小","Layout mode: Lyric PV front and back size","レイアウトモードで歌詞PV の前面／背景のサイズを調整","배치 모드에서 가사 PV 앞쪽/뒷배경 크기 조정","排版模式可以调文字PV 前景／后景大小"],
-      desc: ["排版模式的工具列多了「前景大小」「後景大小」（50%～150%，整層縮放、背景圖形照樣鋪滿；後景大小用在「置中PV」）。","The layout mode toolbar now has Front size and Back size (50%–150%, scaling the whole layer while background graphics stay full screen; Back size applies to Centered PV).","レイアウトモードのツールバーに「前面のサイズ」「背景のサイズ」を追加しました（50%～150%、レイヤー全体を拡大縮小し、背景グラフィックは全面のまま。背景のサイズは「中央PV」で使います）。","배치 모드 도구 모음에 \"앞쪽 크기\", \"뒷배경 크기\"가 생겼습니다(50%~150%, 층 전체를 확대·축소하고 배경 그래픽은 전체 화면 유지. 뒷배경 크기는 \"가운데 PV\"에 적용).","排版模式的工具列多了“前景大小”“后景大小”（50%～150%，整层缩放、背景图形照样铺满；后景大小用在“居中PV”）。"],
-    },
-    {
-      feature: 'jizura-back-seed',
-      title: ["後景置中PV 可選跟前景同一組或另一組演出","Centered PV: same variation as the front, or a different one","中央PV を前面と同じパターンにするか別にするか選べます","가운데 PV를 앞쪽과 같은 조합으로 할지 다르게 할지 선택","后景居中PV 可选跟前景同一组或另一组演出"],
-      desc: ["選「跟前景相同」兩層看起來是同一套（字型、配色）；選「另一組」後景自己變化。","\"Same as front\" makes both layers look like one set (fonts and colours); \"Different\" lets the back layer vary on its own.","「前面と同じ」は 2 層がひとそろいに見え（書体・配色）、「別のパターン」は背景が独自に変化します。","\"앞쪽과 같게\"는 두 층이 한 세트로 보이고(글꼴·배색), \"다른 조합\"은 뒷배경이 따로 바뀝니다.","选“跟前景相同”两层看起来是同一套（字体、配色）；选“另一组”后景自己变化。"],
-    },
-    {
-      feature: 'jizura-back-mode',
-      title: ["文字PV 後景可以畫置中的文字PV","Lyric PV back layer can show a centered lyric PV","歌詞PV の背景に中央の歌詞PV を表示","가사 PV 뒷배경에 가운데 가사 PV 표시","文字PV 后景可以画居中的文字PV"],
-      desc: ["後景層多一個選項「置中PV」：角色後面用原構圖置中畫一份完整的文字PV（歌詞、裝飾、背景），角色前面的歌詞照常顯示。原本的「背後大字」仍是預設。","The back layer has a new option, \"Centered PV\": a full lyric PV in the original centered layout (lyrics, decorations and background) plays behind your avatar, while the lyrics in front still show as usual. \"Big word\" stays the default.","背景レイヤーに「中央PV」を追加しました。キャラクターの後ろで、元の中央構図の歌詞PV（歌詞・装飾・背景）をまるごと描き、前面の歌詞もいつもどおり表示します。これまでの「大きな文字」が引き続き既定です。","뒷배경 레이어에 \"가운데 PV\" 옵션이 생겼습니다. 캐릭터 뒤에 원래의 가운데 구도로 가사 PV 전체(가사, 장식, 배경)를 그리고, 앞쪽 가사도 평소처럼 나옵니다. 기존 \"큰 글자\"가 계속 기본값입니다.","后景层多一个选项“居中PV”：角色后面用原构图居中画一份完整的文字PV（歌词、装饰、背景），角色前面的歌词照常显示。原本的“背后大字”仍是默认。"],
-    },
-    {
-      feature: 'spout-back',
-      title: ["Spout 可以同時輸出歌詞後景","Spout can also send the lyrics back layer","Spout で歌詞の背景レイヤーも送れます","Spout로 가사 뒷배경도 함께 보내기","Spout 可以同时输出歌词后景"],
-      desc: ["桌面版 Spout 透明輸出勾「同時輸出歌詞後景」，會多一個後景 Sender：在 Shoost 等接收軟體把後景放在角色下面、歌詞放在角色上面，跟 OBS 的兩個來源一樣分層。","In the desktop Spout output, turn on \"Also send the lyrics back layer\" to get a second back-layer sender. In Shoost or another receiver, put the back layer below your avatar and the lyrics above it, just like the two OBS sources.","デスクトップ版の Spout 透過出力で「歌詞の背景レイヤーも送る」をオンにすると、背景用の Sender が 1 つ増えます。Shoost などの受信ソフトで背景をキャラクターの下、歌詞を上に置けば、OBS の 2 つのソースと同じように重ねられます。","데스크톱 Spout 투명 출력에서 \"가사 뒷배경도 함께 보내기\"를 켜면 뒷배경 Sender가 하나 더 생깁니다. Shoost 등 수신 프로그램에서 뒷배경은 캐릭터 아래, 가사는 위에 두면 OBS의 두 소스처럼 층을 나눌 수 있습니다.","桌面版 Spout 透明输出勾“同时输出歌词后景”，会多一个后景 Sender：在 Shoost 等接收软件把后景放在角色下面、歌词放在角色上面，跟 OBS 的两个来源一样分层。"],
-    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };
