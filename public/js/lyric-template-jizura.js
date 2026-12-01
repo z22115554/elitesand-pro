@@ -1035,6 +1035,89 @@
     return layerRole() === 'front' && backLayerOn() && backMode() === 'depth' && backPeerReady();
   }
   // 後景濃淡：只作用在後景的背景圖形與後景裝飾（畫完後乘上這個不透明度）；後景字（depth 部件）的濃淡由部件自己決定
+  // ─── 整層的可視範圍（viewport）：下半、頭臉框、前景／後景大小 ───
+  // 前景頁的畫布直接擺在這個矩形（文字、裝飾、轉場、背後大字全部畫在裡面，不會跑出去）；
+  // 後景頁的畫布仍鋪滿，畫完內容後整張搬進同一個矩形（背後大字、後景裝飾跟前景對齊），背景圖形照樣鋪滿。
+  // 矩形邊緣落在畫面中間時淡出（不留硬邊；以前縮畫布被回報裝飾在畫布邊緣切出一條硬邊）。
+  const HEAD_DEFAULT = { x: 400, y: 200, w: 200, h: 260 };
+  const FEATHER = 0.06;
+  function headNorm() {
+    const d = document.body.dataset;
+    const n = (k, def, lo) => { const v = Number(d[k]); return d[k] !== undefined && d[k] !== '' && Number.isFinite(v) ? Math.max(lo, Math.min(1000, v)) : def; };
+    const w = n('jizuraHeadW', HEAD_DEFAULT.w, 30), h = n('jizuraHeadH', HEAD_DEFAULT.h, 30);
+    return { x: Math.min(n('jizuraHeadX', HEAD_DEFAULT.x, 0), 1000 - w) / 1000, y: Math.min(n('jizuraHeadY', HEAD_DEFAULT.y, 0), 1000 - h) / 1000, w: w / 1000, h: h / 1000 };
+  }
+  function layerScale(key) {
+    const raw = document.body.dataset[key];
+    const v = Number(raw);
+    return raw !== undefined && raw !== '' && Number.isFinite(v) ? Math.max(0.5, Math.min(1.5, v / 100)) : 1;
+  }
+  // 前景的矩形（b＝原本全畫面 16:9 的畫布矩形，CSS 像素）
+  function frontViewport(b) {
+    const bottom = userPlacement() === 'bottom';
+    let r = { x: b.x, y: b.y, w: b.w, h: b.h };
+    if (bottom) {
+      // 下半：頭臉框下緣（再留 2%）到畫面底，放一個 16:9 的框，水平置中
+      const hz = headNorm();
+      const top = Math.min(b.y + b.h * 0.85, b.y + (hz.y + hz.h) * b.h + b.h * 0.02);
+      let h = Math.max(b.h * 0.15, b.y + b.h - top), w = h * 16 / 9;
+      if (w > b.w) { w = b.w; h = w * 9 / 16; }
+      r = { x: b.x + (b.w - w) / 2, y: b.y + b.h - h, w, h };
+    }
+    const k = layerScale('jizuraFrontScale');
+    if (k !== 1) {
+      // 下半貼著底邊縮放；其他以中心縮放
+      const cx = r.x + r.w / 2, ay = bottom ? r.y + r.h : r.y + r.h / 2;
+      r = { x: cx - r.w * k / 2, y: bottom ? ay - r.h * k : ay - r.h * k / 2, w: r.w * k, h: r.h * k };
+    }
+    return r;
+  }
+  // 後景「置中PV」的矩形：只看後景大小，以中心縮放
+  function backCenterViewport(b) {
+    const k = layerScale('jizuraBackScale');
+    return k === 1 ? { x: b.x, y: b.y, w: b.w, h: b.h } : { x: b.x + b.w * (1 - k) / 2, y: b.y + b.h * (1 - k) / 2, w: b.w * k, h: b.h * k };
+  }
+  function sameRect(a, b) { return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5; }
+  // 矩形哪幾邊落在畫面內（要淡出）
+  function featherSides(r, b) {
+    return { l: r.x > b.x + 1, r: r.x + r.w < b.x + b.w - 1, t: r.y > b.y + 1, b: r.y + r.h < b.y + b.h - 1 };
+  }
+  // 後景頁：把整張畫布的內容搬進矩形 v（畫布像素），落在畫面內的邊淡出
+  function fitCanvasTo(ctx, v) {
+    const cw = ctx.canvas.width, ch = ctx.canvas.height;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'copy';
+    ctx.drawImage(ctx.canvas, 0, 0, cw, ch, v.x, v.y, v.w, v.h);
+    const sides = featherSides(v, { x: 0, y: 0, w: cw, h: ch });
+    ctx.globalCompositeOperation = 'destination-out';
+    const strip = (x0, y0, x1, y1, rx, ry, rw, rh) => {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
+    };
+    const fx = v.w * FEATHER, fy = v.h * FEATHER;
+    if (sides.l) strip(v.x, 0, v.x + fx, 0, v.x, v.y, fx, v.h);
+    if (sides.r) strip(v.x + v.w, 0, v.x + v.w - fx, 0, v.x + v.w - fx, v.y, fx, v.h);
+    if (sides.t) strip(0, v.y, 0, v.y + fy, v.x, v.y, v.w, fy);
+    if (sides.b) strip(0, v.y + v.h, 0, v.y + v.h - fy, v.x, v.y + v.h - fy, v.w, fy);
+    ctx.restore();
+  }
+  // 後景頁用：前景／置中PV 的矩形換成「後景畫布上的像素座標」（後景畫布＝原本全畫面的矩形）
+  let layerBase = null;
+  function backViewportPx(center) {
+    if (!layerBase || !canvas) return null;
+    const b = layerBase;
+    const v = center ? backCenterViewport(b) : frontViewport(b);
+    if (sameRect(v, b)) return null;
+    const k = canvas.width / b.w;
+    return { x: (v.x - b.x) * k, y: (v.y - b.y) * k, w: v.w * k, h: v.h * k };
+  }
+  // 後景「置中PV」跟前景用同一個種子（預設）或另一個（外觀各自變化）
+  function backSeedMode() {
+    return document.body.dataset.jizuraBackSeed === 'different' ? 'different' : 'same';
+  }
+
   function backOpacity() {
     const v = Number(document.body.dataset.jizuraBackOpacity);
     return Number.isFinite(v) ? Math.max(0.2, Math.min(1, v / 100)) : 1;
@@ -1538,9 +1621,10 @@
     if (backCenter()) return 'full';
     return userPlacement();
   }
+  // 使用者選的版位：兩側（預設）／置中／下半。2026-12-01 起拿掉偏左／偏右（實看沒閃掉角色），舊設定一律當兩側
   function userPlacement() {
     const v = document.body.dataset.jizuraPlacement;
-    return v === 'left' || v === 'right' || v === 'full' ? v : 'sides';
+    return v === 'full' || v === 'bottom' ? v : 'sides';
   }
 
   // ─── 偏左／偏右：畫布維持全畫面，只把「這個 cut 的內容」整組往側邊推 ───
@@ -2040,7 +2124,9 @@
     // 「換一組演出」：每首的變化號（0＝原本那一組，seed 不變）
     const salt = meta && Number.isInteger(meta.jizuraSalt) && meta.jizuraSalt > 0 ? meta.jizuraSalt : 0;
     const baseSeed = hashString((meta && meta.id) || (lines[0] && lines[0].text) || 'elitesand');
-    const seed = salt ? hashString(baseSeed + ':variation:' + salt) : baseSeed;
+    const seed0 = salt ? hashString(baseSeed + ':variation:' + salt) : baseSeed;
+    // 後景「置中PV」選「不同種子」：後景另抽一組（外觀跟前景各自變化）；預設跟前景同一個種子
+    const seed = backCenter() && backSeedMode() === 'different' ? hashString(seed0 + ':back-layer') : seed0;
     let style = pickStyle(seed);
     const scale = intensityScale();
     let fg = toHex(cssVar('--lyric-color', '#ffffff'), '#ffffff');
@@ -2568,7 +2654,7 @@
     const secs = meta && Array.isArray(meta.sections) ? meta.sections.length + ':' + (meta.sections[0] ? meta.sections[0].label : '') : '-';
     return [
       lines.length, lines[0] ? lines[0].time : 0, lines.length ? lines[lines.length - 1].time : 0,
-      meta ? meta.id : '', meta ? meta.jizuraSalt || 0 : 0, secs, placement(), flairLevel(), flashyOn(), motionMode(), partsMode(), optinFlags(), horrorLevel(), horrorPaletteOn(), interludeMode(), !!originalParts(),
+      meta ? meta.id : '', meta ? meta.jizuraSalt || 0 : 0, secs, placement(), backCenter() ? backSeedMode() : '', flairLevel(), flashyOn(), motionMode(), partsMode(), optinFlags(), horrorLevel(), horrorPaletteOn(), interludeMode(), !!originalParts(),
       document.body.dataset.lyricIntensity || '',
       cssVar('--lyric-color', ''), cssVar('--lyric-color-active', ''), JSON.stringify(typography),
     ].join('|');
@@ -2643,18 +2729,37 @@
     const maxWidth = Math.max(1, Math.min(100, parseFloat(cssVar('--lyric-max-width', '100')) || 100));
     const w = Math.max(2, Math.min(vw - 2 * padX, vw * maxWidth / 100, (vh - 2 * padY) * 16 / 9));
     const h = w * 9 / 16;
-    const x = (vw - w) / 2;
-    const y = (vh - h) / 2;
+    const base = { x: (vw - w) / 2, y: (vh - h) / 2, w, h };
+    layerBase = base;
+    // 前景頁：畫布擺在前景矩形（下半、大小）；後景頁畫布維持原本的矩形，內容在 draw() 裡搬
+    const back = layerRole() === 'back';
+    const r = back ? base : frontViewport(base);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.style.left = `${x}px`;
-    canvas.style.top = `${y}px`;
-    canvas.style.width = `${w}px`;
-    canvas.style.height = `${h}px`;
-    const pw = Math.max(2, Math.round(w * dpr));
-    const ph = Math.max(2, Math.round(h * dpr));
+    canvas.style.left = `${r.x}px`;
+    canvas.style.top = `${r.y}px`;
+    canvas.style.width = `${r.w}px`;
+    canvas.style.height = `${r.h}px`;
+    setFeatherMask(canvas, back ? null : featherSides(r, base));
+    const pw = Math.max(2, Math.round(r.w * dpr));
+    const ph = Math.max(2, Math.round(r.h * dpr));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
     rootEl.dataset.placement = mode;
     lastStepKey = '';
+  }
+
+  // 前景畫布落在畫面內的邊用 CSS 遮罩淡出；四邊都貼齊畫面就不加遮罩（跟以前一樣）
+  function setFeatherMask(el, sides) {
+    if (!el || !el.style) return;
+    const on = !!(sides && (sides.l || sides.r || sides.t || sides.b));
+    if (!on && !el.__jzMask) return;
+    const f = Math.round(FEATHER * 100);
+    const value = on ? [
+      `linear-gradient(to right, ${sides.l ? 'transparent' : '#000'} 0%, #000 ${sides.l ? f : 0}%, #000 ${sides.r ? 100 - f : 100}%, ${sides.r ? 'transparent' : '#000'} 100%)`,
+      `linear-gradient(to bottom, ${sides.t ? 'transparent' : '#000'} 0%, #000 ${sides.t ? f : 0}%, #000 ${sides.b ? 100 - f : 100}%, ${sides.b ? 'transparent' : '#000'} 100%)`,
+    ].join(', ') : '';
+    el.__jzMask = on;
+    el.style.webkitMaskImage = value; el.style.maskImage = value;
+    el.style.webkitMaskComposite = on ? 'source-in' : ''; el.style.maskComposite = on ? 'intersect' : '';
   }
 
   // 後景頁：背景段只在後景頁（與除錯）才排，前景頁完全不碰
@@ -2727,6 +2832,8 @@
         // 歌詞位置微調（--lyric-offset）是給前景歌詞讓開角色用的，置中的文字PV 不跟著挪
         ensureBackgrounds(p);
         renderer.frame(ctx2d, p, t, opt);
+        const v = backViewportPx(true);
+        if (v) fitCanvasTo(ctx2d, v);
         drawBackgrounds(ctx2d, p, t, opt.scale, { alpha: backOpacity() });
         if (canvas.style.opacity) canvas.style.opacity = '';
       } else if (back) {
@@ -2739,6 +2846,9 @@
         const op = backOpacity();
         if (op < 0.999) dimCanvas(ctx2d, op);
         if (depthRec) drawDepth(ctx2d, p, t, opt.scale, cut, depthRec, 'back');
+        // 前景用了下半或調了大小：後景裝飾與背後大字搬進同一個矩形，跟前景對齊
+        const v = backViewportPx(false);
+        if (v) fitCanvasTo(ctx2d, v);
         shiftByLyricOffset(ctx2d);
         drawBackgrounds(ctx2d, p, t, opt.scale, { alpha: op });
         if (canvas.style.opacity) canvas.style.opacity = '';
@@ -2768,7 +2878,7 @@
     label: '文字PV',
     settings: [
       { type: 'bool01', key: 'jizuraTypography', target: 'data:jizuraTypography', default: false },
-      { type: 'enum', key: 'jizuraPlacement', target: 'data:jizuraPlacement', values: ['right', 'left', 'sides', 'full'], default: 'sides' },
+      { type: 'enum', key: 'jizuraPlacement', target: 'data:jizuraPlacement', values: ['sides', 'full', 'bottom'], default: 'sides' },
       { type: 'enum', key: 'jizuraMotion', target: 'data:jizuraMotion', values: ['smooth', 'koma'], default: 'smooth' },
       { type: 'enum', key: 'jizuraParts', target: 'data:jizuraParts', values: ['base', 'extended'], default: 'base' },
       { type: 'bool01', key: 'jizuraHeavy', target: 'data:jizuraHeavy', default: false },
@@ -2781,6 +2891,16 @@
       { type: 'int', key: 'jizuraBackOpacity', target: 'data:jizuraBackOpacity', min: 20, max: 100, default: 100 },
       // 後景方案：depth＝背景＋裝飾＋背後大字（預設，原本的做法）｜center＝背景＋裝飾＋文字PV 置中
       { type: 'enum', key: 'jizuraBackMode', target: 'data:jizuraBackMode', values: ['depth', 'center'], default: 'depth' },
+      // 後景「置中PV」的種子：same＝跟前景同一個（預設）｜different＝另抽一組
+      { type: 'enum', key: 'jizuraBackSeed', target: 'data:jizuraBackSeed', values: ['same', 'different'], default: 'same' },
+      // 整層大小（%，排版模式調）：前景＝前景矩形；後景＝置中PV（背後大字模式跟著前景）
+      { type: 'int', key: 'jizuraFrontScale', target: 'data:jizuraFrontScale', min: 50, max: 150, default: 100 },
+      { type: 'int', key: 'jizuraBackScale', target: 'data:jizuraBackScale', min: 50, max: 150, default: 100 },
+      // 頭臉框（千分比；排版模式拖）：版位「下半」時歌詞排在它下面
+      { type: 'int', key: 'jizuraHeadX', target: 'data:jizuraHeadX', min: 0, max: 1000, default: 400 },
+      { type: 'int', key: 'jizuraHeadY', target: 'data:jizuraHeadY', min: 0, max: 1000, default: 200 },
+      { type: 'int', key: 'jizuraHeadW', target: 'data:jizuraHeadW', min: 30, max: 1000, default: 200 },
+      { type: 'int', key: 'jizuraHeadH', target: 'data:jizuraHeadH', min: 30, max: 1000, default: 260 },
       // 換景：跟著段落（預設，原本的行為）／每一句
       { type: 'enum', key: 'jizuraBgSwitch', target: 'data:jizuraBgSwitch', values: ['section', 'line'], default: 'section' },
       // 角色區域（千分比；排版模式拖）：給部件的 env.avatar

@@ -953,9 +953,11 @@
               }
             },
             applySettings: applyLyricSettings,
-            // 文字PV 的角色區域（千分比）：只換這四個值，其他設定沿用最新一份
-            applyZone: (z) => {
-              if (lastLyricSettings) applyLyricSettings({ ...lastLyricSettings, jizuraAvatarX: z.x, jizuraAvatarY: z.y, jizuraAvatarW: z.w, jizuraAvatarH: z.h });
+            // 文字PV 的角色區域／頭臉框（千分比）：只換這四個值，其他設定沿用最新一份
+            applyZone: (z, id) => {
+              if (!lastLyricSettings) return;
+              const k = id === 'head' ? ['jizuraHeadX', 'jizuraHeadY', 'jizuraHeadW', 'jizuraHeadH'] : ['jizuraAvatarX', 'jizuraAvatarY', 'jizuraAvatarW', 'jizuraAvatarH'];
+              applyLyricSettings({ ...lastLyricSettings, [k[0]]: z.x, [k[1]]: z.y, [k[2]]: z.w, [k[3]]: z.h });
             },
             hasCanvasLyrics: () => Boolean(document.querySelector('#particle-root, #spellbook-root, #jizura-root')),
             isPlaying: () => isControllerPlaying && !previewSampleActive,

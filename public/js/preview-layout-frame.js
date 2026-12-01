@@ -44,6 +44,10 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
 .pl-zone.is-selected { border-style: solid; border-width: calc(2.5px * var(--pl-u)); background: rgba(143, 203, 155, 0.12); }
 .pl-zone .pl-chip { left: calc(8px * var(--pl-u)); top: calc(8px * var(--pl-u)); bottom: auto; margin: 0; background: #8FCB9B; color: #10200f; }
 .pl-zone.is-selected .pl-chip { outline: calc(1.5px * var(--pl-u)) solid #10200f; }
+.pl-zone--head { border-color: #F2B5D4; }
+.pl-zone--head.is-selected { background: rgba(242, 181, 212, 0.14); }
+.pl-zone--head .pl-chip { background: #F2B5D4; color: #2a1020; }
+.pl-zone--head.is-selected .pl-chip { outline-color: #2a1020; }
 .pl-handle { position: absolute; width: calc(12px * var(--pl-u)); height: calc(12px * var(--pl-u)); box-sizing: border-box;
   background: #E9B949; z-index: 2; border: calc(1.5px * var(--pl-u)) solid #151309; border-radius: calc(2px * var(--pl-u)); }
 .pl-handle::after { content: ''; position: absolute; inset: calc(-4px * var(--pl-u)); }
@@ -56,18 +60,21 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
   // 文字PV 的「角色區域」框（主播角色站的位置，給部件的 env.avatar）：跟歌單排版模式的區塊同一套樣子——
   // 綠色點線＋左上角名稱標籤（同歌單面板框）＋八個黃色把手。設定是千分比（jizuraAvatarX/Y/W/H），拖動時換算成輸出像素。
   const HANDLE_POS = { nw: [0, 0], n: [0.5, 0], ne: [1, 0], e: [1, 0.5], se: [1, 1], s: [0.5, 1], sw: [0, 1], w: [0, 0.5] };
-  const ZONE_KEYS = ['jizuraAvatarX', 'jizuraAvatarY', 'jizuraAvatarW', 'jizuraAvatarH'];
-  const ZONE_DEFAULT = { x: 330, y: 200, w: 340, h: 800 };
-  const ZONE_MIN = 50; // 千分比
+  // 文字PV 的框：zone＝角色區域（一直都有）；head＝頭臉框（版位「下半」時才出現，歌詞排在它下面）。
+  // 頭臉框通常在角色框裡面：按下時先看頭臉框、再看歌詞、最後才是角色框，裡面的小框才抓得到。
+  const ZONE_SPECS = Object.freeze({
+    zone: { keys: ['jizuraAvatarX', 'jizuraAvatarY', 'jizuraAvatarW', 'jizuraAvatarH'], def: { x: 330, y: 200, w: 340, h: 800 }, min: 50, cls: '' },
+    head: { keys: ['jizuraHeadX', 'jizuraHeadY', 'jizuraHeadW', 'jizuraHeadH'], def: { x: 400, y: 200, w: 200, h: 260 }, min: 30, cls: 'pl-zone--head' },
+  });
+  const ZONE_IDS = ['head', 'zone']; // 抓取順序（裡面的先）
 
   function attach(hooks) {
     let active = false;
     let scale = 0.25;
-    let labels = { hint: '', approx: '', zone: '' };
-    let zoneEl = null;
-    let zoneChipEl = null;
+    let labels = { hint: '', approx: '', zone: '', head: '' };
+    const zoneUi = {}; // id → { el, chip }
     let zdrag = null;
-    let zhold = null;
+    const zholds = {}; // id → 剛放開時的值（伺服器回彈的舊框不採用）
     let selected = 'lyrics';
     let layer = null;
     let boxEl = null;
@@ -165,22 +172,27 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       chipEl = document.createElement('div');
       chipEl.className = 'pl-chip';
       boxEl.appendChild(chipEl);
-      zoneEl = document.createElement('div');
-      zoneEl.className = 'pl-zone';
-      zoneEl.hidden = true;
-      zoneChipEl = document.createElement('div');
-      zoneChipEl.className = 'pl-chip';
-      zoneEl.appendChild(zoneChipEl);
-      for (const h of L.RECT_HANDLES) {
+      // 角色框先放、頭臉框後放（頭臉框疊在上面，把手才按得到）
+      for (const id of ['zone', 'head']) {
         const el = document.createElement('div');
-        el.className = 'pl-handle';
-        el.dataset.handle = h;
-        el.style.left = `${HANDLE_POS[h][0] * 100}%`;
-        el.style.top = `${HANDLE_POS[h][1] * 100}%`;
-        el.style.transform = `translate(${-HANDLE_POS[h][0] * 100}%, ${-HANDLE_POS[h][1] * 100}%)`;
-        zoneEl.appendChild(el);
+        el.className = ('pl-zone ' + ZONE_SPECS[id].cls).trim();
+        el.dataset.zoneId = id;
+        el.hidden = true;
+        const chip = document.createElement('div');
+        chip.className = 'pl-chip';
+        el.appendChild(chip);
+        for (const h of L.RECT_HANDLES) {
+          const hd = document.createElement('div');
+          hd.className = 'pl-handle';
+          hd.dataset.handle = h;
+          hd.style.left = `${HANDLE_POS[h][0] * 100}%`;
+          hd.style.top = `${HANDLE_POS[h][1] * 100}%`;
+          hd.style.transform = `translate(${-HANDLE_POS[h][0] * 100}%, ${-HANDLE_POS[h][1] * 100}%)`;
+          el.appendChild(hd);
+        }
+        layer.appendChild(el);
+        zoneUi[id] = { el, chip };
       }
-      layer.appendChild(zoneEl);
       layer.appendChild(boxEl);
       document.body.appendChild(layer);
       layer.addEventListener('pointerdown', onPointerDown);
@@ -198,7 +210,8 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       window.removeEventListener('keyup', onAltChange, true);
       layer.remove();
       if (styleEl) styleEl.remove();
-      layer = null; boxEl = null; chipEl = null; styleEl = null; guideEls = []; zoneEl = null; zoneChipEl = null;
+      layer = null; boxEl = null; chipEl = null; styleEl = null; guideEls = [];
+      Object.keys(zoneUi).forEach((id) => { delete zoneUi[id]; });
     }
 
     function renderBox(box, offset) {
@@ -234,57 +247,69 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       return { ...box, left: box.left + offset.x - drag.start.x, top: box.top + offset.y - drag.start.y };
     }
 
-    // ─── 角色區域（只有文字PV）───
+    // ─── 角色區域／頭臉框（只有文字PV）───
     function zoneOn() { const s = hooks.getSettings() || {}; return s.template === 'jizura' && typeof hooks.applyZone === 'function'; }
-    function zoneMille() {
+    function zoneShown(id) {
+      if (!zoneOn()) return false;
+      if (id === 'head') return (hooks.getSettings() || {}).jizuraPlacement === 'bottom';
+      return true;
+    }
+    function zoneMille(id) {
       const s = hooks.getSettings() || {};
+      const spec = ZONE_SPECS[id];
       const n = (k, d) => (Number.isFinite(s[k]) ? s[k] : d);
-      return { x: n('jizuraAvatarX', ZONE_DEFAULT.x), y: n('jizuraAvatarY', ZONE_DEFAULT.y), w: n('jizuraAvatarW', ZONE_DEFAULT.w), h: n('jizuraAvatarH', ZONE_DEFAULT.h) };
+      return { x: n(spec.keys[0], spec.def.x), y: n(spec.keys[1], spec.def.y), w: n(spec.keys[2], spec.def.w), h: n(spec.keys[3], spec.def.h) };
     }
     function milleToRect(z) { const f = frameSize(); return { x: z.x * f.width / 1000, y: z.y * f.height / 1000, w: z.w * f.width / 1000, h: z.h * f.height / 1000 }; }
-    function rectToMille(r) {
+    function rectToMille(r, id) {
       const f = frameSize();
-      const w = Math.max(ZONE_MIN, Math.min(1000, Math.round(r.w * 1000 / f.width)));
-      const h = Math.max(ZONE_MIN, Math.min(1000, Math.round(r.h * 1000 / f.height)));
+      const min = ZONE_SPECS[id].min;
+      const w = Math.max(min, Math.min(1000, Math.round(r.w * 1000 / f.width)));
+      const h = Math.max(min, Math.min(1000, Math.round(r.h * 1000 / f.height)));
       return { x: Math.max(0, Math.min(1000 - w, Math.round(r.x * 1000 / f.width))), y: Math.max(0, Math.min(1000 - h, Math.round(r.y * 1000 / f.height))), w, h };
     }
-    function zoneMinPx() { const f = frameSize(); return { w: f.width * ZONE_MIN / 1000, h: f.height * ZONE_MIN / 1000 }; }
-    // 角色區域整個框都要在畫面內（設定是千分比，超出就會被夾回來）
+    function zoneMinPx(id) { const f = frameSize(); const m = ZONE_SPECS[id].min; return { w: f.width * m / 1000, h: f.height * m / 1000 }; }
+    // 整個框都要在畫面內（設定是千分比，超出就會被夾回來）
     function clampInside(r) {
       const f = frameSize();
       const w = Math.min(f.width, r.w), h = Math.min(f.height, r.h);
       return { x: Math.max(0, Math.min(f.width - w, r.x)), y: Math.max(0, Math.min(f.height - h, r.y)), w, h };
     }
-    function renderZone(z) {
-      if (!zoneEl) return;
-      if (!zoneOn()) { zoneEl.hidden = true; return; }
-      const r = milleToRect(z || zoneMille());
-      zoneEl.hidden = false;
-      zoneEl.style.left = `${r.x}px`; zoneEl.style.top = `${r.y}px`;
-      zoneEl.style.width = `${r.w}px`; zoneEl.style.height = `${r.h}px`;
-      zoneEl.classList.toggle('is-selected', selected === 'zone');
+    function renderZone(id, z) {
+      const ui = zoneUi[id];
+      if (!ui) return;
+      if (!zoneShown(id)) { ui.el.hidden = true; return; }
+      const m = z || zoneMille(id);
+      const r = milleToRect(m);
+      ui.el.hidden = false;
+      ui.el.style.left = `${r.x}px`; ui.el.style.top = `${r.y}px`;
+      ui.el.style.width = `${r.w}px`; ui.el.style.height = `${r.h}px`;
+      ui.el.classList.toggle('is-selected', selected === id);
+      const label = labels[id] || '';
+      ui.chip.textContent = zdrag && zdrag.id === id ? `${label} · ${(m.w / 10).toFixed(1)}% × ${(m.h / 10).toFixed(1)}%` : label;
+    }
+    function renderZones() {
+      ZONE_IDS.forEach((id) => renderZone(id, zdrag && zdrag.id === id ? zdrag.current : null));
       if (boxEl) boxEl.classList.toggle('is-selected', selected === 'lyrics' && zoneOn());
-      const m = z || zoneMille();
-      zoneChipEl.textContent = zdrag ? `${labels.zone} · ${(m.w / 10).toFixed(1)}% × ${(m.h / 10).toFixed(1)}%` : labels.zone;
     }
     function resolveZone(d) {
       const common = { start: d.start, delta: d.delta, frame: frameSize(), snap: !d.altKey, threshold: L.snapThreshold(scale) };
-      const r = d.handle ? L.resizeRect({ ...common, handle: d.handle, keepRatio: d.shiftKey, min: zoneMinPx() }) : L.moveRect(common);
+      const r = d.handle ? L.resizeRect({ ...common, handle: d.handle, keepRatio: d.shiftKey, min: zoneMinPx(d.id) }) : L.moveRect(common);
       return { rect: clampInside(r.rect), guides: r.guides };
     }
     function zoneTick() {
       if (!zdrag || !zdrag.dirty) return;
       zdrag.dirty = false;
       const r = resolveZone(zdrag);
-      const m = rectToMille(r.rect);
+      const m = rectToMille(r.rect, zdrag.id);
       const changed = ['x', 'y', 'w', 'h'].some((k) => m[k] !== zdrag.current[k]);
       zdrag.current = m;
       if (changed) {
-        hooks.applyZone(m);
-        hooks.post({ type: 'lyric-layout:zone', phase: 'move', ...m });
+        hooks.applyZone(m, zdrag.id);
+        hooks.post({ type: 'lyric-layout:zone', phase: 'move', zone: zdrag.id, ...m });
       }
       renderGuides(r.guides);
-      renderZone(m);
+      renderZones();
     }
 
     function tick() {
@@ -318,7 +343,7 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
         }
       } else if (performance.now() - lastMeasureAt > MEASURE_EVERY_MS) {
         renderBox(measure(), currentOffset());
-        renderZone();
+        renderZones();
       }
       rafId = requestAnimationFrame(tick);
     }
@@ -339,14 +364,17 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       try { window.focus(); } catch (_) { /* 拿不到焦點時仍可用面板上的按鈕操作 */ }
       if (drag || zdrag || (e.pointerType === 'mouse' && e.button !== 0)) return;
       measure();
-      // 先看角色區域的把手，再看歌詞（重疊時歌詞優先，跟以前一樣），最後才是角色區域的框內
+      // 先看框的把手，再看頭臉框裡面（它在角色框裡，要先抓），再看歌詞（重疊時歌詞優先，跟以前一樣），最後才是角色框裡面
       const t = e.target;
       const handleEl = zoneOn() && t && t.closest ? t.closest('.pl-handle') : null;
-      const inZone = zoneOn() && zoneEl && !zoneEl.hidden && (() => { const r = milleToRect(zoneMille()); return e.clientX >= r.x && e.clientX <= r.x + r.w && e.clientY >= r.y && e.clientY <= r.y + r.h; })();
-      if (handleEl || (!hitBox(e.clientX, e.clientY) && inZone)) { startZoneDrag(e, handleEl ? handleEl.dataset.handle : null); return; }
+      const zoneOfHandle = handleEl ? handleEl.closest('[data-zone-id]') : null;
+      if (handleEl && zoneOfHandle) { startZoneDrag(e, zoneOfHandle.dataset.zoneId, handleEl.dataset.handle); return; }
+      const inside = (id) => zoneShown(id) && zoneUi[id] && !zoneUi[id].el.hidden && (() => { const r = milleToRect(zoneMille(id)); return e.clientX >= r.x && e.clientX <= r.x + r.w && e.clientY >= r.y && e.clientY <= r.y + r.h; })();
+      if (inside('head')) { startZoneDrag(e, 'head', null); return; }
+      if (!hitBox(e.clientX, e.clientY) && inside('zone')) { startZoneDrag(e, 'zone', null); return; }
       if (!hitBox(e.clientX, e.clientY)) return;
       selected = 'lyrics';
-      renderZone();
+      renderZones();
       try { layer.setPointerCapture(e.pointerId); } catch (_) { /* 舊版 WebView 沒有也能拖，只是指標離開預覽會斷 */ }
       const start = currentOffset();
       drag = {
@@ -359,16 +387,16 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       renderBox(measured, start);
     }
 
-    function startZoneDrag(e, handle) {
+    function startZoneDrag(e, id, handle) {
       try { layer.setPointerCapture(e.pointerId); } catch (_) { /* 舊版 WebView 沒有也能拖 */ }
-      const start = zoneMille();
-      selected = 'zone';
-      zdrag = { pointerId: e.pointerId, origin: { x: e.clientX, y: e.clientY }, handle, start: milleToRect(start), before: start, current: start,
+      const start = zoneMille(id);
+      selected = id;
+      zdrag = { id, pointerId: e.pointerId, origin: { x: e.clientX, y: e.clientY }, handle, start: milleToRect(start), before: start, current: start,
         delta: { x: 0, y: 0 }, altKey: e.altKey, shiftKey: e.shiftKey, dirty: false };
-      zhold = null;
+      zholds[id] = null;
       layer.classList.add('is-dragging');
-      hooks.post({ type: 'lyric-layout:zone', phase: 'start', ...start });
-      renderZone(start);
+      hooks.post({ type: 'lyric-layout:zone', phase: 'start', zone: id, ...start });
+      renderZones();
     }
     function endZoneDrag(e) {
       if (!zdrag || (e && e.pointerId !== undefined && e.pointerId !== zdrag.pointerId)) return;
@@ -379,9 +407,9 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       if (layer) layer.classList.remove('is-dragging');
       renderGuides([]);
       const s = hooks.getSettings() || {};
-      zhold = { ...finished.current, template: s.template, until: performance.now() + ECHO_HOLD_MS };
-      hooks.post({ type: 'lyric-layout:zone', phase: 'end', ...finished.current });
-      renderZone();
+      zholds[finished.id] = { ...finished.current, template: s.template, until: performance.now() + ECHO_HOLD_MS };
+      hooks.post({ type: 'lyric-layout:zone', phase: 'end', zone: finished.id, ...finished.current });
+      renderZones();
     }
 
     function onPointerMove(e) {
@@ -447,7 +475,7 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       if (drag || zdrag || e.ctrlKey || e.metaKey) return;
       if (!L.nudge({ x: 0, y: 0 }, e.key, e.shiftKey)) return;
       // 選了角色區域：方向鍵移動它（Alt＋方向鍵＝調大小，同歌單排版模式）；否則照舊微調歌詞
-      if (selected === 'zone' && zoneOn()) { e.preventDefault(); hooks.post({ type: 'lyric-layout:nudge', target: 'zone', key: e.key, shift: e.shiftKey, alt: e.altKey }); return; }
+      if (ZONE_SPECS[selected] && zoneShown(selected)) { e.preventDefault(); hooks.post({ type: 'lyric-layout:nudge', target: 'zone', zone: selected, key: e.key, shift: e.shiftKey, alt: e.altKey }); return; }
       if (e.altKey) return;
       e.preventDefault();
       hooks.post({ type: 'lyric-layout:nudge', key: e.key, shift: e.shiftKey });
@@ -465,7 +493,7 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       hooks.post({ type: 'lyric-layout:ready', sample: sampleShown });
       measure();
       renderBox(measured, currentOffset());
-      renderZone();
+      renderZones();
       startLoop();
     }
 
@@ -475,7 +503,7 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       drag = null;
       zdrag = null;
       hold = null;
-      zhold = null;
+      Object.keys(zholds).forEach((id) => { zholds[id] = null; });
       selected = 'lyrics';
       if (rafId) cancelAnimationFrame(rafId);
       rafId = 0;
@@ -487,11 +515,11 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
       set(msg) {
         if (Number.isFinite(msg.scale) && msg.scale > 0) scale = msg.scale;
         if (msg.labels && typeof msg.labels === 'object') {
-          labels = { hint: String(msg.labels.hint || ''), approx: String(msg.labels.approx || ''), zone: String(msg.labels.zone || '') };
+          labels = { hint: String(msg.labels.hint || ''), approx: String(msg.labels.approx || ''), zone: String(msg.labels.zone || ''), head: String(msg.labels.head || '') };
         }
         if (msg.on && !active) enable();
         else if (!msg.on && active) disable();
-        else if (active) { renderBox(measured, drag ? drag.current : currentOffset()); renderZone(zdrag ? zdrag.current : null); }
+        else if (active) { renderBox(measured, drag ? drag.current : currentOffset()); renderZones(); }
       },
       // 拖動中與剛放開時以本地位置為準（細節見 filterOffsets），其他設定照常套用。
       filterIncoming(s, source) {
@@ -501,17 +529,23 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
         // 整個重建歌詞，排版時一拖一放就會讓進場動畫重播。
         return out && sameSettings(out, hooks.getSettings()) ? null : out;
       },
-      refresh() { if (active && !drag) renderBox(measure(), currentOffset()); if (active && !zdrag) renderZone(); },
+      refresh() { if (active && !drag) renderBox(measure(), currentOffset()); if (active && !zdrag) renderZones(); },
       isActive: () => active,
     };
 
     // 角色區域：同歌詞位移的道理——拖動中先不套用伺服器的設定，剛放開時伺服器回彈的舊框不採用
-    function filterZone(s, source) {
+    function filterZone(s0, source) {
       if (zdrag) return null;
-      if (zhold && source !== 'socket' && ZONE_KEYS.some((k, i) => s[k] !== zhold[['x', 'y', 'w', 'h'][i]])) zhold = null;
-      if (zhold && source === 'socket' && s.template === zhold.template) {
-        if (performance.now() <= zhold.until) return { ...s, jizuraAvatarX: zhold.x, jizuraAvatarY: zhold.y, jizuraAvatarW: zhold.w, jizuraAvatarH: zhold.h };
-        zhold = null;
+      let s = s0;
+      for (const id of Object.keys(ZONE_SPECS)) {
+        const zh = zholds[id];
+        if (!zh) continue;
+        const keys = ZONE_SPECS[id].keys;
+        if (source !== 'socket' && keys.some((k, i) => s[k] !== zh[['x', 'y', 'w', 'h'][i]])) { zholds[id] = null; continue; }
+        if (source === 'socket' && s.template === zh.template) {
+          if (performance.now() <= zh.until) s = { ...s, [keys[0]]: zh.x, [keys[1]]: zh.y, [keys[2]]: zh.w, [keys[3]]: zh.h };
+          else zholds[id] = null;
+        }
       }
       return s;
     }

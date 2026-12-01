@@ -1132,11 +1132,11 @@ test('文字PV（JIZURA）：統一感／文字整列吃真實段落，兩側模
   ok(tpl.includes('J.fontsOfPlan(plan)') && !tpl.includes('J.ensureFonts(text, null)'), '字型只載入 plan 實際用到的，不可整個字型目錄都下載: ');
 
   // 設定一路打通：模板 enum、面板正規化、伺服器驗證、按鈕、五語文案
-  ok(tpl.includes("values: ['right', 'left', 'sides', 'full']"), '模板設定要接受 sides: ');
+  ok(tpl.includes("values: ['sides', 'full', 'bottom']"), '模板設定要接受 sides（2026-12-01 起拿掉偏左／偏右、加下半）: ');
   const extras = fs.readFileSync(path.join(root, 'public', 'js', 'lyric-extras.js'), 'utf8');
-  ok(extras.includes("const JIZURA_PLACEMENTS = ['right', 'left', 'sides', 'full'];"), '面板正規化要接受 sides，否則存檔後被改回偏右: ');
+  ok(extras.includes("const JIZURA_PLACEMENTS = ['sides', 'full', 'bottom'];"), '面板正規化要接受 sides，否則存檔後被改掉: ');
   const lyricsHandler = fs.readFileSync(path.join(root, 'server', 'routes', 'handlers', 'lyrics.js'), 'utf8');
-  ok(lyricsHandler.includes("['right', 'left', 'sides', 'full'].includes(out[id].jizuraPlacement)"), '伺服器驗證要接受 sides，否則設定被丟掉: ');
+  ok(lyricsHandler.includes("['sides', 'full', 'bottom'].includes(out[id].jizuraPlacement)"), '伺服器驗證要接受 sides，否則設定被丟掉: ');
   const panel = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
   ok(panel.includes('data-jizura-placement="sides"'), '面板要有「兩側」按鈕: ');
 

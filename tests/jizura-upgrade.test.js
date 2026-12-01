@@ -43,7 +43,7 @@ const hash = (v) => crypto.createHash('sha256').update(JSON.stringify(v)).digest
 
 function plans(env, parts) {
   const out = {};
-  for (const placement of ['sides', 'full', 'right']) for (const mode of ['calm', 'normal', 'chaotic']) for (const secs of [0, 1]) {
+  for (const placement of ['sides', 'full']) for (const mode of ['calm', 'normal', 'chaotic']) for (const secs of [0, 1]) {
     env.c.document.body.dataset = { jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, ...(parts ? { jizuraParts: parts } : {}) };
     out[[placement, mode, secs].join('/')] = env.buildPlan(LINES, { id: 'upgrade-song', sections: secs ? SECTIONS : undefined });
   }
@@ -88,7 +88,7 @@ test('standard parts mode output is pinned (engine upgrades must not reshuffle i
   const explicit = Object.fromEntries(Object.entries(plans(env, 'base')).map(([k, p]) => [k, sig(p)]));
   assert.equal(hash(explicit), hash(all));
 });
-const PINNED_STANDARD = '012dd54467165a69cc066091b2777ad63b3f85e62b81beae867463e471bd55c1';
+const PINNED_STANDARD = 'e1bbf7aad9b68f07da03d3814f4cc667261e6f687ddfa4c1a8ba1668524c0b0c';
 
 test('extended parts mode only uses parts that passed the recorded v0.13.0 audit', () => {
   const env = load();

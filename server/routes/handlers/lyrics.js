@@ -119,7 +119,7 @@ function sanitizeLyricTemplateSettings(value) {
       if (id === 'columnflow' && out[id].columnflowPlacement && !['left', 'right', 'split'].includes(out[id].columnflowPlacement)) {
         delete out[id].columnflowPlacement;
       }
-      if (id === 'jizura' && out[id].jizuraPlacement && !['right', 'left', 'sides', 'full'].includes(out[id].jizuraPlacement)) {
+      if (id === 'jizura' && out[id].jizuraPlacement && !['sides', 'full', 'bottom'].includes(out[id].jizuraPlacement)) {
         delete out[id].jizuraPlacement;
       }
       if (id === 'jizura' && out[id].jizuraMotion && !['smooth', 'koma'].includes(out[id].jizuraMotion)) {
@@ -137,6 +137,8 @@ function sanitizeLyricTemplateSettings(value) {
       if (id === 'jizura' && out[id].jizuraBgSwitch !== undefined && !['section', 'line'].includes(out[id].jizuraBgSwitch)) delete out[id].jizuraBgSwitch;
       // 後景方案：depth＝背景＋裝飾＋背後大字（預設）｜center＝背景＋裝飾＋文字PV 置中
       if (id === 'jizura' && out[id].jizuraBackMode !== undefined && !['depth', 'center'].includes(out[id].jizuraBackMode)) delete out[id].jizuraBackMode;
+      // 後景「置中PV」的種子：same（預設）｜different
+      if (id === 'jizura' && out[id].jizuraBackSeed !== undefined && !['same', 'different'].includes(out[id].jizuraBackSeed)) delete out[id].jizuraBackSeed;
       if (id === 'jizura' && out[id].jizuraOriginal !== undefined && typeof out[id].jizuraOriginal !== 'boolean') delete out[id].jizuraOriginal;
       if (id === 'jizura' && out[id].jizuraFlashy !== undefined && typeof out[id].jizuraFlashy !== 'boolean') delete out[id].jizuraFlashy;
       if (id === 'jizura' && out[id].jizuraFlair !== undefined && !['auto', 'restrained', 'ornate', 'full'].includes(out[id].jizuraFlair)) delete out[id].jizuraFlair;
@@ -155,6 +157,16 @@ function sanitizeLyricTemplateSettings(value) {
         }
         if (Number.isInteger(out[id].jizuraAvatarX) && Number.isInteger(out[id].jizuraAvatarW) && out[id].jizuraAvatarX + out[id].jizuraAvatarW > 1000) { delete out[id].jizuraAvatarX; delete out[id].jizuraAvatarW; }
         if (Number.isInteger(out[id].jizuraAvatarY) && Number.isInteger(out[id].jizuraAvatarH) && out[id].jizuraAvatarY + out[id].jizuraAvatarH > 1000) { delete out[id].jizuraAvatarY; delete out[id].jizuraAvatarH; }
+        // 前景／後景整層大小（%）：50–150 的整數
+        for (const key of ['jizuraFrontScale', 'jizuraBackScale']) {
+          if (out[id][key] !== undefined && (!Number.isInteger(out[id][key]) || out[id][key] < 50 || out[id][key] > 150)) delete out[id][key];
+        }
+        // 頭臉框（千分比）：0–1000 的整數；寬高至少 30；整個框要在畫面內
+        for (const [key, min] of [['jizuraHeadX', 0], ['jizuraHeadY', 0], ['jizuraHeadW', 30], ['jizuraHeadH', 30]]) {
+          if (out[id][key] !== undefined && (!Number.isInteger(out[id][key]) || out[id][key] < min || out[id][key] > 1000)) delete out[id][key];
+        }
+        if (Number.isInteger(out[id].jizuraHeadX) && Number.isInteger(out[id].jizuraHeadW) && out[id].jizuraHeadX + out[id].jizuraHeadW > 1000) { delete out[id].jizuraHeadX; delete out[id].jizuraHeadW; }
+        if (Number.isInteger(out[id].jizuraHeadY) && Number.isInteger(out[id].jizuraHeadH) && out[id].jizuraHeadY + out[id].jizuraHeadH > 1000) { delete out[id].jizuraHeadY; delete out[id].jizuraHeadH; }
       }
       if (id === 'columnflow' && out[id].columnflowMaxLines !== undefined) {
         if (!Number.isInteger(out[id].columnflowMaxLines) || out[id].columnflowMaxLines < 1 || out[id].columnflowMaxLines > 6) {

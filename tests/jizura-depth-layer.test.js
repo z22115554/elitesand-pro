@@ -269,14 +269,23 @@ test('layout mode: the character zone is a resizable box in the lyrics preview (
   const extras = fs.readFileSync(path.join(ROOT, 'public/js/lyric-extras.js'), 'utf8');
   const display = fs.readFileSync(path.join(ROOT, 'public/js/display.js'), 'utf8');
   assert(frame.includes("function zoneOn() { const s = hooks.getSettings() || {}; return s.template === 'jizura' && typeof hooks.applyZone === 'function'; }"), '只有文字PV 才有角色區域框');
-  assert(frame.includes("for (const h of L.RECT_HANDLES) {") && frame.includes("L.resizeRect({ ...common, handle: d.handle, keepRatio: d.shiftKey, min: zoneMinPx() })"), '八向把手、同一套縮放計算');
-  assert(frame.includes("hooks.post({ type: 'lyric-layout:zone', phase: 'end', ...finished.current });"));
-  assert(panel.includes("else if (data.type === 'lyric-layout:zone') onZoneMessage(data);") && panel.includes("history.push({ before: d.before, after: z, scope: d.template + ZONE_SUFFIX });"), '面板收、記復原');
+  assert(frame.includes("for (const h of L.RECT_HANDLES) {") && frame.includes("L.resizeRect({ ...common, handle: d.handle, keepRatio: d.shiftKey, min: zoneMinPx(d.id) })"), '八向把手、同一套縮放計算');
+  assert(frame.includes("hooks.post({ type: 'lyric-layout:zone', phase: 'end', zone: finished.id, ...finished.current });"));
+  assert(panel.includes("else if (data.type === 'lyric-layout:zone') onZoneMessage(data);") && panel.includes("history.push({ before: d.before, after: z, scope: d.template + ZONE_SUFFIX[id] });"), '面板收、記復原');
   assert(extras.includes('window.LyricZoneBridge = Object.freeze({'));
-  assert(display.includes('applyZone: (z) => {'));
+  assert(display.includes('applyZone: (z, id) => {'));
+  // 頭臉框（版位「下半」才出現）：裡面的框先抓、各自的回彈保護與復原紀錄
+  assert(frame.includes("const ZONE_IDS = ['head', 'zone'];") && frame.includes("if (id === 'head') return (hooks.getSettings() || {}).jizuraPlacement === 'bottom';"));
+  assert(frame.includes("if (inside('head')) { startZoneDrag(e, 'head', null); return; }"), '頭臉框在角色框裡，要先抓頭臉框');
+  assert(panel.includes("const ZONE_SUFFIX = { zone: '#zone', head: '#head' };"));
+  assert(extras.includes("head: { norm: normalizeJizuraHead, keys: ['jizuraHeadX', 'jizuraHeadY', 'jizuraHeadW', 'jizuraHeadH'] },"));
+  // 前景／後景大小：工具列是複製的，用 data 屬性；後景大小只對置中PV 有作用，鎖住時寫出原因
+  const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+  assert(html.includes('data-layout-size="front"') && html.includes('data-layout-size="back"') && html.includes('data-layout-size-note="back"'));
+  assert(panel.includes('if (backInput) backInput.disabled = !s.backEditable;') && panel.includes("t('previewLayout.backSizeFollows'"));
   assert(!/style="/.test(frame), '沒有 inline style 屬性');
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) assert(i18n.catalogs[locale]['previewLayout.avatarZone'], locale);
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of ['previewLayout.avatarZone', 'previewLayout.headZone', 'previewLayout.frontSize', 'previewLayout.backSize', 'previewLayout.backSizeFollows', 'previewLayout.backSizeOff']) assert(i18n.catalogs[locale][k], locale + ' ' + k);
 });
 
 // ─── 背後大字的構圖：1／2 個字、3 個字以上不用、兩側模式跟歌詞欄的間距 ───

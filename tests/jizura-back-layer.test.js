@@ -27,12 +27,12 @@ const LYRIC_CHARS = new Set([...LINES.map((l) => l.text).join('')].filter((ch) =
 // 把假 canvas 收到的每一個 2D 指令（含參數）串起來的雜湊。
 // 2026-11-28 業主核准放出被擋的上游部件（擴充池、自選開關後面；tests/fixtures/jizura-release-audit.json），擴充＋開關這組的畫面刻意改變，重新釘住；
 // 預設（部件範圍＝標準、自選開關全關）另外用 PINNED_BASE 釘住，值是放出之前的轉接層（9c28498）算的——預設畫面一位元都沒變。
-const PINNED_BEFORE = '2f15d08cbeb6ac9fc92584f3b58823c0b60a088e9f09d23fc484ad7e9d66f5c7';
-const PINNED_BASE = '3a139c62d6cd3125fba65e0c51b8e9c18f05271b62a0a1c3e988ed5be34c8886';
+const PINNED_BEFORE = '4aa58f6bd7af4cb73e66085cb36f9cf3b83bebf6076e3daebafe8b5190c1751e';
+const PINNED_BASE = '3e5c0a499c80c50274aa987824f59bb4822b14005d192eb4bc67183bdc28923a';
 function drawLog(extra, layer, parts = 'extended', horrors = [0, 1]) {
   const crypto = require('node:crypto');
   const out = [];
-  for (const placement of ['sides', 'full', 'right']) for (const mode of ['normal', 'chaotic']) for (const horror of horrors) {
+  for (const placement of ['sides', 'full']) for (const mode of ['normal', 'chaotic']) for (const horror of horrors) {
     const env = loadJizura();
     if (layer) env.setLayer(layer());
     const ds = Object.assign({ jizuraPlacement: placement, jizuraFlair: 'restrained', lyricIntensity: mode, jizuraParts: parts },
@@ -173,6 +173,83 @@ test('back mode "center": the back page draws a whole centered lyric PV over the
   const defDs = Object.assign({}, ds); delete defDs.jizuraBackMode;
   assert.equal(single.env.hash(playThrough('front', true, depthDs).log), single.env.hash(playThrough('front', true, defDs).log), '沒設定＝depth（前景）');
   assert.equal(single.env.hash(playThrough('back', false, depthDs).log), single.env.hash(playThrough('back', false, defDs).log), '沒設定＝depth（後景）');
+});
+
+// ─── 下半、頭臉框、前景／後景大小（整層的矩形）───
+// VM 的頁面是 1280×720：原本的畫布矩形＝整個頁面
+const canvasOf = (m) => m.container.children[0].children[0];
+const px = (v) => Math.round(parseFloat(v) * 10) / 10;
+const rectOf = (cv) => [cv.style.left, cv.style.top, cv.style.width, cv.style.height].map(px);
+
+test('placement bottom: the whole lyrics layer sits below the face box (edges inside the frame fade out); size scales the layer', () => {
+  const env = loadJizura();
+  env.setLayer(fakeLayer('front'));
+  // 頭臉框 y=200‰ h=260‰ → 下緣 46%，再留 2% → 上緣 0.48×720＝345.6；16:9 → 寬 665.6，水平置中
+  const m = env.mount(LINES, { id: 'bottom', title: 'Fake', sections: SECTIONS }, { jizuraPlacement: 'bottom', jizuraHeadX: '400', jizuraHeadY: '200', jizuraHeadW: '200', jizuraHeadH: '260' });
+  m.at(4000);
+  const cv = canvasOf(m);
+  assert.deepEqual(rectOf(cv), [307.2, 345.6, 665.6, 374.4]);
+  assert(/linear-gradient/.test(cv.style.webkitMaskImage) && cv.style.webkitMaskComposite === 'source-in', '落在畫面中間的邊淡出');
+  assert.equal(env.c.def.debugLayouts().placement, 'bottom');
+  assert.equal(env.c.def.debugLayouts().flair, 'restrained', '下半的華麗度自動＝內斂');
+  // 頭臉框往下拉：歌詞跟著往下
+  env.c.document.body.dataset.jizuraHeadY = '300';
+  env.c.def.onSettings({}, m.tctx);
+  assert.equal(rectOf(cv)[1], 417.6);
+  // 前景大小 120%：貼著底邊放大
+  env.c.document.body.dataset.jizuraHeadY = '200';
+  env.c.document.body.dataset.jizuraFrontScale = '120';
+  env.c.def.onSettings({}, m.tctx);
+  const r = rectOf(cv);
+  assert.equal(Math.round(r[1] + r[3]), 720, '貼底');
+  assert.equal(Math.round(r[3]), Math.round(374.4 * 1.2));
+  // 兩側、大小 100：畫布跟以前一樣鋪滿、沒有遮罩
+  const e2 = loadJizura(); e2.setLayer(fakeLayer('front'));
+  const m2 = e2.mount(LINES, { id: 'bottom', title: 'Fake', sections: SECTIONS }, { jizuraPlacement: 'sides' });
+  m2.at(4000);
+  assert.deepEqual(rectOf(canvasOf(m2)), [0, 0, 1280, 720]);
+  assert.equal(canvasOf(m2).style.webkitMaskImage, undefined, '鋪滿時不碰遮罩');
+  // 兩側＋前景大小 80%：以中心縮小，四邊淡出
+  e2.c.document.body.dataset.jizuraFrontScale = '80';
+  e2.c.def.onSettings({}, m2.tctx);
+  assert.deepEqual(rectOf(canvasOf(m2)), [128, 72, 1024, 576]);
+  assert(/linear-gradient/.test(canvasOf(m2).style.webkitMaskImage));
+});
+
+test('back page follows the front rectangle in 背後大字 mode, and uses its own size in 置中PV mode (background stays full screen)', () => {
+  const fitDraws = (log) => log.filter((l) => /\.drawImage\(canvas\d+,0,0,1280,720,/.test(l));
+  // 背後大字：前景是下半 → 後景裝飾與背後大字整張搬進同一個矩形
+  const env = loadJizura(); env.setLayer(fakeLayer('back'));
+  const log = env.record(() => { const m = env.mount(LINES, { id: 'two-layers-2', title: 'Fake', sections: SECTIONS }, { jizuraPlacement: 'bottom', jizuraBackLayer: '1', jizuraParts: 'extended', lyricIntensity: 'chaotic' }); m.at(4000); });
+  assert(fitDraws(log).some((l) => l.endsWith(',307.2,345.6,665.6,374.4)')), '搬進前景的矩形');
+  // 置中PV＋後景大小 80%：以中心縮小；前景是下半也不影響後景的 PV
+  const e2 = loadJizura(); e2.setLayer(fakeLayer('back'));
+  const log2 = e2.record(() => { const m = e2.mount(LINES, { id: 'two-layers-2', title: 'Fake', sections: SECTIONS }, { jizuraPlacement: 'bottom', jizuraBackLayer: '1', jizuraBackMode: 'center', jizuraBackScale: '80' }); m.at(4000); });
+  assert(fitDraws(log2).some((l) => l.endsWith(',128,72,1024,576)')));
+  // 大小 100、兩側：不搬（跟以前一樣）
+  const e3 = loadJizura(); e3.setLayer(fakeLayer('back'));
+  const log3 = e3.record(() => { const m = e3.mount(LINES, { id: 'two-layers-2', title: 'Fake', sections: SECTIONS }, { jizuraPlacement: 'sides', jizuraBackLayer: '1', jizuraBackMode: 'center' }); m.at(4000); });
+  assert.deepEqual(fitDraws(log3), []);
+});
+
+test('back seed: 置中PV with the same seed plans exactly like a centred front; a different seed gives another plan', () => {
+  const env = loadJizura({ expose: EXPOSE });
+  const ser = (p) => JSON.stringify({ cuts: p.cuts, events: p.events, style: p.styleKey }, (k, v) => (typeof v === 'function' || k === '__jzDx' ? undefined : v));
+  const meta = { id: 'seed-song', sections: SECTIONS };
+  env.setLayer(fakeLayer('front'));
+  env.c.document.body.dataset = { jizuraPlacement: 'full', jizuraFlair: 'restrained' };
+  const frontFull = ser(env.t.buildPlan(LINES, meta));
+  env.setLayer(fakeLayer('back'));
+  env.c.document.body.dataset = { jizuraPlacement: 'full', jizuraFlair: 'restrained', jizuraBackLayer: '1', jizuraBackMode: 'center' };
+  assert.equal(ser(env.t.buildPlan(LINES, meta)), frontFull, '沒設定＝跟前景同一組');
+  env.c.document.body.dataset.jizuraBackSeed = 'same';
+  assert.equal(ser(env.t.buildPlan(LINES, meta)), frontFull);
+  env.c.document.body.dataset.jizuraBackSeed = 'different';
+  assert.notEqual(ser(env.t.buildPlan(LINES, meta)), frontFull, '另一組');
+  // 前景頁不受後景種子影響
+  env.setLayer(fakeLayer('front'));
+  env.c.document.body.dataset = { jizuraPlacement: 'full', jizuraFlair: 'restrained', jizuraBackSeed: 'different', jizuraBackLayer: '1', jizuraBackMode: 'center' };
+  assert.equal(ser(env.t.buildPlan(LINES, meta)), frontFull);
 });
 
 test('back mode switch while paused: the lyrics source returns to single-layer immediately, the back page replans as centered', () => {
@@ -370,6 +447,28 @@ test('settings pipeline: declared, validated, persisted with defaults, panel con
   assert(html.includes('data-new-feature="jizura-back-mode"') && badges.includes("'jizura-back-mode':"));
   assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === 'jizura-back-mode'));
   assert(!fs.readFileSync(path.join(ROOT, 'server/services/telemetry-fields.js'), 'utf8').includes('jizuraBackMode'), '新設定不進匿名統計（要改 EULA 才能加）');
+  // 版位：兩側／置中／下半（偏左／偏右拿掉，舊值退回兩側）；後景種子、前後景大小、頭臉框
+  assert(tpl.includes("{ type: 'enum', key: 'jizuraPlacement', target: 'data:jizuraPlacement', values: ['sides', 'full', 'bottom'], default: 'sides' }"));
+  assert(tpl.includes("{ type: 'enum', key: 'jizuraBackSeed', target: 'data:jizuraBackSeed', values: ['same', 'different'], default: 'same' }"));
+  for (const [k, def] of [['jizuraFrontScale', 100], ['jizuraBackScale', 100], ['jizuraHeadX', 400], ['jizuraHeadY', 200], ['jizuraHeadW', 200], ['jizuraHeadH', 260]]) {
+    assert.equal(defaults[k], def, k); // 伺服器新存檔用同一份 templateDefaults（舊存檔沒有這些欄位時，轉接層照預設）
+  }
+  assert.equal(defaults.jizuraBackSeed, 'same');
+  assert(handler.includes("!['sides', 'full', 'bottom'].includes(out[id].jizuraPlacement)") && handler.includes("['jizuraHeadX', 0], ['jizuraHeadY', 0], ['jizuraHeadW', 30], ['jizuraHeadH', 30]") && handler.includes("for (const key of ['jizuraFrontScale', 'jizuraBackScale'])"));
+  assert(extras.includes("const JIZURA_PLACEMENTS = ['sides', 'full', 'bottom'];") && extras.includes("out[id].jizuraBackSeed = 'same'") && extras.includes('normalizeJizuraHead(out[id])'));
+  assert(!html.includes('data-jizura-placement="left"') && !html.includes('data-jizura-placement="right"') && html.includes('data-jizura-placement="bottom"'));
+  assert(html.includes('id="jizura-backseed-buttons"') && html.includes('data-new-feature="jizura-back-seed"') && html.includes('data-new-feature="jizura-placement-bottom"') && html.includes('data-new-feature="jizura-layer-size"'));
+  for (const f of ['jizura-back-seed', 'jizura-placement-bottom', 'jizura-layer-size']) {
+    assert(badges.includes("'" + f + "':"), f);
+    assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === f), f);
+  }
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of ['jizura.placementBottom', 'jizura.placementBottomTitle', 'jizura.backSeedLabel', 'jizura.backSeedSame', 'jizura.backSeedDifferent', 'jizura.backSeedSameTitle', 'jizura.backSeedDifferentTitle']) assert(require('../public/js/i18n').catalogs[locale][k], locale + ' ' + k);
+  // 一次性修正：存成偏左／偏右的設定改成兩側（新的一項，不改已發行的 jizuraSidesDefault）
+  const { applyOneTimeFixes } = require('../server/services/state-migrations');
+  const st = { lyricSettings: { jizuraPlacement: 'left', lyricTemplateSettings: { jizura: { jizuraPlacement: 'right' } }, lyricPresets: [{ settings: { jizuraPlacement: 'full' } }] }, oneTimeFixes: { jizuraSidesDefault: true } };
+  assert.deepEqual(applyOneTimeFixes(st), ['jizuraNoLeftRight']);
+  assert.equal(st.lyricSettings.jizuraPlacement, 'sides'); assert.equal(st.lyricSettings.lyricTemplateSettings.jizura.jizuraPlacement, 'sides');
+  assert.equal(st.lyricSettings.lyricPresets[0].settings.jizuraPlacement, 'full', '置中不動');
   // 只用 Spout 後景（OBS 沒有後景來源）時，面板狀態列不可說「尚未連線」
   const backPreview = fs.readFileSync(path.join(ROOT, 'public/js/jizura-back-preview.js'), 'utf8');
   assert(backPreview.includes("const spoutOnly = status.connected === 0 && status.spoutReady > 0;") && backPreview.includes("'jizura.backLayerStatusSpout'"));

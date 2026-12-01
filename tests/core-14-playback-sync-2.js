@@ -531,14 +531,16 @@ test('一次性修正：文字PV 舊存檔的偏右改成兩側，只做一次�
       lyricPresets: [{ settings: { jizuraPlacement: 'right', lyricTemplateSettings: { jizura: { jizuraPlacement: 'full' } } } }],
     },
   };
-  eq(applyOneTimeFixes(state).join(','), 'jizuraSidesDefault');
+  // 2026-12-01 起還有 jizuraNoLeftRight（拿掉偏左／偏右），兩個修正一起做
+  eq(applyOneTimeFixes(state).join(','), 'jizuraSidesDefault,jizuraNoLeftRight');
   eq(state.schemaVersion, CURRENT_STATE_SCHEMA_VERSION, '不可升 schemaVersion（退回舊版會讀不了 state.json）: ');
   eq(state.lyricSettings.jizuraPlacement, 'sides');
   eq(state.lyricSettings.lyricTemplateSettings.jizura.jizuraPlacement, 'sides');
   eq(state.lyricSettings.lyricPresets[0].settings.jizuraPlacement, 'sides', '預設組合裡的偏右也要換: ');
-  eq(state.lyricSettings.lyricTemplateSettings.classic.jizuraPlacement, 'left', '偏左是使用者自己選的，不動: ');
+  eq(state.lyricSettings.lyricTemplateSettings.classic.jizuraPlacement, 'sides', '偏左已拿掉，也改成兩側: ');
   eq(state.lyricSettings.lyricPresets[0].settings.lyricTemplateSettings.jizura.jizuraPlacement, 'full', '置中不動: ');
   eq(state.oneTimeFixes.jizuraSidesDefault, true);
+  eq(state.oneTimeFixes.jizuraNoLeftRight, true);
 
   // 做過之後使用者再改回偏右，下次啟動不可再被改掉
   state.lyricSettings.jizuraPlacement = 'right';

@@ -63,13 +63,14 @@
   const COLUMNFLOW_VARIANTS = ['sen', 'fuda'];
   const COLUMNFLOW_ENTRANCES = ['native', 'drift'];
   const COLUMNFLOW_PLACEMENTS = ['left', 'right', 'split'];
-  const JIZURA_PLACEMENTS = ['right', 'left', 'sides', 'full'];
+  const JIZURA_PLACEMENTS = ['sides', 'full', 'bottom']; // 偏左／偏右 2026-12-01 拿掉，舊值退回兩側
   const JIZURA_MOTIONS = ['smooth', 'koma'];
   const JIZURA_PARTS = ['base', 'extended'];
   const JIZURA_HORROR_LEVELS = ['accent', 'dense'];
   const JIZURA_INTERLUDES = ['auto', 'rings', 'off', 'beats'];
   const JIZURA_BG_SWITCHES = ['section', 'line'];
   const JIZURA_BACK_MODES = ['depth', 'center'];
+  const JIZURA_BACK_SEEDS = ['same', 'different'];
   const JIZURA_FLAIRS = ['auto', 'restrained', 'ornate', 'full'];
   const PARTICLE_ENTRANCES = ['auto', 'quaddrift'];
   const PAPERSTRIP_ORIENTS = ['horizontal', 'vertical'];
@@ -120,6 +121,26 @@
       jizuraAvatarW: w,
       jizuraAvatarH: h,
     };
+  }
+
+  // 文字PV 頭臉框（千分比）：寬高 30–1000、整個框在畫面內；壞掉的值退回預設（角色框上方中間）
+  const JIZURA_HEAD_DEFAULT = Object.freeze({ jizuraHeadX: 400, jizuraHeadY: 200, jizuraHeadW: 200, jizuraHeadH: 260 });
+  function normalizeJizuraHead(src) {
+    const int = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) && v !== '' && v !== null && v !== undefined ? Math.max(lo, Math.min(hi, n)) : d; };
+    const D = JIZURA_HEAD_DEFAULT;
+    const w = int(src && src.jizuraHeadW, 30, 1000, D.jizuraHeadW);
+    const h = int(src && src.jizuraHeadH, 30, 1000, D.jizuraHeadH);
+    return {
+      jizuraHeadX: int(src && src.jizuraHeadX, 0, 1000 - w, Math.min(D.jizuraHeadX, 1000 - w)),
+      jizuraHeadY: int(src && src.jizuraHeadY, 0, 1000 - h, Math.min(D.jizuraHeadY, 1000 - h)),
+      jizuraHeadW: w,
+      jizuraHeadH: h,
+    };
+  }
+  // 文字PV 前景／後景整層大小（%）：50–150，壞掉退回 100
+  function normalizeJizuraScale(value) {
+    const n = Math.round(Number(value));
+    return Number.isFinite(n) && value !== '' && value !== null && value !== undefined ? Math.max(50, Math.min(150, n)) : 100;
   }
 
   function normalizeColumnflowSafeMargin(value) {
@@ -181,6 +202,9 @@
           if (id === 'jizura') out[id].jizuraBackLayer = out[id].jizuraBackLayer === true;
           if (id === 'jizura') out[id].jizuraBackOpacity = normalizeJizuraBackOpacity(out[id].jizuraBackOpacity);
           if (id === 'jizura') Object.assign(out[id], normalizeJizuraAvatar(out[id]));
+          if (id === 'jizura') Object.assign(out[id], normalizeJizuraHead(out[id]));
+          if (id === 'jizura' && !JIZURA_BACK_SEEDS.includes(out[id].jizuraBackSeed)) out[id].jizuraBackSeed = 'same'; // 後景種子，預設跟前景相同
+          if (id === 'jizura') ['jizuraFrontScale', 'jizuraBackScale'].forEach((k) => { out[id][k] = normalizeJizuraScale(out[id][k]); });
           if (id === 'jizura') out[id].jizuraOriginal = out[id].jizuraOriginal === true; // 聲嶼原創部件，預設關
           if (id === 'jizura' && !JIZURA_FLAIRS.includes(out[id].jizuraFlair)) out[id].jizuraFlair = 'auto'; // 華麗度，沒選過＝依版位
           if (id === 'jizura') out[id].jizuraFlashy = out[id].jizuraFlashy === true; // 閃爍類效果，預設關
@@ -449,8 +473,10 @@
       settings.offsetX = hold.x;
       settings.offsetY = hold.y;
     }
-    const zh = zoneHold ? zoneHold() : null;
+    const zh = zoneHolds.zone ? zoneHolds.zone() : null;
     if (zh && zh.template === settings.template) Object.assign(settings, { jizuraAvatarX: zh.x, jizuraAvatarY: zh.y, jizuraAvatarW: zh.w, jizuraAvatarH: zh.h });
+    const hh = zoneHolds.head ? zoneHolds.head() : null;
+    if (hh && hh.template === settings.template) Object.assign(settings, { jizuraHeadX: hh.x, jizuraHeadY: hh.y, jizuraHeadW: hh.w, jizuraHeadH: hh.h });
     saveSettings();
     refreshControls();
     renderLyricPresetUI();
@@ -587,22 +613,48 @@
     setHold(fn) { offsetHold = typeof fn === 'function' ? fn : null; },
   });
 
-  // 排版模式的「角色區域」（文字PV，千分比）：跟位移同一條路——改 settings、預覽、送 OBS、存檔
-  let zoneHold = null;
+  // 排版模式的「角色區域」與「頭臉框」（文字PV，千分比）：跟位移同一條路——改 settings、預覽、送 OBS、存檔。
+  // id：'zone'＝角色區域（預設）｜'head'＝頭臉框（版位「下半」用）
+  const zoneHolds = { zone: null, head: null };
+  const ZONE_BRIDGE = {
+    zone: { norm: normalizeJizuraAvatar, keys: ['jizuraAvatarX', 'jizuraAvatarY', 'jizuraAvatarW', 'jizuraAvatarH'] },
+    head: { norm: normalizeJizuraHead, keys: ['jizuraHeadX', 'jizuraHeadY', 'jizuraHeadW', 'jizuraHeadH'] },
+  };
+  function persistLayoutChange(opts) {
+    if (opts.preview !== false) previewToIframe(settings);
+    if (opts.persist !== false) {
+      saveSettings();
+      confirmSettingsSaved(buildSettingsPayload());
+    }
+  }
   window.LyricZoneBridge = Object.freeze({
-    get: () => {
-      const z = normalizeJizuraAvatar(settings);
-      return { x: z.jizuraAvatarX, y: z.jizuraAvatarY, w: z.jizuraAvatarW, h: z.jizuraAvatarH, template: settings.template };
+    get: (id = 'zone') => {
+      const b = ZONE_BRIDGE[id] || ZONE_BRIDGE.zone;
+      const z = b.norm(settings);
+      return { x: z[b.keys[0]], y: z[b.keys[1]], w: z[b.keys[2]], h: z[b.keys[3]], template: settings.template };
     },
-    set(z, opts = {}) {
-      Object.assign(settings, normalizeJizuraAvatar({ jizuraAvatarX: z.x, jizuraAvatarY: z.y, jizuraAvatarW: z.w, jizuraAvatarH: z.h }));
-      if (opts.preview !== false) previewToIframe(settings);
-      if (opts.persist !== false) {
-        saveSettings();
-        confirmSettingsSaved(buildSettingsPayload());
-      }
+    set(z, opts = {}, id = 'zone') {
+      const b = ZONE_BRIDGE[id] || ZONE_BRIDGE.zone;
+      Object.assign(settings, b.norm({ [b.keys[0]]: z.x, [b.keys[1]]: z.y, [b.keys[2]]: z.w, [b.keys[3]]: z.h }));
+      persistLayoutChange(opts);
     },
-    setHold(fn) { zoneHold = typeof fn === 'function' ? fn : null; },
+    setHold(fn, id = 'zone') { if (id in zoneHolds) zoneHolds[id] = typeof fn === 'function' ? fn : null; },
+  });
+  // 排版模式的「前景／後景大小」（文字PV，%）：後景大小只對「置中PV」有作用（背後大字模式跟著前景）
+  window.LyricLayerSizeBridge = Object.freeze({
+    get: () => ({
+      template: settings.template,
+      front: normalizeJizuraScale(settings.jizuraFrontScale),
+      back: normalizeJizuraScale(settings.jizuraBackScale),
+      backEditable: settings.jizuraBackLayer === true && settings.jizuraBackMode === 'center',
+      backLayer: settings.jizuraBackLayer === true,
+    }),
+    set(which, value, opts = {}) {
+      if (settings.template !== 'jizura') return;
+      const key = which === 'back' ? 'jizuraBackScale' : 'jizuraFrontScale';
+      settings[key] = normalizeJizuraScale(value);
+      persistLayoutChange(opts);
+    },
   });
 
   document.querySelectorAll('.btn-preview-sample-lyrics').forEach((button) => {
@@ -1134,6 +1186,9 @@
     document.querySelectorAll('#jizura-backmode-buttons .style-thumb').forEach((b) => {
       b.classList.toggle('active', b.dataset.jizuraBackMode === (settings.jizuraBackMode || 'depth'));
     });
+    document.querySelectorAll('#jizura-backseed-buttons .style-thumb').forEach((b) => {
+      b.classList.toggle('active', b.dataset.jizuraBackSeed === (settings.jizuraBackSeed || 'same'));
+    });
     document.querySelectorAll('#jizura-interlude-buttons .style-thumb').forEach((b) => {
       b.classList.toggle('active', b.dataset.jizuraInterlude === (settings.jizuraInterlude || 'auto'));
     });
@@ -1376,6 +1431,15 @@
         if (settings.template !== 'jizura' || !JIZURA_FLAIRS.includes(flair)) return;
         settings.jizuraFlair = flair;
         refreshControls();
+        pushSettings();
+      });
+    });
+    document.querySelectorAll('#jizura-backseed-buttons .style-thumb').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.jizuraBackSeed;
+        if (settings.template !== 'jizura' || !JIZURA_BACK_SEEDS.includes(mode)) return;
+        settings.jizuraBackSeed = mode;
+        syncTemplateButtons();
         pushSettings();
       });
     });

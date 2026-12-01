@@ -170,6 +170,21 @@
 
   const UNRELEASED = [
     {
+      feature: 'jizura-placement-bottom',
+      title: ["文字PV 新版位「下半」","Lyric PV: new \"Bottom\" placement","歌詞PV に新しい配置「下半分」","가사 PV 새 위치 \"아래쪽\"","文字PV 新版位“下半”"],
+      desc: ["整份文字PV 放在頭臉框以下的畫面下半，蓋到身體沒關係、頭臉留給主播；頭臉框在排版模式拉。偏左／偏右拿掉了（實際上閃不開角色），原本選偏左／偏右的會改成兩側。","The whole lyric PV sits in the lower part of the screen below the face box: covering the body is fine, the face stays clear. Drag the face box in layout mode. Left and Right were removed (they did not really avoid the avatar); if you used them you now get Sides.","歌詞PV 全体を顔枠より下の画面下半分に置きます。体に重なるのはかまわず、顔は空けます。顔枠はレイアウトモードで調整します。左寄せ／右寄せは削除しました（実際にはキャラクターを避けきれないため）。使っていた場合は両側になります。","가사 PV 전체를 얼굴 상자 아래 화면 아래쪽에 둡니다. 몸은 가려도 되고 얼굴은 비워 둡니다. 얼굴 상자는 배치 모드에서 조정합니다. 왼쪽/오른쪽은 없앴습니다(실제로 캐릭터를 피하지 못해서). 쓰고 있었다면 양쪽으로 바뀝니다.","整份文字PV 放在头脸框以下的画面下半，盖到身体没关系、头脸留给主播；头脸框在排版模式拉。偏左／偏右拿掉了（实际上避不开角色），原本选偏左／偏右的会改成两侧。"],
+    },
+    {
+      feature: 'jizura-layer-size',
+      title: ["排版模式可以調文字PV 前景／後景大小","Layout mode: Lyric PV front and back size","レイアウトモードで歌詞PV の前面／背景のサイズを調整","배치 모드에서 가사 PV 앞쪽/뒷배경 크기 조정","排版模式可以调文字PV 前景／后景大小"],
+      desc: ["排版模式的工具列多了「前景大小」「後景大小」（50%～150%，整層縮放、背景圖形照樣鋪滿；後景大小用在「置中PV」）。","The layout mode toolbar now has Front size and Back size (50%–150%, scaling the whole layer while background graphics stay full screen; Back size applies to Centered PV).","レイアウトモードのツールバーに「前面のサイズ」「背景のサイズ」を追加しました（50%～150%、レイヤー全体を拡大縮小し、背景グラフィックは全面のまま。背景のサイズは「中央PV」で使います）。","배치 모드 도구 모음에 \"앞쪽 크기\", \"뒷배경 크기\"가 생겼습니다(50%~150%, 층 전체를 확대·축소하고 배경 그래픽은 전체 화면 유지. 뒷배경 크기는 \"가운데 PV\"에 적용).","排版模式的工具列多了“前景大小”“后景大小”（50%～150%，整层缩放、背景图形照样铺满；后景大小用在“居中PV”）。"],
+    },
+    {
+      feature: 'jizura-back-seed',
+      title: ["後景置中PV 可選跟前景同一組或另一組演出","Centered PV: same variation as the front, or a different one","中央PV を前面と同じパターンにするか別にするか選べます","가운데 PV를 앞쪽과 같은 조합으로 할지 다르게 할지 선택","后景居中PV 可选跟前景同一组或另一组演出"],
+      desc: ["選「跟前景相同」兩層看起來是同一套（字型、配色）；選「另一組」後景自己變化。","\"Same as front\" makes both layers look like one set (fonts and colours); \"Different\" lets the back layer vary on its own.","「前面と同じ」は 2 層がひとそろいに見え（書体・配色）、「別のパターン」は背景が独自に変化します。","\"앞쪽과 같게\"는 두 층이 한 세트로 보이고(글꼴·배색), \"다른 조합\"은 뒷배경이 따로 바뀝니다.","选“跟前景相同”两层看起来是同一套（字体、配色）；选“另一组”后景自己变化。"],
+    },
+    {
       feature: 'jizura-back-mode',
       title: ["文字PV 後景可以畫置中的文字PV","Lyric PV back layer can show a centered lyric PV","歌詞PV の背景に中央の歌詞PV を表示","가사 PV 뒷배경에 가운데 가사 PV 표시","文字PV 后景可以画居中的文字PV"],
       desc: ["後景層多一個選項「置中PV」：角色後面用原構圖置中畫一份完整的文字PV（歌詞、裝飾、背景），角色前面的歌詞照常顯示。原本的「背後大字」仍是預設。","The back layer has a new option, \"Centered PV\": a full lyric PV in the original centered layout (lyrics, decorations and background) plays behind your avatar, while the lyrics in front still show as usual. \"Big word\" stays the default.","背景レイヤーに「中央PV」を追加しました。キャラクターの後ろで、元の中央構図の歌詞PV（歌詞・装飾・背景）をまるごと描き、前面の歌詞もいつもどおり表示します。これまでの「大きな文字」が引き続き既定です。","뒷배경 레이어에 \"가운데 PV\" 옵션이 생겼습니다. 캐릭터 뒤에 원래의 가운데 구도로 가사 PV 전체(가사, 장식, 배경)를 그리고, 앞쪽 가사도 평소처럼 나옵니다. 기존 \"큰 글자\"가 계속 기본값입니다.","后景层多一个选项“居中PV”：角色后面用原构图居中画一份完整的文字PV（歌词、装饰、背景），角色前面的歌词照常显示。原本的“背后大字”仍是默认。"],

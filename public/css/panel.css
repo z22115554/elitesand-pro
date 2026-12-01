@@ -2392,6 +2392,17 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 /* 後景方案選「置中PV」時才出現：畫面上會有兩份歌詞，瘦身面板也要看得到（不是可有可無的說明） */
 .jizura-backmode-note { display: none; margin: 0 0 6px; padding: 6px 10px; border-left: 3px solid var(--accent); border-radius: var(--r-sm, 4px); background: var(--accent-soft); font-size: 12px; line-height: 1.55; color: var(--text); }
 #jizura-backlayer-field:has([data-jizura-back-mode="center"].active) .jizura-backmode-note { display: block; }
+/* 排版模式工具列：文字PV 的前景／後景大小（兩條小滑桿並排，窄的時候換行） */
+.preview-layout-sizes { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.preview-layout-sizes[hidden] { display: none; }
+.preview-layout-size { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); }
+.preview-layout-size input[type="range"] { width: 140px; }
+.preview-layout-size input[type="range"]:disabled { opacity: 0.4; }
+.preview-layout-size-note { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--text-faint, var(--text-dim)); }
+.preview-layout-size-note[hidden] { display: none; }
+/* 後景的演出組合（種子）只對「置中PV」有意義：選了置中PV 才出現 */
+.jizura-backseed-row { display: none; margin: 0 0 6px; }
+#jizura-backlayer-field:has([data-jizura-back-mode="center"].active) .jizura-backseed-row { display: block; }
 .jizura-backlayer-order, .obs-launcher-back-hint { margin: 0 0 6px; font-size: 12px; line-height: 1.55; color: var(--text-dim, var(--text)); }
 .obs-launcher-status { margin: 4px 0 0; font-size: 12px; color: var(--text-dim, inherit); }
 .obs-launcher-status[data-state="ready"] { color: var(--ok, #3fb950); }

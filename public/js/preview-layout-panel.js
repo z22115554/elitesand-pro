@@ -39,6 +39,10 @@
     host.undoBtn = action('undo');
     host.redoBtn = action('redo');
     host.resetBtn = action('reset');
+    host.sizes = tools.querySelector('[data-layout-sizes]');
+    host.sizeInputs = { front: tools.querySelector('[data-layout-size="front"]'), back: tools.querySelector('[data-layout-size="back"]') };
+    host.sizeVals = { front: tools.querySelector('[data-layout-size-val="front"]'), back: tools.querySelector('[data-layout-size-val="back"]') };
+    host.sizeBackNote = tools.querySelector('[data-layout-size-note="back"]');
     return host;
   }
   // 其他預覽（例如詳細設定視窗）在 HTML 只放一個 [data-layout-clone="lyrics"] 位置，
@@ -89,6 +93,7 @@
         hint: t('previewLayout.dragHint', '按住拖動'),
         approx: t('previewLayout.approxHint', '按住拖動（範圍為概略）'),
         zone: t('previewLayout.avatarZone', '角色區域'),
+        head: t('previewLayout.headZone', '頭臉框'),
       },
     });
   }
@@ -104,6 +109,30 @@
     if (on) host.wrap.setAttribute('aria-label', t('previewLayout.previewLabel', '歌詞排版預覽：用方向鍵移動歌詞')); else host.wrap.removeAttribute('aria-label');
     if (host.undoBtn) host.undoBtn.disabled = !history.canUndo();
     if (host.redoBtn) host.redoBtn.disabled = !history.canRedo();
+    renderSizes(host);
+  }
+  // ─── 文字PV 前景／後景大小（%） ───
+  const sizeBridge = window.LyricLayerSizeBridge || null;
+  function renderSizes(host) {
+    if (!host.sizes || !sizeBridge) return;
+    const s = sizeBridge.get();
+    host.sizes.hidden = s.template !== 'jizura';
+    if (host.sizes.hidden) return;
+    for (const which of ['front', 'back']) {
+      const input = host.sizeInputs[which];
+      if (!input) continue;
+      if (document.activeElement !== input) input.value = String(s[which]);
+      if (host.sizeVals[which]) host.sizeVals[which].textContent = `${which === 'back' && !s.backEditable ? s.front : s[which]}%`;
+    }
+    // 後景大小只對「置中PV」有作用：沒開後景層、或是背後大字模式時鎖住，並寫出原因
+    const backInput = host.sizeInputs.back;
+    if (backInput) backInput.disabled = !s.backEditable;
+    if (host.sizeBackNote) {
+      host.sizeBackNote.hidden = s.backEditable;
+      host.sizeBackNote.textContent = s.backLayer
+        ? t('previewLayout.backSizeFollows', '背後大字模式：後景跟著前景的大小')
+        : t('previewLayout.backSizeOff', '開了後景層並選「置中PV」才能調');
+    }
   }
   function render() { hosts.forEach(renderHost); }
 
@@ -136,12 +165,14 @@
   }
 
   function current() { return bridge.get(); }
-  // 角色區域（文字PV）：復原紀錄的 scope 是「模板＋#zone」，跟歌詞位移的紀錄分得開
+  // 角色區域／頭臉框（文字PV）：復原紀錄的 scope 是「模板＋#zone」或「模板＋#head」，跟歌詞位移的紀錄分得開
   const zoneBridge = window.LyricZoneBridge || null;
-  const ZONE_SUFFIX = '#zone';
+  const ZONE_SUFFIX = { zone: '#zone', head: '#head' };
+  const zoneIdOf = (v) => (v === 'head' ? 'head' : 'zone');
+  const zoneOfScope = (scope) => Object.keys(ZONE_SUFFIX).find((id) => String(scope).endsWith(ZONE_SUFFIX[id])) || null;
   let zdrag = null;
-  let zholdValue = null;
-  let zholdUntil = 0;
+  const zholdValue = { zone: null, head: null };
+  const zholdUntil = { zone: 0, head: 0 };
   const zoneOf = (z) => ({ x: z.x, y: z.y, w: z.w, h: z.h });
 
   // 拖完後有新的調整時，就不能再把伺服器回彈改回放開的位置，否則新調整會被蓋掉。
@@ -211,44 +242,46 @@
   // ─── 角色區域的拖動（iframe 回報，千分比） ───
   function onZoneMessage(msg) {
     if (!zoneBridge || !['x', 'y', 'w', 'h'].every((k) => Number.isFinite(msg[k]))) return;
+    const id = zoneIdOf(msg.zone);
     const z = zoneOf(msg);
+    if (zdrag && zdrag.id !== id) return; // 同一時間只拖一個框
     if (msg.phase === 'start' || !zdrag) {
       if (!zdrag) {
-        zdrag = { before: zoneOf(zoneBridge.get()), template: zoneBridge.get().template, latest: null, lastSentAt: 0, timer: 0 };
-        zholdValue = null;
-        zoneBridge.setHold(() => (zdrag && zdrag.latest ? zdrag.latest : (zholdValue && performance.now() < zholdUntil ? zholdValue : null)));
+        zdrag = { id, before: zoneOf(zoneBridge.get(id)), template: zoneBridge.get(id).template, latest: null, lastSentAt: 0, timer: 0 };
+        zholdValue[id] = null;
+        zoneBridge.setHold(() => (zdrag && zdrag.id === id && zdrag.latest ? zdrag.latest : (zholdValue[id] && performance.now() < zholdUntil[id] ? zholdValue[id] : null)), id);
       }
       if (msg.phase === 'start') return;
     }
     zdrag.latest = { ...z, template: zdrag.template };
     if (msg.phase === 'move') {
-      zoneBridge.set(z, { preview: false, persist: false });
+      zoneBridge.set(z, { preview: false, persist: false }, id);
       const now = performance.now();
-      if (now - zdrag.lastSentAt >= SEND_EVERY_MS) { zdrag.lastSentAt = now; zoneBridge.set(z, { preview: false, persist: true }); }
-      else if (!zdrag.timer) zdrag.timer = setTimeout(() => { if (zdrag && zdrag.latest) { zdrag.timer = 0; zdrag.lastSentAt = performance.now(); zoneBridge.set(zdrag.latest, { preview: false, persist: true }); } }, SEND_EVERY_MS);
+      if (now - zdrag.lastSentAt >= SEND_EVERY_MS) { zdrag.lastSentAt = now; zoneBridge.set(z, { preview: false, persist: true }, id); }
+      else if (!zdrag.timer) zdrag.timer = setTimeout(() => { if (zdrag && zdrag.latest) { zdrag.timer = 0; zdrag.lastSentAt = performance.now(); zoneBridge.set(zdrag.latest, { preview: false, persist: true }, zdrag.id); } }, SEND_EVERY_MS);
     } else if (msg.phase === 'end') {
       const d = zdrag;
       if (d.timer) clearTimeout(d.timer);
       zdrag = null;
-      zholdValue = { ...z, template: d.template };
-      zholdUntil = performance.now() + ECHO_HOLD_MS;
-      zoneBridge.set(z, { preview: true, persist: true });
-      history.push({ before: d.before, after: z, scope: d.template + ZONE_SUFFIX });
+      zholdValue[id] = { ...z, template: d.template };
+      zholdUntil[id] = performance.now() + ECHO_HOLD_MS;
+      zoneBridge.set(z, { preview: true, persist: true }, id);
+      history.push({ before: d.before, after: z, scope: d.template + ZONE_SUFFIX[id] });
       render();
     }
   }
-  function nudgeZone(key, shift, alt) {
+  function nudgeZone(key, shift, alt, id = 'zone') {
     if (!zoneBridge) return false;
-    const before = zoneOf(zoneBridge.get());
+    const before = zoneOf(zoneBridge.get(id));
     const W = L.OUTPUT_W, H = L.OUTPUT_H;
     const px = { x: before.x * W / 1000, y: before.y * H / 1000, w: before.w * W / 1000, h: before.h * H / 1000 };
     const r = L.nudgeRect(px, key, shift, alt, { w: W * 0.05, h: H * 0.05 });
     if (!r) return false;
     const w = Math.max(50, Math.min(1000, Math.round(r.w * 1000 / W))), h = Math.max(50, Math.min(1000, Math.round(r.h * 1000 / H)));
     const next = { x: Math.max(0, Math.min(1000 - w, Math.round(r.x * 1000 / W))), y: Math.max(0, Math.min(1000 - h, Math.round(r.y * 1000 / H))), w, h };
-    zholdValue = null;
-    zoneBridge.set(next, { preview: true, persist: true });
-    history.push({ before, after: next, scope: zoneBridge.get().template + ZONE_SUFFIX }, { mergeKey: 'zone-nudge', mergeWindowMs: NUDGE_MERGE_MS });
+    zholdValue[id] = null;
+    zoneBridge.set(next, { preview: true, persist: true }, id);
+    history.push({ before, after: next, scope: zoneBridge.get(id).template + ZONE_SUFFIX[id] }, { mergeKey: id + '-nudge', mergeWindowMs: NUDGE_MERGE_MS });
     render();
     return true;
   }
@@ -267,10 +300,10 @@
     if (drag) return;
     const result = action === 'redo' ? history.redo() : history.undo();
     if (!result) return;
-    const isZone = String(result.scope).endsWith(ZONE_SUFFIX);
-    const scopeTpl = isZone ? String(result.scope).slice(0, -ZONE_SUFFIX.length) : result.scope;
+    const zid = zoneOfScope(result.scope);
+    const scopeTpl = zid ? String(result.scope).slice(0, -ZONE_SUFFIX[zid].length) : result.scope;
     if (scopeTpl !== current().template) { history.clear(); render(); return; }
-    if (isZone) { if (zoneBridge) { zholdValue = null; zoneBridge.set(result.value, { preview: true, persist: true }); } }
+    if (zid) { if (zoneBridge) { zholdValue[zid] = null; zoneBridge.set(result.value, { preview: true, persist: true }, zid); } }
     else apply(result.value);
     render();
   }
@@ -283,6 +316,13 @@
 
   // ─── 事件 ───
   hosts.forEach((host) => {
+    for (const which of ['front', 'back']) {
+      const input = host.sizeInputs && host.sizeInputs[which];
+      if (!input || !sizeBridge) continue;
+      // 拖滑桿時只更新預覽（不存檔、不送 OBS 太多次）；放開才存
+      input.addEventListener('input', () => { sizeBridge.set(which, Number(input.value), { preview: true, persist: false }); renderSizes(host); });
+      input.addEventListener('change', () => { sizeBridge.set(which, Number(input.value), { preview: true, persist: true }); render(); });
+    }
     host.toggle.addEventListener('click', () => (active === host ? turnOff() : turnOn(host)));
     if (host.undoBtn) host.undoBtn.addEventListener('click', () => step('undo'));
     if (host.redoBtn) host.redoBtn.addEventListener('click', () => step('redo'));
@@ -298,7 +338,7 @@
     if (!data || typeof data.type !== 'string' || !data.type.startsWith('lyric-layout:')) return;
     if (data.type === 'lyric-layout:drag') onDragMessage(data);
     else if (data.type === 'lyric-layout:zone') onZoneMessage(data);
-    else if (data.type === 'lyric-layout:nudge' && data.target === 'zone') nudgeZone(data.key, !!data.shift, !!data.alt);
+    else if (data.type === 'lyric-layout:nudge' && data.target === 'zone') nudgeZone(data.key, !!data.shift, !!data.alt, zoneIdOf(data.zone));
     else if (data.type === 'lyric-layout:nudge') nudgeBy(data.key, !!data.shift);
     else if (data.type === 'lyric-layout:history') step(data.action === 'redo' ? 'redo' : 'undo');
     else if (data.type === 'lyric-layout:ready') { if (data.sample) sampleUsed = true; }
@@ -365,6 +405,8 @@
 
   // 換模板後，舊紀錄的位置屬於別的模板，直接清掉，不要把它套到新模板上。
   window.addEventListener('lyric-template:change', () => { history.clear(); render(); });
+  // 後景層開關、後景方案改了，大小滑桿的鎖定狀態跟著變
+  document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('[data-jizura-back-mode], #ls-jizura-back-layer, [data-jizura-placement]')) setTimeout(render, 0); });
   window.addEventListener('i18n:change', () => { render(); if (active) syncFrame(active); });
   window.addEventListener('resize', () => { if (active) syncFrame(active); });
   // 預覽所在的分頁或視窗看不到了（切頁、關掉詳細設定視窗），排版模式也一起關掉。

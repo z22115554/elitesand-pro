@@ -1244,6 +1244,14 @@
                 <button id="btn-preview-layout-redo" data-layout-action="redo" class="btn btn-sm btn-ghost" type="button" data-i18n="previewLayout.redo" data-i18n-title="previewLayout.redoTitle" title="重做（Ctrl／⌘+Shift+Z）" disabled>重做</button>
                 <button id="btn-preview-layout-reset" data-layout-action="reset" class="btn btn-sm btn-ghost" type="button" data-i18n="previewLayout.reset" data-i18n-title="previewLayout.resetTitle" title="把這個模板的歌詞位移歸零">重置位置</button>
               </div>
+              <!-- 文字PV 才出現：前景／後景整層大小（lyric-template-jizura.js 的 viewport；preview-layout-panel.js 管） -->
+              <div class="preview-layout-sizes" data-layout-sizes hidden>
+                <label class="preview-layout-size"><span data-i18n="previewLayout.frontSize" data-new-feature="jizura-layer-size" data-new-placement="after">前景大小</span> <span class="val" data-layout-size-val="front">100%</span>
+                  <input type="range" min="50" max="150" step="5" value="100" data-layout-size="front"></label>
+                <label class="preview-layout-size"><span data-i18n="previewLayout.backSize">後景大小</span> <span class="val" data-layout-size-val="back">100%</span>
+                  <input type="range" min="50" max="150" step="5" value="100" data-layout-size="back"></label>
+                <p class="preview-layout-size-note" data-layout-size-note="back" hidden></p>
+              </div>
             </div>
             <div class="obs-preview-wrap" data-layout-target="lyrics">
               <iframe class="obs-preview" data-preview-src="/display?preview=1" title="OBS 歌詞即時預覽" data-i18n-title="preview.obsTitle" scrolling="no"></iframe>
@@ -1427,12 +1435,11 @@
               <div class="field" id="jizura-placement-field" hidden>
                 <label data-i18n="jizura.placementLabel">歌詞位置</label>
                 <div class="style-thumb-row" id="jizura-placement-buttons">
-                  <button class="style-thumb" data-jizura-placement="left" type="button" data-i18n-title="jizura.placementLeftTitle" title="偏左：裝飾維持全畫面，歌詞本身盡量往左放，避開站在中間的主播"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">左</span></span><span class="style-thumb-label" data-i18n="controller.left">偏左</span></button>
-                  <button class="style-thumb" data-jizura-placement="right" type="button" data-i18n-title="jizura.placementRightTitle" title="偏右：裝飾維持全畫面，歌詞本身盡量往右放，避開站在中間的主播"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">右</span></span><span class="style-thumb-label" data-i18n="controller.right">偏右</span></button>
                   <button class="style-thumb active" data-jizura-placement="sides" type="button" data-i18n-title="jizura.placementSidesTitle" title="兩側：每句拆成兩半放在左右兩側，中間整片留給主播"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">兩</span></span><span class="style-thumb-label" data-i18n="jizura.placementSides">兩側</span></button>
                   <button class="style-thumb" data-jizura-placement="full" type="button" data-i18n-title="jizura.placementFullTitle" title="置中：歌詞照引擎原本的構圖放，常落在畫面正中、會壓到主播"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">中</span></span><span class="style-thumb-label" data-i18n="jizura.placementFull">置中</span></button>
+                  <button class="style-thumb" data-jizura-placement="bottom" type="button" data-new-feature="jizura-placement-bottom" data-i18n-title="jizura.placementBottomTitle" title="下半：整份文字PV 縮進頭臉框以下的畫面下半，蓋到身體沒關係、頭臉留給主播（在排版模式拉頭臉框）"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">下</span></span><span class="style-thumb-label" data-i18n="jizura.placementBottom">下半</span></button>
                 </div>
-                <p class="field-hint" data-i18n="jizura.placementHint">預設兩側：每句拆成左右兩半，中間整片留給主播，版面只用較輕、不佔畫面的那一組。偏左／偏右時裝飾一律鋪滿全畫面，歌詞依每句版面寬度盡量往側邊推，太寬的版面（例如跑馬燈）推不動就維持原位。</p>
+                <p class="field-hint" data-i18n="jizura.placementHint">預設兩側：每句拆成左右兩半，中間整片留給主播，版面只用較輕、不佔畫面的那一組。下半：整份文字PV 放在頭臉框以下，頭臉框在排版模式拉。</p>
               </div>
               <!-- 文字PV 華麗度：一個選項背後放寬多項限制（lyric-template-jizura.js 的華麗度段） -->
               <div class="field" id="jizura-flair-field" hidden>
@@ -1540,6 +1547,13 @@
                   <div class="style-thumb-row" id="jizura-backmode-buttons">
                     <button class="style-thumb active" data-jizura-back-mode="depth" type="button" data-i18n-title="jizura.backModeDepthTitle" title="背景＋背後大字：後景畫背景圖形、歌詞後面的裝飾，和跟著歌詞動的背後大字；歌詞只在前景（角色上面）"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">字</span></span><span class="style-thumb-label" data-i18n="jizura.backModeDepth">背後大字</span></button>
                     <button class="style-thumb" data-jizura-back-mode="center" type="button" data-i18n-title="jizura.backModeCenterTitle" title="背景＋置中文字PV：後景用原構圖置中畫一份完整的文字PV（歌詞＋裝飾）再墊背景，放在角色後面；前景歌詞照常顯示"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">PV</span></span><span class="style-thumb-label" data-i18n="jizura.backModeCenter">置中PV</span></button>
+                  </div>
+                  <div class="jizura-backseed-row">
+                    <label data-i18n="jizura.backSeedLabel" data-new-feature="jizura-back-seed" data-new-placement="after">後景的演出組合</label>
+                    <div class="style-thumb-row" id="jizura-backseed-buttons">
+                      <button class="style-thumb active" data-jizura-back-seed="same" type="button" data-i18n-title="jizura.backSeedSameTitle" title="跟前景相同：後景跟前景用同一組亂數（同一套字型、配色），兩層看起來是一套"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">同</span></span><span class="style-thumb-label" data-i18n="jizura.backSeedSame">跟前景相同</span></button>
+                      <button class="style-thumb" data-jizura-back-seed="different" type="button" data-i18n-title="jizura.backSeedDifferentTitle" title="另一組：後景另抽一組亂數，字型、配色、版面跟前景各自變化"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">異</span></span><span class="style-thumb-label" data-i18n="jizura.backSeedDifferent">另一組</span></button>
+                    </div>
                   </div>
                   <p class="jizura-backmode-note" data-i18n="jizura.backModeHint">選「置中PV」時畫面上會有兩份歌詞：角色前面的歌詞來源，和角色後面置中的文字PV。只想留後面那份，就在 OBS 把歌詞來源隱藏。</p>
                   <p class="jizura-backlayer-status" id="jizura-backlayer-status" role="status" aria-live="polite" data-state="none" data-i18n="jizura.backLayerStatusNone">後景來源：尚未連線。在連上之前，後景裝飾仍畫在歌詞來源上，背景圖形不會出現。</p>

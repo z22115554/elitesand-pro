@@ -50,11 +50,11 @@ function longSong() {
 // 置中／偏右沒選過時的預設已改成依版位，這裡用「明確選內斂」比；兩側同時比「沒選過」。
 // 2026-11-28 業主核准放出被擋的上游部件（擴充池、自選開關後面；tests/fixtures/jizura-release-audit.json），擴充＋開關這組的畫面刻意改變，重新釘住；
 // 預設（部件範圍＝標準、自選開關全關）另外用 PINNED_BASE 釘住，值是放出之前的轉接層（9c28498）算的——預設畫面一位元都沒變。
-const PINNED_BEFORE = { explicit: 'a1316423119f153dbc3eca8a5965e016dae1ccab865c0a0f49d2f35069f8b632', sidesDefault: 'a7a544452b67e38bdb38715d8894c957e351d6046d334aa098829d9fb0a92845' };
-const PINNED_BASE = { explicit: '422af07173af46b00b1d4b4be5cdcaa8038cdd5958da83dd8566e146ae0111d3', sidesDefault: '50768e2f1800d6444cc75eff249e076a6294d5472f3d23a4d0cae59ed6a859ad' };
+const PINNED_BEFORE = { explicit: '3d7ca0fa6f3ae9bf8756a921d4a6fc6c126a12f1bc0440598337ec32b457fb0a', sidesDefault: 'a7a544452b67e38bdb38715d8894c957e351d6046d334aa098829d9fb0a92845' };
+const PINNED_BASE = { explicit: '17be62d02c1983c3b059c2d269f59da13233243c0062bf4fef260b8e69b08b7b', sidesDefault: '50768e2f1800d6444cc75eff249e076a6294d5472f3d23a4d0cae59ed6a859ad' };
 function drawLog(env, flairFor, parts = 'extended') {
   const out = [];
-  for (const placement of ['sides', 'full', 'right']) for (const mode of ['normal', 'chaotic']) {
+  for (const placement of ['sides', 'full']) for (const mode of ['normal', 'chaotic']) {
     const flair = flairFor(placement);
     if (flair === null) continue;
     const ds = Object.assign({ jizuraPlacement: placement, lyricIntensity: mode, jizuraParts: parts }, flair ? { jizuraFlair: flair } : {});
@@ -79,9 +79,9 @@ test('restrained output is unchanged: explicit 內斂 everywhere, and the untouc
   assert.equal(drawLog(loadJizura(), sidesDefault, 'base'), PINNED_BASE.sidesDefault);
 });
 
-test('default flair follows the placement: centre = ornate, sides / left / right = restrained', () => {
+test('default flair follows the placement: centre = ornate, sides / bottom = restrained (old left / right fall back to sides)', () => {
   const env = loadJizura({ expose: EXPOSE, pack: true });
-  for (const [placement, want] of [['full', 'ornate'], ['sides', 'restrained'], ['left', 'restrained'], ['right', 'restrained']]) {
+  for (const [placement, want] of [['full', 'ornate'], ['sides', 'restrained'], ['bottom', 'restrained'], ['left', 'restrained'], ['right', 'restrained']]) {
     for (const v of [undefined, 'auto', 'bogus']) {
       env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement }, v ? { jizuraFlair: v } : {});
       assert.equal(env.t.flairLevel(), want, placement + ' ' + v);
@@ -93,7 +93,7 @@ test('default flair follows the placement: centre = ornate, sides / left / right
   }
 });
 
-function plans(env, song, placements = ['full', 'sides', 'left', 'right']) {
+function plans(env, song, placements = ['full', 'sides', 'bottom']) {
   const out = [];
   for (const placement of placements) for (const flair of ['restrained', 'ornate', 'full']) for (const mode of ['calm', 'normal', 'chaotic']) for (const horror of [0, 1]) {
     env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, jizuraFlair: flair, lyricIntensity: mode }, horror ? { jizuraHorror: '1', jizuraHorrorLevel: 'dense' } : {});
@@ -320,7 +320,7 @@ test('jizuraFlair is a validated, persisted template setting wired through the p
 const crypto2 = require('node:crypto');
 function flairPlanHash(env, extra) {
   const h = crypto2.createHash('sha256'); const song = longSong();
-  for (const placement of ['full', 'sides', 'right']) for (const flair of ['ornate', 'full']) for (const mode of ['normal', 'chaotic']) for (const horror of [0, 1]) {
+  for (const placement of ['full', 'sides', 'bottom']) for (const flair of ['ornate', 'full']) for (const mode of ['normal', 'chaotic']) for (const horror of [0, 1]) {
     env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, jizuraFlair: flair, lyricIntensity: mode }, horror ? { jizuraHorror: '1', jizuraHorrorLevel: 'dense' } : {}, extra);
     const p = env.t.buildPlan(song.lines, song.meta);
     h.update(JSON.stringify({ cuts: p.cuts, events: p.events, fx: p.fx, styleKey: p.styleKey }, (k, v) => (typeof v === 'function' || k === '__jzDx' ? undefined : v)));
@@ -350,7 +350,7 @@ test('flashing switch off: flair plans are exactly as before, and nothing from t
   assert.equal(flairPlanHash(env, { jizuraFlashy: '0' }), flairPlanHash(env, {}));
   assert.match(PINNED_FLAIR_BEFORE_FLASHY, /^[0-9a-f]{64}$/);
   const song = longSong();
-  for (const placement of ['full', 'sides', 'left']) for (const flair of ['restrained', 'ornate', 'full']) for (const mode of ['normal', 'chaotic']) for (const horror of [0, 1]) {
+  for (const placement of ['full', 'sides', 'bottom']) for (const flair of ['restrained', 'ornate', 'full']) for (const mode of ['normal', 'chaotic']) for (const horror of [0, 1]) {
     env.c.document.body.dataset = Object.assign({ jizuraPlacement: placement, jizuraFlair: flair, lyricIntensity: mode }, horror ? { jizuraHorror: '1', jizuraHorrorLevel: 'dense' } : {});
     const p = env.t.buildPlan(song.lines, song.meta);
     const seen = seenKeys(p);

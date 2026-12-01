@@ -37,6 +37,9 @@
     'jizura-interlude': '2026-11-26',    // 文字PV 間奏畫面（倒數與圓環／只有圓環／不顯示／數拍格）
     'jizura-back-layer': '2026-11-26',   // 文字PV 後景層（放在角色下面的第二個 OBS 來源）
     'jizura-back-mode': '2026-12-01',    // 文字PV 後景方案：背景＋背後大字／背景＋文字PV 置中
+    'jizura-back-seed': '2026-12-01',    // 文字PV 後景「置中PV」跟前景同一組或另一組演出（種子）
+    'jizura-placement-bottom': '2026-12-01', // 文字PV 版位「下半」（頭臉框以下）
+    'jizura-layer-size': '2026-12-01',   // 排版模式：文字PV 前景／後景整層大小與頭臉框
     'jizura-original': '2026-11-26',     // 文字PV 聲嶼原創部件
     'jizura-flashy': '2026-11-26',       // 文字PV 閃爍類效果（預設關）
     'jizura-flair': '2026-11-26',        // 文字PV 華麗度（內斂／華麗／全開）＋節拍與音量

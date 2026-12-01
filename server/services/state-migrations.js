@@ -119,6 +119,9 @@ const MIGRATIONS = new Map([
 //
 // jizuraSidesDefault（2026-09-26）：文字PV 預設版位從偏右改成兩側。舊存檔幾乎都把預設的
 // 'right' 寫進了 lyricSettings 本身、每個模板的快照與預設組合，全部換成 'sides'。
+//
+// jizuraNoLeftRight（2026-12-01）：文字PV 拿掉偏左／偏右（實看沒閃掉角色）。存成 left／right 的設定
+// （lyricSettings 本身、每個模板的快照、預設組合）一律換成兩側，跟執行時的退回一致。
 const ONE_TIME_FIXES = Object.freeze({
   jizuraSidesDefault(state) {
     let changed = 0;
@@ -126,6 +129,16 @@ const ONE_TIME_FIXES = Object.freeze({
       if (!value || typeof value !== 'object') return;
       if (Array.isArray(value)) { value.forEach(walk); return; }
       if (value.jizuraPlacement === 'right') { value.jizuraPlacement = 'sides'; changed++; }
+      Object.values(value).forEach(walk);
+    })(state.lyricSettings);
+    return changed;
+  },
+  jizuraNoLeftRight(state) {
+    let changed = 0;
+    (function walk(value) {
+      if (!value || typeof value !== 'object') return;
+      if (Array.isArray(value)) { value.forEach(walk); return; }
+      if (value.jizuraPlacement === 'left' || value.jizuraPlacement === 'right') { value.jizuraPlacement = 'sides'; changed++; }
       Object.values(value).forEach(walk);
     })(state.lyricSettings);
     return changed;
