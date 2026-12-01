@@ -46,7 +46,7 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
 .pl-zone.is-selected .pl-chip { outline: calc(1.5px * var(--pl-u)) solid #10200f; }
 .pl-zone--head { border-color: #F2B5D4; }
 .pl-zone--head.is-selected { background: rgba(242, 181, 212, 0.14); }
-.pl-zone--head .pl-chip { background: #F2B5D4; color: #2a1020; }
+.pl-zone--head .pl-chip { top: auto; bottom: calc(8px * var(--pl-u)); background: #F2B5D4; color: #2a1020; }
 .pl-zone--head.is-selected .pl-chip { outline-color: #2a1020; }
 .pl-handle { position: absolute; width: calc(12px * var(--pl-u)); height: calc(12px * var(--pl-u)); box-sizing: border-box;
   background: #E9B949; z-index: 2; border: calc(1.5px * var(--pl-u)) solid #151309; border-radius: calc(2px * var(--pl-u)); }
@@ -147,6 +147,12 @@ html.pl-on, html.pl-on * { -webkit-user-select: none !important; user-select: no
 
     function approxBox() {
       const f = frameSize();
+      // 文字PV 的整層不一定鋪滿（下半、調了大小）：概略方框改用畫布實際的矩形，不要停在畫面中央誤導
+      const cv = document.querySelector('#jizura-root .jizura-canvas');
+      if (cv) {
+        const r = cv.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && (r.width < f.width - 1 || r.height < f.height - 1)) return { left: r.left, top: r.top, width: r.width, height: r.height, approx: true };
+      }
       const o = currentOffset();
       const w = f.width / 2; const h = f.height / 4.5;
       return { left: (f.width - w) / 2 + o.x, top: (f.height - h) / 2 + o.y, width: w, height: h, approx: true };
