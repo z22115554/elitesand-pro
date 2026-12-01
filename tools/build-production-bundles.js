@@ -40,6 +40,15 @@ const SERVER_REQUIRED_PUBLIC_JS = [
 // 練唱的 AudioWorklet（public/js/practice/pitch-detector-worklet.js）用 addModule 依網址載入、不在任何 <script>，
 // 不會被併入 bundle，所以不必列白名單。
 
+// 某頁的 <script> 會把它併進 bundle（之後刪原始檔），但「別的頁」執行時又依網址動態載入同一個檔案，
+// 這種檔案也不能刪，改成逐檔 minify 後保留在原路徑。
+// 2026-12-02：preview-layout.js 被面板 bundle 吃掉並刪除，歌詞／歌單預覽進排版模式時 loadLayoutScript 拿到 404，
+// 安裝版排版模式整個不能用（開發環境吃原始檔，測不出來）。最後的 assertLocalScriptReferencesExist
+// 會掃所有腳本裡寫死的 '/js/….js' 路徑，漏列這裡會直接讓 release build 失敗。
+const RUNTIME_LOADED_PUBLIC_JS = [
+  'preview-layout.js', // display.js、setlist.js 的 loadLayoutScript（面板 index.html 也用 <script> 載入）
+];
+
 // 批次 C-1：自訂歌詞模板改成加密封裝，不再是安裝目錄裡具名可讀的 .js 檔。
 // 清單必須跟 server/services/template-delivery.js 的 TEMPLATE_IDS 一致。
 const TEMPLATE_IDS = ['pulse', 'facet', 'drift', 'aura', 'ktv', 'columnflow'];
@@ -256,8 +265,22 @@ function assertLocalScriptReferencesExist(publicDir, publicJsDir) {
     }
   }
 
+  // 腳本執行時依網址載入的本機腳本（loadLayoutScript('/js/x.js')、addModule('/js/x.js')…）：
+  // 掃所有剩下的 .js（含 bundle）裡寫死的 '/js/….js' 字串，檔案不在就擋下，不能把 404 帶出去。
+  const RUNTIME_PATH_RE = /['"`]\/js\/([A-Za-z0-9_./-]+?\.m?js)['"`]/g;
+  for (const file of walk(publicJsDir)) {
+    if (!/\.m?js$/.test(file)) continue;
+    const content = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(publicJsDir, file).split(path.sep).join('/');
+    let m;
+    RUNTIME_PATH_RE.lastIndex = 0;
+    while ((m = RUNTIME_PATH_RE.exec(content))) {
+      if (!fs.existsSync(path.join(publicJsDir, m[1]))) missing.push(`js/${rel}: /js/${m[1]}`);
+    }
+  }
+
   if (missing.length) {
-    throw new Error(`Production HTML references missing local scripts:\n${missing.map((item) => `  ${item}`).join('\n')}`);
+    throw new Error(`Production HTML references missing local scripts:\n${[...new Set(missing)].map((item) => `  ${item}`).join('\n')}`);
   }
 }
 
@@ -346,7 +369,7 @@ function main() {
   for (const name of consumed) {
     const file = path.join(publicJsDir, name);
     if (!fs.existsSync(file)) continue;
-    if (SERVER_REQUIRED_PUBLIC_JS.includes(name)) {
+    if (SERVER_REQUIRED_PUBLIC_JS.includes(name) || RUNTIME_LOADED_PUBLIC_JS.includes(name)) {
       minifyInPlace([file], { rootForRelPath: stagingRoot, sourcemapOut });
       keptForServerCount++;
     } else {
@@ -386,6 +409,7 @@ if (require.main === module) {
 
 module.exports = {
   SERVER_REQUIRED_PUBLIC_JS,
+  RUNTIME_LOADED_PUBLIC_JS,
   scanForSoundTouchFingerprint,
   SOUNDTOUCH_FINGERPRINTS,
   minifyInPlace,

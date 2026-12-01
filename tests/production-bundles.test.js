@@ -7,6 +7,8 @@ const {
   bundlePage,
   assertLocalScriptReferencesExist,
   PAGE_BUNDLES,
+  SERVER_REQUIRED_PUBLIC_JS,
+  RUNTIME_LOADED_PUBLIC_JS,
 } = require('../tools/build-production-bundles');
 
 function register({ test, eq, ok }) {
@@ -120,6 +122,48 @@ function register({ test, eq, ok }) {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+  // 2026-12-02：preview-layout.js 被面板 bundle 併掉並刪除，預覽頁進排版模式時動態載入拿到 404，
+  // 安裝版排版模式整個不能用。成品裡任何腳本寫死的 '/js/….js' 路徑都必須還在。
+  test("production bundler：腳本裡動態載入的本機腳本被刪掉時直接擋下 release", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "elitesand-bundle-runtime-"));
+    const publicDir = path.join(root, "public");
+    const jsDir = path.join(publicDir, "js");
+    fs.mkdirSync(jsDir, { recursive: true });
+    try {
+      fs.writeFileSync(path.join(publicDir, "display.html"), '<script src="/js/display.bundle.js"></script>\n');
+      fs.writeFileSync(path.join(jsDir, "display.bundle.js"), 'load("/js/preview-layout.js");\n');
+      let error = null;
+      try { assertLocalScriptReferencesExist(publicDir, jsDir); } catch (err) { error = err; }
+      ok(error && error.message.includes("display.bundle.js: /js/preview-layout.js"), "動態載入的缺檔必須讓 production build 失敗：");
+      fs.writeFileSync(path.join(jsDir, "preview-layout.js"), "globalThis.PreviewLayout = {};\n");
+      assertLocalScriptReferencesExist(publicDir, jsDir);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("production bundler：會被某頁併進 bundle、又被腳本依網址載入的檔案都列在保留清單", () => {
+    const root = path.join(__dirname, "..", "public");
+    const consumedByPages = new Set();
+    for (const page of PAGE_BUNDLES) {
+      const html = fs.readFileSync(path.join(root, page.html), "utf8");
+      for (const m of html.matchAll(/<script[^>]*src="\/js\/([^"?#]+\.js)/g)) consumedByPages.add(m[1]);
+    }
+    const loadedAtRuntime = new Set();
+    const scan = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) { scan(full); continue; }
+        if (!/\.m?js$/.test(entry.name)) continue;
+        for (const m of fs.readFileSync(full, "utf8").matchAll(/['"`]\/js\/([A-Za-z0-9_./-]+?\.m?js)['"`]/g)) loadedAtRuntime.add(m[1]);
+      }
+    };
+    scan(path.join(root, "js"));
+    const keep = new Set([...SERVER_REQUIRED_PUBLIC_JS, ...RUNTIME_LOADED_PUBLIC_JS]);
+    const lost = [...loadedAtRuntime].filter((name) => consumedByPages.has(name) && !keep.has(name));
+    eq(lost.join(","), "", "這些檔案會被併進 bundle 刪掉、但執行時又依網址載入，要加進 RUNTIME_LOADED_PUBLIC_JS：");
+    ok(RUNTIME_LOADED_PUBLIC_JS.includes("preview-layout.js"), "排版模式的 preview-layout.js 要保留：");
   });
 }
 
