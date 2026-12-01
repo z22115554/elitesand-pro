@@ -36,6 +36,14 @@ const SHIPPED_DEV_PACKAGES = new Set(['electron']);
  */
 const ACKNOWLEDGED = {
   // 2026-09-13：adm-zip 升到 0.6.1 後 GHSA-vwc7-r8mq-g2x9 不再命中，該筆例外已刪。
+  // 2026-12-02 評估（1.3.2 發版前）：實際處理 socket.io 連線的是 engine.io 帶的 ws 8.23.1，已含修正（8.23.0 起）。
+  // 命中的是 socket.io-adapter 自帶的 ws 8.21.0，只用來呼叫靜態的 WebSocket.Sender.frame() 預先編碼封包，
+  // 從不建立連線、不收 ping，漏洞的自動回 pong 路徑走不到。socket.io-adapter 把 ws 升到 ≥8.23.0 後移除這筆。
+  'GHSA-37g9-w4hg-h9qr': {
+    package: 'ws',
+    why: '只有 socket.io-adapter 的 ws 8.21.0 命中，且只用 Sender.frame() 編碼封包、不建立連線；實際連線由 engine.io 的 ws 8.23.1（已修正）處理',
+    reviewOn: '2026-12-16',
+  },
 };
 
 function runAudit(command) {
