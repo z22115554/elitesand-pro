@@ -29,25 +29,86 @@ test('profiles isolate actual input, output route and both sample rates; legacy 
   assert.equal(restored.state().ms, 170);
 });
 
-test('unknown identities are session-only and all changes invalidate pending results, including returning to an earlier route', () => {
-  let writes = 0;
-  const profiles = Calibration.createProfiles({ save: () => { writes++; } });
+test('unknown identities share one remembered fallback value; all changes still invalidate pending results, including returning to an earlier route', () => {
+  let writes = 0, saved;
+  const profiles = Calibration.createProfiles({ save: (data) => { writes++; saved = data; }, now: () => 9 });
   profiles.select(env({ outputId: null }));
+  assert.equal(profiles.state().ms, 120);
+  assert.equal(profiles.state().method, null);
   const token = profiles.token();
   assert.equal(profiles.remember(190, 'acoustic', token), true);
   assert.equal(profiles.state().persistent, false);
-  assert.equal(writes, 0);
+  // 認不出裝置也要存下來：不建立裝置專屬的設定，只記在共用的那一格
+  assert.equal(writes, 1);
+  assert.deepEqual(saved.profiles, []);
+  assert.deepEqual(saved.fallback, { ms: 190, method: 'acoustic', updatedAt: 9 });
   assert.equal(profiles.select(env({ outputId: null })), false);
   assert.equal(profiles.state().ms, 190);
+  // 切一下來源（強制重新比對）不再回到預設值
   profiles.select(env({ outputId: null }), true);
-  assert.equal(profiles.state().ms, 120);
+  assert.equal(profiles.state().ms, 190);
+  assert.equal(profiles.state().method, 'acoustic');
   assert.equal(profiles.remember(190, 'acoustic', token), false);
+  // 另一種認不出的情況（麥克風認不出）也用同一格
+  profiles.select(env({ micId: 'default' }));
+  assert.equal(profiles.state().ms, 190);
+  // 認得出、但沒調過的裝置仍然從預設值開始，不受那一格影響
+  profiles.select(env({ micId: 'mic-z' }));
+  assert.equal(profiles.state().ms, 120);
+  assert.equal(profiles.state().method, null);
+  // 下次開程式還在；已知裝置的設定存檔時不會把那一格弄丟
+  let again;
+  const restored = Calibration.createProfiles({ data: saved, save: (data) => { again = data; }, now: () => 10 });
+  restored.select(env({ outputId: null }));
+  assert.equal(restored.state().ms, 190);
+  assert.equal(restored.state().method, 'acoustic');
+  assert.equal(restored.state().persistent, false);
+  restored.select(env()); restored.remember(200, 'manual');
+  assert.deepEqual(again.fallback, { ms: 190, method: 'acoustic', updatedAt: 9 });
+  assert.equal(again.profiles.length, 1);
+  // 壞掉或被改過的那一格不採用
+  for (const bad of [{ ms: 815, method: 'manual', updatedAt: 1 }, { ms: 200, method: 'server', updatedAt: 1 }, { ms: 200, method: 'manual', updatedAt: -1 }, 'x', null]) {
+    const p = Calibration.createProfiles({ data: { version: 1, profiles: [], fallback: bad } });
+    p.select(env({ outputId: null }));
+    assert.equal(p.state().ms, 120);
+    assert.equal(p.state().method, null);
+  }
   profiles.select(env());
   const knownToken = profiles.token();
   profiles.select(env({ outputId: 'other' })); profiles.select(env());
   assert.equal(profiles.isCurrent(knownToken), false);
   assert.equal(profiles.remember(180, 'acoustic', knownToken), false);
-  for (const value of [-1, 401, 15, NaN, Infinity, '180']) assert.equal(profiles.remember(value, 'manual'), false);
+  for (const value of [-1, 801, 810, 15, NaN, Infinity, '180']) assert.equal(profiles.remember(value, 'manual'), false);
+});
+
+test('latency accepts 0-800 ms in 10 ms steps and old stored profiles at 400 ms still load', () => {
+  let saved;
+  const profiles = Calibration.createProfiles({ save: (data) => { saved = data; }, now: () => 7 });
+  profiles.select(env());
+  for (const ms of [0, 400, 410, 790, 800]) assert.equal(profiles.remember(ms, 'manual'), true, `${ms}`);
+  assert.equal(saved.profiles[0].ms, 800);
+  for (const ms of [810, 805, -10, 1000]) assert.equal(profiles.remember(ms, 'manual'), false, `${ms}`);
+  assert.equal(profiles.state().ms, 800);
+  const old = { version: 1, profiles: [{ key: Calibration.profileKey(env()), ms: 400, method: 'acoustic', updatedAt: 1 }] };
+  const restored = Calibration.createProfiles({ data: old });
+  restored.select(env());
+  assert.deepEqual([restored.state().ms, restored.state().method], [400, 'acoustic']);
+  assert.equal(Calibration.sanitize({ version: 1, profiles: [{ ...old.profiles[0], ms: 810 }] }).length, 0);
+  assert.equal(Calibration.MAX_MS, 800);
+  assert.equal(Scoring.latencyEstimate([500, 510, 500, 505, 500, 502]), 500, 'a measured delay above 400 ms is no longer discarded');
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(html, /id="practice-latency" min="0" max="800" step="10"/);
+});
+
+test('latency notice rule: microphone with an active stream and a never-adjusted device pair only', () => {
+  const rule = Calibration.shouldPromptLatency;
+  assert.equal(rule({ mode: 'mic', streamActive: true, method: null }), true);
+  assert.equal(rule({ mode: 'mic', streamActive: false, method: null }), false);
+  assert.equal(rule({ mode: 'demo', streamActive: true, method: null }), false);
+  assert.equal(rule({ mode: 'off', streamActive: false, method: null }), false);
+  assert.equal(rule({ mode: 'mic', streamActive: true, method: 'manual' }), false);
+  assert.equal(rule({ mode: 'mic', streamActive: true, method: 'acoustic' }), false);
+  assert.equal(rule(), false);
 });
 
 test('local profiles validate schemas, deduplicate, and retain at most 32 recent hardware combinations', () => {
@@ -124,13 +185,14 @@ function panel(options = {}) {
   const ctx = audioContext();
   let playback = { audioContext: ctx, valid: false, outputSignature: '["speaker-a",false,"","",0]', playing: false };
   let onPlayback, engineOptions;
-  const sent = [];
+  const sent = [], revealed = [];
   const engine = { style: { ...Fx.STYLE_DEFAULT }, getStyle() { return this.style; }, setStyle(s) { Object.assign(this.style, s); },
     getStats: () => ({ unscorable: false, scoreTarget: null, tiers: {}, techCount: {}, ratings: [] }), getGuide: () => null,
     setPlaying() {}, resetInput() {}, startNewPass() {}, pitch() {}, songTime: () => 0 };
   Object.assign(win, { PracticeCalibration: Calibration, PracticeFx: Fx, location: { origin: 'https://example.invalid' },
     I18n: { t: (key) => key }, AppShared: { subscribePracticePlayback(fn) { onPlayback = fn; fn(playback); }, subscribePracticePlaybackBoundary() {} } });
-  const scope = { window: win, navigator: { mediaDevices: media }, document: { getElementById: get, createElement: element, addEventListener() {} },
+  const scope = { window: win, navigator: { mediaDevices: media }, document: { getElementById: get, createElement: element, addEventListener() {}, dispatchEvent: (e) => { revealed.push(e); return true; } },
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
     localStorage: { getItem: (key) => store.get(key) || null, setItem: (key, value) => store.set(key, value) },
     PracticeScoring: Scoring, PracticeEngine: { createPracticeEngine: (opts) => { engineOptions = opts; return engine; } }, URL,
     SocketClient: { connected: () => true, on() {}, sendWithCallback() {}, send: (event, data) => sent.push({ event, data }) },
@@ -140,7 +202,7 @@ function panel(options = {}) {
     setInterval: () => 0, clearInterval() {},
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app-practice.js'), 'utf8'), scope);
-  return { get, store, requests, ctx, nodes, media, win, sent, finish: (take) => engineOptions.onFinish(take),
+  return { get, store, revealed, requests, ctx, nodes, media, win, sent, finish: (take) => engineOptions.onFinish(take),
     async source(mode) { get('practice-source').value = mode; const p = get('practice-source').fire('change'); await flush(); return { done: p }; },
     playback(change) { playback = { ...playback, ...change }; onPlayback(playback); },
     pitch(data) { nodes.at(-1).port.onmessage({ data }); },
@@ -175,6 +237,42 @@ test('panel keeps scoring available with 120 ms fallback, ignores legacy global 
   p.playback({ outputSignature: '["speaker-a",false,"","",0]' });
   assert.equal(Number(p.get('practice-latency').value), 200);
   assert.equal(JSON.parse(p.store.get(Calibration.STORAGE_KEY)).profiles.length, 1);
+});
+
+test('latency notice follows source, slider and device changes, and its button reveals the slider', async () => {
+  const p = panel();
+  const notice = () => p.get('practice-latency-notice').hidden;
+  assert.equal(notice(), true, 'off source: hidden');
+  await startMic(p);
+  assert.equal(notice(), false, 'microphone never adjusted: shown');
+  const slider = p.get('practice-latency');
+  let focused = 0; slider.focus = () => { focused++; };
+  await p.get('practice-latency-notice-go').fire('click');
+  assert.equal(focused, 1);
+  assert.equal(p.revealed.at(-1).type, 'ui:reveal');
+  assert.equal(p.revealed.at(-1).detail.target, slider);
+  slider.value = '200'; await slider.fire('input');
+  assert.equal(notice(), true, 'moving the slider hides it');
+  p.playback({ outputSignature: '["speaker-b",false,"","",0]' });
+  assert.equal(notice(), false, 'a new, never-adjusted device pair shows it again');
+  p.playback({ outputSignature: '["speaker-a",false,"","",0]' });
+  assert.equal(notice(), true, 'the adjusted pair stays quiet');
+  await p.source('demo');
+  assert.equal(notice(), true, 'demo source: hidden');
+  await p.source('off');
+  assert.equal(notice(), true);
+});
+
+test('latency notice has accessible markup and strings in all five languages', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(html, /<div id="practice-latency-notice"[^>]*role="status"[^>]*hidden>/);
+  assert.match(html, /<button id="practice-latency-notice-go"[^>]*type="button"/);
+  const i18n = fs.readFileSync(path.join(__dirname, '../public/js/i18n.js'), 'utf8');
+  for (const key of ['practice.latencyNotice', 'practice.latencyNoticeGo']) {
+    const m = i18n.match(new RegExp(`'${key}': \\[(.*)\\],`));
+    assert.ok(m, key);
+    assert.equal(m[1].split(/', '|', "|", '/).length >= 5, true, key);
+  }
 });
 
 test('superseded microphone acquisition is stopped, including mode changes and stale failures', async () => {

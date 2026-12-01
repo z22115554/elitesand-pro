@@ -71,6 +71,10 @@
 
 /* 設定分頁：高度跟內容走，太高時只在面板裡捲 */
 .practice-panel { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* 還沒調過延遲的提示：放在分頁外面，切到別頁也看得到 */
+.practice-latency-notice { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 8px 8px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 10%, var(--bg-raised)); }
+.practice-latency-notice[hidden] { display: none; }
+.practice-latency-notice p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text); }
 /* 分段切換：凹下的軌道＋浮起的選中鈕。淺色主題的 inset／raised 明暗跟深色相反，所以分開指定 */
 .practice-tabs { --pt-track: var(--bg-inset); --pt-thumb: var(--bg-raised); flex-shrink: 0; display: flex; overflow-x: auto; gap: 2px; margin: 8px 8px 0; padding: 2px; border-radius: var(--r-md); background: var(--pt-track); }
 :root[data-theme="light"] .practice-tabs { --pt-track: var(--bg-raised); --pt-thumb: var(--bg-inset); }

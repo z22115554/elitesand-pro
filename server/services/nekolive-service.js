@@ -4,8 +4,10 @@
  * NekoLive 斗內來源。
  *
  * 聲嶼只讀斗內紀錄來播演出，不碰金流：錢直接進主播自己在 NekoLive 綁的金流帳戶。
- * 授權用 OAuth2 公開用戶端＋PKCE（沒有 client secret），回呼網址是主播自己的瀏覽器跳回
- * http://localhost:<port>/auth/nekolive/callback（NekoLive 後台只登記了 3000～3002）。
+ * 授權用 OAuth2 公開用戶端＋PKCE（沒有 client secret）。NekoLive 要求回呼網址固定且是 https，
+ * 所以 redirect_uri 填聲嶼的回呼中繼 Worker（cloudflare/oauth-relay-worker），state 寫成
+ * 「<port>.<隨機碼>」；中繼照 port 把主播的瀏覽器轉回 http://localhost:<port>/auth/nekolive/callback。
+ * 經過中繼的只有一次性授權碼，換 token 要用只存在本機的 PKCE 驗證碼。
  * 收斗內用輪詢 GET /me/orders（向外連線，不需要公開網址；webhook 才需要）。
  *
  * 不可弄錯的地方：
@@ -27,8 +29,8 @@ const TOKEN_URL = `${API_BASE}/oauth/token`;
 const REVOKE_URL = `${API_BASE}/oauth/revoke`;
 const SCOPES = 'orders:read';
 const CALLBACK_PATH = '/auth/nekolive/callback';
-// NekoLive 後台登記的回呼網址（必須一字不差）。正式版會再加固定的 https 回呼。
-const REGISTERED_PORTS = Object.freeze([3000, 3001, 3002]);
+// NekoLive 後台登記的回呼網址（必須一字不差）：固定的 https 中繼，任何 port 都能用。
+const RELAY_REDIRECT_URI = 'https://elitesand-pro-oauth-relay.elitesand.workers.dev/nekolive/callback';
 
 const AUTH_STATE_TTL_MS = 10 * 60 * 1000;   // 授權頁要在 10 分鐘內按完
 const FAST_POLL_MS = 15 * 1000;             // 一般刷卡：每 15 秒看最近 30 分鐘
@@ -58,9 +60,6 @@ function orderTime(order) {
   return Number.isFinite(paid) ? paid : parseTime(order && order.created_at);
 }
 
-function redirectUriFor(port) {
-  return `http://localhost:${port}${CALLBACK_PATH}`;
-}
 
 /** 訂單 → 斗內事件（donation-tiers.toDonationEvent 的輸入）。欄位以 NekoLive API 文件的 Order 為準。 */
 function orderToDonation(order) {
@@ -262,19 +261,19 @@ function createNekoliveService({
 
   // ─── 授權 ───
 
-  /** 產生授權網址；port 不在登記清單內就拒絕（回呼網址必須跟後台一字不差）。 */
+  /** 產生授權網址。state 開頭帶 port，回呼中繼照它轉回這台電腦的聲嶼。 */
   function beginAuthorization(port) {
     const p = Number(port);
-    if (!REGISTERED_PORTS.includes(p)) {
-      const error = new Error(`目前聲嶼用的是 ${p} 埠，NekoLive 只接受 ${REGISTERED_PORTS.join('、')} 埠的回呼。請先關掉占用 3000 埠的程式再重開聲嶼。`);
+    if (!Number.isInteger(p) || p < 1024 || p > 65535) {
+      const error = new Error(`聲嶼目前的連接埠（${port}）無法用來接收授權，請重開聲嶼再試一次。`);
       error.code = 'port_not_registered';
       throw error;
     }
     for (const [key, entry] of pendingAuth) if (entry.expiresAt < now()) pendingAuth.delete(key);
     const verifier = base64url(crypto.randomBytes(48));
     const challenge = base64url(crypto.createHash('sha256').update(verifier).digest());
-    const stateKey = base64url(crypto.randomBytes(24));
-    const redirectUri = redirectUriFor(p);
+    const stateKey = `${p}.${base64url(crypto.randomBytes(24))}`;
+    const redirectUri = RELAY_REDIRECT_URI;
     pendingAuth.set(stateKey, { verifier, redirectUri, expiresAt: now() + AUTH_STATE_TTL_MS });
     const url = new URL(AUTHORIZE_URL);
     url.search = new URLSearchParams({
@@ -419,6 +418,6 @@ function createNekoliveService({
 }
 
 module.exports = {
-  createNekoliveService, orderToDonation, redirectUriFor,
-  CLIENT_ID, REGISTERED_PORTS, CALLBACK_PATH, AUTHORIZE_URL, API_BASE,
+  createNekoliveService, orderToDonation,
+  CLIENT_ID, RELAY_REDIRECT_URI, CALLBACK_PATH, AUTHORIZE_URL, API_BASE,
 };

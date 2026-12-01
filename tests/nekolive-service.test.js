@@ -2,7 +2,7 @@
 // NekoLive 斗內來源：授權（PKCE、state）、token 刷新、輪詢去重與「只演開程式之後付款的單」。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createNekoliveService, orderToDonation, CLIENT_ID } = require('../server/services/nekolive-service');
+const { createNekoliveService, orderToDonation, CLIENT_ID, RELAY_REDIRECT_URI } = require('../server/services/nekolive-service');
 
 function memoryStore(initial = null) {
   let value = initial;
@@ -57,18 +57,20 @@ function setup({ now = () => Date.parse('2026-11-25T12:00:00Z'), credentials = n
 
 const at = (iso) => new Date(iso).toISOString();
 
-test('授權網址：只接受後台登記的埠，帶 PKCE（S256）與 localhost 回呼', () => {
+test('授權網址：回呼填固定的 https 中繼，state 開頭帶 port，帶 PKCE（S256）', () => {
   const { service } = setup();
-  assert.throws(() => service.beginAuthorization(3005), /3005/);
-  const { url } = service.beginAuthorization(3001);
+  assert.throws(() => service.beginAuthorization(80), /80/);
+  assert.throws(() => service.beginAuthorization('abc'), /abc/);
+  const { url } = service.beginAuthorization(3291);
   const u = new URL(url);
   assert.equal(u.origin + u.pathname, 'https://streamer.nekolive.net/oauth/authorize');
   assert.equal(u.searchParams.get('client_id'), CLIENT_ID);
-  assert.equal(u.searchParams.get('redirect_uri'), 'http://localhost:3001/auth/nekolive/callback');
+  assert.equal(u.searchParams.get('redirect_uri'), RELAY_REDIRECT_URI);
+  assert.match(RELAY_REDIRECT_URI, /^https:\/\/[^/]+\.workers\.dev\/nekolive\/callback$/);
   assert.equal(u.searchParams.get('scope'), 'orders:read');
   assert.equal(u.searchParams.get('code_challenge_method'), 'S256');
   assert.ok(u.searchParams.get('code_challenge').length >= 43);
-  assert.ok(u.searchParams.get('state').length >= 20);
+  assert.match(u.searchParams.get('state'), /^3291\.[A-Za-z0-9_-]{32}$/, 'state 開頭是 port，中繼靠它轉回本機');
 });
 
 test('回呼：state 不對就拒絕；對的話用 code＋verifier 換 token（不帶 client_secret）、記帳號，token 不出現在狀態裡', async () => {
@@ -80,7 +82,7 @@ test('回呼：state 不對就拒絕；對的話用 code＋verifier 換 token（
   const body = new URLSearchParams(tokenCall.body);
   assert.equal(body.get('grant_type'), 'authorization_code');
   assert.equal(body.get('code'), 'nkc_ok');
-  assert.equal(body.get('redirect_uri'), 'http://localhost:3000/auth/nekolive/callback');
+  assert.equal(body.get('redirect_uri'), RELAY_REDIRECT_URI, '換 token 時 redirect_uri 要跟授權時一樣');
   assert.ok(body.get('code_verifier'));
   assert.equal(body.get('client_secret'), null);
   assert.equal(status.connected, true);
@@ -211,4 +213,22 @@ test('訂單轉斗內事件：匿名不帶名字，金額與幣別照原樣', ()
     { eventId: 'x', source: 'nekolive', name: 'Bob', anonymous: false, amount: 12.5, currency: 'USD', message: 'hi' });
   assert.equal(orderToDonation({ order_id: 'y', amount: 1, nickname: 'Secret', is_anonymous: true }).name, '');
   assert.equal(orderToDonation(null), null);
+});
+
+test('回呼中繼 Worker：只轉回 localhost、照 state 的 port、只帶授權參數；其他格式一律不轉', async () => {
+  const { relayTarget } = await import('../cloudflare/oauth-relay-worker/src/index.mjs');
+  const base = 'https://relay.example/nekolive/callback';
+  assert.equal(relayTarget(`${base}?code=abc&state=3291.AAAAAAAAAAAAAAAAAAAAAAAA&evil=1`),
+    'http://localhost:3291/auth/nekolive/callback?code=abc&state=3291.AAAAAAAAAAAAAAAAAAAAAAAA');
+  assert.equal(relayTarget(`${base}?error=access_denied&state=3000.AAAAAAAAAAAAAAAAAAAAAAAA`),
+    'http://localhost:3000/auth/nekolive/callback?state=3000.AAAAAAAAAAAAAAAAAAAAAAAA&error=access_denied');
+  for (const bad of ['?code=a', '?state=evil.com', '?state=80.AAAAAAAAAAAAAAAAAAAAAAAA', '?state=99999.AAAAAAAAAAAAAAAAAAAAAAAA',
+    '?state=3000.short', '?state=3000.AAAAAAAAAAAAAAAA@evil.com']) {
+    assert.equal(relayTarget(base + bad), null, bad);
+  }
+  assert.equal(relayTarget('https://relay.example/google/callback?state=3000.AAAAAAAAAAAAAAAAAAAAAAAA'), null, '只接受登記過的服務');
+  // 跟聲嶼產生的 state 格式對得上
+  const { service } = setup();
+  const state = new URL(service.beginAuthorization(3005).url).searchParams.get('state');
+  assert.match(relayTarget(`${base}?code=x&state=${state}`), /^http:\/\/localhost:3005\/auth\/nekolive\/callback\?/);
 });

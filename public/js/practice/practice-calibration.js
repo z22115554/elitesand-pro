@@ -11,7 +11,12 @@
   const MAX_PROFILES = 32;
   const validRate = (n) => Number.isInteger(n) && n >= 8000 && n <= 384000;
   const identity = (s) => typeof s === 'string' && s.length > 0 && s.length <= 2048 && s !== 'default' && s !== 'communications';
-  const validMs = (n) => Number.isFinite(n) && n >= 0 && n <= 400 && n % 10 === 0;
+  // 無線耳機或麥克風常多出 400ms 以上，上限放寬到 800ms；舊的 0–400 設定值仍然有效
+  const MAX_MS = 800;
+  const validMs = (n) => Number.isFinite(n) && n >= 0 && n <= MAX_MS && n % 10 === 0;
+
+  // 用麥克風、而且這組裝置從沒調過延遲時，才提示使用者去調；示範來源與已調過的裝置都不提示
+  const shouldPromptLatency = (o) => !!o && o.mode === 'mic' && !!o.streamActive && !o.method;
 
   function resolveDeviceId(id, kind, devices) {
     if (identity(id)) return id;
@@ -23,7 +28,8 @@
   }
 
   // Output signature comes from the playback graph, including both dual routes.
-  // An unresolved system default stays session-only: an empty sinkId is not hardware identity.
+  // An unresolved system default has no hardware identity (an empty sinkId is not one):
+  // it gets no profile of its own and shares the single remembered fallback value instead.
   function outputIdentity(signature, devices) {
     try {
       const a = JSON.parse(signature);
@@ -63,9 +69,16 @@
     return [...profiles.values()].sort((a, b) => a.updatedAt - b.updatedAt).slice(-MAX_PROFILES);
   }
 
+  // 認不出是哪一組裝置時共用的那一個值（例如選「系統預設」又對不到唯一的實體裝置）
+  function sanitizeFallback(data) {
+    const f = data && data.version === 1 ? data.fallback : null;
+    if (!f || !validMs(f.ms) || !['manual', 'acoustic'].includes(f.method) || !Number.isSafeInteger(f.updatedAt) || f.updatedAt < 0) return null;
+    return { ms: f.ms, method: f.method, updatedAt: f.updatedAt };
+  }
+
   function createProfiles(options) {
     const o = options || {};
-    let profiles = sanitize(o.data), revision = 0, signature = '', key = null;
+    let profiles = sanitize(o.data), fallback = sanitizeFallback(o.data), revision = 0, signature = '', key = null;
     let current = { ms: DEFAULT_MS, method: null, persistent: false };
     const state = () => ({ ...current, key, revision });
     function select(environment, force) {
@@ -74,22 +87,24 @@
       if (!force && signature === nextSignature) return false;
       signature = nextSignature; key = profileKey(e); revision++;
       const found = key && profiles.find((p) => p.key === key);
-      current = found ? { ms: found.ms, method: found.method, persistent: true } : { ms: DEFAULT_MS, method: null, persistent: false };
+      // 認不出裝置時沿用上次在這種情況下調好的值：原本每次重開、甚至切一下來源就回到預設，使用者等於每次都要重調
+      current = found ? { ms: found.ms, method: found.method, persistent: true }
+        : !key && fallback ? { ms: fallback.ms, method: fallback.method, persistent: false }
+        : { ms: DEFAULT_MS, method: null, persistent: false };
       return true;
     }
     function remember(ms, method, token) {
       if (!validMs(ms) || !['manual', 'acoustic'].includes(method) || (token && token.revision !== revision)) return false;
       current = { ms, method, persistent: !!key };
-      if (key) {
-        const now = o.now ? o.now() : Date.now();
-        const updatedAt = Number.isSafeInteger(now) && now >= 0 ? now : 0;
-        profiles = profiles.filter((p) => p.key !== key).concat({ key, ms, method, updatedAt }).slice(-MAX_PROFILES);
-        if (o.save) o.save({ version: 1, profiles });
-      }
+      const now = o.now ? o.now() : Date.now();
+      const updatedAt = Number.isSafeInteger(now) && now >= 0 ? now : 0;
+      if (key) profiles = profiles.filter((p) => p.key !== key).concat({ key, ms, method, updatedAt }).slice(-MAX_PROFILES);
+      else fallback = { ms, method, updatedAt };
+      if (o.save) o.save(fallback ? { version: 1, profiles, fallback } : { version: 1, profiles });
       return true;
     }
     return { select, state, remember, token: () => ({ revision }), isCurrent: (token) => !!token && token.revision === revision };
   }
 
-  return { STORAGE_KEY, DEFAULT_MS, MAX_PROFILES, resolveDeviceId, outputIdentity, profileKey, sanitize, createProfiles };
+  return { STORAGE_KEY, DEFAULT_MS, MAX_MS, shouldPromptLatency, MAX_PROFILES, resolveDeviceId, outputIdentity, profileKey, sanitize, createProfiles };
 });

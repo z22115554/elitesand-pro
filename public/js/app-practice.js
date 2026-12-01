@@ -39,7 +39,7 @@
     source: $('practice-source'), deviceField: $('practice-device-field'), device: $('practice-device'), level: $('practice-level'),
     meter: $('practice-meter'), levelGate: $('practice-level-gate'),
     gainField: $('practice-gain-field'), echoField: $('practice-echo-field'), echo: $('practice-echo'), gain: $('practice-gain'), gainValue: $('practice-gain-value'),
-    latency: $('practice-latency'), latencyValue: $('practice-latency-value'), latencyStatus: $('practice-latency-status'), calibrate: $('practice-calibrate'),
+    latency: $('practice-latency'), latencyValue: $('practice-latency-value'), latencyStatus: $('practice-latency-status'), latencyNotice: $('practice-latency-notice'), latencyNoticeGo: $('practice-latency-notice-go'), calibrate: $('practice-calibrate'),
     octave: $('practice-octave'), scoreMode: $('practice-score-mode'), verdict: $('practice-verdict'), verdictAsk: $('practice-verdict-ask'),
     verdictReport: $('practice-verdict-report'), trail: $('practice-trail'), contour: $('practice-contour'),
     model: $('practice-model'), modelInstall: $('practice-model-install'),
@@ -679,6 +679,10 @@
 
   function renderLatency() {
     ui.latencyValue.textContent = `${ui.latency.value} ms`;
+    if (ui.latencyNotice) {
+      ui.latencyNotice.hidden = !Calibration.shouldPromptLatency({ mode: detector.mode,
+        streamActive: !!(detector.stream && detector.stream.active), method: latencyProfiles.state().method });
+    }
     if (ui.latencyStatus) {
       const state = latencyProfiles.state();
       ui.latencyStatus.hidden = detector.mode !== 'mic';
@@ -977,6 +981,12 @@
       });
     }
     renderGain();
+    // 滑桿在「輸入」分頁裡：借用教學用的 ui:reveal 切到那一頁，再捲過去並把焦點交給滑桿
+    if (ui.latencyNoticeGo) ui.latencyNoticeGo.addEventListener('click', () => {
+      document.dispatchEvent(new CustomEvent('ui:reveal', { detail: { target: ui.latency } }));
+      if (ui.latency.scrollIntoView) ui.latency.scrollIntoView({ block: 'center' });
+      ui.latency.focus();
+    });
     ui.latency.addEventListener('input', () => {
       if (detector.mode !== 'mic') return;
       syncLatencyProfile(); cancelCalibration(true);

@@ -178,7 +178,7 @@
 
   /** 喇叭回路校準：取中位數，散布太大就不給建議（回傳 null）。 */
   function latencyEstimate(samples) {
-    const good = samples.filter(Number.isFinite).filter((v) => v >= 0 && v <= 400).sort((a, b) => a - b);
+    const good = samples.filter(Number.isFinite).filter((v) => v >= 0 && v <= 800).sort((a, b) => a - b);
     if (good.length < 5) return null;
     const median = (xs) => xs[Math.floor(xs.length / 2)];
     const center = median(good), kept = good.filter((v) => Math.abs(v - center) <= 30);
