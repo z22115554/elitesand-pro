@@ -829,6 +829,11 @@
     return document.body.dataset.jizuraHorrorPalette !== '0';
   }
   function interludeMode() {
+    // 後景「置中PV」可以另外選間奏畫面（jizuraBackInterlude；follow＝跟前景，預設）
+    if (backCenter()) {
+      const b = document.body.dataset.jizuraBackInterlude;
+      if (b === 'auto' || b === 'rings' || b === 'off' || b === 'beats') return b;
+    }
     const v = document.body.dataset.jizuraInterlude;
     return v === 'rings' || v === 'off' || v === 'beats' ? v : 'auto';
   }
@@ -2893,6 +2898,8 @@
       { type: 'enum', key: 'jizuraBackMode', target: 'data:jizuraBackMode', values: ['depth', 'center'], default: 'depth' },
       // 後景「置中PV」的種子：same＝跟前景同一個（預設）｜different＝另抽一組
       { type: 'enum', key: 'jizuraBackSeed', target: 'data:jizuraBackSeed', values: ['same', 'different'], default: 'same' },
+      // 後景「置中PV」的間奏畫面：follow＝跟前景（預設）｜其他同 jizuraInterlude
+      { type: 'enum', key: 'jizuraBackInterlude', target: 'data:jizuraBackInterlude', values: ['follow', 'auto', 'rings', 'off', 'beats'], default: 'follow' },
       // 整層大小（%，排版模式調）：前景＝前景矩形；後景＝置中PV（背後大字模式跟著前景）
       { type: 'int', key: 'jizuraFrontScale', target: 'data:jizuraFrontScale', min: 50, max: 150, default: 100 },
       { type: 'int', key: 'jizuraBackScale', target: 'data:jizuraBackScale', min: 50, max: 150, default: 100 },

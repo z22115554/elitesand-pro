@@ -71,6 +71,7 @@
   const JIZURA_BG_SWITCHES = ['section', 'line'];
   const JIZURA_BACK_MODES = ['depth', 'center'];
   const JIZURA_BACK_SEEDS = ['same', 'different'];
+  const JIZURA_BACK_INTERLUDES = ['follow', 'auto', 'rings', 'off', 'beats'];
   const JIZURA_FLAIRS = ['auto', 'restrained', 'ornate', 'full'];
   const PARTICLE_ENTRANCES = ['auto', 'quaddrift'];
   const PAPERSTRIP_ORIENTS = ['horizontal', 'vertical'];
@@ -204,6 +205,7 @@
           if (id === 'jizura') Object.assign(out[id], normalizeJizuraAvatar(out[id]));
           if (id === 'jizura') Object.assign(out[id], normalizeJizuraHead(out[id]));
           if (id === 'jizura' && !JIZURA_BACK_SEEDS.includes(out[id].jizuraBackSeed)) out[id].jizuraBackSeed = 'same'; // 後景種子，預設跟前景相同
+          if (id === 'jizura' && !JIZURA_BACK_INTERLUDES.includes(out[id].jizuraBackInterlude)) out[id].jizuraBackInterlude = 'follow'; // 後景間奏畫面，預設跟前景
           if (id === 'jizura') ['jizuraFrontScale', 'jizuraBackScale'].forEach((k) => { out[id][k] = normalizeJizuraScale(out[id][k]); });
           if (id === 'jizura') out[id].jizuraOriginal = out[id].jizuraOriginal === true; // 聲嶼原創部件，預設關
           if (id === 'jizura' && !JIZURA_FLAIRS.includes(out[id].jizuraFlair)) out[id].jizuraFlair = 'auto'; // 華麗度，沒選過＝依版位
@@ -1189,6 +1191,9 @@
     document.querySelectorAll('#jizura-backseed-buttons .style-thumb').forEach((b) => {
       b.classList.toggle('active', b.dataset.jizuraBackSeed === (settings.jizuraBackSeed || 'same'));
     });
+    document.querySelectorAll('#jizura-backinterlude-buttons .style-thumb').forEach((b) => {
+      b.classList.toggle('active', b.dataset.jizuraBackInterlude === (settings.jizuraBackInterlude || 'follow'));
+    });
     document.querySelectorAll('#jizura-interlude-buttons .style-thumb').forEach((b) => {
       b.classList.toggle('active', b.dataset.jizuraInterlude === (settings.jizuraInterlude || 'auto'));
     });
@@ -1431,6 +1436,15 @@
         if (settings.template !== 'jizura' || !JIZURA_FLAIRS.includes(flair)) return;
         settings.jizuraFlair = flair;
         refreshControls();
+        pushSettings();
+      });
+    });
+    document.querySelectorAll('#jizura-backinterlude-buttons .style-thumb').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.jizuraBackInterlude;
+        if (settings.template !== 'jizura' || !JIZURA_BACK_INTERLUDES.includes(mode)) return;
+        settings.jizuraBackInterlude = mode;
+        syncTemplateButtons();
         pushSettings();
       });
     });

@@ -1560,6 +1560,16 @@
                       <button class="style-thumb" data-jizura-back-seed="different" type="button" data-i18n-title="jizura.backSeedDifferentTitle" title="另一組：後景另抽一組亂數，字型、配色、版面跟前景各自變化"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">異</span></span><span class="style-thumb-label" data-i18n="jizura.backSeedDifferent">另一組</span></button>
                     </div>
                   </div>
+                  <div class="jizura-backinterlude-row">
+                    <label data-i18n="jizura.backInterludeLabel" data-new-feature="jizura-back-interlude" data-new-placement="after">後景的間奏畫面</label>
+                    <div class="style-thumb-row" id="jizura-backinterlude-buttons">
+                      <button class="style-thumb active" data-jizura-back-interlude="follow" type="button" data-i18n-title="jizura.backInterludeFollowTitle" title="跟前景一樣：後景的間奏畫面照上面「間奏畫面」的選擇"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">同</span></span><span class="style-thumb-label" data-i18n="jizura.backInterludeFollow">跟前景一樣</span></button>
+                      <button class="style-thumb" data-jizura-back-interlude="auto" type="button" data-i18n-title="jizura.interludeAutoTitle" title="倒數與圓環：歌詞空檔較長時，畫面中央顯示剩餘秒數與同心圓（引擎原本的樣子，兩種隨機出現）"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">數</span></span><span class="style-thumb-label" data-i18n="jizura.interludeAuto">倒數與圓環</span></button>
+                      <button class="style-thumb" data-jizura-back-interlude="rings" type="button" data-i18n-title="jizura.interludeRingsTitle" title="只有圓環：不顯示倒數數字，只留同心圓與「— interlude —」字樣"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">環</span></span><span class="style-thumb-label" data-i18n="jizura.interludeRings">只有圓環</span></button>
+                      <button class="style-thumb" data-jizura-back-interlude="off" type="button" data-i18n-title="jizura.interludeOffTitle" title="不顯示：間奏時畫面全空；片頭的歌名卡照常顯示"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">無</span></span><span class="style-thumb-label" data-i18n="jizura.interludeOff">不顯示</span></button>
+                      <button class="style-thumb" data-jizura-back-interlude="beats" type="button" data-i18n-title="jizura.interludeBeatsTitle" title="數拍格：一排小方格逐格填滿，填完剛好開唱；畫在畫面下緣，兩側模式拆在左右兩側，不壓中央"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">格</span></span><span class="style-thumb-label" data-i18n="jizura.interludeBeats">數拍格</span></button>
+                    </div>
+                  </div>
                   <p class="jizura-backmode-note" data-i18n="jizura.backModeHint">選「置中PV」時畫面上會有兩份歌詞：角色前面的歌詞來源，和角色後面置中的文字PV。只想留後面那份，就在 OBS 把歌詞來源隱藏。</p>
                   <p class="jizura-backlayer-status" id="jizura-backlayer-status" role="status" aria-live="polite" data-state="none" data-i18n="jizura.backLayerStatusNone">後景來源：尚未連線。在連上之前，後景裝飾仍畫在歌詞來源上，背景圖形不會出現。</p>
                   <p class="jizura-backlayer-order" data-i18n="jizura.backLayerOrder">在 OBS 的來源清單裡，把「歌詞後景」放在角色來源的下面、歌詞來源放在角色上面（清單越上面的越在前面）。到「系統」頁的「拖到 OBS 直接建立來源」把「歌詞後景」方塊拖進 OBS。</p>

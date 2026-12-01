@@ -139,6 +139,8 @@ function sanitizeLyricTemplateSettings(value) {
       if (id === 'jizura' && out[id].jizuraBackMode !== undefined && !['depth', 'center'].includes(out[id].jizuraBackMode)) delete out[id].jizuraBackMode;
       // 後景「置中PV」的種子：same（預設）｜different
       if (id === 'jizura' && out[id].jizuraBackSeed !== undefined && !['same', 'different'].includes(out[id].jizuraBackSeed)) delete out[id].jizuraBackSeed;
+      // 後景「置中PV」的間奏畫面：follow（跟前景，預設）｜auto｜rings｜off｜beats
+      if (id === 'jizura' && out[id].jizuraBackInterlude !== undefined && !['follow', 'auto', 'rings', 'off', 'beats'].includes(out[id].jizuraBackInterlude)) delete out[id].jizuraBackInterlude;
       if (id === 'jizura' && out[id].jizuraOriginal !== undefined && typeof out[id].jizuraOriginal !== 'boolean') delete out[id].jizuraOriginal;
       if (id === 'jizura' && out[id].jizuraFlashy !== undefined && typeof out[id].jizuraFlashy !== 'boolean') delete out[id].jizuraFlashy;
       if (id === 'jizura' && out[id].jizuraFlair !== undefined && !['auto', 'restrained', 'ornate', 'full'].includes(out[id].jizuraFlair)) delete out[id].jizuraFlair;

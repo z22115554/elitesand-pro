@@ -170,6 +170,11 @@
 
   const UNRELEASED = [
     {
+      feature: 'jizura-back-interlude',
+      title: ["後景置中PV 的間奏畫面可以另外選","Centered PV: its own interlude screen","中央PV の間奏画面を別に選べます","가운데 PV 간주 화면 따로 선택","后景居中PV 的间奏画面可以另外选"],
+      desc: ["預設跟前景一樣；也可以讓前景不顯示、後景照樣倒數，或反過來。","By default it follows the front; you can also hide the front interlude while the back keeps its countdown, or the other way round.","既定は前面と同じです。前面は非表示にして背景だけカウントダウン、またはその逆にもできます。","기본은 앞쪽과 같습니다. 앞쪽은 숨기고 뒷배경만 카운트다운하거나 그 반대도 됩니다.","默认跟前景一样；也可以让前景不显示、后景照样倒数，或反过来。"],
+    },
+    {
       feature: 'jizura-placement-bottom',
       title: ["文字PV 新版位「下半」","Lyric PV: new \"Bottom\" placement","歌詞PV に新しい配置「下半分」","가사 PV 새 위치 \"아래쪽\"","文字PV 新版位“下半”"],
       desc: ["整份文字PV 放在頭臉框以下的畫面下半，蓋到身體沒關係、頭臉留給主播；頭臉框在排版模式拉。偏左／偏右拿掉了（實際上閃不開角色），原本選偏左／偏右的會改成兩側。","The whole lyric PV sits in the lower part of the screen below the face box: covering the body is fine, the face stays clear. Drag the face box in layout mode. Left and Right were removed (they did not really avoid the avatar); if you used them you now get Sides.","歌詞PV 全体を顔枠より下の画面下半分に置きます。体に重なるのはかまわず、顔は空けます。顔枠はレイアウトモードで調整します。左寄せ／右寄せは削除しました（実際にはキャラクターを避けきれないため）。使っていた場合は両側になります。","가사 PV 전체를 얼굴 상자 아래 화면 아래쪽에 둡니다. 몸은 가려도 되고 얼굴은 비워 둡니다. 얼굴 상자는 배치 모드에서 조정합니다. 왼쪽/오른쪽은 없앴습니다(실제로 캐릭터를 피하지 못해서). 쓰고 있었다면 양쪽으로 바뀝니다.","整份文字PV 放在头脸框以下的画面下半，盖到身体没关系、头脸留给主播；头脸框在排版模式拉。偏左／偏右拿掉了（实际上避不开角色），原本选偏左／偏右的会改成两侧。"],

@@ -252,6 +252,39 @@ test('back seed: 置中PV with the same seed plans exactly like a centred front;
   assert.equal(ser(env.t.buildPlan(LINES, meta)), frontFull);
 });
 
+test('back interlude: 置中PV follows the front by default and can pick its own interlude screen; the front never reads it', () => {
+  const env = loadJizura({ expose: EXPOSE });
+  const meta = { id: 'interlude-song', sections: SECTIONS };
+  const layouts = (p) => p.cuts.filter((c) => c.layout === 'interlude' || c.layout === 'esBeatGrid').map((c) => c.layout + ':' + ((c.params && c.params.variant) || '')).join(',');
+  const back = { jizuraPlacement: 'full', jizuraFlair: 'restrained', jizuraBackLayer: '1', jizuraBackMode: 'center' };
+  env.setLayer(fakeLayer('back'));
+  env.c.document.body.dataset = Object.assign({ jizuraInterlude: 'beats' }, back);
+  const follow = layouts(env.t.buildPlan(LINES, meta));
+  env.c.document.body.dataset = Object.assign({ jizuraInterlude: 'beats', jizuraBackInterlude: 'follow' }, back);
+  assert.equal(layouts(env.t.buildPlan(LINES, meta)), follow, 'follow＝沒設定');
+  env.c.document.body.dataset = Object.assign({ jizuraInterlude: 'auto', jizuraBackInterlude: 'beats' }, back);
+  assert.equal(layouts(env.t.buildPlan(LINES, meta)), follow, '後景自己選數拍格＝前景選數拍格時的樣子');
+  env.c.document.body.dataset = Object.assign({ jizuraInterlude: 'beats', jizuraBackInterlude: 'off' }, back);
+  assert.notEqual(layouts(env.t.buildPlan(LINES, meta)), follow, '後景另外選不顯示');
+  // 前景頁不看後景的間奏設定
+  env.setLayer(fakeLayer('front'));
+  env.c.document.body.dataset = Object.assign({ jizuraInterlude: 'beats', jizuraBackInterlude: 'off' }, back);
+  const front = layouts(env.t.buildPlan(LINES, meta));
+  env.c.document.body.dataset = Object.assign({ jizuraInterlude: 'beats' }, back);
+  assert.equal(layouts(env.t.buildPlan(LINES, meta)), front);
+  // 設定管線
+  const tpl = fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura.js'), 'utf8');
+  assert(tpl.includes("{ type: 'enum', key: 'jizuraBackInterlude', target: 'data:jizuraBackInterlude', values: ['follow', 'auto', 'rings', 'off', 'beats'], default: 'follow' }"));
+  assert.equal(require('../public/js/lyric-template-defaults').templateDefaults('jizura').jizuraBackInterlude, 'follow');
+  assert(fs.readFileSync(path.join(ROOT, 'server/routes/handlers/lyrics.js'), 'utf8').includes("!['follow', 'auto', 'rings', 'off', 'beats'].includes(out[id].jizuraBackInterlude)"));
+  assert(fs.readFileSync(path.join(ROOT, 'public/js/lyric-extras.js'), 'utf8').includes("out[id].jizuraBackInterlude = 'follow'"));
+  const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+  assert(html.includes('id="jizura-backinterlude-buttons"') && html.includes('data-new-feature="jizura-back-interlude"'));
+  assert(fs.readFileSync(path.join(ROOT, 'public/js/new-badges.js'), 'utf8').includes("'jizura-back-interlude':"));
+  const i18n = require('../public/js/i18n');
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of ['jizura.backInterludeLabel', 'jizura.backInterludeFollow', 'jizura.backInterludeFollowTitle']) assert(i18n.catalogs[locale][k], locale + ' ' + k);
+});
+
 test('back mode switch while paused: the lyrics source returns to single-layer immediately, the back page replans as centered', () => {
   const env = loadJizura();
   const layer = fakeLayer('front');
