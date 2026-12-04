@@ -783,6 +783,17 @@ function registerLyricsHandlers(io, socket, ctx) {
             log.info(`手動歌詞羅馬化結果已過期（期間又換了歌詞），略過: ${trackId}`);
             return;
           }
+          // xieyin:override updates the original lines in place. Romanization
+          // keeps their order but clones them before the async G2P result arrives.
+          // Carry over manual readings (including empty ones) before publishing.
+          for (let i = 0; i < romanized.length; i += 1) {
+            const latest = parsedLyrics[i];
+            const line = romanized[i];
+            if (latest?.xieyinManual === true && line.time === latest.time && line.text === latest.text) {
+              line.xieyin = latest.xieyin;
+              line.xieyinManual = true;
+            }
+          }
           const cached = appliedEntry;
           if (cached) cached.parsedLyrics = romanized;
           try { libraryStore.updateMeta(trackId, { parsedLyrics: romanized }); } catch (_) { /* 靜默 */ }
