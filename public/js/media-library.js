@@ -53,6 +53,7 @@
   // 歌曲庫篩選（2026-09-27 改版 P4）：all／no-lyrics／backing／no-backing
   let filterMode = 'all';
   const selectedIds = new Set(); // 多選批次：媒體庫 id（字串）
+  let practiceBatchPreparing = false;
   let practiceBatch = null;       // 批次建練唱音軌進行中：{ stop }
   let wordBatch = null;           // 批次升級逐字歌詞進行中：{ stop }
   const WORD_UPGRADE_TIMEOUT_MS = 120000; // 每首的等待上限（一輪來源查詢＋羅馬化）
@@ -343,7 +344,7 @@
     });
     // 練唱音軌批次跑的時候選取已清掉，按鈕要留著讓人按「停止」
     const practiceBtn = document.getElementById('lib-batch-practice');
-    if (practiceBtn) practiceBtn.disabled = n === 0 && !practiceBatch;
+    if (practiceBtn) practiceBtn.disabled = practiceBatchPreparing || (n === 0 && !practiceBatch);
     const wordBtn = document.getElementById('lib-batch-word');
     if (wordBtn) wordBtn.disabled = n === 0 && !wordBatch;
     bar.classList.toggle('has-selection', n > 0);
@@ -1273,17 +1274,23 @@
   document.getElementById('lib-batch-practice')?.addEventListener('click', async (event) => {
     const btn = event.currentTarget;
     const label = btn.querySelector('[data-i18n]') || btn;
+    if (practiceBatchPreparing) return;
     if (practiceBatch) { practiceBatch.stop = true; label.textContent = tx('library.batch.practiceStopping'); return; }
     if (!window.PracticePrep || !window.AutoSync || !window.AiSeparation) { toast(tx('library.batch.practiceUnavailable'), 'error'); return; }
     const items = selectedItems();
     if (!items.length) return;
     // 都已經有伴奏（人聲）的話不需要分離元件；有缺的才先確認（沒裝會跳出原本的安裝視窗）
     if (items.some((it) => !hasBacking(it))) {
+      practiceBatchPreparing = true;
+      btn.disabled = true;
       try {
         if (!await window.AiSeparation.ensureReady()) return;
       } catch (error) {
         toast(tr(`無法準備 AI 伴奏元件：${error.message}`), 'error');
         return;
+      } finally {
+        practiceBatchPreparing = false;
+        renderBatchBar();
       }
     }
     const run = practiceBatch = { stop: false };
