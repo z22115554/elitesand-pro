@@ -929,7 +929,10 @@
 
   function refresh() {
     if (!SocketClient.connected()) return;
-    SocketClient.sendWithCallback('library:get', null, (list) => render(list || []));
+    SocketClient.sendWithCallback('library:get', null, (list) => {
+      // A timeout/disconnect is not an empty library. An actual [] still clears the view.
+      if (Array.isArray(list)) render(list);
+    });
   }
 
   const storageCard = document.getElementById('library-storage');
