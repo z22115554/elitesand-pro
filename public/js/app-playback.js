@@ -2003,13 +2003,18 @@
   // 「對齊第一句」——不自動改 offset，因為解析出來的時間軸常常本來就是歪的。
   const COUNTDOWN_LEAD_S = 10;
   let countdownTimer = null;
+  let countdownResetTimer = null;
+  let countdownCueTimer = null;
   function resetCountdownBox() {
     if (!dom.countdownAlignBox) return;
     dom.countdownAlignBox.classList.remove('is-running');
     if (dom.countdownNumber) dom.countdownNumber.textContent = String(COUNTDOWN_LEAD_S);
   }
   function stopCountdown() {
-    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+    if (countdownTimer !== null) clearInterval(countdownTimer);
+    if (countdownResetTimer !== null) clearTimeout(countdownResetTimer);
+    if (countdownCueTimer !== null) clearTimeout(countdownCueTimer);
+    countdownTimer = countdownResetTimer = countdownCueTimer = null;
     resetCountdownBox();
     if (dom.offsetAlign) dom.offsetAlign.classList.remove('is-cue');
   }
@@ -2022,12 +2027,16 @@
     // 第一句在 audioTime = tFirst − offset 出現。若用原始 tFirst，對已校準過的歌，倒數 0
     // 就整整差一個 offset，複查偏移毫無意義。
     const tFirst = tFirstRaw - currentOffsetMs;
+    const keyFor = track => track && (track.entryId || track.id || track);
+    const countdownTrack = keyFor(tr);
+    const stillCurrent = () => keyFor(state.playlist[state.currentTrackIndex]) === countdownTrack;
     stopCountdown();
     seekLoadedTrack(Math.max(0, tFirst / 1000 - COUNTDOWN_LEAD_S));
     if (!isPlaying) requestPlayback(true);
     if (dom.countdownAlignBox) dom.countdownAlignBox.classList.add('is-running');
     if (dom.countdownNumber) dom.countdownNumber.textContent = String(COUNTDOWN_LEAD_S);
     countdownTimer = setInterval(() => {
+      if (!stillCurrent()) { stopCountdown(); return; }
       const remain = (tFirst - lastPlayTimeMs) / 1000;
       if (remain > 0.05) {
         if (dom.countdownNumber) dom.countdownNumber.textContent = String(Math.min(COUNTDOWN_LEAD_S, Math.ceil(remain)));
@@ -2035,8 +2044,15 @@
         clearInterval(countdownTimer); countdownTimer = null;
         if (dom.countdownNumber) dom.countdownNumber.textContent = '▶';
         if (dom.offsetAlign) dom.offsetAlign.classList.add('is-cue');
-        setTimeout(resetCountdownBox, 800);
-        setTimeout(() => { if (dom.offsetAlign) dom.offsetAlign.classList.remove('is-cue'); }, 6000);
+        countdownResetTimer = setTimeout(() => {
+          countdownResetTimer = null;
+          if (!stillCurrent()) { stopCountdown(); return; }
+          resetCountdownBox();
+        }, 800);
+        countdownCueTimer = setTimeout(() => {
+          countdownCueTimer = null;
+          if (dom.offsetAlign) dom.offsetAlign.classList.remove('is-cue');
+        }, 6000);
       }
     }, 100);
   }
