@@ -895,12 +895,22 @@
     ui.modelInstall.disabled = true;
     ui.modelInstall.textContent = t('practice.modelInstalling');
     try {
-      await request('/pitch-model/install', { method: 'POST' });
+      const result = await request('/pitch-model/install', { method: 'POST' });
+      if (result?.ok !== true || result?.installed !== true) throw new Error('Install result not confirmed');
       ui.model.hidden = true;
       toast(t('practice.modelInstalled'), 'success');
       if (guideState.status === 'ready') { guideState = { status: 'stale', progress: 0, code: '' }; renderGuideState(); }
-    } catch (_) {
-      toast(t('practice.modelFailed'), 'error');
+    } catch (error) {
+      let code = 'PRACTICE_MODEL_INSTALL_FAILED';
+      let message = '未能確認高精度音高元件已裝好。可先用內建音高偵測，回報時附上錯誤碼。';
+      if (error?.code === 'AI_RUNTIME_REQUIRED') {
+        code = 'AI_RUNTIME_REQUIRED';
+        message = '需要先安裝 AI 分離元件，再安裝高精度音高元件。仍可使用內建音高偵測練唱。';
+      } else if (error?.code === 'PRACTICE_MODEL_MISSING') {
+        code = 'PRACTICE_MODEL_MISSING';
+        message = '安裝程序已結束，但找不到高精度音高模型。可先用內建音高偵測，回報時附上錯誤碼。';
+      }
+      toast(`${window.I18n?.translate?.(message) || message} [${code}]`, 'error');
     } finally {
       ui.modelInstall.disabled = false;
       ui.modelInstall.textContent = t('practice.modelInstall');

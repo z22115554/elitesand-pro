@@ -1,6 +1,8 @@
 'use strict';
 
 const { createPracticeGuideService, PracticeGuideError } = require('../services/practice-guide-service');
+const { createLogger } = require('../utils/logger');
+const log = createLogger('Practice');
 
 function createPracticeRouter(options = {}) {
   const express = options.express || require('express');
@@ -44,9 +46,17 @@ function createPracticeRouter(options = {}) {
       const result = await runtime.installPracticePitchModel();
       res.json({ ok: true, installed: true, alreadyAvailable: !!result.alreadyAvailable });
     } catch (error) {
-      const status = error.code === 'AI_RUNTIME_REQUIRED' ? 409 : 500;
-      res.status(status).json({ ok: false, code: error.code || 'PRACTICE_MODEL_INSTALL_FAILED',
-        error: status === 409 ? error.message : '練唱音高元件安裝失敗，請檢查網路後再試。' });
+      let code = 'PRACTICE_MODEL_INSTALL_FAILED';
+      let message = '未能確認高精度音高元件已裝好。可先用內建音高偵測，回報時附上錯誤碼。';
+      if (error?.code === 'AI_RUNTIME_REQUIRED') {
+        code = 'AI_RUNTIME_REQUIRED';
+        message = '需要先安裝 AI 分離元件，再安裝高精度音高元件。仍可使用內建音高偵測練唱。';
+      } else if (error?.code === 'PRACTICE_MODEL_MISSING') {
+        code = 'PRACTICE_MODEL_MISSING';
+        message = '安裝程序已結束，但找不到高精度音高模型。可先用內建音高偵測，回報時附上錯誤碼。';
+      }
+      log.warn(`練唱音高元件安裝：${code}`);
+      res.status(code === 'AI_RUNTIME_REQUIRED' ? 409 : 500).json({ ok: false, code, error: message });
     }
   });
   router.use(require('./practice-feedback').createPracticeFeedbackRouter(options));
