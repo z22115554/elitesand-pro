@@ -1029,11 +1029,24 @@ const KaraokeEngine = (() => {
       let wordMatch;
       let fullText = '';
 
+      // 跟伺服器 parseKrc 同一套：夾在兩個詞中間、自成一格的空白接到前一個詞尾（回報 #33）
+      let pendingSpace = '';
       while ((wordMatch = wordRegex.exec(content)) !== null) {
         let wordText = wordMatch[1];
         // 清理混入文字的數字計時殘留
         wordText = wordText.replace(/\d+\.?\d*,\d+\.?\d*>?/g, '').replace(/>\s*$/g, '');
-        if (!wordText.trim()) continue;
+        if (!wordText.trim()) {
+          if (words.length > 0 && wordText) pendingSpace = wordText.replace(/[ \t]+/g, ' ');
+          continue;
+        }
+        if (pendingSpace) {
+          const prev = words[words.length - 1];
+          if (!/\s$/.test(prev.text) && !/^\s/.test(wordText)) {
+            prev.text += pendingSpace;
+            fullText += pendingSpace;
+          }
+          pendingSpace = '';
+        }
         fullText += wordText;
         words.push({ text: wordText, start: parseInt(wordMatch[2], 10), duration: parseInt(wordMatch[3], 10), phonetic: '' });
       }

@@ -21,10 +21,32 @@ const path = require('path');
 
 // 11-23：加洗 manualLyricsCache；版本換掉讓 11-21 已跑過的人再跑一次
 // 11-25：加清「純音樂」佔位歌詞（來源只回「此歌曲为没有填词的纯音乐」，面板卻當成有歌詞）
-const RECLEAN_VERSION = 'credits-2026-11-25';
+// 12-05：補回酷狗英文逐字被丟掉的詞間空白（回報 #33，見 restoreSpaces）
+const RECLEAN_VERSION = 'krc-spaces-2026-12-05';
 const SUPPORTED_TYPES = new Set(['krc', 'lrc']);
 
 const lineKey = (line) => `${line && line.time}|${line && line.text}`;
+
+const noSpace = (text) => String(text || '').replace(/\s+/g, '');
+
+/**
+ * 同一行只差在「詞與詞之間的空白」：舊版解析把酷狗 KRC 自成一格的空白丟掉，存成「I'llwishto…」。
+ * 時間、每個詞的文字（去掉詞尾空白後）與起訖時間都要一模一樣，才把空白補回原本的物件上——
+ * 拼音、諧音、振假名等欄位原封不動。對不上就回 null，照舊不碰。
+ */
+function restoreSpaces(kept, line) {
+  if (!kept || !line || kept.time !== line.time) return null;
+  if (typeof kept.text !== 'string' || typeof line.text !== 'string') return null;
+  if (kept.text === line.text || line.text.length <= kept.text.length || noSpace(kept.text) !== noSpace(line.text)) return null;
+  const oldWords = Array.isArray(kept.words) ? kept.words : [];
+  const newWords = Array.isArray(line.words) ? line.words : [];
+  if (oldWords.length === 0 || oldWords.length !== newWords.length) return null;
+  const same = oldWords.every((w, i) => w && newWords[i]
+    && w.text === String(newWords[i].text).replace(/\s+$/, '')
+    && w.start === newWords[i].start && w.duration === newWords[i].duration);
+  if (!same) return null;
+  return { ...kept, text: line.text, words: oldWords.map((w, i) => ({ ...w, text: newWords[i].text })) };
+}
 
 function hasManualXieyin(lines) {
   return lines.some((line) => line && (line.xieyinManual || (Array.isArray(line.words) && line.words.some((w) => w && w.xieyinManual))));
@@ -44,15 +66,17 @@ function planReclean(stored, raw, type, parse) {
   if (parsed.length === stored.length && parsed.every((line, i) => lineKey(line) === lineKey(stored[i]))) return null;
   if (parsed.length > stored.length || parsed.length < Math.max(3, Math.ceil(stored.length * 0.3))) return null;
 
-  // 只接受「純粹刪掉幾行」：新結果每一行都要依序對得上原本的某一行（時間＋文字一字不差）。
+  // 只接受「純粹刪掉幾行」：新結果每一行都要依序對得上原本的某一行（時間＋文字一字不差），
+  // 或是同一行只差在詞間空白（restoreSpaces）。
   // 重解析存檔裡的原始歌詞不一定跟匯入當下一樣準（實測 73 首的 TTML 聲部代號 a／both
   // 會黏在句首），所以只要有任何一行對不上就整首不碰，寧可留給使用者重抓。
   const lines = [];
   let s = 0;
   for (const line of parsed) {
-    while (s < stored.length && lineKey(stored[s]) !== lineKey(line)) s++;
+    while (s < stored.length && lineKey(stored[s]) !== lineKey(line) && !restoreSpaces(stored[s], line)) s++;
     if (s >= stored.length) return null;
-    const kept = stored[s++];
+    const kept = lineKey(stored[s]) === lineKey(line) ? stored[s] : restoreSpaces(stored[s], line);
+    s++;
     // 聲部以新解析為準：舊結果可能把殘留名單的「Piano：」當成演唱者掛在正文上
     if (kept.singer === line.singer && kept.singerLabel === line.singerLabel) { lines.push(kept); continue; }
     const merged = { ...kept };

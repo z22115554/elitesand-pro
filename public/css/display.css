@@ -1827,7 +1827,8 @@ body.template-ktv #lyrics-container {
 }
 .lb-slide { display: block; }
 .lb-text { position: relative; white-space: nowrap; display: inline-block; }
-.lb-ch { display: inline-block; color: var(--lyric-color, rgba(255, 176, 60, 0.5)); }
+/* white-space: pre：英文詞間的空白也是一格 inline-block；在 nowrap 底下只裝一個空白的格子會縮成 0 寬，整句黏在一起（回報 #33） */
+.lb-ch { display: inline-block; white-space: pre; color: var(--lyric-color, rgba(255, 176, 60, 0.5)); }
 .lb-ch.on {
   color: var(--lyric-color-active, #ffce8a);
   text-shadow: 0 0 2px rgba(255, 190, 110, 0.85); /* 燈泡只有很小的 bloom；大暈光會蓋過鄰字的縫 */

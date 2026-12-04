@@ -216,6 +216,14 @@
   ];
 
   const UNRELEASED = [
+    {
+      title: ['修正與改善', 'Fixes and improvements', '修正と改善', '수정 및 개선', '修正与改进'],
+      desc: ['部分英文歌的逐字歌詞（酷狗來源）在 OBS 上每個單字黏在一起，現在會照原文留空格；已經存進歌曲庫的歌，更新後第一次開啟會自動補回。燈牌模板的英文單字之間也不再黏住。',
+        'Word-timed lyrics for some English songs (from Kugou) showed every word stuck together in OBS; spaces are now kept as in the original, and songs already in your library are fixed automatically the first time you open the app after updating. English words in the Lightboard template no longer run together either.',
+        '一部の英語曲の単語単位の歌詞（酷狗から取得）が OBS で単語どうしくっついて表示されていた問題を修正し、元どおり空白が入るようになりました。ライブラリに保存済みの曲も、更新後の初回起動時に自動で直ります。電光掲示板テンプレートでも英単語がくっつかなくなりました。',
+        '일부 영어 곡의 단어 단위 가사(쿠거우 출처)가 OBS에서 단어끼리 붙어 보이던 문제를 고쳐 원문대로 띄어쓰기가 들어갑니다. 라이브러리에 이미 저장된 곡도 업데이트 후 처음 실행할 때 자동으로 고쳐집니다. 전광판 템플릿에서도 영어 단어가 붙지 않습니다.',
+        '部分英文歌的逐字歌词（酷狗来源）在 OBS 上每个单词粘在一起，现在会照原文保留空格；已经存进曲库的歌，更新后第一次打开会自动补回。灯牌模板的英文单词之间也不再粘住。'],
+    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

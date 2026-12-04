@@ -56,7 +56,25 @@ const LYRICS_SOURCE_PRIORITY = Object.freeze([
 // 中文歌夾日文整首被當日文拼、n' 撥音都修了，「男：」獨占行與增強 LRC 的整理規則也變了，升版強制重查。
 // v10（同一輪稽核後段）：酷狗 KRC／網易雲 YRC／TTML 的翻譯、增強 LRC 逐字、LRC 空行結束時間、
 // 對白不當聲部、各來源的候選比對規則都改了；v9 之後才查過的歌快取裡還是舊結果，再升一次。
-const LYRICS_CACHE_VERSION = 'v10-translations';
+// v11（2026-12-05，回報 #33）：酷狗 KRC 夾在詞中間的獨立空白不再丟掉。快取裡存的是解析好的 parsedLyrics，
+// 但只有「原文含獨立空白格」的 KRC 會變；其他 v10 快取原樣沿用，不讓全部的歌重查一次。
+const LYRICS_CACHE_VERSION = 'v11-krc-spaces';
+const PREVIOUS_LYRICS_CACHE_VERSION = 'v10-translations';
+// `…<490,0>` 之後緊接一格只有空白的 `" <490,0>"`：文字在前、時間在後的內部 KRC 格式
+const KRC_TIMED_SPACE_RE = /\d+>(?:[^\S\r\n]|&(?:#\d+|#x[\da-f]+|nbsp);)+<\d+,\d+>/i;
+
+function restoreCachedLyricsEntries(document) {
+  if (document.cacheVersion === LYRICS_CACHE_VERSION) return document.entries;
+  if (document.cacheVersion !== PREVIOUS_LYRICS_CACHE_VERSION || !Array.isArray(document.entries)) return [];
+  const prefix = PREVIOUS_LYRICS_CACHE_VERSION + ':';
+  return document.entries.flatMap((pair) => {
+    if (!Array.isArray(pair) || typeof pair[0] !== 'string' || !pair[0].startsWith(prefix)) return [];
+    const [key, value] = pair;
+    const result = value && value.result;
+    if (result && result.type === 'krc' && typeof result.lyrics === 'string' && KRC_TIMED_SPACE_RE.test(result.lyrics)) return [];
+    return [[LYRICS_CACHE_VERSION + ':' + key.slice(prefix.length), value]];
+  });
+}
 
 // ─── 歌詞快取（記憶體 + 磁碟持久化）───
 const path = require('path');
@@ -76,7 +94,7 @@ const lyricsCacheDiskStore = createJsonStore({
   defaultValue: () => [],
   migrations: new Map([[0, (legacy) => ({ schemaVersion: 1, cacheVersion: LYRICS_CACHE_VERSION, entries: legacy })]]),
   serialize: (entries) => ({ cacheVersion: LYRICS_CACHE_VERSION, entries }),
-  deserialize: (document) => document.cacheVersion === LYRICS_CACHE_VERSION ? document.entries : [],
+  deserialize: restoreCachedLyricsEntries,
   validate: (document) => typeof document.cacheVersion === 'string' && Array.isArray(document.entries),
   logger: log,
 });
@@ -1856,10 +1874,24 @@ class LyricsEngine {
       let wordMatch;
       let fullText = '';
 
+      // 酷狗的英文逐字把詞間空白做成獨立一格（`I'll<0,490> <490,0>wish<490,460>`）。以前整格丟掉，
+      // 整句就黏成「I'llwishto…」（回報 #33）。夾在兩個詞中間的空白接到前一個詞尾，跟 QQ／網易雲
+      // 「詞尾自帶空白」同一種形狀——各模板、練唱、羅馬化都已經認得這種形狀；行首、行尾的空白仍丟掉。
+      let pendingSpace = '';
       while ((wordMatch = wordRegex.exec(remaining)) !== null) {
         let wordText = he.decode(wordMatch[1]);
-        // 清理混入文字的數字計時殘留（某些來源的 KRC 格式不規範）
-        if (!wordText.trim()) continue;
+        if (!wordText.trim()) {
+          if (words.length > 0) pendingSpace = wordText.replace(/[ \t]+/g, ' ');
+          continue;
+        }
+        if (pendingSpace) {
+          const prev = words[words.length - 1];
+          if (!/\s$/.test(prev.text) && !/^\s/.test(wordText)) {
+            prev.text += pendingSpace;
+            fullText += pendingSpace;
+          }
+          pendingSpace = '';
+        }
         fullText += wordText;
         words.push({
           text: wordText,
@@ -1925,4 +1957,4 @@ class LyricsEngine {
   }
 }
 
-module.exports = { LyricsEngine, setIo, LYRICS_SOURCE_PRIORITY, cacheEntryIsFresh, DURATION_TOLERANCE, lyricTitleVariants };
+module.exports = { LyricsEngine, setIo, LYRICS_SOURCE_PRIORITY, cacheEntryIsFresh, DURATION_TOLERANCE, lyricTitleVariants, restoreCachedLyricsEntries };
