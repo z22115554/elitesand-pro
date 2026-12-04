@@ -1419,7 +1419,9 @@
 
   function refreshSavedPlaylists() {
     if (!SocketClient.connected()) return;
-    SocketClient.sendWithCallback('savedPlaylists:get', null, (list) => applySavedPlaylists(list || []));
+    SocketClient.sendWithCallback('savedPlaylists:get', null, (list) => {
+      if (Array.isArray(list)) applySavedPlaylists(list);
+    });
   }
 
   // BGM 清單成員（見 app-bgm.js）：這裡只讀成員關係——決定「加入歌單」小面板的勾選狀態、
@@ -1427,7 +1429,8 @@
   function refreshBgmMembership() {
     if (!SocketClient.connected()) return;
     SocketClient.sendWithCallback('bgm:list', null, (result) => {
-      bgmTrackIds = Array.isArray(result?.trackIds) ? result.trackIds : [];
+      if (result?.ok === false || !Array.isArray(result?.trackIds)) return;
+      bgmTrackIds = result.trackIds;
       renderPlaylistChips();
       if (activePlaylistId === BGM_PLAYLIST_ID) applyView();
     });
