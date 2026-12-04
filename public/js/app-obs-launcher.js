@@ -55,18 +55,42 @@
   const backUrlEl = document.getElementById('lyrics-back-url-general');
   const backUrlCopy = document.getElementById('copy-lyrics-back-url-general');
   function renderBackUrl() { if (backUrlEl) backUrlEl.textContent = targetUrl('lyrics-back'); }
-  if (backUrlCopy) backUrlCopy.addEventListener('click', () => copyText(targetUrl('lyrics-back'), t('common.copied')));
+  if (backUrlCopy) backUrlCopy.addEventListener('click', () => copyText(targetUrl('lyrics-back'), t('common.copied'), backUrlEl));
 
-  function copyText(text, message) {
-    navigator.clipboard.writeText(text).then(() => toast(message, 'success')).catch(() => {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      toast(message, 'success');
-    });
+  async function copyText(text, message, displayed) {
+    try {
+      if (typeof navigator.clipboard?.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        toast(message, 'success');
+        return;
+      }
+    } catch (_) { /* Non-secure LAN pages and denied clipboard permissions can use the fallback. */ }
+    let temporary;
+    let copied = false;
+    try {
+      temporary = document.createElement('textarea');
+      temporary.value = text;
+      temporary.readOnly = true;
+      document.body.appendChild(temporary);
+      temporary.select();
+      copied = document.execCommand?.('copy') === true;
+    } catch (_) { /* A blocked fallback is not a successful copy. */ }
+    finally { temporary?.remove(); }
+    if (copied) { toast(message, 'success'); return; }
+    if (displayed?.textContent === text) {
+      try {
+        const selection = window.getSelection?.();
+        if (selection) {
+          const range = document.createRange();
+          range.selectNodeContents(displayed);
+          selection.removeAllRanges();
+          selection.addRange(range);
+          toast(t('system.obsLauncherCopySelected'), 'warning');
+          return;
+        }
+      } catch (_) { /* The user can still select the displayed value manually. */ }
+    }
+    toast(t('system.obsLauncherCopyFailed'), 'warning');
   }
 
   function render() {
@@ -120,15 +144,7 @@
       const which = button.dataset.launcherCopy;
       const file = which === 'lyrics-back' ? paths?.backFiles?.[panelLocale()] : paths?.files?.[which];
       if (!file) return;
-      navigator.clipboard.writeText(file).then(() => toast(t('system.obsLauncherCopied'), 'success')).catch(() => {
-        const textarea = document.createElement('textarea');
-        textarea.value = file;
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-        toast(t('system.obsLauncherCopied'), 'success');
-      });
+      copyText(file, t('system.obsLauncherCopied'), document.getElementById(`obs-launcher-path-${which}`));
     });
   });
 
