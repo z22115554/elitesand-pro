@@ -16,20 +16,22 @@ const { sanitizePlaylist } = require('../../utils/track-schema');
 
 function buildPlayableList() {
   const exists = libraryStore.getAudioExistsLookup();
+  const trackIds = bgmPlaylist.list();
   const ready = [];
   const needsDownload = [];
   let missing = 0;
-  for (const trackId of bgmPlaylist.list()) {
-    const entry = libraryStore.getEntry(trackId);
+  for (const trackId of trackIds) {
+    // Standby audio does not render lyrics. Keep lyric sidecars lazy and preserve playback metadata.
+    const entry = libraryStore.peekEntry(trackId);
     if (!entry) { missing++; continue; }
-    if (entry.filename && exists(entry.filename)) ready.push(buildTrackFromEntry(entry));
+    if (entry.filename && exists(entry.filename)) ready.push(buildTrackFromEntry(entry, { includeLyrics: false }));
     else if (entry.url) needsDownload.push({ id: entry.id, title: entry.title || '', url: entry.url });
     else missing++;
   }
   // trackIds 是完整原始清單（含音檔暫時不在的），給媒體庫頁「加入 BGM」勾選框判斷目前
   // 是否已在清單裡用——tracks/needsDownload 只是依「音檔在不在」分流過的子集，不能拿來
   // 判斷歸屬。
-  return { ok: true, tracks: sanitizePlaylist(ready) || [], needsDownload, missing, trackIds: bgmPlaylist.list() };
+  return { ok: true, tracks: sanitizePlaylist(ready) || [], needsDownload, missing, trackIds };
 }
 
 function registerBgmHandlers(io, socket, ctx) {

@@ -24,7 +24,7 @@ const log = createLogger('Socket');
  * 新欄位這裡沒同步，分離過的歌一經「加入清單」就會被這裡組出的 track 蓋掉，看起來像
  * 「又變回沒分離」（媒體庫紀錄其實沒事，是 playState.playlist 那份被漏掉的欄位重置了）。
  */
-function buildTrackFromEntry(entry) {
+function buildTrackFromEntry(entry, { includeLyrics = true } = {}) {
   return {
     id: entry.id,
     title: entry.title,
@@ -41,9 +41,9 @@ function buildTrackFromEntry(entry) {
     url: entry.url || null,
     ...(entry.videoId ? { videoId: entry.videoId } : {}),
     source: entry.source || (entry.url ? 'youtube' : 'local'),
-    lyrics: entry.lyrics || null,
+    lyrics: includeLyrics ? (entry.lyrics || null) : null,
     lyricsType: entry.lyricsType || 'lrc',
-    parsedLyrics: Array.isArray(entry.parsedLyrics) ? entry.parsedLyrics : null,
+    parsedLyrics: includeLyrics && Array.isArray(entry.parsedLyrics) ? entry.parsedLyrics : null,
     pitchShift: typeof entry.pitchShift === 'number' ? entry.pitchShift : 0,
     playbackRate: typeof entry.playbackRate === 'number' ? entry.playbackRate : 1.0,
     vocalsFile: entry.vocalsFile || null,
