@@ -30,6 +30,8 @@ const { createDiagnosticBundle } = require('../../services/diagnostic-bundle');
 const runtimeEvidence = require('../../services/runtime-evidence');
 const feedbackReport = require('../../services/feedback-report');
 const feedbackClient = require('../../services/feedback-client');
+const { createFeedbackPreviewStore } = require('../../services/feedback-preview-store');
+const feedbackPreviews = createFeedbackPreviewStore({ newId: feedbackClient.newRequestId });
 const sessionMarker = require('../../services/session-marker');
 const usageTelemetry = require('../../services/usage-telemetry');
 const lyricOffsetSync = require('../../services/lyric-offset-sync');
@@ -230,11 +232,15 @@ router.post('/feedback/preview', requirePin, async (req, res) => {
       runtimeEvidence: runtimeEvidence.getSnapshot(),
     });
     if (!built.ok) return res.status(400).json({ ok: false, errors: built.errors });
+    const canSubmit = feedbackClient.isEnabled();
+    const previewId = canSubmit ? feedbackPreviews.save(getClientAddress(req), built.report) : null;
+    res.set('Cache-Control', 'no-store');
     res.json({
       ok: true,
       preview: built.plainText,
       byteLength: built.byteLength,
-      canSubmit: feedbackClient.isEnabled(),
+      canSubmit,
+      previewId,
     });
   } catch (error) {
     log.error('問題回報預覽失敗', error);
@@ -242,24 +248,16 @@ router.post('/feedback/preview', requirePin, async (req, res) => {
   }
 });
 
-// 送出：伺服器自己重新組一次報告，不接受前端傳回來的成品——否則預覽跟實際送出的
-// 內容可以被改成不一樣的東西，「送出前預覽」這個承諾就不成立了。
+// 只接受剛才由伺服器產生的預覽，不重讀診斷，也不信任客戶端提供的報告文字。
 router.post('/feedback/submit', requirePin, async (req, res) => {
   try {
     if (!feedbackClient.isEnabled()) return res.status(503).json({ ok: false, code: 'DISABLED' });
-    const built = feedbackReport.buildReport(req.body || {}, {
-      systemCheck: await systemCheck.getSystemCheck(),
-      runtimeEvidence: runtimeEvidence.getSnapshot(),
-    });
-    if (!built.ok) return res.status(400).json({ ok: false, errors: built.errors });
-
-    // 冪等鍵由前端保存：同一份報告按第二次送出時帶同一個值，中繼會回原本的編號，
-    // 不會變成兩張 issue。前端沒帶就當成新報告。
-    const requestId = typeof req.body.requestId === 'string' && req.body.requestId.length <= 64
-      ? req.body.requestId
-      : feedbackClient.newRequestId();
-
-    const result = await feedbackClient.submitReport(built.report, requestId);
+    const previewId = req.body?.previewId;
+    const report = feedbackPreviews.get(getClientAddress(req), previewId);
+    if (!report) return res.status(409).json({ ok: false, code: 'PREVIEW_REQUIRED' });
+    // 同一預覽即同一冪等鍵；中繼超時後重試也不會再開一張 issue。
+    const requestId = previewId;
+    const result = await feedbackClient.submitReport(report, requestId);
     if (result.ok) return res.json({ ok: true, reportId: result.reportId, warnings: result.warnings, requestId });
     const status = result.code === 'RATE_LIMITED' ? 429 : 502;
     res.status(status).json({ ok: false, code: result.code, requestId });

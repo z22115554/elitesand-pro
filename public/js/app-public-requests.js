@@ -149,23 +149,61 @@
     if (busy.has(requestId)) return;
     busy.add(requestId);
     renderPending();
-    fn(() => { busy.delete(requestId); renderPending(); });
+    fn(() => {
+      busy.delete(requestId);
+      if (!pendingRequests.some(request => request.requestId === requestId)) postcardChecked.delete(requestId);
+      renderPending();
+    });
   }
 
   function approve(requestId, placement) {
     withBusy(requestId, (done) => {
-      SocketClient.sendWithCallback('public-request:approve', { requestId, placement, postcard: postcardChecked.has(requestId) }, (result) => {
-        postcardChecked.delete(requestId);
+      SocketClient.sendWithCallback('public-request:approve', { requestId, placement, postcard: postcardChecked.has(requestId) }, (result, transport) => {
+        if (result?.ok === true) {
+          postcardChecked.delete(requestId);
+          done();
+          AppShared.showToast(t('publicRequest.approved'), 'success');
+          return;
+        }
         done();
-        if (!result?.ok) AppShared.showToast(result?.error || t('publicRequest.approveFailed'), 'error');
-        else AppShared.showToast(t('publicRequest.approved'), 'success');
-      });
+        let key = 'publicRequest.approveFailed';
+        let code = 'PUBLIC_REQUEST_APPROVE_REJECTED';
+        if (transport?.code === 'DISCONNECTED') {
+          key = 'publicRequest.approveNotSent';
+          code = 'PUBLIC_REQUEST_APPROVE_NOT_SENT';
+        } else if (result?.ok !== false) {
+          key = 'publicRequest.approveUnconfirmed';
+          code = 'PUBLIC_REQUEST_APPROVE_UNCONFIRMED';
+        } else {
+          switch (result.code) {
+            case 'PUBLIC_REQUEST_SERVICE_UNAVAILABLE':
+              key = 'publicRequest.approveServiceUnavailable'; code = result.code; break;
+            case 'PUBLIC_REQUEST_NOT_PENDING':
+              key = 'publicRequest.approveNotPending'; code = result.code; break;
+            case 'PUBLIC_REQUEST_TRACK_MISSING':
+              key = 'publicRequest.approveTrackMissing'; code = result.code; break;
+            case 'PUBLIC_REQUEST_AUDIO_MISSING':
+              key = 'publicRequest.approveAudioMissing'; code = result.code; break;
+            case 'PUBLIC_REQUEST_INSERT_REJECTED':
+              code = result.code; break;
+          }
+          // 伺服器有給具體原因（例如播放清單已滿幾首）就照原樣顯示；沒有才用通用提示。
+          if (key === 'publicRequest.approveFailed' && typeof result.error === 'string' && result.error) {
+            console.warn('[PublicRequest] Approve:', code);
+            AppShared.showToast(result.error, 'error');
+            return;
+          }
+        }
+        console.warn('[PublicRequest] Approve:', code);
+        AppShared.showToast(t(key), 'warning');
+      }, { reportTransportError: false });
     });
   }
 
   function reject(requestId) {
     withBusy(requestId, (done) => {
       SocketClient.sendWithCallback('public-request:reject', { requestId }, (result) => {
+        if (result?.ok) postcardChecked.delete(requestId);
         done();
         if (!result?.ok) AppShared.showToast(result?.error || t('publicRequest.rejectFailed'), 'error');
       });
@@ -296,6 +334,10 @@
   });
   SocketClient.on('public-request:list', (requests) => {
     pendingRequests = Array.isArray(requests) ? requests : [];
+    // A rejected playlist insertion briefly removes, then restores, the pending request.
+    for (const requestId of postcardChecked) {
+      if (!busy.has(requestId) && !pendingRequests.some(request => request.requestId === requestId)) postcardChecked.delete(requestId);
+    }
     renderPending();
   });
   SocketClient.on('public-request:new', (request) => {

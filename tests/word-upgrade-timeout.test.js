@@ -18,5 +18,5 @@ test('批次升級逐字歌詞的等待上限遠大於一輪來源查詢', () =>
 
 test('sendWithCallback 有吃 timeoutMs（不然上面的設定沒有用）', () => {
   const client = fs.readFileSync(path.join(__dirname, '../public/js/socket-client.js'), 'utf8');
-  assert.match(client, /function sendWithCallback\(event, data, callback, \{ timeoutMs = 8000 \} = \{\}\)/);
+  assert.match(client, /function sendWithCallback\(event, data, callback, \{ timeoutMs = 8000(?:, reportTransportError = true)? \} = \{\}\)/);
 });

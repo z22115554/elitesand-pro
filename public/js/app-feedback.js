@@ -44,11 +44,10 @@
   let canSubmit = false;
   // 冪等鍵：同一份報告重送要帶同一個值，中繼才不會開出第二張 issue。
   // 送出成功後才換新的——網路失敗時使用者按第二次仍是「同一份」。
-  let requestId = null;
+  let previewId = null;
+  let formRevision = 0;
   let submitting = false;
   let collecting = false;
-  let previewSpoutDiagnostics = null;
-  let previewPracticeDiagnostics = null;
 
   function toast(message, type) {
     if (window.AppShared && window.AppShared.showToast) window.AppShared.showToast(message, type);
@@ -198,7 +197,16 @@
   // 預覽失敗（非欄位驗證問題）也走同一套 errors 結構，才能一起隨語言重繪。
   const PREVIEW_FAILED_ERROR = [{ field: null, code: 'PREVIEW_FAILED' }];
 
+  function discardPreview() {
+    formRevision++;
+    previewId = null;
+    dom.submitBtn.hidden = true;
+  }
+
   async function requestPreview() {
+    discardPreview();
+    const revision = formRevision;
+    dom.previewPanel.hidden = true;
     showFormError(null);
     dom.previewBtn.disabled = true;
     // 第一次預覽要實際探測 yt-dlp 與 FFmpeg，可能要兩三秒。沒有這行提示的話
@@ -209,22 +217,22 @@
     renderCollectingLabel();
     try {
       const report = await attachSpoutDiagnostics(readForm());
-      previewSpoutDiagnostics = report.spoutDiagnostics || null;
-      previewPracticeDiagnostics = report.practiceDiagnostics || null;
       const response = await PinAuth.fetchWithPin('/api/feedback/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(report),
       });
       const data = await response.json().catch(() => null);
+      if (revision !== formRevision) return;
       if (!response.ok || !data || !data.ok) {
         showFormError(data && data.errors ? data.errors : PREVIEW_FAILED_ERROR);
         return;
       }
-      canSubmit = !!data.canSubmit;
+      previewId = typeof data.previewId === 'string' && data.previewId ? data.previewId : null;
+      canSubmit = !!data.canSubmit && !!previewId;
       showPreview(data.preview, data.byteLength);
     } catch (_) {
-      showFormError(PREVIEW_FAILED_ERROR);
+      if (revision === formRevision) showFormError(PREVIEW_FAILED_ERROR);
     } finally {
       collecting = false;
       dom.previewBtn.disabled = false;
@@ -240,37 +248,34 @@
   };
 
   async function submitReport() {
-    if (submitting) return;
+    if (submitting || dom.previewPanel.hidden || !previewId) return;
+    const submittedPreview = previewId;
     submitting = true;
     dom.submitBtn.disabled = true;
     setStatus('feedback.submitting');
-    if (!requestId) requestId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     try {
-      const report = readForm();
-      // 送出的要跟預覽看到的一模一樣，不能在預覽後重取一次。
-      if (report.type === 'practice' && report.includeDiagnostics && previewPracticeDiagnostics) {
-        report.practiceDiagnostics = previewPracticeDiagnostics;
-      }
-      if (report.type === 'spout' && report.includeDiagnostics && previewSpoutDiagnostics) {
-        report.spoutDiagnostics = previewSpoutDiagnostics;
-      } else {
-        await attachSpoutDiagnostics(report);
-      }
       const response = await PinAuth.fetchWithPin('/api/feedback/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(Object.assign(report, { requestId })),
+        body: JSON.stringify({ previewId: submittedPreview }),
       });
       const data = await response.json().catch(() => null);
       if (response.ok && data && data.ok) {
-        clearDraft();
-        requestId = null;
+        if (previewId === submittedPreview) {
+          clearDraft();
+          discardPreview();
+        }
         setStatus('feedback.submitted', { id: data.reportId });
         toast(t('feedback.submitted', { id: data.reportId }), 'success');
         dom.submitBtn.hidden = true;
         return;
       }
       const code = (data && data.code) || 'BACKEND_UNAVAILABLE';
+      if (code === 'PREVIEW_REQUIRED') {
+        if (previewId === submittedPreview) discardPreview();
+        setStatus(['feedback.previewRequired', 'feedback.fallbackCopy'], null, true);
+        return;
+      }
       setStatus([SUBMIT_ERROR_KEYS[code] || 'feedback.errorBackend', 'feedback.fallbackCopy'], null, true);
     } catch (_) {
       setStatus(['feedback.errorNetwork', 'feedback.fallbackCopy'], null, true);
@@ -306,22 +311,22 @@
     showFormError(null);
     setStatus(null);
     previewBytes = null;
-    previewSpoutDiagnostics = null;
-    requestId = null;
+    discardPreview();
     clearDraft();
   }
 
   // select 在部分瀏覽器只發 change 不發 input，兩個都接才不會漏存問題類型。
   FIELDS.forEach((field) => {
-    dom[field].addEventListener('input', () => { previewSpoutDiagnostics = null; saveDraft(); });
-    dom[field].addEventListener('change', () => { previewSpoutDiagnostics = null; saveDraft(); });
+    dom[field].addEventListener('input', () => { discardPreview(); saveDraft(); });
+    dom[field].addEventListener('change', () => { discardPreview(); saveDraft(); });
   });
-  dom.includeDiagnostics.addEventListener('change', () => { previewSpoutDiagnostics = null; saveDraft(); });
+  dom.includeDiagnostics.addEventListener('change', () => { discardPreview(); saveDraft(); });
   dom.previewBtn.addEventListener('click', requestPreview);
   dom.clearBtn.addEventListener('click', clearForm);
   dom.submitBtn.addEventListener('click', submitReport);
   dom.copyBtn.addEventListener('click', copyPreview);
   dom.backBtn.addEventListener('click', () => {
+    discardPreview();
     dom.previewPanel.hidden = true;
     dom.title.focus();
   });

@@ -232,33 +232,59 @@
     if (dom.btnCopyChapters) copyText(lines.join('\n'), dom.btnCopyChapters, workspaceText('home.session.copySuccess', '✓ 已複製章節'));
   }
 
+  let applySetlistRefreshControls = () => {};
+  function requestSessionSetlist() {
+    return new Promise(resolve => {
+      SocketClient.sendWithCallback('setlist:get', null, (data, transport) => {
+        resolve({ data, notSent: transport?.code === 'DISCONNECTED' });
+      });
+    });
+  }
+
   const sessionRefresh = document.getElementById('session-refresh');
   if (sessionRefresh) {
-    sessionRefresh.addEventListener('click', () => {
+    sessionRefresh.addEventListener('click', async () => {
+      if (sessionRefresh.disabled) return;
       sessionRefresh.disabled = true;
       sessionRefresh.textContent = workspaceText('home.session.refreshing', '重新整理中…');
-      SocketClient.send('setlist:get');
-      const finish = () => {
+      const sessionAtRequest = sessionState;
+      try {
+        const connected = typeof ObsWs !== 'undefined' && ObsWs.isConnected() && ObsWs.refreshStreamStatus;
+        const songsRequest = requestSessionSetlist();
+        const streamRequest = connected
+          ? Promise.resolve().then(() => ObsWs.refreshStreamStatus()).catch(() => null)
+          : Promise.resolve(null);
+        const [{ data, notSent }, stream] = await Promise.all([songsRequest, streamRequest]);
+        const gotSongs = Array.isArray(data?.songs);
+        if (gotSongs && sessionState === sessionAtRequest) {
+          // 可能已收到較新的 setlist:update / state:sync。過期 ACK 只作為讀取確認，不蓋回舊畫面。
+          applySetlistRefreshControls(data);
+          renderSetlistPanel(data);
+        }
+        if (!gotSongs) console.warn(notSent ? '[SessionRefresh] SETLIST_NOT_SENT' : '[SessionRefresh] SETLIST_UNCONFIRMED');
+        if (connected && typeof stream?.active !== 'boolean') console.warn('[SessionRefresh] OBS_UNCONFIRMED');
+
+        const songsText = gotSongs
+          ? workspaceText('home.session.refreshSongsReceived', '已收到歌單資料。')
+          : notSent
+            ? workspaceText('home.session.refreshSongsNotSent', '歌單讀取未送出，請先重新連線。')
+            : workspaceText('home.session.refreshSongsUnconfirmed', '沒有收到可用的歌單資料。');
+        let obsText;
+        if (!connected) obsText = workspaceText('home.session.refreshObsDisconnected', 'OBS WebSocket 未連線。');
+        else if (stream?.active === true) obsText = workspaceText('home.session.refreshObsActive', 'OBS 回報正在推流。');
+        else if (stream?.active === false) {
+          const twitchActive = sessionState.active && sessionState.source === 'twitch';
+          obsText = twitchActive
+            ? workspaceText('home.session.refreshObsOffTwitch', 'OBS 回報未推流；本場仍顯示 Twitch 開台中。')
+            : workspaceText('home.session.refreshObsInactive', 'OBS 回報未推流。');
+        } else obsText = workspaceText('home.session.refreshObsUnconfirmed', '目前無法確認 OBS 推流狀態。');
+        const tone = gotSongs && typeof stream?.active === 'boolean' ? (stream.active ? 'success' : 'info') : 'warning';
+        AppShared.showToast(`${songsText} ${obsText}`, tone);
+      } finally {
         window.setTimeout(() => {
           sessionRefresh.disabled = false;
           sessionRefresh.textContent = workspaceText('home.session.refresh', '重新整理狀態');
         }, 500);
-      };
-      if (typeof ObsWs !== 'undefined' && ObsWs.isConnected() && ObsWs.refreshStreamStatus) {
-        ObsWs.refreshStreamStatus().then((stream) => {
-          const twitchSessionContinues = !stream.active && sessionState.active && sessionState.source === 'twitch';
-          const message = stream.active
-            ? workspaceText('home.session.toastObsStreaming', 'OBS 正在推流，直播 Session 已重新確認')
-            : twitchSessionContinues
-              ? workspaceText('home.session.toastTwitchContinues', 'OBS 目前未推流；Twitch 開台中的 Session 維持不變')
-              : workspaceText('home.session.toastObsNotStreaming', 'OBS 目前未推流，直播 Session 已重新確認');
-          AppShared.showToast(message, stream.active ? 'success' : 'info');
-        }).catch(() => {
-          AppShared.showToast(workspaceText('home.session.toastObsReadFailed', '無法讀取 OBS 推流狀態，已重新讀取歌單資料'), 'warning');
-        }).finally(finish);
-      } else {
-        AppShared.showToast(workspaceText('home.session.toastObsDisconnected', '已重新讀取歌單資料；OBS WebSocket 未連線，無法確認推流狀態'), 'warning');
-        finish();
       }
     });
   }
@@ -1155,6 +1181,7 @@
     }
 
     // 控制端初始外觀改走 setlist:update，避免 state:sync 帶著所有模板快照。
+    applySetlistRefreshControls = applySetlistControls;
     SocketClient.on('setlist:update', applySetlistControls);
     SocketClient.on('state:sync', (state) => applySetlistControls(state && state.session));
     SocketClient.on('connection-change', (connected) => {

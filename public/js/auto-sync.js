@@ -50,28 +50,44 @@
     });
   }
 
-  // 分離這首的人聲並等它完成。回傳 'ready'／'not-installed'（使用者沒裝元件）／'stopped'。
+  // 分離這首的人聲並等它完成；POST 只確認是否排進佇列，最後結果由事件回報。
   async function separate(trackId) {
     if (!await window.AiSeparation?.ensureReady()) return 'not-installed';
     let unsubscribe = null;
+    let terminal = null;
+    const stopListening = () => {
+      const stop = unsubscribe;
+      unsubscribe = null;
+      stop?.();
+    };
     const done = new Promise((resolve) => {
       unsubscribe = window.AiSeparation.subscribe((s) => {
         if (String(s.trackId) !== String(trackId)) return;
         if (s.stage === 'done' || s.stage === 'error' || s.stage === 'cancelled') {
-          unsubscribe?.();
-          resolve(s.stage === 'done' ? 'ready' : 'stopped');
+          terminal = s.stage === 'done' ? 'ready' : 'stopped';
+          stopListening();
+          resolve(terminal);
           return;
         }
         setStep(trackId, T('autoSync.separating', { percent: Math.round(s.percent || 0) }));
       }, { replay: false });
     });
-    const res = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(trackId)}/separate`, { method: 'POST' });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok && body.error !== 'ALREADY_PROCESSING') {
-      unsubscribe?.();
-      throw new Error(body.error || `HTTP ${res.status}`);
+    let rejection = null;
+    try {
+      const res = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(trackId)}/separate`, { method: 'POST' });
+      // 伺服器明確拒絕（404、500、PIN 被拒等）是確定沒開始，維持原本的錯誤碼；只有沒收到可用回覆才算未確認。
+      const body = await res.json().catch(() => (res.ok ? undefined : {}));
+      if (terminal) return terminal; // A matching completion can arrive before the HTTP response.
+      if (res.ok ? body?.ok === true : res.status === 409 && body?.error === 'ALREADY_PROCESSING') return await done;
+      if (!res.ok && body?.error === 'AI_RUNTIME_NOT_READY') return 'not-installed';
+      if (!res.ok) rejection = new Error(body.error || `HTTP ${res.status}`);
+      else return 'unconfirmed';
+    } catch (_) {
+      return terminal || 'unconfirmed';
+    } finally {
+      stopListening();
     }
-    return done;
+    throw rejection;
   }
 
   function resultMessage(result) {
@@ -110,7 +126,12 @@
       if (result.code === 'NEEDS_SEPARATION') {
         const separation = await separate(trackId);
         if (separation !== 'ready') {
-          say([T(separation === 'not-installed' ? 'autoSync.needsComponents' : 'autoSync.separationStopped'), 'info']);
+          if (separation === 'unconfirmed') {
+            console.warn('[AutoSync] SEPARATION_START_UNCONFIRMED');
+            say([T('autoSync.separationStartUnconfirmed') + ' [SEPARATION_START_UNCONFIRMED]', 'info']);
+          } else {
+            say([T(separation === 'not-installed' ? 'autoSync.needsComponents' : 'autoSync.separationStopped'), 'info']);
+          }
           return result;
         }
         setStep(trackId, T('autoSync.analyzing'));

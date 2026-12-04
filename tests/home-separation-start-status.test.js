@@ -1,0 +1,117 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../public/js/home-ai-separation-panel.js'), 'utf8');
+const a = source.indexOf('  async function startSeparateRequest');
+const b = source.indexOf('  // ─── 事件', a);
+assert.ok(a >= 0 && b > a);
+
+const response = (status, body) => ({ status, ok: status < 400, json: async () => body });
+function panel(fetch, { ready = async () => true, working = () => false } = {}) {
+  const requests = [], toasts = [], logs = [];
+  const btn = { disabled: false };
+  const ctx = vm.createContext({
+    T: (key, vars) => vars?.count != null ? key + ':' + vars.count : vars?.message ? key + ':' + vars.message : key,
+    toast: (...args) => toasts.push(args), console: { warn: (line) => logs.push(line) },
+    window: { AiSeparation: { ensureReady: ready } },
+    PinAuth: { fetchWithPin(url, opts) { requests.push([url, opts.method]); return fetch(url); } },
+    trackId: (track) => track.id,
+    statusOf: () => ({ key: working() ? 'working' : 'none' }),
+    render() {}, installed: false, queueingAll: false,
+    setTimeout(fn) { fn(); },
+    track: { id: 'song1' }, btn, state: { playlist: [{ id: 'song1' }, { id: 'song2' }, { id: 'song3' }] },
+  });
+  vm.runInContext(source.slice(a, b), ctx);
+  return { requests, toasts, logs, btn, ctx, run: () => vm.runInContext('makeOne(track, 0, btn)', ctx),
+    batch: () => vm.runInContext('queueAll(false)', ctx) };
+}
+
+test('lost or incomplete POST responses warn without claiming failure or resending', async () => {
+  for (const result of [
+    () => Promise.reject(new Error('synthetic-private-detail')),
+    async () => ({ ok: false, status: 502, json: async () => { throw new Error('malformed'); } }),
+    async () => response(200, null),
+  ]) {
+    const h = panel(result);
+    await h.run();
+    assert.deepEqual(h.toasts, [['home.ai.startUnconfirmed', 'warning']]);
+    assert.deepEqual(h.requests, [['/api/library/song1/separate', 'POST']]);
+    assert.ok(!JSON.stringify([h.toasts, h.logs]).includes('synthetic-private-detail'));
+    assert.equal(h.btn.disabled, false);
+  }
+});
+
+test('a definite server failure keeps its specific reason instead of saying unconfirmed', async () => {
+  for (const [status, error, message] of [
+    [500, 'START_FAILED', 'START_FAILED'],
+    [401, 'PIN_REQUIRED', 'PIN_REQUIRED'],
+    [500, undefined, 'HTTP 500'],
+    [404, 'other missing', 'other missing'],
+  ]) {
+    const h = panel(async () => response(status, { ok: false, error }));
+    await h.run();
+    assert.deepEqual(h.toasts, [['home.ai.startFailed:' + message, 'error']]);
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.btn.disabled, false);
+  }
+});
+
+test('known pre-queue rejections and readiness failure have specific guidance', async () => {
+  for (const [status, error, key] of [
+    [404, '找不到這首歌的音檔', 'home.ai.startSourceMissing'],
+    [409, 'AI_RUNTIME_NOT_READY', 'home.ai.startRuntimeNotReady'],
+  ]) {
+    const h = panel(async () => response(status, { ok: false, error }));
+    await h.run();
+    assert.deepEqual(h.toasts, [[key, 'error']]);
+  }
+  const h = panel(async () => { throw new Error('not used'); }, { ready: async () => { throw new Error('private'); } });
+  await h.run();
+  assert.deepEqual(h.requests, []);
+  assert.deepEqual(h.toasts, [['home.ai.startRuntimeNotReady', 'error']]);
+});
+
+test('an accepted response, already-running job, or progress before a lost ACK does not generate a false warning', async () => {
+  for (const data of [
+    [200, { ok: true, jobId: null, queued: true }],
+    [200, { ok: true, jobId: 'started', queued: false }],
+    [409, { ok: false, error: 'ALREADY_PROCESSING' }],
+  ]) {
+    const h = panel(async () => response(...data));
+    await h.run();
+    assert.deepEqual(h.toasts, []);
+    assert.equal(h.requests.length, 1);
+  }
+  let active = false;
+  const h = panel(async () => { active = true; throw new Error('lost'); }, { working: () => active });
+  await h.run();
+  assert.deepEqual(h.toasts, []);
+  assert.equal(h.requests.length, 1);
+});
+
+test('batch still sends sequentially and tallies rejected or unconfirmed requests as before', async () => {
+  const h = panel(async (url) => url.endsWith('song1/separate') ? response(409, { ok: false, error: 'ALREADY_PROCESSING' })
+    : url.endsWith('song2/separate') ? response(404, { ok: false, error: '找不到這首歌的音檔' })
+    : response(200, { ok: true, queued: true, jobId: null }));
+  await h.batch();
+  assert.deepEqual(h.requests.map(([url]) => url), [1, 2, 3].map(i => '/api/library/song' + i + '/separate'));
+  assert.deepEqual(h.toasts, [['home.ai.queueAllPartial:1', 'warning']]);
+});
+
+test('every new diagnostic has five translations', () => {
+  const i18n = require('../public/js/i18n');
+  for (const suffix of ['startUnconfirmed', 'startSourceMissing', 'startRuntimeNotReady']) {
+    const key = 'home.ai.' + suffix;
+    const values = i18n.LOCALES.map((locale) => {
+      i18n.setLocale(locale, { persist: false, reload: false });
+      const value = i18n.t(key);
+      assert.notEqual(value, key);
+      return value;
+    });
+    assert.equal(new Set(values).size, 5);
+  }
+});

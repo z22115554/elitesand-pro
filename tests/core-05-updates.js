@@ -652,8 +652,16 @@ test('問題回報端點受 PIN 保護，且中繼未設定時安全停用', () 
 
   // 送出必須由伺服器重新組報告，不能直接採用前端傳來的成品，
   // 否則「預覽到的就是送出的」這個承諾在架構上不成立。
-  const submitHandler = api.slice(api.indexOf("router.post('/feedback/submit'"));
-  ok(submitHandler.includes('feedbackReport.buildReport'), '送出必須在伺服器端重組報告: ');
+  // 現在是預覽時由伺服器組好並存起來，送出時只憑 previewId 從伺服器端取回那一份。
+  const previewStart = api.indexOf("router.post('/feedback/preview'");
+  const submitStart = api.indexOf("router.post('/feedback/submit'");
+  const previewHandler = api.slice(previewStart, submitStart);
+  const submitHandler = api.slice(submitStart, api.indexOf('router.', submitStart + 10));
+  ok(previewHandler.includes('feedbackReport.buildReport'), '預覽必須在伺服器端組報告: ');
+  ok(previewHandler.includes('feedbackPreviews.save('), '預覽組好的報告必須存在伺服器端: ');
+  ok(submitHandler.includes('feedbackPreviews.get('), '送出必須從伺服器端預覽庫取報告: ');
+  ok(!/req\.body\??\.report\b/.test(submitHandler), '送出不可採用前端傳來的報告內容: ');
+  ok(/submitReport\(\s*report\b/.test(submitHandler), '送出的必須是伺服器端取回的 report: ');
 
   // 憑證不在客戶端：整個 App 端不可出現任何 GitHub token 或建立 issue 的呼叫。
   ok(!client.includes('api.github.com'), 'App 端不可直接呼叫 GitHub: ');

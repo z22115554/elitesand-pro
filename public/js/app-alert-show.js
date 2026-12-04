@@ -339,7 +339,7 @@
     selected = { tier: tierId, variant: index };
     ui.empty.hidden = true;
     ui.replay.disabled = false;
-    ui.obsTest.disabled = false;
+    ui.obsTest.disabled = obsTestPending;
     const count = tierMin(tierId);
     ui.now.textContent = tierId === 'sub'
       ? `${t(`alertShow.tier.${tierId}`)} · ${variantName(tierId, index)}`
@@ -360,13 +360,26 @@
     if (stageReady) postToStage(command); else pendingPlay = command;
   }
 
+  let obsTestPending = false;
   function testOnObs() {
-    if (!selected) return;
+    if (!selected || obsTestPending) return;
+    obsTestPending = true;
+    ui.obsTest.disabled = true;
     SocketClient.sendWithCallback('overlay-show:test', {
       kind: 'alert', tier: selected.tier, variant: selected.variant, count: tierMin(selected.tier), name: previewName(),
-    }, (result) => {
-      if (!result?.ok) toast(t('overlayShow.testFailed'), 'error');
-      else toast(t('alertShow.obsTestSent'), 'success');
+    }, (result, transportError) => {
+      obsTestPending = false;
+      ui.obsTest.disabled = !selected;
+      // SocketClient 已有「未送出／未確認」傳輸提示，不在這裡重複報成試播失敗。
+      if (transportError?.code === 'DISCONNECTED' || transportError?.code === 'TIMEOUT') return;
+      if (result?.ok === true) {
+        toast(t(result.queued === true ? 'alertShow.obsTestQueued' : 'alertShow.obsTestSent'), 'info');
+        return;
+      }
+      const code = result?.code;
+      if (code === 'OVERLAY_TEST_UNAVAILABLE') toast(t('alertShow.obsTestUnavailable'), 'warning');
+      else if (code === 'OVERLAY_TEST_NOT_ACCEPTED' || code === 'OVERLAY_TEST_INVALID') toast(t('alertShow.obsTestNotAccepted'), 'warning');
+      else toast(t('overlayShow.testFailed'), 'error');
     });
   }
 

@@ -96,13 +96,19 @@ function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
 
   socket.on('overlay-show:test', (payload, ack) => {
     const service = getOverlayShow();
-    if (!service) { reply(ack, { ok: false, error: '互動演出服務尚未啟動' }); return; }
+    if (!service) { reply(ack, { ok: false, code: 'OVERLAY_TEST_UNAVAILABLE', error: '互動演出服務尚未啟動' }); return; }
     const kind = payload && payload.kind;
-    if (kind !== 'postcard' && kind !== 'raid' && kind !== 'alert' && kind !== 'donation') { reply(ack, { ok: false, error: '不認得的演出類型' }); return; }
+    if (kind !== 'postcard' && kind !== 'raid' && kind !== 'alert' && kind !== 'donation') { reply(ack, { ok: false, code: 'OVERLAY_TEST_INVALID', error: '不認得的演出類型' }); return; }
     let options = {};
     if (kind === 'alert') options = { tier: payload.tier, variant: payload.variant, count: payload.count, name: typeof payload.name === 'string' ? payload.name : '' };
     if (kind === 'donation') options = donationInput(payload);
-    reply(ack, service.test(kind, options) ? { ok: true } : { ok: false, error: '演出佇列已滿，請稍後再試' });
+    const id = service.test(kind, options);
+    if (!id) {
+      reply(ack, { ok: false, code: 'OVERLAY_TEST_NOT_ACCEPTED', error: '未能排入試播，請確認演出設定或稍後再試' });
+      return;
+    }
+    // 只回報伺服器是否排入等候順序；不能證明 OBS 已收到或畫出。
+    reply(ack, kind === 'alert' ? { ok: true, queued: service.snapshot().active?.id !== id } : { ok: true });
   });
 
   socket.on('overlay-show:status:get', (payload, ack) => {

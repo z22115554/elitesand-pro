@@ -62,7 +62,7 @@ function registerPublicRequestHandlers(io, socket, ctx, { getRelayService }) {
 
   socket.on('public-request:approve', (payload, ack) => {
     const service = getRelayService();
-    if (!service) { if (typeof ack === 'function') ack({ ok: false, error: '公開點歌頁服務尚未啟動' }); return; }
+    if (!service) { if (typeof ack === 'function') ack({ ok: false, code: 'PUBLIC_REQUEST_SERVICE_UNAVAILABLE', error: '公開點歌頁服務尚未啟動' }); return; }
     const requestId = typeof payload?.requestId === 'string' ? payload.requestId : '';
     const mode = payload?.placement === 'next' ? 'insert-next' : 'add';
     const approved = service.approve(requestId);
@@ -82,7 +82,7 @@ function registerPublicRequestHandlers(io, socket, ctx, { getRelayService }) {
         message: approved.request?.note,
       });
     }
-    if (typeof ack === 'function') ack(result);
+    if (typeof ack === 'function') ack(result.ok ? result : { ...result, code: 'PUBLIC_REQUEST_INSERT_REJECTED' });
   });
 
   socket.on('public-request:reject', (payload, ack) => {

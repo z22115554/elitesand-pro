@@ -145,10 +145,15 @@
 
   async function startSeparateRequest(id) {
     const res = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(id)}/separate`, { method: 'POST' });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.ok) {
-      const err = new Error(body.error || `HTTP ${res.status}`);
-      err.code = body.error;
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.ok) {
+      // 伺服器回了可解析的明確失敗就是確定沒排入，保留原本的原因；沒有可用回覆才算未確認。
+      const definite = !!body && typeof body === 'object' && (body.error || !res.ok);
+      const err = new Error(definite ? (body.error || `HTTP ${res.status}`) : 'AI separation start was not confirmed');
+      err.code = body?.error; // Keep the batch's existing ALREADY_PROCESSING signal.
+      if (definite) err.definite = true;
+      if (res.status === 404 && body?.error === '找不到這首歌的音檔') err.startIssue = 'SOURCE_MISSING';
+      if (res.status === 409 && body?.error === 'AI_RUNTIME_NOT_READY') err.startIssue = 'RUNTIME_NOT_READY';
       throw err;
     }
     return body;
@@ -156,14 +161,27 @@
 
   async function makeOne(track, index, btn) {
     if (btn) { btn.disabled = true; btn.textContent = T('aiJob.preparing'); }
+    let requestStarted = false;
     try {
       if (!await window.AiSeparation.ensureReady()) { if (btn) { btn.disabled = false; render(); } return; }
+      requestStarted = true;
       await startSeparateRequest(track.id ?? trackId(track, index));
       installed = true;
       render();
     } catch (err) {
-      if (err.code === 'ALREADY_PROCESSING') { render(); return; }
-      toast(T('home.ai.startFailed', { message: err.message }), 'error');
+      if (err?.code === 'ALREADY_PROCESSING') { render(); return; }
+      const issue = !requestStarted ? 'RUNTIME_NOT_READY' : err?.startIssue;
+      if (!issue && err?.definite) {
+        toast(T('home.ai.startFailed', { message: err.message }), 'error');
+        if (btn) { btn.disabled = false; render(); }
+        return;
+      }
+      if (!issue && statusOf(track, index).key === 'working') { render(); return; }
+      const key = issue === 'SOURCE_MISSING' ? 'home.ai.startSourceMissing'
+        : issue === 'RUNTIME_NOT_READY' ? 'home.ai.startRuntimeNotReady'
+        : 'home.ai.startUnconfirmed';
+      console.warn('[HomeAI] ' + (issue ? 'SEPARATION_' + issue : 'SEPARATION_START_UNCONFIRMED'));
+      toast(T(key), issue ? 'error' : 'warning');
       if (btn) { btn.disabled = false; render(); }
     }
   }

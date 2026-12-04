@@ -283,16 +283,16 @@ class SongRequestRelayService {
    */
   approve(requestId) {
     const index = this.pendingRequests.findIndex((item) => item.requestId === requestId);
-    if (index === -1) return { ok: false, error: '這筆點歌請求已不存在（可能已逾時或被處理過）' };
+    if (index === -1) return { ok: false, code: 'PUBLIC_REQUEST_NOT_PENDING', error: '這筆點歌請求已不存在（可能已逾時或被處理過）' };
     const request = this.pendingRequests[index];
     const entry = this.libraryStore.getEntry(request.catalogTrackId);
-    if (!entry) return { ok: false, error: '這首歌已不在媒體庫裡，無法加入播放清單' };
+    if (!entry) return { ok: false, code: 'PUBLIC_REQUEST_TRACK_MISSING', error: '這首歌已不在媒體庫裡，無法加入播放清單' };
     // code review 2026-09-15：_buildCatalog() 公開曲目時會多驗一次音檔還在本機
     // （entry.filename && exists(entry.filename)），這裡原本只查媒體庫紀錄還在，
     // 沒有重驗音檔——請求送出後、核准前這段等待時間裡音檔被清掉（例如「清除未用
     // 音檔」），會核准一首播放清單裡放不出聲音的歌。
     const exists = this.libraryStore.getAudioExistsLookup ? this.libraryStore.getAudioExistsLookup() : () => true;
-    if (!entry.filename || !exists(entry.filename)) return { ok: false, error: '這首歌的音檔已不在本機，無法加入播放清單' };
+    if (!entry.filename || !exists(entry.filename)) return { ok: false, code: 'PUBLIC_REQUEST_AUDIO_MISSING', error: '這首歌的音檔已不在本機，無法加入播放清單' };
     const track = this.buildTrackFromEntry(entry);
     this.pendingRequests.splice(index, 1);
     this._persistPending();
