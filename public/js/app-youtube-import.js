@@ -1298,7 +1298,8 @@
                 try {
                   await window.PracticePrep.prepare(data.track.id);
                 } catch (practiceError) {
-                  AppShared.showToast(t('import.practice.failed', { message: practiceError.message }), 'warning');
+                  const key = window.PracticePrep?.failureKey?.(practiceError) || 'import.practice.result.incomplete';
+                  AppShared.showToast(t(key), 'warning');
                 }
               }
               updateJob(job, {

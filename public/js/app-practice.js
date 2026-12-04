@@ -390,19 +390,53 @@
    * 匯入後處理用：建立某首歌的練唱音軌並等它做完（練唱頁有沒有開都可以）。
    * 做完回傳 true；失敗就丟出錯誤，由呼叫端決定要不要提示。
    */
+  const PREP_FAILURE_KEYS = new Map([
+    ['PRACTICE_PREP_START_UNCONFIRMED', 'import.practice.result.startUnconfirmed'],
+    ['PRACTICE_PREP_STATUS_UNCONFIRMED', 'import.practice.result.statusUnconfirmed'],
+    ['PRACTICE_PREP_CANCELLED', 'import.practice.result.cancelled'],
+    ['PRACTICE_PREP_VOCALS_REQUIRED', 'import.practice.result.vocals'],
+    ['PRACTICE_PREP_RUNTIME_MISSING', 'import.practice.result.runtime'],
+    ['PRACTICE_PREP_INCOMPLETE', 'import.practice.result.incomplete'],
+  ]);
+
+  function prepFailureKey(error) {
+    return PREP_FAILURE_KEYS.get(error?.code) || 'import.practice.result.incomplete';
+  }
+
+  function prepFailure(reason, fallback) {
+    const code = reason === 'PRACTICE_VOCALS_REQUIRED' || reason === 'VOCALS_MISSING' ? 'PRACTICE_PREP_VOCALS_REQUIRED'
+      : reason === 'PRACTICE_RUNTIME_MISSING' ? 'PRACTICE_PREP_RUNTIME_MISSING'
+      : reason === 'GUIDE_QUEUE_FULL' || reason === 'GUIDE_NOT_FOUND' ? 'PRACTICE_PREP_INCOMPLETE' : fallback;
+    console.warn(`[Practice] ${code}`);
+    return Object.assign(new Error(code), { code });
+  }
+
   async function prepareGuideFor(id) {
     id = String(id);
-    let result = await startGuide(id);
+    let result;
+    try {
+      result = await startGuide(id);
+    } catch (error) {
+      throw prepFailure(error?.code, 'PRACTICE_PREP_START_UNCONFIRMED');
+    }
     if (id === trackId) loadGuide(id, guideToken);   // 練唱頁正開著這首：一起顯示進度
-    while (GUIDE_ACTIVE.includes(result.status)) {
+    while (GUIDE_ACTIVE.includes(result?.status)) {
       await sleep(1500);
-      result = await request(`/guides/${encodeURIComponent(id)}`);
+      try {
+        result = await request(`/guides/${encodeURIComponent(id)}`);
+      } catch (error) {
+        throw prepFailure(error?.code, 'PRACTICE_PREP_STATUS_UNCONFIRMED');
+      }
     }
     if (id === trackId && guideState.status !== 'ready') loadGuide(id, guideToken);
-    if (result.status !== 'ready') throw new Error((result.job && result.job.error) || t('practice.guideFailed'));
-    return true;
+    if (result?.status === 'ready' && result.guide) return true;
+    if (result?.status === 'cancelled') throw prepFailure(null, 'PRACTICE_PREP_CANCELLED');
+    if (['failed', 'stale', 'missing'].includes(result?.status)) {
+      throw prepFailure(result.job?.code, 'PRACTICE_PREP_INCOMPLETE');
+    }
+    throw prepFailure(null, 'PRACTICE_PREP_STATUS_UNCONFIRMED');
   }
-  window.PracticePrep = Object.freeze({ prepare: prepareGuideFor });
+  window.PracticePrep = Object.freeze({ prepare: prepareGuideFor, failureKey: prepFailureKey });
 
   function guideMessage() {
     const s = guideState;
