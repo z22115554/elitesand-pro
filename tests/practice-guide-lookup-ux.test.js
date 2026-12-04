@@ -1,0 +1,139 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+const source = readFileSync(join(__dirname, '../public/js/app-practice.js'), 'utf8');
+
+function fixture(initial = { status: 'loading' }) {
+  const calls = [], warns = [], actions = [], timers = [];
+  const queue = [];
+  const node = () => ({ classList: { toggle() {} }, style: {} });
+  const ui = Object.fromEntries(['status', 'build', 'cancel', 'progress', 'progressBar', 'empty', 'emptyText', 'calibrate', 'heading'].map(id => [id, node()]));
+  const ctx = {
+    ui, guideState: initial, guideToken: 7, pollTimer: 0, trackId: 'song',
+    snapshot: null, detector: { mode: 'off' }, window: {},
+    AppShared: {}, feedback: { reset() {}, refresh() {} },
+    engine: { setGuide: guide => actions.push(['setGuide', guide.trackId]), setKey() {} },
+    PracticeScoring: { prepareGuide: guide => ({ ...guide }) },
+    console: { warn: message => warns.push(message) },
+    PinAuth: { fetchWithPin(path, options) {
+      calls.push([path, options.method || 'GET']);
+      return Promise.resolve().then(() => queue.shift()());
+    } },
+    t: key => key, renderLoopControls() {}, renderStats() {},
+    clearTimeout() {}, setTimeout(fn, ms) { timers.push([fn, ms]); return timers.length; },
+    separationRunning: () => null, showSeparation: () => actions.push('separating'),
+    buildGuide: () => actions.push('build'), separateAndBuild: () => actions.push('separateAndBuild'),
+  };
+  const slice = (a, b) => {
+    const start = source.indexOf(a), end = source.indexOf(b, start);
+    assert.ok(start >= 0 && end > start);
+    return source.slice(start, end);
+  };
+  runInNewContext(slice('  async function request(', '  /** 開始建立練唱音軌')
+    + slice('  function guideMessage(', '  // ── A–B 循環')
+    + slice('  function renderGuideState(', '  // ── 偵測器'), ctx);
+  return {
+    ctx, calls, warns, actions, timers, ui,
+    reply(status, body) {
+      queue.push(() => ({ status, ok: status >= 200 && status < 300, json() {
+        if (body === undefined) throw new Error('not JSON');
+        return body;
+      } }));
+    },
+    reject: () => queue.push(() => { throw new Error('internal fixture data'); }),
+    load: () => ctx.loadGuide(ctx.trackId, ctx.guideToken),
+    click: () => ctx.onBuildClick(),
+  };
+}
+
+test('404 without explicit missing code, server faults, invalid JSON and network failure only offer a recheck', async () => {
+  for (const prime of [
+    f => f.reply(404, { error: 'infrastructure' }), f => f.reply(404, { code: 'TRACK_NOT_FOUND' }),
+    f => f.reply(200), f => f.reply(500, { code: 'PRACTICE_REQUEST_FAILED', error: 'internal fixture data' }),
+    f => f.reply(401, { code: 'PIN_REQUIRED' }), f => f.reply(200, { status: 'ready' }), f => f.reject(),
+  ]) {
+    const f = fixture();
+    prime(f);
+    await f.load();
+    assert.equal(f.ui.build.textContent, 'practice.guideLookupRetry');
+    assert.equal(f.ui.status.textContent, 'practice.guideLookupUnconfirmed');
+    assert.equal(f.ui.build.hidden, false);
+    assert.deepEqual(f.warns, ['[Practice] PRACTICE_GUIDE_LOOKUP_UNCONFIRMED']);
+    assert.deepEqual(f.actions, []);
+  }
+});
+
+test('recheck is a single GET, then exact guide-not-found enables the normal build action', async () => {
+  const f = fixture();
+  f.reject();
+  await f.load();
+  f.reply(404, { code: 'GUIDE_NOT_FOUND' });
+  const pending = f.click();
+  assert.equal(f.ui.build.disabled, true);
+  await f.click();
+  await pending;
+  assert.deepEqual(f.calls, [['/api/practice/guides/song', 'GET'], ['/api/practice/guides/song', 'GET']]);
+  assert.deepEqual(f.actions, []);
+  assert.equal(f.ui.build.disabled, false);
+  assert.equal(f.ui.build.textContent, 'practice.buildGuide');
+  f.click();
+  assert.deepEqual(f.actions, ['build']);
+});
+
+test('a temporary lookup failure leaves a loaded guide present and makes the retry explicit', async () => {
+  const f = fixture({ status: 'ready', progress: 100, algorithm: 'yin' });
+  f.reply(503, null);
+  await f.load();
+  assert.equal(f.ctx.guideState.status, 'ready');
+  assert.equal(f.ctx.guideState.algorithm, 'yin');
+  assert.equal(f.ui.empty.hidden, true);
+  assert.equal(f.ui.status.textContent, 'practice.guideLookupUsingLoaded');
+  assert.deepEqual(f.actions, []);
+  f.reply(200, { status: 'ready', guide: { algorithm: 'yin' } });
+  await f.click();
+  assert.equal(f.ui.status.textContent, 'practice.readyPickSource');
+  assert.deepEqual(f.actions, [['setGuide', 'song']]);
+});
+
+test('old lookup errors do not replace the new track or log a warning', async () => {
+  const f = fixture();
+  f.reply(503);
+  const work = f.load();
+  f.ctx.guideToken++;
+  f.ctx.trackId = 'other';
+  f.ctx.guideState = { status: 'ready' };
+  await work;
+  assert.equal(f.ctx.guideState.status, 'ready');
+  assert.deepEqual(f.warns, []);
+});
+
+test('known job failures, active polling, stale guides and missing vocals keep their actions', async () => {
+  const f = fixture();
+  f.reply(409, { code: 'PRACTICE_VOCALS_REQUIRED' });
+  await f.load();
+  assert.equal(f.ui.build.textContent, 'practice.separateAndBuild');
+  f.reply(202, { status: 'processing', job: { progress: 30 } });
+  await f.load();
+  assert.equal(f.ctx.guideState.progress, 30);
+  assert.equal(f.timers[0][1], 1000);
+  for (const status of ['stale', 'failed']) {
+    f.reply(200, { status });
+    await f.load();
+    assert.equal(f.ctx.guideState.status, status);
+    assert.equal(f.ui.build.textContent, 'practice.rebuildGuide');
+  }
+});
+
+test('lookup statuses have localized text for all five supported languages', () => {
+  const src = readFileSync(join(__dirname, '../public/js/i18n.js'), 'utf8');
+  for (const key of ['guideLookupUnconfirmed', 'guideLookupUsingLoaded', 'guideLookupRetry']) {
+    const line = src.split('\n').find(line => line.includes("'practice." + key + "'"));
+    assert.ok(line, key);
+    const values = JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1));
+    assert.equal(values.length, 5);
+    assert.ok(values.every(s => typeof s === 'string' && s.trim()));
+  }
+});

@@ -207,19 +207,37 @@
     try {
       const result = await request(`/guides/${encodeURIComponent(id)}`);
       if (token !== guideToken) return;
+      const status = result?.status;
+      if (![...GUIDE_ACTIVE, 'ready', 'stale', 'failed', 'cancelled', 'missing'].includes(status)
+        || (status === 'ready' && !result.guide)) {
+        markGuideLookupUnconfirmed();
+        return;
+      }
       await applyGuideResult(id, token, result);
     } catch (error) {
       if (token !== guideToken) return;
-      if (error.code === 'PRACTICE_VOCALS_REQUIRED') {
+      if (error?.status === 404 && error.code === 'GUIDE_NOT_FOUND') {
+        guideState = { status: 'missing', progress: 0, code: '' };
+      } else if (error?.code === 'PRACTICE_VOCALS_REQUIRED') {
         // 還沒有人聲軌；如果這首歌正在製作伴奏（匯入後處理或其他頁面按的），直接顯示進度
         const running = separationRunning(id);
         if (running) { showSeparation(running); return; }
         guideState = { status: 'vocals', progress: 0, code: error.code };
       } else {
-        guideState = { status: error.status === 404 ? 'missing' : 'failed', progress: 0, code: error.code };
+        markGuideLookupUnconfirmed();
+        return;
       }
       renderGuideState();
     }
+  }
+
+  function markGuideLookupUnconfirmed() {
+    // A GET failure does not invalidate an already loaded guide or prove a job failed.
+    guideState = guideState.status === 'ready'
+      ? { ...guideState, lookup: 'retry' }
+      : { status: 'lookup', progress: 0, code: '', lookup: 'retry' };
+    console.warn('[Practice] PRACTICE_GUIDE_LOOKUP_UNCONFIRMED');
+    renderGuideState();
   }
 
   // 歌詞跟著歌詞設定的「簡轉繁」。字典 1MB 是動態載入，要等它好才交給引擎，OBS 第一次拿到的就是對的字。
@@ -388,6 +406,8 @@
 
   function guideMessage() {
     const s = guideState;
+    if (s.lookup === 'checking') return t('practice.guideLoading');
+    if (s.lookup === 'retry') return t(s.status === 'ready' ? 'practice.guideLookupUsingLoaded' : 'practice.guideLookupUnconfirmed');
     switch (s.status) {
       case 'none': return t('practice.chooseSong');
       case 'loading': return t('practice.guideLoading');
@@ -463,8 +483,9 @@
     ui.status.textContent = guideMessage();
     // 還沒選來源時，這行提示本身就是捷徑：點了切到「輸入」並把焦點放在來源選單
     ui.status.classList.toggle('is-action', s === 'ready' && detector.mode === 'off');
-    ui.build.hidden = !['vocals', 'sepFailed', 'missing', 'stale', 'failed', 'cancelled'].includes(s);
-    ui.build.textContent = t(BUILD_LABEL[s] || 'practice.rebuildGuide');
+    ui.build.hidden = !guideState.lookup && !['vocals', 'sepFailed', 'missing', 'stale', 'failed', 'cancelled'].includes(s);
+    ui.build.disabled = guideState.lookup === 'checking';
+    ui.build.textContent = t(guideState.lookup ? 'practice.guideLookupRetry' : BUILD_LABEL[s] || 'practice.rebuildGuide');
     ui.cancel.hidden = s !== 'busy' && s !== 'separating';
     ui.progress.hidden = s !== 'busy' && s !== 'separating';
     ui.progressBar.style.width = `${Math.max(2, Math.min(100, guideState.progress || 0))}%`;
@@ -475,6 +496,12 @@
   }
 
   function onBuildClick() {
+    if (guideState.lookup) {
+      if (!trackId || guideState.lookup === 'checking') return;
+      guideState = { ...guideState, lookup: 'checking' };
+      renderGuideState();
+      return loadGuide(trackId, ++guideToken);
+    }
     if (guideState.status === 'vocals' || guideState.status === 'sepFailed') separateAndBuild();
     else buildGuide();
   }
