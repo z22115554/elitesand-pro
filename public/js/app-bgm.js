@@ -315,8 +315,10 @@
   }
 
   function applyPlaylist(payload) {
+    // A failed read is not an empty playlist and must not stop standby audio.
+    if (payload?.ok === false || !Array.isArray(payload?.tracks)) return;
     const previousId = tracks[currentIndex]?.id || null;
-    tracks = Array.isArray(payload?.tracks) ? payload.tracks : [];
+    tracks = payload.tracks;
     currentIndex = previousId ? tracks.findIndex((track) => track.id === previousId) : -1;
     // 正在播的那首被移出 BGM 清單（或音檔被清掉）：換 src 會讓音樂停掉，要接著播下一首，
     // 不然畫面還顯示播放中、其實已經沒有聲音（'ended' 也不會再觸發）。
