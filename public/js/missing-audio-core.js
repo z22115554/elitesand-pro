@@ -44,19 +44,23 @@
     ['rate-limited', /YOUTUBE_RATE_LIMITED|\b429\b|too many requests/i],
     ['disk-full', /DISK_FULL|ENOSPC|no space left/i],
     ['tools-missing', /FFMPEG_MISSING|AUDIO_TOOLS_MISSING|找不到 ffmpeg|yt-?dlp.*(?:not found|ENOENT|找不到)|ENOENT.*yt-?dlp|audioSetup/i],
-    ['offline', /NETWORK_OFFLINE|getaddrinfo|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|network is unreachable|unable to download (?:webpage|api page)|failed to resolve|temporary failure in name resolution|name or service not known|Failed to fetch|NetworkError|IMPORT_TIMEOUT|ETIMEDOUT|timed? ?out/i],
+    ['offline', /NETWORK_OFFLINE|getaddrinfo|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|network is unreachable|failed to resolve|temporary failure in name resolution|name or service not known/i],
+    ['timeout', /\b(?:ETIMEDOUT|timeout|timed\s*out)\b/i],
+    ['offline', /unable to download (?:webpage|api page)|Failed to fetch|NetworkError/i],
     ['ytdlp-outdated', /YTDLP_OUTDATED|nsig|signature (?:extraction|function)|unable to extract|player response|requested format is not available|no video formats|po token|sabr|HTTP Error 403|\b403\b|update yt-?dlp|please (?:report|update)/i],
   ];
 
   /**
    * @param {{ code?: string, message?: string, details?: string, online?: boolean }} error
-   * @returns {'cancelled'|'unavailable'|'auth'|'rate-limited'|'disk-full'|'tools-missing'|'offline'|'ytdlp-outdated'|'other'}
+   * @returns {'cancelled'|'unavailable'|'auth'|'rate-limited'|'disk-full'|'tools-missing'|'offline'|'timeout'|'ytdlp-outdated'|'other'}
    */
   function classifyFailure(error) {
     if (!error) return 'other';
     if (error.online === false) return 'offline';
     const code = String(error.code || '');
     if (code === 'IMPORT_CANCELLED') return 'cancelled';
+    if (code === 'IMPORT_TIMEOUT') return 'timeout';
+    if (code === 'NETWORK_OFFLINE') return 'offline';
     const text = [code, error.message, error.details].filter(Boolean).join(' \n ');
     for (const [category, pattern] of FAILURE_PATTERNS) {
       if (pattern.test(text)) return category;

@@ -424,7 +424,7 @@ test('失敗原因分開處理：影片下架／私人／地區、沒有網路�
     [{ code: 'IMPORT_FAILED', details: 'ERROR: [youtube] x: Unable to download webpage: <urlopen error [Errno -3] Temporary failure in name resolution>' }, 'offline'],
     [{ message: 'Failed to fetch' }, 'offline'],
     [{ online: false, code: 'IMPORT_FAILED' }, 'offline'],
-    [{ code: 'IMPORT_TIMEOUT' }, 'offline'],
+    [{ code: 'IMPORT_TIMEOUT' }, 'timeout'],
     [{ code: 'IMPORT_FAILED', details: 'ERROR: [youtube] x: Unable to extract nsig function code; please report this issue' }, 'ytdlp-outdated'],
     [{ code: 'IMPORT_FAILED', details: 'ERROR: unable to download video data: HTTP Error 403: Forbidden' }, 'ytdlp-outdated'],
     [{ code: 'FFMPEG_MISSING' }, 'tools-missing'],

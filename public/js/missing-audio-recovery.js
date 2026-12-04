@@ -59,6 +59,7 @@
     'disk-full': 'missingAudio.failure.diskFull',
     'tools-missing': 'missingAudio.failure.toolsMissing',
     offline: 'missingAudio.failure.offline',
+    timeout: 'missingAudio.failure.timeout',
     'ytdlp-outdated': 'missingAudio.failure.ytdlpOutdated',
     cancelled: 'missingAudio.failure.cancelled',
     other: 'missingAudio.failure.other',
