@@ -952,6 +952,24 @@ module.exports = {
       });
       return false;
     }
+    // Metadata awaits the network. Keep the cheap checks above to avoid
+    // unnecessary lookups, and recheck live capacity before synchronous admission.
+    const pendingLimits = this.requestSettings || TwitchRequestSettings.getDefaults();
+    if (this.pendingRequests.size >= pendingLimits.maxPending) {
+      await this.rejectSongRequest({ event, key: 'queueFull', values: { url, limit: pendingLimits.maxPending },
+        redemption, reason: '待確認點歌已達總上限', history });
+      return false;
+    }
+    if (userKey && pendingLimits.perUserPending > 0) {
+      let userPending = 0;
+      for (const pending of this.pendingRequests.values()) {
+        if (pending.requesterId === userKey && ++userPending >= pendingLimits.perUserPending) {
+          await this.rejectSongRequest({ event, key: 'userLimitReached', values: { url, limit: pendingLimits.perUserPending },
+            redemption, reason: '你目前的待確認點歌已達上限', history });
+          return false;
+        }
+      }
+    }
     const request = {
       requestId,
       url,

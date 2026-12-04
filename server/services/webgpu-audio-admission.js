@@ -22,17 +22,4 @@ async function inspectWebgpuAudio(inputPath) {
   }
 }
 
-// 只讀音檔實際長度（秒），不套 WebGPU 的大小／聲道限制——給不走 WebGPU 的分離（N 卡／CPU）
-// 算處理速度與歌曲長度區間用。讀不到回 undefined。
-async function readAudioSeconds(inputPath) {
-  try {
-    const { parseFile } = await import('music-metadata');
-    const metadata = await parseFile(inputPath, { duration: true, skipCovers: true });
-    const seconds = metadata && metadata.format && metadata.format.duration;
-    return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
-  } catch (_) {
-    return undefined;
-  }
-}
-
-module.exports = { inspectWebgpuAudio, readAudioSeconds };
+module.exports = { inspectWebgpuAudio };

@@ -18,7 +18,7 @@ const webgpuJobs = require('./webgpu-separation-jobs');
 const webgpuRuntimeProvider = require('./webgpu-runtime-provider');
 const libraryStore = require('./library-store');
 const usageTelemetry = require('./usage-telemetry');
-const { inspectWebgpuAudio, readAudioSeconds } = require('./webgpu-audio-admission');
+const { inspectWebgpuAudio } = require('./webgpu-audio-admission');
 const { emitToControlClients } = require('../utils/socket-broadcast');
 
 const log = createLogger('AISeparationJobs');
@@ -71,13 +71,7 @@ async function recordMacSeparation(job, { ok, code, finalBackend }) {
   });
 }
 
-/**
- * @param {object} job
- * @param {{ok: boolean, code: string|null, finalBackend: string, elapsedMs?: number}} outcome
- *   elapsedMs：Python 那兩條路「最後成功的那一次嘗試」花了多久（不含前面失敗的嘗試與重試等待），
- *   用來算處理速度；WebGPU 那條路自己回報倍速，不用帶。
- */
-function recordJobTelemetry(job, { ok, code, finalBackend, elapsedMs }) {
+function recordJobTelemetry(job, { ok, code, finalBackend }) {
   // Mac 內測版診斷：只在 Mac 內測版且使用者同意後才會真的送；其他平台 collecting() 直接是 false
   recordMacSeparation(job, { ok, code, finalBackend }).catch(() => {});
   try {
@@ -93,7 +87,7 @@ function recordJobTelemetry(job, { ok, code, finalBackend, elapsedMs }) {
       + `${code ? ' code=' + code : ''} 嘗試次數: CUDA×${(job && job.cudaAttempts) || 0} `
       + `WebGPU×${(job && job.webgpuAttempts) || 0}${fellBackToCpu ? ' (退回CPU)' : ''}`,
     );
-    const payload = {
+    usageTelemetry.recordAiSeparation({
       attemptedBackends: attempts.length ? attempts : (finalBackend ? [finalBackend] : []),
       backend: finalBackend,
       gpuVendor: finalBackend === 'webgpu' ? (info.gpuVendor || 'unknown')
@@ -106,28 +100,6 @@ function recordJobTelemetry(job, { ok, code, finalBackend, elapsedMs }) {
       retried,
       ok,
       code,
-    };
-    // N 卡／CPU 成功時補上處理速度（音長 ÷ 這次嘗試花的時間）與音長區間——以前這兩條路都沒記，
-    // 儀表板的「處理速度」「歌曲長度」因此只看得到 WebGPU 的人。Python 自己不回報音長：WebGPU 先前
-    // 試過就沿用它量到的，否則讀一次音檔；讀檔是非同步的，不能擋住下一首分離，所以記錄晚一拍送出。
-    // 讀不到音長就照舊只記後端與成敗，不硬湊速度。
-    const pythonSucceeded = ok && finalBackend !== 'webgpu' && Number.isFinite(elapsedMs) && elapsedMs > 0;
-    if (!pythonSucceeded) {
-      usageTelemetry.recordAiSeparation(payload);
-      return;
-    }
-    const inputPath = job && job.params && job.params.inputPath;
-    const known = Number.isFinite(payload.audioSeconds) && payload.audioSeconds > 0
-      ? Promise.resolve(payload.audioSeconds)
-      : (inputPath ? readAudioSeconds(inputPath) : Promise.resolve(undefined));
-    known.then((audioSeconds) => {
-      if (Number.isFinite(audioSeconds) && audioSeconds > 0) {
-        payload.audioSeconds = audioSeconds;
-        payload.realtimeFactor = audioSeconds / (elapsedMs / 1000);
-      }
-      usageTelemetry.recordAiSeparation(payload);
-    }).catch((error) => {
-      log.warn(`分離遙測記錄失敗（不影響分離本身）：${error.message}`);
     });
   } catch (error) {
     log.warn(`分離遙測記錄失敗（不影響分離本身）：${error.message}`);
@@ -185,7 +157,6 @@ function startPython(job, { forceCpu }) {
     publicJobId: job.publicJobId,
     params: job.params,
     mode: job.mode,
-    startedAt: Date.now(), // 這一次嘗試的起點，成功時用來算處理速度
   });
 }
 
@@ -457,7 +428,6 @@ function wireDependencies({ io, playState, persistState, broadcastState, updateL
     recordJobTelemetry(activeJob, {
       ok: true, code: null,
       finalBackend: attempt.mode === 'cpu' ? 'cpu' : GPU_BACKEND,
-      elapsedMs: Date.now() - attempt.startedAt,
     });
     emitProgress(activeJob, 'done', 100);
     finishAndAdvance();

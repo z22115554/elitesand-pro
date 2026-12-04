@@ -576,11 +576,7 @@ function createUsageTelemetry(options = {}) {
     }
     if (fields.GPU_VENDORS.includes(data.gpuVendor)) record('ai.gpu.' + data.gpuVendor, 1, true);
     if (data.vramMb !== undefined) record('ai.vram.' + fields.vramBucket(data.vramMb), 1, true);
-    // 處理速度：依「最後完成的後端」分開記（N 卡／WebGPU／CPU 各一組），算不出倍速就不記。
-    if (data.realtimeFactor !== undefined && fields.SPEED_BACKENDS.includes(data.backend)) {
-      const speed = fields.speedBucket(data.realtimeFactor);
-      if (speed) record('ai.rtf.' + data.backend + '.' + speed, 1, true);
-    }
+    if (data.realtimeFactor !== undefined) record('ai.rtf.' + fields.realtimeFactorBucket(data.realtimeFactor), 1, true);
     if (data.audioSeconds !== undefined) record('ai.duration.' + fields.durationBucket(data.audioSeconds), 1, true);
     if (data.fellBackToCpu) record('ai.fallback_to_cpu', 1, true);
     // 「曾在同一後端重試後才完成」——EULA §7.9(f) 從 1.8.0 起揭露；只送布林、不送次數。
