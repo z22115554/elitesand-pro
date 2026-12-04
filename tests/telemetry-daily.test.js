@@ -81,7 +81,12 @@ function testRegistry() {
   assert.strictEqual(fields.vramBucket(3000), 'lt4g');
   assert.strictEqual(fields.vramBucket(8192), 'ge8g');
   assert.strictEqual(fields.vramBucket(undefined), 'unknown');
-  assert.strictEqual(fields.realtimeFactorBucket(0.2), '0.1-0.3x');
+  assert.strictEqual(fields.speedBucket(0.2), '0.1-0.3x');
+  assert.strictEqual(fields.speedBucket(1), '1-3x');
+  assert.strictEqual(fields.speedBucket(9.99), '3-10x');
+  assert.strictEqual(fields.speedBucket(25), 'ge10x');
+  // 算不出來就不記，不能硬塞進「最快」那一桶
+  for (const bad of [NaN, -1, 0, undefined, 'abc', Infinity]) assert.strictEqual(fields.speedBucket(bad), null);
   assert.strictEqual(fields.durationBucket(400), '6-10m');
 }
 
@@ -232,7 +237,8 @@ async function testAggregation() {
   assert.strictEqual(aiCounters['ai.backend.webgpu'], 1);
   assert.strictEqual(aiCounters['ai.gpu.amd'], 1);
   assert.strictEqual(aiCounters['ai.vram.ge8g'], 1);
-  assert.strictEqual(aiCounters['ai.rtf.0.1-0.3x'], 1);
+  assert.strictEqual(aiCounters['ai.rtf.webgpu.0.1-0.3x'], 1);
+  assert.strictEqual(aiCounters['ai.rtf.0.1-0.3x'], undefined, '舊的未分後端欄位新版不再記');
   assert.strictEqual(aiCounters['ai.duration.3-6m'], 1);
   assert.strictEqual(aiCounters['ai.fallback_to_cpu'], 1);
   assert.strictEqual(aiCounters['ai.fail.oom'], 1);
