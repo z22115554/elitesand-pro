@@ -1,7 +1,8 @@
 /**
  * 直播 Session / Setlist socket 事件
  *
- * 涵蓋：開台/收台/重設、setlist 資料查詢、主題/版型/外觀設定、示範資料轉播。
+ * 涵蓋：開台/收台/重設、主題/版型/外觀設定、示範資料轉播。
+ * 共用唯讀查詢 setlist:get 由 socket-handler.js 註冊，不在這裡重複掛載。
  */
 
 const { createLogger } = require('../../utils/logger');
@@ -24,7 +25,7 @@ const SAME_STREAM_TOLERANCE_MS = 60000;
 function registerSetlistHandlers(io, socket, ctx) {
   const {
     playState, session, effSetlistStore,
-    persistState, setlistPayload, emitSetlist, recordSessionSong, markTrackPlayed, broadcastState,
+    persistState, emitSetlist, recordSessionSong, markTrackPlayed, broadcastState,
   } = ctx;
 
   function normalizeSessionSource(source) {
@@ -166,12 +167,6 @@ function registerSetlistHandlers(io, socket, ctx) {
     emitSetlist();
     if (progressChanged) broadcastState();
     persistState();
-  });
-
-  socket.on('setlist:get', (_data, ack) => {
-    const data = setlistPayload();
-    if (typeof ack === 'function') ack(data);
-    else socket.emit('setlist:update', data);
   });
 
   socket.on('setlist:theme', ({ theme } = {}) => {
