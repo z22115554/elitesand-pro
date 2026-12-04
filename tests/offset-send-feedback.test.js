@@ -1,0 +1,89 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const source = fs.readFileSync(process.env.ELITESAND_OFFSET_BASE || path.join(root, 'public/js/app-playback.js'), 'utf8');
+const socketSource = fs.readFileSync(path.join(root, 'public/js/socket-client.js'), 'utf8');
+const appSource = fs.readFileSync(path.join(root, 'public/js/app.js'), 'utf8');
+function excerpt(code, from, to) {
+  const a = code.indexOf(from), b = code.indexOf(to, a + from.length);
+  assert.ok(a >= 0 && b > a);
+  return code.slice(a, b);
+}
+function fixture() {
+  const calls = [], errors = [], toasts = [], binds = {}, subscriptions = {};
+  const dom = Object.fromEntries(['offsetDisplay', 'offsetPlus01', 'offsetMinus01', 'offsetReset', 'offsetAlign'].map(id => [id, {
+    textContent: '', addEventListener(name, fn) { binds[id] = fn; },
+  }]));
+  const playlist = [
+    { id: 'first', offset: 1000, parsedLyrics: [{ time: 7000 }] },
+    { id: 'next', offset: -300 },
+  ];
+  let target = 0, paints = 0;
+  const state = { playlist, currentTrackIndex: 0 };
+  const env = {
+    state, dom, playlist, currentTrackIndex: 0, currentOffsetMs: 1000, isPlaying: true, lastPlayTimeMs: 5000,
+    isConnected: false, socket: { emit: (...args) => calls.push(JSON.parse(JSON.stringify(args))) },
+    console: { warn() {} }, emit: (...args) => errors.push(args), t: key => key,
+    renderHomeLyricNow() { paints++; },
+    AppShared: { state, prepTargetIndex: () => target, showToast: (...args) => toasts.push(args), renderPlaylist() {} },
+  };
+  const ctx = vm.createContext(env);
+  env.SocketClient = {
+    send: vm.runInContext(excerpt(socketSource, '  function send(event, data)', '  /**') + '\nsend;', ctx),
+    on: (name, callback) => { subscriptions[name] = callback; },
+  };
+  vm.runInContext(excerpt(source, '  function prepTargetIndex(', '  // Live Bar'), ctx);
+  env.AppShared.updateOffsetDisplay = env.updateOffsetDisplay;
+  Object.defineProperty(state, 'currentOffsetMs', { set: value => { env.currentOffsetMs = value; }, get: () => env.currentOffsetMs });
+  vm.runInContext(excerpt(appSource, "  SocketClient.on('offset:update'", '  // ═'), ctx);
+  env.updateOffsetDisplay();
+  return { env, playlist, dom, calls, errors, toasts, paints: () => paints, act: id => binds[id](),
+    target(index) { target = index; }, connect() { env.isConnected = true; },
+    authoritative: (...payload) => subscriptions['offset:update'](...payload) };
+}
+
+test('disconnected offset adjustment, reset and alignment leave the current track and next track unchanged', () => {
+  const f = fixture();
+  const before = f.paints();
+  f.act('offsetPlus01'); f.act('offsetReset'); f.act('offsetAlign');
+  f.target(1); f.act('offsetMinus01'); f.act('offsetReset');
+  assert.equal(f.env.currentOffsetMs, 1000);
+  assert.equal(f.playlist[1].offset, -300);
+  assert.equal(f.paints(), before);
+  assert.equal(f.dom.offsetDisplay.textContent, '+1.0s');
+  assert.equal(f.toasts.length, 0);
+  assert.equal(f.calls.length, 0);
+  assert.deepEqual(f.errors.map(([event, data]) => [event, data.event]), [
+    ['operation:error', 'offset:adjust'], ['operation:error', 'offset:reset'], ['operation:error', 'offset:adjust'],
+    ['operation:error', 'offset:adjust'], ['operation:error', 'offset:reset'],
+  ]);
+});
+
+test('connected micro-adjustment and reset still target the selected song; replies can restore the file offset', () => {
+  const f = fixture(); f.connect();
+  f.target(1);
+  f.act('offsetPlus01');
+  assert.equal(f.playlist[1].offset, -200);
+  f.act('offsetReset');
+  assert.equal(f.playlist[1].offset, 0);
+  f.authoritative({ trackId: 'next', offset: 650 });
+  assert.equal(f.playlist[1].offset, 650);
+  assert.equal(f.env.currentOffsetMs, 1000);
+  assert.deepEqual(f.calls, [['offset:adjust', { trackId: 'next', delta: 100 }], ['offset:reset', 'next']]);
+});
+
+test('first-line preview is clearly pending, and the server still corrects the final visible value', () => {
+  const f = fixture(); f.connect(); f.act('offsetAlign');
+  assert.equal(f.env.currentOffsetMs, 2000);
+  assert.deepEqual(f.toasts, [['playback.offsetAlignmentSent', 'info']]);
+  assert.deepEqual(f.calls, [['offset:adjust', { trackId: 'first', delta: 1000 }]]);
+  f.authoritative({ trackId: 'first', offset: 1500 });
+  assert.equal(f.env.currentOffsetMs, 1500);
+  assert.equal(f.dom.offsetDisplay.textContent, '+1.5s');
+  assert.equal(f.calls.length, 1);
+});

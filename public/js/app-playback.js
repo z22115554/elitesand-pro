@@ -1785,34 +1785,23 @@
     dom.offsetReset.addEventListener('click', () => {
       const targetIdx = prepTargetIndex();
       const trackId = state.playlist[targetIdx] ? state.playlist[targetIdx].id : null;
-      if (!trackId) return;
-      if (targetIdx !== state.currentTrackIndex) {
-        state.playlist[targetIdx].offset = 0;
-        updateOffsetDisplay();
-        SocketClient.send('offset:reset', trackId);
-        return;
-      }
-      currentOffsetMs = 0;
+      if (!trackId || !SocketClient.send('offset:reset', trackId)) return;
+      if (targetIdx !== state.currentTrackIndex) state.playlist[targetIdx].offset = 0;
+      else currentOffsetMs = 0;
       updateOffsetDisplay();
-      SocketClient.send('offset:reset', trackId);
     });
   }
 
   function adjustOffset(deltaMs) {
     const targetIdx = prepTargetIndex();
     const trackId = state.playlist[targetIdx] ? state.playlist[targetIdx].id : null;
-    if (!trackId) return;
+    // Only preview after SocketClient accepts the send. offset:update still supplies the authoritative value.
+    if (!trackId || !SocketClient.send('offset:adjust', { trackId, delta: deltaMs })) return;
     if (targetIdx !== state.currentTrackIndex) {
-      // 伺服器會夾住總偏移並廣播 offset:update（app.js 會用權威值覆蓋這裡的樂觀值）
       const tr = state.playlist[targetIdx];
       tr.offset = (tr.offset || 0) + deltaMs;
-      updateOffsetDisplay();
-      SocketClient.send('offset:adjust', { trackId, delta: deltaMs });
-      return;
-    }
-    currentOffsetMs += deltaMs;
+    } else currentOffsetMs += deltaMs;
     updateOffsetDisplay();
-    SocketClient.send('offset:adjust', { trackId, delta: deltaMs });
   }
 
   // 取「第一句歌詞」的原始時間戳（ms）：優先用已解析的 parsedLyrics，退而解析原始 LRC 第一個時間標籤
@@ -1841,10 +1830,10 @@
     if (tFirst == null) { AppShared.showToast('這首歌詞沒有時間軸，無法對齊', 'error'); return; }
     const desired = Math.round(tFirst - lastPlayTimeMs);
     const delta = desired - currentOffsetMs;
+    if (!SocketClient.send('offset:adjust', { trackId, delta })) return;
     currentOffsetMs = desired;
     updateOffsetDisplay();
-    SocketClient.send('offset:adjust', { trackId, delta });
-    AppShared.showToast(`已對齊第一句（偏移 ${desired >= 0 ? '+' : ''}${(desired / 1000).toFixed(1)}s）`);
+    AppShared.showToast(t('playback.offsetAlignmentSent'), 'info');
   }
   if (dom.offsetAlign) dom.offsetAlign.addEventListener('click', alignFirstLine);
 
