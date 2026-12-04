@@ -93,6 +93,8 @@
     "fonts.loading": ["正在更新字體清單…","Updating font list…","フォント一覧を更新中…","글꼴 목록 업데이트 중…","正在更新字体列表…"],
     "fonts.empty": ["找不到符合的字體","No matching fonts","該当するフォントがありません","일치하는 글꼴 없음","没有匹配的字体"],
     "fonts.count": ["{count} 個字體","{count} fonts","{count} フォント","글꼴 {count}개","{count} 个字体"],
+    "fonts.refreshFailedCached": ["無法更新字型清單，目前仍可使用上次的清單。","Could not refresh fonts. The previous list is still available.","フォント一覧を更新できませんでした。前回の一覧を引き続き使えます。","글꼴 목록을 갱신하지 못했습니다. 이전 목록은 계속 사용할 수 있습니다.","无法更新字体列表，目前仍可使用上次的列表。"],
+    "fonts.loadFailedNoList": ["無法取得字型清單，請按重新整理再試一次。","Could not load the font list. Press Refresh to try again.","フォント一覧を取得できませんでした。更新ボタンでもう一度お試しください。","글꼴 목록을 불러오지 못했습니다. 새로 고침을 눌러 다시 시도하세요.","无法获取字体列表，请按刷新再试一次。"],
     "fonts.failed": ["無法更新字體清單；可繼續使用已記住的清單或手動輸入名稱。","Could not update fonts. Use the saved list or type a font name.","フォント一覧を更新できません。保存済みの一覧か手入力を使用できます。","글꼴 목록을 업데이트할 수 없습니다. 저장된 목록을 사용하거나 이름을 입력하세요.","无法更新字体列表；可使用已保存的列表或手动输入名称。"],
     "fonts.hint": ["清單會記住，可搜尋名稱並預覽字型；安裝新字型後可按重新整理。OBS 與控制台須在同一台電腦；找不到時使用備援字型。","The list is saved. Search and preview fonts; refresh after installing new fonts. OBS and the panel must run on the same computer. Unavailable fonts use a fallback.","一覧は保存されます。検索・プレビューができ、新しいフォントの追加後は更新できます。OBS とパネルは同じ PC で使用してください。未対応の場合は代替フォントを使います。","목록이 저장됩니다. 글꼴을 검색하고 미리 볼 수 있으며 새 글꼴 설치 후 새로 고침하세요. OBS와 패널은 같은 PC에서 사용해야 합니다. 없는 글꼴은 대체됩니다.","列表会保存，可搜索名称并预览字体；安装新字体后可刷新。OBS 与控制台须在同一台电脑；不可用时使用备用字体。"],
     'spout.fps': ['FPS', 'FPS', 'FPS', 'FPS', 'FPS'],

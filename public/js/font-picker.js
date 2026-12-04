@@ -68,6 +68,8 @@
   function attach(select, placeholderKey, onRefresh, onOpen) {
     const ROW = 40, OVERSCAN = 3;
     let names = [], matches = [], active = 0, open = false, lastStart = -1;
+    let listNotice = null;
+    let loadVersion = 0;
     const wrapper = document.createElement('div');
     wrapper.className = 'font-picker flex-grow';
     const trigger = document.createElement('button');
@@ -126,20 +128,36 @@
       if (document.getElementById(activeId)) search.setAttribute('aria-activedescendant', activeId);
       else search.removeAttribute('aria-activedescendant');
     }
+    function renderListStatus(query = normalizeName(search.value.trim())) {
+      if (listNotice === 'loading') status.textContent = t('loading');
+      else if (listNotice === 'failed') status.textContent = t(names.length ? 'refreshFailedCached' : 'loadFailedNoList');
+      else status.textContent = matches.length ? t('count', { count: query ? matches.length : names.length }) : t('empty');
+    }
     function filter() {
       const query = normalizeName(search.value.trim());
       matches = query ? names.filter(name => matchesFontName(name, query)) : ['', ...names];
       active = Math.max(0, matches.indexOf(select.value));
       viewport.scrollTop = 0; lastStart = -1;
-      status.textContent = matches.length ? t('count', { count: query ? matches.length : names.length }) : t('empty');
+      renderListStatus(query);
       render(true);
     }
     function show() {
       if (open) { search.focus(); return; }
       open = true; popup.hidden = false; trigger.setAttribute('aria-expanded', 'true'); search.setAttribute('aria-expanded', 'true');
-      search.value = ''; filter(); search.focus();
-      if (!names.length) status.textContent = t('loading');
-      onOpen?.().then(() => { if (open) filter(); }).catch(() => { if (open) status.textContent = t('failed'); });
+      search.value = '';
+      if (onOpen && !names.length && !refreshButton.disabled) listNotice = 'loading';
+      filter(); search.focus();
+      if (!onOpen || refreshButton.disabled) return;
+      const version = ++loadVersion;
+      onOpen().then(() => {
+        if (version !== loadVersion) return;
+        if (listNotice === 'loading') listNotice = null;
+        if (open) filter();
+      }).catch(() => {
+        if (version !== loadVersion) return;
+        listNotice = 'failed';
+        if (open) renderListStatus();
+      });
     }
     function close() {
       open = false; popup.hidden = true; trigger.setAttribute('aria-expanded', 'false'); search.setAttribute('aria-expanded', 'false');
@@ -170,16 +188,28 @@
     });
     refreshButton.addEventListener('click', async () => {
       search.focus(); // Disabling the focused button must not dismiss the popup.
-      refreshButton.disabled = true; status.textContent = t('loading');
-      try { await onRefresh(); filter(); } catch (_) { status.textContent = t('failed'); }
-      finally { refreshButton.disabled = false; }
+      ++loadVersion; // An older open request cannot overwrite this refresh status.
+      refreshButton.disabled = true; listNotice = 'loading'; renderListStatus();
+      try {
+        await onRefresh();
+        listNotice = null;
+        if (open) filter();
+      } catch (_) {
+        listNotice = 'failed';
+        if (open) renderListStatus();
+      } finally { refreshButton.disabled = false; }
     });
     function translate() {
       search.placeholder = t('search'); search.setAttribute('aria-label', t('search'));
       popup.setAttribute('aria-label', t('browse')); refreshButton.textContent = t('refresh'); sync(); if (open) filter();
     }
     window.addEventListener('i18n:change', translate); translate();
-    return { show, sync, setFonts(next) { if (names === next) return; names = next; if (open) filter(); } };
+    return { show, sync, setFonts(next) {
+      if (names === next) return;
+      names = next;
+      if (!refreshButton.disabled) listNotice = null;
+      if (open) filter();
+    } };
   }
   window.ElitesandFontPicker = { get, refresh, attach, subscribe(listener) { listeners.add(listener); } };
 })();
