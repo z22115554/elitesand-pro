@@ -155,7 +155,7 @@ const COUNT_BUCKETS = Object.freeze(['0', '1-2', '3-10', '10+']);
 const AI_BACKENDS = Object.freeze(['cuda', 'webgpu', 'directml', 'cpu']);
 const GPU_VENDORS = Object.freeze(['nvidia', 'amd', 'intel', 'apple', 'unknown']);
 const VRAM_BUCKETS = Object.freeze(['lt4g', '4-6g', '6-8g', 'ge8g', 'unknown']);
-// 舊欄位 ai.rtf.<區間>：1.3.2 以前只有 WebGPU 那條路在記，而且一倍以上不再細分。
+// 舊欄位 ai.rtf.<區間>：1.3.2 和更早的版本只有 WebGPU 那條路在記，而且一倍以上不再細分。
 // 新版程式不再記這四個，但舊版還在送，白名單要留著（接收端也是）。
 const RTF_BUCKETS = Object.freeze(['lt0.1x', '0.1-0.3x', '0.3-1x', 'ge1x']);
 // 處理速度（倍速＝音訊長度 ÷ 這次分離花的時間；1 以上＝比歌曲本身快）。
