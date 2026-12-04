@@ -155,7 +155,13 @@ const COUNT_BUCKETS = Object.freeze(['0', '1-2', '3-10', '10+']);
 const AI_BACKENDS = Object.freeze(['cuda', 'webgpu', 'directml', 'cpu']);
 const GPU_VENDORS = Object.freeze(['nvidia', 'amd', 'intel', 'apple', 'unknown']);
 const VRAM_BUCKETS = Object.freeze(['lt4g', '4-6g', '6-8g', 'ge8g', 'unknown']);
+// 舊欄位 ai.rtf.<區間>：1.3.2 以前只有 WebGPU 那條路在記，而且一倍以上不再細分。
+// 新版程式不再記這四個，但舊版還在送，白名單要留著（接收端也是）。
 const RTF_BUCKETS = Object.freeze(['lt0.1x', '0.1-0.3x', '0.3-1x', 'ge1x']);
+// 處理速度（倍速＝音訊長度 ÷ 這次分離花的時間；1 以上＝比歌曲本身快）。
+// 依最後完成的運算後端分開記：ai.rtf.<後端>.<區間>。N 卡通常遠高於 1 倍，所以 1 倍以上再分三段。
+const SPEED_BACKENDS = Object.freeze(['cuda', 'webgpu', 'cpu']);
+const SPEED_BUCKETS = Object.freeze(['lt0.1x', '0.1-0.3x', '0.3-1x', '1-3x', '3-10x', 'ge10x']);
 const DURATION_BUCKETS = Object.freeze(['lt3m', '3-6m', '6-10m', 'ge10m']);
 
 /**
@@ -205,13 +211,16 @@ function vramBucket(megabytes) {
   return 'ge8g';
 }
 
-function realtimeFactorBucket(factor) {
+/** 處理速度分桶；算不出來（缺音訊長度、時間不合理）回 null，呼叫端就不記，不硬塞進某一桶 */
+function speedBucket(factor) {
   const f = Number(factor);
-  if (!Number.isFinite(f) || f < 0) return 'ge1x';
+  if (!Number.isFinite(f) || f <= 0) return null;
   if (f < 0.1) return 'lt0.1x';
   if (f < 0.3) return '0.1-0.3x';
   if (f < 1) return '0.3-1x';
-  return 'ge1x';
+  if (f < 3) return '1-3x';
+  if (f < 10) return '3-10x';
+  return 'ge10x';
 }
 
 function durationBucket(seconds) {
@@ -360,6 +369,9 @@ function buildAllowedKeys() {
   for (const vendor of GPU_VENDORS) keys.push(`ai.gpu.${vendor}`);
   for (const bucket of VRAM_BUCKETS) keys.push(`ai.vram.${bucket}`);
   for (const bucket of RTF_BUCKETS) keys.push(`ai.rtf.${bucket}`);
+  for (const backend of SPEED_BACKENDS) {
+    for (const bucket of SPEED_BUCKETS) keys.push(`ai.rtf.${backend}.${bucket}`);
+  }
   for (const bucket of DURATION_BUCKETS) keys.push(`ai.duration.${bucket}`);
   keys.push('ai.fallback_to_cpu');
   keys.push('ai.retried'); // EULA §7.9(f)（1.8.0 起）：曾在同一後端重試後才完成
@@ -460,6 +472,8 @@ module.exports = {
   GPU_VENDORS,
   VRAM_BUCKETS,
   RTF_BUCKETS,
+  SPEED_BACKENDS,
+  SPEED_BUCKETS,
   DURATION_BUCKETS,
   PRACTICE_SCORE_BUCKETS,
   PRACTICE_MODES,
@@ -472,7 +486,7 @@ module.exports = {
   mapError,
   countBucket,
   vramBucket,
-  realtimeFactorBucket,
+  speedBucket,
   durationBucket,
   practiceScoreBucket,
   disclosedSince,

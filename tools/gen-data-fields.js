@@ -64,6 +64,7 @@ const groups = [
     ...f.GPU_VENDORS.map((v) => `ai.gpu.${v}`),
     ...f.VRAM_BUCKETS.map((v) => `ai.vram.${v}`),
     ...f.RTF_BUCKETS.map((v) => `ai.rtf.${v}`),
+    ...f.SPEED_BACKENDS.flatMap((b) => f.SPEED_BUCKETS.map((v) => `ai.rtf.${b}.${v}`)),
     ...f.DURATION_BUCKETS.map((v) => `ai.duration.${v}`),
     'ai.fallback_to_cpu',
   ]],
