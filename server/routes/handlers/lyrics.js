@@ -892,6 +892,8 @@ function registerLyricsHandlers(io, socket, ctx) {
 
     if (needsRomanization(parsed)) {
       parsed = await addRomanization(parsed).catch(() => parsed);
+      // 等羅馬化時仍可能手動換來源；不可把新選擇蓋回批次搜尋結果。
+      if (manualLyricsCache.has(trackId)) return { status: 'manual' };
     }
     const lyricsSource = result.source || null;
     // 逐字 KRC 沒有 [offset:]：舊逐句歌詞留下的 lrcOffset 不再適用（同 lyrics:manual）。
