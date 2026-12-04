@@ -430,13 +430,15 @@
 
   async function searchYouTube() {
     const query = String(dom.youtubeSearchQuery?.value || '').replace(/\s+/g, ' ').trim();
+    // Even an invalid submission supersedes the previous search or page.
+    const generation = ++youtubeSearchGeneration;
+    cancelActiveYouTubeSearch();
+    loadingMoreYouTube = false;
     if (query.length < 2 || query.length > 100) {
+      lastYouTubeSearchQuery = '';
       youtubeSearchUi = { key: 'youtubeSearch.failed', vars: { message: t('validation.searchLength') }, results: [], hasMore: false };
       renderYouTubeSearch(); return;
     }
-    cancelActiveYouTubeSearch();
-    loadingMoreYouTube = false;
-    const generation = ++youtubeSearchGeneration;
     const requestId = `yt-search-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const controller = new AbortController();
     activeSearchAbortController = controller;

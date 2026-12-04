@@ -1,0 +1,88 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+const src = readFileSync(join(__dirname, '..', 'public', 'js', 'app-youtube-import.js'), 'utf8');
+function cut(from, to) {
+  const start = src.indexOf(from), end = src.indexOf(to, start+from.length);
+  assert.ok(start >= 0 && end > start, from); return src.slice(start, end);
+}
+function fixture() {
+  const query = { value: '', focus() {} };
+  const calls = [], cancels = [], rendered = [];
+  const ctx = {
+    dom: { youtubeSearchQuery: query, youtubeSearchSubmit: {} }, AbortController,
+    youtubeSourcePicker: { reset() {} }, formatNumber: String, t: key => key,
+    rendered, renderYouTubeSearch: () => {},
+    requestYouTubeSearch(body, push, controller) {
+      let resolve, reject;
+      const done = new Promise((ok, no) => { resolve = ok; reject = no; });
+      calls.push({ body, push, signal: controller.signal, resolve, reject }); return done;
+    },
+    PinAuth: { fetchWithPin(path, options) { cancels.push([path, JSON.parse(options.body).requestId]); return Promise.resolve({ ok: true }); } },
+  };
+  const f = runInNewContext([
+    cut('  let youtubeSearchGeneration', '  // Explicit source selection'),
+    cut('  function cancelActiveYouTubeSearch', '  function youtubeSearchErrorMessage'),
+    cut('  function applyYouTubeSearchUpdate', "  dom.youtubeModeLink?.addEventListener"),
+    '({ searchYouTube, loadMoreYouTubeSearch, clearYouTubeSearchResults, state: () => ({ ...youtubeSearchUi, activeSearchRequestId, loadingMoreYouTube, lastYouTubeSearchQuery }) })',
+  ].join('\n'), ctx);
+  return { ...f, calls, cancels, start: value => { query.value = value; return f.searchYouTube(); } };
+}
+const page = (id, more = false) => ({ type: 'done', results: [{ videoId: id }], hasMore: more });
+
+test('too-short and too-long submissions invalidate old search, including a late error or result', async () => {
+  for (const input of ['x', 'x'.repeat(101)]) {
+    const f = fixture();
+    const previous = f.start('old query');
+    const active = f.calls[0];
+    await f.start(input);
+    assert.equal(active.signal.aborted, true);
+    assert.deepEqual(f.cancels, [['/api/youtube/cancel', active.body.requestId]]);
+    active.push(page('old'));
+    active.reject(new Error('late read'));
+    await previous;
+    const s = f.state();
+    assert.equal(s.key, 'youtubeSearch.failed');
+    assert.equal(s.vars.message, 'validation.searchLength');
+    assert.equal(s.results.length, 0);
+    assert.equal(s.activeSearchRequestId, '');
+    assert.equal(s.lastYouTubeSearchQuery, '');
+    assert.equal(f.calls.length, 1);
+  }
+});
+
+test('invalid submission cancels only old pagination, with no interference in a next search', async () => {
+  const f = fixture();
+  const first = f.start('initial query');
+  f.calls[0].push(page('first', true)); f.calls[0].resolve(); await first;
+  const more = f.loadMoreYouTubeSearch();
+  const pageCall = f.calls[1];
+  assert.equal(pageCall.body.more, true);
+  await f.start(' ');
+  assert.equal(pageCall.signal.aborted, true);
+  assert.deepEqual(f.cancels, [['/api/youtube/cancel', pageCall.body.requestId]]);
+  assert.equal(f.state().loadingMoreYouTube, false);
+  const later = f.start('new query');
+  const current = f.calls[2];
+  pageCall.push(page('old-page', true)); pageCall.resolve(); await more;
+  assert.equal(f.state().activeSearchRequestId, current.body.requestId);
+  assert.equal(f.state().key, 'youtubeSearch.searching');
+  current.push(page('new')); current.resolve(); await later;
+  assert.deepEqual(Array.from(f.state().results, row => row.videoId), ['new']);
+});
+
+test('invalid input with no active search sends nothing, and Clear still cancels the active one', async () => {
+  const f = fixture();
+  await f.start('');
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.cancels.length, 0);
+  const read = f.start('a valid query'); const call = f.calls[0];
+  f.clearYouTubeSearchResults();
+  assert.equal(call.signal.aborted, true);
+  call.push(page('expired')); call.resolve(); await read;
+  assert.deepEqual(f.cancels, [['/api/youtube/cancel', call.body.requestId]]);
+  assert.equal(f.state().key, '');
+  assert.equal(f.state().results.length, 0);
+});
