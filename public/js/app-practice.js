@@ -326,6 +326,13 @@
 
   // ── 製作伴奏（人聲分離）：練唱要用原唱人聲，沒有的話就在這頁做，做完自動接著建立練唱音軌 ──
   const SEPARATION_END = ['done', 'error', 'cancelled'];
+  let separationAttempt = null;
+
+  function practiceSeparationIssue(status, code) {
+    console.warn(`[Practice] ${code}`);
+    guideState = { status, progress: 0, code };
+    renderGuideState();
+  }
   function separationRunning(id) {
     const st = window.AiSeparation && window.AiSeparation.get(id);
     return st && !SEPARATION_END.includes(st.stage) ? st : null;
@@ -339,12 +346,12 @@
 
   function onSeparation(st) {
     if (!st || String(st.trackId) !== trackId) return;
-    const waiting = ['vocals', 'separating', 'loading', 'sepFailed'].includes(guideState.status);
+    const waiting = ['vocals', 'separating', 'loading', 'sepFailed', 'sepUnconfirmed'].includes(guideState.status);
     if (!waiting) return;
+    if (separationAttempt?.id === trackId && separationAttempt.token === guideToken) separationAttempt.observed = true;
     if (st.stage === 'done') { buildGuide(); return; }
     if (st.stage === 'error') {
-      guideState = { status: 'sepFailed', progress: 0, code: st.error || '', message: st.errorMessage || st.error || '' };
-      renderGuideState();
+      practiceSeparationIssue('sepFailed', 'PRACTICE_SEPARATION_FAILED');
       return;
     }
     if (st.stage === 'cancelled') { guideState = { status: 'vocals', progress: 0, code: '' }; renderGuideState(); return; }
@@ -352,23 +359,50 @@
   }
 
   async function separateAndBuild() {
-    const id = trackId;
-    if (!id || !window.AiSeparation) return;
-    // 沒裝分離元件會跳出原本的安裝視窗；取消就停在原地
-    if (!await window.AiSeparation.ensureReady() || id !== trackId) return;
-    guideState = { status: 'separating', progress: 0, code: '', label: t('practice.separationStarting') };
-    renderGuideState();
+    const id = trackId, token = guideToken;
+    if (!id || !window.AiSeparation || (separationAttempt?.id === id && separationAttempt.token === token)) return;
+    const attempt = { id, token, observed: false };
+    separationAttempt = attempt;
+    const isCurrent = () => separationAttempt === attempt && id === trackId && token === guideToken && !attempt.observed;
     try {
-      const response = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(id)}/separate`, { method: 'POST' });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.ok) {
-        if (data.error === 'ALREADY_PROCESSING') return;   // 已經在做：等進度事件就好
-        throw new Error(data.error === 'AI_RUNTIME_NOT_READY' ? t('practice.separationRuntimeMissing') : (data.error || `HTTP ${response.status}`));
+      // 安裝視窗取消就停在原地，不送分離請求。
+      let ready;
+      try { ready = await window.AiSeparation.ensureReady(); }
+      catch (_) {
+        if (isCurrent()) practiceSeparationIssue('sepFailed', 'PRACTICE_SEPARATION_PRECHECK_FAILED');
+        return;
       }
-    } catch (error) {
-      if (id !== trackId) return;
-      guideState = { status: 'sepFailed', progress: 0, code: '', message: error.message };
+      if (!ready || !isCurrent()) return;
+
+      const running = separationRunning(id);
+      if (running) { showSeparation(running); return; }
+      guideState = { status: 'separating', progress: 0, code: '', label: t('practice.separationStarting') };
       renderGuideState();
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      let response, data;
+      try {
+        response = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(id)}/separate`, { method: 'POST', signal: controller.signal });
+        data = await response.json();
+      } catch (_) { /* Reply unknown; the job may already be running. */ }
+      finally { clearTimeout(timeout); }
+
+      if (!isCurrent()) return;
+      const nowRunning = separationRunning(id);
+      if (nowRunning) { showSeparation(nowRunning); return; }
+      if (response?.ok && data?.ok === true &&
+        ((data.queued === true && data.jobId === null) || (typeof data.jobId === 'string' && data.jobId))) return;
+      if (response?.status === 409 && data?.error === 'ALREADY_PROCESSING') return;
+      if (response?.status === 409 && data?.error === 'AI_RUNTIME_NOT_READY') {
+        practiceSeparationIssue('sepFailed', 'PRACTICE_SEPARATION_RUNTIME_MISSING');
+      } else if (response?.status === 404 && data?.ok === false && data.error === '找不到這首歌的音檔') {
+        practiceSeparationIssue('sepNoAudio', 'PRACTICE_SEPARATION_NO_AUDIO');
+      } else {
+        practiceSeparationIssue('sepUnconfirmed', 'PRACTICE_SEPARATION_UNCONFIRMED');
+      }
+    } finally {
+      if (separationAttempt === attempt) separationAttempt = null;
     }
   }
 
@@ -448,7 +482,10 @@
       case 'busy': return t('practice.guideBusy', { progress: s.progress });
       case 'syncing': return t('practice.syncing');
       case 'separating': return t('practice.separating', { state: s.label || '' });
-      case 'sepFailed': return t('practice.separationFailed', { message: s.message || '' });
+      case 'sepFailed': return t(s.code === 'PRACTICE_SEPARATION_RUNTIME_MISSING' || s.code === 'PRACTICE_SEPARATION_PRECHECK_FAILED'
+        ? 'practice.separationCheckSetup' : 'practice.separationFailedSafe');
+      case 'sepNoAudio': return t('practice.separationNoAudio');
+      case 'sepUnconfirmed': return t('practice.separationUnconfirmed');
       case 'missing': return t('practice.guideMissing');
       case 'stale': return t('practice.guideStale');
       case 'vocals': return t('practice.vocalsRequired');
@@ -536,6 +573,7 @@
       renderGuideState();
       return loadGuide(trackId, ++guideToken);
     }
+    if (['separating', 'sepUnconfirmed', 'sepNoAudio'].includes(guideState.status)) return;
     if (guideState.status === 'vocals' || guideState.status === 'sepFailed') separateAndBuild();
     else buildGuide();
   }

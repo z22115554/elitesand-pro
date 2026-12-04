@@ -1317,10 +1317,6 @@
     Object.defineProperty(p, '__jzDepthKey', { value: key, enumerable: false, configurable: true, writable: true });
     return map;
   }
-  function isDepthCut(p, c) {
-    const m = p && p.__jzDepth ? p.__jzDepth : (p ? depthMap(p) : null);
-    return !!(m && c && m.has(c));
-  }
 
   // 主繪製的字在哪裡：跑一次「只排版、不畫字」的 frame（layer:'glyphs'＋hideText＋glyphLog，同モーフ的做法），
   // 畫在 2×2 的小畫布上（變換矩陣跟畫布大小無關），所以跟前景頁同一個 t 的字位置一致。只有 depth cut 才跑。
@@ -1632,126 +1628,7 @@
     return v === 'full' || v === 'bottom' ? v : 'sides';
   }
 
-  // ─── 偏左／偏右：畫布維持全畫面，只把「這個 cut 的內容」整組往側邊推 ───
-  // 不縮小畫布：縮成窄欄時裝飾（光線、紙片、長線條）碰到畫布邊緣會被切出一條明顯的邊界
-  // （實機回報）。改用引擎的鏡頭位移（cam.x）把版面連同它附帶的框線／貼紙一起平移，
-  // 位移量逐 cut 決定：先在小畫布上畫一次量出內容實際的左右範圍，只推到不會超出畫面為止——
-  // 窄的版面推滿，橫跨整個畫面的版面（跑馬燈之類）少推或不推。
-  // 目標：內容中心對到畫面寬的 72%（偏右）／28%（偏左）。不是固定推 N%——版面本身可能就把字
-  // 放在另一側（例如靠左的印章版面），固定位移推完還在錯的那一邊。
-  const TARGET_CENTER = { 1: 0.72, '-1': 0.28 };
-  const EDGE_MARGIN = 0.03;      // 推完之後離畫面邊緣至少留 3%
-  let measuring = false;
-  let measureCtx = null;
-  let measureRenderer = null;
-
-  function sideSign() {
-    const m = placement();
-    return m === 'right' ? 1 : m === 'left' ? -1 : 0;
-  }
-
-  // 內容在設計座標裡的左右範圍與中心（取「進場完成後」與「cut 中段」兩個時間點）。
-  // 用每一欄的不透明像素量的分布來算（累積 3%～97% 當範圍、50% 當中心），不是最左／最右的
-  // 那個像素：吊牌版面的吊線、角落的小編號只佔很少像素，卻會把範圍撐成全寬、讓整句推不動。
-  function measureCutExtent(p, cut) {
-    if (!measureCtx) {
-      const c = document.createElement('canvas');
-      c.width = 192; c.height = 108;
-      measureCtx = c.getContext('2d', { willReadFrequently: true });
-      measureRenderer = new J.Renderer();
-    }
-    const scale = 192 / p.W;
-    // 進場完成後、還沒開始退場的那一刻量一次就夠（版面在停留期間不會大幅改變寬度）
-    const times = [cut.start + Math.min((cut.inDur || 0.3) + 0.2, cut.dur * 0.55)];
-    const mass = new Float64Array(192);
-    const savedFx = p.fx;
-    // 只量「版面＋歌詞」：裝飾常常橫跨大半個畫面，算進去幾乎每句都推不動。裝飾跟著鏡頭一起
-    // 平移，出了畫面邊緣就自然出畫——畫布是全畫面，不會有被切掉的硬邊界。
-    const savedDecor = cut.decor;
-    measuring = true;
-    try {
-      cut.decor = [];
-      if (cut.fx) p.fx = cut.fx;
-      for (const t of times) {
-        measureRenderer.frame(measureCtx, p, t, { scale, transparent: true, noHud: true, noTrans: true, noPost: true, noGhost: true, fast: true });
-        const d = measureCtx.getImageData(0, 0, 192, 108).data;
-        for (let x = 0; x < 192; x++) {
-          for (let y = 0; y < 108; y++) if (d[(y * 192 + x) * 4 + 3] > 30) mass[x] += 1;
-        }
-      }
-    } catch (e) {
-      return null;
-    } finally {
-      measuring = false;
-      p.fx = savedFx;
-      cut.decor = savedDecor;
-    }
-    let total = 0;
-    for (let x = 0; x < 192; x++) total += mass[x];
-    if (!total) return null;
-    const at = (q) => { let acc = 0; for (let x = 0; x < 192; x++) { acc += mass[x]; if (acc >= total * q) return x; } return 191; };
-    return { x0: at(0.03) / scale, x1: (at(0.97) + 1) / scale, center: (at(0.5) + 0.5) / scale };
-  }
-
-  // 後景頁只畫後景裝飾與後景字：兩者都沒有的 cut 在後景頁什麼都不畫，不必量歌詞範圍。
-  // 有後景字的 cut 一定要量（字要跟前景頁的位置對齊，兩頁量法相同、字型載完會重量，見 ensurePlan）
-  function hasBackDecor(cut) {
-    return !!(cut && (cut.decor || []).some((d) => J.DECOR[d.id] && J.DECOR[d.id].layer === 'back'));
-  }
-  function backNeedsOffset(p, cut) {
-    return hasBackDecor(cut) || isDepthCut(p, cut);
-  }
-
-  function cutOffset(p, cut) {
-    const sign = sideSign();
-    if (!cut || !sign || measuring) return 0;
-    if (cut.__jzDx !== undefined) return cut.__jzDx;
-    if (layerRole() === 'back' && !backNeedsOffset(p, cut)) return 0;
-    const ext = measureCutExtent(p, cut);
-    let dx = 0;
-    if (ext) {
-      const center = ext.center;
-      const target = p.W * TARGET_CENTER[sign];
-      // 已經在目標那一側（比目標更靠邊）就不動，不往中間拉回
-      const alreadyThere = sign > 0 ? center >= target : center <= target;
-      if (!alreadyThere) {
-        const lo = p.W * EDGE_MARGIN - ext.x0;          // 左邊不可超出
-        const hi = p.W * (1 - EDGE_MARGIN) - ext.x1;    // 右邊不可超出
-        dx = Math.max(lo, Math.min(hi, target - center));
-        // 內容比可用寬度還寬時 lo > hi：往目標方向能推多少算多少，但不反向推
-        if (sign > 0) dx = Math.max(0, dx); else dx = Math.min(0, dx);
-      }
-    }
-    cut.__jzDx = dx;
-    return dx;
-  }
-
-  // 量測排在瀏覽器的閒置時間做，不佔播放中的幀（實測在播放幀裡量，每換一個 cut 就頓一下）：
-  // plan 建好就從目前播放位置開始，有空檔才量一個；播放追到還沒量的 cut 時才在當下補量。
-  let measureJob = 0;
-  function scheduleMeasure(p) {
-    const job = ++measureJob;
-    if (!sideSign() || !p) return;
-    const startIdx = Math.max(0, p.cuts.findIndex((c) => c.end > lastDrawnT));
-    const order = p.cuts.slice(startIdx).concat(p.cuts.slice(0, startIdx));
-    let i = 0;
-    const idle = (fn) => (typeof window.requestIdleCallback === 'function'
-      ? window.requestIdleCallback(fn, { timeout: 1000 })
-      : setTimeout(() => fn({ timeRemaining: () => 8, didTimeout: false }), 50));
-    const step = (deadline) => {
-      if (job !== measureJob || plan !== p) return;
-      let did = 0;
-      const back = layerRole() === 'back';
-      while (i < order.length && (did === 0 ? (deadline.didTimeout || deadline.timeRemaining() > 4) : deadline.timeRemaining() > 6)) {
-        const c = order[i++];
-        if (c.__jzDx === undefined && (!back || backNeedsOffset(p, c))) { cutOffset(p, c); did++; }
-      }
-      if (i < order.length) idle(step);
-    };
-    idle(step);
-  }
-
-  // 把位移接到引擎每個鏡頭的 get()（只包一次；只對帶 __jzOffset 的 plan 生效，引擎本身不改）
+  // 踩拍縮放掛到引擎的鏡頭 get()，不改引擎本體。
   (function wrapCameras() {
     for (const k of Object.keys(J.CAMERA)) {
       const def = J.CAMERA[k];
@@ -1759,14 +1636,13 @@
       const orig = def.get;
       def.get = function (env, P) {
         const c = (orig ? orig.call(this, env, P) : null) || {};
-        const dx = env && env.plan && typeof env.plan.__jzOffset === 'function' ? env.plan.__jzOffset(env.cut) : 0;
         // 華麗以上、有節拍資料時：每拍一次的縮放脈衝（小節第一拍加重）。內斂的 cut 沒有 __jzPulse，不受影響。
         const amp = env && env.cut && env.cut.__jzPulse && env.beat ? env.cut.__jzPulse : 0;
         if (amp) {
           const k = Math.exp(-env.beat.since * 9) * (env.beat.index % 4 === 0 ? 1.5 : 1);
-          return Object.assign({}, c, { x: (c.x || 0) + dx, s: (c.s ?? 1) * (1 + amp * k) });
+          return Object.assign({}, c, { x: c.x || 0, s: (c.s ?? 1) * (1 + amp * k) });
         }
-        return dx ? Object.assign({}, c, { x: (c.x || 0) + dx }) : c;
+        return c;
       };
       def.__jzWrapped = true;
     }
@@ -2338,7 +2214,6 @@
     events.sort((a, b) => a.t - b.t);
     const merged = Object.assign({}, base, { cuts, events, hud: false, beats: [], energy: null });
     if (dense) merged.__jzHorrorStyle = denseStyleKey;
-    merged.__jzOffset = (cut) => cutOffset(merged, cut);
     if (F) Object.defineProperty(merged, '__jzFlair', { value: flair, enumerable: false, writable: true });
     if (F && flashy) {
       Object.defineProperty(merged, '__jzFlashy', { value: true, enumerable: false, writable: true });
@@ -2687,7 +2562,6 @@
       console.warn('[文字PV] 規劃失敗:', e);
       plan = null;
     }
-    scheduleMeasure(plan);
     // 書體走 Google Fonts，只載入這首歌用到的字、這份 plan 實際用到的字型（不是整個字型目錄）；
     // 載完重畫一次（載入前會先用系統字頂著）
     if (plan) {
@@ -2698,8 +2572,6 @@
         J.ensureFonts(text, keys).then(() => {
           if (planKey !== forKey) return;
           fontsReadyFor = forKey; lastStepKey = '';
-          // 系統字頂著時量的偏左／偏右位移作廢、照真正的字型重量：前景頁與後景頁字型載完的時間不同，不重量的話兩頁會各自留著不同的位移
-          if (plan && sideSign()) { for (const c of plan.cuts) { delete c.__jzDx; if (c.companion && typeof c.companion === 'object') delete c.companion.__jzDx; } scheduleMeasure(plan); }
         }).catch(() => {});
       }
     }
@@ -2728,7 +2600,7 @@
     const vw = rootEl.clientWidth || window.innerWidth || 1920;
     const vh = rootEl.clientHeight || window.innerHeight || 1080;
     const mode = placement();
-    // 畫布一律全畫面 16:9（偏左／偏右靠 cutOffset 移動內容，不縮畫布）
+    // 畫布以全畫面 16:9 為基準，再套用前景矩形。
     const padX = Math.max(0, parseFloat(cssVar('--lyric-padding-x', '0')) || 0);
     const padY = Math.max(0, parseFloat(cssVar('--lyric-padding-y', '0')) || 0);
     const maxWidth = Math.max(1, Math.min(100, parseFloat(cssVar('--lyric-max-width', '100')) || 100));
@@ -3024,9 +2896,8 @@
 
     debugLayouts() {
       if (!plan) return null;
-      const offs = plan.cuts.filter((c) => c.__jzDx !== undefined).map((c) => Math.round((c.__jzDx / plan.W) * 100));
       return { placement: placement(), motion: motionMode(), W: plan.W, H: plan.H, lang: plan.lang, unify: !!plan.unify, typeset: !!plan.typeset,
-        centerFree: !!plan.centerFree, parts: partsMode(), layouts: [...new Set(plan.cuts.map((c) => c.layout))], offsetPercents: offs,
+        centerFree: !!plan.centerFree, parts: partsMode(), layouts: [...new Set(plan.cuts.map((c) => c.layout))], offsetPercents: [],
         missingParts: [...missingParts], flair: flairLevel(), flashes: plan.__jzFlashes ? plan.__jzFlashes.length : 0, beats: plan.beats ? plan.beats.length : 0, bpm: plan.__jzAudio ? plan.__jzAudio.bpm : 0 };
     },
 
@@ -3037,7 +2908,7 @@
       return {
         cuts: plan.cuts.length, text: c.text, layout: c.layout, enter: c.enter, exit: c.exit, treat: c.treat,
         start: +c.start.toFixed(2), end: +c.end.toFixed(2), motion: c.fx && c.fx.motion, koma: c.fx && c.fx.koma,
-        offsetPx: c.__jzDx === undefined ? null : Math.round(c.__jzDx),
+        offsetPx: null,
         trans: c.trans || null, morphOn: !!(c.morph && tSec - c.start < c.morph.dur),
         ev: plan.events.filter((e) => tSec >= e.t && tSec < e.t + Math.max(e.dur, 0.05) && !['chroma', 'shake'].includes(e.type)).map((e) => e.type).join(','),
       };

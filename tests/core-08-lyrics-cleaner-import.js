@@ -1042,7 +1042,7 @@ test('日文歌的歌名不簡轉繁：歌單資料帶 ja，面板預覽看整�
   const shared = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app-shared.js'), 'utf8');
   ok(/if \(songLines && isJapaneseSong\(songLines\)\) return str;/.test(shared), '面板轉換要看整首');
   const playback = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app-playback.js'), 'utf8');
-  ok(/convert\(String\(line\.text \|\| ''\), null, songLines\)/.test(playback), '面板目前歌詞要帶整首');
+  ok(/const sourceText = String\(line\.text \|\| ''\);[\s\S]{0,80}lyricS2T\.convert\(sourceText, null, songLines\)/.test(playback), '面板目前歌詞要帶整首');
 });
 
 test('library-store：isJapaneseEntry 記住結果，歌詞一改就重算', () => {

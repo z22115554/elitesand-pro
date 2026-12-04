@@ -1860,7 +1860,11 @@
       dom.lyricNowLine.classList.remove('has-word-marks');
       if (dom.lyricNextLine) dom.lyricNextLine.textContent = '';
       nowLineKey = '';
+      nowLineRenderedText = '';
+      nowLineSourceText = '';
+      nowLineWordTexts = [];
       nowLineWordEls = [];
+      nowLineSeek = null;
       return;
     }
     const adjusted = lastPlayTimeMs + currentOffsetMs;
@@ -1879,7 +1883,11 @@
   //   真逐字 → 每個字都有點；以詞為單位 → 只有每個詞的第一個字有點；沒有逐字 → 純文字沒有點。
   // word.start 是相對行首的毫秒（見 karaoke.js updateWords）。整行重建只在換行時做，不是每 tick。
   let nowLineKey = '';
+  let nowLineRenderedText = '';
+  let nowLineSourceText = '';
+  let nowLineWordTexts = [];
   let nowLineWordEls = []; // wi -> 該詞第一個字底下的點元素
+  let nowLineSeek = null; // 實際畫出的行/詞；150ms 節流期間播放指標可能已跨到下一行
 
   // 把 words 依序對到 line.text 的字元位置，回傳長度 = text.length 的陣列，
   // anchors[i] = 對應的 word index（該字是某個 word 的起點），沒有則 -1。
@@ -1905,7 +1913,8 @@
     if (!host) return;
     // 簡轉繁只轉顯示；opencc cn→tw 逐字 1:1、不改長度，所以逐字對時點的位置不受影響。
     const songLines = tr && tr.parsedLyrics;
-    const text = AppShared.lyricS2T.convert(String(line.text || ''), null, songLines);
+    const sourceText = String(line.text || '');
+    const text = AppShared.lyricS2T.convert(sourceText, null, songLines);
     const s2tTag = AppShared.lyricS2T.ready() && AppShared.lyricS2T.enabled() ? 't' : 's';
     const rawWords = (tr && tr.lyricsType === 'krc' && Array.isArray(line.words))
       ? line.words.filter((w) => w && typeof w.start === 'number' && String(w.text || '').trim())
@@ -1915,12 +1924,23 @@
       host.classList.remove('has-word-marks');
       host.textContent = prefix + text;
       nowLineKey = '';
+      nowLineRenderedText = '';
+      nowLineSourceText = '';
+      nowLineWordTexts = [];
       nowLineWordEls = [];
+      nowLineSeek = null;
       return;
     }
     const key = `${currentTrackId() || ''}|${lineIndex}|${text.length}|${words.length}|${prefix}|${s2tTag}`;
-    if (key !== nowLineKey) {
+    // Equal lengths do not guarantee the same characters or word boundaries.
+    // Compare what forms the marks; timing-only changes must keep their nodes.
+    if (key !== nowLineKey || nowLineSeek?.entryId !== tr?.entryId
+        || text !== nowLineRenderedText || sourceText !== nowLineSourceText
+        || rawWords.some((word, i) => String(word.text || '') !== nowLineWordTexts[i])) {
       nowLineKey = key;
+      nowLineRenderedText = text;
+      nowLineSourceText = sourceText;
+      nowLineWordTexts = rawWords.map(word => String(word.text || ''));
       nowLineWordEls = new Array(words.length).fill(null);
       const anchors = buildCharAnchors(text, words);
       const frag = document.createDocumentFragment();
@@ -1955,6 +1975,7 @@
       host.classList.add('has-word-marks');
     }
     const base = line.time;
+    nowLineSeek = { track: tr?.entryId == null ? tr : null, entryId: tr?.entryId, time: base, words: rawWords };
     let activeIdx = -1;
     for (let i = 0; i < words.length; i++) { if (adjusted >= base + words[i].start) activeIdx = i; else break; }
     for (let wi = 0; wi < nowLineWordEls.length; wi++) {
@@ -1970,20 +1991,15 @@
   if (dom.lyricNowLine) {
     dom.lyricNowLine.addEventListener('click', (event) => {
       const dot = event.target.closest?.('.lb-ch-d.is-anchor');
-      if (!dot) return;
+      const painted = nowLineSeek;
+      if (!dot || !painted) return;
       const wi = Number(dot.dataset.wi);
+      if (nowLineWordEls[wi] !== dot) return;
       const tr = state.playlist[state.currentTrackIndex];
-      const lines = tr && Array.isArray(tr.parsedLyrics)
-        ? tr.parsedLyrics.filter((l) => l && typeof l.time === 'number' && l.text)
-        : [];
-      if (!lines.length) return;
-      const adjusted = lastPlayTimeMs + currentOffsetMs;
-      let idx = -1;
-      for (let i = 0; i < lines.length; i++) { if (lines[i].time <= adjusted) idx = i; else break; }
-      const line = lines[idx >= 0 ? idx : 0];
-      const w = line && Array.isArray(line.words) ? line.words[wi] : null;
-      if (!w || typeof w.start !== 'number') return;
-      seekLoadedTrack(Math.max(0, (line.time + w.start - currentOffsetMs) / 1000));
+      if (!tr || (painted.entryId != null ? tr.entryId !== painted.entryId : tr !== painted.track)) return;
+      const w = painted.words[wi];
+      if (!w) return;
+      seekLoadedTrack(Math.max(0, (painted.time + w.start - currentOffsetMs) / 1000));
       renderHomeLyricNow(true);
     });
   }
