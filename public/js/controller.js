@@ -1083,10 +1083,15 @@
       renderCollections();
       if (!res?.ok) { showToast(res?.error || t('library.playlists.serverNoAck'), 'error'); return; }
       const pending = (res.needsDownload || []).length;
-      if (!res.added && !pending) { showToast(t('controller.collectionNothing'), 'info'); return; }
-      showToast(pending
-        ? t('controller.collectionLoadedPartial', { added: res.added, pending })
-        : t('controller.collectionLoaded', { added: res.added }), pending ? 'warning' : 'success');
+      if (!res.added && !pending && !res.overflow) {
+        showToast(t('controller.collectionNothing'), 'info');
+        return;
+      }
+      if (res.added || pending) {
+        showToast(pending
+          ? t('controller.collectionLoadedPartial', { added: res.added, pending })
+          : t('controller.collectionLoaded', { added: res.added }), pending ? 'warning' : 'success');
+      }
       if (res.overflow) showToast(t('controller.collectionOverflow', { overflow: res.overflow }), 'warning');
     });
   }
