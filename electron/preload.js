@@ -74,6 +74,14 @@ contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
     if (kind === 'lyrics' || kind === 'setlist') ipcRenderer.send('elitesand:obs-launcher-drag', kind);
     else if (kind === 'lyrics-back' && ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].includes(locale)) ipcRenderer.send('elitesand:obs-launcher-drag', kind, locale);
   },
+  onObsLauncherDragFailed(callback) {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, code) => {
+      if (code === 'OBS_LAUNCHER_FILE_UNAVAILABLE' || code === 'OBS_LAUNCHER_DRAG_FAILED') callback(code);
+    };
+    ipcRenderer.on('elitesand:obs-launcher-drag-failed', listener);
+    return () => ipcRenderer.removeListener('elitesand:obs-launcher-drag-failed', listener);
+  },
   // 快捷鍵：讀／存整份設定（全域那份由主程序註冊），以及收到全域快捷鍵時要執行的動作 id。
   hotkeys: Object.freeze({
     get() { return ipcRenderer.invoke('elitesand:hotkeys-get'); },

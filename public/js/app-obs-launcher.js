@@ -30,6 +30,15 @@
     if (typeof ErrorHandler !== 'undefined' && ErrorHandler.showToast) ErrorHandler.showToast(message, type || 'info');
   }
 
+  if (canDragFile && typeof shell.onObsLauncherDragFailed === 'function') {
+    const stop = shell.onObsLauncherDragFailed((code) => {
+      const key = code === 'OBS_LAUNCHER_FILE_UNAVAILABLE' ? 'system.obsLauncherFileUnavailable'
+        : code === 'OBS_LAUNCHER_DRAG_FAILED' ? 'system.obsLauncherDragFailed' : '';
+      if (key) toast(t(key), 'warning');
+    });
+    window.addEventListener('beforeunload', () => stop?.(), { once: true });
+  }
+
   const BACK_LOCALES = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
   function panelLocale() {
     const current = window.I18n && typeof window.I18n.current === 'function' ? window.I18n.current() : 'zh-TW';

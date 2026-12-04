@@ -1751,11 +1751,20 @@ function createElectronShell({
           : kind === 'lyrics-back' && Object.prototype.hasOwnProperty.call(OBS_BACK_LAUNCHER_FILES, locale) ? OBS_BACK_LAUNCHER_FILES[locale] : null;
         if (!file) return;
         const target = path.join(getRuntimePaths(app.getPath('userData')).dataDir, 'obs-sources', file);
-        if (!fsImpl.existsSync(target)) return;
+        const reportDragFailure = (code) => {
+          console.warn('[Elitesand Pro Electron] OBS launcher drag failed:', code);
+          try {
+            if (!event.sender.isDestroyed?.()) event.sender.send?.('elitesand:obs-launcher-drag-failed', code);
+          } catch (_) { /* 面板已關閉，錯誤只留在 log。 */ }
+        };
         try {
+          if (!fsImpl.existsSync(target)) {
+            reportDragFailure('OBS_LAUNCHER_FILE_UNAVAILABLE');
+            return;
+          }
           event.sender.startDrag({ file: target, icon: nativeImage.createFromPath(path.join(projectRoot, 'public', 'img', 'logo-icon.png')) });
-        } catch (error) {
-          console.warn('[Elitesand Pro Electron] OBS launcher drag failed:', error?.message || error);
+        } catch (_) {
+          reportDragFailure('OBS_LAUNCHER_DRAG_FAILED');
         }
       });
       ipcMain.on('elitesand:close-decision', (event, action) => {
