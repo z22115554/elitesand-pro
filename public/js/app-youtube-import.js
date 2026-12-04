@@ -939,18 +939,22 @@
       document.getElementById('youtube-risk-skip')?.click();
       return;
     }
+    const requestId = job.requestId;
+    const stillCancelling = () => activeImportJob === job && job.requestId === requestId && job.status === 'cancelling';
     updateJob(job, { status: 'cancelling', messageKey: 'import.job.stopping' });
     try {
       const response = await PinAuth.fetchWithPin('/api/youtube/cancel', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: job.requestId }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId }),
       });
       const result = await response.json();
-      if (!response.ok) {
+      if (!response.ok && stillCancelling()) {
         updateJob(job, result.message
           ? { status: 'active', message: result.message, messageKey: '' }
           : { status: 'active', messageKey: 'import.job.cannotCancel' });
       }
     } catch (error) {
+      // The import may have completed or moved to a new stage while the cancel response was pending.
+      if (!stillCancelling()) return;
       updateJob(job, { status: 'active', messageKey: 'import.job.cancelFailed', messageVars: { message: error.message } });
     }
   }
