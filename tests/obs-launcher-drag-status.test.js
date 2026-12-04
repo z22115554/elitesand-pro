@@ -104,7 +104,8 @@ test('成功拖曳維持原生檔案，無接受保證；一般瀏覽器仍可�
   assert.equal(f.started.length, 0);
   const file = f.drag();
   assert.equal(file.canceled, true);
-  assert.equal(f.started[0].file, '/fixture-private/data/obs-sources/Fixture-back-ja.html');
+  // 主程式用 path.join 組路徑：Windows 上是反斜線，期望值跟著用 path.join，不寫死斜線。
+  assert.equal(f.started[0].file, path.join('/fixture-private/data', 'obs-sources', 'Fixture-back-ja.html'));
   assert.equal(f.toasts.length, 0);
   const web = fixture({ desktop: false });
   const state = web.drag();
