@@ -1,0 +1,120 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const src = fs.readFileSync(path.join(__dirname, '../public/js/controller.js'), 'utf8');
+const start = src.indexOf('  const collectionsCard = ');
+const end = src.indexOf('  // ═══', start);
+assert.ok(start >= 0 && end > start);
+
+function setup() {
+  const listeners = new Map();
+  const timers = new Map();
+  const requests = [];
+  const card = { hidden: true };
+  let buttons = [];
+  let click;
+  let rewrites = 0;
+  const el = {
+    set innerHTML(value) { assert.equal(value, ''); buttons = []; rewrites++; },
+    appendChild(btn) { buttons.push(btn); },
+    addEventListener(_event, fn) { click = fn; },
+  };
+  vm.runInNewContext(src.slice(start, end), {
+    document: {
+      getElementById: (id) => id === 'ctrl-collections-card' ? card : el,
+      createElement: () => ({ dataset: {} }),
+    },
+    t: (key, values) => values?.name || key,
+    showToast() {},
+    setTimeout(fn, ms) {
+      assert.equal(ms, 4000);
+      const id = Symbol();
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+    SocketClient: {
+      on: (event, fn) => listeners.set(event, fn),
+      sendWithCallback: (event, data, ack) => requests.push({ event, data, ack }),
+    },
+  });
+
+  return {
+    requests, timers, card,
+    connect: (connected = true) => listeners.get('connection-change')(connected),
+    push: (list) => listeners.get('savedPlaylists:list')(list),
+    get buttons() { return buttons; },
+    get rewrites() { return rewrites; },
+    tap: (btn) => click({ target: { closest: () => btn } }),
+    expire() {
+      const [id, fn] = timers.entries().next().value;
+      timers.delete(id);
+      fn();
+    },
+  };
+}
+
+const playlist = { id: 'live', name: 'Live set', trackIds: ['1'] };
+
+test('reconnect request timeout preserves the pushed list and armed tap', () => {
+  const ui = setup();
+  ui.push([playlist]);
+  ui.tap(ui.buttons[0]);
+  const [armed] = ui.buttons;
+  assert.match(armed.className, / armed$/);
+  const before = ui.rewrites;
+  ui.connect(false);
+  assert.equal(ui.requests.length, 0);
+  ui.connect();
+  const req = ui.requests.shift();
+  assert.equal(req.event, 'savedPlaylists:get');
+  req.ack(null, { code: 'TIMEOUT' });
+  assert.equal(ui.card.hidden, false);
+  assert.equal(ui.rewrites, before);
+  assert.equal(ui.buttons[0], armed);
+  ui.tap(armed);
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.requests[0].event, 'savedPlaylists:load');
+  assert.equal(ui.requests[0].data.id, 'live');
+  assert.equal(ui.timers.size, 0);
+});
+
+test('malformed pushes or replies do not replace the last valid list or reset tap expiry', () => {
+  const ui = setup();
+  ui.push([playlist]);
+  ui.tap(ui.buttons[0]);
+  const before = ui.rewrites;
+  ui.push({ error: 'unavailable' });
+  ui.push([playlist, null]);
+  ui.connect();
+  ui.requests.shift().ack([{ id: 'invalid', name: 'Invalid' }]);
+  assert.equal(ui.rewrites, before);
+  assert.match(ui.buttons[0].className, / armed$/);
+  assert.equal(ui.timers.size, 1);
+  ui.expire();
+  assert.doesNotMatch(ui.buttons[0].className, / armed$/);
+  assert.equal(ui.requests.length, 0);
+});
+
+test('valid empty ACK and genuine push deletion clear the selection and timer', () => {
+  const ui = setup();
+  ui.connect();
+  ui.requests.shift().ack([playlist]);
+  ui.tap(ui.buttons[0]);
+  ui.connect();
+  ui.requests.shift().ack([]);
+  assert.equal(ui.card.hidden, true);
+  assert.equal(ui.timers.size, 0);
+  ui.push([playlist]);
+  assert.doesNotMatch(ui.buttons[0].className, / armed$/);
+  ui.tap(ui.buttons[0]);
+  ui.push([{ id: 'other', name: 'Other', trackIds: [] }]);
+  assert.equal(ui.buttons[0].textContent, 'Other · 0');
+  assert.equal(ui.timers.size, 0);
+  ui.push([playlist]);
+  ui.tap(ui.buttons[0]);
+  assert.equal(ui.requests.length, 0);
+});

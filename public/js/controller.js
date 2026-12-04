@@ -1103,16 +1103,22 @@
       armedTimer = setTimeout(disarmCollection, 4000);
       renderCollections();
     });
-    SocketClient.on('savedPlaylists:list', (list) => {
-      collections = Array.isArray(list) ? list : [];
-      if (armedCollectionId && !collections.some((c) => c.id === armedCollectionId)) armedCollectionId = null;
+    function applyCollections(list) {
+      // null is a failed request, not an authoritative empty collection list.
+      if (!Array.isArray(list) || !list.every((item) =>
+        typeof item?.id === 'string' && typeof item.name === 'string' && Array.isArray(item.trackIds)
+      )) return;
+      collections = list;
+      if (armedCollectionId && !collections.some((item) => item.id === armedCollectionId)) {
+        disarmCollection();
+        return;
+      }
       renderCollections();
-    });
+    }
+
+    SocketClient.on('savedPlaylists:list', applyCollections);
     SocketClient.on('connection-change', (connected) => {
-      if (connected) SocketClient.sendWithCallback('savedPlaylists:get', null, (list) => {
-        collections = Array.isArray(list) ? list : [];
-        renderCollections();
-      });
+      if (connected) SocketClient.sendWithCallback('savedPlaylists:get', null, applyCollections);
     });
     if (typeof window !== 'undefined') window.addEventListener('i18n:change', renderCollections);
   }
