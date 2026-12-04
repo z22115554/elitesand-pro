@@ -433,9 +433,10 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
     const savedPlayback = saved.playback && typeof saved.playback === 'object'
       ? saved.playback
       : null;
+    const savedPlayedEntryIds = savedPlayback?.playedEntryIds;
     if (savedPlayback) {
-      if (Array.isArray(savedPlayback.playedEntryIds)) {
-        for (const entryId of savedPlayback.playedEntryIds) {
+      if (Array.isArray(savedPlayedEntryIds)) {
+        for (const entryId of savedPlayedEntryIds) {
           if (typeof entryId === 'string' && entryId) playState.playedEntryIds.add(entryId);
         }
       }
@@ -463,7 +464,9 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
 
     // 升級前的 state.json 沒有 playback.playedEntryIds。利用既有的已唱 session 記錄，
     // 依清單順序回填一次，讓使用者更新後不會看到所有歌曲突然變回未唱。
-    if (playState.playedEntryIds.size === 0 && session.songs.length > 0) {
+    // 新版明確保存 []（例如匯入新清單）就代表沒有已唱列，不可用本場歷史重新標記。
+    const explicitlyEmptyProgress = Array.isArray(savedPlayedEntryIds) && savedPlayedEntryIds.length === 0;
+    if (!explicitlyEmptyProgress && playState.playedEntryIds.size === 0 && session.songs.length > 0) {
       const used = new Set();
       let searchFrom = 0;
       for (const song of session.songs) {
