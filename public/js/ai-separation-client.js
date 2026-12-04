@@ -164,7 +164,7 @@
 
     if (s.cancelling) return t('aiInstall.cancellingStage');
     if (phase === 'done') return t('aiInstall.stageDone');
-    if (phase === 'error') return s.error || t('aiInstall.failed');
+    if (phase === 'error') return installErrorText({ reason: s.error }) || t('aiInstall.failed');
     if (phase === 'ffmpeg') return t('aiInstall.step.ffmpeg');
     if (phase === 'python') {
       if (step === 'pip-download') return t('aiInstall.step.pipDownload', { detail });
@@ -202,7 +202,7 @@
     if (r.code === 'DISK_FULL') return t('aiInstall.diskFull') + (r.reason ? ' — ' + r.reason : '');
     if (r.code === 'FFMPEG_MISSING') return t('aiInstall.ffmpegFailed');
     if (r.code === 'AI_STORAGE_UNAVAILABLE') return t('aiStorage.unavailable');
-    return r.reason || '';
+    return r.reason ? (window.I18n?.translate?.(r.reason) || r.reason) : '';
   }
 
   // Mac（Apple Silicon）的安裝視窗：照實寫大小，主引擎是 Python＋MPS、退路是 CPU，沒有 WebGPU 那一層
@@ -383,7 +383,10 @@
           if (status.available && !status.active) {
             // WebGPU 備援模型下載失敗不擋安裝（server 的 downloadBundle 會照常完成），
             // 但也不能悄悄帶過——使用者要知道少了哪條路、以及還能重試。
-            if (status.webgpuUnavailable) window.AppShared?.showToast?.(t('aiInstall.webgpuSkipped'), 'info');
+            if (status.webgpuUnavailable) {
+              const advice = window.I18n?.translate?.(status.webgpuUnavailable) || status.webgpuUnavailable;
+              window.AppShared?.showToast?.(`${t('aiInstall.webgpuSkipped')} ${advice}`, 'info');
+            }
             // 先關視窗再背景預熱 WebGPU：預熱動輒十幾秒、偶爾會卡住，await 在 close 前面
             // 會讓「元件其實都好了」的視窗永遠關不掉（實測 test2 就是卡在這）。
             close(true);
@@ -399,7 +402,7 @@
             setCancelMode('close');
             confirm.disabled = false;
             confirm.textContent = t('aiInstall.retry');
-            stageEl.textContent = status.error || t('aiInstall.failed');
+            stageEl.textContent = installErrorText({ reason: status.error }) || t('aiInstall.failed');
           } else if (runOver && !status.available) {
             // 下載整條跑完了，但 isAvailable() 仍為 false（實測最常見：FFmpeg 不在
             // 這個行程的 PATH 上、也沒下載到 dataDir\bin）。不能無限輪詢把使用者關在

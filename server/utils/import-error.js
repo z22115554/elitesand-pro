@@ -14,12 +14,42 @@ function isNetworkOfflineError(error) {
   return NETWORK_OFFLINE_PATTERN.test(text);
 }
 
+const FFMPEG_CONVERT_MESSAGES = {
+  FFMPEG_MISSING: [422, 'FFmpeg 找不到，無法轉換音訊。', '請到「設定 › 元件與更新」檢查或重新下載 FFmpeg，完成後再試。'],
+  FFMPEG_LAUNCH_FAILED: [422, 'FFmpeg 無法啟動，未轉換音訊。', '請到「設定 › 元件與更新」檢查或重新下載 FFmpeg，完成後再試。'],
+  FFMPEG_CONVERT_TIMEOUT: [504, 'FFmpeg 轉檔逾時，未完成匯入。', '請重試一次；若仍失敗，請回報問題或先匯入本機音檔。'],
+  FFMPEG_CONVERT_FAILED: [422, 'FFmpeg 無法完成音訊轉檔。', '請重試一次；若仍失敗，請回報問題或先匯入本機音檔。'],
+  DISK_FULL: [507, 'FFmpeg 轉檔時磁碟空間不足。', '請清出音訊存放磁碟的空間後再試。'],
+};
+
+function makeFfmpegConversionError(code, stderr = '') {
+  const diskFull = /no space left|disk.*full|磁碟.*空間/i.test(stderr);
+  const kind = diskFull ? 'DISK_FULL' : (Object.hasOwn(FFMPEG_CONVERT_MESSAGES, code) ? code : 'FFMPEG_CONVERT_FAILED');
+  const error = Object.assign(new Error(`FFmpeg 轉碼失敗 [ffmpeg/convert/${kind}]`), { code: kind, ffmpegStage: 'convert' });
+  // The Unicode-safe fallback needs the full stderr internally; do not serialize it into reports.
+  if (stderr) Object.defineProperty(error, 'ffmpegStderr', { value: stderr });
+  return error;
+}
+
 function classifyImportError(error) {
   const technical = String(error?.message || error || '').trim();
   const code = String(error?.code || '').toUpperCase();
+  if (error?.ffmpegStage === 'convert' && Object.hasOwn(FFMPEG_CONVERT_MESSAGES, code)) {
+    const [status, message, recovery] = FFMPEG_CONVERT_MESSAGES[code];
+    return { code, status, message, recovery, retryable: true, technical: '' };
+  }
   const text = `${code} ${technical} ${error?.stderr || ''} ${error?.ffmpegStderr || ''}`.toLowerCase();
   if (code === 'IMPORT_CANCELLED' || /cancelled|canceled|已取消/.test(text)) {
     return { code: 'IMPORT_CANCELLED', status: 409, message: '匯入已取消，沒有加入播放清單。', recovery: '需要時可重新加入佇列。', retryable: true, technical };
+  }
+  const command = typeof error?.path === 'string' ? error.path.split(/[\\/]/).pop() : '';
+  const ytDlpLaunch = /^yt-dlp(?:\.exe)?$/i.test(command);
+  const ytDlpRecovery = '請到「設定 › 元件與更新」更新 yt-dlp。若仍無法修復，請重新安裝聲嶼後再試。';
+  if (code === 'YTDLP_MISSING' || (code === 'ENOENT' && (ytDlpLaunch || technical === 'Bundled yt-dlp unavailable; repair installer'))) {
+    return { code: 'YTDLP_MISSING', status: 422, component: 'yt-dlp', stage: 'runtime-start', message: '找不到 yt-dlp，無法開始處理 YouTube 影片。', recovery: ytDlpRecovery, retryable: true, technical: '' };
+  }
+  if (code === 'YTDLP_CORRUPT' || code === 'YTDLP_UNUSABLE' || (ytDlpLaunch && ['EACCES', 'EPERM', 'ENOEXEC'].includes(code))) {
+    return { code: 'YTDLP_UNUSABLE', status: 422, component: 'yt-dlp', stage: 'runtime-start', message: 'yt-dlp 驗證未通過或無法執行，未開始處理 YouTube 影片。', recovery: ytDlpRecovery, retryable: true, technical: '' };
   }
   if (code === 'ENOSPC' || /no space left|disk.*full|磁碟.*空間/.test(text)) {
     return { code: 'DISK_FULL', status: 507, message: '磁碟空間不足，無法完成下載。', recovery: '清出至少 500 MB 空間後再試一次。', retryable: true, technical };
@@ -78,6 +108,9 @@ const TELEMETRY_CODE_BY_IMPORT_CODE = {
   VIDEO_UNAVAILABLE: 'ytdlp_private',
   IMPORT_TIMEOUT: 'ytdlp_timeout',
   FFMPEG_MISSING: 'ffmpeg_missing',
+  FFMPEG_LAUNCH_FAILED: 'ffmpeg_failed',
+  FFMPEG_CONVERT_TIMEOUT: 'ffmpeg_failed',
+  FFMPEG_CONVERT_FAILED: 'ffmpeg_failed',
   NETWORK_OFFLINE: 'network',
 };
 
@@ -88,4 +121,4 @@ function toImportTelemetryCode(classifiedCode) {
   return classifiedCode; // 未知碼原樣交給 mapError()，會被歸類 'other'
 }
 
-module.exports = { classifyImportError, toImportTelemetryCode, isNetworkOfflineError };
+module.exports = { makeFfmpegConversionError, classifyImportError, toImportTelemetryCode, isNetworkOfflineError };

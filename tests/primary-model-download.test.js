@@ -9,6 +9,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 
 const pmd = require('../server/services/primary-model-download');
+const { classifyBundleError } = require('../server/services/mac-beta-diagnostics');
 
 const PAYLOAD = crypto.randomBytes(256 * 1024);
 const SHA = crypto.createHash('sha256').update(PAYLOAD).digest('hex');
@@ -104,7 +105,8 @@ test('a hash mismatch never becomes the real model', async () => {
   try {
     await assert.rejects(
       pmd.downloadPrimaryModelFile(dir, { file: spec([{ label: 'Evil', url: `${base}/file` }]), httpsGet: http.get }),
-      (error) => error.code === 'ALL_SOURCES_FAILED' && /SHA-256/.test(error.message),
+      (error) => error.code === 'ALL_SOURCES_FAILED' && error.modelFailureKind === 'integrity'
+        && classifyBundleError('primary-model', error) === 'verify_failed',
     );
     assert.equal(fs.existsSync(path.join(dir, 'model.ckpt')), false);
     assert.equal(fs.existsSync(path.join(dir, 'model.ckpt' + pmd.RESUME_SUFFIX)), false);
@@ -133,6 +135,54 @@ test('cancelling keeps the partial file for the next attempt', async () => {
     assert.ok(kept.equals(PAYLOAD.subarray(0, kept.length)));
   } finally {
     server.closeAllConnections();
+    server.close();
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+
+test('main-model diagnostic safely describes recognized outcomes without retaining exception data', () => {
+  const { describePrimaryModelError, primaryModelFailureKind } = require('../server/utils/primary-model-error');
+  const locales = require('../public/js/i18n-auto');
+  for (const [native, kind, code] of [
+    ['MODEL_HASH_MISMATCH', 'integrity', 'AI_PRIMARY_MODEL_INTEGRITY'],
+    ['ENOSPC', 'space', 'AI_PRIMARY_MODEL_DISK_FULL'],
+    ['EACCES', 'storage', 'AI_PRIMARY_MODEL_STORAGE'],
+    ['ETIMEDOUT', 'source', 'AI_PRIMARY_MODEL_DOWNLOAD'],
+  ]) {
+    const err = Object.assign(new Error('private-directory/file'), { code: native });
+    assert.equal(primaryModelFailureKind(err), kind);
+    const out = describePrimaryModelError(Object.assign(err, { code: 'ALL_SOURCES_FAILED', modelFailureKind: kind }));
+    assert.equal(out.code, code);
+    assert.equal(locales[out.reason]?.filter(Boolean).length, 5);
+    assert.doesNotMatch(JSON.stringify(out), /private-directory/);
+  }
+  assert.equal(describePrimaryModelError({ code: 'CANCELLED' }), null);
+});
+
+test('mixed model mirror failures keep the generic code and do not expose error strings', async () => {
+  const wrong = Buffer.alloc(PAYLOAD.length, 3);
+  const { server, base } = await startServer((req, res) => {
+    if (req.url === '/bad') { serveRange(req, res, wrong); return; }
+    res.writeHead(503);
+    res.end();
+  });
+  const dir = tmpDir(), entries = [];
+  try {
+    await assert.rejects(pmd.downloadPrimaryModelFile(dir, {
+      file: spec([{ label: 'invalid', url: `${base}/bad` }, { label: 'off', url: `${base}/off` }]),
+      httpsGet: http.get, log: { warn: (...a) => entries.push(a) },
+    }), err => {
+      assert.equal(err.code, 'ALL_SOURCES_FAILED');
+      assert.equal(err.modelFailureKind, null);
+      assert.doesNotMatch(err.message, /HTTP|127\.0\.0\.1/);
+      // 其中一個來源驗證失敗，Mac 內測診斷仍要記成驗證失敗，而不是下載失敗。
+      assert.equal(classifyBundleError('primary-model', err), 'verify_failed');
+      return true;
+    });
+    // 伺服器日誌保留每個來源的實際原因（例如 HTTP 狀態），logger 會遮蔽本機路徑。
+    assert.match(JSON.stringify(entries), /503/);
+    assert.equal(fs.existsSync(path.join(dir, 'model.ckpt')), false);
+  } finally {
     server.close();
     fs.rmSync(dir, { recursive: true });
   }

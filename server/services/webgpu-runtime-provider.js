@@ -21,6 +21,7 @@ const { aiDataDir, assertAiStorageWritable } = require('../utils/app-paths');
 const { createLogger } = require('../utils/logger');
 const { inspectDiskSpace } = require('./disk-space');
 const { fetchToFile } = require('./ai-runtime-provider');
+const { webgpuModelDiagnostic } = require('../utils/webgpu-model-error');
 const { safeRemove } = require('../utils/safe-remove');
 
 const log = createLogger('WebgpuRuntimeProvider');
@@ -92,9 +93,7 @@ async function downloadModel({
   if (downloadInFlight) return downloadInFlight;
 
   downloadInFlight = (async () => {
-    assertAiStorageWritable();
-    fs.mkdirSync(MODEL_DIR, { recursive: true });
-    let stage = 'start';
+    let stage = 'storage-prepare';
     const progress = (nextStage, extra = {}) => {
       stage = nextStage;
       setDownloadStatus({ active: nextStage !== 'done', stage: nextStage, error: null, ...extra });
@@ -103,10 +102,12 @@ async function downloadModel({
     };
 
     try {
+      assertAiStorageWritable();
+      fs.mkdirSync(MODEL_DIR, { recursive: true });
       progress('disk-space-check');
       const disk = inspectDiskSpaceImpl(MODEL_DIR, { thresholdBytes: REQUIRED_DISK_BYTES });
       if (disk.known && disk.low) {
-        throw new Error(`磁碟空間不足：需要約 ${Math.round(REQUIRED_DISK_BYTES / 1024 / 1024 / 1024 * 10) / 10}GB，目前可用約 ${Math.round(disk.freeBytes / 1024 / 1024)}MB。請清出空間後再試一次。`);
+        throw Object.assign(new Error(`磁碟空間不足：需要約 ${Math.round(REQUIRED_DISK_BYTES / 1024 / 1024 / 1024 * 10) / 10}GB，目前可用約 ${Math.round(disk.freeBytes / 1024 / 1024)}MB。請清出空間後再試一次。`), { code: 'WEBGPU_DISK_FULL' });
       }
 
       for (let i = 0; i < FILES.length; i++) {
@@ -127,7 +128,7 @@ async function downloadModel({
 
         progress('verify-model', { fileIndex: i, fileCount: FILES.length });
         if (file.sha256 && result.sha256 !== file.sha256) {
-          throw new Error(`${file.name} 的 SHA-256 驗證失敗（預期 ${file.sha256.slice(0, 12)}…，實際 ${result.sha256.slice(0, 12)}…），已拒絕使用此檔案`);
+          throw Object.assign(new Error(`${file.name} 的 SHA-256 驗證失敗（預期 ${file.sha256.slice(0, 12)}…，實際 ${result.sha256.slice(0, 12)}…），已拒絕使用此檔案`), { code: 'WEBGPU_MODEL_INVALID' });
         }
 
         safeRemove(finalPath);
@@ -150,8 +151,9 @@ async function downloadModel({
         setDownloadStatus({ active: false, stage: 'cancelled', error: null });
         log.info(`WebGPU 模型安裝已由使用者取消（stage=${err.stage}）`);
       } else {
-        setDownloadStatus({ active: false, stage: 'error', error: err.message });
-        log.error(`WebGPU 模型安裝失敗（stage=${err.stage}）`, err);
+        const result = webgpuModelDiagnostic(err);
+        setDownloadStatus({ active: false, stage: 'error', error: result.reason });
+        log.error(`WebGPU 模型安裝失敗 [${result.stage}/${result.code}]`, err);
       }
       throw err;
     }

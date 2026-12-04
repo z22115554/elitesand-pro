@@ -25,6 +25,7 @@
  * 各一個 zip，依 CPU 架構挑選），同樣先驗 SHA-256 與大小才解壓、執行。
  */
 'use strict';
+const { ffmpegInstallDiagnostic } = require('../utils/ffmpeg-install-error');
 
 const fs = require('fs');
 const path = require('path');
@@ -711,8 +712,9 @@ async function downloadFfmpeg({
       };
     } catch (err) {
       err.ffmpegStage = err.ffmpegStage || stage;
-      setDownloadStatus({ active: false, stage: 'error', error: err.message });
-      log.error(`FFmpeg 下載/安裝失敗（stage=${err.ffmpegStage}）`, err);
+      const diagnostic = ffmpegInstallDiagnostic(err);
+      setDownloadStatus({ active: false, stage: 'error', error: diagnostic.reason });
+      log.error(`FFmpeg 下載/安裝失敗 [${diagnostic.stage}/${diagnostic.code}]`, err);
       throw err;
     } finally {
       if (transaction) {

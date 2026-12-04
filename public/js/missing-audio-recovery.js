@@ -58,6 +58,9 @@
     'rate-limited': 'missingAudio.failure.rateLimited',
     'disk-full': 'missingAudio.failure.diskFull',
     'tools-missing': 'missingAudio.failure.toolsMissing',
+    'source-timeout': 'missingAudio.failure.sourceTimeout',
+    'source-disconnected': 'missingAudio.failure.sourceDisconnected',
+    'source-failed': 'missingAudio.failure.sourceFailed',
     offline: 'missingAudio.failure.offline',
     timeout: 'missingAudio.failure.timeout',
     'ytdlp-outdated': 'missingAudio.failure.ytdlpOutdated',
@@ -66,10 +69,22 @@
   };
   function failureText(category) { return t(FAILURE_KEYS[category] || FAILURE_KEYS.other); }
 
-  function socketRequest(event, data) {
-    return new Promise((resolve) => {
-      if (typeof SocketClient === 'undefined') { resolve(null); return; }
-      SocketClient.sendWithCallback(event, data, (response) => resolve(response || null));
+  function sourceLookupError(code) {
+    return Object.assign(new Error(failureText(Core.classifyFailure({ code }))), { code });
+  }
+
+  function socketRequest(event, id) {
+    return new Promise((resolve, reject) => {
+      if (typeof SocketClient === 'undefined') {
+        reject(sourceLookupError('AUDIO_SOURCE_LOOKUP_DISCONNECTED'));
+        return;
+      }
+      SocketClient.sendWithCallback(event, id, (response, transportError) => {
+        if (transportError?.code === 'TIMEOUT') reject(sourceLookupError('AUDIO_SOURCE_LOOKUP_TIMEOUT'));
+        else if (transportError?.code === 'DISCONNECTED') reject(sourceLookupError('AUDIO_SOURCE_LOOKUP_DISCONNECTED'));
+        else if (transportError || !response) reject(sourceLookupError('AUDIO_SOURCE_LOOKUP_FAILED'));
+        else resolve(response);
+      });
     });
   }
 
@@ -94,8 +109,17 @@
     if (!url) {
       // 歌曲庫摘要不帶網址；跟伺服器拿這首的來源（音檔其實在的話直接算完成）。
       const resp = await socketRequest('library:reimport', item.id);
-      if (resp?.track) return { alreadyAvailable: true, track: resp.track };
-      url = Core.canonicalUrl(resp?.url);
+      if (resp.track && typeof resp.track === 'object' && !Array.isArray(resp.track)) {
+        return { alreadyAvailable: true, track: resp.track };
+      }
+      url = Core.canonicalUrl(resp.url);
+      // 伺服器明確回了「沒有這首／沒有網址」或「有網址但不是 YouTube」都是確定的答案，
+      // 重試也一樣，照「沒有下載來源」處理；只有看不懂的回覆才算查詢失敗。
+      const definiteAnswer = resp.error === 'not_found' || resp.error === 'no_audio_no_url'
+        || (resp.needsDownload === true && typeof resp.url === 'string' && resp.url.trim() !== '');
+      if (!url && !definiteAnswer) {
+        throw sourceLookupError('AUDIO_SOURCE_LOOKUP_FAILED');
+      }
     }
     if (!url) {
       const error = new Error(t('missingAudio.noSourceShort')); error.code = 'NO_SOURCE'; throw error;

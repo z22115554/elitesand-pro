@@ -558,7 +558,7 @@
         PinAuth.fetchWithPin('/api/ffmpeg/download', { method: 'POST' })
           .then((res) => res.json())
           .then((data) => {
-            if (!data.ok) throw new Error(data.reason || guideT('guide.downloadFailed'));
+            if (!data.ok) throw new Error(data.reason ? (window.I18n?.translate(data.reason) || data.reason) : guideT('guide.downloadFailed'));
             stopProgressPolling();
             delete btn.dataset.busy;
             btn.disabled = false;

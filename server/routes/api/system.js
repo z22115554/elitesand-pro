@@ -25,6 +25,7 @@ const { getClientAddress, isLoopbackAddress } = require('../../utils/pin-setup-p
 const ytdlpCompatibility = require('../../services/ytdlp-compatibility');
 const systemCheck = require('../../services/system-check');
 const ffmpegProvider = require('../../services/ffmpeg-provider');
+const { ffmpegInstallDiagnostic } = require('../../utils/ffmpeg-install-error');
 const { createDiagnosticBundle } = require('../../services/diagnostic-bundle');
 const runtimeEvidence = require('../../services/runtime-evidence');
 const feedbackReport = require('../../services/feedback-report');
@@ -132,11 +133,11 @@ router.post('/ffmpeg/download', requirePin, async (req, res) => {
       version: refreshed.ffmpeg.version || null,
     });
   } catch (err) {
-    const stage = err.ffmpegStage || 'unknown';
+    const diagnostic = ffmpegInstallDiagnostic(err);
     systemCheck.clearCache();
-    log.error(`FFmpeg 下載失敗（stage=${stage}）`, err);
+    log.error(`FFmpeg 安裝失敗 [${diagnostic.stage}/${diagnostic.code}]`, err);
     macBetaDiagnostics.component('ffmpeg_download', macBetaDiagnostics.classifyFfmpegDownloadError(err));
-    res.status(502).json({ ok: false, stage, reason: err.message });
+    res.status(502).json({ ok: false, ...diagnostic });
   }
 });
 

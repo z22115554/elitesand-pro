@@ -12,7 +12,9 @@
  * 這裡按實測安裝體積把它們攤平成一條 0–100 的 overallPercent，並保留 phase/step/detail
  * /位元組欄位讓前端顯示「現在在做什麼、大概多少」。
  */
+const { describePrimaryModelError } = require('../utils/primary-model-error');
 const aiRuntimeProvider = require('./ai-runtime-provider');
+const { webgpuModelDiagnostic } = require('../utils/webgpu-model-error');
 const webgpuRuntimeProvider = require('./webgpu-runtime-provider');
 const { createLogger } = require('../utils/logger');
 const { inspectDiskSpace } = require('./disk-space');
@@ -287,8 +289,9 @@ async function downloadBundle() {
           if (error.code === 'CANCELLED' || abortSignal.aborted) throw error;
           // 這一段失敗不擋安裝（見 isAvailable 的說明）。使用者之後可以用
           // /api/webgpu-separation/runtime/download 重試，或下次打開開關時自動補。
-          webgpuUnavailable = error.message;
-          log.warn(`WebGPU 備援模型未能下載，其餘元件照常完成：${error.message}`);
+          const result = webgpuModelDiagnostic(error);
+          webgpuUnavailable = result.reason;
+          log.warn(`WebGPU 備援模型未能下載，其餘元件照常完成 [${result.stage}/${result.code}]：${error.message}`);
         }
       }
 
@@ -330,7 +333,8 @@ async function downloadBundle() {
         log.info('AI 伴奏元件安裝已由使用者取消');
         throw Object.assign(error, { code: 'CANCELLED' });
       }
-      setStatus({ active: false, phase: 'error', step: 'error', stage: 'error', error: error.message, overallPercent: 0, percent: 0, cancelling: false });
+      const diagnostic = failedPhase === 'primary-model' ? describePrimaryModelError(error) : null;
+      setStatus({ active: false, phase: 'error', step: 'error', stage: 'error', error: diagnostic?.reason || error.message, overallPercent: 0, percent: 0, cancelling: false });
       throw error;
     }
   })();

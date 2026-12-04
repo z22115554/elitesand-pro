@@ -522,6 +522,7 @@ function classifyBundleError(phase, error) {
   const code = error && error.code;
   if (code === 'CANCELLED') return 'cancelled';
   if (phase === 'primary-model') {
+    if (Array.isArray(error && error.modelFailureKinds) && error.modelFailureKinds.includes('integrity')) return 'verify_failed';
     if (/SHA-256|雜湊|有效檔案/.test(String(error && error.message))) return 'verify_failed';
     return error ? 'download_failed' : 'other';
   }

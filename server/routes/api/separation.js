@@ -20,12 +20,14 @@ const AudioProcessor = require('../../services/audio-processor');
 // 見 server/middleware/require-pin.js 開頭說明。
 const requirePin = require('../../middleware/require-pin');
 const aiRuntimeProvider = require('../../services/ai-runtime-provider');
+const { describePrimaryModelError } = require('../../utils/primary-model-error');
 const aiSeparationBundle = require('../../services/ai-separation-bundle');
 const aiSeparationJobs = require('../../services/ai-separation-jobs');
 const sectionRuntimeProvider = require('../../services/section-runtime-provider');
 const sectionAnalysisJobs = require('../../services/section-analysis-jobs');
 const alignRuntimeProvider = require('../../services/align-runtime-provider');
 const { getCachedCudaAvailable } = require('../../services/ai-separation');
+const { webgpuModelDiagnostic } = require('../../utils/webgpu-model-error');
 const webgpuRuntimeProvider = require('../../services/webgpu-runtime-provider');
 const webgpuSeparationJobs = require('../../services/webgpu-separation-jobs');
 const webgpuSeparationSettings = require('../../services/webgpu-separation-settings');
@@ -83,6 +85,11 @@ router.post('/ai-separation/bundle/download', requirePin, async (req, res) => {
     macBetaDiagnostics.milestone('separation_click', macBetaDiagnostics.classifySeparationInstallError(err));
     // 使用者自己按取消不是錯誤，不記 error log、也不回 5xx。
     if (err.code === 'CANCELLED') return res.json({ ok: false, cancelled: true });
+    const diagnostic = describePrimaryModelError(err);
+    if (diagnostic) {
+      log.error(`AI 伴奏安裝失敗 [primary-model/${diagnostic.code}]`, err);
+      return res.status(502).json({ ok: false, ...diagnostic });
+    }
     log.error('AI 伴奏完整元件下載失敗', err);
     // code 讓前端顯示對應語言的訊息（例如 MAC_UNSUPPORTED／DISK_FULL）；reason 保留給舊前端
     res.status(err.code === 'MAC_UNSUPPORTED' ? 409 : 502).json({ ok: false, code: err.code || null, unsupportedReason: err.reason || null, reason: err.message });
@@ -134,7 +141,11 @@ router.post('/webgpu-separation/settings', requirePin, (req, res) => {
   // 的下載按鈕不同的地方是這裡自動觸發——模型下載失敗不影響開關本身能不能存，
   // 使用者之後可以用下面的 runtime/download 端點重試。
   if (settings.enabled && !webgpuRuntimeProvider.isAvailable()) {
-    webgpuRuntimeProvider.downloadModel({}).catch((err) => log.warn(`WebGPU 模型自動下載失敗：${err.message}`));
+    webgpuRuntimeProvider.downloadModel({}).catch((err) => {
+      if (err.code === 'CANCELLED') return;
+      const result = webgpuModelDiagnostic(err);
+      log.warn(`WebGPU 模型自動下載失敗 [${result.stage}/${result.code}]：${err.message}`);
+    });
   }
   res.json({ ok: true, settings });
 });
@@ -252,8 +263,10 @@ router.post('/webgpu-separation/runtime/download', requirePin, async (req, res) 
     await webgpuRuntimeProvider.downloadModel({});
     res.json({ ok: true, alreadyAvailable: false });
   } catch (err) {
-    log.error('WebGPU 分離模型下載失敗', err);
-    res.status(502).json({ ok: false, reason: err.message });
+    if (err.code === 'CANCELLED') return res.json({ ok: false, cancelled: true });
+    const result = webgpuModelDiagnostic(err);
+    log.error(`WebGPU 分離模型下載失敗 [${result.stage}/${result.code}]`, err);
+    res.status(502).json({ ok: false, ...result });
   }
 });
 

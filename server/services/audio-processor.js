@@ -602,8 +602,8 @@ class AudioProcessor {
     try { info = await downloadTask.metadata; }
     catch (primaryError) {
       throwIfCancelled(options.signal);
-      const { isNetworkOfflineError } = require('../utils/import-error');
-      if (isNetworkOfflineError(primaryError)) throw primaryError;
+      const { classifyImportError, isNetworkOfflineError } = require('../utils/import-error');
+      if (isNetworkOfflineError(primaryError) || classifyImportError(primaryError).component === 'yt-dlp') throw primaryError;
       log.warn(`單次流程在 metadata 前失敗，啟用 client/oEmbed 降級: ${primaryError.message}`);
       // 降級查詢與還在跑的下載同時進行；下載那邊一確認「連不上網路」就整個結束，
       // 不必等降級查詢自己再逾時一輪。
@@ -1598,9 +1598,7 @@ class AudioProcessor {
     const rejectMetadata = (message) => {
       if (metaDone) return;
       metaDone = true;
-      const err = new Error(message);
-      err.code = 'YTDLP_METADATA';
-      rejectMeta(err);
+      rejectMeta(message instanceof Error ? message : Object.assign(new Error(message), { code: 'YTDLP_METADATA' }));
     };
 
     // 單次 yt-dlp 下載嘗試；策略決定格式與 client。metadata 是跨嘗試共用狀態
@@ -1705,9 +1703,9 @@ class AudioProcessor {
           // YouTube 遇到機器人驗證、PO token、單一 client 塞車時也會回這兩種訊息，
           // 換下一個策略常常就成功，提早放棄會讓匯入成功率下降。
           // 連不上網路（DNS／代理／網路不可達）也一樣：每條策略都會各等十幾秒再失敗，輪完要一分多鐘。
-          if (['DISK_FULL', 'REGION_RESTRICTED', 'NETWORK_OFFLINE'].includes(classified.code)) {
+          if (classified.component === 'yt-dlp' || ['DISK_FULL', 'REGION_RESTRICTED', 'NETWORK_OFFLINE'].includes(classified.code)) {
             cleanupTempImport();
-            rejectMetadata(err.message);
+            rejectMetadata(classified.component === 'yt-dlp' ? err : err.message);
             throw err;
           }
           if (isYouTubeAuthRequiredError(err)) sawAuthRequired = true;
@@ -1853,6 +1851,7 @@ class AudioProcessor {
   }
 
   static convertToMp3(inputPath, signal = null) {
+    const { makeFfmpegConversionError } = require('../utils/import-error');
     throwIfCancelled(signal);
     const started = Date.now();
     const outputPath = path.join(path.dirname(inputPath), `${path.basename(inputPath, path.extname(inputPath))}.mp3`);
@@ -1862,15 +1861,16 @@ class AudioProcessor {
         { env: process.env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
       const onAbort = () => { void terminate(child); };
       signal?.addEventListener('abort', onAbort, { once: true });
-      let stderr = ''; const timer = setTimeout(() => { void terminate(child); }, YTDLP_DOWNLOAD_TIMEOUT);
+      let stderr = '', timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; void terminate(child); }, YTDLP_DOWNLOAD_TIMEOUT);
       child.stderr.on('data', c => { stderr = (stderr + c.toString()).slice(-YTDLP_MAX_BUFFER); });
       child.on('error', (error) => {
+        clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
         if (signal?.aborted) return reject(new ImportCancelledError());
-        if (error.code === 'ENOENT') {
-          return reject(new Error('找不到 FFmpeg，YouTube 轉 MP3 需要它。請到控制面板的系統檢查點「下載 FFmpeg」，或在 config.js 指定 ffmpegPath。'));
-        }
-        reject(error);
+        const code = error.code === 'ENOENT' ? 'FFMPEG_MISSING' : error.code === 'ENOSPC' ? 'DISK_FULL' : 'FFMPEG_LAUNCH_FAILED';
+        log.warn(`FFmpeg 無法啟動 [${code}]: ${error.code || ''} ${error.message}`);
+        reject(makeFfmpegConversionError(code));
       });
       child.on('close', async code => {
         clearTimeout(timer);
@@ -1878,13 +1878,9 @@ class AudioProcessor {
         signal?.removeEventListener('abort', onAbort);
         if (signal?.aborted) return reject(new ImportCancelledError());
         if (code !== 0 || !fs.existsSync(outputPath)) {
-          const failure = new Error(`FFmpeg 轉碼失敗: ${stderr.trim().split('\n').pop() || code}`);
-          // 訊息本身只留最後一行給使用者看；但「是不是 Illegal byte sequence」的判斷
-          // （ffmpeg-provider.js 的 isIllegalByteSequenceError，用來決定要不要切換成
-          // Unicode-safe 的 pipe fallback）要看完整 stderr，因為那個關鍵字不保證出現在
-          // 最後一行——只看最後一行會漏判，讓 CJK 路徑的原始 bug 又跑回來。
-          failure.ffmpegStderr = stderr;
-          return reject(failure);
+          // 畫面只顯示分類；實際原因（FFmpeg 最後一行輸出／結束碼）留在日誌，logger 會遮蔽本機路徑。
+          log.warn(`FFmpeg 轉碼失敗 (exit ${code}${timedOut ? ', timeout' : ''}): ${stderr.trim().split('\n').pop() || '(no stderr)'}`);
+          return reject(makeFfmpegConversionError(timedOut ? 'FFMPEG_CONVERT_TIMEOUT' : 'FFMPEG_CONVERT_FAILED', stderr));
         }
         try { fs.unlinkSync(inputPath); } catch (_) { /* 轉碼已成功，不因清理失敗中斷 */ }
         log.perf('ffmpeg-convert', Date.now() - started, { outputPath }); resolve(outputPath);

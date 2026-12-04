@@ -248,10 +248,39 @@ window.AppShared = (function () {
     };
   })();
 
+  function getAudioUploadLimitHint(data) {
+    if (!Number.isInteger(data?.limit) || data.limit <= 0) return '';
+    const key = data.code === 'LOCAL_AUDIO_UPLOAD_TOO_MANY' ? 'import.audioUploadTooMany'
+      : data.code === 'LOCAL_AUDIO_UPLOAD_FILE_TOO_LARGE' ? 'import.audioUploadTooLarge' : '';
+    if (!key) return '';
+    const hint = window.I18n?.t(key, { limit: data.limit });
+    return hint && hint !== key ? hint : '';
+  }
+
   function getAudioUploadFailure(data) {
-    if (!Array.isArray(data?.failedFiles) || !data.failedFiles.length) return '';
-    const files = data.failedFiles.join(', ');
-    return window.I18n?.t('import.failedAudioFiles', { files }) || `無法匯入這些音訊檔案：${files}`;
+    if (!Array.isArray(data?.failedFiles) || !data.failedFiles.length) return getAudioUploadLimitHint(data);
+
+    const { failedFiles, fileFailures } = data;
+    const generic = (files) => window.I18n?.t('import.failedAudioFiles', { files })
+      || `無法匯入這些音訊檔案：${files}`;
+    if (!Array.isArray(fileFailures) || fileFailures.length !== failedFiles.length
+      || !failedFiles.every((name, i) => typeof name === 'string' && fileFailures[i]?.name === name)) {
+      return generic(failedFiles.join(', '));
+    }
+    const known = new Set(['LOCAL_AUDIO_READ_FAILED', 'LOCAL_AUDIO_PROCESS_FAILED', 'LOCAL_AUDIO_LIBRARY_ADD_FAILED']);
+    const groups = new Map();
+    for (const { name, code } of fileFailures) {
+      const key = known.has(code) ? code : '';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(name);
+    }
+    return Array.from(groups, ([code, names]) => {
+      const files = names.join(', ');
+      if (!code) return generic(files);
+      const key = 'import.audioFailure.' + code;
+      const message = window.I18n?.t(key, { files });
+      return (message && message !== key ? message : generic(files)) + ' (' + code + ')';
+    }).join(' / ');
   }
 
   return { dom, state, lyricS2T, getAudioUploadFailure };

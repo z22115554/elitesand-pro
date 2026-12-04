@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
+const { primaryModelFailureKind } = require('../utils/primary-model-error');
 const { Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const { safeRemove } = require('../utils/safe-remove');
@@ -220,6 +221,7 @@ async function downloadPrimaryModelFile(modelDir, { abortSignal, onProgress, log
   const finalPath = path.join(modelDir, file.filename);
   const partPath = finalPath + RESUME_SUFFIX;
   const errors = [];
+  const failureKinds = new Set();
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     for (let i = 0; i < file.sources.length; i++) {
@@ -237,19 +239,24 @@ async function downloadPrimaryModelFile(modelDir, { abortSignal, onProgress, log
         const actual = await sha256File(partPath);
         if (actual !== file.sha256) {
           safeRemove(partPath);
-          throw new Error(`檔案驗證失敗（SHA-256 不符），已刪除重新下載`);
+          throw Object.assign(new Error('檔案驗證失敗（SHA-256 不符），已刪除重新下載'), { code: 'MODEL_HASH_MISMATCH' });
         }
         fs.renameSync(partPath, finalPath);
         return { source: source.label };
       } catch (error) {
         if (error.code === 'CANCELLED' || abortSignal?.aborted) throw cancelledError();
-        errors.push(`${source.label}：${error.message}`);
-        log?.warn(`主分離模型從 ${source.label} 下載中斷（第 ${round + 1} 輪）：${error.message}`);
+        const kind = primaryModelFailureKind(error);
+        failureKinds.add(kind);
+        errors.push(`${source.label}：${kind}`);
+        log?.warn(`主分離模型來源失敗 [${kind}]（${source.label}，第 ${round + 1} 輪）：${error.message}`);
       }
     }
   }
   const error = new Error(`主分離模型所有下載來源都失敗，已下載的部分會保留，重試時接著下載。\n${errors.slice(-file.sources.length).join('\n')}`);
   error.code = 'ALL_SOURCES_FAILED';
+  error.modelFailureKind = failureKinds.size === 1 ? failureKinds.values().next().value : null;
+  // 每個來源各自的失敗種類；Mac 內測診斷靠這個判斷「有來源驗證失敗」（訊息已不含 SHA-256 字樣）。
+  error.modelFailureKinds = [...failureKinds];
   throw error;
 }
 

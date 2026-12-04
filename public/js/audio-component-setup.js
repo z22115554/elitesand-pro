@@ -158,7 +158,7 @@
             method: 'POST', signal: AbortSignal.timeout(12 * 60 * 1000),
           });
           const result = await response.json();
-          if (!response.ok || !result.ok) throw new Error(result.reason || t('guide.ffmpegDownloadFailed'));
+          if (!response.ok || !result.ok) throw new Error(result.reason ? window.I18n.translate(result.reason) : t('guide.ffmpegDownloadFailed'));
           const verified = await check();
           if (!verified.available) throw new Error(t('audioSetup.checkFailed'));
           window.dispatchEvent(new CustomEvent('elitesand:ffmpeg-invalidated'));

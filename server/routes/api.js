@@ -40,6 +40,8 @@ const usageTelemetry = require('../services/usage-telemetry');
 const macBetaDiagnostics = require('../services/mac-beta-diagnostics');
 
 // ─── Multer 設定（本地檔案上傳）───
+const MAX_AUDIO_UPLOAD_FILES = 20;
+const MAX_AUDIO_UPLOAD_FILE_MIB = 200;
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     const dir = downloadsDir;
@@ -67,8 +69,21 @@ const upload = multer({
       cb(err);
     }
   },
-  limits: { fileSize: 200 * 1024 * 1024, files: 20 }, // 單檔 200MB、單次最多 20 檔
+  limits: { fileSize: MAX_AUDIO_UPLOAD_FILE_MIB * 1024 * 1024, files: MAX_AUDIO_UPLOAD_FILES },
 });
+
+const parseAudioUpload = upload.array('files', 50);
+function receiveAudioUpload(req, res, next) {
+  parseAudioUpload(req, res, (error) => {
+    // Multer invokes its callback after rolling back files for the rejected batch.
+    const code = error?.code === 'LIMIT_FILE_COUNT' ? 'LOCAL_AUDIO_UPLOAD_TOO_MANY'
+      : error?.code === 'LIMIT_FILE_SIZE' ? 'LOCAL_AUDIO_UPLOAD_FILE_TOO_LARGE' : '';
+    if (!code) return next(error);
+    const limit = error.code === 'LIMIT_FILE_COUNT' ? MAX_AUDIO_UPLOAD_FILES : MAX_AUDIO_UPLOAD_FILE_MIB;
+    log.warn(code);
+    res.status(413).json({ error: '請求內容超過允許大小', code, limit });
+  });
+}
 
 // ─── Multer 設定（歌詞檔案上傳）───
 const lyricsStorage = multer.diskStorage({
@@ -110,7 +125,7 @@ router.use(require('./api/audio-restore'));
 router.use(require('./api/mac-beta-diag'));
 
 // ─── 本地檔案上傳 ───
-router.post('/upload', requirePin, upload.array('files', 50), async (req, res) => {
+router.post('/upload', requirePin, receiveAudioUpload, async (req, res) => {
   const start = Date.now();
   try {
     if (!req.files || req.files.length === 0) {
@@ -123,6 +138,7 @@ router.post('/upload', requirePin, upload.array('files', 50), async (req, res) =
       const warnings = [];
       const filePath = item.path;
       const metadata = await parseMusicFile(filePath);
+      item.failureCode = 'LOCAL_AUDIO_PROCESS_FAILED';
 
       // file.originalname 由 busboy 以 latin1 解碼（把 UTF-8 位元組逐一當字元），中日文檔名會亂碼；
       // 落盤檔名（multer storage）已各自還原，這裡同樣先還原成 UTF-8 再用於歌名/歌手。
@@ -189,7 +205,7 @@ router.post('/upload', requirePin, upload.array('files', 50), async (req, res) =
           if (lyricsResult.source) track.lyricsSource = lyricsResult.source;
         }
       } catch (e) {
-        log.warn(`歌詞搜尋失敗 (${track.artist} - ${track.title}): ${e.message}`);
+        log.warn(`LOCAL_AUDIO_LYRICS_LOOKUP_FAILED (${track.artist} - ${track.title}): ${e.message}`);
         warnings.push(`${track.title}：音訊已匯入，但自動歌詞搜尋失敗`);
       }
 
@@ -199,62 +215,67 @@ router.post('/upload', requirePin, upload.array('files', 50), async (req, res) =
       return { ...item, track: clean, warnings };
     }
 
-    async function discardFile(item, error) {
-      log.warn(`音訊匯入失敗 (${item.name}): ${error.message}`);
+    async function discardFile(item, code, error) {
+      // 畫面只拿固定碼；日誌保留檔名與實際錯誤，logger 會遮蔽本機路徑。
+      log.warn(`${code} (${item.name}): ${error?.message || error}`);
       for (const ownedPath of [item.path, item.coverPath].filter(Boolean)) {
         try {
           await fs.promises.unlink(ownedPath);
         } catch (cleanupError) {
-          if (cleanupError.code !== 'ENOENT') log.warn(`無法清理匯入檔案 (${path.basename(ownedPath)}): ${cleanupError.message}`);
+          if (cleanupError.code !== 'ENOENT') log.warn(`LOCAL_AUDIO_CLEANUP_FAILED (${path.basename(ownedPath)}): ${cleanupError.message}`);
         }
       }
-      return { failedFile: item.name };
+      return { name: item.name, code };
     }
 
     // At most two tracks hold metadata/cover buffers and search providers at once.
     // FFmpeg retains its existing global single-job lock.
     const processed = await mapConcurrent(req.files, 2, async (file) => {
-      const item = { path: file.path, name: Buffer.from(file.originalname, 'latin1').toString('utf8') };
+      const item = {
+        path: file.path,
+        name: Buffer.from(file.originalname, 'latin1').toString('utf8'),
+        failureCode: 'LOCAL_AUDIO_READ_FAILED',
+      };
       try {
         return await processFile(item);
       } catch (error) {
-        return discardFile(item, error);
+        return { failure: await discardFile(item, item.failureCode, error) };
       }
     });
 
     // Library-only and BGM uploads never enter the main playlist or playback.
     // Keep the library and response in the order in which the files were selected.
-    const tracks = [], warnings = [], failedFiles = [];
+    const tracks = [], warnings = [], fileFailures = [];
     for (const item of processed) {
       if (!item.track) {
-        failedFiles.push(item.failedFile);
+        fileFailures.push(item.failure);
         continue;
       }
       try {
         libraryStore.rememberImport(item.track);
       } catch (error) {
         if (libraryStore.peekEntry(item.track.id)?.filename !== item.track.filename) {
-          const failure = await discardFile(item, error);
-          failedFiles.push(failure.failedFile);
+          fileFailures.push(await discardFile(item, 'LOCAL_AUDIO_LIBRARY_ADD_FAILED', error));
           continue;
         }
-        log.warn(`歌曲已登錄，但匯入收尾失敗 (${item.name}): ${error.message}`);
+        log.warn(`LOCAL_AUDIO_LIBRARY_ADDED_FINALIZE_FAILED (${item.name}): ${error.message}`);
       }
       tracks.push(item.track);
       warnings.push(...item.warnings);
     }
 
     const duration = Date.now() - start;
+    const failedFiles = fileFailures.map(({ name }) => name);
     log.info(`上傳處理完成: ${tracks.length} 首歌曲，${failedFiles.length} 首失敗 (${duration}ms)`);
     log.perf('upload', duration, { trackCount: tracks.length });
     macBetaDiagnostics.milestone('local_import', tracks.length ? 'ok' : 'failed');
-    if (!tracks.length) return res.status(500).json({ error: '檔案處理失敗', failedFiles });
-    res.json({ success: true, tracks, warnings, failedFiles });
+    if (!tracks.length) return res.status(500).json({ error: '檔案處理失敗', failedFiles, fileFailures });
+    res.json({ success: true, tracks, warnings, failedFiles, fileFailures });
   } catch (err) {
     const duration = Date.now() - start;
-    log.error(`上傳處理失敗 (${duration}ms)`, err);
+    log.error(`LOCAL_AUDIO_UPLOAD_FAILED (${duration}ms)`, err);
     macBetaDiagnostics.milestone('local_import', 'failed');
-    res.status(500).json({ error: '檔案處理失敗', details: err.message });
+    res.status(500).json({ error: '檔案處理失敗' });
   }
 });
 
@@ -327,8 +348,12 @@ router.post('/youtube', requirePin, async (req, res) => {
     res.json({ success: true, track: safeTrack, ...(result.restore ? { restore: result.restore } : {}) });
   } catch (err) {
     const duration = Date.now() - start;
-    log.error(`YouTube 處理失敗 (${duration}ms)`, err);
     const classified = classifyImportError(err);
+    if (classified.component === 'yt-dlp') {
+      log.error(`YouTube 匯入失敗 [${classified.component}/${classified.stage}/${classified.code}] (${duration}ms)`);
+    } else {
+      log.error(`YouTube 處理失敗 (${duration}ms)`, err);
+    }
     // 使用者主動取消不是管線失敗，toImportTelemetryCode() 回傳 null 時完全不記錄
     // ——連 attempt 都不計，避免取消把「匯入到底穩不穩」的分母灌水。
     const telemetryCode = toImportTelemetryCode(classified.code);
@@ -417,6 +442,7 @@ router.post('/youtube/inspect', requirePin, async (req, res) => {
     res.json({ success: true, assessment });
   } catch (err) {
     const classified = classifyImportError(err);
+    if (classified.component === 'yt-dlp') log.warn(`YouTube 檢查失敗 [${classified.component}/${classified.stage}/${classified.code}]`);
     res.status(classified.status).json({
       error: classified.message,
       code: classified.code,

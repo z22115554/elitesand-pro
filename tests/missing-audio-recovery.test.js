@@ -723,7 +723,7 @@ test('連不上網路要分成獨立一類（下載策略看到就停）；被 Y
 test('下載流程：連不上網路時不再輪其他策略、不再跑降級查詢', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'server/services/audio-processor.js'), 'utf8');
   assert.match(src, /\['DISK_FULL', 'REGION_RESTRICTED', 'NETWORK_OFFLINE'\]\.includes\(classified\.code\)/);
-  assert.match(src, /isNetworkOfflineError\(primaryError\)\) throw primaryError/);
+  assert.match(src, /isNetworkOfflineError\(primaryError\) \|\| classifyImportError\(primaryError\)\.component === 'yt-dlp'\) throw primaryError/);
   assert.match(src, /isNetworkOfflineError\(err\)\) \{\s*log\.warn\(`yt-dlp 影片資訊失敗/);
 });
 

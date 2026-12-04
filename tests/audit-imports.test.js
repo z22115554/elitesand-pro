@@ -53,7 +53,7 @@ test('ESP-028: duplicate confirmation leaves no new orphan and replacement reuse
 
 test('影片不可用／逾時不可提早結束下載備援；啟動清理不可刪登錄過的 videoId.mp3', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'services', 'audio-processor.js'), 'utf8');
-  const abort = src.match(/if \(\[([^\]]*)\]\.includes\(classified\.code\)\)/);
+  const abort = src.match(/if \(classified\.component === 'yt-dlp' \|\| \[([^\]]*)\]\.includes\(classified\.code\)\)/);
   assert.ok(abort, 'abort list');
   assert.ok(!/VIDEO_UNAVAILABLE|IMPORT_TIMEOUT/.test(abort[1]), 'video-unavailable/timeout must still try the next strategy');
   const { ORPHAN_TEMP_EXTENSIONS } = require('../server/services/import-temp-registry');
