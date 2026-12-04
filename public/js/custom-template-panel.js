@@ -88,6 +88,13 @@
     e_PACKAGE_TOO_LARGE: ['檔案太大（上限 {maxMb} MB）。', 'The file is too large (max {maxMb} MB).', 'ファイルが大きすぎます（上限 {maxMb} MB）。', '파일이 너무 큽니다(최대 {maxMb}MB).', '文件太大（上限 {maxMb} MB）。'],
     e_PATH_INVALID: ['檔案裡有不安全的路徑（{path}），已拒絕。', 'The file contains an unsafe path ({path}).', '安全でないパス（{path}）が含まれています。', '안전하지 않은 경로({path})가 있습니다.', '文件里有不安全的路径（{path}），已拒绝。'],
     e_ID_CONFLICT_BUILTIN: ['模板 id 跟內建模板相同，不能安裝。', 'Its id collides with a built-in template.', 'ID が内蔵テンプレートと重複しています。', 'ID가 기본 템플릿과 겹칩니다.', '模板 id 跟内置模板相同，不能安装。'],
+    e_PACKAGE_EMPTY: ['沒有讀到模板檔案，請重新選取原始檔。', 'No template file was read. Select the original file again.', 'テンプレートを読み取れませんでした。元のファイルを選び直してください。', '템플릿 파일을 읽지 못했습니다. 원본 파일을 다시 선택하세요.', '没有读到模板文件，请重新选择原始文件。'],
+    e_PACKAGE_CORRUPT: ['無法讀取模板壓縮內容。請向作者重新取得原始檔。', 'The template archive could not be read. Get a fresh copy from its author.', 'テンプレートの圧縮内容を読み取れません。作者から元のファイルを取得し直してください。', '템플릿 압축 파일을 읽을 수 없습니다. 제작자에게 원본을 다시 받으세요.', '无法读取模板压缩内容。请向作者重新获取原始文件。'],
+    e_INSPECT_UNAVAILABLE: ['無法完成模板檢查，尚未送出安裝。請確認聲嶼已連線，再重新匯入。', 'The template could not be checked. No install request was sent. Reconnect to Elitesand Pro and try importing again.', 'テンプレートを確認できませんでした。インストール要求は送信されていません。接続してから再度読み込んでください。', '템플릿을 확인하지 못해 설치 요청을 보내지 않았습니다. 연결 후 다시 가져오세요.', '无法完成模板检查，尚未发送安装。请确认声屿已连接，再重新导入。'],
+    e_INSTALL_WRITE_FAILED: ['模板已通過檢查，但無法寫入安裝資料。請確認本機儲存空間和寫入權限後再匯入。', 'The template passed inspection, but the installation could not be written. Check local storage space and write permissions before importing again.', 'テンプレートの検査は通りましたが、インストールデータを書き込めません。空き容量と書き込み権限を確認してください。', '템플릿 검사는 통과했지만 설치 데이터를 쓰지 못했습니다. 저장 공간과 쓰기 권한을 확인하세요.', '模板已通过检查，但无法写入安装数据。请确认本机存储空间和写入权限后再导入。'],
+    e_INSTALL_UNCONFIRMED: ['無法確認模板是否已安裝。請先查看模板清單，再決定是否重新匯入。', 'The template installation could not be confirmed. Check the template list before importing again.', 'インストールを確認できませんでした。再度読み込む前にテンプレート一覧を確認してください。', '템플릿 설치를 확인할 수 없습니다. 다시 가져오기 전에 템플릿 목록을 확인하세요.', '无法确认模板是否已安装。请先查看模板列表，再决定是否重新导入。'],
+    e_PIN_RATE_LIMITED: ['PIN 嘗試次數過多，請稍後再試。', 'Too many PIN attempts. Try again later.', 'PIN の試行回数が多すぎます。しばらくしてからお試しください。', 'PIN 시도 횟수가 너무 많습니다. 나중에 다시 시도하세요.', 'PIN 尝试次数过多，请稍后再试。'],
+    e_CONTROLLER_PAIRING_REQUIRED: ['請先完成控制面板配對，再匯入模板。', 'Pair the control panel before importing a template.', 'テンプレートを読み込むには、先に操作パネルをペアリングしてください。', '템플릿을 가져오기 전에 제어 패널을 페어링하세요.', '请先完成控制面板配对，再导入模板。'],
     e_INSTALL_TOKEN_EXPIRED: ['確認逾時，請重新匯入一次。', 'The confirmation expired. Please import again.', '確認の有効期限が切れました。もう一度読み込んでください。', '확인 시간이 지났습니다. 다시 가져오세요.', '确认超时，请重新导入一次。'],
     e_PIN_REQUIRED: ['需要正確的 PIN 才能執行此操作', 'The correct PIN is required for this action.', 'この操作には正しい PIN が必要です。', '이 작업에는 올바른 PIN이 필요합니다.', '需要正确的 PIN 才能执行此操作'],
     e_DEV_LOCAL_ONLY: ['開發者模式只能在這台電腦上的面板設定。', 'Developer mode can only be set from the panel on this computer.', '開発者モードはこのパソコンのパネルからのみ設定できます。', '개발자 모드는 이 컴퓨터의 패널에서만 설정할 수 있습니다.', '开发者模式只能在这台电脑上的面板设置。'],
@@ -501,27 +508,43 @@
 
   // ─── 匯入：上傳檢查 → 確認框 → 安裝 ───
   let busy = false;
+  const installRejections = new Set(['INSTALL_TOKEN_EXPIRED', 'INSTALL_WRITE_FAILED', 'PIN_REQUIRED', 'PIN_RATE_LIMITED', 'CONTROLLER_PAIRING_REQUIRED']);
+  async function reportUnconfirmedInstall() {
+    toastWarn(errorText('INSTALL_UNCONFIRMED'));
+    await refreshList(); // Read-only: an equal version may already have been installed. Do not assume or retry.
+  }
+
   async function importFile(file) {
     if (busy) return;
     busy = true;
     toast(tr('checking'));
+    let installRequested = false;
     try {
       const fd = new FormData();
       fd.append('package', file, file.name);
       const res = await fetchPin('/api/custom-templates/inspect', { method: 'POST', body: fd });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) { toastError(errorText(data.code || 'UPLOAD_FAILED', data.params)); return; }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok !== true || typeof data.token !== 'string' || !data.token || typeof data.template?.id !== 'string' || !Array.isArray(data.template.inherits)) {
+        const code = data?.code && data.code !== 'UPLOAD_FAILED' ? data.code : 'INSPECT_UNAVAILABLE';
+        toastError(errorText(code, data?.params)); return;
+      }
       const accepted = await confirmInstall(data.template);
       if (!accepted) return;
+      installRequested = true;
       const res2 = await fetchPin('/api/custom-templates/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: data.token }) });
-      const done = await res2.json().catch(() => ({}));
-      if (!res2.ok || !done.ok) { toastError(errorText(done.code || 'UPLOAD_FAILED', done.params)); return; }
+      const done = await res2.json().catch(() => null);
+      if (!res2.ok || done?.ok !== true || done.id !== data.template.id || done.version !== data.template.version || !Array.isArray(done.templates)) {
+        if (installRejections.has(done?.code)) toastError(errorText(done.code));
+        else await reportUnconfirmedInstall();
+        return;
+      }
       faulted.delete(done.id);
       applyList(done.templates);
       const name = nameOf(data.template);
       toast(done.updated ? tr('updated', { name, v: done.version }) : tr('installed', { name }));
-    } catch (e) {
-      toastError(errorText('UPLOAD_FAILED'));
+    } catch (_) {
+      if (installRequested) await reportUnconfirmedInstall();
+      else toastError(errorText('INSPECT_UNAVAILABLE'));
     } finally {
       busy = false;
     }
