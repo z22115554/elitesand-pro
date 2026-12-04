@@ -124,7 +124,7 @@
       timeline.record({ audioTime: s.effectiveContextTime ?? s.contextTime, sourceTime: s.sourceTime, key: s.pitchShift,
         tempo: s.playbackRate, playing: s.playing, generation: s.generation, reason: s.playing ? 'playback' : 'pause' });
     }
-    if (detector.ctx !== s.audioContext && detector.mode !== 'off') attachDetector().catch(detectorError);
+    if (detector.ctx !== s.audioContext && detector.mode !== 'off') void attachCurrentDetector();
     engine.setKey(s.pitchShift || 0);
     if (previous && previous.valid && String(previous.track.id) === nextId
       && (previous.pitchShift !== s.pitchShift || previous.playbackRate !== s.playbackRate)) feedback.contextChanged();
@@ -544,7 +544,8 @@
   async function ensureDetector(ctx, request) {
     if (detector.ctx === ctx && detector.node) return detector.node;
     releaseDetectorNode();
-    await ctx.audioWorklet.addModule(WORKLET_URL);
+    try { await ctx.audioWorklet.addModule(WORKLET_URL); }
+    catch (_) { throw Object.assign(new Error('PRACTICE_DETECTOR_MODULE'), { code: 'PRACTICE_DETECTOR_MODULE' }); }
     if (request !== detector.request) return null;
     const node = new AudioWorkletNode(ctx, 'practice-pitch-detector');
     // 接到靜音的 gain 再到輸出，確保瀏覽器會一直跑它；聲音本身不會被聽到
@@ -611,25 +612,55 @@
     try { await job; } finally { if (detector.loading === job) detector.loading = null; }
   }
 
-  function detectorError(error) {
-    if (detector.mode === 'off') return;
-    detector.request++;
-    releaseDetectorNode(); stopMicStream();
-    detector.mode = 'off'; ui.source.value = 'off'; ui.deviceField.hidden = true;
-    ui.latency.disabled = true; syncLatencyProfile(true);
-    engine.setPlaying(false, engine.songTime());
-    toast(micErrorText(error), 'error');
+  // 等待期間換來源或音訊環境，舊的接線結果不能關掉新的輸入。
+  async function attachCurrentDetector() {
+    const audioContext = snapshot?.audioContext;
+    const job = attachDetector();
+    const request = detector.request;
+    try { await job; }
+    catch (error) {
+      if (detector.request === request && snapshot?.audioContext === audioContext) {
+        detectorError(error);
+        return false;
+      }
+    }
+    return true;
   }
 
-  // 瀏覽器丟回來的是英文技術訊息；常見的幾種換成白話＋下一步，其他才附原文
-  function micErrorText(error) {
-    const name = error && error.name || '';
-    const message = String(error && error.message || '');
-    if (name === 'NotAllowedError' || name === 'SecurityError') return t('practice.micDenied');
-    if (name === 'NotFoundError' || name === 'OverconstrainedError') return t('practice.micNotFound');
-    if (name === 'NotReadableError' || name === 'AbortError' && /device|track/i.test(message)) return t('practice.micBusy');
-    if (/worklet|addModule/i.test(message)) return t('practice.micWorklet');
-    return t('practice.micFailed', { message: message || name });
+  function detectorError(error) {
+    if (detector.mode === 'off') return;
+    const { key, code, chooseDevice } = detectorFailure(error, detector.mode);
+    detector.request++;
+    releaseDetectorNode(); stopMicStream();
+    detector.mode = 'off'; ui.source.value = 'off';
+    // Leave the picker usable if changing the selection is the recovery step.
+    ui.deviceField.hidden = !chooseDevice;
+    ui.gainField.hidden = true;
+    if (ui.echoField) ui.echoField.hidden = true;
+    ui.latency.disabled = true; syncLatencyProfile(true);
+    engine.setPlaying(false, engine.songTime());
+    console.warn(`[Practice] ${code}`);
+    toast(t(key), 'error');
+    renderGuideState();
+  }
+
+  function detectorFailure(error, mode) {
+    if (error?.code === 'PRACTICE_DETECTOR_MODULE') return { key: 'practice.micWorklet', code: 'PRACTICE_DETECTOR_MODULE' };
+    if (mode === 'demo') return { key: 'practice.demoInputFailed', code: 'PRACTICE_DEMO_INPUT' };
+    const name = error?.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return { key: 'practice.micDenied', code: 'PRACTICE_MIC_DENIED' };
+    }
+    if (name === 'OverconstrainedError' && error.constraint === 'deviceId') {
+      return { key: 'practice.micChooseDevice', code: 'PRACTICE_MIC_SELECTION', chooseDevice: true };
+    }
+    if (name === 'NotFoundError') {
+      return { key: 'practice.micNotFound', code: 'PRACTICE_MIC_NOT_FOUND', chooseDevice: true };
+    }
+    if (name === 'NotReadableError' || name === 'AbortError') {
+      return { key: 'practice.micOpenFailed', code: 'PRACTICE_MIC_OPEN_FAILED', chooseDevice: true };
+    }
+    return { key: 'practice.micInputFailed', code: 'PRACTICE_MIC_INPUT', chooseDevice: true };
   }
 
   async function setSource(mode) {
@@ -648,14 +679,10 @@
     ui.latency.disabled = mode !== 'mic';
     renderLatency();
     renderLevel(0, 0);
-    try {
-      if (mode === 'demo' && !(window.AppShared.isPracticeVocalAvailable && window.AppShared.isPracticeVocalAvailable())) {
-        toast(t('practice.demoNeedsVocals'), 'warning');
-      }
-      await attachDetector();
-    } catch (error) {
-      if (sourceRevision === detector.sourceRevision) detectorError(error);
+    if (mode === 'demo' && !(window.AppShared.isPracticeVocalAvailable && window.AppShared.isPracticeVocalAvailable())) {
+      toast(t('practice.demoNeedsVocals'), 'warning');
     }
+    if (!await attachCurrentDetector()) return;
     if (sourceRevision !== detector.sourceRevision) return;
     const clock = currentClock();
     engine.setPlaying(!!(snapshot && snapshot.playing) && detector.mode !== 'off', clock ? clock.t : 0);
