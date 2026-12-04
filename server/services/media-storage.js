@@ -114,37 +114,61 @@ function status() {
   };
 }
 
+class MediaMigrationError extends Error {
+  constructor(diagnostic, message, reason) {
+    super(message);
+    this.diagnostic = diagnostic;
+    this.reason = reason;
+  }
+}
+
+function migrationIoError(stage, error) {
+  const reason = error?.code === 'ENOSPC' ? 'disk_full'
+    : (['EACCES', 'EPERM', 'EROFS'].includes(error?.code) ? 'permission' : undefined);
+  return new MediaMigrationError(`MEDIA_MIGRATION_${stage}`, 'Media migration could not complete.', reason);
+}
+
+function describeMigrationFailure(error) {
+  if (!(error instanceof MediaMigrationError)) return { diagnostic: 'MEDIA_MIGRATION_FAILED' };
+  if (error.diagnostic === 'MEDIA_MIGRATION_VALIDATION') {
+    return { diagnostic: error.diagnostic, validationMessage: error.message };
+  }
+  return { diagnostic: error.diagnostic, ...(error.reason ? { reason: error.reason } : {}) };
+}
+
 function migrateToParent(parentDir, sourceOverride = null) {
   if (typeof parentDir !== 'string' || !path.isAbsolute(parentDir)) {
-    throw new Error('A valid destination folder is required.');
+    throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'A valid destination folder is required.');
   }
   if (sourceOverride !== null && (typeof sourceOverride !== 'string' || !path.isAbsolute(sourceOverride))) {
-    throw new Error('A valid source media folder is required.');
+    throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'A valid source media folder is required.');
   }
   const migrationSource = sourceOverride
     ? { sourceDir: path.resolve(sourceOverride), entries: visibleEntries(sourceOverride) }
     : resolveMigrationSource();
   const { sourceDir, entries } = migrationSource;
   if (!entries.length) {
-    throw new Error('No media files were found in the recorded media locations. The storage setting was not changed.');
+    throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'No media files were found in the recorded media locations. The storage setting was not changed.');
   }
   const destinationDir = resolveDestinationMediaDir(parentDir);
   const installRoot = process.env.ELITESAND_INSTALL_ROOT;
   if (installRoot && isSubpath(path.resolve(installRoot), destinationDir)) {
-    throw new Error('Media storage must be outside the application installation folder.');
+    throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'Media storage must be outside the application installation folder.');
   }
   if (samePath(sourceDir, destinationDir)) {
-    throw new Error('The selected folder is already the current media folder.');
+    throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'The selected folder is already the current media folder.');
   }
   if (isSubpath(sourceDir, destinationDir) || isSubpath(destinationDir, sourceDir)) {
-    throw new Error('The destination cannot be inside the source media folder.');
+    throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'The destination cannot be inside the source media folder.');
   }
   if (visibleEntries(destinationDir).length) {
-    throw new Error('The destination already contains files. Choose an empty location.');
+    throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'The destination already contains files. Choose an empty location.');
   }
 
-  ensureMarker(destinationDir);
+  let stage = 'PREPARE';
   try {
+    ensureMarker(destinationDir);
+    stage = 'COPY';
     for (const name of entries) {
       fs.cpSync(path.join(sourceDir, name), path.join(destinationDir, name), {
         recursive: true,
@@ -152,11 +176,12 @@ function migrateToParent(parentDir, sourceOverride = null) {
         force: false,
       });
     }
+    stage = 'SETTINGS';
     writeConfiguration(destinationDir);
   } catch (error) {
     // The destination is owned by this operation only when its marker exists;
     // leave copied files intact for recovery rather than deleting unknown data.
-    throw new Error(`Media copy did not complete: ${error.message}`);
+    throw migrationIoError(stage, error);
   }
 
   let oldFilesRemoved = true;
@@ -185,4 +210,5 @@ module.exports = {
   writeConfiguration,
   status,
   migrateToParent,
+  describeMigrationFailure,
 };

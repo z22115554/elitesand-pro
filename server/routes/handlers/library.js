@@ -102,7 +102,9 @@ function registerLibraryHandlers(io, socket, ctx, {
     try {
       reply({ ok: true, ...mediaStorage.migrateToParent(data?.parentDir) });
     } catch (error) {
-      reply({ ok: false, error: 'migration_failed', message: error.message });
+      const failure = mediaStorage.describeMigrationFailure(error);
+      log.warn(`媒體庫搬遷未完成 [${failure.diagnostic}]${failure.reason ? ` [${failure.reason}]` : ''}`);
+      reply({ ok: false, error: 'migration_failed', ...failure });
     }
   });
 
