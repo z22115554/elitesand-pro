@@ -407,12 +407,13 @@
         readiness.ytdlp = !!data.ytdlp?.available;
         readiness.ffmpeg = !!data.ffmpeg?.available;
         setReadiness('guide-check-ytdlp', readiness.ytdlp, readiness.ytdlp ? `yt-dlp ${data.ytdlp.version}` : '找不到 yt-dlp');
-        setReadiness('guide-check-ffmpeg', readiness.ffmpeg, readiness.ffmpeg ? 'FFmpeg 已就緒' : '找不到 FFmpeg');
+        const ffmpegMessage = ffmpegReadinessText(data.ffmpeg);
+        setReadiness('guide-check-ffmpeg', readiness.ffmpeg, ffmpegMessage);
         const downloadBtn = document.getElementById('guide-ffmpeg-download');
         if (downloadBtn && !downloadBtn.dataset.busy) {
           downloadBtn.hidden = readiness.ffmpeg || !data.ffmpeg?.downloadable;
         }
-        setReadiness('ffmpeg-status', readiness.ffmpeg, readiness.ffmpeg ? 'FFmpeg 已就緒' : '找不到 FFmpeg，YouTube 匯入的轉檔步驟需要它');
+        setReadiness('ffmpeg-status', readiness.ffmpeg, ffmpegMessage);
         const settingsFfmpegBtn = document.getElementById('ffmpeg-download-btn');
         if (settingsFfmpegBtn && !settingsFfmpegBtn.dataset.busy) {
           settingsFfmpegBtn.hidden = readiness.ffmpeg || !data.ffmpeg?.downloadable;
@@ -438,6 +439,23 @@
         updateChecklist();
       }).catch(() => { checklist.twitch = false; updateChecklist(); });
       return systemCheckRequest;
+    }
+
+    function ffmpegReadinessText(info) {
+      if (info?.available) return 'FFmpeg 已就緒';
+      const reasons = {
+        missing: ['guide.toolProbeMissing', '{tool} 找不到，請安裝或修復元件。'],
+        timeout: ['guide.toolProbeTimeout', '{tool} 檢查逾時，請重新檢查。'],
+        error: ['guide.toolProbeError', '{tool} 無法執行，請檢查權限或重新安裝元件。'],
+      };
+      for (const [tool, reason] of [['FFmpeg', info?.failureReason], ['FFprobe', info?.ffprobeFailureReason]]) {
+        if (typeof reason !== 'string' || !Object.hasOwn(reasons, reason)) continue;
+        const [key, fallback] = reasons[reason];
+        const localized = window.I18n?.t?.(key, { tool });
+        const text = localized && localized !== key ? localized : fallback.replace('{tool}', tool);
+        return `${text} [${tool.toUpperCase()}_CHECK_${reason.toUpperCase()}]`;
+      }
+      return 'FFmpeg 檢查失敗';
     }
 
     function forceRefreshFfmpegReadiness() {

@@ -101,6 +101,8 @@ async function probeTools(options, nowMs) {
     ffmpeg: {
       ...ffmpeg, available: audioToolsAvailable, ffprobeAvailable: ffprobe.available,
       downloadable: !audioToolsAvailable, download: ffmpegProvider.getDownloadInfo(),
+      failureReason: ffmpegProbe.state === 'ok' ? null : ffmpegProbe.state,
+      ffprobeFailureReason: ffprobeProbe.state === 'ok' ? null : ffprobeProbe.state,
     },
   };
   // 只在真的重新探測時記錄（跳過快取命中），避免 60 秒內同一個結果被記很多次；
@@ -108,6 +110,12 @@ async function probeTools(options, nowMs) {
   // 2.4.0 起細分原因：ok／missing（找不到）／timeout／error。畫面上顯示的內容不變。
   usageTelemetry.recordDependency('ytdlp', ytdlpProbe.state);
   usageTelemetry.recordDependency('ffmpeg', combinedState(ffmpegProbe.state, ffprobeProbe.state));
+  if (options.force && !audioToolsAvailable) {
+    const codes = [];
+    if (payload.ffmpeg.failureReason) codes.push(`FFMPEG_CHECK_${payload.ffmpeg.failureReason.toUpperCase()}`);
+    if (payload.ffmpeg.ffprobeFailureReason) codes.push(`FFPROBE_CHECK_${payload.ffmpeg.ffprobeFailureReason.toUpperCase()}`);
+    require('../utils/logger').createLogger('SystemCheck').warn(`音訊元件探測未完成 [${codes.join(', ')}]`);
+  }
   return {
     checkedAt: nowMs,
     payload,
