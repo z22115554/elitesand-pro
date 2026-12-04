@@ -1563,6 +1563,7 @@
     'home.lyricNow.label': ['目前歌詞（對時用）', 'Current lyric (for timing)', '現在の歌詞（タイミング用）', '현재 가사(타이밍용)', '当前歌词（对时用）'],
     'home.lyricNow.empty': ['尚無歌詞', 'No lyrics yet', 'まだ歌詞がありません', '아직 가사가 없습니다', '尚无歌词'],
     'playback.outroPauseFinished': ['「{title}」在尾奏暫停，已視為唱完：歌詞與歌單已清除', '“{title}” was paused during the outro and is now marked as sung; lyrics and setlist were cleared', '「{title}」はアウトロで一時停止したため歌唱済みにしました。歌詞とセットリストをクリアしました', '“{title}”을(를) 아웃트로에서 일시정지해 부른 곡으로 처리했습니다. 가사와 세트리스트를 지웠습니다', '“{title}”在尾奏暂停，已视为唱完：歌词与歌单已清除'],
+    'lyrics.timelineNotSent': ["未能送出逐行時間軸。已保留編輯，請確認連線後再按套用。","Could not send the edited lyric timing. Your edits are still here. Check the connection, then press Apply again.","編集した歌詞のタイミングを送信できませんでした。編集内容は残っています。接続を確認してから、もう一度「適用」を押してください。","편집한 가사 타이밍을 전송하지 못했습니다. 편집 내용은 그대로 있습니다. 연결을 확인한 뒤 다시 적용을 누르세요.","未能发送逐行时间轴。已保留编辑，请确认连接后再次点击应用。"],
     'home.lyricNow.noTimeline': ['這首歌詞沒有時間軸', 'This lyric has no timeline', 'この歌詞にはタイムラインがありません', '이 가사에는 타임라인이 없습니다', '这首歌词没有时间轴'],
     'home.countdownAlign.boxLabel': ['倒數對齊：從第一句前 10 秒開始播放並倒數；聽到第一個字時按「對齊第一句」定位', 'Countdown align: playback starts 10s before the first line and counts down; tap "Align first line" when you hear the first word', 'カウントダウン合わせ：最初の行の 10 秒前から再生してカウントダウン。最初の言葉が聞こえたら「最初の行に合わせる」を押す', '카운트다운 정렬: 첫 줄 10초 전부터 재생하며 카운트다운; 첫 단어가 들리면 "첫 줄 맞추기"를 누르세요', '倒数对齐：从第一句前 10 秒开始播放并倒数；听到第一个字时按“对齐第一句”定位'],
     'playlist.switchConfirm.title': ['換成這首？', 'Switch to this song?', 'この曲に切り替えますか？', '이 곡으로 바꿀까요?', '换成这首？'],

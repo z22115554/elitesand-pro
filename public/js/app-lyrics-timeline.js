@@ -152,9 +152,15 @@
       // 依時間排序：使用者可能把某行調到比前一行晚，顯示端逐行比對「下一句時間」判斷換行，
       // 順序錯亂會导致跳字/卡住，套用前排序保險。
       const sorted = [...ltWorkingLines].sort((a, b) => a.time - b.time);
-      if (window.VKState && window.VKState.applyManualLyrics) {
-        // 逐行時間軸只是微調同一份歌詞，來源不變，不觸發偏移切換。
-        window.VKState.applyManualLyrics(track.id, ltLyricPayload.lyrics, ltLyricPayload.lyricsType, sorted, undefined, ltLyricPayload.lyricsSource);
+      // 逐行時間軸只是微調同一份歌詞，來源不變，不觸發偏移切換。
+      const sent = window.VKState?.applyManualLyrics?.(
+        track.id, ltLyricPayload.lyrics, ltLyricPayload.lyricsType, sorted, undefined, ltLyricPayload.lyricsSource,
+      );
+      if (sent !== true) {
+        console.warn('[Lyrics] LYRICS_TIMELINE_SEND_UNCONFIRMED');
+        AppShared.showToast(window.I18n ? window.I18n.t('lyrics.timelineNotSent')
+          : '未能送出逐行時間軸。已保留編輯，請確認連線後再按套用。', 'warning');
+        return;
       }
       AppShared.showToast(tr('已套用逐行時間軸'));
       closeLyricsTimeline();
@@ -331,7 +337,7 @@
     }
 
     // 通知後端暫存（帶上歌詞來源，讓伺服器切換各來源記住的時間偏移）
-    SocketClient.send('lyrics:manual', {
+    const sent = SocketClient.send('lyrics:manual', {
       trackId,
       lyrics,
       lyricsType,
@@ -341,6 +347,7 @@
     });
 
     AppShared.renderPlaylist();
+    return sent;
   }
 
   // 供 window.VKState.applyManualLyrics（app.js）與這個檔案自己的上傳/貼上流程呼叫
