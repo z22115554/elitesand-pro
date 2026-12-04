@@ -684,7 +684,7 @@ const KaraokeEngine = (() => {
     // 觸發效果：onLineEnter。快速模式（拖曳進度條/連續跳轉）時跳過入場動畫與粒子，
     // 避免每次 seek 都重跑大量 gsap/粒子 → 渲染卡死（OBS 拖曳時歌詞卡住需重整的主因）。
     if (!fastMode) {
-      const effects = getActiveEffects();
+      const effects = getActiveEffects(style);
       for (const effect of effects) {
         if (effect.onLineEnter) {
           try { effect.onLineEnter(lineEl, line, style); } catch (e) { console.warn(`[Karaoke] 效果 ${effect.name} onLineEnter 錯誤:`, e); }
@@ -807,7 +807,7 @@ const KaraokeEngine = (() => {
       charEl.classList.add('active');
       if (!effects) {
         style = StylePresets.getParams();
-        effects = getActiveEffects();
+        effects = getActiveEffects(style);
       }
       for (const effect of effects) {
         if (effect.onWordActive) {
@@ -828,7 +828,7 @@ const KaraokeEngine = (() => {
   function runFrameEffects(timeMs) {
     if (fastMode || !previousLineEl) return;
     const style = StylePresets.getParams();
-    const effects = getActiveEffects();
+    const effects = getActiveEffects(style);
 
     for (const effect of effects) {
       if (effect.onFrame) {
@@ -837,8 +837,7 @@ const KaraokeEngine = (() => {
     }
   }
 
-  function getActiveEffects() {
-    const style = StylePresets.getParams();
+  function getActiveEffects(style) {
     const isKrc = isWordMode(); // 逐字停用後一律走逐句效果（stagger 等），讓逐句也有逐字入場動畫
     const effectNames = style.effects || (isKrc ? ['ktv-fill'] : ['stagger']);
 
@@ -930,7 +929,7 @@ const KaraokeEngine = (() => {
         }
       });
 
-      const effects = getActiveEffects();
+      const effects = getActiveEffects(style);
       for (const effect of effects) {
         if (effect.onLineExit) {
           try { effect.onLineExit(historyLine, style); } catch (e) { /* 靜默 */ }
