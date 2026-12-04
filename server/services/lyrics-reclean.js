@@ -90,7 +90,7 @@ async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile,
   }
   const summaries = libraryStore.getLibrary().filter((entry) => entry && entry.id);
   const ids = summaries.map((entry) => entry.id);
-  // 「鎖定」（使用者手動選過歌詞）只在摘要上算得出來，原始 entry 沒有這個欄位
+  // 摘要若已帶鎖定標記就保留；正式 getLibrary() 回原始 entry，需再問媒體庫目前的鎖定狀態。
   const lockedIds = new Set(summaries.filter((entry) => entry.lyricsLocked).map((entry) => String(entry.id)));
   const changed = [];
   for (let n = 0; n < ids.length; n++) {
@@ -99,7 +99,8 @@ async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile,
     try {
       const entry = libraryStore.getEntry(id);
       if (!entry || entry.manualLyrics) continue;
-      if (!lockedIds.has(String(id)) && shouldClearPlaceholder(entry, isPlaceholder)) {
+      if (!lockedIds.has(String(id)) && shouldClearPlaceholder(entry, isPlaceholder)
+        && !libraryStore.isLyricsLocked?.(entry)) {
         libraryStore.updateMeta(id, { lyrics: '', parsedLyrics: [] });
         changed.push(id);
         log?.info?.(`歌詞重洗：${entry.title || id} 只有純音樂佔位文字，改成沒有歌詞`);

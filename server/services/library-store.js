@@ -897,7 +897,7 @@ module.exports = {
   recoveryUrlFor, audioRecoveryKind, deriveYouTubeVideoId, backfillYouTubeUrl, youtubeWatchUrl,
   getLibrary, getLibrarySummary, toLibrarySummary,
   collectMediaFilenames, getProcessingMediaFilenames,
-  isEntryDurable, setDurabilityListener, setBeforeRemovalListener, setProtectedEntryIdsProvider, setLyricsLockedProvider,
+  isEntryDurable, setDurabilityListener, setBeforeRemovalListener, setProtectedEntryIdsProvider, setLyricsLockedProvider, isLyricsLocked,
   remove, clear, cleanupAudio, setErrorReporter, saveNow,
   MAX_ENTRIES,
 };
