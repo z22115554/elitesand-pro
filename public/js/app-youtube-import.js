@@ -1275,11 +1275,15 @@
           AppShared.renderPlaylist();
           if (state.currentTrackIndex === -1 && job.placement !== 'next') {
             AppShared.playTrack(state.playlist.length - 1, false); // 匯入後載入待命，不自動播放
-          } else if (state.currentTrackIndex === -1 && placement?.ok && Number.isInteger(placement.insertAt)) {
-            // playlist:update is emitted before the server acknowledgement, so by
-            // this point the authoritative appended track is already in state.
-            // 沒在播時一樣載入待命；唱完一首（清單有游標）時伺服器會插在剛唱完那首後面（placement=next）。
-            AppShared.playTrack(placement.insertAt, false);
+          } else if (state.currentTrackIndex === -1 && placement?.ok && !AppShared.isPlaying?.()) {
+            // The insert index describes the server's earlier snapshot. A later push
+            // may reorder or remove that row before this acknowledgement arrives.
+            const inserted = placement.track;
+            if (typeof inserted?.entryId === 'string' && inserted.entryId) {
+              const liveIndex = state.playlist.findIndex(track => track?.entryId === inserted.entryId
+                && track.id === inserted.id);
+              if (liveIndex >= 0) AppShared.playTrack(liveIndex, false);
+            }
           }
           const placementKey = job.placement === 'next'
             ? (placement?.placement === 'next' ? 'import.placement.next' : 'import.placement.endBecauseIdle')
