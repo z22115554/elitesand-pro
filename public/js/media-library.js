@@ -597,16 +597,33 @@
     });
   }
 
+  const pendingSeparationStarts = new Set();
+
   async function startSeparation(item, row) {
     const btn = row.querySelector('.lib-separate');
-    if (!btn || btn.disabled) return;
+    const key = String(item.id);
+    // A virtualized row can be replaced while waiting for the component or HTTP reply.
+    if (!btn || btn.disabled || pendingSeparationStarts.has(key)) return;
+    pendingSeparationStarts.add(key);
+    btn.disabled = true;
     try {
-      if (!await window.AiSeparation.ensureReady()) return;
+      await startSeparationRequest(item, btn);
+    } finally {
+      pendingSeparationStarts.delete(key);
+    }
+  }
+
+  async function startSeparationRequest(item, btn) {
+    try {
+      if (!await window.AiSeparation.ensureReady()) {
+        btn.disabled = false;
+        return;
+      }
     } catch (error) {
+      btn.disabled = false;
       toast(tr(`無法準備 AI 伴奏元件：${error.message}`), 'error');
       return;
     }
-    btn.disabled = true;
     btn.textContent = viewMode === 'grid' ? tx('library.grid.making') : tx('aiJob.preparing');
     try {
       const res = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(item.id)}/separate`, { method: 'POST' });
