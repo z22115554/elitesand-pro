@@ -1102,9 +1102,23 @@
     let html = '';
     if (st && st.running) {
       const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
-      html = `<span>${escapeHtml(tx('missingAudio.batch.running', { done: st.done, total: st.total }))}</span>
+      const label = tx('missingAudio.batch.running', { done: st.done, total: st.total });
+      const cancelLabel = tx('missingAudio.cancel');
+      const children = missingBatchEl.children;
+      const [status, progress, cancel] = children || [];
+      // Progress can arrive between pressing and releasing Cancel. Keep that button and its focus.
+      if (!st.finished && children?.length === 3 && status.tagName === 'SPAN'
+          && progress.className === 'lib-missing-batch-progress' && cancel.dataset.missingBatch === 'cancel') {
+        if (status.textContent !== label) status.textContent = label;
+        if (progress.style.getPropertyValue('--ma-progress') !== `${pct}%`) {
+          progress.style.setProperty('--ma-progress', `${pct}%`);
+        }
+        if (cancel.textContent !== cancelLabel) cancel.textContent = cancelLabel;
+        return;
+      }
+      html = `<span>${escapeHtml(label)}</span>
         <span class="lib-missing-batch-progress" style="--ma-progress:${pct}%"><span></span></span>
-        <button type="button" class="btn btn-sm btn-ghost" data-missing-batch="cancel">${escapeHtml(tx('missingAudio.cancel'))}</button>`;
+        <button type="button" class="btn btn-sm btn-ghost" data-missing-batch="cancel">${escapeHtml(cancelLabel)}</button>`;
     } else {
       html = `<span>${escapeHtml(tx('missingAudio.batch.summary', { recoverable: recoverable.length, local }))}</span>
         <button type="button" class="btn btn-sm" data-missing-batch="start"${recoverable.length ? '' : ' disabled'}>${escapeHtml(tx('missingAudio.batch.start', { count: recoverable.length }))}</button>`;
