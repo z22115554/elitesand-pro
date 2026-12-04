@@ -183,6 +183,7 @@ module.exports = function socketHandler(io, {
     broadcastState: ctx.broadcastState,
     measure: (filename) => AudioProcessorService.measureLoudnessQueued(path.join(downloadsDir, filename)),
     audioExists: libraryStore.audioExists,
+    readLibraryFilename: (id) => libraryStore.peekEntry(id)?.filename,
     updateLibraryMeta: libraryStore.updateMeta,
   }).start();
 

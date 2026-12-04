@@ -20,6 +20,7 @@ function createLoudnessBackfill({
   measure,
   audioExists,
   updateLibraryMeta = () => {},
+  readLibraryFilename = () => null,
   startDelayMs = DEFAULT_START_DELAY_MS,
   logger = createLogger('Loudness'),
 } = {}) {
@@ -43,15 +44,22 @@ function createLoudnessBackfill({
     let skipped = 0;
     try {
       for (const track of pendingTracks()) {
+        const filename = track.filename;
         let lufs = null;
-        try { lufs = await measure(track.filename); } catch (_) { lufs = null; }
+        try { lufs = await measure(filename); } catch (_) { lufs = null; }
         if (typeof lufs !== 'number' || !Number.isFinite(lufs)) { skipped++; continue; }
+        // 補回音檔可能在量測期間就地換掉這一列；舊檔值不屬於新檔。
+        if (track.filename !== filename) { skipped++; continue; }
         track.loudnessLufs = lufs;
-        // currentTrack 可能是同 id 的另一份快照（播放時複製），要一起補上
-        if (playState.currentTrack && playState.currentTrack.id === track.id) {
-          playState.currentTrack.loudnessLufs = lufs;
+        const current = playState.currentTrack;
+        // 同曲快照仍一起補；若同一 ID 已指向明確不同的檔案就保留新值。
+        if (current && current.id === track.id && (!current.filename || current.filename === filename)) {
+          current.loudnessLufs = lufs;
         }
-        updateLibraryMeta(track.id, { loudnessLufs: lufs });
+        const libraryFilename = readLibraryFilename(track.id);
+        if (!libraryFilename || libraryFilename === filename) {
+          updateLibraryMeta(track.id, { loudnessLufs: lufs });
+        }
         measured++;
       }
       if (measured > 0) {
