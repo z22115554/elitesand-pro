@@ -284,9 +284,11 @@ async function listSystemFonts(refresh = false) {
       assetsById.set(id, asset);
     }
     cache = { fonts, aliases, assets, assetsById, scannedAt: Date.now(), fileCount: files.length };
-    scanning = null;
     return cache;
-  })();
+  })().finally(() => {
+    // A failed refresh must not pin its rejected promise until restart.
+    scanning = null;
+  });
   return scanning;
 }
 
