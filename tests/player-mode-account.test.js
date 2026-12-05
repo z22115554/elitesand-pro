@@ -83,6 +83,8 @@ function account({ dataDir, secureStorage, listPlaylists = null, now = undefined
         findBrowserImpl: async () => ({ ok: true, kind: 'test', path: '/bin/true' }),
         runSignInFlowImpl: async () => ({ code: 'signed-in', cookies: COOKIES.map((c) => ({ ...c })) }),
         fetchImpl: listPlaylists || (async () => { throw new Error('offline'); }),
+        // 測試資料夾當成使用者資料夾（Windows 沒有加密器時保存檔只准放在使用者資料夾裡；CI 的暫存區不在裡面）
+        env: { ...process.env, USERPROFILE: ROOT },
         ...(now ? { now } : {}),
       });
     },

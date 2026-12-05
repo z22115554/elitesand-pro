@@ -40,6 +40,9 @@ function accountWith(dataDir, cookies, extra = {}) {
     log: null,
     findBrowserImpl: async () => ({ ok: true, kind: 'test', path: '/bin/true' }),
     runSignInFlowImpl: async () => ({ code: 'signed-in', cookies }),
+    // Windows 沒有加密器時，保存檔只准放在使用者資料夾裡（否則只放記憶體）。測試資料夾在系統暫存區，
+    // CI 的暫存區不在使用者資料夾裡：明確把這次的測試根目錄當成使用者資料夾，結果才不看機器。
+    env: { ...process.env, USERPROFILE: runtime },
     ...extra,
   });
 }

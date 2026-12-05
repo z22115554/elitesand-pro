@@ -303,7 +303,9 @@ test('自動播放：推薦抓不到（失敗、逾時、全被濾掉）→ 照�
   const { player: slow } = makePlayer({ mixes: { seedBBBBBBB: { promise: new Promise(() => {}) } } });
   slow.playItems([yt('seedBBBBBBB')], 'yt:seedBBBBBBB');
   slow.ended('yt:seedBBBBBBB');
-  await slow._pendingAutoContinue();
+  // 逾時計時器設成不擋程式結束（unref）；推薦又永遠不回來時，事件迴圈會先空掉、測試框架提早判失敗。等待期間自己撐著。
+  const keepAlive = setInterval(() => {}, 50);
+  try { await slow._pendingAutoContinue(); } finally { clearInterval(keepAlive); }
   assert.equal(slow._queue.current(), null, '逾時就停');
 
   const { player: filtered } = makePlayer({ mixes: { seedCCCCCCC: [entry('seedCCCCCCC')] } });
