@@ -2684,7 +2684,7 @@
     'audioViz.colorCustom': ['自訂', 'Custom', 'カスタム', '직접 선택', '自定义'],
     'audioViz.colorLyricTitle': ['跟著歌詞：用歌詞的強調色配出兩個顏色，換模板或換顏色時一起變', 'Match lyrics: builds two colors from the lyric highlight color and changes along with it when you switch templates or colors', '歌詞に合わせる：歌詞の強調色から 2 色を作り、テンプレートや色を変えると一緒に変わります', '가사에 맞춤: 가사 강조색으로 두 가지 색을 만들고, 템플릿이나 색을 바꾸면 함께 바뀝니다', '跟着歌词：用歌词的强调色配出两个颜色，换模板或换颜色时一起变'],
     'audioViz.colorCustomTitle': ['自訂：自己選兩個顏色，音波在兩色之間漸層', 'Custom: pick two colors yourself; the visualizer blends between them', 'カスタム：2 色を自分で選びます。ビジュアライザーは 2 色のグラデーションになります', '직접 선택: 두 가지 색을 직접 고르면 비주얼라이저가 두 색 사이로 그러데이션됩니다', '自定义：自己选两个颜色，音波在两色之间渐变'],
-    'audioViz.color1Label': ['主色', 'Main color', 'メインの色', '주 색상', '主色'],
+    'audioViz.color1Label': ['主色', 'Main color', 'メインカラー', '메인 컬러', '主色'],
     'audioViz.color2Label': ['副色', 'Second color', '2 色目', '보조 색상', '副色'],
     'audioViz.sizeLabel': ['大小', 'Size', 'サイズ', '크기', '大小'],
     'audioViz.opacityLabel': ['濃淡', 'Strength', '濃さ', '농도', '浓淡'],
