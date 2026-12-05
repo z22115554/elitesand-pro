@@ -83,6 +83,14 @@ const YTDLP_CLIENT_FALLBACK_STRATEGIES = [
   { id: 'android-audio', extraArgs: [], cookieArgs: [], extractorArgs: ['--extractor-args', 'youtube:player_client=android'], format: 'bestaudio/best', concurrentFragments: 4 },
   { id: 'ios-audio', extraArgs: [], cookieArgs: [], extractorArgs: ['--extractor-args', 'youtube:player_client=ios'], format: 'bestaudio/best', concurrentFragments: 4 },
 ];
+/** 比對「先搜的歌詞」跟解析結果是不是同一首：忽略大小寫、全半形、空白與標點。兩邊都要有值。 */
+function lyricsMatchKey(artist, title) {
+  const norm = (value) => String(value || '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+  const a = norm(artist);
+  const t = norm(title);
+  return a && t ? `${a}|${t}` : '';
+}
+
 // 播放模式不轉 mp3、直接播的下載格式（瀏覽器與 Electron 都能播）
 const PLAYABLE_ORIGINAL_AUDIO_EXTS = new Set(['.webm', '.m4a', '.opus', '.ogg', '.mp3', '.aac']);
 const YTDLP_SOURCE_FORMAT_PRINT = 'after_move:__ES_FORMAT__%(format_id)s|%(acodec)s|%(abr)s|%(protocol)s';
@@ -655,6 +663,7 @@ class AudioProcessor {
       isBatch: true,
       priority: 'interactive',
       deferLyrics: true,
+      ...(options.lyricsHint ? { lyricsHint: options.lyricsHint } : {}),
     };
     // 封面縮圖也在同一個佇列工作裡、音檔之後才抓（不另開同時進行的下載）；抓不到不影響這首。
     const promise = runQueued(async () => {
@@ -685,6 +694,18 @@ class AudioProcessor {
       if (typeof this._progressEmitter === 'function') this._progressEmitter({ requestId: options.requestId, stage, percent });
       if (typeof options.onProgress === 'function') options.onProgress({ requestId: options.requestId, stage, percent });
     };
+    // 播放模式：清單上已經有歌名、歌手（搜尋結果／歌單），點下去就先拿它搜歌詞，跟 yt-dlp 取資訊同時跑。
+    // 等影片資訊回來、解析出的歌手歌名一樣才採用；不一樣就丟掉照常再搜，不拿可能配錯的歌詞。
+    let lyricsHintTask = null;
+    let lyricsHintKey = '';
+    const hint = options.lyricsHint;
+    if (hint && !restoreEntry && lyricsMatchKey(hint.artist, hint.title)) {
+      lyricsHintKey = lyricsMatchKey(hint.artist, hint.title);
+      const hintStart = Date.now();
+      lyricsHintTask = LyricsEngine.search(String(hint.artist), String(hint.title), Number(hint.duration) || 0)
+        .catch(e => { log.warn('預先搜尋歌詞失敗: ' + e.message); return null; })
+        .finally(() => log.perf('lyrics-search-early', Date.now() - hintStart, { title: hint.title }));
+    }
     progress('正在取得影片資訊');
     const infoStart = Date.now();
     const prefetched = takePrefetchedInfo(url);
@@ -753,6 +774,12 @@ class AudioProcessor {
     const deferLyrics = options.deferLyrics === true;
     let audioDelivered = false;
     const startLyrics = (artist, title) => {
+      if (lyricsHintTask && lyricsMatchKey(artist, title) === lyricsHintKey) {
+        const early = lyricsHintTask;
+        lyricsHintTask = null;
+        log.info('歌詞：沿用點歌時先搜的結果');
+        return early;
+      }
       if (!audioDelivered) progress('正在搜尋歌詞');
       const started = Date.now();
       return LyricsEngine.search(artist, title, info.duration || 0)

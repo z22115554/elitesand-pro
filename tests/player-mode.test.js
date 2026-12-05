@@ -427,7 +427,10 @@ function lateAudioProcessor() {
   const ffmpeg = [];
   audio.ffmpeg = ffmpeg;
   audio.resolveLate = (videoId, fields) => pending.get(videoId)(fields);
-  audio.fetchForPlayer = async (url, { cacheDir }) => {
+  audio.fetchOptions = [];
+  audio.fetchForPlayer = async (url, options) => {
+    const { cacheDir } = options;
+    audio.fetchOptions.push(options);
     const videoId = new URL(url).searchParams.get('v');
     fs.mkdirSync(cacheDir, { recursive: true });
     fs.writeFileSync(path.join(cacheDir, `${videoId}.webm`), Buffer.alloc(2048, 2));
@@ -477,6 +480,17 @@ test('先播：下載好就能播（不等歌詞），面板看得到「找歌�
   assert.equal(after.title, '校正後的歌名');
   assert.equal(after.artist, '校正後的歌手');
   assert.equal(player._cache.readLyrics('aaaaaaaa').lyricsSource, 'lrclib', '歌詞寫進暫存，下次播直接有');
+});
+
+test('先播：清單上有歌名歌手就交給下載端先搜歌詞；只有影片 id 的不給', async () => {
+  const audio = lateAudioProcessor();
+  const { player } = makePlayer({ audio });
+  player.setMode('player');
+  player.playItems([yt('dddddddd', { title: '虛構的歌', artist: '虛構歌手', duration: 181 }), yt('eeeeeeee', { artist: '', channel: '' })], 'yt:dddddddd');
+  await player.fetchToCache('yt:dddddddd');
+  assert.deepEqual(audio.fetchOptions[0].lyricsHint, { artist: '虛構歌手', title: '虛構的歌', duration: 181 });
+  await player.fetchToCache('yt:eeeeeeee');
+  assert.equal(audio.fetchOptions[1].lyricsHint, undefined, '沒有歌手就不先搜');
 });
 
 test('先播：背景找不到（或失敗給 null）就照沒有歌詞播；手動換過的歌詞不會被晚到的蓋掉', async () => {

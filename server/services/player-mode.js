@@ -1164,7 +1164,13 @@ function createPlayerMode({
     // 先匿名下載；匿名因為「需要登入」失敗、又登入著，才用帳號重試一次（player-mode-sources.js）。
     const processor = getAudioProcessor();
     const track = await sources.anonymousFirst(
-      (cookieArgs) => processor.fetchForPlayer(item.url, { requestId, cacheDir, ...(cookieArgs.length ? { cookieArgs } : {}) }),
+      (cookieArgs) => processor.fetchForPlayer(item.url, {
+        requestId,
+        cacheDir,
+        // 清單上的歌名歌手：拿來先搜歌詞，跟 yt-dlp 取資訊同時跑（對不上會自己重搜）。
+        ...(item.artist && item.title ? { lyricsHint: { artist: item.artist, title: item.title, duration: item.duration || 0 } } : {}),
+        ...(cookieArgs.length ? { cookieArgs } : {}),
+      }),
       { needsAccount: (error) => typeof processor.isYouTubeAuthRequiredError === 'function' && processor.isYouTubeAuthRequiredError(error) },
     );
     cache.add(item.videoId, track);

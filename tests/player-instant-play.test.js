@@ -97,3 +97,60 @@ test('背景找歌詞時被取消：lateDetails 給 null，不會變成沒人接
     process.off('unhandledRejection', onUnhandled);
   }
 });
+
+/** 影片資訊要等 releaseInfo() 才回來；每次歌詞查詢各自等 calls[i].resolve()。 */
+function stubEarlyLyrics(t, { videoId, dir }) {
+  const file = path.join(dir, `${videoId}.webm`);
+  fs.writeFileSync(file, Buffer.alloc(2048, 1));
+  const info = { id: videoId, title: '虛構歌手 - 虛構的歌', duration: 200, artist: '虛構歌手', track: '虛構的歌', channel: '虛構頻道', uploader: '虛構頻道' };
+  let releaseInfo;
+  const metadata = new Promise((resolve) => { releaseInfo = () => resolve(info); });
+  const calls = [];
+  t.mock.method(AudioProcessor, 'downloadWithMetadata', () => ({ metadata, completed: metadata.then(() => ({ filePath: file, outputDir: dir })), completeTempImport() {} }));
+  t.mock.method(AudioProcessor, 'measureLoudnessQueued', async () => -14);
+  t.mock.method(LyricsEngine, 'search', (artist, title, duration) => {
+    const call = { artist, title, duration };
+    call.promise = new Promise((resolve) => { call.resolve = resolve; });
+    calls.push(call);
+    return call.promise;
+  });
+  t.mock.method(LyricsEngine, 'resolveAppleMusicMetadata', async () => null);
+  t.mock.method(LyricsEngine, 'resolveOriginalArtist', async () => null);
+  return { calls, releaseInfo };
+}
+
+test('先搜歌詞：點下去就用清單上的歌名搜，不等影片資訊；解析出來是同一首就直接用，不搜第二次', async (t) => {
+  const dir = freshDir('early-hit');
+  const stub = stubEarlyLyrics(t, { videoId: 'vidDDDDDDD1', dir });
+  const running = AudioProcessor._processYouTube('https://www.youtube.com/watch?v=vidDDDDDDD1', {
+    playerCacheDir: dir, deferLyrics: true, lyricsHint: { artist: '虛構歌手', title: '虛構的歌', duration: 200 },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(stub.calls.length, 1, '影片資訊還沒回來就已經在搜');
+  assert.deepEqual([stub.calls[0].artist, stub.calls[0].title, stub.calls[0].duration], ['虛構歌手', '虛構的歌', 200]);
+  stub.calls[0].resolve({ lyrics: LRC, type: 'lrc', parsedLyrics: null, source: 'lrclib' });
+  stub.releaseInfo();
+  const track = await running;
+  const late = await track.lateDetails;
+  assert.equal(stub.calls.length, 1, '同一首不重搜');
+  assert.equal(late.lyrics, LRC);
+  assert.equal(late.lyricsSource, 'lrclib');
+});
+
+test('先搜歌詞：解析出來的歌名跟清單上不同，就丟掉先搜的結果、用解析的再搜', async (t) => {
+  const dir = freshDir('early-miss');
+  const stub = stubEarlyLyrics(t, { videoId: 'vidEEEEEEE1', dir });
+  const running = AudioProcessor._processYouTube('https://www.youtube.com/watch?v=vidEEEEEEE1', {
+    playerCacheDir: dir, deferLyrics: true, lyricsHint: { artist: '虛構歌手', title: 'Kyokou no Uta', duration: 200 },
+  });
+  await new Promise((r) => setImmediate(r));
+  stub.calls[0].resolve({ lyrics: '[00:01.00]別首', type: 'lrc', parsedLyrics: null, source: 'kugou' });
+  stub.releaseInfo();
+  const track = await running;
+  assert.equal(stub.calls.length, 2, '用解析出的歌名重搜');
+  assert.deepEqual([stub.calls[1].artist, stub.calls[1].title], ['虛構歌手', '虛構的歌']);
+  stub.calls[1].resolve({ lyrics: LRC, type: 'lrc', parsedLyrics: null, source: 'lrclib' });
+  const late = await track.lateDetails;
+  assert.equal(late.lyrics, LRC, '不採用先搜到、可能是別首的歌詞');
+  assert.equal(late.lyricsSource, 'lrclib');
+});
