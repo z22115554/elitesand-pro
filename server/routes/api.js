@@ -123,6 +123,7 @@ router.use(require('./api/fonts'));
 router.use(require('./api/separation'));
 router.use(require('./api/audio-restore'));
 router.use(require('./api/mac-beta-diag'));
+router.use(require('./api/player-mode'));
 
 // ─── 本地檔案上傳 ───
 router.post('/upload', requirePin, receiveAudioUpload, async (req, res) => {
@@ -524,6 +525,20 @@ router.post('/lyrics/search', requirePin, async (req, res) => {
 
 router.post('/lyrics/candidates', requirePin, async (req, res) => {
   const start = Date.now();
+  const streaming = req.body?.stream === true;
+  const controller = new AbortController();
+  const send = (message) => {
+    if (res.destroyed || res.writableEnded) return;
+    if (!res.headersSent) {
+      res.set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      res.flushHeaders();
+    }
+    res.write(JSON.stringify(message) + '\n');
+  };
+  // 畫面關掉選擇器／換歌／重新搜尋時會中斷連線：不再送、也不再等還沒回來的來源
+  const disconnected = () => {
+    if (!res.writableEnded) controller.abort();
+  };
   try {
     const { artist, title, duration } = req.body;
 
@@ -538,13 +553,34 @@ router.post('/lyrics/candidates', requirePin, async (req, res) => {
     }
 
     log.info(`歌詞選擇器查詢: ${artist || ''} - ${title}`);
-    const candidates = await LyricsEngine.searchAllSources(artist || '', title, duration || 0);
-    log.info(`歌詞選擇器：回傳 ${candidates.length} 個候選 (耗時: ${Date.now() - start}ms)`);
+    if (!streaming) {
+      const candidates = await LyricsEngine.searchAllSources(artist || '', title, duration || 0);
+      log.info(`歌詞選擇器：回傳 ${candidates.length} 個候選 (耗時: ${Date.now() - start}ms)`);
+      return res.json({ success: true, candidates, providerHealth: LyricsEngine.getProviderHealth() });
+    }
 
-    res.json({ success: true, candidates, providerHealth: LyricsEngine.getProviderHealth() });
+    // 邊查邊交（跟 YouTube 搜尋同一種 NDJSON 串流）：每個來源回來就送一行 update，全部回來送 done。
+    // done 帶的 candidates／providerHealth 跟一次交出時完全相同，畫面拿去當快取。
+    res.on('close', disconnected);
+    const candidates = await LyricsEngine.searchAllSources(artist || '', title, duration || 0, {
+      signal: controller.signal,
+      onUpdate: (update) => send({ type: 'update', success: true, ...update }),
+    });
+    if (controller.signal.aborted) return;
+    log.info(`歌詞選擇器：邊查邊交完成，共 ${candidates.length} 個候選 (耗時: ${Date.now() - start}ms)`);
+    send({ type: 'done', success: true, candidates, providerHealth: LyricsEngine.getProviderHealth() });
+    res.end();
   } catch (err) {
     log.error(`歌詞選擇器查詢失敗 (${Date.now() - start}ms)`, err);
+    if (res.destroyed) return;
+    if (streaming && res.headersSent) {
+      send({ type: 'error', success: false, error: '歌詞選擇器查詢失敗' });
+      res.end();
+      return;
+    }
     res.status(500).json({ error: '歌詞選擇器查詢失敗' });
+  } finally {
+    if (streaming) res.off('close', disconnected);
   }
 });
 

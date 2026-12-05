@@ -31,7 +31,55 @@ function makeFfmpegConversionError(code, stderr = '') {
   return error;
 }
 
+// 「這台電腦連不上 YouTube」的證據：只認連線層（逾時、DNS、連線被拒／重設、TLS 握手失敗、
+// 抓不到網頁的傳輸錯誤）。有連上但被擋（HTTP 4xx/5xx）、登入、限流、影片本身問題都不算。
+const TRANSPORT_FAILURE_PATTERN = /unable to download (?:webpage|api page|\w+ (?:page|data|manifest))|urlopen error|connection (?:reset|aborted|refused|timed out)|\beconnreset\b|\beconnaborted\b|\betimedout\b|remote end closed connection|ssl(?:error)?\b.*(?:handshake|eof|unexpected)|handshake|tlsv1|read operation timed out|timed?\s*out|逾時|超時/;
+// 只有這幾類（逾時／連不上）的錯誤才可能是證據；其餘分類一律不是。
+const UNREACHABLE_EVIDENCE_CODES = new Set(['NETWORK_OFFLINE', 'IMPORT_TIMEOUT', 'IMPORT_FAILED']);
+
+function isNetworkLevelFailure(error) {
+  if (!error) return false;
+  const text = `${error.message || error} ${error.stderr || ''}`.toLowerCase();
+  if (/http\s*error\s*\d{3}|\b(?:4\d\d|5\d\d)\b.*(?:forbidden|unavailable|not found)/.test(text)) return false;
+  // execFile 逾時：子程序被 SIGTERM 終止（使用者取消已在更前面處理）。
+  const killedByTimeout = error.killed === true && error.signal === 'SIGTERM';
+  const one = classifyOne(error);
+  if (!UNREACHABLE_EVIDENCE_CODES.has(one.code)) return false;
+  if (one.code !== 'IMPORT_FAILED') return true;
+  return killedByTimeout || TRANSPORT_FAILURE_PATTERN.test(text);
+}
+
+/** 每次嘗試都是連線層失敗（且至少有一次）才算「這台電腦連不上 YouTube」；混有任何其他種類就不算。 */
+function isYouTubeUnreachable(attemptErrors) {
+  return Array.isArray(attemptErrors) && attemptErrors.length > 0 && attemptErrors.every(isNetworkLevelFailure);
+}
+
+/** 證據齊了就包成 YOUTUBE_UNREACHABLE 錯誤（帶最後一次的技術訊息）；否則原樣回傳 fallback。 */
+function toUnreachableErrorIfAll(attemptErrors, fallback) {
+  if (!isYouTubeUnreachable(attemptErrors)) return fallback;
+  const last = attemptErrors[attemptErrors.length - 1];
+  const error = new Error(String(last?.message || last || 'YouTube unreachable'));
+  error.code = 'YOUTUBE_UNREACHABLE';
+  error.attempts = attemptErrors.slice();
+  return error;
+}
+
 function classifyImportError(error) {
+  if (Array.isArray(error?.attempts) && isYouTubeUnreachable(error.attempts)) {
+    const technical = String(error?.message || '').trim();
+    return {
+      code: 'YOUTUBE_UNREACHABLE',
+      status: 503,
+      message: '這台電腦目前連不上 YouTube，所以沒有下載到這首歌。',
+      recovery: '請先用瀏覽器開啟 youtube.com 確認連得上；也可換個網路（例如手機熱點）、檢查 VPN、代理、防火牆或資安軟體。本機音檔仍可匯入。',
+      retryable: true,
+      technical,
+    };
+  }
+  return classifyOne(error);
+}
+
+function classifyOne(error) {
   const technical = String(error?.message || error || '').trim();
   const code = String(error?.code || '').toUpperCase();
   if (error?.ffmpegStage === 'convert' && Object.hasOwn(FFMPEG_CONVERT_MESSAGES, code)) {
@@ -112,6 +160,7 @@ const TELEMETRY_CODE_BY_IMPORT_CODE = {
   FFMPEG_CONVERT_TIMEOUT: 'ffmpeg_failed',
   FFMPEG_CONVERT_FAILED: 'ffmpeg_failed',
   NETWORK_OFFLINE: 'network',
+  YOUTUBE_UNREACHABLE: 'network',
 };
 
 function toImportTelemetryCode(classifiedCode) {
@@ -121,4 +170,4 @@ function toImportTelemetryCode(classifiedCode) {
   return classifiedCode; // 未知碼原樣交給 mapError()，會被歸類 'other'
 }
 
-module.exports = { makeFfmpegConversionError, classifyImportError, toImportTelemetryCode, isNetworkOfflineError };
+module.exports = { makeFfmpegConversionError, classifyImportError, toImportTelemetryCode, isNetworkOfflineError, isYouTubeUnreachable, toUnreachableErrorIfAll };

@@ -98,8 +98,11 @@
         const key = result.wordLevel ? 'autoSync.appliedSwitchedWord' : 'autoSync.appliedSwitched';
         return [T(key, { source: result.switchedSource, seconds }) + retimed, 'success'];
       }
-      return [T('autoSync.applied', { seconds }) + retimed, 'success'];
+      return [T('autoSync.applied', { seconds }) + retimed + (result.handEdited ? T('autoSync.handEditedOffsetOnly') : ''), 'success'];
     }
+    // 在歌詞時間軸編輯器親手對過時間的歌：自動流程不碰；自己按的只試整首偏移
+    if (result.ok && result.reason === 'HAND_EDITED') return [T('autoSync.handEditedSkipped'), 'info'];
+    if (result.ok && result.handEdited) return [T('autoSync.handEditedNoMatch'), 'info'];
     if (result.ok) {
       if (result.reason === 'NO_TIMESTAMPS') return [T('autoSync.noTimestamps'), 'info'];
       if (result.reason === 'CHANGED') return [T('autoSync.changedMeanwhile'), 'info'];
@@ -113,12 +116,13 @@
 
   // 對一首歌自動對時。withTitle：提示前面加歌名（匯入時可能一次好幾首）
   // quiet：不跳提示（批次會自己彙總）；skipConfirmed：使用者標成「已對時」的歌不動
-  async function syncTrack(trackId, { withTitle = false, quiet = false, skipConfirmed = false } = {}) {
+  // explicit：使用者在這首按「自動對時」（手動對時的歌只調整首偏移）；其他呼叫（匯入後、練唱、批次）一律不碰手動對時的歌
+  async function syncTrack(trackId, { withTitle = false, quiet = false, skipConfirmed = false, explicit = false } = {}) {
     if (!trackId || running.has(trackId)) return null;
     applied.delete(trackId);
     const title = state.playlist.find((t) => t && t.id === trackId)?.title || '';
     const say = ([msg, type]) => { if (!quiet) toast(withTitle && title ? `${title}：${msg}` : msg, type); };
-    const extra = skipConfirmed ? { skipConfirmed: true } : {};
+    const extra = { ...(skipConfirmed ? { skipConfirmed: true } : {}), ...(explicit ? { explicit: true } : {}) };
     let result = null;
     try {
       setStep(trackId, T('autoSync.analyzing'));
@@ -153,7 +157,7 @@
     return result;
   }
 
-  button.addEventListener('click', () => { const track = targetTrack(); if (track) syncTrack(track.id); });
+  button.addEventListener('click', () => { const track = targetTrack(); if (track) syncTrack(track.id, { explicit: true }); });
   // 還原由伺服器做：它記得套用前的偏移與（換過來源時）原本的歌詞
   undo.addEventListener('click', () => {
     const track = targetTrack();

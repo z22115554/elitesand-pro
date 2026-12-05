@@ -1,4 +1,7 @@
 'use strict';
+// 歌詞時間軸編輯器按「套用」卻沒送出去（斷線、橋接還沒準備好）：視窗不能關、編輯不能丟。
+// 用真的 app-lyrics-timeline.js、lyric-word-timing.js、socket-client.js 與 app.js 的橋接，
+// 在 vm 裡配一個很小的假 DOM，照使用者的操作（改字、展開逐字微調、改行時間、加行、刪行與復原）走一遍。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -6,77 +9,220 @@ const path = require('node:path');
 const vm = require('node:vm');
 const read = (file) => fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8');
 const src = read('app-lyrics-timeline.js');
+const wordTiming = read('lyric-word-timing.js');
 const socket = read('socket-client.js');
 const copy = (value) => JSON.parse(JSON.stringify(value));
 
-function editor({ connected = false, bridge = true } = {}) {
-  const events = {}, sent = [], toasts = [];
-  let click;
-  const track = { id: 'song' };
-  const another = { id: 'another' };
-  const edits = [{ time: 2400, text: 'B' }, { time: 1200, text: 'A' }];
-  const state = { playlist: [track, another], currentTrackIndex: 0 };
-  const modal = { hidden: false };
+// 寬鬆的假元素：查得到的東西一律給一個新的假元素，事件監聽記下來讓測試自己觸發。
+class FakeEl {
+  constructor(tag = 'div') {
+    this.tagName = String(tag).toUpperCase();
+    this.listeners = {};
+    this.dataset = {};
+    this.style = { setProperty() {} };
+    this.hidden = false;
+    this.value = '';
+    this.innerHTML = '';
+    this.textContent = '';
+    this.className = '';
+    this.isConnected = true;
+    this.offsetWidth = 120;
+    this.offsetHeight = 90;
+    this.nextElementSibling = null;
+    this.previousElementSibling = null;
+    this.classList = { add() {}, remove() {}, contains: () => false, toggle() {} };
+  }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  fire(type, event = {}) { (this.listeners[type] || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...event })); }
+  querySelector() { return new FakeEl(); }
+  querySelectorAll() { return []; }
+  closest() { return null; }
+  contains() { return false; }
+  get firstElementChild() { return new FakeEl(); }
+  setAttribute() {}
+  getAttribute() { return null; }
+  appendChild(child) { return child; }
+  replaceWith() {}
+  remove() {}
+  before() {}
+  after() {}
+  focus() {}
+  blur() {}
+  select() {}
+  scrollIntoView() {}
+  getBoundingClientRect() { return { top: 0, left: 0, right: 100, bottom: 20, width: 100, height: 20 }; }
+}
+
+// 委派事件的目標：closest(selector) 只對指定的選擇器回一個帶 dataset 的元素
+const target = (selector, dataset) => {
+  const el = new FakeEl('button');
+  el.dataset = dataset;
+  return { closest: (s) => (s === selector ? el : null) };
+};
+
+function editor({ connected = false, bridge = true, lines = null } = {}) {
+  const events = {}, sent = [], toasts = [], created = [];
+  const krc = (time, parts) => ({
+    time, text: parts.map((p) => p[0]).join(''), phonetic: '',
+    words: parts.map(([text, start, duration]) => ({ text, start, duration, phonetic: '' })),
+  });
+  const track = {
+    id: 'song', title: '歌',
+    lyrics: 'synthetic lyrics', lyricsType: 'krc', lyricsSource: 'manual',
+    // 故意不照時間排：套用時要排好
+    parsedLyrics: lines ? copy(lines) : [
+      krc(2400, [['Hold ', 0, 400], ['on', 400, 400]]),
+      krc(1200, [['甲', 0, 300], ['乙', 300, 300], ['丙', 600, 300]]),
+      krc(4000, [['丁', 0, 300], ['戊', 300, 300]]),
+    ],
+  };
+  const original = copy(track.parsedLyrics);
+  const another = { id: 'another', title: '另一首' };
+  const state = { playlist: [track, another], currentTrackIndex: 0, lastPlayTimeMs: 0, currentOffsetMs: 0 };
+  const domCache = {};
+  const dom = new Proxy(domCache, { get: (o, k) => (typeof k === 'string' ? (o[k] ||= new FakeEl()) : undefined) });
+  dom.ltModal.hidden = true;
+  // 選中的字卡：記下有沒有被聚焦（拆開／合併重畫之後焦點要回到它）
+  const chipFocus = [];
+  const baseQuery = dom.ltRows.querySelector.bind(dom.ltRows);
+  dom.ltRows.querySelector = (sel) => {
+    if (sel !== '.lt-chip.is-sel') return baseQuery(sel);
+    const chip = new FakeEl('button');
+    chip.focus = () => chipFocus.push('chip');
+    return chip;
+  };
+  const body = new FakeEl('body');
+  const document = {
+    body, activeElement: body,
+    createElement: (tag) => { const el = new FakeEl(tag); created.push(el); return el; },
+    addEventListener() {},
+  };
   const ctx = vm.createContext({
-    state, ltTrackId: track.id, ltWorkingLines: edits, ltLyricPayload: {
-      lyrics: 'synthetic lyrics', lyricsType: 'lrc', lyricsSource: 'manual',
+    document,
+    window: { I18n: { t: (key) => key, translate: (text) => text }, addEventListener() {}, innerWidth: 1280, innerHeight: 800 },
+    console: { warn() {}, log() {}, error() {} },
+    SharedUtils: { escapeHtml: (s) => String(s) },
+    AppShared: {
+      dom, state,
+      showToast: (...args) => toasts.push(args),
+      renderPlaylist() {}, renderLyricsPreview() {}, updateOffsetDisplay() {},
+      lyricS2T: { ensure: () => Promise.resolve(), convert: (s) => s, ready: () => false, enabled: () => false },
     },
-    dom: { ltModal: modal, ltApply: { addEventListener(_type, cb) { click = cb; } } },
-    window: { I18n: { t: (key) => key } }, console: { warn() {}, log() {} },
-    tr: (key) => key,
-    AppShared: { showToast: (...args) => toasts.push(args), renderPlaylist() {}, renderLyricsPreview() {} },
     io: () => ({
       on: (name, fn) => { events[name] = fn; }, onAny() {},
       emit(name, data) { if (name === 'lyrics:manual') sent.push(copy(data)); },
     }),
   });
   const vk = read('app.js').match(/    applyManualLyrics: [^\n]+\n      AppShared\.applyManualLyrics\([^\n]+\),/);
-  const close = src.match(/^  function closeLyricsTimeline\(\).+$/m);
-  const a = src.indexOf('  if (dom.ltApply)');
-  const b = src.indexOf('  // ═', a);
-  const c = src.indexOf('  function applyManualLyrics(');
-  const d = src.indexOf('  // 供 window.VKState.applyManualLyrics', c);
-  assert.ok(vk && close && a >= 0 && b > a && c >= 0 && d > c);
-  vm.runInContext(socket + '\nSocketClient.init("controller");\n' + close[0]
-    + '\n' + src.slice(c, d) + '\nAppShared.applyManualLyrics = applyManualLyrics;\n'
-    + (bridge ? '\nwindow.VKState = {' + vk[0] + '};\n' : '\n')
-    + src.slice(a, b), ctx);
+  assert.ok(vk, 'app.js 的 VKState.applyManualLyrics 橋接');
+  vm.runInContext(wordTiming, ctx);
+  vm.runInContext(socket + '\nSocketClient.init("controller");\n'
+    + (bridge ? 'window.VKState = {' + vk[0] + '};\n' : ''), ctx);
+  vm.runInContext(src, ctx);
   if (connected) events.connect();
-  return { click, state, modal, edits, sent, toasts, track, another,
-    connect: () => events.connect(), working: () => ctx.ltWorkingLines, close: () => vm.runInContext('closeLyricsTimeline()', ctx) };
+
+  const click = (t) => dom.ltRows.fire('click', { target: t });
+  const lastInput = () => created.filter((el) => el.tagName === 'INPUT').pop();
+  const typeText = (id, text) => {
+    click(target('[data-lt-edit]', { ltEdit: String(id) }));
+    const input = lastInput();
+    input.value = text;
+    input.fire('keydown', { key: 'Enter' });
+  };
+  const menu = (id, action) => {
+    click(target('[data-lt-more]', { ltMore: String(id) }));
+    const el = created.find((m) => m.className === 'lt-menu');
+    el.fire('click', { target: target('[data-lt-menu]', { ltMenu: action }) });
+  };
+  return {
+    state, track, another, original, sent, toasts,
+    modal: dom.ltModal,
+    open: () => dom.btnLyricsTimeline.fire('click'),
+    apply: () => dom.ltApply.fire('click'),
+    cancel: () => dom.ltCancel.fire('click'),
+    connect: () => events.connect(),
+    typeText, menu,
+    nudgeLine: (id, ms) => click(target('[data-lt-nudge]', { idx: String(id), ltNudge: String(ms) })),
+    expand: (id) => click(target('[data-lt-words]', { ltWords: String(id) })),
+    selectWord: (k) => click(target('[data-lt-chip]', { ltChip: String(k) })),
+    wordAction: (act) => click(target('[data-lt-act]', { ltAct: act })),
+    undoDelete: (id) => click(target('[data-lt-undel]', { ltUndel: String(id) })),
+    created, chipFocus,
+    // 最後一次畫出來的逐字區 HTML（看按鈕有沒有 disabled）
+    area: () => created.filter((el) => el.className === 'lt-words').pop().innerHTML,
+    stamp: (ms) => { state.lastPlayTimeMs = ms; dom.ltRows.fire('pointerdown', { target: target('[data-lt-act="stamp"]', { ltAct: 'stamp' }) }); },
+  };
 }
 
-test('offline Apply preserves the working edit; manual retry keeps order and the original song', () => {
+const wordsOf = (line) => line.words.map((w) => [w.text, w.start, w.duration]);
+
+test('offline Apply keeps the modal and every edit (text, word timing, line time, added and deleted rows with undo); retry sends once for the original song', () => {
   const h = editor();
-  h.click();
+  h.open();
   assert.equal(h.modal.hidden, false);
-  assert.equal(h.working(), h.edits);
-  assert.deepEqual(h.edits.map((l) => l.time), [2400, 1200]);
+  h.typeText(1, '甲七丙');           // 改字：逐字時間要搬到新字上
+  h.expand(1);                        // 展開逐字，選第三個字往後 0.05 秒
+  h.selectWord(2);
+  h.wordAction('wplus');           // 字的起點往後挪：前一個字變長、這個字變短
+  h.nudgeLine(0, 100);                // 第一列整行往後 0.1 秒
+  h.menu(2, 'below');                 // 最後一列下面加一行
+  h.typeText(3, '新的一行');
+  h.menu(0, 'delete');                // 刪掉第一列（套用前可以復原）
+
+  h.apply();
+  assert.equal(h.modal.hidden, false, '沒送出去：視窗不關');
   assert.deepEqual(h.sent, []);
-  assert.deepEqual(h.toasts, [['lyrics.timelineNotSent', 'warning']]);
-  h.state.currentTrackIndex = 1;
+  assert.deepEqual(h.toasts.at(-1), ['lyrics.timelineNotSent', 'warning']);
+
+  // 編輯還在：刪掉的列仍可以復原，復原後再送
+  h.undoDelete(0);
+  h.state.currentTrackIndex = 1;      // 期間換到別首歌
   h.connect();
-  assert.deepEqual(h.sent, []);
-  h.click();
-  assert.equal(h.modal.hidden, true);
-  assert.equal(h.working(), null);
+  assert.deepEqual(h.sent, [], '連上線不會自己送出');
+  h.apply();
+  assert.equal(h.modal.hidden, true, '送出後才關');
+  assert.deepEqual(h.toasts.at(-1), ['lyricsTimeline.applied']);
   assert.equal(h.sent.length, 1);
-  assert.equal(h.sent[0].trackId, 'song');
-  assert.equal(h.sent[0].source, 'manual');
-  assert.deepEqual(h.sent[0].parsedLyrics.map((l) => l.time), [1200, 2400]);
+  const payload = h.sent[0];
+  assert.equal(payload.trackId, 'song');
+  assert.equal(payload.source, 'manual');
+  assert.equal(payload.edited, true);
+  assert.equal(payload.keepOffset, true);
+  const lines = payload.parsedLyrics;
+  assert.deepEqual(lines.map((l) => [l.time, l.text]), [[1200, '甲七丙'], [2500, 'Hold on'], [4000, '丁戊'], [4600, '新的一行']]);
+  assert.deepEqual(wordsOf(lines[0]), [['甲', 0, 300], ['七', 300, 350], ['丙', 650, 250]]);
+  assert.deepEqual(wordsOf(lines[1]), [['Hold ', 0, 400], ['on', 400, 400]]);
+  assert.match(payload.lyrics, /甲<0,300>七<300,350>丙<650,250>/, '原始文字照編輯結果重建');
   assert.equal(h.another.parsedLyrics, undefined);
+});
+
+test('editing after a failed Apply keeps working and the retry sends the latest edit', () => {
+  const h = editor();
+  h.open();
+  h.typeText(1, '甲乙丁');
+  h.apply();
+  assert.equal(h.modal.hidden, false);
+  h.typeText(1, '甲乙戊');
+  h.connect();
+  h.apply();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].parsedLyrics.find((l) => l.time === 1200).text, '甲乙戊');
 });
 
 test('a missing bridge cannot falsely close edits; deliberately closing still works', () => {
   const h = editor({ bridge: false, connected: true });
-  h.click();
+  h.open();
+  h.typeText(1, '甲七丙');
+  h.apply();
   assert.equal(h.modal.hidden, false);
-  assert.equal(h.working(), h.edits);
   assert.deepEqual(h.sent, []);
-  assert.deepEqual(h.toasts, [['lyrics.timelineNotSent', 'warning']]);
-  h.close();
+  assert.deepEqual(h.toasts.at(-1), ['lyrics.timelineNotSent', 'warning']);
+  h.cancel();
   assert.equal(h.modal.hidden, true);
-  assert.equal(h.working(), null);
+  // 關掉後編輯丟掉：再按套用什麼都不送，重開看到的是歌本來的樣子
+  h.apply();
+  assert.deepEqual(h.sent, []);
+  assert.deepEqual(h.track.parsedLyrics, h.original);
 });
 
 test('timeline not-sent message is translated in all five locales', () => {
@@ -88,4 +234,101 @@ test('timeline not-sent message is translated in all five locales', () => {
   });
   assert.ok(values.every((text) => text !== key));
   assert.equal(new Set(values).size, 5);
+});
+
+// ─── 拆開／跟下一個合併（真的編輯器檔案、假頁面）───
+const pairLines = () => [
+  { time: 1000, text: '我們一起唱', phonetic: '', words: [['我們', 0, 800], ['一起', 1000, 600], ['唱', 1620, 380]].map(([text, start, duration]) => ({ text, start, duration, phonetic: `p-${text}` })) },
+  { time: 5000, text: '你好嗎', phonetic: '' },
+];
+const disabledOf = (html, act) => new RegExp(`data-lt-act="${act}"[^>]* disabled`).test(html);
+
+test('split and merge buttons: one chip holding two characters becomes two timed chips; payload keeps other words and drops the changed words\' phonetic', () => {
+  const h = editor({ connected: true, lines: pairLines() });
+  h.open();
+  h.expand(0);
+  h.selectWord(0);
+  assert.equal(disabledOf(h.area(), 'wsplit'), false, 'two characters can be split');
+  assert.equal(disabledOf(h.area(), 'wmerge'), false);
+  h.wordAction('wsplit');
+  assert.deepEqual(h.chipFocus, ['chip'], 'focus goes back to the selected chip');
+  // 拆開後選中第一段「我」，它可以再往右併回去，但單字不能再拆
+  assert.equal(disabledOf(h.area(), 'wsplit'), true);
+  assert.match(h.area(), /lyricsTimeline\.splitDisabled/);
+  h.wordAction('wmerge');                       // 我＋們 → 我們
+  assert.equal(h.chipFocus.length, 2);
+  h.wordAction('wsplit');                       // 再拆一次，送出的就是拆開的樣子
+  h.apply();
+  assert.equal(h.sent.length, 1);
+  const first = h.sent[0].parsedLyrics.find((l) => l.time === 1000);
+  assert.deepEqual(wordsOf(first), [['我', 0, 400], ['們', 400, 400], ['一起', 1000, 600], ['唱', 1620, 380]]);
+  assert.deepEqual(first.words.map((w) => w.phonetic), ['', '', 'p-一起', 'p-唱'], '拆出來的字拼音清掉，其他字不動');
+  assert.ok(first.words.every((w) => !('endAbs' in w) && !('tailGap' in w)));
+  assert.equal(first.text, '我們一起唱');
+  assert.equal(h.sent[0].edited, true, '走跟改字一樣的「編輯過」路徑');
+  assert.match(h.sent[0].lyrics, /我<0,400>們<400,400>一起<1000,600>唱<1620,380>/, '原始文字照新分法重建');
+});
+
+test('merge button: joins with the next chip, is disabled on the last chip, and the merged chip stays selected', () => {
+  const h = editor({ connected: true, lines: pairLines() });
+  h.open();
+  h.expand(0);
+  h.selectWord(2);
+  assert.equal(disabledOf(h.area(), 'wmerge'), true, 'last chip of the line');
+  assert.match(h.area(), /lyricsTimeline\.mergeDisabled/);
+  h.wordAction('wmerge');                        // 最後一格：不動
+  assert.deepEqual(h.chipFocus, []);
+  h.selectWord(1);
+  h.wordAction('wmerge');                        // 一起＋唱
+  assert.equal(disabledOf(h.area(), 'wmerge'), true, '併完它變成最後一格');
+  h.apply();
+  const first = h.sent[0].parsedLyrics.find((l) => l.time === 1000);
+  assert.deepEqual(wordsOf(first), [['我們', 0, 800], ['一起唱', 1000, 1000]]);
+  assert.deepEqual(first.words.map((w) => w.phonetic), ['p-我們', '']);
+});
+
+test('line without word timing: the custom grouping stays in the draft, is used by Spread evenly and Tap along, and Restore undoes it', () => {
+  const h = editor({ connected: true, lines: pairLines() });
+  h.open();
+  h.expand(1);
+  h.selectWord(0);
+  assert.equal(disabledOf(h.area(), 'wsplit'), true, '你 is a single character');
+  h.wordAction('wmerge');                        // 你＋好
+  h.wordAction('wsplit');                        // 拆回去
+  h.wordAction('wmerge');                        // 再併一次：你好｜嗎
+  h.expand(1); h.expand(1);                      // 收起再展開：分法還在，不會從 line.text 重切
+  h.selectWord(0);
+  assert.equal(disabledOf(h.area(), 'wsplit'), false, '你好 仍是一格');
+  // 邊聽邊敲用併過的分法：兩格＋結尾共三下
+  h.wordAction('tap');
+  assert.doesNotMatch(h.area(), /data-lt-act="wsplit"/);
+  h.wordAction('wsplit');                        // 敲的時候不動分法
+  h.stamp(5000); h.stamp(5600); h.stamp(6200);
+  h.apply();
+  let line = h.sent.at(-1).parsedLyrics.find((l) => l.time === 5000);
+  assert.deepEqual(wordsOf(line), [['你好', 0, 600], ['嗎', 600, 600]]);
+  assert.equal(h.sent.at(-1).edited, true);
+  // 還原這一句：回到逐句、每字一格
+  const h2 = editor({ connected: true, lines: pairLines() });
+  h2.open(); h2.expand(1); h2.selectWord(0);
+  h2.wordAction('wmerge');
+  h2.wordAction('even');                         // 平均分配用併過的分法：兩格
+  h2.wordAction('restore');
+  h2.wordAction('even');                         // 還原後重新切：三格
+  h2.apply();
+  line = h2.sent[0].parsedLyrics.find((l) => l.time === 5000);
+  assert.deepEqual(line.words.map((w) => w.text), ['你', '好', '嗎']);
+  const h3 = editor({ connected: true, lines: pairLines() });
+  h3.open(); h3.expand(1); h3.selectWord(0);
+  h3.wordAction('wmerge');
+  h3.wordAction('even');
+  h3.apply();
+  assert.deepEqual(h3.sent[0].parsedLyrics.find((l) => l.time === 5000).words.map((w) => w.text), ['你好', '嗎'], '平均分配用併過的分法');
+  // 沒有每個字都有時間就不寫成逐字：只併不敲，套用後仍是逐句
+  const h4 = editor({ connected: true, lines: pairLines() });
+  h4.open(); h4.expand(1); h4.selectWord(0);
+  h4.wordAction('wmerge');
+  h4.apply();
+  assert.equal(h4.sent[0].parsedLyrics.find((l) => l.time === 5000).words, undefined);
+  assert.equal(h4.sent[0].edited, undefined);
 });

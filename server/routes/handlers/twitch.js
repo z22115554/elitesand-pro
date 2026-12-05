@@ -89,6 +89,8 @@ function registerTwitchHandlers(io, socket, ctx, { getTwitchService }) {
     const twitchService = getTwitchService();
     if (twitchService) twitchService.setRequestSettings(validation.settings);
     io.emit('twitch:request-settings:update', validation.settings);
+    // 黑名單也是播放模式的「絕對不播」：正在播的歌被加進去就立刻停。
+    ctx.playerMode?.recheckBlacklist();
     ctx.persistState((result) => {
       if (typeof ack === 'function') ack(result?.ok === false ? result : { ok: true, settings: validation.settings });
     });

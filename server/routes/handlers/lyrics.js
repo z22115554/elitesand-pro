@@ -198,7 +198,7 @@ function sanitizeLyricPresets(value) {
  * @param {import('socket.io').Socket} socket
  * @param {ReturnType<import('../../state/app-state').createAppState>} ctx
  */
-const KNOWN_LYRIC_SOURCES = ['betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'lrclib', 'netease', 'manual'];
+const KNOWN_LYRIC_SOURCES = ['betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'lrclib', 'netease', 'lrcred', 'manual'];
 const normLyricSource = (value) => (KNOWN_LYRIC_SOURCES.includes(value) ? value : 'manual');
 
 function registerLyricsHandlers(io, socket, ctx) {
@@ -322,6 +322,10 @@ function registerLyricsHandlers(io, socket, ctx) {
     // 批次（建練唱音軌）不動使用者標成「已對時」的歌；手動按自動對時則照做
     if (data.skipConfirmed && ctx.trackSyncConfirmed && ctx.trackSyncConfirmed.has(trackId)) return reply({ ok: true, applied: false, reason: 'CONFIRMED' });
     const manual = manualLyricsCache.get(trackId);
+    // 在歌詞時間軸編輯器親手對過時間／改過字的歌：自動流程（匯入後、練唱建音軌、歌曲庫批次）整首不碰；
+    // 使用者在這首按「自動對時」時只調整首偏移，不換歌詞來源、不逐句校正（見 handEdited 的分支）。
+    const handEdited = manual ? manual.edited === true : libraryStore.getEntry(trackId)?.lyricsEdited === true;
+    if (handEdited && data.explicit !== true) return reply({ ok: true, applied: false, reason: 'HAND_EDITED' });
     let lines = manual?.parsedLyrics || track.parsedLyrics;
     if (!Array.isArray(lines) || !lines.length) {
       const raw = manual?.lyrics || track.lyrics || '';
@@ -359,12 +363,12 @@ function registerLyricsHandlers(io, socket, ctx) {
         || (trackOffsets.has(trackId) ? trackOffsets.get(trackId) : null) !== previousOffsetMs;
       const chinese = (list) => model.ready && preciseSync.isChineseLyrics(list);
       // 已經有人聲分離（才走得到這裡）但還沒有精準對時元件的中文歌：背景補裝，這次照舊對時、下次就用得上
-      const preciseInstalling = !model.ready && preciseSync.isChineseLyrics(lines) && alignRuntime.autoInstall('第一次對中文歌自動對時');
+      const preciseInstalling = !handEdited && !model.ready && preciseSync.isChineseLyrics(lines) && alignRuntime.autoInstall('第一次對中文歌自動對時');
 
       const current = hasTimestamps ? autoSync.estimateOffset(samples, lines) : { accepted: false, reason: 'NO_TIMESTAMPS' };
       // 套用到目前這份歌詞（只改偏移，或連同逐句校正）
       const applyToCurrent = async (plan) => {
-        const retimed = chinese(lines) ? await retimeWithModel(samples, model.cacheKey, lines, plan.offsetMs) : null;
+        const retimed = !handEdited && chinese(lines) ? await retimeWithModel(samples, model.cacheKey, lines, plan.offsetMs) : null;
         if (changedMeanwhile()) {
           log.info(`自動對時未套用: ${trackId}: 對時期間歌詞或偏移被改過`);
           return reply({ ok: true, applied: false, reason: 'CHANGED' });
@@ -373,10 +377,15 @@ function registerLyricsHandlers(io, socket, ctx) {
         const offsetMs = setTrackOffset(trackId, plan.offsetMs);
         autoSyncUndo.set(trackId, { offsetMs: previousOffsetMs, appliedOffsetMs: offsetMs, lyrics: retimed ? snapshot : null });
         log.info(`自動對時: ${trackId}: ${previousOffsetMs ?? '無'} → ${offsetMs}ms (${plan.how})${retimed ? `，逐句校正 ${retimed.moved} 句` : ''}`);
-        return reply({ ok: true, applied: true, offsetMs, retimedLines: retimed ? retimed.moved : 0 });
+        return reply({ ok: true, applied: true, offsetMs, retimedLines: retimed ? retimed.moved : 0, ...(handEdited ? { handEdited: true } : {}) });
       };
       if (current.accepted) {
         return applyToCurrent({ offsetMs: current.offsetMs, how: `z=${current.peakZ.toFixed(1)}, k=${current.peakRatio.toFixed(2)}, ${current.method}` });
+      }
+      // 手動對時的歌：目前這份歌詞對不上就停在這裡，不搜其他來源、不用模型換歌詞
+      if (handEdited) {
+        log.info(`自動對時未套用: ${trackId}: 手動對時的歌只試整首偏移（${current.reason}）`);
+        return reply({ ok: true, applied: false, reason: current.reason, handEdited: true });
       }
 
       socket.emit('offset:auto-progress', { trackId, stage: 'sources' });
@@ -680,7 +689,15 @@ function registerLyricsHandlers(io, socket, ctx) {
       }
     }
 
-    applyManualLyrics(trackId, lyrics, lyricsType, parsedLyrics, newSource);
+    applyManualLyrics(trackId, lyrics, lyricsType, parsedLyrics, newSource, { edited: data.edited === true });
+
+    // 歌詞時間軸編輯器：同一份歌詞改時間／改字，原始文字是面板依編輯結果重新產生的（[offset:] 照原樣保留）。
+    // 不可走下面「換了一份新歌詞」的偏移邏輯：以前編輯器送 lrcOffset 0，會把歌詞檔自帶的 offset 當成
+    // 舊歌詞留下的值清掉，使用者沒動過偏移的歌套用一次就整首偏掉。
+    if (data.keepOffset === true) {
+      persistState();
+      return;
+    }
 
     // 貼上／上傳的 LRC 自帶 [offset:]：面板會立刻套用，伺服器（OBS 歌詞）也要一起套，
     // 不然兩邊差一個 offset，下一次狀態同步面板還會被拉回舊值。也記成這首的預設（重置回到它）。
@@ -705,13 +722,18 @@ function registerLyricsHandlers(io, socket, ctx) {
   // 套用一份歌詞到某首歌（手動貼上／歌詞選擇器／自動對時換來源共用）。
   // parsedLyrics 已由呼叫端解析好；這裡負責快取、來源偏移桶、清單與目前歌曲回寫（鐵則 17）、
   // 廣播、歌曲庫寫回與非同步羅馬化。
-  function applyManualLyrics(trackId, lyrics, lyricsType, parsedLyrics, newSource) {
+  // options.edited：這份是使用者在時間軸編輯器親手改過的（改字／逐字時間）。記在快取與歌曲庫，
+  // 啟動時的歌詞重洗（lyrics-reclean）看到就整首不碰。同一份文字再套用（例如自動對時只挪時間）沿用標記。
+  function applyManualLyrics(trackId, lyrics, lyricsType, parsedLyrics, newSource, options = {}) {
+    const previous = manualLyricsCache.get(trackId);
+    const edited = options.edited === true || !!(previous && previous.edited && previous.lyrics === lyrics);
     manualLyricsCache.set(trackId, {
       lyrics,
       lyricsType: lyricsType || 'lrc',
       parsedLyrics: parsedLyrics || null,
       source: newSource,
       timestamp: Date.now(),
+      ...(edited ? { edited: true } : {}),
     });
 
     log.info(`手動歌詞已暫存: ${trackId} (類型: ${lyricsType || 'lrc'}, ${lyrics.length} 字元)`);
@@ -766,7 +788,7 @@ function registerLyricsHandlers(io, socket, ctx) {
     // 歌曲庫是下次重開／重新加入播放清單時的來源：選好的歌詞立刻寫回，不等下一次播放。
     // 也讓歌曲庫頁（不在播放清單裡的歌）可以直接換歌詞（2026-09-28 使用者需求）。
     try {
-      libraryStore.updateMeta(trackId, { lyrics, lyricsType: lyricsType || 'lrc', parsedLyrics: parsedLyrics || null, lyricsSource: newSource, lyricsSuspect: false });
+      libraryStore.updateMeta(trackId, { lyrics, lyricsType: lyricsType || 'lrc', parsedLyrics: parsedLyrics || null, lyricsSource: newSource, lyricsSuspect: false, lyricsEdited: edited });
       io.emit('library:lyrics-updated', { trackId, hasLyrics: true, lyricsType: lyricsType || 'lrc', lyricsLocked: true, lyricsSuspect: false });
     } catch (e) { log.warn(`手動歌詞寫回歌曲庫失敗（不影響顯示）: ${e.message}`); }
 
@@ -860,7 +882,7 @@ function registerLyricsHandlers(io, socket, ctx) {
     if (manualLyricsCache.has(trackId)) return { status: 'manual' };
     const entry = libraryStore.getEntry(trackId);
     if (!entry || !entry.title) return { status: 'missing' };
-    if (entry.lyricsSource === 'manual') return { status: 'manual' };
+    if (entry.lyricsSource === 'manual' || entry.lyricsEdited === true) return { status: 'manual' };
     if (entry.lyricsType === 'krc') return { status: 'already' };
 
     const result = await LyricsEngine.search(entry.artist || '', entry.title, Number(entry.duration) || 0, false);

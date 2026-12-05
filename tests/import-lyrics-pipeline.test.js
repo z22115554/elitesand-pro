@@ -40,7 +40,7 @@ function lyricsFixture(fetch = async () => { throw new Error('unexpected network
     '../utils/load-config': {},
     './usage-telemetry': { recordLyricSource: (...args) => events.push(args), recordOutcome: (...args) => events.push(args) },
   });
-  for (const method of ['searchBetterLyrics', 'searchPaxsenix', 'searchKugou', 'searchQQMusic', 'searchLrclib', 'searchNetease']) {
+  for (const method of ['searchBetterLyrics', 'searchPaxsenix', 'searchKugou', 'searchQQMusic', 'searchLrclib', 'searchNetease', 'lookupLrcRed']) {
     engine[method] = async () => null;
   }
   return { engine, events };
@@ -57,7 +57,8 @@ test('concurrent identical lyric searches share requests, parsing and telemetry;
   await tick(); assert.equal(calls, 1); gate.resolve();
   const results = await Promise.all(jobs);
   assert.ok(results.every(result => result === results[0]));
-  assert.equal(parses, 1); assert.equal(events.length, 2);
+  // 命中的是逐句歌詞，所以還會問一次 lrc.red 有沒有逐字版（沒有）：betterlyrics 命中、lrcred 未命中、整體結果各記一筆。
+  assert.equal(parses, 1); assert.equal(events.length, 3);
   assert.equal(await engine.search('Artist', 'Song', 120, false), results[0]);
   assert.equal(calls, 1);
 });

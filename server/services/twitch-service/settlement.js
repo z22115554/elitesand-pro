@@ -505,10 +505,19 @@ module.exports = {
     this.persistPendingRequests();
   },
 
+  /** 直播面板的待確認區：播放模式收的點歌（lane='player'）不在這裡。 */
   getPendingRequests() {
     const now = Date.now();
     return this.orderedPendingRequests()
-      .filter((request) => request.expiresAt > now)
+      .filter((request) => request.expiresAt > now && this.requestLane(request) === 'live')
+      .map(({ event, ...request }) => request);
+  },
+
+  /** 播放模式的待確認區（只有播放模式那段時間收的點歌）。 */
+  getPlayerPendingRequests() {
+    const now = Date.now();
+    return this.orderedPendingRequests()
+      .filter((request) => request.expiresAt > now && this.requestLane(request) === 'player')
       .map(({ event, ...request }) => request);
   },
 

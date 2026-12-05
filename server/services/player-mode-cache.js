@@ -1,0 +1,250 @@
+'use strict';
+
+/**
+ * 播放模式的音檔暫存（不是歌曲庫）。
+ *
+ * - 位置：<data>/player-cache/（不在 downloads 裡：歌曲庫的「清理音檔」與搬移媒體資料夾都不會碰到它）
+ * - 一首一個 <影片 id>.mp3；歌詞另存 <影片 id>.lyrics.json；封面縮圖 <影片 id>.thumb.jpg（有抓到才有，
+ *   算進總大小、跟音檔一起被清掉）；index.json 記大小、最後播放時間、歌名等。
+ * - 總大小超過上限（預設 3 GB）時，從「最久沒播」的開始刪；正在播與下一首永遠不刪。
+ * - 重開程式後照用；索引裡有、檔案卻不見的項目在載入時丟掉；沒登記的半成品檔案一併清掉。
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { createJsonStore } = require('./json-store');
+const { createLogger } = require('../utils/logger');
+
+const log = createLogger('PlayerCache');
+const DEFAULT_CAP_BYTES = 3 * 1024 * 1024 * 1024;
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{6,20}$/;
+// 暫存資料夾裡我們自己產生的檔名（音檔、下載半成品、歌詞）。其他檔名一律不碰。
+const OWNED_FILE_RE = /^([A-Za-z0-9_-]{6,20})\.(?:mp3|part(?:-Frag\d+)?|webm|m4a|mp4|opus|temp|ytdl|lyrics\.json|thumb\.(?:jpg|png|webp))$/i;
+const THUMB_FILE_RE = /^([A-Za-z0-9_-]{6,20})\.thumb\.(?:jpg|png|webp)$/;
+const MAX_THUMB_BYTES = 512 * 1024;
+const META_FIELDS = ['title', 'artist', 'originalTitle', 'uploader', 'channel', 'channelId', 'duration', 'cover',
+  'lyricsType', 'lyricsSource', 'hasLyrics', 'lrcOffset', 'loudnessLufs', 'url', 'performer', 'isCover', 'album'];
+
+function cleanMeta(source = {}) {
+  const meta = {};
+  for (const key of META_FIELDS) {
+    const value = source[key];
+    if (value === undefined || value === null || value === '') continue;
+    if (typeof value === 'string') meta[key] = value.slice(0, 500);
+    else if (typeof value === 'number' && Number.isFinite(value)) meta[key] = value;
+    else if (typeof value === 'boolean') meta[key] = value;
+  }
+  return meta;
+}
+
+function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date.now() } = {}) {
+  if (!dir) throw new Error('player cache 需要 dir');
+  const entries = new Map();
+  let cap = Number.isFinite(capBytes) && capBytes > 0 ? capBytes : DEFAULT_CAP_BYTES;
+  let store = null;
+
+  function ensureDir() { fs.mkdirSync(dir, { recursive: true }); }
+  function audioPath(entry) { return path.join(dir, path.basename(entry.filename)); }
+  function lyricsPath(videoId) { return path.join(dir, `${videoId}.lyrics.json`); }
+
+  function diskStore() {
+    if (!store) {
+      ensureDir();
+      store = createJsonStore({
+        file: path.join(dir, 'index.json'),
+        label: '播放暫存索引',
+        defaultValue: () => ({}),
+        serialize: (value) => ({ entries: value }),
+        deserialize: (document) => document.entries,
+        validate: (document) => !!document.entries && typeof document.entries === 'object' && !Array.isArray(document.entries),
+        logger: log,
+      });
+    }
+    return store;
+  }
+
+  function save() {
+    diskStore().save(Object.fromEntries(entries));
+  }
+
+  function thumbFile(entry) {
+    return entry && entry.thumb ? path.join(dir, path.basename(entry.thumb)) : null;
+  }
+
+  function removeFiles(videoId, entry) {
+    for (const file of [entry ? audioPath(entry) : null, lyricsPath(videoId), thumbFile(entry)]) {
+      if (!file) continue;
+      try { fs.unlinkSync(file); } catch (error) { if (error.code !== 'ENOENT') log.warn(`刪除暫存檔失敗：${error.message}`); }
+    }
+  }
+
+  function load() {
+    entries.clear();
+    const saved = diskStore().load() || {};
+    for (const [videoId, entry] of Object.entries(saved)) {
+      if (!VIDEO_ID_RE.test(videoId) || !entry || typeof entry.filename !== 'string') continue;
+      const file = path.join(dir, path.basename(entry.filename));
+      let bytes = 0;
+      try { bytes = fs.statSync(file).size; } catch (_) { continue; }
+      // 縮圖：檔名對得上這首、檔案還在、大小合理才算；不然當作沒有（之後會被當孤兒清掉）。
+      let thumb = null;
+      let thumbBytes = 0;
+      if (typeof entry.thumb === 'string' && THUMB_FILE_RE.exec(path.basename(entry.thumb))?.[1] === videoId) {
+        try {
+          thumbBytes = fs.statSync(path.join(dir, path.basename(entry.thumb))).size;
+          if (thumbBytes > 0 && thumbBytes <= MAX_THUMB_BYTES) thumb = path.basename(entry.thumb);
+          else thumbBytes = 0;
+        } catch (_) { thumbBytes = 0; }
+      }
+      entries.set(videoId, {
+        videoId,
+        filename: path.basename(entry.filename),
+        bytes,
+        ...(thumb ? { thumb, thumbBytes } : {}),
+        addedAt: Number(entry.addedAt) || 0,
+        lastPlayedAt: Number(entry.lastPlayedAt) || 0,
+        meta: cleanMeta(entry.meta),
+      });
+    }
+    // 沒登記的半成品（下載到一半就關程式）與孤兒歌詞檔。
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        const match = name.match(OWNED_FILE_RE);
+        if (!match) continue;
+        const entry = entries.get(match[1]);
+        if (entry && (entry.filename === name || name === `${match[1]}.lyrics.json` || entry.thumb === name)) continue;
+        try { fs.unlinkSync(path.join(dir, name)); } catch (_) { /* best effort */ }
+      }
+    } catch (_) { /* 資料夾還不存在 */ }
+    save();
+    return entries.size;
+  }
+
+  /** 登記一首剛下載好的歌（track 是 AudioProcessor.fetchForPlayer 的結果，filename 在暫存資料夾裡）。 */
+  function add(videoId, track) {
+    if (!VIDEO_ID_RE.test(String(videoId || '')) || !track || !track.filename) throw new Error('無效的暫存項目');
+    const filename = path.basename(track.filename);
+    const bytes = fs.statSync(path.join(dir, filename)).size;
+    const previous = entries.get(videoId);
+    if (previous && previous.filename !== filename) removeFiles(videoId, previous);
+    const lyrics = {
+      lyrics: typeof track.lyrics === 'string' ? track.lyrics : null,
+      lyricsType: track.lyricsType || null,
+      parsedLyrics: Array.isArray(track.parsedLyrics) ? track.parsedLyrics : null,
+      lyricsSource: track.lyricsSource || null,
+    };
+    fs.writeFileSync(lyricsPath(videoId), JSON.stringify(lyrics));
+    // 封面縮圖（fetchForPlayer 在同一個佇列工作裡抓好放在暫存資料夾）：只收這首自己的、大小合理的。
+    let thumb = null;
+    let thumbBytes = 0;
+    const thumbName = typeof track.thumbnailFile === 'string' ? path.basename(track.thumbnailFile) : '';
+    if (THUMB_FILE_RE.exec(thumbName)?.[1] === videoId) {
+      try {
+        thumbBytes = fs.statSync(path.join(dir, thumbName)).size;
+        if (thumbBytes > 0 && thumbBytes <= MAX_THUMB_BYTES) thumb = thumbName;
+        else { try { fs.unlinkSync(path.join(dir, thumbName)); } catch (_) { /* 已經不在 */ } thumbBytes = 0; }
+      } catch (_) { thumbBytes = 0; }
+    }
+    if (previous?.thumb && previous.thumb !== thumb) { try { fs.unlinkSync(path.join(dir, previous.thumb)); } catch (_) { /* 已經不在 */ } }
+    const entry = {
+      videoId,
+      filename,
+      bytes,
+      ...(thumb ? { thumb, thumbBytes } : {}),
+      addedAt: now(),
+      lastPlayedAt: previous ? previous.lastPlayedAt : 0,
+      meta: cleanMeta({
+        ...track,
+        originalTitle: track.originalName || track.originalTitle,
+        channel: track.uploader || track.channel,
+        hasLyrics: !!(lyrics.lyrics || (lyrics.parsedLyrics && lyrics.parsedLyrics.length)),
+      }),
+    };
+    entries.set(videoId, entry);
+    save();
+    return entry;
+  }
+
+  function readLyrics(videoId) {
+    try {
+      const data = JSON.parse(fs.readFileSync(lyricsPath(videoId), 'utf8'));
+      return data && typeof data === 'object' ? data : null;
+    } catch (_) { return null; }
+  }
+
+  function writeLyrics(videoId, lyrics) {
+    if (!entries.has(videoId)) return false;
+    try { fs.writeFileSync(lyricsPath(videoId), JSON.stringify(lyrics)); return true; } catch (_) { return false; }
+  }
+
+  function touch(videoId) {
+    const entry = entries.get(videoId);
+    if (!entry) return;
+    entry.lastPlayedAt = now();
+    save();
+  }
+
+  function totalBytes() {
+    let total = 0;
+    for (const entry of entries.values()) total += (entry.bytes || 0) + (entry.thumbBytes || 0);
+    return total;
+  }
+
+  function remove(videoId) {
+    const entry = entries.get(videoId);
+    if (!entry) return false;
+    removeFiles(videoId, entry);
+    entries.delete(videoId);
+    return true;
+  }
+
+  /** 超過上限時，從最久沒播的開始刪（沒播過的以下載時間計）。protect 裡的影片 id 不刪。 */
+  function evict({ protect = new Set() } = {}) {
+    const evicted = [];
+    let total = totalBytes();
+    if (total <= cap) return evicted;
+    const candidates = [...entries.values()]
+      .filter((entry) => !protect.has(entry.videoId))
+      .sort((a, b) => (a.lastPlayedAt || a.addedAt) - (b.lastPlayedAt || b.addedAt));
+    for (const entry of candidates) {
+      if (total <= cap) break;
+      total -= (entry.bytes || 0) + (entry.thumbBytes || 0);
+      remove(entry.videoId);
+      evicted.push(entry.videoId);
+    }
+    if (evicted.length) save();
+    return evicted;
+  }
+
+  function clear({ protect = new Set() } = {}) {
+    const removed = [];
+    for (const videoId of [...entries.keys()]) {
+      if (protect.has(videoId)) continue;
+      remove(videoId);
+      removed.push(videoId);
+    }
+    save();
+    return removed;
+  }
+
+  return {
+    dir,
+    load,
+    add,
+    has: (videoId) => entries.has(videoId),
+    get: (videoId) => entries.get(videoId) || null,
+    filePath: (videoId) => (entries.has(videoId) ? audioPath(entries.get(videoId)) : null),
+    thumbPath: (videoId) => thumbFile(entries.get(videoId)),
+    readLyrics,
+    writeLyrics,
+    touch,
+    evict,
+    clear,
+    remove: (videoId) => { const ok = remove(videoId); if (ok) save(); return ok; },
+    usage: () => ({ bytes: totalBytes(), count: entries.size, capBytes: cap }),
+    setCap(bytes) { if (Number.isFinite(bytes) && bytes > 0) cap = bytes; return cap; },
+    ids: () => [...entries.keys()],
+  };
+}
+
+module.exports = { createPlayerCache, DEFAULT_CAP_BYTES, VIDEO_ID_RE };

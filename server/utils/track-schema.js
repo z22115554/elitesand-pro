@@ -53,6 +53,9 @@ function sanitizeWord(word) {
     duration: finite(word.duration, 0, 0, 60 * 60 * 1000),
     phonetic: text(word.phonetic, 2000),
     xieyin: text(word.xieyin, 2000),
+    // 使用者手動改過的諧音（xieyin:override）：重新羅馬化時要跳過。以前這裡沒放行，時間軸編輯器
+    // 一套用（lyrics:manual 會走這支）就把標記洗掉，接著的羅馬化把手改的諧音蓋回自動結果。
+    ...(word.xieyinManual === true ? { xieyinManual: true } : {}),
   };
 }
 
@@ -80,6 +83,7 @@ function sanitizeParsedLyrics(value) {
       xieyin: text(line.xieyin, 20000),
     };
     // 雙語歌詞的譯文（QQ／網易雲）：只有有譯文的行才帶，不讓每一行都多一個空欄位
+    if (line.xieyinManual === true) out.xieyinManual = true; // 同 sanitizeWord：手改的諧音不可被重新羅馬化蓋掉
     const translation = text(line.translation, 2000);
     if (translation) out.translation = translation;
     const furigana = sanitizeFurigana(line.furigana);
@@ -185,7 +189,7 @@ function sanitizeTrack(value) {
     source: text(value.source, 40),
     lyrics: typeof value.lyrics === 'string' ? lyricsText(value.lyrics, MAX_LYRICS_LENGTH) : null,
     lyricsType,
-    // 目前套用的歌詞來源（betterlyrics/paxsenix/kugou/qqmusic/lrclib/netease/manual）＋
+    // 目前套用的歌詞來源（betterlyrics/paxsenix/kugou/qqmusic/lrclib/netease/lrcred/manual）＋
     // 每個來源各自記住的時間偏移，換來源時自動切換，不用重調。
     lyricsSource: text(value.lyricsSource, 40) || null,
     lyricsOffsetsBySource: sanitizeOffsetsBySource(value.lyricsOffsetsBySource),

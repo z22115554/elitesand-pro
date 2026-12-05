@@ -137,6 +137,7 @@ test('自動抓取：LRCLIB 之前先問網易雲這一格的逐字版，逐句�
     LyricsEngine.searchKugou = stub('kugou', null);
     LyricsEngine.searchQQMusic = stub('qqmusic', null);
     LyricsEngine.searchLrclib = stub('lrclib', { lyrics: '[00:01.00]line', type: 'lrc', source: 'lrclib' });
+    LyricsEngine.lookupLrcRed = stub('lrcred', null);
     const mode = process.argv[2];
     LyricsEngine.searchNetease = stub('netease', (args) => (mode === 'word' && args[3] && args[3].wordOnly
       ? { lyrics: '[00:01.00]<1000>a<0,500>b<500,500>', type: 'krc', source: 'netease' } : null));
@@ -157,7 +158,8 @@ test('自動抓取：LRCLIB 之前先問網易雲這一格的逐字版，逐句�
     assert.equal(word.source, 'netease');
     assert.equal(word.type, 'krc');
     const none = run('none');
-    assert.deepEqual(none.order, ['betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'netease:word', 'lrclib'], '沒有逐字才落到 LRCLIB 的逐句');
+    // 沒有逐字才落到 LRCLIB 的逐句；用它之前再問一次 lrc.red 有沒有逐字版（這裡沒有，照舊用 LRCLIB）
+    assert.deepEqual(none.order, ['betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'netease:word', 'lrclib', 'lrcred'], '沒有逐字才落到 LRCLIB 的逐句');
     assert.equal(none.source, 'lrclib');
   } finally {
     fs.rmSync(tempData, { recursive: true });
@@ -254,7 +256,11 @@ test('偏移社群回饋的歌詞來源類別：EULA 2.3.0 揭露、Worker 只�
   const clientSources = JSON.parse(client.match(/LYRICS_KEY_SOURCES = new Set\((\[[^\]]+\])\)/)[1].replace(/'/g, '"')).sort();
   assert.deepEqual(workerSources, clientSources);
   const { LYRICS_SOURCE_PRIORITY } = require('../server/services/lyrics-engine');
-  assert.deepEqual(clientSources, [...LYRICS_SOURCE_PRIORITY].sort(), '新增歌詞來源時兩端白名單也要加');
+  // lrcred（lrc.red）刻意還沒加進偏移社群回饋的來源類別：已上線的 Worker 只認這六個，App 先送新代號的話
+  // 那一票會整筆被拒、查建議值也會失敗。沒有類別的票照舊算進「全部來源合計」。要分開記票時，
+  // 先把 Worker 的 LYRICS_KEY_PATTERN 加上 lrcred 並部署，下一版 App 再加進 LYRICS_KEY_SOURCES。
+  const OFFSET_KEY_NOT_YET = ['lrcred'];
+  assert.deepEqual(clientSources, [...LYRICS_SOURCE_PRIORITY].filter((s) => !OFFSET_KEY_NOT_YET.includes(s)).sort(), '新增歌詞來源時兩端白名單也要加');
   const migration = fs.readFileSync(path.join(__dirname, '../cloudflare/lyric-offset-worker/migrations/0003_lyrics_key.sql'), 'utf8');
   assert.ok(migration.includes("ADD COLUMN lyrics_key TEXT NOT NULL DEFAULT ''"), '舊資料一律視為來源不明');
 });

@@ -403,7 +403,7 @@ test('system-check 用假的執行結果記細分狀態，畫面拿到的內容�
     const runs = JSON.parse(result.stdout.split('__RESULT__')[1]);
     for (const run of runs) {
       assert.deepStrictEqual(run.deps.sort(), [['ffmpeg', run.name], ['ytdlp', run.name]], run.name);
-      assert.deepStrictEqual(run.ytdlp, { available: false, version: null }, '畫面拿到的 yt-dlp 狀態只有可用與否');
+      assert.deepStrictEqual(run.ytdlp, { available: false, version: null, failureReason: run.name }, '畫面拿到可用與否，沒通過時多一個原因');
       assert.strictEqual(run.ffmpegAvailable, false);
     }
   } finally { fs.rmSync(tempData, { recursive: true, force: true }); }
@@ -825,4 +825,40 @@ test('EULA 改版後第一次啟動：同意前讀到的啟動結果先留著，
     assert.strictEqual(counters['env.os.win10'], 1, '電腦等級在開新的一格時補上');
     assert.strictEqual(counters['env.cores.le4'], 1);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('system-check：yt-dlp 冷啟動慢，等它的時間要比其他工具長，但不能超過面板等這支 API 的時間', async () => {
+  const systemCheckPath = path.join(__dirname, '..', 'server', 'services', 'system-check.js');
+  const script = `
+    const systemCheck = require(process.argv[1]);
+    const seen = [];
+    (async () => {
+      systemCheck._resetForTests();
+      await systemCheck.getSystemCheck({
+        force: true,
+        compatibility: { getStatus: () => ({ state: 'ok' }) },
+        execFileImpl: async (command, args, opts) => { seen.push({ args: args.join(' '), timeout: opts.timeout }); return { stdout: 'v1\\n', stderr: '' }; },
+        now: () => 5000,
+      });
+      process.stdout.write('__RESULT__' + JSON.stringify({ seen, ytdlp: systemCheck.YTDLP_TIMEOUT_MS, tool: systemCheck.TOOL_TIMEOUT_MS }));
+      process.exit(0);
+    })();
+  `;
+  const tempData = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-stats-v2-timeout-'));
+  const out = require('node:child_process').execFileSync(process.execPath, ['-e', script, systemCheckPath], {
+    env: { ...process.env, ELITESAND_DATA_DIR: tempData, DATA_DIR: tempData }, encoding: 'utf8',
+  });
+  fs.rmSync(tempData, { recursive: true, force: true });
+  const result = JSON.parse(out.slice(out.indexOf('__RESULT__') + '__RESULT__'.length));
+  const ytdlp = result.seen.find((call) => call.args === '--version');
+  const others = result.seen.filter((call) => call.args === '-version');
+  assert.equal(ytdlp.timeout, result.ytdlp);
+  assert.equal(others.length, 2);
+  for (const call of others) assert.equal(call.timeout, result.tool);
+  assert.ok(result.ytdlp >= 6000, 'yt-dlp 冷啟動加防毒掃描常要 3～4 秒，上限要留足');
+  assert.ok(result.ytdlp > result.tool);
+  // 面板的 audio-component-setup.js 最多等 10 秒，伺服器要先回覆
+  const panel = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'audio-component-setup.js'), 'utf8');
+  const panelWait = Number(/AbortSignal\.timeout\((\d+)\)/.exec(panel)[1]);
+  assert.ok(result.ytdlp < panelWait && result.tool < panelWait);
 });

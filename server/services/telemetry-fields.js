@@ -86,7 +86,7 @@ const ERROR_CODES = Object.freeze({
  * 這份清單原本是憑空寫的（曾誤含不存在的 'musixmatch'／'local'／'manual'，
  * 且把 'qqmusic' 誤寫成 'qq'），接上呼叫端時才對照原始碼改正。
  */
-const LYRIC_SOURCES = Object.freeze(['betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'lrclib', 'netease']);
+const LYRIC_SOURCES = Object.freeze(['betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'lrclib', 'netease', 'lrcred']);
 
 /** 直播期間高風險事件——對直播主傷害最大的那些 */
 const INCIDENTS = Object.freeze([

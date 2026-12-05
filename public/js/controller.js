@@ -318,6 +318,23 @@
   }
 
   // ═══════════════════════════════════════════
+  // 桌面在「播放模式」：直播的清單與播放不能從手機改（伺服器也擋），
+  // 這些區塊變成不能按、不能聚焦，最上面說明原因。切回直播就恢復。
+  // ═══════════════════════════════════════════
+
+  function applyDesktopMode(mode) {
+    const isPlayer = mode === 'player';
+    document.body.classList.toggle('is-desktop-player-mode', isPlayer);
+    const notice = document.getElementById('controller-player-mode-notice');
+    if (notice) notice.hidden = !isPlayer;
+    document.querySelectorAll('[data-live-only]').forEach((node) => {
+      if (isPlayer) node.setAttribute('inert', '');
+      else node.removeAttribute('inert');
+    });
+  }
+  SocketClient.on('player:mode', (payload) => applyDesktopMode(payload && payload.mode));
+
+  // ═══════════════════════════════════════════
   // 連線狀態
   // ═══════════════════════════════════════════
 

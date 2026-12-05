@@ -198,6 +198,7 @@ test('#27 歌詞選擇器：上一首歌晚到的搜尋結果不可畫到現在�
   const context = {
     document: { getElementById: (id) => elements[id] || null, addEventListener() {}, body: { appendChild() {} } },
     requestAnimationFrame() {},
+    AbortController, AbortSignal,
     escapeHtml: (value) => String(value),
     renderCandidates: (body, candidates) => { body.innerHTML = `CANDIDATES:${candidates[0].lyrics}`; },
     renderProviderHealth() {},

@@ -247,11 +247,29 @@ module.exports = {
     return !!this.requestSettings?.fairnessModeratorExempt && TwitchRequestSettings.rolesForEvent(event).moderator;
   },
 
-  duplicateScopeMatch(videoId) {
+  /** 這筆待確認點歌屬於哪個待確認區：'player'＝播放模式那時收的；其他（含舊資料）＝直播。 */
+  requestLane(request) {
+    return request?.lane === 'player' ? 'player' : 'live';
+  },
+
+  pendingInLane(lane) {
+    return [...this.pendingRequests.values()].filter((request) => this.requestLane(request) === lane);
+  },
+
+  /** 播放模式開著時，「正在播／下一首／清單裡有沒有」看播放模式自己的佇列，不看直播清單。 */
+  playbackSnapshotFor(route = this.activeRequestRoute()) {
+    if (route && typeof route.snapshot === 'function') {
+      try { return route.snapshot() || {}; } catch (err) { log.warn(`播放模式佇列讀取失敗：${err.message}`); return {}; }
+    }
+    return this.getPlaybackSnapshot() || {};
+  },
+
+  duplicateScopeMatch(videoId, route = this.activeRequestRoute()) {
     const rules = this.requestSettings || TwitchRequestSettings.getDefaults();
     if (rules.duplicateScope === 'allow') return null;
-    if ([...this.pendingRequests.values()].some((request) => request.videoId === videoId)) return '待確認區';
-    const snapshot = this.getPlaybackSnapshot() || {};
+    const lane = route ? 'player' : 'live';
+    if (this.pendingInLane(lane).some((request) => request.videoId === videoId)) return '待確認區';
+    const snapshot = this.playbackSnapshotFor(route);
     const playlist = Array.isArray(snapshot.playlist) ? snapshot.playlist : [];
     if (['playlist', 'session', 'recent'].includes(rules.duplicateScope) && playlist.some((track) => track?.id === videoId)) return '正式播放清單';
     const songs = Array.isArray(snapshot.session?.songs) ? snapshot.session.songs : [];
@@ -363,6 +381,8 @@ module.exports = {
         message_id: String(request.event?.message_id || ''),
       },
       retryableReplySent: !!request.retryableReplySent,
+      // 播放模式收的點歌留在播放模式的待確認區；直播的待確認區（getPendingRequests）看不到它。
+      ...(request.lane === 'player' ? { lane: 'player' } : {}),
       // 歌曲已匯入時先落盤：Twitch API 失敗或重開後只能重試結算，不可再下載歌曲。
       importResult: request.importResult?.success === true ? {
         success: true,
@@ -468,7 +488,7 @@ module.exports = {
   },
 
   playbackSummary() {
-    const snapshot = this.getPlaybackSnapshot() || {};
+    const snapshot = this.playbackSnapshotFor();
     const playlist = Array.isArray(snapshot.playlist) ? snapshot.playlist.filter(Boolean) : [];
     const current = snapshot.currentTrack || null;
     // 用清單那一列的 entryId 找位置：同一首歌在清單裡出現兩次（觀眾重複點）時，用歌曲 id 只會
@@ -557,6 +577,14 @@ module.exports = {
   },
 
   async requestPanelSkip(event) {
+    // 播放模式開著時「跳過」跳的是播放模式的歌；直播清單不能被動到。
+    const route = this.activeRequestRoute();
+    if (route) {
+      let skipped = false;
+      try { skipped = typeof route.skip === 'function' && route.skip() === true; } catch (err) { log.warn(`播放模式略過歌曲失敗：${err.message}`); }
+      await this.sendConfiguredReply(event, skipped ? 'adminSkipped' : 'adminActionFailed', skipped ? {} : { reason: '目前沒有可略過的歌曲' });
+      return;
+    }
     if (!this.onPanelAction) {
       await this.sendConfiguredReply(event, 'adminPanelUnavailable');
       return;
@@ -882,9 +910,27 @@ module.exports = {
     });
     if (preMetadataBlock) {
       const reason = preMetadataBlock.reason || '這位使用者或影片已被點歌規則封鎖';
+      this.notifyRouteBlocked(this.activeRequestRoute(), { videoId: parsedUrl.videoId, event, reason });
       await this.rejectSongRequest({ event, key: 'blockedRequest', values: { url, reason }, redemption, reason, history });
       return false;
     }
+    // 播放模式：先看「絕對不播」（不管誰點、不管哪種收歌方式，管理員也不例外），再看收不收點歌。
+    let route = this.activeRequestRoute();
+    if (route) {
+      const neverPlay = this.routeBlockMatch(route, { videoId: parsedUrl.videoId });
+      if (neverPlay) {
+        const reason = neverPlay.reason || '這首歌在黑名單裡';
+        this.notifyRouteBlocked(route, { title: '', videoId: parsedUrl.videoId, event, reason });
+        await this.rejectSongRequest({ event, key: 'blockedRequest', values: { url, reason }, redemption, reason, history });
+        return false;
+      }
+      if (route.mode !== 'review' && route.mode !== 'auto') {
+        await this.rejectSongRequest({ event, key: 'requestDisabled', values: { command, url }, redemption, reason: '播放模式目前不收點歌', history });
+        return false;
+      }
+    }
+    const lane = route ? 'player' : 'live';
+    const lanePending = this.pendingInLane(lane);
     const fairnessExempt = this.requestFairnessExempt(event);
     if (!fairnessExempt && rules.liveOnly && !this.streamOnline) {
       await this.rejectSongRequest({ event, key: 'streamOffline', values: { url }, redemption, reason: '目前只在直播期間接受點歌', history });
@@ -900,18 +946,18 @@ module.exports = {
       return false;
     }
     if (!fairnessExempt) {
-      const duplicateAt = this.duplicateScopeMatch(parsedUrl.videoId);
+      const duplicateAt = this.duplicateScopeMatch(parsedUrl.videoId, route);
       if (duplicateAt) {
         await this.rejectSongRequest({ event, key: 'duplicatePending', values: { url, reason: duplicateAt }, redemption, reason: `同一首歌已在${duplicateAt}`, history });
         return false;
       }
     }
-    if (this.pendingRequests.size >= rules.maxPending) {
+    if (lanePending.length >= rules.maxPending) {
       await this.rejectSongRequest({ event, key: 'queueFull', values: { url, limit: rules.maxPending }, redemption, reason: '待確認點歌已達總上限', history });
       return false;
     }
     if (userKey && rules.perUserPending > 0) {
-      const userPending = [...this.pendingRequests.values()].filter((request) => request.requesterId === userKey).length;
+      const userPending = lanePending.filter((request) => request.requesterId === userKey).length;
       if (userPending >= rules.perUserPending) {
         await this.rejectSongRequest({ event, key: 'userLimitReached', values: { url, limit: rules.perUserPending }, redemption, reason: '你目前的待確認點歌已達上限', history });
         return false;
@@ -939,11 +985,35 @@ module.exports = {
     });
     if (postMetadataBlock) {
       const reason = postMetadataBlock.reason || '這個 YouTube 頻道或影片標題已被點歌規則封鎖';
+      this.notifyRouteBlocked(this.activeRequestRoute(), { title: metadata.title, videoId: parsedUrl.videoId, event, reason });
       await this.rejectSongRequest({
         event, key: 'blockedRequest', redemption, reason,
         values: { title: metadata.title, artist: metadata.author, url, reason }, history,
       });
       return false;
+    }
+    // 讀影片資料要一點時間，這段期間可能切了模式：以現在的模式為準（直播→播放也要擋得住不播的歌）。
+    route = this.activeRequestRoute();
+    if (route) {
+      const neverPlay = this.routeBlockMatch(route, {
+        videoId: parsedUrl.videoId, title: metadata.title, channel: metadata.author, channelId: metadata.channelId,
+      });
+      if (neverPlay) {
+        const reason = neverPlay.reason || '這首歌在黑名單裡';
+        this.notifyRouteBlocked(route, { title: metadata.title, videoId: parsedUrl.videoId, event, reason });
+        await this.rejectSongRequest({
+          event, key: 'blockedRequest', redemption, reason,
+          values: { title: metadata.title, artist: metadata.author, url, reason }, history,
+        });
+        return false;
+      }
+      if (route.mode !== 'review' && route.mode !== 'auto') {
+        await this.rejectSongRequest({
+          event, key: 'requestDisabled', redemption, reason: '播放模式目前不收點歌',
+          values: { command, title: metadata.title, artist: metadata.author, url }, history,
+        });
+        return false;
+      }
     }
     if (rules.maxDurationMinutes > 0 && metadata.duration > rules.maxDurationMinutes * 60) {
       await this.rejectSongRequest({
@@ -954,15 +1024,17 @@ module.exports = {
     }
     // Metadata awaits the network. Keep the cheap checks above to avoid
     // unnecessary lookups, and recheck live capacity before synchronous admission.
+    // 直播與播放模式各算各的待確認區（讀影片資料期間可能切了模式，以現在的模式為準）。
     const pendingLimits = this.requestSettings || TwitchRequestSettings.getDefaults();
-    if (this.pendingRequests.size >= pendingLimits.maxPending) {
+    const pendingNow = this.pendingInLane(route ? 'player' : 'live');
+    if (pendingNow.length >= pendingLimits.maxPending) {
       await this.rejectSongRequest({ event, key: 'queueFull', values: { url, limit: pendingLimits.maxPending },
         redemption, reason: '待確認點歌已達總上限', history });
       return false;
     }
     if (userKey && pendingLimits.perUserPending > 0) {
       let userPending = 0;
-      for (const pending of this.pendingRequests.values()) {
+      for (const pending of pendingNow) {
         if (pending.requesterId === userKey && ++userPending >= pendingLimits.perUserPending) {
           await this.rejectSongRequest({ event, key: 'userLimitReached', values: { url, limit: pendingLimits.perUserPending },
             redemption, reason: '你目前的待確認點歌已達上限', history });
@@ -996,8 +1068,18 @@ module.exports = {
       createdAt,
       priority: createdAt,
       expiresAt: createdAt + REQUEST_TTL_MS,
+      ...(route ? { lane: 'player' } : {}),
     };
-    const accepted = typeof this.onSongRequest === 'function' && this.onSongRequest(this.serializePendingRequest(pendingRequest));
+    // 播放模式：交給播放模式的待確認區，不送到直播面板（直播的待確認區不會出現這筆）。
+    let accepted;
+    if (route) {
+      try { accepted = typeof route.accept === 'function' && route.accept(this.serializePendingRequest(pendingRequest)) === true; } catch (err) {
+        log.warn(`播放模式接收點歌失敗：${err.message}`);
+        accepted = false;
+      }
+    } else {
+      accepted = typeof this.onSongRequest === 'function' && this.onSongRequest(this.serializePendingRequest(pendingRequest));
+    }
     if (!accepted) {
       await this.rejectSongRequest({
         event, key: 'panelUnavailable', redemption, reason: '控制面板目前無法接收點歌',
@@ -1013,10 +1095,15 @@ module.exports = {
     this.recordHistory(this.historyEntryFromRequest(pendingRequest, {
       result: 'pending', rewardStatus: redemption ? 'pending' : 'not-applicable',
     }));
-    // 確認制：不自動下載，先送到主播面板等待確認。
-    await this.sendConfiguredReply(event, source === 'channel-points' ? 'rewardReceived' : 'received', {
-      title: request.title, artist: request.author, url, cost: redemption?.cost || '', requestId: pendingRequest.shortId,
-    });
+    if (route && route.mode === 'auto' && typeof route.autoPlace === 'function') {
+      // 播放模式「直接插歌」：不先回「收到、等主播確認」，插進佇列後由結算回覆（跟直播按下「下一首」同一套回覆）。
+      try { await route.autoPlace(requestId); } catch (err) { log.warn(`播放模式自動插歌失敗：${err.message}`); }
+    } else {
+      // 確認制：不自動下載，先送到主播面板等待確認。
+      await this.sendConfiguredReply(event, source === 'channel-points' ? 'rewardReceived' : 'received', {
+        title: request.title, artist: request.author, url, cost: redemption?.cost || '', requestId: pendingRequest.shortId,
+      });
+    }
     if (consecutiveRequester && rules.warnConsecutiveRequests) {
       await this.sendConfiguredReply(event, 'consecutiveRequesterWarning', {
         title: request.title, artist: request.author, url,
@@ -1024,6 +1111,22 @@ module.exports = {
     }
     this.pruneRequests();
     return true;
+  },
+
+  /** 播放模式的「絕對不播」比對（不看點歌人、不看管理員豁免）。出錯時當作命中：寧可不收，不能誤播。 */
+  routeBlockMatch(route, metadata) {
+    if (typeof route?.blocked !== 'function') return null;
+    try { return route.blocked(metadata) || null; } catch (err) {
+      log.warn(`播放模式黑名單比對失敗：${err.message}`);
+      return { reason: '目前無法確認這首歌能不能播' };
+    }
+  },
+
+  notifyRouteBlocked(route, { title = '', videoId = '', event = null, reason = '' } = {}) {
+    if (typeof route?.notifyBlocked !== 'function') return;
+    try {
+      route.notifyBlocked({ title: title || '', requester: event?.chatter_user_name || event?.chatter_user_login || '', reason });
+    } catch (err) { log.warn(`播放模式黑名單提示失敗：${err.message}`); }
   },
 
   async sendConfiguredReply(event, replyKey, values = {}) {

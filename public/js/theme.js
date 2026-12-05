@@ -48,10 +48,38 @@ const ThemeManager = (() => {
     });
   }
 
-  function toggle() {
+  function swap() {
     const next = current() === 'light' ? 'dark' : 'light';
     apply(next);
     try { localStorage.setItem(STORAGE_KEY, next); } catch (e) { /* 靜默 */ }
+  }
+
+  // 播放模式右上角的深淺色鈕：跟「直播｜播放」切換同一種轉場——新顏色從按鈕中心擴成圓、蓋滿整個畫面
+  // （時長與曲線同 player-mode.css 的模式切換）。不支援 View Transition 或系統要求減少動態時直接換。
+  function toggleWithReveal(btn) {
+    let reduce = false;
+    try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* 當作沒要求 */ }
+    if (reduce || typeof document.startViewTransition !== 'function' || !btn) { swap(); return; }
+    const box = btn.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    const r = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    const html = document.documentElement;
+    html.classList.add('pm-theme-reveal');
+    const transition = document.startViewTransition(swap);
+    transition.ready.then(() => {
+      html.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+        { duration: 720, easing: 'cubic-bezier(.22, 1, .36, 1)', pseudoElement: '::view-transition-new(root)' },
+      );
+    }).catch(() => { /* 轉場被略過：顏色已經換好 */ });
+    transition.finished.finally(() => html.classList.remove('pm-theme-reveal'));
+  }
+
+  function toggle(event) {
+    const btn = event && event.currentTarget;
+    if (btn && btn.closest && btn.closest('#player-mode-screen')) toggleWithReveal(btn);
+    else swap();
   }
 
   function init() {

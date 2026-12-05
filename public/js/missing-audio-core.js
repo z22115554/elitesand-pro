@@ -60,7 +60,7 @@
     const code = String(error.code || '');
     if (code === 'IMPORT_CANCELLED') return 'cancelled';
     if (code === 'IMPORT_TIMEOUT') return 'timeout';
-    if (code === 'NETWORK_OFFLINE') return 'offline';
+    if (code === 'NETWORK_OFFLINE' || code === 'YOUTUBE_UNREACHABLE') return 'offline';
     if (code === 'AUDIO_SOURCE_LOOKUP_TIMEOUT') return 'source-timeout';
     if (code === 'AUDIO_SOURCE_LOOKUP_DISCONNECTED') return 'source-disconnected';
     if (code === 'AUDIO_SOURCE_LOOKUP_FAILED') return 'source-failed';

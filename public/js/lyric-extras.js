@@ -95,7 +95,7 @@
   // 「歌詞顯示模式」的通用設定：簡轉繁／底部進度條。跟 romanizationMode／metronomeEnabled 一樣
   // 是全域偏好，不隨模板切換而變——不可放進 settings（per-template），也不可放進
   // templateSettings[tpl]，否則 selectTemplate() 整包替換 settings 時會連帶跑掉。
-  let globalDisplaySettings = { convertTraditional: true, showProgressBar: true };
+  let globalDisplaySettings = { convertTraditional: true, showProgressBar: false };
 
   function normalizeColumnflowMaxLines(value) {
     const parsed = Math.round(Number(value));
@@ -297,6 +297,17 @@
   renderLyricSaveStatus();
   window.addEventListener('i18n:change', renderLyricSaveStatus);
 
+  // 注意：檔案一開始的 `let settings = loadSettings()` 就會用到這個函式，鍵名直接寫在裡面
+  // （用後面才宣告的 const 會在那次呼叫時還不能讀）。
+  function progressBarDefaultOffSeen() {
+    const key = 'elitesand-progress-bar-default-off';
+    try {
+      if (localStorage.getItem(key) === '1') return true;
+      localStorage.setItem(key, '1');
+    } catch (e) { /* 存不了就當沒看過：維持預設關 */ }
+    return false;
+  }
+
   function loadSettings() {
     try {
       const raw = localStorage.getItem(LS_SETTINGS);
@@ -305,7 +316,9 @@
         templateSettings = normalizeTemplateSettings(parsed[TEMPLATE_SETTING_KEY], parsed);
         lyricPresets = normalizePresets(parsed[PRESET_KEY]);
         if (typeof parsed.convertTraditional === 'boolean') globalDisplaySettings.convertTraditional = parsed.convertTraditional;
-        if (typeof parsed.showProgressBar === 'boolean') globalDisplaySettings.showProgressBar = parsed.showProgressBar;
+        // 2026-12-05 底部進度條改成預設關：這台瀏覽器存的舊值只在「改預設之後存的」才採用，
+        // 免得伺服器那邊已經關掉、這裡的舊值又把它送回去打開。
+        if (typeof parsed.showProgressBar === 'boolean' && progressBarDefaultOffSeen()) globalDisplaySettings.showProgressBar = parsed.showProgressBar;
         return { ...templateDefaults('classic'), ...cleanSettingSnapshot(parsed) };
       }
     } catch (e) { /* 忽略 */ }
@@ -2017,6 +2030,12 @@
     // 伺服器為設定的真實來源：連線取得 state 後採用其持久化設定；
     // 重連後允許再採用一次（避免換瀏覽器 / 清掉 localStorage 後把設定洗成預設）。
     SocketClient.on('state:sync', adoptServerSettings);
+    // 這個檔案排在很後面才載入：面板開得慢時，第一份 state:sync 可能在上面這行註冊之前就到了。
+    // app.js 會把那份的歌詞設定留在 AppShared.serverLyricSettings，這裡補採用一次，
+    // 免得面板拿著這台瀏覽器存的舊設定、下一次改任何歌詞設定時把伺服器的蓋掉。
+    if (!serverSettingsApplied && window.AppShared && AppShared.serverLyricSettings) {
+      adoptServerSettings({ lyricSettings: AppShared.serverLyricSettings });
+    }
     // 手機遙控器或另一個面板改模板/預設時，現有面板也要立即更新；
     // 這裡只採用並刷新 UI，不回送 socket，避免自己的事件形成迴圈。
     SocketClient.on('lyric-settings:update', applyServerSettings);
@@ -2030,11 +2049,16 @@
   // ═══════════════════════════════════════════
 
   let pickerCurrentTrack = null;
+  // 播放模式（player-mode.js）打開選擇器時：選好的歌詞交給它，不走直播的 lyrics:manual
+  // （那條會寫直播清單與歌曲庫；播放模式不碰直播資料）。
+  let pickerOnApply = null;
   const pickerSearchCache = new Map();
   // 目前畫面上應該顯示哪一次搜尋的結果。各來源查詢可能要好幾秒：這段時間使用者換了一首歌
   // 再打開選擇器（或改了搜尋字），舊的回應晚到時不能蓋掉畫面——否則點下去的候選歌詞
   // 是上一首歌的，卻會被套用到現在這首。
   let pickerActiveSearchKey = null;
+  // 正在跑的那一次邊查邊交搜尋（同時只有一個）
+  let pickerLive = null;
 
   function pickerSearchKey(track, artist, title) {
     return `${track?.id || ''}\u0000${artist.trim()}\u0000${title.trim()}`;
@@ -2076,19 +2100,20 @@
     if (e.key === 'Escape' && pickerHome) closePicker();
   });
 
-  function openPicker(track) {
+  function openPicker(track, options = {}) {
     if (!track) {
       showToast('請先選擇一首歌曲');
       return;
     }
     pickerCurrentTrack = track;
+    pickerOnApply = typeof options.onApply === 'function' ? options.onApply : null;
     const modal = document.getElementById('lyrics-picker-modal');
     if (!modal) return;
     modal.hidden = false;
     // 直播頁改版後選擇器內嵌在「準備區」（data-inline-picker），不是 modal：捲到看得見的位置；
     // 所在的頁沒有顯示時（例如從歌曲庫開）改成浮窗
     if (modal.hasAttribute('data-inline-picker')) {
-      if (pickerHome || !pickerHostVisible(modal)) {
+      if (pickerHome || options.float === true || !pickerHostVisible(modal)) {
         floatPicker(modal);
         requestAnimationFrame(() => document.getElementById('picker-title')?.focus());
       } else {
@@ -2102,18 +2127,16 @@
     if (artistEl) artistEl.value = track.artist || '';
     if (titleEl) titleEl.value = track.title || track.name || '';
 
-    const cacheKey = pickerSearchKey(track, artistEl?.value || '', titleEl?.value || '');
-    const cached = pickerSearchCache.get(cacheKey);
-    if (cached) {
-      pickerActiveSearchKey = cacheKey;
-      const body = document.getElementById('lyrics-picker-body');
-      if (body) renderCandidates(body, cached.candidates, cached.providerHealth);
-    } else {
-      runPickerSearch();
-    }
+    runPickerSearch();
   }
 
   // 依搜尋欄目前的歌手/歌名查詢候選歌詞（自動開啟時與手動「搜尋」共用）
+  // 各來源同時問、誰先回來誰先出現（伺服器用 NDJSON 一行一行送，跟 YouTube 搜尋同一套）：
+  // - 新到的候選一律接在最後面，已經在畫面上的候選不移動、不重排，也不搶焦點／捲動位置。
+  // - 還有來源沒回來時，最下面一行寫「還在問：…」；全部回來前不顯示「沒有找到」。
+  // - 全部回來後存進快取；之後從快取打開是一次全部畫出，照原本的排序。
+  // - 關掉選擇器時搜尋繼續在背景跑（結果只收進記憶，不畫）；同一首同樣的搜尋字再打開就接回去，不重問一次。
+  //   換別首歌或改搜尋字才中斷舊的連線。
   function runPickerSearch() {
     const body = document.getElementById('lyrics-picker-body');
     if (!body) return;
@@ -2121,10 +2144,10 @@
     const title = (document.getElementById('picker-title') || {}).value || '';
     if (!title.trim()) {
       pickerActiveSearchKey = null;
+      stopPickerLiveSearch();
       body.innerHTML = '<div class="picker-empty">請輸入歌名再搜尋</div>';
       return;
     }
-    body.innerHTML = '<div class="picker-loading"><span class="loading-spinner"></span>正在從各來源搜尋歌詞<span class="busy-dots"></span></div>';
 
     const payload = {
       artist: artist.trim(),
@@ -2135,35 +2158,206 @@
     pickerActiveSearchKey = cacheKey;
     const cached = pickerSearchCache.get(cacheKey);
     if (cached) {
+      stopPickerLiveSearch();
       renderCandidates(body, cached.candidates, cached.providerHealth);
       return;
     }
+    // 同一個搜尋還在跑（例如關掉又打開）：接回去畫目前收到的，不再問一次
+    if (pickerLive && pickerLive.key === cacheKey && !pickerLive.finished) {
+      renderPickerLive(body, pickerLive);
+      return;
+    }
+    stopPickerLiveSearch();
 
-    PinAuth.fetchWithPin('/api/lyrics/candidates', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-      .then(r => r.json())
-      .then(data => {
-        const hasCandidates = data && data.success && Array.isArray(data.candidates) && data.candidates.length > 0;
-        if (hasCandidates) pickerSearchCache.set(cacheKey, { candidates: data.candidates, providerHealth: data.providerHealth });
-        // 已經換成別首歌／別的搜尋字：結果只留在快取，不畫到現在的選擇器上
-        if (pickerActiveSearchKey !== cacheKey) return;
-        if (!hasCandidates) {
-          body.innerHTML = '<div class="picker-empty">沒有找到任何來源的歌詞<br>試試只填歌名、或改用「貼上歌詞」手動輸入</div>';
-          renderProviderHealth(body, data && data.providerHealth);
+    const live = {
+      key: cacheKey,
+      controller: new AbortController(),
+      candidates: [],
+      pending: null,
+      done: false,
+      finished: false,
+      failed: '',
+      health: null,
+    };
+    pickerLive = live;
+    renderPickerLive(body, live);
+
+    const isCurrent = () => pickerLive === live;
+    const visible = () => isCurrent() && pickerActiveSearchKey === live.key && pickerBodyShowing(body);
+    requestPickerCandidates(payload, live.controller, (data) => {
+      if (!isCurrent()) return;
+      const fresh = Array.isArray(data.candidates) && data.type !== 'done'
+        ? data.candidates.filter(c => c && !live.candidates.some(x => x.id === c.id)) : [];
+      if (Array.isArray(data.pending)) live.pending = data.pending;
+      if (data.type === 'done') {
+        live.done = true;
+        live.pending = [];
+        live.health = data.providerHealth;
+        const all = Array.isArray(data.candidates) ? data.candidates : [];
+        if (all.length) pickerSearchCache.set(live.key, { candidates: all, providerHealth: data.providerHealth });
+        // 全部一次交出（伺服器兩分鐘內查過同樣的字、或不支援串流）：沒有先到的候選，就跟以前一樣照原本排序整批畫出
+        if (!live.candidates.length) {
+          live.candidates = all.slice();
+          if (visible()) renderPickerLive(body, live, { allAtOnce: true });
           return;
         }
-        renderCandidates(body, data.candidates, data.providerHealth);
-      })
-      .catch(err => {
-        if (pickerActiveSearchKey !== cacheKey) return;
-        body.innerHTML = `<div class="picker-empty">查詢失敗：${escapeHtml(err.message)}</div>`;
-      });
+      }
+      live.candidates.push(...fresh);
+      if (visible()) updatePickerLive(body, live, fresh);
+    }).catch((err) => {
+      if (!isCurrent() || live.controller.signal.aborted) return;
+      live.failed = (err && err.message) || 'error';
+      if (visible()) updatePickerLive(body, live, []);
+    }).finally(() => {
+      if (isCurrent()) live.finished = true;
+    });
   }
 
-  function renderProviderHealth(body, health) {
+  // 目前的選擇器畫面還是這次搜尋的（沒有被關掉）
+  function pickerBodyShowing(body) {
+    const modal = document.getElementById('lyrics-picker-modal');
+    return !!body && !(modal && modal.hidden);
+  }
+
+  function stopPickerLiveSearch() {
+    const live = pickerLive;
+    pickerLive = null;
+    if (live && !live.finished) {
+      try { live.controller.abort(); } catch (_) { /* ignore */ }
+    }
+  }
+
+  async function requestPickerCandidates(payload, controller, onUpdate) {
+    const signals = [controller.signal];
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') signals.push(AbortSignal.timeout(60000));
+    const signal = signals.length > 1 && typeof AbortSignal.any === 'function' ? AbortSignal.any(signals) : controller.signal;
+    const response = await PinAuth.fetchWithPin('/api/lyrics/candidates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, stream: true }),
+      signal,
+    });
+    const failure = (data) => new Error((data && data.error) || `HTTP ${response.status}`);
+    const isStream = response.headers && typeof response.headers.get === 'function'
+      && String(response.headers.get('content-type') || '').includes('application/x-ndjson');
+    if (!isStream || !response.body) {
+      const data = await response.json();
+      if (response.ok === false || !data || !data.success) throw failure(data);
+      onUpdate({ ...data, type: 'done', allAtOnce: true });
+      return;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let completed = false;
+    const line = (value) => {
+      if (!value.trim()) return;
+      const data = JSON.parse(value);
+      if (!data.success) throw failure(data);
+      onUpdate(data);
+      if (data.type === 'done') completed = true;
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+        if (buffer.length > 8 * 1024 * 1024) throw new Error('response too large');
+        let end;
+        while ((end = buffer.indexOf('\n')) >= 0) { line(buffer.slice(0, end)); buffer = buffer.slice(end + 1); }
+        if (done) { if (buffer.trim()) line(buffer); break; }
+      }
+      if (!completed) throw new Error('connection closed');
+    } finally {
+      try { reader.releaseLock(); } catch (_) { /* ignore */ }
+    }
+  }
+
+  function pickerT(key, vars, fallback) {
+    const value = window.I18n && typeof window.I18n.t === 'function' ? window.I18n.t(key, vars) : '';
+    return value && value !== key ? value : fallback;
+  }
+
+  // 最下面那一行：還在問哪些來源（只有一行、不搶眼）。沒有候選時用原本置中的「搜尋中」樣式。
+  function pickerPendingText(live) {
+    const names = (live.pending || []).map(p => (p && (p.label || p.name)) || '').filter(Boolean);
+    if (!live.pending || !names.length) return '正在從各來源搜尋歌詞';
+    const sep = pickerT('lyrics.pickerSourceSep', null, '、');
+    return pickerT('lyrics.pickerStillAsking', { sources: names.join(sep) }, `還在問：${names.join(sep)}`);
+  }
+
+  function pickerStatusEl(body) {
+    return body.querySelector('.picker-pending');
+  }
+
+  function renderPickerStatus(body, live) {
+    let status = pickerStatusEl(body);
+    const busy = !live.done && !live.failed;
+    if (!busy) {
+      if (status) status.remove();
+      return;
+    }
+    if (!status) {
+      status = document.createElement('div');
+      status.setAttribute('role', 'status');
+      body.appendChild(status);
+    }
+    status.className = 'picker-loading picker-pending' + (live.candidates.length ? ' is-inline' : '');
+    status.innerHTML = `<span class="loading-spinner"></span><span class="picker-pending-text">${escapeHtml(pickerPendingText(live))}</span><span class="busy-dots"></span>`;
+    // 狀態列永遠在最下面：候選插在它前面，不會被它推動
+    if (status !== body.lastElementChild) body.appendChild(status);
+  }
+
+  function renderPickerEnd(body, live, options) {
+    if (live.failed) {
+      if (live.candidates.length) {
+        const note = document.createElement('div');
+        note.className = 'picker-health-notice';
+        note.textContent = `查詢失敗：${live.failed}`;
+        body.appendChild(note);
+      } else {
+        body.innerHTML = `<div class="picker-empty">查詢失敗：${escapeHtml(live.failed)}</div>`;
+      }
+      return;
+    }
+    if (!live.candidates.length) {
+      body.innerHTML = '<div class="picker-empty">沒有找到任何來源的歌詞<br>試試只填歌名、或改用「貼上歌詞」手動輸入</div>';
+      renderProviderHealth(body, live.health);
+      return;
+    }
+    // 邊查邊交時提示放最下面：放上面會把已經在畫面上的候選往下推。整批畫出時照以前放最上面。
+    renderProviderHealth(body, live.health, { append: !(options && options.allAtOnce) });
+  }
+
+  // 從頭畫一次（剛開始搜尋、或關掉後再打開接回同一個搜尋）
+  function renderPickerLive(body, live, options) {
+    if (options && options.allAtOnce && live.candidates.length) {
+      renderCandidates(body, live.candidates, live.health);
+      return;
+    }
+    if (!live.candidates.length && !live.pending && !live.done && !live.failed) {
+      // 剛開始、還不知道要等哪些來源：跟以前一樣的「正在從各來源搜尋歌詞」
+      body.innerHTML = '<div class="picker-loading picker-pending" role="status"><span class="loading-spinner"></span><span class="picker-pending-text">正在從各來源搜尋歌詞</span><span class="busy-dots"></span></div>';
+      return;
+    }
+    body.innerHTML = '';
+    live.candidates.forEach(c => body.appendChild(buildCandidateEl(body, c)));
+    if (live.done || live.failed) renderPickerEnd(body, live, options);
+    else renderPickerStatus(body, live);
+  }
+
+  // 收到一筆更新：新候選接在最後（狀態列之前），其他東西不動
+  function updatePickerLive(body, live, fresh) {
+    const status = pickerStatusEl(body);
+    fresh.forEach(c => body.insertBefore(buildCandidateEl(body, c), status));
+    if (live.done || live.failed) {
+      if (status) status.remove();
+      renderPickerEnd(body, live);
+    } else {
+      renderPickerStatus(body, live);
+    }
+  }
+
+  function renderProviderHealth(body, health, options) {
     if (!Array.isArray(health)) return;
     const paused = health.filter(item => item.state === 'paused');
     const timeouts = health.reduce((sum, item) => sum + (Number(item.timeouts) || 0), 0);
@@ -2174,45 +2368,67 @@
     if (paused.length) parts.push(`${paused.length} 個來源暫時休息，稍後會自動重試`);
     if (timeouts) parts.push(`本次執行已記錄 ${timeouts} 次逾時`);
     notice.textContent = parts.join('；');
-    body.prepend(notice);
+    if (options && options.append) body.appendChild(notice);
+    else body.prepend(notice);
   }
 
   function renderCandidates(body, candidates, health) {
     body.innerHTML = '';
-    candidates.forEach((c) => {
-      const el = document.createElement('div');
-      el.className = 'candidate';
-
-      const tags = [];
-      tags.push(`<span class="candidate-tag ${c.isWordByWord ? 'word' : ''}">${c.isWordByWord ? '逐字' : '逐句'}</span>`);
-      if (c.durationMatch) tags.push('<span class="candidate-tag match">時長吻合</span>');
-      tags.push(`<span class="candidate-tag">${c.lineCount} 行</span>`);
-
-      const preview = (c.preview || []).map(p =>
-        `<div class="cp-line"><span class="cp-time">${escapeHtml(p.timeLabel)}</span><span>${escapeHtml(p.text || '（空行）')}</span></div>`
-      ).join('');
-
-      el.innerHTML = `
-        <div class="candidate-head">
-          <span class="candidate-source">${escapeHtml(c.sourceLabel)}</span>
-          ${tags.join('')}
-        </div>
-        <div class="candidate-preview">${preview || '<span class="cp-time">無預覽</span>'}</div>
-      `;
-
-      el.addEventListener('click', () => {
-        body.querySelectorAll('.candidate').forEach(x => x.classList.remove('selected'));
-        el.classList.add('selected');
-        applyCandidate(c);
-      });
-
-      body.appendChild(el);
-    });
+    candidates.forEach((c) => body.appendChild(buildCandidateEl(body, c)));
     renderProviderHealth(body, health);
+  }
+
+  function buildCandidateEl(body, c) {
+    const el = document.createElement('div');
+    el.className = 'candidate';
+
+    const tags = [];
+    tags.push(`<span class="candidate-tag ${c.isWordByWord ? 'word' : ''}">${c.isWordByWord ? '逐字' : '逐句'}</span>`);
+    if (c.durationMatch) tags.push('<span class="candidate-tag match">時長吻合</span>');
+    tags.push(`<span class="candidate-tag">${c.lineCount} 行</span>`);
+
+    const preview = (c.preview || []).map(p =>
+      `<div class="cp-line"><span class="cp-time">${escapeHtml(p.timeLabel)}</span><span>${escapeHtml(p.text || '（空行）')}</span></div>`
+    ).join('');
+    // lrc.red 的使用條款要求註明出處並連回：來源名稱本身就是連到這首歌頁面的連結（在系統瀏覽器開）。
+    const creditUrl = creditLinkFor(c);
+    const sourceName = creditUrl
+      ? `<a class="candidate-source candidate-source-link" href="${escapeHtml(creditUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(window.I18n ? window.I18n.t('lyrics.creditOpen') : '在瀏覽器開啟 lrc.red')}">${escapeHtml(c.sourceLabel)}</a>`
+      : `<span class="candidate-source">${escapeHtml(c.sourceLabel)}</span>`;
+
+    el.innerHTML = `
+      <div class="candidate-head">
+        ${sourceName}
+        ${tags.join('')}
+      </div>
+      <div class="candidate-preview">${preview || '<span class="cp-time">無預覽</span>'}</div>
+    `;
+
+    el.querySelector('.candidate-source-link')?.addEventListener('click', (event) => event.stopPropagation());
+    el.addEventListener('click', () => {
+      body.querySelectorAll('.candidate').forEach(x => x.classList.remove('selected'));
+      el.classList.add('selected');
+      applyCandidate(c);
+    });
+
+    return el;
+  }
+
+  // 只接受 lrc.red 首頁或歌曲頁（/s/ISRC）；伺服器給的網址不合這個形狀就連首頁。
+  function creditLinkFor(candidate) {
+    if (!candidate || candidate.source !== 'lrcred') return '';
+    const url = String(candidate.sourceUrl || '');
+    return /^https:\/\/lrc\.red\/s\/[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(url) ? url : 'https://lrc.red';
   }
 
   function applyCandidate(candidate) {
     if (!pickerCurrentTrack) return;
+    if (pickerOnApply) {
+      const onApply = pickerOnApply;
+      onApply(candidate);
+      setTimeout(closePicker, 600);
+      return;
+    }
     // 透過 app.js 的 applyManualLyrics 套用（會同步更新本地播放清單顯示——歌詞狀態 dot
     // 立即翻色，不限於當前播放中的那首——並照舊持久化到伺服器/自動羅馬化/記憶）。
     if (window.VKState && window.VKState.applyManualLyrics) {
@@ -2232,6 +2448,7 @@
   }
 
   function closePicker() {
+    pickerOnApply = null;
     const modal = document.getElementById('lyrics-picker-modal');
     if (!modal) return;
     modal.hidden = true;

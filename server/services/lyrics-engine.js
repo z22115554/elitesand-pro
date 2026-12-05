@@ -38,14 +38,39 @@ const APP_USER_AGENT = appUserAgent('lyrics');
 const simplifiedToTraditional = OpenCC.Converter({ from: 'cn', to: 'tw' });
 
 // 查詢候選（「原文＋英文」並列的歌名／歌手拆開再查、日文歌名不簡轉繁）與歌名／歌手比對都在這個模組。
-const { lyricQueryVariants, lyricTitleVariants, titleMatches, artistMatches } = require('./lyric-query-variants');
+const { lyricQueryVariants, lyricTitleVariants, titleMatches, artistMatches, compareKey } = require('./lyric-query-variants');
+const { createLrcRedClient, lrcredTtmlToLyrics, lrcredSongUrl, LRCRED_LABEL } = require('./lrcred-client');
+// lrc.red 搜尋對繁體中文常常查不到、簡體查得到：查詢字串多一組簡體寫法（日文假名的不轉）。
+const traditionalToSimplified = OpenCC.Converter({ from: 'tw', to: 'cn' });
 
 // ─── 時長驗證閾值（±5 秒）───
 const DURATION_TOLERANCE = 5;
 // 自動抓取與候選列表共用的來源順位。網易保留為最後備援，不搶使用者指定的五個來源。
+// lrcred（lrc.red）排最後：自動抓取時只在前面的來源都沒有逐字歌詞時才問它（見 _searchUncached），
+// 已經拿得到逐字歌詞的歌結果完全不變；它找到逐字版就取代逐句／純文字，找不到就照舊用原本的結果。
 const LYRICS_SOURCE_PRIORITY = Object.freeze([
-  'betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'lrclib', 'netease',
+  'betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'lrclib', 'netease', 'lrcred',
 ]);
+// 「同一首的別的版本」：scoreMatch 用來扣分，lrc.red 直接剔除（它的搜尋第一筆常是現場版、混音或別人唱的）。
+const VERSION_WORD_RE = /\blive\b|\bremix\b|\bdj\b|dj版|現場|现场|伴奏|純音樂|纯音乐|instrumental|片段|鈴聲|铃声|加速版|降調|降调|0\.8x|1\.2x/i;
+const COVER_WORD_RE = /\bcovers?\b|翻唱/;
+// 伴唱／消音版（resolveAppleMusicMetadata 已經拿這組字當「不是原曲」的標記）
+const KARAOKE_WORD_RE = /karaoke|off\s*vocal|backing\s*track|消音|導唱|导唱/i;
+// lrc.red 的錄音比這首長太多＝別的版本（延長版、現場）；短一些可以（MV 常有前奏或片尾）。
+const LRCRED_MAX_LONGER_SEC = 8;
+const LRCRED_MIN_SHORTER_ALLOWANCE_SEC = 45;
+// 一次 lrc.red 查詢最多 3 次搜尋＋2 次抓檔、每個請求間隔 1 秒，給它比其他來源長一點的上限。
+const LRCRED_STEP_TIMEOUT_MS = 12000;
+// 選擇器候選與「還在問哪些來源」顯示的來源名稱
+const PICKER_SOURCE_LABELS = Object.freeze({
+  betterlyrics: 'BetterLyrics',
+  paxsenix: 'Apple Music',
+  lrclib: 'LRCLIB',
+  netease: '網易雲音樂',
+  kugou: '酷狗音樂',
+  qqmusic: 'QQ音樂',
+  lrcred: LRCRED_LABEL,
+});
 // v6：v5 版把詞間空白黏在「下一個詞開頭」，跟 lyric-motion-kernel.js 的既有慣例（空白黏
 // 前一詞尾）方向相反，導致 v5 動畫模板的 buildSemanticGroups 把整句英文詞誤併成一個
 // displayWord（逐字動畫完全失效、整句一起彈出）。改黏前一詞尾後升版強制重新查詢。
@@ -166,6 +191,17 @@ require('../utils/exit-hooks').onExit(() => {
 
 loadCacheFromDisk();
 
+/**
+ * 快取的結果有沒有把 lrc.red 考慮進去。逐字結果跟 lrc.red 無關（有逐字就不會問它）；
+ * 逐句、純文字、找不到的結果如果是 lrc.red 加進來之前（或它暫停時）存的，重新查一次。
+ * lrc.red 正在暫停時照用快取，不為了它把其他來源再問一輪。
+ */
+function cacheEntryCoversLrcRed(value) {
+  if (!value || value.lrcred === true) return true;
+  if (value.result && value.result.type === 'krc') return true;
+  return lrcredClient.coolingDown();
+}
+
 // ─── 製作資訊行過濾 ───
 // 許多來源在歌詞開頭/結尾塞「作詞：xxx / 作曲：xxx / Producer: xxx」等非歌詞行，
 // 這些不該當成歌詞顯示。只在首尾各 8 行內、且符合製作資訊關鍵字時移除，避免誤砍正文。
@@ -197,7 +233,6 @@ let paxsenixDownUntil = 0;
 const LYRICS_PLUS_SERVERS = Object.freeze([
   'https://lyricsplus.binimum.org',
   'https://lyricsplus.prjktla.my.id',
-  'https://lyricsplus.atomix.one',
 ]);
 let lyricsPlusLastWorking = null;
 // 網易雲搜尋結果與逐字查詢結果的短期記憶（存 Promise，同時發生的相同請求也只打一次）。
@@ -215,6 +250,15 @@ function rememberBriefly(key, fn) {
   while (briefMemo.size > BRIEF_MEMO_MAX) briefMemo.delete(briefMemo.keys().next().value);
   return promise;
 }
+// 換歌詞選擇器：同一組搜尋字兩分鐘內再問一次（例如面板重新整理後再開），直接一次交出上次的候選。
+// 只記全部來源都正常回答（命中或沒有）的那次；有來源逾時或出錯就不記，下次照常重問。
+const pickerMemo = new Map();
+const PICKER_MEMO_MAX = 50;
+const lrcredClient = createLrcRedClient({
+  fetch: (...args) => fetchWithTimeout(...args),
+  memo: rememberBriefly,
+  warn: (message) => log.warn(message),
+});
 const AMLL_TTML_BASE = 'https://raw.githubusercontent.com/Steve-xmh/amll-ttml-db/main';
 const AMLL_TTML_MAX_CHARS = 2 * 1024 * 1024;
 
@@ -296,7 +340,7 @@ class LyricsEngine {
     const cacheKey = `${LYRICS_CACHE_VERSION}:${query}:${duration}:${autoRomanize}`;
 
     const cached = lyricsCache.get(cacheKey);
-    if (cacheEntryIsFresh(cached)) {
+    if (cacheEntryIsFresh(cached) && cacheEntryCoversLrcRed(cached)) {
       log.info(`✓ 使用快取: "${query}"`);
       return cached.result;
     }
@@ -325,9 +369,16 @@ class LyricsEngine {
       lrclib: (variant) => this.searchLrclib(variant.artist, variant.title, duration),
       netease: (variant) => this.searchNetease(variant.artist, variant.title, duration),
     };
+    // lrc.red 不在下面的逐輪瀑布裡：整次搜尋只問一次（所有查詢組合一起、共用一份請求額度），
+    // 而且只在瀑布沒拿到逐字歌詞時才問（見迴圈後面）。
+    const lrcredStep = {
+      name: 'lrcred', queryTitle: title, timeoutMs: LRCRED_STEP_TIMEOUT_MS,
+      skip: () => lrcredClient.coolingDown(),
+      fn: () => this.lookupLrcRed(queryVariants, duration),
+    };
     // 逐句的 LRCLIB 之前，先問一次網易雲這一格的逐字版（YRC／AMLL）：前面的逐字來源都沒中時，
     // 還有機會拿到逐字，而不是直接落到逐句。網易雲的逐句版不受影響，仍排在最後。
-    const sources = queryVariants.flatMap((variant) => LYRICS_SOURCE_PRIORITY.flatMap((name) => {
+    const sources = queryVariants.flatMap((variant) => LYRICS_SOURCE_PRIORITY.filter((name) => name !== 'lrcred').flatMap((name) => {
       const step = { name, queryTitle: variant.title, fn: () => sourceFns[name](variant) };
       if (name !== 'lrclib') return [step];
       return [
@@ -346,6 +397,10 @@ class LyricsEngine {
     // 只有純文字（沒有時間軸）的結果先記著、繼續往下問：LRCLIB 只有 plainLyrics 時，排在後面的
     // 網易雲逐句版常常有時間軸。全部問完都沒有才用這份純文字。
     let plainFallback = null;
+    // 瀑布拿到的是逐句歌詞時先記著（原本會直接用它、不再往下問），問過 lrc.red 有沒有逐字版再決定。
+    let heldLineResult = null;
+    // 這次搜尋的結果有沒有把 lrc.red 考慮進去（它暫停中、逾時就沒有）：沒有的逐句／找不到結果不長期快取。
+    let lrcredSettled = false;
     const finish = (result) => {
       // 依類型解析：純文字走 parseLrc 會整份變成 0 行（舊版就是這樣，找到了卻什麼都不顯示）。
       const parsedLyrics = this.parseByType(result.lyrics, result.type);
@@ -365,18 +420,20 @@ class LyricsEngine {
       }
 
       if (generation === cacheGeneration) {
-        lyricsCache.set(cacheKey, { result, timestamp: Date.now() });
+        lyricsCache.set(cacheKey, { result, timestamp: Date.now(), ...(lrcredSettled ? { lrcred: true } : {}) });
         scheduleCacheSave();
       }
       for (const [name, hit] of sourceVerdicts) usageTelemetry.recordLyricSource(name, hit, true);
       usageTelemetry.recordOutcome('lyrics', true);
       return result;
     };
-    const runSource = (source) => providerHealth.execute(source.name, () => providerTransport.run({ failed: false }, async () => {
-      const result = await source.fn();
-      if (!result && providerTransport.getStore().failed) throw new Error('歌詞來源暫時無法使用');
-      return result;
-    })).catch((error) => ({ status: 'failure', error, durationMs: 0 }));
+    const runSource = (source) => (source.skip && source.skip()
+      ? Promise.resolve({ status: 'skipped', result: null, durationMs: 0 })
+      : providerHealth.execute(source.name, () => providerTransport.run({ failed: false }, async () => {
+        const result = await source.fn();
+        if (!result && providerTransport.getStore().failed) throw new Error('歌詞來源暫時無法使用');
+        return result;
+      }), source.timeoutMs ? { timeoutMs: source.timeoutMs } : undefined)).catch((error) => ({ status: 'failure', error, durationMs: 0 }));
     // BetterLyrics 只回它已快取的歌，其他一律要 API key（官方已停發），實測華語／日文歌幾乎全是
     // 「沒有」，每次白等約 0.8 秒。所以問它的同時先把下一格 Apple Music 也問下去：順位不變
     // （BetterLyrics 有結果照樣先用），只是不再排隊等它回「沒有」。
@@ -412,6 +469,10 @@ class LyricsEngine {
             log.info(`來源 ${source.name} 只有純文字歌詞，先記著、繼續找有時間軸的`);
             continue;
           }
+          if (result.type !== 'krc') {
+            heldLineResult = result;
+            break;
+          }
           return finish(result);
         } else if (outcome.status === 'miss') {
           log.info(`來源 ${source.name} 未找到結果 (${sourceDuration}ms)`);
@@ -425,13 +486,30 @@ class LyricsEngine {
       }
     }
 
+    // 前面都沒有逐字歌詞：問 lrc.red。它有逐字版就用它；只有逐句時，前面已經有逐句的照舊用前面的。
+    const lrcredOutcome = await runSource(lrcredStep);
+    outcomes.push(lrcredOutcome.status);
+    if (lrcredOutcome.status !== 'skipped') sourceVerdicts.set('lrcred', lrcredOutcome.status === 'success');
+    lrcredSettled = lrcredOutcome.status === 'success' || lrcredOutcome.status === 'miss';
+    let lrcredResult = lrcredOutcome.status === 'success' ? lrcredOutcome.result : null;
+    if (lrcredResult && this.isNoLyricsPlaceholder(lrcredResult.lyrics, lrcredResult.type)) {
+      sourceVerdicts.set('lrcred', false);
+      lrcredResult = null;
+    }
+    if (lrcredResult && lrcredResult.type === 'krc') {
+      log.info(`✓ 找到歌詞 (來源: lrcred, 類型: krc)${heldLineResult ? `，取代 ${heldLineResult.source || '前面來源'} 的逐句版` : ''}`);
+      log.perf('lyrics-lrcred', lrcredOutcome.durationMs, { query });
+      return finish(lrcredResult);
+    }
+    if (heldLineResult) return finish(heldLineResult);
+    if (lrcredResult) return finish(lrcredResult);
     if (plainFallback) return finish(plainFallback);
 
     const totalDuration = Date.now() - searchStart;
     log.info(`✗ 所有來源均未找到歌詞 (${totalDuration}ms)`);
     log.perf('lyrics-total', totalDuration, { query, result: 'not_found' });
     if (generation === cacheGeneration && outcomes.length > 0 && outcomes.every(status => status === 'miss')) {
-      lyricsCache.set(cacheKey, { result: null, timestamp: Date.now(), negative: true });
+      lyricsCache.set(cacheKey, { result: null, timestamp: Date.now(), negative: true, lrcred: true });
       scheduleCacheSave();
     }
     for (const [name, hit] of sourceVerdicts) usageTelemetry.recordLyricSource(name, hit, true);
@@ -448,24 +526,39 @@ class LyricsEngine {
    * 給使用者手動挑選用。每筆含：來源名稱、類型（逐句 lrc / 逐字 krc）、
    * 時長、前 3 句預覽（含時間軸）、完整歌詞。
    *
+   * 給 options.onUpdate 時改成「邊查邊交」：每個來源一回來就呼叫一次 onUpdate，
+   * 不等其他來源（只有手動開「換歌詞」的選擇器會這樣用）。全部回來後回傳的陣列
+   * 跟不給 onUpdate 時完全一樣（同樣去重、同樣排序）。
+   *
    * @param {string} artist
    * @param {string} title
    * @param {number} duration - 音檔時長（秒），用於標記時長吻合度
+   * @param {{ onUpdate?: Function, signal?: AbortSignal }} [options]
    * @returns {Promise<Array>} 候選歌詞陣列，依時長吻合度與類型排序
    */
-  static async searchAllSources(artist, title, duration = 0) {
+  static async searchAllSources(artist, title, duration = 0, options = {}) {
     if (typeof artist !== 'string') artist = String(artist || '');
     if (typeof title !== 'string') title = String(title || '');
+    if (options && typeof options.onUpdate === 'function') return this._searchAllSourcesProgressive(artist, title, duration, options);
 
-    const sourceLabels = {
-      betterlyrics: 'BetterLyrics',
-      paxsenix: 'Apple Music',
-      lrclib: 'LRCLIB',
-      netease: '網易雲音樂',
-      kugou: '酷狗音樂',
-      qqmusic: 'QQ音樂',
-    };
+    const sources = this._pickerSources(artist, title, duration);
 
+    // 並行查詢所有來源（互不阻擋，全部跑完才回傳）
+    const settled = await Promise.all(
+      sources.map(async (source) => ({
+        name: source.name,
+        queryTitle: source.queryTitle,
+        outcome: await providerHealth.execute(source.name, source.fn, source.timeoutMs ? { timeoutMs: source.timeoutMs } : undefined),
+      }))
+    );
+
+    const candidates = this._collectPickerCandidates(settled, duration);
+    log.info(`歌詞選擇器：找到 ${candidates.length} 個候選（${artist} - ${title}）`);
+    return candidates;
+  }
+
+  /** 選擇器要問的每一格（來源 × 查詢組合；lrc.red 全部組合只問一次）。順序就是自動抓取的順位。 */
+  static _pickerSources(artist, title, duration) {
     // 仍並行查詢全部來源，但顯示順序與自動抓取順位一致。
     const queryVariants = lyricQueryVariants(artist, title);
     const sourceFns = {
@@ -476,67 +569,79 @@ class LyricsEngine {
       lrclib: (variant) => this.searchLrclib(variant.artist, variant.title, duration),
       netease: (variant) => this.searchNetease(variant.artist, variant.title, duration),
     };
-    const sources = queryVariants.flatMap((variant) => LYRICS_SOURCE_PRIORITY.map((name) => ({
+    const sources = queryVariants.flatMap((variant) => LYRICS_SOURCE_PRIORITY.filter((name) => name !== 'lrcred').map((name) => ({
       name,
       queryTitle: variant.title,
       fn: () => sourceFns[name](variant),
     })));
+    // lrc.red 只出一個候選：所有查詢組合在同一次查詢裡依序試（共用請求額度），不跟著每個組合各問一次。
+    if (!lrcredClient.coolingDown()) {
+      sources.push({ name: 'lrcred', queryTitle: title, timeoutMs: LRCRED_STEP_TIMEOUT_MS, fn: () => this.lookupLrcRed(queryVariants, duration) });
+    }
+    return sources;
+  }
 
-    // 並行查詢所有來源（互不阻擋，全部跑完才回傳）
-    const settled = await Promise.all(
-      sources.map(async (source) => ({
-        name: source.name,
-        queryTitle: source.queryTitle,
-        outcome: await providerHealth.execute(source.name, source.fn),
-      }))
-    );
+  /** 一個來源的查詢結果 → 選擇器候選（沒有可用歌詞就回 null）。 */
+  static _pickerCandidate(name, queryTitle, outcome, duration, id) {
+    if (outcome.status !== 'success' || !outcome.result || !outcome.result.lyrics) return null;
+    const result = outcome.result;
 
+    try {
+      const parsed = result.type === 'krc' ? this.parseKrc(result.lyrics) : this.parseLrc(result.lyrics);
+      const lines = Array.isArray(parsed) ? parsed : [];
+      if (lines.length === 0) return null;
+
+      // 前 3 句預覽（含時間軸，毫秒轉 mm:ss.xx）
+      const preview = lines.slice(0, 3).map(l => ({
+        time: l.time,
+        timeLabel: msToLabel(l.time),
+        text: l.text || '',
+      }));
+
+      // 時長吻合度：用「最後一句歌詞的時間」對比音檔長度。
+      // 注意：末句時間天生會比歌曲短（前奏/間奏/尾奏），不能用 ±5s 硬比，
+      // 否則幾乎永遠判定不吻合。改為「末句不超過歌曲長度太多，且落在結尾 45s 內」。
+      const lyricDuration = lines.length > 0 ? Math.round(lines[lines.length - 1].time / 1000) : 0;
+      const durationDiff = duration > 0 && lyricDuration > 0 ? Math.abs(duration - lyricDuration) : null;
+      const durationMatch = duration > 0 && lyricDuration > 0
+        && lyricDuration <= duration + 8
+        && (duration - lyricDuration) <= 45;
+
+      return {
+        id,
+        source: name,
+        sourceLabel: PICKER_SOURCE_LABELS[name] || name,
+        queryTitle,
+        type: result.type,                       // 'lrc' | 'krc'
+        isWordByWord: result.type === 'krc',      // 逐字
+        lineCount: lines.length,
+        lyricDuration,
+        durationDiff,
+        durationMatch,
+        preview,
+        lyrics: result.lyrics,                    // 完整原始歌詞（供選用時直接套用）
+        sourcePriority: LYRICS_SOURCE_PRIORITY.indexOf(name),
+        // 來源要求註明出處並連回去的（lrc.red）：這首歌在它網站上的頁面，選擇器的來源名稱做成連結。
+        ...(result.sourceUrl ? { sourceUrl: result.sourceUrl } : {}),
+      };
+    } catch (e) {
+      log.warn(`解析 ${name} 候選失敗: ${e.message}`);
+      return null;
+    }
+  }
+
+  static _isDuplicatePickerCandidate(list, candidate) {
+    return list.some((other) => other.source === candidate.source && other.type === candidate.type && other.lyrics === candidate.lyrics);
+  }
+
+  /** 全部來源的結果 → 去重、排序後的候選（一次全部交出時用；邊查邊交的最後也用這個，順序才跟以前一樣）。 */
+  static _collectPickerCandidates(settled, duration) {
     const candidates = [];
     for (const settledSource of settled) {
       const { name, queryTitle, outcome } = settledSource;
-      if (outcome.status !== 'success' || !outcome.result || !outcome.result.lyrics) continue;
-      const result = outcome.result;
-
-      try {
-        const parsed = result.type === 'krc' ? this.parseKrc(result.lyrics) : this.parseLrc(result.lyrics);
-        const lines = Array.isArray(parsed) ? parsed : [];
-        if (lines.length === 0) continue;
-
-        // 前 3 句預覽（含時間軸，毫秒轉 mm:ss.xx）
-        const preview = lines.slice(0, 3).map(l => ({
-          time: l.time,
-          timeLabel: msToLabel(l.time),
-          text: l.text || '',
-        }));
-
-        // 時長吻合度：用「最後一句歌詞的時間」對比音檔長度。
-        // 注意：末句時間天生會比歌曲短（前奏/間奏/尾奏），不能用 ±5s 硬比，
-        // 否則幾乎永遠判定不吻合。改為「末句不超過歌曲長度太多，且落在結尾 45s 內」。
-        const lyricDuration = lines.length > 0 ? Math.round(lines[lines.length - 1].time / 1000) : 0;
-        const durationDiff = duration > 0 && lyricDuration > 0 ? Math.abs(duration - lyricDuration) : null;
-        const durationMatch = duration > 0 && lyricDuration > 0
-          && lyricDuration <= duration + 8
-          && (duration - lyricDuration) <= 45;
-
-        if (candidates.some((candidate) => candidate.source === name && candidate.type === result.type && candidate.lyrics === result.lyrics)) continue;
-        candidates.push({
-          id: `${name}-${candidates.length}`,
-          source: name,
-          sourceLabel: sourceLabels[name] || name,
-          queryTitle,
-          type: result.type,                       // 'lrc' | 'krc'
-          isWordByWord: result.type === 'krc',      // 逐字
-          lineCount: lines.length,
-          lyricDuration,
-          durationDiff,
-          durationMatch,
-          preview,
-          lyrics: result.lyrics,                    // 完整原始歌詞（供選用時直接套用）
-          sourcePriority: LYRICS_SOURCE_PRIORITY.indexOf(name),
-        });
-      } catch (e) {
-        log.warn(`解析 ${name} 候選失敗: ${e.message}`);
-      }
+      const candidate = this._pickerCandidate(name, queryTitle, outcome, duration, `${name}-${candidates.length}`);
+      if (!candidate || this._isDuplicatePickerCandidate(candidates, candidate)) continue;
+      candidates.push(candidate);
     }
 
     // 排序：使用者指定來源順位 → 時長吻合 → 逐字 → 行數。
@@ -546,8 +651,71 @@ class LyricsEngine {
       if (a.isWordByWord !== b.isWordByWord) return a.isWordByWord ? -1 : 1;
       return b.lineCount - a.lineCount;
     });
+    return candidates;
+  }
 
-    log.info(`歌詞選擇器：找到 ${candidates.length} 個候選（${artist} - ${title}）`);
+  /**
+   * 邊查邊交：每個來源各自開始、各自計時（逾時、冷卻、lrc.red 的請求額度與間隔都跟一次交出時相同），
+   * 回來一個就 onUpdate({ source, status, candidates, pending }) 一次；pending 是還沒回來的來源（去重、照順位）。
+   * 一開始先送一次只有 pending 的更新，畫面才知道要等哪些來源。
+   * signal 中止後不再呼叫 onUpdate、也不再等還沒回來的來源（各來源不支援中止，讓它們自己跑完，結果丟掉）。
+   */
+  static async _searchAllSourcesProgressive(artist, title, duration, { onUpdate, signal } = {}) {
+    const memoKey = `${artist}\u0000${title}\u0000${duration}`;
+    const remembered = pickerMemo.get(memoKey);
+    if (remembered && Date.now() - remembered.at < BRIEF_MEMO_TTL_MS) {
+      // 全部已有答案：不送部分結果，由呼叫端一次交出（照原本排序）
+      log.info(`歌詞選擇器：使用兩分鐘內的結果（${artist} - ${title}）`);
+      return remembered.candidates.map((candidate) => ({ ...candidate, preview: candidate.preview.map((line) => ({ ...line })) }));
+    }
+    if (remembered) pickerMemo.delete(memoKey);
+    const sources = this._pickerSources(artist, title, duration);
+    const left = new Map();
+    for (const source of sources) left.set(source.name, (left.get(source.name) || 0) + 1);
+    const pending = () => LYRICS_SOURCE_PRIORITY
+      .filter((name) => left.get(name) > 0)
+      .map((name) => ({ name, label: PICKER_SOURCE_LABELS[name] || name }));
+    const skipped = lrcredClient.coolingDown() && !left.has('lrcred') ? ['lrcred'] : [];
+    const stopped = () => !!(signal && signal.aborted);
+    const emit = (update) => {
+      if (stopped()) return;
+      try { onUpdate(update); } catch (e) { log.warn(`歌詞選擇器：送出部分結果失敗：${e.message}`); }
+    };
+
+    emit({ source: null, status: 'start', candidates: [], pending: pending(), skipped });
+    const delivered = [];
+    const settled = new Array(sources.length);
+    const all = Promise.all(sources.map(async (source, index) => {
+      const outcome = await providerHealth.execute(source.name, source.fn, source.timeoutMs ? { timeoutMs: source.timeoutMs } : undefined);
+      settled[index] = { name: source.name, queryTitle: source.queryTitle, outcome };
+      left.set(source.name, left.get(source.name) - 1);
+      const candidate = this._pickerCandidate(source.name, source.queryTitle, outcome, duration, `${source.name}-live-${index}`);
+      const fresh = candidate && !this._isDuplicatePickerCandidate(delivered, candidate) ? [candidate] : [];
+      delivered.push(...fresh);
+      emit({ source: source.name, status: outcome.status, candidates: fresh, pending: pending() });
+    }));
+
+    if (signal) {
+      if (signal.aborted) return [];
+      let onAbort;
+      const aborted = new Promise((resolve) => { onAbort = () => resolve('aborted'); signal.addEventListener('abort', onAbort, { once: true }); });
+      const winner = await Promise.race([all.then(() => 'done'), aborted]);
+      signal.removeEventListener('abort', onAbort);
+      if (winner === 'aborted') {
+        all.catch(() => {});
+        log.info(`歌詞選擇器：查詢已取消（${artist} - ${title}）`);
+        return [];
+      }
+    } else {
+      await all;
+    }
+
+    const candidates = this._collectPickerCandidates(settled, duration);
+    log.info(`歌詞選擇器：找到 ${candidates.length} 個候選（${artist} - ${title}，邊查邊交）`);
+    if (settled.every((entry) => entry.outcome.status === 'success' || entry.outcome.status === 'miss')) {
+      pickerMemo.set(memoKey, { at: Date.now(), candidates: candidates.map((candidate) => ({ ...candidate, preview: candidate.preview.map((line) => ({ ...line })) })) });
+      while (pickerMemo.size > PICKER_MEMO_MAX) pickerMemo.delete(pickerMemo.keys().next().value);
+    }
     return candidates;
   }
 
@@ -699,10 +867,10 @@ class LyricsEngine {
     // 不能因為候選歌名裡也有 cover 就被扣分——那正是要找的那首。
     // 同一首的其他版本（Live、DJ 版、伴奏、Remix、鈴聲片段…）：影片標題沒寫的話扣分，
     // 酷狗／QQ／網易雲同名的版本一大堆，時長又常差不多，不扣分就容易挑到 DJ 版的歌詞時間軸。
-    const versionWord = /\blive\b|\bremix\b|\bdj\b|dj版|現場|现场|伴奏|純音樂|纯音乐|instrumental|片段|鈴聲|铃声|加速版|降調|降调|0\.8x|1\.2x/i;
+    const versionWord = VERSION_WORD_RE;
     if (versionWord.test(nSongTitle) && !versionWord.test(nTitle)) score -= 6;
 
-    const coverWord = /\bcovers?\b|翻唱/;
+    const coverWord = COVER_WORD_RE;
     if (isCover) {
       if (coverWord.test(nSongTitle) || coverWord.test(nSongArtist)) {
         score += 5;
@@ -740,6 +908,112 @@ class LyricsEngine {
     const durationClose = duration > 0 && songDuration > 0 && Math.abs(songDuration - duration) <= 3;
     if (!a) return titleMatch;
     return (titleMatch && artistMatch) || (titleMatch && durationClose) || (artistMatch && durationClose);
+  }
+
+  /** 候選歌名是不是同一首的別的版本（現場、混音、伴奏、伴唱…），要找的歌名本身有寫的不算。 */
+  static isOtherVersion(expectedTitle, candidateTitle) {
+    const norm = (value) => simplifiedToTraditional(String(value || '')).toLowerCase();
+    const expected = norm(expectedTitle);
+    const candidate = norm(candidateTitle);
+    return [VERSION_WORD_RE, KARAOKE_WORD_RE].some((re) => re.test(candidate) && !re.test(expected));
+  }
+
+  /**
+   * lrc.red 搜尋結果排序：先剔除對不上的（歌名／歌手／時長的證據不夠、別的版本、翻唱、時長差太多），
+   * 再依「時長差 5 秒內」→「歌名完全一樣（括號裡的附註不算）」→ 分數排。第一筆不一定是對的版本。
+   */
+  static rankLrcRedHits(hits, artist, title, duration) {
+    if (!Array.isArray(hits)) return [];
+    const isCover = this.detectCover(artist, title);
+    const wanted = compareKey(cleanQuery(title) || title);
+    const ranked = [];
+    hits.forEach((hit, index) => {
+      if (!hit || typeof hit.isrc !== 'string') return;
+      const candidate = {
+        songArtist: String(hit.artist || ''),
+        songTitle: String(hit.title || ''),
+        songDuration: Number(hit.duration) > 0 ? Number(hit.duration) : 0,
+      };
+      if (!candidate.songTitle.trim()) return;
+      if (!this.isPlausibleMatch({ artist, title, duration, ...candidate })) return;
+      if (this.isOtherVersion(title, candidate.songTitle)) return;
+      if (!isCover && COVER_WORD_RE.test(candidate.songTitle.toLowerCase()) && !COVER_WORD_RE.test(String(title).toLowerCase())) return;
+      let diff = null;
+      if (duration > 0 && candidate.songDuration > 0) {
+        diff = candidate.songDuration - duration;
+        if (diff > LRCRED_MAX_LONGER_SEC || -diff > Math.max(LRCRED_MIN_SHORTER_ALLOWANCE_SEC, duration * 0.2)) return;
+      }
+      ranked.push({
+        hit,
+        index,
+        close: diff !== null && Math.abs(diff) <= DURATION_TOLERANCE,
+        exact: !!wanted && compareKey(candidate.songTitle) === wanted,
+        score: this.scoreMatch({ artist, title, duration, ...candidate, isCover }),
+        durationVerified: diff === null ? undefined : Math.abs(diff) <= DURATION_TOLERANCE,
+      });
+    });
+    ranked.sort((a, b) => (Number(b.close) - Number(a.close)) || (Number(b.exact) - Number(a.exact)) || (b.score - a.score) || (a.index - b.index));
+    return ranked;
+  }
+
+  /**
+   * lrc.red：依序用每組查詢（歌手＋歌名、簡體寫法，最後才只用歌名）搜尋，挑對得上的那首抓 TTML。
+   * 一次查詢最多 3 次搜尋、2 次抓檔（lrcred-client 記帳）；時間軸只有「無」的錄音換下一首候選。
+   * @param {Array<{artist: string, title: string}>} variants lyricQueryVariants 的結果
+   * @returns {Promise<{lyrics, type, source, durationVerified, sourceRef, sourceUrl}|null>}
+   */
+  static async lookupLrcRed(variants, duration = 0, budget = null) {
+    const list = (Array.isArray(variants) ? variants : [variants])
+      .filter((variant) => variant && typeof variant.title === 'string' && variant.title.trim());
+    if (!list.length || lrcredClient.coolingDown()) return null;
+    const quota = budget || lrcredClient.createBudget();
+    const queries = [];
+    const addQuery = (q, variant) => {
+      const text = String(q || '').replace(/\s+/g, ' ').trim();
+      if (text && !queries.some((item) => item.q.toLowerCase() === text.toLowerCase())) queries.push({ q: text, variant });
+    };
+    for (const variant of list) {
+      const base = `${cleanQuery(variant.artist)} ${cleanQuery(variant.title)}`.trim();
+      addQuery(base, variant);
+      if (/\p{Script=Han}/u.test(base) && !/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(base)) addQuery(traditionalToSimplified(base), variant);
+    }
+    for (const variant of list) if (cleanQuery(variant.artist)) addQuery(cleanQuery(variant.title), variant);
+
+    const tried = new Set();
+    for (const { q, variant } of queries) {
+      let hits;
+      try {
+        hits = await lrcredClient.search(q, quota);
+      } catch (error) {
+        if (error && error.code === 'LRCRED_SKIP' && error.reason === 'budget') continue;
+        if (error && error.code === 'LRCRED_SKIP') return null;
+        throw error;
+      }
+      for (const entry of this.rankLrcRedHits(hits, variant.artist, variant.title, duration)) {
+        const isrc = entry.hit.isrc;
+        if (tried.has(isrc)) continue;
+        tried.add(isrc);
+        let ttml;
+        try {
+          ttml = await lrcredClient.fetchTtml(isrc, quota);
+        } catch (error) {
+          if (error && error.code === 'LRCRED_SKIP') return null;
+          throw error;
+        }
+        const converted = lrcredTtmlToLyrics(ttml, { parseKrc: (text) => this.parseKrc(text) });
+        if (!converted || !converted.lyrics) continue;
+        if (!this.hasEnoughLyricLines(this.parseByType(converted.lyrics, converted.type))) continue;
+        return {
+          lyrics: converted.lyrics,
+          type: converted.type,
+          source: 'lrcred',
+          durationVerified: entry.durationVerified,
+          sourceRef: isrc,
+          sourceUrl: lrcredSongUrl(isrc),
+        };
+      }
+    }
+    return null;
   }
 
   static detectCover(artist, title) {
@@ -1944,6 +2218,7 @@ class LyricsEngine {
   static clearCache() {
     lyricsCache.clear();
     briefMemo.clear();
+    pickerMemo.clear();
     pendingSearches.clear();
     cacheGeneration += 1;
   }
@@ -1957,4 +2232,4 @@ class LyricsEngine {
   }
 }
 
-module.exports = { LyricsEngine, setIo, LYRICS_SOURCE_PRIORITY, cacheEntryIsFresh, DURATION_TOLERANCE, lyricTitleVariants, restoreCachedLyricsEntries };
+module.exports = { LyricsEngine, setIo, LYRICS_SOURCE_PRIORITY, cacheEntryIsFresh, DURATION_TOLERANCE, lyricTitleVariants, restoreCachedLyricsEntries, lrcredClient };

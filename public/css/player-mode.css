@@ -1,0 +1,741 @@
+/* ═══════════════════════════════════════════════════════════
+   播放模式（public/js/player-mode.js、player-mode-motion.js）
+
+   跟直播模式刻意不同的一套外觀：清爽、圓潤、留白多，背景帶一點目前這首歌的顏色。
+   直播是暖黑／方正／密集的工作檯（base.css），這裡的規則全部限定在播放模式的根元素
+   （#player-mode-screen、#pm-scrim）或「直播｜播放」切換鈕的播放外觀之下，直播畫面一個像素都不受影響。
+   直播那套的 .btn／.input／等寬字也不進來：這裡的控制項都用自己的 pm- class。
+
+   兩組色票（設計稿原型的「晨」與「夜」）跟著 App 的主題：淺色＝晨、深色＝夜。播放模式裡所有顏色都從這些變數來。
+   跟原型不同的只有：最淡的灰字與強調色字加深了一點（原型的淡灰在淺底只有 2.5:1，看不清楚），
+   帶字的強調色按鈕底色用深一階的綠（白字才有 4.5:1）。
+
+   動態只有這些：模式切換（圓形展開／收回、直播畫面退後變暗、三欄依序浮上、切換鈕變形）、換歌（封面淡入、
+   歌名上下換、背景色慢慢換）、正在播的那一列的小跳動、歌詞一句一句往上捲並填色、滑過與按下的回饋。
+   只動 transform、opacity、clip-path；系統要求減少動態時，模式切換改成短短的淡入淡出，其他都不動。
+   ═══════════════════════════════════════════════════════════ */
+
+/* Manrope：Latin 與數字（字檔已隨 App 附在 /fonts，不連網）。中日韓字沿用 App 原本的後備字族。 */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/manrope-latin-normal.woff2') format('woff2');
+}
+
+/* ─── 色票：晨（淺色主題）／夜（深色主題）。放在 :root 只是讓切換鈕（在直播的頂欄裡）也拿得到；
+       直播的規則沒有一條用到 --pm-* ─── */
+:root,
+:root[data-theme="dark"] {
+  --pm-bg: #0e1a19;
+  --pm-ink: #e8f1ee;
+  --pm-dim: #9fb3ad;
+  --pm-faint: #93a7a1;
+  --pm-sheet: rgba(255, 255, 255, 0.055);
+  --pm-sheet-strong: rgba(255, 255, 255, 0.085);
+  --pm-line: rgba(255, 255, 255, 0.09);
+  --pm-accent: #4fd0b0;
+  --pm-accent-fill: #4fd0b0;
+  --pm-on-accent: #08241f;
+  --pm-accent-ink: #7fe3c9;
+  --pm-accent-soft: rgba(79, 208, 176, 0.15);
+  --pm-toggle-bg: rgba(255, 255, 255, 0.07);
+  --pm-danger: #ff9a85;
+  --pm-danger-soft: rgba(255, 141, 118, 0.12);
+  --pm-wash: 0.34;
+  --pm-shadow: rgba(0, 0, 0, 0.45);
+  --pm-scrim: rgba(0, 0, 0, 0.45);
+  --pm-font: 'Manrope', "Noto Sans TC", "Noto Sans SC", "Noto Sans JP", "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* 沒有歌時的背景色（晨／夜各一組），有歌時 player-mode-motion.js 換成從這首歌算出來的兩個顏色 */
+  --pm-w1: #24514a;
+  --pm-w2: #5a5330;
+}
+:root[data-theme="light"] {
+  --pm-bg: #f2f6f3;
+  --pm-ink: #14211d;
+  --pm-dim: #4d5d57;
+  --pm-faint: #56665f;
+  --pm-sheet: rgba(255, 255, 255, 0.74);
+  --pm-sheet-strong: rgba(255, 255, 255, 0.9);
+  --pm-line: rgba(20, 33, 29, 0.09);
+  --pm-accent: #12a182;
+  --pm-accent-fill: #0c8169;
+  --pm-on-accent: #ffffff;
+  --pm-accent-ink: #0a6f59;
+  --pm-accent-soft: rgba(18, 161, 130, 0.12);
+  --pm-toggle-bg: rgba(255, 255, 255, 0.8);
+  --pm-danger: #a8381f;
+  --pm-danger-soft: rgba(200, 69, 47, 0.1);
+  --pm-wash: 0.6;
+  --pm-shadow: rgba(20, 40, 34, 0.35);
+  --pm-scrim: rgba(0, 0, 0, 0.45);
+  --pm-w1: #bcdcf2;
+  --pm-w2: #f2d6c2;
+}
+
+/* ═══════════════════ 「直播｜播放」切換鈕 ═══════════════════
+   直播時（data-pm-phase 沒設或是 live）外觀完全是原本的 .segmented；只多了一個看不見的「滑塊」。
+   切換時滑塊從原本按鈕的位置滑到另一邊（稍微衝過頭再回來），整顆從方角變膠囊、琥珀變海玻璃綠。 */
+.pm-mode-switch { position: relative; align-self: center; margin: 0 14px; flex-shrink: 0; }
+.pm-mode-switch button { position: relative; z-index: 1; height: 28px; padding: 0 14px; font-size: 13px; font-weight: 600; }
+.pm-mode-switch + .new-badge { margin-left: -8px; margin-right: 8px; }
+.pm-mode-thumb {
+  position: absolute; inset: 3px; z-index: 0; pointer-events: none;
+  background: var(--accent); opacity: 0;
+  /* 滑塊鋪滿整條，用 clip-path 只露出選中的那一格（位置、寬度、圓角一起動，只動 clip-path） */
+  clip-path: inset(0 var(--pm-thumb-live-r, 50%) 0 var(--pm-thumb-live-l, 0px) round 3px);
+}
+body[data-pm-phase="entering"] .pm-mode-switch,
+body[data-pm-phase="player"] .pm-mode-switch,
+body[data-pm-phase="leaving"] .pm-mode-switch { z-index: 160; }
+body[data-pm-phase] .pm-mode-switch {
+  transition: border-radius .5s cubic-bezier(.22, 1, .36, 1), background-color .5s ease, border-color .5s ease, box-shadow .5s ease;
+}
+body[data-pm-phase] .pm-mode-switch .pm-mode-thumb {
+  transition: clip-path .46s cubic-bezier(.34, 1.4, .5, 1), background-color .5s ease;
+}
+body[data-pm-phase] .pm-mode-switch button { transition: color .35s ease, background-color 0s; }
+/* 切換進行中與播放模式：滑塊顯示，選中按鈕的底色交給滑塊 */
+body[data-pm-phase="entering"] .pm-mode-thumb,
+body[data-pm-phase="player"] .pm-mode-thumb,
+body[data-pm-phase="leaving"] .pm-mode-thumb { opacity: 1; }
+body[data-pm-phase="entering"] .pm-mode-switch button.active,
+body[data-pm-phase="player"] .pm-mode-switch button.active,
+body[data-pm-phase="leaving"] .pm-mode-switch button.active { background: transparent; }
+/* 收回直播途中：還是直播的方角琥珀，滑塊滑回直播那格 */
+body[data-pm-phase="leaving"] .pm-mode-switch button.active { color: var(--accent-text); }
+/* 播放外觀 */
+body[data-pm-phase="entering"] .pm-mode-switch,
+body[data-pm-phase="player"] .pm-mode-switch {
+  border-radius: 999px; background: var(--pm-toggle-bg); border-color: var(--pm-line);
+  box-shadow: 0 6px 20px -12px var(--pm-shadow);
+}
+body[data-pm-phase="entering"] .pm-mode-thumb,
+body[data-pm-phase="player"] .pm-mode-thumb {
+  background: var(--pm-accent-fill);
+  clip-path: inset(0 var(--pm-thumb-player-r, 0px) 0 var(--pm-thumb-player-l, 50%) round 999px);
+}
+body[data-pm-phase="entering"] .pm-mode-switch button,
+body[data-pm-phase="player"] .pm-mode-switch button { color: var(--pm-dim); }
+body[data-pm-phase="entering"] .pm-mode-switch button.active,
+body[data-pm-phase="player"] .pm-mode-switch button.active { color: var(--pm-on-accent); }
+body[data-pm-phase="player"] .pm-mode-switch button:hover:not(.active) { color: var(--pm-ink); }
+body[data-pm-phase="player"] .pm-mode-switch button:focus-visible { outline: 2px solid var(--pm-accent); outline-offset: 2px; }
+
+/* ═══════════════════ 模式切換：圓形展開／收回 ═══════════════════
+   data-pm-phase：live（直播，沒設也算）→ entering（展開中）→ player → leaving（收回中）→ live。
+   player-mode-motion.js 負責換 phase、算圓心（切換鈕中心）與半徑、加減 inert。 */
+.pm-scrim {
+  position: fixed; inset: 0; z-index: 140; pointer-events: none;
+  background: var(--pm-scrim); opacity: 0; visibility: hidden;
+}
+.pm-screen {
+  position: fixed; inset: 0; z-index: 150;
+  visibility: hidden; overflow: hidden;
+  clip-path: circle(0px at var(--pm-ox, 120px) var(--pm-oy, 24px));
+  background: var(--pm-bg); color: var(--pm-ink);
+  font-family: var(--pm-font); font-size: 14px; line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+html.electron-shell .pm-screen,
+html.electron-shell .pm-scrim { top: var(--desktop-windowbar-height); }
+
+body[data-pm-phase="entering"] .pm-screen,
+body[data-pm-phase="player"] .pm-screen,
+body[data-pm-phase="leaving"] .pm-screen { visibility: visible; }
+body[data-pm-phase="entering"] .pm-scrim,
+body[data-pm-phase="player"] .pm-scrim,
+body[data-pm-phase="leaving"] .pm-scrim { visibility: visible; }
+
+/* 展開：0.72 秒、先快後慢 */
+body[data-pm-phase="entering"] .pm-screen {
+  clip-path: circle(var(--pm-r, 2000px) at var(--pm-ox, 120px) var(--pm-oy, 24px));
+  transition: clip-path .72s cubic-bezier(.22, 1, .36, 1);
+}
+/* 停在播放模式：不再裁切（視窗縮放也不用重算） */
+body[data-pm-phase="player"] .pm-screen { clip-path: none; }
+/* 收回：0.5 秒，收進切換鈕。.pm-from-full：從「沒有裁切」開始收時，先放一格滿圓當起點 */
+body[data-pm-phase="leaving"] .pm-screen {
+  clip-path: circle(0px at var(--pm-ox, 120px) var(--pm-oy, 24px));
+  transition: clip-path .5s cubic-bezier(.6, 0, .4, 1);
+}
+body[data-pm-phase="leaving"].pm-from-full .pm-screen {
+  clip-path: circle(var(--pm-r, 2000px) at var(--pm-ox, 120px) var(--pm-oy, 24px));
+  transition: none;
+}
+/* 直播畫面在底下往切換鈕的方向退一點、變暗 */
+body[data-pm-phase] .app > .main { transition: transform .62s cubic-bezier(.22, 1, .36, 1); transform-origin: var(--pm-mox, 120px) var(--pm-moy, -24px); }
+body[data-pm-phase="entering"] .app > .main,
+body[data-pm-phase="player"] .app > .main { transform: scale(.985); }
+body[data-pm-phase] .pm-scrim { transition: opacity .62s ease; }
+body[data-pm-phase="entering"] .pm-scrim,
+body[data-pm-phase="player"] .pm-scrim { opacity: 1; }
+body[data-pm-phase="leaving"] .pm-scrim { transition-duration: .5s; }
+/* 只在動畫進行中提示合成（動完就拿掉） */
+body.pm-animating .pm-screen { will-change: clip-path, transform; }
+body.pm-animating .app > .main { will-change: transform; }
+
+/* 展開到一半，左欄、中間、歌詞區依序浮上來 */
+.pm-rise { opacity: 0; transform: translateY(16px); transition: opacity .5s ease, transform .6s cubic-bezier(.22, 1, .36, 1); }
+body[data-pm-phase="entering"] .pm-rise,
+body[data-pm-phase="player"] .pm-rise { opacity: 1; transform: none; }
+body[data-pm-phase="entering"] .pm-rise--1 { transition-delay: 160ms; }
+body[data-pm-phase="entering"] .pm-rise--2 { transition-delay: 230ms; }
+body[data-pm-phase="entering"] .pm-rise--3 { transition-delay: 300ms; }
+body[data-pm-phase="leaving"] .pm-rise { transition-duration: .3s, .5s; }
+
+/* 一開 App 就在播放模式、或主題切換：不播任何轉場，直接是那個樣子 */
+body.pm-instant .pm-screen, body.pm-instant .pm-scrim, body.pm-instant .app > .main,
+body.pm-instant .pm-rise, body.pm-instant .pm-mode-switch, body.pm-instant .pm-mode-switch *,
+body.pm-instant .pm-wash-tone, body.pm-instant .pm-cover-layer { transition: none !important; }
+
+/* ═══════════════════ 播放畫面 ═══════════════════ */
+.pm-screen *, .pm-screen *::before, .pm-screen *::after { box-sizing: border-box; }
+.pm-screen button, .pm-screen input, .pm-screen output { font: inherit; color: inherit; }
+.pm-screen button { cursor: pointer; }
+.pm-screen :focus-visible { outline: 2px solid var(--pm-accent); outline-offset: 2px; }
+.pm-screen ::selection { background: var(--pm-accent-soft); }
+.pm-screen [hidden] { display: none !important; }
+.pm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ─── 背景：兩團很大的柔光，顏色來自目前這首歌；有歌在播時慢慢飄 ───
+   原型用 blur(110px) 的實心圓；這裡用同樣大小的放射漸層畫出同樣的柔邊，省掉每格重算模糊。
+   換歌時兩層交叉淡入（只動 opacity，約 1.5 秒）。 */
+.pm-ambient { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.pm-wash { position: absolute; width: 980px; height: 980px; opacity: var(--pm-wash); animation: pm-drift 26s ease-in-out infinite alternate; animation-play-state: paused; }
+.pm-wash--a { left: 70px; top: -370px; }
+.pm-wash--b { right: -310px; bottom: -450px; animation-direction: alternate-reverse; }
+.pm-wash-tone {
+  position: absolute; inset: 0; border-radius: 50%; opacity: 0;
+  background: radial-gradient(closest-side, var(--pm-tone) 0%, var(--pm-tone) 34%, color-mix(in srgb, var(--pm-tone) 62%, transparent) 56%, color-mix(in srgb, var(--pm-tone) 22%, transparent) 76%, transparent 100%);
+  transition: opacity 1.5s ease;
+}
+.pm-wash--a .pm-wash-tone { --pm-tone: var(--pm-w1); }
+.pm-wash--b .pm-wash-tone { --pm-tone: var(--pm-w2); }
+.pm-wash-tone.is-on { opacity: 1; }
+.pm-screen.is-playing.is-visible .pm-wash { animation-play-state: running; }
+@keyframes pm-drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(60px, 40px, 0) scale(1.12); } }
+
+/* ─── 頂部：logo（跟直播的位置一樣）、右邊的狀態膠囊 ─── */
+.pm-top { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: flex; align-items: center; padding: 0 22px 0 18px; }
+.pm-logo {
+  width: 26px; height: 26px; border-radius: 8px; flex: none;
+  background: #fff url('/img/logo-icon.png') center / 18px 18px no-repeat;
+  box-shadow: 0 0 0 1px var(--pm-line), 0 4px 12px -6px var(--pm-shadow);
+}
+.pm-top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--pm-dim); }
+.pm-pill {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 13px; border-radius: 999px;
+  background: var(--pm-sheet); border: 1px solid var(--pm-line); color: var(--pm-dim); font-size: 12.5px; white-space: nowrap;
+}
+.pm-pill--btn { font-weight: 600; color: var(--pm-ink); transition: background-color .16s ease; }
+.pm-pill--btn:hover { background: var(--pm-accent-soft); }
+.pm-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pm-faint); flex: none; }
+.pm-obs-pill.is-connected .pm-dot { background: var(--pm-accent); box-shadow: 0 0 0 4px var(--pm-accent-soft); }
+.pm-screen .pm-round-btn {
+  width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-radius: 50%;
+  border: 1px solid var(--pm-line); background: var(--pm-sheet); color: var(--pm-dim);
+  transition: background-color .16s ease, color .16s ease, transform .12s ease;
+}
+.pm-screen .pm-round-btn:hover { background: var(--pm-accent-soft); color: var(--pm-ink); }
+.pm-screen .pm-round-btn:active { transform: scale(.94); }
+.pm-screen .pm-round-btn svg { width: 15px; height: 15px; }
+
+/* ─── 三欄（沒有分隔線） ─── */
+.pm-body {
+  position: absolute; inset: 60px 22px 22px 22px;
+  display: grid; grid-template-columns: 232px minmax(0, 1fr) 356px; gap: 26px;
+}
+.pm-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--pm-faint); }
+
+/* ─── 左欄：搜尋、歌單、歌曲庫 ─── */
+.pm-rail { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.pm-search {
+  display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 14px; margin-bottom: 12px; flex: none;
+  border-radius: 999px; background: var(--pm-sheet); border: 1px solid var(--pm-line);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.pm-search:focus-within { border-color: var(--pm-accent); box-shadow: 0 0 0 3px var(--pm-accent-soft); }
+.pm-search-ic { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--pm-faint); stroke-width: 1.6; }
+.pm-search-input {
+  flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; outline: none; font-size: 13.5px; color: var(--pm-ink);
+}
+.pm-search-input::placeholder { color: var(--pm-faint); opacity: 1; }
+.pm-search-input:focus-visible { outline: none; }
+.pm-search-input::-webkit-search-cancel-button { filter: grayscale(1); opacity: .6; }
+.pm-src-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin: 0 -4px; padding: 0 4px 8px; scrollbar-width: thin; }
+.pm-rail-h { margin: 12px 6px 4px; font-size: 12.5px; font-weight: 600; color: var(--pm-faint); }
+.pm-rail-hint { padding: 0 6px 4px; }
+.pm-src-list { display: flex; flex-direction: column; gap: 4px; }
+.pm-src, .pm-src-open {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 48px;
+  padding: 7px 8px; border: 0; border-radius: 14px; background: none;
+  color: var(--pm-dim); font-size: 14px; text-align: left;
+  transition: background-color .18s ease, color .18s ease;
+}
+.pm-src:hover, .pm-src-open:hover { background: var(--pm-accent-soft); color: var(--pm-ink); }
+.pm-src.is-active, .pm-src--playlist.is-active { background: var(--pm-sheet); color: var(--pm-ink); font-weight: 700; }
+.pm-src--playlist { position: relative; padding: 0; gap: 0; }
+.pm-src--playlist:hover { background: var(--pm-accent-soft); }
+.pm-src--playlist .pm-src-open { flex: 1; background: none; }
+.pm-src--playlist.is-active .pm-src-open { color: var(--pm-ink); }
+.pm-src-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-src-count { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--pm-faint); }
+.pm-src-acts { display: none; align-items: center; gap: 2px; padding-right: 4px; }
+.pm-src--playlist:hover .pm-src-acts, .pm-src--playlist:focus-within .pm-src-acts { display: inline-flex; }
+.pm-src--playlist:hover .pm-src-count, .pm-src--playlist:focus-within .pm-src-count { display: none; }
+.pm-src-art { width: 34px; height: 34px; border-radius: 10px; flex: none; background: linear-gradient(135deg, var(--pm-a, #b9c4bf), var(--pm-b, #dfe6e2)); }
+.pm-src-art--0 { --pm-a: #f3a9a0; --pm-b: #f6d08a; }
+.pm-src-art--1 { --pm-a: #8fc3ee; --pm-b: #b9a8f2; }
+.pm-src-art--2 { --pm-a: #9adbb7; --pm-b: #e3dc8a; }
+.pm-src-art--3 { --pm-a: #c9a6ef; --pm-b: #f1a7c5; }
+.pm-src-art--4 { --pm-a: #f2b48c; --pm-b: #8fc3ee; }
+.pm-src-art--5 { --pm-a: #8ad3b4; --pm-b: #e7d27a; }
+.pm-src-art--queue { --pm-a: var(--pm-accent); --pm-b: #8fc3ee; }
+.pm-src-art--library { --pm-a: #b9c4bf; --pm-b: #dfe6e2; }
+/* ─── 左欄：登入 YouTube Music（安靜的一顆按鈕＋一行說明；登入中是等待狀態；登入後是小選單） ─── */
+.pm-rail-hrow { position: relative; display: flex; align-items: center; gap: 6px; }
+.pm-rail-hrow .pm-rail-h { flex: 1; min-width: 0; }
+.pm-acct-menu-btn { margin: 12px 2px 4px 0; }
+.pm-menu {
+  position: absolute; right: 0; top: calc(100% + 2px); z-index: 6; min-width: 196px;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  border-radius: 16px; background: var(--pm-bg); border: 1px solid var(--pm-line);
+  box-shadow: 0 18px 40px -18px var(--pm-shadow);
+}
+.pm-menu button {
+  min-height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: none; text-align: left;
+  font-size: 13px; font-weight: 600; color: var(--pm-ink); white-space: nowrap; transition: background-color .14s ease;
+}
+.pm-menu button:hover, .pm-menu button:focus-visible { background: var(--pm-accent-soft); }
+.pm-menu button.is-danger { color: var(--pm-danger); }
+.pm-menu button.is-danger:hover, .pm-menu button.is-danger:focus-visible { background: var(--pm-danger-soft); }
+.pm-menu button[aria-checked="true"] { color: var(--pm-accent-ink); }
+.pm-top-menu-wrap { position: relative; }
+.pm-top-menu { top: calc(100% + 6px); min-width: 180px; }
+.pm-screen .pm-round-btn svg circle { fill: currentColor; }
+.pm-menu-note { margin: 2px 12px 4px; font-size: 11.5px; color: var(--pm-faint); }
+.pm-menu-sep { height: 1px; margin: 4px 8px; background: var(--pm-line); }
+.pm-acct { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; }
+.pm-acct-out { display: flex; flex-direction: column; gap: 6px; }
+.pm-acct-btn {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 34px; padding: 0 14px 0 10px;
+  border: 1px solid var(--pm-line); border-radius: 999px; background: var(--pm-sheet);
+  font-size: 13px; font-weight: 600; color: var(--pm-ink); white-space: nowrap;
+  transition: background-color .16s ease, transform .12s ease;
+}
+.pm-acct-btn:hover:not(:disabled) { background: var(--pm-accent-soft); }
+.pm-acct-btn:active:not(:disabled) { transform: scale(.97); }
+.pm-acct-btn:disabled { opacity: .5; cursor: default; }
+.pm-acct-btn svg { width: 15px; height: 15px; fill: var(--pm-accent); flex: none; }
+.pm-acct-wait {
+  display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 6px 10px; align-items: start;
+  padding: 10px 12px; border-radius: 16px; background: var(--pm-sheet); border: 1px solid var(--pm-line);
+}
+.pm-acct-wait .pm-ring { margin-top: 2px; }
+.pm-acct-wait-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--pm-dim); }
+.pm-acct-wait .pm-mini { grid-column: 2; justify-self: start; }
+.pm-ring--spin { border-top: 1.5px solid var(--pm-accent); border-radius: 50%; animation: pm-spin 1s linear infinite; }
+.pm-acct-msg { margin: 0; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.5; color: var(--pm-danger); background: var(--pm-danger-soft); }
+.pm-acct-msg.is-info { color: var(--pm-dim); background: var(--pm-sheet); }
+.pm-acct-weak { font-size: 11.5px; }
+.pm-src-art { position: relative; overflow: hidden; }
+.pm-src-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pm-src-art--liked { --pm-a: #f39fb6; --pm-b: var(--pm-accent); }
+.pm-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+.pm-add {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 36px;
+  padding: 0 10px 0 8px; border: 0; border-radius: 999px; background: none;
+  font-size: 13.5px; font-weight: 600; color: var(--pm-accent-ink); transition: background-color .16s ease;
+}
+.pm-add:hover { background: var(--pm-accent-soft); }
+.pm-add svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.pm-add-link { display: flex; gap: 6px; }
+/* 收起「加入歌單連結」：關閉鈕疊在輸入框右端（跟搜尋框的清除鈕同一種做法），Esc 也能關 */
+.pm-add-link-field { position: relative; flex: 1; min-width: 0; display: flex; }
+.pm-add-link-field .pm-field { padding-right: 34px; }
+.pm-add-link-close, .pm-filter-clear {
+  position: absolute; top: 50%; right: 4px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: 999px; background: none; color: var(--pm-dim); transform: translateY(-50%);
+  transition: background-color .16s ease, color .16s ease;
+}
+.pm-add-link-close svg, .pm-filter-clear svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.pm-add-link-close:hover, .pm-filter-clear:hover { background: var(--pm-accent-soft); color: var(--pm-ink); }
+.pm-field {
+  flex: 1; min-width: 0; height: 36px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--pm-line); background: var(--pm-sheet); color: var(--pm-ink); font-size: 12.5px; outline: none;
+}
+.pm-field::placeholder { color: var(--pm-faint); opacity: 1; }
+.pm-field:focus { border-color: var(--pm-accent); box-shadow: 0 0 0 3px var(--pm-accent-soft); }
+.pm-cache { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; font-size: 12px; color: var(--pm-faint); }
+.pm-cache > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-link-btn {
+  flex: none; min-height: 32px; padding: 0 6px; border: 0; border-radius: 999px; background: none;
+  font-size: 12px; font-weight: 600; color: var(--pm-dim); transition: background-color .16s ease, color .16s ease;
+}
+.pm-link-btn:hover { background: var(--pm-accent-soft); color: var(--pm-ink); }
+
+/* ─── 中間：正在播放 ─── */
+.pm-centre { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pm-hero { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 24px; align-items: center; padding-bottom: 18px; flex: none; }
+.pm-cover {
+  position: relative; width: 136px; height: 136px; border-radius: 24px; overflow: hidden;
+  background: var(--pm-sheet); box-shadow: 0 24px 40px -22px var(--pm-shadow);
+}
+.pm-cover-layer {
+  position: absolute; inset: 0; opacity: 0; transform: scale(1.08);
+  background: linear-gradient(140deg, var(--pm-c1, var(--pm-w1)), var(--pm-c2, var(--pm-w2)));
+  transition: opacity .9s ease, transform 1.2s cubic-bezier(.22, 1, .36, 1);
+}
+.pm-cover-layer.is-on { opacity: 1; transform: none; }
+.pm-cover-layer img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pm-meta { min-width: 0; }
+.pm-swap { overflow: hidden; }
+.pm-swap > div { transition: transform .5s cubic-bezier(.22, 1, .36, 1), opacity .35s ease; }
+.pm-swap.is-leaving > div { transform: translateY(-60%); opacity: 0; }
+.pm-swap.is-entering > div { transform: translateY(60%); opacity: 0; transition: none; }
+.pm-now-title { font-size: 30px; font-weight: 800; letter-spacing: -.01em; line-height: 1.22; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-now-artist { font-size: 14.5px; color: var(--pm-dim); margin-top: 2px; min-height: 1.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-screen:not(.pm-has-now) .pm-now-title { font-size: 24px; color: var(--pm-dim); }
+.pm-now-state { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--pm-accent-ink); background: var(--pm-accent-soft); white-space: nowrap; }
+.pm-now-state:empty { display: none; }
+.pm-prog { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; gap: 10px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--pm-faint); }
+.pm-prog span:last-child { text-align: right; }
+
+/* 進度與音量：細軌道＋圓點，實際可點的高度 32px */
+.pm-screen .pm-range {
+  --pm-fill: 0%;
+  -webkit-appearance: none; appearance: none; width: 100%; height: 32px; margin: 0; background: transparent; cursor: pointer;
+}
+.pm-screen .pm-range::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, var(--pm-accent) var(--pm-fill), var(--pm-line) var(--pm-fill)); }
+.pm-screen .pm-range::-moz-range-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, var(--pm-accent) var(--pm-fill), var(--pm-line) var(--pm-fill)); }
+.pm-screen .pm-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--pm-accent); border: 0; box-shadow: 0 0 0 5px var(--pm-accent-soft); }
+.pm-screen .pm-range::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--pm-accent); border: 0; box-shadow: 0 0 0 5px var(--pm-accent-soft); }
+.pm-screen .pm-range:focus-visible { outline: none; }
+.pm-screen .pm-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--pm-bg), 0 0 0 5px var(--pm-accent); }
+.pm-screen .pm-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--pm-bg), 0 0 0 5px var(--pm-accent); }
+.pm-screen .pm-range--vol { width: 76px; }
+.pm-screen .pm-range--vol::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--pm-dim) var(--pm-fill), var(--pm-line) var(--pm-fill)); }
+.pm-screen .pm-range--vol::-moz-range-track { background: linear-gradient(to right, var(--pm-dim) var(--pm-fill), var(--pm-line) var(--pm-fill)); }
+.pm-screen .pm-range--vol::-webkit-slider-thumb { background: var(--pm-ink); box-shadow: none; }
+.pm-screen .pm-range--vol::-moz-range-thumb { background: var(--pm-ink); box-shadow: none; }
+
+/* 圓形播放鍵，播放／暫停最大顆 */
+.pm-ctl { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-width: 0; }
+.pm-rb {
+  position: relative; width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: none; color: var(--pm-ink);
+  transition: background-color .16s ease, transform .12s ease, color .16s ease;
+}
+.pm-rb:hover:not(:disabled) { background: var(--pm-accent-soft); }
+.pm-rb:active:not(:disabled) { transform: scale(.94); }
+.pm-rb:disabled { opacity: .4; cursor: default; }
+.pm-rb svg { width: 17px; height: 17px; fill: currentColor; }
+.pm-rb--sm { color: var(--pm-faint); }
+.pm-rb--sm.is-on { color: var(--pm-accent-ink); }
+.pm-rb--play { width: 54px; height: 54px; background: var(--pm-accent); color: var(--pm-on-accent); box-shadow: 0 12px 24px -12px var(--pm-accent); }
+.pm-rb--play:hover:not(:disabled) { background: var(--pm-accent); filter: brightness(1.06); }
+.pm-rb--play svg { width: 20px; height: 20px; }
+.pm-repeat-one { display: none; position: absolute; right: 7px; bottom: 6px; font-size: 9px; font-weight: 800; line-height: 1; }
+.pm-rb[data-repeat="one"] .pm-repeat-one { display: block; }
+.pm-vol { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; color: var(--pm-faint); flex: none; }
+.pm-vol svg { width: 16px; height: 16px; fill: currentColor; }
+.pm-now-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-height: 0; }
+.pm-now-row .pm-now-state { margin-top: 0; }
+.pm-keep {
+  flex: none; min-height: 32px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--pm-line); background: var(--pm-sheet); font-size: 13px; font-weight: 600; color: var(--pm-ink);
+  white-space: nowrap; transition: background-color .16s ease, transform .12s ease;
+}
+.pm-keep:hover { background: var(--pm-accent-soft); }
+.pm-keep:active { transform: scale(.97); }
+
+.pm-notice {
+  margin: 0 0 10px; padding: 9px 16px; border-radius: 14px; flex: none;
+  font-size: 13px; line-height: 1.45; color: var(--pm-danger); background: var(--pm-danger-soft);
+}
+
+.pm-notice.is-info { color: var(--pm-accent-ink); background: var(--pm-accent-soft); }
+
+/* ─── 中間：觀眾點歌（一行設定；「我來決定」時下面一小疊待決定的點歌） ─── */
+.pm-req { flex: none; margin: 0 0 12px; }
+.pm-req-head { display: flex; align-items: center; gap: 12px; padding: 0 12px; min-width: 0; flex-wrap: wrap; }
+.pm-req-h { margin: 0; font-size: 13px; font-weight: 700; color: var(--pm-dim); white-space: nowrap; }
+.pm-req-offline { flex: 1; min-width: 0; }
+/* 三選一：一條連在一起的膠囊，選中的那格有底色（跟偏移的連續按鈕同一個語言） */
+.pm-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--pm-sheet); border: 1px solid var(--pm-line); }
+.pm-seg button {
+  min-height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: none;
+  font-size: 12.5px; font-weight: 600; color: var(--pm-dim); white-space: nowrap;
+  transition: background-color .18s ease, color .18s ease;
+}
+.pm-seg button:hover { color: var(--pm-ink); }
+.pm-seg button[aria-checked="true"] { background: var(--pm-accent-soft); color: var(--pm-accent-ink); }
+.pm-req-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; max-height: 168px; overflow-y: auto; scrollbar-width: thin; }
+.pm-req-empty { padding: 2px 12px; }
+.pm-req-row {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 8px 6px 14px; border-radius: 16px;
+  background: var(--pm-sheet); border: 1px solid var(--pm-line); flex: none;
+}
+.pm-req-info { flex: 1; min-width: 0; }
+.pm-req-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pm-req-who { font-size: 13.5px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-req-src { flex: none; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--pm-line); color: var(--pm-dim); white-space: nowrap; }
+.pm-req-src.is-points { background: var(--pm-accent-soft); color: var(--pm-accent-ink); }
+.pm-req-song { margin-top: 1px; font-size: 13px; color: var(--pm-dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-req-acts { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.pm-mini--danger:hover:not(:disabled) { background: var(--pm-danger-soft); color: var(--pm-danger); }
+/* 佇列裡觀眾點的歌：歌名後面一個小標，寫是誰點的 */
+.pm-row-main.has-req { display: flex; align-items: center; gap: 8px; }
+.pm-row-main.has-req .pm-row-t { min-width: 4em; flex: 0 1 auto; }
+/* 歌名優先：空間不夠時點歌人的小標先縮 */
+.pm-row-req {
+  flex: 0 100 auto; min-width: 3.5em; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--pm-line); color: var(--pm-dim);
+}
+.pm-row-req.is-points { background: var(--pm-accent-soft); color: var(--pm-accent-ink); }
+
+/* ─── 中間：清單（沒有欄線；目前這首一片柔光） ─── */
+.pm-list-head { display: flex; align-items: baseline; gap: 10px; padding: 2px 12px 6px; flex: none; min-width: 0; }
+.pm-view-title { margin: 0; font-size: 15px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-view-sub { font-size: 12px; color: var(--pm-faint); white-space: nowrap; }
+/* 清單與下面的推薦歌曲一起捲（推薦接在佇列最後一首後面，像 YouTube Music） */
+.pm-list-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; margin: 0 -6px; padding: 0 6px 12px; scrollbar-width: thin; }
+.pm-list { flex: 1 0 auto; display: flex; flex-direction: column; gap: 2px; }
+.pm-list-scroll:has(> .pm-recs:not([hidden])) > .pm-list { flex-grow: 0; }
+/* 佇列搜尋：清單標題下一條細的輸入框，清除鈕疊在右端（跟「加入歌單連結」同一種做法），Esc 也能清 */
+.pm-queue-filter { flex: none; padding: 0 0 8px; }
+.pm-filter-field { position: relative; display: flex; max-width: 380px; }
+.pm-filter-field .pm-field { height: 34px; padding-right: 34px; }
+.pm-filter-field .pm-field::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+/* 推薦歌曲：標題、小字說明、右邊「自動播放」開關 */
+.pm-recs { flex: none; margin-top: 18px; }
+.pm-recs-head { display: flex; align-items: center; gap: 10px; padding: 0 4px 6px 12px; min-width: 0; flex-wrap: wrap; }
+.pm-recs-h { margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; }
+.pm-recs-hint { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-recs-msg { padding: 8px 12px; }
+.pm-switch {
+  display: inline-flex; align-items: center; gap: 8px; margin-left: auto; min-height: 30px; padding: 0 6px 0 10px;
+  border: 0; border-radius: 999px; background: none; font-size: 12.5px; font-weight: 600; color: var(--pm-dim); white-space: nowrap;
+  transition: color .16s ease, background-color .16s ease;
+}
+.pm-switch:hover { color: var(--pm-ink); background: var(--pm-accent-soft); }
+.pm-switch:focus-visible { outline: 2px solid var(--pm-accent); outline-offset: 2px; }
+.pm-switch[aria-checked="true"] { color: var(--pm-ink); }
+.pm-switch-track {
+  position: relative; width: 32px; height: 18px; flex: none; border-radius: 999px;
+  background: var(--pm-toggle-bg); box-shadow: inset 0 0 0 1px var(--pm-line); transition: background-color .18s ease, box-shadow .18s ease;
+}
+.pm-switch-thumb {
+  position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--pm-faint); transition: transform .18s ease, background-color .18s ease;
+}
+.pm-switch[aria-checked="true"] .pm-switch-track { background: var(--pm-accent-fill); box-shadow: none; }
+.pm-switch[aria-checked="true"] .pm-switch-thumb { transform: translateX(14px); background: var(--pm-on-accent); }
+.pm-row {
+  position: relative; flex: none;
+  display: grid; grid-template-columns: 30px minmax(0, 1.3fr) minmax(0, 1fr) 64px 128px 44px;
+  gap: 12px; align-items: center; height: 46px; padding: 0 12px; border-radius: 14px; font-size: 14.5px;
+  transition: background-color .16s ease;
+}
+.pm-row:hover { background: var(--pm-accent-soft); }
+.pm-row.is-current { background: var(--pm-sheet); }
+.pm-row:has(.pm-row-main:focus-visible) { outline: 2px solid var(--pm-accent); outline-offset: -2px; }
+.pm-row-i { font-size: 12.5px; color: var(--pm-faint); text-align: center; }
+/* 整列都可以點：主按鈕蓋滿整列（列上的動作按鈕在它上面） */
+.pm-row-main { position: static; min-width: 0; padding: 0; border: 0; background: none; text-align: left; }
+.pm-row-main::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.pm-row-main:focus-visible { outline: none; }
+.pm-row-t, .pm-row-a { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-row.is-current .pm-row-t { color: var(--pm-accent-ink); font-weight: 700; }
+.pm-row-a { color: var(--pm-dim); font-size: 13.5px; }
+.pm-row-d { font-size: 12.5px; color: var(--pm-faint); text-align: right; }
+/* 狀態欄永遠一行（「下載中 60%」不換行） */
+.pm-row-s { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--pm-faint); white-space: nowrap; overflow: hidden; }
+.pm-row-s > span { overflow: hidden; text-overflow: ellipsis; }
+.pm-row-s.is-busy { color: var(--pm-accent-ink); }
+.pm-row-s.is-failed, .pm-row-s.is-blocked { color: var(--pm-danger); }
+.pm-row.is-blocked .pm-row-t, .pm-row.is-blocked .pm-row-a { color: var(--pm-faint); text-decoration: line-through; }
+.pm-ring {
+  width: 14px; height: 14px; flex: none; border-radius: 50%;
+  background: conic-gradient(var(--pm-accent) var(--pm-p, 0%), var(--pm-line) 0);
+  -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px); mask: radial-gradient(circle, transparent 4px, #000 4.5px);
+}
+.pm-ring--wait { background: none; box-shadow: inset 0 0 0 1.5px var(--pm-line); -webkit-mask: none; mask: none; }
+/* 歌詞種類：膠囊 */
+.pm-tag { justify-self: start; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--pm-line); color: var(--pm-dim); white-space: nowrap; }
+.pm-tag.is-empty { visibility: hidden; }
+.pm-tag--word { background: var(--pm-accent-soft); color: var(--pm-accent-ink); }
+.pm-tag--none { background: none; box-shadow: inset 0 0 0 1px var(--pm-line); color: var(--pm-faint); }
+.pm-tag--blocked { background: var(--pm-danger-soft); color: var(--pm-danger); }
+/* 正在播的那一列：三條小跳動（暫停時停住） */
+.pm-eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+.pm-eq i { width: 3px; height: 14px; border-radius: 2px; background: var(--pm-accent); transform-origin: 50% 100%; transform: scaleY(.3); }
+.pm-screen.is-playing .pm-eq i { animation: pm-eq .9s ease-in-out infinite alternate; }
+.pm-eq i:nth-child(2) { animation-delay: -.3s; }
+.pm-eq i:nth-child(3) { animation-delay: -.6s; }
+@keyframes pm-eq { from { transform: scaleY(.22); } to { transform: scaleY(1); } }
+/* 列上的動作（加到佇列、加進歌曲庫、加入黑名單）：滑過或鍵盤停在這列時浮出來，蓋在狀態與時間上 */
+.pm-row-acts {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%); z-index: 1;
+  display: inline-flex; gap: 2px; opacity: 0; pointer-events: none;
+  transition: opacity .14s ease;
+}
+.pm-row:hover .pm-row-acts, .pm-row:focus-within .pm-row-acts { opacity: 1; pointer-events: auto; }
+.pm-row-s, .pm-row-d { transition: opacity .14s ease; }
+.pm-row.has-acts:hover .pm-row-s, .pm-row.has-acts:focus-within .pm-row-s,
+.pm-row.has-acts:hover .pm-row-d, .pm-row.has-acts:focus-within .pm-row-d { opacity: 0; }
+.pm-icon-btn {
+  width: 32px; height: 32px; display: inline-grid; place-items: center; padding: 0;
+  border: 0; border-radius: 50%; background: var(--pm-sheet-strong); color: var(--pm-dim);
+  transition: background-color .16s ease, color .16s ease, transform .12s ease;
+}
+.pm-icon-btn:hover { background: var(--pm-accent-soft); color: var(--pm-ink); }
+.pm-icon-btn:active { transform: scale(.92); }
+.pm-icon-btn.is-danger:hover { background: var(--pm-danger-soft); color: var(--pm-danger); }
+.pm-icon-btn svg { width: 14px; height: 14px; fill: currentColor; }
+/* 空的狀態：一個淡淡的圓、一句話 */
+.pm-empty { margin: auto; padding: 32px 16px; max-width: 340px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; color: var(--pm-dim); font-size: 13.5px; line-height: 1.6; }
+.pm-empty p { margin: 0; }
+.pm-empty-ic { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--pm-sheet); border: 1px solid var(--pm-line); color: var(--pm-accent-ink); }
+.pm-empty-ic svg { width: 22px; height: 22px; fill: currentColor; }
+.pm-empty.is-busy .pm-empty-ic svg { animation: pm-spin 1.2s linear infinite; }
+@keyframes pm-spin { to { transform: rotate(360deg); } }
+
+/* ─── 右邊：歌詞輸出（半透明的一張） ─── */
+.pm-sheet {
+  min-width: 0; min-height: 0; overflow-y: auto; scrollbar-width: thin;
+  display: flex; flex-direction: column; gap: 18px; padding: 22px;
+  background: var(--pm-sheet); border: 1px solid var(--pm-line); border-radius: 26px;
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+}
+.pm-sheet-h { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--pm-faint); }
+/* 歌詞預覽：一句一句往上捲，目前這句放大，逐字歌詞唱到的部分填色 */
+.pm-lines {
+  position: relative; height: 150px; flex: none; overflow: hidden; contain: strict;
+  -webkit-mask: linear-gradient(transparent, #000 22%, #000 78%, transparent); mask: linear-gradient(transparent, #000 22%, #000 78%, transparent);
+}
+.pm-lines-list { list-style: none; margin: 0; padding: 0; position: absolute; left: 0; right: 0; top: 0; transform: translateY(var(--pm-lines-y, 50px)); transition: transform .7s cubic-bezier(.22, 1, .36, 1); }
+.pm-lines-list.is-reset { transition: none; }
+.pm-lines-list li { height: 50px; display: flex; align-items: center; justify-content: center; }
+.pm-lines-list li > span {
+  display: inline-block; max-width: 153%; padding: 0 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 23px; font-weight: 500; color: var(--pm-faint); transform: scale(.652);
+  transition: transform .5s cubic-bezier(.22, 1, .36, 1), color .5s ease;
+}
+.pm-lines-list li.is-cur > span { max-width: 100%; font-weight: 800; color: var(--pm-ink); transform: none; }
+.pm-lines-list li.is-cur .pm-w { color: transparent; }
+.pm-w {
+  background: linear-gradient(90deg, var(--pm-accent-ink) 50%, var(--pm-ink) 50%) 100% 0 / 200% 100% no-repeat;
+  -webkit-background-clip: text; background-clip: text;
+}
+.pm-lines-list li.is-cur .pm-w.is-filling { animation: pm-fill var(--pm-d, 1s) linear var(--pm-s, 0s) both; }
+.pm-lines-list li.is-cur .pm-w.is-done { background-position: 0 0; }
+.pm-screen:not(.is-playing) .pm-lines-list .pm-w.is-filling { animation-play-state: paused; }
+@keyframes pm-fill { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.pm-lines-empty { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; text-align: center; padding: 0 12px; font-size: 14px; color: var(--pm-dim); }
+.pm-f { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: center; }
+.pm-f--top { align-items: start; }
+.pm-f--top .pm-f-label { padding-top: 8px; }
+.pm-f-label { font-size: 12.5px; color: var(--pm-faint); }
+.pm-f-v { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
+.pm-f-v--wrap { flex-wrap: wrap; }
+.pm-f-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-f-text.is-missing { color: var(--pm-danger); }
+.pm-mini {
+  flex: none; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--pm-line); background: none;
+  font-size: 12.5px; font-weight: 600; color: var(--pm-ink); white-space: nowrap; transition: background-color .16s ease, transform .12s ease;
+}
+.pm-mini:hover:not(:disabled) { background: var(--pm-accent-soft); }
+.pm-mini:active:not(:disabled) { transform: scale(.96); }
+.pm-mini:disabled, .pm-go:disabled, .pm-step button:disabled { opacity: .4; cursor: default; }
+/* 偏移：連在一起的一條 */
+.pm-step { display: inline-flex; align-items: stretch; border: 1px solid var(--pm-line); border-radius: 999px; overflow: hidden; }
+.pm-step button { height: 32px; padding: 0 10px; border: 0; background: none; font-size: 12.5px; font-weight: 600; color: var(--pm-dim); transition: background-color .15s ease, color .15s ease; }
+.pm-step button:hover:not(:disabled) { background: var(--pm-accent-soft); color: var(--pm-ink); }
+.pm-step button:active:not(:disabled) { background: var(--pm-line); }
+.pm-step button:focus-visible { outline-offset: -2px; border-radius: 999px; }
+.pm-step-val { display: grid; place-items: center; min-width: 70px; height: 32px; padding: 0 6px; border-inline: 1px solid var(--pm-line); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.pm-go {
+  flex: none; min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: var(--pm-accent-fill); color: var(--pm-on-accent); font-size: 12.5px; font-weight: 700; white-space: nowrap;
+  transition: filter .16s ease, transform .12s ease;
+}
+.pm-go:hover:not(:disabled) { filter: brightness(1.07); }
+.pm-go:active:not(:disabled) { transform: scale(.96); }
+/* 動畫模板：小預覽圖（模板選擇器的同一批預覽），沒有預覽的模板用字示意 */
+.pm-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pm-tile {
+  display: flex; flex-direction: column; min-width: 0; padding: 0 0 6px; overflow: hidden;
+  border: 1px solid var(--pm-line); border-radius: 16px; background: none;
+  color: var(--pm-dim); font-size: 11.5px; font-weight: 600;
+  transition: border-color .2s ease, box-shadow .2s ease, color .2s ease, transform .12s ease;
+}
+.pm-tile:hover { color: var(--pm-ink); border-color: color-mix(in srgb, var(--pm-accent) 45%, var(--pm-line)); }
+.pm-tile:active { transform: scale(.97); }
+.pm-tile.is-selected { border-color: var(--pm-accent); box-shadow: 0 0 0 3px var(--pm-accent-soft); color: var(--pm-ink); }
+.pm-tile-thumb { position: relative; height: 48px; margin-bottom: 5px; display: grid; place-items: center; overflow: hidden; background: var(--pm-line); color: var(--pm-ink); font-size: 13px; font-weight: 700; }
+.pm-tile-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pm-tile-thumb.is-text b { color: var(--pm-accent-ink); }
+.pm-tile-name { padding: 0 4px; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-sheet-foot { margin: auto 0 0; font-size: 12px; color: var(--pm-faint); }
+.pm-popover {
+  position: absolute; left: 12px; right: 12px; bottom: 12px; max-height: 72%; overflow-y: auto; z-index: 5;
+  padding: 14px; border-radius: 22px; background: var(--pm-bg); border: 1px solid var(--pm-line);
+  box-shadow: 0 24px 48px -20px var(--pm-shadow);
+}
+.pm-popover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+.pm-popover-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pm-sheet { position: relative; }
+
+/* 播放模式時，彈出的提示（右上角的 toast）也換成播放模式的樣子 */
+body[data-pm-phase="player"] .toast-container .toast-item {
+  font-family: var(--pm-font); border-radius: 16px; border-color: var(--pm-line);
+  background: var(--pm-bg); color: var(--pm-ink); box-shadow: 0 18px 40px -18px var(--pm-shadow);
+}
+
+/* ─── 窄視窗：歌詞區落到下面，整頁直向捲動，不出現橫向捲軸 ─── */
+@media (max-width: 1100px) {
+  .pm-body { overflow-y: auto; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(520px, 1fr) auto; }
+  .pm-sheet { grid-column: 1 / -1; overflow: visible; }
+  .pm-row { grid-template-columns: 24px minmax(0, 1.3fr) minmax(0, 1fr) 60px 118px 40px; gap: 10px; }
+}
+@media (max-width: 760px) {
+  .pm-top { padding-right: 16px; }
+  .pm-top-right .pm-pill--btn, .pm-obs-pill #pm-obs-text { display: none; }
+  .pm-body { inset: 60px 16px 16px 16px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(480px, 1fr) auto; }
+  .pm-rail { max-height: 320px; }
+  .pm-hero { grid-template-columns: 88px minmax(0, 1fr); gap: 14px; }
+  .pm-cover { width: 88px; height: 88px; border-radius: 18px; }
+  .pm-now-title { font-size: 22px; }
+  .pm-ctl { flex-wrap: wrap; }
+  .pm-row { grid-template-columns: 22px minmax(0, 1fr) 0 0 92px 0; gap: 8px; }
+  .pm-row-a, .pm-tag, .pm-row-d { visibility: hidden; overflow: hidden; }
+}
+
+/* ─── 減少動態：模式切換改成很短的淡入淡出，其他動態都停 ─── */
+@media (prefers-reduced-motion: reduce) {
+  .pm-screen,
+  body[data-pm-phase="entering"] .pm-screen,
+  body[data-pm-phase="player"] .pm-screen,
+  body[data-pm-phase="leaving"] .pm-screen,
+  body[data-pm-phase="leaving"].pm-from-full .pm-screen { clip-path: none; opacity: 0; transition: opacity .2s ease; }
+  body[data-pm-phase="entering"] .pm-screen,
+  body[data-pm-phase="player"] .pm-screen { opacity: 1; }
+  body[data-pm-phase] .app > .main,
+  body[data-pm-phase="entering"] .app > .main,
+  body[data-pm-phase="player"] .app > .main { transform: none; transition: none; }
+  body[data-pm-phase] .pm-scrim { transition: opacity .2s ease; }
+  .pm-rise, body[data-pm-phase] .pm-rise { opacity: 1; transform: none; transition: none; }
+  body[data-pm-phase] .pm-mode-switch, body[data-pm-phase] .pm-mode-switch .pm-mode-thumb, body[data-pm-phase] .pm-mode-switch button { transition: none; }
+  .pm-wash, .pm-screen.is-playing .pm-eq i, .pm-empty.is-busy .pm-empty-ic svg, .pm-ring--spin { animation: none !important; }
+  .pm-lines-list li.is-cur .pm-w.is-filling { animation: none; background-position: 0 0; }
+  .pm-lines-list, .pm-lines-list li > span, .pm-swap > div, .pm-cover-layer, .pm-wash-tone { transition: none; }
+}
+
+/* 播放模式的深淺色切換（theme.js toggleWithReveal）：關掉預設的整頁交叉淡化，新畫面由 JS 用 clip-path 圓形擴出 */
+.pm-theme-reveal::view-transition-old(root),
+.pm-theme-reveal::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+.pm-theme-reveal::view-transition-new(root) { z-index: 1; }

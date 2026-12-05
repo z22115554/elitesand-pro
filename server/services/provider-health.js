@@ -36,13 +36,15 @@ class ProviderHealthRegistry {
     entry.attempts += 1;
     entry.lastAttemptAt = startedAt;
     let timer;
+    // 個別來源可以給自己的上限（lrc.red 一次查詢要排隊間隔，比其他來源久一點）
+    const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : this.timeoutMs;
     try {
       const timeout = new Promise((resolve, reject) => {
         timer = setTimeout(() => {
-          const error = new Error(`歌詞來源 ${name} 超過 ${this.timeoutMs}ms 未回應`);
+          const error = new Error(`歌詞來源 ${name} 超過 ${timeoutMs}ms 未回應`);
           error.code = 'PROVIDER_TIMEOUT';
           reject(error);
-        }, this.timeoutMs);
+        }, timeoutMs);
       });
       const result = await Promise.race([Promise.resolve().then(task), timeout]);
       const durationMs = Math.max(0, this.now() - startedAt);

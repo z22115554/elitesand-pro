@@ -33,7 +33,13 @@
     </div>
   </div>
 
-  <div class="ctrl-np">
+  <!-- 桌面在「播放模式」時：直播的清單與播放不能從手機改（伺服器也會擋），這裡說清楚原因 -->
+  <div id="controller-player-mode-notice" class="ctrl-card ctrl-player-mode-notice" role="status" hidden>
+    <strong data-i18n="controller.playerModeTitle">桌面正在播放模式</strong>
+    <p data-i18n="controller.playerModeBody">播放清單和直播播放先不能從手機操作。桌面切回直播模式後就能用了；緊急隱藏歌詞照常可以按。</p>
+  </div>
+
+  <div class="ctrl-np" data-live-only>
     <div id="album-art" class="cover"></div>
     <div>
       <div id="track-title" class="title" data-i18n="player.noTrack">尚未播放</div>
@@ -42,7 +48,7 @@
     </div>
   </div>
 
-  <div class="ctrl-progress">
+  <div class="ctrl-progress" data-live-only>
     <div id="progress-track" class="track">
       <div id="progress-fill" class="fill"></div>
     </div>
@@ -52,7 +58,7 @@
     </div>
   </div>
 
-  <div class="ctrl-transport">
+  <div class="ctrl-transport" data-live-only>
     <button id="btn-prev" class="step" type="button" aria-label="上一首" data-i18n-aria-label="player.previous">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zM20 6v12l-9-6z"/></svg>
     </button>
@@ -64,7 +70,7 @@
 
   <button id="btn-emergency" class="ctrl-emergency" type="button" data-i18n="controller.emergency">緊急隱藏歌詞</button>
 
-  <div class="ctrl-card">
+  <div class="ctrl-card" data-live-only>
     <p class="eyebrow" data-i18n="controller.offset">歌詞時間偏移</p>
     <div class="ctrl-offset">
       <button id="offset-minus05" type="button">−0.5s</button>
@@ -181,7 +187,7 @@
     </div>
   </div>
 
-  <div class="ctrl-card">
+  <div class="ctrl-card" data-live-only>
     <p class="eyebrow" data-i18n="controller.pitchSpeed">變調 / 變速</p>
     <div class="ctrl-stepper-row">
       <span class="lbl" data-i18n="controller.pitch">變調</span>
@@ -205,7 +211,7 @@
     </div>
     <div class="ctrl-switch-row">
       <span data-i18n="controller.introCountdown">前奏倒數提示</span>
-      <label class="switch"><input id="ctrl-metronome-toggle" type="checkbox" checked><span class="track"></span></label>
+      <label class="switch"><input id="ctrl-metronome-toggle" type="checkbox"><span class="track"></span></label>
     </div>
   </div>
 
@@ -217,7 +223,7 @@
     <span id="ctrl-bgm-status" data-state="off" data-i18n="bgm.statusDisabled">尚未啟用</span>
   </div>
 
-  <div class="ctrl-card">
+  <div class="ctrl-card" data-live-only>
     <p class="eyebrow" data-i18n="controller.lyrics">歌詞</p>
     <div class="ctrl-lyric-btns">
       <button id="btn-lyrics-paste" class="btn" type="button" data-i18n="controller.pasteLyrics">貼上歌詞</button>
@@ -227,13 +233,13 @@
   </div>
 
   <!-- 收藏歌單：只做「載入到播放清單」，建立／編輯留在桌面面板。兩段式點擊代替確認視窗（手機沒有 PanelConfirm）。 -->
-  <div class="ctrl-card" id="ctrl-collections-card" hidden>
+  <div class="ctrl-card" id="ctrl-collections-card" data-live-only hidden>
     <p class="eyebrow" data-i18n="library.playlists.ariaLabel">收藏歌單</p>
     <div class="ctrl-chips" id="ctrl-collections"></div>
     <p class="ctrl-collections-hint" data-i18n="controller.collectionsHint">點一下選擇、再點一次就依順序加到播放清單末端。音檔已不在的歌要回桌面面板重新下載。</p>
   </div>
 
-  <div class="ctrl-card">
+  <div class="ctrl-card" data-live-only>
     <button id="playlist-toggle" class="ctrl-playlist-toggle" type="button">
       <span data-i18n="controller.playlist">播放清單</span>
       <span id="toggle-arrow" class="arrow">▾</span>

@@ -19,7 +19,7 @@
 const { createLogger } = require('../utils/logger');
 const { createAppState } = require('../state/app-state');
 const path = require('path');
-const { projectRoot, downloadsDir } = require('../utils/app-paths');
+const { projectRoot, dataDir, downloadsDir } = require('../utils/app-paths');
 const { createLoudnessBackfill } = require('../services/loudness-backfill');
 const { getDisplayRuntimeBuild } = require('../services/display-runtime-build');
 const { createDeckCommands } = require('./deck-commands');
@@ -34,6 +34,12 @@ const obsLocaleUtil = require('../utils/obs-locale');
 const registerTwitchHandlers = require('./handlers/twitch');
 const registerPublicRequestHandlers = require('./handlers/public-request');
 const registerBgmHandlers = require('./handlers/bgm');
+const registerPlayerModeHandlers = require('./handlers/player-mode');
+const playerModeService = require('../services/player-mode');
+const { createPlayerRequests } = require('../services/player-mode-requests');
+const playerAccountService = require('../services/player-account');
+const { createPlayerAccount } = playerAccountService;
+const { setAccountProvider: setPlayerAccountProvider } = require('../services/player-mode-sources');
 const registerOverlayShowHandlers = require('./handlers/overlay-show');
 const { AUDIENCE_CLIENT_TYPE } = registerOverlayShowHandlers;
 const { registerMoonEventHandlers, registerHalloweenEventHandlers, moonEvent, halloweenEvent } = require('../services/retired-seasonal-events');
@@ -232,6 +238,39 @@ module.exports = function socketHandler(io, {
   const { setIo } = require('../services/lyrics-engine');
   setIo(io);
 
+  // ─── 播放模式（server/services/player-mode.js）：自己的佇列與暫存，跟直播清單分開。
+  // 開著時 OBS 唯讀端看的是它的投影；黑名單直接用 Twitch 點歌設定那份（存檔走同一條路）。───
+  const playerMode = playerModeService.createPlayerMode({
+    io,
+    ctx,
+    dataDir,
+    downloadsDir,
+    saveRequestSettings: (settings) => persistTwitchRequestSettingsFromService(settings),
+  });
+  ctx.playerMode = playerMode;
+  playerModeService.setActive(playerMode);
+  // 播放模式的觀眾點歌：Twitch 點歌那一套的分流（server/services/player-mode-requests.js）。
+  const playerRequests = createPlayerRequests({
+    getPlayerMode: () => playerMode,
+    getTwitchService: () => twitchService,
+    // 跟 Twitch 待確認區一樣只送桌面面板（觀眾名字、點歌內容不送手機遙控）。
+    emitToControl: (event, payload) => emitToDesktopControllers(event, payload),
+  });
+  function emitToDesktopControllers(event, payload) {
+    for (const id of clients.controllers) {
+      const target = io.sockets.sockets.get(id);
+      if (target && target.connected) target.emit(event, payload);
+    }
+  }
+  ctx.playerRequests = playerRequests;
+  // 播放模式的「登入 YouTube Music」（server/services/player-account.js）：狀態變了就重送播放模式狀態。
+  // 只送狀態與代碼，cookie 從不離開登入模組。
+  const playerAccount = createPlayerAccount({ dataDir, emit: () => ctx.onPlayerAccountChange?.() });
+  ctx.playerAccount = playerAccount;
+  playerAccountService.setActive(playerAccount);
+  setPlayerAccountProvider(playerAccount.provider);
+  playerAccount.refreshStatus().catch(() => {});
+
   // ─── PIN 驗證（握手階段，client 透過 io({ auth: { clientType, pin } }) 傳入）───
   // 未設定 PIN 時完全不擋，跟加這個功能前行為一致。
   io.use((socket, next) => {
@@ -372,6 +411,12 @@ module.exports = function socketHandler(io, {
     if (eventId && eventId === lastTwitchStreamEventId) return;
     const resolvedStartedAt = Number.isFinite(startedAt) ? startedAt : Date.now();
     ctx.liveSafety?.observeSession({ active: true, source: 'twitch' });
+    // 播放模式開著：Twitch 開台不開直播 Session（同一則通知記下來，切回直播後重送也不會補開）。
+    if (ctx.playerMode?.isActive?.()) {
+      if (eventId) lastTwitchStreamEventId = eventId;
+      log.info('播放模式中，Twitch 開台事件不開直播 Session');
+      return;
+    }
     // 已經在「同一場」Twitch session 裡就不要重設——否則 EventSub 每次重連、
     // 或 refreshLiveState() 的權威對帳（都會走到這裡，且沒有 message id）都會把
     // 已唱歌單清空。Twitch 的 started_at 對同一場直播是固定值，給 60 秒容差即可。
@@ -514,6 +559,8 @@ module.exports = function socketHandler(io, {
       const target = io.sockets.sockets.get(id);
       if (target && target.connected) target.emit('twitch:requests', requests);
     }
+    // 播放模式的待確認區另外送（直播的待確認區不含播放模式收的點歌）。
+    playerRequests.broadcast();
   }
 
   function broadcastTwitchHistory(entries = null) {
@@ -542,6 +589,8 @@ module.exports = function socketHandler(io, {
     ctx.playState.twitchRequestSettings = validation.settings;
     if (twitchService && typeof twitchService.setRequestSettings === 'function') twitchService.setRequestSettings(validation.settings);
     io.emit('twitch:request-settings:update', validation.settings);
+    // 黑名單也是播放模式的「絕對不播」：正在播的歌被加進去就立刻停。
+    ctx.playerMode?.recheckBlacklist();
     return new Promise((resolve, reject) => {
       ctx.persistState((result) => {
         if (result?.ok === false) reject(new Error(result.error || 'Twitch 點歌設定保存失敗'));
@@ -653,7 +702,7 @@ module.exports = function socketHandler(io, {
       if (type === 'display' || type === 'display-spout' || type === 'display-preview' || type === 'display-back' || type === 'display-spout-back') {
         socket.emit('state:recovery', ctx.getReadOnlyState());
       } else if (type === 'setlist' || type === 'setlist-preview') {
-        socket.emit('setlist:update', ctx.setlistPayload());
+        socket.emit('setlist:update', ctx.getReadOnlySetlistPayload());
         // 歌單頁也需要 lyricSettings（簡轉繁等）：setlist:update 只有清單資料沒有這塊，
         // 過去只能等某個無關操作觸發 broadcastState() 才會補到，OBS 剛載入來源時吃不到設定。
         socket.emit('state:sync', ctx.getReadOnlyState());
@@ -678,6 +727,8 @@ module.exports = function socketHandler(io, {
         const startupAlert = stateStore.consumeStartupAlert();
         if (startupAlert) socket.emit('server:alert', startupAlert);
       }
+      // 手機遙控一連上就知道桌面是不是在播放模式（是的話它只顯示提示、不送直播操作）。
+      if (type === 'remote') socket.emit('player:mode', { mode: playerMode.mode() });
       syncTwitchRequests(socket);
       syncPublicRequests(socket);
       syncBgmSettings(socket);
@@ -717,7 +768,7 @@ module.exports = function socketHandler(io, {
     // Setlist 外觀與清單改為按需取得：控制面板在連線完成後請求，
     // 避免初始 state:sync 後緊接大型第二包造成其他角色的握手壅塞。
     socket.on('setlist:get', (_data, ack) => {
-      const data = ctx.setlistPayload();
+      const data = socket.readOnly ? ctx.getReadOnlySetlistPayload() : ctx.setlistPayload();
       if (typeof ack === 'function') ack(data);
       else socket.emit('setlist:update', data);
     });
@@ -793,6 +844,8 @@ module.exports = function socketHandler(io, {
     }
     if (!socket.readOnly) {
       registerPlaybackHandlers(io, socket, ctx);
+      // 播放模式的事件，以及它的 socket.use 守門（中介層在任何事件處理之前跑，跟註冊順序無關）。
+      registerPlayerModeHandlers(io, socket, { getPlayerMode: () => playerMode, getPlayerRequests: () => playerRequests });
       registerLyricsHandlers(io, socket, ctx);
       registerPlaylistHandlers(io, socket, ctx, {
         onPlaylistChanged: () => songRequestRelayService?.notifyCatalogMayHaveChanged(),
@@ -885,6 +938,7 @@ module.exports = function socketHandler(io, {
       playState.lastStateUpdateTimestamp = Date.now();
       ctx.overlayShow?.setSongState?.(false, 'pause');
       io.emit('play:toggle', { playing: false, _originSocketId: null, _originClientType: null });
+      if (ctx.playerMode?.isActive()) ctx.playerMode.toggle(false);
       ctx.emitSetlist();
       ctx.broadcastState();
       return { paused: true };
@@ -895,6 +949,7 @@ module.exports = function socketHandler(io, {
       return { released: true };
     },
     command: createDeckCommands(io, ctx),
+    playerMode,
     getState: ctx.getPublicState,
     // 歌曲庫背景重洗歌詞後，播放清單／目前歌曲裡同一首的副本一起換掉（鐵則 17：
     // 不同步的話下次存檔或廣播會用舊快照蓋回去）。不廣播：避免 OBS 重跑入場動畫，
@@ -987,6 +1042,7 @@ module.exports = function socketHandler(io, {
     },
     setTwitchService(service) {
       twitchService = service;
+      if (service && typeof service.setRequestRouter === 'function') service.setRequestRouter(() => playerRequests.route());
       if (service && typeof service.setReplySettings === 'function') service.setReplySettings(ctx.playState.twitchReplySettings);
       if (service && typeof service.setRequestSettings === 'function') service.setRequestSettings(ctx.playState.twitchRequestSettings);
       if (service && typeof service.setRewardSettings === 'function') service.setRewardSettings(ctx.playState.twitchRewardSettings);

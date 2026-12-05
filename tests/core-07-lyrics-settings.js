@@ -21,7 +21,7 @@ const { LyricsEngine, LYRICS_SOURCE_PRIORITY, cacheEntryIsFresh } = require('../
 const { ProviderHealthRegistry } = require('../server/services/provider-health');
 
 test('自動歌詞來源優先序符合設定', () => {
-  eq(LYRICS_SOURCE_PRIORITY.join('>'), 'betterlyrics>paxsenix>kugou>qqmusic>lrclib>netease');
+  eq(LYRICS_SOURCE_PRIORITY.join('>'), 'betterlyrics>paxsenix>kugou>qqmusic>lrclib>netease>lrcred');
 });
 
 test('TTML ttm:agent：對唱歌曲的逐字歌詞帶出 line.singer（a/b/both）', () => {
@@ -108,7 +108,7 @@ test('找不到歌詞會命中 negative cache，不重打六個來源', () => {
   const enginePath = path.join(__dirname, '..', 'server', 'services', 'lyrics-engine.js');
   const script = `
     const { LyricsEngine, LYRICS_SOURCE_PRIORITY } = require(process.argv[1]);
-    const method = { betterlyrics:'searchBetterLyrics', paxsenix:'searchPaxsenix', kugou:'searchKugou', qqmusic:'searchQQMusic', lrclib:'searchLrclib', netease:'searchNetease' };
+    const method = { betterlyrics:'searchBetterLyrics', paxsenix:'searchPaxsenix', kugou:'searchKugou', qqmusic:'searchQQMusic', lrclib:'searchLrclib', netease:'searchNetease', lrcred:'lookupLrcRed' };
     let calls = 0;
     for (const name of LYRICS_SOURCE_PRIORITY) LyricsEngine[method[name]] = async () => { calls += 1; return null; };
     (async () => { await LyricsEngine.search('cache-test', 'missing', 123, false); await LyricsEngine.search('cache-test', 'missing', 123, false); process.stdout.write('__RESULT__' + calls); process.exit(0); })();
@@ -118,9 +118,9 @@ test('找不到歌詞會命中 negative cache，不重打六個來源', () => {
       encoding: 'utf8', env: { ...process.env, ELITESAND_DATA_DIR: tempData }, timeout: 10000,
     });
     eq(result.status, 0, result.stderr || 'negative cache 子程序失敗: ');
-    // 第一次搜尋打 7 次：六個來源各一次，加上網易雲這一格在 LRCLIB 之前先問的那次逐字（YRC／AMLL）。
-    // 第二次搜尋命中 negative cache，一次都不該再打。
-    eq(Number((result.stdout.split('__RESULT__')[1] || '').trim()), 7);
+    // 第一次搜尋打 8 次：六個來源各一次，加上網易雲這一格在 LRCLIB 之前先問的那次逐字（YRC／AMLL），
+    // 最後前面都沒有逐字歌詞時問一次 lrc.red。第二次搜尋命中 negative cache，一次都不該再打。
+    eq(Number((result.stdout.split('__RESULT__')[1] || '').trim()), 8);
   } finally { fs.rmSync(tempData, { recursive: true, force: true }); }
 });
 
@@ -133,7 +133,7 @@ test('歌詞搜尋遙測：每個來源同一次搜尋只記一次，不隨 titl
   const script = `
     const { LyricsEngine, LYRICS_SOURCE_PRIORITY } = require(process.argv[1]);
     const usageTelemetry = require(require('path').join(require('path').dirname(process.argv[1]), 'usage-telemetry'));
-    const method = { betterlyrics:'searchBetterLyrics', paxsenix:'searchPaxsenix', kugou:'searchKugou', qqmusic:'searchQQMusic', lrclib:'searchLrclib', netease:'searchNetease' };
+    const method = { betterlyrics:'searchBetterLyrics', paxsenix:'searchPaxsenix', kugou:'searchKugou', qqmusic:'searchQQMusic', lrclib:'searchLrclib', netease:'searchNetease', lrcred:'lookupLrcRed' };
     const callCounts = {};
     for (const name of LYRICS_SOURCE_PRIORITY) {
       callCounts[name] = 0;
@@ -170,14 +170,16 @@ test('歌詞搜尋遙測：每個來源同一次搜尋只記一次，不隨 titl
     // netease 故意設計成第二輪 variant 才中，逼所有 5 個其他來源真的被試兩次
     // （每個 variant 一次）——這樣才是在測「試了兩次但只記一次」，不是巧合下
     // 只跑了一輪就通過。
-    const others0 = LYRICS_SOURCE_PRIORITY.filter((n) => n !== 'netease');
+    // lrc.red 不跟著每一輪查詢組合問：整次搜尋只在最後（前面沒有逐字歌詞時）問一次。
+    const others0 = LYRICS_SOURCE_PRIORITY.filter((n) => n !== 'netease' && n !== 'lrcred');
     ok(others0.every((n) => payload.callCounts[n] === 2), '測試前提不成立：其餘來源沒有真的被試兩輪: ');
+    eq(payload.callCounts.lrcred, 1, 'lrc.red 整次搜尋只問一次: ');
     eq(payload.callCounts.netease, 4, 'netease 每輪問兩次（先逐字、後逐句），第二輪最後一次才 hit: ');
 
     // 不論底層被試了幾次，每個來源在遙測裡只能出現一筆
     const sourceNames = payload.sourceCalls.map((entry) => entry[0]);
     eq(new Set(sourceNames).size, sourceNames.length, '同一次搜尋裡每個來源只能記一次，不可重複: ');
-    eq(sourceNames.length, LYRICS_SOURCE_PRIORITY.length, '六個來源應該各記一次: ');
+    eq(sourceNames.length, LYRICS_SOURCE_PRIORITY.length, '每個來源（含 lrc.red）應該各記一次: ');
 
     const netease = payload.sourceCalls.find((entry) => entry[0] === 'netease');
     ok(netease && netease[1] === true, 'netease 命中應記為 hit: ');
@@ -197,7 +199,7 @@ test('歌詞搜尋遙測：全部來源都沒找到時，family 記 no_match，'
   const script = `
     const { LyricsEngine, LYRICS_SOURCE_PRIORITY } = require(process.argv[1]);
     const usageTelemetry = require(require('path').join(require('path').dirname(process.argv[1]), 'usage-telemetry'));
-    const method = { betterlyrics:'searchBetterLyrics', paxsenix:'searchPaxsenix', kugou:'searchKugou', qqmusic:'searchQQMusic', lrclib:'searchLrclib', netease:'searchNetease' };
+    const method = { betterlyrics:'searchBetterLyrics', paxsenix:'searchPaxsenix', kugou:'searchKugou', qqmusic:'searchQQMusic', lrclib:'searchLrclib', netease:'searchNetease', lrcred:'lookupLrcRed' };
     for (const name of LYRICS_SOURCE_PRIORITY) LyricsEngine[method[name]] = async () => null;
     const sourceCalls = [];
     const outcomeCalls = [];
@@ -247,8 +249,15 @@ testAsync('歌詞來源逾時會被統計為 timeout', async () => {
 });
 
 testAsync('searchAllSources 離線時回傳空陣列不崩潰', async () => {
-  const r = await LyricsEngine.searchAllSources('nonexistent', 'song', 180);
-  ok(Array.isArray(r), '應回傳陣列: ');
+  // 測試不對 lrc.red 發出真的請求（它的離線與失敗行為在 tests/lyrics-lrcred.test.js 用假資料測）。
+  const lookup = LyricsEngine.lookupLrcRed;
+  LyricsEngine.lookupLrcRed = async () => null;
+  try {
+    const r = await LyricsEngine.searchAllSources('nonexistent', 'song', 180);
+    ok(Array.isArray(r), '應回傳陣列: ');
+  } finally {
+    LyricsEngine.lookupLrcRed = lookup;
+  }
 });
 
 test('lyric-settings 可被 state-store 持久化', () => {

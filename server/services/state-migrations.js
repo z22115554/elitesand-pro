@@ -122,6 +122,9 @@ const MIGRATIONS = new Map([
 //
 // jizuraNoLeftRight（2026-12-01）：文字PV 拿掉偏左／偏右（實看沒閃掉角色）。存成 left／right 的設定
 // （lyricSettings 本身、每個模板的快照、預設組合）一律換成兩側，跟執行時的退回一致。
+//
+// debugIndicatorsOff（2026-12-05）：前奏倒數的脈動圓點與畫面底部的進度條原本是開發時對時間用的，
+// 改成預設關閉；從舊版升上來的也關掉一次。之後使用者自己再打開就照他的（這個修正只做一次）。
 const ONE_TIME_FIXES = Object.freeze({
   jizuraSidesDefault(state) {
     let changed = 0;
@@ -141,6 +144,15 @@ const ONE_TIME_FIXES = Object.freeze({
       if (value.jizuraPlacement === 'left' || value.jizuraPlacement === 'right') { value.jizuraPlacement = 'sides'; changed++; }
       Object.values(value).forEach(walk);
     })(state.lyricSettings);
+    return changed;
+  },
+  debugIndicatorsOff(state) {
+    let changed = 0;
+    if (state.metronomeEnabled !== false) { state.metronomeEnabled = false; changed++; }
+    const settings = state.lyricSettings;
+    if (settings && typeof settings === 'object' && !Array.isArray(settings) && settings.showProgressBar !== false) {
+      settings.showProgressBar = false; changed++;
+    }
     return changed;
   },
 });

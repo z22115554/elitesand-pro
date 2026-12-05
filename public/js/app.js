@@ -129,8 +129,8 @@
     getPlaylistIds: () => Array.from(new Set(playlist.map((t) => t.id).filter(Boolean))),
     // 供歌詞選擇器（lyric-extras.js）套用候選歌詞給任一首歌（不限當前播放中的那首）：
     // 更新本地清單顯示（歌詞狀態 dot 立即翻色）＋通知伺服器暫存，函式本身已處理兩者。
-    applyManualLyrics: (trackId, lyrics, lyricsType, parsedLyrics, lrcOffset, source) =>
-      AppShared.applyManualLyrics(trackId, lyrics, lyricsType, parsedLyrics, lrcOffset, source),
+    applyManualLyrics: (trackId, lyrics, lyricsType, parsedLyrics, lrcOffset, source, options) =>
+      AppShared.applyManualLyrics(trackId, lyrics, lyricsType, parsedLyrics, lrcOffset, source, options),
   };
   let isEmergencyHidden = false;
 
@@ -176,11 +176,12 @@
 
   // 跟唱視圖：給主播自己看的整句歌詞頁，開新分頁——不是要複製網址貼進 OBS，
   // 所以直接開，不是走「歌詞網址/歌單網址」那種複製到剪貼簿的模式。
-  if (dom.btnOpenPrompter) {
-    dom.btnOpenPrompter.addEventListener('click', () => {
+  // 入口不只一個（頂欄、直播頁右欄），都走同一個動作。
+  document.querySelectorAll('[data-open-prompter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
       window.open('/prompter', '_blank', 'noopener');
     });
-  }
+  });
 
   // 歌詞詳細設定 Modal（入口位於右側固定預覽下方）。
   (function initDisplayAdvancedModal() {
@@ -434,6 +435,8 @@
   // ═══════════════════════════════════════════
 
   SocketClient.on('state:sync', (state) => {
+    // 歌詞設定面板（lyric-extras.js）比較晚載入，可能錯過第一份；留一份給它補採用
+    if (state.lyricSettings && typeof state.lyricSettings === 'object') AppShared.serverLyricSettings = state.lyricSettings;
     const recovering = state.rendererRecoveryPending === true;
     if (recovering && !AppShared.rendererRecoveryPending) window.AppBgm?.holdAfterRendererLoss?.();
     AppShared.rendererRecoveryPending = recovering;
@@ -518,6 +521,7 @@
       track.lyricsType = data.lyricsType;
       track.parsedLyrics = data.parsedLyrics;
       track.manualLyrics = true;
+      if (typeof data.source === 'string' && data.source) track.lyricsSource = data.source;
       if (playlist[currentTrackIndex] && playlist[currentTrackIndex].id === data.trackId) {
         renderLyricsPreview(data.lyrics);
         if (typeof AppShared.renderHomeLyricNow === 'function') AppShared.renderHomeLyricNow(true);

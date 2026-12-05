@@ -33,6 +33,9 @@ const STATE_SYNC_LOG_EVERY = 100;
 const STATE_SYNC_WARN_INTERVAL_MS = 60 * 1000;
 const READ_ONLY_TRACK_FIELDS = ['filename', 'url', 'cover', 'originalName', 'audioAvailable', 'audioMissing'];
 const LYRIC_FIELDS = new Set(['lyrics', 'parsedLyrics', 'manualLyrics']);
+// 條款要求在顯示它的資料的地方註明出處的歌詞來源（lrc.red）：清單摘要帶上來源代號，
+// 面板準備區才能寫「歌詞來源：lrc.red」。其他來源不帶，清單大小不變。
+const CREDITED_LYRIC_SOURCES = new Set(['lrcred']);
 const deferredParsedLyricsGetters = new WeakSet();
 
 function trackMetadata(track) {
@@ -136,7 +139,7 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
     // 變調與變速
     pitchShift: 0,      // 半音偏移，-12 ~ +12
     playbackRate: 1.0,   // 播放速率，0.5 ~ 1.5
-    metronomeEnabled: true, // 前奏倒數提示開關
+    metronomeEnabled: false, // 前奏倒數提示開關（2026-12-05 起預設關：原本是開發時對時間用的）
     outroPauseFinishSec: PlaybackSequence.OUTRO_PAUSE_FINISH_SEC_DEFAULT, // 尾奏暫停後幾秒自動收尾（0＝關閉）
     lyricSettings: getDefaultLyricSettings(), // 歌詞外觀/位置設定（由控制面板推送）
     styleOverrides: {},     // 動畫風格微調（速度/放大/光暈等，覆蓋當前 preset）
@@ -632,7 +635,22 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
     };
   }
 
-  function emitSetlist() { io.emit('setlist:update', setlistPayload()); }
+  // 播放模式（server/services/player-mode.js）開著時，唯讀端（OBS 歌詞／歌單、面板預覽）看的是
+  // 播放模式的「投影」；控制端照舊拿直播的資料。沒開時是 null，行為與以前完全一樣。
+  let readOnlyProjection = null;
+  function setReadOnlyProjection(projection) {
+    readOnlyProjection = projection && typeof projection.state === 'function' && typeof projection.setlist === 'function'
+      ? projection : null;
+  }
+  function getReadOnlySetlistPayload(options) {
+    const base = setlistPayload(options);
+    return readOnlyProjection ? readOnlyProjection.setlist(base) : base;
+  }
+
+  function emitSetlist() {
+    if (!readOnlyProjection) { io.emit('setlist:update', setlistPayload()); return; }
+    emitToAccessRooms(io, 'setlist:update', setlistPayload(), getReadOnlySetlistPayload());
+  }
 
   /**
    * 把「目前正在播放的歌」記入已唱歌單——真的開始播放時呼叫（非載入待命）。
@@ -769,6 +787,7 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
       ...(track.url ? { url: track.url } : (audio.audioMissing && libraryStore.recoveryUrlFor ? (() => { const url = libraryStore.recoveryUrlFor(track); return url ? { url } : {}; })() : {})),
       lyricsType: effectiveLyricsType || null,
       hasLyrics,
+      ...(CREDITED_LYRIC_SOURCES.has(track.lyricsSource) ? { lyricsSource: track.lyricsSource } : {}),
       ...(effectiveOffset ? { offset: effectiveOffset } : {}),
       ...(trackSyncConfirmed.has(track.id) ? { syncConfirmed: true } : {}),
       ...(effectivePitch ? { pitchShift: effectivePitch } : {}),
@@ -883,7 +902,10 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
    */
   function getReadOnlyState(exists = libraryStore.getAudioExistsLookup(), sourceState) {
     const state = sourceState || buildStateSnapshot(getReadOnlyPlaylist(), exists);
-    return { ...state, playlist: getReadOnlyPlaylist(), currentTrack: redactTrackForReadOnly(state.currentTrack) };
+    const safe = { ...state, playlist: getReadOnlyPlaylist(), currentTrack: redactTrackForReadOnly(state.currentTrack) };
+    if (!readOnlyProjection) return safe;
+    const projected = readOnlyProjection.state(safe);
+    return { ...projected, playlist: getReadOnlyPlaylist(), currentTrack: redactTrackForReadOnly(projected.currentTrack) };
   }
 
   /** 取得 track 的有效歌詞（考慮手動覆蓋），無手動覆蓋時回 null */
@@ -911,6 +933,9 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
     effSetlistStore,
     persistState,
     setlistPayload,
+    getReadOnlySetlistPayload,
+    setReadOnlyProjection,
+    isReadOnlyProjected: () => !!readOnlyProjection,
     emitSetlist,
     recordSessionSong,
     markTrackPlayed,

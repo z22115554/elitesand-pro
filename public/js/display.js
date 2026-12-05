@@ -157,6 +157,8 @@
   const metronomeCountdown = document.getElementById('metronome-countdown');
   const obsProgressFill = document.getElementById('obs-progress-fill');
   const obsProgressBar = document.getElementById('obs-progress-bar');
+  // 底部進度條預設不顯示；設定送到、而且明確開啟時才顯示（見 applySettings）
+  if (obsProgressBar) obsProgressBar.style.display = 'none';
   // OBS 顯示端是「純視覺」來源：這裡完全沒有音訊元素，時間軸純粹靠面板的
   // lyrics:sync 驅動。音訊一律由控制面板輸出（面板有使用者互動才能啟動 Web Audio
   // 做變調）；顯示端若也出聲會與面板形成雙重聲音，且無法變調 → 一個原調一個變調。
@@ -325,7 +327,7 @@
   // getCurrentTimeMs() 用它把「面板同步過來的時間」外推成歌詞時鐘，變速時歌詞
   // 才會跟著變快/變慢。變調（pitch）在純視覺端沒有任何效果，已於 2026-09 移除。
   let currentPlaybackRate = 1.0; // 播放速率，0.5 ~ 1.5
-  let metronomeEnabled = true;   // 前奏倒數提示開關
+  let metronomeEnabled = false;  // 前奏倒數提示開關（預設關；面板的狀態送到後照它的）
   let audioDuration = 0;         // 當前歌曲總時長（秒），由面板 lyrics:sync 的 duration 驅動
 
   /**
@@ -829,7 +831,7 @@
       }
     }
     // 底部極細進度條開關（預設開；OBS 不想要可在面板「歌詞顯示模式」關掉）
-    if (obsProgressBar) obsProgressBar.style.display = (s.showProgressBar === false) ? 'none' : '';
+    if (obsProgressBar) obsProgressBar.style.display = (s.showProgressBar === true) ? '' : 'none';
     // KTV 伴唱是底部雙行絕對定位，原本 paddingY 的 0..300px 幅度對「上下位置」
     // 太小；把同一個「上下邊距」控制轉成較大的 KTV 專用位移，避免主設定區再多一條 Y 控制。
     if (typeof s.paddingY === 'number') {

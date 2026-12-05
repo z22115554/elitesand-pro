@@ -1,0 +1,11 @@
+{
+  "hits": [
+    { "isrc": "ZZX012600001", "title": "Paper Boats (Live at the Fixture Hall)", "artist": "Fixture Band", "album": "Live at the Fixture Hall", "year": 2024, "duration": 231.5, "cover": "https://example.invalid/c1.jpg", "color": "#334455" },
+    { "isrc": "ZZX012600002", "title": "Paper Boats", "artist": "Fixture Band", "album": "Invented Songs", "year": 2021, "duration": 200.2, "cover": "https://example.invalid/c2.jpg" },
+    { "isrc": "ZZX012600003", "title": "Paper Boats (Fixture Remix)", "artist": "Fixture Band", "album": "Remixes", "year": 2022, "duration": 199.8, "cover": "https://example.invalid/c3.jpg" },
+    { "isrc": "ZZX012600004", "title": "Paper Boats", "artist": "Someone Else Entirely", "album": "Other Songs", "year": 2019, "duration": 140.0, "cover": "https://example.invalid/c4.jpg" },
+    { "isrc": "ZZX012600005", "title": "Paper Boats (Extended)", "artist": "Fixture Band", "album": "Invented Songs Deluxe", "year": 2021, "duration": 330.0, "cover": "https://example.invalid/c5.jpg" },
+    { "isrc": "ZZX012600006", "title": "Paper Boats (Karaoke Version)", "artist": "Fixture Band", "album": "Sing Along", "year": 2021, "duration": 200.0, "cover": "https://example.invalid/c6.jpg" }
+  ],
+  "next": "fixture-next-page"
+}

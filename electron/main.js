@@ -167,6 +167,7 @@ if (updateLock?.active) {
     shellRoot,
     packagedResourceIntegrity,
     probeHealthImpl: recoveringHealthProbe,
+    safeStorage: electron.safeStorage,
   });
 
   desktop.start().then((result) => {

@@ -8,7 +8,8 @@
  *
  * 不可弄丟的東西：
  *  - 只接受「純粹刪掉幾行」：留下的每一行都沿用原本的物件（拼音、諧音、振假名、逐字原封不動）。
- *  - 有手動諧音（xieyinManual）的歌、使用者自己貼上／上傳的歌詞（source 'manual'），整首不碰。
+ *  - 有手動諧音（xieyinManual）的歌、使用者自己貼上／上傳的歌詞（source 'manual'）、
+ *    在時間軸編輯器親手改過字或逐字時間的歌（manual 快取的 edited／歌曲庫的 lyricsEdited），整首不碰。
  *  - 新結果比原本多行、砍掉超過七成、或任何一行對不上，視為異常不套用。
  *
  * 兩份都要洗：歌曲庫的 parsedLyrics，以及 state 裡「歌詞選擇器／換來源」選定的那份（manualLyricsCache）。
@@ -122,7 +123,7 @@ async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile,
     const id = ids[n];
     try {
       const entry = libraryStore.getEntry(id);
-      if (!entry || entry.manualLyrics) continue;
+      if (!entry || entry.manualLyrics || entry.lyricsEdited) continue;
       if (!lockedIds.has(String(id)) && shouldClearPlaceholder(entry, isPlaceholder)
         && !libraryStore.isLyricsLocked?.(entry)) {
         libraryStore.updateMeta(id, { lyrics: '', parsedLyrics: [] });
@@ -147,7 +148,7 @@ async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile,
     if (n % 10 === 9) await yieldToEventLoop();
     const entry = manualEntries[n];
     try {
-      if (!entry || !entry.id || entry.source === 'manual') continue;
+      if (!entry || !entry.id || entry.source === 'manual' || entry.edited) continue;
       const lines = planReclean(entry.parsedLyrics, entry.lyrics, entry.lyricsType, parse);
       if (!lines || !manual.replace(entry.id, lines)) continue;
       if (!changed.includes(entry.id)) changed.push(entry.id);

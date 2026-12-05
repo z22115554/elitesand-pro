@@ -29,6 +29,7 @@
     aiMake: $('live-prep-ai-make'),
     audioNote: $('live-prep-audio-note'),
     lyricsNote: $('live-prep-lyrics-note'),
+    lyricsCredit: $('live-prep-lyrics-credit'),
     syncNote: $('live-prep-sync-note'),
     syncHint: $('live-prep-sync-hint'),
     align: $('offset-align'),
@@ -91,6 +92,7 @@
       if (els.aiMake) els.aiMake.hidden = true;
       if (els.audioNote) els.audioNote.textContent = '';
       if (els.lyricsNote) els.lyricsNote.textContent = '';
+      if (els.lyricsCredit) els.lyricsCredit.hidden = true;
       if (els.syncNote) els.syncNote.textContent = '';
       if (els.syncHint) els.syncHint.hidden = true;
       markRows();
@@ -134,6 +136,8 @@
       els.lyricsNote.textContent = T({ word: 'livePrep.lyricsWord', line: 'livePrep.lyricsLine', plain: 'livePrep.lyricsPlain', none: 'livePrep.lyricsNone' }[level]);
       els.lyricsNote.dataset.tone = level === 'word' || level === 'line' ? 'ok' : 'warn';
     }
+    // 歌詞來自 lrc.red 時註明出處並連回去（它的使用條款要求）；其他來源不顯示這一行。
+    if (els.lyricsCredit) els.lyricsCredit.hidden = !(level !== 'none' && track.lyricsSource === 'lrcred');
 
     // 03 對時：需要實際播放的工具只給目前這首
     [els.align, els.countdown, els.timeline].forEach((el) => { if (el) el.disabled = !isCurrent; });

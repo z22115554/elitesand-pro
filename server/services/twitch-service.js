@@ -85,6 +85,7 @@ class TwitchService {
     this.lastChatReplyAt = 0;
     this.rewardSubscriptionReady = false;
     this.seenRedemptions = new Map();
+    this.requestRouter = null;
     this.requestSession = this.restoreRequestSession();
     this.streamOnline = this.requestSession.online;
     this.requestHistory = this.restoreRequestHistory();
@@ -103,6 +104,24 @@ class TwitchService {
 
   setRedemptionInterceptor(fn) {
     this.redemptionInterceptor = typeof fn === 'function' ? fn : null;
+  }
+
+  // 播放模式的點歌分流（server/services/player-mode-requests.js）：回傳 null＝照直播的流程
+  // （送到直播面板的待確認區）；回傳物件＝這段時間的點歌改進播放模式自己的待確認區（lane='player'），
+  // 直播的待確認區與直播清單完全不碰。規則、上限、回覆、退款都還是這裡同一套。
+  setRequestRouter(fn) {
+    this.requestRouter = typeof fn === 'function' ? fn : null;
+  }
+
+  activeRequestRoute() {
+    if (!this.requestRouter) return null;
+    let route = null;
+    try { route = this.requestRouter(); } catch (err) {
+      // 分不出來時不能退回直播待確認區（播放模式開著時那會碰到直播資料）：當成「播放模式不收點歌」。
+      log.warn(`點歌分流判斷失敗：${err.message}`);
+      return { lane: 'player', mode: 'off' };
+    }
+    return route && typeof route === 'object' && route.lane === 'player' ? route : null;
   }
 
   async runInterceptor(fn, label, ...args) {

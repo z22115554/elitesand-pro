@@ -46,7 +46,8 @@ function fixture(readOnly) {
   });
   runInContext(slice(state, '  function withJapanese(', '  function emitSetlist()'), context);
   const wrapped = (...args) => { calls++; return context.setlistPayload(...args); };
-  context.ctx = { setlistPayload: wrapped };
+  // 唯讀端（OBS、預覽）走 getReadOnlySetlistPayload；播放模式沒開時它就是同一份資料，一樣只組一次。
+  context.ctx = { setlistPayload: wrapped, getReadOnlySetlistPayload: wrapped };
   runInContext(domain, context);
   context.registerSetlistHandlers = context.module.exports;
   runInContext(slice(root, "    socket.on('setlist:get'", '    // ─── OBS 顯示頁面'), context);

@@ -179,4 +179,4 @@ function artistMatches(expectedArtist, candidateArtist) {
   });
 }
 
-module.exports = { lyricTitleVariants, lyricQueryVariants, splitBilingual, titleMatches, artistMatches };
+module.exports = { lyricTitleVariants, lyricQueryVariants, splitBilingual, titleMatches, artistMatches, compareKey };

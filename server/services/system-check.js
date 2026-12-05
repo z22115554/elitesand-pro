@@ -15,7 +15,12 @@ const YTDLP_COMMAND = getYtdlpCommand();
 let cache = null;
 let pendingProbe = null;
 
-const TOOL_TIMEOUT_MS = 2500;
+// 等「<工具> --version」回應的上限。yt-dlp.exe 是打包成單一執行檔的 Python 程式，每次啟動都要先
+// 解壓，再加上防毒掃描，冷啟動常要 3～4 秒；原本三個工具一律 2.5 秒，慢一點的電腦就被當成
+// 「找不到 yt-dlp」（使用者回報的紀錄裡，這支檢查剛好都花 2.5 秒，另一支等比較久的檢查則成功）。
+// 上限仍要低於面板等這支 API 的 10 秒（audio-component-setup.js）。
+const YTDLP_TIMEOUT_MS = 8000;
+const TOOL_TIMEOUT_MS = 5000;
 
 /**
  * 檢查失敗的原因分類，只給匿名統計用（UI 一律只看 available）。只讀 execFile 錯誤的
@@ -34,7 +39,7 @@ async function probeTool(command, args, options = {}) {
   const run = options.execFileImpl || execFileAsync;
   try {
     const { stdout, stderr } = await run(command, args, {
-      timeout: TOOL_TIMEOUT_MS,
+      timeout: options.timeoutMs || TOOL_TIMEOUT_MS,
       windowsHide: true,
       maxBuffer: 256 * 1024,
       env: TOOL_ENV,
@@ -86,7 +91,7 @@ async function getSystemCheck(options = {}) {
 async function probeTools(options, nowMs) {
   const resolvedFfmpeg = ffmpegProvider.resolveFfmpegPaths();
   const [ytdlpProbe, ffmpegProbe, ffprobeProbe] = await Promise.all([
-    probeTool(YTDLP_COMMAND, ['--version'], options),
+    probeTool(YTDLP_COMMAND, ['--version'], { ...options, timeoutMs: YTDLP_TIMEOUT_MS }),
     probeTool(resolvedFfmpeg?.ffmpeg || 'ffmpeg', ['-version'], options),
     probeTool(resolvedFfmpeg?.ffprobe || 'ffprobe', ['-version'], options),
   ]);
@@ -97,7 +102,8 @@ async function probeTools(options, nowMs) {
   const payload = {
     appVersion: APP_VERSION,
     updateRepo: 'z22115554/elitesand-pro',
-    ytdlp,
+    // 沒通過時附上原因（missing／timeout／error），畫面才不會把「啟動太慢」說成「找不到」。
+    ytdlp: ytdlpProbe.state === 'ok' ? ytdlp : { ...ytdlp, failureReason: ytdlpProbe.state },
     ffmpeg: {
       ...ffmpeg, available: audioToolsAvailable, ffprobeAvailable: ffprobe.available,
       downloadable: !audioToolsAvailable, download: ffmpegProvider.getDownloadInfo(),
@@ -131,4 +137,7 @@ function clearCache() {
   pendingProbe = null;
 }
 
-module.exports = { getSystemCheck, toolStatus, probeTool, classifyToolFailure, combinedState, clearCache, _resetForTests: clearCache };
+module.exports = {
+  getSystemCheck, toolStatus, probeTool, classifyToolFailure, combinedState, clearCache, _resetForTests: clearCache,
+  YTDLP_TIMEOUT_MS, TOOL_TIMEOUT_MS,
+};

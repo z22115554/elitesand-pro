@@ -41,7 +41,35 @@ def _disable_mps_for_cpu_run():
 import threading
 import time
 
+# 這個 process 讀到工作內容的時刻，用來算「從開工到結束」各階段花多久（只寫進本機日誌）。
+_T_PROCESS_START = time.perf_counter()
+
 _cancel_requested = threading.Event()
+
+
+def _time_calls(obj, method_name, timings, key):
+    """把 obj.method_name 包一層計時，累加進 timings[key]（秒）。
+
+    audio_separator 沒有分階段的計時，讀音檔／推論／寫出檔案都包在 separate() 裡面；
+    這裡在它的模型物件上各包一層，才分得出時間花在哪。物件沒有這個方法（套件改版）就什麼都不做，
+    計時壞掉絕不能影響分離本身。
+    """
+    original = getattr(obj, method_name, None)
+    if not callable(original):
+        return False
+
+    def timed(*args, **kwargs):
+        started = time.perf_counter()
+        try:
+            return original(*args, **kwargs)
+        finally:
+            timings[key] = round(timings.get(key, 0.0) + (time.perf_counter() - started), 2)
+
+    try:
+        setattr(obj, method_name, timed)
+    except Exception:  # noqa: BLE001
+        return False
+    return True
 
 
 class _CancelledDuringInference(Exception):
@@ -179,12 +207,23 @@ def _run_real_job(job_id, params):
     oom_sniffer = _OomSniffer()
     logging.getLogger().addHandler(oom_sniffer)
 
+    # 各階段花的秒數，跟結果一起回報，Node 只寫進本機日誌（不送匿名統計）。
+    timings = {}
+    mark = time.perf_counter()
+
+    def lap(key):
+        nonlocal mark
+        now = time.perf_counter()
+        timings[key] = round(now - mark, 2)
+        mark = now
+
     try:
         # watcher thread 故意延後到這裡（import + load_model 都跑完）才啟動，
         # 見 main() 裡那段註解——heavy import 當下有背景 thread 在 blocking 讀
         # stdin 會直接卡死。這代表 import/load 這幾秒鐘理論上「取消」還沒有效，
         # 可接受：這段本來就短（正常 3-5 秒），沒有人需要在這裡按取消。
         from audio_separator.separator import Separator
+        lap("importS")
 
         # 2026-08-22：第一次真的分離某首歌時，Separator()/load_model() 會自己下載
         # 模型權重（Kim checkpoint 900MB+），這段下載本來完全沒有進度事件——hook
@@ -211,7 +250,14 @@ def _run_real_job(job_id, params):
             output_format=params.get("outputFormat", "mp3"),
             use_autocast=bool(use_autocast),
         )
+        lap("initS")
         sep.load_model(model_filename=model_filename)
+        lap("loadModelS")
+        model_instance = getattr(sep, "model_instance", None)
+        if model_instance is not None:
+            _time_calls(model_instance, "prepare_mix", timings, "readAudioS")
+            _time_calls(model_instance, "demix", timings, "inferenceS")
+            _time_calls(model_instance, "final_process", timings, "writeS")
 
         # watcher thread 故意延後到這裡（import + load_model 都跑完）才啟動，
         # 見上面／main() 的說明：heavy import 當下有背景 thread 在 blocking 讀
@@ -222,7 +268,10 @@ def _run_real_job(job_id, params):
 
         stage_ref[0] = "inference"
         _emit({"id": job_id, "event": "progress", "stage": "inference", "progress": 0.0})
+        mark = time.perf_counter()
         outputs = sep.separate(input_path)
+        lap("separateS")
+        timings["totalS"] = round(time.perf_counter() - _T_PROCESS_START, 2)
         if not outputs:
             if oom_sniffer.saw_oom:
                 _emit({"id": job_id, "error": {"code": "GPU_OOM", "retryable": True, "message": "CUDA out of memory (caught via audio_separator's own log output, not a raised exception)"}})
@@ -235,7 +284,8 @@ def _run_real_job(job_id, params):
         instrumental = next((p for p in output_paths if "(other)" in p or "(instrumental)" in p), None)
         device = getattr(getattr(sep, "torch_device", None), "type", None)
         _emit({"id": job_id, "result": {"vocal": vocal, "instrumental": instrumental, "files": output_paths,
-                                        "device": device if device in ("cuda", "mps", "cpu") else None}})
+                                        "device": device if device in ("cuda", "mps", "cpu") else None,
+                                        "timing": timings}})
     except _CancelledDuringInference:
         _emit({"id": job_id, "error": {"code": "CANCELLED", "retryable": False}})
     except Exception as exc:  # noqa: BLE001 — 使用者永遠不該看到 PyTorch stack trace，這裡就是那道最後防線

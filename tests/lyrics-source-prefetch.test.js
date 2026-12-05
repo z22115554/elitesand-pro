@@ -16,6 +16,7 @@ function stubSources(t, { better, apple }) {
     searchQQMusic: async () => { calls.push('qqmusic'); return null; },
     searchLrclib: async () => { calls.push('lrclib'); return null; },
     searchNetease: async () => { calls.push('netease'); return null; },
+    lookupLrcRed: async () => { calls.push('lrcred'); return null; },
   };
   for (const [name, fn] of Object.entries(fakes)) t.mock.method(LyricsEngine, name, fn);
   LyricsEngine.resetProviderHealth();

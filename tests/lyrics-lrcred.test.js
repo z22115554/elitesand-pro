@@ -1,0 +1,367 @@
+'use strict';
+// lrc.red 歌詞來源：全部離線、用自己寫的假資料（tests/fixtures/lrcred，歌詞是編的），不連真的服務。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+process.env.ELITESAND_DATA_DIR = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'elitesand-lrcred-'));
+process.on('exit', () => { try { fs.rmSync(process.env.ELITESAND_DATA_DIR, { recursive: true, force: true }); } catch (_) { /* ignore */ } });
+
+const FIXTURES = path.join(__dirname, 'fixtures', 'lrcred');
+const fixture = (name) => fs.readFileSync(path.join(FIXTURES, name), 'utf8');
+
+// ─── 網路與時間都換成假的：所有對外請求經過 route()，等待只推進假時鐘 ───
+const clock = { now: 1_000_000 };
+const slept = [];
+const calls = [];
+let route = () => { throw new Error('unexpected network call'); };
+const helpersPath = require.resolve('../server/utils/helpers');
+require.cache[helpersPath] = {
+  id: helpersPath, filename: helpersPath, loaded: true,
+  exports: {
+    delay: async () => {},
+    fetchWithTimeout: async (url, options = {}, timeout) => {
+      calls.push({ url, headers: { ...(options.headers || {}) }, timeout, at: clock.now });
+      return route(url, options);
+    },
+  },
+};
+const lrcredModule = require('../server/services/lrcred-client');
+const realCreate = lrcredModule.createLrcRedClient;
+lrcredModule.createLrcRedClient = (deps) => realCreate({
+  ...deps,
+  now: () => clock.now,
+  // 假的等待：排在後面的請求各自等到自己的時間點（時鐘只往前走）
+  sleep: async (ms) => { slept.push(ms); const target = clock.now + ms; await Promise.resolve(); clock.now = Math.max(clock.now, target); },
+});
+const { LyricsEngine, lrcredClient, LYRICS_SOURCE_PRIORITY } = require('../server/services/lyrics-engine');
+const { appUserAgent } = require('../server/utils/app-version');
+const { APP_VERSION } = require('../server/utils/app-version');
+
+function response(status, body, headers = {}) {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name) => headers[String(name).toLowerCase()] ?? null },
+    json: async () => JSON.parse(text),
+    text: async () => text,
+  };
+}
+
+/** lrc.red 的假伺服器：搜尋字串 → 搜尋結果檔、ISRC → TTML 檔。 */
+function lrcredServer({ searches = {}, ttml = {}, status = null } = {}) {
+  return (url) => {
+    const u = new URL(url);
+    assert.equal(u.hostname, 'lrc.red', `只應該問 lrc.red：${url}`);
+    if (status) return response(status, status === 429 ? 'slow down' : 'oops', status === 429 ? { 'retry-after': '1800' } : {});
+    if (u.pathname === '/search.json') {
+      const q = u.searchParams.get('q');
+      return response(200, searches[q] ? fixture(searches[q]) : fixture('search-empty.json'));
+    }
+    const m = u.pathname.match(/^\/s\/([A-Z0-9]+)\.ttml$/);
+    if (m && ttml[m[1]]) return response(200, fixture(ttml[m[1]]));
+    return response(404, 'not found');
+  };
+}
+
+function reset() {
+  LyricsEngine.clearCache();
+  LyricsEngine.resetProviderHealth();
+  lrcredClient.reset();
+  calls.length = 0;
+  slept.length = 0;
+  clock.now += 60 * 60 * 1000;
+  route = () => { throw new Error('unexpected network call'); };
+}
+
+const SONG = { artist: 'Fixture Band', title: 'Paper Boats', duration: 201 };
+const variantsOf = (artist, title) => require('../server/services/lyric-query-variants').lyricQueryVariants(artist, title);
+
+test('搜尋第一筆是現場版：剔除別的版本、別的歌手、時長差太多，挑第二筆那首', () => {
+  const hits = JSON.parse(fixture('search-wrong-version-first.json')).hits;
+  const ranked = LyricsEngine.rankLrcRedHits(hits, SONG.artist, SONG.title, SONG.duration);
+  assert.deepEqual(ranked.map((entry) => entry.hit.isrc), ['ZZX012600002']);
+  assert.equal(ranked[0].durationVerified, true);
+});
+
+test('時長：比這首長太多（延長版）不收；短一些（MV 片頭片尾）可以，但時長吻合的排前面', () => {
+  const hit = (isrc, duration, title = 'Paper Boats') => ({ isrc, title, artist: 'Fixture Band', duration });
+  assert.deepEqual(LyricsEngine.rankLrcRedHits([hit('ZZX012600011', 215)], SONG.artist, SONG.title, 200), [], '長 15 秒：別的版本');
+  assert.deepEqual(LyricsEngine.rankLrcRedHits([hit('ZZX012600012', 90)], SONG.artist, SONG.title, 200), [], '短一半以上：別的版本');
+  const ranked = LyricsEngine.rankLrcRedHits([hit('ZZX012600013', 170), hit('ZZX012600014', 199)], SONG.artist, SONG.title, 200);
+  assert.deepEqual(ranked.map((entry) => entry.hit.isrc), ['ZZX012600014', 'ZZX012600013']);
+  assert.equal(ranked[1].durationVerified, false);
+  // 不知道音檔時長時不剔除，歌名完全一樣的排前面
+  const noDuration = LyricsEngine.rankLrcRedHits([hit('ZZX012600015', 230, 'Paper Boats - Acoustic Session'), hit('ZZX012600016', 230)], SONG.artist, SONG.title, 0);
+  assert.deepEqual(noDuration.map((entry) => entry.hit.isrc), ['ZZX012600016', 'ZZX012600015']);
+});
+
+test('要找的就是現場版／翻唱時不剔除', () => {
+  const hits = JSON.parse(fixture('search-wrong-version-first.json')).hits;
+  const ranked = LyricsEngine.rankLrcRedHits(hits, 'Fixture Band', 'Paper Boats (Live at the Fixture Hall)', 231);
+  assert.equal(ranked[0].hit.isrc, 'ZZX012600001');
+});
+
+test('TTML 逐字：演唱者、和聲（不併進主行）、<head> 的翻譯；spatial 音訊的位移不套用', () => {
+  const { lrcredTtmlToLyrics } = lrcredModule;
+  const out = lrcredTtmlToLyrics(fixture('word-duet.ttml'), { parseKrc: (t) => LyricsEngine.parseKrc(t) });
+  assert.equal(out.timing, 'word');
+  assert.equal(out.type, 'krc');
+  const lines = LyricsEngine.parseKrc(out.lyrics);
+  assert.deepEqual(lines.map((l) => l.text), ['Paper boats drift downtown', 'Neon puddles hum', 'Counting tiny lanterns', 'Goodnight']);
+  assert.deepEqual(lines.map((l) => l.singer), ['a', 'b', 'a', 'b'], '兩位演唱者：對唱上色');
+  assert.equal(lines[0].time, 1000, 'lyricOffset 是給空間音訊的，不可加到時間上');
+  assert.deepEqual(lines[0].words.map((w) => [w.text, w.start, w.duration]), [['Paper ', 0, 400], ['boats ', 400, 500], ['drift ', 900, 500], ['downtown', 1400, 600]]);
+  assert.ok(!lines[1].text.includes('echo'), '和聲照另一個 TTML 來源的做法剝掉，不混進主行');
+  assert.equal(lines[0].translation, '紙船漂過小鎮', '翻譯用 lrc:key 對上');
+});
+
+test('TTML 逐句 → 一般 LRC（不假裝成逐字），翻譯收進 translation；沒有時間軸 → 沒有結果', () => {
+  const { lrcredTtmlToLyrics } = lrcredModule;
+  const line = lrcredTtmlToLyrics(fixture('line-only.ttml'), { parseKrc: (t) => LyricsEngine.parseKrc(t) });
+  assert.equal(line.timing, 'line');
+  assert.equal(line.type, 'lrc');
+  const parsed = LyricsEngine.parseLrc(line.lyrics);
+  assert.deepEqual(parsed.map((l) => [l.time, l.text]), [[2000, 'ひだまりの窓辺'], [4500, 'やかんがうたう'], [7000, 'しろいねこがあくび'], [9500, 'あしたもはれ']]);
+  assert.equal(parsed[1].translation, 'The kettle sings');
+  assert.ok(parsed.every((l) => !l.words || l.words.length === 0));
+  const none = lrcredTtmlToLyrics(fixture('untimed.ttml'), { parseKrc: (t) => LyricsEngine.parseKrc(t) });
+  assert.equal(none.lyrics, null);
+  assert.equal(none.timing, 'none');
+});
+
+test('User-Agent：送給 lrc.red 的是條款要求的自我介紹，其他來源的 UA 不變', async () => {
+  reset();
+  const expected = `ElitesandPro/${APP_VERSION} (+https://github.com/z22115554/elitesand-pro; elitesand.pro@gmail.com)`;
+  assert.equal(lrcredModule.lrcredUserAgent(), expected);
+  route = (url) => (url.startsWith('https://lrc.red/')
+    ? lrcredServer({ searches: { 'Fixture Band Paper Boats': 'search-wrong-version-first.json' }, ttml: { ZZX012600002: 'word-duet.ttml' } })(url)
+    : response(404, '[]'));
+  const result = await LyricsEngine.lookupLrcRed(variantsOf(SONG.artist, SONG.title), SONG.duration);
+  assert.equal(result.source, 'lrcred');
+  await LyricsEngine.searchLrclib('Fixture Band', 'Paper Boats', 201);
+  const toLrcRed = calls.filter((c) => new URL(c.url).hostname === 'lrc.red');
+  const others = calls.filter((c) => new URL(c.url).hostname !== 'lrc.red');
+  assert.ok(toLrcRed.length >= 2 && others.length >= 1);
+  assert.ok(toLrcRed.every((c) => c.headers['User-Agent'] === expected));
+  assert.ok(others.every((c) => c.headers['User-Agent'] === appUserAgent('lyrics')), '別的服務照舊用原本的 UA');
+  assert.ok(others.every((c) => !String(c.headers['User-Agent']).includes('elitesand.pro@gmail.com')), '信箱只給 lrc.red');
+  assert.ok(toLrcRed.every((c) => c.timeout >= 8000 && c.timeout <= 10000), '每個請求 8～10 秒逾時');
+});
+
+test('查詢：挑對的版本抓 TTML，結果帶來源、ISRC 與歌曲頁網址；同樣的查詢兩分鐘內不重打', async () => {
+  reset();
+  route = lrcredServer({ searches: { 'Fixture Band Paper Boats': 'search-wrong-version-first.json' }, ttml: { ZZX012600002: 'word-duet.ttml' } });
+  const result = await LyricsEngine.lookupLrcRed(variantsOf(SONG.artist, SONG.title), SONG.duration);
+  assert.equal(result.type, 'krc');
+  assert.equal(result.sourceRef, 'ZZX012600002');
+  assert.equal(result.sourceUrl, 'https://lrc.red/s/ZZX012600002');
+  assert.equal(result.durationVerified, true);
+  assert.deepEqual(calls.map((c) => new URL(c.url).pathname), ['/search.json', '/s/ZZX012600002.ttml']);
+  assert.ok(!calls.some((c) => c.url.includes('ZZX012600001')), '不碰第一筆的現場版');
+  assert.deepEqual(slept, [1000], '兩個請求之間至少間隔 1 秒');
+  await LyricsEngine.lookupLrcRed(variantsOf(SONG.artist, SONG.title), SONG.duration);
+  assert.equal(calls.length, 2, '短期記憶：同樣的查詢不重打');
+});
+
+test('繁體查不到時多試一次簡體寫法；日文假名不轉', async () => {
+  reset();
+  route = lrcredServer({ searches: { '晴空樂團 紙船' : 'search-empty.json', '晴空乐团 纸船': 'search-empty.json' } });
+  await LyricsEngine.lookupLrcRed(variantsOf('晴空樂團', '紙船'), 200);
+  const queries = calls.map((c) => new URL(c.url).searchParams.get('q'));
+  assert.deepEqual(queries.slice(0, 2), ['晴空樂團 紙船', '晴空乐团 纸船']);
+  reset();
+  route = lrcredServer({});
+  await LyricsEngine.lookupLrcRed(variantsOf('フィクスチャ', 'ひだまりの窓辺'), 200);
+  assert.ok(calls.every((c) => !/[乐团]/.test(new URL(c.url).searchParams.get('q') || '')));
+});
+
+test('請求額度：一次查詢最多 3 次搜尋、2 次抓檔，不在迴圈裡重試', async () => {
+  reset();
+  // 每個查詢都有「看起來對」的候選，但 TTML 都沒有時間軸：會一直想換下一首
+  const manyHits = (prefix) => JSON.stringify({ hits: Array.from({ length: 5 }, (_, i) => ({ isrc: `ZZY0126000${prefix}${i}`, title: 'Paper Boats', artist: 'Fixture Band', duration: 200 })), next: null });
+  let searchCount = 0;
+  route = (url) => {
+    const u = new URL(url);
+    if (u.pathname === '/search.json') { searchCount += 1; return response(200, manyHits(searchCount)); }
+    return response(200, fixture('untimed.ttml'));
+  };
+  const variants = [{ artist: 'Fixture Band', title: 'Paper Boats' }, { artist: 'Fixture Band', title: 'Paper Boats 紙船' }, { artist: '晴空樂團', title: '紙船' }];
+  const result = await LyricsEngine.lookupLrcRed(variants, 200);
+  assert.equal(result, null, '沒有時間軸的不算結果');
+  const searches = calls.filter((c) => c.url.includes('/search.json')).length;
+  const files = calls.filter((c) => c.url.endsWith('.ttml')).length;
+  assert.ok(searches <= 3, `搜尋 ${searches} 次`);
+  assert.equal(files, 2, `抓檔 ${files} 次`);
+});
+
+test('回 429／5xx：冷卻好幾分鐘不再問（429 照 Retry-After）；連續逾時也一樣', async () => {
+  for (const status of [429, 503]) {
+    reset();
+    route = lrcredServer({ status });
+    assert.equal(await LyricsEngine.lookupLrcRed(variantsOf(SONG.artist, SONG.title), SONG.duration), null);
+    assert.equal(calls.length, 1, '同一次查詢不再往下問');
+    assert.ok(lrcredClient.coolingDown());
+    clock.now += 9 * 60 * 1000;
+    assert.ok(lrcredClient.coolingDown(), `${status}：9 分鐘後仍在冷卻`);
+    assert.equal(await LyricsEngine.lookupLrcRed(variantsOf('Fixture Band', 'Another Song'), 100), null);
+    assert.equal(calls.length, 1, '冷卻中一個請求都不送');
+    clock.now += 2 * 60 * 1000;
+    assert.equal(lrcredClient.coolingDown(), status === 429, status === 429 ? 'Retry-After 1800 秒比 10 分鐘長' : '10 分鐘後恢復');
+  }
+  reset();
+  route = () => { throw new Error('network timeout at: https://lrc.red/search.json'); };
+  await assert.rejects(LyricsEngine.lookupLrcRed(variantsOf(SONG.artist, SONG.title), SONG.duration));
+  assert.ok(!lrcredClient.coolingDown(), '一次逾時還不冷卻');
+  await assert.rejects(LyricsEngine.lookupLrcRed(variantsOf('Fixture Band', 'Second Song'), 100));
+  assert.ok(lrcredClient.coolingDown(), '連續兩次逾時：冷卻');
+  assert.equal(calls.length, 2);
+});
+
+test('同時好幾首在查（匯入整份清單）：對 lrc.red 的請求一個一個排、間隔 1 秒；排太久就這次先不問', async () => {
+  reset();
+  const budget = () => lrcredClient.createBudget();
+  route = lrcredServer({});
+  const results = await Promise.all(['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((q) => lrcredClient.search(`Fixture ${q}`, budget()).catch((e) => e)));
+  // 第一個馬上送，後面依序排在 1、2、3、4 秒後；要等超過 4 秒的這次先不問（不算失敗、不重試）
+  assert.deepEqual(slept, [1000, 2000, 3000, 4000]);
+  assert.equal(calls.length, 5);
+  assert.deepEqual(results.slice(5).map((r) => r && r.reason), ['busy', 'busy']);
+});
+
+test('選擇器：lrc.red 一個候選，標成 lrc.red、逐字／逐句、時長差，附歌曲頁連結', async () => {
+  reset();
+  for (const name of ['searchBetterLyrics', 'searchPaxsenix', 'searchKugou', 'searchQQMusic', 'searchLrclib', 'searchNetease']) {
+    const original = LyricsEngine[name];
+    LyricsEngine[name] = async () => null;
+    test.after?.(() => { LyricsEngine[name] = original; });
+  }
+  route = lrcredServer({ searches: { 'Fixture Band Paper Boats': 'search-wrong-version-first.json' }, ttml: { ZZX012600002: 'word-duet.ttml' } });
+  const candidates = await LyricsEngine.searchAllSources(SONG.artist, SONG.title, SONG.duration);
+  assert.equal(candidates.length, 1);
+  const [c] = candidates;
+  assert.equal(c.source, 'lrcred');
+  assert.equal(c.sourceLabel, 'lrc.red');
+  assert.equal(c.type, 'krc');
+  assert.equal(c.isWordByWord, true);
+  assert.equal(c.sourceUrl, 'https://lrc.red/s/ZZX012600002');
+  assert.equal(c.lineCount, 4);
+  assert.equal(c.lyricDuration, 8);
+  assert.equal(c.durationDiff, SONG.duration - 8, '時長差跟其他候選同一種算法（末句時間對音檔長度）');
+  assert.equal(c.durationMatch, false);
+  assert.equal(c.sourcePriority, LYRICS_SOURCE_PRIORITY.indexOf('lrcred'));
+  assert.equal(c.preview[0].text, 'Paper boats drift downtown');
+  assert.equal(calls.filter((x) => x.url.includes('/search.json')).length, 1, '不跟著每個查詢組合各問一次');
+});
+
+function stubWaterfall(results) {
+  const order = [];
+  const names = { betterlyrics: 'searchBetterLyrics', paxsenix: 'searchPaxsenix', kugou: 'searchKugou', qqmusic: 'searchQQMusic', lrclib: 'searchLrclib', netease: 'searchNetease' };
+  for (const [source, method] of Object.entries(names)) {
+    LyricsEngine[method] = async (artist, title, duration, options) => {
+      const label = source + (options && options.wordOnly ? ':word' : '');
+      order.push(label);
+      return results[label] || null;
+    };
+  }
+  return order;
+}
+const KRC = (source) => ({ lyrics: '[00:01.00]<900>甲<0,900>\n[00:02.00]<900>乙<0,900>\n[00:03.00]<900>丙<0,900>', type: 'krc', source });
+const LRC = (source) => ({ lyrics: '[00:01.00]甲\n[00:02.00]乙\n[00:03.00]丙', type: 'lrc', source });
+
+test('自動抓取：前面的來源有逐字歌詞時，結果與順序完全不變，也不問 lrc.red', async () => {
+  for (const [label, source] of [['betterlyrics', 'betterlyrics'], ['kugou', 'kugou'], ['netease:word', 'netease']]) {
+    reset();
+    const order = stubWaterfall({ [label]: KRC(source) });
+    const result = await LyricsEngine.search('Fixture Band', `Word Song ${label}`, 200, false);
+    assert.equal(result.source, source);
+    assert.equal(calls.length, 0, '沒有任何 lrc.red 請求');
+    assert.ok(!order.includes('lrcred'));
+  }
+});
+
+test('自動抓取：前面只有逐句時問 lrc.red；它有逐字就取代，沒有或只有逐句就照舊', async () => {
+  reset();
+  stubWaterfall({ lrclib: LRC('lrclib') });
+  route = lrcredServer({ searches: { 'Fixture Band Paper Boats': 'search-wrong-version-first.json' }, ttml: { ZZX012600002: 'word-duet.ttml' } });
+  const upgraded = await LyricsEngine.search(SONG.artist, SONG.title, SONG.duration, false);
+  assert.equal(upgraded.source, 'lrcred');
+  assert.equal(upgraded.type, 'krc');
+  assert.equal(upgraded.parsedLyrics.length, 4);
+
+  reset();
+  stubWaterfall({ kugou: LRC('kugou') });
+  route = lrcredServer({ searches: { 'Fixture Band Paper Boats': 'search-wrong-version-first.json' }, ttml: { ZZX012600002: 'line-only.ttml' } });
+  const kept = await LyricsEngine.search(SONG.artist, SONG.title, SONG.duration, false);
+  assert.equal(kept.source, 'kugou', 'lrc.red 只有逐句時，用前面原本的逐句');
+
+  reset();
+  stubWaterfall({});
+  route = lrcredServer({ searches: { 'Fixture Band Paper Boats': 'search-wrong-version-first.json' }, ttml: { ZZX012600002: 'line-only.ttml' } });
+  const onlyLine = await LyricsEngine.search(SONG.artist, SONG.title, SONG.duration, false);
+  assert.equal(onlyLine.source, 'lrcred', '其他都沒有時，lrc.red 的逐句也比沒有好');
+  assert.equal(onlyLine.type, 'lrc');
+
+  reset();
+  const order = stubWaterfall({ lrclib: LRC('lrclib') });
+  route = lrcredServer({ status: 503 });
+  await LyricsEngine.lookupLrcRed(variantsOf('x', 'y'), 1);
+  calls.length = 0;
+  const cooled = await LyricsEngine.search(SONG.artist, 'Cooling Song', SONG.duration, false);
+  assert.equal(cooled.source, 'lrclib', 'lrc.red 冷卻中：照舊用逐句，不等它');
+  assert.equal(calls.length, 0);
+  assert.ok(order.includes('lrclib'));
+});
+
+test('lrc.red 冷卻時存下的逐句結果，冷卻結束後會重新查一次；問過的就照常快取', async () => {
+  reset();
+  stubWaterfall({ lrclib: LRC('lrclib') });
+  route = lrcredServer({ status: 503 });
+  await LyricsEngine.lookupLrcRed(variantsOf('x', 'y'), 1);
+  await LyricsEngine.search(SONG.artist, SONG.title, SONG.duration, false);
+  clock.now += 11 * 60 * 1000;
+  calls.length = 0;
+  route = lrcredServer({ searches: { 'Fixture Band Paper Boats': 'search-wrong-version-first.json' }, ttml: { ZZX012600002: 'word-duet.ttml' } });
+  const again = await LyricsEngine.search(SONG.artist, SONG.title, SONG.duration, false);
+  assert.equal(again.source, 'lrcred');
+  calls.length = 0;
+  const cached = await LyricsEngine.search(SONG.artist, SONG.title, SONG.duration, false);
+  assert.equal(cached, again);
+  assert.equal(calls.length, 0);
+});
+
+test('Electron 殼只放行 lrc.red 首頁與歌曲頁交給系統瀏覽器', () => {
+  const { isLrcRedCreditUrl } = require('../electron/shell');
+  assert.ok(isLrcRedCreditUrl('https://lrc.red/'));
+  assert.ok(isLrcRedCreditUrl('https://lrc.red'));
+  assert.ok(isLrcRedCreditUrl('https://lrc.red/s/ZZX012600002'));
+  for (const bad of ['http://lrc.red/', 'https://lrc.red.evil.example/', 'https://lrc.red/s/ZZX012600002.ttml', 'https://lrc.red/search.json?q=a', 'https://user@lrc.red/', 'https://lrc.red/s/../x', 'javascript:alert(1)']) {
+    assert.ok(!isLrcRedCreditUrl(bad), bad);
+  }
+});
+
+test('面板：選擇器的來源名稱是連結、準備區有出處那一行、OBS 頁面沒有', () => {
+  const extras = fs.readFileSync(path.join(__dirname, '../public/js/lyric-extras.js'), 'utf8');
+  assert.ok(extras.includes('candidate-source-link') && extras.includes("candidate.source !== 'lrcred'"));
+  assert.ok(extras.includes("event.stopPropagation()"), '點連結不能順便套用歌詞');
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(html, /<p id="live-prep-lyrics-credit"[^>]*hidden><span data-i18n="lyrics.creditLabel">歌詞來源：<\/span><a [^>]*href="https:\/\/lrc\.red"[^>]*target="_blank" rel="noopener noreferrer"/);
+  const prep = fs.readFileSync(path.join(__dirname, '../public/js/live-prep.js'), 'utf8');
+  assert.ok(prep.includes("track.lyricsSource === 'lrcred'"));
+  for (const page of ['display.html', 'setlist.html']) {
+    assert.ok(!fs.readFileSync(path.join(__dirname, '../public', page), 'utf8').includes('lrc.red'), `${page} 不顯示出處（本次不動 OBS 畫面）`);
+  }
+  const i18n = require('../public/js/i18n');
+  for (const locale of i18n.LOCALES) {
+    assert.ok(i18n.catalogs[locale]['lyrics.creditLabel'] && i18n.catalogs[locale]['lyrics.creditOpen'].includes('lrc.red'));
+  }
+});
+
+test('清單摘要只對需要註明出處的來源帶 lyricsSource', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../server/state/app-state.js'), 'utf8');
+  assert.ok(source.includes("const CREDITED_LYRIC_SOURCES = new Set(['lrcred']);"));
+  assert.ok(source.includes('...(CREDITED_LYRIC_SOURCES.has(track.lyricsSource) ? { lyricsSource: track.lyricsSource } : {}),'));
+});

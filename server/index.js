@@ -356,7 +356,7 @@ const practiceGuideService = createPracticeGuideService({ getLyrics: (trackId) =
 app.use('/api/practice', createPracticeRouter({ service: practiceGuideService }));
 
 const apiRoutes = require('./routes/api');
-app.use(['/audio', '/beatmap', '/spectrum', '/background', '/typewriter-sticker', '/alert-show/custom', '/api/cover', '/custom-templates'],
+app.use(['/audio', '/beatmap', '/spectrum', '/api/player/audio', '/api/player/cover', '/background', '/typewriter-sticker', '/alert-show/custom', '/api/cover', '/custom-templates'],
   require('./middleware/require-media-access').requireMediaAccess);
 {
   // 客製歌詞模板（匯入／移除／開發者模式）。socketApi 在下面才建立，回呼只在請求進來時才用到它。

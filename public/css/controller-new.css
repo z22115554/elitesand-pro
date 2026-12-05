@@ -193,3 +193,9 @@ body.controller {
 .ctrl-playlist-toggle { min-height: 44px; }
 /* 頂部「已連線」不要被擠成兩行 */
 .conn { white-space: nowrap; flex-shrink: 0; }
+
+/* 桌面在「播放模式」：直播的區塊淡掉、不能操作（controller.js 加 inert），最上面一張說明卡 */
+.ctrl-player-mode-notice { border-color: var(--accent); }
+.ctrl-player-mode-notice strong { display: block; font-size: 15px; margin-bottom: 4px; }
+.ctrl-player-mode-notice p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-dim); }
+body.is-desktop-player-mode [data-live-only] { opacity: .38; filter: grayscale(.6); }

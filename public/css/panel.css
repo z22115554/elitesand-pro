@@ -93,8 +93,22 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 
 /* 新功能藏在裡面的入口（收合區、⋯ 選單、分頁、設定分類、頁面），new-badges.js 補上的 NEW */
 .new-badge--door { vertical-align: middle; }
-.nav-group--primary { display: flex; align-items: stretch; }
-.nav-spacer { flex: 1; }
+/* 頂欄放不下時：分頁這一段自己橫向捲動，右邊的按鈕（跟唱、語言、主題、說明）永遠留在畫面內 */
+.nav-group--primary { display: flex; align-items: stretch; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.nav-group--primary::-webkit-scrollbar { display: none; }
+.nav-group--primary > .nav-item { flex: none; }
+/* 分頁被捲掉一截時，右緣淡出，看得出來後面還有（沒有可捲的內容時 scroll timeline 不作用，不會淡） */
+@property --nav-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@supports (animation-timeline: scroll()) {
+  .nav-group--primary {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--nav-fade)), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--nav-fade)), transparent);
+    animation: nav-overflow-fade linear both; animation-timeline: scroll(self inline);
+  }
+  @keyframes nav-overflow-fade { from { --nav-fade: 36px; } 90% { --nav-fade: 36px; } to { --nav-fade: 0px; } }
+}
+.topnav-brand, .topnav-actions { flex: none; }
+.nav-spacer { flex: 1 0 0; min-width: 0; }
 .nav-item {
   position: relative; display: inline-flex; align-items: center; gap: 8px;
   padding: 0 18px; border: 0; border-right: 1px solid var(--border);
@@ -127,6 +141,29 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 .topnav-action--static { cursor: default; }
 .topnav-action--static:hover { background: transparent; }
 .topnav-action--icon svg { width: 16px; height: 16px; }
+/* 跟唱視圖：頂欄裡唯一「會開東西」的主要入口，做成看得出來是按鈕的樣子（其餘是狀態與設定） */
+.topnav-action--cta { padding: 0 12px; }
+.topnav-action--cta:hover { background: transparent; }
+.topnav-cta {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px;
+  border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-ink);
+}
+.topnav-cta svg { width: 16px; height: 16px; flex: none; }
+.topnav-action--cta:hover .topnav-cta, .topnav-action--cta:focus-visible .topnav-cta { background: var(--accent); color: var(--accent-text); }
+/* 滑鼠停上去（或鍵盤聚焦）才出現的說明：這個入口是做什麼的 */
+.topnav-action--cta { position: relative; }
+.topnav-tip {
+  position: absolute; top: calc(100% + 6px); right: 8px; z-index: 60; width: max-content; max-width: min(320px, 80vw);
+  padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  background: var(--bg-raised); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  font-size: 12px; font-weight: 400; line-height: 1.6; text-align: left; white-space: normal;
+  opacity: 0; visibility: hidden; transform: translateY(-2px); pointer-events: none;
+  transition: opacity 0.12s, transform 0.12s, visibility 0s linear 0.12s;
+}
+.topnav-action--cta:hover .topnav-tip, .topnav-action--cta:focus-visible .topnav-tip {
+  opacity: 1; visibility: visible; transform: none; transition-delay: 0.25s, 0.25s, 0.25s;
+}
+@media (prefers-reduced-motion: reduce) { .topnav-tip { transition: none; transform: none; } }
 /* theme.css 系的 .theme-toggle 固定 36px 方塊；放進頂欄時改成跟其他頂欄按鈕同高同框線 */
 .topnav-actions .theme-toggle.topnav-action {
   width: auto; height: auto; padding: 0 14px;
@@ -152,9 +189,27 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 .subnav .nav-item.is-in-group[hidden] { display: none; }
 .subnav .nav-item.active { background: transparent; }
 
+/* 視窗不夠寬時（桌面版預設寬度就會遇到），頂欄分頁上的 NEW 縮成小紅點：六個 NEW 字樣會把右邊的按鈕擠出畫面。
+   只縮不藏——new-badges.js 用「看不看得到」判斷入口有沒有標到。 */
+@media (max-width: 1500px) {
+  .nav-group--primary .nav-new-badge, .nav-group--primary .new-badge, .pm-mode-switch + .new-badge {
+    width: 8px; height: 8px; min-width: 8px; padding: 0; margin-left: 0; border-radius: 50%;
+    font-size: 0; letter-spacing: 0; color: transparent; overflow: hidden;
+  }
+}
+@media (max-width: 1366px) {
+  .nav-item { padding: 0 14px; }
+}
 @media (max-width: 1180px) {
   .topnav-name, .topnav-name-sub, .topnav-actions .obs-source-status { display: none; }
   .nav-item { padding: 0 14px; }
+  /* 視窗窄時頂欄本來就擠：跟唱按鈕收掉圖示與多餘留白，寬度跟原本的文字入口差不多 */
+  .topnav-action--cta { padding: 0 6px; }
+  .topnav-cta { padding: 0 8px; }
+  .topnav-cta svg { display: none; }
+}
+@media (max-width: 1100px) {
+  .nav-item { padding: 0 10px; gap: 6px; }
 }
 @media (max-width: 760px) {
   .sidebar.topnav { height: auto; flex-wrap: wrap; }
@@ -374,6 +429,11 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 .live-prep-note { margin-left: auto; font-size: 12px; color: var(--text-dim); text-align: right; }
 .live-prep-note[data-tone="ok"] { color: var(--ok); }
 .live-prep-note[data-tone="warn"] { color: var(--warn); }
+/* 歌詞出處（lrc.red 的條款要求註明並連回）：安靜的一行小字 */
+.live-prep-credit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .3em; margin: -4px 0 0; font-size: 11px; color: var(--text-faint); }
+.live-prep-credit-link, .candidate-source-link { color: var(--text-dim); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
+.live-prep-credit-link:hover, .candidate-source-link:hover { color: var(--accent-ink); }
+.live-prep-credit-link:focus-visible, .candidate-source-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 .live-prep-audio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .live-prep-pill { padding: 4px 9px; border: 1px solid var(--border); border-radius: var(--r-sm); font-size: 12px; font-weight: 600; color: var(--text-dim); }
 .live-prep-pill[data-tone="ok"] { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
@@ -1874,6 +1934,7 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
 .candidate.selected { border-color: var(--accent); background: var(--accent-soft); }
 .candidate-head { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
 .candidate-source { font-size: 13px; font-weight: 700; }
+a.candidate-source { color: var(--text); }
 .candidate-tag { font-size: 11px; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--border-strong); color: var(--text-dim); }
 .candidate-tag.word { border-color: var(--accent); color: var(--accent-ink); }
 .candidate-tag.match { border-color: var(--ok); color: var(--ok); }
@@ -1882,14 +1943,82 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
 .candidate-preview .cp-time { color: var(--text-faint); font-variant-numeric: tabular-nums; flex-shrink: 0; font-family: ui-monospace, monospace; font-size: 11px; }
 .picker-loading, .picker-empty { text-align: center; padding: 36px; color: var(--text-faint); }
 .picker-health-notice { margin: 0 0 10px; padding: 9px 11px; border: 1px solid rgba(245, 158, 11, .4); border-radius: var(--r-sm); background: rgba(245, 158, 11, .08); color: #f59e0b; font-size: 11px; line-height: 1.5; }
+/* 換歌詞：還有來源沒回來時，候選下面那一行（有候選時縮成一行小字，不搶眼） */
+.picker-loading.is-inline { text-align: left; padding: 6px 4px 2px; font-size: 12px; }
+.picker-loading.is-inline .loading-spinner { width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; }
 
 /* 逐行歌詞時間軸編輯器 */
 .lt-rows { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-.lt-row { display: grid; grid-template-columns: 84px auto 1fr; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--border); }
+.lt-row { display: grid; grid-template-columns: 84px auto 1fr auto; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--border); }
 .lt-row .lt-time { font-variant-numeric: tabular-nums; text-align: center; padding: 0 6px; height: 30px; }
 .lt-btns { display: flex; gap: 6px; flex-shrink: 0; }
-.lt-text { font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lt-text { font-size: 12px; color: var(--text-dim); display: flex; align-items: center; min-width: 0; }
 .lt-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+/* 歌詞本身是按鈕：點一下改字 */
+.lt-line-text { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: var(--r-sm); padding: 2px 4px; margin-left: -5px; cursor: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; }
+.lt-line-text:hover { border-color: var(--border); color: var(--text); }
+.lt-line-text:focus-visible { outline: none; border-color: var(--accent); }
+.lt-text-input { height: 28px; font-size: 13px; padding: 0 6px; min-width: 0; flex: 1 1 auto; }
+.lt-kinds { display: inline-flex; gap: 6px; margin-left: 8px; flex-shrink: 0; }
+.lt-kind { font-size: 11px; color: var(--text-faint); border: 1px solid var(--border); border-radius: 2px; padding: 0 5px; line-height: 16px; white-space: nowrap; }
+.lt-kind.has { color: var(--accent-ink); border-color: var(--accent-soft); background: var(--accent-soft); }
+.lt-kind.stale { color: var(--danger); border-color: currentColor; }
+.lt-tail { display: flex; align-items: center; gap: 4px; }
+.lt-wtoggle { display: inline-flex; align-items: center; gap: 6px; }
+.lt-more { width: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.lt-more svg { width: 14px; height: 14px; }
+/* 標成刪除的列：套用前都能復原 */
+.lt-row.is-deleted { border-style: dashed; background: none; }
+.lt-row.is-deleted .lt-time, .lt-row.is-deleted .lt-btns { opacity: .45; }
+.lt-row.is-deleted .lt-line-text { text-decoration: line-through; color: var(--text-faint); cursor: default; }
+/* 每列「更多」選單：fixed 掛在 modal 上，不會被會捲動的列表裁掉 */
+.lt-menu { position: fixed; z-index: 1200; min-width: 168px; padding: 4px; display: flex; flex-direction: column; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }
+.lt-menu[hidden] { display: none; }
+.lt-menu-item { font: inherit; font-size: 13px; text-align: left; color: var(--text); background: none; border: 0; border-radius: var(--r-sm); padding: 7px 10px; cursor: pointer; }
+.lt-menu-item:hover, .lt-menu-item:focus-visible { background: var(--bg-raised); outline: none; }
+.lt-menu-item:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.lt-menu-item.is-danger { color: var(--danger); }
+/* 逐字按鈕只寫「展開／收合」（12/5 擁有者：箭頭改成文字），跟歌詞後面的「逐字」標籤不再重複 */
+.lt-wtoggle[aria-expanded="true"] .lt-wt-open, .lt-wtoggle:not([aria-expanded="true"]) .lt-wt-close { display: none; }
+.lt-row.is-open { border-color: var(--border-strong); border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-color: transparent; background: var(--bg-raised); }
+.lt-row.is-open .lt-text { color: var(--text); }
+/* 展開的逐字區 */
+.lt-words { margin-top: -6px; border: 1px solid var(--border-strong); border-top: 0; border-radius: 0 0 var(--r-sm) var(--r-sm); background: var(--bg-raised); padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.lt-wbar { position: relative; height: 18px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 2px; display: flex; overflow: hidden; }
+.lt-wseg { height: 100%; border-right: 1px solid var(--border-strong); box-sizing: border-box; position: relative; flex: 0 0 auto; }
+.lt-wseg:nth-child(odd) { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.lt-wseg.is-lead { background: none; border-right-style: dashed; }
+.lt-wseg.is-sel { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.lt-wseg.is-done { background: var(--accent-soft); }
+.lt-wseg.is-gap { background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--text) 6%, transparent) 4px 8px); }
+.lt-whead { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--accent); box-shadow: 0 0 6px var(--accent-glow); pointer-events: none; }
+.lt-wscale { display: flex; justify-content: space-between; font: 10.5px var(--font-mono); color: var(--text-faint); margin-top: -6px; }
+.lt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lt-chip { font: inherit; color: var(--text); background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); padding: 5px 10px 4px; min-width: 40px; display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: pointer; position: relative; overflow: hidden; }
+.lt-chip::before { content: ""; position: absolute; inset: 0; width: var(--p, 0%); background: var(--accent-soft); pointer-events: none; }
+.lt-chip-t { font-size: 17px; line-height: 1.25; position: relative; white-space: pre; }
+.lt-chip-s { font: 10.5px var(--font-mono); color: var(--text-faint); position: relative; min-height: 1.2em; }
+.lt-chip.is-done { --p: 100%; }
+.lt-chip.is-sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lt-chip.is-next { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.lt-chip.is-wait { border-style: dashed; color: var(--text-dim); }
+.lt-wtools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lt-wtools .sep { flex: 1 1 auto; }
+.lt-wsel { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); flex-wrap: wrap; }
+.lt-wsel b { color: var(--text); font-weight: 600; font-size: 14px; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-wtools .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.lt-tapbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: var(--r-sm); padding: 8px 12px; font-size: 12.5px; color: var(--text); }
+.lt-tapbar:focus { outline: none; }
+.lt-tapbar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent); flex: none; }
+.lt-tapbar .grow { flex: 1; }
+.lt-tap-btn { min-width: 96px; }
+.lt-tap-key { white-space: nowrap; color: var(--text-dim); }
+.lt-tapbar kbd { font: 11px var(--font-mono); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 3px; padding: 1px 6px; background: var(--bg-surface); color: var(--text); }
+
+@media (max-width: 760px) {
+  .lt-row { grid-template-columns: 84px 1fr auto; }
+  .lt-row .lt-btns { grid-column: 1 / -1; order: 3; }
+}
 
 /* ═══ 忙碌指示（匯入/搜尋等待中，讓使用者知道程式在跑）═══ */
 /* 動態點點：接在文字後，內容 0~3 顆點循環 */

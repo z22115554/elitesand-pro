@@ -149,7 +149,8 @@ test('所有會從 YouTube 取得音檔的面板入口都只走同一個匯入�
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((d) => (d.isDirectory() ? walk(path.join(dir, d.name)) : d.name.endsWith('.js') && serverFiles.push(path.join(dir, d.name))));
   walk(path.join(__dirname, '..', 'server'));
   const writers = serverFiles.filter((file) => /\.rememberImport\(/.test(fs.readFileSync(file, 'utf8'))).map((file) => path.relative(path.join(__dirname, '..'), file).replace(/\\/g, '/')).sort();
-  assert.deepEqual(writers, ['server/routes/api.js', 'server/services/audio-processor.js']);
+  // 播放模式的「加進歌曲庫」（使用者明確按下）把播放暫存裡已下載好的歌複製進歌曲庫，不另外下載。
+  assert.deepEqual(writers, ['server/routes/api.js', 'server/services/audio-processor.js', 'server/services/player-mode.js']);
   // 觀眾點歌頁、手機遙控、收藏歌單只會從媒體庫組 track：網址與影片 id 要跟著走
   const { buildTrackFromEntry } = require('../server/routes/handlers/library');
   const built = buildTrackFromEntry({ id: 'v', title: 't', url: 'https://www.youtube.com/watch?v=abcdefghijk', videoId: 'abcdefghijk', filename: 'v.mp3' });

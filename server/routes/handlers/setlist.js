@@ -50,6 +50,12 @@ function registerSetlistHandlers(io, socket, ctx) {
   socket.on('session:start', ({ source, startedAt } = {}) => {
     const sessionSource = normalizeSessionSource(source);
     ctx.liveSafety?.observeSession({ active: true, source: sessionSource });
+    // 播放模式開著：OBS／Twitch 回報開台（或任何開台要求）都不開直播 Session、不清已唱歌單。
+    // 上面那行照樣讓「直播中不自動更新」知道正在直播；切回直播後由下一次回報照常同步，不補放這一次。
+    if (ctx.playerMode?.isActive?.()) {
+      log.info(`播放模式中，不開直播 Session（${sessionSource}）`);
+      return;
+    }
     const fromObs = sessionSource === 'obs';
     const obsStartedAt = Number(startedAt);
     const validObsTime = Number.isFinite(obsStartedAt)

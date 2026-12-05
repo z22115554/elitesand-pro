@@ -33,13 +33,17 @@ test('a failed yt-dlp startup reaches the waiting import, rather than hiding beh
   const src = fs.readFileSync(path.join(__dirname, '../server/services/audio-processor.js'), 'utf8');
   const section = src.slice(src.indexOf('  static downloadWithMetadata('));
   const meta = section.slice(section.indexOf('    const rejectMetadata ='), section.indexOf('    // 單次 yt-dlp'));
-  const strategy = section.slice(section.indexOf('      const tryStrategy ='), section.indexOf('      if (cookieBrowser) {', section.indexOf('      const tryStrategy =')));
+  // 取 tryStrategy 整個函式（到它自己的結尾為止），不依賴後面第一個分支長什麼樣子。
+  const strategyStart = section.indexOf('      const tryStrategy =');
+  const strategyEnd = section.indexOf('\n      };\n', strategyStart);
+  assert.ok(strategyStart >= 0 && strategyEnd > strategyStart);
+  const strategy = section.slice(strategyStart, strategyEnd + '\n      };\n'.length);
   let metaFailure;
   const ctx = { Error, metaDone: false, rejectMeta: err => { metaFailure = err; }, signal: null, throwIfCancelled() {},
     runAttempt: async () => { throw noExe; }, require: () => diagnostics, cleanupTempImport() {},
     isYouTubeAuthRequiredError: () => false, isYouTubeMusicPremiumError: () => false,
     log: { warn() {} }, cleanupOwnedTemporaryDownload() {}, tempImport: null, outputDir: '/tmp',
-    ImportCancelledError: class extends Error {}, lastError: null };
+    ImportCancelledError: class extends Error {}, lastError: null, attemptErrors: [] };
   vm.runInNewContext(meta + strategy + '\nglobalThis.run = tryStrategy;', ctx);
   await assert.rejects(ctx.run({ id: 'standard' }, 'failed'), err => err === noExe);
   assert.equal(metaFailure, noExe);

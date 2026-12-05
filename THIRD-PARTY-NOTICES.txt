@@ -200,11 +200,17 @@ ai/align_worker.py reproduces the byte-to-character table of fairseq's
 Online lyrics sources
 ---------------------
 Elitesand Pro queries third-party lyrics services at runtime (LRCLIB, the
-BetterLyrics API, Apple Music, QQ Music, KuGou and NetEase Cloud Music). No
-code from those services or their clients is included in this application;
-only their network interfaces are used. Lyrics returned by them remain the
-property of their respective rights holders, and no license granted here
-conveys any right to that content — see the closing paragraph below.
+BetterLyrics API, Apple Music, QQ Music, KuGou, NetEase Cloud Music and
+lrc.red). No code from those services or their clients is included in this
+application; only their network interfaces are used. Lyrics returned by them
+remain the property of their respective rights holders, and no license granted
+here conveys any right to that content — see the closing paragraph below.
+
+lrc.red — https://lrc.red
+  Lyrics and timing data from lrc.red are used under its published terms of
+  use: requests identify this application, and wherever lyrics from lrc.red
+  are shown in the control panel they are credited and linked back to
+  lrc.red.
 
 OpenCC JS / OpenCC data
 -----------------------

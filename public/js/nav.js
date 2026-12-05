@@ -406,7 +406,7 @@
       }).then((res) => res.json()).then((data) => {
         readiness.ytdlp = !!data.ytdlp?.available;
         readiness.ffmpeg = !!data.ffmpeg?.available;
-        setReadiness('guide-check-ytdlp', readiness.ytdlp, readiness.ytdlp ? `yt-dlp ${data.ytdlp.version}` : '找不到 yt-dlp');
+        setReadiness('guide-check-ytdlp', readiness.ytdlp, ytdlpReadinessText(data.ytdlp));
         const ffmpegMessage = ffmpegReadinessText(data.ffmpeg);
         setReadiness('guide-check-ffmpeg', readiness.ffmpeg, ffmpegMessage);
         const downloadBtn = document.getElementById('guide-ffmpeg-download');
@@ -439,6 +439,19 @@
         updateChecklist();
       }).catch(() => { checklist.twitch = false; updateChecklist(); });
       return systemCheckRequest;
+    }
+
+    // yt-dlp 沒通過檢查時分清楚原因：逾時（啟動慢、防毒掃描）和無法執行都不是「找不到」。
+    function ytdlpReadinessText(info) {
+      if (info?.available) return `yt-dlp ${info.version}`;
+      const reasons = {
+        timeout: ['guide.toolProbeTimeout', '{tool} 檢查逾時，請重新檢查。'],
+        error: ['guide.toolProbeError', '{tool} 無法執行，請檢查權限或重新安裝元件。'],
+      };
+      const reason = typeof info?.failureReason === 'string' && Object.hasOwn(reasons, info.failureReason) ? reasons[info.failureReason] : null;
+      if (!reason) return '找不到 yt-dlp';
+      const localized = window.I18n?.t?.(reason[0], { tool: 'yt-dlp' });
+      return localized && localized !== reason[0] ? localized : reason[1].replace('{tool}', 'yt-dlp');
     }
 
     function ffmpegReadinessText(info) {

@@ -232,6 +232,20 @@ function isNekoliveAuthorizeUrl(rawUrl) {
   }
 }
 
+// 歌詞出處連結（lrc.red 的使用條款要求註明並連回）：只放行它的首頁與歌曲頁（/s/ISRC），交給系統瀏覽器開。
+function isLrcRedCreditUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    return url.protocol === 'https:'
+      && url.hostname.toLowerCase() === 'lrc.red'
+      && !url.username && !url.password && !url.port
+      && (url.pathname === '/' || /^\/s\/[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(url.pathname))
+      && !url.search && !url.hash;
+  } catch (_) {
+    return false;
+  }
+}
+
 // 跟唱視圖（面板頂欄「跟唱視圖」按鈕）走 window.open 開新分頁；殼裡預設 deny 一切
 // window.open（見下方 setWindowOpenHandler），不特別放行的話按了會完全沒反應。
 // 只收斂到自己 server 的 /prompter 這條路徑，不是任何同源網址都放行。
@@ -587,6 +601,8 @@ function createElectronShell({
   packagedResourceIntegrity = null,
   spoutDisplayAutostart = processObject.env.ELITESAND_SPOUT_DISPLAY_AUTOSTART === '1',
   spoutAddonLoader = null,
+  // Electron safeStorage（DPAPI／鑰匙圈）：只給殼自己啟動的伺服器用來加密播放模式登入的工作階段。
+  safeStorage = null,
 } = {}) {
   if (!app || !BrowserWindow || !utilityProcess || !dialog || !shell || !Tray || !Menu || !nativeImage || !clipboard || !powerSaveBlocker) {
     throw new TypeError('createElectronShell requires Electron app, BrowserWindow, utilityProcess, dialog, shell, Tray, Menu, nativeImage, clipboard, and powerSaveBlocker');
@@ -1809,7 +1825,7 @@ function createElectronShell({
     window.on('unmaximize', () => window.webContents.send?.('elitesand:window-maximized', false));
     window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
     window.webContents.setWindowOpenHandler(({ url }) => {
-      if (isProjectReleaseUrl(url)) {
+      if (isProjectReleaseUrl(url) || isLrcRedCreditUrl(url)) {
         void liveSafetyControl.confirmOffline().then((status) => {
           if (!status.locked) return shell.openExternal(url);
         }).catch(() => {});
@@ -1976,6 +1992,8 @@ function createElectronShell({
     // ——這裡不用回訊息，只有「這個 server 是我自己啟動、擁有的」才會裝這支監聽器，
     // 換成別的 Electron 視窗重用別人的 server 時完全沒有這條通道，那邊會自然逾時
     // 落回 CPU（跟 update 檢查的 ownsServer 限制是同一個既有取捨）。
+    // 播放模式登入：伺服器請殼用作業系統的加密保存 YouTube 工作階段（electron/secure-storage-bridge.js）。
+    require('./secure-storage-bridge').attachSecureStorageResponder(child, { safeStorage, platform: processObject.platform });
     child.on('message', (message) => {
       if (message?.type !== 'elitesand:webgpu-engine-start-request') return;
       syncWebgpuEngineWindow(true).catch((error) => {
@@ -2331,6 +2349,7 @@ module.exports = {
   isProjectReleaseUrl,
   isRequiredInstallerHandoffPlan,
   isTwitchVerificationUrl,
+  isLrcRedCreditUrl,
   isPrompterUrl,
   readPrompterPin,
   writePrompterPin,

@@ -454,6 +454,18 @@ function wireDependencies({ io, playState, persistState, broadcastState, updateL
       instrumentalFile: result.instrumental ? path.basename(result.instrumental) : null,
       separationStatus: 'done',
     });
+    // 各階段花多久，只寫進本機日誌：分離慢的時候看這一行就知道慢在載入、推論還是寫檔。
+    try {
+      const now = Date.now();
+      // eslint-disable-next-line global-require
+      const { formatSeparationTiming } = require('./separation-timing');
+      const line = formatSeparationTiming({
+        timing: result.timing,
+        queuedMs: attempt.startedAt - activeJob.startedAt,
+        attemptMs: now - attempt.startedAt,
+      });
+      if (line) log.info(`分離耗時 track=${attempt.trackId} mode=${attempt.mode}：${line}`);
+    } catch (_) { /* 計時只是輔助資訊 */ }
     recordJobTelemetry(activeJob, {
       ok: true, code: null,
       finalBackend: attempt.mode === 'cpu' ? 'cpu' : GPU_BACKEND,

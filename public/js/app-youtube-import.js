@@ -1113,6 +1113,9 @@
           && (options.practice !== undefined ? options.practice === true : !!window.ImportPrefs?.get().practice),
         isBatch: options.isBatch === true,
         skipPlaylistInsert: options.skipPlaylistInsert === true,
+        // 播放模式：下載到播放暫存（不進歌曲庫、不進播放清單），一樣排在這條單工佇列裡。
+        target: options.target === 'player' ? 'player' : 'library',
+        playerKey: options.target === 'player' ? String(options.playerKey || '') : '',
         cookieBrowser: '',
         status: 'queued', stage: '等待中', percent: 0, resolve, reject, createdAt: Date.now(),
       };
@@ -1147,6 +1150,13 @@
       updateJob(job, { status: 'active', requestId, stage: '準備匯入', messageKey: 'import.stage.preparing', percent: 0, errorMessage: '', completedPlacement: '' });
       updateYtQueueProgress();
       try {
+        if (job.target === 'player') {
+          await runPlayerCacheJob(job, requestId);
+          ok++;
+          ytImportDoneCount++;
+          renderWorkCenter();
+          continue;
+        }
         const assessment = await inspectWithAuthFallback(job);
         if (job.cancelRequested) { const cancelled = new Error(t('import.stage.cancelled')); cancelled.code = 'IMPORT_CANCELLED'; throw cancelled; }
         if (assessment?.warning && !riskWarningsDisabled()) updateJob(job, { stage: '等待使用者確認', messageKey: 'import.stage.needsAssessment' });
@@ -1375,6 +1385,47 @@
     } else {
       setYtProgress('');
     }
+  }
+
+  // 播放模式的下載：不做匯入前的風險確認視窗（背景預先下載時不能卡住佇列），
+  // 也不問重複歌曲；伺服器端仍走同一條下載＋歌詞管線（/api/player/fetch）。
+  async function runPlayerCacheJob(job, requestId) {
+    if (window.AudioComponentSetup) {
+      updateJob(job, { stage: '準備音訊處理元件', messageKey: 'audioSetup.title' });
+      job.audioSetupController = new AbortController();
+      let audioReady = false;
+      try {
+        audioReady = await window.AudioComponentSetup.ensureReady({ signal: job.audioSetupController.signal });
+      } finally {
+        job.audioSetupController = null;
+      }
+      if (!audioReady || job.cancelRequested) {
+        const skipped = new Error(t('audioSetup.importSkipped'));
+        skipped.code = job.cancelRequested ? 'IMPORT_CANCELLED' : 'IMPORT_SKIPPED';
+        throw skipped;
+      }
+    }
+    updateJob(job, { status: 'active', stage: '準備下載', messageKey: 'import.stage.checkPassed' });
+    activeRequestIds.add(requestId);
+    const res = await PinAuth.fetchWithPin('/api/player/fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: job.playerKey, requestId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      const error = new Error(data.error ? tr(data.error) : t('import.error.unknown'));
+      error.code = data.code || 'IMPORT_FAILED';
+      error.reason = data.reason || '';
+      // 伺服器已經記下這首失敗（或黑名單）並處理換歌，面板不必再回報一次。
+      error.playerServerHandled = true;
+      throw error;
+    }
+    updateJob(job, {
+      status: 'completed', stage: '已完成', completedPlacement: 'playerMode.job.cached',
+      completedTitle: data.item?.title || job.label, percent: 100, messageKey: '', errorMessage: '',
+    });
+    job.resolve(data.item || null);
   }
 
   function fetchYouTube() {

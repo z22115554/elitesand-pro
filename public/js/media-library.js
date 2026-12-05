@@ -1312,12 +1312,14 @@
     }
     const run = practiceBatch = { stop: false };
     clearSelection();
-    let done = 0; let failed = 0;
+    let done = 0; let failed = 0; let handEdited = 0;
     for (let i = 0; i < items.length && !run.stop; i++) {
       label.textContent = tx('library.batch.practiceRunning', { done: i, total: items.length });
       const id = String(items[i].id);
       try {
-        await window.AutoSync.syncTrack(id, { quiet: true, skipConfirmed: true });
+        // 在歌詞時間軸編輯器親手對過時間的歌不自動對時（伺服器回 HAND_EDITED），練唱音高照做
+        const sync = await window.AutoSync.syncTrack(id, { quiet: true, skipConfirmed: true });
+        if (sync && sync.reason === 'HAND_EDITED') handEdited += 1;
         await window.PracticePrep.prepare(id);
         done += 1;
       } catch (_) {
@@ -1328,7 +1330,7 @@
     label.textContent = tx('library.batch.practice');
     renderBatchBar();
     const key = run.stop ? 'library.batch.practiceStopped' : failed ? 'library.batch.practicePartial' : 'library.batch.practiceDone';
-    toast(tx(key, { count: done, failed }), failed ? 'warning' : 'success');
+    toast(tx(key, { count: done, failed }) + (handEdited ? tx('library.batch.practiceHandEdited', { count: handEdited }) : ''), failed ? 'warning' : 'success');
     applyView();
   });
 

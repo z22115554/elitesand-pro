@@ -26,6 +26,10 @@ function createDeckCommands(io, ctx) {
     if (playState.rendererRecoveryPending && ['play-toggle', 'prev', 'next'].includes(action)) {
       return { ok: false, message: '播放已暫停，請在聲嶼主視窗確認後再播放。' };
     }
+    // 播放模式開著時，Stream Deck 的播放／換歌／偏移鍵不能改到直播的目前歌曲（見 handlers/player-mode.js）。
+    if (ctx.playerMode?.isActive?.() && ['play-toggle', 'prev', 'next', 'offset-plus', 'offset-minus', 'offset-reset'].includes(action)) {
+      return { ok: false, message: 'player-mode' };
+    }
     switch (action) {
       case 'play-toggle': {
         playState.isPlaying = !playState.isPlaying;

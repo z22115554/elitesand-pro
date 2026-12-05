@@ -1,0 +1,818 @@
+'use strict';
+
+// 播放模式（Phase 1）的行為測試。不連網：下載、播放清單讀取、歌詞都在模組邊界換成假的。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// 必須在載入任何 server 模組前把資料夾指到測試暫存區（library-store 等模組載入時就會讀檔）。
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-player-mode-'));
+process.env.ELITESAND_DATA_DIR = path.join(ROOT, 'data');
+process.env.ELITESAND_DOWNLOADS_DIR = path.join(ROOT, 'downloads');
+process.env.ELITESAND_LOGS_DIR = path.join(ROOT, 'logs');
+fs.mkdirSync(process.env.ELITESAND_DATA_DIR, { recursive: true });
+fs.mkdirSync(process.env.ELITESAND_DOWNLOADS_DIR, { recursive: true });
+
+const { createPlayerQueue } = require('../server/services/player-mode-queue');
+const { createPlayerCache } = require('../server/services/player-mode-cache');
+const { findNeverPlayMatch, withVideoRule } = require('../server/services/player-mode-blacklist');
+const { createPlayerMode } = require('../server/services/player-mode');
+const registerPlayerModeHandlers = require('../server/routes/handlers/player-mode');
+const TwitchRequestSettings = require('../public/js/twitch-request-settings');
+const { CONTROL_ROOM, READ_ONLY_ROOM } = require('../server/utils/socket-broadcast');
+
+const LRC = '[00:01.00]第一句\n[00:03.00]第二句\n[00:05.00]第三句';
+let dirCounter = 0;
+function freshDir(name) {
+  const dir = path.join(ROOT, `${name}-${++dirCounter}`);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function fakeIo() {
+  const sent = [];
+  const io = {
+    sent,
+    emit(event, payload) { sent.push({ room: '*', event, payload }); },
+    to(room) { return { emit(event, payload) { sent.push({ room, event, payload }); } }; },
+    of: () => io,
+    sockets: { sockets: new Map() },
+  };
+  io.last = (room, event) => [...sent].reverse().find((m) => m.room === room && m.event === event);
+  io.count = (room, event) => sent.filter((m) => m.room === room && m.event === event).length;
+  return io;
+}
+
+const silent = { info() {}, warn() {}, error() {}, debug() {} };
+
+/** 假的下載：把一小段假音檔寫進暫存資料夾，回傳跟 fetchForPlayer 一樣形狀的 track。 */
+function fakeAudioProcessor({ failIds = new Set(), meta = {}, playlists = {} } = {}) {
+  const calls = { fetch: [], playlists: [] };
+  return {
+    calls,
+    async fetchForPlayer(url, { cacheDir }) {
+      const videoId = new URL(url).searchParams.get('v');
+      calls.fetch.push(videoId);
+      if (failIds.has(videoId)) { const error = new Error('影片無法使用'); error.code = 'VIDEO_UNAVAILABLE'; throw error; }
+      fs.mkdirSync(cacheDir, { recursive: true });
+      fs.writeFileSync(path.join(cacheDir, `${videoId}.mp3`), Buffer.alloc(2048, 1));
+      return {
+        id: videoId, filename: `${videoId}.mp3`, title: meta[videoId]?.title || `歌 ${videoId}`, artist: meta[videoId]?.artist || '虛構歌手',
+        originalName: meta[videoId]?.originalName || `虛構歌手 - 歌 ${videoId}`, uploader: meta[videoId]?.uploader || '虛構頻道',
+        channelId: meta[videoId]?.channelId || '', duration: 200, lyrics: LRC, lyricsType: 'lrc',
+        parsedLyrics: [{ time: 1000, text: '第一句' }, { time: 3000, text: '第二句' }, { time: 5000, text: '第三句' }],
+        lyricsSource: 'lrclib', loudnessLufs: -14, url, source: 'youtube', videoId,
+      };
+    },
+    async getPlaylistDetails(url) {
+      calls.playlists.push(url);
+      const id = new URL(url).searchParams.get('list');
+      const pl = playlists[id];
+      if (!pl) throw new Error('讀不到');
+      return pl;
+    },
+    renameToReadableFilename(filePath, outputDir, artist, title) {
+      const name = `${artist} - ${title}.mp3`;
+      fs.renameSync(filePath, path.join(outputDir, name));
+      return name;
+    },
+  };
+}
+
+const fakeLyricsEngine = {
+  parseByType(text) {
+    return String(text).split('\n').map((line) => {
+      const m = line.match(/^\[(\d+):(\d+)\.(\d+)\](.*)$/);
+      return m ? { time: (Number(m[1]) * 60 + Number(m[2])) * 1000 + Number(m[3]) * 10, text: m[4] } : null;
+    }).filter(Boolean);
+  },
+};
+
+function fakeLibraryStore(initial = []) {
+  const library = new Map(initial.map((entry) => [entry.id, { ...entry }]));
+  return {
+    library,
+    getEntry: (id) => (library.has(String(id)) ? { ...library.get(String(id)) } : null),
+    getLibrary: () => [...library.values()].map((e) => ({ ...e })),
+    getLibrarySummary: () => [...library.values()].map((e) => ({ id: e.id, title: e.title })),
+    audioExists: (filename) => !!filename && fs.existsSync(path.join(process.env.ELITESAND_DOWNLOADS_DIR, filename)),
+    findByIdentity: (artist, title, excludeId) => [...library.values()].find((e) => e.id !== excludeId && e.artist === artist && e.title === title) || null,
+    rememberImport: (track) => library.set(String(track.id), { ...track }),
+    deriveYouTubeVideoId: (entry) => entry.videoId || '',
+  };
+}
+
+function fakeCtx(overrides = {}) {
+  return {
+    playState: { isPlaying: false, playlist: [], playbackRate: 1, twitchRequestSettings: TwitchRequestSettings.getDefaults(), ...overrides.playState },
+    trackOffsets: new Map(),
+    manualLyricsCache: new Map(),
+    persistState() {},
+    broadcastState() {},
+    emitSetlist() {},
+    ...overrides,
+  };
+}
+
+function makePlayer({ ctx = fakeCtx(), io = fakeIo(), dataDir = freshDir('data'), audio = fakeAudioProcessor(), library = fakeLibraryStore(), saveRequestSettings, downloadsDir = process.env.ELITESAND_DOWNLOADS_DIR } = {}) {
+  const player = createPlayerMode({
+    io, ctx, dataDir, downloadsDir,
+    libraryStore: library,
+    getAudioProcessor: () => audio,
+    getLyricsEngine: () => fakeLyricsEngine,
+    getRomanizer: () => ({ needsRomanization: () => false, addRomanization: async (pl) => pl }),
+    saveRequestSettings: saveRequestSettings || (async (settings) => { ctx.playState.twitchRequestSettings = settings; }),
+    saveDebounceMs: 1,
+  });
+  return { player, io, ctx, dataDir, audio, library };
+}
+
+const yt = (id, extra = {}) => ({ key: `yt:${id}`, title: `歌 ${id}`, channel: '虛構頻道', duration: 200, ...extra });
+
+// ════════════════════════ 佇列 ════════════════════════
+
+test('佇列：下一首／上一首照順序走，不循環時走到底停下', () => {
+  const q = createPlayerQueue();
+  q.setItems([{ key: 'a' }, { key: 'b' }, { key: 'c' }], 'a');
+  assert.equal(q.next().key, 'b');
+  assert.equal(q.next().key, 'c');
+  assert.equal(q.next(), null, '最後一首之後沒有下一首');
+  assert.equal(q.current().key, 'c', '走不下去時目前歌曲不變');
+  assert.equal(q.prev().key, 'b');
+  assert.equal(q.prev().key, 'a');
+  assert.equal(q.prev(), null);
+});
+
+test('佇列：循環全部頭尾相接；單曲循環只影響自動接歌', () => {
+  const q = createPlayerQueue();
+  q.setItems([{ key: 'a' }, { key: 'b' }], 'b');
+  q.setRepeat('all');
+  assert.equal(q.next({ auto: true }).key, 'a');
+  assert.equal(q.prev().key, 'b');
+  q.setRepeat('one');
+  assert.equal(q.next({ auto: true }).key, 'b', '單曲循環：播完重播同一首');
+  assert.equal(q.upNext().key, 'b');
+  assert.equal(q.next().key, 'a', '手動下一首照樣換歌');
+  assert.equal(q.next({ auto: true, afterFailure: true }).key, 'b', '失敗時單曲循環也要跳走');
+});
+
+test('佇列：隨機播放每首都輪到一次，目前這首排第一', () => {
+  let seed = 7;
+  const random = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+  const q = createPlayerQueue({ random });
+  const keys = ['a', 'b', 'c', 'd', 'e', 'f'];
+  q.setItems(keys.map((key) => ({ key })), 'c');
+  q.setShuffle(true);
+  const seen = [q.current().key];
+  let item;
+  while ((item = q.next())) seen.push(item.key);
+  assert.equal(seen[0], 'c');
+  assert.deepEqual([...seen].sort(), keys);
+  assert.notDeepEqual(seen, ['c', 'd', 'e', 'f'], '順序有打亂');
+});
+
+test('佇列：黑名單跳過不算失敗；連續三次失敗就停', () => {
+  const q = createPlayerQueue();
+  q.setItems(['a', 'b', 'c', 'd', 'e'].map((key) => ({ key })), 'a');
+  q.markBlocked('b', '規則');
+  assert.equal(q.next({ auto: true }).key, 'c', '黑名單的 b 直接跳過');
+  assert.equal(q.failures(), 0);
+  assert.equal(q.markFailed('c', 'x').stop, false);
+  assert.equal(q.markFailed('d', 'x').stop, false);
+  assert.equal(q.markFailed('e', 'x').stop, true, '第三次連續失敗要停');
+  q.markStarted('a');
+  assert.equal(q.failures(), 0, '成功播出一首就歸零');
+  q.markFailed('c', 'x', { count: false });
+  assert.equal(q.failures(), 0, '預先下載失敗只做記號，不算進連續失敗');
+});
+
+test('播放服務：自動接歌碰到失敗的歌會跳過並計次，第三次停下，不會一路試到底', async () => {
+  const audio = fakeAudioProcessor({ failIds: new Set(['bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee']) });
+  const { player, io } = makePlayer({ audio });
+  player.setMode('player');
+  player.playItems(['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee', 'ffffffff'].map((id) => yt(id)), 'yt:aaaaaaaa');
+  await player.fetchToCache('yt:aaaaaaaa');
+  assert.equal(player.start('yt:aaaaaaaa').ok, true);
+  player.ended('yt:aaaaaaaa');
+  assert.equal(player._queue.current().key, 'yt:bbbbbbbb');
+  for (const id of ['bbbbbbbb', 'cccccccc', 'dddddddd']) {
+    await assert.rejects(player.fetchToCache(`yt:${id}`));
+    player.failed(`yt:${id}`, '影片無法使用');
+  }
+  assert.equal(player._queue.current(), null, '連續三首失敗後停止播放');
+  assert.ok(io.sent.some((m) => m.event === 'player:notice' && m.payload.kind === 'stopped'));
+  assert.equal(audio.calls.fetch.includes('eeeeeeee'), false, '不會繼續往下試');
+});
+
+// ════════════════════════ 絕對不播（黑名單） ════════════════════════
+
+function settingsWithRules(rules) {
+  const settings = TwitchRequestSettings.getDefaults();
+  settings.blacklist = rules.map((rule, i) => ({ id: `r${i}`, enabled: true, reason: '', expiresAt: null, moderatorExempt: true, ...rule }));
+  return TwitchRequestSettings.validateSettings(settings).settings;
+}
+
+test('絕對不播：影片、頻道、標題關鍵字都會命中；點歌人規則不適用', () => {
+  const settings = settingsWithRules([
+    { type: 'video', value: 'https://youtu.be/AAAAAAAAAAA', reason: '版權' },
+    { type: 'channel', value: '壞頻道' },
+    { type: 'title', value: '禁歌' },
+    { type: 'user', value: 'someone' },
+  ]);
+  assert.equal(findNeverPlayMatch(settings, { videoId: 'AAAAAAAAAAA', title: '普通' }).reason, '版權');
+  assert.equal(findNeverPlayMatch(settings, { videoId: 'BBBBBBBBBBB', title: '普通', channel: '壞頻道' }).type, 'channel');
+  assert.equal(findNeverPlayMatch(settings, { videoId: 'BBBBBBBBBBB', title: '一首禁歌 MV' }).type, 'title');
+  assert.equal(findNeverPlayMatch(settings, { videoId: 'BBBBBBBBBBB', title: '普通', channel: 'someone' }), null);
+  assert.equal(findNeverPlayMatch(settings, { videoId: 'BBBBBBBBBBB', title: '普通' }), null);
+});
+
+test('絕對不播：黑名單的歌不會被下載、不會開始播，清單標「黑名單」並通知原因（沒連 Twitch 也一樣）', async () => {
+  const ctx = fakeCtx({ playState: { twitchRequestSettings: settingsWithRules([{ type: 'video', value: 'bbbbbbbbbbb', reason: '會被警告' }]) } });
+  const audio = fakeAudioProcessor();
+  const { player, io } = makePlayer({ ctx, audio });
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaaaaa'), yt('bbbbbbbbbbb'), yt('ccccccccccc')], 'yt:bbbbbbbbbbb');
+  assert.equal(player._queue.current().key, 'yt:ccccccccccc', '點了黑名單的歌直接跳到下一首');
+  const notice = io.sent.find((m) => m.event === 'player:notice' && m.payload.kind === 'blocked');
+  assert.equal(notice.payload.reason, '會被警告');
+  const row = player.panelState().queue.items.find((it) => it.key === 'yt:bbbbbbbbbbb');
+  assert.equal(row.status, 'blocked');
+  const fetched = await player.fetchToCache('yt:bbbbbbbbbbb');
+  assert.equal(fetched.code, 'PLAYER_BLOCKED');
+  assert.equal(audio.calls.fetch.includes('bbbbbbbbbbb'), false, '黑名單的歌不下載');
+  assert.equal(io.sent.some((m) => m.room === READ_ONLY_ROOM && m.event === 'play:track' && m.payload.id === 'bbbbbbbbbbb'), false);
+});
+
+test('絕對不播：下載後才知道的頻道命中也擋；播放中被加進黑名單會立刻停並換下一首', async () => {
+  const ctx = fakeCtx();
+  const audio = fakeAudioProcessor({ meta: { aaaaaaaaaaa: { uploader: '後來才知道的頻道' } } });
+  const { player, io } = makePlayer({ ctx, audio });
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaaaaa', { channel: '' }), yt('ccccccccccc')], 'yt:aaaaaaaaaaa');
+  await player.fetchToCache('yt:aaaaaaaaaaa');
+  assert.equal(player.start('yt:aaaaaaaaaaa').ok, true);
+  // 使用者在播放中按「加入黑名單」：走點歌設定同一條存檔路徑。
+  const result = await player.addToBlacklist('yt:aaaaaaaaaaa');
+  assert.equal(result.ok, true);
+  assert.ok(ctx.playState.twitchRequestSettings.blacklist.some((rule) => rule.type === 'video' && rule.value === 'aaaaaaaaaaa'));
+  assert.ok(io.sent.some((m) => m.event === 'player:halt' && m.payload.key === 'yt:aaaaaaaaaaa'), '面板收到立即停止');
+  assert.equal(player._queue.current().key, 'yt:ccccccccccc');
+  assert.ok(io.sent.some((m) => m.room === READ_ONLY_ROOM && m.event === 'play:stop'), 'OBS 歌詞同時清掉');
+  // 頻道規則：只有下載後才知道頻道。
+  ctx.playState.twitchRequestSettings = settingsWithRules([{ type: 'channel', value: '後來才知道的頻道' }]);
+  player.playItems([yt('aaaaaaaaaaa', { channel: '' })], 'yt:aaaaaaaaaaa');
+  assert.equal(player.start('yt:aaaaaaaaaaa').ok, false, '開始前最後檢查擋下');
+});
+
+test('加入黑名單：只新增一條影片規則，用既有設定格式驗證，重複加不會重複', () => {
+  const settings = TwitchRequestSettings.getDefaults();
+  const first = withVideoRule(settings, { videoId: 'ddddddddddd', title: '虛構的歌' });
+  assert.equal(first.ok, true);
+  assert.equal(first.settings.blacklist.length, 1);
+  assert.equal(first.settings.blacklist[0].moderatorExempt, false);
+  assert.equal(TwitchRequestSettings.validateSettings(first.settings).ok, true);
+  const again = withVideoRule(first.settings, { videoId: 'ddddddddddd' });
+  assert.equal(again.exists, true);
+});
+
+// ════════════════════════ 暫存 ════════════════════════
+
+function addFake(cache, dir, id, bytes) {
+  fs.writeFileSync(path.join(dir, `${id}.mp3`), Buffer.alloc(bytes));
+  return cache.add(id, { filename: `${id}.mp3`, title: id, lyrics: LRC, lyricsType: 'lrc' });
+}
+
+test('暫存：超過上限時從最久沒播的開始刪，正在播／下一首不刪', () => {
+  const dir = freshDir('cache');
+  let clock = 1000;
+  const cache = createPlayerCache({ dir, capBytes: 3000, now: () => clock });
+  cache.load();
+  addFake(cache, dir, 'aaaaaaaa', 1000); clock += 10;
+  addFake(cache, dir, 'bbbbbbbb', 1000); clock += 10;
+  addFake(cache, dir, 'cccccccc', 1000); clock += 10;
+  cache.touch('aaaaaaaa'); clock += 10; // a 最近播過
+  addFake(cache, dir, 'dddddddd', 1000);
+  const evicted = cache.evict({ protect: new Set(['bbbbbbbb']) });
+  assert.deepEqual(evicted, ['cccccccc'], 'b 受保護、a 剛播過：刪 c');
+  assert.equal(fs.existsSync(path.join(dir, 'cccccccc.mp3')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'cccccccc.lyrics.json')), false);
+  assert.equal(cache.usage().bytes, 3000);
+});
+
+test('暫存：重開程式後還在；檔案不見的項目與半成品會清掉', () => {
+  const dir = freshDir('cache');
+  const cache = createPlayerCache({ dir });
+  cache.load();
+  addFake(cache, dir, 'aaaaaaaa', 10);
+  addFake(cache, dir, 'bbbbbbbb', 10);
+  fs.unlinkSync(path.join(dir, 'bbbbbbbb.mp3'));
+  fs.writeFileSync(path.join(dir, 'zzzzzzzz.webm.part'), 'x');
+  fs.writeFileSync(path.join(dir, 'zzzzzzzz.part'), 'x');
+  fs.writeFileSync(path.join(dir, 'notes.txt'), '不是我們的檔案');
+  const reloaded = createPlayerCache({ dir });
+  reloaded.load();
+  assert.deepEqual(reloaded.ids(), ['aaaaaaaa']);
+  assert.equal(reloaded.readLyrics('aaaaaaaa').lyrics, LRC);
+  assert.equal(fs.existsSync(path.join(dir, 'zzzzzzzz.part')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'notes.txt')), true, '不是暫存產生的檔案不碰');
+});
+
+test('清除暫存：正在播的那首保留，其他刪掉', async () => {
+  const { player } = makePlayer();
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaa'), yt('bbbbbbbb'), yt('cccccccc')], 'yt:aaaaaaaa');
+  for (const id of ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']) await player.fetchToCache(`yt:${id}`);
+  player.start('yt:aaaaaaaa');
+  const result = player.clearCache();
+  assert.equal(player._cache.has('aaaaaaaa'), true);
+  assert.equal(player._cache.has('cccccccc'), false);
+  assert.ok(result.removed >= 1);
+});
+
+// ════════════════════════ 我的歌單、記憶 ════════════════════════
+
+test('我的歌單：貼上清單連結會存標題與首數，重開後還在；重新讀取、移除（只忘記連結）', async () => {
+  const audio = fakeAudioProcessor({ playlists: {
+    PLfake1: { title: '深夜虛構歌單', entries: [{ id: 'aaaaaaaa', title: '一', channel: '甲' }, { id: 'bbbbbbbb', title: '二' }] },
+  } });
+  const dataDir = freshDir('data');
+  const { player } = makePlayer({ audio, dataDir });
+  const added = await player.addPlaylist('https://music.youtube.com/playlist?list=PLfake1');
+  assert.equal(added.ok, true);
+  assert.equal(added.playlist.title, '深夜虛構歌單');
+  assert.equal(added.playlist.count, 2);
+  player.saveNow();
+  const { player: reopened } = makePlayer({ audio, dataDir });
+  const list = reopened.panelState().playlists;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].title, '深夜虛構歌單');
+  assert.deepEqual(reopened.getPlaylist(list[0].id).items.map((it) => it.key), ['yt:aaaaaaaa', 'yt:bbbbbbbb']);
+  audio.calls.playlists.length = 0;
+  (await reopened.refreshPlaylist(list[0].id));
+  assert.equal(audio.calls.playlists.length, 1);
+  assert.equal(reopened.removePlaylist(list[0].id).ok, true);
+  assert.equal(reopened.panelState().playlists.length, 0);
+});
+
+test('網址判斷：單曲（含清單裡的一首、自動合輯）＝播放；只有 list= 才是歌單', () => {
+  const { player } = makePlayer();
+  assert.equal(player.classifyUrl('https://www.youtube.com/watch?v=abcdefghijk').kind, 'video');
+  assert.equal(player.classifyUrl('https://music.youtube.com/watch?v=abcdefghijk&list=PLx').kind, 'video');
+  assert.equal(player.classifyUrl('https://www.youtube.com/playlist?list=PLabc').kind, 'playlist');
+  assert.equal(player.classifyUrl('https://music.youtube.com/playlist?list=OLAK5uy_x').kind, 'playlist');
+  assert.equal(player.classifyUrl('隨便打的字').kind, 'none');
+});
+
+test('每首記憶：偏移與手動選的歌詞依影片 id 記住，重開後還在', async () => {
+  const dataDir = freshDir('data');
+  const { player } = makePlayer({ dataDir });
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaa')], 'yt:aaaaaaaa');
+  await player.fetchToCache('yt:aaaaaaaa');
+  player.start('yt:aaaaaaaa');
+  assert.equal(player.setOffset('yt:aaaaaaaa', 'adjust', 500).offsetMs, 500);
+  assert.equal(player.setOffset('yt:aaaaaaaa', 'adjust', -100).offsetMs, 400);
+  player.setLyrics('yt:aaaaaaaa', { lyrics: '[00:02.00]手動一\n[00:04.00]手動二', lyricsType: 'lrc', source: 'kugou' });
+  player.setOffset('yt:aaaaaaaa', 'set', 300);
+  player.saveNow();
+  const { player: reopened } = makePlayer({ dataDir });
+  reopened.playItems([yt('aaaaaaaa')], 'yt:aaaaaaaa');
+  // 暫存在另一個資料夾：模擬下載好了
+  await reopened.fetchToCache('yt:aaaaaaaa');
+  const now = reopened.nowPayload();
+  assert.equal(now.offsetMs, 300);
+  assert.equal(now.manualLyrics, true);
+  assert.equal(now.lyricsSource, 'kugou');
+  assert.equal(now.parsedLyrics[0].text, '手動一');
+  assert.equal(reopened.setOffset('yt:aaaaaaaa', 'reset').offsetMs, 0, '歸零');
+});
+
+// ════════════════════════ 加進歌曲庫 ════════════════════════
+
+test('加進歌曲庫：音檔、歌詞、偏移、選的歌詞來源都照直播那邊的格式寫進去；已經在庫裡就說一聲、不重複', async () => {
+  const downloadsDir = freshDir('downloads');
+  const library = fakeLibraryStore();
+  library.audioExists = (filename) => fs.existsSync(path.join(downloadsDir, filename));
+  const { player, ctx } = makePlayer({ library, downloadsDir });
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaa')], 'yt:aaaaaaaa');
+  await player.fetchToCache('yt:aaaaaaaa');
+  player.start('yt:aaaaaaaa');
+  player.setLyrics('yt:aaaaaaaa', { lyrics: '[00:02.00]選的', lyricsType: 'lrc', source: 'qq' });
+  player.setOffset('yt:aaaaaaaa', 'set', 700);
+  const result = player.addToLibrary('yt:aaaaaaaa');
+  assert.equal(result.ok, true);
+  const entry = library.getEntry('aaaaaaaa');
+  assert.equal(entry.title, '歌 aaaaaaaa');
+  assert.equal(entry.lyrics, '[00:02.00]選的');
+  assert.equal(entry.lyricsSource, 'qq');
+  assert.equal(entry.videoId, 'aaaaaaaa');
+  assert.ok(fs.existsSync(path.join(downloadsDir, entry.filename)), '音檔複製到歌曲庫資料夾');
+  assert.ok(player._cache.has('aaaaaaaa'), '暫存那份還在（複製，不是搬走）');
+  assert.equal(ctx.trackOffsets.get('aaaaaaaa'), 700);
+  assert.equal(ctx.manualLyricsCache.get('aaaaaaaa').source, 'qq');
+  const again = player.addToLibrary('yt:aaaaaaaa');
+  assert.equal(again.code, 'ALREADY_IN_LIBRARY');
+  assert.equal(library.library.size, 1);
+});
+
+// ════════════════════════ 不變量（真的 app-state） ════════════════════════
+
+function liveFixture() {
+  const { createAppState } = require('../server/state/app-state');
+  const libraryStore = require('../server/services/library-store');
+  const io = fakeIo();
+  const ctx = createAppState(io);
+  fs.writeFileSync(path.join(process.env.ELITESAND_DOWNLOADS_DIR, 'live-a.mp3'), Buffer.alloc(16));
+  fs.writeFileSync(path.join(process.env.ELITESAND_DOWNLOADS_DIR, 'live-b.mp3'), Buffer.alloc(16));
+  libraryStore.rememberImport({ id: 'live-a', title: '直播歌甲', artist: '虛構', filename: 'live-a.mp3', lyrics: LRC, lyricsType: 'lrc', source: 'local' });
+  libraryStore.rememberImport({ id: 'live-b', title: '直播歌乙', artist: '虛構', filename: 'live-b.mp3', lyrics: LRC, lyricsType: 'lrc', source: 'local' });
+  const a = { id: 'live-a', entryId: 'row-a', title: '直播歌甲', artist: '虛構', filename: 'live-a.mp3', lyrics: LRC, lyricsType: 'lrc' };
+  const b = { id: 'live-b', entryId: 'row-b', title: '直播歌乙', artist: '虛構', filename: 'live-b.mp3', lyrics: LRC, lyricsType: 'lrc' };
+  ctx.playState.playlist = [a, b];
+  ctx.playState.currentTrack = { ...b, autoplay: false };
+  ctx.playState.currentTrackStarted = true;
+  ctx.playState.isPlaying = true;
+  ctx.playState.playedEntryIds.add('row-a');
+  ctx.playState.lastPlayedEntryId = 'row-a';
+  ctx.session.active = true;
+  ctx.session.startedAt = Date.now() - 60000;
+  ctx.session.source = 'manual';
+  ctx.session.songs.push({ id: 'live-a', entryId: 's1', playlistEntryId: 'row-a', title: '直播歌甲', artist: '虛構', startedAt: 1, offset: 0 });
+  ctx.trackOffsets.set('live-b', 250);
+  return { ctx, io, libraryStore };
+}
+
+function liveSnapshot(ctx, libraryStore) {
+  return JSON.stringify({
+    playlist: ctx.playState.playlist,
+    currentTrack: ctx.playState.currentTrack,
+    currentTrackStarted: ctx.playState.currentTrackStarted,
+    playedEntryIds: [...ctx.playState.playedEntryIds],
+    lastPlayedEntryId: ctx.playState.lastPlayedEntryId,
+    session: ctx.session,
+    trackOffsets: [...ctx.trackOffsets],
+    manualLyrics: [...ctx.manualLyricsCache],
+    trackTemplate: [...ctx.trackTemplate],
+    library: libraryStore.getLibrary().map((entry) => ({ ...entry })).sort((x, y) => x.id.localeCompare(y.id)),
+    publicPlaylist: ctx.getPublicPlaylist(),
+  });
+}
+
+test('不變量 a＋b：進播放模式、播一輪、調偏移、換歌詞、黑名單、清暫存、播歌曲庫的歌，再切回直播 → 直播清單／已唱／session／目前歌曲／歌曲庫逐位元組相同', async () => {
+  const { ctx, io, libraryStore } = liveFixture();
+  const before = liveSnapshot(ctx, libraryStore);
+  const { player } = makePlayer({ ctx, io, library: libraryStore, saveRequestSettings: async (settings) => { ctx.playState.twitchRequestSettings = settings; } });
+  ctx.setReadOnlyProjection && assert.equal(ctx.isReadOnlyProjected(), false);
+
+  assert.equal(player.setMode('player').ok, true);
+  assert.equal(ctx.playState.isPlaying, false, '切換模式會停掉直播的聲音');
+  player.playItems([yt('aaaaaaaaaaa'), yt('bbbbbbbbbbb'), { key: 'lib:live-a', title: '直播歌甲' }], 'yt:aaaaaaaaaaa');
+  await player.fetchToCache('yt:aaaaaaaaaaa');
+  await player.fetchToCache('yt:bbbbbbbbbbb');
+  player.start('yt:aaaaaaaaaaa');
+  player.sync('yt:aaaaaaaaaaa', { currentTime: 12, duration: 200 });
+  player.setOffset('yt:aaaaaaaaaaa', 'adjust', 500);
+  player.setLyrics('yt:aaaaaaaaaaa', { lyrics: '[00:02.00]換一份', lyricsType: 'lrc', source: 'qq' });
+  player.toggle(false); player.toggle(true);
+  player.ended('yt:aaaaaaaaaaa');
+  player.start('yt:bbbbbbbbbbb');
+  assert.equal((await player.addToBlacklist('yt:bbbbbbbbbbb')).ok, true);
+  // 歌曲庫的歌在播放模式播：偏移調了只記在播放模式，不改直播／歌曲庫那份。
+  assert.equal(player._queue.current().key, 'lib:live-a');
+  assert.equal(player.nowPayload().offsetMs, 0, '直播沒調過偏移的歌從 0 開始');
+  player.start('lib:live-a');
+  player.setOffset('lib:live-a', 'adjust', 900);
+  player.setLyrics('lib:live-a', { lyrics: '[00:01.00]只在播放模式', lyricsType: 'lrc', source: 'manual' });
+  player.failed('lib:live-a', '模擬播放失敗');
+  player.clearCache();
+  player.setShuffle(true); player.setRepeat('all');
+  assert.equal(liveSnapshot(ctx, libraryStore), before, '播放模式期間直播資料完全沒變');
+
+  assert.equal(player.setMode('live').ok, true);
+  const after = JSON.parse(liveSnapshot(ctx, libraryStore));
+  const expected = JSON.parse(before);
+  assert.deepEqual(after, expected);
+  assert.equal(liveSnapshot(ctx, libraryStore), before, '逐位元組相同');
+  assert.equal(ctx.isReadOnlyProjected(), false);
+});
+
+test('不變量 c：播放模式中 OBS 歌詞頁拿到播放模式的歌與歌詞；歌單頁只剩「正在播放」；面板拿到的直播狀態不變', async () => {
+  const { ctx, io, libraryStore } = liveFixture();
+  const { player } = makePlayer({ ctx, io, library: libraryStore });
+  player.setMode('player');
+  const liveControlState = JSON.stringify({ ...ctx.getPublicState(), serverTimestamp: 0, playbackAgeMs: 0 });
+  assert.equal(io.last(READ_ONLY_ROOM, 'play:stop') !== undefined, true, 'OBS 先清掉直播那首');
+  player.playItems([yt('aaaaaaaa')], 'yt:aaaaaaaa');
+  await player.fetchToCache('yt:aaaaaaaa');
+  player.start('yt:aaaaaaaa');
+  const playTrack = io.last(READ_ONLY_ROOM, 'play:track').payload;
+  assert.equal(playTrack.id, 'aaaaaaaa');
+  assert.equal(playTrack.lyrics, LRC);
+  assert.equal(playTrack.url, undefined, 'OBS 拿不到來源網址');
+  assert.equal(io.sent.some((m) => m.room === CONTROL_ROOM && m.event === 'play:track'), false, '面板不會以為直播在換歌');
+
+  const roState = ctx.getReadOnlyState();
+  assert.equal(roState.currentTrack.id, 'aaaaaaaa');
+  assert.equal(roState.currentTrack.title, '歌 aaaaaaaa');
+  assert.equal(roState.isPlaying, true);
+  assert.equal(roState.playbackRate, 1);
+  assert.deepEqual(roState.session.songs, [], '歌單頁不顯示直播的已唱');
+  assert.deepEqual(roState.session.upcoming, []);
+  assert.equal(roState.session.current.title, '歌 aaaaaaaa');
+  const roSetlist = ctx.getReadOnlySetlistPayload();
+  assert.deepEqual(roSetlist.songs, []);
+  assert.equal(roSetlist.current.title, '歌 aaaaaaaa');
+  assert.ok(roSetlist.styles, '歌單外觀照舊');
+
+  player.sync('yt:aaaaaaaa', { currentTime: 3.5, duration: 200 });
+  assert.equal(io.last(READ_ONLY_ROOM, 'lyrics:sync').payload.currentTime, 3.5);
+  player.setOffset('yt:aaaaaaaa', 'adjust', -500);
+  assert.deepEqual(io.last(READ_ONLY_ROOM, 'offset:update').payload, { trackId: 'aaaaaaaa', offset: -500 });
+
+  ctx.broadcastState();
+  assert.equal(io.last(READ_ONLY_ROOM, 'state:sync').payload.currentTrack.id, 'aaaaaaaa', '任何直播廣播也只給 OBS 看播放模式');
+  assert.equal(io.last(CONTROL_ROOM, 'state:sync').payload.currentTrack.id, 'live-b', '面板拿到的還是直播');
+  assert.equal(JSON.stringify({ ...ctx.getPublicState(), serverTimestamp: 0, playbackAgeMs: 0 }), liveControlState, '面板的直播狀態一個位元組都沒變');
+
+  player.setMode('live');
+  assert.equal(ctx.getReadOnlyState().currentTrack.id, 'live-b', '切回直播：OBS 回到直播那首');
+  assert.equal(ctx.getReadOnlyState().isPlaying, false);
+  assert.equal(io.last(READ_ONLY_ROOM, 'state:sync').payload.currentTrack.id, 'live-b');
+  assert.equal(ctx.getReadOnlySetlistPayload().songs.length, 1, '歌單頁回到直播的已唱');
+});
+
+test('不變量 d：歌詞輸出操作不呼叫 broadcastState；播放模式中直播播放事件被擋（暫停除外）', async () => {
+  const { ctx, io, libraryStore } = liveFixture();
+  let broadcasts = 0;
+  const original = ctx.broadcastState;
+  ctx.broadcastState = (...args) => { broadcasts += 1; return original(...args); };
+  const { player } = makePlayer({ ctx, io, library: libraryStore });
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaa')], 'yt:aaaaaaaa');
+  await player.fetchToCache('yt:aaaaaaaa');
+  player.start('yt:aaaaaaaa');
+  broadcasts = 0;
+  player.setOffset('yt:aaaaaaaa', 'adjust', 100);
+  player.setOffset('yt:aaaaaaaa', 'reset');
+  player.setLyrics('yt:aaaaaaaa', { lyrics: '[00:02.00]換', lyricsType: 'lrc' });
+  player.sync('yt:aaaaaaaa', { currentTime: 1, duration: 200 });
+  assert.equal(broadcasts, 0);
+
+  const handlers = new Map();
+  const middlewares = [];
+  const socket = { clientType: 'controller', use: (fn) => middlewares.push(fn), on: (event, fn) => handlers.set(event, fn) };
+  registerPlayerModeHandlers(io, socket, { getPlayerMode: () => player });
+  const passes = (packet) => { let passed = false; middlewares.forEach((mw) => mw(packet, () => { passed = true; })); return passed; };
+  assert.equal(passes(['play:track', { id: 'live-a', title: 'x' }]), false);
+  assert.equal(passes(['play:toggle', true]), false);
+  assert.equal(passes(['play:toggle', false]), true, '暫停永遠可以');
+  assert.equal(passes(['lyrics:sync', { currentTime: 1 }]), false);
+  assert.equal(passes(['playlist:add', []]), true, '桌面面板自己的清單編輯不在這裡擋（手機遙控另見 C.1b 測試）');
+  let acked = null;
+  middlewares[0](['play:next', (value) => { acked = value; }], () => {});
+  assert.equal(acked.code, 'PLAYER_MODE_ACTIVE');
+  player.setMode('live');
+  assert.equal(passes(['play:track', { id: 'live-a', title: 'x' }]), true, '回到直播就不擋');
+});
+
+test('模式會記住：重開後還是播放模式，OBS 一連上就看播放模式的投影', () => {
+  const dataDir = freshDir('data');
+  const { ctx, io, libraryStore } = liveFixture();
+  const { player } = makePlayer({ ctx, io, library: libraryStore, dataDir });
+  player.setMode('player');
+  const { ctx: ctx2, io: io2, libraryStore: lib2 } = liveFixture();
+  const { player: reopened } = makePlayer({ ctx: ctx2, io: io2, library: lib2, dataDir });
+  assert.equal(reopened.mode(), 'player');
+  assert.equal(ctx2.isReadOnlyProjected(), true);
+  assert.equal(ctx2.getReadOnlyState().currentTrack, null, '重開後不會自己出聲、OBS 不顯示直播那首');
+  reopened.setMode('live');
+});
+
+// ════════════════════════ Phase 1b：擁有者的決定 ════════════════════════
+
+function setlistFixture(overrides = {}) {
+  const registerSetlistHandlers = require('../server/routes/handlers/setlist');
+  const events = new Map();
+  const observed = [];
+  const session = { active: false, startedAt: null, source: null, songs: [{ id: 'old', entryId: 's0', title: '上一場的歌', offset: 0 }] };
+  const playState = { isPlaying: false, currentTrack: null, playedEntryIds: new Set(['row-old']), playlist: [] };
+  const ctx = {
+    playState, session, effSetlistStore: () => ({}), persistState() {}, setlistPayload: () => ({}),
+    emitSetlist() {}, recordSessionSong() {}, markTrackPlayed() {}, broadcastState() {},
+    liveSafety: { observeSession: (value) => observed.push(value), reportOffline() {}, reportUnknown() {} },
+    ...overrides,
+  };
+  registerSetlistHandlers({ emit() {} }, { on: (event, handler) => events.set(event, handler), clientType: 'controller' }, ctx);
+  return { events, session, playState, observed, ctx };
+}
+
+test('C.1a：播放模式中 OBS 回報開台不開直播 Session、不清已唱；「直播中」照樣被知道；切回直播不補放，下一次回報才照常', () => {
+  let active = true;
+  const { events, session, playState, observed } = setlistFixture({ playerMode: { isActive: () => active } });
+  const before = JSON.stringify({ session, played: [...playState.playedEntryIds] });
+  events.get('session:start')({ source: 'obs', startedAt: Date.now() - 5000 });
+  events.get('session:start')({ source: 'twitch', startedAt: Date.now() - 5000 });
+  assert.equal(JSON.stringify({ session, played: [...playState.playedEntryIds] }), before, 'Session 與已唱紀錄一個位元組都沒變');
+  assert.deepEqual(observed.map((o) => o.active), [true, true], '直播中不自動更新的保護照樣知道在直播');
+  active = false;
+  assert.equal(session.active, false, '切回直播的那一刻不會補開剛剛被擋的那一次');
+  events.get('session:start')({ source: 'obs', startedAt: Date.now() - 4000 });
+  assert.equal(session.active, true, '切回直播後的下一次回報照常開台');
+  assert.equal(session.source, 'obs');
+});
+
+test('C.1a：播放模式中 Twitch 開台事件不開直播 Session；同一則通知切回直播後重送也不補開；之後的回報照常', () => {
+  const { spawnSync } = require('child_process');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-pm-twitch-'));
+  try {
+    const script = `
+      const socketHandler = require(${JSON.stringify(path.join(__dirname, '../server/routes/socket-handler'))});
+      const io = { on() {}, use() {}, emit() {}, to() { return { emit() {} }; } };
+      const api = socketHandler(io);
+      const startedAt = Date.now() - 10 * 60 * 1000;
+      api.playerMode.setMode('player');
+      api.startTwitchSession({ startedAt, eventId: 'online-1' });
+      const during = api.getState().session;
+      api.playerMode.setMode('live');
+      api.startTwitchSession({ startedAt, eventId: 'online-1' });
+      const replayed = api.getState().session;
+      api.startTwitchSession({ startedAt, eventId: null });
+      const after = api.getState().session;
+      process.stdout.write(JSON.stringify({ during: during.active, replayed: replayed.active, after: after.active, source: after.source }));
+    `;
+    const env = { ...process.env, ELITESAND_DATA_DIR: path.join(root, 'data'), ELITESAND_DOWNLOADS_DIR: path.join(root, 'dl'), ELITESAND_LOGS_DIR: path.join(root, 'logs') };
+    const run = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8', timeout: 30000, windowsHide: true });
+    const result = JSON.parse(run.stdout.trim().split('\n').pop());
+    assert.equal(result.during, false, '播放模式中不開 Session');
+    assert.equal(result.replayed, false, '同一則通知重送不會在切回直播後補開');
+    assert.equal(result.after, true, 'Twitch 之後的權威對帳照常開台');
+    assert.equal(result.source, 'twitch');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('C.1b：播放模式中手機遙控不能改直播清單、不能操作直播播放；被擋時收到 player:mode 好顯示提示；切回直播就恢復', () => {
+  const { player, io } = makePlayer();
+  const middlewares = [];
+  const emitted = [];
+  const remote = { clientType: 'remote', use: (fn) => middlewares.push(fn), on() {}, emit: (event, payload) => emitted.push({ event, payload }) };
+  registerPlayerModeHandlers(io, remote, { getPlayerMode: () => player });
+  const passes = (packet) => { let passed = false; middlewares.forEach((mw) => mw(packet, () => { passed = true; })); return passed; };
+  const liveEdits = [
+    ['playlist:update', []], ['playlist:add', [{ id: 'x' }]], ['playlist:insert-next', { id: 'x' }], ['playlist:remove', 'row-a'],
+    ['playlist:import', []], ['playlist:import-saved', 'id'], ['playlist:export-load', 'name'], ['savedPlaylists:load', { id: 'pl1' }],
+    ['play:track', { id: 'live-a' }], ['play:toggle'], ['play:next'], ['play:prev'], ['play:seek', 10], ['play:stop'],
+    ['offset:adjust', { trackId: 'live-a', delta: 100 }], ['offset:reset', 'live-a'], ['offset:set', { trackId: 'live-a', offset: 1 }],
+    ['lyrics:manual', { trackId: 'live-a', lyrics: 'x' }], ['pitch:change', { value: 1 }], ['speed:change', { value: 1.1 }],
+    ['track-volume:set', { trackId: 'live-a' }], ['session:start', { source: 'manual' }],
+  ];
+  for (const packet of liveEdits) assert.equal(passes(packet), true, `直播模式時 ${packet[0]} 照常`);
+  player.setMode('player');
+  for (const packet of liveEdits) assert.equal(passes(packet), false, `播放模式時手機遙控的 ${packet[0]} 被擋`);
+  assert.equal(passes(['play:toggle', false]), true, '暫停永遠可以');
+  assert.equal(passes(['emergency:hide']), true, '緊急隱藏照常可以按');
+  assert.equal(passes(['lyric-settings:update', {}]), true, '兩個模式共用的歌詞外觀照常');
+  let acked = null;
+  middlewares[0](['savedPlaylists:load', { id: 'pl1' }, (value) => { acked = value; }], () => {});
+  assert.equal(acked.code, 'PLAYER_MODE_ACTIVE');
+  assert.ok(emitted.some((m) => m.event === 'player:mode' && m.payload.mode === 'player'), '被擋時提醒遙控頁桌面在播放模式');
+  player.setMode('live');
+  for (const packet of liveEdits) assert.equal(passes(packet), true, `切回直播後 ${packet[0]} 恢復`);
+
+  // 遙控頁：一連上就知道模式；被擋的區塊不能按，最上面有五語提示
+  const handler = fs.readFileSync(path.join(__dirname, '../server/routes/socket-handler.js'), 'utf8');
+  assert.match(handler, /if \(type === 'remote'\) socket\.emit\('player:mode', \{ mode: playerMode\.mode\(\) \}\)/);
+  const controllerJs = fs.readFileSync(path.join(__dirname, '../public/js/controller.js'), 'utf8');
+  assert.match(controllerJs, /SocketClient\.on\('player:mode'/);
+  assert.match(controllerJs, /setAttribute\('inert', ''\)/);
+  const html = fs.readFileSync(path.join(__dirname, '../public/controller.html'), 'utf8');
+  assert.ok(html.includes('id="controller-player-mode-notice"'));
+  for (const section of ['ctrl-transport', 'ctrl-playlist-toggle']) assert.ok(new RegExp(`data-live-only[\\s\\S]{0,120}${section}|${section}[^>]*data-live-only`).test(html), `${section} 在播放模式時停用`);
+  const i18n = require('../public/js/i18n.js');
+  for (const locale of i18n.LOCALES) {
+    assert.ok(i18n.catalogs[locale]['controller.playerModeTitle'] && i18n.catalogs[locale]['controller.playerModeBody'], `${locale} 有提示文字`);
+  }
+});
+
+test('C.1c：播放模式中 Stream Deck 的播放／換歌／偏移鍵不改直播；切回直播恢復', () => {
+  const { createDeckCommands } = require('../server/routes/deck-commands');
+  const { ctx, io } = liveFixture();
+  let active = true;
+  ctx.playerMode = { isActive: () => active };
+  const before = JSON.stringify({ current: ctx.playState.currentTrack, playing: ctx.playState.isPlaying, offsets: [...ctx.trackOffsets] });
+  const run = createDeckCommands(io, ctx);
+  for (const action of ['play-toggle', 'prev', 'next', 'offset-plus', 'offset-minus', 'offset-reset']) {
+    assert.equal(run(action).ok, false, `${action} 被擋`);
+  }
+  assert.equal(JSON.stringify({ current: ctx.playState.currentTrack, playing: ctx.playState.isPlaying, offsets: [...ctx.trackOffsets] }), before);
+  active = false;
+  assert.equal(run('offset-plus').ok, true, '切回直播恢復');
+});
+
+test('C.2：切回直播時待機 BGM 照直播「暫停後」的規則恢復；進播放模式時讓路', () => {
+  const { modeEffects } = require('../public/js/player-mode-switch.js');
+  const calls = [];
+  const env = {
+    isLivePlaying: () => true,
+    pauseLive: () => calls.push('pauseLive'),
+    stopPlayerAudio: () => calls.push('stopPlayerAudio'),
+    cancelPlayerJobs: () => calls.push('cancelPlayerJobs'),
+    bgm: { syncWithPlayback: (...args) => calls.push(`bgm:${args.join(',')}`) },
+  };
+  modeEffects('live', 'player', env);
+  assert.deepEqual(calls, ['pauseLive', 'bgm:true'], '進播放模式：直播停、BGM 讓路');
+  calls.length = 0;
+  modeEffects('player', 'live', env);
+  assert.deepEqual(calls, ['stopPlayerAudio', 'cancelPlayerJobs', 'bgm:false,pause'], '回直播：播放模式的聲音停掉，BGM 照「暫停後」恢復');
+  calls.length = 0;
+  modeEffects('live', 'live', env);
+  assert.deepEqual(calls, [], '沒換模式什麼都不做');
+  const panel = fs.readFileSync(path.join(__dirname, '../public/js/player-mode.js'), 'utf8');
+  assert.match(panel, /modeEffects\(/, '面板換模式走這一份副作用');
+  assert.match(panel, /bgm: window\.AppBgm/, '接的是真的待機 BGM');
+});
+
+test('C.3：從播放模式加入黑名單的歌，管理員點歌也擋（不能被繞過），存檔讀回後一樣', async () => {
+  const { player, ctx } = makePlayer();
+  player.playItems([yt('mmmmmmmmmmm')], 'yt:mmmmmmmmmmm');
+  const result = await player.addToBlacklist('yt:mmmmmmmmmmm');
+  assert.equal(result.ok, true);
+  const rule = ctx.playState.twitchRequestSettings.blacklist.find((r) => r.value === 'mmmmmmmmmmm');
+  assert.equal(rule.moderatorExempt, false);
+  const reloaded = TwitchRequestSettings.validateSettings(JSON.parse(JSON.stringify(ctx.playState.twitchRequestSettings)));
+  assert.equal(reloaded.ok, true);
+  for (const badges of [[{ set_id: 'moderator' }], [{ set_id: 'broadcaster' }], [{ set_id: 'vip' }], []]) {
+    const event = { chatter_user_id: 'u1', broadcaster_user_id: 'b1', badges };
+    for (const phase of ['pre', 'all']) {
+      const hit = TwitchRequestSettings.findBlacklistMatch(reloaded.settings, { event, videoId: 'mmmmmmmmmmm', metadata: { title: '歌 mmmmmmmmmmm' }, phase });
+      assert.equal(hit?.id, rule.id, `${badges.map((b) => b.set_id).join('') || '一般觀眾'}（${phase}）也被擋`);
+    }
+  }
+});
+
+test('D.1：歌單一到，還沒下載的歌就用匯入同一套規則顯示「歌名／歌手」；身分還是影片 id，黑名單照原始標題比', async () => {
+  const AudioProcessor = require('../server/services/audio-processor');
+  const audio = fakeAudioProcessor({
+    playlists: {
+      PLdisplay01: {
+        title: '虛構歌單',
+        entries: [
+          { id: 'dddddd01', title: 'Mira Vale - Paper Lantern', channel: 'Mira Vale Official', duration: 198 },
+          { id: 'dddddd02', title: '柊 ゆら - 夜行列車 2:47 (Official Music Video)', channel: '柊 ゆら Official', duration: 271 },
+          { id: 'dddddd03', title: 'Low Tide', channel: 'Harbor Lights Trio - Topic', duration: 176 },
+        ],
+      },
+    },
+  });
+  audio.resolveTrackIdentity = (info) => AudioProcessor.resolveTrackIdentity(info);
+  const dataDir = freshDir('data');
+  const { player, ctx } = makePlayer({ audio, dataDir });
+  const added = await player.addPlaylist('https://www.youtube.com/playlist?list=PLdisplay01');
+  const items = player.getPlaylist(added.playlist.id).items;
+  assert.deepEqual(items.map((it) => [it.key, it.title, it.artist]), [
+    ['yt:dddddd01', 'Paper Lantern', 'Mira Vale'],
+    ['yt:dddddd02', '夜行列車 2:47', '柊 ゆら'],
+    ['yt:dddddd03', 'Low Tide', 'Harbor Lights Trio'],
+  ]);
+  // 黑名單用原始影片標題的關鍵字也命中（播放清單送回來的只有顯示欄位）
+  ctx.playState.twitchRequestSettings = { ...TwitchRequestSettings.getDefaults(), blacklist: [{ id: 'kw', enabled: true, type: 'title', value: 'official music video', reason: '', expiresAt: null, moderatorExempt: false }] };
+  player.playItems(items, 'yt:dddddd01');
+  const state = player.panelState();
+  assert.equal(state.queue.items.find((it) => it.key === 'yt:dddddd02').status, 'blocked');
+  // 重開後還是整理過的樣子，不會整理兩次
+  const { player: reopened } = makePlayer({ audio, dataDir });
+  assert.equal(reopened.getPlaylist(added.playlist.id).items[1].title, '夜行列車 2:47');
+});
+
+test('Phase 2 D.1：搜尋結果也跟歌單一樣先顯示整理過的「歌名／歌手」；原始標題帶著走，黑名單照原始標題比', () => {
+  const AudioProcessor = require('../server/services/audio-processor');
+  const audio = fakeAudioProcessor();
+  audio.resolveTrackIdentity = (info) => AudioProcessor.resolveTrackIdentity(info);
+  const { player, ctx } = makePlayer({ audio });
+  const annotated = player.annotate([
+    { key: 'yt:sssssss01', title: 'Mira Vale - Paper Lantern (Official Music Video)', channel: 'Mira Vale Official', artist: 'Mira Vale Official', duration: 198 },
+    { key: 'yt:sssssss02', title: 'Slow Orbit', channel: 'Kite & Anchor - Topic', artist: 'Kite & Anchor - Topic', duration: 207 },
+  ]);
+  assert.deepEqual(annotated.map((it) => [it.title, it.artist]), [['Paper Lantern', 'Mira Vale'], ['Slow Orbit', 'Kite & Anchor']]);
+  assert.equal(annotated[0].originalTitle, 'Mira Vale - Paper Lantern (Official Music Video)');
+  // 從搜尋結果按播放：原始標題跟著進佇列，標題關鍵字黑名單照樣命中
+  ctx.playState.twitchRequestSettings = { ...TwitchRequestSettings.getDefaults(), blacklist: [{ id: 'kw', enabled: true, type: 'title', value: 'official music video', reason: '', expiresAt: null, moderatorExempt: false }] };
+  player.playNow(annotated[0]);
+  assert.equal(player.panelState().queue.items.find((it) => it.key === 'yt:sssssss01').status, 'blocked');
+  // 再標一次（例如加黑名單後重新整理）不會整理兩次
+  assert.equal(player.annotate(annotated)[1].title, 'Slow Orbit');
+});
+
+test('快速連點：伺服器依序處理，最後一下為準', () => {
+  const { player } = makePlayer();
+  for (const mode of ['player', 'live', 'player', 'live', 'player']) player.setMode(mode);
+  assert.equal(player.mode(), 'player');
+  for (const mode of ['live', 'player', 'live']) player.setMode(mode);
+  assert.equal(player.mode(), 'live');
+});
+
+test.after(() => { try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch (_) { /* ignore */ } });

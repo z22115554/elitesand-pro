@@ -77,15 +77,15 @@ test('打字機模板：registry 時間驅動、完整接入設定／伺服器�
   ok(lyricExtras.includes('input.min = String(-MAX_OFFSET)') && lyricExtras.includes('input.max = String(MAX_OFFSET)'),
     '各模板採用同一組雙向輸入範圍: ');
   // 底部進度條開關（放在「歌詞顯示模式」）
-  ok(lyricExtras.includes('showProgressBar: true') && lyricExtras.includes("bindGlobalToggle('ls-progress-bar', 'showProgressBar')"), '底部進度條必須有設定鍵與控制項: ');
+  ok(lyricExtras.includes('showProgressBar: false') && lyricExtras.includes("bindGlobalToggle('ls-progress-bar', 'showProgressBar')"), '底部進度條必須有設定鍵與控制項: ');
   ok(panelHtml.includes('id="ls-progress-bar"') && panelHtml.includes('底部進度條'), 'index.html「歌詞顯示模式」必須有底部進度條開關: ');
-  ok(displayJsSrc.includes("obsProgressBar") && displayJsSrc.includes("s.showProgressBar === false"), 'display.js 必須依 showProgressBar 顯示／隱藏底部進度條: ');
+  ok(displayJsSrc.includes("obsProgressBar") && displayJsSrc.includes("s.showProgressBar === true"), 'display.js 必須依 showProgressBar 顯示／隱藏底部進度條: ');
   // 2026-09-18 回報：切換歌詞動畫（模板）後簡轉繁／底部進度條會跟著變。根因是這兩個鍵混進
   // per-template 的 DEFAULT_SETTINGS/CONTROLS，selectTemplate() 整包替換 settings 時被覆蓋。
   // 修法：獨立成 globalDisplaySettings，不隨模板切換，也不進 templateSettings[tpl] 快照。
   ok(!lyricExtras.includes("key: 'showProgressBar'") && !lyricExtras.includes("key: 'convertTraditional'"),
     '簡轉繁／底部進度條不可再掛在 per-template 的 CONTROLS 陣列上（會被切模板覆蓋）: ');
-  ok(lyricExtras.includes('let globalDisplaySettings = { convertTraditional: true, showProgressBar: true }')
+  ok(lyricExtras.includes('let globalDisplaySettings = { convertTraditional: true, showProgressBar: false }')
     && lyricExtras.includes("function bindGlobalToggle(id, key)")
     && lyricExtras.includes("bindGlobalToggle('ls-traditional', 'convertTraditional')"),
     '簡轉繁／底部進度條必須是獨立於 per-template settings 的全域狀態: ');
@@ -532,7 +532,8 @@ test('一次性修正：文字PV 舊存檔的偏右改成兩側，只做一次�
     },
   };
   // 2026-12-01 起還有 jizuraNoLeftRight（拿掉偏左／偏右），兩個修正一起做
-  eq(applyOneTimeFixes(state).join(','), 'jizuraSidesDefault,jizuraNoLeftRight');
+  // 2026-12-05 起還有 debugIndicatorsOff（前奏倒數圓點與底部進度條改成預設關，升級時關一次）
+  eq(applyOneTimeFixes(state).join(','), 'jizuraSidesDefault,jizuraNoLeftRight,debugIndicatorsOff');
   eq(state.schemaVersion, CURRENT_STATE_SCHEMA_VERSION, '不可升 schemaVersion（退回舊版會讀不了 state.json）: ');
   eq(state.lyricSettings.jizuraPlacement, 'sides');
   eq(state.lyricSettings.lyricTemplateSettings.jizura.jizuraPlacement, 'sides');
@@ -546,6 +547,38 @@ test('一次性修正：文字PV 舊存檔的偏右改成兩側，只做一次�
   state.lyricSettings.jizuraPlacement = 'right';
   eq(applyOneTimeFixes(state).length, 0);
   eq(state.lyricSettings.jizuraPlacement, 'right', '修正只做一次: ');
+
+  // 前奏倒數圓點、底部進度條：從舊版升上來關掉一次；之後使用者自己打開就不再動
+  const old = { schemaVersion: CURRENT_STATE_SCHEMA_VERSION, metronomeEnabled: true, lyricSettings: { template: 'classic', showProgressBar: true },
+    oneTimeFixes: { jizuraSidesDefault: true, jizuraNoLeftRight: true } };
+  eq(applyOneTimeFixes(old).join(','), 'debugIndicatorsOff');
+  eq(old.metronomeEnabled, false, '升級時前奏倒數要關掉: ');
+  eq(old.lyricSettings.showProgressBar, false, '升級時底部進度條要關掉: ');
+  eq(old.lyricSettings.template, 'classic', '其他設定不動: ');
+  old.metronomeEnabled = true; old.lyricSettings.showProgressBar = true;
+  eq(applyOneTimeFixes(old).length, 0);
+  eq(old.metronomeEnabled, true, '使用者再打開的前奏倒數不可又被關掉: ');
+  eq(old.lyricSettings.showProgressBar, true, '使用者再打開的進度條不可又被關掉: ');
+  // 沒存過 metronomeEnabled、也沒有 lyricSettings 的舊檔：不可出錯，倒數照樣記成關
+  const bare = { schemaVersion: CURRENT_STATE_SCHEMA_VERSION, oneTimeFixes: { jizuraSidesDefault: true, jizuraNoLeftRight: true } };
+  eq(applyOneTimeFixes(bare).join(','), 'debugIndicatorsOff');
+  eq(bare.metronomeEnabled, false);
+  ok(!('lyricSettings' in bare), '沒有歌詞設定的存檔不可憑空生出一份: ');
+  const appStateDefaults = fs.readFileSync(path.join(__dirname, '..', 'server', 'state', 'app-state.js'), 'utf8');
+  ok(appStateDefaults.includes('metronomeEnabled: false,'), '全新安裝的前奏倒數預設要是關的: ');
+  const panelHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  ok(/id="metronome-toggle" type="checkbox">/.test(panelHtml) && /id="ls-progress-bar" data-ls-control="showProgressBar" type="checkbox">/.test(panelHtml),
+    '面板上這兩個開關在狀態送到之前不可先顯示成開: ');
+  // 面板端：這台瀏覽器存的舊「進度條開」只在看過新預設之後才採用；歌詞設定面板晚載入時要補採用伺服器的設定
+  const extrasSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'lyric-extras.js'), 'utf8');
+  const appJsSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app.js'), 'utf8');
+  ok(extrasSrc.includes("typeof parsed.showProgressBar === 'boolean' && progressBarDefaultOffSeen()"), '舊的本機進度條設定要先過「看過新預設」這一關: ');
+  ok(extrasSrc.indexOf('function progressBarDefaultOffSeen()') > 0
+    && !/const LS_PROGRESS_BAR_DEFAULT_OFF/.test(extrasSrc), 'progressBarDefaultOffSeen 不可依賴檔案後段才宣告的 const（第一次 loadSettings 時還讀不到）: ');
+  ok(appJsSrc.includes('AppShared.serverLyricSettings = state.lyricSettings')
+    && extrasSrc.includes('adoptServerSettings({ lyricSettings: AppShared.serverLyricSettings })'), '歌詞設定面板晚載入時要補採用第一份伺服器設定: ');
+  const displaySrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'display.js'), 'utf8');
+  ok(displaySrc.includes('let metronomeEnabled = false;') && displaySrc.includes("(s.showProgressBar === true) ? '' : 'none'"), 'OBS 頁在設定送到之前，兩個都不可先顯示: ');
 
   const appStateSrc = fs.readFileSync(path.join(__dirname, '..', 'server', 'state', 'app-state.js'), 'utf8');
   ok(appStateSrc.includes('applyOneTimeFixes(saved)') && /\n\s+oneTimeFixes,\n\s+\}\), callback\);/.test(appStateSrc.replace(/\r\n/g, '\n')),

@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="/css/font-picker.css">
   <link rel="stylesheet" href="/css/template-picker.css">
   <link rel="stylesheet" href="/css/custom-templates.css">
+  <link rel="stylesheet" href="/css/player-mode.css">
 </head>
 <body data-i18n-auto>
   <header class="desktop-windowbar" aria-label="聲嶼 Elitesand Pro 控制面板">
@@ -346,6 +347,13 @@
       <div class="topnav-brand" title="聲嶼 Elitesand Pro" role="img" aria-label="聲嶼 Elitesand Pro">
         <span class="sidebar-logo" aria-hidden="true"></span>
       </div>
+      <!-- 直播｜播放（player-mode.js）：選擇存在伺服器。播放模式的畫面（#player-mode-screen）從這顆切換鈕展開、蓋在直播畫面上；
+           切換鈕本身浮在兩層之上，外型跟著模式變（player-mode.css）。 -->
+      <div id="pm-mode-switch" class="segmented pm-mode-switch" role="radiogroup" aria-label="模式" data-i18n-aria-label="playerMode.mode.label" data-new-feature="player-mode" data-new-placement="after">
+        <span class="pm-mode-thumb" aria-hidden="true"></span>
+        <button type="button" role="radio" aria-checked="true" class="active" data-pm-mode="live" data-i18n="playerMode.mode.live">直播</button>
+        <button type="button" role="radio" aria-checked="false" data-pm-mode="player" data-i18n="playerMode.mode.player">播放</button>
+      </div>
       <div class="nav-group nav-group--primary">
         <button class="nav-item active" data-nav="karaoke" type="button" data-sub-i18n="nav.live">
           <span class="nav-label" data-i18n="nav.live">直播</span>
@@ -414,7 +422,7 @@
       <div class="nav-spacer"></div>
 
       <div class="topnav-actions">
-        <button id="btn-open-prompter" class="topnav-action" type="button" title="開啟跟唱視圖（整句歌詞，給主播自己看）" data-i18n="prompter.open" data-i18n-title="prompter.openTitle">跟唱視圖</button>
+        <button id="btn-open-prompter" class="topnav-action topnav-action--cta" type="button" data-open-prompter aria-describedby="prompter-open-tip"><span class="topnav-cta"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.25"/><path d="M4.5 5.75h7M4.5 8.25h4.5M5.5 13.75h5"/></svg><span data-i18n="prompter.open">跟唱視圖</span></span><span id="prompter-open-tip" class="topnav-tip" role="tooltip" data-i18n="prompter.openHint">唱歌時自己看的整句大字歌詞，可以加拼音、諧音、翻譯和筆記；不是放進 OBS 的畫面。</span></button>
         <div class="obs-source-status topnav-action topnav-action--static" aria-label="OBS 來源連線狀態" data-i18n-aria-label="top.obsStatus">
           <span id="display-source-status" class="source-pill disconnected" data-i18n="status.lyricsDisconnected">歌詞未連線</span>
           <span id="setlist-source-status" class="source-pill disconnected" data-i18n="status.setlistDisconnected">歌單未連線</span>
@@ -767,6 +775,7 @@
 
             <div class="live-prep-step" data-prep-step="lyrics">
               <div class="live-prep-step-head"><span class="live-prep-step-no">02</span><h3 data-i18n="livePrep.stepLyrics">歌詞</h3><span id="live-prep-lyrics-note" class="live-prep-note"></span></div>
+              <p id="live-prep-lyrics-credit" class="live-prep-credit" hidden><span data-i18n="lyrics.creditLabel">歌詞來源：</span><a id="live-prep-lyrics-credit-link" class="live-prep-credit-link" href="https://lrc.red" target="_blank" rel="noopener noreferrer" data-i18n-title="lyrics.creditOpen" title="在瀏覽器開啟 lrc.red">lrc.red</a></p>
             <div class="lb-lyric-actions">
               <button id="btn-lyrics-picker" class="btn btn-sm" type="button" data-i18n="preview.chooseSource">選擇來源</button>
               <button id="btn-paste-lyrics" class="btn btn-sm btn-ghost" type="button" data-i18n="preview.pasteLyrics">貼上歌詞</button>
@@ -820,7 +829,7 @@
                 <button id="offset-plus05" class="btn btn-sm" type="button">+0.5s</button>
                 <button id="offset-reset" class="btn btn-sm btn-ghost" type="button" data-i18n="offset.resetToZero">歸零</button>
               </div>
-              <button id="btn-lyrics-timeline" class="btn btn-sm btn--wide mt-8" type="button">逐行時間軸編輯…</button>
+              <button id="btn-lyrics-timeline" class="btn btn-sm btn--wide mt-8" type="button" data-i18n="lyricsTimeline.open" data-new-feature="lyrics-word-timing" data-new-placement="after">歌詞時間軸編輯…</button>
               <p class="field-hint mt-6">整首偏移只能一起挪動；如果中段某幾句慢慢跑掉，用逐行編輯每一行的時間點。</p>
             </div>
             <details class="collapse mt-10">
@@ -1341,16 +1350,16 @@
             <button id="btn-romanization" hidden></button>
             </div>
             <div class="switch-row">
-              <div><div class="label" data-i18n="controller.introCountdown">前奏倒數提示</div><div class="sub" data-i18n="settings.lyrics.introCountdownHint">第一句歌詞前顯示脈動</div></div>
-              <label class="switch"><input id="metronome-toggle" type="checkbox" checked><span class="track"></span></label>
+              <div><div class="label" data-i18n="controller.introCountdown">前奏倒數提示</div><div class="sub" data-i18n="settings.lyrics.introCountdownHint">第一句歌詞前，在 OBS 畫面上顯示脈動的圓點與倒數；預設關閉</div></div>
+              <label class="switch"><input id="metronome-toggle" type="checkbox"><span class="track"></span></label>
             </div>
             <div class="switch-row">
               <div><div class="label" data-i18n="settings.lyrics.convertTraditional">簡轉繁</div><div class="sub" data-i18n="settings.lyrics.convertTraditionalHint">把簡體歌詞顯示成繁體（只轉原文，拼音/諧音不變）。網易雲/QQ 多為簡體時好用</div></div>
               <label class="switch"><input id="ls-traditional" data-ls-control="convertTraditional" type="checkbox" checked><span class="track"></span></label>
             </div>
             <div class="switch-row">
-              <div><div class="label" data-i18n="settings.lyrics.progressBar">底部進度條</div><div class="sub" data-i18n="settings.lyrics.progressBarHint">畫面最下緣 2px 的歌曲進度條；OBS 不想要可以關掉</div></div>
-              <label class="switch"><input id="ls-progress-bar" data-ls-control="showProgressBar" type="checkbox" checked><span class="track"></span></label>
+              <div><div class="label" data-i18n="settings.lyrics.progressBar">底部進度條</div><div class="sub" data-i18n="settings.lyrics.progressBarHint">畫面最下緣 2px 的歌曲進度條，會出現在 OBS 畫面上；預設關閉</div></div>
+              <label class="switch"><input id="ls-progress-bar" data-ls-control="showProgressBar" type="checkbox"><span class="track"></span></label>
             </div>
           </section>
 
@@ -4134,6 +4143,225 @@
     </div>
   </div>
 
+
+  <!-- ═══ 播放模式（player-mode.js、player-mode-motion.js、player-mode.css）═══
+       蓋在直播畫面（.app）上面的一層：切到播放模式時從「直播｜播放」切換鈕的位置以圓形展開，直播畫面在底下退後、變暗；
+       切回直播時收回切換鈕。直播的 DOM 與資料都還在、不重畫。三欄＝來源／正在播放與清單／歌詞輸出。 -->
+  <div id="pm-scrim" class="pm-scrim" aria-hidden="true"></div>
+  <section id="player-mode-screen" class="pm-screen" aria-label="播放模式" data-i18n-aria-label="playerMode.screenLabel" inert>
+    <div class="pm-ambient" aria-hidden="true">
+      <span class="pm-wash pm-wash--a"><i class="pm-wash-tone is-on"></i><i class="pm-wash-tone"></i></span>
+      <span class="pm-wash pm-wash--b"><i class="pm-wash-tone is-on"></i><i class="pm-wash-tone"></i></span>
+    </div>
+    <header class="pm-top">
+      <span class="pm-logo" aria-hidden="true"></span>
+      <div class="pm-top-right">
+        <span id="pm-obs-pill" class="pm-pill pm-obs-pill" role="status"><span class="pm-dot" aria-hidden="true"></span><span id="pm-obs-text"></span></span>
+        <button id="pm-copy-obs" class="pm-pill pm-pill--btn" type="button" data-i18n="playerMode.copyObs">複製 OBS 網址</button>
+        <!-- 直播的頂部列在播放模式看不到：介面語言與說明收在這一個小選單裡 -->
+        <div class="pm-top-menu-wrap">
+          <button id="pm-top-menu-btn" class="pm-round-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="pm-top-menu" title="語言與說明" aria-label="語言與說明" data-i18n-title="playerMode.menu.label" data-i18n-aria-label="playerMode.menu.label">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg>
+          </button>
+          <div id="pm-top-menu" class="pm-menu pm-top-menu" role="menu" hidden>
+            <p class="pm-menu-note" data-i18n="playerMode.menu.language">介面語言</p>
+            <div id="pm-top-menu-locales" role="group" data-i18n-skip></div>
+            <div class="pm-menu-sep" role="separator"></div>
+            <button id="pm-top-menu-help" type="button" role="menuitem" data-i18n="playerMode.menu.help">說明與教學</button>
+          </div>
+        </div>
+        <button class="theme-toggle pm-round-btn" type="button" title="切換主題" aria-label="切換主題" data-i18n-title="theme.switch" data-i18n-aria-label="theme.switch"></button>
+      </div>
+    </header>
+
+    <div class="pm-body">
+      <aside class="pm-rail pm-rise pm-rise--1">
+        <form id="pm-search-form" class="pm-search" role="search">
+          <svg class="pm-search-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+          <input id="pm-search" class="pm-search-input" type="search" autocomplete="off" placeholder="搜尋歌曲或貼上網址" data-i18n-placeholder="playerMode.search.placeholder" aria-label="搜尋歌曲或貼上網址" data-i18n-aria-label="playerMode.search.placeholder">
+        </form>
+        <div class="pm-src-scroll">
+          <button type="button" class="pm-src" data-pm-view="queue">
+            <span class="pm-src-art pm-src-art--queue" aria-hidden="true"></span>
+            <span class="pm-src-name" data-i18n="playerMode.nav.queue">播放佇列</span>
+            <span id="pm-queue-count" class="pm-src-count"></span>
+          </button>
+          <div class="pm-rail-hrow">
+            <h3 class="pm-rail-h" data-i18n="playerMode.nav.myPlaylists">我的歌單</h3>
+            <!-- 登入後：小選單（重新讀取我的歌單、登出） -->
+            <button id="pm-acct-menu-btn" class="pm-icon-btn pm-acct-menu-btn" type="button" hidden aria-haspopup="menu" aria-expanded="false" aria-controls="pm-acct-menu" aria-label="YouTube Music 帳號" title="YouTube Music 帳號" data-i18n-aria-label="playerMode.account.menu" data-i18n-title="playerMode.account.menu">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg>
+            </button>
+            <div id="pm-acct-menu" class="pm-menu pm-acct-menu" role="menu" hidden>
+              <p id="pm-acct-menu-note" class="pm-menu-note" data-i18n-skip></p>
+              <button id="pm-acct-refresh" type="button" role="menuitem" data-i18n="playerMode.reloadAccount">重新讀取我的歌單</button>
+              <button id="pm-acct-signout" type="button" role="menuitem" class="is-danger" data-i18n="playerMode.account.signOut">登出 YouTube Music</button>
+            </div>
+          </div>
+          <!-- 登入 YouTube Music（server/services/player-account.js）：另開瀏覽器視窗登入；只在這台電腦上的面板出現 -->
+          <div id="pm-acct" class="pm-acct" hidden>
+            <div id="pm-acct-out" class="pm-acct-out" hidden>
+              <button id="pm-acct-signin" class="pm-acct-btn" type="button">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zm-1.5 4 4 2.5-4 2.5z"/></svg>
+                <span data-i18n="playerMode.account.signIn">登入 YouTube Music</span>
+              </button>
+              <p class="pm-hint pm-acct-explain" data-i18n="playerMode.account.explain">會另外開一個瀏覽器視窗登入 Google，登入好後視窗會自己關掉（沒關的話手動關掉就好）。聲嶼看不到你的密碼，登入只留在這台電腦，隨時可以登出。</p>
+            </div>
+            <div id="pm-acct-wait" class="pm-acct-wait" hidden>
+              <span class="pm-ring pm-ring--wait pm-ring--spin" aria-hidden="true"></span>
+              <p class="pm-acct-wait-text" data-i18n="playerMode.account.waiting">登入視窗已經打開。在那裡登入 Google，登入好後視窗會自己關掉，聲嶼接著完成（沒關的話手動關掉就好）。音樂照常播放。</p>
+              <button id="pm-acct-cancel" class="pm-mini" type="button" data-i18n="playerMode.account.cancel">取消</button>
+            </div>
+            <p id="pm-acct-msg" class="pm-acct-msg" role="status" data-i18n-skip hidden></p>
+            <p id="pm-acct-weak" class="pm-hint pm-acct-weak" data-i18n-skip hidden></p>
+          </div>
+          <div id="pm-playlists" class="pm-src-list" data-i18n-skip></div>
+          <p id="pm-playlists-empty" class="pm-hint pm-rail-hint" data-i18n="playerMode.playlist.empty">貼上 YouTube 或 YouTube Music 的播放清單網址，就會存在這裡。</p>
+          <h3 class="pm-rail-h" data-i18n="playerMode.nav.inApp">聲嶼裡的歌</h3>
+          <button type="button" class="pm-src" data-pm-view="library">
+            <span class="pm-src-art pm-src-art--library" aria-hidden="true"></span>
+            <span class="pm-src-name" data-i18n="playerMode.nav.library">歌曲庫</span>
+            <span id="pm-library-count" class="pm-src-count"></span>
+          </button>
+        </div>
+        <div class="pm-foot">
+          <form id="pm-add-link-form" class="pm-add-link" hidden>
+            <span class="pm-add-link-field"><input id="pm-add-link-input" class="pm-field" type="url" autocomplete="off" placeholder="貼上播放清單網址" data-i18n-placeholder="playerMode.addPlaylistPlaceholder" aria-label="貼上播放清單網址" data-i18n-aria-label="playerMode.addPlaylistPlaceholder"><button id="pm-add-link-close" class="pm-add-link-close" type="button" aria-label="關閉" title="關閉" data-i18n-aria-label="playerMode.addPlaylistClose" data-i18n-title="playerMode.addPlaylistClose"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></span>
+            <button class="pm-go" type="submit" data-i18n="playerMode.addPlaylistConfirm">加入</button>
+          </form>
+          <button id="pm-add-link" class="pm-add" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+            <span data-i18n="playerMode.addPlaylistLink">加入歌單連結</span>
+          </button>
+          <div class="pm-cache">
+            <span id="pm-cache-usage"></span>
+            <button id="pm-cache-clear" class="pm-link-btn" type="button" data-i18n="playerMode.cache.clear">清除暫存</button>
+          </div>
+        </div>
+      </aside>
+
+      <section class="pm-centre pm-rise pm-rise--2">
+        <div class="pm-hero">
+          <div id="pm-now-art" class="pm-cover" aria-hidden="true">
+            <span class="pm-cover-layer is-on"></span><span class="pm-cover-layer"></span>
+          </div>
+          <div class="pm-meta">
+            <div class="pm-swap" data-i18n-skip><div id="pm-now-title" class="pm-now-title"></div></div>
+            <div class="pm-swap" data-i18n-skip><div id="pm-now-artist" class="pm-now-artist"></div></div>
+            <div class="pm-now-row">
+              <span id="pm-now-state" class="pm-now-state" role="status"></span>
+              <button id="pm-now-add" class="pm-keep" type="button" hidden data-i18n="playerMode.action.addLibrary">加進歌曲庫</button>
+            </div>
+            <div class="pm-prog">
+              <span id="pm-time-cur">0:00</span>
+              <input id="pm-seek" class="pm-range" type="range" min="0" max="1" step="1" value="0" aria-label="播放進度" data-i18n-aria-label="playerMode.transport.seek">
+              <span id="pm-time-total">0:00</span>
+            </div>
+            <div class="pm-ctl">
+              <button id="pm-shuffle" class="pm-rb pm-rb--sm" type="button" aria-pressed="false" aria-label="隨機播放" title="隨機播放" data-i18n-aria-label="playerMode.transport.shuffle" data-i18n-title="playerMode.transport.shuffle">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 4h3l6 8h3v-2l3 3-3 3v-2H9L3 6H1zm12 0h-3L8.7 5.8 7.5 4.2 9 2h4V0l3 3-3 3z"/></svg>
+              </button>
+              <button id="pm-prev" class="pm-rb" type="button" aria-label="上一首" title="上一首" data-i18n-aria-label="playerMode.transport.prev" data-i18n-title="playerMode.transport.prev">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h2v12H3zm3 6 8-6v12z"/></svg>
+              </button>
+              <button id="pm-play" class="pm-rb pm-rb--play" type="button" aria-label="播放" title="播放"></button>
+              <button id="pm-next" class="pm-rb" type="button" aria-label="下一首" title="下一首" data-i18n-aria-label="playerMode.transport.next" data-i18n-title="playerMode.transport.next">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2h2v12h-2zM2 2l8 6-8 6z"/></svg>
+              </button>
+              <button id="pm-repeat" class="pm-rb pm-rb--sm" type="button" aria-label="不循環" title="不循環">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h8V3l3 3-3 3V7H5v2H3zm10 6H5v2l-3-3 3-3v2h6V7h2z"/></svg>
+                <span class="pm-repeat-one" aria-hidden="true">1</span>
+              </button>
+              <label class="pm-vol" title="音量" data-i18n-title="playerMode.transport.volume">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2zm9.5-.8a4 4 0 0 1 0 5.6l-1-1a2.6 2.6 0 0 0 0-3.6z"/></svg>
+                <span class="pm-sr" data-i18n="playerMode.transport.volume">音量</span>
+                <input id="pm-volume" class="pm-range pm-range--vol" type="range" min="0" max="100" step="1" value="80">
+              </label>
+            </div>
+          </div>
+        </div>
+        <p id="pm-notice" class="pm-notice" role="status" hidden></p>
+        <!-- 觀眾點歌（Twitch 點歌在播放模式的那一頭；規則與回覆都在直播模式的 Twitch 頁設定，這裡只選收歌方式） -->
+        <section id="pm-requests" class="pm-req" aria-labelledby="pm-req-title">
+          <div class="pm-req-head">
+            <h3 id="pm-req-title" class="pm-req-h" data-i18n="playerMode.requests.title">觀眾點歌</h3>
+            <div id="pm-req-mode" class="pm-seg" role="radiogroup" aria-label="收點歌的方式" data-i18n-aria-label="playerMode.requests.modeLabel">
+              <button type="button" role="radio" aria-checked="false" data-pm-req-mode="off" data-i18n="playerMode.requests.mode.off" title="觀眾點歌會收到「暫停點歌」的回覆，用忠誠點數點的會退還點數" data-i18n-title="playerMode.requests.modeHint.off">關閉（不收點歌）</button>
+              <button type="button" role="radio" aria-checked="false" data-pm-req-mode="review" data-i18n="playerMode.requests.mode.review" title="點歌先排在這裡，由你決定要不要放" data-i18n-title="playerMode.requests.modeHint.review">我來決定</button>
+              <button type="button" role="radio" aria-checked="false" data-pm-req-mode="auto" data-i18n="playerMode.requests.mode.auto" title="符合點歌規則的歌直接插在這首後面，照點歌順序播" data-i18n-title="playerMode.requests.modeHint.auto">直接插歌</button>
+            </div>
+            <p id="pm-req-offline" class="pm-hint pm-req-offline" data-i18n="playerMode.requests.needTwitch" hidden>觀眾點歌要先在直播模式的 Twitch 頁連上 Twitch。</p>
+          </div>
+          <div id="pm-req-list" class="pm-req-list" role="list" aria-label="待決定的點歌" data-i18n-aria-label="playerMode.requests.listLabel" data-i18n-skip hidden></div>
+        </section>
+        <div class="pm-list-head">
+          <h2 id="pm-view-title" class="pm-view-title" data-i18n-skip></h2>
+          <span id="pm-view-sub" class="pm-view-sub"></span>
+        </div>
+        <!-- 佇列搜尋：只在看播放佇列時出現；歌名、歌手、點歌人都比得到，簡繁都算 -->
+        <div id="pm-queue-filter" class="pm-queue-filter" hidden>
+          <span class="pm-filter-field"><input id="pm-queue-filter-input" class="pm-field" type="search" autocomplete="off" spellcheck="false" placeholder="在佇列裡找歌名或歌手" data-i18n-placeholder="playerMode.queueFilter.placeholder" aria-label="在佇列裡找歌名或歌手" data-i18n-aria-label="playerMode.queueFilter.placeholder"><button id="pm-queue-filter-clear" class="pm-filter-clear" type="button" aria-label="清除" title="清除" data-i18n-aria-label="playerMode.queueFilter.clear" data-i18n-title="playerMode.queueFilter.clear" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></span>
+        </div>
+        <div class="pm-list-scroll">
+          <div id="pm-list" class="pm-list" role="list" data-i18n-skip></div>
+          <!-- 推薦歌曲：依佇列最後一首（YouTube Music 的自動合輯）；開著「自動播放」時佇列播完會接著播 -->
+          <section id="pm-recs" class="pm-recs" aria-labelledby="pm-recs-title" hidden>
+            <div class="pm-recs-head">
+              <h3 id="pm-recs-title" class="pm-recs-h" data-i18n="playerMode.recs.title">推薦歌曲</h3>
+              <span class="pm-hint pm-recs-hint" data-i18n="playerMode.recs.hint">依佇列最後一首推薦</span>
+              <button id="pm-autoplay" class="pm-switch" type="button" role="switch" aria-checked="true" title="佇列播完後接著播推薦的歌" data-i18n-title="playerMode.recs.autoplayHint">
+                <span class="pm-switch-label" data-i18n="playerMode.recs.autoplay">自動播放</span>
+                <span class="pm-switch-track" aria-hidden="true"><span class="pm-switch-thumb"></span></span>
+              </button>
+            </div>
+            <p id="pm-recs-msg" class="pm-hint pm-recs-msg" hidden></p>
+            <div id="pm-recs-list" class="pm-list pm-recs-list" role="list" aria-labelledby="pm-recs-title" data-i18n-skip></div>
+          </section>
+        </div>
+      </section>
+
+      <aside class="pm-sheet pm-rise pm-rise--3" aria-labelledby="pm-output-title">
+        <h3 id="pm-output-title" class="pm-sheet-h" data-i18n="playerMode.lyrics.title">歌詞輸出</h3>
+        <div class="pm-lines" aria-live="off" data-i18n-skip>
+          <ul id="pm-lines-list" class="pm-lines-list"></ul>
+          <p id="pm-lines-empty" class="pm-lines-empty" hidden></p>
+        </div>
+        <div class="pm-f">
+          <span class="pm-f-label" data-i18n="playerMode.lyrics.label">歌詞</span>
+          <div class="pm-f-v">
+            <span id="pm-lyrics-status" class="pm-f-text"></span>
+            <button id="pm-lyrics-swap" class="pm-mini" type="button" data-i18n="playerMode.lyrics.swap">換一份</button>
+          </div>
+        </div>
+        <div class="pm-f">
+          <span class="pm-f-label" data-i18n="playerMode.offset.label">偏移</span>
+          <div class="pm-f-v">
+            <div class="pm-step" role="group" aria-label="偏移" data-i18n-aria-label="playerMode.offset.label">
+              <button type="button" data-pm-offset="-0.5">−0.5</button>
+              <button type="button" data-pm-offset="-0.1">−0.1</button>
+              <output id="pm-offset-value" class="pm-step-val">+0.00 秒</output>
+              <button type="button" data-pm-offset="0.1">+0.1</button>
+              <button type="button" data-pm-offset="0.5">+0.5</button>
+            </div>
+          </div>
+        </div>
+        <div class="pm-f">
+          <span class="pm-f-label" aria-hidden="true"></span>
+          <div class="pm-f-v pm-f-v--wrap">
+            <button id="pm-offset-align" class="pm-go" type="button" data-i18n="playerMode.offset.align" title="把離現在最近的一句（正在唱的這句或下一句）對到按下的這一刻" data-i18n-title="playerMode.offset.alignTitle">對齊這一句</button>
+            <button id="pm-offset-reset" class="pm-mini" type="button" data-i18n="playerMode.offset.reset">歸零</button>
+            <span class="pm-hint" data-i18n="playerMode.offset.remembered">每首歌會記住</span>
+          </div>
+        </div>
+        <div class="pm-f pm-f--top">
+          <span class="pm-f-label" data-i18n="playerMode.anim.label">動畫</span>
+          <div id="pm-tiles" class="pm-tiles" data-i18n-skip role="radiogroup" aria-label="動畫" data-i18n-aria-label="playerMode.anim.label"></div>
+        </div>
+        <p class="pm-sheet-foot" data-i18n="playerMode.anim.hint">字體、顏色、位置沿用直播模式「畫面」頁的設定。</p>
+      </aside>
+    </div>
+  </section><!-- /player-mode-screen -->
+
   <!-- ═══════════════════════════════════════════
        Modals（以下都是隱藏的彈窗，靠 JS 開關 hidden 屬性顯示；
        每個前面都標了用途方便摺疊/尋找，不代表要拆成獨立檔案）
@@ -4254,15 +4482,15 @@
   </div>
 
 
-  <!-- ═══ Modal：逐行歌詞時間軸編輯（#lyrics-timeline-modal，對「對齊第一句」解決不了的中段跑掉問題做逐行微調）═══ -->
+  <!-- ═══ Modal：歌詞時間軸編輯（#lyrics-timeline-modal；逐行時間、逐字時間（邊聽邊敲）與改字，app-lyrics-timeline.js）═══ -->
   <div id="lyrics-timeline-modal" class="modal modal-wide" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="lyrics-timeline-title">
       <div class="modal-head">
-        <h3 id="lyrics-timeline-title">逐行時間軸編輯 <span id="lt-track-title" class="val"></span></h3>
+        <h3 id="lyrics-timeline-title"><span data-i18n="lyricsTimeline.title">歌詞時間軸編輯</span> <span id="lt-track-title" class="val"></span></h3>
         <button id="lt-close" class="btn btn-sm btn-ghost" type="button" data-modal-initial-focus>關閉</button>
       </div>
       <div class="modal-body">
-        <p class="field-hint mt-0">播放歌曲，唱到某一行的當下按「設為目前時間」最快；也可以直接用 −/+ 微調或手動輸入時間。改完按「套用」才會生效。</p>
+        <p class="field-hint mt-0" data-i18n="lyricsTimeline.hint">播放歌曲，唱到某一行的當下按「設為目前時間」最快。要調每個字的時間，按那一行右邊的「展開」；點歌詞可以直接改字。改完按「套用」才會生效。</p>
         <div id="lt-empty" class="picker-empty" hidden>這首歌沒有可編輯的逐行時間軸（純文字歌詞或尚未載入歌詞）。</div>
         <div id="lt-rows" class="lt-rows"></div>
         <div class="lt-actions">
@@ -4732,6 +4960,7 @@
   <script src="/js/app-playback.js"></script>
   <script src="/js/app-section-design.js"></script>
   <script src="/js/section-analysis-client.js"></script>
+  <script src="/js/lyric-word-timing.js"></script>
   <script src="/js/app-lyrics-timeline.js"></script>
   <script src="/js/app-setlist-panel.js"></script>
   <script src="/js/app-toast-utils.js"></script>
@@ -4783,6 +5012,9 @@
   <script src="/js/library-add.js"></script>
   <script src="/js/live-slim.js"></script>
   <script src="/js/import-prefs.js"></script>
+  <script src="/js/player-mode-switch.js"></script>
+  <script src="/js/player-mode-motion.js"></script>
+  <script src="/js/player-mode.js"></script>
   <script src="/js/new-badges.js"></script>
   <script src="/js/settings-slim.js"></script>
   <script src="/js/whats-new-data.js"></script>

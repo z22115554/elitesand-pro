@@ -1,0 +1,196 @@
+'use strict';
+
+// 播放模式（面板）的守衛測試：受保護路由、五語字串、簡中用語、打包清單、NEW 與更新說明。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+
+test('不變量 d：新的下載／處理路由都有 requirePin，面板呼叫受保護路由用 PinAuth.fetchWithPin', () => {
+  const routes = fs.readFileSync(path.join(__dirname, '../server/routes/api/player-mode.js'), 'utf8');
+  for (const match of routes.matchAll(/router\.post\('([^']+)',\s*([^,]+),/g)) {
+    assert.equal(match[2].trim(), 'requirePin', `${match[1]} 必須 requirePin`);
+  }
+  const panel = fs.readFileSync(path.join(__dirname, '../public/js/player-mode.js'), 'utf8');
+  assert.equal(/[^.\w]fetch\(\s*['"`]\/api\//.test(panel), false, '面板不得用裸 fetch 打 /api');
+  assert.ok(panel.includes('PinAuth.fetchWithPin'));
+  const index = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8');
+  assert.ok(index.includes("'/api/player/audio'"), '播放模式音檔走跟 /audio 一樣的媒體存取規則');
+});
+
+test('面板用到的播放模式字串五語都有，簡中不混台灣用語', () => {
+  const i18n = require('../public/js/i18n.js');
+  const sources = [read('public/js/player-mode.js'), read('public/index.html'), read('public/js/app-youtube-import.js')].join('\n');
+  const keys = [...new Set(sources.match(/playerMode\.[A-Za-z.]+[A-Za-z]/g))];
+  assert.ok(keys.length > 60);
+  for (const locale of i18n.LOCALES) {
+    for (const key of keys) assert.ok(i18n.catalogs[locale][key], `${locale} 缺少 ${key}`);
+  }
+  const taiwanOnly = /目前|載入|储存|儲存|連線|连线|搜寻|贴上|快取|音档|伫列|資料|「|」/;
+  const offenders = Object.keys(i18n.catalogs['zh-CN']).filter((key) => key.startsWith('playerMode.') && taiwanOnly.test(i18n.catalogs['zh-CN'][key]));
+  assert.deepEqual(offenders, []);
+  const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+  assert.deepEqual(Object.keys(i18n.catalogs['zh-TW']).filter((key) => key.startsWith('playerMode.') && i18n.LOCALES.some((l) => emoji.test(i18n.catalogs[l][key]))), []);
+});
+
+test('播放模式畫面沒有 inline style、不用原生 alert/confirm/prompt，新檔有列進面板', () => {
+  const html = read('public/index.html');
+  const start = html.indexOf('id="player-mode-screen"');
+  const end = html.indexOf('<!-- /player-mode-screen -->', start);
+  assert.ok(start > 0 && end > start);
+  assert.equal(/\sstyle="/.test(html.slice(start, end)), false);
+  assert.ok(html.includes('<link rel="stylesheet" href="/css/player-mode.css">'));
+  assert.ok(html.includes('<script src="/js/player-mode.js"></script>\n  <script src="/js/new-badges.js"></script>'), '在 new-badges.js 之前載入');
+  assert.ok(html.indexOf('/js/player-mode.js') > html.indexOf('/js/lyric-extras.js'), '要在歌詞選擇器之後');
+  assert.ok(html.indexOf('/js/player-mode.js') > html.indexOf('/js/app-youtube-import.js'), '要在匯入佇列之後');
+  assert.ok(html.includes('<script src="/js/player-mode-switch.js"></script>\n  <script src="/js/player-mode-motion.js"></script>\n  <script src="/js/player-mode.js"></script>'), '切換狀態與動態模組在面板之前載入');
+  for (const file of ['public/js/player-mode-switch.js', 'public/js/player-mode-motion.js']) {
+    assert.equal(/\b(alert|confirm|prompt)\(/.test(read(file).replace(/\/\/.*$/gm, '')), false, file);
+  }
+  const panel = read('public/js/player-mode.js');
+  assert.equal(/\b(alert|confirm|prompt)\(/.test(panel.replace(/\/\/.*$/gm, '')), false);
+});
+
+test('NEW 標記與更新說明：player-mode 有登記日期與五語說明', () => {
+  assert.match(read('public/js/new-badges.js'), /'player-mode': '2026-12-04'/);
+  assert.ok(read('public/index.html').includes('data-new-feature="player-mode"'));
+  const data = require('../public/js/whats-new-data.js');
+  const item = data.UNRELEASED.find((entry) => entry.feature === 'player-mode');
+  assert.ok(item);
+  assert.equal(item.title.length, 5);
+  assert.equal(item.desc.length, 5);
+});
+
+test('播放模式選模板不觸發「記住每首歌的模板」（那會寫直播清單）', () => {
+  const panel = read('public/js/player-mode.js');
+  assert.ok(panel.includes("LyricTemplates?.select?.(id, { user: false })"));
+  const sent = [...panel.matchAll(/send\(\s*'([^']+)'/g), ...panel.matchAll(/SocketClient\.send\(\s*'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(sent.length > 10);
+  assert.deepEqual(sent.filter((event) => !event.startsWith('player:')), [], '播放模式面板只送 player:* 事件，不送直播事件');
+});
+
+test('連點切換（面板）：畫面立刻照最後一下走；中間的回覆與伺服器廣播不會讓畫面來回跳；最後用伺服器的結果收尾', async () => {
+  const { createModeSwitch } = require('../public/js/player-mode-switch.js');
+  const pending = [];
+  let server = 'live';
+  const applied = [];
+  const sw = createModeSwitch({
+    initial: 'live',
+    send: (mode) => new Promise((resolve) => pending.push(() => { server = mode; resolve({ ok: true, mode: server }); })),
+    apply: (mode, info) => applied.push(`${info.from}>${mode}:${info.cause}`),
+  });
+  const clicks = ['player', 'live', 'player', 'live', 'player'].map((mode) => sw.request(mode));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pending.length, 5);
+  assert.equal(sw.current(), 'player');
+  assert.equal(applied.length, 5, '每一下都立刻換畫面（使用者看到的是自己按的）');
+  // 伺服器依序回覆；途中也廣播前幾下的結果
+  pending.shift()(); sw.fromServer('player');
+  pending.shift()(); sw.fromServer('live');
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(sw.current(), 'player', '中途的廣播不理');
+  while (pending.length) pending.shift()();
+  await Promise.all(clicks);
+  assert.equal(sw.current(), 'player');
+  assert.equal(sw.pending(), false);
+  assert.equal(applied.length, 5, '收尾跟畫面一致，不多跳一次');
+
+  // 最後一下失敗：退回伺服器的模式
+  const failing = createModeSwitch({ initial: 'live', send: async (mode) => (mode === 'live' ? { ok: false, code: 'X' } : { ok: true, mode }), apply: () => {} });
+  await failing.request('player');
+  await failing.request('live');
+  assert.equal(failing.current(), 'player');
+
+  // 開 App 時伺服器第一次說的模式：cause=initial（不播轉場）
+  const causes = [];
+  const boot = createModeSwitch({ initial: 'live', send: async () => ({ ok: true }), apply: (m, info) => causes.push(info.cause) });
+  boot.fromServer('player');
+  boot.fromServer('live');
+  assert.deepEqual(causes, ['initial', 'server']);
+});
+
+test('背景顏色：同一首永遠同一組；不論原本多暗多豔，調過的顏色都在晨／夜各自的亮度範圍（字的對比不受影響）', () => {
+  const motion = require('../public/js/player-mode-motion.js');
+  assert.deepEqual(motion.huesFromId('yt:aaaaaaaaaaa'), motion.huesFromId('yt:aaaaaaaaaaa'));
+  assert.notDeepEqual(motion.huesFromId('yt:aaaaaaaaaaa'), motion.huesFromId('yt:bbbbbbbbbbb'));
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  // 背景色是以 60%（晨）／34%（夜）疊在底色上（player-mode.css 的 --pm-wash），這裡照實際疊出來的顏色算
+  const over = (bg, fg, alpha) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(bg.slice(i, i + 2), 16) * (1 - alpha) + parseInt(fg.slice(i, i + 2), 16) * alpha).toString(16).padStart(2, '0')).join('');
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const extremes = [[0, 0, 0], [255, 255, 255], [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 0, 255], [20, 10, 40]];
+  for (const [r, g, b] of extremes) {
+    const base = motion.rgbToHsl(r, g, b);
+    const day = over('#f2f6f3', motion.pastel(base, 'day'), 0.6);
+    const night = over('#0e1a19', motion.pastel(base, 'night'), 0.34);
+    assert.ok(ratio('#56665f', day) >= 4.5, `晨的淡灰字在 ${day} 上要看得清楚`);
+    assert.ok(ratio('#93a7a1', night) >= 4.5, `夜的淡灰字在 ${night} 上要看得清楚`);
+  }
+});
+
+test('播放模式的樣式全部限定在播放模式底下：直播畫面一個像素都不受影響', () => {
+  const css = read('public/css/player-mode.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const allowed = /^(\.pm-|#pm-|#player-mode-screen|:root|body\[data-pm-phase|body\.pm-|html\.electron-shell \.pm-|from|to|\d+%)/;
+  const selectors = [];
+  const strip = (text) => text.replace(/@(media|supports)[^{]+\{/g, '');
+  for (const match of strip(css).matchAll(/([^{}]+)\{/g)) {
+    const head = match[1].trim();
+    if (!head || head.startsWith('@')) continue;
+    for (const sel of head.split(',')) selectors.push(sel.trim());
+  }
+  assert.ok(selectors.length > 100);
+  const offenders = selectors.filter((sel) => sel && !allowed.test(sel));
+  assert.deepEqual(offenders, []);
+  // :root 只放 --pm-* 變數
+  for (const block of css.matchAll(/:root[^{]*\{([^}]*)\}/g)) {
+    for (const decl of block[1].split(';').map((d) => d.trim()).filter(Boolean)) assert.match(decl, /^--pm-/);
+  }
+  // 直播時（沒有 data-pm-phase）切換鈕只多一個透明的滑塊
+  assert.match(css, /\.pm-mode-thumb \{[^}]*opacity: 0;/);
+});
+
+test('Phase 2：播放模式頂部的小選單到得了介面語言與說明（直播的頂部列在播放模式看不到）', () => {
+  const html = read('public/index.html');
+  const start = html.indexOf('id="player-mode-screen"');
+  const screen = html.slice(start, html.indexOf('<!-- /player-mode-screen'));
+  assert.ok(screen.includes('id="pm-top-menu-btn"') && screen.includes('aria-haspopup="menu"'));
+  assert.ok(screen.includes('id="pm-top-menu-help"'));
+  const panel = read('public/js/player-mode.js');
+  assert.ok(panel.includes("window.I18n?.setLocale?.(value)"), '語言用同一個 I18n.setLocale');
+  assert.ok(panel.includes("new Event('onboarding:open-full-guide')"), '說明用 nav.js 已經在聽的事件打開同一個視窗');
+  assert.ok(read('public/js/nav.js').includes("document.addEventListener('onboarding:open-full-guide', openHelp)"));
+  // 五種語言都列得出來（名稱用各自的語言寫，不翻譯）
+  for (const name of ['繁體中文', 'English', '日本語', '한국어', '简体中文']) assert.ok(panel.includes(`'${name}'`));
+});
+
+test('Phase 2：觀眾點歌、登入的面板字串；播放模式頁裡不放 NEW', () => {
+  const html = read('public/index.html');
+  // 12/5 擁有者：播放模式整頁都是新的，頁裡不再個別標 NEW；只留「直播｜播放」切換鈕上那個當入口
+  const screen = html.slice(html.indexOf('id="player-mode-screen"'));
+  assert.ok(screen.length > 0 && !screen.slice(0, screen.indexOf('</section>')).includes('data-new-feature'), '播放模式頁裡不放 NEW');
+  assert.ok(html.includes('data-new-feature="player-mode"'));
+  const badges = read('public/js/new-badges.js');
+  assert.ok(!badges.includes("'player-requests'") && !badges.includes("'player-account'"));
+  // 加入歌單連結：關閉鈕＋Esc
+  assert.ok(html.includes('id="pm-add-link-close"'));
+  assert.match(read('public/js/player-mode.js'), /event\.key !== 'Escape'[\s\S]{0,120}closeAddLink\(\)/);
+  // 登入結果的每個代碼都有翻好的說明
+  const panel = read('public/js/player-mode.js');
+  for (const code of ['browser-missing', 'browser-failed-to-start', 'timed-out', 'cancelled', 'protocol-error', 'session-expired', 'storage-locked', 'internal-error']) {
+    assert.ok(panel.includes(`'${code}'`), `登入結果 ${code} 要有說明`);
+  }
+  assert.ok(panel.includes("'playerMode.account.list.unexpected'"), '帳號歌單讀不到時說「貼上的連結照常可以用」');
+});
+
+// 12/5：右側歌詞輸出跟直播的歌詞預覽、OBS 一樣套用簡轉繁（AppShared.lyricS2T，日文歌不轉），只轉顯示不動原文
+test('播放模式右側歌詞輸出套用簡轉繁', () => {
+  const js = read('public/js/player-mode.js');
+  assert.match(js, /AppShared\?\.lyricS2T/);
+  assert.match(js, /li\.append\(el\('span', '', showLine\(line, lines\)\)\)/);
+  assert.match(js, /text: showWord\(word\.text, line, lines\)/);
+  assert.match(js, /\|\$\{s2tTag\(\)\}`/);
+});

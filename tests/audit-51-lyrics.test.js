@@ -446,7 +446,7 @@ test('#94 某來源只有純文字歌詞時要繼續找有時間軸的；最後�
   }).LyricsEngine;
   const miss = async () => null;
   const stub = (E, overrides) => {
-    for (const name of ['searchBetterLyrics', 'searchPaxsenix', 'searchKugou', 'searchQQMusic', 'searchLrclib', 'searchNetease']) E[name] = miss;
+    for (const name of ['searchBetterLyrics', 'searchPaxsenix', 'searchKugou', 'searchQQMusic', 'searchLrclib', 'searchNetease', 'lookupLrcRed']) E[name] = miss;
     Object.assign(E, overrides);
   };
   let E = load();

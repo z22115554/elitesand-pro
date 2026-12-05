@@ -498,7 +498,7 @@ test('settings pipeline: declared, validated, persisted with defaults, panel con
   for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of ['jizura.placementBottom', 'jizura.placementBottomTitle', 'jizura.backSeedLabel', 'jizura.backSeedSame', 'jizura.backSeedDifferent', 'jizura.backSeedSameTitle', 'jizura.backSeedDifferentTitle']) assert(require('../public/js/i18n').catalogs[locale][k], locale + ' ' + k);
   // 一次性修正：存成偏左／偏右的設定改成兩側（新的一項，不改已發行的 jizuraSidesDefault）
   const { applyOneTimeFixes } = require('../server/services/state-migrations');
-  const st = { lyricSettings: { jizuraPlacement: 'left', lyricTemplateSettings: { jizura: { jizuraPlacement: 'right' } }, lyricPresets: [{ settings: { jizuraPlacement: 'full' } }] }, oneTimeFixes: { jizuraSidesDefault: true } };
+  const st = { lyricSettings: { jizuraPlacement: 'left', lyricTemplateSettings: { jizura: { jizuraPlacement: 'right' } }, lyricPresets: [{ settings: { jizuraPlacement: 'full' } }] }, oneTimeFixes: { jizuraSidesDefault: true, debugIndicatorsOff: true } };
   assert.deepEqual(applyOneTimeFixes(st), ['jizuraNoLeftRight']);
   assert.equal(st.lyricSettings.jizuraPlacement, 'sides'); assert.equal(st.lyricSettings.lyricTemplateSettings.jizura.jizuraPlacement, 'sides');
   assert.equal(st.lyricSettings.lyricPresets[0].settings.jizuraPlacement, 'full', '置中不動');

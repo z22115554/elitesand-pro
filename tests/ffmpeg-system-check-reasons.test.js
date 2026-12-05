@@ -69,3 +69,23 @@ test('every locale names the failing executable and does not call a timeout miss
   assert.equal(getLabel({ available: false, failureReason: ['timeout'] }, 'zh-TW'), 'FFmpeg 檢查失敗');
   assert.equal(getLabel({ available: true }, 'zh-TW'), 'FFmpeg 已就緒');
 });
+
+test('yt-dlp 沒通過檢查時，逾時與無法執行不會被說成找不到', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/nav.js'), 'utf8');
+  const start = source.indexOf('    function ytdlpReadinessText(');
+  const end = source.indexOf('    function ffmpegReadinessText(', start);
+  assert.ok(start >= 0 && end > start);
+  const i18n = require('../public/js/i18n.js');
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+    const ctx = { window: { I18n: { t: (key, vars) => i18n.catalogs[locale][key]?.replace('{tool}', vars.tool) || key } } };
+    vm.runInNewContext(source.slice(start, end), ctx);
+    const label = (info) => ctx.ytdlpReadinessText(info);
+    assert.match(label({ available: false, failureReason: 'timeout' }), /yt-dlp/, locale);
+    assert.notEqual(label({ available: false, failureReason: 'timeout' }), '找不到 yt-dlp', locale);
+    assert.notEqual(label({ available: false, failureReason: 'error' }), '找不到 yt-dlp', locale);
+    assert.notEqual(label({ available: false, failureReason: 'timeout' }), label({ available: false, failureReason: 'error' }), locale);
+    assert.equal(label({ available: false, failureReason: 'missing' }), '找不到 yt-dlp');
+    assert.equal(label({ available: false }), '找不到 yt-dlp');
+    assert.equal(label({ available: true, version: '2026.11.01' }), 'yt-dlp 2026.11.01');
+  }
+});

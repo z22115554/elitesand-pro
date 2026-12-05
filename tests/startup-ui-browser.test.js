@@ -52,7 +52,7 @@ async function fixture(browser, file) {
       window.finishS2T = null;
       AppShared.lyricS2T = { ensure: () => new Promise((resolve) => { finishS2T = resolve; }), convert: (text) => text };
     });
-    for (const file of ['app.js', 'app-lyrics-timeline.js']) await page.addScriptTag({ path: path.join(root, 'public/js', file) });
+    for (const file of ['app.js', 'lyric-word-timing.js', 'app-lyrics-timeline.js']) await page.addScriptTag({ path: path.join(root, 'public/js', file) });
     assert.match(await page.title(), /Elitesand/i);
     assert.ok((await page.locator('body').innerText()).length > 100);
     await page.evaluate(() => {

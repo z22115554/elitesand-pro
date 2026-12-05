@@ -1012,6 +1012,8 @@
   // 使用者主動點歌 / 按上下首時為 true。
   function playTrack(index, autoplay = true, options = {}) {
     if (AppShared.rendererRecoveryPending && autoplay) return false;
+    // 播放模式（player-mode.js）開著時，直播的目前歌曲一律不換（快捷鍵、遙控、自動接歌都一樣）。
+    if (window.PlayerMode?.isActive()) return false;
     const playlist = state.playlist;
     if (index < 0 || index >= playlist.length) return;
     cancelOutroPauseFinish();
@@ -1309,6 +1311,8 @@
   // 修正舊版「面板只送指令、從不聽指令」的漏洞（遙控器按了 cmd 有記錄，面板卻沒反應/沒聲音）。
   function requestPlayback(shouldPlay) {
     if (shouldPlay && AppShared.rendererRecoveryPending) return;
+    // 播放模式開著時直播不出聲；暫停永遠可以（切到播放模式時就是靠這個停下直播）。
+    if (shouldPlay && window.PlayerMode?.isActive()) return;
     if (state.currentTrackIndex === -1) return;
     if (shouldPlay && desktopRouting && outputFault) return renderOutputIssue();
     if (shouldPlay === isPlaying) return; // 已經是這個狀態了（多半是自己剛送出指令的回音），不重複觸發
@@ -2491,6 +2495,27 @@
   AppShared.reapplyTrackLoudness = reapplyTrackLoudness;
   AppShared.advanceTrack = advanceTrack;
   AppShared.seekBy = seekBy;
+  // 歌詞時間軸編輯器的「邊聽邊敲」要讀按鍵當下的真實播放位置：state.lastPlayTimeMs 是 timeupdate（約 250ms）
+  // 或 SoundTouch 回呼（60ms）才更新一次，不夠準。這裡直接讀播放器：SoundTouch 走 worklet 回報位置＋
+  // AudioContext 時鐘推算（毫秒級），一般 <audio> 讀 currentTime。單位：原曲毫秒（未加歌詞偏移）。
+  AppShared.getPlaybackPositionMs = () => {
+    const sec = stActive()
+      ? (SoundTouchEngine.getProjectedTime ? SoundTouchEngine.getProjectedTime() : SoundTouchEngine.getTime())
+      : audioPlayer.currentTime;
+    return (Number(sec) || 0) * 1000;
+  };
+  // 跳到原曲的某一秒（跟拖進度條同一條路：OBS／遙控一起跟上）。還沒載入完成時先記住位置。
+  AppShared.seekToSeconds = (seconds) => {
+    const target = Math.max(0, Number(seconds) || 0);
+    const dur = stActive() ? SoundTouchEngine.getDuration() : audioPlayer.duration;
+    if (!dur || !Number.isFinite(dur)) { seekLoadedTrack(target); return false; }
+    const ratio = Math.min(1, target / dur);
+    previewSeekUI(ratio);
+    applySeek(ratio, true);
+    lastPlayTimeMs = ratio * dur * 1000;
+    return true;
+  };
+  AppShared.requestPlayback = requestPlayback;
   AppShared.adjustVolume = adjustVolume;
   AppShared.toggleMute = toggleMute;
   AppShared.restorePlaybackState = restorePlaybackState;
