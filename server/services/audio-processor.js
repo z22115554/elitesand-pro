@@ -83,6 +83,8 @@ const YTDLP_CLIENT_FALLBACK_STRATEGIES = [
   { id: 'android-audio', extraArgs: [], cookieArgs: [], extractorArgs: ['--extractor-args', 'youtube:player_client=android'], format: 'bestaudio/best', concurrentFragments: 4 },
   { id: 'ios-audio', extraArgs: [], cookieArgs: [], extractorArgs: ['--extractor-args', 'youtube:player_client=ios'], format: 'bestaudio/best', concurrentFragments: 4 },
 ];
+// 播放模式不轉 mp3、直接播的下載格式（瀏覽器與 Electron 都能播）
+const PLAYABLE_ORIGINAL_AUDIO_EXTS = new Set(['.webm', '.m4a', '.opus', '.ogg', '.mp3', '.aac']);
 const YTDLP_SOURCE_FORMAT_PRINT = 'after_move:__ES_FORMAT__%(format_id)s|%(acodec)s|%(abr)s|%(protocol)s';
 
 // ─── yt-dlp 執行環境：強制 UTF-8 輸出（跨機器穩定）───
@@ -652,6 +654,7 @@ class AudioProcessor {
       ...(sessionCookieArgs(options.cookieArgs).length ? { sessionCookieArgs: sessionCookieArgs(options.cookieArgs) } : {}),
       isBatch: true,
       priority: 'interactive',
+      deferLyrics: true,
     };
     // 封面縮圖也在同一個佇列工作裡、音檔之後才抓（不另開同時進行的下載）；抓不到不影響這首。
     const promise = runQueued(async () => {
@@ -688,7 +691,7 @@ class AudioProcessor {
     // 播放模式（playerCacheDir）：同一條下載＋歌詞管線，但音檔落在播放暫存，不進歌曲庫。
     const downloadOptions = {
       cookieBrowser: options.cookieBrowser,
-      ...(options.playerCacheDir ? { outputDir: options.playerCacheDir } : {}),
+      ...(options.playerCacheDir ? { outputDir: options.playerCacheDir, keepOriginalAudio: true } : {}),
       ...(options.sessionCookieArgs ? { sessionCookieArgs: options.sessionCookieArgs } : {}),
     };
     let downloadTask = this.downloadWithMetadata(url, progress, prefetched, options.signal, downloadOptions);
@@ -745,74 +748,134 @@ class AudioProcessor {
       return { downloaded, loudnessLufs };
     });
     audioReady.catch(() => {});
+    // 播放模式（deferLyrics）：音檔好了就交出去先播，歌名校正、歌詞搜尋在背景跑完再補（lateDetails）。
+    // 交出去之後就不再發進度（面板那筆下載已經顯示完成）。
+    const deferLyrics = options.deferLyrics === true;
+    let audioDelivered = false;
     const startLyrics = (artist, title) => {
-      progress('正在搜尋歌詞');
+      if (!audioDelivered) progress('正在搜尋歌詞');
       const started = Date.now();
       return LyricsEngine.search(artist, title, info.duration || 0)
         .catch(e => { log.warn('歌詞搜尋失敗: ' + e.message); return null; })
         .finally(() => log.perf('lyrics-search', Date.now() - started, { title }));
     };
-    // The catalog only changes identities below 0.8 confidence. Confident original
-    // tracks can start lyrics now; uncertain titles and covers retain correction first.
-    let lyricsPromise = restoreEntry?.lyrics
-      ? Promise.resolve(null) // 重新下載：舊紀錄的歌詞會原封不動沿用，不必再搜一次
-      : !cover && identity.artist && Number(identity.confidence) >= 0.8
-        ? startLyrics(identity.artist, identity.title)
-        : null;
-    // 官方時長：拿 Apple Music 目錄時長比對下載的影片，抓出額外片段。
-    // 身分信心不足時先校正歌手/歌名；已確定的歌曲則與歌詞查詢並行。
-    // resolveAppleMusicMetadata 內部走斷路器，Apple 端被打爆時會自動跳過查詢直接回 null，
-    // 不拋錯、不重試，確保匯入與歌詞照常完成。
-    let officialDurationSec = null;
-    if (!restoreEntry && this.shouldResolveAppleMetadata(info, identity, cover)) {
-      try {
-        const catalogResult = await LyricsEngine.resolveAppleMusicMetadata({
-          artist: identity.artist,
-          title: identity.title,
-          rawTitle: info.title,
-          duration: info.duration || 0,
-        });
-        if (catalogResult) {
-          officialDurationSec = typeof catalogResult.durationSec === 'number' ? catalogResult.durationSec : null;
-          // 只有原本信心不足時才拿目錄結果覆寫歌手/歌名，避免已經抓對的標題被目錄裡同名曲蓋掉。
-          if (Number(identity.confidence) < 0.8) {
-            const { durationSec, ...catalogIdentity } = catalogResult;
-            identity = { ...identity, ...catalogIdentity, reason: 'apple-catalog' };
+    // 歌名校正（Apple Music 目錄）、歌詞搜尋、原唱查詢：全是網路查詢，不碰 yt-dlp／ffmpeg。
+    const resolveDetails = async () => {
+      let id = identity;
+      // The catalog only changes identities below 0.8 confidence. Confident original
+      // tracks can start lyrics now; uncertain titles and covers retain correction first.
+      let lyricsPromise = restoreEntry?.lyrics
+        ? Promise.resolve(null) // 重新下載：舊紀錄的歌詞會原封不動沿用，不必再搜一次
+        : !cover && id.artist && Number(id.confidence) >= 0.8
+          ? startLyrics(id.artist, id.title)
+          : null;
+      // 官方時長：拿 Apple Music 目錄時長比對下載的影片，抓出額外片段。
+      // 身分信心不足時先校正歌手/歌名；已確定的歌曲則與歌詞查詢並行。
+      // resolveAppleMusicMetadata 內部走斷路器，Apple 端被打爆時會自動跳過查詢直接回 null，
+      // 不拋錯、不重試，確保匯入與歌詞照常完成。
+      let officialDurationSec = null;
+      if (!restoreEntry && this.shouldResolveAppleMetadata(info, id, cover)) {
+        try {
+          const catalogResult = await LyricsEngine.resolveAppleMusicMetadata({
+            artist: id.artist,
+            title: id.title,
+            rawTitle: info.title,
+            duration: info.duration || 0,
+          });
+          if (catalogResult) {
+            officialDurationSec = typeof catalogResult.durationSec === 'number' ? catalogResult.durationSec : null;
+            // 只有原本信心不足時才拿目錄結果覆寫歌手/歌名，避免已經抓對的標題被目錄裡同名曲蓋掉。
+            if (Number(id.confidence) < 0.8) {
+              const { durationSec, ...catalogIdentity } = catalogResult;
+              id = { ...id, ...catalogIdentity, reason: 'apple-catalog' };
+            }
           }
+        } catch (e) {
+          log.warn('Apple Music 官方時長查詢失敗，沿用本機解析: ' + e.message);
         }
-      } catch (e) {
-        log.warn('Apple Music 官方時長查詢失敗，沿用本機解析: ' + e.message);
       }
-    }
-    const officialDurationVerified = officialDurationSec != null && info.duration
-      ? Math.abs(officialDurationSec - info.duration) <= DURATION_TOLERANCE
-      : null;
-    const performer = cover ? (identity.artist || info.channel || info.uploader || '') : '';
-    if (cover) identity = { ...identity, artist: '', confidence: 0, reason: 'cover-original-unknown' };
-    let artist = identity.artist;
-    let title = identity.title;
+      const officialDurationVerified = officialDurationSec != null && info.duration
+        ? Math.abs(officialDurationSec - info.duration) <= DURATION_TOLERANCE
+        : null;
+      const performer = cover ? (id.artist || info.channel || info.uploader || '') : '';
+      if (cover) id = { ...id, artist: '', confidence: 0, reason: 'cover-original-unknown' };
+      let artist = id.artist;
+      let title = id.title;
 
-    log.info(`影片標題解析: "${info.title}" → 歌手: "${artist}", 歌名: "${title}"`);
+      log.info(`影片標題解析: "${info.title}" → 歌手: "${artist}", 歌名: "${title}"`);
 
-    // 並行執行歌詞搜尋、音訊下載與響度分析
-    const artistLookup = (cover || !artist)
-      ? LyricsEngine.resolveOriginalArtist(title, info.duration || 0).catch(() => null)
-      : Promise.resolve(null);
-    if (!lyricsPromise) lyricsPromise = startLyrics(artist, title);
-    let [lyricsResult, { downloaded, loudnessLufs }, originalArtist] = await Promise.all([lyricsPromise, audioReady, artistLookup]);
-    throwIfCancelled(options.signal);
-    // 動態歌詞頻道的「A - B【動態歌詞】」兩種順序都很常見（歌名 - 歌手、歌手 - 歌名），標題規則只能猜一邊。
-    // 猜的那邊查不到歌詞時，對調再查一次；查到了就以對調後的為準（歌詞來源確認過歌名＋歌手）。
-    if (!lyricsResult && !cover && artist && title && identity.reason === 'lyric-repost-title-artist') {
-      const swapped = await startLyrics(title, artist);
+      // 歌詞搜尋與原唱查詢並行（音訊下載與響度分析在外面同時跑）
+      const artistLookup = (cover || !artist)
+        ? LyricsEngine.resolveOriginalArtist(title, info.duration || 0).catch(() => null)
+        : Promise.resolve(null);
+      if (!lyricsPromise) lyricsPromise = startLyrics(artist, title);
+      let [lyricsResult, originalArtist] = await Promise.all([lyricsPromise, artistLookup]);
       throwIfCancelled(options.signal);
-      if (swapped) {
-        lyricsResult = swapped;
-        [artist, title] = [title, artist];
+      // 動態歌詞頻道的「A - B【動態歌詞】」兩種順序都很常見（歌名 - 歌手、歌手 - 歌名），標題規則只能猜一邊。
+      // 猜的那邊查不到歌詞時，對調再查一次；查到了就以對調後的為準（歌詞來源確認過歌名＋歌手）。
+      if (!lyricsResult && !cover && artist && title && id.reason === 'lyric-repost-title-artist') {
+        const swapped = await startLyrics(title, artist);
+        throwIfCancelled(options.signal);
+        if (swapped) {
+          lyricsResult = swapped;
+          [artist, title] = [title, artist];
+        }
       }
+      if (originalArtist?.artist) artist = originalArtist.artist;
+      return { identity: id, artist, title, performer, lyricsResult, originalArtist, officialDurationVerified };
+    };
+    // 歌名、歌手、歌詞相關的欄位（一般匯入直接放進 track；播放模式晚一步用 lateDetails 補上）。
+    const detailFields = (d) => ({
+      title: d.title || info.title,
+      artist: d.artist || '',
+      performer: d.performer,
+      artistConfidence: d.originalArtist?.confidence || d.identity.confidence || 0,
+      needsArtistConfirmation: !d.artist,
+      artistCandidates: d.originalArtist?.candidates || [],
+      // 優先採用 Apple Music 官方目錄時長比對（跟哪個歌詞來源命中無關，覆蓋率更完整）；
+      // 查不到官方時長（斷路器暫停/歌曲不在目錄/API 失敗）才退回歌詞來源自己回報的比對結果。
+      lyricsDurationVerified: typeof d.officialDurationVerified === 'boolean'
+        ? d.officialDurationVerified
+        : (typeof d.lyricsResult?.durationVerified === 'boolean' ? d.lyricsResult.durationVerified : null),
+      lyrics: d.lyricsResult ? d.lyricsResult.lyrics : null,
+      lyricsType: d.lyricsResult ? d.lyricsResult.type : null,
+      // 關鍵：帶上「已解析(且會被非同步羅馬化就地填入 phonetic/xieyin)」的 parsedLyrics，
+      // 否則顯示端只拿到原始歌詞字串、自己重解析→沒有拼音/諧音；逐字(KRC)尤其明顯。
+      // play:track 也會用這份在播放當下補做羅馬化並廣播。
+      parsedLyrics: d.lyricsResult ? (d.lyricsResult.parsedLyrics || null) : null,
+      // 歌詞來源（betterlyrics／kugou／lrclib…）：上傳路徑一直有帶，YouTube 匯入（大多數歌）卻漏了。
+      // 少了它，社群偏移回饋不分來源記票、換歌詞來源時「各來源記住的偏移」第一次切換就失效。
+      lyricsSource: (d.lyricsResult && d.lyricsResult.source) || null,
+      ...(d.lyricsResult && Number.isFinite(d.lyricsResult.lrcOffset) && d.lyricsResult.lrcOffset !== 0 ? { lrcOffset: d.lyricsResult.lrcOffset } : {}),
+    });
+
+    let details;
+    let detailsTask = null;
+    let downloaded;
+    let loudnessLufs;
+    if (deferLyrics) {
+      detailsTask = resolveDetails();
+      detailsTask.catch(() => {});
+      ({ downloaded, loudnessLufs } = await audioReady);
+      throwIfCancelled(options.signal);
+      // 先用影片標題解析出來的歌名、歌手（還沒有 Apple 校正與原唱查詢）
+      details = {
+        identity: cover ? { ...identity, artist: '', confidence: 0 } : identity,
+        artist: cover ? '' : identity.artist,
+        title: identity.title,
+        performer: cover ? (identity.artist || info.channel || info.uploader || '') : '',
+        lyricsResult: null,
+        originalArtist: null,
+        officialDurationVerified: null,
+      };
+    } else {
+      let audio;
+      [details, audio] = await Promise.all([resolveDetails(), audioReady]);
+      ({ downloaded, loudnessLufs } = audio);
+      throwIfCancelled(options.signal);
     }
-    if (originalArtist?.artist) artist = originalArtist.artist;
-    // 播放暫存以影片 id 當檔名（videoId.mp3），不改成「歌手 - 歌名」：暫存靠 id 找檔、淘汰。
+    const { artist, title, lyricsResult } = details;
+    // 播放暫存以影片 id 當檔名（videoId.副檔名），不改成「歌手 - 歌名」：暫存靠 id 找檔、淘汰。
     const filename = options.playerCacheDir
       ? path.basename(downloaded.filePath)
       : this.renameToReadableFilename(downloaded.filePath, downloaded.outputDir, artist, title);
@@ -835,32 +898,12 @@ class AudioProcessor {
       id: info.id || path.basename(filename, path.extname(filename)),
       filename,
       originalName: info.title,
-      title: title || info.title,
-      artist: artist || '',
-      performer,
+      ...detailFields(details),
       uploader: info.uploader || info.channel || '',
       isCover: cover,
-      artistConfidence: originalArtist?.confidence || identity.confidence || 0,
-      needsArtistConfirmation: !artist,
-      artistCandidates: originalArtist?.candidates || [],
-      // 優先採用 Apple Music 官方目錄時長比對（跟哪個歌詞來源命中無關，覆蓋率更完整）；
-      // 查不到官方時長（斷路器暫停/歌曲不在目錄/API 失敗）才退回歌詞來源自己回報的比對結果。
-      lyricsDurationVerified: typeof officialDurationVerified === 'boolean'
-        ? officialDurationVerified
-        : (typeof lyricsResult?.durationVerified === 'boolean' ? lyricsResult.durationVerified : null),
       album: info.album || '',
       duration: info.duration || 0,
       cover: info.thumbnail || null,
-      lyrics: lyricsResult ? lyricsResult.lyrics : null,
-      lyricsType: lyricsResult ? lyricsResult.type : null,
-      // 關鍵：帶上「已解析(且會被非同步羅馬化就地填入 phonetic/xieyin)」的 parsedLyrics，
-      // 否則顯示端只拿到原始歌詞字串、自己重解析→沒有拼音/諧音；逐字(KRC)尤其明顯。
-      // play:track 也會用這份在播放當下補做羅馬化並廣播。
-      parsedLyrics: lyricsResult ? (lyricsResult.parsedLyrics || null) : null,
-      // 歌詞來源（betterlyrics／kugou／lrclib…）：上傳路徑一直有帶，YouTube 匯入（大多數歌）卻漏了。
-      // 少了它，社群偏移回饋不分來源記票、換歌詞來源時「各來源記住的偏移」第一次切換就失效。
-      lyricsSource: (lyricsResult && lyricsResult.source) || null,
-      ...(lyricsResult && Number.isFinite(lyricsResult.lrcOffset) && lyricsResult.lrcOffset !== 0 ? { lrcOffset: lyricsResult.lrcOffset } : {}),
       loudnessLufs,
       source: 'youtube',
       url,
@@ -869,7 +912,18 @@ class AudioProcessor {
     // 重新下載一定掛回原本那筆：就算 yt-dlp 沒回 info.id，也不能變成一筆新紀錄。
     if (restoreEntry) track.id = String(options.restoreTrackId);
     // 播放模式到這裡就結束：不查歌曲庫、不去重、不寫 library.json（播放模式不碰歌曲庫）。
-    if (options.playerCacheDir) return { ...track, channelId: info.channelId || '' };
+    if (options.playerCacheDir) {
+      audioDelivered = true;
+      const result = { ...track, channelId: info.channelId || '' };
+      // 播放模式：歌名校正與歌詞在背景跑完後補上（失敗或取消時給 null，這首就照沒有歌詞播）。
+      if (detailsTask) {
+        result.lateDetails = detailsTask.then((d) => detailFields(d), (error) => {
+          if (!(error instanceof ImportCancelledError)) log.warn(`播放模式背景找歌詞失敗：${error.message}`);
+          return null;
+        });
+      }
+      return result;
+    }
 
     // 落地前去重：同一首歌被不同 YouTube 上傳各匯入一次，videoId 不同，上面的快取命中
     // 完全擋不住（2026-09-08 實測：「北極雪」被兩個上傳各收一份）。這裡用「歌手+歌名」
@@ -1914,6 +1968,11 @@ class AudioProcessor {
         throw require('../utils/import-error').toUnreachableErrorIfAll(attemptErrors, lastError || new Error('yt-dlp 下載失敗'));
       }
       rejectMetadata('yt-dlp 下載完成但未提供影片 metadata');
+      // 播放模式：瀏覽器本來就能直接播 YouTube 給的音訊（opus／m4a），不必轉 mp3（平均省 3～8 秒）。
+      // 只收純音訊的容器；HLS 退路下到的 mp4 可能帶影像，照舊轉。
+      if (options.keepOriginalAudio && PLAYABLE_ORIGINAL_AUDIO_EXTS.has(path.extname(downloaded.cleanPath).toLowerCase())) {
+        return { filePath: downloaded.cleanPath, outputDir, downloadMs: downloaded.downloadMs, keptOriginal: true };
+      }
       try {
         onProgress('正在轉換音訊');
         const filePath = await withFfmpegLock(() => this.convertToMp3(downloaded.cleanPath, signal));

@@ -402,7 +402,7 @@ test('加進歌曲庫：音檔、歌詞、偏移、選的歌詞來源都照直�
   player.start('yt:aaaaaaaa');
   player.setLyrics('yt:aaaaaaaa', { lyrics: '[00:02.00]選的', lyricsType: 'lrc', source: 'qq' });
   player.setOffset('yt:aaaaaaaa', 'set', 700);
-  const result = player.addToLibrary('yt:aaaaaaaa');
+  const result = await player.addToLibrary('yt:aaaaaaaa');
   assert.equal(result.ok, true);
   const entry = library.getEntry('aaaaaaaa');
   assert.equal(entry.title, '歌 aaaaaaaa');
@@ -413,9 +413,114 @@ test('加進歌曲庫：音檔、歌詞、偏移、選的歌詞來源都照直�
   assert.ok(player._cache.has('aaaaaaaa'), '暫存那份還在（複製，不是搬走）');
   assert.equal(ctx.trackOffsets.get('aaaaaaaa'), 700);
   assert.equal(ctx.manualLyricsCache.get('aaaaaaaa').source, 'qq');
-  const again = player.addToLibrary('yt:aaaaaaaa');
+  const again = await player.addToLibrary('yt:aaaaaaaa');
   assert.equal(again.code, 'ALREADY_IN_LIBRARY');
   assert.equal(library.library.size, 1);
+});
+
+// ════════════════════════ 先播、歌詞晚到（不轉檔） ════════════════════════
+
+/** 假的下載：留 YouTube 原本的 webm，沒有歌詞；歌名校正與歌詞由 lateDetails 晚一點給。 */
+function lateAudioProcessor() {
+  const pending = new Map();
+  const audio = fakeAudioProcessor();
+  const ffmpeg = [];
+  audio.ffmpeg = ffmpeg;
+  audio.resolveLate = (videoId, fields) => pending.get(videoId)(fields);
+  audio.fetchForPlayer = async (url, { cacheDir }) => {
+    const videoId = new URL(url).searchParams.get('v');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, `${videoId}.webm`), Buffer.alloc(2048, 2));
+    return {
+      id: videoId, filename: `${videoId}.webm`, title: `標題解析 ${videoId}`, artist: '', originalName: `原始標題 ${videoId}`,
+      uploader: '虛構頻道', duration: 200, lyrics: null, lyricsType: null, parsedLyrics: null, lyricsSource: null,
+      loudnessLufs: -14, url, source: 'youtube', videoId,
+      lateDetails: new Promise((resolve) => pending.set(videoId, resolve)),
+    };
+  };
+  audio.runFfmpegQueued = (job) => { ffmpeg.push('queued'); return job(); };
+  audio.convertToMp3 = async (inputPath) => {
+    const out = path.join(path.dirname(inputPath), `${path.basename(inputPath, path.extname(inputPath))}.mp3`);
+    fs.writeFileSync(out, Buffer.alloc(1024, 3));
+    fs.unlinkSync(inputPath);
+    ffmpeg.push('convert');
+    return out;
+  };
+  return audio;
+}
+
+test('先播：下載好就能播（不等歌詞），面板看得到「找歌詞中」；歌詞找到後補進暫存、送到 OBS、歌名換成校正後的', async () => {
+  const audio = lateAudioProcessor();
+  const { player, io } = makePlayer({ audio });
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaa')], 'yt:aaaaaaaa');
+  const result = await player.fetchToCache('yt:aaaaaaaa');
+  assert.equal(result.ok, true);
+  assert.equal(player._cache.get('aaaaaaaa').filename, 'aaaaaaaa.webm', '暫存留原本的 webm，不轉 mp3');
+  player.start('yt:aaaaaaaa');
+  const now = io.last(CONTROL_ROOM, 'player:now').payload;
+  assert.equal(now.ready, true);
+  assert.equal(now.lyricLevel, 'none');
+  assert.equal(now.lyricsPending, true, '還在找歌詞');
+  const status = io.last(CONTROL_ROOM, 'player:state').payload.queue.items.find((it) => it.key === 'yt:aaaaaaaa');
+  assert.ok(status, '佇列裡有這首');
+
+  audio.resolveLate('aaaaaaaa', { title: '校正後的歌名', artist: '校正後的歌手', lyrics: LRC, lyricsType: 'lrc', parsedLyrics: [{ time: 1000, text: '第一句' }], lyricsSource: 'lrclib' });
+  await new Promise((r) => setImmediate(r));
+  const updated = io.last(READ_ONLY_ROOM, 'lyrics:updated');
+  assert.ok(updated, '正在播這首：歌詞直接補到 OBS');
+  assert.equal(updated.payload.trackId, 'aaaaaaaa');
+  assert.equal(updated.payload.lyrics, LRC);
+  const after = io.last(CONTROL_ROOM, 'player:now').payload;
+  assert.equal(after.lyricsPending, undefined, '找完了');
+  assert.equal(after.lyricLevel, 'line');
+  assert.equal(after.title, '校正後的歌名');
+  assert.equal(after.artist, '校正後的歌手');
+  assert.equal(player._cache.readLyrics('aaaaaaaa').lyricsSource, 'lrclib', '歌詞寫進暫存，下次播直接有');
+});
+
+test('先播：背景找不到（或失敗給 null）就照沒有歌詞播；手動換過的歌詞不會被晚到的蓋掉', async () => {
+  const audio = lateAudioProcessor();
+  const { player, io } = makePlayer({ audio });
+  player.setMode('player');
+  player.playItems([yt('bbbbbbbb')], 'yt:bbbbbbbb');
+  await player.fetchToCache('yt:bbbbbbbb');
+  player.start('yt:bbbbbbbb');
+  audio.resolveLate('bbbbbbbb', null);
+  await new Promise((r) => setImmediate(r));
+  const now = io.last(CONTROL_ROOM, 'player:now').payload;
+  assert.equal(now.lyricsPending, undefined);
+  assert.equal(now.lyricLevel, 'none');
+
+  player.playItems([yt('cccccccc')], 'yt:cccccccc');
+  await player.fetchToCache('yt:cccccccc');
+  player.start('yt:cccccccc');
+  player.setLyrics('yt:cccccccc', { lyrics: '[00:02.00]手動選的', lyricsType: 'lrc', source: 'qq' });
+  const before = io.count(READ_ONLY_ROOM, 'lyrics:updated');
+  audio.resolveLate('cccccccc', { title: '歌', artist: '人', lyrics: LRC, lyricsType: 'lrc', parsedLyrics: [{ time: 1000, text: '第一句' }], lyricsSource: 'lrclib' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(io.count(READ_ONLY_ROOM, 'lyrics:updated'), before, '手動選的優先，不再送晚到的那份');
+  assert.equal(io.last(CONTROL_ROOM, 'player:now').payload.manualLyrics, true);
+});
+
+test('加進歌曲庫：暫存是 webm 時才轉成 mp3（走共用 ffmpeg 佇列），暫存那份保留', async () => {
+  const downloadsDir = freshDir('downloads');
+  const library = fakeLibraryStore();
+  const audio = lateAudioProcessor();
+  const { player } = makePlayer({ audio, library, downloadsDir });
+  player.setMode('player');
+  player.playItems([yt('dddddddd')], 'yt:dddddddd');
+  await player.fetchToCache('yt:dddddddd');
+  audio.resolveLate('dddddddd', { title: '歌名', artist: '歌手', lyrics: LRC, lyricsType: 'lrc', parsedLyrics: null, lyricsSource: 'lrclib' });
+  await new Promise((r) => setImmediate(r));
+  const result = await player.addToLibrary('yt:dddddddd');
+  assert.equal(result.ok, true);
+  assert.deepEqual(audio.ffmpeg, ['queued', 'convert']);
+  const entry = library.getEntry('dddddddd');
+  assert.match(entry.filename, /\.mp3$/);
+  assert.ok(fs.existsSync(path.join(downloadsDir, entry.filename)));
+  assert.equal(fs.readdirSync(downloadsDir).some((f) => f.endsWith('.webm')), false, '轉完不留 webm');
+  assert.ok(fs.existsSync(path.join(player._cache.filePath('dddddddd'))), '暫存那份還在');
 });
 
 // ════════════════════════ 不變量（真的 app-state） ════════════════════════

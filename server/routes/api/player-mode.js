@@ -91,11 +91,11 @@ router.post('/player/playlists/:id/refresh', requirePin, async (req, res) => {
   }
 });
 
-router.post('/player/library-add', requirePin, (req, res) => {
+router.post('/player/library-add', requirePin, async (req, res) => {
   const player = service();
   if (!player) return unavailable(res);
   try {
-    const result = player.addToLibrary(String(req.body?.key || ''));
+    const result = await player.addToLibrary(String(req.body?.key || ''));
     if (!result.ok) return res.status(result.code === 'ALREADY_IN_LIBRARY' ? 409 : 400).json({ success: false, code: result.code, title: result.title || '' });
     res.json({ success: true, title: result.title, id: result.id });
   } catch (err) {

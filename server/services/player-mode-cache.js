@@ -4,7 +4,7 @@
  * 播放模式的音檔暫存（不是歌曲庫）。
  *
  * - 位置：<data>/player-cache/（不在 downloads 裡：歌曲庫的「清理音檔」與搬移媒體資料夾都不會碰到它）
- * - 一首一個 <影片 id>.mp3；歌詞另存 <影片 id>.lyrics.json；封面縮圖 <影片 id>.thumb.jpg（有抓到才有，
+ * - 一首一個 <影片 id>.<副檔名>（YouTube 原本的 opus／m4a，播放模式不轉 mp3；加進歌曲庫時才轉）；歌詞另存 <影片 id>.lyrics.json；封面縮圖 <影片 id>.thumb.jpg（有抓到才有，
  *   算進總大小、跟音檔一起被清掉）；index.json 記大小、最後播放時間、歌名等。
  * - 總大小超過上限（預設 3 GB）時，從「最久沒播」的開始刪；正在播與下一首永遠不刪。
  * - 重開程式後照用；索引裡有、檔案卻不見的項目在載入時丟掉；沒登記的半成品檔案一併清掉。
@@ -165,6 +165,28 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     return entry;
   }
 
+  /**
+   * 播放模式先播、歌詞晚到：把背景找到的歌名、歌手與歌詞補進這首。已經被淘汰（不在暫存裡）就不補。
+   * fields 是 AudioProcessor.fetchForPlayer 的 lateDetails（title／artist／lyrics／parsedLyrics…）。
+   */
+  function applyDetails(videoId, fields) {
+    const entry = entries.get(videoId);
+    if (!entry || !fields || typeof fields !== 'object') return null;
+    const lyrics = {
+      lyrics: typeof fields.lyrics === 'string' ? fields.lyrics : null,
+      lyricsType: fields.lyricsType || null,
+      parsedLyrics: Array.isArray(fields.parsedLyrics) ? fields.parsedLyrics : null,
+      lyricsSource: fields.lyricsSource || null,
+    };
+    try { fs.writeFileSync(lyricsPath(videoId), JSON.stringify(lyrics)); } catch (_) { return null; }
+    const { lyrics: _text, parsedLyrics: _parsed, ...rest } = fields;
+    const meta = { ...entry.meta, ...rest };
+    if (!Number.isFinite(fields.lrcOffset)) delete meta.lrcOffset;
+    entry.meta = cleanMeta({ ...meta, hasLyrics: !!(lyrics.lyrics || (lyrics.parsedLyrics && lyrics.parsedLyrics.length)) });
+    save();
+    return entry;
+  }
+
   function readLyrics(videoId) {
     try {
       const data = JSON.parse(fs.readFileSync(lyricsPath(videoId), 'utf8'));
@@ -235,6 +257,7 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     get: (videoId) => entries.get(videoId) || null,
     filePath: (videoId) => (entries.has(videoId) ? audioPath(entries.get(videoId)) : null),
     thumbPath: (videoId) => thumbFile(entries.get(videoId)),
+    applyDetails,
     readLyrics,
     writeLyrics,
     touch,

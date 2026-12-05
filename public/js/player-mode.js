@@ -789,6 +789,7 @@
     const info = { ...item, ...(known.get(item.key) || {}) };
     if (info.status === 'blocked') return { text: t('playerMode.tag.blocked'), cls: 'pm-tag--blocked' };
     if (!info.lyricLevel) return null;
+    if (info.lyricLevel === 'none' && info.lyricsPending) return { text: t('playerMode.tag.searching'), cls: '' };
     if (info.lyricLevel === 'word') return { text: t('playerMode.tag.word'), cls: 'pm-tag--word' };
     if (info.lyricLevel === 'line') return { text: t('playerMode.tag.line'), cls: '' };
     return { text: t('playerMode.tag.none'), cls: 'pm-tag--none' };
@@ -1172,7 +1173,7 @@
   let lastPreviewKey = '';
 
   function buildLines(lines) {
-    const key = `${now?.key}|${lines.length}|${now?.lyricLevel}|${lines[0]?.text || ''}|${lines[lines.length - 1]?.text || ''}|${s2tTag()}`;
+    const key = `${now?.key}|${lines.length}|${now?.lyricLevel}|${now?.lyricsPending ? 1 : 0}|${lines[0]?.text || ''}|${lines[lines.length - 1]?.text || ''}|${s2tTag()}`;
     if (key === builtKey) return;
     builtKey = key;
     shownIndex = null;
@@ -1184,7 +1185,7 @@
     }));
     const empty = !lines.length;
     els.linesEmpty.hidden = !empty;
-    els.linesEmpty.textContent = !empty ? '' : !now ? t('playerMode.empty.hint') : !now.ready ? t('playerMode.lyrics.waiting') : t('playerMode.lyrics.none');
+    els.linesEmpty.textContent = !empty ? '' : !now ? t('playerMode.empty.hint') : !now.ready ? t('playerMode.lyrics.waiting') : now.lyricsPending ? t('playerMode.lyrics.searching') : t('playerMode.lyrics.none');
     void els.lines.offsetWidth;
   }
 
@@ -1238,8 +1239,10 @@
     const has = !!now;
     const level = now?.lyricLevel || 'none';
     els.lyricsStatus.textContent = !has ? '' : !now.ready ? t('playerMode.lyrics.waiting')
-      : level === 'word' ? t('playerMode.lyrics.word') : level === 'line' ? t('playerMode.lyrics.line') : t('playerMode.lyrics.none');
-    els.lyricsStatus.classList.toggle('is-missing', has && now.ready && level === 'none');
+      : level === 'word' ? t('playerMode.lyrics.word') : level === 'line' ? t('playerMode.lyrics.line')
+      : now.lyricsPending ? t('playerMode.lyrics.searching') : t('playerMode.lyrics.none');
+    // 先播、歌詞還在背景找：不標成「沒有歌詞」
+    els.lyricsStatus.classList.toggle('is-missing', has && now.ready && level === 'none' && !now.lyricsPending);
     els.swap.disabled = !has;
     const offset = has ? (now.offsetMs || 0) / 1000 : 0;
     els.offsetValue.textContent = t('playerMode.offset.value', { value: `${offset >= 0 ? '+' : '−'}${Math.abs(offset).toFixed(2)}` });

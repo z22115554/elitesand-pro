@@ -145,6 +145,7 @@ function createPlayerMode({
     lastUpdateAt: now(),
   };
   let parsedCache = new Map(); // key -> parsedLyrics（記憶裡的手動歌詞只存原文，用到才解析）
+  const lyricsPending = new Set(); // 先播、歌詞還在背景找的影片 id（attachLateDetails）
   const accountPlaylistCache = new Map(); // 帳號歌單 id -> { title, entries }（只在記憶體）
   let saveTimer = null;
   // 推薦歌曲（只在記憶體）：種子影片 id -> { at, items, error }；同一個種子同時只抓一次。
@@ -341,6 +342,7 @@ function createPlayerMode({
     const ready = isReady(item);
     const info = { status: ready ? 'ready' : 'waiting' };
     if (ready) info.lyricLevel = lyricLevelOf(lyricsFor(item));
+    if (ready && item.videoId && lyricsPending.has(item.videoId)) info.lyricsPending = true;
     return info;
   }
 
@@ -458,6 +460,7 @@ function createPlayerMode({
       ready: isReady(item),
       offsetMs: offsetFor(item, lyrics),
       lyricLevel: lyricLevelOf(lyrics),
+      ...(item.videoId && lyricsPending.has(item.videoId) ? { lyricsPending: true } : {}),
       manualLyrics: !!lyrics?.manual,
       lyricsSource: lyrics?.lyricsSource || null,
       lyricsType: lyrics?.lyricsType || null,
@@ -1095,6 +1098,56 @@ function createPlayerMode({
     return { ok: true, item };
   }
 
+  // 先播、歌詞晚到：音檔好了就交給面板播，歌名校正與歌詞在背景找（AudioProcessor 的 lateDetails）。
+  // 找的期間面板顯示「正在找歌詞」；找到時正在播這首就直接補到 OBS（跟手動換歌詞同一套事件）。
+  function attachLateDetails(videoId, task) {
+    lyricsPending.add(videoId);
+    Promise.resolve(task).then((fields) => {
+      lyricsPending.delete(videoId);
+      if (!fields || !cache.has(videoId)) {
+        emitState();
+        if (queue.current()?.videoId === videoId) emitNow();
+        return;
+      }
+      const before = queue.current();
+      const titleBefore = before?.videoId === videoId ? publicItem(before).title : null;
+      cache.applyDetails(videoId, fields);
+      for (const it of queue.items()) {
+        if (it.videoId !== videoId || it.libraryId) continue;
+        queue.updateItem(it.key, { title: fields.title || it.title, artist: fields.artist || it.artist });
+      }
+      scheduleSave();
+      const current = queue.current();
+      if (current?.videoId === videoId && !current.libraryId) {
+        // 校正後的歌名、頻道才完整：再檢查一次黑名單（跟下載完那次同一條規則）。
+        const block = neverPlayMatch(current);
+        if (block) {
+          queue.markBlocked(current.key, block.reason);
+          emitState(); emitNow();
+          notice('blocked', current, block.reason); next({ auto: true });
+          return;
+        }
+        if (playback.started && mode === 'player') {
+          const lyrics = lyricsFor(current) || {};
+          if (!lyrics.manual) {
+            toReadOnly('lyrics:updated', { trackId: displayIdOf(current), lyrics: lyrics.lyrics, lyricsType: lyrics.lyricsType, parsedLyrics: lyrics.parsedLyrics, source: lyrics.lyricsSource });
+            toReadOnly('offset:update', { trackId: displayIdOf(current), offset: offsetFor(current, lyrics) });
+            romanizeIfNeeded(current);
+          }
+          // 歌名變了：OBS 歌單的「正在播放」也跟著換（只送歌單，不送整包 state:sync，鐵則 5）。
+          if (titleBefore !== publicItem(current).title && ctx.getReadOnlySetlistPayload) toReadOnly('setlist:update', ctx.getReadOnlySetlistPayload());
+        }
+      }
+      emitState();
+      if (current?.videoId === videoId) emitNow();
+    }).catch((error) => {
+      lyricsPending.delete(videoId);
+      log.warn(`播放模式補歌詞失敗：${error.message}`);
+      emitState();
+      if (queue.current()?.videoId === videoId) emitNow();
+    });
+  }
+
   /** 下載一首到暫存（由 HTTP 路由呼叫；面板經單工匯入佇列送來）。 */
   async function fetchToCache(key, { requestId } = {}) {
     const check = canFetch(key);
@@ -1115,6 +1168,7 @@ function createPlayerMode({
       { needsAccount: (error) => typeof processor.isYouTubeAuthRequiredError === 'function' && processor.isYouTubeAuthRequiredError(error) },
     );
     cache.add(item.videoId, track);
+    if (track.lateDetails) attachLateDetails(item.videoId, track.lateDetails);
     const meta = cache.get(item.videoId).meta;
     queue.updateItem(item.key, {
       title: meta.title || item.title,
@@ -1408,7 +1462,7 @@ function createPlayerMode({
 
   // ═══════════════════════ 加進歌曲庫 ═══════════════════════
 
-  function addToLibrary(key) {
+  async function addToLibrary(key) {
     const item = queue.items().find((it) => it.key === key) || normalizeItem({ key });
     if (!item) return { ok: false, code: 'NOT_FOUND' };
     if (item.libraryId) return { ok: false, code: 'ALREADY_IN_LIBRARY', title: publicItem(item).title };
@@ -1422,9 +1476,22 @@ function createPlayerMode({
     const lyrics = lyricsFor(item) || {};
     const audioProcessor = getAudioProcessor();
     fs.mkdirSync(downloadsDir, { recursive: true });
-    let staged = path.join(downloadsDir, `${item.videoId}.mp3`);
-    if (fs.existsSync(staged)) staged = path.join(downloadsDir, `${item.videoId} ${crypto.randomBytes(3).toString('hex')}.mp3`);
-    fs.copyFileSync(cache.filePath(item.videoId), staged);
+    // 播放暫存留的是 YouTube 原本的音訊（opus／m4a，播放模式不轉檔）；歌曲庫一律 mp3（人聲分離、波形、練唱都吃它），
+    // 這裡才轉。轉檔跟匯入共用同一條 ffmpeg 佇列（鐵則 12）。
+    const source = cache.filePath(item.videoId);
+    const ext = path.extname(source).toLowerCase() || '.mp3';
+    const base = fs.existsSync(path.join(downloadsDir, `${item.videoId}.mp3`)) || fs.existsSync(path.join(downloadsDir, `${item.videoId}${ext}`))
+      ? `${item.videoId} ${crypto.randomBytes(3).toString('hex')}` : item.videoId;
+    let staged = path.join(downloadsDir, `${base}${ext}`);
+    fs.copyFileSync(source, staged);
+    if (ext !== '.mp3') {
+      try {
+        staged = await audioProcessor.runFfmpegQueued(() => audioProcessor.convertToMp3(staged));
+      } catch (error) {
+        try { fs.unlinkSync(staged); } catch (_) { /* 已經不在 */ }
+        throw error;
+      }
+    }
     let filename = path.basename(staged);
     try { filename = audioProcessor.renameToReadableFilename(staged, downloadsDir, meta.artist || '', meta.title || item.title); } catch (_) { /* 留原檔名 */ }
     const parsed = Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.length ? lyrics.parsedLyrics : null;
