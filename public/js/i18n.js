@@ -2679,7 +2679,7 @@
     'audioViz.styleRingTitle': ['圓環：一圈跟著音樂鼓動的發光圓環，放在角色背後像光環；低音在上方', 'Ring: a glowing ring that pulses with the music, like a halo behind your avatar; bass is at the top', 'リング：音楽に合わせて脈打つ光の輪。キャラクターの後ろで後光のように見えます。低音は上側です', '링: 음악에 맞춰 울리는 빛나는 고리로, 캐릭터 뒤에서 후광처럼 보입니다. 저음은 위쪽입니다', '圆环：一圈跟着音乐鼓动的发光圆环，放在角色背后像光环；低音在上方'],
     'audioViz.styleWaveTitle': ['底部波浪：畫面底部三層半透明的波浪，跟著音樂起伏', 'Bottom waves: three translucent wave layers along the bottom of the screen that rise and fall with the music', '下の波：画面の下に半透明の波を 3 層重ね、音楽に合わせて上下します', '아래 물결: 화면 아래쪽에 반투명한 물결 세 겹이 음악에 맞춰 오르내립니다', '底部波浪：画面底部三层半透明的波浪，跟着音乐起伏'],
     'audioViz.styleMirrorTitle': ['鏡射長條：畫面底部一排長條，低音在中間、往左右兩側是高音', 'Mirrored bars: a row of bars along the bottom, with bass in the middle and treble out toward both sides', 'ミラーバー：画面の下にバーを並べます。中央が低音で、左右に向かって高音になります', '미러 막대: 화면 아래쪽에 막대를 늘어놓습니다. 가운데가 저음이고 양옆으로 갈수록 고음입니다', '镜射长条：画面底部一排长条，低音在中间、往左右两侧是高音'],
-    'audioViz.colorLabel': ['顏色', 'Colors', '色', '색', '颜色'],
+    'audioViz.colorLabel': ['顏色', 'Color', '色', '색깔', '颜色'],
     'audioViz.colorLyric': ['跟著歌詞', 'Match lyrics', '歌詞に合わせる', '가사에 맞춤', '跟着歌词'],
     'audioViz.colorCustom': ['自訂', 'Custom', 'カスタム', '직접 선택', '自定义'],
     'audioViz.colorLyricTitle': ['跟著歌詞：用歌詞的強調色配出兩個顏色，換模板或換顏色時一起變', 'Match lyrics: builds two colors from the lyric highlight color and changes along with it when you switch templates or colors', '歌詞に合わせる：歌詞の強調色から 2 色を作り、テンプレートや色を変えると一緒に変わります', '가사에 맞춤: 가사 강조색으로 두 가지 색을 만들고, 템플릿이나 색을 바꾸면 함께 바뀝니다', '跟着歌词：用歌词的强调色配出两个颜色，换模板或换颜色时一起变'],
