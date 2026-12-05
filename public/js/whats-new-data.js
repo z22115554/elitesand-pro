@@ -217,6 +217,15 @@
 
   const UNRELEASED = [
     {
+      feature: 'audio-viz',
+      title: ['音波背景', 'Audio visualizer', 'オーディオビジュアライザー', '오디오 비주얼라이저', '音波背景'],
+      desc: ['在「歌詞後景」來源畫跟著歌曲起伏的音波，放在角色後面：圓環、底部波浪、鏡射長條三種樣式，所有歌詞模板都能用。顏色可以跟著歌詞或自己選，大小、濃淡與圓環位置都能調。',
+        'Draws a visualizer that moves with the song on the "Lyrics back" source, behind your avatar. Three styles: ring, bottom waves and mirrored bars. It works with every lyric template; colors can match the lyrics or be picked yourself, and size, strength and ring position are adjustable.',
+        '「歌詞の背景」ソースに、曲に合わせて動くビジュアライザーを描き、キャラクターの後ろに置けます。リング、下の波、ミラーバーの 3 スタイルがあり、すべての歌詞テンプレートで使えます。色は歌詞に合わせるか自分で選べ、サイズ、濃さ、リングの位置も調整できます。',
+        '"가사 뒷배경" 소스에 곡에 맞춰 움직이는 비주얼라이저를 그려 캐릭터 뒤에 둘 수 있습니다. 링, 아래 물결, 미러 막대 세 가지 스타일이 있고 모든 가사 템플릿에서 쓸 수 있습니다. 색은 가사에 맞추거나 직접 고를 수 있으며 크기, 농도, 링 위치도 조절됩니다.',
+        '在“歌词后景”来源画跟着歌曲起伏的音波，放在角色后面：圆环、底部波浪、镜射长条三种样式，所有歌词模板都能用。颜色可以跟着歌词或自己选，大小、浓淡与圆环位置都能调。'],
+    },
+    {
       title: ['修正與改善', 'Fixes and improvements', '修正と改善', '수정 및 개선', '修正与改进'],
       desc: ['部分英文歌的逐字歌詞（酷狗來源）在 OBS 上每個單字黏在一起，現在會照原文留空格；已經存進歌曲庫的歌，更新後第一次開啟會自動補回。燈牌模板的英文單字之間也不再黏住。',
         'Word-timed lyrics for some English songs (from Kugou) showed every word stuck together in OBS; spaces are now kept as in the original, and songs already in your library are fixed automatically the first time you open the app after updating. English words in the Lightboard template no longer run together either.',

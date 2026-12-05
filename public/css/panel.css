@@ -2473,6 +2473,10 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 /* 面板預覽：後景預覽 iframe 疊在歌詞預覽下面（同一個縮放），不吃滑鼠事件 */
 .obs-preview-wrap:has(.obs-preview-back) { isolation: isolate; }
 .obs-preview-wrap .obs-preview.obs-preview-back { z-index: -1; pointer-events: none; }
+/* 後景預覽載入時，兩個 iframe 元素的 color-scheme 要跟裡面那份文件一致（同上面 OBS 底圖的規則）：
+   面板是淺色主題、預覽底色是黑的時候兩邊不一致，歌詞預覽會被畫成不透明的底色，把底下的後景預覽整個蓋住。 */
+.obs-preview-wrap:has(.obs-preview-back[src]).bg-light > iframe { color-scheme: light; }
+.obs-preview-wrap:has(.obs-preview-back[src]):not(.bg-light) > iframe { color-scheme: dark; }
 .oslim-panel #lyric-pos-grid-wrap .pos-head { display: none; }
 .oslim-font-extra { display: flex; flex-direction: column; gap: 12px; }
 .oslim-font-extra[hidden] { display: none; }
@@ -2752,3 +2756,10 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 /* 暫緩上線的功能入口（程式保留、使用者看不到）。用 !important 是因為入口元素自己宣告了 display，
    單靠 hidden 屬性會被蓋掉。做好時拿掉 index.html 上的 data-held-feature 即可。 */
 [data-held-feature] { display: none !important; }
+
+/* 音波背景（app-audio-viz.js）：開關打開後才展開細項 */
+.audio-viz-body { margin-top: 8px; }
+.audio-viz-body[hidden], #audio-viz-custom-colors[hidden], #audio-viz-ring-position[hidden] { display: none; }
+.audio-viz-body > label, #audio-viz-ring-position > label { display: block; margin-top: 10px; }
+.audio-viz-body .jizura-backlayer-status { margin-top: 12px; }
+#audio-viz-custom-colors { margin-top: 10px; gap: 16px; }

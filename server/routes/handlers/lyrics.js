@@ -84,6 +84,7 @@ function cancelLyricOffsetSync(ctx, trackId) {
 }
 
 const { TEMPLATE_IDS: LYRIC_TEMPLATES, sanitizeLyricPosition } = require('../../../public/js/lyric-template-defaults');
+const { sanitize: sanitizeAudioViz } = require('../../../public/js/audio-viz-settings');
 // 已安裝的客製模板 id 由這個 store 在執行期加進 LYRIC_TEMPLATES（同一個陣列參照）。
 const customTemplateStore = () => require('../../services/custom-template-store').getCustomTemplateStore();
 
@@ -624,6 +625,11 @@ function registerLyricsHandlers(io, socket, ctx) {
       if (typeof settings[key] !== 'string' || !/^[A-Za-z0-9_-]{16,32}$/.test(settings[key])) {
         delete settings[key];
       }
+    }
+    // 音波背景（後景來源畫的頻譜圖形）：整包清理成合法值；不是物件就不落地
+    if (settings.audioViz !== undefined) {
+      if (settings.audioViz && typeof settings.audioViz === 'object' && !Array.isArray(settings.audioViz)) settings.audioViz = sanitizeAudioViz(settings.audioViz);
+      else delete settings.audioViz;
     }
     // 合併（容許部分更新）
     playState.lyricSettings = { ...playState.lyricSettings, ...settings };

@@ -2070,6 +2070,47 @@
               </div>
             </div>
           </details>
+
+          <!-- ═══ 音波背景：「歌詞後景」來源畫的頻譜圖形，所有歌詞模板都能用（app-audio-viz.js、display-audio-viz.js）═══ -->
+          <details class="card card-collapse" id="audio-viz-card" data-settings-workspace-group="appearance advanced" data-lyrics-search="音波 頻譜 音樂 背景 後景 圓環 波浪 長條 visualizer spectrum">
+            <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg><span data-i18n="audioViz.title" data-new-feature="audio-viz" data-new-placement="after">音波背景</span></summary>
+            <div class="card-collapse-body">
+              <div class="field" id="audio-viz-field">
+                <div class="switch-row">
+                  <div><div class="label" data-i18n="audioViz.label">顯示音波背景</div><div class="sub" data-i18n="audioViz.hint">在「歌詞後景」來源畫跟著歌曲起伏的音波，放在角色後面。所有歌詞模板都能用；音波跟的是歌曲本身，麥克風的聲音不會讓它動。</div></div>
+                  <label class="switch"><input id="audio-viz-on" type="checkbox"><span class="track"></span></label>
+                </div>
+                <div class="audio-viz-body" id="audio-viz-body" hidden>
+                  <label data-i18n="audioViz.styleLabel">樣式</label>
+                  <div class="style-thumb-row" id="audio-viz-style-buttons">
+                    <button class="style-thumb active" data-audio-viz-style="ring" type="button" data-i18n-title="audioViz.styleRingTitle" title="圓環：一圈跟著音樂鼓動的發光圓環，放在角色背後像光環；低音在上方"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">環</span></span><span class="style-thumb-label" data-i18n="audioViz.styleRing">圓環</span></button>
+                    <button class="style-thumb" data-audio-viz-style="wave" type="button" data-i18n-title="audioViz.styleWaveTitle" title="底部波浪：畫面底部三層半透明的波浪，跟著音樂起伏"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">浪</span></span><span class="style-thumb-label" data-i18n="audioViz.styleWave">底部波浪</span></button>
+                    <button class="style-thumb" data-audio-viz-style="mirror" type="button" data-i18n-title="audioViz.styleMirrorTitle" title="鏡射長條：畫面底部一排長條，低音在中間、往左右兩側是高音"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">條</span></span><span class="style-thumb-label" data-i18n="audioViz.styleMirror">鏡射長條</span></button>
+                  </div>
+                  <label data-i18n="audioViz.colorLabel">顏色</label>
+                  <div class="style-thumb-row" id="audio-viz-color-buttons">
+                    <button class="style-thumb active" data-audio-viz-color-mode="lyric" type="button" data-i18n-title="audioViz.colorLyricTitle" title="跟著歌詞：用歌詞的強調色配出兩個顏色，換模板或換顏色時一起變"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">詞</span></span><span class="style-thumb-label" data-i18n="audioViz.colorLyric">跟著歌詞</span></button>
+                    <button class="style-thumb" data-audio-viz-color-mode="custom" type="button" data-i18n-title="audioViz.colorCustomTitle" title="自訂：自己選兩個顏色，音波在兩色之間漸層"><span class="style-thumb-preview" aria-hidden="true"><span class="style-thumb-char">選</span></span><span class="style-thumb-label" data-i18n="audioViz.colorCustom">自訂</span></button>
+                  </div>
+                  <div class="field-row audio-viz-colors" id="audio-viz-custom-colors" hidden>
+                    <div><label for="audio-viz-color1" data-i18n="audioViz.color1Label">主色</label><input id="audio-viz-color1" type="color" value="#ffb86b"></div>
+                    <div><label for="audio-viz-color2" data-i18n="audioViz.color2Label">副色</label><input id="audio-viz-color2" type="color" value="#8a7dff"></div>
+                  </div>
+                  <label for="audio-viz-size"><span data-i18n="audioViz.sizeLabel">大小</span> <span id="audio-viz-size-val" class="val">100%</span></label>
+                  <input id="audio-viz-size" type="range" min="50" max="200" step="5" value="100">
+                  <label for="audio-viz-opacity"><span data-i18n="audioViz.opacityLabel">濃淡</span> <span id="audio-viz-opacity-val" class="val">100%</span></label>
+                  <input id="audio-viz-opacity" type="range" min="20" max="100" step="5" value="100">
+                  <div id="audio-viz-ring-position">
+                    <label for="audio-viz-ring-x"><span data-i18n="audioViz.ringXLabel">圓環左右位置</span> <span id="audio-viz-ring-x-val" class="val">50%</span></label>
+                    <input id="audio-viz-ring-x" type="range" min="0" max="100" step="1" value="50">
+                    <label for="audio-viz-ring-y"><span data-i18n="audioViz.ringYLabel">圓環上下位置</span> <span id="audio-viz-ring-y-val" class="val">45%</span></label>
+                    <input id="audio-viz-ring-y" type="range" min="0" max="100" step="1" value="45">
+                  </div>
+                  <p class="jizura-backlayer-status" id="audio-viz-status" role="status" aria-live="polite" data-state="none" data-i18n="audioViz.statusNone">後景來源：尚未連線。到「系統」頁的「拖到 OBS 直接建立來源」把「歌詞後景」方塊拖進 OBS，放在角色來源的下面，音波才會出現在直播畫面上。</p>
+                </div>
+              </div>
+            </div>
+          </details>
                 </div><!-- /.mw-settings -->
               </div><!-- /.modal-split -->
             </div><!-- /.modal-card -->
@@ -4697,6 +4738,8 @@
   <script src="/js/app-style-sync.js"></script>
   <script src="/js/app-obs-launcher.js"></script>
   <script src="/js/jizura-back-preview.js"></script>
+  <script src="/js/audio-viz-settings.js"></script>
+  <script src="/js/app-audio-viz.js"></script>
   <script src="/js/app-diagnostics.js"></script>
   <script src="/js/app-feedback.js"></script>
   <script src="/js/usage-telemetry-settings.js"></script>

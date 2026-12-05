@@ -196,4 +196,4 @@ async function getBeatmap(sourcePath, { cacheDir, runQueued, ffmpegPath, log } =
   return job;
 }
 
-module.exports = { analyzePcm, getBeatmap, cachePathFor, SAMPLE_RATE, RATE };
+module.exports = { analyzePcm, getBeatmap, cachePathFor, decodeMono, SAMPLE_RATE, RATE };

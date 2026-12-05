@@ -13,14 +13,15 @@
   const BACK_SRC = '/display?preview=1&layer=back';
   const t = (key, vars) => (window.I18n ? window.I18n.t(key, vars) : key);
   const pairs = [];
-  let enabled = false;
+  let enabled = false;     // 文字PV 的後景層開著
+  let vizEnabled = false;  // 音波背景開著（任何模板；app-audio-viz.js 設定）
 
   function post(frame, data) {
     try { if (frame.contentWindow && frame.getAttribute('src')) frame.contentWindow.postMessage(data, window.location.origin); } catch (_) { /* 預覽失敗不影響 OBS */ }
   }
 
   function sync(pair) {
-    const want = enabled && !!pair.front.getAttribute('src');
+    const want = (enabled || vizEnabled) && !!pair.front.getAttribute('src');
     if (want && pair.back.getAttribute('src') !== BACK_SRC) {
       pair.ready = false;
       pair.back.setAttribute('src', BACK_SRC);
@@ -60,6 +61,11 @@
     pairs.forEach(sync);
   }
 
+  function setVizEnabled(next) {
+    vizEnabled = !!next;
+    pairs.forEach(sync);
+  }
+
   // lyric-extras.js 在設定變動時呼叫 setEnabled；它比這支晚載入，所以一開始先看控制項的狀態
   const field = document.getElementById('jizura-backlayer-field');
   const box = document.getElementById('ls-jizura-back-layer');
@@ -89,5 +95,5 @@
   }
   window.addEventListener('i18n:change', renderStatus);
 
-  window.JizuraBackPreview = { setEnabled, status: () => ({ ...status }), pairs: () => pairs.map((p) => ({ loaded: p.back.hasAttribute('src'), ready: p.ready })) };
+  window.JizuraBackPreview = { setEnabled, setVizEnabled, status: () => ({ ...status }), pairs: () => pairs.map((p) => ({ loaded: p.back.hasAttribute('src'), ready: p.ready })) };
 })();

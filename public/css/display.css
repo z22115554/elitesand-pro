@@ -74,6 +74,18 @@ html, body {
   background: transparent !important;
 }
 
+/* ═══ 音波背景（display-audio-viz.js；只有歌詞後景頁會建立這張畫布）═══
+   在後景頁最底下：文字PV 的後景畫在它上面。 */
+#audio-viz-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
 /* ═══ 自訂背景（Phase 4）═══
    預設無 background-image = 透明，行為與加此功能前完全一致。
    z-index 低於歌詞容器；緊急隱藏時與歌詞一併淡出（見 display.js applyEmergencyHide）。 */

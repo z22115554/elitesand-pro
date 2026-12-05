@@ -29,6 +29,7 @@ const esbuild = require('esbuild');
 const SERVER_REQUIRED_PUBLIC_JS = [
   'practice/practice-fx.js', // server/services/practice-overlay.js 共用演出風格與 OBS 外觀預設
   'lyric-template-defaults.js',
+  'audio-viz-settings.js', // server/routes/handlers/lyrics.js 共用音波背景設定的清理
   'custom-template-schema.js', // server/services/custom-template-*.js 共用客製模板 manifest／設定宣告的驗證
   'playback-sequence.js', // server/state/app-state.js、handlers/playback.js 共用尾奏收尾秒數驗證
   'setlist-style-schema.js',

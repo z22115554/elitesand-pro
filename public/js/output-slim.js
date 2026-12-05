@@ -379,7 +379,7 @@
       intent('blocking', [byId('lyric-pos-fine-wrap'), workspaceCard('layout'), byId('stage-safe-margin-field'), byId('columnflow-safe-margin-field'), byId('typewriter-padding-field')]),
       intent('motion', [byId('style-preset-field'), byId('style-tune-field'), byId('intensity-field')]),
       intent('templateOnly', templateOnlyIds.map(byId)),
-      intent('more', [...displaySwitches, fontExtra, byId('particle-fontweight-field'), byId('romaji-xieyin-card'), workspaceCard('appearance advanced'), byId('ls-reset')]),
+      intent('more', [...displaySwitches, fontExtra, byId('particle-fontweight-field'), byId('romaji-xieyin-card'), workspaceCard('appearance advanced'), byId('audio-viz-card'), byId('ls-reset')]),
     ];
     intents.forEach((box) => s3.sec.appendChild(box));
 

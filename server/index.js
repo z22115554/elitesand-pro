@@ -356,7 +356,7 @@ const practiceGuideService = createPracticeGuideService({ getLyrics: (trackId) =
 app.use('/api/practice', createPracticeRouter({ service: practiceGuideService }));
 
 const apiRoutes = require('./routes/api');
-app.use(['/audio', '/beatmap', '/background', '/typewriter-sticker', '/alert-show/custom', '/api/cover', '/custom-templates'],
+app.use(['/audio', '/beatmap', '/spectrum', '/background', '/typewriter-sticker', '/alert-show/custom', '/api/cover', '/custom-templates'],
   require('./middleware/require-media-access').requireMediaAccess);
 {
   // 客製歌詞模板（匯入／移除／開發者模式）。socketApi 在下面才建立，回呼只在請求進來時才用到它。
@@ -498,6 +498,30 @@ app.get('/beatmap/:id', async (req, res) => {
   } catch (err) {
     log.warn(`節拍讀取失敗 track=${req.params.id}: ${err.message}`);
     res.status(500).json({ ok: false, error: 'BEATMAP_FAILED' });
+  }
+});
+
+// ─── 音波背景：歌曲的頻譜（server/services/spectrum-analysis.js）───
+// 歌詞後景頁（OBS 來源、Spout 後景與面板預覽）用；存取規則同 /beatmap。有分離好的伴奏檔就分析伴奏，沒有就分析原檔。
+// 第一次會跑 ffmpeg 解碼並寫快取，之後直接讀快取。回應是二進位（格式見 spectrum-analysis.js 開頭）。
+app.get('/spectrum/:id', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const entry = require('./services/library-store').getEntry(String(req.params.id || ''));
+  if (!entry || !entry.filename) return res.status(404).json({ ok: false, error: 'NO_AUDIO' });
+  try {
+    const inDownloads = (name) => path.join(downloadsDir, path.basename(name));
+    const source = entry.instrumentalFile && fs.existsSync(inDownloads(entry.instrumentalFile))
+      ? inDownloads(entry.instrumentalFile) : inDownloads(entry.filename);
+    const data = await require('./services/spectrum-analysis').getSpectrum(source, {
+      cacheDir: path.join(dataDir, 'spectrums'),
+      runQueued: (job) => require('./services/audio-processor').runFfmpegQueued(job),
+      log,
+    });
+    if (!data) return res.status(422).json({ ok: false, error: 'SPECTRUM_FAILED' });
+    res.type('application/octet-stream').send(data);
+  } catch (err) {
+    log.warn(`頻譜讀取失敗 track=${req.params.id}: ${err.message}`);
+    res.status(500).json({ ok: false, error: 'SPECTRUM_FAILED' });
   }
 });
 

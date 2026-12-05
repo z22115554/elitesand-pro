@@ -114,6 +114,10 @@
       if (connected && !isPreviewClient && layerState.selfReady) layerState.sendReady(true);
     });
     backVisibility.install();
+    // 音波背景：只畫在後景頁（任何歌詞模板都能開）。時間用音訊時間，不含歌詞偏移。
+    if (window.DisplayAudioViz) {
+      window.DisplayAudioViz.attach({ getTimeMs: () => getCurrentTimeMs(), isPlaying: () => isControllerPlaying, isPreview: isPreviewClient });
+    }
   } else if (!isPreviewClient) {
     // OBS 前景只看 OBS 後景來源（ready）；Spout 前景只看 Spout 後景輸出（spoutReady）。Spout 沒開後景時照舊畫完整的單層，
     // 不可以因為 OBS 的後景來源在畫就把後景裝飾交出去（反過來也一樣）
@@ -558,6 +562,7 @@
     isControllerPlaying = false;
     // hard：整首播完，連歌詞來源一起清掉並停時鐘，殘留的一幀 onFrame 也不會把最後一句畫回來
     KaraokeEngine.clearDisplay({ hard: true });
+    if (window.DisplayAudioViz) window.DisplayAudioViz.setTrack(null); // 音波背景跟著淡出
     hideMetronome();
   });
 
@@ -746,6 +751,7 @@
   function syncTrackMetaDataset(track) {
     const title = track && typeof track.title === 'string' ? track.title.slice(0, 80) : '';
     const artist = track && typeof track.artist === 'string' ? track.artist.slice(0, 60) : '';
+    if (window.DisplayAudioViz) window.DisplayAudioViz.setTrack(track);
     if (title) document.body.dataset.lbTitle = title; else delete document.body.dataset.lbTitle;
     if (artist) document.body.dataset.lbArtist = artist; else delete document.body.dataset.lbArtist;
     if (KaraokeEngine.setTrackMeta) {
@@ -888,6 +894,8 @@
     }
     // 自訂背景（Phase 4）
     applyBackgroundSettings(s);
+    // 音波背景（後景頁才有畫布；其他頁面呼叫了也不做事）
+    if (window.DisplayAudioViz) window.DisplayAudioViz.applySettings(s);
   }
 
   // ─── 自訂背景（Phase 4）───
@@ -979,6 +987,9 @@
     if (d && d.type === 'lyric-settings:preview' && d.settings) {
       applyIncomingLyricSettings(d.settings, 'panel');
       if (layoutController) layoutController.refresh();
+    } else if (d && d.type === 'audio-viz:preview' && d.audioViz) {
+      // 面板拖音波背景的滑桿時先送到預覽（不等伺服器往返）；只帶 audioViz，不動歌詞設定
+      if (window.DisplayAudioViz) window.DisplayAudioViz.applySettings({ audioViz: d.audioViz });
     } else if (d && d.type === 'lyric-layout:set') {
       setLayoutMode(d);
     } else if (d && d.type === 'lyrics-preview:sample') {
@@ -1006,12 +1017,14 @@
     hideMetronome();
     if (obsProgressFill) obsProgressFill.style.opacity = '0';
     if (backgroundEl) backgroundEl.style.opacity = '0';
+    if (window.DisplayAudioViz) window.DisplayAudioViz.setHidden(true);
   }
   function clearEmergencyHide() {
     lyricsContainer.style.opacity = '1';
     lyricsContainer.style.pointerEvents = '';
     if (obsProgressFill) obsProgressFill.style.opacity = '';
     if (backgroundEl) applyBackgroundSettings({ displayBgOpacity: lastDisplayBgOpacity });
+    if (window.DisplayAudioViz) window.DisplayAudioViz.setHidden(false);
   }
 
   SocketClient.on('emergency:hide', () => {
