@@ -4,7 +4,7 @@
  * - 跟歌詞模板無關：任何模板都能開，畫在後景頁最底下的一張 canvas（文字PV 的後景畫在它上面）。
  * - 歌詞頁沒有聲音，資料來自伺服器預先算好的頻譜（/spectrum/:id，格式見 server/services/spectrum-analysis.js），
  *   照 display.js 的播放時間取用；所以暫停、跳轉、變速都自然跟上，前景頁完全不受影響。
- * - 三種樣式：ring 圓環（低音在上方，左右對稱，放在角色背後像光環）、wave 底部波浪（三層）、
+ * - 三種樣式：ring 圓環（低音在上方，左右對稱，一圈細圓加放射狀的音波線）、wave 底部波浪（三層）、
  *   mirror 左右鏡射長條（低音在畫面中線，往兩側是高音）。
  * - 發光用漸層與「縮小畫布模糊後放大」做，不用 shadowBlur（1080p 的軟體繪製會掉幀）。
  * - 緊急隱藏時整張 canvas 隱藏（只動自己的元素，鐵則 11）。面板預覽沒有歌在播時畫一段示意的假頻譜，方便調外觀。
@@ -185,82 +185,93 @@
   }
 
   // ─── 圓環 ───
-  // 低音在正上方、往下是高音，左右對稱：角色擋住圓環下半時，動得最大的地方剛好在頭的周圍。
+  // 一圈細圓加上往外放射的一條一條音波線。低音在正上方、往下是高音，左右對稱：
+  // 角色擋住圓環下半時，動得最大的地方剛好在頭的周圍。
   const RING_BANDS = 40; // 最高的幾個頻帶幾乎不動，不排進圓環
-  const RING_KERNEL = [1, 2, 3, 2, 1];
-  function ringPoints(values, cx, cy, radius, amp) {
-    const half = [];
-    for (let i = 0; i < RING_BANDS; i++) {
-      // 跟左右各兩個鄰居加權平均：輪廓是幾個圓順的大鼓包，不是一格一格的齒輪
-      let v = 0;
-      for (let k = -2; k <= 2; k++) v += values[Math.max(0, Math.min(RING_BANDS - 1, i + k))] * RING_KERNEL[k + 2];
-      half.push(radius + Math.pow(v / 9, 1.5) * amp);
+  const RING_LINES = 180; // 整圈的線數（左右各一半）
+  function ringValue(values, pos) {
+    const i = Math.floor(pos), t = pos - i;
+    return values[i] * (1 - t) + values[Math.min(RING_BANDS - 1, i + 1)] * t;
+  }
+  /** 把整圈的放射線加進目前路徑：每條從 radius + gap 往外長，長度跟著該角度的頻帶 */
+  function ringLines(target, values, cx, cy, radius, gap, minLen, amp) {
+    const halfCount = RING_LINES / 2;
+    target.beginPath();
+    for (let k = 0; k < RING_LINES; k++) {
+      const j = k < halfCount ? k : RING_LINES - 1 - k;
+      const v = ringValue(values, (j + 0.5) / halfCount * (RING_BANDS - 1));
+      const len = minLen + Math.pow(v, 1.35) * amp;
+      const angle = -Math.PI / 2 + ((k + 0.5) / RING_LINES) * TAU;
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const r0 = radius + gap;
+      target.moveTo(cx + cos * r0, cy + sin * r0);
+      target.lineTo(cx + cos * (r0 + len), cy + sin * (r0 + len));
     }
-    const points = [];
-    const total = RING_BANDS * 2;
-    for (let k = 0; k < total; k++) {
-      const i = k < RING_BANDS ? k : total - 1 - k;
-      const angle = -Math.PI / 2 + ((k + 0.5) / total) * TAU;
-      points.push([cx + Math.cos(angle) * half[i], cy + Math.sin(angle) * half[i]]);
-    }
-    return points;
   }
   function drawRing(unit, colors, vis) {
     const cx = width * settings.ringX / 100, cy = height * settings.ringY / 100;
-    const radius = 240 * unit * (1 + bass * 0.07);
-    const amp = 150 * unit;
+    const radius = 230 * unit * (1 + bass * 0.06);
+    const amp = 190 * unit;
+    const gap = 9 * unit, minLen = 3 * unit;
+    const lineW = Math.max(1.5, TAU * radius / RING_LINES * 0.5);
     const [c1, c2] = colors;
     ctx.globalCompositeOperation = 'lighter';
-    ctx.lineJoin = 'round';
-    const gradient = ctx.createLinearGradient(cx, cy - radius - amp, cx, cy + radius);
+    ctx.lineCap = 'round';
+    const gradient = ctx.createLinearGradient(cx, cy - radius - amp, cx, cy + radius + amp * 0.4);
     gradient.addColorStop(0, rgba(lighten(c1, 0.12), 1));
     gradient.addColorStop(1, rgba(c2, 1));
-    // 殘影：慢半拍、稍微大一圈的細線
-    smoothPath(ringPoints(echo, cx, cy, radius * 1.06, amp * 1.25), true);
-    ctx.strokeStyle = gradient;
-    ctx.globalAlpha = 0.3 * vis;
-    ctx.lineWidth = 1.5 * unit;
-    ctx.stroke();
-    smoothPath(ringPoints(levels, cx, cy, radius, amp), true);
-    // 環內側的光：貼著輪廓往圓心淡出，音量越大越亮
-    const inner = ctx.createRadialGradient(cx, cy, radius * 0.5, cx, cy, radius + amp);
+    // 環內側的光：往圓心淡出，音量越大越亮
+    const inner = ctx.createRadialGradient(cx, cy, radius * 0.45, cx, cy, radius);
     inner.addColorStop(0, rgba(c1, 0));
-    inner.addColorStop(0.55, rgba(c1, (0.06 + level * 0.1) * vis));
-    inner.addColorStop(1, rgba(c2, (0.16 + level * 0.2) * vis));
+    inner.addColorStop(1, rgba(c2, (0.1 + level * 0.18) * vis));
     ctx.fillStyle = inner;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, TAU);
     ctx.fill();
-    // 光暈：在縮小的畫布上畫粗線、模糊後放大貼回來（面積只有原本的 1/36，比 shadowBlur 便宜很多，也沒有一圈一圈的色階）
-    const points = ringPoints(levels, cx, cy, radius, amp);
+    // 光暈：在縮小的畫布上畫粗一點的線、模糊後放大貼回來（面積只有原本的 1/36，比 shadowBlur 便宜很多）
     const glowCtx = glowLayer();
     if (glowCtx) {
       const k = 1 / GLOW_SCALE;
       glowCtx.setTransform(1, 0, 0, 1, 0, 0);
       glowCtx.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
       glowCtx.setTransform(k, 0, 0, k, 0, 0);
-      glowCtx.filter = `blur(${Math.max(1.5, 4 * unit)}px)`;
-      glowCtx.lineJoin = 'round';
+      glowCtx.filter = `blur(${Math.max(1.5, 3.5 * unit)}px)`;
+      glowCtx.lineCap = 'round';
       glowCtx.strokeStyle = gradient;
-      const main = ctx;
-      ctx = glowCtx; smoothPath(points, true); ctx = main;
-      glowCtx.globalAlpha = 0.5;
-      glowCtx.lineWidth = 70 * unit;
-      glowCtx.stroke();
+      ringLines(glowCtx, levels, cx, cy, radius, gap, minLen, amp);
       glowCtx.globalAlpha = 1;
-      glowCtx.lineWidth = 26 * unit;
+      glowCtx.lineWidth = lineW * 3.2;
       glowCtx.stroke();
-      ctx.globalAlpha = Math.min(1, 0.6 + level * 0.55) * vis;
+      glowCtx.beginPath();
+      glowCtx.arc(cx, cy, radius, 0, TAU);
+      glowCtx.lineWidth = 22 * unit;
+      glowCtx.stroke();
+      ctx.globalAlpha = Math.min(1, 0.55 + level * 0.5) * vis;
       ctx.drawImage(glowCanvas, 0, 0, glowCanvas.width * GLOW_SCALE, glowCanvas.height * GLOW_SCALE);
     }
-    // 主環：一條有顏色的線，上面再疊接近白色的細線當燈管
-    smoothPath(points, true);
+    // 殘影：慢半拍、長一點的淡線
+    ctx.strokeStyle = gradient;
+    ringLines(ctx, echo, cx, cy, radius, gap, minLen, amp * 1.18);
+    ctx.globalAlpha = 0.22 * vis;
+    ctx.lineWidth = lineW;
+    ctx.stroke();
+    // 主線
+    ringLines(ctx, levels, cx, cy, radius, gap, minLen, amp);
+    ctx.globalAlpha = 0.95 * vis;
+    ctx.lineWidth = lineW;
+    ctx.stroke();
+    // 中間那一圈細圓：有顏色的線上疊一條接近白色的細線
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, TAU);
     ctx.globalAlpha = 0.85 * vis;
-    ctx.lineWidth = 7 * unit;
+    ctx.lineWidth = 4.5 * unit;
     ctx.stroke();
     ctx.strokeStyle = rgba(lighten(c1, 0.78), 1);
-    ctx.globalAlpha = 0.95 * vis;
-    ctx.lineWidth = 2.4 * unit;
+    ctx.globalAlpha = 0.9 * vis;
+    ctx.lineWidth = 1.6 * unit;
     ctx.stroke();
     ctx.globalAlpha = 1;
+    ctx.lineCap = 'butt';
     ctx.globalCompositeOperation = 'source-over';
   }
 
