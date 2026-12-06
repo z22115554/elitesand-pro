@@ -328,6 +328,7 @@
   // 才會跟著變快/變慢。變調（pitch）在純視覺端沒有任何效果，已於 2026-09 移除。
   let currentPlaybackRate = 1.0; // 播放速率，0.5 ~ 1.5
   let metronomeEnabled = false;  // 前奏倒數提示開關（預設關；面板的狀態送到後照它的）
+  let emergencyOverlayHidden = false;
   let audioDuration = 0;         // 當前歌曲總時長（秒），由面板 lyrics:sync 的 duration 驅動
 
   /**
@@ -385,7 +386,7 @@
         applySectionAwareTemplate(timeMs);
 
         // Phase 7: 更新前奏倒數視覺節拍器
-        updateIntroMetronome(timeMs);
+        if (!emergencyOverlayHidden) updateIntroMetronome(timeMs);
 
         // Phase 7: 更新極細進度條
         updateProgressBar(timeMs);
@@ -916,7 +917,8 @@
     }
     if (typeof s.displayBgOpacity === 'number') {
       lastDisplayBgOpacity = Math.max(0, Math.min(1, s.displayBgOpacity));
-      backgroundEl.style.opacity = String(lastDisplayBgOpacity);
+      // Store changes while hidden without restoring the rendered background.
+      if (!emergencyOverlayHidden) backgroundEl.style.opacity = String(lastDisplayBgOpacity);
     }
     if (typeof s.displayBgFit === 'string') {
       const sizeMap = { cover: 'cover', contain: 'contain', fill: '100% 100%' };
@@ -1016,6 +1018,7 @@
   // 緊急隱藏＝只隱藏「自家的」疊加元素（歌詞/節拍器/進度條）。
   // 絕對不能用全黑遮罩蓋畫面——OBS 疊加層是透明的，黑幕會把使用者的整個場景蓋掉（實機回報）。
   function applyEmergencyHide() {
+    emergencyOverlayHidden = true;
     lyricsContainer.style.opacity = '0';
     lyricsContainer.style.pointerEvents = 'none';
     hideMetronome();
@@ -1024,6 +1027,7 @@
     if (window.DisplayAudioViz) window.DisplayAudioViz.setHidden(true);
   }
   function clearEmergencyHide() {
+    emergencyOverlayHidden = false;
     lyricsContainer.style.opacity = '1';
     lyricsContainer.style.pointerEvents = '';
     if (obsProgressFill) obsProgressFill.style.opacity = '';
