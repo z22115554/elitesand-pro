@@ -959,11 +959,21 @@
 
   /** 只更新狀態欄（下載進度每秒變好幾次，不必整份清單重畫）。 */
   function renderStatuses() {
-    els.list.querySelectorAll('[data-status-key]').forEach((node) => {
-      const key = node.dataset.statusKey;
-      const item = currentListItems().find((it) => it.key === key) || { key };
-      fillStatus(node, statusFor(item));
-    });
+    const nodes = els.list.querySelectorAll('[data-status-key]');
+    if (nodes.length) {
+      // 下載進度一秒可能更新多次。同一輪只整理一次，重複 key 保留原 find() 的第一筆。
+      const byKey = new Map();
+      const remaining = new Set(Array.from(nodes, (node) => node.dataset.statusKey));
+      for (const item of currentListItems()) {
+        const key = item.key;
+        if (remaining.delete(key)) byKey.set(key, item);
+        if (!remaining.size) break;
+      }
+      nodes.forEach((node) => {
+        const key = node.dataset.statusKey;
+        fillStatus(node, statusFor(byKey.get(key) || { key }));
+      });
+    }
     renderNowState();
   }
 
