@@ -4,7 +4,8 @@
  * 播放模式的「登入 YouTube Music」：把登入模組（server/services/youtube-account）接到播放模式。
  *
  * ── 這個工作階段是帳密等級的秘密 ───────────────────────────────────────────────
- * - 這裡只碰「狀態」（登入了沒、結果代碼、保存方式、帳號歌單的標題與首數），從來不拿 cookie 值；
+ * - 這裡只碰「狀態」（登入了沒、結果代碼、保存方式、帳號歌單的標題、首數與本機封面網址），從來不拿 cookie 值；
+ *   歌單封面另外用不帶 cookie 的匿名請求向 Google 圖片網域下載一份到本機（player-playlist-covers.js）；
  *   cookie 只活在登入模組裡、它的保存檔、以及每次 yt-dlp 執行時產生又刪掉的 cookies.txt。
  * - 送給面板的 socket 事件、HTTP 回應、日誌都只有上面那些狀態與代碼。
  * - 保存檔加密：桌面殼提供作業系統加密（os-secure-storage.js ↔ electron/secure-storage-bridge.js）
@@ -18,7 +19,9 @@
  * ────────────────────────────────────────────────────────────────────────────
  */
 
+const path = require('path');
 const { createLogger } = require('../utils/logger');
+const { createPlaylistCovers } = require('./player-playlist-covers');
 
 const log = createLogger('PlayerAccount');
 const MAX_PLAYLISTS = 200;
@@ -32,7 +35,10 @@ function createPlayerAccount({
   secureStorage = null,
   createAccount = (options) => require('./youtube-account').createYouTubeAccount(options),
   emit = () => {},
+  coverFetch = undefined,
 } = {}) {
+  // 帳號歌單的封面：下載一份到本機（匿名請求、不帶 cookie），面板只用本機網址。
+  const covers = createPlaylistCovers({ dir: dataDir ? path.join(dataDir, 'player-playlist-covers') : null, ...(coverFetch ? { fetchImpl: coverFetch } : {}) });
   let ready = null;
   let encrypted = false;
   let status = { signedIn: false, code: 'signed-out', protection: null, browserAvailable: null, signInInProgress: false };
@@ -67,7 +73,10 @@ function createPlayerAccount({
       osEncryption: encrypted,
       browserAvailable: status.browserAvailable,
       outcome: lastOutcome,
-      playlists: playlists.map((pl) => ({ ...pl })),
+      playlists: playlists.map((pl) => {
+        const cover = pl.kind === 'liked' ? null : covers.urlFor(pl.id);
+        return cover ? { ...pl, cover } : { ...pl };
+      }),
       playlistsCode,
       playlistsLoading,
     };
@@ -92,7 +101,7 @@ function createPlayerAccount({
       status = { ...status, signedIn: false, code: 'internal-error' };
     }
     loaded = true;
-    if (!status.signedIn) { playlists = []; playlistsCode = null; }
+    if (!status.signedIn) { playlists = []; playlistsCode = null; if (status.code !== 'internal-error') covers.clear().catch(() => {}); }
     changed();
     return publicStatus();
   }
@@ -112,6 +121,11 @@ function createPlayerAccount({
         list.sort((a, b) => (a.kind === 'liked' ? -1 : 0) - (b.kind === 'liked' ? -1 : 0));
         playlists = list;
         playlistsCode = null;
+        const thumbs = (Array.isArray(result.playlists) ? result.playlists : [])
+          .filter((pl) => pl && pl.kind !== 'liked' && list.some((item) => item.id === pl.id))
+          .map((pl) => ({ id: pl.id, thumbnailUrl: pl.thumbnailUrl }));
+        // 背後抓封面，不擋清單；有新封面再通知面板一次。
+        covers.sync(thumbs).then((coversChanged) => { if (coversChanged && status.signedIn) changed(); }).catch(() => {});
       } else {
         playlistsCode = result.code || 'unexpected-response';
         log.warn(`我的歌單讀取失敗：${playlistsCode}`);
@@ -214,8 +228,15 @@ function createPlayerAccount({
     loadPlaylists().catch(() => {});
   }
 
+  /** 封面路由用：這份帳號歌單在本機的封面檔（沒有回 null）。 */
+  function coverFileFor(id) {
+    if (!status.signedIn || !playlists.some((pl) => pl.id === id && pl.kind !== 'liked')) return null;
+    return covers.fileFor(id);
+  }
+
   return {
     init,
+    coverFileFor,
     refreshStatus,
     ensurePlaylistsOnce,
     publicStatus,

@@ -11,6 +11,7 @@
  * - POST /api/player/cache/clear         清除暫存
  * - GET  /api/player/audio/:key          播放用音檔（與 /audio 同一套媒體存取規則，見 server/index.js）
  * - GET  /api/player/cover/:key          封面縮圖（播放暫存裡的；同一套媒體存取規則）
+ * - GET  /api/player/playlist-cover/:id  帳號歌單封面（下載到本機的那份；同一套媒體存取規則）
  *
  * 登入 YouTube Music（server/services/player-account.js）——跟「借用瀏覽器登入狀態」一樣保護：
  * 控制權限＋PIN（requirePin），而且只接受這台電腦上的面板（非本機一律 403）。回應只有狀態與代碼，
@@ -138,6 +139,17 @@ router.get('/player/cover/:key', (req, res) => {
 // ─── 登入 YouTube Music ───
 
 const account = () => require('../../services/player-account').getActive();
+
+// 帳號歌單的封面（下載到本機的那份；跟封面同一套媒體存取規則）。沒有就 404，面板改用底色。
+router.get('/player/playlist-cover/:id', (req, res) => {
+  const file = account()?.coverFileFor?.(String(req.params.id || ''));
+  if (!file) return res.status(404).json({ error: '沒有封面' });
+  res.set('Cache-Control', 'private, max-age=600');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.sendFile(file, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: '沒有封面' });
+  });
+});
 
 /** 只給這台電腦上的面板用（帳號工作階段是帳密等級的秘密）。 */
 function desktopOnly(req, res, next) {

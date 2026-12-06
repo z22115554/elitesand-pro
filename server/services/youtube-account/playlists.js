@@ -393,6 +393,7 @@ async function fetchLibraryPlaylists({
 
 module.exports = {
   BROWSE_URL,
+  THUMBNAIL_HOSTS,
   LIBRARY_BROWSE_ID,
   LIKED_MUSIC_ID,
   fetchLibraryPlaylists,

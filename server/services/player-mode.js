@@ -447,7 +447,7 @@ function createPlayerMode({
     };
   }
 
-  /** 登入狀態（只有狀態與帳號歌單的標題，沒有任何 cookie）；沒接登入時只說「不可用」。 */
+  /** 登入狀態（只有狀態、帳號歌單的標題與本機封面網址，沒有任何 cookie）；沒接登入時只說「不可用」。 */
   function accountPanelStatus() {
     try {
       const status = ctx.playerAccount?.publicStatus?.();

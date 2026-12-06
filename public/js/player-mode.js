@@ -396,6 +396,18 @@
 
   // ═══════════════════════ 左欄：來源 ═══════════════════════
 
+  /** 左欄來源的封面：只接受同源網址（伺服器給的本機路由）；讀不到就拿掉，留底色。 */
+  function addSourceCover(art, url) {
+    if (!url || !Motion.sameOrigin(url)) return;
+    const img = el('img', 'pm-src-img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => img.remove());
+    img.src = url;
+    art.append(img);
+  }
+
   function renderSources() {
     if (!state) return;
     els.queueCount.textContent = state.queue.items.length ? String(state.queue.items.length) : '';
@@ -410,6 +422,8 @@
       open.type = 'button';
       const art = el('span', `pm-src-art ${playlist.kind === 'liked' ? 'pm-src-art--liked' : `pm-src-art--${(index + 3) % 6}`}`);
       art.setAttribute('aria-hidden', 'true');
+      // 帳號歌單的封面：伺服器下載到本機的那份（還沒抓到、或喜歡的音樂就是底色）。
+      addSourceCover(art, playlist.cover);
       open.append(art, el('span', 'pm-src-name', accountPlaylistTitle(playlist)), el('span', 'pm-src-count', playlist.count ?? ''));
       open.addEventListener('click', () => openAccountPlaylist(playlist.id));
       row.append(open);
@@ -423,14 +437,7 @@
       const art = el('span', `pm-src-art pm-src-art--${index % 6}`);
       art.setAttribute('aria-hidden', 'true');
       // 第一首已經在暫存裡的歌的封面（本機路由；伺服器只給本機的）。沒有就是漸層底色。
-      if (playlist.cover && Motion.sameOrigin(playlist.cover)) {
-        const img = el('img', 'pm-src-img');
-        img.alt = '';
-        img.decoding = 'async';
-        img.addEventListener('error', () => img.remove());
-        img.src = playlist.cover;
-        art.append(img);
-      }
+      addSourceCover(art, playlist.cover);
       open.append(art, el('span', 'pm-src-name', playlist.title), el('span', 'pm-src-count', playlist.count));
       open.addEventListener('click', () => openPlaylist(playlist.id));
       const acts = el('span', 'pm-src-acts');
