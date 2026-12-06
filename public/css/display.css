@@ -1231,6 +1231,7 @@ body.cf-show-safe-zone .cf-safe-zone-guide {
   color: var(--lyric-color, #f4efe5);
   writing-mode: vertical-rl;
   text-orientation: upright;
+  text-align: start; /* 換欄後每一欄都從最上面開始排（不寫的話會沿用外層的置中，短的那欄會浮在中間） */
   white-space: nowrap;
   line-height: 1.16;
   letter-spacing: .06em;
@@ -1271,13 +1272,20 @@ body.cf-show-safe-zone .cf-safe-zone-guide {
   min-inline-size: 0;
   text-orientation: sideways;
 }
+/* 夾在中文裡的兩位數字並排擠在同一格（直排書的慣例），不是上下各佔一格。 */
+.cf-g.cf-tcy {
+  letter-spacing: 0;
+  -webkit-text-combine: horizontal;
+  text-combine-upright: all;
+}
 .cf-g.cf-on { opacity: 1; transform: translate3d(0, 0, 0) rotate(var(--cf-rotate-rest, 0deg)) scale(1); }
 .cf-g.cf-cur { color: var(--lyric-color-active, #f0c978); text-shadow: 0 0 .42em color-mix(in srgb, var(--lyric-color-active, #f0c978) 72%, transparent); }
 .cf-col.cf-dead { opacity: 0 !important; filter: blur(6px) !important; transform: translateY(-10px) !important; }
 
 /* 字札：沿用相同時間線，只把每個字變成略有傾斜的紙札。 */
 .cf-fuda .cf-g {
-  min-inline-size: 1.22em;
+  /* 多的 2px 是邊框：格子固定這麼高，不會因為某個字落到別的字型就高矮不一 */
+  min-inline-size: calc(1.22em + 2px);
   margin-inline: .035em;
   padding-inline: .08em;
   color: rgba(34, 27, 20, .8);

@@ -5,8 +5,12 @@
  * - 每句歌詞是一個直排（vertical-rl）直行，唱到哪個字哪個字浮現（逐字素時間）
  * - 直行以固定種子的隨機欄位錯落散佈，像把字寫滿一頁紙
  * - 唱過的直行留在原地，依「距今幾句」逐級模糊＋減淡（殘影保留軌跡又不干擾當前行）
- * - 固定保留最近四句；新句補上時，最舊的一句才淡出，落點由亂數種子決定
- * - 超長句子依可用高度切成多個延續直行，往左自然續接（傳統直書換行方向）
+ * - 固定保留最近幾句；新句補上時，最舊的一句才淡出，落點由亂數種子決定
+ * - 只超出一點點的句子不換欄，整句縮小一點（最多縮到 85%）排成一欄
+ * - 真的太長才換欄：欄數取最少、每欄字數盡量平均，往左自然續接（傳統直書換行方向）；
+ *   盡量斷在標點、空白或詞的邊界，英文字不會被切開，最後一欄不會只剩一個字
+ * - 每一句的落點在排版時就整首算好：新的一句不會蓋在舊句上；真的沒有空位時，
+ *   被擋到的舊句提早淡出（新句優先）
  *
  * 兩種外觀（同一模板、同一機制）：
  * - sen（素筆）：細明朝素字，逐字浮現＋輕微下沉入定
@@ -31,7 +35,7 @@
   const { hashNoise } = LyricMotion;
 
   const LATIN_WORD_GAP_EM = 0.36;
-  const COLUMN_GLYPH_ADVANCE_EM = 1.34;
+  const COLUMN_GLYPH_ADVANCE_EM = 1.34; // 量不到實際大小時：一個直立字佔多高（故意抓大一點）
   const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{Decimal_Number}]/u;
   const DIGIT_ONLY = /^\p{Decimal_Number}+$/u;
   const LATIN_GLUE = /^[!-\/:-@\[-`{-~\u2018\u2019\u201C\u201D\u2026\u2013\u2014]$/u;
@@ -39,6 +43,18 @@
   const SIDEWAYS_FALLBACK_ADVANCE_EM = 0.6; // 量不到字寬時的保守估計（半形字大約半格多一點）
   const SIDEWAYS_EDGE_GAP_EM = 0.22;        // 橫躺的英文字跟前後中文字之間留的小空隙
   const FUDA_WORD_TAG_EM = 0.4;             // 字札外觀下，一張英文字札的留白＋邊框＋間距
+  // 為了少換一欄，一句最多縮到原本字級的 85%。排版時用的是估出來的高度（英文字寬、邊框都會有一點誤差），
+  // 所以門檻抓 87%，多留 2%，實際排出來才不會低於 85%。
+  const MIN_LINE_SCALE = 0.87;
+  const FALLBACK_SUB_EM = 1.6;              // 量不到實際大小時：一欄的寬度（字寬 1.16 + 欄距 0.44）
+  const FALLBACK_SUB_LATIN_EM = 2.05;       // 量不到實際大小時：有橫躺英文的那一欄會寬一點
+  // 換欄時的標點規則：開頭類的標點不放在欄尾，結尾類的標點（含長音、小假名）不放在欄首
+  const OPENING_PUNCT = /^[「『（(\[［{｛〈《【〔〖“‘]$/u;
+  const CLOSING_PUNCT = /^[」』）)\]］}｝〉》】〕〗”’、。，．,.!?！？；;：:…‥・·～~—–ー々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]$/u;
+  const BREAK_AFTER_PUNCT = /^[」』）)\]］}｝〉》】〕〗”’、。，．,.!?！？；;：:…‥～~—–]$/u;
+  const ROUGH = 6; // 換欄排得很勉強時加的分數：剩一個字、標點落在不該落的地方、或某一欄要縮到 85% 以下
+  const ASCII_DIGIT = /^[0-9]$/;
+  const NUMBER_JOINER = /^[.,:\/\-]$/;      // 3.14、12:30 這類數字不拆開來並排
   const DEFAULT_MAX_LINES = 4;
   const MIN_MAX_LINES = 1;
   const MAX_MAX_LINES = 6;
@@ -47,7 +63,9 @@
   const GHOST_RISE_PX = 6;    // sen 外觀殘影每級上飄量（fuda 不飄）
   const DEAD_REMOVE_MS = 750; // 淡出後移除 DOM 的延遲（略大於 CSS transition）
   const EDGE_GAP_PX = 8;
-  const COLLISION_GAP_PX = 16;
+  const COLLISION_GAP_PX = 16; // 兩句之間至少隔這個數字的兩倍
+  const FINE_X_STEPS = 24;     // 車道之間再細找的位置數
+  const FINE_Y_STEPS = 8;
   const LANE_COUNT = 4;
   const OUTER_EDGE_PERCENT = 9; // 最外側車道跟畫面邊緣的距離（沿用原本 9%）
   const DEFAULT_SAFE_MARGIN = 11; // 沿用原本 LEFT_LANES/RIGHT_LANES 隱含的中央留白（39~61）
@@ -219,6 +237,7 @@
   let plansHaveSideways = false;
   let plansFontPx = 0;
   let plansLatinWidth = 0;
+  let plansMetrics = null;
   const LATIN_PROBE = 'Hamburgefonstiv 0123456789';
   function latinProbeWidth(fontPx) {
     try {
@@ -230,9 +249,13 @@
   // 英文字母的寬度跟字型有關：字型晚一步才載入完成時，要照新字型重排一次，
   // 不然欄高會跟一開始量的不一樣。只有「英文字寬真的變了」才重排——
   // 全中文的歌、或只是多載了一批中文字，都不動。
+  // 中文字的格子大小通常跟字型無關，但還是量一次確認：真的變了（例如換到直排間距不同的字型）也要重排。
   function onFontsChanged() {
-    if (!plansHaveSideways || !plansFontPx) return;
-    if (latinProbeWidth(plansFontPx) === plansLatinWidth) return;
+    if (!plansFontPx) return;
+    const latinMoved = plansHaveSideways && latinProbeWidth(plansFontPx) !== plansLatinWidth;
+    const now = measureColumnMetrics(plansFontPx);
+    const cellMoved = !!plansMetrics && ['cellPx', 'subPx', 'subLatinPx'].some((name) => Math.abs(now[name] - plansMetrics[name]) > 0.2);
+    if (!latinMoved && !cellMoved) return;
     latinShiftKey = '';
     plansKey = '';
   }
@@ -260,7 +283,7 @@
     rootEl.style.setProperty('--cf-lat-nudge', `${(boxShift - body).toFixed(3)}em`);
   }
 
-  /** 把連續的英文／數字標成「橫躺的字」，並算出每個字母在欄內佔多少格。 */
+  /** 把連續的英文／數字標成「橫躺的字」，並算出每個字母在欄內佔多高（單位 em）。 */
   function markSidewaysWords(glyphs, fontPx) {
     if (latinMode() !== 'sideways') return;
     syncLatinShift(fontPx);
@@ -292,48 +315,297 @@
           if (startsWord) wordId += 1;
           run[k].sideways = true;
           run[k].wordId = wordId;
-          run[k].cost = sidewaysAdvanceEm(run[k].char, fontPx) / COLUMN_GLYPH_ADVANCE_EM;
-          if (startsWord && tagPerWord) run[k].cost += FUDA_WORD_TAG_EM / COLUMN_GLYPH_ADVANCE_EM;
+          run[k].em = sidewaysAdvanceEm(run[k].char, fontPx);
+          if (startsWord && tagPerWord) run[k].em += FUDA_WORD_TAG_EM;
         }
         run[0].sidewaysRunStart = i > 0;
         run[run.length - 1].sidewaysRunEnd = j < glyphs.length;
-        const edge = SIDEWAYS_EDGE_GAP_EM / COLUMN_GLYPH_ADVANCE_EM;
-        if (i > 0) run[0].cost += edge;
-        if (j < glyphs.length) run[run.length - 1].cost += edge;
+        if (i > 0) run[0].em += SIDEWAYS_EDGE_GAP_EM;
+        if (j < glyphs.length) run[run.length - 1].em += SIDEWAYS_EDGE_GAP_EM;
       }
       i = j;
     }
   }
 
+  /**
+   * 夾在中文裡的兩位數字（例如「24 小時」）並排擠在同一格，直排書都這樣排。
+   * 只處理剛好兩位的半形數字；一位數照舊一格，三位以上照舊（有英文的句子裡橫躺）。
+   * 回傳新的字陣列；owners[n] 是原本第 n 個字現在歸在哪個字上。
+   */
+  function combineDigitPairs(glyphs) {
+    const owners = glyphs.slice();
+    if (latinMode() !== 'sideways') return { glyphs, owners };
+    const isDigit = (g) => !!g && !g.sideways && ASCII_DIGIT.test(g.char);
+    const out = [];
+    let i = 0;
+    while (i < glyphs.length) {
+      const g = glyphs[i];
+      if (!isDigit(g)) { out.push(g); i += 1; continue; }
+      let j = i + 1;
+      while (j < glyphs.length && isDigit(glyphs[j]) && !glyphs[j].spaceBefore) j += 1;
+      const before = glyphs[i - 1];
+      const after = glyphs[j];
+      const partOfNumber = (!g.spaceBefore && before && NUMBER_JOINER.test(before.char) && isDigit(glyphs[i - 2]))
+        || (after && !after.spaceBefore && NUMBER_JOINER.test(after.char) && isDigit(glyphs[j + 1]));
+      if (j - i === 2 && !partOfNumber) {
+        // 兩個數字合成一個字：跟著第一個數字的時間亮，佔一格
+        const pair = { ...g, char: g.char + glyphs[i + 1].char, endMs: glyphs[i + 1].endMs, combine: true };
+        owners[i] = pair;
+        owners[i + 1] = pair;
+        out.push(pair);
+      } else {
+        for (let k = i; k < j; k += 1) out.push(glyphs[k]);
+      }
+      i = j;
+    }
+    return { glyphs: out, owners };
+  }
+
+  /**
+   * 量一個直立字實際佔多高、一欄實際多寬（外觀不同、字級不同，數字都不一樣）。
+   * 排版只在換歌或改設定時重算，所以這裡每次重量一次就好，不放進逐幀的路徑。
+   */
+  function measureColumnMetrics(fontPx) {
+    const fallback = {
+      cellPx: fontPx * COLUMN_GLYPH_ADVANCE_EM,
+      subPx: fontPx * FALLBACK_SUB_EM,
+      subLatinPx: fontPx * FALLBACK_SUB_LATIN_EM,
+    };
+    if (!rootEl) return fallback;
+    try {
+      const SAMPLE = 20;
+      const col = document.createElement('div');
+      col.className = 'cf-col';
+      col.style.visibility = 'hidden';
+      col.style.left = '0px';
+      col.style.top = '0px';
+      col.style.fontSize = `${fontPx}px`;
+      const glyph = (char, className) => {
+        const span = document.createElement('span');
+        span.className = className;
+        span.textContent = char;
+        return span;
+      };
+      const plain = document.createElement('div');
+      plain.className = 'cf-sub';
+      for (let i = 0; i < SAMPLE; i += 1) plain.appendChild(glyph('永', 'cf-g'));
+      const mixed = document.createElement('div');
+      mixed.className = 'cf-sub';
+      mixed.appendChild(glyph('永', 'cf-g'));
+      const word = document.createElement('span');
+      word.className = 'cf-w';
+      word.appendChild(glyph('H', 'cf-g cf-lat'));
+      word.appendChild(glyph('g', 'cf-g cf-lat'));
+      mixed.appendChild(word);
+      col.appendChild(plain);
+      col.appendChild(mixed);
+      rootEl.appendChild(col);
+      const cellPx = plain.offsetHeight / SAMPLE;
+      const plainWidth = plain.offsetWidth;
+      const mixedWidth = mixed.offsetWidth;
+      const colWidth = col.offsetWidth;
+      rootEl.removeChild(col);
+      if (!(cellPx > 0) || !(plainWidth > 0) || !(mixedWidth > 0) || !(colWidth > 0)) return fallback;
+      const margin = Math.max(0, (colWidth - plainWidth - mixedWidth) / 2);
+      return { cellPx, subPx: plainWidth + margin, subLatinPx: Math.max(plainWidth, mixedWidth) + margin };
+    } catch (e) { return fallback; }
+  }
+
+  // ─── 換欄 ───
+  // 切段單位是「一個直立字」或「一整個橫躺的英文字」——英文字不會被從中間切開。
+  function buildUnits(glyphs, fontPx, metrics) {
+    const units = [];
+    for (const glyph of glyphs) {
+      const last = units[units.length - 1];
+      const px = glyph.sideways ? glyph.em * fontPx : metrics.cellPx;
+      if (glyph.sideways && last && last.wordId === glyph.wordId) {
+        last.glyphs.push(glyph);
+        last.px += px;
+      } else {
+        units.push({
+          glyphs: [glyph],
+          px,
+          gapPx: glyph.wordGapBefore ? LATIN_WORD_GAP_EM * fontPx : 0, // 在欄首時不算（換欄本身就把字隔開了）
+          wordId: glyph.sideways ? glyph.wordId : -1,
+        });
+      }
+    }
+    return units;
+  }
+
+  function unitsHeightPx(units) {
+    let px = 0;
+    units.forEach((unit, i) => { px += unit.px + (i > 0 ? unit.gapPx : 0); });
+    return px;
+  }
+
+  /**
+   * 在這兩個字之間換欄有多不自然：0 最自然，數字越大越要避開。
+   * 這些數字是拿來跟「兩欄不一樣高」比的（見 wrapUnits）：為了斷在標點後，
+   * 可以接受兩欄差到大約 13 比 7；為了不切開一個詞，可以接受差到大約 12 比 8。
+   */
+  function breakPenalty(prev, next) {
+    if (OPENING_PUNCT.test(prev.char) || CLOSING_PUNCT.test(next.char)) return ROUGH;
+    if (BREAK_AFTER_PUNCT.test(prev.char) || OPENING_PUNCT.test(next.char)) return 0; // 標點後、上引號前
+    const prevAlnum = LATIN_OR_DIGIT.test(prev.char);
+    const nextAlnum = LATIN_OR_DIGIT.test(next.char);
+    // 英文字跟英文字之間的空白、中文句子裡拿來分段的空白，都是自然的斷點；
+    // 「氣溫 21 度」這種數字或英文旁邊的空白只是排版習慣，當成一般的詞邊界就好
+    if (next.wordGapBefore || (next.spaceBefore && prevAlnum === nextAlnum)) return 0.02;
+    // 舊的直立英文排法沒有「整個字」的單位，只能盡量不切在字中間
+    if (prevAlnum && nextAlnum) return 1.2;
+    if (next.wordStart || next.spaceBefore || prevAlnum !== nextAlnum) return 0.2;
+    return 0.3;
+  }
+
+  /**
+   * 把一句切成幾欄：欄數取最少，每欄的高度盡量平均（14 個字切成 7＋7，不是 11＋3），
+   * 並且盡量斷在自然的地方。capPx 是一欄最多能排多高（已經算進可以縮小的那一點）；
+   * fit 是整句最多能多寬、一欄多寬，用來處理「欄數多到太寬」的句子。
+   */
+  function wrapUnits(units, capPx, fit) {
+    const n = units.length;
+    const sum = [0];
+    const count = [0];
+    for (let i = 0; i < n; i += 1) {
+      sum.push(sum[i] + units[i].px + units[i].gapPx);
+      count.push(count[i] + units[i].glyphs.length);
+    }
+    const height = (a, b) => sum[b] - sum[a] - units[a].gapPx;
+    const total = height(0, n);
+    if (n < 2 || total <= capPx) return [units];
+    const penalty = [0];
+    for (let i = 1; i < n; i += 1) {
+      const before = units[i - 1].glyphs;
+      penalty.push(breakPenalty(before[before.length - 1], units[i].glyphs[0]));
+    }
+    const fullPx = capPx * MIN_LINE_SCALE; // 不用縮小就放得下的高度
+    let cap = capPx;
+    const solve = (columnCount) => {
+      const target = total / columnCount;
+      const columnCost = (a, b) => {
+        const h = height(a, b);
+        const off = (h - target) / target;
+        let cost = off * off;
+        if (h > fullPx) cost += 3 * (h / fullPx - 1);             // 這一欄會害整句縮小：能不縮就不縮
+        if (h > cap + 0.5) cost += ROUGH + 50 * (h - cap) / cap; // 這一欄會縮到 85% 以下
+        const glyphCount = count[b] - count[a];
+        if (b === n) {
+          // 最後一欄不要只剩一個字，最好有三個字以上
+          if (glyphCount < 2) cost += ROUGH; else if (glyphCount < 3) cost += 0.4;
+        } else {
+          if (glyphCount < 2) cost += 1.5;
+          cost += penalty[b];
+        }
+        return cost;
+      };
+      // best[j]：前 j 個單位排成目前欄數的最小代價；from 記下每一欄從哪裡開始
+      let best = new Array(n + 1).fill(Infinity);
+      best[0] = 0;
+      const from = [];
+      for (let c = 1; c <= columnCount; c += 1) {
+        const next = new Array(n + 1).fill(Infinity);
+        const start = new Array(n + 1).fill(-1);
+        for (let j = c; j <= n - (columnCount - c); j += 1) {
+          for (let a = c - 1; a < j; a += 1) {
+            if (best[a] === Infinity) continue;
+            const cost = best[a] + columnCost(a, j);
+            if (cost < next[j]) { next[j] = cost; start[j] = a; }
+          }
+        }
+        from.push(start);
+        best = next;
+      }
+      const cuts = [n];
+      for (let c = columnCount - 1; c >= 0; c -= 1) cuts.unshift(from[c][cuts[0]]);
+      return { cost: best[n], cuts };
+    };
+    const fewest = Math.min(n, Math.ceil(total / capPx));
+    let plan = solve(fewest);
+    // 最少欄數排不好（例如會剩一個字，或被很長的英文字卡住）才多給一欄
+    if (plan.cost >= ROUGH && fewest < n) {
+      const roomier = solve(fewest + 1);
+      if (roomier.cost + 0.3 < plan.cost) plan = roomier;
+    }
+    // 欄數多到整句太寬時，整句會被等比縮小；縮小後每欄其實排得下更多字，
+    // 這時改用比較少的欄數，字反而比較大。一欄一欄減，減到字不再變大為止。
+    if (fit && fit.subPx > 0) {
+      const widthScale = (cuts) => fit.maxWidthPx / ((cuts.length - 1) * fit.subPx);
+      const heightScale = (cuts) => {
+        let tallest = 1;
+        for (let i = 0; i < cuts.length - 1; i += 1) tallest = Math.max(tallest, height(cuts[i], cuts[i + 1]));
+        return fullPx / tallest;
+      };
+      cap = Infinity;
+      while (plan.cuts.length > 2 && widthScale(plan.cuts) < Math.min(1, heightScale(plan.cuts))) {
+        const fewer = solve(plan.cuts.length - 2);
+        if (Math.min(widthScale(fewer.cuts), heightScale(fewer.cuts)) <= widthScale(plan.cuts) + 0.001) break;
+        plan = fewer;
+      }
+    }
+    const segments = [];
+    for (let i = 0; i < plan.cuts.length - 1; i += 1) segments.push(units.slice(plan.cuts[i], plan.cuts[i + 1]));
+    return segments;
+  }
+
+  /** 標出每個「詞」的第一個字（例如「我們」「不會」），換欄時盡量不把詞切開。只有要換欄的句子才算。 */
+  function markWordStarts(words, owners) {
+    if (typeof LyricMotion.buildDisplayWords !== 'function') return;
+    try {
+      let n = 0;
+      for (const word of LyricMotion.buildDisplayWords(words)) {
+        let first = true;
+        for (const g of word.graphemes) {
+          if (/\s/u.test(g.char)) continue;
+          if (first && owners[n]) owners[n].wordStart = true;
+          first = false;
+          n += 1;
+        }
+      }
+    } catch (e) { /* 分不出詞就當作每個字都能斷 */ }
+  }
+
   function buildPlans(lines, fontPx, maxLines) {
     const out = [];
-    // 一欄放得下幾格。不取整數：中文一字一格，結果跟取整數一樣；
-    // 橫躺的英文一個字母只佔半格左右，留著小數才不會白白少排半格就換欄。
-    const perCol = Math.max(1, availableColumnHeight() / (fontPx * COLUMN_GLYPH_ADVANCE_EM));
+    const metrics = measureColumnMetrics(fontPx);
+    plansMetrics = metrics;
+    // 一欄最多能排多高：只超出一點點的句子寧可整句縮小也不換欄，
+    // 所以上限是「縮到最小後剛好放得下」的高度。用實際量到的字高來算。
+    const capPx = availableColumnHeight() / MIN_LINE_SCALE;
+    const maxWidthPx = maxLineWidthPx();
     for (let li = 0; li < lines.length; li += 1) {
       const line = lines[li];
       if (!line || !line.text) continue;
       const words = LyricMotion.ensureWordTimings(line, lines, li);
-      const glyphs = [];
+      const rawGlyphs = [];
       const hasLatin = /\p{Script=Latin}/u.test(line.text);
       let runHasLatin = false;
       let spaceAfterLatin = false;
+      let spaceBefore = false;
       for (const w of words) {
         for (const g of LyricMotion.buildGraphemeTimings(w)) {
           if (/\s/u.test(g.char)) {
             if (runHasLatin) spaceAfterLatin = true;
             runHasLatin = false;
+            spaceBefore = rawGlyphs.length > 0;
             continue;
           }
           const latin = hasLatin && LATIN_OR_DIGIT.test(g.char);
           // Keep a real separator between Latin runs without making it an animated glyph.
-          glyphs.push({ ...g, latin, ...(spaceAfterLatin && latin ? { wordGapBefore: true } : null) });
+          rawGlyphs.push({
+            ...g,
+            latin,
+            ...(spaceAfterLatin && latin ? { wordGapBefore: true } : null),
+            ...(spaceBefore ? { spaceBefore: true } : null), // 原文這裡有空白：換欄時是自然的斷點
+          });
           spaceAfterLatin = false;
+          spaceBefore = false;
           runHasLatin ||= latin;
         }
       }
-      if (glyphs.length === 0) continue;
-      markSidewaysWords(glyphs, fontPx);
+      if (rawGlyphs.length === 0) continue;
+      markSidewaysWords(rawGlyphs, fontPx);
+      const { glyphs, owners } = combineDigitPairs(rawGlyphs);
 
       const ord = out.length;
       const page = Math.floor(ord / maxLines);
@@ -349,44 +621,14 @@
       const lane = placement === 'split' ? Math.floor(layoutSlot / 2) : layoutSlot;
       const row = (Math.floor(hashNoise(seed, 2) * TOP_RATIOS.length) + Math.floor(layoutSlot / 2)) % TOP_RATIOS.length;
 
-      // 超長句：依可用高度切段，段與段在直書流裡自然往左續接。
-      // 切段單位是「一個直立字」或「一整個橫躺的英文字」——英文字不會被從中間切開。
-      const segments = [];
-      const gapCost = LATIN_WORD_GAP_EM / COLUMN_GLYPH_ADVANCE_EM;
-      const units = [];
-      for (const glyph of glyphs) {
-        const last = units[units.length - 1];
-        if (glyph.sideways && last && last.wordId === glyph.wordId) {
-          last.glyphs.push(glyph);
-          last.cost += glyph.cost;
-        } else {
-          units.push({ glyphs: [glyph], cost: glyph.sideways ? glyph.cost : 1, wordId: glyph.sideways ? glyph.wordId : -1 });
-        }
-      }
-      let segment = [];
-      let used = 0;
-      for (const unit of units) {
-        const first = unit.glyphs[0];
-        let gap = segment.length && first.wordGapBefore ? gapCost : 0;
-        if (segment.length && used + unit.cost + gap > perCol) {
-          segments.push(segment);
-          segment = [];
-          used = 0;
-          gap = 0; // The column break itself separates the words.
-        }
-        if (unit.cost > perCol && unit.glyphs.length > 1) {
-          // 單一英文字比整欄還長：只好逐字母塞，塞滿就換欄
-          for (const glyph of unit.glyphs) {
-            if (segment.length && used + glyph.cost > perCol) { segments.push(segment); segment = []; used = 0; }
-            segment.push(glyph);
-            used += glyph.cost;
-          }
-          continue;
-        }
-        segment.push(...unit.glyphs);
-        used += unit.cost + gap;
-      }
-      if (segment.length) segments.push(segment);
+      // 超長句才換欄，段與段在直書流裡自然往左續接。
+      const units = buildUnits(glyphs, fontPx, metrics);
+      if (units.length > 1 && unitsHeightPx(units) > capPx) markWordStarts(words, owners);
+      const unitSegments = wrapUnits(units, capPx, {
+        maxWidthPx,
+        subPx: (units.some((unit) => unit.wordId >= 0) ? metrics.subLatinPx : metrics.subPx) + 1,
+      });
+      const segments = unitSegments.map((segment) => segment.flatMap((unit) => unit.glyphs));
 
       out.push({
         ord,
@@ -397,9 +639,151 @@
         row,
         segments,
         startMs: glyphs[0].startMs,
+        // 以下由 layoutPlans 填：這一句實際多大、放在哪裡、會被第幾句擠掉
+        heightPx: Math.max(...unitSegments.map(unitsHeightPx)),
+        widthPx: unitSegments.reduce((total, segment) => total
+          + (segment.some((unit) => unit.wordId >= 0) ? metrics.subLatinPx : metrics.subPx) + 1, 0),
+        scale: 1,
+        box: null,
+        hideAt: Infinity,
       });
     }
+    layoutPlans(out, fontPx, maxLines);
     return out;
+  }
+
+  // ─── 落點 ───
+  // 整首歌每一句放在哪裡，在排版時就照順序一次算完（只做加減乘除，不碰畫面）：
+  // 每一句只看「它出現時還留在畫面上的前幾句」來找空位，所以結果只跟歌詞和設定有關，
+  // 跟怎麼播到這裡無關——正常播、倒帶、跳轉，同一個時間點看到的畫面都一樣。
+  function boxesTooClose(left, top, width, height, other, gap) {
+    return left < other.left + other.width + gap && other.left < left + width + gap
+      && top < other.top + other.height + gap && other.top < top + height + gap;
+  }
+
+  /** 一句最多能佔多寬：不超過畫面的 38%，也不超過單側保留區（中央安全區到畫面邊緣）。 */
+  function maxLineWidthPx() {
+    const rootWidth = rootEl ? rootEl.clientWidth : 0;
+    if (!(rootWidth > 0)) return Infinity;
+    return Math.max(1, Math.min(rootWidth * 0.38, rootWidth * (50 - currentSafeMargin()) / 100 - EDGE_GAP_PX));
+  }
+
+  function layoutPlans(list, fontPx, maxLines) {
+    const rootWidth = rootEl ? rootEl.clientWidth : 0;
+    const rootHeight = rootEl ? rootEl.clientHeight : 0;
+    if (!(rootWidth > 0) || !(rootHeight > 0)) return;
+    const available = availableColumnHeight();
+    const safeMargin = currentSafeMargin();
+    const lanes = computeLanes(safeMargin);
+    const placement = currentPlacement();
+    const gap = Math.max(COLLISION_GAP_PX * 2, Math.round(fontPx * 0.6));
+    // 素筆外觀的殘影會慢慢往上飄，最上面要先留這段，不然會飄出畫面
+    const rise = currentVariant() === 'fuda' ? 0 : GHOST_RISE_PX * (GHOST_BLUR.length - 1);
+    // 中央安全區的硬邊界（px）：不管句子多長、多少段續接，欄位都不得跨進這條線。
+    const centerLeftLimitPx = rootWidth * (50 - safeMargin) / 100;
+    const centerRightLimitPx = rootWidth * (50 + safeMargin) / 100;
+    const maxWidthPx = maxLineWidthPx();
+
+    for (const plan of list) {
+      // 太高或太寬的句子等比縮小到放得下（最小 8px）
+      const scale = Math.max(8 / fontPx, Math.min(1,
+        available / Math.max(1, plan.heightPx),
+        maxWidthPx / Math.max(1, plan.widthPx)));
+      const width = Math.ceil(plan.widthPx * scale);
+      const height = Math.ceil(plan.heightPx * scale) + 1;
+      const topMax = Math.max(0, Math.floor(rootHeight - height - EDGE_GAP_PX));
+      const topMin = Math.min(EDGE_GAP_PX + rise, topMax);
+      const clampTop = (y) => Math.round(Math.max(topMin, Math.min(topMax, y)));
+
+      // 這一句出現時還在畫面上的舊句（已經被擠掉的不算）
+      const older = [];
+      for (let ord = Math.max(0, plan.ord - (maxLines - 1)); ord < plan.ord; ord += 1) {
+        if (list[ord].box && list[ord].hideAt === Infinity) older.push(list[ord]);
+      }
+      // 同一刻剛好輪到淡出的那一句：能避開就避開，避不開也沒關係（它馬上就不見了）
+      const leaving = plan.ord - maxLines >= 0 ? list[plan.ord - maxLines] : null;
+      const fading = leaving && leaving.box && leaving.hideAt === Infinity ? [leaving] : [];
+
+      const positions = (side, obstacles) => {
+        const xMin = Math.ceil(side === 'left' ? EDGE_GAP_PX : Math.max(EDGE_GAP_PX, centerRightLimitPx));
+        const xMax = Math.max(xMin, Math.floor((side === 'left' ? centerLeftLimitPx : rootWidth - EDGE_GAP_PX) - width));
+        const clampLeft = (x) => Math.round(Math.max(xMin, Math.min(xMax, x)));
+        const sideLanes = side === 'left' ? lanes.leftLanes : lanes.rightLanes;
+        // 左側欄位用左緣定位，右側欄位用右緣定位：同一個百分比不會因句子變長而推出畫面。
+        const laneXs = sideLanes.map((_, i) => {
+          const laneX = rootWidth * sideLanes[(plan.lane + i) % sideLanes.length] / 100;
+          return clampLeft(side === 'right' ? laneX - width : laneX);
+        });
+        const rowYs = TOP_RATIOS.map((_, i) => clampTop(rootHeight * TOP_RATIOS[(plan.row + i) % TOP_RATIOS.length]));
+        // 車道以外再細找：平均撒一些位置，再加上「剛好貼著某一句旁邊／上下」的位置
+        const xs = new Set(laneXs);
+        const ys = new Set(rowYs);
+        for (let i = 0; i <= FINE_X_STEPS; i += 1) xs.add(clampLeft(xMin + (xMax - xMin) * i / FINE_X_STEPS));
+        for (let i = 0; i <= FINE_Y_STEPS; i += 1) ys.add(clampTop(topMin + (topMax - topMin) * i / FINE_Y_STEPS));
+        obstacles.forEach((other) => {
+          xs.add(clampLeft(other.box.left + other.box.width + gap));
+          xs.add(clampLeft(other.box.left - gap - width));
+          ys.add(clampTop(other.box.top + other.box.height + gap));
+          ys.add(clampTop(other.box.top - gap - height));
+        });
+        return { laneXs, rowYs, xs: Array.from(xs), ys: Array.from(ys) };
+      };
+
+      const findFree = (side, obstacles) => {
+        const spots = positions(side, obstacles);
+        const free = (x, y) => !obstacles.some((other) => boxesTooClose(x, y, width, height, other.box, gap));
+        // 先照原本的車道跟高度找，畫面沒擠的時候看起來跟以前一樣
+        for (const x of spots.laneXs) for (const y of spots.rowYs) if (free(x, y)) return { left: x, top: y };
+        // 車道都被佔了：找離原本落點最近的空位
+        let best = null;
+        for (const x of spots.xs) {
+          for (const y of spots.ys) {
+            const distance = Math.abs(x - spots.laneXs[0]) + Math.abs(y - spots.rowYs[0]) * 0.5;
+            if (best && distance >= best.distance) continue;
+            if (free(x, y)) best = { left: x, top: y, distance };
+          }
+        }
+        return best;
+      };
+
+      // 真的沒有空位：新句優先，找一個「擋到的舊句最少、最舊」的位置
+      const leastHarm = (side) => {
+        const spots = positions(side, older);
+        let chosen = null;
+        for (const x of spots.xs) {
+          for (const y of spots.ys) {
+            let harm = 0;
+            for (const other of older) {
+              if (boxesTooClose(x, y, width, height, other.box, gap)) harm += 2 ** (maxLines - (plan.ord - other.ord));
+            }
+            const distance = Math.abs(x - spots.laneXs[0]) + Math.abs(y - spots.rowYs[0]) * 0.5;
+            if (!chosen || harm < chosen.harm || (harm === chosen.harm && distance < chosen.distance)) {
+              chosen = { left: x, top: y, harm, distance };
+            }
+          }
+        }
+        return chosen;
+      };
+
+      // split 是兩側都能放：原本輪到的那一側沒位置，就先看另一側，還是沒有才擠掉舊句
+      const sides = placement === 'split' ? [plan.side, plan.side === 'left' ? 'right' : 'left'] : [plan.side];
+      let spot = null;
+      for (const side of sides) {
+        spot = (fading.length ? findFree(side, older.concat(fading)) : null) || findFree(side, older);
+        if (spot) break;
+      }
+      if (!spot) {
+        for (const side of sides) {
+          const found = leastHarm(side);
+          if (!spot || found.harm < spot.harm) spot = found; // 一樣糟的話留在原本輪到的那一側
+        }
+        for (const other of older) {
+          if (boxesTooClose(spot.left, spot.top, width, height, other.box, gap)) other.hideAt = plan.ord;
+        }
+      }
+      plan.scale = scale;
+      plan.box = { left: spot.left, top: spot.top, width, height };
+    }
   }
 
   function ensurePlans(lines) {
@@ -407,7 +791,8 @@
     const maxLines = currentMaxLines();
     const safeMargin = currentSafeMargin();
     syncSafeZoneGuide(safeMargin);
-    const key = `${latinMode()}|${currentVariant()}|${currentEntrance()}|${currentPlacement()}|${maxLines}|${fontPx.toFixed(1)}|${Math.round(availableColumnHeight())}|${safeMargin}`;
+    // 落點是照畫面的寬高算的，所以寬度變了也要重排
+    const key = `${latinMode()}|${currentVariant()}|${currentEntrance()}|${currentPlacement()}|${maxLines}|${fontPx.toFixed(1)}|${Math.round(availableColumnHeight())}|${rootEl ? rootEl.clientWidth : 0}|${safeMargin}`;
     if (plansForLines === lines && plansKey === key) return plans;
     plans = buildPlans(lines, fontPx, maxLines);
     plansHaveSideways = plans.some((plan) => plan.segments.some((segment) => segment.some((g) => g.sideways)));
@@ -430,73 +815,18 @@
 
   // ─── DOM ───
 
-  function overlapArea(a, b) {
-    const left = Math.max(a.left - COLLISION_GAP_PX, b.left - COLLISION_GAP_PX);
-    const right = Math.min(a.right + COLLISION_GAP_PX, b.right + COLLISION_GAP_PX);
-    const top = Math.max(a.top - COLLISION_GAP_PX, b.top - COLLISION_GAP_PX);
-    const bottom = Math.min(a.bottom + COLLISION_GAP_PX, b.bottom + COLLISION_GAP_PX);
-    return Math.max(0, right - left) * Math.max(0, bottom - top);
-  }
-
-  function overflowAmount(rect, rootRect) {
-    return Math.max(0, rootRect.left + EDGE_GAP_PX - rect.left)
-      + Math.max(0, rect.right - (rootRect.right - EDGE_GAP_PX))
-      + Math.max(0, rootRect.top + EDGE_GAP_PX - rect.top)
-      + Math.max(0, rect.bottom - (rootRect.bottom - EDGE_GAP_PX));
-  }
-
+  /** 把直行放到排版時算好的位置；真的排出來比預留的位置大時，再照實際大小縮一點。 */
   function placeColumn(el, plan) {
-    if (!rootEl || rootEl.clientWidth <= 0 || rootEl.clientHeight <= 0) return;
-    // 太長的直行等比縮小到放得下（最小 8px）；字級沒寫在 inline 時改讀實際套用的大小。
+    const box = plan.box;
+    if (!box) return; // 畫面還沒有大小：先放著，等有大小時整個重排
+    el.style.left = `${box.left}px`;
+    el.style.top = `${box.top}px`;
     const fit = Math.min(1,
-      availableColumnHeight() / Math.max(1, el.offsetHeight),
-      rootEl.clientWidth * 0.38 / Math.max(1, el.offsetWidth));
+      (box.height + 0.5) / Math.max(1, el.offsetHeight),
+      (box.width + 0.5) / Math.max(1, el.offsetWidth));
     if (fit < 1) {
       const size = parseFloat(el.style.fontSize) || parseFloat(getComputedStyle(el).fontSize);
       if (Number.isFinite(size) && size > 0) el.style.fontSize = `${Math.max(8, size * fit)}px`;
-    }
-    const rootRect = rootEl.getBoundingClientRect();
-    const otherColumns = Array.from(rootEl.querySelectorAll('.cf-col')).filter((node) => node !== el);
-    const safeMargin = currentSafeMargin();
-    const { leftLanes, rightLanes } = computeLanes(safeMargin);
-    const lanes = plan.side === 'left' ? leftLanes : rightLanes;
-    const maxTop = Math.max(0, rootEl.clientHeight - el.offsetHeight - EDGE_GAP_PX);
-    // 中央安全區的硬邊界（px）：不管句子多長、多少段續接，欄位都不得跨進這條線。
-    // 這是真正解決「歌詞跑到中間」的關鍵——車道只決定起始落點，長句實際佔用的寬度
-    // 過去沒有另外檢查，遇到很長的續接段落就可能吃進中央保留區。
-    const centerLeftLimitPx = rootEl.clientWidth * (50 - safeMargin) / 100;
-    const centerRightLimitPx = rootEl.clientWidth * (50 + safeMargin) / 100;
-    const laneLeft = (lane) => {
-      const laneX = rootEl.clientWidth * lane / 100;
-      // 左側欄位用左緣定位，右側欄位用右緣定位：同一個百分比不會因句子變長而推出畫面。
-      const rawLeft = plan.side === 'right' ? laneX - el.offsetWidth : laneX;
-      const minLeft = plan.side === 'right' ? Math.max(EDGE_GAP_PX, centerRightLimitPx) : EDGE_GAP_PX;
-      const maxLeft = plan.side === 'left'
-        ? Math.max(minLeft, Math.min(rootEl.clientWidth - el.offsetWidth - EDGE_GAP_PX, centerLeftLimitPx - el.offsetWidth))
-        : Math.max(minLeft, rootEl.clientWidth - el.offsetWidth - EDGE_GAP_PX);
-      return `${Math.round(Math.max(minLeft, Math.min(maxLeft, rawLeft)))}px`;
-    };
-    let best = null;
-
-    for (let laneOffset = 0; laneOffset < lanes.length; laneOffset += 1) {
-      const lane = lanes[(plan.lane + laneOffset) % lanes.length];
-      for (let rowOffset = 0; rowOffset < TOP_RATIOS.length; rowOffset += 1) {
-        const ratio = TOP_RATIOS[(plan.row + rowOffset) % TOP_RATIOS.length];
-        const left = laneLeft(lane);
-        el.style.left = left;
-        el.style.top = `${Math.min(maxTop, Math.round(rootEl.clientHeight * ratio))}px`;
-        const rect = el.getBoundingClientRect();
-        const overlap = otherColumns.reduce((total, other) => total + overlapArea(rect, other.getBoundingClientRect()), 0);
-        const overflow = overflowAmount(rect, rootRect);
-        const score = overlap * 100 + overflow;
-        if (!best || score < best.score) best = { left, top: el.style.top, score };
-        if (score === 0) return;
-      }
-    }
-
-    if (best) {
-      el.style.left = best.left;
-      el.style.top = best.top;
     }
   }
 
@@ -505,7 +835,8 @@
     el.className = 'cf-col';
     el.style.left = '0px';
     el.style.top = '0px';
-    el.style.fontSize = `${fontPx}px`;
+    const scale = plan.scale > 0 && plan.scale < 1 ? plan.scale : 1;
+    el.style.fontSize = `${Number((fontPx * scale).toFixed(2))}px`;
 
     const isDrift = currentEntrance() === 'drift';
     let driftIdx = 0;
@@ -518,7 +849,7 @@
       let wordId = -1;
       segment.forEach((g, gi) => {
         const span = document.createElement('span');
-        span.className = g.sideways ? 'cf-g cf-lat' : 'cf-g';
+        span.className = g.sideways ? 'cf-g cf-lat' : (g.combine ? 'cf-g cf-tcy' : 'cf-g');
         span.textContent = g.char;
         if (gi > 0 && g.wordGapBefore) span.style.marginInlineStart = `${LATIN_WORD_GAP_EM}em`;
         else if (gi > 0 && g.sidewaysRunStart) span.style.marginInlineStart = `${SIDEWAYS_EDGE_GAP_EM}em`;
@@ -663,10 +994,12 @@
     const firstVisibleOrd = Math.max(0, idx - (maxLines - 1));
     const fontPx = fontPxFromSettings();
 
-    // 移除：超出目前保留句數視窗，或在目前時間之後（倒帶）。
+    // 移除：超出目前保留句數視窗、在目前時間之後（倒帶），或已經被比較新的句子擠掉。
+    // 「被第幾句擠掉」是排版時就算好寫在 plan.hideAt 的，所以這裡只是拿目前唱到第幾句去比：
+    // 那一句還在畫面上的期間，被擠掉的舊句不會再冒出來；倒帶回那一句之前，舊句會照原位回來。
     cols.forEach((item, ord) => {
       const plan = plans[ord];
-      if (!plan || ord < firstVisibleOrd || ord > idx) {
+      if (!plan || ord < firstVisibleOrd || ord > idx || plan.hideAt <= idx) {
         fadeRemoveColumn(item);
         cols.delete(ord);
       }
@@ -676,6 +1009,7 @@
     for (let ord = firstVisibleOrd; ord <= idx; ord += 1) {
       const plan = plans[ord];
       if (!plan) break;
+      if (plan.hideAt <= idx) continue;
       let item = cols.get(ord);
       if (!item) {
         item = createColumn(plan, fontPx);
