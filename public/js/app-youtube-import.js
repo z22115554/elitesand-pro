@@ -688,7 +688,8 @@
     return true;
   }
 
-  function confirmRiskAssessment(assessment) {
+  function confirmRiskAssessment(assessment, signal) {
+    if (signal?.aborted) return Promise.resolve(false);
     if (!assessment?.warning || riskWarningsDisabled()) return Promise.resolve(true);
     const modal = document.getElementById('youtube-risk-modal');
     if (!modal) return Promise.resolve(false);
@@ -700,26 +701,33 @@
     remember.checked = false;
     modal.hidden = false;
     return new Promise((resolve) => {
-      const finish = (allowed) => {
-        if (remember.checked) setRiskWarningsDisabled(true);
+      let finished = false;
+      const finish = (allowed, explicitChoice = false) => {
+        if (finished) return;
+        finished = true;
+        if (explicitChoice && remember.checked) setRiskWarningsDisabled(true);
         modal.hidden = true;
         activeRiskAssessment = null;
+        signal?.removeEventListener('abort', onAbort);
         skip.removeEventListener('click', onSkip);
         proceed.removeEventListener('click', onProceed);
         modal.removeEventListener('click', onBackdrop);
         resolve(allowed);
       };
-      const onSkip = () => finish(false);
-      const onProceed = () => finish(true);
+      const onAbort = () => finish(false);
+      const onSkip = () => finish(false, true);
+      const onProceed = () => finish(true, true);
       const onBackdrop = (event) => { if (event.target === modal) finish(false); };
       skip.addEventListener('click', onSkip);
       proceed.addEventListener('click', onProceed);
       modal.addEventListener('click', onBackdrop);
+      signal?.addEventListener('abort', onAbort, { once: true });
       proceed.focus();
     });
   }
 
-  function requestBrowserCookieRetry() {
+  function requestBrowserCookieRetry(signal) {
+    if (signal?.aborted) return Promise.resolve('');
     const modal = document.getElementById('youtube-cookie-modal');
     const select = document.getElementById('youtube-cookie-browser');
     const cancel = document.getElementById('youtube-cookie-cancel');
@@ -728,8 +736,12 @@
 
     return new Promise((resolve) => {
       modal.hidden = false;
+      let finished = false;
       const finish = (browser = '') => {
+        if (finished) return;
+        finished = true;
         modal.hidden = true;
+        signal?.removeEventListener('abort', onCancel);
         cancel.removeEventListener('click', onCancel);
         retry.removeEventListener('click', onRetry);
         modal.removeEventListener('click', onBackdrop);
@@ -744,6 +756,7 @@
       retry.addEventListener('click', onRetry);
       modal.addEventListener('click', onBackdrop);
       document.addEventListener('keydown', onKeydown);
+      signal?.addEventListener('abort', onCancel, { once: true });
       retry.focus();
     });
   }
@@ -762,6 +775,25 @@
     return body;
   }
 
+  function throwIfImportCancelled(job) {
+    if (job.cancelRequested) {
+      const error = new Error(t('import.stage.cancelled'));
+      error.code = 'IMPORT_CANCELLED';
+      throw error;
+    }
+  }
+
+  async function chooseCookieRetryBrowser(job) {
+    throwIfImportCancelled(job);
+    const confirmation = new AbortController();
+    job.cookieConfirmController = confirmation;
+    try {
+      return await requestBrowserCookieRetry(confirmation.signal);
+    } finally {
+      job.cookieConfirmController = null;
+    }
+  }
+
   async function inspectWithAuthFallback(job) {
     try {
       return await inspectImport(job);
@@ -772,7 +804,8 @@
         && error?.browserCookieFallback === true;
       if (!canOfferCookies) throw error;
 
-      const browser = await requestBrowserCookieRetry();
+      const browser = await chooseCookieRetryBrowser(job);
+      throwIfImportCancelled(job);
       if (!browser) throw error;
       job.cookieBrowser = browser;
       job.assessment = null;
@@ -789,6 +822,7 @@
   async function inspectImport(job) {
     if (job.assessment) return job.assessment;
     updateJob(job, { stage: '正在檢查影片', messageKey: 'import.stage.inspectDetails' });
+    if (job.cookieBrowser) throwIfImportCancelled(job);
     const response = await PinAuth.fetchWithPin('/api/youtube/inspect', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(youtubeRequestBody(job)),
     });
@@ -954,13 +988,13 @@
     if (job.status === 'queued') { cancelQueuedJob(job); return; }
     if (job !== activeImportJob || !job.requestId) return;
     job.cancelRequested = true;
-    if (job.audioSetupController) {
-      job.audioSetupController.abort();
+    const confirmation = job.riskConfirmController || job.duplicateConfirmController || job.cookieConfirmController;
+    if (confirmation) {
+      confirmation.abort();
       return;
     }
-    if (job.stage === '等待使用者確認') {
-      updateJob(job, { status: 'cancelling', messageKey: 'import.job.skipping' });
-      document.getElementById('youtube-risk-skip')?.click();
+    if (job.audioSetupController) {
+      job.audioSetupController.abort();
       return;
     }
     const requestId = job.requestId;
@@ -1180,9 +1214,21 @@
           continue;
         }
         const assessment = await inspectWithAuthFallback(job);
-        if (job.cancelRequested) { const cancelled = new Error(t('import.stage.cancelled')); cancelled.code = 'IMPORT_CANCELLED'; throw cancelled; }
-        if (assessment?.warning && !riskWarningsDisabled()) updateJob(job, { stage: '等待使用者確認', messageKey: 'import.stage.needsAssessment' });
-        const allowed = await confirmRiskAssessment(assessment);
+        throwIfImportCancelled(job);
+        let allowed;
+        if (assessment?.warning && !riskWarningsDisabled()) {
+          const confirmation = new AbortController();
+          job.riskConfirmController = confirmation;
+          try {
+            updateJob(job, { stage: '等待使用者確認', messageKey: 'import.stage.needsAssessment' });
+            allowed = await confirmRiskAssessment(assessment, confirmation.signal);
+          } finally {
+            job.riskConfirmController = null;
+          }
+        } else {
+          allowed = await confirmRiskAssessment(assessment);
+        }
+        throwIfImportCancelled(job);
         if (!allowed) {
           const skipped = new Error(t('import.stage.skipped')); skipped.code = 'IMPORT_SKIPPED'; throw skipped;
         }
@@ -1205,6 +1251,7 @@
           }
         }
         updateJob(job, { status: 'active', stage: '準備下載', messageKey: 'import.stage.checkPassed' });
+        throwIfImportCancelled(job);
         activeRequestIds.add(requestId);
         let res = await PinAuth.fetchWithPin('/api/youtube', {
           method: 'POST',
@@ -1220,7 +1267,8 @@
           && !job.cookieBrowser
           && data?.code === 'YOUTUBE_AUTH_REQUIRED'
           && data?.browserCookieFallback === true) {
-          const browser = await requestBrowserCookieRetry();
+          const browser = await chooseCookieRetryBrowser(job);
+          throwIfImportCancelled(job);
           if (browser) {
             job.cookieBrowser = browser;
             updateJob(job, {
@@ -1229,6 +1277,7 @@
               messageKey: 'import.stage.browserCookieRetry',
               messageVars: {},
             });
+            throwIfImportCancelled(job);
             res = await PinAuth.fetchWithPin('/api/youtube', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -1242,17 +1291,27 @@
         // 「取代」還是「略過」——批次沒有人一直盯著，跳確認視窗會卡住整條佇列（同一個教訓
         // 在 metadata-unavailable 那次已經踩過）。
         if (!job.isBatch && data && data.code === 'DUPLICATE_SONG') {
+          throwIfImportCancelled(job);
           const existing = data.existing || {};
           const label = existing.artist ? `${existing.artist} - ${existing.title}` : (existing.title || job.label || job.url);
-          const replace = window.PanelConfirm
-            ? await window.PanelConfirm.request({
-              title: t('import.duplicate.title'),
-              summary: t('import.duplicate.summary', { label }),
-              impact: t('import.duplicate.impact'),
-              confirmLabel: t('import.duplicate.replace'),
-              tone: 'neutral',
-            })
-            : false;
+          let replace = false;
+          if (window.PanelConfirm) {
+            const controller = new AbortController();
+            job.duplicateConfirmController = controller;
+            try {
+              replace = await window.PanelConfirm.request({
+                title: t('import.duplicate.title'),
+                summary: t('import.duplicate.summary', { label }),
+                impact: t('import.duplicate.impact'),
+                confirmLabel: t('import.duplicate.replace'),
+                tone: 'neutral',
+                signal: controller.signal,
+              });
+            } finally {
+              job.duplicateConfirmController = null;
+            }
+          }
+          throwIfImportCancelled(job);
           if (!replace) {
             const skipped = new Error(t('import.stage.skipped')); skipped.code = 'IMPORT_SKIPPED'; throw skipped;
           }

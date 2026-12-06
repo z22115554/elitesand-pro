@@ -62,6 +62,8 @@
     if (pending) return Promise.resolve(false);
 
     const config = options && typeof options === 'object' ? options : {};
+    const signal = config.signal;
+    if (signal?.aborted) return Promise.resolve(false);
     requiresPhrase = config.requirePhrase !== false;
     expectedPhrase = requiresPhrase ? tr(String(config.phrase || '確認').trim()) : '';
     if (requiresPhrase && !expectedPhrase) return Promise.resolve(false);
@@ -78,9 +80,20 @@
     submit.disabled = requiresPhrase;
     previousFocus = document.activeElement;
     modal.hidden = false;
-    requestAnimationFrame(() => (requiresPhrase ? input : submit).focus());
-
-    return new Promise((resolve) => { pending = resolve; });
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        if (pending === settle) close(false);
+      };
+      const settle = (accepted) => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(accepted);
+      };
+      pending = settle;
+      signal?.addEventListener('abort', onAbort, { once: true });
+      requestAnimationFrame(() => {
+        if (pending === settle) (requiresPhrase ? input : submit).focus();
+      });
+    });
   }
 
   // 三選一：resolve 'primary'（確認鍵）、'alternate'（第三顆）或 null（取消／Esc／點背景）。
