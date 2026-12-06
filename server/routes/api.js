@@ -464,7 +464,8 @@ router.post('/youtube/playlist', requirePin, async (req, res) => {
       return res.status(400).json({ error: '請提供有效的 YouTube 播放清單連結（含 list= 參數）' });
     }
 
-    const entries = await AudioProcessor.getPlaylistEntries(url);
+    // 私人／不公開列出的歌單：登入 YouTube Music 後匿名讀不到時用帳號重讀一次。
+    const entries = await AudioProcessor.getPlaylistEntries(url, 300, { accountRetry: true });
     const total = entries.length;
     if (total === 0) return res.status(404).json({ error: '播放清單是空的或無法讀取' });
 

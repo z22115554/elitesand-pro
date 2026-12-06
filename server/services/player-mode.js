@@ -1258,7 +1258,7 @@ function createPlayerMode({
       }
       return result;
     };
-    const needsAccount = (error) => error?.code === 'PLAYLIST_EMPTY_ANONYMOUS'
+    const needsAccount = (error) => error?.code === 'PLAYLIST_EMPTY_ANONYMOUS' || error?.code === 'PLAYLIST_NEEDS_ACCOUNT'
       || /private|sign in|log ?in|does not exist|members|requires? (?:an )?account/i.test(String(error?.message || ''));
     const details = requireAccount ? await sources.withAccount(read) : await sources.anonymousFirst(read, { needsAccount });
     const entries = (details.entries || [])

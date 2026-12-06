@@ -438,7 +438,8 @@ module.exports = {
       metadataAvailable: false,
     };
     try {
-      const assessment = await AudioProcessor.inspectYouTube(url);
+      // 觀眾點的歌只用匿名讀資訊：不拿主播的帳號替觀眾看只有帳號看得到的影片。
+      const assessment = await AudioProcessor.inspectYouTube(url, { accountRetry: false });
       return {
         title: String(assessment.title || fallback.title).slice(0, 300),
         author: String(assessment.author || '').slice(0, 200),

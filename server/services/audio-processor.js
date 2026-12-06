@@ -255,7 +255,11 @@ function isYouTubeHttp403Error(error) {
 }
 
 function ytdlpErrorText(error) {
-  return String(error?.message || error || '').trim();
+  // 2026-11-15 起子程序錯誤的訊息只剩「exited with code N」，yt-dlp 說的話在 error.stderr；
+  // 判斷「要登入／被限流」時兩個都要看，不然永遠判斷不出來。
+  const message = String(error?.message || error || '').trim();
+  const stderr = typeof error?.stderr === 'string' ? error.stderr.trim() : '';
+  return stderr ? `${message}\n${stderr}` : message;
 }
 
 function isYouTubeAuthRequiredError(error) {
@@ -264,6 +268,14 @@ function isYouTubeAuthRequiredError(error) {
   return code === 'YOUTUBE_AUTH_REQUIRED'
     || /sign in|login required|cookies? required|required to view|confirm your age|members[- ]?only|會員|登入|認證/i.test(text);
 }
+
+/** 讀歌單失敗：私人歌單匿名讀時 YouTube 說「不存在」；要登入、會員限定也算。 */
+function isPlaylistAccountNeededError(error) {
+  return isYouTubeAuthRequiredError(error) || /playlist does not exist|this playlist is private|private playlist/i.test(ytdlpErrorText(error));
+}
+
+// 登入的 YouTube Music 帳號（播放模式的登入；沒登入時 anonymousFirst 就只跑匿名那次）。
+function accountSources() { return require('./player-mode-sources'); }
 
 function isYouTubeRateLimitError(error) {
   return /(?:http\s*error|httperror)?\s*429\b|too many requests|rate.?limit|temporarily blocked|請求.*頻繁|稍後.*再試/i.test(ytdlpErrorText(error));
@@ -546,6 +558,7 @@ class AudioProcessor {
   static fetchPlayerThumbnail(videoId, cacheDir, signal, options) { return fetchPlayerThumbnail(videoId, cacheDir, signal, options); }
   /** 這個下載錯誤是不是「要登入才看得到」（播放模式用來決定要不要用登入的帳號重試一次）。 */
   static isYouTubeAuthRequiredError(error) { return isYouTubeAuthRequiredError(error); }
+  static _isPlaylistAccountNeededErrorForTest(error) { return isPlaylistAccountNeededError(error); }
   static _normalizeCookieBrowserForTest(value) { return normalizeCookieBrowser(value); }
   static _preferredPotProviderForTest() { return { ...PREFERRED_POT_PROVIDER }; }
   static _normalizeYouTubeSearchQueryForTest(value) { return normalizeYouTubeSearchQuery(value); }
@@ -628,7 +641,15 @@ class AudioProcessor {
       clearRequestController(requestId, controller);
       return activeImports.get(videoId);
     }
-    const promise = runQueued(() => this._processYouTube(url, options), options.priority, options.signal);
+    // 直播的匯入：匿名因為「需要登入」失敗、又登入著 YouTube Music，就在同一個佇列位置裡用帳號重試一次
+    // （面板不會先看到一次「失敗」）。使用者選了「借用瀏覽器登入狀態」時就照那條走，不動帳號。
+    const useAccount = options.accountRetry !== false && !options.cookieBrowser && !sessionCookieArgs(options.sessionCookieArgs).length;
+    const promise = runQueued(() => (useAccount
+      ? accountSources().anonymousFirst(
+        (cookieArgs) => this._processYouTube(url, cookieArgs.length ? { ...options, sessionCookieArgs: cookieArgs } : options),
+        { needsAccount: isYouTubeAuthRequiredError },
+      )
+      : this._processYouTube(url, options)), options.priority, options.signal);
     if (videoId) activeImports.set(videoId, promise);
     try { return await promise; } catch (err) {
       if (typeof this._progressEmitter === 'function') this._progressEmitter({ requestId: options.requestId, stage: '失敗', error: err.message });
@@ -1561,7 +1582,15 @@ class AudioProcessor {
    * @param {number} limit 最多取幾首（保護用，預設 300）
    * @returns {Promise<Array<{id,title,url,duration}>>}
    */
-  static async getPlaylistEntries(url, limit = 300) {
+  static async getPlaylistEntries(url, limit = 300, options = {}) {
+    if (options.accountRetry === true) {
+      // 私人／不公開列出的歌單：匿名讀不到、又登入著 YouTube Music，才用帳號重讀一次。
+      const details = await accountSources().anonymousFirst(
+        (cookieArgs) => this.getPlaylistDetails(url, limit, cookieArgs),
+        { needsAccount: (error) => error?.code === 'PLAYLIST_NEEDS_ACCOUNT' },
+      );
+      return details.entries;
+    }
     return (await this.getPlaylistDetails(url, limit)).entries;
   }
 
@@ -1581,7 +1610,12 @@ class AudioProcessor {
     } catch (e) {
       // yt-dlp 對部分私人/失效項目會非零退出但仍有 stdout，盡量解析
       stdout = (e && e.stdout) ? e.stdout : '';
-      if (!stdout) throw new Error('無法取得播放清單內容：' + (e.message || 'yt-dlp 失敗'));
+      if (!stdout) {
+        // yt-dlp 的原文只拿來判斷要不要用帳號重讀，不放進訊息（可能帶著暫時 cookies 檔的路徑）。
+        const error = new Error('無法取得播放清單內容：' + (e.message || 'yt-dlp 失敗'));
+        if (isPlaylistAccountNeededError(e)) error.code = 'PLAYLIST_NEEDS_ACCOUNT';
+        throw error;
+      }
     }
     const entries = [];
     const seen = new Set();
@@ -1664,7 +1698,9 @@ class AudioProcessor {
         lastError = err;
         if (isYouTubeAuthRequiredError(err)) sawAuthRequired = true;
         const strategyDuration = Date.now() - strategyStart;
-        log.warn(`yt-dlp 影片資訊失敗 (${id}, ${strategyDuration}ms): ${ytdlpErrorText(err).substring(0, 220)}`);
+        // 帳號／瀏覽器 Cookie 那次只記訊息：yt-dlp 的原文可能帶著 cookies 檔的路徑。
+        const detail = cookieArgs.length ? String(err?.message || err) : ytdlpErrorText(err).split('\n').filter((line) => /ERROR/.test(line)).pop() || String(err?.message || err);
+        log.warn(`yt-dlp 影片資訊失敗 (${id}, ${strategyDuration}ms): ${detail.substring(0, 220)}`);
         return null;
       }
     };
@@ -1775,7 +1811,13 @@ class AudioProcessor {
       // 必須與 processYouTube 共用 runQueued：Twitch 點歌不經過瀏覽器的
       // queueYouTubeImport()，若直接查 metadata 便會繞過全域 yt-dlp 併發上限。
       // runQueued 也會在尚未開始時正確移除已取消的 /youtube/inspect 工作。
-      const info = await runQueued(() => this.getVideoInfo(url, signal, { cookieBrowser: options.cookieBrowser, allowNightly: !options.cookieBrowser }), options.priority, signal);
+      const useAccount = options.accountRetry !== false && !options.cookieBrowser;
+      const info = await runQueued(() => (useAccount
+        ? accountSources().anonymousFirst(
+          (cookieArgs) => this.getVideoInfo(url, signal, cookieArgs.length ? { sessionCookieArgs: cookieArgs, allowNightly: false } : { allowNightly: true }),
+          { needsAccount: isYouTubeAuthRequiredError },
+        )
+        : this.getVideoInfo(url, signal, { cookieBrowser: options.cookieBrowser, allowNightly: !options.cookieBrowser })), options.priority, signal);
       if (!info) throw new Error('無法取得影片資訊');
       rememberPrefetchedInfo(url, info);
       const assessment = assessYouTubeImport(info);
