@@ -1148,6 +1148,11 @@
     if (modalMaxWidthField) modalMaxWidthField.hidden = particleVertical || paperstripVertical;
     const modalPaddingYField = document.getElementById('padding-y-field');
     if (modalPaddingYField) modalPaddingYField.hidden = paddingLocked;
+    // 三個欄位都收起來時（例如紙帶逐字直式），整個「邊距 · 最大寬度」也收起，不留一個點開是空的標題
+    const layoutCollapse = modalMaxWidthField && modalMaxWidthField.closest('details.collapse');
+    if (layoutCollapse) {
+      layoutCollapse.hidden = [modalPaddingXField, modalPaddingYField, modalMaxWidthField].every((field) => !field || field.hidden);
+    }
     if (isTypewriter && settings.lyricPosition === 'center') { settings.lyricPosition = 'split'; }
     const isMirror = settings.template === 'mirror';
     const isKtv = settings.template === 'ktv';

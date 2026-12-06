@@ -1648,6 +1648,8 @@ test('面板給的設定都要有作用：沒作用的組合就收起控制項',
   ok(panel.includes('|| particleVertical;') && panel.includes('modalMaxWidthField.hidden = particleVertical || paperstripVertical'), '直書風息成字收起左右邊距與最大寬度');
   // 紙帶逐字直式：各欄寬只由字級決定，最大寬度碰不到
   ok(panel.includes("settings.template === 'paperstrip' && settings.paperstripOrient === 'vertical'"), '直式紙帶收起最大寬度');
+  // 三個欄位都收起時，整段「邊距 · 最大寬度」也要收起，不能留一個點開是空的標題
+  ok(panel.includes("modalMaxWidthField.closest('details.collapse')") && panel.includes('[modalPaddingXField, modalPaddingYField, modalMaxWidthField].every((field) => !field || field.hidden)'), '欄位全收起時整段收起');
   // 星砂流光／折光階梯的字素光帶自己設了 text-shadow，外層陰影畫不出來，不能給陰影控制；斜拍告白的陰影仍有作用
   const shadowList = panel.match(/const supportsShadow = \[([^\]]*)\]/)[1];
   ok(!shadowList.includes("'pulse'") && !shadowList.includes("'facet'") && shadowList.includes("'drift'") && shadowList.includes("'particle'"), '陰影控制只給畫得出來的模板');
