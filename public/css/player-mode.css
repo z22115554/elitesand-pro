@@ -614,18 +614,24 @@ body.pm-instant .pm-wash-tone, body.pm-instant .pm-cover-layer { transition: non
 .pm-sheet-h { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--pm-faint); }
 /* 歌詞預覽：一句一句往上捲，目前這句放大，逐字歌詞唱到的部分填色 */
 .pm-lines {
-  position: relative; height: 150px; flex: none; overflow: hidden; contain: strict;
+  position: relative; height: 176px; flex: none; overflow: hidden; contain: strict;
   -webkit-mask: linear-gradient(transparent, #000 22%, #000 78%, transparent); mask: linear-gradient(transparent, #000 22%, #000 78%, transparent);
 }
 .pm-lines-list { list-style: none; margin: 0; padding: 0; position: absolute; left: 0; right: 0; top: 0; transform: translateY(var(--pm-lines-y, 50px)); transition: transform .7s cubic-bezier(.22, 1, .36, 1); }
 .pm-lines-list.is-reset { transition: none; }
-.pm-lines-list li { height: 50px; display: flex; align-items: center; justify-content: center; }
+.pm-lines-list li { min-height: 50px; padding: 3px 0; display: flex; align-items: center; justify-content: center; }
 .pm-lines-list li > span {
-  display: inline-block; max-width: 153%; padding: 0 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  /* flex: none：不跟著欄寬縮，前後句縮小顯示時能用滿 153%（縮小後剛好一欄寬），不會提早變成「…」 */
+  display: inline-block; flex: none; max-width: 153%; padding: 0 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: 23px; font-weight: 500; color: var(--pm-faint); transform: scale(.652);
   transition: transform .5s cubic-bezier(.22, 1, .36, 1), color .5s ease;
 }
-.pm-lines-list li.is-cur > span { max-width: 100%; font-weight: 800; color: var(--pm-ink); transform: none; }
+/* 目前這句整句都要看得到：放不下就換行（最多兩行，再長就縮字，見 player-mode.js fitCurrentLine），不截成「…」 */
+.pm-lines-list li.is-cur > span {
+  max-width: 100%; font-weight: 800; color: var(--pm-ink); transform: none;
+  white-space: normal; overflow: visible; text-overflow: clip; text-align: center; line-height: 1.3;
+  text-wrap: balance; overflow-wrap: anywhere; line-break: strict;
+}
 .pm-lines-list li.is-cur .pm-w { color: transparent; }
 .pm-w {
   background: linear-gradient(90deg, var(--pm-accent-ink) 50%, var(--pm-ink) 50%) 100% 0 / 200% 100% no-repeat;

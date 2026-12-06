@@ -194,3 +194,16 @@ test('播放模式右側歌詞輸出套用簡轉繁', () => {
   assert.match(js, /text: showWord\(word\.text, line, lines\)/);
   assert.match(js, /\|\$\{s2tTag\(\)\}`/);
 });
+
+test('播放模式右側歌詞：目前這句放不下就換行（不截成「…」），句高不一樣時照實際位置置中', () => {
+  const css = read('public/css/player-mode.css');
+  const cur = css.match(/\.pm-lines-list li\.is-cur > span \{([^}]*)\}/);
+  assert.ok(cur, '找不到目前這句的樣式');
+  assert.match(cur[1], /white-space:\s*normal/);
+  assert.match(cur[1], /text-overflow:\s*clip/);
+  assert.match(css, /\.pm-lines-list li \{[^}]*min-height:\s*50px/, '句子高度不能寫死，換行時才不會疊在一起');
+  const js = read('public/js/player-mode.js');
+  assert.match(js, /function fitCurrentLine\(span\)/);
+  assert.match(js, /function centerLine\(index\)/);
+  assert.doesNotMatch(js, /--pm-lines-y', `\$\{LINE_H - /, '不能再用固定句高算捲動位置');
+});

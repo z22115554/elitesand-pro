@@ -1235,15 +1235,48 @@
     const items = els.lines.children;
     if (shownIndex !== null && items[shownIndex]) {
       items[shownIndex].classList.remove('is-cur');
+      items[shownIndex].firstChild.style.fontSize = '';
       items[shownIndex].firstChild.textContent = lines[shownIndex] ? showLine(lines[shownIndex], lines) : '';
     }
     shownIndex = index >= 0 ? index : null;
-    els.lines.style.setProperty('--pm-lines-y', `${LINE_H - Math.max(-1, index) * LINE_H}px`);
     if (index >= 0 && items[index]) {
       items[index].classList.add('is-cur');
       if (now?.lyricLevel === 'word') fillLine(items[index], lines[index], lines[index + 1], adjusted, lines);
+      fitCurrentLine(items[index].firstChild);
     }
+    centerLine(index);
     if (els.lines.classList.contains('is-reset')) requestAnimationFrame(() => els.lines.classList.remove('is-reset'));
+  }
+
+  // 目前這句放不下一行時換行；兩行還放不下就一點一點縮字（最小 15px），整句一定看得到、不截成「…」
+  const CUR_MIN_FONT = 15;
+  function fitCurrentLine(span) {
+    span.style.fontSize = '';
+    let size = parseFloat(getComputedStyle(span).fontSize) || 23;
+    while (size > CUR_MIN_FONT && span.offsetHeight > size * 1.3 * 2 + 2) {
+      size -= 1;
+      span.style.fontSize = `${size}px`;
+    }
+  }
+
+  // 句子高度不一定一樣（目前這句可能換成兩行），所以照實際位置把這句捲到正中間；還沒開唱時第一句排在中間下面一格
+  function centerLine(index) {
+    const boxH = els.lines.parentElement?.clientHeight || 0;
+    const li = index >= 0 ? els.lines.children[index] : null;
+    const y = li ? boxH / 2 - (li.offsetTop + li.offsetHeight / 2) : boxH / 2 + LINE_H / 2;
+    els.lines.style.setProperty('--pm-lines-y', `${Math.round(y)}px`);
+  }
+
+  // 右欄寬度變了（視窗縮放）：換行與置中要重算
+  if (typeof ResizeObserver === 'function' && els.lines.parentElement) {
+    let lastW = 0;
+    new ResizeObserver((entries) => {
+      const w = Math.round(entries[0]?.contentRect?.width || 0);
+      if (!w || w === lastW) return;
+      lastW = w;
+      if (shownIndex !== null && els.lines.children[shownIndex]) fitCurrentLine(els.lines.children[shownIndex].firstChild);
+      centerLine(shownIndex === null ? -1 : shownIndex);
+    }).observe(els.lines.parentElement);
   }
 
   // 對時：播放／暫停／拖進度後，填色從現在的位置重新開始
