@@ -62,6 +62,9 @@
   }
 
   function render() {
+    // Progress state is still collected for the live workspace, but a closed
+    // disclosure has no rows to paint until the user expands it again.
+    if (panel.hidden || (panel.tagName === 'DETAILS' && !panel.open)) return;
     renderEngine();
     const list = Array.isArray(state.playlist) ? state.playlist : [];
     if (!list.length) {
@@ -257,6 +260,11 @@
   if ('MutationObserver' in window) {
     new MutationObserver(() => { if (!panel.hidden) { refreshEngine(); scheduleRender(); } })
       .observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+  }
+  if (panel.tagName === 'DETAILS') {
+    panel.addEventListener('toggle', () => {
+      if (panel.open && !panel.hidden) scheduleRender();
+    });
   }
   window.addEventListener('i18n:change', scheduleRender);
 
