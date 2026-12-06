@@ -181,6 +181,21 @@ module.exports = {
     };
   },
 
+  /**
+   * 保存的登入晚到了（啟動時桌面殼還沒空解密，背景問到了）：走跟「啟動時就有保存的登入」一樣的路
+   * （start() 會先確認 token 再連 EventSub）。這段期間使用者已經重新登入的話不理它；
+   * 確定打不開（value 是 null）時只通知面板更新提示。
+   */
+  applySavedLogin({ value } = {}) {
+    if (this.closed) return;
+    if (value && typeof value === 'object' && !this.auth) {
+      this.auth = value;
+      // 還沒 start() 的話（'idle'）start() 會自己用到它；沒設定 Client ID（'disabled'）就只是記著。
+      if (this.connectionState === 'authorization_required') { this.start(); return; }
+    }
+    this.notifyStatusChange();
+  },
+
   async helix(path, options = {}) {
     const headers = {
       'Client-Id': this.config.twitchClientId,

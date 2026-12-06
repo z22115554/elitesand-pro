@@ -45,6 +45,10 @@ class TwitchService {
     this.timers = (timers && typeof timers.setTimeout === 'function' && typeof timers.clearTimeout === 'function')
       ? timers : globalThis;
     this.auth = this.authStore.load();
+    // 保存的登入晚一點才讀到（Windows 桌面版啟動時殼還沒空解密）：見 applySavedLogin。
+    this.stopWatchingSavedLogin = typeof this.authStore.onChange === 'function'
+      ? this.authStore.onChange((event) => this.applySavedLogin(event))
+      : null;
     this.ws = null;
     this.eventSubHandoff = null;
     this.wsSessionId = null;
@@ -198,6 +202,7 @@ class TwitchService {
 
   stop() {
     this.closed = true;
+    if (this.stopWatchingSavedLogin) { this.stopWatchingSavedLogin(); this.stopWatchingSavedLogin = null; }
     this.cancelEventSubHandoff();
     if (this.refundRetryTimer) this.timers.clearTimeout(this.refundRetryTimer);
     this.refundRetryTimer = null;

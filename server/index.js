@@ -661,7 +661,7 @@ twitch.setRedemptionInterceptor(retiredEventCleanup.handleRedemption);
 app.use(require('./routes/twitch-auth')(twitch));
 twitch.start();
 
-// ─── 斗內來源：NekoLive（只讀斗內紀錄，不碰金流；token 只存 data/nekolive-auth.json）───
+// ─── 斗內來源：NekoLive（只讀斗內紀錄，不碰金流；token 只存 data/nekolive-auth.json，Windows 桌面版加密成 .sealed）───
 nekolive = require('./services/nekolive-service').createNekoliveService({
   onDonation: (event) => overlayShow.handleDonation(event),
   isEnabled: () => !!overlayShow.getSettings().donations?.enabled,

@@ -12,7 +12,7 @@
  *
  * 不可弄錯的地方：
  *  - refresh token 每換一次舊的就作廢：刷新同時只跑一個，新 token 先寫檔再拿來用。
- *  - token 只存在 data/nekolive-auth.json，不經 socket／API 回傳。
+ *  - token 只存在 data/nekolive-auth.json（Windows 桌面版加密成 nekolive-auth.sealed），不經 socket／API 回傳。
  *  - 清單的 since 比的是「建立時間」，但只列付款成功的：超商／ATM 晚付款的單建立得早、付得晚，
  *    所以另外每幾分鐘往回看幾天，用 order_id 去重；看過的單存檔，重開程式不重演。
  *  - 程式沒開時付款的單不補演（開台前一次播一長串會很突兀）：只演「付款時間在這次開程式之後」的單。
@@ -83,16 +83,8 @@ function createDiskStores() {
   const { createLogger } = require('../utils/logger');
   const logger = createLogger('NekoLive');
   return {
-    auth: createJsonStore({
-      file: path.join(dataDir, 'nekolive-auth.json'),
-      label: 'NekoLive 授權資料',
-      defaultValue: null,
-      mode: 0o600,
-      serialize: (credentials) => ({ credentials }),
-      deserialize: (document) => document.credentials,
-      validate: (document) => !!document && (document.credentials === null || typeof document.credentials === 'object'),
-      logger,
-    }),
+    // 登入（token）的檔案由 nekolive-auth-store 統一管理（含加密保存），整個伺服器只有一份。
+    auth: require('./nekolive-auth-store').getNekoliveAuthStore(),
     state: createJsonStore({
       file: path.join(dataDir, 'nekolive-state.json'),
       label: 'NekoLive 輪詢進度',
@@ -411,8 +403,26 @@ function createNekoliveService({
     notify();
   }
 
+  // 啟動時桌面殼還沒空解開保存的登入（例如正停在一個對話框上）：服務先以「沒連結」開始，
+  // 等登入晚一點讀到時，走跟剛完成連結一樣的路（開始輪詢、通知面板）。這段期間使用者已經
+  // 重新連結的話，晚到的舊登入不會蓋掉新的（存檔那一層已經擋掉，這裡再確認一次）。
+  let stopWatchingSavedLogin = null;
+  function applySavedLogin({ value } = {}) {
+    if (!stopWatchingSavedLogin) return; // 已經停止
+    if (value && typeof value === 'object' && !credentials) {
+      credentials = value;
+      lastError = '';
+      syncPolling();
+    }
+    notify();
+  }
+  if (typeof disk.auth.onChange === 'function') stopWatchingSavedLogin = disk.auth.onChange(applySavedLogin);
+
   function start() { syncPolling(); }
-  function stop() { stopPolling(); }
+  function stop() {
+    stopPolling();
+    if (stopWatchingSavedLogin) { stopWatchingSavedLogin(); stopWatchingSavedLogin = null; }
+  }
 
   return { status, beginAuthorization, completeAuthorization, disconnect, poll, syncPolling, start, stop };
 }
