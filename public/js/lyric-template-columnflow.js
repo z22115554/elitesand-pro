@@ -30,6 +30,9 @@
 
   const { hashNoise } = LyricMotion;
 
+  const LATIN_WORD_GAP_EM = 0.36;
+  const COLUMN_GLYPH_ADVANCE_EM = 1.34;
+  const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{Decimal_Number}]/u;
   const DEFAULT_MAX_LINES = 4;
   const MIN_MAX_LINES = 1;
   const MAX_MAX_LINES = 6;
@@ -170,15 +173,27 @@
 
   function buildPlans(lines, fontPx, maxLines) {
     const out = [];
-    const perCol = Math.max(1, Math.floor(availableColumnHeight() / (fontPx * 1.34)));
+    const perCol = Math.max(1, Math.floor(availableColumnHeight() / (fontPx * COLUMN_GLYPH_ADVANCE_EM)));
     for (let li = 0; li < lines.length; li += 1) {
       const line = lines[li];
       if (!line || !line.text) continue;
       const words = LyricMotion.ensureWordTimings(line, lines, li);
       const glyphs = [];
+      const hasLatin = /\p{Script=Latin}/u.test(line.text);
+      let runHasLatin = false;
+      let spaceAfterLatin = false;
       for (const w of words) {
         for (const g of LyricMotion.buildGraphemeTimings(w)) {
-          if (!/\s/u.test(g.char)) glyphs.push(g);
+          if (/\s/u.test(g.char)) {
+            if (runHasLatin) spaceAfterLatin = true;
+            runHasLatin = false;
+            continue;
+          }
+          const latin = hasLatin && LATIN_OR_DIGIT.test(g.char);
+          // Keep a real separator between Latin runs without making it an animated glyph.
+          glyphs.push(spaceAfterLatin && latin ? { ...g, wordGapBefore: true } : g);
+          spaceAfterLatin = false;
+          runHasLatin ||= latin;
         }
       }
       if (glyphs.length === 0) continue;
@@ -199,9 +214,21 @@
 
       // 超長句：依可用高度切段，段與段在直書流裡自然往左續接
       const segments = [];
-      for (let s = 0; s < glyphs.length; s += perCol) {
-        segments.push(glyphs.slice(s, s + perCol));
+      const gapCost = LATIN_WORD_GAP_EM / COLUMN_GLYPH_ADVANCE_EM;
+      let segment = [];
+      let used = 0;
+      for (const glyph of glyphs) {
+        let gap = segment.length && glyph.wordGapBefore ? gapCost : 0;
+        if (segment.length && used + 1 + gap > perCol) {
+          segments.push(segment);
+          segment = [];
+          used = 0;
+          gap = 0; // The column break itself separates the words.
+        }
+        segment.push(glyph);
+        used += 1 + gap;
       }
+      if (segment.length) segments.push(segment);
 
       out.push({
         ord,
@@ -329,6 +356,7 @@
         const span = document.createElement('span');
         span.className = 'cf-g';
         span.textContent = g.char;
+        if (gi > 0 && g.wordGapBefore) span.style.marginInlineStart = `${LATIN_WORD_GAP_EM}em`;
         // 字札外觀的傾角（素筆外觀不讀這兩個變數，共存無害）
         const gSeed = plan.lineIndex * 97 + gi * 31;
         const direction = hashNoise(gSeed, 3) > 0.5 ? 1 : -1;
