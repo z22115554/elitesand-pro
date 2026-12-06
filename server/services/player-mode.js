@@ -301,8 +301,13 @@ function createPlayerMode({
     return lrcDefaultOffset(lyrics || {});
   }
 
+  // 封面、影片識別與檔名只用中繼資料，不必從磁碟展開完整歌詞。
+  function libraryMetadata(id) {
+    return typeof libraryStore.peekEntry === 'function' ? libraryStore.peekEntry(id) : libraryStore.getEntry(id);
+  }
+
   function libraryAudio(item) {
-    const entry = item.libraryId ? libraryStore.getEntry(item.libraryId) : null;
+    const entry = item.libraryId ? libraryMetadata(item.libraryId) : null;
     return entry && entry.filename && libraryStore.audioExists(entry.filename) ? entry : null;
   }
 
@@ -315,7 +320,7 @@ function createPlayerMode({
   /** 比對黑名單要用的資料：清單上的、暫存裡下載時拿到的都算。 */
   function metadataFor(item) {
     const cached = item.videoId ? cache.get(item.videoId)?.meta : null;
-    const lib = item.libraryId ? libraryStore.getEntry(item.libraryId) : null;
+    const lib = item.libraryId ? libraryMetadata(item.libraryId) : null;
     const videoId = item.videoId || lib?.videoId || (lib ? libraryStore.deriveYouTubeVideoId?.(lib) : '') || '';
     return {
       videoId,
@@ -372,7 +377,7 @@ function createPlayerMode({
       return entry?.thumb ? `/api/player/cover/${encodeURIComponent(item.key)}?v=${entry.thumbBytes || 0}` : null;
     }
     if (item.libraryId) {
-      const cover = libraryStore.getEntry(item.libraryId)?.cover;
+      const cover = libraryMetadata(item.libraryId)?.cover;
       return typeof cover === 'string' && /^\/api\/cover\/[^/?#]+$/.test(cover) ? cover : null;
     }
     return null;
