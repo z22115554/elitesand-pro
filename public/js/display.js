@@ -538,12 +538,12 @@
       KaraokeEngine.setOffset(0);
     }
 
-    if (track.lyrics) {
-      previewSampleActive = false;
+    previewSampleActive = false;
+    if (track.lyrics || (Array.isArray(track.parsedLyrics) && track.parsedLyrics.length > 0)) {
       KaraokeEngine.loadLyrics(track.lyrics, track.lyricsType || 'lrc', track.parsedLyrics);
     } else {
-      previewSampleActive = false;
-      KaraokeEngine.clearDisplay();
+      // A new song with no lyrics must not reuse the previous song's source.
+      KaraokeEngine.clearDisplay({ hard: true });
     }
 
     // 尊重 autoplay：載入待命（autoplay=false）時不要讓歌詞自走，等使用者按播放
