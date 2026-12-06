@@ -53,6 +53,7 @@
 }
 :root[data-theme="light"] {
   --pm-bg: #f2f6f3;
+  --pm-bar-bg: rgba(255, 255, 255, 0.62);
   --pm-ink: #14211d;
   --pm-dim: #4d5d57;
   --pm-faint: #56665f;
@@ -619,11 +620,11 @@ body.pm-instant .pm-wash-tone, body.pm-instant .pm-cover-layer { transition: non
 }
 .pm-lines-list { list-style: none; margin: 0; padding: 0; position: absolute; left: 0; right: 0; top: 0; transform: translateY(var(--pm-lines-y, 50px)); transition: transform .7s cubic-bezier(.22, 1, .36, 1); }
 .pm-lines-list.is-reset { transition: none; }
-.pm-lines-list li { min-height: 50px; padding: 3px 0; display: flex; align-items: center; justify-content: center; }
+.pm-lines-list li { padding: 3px 0; display: flex; align-items: center; justify-content: center; }
 .pm-lines-list li > span {
   /* flex: none：不跟著欄寬縮，前後句縮小顯示時能用滿 153%（縮小後剛好一欄寬），不會提早變成「…」 */
   display: inline-block; flex: none; max-width: 153%; padding: 0 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  font-size: 23px; font-weight: 500; color: var(--pm-faint); transform: scale(.652);
+  font-weight: 500; color: var(--pm-faint); transform: scale(.652);
   transition: transform .5s cubic-bezier(.22, 1, .36, 1), color .5s ease;
 }
 /* 目前這句整句都要看得到：放不下就換行（最多兩行，再長就縮字，見 player-mode.js fitCurrentLine），不截成「…」 */
@@ -702,6 +703,75 @@ body[data-pm-phase="player"] .toast-container .toast-item {
   background: var(--pm-bg); color: var(--pm-ink); box-shadow: 0 18px 40px -18px var(--pm-shadow);
 }
 
+/* ─── 播放器版面：底部播放列、右欄「正在播放＋歌詞」、全螢幕正在播放 ─── */
+.pm-body { inset: 60px 22px 104px 22px; grid-template-columns: 232px minmax(0, 1fr) var(--pm-side-w, 400px); }
+.pm-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 88px; z-index: 3;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 620px) minmax(0, 1fr); align-items: center; gap: 24px; padding: 0 22px;
+  border-top: 1px solid var(--pm-line); background: var(--pm-bar-bg, rgba(8, 14, 12, 0.55));
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+}
+.pm-bar-now { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pm-cover--bar { width: 52px; height: 52px; border-radius: 12px; flex: none; box-shadow: none; }
+.pm-bar-meta { min-width: 0; }
+.pm-bar-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-bar-artist { font-size: 12.5px; color: var(--pm-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-bar-mid { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.pm-bar .pm-ctl { margin-top: 0; justify-content: center; gap: 10px; }
+.pm-bar .pm-rb--play { width: 44px; height: 44px; }
+.pm-bar .pm-prog { width: 100%; margin-top: -4px; grid-template-columns: 40px minmax(0, 1fr) 40px; }
+.pm-bar-end { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.pm-bar-end .pm-vol { margin-left: 0; }
+#pm-full-toggle[aria-pressed="true"] { color: var(--pm-accent-ink); }
+
+/* 右欄：上面正在播放，中間歌詞佔滿，下面收起來的輸出設定；左邊緣可以拖拉調寬 */
+.pm-sheet { gap: 14px; overflow: visible; }
+.pm-sheet-resize { position: absolute; left: -17px; top: 0; bottom: 0; width: 12px; cursor: col-resize; touch-action: none; }
+.pm-sheet-resize::after { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: var(--pm-line); transition: background-color .16s ease, height .16s ease; }
+.pm-sheet-resize:hover::after, .pm-sheet-resize:focus-visible::after, .pm-sheet-resize.is-dragging::after { background: var(--pm-accent); height: 72px; margin-top: -36px; }
+.pm-sheet-resize:focus-visible { outline: none; }
+.pm-np { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; align-items: center; flex: none; }
+.pm-np-art { position: relative; display: block; width: 88px; height: 88px; padding: 0; border: 0; border-radius: 18px; background: none; }
+.pm-np-art .pm-cover { display: block; width: 88px; height: 88px; border-radius: 18px; }
+.pm-np-art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgba(0, 0, 0, .28) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='white' d='M2 2h5v2H4v3H2zm7 0h5v5h-2V4H9zM2 9h2v3h3v2H2zm10 0h2v5H9v-2h3z'/%3E%3C/svg%3E") center / 22px no-repeat; opacity: 0; transition: opacity .16s ease; }
+.pm-np-art:hover::after, .pm-np-art:focus-visible::after { opacity: 1; }
+.pm-np-label { margin: 0 0 2px; font-size: 12px; font-weight: 700; color: var(--pm-accent-ink); }
+.pm-np .pm-now-title { font-size: 21px; }
+.pm-screen:not(.pm-has-now) .pm-np .pm-now-title { font-size: 18px; }
+.pm-np .pm-now-artist { font-size: 13.5px; }
+.pm-sheet .pm-lines { flex: 1 1 auto; height: auto; min-height: 150px; --pm-ly-size: 26px; --pm-ly-row: 54px; }
+.pm-lines-list li { min-height: var(--pm-ly-row, 50px); }
+.pm-lines-list li > span { font-size: var(--pm-ly-size, 23px); }
+.pm-out { flex: none; border-top: 1px solid var(--pm-line); padding-top: 4px; }
+.pm-out-sum { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; list-style: none; font-size: 13px; border-radius: 12px; }
+.pm-out-sum::-webkit-details-marker { display: none; }
+.pm-out-h { font-weight: 700; color: var(--pm-ink); white-space: nowrap; }
+.pm-out-sub { flex: 1; min-width: 0; color: var(--pm-faint); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-out-chev { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--pm-dim); stroke-width: 1.8; transition: transform .2s ease; }
+.pm-out[open] .pm-out-chev { transform: rotate(180deg); }
+.pm-out-body { display: flex; flex-direction: column; gap: 14px; padding: 8px 2px 4px; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; }
+.pm-out-body .pm-sheet-foot { margin: 0; }
+
+/* 全螢幕正在播放：蓋住三欄（底部播放列留著用），左邊大封面，右邊大字歌詞 */
+.pm-full {
+  position: absolute; left: 0; right: 0; top: 48px; bottom: 88px; z-index: 2;
+  display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); gap: 64px; align-items: center; padding: 40px 72px 32px;
+}
+.pm-full[hidden] { display: none; }
+.pm-screen.is-full .pm-body { visibility: hidden; }
+.pm-full-side { display: flex; flex-direction: column; align-items: flex-start; gap: 22px; min-width: 0; justify-self: end; width: min(100%, 420px); }
+.pm-cover--full { width: min(100%, 420px); height: auto; aspect-ratio: 1; border-radius: 28px; box-shadow: 0 30px 80px -30px var(--pm-shadow); }
+.pm-full-meta { min-width: 0; max-width: 100%; }
+.pm-full-title { font-size: 30px; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+.pm-full-artist { margin-top: 4px; font-size: 16px; color: var(--pm-dim); }
+.pm-full-lyrics { height: 100%; min-height: 0; display: flex; }
+.pm-full .pm-lines { flex: 1; height: 100%; --pm-ly-size: 40px; --pm-ly-row: 76px; -webkit-mask: linear-gradient(transparent, #000 16%, #000 84%, transparent); mask: linear-gradient(transparent, #000 16%, #000 84%, transparent); }
+.pm-full .pm-lines-list li { justify-content: flex-start; }
+.pm-full .pm-lines-list li > span { text-align: left; transform-origin: left center; }
+.pm-full .pm-lines-list li.is-cur > span { text-align: left; }
+.pm-full .pm-lines-empty { font-size: 18px; }
+.pm-full-close { position: absolute; top: 12px; right: 24px; }
+
 /* ─── 窄視窗：歌詞區落到下面，整頁直向捲動，不出現橫向捲軸 ─── */
 @media (max-width: 1100px) {
   .pm-body { overflow-y: auto; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(520px, 1fr) auto; }
@@ -711,8 +781,12 @@ body[data-pm-phase="player"] .toast-container .toast-item {
 @media (max-width: 760px) {
   .pm-top { padding-right: 16px; }
   .pm-top-right .pm-pill--btn, .pm-obs-pill #pm-obs-text { display: none; }
-  .pm-body { inset: 60px 16px 16px 16px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(480px, 1fr) auto; }
+  .pm-body { inset: 60px 16px 104px 16px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(480px, 1fr) auto; }
   .pm-rail { max-height: 320px; }
+  .pm-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 0 12px; }
+  .pm-bar-now { display: none; }
+  .pm-full { grid-template-columns: minmax(0, 1fr); padding: 24px; }
+  .pm-full-side { display: none; }
   .pm-hero { grid-template-columns: 88px minmax(0, 1fr); gap: 14px; }
   .pm-cover { width: 88px; height: 88px; border-radius: 18px; }
   .pm-now-title { font-size: 22px; }

@@ -49,6 +49,10 @@
     offsetValue: $('pm-offset-value'), align: $('pm-offset-align'), offsetReset: $('pm-offset-reset'),
     tiles: $('pm-tiles'), copyObs: $('pm-copy-obs'),
     reqMode: $('pm-req-mode'), reqOffline: $('pm-req-offline'), reqList: $('pm-req-list'),
+    barArt: $('pm-bar-art'), barTitle: $('pm-bar-title'), barArtist: $('pm-bar-artist'),
+    full: $('pm-full'), fullArt: $('pm-full-art'), fullTitle: $('pm-full-title'), fullArtist: $('pm-full-artist'), fullLyrics: $('pm-full-lyrics'),
+    fullOpen: $('pm-full-open'), fullToggle: $('pm-full-toggle'), fullClose: $('pm-full-close'),
+    out: $('pm-out'), outSub: $('pm-out-sub'), sheetResize: $('pm-sheet-resize'),
   };
 
   const audio = new Audio();
@@ -157,7 +161,7 @@
     renderSwitch();
     transition.go(mode, { instant: info.cause === 'initial' || info.cause === 'boot' });
     try { localStorage.setItem(MODE_KEY, mode); } catch (_) { /* 無痕模式 */ }
-    if (isPlayer) { renderAll(); reconcile(); }
+    if (isPlayer) { renderAll(); reconcile(); } else setFull(false);
   }
 
   const switcher = window.PlayerModeSwitch.createModeSwitch({
@@ -954,6 +958,7 @@
     const acts = el('span', 'pm-row-acts');
     if ((fromRec || view.kind !== 'queue') && info.status !== 'blocked') acts.append(iconButton('enqueue', t('playerMode.action.enqueue'), () => enqueue(item)));
     if (item.key.startsWith('yt:') && info.status === 'ready') acts.append(iconButton('library', t('playerMode.action.addLibrary'), () => addToLibrary(item)));
+    if (!fromRec && view.kind === 'queue' && !isCurrent) acts.append(iconButton('remove', t('playerMode.action.removeFromQueue'), () => removeFromQueue(item)));
     if (item.canBlacklist && info.status !== 'blocked') acts.append(iconButton('block', t('playerMode.action.blacklist'), () => addToBlacklist(item), 'is-danger'));
     row.classList.toggle('has-acts', acts.childElementCount > 0);
     row.append(idx, main, el('span', 'pm-row-a', item.artist || ''), tagEl, statusEl,
@@ -1009,6 +1014,12 @@
     }
   }
 
+  async function removeFromQueue(item) {
+    const result = await send('player:queue:remove', { key: item.key });
+    if (!result.ok && result.code === 'IS_CURRENT') toast(t('playerMode.toast.removeCurrent'), 'info');
+    else if (!result.ok && result.code !== 'NOT_FOUND') toast(t('playerMode.toast.failed', { message: result.error || result.code || '' }), 'error');
+  }
+
   async function addToBlacklist(item) {
     const result = await send('player:blacklist:add', { key: item.key });
     if (result.ok) toast(result.exists ? t('playerMode.toast.blacklistExists') : t('playerMode.toast.blacklisted'), 'success');
@@ -1033,7 +1044,13 @@
     Motion.swapText(els.title, has ? now.title : t('playerMode.now.none'));
     Motion.swapText(els.artist, has ? (now.artist || '') : t('playerMode.empty.hint'));
     // 只用本機的封面（播放暫存裡的縮圖）；不是同源的網址一律不載入，用穩定的底色。
-    Motion.swapCover(els.art, has && now.cover && Motion.sameOrigin(now.cover) ? now.cover : '');
+    const coverUrl = has && now.cover && Motion.sameOrigin(now.cover) ? now.cover : '';
+    Motion.swapCover(els.art, coverUrl);
+    [els.barArt, els.fullArt].forEach((art) => { if (art) Motion.swapCover(art, coverUrl); });
+    if (els.barTitle) els.barTitle.textContent = has ? now.title : t('playerMode.now.none');
+    if (els.barArtist) els.barArtist.textContent = has ? (now.artist || '') : '';
+    if (els.fullTitle) els.fullTitle.textContent = has ? now.title : t('playerMode.now.none');
+    if (els.fullArtist) els.fullArtist.textContent = has ? (now.artist || '') : '';
     const trackKey = has ? `${now.key}|${now.cover || ''}` : null;
     if (trackKey !== shownTrackKey) { shownTrackKey = trackKey; ambient.setTrack(has ? now : null); }
     els.nowAdd.hidden = !(has && now.key.startsWith('yt:') && now.ready);
@@ -1270,10 +1287,13 @@
   // 右欄寬度變了（視窗縮放）：換行與置中要重算
   if (typeof ResizeObserver === 'function' && els.lines.parentElement) {
     let lastW = 0;
+    let lastH = 0;
     new ResizeObserver((entries) => {
       const w = Math.round(entries[0]?.contentRect?.width || 0);
-      if (!w || w === lastW) return;
+      const h = Math.round(entries[0]?.contentRect?.height || 0);
+      if (!w || (w === lastW && h === lastH)) return;
       lastW = w;
+      lastH = h;
       if (shownIndex !== null && els.lines.children[shownIndex]) fitCurrentLine(els.lines.children[shownIndex].firstChild);
       centerLine(shownIndex === null ? -1 : shownIndex);
     }).observe(els.lines.parentElement);
@@ -1296,6 +1316,7 @@
     screen.querySelectorAll('[data-pm-offset]').forEach((button) => { button.disabled = !has; });
     els.align.disabled = !has || !timedLines().length;
     els.offsetReset.disabled = !has;
+    renderOutSub();
     lastPreviewKey = '';
     builtKey = '';
   }
@@ -1371,8 +1392,18 @@
     renderTiles();
   }
 
+  function renderOutSub() {
+    if (!els.outSub) return;
+    const id = window.LyricTemplates?.current?.();
+    const parts = [];
+    if (now) parts.push(els.offsetValue.textContent);
+    if (id) parts.push(templateName(id));
+    els.outSub.textContent = parts.join(' · ');
+  }
+
   function renderTiles() {
     if (!els.tiles) return;
+    renderOutSub();
     const current = window.LyricTemplates?.current?.();
     els.tiles.replaceChildren();
     for (const id of tileIds()) {
@@ -1429,6 +1460,77 @@
   document.addEventListener('click', (event) => { if (popover && !popover.contains(event.target)) closePopover(); });
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closePopover(); });
   window.addEventListener('lyric-template:change', renderTiles);
+
+  // ═══════════════════════ 播放器版面：全螢幕、輸出設定、右欄寬度 ═══════════════════════
+
+  // 全螢幕「正在播放」：把同一份歌詞預覽搬進去（不另外畫一份），收合時搬回右欄
+  function setFull(on) {
+    const linesBox = els.lines.parentElement;
+    if (!els.full || !linesBox) return;
+    const open = !!on && mode === 'player';
+    if (open === !els.full.hidden) return;
+    els.full.hidden = !open;
+    screen.classList.toggle('is-full', open);
+    els.fullToggle?.setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (open) els.fullLyrics.append(linesBox);
+    else els.out.before(linesBox);
+    if (open) els.fullClose?.focus();
+    else if (document.activeElement === document.body) els.fullToggle?.focus();
+  }
+  els.fullOpen?.addEventListener('click', () => setFull(true));
+  els.fullToggle?.addEventListener('click', () => setFull(els.full.hidden));
+  els.fullClose?.addEventListener('click', () => setFull(false));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && els.full && !els.full.hidden && !popover) setFull(false);
+  });
+
+  // 輸出設定（換歌詞、偏移、樣式）平常收起來，記住上次開或關
+  const OUT_KEY = 'elitesand-pm-output-open';
+  try { if (els.out && localStorage.getItem(OUT_KEY) === '1') els.out.open = true; } catch (_) { /* 無痕模式 */ }
+  els.out?.addEventListener('toggle', () => {
+    try { localStorage.setItem(OUT_KEY, els.out.open ? '1' : '0'); } catch (_) { /* 無痕模式 */ }
+  });
+
+  // 右欄寬度：拖左邊緣，或用方向鍵；記在這台電腦
+  const SIDE_KEY = 'elitesand-pm-side-width';
+  const SIDE_MIN = 320;
+  const sideMax = () => Math.max(SIDE_MIN, Math.min(720, Math.round(window.innerWidth * 0.5)));
+  function setSideWidth(px, save) {
+    const w = Math.round(Math.max(SIDE_MIN, Math.min(sideMax(), px)));
+    screen.style.setProperty('--pm-side-w', `${w}px`);
+    els.sheetResize?.setAttribute('aria-valuenow', String(w));
+    if (save) { try { localStorage.setItem(SIDE_KEY, String(w)); } catch (_) { /* 無痕模式 */ } }
+  }
+  try { const saved = Number(localStorage.getItem(SIDE_KEY)); if (saved) setSideWidth(saved, false); } catch (_) { /* 無痕模式 */ }
+  if (els.sheetResize) {
+    const resizer = els.sheetResize;
+    resizer.setAttribute('aria-valuemin', String(SIDE_MIN));
+    resizer.setAttribute('aria-valuemax', '720');
+    resizer.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      resizer.setPointerCapture(event.pointerId);
+      resizer.classList.add('is-dragging');
+      const right = resizer.parentElement.getBoundingClientRect().right;
+      const move = (e) => setSideWidth(right - e.clientX, false);
+      const up = (e) => {
+        resizer.classList.remove('is-dragging');
+        resizer.removeEventListener('pointermove', move);
+        resizer.removeEventListener('pointerup', up);
+        resizer.removeEventListener('pointercancel', up);
+        setSideWidth(right - e.clientX, true);
+      };
+      resizer.addEventListener('pointermove', move);
+      resizer.addEventListener('pointerup', up);
+      resizer.addEventListener('pointercancel', up);
+    });
+    resizer.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const current = resizer.parentElement.getBoundingClientRect().width;
+      setSideWidth(current + (event.key === 'ArrowLeft' ? 24 : -24), true);
+    });
+  }
   window.addEventListener('lyric-templates:ready', renderTiles);
   window.addEventListener('quick-templates:change', renderTiles);
 

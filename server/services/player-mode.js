@@ -889,6 +889,18 @@ function createPlayerMode({
     return { ok: true, key: item.key };
   }
 
+  /** 從佇列移除一首（正在播的那首不能移：要換歌用下一首）。 */
+  function removeFromQueue(rawKey) {
+    const key = String(rawKey || '');
+    if (!key || !queue.has(key)) return { ok: false, code: 'NOT_FOUND' };
+    if (queue.current()?.key === key) return { ok: false, code: 'IS_CURRENT' };
+    queue.removeKey(key);
+    playGen += 1;
+    scheduleSave();
+    emitState();
+    return { ok: true };
+  }
+
   function next({ auto = false } = {}) {
     playGen += 1;
     const item = queue.next({ auto });
@@ -1579,6 +1591,7 @@ function createPlayerMode({
     playItems,
     playNow,
     enqueue,
+    removeFromQueue,
     next,
     prev,
     ended,

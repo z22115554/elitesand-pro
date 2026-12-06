@@ -4241,45 +4241,6 @@
       </aside>
 
       <section class="pm-centre pm-rise pm-rise--2">
-        <div class="pm-hero">
-          <div id="pm-now-art" class="pm-cover" aria-hidden="true">
-            <span class="pm-cover-layer is-on"></span><span class="pm-cover-layer"></span>
-          </div>
-          <div class="pm-meta">
-            <div class="pm-swap" data-i18n-skip><div id="pm-now-title" class="pm-now-title"></div></div>
-            <div class="pm-swap" data-i18n-skip><div id="pm-now-artist" class="pm-now-artist"></div></div>
-            <div class="pm-now-row">
-              <span id="pm-now-state" class="pm-now-state" role="status"></span>
-              <button id="pm-now-add" class="pm-keep" type="button" hidden data-i18n="playerMode.action.addLibrary">加進歌曲庫</button>
-            </div>
-            <div class="pm-prog">
-              <span id="pm-time-cur">0:00</span>
-              <input id="pm-seek" class="pm-range" type="range" min="0" max="1" step="1" value="0" aria-label="播放進度" data-i18n-aria-label="playerMode.transport.seek">
-              <span id="pm-time-total">0:00</span>
-            </div>
-            <div class="pm-ctl">
-              <button id="pm-shuffle" class="pm-rb pm-rb--sm" type="button" aria-pressed="false" aria-label="隨機播放" title="隨機播放" data-i18n-aria-label="playerMode.transport.shuffle" data-i18n-title="playerMode.transport.shuffle">
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 4h3l6 8h3v-2l3 3-3 3v-2H9L3 6H1zm12 0h-3L8.7 5.8 7.5 4.2 9 2h4V0l3 3-3 3z"/></svg>
-              </button>
-              <button id="pm-prev" class="pm-rb" type="button" aria-label="上一首" title="上一首" data-i18n-aria-label="playerMode.transport.prev" data-i18n-title="playerMode.transport.prev">
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h2v12H3zm3 6 8-6v12z"/></svg>
-              </button>
-              <button id="pm-play" class="pm-rb pm-rb--play" type="button" aria-label="播放" title="播放"></button>
-              <button id="pm-next" class="pm-rb" type="button" aria-label="下一首" title="下一首" data-i18n-aria-label="playerMode.transport.next" data-i18n-title="playerMode.transport.next">
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2h2v12h-2zM2 2l8 6-8 6z"/></svg>
-              </button>
-              <button id="pm-repeat" class="pm-rb pm-rb--sm" type="button" aria-label="不循環" title="不循環">
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h8V3l3 3-3 3V7H5v2H3zm10 6H5v2l-3-3 3-3v2h6V7h2z"/></svg>
-                <span class="pm-repeat-one" aria-hidden="true">1</span>
-              </button>
-              <label class="pm-vol" title="音量" data-i18n-title="playerMode.transport.volume">
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2zm9.5-.8a4 4 0 0 1 0 5.6l-1-1a2.6 2.6 0 0 0 0-3.6z"/></svg>
-                <span class="pm-sr" data-i18n="playerMode.transport.volume">音量</span>
-                <input id="pm-volume" class="pm-range pm-range--vol" type="range" min="0" max="100" step="1" value="80">
-              </label>
-            </div>
-          </div>
-        </div>
         <p id="pm-notice" class="pm-notice" role="status" hidden></p>
         <!-- 觀眾點歌（Twitch 點歌在播放模式的那一頭；規則與回覆都在直播模式的 Twitch 頁設定，這裡只選收歌方式） -->
         <section id="pm-requests" class="pm-req" aria-labelledby="pm-req-title">
@@ -4321,11 +4282,30 @@
       </section>
 
       <aside class="pm-sheet pm-rise pm-rise--3" aria-labelledby="pm-output-title">
-        <h3 id="pm-output-title" class="pm-sheet-h" data-i18n="playerMode.lyrics.title">歌詞輸出</h3>
+        <div id="pm-sheet-resize" class="pm-sheet-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="調整右欄寬度" title="拖拉調整右欄寬度" data-i18n-aria-label="playerMode.sheet.resize" data-i18n-title="playerMode.sheet.resize"></div>
+        <div class="pm-np">
+          <button id="pm-full-open" class="pm-np-art" type="button" aria-label="全螢幕顯示正在播放" title="全螢幕顯示正在播放" data-i18n-aria-label="playerMode.full.open" data-i18n-title="playerMode.full.open">
+            <span id="pm-now-art" class="pm-cover" aria-hidden="true">
+            <span class="pm-cover-layer is-on"></span><span class="pm-cover-layer"></span>
+          </span>
+          </button>
+          <div class="pm-meta">
+            <h3 id="pm-output-title" class="pm-np-label" data-i18n="playerMode.now.label">正在播放</h3>
+            <div class="pm-swap" data-i18n-skip><div id="pm-now-title" class="pm-now-title"></div></div>
+            <div class="pm-swap" data-i18n-skip><div id="pm-now-artist" class="pm-now-artist"></div></div>
+            <div class="pm-now-row">
+              <span id="pm-now-state" class="pm-now-state" role="status"></span>
+              <button id="pm-now-add" class="pm-keep" type="button" hidden data-i18n="playerMode.action.addLibrary">加進歌曲庫</button>
+            </div>
+          </div>
+        </div>
         <div class="pm-lines" aria-live="off" data-i18n-skip>
           <ul id="pm-lines-list" class="pm-lines-list"></ul>
           <p id="pm-lines-empty" class="pm-lines-empty" hidden></p>
         </div>
+        <details id="pm-out" class="pm-out">
+          <summary class="pm-out-sum"><span class="pm-out-h" data-i18n="playerMode.output.title">歌詞輸出設定</span><span id="pm-out-sub" class="pm-out-sub" data-i18n-skip></span><svg class="pm-out-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="pm-out-body">
         <div class="pm-f">
           <span class="pm-f-label" data-i18n="playerMode.lyrics.label">歌詞</span>
           <div class="pm-f-v">
@@ -4358,8 +4338,55 @@
           <div id="pm-tiles" class="pm-tiles" data-i18n-skip role="radiogroup" aria-label="動畫" data-i18n-aria-label="playerMode.anim.label"></div>
         </div>
         <p class="pm-sheet-foot" data-i18n="playerMode.anim.hint">字體、顏色、位置沿用直播模式「畫面」頁的設定。</p>
+          </div>
+        </details>
       </aside>
     </div>
+    <footer class="pm-bar pm-rise pm-rise--3" aria-label="播放控制" data-i18n-aria-label="playerMode.bar.label">
+      <div class="pm-bar-now">
+        <div id="pm-bar-art" class="pm-cover pm-cover--bar" aria-hidden="true"><span class="pm-cover-layer is-on"></span><span class="pm-cover-layer"></span></div>
+        <div class="pm-bar-meta" data-i18n-skip><div id="pm-bar-title" class="pm-bar-title"></div><div id="pm-bar-artist" class="pm-bar-artist"></div></div>
+      </div>
+      <div class="pm-bar-mid">
+        <div class="pm-ctl">
+              <button id="pm-shuffle" class="pm-rb pm-rb--sm" type="button" aria-pressed="false" aria-label="隨機播放" title="隨機播放" data-i18n-aria-label="playerMode.transport.shuffle" data-i18n-title="playerMode.transport.shuffle">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 4h3l6 8h3v-2l3 3-3 3v-2H9L3 6H1zm12 0h-3L8.7 5.8 7.5 4.2 9 2h4V0l3 3-3 3z"/></svg>
+              </button>
+              <button id="pm-prev" class="pm-rb" type="button" aria-label="上一首" title="上一首" data-i18n-aria-label="playerMode.transport.prev" data-i18n-title="playerMode.transport.prev">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h2v12H3zm3 6 8-6v12z"/></svg>
+              </button>
+              <button id="pm-play" class="pm-rb pm-rb--play" type="button" aria-label="播放" title="播放"></button>
+              <button id="pm-next" class="pm-rb" type="button" aria-label="下一首" title="下一首" data-i18n-aria-label="playerMode.transport.next" data-i18n-title="playerMode.transport.next">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2h2v12h-2zM2 2l8 6-8 6z"/></svg>
+              </button>
+              <button id="pm-repeat" class="pm-rb pm-rb--sm" type="button" aria-label="不循環" title="不循環">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h8V3l3 3-3 3V7H5v2H3zm10 6H5v2l-3-3 3-3v2h6V7h2z"/></svg>
+                <span class="pm-repeat-one" aria-hidden="true">1</span>
+              </button>
+</div>
+        <div class="pm-prog">
+              <span id="pm-time-cur">0:00</span>
+              <input id="pm-seek" class="pm-range" type="range" min="0" max="1" step="1" value="0" aria-label="播放進度" data-i18n-aria-label="playerMode.transport.seek">
+              <span id="pm-time-total">0:00</span>
+            </div>
+      </div>
+      <div class="pm-bar-end">
+        <label class="pm-vol" title="音量" data-i18n-title="playerMode.transport.volume">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2zm9.5-.8a4 4 0 0 1 0 5.6l-1-1a2.6 2.6 0 0 0 0-3.6z"/></svg>
+                <span class="pm-sr" data-i18n="playerMode.transport.volume">音量</span>
+                <input id="pm-volume" class="pm-range pm-range--vol" type="range" min="0" max="100" step="1" value="80">
+              </label>
+        <button id="pm-full-toggle" class="pm-rb pm-rb--sm" type="button" aria-pressed="false" aria-label="全螢幕顯示正在播放" title="全螢幕顯示正在播放" data-i18n-aria-label="playerMode.full.open" data-i18n-title="playerMode.full.open"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v2H4v3H2zm7 0h5v5h-2V4H9zM2 9h2v3h3v2H2zm10 0h2v5H9v-2h3z"/></svg></button>
+      </div>
+    </footer>
+    <section id="pm-full" class="pm-full" aria-label="正在播放" data-i18n-aria-label="playerMode.now.label" hidden>
+      <div class="pm-full-side">
+        <div id="pm-full-art" class="pm-cover pm-cover--full" aria-hidden="true"><span class="pm-cover-layer is-on"></span><span class="pm-cover-layer"></span></div>
+        <div class="pm-full-meta" data-i18n-skip><div id="pm-full-title" class="pm-full-title"></div><div id="pm-full-artist" class="pm-full-artist"></div></div>
+      </div>
+      <div id="pm-full-lyrics" class="pm-full-lyrics"></div>
+      <button id="pm-full-close" class="pm-pill pm-pill--btn pm-full-close" type="button" data-i18n="playerMode.full.close">收合</button>
+    </section>
   </section><!-- /player-mode-screen -->
 
   <!-- ═══════════════════════════════════════════

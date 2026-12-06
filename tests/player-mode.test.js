@@ -331,6 +331,18 @@ test('清除暫存：正在播的那首保留，其他刪掉', async () => {
   assert.ok(result.removed >= 1);
 });
 
+test('移除佇列：正在播的那首不能移除；其他照移；不存在的回報找不到', () => {
+  const { player } = makePlayer();
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaa'), yt('bbbbbbbb'), yt('cccccccc')], 'yt:aaaaaaaa');
+  assert.deepEqual(player.removeFromQueue('yt:aaaaaaaa'), { ok: false, code: 'IS_CURRENT' });
+  assert.deepEqual(player.removeFromQueue('yt:bbbbbbbb'), { ok: true });
+  assert.deepEqual(player.removeFromQueue('yt:bbbbbbbb'), { ok: false, code: 'NOT_FOUND' });
+  assert.deepEqual(player.removeFromQueue(''), { ok: false, code: 'NOT_FOUND' });
+  assert.equal(player._queue.has('yt:bbbbbbbb'), false);
+  assert.equal(player._queue.has('yt:cccccccc'), true);
+});
+
 // ════════════════════════ 我的歌單、記憶 ════════════════════════
 
 test('我的歌單：貼上清單連結會存標題與首數，重開後還在；重新讀取、移除（只忘記連結）', async () => {

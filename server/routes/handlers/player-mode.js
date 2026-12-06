@@ -84,6 +84,7 @@ function registerPlayerModeHandlers(io, socket, { getPlayerMode, getPlayerReques
   on('player:play-items', (service, data) => service.playItems(obj(data).items, obj(data).startKey));
   on('player:play-now', (service, data) => service.playNow(obj(data).item));
   on('player:enqueue', (service, data) => service.enqueue(obj(data).item));
+  on('player:queue:remove', (service, data) => service.removeFromQueue(String(obj(data).key || '')));
   on('player:next', (service) => service.next({ auto: false }));
   on('player:prev', (service) => service.prev());
   on('player:ended', (service, data) => service.ended(String(obj(data).key || '')));

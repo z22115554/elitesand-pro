@@ -201,9 +201,36 @@ test('播放模式右側歌詞：目前這句放不下就換行（不截成「�
   assert.ok(cur, '找不到目前這句的樣式');
   assert.match(cur[1], /white-space:\s*normal/);
   assert.match(cur[1], /text-overflow:\s*clip/);
-  assert.match(css, /\.pm-lines-list li \{[^}]*min-height:\s*50px/, '句子高度不能寫死，換行時才不會疊在一起');
+  assert.match(css, /\.pm-lines-list li \{[^}]*min-height:\s*(?:var\(--pm-ly-row,\s*)?\d+px/, '句子高度不能寫死，換行時才不會疊在一起');
   const js = read('public/js/player-mode.js');
   assert.match(js, /function fitCurrentLine\(span\)/);
   assert.match(js, /function centerLine\(index\)/);
   assert.doesNotMatch(js, /--pm-lines-y', `\$\{LINE_H - /, '不能再用固定句高算捲動位置');
+});
+
+test('播放模式像播放器：底部播放列、右欄正在播放＋大字歌詞、可收合的歌詞輸出設定、全螢幕正在播放', () => {
+  const html = read('public/index.html');
+  for (const id of ['pm-bar-art', 'pm-bar-title', 'pm-bar-artist', 'pm-full', 'pm-full-art', 'pm-full-lyrics', 'pm-full-open', 'pm-full-toggle', 'pm-full-close', 'pm-out', 'pm-out-sub', 'pm-sheet-resize']) {
+    assert.match(html, new RegExp('id="' + id + '"'), '少了 #' + id);
+  }
+  assert.match(html, /<footer class="pm-bar/);
+  assert.match(html, /<details id="pm-out"/);
+  assert.match(html, /<section id="pm-full" class="pm-full"[^>]*\shidden>/);
+  const bar = html.slice(html.indexOf('<footer class="pm-bar'), html.indexOf('</footer>', html.indexOf('<footer class="pm-bar')));
+  assert.match(bar, /pm-ctl/, '播放鍵要在底部播放列');
+  assert.match(bar, /pm-prog/, '進度條要在底部播放列');
+  const out = html.slice(html.indexOf('<details id="pm-out"'), html.indexOf('</details>', html.indexOf('<details id="pm-out"')));
+  assert.match(out, /pm-tiles/, '樣式選擇收在歌詞輸出設定裡');
+  const js = read('public/js/player-mode.js');
+  assert.match(js, /function setFull\(on\)/);
+  assert.match(js, /elitesand-pm-output-open/);
+  assert.match(js, /elitesand-pm-side-width/);
+  assert.match(js, /'player:queue:remove'/);
+  const css = read('public/css/player-mode.css');
+  assert.match(css, /\.pm-screen\.is-full \.pm-body\s*\{[^}]*visibility:\s*hidden/);
+  const handlers = fs.readFileSync(path.join(__dirname, '../server/routes/handlers/player-mode.js'), 'utf8');
+  assert.match(handlers, /on\('player:queue:remove'/);
+  const i18n = require('../public/js/i18n.js');
+  const keys = ['playerMode.now.label', 'playerMode.bar.label', 'playerMode.full.open', 'playerMode.full.close', 'playerMode.output.title', 'playerMode.sheet.resize', 'playerMode.action.removeFromQueue', 'playerMode.toast.removeCurrent'];
+  for (const locale of i18n.LOCALES) for (const key of keys) assert.ok(i18n.catalogs[locale][key], locale + ' 缺少 ' + key);
 });
