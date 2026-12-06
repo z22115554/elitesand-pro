@@ -143,6 +143,8 @@ class TwitchService {
       configured: this.configured(),
       connected: !!this.wsSessionId,
       authorized: !!(this.auth && this.auth.accessToken && this.auth.userId),
+      // 之前保存的登入這次打不開時是 'unreadable'，否則 null；只有這個代號，沒有任何內容。
+      savedLogin: !this.auth && typeof this.authStore.notice === 'function' && this.authStore.notice() === 'unreadable' ? 'unreadable' : null,
       broadcasterLogin: this.auth && this.auth.userLogin ? this.auth.userLogin : null,
       command: TwitchRequestSettings.getCommand(this.requestSettings, 'request')?.command || this.config.twitchRequestCommand || '!點歌',
       missingScopes: REQUIRED_SCOPES.filter((scope) => !this.hasScope(scope)),

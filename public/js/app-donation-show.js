@@ -72,6 +72,7 @@
     if (nekoNotice) ui.nekoNote.textContent = t(nekoNotice);
     else if (s.connected && !s.needsReauth && donations && !donations.enabled) ui.nekoNote.textContent = t('donation.nekoPausedOff');
     else if (s.lastError) ui.nekoNote.textContent = t('donation.nekoError', { error: s.lastError });
+    else if (!s.connected && s.savedLogin === 'unreadable') ui.nekoNote.textContent = t('donation.nekoSavedLoginUnreadable');
     else if (!nekoBusy) ui.nekoNote.textContent = '';
   }
 

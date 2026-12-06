@@ -140,6 +140,8 @@ function createNekoliveService({
       lastPollAt,
       lastError,
       needsReauth: !!credentials?.needsReauth,
+      // 之前保存的登入這次打不開時是 'unreadable'，否則 null；只有這個代號，沒有任何內容。
+      savedLogin: !credentials && typeof disk.auth.notice === 'function' && disk.auth.notice() === 'unreadable' ? 'unreadable' : null,
     };
   }
 

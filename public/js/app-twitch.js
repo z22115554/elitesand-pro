@@ -151,7 +151,8 @@
     }
     if (deviceLink) deviceLink.hidden = true;
     if (!data.authorized) {
-      if (statusText) statusText.textContent = t('twitch.runtime.notConnectedHint');
+      // 之前保存的登入這次打不開（例如換了電腦或 Windows 使用者）：照實說，請使用者重新連接。
+      if (statusText) statusText.textContent = data.savedLogin === 'unreadable' ? t('twitch.runtime.savedLoginUnreadable') : t('twitch.runtime.notConnectedHint');
     } else if (data.connected) {
       if (data.subscriptionState === 'error') {
         if (statusText) statusText.textContent = t('twitch.runtime.subscriptionFailed', { reason: localizeRuntimeError(data.lastConnectionError) || t('twitch.error.connectionCheckSoon') });
