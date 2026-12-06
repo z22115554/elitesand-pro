@@ -24,7 +24,7 @@ const LIVE_EVENTS_BLOCKED_IN_PLAYER_MODE = new Set([
 // 緊急隱藏、歌詞外觀（兩個模式共用的設定）不在這裡，照常可以用。
 const REMOTE_EVENTS_BLOCKED_IN_PLAYER_MODE = new Set([
   ...LIVE_EVENTS_BLOCKED_IN_PLAYER_MODE,
-  'playlist:update', 'playlist:add', 'playlist:insert-next', 'playlist:remove', 'playlist:import',
+  'playlist:update', 'playlist:add', 'playlist:insert-next', 'playlist:remove', 'playlist:remove-row', 'playlist:import',
   'playlist:import-saved', 'playlist:export-load', 'savedPlaylists:load',
   'offset:adjust', 'offset:set', 'offset:reset', 'offset:auto', 'offset:auto-undo', 'sync:confirm',
   'lyrics:manual', 'track-volume:set', 'track-template:set', 'track-jizura-salt:set', 'xieyin:override',

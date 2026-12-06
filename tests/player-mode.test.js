@@ -782,7 +782,7 @@ test('C.1b：播放模式中手機遙控不能改直播清單、不能操作直�
   registerPlayerModeHandlers(io, remote, { getPlayerMode: () => player });
   const passes = (packet) => { let passed = false; middlewares.forEach((mw) => mw(packet, () => { passed = true; })); return passed; };
   const liveEdits = [
-    ['playlist:update', []], ['playlist:add', [{ id: 'x' }]], ['playlist:insert-next', { id: 'x' }], ['playlist:remove', 'row-a'],
+    ['playlist:update', []], ['playlist:add', [{ id: 'x' }]], ['playlist:insert-next', { id: 'x' }], ['playlist:remove', 'row-a'], ['playlist:remove-row', { entryId: 'row-a' }],
     ['playlist:import', []], ['playlist:import-saved', 'id'], ['playlist:export-load', 'name'], ['savedPlaylists:load', { id: 'pl1' }],
     ['play:track', { id: 'live-a' }], ['play:toggle'], ['play:next'], ['play:prev'], ['play:seek', 10], ['play:stop'],
     ['offset:adjust', { trackId: 'live-a', delta: 100 }], ['offset:reset', 'live-a'], ['offset:set', { trackId: 'live-a', offset: 1 }],
