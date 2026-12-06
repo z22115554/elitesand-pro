@@ -11,6 +11,8 @@
  * 沒有 provider（或沒登入）時一切照 Phase 1：只用貼上的歌單連結、匿名下載。
  *
  * 對使用者的帳號保守：anonymousFirst 先匿名跑；只有匿名因為「需要登入」失敗才用帳號重試一次。
+ * 直播模式的匯入、下載前檢查、貼上的歌單也借這裡的帳號（audio-processor.js 的 liveAccountRetry 與
+ * getPlaylistEntries({ accountRetry })），規則一樣：只在匿名因為「需要登入」失敗時用一次。觀眾點歌的資訊檢查不用帳號。
  */
 
 const NOOP_ACCOUNT_PROVIDER = Object.freeze({

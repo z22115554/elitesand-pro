@@ -277,6 +277,29 @@ function isPlaylistAccountNeededError(error) {
 // 登入的 YouTube Music 帳號（播放模式的登入；沒登入時 anonymousFirst 就只跑匿名那次）。
 function accountSources() { return require('./player-mode-sources'); }
 
+/**
+ * 直播的匯入／下載前檢查：先匿名 run([])；因為「需要登入」失敗、又登入著，才用帳號再跑一次。
+ * 帳號那次也失敗時丟回「匿名那次的要登入錯誤」（取消除外），面板才會照舊提供「借用瀏覽器登入狀態」；
+ * 帳號那次還是要登入，就請帳號背後確認工作階段是不是過期了。
+ */
+async function liveAccountRetry(run) {
+  const sources = accountSources();
+  try {
+    return await run([]);
+  } catch (error) {
+    if (!isYouTubeAuthRequiredError(error) || !sources.accountStatus().available) throw error;
+    try {
+      return await sources.getAccountProvider().withSession(run);
+    } catch (retryError) {
+      if (retryError instanceof ImportCancelledError || retryError?.code === 'IMPORT_CANCELLED') throw retryError;
+      if (isYouTubeAuthRequiredError(retryError)) {
+        try { sources.getAccountProvider().checkSession(); } catch (_) { /* 確認不到也不影響 */ }
+      }
+      throw error;
+    }
+  }
+}
+
 function isYouTubeRateLimitError(error) {
   return /(?:http\s*error|httperror)?\s*429\b|too many requests|rate.?limit|temporarily blocked|請求.*頻繁|稍後.*再試/i.test(ytdlpErrorText(error));
 }
@@ -645,10 +668,7 @@ class AudioProcessor {
     // （面板不會先看到一次「失敗」）。使用者選了「借用瀏覽器登入狀態」時就照那條走，不動帳號。
     const useAccount = options.accountRetry !== false && !options.cookieBrowser && !sessionCookieArgs(options.sessionCookieArgs).length;
     const promise = runQueued(() => (useAccount
-      ? accountSources().anonymousFirst(
-        (cookieArgs) => this._processYouTube(url, cookieArgs.length ? { ...options, sessionCookieArgs: cookieArgs } : options),
-        { needsAccount: isYouTubeAuthRequiredError },
-      )
+      ? liveAccountRetry((cookieArgs) => this._processYouTube(url, cookieArgs.length ? { ...options, sessionCookieArgs: cookieArgs } : options))
       : this._processYouTube(url, options)), options.priority, options.signal);
     if (videoId) activeImports.set(videoId, promise);
     try { return await promise; } catch (err) {
@@ -1813,10 +1833,7 @@ class AudioProcessor {
       // runQueued 也會在尚未開始時正確移除已取消的 /youtube/inspect 工作。
       const useAccount = options.accountRetry !== false && !options.cookieBrowser;
       const info = await runQueued(() => (useAccount
-        ? accountSources().anonymousFirst(
-          (cookieArgs) => this.getVideoInfo(url, signal, cookieArgs.length ? { sessionCookieArgs: cookieArgs, allowNightly: false } : { allowNightly: true }),
-          { needsAccount: isYouTubeAuthRequiredError },
-        )
+        ? liveAccountRetry((cookieArgs) => this.getVideoInfo(url, signal, cookieArgs.length ? { sessionCookieArgs: cookieArgs, allowNightly: false } : { allowNightly: true }))
         : this.getVideoInfo(url, signal, { cookieBrowser: options.cookieBrowser, allowNightly: !options.cookieBrowser })), options.priority, signal);
       if (!info) throw new Error('無法取得影片資訊');
       rememberPrefetchedInfo(url, info);

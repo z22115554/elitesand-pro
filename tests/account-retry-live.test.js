@@ -97,6 +97,24 @@ test('直播匯入：帳號重試也要登入 → 錯誤照常往上，並請帳
   assert.equal(p.calls.checks, 1);
 });
 
+test('直播匯入：帳號那次因為別的原因失敗 → 丟回匿名那次的「要登入」（面板才會照舊提供借用瀏覽器登入狀態）；取消照實往上', async () => {
+  const p = provider();
+  sources.setAccountProvider(p.value);
+  await withStub('_processYouTube', async (url, options) => {
+    if (!options.sessionCookieArgs) throw Object.assign(new Error('需要登入'), { code: 'YOUTUBE_AUTH_REQUIRED' });
+    throw Object.assign(new Error('格式不支援'), { code: 'FORMAT_UNAVAILABLE' });
+  }, async () => {
+    await assert.rejects(AudioProcessor.processYouTube(nextUrl(), {}), (error) => error.code === 'YOUTUBE_AUTH_REQUIRED');
+  });
+  assert.equal(p.calls.checks, 0, '不是要登入，不必確認工作階段');
+  await withStub('_processYouTube', async (url, options) => {
+    if (!options.sessionCookieArgs) throw Object.assign(new Error('需要登入'), { code: 'YOUTUBE_AUTH_REQUIRED' });
+    throw Object.assign(new Error('匯入已取消'), { code: 'IMPORT_CANCELLED' });
+  }, async () => {
+    await assert.rejects(AudioProcessor.processYouTube(nextUrl(), {}), (error) => error.code === 'IMPORT_CANCELLED');
+  });
+});
+
 test('下載前檢查：要登入時用帳號再讀一次影片資訊；觀眾點歌（accountRetry:false）不用帳號', async () => {
   const p = provider();
   sources.setAccountProvider(p.value);
