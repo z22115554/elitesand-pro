@@ -180,4 +180,30 @@ test.describe('OBS lyric template visual regression', () => {
       }
     });
   }
+
+  test('mirror active color follows the full glyph timing, not only its bounce', async ({ page }) => {
+    await renderVisualFrame(page, 'mirror', { timeMs: 240 });
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--lyric-color', '#ffffff');
+      document.documentElement.style.setProperty('--lyric-color-active', '#ff00ff');
+    });
+    const primary = page.locator('.mirror-line--primary .mirror-glyph').first();
+    const echo = page.locator('.mirror-line--echo .mirror-glyph').first();
+    // First word lasts 520 ms, split over two glyphs. At 240 ms the first
+    // bounce (260 * .72 ms) has ended but the first glyph is still singing.
+    await expect(primary).toHaveClass(/is-singing/);
+    await expect(primary).toHaveCSS('color', 'rgb(255, 0, 255)');
+    await expect(echo).toHaveClass(/is-singing/);
+    expect(await primary.evaluate(el => Number(el.style.getPropertyValue('--mirror-sung-scale')))).toBe(1);
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--lyric-color-active', '#00ff00');
+      window.__visualUpdateAt(240);
+    });
+    await expect(primary).toHaveCSS('color', 'rgb(0, 255, 0)');
+    await page.evaluate(() => window.__visualUpdateAt(280));
+    await expect(primary).not.toHaveClass(/is-singing/);
+    await expect(echo).not.toHaveClass(/is-singing/);
+    await expect(primary).toHaveCSS('color', 'rgb(255, 255, 255)');
+  });
+
 });

@@ -460,6 +460,7 @@
       // timestamp as the primary side.
       startOffset: timingStart - plan.startMs,
       duration: pulseDuration,
+      highlightDuration: glyphDuration,
       amplitude: (side === 'echo' ? 0.14 : 0.17) * profile.pulse,
     };
   }
@@ -542,7 +543,9 @@
       // the authority for which character is currently being sung.
       const singingStartMs = entry.lineStartMs + singingPulse.startOffset;
       const singingProgress = (timeMs - singingStartMs) / singingPulse.duration;
-      glyph.classList.toggle('is-singing', singingProgress >= 0 && singingProgress < 1);
+      // The bounce may finish early; the active color follows the entire lyric timing.
+      const singingElapsed = timeMs - singingStartMs;
+      glyph.classList.toggle('is-singing', singingElapsed >= 0 && singingElapsed < singingPulse.highlightDuration);
       const singingScale = 1 + easeSingingPulse(singingProgress) * singingPulse.amplitude;
       glyph.style.setProperty('--mirror-sung-scale', singingScale.toFixed(3));
     });
