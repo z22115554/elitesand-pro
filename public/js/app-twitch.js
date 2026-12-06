@@ -1189,6 +1189,8 @@
   function mergeRewardSettingsFromServer(settings) {
     rewardSaved = TwitchRewardSettings.normalizeSettings(settings);
     if (!dirty.reward) rewardDraft = clone(rewardSaved);
+    // 首次同步已有 Twitch ID 時只補上不可編輯的 ID，保留開啟中的表單。
+    else if (!rewardDraft.rewardId && rewardSaved.rewardId) rewardDraft.rewardId = rewardSaved.rewardId;
     applyRewardFields();
     updateMainStatus();
   }
@@ -1198,17 +1200,24 @@
     if (!validation.ok) { validateRewardForm(); return; }
     const save = el('twitch-reward-save');
     if (save) { save.disabled = true; save.textContent = '正在同步…'; }
-    SocketClient.sendWithCallback('twitch:reward-settings:update', validation.settings, (result) => {
+    SocketClient.sendWithCallback('twitch:reward-settings:update', validation.settings, (result, transportError) => {
       if (save) save.textContent = '儲存並同步 Twitch';
       if (!result?.ok) {
         if (save) save.disabled = false;
+        const partial = result?.code === 'TWITCH_REWARD_LOCAL_SAVE_FAILED';
+        const outcome = t(partial
+          ? (result.remoteApplied === true ? 'twitch.reward.remoteAppliedNotSaved' : 'twitch.reward.runtimeAppliedNotSaved')
+          : (transportError?.code === 'DISCONNECTED' ? 'twitch.reward.notSent' : 'twitch.reward.syncUnconfirmed'));
         const error = el('twitch-reward-form-error');
-        if (error) { error.textContent = result?.error || 'Twitch 沒有回應'; error.hidden = false; }
+        if (error) {
+          error.textContent = !partial && !transportError && result?.error ? result.error : outcome;
+          error.hidden = false;
+        }
         if (result?.status) {
           setLastRuntimeStatus(result.status);
           applyRewardRuntimeStatus(result.status);
         }
-        if (el('twitch-reward-save-status')) el('twitch-reward-save-status').textContent = '同步失敗，已保留上次確認狀態';
+        if (el('twitch-reward-save-status')) el('twitch-reward-save-status').textContent = outcome;
         return;
       }
       rewardSaved = TwitchRewardSettings.normalizeSettings(result.settings || validation.settings);

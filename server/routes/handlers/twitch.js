@@ -113,7 +113,18 @@ function registerTwitchHandlers(io, socket, ctx, { getTwitchService }) {
       twitchService.setRewardSettings(settings);
       io.emit('twitch:reward-settings:update', settings);
       ctx.persistState((result) => {
-        if (typeof ack === 'function') ack(result?.ok === false ? result : { ok: true, settings, status: twitchService.status() });
+        if (result?.ok === false) {
+          // 當前狀態已套用，不能把本機寫入失敗回報為 Twitch 更新失敗。
+          log.warn('TWITCH_REWARD_LOCAL_SAVE_FAILED：忠誠點數設定已套用，本機未儲存');
+          if (typeof ack === 'function') ack({
+            ok: false,
+            code: 'TWITCH_REWARD_LOCAL_SAVE_FAILED',
+            remoteApplied: !!settings.rewardId,
+            error: '此變更已套用，但無法儲存到本機',
+          });
+          return;
+        }
+        if (typeof ack === 'function') ack({ ok: true, settings, status: twitchService.status() });
       });
     } catch (err) {
       log.warn(`Twitch 忠誠點數獎勵同步失敗: ${err.message}`);
