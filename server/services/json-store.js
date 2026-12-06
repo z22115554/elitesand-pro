@@ -235,12 +235,7 @@ function createJsonStore(options) {
       return false;
     }
     try {
-      let document = serialize(value);
-      if (!document || typeof document !== 'object' || Array.isArray(document)) {
-        throw new JsonStoreSchemaError('serialize 必須回傳物件');
-      }
-      document = { ...document, schemaVersion };
-      if (validate(document) !== true) throw new JsonStoreSchemaError('寫入資料結構驗證失敗');
+      const document = toDocument(value);
       saveWithBackup(file, JSON.stringify(document, null, pretty ? 2 : 0), {
         backupFile: lastGoodFile, retainPreviousBackup, mode,
       });
@@ -265,12 +260,63 @@ function createJsonStore(options) {
     }
   }
 
+  /**
+   * 只看不動：讀出主檔或備份檔現在的內容，不寫檔、不改名、不留遷移前副本，也不改變「拒寫」狀態。
+   * 給需要先知道「磁碟上有什麼」再決定怎麼做的呼叫端用（例如登入資料的加密保存）。
+   *
+   * state：
+   *  - ok        讀得出來，value 是 load() 會給的值，migrated 表示檔案還是舊格式
+   *  - missing   沒有這個檔
+   *  - invalid   檔案壞了或格式不對
+   *  - future    較新版本寫的檔（load() 會拒寫的那種）
+   *  - io-error  檔案在，但現在讀不到（權限、被鎖住）
+   */
+  function peek(which = 'main') {
+    const candidate = which === 'last-good' ? lastGoodFile : file;
+    let raw;
+    try { raw = fs.readFileSync(candidate, 'utf8'); } catch (error) {
+      return { state: error && error.code === 'ENOENT' ? 'missing' : 'io-error' };
+    }
+    try {
+      const result = migrate(JSON.parse(raw));
+      return { state: 'ok', value: deserialize(result.document), migrated: result.migrated };
+    } catch (error) {
+      if (error instanceof JsonStoreFutureSchemaError) return { state: 'future' };
+      return { state: 'invalid' };
+    }
+  }
+
+  /** save() 會寫進檔案的那份文件（含 schemaVersion）；資料不合格就丟錯，不碰磁碟。 */
+  function toDocument(value) {
+    let document = serialize(value);
+    if (!document || typeof document !== 'object' || Array.isArray(document)) {
+      throw new JsonStoreSchemaError('serialize 必須回傳物件');
+    }
+    document = { ...document, schemaVersion };
+    if (validate(document) !== true) throw new JsonStoreSchemaError('寫入資料結構驗證失敗');
+    return document;
+  }
+
+  /** toDocument 的反向：把一份文件（可以是舊版）變回 load() 會給的值；不碰磁碟。state 同 peek。 */
+  function fromDocument(document) {
+    try {
+      const result = migrate(document);
+      return { state: 'ok', value: deserialize(result.document), migrated: result.migrated };
+    } catch (error) {
+      if (error instanceof JsonStoreFutureSchemaError) return { state: 'future' };
+      return { state: 'invalid' };
+    }
+  }
+
   return {
     file,
     lastGoodFile,
     load,
     save,
     remove,
+    peek,
+    toDocument,
+    fromDocument,
     getStatus: () => ({ writeBlocked: !!writeBlockReason, reason: writeBlockReason, schemaVersion }),
   };
 }

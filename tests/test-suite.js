@@ -95,6 +95,7 @@ const STEPS = [
   ['--test', 'tests/lyric-word-timing.test.js', 'tests/lyrics-editor-survival.test.js'],
   ['--test', 'tests/lyrics-lrcred.test.js', 'tests/lyrics-picker-progressive.test.js', 'tests/lyrics-picker-progressive-ui.test.js'],
   ['--test', 'tests/audio-viz.test.js'],
+  ['--test', 'tests/json-store-peek.test.js'],
 ];
 
 const root = path.join(__dirname, '..');
