@@ -178,29 +178,39 @@
     if (liveCurrent) liveCurrent.textContent = current ? templateName(current) : '';
     if (!liveList) return;
     const available = availableIds();
-    liveList.textContent = '';
+    // Slot numbers are the identity; changing the current template must not
+    // replace the focused button. Only a different slot count changes nodes.
+    while (liveList.children.length > slots.length) liveList.lastElementChild.remove();
     slots.forEach((id, index) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'quick-template-btn';
-      button.dataset.slot = String(index);
-      const num = document.createElement('span');
-      num.className = 'quick-template-num';
-      num.textContent = String(index + 1);
-      const name = document.createElement('span');
-      name.className = 'quick-template-name';
-      if (!id) {
-        name.textContent = t('quickTemplates.empty');
-        button.classList.add('is-empty');
-      } else {
-        name.textContent = templateName(id);
-        if (!available.includes(id)) { button.classList.add('is-unavailable'); button.title = t('quickTemplates.unavailableTitle'); }
+      let button = liveList.children[index];
+      if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'quick-template-btn';
+        button.dataset.slot = String(index);
+        const num = document.createElement('span');
+        num.className = 'quick-template-num';
+        num.textContent = String(index + 1);
+        const name = document.createElement('span');
+        name.className = 'quick-template-name';
+        button.append(num, name);
+        liveList.appendChild(button);
+      }
+      const name = button.lastElementChild;
+      const label = id ? templateName(id) : t('quickTemplates.empty');
+      if (name.textContent !== label) name.textContent = label;
+      const unavailable = !!id && !available.includes(id);
+      button.classList.toggle('is-empty', !id);
+      button.classList.toggle('is-unavailable', unavailable);
+      const title = unavailable ? t('quickTemplates.unavailableTitle') : '';
+      if (button.title !== title) {
+        if (title) button.title = title;
+        else button.removeAttribute('title');
       }
       const active = !!id && id === current;
       button.classList.toggle('is-active', active);
-      button.setAttribute('aria-pressed', active ? 'true' : 'false');
-      button.append(num, name);
-      liveList.appendChild(button);
+      const pressed = String(active);
+      if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
     });
     renderMemory();
   }

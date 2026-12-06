@@ -1,0 +1,109 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'quick-templates.js'), 'utf8');
+
+function fixture(slots = ['classic', 'pulse', 'classic', '']) {
+  let current = 'classic';
+  let locale = 'en';
+  let available = ['classic', 'pulse'];
+  const events = new Map();
+  const created = { button: 0 };
+  function element(tag) {
+    if (tag === 'button') created.button++;
+    let text = '';
+    const classes = new Set();
+    const node = {
+      tag, title: '', dataset: {}, children: [], attributes: {}, parent: null,
+      get lastElementChild() { return this.children.at(-1); },
+      get textContent() { return text; },
+      set textContent(value) {
+        text = value;
+        for (const child of [...this.children]) child.remove();
+      },
+      classList: {
+        add(name) { classes.add(name); },
+        toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+        contains(name) { return classes.has(name); },
+      },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      getAttribute(name) { return this.attributes[name] ?? null; },
+      removeAttribute(name) { if (name === 'title') this.title = ''; delete this.attributes[name]; },
+      addEventListener() {},
+      appendChild(child) { this.children.push(child); child.parent = this; },
+      append(...nodes) { nodes.forEach(child => this.appendChild(child)); },
+      remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; },
+    };
+    return node;
+  }
+  const live = element('div');
+  const currentLabel = element('span');
+  const cards = ['classic', 'pulse'].map(id => ({
+    dataset: { template: id },
+    querySelector() { return { textContent: locale + ':' + id }; },
+  }));
+  const window = {
+    I18n: { t: key => locale + ':' + key },
+    LyricTemplates: { current: () => current, available: () => available.slice() },
+    addEventListener(name, callback) {
+      if (!events.has(name)) events.set(name, []);
+      events.get(name).push(callback);
+    },
+    dispatchEvent(event) { events.get(event.type)?.forEach(fn => fn(event)); },
+  };
+  const document = {
+    getElementById(id) { return ({ 'quick-template-list': live, 'quick-template-current': currentLabel })[id] || null; },
+    querySelectorAll() { return cards; }, createElement: element,
+  };
+  vm.runInNewContext(source, {
+    document, window, localStorage: { getItem: key => key.includes('quickTemplates') ? JSON.stringify({ version: 1, slots }) : '', setItem() {} },
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+  });
+  return {
+    live, created, currentLabel, api: window.QuickTemplates,
+    change(to) { current = to; window.dispatchEvent({ type: 'lyric-template:change', detail: { template: to } }); },
+    locale(to) { locale = to; window.dispatchEvent({ type: 'i18n:change' }); },
+    available(to) { available = to; window.dispatchEvent({ type: 'lyric-templates:ready' }); },
+  };
+}
+
+test('switching the current template updates all matching slots without replacing the focused control', () => {
+  const f = fixture();
+  const original = [...f.live.children];
+  assert.deepEqual(original.map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'true', 'false']);
+  f.change('pulse');
+  assert.equal(f.live.children.length, original.length);
+  assert.ok(f.live.children.every((node, index) => node === original[index]));
+  assert.deepEqual(f.live.children.map(button => button.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false']);
+  assert.equal(f.currentLabel.textContent, 'en:pulse');
+});
+
+test('locale, availability and slot changes refresh labels and states without stale tooltips', () => {
+  const f = fixture();
+  f.available(['classic']);
+  assert.equal(f.live.children[1].classList.contains('is-unavailable'), true);
+  f.locale('ja');
+  assert.equal(f.live.children[1].title, 'ja:quickTemplates.unavailableTitle');
+  assert.equal(f.live.children[0].lastElementChild.textContent, 'ja:classic');
+  f.available(['classic', 'pulse']);
+  assert.equal(f.live.children[1].title, '');
+  assert.equal(f.live.children[1].classList.contains('is-unavailable'), false);
+  f.api.setSlot(1, '');
+  assert.equal(f.live.children[1].classList.contains('is-empty'), true);
+  assert.equal(f.live.children[1].lastElementChild.textContent, 'ja:quickTemplates.empty');
+  assert.equal(f.api.addSlot(), true);
+  assert.equal(f.live.children.length, 5);
+  assert.equal(f.api.removeSlot(0), true);
+  assert.deepEqual(f.live.children.map(button => button.dataset.slot), ['0', '1', '2', '3']);
+  assert.equal(f.live.children[1].lastElementChild.textContent, 'ja:classic');
+});
+
+test('forty template changes with twenty slots allocate no replacement buttons', () => {
+  const f = fixture(Array.from({ length: 20 }, (_, i) => i % 2 ? 'classic' : 'pulse'));
+  assert.equal(f.created.button, 20);
+  for (let i = 0; i < 40; i++) f.change(i % 2 ? 'classic' : 'pulse');
+  assert.equal(f.created.button, 20);
+});
