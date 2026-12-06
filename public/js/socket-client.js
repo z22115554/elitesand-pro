@@ -116,17 +116,28 @@ const SocketClient = (() => {
   /**
    * 發送事件（帶 callback，用於需要回應的請求）。timeoutMs 給本來就要跑比較久的請求（例如自動對時要搜歌詞來源）。
    */
-  function sendWithCallback(event, data, callback, { timeoutMs = 8000, reportTransportError = true } = {}) {
+  function sendWithCallback(event, data, callback, { timeoutMs = 8000, reportTransportError = true, notifyIfDisconnectedAfterSend = false } = {}) {
     if (socket && isConnected) {
+      const connection = socket;
       let done = false;
+      const finish = () => {
+        if (done) return false;
+        done = true;
+        clearTimeout(timer);
+        if (notifyIfDisconnectedAfterSend) connection.off('disconnect', onDisconnect);
+        return true;
+      };
+      const onDisconnect = () => {
+        if (finish() && callback) callback(null, { code: 'DISCONNECTED_AFTER_SEND' });
+      };
       const timer = setTimeout(() => {
-        if (done) return; done = true;
+        if (!finish()) return;
         if (reportTransportError) emit('operation:error', { event, message: '伺服器回應逾時，操作可能未完成' });
         if (callback) callback(null, { code: 'TIMEOUT' });
       }, timeoutMs);
-      socket.emit(event, data, (...args) => {
-        if (done) return; done = true; clearTimeout(timer);
-        if (callback) callback(...args);
+      if (notifyIfDisconnectedAfterSend) connection.on('disconnect', onDisconnect);
+      connection.emit(event, data, (...args) => {
+        if (finish() && callback) callback(...args);
       });
     } else {
       console.warn(`[Socket] 無法發送 (未連線): ${event}`);

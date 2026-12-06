@@ -959,13 +959,15 @@
   const storageChoose = document.getElementById('library-storage-choose');
   let storageInfo = null;
   let legacyPromptShown = false;
+  let mediaMigrationState = '';
+  const MEDIA_MIGRATION_ACK_MS = 30 * 60 * 1000;
 
   function renderStorage(info) {
     storageInfo = info || null;
     if (!storageCard || !info?.ok) return;
     storageCard.hidden = false;
     if (storagePath) storagePath.textContent = info.mediaDir || '';
-    if (storageStatus) {
+    if (storageStatus && !mediaMigrationState) {
       if (info.migrationSourceDir && (!info.mediaDirExists || !info.mediaEntryCount)) {
         storageStatus.textContent = tr(`目前位置沒有歌曲；搬遷時會自動從原始位置搬移（${info.migrationSourceEntryCount} 個項目）。`);
       } else if (!info.migrationSourceDir) {
@@ -976,7 +978,7 @@
           : tr('新下載與匯入的音檔會存放在這裡。');
       }
     }
-    if (storageChoose) storageChoose.disabled = !window.ElitesandShell?.chooseMediaLocation;
+    if (storageChoose) storageChoose.disabled = !!mediaMigrationState || !window.ElitesandShell?.chooseMediaLocation;
   }
 
   function mediaMigrationFailureText(result) {
@@ -996,6 +998,7 @@
   }
 
   async function migrateStorage({ prompted = false } = {}) {
+    if (mediaMigrationState) return;
     if (!window.ElitesandShell?.chooseMediaLocation) {
       toast(tr('請在 Elitesand Pro 桌面版中設定媒體位置。'), 'error');
       return;
@@ -1011,16 +1014,43 @@
       });
       if (!confirmed) return;
     }
+    if (mediaMigrationState) return;
+    mediaMigrationState = 'pending';
     if (storageChoose) storageChoose.disabled = true;
-    const result = await requestSocket('library:storage:migrate', { parentDir });
-    if (storageChoose) storageChoose.disabled = false;
+    if (storageStatus) storageStatus.textContent = tx('library.storage.migrationPending');
+    const { result, transport } = await new Promise((resolve) => {
+      SocketClient.sendWithCallback('library:storage:migrate', { parentDir }, (result, transport) => resolve({ result, transport }), {
+        timeoutMs: MEDIA_MIGRATION_ACK_MS, notifyIfDisconnectedAfterSend: true,
+      });
+    });
+    if (transport?.code === 'DISCONNECTED') {
+      mediaMigrationState = '';
+      renderStorage(storageInfo);
+      if (storageChoose) storageChoose.disabled = false;
+      toast(tx('library.storage.migrationNotSent'), 'warning');
+      return;
+    }
+    if (transport || typeof result?.ok !== 'boolean') {
+      mediaMigrationState = 'unknown';
+      const notice = tx('library.storage.migrationUnknown');
+      if (storageStatus) storageStatus.textContent = notice;
+      toast(notice, 'warning');
+      return;
+    }
+    mediaMigrationState = result.ok ? 'complete' : '';
+    if (!mediaMigrationState) {
+      renderStorage(storageInfo);
+      if (storageChoose) storageChoose.disabled = false;
+    }
     if (!result?.ok) {
       toast(mediaMigrationFailureText(result), 'error');
       return;
     }
+    if (storageStatus) storageStatus.textContent = tr('搬遷完成，正在重新啟動。');
     toast(result.oldFilesRemoved ? tr('搬遷完成，正在重新啟動。') : tr('歌曲已複製完成；原位置仍有檔案，正在重新啟動。'), 'success');
     setTimeout(async () => {
-      const restarting = await window.ElitesandShell.restartAfterMediaMigration?.();
+      let restarting;
+      try { restarting = await window.ElitesandShell.restartAfterMediaMigration?.(); } catch (_) { /* show manual restart guidance */ }
       if (restarting !== true) toast(tr('搬遷完成，但無法自動重新啟動；請手動關閉並重新開啟 Elitesand Pro。'), 'error');
     }, 500);
   }
