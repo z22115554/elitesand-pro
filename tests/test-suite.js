@@ -97,6 +97,7 @@ const STEPS = [
   ['--test', 'tests/audio-viz.test.js'],
   ['--test', 'tests/json-store-peek.test.js'],
   ['--test', 'tests/sealed-credential-file.test.js'],
+  ['--test', 'tests/credential-vault.test.js'],
 ];
 
 const root = path.join(__dirname, '..');

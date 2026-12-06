@@ -19,6 +19,7 @@
  *  - locked   檔案在，但打不開（別台電腦或別的使用者存的、檔案壞了、較新版本的格式）
  *  - retry    現在沒辦法知道：負責加解密的那一頭沒回話，或檔案暫時被鎖住；晚一點再試
  *  - failed   （只有寫入）這次沒存成
+ *  - stale    （只有寫入）等加密的期間這份資料已經被換掉或清掉，所以沒有寫
  *
  * 不寫日誌、不把內容或錯誤訊息往外丟。
  */
@@ -97,13 +98,19 @@ function createSealedCredentialFile({ file, purpose, now = Date.now } = {}) {
     return { state: 'locked' };
   }
 
-  /** 加密後寫檔，再讀回來解一次確認內容一樣；只有回 ok 才代表這份加密檔可以信任。 */
-  async function write(storage, document) {
+  /**
+   * 加密後寫檔，再讀回來解一次確認內容一樣；只有回 ok 才代表這份加密檔可以信任。
+   *
+   * stillWanted：加密要等另一頭回話，等的期間使用者可能已經重新登入或解除連結。
+   * 回話後、真的寫檔前會再問一次；不要了就回 stale、不碰磁碟（否則會把剛刪掉的登入又寫回來）。
+   */
+  async function write(storage, document, { stillWanted = () => true } = {}) {
     const inner = JSON.stringify({ purpose, document });
     let sealed;
     try { sealed = await storage.encrypt(inner); } catch (error) {
       return { state: error && error.code === NO_REPLY ? 'retry' : 'failed' };
     }
+    if (stillWanted() !== true) return { state: 'stale' };
     const raw = JSON.stringify({
       format: FORMAT,
       version: VERSION,

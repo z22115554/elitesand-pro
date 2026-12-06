@@ -75,6 +75,16 @@ function createOsSecureStorage({
     return probed;
   }
 
+  /**
+   * 跟 probe 一樣問一次，但把「殼說不能用」跟「殼沒回話」分開：回 'yes'｜'no'｜'unknown'。
+   * 不記住結果（沒回話時下次還可以再問）。
+   */
+  async function availability() {
+    const reply = await request('probe');
+    if (reply.noReply === true) return 'unknown';
+    return reply.ok === true && reply.available === true ? 'yes' : 'no';
+  }
+
   async function encrypt(text) {
     const plain = Buffer.from(String(text), 'utf8');
     if (plain.length > MAX_BYTES) throw new Error('too large');
@@ -91,7 +101,7 @@ function createOsSecureStorage({
     return Buffer.from(reply.data, 'base64').toString('utf8');
   }
 
-  return { usable, probe, encrypt, decrypt };
+  return { usable, probe, availability, encrypt, decrypt };
 }
 
 module.exports = { createOsSecureStorage, REQUEST_TYPE, RESPONSE_TYPE, MAX_BYTES, NO_REPLY };
