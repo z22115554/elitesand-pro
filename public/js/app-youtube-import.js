@@ -564,10 +564,11 @@
     setYtProgressKey(key, {}, true);
   }
 
-  function playlistResultVars(imported, skipped, failed) {
+  function playlistResultVars(imported, skipped, failed, cancelled) {
     return {
       imported: formatNumber(imported),
       skipped: skipped ? t('import.playlist.skippedSuffix', { count: formatNumber(skipped) }) : '',
+      cancelled: cancelled ? t('import.playlist.cancelledSuffix', { count: formatNumber(cancelled) }) : '',
       failed: failed ? t('import.playlist.failedSuffix', { count: formatNumber(failed) }) : '',
     };
   }
@@ -640,10 +641,11 @@
       const results = await Promise.allSettled(imports);
       const imported = results.filter(result => result.status === 'fulfilled').length;
       const skipped = results.filter(result => result.status === 'rejected' && result.reason?.code === 'IMPORT_SKIPPED').length;
-      const failed = results.length - imported - skipped;
-      const resultVars = playlistResultVars(imported, skipped, failed);
-      AppShared.showToast(t('import.playlist.complete', resultVars), skipped || failed ? 'warning' : 'success');
-      setYtProgressPlaylistResult(imported, skipped, failed, true);
+      const cancelled = results.filter(result => result.status === 'rejected' && result.reason?.code === 'IMPORT_CANCELLED').length;
+      const failed = results.length - imported - skipped - cancelled;
+      const resultVars = playlistResultVars(imported, skipped, failed, cancelled);
+      AppShared.showToast(t('import.playlist.complete', resultVars), skipped || failed ? 'warning' : (cancelled ? 'info' : 'success'));
+      setYtProgressPlaylistResult(imported, skipped, failed, cancelled, true);
     } catch (_) {
       if (ownsButton) reportPlaylistScan('YOUTUBE_PLAYLIST_SCAN_UNCONFIRMED', 'import.playlist.scanUnconfirmed');
       else {
@@ -1590,7 +1592,9 @@
     if (ytProgressState.type === 'key') return t(ytProgressState.key, formatImportVars(ytProgressState.vars));
     if (ytProgressState.type === 'stage') return progressStatus(ytProgressState.stage, ytProgressState.percent, ytProgressState.error);
     if (ytProgressState.type === 'playlistResult') {
-      return t('import.playlist.completeProgress', playlistResultVars(ytProgressState.imported, ytProgressState.skipped, ytProgressState.failed));
+      const { imported, skipped, failed, cancelled } = ytProgressState;
+      const key = cancelled && !imported ? 'import.playlist.complete' : 'import.playlist.completeProgress';
+      return t(key, playlistResultVars(imported, skipped, failed, cancelled));
     }
     if (ytProgressState.type === 'queueResult') {
       return t('import.queue.complete', queueResultVars(ytProgressState.imported, ytProgressState.failed));
@@ -1640,8 +1644,8 @@
     setYtProgressState({ type: 'stage', stage, percent, error }, autoClear, busy);
   }
 
-  function setYtProgressPlaylistResult(imported, skipped, failed, autoClear) {
-    setYtProgressState({ type: 'playlistResult', imported, skipped, failed }, autoClear);
+  function setYtProgressPlaylistResult(imported, skipped, failed, cancelled, autoClear) {
+    setYtProgressState({ type: 'playlistResult', imported, skipped, failed, cancelled }, autoClear);
   }
 
   function setYtProgressQueueResult(imported, failed, autoClear) {
