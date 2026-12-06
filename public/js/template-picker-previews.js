@@ -65,6 +65,14 @@
   const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false, addEventListener() {} };
   const states = new Map(); // card → { id, media, poster, video, visible, hover, focus, playing, since }
 
+  const enhanced = new WeakMap(); // 保留同一張暫離畫廊的卡片結構，不保留已丟棄的 DOM
+
+  function observeCard(card, state) {
+    states.set(card, state);
+    if (io) io.observe(card);
+    else state.visible = true;
+  }
+
   function el(tag, cls, attrs = {}) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -74,6 +82,8 @@
 
   function enhanceCard(card) {
     if (states.has(card)) return;
+    const existing = enhanced.get(card);
+    if (existing) { observeCard(card, existing); return; }
     const id = card.dataset.template;
     if (!id) return;
     card.classList.add('tpl-card');
@@ -106,13 +116,12 @@
     card.appendChild(body);
 
     const state = { id, media, poster, video: null, visible: false, hover: false, focus: false, playing: false, since: 0 };
-    states.set(card, state);
+    enhanced.set(card, state);
     card.addEventListener('pointerenter', () => { state.hover = true; schedule(); });
     card.addEventListener('pointerleave', () => { state.hover = false; schedule(); });
     card.addEventListener('focus', () => { state.focus = true; schedule(); });
     card.addEventListener('blur', () => { state.focus = false; schedule(); });
-    if (io) io.observe(card);
-    else state.visible = true;
+    observeCard(card, state);
   }
 
   // 「動態預覽」開關（2026-11-28 使用者：預覽很佔位，要能自己選開或關）。
@@ -157,7 +166,9 @@
     if (!state.video) {
       const video = el('video', 'tpl-video', { muted: '', loop: '', playsinline: '', preload: 'none', disablepictureinpicture: '', tabindex: '-1' });
       video.muted = true;
-      video.addEventListener('playing', () => card.classList.add('tpl-card--playing'));
+      video.addEventListener('playing', () => {
+        if (state.playing && picker.contains(card)) card.classList.add('tpl-card--playing');
+      });
       video.addEventListener('error', () => { card.classList.add('tpl-card--no-video'); stopVideo(card, state); });
       video.src = `${BASE}${encodeURIComponent(state.id)}.webm`;
       state.media.insertBefore(video, state.poster.nextSibling);
@@ -183,7 +194,13 @@
   function update() {
     const want = [];
     states.forEach((state, card) => {
-      if (!card.isConnected) { states.delete(card); return; }
+      if (!card.isConnected || !picker.contains(card)) {
+        io?.unobserve(card);
+        stopVideo(card, state);
+        state.visible = state.hover = state.focus = false;
+        states.delete(card);
+        return;
+      }
       if (wantsPlay(card, state)) want.push([card, state]);
       else if (state.playing) stopVideo(card, state);
     });
