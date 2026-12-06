@@ -207,7 +207,12 @@
         sub.textContent = todo.length ? T('settingsSlim.needsN', { n: todo.length }) : T('settingsSlim.allGood');
         overview.hidden = false;
         // 需要處理的排前面
-        [...todo, ...rows.filter((r) => !todo.includes(r))].forEach((r) => overview.appendChild(r.node));
+        // Preserve focused buttons and avoid moving rows when the order is unchanged.
+        let nextRow = overview.firstElementChild;
+        [...todo, ...rows.filter((r) => !todo.includes(r))].forEach(({ node }) => {
+          if (node === nextRow) nextRow = nextRow.nextElementSibling;
+          else overview.insertBefore(node, nextRow);
+        });
         // 用 toggle(…, true)：已經有這個 class 時不會改寫屬性。classList.add 每次都會寫，
         // 觸發下面盯著 class 的 MutationObserver → 60ms 後又 render → 無限循環（面板閒置時也一直跑）。
         cardCat.forEach((_cat, card) => card.classList.toggle('sslim-off', true));
