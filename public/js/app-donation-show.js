@@ -34,6 +34,8 @@
   let donations = null;
   let neko = null;
   let nekoBusy = false;
+  let nekoNotice = '';
+  let nekoStatusRevision = 0;
 
   function tierName(tierId) {
     const n = Number(String(tierId || '').replace('d', '')) || 1;
@@ -67,7 +69,8 @@
     ui.nekoDisconnect.hidden = !s.connected;
     ui.nekoConnect.disabled = nekoBusy;
     ui.nekoDisconnect.disabled = nekoBusy;
-    if (s.connected && !s.needsReauth && donations && !donations.enabled) ui.nekoNote.textContent = t('donation.nekoPausedOff');
+    if (nekoNotice) ui.nekoNote.textContent = t(nekoNotice);
+    else if (s.connected && !s.needsReauth && donations && !donations.enabled) ui.nekoNote.textContent = t('donation.nekoPausedOff');
     else if (s.lastError) ui.nekoNote.textContent = t('donation.nekoError', { error: s.lastError });
     else if (!nekoBusy) ui.nekoNote.textContent = '';
   }
@@ -226,25 +229,48 @@
     const response = await PinAuth.fetchWithPin(path, { method, headers: { 'Content-Type': 'application/json' } });
     let data = null;
     try { data = await response.json(); } catch (_) { data = null; }
-    if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error('NekoLive action not confirmed'), { status: response.status, code: data?.code });
     return data;
   }
 
+  function adoptNekoStatus(status) {
+    if (typeof status?.connected !== 'boolean') return false;
+    neko = status;
+    nekoStatusRevision++;
+    if ((nekoNotice === 'donation.nekoWaiting' || nekoNotice === 'donation.nekoConnectUnconfirmed')
+      && status.connected && !status.needsReauth) nekoNotice = '';
+    if (nekoNotice === 'donation.nekoDisconnectUnconfirmed' && !status.connected) nekoNotice = '';
+    return true;
+  }
+
   async function loadNeko() {
-    try { neko = await api('/api/nekolive/status'); } catch (_) { /* PIN 還沒驗或伺服器沒起來：維持原樣 */ }
+    const revision = nekoStatusRevision;
+    try {
+      const status = await api('/api/nekolive/status');
+      if (!nekoBusy && revision === nekoStatusRevision) adoptNekoStatus(status);
+    } catch (_) { /* PIN 還沒驗或伺服器沒起來：維持原樣 */ }
     renderNeko();
   }
 
+  function nekoErrorIsDenied(error) { return error?.status === 401 || error?.status === 403; }
+
   ui.nekoConnect?.addEventListener('click', async () => {
+    if (nekoBusy) return;
     nekoBusy = true;
+    const revision = ++nekoStatusRevision;
+    nekoNotice = '';
     renderNeko();
     try {
-      const { url } = await api('/api/nekolive/authorize', 'POST');
+      const result = await api('/api/nekolive/authorize', 'POST');
+      if (typeof result?.url !== 'string' || !result.url.trim()) throw new Error();
       // 桌面版會交給系統瀏覽器開（electron/shell.js 只放行 NekoLive 授權頁）；瀏覽器版開新分頁
-      window.open(url, '_blank', 'noopener');
-      ui.nekoNote.textContent = t('donation.nekoWaiting');
+      if (revision !== nekoStatusRevision && neko?.connected && !neko.needsReauth) return;
+      window.open(result.url, '_blank', 'noopener');
+      nekoNotice = 'donation.nekoWaiting';
     } catch (error) {
-      ui.nekoNote.textContent = error.message;
+      nekoNotice = nekoErrorIsDenied(error) ? 'donation.nekoActionDenied'
+        : error?.code === 'port_not_registered' ? 'donation.nekoPortNotRegistered' : 'donation.nekoConnectUnconfirmed';
+      if (nekoNotice === 'donation.nekoConnectUnconfirmed') console.warn('[NekoLive] NEKOLIVE_CONNECT_UNCONFIRMED');
     } finally {
       nekoBusy = false;
       renderNeko();
@@ -252,18 +278,30 @@
   });
 
   ui.nekoDisconnect?.addEventListener('click', async () => {
+    if (nekoBusy) return;
     nekoBusy = true;
+    nekoStatusRevision++;
+    const revision = nekoStatusRevision;
+    nekoNotice = '';
     renderNeko();
-    try { neko = await api('/api/nekolive/disconnect', 'POST'); ui.nekoNote.textContent = ''; } catch (error) { ui.nekoNote.textContent = error.message; }
-    nekoBusy = false;
-    renderNeko();
+    try {
+      const status = await api('/api/nekolive/disconnect', 'POST');
+      if (status?.connected !== false) throw new Error();
+      if (revision === nekoStatusRevision) adoptNekoStatus(status);
+    } catch (error) {
+      // A newer push can already confirm the disconnect even if its HTTP reply was lost.
+      if (revision === nekoStatusRevision || neko?.connected !== false) {
+        nekoNotice = nekoErrorIsDenied(error) ? 'donation.nekoActionDenied' : 'donation.nekoDisconnectUnconfirmed';
+        if (nekoNotice === 'donation.nekoDisconnectUnconfirmed') console.warn('[NekoLive] NEKOLIVE_DISCONNECT_UNCONFIRMED');
+      }
+    } finally {
+      nekoBusy = false;
+      renderNeko();
+    }
   });
 
   SocketClient.on('nekolive:status', (status) => {
-    const wasConnected = !!neko?.connected;
-    neko = status;
-    if (!wasConnected && status?.connected) ui.nekoNote.textContent = '';
-    renderNeko();
+    if (adoptNekoStatus(status)) renderNeko();
   });
   SocketClient.on('overlay-show:settings', applySettings);
   SocketClient.on('connection-change', (connected) => { if (connected) { loadSettings(); loadNeko(); } });
