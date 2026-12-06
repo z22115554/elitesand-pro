@@ -90,6 +90,7 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 }
 .whats-new-chip-close { min-width: 28px; }
 .help-whats-new { margin-left: auto; margin-right: 8px; }
+.help-clear-new { margin-right: 8px; }
 
 /* 新功能藏在裡面的入口（收合區、⋯ 選單、分頁、設定分類、頁面），new-badges.js 補上的 NEW */
 .new-badge--door { vertical-align: middle; }

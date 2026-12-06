@@ -126,6 +126,11 @@
   // 門上插的是 .new-badge--door；有些按鈕的文字會被 i18n 整段改寫，所以換語言後重新補一次。
   function doorsFor(el) {
     const doors = [];
+    // 縮圖庫只露前 6 個，其餘收在「全部 N 種」：元素本身就是被收起的卡片時，門是那顆按鈕
+    if (el.classList.contains('oslim-folded')) {
+      const more = el.closest('.oslim-section')?.querySelector('.oslim-more');
+      if (more) doors.push(more);
+    }
     for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
       // 收合區塊 <details>：摘要列
       if (node.tagName === 'DETAILS') {
@@ -148,6 +153,10 @@
           root.querySelectorAll(`[data-settings-workspace-tab="${group}"]`).forEach((tab) => doors.push(tab));
         });
       }
+      // 歌詞畫面／歌單畫面右側面板的分頁（output-slim.js：面板沒有 id／aria-controls，用 data-oslim-tab 對應 .oslim-tab）
+      if (node.dataset.oslimTab && node.parentElement) {
+        node.parentElement.querySelectorAll(`.oslim-tab[data-tab="${node.dataset.oslimTab}"]`).forEach((tab) => doors.push(tab));
+      }
       // 系統設定的分類（settings-slim.js 標的）
       if (node.dataset.sslimCategory) {
         document.querySelectorAll(`.sslim-cat[data-sslim-cat="${node.dataset.sslimCategory}"]`).forEach((btn) => doors.push(btn));
@@ -168,15 +177,48 @@
   const visibleBadge = (node) => [...node.querySelectorAll('.new-badge:not(.new-badge--door), .nav-new-badge')]
     .some((badge) => !badge.hidden && badge.getClientRects().length > 0);
 
+  // ── 可達性：只有「打開門就看得到」的功能才讓門亮 NEW ──
+  // （2026-12-07 使用者回報：頂部「畫面」一直亮 NEW，進去卻找不到任何 NEW。原因是門沒檢查元素本身會不會被別的原因藏起來：
+  //   文字PV 的欄位依模板 hidden、Spout 卡片沒偵測到 Spout 時 hidden、標題列的預覽開關被 CSS 一律隱藏……
+  //   這些不是點分頁／展開收合區就會出現的，門不該為它們亮。）
+  // 做法：從元素往上走，遇到被藏起來的祖先（hidden 屬性或 display:none）時，只有它本身是「門的容器」
+  // （非使用中的頁面／分頁面板、收合的 <details>、⋯ 選單、設定分組／分類、被收進「全部 N 種」的縮圖）才算可達；
+  // 其他原因（依模板／平台／季節的條件隱藏）一律不可達。
+  function hiddenByDoor(node) {
+    const parent = node.parentElement;
+    // 收合的 <details> 內容不會有 display:none，這裡處理的是 CSS 把內容區整塊藏起來的情況（例如 .oslim-intent-body）
+    if (parent && parent.tagName === 'DETAILS' && !parent.open) return true;
+    if (node.classList.contains('view')) return !!node.dataset.view && !node.hidden && !!document.querySelector(`.nav-item[data-nav="${node.dataset.view}"]`);
+    if (node.id && node.getAttribute('role') === 'tabpanel') return !!document.querySelector(`[aria-controls="${node.id}"]`);
+    if (node.dataset.oslimTab) return !!node.parentElement?.querySelector(`.oslim-tab[data-tab="${node.dataset.oslimTab}"]`);
+    if (node.classList.contains('lslim-pop')) return true;
+    // 設定分組／分類是用 class 藏的；卡片本身又掛 hidden 屬性的（例如只有 Windows 桌面版才有的 AI 元件存放位置）是平台條件，不是門
+    if (node.dataset.settingsWorkspaceGroup || node.dataset.sslimCategory) return !node.hidden;
+    // 縮圖庫只露前 6 個，其餘收在「全部 N 種」按鈕後面；搜尋過濾是暫時的，不算永久藏起
+    if (node.classList.contains('oslim-folded') || node.classList.contains('oslim-search-off')) return true;
+    return false;
+  }
+
+  function reachable(el) {
+    for (let node = el; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      if (!node.hidden && getComputedStyle(node).display !== 'none') continue;
+      if (!hiddenByDoor(node)) return false;
+    }
+    return true;
+  }
+
   function refreshDoors() {
     document.querySelectorAll('.new-badge--door').forEach((badge) => badge.remove());
     const marked = new Set();
     document.querySelectorAll('[data-new-feature]').forEach((el) => {
       if (!active(el.dataset.newFeature)) return;
+      if (!reachable(el)) return;
       doorsFor(el).forEach((door) => {
         if (marked.has(door)) return;
         // 已經展開的收合區塊：裡面的 NEW 都看得到了，摘要列不再掛（2026-11-28 使用者：展開了 NEW 還在、按不掉）
         if (door.tagName === 'SUMMARY' && door.parentElement && door.parentElement.open) return;
+        // 已經選著的分頁：它的內容就攤在底下，裡面的 NEW（或更深一層的門）自己會顯示，分頁不再掛
+        if (door.getAttribute('aria-selected') === 'true' || door.classList.contains('oslim-tab') && door.classList.contains('is-active')) return;
         // 門本身已經看得到自己的 NEW（例如摘要列就是另一個新功能）就不再疊一個
         if (door.matches('[data-new-feature]') || visibleBadge(door)) return;
         marked.add(door);
@@ -189,7 +231,24 @@
     });
   }
 
-  const markSeenAndRefresh = (id) => { markSeen(id); refreshDoors(); };
+  const markSeenAndRefresh = (id) => { markSeen(id); refreshDoors(); syncClearButton(); };
+
+  // 「說明」視窗的「清除所有 NEW」（2026-12-07 使用者：還是要有一鍵清掉的辦法）：所有功能記成看過，畫面上的 NEW 全收掉
+  const anyActive = () => Object.keys(FEATURES).some(active);
+  function clearAll() {
+    const now = Date.now();
+    Object.keys(FEATURES).forEach((id) => { if (!seen[id]) seen[id] = now; });
+    try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch (_) { /* 只在這次有效 */ }
+    document.querySelectorAll('.new-badge').forEach((badge) => badge.remove());
+    refreshDoors();
+    syncClearButton();
+  }
+  const clearBtn = document.getElementById('help-clear-new');
+  function syncClearButton() {
+    if (clearBtn) clearBtn.disabled = !anyActive();
+  }
+  if (clearBtn) clearBtn.addEventListener('click', clearAll);
+  syncClearButton();
 
   scan();
   // 各頁的版面整理（*-slim.js）在這支之後才把元素搬進選單／分類；等同步腳本跑完再算一次，載入完成後再補一次
@@ -203,5 +262,20 @@
   document.addEventListener('toggle', (event) => {
     if (event.target && event.target.tagName === 'DETAILS') refreshDoors();
   }, true);
-  window.NewBadges = Object.freeze({ scan, markSeen: markSeenAndRefresh, refreshDoors, doorsFor });
+  // 條件顯示的欄位（換模板、偵測到 Spout、季節開關）在別的程式裡用 hidden／class／style 切換，
+  // 沒有事件可接；監看這幾個屬性，只在變動的節點跟某個使用中的功能元素有祖孫關係時，才合併成一次延後重算。
+  let watchTimer = 0;
+  function watchVisibility() {
+    if (typeof MutationObserver !== 'function' || !document.body) return;
+    new MutationObserver((records) => {
+      if (watchTimer) return;
+      const els = [...document.querySelectorAll('[data-new-feature]')].filter((el) => active(el.dataset.newFeature));
+      if (!els.length) return;
+      const related = records.some((r) => !r.target.classList?.contains('new-badge') && els.some((el) => r.target.contains(el)));
+      if (!related) return;
+      watchTimer = setTimeout(() => { watchTimer = 0; refreshDoors(); }, 120);
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style', 'open'] });
+  }
+  watchVisibility();
+  window.NewBadges = Object.freeze({ scan, markSeen: markSeenAndRefresh, refreshDoors, doorsFor, reachable, clearAll });
 })();

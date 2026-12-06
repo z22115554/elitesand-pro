@@ -414,7 +414,7 @@
       fileInput.value = '';
       if (file) importFile(file);
     });
-    const importBtn = h('button', { class: 'btn btn-sm', type: 'button', id: 'ct-import-btn', 'data-new-feature': 'custom-templates', text: tr('importBtn'), onclick: () => fileInput.click() });
+    const importBtn = h('button', { class: 'btn btn-sm', type: 'button', id: 'ct-import-btn', 'data-new-feature': 'custom-templates', 'data-new-placement': 'after', text: tr('importBtn'), onclick: () => fileInput.click() });
     const toolbar = h('div', { class: 'ct-toolbar', id: 'ct-toolbar', 'data-i18n-skip': '1' },
       importBtn,
       h('span', { class: 'field-hint ct-drop-hint', id: 'ct-drop-hint', text: tr('dropHint') }),

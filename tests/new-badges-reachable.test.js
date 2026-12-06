@@ -1,0 +1,145 @@
+'use strict';
+
+// NEW 標記的「門」只該為「打開門就看得到」的功能亮起（2026-12-07 使用者回報：頂部「畫面」一直亮 NEW，
+// 進去卻找不到任何 NEW——因為門沒檢查功能元素是不是被條件隱藏，例如依模板 hidden 的文字PV 欄位）。
+// 用真的 Chromium 跑真的 public/js/new-badges.js；沒有瀏覽器時可設 ELITESAND_SKIP_BROWSER_TESTS=1。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const SKIP = process.env.ELITESAND_SKIP_BROWSER_TESTS === '1';
+const SCRIPT = path.join(__dirname, '..', 'public', 'js', 'new-badges.js');
+
+async function launchBrowser(chromium) {
+  const args = ['--no-sandbox', '--disable-dev-shm-usage'];
+  if (process.env.ELITESAND_TEST_BROWSER) return chromium.launch({ executablePath: process.env.ELITESAND_TEST_BROWSER, args });
+  try {
+    return await chromium.launch({ args });
+  } catch (error) {
+    const dir = process.env.PLAYWRIGHT_BROWSERS_PATH;
+    const found = dir && fs.existsSync(dir) ? fs.readdirSync(dir)
+      .filter((n) => /^chromium_headless_shell-\d+$/.test(n)).sort().reverse()
+      .map((n) => path.join(dir, n, 'chrome-headless-shell-linux64', 'chrome-headless-shell'))
+      .find((p) => fs.existsSync(p)) : null;
+    if (!found) throw error;
+    return chromium.launch({ executablePath: found, args });
+  }
+}
+
+// 頂部分頁 + 三個頁面 + 各種條件隱藏。功能代號借用 new-badges.js 已登記的（日期固定在 2026-12-07，不會過期）。
+const HTML = `<!doctype html><html><head><meta charset="utf-8"><style>.view{display:none}.view.is-active{display:block}
+.oslim-panel .oslim-tab-off{display:none!important}</style></head><body>
+<nav>
+  <button class="nav-item" data-nav="live" type="button">直播</button>
+  <button class="nav-item" data-nav="screen" type="button">畫面</button>
+  <button class="nav-item" data-nav="sys" type="button">設定</button>
+  <button class="nav-item" data-nav="gone" type="button">已移除</button>
+</nav>
+<div class="view is-active" data-view="live"><p>直播頁沒有新功能</p></div>
+<div class="view" data-view="screen">
+  <div id="cond-box" hidden><label id="cond-el" data-new-feature="jizura-flair">華麗度</label></div>
+  <section class="oslim-panel">
+    <div role="tablist"><button class="oslim-tab is-active" data-tab="quick" type="button">快速</button><button class="oslim-tab" data-tab="fine" type="button">細部</button></div>
+    <section class="oslim-section" data-oslim-tab="quick" role="tabpanel"><p>快速</p></section>
+    <section class="oslim-section oslim-tab-off" data-oslim-tab="fine" role="tabpanel"><button id="tab-el" data-new-feature="audio-viz" data-new-placement="after" type="button">音波背景</button></section>
+  </section>
+</div>
+<div class="view" data-view="sys">
+  <details id="det"><summary>進階</summary><label id="det-el" data-new-feature="spout-gpu">顯示卡</label></details>
+  <div id="platform-card" hidden><label id="platform-el" data-new-feature="ai-storage">AI 存放位置</label></div>
+</div>
+<div class="view" data-view="gone" hidden><label id="gone-el" data-new-feature="precise-sync">已移除的功能</label></div>
+</body></html>`;
+
+test('NEW 門：只為「打開門就看得到」的功能亮，被條件隱藏的功能不亮', { skip: SKIP, timeout: 120000 }, async () => {
+  const { chromium } = require('playwright');
+  const browser = await launchBrowser(chromium);
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(() => { const fixed = Date.parse('2026-12-07T00:00:00'); Date.now = () => fixed; });
+    await page.setContent(HTML);
+    await page.addScriptTag({ path: SCRIPT });
+    const doors = () => page.evaluate(() => {
+      window.NewBadges.refreshDoors();
+      const out = {};
+      document.querySelectorAll('.new-badge--door').forEach((d) => {
+        const host = d.parentElement;
+        out[host.dataset.nav || host.dataset.tab || host.tagName.toLowerCase()] = true;
+      });
+      return out;
+    });
+
+    // 1. 條件隱藏的欄位（hidden 屬性）在非使用中的頁面裡：不算可達，「畫面」不能因它亮
+    // 2. 非使用中的分頁面板裡的功能（沒有 id／aria-controls，靠 data-oslim-tab 對應）：分頁亮、頁面也亮
+    // 3. 收合的 <details> 裡的功能：摘要與頁面都亮
+    // 4. 平台條件隱藏的卡片、被移除（hidden）的頁面：都不亮
+    let d = await doors();
+    assert.equal(d.screen, true, '畫面：分頁裡有 audio-viz');
+    assert.equal(d.fine, true, '細部分頁要亮');
+    assert.equal(d.quick, undefined, '快速分頁裡沒東西');
+    assert.equal(d.sys, true, '設定：收合區裡有 spout-gpu');
+    assert.equal(d.summary, true, '收合區摘要要亮');
+    assert.equal(d.gone, undefined, 'hidden 的頁面（已移除功能）不亮');
+    assert.equal(d.live, undefined);
+
+    // 條件隱藏的 jizura-flair 單獨存在時，「畫面」不該亮：先把能到達的 audio-viz 標成看過
+    await page.evaluate(() => window.NewBadges.markSeen('audio-viz'));
+    d = await doors();
+    assert.equal(d.screen, undefined, '只剩條件隱藏的功能時，畫面不亮');
+    assert.equal(d.fine, undefined);
+    assert.equal(d.sys, true);
+
+    // 已展開的收合區：摘要不再掛（既有行為）
+    await page.evaluate(() => { document.getElementById('det').open = true; });
+    d = await doors();
+    assert.equal(d.summary, undefined);
+    assert.equal(d.sys, true, '展開後 spout-gpu 的標記自己在頁面裡，頁面還是亮');
+
+    // 6. 條件改變（例如換成文字PV 模板）：隱藏的欄位被顯示出來，不用等任何點擊，門自己重新計算
+    await page.evaluate(() => { document.getElementById('cond-box').hidden = false; });
+    await page.waitForFunction(() => !!document.querySelector('.nav-item[data-nav="screen"] .new-badge--door'), null, { timeout: 3000 });
+    // 7. 條件再度改變：藏回去，門又熄掉
+    await page.evaluate(() => { document.getElementById('cond-box').hidden = true; });
+    await page.waitForFunction(() => !document.querySelector('.nav-item[data-nav="screen"] .new-badge--door'), null, { timeout: 3000 });
+
+    // 看過就熄：被隱藏平台卡片裡的 ai-storage 始終沒有任何門
+    assert.equal(await page.evaluate(() => window.NewBadges.reachable(document.getElementById('platform-el'))), false);
+    assert.equal(await page.evaluate(() => window.NewBadges.reachable(document.getElementById('det-el'))), true);
+    assert.equal(await page.evaluate(() => window.NewBadges.reachable(document.getElementById('tab-el'))), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('「清除所有 NEW」：所有功能記成看過、畫面上的 NEW 與門全部收掉、按鈕變成不能按', { skip: SKIP, timeout: 120000 }, async () => {
+  const { chromium } = require('playwright');
+  const browser = await launchBrowser(chromium);
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(() => { const fixed = Date.parse('2026-12-07T00:00:00'); Date.now = () => fixed; });
+    // 要讀得到 localStorage，頁面得有正常的網址：用假網址回傳測試頁
+    await page.route('http://new-badges.test/', (route) => route.fulfill({ contentType: 'text/html', body: HTML.replace('<nav>', '<button id="help-clear-new" type="button">清除所有 NEW</button><nav>') }));
+    await page.goto('http://new-badges.test/');
+    await page.addScriptTag({ path: SCRIPT });
+    await page.evaluate(() => window.NewBadges.refreshDoors());
+    assert.ok(await page.evaluate(() => document.querySelectorAll('.new-badge').length > 0), '清除前有 NEW');
+    assert.equal(await page.evaluate(() => document.getElementById('help-clear-new').disabled), false);
+    await page.click('#help-clear-new');
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.new-badge').length), 0, '清除後一個 NEW 都不剩');
+    assert.equal(await page.evaluate(() => document.getElementById('help-clear-new').disabled), true, '沒有 NEW 時按鈕不能按');
+    const seen = await page.evaluate(() => JSON.parse(localStorage.getItem('elitesand.newFeaturesSeen') || '{}'));
+    for (const id of ['audio-viz', 'jizura-flair', 'spout-gpu', 'ai-storage', 'player-mode']) assert.ok(seen[id], `${id} 記成看過`);
+    // 條件改變後也不會再冒出來
+    await page.evaluate(() => { document.getElementById('cond-box').hidden = false; window.NewBadges.scan(); window.NewBadges.refreshDoors(); });
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.new-badge').length), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

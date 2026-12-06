@@ -172,6 +172,10 @@
   .tpl-media .tpl-check { transition: none; }
 }
 
+/* 瘦身版面（有分頁列）預設把各區標題列藏起來；「選一個樣子」的標題列裡有「動態預覽」開關和它的 NEW，不能一起藏，
+   否則使用者看不到開關，頂部「畫面」的 NEW 也找不到出處（2026-12-07）。 */
+.oslim-panel .oslim-section > .oslim-section-head:has(> .tpl-preview-toggle) { display: flex; }
+
 /* NEW 標記緊貼「選一個樣子」標題，不被推到最右邊 */
 .oslim-section-head > [data-new-feature="template-previews"] + .new-badge { margin-left: 8px; margin-right: auto; }
 
