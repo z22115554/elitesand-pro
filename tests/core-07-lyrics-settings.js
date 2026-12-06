@@ -1647,6 +1647,9 @@ test('面板給的設定都要有作用：沒作用的組合就收起控制項',
   ok(panel.includes('|| particleVertical;') && panel.includes('modalMaxWidthField.hidden = particleVertical || paperstripVertical'), '直書風息成字收起左右邊距與最大寬度');
   // 紙帶逐字直式：各欄寬只由字級決定，最大寬度碰不到
   ok(panel.includes("settings.template === 'paperstrip' && settings.paperstripOrient === 'vertical'"), '直式紙帶收起最大寬度');
+  // 星砂流光／折光階梯的字素光帶自己設了 text-shadow，外層陰影畫不出來，不能給陰影控制；斜拍告白的陰影仍有作用
+  const shadowList = panel.match(/const supportsShadow = \[([^\]]*)\]/)[1];
+  ok(!shadowList.includes("'pulse'") && !shadowList.includes("'facet'") && shadowList.includes("'drift'") && shadowList.includes("'particle'"), '陰影控制只給畫得出來的模板');
   // 風息成字直書：字級調到預設以上時要能多拆欄，預設以下的算式維持原樣
   ok(particle.includes('let want=64*typo.sizeScale*1.15;') && particle.includes('if(typo.sizeScale>1){') && particle.includes('while(ranges.length<4&&colCapOf(ranges)<want)'), '直書字級上限會多拆欄（最多 4 欄）');
 });
@@ -1679,7 +1682,7 @@ test('改版前的模板快照讀檔時保留當時實際呈現的字重、邊�
   eq(live.appearanceVersion, APPEARANCE_VERSION);
   // 風息成字的 Canvas 會讀陰影，面板必須給它陰影控制。
   ok(fs.readFileSync(path.join(__dirname, '../public/js/lyric-extras.js'), 'utf8')
-    .includes("const supportsShadow = ['classic', 'pulse', 'facet', 'drift', 'columnflow', 'particle']"), '風息成字要顯示陰影設定: ');
+    .includes("const supportsShadow = ['classic', 'drift', 'columnflow', 'particle']"), '風息成字要顯示陰影設定；星砂流光／折光階梯的字素光帶蓋掉外層陰影，不再給陰影控制: ');
 });
 
 test('伺服器讀檔時遷移舊外觀與舊燈牌 Y，新安裝預設已帶版本標記', () => {

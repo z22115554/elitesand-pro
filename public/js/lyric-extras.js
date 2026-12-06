@@ -1284,7 +1284,8 @@
     if (letterSpacingField) letterSpacingField.hidden = !['classic', 'mirror', 'paperstrip', 'typewriter', 'particle', 'spellbook'].includes(settings.template);
     const shadowField = document.getElementById('shared-lyric-shadow-field');
     // 風息成字的 Canvas 會讀 --lyric-shadow（見 lyric-template-particle.js settings()）。
-    const supportsShadow = ['classic', 'pulse', 'facet', 'drift', 'columnflow', 'particle'].includes(settings.template);
+    // 星砂流光／折光階梯的字是逐字光帶，每個字素自己的 text-shadow 蓋掉了外層陰影，改這個控制不會有任何變化，所以不列入。
+    const supportsShadow = ['classic', 'drift', 'columnflow', 'particle'].includes(settings.template);
     if (shadowField) shadowField.hidden = !supportsShadow;
     // 經典疊層專用設定區塊：整批顯示/隱藏
     CLASSIC_ONLY_FIELD_IDS.forEach((id) => {
