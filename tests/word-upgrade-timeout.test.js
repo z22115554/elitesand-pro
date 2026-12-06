@@ -18,5 +18,12 @@ test('批次升級逐字歌詞的等待上限遠大於一輪來源查詢', () =>
 
 test('sendWithCallback 有吃 timeoutMs（不然上面的設定沒有用）', () => {
   const client = fs.readFileSync(path.join(__dirname, '../public/js/socket-client.js'), 'utf8');
-  assert.match(client, /function sendWithCallback\(event, data, callback, \{ timeoutMs = 8000(?:, reportTransportError = true)? \} = \{\}\)/);
+  // 第四個參數是選項物件，其中要有 timeoutMs（預設 8 秒）；其他選項可以增減。
+  const signature = client.match(/function sendWithCallback\(event, data, callback, \{([^}]*)\} = \{\}\) \{/);
+  assert.ok(signature, '找得到 sendWithCallback 的選項參數');
+  assert.match(signature[1], /(?:^|,)\s*timeoutMs = 8000\s*(?:,|$)/);
+  // 而且逾時計時器真的用這個值，不是寫死的秒數。
+  const bodyStart = signature.index;
+  const body = client.slice(bodyStart, client.indexOf('\n  }\n', bodyStart));
+  assert.match(body, /setTimeout\(\(\) => \{[\s\S]*?\}, timeoutMs\);/);
 });
