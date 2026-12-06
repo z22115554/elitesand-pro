@@ -27,6 +27,9 @@ const FMAX = 10000;
 const RANGE_DB = 42;        // 每個頻帶從滿格往下多少 dB 算零
 const FLOOR_DB = 34;        // 頻帶的滿格最多比整首滿格低多少 dB
 const inflight = new Map();
+const FRAMES_PER_TURN = 32;
+const BANDS_PER_TURN = 4;
+let spectrumJobTail = Promise.resolve();
 
 /** 原地 radix-2 FFT（re、im 長度是 2 的次方） */
 function makeFft(size) {
@@ -80,7 +83,7 @@ function percentile(sortedValues, q) {
 }
 
 /** 輸入單聲道 PCM，回傳 { bands, rate, frames, data: Uint8Array(frames×bands) } */
-function analyzeSpectrum(mono, sr) {
+function* spectrumSteps(mono, sr) {
   const hop = Math.round(sr / RATE);
   const frames = Math.floor(mono.length / hop);
   if (frames < RATE * 2) return null;
@@ -106,6 +109,7 @@ function analyzeSpectrum(mono, sr) {
       for (let k = lo; k < hi; k++) power += re[k] * re[k] + im[k] * im[k];
       db[f * BANDS + b] = 10 * Math.log10(power / (hi - lo) + 1e-12);
     }
+    if ((f + 1) % FRAMES_PER_TURN === 0) yield;
   }
   // 每個頻帶的滿格＝自己的 98.5 百分位；整首的滿格＝各頻帶滿格裡最大的那個
   const refs = new Float32Array(BANDS);
@@ -115,6 +119,7 @@ function analyzeSpectrum(mono, sr) {
     for (let f = 0; f < frames; f++) column[f] = db[f * BANDS + b];
     refs[b] = percentile(Float32Array.from(column).sort(), 0.985);
     if (refs[b] > top) top = refs[b];
+    if ((b + 1) % BANDS_PER_TURN === 0) yield;
   }
   if (!(top > -100)) return null; // 整首都是靜音
   const data = new Uint8Array(frames * BANDS);
@@ -126,6 +131,22 @@ function analyzeSpectrum(mono, sr) {
     }
   }
   return { bands: BANDS, rate: RATE, frames, data };
+}
+
+function analyzeSpectrum(mono, sr) {
+  const steps = spectrumSteps(mono, sr);
+  let step;
+  do { step = steps.next(); } while (!step.done);
+  return step.value;
+}
+
+async function analyzeSpectrumCooperatively(mono, sr) {
+  for (const steps = spectrumSteps(mono, sr);;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    // 讓播放、Socket 和其他 HTTP 請求有機會先處理；每幀與輸出仍完全相同。
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 }
 
 function encode(result, stamp) {
@@ -164,11 +185,12 @@ async function getSpectrum(sourcePath, { cacheDir, runQueued, ffmpegPath, log } 
     if (isValid(cached, stamp)) return cached;
   } catch (_) { /* 沒有快取或壞掉 → 重算 */ }
   if (inflight.has(sourcePath)) return inflight.get(sourcePath);
-  const job = (async () => {
+  // 限制頻譜分析同時只留一首解碼後的 PCM；不占住共用的 ffmpeg 工作槽做 FFT。
+  const job = spectrumJobTail.then(async () => {
     const started = Date.now();
     const bin = ffmpegPath || require('./ffmpeg-provider').getFfmpegPath();
     const mono = await (runQueued ? runQueued(() => decodeMono(sourcePath, bin)) : decodeMono(sourcePath, bin));
-    const result = mono ? analyzeSpectrum(mono, SAMPLE_RATE) : null;
+    const result = mono ? await analyzeSpectrumCooperatively(mono, SAMPLE_RATE) : null;
     if (!result) { if (log) log.warn(`頻譜分析失敗（不影響播放）: ${path.basename(sourcePath)}`); return null; }
     const buf = encode(result, stamp);
     try {
@@ -177,7 +199,8 @@ async function getSpectrum(sourcePath, { cacheDir, runQueued, ffmpegPath, log } 
     } catch (err) { if (log) log.warn(`頻譜快取寫入失敗: ${err.message}`); }
     if (log && log.perf) log.perf('spectrum-analysis', Date.now() - started, { frames: result.frames });
     return buf;
-  })().finally(() => inflight.delete(sourcePath));
+  }).finally(() => inflight.delete(sourcePath));
+  spectrumJobTail = job.then(() => undefined, () => undefined);
   inflight.set(sourcePath, job);
   return job;
 }
