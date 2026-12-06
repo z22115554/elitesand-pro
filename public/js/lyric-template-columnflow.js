@@ -33,6 +33,12 @@
   const LATIN_WORD_GAP_EM = 0.36;
   const COLUMN_GLYPH_ADVANCE_EM = 1.34;
   const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{Decimal_Number}]/u;
+  const DIGIT_ONLY = /^\p{Decimal_Number}+$/u;
+  const LATIN_GLUE = /^[!-\/:-@\[-`{-~\u2018\u2019\u201C\u201D\u2026\u2013\u2014]$/u;
+  const OPENING_GLUE = /^["'(\[\u2018\u201C]$/u;
+  const SIDEWAYS_FALLBACK_ADVANCE_EM = 0.6; // 量不到字寬時的保守估計（半形字大約半格多一點）
+  const SIDEWAYS_EDGE_GAP_EM = 0.22;        // 橫躺的英文字跟前後中文字之間留的小空隙
+  const FUDA_WORD_TAG_EM = 0.4;             // 字札外觀下，一張英文字札的留白＋邊框＋間距
   const DEFAULT_MAX_LINES = 4;
   const MIN_MAX_LINES = 1;
   const MAX_MAX_LINES = 6;
@@ -171,9 +177,139 @@
 
   // ─── 佈局計畫：整首歌攤平成「直行計畫」陣列（只含有文字的行）───
 
+  // ─── 英文排法 ───
+  // 直排裡的英文照一般直排書的慣例「整個字橫躺」（順時針轉 90 度、字母照原本的寬度排），
+  // 不再一個字母佔一格。單獨一個字母、或夾在中文裡的一兩位數字，維持直立佔一格。
+  function latinMode() {
+    const value = document.body.dataset.columnflowLatin;
+    return value === 'upright' ? 'upright' : 'sideways';
+  }
+
+  let measureCtx = null;
+  let measureFont = '';
+  function measureContext(fontPx) {
+    try {
+      if (!measureCtx && typeof document.createElement === 'function') {
+        const canvas = document.createElement('canvas');
+        measureCtx = canvas.getContext ? canvas.getContext('2d') : null;
+      }
+      if (!measureCtx || !rootEl) return null;
+      const cs = getComputedStyle(rootEl);
+      const font = `${cs.fontWeight || 600} ${fontPx}px ${cs.fontFamily || 'serif'}`;
+      if (font !== measureFont) { measureCtx.font = font; measureFont = font; }
+      return measureCtx;
+    } catch (e) { return null; }
+  }
+
+  function sidewaysAdvanceEm(char, fontPx) {
+    try {
+      const ctx = measureContext(fontPx);
+      if (!ctx) return SIDEWAYS_FALLBACK_ADVANCE_EM;
+      const width = ctx.measureText(char).width;
+      if (!(width > 0)) return SIDEWAYS_FALLBACK_ADVANCE_EM;
+      return width / fontPx + 0.06; // 加上 .cf-col 的 letter-spacing
+    } catch (e) { return SIDEWAYS_FALLBACK_ADVANCE_EM; }
+  }
+
+  /**
+   * 橫躺的英文要對齊中文字的中線。瀏覽器會把英文的「基線」放在直行的中線上，
+   * 所以整個字看起來偏右；這裡依實際字型量出要往回推多少（字型不同，量出來的值也不同）。
+   */
+  let latinShiftKey = '';
+  let plansHaveSideways = false;
+  let plansFontPx = 0;
+  let plansLatinWidth = 0;
+  const LATIN_PROBE = 'Hamburgefonstiv 0123456789';
+  function latinProbeWidth(fontPx) {
+    try {
+      measureFont = ''; // 字型可能剛換，強迫 canvas 重新套一次
+      const ctx = measureContext(fontPx);
+      return ctx ? Math.round(ctx.measureText(LATIN_PROBE).width * 10) : 0;
+    } catch (e) { return 0; }
+  }
+  // 英文字母的寬度跟字型有關：字型晚一步才載入完成時，要照新字型重排一次，
+  // 不然欄高會跟一開始量的不一樣。只有「英文字寬真的變了」才重排——
+  // 全中文的歌、或只是多載了一批中文字，都不動。
+  function onFontsChanged() {
+    if (!plansHaveSideways || !plansFontPx) return;
+    if (latinProbeWidth(plansFontPx) === plansLatinWidth) return;
+    latinShiftKey = '';
+    plansKey = '';
+  }
+  function syncLatinShift(fontPx) {
+    if (!rootEl) return;
+    const ctx = measureContext(fontPx);
+    const key = `${measureFont}|${ctx ? 1 : 0}`;
+    if (key === latinShiftKey) return;
+    latinShiftKey = key;
+    let boxShift = 0.36; // 整塊（字札的底）往回推的量
+    let body = 0.31;     // 字母本體中心離基線的距離
+    try {
+      if (ctx) {
+        const cap = ctx.measureText('H');
+        const low = ctx.measureText('x');
+        const ascent = cap.fontBoundingBoxAscent;
+        const descent = cap.fontBoundingBoxDescent;
+        if (ascent > 0 && descent >= 0) boxShift = (ascent - descent) / 2 / fontPx;
+        if (cap.actualBoundingBoxAscent > 0 && low.actualBoundingBoxAscent > 0) {
+          body = (cap.actualBoundingBoxAscent + low.actualBoundingBoxAscent) / 4 / fontPx;
+        }
+      }
+    } catch (e) { /* 量不到就用預設值 */ }
+    rootEl.style.setProperty('--cf-w-shift', `${boxShift.toFixed(3)}em`);
+    rootEl.style.setProperty('--cf-lat-nudge', `${(boxShift - body).toFixed(3)}em`);
+  }
+
+  /** 把連續的英文／數字標成「橫躺的字」，並算出每個字母在欄內佔多少格。 */
+  function markSidewaysWords(glyphs, fontPx) {
+    if (latinMode() !== 'sideways') return;
+    syncLatinShift(fontPx);
+    const tagPerWord = currentVariant() === 'fuda';
+    let wordId = 0;
+    let i = 0;
+    // 英文裡的標點（逗號、撇號、引號…）跟著英文字一起橫躺，不然 don't 會被拆成三塊
+    const glue = (g) => LATIN_GLUE.test(g.char);
+    while (i < glyphs.length) {
+      if (!glyphs[i].latin && !glue(glyphs[i])) { i += 1; continue; }
+      let j = i;
+      let latinCount = 0;
+      while (j < glyphs.length && (glyphs[j].latin || glue(glyphs[j]))) { if (glyphs[j].latin) latinCount += 1; j += 1; }
+      if (latinCount === 0) { i = j; continue; }
+      // 開頭的引號跟後面的字算同一個字：把字距移到引號前面
+      for (let k = i; k < j - 1; k += 1) {
+        if (!glyphs[k].latin && !glyphs[k].wordGapBefore && glyphs[k + 1].wordGapBefore && OPENING_GLUE.test(glyphs[k].char)) {
+          glyphs[k].wordGapBefore = true;
+          delete glyphs[k + 1].wordGapBefore;
+        }
+      }
+      const run = glyphs.slice(i, j);
+      const text = run.map((g) => g.char).join('');
+      // 單一字母直立；一兩位數字（例如「第 2 次」「24 小時」）也直立，比較像直排書
+      const keepUpright = latinCount === 1 && run.length === 1 || (run.length <= 2 && DIGIT_ONLY.test(text));
+      if (!keepUpright) {
+        for (let k = 0; k < run.length; k += 1) {
+          const startsWord = k === 0 || run[k].wordGapBefore;
+          if (startsWord) wordId += 1;
+          run[k].sideways = true;
+          run[k].wordId = wordId;
+          run[k].cost = sidewaysAdvanceEm(run[k].char, fontPx) / COLUMN_GLYPH_ADVANCE_EM;
+          if (startsWord && tagPerWord) run[k].cost += FUDA_WORD_TAG_EM / COLUMN_GLYPH_ADVANCE_EM;
+        }
+        run[0].sidewaysRunStart = i > 0;
+        run[run.length - 1].sidewaysRunEnd = j < glyphs.length;
+        const edge = SIDEWAYS_EDGE_GAP_EM / COLUMN_GLYPH_ADVANCE_EM;
+        if (i > 0) run[0].cost += edge;
+        if (j < glyphs.length) run[run.length - 1].cost += edge;
+      }
+      i = j;
+    }
+  }
+
   function buildPlans(lines, fontPx, maxLines) {
     const out = [];
-    const perCol = Math.max(1, Math.floor(availableColumnHeight() / (fontPx * COLUMN_GLYPH_ADVANCE_EM)));
+    // 一欄放得下幾格。不取整數：中文一字一格，結果跟取整數一樣；
+    // 橫躺的英文一個字母只佔半格左右，留著小數才不會白白少排半格就換欄。
+    const perCol = Math.max(1, availableColumnHeight() / (fontPx * COLUMN_GLYPH_ADVANCE_EM));
     for (let li = 0; li < lines.length; li += 1) {
       const line = lines[li];
       if (!line || !line.text) continue;
@@ -191,12 +327,13 @@
           }
           const latin = hasLatin && LATIN_OR_DIGIT.test(g.char);
           // Keep a real separator between Latin runs without making it an animated glyph.
-          glyphs.push(spaceAfterLatin && latin ? { ...g, wordGapBefore: true } : g);
+          glyphs.push({ ...g, latin, ...(spaceAfterLatin && latin ? { wordGapBefore: true } : null) });
           spaceAfterLatin = false;
           runHasLatin ||= latin;
         }
       }
       if (glyphs.length === 0) continue;
+      markSidewaysWords(glyphs, fontPx);
 
       const ord = out.length;
       const page = Math.floor(ord / maxLines);
@@ -212,21 +349,42 @@
       const lane = placement === 'split' ? Math.floor(layoutSlot / 2) : layoutSlot;
       const row = (Math.floor(hashNoise(seed, 2) * TOP_RATIOS.length) + Math.floor(layoutSlot / 2)) % TOP_RATIOS.length;
 
-      // 超長句：依可用高度切段，段與段在直書流裡自然往左續接
+      // 超長句：依可用高度切段，段與段在直書流裡自然往左續接。
+      // 切段單位是「一個直立字」或「一整個橫躺的英文字」——英文字不會被從中間切開。
       const segments = [];
       const gapCost = LATIN_WORD_GAP_EM / COLUMN_GLYPH_ADVANCE_EM;
+      const units = [];
+      for (const glyph of glyphs) {
+        const last = units[units.length - 1];
+        if (glyph.sideways && last && last.wordId === glyph.wordId) {
+          last.glyphs.push(glyph);
+          last.cost += glyph.cost;
+        } else {
+          units.push({ glyphs: [glyph], cost: glyph.sideways ? glyph.cost : 1, wordId: glyph.sideways ? glyph.wordId : -1 });
+        }
+      }
       let segment = [];
       let used = 0;
-      for (const glyph of glyphs) {
-        let gap = segment.length && glyph.wordGapBefore ? gapCost : 0;
-        if (segment.length && used + 1 + gap > perCol) {
+      for (const unit of units) {
+        const first = unit.glyphs[0];
+        let gap = segment.length && first.wordGapBefore ? gapCost : 0;
+        if (segment.length && used + unit.cost + gap > perCol) {
           segments.push(segment);
           segment = [];
           used = 0;
           gap = 0; // The column break itself separates the words.
         }
-        segment.push(glyph);
-        used += 1 + gap;
+        if (unit.cost > perCol && unit.glyphs.length > 1) {
+          // 單一英文字比整欄還長：只好逐字母塞，塞滿就換欄
+          for (const glyph of unit.glyphs) {
+            if (segment.length && used + glyph.cost > perCol) { segments.push(segment); segment = []; used = 0; }
+            segment.push(glyph);
+            used += glyph.cost;
+          }
+          continue;
+        }
+        segment.push(...unit.glyphs);
+        used += unit.cost + gap;
       }
       if (segment.length) segments.push(segment);
 
@@ -249,9 +407,12 @@
     const maxLines = currentMaxLines();
     const safeMargin = currentSafeMargin();
     syncSafeZoneGuide(safeMargin);
-    const key = `${currentVariant()}|${currentEntrance()}|${currentPlacement()}|${maxLines}|${fontPx.toFixed(1)}|${Math.round(availableColumnHeight())}|${safeMargin}`;
+    const key = `${latinMode()}|${currentVariant()}|${currentEntrance()}|${currentPlacement()}|${maxLines}|${fontPx.toFixed(1)}|${Math.round(availableColumnHeight())}|${safeMargin}`;
     if (plansForLines === lines && plansKey === key) return plans;
     plans = buildPlans(lines, fontPx, maxLines);
+    plansHaveSideways = plans.some((plan) => plan.segments.some((segment) => segment.some((g) => g.sideways)));
+    plansFontPx = fontPx;
+    plansLatinWidth = plansHaveSideways ? latinProbeWidth(fontPx) : 0;
     plansForLines = lines;
     plansKey = key;
     clearAllColumns(true);
@@ -349,14 +510,19 @@
     const isDrift = currentEntrance() === 'drift';
     let driftIdx = 0;
     const glyphEls = [];
+    const wordEls = [];
     plan.segments.forEach((segment) => {
       const sub = document.createElement('div');
       sub.className = 'cf-sub';
+      let wordEl = null;
+      let wordId = -1;
       segment.forEach((g, gi) => {
         const span = document.createElement('span');
-        span.className = 'cf-g';
+        span.className = g.sideways ? 'cf-g cf-lat' : 'cf-g';
         span.textContent = g.char;
         if (gi > 0 && g.wordGapBefore) span.style.marginInlineStart = `${LATIN_WORD_GAP_EM}em`;
+        else if (gi > 0 && g.sidewaysRunStart) span.style.marginInlineStart = `${SIDEWAYS_EDGE_GAP_EM}em`;
+        if (g.sidewaysRunEnd && gi < segment.length - 1) span.style.marginInlineEnd = `${SIDEWAYS_EDGE_GAP_EM}em`;
         // 字札外觀的傾角（素筆外觀不讀這兩個變數，共存無害）
         const gSeed = plan.lineIndex * 97 + gi * 31;
         const direction = hashNoise(gSeed, 3) > 0.5 ? 1 : -1;
@@ -376,7 +542,28 @@
           span.style.setProperty('--cf-qy', `${driftSpec.direction[1].toFixed(2)}em`);
           span.style.setProperty('--cf-qr', `${driftSpec.rotationDeg}deg`);
         }
-        sub.appendChild(span);
+        if (g.sideways) {
+          // 橫躺的英文字整個包成一塊：字札外觀下是「一個字一張札」，不是一個字母一張
+          if (!wordEl || wordId !== g.wordId) {
+            wordEl = document.createElement('span');
+            wordEl.className = 'cf-w';
+            wordEl.style.setProperty('--cf-rotate-start', `${(startRotation * 0.4).toFixed(1)}deg`);
+            wordEl.style.setProperty('--cf-rotate-rest', `${(restRotation * 0.5).toFixed(1)}deg`);
+            wordId = g.wordId;
+            // 字跟字之間的空隙要留在札的外面
+            if (span.style.marginInlineStart) {
+              wordEl.style.marginInlineStart = span.style.marginInlineStart;
+              span.style.marginInlineStart = '';
+            }
+            sub.appendChild(wordEl);
+            wordEls.push({ el: wordEl, firstGlyph: glyphEls.length });
+          }
+          wordEl.appendChild(span);
+          if (span.style.marginInlineEnd) { wordEl.style.marginInlineEnd = span.style.marginInlineEnd; span.style.marginInlineEnd = ''; }
+        } else {
+          wordEl = null;
+          sub.appendChild(span);
+        }
         glyphEls.push({ el: span, startMs: g.startMs });
       });
       el.appendChild(sub);
@@ -384,7 +571,7 @@
 
     rootEl.appendChild(el);
     placeColumn(el, plan);
-    return { el, glyphs: glyphEls, age: -1, onCount: -1 };
+    return { el, glyphs: glyphEls, words: wordEls, age: -1, onCount: -1 };
   }
 
   function fadeRemoveColumn(item) {
@@ -419,6 +606,7 @@
     if (!isActive) {
       if (item.onCount === item.glyphs.length && !item.el.querySelector('.cf-cur')) return;
       item.glyphs.forEach((g) => { g.el.classList.add('cf-on'); g.el.classList.remove('cf-cur'); });
+      (item.words || []).forEach((w) => w.el.classList.add('cf-on'));
       item.onCount = item.glyphs.length;
       return;
     }
@@ -431,6 +619,7 @@
       g.el.classList.toggle('cf-on', i < on);
       g.el.classList.toggle('cf-cur', i === on - 1);
     });
+    (item.words || []).forEach((w) => w.el.classList.toggle('cf-on', w.firstGlyph < on));
     item.onCount = on;
   }
 
@@ -529,6 +718,9 @@
       syncEntrance();
       syncIntensity();
       syncSafeZoneGuide(currentSafeMargin());
+      measureFont = '';
+      latinShiftKey = '';
+      try { if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', onFontsChanged); } catch (e) { /* 舊環境沒有就算了 */ }
     },
 
     // 安全距離只影響引導線與排版車道，不影響哪一句該顯示——不能只靠 onFrame 同步
@@ -546,6 +738,7 @@
     },
 
     destroy() {
+      try { if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFontsChanged); } catch (e) { /* 同上 */ }
       if (rootEl && rootEl.parentNode) rootEl.parentNode.removeChild(rootEl);
       rootEl = null;
       guideEl = null;
