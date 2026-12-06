@@ -1,0 +1,217 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
+const {createRequire}=require('node:module');
+const file = p => path.join(__dirname,'..',p);
+const read = p => fs.readFileSync(file(p),'utf8');
+const pl=read('public/js/app-playlist.js');
+const appSource=pl.slice(pl.includes('  const pendingPlaylistRowRemovals') ? pl.indexOf('  const pendingPlaylistRowRemovals') : pl.indexOf('  async function removeTrack'),pl.indexOf('  // ── 清單搜尋'));
+const rows=()=>[{id:'duplicate',entryId:'a',title:'A'},{id:'duplicate',entryId:'b',title:'B'},{id:'other',entryId:'c',title:'C'}];
+const ids=list=>Array.from(list,x=>x.entryId);
+
+function frontend({current=1, playlist=rows(), online=true, confirm=()=>true}={}){
+  const sent=[], toasts=[], actions=[], warnings=[];
+  const state={playlist,currentTrackIndex:current};
+  const ctx=vm.createContext({
+    window:{PanelConfirm:{request:confirm}}, t:key=>key,
+    state, renderPlaylist:()=>actions.push(['render']),
+    console:{warn:(...a)=>warnings.push(a)},
+    AppShared:{
+      showToast:(...a)=>toasts.push(a),
+      playTrack:i=>{state.currentTrackIndex=i;actions.push(['play',i]);},
+      stopPlayback:()=>actions.push(['stop']),
+    },
+    SocketClient:{connected:()=>online,sendWithCallback:(...a)=>{sent.push(a);if(!online)a[2](null,{code:'DISCONNECTED'});}},
+  });
+  vm.runInContext(appSource,ctx,{filename:'app-playlist.js'});
+  return {state, sent, toasts, actions, warnings, remove:i=>ctx.removeTrack(i),
+    sync(list,index){state.playlist=list;state.currentTrackIndex=index;}};
+}
+
+const src='server/routes/handlers/playlist.js';
+function backend({current='b'}={}){
+  const requireReal=createRequire(file(src));
+  const routes=new Map(), events=[], m={exports:{}}, state={playlist:rows()};
+  state.currentTrack=typeof current==='string'?state.playlist.find(t=>t.entryId===current):current;
+  vm.runInNewContext(read(src),{module:m,require(name){
+    if(name.endsWith('/logger'))return{createLogger:()=>({info(){},warn(){}})};
+    if(name.endsWith('/socket-broadcast'))return{emitToAccessRooms(io,event,control,view){events.push([event,ids(control),ids(view)]);}};
+    if(name.includes('/services/'))return{};
+    return requireReal(name);
+  }});
+  m.exports({}, {on:(name,fn)=>routes.set(name,fn)},{
+    playState:state,getPublicPlaylist:()=>state.playlist,getReadOnlyPlaylist:()=>[],
+    emitSetlist:()=>events.push(['setlist:update']),broadcastState:()=>events.push(['state:sync']),
+    persistState:()=>events.push(['persist']),reconcilePlaybackProgress:()=>events.push(['reconcile']),
+  },{onPlaylistChanged:()=>events.push(['catalog'])});
+  return {state,events, routes, remove(entryId){
+    let ack;
+    assert.ok(routes.has('playlist:remove-row'));
+    routes.get('playlist:remove-row')({entryId},x=>{ack=JSON.parse(JSON.stringify(x));events.push(['ack']);});
+    return ack;
+  }};
+}
+
+test('non-current removal sends only the selected row; a late result cannot revert a fresh snapshot',async()=>{
+  const f=frontend(); await f.remove(0);
+  const [event,data,ack,options]=f.sent[0];
+  const preview = ids(f.state.playlist), actions = f.actions.slice();
+  const fresh=[{id:'new',entryId:'d'},rows()[1]]; f.sync(fresh,0);
+  ack(null,{code:'TIMEOUT'});
+  assert.equal(f.state.playlist,fresh);
+  assert.equal(f.state.currentTrackIndex,0);
+  assert.equal(event,'playlist:remove-row');
+  assert.deepEqual(Object.keys(data),['entryId']);
+  assert.equal(data.entryId,'a');
+  assert.equal(options.reportTransportError,false);
+  assert.deepEqual(preview,['a','b','c']);
+  assert.deepEqual(actions,[]);
+  assert.deepEqual(f.toasts,[['playlist.removeRow.unconfirmed','warning']]);
+  assert.equal(f.sent.length,1);
+});
+
+test('server removes exactly one stable row against its latest state and does not expose a list in the ACK',()=>{
+  const f=backend();
+  f.state.playlist.unshift({id:'new',entryId:'d'});
+  const active=f.state.currentTrack;
+  assert.deepEqual(f.remove('a'),{ok:true});
+  assert.deepEqual(ids(f.state.playlist),['d','b','c']);
+  assert.equal(f.state.currentTrack,active);
+  assert.deepEqual(f.events,[['reconcile'],['playlist:update',['d','b','c'],[]],['catalog'],['setlist:update'],['state:sync'],['persist'],['ack']]);
+});
+
+test('a row that became current, a missing row or invalid ID is not removed or broadcast',()=>{
+  const fixtures=[['a','a','PLAYLIST_ROW_CURRENT'],[{id:'duplicate'},'a','PLAYLIST_ROW_CURRENT'],
+    ['b','gone','PLAYLIST_ROW_MISSING'],['b',null,'PLAYLIST_ROW_INVALID']];
+  for(const [current,target,code] of fixtures){
+    const f=backend({current});
+    assert.deepEqual(f.remove(target),{ok:false,code});
+    assert.deepEqual(ids(f.state.playlist),['a','b','c']);
+    assert.deepEqual(f.events,[['ack']]);
+  }
+});
+
+test('two clicks on the same pending row are not sent twice; outcomes are explicit and logs contain no raw error',async()=>{
+  const f=frontend(); await f.remove(0); await f.remove(0);
+  assert.equal(f.sent.length,1);
+  f.sent[0][2]({ok:false,code:'PLAYLIST_ROW_CURRENT',error:'raw input'});
+  await f.remove(0);
+  f.sent[1][2]({ok:false,code:'PLAYLIST_ROW_MISSING'});
+  await f.remove(0);
+  f.sent[2][2]({ok:false,error:'raw input'});
+  assert.deepEqual(f.toasts,['becameCurrent','missing','rejected'].map(k=>['playlist.removeRow.'+k,'warning']));
+  assert.deepEqual(f.warnings,['becameCurrent','missing','rejected'].map(k=>['[PlaylistRemoveRow]',k]));
+});
+
+test('offline does not remove or resume anything in the desktop queue',async()=>{
+  const f=frontend({online:false}), before=f.state.playlist;
+  await f.remove(0);
+  assert.equal(f.state.playlist,before);
+  assert.deepEqual(ids(before),['a','b','c']);
+  assert.equal(f.state.currentTrackIndex,1);
+  assert.deepEqual(f.actions,[]);
+  assert.deepEqual(f.toasts,[['playlist.removeRow.notSent','warning']]);
+});
+
+test('cancel and moving the target during confirmation never act on a different row',async()=>{
+  const f=frontend({confirm:()=>false}); await f.remove(0); assert.deepEqual(f.sent,[]);
+  let approve; const moved=frontend({confirm:()=>new Promise(r=>{approve=r;})});
+  const pending=moved.remove(0);
+  const [a,b,c]=rows(); moved.sync([b,c,a],0); approve(true); await pending;
+  assert.equal(moved.sent[0][1].entryId,'a');
+});
+
+test('existing current-song and legacy entry-less paths stay unchanged',async()=>{
+  const current=frontend(); await current.remove(1);
+  assert.deepEqual(current.actions,[['play',1],['render']]);
+  assert.equal(current.sent[0][0],'playlist:update');
+  assert.deepEqual(ids(current.state.playlist),['a','c']);
+  const lone=frontend({playlist:[rows()[0]],current:0});await lone.remove(0);
+  assert.deepEqual(lone.actions,[['stop'],['render']]);
+  assert.equal(lone.sent[0][0],'playlist:update');
+  const legacy=frontend({playlist:[{id:'a'},rows()[1]],current:1});await legacy.remove(0);
+  assert.deepEqual(legacy.actions,[['render']]);
+  assert.equal(legacy.sent[0][0],'playlist:update');
+});
+
+test('older playlist:remove callers keep entry ID and track ID semantics',()=>{
+  const f=backend();f.routes.get('playlist:remove')({entryId:'a'});
+  assert.deepEqual(ids(f.state.playlist),['b','c']);
+  const g=backend();g.routes.get('playlist:remove')('duplicate');
+  assert.deepEqual(ids(g.state.playlist),['c']);
+});
+
+test('new row removal stays behind the existing control-socket gate and all five UI languages exist',()=>{
+  const sock=read('server/routes/socket-handler.js');
+  const allow=sock.slice(sock.indexOf('const READ_ONLY_EVENTS'),sock.indexOf('const FONT_PROBE_REPORT_MIN_INTERVAL'));
+  assert.doesNotMatch(allow,/playlist:remove-row/);
+  assert.match(sock,/if \(!socket\.readOnly\) \{\s*registerPlaybackHandlers[\s\S]*?registerPlaylistHandlers/);
+  const i18n=read('public/js/i18n.js');
+  for(const k of ['notSent','unconfirmed','missing','becameCurrent','rejected']){
+    const line=i18n.split('\n').find(l=>l.includes("'playlist.removeRow."+k+"':"));
+    assert.ok(line);
+    assert.equal(JSON.parse(line.slice(line.indexOf('['),line.lastIndexOf(']')+1)).length,5);
+  }
+});
+
+test('active remove still advances once, but timeout does not rewind a newer song or resurrect the removed row',async()=>{
+  const f=frontend();
+  await f.remove(1);
+  assert.deepEqual(f.actions,[['play',1],['render']]);
+  const sent=f.sent[0];
+  assert.equal(sent[0],'playlist:update');
+  assert.deepEqual(ids(sent[1]),['a','c']);
+  const fresh=[{id:'new',entryId:'fresh'},rows()[2]];
+  f.sync(fresh,0);
+  sent[2](null,{code:'TIMEOUT'});
+  assert.equal(f.state.playlist,fresh);
+  assert.equal(f.state.currentTrackIndex,0);
+  assert.deepEqual(f.actions,[['play',1],['render']]);
+  assert.equal(f.sent.length,1);
+  assert.deepEqual(f.toasts,[['playlist.removeRow.unconfirmed','warning']]);
+});
+
+test('active remove of the last row still stops, and a rejected update does not fake an audio rollback',async()=>{
+  const f=frontend({current:0,playlist:[rows()[0]]});
+  await f.remove(0);
+  f.sent[0][2]({ok:false,error:'raw detail not for display'});
+  assert.deepEqual(f.actions,[['stop'],['render']]);
+  assert.deepEqual(ids(f.state.playlist),[]);
+  assert.equal(f.state.currentTrackIndex,-1);
+  assert.deepEqual(f.toasts,[['playlist.removeRow.activeRejected','warning']]);
+  assert.deepEqual(f.warnings,[['[PlaylistRemoveFallback]','activeRejected']]);
+});
+
+test('known offline before active removal does not jump, stop, or change the list',async()=>{
+  for(const playlist of [rows(),[rows()[0]]]){
+    const f=frontend({online:false,current:0,playlist});
+    const old=ids(playlist);
+    await f.remove(0);
+    assert.equal(f.state.playlist,playlist);
+    assert.deepEqual(ids(playlist),old);
+    assert.deepEqual(f.actions,[]);
+    assert.equal(f.sent.length,0);
+    assert.deepEqual(f.toasts,[['playlist.removeRow.notSent','warning']]);
+  }
+});
+
+test('legacy rollback only happens on explicit failure and when it still owns the entire preview',async()=>{
+  for(const scenario of ['reject','timeout','insert','cursor']){
+    const f=frontend({playlist:[{id:'legacy'},rows()[1]],current:1});
+    await f.remove(0);
+    if (scenario==='insert') f.state.playlist.push({entryId:'later'});
+    if (scenario==='cursor') f.state.currentTrackIndex=-1;
+    if (scenario==='timeout') f.sent[0][2](null,{code:'TIMEOUT'});
+    else f.sent[0][2]({ok:false,error:'raw'});
+    assert.equal(f.state.playlist[0].id,scenario==='reject'?'legacy':'duplicate');
+    assert.equal(f.state.currentTrackIndex,scenario==='reject'?1:scenario==='cursor'?-1:0);
+    if(scenario==='insert') assert.deepEqual(ids(f.state.playlist),['b','later']);
+  }
+});
+
+test('active rejection carries a concrete five-language playback warning',()=>{
+  const l=read('public/js/i18n.js').split('\n').find(l=>l.includes("'playlist.removeRow.activeRejected':"));
+  assert.ok(l);
+  assert.equal(JSON.parse(l.slice(l.indexOf('['),l.lastIndexOf(']')+1)).length,5);
+});

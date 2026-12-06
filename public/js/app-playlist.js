@@ -569,6 +569,24 @@
     if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('playlist:rendered'));
   }
 
+  const pendingPlaylistRowRemovals = new Set();
+
+  function removeNonCurrentPlaylistRow(entryId) {
+    if (pendingPlaylistRowRemovals.has(entryId)) return;
+    pendingPlaylistRowRemovals.add(entryId);
+    SocketClient.sendWithCallback('playlist:remove-row', { entryId }, (result, transport) => {
+      pendingPlaylistRowRemovals.delete(entryId);
+      if (result?.ok === true) return;
+      const reason = transport?.code === 'DISCONNECTED' ? 'notSent'
+        : result?.code === 'PLAYLIST_ROW_CURRENT' ? 'becameCurrent'
+        : result?.code === 'PLAYLIST_ROW_MISSING' ? 'missing'
+        : result?.ok === false ? 'rejected' : 'unconfirmed';
+      // The authoritative push owns the list and playback cursor, not this ACK.
+      console.warn('[PlaylistRemoveRow]', reason);
+      AppShared.showToast(t('playlist.removeRow.' + reason), 'warning');
+    }, { reportTransportError: false });
+  }
+
   async function removeTrack(index) {
     const staleTrack = state.playlist[index];
     if (!staleTrack) return;
@@ -587,11 +605,22 @@
     const playlist = state.playlist;
     index = playlist.findIndex((t) => t === staleTrack || (staleTrack.entryId && t && t.entryId === staleTrack.entryId));
     if (index < 0) { AppShared.showToast('這首已不在播放清單裡', 'warning'); return; }
-    const previousPlaylist = playlist.slice();
+    const entryId = playlist[index].entryId;
+    if (index !== state.currentTrackIndex && typeof entryId === 'string' && entryId) {
+      removeNonCurrentPlaylistRow(entryId);
+      return;
+    }
+    if (!SocketClient.connected()) {
+      console.warn('[PlaylistRemoveFallback]', 'notSent');
+      AppShared.showToast(t('playlist.removeRow.notSent'), 'warning');
+      return;
+    }
     const previousIndex = state.currentTrackIndex;
+    const removesCurrent = index === previousIndex;
+    const previousPlaylist = removesCurrent ? null : playlist.slice();
     playlist.splice(index, 1);
 
-    if (index === state.currentTrackIndex) {
+    if (removesCurrent) {
       if (playlist.length > 0) {
         const newIndex = Math.min(index, playlist.length - 1);
         AppShared.playTrack(newIndex);
@@ -604,15 +633,25 @@
     }
 
     renderPlaylist();
-    // 用整份清單同步（而非 playlist:remove by id）：才能正確只移除「這一筆」，
-    // 不會把重複加入的同一首歌（相同 id）全部一起刪掉。
-    SocketClient.sendWithCallback('playlist:update', playlist, (result) => {
-      if (result?.ok) return;
-      state.playlist = previousPlaylist;
-      state.currentTrackIndex = previousIndex;
-      renderPlaylist();
-      AppShared.showToast(`歌曲未刪除：${result?.error || '伺服器沒有回應'}`, 'error');
-    });
+    // The active row keeps its original playback handoff before syncing the list.
+    const previewIndex = state.currentTrackIndex;
+    const outgoing = playlist.slice();
+    SocketClient.sendWithCallback('playlist:update', outgoing, (result, transport) => {
+      if (result?.ok === true) return;
+      const reason = transport?.code === 'DISCONNECTED' ? 'notSent'
+        : result?.ok !== false ? 'unconfirmed' : removesCurrent ? 'activeRejected' : 'rejected';
+      // Reverting an array cannot undo a play/stop; a timeout does not prove rejection.
+      // Only a definitely unsent or rejected legacy non-current edit may undo its own preview.
+      if (previousPlaylist && reason !== 'unconfirmed' && state.playlist === playlist
+          && state.currentTrackIndex === previewIndex && playlist.length === outgoing.length
+          && outgoing.every((track, i) => playlist[i] === track)) {
+        state.playlist = previousPlaylist;
+        state.currentTrackIndex = previousIndex;
+        renderPlaylist();
+      }
+      console.warn('[PlaylistRemoveFallback]', reason);
+      AppShared.showToast(t('playlist.removeRow.' + reason), 'warning');
+    }, { reportTransportError: false });
   }
 
   // ── 清單搜尋、篩選與批次移除 ──

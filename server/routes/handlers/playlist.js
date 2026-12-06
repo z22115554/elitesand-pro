@@ -216,14 +216,7 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
   // 任何 controller/remote 都能呼叫的事件。只用 id 過濾會把「同一首歌在這場加了兩次」
   // 的兩列一起刪掉——entryId 存在的唯一理由就是分辨這種重複列（見 track-schema.js）。
   // 相容寫法：仍接受純字串 trackId（舊語意），另外接受 { entryId } 精準刪一列。
-  socket.on('playlist:remove', (payload) => {
-    const entryId = payload && typeof payload === 'object' ? payload.entryId : null;
-    const trackId = payload && typeof payload === 'object' ? payload.trackId : payload;
-    if (typeof entryId === 'string' && entryId) {
-      playState.playlist = playState.playlist.filter((t) => t.entryId !== entryId);
-    } else {
-      playState.playlist = playState.playlist.filter((t) => t.id !== trackId);
-    }
+  function finishPlaylistRemoval() {
     if (typeof reconcilePlaybackProgress === 'function') reconcilePlaybackProgress();
     // 從播放清單移除不等於刪除歌曲記憶。offset / 手動歌詞仍以 track.id
     // 保留在 state.json，日後從媒體庫或重新匯入同一首歌時自動恢復。
@@ -232,6 +225,42 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
     emitSetlist();
     broadcastState();
     persistState();
+  }
+
+  socket.on('playlist:remove', (payload) => {
+    const entryId = payload && typeof payload === 'object' ? payload.entryId : null;
+    const trackId = payload && typeof payload === 'object' ? payload.trackId : payload;
+    if (typeof entryId === 'string' && entryId) {
+      playState.playlist = playState.playlist.filter((t) => t.entryId !== entryId);
+    } else {
+      playState.playlist = playState.playlist.filter((t) => t.id !== trackId);
+    }
+    finishPlaylistRemoval();
+  });
+
+  // Desktop non-current rows are changed by their stable playlist identity,
+  // not by replacing the whole list with a snapshot taken on one client.
+  socket.on('playlist:remove-row', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const { entryId } = payload || {};
+    if (typeof entryId !== 'string' || !entryId) {
+      reply({ ok: false, code: 'PLAYLIST_ROW_INVALID' });
+      return;
+    }
+    const index = playState.playlist.findIndex(track => track?.entryId === entryId);
+    if (index === -1) {
+      reply({ ok: false, code: 'PLAYLIST_ROW_MISSING' });
+      return;
+    }
+    const track = playState.playlist[index];
+    const current = playState.currentTrack;
+    if (current && (current.entryId ? current.entryId === entryId : current.id === track.id)) {
+      reply({ ok: false, code: 'PLAYLIST_ROW_CURRENT' });
+      return;
+    }
+    playState.playlist.splice(index, 1);
+    finishPlaylistRemoval();
+    reply({ ok: true });
   });
 
   function buildExportData() {
