@@ -257,7 +257,18 @@
     // 狀態文字由各卡片自己的程式更新：盯著卡片的文字與顯示狀態，重算總覽
     let timer = 0;
     const schedule = () => { haystacks = new Map(); clearTimeout(timer); timer = setTimeout(render, 60); };
-    new MutationObserver(schedule).observe(cardsBox, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+    // Our own category/search filtering only toggles sslim-off on managed cards.
+    // It changes neither searchable text nor the status elements read above.
+    const otherClasses = (value) => (value || '').split(/\s+/).filter((name) => name && name !== 'sslim-off').join(' ');
+    const isOwnVisibilityChange = (record) => record.type === 'attributes' && record.attributeName === 'class'
+      && cardCat.has(record.target)
+      && otherClasses(record.oldValue) === otherClasses(record.target.getAttribute('class'));
+    new MutationObserver((records) => {
+      if (records.some((record) => !isOwnVisibilityChange(record))) schedule();
+    }).observe(cardsBox, {
+      subtree: true, childList: true, characterData: true, attributes: true,
+      attributeOldValue: true, attributeFilter: ['hidden', 'class'],
+    });
     window.addEventListener('i18n:change', schedule);
     render();
     window.SettingsSlim = { select, render };
