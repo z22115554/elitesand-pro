@@ -123,7 +123,7 @@
         if (family) option.style.fontFamily = `"${family.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
         fragment.append(option);
       }
-      space.replaceChildren(fragment); space.style.height = `${matches.length * ROW}px`;
+      space.replaceChildren(fragment);
       const activeId = `${select.id}-option-${active}`;
       if (document.getElementById(activeId)) search.setAttribute('aria-activedescendant', activeId);
       else search.removeAttribute('aria-activedescendant');
@@ -133,11 +133,22 @@
       else if (listNotice === 'failed') status.textContent = t(names.length ? 'refreshFailedCached' : 'loadFailedNoList');
       else status.textContent = matches.length ? t('count', { count: query ? matches.length : names.length }) : t('empty');
     }
+    function revealActiveOption() {
+      if (!matches.length) return;
+      const height = viewport.clientHeight || 240;
+      const top = active * ROW;
+      if (top < viewport.scrollTop) viewport.scrollTop = top;
+      else if (top + ROW > viewport.scrollTop + height) viewport.scrollTop = top + ROW - height;
+    }
     function filter() {
       const query = normalizeName(search.value.trim());
       matches = query ? names.filter(name => matchesFontName(name, query)) : ['', ...names];
       active = Math.max(0, matches.indexOf(select.value));
+      // Set the virtual scroll range before revealing a selection on first open
+      // or right after the font catalogue arrives.
+      space.style.height = `${matches.length * ROW}px`;
       viewport.scrollTop = 0; lastStart = -1;
+      revealActiveOption();
       renderListStatus(query);
       render(true);
     }
@@ -172,8 +183,7 @@
       if (delta === undefined && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();
       active = Math.max(0, Math.min(matches.length - 1, event.key === 'Home' ? 0 : event.key === 'End' ? matches.length - 1 : active + delta));
-      if (active * ROW < viewport.scrollTop) viewport.scrollTop = active * ROW;
-      else if ((active + 1) * ROW > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = (active + 1) * ROW - viewport.clientHeight;
+      revealActiveOption();
       render(true);
     });
     popup.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); close(); trigger.focus(); } });

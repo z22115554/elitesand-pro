@@ -7,13 +7,17 @@ const vm = require('node:vm');
 const src = fs.readFileSync(path.join(__dirname, '../public/js/font-picker.js'), 'utf8');
 const drain = () => new Promise(setImmediate);
 
-function fixture({ onOpen, onRefresh, names } = {}) {
+function fixture({ onOpen, onRefresh, names, selected = '' } = {}) {
   const nodes = [], messages = {};
   let locale = 'en';
   function element(tag) {
     const el = {
       tag, value: '', dataset: {}, style: {}, children: [], listeners: {}, textContent: '', disabled: false,
-      setAttribute() {}, removeAttribute() {}, focus() {},
+      attributes: {}, changes: 0,
+      setAttribute(key, value) { this.attributes[key] = value; },
+      removeAttribute(key) { delete this.attributes[key]; },
+      dispatchEvent(event) { if (event.type === 'change') this.changes += 1; },
+      focus() {},
       append(...items) { this.children.push(...items); },
       replaceChildren(...items) { this.children = items; },
       addEventListener(name, fn) { this.listeners[name] = fn; },
@@ -24,17 +28,31 @@ function fixture({ onOpen, onRefresh, names } = {}) {
   }
   const document = {
     createElement: element, createDocumentFragment: () => element('fragment'),
-    querySelector: () => null, getElementById: () => null, addEventListener() {},
+    querySelector: () => null,
+    getElementById: id => find('font-picker-space')?.children[0]?.children.find(node => node.id === id),
+    addEventListener() {},
   };
   const window = { I18n: { t: (key, vars) => locale + ':' + key + (vars?.count != null ? ':' + vars.count : '') },
     addEventListener(name, fn) { messages[name] = fn; } };
-  vm.runInNewContext(src, { document, window });
-  const select = element('select'); select.id = 'system-font';
+  vm.runInNewContext(src, { document, window, Event });
+  const select = element('select'); select.id = 'system-font'; select.value = selected;
   const picker = window.ElitesandFontPicker.attach(select, 'choose', onRefresh, onOpen);
   if (names) picker.setFonts(names);
   const find = (name) => nodes.find((n) => n.className?.split(' ').includes(name));
   const search = nodes.find((n) => n.type === 'search');
+  const viewport = find('font-picker-list');
+  viewport.clientHeight = 240;
+  let top = 0;
+  Object.defineProperty(viewport, 'scrollTop', {
+    get: () => top,
+    set(value) {
+      const height = parseInt(find('font-picker-space').style.height, 10) || 0;
+      top = Math.max(0, Math.min(value, height - viewport.clientHeight));
+    },
+  });
   return {
+    viewport, search, select,
+    press(key) { search.listeners.keydown({ key, preventDefault() {} }); },
     picker, status: () => find('font-picker-status').textContent,
     type(value) { search.value = value; search.listeners.input(); },
     refresh() { return find('btn-sm').listeners.click(); },
@@ -102,4 +120,39 @@ test('the two new notices have distinct translations in all five locales', () =>
     });
     assert.equal(new Set(values).size, 5);
   }
+});
+
+test('opening a long list shows the selected font and exposes its virtual row without selecting again', () => {
+  const names = Array.from({ length: 100 }, (_, i) => 'Fixture ' + i);
+  const h = fixture({ names, selected: 'Fixture 85' });
+  h.picker.show();
+  assert.equal(h.viewport.scrollTop, (87 * 40) - 240);
+  assert.ok(h.choices().includes('Fixture 85'));
+  assert.equal(h.search.attributes['aria-activedescendant'], 'system-font-option-86');
+  assert.equal(h.select.changes, 0);
+  h.press('ArrowDown');
+  assert.equal(h.search.attributes['aria-activedescendant'], 'system-font-option-87');
+  assert.equal(h.select.value, 'Fixture 85');
+  h.press('Enter');
+  assert.equal(h.select.value, 'Fixture 86');
+  assert.equal(h.select.changes, 1);
+});
+
+test('a later catalogue reveals the selection; an unmatched search still starts at the top', async () => {
+  let complete;
+  const h = fixture({ onOpen: () => new Promise(resolve => { complete = resolve; }), selected: 'Fixture 54' });
+  h.picker.show();
+  assert.equal(h.viewport.scrollTop, 0);
+  h.picker.setFonts(Array.from({ length: 60 }, (_, i) => 'Fixture ' + i));
+  complete();
+  await drain();
+  assert.ok(h.viewport.scrollTop > 0);
+  assert.equal(h.search.attributes['aria-activedescendant'], 'system-font-option-55');
+  h.type('Fixture 2');
+  assert.equal(h.viewport.scrollTop, 0);
+  assert.equal(h.search.attributes['aria-activedescendant'], 'system-font-option-0');
+  h.type('not found');
+  assert.equal(h.viewport.scrollTop, 0);
+  assert.equal(h.search.attributes['aria-activedescendant'], undefined);
+  assert.equal(h.select.changes, 0);
 });
