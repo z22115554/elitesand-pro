@@ -570,6 +570,15 @@
   }
 
   const pendingPlaylistRowRemovals = new Set();
+  // 完整寫出每個翻譯鍵，讓翻譯檢查找得到；不要改回字首拼接。
+  const PLAYLIST_REMOVE_ROW_MESSAGE_KEYS = {
+    notSent: 'playlist.removeRow.notSent',
+    becameCurrent: 'playlist.removeRow.becameCurrent',
+    missing: 'playlist.removeRow.missing',
+    activeRejected: 'playlist.removeRow.activeRejected',
+    rejected: 'playlist.removeRow.rejected',
+    unconfirmed: 'playlist.removeRow.unconfirmed',
+  };
 
   function removeNonCurrentPlaylistRow(entryId) {
     if (pendingPlaylistRowRemovals.has(entryId)) return;
@@ -583,7 +592,7 @@
         : result?.ok === false ? 'rejected' : 'unconfirmed';
       // The authoritative push owns the list and playback cursor, not this ACK.
       console.warn('[PlaylistRemoveRow]', reason);
-      AppShared.showToast(t('playlist.removeRow.' + reason), 'warning');
+      AppShared.showToast(t(PLAYLIST_REMOVE_ROW_MESSAGE_KEYS[reason]), 'warning');
     }, { reportTransportError: false });
   }
 
@@ -650,7 +659,7 @@
         renderPlaylist();
       }
       console.warn('[PlaylistRemoveFallback]', reason);
-      AppShared.showToast(t('playlist.removeRow.' + reason), 'warning');
+      AppShared.showToast(t(PLAYLIST_REMOVE_ROW_MESSAGE_KEYS[reason]), 'warning');
     }, { reportTransportError: false });
   }
 
