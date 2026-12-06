@@ -523,6 +523,8 @@
   SocketClient.on('play:track', (track) => {
     console.log('[Display] 收到播放指令:', track.title);
     currentTrackData = track;
+    // Even a replay of the same playlist entry starts a new section selection.
+    sectionAwareLastApplied = null;
     syncTrackMetaDataset(currentTrackData);
     audioDuration = 0;
 
@@ -1126,6 +1128,17 @@
     lastSyncTimestamp = performance.now();
   }
 
+  function isUnchangedSectionSnapshot(state) {
+    const current = currentTrackData;
+    const next = state.currentTrack;
+    return !previewSampleActive && lastLyricSettings?.sectionAwareEnabled
+      && sectionAwareBaseTemplateId !== null && sectionAwareLastApplied !== null
+      && sectionAwareLastApplied !== sectionAwareBaseTemplateId
+      && current?.id && current.id === next?.id && current.entryId === next.entryId
+      && JSON.stringify(current.sections ?? null) === JSON.stringify(next.sections ?? null)
+      && JSON.stringify(lastLyricSettings) === JSON.stringify(state.lyricSettings);
+  }
+
   SocketClient.on('state:sync', (state) => {
     // 基本狀態同步（不含歌詞恢復）
     if (state.style) StylePresets.setStyle(state.style);
@@ -1150,8 +1163,10 @@
     if (typeof state.metronomeEnabled === 'boolean') {
       metronomeEnabled = state.metronomeEnabled;
     }
-    // 套用持久化的歌詞外觀/位置設定（重連時還原）
-    if (state.lyricSettings && typeof state.lyricSettings === 'object') {
+    // An unrelated playlist/transport snapshot also carries settings. Don't
+    // remount the base template while an unchanged section override is showing,
+    // especially when paused and there will be no animation frame to restore it.
+    if (state.lyricSettings && typeof state.lyricSettings === 'object' && !isUnchangedSectionSnapshot(state)) {
       applyLyricSettings(state.lyricSettings);
     }
 
