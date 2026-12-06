@@ -280,12 +280,18 @@
     return select;
   }
 
-  function stopRecording() {
+  function stopRecording(restoreFocus = false) {
     if (!recording) return;
-    recording.button.classList.remove('is-recording');
+    const { button, id, scope } = recording;
+    const wasFocused = restoreFocus && document.activeElement === button;
+    button.classList.remove('is-recording');
     recording = null;
     document.removeEventListener('keydown', onRecordKey, true);
     render();
+    if (wasFocused) {
+      const replacement = table?.querySelector(`.hotkey-key[data-action="${id}"][data-scope="${scope}"]`);
+      if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true });
+    }
   }
 
   function onRecordKey(event) {
@@ -294,7 +300,7 @@
     event.stopPropagation();
     const { id, scope } = recording;
     const noMods = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
-    if (noMods && event.code === 'Escape') { setError(''); stopRecording(); return; }
+    if (noMods && event.code === 'Escape') { setError(''); stopRecording(true); return; }
     if (noMods && (event.code === 'Backspace' || event.code === 'Delete')) {
       config[scope][id] = '';
       setError('');
