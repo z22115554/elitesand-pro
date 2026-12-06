@@ -303,6 +303,7 @@
       silentFailure: true,
       signal: controller.signal,
       onUpdate(update) {
+        if (jobs.get(item.key) !== job) return;
         if (update.status === 'active') {
           job.phase = 'downloading';
           if (Number.isFinite(update.percent)) job.percent = Math.round(update.percent);
@@ -310,9 +311,11 @@
         }
       },
     }).then(() => {
+      if (jobs.get(item.key) !== job) return;
       jobs.delete(item.key);
       renderStatuses();
     }).catch((error) => {
+      if (jobs.get(item.key) !== job) return;
       jobs.delete(item.key);
       renderStatuses();
       if (controller.signal.aborted || error?.code === 'IMPORT_CANCELLED' || error?.playerServerHandled) return;
@@ -323,8 +326,9 @@
   function cancelJobs(keep) {
     for (const [key, job] of jobs) {
       if (keep.has(key)) continue;
-      job.controller.abort();
+      // Drop ownership before abort handlers or a later completion can fire.
       jobs.delete(key);
+      job.controller.abort();
     }
   }
 
