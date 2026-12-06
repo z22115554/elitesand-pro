@@ -1413,6 +1413,7 @@
     return !!cur && cur.playing === true;
   }
 
+  let decorFramePending = false;
   function renderActive() {
     // 播放／暫停狀態掛在 <html>，任何版型的 CSS 都能直接用（音波、轉盤等跟著狀態動的裝飾）
     document.documentElement.dataset.slPlaying = model.current && model.playing ? '1' : '0';
@@ -1424,10 +1425,16 @@
     applyLabels();
     if (isFillLayout()) fitRows();
     fitNoteSheet();
-    requestAnimationFrame(() => {
-      applyMarquees();
-      applyQueueScrolls();
-    });
+    // Multiple renders before paint all leave the same final DOM. Measuring it
+    // more than once clones the same scroll track again and restarts its CSS animation.
+    if (!decorFramePending) {
+      decorFramePending = true;
+      requestAnimationFrame(() => {
+        decorFramePending = false;
+        applyMarquees();
+        applyQueueScrolls();
+      });
+    }
   }
 
   // ── 長歌名跑馬燈：文字超出容器時來回滾動（不超出就維持靜態，不加動畫）──
