@@ -20,9 +20,12 @@
 
   function apply() {
     const q = input.value.trim().toLowerCase();
+    const terms = q.split(/\s+/).filter(Boolean);
     let hits = 0;
     items().forEach((node) => {
-      const hit = !q || textOf(node).includes(q);
+      // A help topic can contain the same words in a different order or sentence.
+      const text = terms.length ? textOf(node) : '';
+      const hit = terms.every((term) => text.includes(term));
       node.hidden = !hit;
       if (hit) hits += 1;
       if (node.tagName !== 'DETAILS') return;
