@@ -121,12 +121,13 @@
     const formData = new FormData();
     files.forEach((file) => formData.append('files', file));
     const keys = files.map(fileKey);
+    const showUploading = uploadingKeys.size === 0;
     keys.forEach((key) => uploadingKeys.add(key));
     // 讓畫面立刻有回應（直播頁在清單尾端顯示「正在加入」列）
     document.dispatchEvent(new CustomEvent('upload:start', { detail: { names: files.map((file) => file.name) } }));
 
     try {
-      dom.dropZone.innerHTML = `<div class="hint">${t('import.uploading')}</div>`;
+      if (showUploading) dom.dropZone.innerHTML = `<div class="hint">${t('import.uploading')}</div>`;
 
       const res = await PinAuth.fetchWithPin('/api/upload', {
         method: 'POST',
@@ -157,22 +158,25 @@
     } finally {
       keys.forEach((key) => uploadingKeys.delete(key));
       document.dispatchEvent(new CustomEvent('upload:end', { detail: { names: files.map((file) => file.name) } }));
-      dom.dropZone.innerHTML = `
+      // A different dropped batch can still be uploading after this one ends.
+      if (uploadingKeys.size === 0) {
+        dom.dropZone.innerHTML = `
         <div class="hint">${t('source.dropFiles')}</div>
         <div class="sub">${t('source.supportedFormats')}</div>
         <button id="browse-btn" class="btn btn-sm" type="button">${t('source.chooseFiles')}</button>
         <input type="file" id="file-input" multiple accept=".mp3,.flac,.wav,.m4a,.ogg,.aac,.wma" hidden>`;
-      dom.fileInput = document.getElementById('file-input');
-      dom.browseBtn = document.getElementById('browse-btn');
-      dom.fileInput.addEventListener('change', () => {
-        const files = Array.from(dom.fileInput.files);
-        if (files.length > 0) uploadFiles(files);
-        dom.fileInput.value = '';
-      });
-      dom.browseBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        dom.fileInput.click();
-      });
+        dom.fileInput = document.getElementById('file-input');
+        dom.browseBtn = document.getElementById('browse-btn');
+        dom.fileInput.addEventListener('change', () => {
+          const files = Array.from(dom.fileInput.files);
+          if (files.length > 0) uploadFiles(files);
+          dom.fileInput.value = '';
+        });
+        dom.browseBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          dom.fileInput.click();
+        });
+      }
     }
   }
 
