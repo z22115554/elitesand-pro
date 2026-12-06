@@ -29,6 +29,7 @@
   }
 
   let currentJob = null; // { trackId, stage, percent } — 目前這台面板自己觸發的那個 job
+  const pendingStarts = new Map(); // trackId -> pending HTTP response; socket progress can arrive first
   // runtime（~2.7GB）下載中。這段期間 state:sync／切分頁都不可以 renderIdle()——以前會把
   // 「分析段落」按鈕重新啟用，使用者再按一次就多開一條輪詢、第二次請求還回 409。
   let downloading = false;
@@ -209,6 +210,8 @@
       const track = getCurrentTrack();
       if (!track || String(track.id) !== trackId) return;
     }
+    const pendingStart = pendingStarts.get(trackId);
+    if (pendingStart) pendingStart.sawProgress = true;
     if (payload.stage === 'cancelled' || payload.stage === 'error') {
       currentJob = null;
       syncCreep();
@@ -266,6 +269,9 @@
     dom.runBtn.disabled = true;
     outcomes.delete(String(track.id)); // 重新分析：上一次的結果不再適用
     dom.result.textContent = '';
+    const trackId = String(track.id);
+    const pendingStart = { sawProgress: false };
+    pendingStarts.set(trackId, pendingStart);
     try {
       const res = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(track.id)}/analyze-sections`, { method: 'POST' });
       const body = await res.json().catch(() => ({}));
@@ -326,11 +332,16 @@
         renderIdle(true);
         return;
       }
-      currentJob = { trackId: String(track.id), stage: 'preparing', percent: 0 };
+      // An ACK is only a fallback until this attempt has received progress.
+      // Never roll a newer step (including a terminal event) back to preparing.
+      if (pendingStarts.get(trackId) !== pendingStart || pendingStart.sawProgress) return;
+      currentJob = { trackId, stage: body.queued ? 'queued' : 'preparing', percent: 0, stageAt: performance.now() };
       renderProgress(currentJob);
     } catch (_) {
       dom.result.textContent = t('sections.failedGeneric');
       renderIdle(true);
+    } finally {
+      if (pendingStarts.get(trackId) === pendingStart) pendingStarts.delete(trackId);
     }
   }
 
