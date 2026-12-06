@@ -217,6 +217,37 @@
 
   const UNRELEASED = [
     {
+      feature: 'player-mode',
+      title: ['播放模式', 'Player mode', 'プレイヤーモード', '플레이어 모드', '播放模式'],
+      desc: [
+        '左上角多了「直播｜播放」切換。播放模式是一個帶歌詞效果的播放器：打遊戲、聊天、畫圖時直接搜 YouTube／YouTube Music 或貼歌單連結來播，OBS 的歌詞照常出現，不用改 OBS 設定。可以調偏移、換一份歌詞、換動畫，每首歌都會記住；喜歡的歌按「加進歌曲庫」就留下來。點歌黑名單裡的歌在播放模式一律不播。直播的清單、已唱歌單都不會被動到，切回直播就跟原本一樣。播放佇列可以搜尋歌名、歌手；佇列底部會列出推薦歌曲，開著「自動播放」時佇列播完會接著播推薦的歌（可以關掉）。',
+        'A new Live | Player switch at the top left. Player mode is a music player with lyric effects: while gaming, chatting or drawing, search YouTube / YouTube Music or paste a playlist link and play — the lyrics still show in OBS with no OBS changes. Adjust the offset, try other lyrics or change the animation; each song remembers its settings. Press "Add to Songs" to keep a song you like. Songs on the request blacklist never play in Player mode. Your live playlist and sung list are never touched; switch back to Live and everything is as you left it. You can search the play queue by title or artist, and recommended songs appear at the bottom of the queue; with Autoplay on (you can turn it off), they keep playing after the queue ends.',
+        '左上に「配信｜プレイヤー」の切り替えが増えました。プレイヤーモードは歌詞演出付きの音楽プレイヤーです。ゲームや雑談、お絵描きの配信中に YouTube／YouTube Music を検索したりプレイリストのリンクを貼ったりして再生でき、OBS の歌詞も OBS の設定を変えずにそのまま出ます。オフセット、別の歌詞、アニメーションを変えられ、曲ごとに記憶します。気に入った曲は「曲ライブラリに追加」で残せます。リクエストのブラックリストにある曲はプレイヤーモードでは再生しません。配信のプレイリストや歌った曲リストには一切触れないので、配信に戻せば元のままです。再生キューは曲名・アーティストで検索でき、キューの下にはおすすめの曲が並びます。「自動再生」がオンなら、キューが終わったあともおすすめの曲を続けて再生します（オフにもできます）。',
+        '왼쪽 위에 "방송 | 플레이어" 전환이 생겼습니다. 플레이어 모드는 가사 연출이 있는 음악 플레이어입니다. 게임, 잡담, 그림 방송 중에 YouTube/YouTube Music을 검색하거나 재생목록 링크를 붙여넣어 재생하면 OBS 가사도 OBS 설정을 바꾸지 않고 그대로 나옵니다. 오프셋, 다른 가사, 애니메이션을 바꿀 수 있고 곡마다 기억합니다. 마음에 드는 곡은 "곡 보관함에 추가"로 남길 수 있습니다. 신청곡 차단 목록에 있는 곡은 플레이어 모드에서 절대 재생되지 않습니다. 방송 재생목록과 부른 곡 목록은 건드리지 않으므로 방송으로 돌아가면 그대로입니다. 재생 대기열은 곡명이나 가수로 검색할 수 있고, 대기열 아래에는 추천 곡이 표시됩니다. "자동 재생"을 켜 두면 대기열이 끝난 뒤에도 추천 곡을 이어서 재생합니다(끌 수 있습니다).',
+        '左上角多了“直播｜播放”切换。播放模式是一个带歌词效果的播放器：打游戏、聊天、画图时直接搜索 YouTube／YouTube Music 或粘贴歌单链接来播，OBS 的歌词照常出现，不用改 OBS 设置。可以调偏移、换一份歌词、换动画，每首歌都会记住；喜欢的歌按“加入歌曲库”就留下来。点歌黑名单里的歌在播放模式一律不播。直播的列表、已唱歌单都不会被动到，切回直播就跟原本一样。播放队列可以搜索歌名、歌手；队列底部会列出推荐歌曲，开着“自动播放”时队列播完会接着播推荐的歌（可以关掉）。',
+      ],
+    },
+    {
+      title: ['登入 YouTube Music，播自己的歌單', 'Sign in to YouTube Music for your own playlists', 'YouTube Music にログインして自分のプレイリストを再生', 'YouTube Music에 로그인해 내 재생목록 재생', '登录 YouTube Music，播自己的歌单'],
+      desc: [
+        '播放模式左邊可以登入 YouTube Music：會另外開一個瀏覽器視窗登入 Google，登入好後視窗會自己關掉（沒關的話手動關掉就好）；聲嶼看不到密碼，登入只留在這台電腦、隨時可以登出。登入後「我的歌單」會列出你的歌單和喜歡的音樂。不想登入也沒關係，貼上歌單連結照常能用。播放器現在也會顯示歌曲的真封面，背景顏色跟著封面變。',
+        'You can now sign in to YouTube Music on the left side of Player mode: a separate browser window opens for signing in to Google (it closes by itself once you are signed in), Elitesand Pro never sees your password, and the sign-in stays on this computer until you sign out. After signing in, "My playlists" shows your playlists and liked music. Not signing in is fine too: pasted playlist links still work. The player now also shows real song covers, and the background colours follow them.',
+        'プレイヤーモードの左側から YouTube Music にログインできます。Google へのログイン用に別のブラウザウィンドウが開き（ログインが済むと自動で閉じます）、Elitesand Pro がパスワードを見ることはなく、ログインはこのパソコンにだけ残り、いつでもログアウトできます。ログイン後は「マイプレイリスト」に自分のプレイリストと高く評価した曲が並びます。ログインしなくても、プレイリストのリンクを貼ればそのまま使えます。プレイヤーには曲の本物のジャケットが表示され、背景の色もそれに合わせて変わります。',
+        '플레이어 모드 왼쪽에서 YouTube Music에 로그인할 수 있습니다. Google 로그인을 위해 별도의 브라우저 창이 열리고(로그인하면 창이 저절로 닫힘), Elitesand Pro는 비밀번호를 볼 수 없으며, 로그인은 이 컴퓨터에만 남고 언제든 로그아웃할 수 있습니다. 로그인하면 "내 재생목록"에 내 재생목록과 좋아요 표시한 음악이 표시됩니다. 로그인하지 않아도 재생목록 링크를 붙여넣으면 그대로 쓸 수 있습니다. 플레이어에 곡의 실제 커버가 표시되고 배경 색도 커버를 따라갑니다.',
+        '播放模式左边可以登录 YouTube Music：会另外打开一个浏览器窗口登录 Google，登录好后窗口会自己关掉（没关的话手动关掉就好）；声屿看不到密码，登录只留在这台电脑上，随时可以退出。登录后“我的歌单”会列出你的歌单和喜欢的音乐。不想登录也没关系，粘贴歌单链接照常能用。播放器现在也会显示歌曲的真封面，背景颜色跟着封面变。',
+      ],
+    },
+    {
+      title: ['播放模式也能收觀眾點歌', 'Viewer requests in Player mode', 'プレイヤーモードでもリクエストを受け付け', '플레이어 모드에서도 신청곡 받기', '播放模式也能收观众点歌'],
+      desc: [
+        'Twitch 聊天室與忠誠點數點歌在播放模式也能用，規則、上限、回覆和退款都跟直播一樣。可以選「我來決定」（點歌先排著，按「下一首播」或「排到最後」）、「直接插歌」（照點歌順序插在這首後面）或關閉。黑名單裡的歌一律自動拒絕。直播那邊原本在等的點歌不會被動到。',
+        'Twitch chat and channel-point requests now work in Player mode too, with the same rules, limits, replies and refunds as Live. Choose "I decide" (requests wait until you press "Play next" or "Add to end"), "Play right away" (inserted after this song in the order they came in) or Off. Songs on your blacklist are always turned down automatically. Requests already waiting in Live are left alone.',
+        'Twitch のチャットとチャンネルポイントのリクエストがプレイヤーモードでも使えるようになりました。ルール、上限、返信、返却は配信と同じです。「自分で決める」（「次に流す」か「最後に入れる」を押すまで待機）、「すぐ割り込む」（届いた順に今の曲の後へ）、オフから選べます。ブラックリストの曲は必ず自動で見送ります。配信側で待っているリクエストには触れません。',
+        'Twitch 채팅과 채널 포인트 신청곡을 플레이어 모드에서도 받을 수 있습니다. 규칙, 한도, 답장, 환불은 방송과 같습니다. "직접 결정"(“다음에 재생” 또는 “맨 뒤에 추가”를 누를 때까지 대기), "바로 끼워 넣기"(들어온 순서대로 지금 곡 뒤에), 끄기 중에서 고르세요. 차단 목록의 곡은 항상 자동으로 거절합니다. 방송 쪽에서 기다리는 신청곡은 건드리지 않습니다.',
+        'Twitch 聊天室与忠诚点数点歌在播放模式也能用，规则、上限、回复和退款都跟直播一样。可以选“我来决定”（点歌先排着，按“下一首播”或“排到最后”）、“直接插歌”（按点歌顺序插在这首后面）或关闭。黑名单里的歌一律自动拒绝。直播那边原本在等的点歌不会被动到。',
+      ],
+    },
+    {
       feature: 'audio-viz',
       title: ['音波背景', 'Audio visualizer', 'オーディオビジュアライザー', '오디오 비주얼라이저', '音波背景'],
       desc: ['在「歌詞後景」來源畫跟著歌曲起伏的音波，放在角色後面：圓環、底部波浪、鏡射長條三種樣式，所有歌詞模板都能用。顏色可以跟著歌詞或自己選，大小、濃淡與圓環位置都能調。',
@@ -250,37 +281,6 @@
         '找歌词时多问一个来源 lrc.red：原本只找到逐句歌词或完全找不到的歌，现在常常能拿到逐字歌词；本来就是逐字的歌不受影响。歌曲库的“升级成逐字歌词”也会用到它。歌词来自 lrc.red 时，“选择来源”的候选列表和直播页准备区会写“歌词来源：lrc.red”，点一下就在浏览器打开它的网站。手动换歌词（“选择来源”或按“搜索”）时，各来源的候选谁先回来就先列出来，不用等全部来源都问完；已经列出的候选不会移动，下面一行会写还在等哪些来源。'],
     },
     {
-      title: ['播放模式也能收觀眾點歌', 'Viewer requests in Player mode', 'プレイヤーモードでもリクエストを受け付け', '플레이어 모드에서도 신청곡 받기', '播放模式也能收观众点歌'],
-      desc: [
-        'Twitch 聊天室與忠誠點數點歌在播放模式也能用，規則、上限、回覆和退款都跟直播一樣。可以選「我來決定」（點歌先排著，按「下一首播」或「排到最後」）、「直接插歌」（照點歌順序插在這首後面）或關閉。黑名單裡的歌一律自動拒絕。直播那邊原本在等的點歌不會被動到。',
-        'Twitch chat and channel-point requests now work in Player mode too, with the same rules, limits, replies and refunds as Live. Choose "I decide" (requests wait until you press "Play next" or "Add to end"), "Play right away" (inserted after this song in the order they came in) or Off. Songs on your blacklist are always turned down automatically. Requests already waiting in Live are left alone.',
-        'Twitch のチャットとチャンネルポイントのリクエストがプレイヤーモードでも使えるようになりました。ルール、上限、返信、返却は配信と同じです。「自分で決める」（「次に流す」か「最後に入れる」を押すまで待機）、「すぐ割り込む」（届いた順に今の曲の後へ）、オフから選べます。ブラックリストの曲は必ず自動で見送ります。配信側で待っているリクエストには触れません。',
-        'Twitch 채팅과 채널 포인트 신청곡을 플레이어 모드에서도 받을 수 있습니다. 규칙, 한도, 답장, 환불은 방송과 같습니다. "직접 결정"(“다음에 재생” 또는 “맨 뒤에 추가”를 누를 때까지 대기), "바로 끼워 넣기"(들어온 순서대로 지금 곡 뒤에), 끄기 중에서 고르세요. 차단 목록의 곡은 항상 자동으로 거절합니다. 방송 쪽에서 기다리는 신청곡은 건드리지 않습니다.',
-        'Twitch 聊天室与忠诚点数点歌在播放模式也能用，规则、上限、回复和退款都跟直播一样。可以选“我来决定”（点歌先排着，按“下一首播”或“排到最后”）、“直接插歌”（按点歌顺序插在这首后面）或关闭。黑名单里的歌一律自动拒绝。直播那边原本在等的点歌不会被动到。',
-      ],
-    },
-    {
-      title: ['登入 YouTube Music，播自己的歌單', 'Sign in to YouTube Music for your own playlists', 'YouTube Music にログインして自分のプレイリストを再生', 'YouTube Music에 로그인해 내 재생목록 재생', '登录 YouTube Music，播自己的歌单'],
-      desc: [
-        '播放模式左邊可以登入 YouTube Music：會另外開一個瀏覽器視窗登入 Google，登入好後視窗會自己關掉（沒關的話手動關掉就好）；聲嶼看不到密碼，登入只留在這台電腦、隨時可以登出。登入後「我的歌單」會列出你的歌單和喜歡的音樂。不想登入也沒關係，貼上歌單連結照常能用。播放器現在也會顯示歌曲的真封面，背景顏色跟著封面變。',
-        'You can now sign in to YouTube Music on the left side of Player mode: a separate browser window opens for signing in to Google (it closes by itself once you are signed in), Elitesand Pro never sees your password, and the sign-in stays on this computer until you sign out. After signing in, "My playlists" shows your playlists and liked music. Not signing in is fine too: pasted playlist links still work. The player now also shows real song covers, and the background colours follow them.',
-        'プレイヤーモードの左側から YouTube Music にログインできます。Google へのログイン用に別のブラウザウィンドウが開き（ログインが済むと自動で閉じます）、Elitesand Pro がパスワードを見ることはなく、ログインはこのパソコンにだけ残り、いつでもログアウトできます。ログイン後は「マイプレイリスト」に自分のプレイリストと高く評価した曲が並びます。ログインしなくても、プレイリストのリンクを貼ればそのまま使えます。プレイヤーには曲の本物のジャケットが表示され、背景の色もそれに合わせて変わります。',
-        '플레이어 모드 왼쪽에서 YouTube Music에 로그인할 수 있습니다. Google 로그인을 위해 별도의 브라우저 창이 열리고(로그인하면 창이 저절로 닫힘), Elitesand Pro는 비밀번호를 볼 수 없으며, 로그인은 이 컴퓨터에만 남고 언제든 로그아웃할 수 있습니다. 로그인하면 "내 재생목록"에 내 재생목록과 좋아요 표시한 음악이 표시됩니다. 로그인하지 않아도 재생목록 링크를 붙여넣으면 그대로 쓸 수 있습니다. 플레이어에 곡의 실제 커버가 표시되고 배경 색도 커버를 따라갑니다.',
-        '播放模式左边可以登录 YouTube Music：会另外打开一个浏览器窗口登录 Google，登录好后窗口会自己关掉（没关的话手动关掉就好）；声屿看不到密码，登录只留在这台电脑上，随时可以退出。登录后“我的歌单”会列出你的歌单和喜欢的音乐。不想登录也没关系，粘贴歌单链接照常能用。播放器现在也会显示歌曲的真封面，背景颜色跟着封面变。',
-      ],
-    },
-    {
-      feature: 'player-mode',
-      title: ['播放模式', 'Player mode', 'プレイヤーモード', '플레이어 모드', '播放模式'],
-      desc: [
-        '左上角多了「直播｜播放」切換。播放模式是一個帶歌詞效果的播放器：打遊戲、聊天、畫圖時直接搜 YouTube／YouTube Music 或貼歌單連結來播，OBS 的歌詞照常出現，不用改 OBS 設定。可以調偏移、換一份歌詞、換動畫，每首歌都會記住；喜歡的歌按「加進歌曲庫」就留下來。點歌黑名單裡的歌在播放模式一律不播。直播的清單、已唱歌單都不會被動到，切回直播就跟原本一樣。播放佇列可以搜尋歌名、歌手；佇列底部會列出推薦歌曲，開著「自動播放」時佇列播完會接著播推薦的歌（可以關掉）。',
-        'A new Live | Player switch at the top left. Player mode is a music player with lyric effects: while gaming, chatting or drawing, search YouTube / YouTube Music or paste a playlist link and play — the lyrics still show in OBS with no OBS changes. Adjust the offset, try other lyrics or change the animation; each song remembers its settings. Press "Add to Songs" to keep a song you like. Songs on the request blacklist never play in Player mode. Your live playlist and sung list are never touched; switch back to Live and everything is as you left it. You can search the play queue by title or artist, and recommended songs appear at the bottom of the queue; with Autoplay on (you can turn it off), they keep playing after the queue ends.',
-        '左上に「配信｜プレイヤー」の切り替えが増えました。プレイヤーモードは歌詞演出付きの音楽プレイヤーです。ゲームや雑談、お絵描きの配信中に YouTube／YouTube Music を検索したりプレイリストのリンクを貼ったりして再生でき、OBS の歌詞も OBS の設定を変えずにそのまま出ます。オフセット、別の歌詞、アニメーションを変えられ、曲ごとに記憶します。気に入った曲は「曲ライブラリに追加」で残せます。リクエストのブラックリストにある曲はプレイヤーモードでは再生しません。配信のプレイリストや歌った曲リストには一切触れないので、配信に戻せば元のままです。再生キューは曲名・アーティストで検索でき、キューの下にはおすすめの曲が並びます。「自動再生」がオンなら、キューが終わったあともおすすめの曲を続けて再生します（オフにもできます）。',
-        '왼쪽 위에 "방송 | 플레이어" 전환이 생겼습니다. 플레이어 모드는 가사 연출이 있는 음악 플레이어입니다. 게임, 잡담, 그림 방송 중에 YouTube/YouTube Music을 검색하거나 재생목록 링크를 붙여넣어 재생하면 OBS 가사도 OBS 설정을 바꾸지 않고 그대로 나옵니다. 오프셋, 다른 가사, 애니메이션을 바꿀 수 있고 곡마다 기억합니다. 마음에 드는 곡은 "곡 보관함에 추가"로 남길 수 있습니다. 신청곡 차단 목록에 있는 곡은 플레이어 모드에서 절대 재생되지 않습니다. 방송 재생목록과 부른 곡 목록은 건드리지 않으므로 방송으로 돌아가면 그대로입니다. 재생 대기열은 곡명이나 가수로 검색할 수 있고, 대기열 아래에는 추천 곡이 표시됩니다. "자동 재생"을 켜 두면 대기열이 끝난 뒤에도 추천 곡을 이어서 재생합니다(끌 수 있습니다).',
-        '左上角多了“直播｜播放”切换。播放模式是一个带歌词效果的播放器：打游戏、聊天、画图时直接搜索 YouTube／YouTube Music 或粘贴歌单链接来播，OBS 的歌词照常出现，不用改 OBS 设置。可以调偏移、换一份歌词、换动画，每首歌都会记住；喜欢的歌按“加入歌曲库”就留下来。点歌黑名单里的歌在播放模式一律不播。直播的列表、已唱歌单都不会被动到，切回直播就跟原本一样。播放队列可以搜索歌名、歌手；队列底部会列出推荐歌曲，开着“自动播放”时队列播完会接着播推荐的歌（可以关掉）。',
-      ],
-    },
-    {
       feature: 'lyrics-word-timing',
       title: ['歌詞時間軸編輯：改字、加刪行、逐字時間', 'Lyrics timeline editor: fix text, add or remove lines, word timing', '歌詞タイムライン編集：文字の修正、行の追加と削除、文字ごとのタイミング', '가사 타임라인 편집: 글자 수정, 줄 추가와 삭제, 글자별 타이밍', '歌词时间轴编辑：改字、加删行、逐字时间'],
       desc: [
@@ -292,12 +292,36 @@
       ],
     },
     {
+      title: ['直書句流的英文與換欄', 'Vertical Verse Flow: English words and line breaks', '縦書きフロー：英単語と折り返し', '세로쓰기 문장 흐름: 영어 단어와 줄 나눔', '竖排句流的英文与换栏'],
+      desc: ['直書句流裡的英文改成整個單字橫躺著排，跟中文對齊在同一條中線上，不再一個字母佔一格；「24」這種兩位數字會並排在同一格。句子只長一點時會稍微縮小、排成一欄，真的太長才平均分成兩三欄，也不會從英文單字中間切開。畫面擠的時候新的一句不會蓋到舊的，舊的那句會提早淡出。',
+        'In Vertical Verse Flow, English words now lie sideways as whole words on the same center line as the Chinese text, instead of one letter per cell, and two-digit numbers such as "24" sit side by side in one cell. A line that is only a little too long shrinks slightly to stay in one column; only really long lines are split evenly into two or three columns, never in the middle of an English word. When the screen gets crowded, a new line no longer covers an older one; the older line fades out a little earlier instead.',
+        '縦書きフローの英語は、1 文字ずつ 1 マスではなく単語まるごと横倒しで並び、漢字と同じ中心線にそろいます。「24」のような 2 桁の数字は 1 マスに横並びになります。少しだけ長い行は少し縮めて 1 列に収め、本当に長い行だけを 2〜3 列に均等に分けます。英単語の途中で切れることはありません。画面が混み合っても新しい行が古い行に重ならず、古い行が少し早めにフェードアウトします。',
+        '세로쓰기 문장 흐름에서 영어가 한 글자에 한 칸이 아니라 단어째 옆으로 눕혀 배치되고, 한자와 같은 중심선에 맞춰집니다. "24" 같은 두 자리 숫자는 한 칸에 나란히 들어갑니다. 조금만 긴 줄은 살짝 줄여 한 열에 넣고, 정말 긴 줄만 두세 열로 고르게 나누며, 영어 단어 중간에서 끊지 않습니다. 화면이 붐빌 때 새 줄이 이전 줄을 덮지 않고, 이전 줄이 조금 일찍 사라집니다.',
+        '竖排句流里的英文改成整个单词横躺着排，跟中文对齐在同一条中线上，不再一个字母占一格；“24”这种两位数字会并排在同一格。句子只长一点时会稍微缩小、排成一栏，真的太长才平均分成两三栏，也不会从英文单词中间切开。画面拥挤时新的一句不会盖到旧的，旧的那句会提早淡出。'],
+    },
+    {
+      title: ['Twitch 與 NekoLive 連線改成加密保存', 'Twitch and NekoLive connections are stored encrypted', 'Twitch と NekoLive の接続情報を暗号化して保存', 'Twitch와 NekoLive 연결 정보를 암호화해 저장', 'Twitch 与 NekoLive 连接改为加密保存'],
+      desc: ['Windows 版把 Twitch 與 NekoLive 的連線資料改用 Windows 內建的加密保存，只有這台電腦上的同一個 Windows 帳號打得開。更新後會自動轉換，不用重新連接。如果之前保存的連線打不開（例如資料夾是從別台電腦複製來的），面板會直接說明，重新連接就好。',
+        'On Windows, your Twitch and NekoLive connection data is now stored with Windows\' built-in encryption, so only the same Windows account on this computer can open it. It is converted automatically after updating; you do not need to reconnect. If a previously saved connection can no longer be opened (for example, the folder was copied from another computer), the panel tells you so and you just connect again.',
+        'Windows 版では、Twitch と NekoLive の接続情報を Windows 標準の暗号化で保存するようになりました。このパソコンの同じ Windows アカウントからしか開けません。更新後に自動で切り替わるので、接続し直す必要はありません。以前保存した接続が開けない場合（別のパソコンからフォルダーをコピーしたときなど）はパネルにそう表示されるので、もう一度接続してください。',
+        'Windows 버전에서 Twitch와 NekoLive 연결 정보를 Windows 기본 암호화로 저장합니다. 이 컴퓨터의 같은 Windows 계정에서만 열 수 있습니다. 업데이트 후 자동으로 바뀌므로 다시 연결할 필요가 없습니다. 이전에 저장한 연결을 열 수 없으면(예: 다른 컴퓨터에서 폴더를 복사해 온 경우) 패널에 그렇게 표시되니 다시 연결하면 됩니다.',
+        'Windows 版把 Twitch 与 NekoLive 的连接数据改用 Windows 内置的加密保存，只有这台电脑上的同一个 Windows 账户能打开。更新后会自动转换，不用重新连接。如果之前保存的连接打不开（例如文件夹是从别的电脑复制过来的），面板会直接说明，重新连接即可。'],
+    },
+    {
+      title: ['OBS 畫面修正', 'Overlay fixes', 'OBS 画面の修正', 'OBS 화면 수정', 'OBS 画面修正'],
+      desc: ['部分英文歌的逐字歌詞（酷狗來源）在 OBS 上每個單字黏在一起，現在會照原文留空格；已經存進歌曲庫的歌，更新後第一次開啟會自動補回。燈牌模板的英文單字之間也不再黏住。緊急隱藏時，前奏倒數和背景不會再自己冒出來；從有歌詞的歌切到沒有歌詞的歌，不會再顯示上一首的歌詞；折光階梯換歌或改歌詞後不再出現舊字；虛實鏡書唱中的顏色會維持到那個字唱完；開著段落搭配時增刪歌單，不會閃回主模板或重播入場。',
+        'Word-timed lyrics for some English songs (from Kugou) showed every word stuck together in OBS; spaces are now kept as in the original, and songs already in your library are fixed automatically the first time you open the app after updating. English words in the Lightboard template no longer run together either. Emergency hide no longer lets the intro countdown or the background reappear; switching from a song with lyrics to one without no longer shows the previous song\'s lyrics; Prism Steps no longer shows old text after changing songs or editing lyrics; in Mirror the sung colour now lasts until the word is finished; with Section pairing on, adding or removing songs no longer flashes back to the main template or replays the entrance.',
+        '一部の英語曲の単語単位の歌詞（酷狗から取得）が OBS で単語どうしくっついて表示されていた問題を修正し、元どおり空白が入るようになりました。ライブラリに保存済みの曲も、更新後の初回起動時に自動で直ります。電光掲示板テンプレートでも英単語がくっつかなくなりました。緊急非表示中にイントロカウントダウンや背景が再び出てこなくなりました。歌詞のある曲から歌詞のない曲に切り替えたとき、前の曲の歌詞が出なくなりました。屈折の階段で曲の切り替えや歌詞の編集のあとに古い文字が出なくなりました。ミラーの歌唱中の色は、その文字を歌い終えるまで保たれます。セクション割り当てを使っているときにセットリストを増減しても、メインのテンプレートに戻ったり登場アニメーションが再生されたりしなくなりました。',
+        '일부 영어 곡의 단어 단위 가사(쿠거우 출처)가 OBS에서 단어끼리 붙어 보이던 문제를 고쳐 원문대로 띄어쓰기가 들어갑니다. 라이브러리에 이미 저장된 곡도 업데이트 후 처음 실행할 때 자동으로 고쳐집니다. 전광판 템플릿에서도 영어 단어가 붙지 않습니다. 긴급 숨기기 중에 인트로 카운트다운이나 배경이 다시 나타나지 않습니다. 가사가 있는 곡에서 가사가 없는 곡으로 바꿀 때 이전 곡의 가사가 나오지 않습니다. 굴절 계단에서 곡을 바꾸거나 가사를 고친 뒤 옛 글자가 나오지 않습니다. 미러의 부르는 중 색이 그 글자를 다 부를 때까지 유지됩니다. 섹션 매칭을 켠 채 세트리스트를 늘리거나 줄여도 기본 템플릿으로 돌아가거나 등장 효과가 다시 재생되지 않습니다.',
+        '部分英文歌的逐字歌词（酷狗来源）在 OBS 上每个单词粘在一起，现在会照原文保留空格；已经存进曲库的歌，更新后第一次打开会自动补回。灯牌模板的英文单词之间也不再粘住。紧急隐藏时，前奏倒数和背景不会再自己冒出来；从有歌词的歌切到没有歌词的歌，不会再显示上一首的歌词；折光阶梯换歌或改歌词后不再出现旧字；虚实镜书唱中的颜色会保持到那个字唱完；开着段落搭配时增删歌单，不会闪回主模板或重播入场。'],
+    },
+    {
       title: ['修正與改善', 'Fixes and improvements', '修正と改善', '수정 및 개선', '修正与改进'],
-      desc: ['部分英文歌的逐字歌詞（酷狗來源）在 OBS 上每個單字黏在一起，現在會照原文留空格；已經存進歌曲庫的歌，更新後第一次開啟會自動補回。燈牌模板的英文單字之間也不再黏住。',
-        'Word-timed lyrics for some English songs (from Kugou) showed every word stuck together in OBS; spaces are now kept as in the original, and songs already in your library are fixed automatically the first time you open the app after updating. English words in the Lightboard template no longer run together either.',
-        '一部の英語曲の単語単位の歌詞（酷狗から取得）が OBS で単語どうしくっついて表示されていた問題を修正し、元どおり空白が入るようになりました。ライブラリに保存済みの曲も、更新後の初回起動時に自動で直ります。電光掲示板テンプレートでも英単語がくっつかなくなりました。',
-        '일부 영어 곡의 단어 단위 가사(쿠거우 출처)가 OBS에서 단어끼리 붙어 보이던 문제를 고쳐 원문대로 띄어쓰기가 들어갑니다. 라이브러리에 이미 저장된 곡도 업데이트 후 처음 실행할 때 자동으로 고쳐집니다. 전광판 템플릿에서도 영어 단어가 붙지 않습니다.',
-        '部分英文歌的逐字歌词（酷狗来源）在 OBS 上每个单词粘在一起，现在会照原文保留空格；已经存进曲库的歌，更新后第一次打开会自动补回。灯牌模板的英文单词之间也不再粘住。'],
+      desc: ['待播歌單移掉一首歌時，不會再連帶影響其他歌；.krc 歌詞檔可以直接拖進歌詞區；取消 YouTube 播放清單匯入不再算成失敗，連結無效時網址會留在輸入框；打開字型選單會直接捲到目前用的字型；媒體庫搬遷比較久時不會誤報失敗；自動對時不會再動到手動對時過的歌。設定頁不再把啟動比較慢的 yt-dlp 寫成「找不到」，匯入時整台電腦連不上 YouTube 會直接說明；下載工具、轉檔、AI 元件安裝失敗時的訊息也更清楚。各歌詞模板的詳細設定拿掉了調了也不會有變化的選項，風息成字直書的字級可以調得更大。',
+        'Removing one song from the queue no longer affects the other songs; .krc lyric files can be dropped straight onto the lyrics area; cancelling a YouTube playlist import is no longer counted as a failure, and an invalid link stays in the input box; the font list opens scrolled to the font you are using; a slow media library move is no longer reported as failed; Auto sync no longer touches songs you synced by hand. The Settings page no longer reports a slow-starting yt-dlp as "not found", imports say clearly when this computer cannot reach YouTube at all, and failures of the download tools, file conversion and AI component installs are explained more clearly. Options that had no visible effect were removed from the detailed settings of several lyric templates, and the vertical text size in Windborne Particles can now go larger.',
+        '待機中の曲リストから 1 曲を外しても、ほかの曲に影響しなくなりました。.krc 歌詞ファイルを歌詞欄に直接ドロップできます。YouTube プレイリストの取り込みをキャンセルしても失敗扱いにならず、無効なリンクのときは URL が入力欄に残ります。フォント一覧を開くと、使用中のフォントの位置までスクロールします。メディアライブラリの移動に時間がかかっても失敗と表示されなくなりました。自動同期は手動で合わせた曲を変更しません。設定ページで起動の遅い yt-dlp を「見つからない」と表示しなくなり、取り込み時にこのパソコンから YouTube にまったくつながらない場合ははっきり伝えます。ダウンロードツール、変換、AI コンポーネントのインストールに失敗したときの説明もわかりやすくなりました。いくつかの歌詞テンプレートの詳細設定から、変えても見た目が変わらない項目を外しました。風が文字を結ぶの縦書きでは文字サイズをもっと大きくできます。',
+        '대기 목록에서 곡 하나를 빼도 다른 곡에 영향을 주지 않습니다. .krc 가사 파일을 가사 영역에 바로 끌어다 놓을 수 있습니다. YouTube 재생목록 가져오기를 취소해도 실패로 치지 않고, 링크가 잘못되면 주소가 입력란에 남습니다. 글꼴 목록을 열면 지금 쓰는 글꼴 위치로 바로 스크롤됩니다. 미디어 보관함 이동이 오래 걸려도 실패로 표시하지 않습니다. 자동 싱크는 직접 맞춘 곡을 건드리지 않습니다. 설정 페이지에서 늦게 시작되는 yt-dlp를 "찾을 수 없음"으로 표시하지 않고, 가져오기 중 이 컴퓨터가 YouTube에 아예 연결되지 않으면 분명히 알려 줍니다. 다운로드 도구, 변환, AI 구성 요소 설치가 실패했을 때의 안내도 더 알기 쉬워졌습니다. 여러 가사 템플릿의 상세 설정에서 바꿔도 화면이 달라지지 않는 항목을 뺐고, 바람 입자 글자의 세로쓰기 글자 크기를 더 크게 할 수 있습니다.',
+        '待播歌单移掉一首歌时，不会再连带影响其他歌；.krc 歌词文件可以直接拖进歌词区；取消 YouTube 歌单导入不再算作失败，链接无效时网址会留在输入框；打开字体列表会直接滚动到当前使用的字体；媒体库迁移比较久时不会误报失败；自动对时不会再动到手动对时过的歌。设置页不再把启动较慢的 yt-dlp 写成“找不到”，导入时整台电脑连不上 YouTube 会直接说明；下载工具、转码、AI 组件安装失败时的提示也更清楚。各歌词模板的详细设置去掉了调了也不会有变化的选项，风息成字竖排的字号可以调得更大。'],
     },
   ];
 
