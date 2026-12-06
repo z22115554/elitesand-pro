@@ -165,39 +165,57 @@ test('#30 刪除歌曲的確認視窗開著時清單被同步換掉：要刪對�
   const path = require('path');
   const vm = require('vm');
   const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playlist.js'), 'utf8');
-  const start = source.indexOf('  async function removeTrack(index) {');
-  const end = source.indexOf('\n  }\n', start) + 4;
-  assert.ok(start > 0 && end > start);
-  let resolveConfirm;
-  const sent = [];
-  const state = {
-    currentTrackIndex: 0,
-    playlist: [
+  // 非目前曲目改走 playlist:remove-row（伺服器依 entryId 移除），目前曲目仍走整份 playlist:update；
+  // 兩條路都要放進沙盒實際跑，所以從共用的 pendingPlaylistRowRemovals 一路取到 removeTrack 結尾。
+  const start = source.indexOf('  const pendingPlaylistRowRemovals = new Set();');
+  const removeStart = source.indexOf('  async function removeTrack(index) {', start);
+  const end = source.indexOf('\n  }\n', removeStart) + 4;
+  assert.ok(start > 0 && removeStart > start && end > removeStart);
+
+  async function run(currentIndexAfterSync) {
+    let resolveConfirm;
+    const sent = [];
+    const state = {
+      currentTrackIndex: 0,
+      playlist: [
+        { id: 'a', entryId: 'e-a', title: 'A' },
+        { id: 'b', entryId: 'e-b', title: 'B' },
+        { id: 'c', entryId: 'e-c', title: 'C' },
+      ],
+    };
+    const context = {
+      state,
+      console: { log() {}, warn() {}, error() {} },
+      t: (key) => key,
+      window: { PanelConfirm: { request: () => new Promise((resolve) => { resolveConfirm = resolve; }) } },
+      AppShared: { playTrack() {}, stopPlayback() {}, showToast() {} },
+      renderPlaylist() {},
+      SocketClient: {
+        connected: () => true,
+        sendWithCallback: (event, payload) => sent.push([event,
+          Array.isArray(payload) ? payload.map((t) => t.entryId) : JSON.parse(JSON.stringify(payload))]),
+      },
+    };
+    vm.createContext(context);
+    vm.runInContext(`${source.slice(start, end)}; this.removeTrack = removeTrack;`, context);
+    const pending = context.removeTrack(2); // 要刪 C
+    // 視窗開著時：Twitch 點歌插播了 X，伺服器同步換成新陣列（新物件）
+    state.playlist = [
       { id: 'a', entryId: 'e-a', title: 'A' },
+      { id: 'x', entryId: 'e-x', title: 'X' },
       { id: 'b', entryId: 'e-b', title: 'B' },
       { id: 'c', entryId: 'e-c', title: 'C' },
-    ],
-  };
-  const context = {
-    state,
-    window: { PanelConfirm: { request: () => new Promise((resolve) => { resolveConfirm = resolve; }) } },
-    AppShared: { playTrack() {}, stopPlayback() {}, showToast() {} },
-    renderPlaylist() {},
-    SocketClient: { sendWithCallback: (event, payload) => sent.push([event, payload.map((t) => t.entryId)]) },
-  };
-  vm.createContext(context);
-  vm.runInContext(`${source.slice(start, end)}; this.removeTrack = removeTrack;`, context);
-  const pending = context.removeTrack(2); // 要刪 C
-  // 視窗開著時：Twitch 點歌插播了 X，伺服器同步換成新陣列（新物件）
-  state.playlist = [
-    { id: 'a', entryId: 'e-a', title: 'A' },
-    { id: 'x', entryId: 'e-x', title: 'X' },
-    { id: 'b', entryId: 'e-b', title: 'B' },
-    { id: 'c', entryId: 'e-c', title: 'C' },
-  ];
-  resolveConfirm(true);
-  await pending;
-  assert.deepEqual(sent, [['playlist:update', ['e-a', 'e-x', 'e-b']]]);
+    ];
+    state.currentTrackIndex = currentIndexAfterSync;
+    resolveConfirm(true);
+    await pending;
+    return sent;
+  }
+
+  // C 不是目前曲目：只送 C 的 entryId 給伺服器，不送整份舊清單
+  assert.deepEqual(await run(0), [['playlist:remove-row', { entryId: 'e-c' }]]);
+  // 同步後 C 變成目前曲目：走整份清單同步，也必須以新清單為準，保留 X
+  assert.deepEqual(await run(3), [['playlist:update', ['e-a', 'e-x', 'e-b']]]);
 });
 
 test('#32 YouTube 章節：開台前就在播、點錯秒切、收台後又播，都不可讓整份章節失效', () => {
