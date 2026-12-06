@@ -544,6 +544,9 @@
       AppShared.showToast(t('import.separation.prepareFailed', { message: error.message }), 'error');
     }
   });
+  let playlistScanPending = false;
+  let ytUrlEditRevision = 0;
+  dom.ytUrl.addEventListener('input', () => { ytUrlEditRevision++; });
   dom.ytUrl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') fetchYouTube();
   });
@@ -552,7 +555,13 @@
     return PinAuth.fetchWithPin('/api/youtube/playlist', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url }),
-    }).then(r => r.json());
+    });
+  }
+
+  function reportPlaylistScan(code, key) {
+    console.warn(`[YouTube] ${code}`);
+    AppShared.showToast(t(key), 'warning');
+    setYtProgressKey(key, {}, true);
   }
 
   function playlistResultVars(imported, skipped, failed) {
@@ -571,14 +580,35 @@
   }
 
   async function fetchYouTubePlaylist(url) {
+    if (playlistScanPending) return;
+    playlistScanPending = true;
+    const field = dom.ytUrl, originalDraft = field.value, draftRevision = ytUrlEditRevision;
+    let ownsButton = true;
+    const releaseScan = () => {
+      if (!ownsButton) return;
+      ownsButton = false;
+      playlistScanPending = false;
+      dom.ytFetchBtn.disabled = false;
+      dom.ytFetchBtn.textContent = t('source.importAudio');
+    };
     setYtProgressKey('import.playlist.loading', {}, false, true);
     dom.ytFetchBtn.disabled = true;
     dom.ytFetchBtn.textContent = t('import.playlist.processing');
-    // 先掃出條目，再全部送進既有單工佇列；每首輪到時才做風險檢查與下載。
-    dom.ytUrl.value = '';
+    // 先驗證整份回覆，再交給既有單工佇列。
     try {
-      const data = await postPlaylist(url);
-      if (!data.success) throw new Error(data.error || t('import.playlist.loadFailed'));
+      const response = await postPlaylist(url);
+      if (response.status === 400) return reportPlaylistScan('YOUTUBE_PLAYLIST_LINK_INVALID', 'import.playlist.linkInvalid');
+      if (response.status === 401 || response.status === 403) return reportPlaylistScan('YOUTUBE_PLAYLIST_LOCAL_DENIED', 'import.playlist.localDenied');
+      if (response.status === 404) return reportPlaylistScan('YOUTUBE_PLAYLIST_NO_ENTRIES', 'import.playlist.noEntries');
+      if (!response.ok) return reportPlaylistScan('YOUTUBE_PLAYLIST_SCAN_UNCONFIRMED', 'import.playlist.scanUnconfirmed');
+      const data = await response.json();
+      const entries = data?.entries;
+      if (data?.success !== true || !Array.isArray(entries) || data.total !== entries.length ||
+          typeof data.needsConfirm !== 'boolean' ||
+          !entries.every(entry => typeof entry?.url === 'string' && entry.url.trim())) {
+        return reportPlaylistScan('YOUTUBE_PLAYLIST_SCAN_UNCONFIRMED', 'import.playlist.scanUnconfirmed');
+      }
+      if (!entries.length) return reportPlaylistScan('YOUTUBE_PLAYLIST_NO_ENTRIES', 'import.playlist.noEntries');
       if (data.needsConfirm) {
         const all = await window.PanelConfirm?.request({
           title: t('import.playlist.confirmTitle', { count: formatNumber(data.total) }),
@@ -588,7 +618,6 @@
         });
         if (!all) { setYtProgressKey('import.playlist.cancelled', {}, true); return; }
       }
-      const entries = Array.isArray(data.entries) ? data.entries : [];
       const imports = entries.map((entry, index) => queueYouTubeImport(entry.url, {
         source: `播放清單 ${index + 1}/${entries.length}`,
         sourceKey: 'import.playlist.source',
@@ -603,8 +632,10 @@
         // 為了純技術性失敗跳出確認視窗卡住後面所有還沒處理的歌。
         isBatch: true,
       }));
-      dom.ytFetchBtn.disabled = false;
-      dom.ytFetchBtn.textContent = t('source.importAudio');
+      if (dom.ytUrl === field && ytUrlEditRevision === draftRevision && field.value === originalDraft) {
+        field.value = '';
+      }
+      releaseScan();
       setYtProgressKey('import.playlist.queued', { count: imports.length }, false, true);
       const results = await Promise.allSettled(imports);
       const imported = results.filter(result => result.status === 'fulfilled').length;
@@ -613,12 +644,14 @@
       const resultVars = playlistResultVars(imported, skipped, failed);
       AppShared.showToast(t('import.playlist.complete', resultVars), skipped || failed ? 'warning' : 'success');
       setYtProgressPlaylistResult(imported, skipped, failed, true);
-    } catch (err) {
-      AppShared.showToast(t('import.playlist.failed', { message: err.message }), 'error');
-      setYtProgress('');
+    } catch (_) {
+      if (ownsButton) reportPlaylistScan('YOUTUBE_PLAYLIST_SCAN_UNCONFIRMED', 'import.playlist.scanUnconfirmed');
+      else {
+        AppShared.showToast(t('import.playlist.failed', { message: t('import.error.serverUnconfirmed') }), 'error');
+        setYtProgress('');
+      }
     } finally {
-      dom.ytFetchBtn.disabled = false;
-      dom.ytFetchBtn.textContent = t('source.importAudio');
+      releaseScan();
     }
   }
 
@@ -1510,6 +1543,7 @@
   }
 
   function fetchYouTube() {
+    if (playlistScanPending) return;
     let url = dom.ytUrl.value.trim();
     if (!url) {
       AppShared.showToast(t('import.enterYouTubeLink'), 'warning');
