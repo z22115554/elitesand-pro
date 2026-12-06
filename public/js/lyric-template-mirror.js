@@ -460,7 +460,9 @@
       // timestamp as the primary side.
       startOffset: timingStart - plan.startMs,
       duration: pulseDuration,
-      highlightDuration: glyphDuration,
+      // Long notes stay lit for their full timing; a 0 ms (or line-clipped)
+      // glyph still lights for at least its own bounce, as before.
+      highlightDuration: Math.max(glyphDuration, pulseDuration),
       amplitude: (side === 'echo' ? 0.14 : 0.17) * profile.pulse,
     };
   }
