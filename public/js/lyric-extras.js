@@ -1143,7 +1143,9 @@
     const particleVertical = isParticle && (settings.particleOrient || 'vertical') !== 'horizontal';
     if (modalPaddingXField) modalPaddingXField.hidden = isTypewriter || paddingLocked || PADDING_X_LOCKED_TEMPLATES.includes(settings.template) || particleVertical;
     const modalMaxWidthField = document.getElementById('max-width-field');
-    if (modalMaxWidthField) modalMaxWidthField.hidden = particleVertical;
+    // 紙帶逐字直式：各欄的寬度只由字級決定（約 60px 一欄，最多 4 欄），最小的最大寬度也碰不到，所以不給調。
+    const paperstripVertical = settings.template === 'paperstrip' && settings.paperstripOrient === 'vertical';
+    if (modalMaxWidthField) modalMaxWidthField.hidden = particleVertical || paperstripVertical;
     const modalPaddingYField = document.getElementById('padding-y-field');
     if (modalPaddingYField) modalPaddingYField.hidden = paddingLocked;
     if (isTypewriter && settings.lyricPosition === 'center') { settings.lyricPosition = 'split'; }

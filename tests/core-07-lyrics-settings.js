@@ -1644,6 +1644,9 @@ test('面板給的設定都要有作用：沒作用的組合就收起控制項',
   const particle = read('../public/js/lyric-template-particle.js');
   // 風息成字直書：欄位被舞台高度限死，左右邊距與最大寬度都碰不到；橫排才給調
   ok(panel.includes("const particleVertical = isParticle && (settings.particleOrient || 'vertical') !== 'horizontal'"), '直書風息成字判斷');
+  ok(panel.includes('|| particleVertical;') && panel.includes('modalMaxWidthField.hidden = particleVertical || paperstripVertical'), '直書風息成字收起左右邊距與最大寬度');
+  // 紙帶逐字直式：各欄寬只由字級決定，最大寬度碰不到
+  ok(panel.includes("settings.template === 'paperstrip' && settings.paperstripOrient === 'vertical'"), '直式紙帶收起最大寬度');
   // 風息成字直書：字級調到預設以上時要能多拆欄，預設以下的算式維持原樣
   ok(particle.includes('let want=64*typo.sizeScale*1.15;') && particle.includes('if(typo.sizeScale>1){') && particle.includes('while(ranges.length<4&&colCapOf(ranges)<want)'), '直書字級上限會多拆欄（最多 4 欄）');
 });
