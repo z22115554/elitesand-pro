@@ -61,24 +61,6 @@
     out.textContent = t(fields.raidMode.value === 'show' ? 'overlayShow.raidSummaryShow' : 'overlayShow.raidSummaryCard', vars);
   }
 
-  function collect() {
-    return {
-      raid: {
-        enabled: !!fields.raidEnabled?.checked,
-        minViewers: Number(fields.raidMin?.value),
-        durationSec: Number(fields.raidSeconds?.value),
-        style: fields.raidStyle ? fields.raidStyle.value : undefined,
-        anchor: fields.raidAnchor ? fields.raidAnchor.value : undefined,
-        mode: fields.raidMode ? fields.raidMode.value : undefined,
-      },
-      postcard: {
-        durationSec: Number(fields.postcardSeconds?.value),
-        style: fields.postcardStyle ? fields.postcardStyle.value : undefined,
-        anchor: fields.postcardAnchor ? fields.postcardAnchor.value : undefined,
-      },
-    };
-  }
-
   function save(patch) {
     SocketClient.sendWithCallback('overlay-show:settings:update', patch, (result) => {
       if (!result?.ok) {
@@ -96,7 +78,23 @@
     });
   }
 
-  Object.values(fields).forEach((field) => field?.addEventListener('change', () => save(collect())));
+  // Send only the edited field. A focused input can still contain a local draft
+  // while another panel has already saved a different setting on the server.
+  const fieldBindings = [
+    ['raidEnabled', 'raid', 'enabled', (field) => field.checked],
+    ['raidMin', 'raid', 'minViewers', (field) => Number(field.value)],
+    ['raidSeconds', 'raid', 'durationSec', (field) => Number(field.value)],
+    ['raidStyle', 'raid', 'style'],
+    ['raidMode', 'raid', 'mode'],
+    ['raidAnchor', 'raid', 'anchor'],
+    ['postcardSeconds', 'postcard', 'durationSec', (field) => Number(field.value)],
+    ['postcardStyle', 'postcard', 'style'],
+    ['postcardAnchor', 'postcard', 'anchor'],
+  ];
+  fieldBindings.forEach(([id, group, key, getValue = (field) => field.value]) => {
+    const field = fields[id];
+    field?.addEventListener('change', () => save({ [group]: { [key]: getValue(field) } }));
+  });
   outputSelect?.addEventListener('change', () => save({ output: outputSelect.value }));
   fields.raidMode?.addEventListener('change', syncRaidMode);
 
