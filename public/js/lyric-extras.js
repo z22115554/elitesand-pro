@@ -1138,7 +1138,12 @@
     // 置中構圖模板（含紙帶逐字）的位置改用 X/Y 微調，上下左右邊距不給調（顯示端也鎖回預設，見 lockPadding）
     const paddingLocked = PADDING_LOCKED_TEMPLATES.includes(settings.template);
     const modalPaddingXField = document.getElementById('padding-x-field');
-    if (modalPaddingXField) modalPaddingXField.hidden = isTypewriter || paddingLocked || PADDING_X_LOCKED_TEMPLATES.includes(settings.template);
+    // 風息成字直書（預設）：字排在舞台中線附近的 1～4 欄，欄高被舞台高度限死，左右邊距與最大寬度碰不到欄位；
+    // 橫排才有可調的文字框，兩者才有作用。
+    const particleVertical = isParticle && (settings.particleOrient || 'vertical') !== 'horizontal';
+    if (modalPaddingXField) modalPaddingXField.hidden = isTypewriter || paddingLocked || PADDING_X_LOCKED_TEMPLATES.includes(settings.template) || particleVertical;
+    const modalMaxWidthField = document.getElementById('max-width-field');
+    if (modalMaxWidthField) modalMaxWidthField.hidden = particleVertical;
     const modalPaddingYField = document.getElementById('padding-y-field');
     if (modalPaddingYField) modalPaddingYField.hidden = paddingLocked;
     if (isTypewriter && settings.lyricPosition === 'center') { settings.lyricPosition = 'split'; }

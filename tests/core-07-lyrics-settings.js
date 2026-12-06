@@ -1638,6 +1638,16 @@ test('置中構圖模板與紙帶逐字的邊距鎖回預設，位置只用 X/Y 
   ok(panel.includes('PADDING_X_LOCKED_TEMPLATES.includes(settings.template)'), '面板對只鎖左右的模板（燈牌）隱藏左右邊距');
 });
 
+test('面板給的設定都要有作用：沒作用的組合就收起控制項', () => {
+  const read = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8');
+  const panel = read('../public/js/lyric-extras.js');
+  const particle = read('../public/js/lyric-template-particle.js');
+  // 風息成字直書：欄位被舞台高度限死，左右邊距與最大寬度都碰不到；橫排才給調
+  ok(panel.includes("const particleVertical = isParticle && (settings.particleOrient || 'vertical') !== 'horizontal'"), '直書風息成字判斷');
+  // 風息成字直書：字級調到預設以上時要能多拆欄，預設以下的算式維持原樣
+  ok(particle.includes('let want=64*typo.sizeScale*1.15;') && particle.includes('if(typo.sizeScale>1){') && particle.includes('while(ranges.length<4&&colCapOf(ranges)<want)'), '直書字級上限會多拆欄（最多 4 欄）');
+});
+
 test('改版前的模板快照讀檔時保留當時實際呈現的字重、邊距與寬度', () => {
   const { DEFAULT_SETTINGS, migrateLegacyAppearance, sanitizeLyricPosition, APPEARANCE_VERSION } = require('../public/js/lyric-template-defaults');
   // 舊面板把共用預設整包存進每個模板：字重 900、邊距 60／48、最大寬度 90%。

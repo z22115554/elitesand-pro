@@ -109,9 +109,23 @@ function makeLayout(line,number){
   const ranges=[];{const parts=gs.length>14?breakPhrase(gs):[gs];let s=0;for(const p of parts){ranges.push([s,s+p.length]);s+=p.length}}
   const spanH=(b,s,e)=>{let h=0;for(let i=s;i<e;i++)h+=b*(heroSet.has(i)?factor:1)*1.06+ls*b/48;return h};
   // 字級跟著共用「字級」設定走（跟橫排一致）；上限＝最長那一欄還塞得下的最大字。
-  const longest=Math.max(...ranges.map(([s,e])=>e-s));
-  const colCap=Math.min(bandH/(longest*1.12+1),W*.14);
-  let base=clamp(64*typo.sizeScale*1.15,H*.026,colCap);
+  const colCapOf=rs=>Math.min(bandH/(Math.max(...rs.map(([s,e])=>e-s))*1.12+1),W*.14);
+  // 字級調到預設以上時：欄高已經被舞台高度限死，光放大塞不下，所以乘上「預設字級原本排出來的大小」，
+  // 欄塞不下就把最長的一欄再拆開（最多 4 欄），字級上限才會跟著滑桿走。預設（含以下）完全維持原本的算法。
+  let want=64*typo.sizeScale*1.15;
+  if(typo.sizeScale>1){
+   want=clamp(64*1.15,H*.026,colCapOf(ranges))*typo.sizeScale;
+   while(ranges.length<4&&colCapOf(ranges)<want){
+    let k=0;ranges.forEach(([s,e],i)=>{if(e-s>ranges[k][1]-ranges[k][0])k=i});
+    const [s,e]=ranges[k];
+    if(e-s<4)break;
+    let m=s+breakPhrase(gs.slice(s,e))[0].length;
+    if(m<=s||m>=e)m=s+Math.ceil((e-s)/2);
+    ranges.splice(k,1,[s,m],[m,e]);
+   }
+  }
+  const colCap=colCapOf(ranges);
+  let base=clamp(want,H*.026,colCap);
   for(let k=0;k<24&&Math.max(...ranges.map(([s,e])=>spanH(base,s,e)))>bandH;k++)base*=.94;
   const colGap=base*1.55,totalW=ranges.length*colGap-(colGap-base);
   const vGap=(typo.safeMargin/100)*W;// 跟鏡像／紙帶同語意：margin% 是「離中線的百分比」
