@@ -202,9 +202,16 @@
   async function queueAll(onlyFailed) {
     if (queueingAll) return;
     const list = Array.isArray(state.playlist) ? state.playlist : [];
+    const seen = new Set();
     const targets = list.filter((track, index) => {
       const key = statusOf(track, index).key;
-      return onlyFailed ? key === 'failed' : (key === 'none' || key === 'failed');
+      if (onlyFailed ? key !== 'failed' : (key !== 'none' && key !== 'failed')) return false;
+      if (track.id == null) return true;
+      // 分離工作按歌曲 ID 排隊；安可等重複歌單列共用同一份伴奏。
+      const id = String(track.id);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
     });
     if (!targets.length) return;
     queueingAll = true;

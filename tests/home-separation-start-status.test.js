@@ -115,3 +115,28 @@ test('every new diagnostic has five translations', () => {
     assert.equal(new Set(values).size, 5);
   }
 });
+
+test('homepage batch makes one request per song even when it appears in several playlist entries', async () => {
+  const h = panel(async () => response(200, { ok: true, queued: true }));
+  h.ctx.state.playlist = [
+    { id: 'song1', entryId: 'first' },
+    { id: 'song2', entryId: 'second' },
+    { id: 'song1', entryId: 'encore' },
+  ];
+  await h.batch();
+  assert.deepEqual(h.requests, ['/api/library/song1/separate', '/api/library/song2/separate'].map(url => [url, 'POST']));
+  assert.deepEqual(h.toasts, []);
+});
+
+test('retry only counts each failed song once and skips non-failed songs', async () => {
+  const h = panel(async () => response(404, { ok: false, error: '找不到這首歌的音檔' }));
+  h.ctx.state.playlist = [
+    { id: 'song1', entryId: 'older', separationStatus: 'failed' },
+    { id: 'song2', entryId: 'ready', separationStatus: 'done' },
+    { id: 'song1', entryId: 'encore', separationStatus: 'failed' },
+  ];
+  h.ctx.statusOf = (track) => ({ key: track.separationStatus });
+  await vm.runInContext('queueAll(true)', h.ctx);
+  assert.deepEqual(h.requests, [['/api/library/song1/separate', 'POST']]);
+  assert.deepEqual(h.toasts, [['home.ai.queueAllPartial:1', 'warning']]);
+});
