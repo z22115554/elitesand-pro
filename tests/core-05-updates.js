@@ -742,9 +742,12 @@ test('adm-zip 豁免的前提還成立：全 repo 沒有 extractAllTo，safeExtr
   dirs.forEach((d) => walk(path.join(__dirname, '..', d)));
   eq(offenders.length, 0, `不可再呼叫 extractAllTo（改用 safeExtractAll）：${offenders.join(', ')}: `);
 
-  const manifest = require('../package.json');
-  ok(manifest.scripts.test.includes('tests/safe-zip-extract.test.js'),
+  const { STEPS } = require('./test-suite.js');
+  ok(STEPS.some((args) => args.includes('tests/safe-zip-extract.test.js')),
     'safeExtractAll 的攻擊面測試必須掛進 npm test: ');
+  const manifest = require('../package.json');
+  const tooLong = Object.entries(manifest.scripts).filter(([, cmd]) => cmd.length > 7000).map(([name]) => name);
+  eq(tooLong.length, 0, `package.json 指令太長，Windows 命令列上限 8191 字（測試檔請加進 tests/test-suite.js）：${tooLong.join(', ')}: `);
 });
 
 testAsync('legacy release metadata adapter remains read-only and is not wired to the cold-start gate', async () => {
