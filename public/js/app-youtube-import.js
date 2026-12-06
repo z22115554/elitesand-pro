@@ -126,6 +126,7 @@
     // 讓畫面立刻有回應（直播頁在清單尾端顯示「正在加入」列）
     document.dispatchEvent(new CustomEvent('upload:start', { detail: { names: files.map((file) => file.name) } }));
 
+    let importedToLibrary = false;
     try {
       if (showUploading) dom.dropZone.innerHTML = `<div class="hint">${t('import.uploading')}</div>`;
 
@@ -134,27 +135,44 @@
         body: formData,
       });
 
-      const data = await res.json();
-      const failedFiles = AppShared.getAudioUploadFailure(data);
-      if (data.success && data.tracks) {
-        state.playlist.push(...data.tracks);
-        AppShared.renderPlaylist();
-        SocketClient.send('playlist:add', data.tracks);
-
-        if (state.currentTrackIndex === -1 && state.playlist.length > 0) {
-          AppShared.playTrack(0, false); // 匯入後載入待命，不自動播放
-        }
-        const warnings = Array.isArray(data.warnings) ? [...data.warnings] : [];
-        if (failedFiles) warnings.unshift(failedFiles);
-        if (warnings.length) AppShared.showToast(warnings.join('；'), 'warning');
-      } else {
-        const reason = failedFiles || data.error || t('import.fileRejected');
-        const detail = data.details ? `（${data.details}）` : '';
-        AppShared.showToast(t('import.uploadFailed', { message: reason + detail }), 'error');
+      const data = await res.json().catch(() => null);
+      const failedFiles = data ? AppShared.getAudioUploadFailure(data) : '';
+      if (!data || (!data.success && !data.error && !failedFiles)) {
+        AppShared.showToast(t('import.localUploadUnconfirmed'), 'warning');
+        return;
       }
-    } catch (err) {
-      console.error('上傳失敗:', err);
-      AppShared.showToast(t('import.uploadFailed', { message: err.message }), 'error');
+      if (!res.ok || data.success !== true) {
+        const reason = failedFiles || data.error || t('import.fileRejected');
+        AppShared.showToast(t('import.uploadFailed', { message: reason }), 'error');
+        return;
+      }
+      if (!Array.isArray(data.tracks) || !data.tracks.length) {
+        AppShared.showToast(t('import.localUploadUnconfirmed'), 'warning');
+        return;
+      }
+
+      // Upload confirms library import, not admission into the playback queue.
+      importedToLibrary = true;
+      const { result, transportError } = await new Promise(resolve => {
+        SocketClient.sendWithCallback('playlist:add', data.tracks,
+          (result, transportError) => resolve({ result, transportError }));
+      });
+      const warnings = Array.isArray(data.warnings) ? [...data.warnings] : [];
+      if (failedFiles) warnings.unshift(failedFiles);
+      if (transportError?.code === 'DISCONNECTED' || result?.ok === false) {
+        warnings.unshift(t('import.localPlaylistNotAdded'));
+      } else if (result?.ok === true && Number.isSafeInteger(result.added) && result.added > 0 && result.added <= data.tracks.length) {
+        if (result.added < data.tracks.length) warnings.unshift(t('import.localPlaylistPartlyAdded', { added: result.added, total: data.tracks.length }));
+        // The server's playlist broadcast gives these entries their real IDs.
+        const addedEntryId = result.tracks?.[0]?.entryId;
+        if (state.currentTrackIndex === -1 && addedEntryId
+          && state.playlist.some(track => track.entryId === addedEntryId)) AppShared.playTrack(0, false);
+      } else {
+        warnings.unshift(t('import.localPlaylistUnconfirmed'));
+      }
+      if (warnings.length) AppShared.showToast(warnings.join('；'), 'warning');
+    } catch (_) {
+      AppShared.showToast(t(importedToLibrary ? 'import.localPlaylistUnconfirmed' : 'import.localUploadUnconfirmed'), 'warning');
     } finally {
       keys.forEach((key) => uploadingKeys.delete(key));
       document.dispatchEvent(new CustomEvent('upload:end', { detail: { names: files.map((file) => file.name) } }));
