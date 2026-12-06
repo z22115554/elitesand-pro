@@ -62,9 +62,11 @@
    * 切點用「累積字素配額」找最近的詞邊界——每階份量均衡但不機械等分。
    */
   function buildStepLayout(line, displayWords) {
-    const cacheKey = `${line.time}|${displayWords.length}|${intensity}`;
-    const cached = layoutCache.get(cacheKey);
-    if (cached) return cached;
+    // Rows contain the actual display words, not just positions. Match the
+    // rendered lyric line and its timed snapshot, even at identical timestamps.
+    const wordTimings = line._kWords;
+    const cached = layoutCache.get(line);
+    if (cached?.wordTimings === wordTimings && cached?.intensity === intensity) return cached.layout;
 
     const seed = line.time | 0;
     const isChaotic = intensity === 'chaotic';
@@ -112,7 +114,7 @@
     });
 
     const layout = { rows, totalGraphemes: totalG };
-    layoutCache.set(cacheKey, layout);
+    layoutCache.set(line, { wordTimings, intensity, layout });
     if (layoutCache.size > LAYOUT_CACHE_LIMIT) {
       layoutCache.delete(layoutCache.keys().next().value);
     }
@@ -355,7 +357,10 @@
       currentLineIndex = -1; layoutCache.clear();
     },
 
-    onLyricsLoaded(lines, ctx) { clearAll(ctx); },
+    onLyricsLoaded(lines, ctx) {
+      layoutCache.clear();
+      clearAll(ctx);
+    },
 
     onLineChange(prevIndex, newIndex, ctx) {
       retireCurrentLine(ctx, false);

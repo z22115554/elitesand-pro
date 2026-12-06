@@ -1183,6 +1183,8 @@ const KaraokeEngine = (() => {
     convertedLyricsCache = !s2tEnabled ? parsedLyrics : parsedLyrics.map((line) => {
       if (KANA_RE.test(String(line.text || '')) || isJapaneseSong(parsedLyrics)) return line;
       const converted = { ...line, text: s2t(line.text) };
+      // Timed words may already hold the unconverted text from another template.
+      delete converted._kWords;
       if (Array.isArray(line.words) && line.words.length > 0) {
         converted.words = line.words.map((w) => ({ ...w, text: s2t(w.text) }));
       }
