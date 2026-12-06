@@ -40,17 +40,25 @@ window.SharedUtils = (function () {
     }
   }
 
-  // 統一採用依 MediaError.code 判斷的版本（原 app.js 版）。display.js 原本的版本是用
-  // error.message 關鍵字比對，但 MediaError.message 不是標準規範保證有內容的欄位，
-  // 兩邊呼叫點傳進來的都是同一種 audioPlayer.error（原生 MediaError），code 判斷才可靠。
-  function getAudioErrorMessage(error) {
-    if (!error) return tr('音訊播放失敗');
-    const code = error.code;
-    if (code === 1) return tr('音訊載入被中斷');
-    if (code === 2) return tr('網路錯誤，音訊下載失敗');
-    if (code === 3) return tr('音訊解碼失敗，請更換來源');
-    if (code === 4) return tr('音訊格式不支援或檔案不存在');
-    return `${tr('音訊播放失敗:')} ${error.message || tr('未知錯誤')}`;
+  // Native MediaError codes and play() rejection names are distinct. This
+  // message also reaches the server log and controller; never include raw details.
+  function getAudioErrorMessage(error, source) {
+    const message = (label, code) => `${tr(label)} [${code}]`;
+    if (source === 'media') {
+      switch (error?.code) {
+        case 1: return message('音訊載入被中斷', 'AUDIO_LOAD_ABORTED');
+        case 2: return message('音訊讀取中途失敗', 'AUDIO_FETCH_FAILED');
+        case 3: return message('音訊解碼失敗，請更換來源', 'AUDIO_DECODE_FAILED');
+        case 4: return message('無法使用這個音訊來源', 'AUDIO_SOURCE_UNUSABLE');
+      }
+    } else if (source === 'play') {
+      switch (error?.name) {
+        case 'NotAllowedError': return message('播放被系統阻擋，請在聲嶼主畫面按播放再試一次', 'AUDIO_PLAY_BLOCKED');
+        case 'NotSupportedError': return message('無法使用這個音訊來源', 'AUDIO_SOURCE_UNUSABLE');
+        case 'AbortError': return message('音訊播放被中斷', 'AUDIO_PLAY_ABORTED');
+      }
+    }
+    return message('音訊播放失敗', 'AUDIO_PLAY_FAILED');
   }
 
   // 播放清單（app-playlist.js）與收藏歌單（media-library.js）各自實作過一份幾乎一模一樣的

@@ -1173,7 +1173,6 @@
             }
           }).catch((err) => {
             if (loadToken !== stLoadToken || (playSingle && !isPlaying)) return;
-            console.error('[Audio] 播放失敗:', err);
             handleAudioError(err);
             isPlaying = false;
             updatePlayButton();
@@ -1623,21 +1622,21 @@
     }
     const error = audioPlayer.error;
     if (error) {
-      handleAudioError(error);
+      handleAudioError(error, 'media');
     }
   });
 
-  function handleAudioError(error) {
+  function handleAudioError(error, source = 'play') {
     const errorLoadToken = stLoadToken;
     if (desktopRouting && dualAudioModeEnabled) reportOutputFault({ code: 'decode' });
     if (separationActive && vocalsSTEngine) { try { vocalsSTEngine.pause(); } catch (e) { /* 靜默 */ } } // 伴奏出錯下線時，避免人聲引擎孤兒繼續播放
     audioErrorCount++;
-    const msg = SharedUtils.getAudioErrorMessage(error);
+    const msg = SharedUtils.getAudioErrorMessage(error, source);
     AppShared.showToast(msg, 'error');
 
     // 超過 3 次錯誤自動跳到下一首
     if (!outputFault && audioErrorCount >= 3 && state.playlist.length > 1) {
-      AppShared.showToast('音訊解碼失敗次數過多，自動跳到下一首', 'error');
+      AppShared.showToast('音訊播放多次失敗，將自動跳到下一首', 'error');
       const nextIndex = (state.currentTrackIndex + 1) % state.playlist.length;
       setTimeout(() => {
         if (errorLoadToken === stLoadToken) playTrack(nextIndex, true, { auto: true });
