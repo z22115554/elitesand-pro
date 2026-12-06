@@ -178,7 +178,13 @@
   // 置中構圖的模板（含紙帶逐字）位置一律用 X/Y 微調：上下左右邊距在這些模板只會對稱內縮
   // 或完全不讀，面板也不給調。因此鎖回模板預設值，避免舊快照裡看不到、也改不掉的邊距繼續作用。
   const PADDING_LOCKED_TEMPLATES = Object.freeze(['pulse', 'facet', 'drift', 'aura', 'paperstrip', 'mirror']);
+  // 只鎖左右邊距的模板：燈牌是固定寬度、置中的一台機器，寬度由字級與最大寬度決定，
+  // 左右邊距的調整範圍（0～300px）在一般畫面寬度下碰不到機身，滑桿完全不會動畫面。上下邊距仍然有用。
+  const PADDING_X_LOCKED_TEMPLATES = Object.freeze(['lightboard']);
   function lockPadding(settings, template) {
+    if (PADDING_X_LOCKED_TEMPLATES.includes(template) && settings.paddingX !== undefined) {
+      settings.paddingX = templateDefaults(template).paddingX;
+    }
     if (!PADDING_LOCKED_TEMPLATES.includes(template)) return settings;
     const defaults = templateDefaults(template);
     if (settings.paddingX !== undefined) settings.paddingX = defaults.paddingX;
@@ -243,7 +249,7 @@
     return settings;
   }
 
-  const api = { DEFAULT_SETTINGS: Object.freeze(DEFAULT_SETTINGS), TEMPLATE_IDS, BUILTIN_TEMPLATE_IDS, registerCustomTemplate, unregisterCustomTemplate, isCustomTemplate, MAX_OFFSET, PADDING_LOCKED_TEMPLATES, templateDefaults, templateOverrides, normalizeOffset, normalizeAnchor, lockPadding, sanitizeLyricPosition, migrateLegacyAppearance, APPEARANCE_VERSION };
+  const api = { DEFAULT_SETTINGS: Object.freeze(DEFAULT_SETTINGS), TEMPLATE_IDS, BUILTIN_TEMPLATE_IDS, registerCustomTemplate, unregisterCustomTemplate, isCustomTemplate, MAX_OFFSET, PADDING_LOCKED_TEMPLATES, PADDING_X_LOCKED_TEMPLATES, templateDefaults, templateOverrides, normalizeOffset, normalizeAnchor, lockPadding, sanitizeLyricPosition, migrateLegacyAppearance, APPEARANCE_VERSION };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.LyricTemplateDefaults = api;
 })(typeof window === 'undefined' ? globalThis : window);

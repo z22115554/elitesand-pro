@@ -1622,14 +1622,20 @@ test('置中構圖模板與紙帶逐字的邊距鎖回預設，位置只用 X/Y 
     eq(s.offsetY, 40, `${tpl} offsetY 不受影響`);
   }
   // 邊距仍有意義的模板不鎖
-  for (const tpl of ['classic', 'ktv', 'typewriter', 'columnflow', 'particle', 'lightboard']) {
+  for (const tpl of ['classic', 'ktv', 'typewriter', 'columnflow', 'particle']) {
     const s = defaults.sanitizeLyricPosition({ template: tpl, paddingX: 300, paddingY: 0 }, tpl);
     eq(s.paddingX, 300, `${tpl} paddingX`);
     eq(s.paddingY, 0, `${tpl} paddingY`);
   }
+  // 燈牌是固定寬度、置中的機身：左右邊距的範圍碰不到機身，只鎖左右；上下邊距仍然有用。
+  const board = defaults.sanitizeLyricPosition({ template: 'lightboard', paddingX: 300, paddingY: 0 }, 'lightboard');
+  eq(board.paddingX, defaults.templateDefaults('lightboard').paddingX, 'lightboard paddingX 鎖回預設');
+  eq(board.paddingY, 0, 'lightboard paddingY 不受影響');
+  eq(defaults.PADDING_X_LOCKED_TEMPLATES.join(','), 'lightboard');
   const panel = fs.readFileSync(path.join(__dirname, '../public/js/lyric-extras.js'), 'utf8');
   ok(panel.includes("modalPaddingXField.hidden = isTypewriter || paddingLocked")
     && panel.includes('modalPaddingYField.hidden = paddingLocked'), '面板對鎖定模板隱藏上下左右邊距');
+  ok(panel.includes('PADDING_X_LOCKED_TEMPLATES.includes(settings.template)'), '面板對只鎖左右的模板（燈牌）隱藏左右邊距');
 });
 
 test('改版前的模板快照讀檔時保留當時實際呈現的字重、邊距與寬度', () => {
