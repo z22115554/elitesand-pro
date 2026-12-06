@@ -71,7 +71,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 
 #### OBS 動態歌詞
 
-十種演出模板，各自獨立保存字體／字級／顏色／描邊／透明度、位置／間距／對齊／顯示範圍、動畫強度與具名預設：
+十二種演出模板，各自獨立保存字體／字級／顏色／描邊／透明度、位置／間距／對齊／顯示範圍、動畫強度與具名預設：
 
 | 模板 | 一句話 |
 |---|---|
@@ -81,7 +81,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 | 直書句流 | 直行兩側錯落，唱過留殘影，可選四相漂字進場 |
 | 紙帶逐字 | 紙帶展開後逐字填入，橫式或直式 |
 | 虛實鏡書 | 左實心、右鏡像空心，中央保留人物空間 |
-| 對話氣泡 | iMessage 風逐字打字，長間奏跳貼圖 |
+| 對話氣泡 | 訊息對話風逐字打字，長間奏跳貼圖 |
 | 跑馬燈牌 | LED 點陣燈牌，唱過的燈亮、沒唱的暗 |
 | 風息成字 | 粒子隨風散開，再聚成正在唱的字；字幕尺度，可直書或左右分散 |
 | 文字PV | 日系文字 PV 風格，依段落自動編排版面與動作，預設在側欄避開主播（實驗性；演出引擎 [JIZURA](https://github.com/852wa/JIZURA)，MIT） |
@@ -270,7 +270,7 @@ Everything runs on your own machine; OBS loads transparent lyrics and setlist ov
 
 #### Animated OBS lyrics
 
-Ten performance templates, each with independent style settings (font, size, color, stroke, opacity, position, spacing, alignment, range, motion intensity) and named presets:
+Twelve performance templates, each with independent style settings (font, size, color, stroke, opacity, position, spacing, alignment, range, motion intensity) and named presets:
 
 | Template | In one line |
 |---|---|
@@ -280,7 +280,7 @@ Ten performance templates, each with independent style settings (font, size, col
 | Vertical Verse Flow | Staggered vertical columns, sung lines leave a fading trail |
 | Paper Strip | Strip unrolls, then fills in character by character — horizontal or vertical |
 | Mirror | Solid original on the left, hollow mirrored text on the right, center kept clear |
-| Typewriter | iMessage-style typing, sticker drop during long interludes |
+| Typewriter | Chat-bubble typing, sticker drop during long interludes |
 | Light Board | LED dot-matrix sign — sung dots lit, the rest dark |
 | Windborne Particles | Particles scatter in the wind, then gather into the sung line; subtitle scale, vertical or split-sides |
 | Lyric PV | Japanese lyric-video style that plans layouts and motion per song section; sits in a side column by default (experimental; engine: [JIZURA](https://github.com/852wa/JIZURA), MIT) |
@@ -469,7 +469,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 
 #### OBS 動く歌詞
 
-10 種類のテンプレート。フォント・サイズ・色・縁取り・不透明度・位置・間隔・整列・表示範囲・動きの強さを個別に保存し、名前付きプリセットも作成できます。
+12 種類のテンプレート。フォント・サイズ・色・縁取り・不透明度・位置・間隔・整列・表示範囲・動きの強さを個別に保存し、名前付きプリセットも作成できます。
 
 | テンプレート | ひとこと |
 |---|---|
@@ -479,7 +479,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 | 縦書き句流 | 左右に縦列が交錯、歌った行は残像を残す |
 | ペーパーストリップ | 紙帯が展開してから 1 文字ずつ埋める（横／縦） |
 | ミラー | 左に実体、右に中空の鏡像、中央は人物用に確保 |
-| タイプライター | iMessage 風タイピング、長間奏にスタンプ |
+| タイプライター | メッセージアプリ風タイピング、長間奏にスタンプ |
 | ライトボード | LED ドットマトリクス、歌った点は点灯、他は消灯 |
 | 風が文字を結ぶ | 風に散った粒子が歌っている行へ集まる。字幕サイズ、縦組みや左右振り分けが可能 |
 
@@ -667,7 +667,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 
 #### OBS 동적 가사
 
-10가지 템플릿. 글꼴·크기·색상·외곽선·불투명도·위치·간격·정렬·표시 범위·모션 강도를 개별 저장하고 이름 있는 프리셋도 만들 수 있습니다.
+12가지 템플릿. 글꼴·크기·색상·외곽선·불투명도·위치·간격·정렬·표시 범위·모션 강도를 개별 저장하고 이름 있는 프리셋도 만들 수 있습니다.
 
 | 템플릿 | 한 줄 |
 |---|---|
@@ -677,7 +677,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 | 세로쓰기 문장 흐름 | 좌우 세로 열이 교차, 부른 줄은 잔상 |
 | 페이퍼 스트립 | 종이 띠가 펼쳐진 뒤 한 글자씩 채움(가로/세로) |
 | 미러 | 왼쪽은 실체, 오른쪽은 속 빈 거울상, 가운데는 인물용 |
-| 타자기 | iMessage 스타일 타이핑, 긴 간주에 스티커 |
+| 타자기 | 메신저 스타일 타이핑, 긴 간주에 스티커 |
 | 라이트보드 | LED 도트 매트릭스, 부른 점은 켜지고 나머지는 꺼짐 |
 | 바람 입자 글자 | 바람에 흩어진 입자가 부르는 줄로 모임; 자막 크기, 세로쓰기 또는 좌우 분산 |
 
@@ -865,7 +865,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 
 #### OBS 动态歌词
 
-十种演出模板，各自独立保存字体／字级／颜色／描边／透明度、位置／间距／对齐／显示范围、动画强度与具名预设：
+十二种演出模板，各自独立保存字体／字级／颜色／描边／透明度、位置／间距／对齐／显示范围、动画强度与具名预设：
 
 | 模板 | 一句话 |
 |---|---|
@@ -875,7 +875,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 | 竖排句流 | 竖行两侧错落，唱过留残影，可选四相漂字进场 |
 | 纸带逐字 | 纸带展开后逐字填入，横式或竖式 |
 | 虚实镜书 | 左实心、右镜像空心，中央保留人物空间 |
-| 对话气泡 | iMessage 风逐字打字，长间奏跳贴图 |
+| 对话气泡 | 消息对话风逐字打字，长间奏跳贴图 |
 | 跑马灯牌 | LED 点阵灯牌，唱过的灯亮、没唱的暗 |
 | 风息成字 | 粒子随风散开，再聚成正在唱的字；字幕尺度，可竖排或左右分散 |
 
