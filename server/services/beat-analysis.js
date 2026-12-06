@@ -13,6 +13,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { endianness } = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
@@ -22,6 +23,7 @@ const FORMAT_VERSION = 1;
 const MAX_SECONDS = 20 * 60;
 const TIMEOUT_MS = 90 * 1000;
 const inflight = new Map();
+const NATIVE_LITTLE_ENDIAN = endianness() === 'LE';
 
 /** 引擎 J.analyzeAudio 的核心（輸入單聲道 PCM），回傳 { bpm, beats, energyRate, energy(0–255) } */
 function analyzePcm(mono, sr) {
@@ -160,8 +162,14 @@ function decodeMono(sourcePath, ffmpegPath) {
     child.on('close', (code) => {
       clearTimeout(timer);
       if (aborted || code !== 0) { resolve(null); return; }
-      const buf = Buffer.concat(chunks);
-      const n = Math.floor(buf.length / 4);
+      const n = Math.floor(total / 4);
+      const buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, n * 4);
+      // FFmpeg emits f32le. On aligned little-endian hosts, retain one
+      // PCM buffer instead of expanding the same track into a second array.
+      if (NATIVE_LITTLE_ENDIAN && buf.byteOffset % 4 === 0) {
+        resolve(new Float32Array(buf.buffer, buf.byteOffset, n));
+        return;
+      }
       const mono = new Float32Array(n);
       for (let i = 0; i < n; i++) mono[i] = buf.readFloatLE(i * 4);
       resolve(mono);
