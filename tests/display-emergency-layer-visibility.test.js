@@ -11,6 +11,8 @@ const snapshots=[...raw.matchAll(stateClause)];
 assert.ok(snapshots.length>=1);
 const source=[
  ...(raw.match(/^  let (?:metronomeEnabled|emergencyOverlayHidden)\b.*$/gm)||[]),
+ // 前奏倒數現在預設關閉；這裡測的是「使用者打開倒數時，緊急隱藏蓋得住」
+ 'metronomeEnabled = true;',
  excerpt('  let animFrameId', '  // ─── Socket 事件處理'),
  excerpt('  function applyBackgroundSettings', '  // 排版模式拖動中'),
  excerpt('  function applyEmergencyHide', '  // ─── 羅馬化完成推播'),
@@ -25,7 +27,7 @@ function fixture({isPreview=false,withBackground=true}={}){
  const backgroundEl=withBackground?node():null;
  const counts={karaoke:0,section:0,raf:0};
  let firstLine=10000,time=9000;
- const box={isPreview,document:{body},SocketClient:{on:(event,handler)=>events.set(event,handler)},
+ const box={isPreview,window:{},document:{body},SocketClient:{on:(event,handler)=>events.set(event,handler)},
   metronomeEl,metronomeCountdown,lyricsContainer,obsProgressFill,backgroundEl,
   lastDisplayBgOpacity:0.4,currentTrackData:{id:'a'},isControllerPlaying:true,seekDriving:false,
   audioDuration:20,lastRafWall:0,performance:{now:()=>300},getSmoothTimeMs:()=>time,
