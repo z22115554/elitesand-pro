@@ -374,7 +374,13 @@
         task.classList.toggle('done', checklist[key]);
         const mark = task.querySelector('.onboard-task-mark');
         if (mark) mark.textContent = checklist[key] ? '✓' : ((key === 'twitch' || key === 'websocket') ? '選' : String(['environment', 'song', 'obs'].indexOf(key) + 1));
-        if (checklist[key]) task.setAttribute('aria-label', doneText);
+        if (checklist[key]) {
+          const label = window.I18n?.translate(doneText) || doneText;
+          if (task.getAttribute('aria-label') !== label) task.setAttribute('aria-label', label);
+        } else {
+          // No explicit label in the markup: let AT read the visible task again.
+          task.removeAttribute('aria-label');
+        }
       });
       const completed = ['environment', 'song', 'obs'].filter(key => checklist[key]).length;
       const progress = document.getElementById('guide-checklist-progress');
