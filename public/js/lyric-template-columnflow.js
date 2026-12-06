@@ -704,7 +704,10 @@
       const leaving = plan.ord - maxLines >= 0 ? list[plan.ord - maxLines] : null;
       const fading = leaving && leaving.box && leaving.hideAt === Infinity ? [leaving] : [];
 
-      const positions = (side, obstacles) => {
+      // 每一側可以試的位置只算一次，後面幾輪共用
+      const spotsBySide = {};
+      const positions = (side) => {
+        if (spotsBySide[side]) return spotsBySide[side];
         const xMin = Math.ceil(side === 'left' ? EDGE_GAP_PX : Math.max(EDGE_GAP_PX, centerRightLimitPx));
         const xMax = Math.max(xMin, Math.floor((side === 'left' ? centerLeftLimitPx : rootWidth - EDGE_GAP_PX) - width));
         const clampLeft = (x) => Math.round(Math.max(xMin, Math.min(xMax, x)));
@@ -720,27 +723,32 @@
         const ys = new Set(rowYs);
         for (let i = 0; i <= FINE_X_STEPS; i += 1) xs.add(clampLeft(xMin + (xMax - xMin) * i / FINE_X_STEPS));
         for (let i = 0; i <= FINE_Y_STEPS; i += 1) ys.add(clampTop(topMin + (topMax - topMin) * i / FINE_Y_STEPS));
-        obstacles.forEach((other) => {
+        older.concat(fading).forEach((other) => {
           xs.add(clampLeft(other.box.left + other.box.width + gap));
           xs.add(clampLeft(other.box.left - gap - width));
           ys.add(clampTop(other.box.top + other.box.height + gap));
           ys.add(clampTop(other.box.top - gap - height));
         });
-        return { laneXs, rowYs, xs: Array.from(xs), ys: Array.from(ys) };
+        spotsBySide[side] = { laneXs, rowYs, xs: Array.from(xs), ys: Array.from(ys) };
+        return spotsBySide[side];
       };
 
       const findFree = (side, obstacles) => {
-        const spots = positions(side, obstacles);
+        const spots = positions(side);
         const free = (x, y) => !obstacles.some((other) => boxesTooClose(x, y, width, height, other.box, gap));
         // 先照原本的車道跟高度找，畫面沒擠的時候看起來跟以前一樣
         for (const x of spots.laneXs) for (const y of spots.rowYs) if (free(x, y)) return { left: x, top: y };
         // 車道都被佔了：找離原本落點最近的空位
         let best = null;
         for (const x of spots.xs) {
+          const sideways = Math.abs(x - spots.laneXs[0]);
+          if (best && sideways >= best.distance) continue;
+          // 先挑出左右會碰到的舊句，上下只要跟這幾句比（大多數位置一句都碰不到）
+          const beside = obstacles.filter((other) => x < other.box.left + other.box.width + gap && other.box.left < x + width + gap);
           for (const y of spots.ys) {
-            const distance = Math.abs(x - spots.laneXs[0]) + Math.abs(y - spots.rowYs[0]) * 0.5;
+            const distance = sideways + Math.abs(y - spots.rowYs[0]) * 0.5;
             if (best && distance >= best.distance) continue;
-            if (free(x, y)) best = { left: x, top: y, distance };
+            if (!beside.some((other) => y < other.box.top + other.box.height + gap && other.box.top < y + height + gap)) best = { left: x, top: y, distance };
           }
         }
         return best;
@@ -748,13 +756,14 @@
 
       // 真的沒有空位：新句優先，找一個「擋到的舊句最少、最舊」的位置
       const leastHarm = (side) => {
-        const spots = positions(side, older);
+        const spots = positions(side);
         let chosen = null;
         for (const x of spots.xs) {
+          const beside = older.filter((other) => x < other.box.left + other.box.width + gap && other.box.left < x + width + gap);
           for (const y of spots.ys) {
             let harm = 0;
-            for (const other of older) {
-              if (boxesTooClose(x, y, width, height, other.box, gap)) harm += 2 ** (maxLines - (plan.ord - other.ord));
+            for (const other of beside) {
+              if (y < other.box.top + other.box.height + gap && other.box.top < y + height + gap) harm += 2 ** (maxLines - (plan.ord - other.ord));
             }
             const distance = Math.abs(x - spots.laneXs[0]) + Math.abs(y - spots.rowYs[0]) * 0.5;
             if (!chosen || harm < chosen.harm || (harm === chosen.harm && distance < chosen.distance)) {
