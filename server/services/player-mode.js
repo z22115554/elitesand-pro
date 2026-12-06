@@ -1407,7 +1407,11 @@ function createPlayerMode({
   function requestSnapshot() {
     const current = queue.current();
     const upNext = queue.upNext();
-    const row = (item) => (item ? { id: item.videoId || displayIdOf(item), title: publicItem(item).title, artist: publicItem(item).artist } : null);
+    const row = (item) => {
+      // Requests only need identity and names, not panel cover/readiness/lyrics.
+      const meta = item.videoId ? cache.get(item.videoId)?.meta : null;
+      return { id: item.videoId || displayIdOf(item), title: meta?.title || item.title, artist: meta?.artist || item.artist || '' };
+    };
     // 「下一首」從目前這首往後算（播放順序），跟直播那邊用清單位置算的結果一致。
     const items = queue.items();
     const ordered = current && upNext && upNext.key !== current.key
