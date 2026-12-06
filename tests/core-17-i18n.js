@@ -523,7 +523,16 @@ console.log('\n🌐 17. M6.1 介面語系層');
     ok(twitchSource.includes("t('twitch.simulation.failed', { message: error })"), 'Twitch 模擬錯誤前綴必須由 curated 模板翻譯，錯誤內容另行處理：');
     ok(timelineSource.includes("`${tr('歌詞上傳失敗:')} ${err.message}`"), '歌詞上傳錯誤前綴必須翻譯：');
     ok(youtubeSource.includes("t('import.error.importFailed', { message: err.message })"), 'YouTube 匯入錯誤前綴必須由 curated 模板翻譯：');
-    ok(sharedSource.includes("`${tr('音訊播放失敗:')} ${error.message || tr('未知錯誤')}`"), '共用音訊錯誤前綴必須翻譯：');
+    {
+      // 音訊錯誤訊息改成「翻譯後的說明 + [錯誤代碼]」，不再帶原生錯誤內容；說明文字仍必須翻譯得到。
+      ok(sharedSource.includes('const message = (label, code) => `${tr(label)} [${code}]`;'), '共用音訊錯誤前綴必須翻譯：');
+      const fnStart = sharedSource.indexOf('function getAudioErrorMessage(');
+      const fnBody = sharedSource.slice(fnStart, sharedSource.indexOf('\n  }\n', fnStart));
+      ok(fnStart > 0 && !/`[^`]*\$\{error/.test(fnBody), '共用音訊錯誤前綴必須翻譯：');
+      const labels = [...fnBody.matchAll(/message\('([^']+)', '([A-Z_]+)'\)/g)].map((m) => m[1]);
+      ok(labels.length >= 5, '共用音訊錯誤前綴必須翻譯：');
+      labels.forEach((label) => ok(i18n.translate(label) !== label, `共用音訊錯誤前綴必須翻譯（${label}）：`));
+    }
     ok(lyricExtrasSource.includes("window.I18n?.t(`template.${settings.template}`)"), '動態模板名稱必須先經過 curated 翻譯：');
     ok(lyricExtrasSource.includes("window.addEventListener('i18n:change', syncTemplateButtons)"), '切換語言後必須重新渲染動態模板名稱：');
     ok(youtubeSource.includes("window.addEventListener('i18n:change'"), '匯入工作中心切換語言後必須重新渲染：');
@@ -556,7 +565,9 @@ console.log('\n🌐 17. M6.1 介面語系層');
     ok(twitchSource.includes('if (lastRuntimeStatus) renderRuntimeStatus(lastRuntimeStatus);'), '切換語言後必須立即重繪 Twitch runtime：');
     ok(youtubeSource.includes('function displayJobSource(job)'), '工作中心來源必須在顯示時才翻譯：');
     ok(youtubeSource.includes('sourceKey: options.sourceKey'), '工作中心需保留來源資料與語系鍵：');
-    ok(youtubeSource.includes('setYtProgressPlaylistResult(imported, skipped, failed, true)'), '播放清單完成進度不可快照舊語言的片段：');
+    // 完成進度只存各類數量（含取消），顯示時才依目前語系組字。
+    ok(youtubeSource.includes('setYtProgressPlaylistResult(imported, skipped, failed, cancelled, true)'), '播放清單完成進度不可快照舊語言的片段：');
+    ok(youtubeSource.includes("setYtProgressState({ type: 'playlistResult', imported, skipped, failed, cancelled }, autoClear);"), '播放清單完成進度不可快照舊語言的片段：');
     ok(youtubeSource.includes('if (activeRiskAssessment) renderRiskAssessment(activeRiskAssessment);'), '開啟中的風險確認視窗必須隨語系重繪：');
     ok(youtubeSource.includes('const fallbackCatalog = Object.freeze'), '匯入 UI 在語系層短暫不可用時不得露出內部 key：');
     ok(errorHandlerSource.includes('const fallbackCatalog = Object.freeze'), '錯誤 UI 在語系層短暫不可用時不得露出內部 key：');

@@ -1544,7 +1544,19 @@ test('Twitch 點歌頁有指令規則、回覆測試、變數驗證與各自還�
   ok(client.includes('TwitchReplySettings.validateTemplate') && client.includes("'twitch:reply-settings:update'"));
   ok(client.includes('TwitchRequestSettings.validateSettings') && client.includes("'twitch:request-settings:update'"));
   ok(client.includes('TwitchRewardSettings.validateSettings') && client.includes("'twitch:reward-settings:update'"));
-  ok(client.includes('result?.status') && client.includes('已保留上次確認狀態'));
+  {
+    // 同步失敗時要套用伺服器回傳的 runtime 狀態、在儲存狀態列說明結果，且不可把草稿當成已確認設定。
+    // 失敗說明依「本機未存／未送出／無法確認」分成不同翻譯鍵，取代舊的一句「已保留上次確認狀態」。
+    const start = client.indexOf("SocketClient.sendWithCallback('twitch:reward-settings:update'");
+    const failStart = client.indexOf('if (!result?.ok) {', start);
+    const failEnd = client.indexOf('return;', failStart);
+    const failure = start > 0 && failStart > start && failEnd > failStart ? client.slice(failStart, failEnd) : '';
+    ok(failure.includes('result?.status') && failure.includes('applyRewardRuntimeStatus(result.status)'), '同步失敗必須套用伺服器回傳的狀態: ');
+    ok(failure.includes("el('twitch-reward-save-status').textContent = outcome"), '同步失敗必須在儲存狀態列說明結果: ');
+    ['twitch.reward.remoteAppliedNotSaved', 'twitch.reward.runtimeAppliedNotSaved', 'twitch.reward.notSent', 'twitch.reward.syncUnconfirmed']
+      .forEach((key) => ok(failure.includes(`'${key}'`), `同步失敗說明缺少 ${key}: `));
+    ok(!failure.includes('rewardSaved ='), '同步失敗不可把草稿當成上次確認的設定: ');
+  }
   ok(client.includes('event.stopPropagation();') && client.includes('closeManagement();'), 'Twitch 管理中心的 Esc 不可被共用確認框用同一個事件立刻關掉: ');
   ok(client.includes('預覽暫停：請先修正文案中的變數。') && client.includes("el('twitch-reply-test-send').disabled = !whole.ok"), '非法回覆變數必須停用預覽與公開測試: ');
   ok(panelCss.includes('.twitch-management-layout {') && panelCss.includes('grid-template-columns: 210px minmax(0, 1fr);'), 'Twitch 管理中心需保留固定導覽與可縮內容區: ');

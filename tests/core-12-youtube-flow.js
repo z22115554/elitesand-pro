@@ -146,7 +146,16 @@ test('YouTube 登入救援：API 僅接收瀏覽器名稱，前端必須明確�
   ok(api.includes('isLoopbackAddress(getClientAddress(req))'), 'Cookie fallback 與提示都必須綁定真實 socket loopback: ');
   ok(api.includes('browserCookieFallback: classified.browserCookieFallback === true'), '只有明確 auth 分類才提示最後救援: ');
   ok(html.includes('id="youtube-cookie-modal"') && html.includes('id="youtube-cookie-browser"'), '必須有獨立登入狀態確認視窗: ');
-  ok(frontend.includes('requestBrowserCookieRetry()'), '前端必須由使用者明確選擇後才重試: ');
+  {
+    // 只有使用者在登入確認視窗按下重試才會拿到瀏覽器名稱；取消、點背景或匯入被取消（abort）都回傳空字串。
+    ok(frontend.includes('const onRetry = () => finish(String(select.value'), '前端必須由使用者明確選擇後才重試: ');
+    ok(frontend.includes("const onCancel = () => finish('');") && frontend.includes("signal?.addEventListener('abort', onCancel"), '前端必須由使用者明確選擇後才重試: ');
+    ok(frontend.includes('return await requestBrowserCookieRetry(confirmation.signal);'), '前端必須由使用者明確選擇後才重試: ');
+    // 每一個帶瀏覽器登入重試的地方，都要先經過這個確認視窗。
+    const assigns = (frontend.match(/job\.cookieBrowser = browser;/g) || []).length;
+    const asks = (frontend.match(/const browser = await chooseCookieRetryBrowser\(job\);/g) || []).length;
+    ok(assigns > 0 && assigns === asks, '前端必須由使用者明確選擇後才重試: ');
+  }
   ok(frontend.includes("&& !job.isBatch"), '播放清單批次不得逐首跳登入視窗: ');
   ok(frontend.includes("job.cookieBrowser = '';"), '工作結束後不可把瀏覽器登入來源留在歷史 job: ');
   ok(!frontend.includes('cookies.txt'), '前端不可要求或保存 cookies.txt: ');
