@@ -714,6 +714,8 @@ async function gracefulShutdown({ reason = 'signal', exitCode = 0 } = {}) {
     // 關閉流程不可等 800ms debounce，這裡立即做第二次 state flush。
     try { require('./services/state-store').saveNow(); } catch (err) { log.warn(`狀態二次 flush 失敗：${err.message}`); }
     try { await twitch.shutdown(); } catch (err) { log.warn(`Twitch 關閉失敗：${err.message}`); }
+    // 登入剛換過、背景加密還沒做完的話給它一點時間收尾；沒做完也沒關係，明文檔還在，下次啟動接著做。
+    try { await require('./services/credential-vault').getCredentialVault().flush(1500); } catch (err) { log.warn(`登入資料保存收尾失敗：${err.message}`); }
     try { songRequestRelay.stop(); } catch (err) { log.warn(`公開點歌頁中繼關閉失敗：${err.message}`); }
     try { practiceGuideService.dispose(); } catch (err) { log.warn(`練唱分析關閉失敗：${err.message}`); }
 

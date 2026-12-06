@@ -616,6 +616,9 @@ function createElectronShell({
   const { optionalUpdateChoice, recordUpdateReminder } = require('./update-reminder');
   const { format: formatUpdateText, getCatalog: getUpdateCatalog, resolveLocale: resolveUpdateLocale } = require('./startup-update-i18n');
   const serverEntry = path.join(projectRoot, 'server', 'index.js');
+  // 殼專用的入口：開機前先把保存的登入讀好（Windows 上可能要殼幫忙解密），再載入 index.js。
+  // 檔案不在（例如只換了 server/ 的舊版更新檔）就照舊直接 fork index.js。
+  const shellServerEntry = path.join(projectRoot, 'server', 'shell-entry.js');
   const preload = path.join(shellRoot, 'electron', 'preload.js');
   // 目前開著的跟唱視窗（只有這些視窗可以要求置頂）
   const prompterWindows = new Set();
@@ -1970,7 +1973,9 @@ function createElectronShell({
     // Server diagnostics persist to its isolated log file. Do not create
     // utility-process stdout/stderr pipes: on Windows their finite buffers
     // can block the server event loop during a long live session.
-    const child = utilityProcess.fork(serverEntry, [], {
+    let entry = serverEntry;
+    try { if (fsImpl.existsSync(shellServerEntry)) entry = shellServerEntry; } catch (_) { /* 照舊用 index.js */ }
+    const child = utilityProcess.fork(entry, [], {
       // app.asar is a file, not a valid process working directory. The
       // server entry itself can be loaded from ASAR; its cwd must remain the
       // enclosing resources directory on packaged Windows builds.
