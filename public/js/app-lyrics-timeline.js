@@ -846,13 +846,20 @@
       e.stopPropagation();
       dom.lyricsDropZone.classList.remove('dragover');
 
-      const files = Array.from(e.dataTransfer.files).filter((f) =>
-        /\.(lrc|srt|vtt|txt)$/i.test(f.name)
-      );
-      if (files.length > 0) {
-        uploadLyricsFile(files[0]);
+      const formats = (dom.lyricsFileInput?.accept || '.lrc,.srt,.vtt,.txt,.krc')
+        .toLowerCase().split(',').map((format) => format.trim()).filter(Boolean);
+      const extension = (file) => (file?.name?.match(/\.[a-z0-9]{1,10}$/i)?.[0] || '').toLowerCase();
+      const files = Array.from(e.dataTransfer?.files || []);
+      const file = files.find((candidate) => formats.includes(extension(candidate)));
+      if (file) {
+        uploadLyricsFile(file);
+      } else if (files.length) {
+        const ext = extension(files[0]) || '—';
+        const supported = formats.join(', ');
+        AppShared.showToast(window.I18n?.t('validation.unsupportedFormat', { ext, formats: supported })
+          || `不支援的格式 ${ext}，僅支援：${supported}`, 'error');
       } else {
-        AppShared.showToast(tr('請拖曳 .lrc 或 .srt 檔案'), 'error');
+        AppShared.showToast(window.I18n?.t('validation.lyricsFileMissing') || '未選擇歌詞檔案', 'error');
       }
     });
 
