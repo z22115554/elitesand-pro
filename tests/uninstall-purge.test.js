@@ -54,6 +54,8 @@ function machine(t, { media = 'sibling', marker = true } = {}) {
   for (const c of ['ai-runtime', 'section-runtime']) write(path.join(data, c, 'f.bin'));
   write(path.join(data, 'state.json'), JSON.stringify({ playlist: [{ id: 'p', filename: 'playlist-only.webm' }] }));
   write(path.join(data, 'twitch-auth.json'));
+  // Windows 版的加密登入檔（credential-vault）：跟明文登入檔一樣是使用者資料。
+  for (const name of ['twitch-auth.sealed', 'twitch-auth.sealed.last-good', 'nekolive-auth.sealed', 'nekolive-auth.sealed.last-good']) write(path.join(data, name));
   write(path.join(data, 'library-lyrics', 'a.json'));
   for (const name of purge.BOOKKEEPING) if (name !== 'ai-storage-folders.txt') write(path.join(data, name), name === 'ai-storage.json' ? JSON.stringify({ directory: ext, known: [ext] }) : '{}');
   fs.writeFileSync(path.join(data, 'ai-storage-folders.txt'), utf16([ext]));
@@ -102,6 +104,8 @@ test('ai mode: only AI components and AI bookkeeping, everywhere; songs, setting
   for (const gone of [path.join(m.data, 'ai-runtime'), path.join(m.data, 'section-runtime'), m.ext]) assert.ok(!exists(gone), gone);
   for (const name of purge.BOOKKEEPING) assert.ok(!exists(path.join(m.data, name)), name);
   for (const keep of ['state.json', 'twitch-auth.json', 'library.json', 'media-storage.json', path.join('library-lyrics', 'a.json')]) assert.ok(exists(path.join(m.data, keep)), keep);
+  // 「只刪 AI 元件」不可以動到登入：加密登入檔與它的備份都要留著。
+  for (const keep of ['twitch-auth.sealed', 'twitch-auth.sealed.last-good', 'nekolive-auth.sealed', 'nekolive-auth.sealed.last-good']) assert.ok(exists(path.join(m.data, keep)), keep);
   assert.ok(exists(path.join(m.profile, 'logs', 'app.log')) && exists(path.join(m.mediaDir, 'song-a.webm')));
   userFilesIntact(m);
 });
@@ -111,6 +115,8 @@ test('all mode with the default media folder next to the install folder: removed
   const r = m.run('all');
   assert.equal(r.code, purge.EXIT.OK, JSON.stringify(r));
   assert.ok(!exists(m.sibling) && !exists(m.profile) && !exists(m.ext));
+  // 「刪除所有資料」也刪掉加密登入檔（整個設定資料夾都刪了，這裡明確再確認一次）。
+  for (const gone of ['twitch-auth.sealed', 'twitch-auth.sealed.last-good', 'nekolive-auth.sealed', 'nekolive-auth.sealed.last-good']) assert.ok(!exists(path.join(m.data, gone)), gone);
   userFilesIntact(m);
 });
 

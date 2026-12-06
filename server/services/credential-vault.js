@@ -30,8 +30,9 @@ const path = require('path');
 const { createSealedCredentialFile } = require('./sealed-credential-file');
 
 const KILL_SWITCH_ENV = 'ELITESAND_CREDENTIAL_VAULT';
-// 啟用的平台名單。這一版先留空（全部照舊），等接線與測試都到位再開。
-const ENABLED_PLATFORMS = Object.freeze([]);
+// 啟用的平台名單：只有 Windows（DPAPI，不會跳出任何詢問）。macOS 的鑰匙圈需要穩定的程式簽章，
+// 目前的 mac 版做不到，所以 macOS／Linux 照舊用明文檔。要臨時關掉可設 ELITESAND_CREDENTIAL_VAULT=0。
+const ENABLED_PLATFORMS = Object.freeze(['win32']);
 // 等桌面殼回話的上限。殼忙完才回也沒關係，所以給得很長；啟動時另外有自己的短上限，不會等這麼久。
 const REPLY_WAIT_MS = 60 * 1000;
 // 殼沒回話時，隔多久再問一次（最後一個值之後就一直用它）。

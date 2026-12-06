@@ -946,11 +946,15 @@ test('os-secure-storage 的 availability：殼沒回話是 unknown（不是 no�
   assert.equal(await storage.availability(), 'yes');
 });
 
-test('這一版的平台名單：先全部照舊（名單是空的），開關的名字固定', () => {
+test('平台名單：只有 Windows 啟用；macOS／Linux 照舊；關閉開關的名字固定', () => {
   const { ENABLED_PLATFORMS } = require('../server/services/credential-vault');
-  assert.deepEqual([...ENABLED_PLATFORMS], []);
+  assert.deepEqual([...ENABLED_PLATFORMS], ['win32']);
+  assert.ok(Object.isFrozen(ENABLED_PLATFORMS));
   assert.equal(KILL_SWITCH_ENV, 'ELITESAND_CREDENTIAL_VAULT');
-  for (const platform of ['win32', 'darwin', 'linux']) {
+  assert.equal(createCredentialVault({ storage: fakeStorage(), platform: 'win32', env: {} }).active, true);
+  for (const platform of ['darwin', 'linux']) {
     assert.equal(createCredentialVault({ storage: fakeStorage(), platform, env: {} }).active, false);
   }
+  assert.equal(createCredentialVault({ storage: fakeStorage(), platform: 'win32', env: { [KILL_SWITCH_ENV]: '0' } }).active, false);
+  assert.equal(createCredentialVault({ storage: { ...fakeStorage(), usable: false }, platform: 'win32', env: {} }).active, false);
 });

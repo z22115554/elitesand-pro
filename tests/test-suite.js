@@ -101,6 +101,7 @@ const STEPS = [
   ['--test', 'tests/credential-wiring.test.js'],
   ['--test', 'tests/shell-entry.test.js'],
   ['--test', 'tests/credential-notice.test.js'],
+  ['--test', 'tests/credential-vault-e2e.test.js'],
 ];
 
 const root = path.join(__dirname, '..');
