@@ -550,14 +550,21 @@
   }
 
   // ─── 批次（歌曲庫「音檔遺失」篩選）───
-  let batch = null; // { cancelled, summary }
+  let batch = null; // { cancelled, currentId }
   async function runBatch(items, { onProgress } = {}) {
     if (batch) return null;
     const list = items.filter((item) => item && (item.audioRecovery ? item.audioRecovery === 'redownload' : Core.canonicalUrl(item.url)));
-    batch = { cancelled: false };
+    const current = { cancelled: false, currentId: null };
+    batch = current;
+    const batchQueue = {
+      enqueue(item, options) {
+        current.currentId = String(item.id);
+        return queue.enqueue(item, options);
+      },
+    };
     try {
-      const summary = await Core.runBatch(queue, list.map((item) => ({ id: String(item.id), title: item.title || '', url: item.url || '', duration: item.duration || 0 })), {
-        isCancelled: () => batch.cancelled,
+      const summary = await Core.runBatch(batchQueue, list.map((item) => ({ id: String(item.id), title: item.title || '', url: item.url || '', duration: item.duration || 0 })), {
+        isCancelled: () => current.cancelled,
         onProgress,
       });
       return summary;
@@ -567,10 +574,11 @@
     }
   }
   function cancelBatch() {
-    if (!batch) return;
+    if (!batch || batch.cancelled) return;
     batch.cancelled = true;
-    const active = queue.activeId;
-    if (active) queue.cancel(active);
+    const current = batch.currentId && queue.get(batch.currentId);
+    // 批次只取消自己排入且仍屬於批次的歌曲；手動播放或預抓共用的工作讓它繼續。
+    if (current?.reason === 'batch') queue.cancel(batch.currentId);
   }
 
   window.MissingAudio = {
