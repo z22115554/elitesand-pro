@@ -1641,6 +1641,7 @@ test('置中構圖模板與紙帶逐字的邊距鎖回預設，位置只用 X/Y 
 test('面板給的設定都要有作用：沒作用的組合就收起控制項', () => {
   const read = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8');
   const panel = read('../public/js/lyric-extras.js');
+  const controller = read('../public/js/controller.js');
   const particle = read('../public/js/lyric-template-particle.js');
   // 風息成字直書：欄位被舞台高度限死，左右邊距與最大寬度都碰不到；橫排才給調
   ok(panel.includes("const particleVertical = isParticle && (settings.particleOrient || 'vertical') !== 'horizontal'"), '直書風息成字判斷');
@@ -1650,6 +1651,11 @@ test('面板給的設定都要有作用：沒作用的組合就收起控制項',
   // 星砂流光／折光階梯的字素光帶自己設了 text-shadow，外層陰影畫不出來，不能給陰影控制；斜拍告白的陰影仍有作用
   const shadowList = panel.match(/const supportsShadow = \[([^\]]*)\]/)[1];
   ok(!shadowList.includes("'pulse'") && !shadowList.includes("'facet'") && shadowList.includes("'drift'") && shadowList.includes("'particle'"), '陰影控制只給畫得出來的模板');
+  // 斜拍告白沒有任何程式讀動畫強度：面板與手機遙控都不給
+  const driftLine = panel.split('\n').find(line => line.trim().startsWith("drift: { label: '斜拍告白'"));
+  ok(/supportsIntensity: false/.test(driftLine), '斜拍告白不支援動畫強度');
+  ok(!/'drift'/.test(controller.match(/function templateSupportsIntensity[\s\S]*?\n  \}/)[0]), '手機遙控不給斜拍告白動畫強度');
+  ok(!/lyricIntensity/.test(read('../public/js/lyric-template-drift.js')), '斜拍告白確實沒讀動畫強度');
   // 風息成字直書：字級調到預設以上時要能多拆欄，預設以下的算式維持原樣
   ok(particle.includes('let want=64*typo.sizeScale*1.15;') && particle.includes('if(typo.sizeScale>1){') && particle.includes('while(ranges.length<4&&colCapOf(ranges)<want)'), '直書字級上限會多拆欄（最多 4 欄）');
 });
