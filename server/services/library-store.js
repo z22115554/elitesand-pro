@@ -709,6 +709,9 @@ function audioStatus(track, exists = audioExists) {
   return { audioAvailable: false, audioMissing: true, audioRecovery: audioRecoveryKind(track) };
 }
 
+/** 總筆數沿用現有上限計數，不為了狀態摘要重建或排序清單。 */
+function getLibraryCount() { return _entryCount; }
+
 /** 取得媒體庫清單（依播放次數→最近排序） */
 function getLibrary() {
   return Object.values(library).sort(
@@ -895,7 +898,7 @@ module.exports = {
   recordPlay, rememberImport, updateMeta, getEntry, peekEntry, hasEntry, findByIdentity, isJapaneseEntry,
   audioExists, audioStatus, getAudioExistsLookup, resetAudioStatusCache, noteAudioSnapshot,
   recoveryUrlFor, audioRecoveryKind, deriveYouTubeVideoId, backfillYouTubeUrl, youtubeWatchUrl,
-  getLibrary, getLibrarySummary, toLibrarySummary,
+  getLibrary, getLibraryCount, getLibrarySummary, toLibrarySummary,
   collectMediaFilenames, getProcessingMediaFilenames,
   isEntryDurable, setDurabilityListener, setBeforeRemovalListener, setProtectedEntryIdsProvider, setLyricsLockedProvider, isLyricsLocked,
   remove, clear, cleanupAudio, setErrorReporter, saveNow,

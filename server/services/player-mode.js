@@ -438,7 +438,7 @@ function createPlayerMode({
         currentTime: playback.currentTime,
       },
       playlists: playlists.map((pl) => ({ id: pl.id, title: pl.title, count: pl.count, url: pl.url, updatedAt: pl.updatedAt, ...(playlistCover(pl) ? { cover: playlistCover(pl) } : {}) })),
-      libraryCount: (() => { try { return libraryStore.getLibrary().length; } catch (_) { return 0; } })(),
+      libraryCount: (() => { try { return libraryStore.getLibraryCount?.() ?? libraryStore.getLibrary().length; } catch (_) { return 0; } })(),
       cache: cache.usage(),
       account: accountPanelStatus(),
       requestMode,
