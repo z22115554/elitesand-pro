@@ -1,4 +1,4 @@
-const { makeFft } = require('./fft');
+const FFT = require('fft.js');
 
 // Temperley (2004), “Bayesian Models of Musical Structure and Cognition”, 表 1 的 Kostka–Payne 語料分布。
 // 曾與 Krumhansl–Kessler 探測音評分平均，並加權開頭結尾、屬到主終止與音階符合度；
@@ -302,10 +302,10 @@ function* analysisSteps(pcm, sampleRate) {
   // 約 0.37 秒的 Hann 窗保留低音解析度，每約 0.093 秒取一幀。
   const size = 2 ** Math.round(Math.log2(sampleRate * 8192 / 22050));
   const hop = Math.round(sampleRate * 2048 / 22050);
-  const fft = makeFft(size);
+  const fft = new FFT(size);
   const window = Float64Array.from({ length: size }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (size - 1)));
-  const re = new Float64Array(size);
-  const im = new Float64Array(size);
+  const windowed = new Float64Array(size);
+  const transformed = new Float64Array(size * 2);
   const power = new Float64Array(size / 2);
   const frames = [];
   let tuningX = 0;
@@ -315,13 +315,15 @@ function* analysisSteps(pcm, sampleRate) {
     const start = center - size / 2;
     let energy = 0;
     for (let i = 0; i < size; i++) {
-      re[i] = (pcm[start + i] || 0) * window[i];
-      energy += re[i] ** 2;
+      windowed[i] = (pcm[start + i] || 0) * window[i];
+      energy += windowed[i] ** 2;
     }
     if (energy > size * 1e-8) {
-      im.fill(0);
-      fft(re, im);
-      for (let k = 0; k < power.length; k++) power[k] = re[k] ** 2 + im[k] ** 2;
+      // 實值輸入只需要正頻率；調性分析不讀鏡像負頻譜。
+      fft.realTransform(transformed, windowed);
+      for (let k = 0; k < power.length; k++) {
+        power[k] = transformed[2 * k] ** 2 + transformed[2 * k + 1] ** 2;
+      }
       const peaks = spectralPeaks(power, sampleRate / size);
       if (peaks.length) {
         frames.push({ center, peaks });
