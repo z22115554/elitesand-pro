@@ -203,20 +203,26 @@
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const GUIDE_ACTIVE = ['queued', 'processing', 'cancelling'];
 
+  let guideLookupRevision = 0;
+
   async function loadGuide(id, token) {
+    if (token !== guideToken) return;
+    // Navigating back can start a new lookup for the same song without changing the track token.
+    const revision = ++guideLookupRevision;
+    const stillCurrent = () => token === guideToken && revision === guideLookupRevision;
     clearTimeout(pollTimer);
     try {
       const result = await request(`/guides/${encodeURIComponent(id)}`);
-      if (token !== guideToken) return;
+      if (!stillCurrent()) return;
       const status = result?.status;
       if (![...GUIDE_ACTIVE, 'ready', 'stale', 'failed', 'cancelled', 'missing'].includes(status)
         || (status === 'ready' && !result.guide)) {
         markGuideLookupUnconfirmed();
         return;
       }
-      await applyGuideResult(id, token, result);
+      await applyGuideResult(id, token, result, stillCurrent);
     } catch (error) {
-      if (token !== guideToken) return;
+      if (!stillCurrent()) return;
       if (error?.status === 404 && error.code === 'GUIDE_NOT_FOUND') {
         guideState = { status: 'missing', progress: 0, code: '' };
       } else if (error?.code === 'PRACTICE_VOCALS_REQUIRED') {
@@ -251,11 +257,11 @@
     });
   }
 
-  async function applyGuideResult(id, token, result) {
+  async function applyGuideResult(id, token, result, stillCurrent = () => token === guideToken) {
     if (result.status === 'ready' && result.guide) {
       if (AppShared.lyricS2T && AppShared.lyricS2T.enabled()) {
         await AppShared.lyricS2T.ensure();
-        if (token !== guideToken) return;
+        if (!stillCurrent()) return;
       }
       const guide = PracticeScoring.prepareGuide(result.guide);
       if (AppShared.lyricS2T) PracticeScoring.applyLyricText(guide, lyricText);
