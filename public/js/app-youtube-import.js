@@ -949,6 +949,11 @@
       stateEl.dataset.state = job.status;
       const queueIndex = pending.indexOf(job);
       stateEl.textContent = displayJobState(job, queueIndex);
+      const retryInTwitch = job.twitchRequestId && (job.status === 'failed' || job.status === 'cancelled');
+      if (retryInTwitch) {
+        stateEl.textContent = `${t('twitch.request.retryFromPanel')} · ${stateEl.textContent}`;
+        stateEl.title = stateEl.textContent;
+      }
       const actions = document.createElement('div');
       actions.className = 'work-item-actions';
       if (job.status === 'queued' || job.status === 'active' || job.status === 'cancelling') {
@@ -964,7 +969,7 @@
         cancelSep.dataset.workAction = 'cancel-separation';
         cancelSep.textContent = t('import.job.cancel');
         actions.appendChild(cancelSep);
-      } else if (job.status === 'failed' || job.status === 'cancelled') {
+      } else if (!retryInTwitch && (job.status === 'failed' || job.status === 'cancelled')) {
         const retry = document.createElement('button');
         retry.type = 'button'; retry.className = 'btn btn-sm btn-ghost'; retry.dataset.workAction = 'retry'; retry.textContent = t('import.job.retry');
         actions.appendChild(retry);
@@ -1063,7 +1068,7 @@
       button.disabled = true;
       window.AiSeparation?.cancel(job.separationTrackId);
     }
-    if (button.dataset.workAction === 'retry') {
+    if (button.dataset.workAction === 'retry' && !job.twitchRequestId) {
       queueYouTubeImport(job.url, {
         source: job.source,
         sourceKey: job.sourceKey,
@@ -1199,6 +1204,8 @@
         restoreTrackId: options.restoreTrackId || null,
         onUpdate: typeof options.onUpdate === 'function' ? options.onUpdate : null,
         silentFailure: options.silentFailure === true,
+        // Twitch retries must stay with the original request (placement and settlement).
+        twitchRequestId: options.twitchRequestId || null,
         placement: options.placement === 'next' ? 'next' : 'end',
         assessment: options.assessment || null,
         autoSeparate: options.autoSeparate === true,
@@ -1215,6 +1222,13 @@
         cookieBrowser: '',
         status: 'queued', stage: '等待中', percent: 0, resolve, reject, createdAt: Date.now(),
       };
+      if (job.twitchRequestId) {
+        // Retrying from the source replaces that request's old failed card, not another
+        // viewer's separate request for the same YouTube URL.
+        const previous = ytImportJobs.findIndex((item) => item.twitchRequestId === job.twitchRequestId
+          && (item.status === 'failed' || item.status === 'cancelled'));
+        if (previous >= 0) ytImportJobs.splice(previous, 1);
+      }
       ytImportQueue.push(job);
       ytImportJobs.unshift(job);
       // 呼叫端（音檔遺失補回）可以用 AbortSignal 取消：排隊中直接移除，進行中走跟按鈕一樣的取消。

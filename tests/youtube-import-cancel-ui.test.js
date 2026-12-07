@@ -121,7 +121,6 @@ test('changing language redraws the separate cancellation count without rerunnin
   assert.equal(h.queued.length, 2);
 });
 
-
 // Check the real import queue, Twitch panel callback, and server placement handlers as one transaction.
 {
 const pathLib = require('node:path');
@@ -232,3 +231,71 @@ test('non-controller cannot opt in to stable Twitch placement',async()=>{
 });
 
 }
+
+test('Twitch requests cannot be retried outside their request panel; ordinary imports still can', () => {
+  const start = source.indexOf("  workCenterList?.addEventListener('click'");
+  const end = source.indexOf("  workCenterClear?.addEventListener", start);
+  let click;
+  const fireRetry = () => click({ target: { closest: () => button } });
+  const attempts = [];
+  const job = { id: 'test-job', url: 'https://www.youtube.com/watch?v=12345678901', status: 'failed' };
+  const el = () => ({ dataset: {}, style: { setProperty() {} }, children: [], append(...nodes) { this.children.push(...nodes); }, appendChild(node) { this.append(node); } });
+  const workCenterList = el();
+  workCenterList.addEventListener = (_, callback) => { click = callback; };
+  const i18n = require('../public/js/i18n');
+  const button = { dataset: { workAction: 'retry' }, closest: () => ({ dataset: { jobId: job.id } }) };
+  const context = {
+    workCenterList, workCenter: {}, ytImportJobs: [job], ytImportQueue: [],
+    document: { createElement: el }, queueYouTubeImport: (...args) => { attempts.push(args); return Promise.resolve(); },
+    t: (...args) => i18n.t(...args), formatImportVars: v => v, displayJobLabel: () => 'Fixture title', localizedStage: s => s,
+  };
+  const renderStart = source.indexOf('  function displayJobState(');
+  const renderEnd = source.indexOf('  function updateJob(', renderStart);
+  assert.ok(start >= 0 && end > start && renderStart >= 0 && renderEnd > renderStart);
+  vm.runInNewContext(source.slice(start, end) + source.slice(renderStart, renderEnd), context);
+  context.renderWorkCenter();
+  assert.equal(workCenterList.children[0].children[2].children[0].dataset.workAction, 'retry');
+  fireRetry();
+  assert.equal(attempts.length, 1);
+  job.twitchRequestId = 'request-fixture';
+  job.errorMessage = 'fixture failure';
+  for (const status of ['failed', 'cancelled']) {
+    job.status = status;
+    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+      i18n.setLocale(locale, { persist: false, updateQuery: false });
+      workCenterList.children.length = 0;
+      context.renderWorkCenter();
+      const [, state, actions] = workCenterList.children[0].children;
+      assert.equal(actions.children.length, 0);
+      assert.match(state.textContent, /Twitch/);
+      assert.match(state.textContent, /fixture failure/);
+      assert.doesNotMatch(state.textContent, /twitch\.request\.retryFromPanel/);
+      assert.equal(state.title, state.textContent);
+      fireRetry(); // Even a stale action cannot requeue this request on its own.
+    }
+  }
+  assert.equal(attempts.length, 1);
+});
+
+test('Twitch retry replaces its old work card, not another request for the same song', () => {
+  const start = source.indexOf('  function queueYouTubeImport(');
+  const end = source.indexOf('  function updateYtQueueProgress(', start);
+  assert.ok(start >= 0 && end > start);
+  const url = 'https://www.youtube.com/watch?v=12345678901';
+  const earlier = { url, twitchRequestId: 'one', status: 'cancelled' };
+  const other = { url, twitchRequestId: 'two', status: 'failed' };
+  const ordinary = { url, status: 'failed' };
+  const ctx = {
+    ytImportJobs: [other, earlier, ordinary], ytImportQueue: [], ytImportActive: true,
+    updateYtQueueProgress() {}, renderWorkCenter() {},
+  };
+  vm.runInNewContext(source.slice(start, end), ctx);
+  ctx.queueYouTubeImport(url, { twitchRequestId: 'one', placement: 'next' });
+  assert.equal(ctx.ytImportJobs.length, 3);
+  const [current, sameSong, manualImport] = ctx.ytImportJobs;
+  assert.equal(current.twitchRequestId, 'one');
+  assert.equal(current.placement, 'next');
+  assert.equal(ctx.ytImportQueue[0], current);
+  assert.equal(sameSong, other);
+  assert.equal(manualImport, ordinary);
+});
