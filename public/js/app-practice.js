@@ -1184,6 +1184,15 @@
       cancelCalibration(true); releaseDetectorNode(); stopMicStream();
     });
     if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => {
+      const selected = ui.device.value;
+      const stream = detector.mode === 'mic' && detector.stream;
+      const track = stream?.active ? stream.getAudioTracks()[0] : null;
+      // 裝置清單變了不代表正在用的實體麥克風斷線。真的斷線仍由 track 的 ended 處理。
+      if (selected && selected !== 'default' && selected !== 'communications'
+        && track?.readyState === 'live' && track.getSettings().deviceId === selected) {
+        refreshDevices();
+        return;
+      }
       availableDevices = []; syncLatencyProfile(true);
       refreshDevices();
       if (detector.mode === 'mic') setSource('mic');

@@ -170,7 +170,7 @@ function audioContext() {
 function micStream(deviceId, sampleRate = 48000) {
   const ended = [];
   const settings = { deviceId, sampleRate };
-  const track = { stopped: false, getSettings: () => settings, stop() { this.stopped = true; }, addEventListener: (name, fn) => { if (name === 'ended') ended.push(fn); } };
+  const track = { stopped: false, readyState: 'live', getSettings: () => settings, stop() { this.stopped = true; this.readyState = 'ended'; }, addEventListener: (name, fn) => { if (name === 'ended') ended.push(fn); } };
   return { active: true, getTracks: () => [track], getAudioTracks: () => [track], track, settings, ended };
 }
 function panel(options = {}) {
@@ -185,10 +185,10 @@ function panel(options = {}) {
   const ctx = audioContext();
   let playback = { audioContext: ctx, valid: false, outputSignature: '["speaker-a",false,"","",0]', playing: false };
   let onPlayback, engineOptions;
-  const sent = [], revealed = [];
+  const sent = [], revealed = [], take = { restarts: 0 };
   const engine = { style: { ...Fx.STYLE_DEFAULT }, getStyle() { return this.style; }, setStyle(s) { Object.assign(this.style, s); },
     getStats: () => ({ unscorable: false, scoreTarget: null, tiers: {}, techCount: {}, ratings: [] }), getGuide: () => null,
-    setPlaying() {}, resetInput() {}, startNewPass() {}, pitch() {}, songTime: () => 0 };
+    setPlaying() {}, resetInput() {}, startNewPass() { take.restarts++; }, pitch() {}, songTime: () => 0 };
   Object.assign(win, { PracticeCalibration: Calibration, PracticeFx: Fx, location: { origin: 'https://example.invalid' },
     I18n: { t: (key) => key }, AppShared: { subscribePracticePlayback(fn) { onPlayback = fn; fn(playback); }, subscribePracticePlaybackBoundary() {} } });
   const scope = { window: win, navigator: { mediaDevices: media }, document: { getElementById: get, createElement: element, addEventListener() {}, dispatchEvent: (e) => { revealed.push(e); return true; } },
@@ -202,7 +202,7 @@ function panel(options = {}) {
     setInterval: () => 0, clearInterval() {},
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app-practice.js'), 'utf8'), scope);
-  return { get, store, revealed, requests, ctx, nodes, media, win, sent, finish: (take) => engineOptions.onFinish(take),
+  return { get, store, revealed, requests, ctx, nodes, media, win, sent, take, finish: (take) => engineOptions.onFinish(take),
     async source(mode) { get('practice-source').value = mode; const p = get('practice-source').fire('change'); await flush(); return { done: p }; },
     playback(change) { playback = { ...playback, ...change }; onPlayback(playback); },
     pitch(data) { nodes.at(-1).port.onmessage({ data }); },
@@ -312,6 +312,52 @@ test('panel keeps scoring available with 120 ms fallback, ignores legacy global 
   p.playback({ outputSignature: '["speaker-a",false,"","",0]' });
   assert.equal(Number(p.get('practice-latency').value), 200);
   assert.equal(JSON.parse(p.store.get(Calibration.STORAGE_KEY)).profiles.length, 1);
+});
+
+test('a device-list change leaves the take and calibration intact on the same selected microphone', async () => {
+  const devices = [{ kind: 'audioinput', deviceId: 'mic-a' }];
+  const p = panel({ devices });
+  const picker = p.get('practice-device');
+  picker.value = 'mic-a';
+  const stream = await startMic(p);
+  assert.equal(p.requests[0].constraints.audio.deviceId.exact, 'mic-a');
+  const slider = p.get('practice-latency');
+  slider.value = '200'; await slider.fire('input');
+  const worklet = p.nodes.at(-1);
+
+  devices.push({ kind: 'videoinput', deviceId: 'camera' }, { kind: 'audioinput', deviceId: 'mic-b' });
+  await p.media.fire('devicechange'); await flush();
+  assert.equal(p.take.restarts, 1, 'a new device does not reset the current score or pitch trace');
+  assert.equal(p.requests.length, 1);
+  assert.equal(stream.track.stopped, false);
+  assert.equal(p.nodes.at(-1), worklet);
+  assert.equal(picker.value, 'mic-a');
+  assert.deepEqual(picker.options.map(option => option.value), ['', 'mic-a', 'mic-b']);
+  assert.equal(Number(slider.value), 200);
+
+  stream.track.readyState = 'ended';
+  stream.ended[0]();
+  await flush();
+  assert.equal(p.take.restarts, 2, 'an ended microphone still uses the existing reconnect path');
+  assert.equal(p.requests.length, 2);
+  assert.equal(p.requests[1].constraints.audio.deviceId.exact, 'mic-a');
+  const replacement = micStream('mic-a');
+  p.requests[1].resolve(replacement); await flush();
+  assert.equal(p.ctx.connections.at(-1), replacement);
+});
+
+test('system-managed microphone routes still reattach when devices change', async () => {
+  for (const selected of ['', 'communications']) {
+    const p = panel({ devices: [{ kind: 'audioinput', deviceId: 'communications' }] });
+    p.get('practice-device').value = selected;
+    const stream = await startMic(p, micStream(selected || 'mic-a'));
+    await p.media.fire('devicechange'); await flush();
+    assert.equal(p.take.restarts, 2);
+    assert.equal(stream.track.stopped, true);
+    assert.equal(p.requests.length, 2);
+    assert.equal(p.requests[1].constraints.audio.deviceId?.exact, selected || undefined);
+    p.requests[1].resolve(micStream('new-default')); await flush();
+  }
 });
 
 test('latency notice follows source, slider and device changes, and its button reveals the slider', async () => {
