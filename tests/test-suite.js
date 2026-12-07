@@ -24,6 +24,7 @@ const STEPS = [
   ['--test', 'tests/spectrum-analysis-responsiveness.test.js'],
   ['--test', 'tests/song-key-analysis.test.js', 'tests/song-key-format.test.js', 'tests/song-key-service.test.js', 'tests/song-key-consumers.test.js', 'tests/song-key-shift.test.js', 'tests/song-key-shift-api.test.js'],
   ['--test', 'tests/player-mode-download-owner.test.js'],
+  ['--test', 'tests/player-mode-account-open-owner.test.js'],
   ['--test', 'tests/player-mode-request-snapshot.test.js'],
   ['--test', 'tests/setlist-decor-frame.test.js'],
   ['--test', 'tests/setlist-minimal-ticker.test.js'],

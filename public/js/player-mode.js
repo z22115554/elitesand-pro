@@ -497,7 +497,8 @@
   }
 
   async function openAccountPlaylist(id) {
-    view = { kind: 'account', id, query: '' };
+    const requestedView = { kind: 'account', id, query: '' };
+    view = requestedView;
     viewItems = [];
     renderList(t('playerMode.list.loading'));
     renderSources();
@@ -506,7 +507,8 @@
       const res = await PinAuth.fetchWithPin(`/api/player/account/playlists/${encodeURIComponent(id)}/open`, { method: 'POST' });
       data = await res.json().catch(() => ({}));
     } catch (_) { data = { code: 'PLAYLIST_READ_FAILED' }; }
-    if (view.kind !== 'account' || view.id !== id) return;
+    // A → B → A can leave an older request for the same playlist in flight.
+    if (view !== requestedView) return;
     if (!data.success) {
       renderList(t(data.code === 'EMPTY_PLAYLIST' ? 'playerMode.empty.playlist' : 'playerMode.account.list.openFailed'));
       return;
