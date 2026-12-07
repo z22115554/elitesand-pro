@@ -351,8 +351,9 @@
     now = payload || null;
     if (now) known.set(now.key, { ...known.get(now.key), ...now });
     renderNow();
-    renderPreview();
+    // Invalidate the preview before painting this snapshot, even if playback is paused.
     renderOutput();
+    renderPreview();
     reconcile();
   });
   SocketClient.on('player:mode', (payload) => switcher.fromServer(payload?.mode));
