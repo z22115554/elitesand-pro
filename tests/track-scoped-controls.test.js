@@ -67,7 +67,11 @@ function server(current = { id: 'b', entryId: 'entry-b' }) {
   const module = { exports: {} };
   const ctx = { playState: { currentTrack: current, pitchShift: 0, playbackRate: 1 },
     trackOffsets: new Map(), trackPitch: new Map(), trackSpeed: new Map(), manualLyricsCache: new Map(),
-    persistState() { updates.push('persist'); } };
+    persistState() { updates.push('persist'); },
+    emitSetlist() { updates.push('setlist'); },
+    broadcastState() { updates.push('state'); },
+    markTrackPlayed(track) { updates.push(['played', track.entryId]); },
+  };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../server/routes/handlers/playback.js'), 'utf8'), {
     module, exports: module.exports, console, Date, Number, Map, isFinite,
     require(id) {
@@ -113,4 +117,61 @@ test('malformed or out of range transform packets never mutate or persist', () =
     f.send('pitch:change', payload); f.send('speed:change', payload);
   }
   assert.deepEqual(f.emitted, []); assert.deepEqual(f.updates, []);
+});
+
+
+test('a late finish cannot clear the replacement song or another occurrence of the same song', () => {
+  for (const [current, payload] of [
+    [{ id: 'b', entryId: 'entry-b' }, { reason: 'ended', endedEntryId: 'entry-a' }],
+    [{ id: 'a', entryId: 'entry-a-again' }, { reason: 'outro-paused', endedTrackId: 'a', endedEntryId: 'entry-a' }],
+    [{ id: 'b' }, { reason: 'ended', endedTrackId: 'a', endedEntryId: null }],
+    [null, { reason: 'ended', endedTrackId: 'a', endedEntryId: 'entry-a' }],
+  ]) {
+    const f = server(current);
+    Object.assign(f.ctx.playState, { currentTrackStarted: true, isPlaying: true, currentTime: 12 });
+    f.send('play:stop', payload);
+    assert.equal(f.ctx.playState.currentTrack, current);
+    assert.equal(f.ctx.playState.isPlaying, true);
+    assert.equal(f.ctx.playState.currentTime, 12);
+    assert.deepEqual(f.emitted, [], 'do not clear OBS, the remote or the panel');
+    assert.deepEqual(f.updates, [], 'do not mark, broadcast or persist a stale finish');
+  }
+});
+
+test('a finish for the current playlist row or loose track, and an unscoped legacy stop, still clear playback', () => {
+  for (const [current, payload, marked] of [
+    [{ id: 'b', entryId: 'entry-b' }, { reason: 'ended', endedTrackId: 'b', endedEntryId: 'entry-b' }, true],
+    [{ id: 'b' }, { reason: 'outro-paused', endedTrackId: 'b', endedEntryId: null }, false],
+    [{ id: 'b', entryId: 'entry-b' }, undefined, false],
+  ]) {
+    const f = server(current);
+    Object.assign(f.ctx.playState, { currentTrackStarted: true, isPlaying: true, currentTime: 12 });
+    f.send('play:stop', payload);
+    assert.equal(f.ctx.playState.currentTrack, null);
+    assert.equal(f.ctx.playState.currentTrackStarted, false);
+    assert.equal(f.ctx.playState.isPlaying, false);
+    assert.equal(f.ctx.playState.currentTime, 0);
+    assert.equal(f.emitted[0][0], 'play:stop');
+    assert.equal(f.emitted[0][1].reason, payload?.reason || 'stopped');
+    assert.deepEqual(f.updates, [...(marked ? [['played', 'entry-b']] : []), 'setlist', 'state', 'persist']);
+  }
+});
+
+test('the panel scopes finishing a loose track before clearing its local selection', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const start = source.indexOf('  function finishCurrentTrack(');
+  const end = source.indexOf('  let outroPauseTimer', start);
+  assert.ok(start > 0 && end > start);
+  const sent = [];
+  const state = { playlist: [{ id: 'a' }], currentTrackIndex: 0 };
+  const scope = vm.createContext({
+    state, cancelOutroPauseFinish() {}, markLocalTrackPlayed() {}, stopPlayback() {},
+    window: { dispatchEvent() {} }, CustomEvent: class {},
+    AppShared: { renderPlaylist() {} },
+    SocketClient: { send(event, payload) { sent.push([event, JSON.parse(JSON.stringify(payload))]); } },
+  });
+  vm.runInContext(source.slice(start, end), scope, { filename: 'app-playback-finish.js' });
+  scope.finishCurrentTrack('ended');
+  assert.equal(state.currentTrackIndex, -1);
+  assert.deepEqual(sent, [['play:stop', { reason: 'ended', endedTrackId: 'a', endedEntryId: null }]]);
 });

@@ -1597,7 +1597,8 @@
     AppShared.renderPlaylist();
     SocketClient.send('play:stop', {
       reason,
-      endedEntryId: endedTrack && endedTrack.entryId ? endedTrack.entryId : null,
+      endedTrackId: endedTrack?.id || null,
+      endedEntryId: endedTrack?.entryId || null,
     });
     return endedTrack;
   }
