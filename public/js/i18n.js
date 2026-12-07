@@ -1826,6 +1826,7 @@
     'home.countdownAlign.boxLabel': ['倒數對齊：從第一句前 10 秒開始播放並倒數；聽到第一個字時按「對齊第一句」定位', 'Countdown align: playback starts 10s before the first line and counts down; tap "Align first line" when you hear the first word', 'カウントダウン合わせ：最初の行の 10 秒前から再生してカウントダウン。最初の言葉が聞こえたら「最初の行に合わせる」を押す', '카운트다운 정렬: 첫 줄 10초 전부터 재생하며 카운트다운; 첫 단어가 들리면 "첫 줄 맞추기"를 누르세요', '倒数对齐：从第一句前 10 秒开始播放并倒数；听到第一个字时按“对齐第一句”定位'],
     'playlist.switchConfirm.title': ['換成這首？', 'Switch to this song?', 'この曲に切り替えますか？', '이 곡으로 바꿀까요?', '换成这首？'],
     'playlist.switchConfirm.summary': ['現在正在播放。換成「{title}」會停下目前這首。', 'A song is playing. Switching to “{title}” stops the current one.', '再生中です。「{title}」に切り替えると今の曲が止まります。', '지금 재생 중입니다. ‘{title}’(으)로 바꾸면 현재 곡이 멈춥니다.', '现在正在播放。换成「{title}」会停下目前这首。'],
+    'playlist.switchConfirm.currentChanged': ['播放中的歌曲已變更。若仍要換歌，請重新選擇。', 'The playing song has changed. Select the song again if you still want to switch.', '再生中の曲が変わりました。切り替える場合は、もう一度曲を選択してください。', '재생 중인 곡이 바뀌었습니다. 계속 바꾸려면 곡을 다시 선택하세요.', '播放中的歌曲已变更。若仍要换歌，请重新选择。'],
     'playlist.switchConfirm.confirm': ['換歌', 'Switch', '切り替え', '바꾸기', '换歌'],
     'playlist.selectRow': ['選取「{title}」', 'Select “{title}”', '「{title}」を選択', '‘{title}’ 선택', '选取「{title}」'],
     'playlist.selectActiveRow': ['「{title}」正在播放，不能批次移除', '“{title}” is playing and cannot be removed in a batch', '「{title}」は再生中のため一括削除できません', '‘{title}’ 재생 중이라 일괄 제거할 수 없습니다', '「{title}」正在播放，不能批次移除'],

@@ -269,3 +269,78 @@ test('confirm and ACK ordering never removes the wrong duplicate or rewinds a ne
     assert.equal(panel.sent.length, 1);
   }
 });
+function cueFrontend(playlist, currentTrackIndex) {
+  const state = { playlist, currentTrackIndex };
+  let click, resolve, prompt, playing = true;
+  const cues = [], warnings = [];
+  const start = pl.indexOf("  dom.playlist.addEventListener('click',");
+  const end = pl.indexOf("  dom.playlist.addEventListener('change',", start);
+  vm.runInNewContext(pl.slice(start, end), {
+    dom: { playlist: { addEventListener(_event, handler) { click = handler; } } },
+    state, selectionMode: false, t: (key, vars) => vars ? `${key}:${vars.title}` : key,
+    window: { PanelConfirm: { request(options) {
+      prompt = options;
+      return new Promise(accept => { resolve = accept; });
+    } } },
+    AppShared: {
+      isPlaying: () => playing,
+      playTrack: (index, autoplay) => cues.push([state.playlist[index]?.entryId, autoplay]),
+      showToast: (...args) => warnings.push(args),
+    },
+  });
+  return {
+    cues, warnings, get prompt() { return prompt; },
+    begin(index) {
+      click({ target: { closest: selector => selector === '.playlist-item' ? { dataset: { index } } : null } });
+    },
+    async answer(value, updated, current, isPlaying = true) {
+      state.playlist = updated;
+      state.currentTrackIndex = current;
+      playing = isPlaying;
+      resolve(value);
+      await new Promise(done => setImmediate(done));
+    },
+  };
+}
+
+test('the confirmed live switch follows the exact queue entry after a push and does not autoplay', async () => {
+  const [a,b,c] = rows();
+  const f = cueFrontend([a,b,c], 0);
+  f.begin(1);
+  assert.equal(f.prompt.summary, 'playlist.switchConfirm.summary:B');
+  // The queue can replace every object and insert or move entries while the modal is open.
+  await f.answer(true, [c,a,b].map(row => ({ ...row })), 1);
+  assert.deepEqual(f.cues, [['b', false]]);
+  assert.deepEqual(f.warnings, []);
+});
+
+test('removing the confirmed entry does not switch to another occurrence of the same song', async () => {
+  const [a,b,c] = rows();
+  const f = cueFrontend([c,b,a], 0);
+  f.begin(1);
+  await f.answer(true, [c,a], 0);
+  assert.deepEqual(f.cues, []);
+  assert.deepEqual(f.warnings, [['playlist.removeRow.missing', 'warning']]);
+});
+
+test('a newly playing entry is not interrupted by old confirmation; the selected entry is not restarted', async () => {
+  const [a,b,c] = rows();
+  for (const index of [1,2]) {
+    const f = cueFrontend([a,b,c], 0);
+    f.begin(1);
+    await f.answer(true, [{...a},{...b},{...c}], index);
+    assert.deepEqual(f.cues, []);
+    assert.deepEqual(f.warnings, index === 2 ? [['playlist.switchConfirm.currentChanged', 'warning']] : []);
+  }
+});
+
+test('cancelling never changes songs; a finished song does not block the requested cue', async () => {
+  const [a,b,c] = rows();
+  const f = cueFrontend([a,b,c], 0);
+  f.begin(1);
+  await f.answer(false, [a,b,c], 0);
+  assert.deepEqual(f.cues, []);
+  f.begin(1);
+  await f.answer(true, [a,c,b], 1, false);
+  assert.deepEqual(f.cues, [['b', false]]);
+});

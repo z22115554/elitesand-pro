@@ -208,12 +208,27 @@
       const index = parseInt(item.dataset.index, 10);
       if (AppShared.isPlaying && AppShared.isPlaying() && index !== state.currentTrackIndex && window.PanelConfirm) {
         const next = state.playlist[index];
+        const playing = state.playlist[state.currentTrackIndex];
+        const sameEntry = (track, candidate) => track === candidate || !!(track?.entryId && track.entryId === candidate?.entryId);
         window.PanelConfirm.request({
           title: t('playlist.switchConfirm.title'),
           summary: t('playlist.switchConfirm.summary', { title: (next && next.title) || '' }),
           confirmLabel: t('playlist.switchConfirm.confirm'),
           tone: 'neutral',
-        }).then((ok) => { if (ok) AppShared.playTrack(index, false); });
+        }).then((ok) => {
+          if (!ok) return;
+          const latestIndex = next ? state.playlist.findIndex(track => sameEntry(track, next)) : -1;
+          if (latestIndex < 0) {
+            AppShared.showToast(t('playlist.removeRow.missing'), 'warning');
+            return;
+          }
+          if (latestIndex === state.currentTrackIndex) return;
+          if (AppShared.isPlaying() && !sameEntry(state.playlist[state.currentTrackIndex], playing)) {
+            AppShared.showToast(t('playlist.switchConfirm.currentChanged'), 'warning');
+            return;
+          }
+          AppShared.playTrack(latestIndex, false);
+        });
         return;
       }
       AppShared.playTrack(index, false);
