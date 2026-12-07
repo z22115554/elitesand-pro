@@ -35,3 +35,61 @@ test('BGM still pauses for an authoritative empty list and switches when a song 
   changed.refresh({ ok: true, tracks: [{ id: 'next' }] });
   assert.deepEqual(changed.calls, [[0, true]]);
 });
+
+test('BGM finalization requires the requested ID in the acknowledgement, not just ok', async () => {
+  const events = [];
+  let options;
+  let reply;
+  const ctx = {
+    AppShared: { queueYouTubeImport: (url, opts) => { options = opts; return Promise.resolve(); } },
+    SocketClient: { sendWithCallback: (event, data, cb) => { events.push([event, Array.from(data.trackIds)]); reply = cb; } },
+    requestPlaylist: () => events.push('refresh'),
+    t: (key) => key,
+  };
+  vm.runInNewContext(src.slice(src.indexOf('  function importYouTubeUrl('), src.indexOf('  async function uploadLocalFiles(')), ctx);
+  ctx.importYouTubeUrl('fixture');
+  assert.equal(options.skipPlaylistInsert, true);
+  const add = () => options.onLibraryImported({ id: 'track' });
+  const unconfirmed = add();
+  reply(null);
+  await assert.rejects(unconfirmed, /bgm.importAddUnconfirmed/);
+  const notAdded = add();
+  reply({ ok: true, added: 0, trackIds: ['other'] });
+  await assert.rejects(notAdded, /bgm.importNotAdded/);
+  const existing = add();
+  reply({ ok: true, added: 0, trackIds: ['track'] });
+  assert.equal(await existing, 'bgm.importAdded');
+  assert.deepEqual(events, [
+    ['bgm:addTracks', ['track']], ['bgm:addTracks', ['track']], ['bgm:addTracks', ['track']], 'refresh',
+  ]);
+});
+
+test('library-only placement stays pending until confirmed and keeps downloaded audio for retry', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-youtube-import.js'), 'utf8');
+  const start = source.indexOf('  async function finishLibraryOnlyImport(');
+  const end = source.indexOf('  async function drainYtImportQueue(', start);
+  assert.ok(start >= 0 && end > start);
+  const changes = [];
+  const ctx = { activeRequestIds: new Set(['request']), updateJob: (j, patch) => { Object.assign(j, patch); changes.push(patch.status); } };
+  vm.runInNewContext(source.slice(start, end), ctx);
+  const track = { id: 'track', title: 'Already downloaded' };
+  let reply;
+  let resolved;
+  const place = (value) => new Promise((resolve, reject) => { assert.equal(value, track); reply = { resolve, reject }; });
+  const job = { requestId: 'request', onLibraryImported: place, resolve: value => { resolved = value; } };
+  const pending = ctx.finishLibraryOnlyImport(job, track);
+  assert.equal(job.status, 'placing');
+  assert.equal(job.libraryImportedTrack, track);
+  assert.equal(ctx.activeRequestIds.has('request'), false);
+  assert.equal(resolved, undefined);
+  reply.reject(new Error('Unconfirmed'));
+  await assert.rejects(pending, /Unconfirmed/);
+  assert.equal(job.libraryImportedTrack, track);
+  const retry = ctx.finishLibraryOnlyImport(job, job.libraryImportedTrack);
+  reply.resolve('bgm.importAdded');
+  await retry;
+  assert.deepEqual(changes, ['placing', 'placing', 'completed']);
+  assert.equal(job.completedPlacement, 'bgm.importAdded');
+  assert.equal(job.libraryImportedTrack, null);
+  assert.equal(resolved, track);
+});

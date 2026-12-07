@@ -1027,7 +1027,7 @@
 
   async function cancelImportJob(job) {
     if (job.status === 'queued') { cancelQueuedJob(job); return; }
-    if (job !== activeImportJob || !job.requestId) return;
+    if (job !== activeImportJob || !job.requestId || job.status === 'placing') return;
     job.cancelRequested = true;
     const confirmation = job.riskConfirmController || job.duplicateConfirmController || job.cookieConfirmController;
     if (confirmation) {
@@ -1069,6 +1069,8 @@
       window.AiSeparation?.cancel(job.separationTrackId);
     }
     if (button.dataset.workAction === 'retry' && !job.twitchRequestId) {
+      // Retain the destination callback, and retry only placement if audio already arrived.
+      if (job.onLibraryImported) ytImportJobs.splice(ytImportJobs.indexOf(job), 1);
       queueYouTubeImport(job.url, {
         source: job.source,
         sourceKey: job.sourceKey,
@@ -1083,6 +1085,8 @@
         practice: job.practice,
         restoreTrackId: job.restoreTrackId,
         skipPlaylistInsert: job.skipPlaylistInsert,
+        onLibraryImported: job.onLibraryImported,
+        libraryImportedTrack: job.libraryImportedTrack,
       }).catch(() => {});
     }
   });
@@ -1262,6 +1266,8 @@
           && (options.practice !== undefined ? options.practice === true : !!window.ImportPrefs?.get().practice),
         isBatch: options.isBatch === true,
         skipPlaylistInsert: options.skipPlaylistInsert === true,
+        onLibraryImported: options.skipPlaylistInsert === true && typeof options.onLibraryImported === 'function' ? options.onLibraryImported : null,
+        libraryImportedTrack: options.libraryImportedTrack || null,
         // 播放模式：下載到播放暫存（不進歌曲庫、不進播放清單），一樣排在這條單工佇列裡。
         target: options.target === 'player' ? 'player' : 'library',
         playerKey: options.target === 'player' ? String(options.playerKey || '') : '',
@@ -1294,6 +1300,22 @@
     setYtProgressQueue(nth, total, false, true);
   }
 
+  async function finishLibraryOnlyImport(job, track) {
+    let completedPlacement = 'import.placement.added';
+    if (job.onLibraryImported) {
+      job.libraryImportedTrack = track;
+      activeRequestIds.delete(job.requestId);
+      updateJob(job, { status: 'placing', messageKey: 'bgm.importAdding' });
+      completedPlacement = await job.onLibraryImported(track);
+      job.libraryImportedTrack = null;
+    }
+    updateJob(job, {
+      status: 'completed', stage: '已完成', completedPlacement,
+      completedTitle: track.title, percent: 100, messageKey: '', errorMessage: '',
+    });
+    job.resolve(track);
+  }
+
   async function drainYtImportQueue() {
     ytImportActive = true;
     ytImportDoneCount = 0;
@@ -1311,6 +1333,12 @@
           ok++;
           ytImportDoneCount++;
           renderWorkCenter();
+          continue;
+        }
+        if (job.onLibraryImported && job.libraryImportedTrack) {
+          await finishLibraryOnlyImport(job, job.libraryImportedTrack);
+          ok++;
+          ytImportDoneCount++;
           continue;
         }
         const assessment = await inspectWithAuthFallback(job);
@@ -1425,12 +1453,8 @@
         // BGM 匯入：只要下載進媒體庫、不進目前播放清單／不自動載入待命——BGM 是旁路
         // 待機清單，跟正在唱的歌完全分開（鐵則：不可污染 playState.playlist）。
         if (res.ok && data.success && data.track && job.skipPlaylistInsert) {
-          updateJob(job, {
-            status: 'completed', stage: '已完成', completedPlacement: 'import.placement.added',
-            completedTitle: data.track.title, percent: 100, messageKey: '', errorMessage: '',
-          });
+          await finishLibraryOnlyImport(job, data.track);
           ok++;
-          job.resolve(data.track);
         } else if (res.ok && data.success && data.track) {
           let placement = null;
           if (job.requestedBy) data.track.requestedBy = { name: job.requestedBy };
@@ -1563,14 +1587,17 @@
         const intentionallyStopped = err.code === 'IMPORT_CANCELLED' || err.code === 'IMPORT_SKIPPED';
         notifyFfmpegInvalidated(err.code);
         const twitchPlacementFailure = job.twitchRequestId && (err.code === 'PLAYLIST_INSERT_FAILED' || err.code === 'PLAYLIST_INSERT_UNCONFIRMED');
+        const placementFailure = job.status === 'placing' && job.libraryImportedTrack;
         if (!intentionallyStopped && !job.silentFailure && !twitchPlacementFailure) {
-          AppShared.showToast(t('import.error.importFailed', { message: err.message }), 'error');
+          AppShared.showToast(placementFailure ? err.message : t('import.error.importFailed', { message: err.message }), 'error');
         }
         if (!intentionallyStopped) fail++;
         updateJob(job, {
           status: intentionallyStopped ? 'cancelled' : 'failed',
           stage: err.code === 'IMPORT_SKIPPED' ? '已略過' : err.code === 'IMPORT_CANCELLED' ? '已取消' : '失敗',
-          messageKey: '', message: '', errorMessage: intentionallyStopped ? '' : err.message, errorCode: err.code || 'NETWORK_ERROR',
+          messageKey: '', message: placementFailure ? err.message : '',
+          errorMessage: intentionallyStopped || placementFailure ? '' : err.message,
+          errorCode: err.code || 'NETWORK_ERROR',
         });
         job.reject(err);
       } finally {

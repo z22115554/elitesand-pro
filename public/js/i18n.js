@@ -4112,6 +4112,10 @@
     'bgm.uploadFailed': ['BGM 上傳失敗：{message}', 'BGM upload failed: {message}', 'BGM のアップロードに失敗しました：{message}', 'BGM 업로드 실패: {message}', 'BGM 上传失败：{message}'],
     'bgm.listEmpty': ['清單是空的，貼一個 YouTube 連結試試', 'The playlist is empty — try pasting a YouTube link', 'プレイリストは空です。YouTube リンクを貼り付けてみてください', '재생목록이 비어 있습니다. YouTube 링크를 붙여넣어 보세요', '列表是空的，粘贴一个 YouTube 链接试试'],
     'bgm.importSource': ['BGM 匯入', 'BGM import', 'BGM インポート', 'BGM 가져오기', 'BGM 导入'],
+    'bgm.importAdding': ['正在加入待機音樂清單', 'Adding to the BGM playlist', '待機BGMリストに追加中', '대기 음악 목록에 추가하는 중', '正在加入待机音乐列表'],
+    'bgm.importAdded': ['已加入待機音樂清單', 'Added to the BGM playlist', '待機BGMリストに追加しました', '대기 음악 목록에 추가됨', '已加入待机音乐列表'],
+    'bgm.importNotAdded': ['音檔已匯入，但未加入待機音樂清單。請確認清單有空位，再重試。', 'The audio was imported but not added to the BGM playlist. Check that the list has room, then retry.', '音声は取り込まれましたが、待機BGMリストには追加されませんでした。空きがあるか確認して再試行してください。', '오디오는 가져왔지만 대기 음악 목록에 추가되지 않았습니다. 목록에 여유가 있는지 확인한 후 다시 시도하세요.', '音频已导入，但未加入待机音乐列表。请确认列表有空位，再重试。'],
+    'bgm.importAddUnconfirmed': ['音檔已匯入，但尚未確認是否已加入待機音樂清單。請確認連線後重試。', 'The audio was imported, but adding it to the BGM playlist was not confirmed. Check the connection and retry.', '音声は取り込まれましたが、待機BGMリストへの追加を確認できませんでした。接続を確認して再試行してください。', '오디오는 가져왔지만 대기 음악 목록에 추가되었는지 확인되지 않았습니다. 연결을 확인하고 다시 시도하세요.', '音频已导入，但尚未确认是否已加入待机音乐列表。请确认连接后重试。'],
     'bgm.importFailed': ['BGM 匯入失敗：{message}', 'BGM import failed: {message}', 'BGM のインポートに失敗しました：{message}', 'BGM 가져오기 실패: {message}', 'BGM 导入失败：{message}'],
 
     // ─── 歌詞樣式卡（動畫風格/位置/特效/字型/羅馬拼音）i18n 補完（2026-09-14）───

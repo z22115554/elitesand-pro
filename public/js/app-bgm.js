@@ -349,15 +349,21 @@
       source: 'BGM',
       sourceKey: 'bgm.importSource',
       skipPlaylistInsert: true,
-    }).then((track) => {
-      if (!track?.id) return;
-      SocketClient.sendWithCallback('bgm:addTracks', { trackIds: [track.id] }, (result) => {
-        if (result?.ok) requestPlaylist();
-      });
-    }).catch((error) => {
-      if (error?.code === 'IMPORT_CANCELLED' || error?.code === 'IMPORT_SKIPPED') return;
-      AppShared.showToast?.(t('bgm.importFailed', { message: error?.message || '' }), 'error');
-    });
+      onLibraryImported: (track) => new Promise((resolve, reject) => {
+        const fail = (code, key) => reject(Object.assign(new Error(t(key)), { code }));
+        if (!track?.id) { fail('BGM_IMPORT_NOT_ADDED', 'bgm.importNotAdded'); return; }
+        SocketClient.sendWithCallback('bgm:addTracks', { trackIds: [track.id] }, (result) => {
+          if (result?.ok && Array.isArray(result.trackIds) && result.trackIds.includes(track.id)) {
+            requestPlaylist();
+            resolve('bgm.importAdded');
+          } else if (result) {
+            fail('BGM_IMPORT_NOT_ADDED', 'bgm.importNotAdded');
+          } else {
+            fail('BGM_IMPORT_ADD_UNCONFIRMED', 'bgm.importAddUnconfirmed');
+          }
+        }, { reportTransportError: false, notifyIfDisconnectedAfterSend: true });
+      }),
+    }).catch(() => {}); // The import work center owns the result and its retry action.
   }
 
   async function uploadLocalFiles(files) {
