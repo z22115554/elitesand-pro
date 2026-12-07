@@ -452,27 +452,31 @@
   // Phase 5: 手動歌詞補救
   // ═══════════════════════════════════════════
 
+  let lyricsFileTrackId = null;
   if (dom.btnLyricsDrop) {
     dom.btnLyricsDrop.addEventListener('click', () => {
-      if (dom.lyricsFileInput) dom.lyricsFileInput.click();
+      // The host can change songs while the phone's file picker is open.
+      lyricsFileTrackId = playlist[currentTrackIndex]?.id || null;
+      if (!lyricsFileTrackId) {
+        showToast(t('controller.chooseTrack'), 'error');
+        return;
+      }
+      dom.lyricsFileInput?.click();
     });
   }
 
   if (dom.lyricsFileInput) {
+    dom.lyricsFileInput.addEventListener('cancel', () => { lyricsFileTrackId = null; });
     dom.lyricsFileInput.addEventListener('change', () => {
       const file = dom.lyricsFileInput.files[0];
-      if (file) uploadLyricsFile(file);
+      const trackId = lyricsFileTrackId;
+      lyricsFileTrackId = null;
       dom.lyricsFileInput.value = '';
+      if (file && trackId) uploadLyricsFile(file, trackId);
     });
   }
 
-  async function uploadLyricsFile(file) {
-    const trackId = playlist[currentTrackIndex] ? playlist[currentTrackIndex].id : null;
-    if (!trackId) {
-      showToast(t('controller.chooseTrack'), 'error');
-      return;
-    }
-
+  async function uploadLyricsFile(file, trackId) {
     const formData = new FormData();
     formData.append('lyrics', file);
     formData.append('locale', window.I18n?.current?.() || '');
