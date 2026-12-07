@@ -10,6 +10,7 @@
  * - 歌單不在清單裡了就刪掉它的封面；登出時整個資料夾清空。
  */
 
+const { createHash } = require('node:crypto');
 const fs = require('fs');
 const path = require('path');
 const { THUMBNAIL_HOSTS } = require('./youtube-account/playlists');
@@ -47,7 +48,7 @@ function createPlaylistCovers({
   timeoutMs = 8000,
 } = {}) {
   const sourceById = new Map(); // id → 下載時用的網址（換了網址就重抓）
-  let index = null; // id → { file, size }：面板每次要狀態都會問，不要每次都讀硬碟
+  let index = null; // id → { file, version }：面板每次要狀態都會問，不要每次都讀硬碟
   let running = null;
 
   function loadIndex() {
@@ -59,7 +60,11 @@ function createPlaylistCovers({
       const match = name.match(FILE_PATTERN);
       if (!match) continue;
       const file = path.join(dir, name);
-      try { index.set(match[1], { file, size: fs.statSync(file).size }); } catch (_) { /* 讀不到就當沒有 */ }
+      try {
+        // 重開時沿用既有檔案，不逐張讀圖計算雜湊。
+        const { size, mtimeMs } = fs.statSync(file);
+        index.set(match[1], { file, version: `disk-${size}-${mtimeMs}` });
+      } catch (_) { /* 讀不到就當沒有 */ }
     }
     return index;
   }
@@ -70,12 +75,12 @@ function createPlaylistCovers({
     return loadIndex().get(id)?.file || null;
   }
 
-  /** 面板用的本機網址；v 是檔案大小，換了圖瀏覽器才會重抓。 */
+  /** 面板用的本機網址；換了圖時不命中舊圖的瀏覽器快取。 */
   function urlFor(rawId) {
     const id = String(rawId || '');
     if (!dir || !ID_PATTERN.test(id)) return null;
     const entry = loadIndex().get(id);
-    return entry ? `/api/player/playlist-cover/${encodeURIComponent(id)}?v=${entry.size}` : null;
+    return entry ? `/api/player/playlist-cover/${encodeURIComponent(id)}?v=${entry.version}` : null;
   }
 
   function removeFiles(id) {
@@ -98,13 +103,14 @@ function createPlaylistCovers({
       if (!buffer.length || buffer.length > maxBytes) return false;
       const ext = imageExtension(buffer);
       if (!ext) return false;
+      const version = createHash('sha256').update(buffer).digest('base64url');
       fs.mkdirSync(dir, { recursive: true });
       removeFiles(id);
       const target = path.join(dir, `${id}.${ext}`);
       const temp = `${target}.part`;
       fs.writeFileSync(temp, buffer);
       fs.renameSync(temp, target);
-      loadIndex().set(id, { file: target, size: buffer.length });
+      loadIndex().set(id, { file: target, version });
       return true;
     } catch (_) {
       return false;
