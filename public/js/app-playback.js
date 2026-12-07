@@ -2196,7 +2196,7 @@
   try { perSongVolume = localStorage.getItem(PER_SONG_VOLUME_KEY) !== '0'; } catch (e) { /* 預設開啟 */ }
   // 程式自己改滑桿（換歌套用、靜音）時為 true：只套用音量，不寫記憶也不改預設音量
   let transientVolumeChange = false;
-  let trackVolumeSaveTimer = null;
+  const pendingTrackVolumeSaves = new Map();
   const trackVolumeReset = document.getElementById('track-volume-reset');
   const perSongVolumeToggle = document.getElementById('per-song-volume-toggle');
   const defaultVolumeField = document.getElementById('default-volume-field');
@@ -2246,16 +2246,23 @@
     (Array.isArray(state.playlist) ? state.playlist : []).forEach((entry) => { if (entry && entry.id === trackId) entry.volume = volume; });
     renderTrackVolumeMemory();
   }
+  function cancelTrackVolumeSave(trackId) {
+    const timer = pendingTrackVolumeSaves.get(trackId);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    pendingTrackVolumeSaves.delete(trackId);
+  }
   function rememberTrackVolume(pct) {
     const track = currentLoadedTrack();
     if (!track || !track.id) return false;
     setTrackVolumeMemory(track.id, pct);
-    clearTimeout(trackVolumeSaveTimer);
     const trackId = track.id;
-    // 拖滑桿會連續觸發 input，停手後再存一次
-    trackVolumeSaveTimer = setTimeout(() => {
+    cancelTrackVolumeSave(trackId);
+    // 同一首拖滑桿停手後只存一次；切去另一首不會取消這首尚待儲存的音量。
+    pendingTrackVolumeSaves.set(trackId, setTimeout(() => {
+      pendingTrackVolumeSaves.delete(trackId);
       SocketClient.sendWithCallback('track-volume:set', { trackId, volume: pct }, () => {});
-    }, 400);
+    }, 400));
     return true;
   }
 
@@ -2441,7 +2448,7 @@
     trackVolumeReset.addEventListener('click', () => {
       const track = currentLoadedTrack();
       if (!track || !track.id) return;
-      clearTimeout(trackVolumeSaveTimer);
+      cancelTrackVolumeSave(track.id);
       setTrackVolumeMemory(track.id, null);
       SocketClient.sendWithCallback('track-volume:set', { trackId: track.id, volume: null }, () => {});
       setVolumeTransient(defaultVolumePercent());
