@@ -80,7 +80,6 @@
    切換時滑塊從原本按鈕的位置滑到另一邊（稍微衝過頭再回來），整顆從方角變膠囊、琥珀變海玻璃綠。 */
 .pm-mode-switch { position: relative; align-self: center; margin: 0 14px; flex-shrink: 0; }
 .pm-mode-switch button { position: relative; z-index: 1; height: 28px; padding: 0 14px; font-size: 13px; font-weight: 600; }
-.pm-mode-switch + .new-badge { margin-left: -8px; margin-right: 8px; }
 .pm-mode-thumb {
   position: absolute; inset: 3px; z-index: 0; pointer-events: none;
   background: var(--accent); opacity: 0;

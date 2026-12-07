@@ -176,8 +176,6 @@
    否則使用者看不到開關，頂部「畫面」的 NEW 也找不到出處（2026-12-07）。 */
 .oslim-panel .oslim-section > .oslim-section-head:has(> .tpl-preview-toggle) { display: flex; }
 
-/* NEW 標記緊貼「選一個樣子」標題，不被推到最右邊 */
-.oslim-section-head > [data-new-feature="template-previews"] + .new-badge { margin-left: 8px; margin-right: auto; }
 
 /* 「動態預覽」開關：放在「選一個樣子」標題列右側 */
 .tpl-preview-toggle {
@@ -190,7 +188,7 @@
   cursor: pointer;
   user-select: none;
 }
-.tpl-preview-toggle .new-badge { margin-left: -2px; }
+.tpl-preview-toggle .new-badge { margin: 0 8px 0 5px; }
 
 /* 關掉動態預覽：卡片收成只有文字的小卡（不顯示也不載入預覽框） */
 #template-buttons.tpl-picker.tpl-picker--compact,

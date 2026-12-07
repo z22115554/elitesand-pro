@@ -342,12 +342,14 @@ body.prompter {
   .pt-np { display: none; }
 }
 
-/* 新功能標記（new-badges.js）：跟控制面板同一個樣子 */
+/* 新功能標記（new-badges.js）：跟控制面板同一個樣子（紅色小圓點，按鈕裡疊在右上角不佔版面） */
 .new-badge {
-  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  margin-left: 6px; padding: 2px 5px; border-radius: 3px; background: #b42318; color: #fff;
-  font-size: 10px; font-weight: 700; line-height: 1.2; letter-spacing: 0.04em; vertical-align: middle;
+  display: inline-block; flex: none; box-sizing: border-box; width: 7px; height: 7px; padding: 0; margin-left: 6px;
+  border-radius: 50%; background: #b42318; color: transparent;
+  font-size: 0; line-height: 0; vertical-align: middle; overflow: hidden; cursor: pointer;
 }
+:where(button, [role="tab"], [role="button"]):has(> .new-badge) { position: relative; }
+:is(button, [role="tab"], [role="button"]) > .new-badge { position: absolute; top: 3px; right: 3px; margin: 0; }
 
 /* ─── 歌曲筆記（主播私用）─── */
 .pt-body { position: relative; }

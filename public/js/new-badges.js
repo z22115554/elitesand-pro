@@ -2,8 +2,12 @@
  * 新功能的 NEW 標記（2026-10-28 使用者要求：新功能都要標 NEW，讓使用者知道更新了什麼）
  *
  * 用法：在元素加 data-new-feature="<功能代號>"，並在下面 FEATURES 登記上線日期。
- * - 預設把標記放進元素最後面；data-new-placement="after" 則放在元素後面（給 textContent 會被改寫的按鈕用）；
+ * - 標記是紅色小圓點（2026-12-07 擁有者：NEW 一律改成圓點，而且不能把旁邊的東西擠開）。
+ *   一律放進元素最後面：按鈕、分頁這類方塊疊在右上角、不佔版面（panel.css），文字標籤則緊跟在字後面。
  *   元素內有 [data-new-badge-slot] 時放進那裡（整張卡片標 NEW、標記放在標題旁）。
+ *   只有放不進去的（輸入框、選單）和停用中的按鈕（點不到裡面的圓點）才放在元素後面。
+ *   文字會被整段改寫的元素（i18n 換語言、程式改按鈕字）圓點被洗掉時，會自己補回去；
+ *   舊的 data-new-placement="after" 不再需要，留著也沒關係。
  * - 使用者點過任一個同代號的元素、在裡面改了設定，或用了它所屬 <label> 對應的控制項（例如下拉選單）後，
  *   該功能的 NEW 全部消失；每台裝置各自記在 localStorage（純介面提示，
  *   不是歌詞／歌單設定，鐵則 4 不適用）。
@@ -89,35 +93,46 @@
     document.querySelectorAll(`.new-badge[data-feature="${id}"]`).forEach((badge) => badge.remove());
   }
 
+  const badgeSelector = (id) => `.new-badge[data-feature="${id}"]`;
+  function hasBadge(el, id) {
+    return !!(el.querySelector(badgeSelector(id)) || el.nextElementSibling?.matches(badgeSelector(id)));
+  }
+
+  function placeBadge(el, id) {
+    const badge = document.createElement('span');
+    badge.className = 'new-badge';
+    badge.dataset.feature = id;
+    badge.setAttribute('role', 'img');
+    badge.setAttribute('aria-label', 'NEW');
+    // 點圓點本身也算看過（2026-11-28 使用者：A–B 循環的 NEW 點不掉）
+    badge.addEventListener('click', () => markSeenAndRefresh(id));
+    const slot = el.querySelector('[data-new-badge-slot]');
+    // 會被停用的按鈕（例如練唱還沒準備好時的 A–B 循環）：停用時整顆按鈕連點擊事件都收不到，
+    // 圓點放在裡面就永遠點不掉，所以改放在按鈕後面；輸入框、選單本身放不進子元素
+    const outside = el.matches('input, select, textarea') || (el.matches('button') && el.disabled);
+    if (slot) slot.append(badge);
+    else if (outside) { badge.classList.add('new-badge--after'); el.after(badge); }
+    else el.append(badge);
+  }
+
   function scan(root = document) {
     root.querySelectorAll('[data-new-feature]').forEach((el) => {
       const id = el.dataset.newFeature;
-      if (el.dataset.newBadgeBound) return;
-      el.dataset.newBadgeBound = '1';
-      const seenNow = () => markSeen(id);
-      el.addEventListener('click', seenNow);
-      el.addEventListener('change', seenNow);
-      // 標記掛在 label 文字上時，使用者實際操作的是 label 對應的選單／輸入框，點那個也要算看過。
-      const control = el.closest('label')?.control;
-      if (control && !el.contains(control)) {
-        control.addEventListener('change', seenNow);
-        control.addEventListener('click', seenNow);
+      if (!el.dataset.newBadgeBound) {
+        el.dataset.newBadgeBound = '1';
+        const seenNow = () => markSeen(id);
+        el.addEventListener('click', seenNow);
+        el.addEventListener('change', seenNow);
+        // 標記掛在 label 文字上時，使用者實際操作的是 label 對應的選單／輸入框，點那個也要算看過。
+        const control = el.closest('label')?.control;
+        if (control && !el.contains(control)) {
+          control.addEventListener('change', seenNow);
+          control.addEventListener('click', seenNow);
+        }
       }
-      if (!active(id)) return;
-      const badge = document.createElement('span');
-      badge.className = 'new-badge';
-      badge.dataset.feature = id;
-      badge.textContent = 'NEW';
-      badge.setAttribute('aria-label', 'NEW');
-      // 點 NEW 本身也算看過（2026-11-28 使用者：A–B 循環的 NEW 點不掉）
-      badge.addEventListener('click', () => markSeenAndRefresh(id));
-      // 會被停用的按鈕（例如練唱還沒準備好時的 A–B 循環）：停用時整顆按鈕連點擊事件都收不到，
-      // NEW 放在裡面就永遠點不掉，所以改放在按鈕後面
-      const disableable = el.matches('button, input, select, textarea');
-      const slot = el.querySelector('[data-new-badge-slot]');
-      if (slot) slot.append(badge);
-      else if (el.dataset.newPlacement === 'after' || (disableable && el.disabled)) el.after(badge);
-      else el.append(badge);
+      // 已經有圓點的不重複放；文字被整段改寫、圓點跟著不見的，在這裡補回去
+      if (!active(id) || hasBadge(el, id)) return;
+      placeBadge(el, id);
     });
   }
 
@@ -224,7 +239,6 @@
         marked.add(door);
         const badge = document.createElement('span');
         badge.className = 'new-badge new-badge--door';
-        badge.textContent = 'NEW';
         badge.setAttribute('aria-hidden', 'true');
         door.append(badge);
       });
@@ -254,7 +268,7 @@
   // 各頁的版面整理（*-slim.js）在這支之後才把元素搬進選單／分類；等同步腳本跑完再算一次，載入完成後再補一次
   setTimeout(refreshDoors, 0);
   window.addEventListener('load', refreshDoors);
-  window.addEventListener('i18n:change', () => setTimeout(refreshDoors, 0));
+  window.addEventListener('i18n:change', () => setTimeout(() => { scan(); refreshDoors(); }, 0));
   document.addEventListener('click', (event) => {
     if (event.target.closest('[data-new-feature]')) setTimeout(refreshDoors, 0);
   });
@@ -265,16 +279,23 @@
   // 條件顯示的欄位（換模板、偵測到 Spout、季節開關）在別的程式裡用 hidden／class／style 切換，
   // 沒有事件可接；監看這幾個屬性，只在變動的節點跟某個使用中的功能元素有祖孫關係時，才合併成一次延後重算。
   let watchTimer = 0;
+  let restoreTimer = 0;
   function watchVisibility() {
     if (typeof MutationObserver !== 'function' || !document.body) return;
     new MutationObserver((records) => {
+      // 元素的文字被整段改寫（例如換語言、按鈕字變成「對時中…」），裡面的圓點跟著被拿掉：延後補回去
+      if (!restoreTimer && records.some((r) => r.type === 'childList' && [...r.removedNodes].some((n) => n.nodeType === 1
+        && n.classList.contains('new-badge') && !n.classList.contains('new-badge--door') && active(n.dataset.feature)))) {
+        restoreTimer = setTimeout(() => { restoreTimer = 0; scan(); refreshDoors(); }, 60);
+      }
       if (watchTimer) return;
+      if (!records.some((r) => r.type === 'attributes')) return;
       const els = [...document.querySelectorAll('[data-new-feature]')].filter((el) => active(el.dataset.newFeature));
       if (!els.length) return;
-      const related = records.some((r) => !r.target.classList?.contains('new-badge') && els.some((el) => r.target.contains(el)));
+      const related = records.some((r) => r.type === 'attributes' && !r.target.classList?.contains('new-badge') && els.some((el) => r.target.contains(el)));
       if (!related) return;
       watchTimer = setTimeout(() => { watchTimer = 0; refreshDoors(); }, 120);
-    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style', 'open'] });
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'class', 'style', 'open'] });
   }
   watchVisibility();
   window.NewBadges = Object.freeze({ scan, markSeen: markSeenAndRefresh, refreshDoors, doorsFor, reachable, clearAll });

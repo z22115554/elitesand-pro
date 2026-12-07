@@ -143,3 +143,41 @@ test('「清除所有 NEW」：所有功能記成看過、畫面上的 NEW 與�
     await browser.close();
   }
 });
+
+test('NEW 圓點：放進元素裡、不帶文字；停用中的按鈕放後面；文字被整段改寫後自己補回去', { skip: SKIP, timeout: 120000 }, async () => {
+  const { chromium } = require('playwright');
+  const browser = await launchBrowser(chromium);
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(() => { const fixed = Date.parse('2026-12-07T00:00:00'); Date.now = () => fixed; });
+    await page.setContent(`<!doctype html><html><body>
+      <button id="wide" type="button" data-new-feature="lyrics-word-timing" data-new-placement="after">歌詞時間軸編輯…</button>
+      <button id="off" type="button" data-new-feature="practice-loop" disabled>A–B 循環</button>
+      <label><span id="lbl" data-new-feature="per-song-volume">記住每首歌的音量</span></label>
+    </body></html>`);
+    await page.addScriptTag({ path: SCRIPT });
+    const state = () => page.evaluate(() => {
+      const one = (id) => { const el = document.getElementById(id); const inside = el.querySelector('.new-badge'); const after = el.nextElementSibling?.classList.contains('new-badge') ? el.nextElementSibling : null; return { inside: !!inside, after: !!after, text: (inside || after)?.textContent || '' }; };
+      return { wide: one('wide'), off: one('off'), lbl: one('lbl') };
+    });
+    let s = await state();
+    // 舊的 data-new-placement="after" 也放進按鈕裡（疊在右上角，不另外佔一行）
+    assert.deepEqual(s.wide, { inside: true, after: false, text: '' });
+    // 停用中的按鈕點不到裡面的圓點：放在按鈕後面
+    assert.deepEqual(s.off, { inside: false, after: true, text: '' });
+    assert.deepEqual(s.lbl, { inside: true, after: false, text: '' });
+    // 換語言或程式改字會把整段文字（連同圓點）換掉：要自己補回去
+    await page.evaluate(() => { document.getElementById('wide').textContent = 'Lyrics timeline editor…'; });
+    await page.waitForFunction(() => !!document.querySelector('#wide .new-badge'), null, { timeout: 3000 });
+    // 看過之後拿掉就不再補
+    await page.click('#wide');
+    await page.evaluate(() => { document.getElementById('wide').textContent = '歌詞時間軸編輯…'; });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => !!document.querySelector('#wide .new-badge')), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

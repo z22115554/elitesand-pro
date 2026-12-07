@@ -62,13 +62,25 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
   border: 1px solid var(--border);
 }
 
+/* NEW 標記：紅色小圓點（2026-12-07 擁有者：一律改成圓點，而且不能把旁邊的東西擠開）。
+   文字標籤裡：緊跟在字後面。按鈕、分頁這類方塊裡：疊在右上角，不佔版面，按鈕寬度和圖示都不變。 */
 .nav-new-badge, .new-badge {
-  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  padding: 2px 5px; border-radius: 3px; background: #b42318; color: #fff;
-  font-family: var(--font-mono); font-size: 10px; font-weight: 700; line-height: 1.2; letter-spacing: 0.04em;
+  display: inline-block; flex: none; box-sizing: border-box; width: 7px; height: 7px; padding: 0;
+  border-radius: 50%; background: #b42318; color: transparent;
+  font-size: 0; line-height: 0; letter-spacing: 0; vertical-align: middle; overflow: hidden;
 }
 .new-badge { align-self: center; margin-left: 6px; }
 .new-badge[data-feature] { cursor: pointer; }
+:where(button, [role="tab"], [role="button"], .segmented):has(> .new-badge, > .nav-new-badge) { position: relative; }
+:is(button, [role="tab"], [role="button"], .segmented) > :is(.new-badge, .nav-new-badge) {
+  position: absolute; top: 3px; right: 3px; margin: 0;
+}
+/* 頂欄分頁：圓點放在字的右上方，不貼到分頁的邊角 */
+.nav-item > :is(.new-badge, .nav-new-badge) { top: calc(50% - 10px); right: 7px; }
+/* ⋯ 選單裡整列寬的選項：圓點跟在字後面（選項右邊有空間，不會把字擠開） */
+.lslim-menu .lslim-menu-items > .btn > .new-badge { position: static; margin-left: 6px; }
+/* 停用中的按鈕：圓點在按鈕後面（點得到），縮到按鈕右上角旁邊、不另外佔一格 */
+.new-badge--after { margin-left: -4px; align-self: flex-start; }
 /* 更新後跳出的「這版更新了什麼」（whats-new.js） */
 .whats-new-modal .modal-card { width: min(560px, calc(100vw - 32px)); }
 .whats-new-body { display: flex; flex-direction: column; gap: 16px; max-height: min(70vh, 640px); overflow-y: auto; }
@@ -190,14 +202,6 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 .subnav .nav-item.is-in-group[hidden] { display: none; }
 .subnav .nav-item.active { background: transparent; }
 
-/* 視窗不夠寬時（桌面版預設寬度就會遇到），頂欄分頁上的 NEW 縮成小紅點：六個 NEW 字樣會把右邊的按鈕擠出畫面。
-   只縮不藏——new-badges.js 用「看不看得到」判斷入口有沒有標到。 */
-@media (max-width: 1500px) {
-  .nav-group--primary .nav-new-badge, .nav-group--primary .new-badge, .pm-mode-switch + .new-badge {
-    width: 8px; height: 8px; min-width: 8px; padding: 0; margin-left: 0; border-radius: 50%;
-    font-size: 0; letter-spacing: 0; color: transparent; overflow: hidden;
-  }
-}
 @media (max-width: 1366px) {
   .nav-item { padding: 0 14px; }
 }
@@ -2639,7 +2643,7 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .oslim-panel #jizura-flair-forced-note.oslim-note:not([hidden]) { display: block !important; margin: 0; padding: 8px 10px; border-left: 3px solid var(--accent); border-radius: var(--r-sm, 4px); background: var(--accent-soft); font-size: 12px; line-height: 1.55; color: var(--text); }
 /* 後景層分組：標題已經寫「後景層」，欄位自己的同名標籤收掉 */
 #jizura-backlayer-group #jizura-backlayer-field > label:first-child,
-#jizura-backlayer-group #jizura-backlayer-field > label:first-child + .new-badge { display: none; }
+#jizura-backlayer-group #jizura-backlayer-field > label:first-child + .new-badge--after { display: none; }
 .oslim-presets { flex: 1; margin: 0; border-top: 0; }
 .oslim-presets > summary { padding: 0; justify-content: flex-end; }
 .oslim-presets > summary > [data-i18n="lyricStyle.saveAppearanceHint"] { display: none; }
@@ -2677,6 +2681,10 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .sslim-cat-name { flex: 1; }
 .sslim-badge { font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; background: var(--accent-soft, rgba(233, 185, 73, 0.16)); color: var(--accent-ink); }
 .sslim-badge[hidden] { display: none; }
+/* 左側分類有 NEW：圓點跟在分類名稱後面，數字徽章照舊靠右 */
+.sslim-cat:has(> .new-badge) > .sslim-cat-name { flex: 0 1 auto; }
+.sslim-cat > .new-badge { position: static; margin: 0 auto 0 -2px; }
+.sslim-cat > .sslim-badge { order: 1; }
 .sslim-main { min-width: 0; max-width: 820px; padding: 22px 32px 40px; display: flex; flex-direction: column; gap: 14px; }
 .sslim-heading { margin: 0; font-size: 20px; font-weight: 700; }
 .sslim-sub { margin: -8px 0 0; font-size: 13px; color: var(--text-dim); }
