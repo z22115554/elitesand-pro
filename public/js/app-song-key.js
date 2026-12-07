@@ -2,12 +2,12 @@
  * 直播頁／遙控頁「變調」旁的調性顯示。
  *
  * - 原調由伺服器背景分析（server/services/song-key-service.js），載入歌曲時伺服器就會排程；
- *   這裡只查詢 GET /api/song-keys/:trackId，並聽 'song-key:update' 推播。
+ *   這裡查詢 GET /api/song-keys/:trackId，並聽 'song-key:update' 推播。
  * - 目前的調 = 原調 + 變調半音（song-key-format.js 推導），所以變調數字一變就重畫。
  *   變調數字由好幾個地方更新（滑桿、重置、遙控同步、狀態還原），這裡只看數字本身，不去攔每個入口。
  * - 判斷不確定時照實顯示（「C／Am」、「可能轉調」），分析不出來顯示「無法判定」。
  *
- * 用法：SongKeyDisplay.attach({ root, valueEl, getTrackId?, onTrackChange? })
+ * 用法：SongKeyDisplay.attach({ root, valueEl, pitchSlider, pitchReset })
  *   root    ：整個調性區塊（沒有曲目時隱藏）
  *   valueEl ：顯示變調數字的元素（textContent 像 "+2"／"0"／"-3"）
  */
@@ -16,6 +16,12 @@
 
   const POLL_MS = 5000;
   const POLL_LIMIT = 36; // 最多等 3 分鐘；之後只靠推播
+  const SHIFT_POLL_LIMIT = 120; // 練唱旋律分析最長可執行約 10 分鐘
+  const modeLabel = {
+    male: 'home.songKeyShiftMale',
+    female: 'home.songKeyShiftFemale',
+    mine: 'home.songKeyShiftMine',
+  };
 
   function tr(key, vars, fallback) {
     if (window.I18n && typeof window.I18n.t === 'function') {
@@ -25,12 +31,16 @@
     return fallback;
   }
 
-  function attach({ root, valueEl, showOriginal = true }) {
+  function attach({ root, valueEl, pitchSlider, pitchReset, showOriginal = true }) {
     const Format = window.SongKeyFormat;
     if (!root || !Format) return null;
     const keyEl = root.querySelector('[data-song-key="value"]');
     const noteEl = root.querySelector('[data-song-key="note"]');
     let trackId = null;
+    let entryId = null;
+    let pendingShift = null;
+    let shiftTimer = 0;
+    let shiftNote = null;
     let state = null;
     let token = 0;
     let pollTimer = 0;
@@ -71,9 +81,99 @@
         }
         if (result.modulation) tips.push(tr('home.songKeyModulation', null, '可能有轉調'));
       }
+      if (shiftNote?.appliedShift != null && shiftNote.appliedShift !== shift()) shiftNote = null;
+      if (shiftNote) note = tr(shiftNote.key, shiftNote.getVars?.(), '');
       if (keyEl) keyEl.textContent = text;
       if (noteEl) { noteEl.textContent = note; noteEl.hidden = !note; }
       if (tips.length) root.title = tips.join('、'); else root.removeAttribute('title');
+    }
+
+    function showShiftNote(key, getVars, appliedShift) {
+      shiftNote = { key, getVars, appliedShift };
+      render();
+    }
+
+    function clearShift() {
+      clearTimeout(shiftTimer);
+      pendingShift?.controller.abort();
+      pendingShift = null;
+      shiftNote = null;
+    }
+
+    function showPracticeDeficit({ songs, seconds }) {
+      const key = songs && seconds ? 'home.songKeyShiftNeedBoth'
+        : songs ? 'home.songKeyShiftNeedSongs' : 'home.songKeyShiftNeedTime';
+      showShiftNote(key, () => ({
+        songs,
+        time: seconds >= 60 ? tr('home.songKeyShiftMinutes', { count: Math.round(seconds / 60) }, '')
+          : tr('home.songKeyShiftSeconds', { count: seconds }, ''),
+      }));
+    }
+
+    const canShift = () => Boolean(pitchSlider && trackId && !root.closest('[inert]') && !window.PlayerMode?.isActive());
+
+    async function requestShift(request, start) {
+      if (pendingShift !== request || !canShift()) return;
+      try {
+        const url = '/api/song-keys/' + encodeURIComponent(request.trackId) + '/shift-suggestions';
+        const options = { cache: 'no-store', signal: request.controller.signal };
+        if (start) Object.assign(options, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: request.mode }),
+        });
+        const response = await PinAuth.fetchWithPin(url, options);
+        if (!response.ok) throw new Error('SHIFT_REQUEST_FAILED');
+        const suggestion = (await response.json())[request.mode];
+        if (pendingShift !== request || !canShift()) return;
+
+        if (suggestion?.status === 'analyzing' && request.polls < SHIFT_POLL_LIMIT) {
+          showShiftNote('home.songKeyShiftAnalyzing');
+          request.polls += 1;
+          shiftTimer = setTimeout(() => requestShift(request, false), POLL_MS);
+          return;
+        }
+
+        pendingShift = null;
+        if (suggestion?.needMore) {
+          showPracticeDeficit(suggestion.needMore);
+        } else if (suggestion?.status === 'needs_separation') {
+          showShiftNote('home.songKeyShiftSeparation');
+        } else if (suggestion?.status === 'analyzing') {
+          showShiftNote('home.songKeyShiftWait');
+        } else if (suggestion?.status === 'ready' && Number.isInteger(suggestion.shift) && Math.abs(suggestion.shift) <= 6) {
+          if (typeof SocketClient === 'undefined' || !SocketClient.connected()) {
+            showShiftNote('home.songKeyShiftApplyFailed');
+            return;
+          }
+          // 重用變調滑桿的處理，讓本地播放與既有的 pitch:change 一起更新。
+          pitchSlider.value = String(suggestion.shift);
+          pitchSlider.dispatchEvent(new Event('input', { bubbles: true }));
+          if (suggestion.shift === 0) {
+            showShiftNote('home.songKeyShiftOriginal', null, 0);
+          } else {
+            const sign = suggestion.shift < 0 ? '−' : '+';
+            showShiftNote('home.songKeyShiftApplied', () => ({
+              mode: tr(modeLabel[request.mode], null, ''), shift: sign + Math.abs(suggestion.shift),
+            }), suggestion.shift);
+          }
+        } else {
+          showShiftNote('home.songKeyShiftUnavailable');
+        }
+      } catch (_) {
+        if (pendingShift !== request) return;
+        pendingShift = null;
+        showShiftNote('home.songKeyShiftApplyFailed');
+      }
+    }
+
+    function chooseShift(mode) {
+      if (!canShift() || !Object.hasOwn(modeLabel, mode)) return;
+      clearShift();
+      render();
+      const request = { trackId, mode, polls: 0, controller: new AbortController() };
+      pendingShift = request;
+      requestShift(request, true);
     }
 
     function schedulePoll() {
@@ -116,9 +216,14 @@
       schedulePoll();
     }
 
-    function setTrack(id) {
-      const next = typeof id === 'string' && id ? id : (id != null && id !== '' ? String(id) : null);
-      if (next === trackId) return;
+    function setTrack(id, itemId, reloaded = false) {
+      const next = id != null && id !== '' ? String(id) : null;
+      const nextEntry = itemId != null && itemId !== '' ? String(itemId) : null;
+      const songChanged = next !== trackId;
+      if (!songChanged && nextEntry === entryId && !reloaded) return;
+      entryId = nextEntry;
+      clearShift();
+      if (!songChanged) { render(); return; }
       token += 1;
       trackId = next;
       state = null;
@@ -129,7 +234,18 @@
       if (trackId) fetchState(token);
     }
 
+    if (pitchSlider) {
+      root.querySelectorAll('[data-song-key-shift]').forEach((button) => {
+        button.addEventListener('click', () => chooseShift(button.dataset.songKeyShift));
+      });
+      const onManualShift = () => { clearShift(); render(); };
+      pitchSlider.addEventListener('input', onManualShift);
+      pitchReset?.addEventListener('click', onManualShift);
+    }
     if (typeof SocketClient !== 'undefined' && SocketClient.on) {
+      SocketClient.on('player:mode', (update) => {
+        if (update?.mode === 'player') { clearShift(); render(); }
+      });
       SocketClient.on('song-key:update', (update) => {
         if (!update || update.trackId !== trackId) return;
         state = { status: update.status, result: update.result || null };
@@ -150,11 +266,14 @@
   // 直播頁：跟著面板本地載入／收掉的歌曲走（track:loaded 每次載入都會發，含程式重開後的還原）。
   const liveRoot = document.getElementById('song-key');
   if (liveRoot) {
-    const live = attach({ root: liveRoot, valueEl: document.getElementById('pitch-value') });
+    const live = attach({
+      root: liveRoot, valueEl: document.getElementById('pitch-value'),
+      pitchSlider: document.getElementById('pitch-slider'), pitchReset: document.getElementById('pitch-reset'),
+    });
     if (live) {
       window.addEventListener('track:loaded', (event) => {
         const track = event && event.detail && event.detail.track;
-        live.setTrack(track && track.id);
+        live.setTrack(track?.id, track?.entryId, true);
       });
       window.addEventListener('track:unloaded', () => live.setTrack(null));
     }
@@ -163,9 +282,14 @@
   // 手機遙控頁：controller.js 在換歌與狀態同步時發 song-key:track。
   const ctrlRoot = document.getElementById('ctrl-song-key');
   if (ctrlRoot) {
-    const ctrl = attach({ root: ctrlRoot, valueEl: document.getElementById('ctrl-pitch-value') });
+    const ctrl = attach({
+      root: ctrlRoot, valueEl: document.getElementById('ctrl-pitch-value'),
+      pitchSlider: document.getElementById('ctrl-pitch-slider'), pitchReset: document.getElementById('ctrl-pitch-reset'),
+    });
     if (ctrl) {
-      window.addEventListener('song-key:track', (event) => ctrl.setTrack(event && event.detail && event.detail.id));
+      window.addEventListener('song-key:track', (event) => {
+        ctrl.setTrack(event.detail?.id, event.detail?.entryId, event.detail?.reloaded);
+      });
     }
   }
 })();

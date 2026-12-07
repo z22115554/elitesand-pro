@@ -735,15 +735,17 @@
   // ═══════════════════════════════════════════
 
   // 通知調性顯示（app-song-key.js）目前是哪首歌；沒有瀏覽器事件環境時略過。
-  function announceSongKeyTrack(id) {
+  function announceSongKeyTrack(reloaded = false) {
     if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
-    window.dispatchEvent(new CustomEvent('song-key:track', { detail: { id: id || null } }));
+    window.dispatchEvent(new CustomEvent('song-key:track', {
+      detail: { id: currentTrackId, entryId: currentEntryId, reloaded },
+    }));
   }
 
   // 播放歌曲
   SocketClient.on('play:track', (track) => {
     reconcileCurrentTrackIndex(track);
-    announceSongKeyTrack(track && track.id);
+    announceSongKeyTrack(true);
     dom.trackTitle.textContent = track.title || t('player.unknownTrack');
     dom.trackArtist.textContent = track.artist || '';
 
@@ -774,6 +776,7 @@
   // 播放清單播完最後一首、沒有下一首可接：跟 state:sync 沒有 currentTrack 時的空狀態一致。
   SocketClient.on('play:stop', () => {
     reconcileCurrentTrackIndex(null);
+    announceSongKeyTrack();
     dom.trackTitle.textContent = t('player.noTrack');
     dom.trackArtist.textContent = '';
     dom.albumArt.style.backgroundImage = 'none';
@@ -862,7 +865,7 @@
     if (state.currentTrack) {
       const track = state.currentTrack;
       reconcileCurrentTrackIndex(track);
-      announceSongKeyTrack(track.id);
+      announceSongKeyTrack();
       dom.trackTitle.textContent = track.title || t('player.unknownTrack');
       dom.trackArtist.textContent = track.artist || '';
       const coverUrl = safeHttpUrl(track.cover);
@@ -878,7 +881,7 @@
       }
     } else if (hasCurrentTrack) {
       reconcileCurrentTrackIndex(null);
-      announceSongKeyTrack(null);
+      announceSongKeyTrack();
       dom.trackTitle.textContent = t('player.noTrack');
       dom.trackArtist.textContent = '';
       dom.albumArt.style.backgroundImage = 'none';
@@ -894,7 +897,7 @@
 
     // 播放列表
     if (hasPlaylist || hasCurrentTrack) {
-      if (!hasCurrentTrack) reconcileCurrentTrackIndex(currentTrackId ? { id: currentTrackId } : null);
+      if (!hasCurrentTrack) reconcileCurrentTrackIndex(currentTrackId ? { id: currentTrackId, entryId: currentEntryId } : null);
       renderPlaylist();
     }
 

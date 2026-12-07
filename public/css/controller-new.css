@@ -166,10 +166,14 @@ body.controller {
 .ctrl-stepper-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .ctrl-stepper-row .lbl { font-size: 13px; color: var(--text-dim); width: 36px; flex-shrink: 0; }
 /* 調性（app-song-key.js） */
-.ctrl-stepper-row.song-key { align-items: baseline; }
+.ctrl-stepper-row.song-key { align-items: center; flex-wrap: wrap; gap: 6px 9px; }
+.song-key-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.is-desktop-player-mode .song-key-actions { display: none; }
+.song-key-actions .btn { position: relative; min-height: 36px; padding: 0 8px; border-radius: var(--r-sm); white-space: nowrap; }
+.song-key-actions .new-badge { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
 .ctrl-stepper-row.song-key[hidden] { display: none; }
 .song-key .song-key-value { font-size: 15px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.song-key .song-key-note { font-size: 12px; color: var(--text-faint, var(--text-dim)); }
+.song-key .song-key-note { flex-basis: 100%; font-size: 12px; color: var(--text-dim); }
 .song-key.is-pending .song-key-value,
 .song-key.is-unknown .song-key-value { font-weight: 400; color: var(--text-dim); }
 .ctrl-stepper {

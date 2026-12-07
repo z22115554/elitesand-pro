@@ -182,8 +182,9 @@ app.use((req, res, next) => {
   // Express routes are case-insensitive by default, so their security policy
   // must recognize exactly the same spellings (including /API/... aliases).
   const requestPath = req.path.toLowerCase();
+  const privateShiftSuggestions = /^\/api\/song-keys\/[^/]+\/shift-suggestions\/?$/.test(requestPath);
   const protectedRequest = requestPath.startsWith('/api/')
-    && (req.method !== 'GET' || SIDE_EFFECT_GET_PREFIXES.some((prefix) => requestPath.startsWith(prefix)));
+    && (req.method !== 'GET' || privateShiftSuggestions || SIDE_EFFECT_GET_PREFIXES.some((prefix) => requestPath.startsWith(prefix)));
   if (!protectedRequest) return next();
   const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
   if (fetchSite === 'cross-site' || fetchSite === 'same-site') return res.status(403).json({ error: '已拒絕跨網站操作', code: 'CROSS_SITE_REQUEST' });
@@ -556,6 +557,12 @@ function sendSongKey(req, res, analyze) {
 
 app.get('/api/song-keys/:trackId', requireMediaAccess, (req, res) => sendSongKey(req, res, false));
 app.post('/api/song-keys/:trackId/analyze', requirePin, (req, res) => sendSongKey(req, res, true));
+
+// 建議值來自已分離的人聲與本機練唱紀錄，查詢與啟動分析都限控制端。
+const { createSongKeyShiftHandler } = require('./routes/song-key-shift');
+const sendSongKeyShift = createSongKeyShiftHandler({ guides: practiceGuideService, songKeys, log });
+app.get('/api/song-keys/:trackId/shift-suggestions', requirePin, sendSongKeyShift);
+app.post('/api/song-keys/:trackId/shift-suggestions', requirePin, sendSongKeyShift);
 
 // ─── OBS 顯示端自訂背景圖（唯讀，不掛 PIN：<img>/CSS background 帶不了自訂 header，
 // 與 /audio、/api/cover 同一先例）───

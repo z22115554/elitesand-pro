@@ -141,6 +141,29 @@ if (process.env.ELITESAND_ACCESS_FIXTURE === '1') {
     }
   });
 
+  test('pitch suggestions require the controller PIN and reject cross-origin reads', async () => {
+    const endpoint = base + '/api/song-keys/unknown/shift-suggestions';
+    const pin = '2468';
+    const json = (body) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const configured = await fetch(base + '/api/auth/set', json({ newPin: pin }));
+    assert.equal(configured.status, 200);
+    try {
+      for (const options of [{}, json({ mode: 'mine' })]) {
+        const denied = await fetch(endpoint, options);
+        assert.equal(denied.status, 401);
+        assert.equal((await denied.json()).code, 'PIN_REQUIRED');
+      }
+      const crossOrigin = await fetch(endpoint, { headers: { 'X-Pin': pin, Origin: 'https://example.test' } });
+      assert.equal(crossOrigin.status, 403);
+      const authorized = await fetch(endpoint, { headers: { 'X-Pin': pin } });
+      assert.equal(authorized.status, 404);
+      assert.equal((await authorized.json()).code, 'TRACK_NOT_FOUND');
+    } finally {
+      const cleared = await fetch(base + '/api/auth/clear', json({ currentPin: pin }));
+      assert.equal(cleared.status, 200);
+    }
+  });
+
   test('paired LAN clients cannot claim desktop filesystem capabilities', async () => {
     const remote = await client({ clientType: 'controller', controllerToken: credentials.controllerToken, fixtureRemote: true });
     const result = await remote.timeout(3000).emitWithAck('library:storage:get', null);

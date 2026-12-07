@@ -5,6 +5,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const { createJsonStore } = require('./json-store');
+const { derivePersonalRange } = require('./song-key-shift');
 const LIMITS = Object.freeze({ takes: 200, trace: 12000, lines: 1000, bytes: 12 * 1024 * 1024,
   takeBytes: 768 * 1024, duration: 1200, leaderboard: 100, receipts: 1000, challenges: 50 });
 class PracticeHistoryError extends Error {
@@ -131,6 +132,7 @@ function createPracticeHistoryService(options = {}) {
       } catch (_) { return false; }
     } });
   let state = { ...challengeStore.load(), ...store.load() };
+  let rangeTakes, personalRange;
   state.settings ||= { viewerRequestsEnabled: false };
   state.challengeRequestIds ||= [];
   // Existing schema-v1 files with a single active challenge are promoted on the
@@ -182,6 +184,13 @@ function createPracticeHistoryService(options = {}) {
   }
   return {
     list(trackId) { if (trackId != null) identifier(trackId, 'trackId'); return { takes: state.takes.filter(t => !trackId || t.trackId === trackId).slice().reverse().map(summary) }; },
+    getPersonalRange() {
+      if (rangeTakes !== state.takes) {
+        personalRange = derivePersonalRange(state.takes);
+        rangeTakes = state.takes;
+      }
+      return clone(personalRange);
+    },
     get(id) { const take = state.takes.find(t => t.id === id); if (!take) fail('TAKE_NOT_FOUND', '找不到練唱紀錄。', 404); return { take: clone(take) }; },
     save(raw) {
       const take = sanitizeTake(raw);

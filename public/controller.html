@@ -203,7 +203,12 @@
     <div id="ctrl-song-key" class="ctrl-stepper-row song-key" hidden>
       <span class="lbl" data-i18n="home.songKey">調性</span>
       <span class="song-key-value" data-song-key="value"></span>
-      <span class="song-key-note" data-song-key="note" hidden></span>
+      <span class="song-key-actions">
+        <button class="btn btn-sm btn-ghost" type="button" data-song-key-shift="male" data-new-feature="song-key-presets" data-i18n="home.songKeyShiftMale">男調</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-song-key-shift="female" data-new-feature="song-key-presets" data-i18n="home.songKeyShiftFemale">女調</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-song-key-shift="mine" data-new-feature="song-key-personal" data-i18n="home.songKeyShiftMine">適合我的調</button>
+      </span>
+      <span class="song-key-note" data-song-key="note" role="status" hidden></span>
     </div>
     <div class="ctrl-stepper-row">
       <span class="lbl" data-i18n="controller.speed">變速</span>
@@ -300,5 +305,6 @@
   <script src="/js/song-key-format.js"></script>
   <script src="/js/app-song-key.js"></script>
   <script src="/js/controller.js"></script>
+  <script src="/js/new-badges.js"></script>
 </body>
 </html>
