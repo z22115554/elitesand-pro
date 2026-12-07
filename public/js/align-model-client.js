@@ -89,19 +89,40 @@
     btn.textContent = T(s.stage === 'error' ? 'alignModel.retry' : 'alignModel.download');
   }
 
-  async function refresh() {
+  let readingStatus = false;
+  let recheckAfterDownload = false;
+  let startingDownload = false;
+
+  async function refresh(afterDownload = false) {
+    if (startingDownload) return;
+    if (readingStatus) {
+      if (afterDownload) recheckAfterDownload = true;
+      return;
+    }
+    readingStatus = true;
     try {
       const res = await fetch('/api/align-model/runtime-status', { cache: 'no-store' });
+      if (!res.ok) return;
       const s = await res.json();
+      if (startingDownload || recheckAfterDownload || typeof s?.active !== 'boolean' || typeof s.available !== 'boolean') return;
       render(s);
       if (wasActive && !s.active && s.available) AppShared.showToast?.(T('alignModel.installedToast'), 'success');
       wasActive = !!s.active;
       if (s.active && !polling) polling = setInterval(refresh, 1500);
       if (!s.active && polling) { clearInterval(polling); polling = null; }
     } catch (_) { /* 伺服器暫時沒回應：下次再試 */ }
+    finally {
+      readingStatus = false;
+      if (recheckAfterDownload) {
+        recheckAfterDownload = false;
+        void refresh();
+      }
+    }
   }
 
   btn.addEventListener('click', async () => {
+    if (startingDownload) return;
+    startingDownload = true;
     btn.disabled = true;
     try {
       const info = await refreshStorage();
@@ -117,8 +138,10 @@
       }
     } catch (err) {
       AppShared.showToast?.(T('alignModel.failed', { error: err.message }), 'error');
+    } finally {
+      startingDownload = false;
+      void refresh(true);
     }
-    refresh();
   });
 
   // 狀態文字是程式填的，換語言時要重畫
