@@ -125,7 +125,7 @@
     async function requestShift(request, start) {
       if (pendingShift !== request || !canShift()) return;
       try {
-        const url = '/api/song-keys/' + encodeURIComponent(request.trackId) + '/shift-suggestions';
+        const url = '/api/song-keys/' + encodeURIComponent(request.trackId) + '/shift-suggestions?only=' + encodeURIComponent(request.mode);
         const options = { cache: 'no-store', signal: request.controller.signal };
         if (start) Object.assign(options, {
           method: 'POST',

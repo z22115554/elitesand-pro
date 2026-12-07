@@ -12,6 +12,7 @@ function fixture() {
   let songKey = { status: 'ready', result: { tonicPc: 11, mode: 'minor', confidence: 'high' } };
   let starts = 0;
   let reads = 0;
+  let rangeReads = 0;
   const handler = createSongKeyShiftHandler({
     guides: {
       async get() {
@@ -27,12 +28,12 @@ function fixture() {
     },
     songKeys: { getCached: () => songKey },
     getTrack: (id) => id === 'track' ? { separationStatus: separated ? 'done' : null, vocalsFile: separated ? 'vocals.wav' : null } : null,
-    getPersonalRange: () => personal,
+    getPersonalRange: () => { rangeReads++; return personal; },
     log: { error: (message, error) => assert.fail(message + ': ' + error) },
   });
-  async function request(method, mode, trackId = 'track') {
+  async function request(method, mode, trackId = 'track', only) {
     const result = { status: 200 };
-    await handler({ method, body: { mode }, params: { trackId } }, {
+    await handler({ method, body: { mode }, params: { trackId }, query: { only } }, {
       set: (_name, value) => { result.cache = value; },
       status(value) { result.status = value; return this; },
       json(value) { result.body = value; },
@@ -42,6 +43,7 @@ function fixture() {
   return {
     request,
     get reads() { return reads; },
+    get rangeReads() { return rangeReads; },
     get starts() { return starts; },
     set separated(value) { separated = value; },
     set guide(value) { guide = value; },
@@ -101,4 +103,36 @@ test('缺少歌曲或傳來無效選項時不查詢練唱資料', async () => {
   assert.equal((await f.request('GET', null, '../other')).status, 400);
   assert.equal((await f.request('POST', 'unknown')).status, 400);
   assert.equal(f.reads, 0);
+});
+
+test('限定男調或女調不會載入個人紀錄；未指定仍保有完整回覆', async () => {
+  const f = fixture();
+  const queued = await f.request('POST', 'female', 'track', 'female');
+  assert.equal(queued.status, 202);
+  assert.deepEqual(queued.body, { female: { status: 'analyzing' } });
+  assert.equal(f.starts, 1);
+  const polling = await f.request('GET', null, 'track', 'female');
+  assert.deepEqual(polling.body, queued.body);
+  assert.equal(f.starts, 1);
+  f.guide = { status: 'ready', guide: { notes: [{ start: 0, end: 3, midi: 60 }] } };
+  const ready = await f.request('GET', null, 'track', 'male');
+  assert.deepEqual(ready.body, { male: { status: 'ready', shift: 0, keyLabel: 'Bm' } });
+  assert.equal(f.rangeReads, 0);
+  const personal = await f.request('GET', null, 'track', 'mine');
+  assert.deepEqual(personal.body, { mine: { status: 'need_more', needMore: { songs: 2, seconds: 63 } } });
+  const legacy = await f.request('GET', null);
+  assert.deepEqual(legacy.body.male, ready.body.male);
+  assert.deepEqual(legacy.body.mine, personal.body.mine);
+  assert.equal(f.rangeReads, 2);
+});
+
+test('限定選項未知或不符 POST 選項不啟動分析', async () => {
+  const f = fixture();
+  for (const [method, mode, only] of [['GET', null, 'unknown'], ['GET', null, ['male', 'female']], ['POST', 'male', 'female']]) {
+    const response = await f.request(method, mode, 'track', only);
+    assert.equal(response.status, 400);
+    assert.equal(response.body.code, 'INVALID_SHIFT_MODE');
+  }
+  assert.equal(f.starts, 0);
+  assert.equal(f.rangeReads, 0);
 });
