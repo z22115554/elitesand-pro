@@ -195,13 +195,12 @@
     const track = targetTrack();
     wrap.hidden = !track;
     if (!track) return;
-    requestWave(track); // 沒有快取、或上次失敗已超過重試間隔才會真的去抓
+    // Hidden views do not use the waveform. Wait for the existing resize/view
+    // listeners before requesting work on the shared FFmpeg queue.
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    requestWave(track);
     const entry = waveCache.get(track.id);
     const status = entry ? entry.status : 'loading';
-
-    // 直播頁不在畫面上時 canvas 寬度是 0：此時畫會變成 1px 寬再被拉滿，整塊變成文字色。
-    // 先不畫，等 ResizeObserver 在頁面重新出現時補畫。
-    if (!canvas.clientWidth || !canvas.clientHeight) return;
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
