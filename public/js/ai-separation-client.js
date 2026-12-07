@@ -420,7 +420,13 @@
         confirm.hidden = false;
         confirm.disabled = false;
         confirm.textContent = t('aiStorage.firstLocation.restartAndDownload');
-        confirm.onclick = () => { confirm.disabled = true; restartAndDownload(); };
+        const onRestart = async () => {
+          if (confirm.disabled) return;
+          confirm.disabled = true;
+          const restarting = await restartAndDownload();
+          if (!restarting && confirm.onclick === onRestart) confirm.disabled = false;
+        };
+        confirm.onclick = onRestart;
       } });
       return info;
     };

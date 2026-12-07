@@ -302,8 +302,17 @@
     if (!anchor) return;
     // 改好位置後要「重新啟動並下載」：重開前留便條，面板開起來看到就接著下載。
     const restartAndDownload = async () => {
-      try { localStorage.setItem(DOWNLOAD_AFTER_RESTART, JSON.stringify({ component: 'separation', at: Date.now() })); } catch (_) { /* 沒有便條就是重開後自己再按一次下載 */ }
-      await ipc('restart', { locale: locale() }).catch(() => null);
+      const note = JSON.stringify({ component: 'separation', at: Date.now(), attempt: Math.random() });
+      try { localStorage.setItem(DOWNLOAD_AFTER_RESTART, note); } catch (_) { /* 沒有便條就是重開後自己再按一次下載 */ }
+      let result = null;
+      try { result = await ipc('restart', { locale: locale() }); } catch (_) { /* 當作重新啟動未確認 */ }
+      if (result?.ok && result.restarting === true) return true;
+      // 重啟沒成功，不能在之後另一次啟動時偷偷接著下載；只撤掉這次留下的便條。
+      try {
+        if (localStorage.getItem(DOWNLOAD_AFTER_RESTART) === note) localStorage.removeItem(DOWNLOAD_AFTER_RESTART);
+      } catch (_) { /* 本機儲存無法使用 */ }
+      toast(errorText(result?.error || 'IO'));
+      return false;
     };
     const state = anchor._aiFirstLocation;
     if (state) {
