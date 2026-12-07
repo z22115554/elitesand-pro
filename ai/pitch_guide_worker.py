@@ -125,6 +125,35 @@ def voicing_features(audio, frequency, confidence, rms, min_confidence, method):
     return energy, periodicity
 
 
+def _yin_differences(frames, window, comparison, fft_size, lags, batch_size):
+    """Compute the per-frame difference in bounded batches, in original frame order.
+
+    Silence still skips the FFT. Do not batch across the whole song; the
+    temporary FFT matrices must stay bounded even for a 20-minute recording.
+    """
+    for base in range(0, len(frames), batch_size):
+        batch = frames[base:base + batch_size].astype(np.float64)
+        batch -= batch.mean(axis=1, keepdims=True)
+        selected = np.flatnonzero(np.sqrt(np.mean(batch * batch, axis=1)) >= 0.0005)
+        if selected.size:
+            active = batch if len(selected) == len(batch) else batch[selected]
+            prefix = np.zeros((len(active), window), dtype=np.float64)
+            prefix[:, :comparison] = active[:, :comparison]
+            correlation = np.fft.irfft(np.fft.rfft(active, fft_size) * np.conj(np.fft.rfft(prefix, fft_size)), fft_size)
+            energy = np.concatenate((np.zeros((len(active), 1)), np.cumsum(active * active, axis=1)), axis=1)
+            difference = np.maximum(0.0, energy[:, comparison, None] + energy[:, lags + comparison] - energy[:, lags] - 2.0 * correlation[:, lags])
+            cumulative = np.cumsum(difference, axis=1)
+            normalized = np.ones((len(active), len(lags) + 1), dtype=np.float64)
+            normalized[:, 1:] = difference * lags / np.maximum(cumulative, 1e-15)
+        position = 0
+        for index in range(len(batch)):
+            if position < len(selected) and index == selected[position]:
+                yield normalized[position]
+                position += 1
+            else:
+                yield None
+
+
 def yin_track(audio, progress=True):
     """YIN cumulative-mean-normalized difference, fixed comparison window.
 
@@ -143,18 +172,9 @@ def yin_track(audio, progress=True):
     fft_size = 1 << (2 * window - 1).bit_length()
     lags = np.arange(1, max_tau + 1)
     last_progress = -1
-    for index in range(count):
-        segment = padded[index * HOP:index * HOP + window].astype(np.float64)
-        segment -= segment.mean()
-        if math.sqrt(float(np.mean(segment * segment))) >= 0.0005:
-            prefix = np.zeros(window, dtype=np.float64)
-            prefix[:comparison] = segment[:comparison]
-            correlation = np.fft.irfft(np.fft.rfft(segment, fft_size) * np.conj(np.fft.rfft(prefix, fft_size)), fft_size)
-            energy = np.concatenate(([0.0], np.cumsum(segment * segment)))
-            difference = np.maximum(0.0, energy[comparison] + energy[lags + comparison] - energy[lags] - 2.0 * correlation[lags])
-            cumulative = np.cumsum(difference)
-            cmnd = np.ones(max_tau + 1, dtype=np.float64)
-            cmnd[1:] = difference * lags / np.maximum(cumulative, 1e-15)
+    frames = np.lib.stride_tricks.sliding_window_view(padded, window)[::HOP][:count]
+    for index, cmnd in enumerate(_yin_differences(frames, window, comparison, fft_size, lags, 32)):
+        if cmnd is not None:
             tau = None
             for candidate in range(min_tau, max_tau):
                 if cmnd[candidate] < 0.15:

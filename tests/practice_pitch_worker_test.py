@@ -33,6 +33,45 @@ def word_lyrics(spans, offset=0):
 
 
 class PitchGuideWorkerTests(unittest.TestCase):
+    def test_yin_fft_batches_match_scalar_frames_with_silence_and_a_partial_tail(self):
+        window, comparison, fft_size = 1024, 778, 2048
+        lags = np.arange(1, window - comparison + 1)
+        rng = np.random.default_rng(9182)
+        frames = rng.normal(0, .04, (67, window)).astype(np.float32)
+        frames[2:35] = 0
+        frames[59] *= .005
+        frames[64] = tone(110, window / worker.SAMPLE_RATE)
+        results = list(worker._yin_differences(frames, window, comparison, fft_size, lags, 32))
+        self.assertEqual(len(results), len(frames))
+        for source, actual in zip(frames, results):
+            segment = source.astype(np.float64)
+            segment -= segment.mean()
+            if float(np.mean(segment * segment)) ** .5 < .0005:
+                self.assertIsNone(actual)
+                continue
+            prefix = np.zeros(window, dtype=np.float64)
+            prefix[:comparison] = segment[:comparison]
+            correlation = np.fft.irfft(np.fft.rfft(segment, fft_size) * np.conj(np.fft.rfft(prefix, fft_size)), fft_size)
+            energy = np.concatenate(([0.0], np.cumsum(segment * segment)))
+            difference = np.maximum(0.0, energy[comparison] + energy[lags + comparison] - energy[lags] - 2.0 * correlation[lags])
+            expected = np.ones(len(lags) + 1)
+            expected[1:] = difference * lags / np.maximum(np.cumsum(difference), 1e-15)
+            np.testing.assert_array_equal(expected, actual)
+
+    def test_yin_multibatch_progress_and_frames_remain_in_order(self):
+        audio = melody([165, 0, 247], seconds_each=.37)[:-17]
+        with patch.object(worker, 'emit') as emit:
+            f0, confidence, rms = worker.yin_track(audio)
+        self.assertEqual(len(f0), (len(audio) + worker.HOP - 1) // worker.HOP)
+        np.testing.assert_array_equal(f0, worker.yin_track(audio, progress=False)[0])
+        self.assertEqual(len(confidence), len(rms))
+        self.assertAlmostEqual(float(np.median(f0[5:30])), 165, delta=1)
+        self.assertFalse(np.any(f0[43:66]))
+        self.assertAlmostEqual(float(np.median(f0[82:105])), 247, delta=1)
+        values = [call.args[0]['progress'] for call in emit.call_args_list]
+        self.assertEqual(values, sorted(set(values)))
+        self.assertEqual(values[-1], 80)
+
     def test_held_note_past_the_lyric_timing_stays_a_note_but_never_enters_the_next_line(self):
         voiced = np.zeros(1000, dtype=bool)
         voiced[100:400] = True    # sung from 1s to 4s
