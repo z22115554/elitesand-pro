@@ -507,10 +507,15 @@ function createPlayerMode({
 
   function projectedSetlist(base) {
     const item = queue.current();
+    const current = item && playback.started
+      ? { id: displayIdOf(item), title: publicItem(item).title, artist: publicItem(item).artist, playing: playback.isPlaying }
+      : null;
+    const songKey = current && ctx.getSetlistSongKey?.(item.libraryId, 0);
+    if (songKey) current.songKey = songKey;
     return {
       ...base,
       songs: [],
-      current: item && playback.started ? { id: displayIdOf(item), title: publicItem(item).title, artist: publicItem(item).artist, playing: playback.isPlaying } : null,
+      current,
       currentTrackStarted: playback.started,
       upcoming: [],
     };
@@ -545,7 +550,7 @@ function createPlayerMode({
     if (mode !== 'player') return;
     const base = ctx.getReadOnlyState ? ctx.getReadOnlyState() : null;
     if (base) toReadOnly('state:sync', base);
-    if (ctx.getReadOnlySetlistPayload) toReadOnly('setlist:update', ctx.getReadOnlySetlistPayload());
+    ctx.emitReadOnlySetlist?.();
   }
 
   // ═══════════════════════ 模式切換 ═══════════════════════
@@ -981,6 +986,8 @@ function createPlayerMode({
     playback.currentTime = 0;
     playback.lastUpdateAt = now();
     if (item.videoId && !item.libraryId) cache.touch(item.videoId);
+    // 只有曲庫項目具備可供調性服務解析的原曲識別碼。
+    if (item.libraryId) ctx.onTrackPlayback?.(item.libraryId);
     toReadOnly('speed:update', 1);
     toReadOnly('play:track', displayTrack(item, { autoplay: true }));
     emitDisplayState();
@@ -1009,7 +1016,7 @@ function createPlayerMode({
     playback.isPlaying = playing === true;
     playback.lastUpdateAt = now();
     toReadOnly('play:toggle', { playing: playback.isPlaying });
-    toReadOnly('setlist:update', ctx.getReadOnlySetlistPayload?.());
+    ctx.emitReadOnlySetlist?.();
     emitState();
     return { ok: true };
   }
@@ -1152,7 +1159,7 @@ function createPlayerMode({
             romanizeIfNeeded(current);
           }
           // 歌名變了：OBS 歌單的「正在播放」也跟著換（只送歌單，不送整包 state:sync，鐵則 5）。
-          if (titleBefore !== publicItem(current).title && ctx.getReadOnlySetlistPayload) toReadOnly('setlist:update', ctx.getReadOnlySetlistPayload());
+          if (titleBefore !== publicItem(current).title) ctx.emitReadOnlySetlist?.();
         }
       }
       emitState();
@@ -1430,7 +1437,9 @@ function createPlayerMode({
       ? [current, upNext, ...items.filter((it) => it.key !== current.key && it.key !== upNext.key)]
       : items;
     return {
-      currentTrack: current && playback.started ? row(current) : null,
+      currentTrack: current && playback.started
+        ? { ...row(current), ...(current.libraryId ? { libraryId: current.libraryId } : {}) }
+        : null,
       playlist: ordered.map(row),
       session: { songs: [] },
     };

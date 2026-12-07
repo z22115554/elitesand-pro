@@ -153,6 +153,8 @@
 
     // ── 顯示開關（布林 → data-attr，invert：欄位 true 時「不加」data-attr）──
     { key: 'showArtist', type: 'boolean', default: true, domId: 'sls-show-artist', dataAttr: 'data-hide-artist', invert: true },
+    // 調性：接在「正在播放」那首的歌手名字後面（伺服器的 setlist payload current.songKey）。預設關，不改變既有直播畫面。
+    { key: 'showKey', type: 'boolean', default: false, domId: 'sls-show-key' },
     { key: 'showNumber', type: 'boolean', default: true, domId: 'sls-show-number', dataAttr: 'data-hide-num', invert: true },
     { key: 'strikethrough', type: 'boolean', default: false, domId: 'sls-strikethrough', dataAttr: 'data-strike', invert: false },
     // 圓角氣泡：背景的莓果球體與薄荷圓環純裝飾，預設關閉（不影響資訊本身，先讓畫面乾淨）

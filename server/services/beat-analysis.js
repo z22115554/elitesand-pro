@@ -144,8 +144,8 @@ function readCache(cacheFile, stamp) {
   return null;
 }
 
-function decodeMono(sourcePath, ffmpegPath) {
-  return new Promise((resolve) => {
+function decodeMono(sourcePath, ffmpegPath, { reportSpawnError = false } = {}) {
+  return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0, aborted = false;
     const limit = MAX_SECONDS * SAMPLE_RATE * 4;
@@ -158,7 +158,12 @@ function decodeMono(sourcePath, ffmpegPath) {
       if (total > limit) { aborted = true; child.kill(); return; }
       chunks.push(c);
     });
-    child.on('error', () => { clearTimeout(timer); resolve(null); });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      // 調性分析需要區分執行檔無法啟動和音檔解碼失敗。
+      if (reportSpawnError) reject(err);
+      else resolve(null);
+    });
     child.on('close', (code) => {
       clearTimeout(timer);
       if (aborted || code !== 0) { resolve(null); return; }
@@ -204,4 +209,4 @@ async function getBeatmap(sourcePath, { cacheDir, runQueued, ffmpegPath, log } =
   return job;
 }
 
-module.exports = { analyzePcm, getBeatmap, cachePathFor, decodeMono, SAMPLE_RATE, RATE };
+module.exports = { analyzePcm, getBeatmap, cachePathFor, decodeMono, SAMPLE_RATE, MAX_SECONDS, RATE };

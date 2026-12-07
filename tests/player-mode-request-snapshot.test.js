@@ -60,7 +60,7 @@ test('Twitch 點歌快照保留佇列順序和更新後名稱，不查本機歌�
   assert.equal(player.start(rows[500].key).ok, true);
   libraryReads = audioChecks = lyricsReads = 0;
   const playing = player.requestSnapshot();
-  assert.deepEqual(playing.currentTrack, { id: 't500', title: '本機 500', artist: '原歌手' });
+  assert.deepEqual(playing.currentTrack, { id: 't500', title: '本機 500', artist: '原歌手', libraryId: 't500' });
   assert.deepEqual(playing.playlist, snapshot.playlist);
   assert.deepEqual(idleCounts, [0, 0, 0]);
   assert.deepEqual([libraryReads, audioChecks, lyricsReads], [0, 0, 0]);

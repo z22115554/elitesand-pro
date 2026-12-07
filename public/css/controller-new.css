@@ -165,6 +165,13 @@ body.controller {
 /* ═══ 變調/變速 stepper（手機版，大觸控）═══ */
 .ctrl-stepper-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .ctrl-stepper-row .lbl { font-size: 13px; color: var(--text-dim); width: 36px; flex-shrink: 0; }
+/* 調性（app-song-key.js） */
+.ctrl-stepper-row.song-key { align-items: baseline; }
+.ctrl-stepper-row.song-key[hidden] { display: none; }
+.song-key .song-key-value { font-size: 15px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.song-key .song-key-note { font-size: 12px; color: var(--text-faint, var(--text-dim)); }
+.song-key.is-pending .song-key-value,
+.song-key.is-unknown .song-key-value { font-weight: 400; color: var(--text-dim); }
 .ctrl-stepper {
   display: inline-flex; align-items: center; flex: 1;
   border: 1px solid var(--border-strong); border-radius: var(--r-md);

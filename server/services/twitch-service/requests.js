@@ -2,6 +2,7 @@
 
 // Methods keep their original receiver and shared dependency instances.
 const { crypto, parseYouTubeUrl, isSingleVideoInMix, AudioProcessor, TwitchReplySettings, TwitchRequestSettings, log, REQUEST_TTL_MS, ADMIN_ACTION_TIMEOUT_MS, CHAT_REPLY_USER_COOLDOWN_MS, CHAT_REPLY_GLOBAL_COOLDOWN_MS, HISTORY_MAX_ENTRIES, HISTORY_MAX_AGE_MS, normalizeShortRequestId, safeHistoryText, safeHistoryUrl, wait, toTimestamp, formatDuration, requesterKey, normalizeRequestSessionState } = require('./shared');
+const { describe, keyName } = require('../../../public/js/song-key-format');
 
 module.exports = {
   setReplySettings(settings) {
@@ -530,7 +531,33 @@ module.exports = {
     return details.join('；');
   },
 
+  async replyWithSongKey(event, current, trackId, pitchShift) {
+    if (!current) return this.sendConfiguredReply(event, 'noCurrentSong', { currentTitle: '', currentArtist: '' });
+    const values = { currentTitle: current.title || '', currentArtist: current.artist || '' };
+    const state = trackId && this.songKeys?.getCached(trackId);
+    if (state?.status === 'not_analyzed') this.songKeys.ensure(trackId);
+    if (['not_analyzed', 'queued', 'processing'].includes(state?.status)) {
+      return this.sendConfiguredReply(event, 'songKeyPending', values);
+    }
+    const shift = Number.isFinite(pitchShift) ? Math.round(pitchShift) : 0;
+    const result = state?.result;
+    const { label } = describe(result, shift);
+    if (state?.status !== 'ready' || !label) return this.sendConfiguredReply(event, 'songKeyUnknown', values);
+    return this.sendConfiguredReply(event, shift ? 'songKeyShifted' : 'songKey', {
+      ...values,
+      key: label,
+      originalKey: keyName(result.tonicPc, result.mode, 0),
+      shift: shift > 0 ? `+${shift}` : String(shift),
+    });
+  },
+
   async handleSelfServiceCommand(commandKey, event) {
+    if (commandKey === 'songKey') {
+      const route = this.activeRequestRoute();
+      const { currentTrack: current, pitchShift } = this.playbackSnapshotFor(route);
+      // 播放模式的影片識別碼可能不是曲庫識別碼，而且播放模式不套用直播變調。
+      return this.replyWithSongKey(event, current, route ? current?.libraryId : current?.id, route ? 0 : pitchShift);
+    }
     const { current, next, queuedCount } = this.playbackSummary();
     if (commandKey === 'currentSong') {
       await this.sendConfiguredReply(event, current ? 'currentSong' : 'noCurrentSong', {

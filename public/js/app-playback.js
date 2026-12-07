@@ -1486,6 +1486,7 @@
     }
     stopPlayback();
     state.currentTrackIndex = -1;
+    window.dispatchEvent(new CustomEvent('track:unloaded'));
     AppShared.renderPlaylist();
   });
 
@@ -1567,6 +1568,7 @@
     stopPlayback();
     if (window.AppBgm) window.AppBgm.syncWithPlayback(false, 'end');
     state.currentTrackIndex = -1;
+    window.dispatchEvent(new CustomEvent('track:unloaded'));
     AppShared.renderPlaylist();
     SocketClient.send('play:stop', {
       reason,

@@ -33,6 +33,7 @@ const SERVER_REQUIRED_PUBLIC_JS = [
   'custom-template-schema.js', // server/services/custom-template-*.js 共用客製模板 manifest／設定宣告的驗證
   'playback-sequence.js', // server/state/app-state.js、handlers/playback.js 共用尾奏收尾秒數驗證
   'setlist-style-schema.js',
+  'song-key-format.js', // server 端（歌單、Twitch !調性）與面板共用調名推導
   'twitch-reply-settings.js',
   'twitch-request-settings.js',
   'twitch-reward-settings.js',

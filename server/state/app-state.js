@@ -24,7 +24,8 @@ const { TEMPLATE_IDS, templateOverrides, sanitizeLyricPosition, APPEARANCE_VERSI
 const PlaybackSequence = require('../../public/js/playback-sequence');
 const { sanitizeTrack, sanitizeParsedLyrics, MAX_PLAYLIST_SIZE, sanitizeJsonObject, lrcDefaultOffset } = require('../utils/track-schema');
 const libraryStore = require('../services/library-store');
-const { emitToAccessRooms } = require('../utils/socket-broadcast');
+const { describe, keyName } = require('../../public/js/song-key-format');
+const { emitToAccessRooms, emitToControlClients, READ_ONLY_ROOM } = require('../utils/socket-broadcast');
 const { isTemplateOff, resolveTemplateId } = require('../utils/seasonal-templates');
 
 const log = createLogger('State');
@@ -103,7 +104,7 @@ const SETLIST_IDLE_LAYOUTS = SETLIST_LAYOUTS.filter((layout) => !['now-playing',
  * 建立狀態容器
  * @param {import('socket.io').Server} io - 廣播用
  */
-function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
+function createAppState(io, { onRestoreLiveSession = () => {}, songKeys = null } = {}) {
   const stateSyncMetrics = {
     samples: 0,
     lastBytes: 0,
@@ -577,6 +578,15 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
     return item;
   }
 
+  function getSetlistSongKey(trackId, pitchShift) {
+    const state = trackId && songKeys?.getCached(trackId);
+    if (state?.status !== 'ready') return undefined;
+    const shift = Number.isFinite(pitchShift) ? Math.round(pitchShift) : 0;
+    const { label, ambiguous } = describe(state.result, shift);
+    if (!label) return undefined;
+    return { label, original: keyName(state.result.tonicPc, state.result.mode, 0), shift, ambiguous };
+  }
+
   function setlistPayload({ includeStyles = true } = {}) {
     const pl = Array.isArray(playState.playlist) ? playState.playlist : [];
     const cur = playState.currentTrack;
@@ -625,6 +635,8 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
       layout: playState.setlistLayout || 'classic',
       idleLayout: playState.setlistIdleLayout,
     };
+    const songKey = getSetlistSongKey(cur?.id, playState.pitchShift);
+    if (songKey) payload.current.songKey = songKey;
     if (!includeStyles) return payload;
     return {
       ...payload,
@@ -647,9 +659,43 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
     return readOnlyProjection ? readOnlyProjection.setlist(base) : base;
   }
 
+  // 各模式記住最近送出的調名。讀取快照不會改變廣播紀錄。
+  let liveSetlistKeyLabel;
+  let readOnlySetlistKeyLabel;
+
+  function emitLiveSetlist(payload) {
+    liveSetlistKeyLabel = payload.current?.songKey?.label;
+    if (readOnlyProjection) emitToControlClients(io, 'setlist:update', payload);
+    else io.emit('setlist:update', payload);
+  }
+
+  function emitReadOnlySetlist(payload = getReadOnlySetlistPayload()) {
+    readOnlySetlistKeyLabel = payload.current?.songKey?.label;
+    io.to?.(READ_ONLY_ROOM).emit('setlist:update', payload);
+  }
+
   function emitSetlist() {
-    if (!readOnlyProjection) { io.emit('setlist:update', setlistPayload()); return; }
-    emitToAccessRooms(io, 'setlist:update', setlistPayload(), getReadOnlySetlistPayload());
+    const payload = setlistPayload();
+    emitLiveSetlist(payload);
+    if (readOnlyProjection) emitReadOnlySetlist(readOnlyProjection.setlist(payload));
+  }
+
+  // 只更新控制端（例如直播變調）：播放模式的唯讀投影沒有變調，不必跟著重送。
+  function emitLiveSetlistOnly() {
+    emitLiveSetlist(setlistPayload());
+  }
+
+  function onSongKeyUpdate({ trackId }) {
+    if (playState.currentTrack?.id === trackId) {
+      const payload = setlistPayload();
+      if (payload.current?.songKey?.label !== liveSetlistKeyLabel) emitLiveSetlist(payload);
+    }
+    if (readOnlyProjection) {
+      const payload = getReadOnlySetlistPayload();
+      if (payload.current?.id === trackId && payload.current.songKey?.label !== readOnlySetlistKeyLabel) {
+        emitReadOnlySetlist(payload);
+      }
+    }
   }
 
   /**
@@ -934,9 +980,13 @@ function createAppState(io, { onRestoreLiveSession = () => {} } = {}) {
     persistState,
     setlistPayload,
     getReadOnlySetlistPayload,
+    getSetlistSongKey,
+    emitReadOnlySetlist,
+    onSongKeyUpdate,
     setReadOnlyProjection,
     isReadOnlyProjected: () => !!readOnlyProjection,
     emitSetlist,
+    emitLiveSetlistOnly,
     recordSessionSong,
     markTrackPlayed,
     reconcilePlaybackProgress,

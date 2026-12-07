@@ -633,6 +633,12 @@
                   </div>
                   <button id="pitch-reset" class="btn btn-sm btn-ghost" type="button" data-i18n="common.reset">重置</button>
                   <input id="pitch-slider" type="range" min="-12" max="12" step="1" value="0" hidden>
+                  <!-- 調性：原調由伺服器背景分析，加上變調半音推導目前的調（app-song-key.js） -->
+                  <span id="song-key" class="song-key" hidden>
+                    <span class="song-key-label" data-i18n="home.songKey">調性</span>
+                    <span class="song-key-value" data-song-key="value"></span>
+                    <span class="song-key-note" data-song-key="note" hidden></span>
+                  </span>
                 </div>
               </div>
               <button id="btn-emergency" class="np-emergency" type="button" data-i18n="home.emergency">緊急隱藏</button>
@@ -3483,6 +3489,10 @@
                   <div class="label">顯示歌手名字</div>
                   <label class="switch"><input id="sls-show-artist" type="checkbox" checked><span class="track"></span></label>
                 </div>
+                <div class="switch-row" data-sl-layout="classic simple timeline diagonal constellation billboard cards signal index label glow round pager haunt minimal-board flap note film now-playing">
+                  <div><div class="label" data-i18n="settings.setlist.showKey">顯示調性</div><div class="sub" data-i18n="settings.setlist.showKeyHint">接在正在播放那首的歌手名字後面；關掉「顯示歌手名字」時也會一起隱藏。</div></div>
+                  <label class="switch"><input id="sls-show-key" type="checkbox"><span class="track"></span></label>
+                </div>
                 <div class="switch-row" data-sl-layout="classic simple constellation billboard cards index label glow round pager haunt">
                   <div class="label">已唱歌曲加上刪除線</div>
                   <label class="switch"><input id="sls-strikethrough" type="checkbox"><span class="track"></span></label>
@@ -4985,6 +4995,8 @@
   <script src="/js/playback-sequence.js"></script>
   <script src="/js/app-bgm.js"></script>
   <script src="/js/app-playback.js"></script>
+  <script src="/js/song-key-format.js"></script>
+  <script src="/js/app-song-key.js"></script>
   <script src="/js/app-section-design.js"></script>
   <script src="/js/section-analysis-client.js"></script>
   <script src="/js/lyric-word-timing.js"></script>

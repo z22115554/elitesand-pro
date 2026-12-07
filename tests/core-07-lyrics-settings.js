@@ -280,10 +280,14 @@ const TwitchRequestSettings = require('../public/js/twitch-request-settings');
 const TwitchRewardSettings = require('../public/js/twitch-reward-settings');
 
 test('Twitch 自訂回覆契約涵蓋點歌生命週期、管理員操作與變數拼字', () => {
-  eq(TwitchReplySettings.REPLY_DEFINITIONS.length, 45);
+  eq(TwitchReplySettings.REPLY_DEFINITIONS.length, 49);
   const defaults = TwitchReplySettings.getDefaults();
   eq(defaults.enabled, true);
   eq(defaults.replies.retryableFailure.enabled, false);
+  for (const key of ['songKey', 'songKeyShifted', 'songKeyPending', 'songKeyUnknown']) {
+    eq(defaults.replies[key].enabled, true);
+    eq(TwitchReplySettings.validateTemplate(defaults.replies[key].template).valid, true);
+  }
   eq(TwitchReplySettings.validateTemplate('完成：{title}').valid, true);
   eq(TwitchReplySettings.renderTemplate('完成：{title}', { title: '測試歌曲' }), '完成：測試歌曲');
   const typo = TwitchReplySettings.validateTemplate('完成：{titel}');
@@ -326,13 +330,15 @@ test('Twitch 點歌規則契約驗證自訂指令、別名與聊天室徽章權�
   eq(validation.ok, true);
   eq(TwitchRequestSettings.matchCommand('!SONG https://youtu.be/dQw4w9WgXcQ', settings).argument, 'https://youtu.be/dQw4w9WgXcQ');
   eq(TwitchRequestSettings.matchCommand('!目前歌曲', settings).key, 'currentSong');
+  eq(TwitchRequestSettings.matchCommand('!調性', settings).key, 'songKey');
+  eq(JSON.stringify(settings.commands.songKey), JSON.stringify({ ...settings.commands.currentSong, command: '!調性' }));
   eq(TwitchRequestSettings.matchCommand('!來一首', settings).command, '!來一首');
   eq(TwitchRequestSettings.matchCommand('!唱歌曲 https://youtu.be/dQw4w9WgXcQ', settings), null);
   eq(TwitchRequestSettings.permissionAllows({ badges: [{ set_id: 'subscriber' }] }, 'subscriber'), true);
   eq(TwitchRequestSettings.permissionAllows({ badges: [{ set_id: 'vip' }] }, 'subscriber'), true);
   eq(TwitchRequestSettings.permissionAllows({ badges: [] }, 'subscriber'), false);
   eq(TwitchRequestSettings.permissionAllows({ chatter_user_id: '7', broadcaster_user_id: '7', badges: [] }, 'moderator'), true);
-  eq(TwitchRequestSettings.COMMAND_DEFINITIONS.length, 14);
+  eq(TwitchRequestSettings.COMMAND_DEFINITIONS.length, 15);
   eq(settings.commands.adminOpen.enabled, false);
   const adminMatch = TwitchRequestSettings.matchCommand('!開放點歌', { ...settings, commands: { ...settings.commands, adminOpen: { ...settings.commands.adminOpen, enabled: true } } });
   eq(adminMatch.definition.adminOnly, true);

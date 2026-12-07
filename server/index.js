@@ -525,6 +525,35 @@ app.get('/spectrum/:id', async (req, res) => {
   }
 });
 
+// ─── 歌曲調性：原曲分析（唯讀查詢沿用頻譜的媒體授權）───
+const { createSongKeyService, validTrackId: validSongKeyTrackId } = require('./services/song-key-service');
+const { requireMediaAccess } = require('./middleware/require-media-access');
+const requirePin = require('./middleware/require-pin');
+const songKeys = createSongKeyService({
+  dataDir,
+  downloadsDir,
+  runQueued: (job) => require('./services/audio-processor').runFfmpegQueued(job),
+  onUpdate: (update) => {
+    io.emit('song-key:update', update);
+    socketApi.onSongKeyUpdate(update);
+  },
+  log,
+});
+
+function sendSongKey(req, res, analyze) {
+  res.set('Cache-Control', 'no-store');
+  const trackId = req.params.trackId;
+  if (!validSongKeyTrackId(trackId)) return res.status(400).json({ status: 'failed', code: 'INVALID_TRACK_ID' });
+  const state = analyze ? songKeys.ensure(trackId) : songKeys.getCached(trackId);
+  if (['TRACK_NOT_FOUND', 'AUDIO_MISSING'].includes(state.code)) return res.status(404).json(state);
+  if (state.code === 'INVALID_AUDIO_PATH') return res.status(422).json(state);
+  const pending = state.status === 'queued' || state.status === 'processing';
+  return res.status(analyze && pending ? 202 : 200).json(state);
+}
+
+app.get('/api/song-keys/:trackId', requireMediaAccess, (req, res) => sendSongKey(req, res, false));
+app.post('/api/song-keys/:trackId/analyze', requirePin, (req, res) => sendSongKey(req, res, true));
+
 // ─── OBS 顯示端自訂背景圖（唯讀，不掛 PIN：<img>/CSS background 帶不了自訂 header，
 // 與 /audio、/api/cover 同一先例）───
 app.get('/background/:filename', (req, res) => {
@@ -603,6 +632,18 @@ const { createLiveLock } = require('./services/live-safety-lock');
 const { attachLiveSafetyCoordinator } = require('./services/live-safety-coordinator');
 const desktopLiveSafety = process.env.ELITESAND_SHELL === '1' && !!process.parentPort;
 const socketApi = socketHandler(io, {
+  songKeys,
+  onTrackPlayback: (trackId) => {
+    // 先完成播放事件，下一輪才查曲庫與快取。
+    setImmediate(() => {
+      try {
+        const state = songKeys.ensure(trackId, { notifyFailure: false });
+        if (state.status === 'failed') log.warn(`播放時無法排入歌曲調性分析 (${state.code})`);
+      } catch (err) {
+        log.warn(`播放時無法排入歌曲調性分析: ${err.message}`);
+      }
+    });
+  },
   createLiveSafety: desktopLiveSafety ? (previousSessionWasActive) => createLiveLock({
     profileDirectory: dataDir,
     previousSessionWasActive,
@@ -650,6 +691,7 @@ const twitch = new TwitchService({
     if (status.authorized && status.connected) retiredEventCleanup?.run();
   },
   getPlaybackSnapshot: () => socketApi.getState(),
+  songKeys,
 });
 socketApi.setTwitchService(twitch);
 attachLiveSafetyCoordinator(socketApi.liveSafety, process.parentPort, socketApi, () => twitch.refreshLiveState());
@@ -814,7 +856,6 @@ attachManualUpdateCheckCoordinator({
 // **跟本程式同一台機器**的 Stream Deck 成立。跑在另一台電腦上的 Stream Deck
 // 現在還需要 X-Elitesand-Controller（裝置配對取得），而「開啟網址」動作帶不了
 // 這個標頭——區網 Stream Deck 已不是支援情境，別再照這段註解假設它能用。
-const requirePin = require('./middleware/require-pin');
 const handleDeckCommand = (req, res) => {
   const action = req.params.action;
   const params = { ...req.query, ...(req.body || {}) };

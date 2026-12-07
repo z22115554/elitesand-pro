@@ -734,9 +734,16 @@
   // Socket 事件處理 - 更新 UI
   // ═══════════════════════════════════════════
 
+  // 通知調性顯示（app-song-key.js）目前是哪首歌；沒有瀏覽器事件環境時略過。
+  function announceSongKeyTrack(id) {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+    window.dispatchEvent(new CustomEvent('song-key:track', { detail: { id: id || null } }));
+  }
+
   // 播放歌曲
   SocketClient.on('play:track', (track) => {
     reconcileCurrentTrackIndex(track);
+    announceSongKeyTrack(track && track.id);
     dom.trackTitle.textContent = track.title || t('player.unknownTrack');
     dom.trackArtist.textContent = track.artist || '';
 
@@ -855,6 +862,7 @@
     if (state.currentTrack) {
       const track = state.currentTrack;
       reconcileCurrentTrackIndex(track);
+      announceSongKeyTrack(track.id);
       dom.trackTitle.textContent = track.title || t('player.unknownTrack');
       dom.trackArtist.textContent = track.artist || '';
       const coverUrl = safeHttpUrl(track.cover);
@@ -870,6 +878,7 @@
       }
     } else if (hasCurrentTrack) {
       reconcileCurrentTrackIndex(null);
+      announceSongKeyTrack(null);
       dom.trackTitle.textContent = t('player.noTrack');
       dom.trackArtist.textContent = '';
       dom.albumArt.style.backgroundImage = 'none';

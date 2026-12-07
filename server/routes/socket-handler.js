@@ -134,10 +134,13 @@ module.exports = function socketHandler(io, {
   getDisplayBuild = () => getDisplayRuntimeBuild(path.join(projectRoot, 'public')).build,
   usageTelemetry = defaultUsageTelemetry,
   createLiveSafety = null,
+  onTrackPlayback,
+  songKeys,
 } = {}) {
   // ─── 全域狀態（單一事實來源，含 state.json 還原）───
   let restoredLive = false;
-  const ctx = createAppState(io, { onRestoreLiveSession: (active) => { restoredLive = active; } });
+  const ctx = createAppState(io, { songKeys, onRestoreLiveSession: (active) => { restoredLive = active; } });
+  ctx.onTrackPlayback = onTrackPlayback;
   ctx.liveSafety = createLiveSafety?.(restoredLive) ?? null;
   const practiceOverlay = createPracticeOverlay();
 
@@ -951,6 +954,7 @@ module.exports = function socketHandler(io, {
     command: createDeckCommands(io, ctx),
     playerMode,
     getState: ctx.getPublicState,
+    onSongKeyUpdate: ctx.onSongKeyUpdate,
     // 歌曲庫背景重洗歌詞後，播放清單／目前歌曲裡同一首的副本一起換掉（鐵則 17：
     // 不同步的話下次存檔或廣播會用舊快照蓋回去）。不廣播：避免 OBS 重跑入場動畫，
     // 下一次正常同步就會帶到。手動指定歌詞的歌不會走到這裡。

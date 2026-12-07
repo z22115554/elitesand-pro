@@ -141,6 +141,8 @@
   // 目前套用的時間格式（由 applyStyle 更新）；'mmss' 預設 / 'hmmss' 帶小時 / 'none' 不顯示
   let curTimeFormat = 'mmss';
   let curStyle = {};
+  // 由下方 Socket 區塊設定（那裡才宣告 lastRawData）；樣式比資料早到時還是 null，不重繪。
+  let rerenderFromRaw = null;
   function fmtOffset(ms) {
     if (curTimeFormat === 'none') return '';
     const t = Math.floor((ms || 0) / 1000);
@@ -207,12 +209,17 @@
     if (lastIsCurrent) { current = last; past = songs.slice(0, -1); }
     else if (data.current) { current = data.current; past = songs; }
     const pastMapped = past.map((s) => ({ title: s2tSong(s, s.title), artist: s2tSong(s, s.artist), offset: s.offset, key: keyOf(s) }));
+    // 調性只跟「正在播放」那首：接在歌手名字後面，所有版型共用同一行，不必每個版型各自排版。
+    // 識別用的 key 仍用原本的歌手名字，變調時不會被當成換歌而重播進場動畫。
+    const songKey = curStyle.showKey === true && current && data.current && data.current.songKey
+      && typeof data.current.songKey.label === 'string' ? data.current.songKey.label.slice(0, 16) : '';
+    const currentArtist = current ? s2tSong(current, current.artist) : '';
     return {
       active: !!data.active,
       startedAt: data.startedAt || null,
       showTime: pastMapped.some((s) => (s.offset || 0) > 0), // 時間全 0（未開台）就不顯示時間欄
       past: pastMapped,
-      current: current ? { title: s2tSong(current, current.title), artist: s2tSong(current, current.artist), key: keyOf(current) } : null,
+      current: current ? { title: s2tSong(current, current.title), artist: songKey ? (currentArtist ? `${currentArtist} · ${songKey}` : songKey) : currentArtist, key: keyOf(current) } : null,
       // 正在播放（不是暫停）：只給音波、唱片轉盤這類裝飾用。哪首是目前歌曲照上面的 id 判斷，
       // 絕不可拿這個旗標來分組（暫停時歌還沒唱完，見「歌單暫停時仍將目前歌曲保留在正在播放」）。
       playing: !!current && isPlayingFlag(data),
@@ -350,6 +357,7 @@
     const num = (k, d) => (has(k) ? Number(s[k]) : d);
 
     // 先更新 curStyle，讓 measuredFit() 讀得到這次的「整體縮放」，再套用會被 fit 帶動的欄位。
+    const showKeyChanged = (curStyle.showKey === true) !== (s.showKey === true);
     curStyle = s;
     if (typeof s.timeFormat === 'string') curTimeFormat = s.timeFormat;
     applyPanelRect();
@@ -474,6 +482,8 @@
     const schema = window.SetlistStyleSchema;
     const needsRerender = schema && schema.FIELDS.some((f) => f.needsRerender && has(f.key));
     if (rerender && needsRerender) renderActive();
+    // 調性開關是在 normalize() 寫進 model 的，切換時要用原始資料重新整理一次。
+    if (rerender && showKeyChanged && rerenderFromRaw) rerenderFromRaw();
 
     applyLabels();
   }
@@ -1391,6 +1401,9 @@
       if (eyeText) eyeText.textContent = lastLabels.nowPlaying.replace(/^[▶►]\s*/, '');
       const idle = live.querySelector('.np-idle');
       if (idle) idle.textContent = npIdleText();
+      // 歌手那一行可能後來才多出調性（分析完成、變調），同一首歌不重建卡片，就地換字
+      const artist = live.querySelector('.np-artist');
+      if (artist && cur) { artist.textContent = cur.artist || ''; artist.hidden = !cur.artist; }
     },
   };
 
@@ -1491,6 +1504,7 @@
   // 記住最近一次收到的原始資料，簡轉繁設定切換時要用同一份原始資料重新 normalize，
   // 不能只改旗標不重繪——normalize() 是唯一做轉換的地方，且轉換結果已經寫進 model 裡。
   let lastRawData = null;
+  rerenderFromRaw = () => { if (lastRawData) renderSetlist(); };
   let setlistSnapshot = null;
   let editingLayout = null;
   let layoutDemoData = null;

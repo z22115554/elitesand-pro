@@ -199,6 +199,12 @@
       <button id="ctrl-pitch-reset" class="btn btn-sm btn-ghost" type="button" data-i18n="common.reset">重置</button>
       <input id="ctrl-pitch-slider" type="range" min="-12" max="12" step="1" value="0" hidden>
     </div>
+    <!-- 調性：原調由伺服器背景分析，加上變調半音推導目前的調（app-song-key.js） -->
+    <div id="ctrl-song-key" class="ctrl-stepper-row song-key" hidden>
+      <span class="lbl" data-i18n="home.songKey">調性</span>
+      <span class="song-key-value" data-song-key="value"></span>
+      <span class="song-key-note" data-song-key="note" hidden></span>
+    </div>
     <div class="ctrl-stepper-row">
       <span class="lbl" data-i18n="controller.speed">變速</span>
       <div class="ctrl-stepper">
@@ -291,6 +297,8 @@
   <!-- 已安裝的客製歌詞模板 id：讓遙控器改設定時不會把它們當成未知模板改回經典 -->
   <script src="/js/custom-template-schema.js"></script>
   <script src="/custom-templates/registry.js"></script>
+  <script src="/js/song-key-format.js"></script>
+  <script src="/js/app-song-key.js"></script>
   <script src="/js/controller.js"></script>
 </body>
 </html>

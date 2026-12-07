@@ -35,6 +35,7 @@ function createDeckCommands(io, ctx) {
         playState.isPlaying = !playState.isPlaying;
         if (playState.isPlaying && playState.currentTrack) {
           playState.currentTrackStarted = true;
+          ctx.onTrackPlayback?.(playState.currentTrack.id);
           if (typeof markTrackPlayed === 'function') markTrackPlayed(playState.currentTrack);
           if (typeof recordSessionSong === 'function') recordSessionSong();
         }

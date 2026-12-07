@@ -126,6 +126,9 @@ function registerPlaybackHandlers(io, socket, ctx) {
     // 媒體庫：記錄一次播放 + 累加播放次數（連同歌詞/檔名/變調一起存）
     try { libraryStore.recordPlay(track); } catch (e) { /* 不影響播放 */ }
 
+    // 調性在背景分析：載入就排（不必等開始播放），主播唱之前就看得到調。
+    ctx.onTrackPlayback?.(trackId);
+
     const playTrackPayload = {
       ...track,
       offset,
@@ -211,6 +214,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
     playState.isPlaying = (typeof val === 'boolean') ? val : !playState.isPlaying;
     if (playState.isPlaying && playState.currentTrack) {
       playState.currentTrackStarted = true;
+      ctx.onTrackPlayback?.(playState.currentTrack.id);
       if (typeof markTrackPlayed === 'function') markTrackPlayed(playState.currentTrack);
     }
     playState.lastStateUpdateTimestamp = Date.now();
@@ -404,6 +408,8 @@ function registerPlaybackHandlers(io, socket, ctx) {
       log.warn(`pitch:change semitones 超出範圍: ${semitones} (允許 -12 ~ 12)`);
       return;
     }
+    const trackId = playState.currentTrack?.id;
+    const previousKeyLabel = ctx.getSetlistSongKey?.(trackId, playState.pitchShift)?.label;
     playState.pitchShift = Math.max(-12, Math.min(12, semitones));
     playState.lastStateUpdateTimestamp = Date.now();
     log.info(`變調: ${playState.pitchShift} 半音`);
@@ -414,6 +420,8 @@ function registerPlaybackHandlers(io, socket, ctx) {
       try { libraryStore.updateMeta(id, { pitchShift: playState.pitchShift }); } catch (e) { /* 靜默 */ }
     }
     io.emit('pitch:update', playState.pitchShift);
+    const keyLabel = ctx.getSetlistSongKey?.(trackId, playState.pitchShift)?.label;
+    if (keyLabel !== previousKeyLabel) ctx.emitLiveSetlistOnly();
     persistState();
   });
 

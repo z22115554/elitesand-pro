@@ -20,7 +20,7 @@ const {
 const installMethods = require('./twitch-service/install-methods');
 
 class TwitchService {
-  constructor({ config, onStreamOnline, onStreamOffline, onRaid, onSupport, onSongRequest, onSongRequestExpired, onSongRequestCanceled, onSongRequestClosedExternally, onStatusChange, onRequestSettingsChange, onPanelAction, onPendingRequestsChanged, onHistoryChanged, getPlaybackSnapshot, practiceHistoryService = null, getPracticeHistoryService = null, pendingStore = requestStore, sessionStore = requestSessionStore, historyStore = requestHistoryStore, authStore = store, refundStore = refundDiskStore, timers = globalThis }) {
+  constructor({ config, onStreamOnline, onStreamOffline, onRaid, onSupport, onSongRequest, onSongRequestExpired, onSongRequestCanceled, onSongRequestClosedExternally, onStatusChange, onRequestSettingsChange, onPanelAction, onPendingRequestsChanged, onHistoryChanged, getPlaybackSnapshot, songKeys = null, practiceHistoryService = null, getPracticeHistoryService = null, pendingStore = requestStore, sessionStore = requestSessionStore, historyStore = requestHistoryStore, authStore = store, refundStore = refundDiskStore, timers = globalThis }) {
     this.config = config;
     this.onStreamOnline = onStreamOnline;
     this.onStreamOffline = onStreamOffline;
@@ -35,6 +35,7 @@ class TwitchService {
     this.onPanelAction = typeof onPanelAction === 'function' ? onPanelAction : null;
     this.onPendingRequestsChanged = typeof onPendingRequestsChanged === 'function' ? onPendingRequestsChanged : null;
     this.onHistoryChanged = typeof onHistoryChanged === 'function' ? onHistoryChanged : null;
+    this.songKeys = songKeys;
     this.getPlaybackSnapshot = typeof getPlaybackSnapshot === 'function' ? getPlaybackSnapshot : () => ({});
     // Lazy lookup keeps ordinary requests independent of practice history storage.
     this.getPracticeHistoryService = typeof getPracticeHistoryService === 'function'

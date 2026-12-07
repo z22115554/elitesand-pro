@@ -312,6 +312,7 @@
   const searchEntries = [
     { label: '每人冷卻／全域冷卻', category: '指令', terms: '冷卻 cooldown 每人 全域', pane: 'commands', commandKey: 'request', focusId: 'twitch-command-user-cooldown' },
     { label: '目前歌曲指令', category: '指令', terms: '目前歌曲 current song', pane: 'commands', commandKey: 'currentSong', focusId: 'twitch-command-name' },
+    { label: '目前調性指令', category: '指令', terms: '調性 調 key 變調 移調 原調', pane: 'commands', commandKey: 'songKey', focusId: 'twitch-command-name' },
     { label: '取消點歌指令', category: '指令', terms: '取消 點歌 退款', pane: 'commands', commandKey: 'cancelRequest', focusId: 'twitch-command-name' },
     { label: '待確認總上限', category: '接受規則', terms: '上限 數量 待確認', pane: 'rules', focusId: 'twitch-request-max-pending' },
     { label: '重複歌曲檢查範圍', category: '接受規則', terms: '重複 待確認 播放清單 本場 最近', pane: 'rules', focusId: 'twitch-request-duplicate-scope' },
@@ -1495,7 +1496,7 @@
     el('twitch-reward-save')?.addEventListener('click', () => saveRewardSettings(rewardDraft, '忠誠點數獎勵已同步'));
     el('twitch-reply-save')?.addEventListener('click', () => saveReplySettings(replyDraft, '聊天室回覆設定已儲存'));
     el('twitch-command-edit-reply')?.addEventListener('click', () => {
-      const replyByCommand = { request: 'received', currentSong: 'currentSong', nextSong: 'nextSong', myRequests: 'myRequests', position: 'requestPosition', cancelRequest: 'requestCanceled', rules: 'requestRules', queueSummary: 'queueSummary', adminOpen: 'adminRequestOpened', adminPause: 'adminRequestPaused', adminReject: 'adminRequestRejected', adminRemove: 'adminRequestRemoved', adminPromote: 'adminRequestPromoted', adminSkip: 'adminSkipped' };
+      const replyByCommand = { request: 'received', currentSong: 'currentSong', songKey: 'songKey', nextSong: 'nextSong', myRequests: 'myRequests', position: 'requestPosition', cancelRequest: 'requestCanceled', rules: 'requestRules', queueSummary: 'queueSummary', adminOpen: 'adminRequestOpened', adminPause: 'adminRequestPaused', adminReject: 'adminRequestRejected', adminRemove: 'adminRequestRemoved', adminPromote: 'adminRequestPromoted', adminSkip: 'adminSkipped' };
       activeReplyKey = replyByCommand[activeCommandKey] || 'received';
       renderReplyEvents(); loadReplyEditor(); switchManagementPane('replies');
       window.setTimeout(() => el('twitch-reply-template')?.focus(), 0);

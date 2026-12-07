@@ -522,6 +522,7 @@
       // 沒播歌時的待機文字（所有版型；單曲看板與其他版型各有一個開關，依版型輪流顯示）
       fieldOf('sls-now-idle-show'), fieldOf('sls-idle-slot-show'), byId('sls-idle-text-field'),
       fieldOf('sls-show-artist'),
+      fieldOf('sls-show-key'),
       fieldOf('sls-done-opacity'), fieldOf('sls-strikethrough'),
     ].filter(Boolean).forEach((node) => s2.sec.appendChild(node));
 

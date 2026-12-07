@@ -6,14 +6,16 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../server/services/spectrum-analysis.js'), 'utf8');
+const spectrumPath = require.resolve('../server/services/spectrum-analysis');
+const requireFromSpectrum = require('node:module').createRequire(spectrumPath);
+const source = fs.readFileSync(spectrumPath, 'utf8');
 const { SAMPLE_RATE } = require('../server/services/beat-analysis');
 
 function createFixture(t, decode) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'es-spectrum-slices-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const context = {
-    require(name) { return name === './beat-analysis' ? { SAMPLE_RATE, decodeMono: decode } : require(name); },
+    require(name) { return name === './beat-analysis' ? { SAMPLE_RATE, decodeMono: decode } : requireFromSpectrum(name); },
     module: { exports: {} }, Buffer, setImmediate,
   };
   vm.runInNewContext(source, context);

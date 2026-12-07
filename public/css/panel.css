@@ -411,6 +411,16 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 .np-pitch .stepper-row { display: flex; align-items: center; gap: 6px; margin: 0; }
 .np-pitch .sl-label { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; color: var(--text-faint); }
 .np-pitch #pitch-reset { display: none; }
+/* 調性（app-song-key.js）：跟在變調步進器後面，字樣與「變調」標籤同一套；不確定時降為次要色 */
+/* 固定寬度：數值變長（出現「原調」）時不能把左邊的 −／+ 推走，否則連點會按錯 */
+.np-pitch .song-key { display: inline-flex; align-items: baseline; gap: 6px; margin-left: 6px; width: 150px; flex: none; overflow: hidden; white-space: nowrap; }
+.np-pitch .song-key[hidden] { display: none; }
+.song-key .song-key-label { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; color: var(--text-faint); }
+.song-key .song-key-value { font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.song-key .song-key-note { font-size: 11px; color: var(--text-faint); }
+.song-key.is-pending .song-key-value,
+.song-key.is-unknown .song-key-value { font-weight: 400; color: var(--text-faint); }
+.song-key.is-ambiguous .song-key-value { color: var(--text-dim); }
 .live-bar .np-emergency { height: 36px; border-radius: var(--r-sm); font-weight: 700; }
 
 /* 左欄：加歌列＋清單 */

@@ -49,6 +49,7 @@ const TwitchRequestSettings = (() => {
   const COMMAND_DEFINITIONS = Object.freeze([
     { key: 'request', group: 'viewer', label: '點歌', description: '送出一個 YouTube 單曲連結，等待主播確認。', command: '!點歌', userCooldownSeconds: 0, globalCooldownSeconds: 0 },
     { key: 'currentSong', group: 'viewer', label: '目前歌曲', description: '查詢現在載入或播放中的歌曲。', command: '!目前歌曲', userCooldownSeconds: 10, globalCooldownSeconds: 2 },
+    { key: 'songKey', group: 'viewer', label: '目前調性', description: '查詢目前歌曲的調；主播有變調時會一起說原調。', command: '!調性', userCooldownSeconds: 10, globalCooldownSeconds: 2 },
     { key: 'nextSong', group: 'viewer', label: '下一首', description: '查詢播放清單中的下一首歌。', command: '!下一首', userCooldownSeconds: 10, globalCooldownSeconds: 2 },
     { key: 'myRequests', group: 'viewer', label: '我的點歌', description: '列出自己仍在待確認區的點歌。', command: '!我的點歌', userCooldownSeconds: 10, globalCooldownSeconds: 2 },
     { key: 'position', group: 'viewer', label: '順位', description: '查詢自己最新一筆待確認點歌的順位。', command: '!順位', userCooldownSeconds: 10, globalCooldownSeconds: 2 },
