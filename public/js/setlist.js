@@ -1228,6 +1228,7 @@
   // ═══════════════════════════════════════════
   const MB_STARS = [[8, 18, 0.9], [91, 12, 0.7], [84, 72, 1.1], [14, 80, 0.6], [62, 8, 0.8]];
   let mbLastKey = null;
+  const mbTickerTimers = new WeakMap();
   const minimalBoard = {
     mount(root) {
       mbLastKey = null;
@@ -1274,35 +1275,54 @@
       root.querySelector('#mb-foot-lbl').textContent = lastLabels.done;
       const track = root.querySelector('#mb-track');
       const text = past.map((s) => s.title).join('　·　');
-      track.textContent = '';
-      const one = document.createElement('span');
-      one.className = 'mb-seg';
-      one.textContent = text;
-      track.appendChild(one);
-      track.classList.remove('is-moving');
-      track.style.removeProperty('--mb-dur');
-      if (!text) return;
-      // 來源被藏起來或剛載入時量到的寬度是 0：晚一點再量（最多約 10 秒），
-      // 不然會被當成「放得下」而永遠不捲（OBS 切場景、面板預覽換尺寸都會碰到）。
+      let one = track.firstElementChild;
+      if (!text || one?.textContent !== text) {
+        clearTimeout(mbTickerTimers.get(track));
+        mbTickerTimers.delete(track);
+        track.classList.remove('is-moving');
+        track.style.removeProperty('--mb-dur');
+        if (!text) { track.replaceChildren(); return; }
+        one = document.createElement('span');
+        one.className = 'mb-seg';
+        one.textContent = text;
+        track.replaceChildren(one);
+      }
+      // 暫停、續播等快照若沒有改已唱歌曲，保留正在捲動的節點與動畫。
+      // 仍重看寬度與速度設定，避免來源縮放／換字型後卡在舊的距離。
+      if (mbTickerTimers.has(track)) return;
+      const ticker = root.querySelector('#mb-ticker');
       let tries = 0;
+      const scheduleMeasure = (delay) => mbTickerTimers.set(track, setTimeout(measure, delay));
       const measure = () => {
-        const ticker = root.querySelector('#mb-ticker');
-        if (!ticker || !one.isConnected) return;
+        mbTickerTimers.delete(track);
+        if (!one.isConnected) return;
         if (ticker.clientWidth === 0) {
-          if (tries++ < 20) setTimeout(measure, 500);
+          // OBS 場景隱藏或剛載入，不把 0 當作有效寬度；最多再試約 10 秒。
+          if (tries++ < 20) scheduleMeasure(500);
           return;
         }
-        if (one.scrollWidth <= ticker.clientWidth + 2) return; // 放得下就靜止
-        // 放不下：複製一份接在後面，整條往左移一份的寬度，接縫不跳
-        const copy = one.cloneNode(true);
-        copy.setAttribute('aria-hidden', 'true');
-        track.appendChild(copy);
+        const duplicate = one.nextElementSibling;
+        if (one.scrollWidth <= ticker.clientWidth + 2) {
+          if (duplicate) {
+            duplicate.remove();
+            track.classList.remove('is-moving');
+            track.style.removeProperty('--mb-dur');
+          }
+          return;
+        }
+        if (!duplicate) {
+          // 兩份相同文字，捲到第二份開始時正好接回第一份。
+          const copy = one.cloneNode(true);
+          copy.setAttribute('aria-hidden', 'true');
+          track.appendChild(copy);
+        }
         const speed = Math.max(8, Number(curStyle.minimalTickerSpeed) || 24) * fitFactor;
-        track.style.setProperty('--mb-dur', `${Math.max(6, one.offsetWidth / speed).toFixed(2)}s`);
-        track.classList.add('is-moving');
+        const duration = `${Math.max(6, one.offsetWidth / speed).toFixed(2)}s`;
+        if (track.style.getPropertyValue('--mb-dur') !== duration) track.style.setProperty('--mb-dur', duration);
+        if (!duplicate) track.classList.add('is-moving');
       };
-      // 不用 requestAnimationFrame：來源在背景或被 OBS 節流時它不會觸發；讀寬度本身就會強制排版
-      setTimeout(measure, 30);
+      // 背景 OBS 來源的 rAF 可能暫停，排程仍用 timer。
+      scheduleMeasure(30);
     },
   };
 
