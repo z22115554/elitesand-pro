@@ -181,3 +181,50 @@ test('NEW 圓點：放進元素裡、不帶文字；停用中的按鈕放後面�
     await browser.close();
   }
 });
+
+test('點 NEW 圓點只清提示，不開始自動對時或切換設定', { skip: SKIP, timeout: 120000 }, async () => {
+  const { chromium } = require('playwright');
+  const browser = await launchBrowser(chromium);
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<!doctype html><html><body>
+      <button id="offset-auto" type="button" data-new-feature="auto-sync" data-new-placement="after">自動對時</button>
+      <button id="offset-auto-undo" type="button" hidden>還原</button>
+      <label id="option" for="remember"><span data-new-feature="per-song-volume">記住每首歌的音量</span></label>
+      <input id="remember" type="checkbox">
+      <span id="other-auto" data-new-feature="auto-sync">自動對時</span>
+    </body></html>`);
+    await page.addStyleTag({ path: path.join(__dirname, '..', 'public', 'css', 'panel.css') });
+    await page.evaluate(() => {
+      Date.now = () => Date.parse('2026-12-07T00:00:00');
+      window.requests = [];
+      window.AppShared = { state: { currentTrackIndex: 0, playlist: [{ id: 'track-1' }] } };
+      window.SocketClient = {
+        on() {},
+        sendWithCallback(command, payload, callback) {
+          window.requests.push({ command, payload });
+          callback({ ok: true, reason: 'NO_TIMESTAMPS' });
+        },
+      };
+    });
+    await page.addScriptTag({ path: path.join(__dirname, '..', 'public', 'js', 'auto-sync.js') });
+    await page.addScriptTag({ path: SCRIPT });
+
+    await page.locator('#offset-auto .new-badge').click();
+    assert.deepEqual(await page.evaluate(() => window.requests), []);
+    assert.equal(await page.locator('.new-badge[data-feature="auto-sync"]').count(), 0);
+
+    await page.locator('#option .new-badge').click();
+    assert.equal(await page.locator('#remember').isChecked(), false);
+    assert.equal(await page.locator('#option .new-badge').count(), 0);
+
+    await page.locator('#offset-auto').click();
+    assert.deepEqual(await page.evaluate(() => window.requests), [
+      { command: 'offset:auto', payload: { trackId: 'track-1', explicit: true } },
+    ]);
+    await page.locator('#option').click();
+    assert.equal(await page.locator('#remember').isChecked(), true);
+  } finally {
+    await browser.close();
+  }
+});

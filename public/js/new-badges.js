@@ -107,7 +107,12 @@
     badge.setAttribute('role', 'img');
     badge.setAttribute('aria-label', 'NEW');
     // 點圓點本身也算看過（2026-11-28 使用者：A–B 循環的 NEW 點不掉）
-    badge.addEventListener('click', () => markSeenAndRefresh(id));
+    badge.addEventListener('click', (event) => {
+      // 關掉提示不等於使用功能：避免啟動外層按鈕或 label 對應的控制項。
+      event.preventDefault();
+      event.stopPropagation();
+      markSeenAndRefresh(id);
+    });
     const slot = el.querySelector('[data-new-badge-slot]');
     // 會被停用的按鈕（例如練唱還沒準備好時的 A–B 循環）：停用時整顆按鈕連點擊事件都收不到，
     // 圓點放在裡面就永遠點不掉，所以改放在按鈕後面；輸入框、選單本身放不進子元素
