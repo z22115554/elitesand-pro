@@ -600,6 +600,25 @@ app.get('/background/:filename', (req, res) => {
     res.set('Cache-Control', 'no-cache');
     res.set('Cross-Origin-Resource-Policy', 'same-origin');
     res.set('Content-Type', file.mime);
+    if (file.mime === 'image/svg+xml') {
+      // Preserve inline presentation attributes if the image is opened as a document.
+      res.set('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+    }
+    if (file.mime === 'video/webm') {
+      const size = file.buffer.length;
+      res.set('Accept-Ranges', 'bytes');
+      // Only return ranges of the buffer that the store has already verified.
+      if (req.method === 'GET' && !req.headers['if-range'] && /^bytes=/i.test(req.headers.range || '')) {
+        const ranges = req.range(size, { combine: true });
+        if (ranges === -1) return res.status(416).set('Content-Range', `bytes */${size}`).end();
+        if (Array.isArray(ranges) && ranges.length === 1) {
+          const { start, end } = ranges[0];
+          res.set('Content-Range', `bytes ${start}-${end}/${size}`);
+          res.set('Content-Length', String(end - start + 1));
+          return res.status(206).end(file.buffer.subarray(start, end + 1));
+        }
+      }
+    }
     return res.send(file.buffer);
   });
 }

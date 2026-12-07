@@ -249,10 +249,19 @@ Promise 裡）呼叫：
 
 12. 檔案限制
 -----------
-  .estemplate 本身最大 32 MB；解開後全部最大 64 MB；最多 128 個檔案
-  template.js 2 MB；template.css 256 KB；預覽圖 2 MB；每張圖片 8 MB；每個字型 12 MB；txt 64 KB
+  .estemplate 本身最大 32 MiB，解開後全部最大 64 MiB，最多 128 個內容檔。
+  template.js 2 MiB，template.css 256 KiB，預覽圖 2 MiB，每張點陣圖 8 MiB，
+  每個字型 32 MiB，每張靜態 SVG 1 MiB，每段 WebM 8 MiB，txt 64 KiB。各項仍計入整包上限。
   允許的類型：根目錄 manifest.json template.js template.css preview.* LICENSE.txt README.txt；
-             assets/ 底下 png jpg jpeg webp gif woff2 woff ttf otf txt
+             assets/ 底下 png jpg jpeg webp gif svg webm woff2 woff ttf otf txt
   檔名只能用英數與 . _ -，大小寫不同但其餘相同的檔名不行（Windows／Mac 會互相覆蓋）
-  不接受 SVG（可能內含程式）、HTML、其他 JS 檔、符號連結、加密 zip
+  不接受 HTML、其他 JS 檔、符號連結、加密 zip。預覽圖仍使用 PNG、JPEG 或 WebP。
   檔案內容必須跟副檔名相符（例如 .png 真的是 PNG）
+
+  靜態 SVG 適合剪報、印章、插畫。從繪圖軟體匯出時，選擇「呈現屬性」或「行內樣式」，
+  可使用路徑、基本圖形、文字、漸層及裁切。圖形須在同一檔內，移除外部連結、腳本、動畫、
+  樣式表、濾鏡及嵌入圖片。使用 img.src = ctx.asset('assets/stamp.svg') 或用 CSS 作為背景圖。
+  WebM 適合翻頁、撕紙等短動畫。匯出完整檔案，長度最多 30 秒，只保留一條 VP8 或 VP9
+  影像軌（可有透明度），關閉音軌。將 video.src 設成 ctx.asset('assets/page-turn.webm')。
+  在開發者模式改了 SVG 或 WebM 後，按「重新載入」便會重新檢查並顯示新版素材。
+  含新素材或超過舊字型上限的套件，需要使用支援這些素材的聲嶼版本才能匯入。

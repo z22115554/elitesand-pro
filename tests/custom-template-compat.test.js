@@ -90,7 +90,7 @@ async function installPackage(base, buffer, name = 'pkg.estemplate') {
   return { inspected, done };
 }
 
-test('客製模板相容性：範例模板在真的歌詞頁跑完整生命週期，出錯自動退回經典疊層', { skip: SKIP, timeout: 180000 }, async () => {
+test('客製模板相容性：範例模板在真的歌詞頁跑完整生命週期，出錯自動退回經典疊層', { skip: SKIP, timeout: 180000 }, async (t) => {
   const { chromium } = require('playwright');
   const dataDir = H.tmpDir('ct-compat-');
   const port = 41000 + Math.floor(Math.random() * 2000);
@@ -278,6 +278,69 @@ test('客製模板相容性：範例模板在真的歌詞頁跑完整生命週�
     assert.equal(await panel.locator('[data-ct-card][data-template="x-elitesand-future"]').isDisabled(), true);
     assert.match(await panel.locator('[data-ct-card][data-template="x-elitesand-future"] .ct-sub').textContent(), /需要更新程式/);
     assert.equal(await panel.locator('[data-ct-card][data-template="x-elitesand-mascot-stage"]').count(), 0, '移除後卡片消失');
+
+    await t.test('簽章模板在歌詞預覽顯示 SVG、載入中文字型並播放可分段讀取的 WebM', async () => {
+      const id = 'x-elitesand-press';
+      const files = H.withManifest(H.exampleFiles('simple-line'), (manifest) => { manifest.id = id; });
+      const clip = fs.readFileSync(path.join(H.ROOT, 'public/assets/template-previews/lightboard.webm'));
+      const font = fs.readFileSync(path.join(H.ROOT, 'public/assets/fonts/kongyuan/Kongyuan-Sans-L.otf'));
+      files.set('assets/clip.webm', clip);
+      files.set('assets/kongyuan.otf', font);
+      files.set('assets/stamp.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#e02030"/></svg>'));
+      files.set('template.css', Buffer.from(`
+        @font-face { font-family: ${id}-font; src: url(assets/kongyuan.otf) format('opentype'); }
+        [data-ct-root="${id}"] .headline { font-family: ${id}-font; }
+      `));
+      files.set('template.js', Buffer.from(`ElitesandTemplates.define({
+        id: '${id}', apiVersion: 1,
+        mount(root, ctx) {
+          const headline = document.createElement('div');
+          headline.className = 'headline';
+          headline.textContent = ctx.getLines()[0].text;
+          const stamp = document.createElement('img');
+          stamp.src = ctx.asset('assets/stamp.svg');
+          const clip = document.createElement('video');
+          clip.muted = true;
+          clip.playsInline = true;
+          clip.src = ctx.asset('assets/clip.webm');
+          root.append(headline, stamp, clip);
+        }
+      });`));
+
+      const { done } = await installPackage(base, H.sign(files));
+      const rev = done.templates.find((template) => template.id === id).rev;
+      const range = await fetch(`${base}/custom-templates/${id}/${rev}/files/assets/clip.webm`, {
+        headers: { Range: 'bytes=4-11' },
+      });
+      assert.equal(range.status, 206);
+      assert.equal(range.headers.get('content-type'), 'video/webm');
+      assert.equal(range.headers.get('content-range'), `bytes 4-11/${clip.length}`);
+      assert.deepEqual(Buffer.from(await range.arrayBuffer()), clip.subarray(4, 12));
+
+      await page.waitForFunction((id) => window.ElitesandCustomTemplateHost.status().some((entry) => entry.id === id && entry.state === 'ready'), id);
+      await top.evaluate((id) => __apply({ template: id }), id);
+      const root = page.locator(`[data-ct-root="${id}"]`);
+      assert.equal(await root.locator('.headline').textContent(), LINES[0].text);
+      const rendered = await root.evaluate(async (element) => {
+        const image = element.querySelector('img');
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        const headline = element.querySelector('.headline');
+        const loadedFonts = await document.fonts.load(`32px ${getComputedStyle(headline).fontFamily}`, headline.textContent);
+        const video = element.querySelector('video');
+        await video.play();
+        return {
+          pixel: Array.from(ctx.getImageData(4, 4, 1, 1).data),
+          fonts: loadedFonts.map((face) => [face.family, face.status]),
+          width: video.videoWidth,
+          height: video.videoHeight,
+        };
+      });
+      assert.deepEqual(rendered, { pixel: [224, 32, 48, 255], fonts: [[`${id}-font`, 'loaded']], width: 640, height: 360 });
+      await page.waitForFunction((id) => document.querySelector(`[data-ct-root="${id}"] video`)?.currentTime > 0.1, id);
+    });
   } finally {
     await browser.close();
     if (server) server.child.kill();

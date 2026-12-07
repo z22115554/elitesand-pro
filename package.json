@@ -64,6 +64,7 @@
     "openpgp": "6.3.2",
     "pinyin-pro": "^3.28.1",
     "qrcode": "^1.5.4",
+    "saxes": "6.0.0",
     "socket.io": "^4.8.3"
   },
   "devDependencies": {

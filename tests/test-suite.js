@@ -89,7 +89,7 @@ const STEPS = [
   ['--test', 'tests/donation-show.test.js', 'tests/nekolive-service.test.js', 'tests/dual-audio-output.test.js'],
   ['--test', 'tests/audit-51-all.test.js'],
   ['--test', 'tests/audio-m1-live-lock.test.js', 'tests/audio-m1-update.test.js', 'tests/audio-m1-output.test.js', 'tests/audio-m1-renderer-recovery.test.js'],
-  ['--test', 'tests/custom-template.test.js', 'tests/custom-template-compat.test.js'],
+  ['--test', 'tests/custom-template.test.js', 'tests/custom-template-svg.test.js', 'tests/custom-template-webm.test.js', 'tests/custom-template-compat.test.js'],
   ['--test', 'tests/macos-support.test.js', 'tests/mac-beta-diagnostics.test.js', 'tests/mac-ai-separation.test.js', 'tests/mac-precise-sync.test.js'],
   ['--test', 'tests/lyric-phrases.test.js', 'tests/lyric-sections.test.js', 'tests/template-picker-previews.test.js'],
   ['--test', 'tests/missing-audio-recovery.test.js'],

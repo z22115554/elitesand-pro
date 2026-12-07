@@ -23,6 +23,7 @@ const path = require('path');
 const AdmZip = require('adm-zip');
 const schema = require('../../public/js/custom-template-schema');
 const { canonicalize } = require('./template-package-verify');
+const { validateStaticSvg, MAX_STATIC_SVG_BYTES } = require('./custom-template-svg');
 
 const SIGNATURE_FORMAT = 'elitesand-template-signature/1';
 const SIGNATURE_FILE = 'signature.json';
@@ -38,6 +39,7 @@ const LIMITS = Object.freeze({
 });
 
 // 副檔名 → { type, max, mime }
+const FONT_MAX = 32 * 1024 * 1024;
 const FILE_TYPES = Object.freeze({
   '.js': { type: 'script', max: 2 * 1024 * 1024, mime: 'application/javascript; charset=utf-8' },
   '.css': { type: 'style', max: 256 * 1024, mime: 'text/css; charset=utf-8' },
@@ -47,10 +49,12 @@ const FILE_TYPES = Object.freeze({
   '.jpeg': { type: 'image', max: 8 * 1024 * 1024, mime: 'image/jpeg' },
   '.webp': { type: 'image', max: 8 * 1024 * 1024, mime: 'image/webp' },
   '.gif': { type: 'image', max: 8 * 1024 * 1024, mime: 'image/gif' },
-  '.woff2': { type: 'font', max: 12 * 1024 * 1024, mime: 'font/woff2' },
-  '.woff': { type: 'font', max: 12 * 1024 * 1024, mime: 'font/woff' },
-  '.ttf': { type: 'font', max: 12 * 1024 * 1024, mime: 'font/ttf' },
-  '.otf': { type: 'font', max: 12 * 1024 * 1024, mime: 'font/otf' },
+  '.svg': { type: 'image', max: MAX_STATIC_SVG_BYTES, mime: 'image/svg+xml' },
+  '.webm': { type: 'video', max: 8 * 1024 * 1024, mime: 'video/webm' },
+  '.woff2': { type: 'font', max: FONT_MAX, mime: 'font/woff2' },
+  '.woff': { type: 'font', max: FONT_MAX, mime: 'font/woff' },
+  '.ttf': { type: 'font', max: FONT_MAX, mime: 'font/ttf' },
+  '.otf': { type: 'font', max: FONT_MAX, mime: 'font/otf' },
   '.txt': { type: 'text', max: 64 * 1024, mime: 'text/plain; charset=utf-8' },
 });
 const PREVIEW_MAX = 2 * 1024 * 1024;
@@ -58,6 +62,10 @@ const ROOT_FILES = new Set(['manifest.json', SIGNATURE_FILE, 'template.js', 'tem
 const SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 function fail(code, params) { return { ok: false, code, params: params || {} }; }
+function fileTooLarge(file, bytes) {
+  const limit = bytes >= 1048576 ? `${bytes / 1048576} MiB` : `${bytes / 1024} KiB`;
+  return fail('FILE_TOO_LARGE', { file, limit });
+}
 function sha256(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
 
 /** 套件內的相對路徑是否安全；回傳正規化後的路徑或 null。 */
@@ -75,9 +83,12 @@ function fileRule(cleanPath) {
   const ext = path.posix.extname(cleanPath).toLowerCase();
   const rule = FILE_TYPES[ext];
   if (!rule) return null;
-  if (!cleanPath.includes('/')) return ROOT_FILES.has(cleanPath) ? rule : null;
+  if (!cleanPath.includes('/')) {
+    if (!ROOT_FILES.has(cleanPath)) return null;
+    return cleanPath.startsWith('preview.') ? { ...rule, max: PREVIEW_MAX } : rule;
+  }
   if (!cleanPath.startsWith('assets/')) return null;
-  return ['image', 'font', 'text'].includes(rule.type) ? rule : null;
+  return ['image', 'video', 'font', 'text'].includes(rule.type) ? rule : null;
 }
 
 function mimeFor(cleanPath) {
@@ -190,7 +201,7 @@ function validateFiles(files) {
   if (!files.has(manifest.main)) return fail('MAIN_MISSING', { file: manifest.main });
   if (manifest.style && !files.has(manifest.style)) return fail('STYLE_MISSING', { file: manifest.style });
   if (!files.has(manifest.preview)) return fail('PREVIEW_MISSING', { file: manifest.preview });
-  if (files.get(manifest.preview).length > PREVIEW_MAX) return fail('FILE_TOO_LARGE', { file: manifest.preview });
+  if (files.get(manifest.preview).length > PREVIEW_MAX) return fileTooLarge(manifest.preview, PREVIEW_MAX);
   for (const name of ['template.js', 'template.css']) {
     if (files.has(name) && name !== manifest.main && name !== manifest.style) return fail('FILE_NOT_REFERENCED', { file: name });
   }
@@ -198,7 +209,14 @@ function validateFiles(files) {
     if (/^preview\./.test(name) && name !== manifest.preview) return fail('FILE_NOT_REFERENCED', { file: name });
   }
   for (const [name, buf] of files) {
-    if (!magicMatches(name, buf)) return fail('FILE_CONTENT_MISMATCH', { file: name });
+    const ext = path.posix.extname(name).toLowerCase();
+    if (ext === '.svg') {
+      if (!validateStaticSvg(buf)) return fail('SVG_UNSUPPORTED', { file: name });
+    } else if (ext === '.webm') {
+      if (!require('./custom-template-webm').isSupportedTemplateWebm(buf)) return fail('WEBM_UNSUPPORTED', { file: name });
+    } else if (!magicMatches(name, buf)) {
+      return fail('FILE_CONTENT_MISMATCH', { file: name });
+    }
   }
   if (manifest.style) {
     const cssCheck = checkCss(files.get(manifest.style).toString('utf8'), manifest.id, new Set(files.keys()));
@@ -272,7 +290,7 @@ function readPackage(buffer, { trustedKeys }) {
     if (!rule) return fail('FILE_NOT_ALLOWED', { path: clean });
     const declared = entry.header ? entry.header.size : 0;
     const compressed = entry.header ? entry.header.compressedSize : 0;
-    if (declared > rule.max) return fail('FILE_TOO_LARGE', { file: clean });
+    if (declared > rule.max) return fileTooLarge(clean, rule.max);
     if (declared > 1024 * 1024 && compressed > 0 && declared / compressed > LIMITS.compressionRatio) return fail('PACKAGE_ZIP_BOMB', { file: clean });
     total += declared;
     if (total > LIMITS.totalBytes) return fail('PACKAGE_TOO_LARGE', { maxMb: LIMITS.totalBytes / 1048576 });
@@ -326,7 +344,7 @@ function readFolder(dir) {
       const rule = fileRule(clean);
       if (!rule) return fail('FILE_NOT_ALLOWED', { path: clean });
       const stat = fs.statSync(path.join(root, ...clean.split('/')));
-      if (stat.size > rule.max) return fail('FILE_TOO_LARGE', { file: clean });
+      if (stat.size > rule.max) return fileTooLarge(clean, rule.max);
       total += stat.size;
       if (total > LIMITS.totalBytes) return fail('PACKAGE_TOO_LARGE', { maxMb: LIMITS.totalBytes / 1048576 });
       if (files.size >= LIMITS.files) return fail('PACKAGE_TOO_MANY_FILES', { max: LIMITS.files });

@@ -292,7 +292,9 @@ function createCustomTemplateStore({
       return devTemplate;
     }
     const rev = `dev${String(devRevCounter).padStart(4, '0')}${crypto.randomBytes(5).toString('hex')}`.slice(0, 16);
-    devTemplate = { manifest: result.manifest, root: result.root, rev, error: null };
+    // Serve the exact vector/clip bytes accepted at reload, even while the editor is saving a new version.
+    const media = new Map([...result.files].filter(([name]) => /\.(?:svg|webm)$/i.test(name)));
+    devTemplate = { manifest: result.manifest, root: result.root, rev, media, error: null };
     return devTemplate;
   }
 
@@ -396,6 +398,10 @@ function createCustomTemplateStore({
     if (!mime) return null;
     if (devTemplate && devTemplate.manifest && devTemplate.manifest.id === id && devTemplate.rev === rev && dev.enabled) {
       if (!pkg.fileRule(clean)) return null;
+      if (/\.(?:svg|webm)$/i.test(clean)) {
+        const buffer = devTemplate.media.get(clean);
+        return buffer ? { buffer, mime } : null;
+      }
       const target = path.resolve(devTemplate.root, ...clean.split('/'));
       if (!target.startsWith(path.resolve(devTemplate.root) + path.sep)) return null;
       try {

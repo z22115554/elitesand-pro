@@ -94,7 +94,7 @@ test('路徑穿越、絕對路徑、反斜線、符號連結、大小寫重複�
   assert.equal(code(H.rawZip([['assets/link.png', 'target', (0xA1FF << 16) >>> 0]])), 'PATH_SYMLINK');
   assert.equal(code(H.rawZip([['assets/A.png', 'x'], ['assets/a.png', 'y']])), 'PATH_DUPLICATE');
   assert.equal(code(H.rawZip([['assets/page.html', '<script>']])), 'FILE_NOT_ALLOWED');
-  assert.equal(code(H.rawZip([['assets/icon.svg', '<svg/>']])), 'FILE_NOT_ALLOWED');
+  assert.equal(code(H.rawZip([['assets/icon.svgz', 'compressed']])), 'FILE_NOT_ALLOWED');
   assert.equal(code(H.rawZip([['other/x.png', 'x']])), 'FILE_NOT_ALLOWED');
   assert.equal(code(H.rawZip([['run.js', 'x']])), 'FILE_NOT_ALLOWED');
 });
@@ -108,7 +108,7 @@ test('超過大小、檔案數上限，或不是 zip 的檔案會被拒絕', () 
   assert.equal(code(H.rawZip([['template.js', 'a'.repeat(2 * 1024 * 1024 + 1)]])), 'FILE_TOO_LARGE');
   const many = Array.from({ length: pkg.LIMITS.files + 2 }, (_, i) => [`assets/f${i}.txt`, 'x']);
   assert.equal(code(H.rawZip(many)), 'PACKAGE_TOO_MANY_FILES');
-  // 壓縮炸彈：宣告很大、壓縮後很小（字型上限 12MB，用 8MB 的 0）
+  // 壓縮炸彈：單一檔案低於字型上限，但解壓倍率過高。
   const AdmZip = require('adm-zip');
   const bomb = new AdmZip();
   bomb.addFile('assets/bomb.woff2', Buffer.alloc(8 * 1024 * 1024));
@@ -340,6 +340,10 @@ test('開發者模式：未簽章資料夾可即時載入；關掉後消失；�
       fs.mkdirSync(path.dirname(path.join(src, name)), { recursive: true });
       fs.writeFileSync(path.join(src, name), buf);
     }
+    const stampPath = 'assets/stamp.svg';
+    const stamp = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>';
+    fs.mkdirSync(path.join(src, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(src, stampPath), stamp);
     const store = newStore(dir);
     assert.equal(store.setDevMode({ enabled: true, folder: 'relative/path' }).code, 'DEV_FOLDER_NOT_ABSOLUTE');
     const r = store.setDevMode({ enabled: true, folder: src });
@@ -350,9 +354,13 @@ test('開發者模式：未簽章資料夾可即時載入；關掉後消失；�
     fs.appendFileSync(path.join(src, 'template.js'), '\n// edited');
     assert.match(store.readFile(t.id, t.rev, 'template.js').buffer.toString(), /\/\/ edited/, '開發中直接讀最新內容');
     assert.equal(store.readFile(t.id, t.rev, '../outside.txt'), null);
+    const newStamp = stamp.replace('r="4"', 'r="8"');
+    fs.writeFileSync(path.join(src, stampPath), newStamp);
+    assert.equal(store.readFile(t.id, t.rev, stampPath).buffer.toString(), stamp);
     const reloaded = store.reloadDev();
     assert.ok(reloaded.ok);
     assert.notEqual(store.listInstalled()[0].rev, t.rev, '重新載入會換 rev，歌詞頁才會重新抓');
+    assert.equal(store.readFile(t.id, store.listInstalled()[0].rev, stampPath).buffer.toString(), newStamp);
     store.setDevMode({ enabled: false, folder: src });
     assert.equal(store.listInstalled().length, 0);
     assert.ok(!Defaults.TEMPLATE_IDS.includes('x-elitesand-simple-line'));
