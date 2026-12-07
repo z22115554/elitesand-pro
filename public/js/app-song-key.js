@@ -191,12 +191,13 @@
       const pending = !state || ['queued', 'processing', 'not_analyzed'].includes(state.status);
       if (!trackId || !pending || polls >= POLL_LIMIT) return;
       polls += 1;
-      pollTimer = setTimeout(() => fetchState(token), POLL_MS);
+      const myToken = token;
+      pollTimer = setTimeout(() => fetchState(myToken), POLL_MS);
     }
 
     async function fetchState(myToken) {
       const id = trackId;
-      if (!id) return;
+      if (!id || myToken !== token) return;
       try {
         const res = await fetch('/api/song-keys/' + encodeURIComponent(id), {
           headers: typeof AccessAuth !== 'undefined' ? AccessAuth.headers() : {},
@@ -258,6 +259,8 @@
       });
       SocketClient.on('song-key:update', (update) => {
         if (!update || update.trackId !== trackId) return;
+        // 已完成的推播比先前送出的查詢新，舊回覆不能把畫面倒回等待或失敗。
+        if (update.status === 'ready') token += 1;
         state = { status: update.status, result: update.result || null, code: update.code };
         clearTimeout(pollTimer);
         render();

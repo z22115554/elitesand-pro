@@ -183,3 +183,67 @@ test('播放模式唯讀歌單使用原調，分析完成後只重送受影響�
   assert.equal(ctx.getReadOnlySetlistPayload().current.songKey.shift, 0);
   player.saveNow();
 });
+
+function panelKeyFixture() {
+  const { runInNewContext } = require('node:vm');
+  const req = [], timers = new Map(), listeners = new Map();
+  const value = { textContent: '' };
+  const root = {
+    hidden: false, classList: { add() {}, remove() {} },
+    querySelector: selector => selector.includes('"value"') ? value : null,
+    removeAttribute() {},
+  };
+  const window = { SongKeyFormat: require('../public/js/song-key-format'), addEventListener() {} };
+  runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app-song-key.js'), 'utf8'), {
+    window, document: { getElementById: () => null },
+    SocketClient: { on: (event, cb) => listeners.set(event, cb) },
+    fetch: (url, options) => new Promise(resolve => req.push({
+      url, options, resolve(body) { resolve({ ok: true, json: async () => body }); },
+    })),
+    setTimeout: fn => { const timer = Symbol(); timers.set(timer, fn); return timer; },
+    clearTimeout: timer => timers.delete(timer),
+  });
+  const controller = window.SongKeyDisplay.attach({ root });
+  return { value, req, timers, controller, push: update => listeners.get('song-key:update')(update) };
+}
+
+const flushKeyPanel = () => new Promise(resolve => setImmediate(resolve));
+
+test('直播面板與遙控已有新調性推播時，晚到的 GET 不覆蓋結果或再次請求分析', async () => {
+  for (const oldStatus of ['failed', 'queued', 'not_analyzed']) {
+    const f = panelKeyFixture();
+    f.controller.setTrack('live');
+    f.push({ trackId: 'live', ...ready });
+    assert.equal(f.value.textContent, 'C');
+    f.req[0].resolve({ status: oldStatus });
+    await flushKeyPanel();
+    assert.equal(f.value.textContent, 'C', oldStatus);
+    assert.equal(f.req.length, 1, oldStatus);
+    assert.equal(f.timers.size, 0, oldStatus);
+  }
+});
+
+test('送出調性分析後，舊 POST 回覆不得把已完成的調性改回分析中', async () => {
+  const f = panelKeyFixture();
+  f.controller.setTrack('live');
+  f.req[0].resolve({ status: 'not_analyzed' });
+  await flushKeyPanel();
+  assert.equal(f.req[1].options.method, 'POST');
+  f.push({ trackId: 'live', ...ready });
+  f.req[1].resolve({ status: 'queued' });
+  await flushKeyPanel();
+  assert.equal(f.value.textContent, 'C');
+  assert.equal(f.timers.size, 0);
+});
+
+test('切到別首仍採用當前查詢，且失敗推播不擋後續有效的查詢結果', async () => {
+  const f = panelKeyFixture();
+  f.controller.setTrack('live');
+  f.controller.setTrack('next');
+  f.push({ trackId: 'live', ...ready });
+  f.req[0].resolve(ready);
+  f.push({ trackId: 'next', status: 'failed' });
+  f.req[1].resolve({ ...ready, result: { ...ready.result, tonicPc: 2 } });
+  await flushKeyPanel();
+  assert.equal(f.value.textContent, 'D');
+});
