@@ -932,7 +932,9 @@
   }
 
   // 貼上歌詞按鈕
+  let pasteRequest = null;
   function closeLyricsPasteModal() {
+    pasteRequest = null;
     if (!dom.lyricsPasteModal) return;
     dom.lyricsPasteModal.classList.remove('active');
     dom.lyricsPasteModal.hidden = true;
@@ -941,6 +943,7 @@
   if (dom.btnPasteLyrics) {
     dom.btnPasteLyrics.addEventListener('click', () => {
       const trackId = prepTargetTrackId();
+      pasteRequest = null;
       pasteTargetId = trackId;
       if (!trackId) {
         AppShared.showToast(tr('請先選擇一首歌曲'), 'error');
@@ -966,6 +969,10 @@
       // 用開啟對話框當下的目標，避免貼到一半切歌或換選取後套到別首
       const trackId = pasteTargetId || prepTargetTrackId();
       if (!trackId) return;
+      // 解析還沒改到歌詞；取消、重開或重新提交時，舊回覆不能再套用。
+      const request = {};
+      pasteRequest = request;
+      const isCurrent = () => pasteRequest === request && !dom.lyricsPasteModal?.hidden;
 
       try {
         const res = await PinAuth.fetchWithPin('/api/lyrics/paste', {
@@ -974,6 +981,7 @@
           body: JSON.stringify({ content }),
         });
         const data = await res.json();
+        if (!isCurrent()) return;
 
         if (data.success) {
           applyManualLyrics(trackId, data.lyrics, data.lyricsType, data.parsedLyrics, data.offset);
@@ -982,7 +990,8 @@
           AppShared.showToast(data.error || tr('歌詞解析失敗'), 'error');
         }
       } catch (err) {
-      AppShared.showToast(`${tr('歌詞解析失敗:')} ${err.message}`, 'error');
+        if (!isCurrent()) return;
+        AppShared.showToast(`${tr('歌詞解析失敗:')} ${err.message}`, 'error');
       }
       closeLyricsPasteModal();
     });
