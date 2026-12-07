@@ -700,9 +700,17 @@
       applyView();
     } else if (data.stage === 'error') {
       if (cached) cached.separationStatus = 'failed';
-      if (btn) {
+      if (row && btn) {
+        // 工作已結束，只清這列的進度與取消，不重建媒體庫或中斷別首的試聽。
+        const cancel = row.querySelector('.lib-separate-cancel');
+        const restoreFocus = cancel && document.activeElement === cancel;
+        cancel?.remove();
+        row.querySelector('.lib-cover-progress')?.remove();
+        row.querySelector('.lib-separate-progress')?.remove();
+        btn.classList.remove('is-making');
         btn.disabled = false;
-        btn.textContent = tx('aiJob.retryAction');
+        btn.textContent = tx(viewMode === 'grid' ? 'library.grid.retryBacking' : 'aiJob.retryAction');
+        if (restoreFocus) btn.focus({ preventScroll: true });
       }
       toast(tr(`人聲分離失敗：${data.errorMessage || data.error || ''}`), 'error');
     } else if (data.stage === 'cancelled') {

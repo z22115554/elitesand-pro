@@ -36,6 +36,7 @@ const STEPS = [
   ['--test', 'tests/player-mode-status-index.test.js'],
   ['--test', 'tests/player-mode-preview-lyrics-update.test.js'],
   ['--test', 'tests/player-mode-shuffle-removal.test.js'],
+  ['--test', 'tests/library-separation-error-controls.test.js'],
   ['--test', 'tests/section-analysis-late-start-ack.test.js'],
   ['--test', 'tests/home-ai-collapsed-render.test.js'],
   ['--test', 'tests/hotkey-recording-cancel-focus.test.js'],
