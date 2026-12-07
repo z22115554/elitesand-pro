@@ -7,7 +7,7 @@ const { analyzeKeyCooperatively } = require('./song-key-analysis');
 
 const SCHEMA_VERSION = 1;
 // 調性判定、取樣率或頻帶權重改動時升版，避免沿用舊結果。
-const ALGORITHM_VERSION = 3;
+const ALGORITHM_VERSION = 5;
 const SHA256 = /^[a-f0-9]{64}$/;
 const MAX_CACHE_BYTES = 4096;
 

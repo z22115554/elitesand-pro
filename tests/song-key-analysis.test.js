@@ -121,6 +121,51 @@ test('C 大調中持續四十秒的 E 大調段落標記轉調並降低信心', 
   assert.equal(result.confidence, 'low');
 });
 
+test('尾段升全音持續四十秒，接靜音仍標記轉調且保留主調', () => {
+  const main = progression(0, 'major', { seconds: 10 });
+  const raised = progression(2, 'major', { seconds: 10 });
+  const pcm = joinAudio(...Array(12).fill(main), ...Array(4).fill(raised), new Float32Array(20 * sr));
+  const result = analyzeKey(pcm, sr);
+  assert.deepEqual([result.tonicPc, result.mode], [0, 'major'], JSON.stringify(result));
+  assert.equal(result.modulation, true, JSON.stringify(result));
+  assert.equal(result.confidence, 'low');
+});
+
+test('離調不足四十秒、尾段回主調或只有靜音尾奏皆不標記尾段轉調', () => {
+  const main = progression(0, 'major', { seconds: 10 });
+  const raised = progression(2, 'major', { seconds: 10 });
+  const intro = Array(12).fill(main);
+  const silence = new Float32Array(20 * sr);
+  for (const [name, end] of [
+    ['三十秒離調後靜音', [raised, raised, raised, silence]],
+    ['四十秒新調後回主調', [raised, raised, raised, raised, main, silence]],
+    ['主調後直接靜音', [silence]],
+  ]) {
+    const result = analyzeKey(joinAudio(...intro, ...end), sr);
+    assert.deepEqual([result.tonicPc, result.mode], [0, 'major'], name);
+    assert.equal(result.modulation, false, name + JSON.stringify(result));
+  }
+});
+
+test('局部前後段都支持升調，尾副歌中間的持續主和弦不切斷證據', () => {
+  const main = progression(0, 'major', { seconds: 10 });
+  const raised = progression(2, 'major', { seconds: 10 });
+  const held = progression(2, 'major', { seconds: 10, chords: [[0, 4, 7]] });
+  const pcm = joinAudio(...Array(14).fill(main), raised, raised, raised, held, raised, raised, raised);
+  const result = analyzeKey(pcm, sr);
+  assert.deepEqual([result.tonicPc, result.mode], [0, 'major']);
+  assert.equal(result.modulation, true, JSON.stringify(result));
+});
+
+test('升調四十秒後最後五秒明確回主調，不標記為尾段升調', () => {
+  const main = progression(0, 'major', { seconds: 10 });
+  const raised = progression(2, 'major', { seconds: 10 });
+  const returnToMain = progression(0, 'major', { seconds: 5 });
+  const pcm = joinAudio(...Array(14).fill(main), raised, raised, raised, raised, returnToMain, new Float32Array(20 * sr));
+  const result = analyzeKey(pcm, sr);
+  assert.equal(result.modulation, false, JSON.stringify(result));
+});
+
 test('排除持續單音段落，避免蓋過後續的和聲調性', () => {
   const pcm = new Float32Array(20 * sr);
   for (let i = 0; i < 10 * sr; i++) pcm[i] = 0.5 * Math.sin(2 * Math.PI * 110 * i / sr);

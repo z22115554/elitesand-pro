@@ -339,7 +339,10 @@ app.use((req, res, next) => {
     ['/audience-overlay', 'audience-overlay.html'], ['/audience-overlay.html', 'audience-overlay.html'],
   ]).get(pathname);
   if (!sourcePage) return next();
-  return requireSourceAccess(req, res, () => sendNoCache(res, sourcePage));
+  return requireSourceAccess(req, res, () => {
+    if (sourcePage === 'display.html') return sendDisplayRuntime(res);
+    return sendNoCache(res, sourcePage);
+  });
 });
 app.use(express.static(path.join(projectRoot, 'public'), { index: false }));
 
@@ -389,6 +392,17 @@ function sendNoCache(res, file) {
   res.sendFile(path.join(projectRoot, 'public', file));
 }
 
+// OBS 歌詞頁的各種網址都從上方的來源守門進入這裡。
+function sendDisplayRuntime(res) {
+  // 除了 no-cache 標頭，也把本機 display 資產加上內容指紋。這對容易固執快取的 OBS CEF
+  // 是實際強制刷新，而非只要求它「請不要快取」。指紋同時由 display.js 回報給面板診斷。
+  const page = renderDisplayRuntimePage(path.join(projectRoot, 'public'));
+  res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.type('html').send(page.html);
+}
+
 // 預設路由：桌面瀏覽器直接進控制面板；手機導向遙控器。
 // UA 判斷只影響 "/" 這一條，/panel 與 /controller 永遠是固定入口，
 // 判斷錯誤（平板、特殊瀏覽器）時使用者仍可自行輸入固定路徑。
@@ -408,17 +422,6 @@ app.get('/controller', (req, res) => {
 // 桌面控制面板（固定入口）
 app.get('/panel', (req, res) => {
   sendNoCache(res, 'index.html');
-});
-
-// OBS 顯示頁面（透明背景 + 歌詞動畫）
-app.get('/display', requireSourceAccess, (req, res) => {
-  // 除了 no-cache 標頭，也把本機 display 資產加上內容指紋。這對容易固執快取的 OBS CEF
-  // 是實際強制刷新，而非只要求它「請不要快取」。指紋同時由 display.js 回報給面板診斷。
-  const page = renderDisplayRuntimePage(path.join(projectRoot, 'public'));
-  res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-  res.set('Pragma', 'no-cache');
-  res.set('Expires', '0');
-  res.type('html').send(page.html);
 });
 
 // 歌詞模板遞送（批次 C-1）：模板不再是安裝目錄裡具名可讀的 .js 檔，改由這條路由

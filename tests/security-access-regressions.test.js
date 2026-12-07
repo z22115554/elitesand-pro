@@ -82,6 +82,20 @@ if (process.env.ELITESAND_ACCESS_FIXTURE === '1') {
     }
   });
 
+  test('OBS lyrics pages deliver the runtime build through every protected URL alias', async () => {
+    const publicDir = path.join(__dirname, '..', 'public');
+    const { getDisplayRuntimeBuild } = require('../server/services/display-runtime-build');
+    const { build } = getDisplayRuntimeBuild(publicDir);
+    for (const route of ['/display', '/display.html', '/%64isplay.html', '/DISPLAY/']) {
+      const res = await fetch(base + route);
+      assert.equal(res.status, 200, route);
+      assert.match(res.headers.get('cache-control') || '', /no-store/, route);
+      const html = await res.text();
+      assert.ok(html.includes('data-elitesand-display-build="' + build + '"'), route + " must report its runtime build");
+      assert.ok(html.includes('/js/display.js?v=' + build), route + ' must load the matching script');
+    }
+  });
+
   test('cross-site writes are rejected for every Express route casing', async () => {
     for (const route of ['/api/eula/accept', '/API/eula/accept', '/Api/EULA/accept']) {
       const res = await fetch(`${base}${route}`, {
