@@ -1878,9 +1878,19 @@ class LyricsEngine {
       if (marks.length) {
         const lead = body.slice(0, marks[0].at);
         if (lead.trim()) words.push({ text: lead, ms: lineStart });
+        let pendingSpace = false;
         marks.forEach((mark, i) => {
           const wordText = body.slice(mark.end, i + 1 < marks.length ? marks[i + 1].at : body.length);
-          if (wordText.trim()) words.push({ text: wordText, ms: mark.ms, endMs: i + 1 < marks.length ? marks[i + 1].ms : null });
+          const trimmed = wordText.trimStart();
+          if (!trimmed) {
+            if (wordText && words.length) pendingSpace = true;
+            return;
+          }
+          // 只保留來源明寫的詞間空白；把前置／獨立空白接到前一詞尾，不讓空白成為新時碼。
+          const previous = words[words.length - 1];
+          if (previous && (pendingSpace || trimmed !== wordText) && !/\s$/.test(previous.text)) previous.text += ' ';
+          pendingSpace = false;
+          words.push({ text: trimmed, ms: mark.ms, endMs: i + 1 < marks.length ? marks[i + 1].ms : null });
         });
       } else if (body.trim()) {
         words.push({ text: body.trim(), ms: lineStart });
