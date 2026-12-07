@@ -66,6 +66,7 @@
     lyricsFileInput: document.getElementById('lyrics-file-input'),
     lyricsPasteModal: document.getElementById('lyrics-paste-modal'),
     lyricsPasteTextarea: document.getElementById('lyrics-paste-textarea'),
+    lyricsPasteTrack: document.getElementById('lyrics-paste-track'),
     lyricsPasteConfirm: document.getElementById('lyrics-paste-confirm'),
     lyricsPasteCancel: document.getElementById('lyrics-paste-cancel'),
     // Phase 7: Pitch/Speed
@@ -509,15 +510,28 @@
     }
   }
 
+  let lyricsPasteSession = null;
+
+  function closeLyricsPaste() {
+    lyricsPasteSession = null;
+    dom.lyricsPasteModal?.classList.remove('active');
+  }
+
   if (dom.btnLyricsPaste) {
     dom.btnLyricsPaste.addEventListener('click', () => {
-      const trackId = playlist[currentTrackIndex] ? playlist[currentTrackIndex].id : null;
-      if (!trackId) {
+      const track = playlist[currentTrackIndex];
+      if (!track?.id) {
         showToast(t('controller.chooseTrack'), 'error');
         return;
       }
       if (dom.lyricsPasteModal) {
+        lyricsPasteSession = { trackId: track.id };
+        if (dom.lyricsPasteTrack) {
+          dom.lyricsPasteTrack.textContent = track.title || t('player.unknownTrack');
+        }
+        if (dom.lyricsPasteConfirm) dom.lyricsPasteConfirm.disabled = false;
         dom.lyricsPasteModal.classList.add('active');
+        dom.lyricsPasteTextarea.disabled = false;
         dom.lyricsPasteTextarea.value = '';
         dom.lyricsPasteTextarea.focus();
       }
@@ -526,14 +540,18 @@
 
   if (dom.lyricsPasteConfirm) {
     dom.lyricsPasteConfirm.addEventListener('click', async () => {
+      const session = lyricsPasteSession;
+      if (!session || session.pending) return;
       const content = dom.lyricsPasteTextarea ? dom.lyricsPasteTextarea.value.trim() : '';
       if (!content) {
         showToast(t('controller.enterLyrics'), 'error');
         return;
       }
 
-      const trackId = playlist[currentTrackIndex] ? playlist[currentTrackIndex].id : null;
-      if (!trackId) return;
+      const { trackId } = session;
+      session.pending = true;
+      dom.lyricsPasteTextarea.disabled = true;
+      dom.lyricsPasteConfirm.disabled = true;
 
       try {
         const res = await PinAuth.fetchWithPin('/api/lyrics/paste', {
@@ -542,6 +560,8 @@
           body: JSON.stringify({ content }),
         });
         const data = await res.json();
+        // 解析不是儲存；關閉或重開後不可讓舊結果套用歌詞。
+        if (lyricsPasteSession !== session) return;
 
         if (data.success) {
           SocketClient.send('lyrics:manual', {
@@ -559,21 +579,26 @@
             track.manualLyrics = true;
             renderPlaylist();
           }
+          closeLyricsPaste();
         } else {
           showToast(data.error || t('controller.lyricsParseFailed'), 'error');
         }
       } catch (err) {
-        showToast(t('controller.parseFailed', { message: err.message }), 'error');
+        if (lyricsPasteSession === session) {
+          showToast(t('controller.parseFailed', { message: err.message }), 'error');
+        }
+      } finally {
+        if (lyricsPasteSession === session) {
+          session.pending = false;
+          dom.lyricsPasteTextarea.disabled = false;
+          dom.lyricsPasteConfirm.disabled = false;
+        }
       }
-
-      dom.lyricsPasteModal.classList.remove('active');
     });
   }
 
   if (dom.lyricsPasteCancel) {
-    dom.lyricsPasteCancel.addEventListener('click', () => {
-      dom.lyricsPasteModal.classList.remove('active');
-    });
+    dom.lyricsPasteCancel.addEventListener('click', closeLyricsPaste);
   }
 
   // ═══════════════════════════════════════════

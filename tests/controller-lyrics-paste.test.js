@@ -1,0 +1,129 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../public/js/controller.js'), 'utf8');
+const start = source.indexOf('  if (dom.btnLyricsPaste) {');
+const end = source.indexOf('  // Phase 7: 變調控制', start);
+assert.ok(start >= 0 && end > start);
+const ownerStart = source.indexOf('  let lyricsPasteSession = ');
+const ownerCode = ownerStart < 0 ? '' : source.slice(ownerStart, start);
+
+function fixture() {
+  const listeners = {};
+  const classes = new Set();
+  const requests = [];
+  const sent = [];
+  const toasts = [];
+  const button = (id) => ({
+    disabled: false,
+    addEventListener(event, fn) { listeners[id + ':' + event] = fn; },
+  });
+  const dom = {
+    btnLyricsPaste: button('open'),
+    lyricsPasteConfirm: button('apply'),
+    lyricsPasteCancel: button('cancel'),
+    lyricsPasteTextarea: { value: '', disabled: false, focus() {} },
+    lyricsPasteTrack: {},
+    lyricsPasteModal: { classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) } },
+  };
+  const a = { id: 'A', title: 'Song A' };
+  const b = { id: 'B', title: 'Song B' };
+  const context = {
+    dom, playlist: [a, b], currentTrackIndex: 0,
+    t: (key) => key,
+    showToast: (key, kind) => toasts.push({ key, kind }),
+    renderPlaylist() {},
+    PinAuth: {
+      fetchWithPin: (url, options) => new Promise((resolve, reject) => {
+        requests.push({ url, body: JSON.parse(options.body), resolve, reject });
+      }),
+    },
+    SocketClient: { send: (event, message) => sent.push({ event, ...message }) },
+  };
+  vm.runInNewContext(ownerCode + source.slice(start, end), context);
+  const click = (id) => listeners[id + ':click']();
+  return {
+    a, b, dom, requests, sent, toasts,
+    open: () => click('open'), apply: () => click('apply'), cancel: () => click('cancel'),
+    switchSong: () => { context.currentTrackIndex = 1; },
+    get visible() { return classes.has('active'); },
+  };
+}
+
+function succeed(request, lyrics) {
+  assert.equal(request.url, '/api/lyrics/paste');
+  request.resolve({ json: async () => ({ success: true, lyrics, lyricsType: 'lrc', lineCount: 1 }) });
+}
+
+test('the paste dialog names and updates the song it opened for even after remote playback changes', async () => {
+  const ui = fixture();
+  ui.open();
+  ui.dom.lyricsPasteTextarea.value = 'words for A';
+  ui.switchSong();
+  const applying = ui.apply();
+  succeed(ui.requests[0], 'A lyrics');
+  await applying;
+  assert.deepEqual(ui.sent.map(({ event, trackId }) => [event, trackId]), [['lyrics:manual', 'A']]);
+  assert.equal(ui.dom.lyricsPasteTrack.textContent, 'Song A');
+  assert.equal(ui.a.lyrics, 'A lyrics');
+  assert.equal(ui.b.lyrics, undefined);
+  assert.equal(ui.visible, false);
+});
+
+test('cancelling during parsing never publishes or changes the newly opened dialog', async () => {
+  const ui = fixture();
+  ui.open();
+  ui.dom.lyricsPasteTextarea.value = 'old words';
+  const old = ui.apply();
+  ui.cancel();
+  ui.switchSong();
+  ui.open();
+  assert.equal(ui.dom.lyricsPasteTrack.textContent, 'Song B');
+  ui.dom.lyricsPasteTextarea.value = 'new words';
+  const current = ui.apply();
+  succeed(ui.requests[0], 'old lyrics');
+  await old;
+  assert.deepEqual(ui.sent, []);
+  assert.equal(ui.visible, true);
+  assert.equal(ui.dom.lyricsPasteConfirm.disabled, true);
+  assert.equal(ui.dom.lyricsPasteTextarea.disabled, true);
+  assert.equal(ui.dom.lyricsPasteTextarea.value, 'new words');
+  succeed(ui.requests[1], 'new lyrics');
+  await current;
+  assert.deepEqual(ui.sent.map(({ trackId }) => trackId), ['B']);
+  assert.equal(ui.b.lyrics, 'new lyrics');
+});
+
+test('duplicate taps are ignored while parsing, and a current error keeps text available for retry', async () => {
+  const ui = fixture();
+  ui.open();
+  ui.dom.lyricsPasteTextarea.value = 'words';
+  const first = ui.apply();
+  const duplicate = ui.apply();
+  assert.equal(ui.requests.length, 1);
+  ui.requests[0].reject(new Error('unavailable'));
+  await Promise.all([first, duplicate]);
+  assert.equal(ui.sent.length, 0);
+  assert.equal(ui.visible, true);
+  assert.equal(ui.dom.lyricsPasteTextarea.value, 'words');
+  assert.equal(ui.dom.lyricsPasteTextarea.disabled, false);
+  assert.equal(ui.dom.lyricsPasteConfirm.disabled, false);
+  assert.equal(ui.toasts.at(-1).kind, 'error');
+});
+
+test('a parse failure from a cancelled dialog does not replace the current feedback', async () => {
+  const ui = fixture();
+  ui.open();
+  ui.dom.lyricsPasteTextarea.value = 'old';
+  const old = ui.apply();
+  ui.cancel();
+  ui.open();
+  ui.requests[0].reject(new Error('unavailable'));
+  await old;
+  assert.deepEqual(ui.toasts, []);
+  assert.equal(ui.visible, true);
+  assert.equal(ui.dom.lyricsPasteConfirm.disabled, false);
+});

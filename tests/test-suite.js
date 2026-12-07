@@ -47,6 +47,7 @@ const STEPS = [
   ['--test', 'tests/missing-audio-batch-cancel-owner.test.js'],
   ['--test', 'tests/library-import-retry.test.js'],
   ['--test', 'tests/runtime-audit.test.js'],
+  ['--test', 'tests/controller-lyrics-paste.test.js'],
   ['tests/run-tests.js'],
   ['tests/p0-installer-media-loss.test.js'],
   ['tests/pin-first-setup.test.js'],
