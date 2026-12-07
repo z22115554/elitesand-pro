@@ -13,6 +13,8 @@ const STEPS = [
   ['--test', 'tests/columnflow-glyph-state.test.js'],
   ['--test', 'tests/columnflow-word-spacing.test.js', 'tests/mirror-singing-highlight.test.js', 'tests/display-emergency-layer-visibility.test.js', 'tests/display-next-song-lyrics.test.js', 'tests/display-section-passive-sync.test.js', 'tests/facet-lyric-cache-ux.test.js', 'tests/local-upload-queue-confirmation.test.js', 'tests/media-storage-migration-wait.test.js', 'tests/playback-diagnostic.test.js', 'tests/playlist-single-row-remove.test.js', 'tests/twitch-reward-local-save-status.test.js', 'tests/youtube-cookie-retry-cancel.test.js', 'tests/youtube-duplicate-cancel.test.js', 'tests/danger-confirm-queue.test.js', 'tests/youtube-playlist-scan-draft.test.js', 'tests/youtube-risk-cancel.test.js'],
   ['--test', 'tests/update-pending-badge-order.test.js'],
+  ['--test', 'tests/controller-lyrics-upload-status.test.js'],
+  ['--test', 'tests/columnflow-word-spacing.test.js', 'tests/mirror-singing-highlight.test.js', 'tests/display-emergency-layer-visibility.test.js', 'tests/display-next-song-lyrics.test.js', 'tests/display-section-passive-sync.test.js', 'tests/facet-lyric-cache-ux.test.js', 'tests/local-upload-queue-confirmation.test.js', 'tests/media-storage-migration-wait.test.js', 'tests/playback-diagnostic.test.js', 'tests/playlist-single-row-remove.test.js', 'tests/twitch-reward-local-save-status.test.js', 'tests/youtube-cookie-retry-cancel.test.js', 'tests/youtube-duplicate-cancel.test.js', 'tests/youtube-playlist-scan-draft.test.js', 'tests/youtube-risk-cancel.test.js'],
   ['--test', 'tests/nekolive-panel-notices.test.js'],
   ['--test', 'tests/christmas-held.test.js'],
   ['--test', 'tests/playback-metadata-seek.test.js'],

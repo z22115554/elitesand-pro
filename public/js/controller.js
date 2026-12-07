@@ -490,13 +490,18 @@
       const data = await res.json();
 
       if (data.success) {
-        SocketClient.send('lyrics:manual', {
+        const sent = SocketClient.send('lyrics:manual', {
           trackId,
           lyrics: data.lyrics,
           lyricsType: data.lyricsType,
           parsedLyrics: data.parsedLyrics,
         });
-        showToast(t('controller.lyricsLoaded', { count: data.lineCount }), 'success');
+        // Local parsing and sending the event are not server confirmation.
+        if (!sent) {
+          showToast(t('controller.lyricsFileNotSent'), 'warning');
+          return;
+        }
+        showToast(t('controller.lyricsFileSent', { count: data.lineCount }), 'info');
 
         // 更新本地 playlist
         const track = playlist.find(t => t.id === trackId);
