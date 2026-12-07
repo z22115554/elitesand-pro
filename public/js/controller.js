@@ -95,7 +95,7 @@
   let currentOffsetMs = 0;
   let currentPitchShift = 0;
   let currentPlaybackRate = 1.0;
-  let lastDuration = 0; // 由 lyrics:sync 取得，供進度條與拖曳跳轉換算
+  let lastDuration = 0; // 只保留目前歌曲的時長；實際播放器的同步可更新媒體庫資料。
   let lyricSettings = {};
 
   // controller 重開時只會拿到目前歌曲物件和清單摘要；索引不能沿用舊分頁的值。
@@ -367,16 +367,28 @@
     SocketClient.send('play:next');
   });
 
-  // 進度條點擊跳轉（換算成秒，與面板一致）
+  function updateSeekDuration(duration) {
+    lastDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+    dom.timeTotal.textContent = formatTime(lastDuration);
+  }
+
+  function renderProgress(seconds) {
+    const time = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    dom.timeCurrent.textContent = formatTime(time);
+    if (dom.progressFill) {
+      const pct = lastDuration ? Math.min(100, time / lastDuration * 100) : 0;
+      dom.progressFill.style.width = pct + '%';
+    }
+  }
+
+  // 進度條點擊跳轉：切歌後不能用上一首的時長換算。
   dom.progressTrack.addEventListener('click', (e) => {
-    if (!lastDuration) return; // 尚未取得時長就不跳轉
+    if (!currentTrackId || !lastDuration) return;
     const rect = dom.progressTrack.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const seconds = ratio * lastDuration;
-    SocketClient.send('play:seek', seconds);
-    // 樂觀更新本地顯示，操作更跟手
-    if (dom.progressFill) dom.progressFill.style.width = (ratio * 100) + '%';
-    dom.timeCurrent.textContent = formatTime(seconds);
+    SocketClient.send('play:seek', { time: seconds, trackId: currentTrackId });
+    renderProgress(seconds);
   });
 
   // ═══════════════════════════════════════════
@@ -745,6 +757,8 @@
   // 播放歌曲
   SocketClient.on('play:track', (track) => {
     reconcileCurrentTrackIndex(track);
+    updateSeekDuration(track.duration);
+    renderProgress(0);
     announceSongKeyTrack(true);
     dom.trackTitle.textContent = track.title || t('player.unknownTrack');
     dom.trackArtist.textContent = track.artist || '';
@@ -782,20 +796,16 @@
     dom.albumArt.style.backgroundImage = 'none';
     isPlaying = false;
     dom.playIcon.textContent = '▶';
-    if (dom.progressFill) dom.progressFill.style.width = '0%';
-    dom.timeCurrent.textContent = formatTime(0);
+    updateSeekDuration(0);
+    renderProgress(0);
   });
 
   // 歌詞時間同步（同時驅動進度條填色與總時長）
   SocketClient.on('lyrics:sync', (data) => {
-    if (!data || typeof data.currentTime !== 'number') return;
-    dom.timeCurrent.textContent = formatTime(data.currentTime);
-    if (typeof data.duration === 'number' && data.duration > 0) {
-      lastDuration = data.duration;
-      dom.timeTotal.textContent = formatTime(data.duration);
-      const pct = Math.max(0, Math.min(100, (data.currentTime / data.duration) * 100));
-      if (dom.progressFill) dom.progressFill.style.width = pct + '%';
-    }
+    if (!currentTrackId || !Number.isFinite(data?.currentTime)
+      || (data.trackId && data.trackId !== currentTrackId)) return;
+    if (Number.isFinite(data.duration) && data.duration > 0) updateSeekDuration(data.duration);
+    renderProgress(data.currentTime);
   });
 
   // 風格切換同步
@@ -864,7 +874,12 @@
     // 當前歌曲
     if (state.currentTrack) {
       const track = state.currentTrack;
+      const changed = track.id !== currentTrackId || (track.entryId ?? null) !== currentEntryId;
       reconcileCurrentTrackIndex(track);
+      if (changed || (!lastDuration && Number.isFinite(track.duration) && track.duration > 0)) {
+        updateSeekDuration(track.duration);
+        renderProgress(state.currentTime);
+      }
       announceSongKeyTrack();
       dom.trackTitle.textContent = track.title || t('player.unknownTrack');
       dom.trackArtist.textContent = track.artist || '';
@@ -881,6 +896,8 @@
       }
     } else if (hasCurrentTrack) {
       reconcileCurrentTrackIndex(null);
+      updateSeekDuration(0);
+      renderProgress(0);
       announceSongKeyTrack();
       dom.trackTitle.textContent = t('player.noTrack');
       dom.trackArtist.textContent = '';

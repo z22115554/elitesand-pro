@@ -14,6 +14,7 @@ const STEPS = [
   ['--test', 'tests/nekolive-panel-notices.test.js'],
   ['--test', 'tests/christmas-held.test.js'],
   ['--test', 'tests/playback-metadata-seek.test.js'],
+  ['--test', 'tests/controller-progress-track.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js'],
   ['--test', 'tests/beat-analysis-pcm-buffer.test.js'],
   ['--test', 'tests/auto-sync-decode-buffer.test.js'],
