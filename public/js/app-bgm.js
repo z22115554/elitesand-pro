@@ -39,6 +39,7 @@
   let alertActive = '';
   let pausedForAlert = false;
   let alertSafetyTimer = null;
+  let alertResumeTimer = null;
 
   const audioEl = document.createElement('audio');
   audioEl.id = 'bgm-audio-player';
@@ -191,6 +192,8 @@
   function onAlertStart(message) {
     if (!message || (message.kind !== 'alert' && message.kind !== 'raid' && message.kind !== 'donation')) return;
     alertActive = String(message.id || 'alert');
+    clearTimeout(alertResumeTimer);
+    alertResumeTimer = null;
     clearTimeout(alertSafetyTimer);
     alertSafetyTimer = setTimeout(() => onAlertEnd({ id: alertActive }), Math.max(3000, Number(message.durationMs) || 8000) + 3000);
     if (alertTiming.bgm === 'duck') rampDuck(alertTiming.bgmDuck / 100, 0.3);
@@ -204,9 +207,14 @@
     clearTimeout(alertSafetyTimer);
     rampDuck(1, 0.8);
     if (pausedForAlert) {
-      pausedForAlert = false;
-      // 下一個演出常常緊接著開始：稍等一下，真的沒有演出了才接回 BGM
-      setTimeout(() => { if (!alertActive && !manualPause && !songIsPlaying) startPlayback(); }, 700);
+      // 下一個演出緊接著開始時，保留本次暫停的接回意圖，最後一場結束再計時。
+      clearTimeout(alertResumeTimer);
+      alertResumeTimer = setTimeout(() => {
+        alertResumeTimer = null;
+        if (alertActive) return;
+        pausedForAlert = false;
+        if (!manualPause && !songIsPlaying) startPlayback();
+      }, 700);
     }
   }
 

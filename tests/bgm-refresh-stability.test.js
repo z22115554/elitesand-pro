@@ -18,6 +18,73 @@ function fixture() {
   return { ctx, calls, track, refresh: (...args) => { ctx.requestPlaylist(); reply(...args); } };
 }
 
+function withAlertChain() {
+  let seq = 0;
+  let resumes = 0;
+  const timers = new Map();
+  const ctx = {
+    alertActive: '', pausedForAlert: false, alertSafetyTimer: null, alertResumeTimer: null,
+    localPlaying: true, manualPause: false, songIsPlaying: false,
+    alertTiming: { bgm: 'pause', bgmDuck: 25 },
+    rampDuck() {},
+    pausePlayback() { ctx.localPlaying = false; },
+    startPlayback() { resumes++; ctx.localPlaying = true; },
+    setTimeout(fn, ms) { timers.set(++seq, { fn, ms }); return seq; },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  vm.runInNewContext(src.slice(src.indexOf('  function onAlertStart('), src.indexOf('  function applyAlertTiming(')), ctx);
+  function runResumeTimers() {
+    for (const [id, timer] of [...timers]) {
+      if (timer.ms !== 700) continue;
+      timers.delete(id);
+      timer.fn();
+    }
+  }
+  return {
+    ctx, resumes: () => resumes, runResumeTimers,
+    start: (id) => ctx.onAlertStart({ kind: 'donation', id }), end: (id) => ctx.onAlertEnd({ id }),
+    resumeTimers: () => [...timers].filter(([, timer]) => timer.ms === 700).map(([id]) => id),
+  };
+}
+
+test('consecutive shows keep BGM paused until the last show ends, then resume once', () => {
+  const f = withAlertChain();
+  f.start('a'); f.end('a'); f.start('b');
+  assert.equal(f.resumeTimers().length, 0, 'a fresh show cancels the previous resume timer');
+  f.runResumeTimers();
+  assert.equal(f.resumes(), 0);
+  f.end('a');
+  assert.equal(f.ctx.alertActive, 'b', 'the earlier show cannot end the new one');
+  f.end('b');
+  assert.equal(f.resumeTimers().length, 1);
+  f.runResumeTimers();
+  assert.equal(f.resumes(), 1);
+  assert.equal(f.ctx.pausedForAlert, false);
+});
+
+test('when the next show ends quickly it gets its own grace window, not the old timer', () => {
+  const f = withAlertChain();
+  f.start('a'); f.end('a');
+  const oldTimer = f.resumeTimers()[0];
+  f.start('b'); f.end('b');
+  assert.equal(f.resumeTimers().length, 1);
+  assert.notEqual(f.resumeTimers()[0], oldTimer);
+  f.runResumeTimers();
+  assert.equal(f.resumes(), 1);
+});
+
+test('a manual pause, a playing song, and already-idle BGM still do not auto-resume', () => {
+  for (const blocked of ['manualPause', 'songIsPlaying', 'idle']) {
+    const f = withAlertChain();
+    if (blocked === 'idle') f.ctx.localPlaying = false;
+    f.start('a'); f.end('a'); f.start('b'); f.end('b');
+    if (blocked !== 'idle') f.ctx[blocked] = true;
+    f.runResumeTimers();
+    assert.equal(f.resumes(), 0);
+    assert.equal(f.ctx.pausedForAlert, false);
+  }
+});
+
 test('BGM keeps playing the current track when a playlist query times out or returns invalid data', () => {
   const f = fixture();
   f.refresh(null, { code: 'TIMEOUT' });
