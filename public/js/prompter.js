@@ -1066,9 +1066,7 @@
       const estimatedMs = getCurrentTimeMs();
       const regressedMs = estimatedMs - proposedMs;
       if (regressedMs > 0 && regressedMs < SYNC_REGRESSION_TOLERANCE_MS) {
-        // 忽略這次抖動造成的倒退：只重新校準時間戳基準，畫面維持原本估計值繼續往前跑，
-        // 不會有「跳到下一句前先退回上一句」的閃爍。
-        lastSyncTimestamp = performance.now();
+        // 忽略抖動時保留時間與牆鐘基準；只重設時間戳會讓下次輪詢從舊的時間重新算。
         setProgressDisplay(estimatedMs / 1000);
         return;
       }

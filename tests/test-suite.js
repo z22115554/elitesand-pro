@@ -37,6 +37,7 @@ const STEPS = [
   ['--test', 'tests/player-mode-request-snapshot.test.js'],
   ['--test', 'tests/setlist-decor-frame.test.js'],
   ['--test', 'tests/setlist-minimal-ticker.test.js'],
+  ['--test', 'tests/prompter-clock-jitter.test.js'],
   ['--test', 'tests/player-mode-library-count.test.js'],
   ['--test', 'tests/player-mode-library-metadata.test.js'],
   ['--test', 'tests/player-mode-status-index.test.js'],
