@@ -1749,10 +1749,12 @@
   }
 
   el('twitch-reject-all')?.addEventListener('click', async () => {
-    if (!pending.size) return;
-    const confirmed = await window.PanelConfirm?.request({ title: t('twitch.request.rejectAllTitle', { count: formatNumber(pending.size) }), summary: t('twitch.request.rejectAllSummary'), impact: t('twitch.request.rejectAllImpact'), tone: 'danger', confirmLabel: t('twitch.rejectAll') });
+    // Only reject the batch shown in the confirmation, not new incoming requests.
+    const requestIds = [...pending.keys()];
+    if (!requestIds.length) return;
+    const confirmed = await window.PanelConfirm?.request({ title: t('twitch.request.rejectAllTitle', { count: formatNumber(requestIds.length) }), summary: t('twitch.request.rejectAllSummary'), impact: t('twitch.request.rejectAllImpact'), tone: 'danger', confirmLabel: t('twitch.rejectAll') });
     if (!confirmed) return;
-    for (const requestId of [...pending.keys()]) rejectRequest(requestId);
+    for (const requestId of requestIds) rejectRequest(requestId);
   });
 
   el('twitch-request-quick-toggle')?.addEventListener('click', () => {
