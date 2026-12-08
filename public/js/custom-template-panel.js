@@ -94,6 +94,8 @@
     e_PACKAGE_EMPTY: ['沒有讀到模板檔案，請重新選取原始檔。', 'No template file was read. Select the original file again.', 'テンプレートを読み取れませんでした。元のファイルを選び直してください。', '템플릿 파일을 읽지 못했습니다. 원본 파일을 다시 선택하세요.', '没有读到模板文件，请重新选择原始文件。'],
     e_PACKAGE_CORRUPT: ['無法讀取模板壓縮內容。請向作者重新取得原始檔。', 'The template archive could not be read. Get a fresh copy from its author.', 'テンプレートの圧縮内容を読み取れません。作者から元のファイルを取得し直してください。', '템플릿 압축 파일을 읽을 수 없습니다. 제작자에게 원본을 다시 받으세요.', '无法读取模板压缩内容。请向作者重新获取原始文件。'],
     e_INSPECT_UNAVAILABLE: ['無法完成模板檢查，尚未送出安裝。請確認聲嶼已連線，再重新匯入。', 'The template could not be checked. No install request was sent. Reconnect to Elitesand Pro and try importing again.', 'テンプレートを確認できませんでした。インストール要求は送信されていません。接続してから再度読み込んでください。', '템플릿을 확인하지 못해 설치 요청을 보내지 않았습니다. 연결 후 다시 가져오세요.', '无法完成模板检查，尚未发送安装。请确认声屿已连接，再重新导入。'],
+    e_REPLACEMENT_NEEDS_APP_UPDATE: ['已保留可用的舊版模板。請先更新聲嶼，再匯入這個新版模板。', 'Your working template was kept. Update Elitesand Pro, then import the new template again.', '使用できる既存のテンプレートは保持しました。アプリを更新してから、新しいテンプレートをもう一度読み込んでください。', '사용 가능한 기존 템플릿을 유지했습니다. 앱을 업데이트한 뒤 새 템플릿을 다시 가져오세요.', '已保留可用的旧版模板。请先更新声屿，再导入这个新版模板。'],
+    e_REPLACEMENT_NEEDS_TEMPLATE_UPDATE: ['已保留可用的舊版模板。請向作者取得支援目前聲嶼版本的模板。', 'Your working template was kept. Ask the author for a template that supports this app version.', '使用できる既存のテンプレートは保持しました。このアプリのバージョンに対応するテンプレートを作者に依頼してください。', '사용 가능한 기존 템플릿을 유지했습니다. 현재 앱 버전을 지원하는 템플릿을 제작자에게 요청하세요.', '已保留可用的旧版模板。请向作者获取支持当前声屿版本的模板。'],
     e_INSTALL_WRITE_FAILED: ['模板已通過檢查，但無法寫入安裝資料。請確認本機儲存空間和寫入權限後再匯入。', 'The template passed inspection, but the installation could not be written. Check local storage space and write permissions before importing again.', 'テンプレートの検査は通りましたが、インストールデータを書き込めません。空き容量と書き込み権限を確認してください。', '템플릿 검사는 통과했지만 설치 데이터를 쓰지 못했습니다. 저장 공간과 쓰기 권한을 확인하세요.', '模板已通过检查，但无法写入安装数据。请确认本机存储空间和写入权限后再导入。'],
     e_INSTALL_UNCONFIRMED: ['無法確認模板是否已安裝。請先查看模板清單，再決定是否重新匯入。', 'The template installation could not be confirmed. Check the template list before importing again.', 'インストールを確認できませんでした。再度読み込む前にテンプレート一覧を確認してください。', '템플릿 설치를 확인할 수 없습니다. 다시 가져오기 전에 템플릿 목록을 확인하세요.', '无法确认模板是否已安装。请先查看模板列表，再决定是否重新导入。'],
     e_PIN_RATE_LIMITED: ['PIN 嘗試次數過多，請稍後再試。', 'Too many PIN attempts. Try again later.', 'PIN の試行回数が多すぎます。しばらくしてからお試しください。', 'PIN 시도 횟수가 너무 많습니다. 나중에 다시 시도하세요.', 'PIN 尝试次数过多，请稍后再试。'],
@@ -511,7 +513,7 @@
 
   // ─── 匯入：上傳檢查 → 確認框 → 安裝 ───
   let busy = false;
-  const installRejections = new Set(['INSTALL_TOKEN_EXPIRED', 'INSTALL_WRITE_FAILED', 'PIN_REQUIRED', 'PIN_RATE_LIMITED', 'CONTROLLER_PAIRING_REQUIRED']);
+  const installRejections = new Set(['INSTALL_TOKEN_EXPIRED', 'INSTALL_WRITE_FAILED', 'REPLACEMENT_NEEDS_APP_UPDATE', 'REPLACEMENT_NEEDS_TEMPLATE_UPDATE', 'PIN_REQUIRED', 'PIN_RATE_LIMITED', 'CONTROLLER_PAIRING_REQUIRED']);
   async function reportUnconfirmedInstall() {
     toastWarn(errorText('INSTALL_UNCONFIRMED'));
     await refreshList(); // Read-only: an equal version may already have been installed. Do not assume or retry.

@@ -46,6 +46,7 @@ test('verification failures explain the pre-install stage and never open a confi
     [() => response(new Error('missing JSON')), 'INSPECT_UNAVAILABLE'],
     [() => response({ ok: false, code: 'PACKAGE_CORRUPT', params: { file: 'not surfaced' } }, false), 'PACKAGE_CORRUPT'],
     [() => response({ ok: false, code: 'SIGNATURE_KEY_UNTRUSTED' }, false), 'SIGNATURE_KEY_UNTRUSTED'],
+    [() => response({ ok: false, code: 'REPLACEMENT_NEEDS_APP_UPDATE' }, false), 'REPLACEMENT_NEEDS_APP_UPDATE'],
   ]) {
     const f = fixture({ inspect });
     await f.run();
@@ -71,7 +72,7 @@ test('a dropped or mismatched confirmation only refreshes the list and never ret
 });
 
 test('explicit write or PIN rejection keeps its reason, confirmation still gates the install', async () => {
-  for (const code of ['INSTALL_WRITE_FAILED', 'PIN_REQUIRED', 'INSTALL_TOKEN_EXPIRED']) {
+  for (const code of ['INSTALL_WRITE_FAILED', 'PIN_REQUIRED', 'INSTALL_TOKEN_EXPIRED', 'REPLACEMENT_NEEDS_APP_UPDATE', 'REPLACEMENT_NEEDS_TEMPLATE_UPDATE']) {
     const f = fixture({ install: () => response({ ok: false, code }, false) });
     await f.run();
     assert.deepEqual(f.logs.at(-1), ['error', code]);
@@ -87,7 +88,7 @@ test('explicit write or PIN rejection keeps its reason, confirmation still gates
 });
 
 test('new import errors have five localized messages and guide the user to a safe next action', () => {
-  for (const key of ['PACKAGE_EMPTY', 'PACKAGE_CORRUPT', 'INSPECT_UNAVAILABLE', 'INSTALL_WRITE_FAILED', 'INSTALL_UNCONFIRMED']) {
+  for (const key of ['PACKAGE_EMPTY', 'PACKAGE_CORRUPT', 'INSPECT_UNAVAILABLE', 'INSTALL_WRITE_FAILED', 'INSTALL_UNCONFIRMED', 'REPLACEMENT_NEEDS_APP_UPDATE', 'REPLACEMENT_NEEDS_TEMPLATE_UPDATE']) {
     const prefix = 'e_' + key + ': ';
     const line = source.split('\n').find(value => value.trim().startsWith(prefix));
     assert.ok(line);

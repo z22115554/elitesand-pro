@@ -78,6 +78,13 @@ function createCustomTemplateStore({
     return 'ok';
   }
 
+  function blockIncompatibleReplacement(manifest, compatibility) {
+    if (status.get(manifest.id) !== 'ok' || compatibility === 'ok') return null;
+    const code = compatibility === 'needs-app-update' ? 'REPLACEMENT_NEEDS_APP_UPDATE' : 'REPLACEMENT_NEEDS_TEMPLATE_UPDATE';
+    warn(`保留現有客製模板：${code}`);
+    return { ok: false, code };
+  }
+
   // 啟動時（以及信任清單可能改變後）重新驗證每個已安裝模板：簽章仍受信任、檔案雜湊都對得上。
   function verifyInstalled(entry) {
     const dir = packageDir(entry.id, entry.rev);
@@ -178,6 +185,9 @@ function createCustomTemplateStore({
     if (defaults.BUILTIN_TEMPLATE_IDS.includes(manifest.id)) return { ok: false, code: 'ID_CONFLICT_BUILTIN', params: { id: manifest.id } };
     const existing = index.templates[manifest.id];
     if (!existing && Object.keys(index.templates).length >= MAX_INSTALLED) return { ok: false, code: 'TOO_MANY_INSTALLED', params: { max: MAX_INSTALLED } };
+    const compatibility = compatibilityOf(manifest);
+    const blocked = blockIncompatibleReplacement(manifest, compatibility);
+    if (blocked) return blocked;
     prunePending();
     const token = crypto.randomBytes(16).toString('hex');
     pending.set(token, { result, expires: now() + PENDING_TTL_MS });
@@ -188,7 +198,7 @@ function createCustomTemplateStore({
       token,
       template: {
         ...summary(manifest),
-        compatibility: compatibilityOf(manifest),
+        compatibility,
         testKey: result.testOnly,
         previewDataUrl: `data:${pkg.mimeFor(manifest.preview)};base64,${preview.toString('base64')}`,
         installed: existing ? { version: existing.version } : null,
@@ -229,6 +239,9 @@ function createCustomTemplateStore({
     if (!item) return { ok: false, code: 'INSTALL_TOKEN_EXPIRED' };
     pending.delete(token);
     const { manifest, files, signatureBuf, keyId, testOnly, packageHash } = item.result;
+    // 另一個視窗可能在檢查上傳後、送出確認前安裝了可用版本。
+    const blocked = blockIncompatibleReplacement(manifest, compatibilityOf(manifest));
+    if (blocked) return blocked;
     const id = manifest.id;
     const packageRevision = packageHash.slice(0, 16);
     const previous = index.templates[id] || null;
