@@ -27,19 +27,38 @@
   }
 
   function ensureReady(options = {}) {
-    if (options.signal?.aborted) return Promise.resolve(false);
-    // Startup, imports and repeated clicks share one prompt/download.
-    if (!pending) pending = run(options).finally(() => { pending = null; });
-    if (!options.signal) return pending;
+    const { signal } = options;
+    if (signal?.aborted) return Promise.resolve(false);
+    // Startup, imports and repeated clicks share one prompt/download. Their
+    // individual abort signals must not close it for the remaining callers.
+    if (!pending) {
+      const controller = new AbortController();
+      const operation = { controller, waiters: 0, promise: null };
+      pending = operation;
+      operation.promise = run({ ...options, signal: controller.signal }).finally(() => {
+        if (pending === operation) pending = null;
+      });
+    }
     const operation = pending;
+    operation.waiters++;
+    if (!signal) return operation.promise;
     return new Promise((resolve, reject) => {
-      const abort = () => { current?.close(false); finish(false); };
+      const abort = () => {
+        operation.waiters--;
+        if (!operation.waiters && pending === operation) {
+          // An abandoned check may still return later. Don't make a new
+          // importer wait on it or let its settlement clear the new attempt.
+          pending = null;
+          operation.controller.abort();
+        }
+        finish(false);
+      };
       const finish = (value, error) => {
-        options.signal.removeEventListener('abort', abort);
+        signal.removeEventListener('abort', abort);
         if (error) reject(error); else resolve(value);
       };
-      options.signal.addEventListener('abort', abort, { once: true });
-      operation.then((value) => finish(value), (error) => finish(false, error));
+      signal.addEventListener('abort', abort, { once: true });
+      operation.promise.then((value) => finish(value), (error) => finish(false, error));
     });
   }
 
