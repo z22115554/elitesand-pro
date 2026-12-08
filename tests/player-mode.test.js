@@ -437,6 +437,111 @@ test('我的歌單：貼上清單連結會存標題與首數，重開後還在�
   assert.equal(reopened.panelState().playlists.length, 0);
 });
 
+function deferredPlaylistRead() {
+  let resolve, reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+test('我的歌單：同一連結同時送到本機 API，只讀一次並返回同一份已存歌單', { timeout: 10000 }, async (t) => {
+  const express = require('express');
+  const { once } = require('node:events');
+  const playerModule = require('../server/services/player-mode');
+  const readGate = deferredPlaylistRead();
+  const requestsEntered = deferredPlaylistRead();
+  const audio = fakeAudioProcessor();
+  const seen = [];
+  audio.getPlaylistDetails = async url => {
+    seen.push(url);
+    return readGate.promise;
+  };
+  const { player, dataDir, io } = makePlayer({ audio });
+  const original = player.addPlaylist;
+  let entered = 0;
+  const stateBefore = io.count(CONTROL_ROOM, 'player:state');
+  t.mock.method(player, 'addPlaylist', (url) => {
+    if (++entered === 4) requestsEntered.resolve();
+    return original(url);
+  });
+  playerModule.setActive(player);
+  t.after(() => playerModule.setActive(null));
+  const app = express();
+  app.use(express.json());
+  app.use('/api', require('../server/routes/api/player-mode'));
+  const http = app.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  t.after(() => { readGate.resolve({ entries: [] }); http.closeAllConnections(); return new Promise(done => http.close(done)); });
+  const endpoint = 'http://127.0.0.1:' + http.address().port + '/api/player/playlists';
+  const post = async (url) => {
+    const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+    return { status: res.status, body: await res.json() };
+  };
+  const requests = ['www.youtube.com', 'music.youtube.com', 'www.youtube.com', 'music.youtube.com']
+    .map((host, i) => post('https://' + host + '/playlist?list=PLshared1234&si=' + i));
+  await requestsEntered.promise;
+  readGate.resolve({ title: '測試歌單', entries: [{ id: 'aaaaaaaa', title: '一' }] });
+  const result = await Promise.all(requests);
+  assert.equal(seen.length, 1);
+  assert.ok(result.every(x => x.status === 200 && x.body.success === true));
+  const ids = result.map(x => x.body.playlist.id);
+  assert.equal(new Set(ids).size, 1);
+  assert.equal(result.filter(x => x.body.existing === false).length, 1);
+  assert.equal(result.filter(x => x.body.existing === true).length, 3);
+  assert.equal(io.count(CONTROL_ROOM, 'player:state') - stateBefore, 1);
+  assert.deepEqual(makePlayer({ audio, dataDir }).player.panelState().playlists.map(x => x.id), [ids[0]]);
+});
+
+test('我的歌單：同一連結共用的讀取失敗或為空，下一次仍可重試', async () => {
+  const gates = [];
+  const audio = fakeAudioProcessor();
+  audio.getPlaylistDetails = () => {
+    const gate = deferredPlaylistRead();
+    gates.push(gate);
+    return gate.promise;
+  };
+  const { player } = makePlayer({ audio });
+  const link = 'https://www.youtube.com/playlist?list=PLretry1234';
+  const first = [player.addPlaylist(link), player.addPlaylist(link)];
+  for (const gate of gates) gate.reject(new Error('fixture network error'));
+  const rejected = await Promise.allSettled(first);
+  assert.ok(rejected.every(x => x.status === 'rejected'));
+  assert.equal(gates.length, 1);
+  const empty = player.addPlaylist(link);
+  gates[1].resolve({ title: '空歌單', entries: [] });
+  assert.deepEqual(await empty, { ok: false, code: 'EMPTY_PLAYLIST' });
+  const retry = player.addPlaylist(link);
+  gates[2].resolve({ title: '有曲目', entries: [{ id: 'aaaaaaaa', title: '一' }] });
+  const result = await retry;
+  assert.equal(result.ok, true);
+  assert.deepEqual(player.panelState().playlists.map(x => x.id), [result.playlist.id]);
+});
+
+test('我的歌單：不同歌單同時讀取，最後一個名額只存先完成的一份', async () => {
+  const audio = fakeAudioProcessor();
+  const hold = new Map();
+  const details = { title: '測試歌單', entries: [{ id: 'aaaaaaaa', title: '一' }] };
+  audio.getPlaylistDetails = async (url) => {
+    const id = new URL(url).searchParams.get('list');
+    if (id.startsWith('PLsaved')) return details;
+    const gate = deferredPlaylistRead();
+    hold.set(id, gate);
+    return gate.promise;
+  };
+  const { player, dataDir } = makePlayer({ audio });
+  const link = id => 'https://www.youtube.com/playlist?list=' + id;
+  for (let n = 0; n < 49; n++) assert.equal((await player.addPlaylist(link('PLsaved' + n))).ok, true);
+  const slow = player.addPlaylist(link('PLlastSlotA'));
+  const fast = player.addPlaylist(link('PLlastSlotB'));
+  hold.get('PLlastSlotB').resolve(details);
+  const winner = await fast;
+  assert.equal(winner.ok, true);
+  hold.get('PLlastSlotA').resolve(details);
+  assert.deepEqual(await slow, { ok: false, code: 'TOO_MANY_PLAYLISTS' });
+  const saved = makePlayer({ audio, dataDir }).player.panelState().playlists;
+  assert.equal(saved.length, 50);
+  assert.equal(saved.at(-1).id, winner.playlist.id);
+});
+
 test('網址判斷：單曲（含清單裡的一首、自動合輯）＝播放；只有 list= 才是歌單', () => {
   const { player } = makePlayer();
   assert.equal(player.classifyUrl('https://www.youtube.com/watch?v=abcdefghijk').kind, 'video');

@@ -124,6 +124,7 @@ function createPlayerMode({
   let mode = 'live';
   let requestMode = DEFAULT_REQUEST_MODE;
   let playlists = [];          // [{ id, url, title, count, entries, updatedAt }]
+  const playlistAddsInFlight = new Map(); // YouTube 播放清單 id → 共用這次讀取與儲存
   const memory = new Map();    // key -> { offsetMs?, lyrics?: { lyrics, lyricsType, source } }
   const playback = {
     isPlaying: false,
@@ -1296,24 +1297,36 @@ function createPlayerMode({
   async function addPlaylist(url) {
     const parsed = parseYouTubeUrl(String(url || ''));
     if (!parsed?.playlistId) return { ok: false, code: 'INVALID_PLAYLIST_URL' };
-    const existing = playlists.find((pl) => pl.playlistId === parsed.playlistId);
+    const { playlistId } = parsed;
+    const existing = playlists.find((pl) => pl.playlistId === playlistId);
     if (existing) return { ok: true, existing: true, playlist: playlistSummary(existing) };
+    const pending = playlistAddsInFlight.get(playlistId);
+    if (pending) {
+      const result = await pending;
+      return result.ok ? { ...result, existing: true } : result;
+    }
     if (playlists.length >= MAX_PLAYLISTS) return { ok: false, code: 'TOO_MANY_PLAYLISTS' };
-    const { title, entries } = await readPlaylist(parsed.url);
-    if (!entries.length) return { ok: false, code: 'EMPTY_PLAYLIST' };
-    const playlist = {
-      id: crypto.randomBytes(6).toString('hex'),
-      url: parsed.url,
-      playlistId: parsed.playlistId,
-      title: title || parsed.playlistId,
-      count: entries.length,
-      entries,
-      updatedAt: now(),
-    };
-    playlists.push(playlist);
-    saveNow();
-    emitState();
-    return { ok: true, playlist: playlistSummary(playlist) };
+
+    const task = readPlaylist(parsed.url).then(({ title, entries }) => {
+      if (!entries.length) return { ok: false, code: 'EMPTY_PLAYLIST' };
+      // 讀取期間可能有其他歌單先存好；同一個名額不能用兩次。
+      if (playlists.length >= MAX_PLAYLISTS) return { ok: false, code: 'TOO_MANY_PLAYLISTS' };
+      const playlist = {
+        id: crypto.randomBytes(6).toString('hex'),
+        url: parsed.url,
+        playlistId,
+        title: title || playlistId,
+        count: entries.length,
+        entries,
+        updatedAt: now(),
+      };
+      playlists.push(playlist);
+      saveNow();
+      emitState();
+      return { ok: true, playlist: playlistSummary(playlist) };
+    });
+    playlistAddsInFlight.set(playlistId, task);
+    try { return await task; } finally { playlistAddsInFlight.delete(playlistId); }
   }
 
   async function refreshPlaylist(id) {
