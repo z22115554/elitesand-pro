@@ -988,6 +988,45 @@ test('D.1：歌單一到，還沒下載的歌就用匯入同一套規則顯示�
   assert.equal(reopened.getPlaylist(added.playlist.id).items[1].title, '夜行列車 2:47');
 });
 
+test('batch playback keeps metadata precedence across pasted and account playlists, including duplicate and local tracks', async (t) => {
+  const sources = require('../server/services/player-mode-sources');
+  sources.setAccountProvider({
+    available: () => true,
+    listPlaylists: async () => [{ id: 'PLbenchMine', title: '帳號測試', kind: 'playlist' }],
+  });
+  t.after(() => sources.setAccountProvider(null));
+  const entry = (id, title) => ({ id, title, channel: '虛構頻道' });
+  const dataDir = freshDir('batch-metadata');
+  fs.writeFileSync(path.join(dataDir, 'player-mode.json'), JSON.stringify({
+    schemaVersion: 1,
+    mode: 'live',
+    playlists: [
+      { id: 'first', url: 'https://www.youtube.com/playlist?list=PLbenchFirst', entries: [entry('bbbbbbbb', '第一份歌單'), entry('bbbbbbbb', '不採用的重複項')] },
+      { id: 'second', url: 'https://www.youtube.com/playlist?list=PLbenchSecond', entries: [entry('bbbbbbbb', '第二份歌單')] },
+    ],
+  }));
+  const audio = fakeAudioProcessor({ playlists: {
+    PLbenchMine: { title: '帳號測試', entries: [entry('bbbbbbbb', '帳號內的重複歌'), entry('cccccccc', '僅帳號有')] },
+  } });
+  const { player } = makePlayer({ audio, dataDir });
+  assert.equal((await player.openAccountPlaylist('PLbenchMine')).ok, true);
+  const items = [
+    yt('bbbbbbbb', { title: '較少的面板資料' }),
+    { key: 'lib:local-batch', title: '本機曲目' },
+    yt('cccccccc', { title: '較少的面板資料' }),
+    yt('bbbbbbbb', { title: '重複面板項目' }),
+    yt('dddddddd', { title: '僅本次輸入有' }),
+  ];
+  assert.deepEqual(player.playItems(items, 'yt:cccccccc'), { ok: true, key: 'yt:cccccccc' });
+  assert.deepEqual(player.panelState().queue.items.map(x => [x.key, x.title]), [
+    ['yt:bbbbbbbb', '第一份歌單'],
+    ['lib:local-batch', '本機曲目'],
+    ['yt:cccccccc', '僅帳號有'],
+    ['yt:dddddddd', '僅本次輸入有'],
+  ]);
+  assert.deepEqual(audio.calls.fetch, []);
+});
+
 test('Phase 2 D.1：搜尋結果也跟歌單一樣先顯示整理過的「歌名／歌手」；原始標題帶著走，黑名單照原始標題比', () => {
   const AudioProcessor = require('../server/services/audio-processor');
   const audio = fakeAudioProcessor();

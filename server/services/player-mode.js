@@ -863,8 +863,33 @@ function createPlayerMode({
     return findRecommended(item.key) || item;
   }
 
+  function withSavedEntries(items) {
+    if (items.length < 2 || (!playlists.length && !accountPlaylistCache.size)) return items.map(withSavedEntry);
+    const matches = new Map();
+    for (const item of items) if (item.videoId) matches.set(item.key, null);
+    if (matches.size < 2) return items.map(withSavedEntry);
+
+    let remaining = matches.size;
+    // Resolve each key once. The first pasted playlist still wins over
+    // later playlists, account playlists, recommendations, or the input.
+    lookup: for (const group of [playlists, accountPlaylistCache.values()]) {
+      for (const playlist of group) {
+        for (const entry of playlist.entries) {
+          if (matches.get(entry.key) !== null) continue;
+          matches.set(entry.key, entry);
+          if (--remaining === 0) break lookup;
+        }
+      }
+    }
+    return items.map((item) => {
+      if (!item.videoId) return item;
+      const entry = matches.get(item.key);
+      return entry ? { ...entry } : findRecommended(item.key) || item;
+    });
+  }
+
   function playItems(rawItems, startKey) {
-    const items = (Array.isArray(rawItems) ? rawItems : []).map(normalizeItem).filter(Boolean).map(withSavedEntry);
+    const items = withSavedEntries((Array.isArray(rawItems) ? rawItems : []).map(normalizeItem).filter(Boolean));
     if (!items.length) return { ok: false, code: 'EMPTY' };
     queue.setItems(items, null);
     return playKey(startKey && queue.has(startKey) ? startKey : items[0].key);
