@@ -69,3 +69,49 @@ test('drop follows the picker suffix selection across generated mixed-case names
   }
   assert.deepEqual(ui.toasts, []);
 });
+
+function parsingFixture() {
+  const start = src.indexOf('  // 歌詞檔案解析');
+  const fn = src.indexOf('  async function uploadLyricsFile');
+  const end = src.indexOf('  // 貼上歌詞按鈕', fn);
+  assert.ok(fn >= 0 && end > fn);
+  const replies = [], applied = [], toasts = [];
+  let target = 'song-a';
+  const upload = vm.runInNewContext(src.slice(start < 0 ? fn : start, end) + '\nuploadLyricsFile;', {
+    FormData: class { append() {} }, window: {}, tr: value => value,
+    AppShared: { showToast: (...args) => toasts.push(args) },
+    PinAuth: { fetchWithPin: () => new Promise((resolve, reject) => replies.push({ resolve, reject })) },
+    prepTargetTrackId: () => target,
+    applyManualLyrics: (id, lyrics) => applied.push([id, lyrics]),
+  });
+  const reply = (index, lyrics) => replies[index].resolve({
+    json: async () => ({ success: true, lyrics, lyricsType: 'lrc', parsedLyrics: [], lineCount: 1 }),
+  });
+  return { upload, select: id => { target = id; }, applied, toasts, replies, reply };
+}
+
+test('overlapping file parses only apply the newest file for each song', async () => {
+  const f = parsingFixture();
+  const old = f.upload({});
+  const latest = f.upload({});
+  f.select('song-b');
+  const other = f.upload({});
+  f.reply(1, 'new-a'); await latest;
+  f.reply(2, 'new-b'); await other;
+  f.reply(0, 'old-a'); await old;
+  assert.deepEqual(f.applied, [['song-a', 'new-a'], ['song-b', 'new-b']]);
+  assert.equal(f.toasts.length, 2);
+});
+
+test('superseded upload errors are quiet but the current failure is shown', async () => {
+  const f = parsingFixture();
+  const old = f.upload({});
+  const current = f.upload({});
+  f.replies[0].reject(new Error('old'));
+  await old;
+  assert.deepEqual(f.toasts, []);
+  f.replies[1].resolve({ json: async () => ({ success: false, error: 'Current failure' }) });
+  await current;
+  assert.deepEqual(f.toasts, [['Current failure', 'error']]);
+  assert.deepEqual(f.applied, []);
+});

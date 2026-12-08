@@ -902,6 +902,9 @@
   }
   let pasteTargetId = null;
 
+  // 歌詞檔案解析可重疊；同一首只接受最後選定的檔案，其他歌曲各自處理。
+  const pendingLyricUploads = new Map();
+
   async function uploadLyricsFile(file) {
     const trackId = prepTargetTrackId();
     if (!trackId) {
@@ -913,12 +916,17 @@
     formData.append('lyrics', file);
     formData.append('locale', window.I18n?.current?.() || '');
 
+    const attempt = {};
+    pendingLyricUploads.set(trackId, attempt);
+    const isLatest = () => pendingLyricUploads.get(trackId) === attempt;
+
     try {
       const res = await PinAuth.fetchWithPin('/api/lyrics/upload', {
         method: 'POST',
         body: formData,
       });
       const data = await res.json();
+      if (!isLatest()) return;
 
       if (data.success) {
         applyManualLyrics(trackId, data.lyrics, data.lyricsType, data.parsedLyrics, data.offset);
@@ -927,7 +935,9 @@
         AppShared.showToast(data.error || tr('歌詞解析失敗'), 'error');
       }
     } catch (err) {
-        AppShared.showToast(`${tr('歌詞上傳失敗:')} ${err.message}`, 'error');
+        if (isLatest()) AppShared.showToast(`${tr('歌詞上傳失敗:')} ${err.message}`, 'error');
+    } finally {
+      if (isLatest()) pendingLyricUploads.delete(trackId);
     }
   }
 
