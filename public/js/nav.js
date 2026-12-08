@@ -400,7 +400,9 @@
       el.textContent = window.I18n ? window.I18n.translate(text) : text;
     }
 
+    let ytdlpReadinessTimer;
     function refreshReadiness(options = {}) {
+      clearTimeout(ytdlpReadinessTimer);
       const forceSystemCheck = options === true || options?.force === true;
       readiness.control = SocketClient.connected();
       setReadiness('guide-check-control', readiness.control, readiness.control ? '控制台已連線' : '控制台未連線');
@@ -412,7 +414,10 @@
       }).then((res) => res.json()).then((data) => {
         readiness.ytdlp = !!data.ytdlp?.available;
         readiness.ffmpeg = !!data.ffmpeg?.available;
-        setReadiness('guide-check-ytdlp', readiness.ytdlp, ytdlpReadinessText(data.ytdlp));
+        const preparingYtdlp = data.ytdlp?.failureReason === 'updating';
+        setReadiness('guide-check-ytdlp', preparingYtdlp ? 'pending' : readiness.ytdlp, ytdlpReadinessText(data.ytdlp));
+        clearTimeout(ytdlpReadinessTimer);
+        if (preparingYtdlp && !helpModal.hidden) ytdlpReadinessTimer = setTimeout(refreshReadiness, 2000);
         const ffmpegMessage = ffmpegReadinessText(data.ffmpeg);
         setReadiness('guide-check-ffmpeg', readiness.ffmpeg, ffmpegMessage);
         const downloadBtn = document.getElementById('guide-ffmpeg-download');
@@ -450,7 +455,9 @@
     // yt-dlp 沒通過檢查時分清楚原因：逾時（啟動慢、防毒掃描）和無法執行都不是「找不到」。
     function ytdlpReadinessText(info) {
       if (info?.available) return `yt-dlp ${info.version}`;
+      if (info?.repairable) return window.I18n.t('guide.ytdlpRepairHint', { tool: 'yt-dlp' });
       const reasons = {
+        updating: ['system.ytdlpUpdating', '正在準備 yt-dlp，完成後會重新檢查。'],
         timeout: ['guide.toolProbeTimeout', '{tool} 檢查逾時，請重新檢查。'],
         error: ['guide.toolProbeError', '{tool} 無法執行，請檢查權限或重新安裝元件。'],
       };

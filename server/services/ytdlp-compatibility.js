@@ -5,6 +5,7 @@ const { promisify } = require('util');
 const ytdlpCaps = require('../utils/ytdlp-capabilities');
 const { createLogger } = require('../utils/logger');
 const { getYtdlpCommand } = require('../utils/ytdlp-command');
+const ytdlpUpdater = require('./ytdlp-updater');
 
 const execFileAsync = promisify(execFile);
 const log = createLogger('YtdlpCompatibility');
@@ -38,6 +39,7 @@ let status = { state: 'not-run', ok: null, checkedAt: 0, durationMs: 0, message:
 let inFlight = null;
 
 function getStatus() {
+  if (ytdlpUpdater.isUpdating()) return { ...status, state: 'updating', ok: null, message: '' };
   return { ...status };
 }
 
@@ -48,6 +50,7 @@ function failureMessage(error) {
 }
 
 async function probe(options = {}) {
+  if (ytdlpUpdater.isUpdating()) return getStatus();
   if (inFlight) return inFlight;
   const run = options.execFileImpl || execFileAsync;
   const now = options.now || (() => Date.now());
@@ -91,10 +94,12 @@ async function probe(options = {}) {
  * keeps the lightweight metadata-only probe above.
  */
 async function probeDownload(options = {}) {
+  if (ytdlpUpdater.isUpdating()) return getStatus();
   if (inFlight) {
     try { await inFlight; } catch (_) { /* 前一個檢查自己會記錄結果 */ }
     // 同時有兩個呼叫者在等時，先醒來的那個已經開始新的下載測試：直接共用，不要並行跑兩次。
     if (inFlight) return inFlight;
+    if (ytdlpUpdater.isUpdating()) return getStatus();
   }
   const run = options.execFileImpl || execFileAsync;
   const now = options.now || (() => Date.now());

@@ -297,7 +297,7 @@ router.get('/ytdlp/check', async (req, res) => {
 
 router.post('/ytdlp/update', requirePin, async (req, res) => {
   try {
-    const result = await ytdlpUpdater.runUpdate();
+    const result = { ...await ytdlpUpdater.runUpdate() };
     if (result.ok) {
       const verification = await ytdlpCompatibility.probeDownload();
       result.downloadVerified = verification.ok === true;

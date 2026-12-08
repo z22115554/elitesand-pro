@@ -430,6 +430,7 @@ chcp 65001 >nul
 title Elitesand Pro
 cd /d "%~dp0app"
 set "PATH=%~dp0tools;%PATH%"
+set "ELITESAND_YTDLP_PATH=%~dp0tools\yt-dlp.exe"
 set "PORT=3000"
 set "OPEN_BROWSER=1"
 set "ELITESAND_G2P_PYTHON=%~dp0runtime\g2p\python.exe"

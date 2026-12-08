@@ -102,27 +102,38 @@ async function stageVerifiedRelease(target, release, {
   }
 }
 
-function installStagedRelease(target, staging, validateInstalled) {
-  if (!path.isAbsolute(target) || !fs.existsSync(target)) throw new Error('yt-dlp update target is not an existing absolute file');
+function installStagedRelease(target, staging, validateInstalled, { repairMissing = false } = {}) {
   const previous = `${target}.${process.pid}.before-update.bak`;
-  if (fs.existsSync(previous)) throw new Error('yt-dlp previous-update backup already exists');
   let moved = false;
+  let installed = false;
   try {
-    fs.renameSync(target, previous);
-    moved = true;
-    fs.renameSync(staging, target);
+    if (!path.isAbsolute(target)) throw new Error('yt-dlp update target must be an absolute path');
+    if (repairMissing) {
+      // 同磁碟建立連結是原子操作，若目標已被其他程序復原就失敗，不覆蓋該檔案。
+      fs.linkSync(staging, target);
+    } else {
+      if (fs.existsSync(previous)) throw new Error('yt-dlp previous-update backup already exists');
+      fs.renameSync(target, previous);
+      moved = true;
+      fs.renameSync(staging, target);
+    }
+    installed = true;
     validateInstalled();
   } catch (error) {
-    if (moved) {
-      try { fs.unlinkSync(target); } catch (_) { /* new binary may not exist */ }
-      fs.renameSync(previous, target);
+    if (installed) {
+      try { fs.unlinkSync(target); } catch (cleanupError) {
+        if (cleanupError.code !== 'ENOENT' && !moved) throw cleanupError;
+      }
     }
+    if (moved) fs.renameSync(previous, target);
     throw error;
   } finally {
     try { fs.unlinkSync(staging); } catch (_) { /* staging already renamed */ }
   }
-  // Failure to delete a backup must not roll back a verified, committed update.
-  try { fs.unlinkSync(previous); } catch (_) { /* retained recovery backup */ }
+  if (moved) {
+    // Failure to delete a backup must not roll back a verified, committed update.
+    try { fs.unlinkSync(previous); } catch (_) { /* retained recovery backup */ }
+  }
 }
 
 module.exports = { LATEST_API, MIN_RELEASE_AGE_MS, parseRelease, latestRelease, stageVerifiedRelease, installStagedRelease };

@@ -331,10 +331,11 @@
     const renderCompatibility = (data) => {
       if (!dom.ytdlpCompatibilityStatus || !data) return;
       lastCompatibility = data;
-      dom.ytdlpCompatibilityStatus.textContent = compatibilityText(data.message);
+      dom.ytdlpCompatibilityStatus.textContent = data.state === 'updating'
+        ? t('system.ytdlpUpdating') : compatibilityText(data.message);
       if (compatibilityRefreshTimer) clearTimeout(compatibilityRefreshTimer);
       compatibilityRefreshTimer = null;
-      if (data.state === 'running') {
+      if (data.state === 'running' || data.state === 'updating') {
         compatibilityRefreshTimer = setTimeout(() => refreshCompatibility(), 1200);
       }
     };
@@ -371,57 +372,101 @@
       });
     }
 
+    let repairMode = false;
+    let lastCheck = null;
+    let checkTimer = null;
+
     const applyCheck = (data) => {
-      if (!data || !data.available) {
-        dom.ytdlpVersion.textContent = '找不到 yt-dlp（YouTube 匯入需要它）';
-        dom.ytdlpUpdateRow.hidden = true;
+      lastCheck = data;
+      repairMode = !!data.repairable;
+      dom.ytdlpUpdateRow.hidden = !repairMode;
+      if (dom.ytdlpUpdateLabel) dom.ytdlpUpdateLabel.hidden = repairMode;
+      if (dom.ytdlpUpdateBtn) {
+        dom.ytdlpUpdateBtn.textContent = repairMode ? t('system.ytdlpRepair') : (window.I18n?.translate('立即更新') || '立即更新');
+      }
+      if (!data.available) {
+        const reasons = {
+          updating: 'system.ytdlpUpdating', missing: 'system.ytdlpMissing',
+          timeout: 'guide.toolProbeTimeout', error: 'guide.toolProbeError',
+        };
+        const reason = Object.hasOwn(reasons, data.failureReason) ? reasons[data.failureReason] : reasons.error;
+        dom.ytdlpVersion.textContent = t(reason, { tool: 'yt-dlp' });
+        if (repairMode) {
+          dom.ytdlpLatest.textContent = t(data.failureReason === 'missing' ? 'system.ytdlpRepairHint' : 'system.ytdlpRepairFailed');
+        }
+        showMsg(!repairMode && data.failureReason === 'missing' ? t('system.ytdlpMissingHint') : '');
         return;
       }
       dom.ytdlpVersion.textContent = data.currentVersion || '未知';
       if (data.checkError || !data.latestVersion) {
-        dom.ytdlpUpdateRow.hidden = true;
         showMsg(data.checkError || '無法取得官方 Nightly 最新版本，請稍後重新檢查。');
         return;
       }
-      if (data.hasUpdate && data.latestVersion) {
+      if (data.hasUpdate) {
         dom.ytdlpLatest.textContent = `最新：${data.latestVersion}`;
         dom.ytdlpUpdateRow.hidden = false;
       } else {
-        dom.ytdlpUpdateRow.hidden = true;
-        if (data.latestVersion) showMsg('已是最新版本。');
+        showMsg('已是最新版本。');
+      }
+    };
+
+    const checkVersion = async (force = false) => {
+      clearTimeout(checkTimer);
+      dom.ytdlpCheckBtn.disabled = true;
+      try {
+        const response = await fetch(force ? '/api/ytdlp/check?force=1' : '/api/ytdlp/check', { cache: 'no-store' });
+        if (!response.ok) throw new Error('檢查失敗');
+        const data = await response.json();
+        applyCheck(data);
+        if (data.failureReason === 'updating') checkTimer = setTimeout(checkVersion, 2000);
+      } catch (_) {
+        applyCheck({ available: false, failureReason: 'error' });
+      } finally {
+        dom.ytdlpCheckBtn.disabled = false;
       }
     };
 
     dom.ytdlpCheckBtn.addEventListener('click', () => {
-      dom.ytdlpCheckBtn.disabled = true;
       dom.ytdlpVersion.textContent = '檢查中…';
       showMsg('');
-      fetch('/api/ytdlp/check?force=1').then((r) => r.json()).then(applyCheck)
-        .catch(() => { dom.ytdlpVersion.textContent = '檢查失敗'; })
-        .finally(() => { dom.ytdlpCheckBtn.disabled = false; });
+      checkVersion(true);
+    });
+    window.addEventListener('i18n:change', () => {
+      if (lastCheck) applyCheck(lastCheck);
     });
 
     if (dom.ytdlpUpdateBtn) {
       dom.ytdlpUpdateBtn.addEventListener('click', () => {
+        const repairing = repairMode;
+        clearTimeout(checkTimer);
         dom.ytdlpUpdateBtn.disabled = true;
-        showMsg('更新中…（需下載新版，可能要十幾秒）');
+        dom.ytdlpCheckBtn.disabled = true;
+        if (repairing) dom.ytdlpVersion.textContent = t('system.ytdlpUpdating');
+        showMsg(t('system.ytdlpUpdating'));
         // 受保護路由：用 PinAuth.fetchWithPin，PIN 啟用時才不會被自己伺服器 401
         const doFetch = (typeof PinAuth !== 'undefined')
           ? PinAuth.fetchWithPin('/api/ytdlp/update', { method: 'POST' })
           : fetch('/api/ytdlp/update', { method: 'POST' });
         doFetch.then((r) => r.json()).then((data) => {
-          showMsg(data.message || (data.ok ? '更新完成' : '更新失敗'));
+          showMsg(repairing && !data.ok ? t('system.ytdlpRepairFailed') : data.message || (data.ok ? '更新完成' : '更新失敗'));
           if (data.ok) {
+            lastCheck = null;
             if (data.currentVersion) dom.ytdlpVersion.textContent = data.currentVersion;
             dom.ytdlpUpdateRow.hidden = true;
             AppShared.showToast(data.downloadVerified === false ? '已更新，但音訊下載驗證失敗' : 'yt-dlp 已更新',
               data.downloadVerified === false ? 'warning' : 'success');
             setTimeout(() => refreshCompatibility(), 300);
           } else {
+            if (repairing) applyCheck({ available: false, failureReason: 'error', repairable: true });
             AppShared.showToast('yt-dlp 更新未成功', 'warning');
           }
-        }).catch(() => showMsg('更新失敗：伺服器無回應。'))
-          .finally(() => { dom.ytdlpUpdateBtn.disabled = false; });
+        }).catch(() => {
+          if (repairing) applyCheck({ available: false, failureReason: 'error', repairable: true });
+          else showMsg('更新失敗：伺服器無回應。');
+        }).finally(() => {
+          dom.ytdlpUpdateBtn.disabled = false;
+          dom.ytdlpCheckBtn.disabled = false;
+        });
       });
     }
   }

@@ -86,6 +86,7 @@ window.AppShared = (function () {
     ytdlpVersion: document.getElementById('ytdlp-version'),
     ytdlpCheckBtn: document.getElementById('ytdlp-check-btn'),
     ytdlpUpdateRow: document.getElementById('ytdlp-update-row'),
+    ytdlpUpdateLabel: document.getElementById('ytdlp-update-label'),
     ytdlpLatest: document.getElementById('ytdlp-latest'),
     ytdlpUpdateBtn: document.getElementById('ytdlp-update-btn'),
     ytdlpMsg: document.getElementById('ytdlp-msg'),

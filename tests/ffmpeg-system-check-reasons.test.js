@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { createRequire } = require('node:module');
 const i18n = require('../public/js/i18n');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
@@ -18,9 +19,10 @@ async function fakeSystem(errors, force = true) {
     './usage-telemetry': { recordDependency: (...args) => telemetry.push(args) },
   };
   const mod = { exports: {} };
+  const serviceRequire = createRequire(path.join(__dirname, '../server/services/system-check.js'));
   vm.runInNewContext(read('server/services/system-check.js'), {
     module: mod, process: { env: {} },
-    require: id => Object.hasOwn(overrides, id) ? overrides[id] : require(id),
+    require: id => Object.hasOwn(overrides, id) ? overrides[id] : serviceRequire(id),
   });
   const result = await mod.exports.getSystemCheck({ force, execFileImpl: async (cmd) => {
     if (errors[cmd]) throw Object.assign(new Error('raw executable error: /private/location'), errors[cmd]);
