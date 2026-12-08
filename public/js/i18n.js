@@ -1375,6 +1375,8 @@
     'library.playlists.dragToReorder': ['拖曳調整順序', 'Drag to reorder', 'ドラッグで並べ替え', '드래그하여 순서 변경', '拖曳调整顺序'],
     'library.playlists.loadConfirm': ['載入', 'Load', '読み込む', '불러오기', '载入'],
     'library.playlists.loadQueued': ['已排入 {count} 首，逐首加入中…', 'Queued {count} songs, adding one by one…', '{count} 曲をキューに入れました。順に追加中…', '{count}곡을 대기열에 넣었습니다. 순서대로 추가 중…', '已排入 {count} 首，逐首加入中…'],
+    'library.playlists.createNotSent': ['尚未連線，建立收藏歌單的要求沒有送出。請重新連線後再試。', 'The request to create a saved playlist was not sent. Reconnect and try again.', '保存プレイリストの作成リクエストは送信されていません。再接続してからお試しください。', '보관용 재생목록 생성 요청을 보내지 못했습니다. 다시 연결한 뒤 시도하세요.', '尚未连接，创建收藏歌单的请求没有发送。请重新连接后再试。'],
+    'library.playlists.createUnconfirmed': ['尚未確認是否建立收藏歌單。請先查看歌單，再決定是否重試。', 'Could not confirm whether the saved playlist was created. Check your playlists before trying again.', '保存プレイリストが作成されたか確認できません。再試行する前に一覧を確認してください。', '보관한 재생목록이 생성되었는지 확인하지 못했습니다. 다시 시도하기 전에 목록을 확인하세요.', '尚未确认是否创建收藏歌单。请先查看歌单，再决定是否重试。'],
     'library.playlists.serverNoAck': ['伺服器沒有確認', 'The server did not confirm the change', 'サーバーが変更を確認しませんでした', '서버가 변경을 확인하지 않았습니다', '服务器没有确认'],
     'library.playlists.error.name_required': ['請輸入收藏歌單名稱', 'Enter a collection name', 'コレクション名を入力してください', '컬렉션 이름을 입력하세요', '请输入收藏歌单名称'],
     'library.playlists.error.too_many_playlists': ['收藏歌單數量已達上限', 'Collection limit reached', 'コレクション数が上限に達しました', '컬렉션 수가 한도에 도달했습니다', '收藏歌单数量已达上限'],

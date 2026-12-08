@@ -1404,6 +1404,7 @@
   const chipsEl = document.getElementById('lib-playlist-chips');
   const newForm = document.getElementById('lib-playlist-new');
   const newNameInput = document.getElementById('lib-playlist-new-name');
+  const newSubmitBtn = newForm?.querySelector('button[type=submit]');
   const newFromQueueBtn = document.getElementById('lib-playlist-new-from-queue');
   const newCancelBtn = document.getElementById('lib-playlist-new-cancel');
   const actionsEl = document.getElementById('lib-playlist-actions');
@@ -1500,11 +1501,11 @@
     applyView();
   }
 
-  function refreshSavedPlaylists() {
+  function refreshSavedPlaylists({ reportTransportError = true } = {}) {
     if (!SocketClient.connected()) return;
     SocketClient.sendWithCallback('savedPlaylists:get', null, (list) => {
       if (Array.isArray(list)) applySavedPlaylists(list);
-    });
+    }, { reportTransportError });
   }
 
   // BGM 清單成員（見 app-bgm.js）：這裡只讀成員關係——決定「加入歌單」小面板的勾選狀態、
@@ -1522,16 +1523,38 @@
   function showNewForm(show) {
     if (!newForm) return;
     newForm.hidden = !show;
-    if (show) { newNameInput.value = ''; requestAnimationFrame(() => newNameInput.focus()); }
+    if (show) {
+      if (!creatingPlaylist) newNameInput.value = '';
+      requestAnimationFrame(() => newNameInput.focus());
+    }
+  }
+
+  let creatingPlaylist = false;
+  function setPlaylistCreating(pending) {
+    creatingPlaylist = pending;
+    if (newSubmitBtn) newSubmitBtn.disabled = pending;
+    if (newFromQueueBtn) newFromQueueBtn.disabled = pending;
+    if (newNameInput) newNameInput.readOnly = pending;
+    newForm?.setAttribute('aria-busy', String(pending));
   }
 
   function createPlaylist(fromQueue) {
+    if (creatingPlaylist) return;
     const name = newNameInput?.value.trim();
     if (!name) { toast(tx('library.playlists.error.name_required'), 'error'); newNameInput?.focus(); return; }
     const trackIds = fromQueue ? (window.VKState?.getPlaylistIds?.() || []) : [];
     if (fromQueue && !trackIds.length) { toast(tx('library.playlists.queueEmpty'), 'error'); return; }
-    SocketClient.sendWithCallback('savedPlaylists:create', { name, trackIds }, (res) => {
-      if (!res?.ok) return toast(playlistError(res), 'error');
+    setPlaylistCreating(true);
+    SocketClient.sendWithCallback('savedPlaylists:create', { name, trackIds }, (res, transportError) => {
+      setPlaylistCreating(false);
+      if (res?.ok !== true) {
+        if (res?.ok === false) return toast(playlistError(res), 'error');
+        if (transportError?.code === 'DISCONNECTED') return toast(tx('library.playlists.createNotSent'), 'warning');
+        // 已送出但沒確認，不等於未建立。先讀回，不自動再送一次。
+        console.warn('[SavedPlaylists] CREATE_UNCONFIRMED');
+        refreshSavedPlaylists({ reportTransportError: false });
+        return toast(tx('library.playlists.createUnconfirmed'), 'warning');
+      }
       showNewForm(false);
       toast(fromQueue
         ? tx('library.playlists.createdFromQueue', { name: res.playlist.name, count: res.playlist.trackIds.length })
@@ -1539,7 +1562,7 @@
       // 廣播會再送一次完整清單；先本地更新讓 chip 立刻出現並切過去
       savedPlaylists = savedPlaylists.filter((p) => p.id !== res.playlist.id).concat([res.playlist]);
       setActivePlaylist(res.playlist.id);
-    });
+    }, { reportTransportError: false });
   }
 
   function renamePlaylist() {
