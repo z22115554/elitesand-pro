@@ -49,6 +49,7 @@ const STEPS = [
   ['--test', 'tests/help-search.test.js'],
   ['--test', 'tests/missing-audio-batch-cancel-owner.test.js'],
   ['--test', 'tests/library-import-retry.test.js'],
+  ['--test', 'tests/announcement-locale-refresh.test.js'],
   ['--test', 'tests/runtime-audit.test.js'],
   ['--test', 'tests/controller-lyrics-paste.test.js'],
   ['tests/run-tests.js'],
