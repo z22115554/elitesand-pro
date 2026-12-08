@@ -1063,13 +1063,23 @@
   }
 
   async function addToBlacklist(item) {
+    const requestView = view;
     const result = await send('player:blacklist:add', { key: item.key });
-    if (result.ok) toast(result.exists ? t('playerMode.toast.blacklistExists') : t('playerMode.toast.blacklisted'), 'success');
-    else toast(t('playerMode.toast.failed', { message: result.error || result.code || '' }), 'error');
-    if (view.kind !== 'queue') {
-      const refreshed = await send('player:annotate', { items: viewItems });
-      if (refreshed.ok) { viewItems = refreshed.items; renderAll(); }
+    if (!result.ok) {
+      toast(t('playerMode.toast.failed', { message: result.error || result.code || '' }), 'error');
+      return;
     }
+    toast(result.exists ? t('playerMode.toast.blacklistExists') : t('playerMode.toast.blacklisted'), 'success');
+    // 佇列由伺服器推送。其他清單只重查這首：批次 annotate 有筆數上限，不能拿回覆取代清單。
+    if (view !== requestView || view.kind === 'queue' || !viewItems.some((row) => row.key === item.key)) return;
+    const refreshed = await send('player:annotate', { items: [item] });
+    const row = refreshed.ok && Array.isArray(refreshed.items) ? refreshed.items[0] : null;
+    if (view !== requestView || row?.key !== item.key || row.status !== 'blocked' ||
+      !viewItems.some((entry) => entry.key === item.key)) return;
+    const blocked = { status: row.status, reason: row.reason };
+    viewItems = viewItems.map((entry) => entry.key === item.key ? { ...entry, ...blocked } : entry);
+    if (known.has(item.key)) known.set(item.key, { ...known.get(item.key), ...blocked });
+    renderAll();
   }
 
   function renderNowState() {

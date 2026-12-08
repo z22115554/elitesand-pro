@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
@@ -294,4 +295,72 @@ test('過時成功回覆不覆蓋現行模式；當前請求仍可正確回退',
   assert.equal(sw.serverMode(), 'live');
   assert.equal(sw.pending(), false);
   assert.deepEqual(errors, ['TIMEOUT']);
+});
+
+function blacklistRefreshFixture() {
+  const source = read('public/js/player-mode.js');
+  const start = source.indexOf('  async function addToBlacklist(');
+  const end = source.indexOf('  function renderNowState(', start);
+  assert.ok(start >= 0 && end > start);
+  const items = Array.from({ length: 260 }, (_, n) => ({ key: 'yt:' + n, title: 'Song ' + n, status: 'ready' }));
+  const calls = [], pending = [], notices = [];
+  let renders = 0;
+  const context = {
+    view: { kind: 'playlist', id: 'A' }, viewItems: items,
+    known: new Map([[items[259].key, { ...items[259], lyricLevel: 'word' }]]),
+    renderAll() { renders++; },
+    send(event, data) {
+      calls.push({ event, data });
+      if (event === 'player:blacklist:add') return Promise.resolve({ ok: true });
+      return new Promise(resolve => pending.push(() => resolve({
+        ok: true, items: data.items.slice(0, 200).map(row => ({ ...row, status: 'blocked', reason: 'test-rule' })),
+      })));
+    },
+    toast: (...args) => notices.push(args),
+    t: (key) => key,
+  };
+  vm.runInNewContext(source.slice(start, end), context);
+  return { context, items, calls, pending, notices, renders: () => renders };
+}
+
+test('blacklisting a row in a long playlist refreshes only its status, preserving all rows and their order', async () => {
+  const f = blacklistRefreshFixture();
+  const task = f.context.addToBlacklist(f.items[259]);
+  await new Promise(setImmediate);
+  f.pending[0]();
+  await task;
+  assert.equal(f.context.viewItems.length, 260);
+  assert.equal(f.calls[1].data.items.length, 1);
+  assert.equal(f.context.viewItems[0], f.items[0]);
+  assert.equal(f.context.viewItems[259].key, f.items[259].key);
+  assert.equal(f.context.viewItems[259].status, 'blocked');
+  assert.equal(f.context.known.get(f.items[259].key).reason, 'test-rule');
+  assert.equal(f.context.known.get(f.items[259].key).lyricLevel, 'word');
+});
+
+test('an earlier blacklist status response cannot replace a newly opened list', async () => {
+  const f = blacklistRefreshFixture();
+  const task = f.context.addToBlacklist(f.items[259]);
+  await new Promise(setImmediate);
+  const newList = [{ key: 'lib:new', title: 'New library selection' }];
+  f.context.view = { kind: 'library' };
+  f.context.viewItems = newList;
+  f.pending[0]();
+  await task;
+  assert.equal(f.context.viewItems, newList);
+  assert.equal(f.renders(), 0);
+  assert.equal(f.notices[0][0], 'playerMode.toast.blacklisted');
+});
+
+test('two completed blacklist actions update their own rows without overwriting one another', async () => {
+  const f = blacklistRefreshFixture();
+  const a = f.context.addToBlacklist(f.items[5]);
+  const b = f.context.addToBlacklist(f.items[259]);
+  await new Promise(setImmediate);
+  f.pending[1]();
+  f.pending[0]();
+  await Promise.all([a, b]);
+  assert.equal(f.context.viewItems[5].status, 'blocked');
+  assert.equal(f.context.viewItems[259].status, 'blocked');
+  assert.equal(f.context.viewItems[7], f.items[7]);
 });
