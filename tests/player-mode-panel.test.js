@@ -57,7 +57,8 @@ test('NEW 標記與更新說明：player-mode 有登記日期與五語說明', (
   assert.match(read('public/js/new-badges.js'), /'player-mode': '2026-12-04'/);
   assert.ok(read('public/index.html').includes('data-new-feature="player-mode"'));
   const data = require('../public/js/whats-new-data.js');
-  const item = data.UNRELEASED.find((entry) => entry.feature === 'player-mode');
+  // 發版後說明會從 UNRELEASED 搬進 RELEASES，兩邊都找
+  const item = [...data.UNRELEASED, ...data.RELEASES.flatMap((release) => release.items)].find((entry) => entry.feature === 'player-mode');
   assert.ok(item);
   assert.equal(item.title.length, 5);
   assert.equal(item.desc.length, 5);

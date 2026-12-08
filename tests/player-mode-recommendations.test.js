@@ -390,7 +390,9 @@ test('面板：新的字串五語都有；佇列搜尋與推薦寫進更新說�
   const keys = ['playerMode.queueFilter.placeholder', 'playerMode.queueFilter.clear', 'playerMode.queueFilter.empty', 'playerMode.queueFilter.count',
     'playerMode.recs.title', 'playerMode.recs.hint', 'playerMode.recs.autoplay', 'playerMode.recs.autoplayHint', 'playerMode.recs.loading', 'playerMode.recs.empty'];
   for (const locale of i18n.LOCALES) for (const key of keys) assert.ok(i18n.catalogs[locale][key], `${locale} 缺少 ${key}`);
-  const item = require('../public/js/whats-new-data.js').UNRELEASED.find((entry) => entry.feature === 'player-mode');
+  // 發版後說明會從 UNRELEASED 搬進 RELEASES，兩邊都找
+  const notes = require('../public/js/whats-new-data.js');
+  const item = [...notes.UNRELEASED, ...notes.RELEASES.flatMap((release) => release.items)].find((entry) => entry.feature === 'player-mode');
   assert.match(item.desc[0], /佇列底部會列出推薦歌曲/);
   assert.match(item.desc[1], /recommended songs/);
 });
