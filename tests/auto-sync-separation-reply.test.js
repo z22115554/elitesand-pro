@@ -8,7 +8,8 @@ const src = fs.readFileSync(path.join(__dirname, '../public/js/auto-sync.js'), '
 
 function fixture(post, { locale = 'zh-TW', ensure = true } = {}) {
   const subscribers = new Set(), requests = [], toasts = [], logs = [];
-  let unsubscribes = 0, stops = 0, posts = 0;
+  const connectionListeners = new Set();
+  let unsubscribes = 0, stops = 0, posts = 0, connected = true;
   const track = { id: 'song', title: 'Fixture' };
   const nodes = { 'offset-auto': { addEventListener() {} }, 'offset-auto-undo': { addEventListener() {} } };
   const i18n = require('../public/js/i18n');
@@ -17,7 +18,7 @@ function fixture(post, { locale = 'zh-TW', ensure = true } = {}) {
   const window = {
     AppShared, I18n: i18n, addEventListener() {},
     AiSeparation: {
-      ensureReady: async () => ensure,
+      ensureReady: async () => typeof ensure === 'function' ? ensure() : ensure,
       subscribe(fn, options) {
         assert.equal(options.replay, false);
         subscribers.add(fn);
@@ -34,7 +35,10 @@ function fixture(post, { locale = 'zh-TW', ensure = true } = {}) {
       assert.equal(options.method, 'POST');
       return post(++posts);
     } },
-    SocketClient: { on() {},
+    SocketClient: {
+      connected: () => connected,
+      on(type, callback) { if (type === 'connection-change') connectionListeners.add(callback); },
+      off(type, callback) { if (type === 'connection-change') connectionListeners.delete(callback); },
       sendWithCallback(event, data, callback) {
         requests.push([event, data.trackId]);
         callback(requests.length % 2 ? { ok: false, code: 'NEEDS_SEPARATION' } : { ok: true, applied: true, offsetMs: 100 });
@@ -42,6 +46,7 @@ function fixture(post, { locale = 'zh-TW', ensure = true } = {}) {
     },
   });
   return { start: window.AutoSync.syncTrack, subscribers, logs, requests, toasts, button: nodes['offset-auto'],
+    connectionListeners, connect: value => { connected = value; [...connectionListeners].forEach(fn => fn(value)); },
     unsubscribes: () => unsubscribes, posts: () => posts, stops: () => stops,
     emit: (stage, id = 'song') => [...subscribers].forEach(fn => fn({ stage, trackId: id, percent: 42 })),
   };
@@ -144,4 +149,76 @@ test('the unconfirmed request explanation is localized, and a known missing comp
   await missing.start('song');
   assert.doesNotMatch(missing.toasts[0][0], /SEPARATION_START_UNCONFIRMED/);
   assert.equal(missing.unsubscribes(), 1);
+});
+
+test('once separation was accepted, losing the socket stops waiting without canceling or resending the job', async () => {
+  for (const accepted of [reply(200, { ok: true, jobId: 'j1' }), reply(409, { ok: false, error: 'ALREADY_PROCESSING' })]) {
+    const f = fixture(() => accepted);
+    let settled = false;
+    const operation = f.start('song').then(result => { settled = true; return result; });
+    await tick();
+    assert.equal(f.button.disabled, true);
+    f.connect(false);
+    await tick();
+    assert.equal(settled, true, 'a completion lost during disconnect must not leave the button disabled forever');
+    await operation;
+    assert.equal(f.button.disabled, false);
+    assert.equal(f.subscribers.size, 0);
+    assert.equal(f.connectionListeners.size, 0);
+    assert.equal(f.unsubscribes(), 1);
+    assert.equal(f.posts(), 1);
+    assert.equal(f.stops(), 0);
+    assert.match(f.toasts[0][0], /SEPARATION_STATUS_DISCONNECTED/);
+    f.connect(true);
+    f.emit('done');
+    assert.equal(f.requests.length, 1, 'no old analysis restarted after reconnect');
+  }
+});
+
+test('if separation completion arrived first, a later disconnect does not rewrite it', async () => {
+  const f = fixture(() => reply(200, { ok: true, jobId: 'j1' }));
+  const operation = f.start('song');
+  await tick();
+  f.emit('done');
+  f.connect(false);
+  assert.equal((await operation).applied, true);
+  assert.equal(f.connectionListeners.size, 0);
+  assert.equal(f.unsubscribes(), 1);
+  assert.equal(f.requests.length, 2);
+});
+
+test('lost separation status says the job was not canceled in all five locales', async () => {
+  const i18n = require('../public/js/i18n');
+  const messages = new Set();
+  for (const locale of i18n.LOCALES) {
+    const f = fixture(() => reply(200, { ok: true, jobId: 'j1' }), { locale });
+    const work = f.start('song');
+    await tick();
+    f.connect(false);
+    await work;
+    const expected = i18n.catalogs[locale]['autoSync.separationDisconnected'];
+    assert.ok(expected && expected !== i18n.catalogs[locale]['autoSync.separationStartUnconfirmed']);
+    assert.deepEqual(f.toasts, [['Fixture：' + expected + ' [SEPARATION_STATUS_DISCONNECTED]', 'info']]);
+    messages.add(expected);
+  }
+  assert.equal(messages.size, 5);
+});
+
+test('an already-disconnected socket is detected after an accepted HTTP job', async () => {
+  let enable;
+  const ready = new Promise(resolve => { enable = resolve; });
+  const f = fixture(() => reply(200, { ok: true, jobId: 'j1' }), { ensure: () => ready });
+  let settled = false;
+  const operation = f.start('song').then(result => { settled = true; return result; });
+  await tick();
+  assert.equal(f.connectionListeners.size, 0);
+  f.connect(false);
+  enable(true);
+  await tick();
+  assert.equal(settled, true);
+  await operation;
+  assert.equal(f.posts(), 1);
+  assert.equal(f.stops(), 0);
+  assert.equal(f.button.disabled, false);
+  assert.equal(f.connectionListeners.size, 0);
 });
