@@ -23,7 +23,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { createJsonStore } = require('./json-store');
 const { createPlayerQueue } = require('./player-mode-queue');
-const { createPlayerCache } = require('./player-mode-cache');
+const { createPlayerCache, lyricLevelOf } = require('./player-mode-cache');
 const { findNeverPlayMatch, withVideoRule } = require('./player-mode-blacklist');
 const sources = require('./player-mode-sources');
 const { createLogger } = require('../utils/logger');
@@ -54,17 +54,6 @@ const MAX_FAILED_KEYS = 500;
 
 function clip(value, max = MAX_TITLE) {
   return Array.from(String(value ?? '').replace(/[\r\n\t]+/g, ' ').trim()).slice(0, max).join('');
-}
-
-function lyricLevelOf(lyrics) {
-  if (!lyrics) return 'none';
-  const hasText = !!(lyrics.lyrics || (Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.length));
-  if (!hasText) return 'none';
-  if (lyrics.lyricsType === 'krc') return 'word';
-  if (Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.some((line) => Array.isArray(line?.words) && line.words.length > 1)) return 'word';
-  if (['lrc', 'srt', 'vtt', 'ttml'].includes(lyrics.lyricsType)) return 'line';
-  if (Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.some((line) => Number.isFinite(line?.time) && line.time > 0)) return 'line';
-  return 'none';
 }
 
 /** 面板／API 送進來的一首歌，整理成佇列項目（只留需要的欄位）。 */
@@ -346,7 +335,11 @@ function createPlayerMode({
     if (mark?.status === 'failed') return { status: 'failed', reason: mark.reason };
     const ready = isReady(item);
     const info = { status: ready ? 'ready' : 'waiting' };
-    if (ready) info.lyricLevel = lyricLevelOf(lyricsFor(item));
+    if (ready) {
+      info.lyricLevel = item.videoId && !item.libraryId && !memory.get(item.key)?.lyrics
+        ? cache.readLyricLevel(item.videoId)
+        : lyricLevelOf(lyricsFor(item));
+    }
     if (ready && item.videoId && lyricsPending.has(item.videoId)) info.lyricsPending = true;
     return info;
   }

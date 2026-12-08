@@ -1016,3 +1016,66 @@ test('快速連點：伺服器依序處理，最後一下為準', () => {
 });
 
 test.after(() => { try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch (_) { /* ignore */ } });
+
+test('面板重複整理就緒的暫存歌曲時不重讀歌詞，仍反映歌詞換檔和刪除', async (t) => {
+  const dataDir = freshDir('lyric-status');
+  const dir = path.join(dataDir, 'player-cache');
+  fs.mkdirSync(dir);
+  const cache = createPlayerCache({ dir });
+  const ids = Array.from({ length: 12 }, (_, i) => 'statussong' + String(i).padStart(2, '0'));
+  const line = { lyrics: LRC, lyricsType: 'lrc', parsedLyrics: [{ time: 1000, text: '第一句' }] };
+  const word = { lyrics: LRC, lyricsType: 'krc', parsedLyrics: [{ time: 1000, text: '第一句', words: [{ text: '第一' }, { text: '句' }] }] };
+  for (const id of ids) {
+    const filename = id + '.mp3';
+    fs.writeFileSync(path.join(dir, filename), Buffer.alloc(64));
+    cache.add(id, { filename, ...line });
+  }
+  const { player } = makePlayer({ dataDir });
+  player.setMode('player');
+  await player.playItems(ids.map(id => yt(id)), 'yt:' + ids[0]);
+  const sidecar = path.join(dir, ids[2] + '.lyrics.json');
+  const levels = () => player.panelState().queue.items.map(r => r.lyricLevel);
+  assert.deepEqual(levels(), ids.map(() => 'line'));
+  const readFileSync = fs.readFileSync;
+  let lyricReads = 0;
+  const spy = t.mock.method(fs, 'readFileSync', function (file, ...options) {
+    if (typeof file === 'string' && file.startsWith(dir) && file.endsWith('.lyrics.json')) lyricReads++;
+    return readFileSync.call(this, file, ...options);
+  });
+  for (let i = 0; i < 4; i++) assert.deepEqual(levels(), ids.map(() => 'line'));
+  const repeatReads = lyricReads;
+  fs.writeFileSync(sidecar, JSON.stringify(word));
+  assert.equal(levels()[2], 'word');
+  fs.unlinkSync(sidecar);
+  assert.equal(levels()[2], 'none');
+  fs.writeFileSync(sidecar, JSON.stringify(line));
+  assert.equal(levels()[2], 'line');
+  spy.mock.restore();
+  assert.equal(repeatReads, 0, 'unchanged sidecars need no repeat read/parse');
+});
+
+test('本機暫存的歌詞徽章跟隨補寫、覆寫、淘汰與重新載入', () => {
+  const dir = freshDir('lyric-label-mutations');
+  const cache = createPlayerCache({ dir });
+  const id = 'statuslyric';
+  const filename = id + '.mp3';
+  const line = { lyrics: LRC, lyricsType: 'lrc' };
+  const word = { lyrics: LRC, lyricsType: 'krc' };
+  fs.writeFileSync(path.join(dir, filename), Buffer.alloc(64));
+  cache.add(id, { filename, ...line });
+  assert.equal(cache.readLyricLevel(id), 'line');
+  assert.equal(cache.readLyricLevel(id), 'line');
+  cache.applyDetails(id, word);
+  assert.equal(cache.readLyricLevel(id), 'word');
+  cache.writeLyrics(id, {});
+  assert.equal(cache.readLyricLevel(id), 'none');
+  cache.load();
+  assert.equal(cache.readLyricLevel(id), 'none');
+  cache.writeLyrics(id, line);
+  assert.equal(cache.readLyricLevel(id), 'line');
+  cache.remove(id);
+  assert.equal(cache.readLyricLevel(id), 'none');
+  fs.writeFileSync(path.join(dir, filename), Buffer.alloc(64));
+  cache.add(id, { filename, ...word });
+  assert.equal(cache.readLyricLevel(id), 'word');
+});
