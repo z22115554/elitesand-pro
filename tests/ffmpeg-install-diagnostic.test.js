@@ -94,7 +94,8 @@ test('Windows FFmpeg discovery matches where.exe for PATH additions, extensions,
   fs.mkdirSync(path.join(working, directory + '.exe'));
   process.env.PATH = [working, '"' + quoted + '"', originalPath].join(path.delimiter);
   process.env.PATHEXT = '.CMD;.EXE';
-  const where = spawnSync('where.exe', names, { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+  // CI 的 Windows 機器 PATH 很長、磁碟偶爾慢，where.exe 曾超過 5 秒（2026-12-09）；這裡比的是結果，不是速度
+  const where = spawnSync('where.exe', names, { encoding: 'utf8', windowsHide: true, timeout: 30000 });
   assert.ifError(where.error);
   const nativeMatches = new Set(where.stdout.trim().split(/\r?\n/).map((file) => path.parse(file).name.toLowerCase()));
   const expected = names.map((name) => nativeMatches.has(name.toLowerCase()));
