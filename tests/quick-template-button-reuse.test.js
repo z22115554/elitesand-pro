@@ -107,3 +107,74 @@ test('forty template changes with twenty slots allocate no replacement buttons',
   for (let i = 0; i < 40; i++) f.change(i % 2 ? 'classic' : 'pulse');
   assert.equal(f.created.button, 20);
 });
+
+function memoryFixture() {
+  const events = new Map(), actions = new Map(), socketEvents = new Map(), sends = [];
+  const track = { id: 'song', lyricTemplate: 'classic' };
+  const other = { id: 'other', lyricTemplate: 'pulse' };
+  const window = {
+    AppShared: { state: { playlist: [track, other] } },
+    addEventListener(name, cb) { events.set(name, cb); },
+  };
+  vm.runInNewContext(source, {
+    document: {
+      getElementById: id => id === 'template-memory-clear' ? { addEventListener: (event, cb) => actions.set(event, cb) } : null,
+    },
+    window,
+    localStorage: { getItem: key => key.includes('templateMemory') ? JSON.stringify({ enabled: true, base: '' }) : null },
+    SocketClient: {
+      on(event, cb) { socketEvents.set(event, cb); },
+      sendWithCallback(event, data, cb) { assert.equal(event, 'track-template:set'); sends.push({ ...data, cb }); },
+    },
+  });
+  const load = (track) => events.get('track:loaded')({ detail: { track } });
+  load(track);
+  return {
+    track, other, load,
+    calls: () => sends.map(({ trackId, template }) => [trackId, template]),
+    select: template => events.get('lyric-template:selected')({ detail: { template } }),
+    reply(index, ok = true) {
+      const { trackId, template, cb } = sends[index];
+      cb({ ok, trackId, template });
+    },
+    clear: () => actions.get('click')(),
+    push: (trackId, template) => socketEvents.get('track-template:update')({ trackId, template }),
+  };
+}
+
+test('returning to the saved template while a newer choice is pending is not skipped', () => {
+  const f = memoryFixture();
+  f.select('pulse');
+  f.select('classic');
+  f.select('classic');
+  assert.deepEqual(f.calls(), [['song', 'pulse'], ['song', 'classic']], 'send the newer choice once');
+  f.reply(1);
+  f.reply(0);
+  assert.equal(f.track.lyricTemplate, 'classic', 'the old response must not roll back the final choice');
+  f.push('song', 'facet');
+  assert.equal(f.track.lyricTemplate, 'facet', 'confirmed changes from another panel still sync');
+});
+
+test('a failed save can be retried without mixing choices between songs', () => {
+  const f = memoryFixture();
+  f.select('pulse');
+  f.reply(0, false);
+  f.select('pulse');
+  f.load(f.other);
+  f.select('facet');
+  f.reply(2);
+  f.reply(1);
+  assert.deepEqual(f.calls(), [['song', 'pulse'], ['song', 'pulse'], ['other', 'facet']]);
+  assert.equal(f.track.lyricTemplate, 'pulse');
+  assert.equal(f.other.lyricTemplate, 'facet');
+});
+
+test('clearing and immediately selecting a template ignores an older confirmation of the clear', () => {
+  const f = memoryFixture();
+  f.clear();
+  f.select('classic');
+  assert.deepEqual(f.calls(), [['song', null], ['song', 'classic']]);
+  f.reply(1);
+  f.reply(0);
+  assert.equal(f.track.lyricTemplate, 'classic');
+});
