@@ -15,7 +15,10 @@ const missing = () => Object.assign(new Error('spawn failed'), { code: 'ENOENT' 
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yt-dlp 測試 空間-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => {
+    for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
+    fs.rmdirSync(dir);
+  });
   const command = path.join(dir, 'yt-dlp.exe');
   const seed = path.join(dir, 'seed.exe');
   const state = path.join(dir, 'runtime-state.json');
