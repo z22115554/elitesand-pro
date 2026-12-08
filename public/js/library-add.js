@@ -171,7 +171,9 @@
   }
   go.addEventListener('click', submit);
   window.addEventListener('i18n:change', renderSearch);
-  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') submit(); });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) submit();
+  });
 
   // 本機檔案：上傳中同一批不重送（上傳要幾秒，使用者容易以為沒反應再按一次）
   let uploading = false;

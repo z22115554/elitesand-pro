@@ -531,7 +531,8 @@
   dom.youtubeSearchClear?.addEventListener('click', clearYouTubeSearchResults);
   dom.youtubeSearchMore?.addEventListener('click', loadMoreYouTubeSearch);
   dom.youtubeSearchQuery?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') searchYouTube();
+    // IME 選字的 Enter 不是送出；部分瀏覽器在組字結束時只回報 229。
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) searchYouTube();
   });
 
   dom.ytFetchBtn.addEventListener('click', fetchYouTube);
