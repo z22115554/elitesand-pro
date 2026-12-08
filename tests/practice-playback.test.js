@@ -354,3 +354,150 @@ test('stop and dispose bound sample discontinuities at eight phases on both real
     }
   }
 });
+
+test('the panel drives both real stem engines at common frames despite skew in message delivery', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const extract = (start, end) => {
+    const from = source.indexOf(start);
+    const until = source.indexOf(end, from + start.length);
+    assert.ok(from >= 0 && until > from, start);
+    return source.slice(from, until);
+  };
+  const hooks = [
+    extract('  function seekLoadedTrack(', '  // 這幾個只有播放相關程式碼會動'),
+    extract('  function sepSharedFrame(', '  // SoundTouch 播放時'),
+    extract('  function applyPitchAndSpeed()', '  /**\n   * 套用某首歌記憶'),
+  ].join('\n');
+  let seed = 0xf46951f0;
+  const choose = (bound) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed / 0x100000000 * bound);
+  };
+  for (const signalsmith of [false, true]) {
+    const f = fixture({ signalsmith });
+    const master = f.create(), guide = f.create({ preserveFormants: true });
+    await Promise.all([master.load('/instrumental'), guide.load('/vocals')]);
+    const start = master.scheduleFrame(0.05);
+    master.play(1, start); guide.play(1, start);
+    f.render(40);
+    const now = () => Math.round(f.context.currentTime * 48000);
+    const queuedGuide = [];
+    const volume = { duration: 6, readyState: 1 };
+    const noOp = () => {};
+    const sandbox = {
+      useSoundTouch: true, stReady: true, separationActive: true,
+      currentPitchShift: 0, currentPlaybackRate: 1, lastPlayTimeMs: 0,
+      SoundTouchEngine: master, vocalsSTEngine: {}, audioPlayer: volume, audioProcessorReady: false,
+      formatTime: String, setCurrentTime: noOp, setTotalTime: noOp, setProgressFill: noOp,
+    };
+    for (const method of ['seek', 'setPitch', 'setTempo']) {
+      sandbox.vocalsSTEngine[method] = (...args) => queuedGuide.push({ method, args, sent: now() });
+    }
+    const panel = vm.runInNewContext(hooks + '\n({ seek: seekLoadedTrack, transform: applyPitchAndSpeed })', sandbox);
+    for (let i = 0; i < 18; i += 1) {
+      const before = master.getPlaybackSnapshot();
+      const blocks = 2 + choose(7), pitch = choose(15) - 7, rate = 0.8 + choose(9) / 20;
+      const position = (750 + choose(2900)) / 1000;
+      const expectedFrame = master.scheduleFrame(0.05);
+      sandbox.currentPitchShift = pitch;
+      sandbox.currentPlaybackRate = rate;
+      panel.transform();
+      panel.seek(position, i % 2 ? { atFrame: expectedFrame } : {});
+      assert.equal(volume.currentTime, position);
+      assert.equal(volume.playbackRate, rate);
+      assert.equal(sandbox.lastPlayTimeMs, position * 1000);
+      assert.deepEqual(queuedGuide.map(({ method }) => method), ['setPitch', 'setTempo', 'seek']);
+      assert.ok(queuedGuide.every(({ args, sent }) => args[1] === expectedFrame && sent < expectedFrame));
+      f.render(blocks);
+      for (const { method, args, sent } of queuedGuide.splice(0)) {
+        assert.ok(now() - sent >= 256 && now() < expectedFrame, 'vocal messages are deliberately delivered later than master messages');
+        guide[method](...args);
+      }
+      const extra = Math.ceil((expectedFrame - now()) / 128) + 16;
+      const rendered = f.render(extra);
+      const [first, second] = [master.getPlaybackSnapshot(), guide.getPlaybackSnapshot()];
+      assert.deepEqual([first.sourceTime, first.effectiveContextTime, first.pitchShift, first.playbackRate], [
+        second.sourceTime, second.effectiveContextTime, second.pitchShift, second.playbackRate,
+      ]);
+      assert.equal(first.pitchShift, pitch);
+      assert.equal(first.playbackRate, rate);
+      assert.ok(first.generation > before.generation);
+      assert.ok(first.sourceTime >= position && first.sourceTime < position + 0.09);
+      assert.ok(rendered.every((stereo) => stereo.some((sample) => Math.abs(sample) > .01)));
+    }
+  }
+});
+
+test('two-output calibration shares a graph pulse and stops scheduling after the reference is closed', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const start = source.indexOf('  function applyDualSyncOffset(');
+  const end = source.indexOf('  // 對外入口（UI 接線在 public/js/nav.js', start);
+  assert.ok(start >= 0 && end > start);
+  let seed = 0xd54eaf92;
+  const choose = (limit) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed / 0x100000000 * limit);
+  };
+  for (let run = 0; run < 48; run += 1) {
+    const timers = new Map(), offsets = [], events = [];
+    const nodes = [];
+    const mkNode = (name) => {
+      const node = {
+        name, links: new Set(), gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        frequency: { value: 0 },
+        connect(target) { this.links.add(target); }, disconnect() { this.links.clear(); },
+        start(time) { events.push([name, 'start', time]); }, stop(time) { events.push([name, 'stop', time]); },
+      };
+      nodes.push(node);
+      return node;
+    };
+    const gain = mkNode('master');
+    const delay = (route) => ({ delayTime: { setTargetAtTime: (...values) => offsets.push([route, ...values]) } });
+    const ctx = {
+      currentTime: (1000 + choose(100000)) / 1000,
+      createGain: () => mkNode('gain'), createOscillator: () => mkNode('osc'),
+    };
+    const sandbox = {
+      stCtx: ctx, stGain: gain, stInitChain() {},
+      dualRoutingWired: false, dualSyncOffsetMs: 0, dualStreamDelay: delay('program'), dualHeadphoneDelay: delay('headphones'),
+      setInterval(fn, time) { assert.equal(time, 1000); const id = Symbol(); timers.set(id, fn); return id; },
+      clearInterval: (id) => timers.delete(id),
+    };
+    const click = vm.runInNewContext(source.slice(start, end) + '\n({ start: startDualAudioClickTest, playing: isDualAudioClickTestRunning, stop: stopDualAudioClickTest, offset: applyDualSyncOffset })', sandbox);
+    assert.equal(click.start(), false);
+    assert.equal(nodes.length, 1);
+    const value = choose(3200) - 1600;
+    const seconds = Math.min(1000, Math.abs(value)) / 1000;
+    click.offset(value);
+    assert.deepEqual(offsets, [
+      ['program', value < 0 ? seconds : 0, ctx.currentTime, 0.05],
+      ['headphones', value > 0 ? seconds : 0, ctx.currentTime, 0.05],
+    ]);
+    sandbox.dualRoutingWired = true;
+    assert.equal(click.start(), true);
+    assert.equal(click.start(), true);
+    assert.equal(click.playing(), true);
+    assert.equal(timers.size, 1);
+    assert.equal(events.length, 2);
+    const [, reference, oscillator, envelope] = nodes;
+    assert.deepEqual([...reference.links], [gain]);
+    assert.deepEqual([...oscillator.links], [envelope]);
+    assert.deepEqual([...envelope.links], [reference]);
+    assert.equal(oscillator.frequency.value, 1400);
+    oscillator.onended();
+    assert.equal(oscillator.links.size + envelope.links.size, 0);
+    const ticks = 1 + choose(6);
+    for (let i = 0; i < ticks; i += 1) {
+      ctx.currentTime += 1;
+      timers.forEach((onTick) => onTick());
+    }
+    assert.equal(events.length, (ticks + 1) * 2);
+    click.stop();
+    assert.equal(click.playing(), false);
+    assert.equal(timers.size, 0);
+    assert.equal(reference.links.size, 0);
+    assert.equal(click.start(), true);
+    assert.ok(reference.links.has(gain));
+    click.stop();
+  }
+});

@@ -330,14 +330,12 @@ test('媒體庫連續加入採逐首佇列與伺服器確認，避免完整歌�
   const root = path.join(__dirname, '..');
   const app = fs.readFileSync(path.join(root, 'public', 'js', 'app.js'), 'utf8');
   const library = fs.readFileSync(path.join(root, 'public', 'js', 'media-library.js'), 'utf8');
-  const playlistHandler = fs.readFileSync(path.join(root, 'server', 'routes', 'handlers', 'playlist.js'), 'utf8');
   ok(library.includes('const restoreQueue = []') && library.includes('async function runRestoreQueue'), '媒體庫還原必須有逐首處理佇列: ');
   ok(library.includes("await requestSocket('library:reimport', item.id)") && library.includes('await window.VKState.addLibraryTrack(resp.track)'), '下一首必須等待前一首還原與加入完成: ');
   ok(app.includes("SocketClient.sendWithCallback('playlist:add', [track]"), '媒體庫加入必須等待伺服器確認: ');
   const addLibraryTrack = app.slice(app.indexOf('addLibraryTrack: (track)'), app.indexOf('},\n  };'));
   ok(addLibraryTrack.indexOf("if (result?.ok) {") < addLibraryTrack.indexOf('if (shouldLoadFirstTrack) AppShared.playTrack'), '第一首只能在伺服器確認加入後才載入: ');
   ok(addLibraryTrack.indexOf('if (shouldLoadFirstTrack) AppShared.playTrack') < addLibraryTrack.indexOf('resolve(result)'), '第一首載入必須在成功回覆完成前送出: ');
-  ok(playlistHandler.includes("socket.on('playlist:add', (tracks, ack) =>") && playlistHandler.includes("tracks: added.length ? getPublicPlaylist().slice(-added.length) : []"), '伺服器 playlist:add 必須回傳加入確認: ');
 });
 
 testAsync('媒體庫 UI 快速連點六首時逐首完成，失敗也不會卡住後續佇列', async () => {
@@ -523,6 +521,8 @@ test('playlist:add 會逐次確認加入並拒絕超過上限，供媒體庫佇�
   events.get('playlist:add')([{ id: 'library-one', title: '媒體庫歌曲一' }], (result) => { firstAck = result; });
   eq(firstAck.ok, true);
   eq(firstAck.added, 1);
+  eq(firstAck.tracks.length, 1);
+  eq(firstAck.tracks[0].entryId, state.playlist[0].entryId, '回覆須帶伺服器指派的列識別碼：');
   eq(state.playlist.map((track) => track.id).join(','), 'library-one');
   eq(persisted, 1);
 

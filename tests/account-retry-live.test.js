@@ -161,3 +161,43 @@ test('原始碼：播放模式讀帳號歌單把 PLAYLIST_NEEDS_ACCOUNT 當成�
   const processor = read('server/services/audio-processor.js');
   assert.match(processor, /error\.code = 'PLAYLIST_NEEDS_ACCOUNT'/);
 });
+
+
+test('inspection passes one-time metadata to the matching download until its exact expiry', async (t) => {
+  let now = Date.UTC(2026, 0, 1);
+  t.mock.method(Date, 'now', () => now);
+  const fixtureBoundary = 600_000;
+  const stoppedAtDownload = new Error('fixture stops at the download boundary');
+  const seen = [];
+  const provided = new Map();
+  t.mock.method(AudioProcessor, 'getVideoInfo', async (url) => {
+    const id = AudioProcessor.extractVideoId(url);
+    const info = { id, title: 'Fixture ' + id, duration: 60 };
+    provided.set(id, info);
+    return info;
+  });
+  t.mock.method(AudioProcessor, 'downloadWithMetadata', (url, _progress, prefetched) => {
+    seen.push({ id: AudioProcessor.extractVideoId(url), prefetched });
+    throw stoppedAtDownload;
+  });
+
+  for (const elapsed of [0, 1, fixtureBoundary - 1, fixtureBoundary, fixtureBoundary + 1, 2 * fixtureBoundary]) {
+    const watched = nextUrl();
+    const id = AudioProcessor.extractVideoId(watched);
+    const shorter = 'https://youtu.be/' + id;
+    const other = nextUrl();
+    const otherId = AudioProcessor.extractVideoId(other);
+    await AudioProcessor.inspectYouTube(watched, { accountRetry: false });
+    now += elapsed;
+
+    for (const url of [other, shorter, watched]) {
+      await assert.rejects(AudioProcessor.processYouTube(url, { accountRetry: false }), error => error === stoppedAtDownload);
+    }
+    const expected = elapsed < fixtureBoundary ? provided.get(id) : null;
+    assert.deepEqual(seen.splice(0), [
+      { id: otherId, prefetched: null },
+      { id, prefetched: expected },
+      { id, prefetched: null },
+    ], 'metadata lookup after ' + elapsed + ' ms');
+  }
+});

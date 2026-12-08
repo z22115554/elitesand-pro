@@ -26,7 +26,7 @@ function loadBrowserScript(file, extraGlobals = {}) {
   return context;
 }
 
-function loadAuditModule(relative, overrides = {}) {
+function loadAuditModule(relative, overrides = {}, environment = {}) {
   const fs = require('fs');
   const path = require('path');
   const vm = require('vm');
@@ -41,6 +41,7 @@ function loadAuditModule(relative, overrides = {}) {
     Buffer, URL, URLSearchParams, AbortController, console,
     setTimeout: (fn, ms) => setTimeout(fn, ms).unref(), clearTimeout,
     process: { env: process.env, platform: process.platform, cwd: () => process.cwd(), on() {} },
+    ...environment,
   }, { filename });
   return module.exports;
 }
@@ -481,4 +482,277 @@ test('#101 逐字歌詞的譯文時間跟行起點差幾百毫秒（網易雲 tl
   const krc = '[00:01.23]<2000>こん<0,1000>にちは<1000,1000>\n[00:04.56]<1000>さよなら<0,1000>\n[00:06.00]<1000>また<0,1000>';
   const lines = LyricsEngine.parseKrc(LyricsEngine.appendTranslationLines(krc, '[00:01.00]作詞：x\n[00:01.40]你好\n[00:04.30]再見\n[00:09.00]多餘'));
   assert.deepEqual(lines.map((l) => [l.text, l.translation || '']), [['こんにちは', '你好'], ['さよなら', '再見'], ['また', '']]);
+});
+
+function auditedProvider(fetch, overrides = {}, environment = {}) {
+  const silent = new Proxy({}, { get: () => () => {} });
+  return loadAuditModule('server/services/lyrics-engine.js', {
+    '../utils/helpers': { ...require('../server/utils/helpers'), fetchWithTimeout: fetch },
+    '../utils/logger': { createLogger: () => silent },
+    './json-store': { createJsonStore: () => ({ load: () => [], save() {} }) },
+    ...overrides,
+  }, environment).LyricsEngine;
+}
+
+const providerResponse = (body, status = 200) => ({ status, ok: status === 200, json: async () => body });
+
+function encodeKrcWire(header, raw) {
+  const key = [64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105];
+  const zipped = require('node:zlib').deflateSync(Buffer.from(raw));
+  return Buffer.concat([Buffer.from(header), Buffer.from(zipped.map((byte, index) => byte ^ key[index % key.length]))]);
+}
+
+test('Kugou, QQ and LRCLIB reject unrelated results and retain an exact recording through generated provider orderings', async () => {
+  const title = '潮汐紙船';
+  const artist = '晴空樂團';
+  const wanted = '[00:02.00]船往海上去\n[00:07.00]風往山路吹\n[00:09.00]山路聽回聲\n[00:11.00]月亮守水面';
+  const cases = [
+    ['晴空樂團', '潮汐紙船', 'wanted'],
+    ['晴空樂團', '潮汐紙船 (DJ版)', 'dance'],
+    ['晴空樂團', '潮汐紙船 (Live)', 'live'],
+    ['另一組人', '潮汐紙船', 'imposter'],
+    ['晴空樂團', '一片陽光', 'other'],
+  ];
+  const requests = [];
+  const placeholder = encodeKrcWire('krc1', '[0,450]<0,450,0>酷狗音乐').toString('base64');
+  let arranged, duration;
+  const timeOf = (id) => id === 'imposter' || id === 'other' ? duration + 27 : duration;
+  const engine = auditedProvider(async (input) => {
+    const url = new URL(input);
+    requests.push(url);
+    if (url.hostname === 'lrclib.net') return providerResponse(arranged.map(([artistName, trackName, id]) => ({
+      artistName, trackName, duration: timeOf(id), syncedLyrics: id === 'wanted' ? wanted : '[00:01.00]錯誤版本',
+    })));
+    if (url.hostname === 'mobileservice.kugou.com') return providerResponse({ data: { info: arranged.map(([singername, songname, hash]) => ({
+      singername, songname, hash, duration: timeOf(hash),
+    })) } });
+    if (url.hostname === 'krcs.kugou.com') return providerResponse({ candidates: [{ id: '8', accesskey: 'testing', duration: duration * 1000 }] });
+    if (url.hostname === 'lyrics.kugou.com' && url.pathname === '/download') return providerResponse({ content: placeholder, lrccontent: Buffer.from(wanted).toString('base64') });
+    if (url.hostname === 'shc.y.qq.com') return providerResponse({ data: { song: { list: arranged.map(([name, songname, songmid]) => ({
+      singer: [{ name }], songname, songmid, interval: timeOf(songmid), songid: songmid === 'wanted' ? 1 : 2,
+    })) } } });
+    if (url.hostname === 'u.y.qq.com') return providerResponse({}, 404);
+    if (url.hostname === 'c.y.qq.com') return providerResponse({ lyric: wanted });
+    if (url.hostname === 'lyrics.kugou.com' && url.pathname === '/search') return providerResponse({ candidates: [] });
+    throw new Error('Unexpected provider ' + url.hostname);
+  });
+  for (let i = 0; i < 18; i++) {
+    duration = 163 + i * 7;
+    const rotated = [...cases.slice(i % cases.length), ...cases.slice(0, i % cases.length)];
+    arranged = i % 2 ? rotated : rotated.reverse();
+    requests.length = 0;
+    const values = await Promise.all([
+      engine.searchKugou(artist, title, duration),
+      engine.searchQQMusic(artist, title, duration),
+      engine.searchLrclib(artist, title, duration),
+    ]);
+    assert.ok(values.every((value) => value?.lyrics.includes('船往海上去')), 'provider order ' + i);
+    assert.equal(requests.find((url) => url.hostname === 'krcs.kugou.com').searchParams.get('hash'), 'wanted');
+    assert.equal(requests.find((url) => url.hostname === 'c.y.qq.com').searchParams.get('songmid'), 'wanted');
+
+    arranged = rotated.filter((item) => item[2] === 'imposter' || item[2] === 'other');
+    requests.length = 0;
+    assert.deepEqual(await Promise.all([
+      engine.searchKugou(artist, title, duration),
+      engine.searchQQMusic(artist, title, duration),
+      engine.searchLrclib(artist, title, duration),
+    ]), [null, null, null]);
+    assert.ok(!requests.some((url) => url.hostname === 'u.y.qq.com' || url.hostname === 'krcs.kugou.com'));
+  }
+});
+
+test('provider word payloads preserve translation preferences and deduplicate NetEase searches between timing modes', async () => {
+  const ncmSearch = [];
+  const ncmWord = [];
+  const qqWord = [];
+  let scenario = 0;
+  const engine = auditedProvider(async (input, options) => {
+    const url = new URL(input);
+    const title = 'Paper Boats ' + scenario;
+    const start = 1200 + scenario * 51;
+    const stamp = '00:' + (start / 1000).toFixed(3).padStart(6, '0');
+    const duration = 650 + scenario * 3;
+    const first = 230 + scenario;
+    const id = 30000 + scenario;
+    const timedTranslation = '[' + stamp + ']時間準確';
+    const ordinaryTranslation = '[' + stamp + ']逐句譯文';
+    if (url.hostname === 'music.163.com') {
+      if (url.pathname === '/api/search/get/web') {
+        ncmSearch.push(scenario);
+        return providerResponse({ result: { songs: [{ id, name: title, artists: [{ name: 'Fixture Band' }], duration: 180000 }] } });
+      }
+      if (url.pathname === '/api/song/lyric/v1') {
+        ncmWord.push(Number(url.searchParams.get('id')));
+        return providerResponse({
+          yrc: { lyric: '[' + start + ',' + duration + '](' + start + ',' + first + ',0)Paper (' + (start + first) + ',' + (duration - first) + ',0)boats' },
+          tlyric: { lyric: ordinaryTranslation },
+          ytlrc: { lyric: scenario % 2 ? timedTranslation : '' },
+        });
+      }
+    }
+    if (url.hostname === 'u.y.qq.com') {
+      const param = JSON.parse(options.body).req.param;
+      assert.equal(param.songID, id);
+      qqWord.push(param.trans);
+      return providerResponse({ req: { data: {
+        lyric: '<Lyric_1 LyricContent="[' + start + ',' + duration + ']Paper (' + start + ',' + first + ')boats(' + (start + first) + ',' + (duration - first) + ')" />',
+        qrc_t: 1, trans: scenario % 3 ? timedTranslation : '',
+      } } });
+    }
+    throw new Error('Unexpected provider path ' + url.pathname);
+  }, { './qrc-decoder': { decryptQrc: (payload) => payload } });
+  for (; scenario < 15; scenario++) {
+    const title = 'Paper Boats ' + scenario;
+    const [word, full, qq] = await Promise.all([
+      engine.searchNetease('Fixture Band', title, 180, { wordOnly: true }),
+      engine.searchNetease('Fixture Band', title, 180),
+      engine.fetchQqQrc(30000 + scenario),
+    ]);
+    assert.deepEqual(full, word);
+    assert.equal(ncmSearch.filter((x) => x === scenario).length, 1);
+    assert.equal(ncmWord.filter((id) => id === 30000 + scenario).length, 1);
+    assert.equal(qqWord.at(-1), 1);
+    const [lrc] = engine.parseKrc(word.lyrics);
+    const [qrc] = engine.parseKrc(qq);
+    assert.equal(lrc.translation, scenario % 2 ? '時間準確' : '逐句譯文');
+    assert.equal(qrc.translation || '', scenario % 3 ? '時間準確' : '');
+    const timingShape = (line) => [line.time, line.words.map(({ text, start, duration }) => [text, start, duration])];
+    assert.deepEqual(timingShape(lrc), timingShape(qrc));
+    assert.equal(lrc.text, 'Paper boats');
+  }
+});
+
+test('Apple relay cooldown distinguishes relay failures and reuses the healthy HTTPS mirror', async () => {
+  const realNow = Date.now();
+  let now = realNow;
+  class TestDate extends Date { static now() { return now; } }
+  const title = 'Fixture Song';
+  const artist = 'Fixture Band';
+  const album = { name: title, artistName: artist, durationInMillis: 194000 };
+  const appleData = { results: { songs: { data: [{ id: '1' }] } }, resources: { songs: { 1: { attributes: album } } } };
+  const network = [];
+  let relay;
+  let appStatus;
+  let mirrors = [];
+  let workingMirror;
+  const engine = auditedProvider(async (input) => {
+    const url = new URL(input);
+    network.push(url);
+    if (url.hostname === 'amp-api.music.apple.com') return providerResponse(appleData, appStatus);
+    if (url.hostname === 'lyrics.paxsenix.org') {
+      if (relay === 'timeout') throw new Error('request timeout');
+      if (relay !== 'ok') return providerResponse({}, relay);
+      return providerResponse({ elrc: '[00:02.00]<00:02.00>relay<00:02.50> came back<00:03.00>' });
+    }
+    assert.equal(url.pathname, '/v2/lyrics/get');
+    assert.equal(url.protocol, 'https:');
+    assert.equal(url.searchParams.get('title'), title);
+    assert.equal(url.searchParams.get('artist'), artist);
+    if (!mirrors.includes(url.origin)) mirrors.push(url.origin);
+    if (workingMirror === null) {
+      workingMirror = url.origin;
+      throw new Error('certificate validation failure');
+    }
+    if (workingMirror === url.origin) {
+      if (relay === 503) return providerResponse({}, 502);
+      if (relay === 502) return providerResponse({}, 404);
+    }
+    return providerResponse({ lyrics: [{ time: 2000, duration: 1000, text: 'mirror' }] });
+  }, {}, { Date: TestDate });
+  engine.getAppleMusicToken = async () => 'fixture';
+  const search = () => engine.searchPaxsenix(artist, title, 194);
+  for (const [i, status] of [500, 502, 503, 'timeout'].entries()) {
+    engine.resetProviderHealth();
+    mirrors = [];
+    workingMirror = null;
+    relay = status;
+    appStatus = 200;
+    network.length = 0;
+    assert.match((await search()).lyrics, /mirror/);
+    assert.equal(mirrors.length, 2, 'transport failure falls through to another eligible mirror');
+    const remembered = mirrors[1];
+    network.length = 0;
+    now += 60000 + i * 50000;
+    assert.match((await search()).lyrics, /mirror/);
+    assert.deepEqual(network.map((url) => url.origin), [remembered], 'cooldown skips relay and tries the last good mirror');
+    network.length = 0;
+    now += 600001;
+    relay = 'ok';
+    assert.match((await search()).lyrics, /relay/);
+    assert.deepEqual(network.map((url) => url.hostname), ['amp-api.music.apple.com', 'lyrics.paxsenix.org']);
+  }
+  engine.resetProviderHealth();
+  appStatus = 503;
+  network.length = 0;
+  assert.match((await search()).lyrics, /mirror/);
+  appStatus = 200;
+  network.length = 0;
+  assert.match((await search()).lyrics, /relay/, 'catalog failures do not start relay cooldown');
+});
+
+test('the lyrics cache migration retains compatible parses and rejects only legacy timed standalone spaces', () => {
+  let deserialize;
+  auditedProvider(async () => { throw new Error('offline'); }, {
+    './json-store': {
+      createJsonStore(options) {
+        deserialize = options.deserialize;
+        return { load: () => [], save() {} };
+      },
+    },
+  });
+  const old = 'v10-translations';
+  const current = 'v11-krc-spaces';
+  const spaces = [' ', '\t', '&#32;', '&#x20;', '&nbsp;'];
+  for (let i = 0; i < 22; i++) {
+    const width = 280 + i * 17;
+    const split = '[00:01.000]<900>Hold<0,' + width + '>' + spaces[i % spaces.length] + '<' + width + ',0>on<' + width + ',400>';
+    const joined = '[00:01.000]<900>Hold <0,' + width + '>on<' + width + ',400>';
+    const value = (lyrics, type = 'krc') => ({ result: { type, lyrics }, timestamp: 1600001234 + i });
+    const preserved = value(joined);
+    const retained = value('[00:01.000]Hold on', 'lrc');
+    const entries = [[old + ':reparse', value(split)], [old + ':timed', preserved], [old + ':line', retained], ['v9:expired', value(joined)]];
+    assert.deepEqual(Array.from(deserialize({ cacheVersion: old, entries }), (item) => Array.from(item)), [
+      [current + ':timed', preserved], [current + ':line', retained],
+    ]);
+    assert.equal(deserialize({ cacheVersion: current, entries }), entries);
+    assert.equal(deserialize({ cacheVersion: 'obsolete', entries }).length, 0);
+  }
+});
+
+test('both compressed KRC wire formats preserve timestamp-like literal text and request a bounded inflate', () => {
+  const zlib = require('node:zlib');
+  const decoder = loadAuditModule('server/services/krc-decoder.js', {
+    zlib: {
+      inflateSync(bytes, options) {
+        assert.equal(options.maxOutputLength, 4 * 1024 * 1024);
+        invocations++;
+        return zlib.inflateSync(bytes, options);
+      },
+    },
+  });
+  let invocations = 0;
+  const punctuation = ['Angle <1,900> ', 'Brackets [00:01.00] ', 'Unicode 👩🏽‍🎤 ', 'Letters & numbers '];
+  for (let i = 0; i < 24; i++) {
+    const start = 3600 + i * 51;
+    const duration = 550 + i * 4;
+    const rawText = punctuation[i % punctuation.length];
+    const xmlText = rawText.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    const custom = '[' + start + ',' + (duration + 300) + ']<0,' + duration + ',0>' + xmlText + '<' + duration + ',300,0>sing';
+    const xml = '<lyrics><line start="' + start + '" duration="' + (duration + 300) + '"><text start="0" duration="' + duration
+      + '" content="' + xmlText + '"/><text start="' + duration + '" duration="300" content="sing"/></line></lyrics>';
+    for (const [header, raw] of [['krc1', custom], ['krc2', xml]]) {
+      const krc = decoder.krcDecode(encodeKrcWire(header, raw));
+      const [line] = require('../server/services/lyrics-engine').LyricsEngine.parseKrc(krc);
+      assert.equal(line.time, start);
+      assert.equal(line.text, rawText + 'sing');
+      assert.deepEqual(line.words.map(({ text, start, duration }) => [text, start, duration]), [
+        [rawText, 0, duration], ['sing', duration, 300],
+      ]);
+    }
+  }
+  assert.equal(invocations, 48);
+  const tooLarge = Buffer.alloc(4 * 1024 * 1024 + 1);
+  tooLarge.write('krc1');
+  assert.equal(decoder.krcDecode(tooLarge), null);
+  assert.equal(invocations, 48, 'oversized input is rejected without calling inflate');
 });

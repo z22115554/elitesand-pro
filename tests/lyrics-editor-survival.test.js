@@ -210,7 +210,14 @@ test('重開程式：狀態檔存下的手動歌詞（含逐字、改過的字�
 });
 
 // ─── 自動對時：手動對時的歌 ───
-function autoSyncHarness({ accepted }) {
+function autoSyncHarness({ accepted, handEdited = true, pause }) {
+  let enter;
+  let release;
+  const paused = new Promise((resolve) => { enter = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  async function wait(stage) {
+    if (pause === stage) { enter(); await gate; }
+  }
   const vocals = 'hand-timed-vocals.wav';
   fs.mkdirSync(process.env.ELITESAND_DOWNLOADS_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.ELITESAND_DOWNLOADS_DIR, vocals), 'x');
@@ -222,25 +229,30 @@ function autoSyncHarness({ accepted }) {
     romanize: { needsRomanization: () => false },
     stubs: {
       '../server/services/auto-sync': {
-        decodeMono: async () => new Float32Array(16),
-        estimateOffset: () => (accepted ? { accepted: true, offsetMs: 640, peakZ: 9, peakRatio: 2, method: 'test' } : { accepted: false, reason: 'LOW_CONFIDENCE' }),
+        decodeMono: async () => { await wait("decode"); return new Float32Array(16); },
+        isWordLevel: () => false,
+        estimateOffset: (_samples, rows) => ((accepted && (pause !== 'sources' || rows !== lines)) ? { accepted: true, offsetMs: 640, peakZ: 9, peakRatio: 2, method: 'test' } : { accepted: false, reason: 'LOW_CONFIDENCE' }),
         vocalOnsetFinder: () => () => null,
       },
       '../server/services/audio-processor': { runFfmpegQueued: (fn) => fn() },
       '../server/services/align-runtime-provider': { isAvailable: () => true, autoInstall: () => false },
       '../server/services/precise-sync': { isChineseLyrics: () => true },
       '../server/services/align-model-jobs': {
-        alignLines: async () => { calls.align += 1; return { onsets: { 1: 9000 }, conf: { 1: 1 } }; },
+        alignLines: async () => { calls.align += 1; await wait("alignment"); return { onsets: { 1: 9000 }, conf: { 1: 1 } }; },
         analyzeGlobal: async () => { calls.global += 1; return {}; },
       },
     },
   });
   const realSearch = LyricsEngine.searchAllSources;
-  LyricsEngine.searchAllSources = async () => { calls.search += 1; return []; };
-  h.manualLyricsCache.set('hand', { lyrics: 'x', lyricsType: 'krc', parsedLyrics: lines, source: 'kugou', edited: true });
+  LyricsEngine.searchAllSources = async () => {
+    calls.search += 1;
+    await wait('sources');
+    return pause === 'sources' ? [{ lyrics: '[00:02.00]代替歌詞', type: 'lrc', source: 'lrclib' }] : [];
+  };
+  h.manualLyricsCache.set('hand', { lyrics: 'x', lyricsType: 'krc', parsedLyrics: lines, source: 'kugou', edited: handEdited });
   const run = (data) => new Promise((resolve) => h.events.get('offset:auto')({ trackId: 'hand', ...data }, resolve));
   const restore = () => { LyricsEngine.searchAllSources = realSearch; h.restore(); };
-  return { h, run, calls, lines, restore };
+  return { h, run, calls, lines, restore, paused, release };
 }
 
 test('自動對時（匯入後、練唱建音軌、歌曲庫批次）：手動對時的歌整首不碰', async () => {
@@ -421,4 +433,59 @@ test('拆開、合併逐字後套用：算「結構改過」要重建原始文�
     // 啟動重洗不碰編輯過的歌；重建的原始文字跟 parsedLyrics 一致，沒有要改的
     assert.equal(planReclean(lines, raw.lyrics, 'krc', (t, ty) => LyricsEngine.parseByType(t, ty)), null);
   } finally { h.restore(); }
+});
+
+test('manual lyric and offset writes during any async auto-sync stage take priority', async () => {
+  for (let scenario = 0; scenario < 24; scenario++) {
+    const phase = ['decode', 'alignment', 'sources'][scenario % 3];
+    const edit = scenario % 6 < 3 ? 'offset' : 'lyrics';
+    const offsetMs = -1800 + scenario * 53;
+    const a = autoSyncHarness({ accepted: true, handEdited: phase === 'decode', pause: phase });
+    try {
+      const result = a.run({ explicit: phase === 'decode' });
+      await a.paused;
+      assert.deepEqual(await a.run({ explicit: true }), { ok: false, code: 'BUSY' });
+      if (edit === 'offset') {
+        a.h.events.get('offset:set')({ trackId: 'hand', offset: offsetMs });
+        assert.equal(a.h.ctx.trackOffsets.get('hand'), offsetMs);
+      } else {
+        const text = '新版歌詞 ' + scenario;
+        a.h.events.get('lyrics:manual')({
+          trackId: 'hand', lyrics: '[00:01.00]' + text, lyricsType: 'lrc',
+          parsedLyrics: [{ time: 1000, text }], edited: true, keepOffset: true,
+        });
+        assert.equal(a.h.manualLyricsCache.get('hand').parsedLyrics[0].text, text);
+      }
+      const current = a.h.manualLyricsCache.get('hand');
+      const currentOffset = a.h.ctx.trackOffsets.get('hand');
+      const before = a.h.emitted.length;
+      a.release();
+      assert.deepEqual(await result, { ok: true, applied: false, reason: 'CHANGED' }, phase + ' / ' + edit);
+      assert.equal(a.h.manualLyricsCache.get('hand'), current);
+      assert.equal(a.h.ctx.trackOffsets.get('hand'), currentOffset);
+      assert.equal(a.h.emitted.length, before);
+    } finally {
+      a.release();
+      a.restore();
+    }
+  }
+});
+
+test('undo restores a file offset when automatic alignment started without an explicit map entry', async () => {
+  for (let trial = 0; trial < 12; trial++) {
+    const f = autoSyncHarness({ accepted: true });
+    try {
+      const original = (140 + trial * 21) * (trial % 2 ? -1 : 1);
+      f.h.ctx.playState.currentTrack.lrcOffset = original;
+      f.h.ctx.playState.currentOffset = original;
+      assert.equal(f.h.ctx.trackOffsets.has('hand'), false);
+      assert.equal((await f.run({ explicit: true })).offsetMs, 640);
+      const response = await new Promise((resolve) => f.h.events.get('offset:auto-undo')({ trackId: 'hand' }, resolve));
+      assert.equal(response.ok, true);
+      assert.equal(f.h.ctx.trackOffsets.has('hand'), false);
+      assert.equal(f.h.ctx.playState.currentOffset, original);
+      assert.deepEqual(f.h.emitted.filter(([ev]) => ev === 'offset:update').at(-1)[1], { trackId: 'hand', offset: original });
+      assert.equal(f.h.ctx.playState.currentTrack.lyricsOffsetsBySource.kugou, original);
+    } finally { f.restore(); }
+  }
 });

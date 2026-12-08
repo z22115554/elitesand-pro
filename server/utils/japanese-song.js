@@ -16,9 +16,10 @@ function isJapaneseSong(lines) {
   let kana = 0;
   for (const line of lines) {
     const text = line && typeof line.text === 'string' ? line.text : '';
-    if (!CJK_RE.test(text)) continue;
+    const hasKana = KANA_RE.test(text);
+    if (!hasKana && !CJK_RE.test(text)) continue;
     total += 1;
-    if (KANA_RE.test(text)) kana += 1;
+    if (hasKana) kana += 1;
   }
   return kana > 0 && kana * 3 >= total;
 }

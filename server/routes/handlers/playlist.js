@@ -57,14 +57,44 @@ function syncNamesToSession(session, tracks) {
   return changed;
 }
 
-/**
- * 單曲模式唱完一首、目前歌曲已清空時，「插到下一首」要插在剛唱完那列的後面——面板按「下一首」
- * 也是從那裡往後（lastPlayedEntryId）。舊版找不到目前歌曲就一律加到清單最後，主播核准時選了
- * 「下一首」，按下一首卻輪不到它。只在完全沒有目前歌曲時用；單獨載入、不在清單裡的歌照舊。
- */
-function lastPlayedCursor(playState) {
-  if (playState.currentTrack || !playState.lastPlayedEntryId) return -1;
-  return playState.playlist.findIndex((item) => item && item.entryId === playState.lastPlayedEntryId);
+// 單曲唱完以最後唱過的列當游標；一首歌排了多次時，已有 entryId 就只認那一列。
+function nextInsertionCursor({ playlist, currentTrack, lastPlayedEntryId }) {
+  if (!currentTrack) {
+    return lastPlayedEntryId ? playlist.findIndex((track) => track?.entryId === lastPlayedEntryId) : -1;
+  }
+  const exactIndex = playlist.indexOf(currentTrack);
+  if (exactIndex >= 0) return exactIndex;
+  if (currentTrack.entryId) return playlist.findIndex((track) => track?.entryId === currentTrack.entryId);
+  return currentTrack.id ? playlist.findIndex((track) => track?.id === currentTrack.id) : -1;
+}
+
+function publishPlaylistChange(ctx, io, onPlaylistChanged) {
+  const playlist = ctx.getPublicPlaylist();
+  emitToAccessRooms(io, 'playlist:update', playlist, ctx.getReadOnlyPlaylist?.() ?? []);
+  onPlaylistChanged?.();
+  ctx.emitSetlist();
+  ctx.broadcastState();
+  ctx.persistState();
+  return playlist;
+}
+
+function insertPlaylistRows(ctx, io, cleanTracks, { next = false, onPlaylistChanged, onInserted } = {}) {
+  const { playState } = ctx;
+  const capacity = Math.max(0, MAX_PLAYLIST_SIZE - playState.playlist.length);
+  const tracks = assignFreshEntryIds(cleanTracks.slice(0, next ? Math.min(1, capacity) : capacity));
+  if (!tracks.length) return { ok: false, error: `播放清單已達 ${MAX_PLAYLIST_SIZE} 首上限` };
+
+  const cursor = next ? nextInsertionCursor(playState) : -1;
+  const insertAt = cursor < 0 ? playState.playlist.length : cursor + 1;
+  playState.playlist.splice(insertAt, 0, ...tracks);
+  const result = { ok: true, tracks, insertAt, placement: cursor < 0 ? 'end' : 'next' };
+  const playlist = publishPlaylistChange(ctx, io, onPlaylistChanged);
+  onInserted?.(result, playlist);
+  for (const track of tracks) {
+    applyCommunityOffsetSuggestion(ctx, io, track)
+      .catch((error) => log.warn(`歌詞偏移建議值套用失敗：${error.message}`));
+  }
+  return result;
 }
 
 /**
@@ -127,13 +157,8 @@ function mergePlaylistSummaryWithExisting(cleanPlaylist, previousPlaylist) {
 function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {} } = {}) {
   const {
     playState, trackOffsets, manualLyricsCache,
-    persistState, emitSetlist, broadcastState, getPublicPlaylist, getReadOnlyPlaylist = () => [], reconcilePlaybackProgress,
+    getPublicPlaylist, reconcilePlaybackProgress,
   } = ctx;
-
-  function emitPlaylistUpdate() {
-    emitToAccessRooms(io, 'playlist:update', getPublicPlaylist(), getReadOnlyPlaylist());
-    onPlaylistChanged();
-  }
 
   socket.on('playlist:update', (playlist, ack) => {
     const clean = sanitizePlaylist(playlist);
@@ -145,71 +170,42 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
     if (syncNamesToLibrary(preserved)) emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
     // 這場已唱的那幾筆也跟著改（同歌曲庫改名）；下面的 emitSetlist／persistState 會一起送出、存檔。
     syncNamesToSession(ctx.session, preserved);
-    emitPlaylistUpdate();
-    emitSetlist(); // 未唱清單跟著清單變動更新
-    broadcastState();
-    persistState();
+    publishPlaylistChange(ctx, io, onPlaylistChanged);
     if (typeof ack === 'function') ack({ ok: true, playlist: getPublicPlaylist() });
   });
 
   socket.on('playlist:add', (tracks, ack) => {
+    const reply = typeof ack === 'function' ? ack : undefined;
     const clean = sanitizePlaylist(tracks);
     if (!clean) {
       log.warn('playlist:add 收到非陣列資料');
-      if (typeof ack === 'function') ack({ ok: false, error: '播放清單格式無效' });
+      reply?.({ ok: false, error: '播放清單格式無效' });
       return;
     }
-    const added = assignFreshEntryIds(clean.slice(0, Math.max(0, MAX_PLAYLIST_SIZE - playState.playlist.length)));
-    if (added.length === 0) {
-      if (typeof ack === 'function') ack({ ok: false, error: `播放清單已達 ${MAX_PLAYLIST_SIZE} 首上限` });
-      return;
-    }
-    playState.playlist.push(...added);
-    emitPlaylistUpdate();
-    emitSetlist();
-    broadcastState();
-    persistState();
-    if (typeof ack === 'function') ack({ ok: true, added: added.length, tracks: added.length ? getPublicPlaylist().slice(-added.length) : [] });
-    added.forEach((track) => {
-      applyCommunityOffsetSuggestion(ctx, io, track)
-        .catch((error) => log.warn(`歌詞偏移建議值套用失敗：${error.message}`));
+    const result = insertPlaylistRows(ctx, io, clean, {
+      onPlaylistChanged,
+      onInserted({ tracks: added, insertAt }, playlist) {
+        reply?.({ ok: true, added: added.length, tracks: playlist.slice(insertAt, insertAt + added.length) });
+      },
     });
+    if (!result.ok) reply?.(result);
   });
 
-  // 直播中的 Twitch 點歌需要以伺服器的正式播放狀態判定「下一首」，不能相信
-  // 任一控制端可能已落後的本機索引。沒有目前歌曲時，安全地退回清單尾端。
   socket.on('playlist:insert-next', (track, ack) => {
+    const reply = typeof ack === 'function' ? ack : undefined;
     const clean = sanitizePlaylist([track]);
-    if (!clean?.length) {
-      if (typeof ack === 'function') ack({ ok: false, error: '歌曲資料無效，無法插播' });
+    if (!clean.length) {
+      reply?.({ ok: false, error: '歌曲資料無效，無法插播' });
       return;
     }
-    if (playState.playlist.length >= MAX_PLAYLIST_SIZE) {
-      if (typeof ack === 'function') ack({ ok: false, error: `播放清單已達 ${MAX_PLAYLIST_SIZE} 首上限` });
-      return;
-    }
-
-    let currentIndex = playState.playlist.indexOf(playState.currentTrack);
-    if (currentIndex < 0 && playState.currentTrack?.entryId) {
-      currentIndex = playState.playlist.findIndex((item) => item.entryId === playState.currentTrack.entryId);
-    }
-    if (currentIndex < 0 && playState.currentTrack?.id) {
-      // 沒有 entryId 的舊資料才退回用歌曲 id 找（重複歌曲時可能找到錯的那一列，僅供相容）。
-      currentIndex = playState.playlist.findIndex((item) => item.id === playState.currentTrack.id);
-    }
-    if (currentIndex < 0) currentIndex = lastPlayedCursor(playState);
-    const insertAt = currentIndex >= 0 ? currentIndex + 1 : playState.playlist.length;
-    const [insertedTrack] = assignFreshEntryIds(clean);
-    playState.playlist.splice(insertAt, 0, insertedTrack);
-    emitPlaylistUpdate();
-    emitSetlist();
-    broadcastState();
-    persistState();
-    if (typeof ack === 'function') {
-      ack({ ok: true, insertAt, placement: currentIndex >= 0 ? 'next' : 'end', track: insertedTrack });
-    }
-    applyCommunityOffsetSuggestion(ctx, io, insertedTrack)
-      .catch((error) => log.warn(`歌詞偏移建議值套用失敗：${error.message}`));
+    const result = insertPlaylistRows(ctx, io, clean, {
+      next: true,
+      onPlaylistChanged,
+      onInserted({ tracks: [insertedTrack], insertAt, placement }) {
+        reply?.({ ok: true, insertAt, placement, track: insertedTrack });
+      },
+    });
+    if (!result.ok) reply?.(result);
   });
 
   // 目前面板不用這條（改用整份 playlist:update，見 app-playlist.js 的註解），但它仍是
@@ -221,10 +217,7 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
     // 從播放清單移除不等於刪除歌曲記憶。offset / 手動歌詞仍以 track.id
     // 保留在 state.json，日後從媒體庫或重新匯入同一首歌時自動恢復。
     // 只有使用者明確執行歌詞／同步重設時才應清除對應資料。
-    emitPlaylistUpdate();
-    emitSetlist();
-    broadcastState();
-    persistState();
+    publishPlaylistChange(ctx, io, onPlaylistChanged);
   }
 
   socket.on('playlist:remove', (payload) => {
@@ -371,10 +364,7 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
       playState.romanizationMode = data.romanizationMode;
     }
 
-    emitPlaylistUpdate();
-    emitSetlist();
-    broadcastState();
-    persistState();
+    publishPlaylistChange(ctx, io, onPlaylistChanged);
     log.info(`播放清單匯入完成: ${playState.playlist.length} 首`);
     if (typeof ack === 'function') ack({ ok: true, playlist: getPublicPlaylist(), currentTrackIndex: -1 });
   }
@@ -385,51 +375,15 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
   });
 }
 
-/**
- * 供其他 handler（如 public-request.js 核准觀眾點歌）重用的最小加入邏輯，跟
- * `playlist:add`／`playlist:insert-next` 這兩個 socket handler 是同一套規則
- * （容量上限、entryId 指派、廣播、持久化、社群偏移建議），只是不透過 socket 事件觸發。
- * 不建立第二條寫入語義：這裡故意跟兩個既有 handler 各自維護一份邏輯，避免重構
- * 已上線、已測試過的 socket handler 本體帶來回歸風險。
- * @returns {{ok:true, tracks:object[], placement?:string}|{ok:false, error:string}}
- */
+// 公開點歌核准使用同一條插入流程，保留核准事件的回覆格式。
 function insertTracksIntoPlaylist(ctx, io, tracks, { mode = 'add' } = {}) {
-  const { playState, persistState, emitSetlist, broadcastState, getPublicPlaylist, getReadOnlyPlaylist = () => [] } = ctx;
+  const next = mode === 'insert-next';
   const clean = sanitizePlaylist(tracks);
-  if (!clean?.length) return { ok: false, error: mode === 'insert-next' ? '歌曲資料無效，無法插播' : '播放清單格式無效' };
-
-  function commit(resultTracks, placement) {
-    emitToAccessRooms(io, 'playlist:update', getPublicPlaylist(), getReadOnlyPlaylist());
-    emitSetlist();
-    broadcastState();
-    persistState();
-    resultTracks.forEach((track) => {
-      applyCommunityOffsetSuggestion(ctx, io, track)
-        .catch((error) => log.warn(`歌詞偏移建議值套用失敗：${error.message}`));
-    });
-    return { ok: true, tracks: resultTracks, ...(placement ? { placement } : {}) };
+  if (!clean?.length) {
+    return { ok: false, error: next ? '歌曲資料無效，無法插播' : '播放清單格式無效' };
   }
-
-  if (mode === 'insert-next') {
-    if (playState.playlist.length >= MAX_PLAYLIST_SIZE) return { ok: false, error: `播放清單已達 ${MAX_PLAYLIST_SIZE} 首上限` };
-    let currentIndex = playState.playlist.indexOf(playState.currentTrack);
-    if (currentIndex < 0 && playState.currentTrack?.entryId) {
-      currentIndex = playState.playlist.findIndex((item) => item.entryId === playState.currentTrack.entryId);
-    }
-    if (currentIndex < 0 && playState.currentTrack?.id) {
-      currentIndex = playState.playlist.findIndex((item) => item.id === playState.currentTrack.id);
-    }
-    if (currentIndex < 0) currentIndex = lastPlayedCursor(playState);
-    const insertAt = currentIndex >= 0 ? currentIndex + 1 : playState.playlist.length;
-    const [insertedTrack] = assignFreshEntryIds(clean.slice(0, 1));
-    playState.playlist.splice(insertAt, 0, insertedTrack);
-    return commit([insertedTrack], currentIndex >= 0 ? 'next' : 'end');
-  }
-
-  const added = assignFreshEntryIds(clean.slice(0, Math.max(0, MAX_PLAYLIST_SIZE - playState.playlist.length)));
-  if (!added.length) return { ok: false, error: `播放清單已達 ${MAX_PLAYLIST_SIZE} 首上限` };
-  playState.playlist.push(...added);
-  return commit(added, 'end');
+  const result = insertPlaylistRows(ctx, io, clean, { next });
+  return result.ok ? { ok: true, tracks: result.tracks, placement: result.placement } : result;
 }
 
 module.exports = registerPlaylistHandlers;

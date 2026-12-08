@@ -370,7 +370,8 @@ try {
   $SourceMapOut = Join-Path $Root "dist\.source-maps\v$($Package.version)"
   & $NodeCommand.Source (Join-Path $Root "tools\build-production-bundles.js") $AppStage --electron-only --sourcemap-out $SourceMapOut
   if ($LASTEXITCODE -ne 0) { throw "Electron shell minification failed; Installer build stopped." }
-  & $NodeCommand.Source (Join-Path $Root "tools\write-packaged-resource-integrity.js") $AppStage (Join-Path $Resources "tools")
+  $PortableManifest = Get-Content -LiteralPath (Join-Path $PortableStage "portable-manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+  & $NodeCommand.Source (Join-Path $Root "tools\write-packaged-resource-integrity.js") $AppStage (Join-Path $Resources "tools") $PortableManifest.ytdlpSeed.version $PortableManifest.ytdlpSeed.sha256
   if ($LASTEXITCODE -ne 0) { throw "Packaged external-resource integrity manifest generation failed." }
 
   if ($Release) {

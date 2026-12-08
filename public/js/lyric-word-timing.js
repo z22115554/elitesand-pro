@@ -229,6 +229,12 @@
     let pi = 0; let ni = 0;
     const lastOwnerBefore = (oi) => { for (let k = oi - 1; k >= 0; k--) if (owner[k] >= 0) return owner[k]; return -1; };
     const firstOwnerFrom = (oi) => { for (let k = oi; k < owner.length; k++) if (owner[k] >= 0) return owner[k]; return -1; };
+    const latin = (grapheme) => !!grapheme && classify(grapheme) === 'latin';
+    const joiner = (grapheme) => !!grapheme && classify(grapheme) === 'join';
+    const startsLatin = (graphemes, start) => latin(graphemes[start])
+      || (joiner(graphemes[start]) && latin(graphemes[start + 1]));
+    const endsLatin = (graphemes, end) => latin(graphemes[end])
+      || (joiner(graphemes[end]) && latin(graphemes[end - 1]));
     for (const [oe, ne] of pairAt) {
       // 這一段：舊 [pi, oe) 對新 [ni, ne)
       const oldRun = []; for (let k = pi; k < oe; k++) oldRun.push(k);
@@ -242,10 +248,13 @@
           // 插入：前後是同一個 word 就併進去；否則成為新的字
           const before = lastOwnerBefore(pi);
           const after = firstOwnerFrom(oe);
-          const latin = (g) => !!g && classify(g) === 'latin';
-          // 接在英文單字中間或尾巴、中間沒有空白（on → onnn）：還是同一個字
-          const joinsBefore = before >= 0 && pi > 0 && owner[pi - 1] === before && latin(oldGs[pi - 1]) && latin(newGs[newRun[0]]);
-          const joinsAfter = after >= 0 && oe < oldGs.length && owner[oe] === after && latin(oldGs[oe]) && latin(newGs[newRun[newRun.length - 1]]);
+          // 英文單字的數字、字母或連字標點接尾／接頭，延用整個單字的時間
+          const joinsBefore = before >= 0 && owner[pi - 1] === before
+            && (latin(oldGs[pi - 1]) || (owner[pi - 2] === before && endsLatin(oldGs, pi - 1)))
+            && startsLatin(newGs, newRun[0]);
+          const joinsAfter = after >= 0 && owner[oe] === after
+            && (latin(oldGs[oe]) || (owner[oe + 1] === after && startsLatin(oldGs, oe)))
+            && endsLatin(newGs, newRun[newRun.length - 1]);
           if (before >= 0 && before === after) newRun.forEach((k) => { assign[k] = { w: before }; });
           else if (joinsBefore) newRun.forEach((k) => { assign[k] = { w: before }; });
           else if (joinsAfter) newRun.forEach((k) => { assign[k] = { w: after }; });

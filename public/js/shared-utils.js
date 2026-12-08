@@ -128,5 +128,45 @@ window.SharedUtils = (function () {
     });
   }
 
-  return { formatTime, escapeHtml, safeHttpUrl, getAudioErrorMessage, attachRowDragReorder };
+
+  // Timed rows can come from old saved tracks and manual edits. Sort once at
+  // load time, preserving the order of lines that share the same timestamp.
+  function orderedLyricLines(lines) {
+    if (!Array.isArray(lines)) return [];
+    const ordered = [];
+    let previousTime = -Infinity;
+    let needsSort = false;
+    for (const line of lines) {
+      if (!Number.isFinite(line?.time)) continue;
+      if (line.time < previousTime) needsSort = true;
+      previousTime = line.time;
+      ordered.push(line);
+    }
+    return needsSort ? ordered.sort((a, b) => a.time - b.time) : ordered;
+  }
+
+  // Returns the last row at or before timeMs. Normal playback usually stays
+  // on the same row or moves one ahead. Seeking uses a bounded binary search.
+  function findLyricLineIndex(lines, timeMs, currentIndex) {
+    const length = lines.length;
+    if (!length || !(timeMs >= lines[0].time)) return -1;
+
+    if (currentIndex >= 0 && currentIndex < length) {
+      const next = lines[currentIndex + 1];
+      if (timeMs >= lines[currentIndex].time && (!next || timeMs < next.time)) return currentIndex;
+      const afterNext = lines[currentIndex + 2];
+      if (next && timeMs >= next.time && (!afterNext || timeMs < afterNext.time)) return currentIndex + 1;
+    }
+
+    let low = 0;
+    let high = length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >>> 1;
+      if (lines[mid].time <= timeMs) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  }
+
+  return { formatTime, escapeHtml, safeHttpUrl, getAudioErrorMessage, attachRowDragReorder, orderedLyricLines, findLyricLineIndex };
 })();

@@ -25,6 +25,7 @@ function parseLrc(lrcText) {
   const lines = lrcText.split('\n');
   const parsed = [];
   const endMarkers = [];
+  const timestampPattern = new RegExp(`\\[(${LRC_TIMESTAMP_SOURCE})\\]`, 'g');
   let offset = 0;
 
   for (const line of lines) {
@@ -40,15 +41,11 @@ function parseLrc(lrcText) {
       continue;
     }
 
-    const regex = new RegExp(`\\[(${LRC_TIMESTAMP_SOURCE})\\]`, 'g');
     const timestamps = [];
-    let match;
-
-    while ((match = regex.exec(line)) !== null) {
-      timestamps.push(parseTimestampToMs(match[1]));
-    }
-
-    let text = line.replace(new RegExp(`\\[${LRC_TIMESTAMP_SOURCE}\\]`, 'g'), '');
+    let text = line.replace(timestampPattern, (_, tag) => {
+      timestamps.push(parseTimestampToMs(tag));
+      return '';
+    });
     if (ENHANCED_WORD_TAG_RE.test(text)) {
       ENHANCED_WORD_TAG_RE.lastIndex = 0;
       text = text.replace(ENHANCED_WORD_TAG_RE, '').replace(/[ \t]{2,}/g, ' ');
@@ -69,11 +66,20 @@ function parseLrc(lrcText) {
   // 只有時間、沒有字的空行＝上一句在這裡結束（間奏前最常見）。舊版直接丟掉，上一句就一路掛到
   // 下一句才換，間奏 30 秒都停在畫面上。換算成上一句的 duration（模板都認 line.duration）。
   for (const end of endMarkers) {
-    let prev = null;
-    for (const line of parsed) { if (line.time < end) prev = line; else break; }
-    if (prev && !(prev.duration > 0)) {
-      // 雙語 LRC 同一時間有原文＋譯文兩行（之後會併成一行）：同一時間的每一行都要帶上。
-      for (const line of parsed) if (line.time === prev.time) line.duration = end - prev.time;
+    // 第一個空時間標籤依原文順序決定長度。找出嚴格早於它的最後一行，
+    // 再把同一時間的原文和譯文一起標記。
+    let low = 0;
+    let high = parsed.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (parsed[mid].time < end) low = mid + 1;
+      else high = mid;
+    }
+    const previous = parsed[low - 1];
+    if (!previous || previous.duration > 0) continue;
+    const duration = end - previous.time;
+    for (let index = low - 1; index >= 0 && parsed[index].time === previous.time; index--) {
+      parsed[index].duration = duration;
     }
   }
   return { lines: parsed, offset };

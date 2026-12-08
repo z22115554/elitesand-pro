@@ -199,12 +199,13 @@
     data = data || {};
     const songs = Array.isArray(data.songs) ? data.songs : [];
     const upcoming = Array.isArray(data.upcoming) ? data.upcoming : [];
-    // 「正在唱」＝目前有 current track，且它已被記錄成 songs 最後一筆——用 id 精確比對，
-    // 不用播放/暫停狀態推斷。暫停時 data.current.playing 會是 false，但歌曲並沒有唱完，
-    // 不該因此被誤判成「已唱」讓 Now Playing 消失（之前的寫法：session 未開台 + 暫停時，
-    // 兩個判斷式都不成立，current 掉回 null、整首歌被吞進 past，就是這個 bug）。
-    const last = songs.length ? songs[songs.length - 1] : null;
-    const lastIsCurrent = !!(data.current && last && last.id != null && last.id === data.current.id);
+    // 清單中同一首歌可以排多次。已唱紀錄有自己的 entryId，playlistEntryId 才是當初播放的列。
+    // 缺少列識別碼的舊資料沿用歌曲 id；已開始的歌曲暫停後仍保留在目前欄。
+    const last = songs[songs.length - 1];
+    const currentEntryId = data.current?.entryId;
+    const pastEntryId = last?.playlistEntryId;
+    const lastIsCurrent = last?.id != null && last.id === data.current?.id
+      && (!currentEntryId || !pastEntryId || currentEntryId === pastEntryId);
     let current = null, past = songs;
     if (lastIsCurrent) { current = last; past = songs.slice(0, -1); }
     else if (data.current) { current = data.current; past = songs; }

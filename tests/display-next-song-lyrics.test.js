@@ -42,6 +42,8 @@ function setup() {
     currentOffsetMs: 0, syncTimeMs: 0, lastSyncTimestamp: 0,
     syncTrackMetaDataset() {}, hideMetronome() {},
   });
+  context.window = context;
+  vm.runInContext(read('shared-utils.js'), context);
   const k = vm.runInContext(read('karaoke.js') + '\nKaraokeEngine;', context);
   k.init({ active, history, container });
   k.setFastMode(true);

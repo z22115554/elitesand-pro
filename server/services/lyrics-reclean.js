@@ -150,7 +150,7 @@ async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile,
     try {
       if (!entry || !entry.id || entry.source === 'manual' || entry.edited) continue;
       const lines = planReclean(entry.parsedLyrics, entry.lyrics, entry.lyricsType, parse);
-      if (!lines || !manual.replace(entry.id, lines)) continue;
+      if (!lines || !manual.replace(entry.id, lines, entry)) continue;
       if (!changed.includes(entry.id)) changed.push(entry.id);
       log?.info?.(`歌詞重洗（選定的歌詞）：${entry.id}（${entry.parsedLyrics.length} → ${lines.length} 行）`);
       try { onUpdated?.(entry.id, lines); } catch (e) { log?.warn?.(`重洗同步播放清單失敗：${e.message}`); }

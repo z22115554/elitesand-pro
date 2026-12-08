@@ -118,6 +118,16 @@ test('S-09: a trickling response cannot extend the total probe deadline', { time
   assert.ok(Date.now() - started < 450);
 });
 
+test('an owned startup can retry an unanswered challenge but still rejects an invalid proof', async t => {
+  const silentPort = await listener(t, () => {});
+  const options = { retryTimeout: true, timeoutMs: 70 };
+  assert.equal((await probeHealth(silentPort, { ...options, identityKey: key })).state, 'pending');
+  assert.equal((await probeHealth(silentPort, options)).state, 'occupied');
+
+  const wrongPort = await listener(t, (_req, res) => res.end(JSON.stringify({ status: 'ok', shellProof: 'ab'.repeat(32) })));
+  assert.equal((await probeHealth(wrongPort, { retryTimeout: true, identityKey: key })).state, 'occupied');
+});
+
 test('S-09: an aborted response completes the probe', { timeout: 1500 }, async t => {
   const port = await listener(t, (_req, res) => { res.writeHead(200); res.write('{'); setImmediate(() => res.destroy()); });
   const result = await Promise.race([

@@ -96,7 +96,7 @@ test.describe('OBS lyric template visual regression', () => {
         id: 'visual-test',
         auth: {},
         on() { return this; },
-        onAny() { return this; },
+        onAny(fn) { window.__visualSocket = fn; return this; },
         emit() { return true; },
         disconnect() { return this; },
         connect() { return this; }
@@ -206,4 +206,234 @@ test.describe('OBS lyric template visual regression', () => {
     await expect(primary).toHaveCSS('color', 'rgb(255, 255, 255)');
   });
 
+
+  test('template appearance follows generated typography, shadow and position settings at the rendered lyric', async ({ page }) => {
+    const templates = [
+      { id: 'classic', glyph: '.lyrics-active-line', spacing: true, shadow: true },
+      { id: 'aura', glyph: '.aura-line' },
+      { id: 'pulse', glyph: '.pulse-line .gw-word', shadow: true },
+      { id: 'facet', glyph: '.facet-chunk', shadow: true },
+      { id: 'drift', glyph: '.drift-char', shadow: true },
+      { id: 'ktv', glyph: '.ktv-base' },
+      { id: 'columnflow', glyph: '.cf-col', constrained: true },
+      { id: 'mirror', glyph: '.mirror-line--primary', spacing: true, constrained: true },
+      { id: 'paperstrip', glyph: '.ps-text', spacing: true },
+      { id: 'typewriter', glyph: '.tw-bubble', spacing: true },
+      { id: 'lightboard', glyph: '.lb-inner' },
+    ];
+    const at = 1800;
+    for (const [index, fixture] of templates.entries()) {
+      const { id, glyph, spacing, shadow, constrained } = fixture;
+      const variation = [
+        { fontSize: 32 + (index * 7) % 13, fontWeight: 400 + (index % 2) * 100, paddingX: 12, paddingY: 30, maxWidth: 84, offsetX: 0, offsetY: 0, letterSpacing: 1, shadow: 'none' },
+        { fontSize: 58 + (index * 7) % 13, fontWeight: 700 + (index % 2) * 100, paddingX: 34, paddingY: 81, maxWidth: 36 + index, offsetX: 27 + index, offsetY: 19 - index, letterSpacing: 4 + index % 3, shadow: '0px 0px 11px rgb(43, 98, 191)' },
+      ];
+      const render = (settings, timeMs) => page.evaluate(({ id, settings, timeMs }) => {
+        window.__visualSocket('lyric-settings:update', {
+          template: id, lyricPosition: 'center', verticalPosition: 'center', activeScale: 1,
+          fontFamily: 'sans-serif', color: '#ffffff', activeColor: '#ee18cc', historyOpacity: 0.35,
+          glow: 'none', textBg: 'transparent', animationIntensity: 'calm', twStickerEnabled: false, ...settings,
+        });
+        window.__visualUpdateAt(timeMs);
+        gsap.globalTimeline.totalTime(2, false).pause();
+      }, { id, settings, timeMs });
+      await render(variation[0], at);
+      await renderVisualFrame(page, id, { timeMs: at });
+      const node = page.locator(glyph).first();
+      await expect(node, id + ' renders lyric text').toHaveText(/\S/);
+      const read = () => node.evaluate((el, id) => {
+        const css = getComputedStyle(el);
+        const root = id === 'classic' ? document.getElementById('lyrics-container') : document.getElementById(id + '-root');
+        const box = root.getBoundingClientRect();
+        return {
+          weight: Number(css.fontWeight), size: parseFloat(css.fontSize), spacing: parseFloat(css.letterSpacing), shadow: css.textShadow,
+          width: box.width, left: box.left, top: box.top,
+        };
+      }, id);
+      const base = await read();
+      const { fontSize, fontWeight, letterSpacing, shadow: textShadow } = variation[1];
+      await render({ ...variation[0], fontSize, fontWeight, letterSpacing, shadow: textShadow }, at);
+      const changed = await read();
+      expect(base.weight, id + ' original font weight').toBe(variation[0].fontWeight);
+      expect(changed.weight, id + ' new font weight').toBe(variation[1].fontWeight);
+      expect(changed.size, id + ' computed font size').toBeGreaterThan(base.size);
+      if (spacing) expect(changed.spacing, id + ' letter spacing').toBe(variation[1].letterSpacing);
+      if (shadow) expect(changed.shadow, id + ' painted shadow').toContain('rgb(43, 98, 191)');
+      if (constrained || ['mirror', 'paperstrip', 'typewriter', 'lightboard'].includes(id)) await render(variation[1], at);
+      const positioned = await read();
+      if (constrained) expect(positioned.width, id + ' frame width').toBeLessThan(base.width - 60);
+      if (['mirror', 'paperstrip', 'typewriter', 'lightboard'].includes(id)) {
+        await render({ ...variation[1], offsetX: variation[1].offsetX + 22, offsetY: variation[1].offsetY - 16 }, at);
+        const moved = await read();
+        expect(moved.left - positioned.left, id + ' x offset').toBeCloseTo(22, 1);
+        expect(moved.top - positioned.top, id + ' y offset').toBeCloseTo(-16, 1);
+      }
+    }
+  });
+
+  test('jizura typography override, paperstrip direction and classic history restyle without a new song', async ({ page }) => {
+    await page.evaluate(() => { window.__originalJizuraFace = J.faceOf; });
+    const jizura = page.locator('.jizura-canvas');
+    const view = async (settings, font) => page.evaluate(({ settings, font }) => {
+      window.__visualSocket('lyric-settings:update', {
+        template: 'jizura', jizuraTypography: false, jizuraPlacement: 'full', lyricPosition: 'center',
+        fontSize: 56, fontWeight: 400, fontFamily: 'sans-serif', paddingX: 0, paddingY: 0, maxWidth: 100,
+        color: '#ffffff', activeColor: '#ee18cc', ...settings,
+      });
+      window.__visualUpdateAt(1800);
+      return J.faceOf(font).family;
+    }, { settings, font });
+    const nativeFace = await view({}, 'base');
+    await renderVisualFrame(page, 'jizura', { timeMs: 1800 });
+    const broad = await jizura.boundingBox();
+    for (const [index, maxWidth] of [64, 54, 46, 39].entries()) {
+      const fontFamily = index % 2 ? 'monospace' : 'serif';
+      expect(await view({ maxWidth, paddingY: index * 8, fontFamily, fontSize: 44 + index * 7, fontWeight: 600 + index * 100, jizuraTypography: true }, 'base')).toBe(fontFamily);
+      const box = await jizura.boundingBox();
+      expect(box.width).toBeLessThan(broad.width);
+      expect(box.width / box.height).toBeCloseTo(16 / 9, 2);
+      expect(await page.evaluate(() => J.faceOf('base').weight)).toBe(600 + index * 100);
+    }
+    expect(await view({}, 'base')).toBe(nativeFace);
+    await page.evaluate(() => window.__visualSocket('lyric-settings:update', { template: 'paperstrip', paperstripOrient: 'horizontal' }));
+    expect(await page.evaluate(() => J.faceOf === window.__originalJizuraFace)).toBe(true);
+    await renderVisualFrame(page, 'paperstrip', { timeMs: 1800 });
+    const strip = page.locator('#paperstrip-root .ps-text').first();
+    for (const paperstripOrient of ['vertical', 'horizontal', 'vertical', 'horizontal']) {
+      await page.evaluate((paperstripOrient) => window.__visualSocket('lyric-settings:update', { template: 'paperstrip', paperstripOrient }), paperstripOrient);
+      await expect(strip).toHaveCSS('writing-mode', paperstripOrient === 'vertical' ? 'vertical-rl' : 'horizontal-tb');
+    }
+    await page.evaluate(() => window.__visualSocket('lyric-settings:update', { template: 'classic', historyLines: 2, historyOpacity: 0.35, activeScale: 1, fontSize: 42 }));
+    await renderVisualFrame(page, 'classic', { timeMs: 1800 });
+    await page.evaluate(() => window.__visualUpdateAt(4700));
+    const history = page.locator('.lyrics-history-line').first();
+    await expect(history).toHaveText(/\S/);
+    for (const [index, historyOpacity] of [0.19, 0.47, 0.71, 0.85].entries()) {
+      const historyFontSize = 24 + index * 9;
+      await page.evaluate((settings) => window.__visualSocket('lyric-settings:update', settings),
+        { template: 'classic', historyOpacity, historyFontSize, historyLines: 2 });
+      await expect(history).toHaveCSS('opacity', String(historyOpacity));
+      await expect(history).toHaveCSS('font-size', historyFontSize + 'px');
+    }
+  });
+
+  test('canvas templates paint parameterized width, spacing and position changes on the same lyric', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const at = 1800;
+    const footprint = (template) => page.locator(template === 'particle' ? '#particle-root' : '.sb-canvas')
+      .evaluate((canvas) => {
+        const { width, height } = canvas;
+        const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+        let left = width, right = 0, top = height, bottom = 0, count = 0;
+        let sumX = 0, sumY = 0;
+        for (let y = 0; y < height; y += 2) {
+          for (let x = 0; x < width; x += 2) {
+            const i = (y * width + x) * 4;
+            if (data[i + 3] < 235 || Math.max(data[i], data[i + 1], data[i + 2]) < 150) continue;
+            count++;
+            sumX += x; sumY += y;
+            left = Math.min(left, x); right = Math.max(right, x);
+            top = Math.min(top, y); bottom = Math.max(bottom, y);
+          }
+        }
+        return { width: right - left, height: bottom - top, x: sumX / count, y: sumY / count, count };
+      });
+    const apply = (template, settings) => page.evaluate(async ({ template, settings, at }) => {
+      window.__visualSocket('lyric-settings:update', {
+        template, lyricPosition: 'center', verticalPosition: 'center', fontFamily: 'sans-serif', fontWeight: 600,
+        fontSize: 56, color: '#ffffff', activeColor: '#ffffff', animationIntensity: 'calm',
+        paddingX: 4, paddingY: 4, maxWidth: 100, offsetX: 0, offsetY: 0, letterSpacing: 0,
+        particleOrient: 'horizontal', particleEntrance: 'quaddrift', spellbookEffect: 'rune', spellbookPosition: 'middle', ...settings,
+      });
+      await new Promise((resolve) => requestAnimationFrame(() => { window.__visualUpdateAt(at); resolve(); }));
+    }, { template, settings, at });
+    for (const template of ['particle', 'spellbook']) {
+      await apply(template, {});
+      await renderVisualFrame(page, template, { timeMs: at });
+      const first = await footprint(template);
+      expect(first.count, template + ' initial ink').toBeGreaterThan(250);
+      for (const [i, x] of [26, -34, 42, -48].entries()) {
+        const y = 17 + i * 6;
+        await apply(template, { offsetX: x, offsetY: y });
+        const moved = await footprint(template);
+        expect(moved.count, template + ' moving ink').toBeGreaterThan(250);
+        expect(Math.abs(moved.x - first.x - x), template + ' visible x shift').toBeLessThan(4);
+        expect(Math.abs(moved.y - first.y - y), template + ' visible y shift').toBeLessThan(4);
+      }
+      await apply(template, template === 'particle' ? { maxWidth: 28 } : { letterSpacing: 12 });
+      const layout = await footprint(template);
+      if (template === 'particle') expect(layout.width).toBeLessThan(first.width * 0.84);
+      else expect(layout.width).toBeGreaterThan(first.width + 24);
+    }
+  });
+
+  test('mirror and typewriter active accents track generated color settings and stop painting the finished glyph', async ({ page }) => {
+    for (const template of ['mirror', 'typewriter']) {
+      await renderVisualFrame(page, template, { timeMs: 240 });
+      const active = page.locator(template === 'mirror' ? '.mirror-line--primary .mirror-glyph.is-singing' : '.tw-bubble:not(.tw-done) .tw-current');
+      for (let i = 0; i < 6; i++) {
+        const channels = [42 + i * 29, 220 - i * 23, 65 + i * 28];
+        const color = 'rgb(' + channels.join(', ') + ')';
+        await page.evaluate(({ template, color }) => {
+          window.__visualSocket('lyric-settings:update', { template, color: '#fbf7f0', activeColor: color, twStickerEnabled: false });
+          window.__visualUpdateAt(240);
+        }, { template, color });
+        await expect(active.first()).toHaveCSS('color', color);
+      }
+      await page.evaluate((t) => window.__visualUpdateAt(t), 3000);
+      await expect(active).toHaveCount(0);
+    }
+  });
+
+  test('panel offers only supported appearance controls through repeated template switches', async ({ page }) => {
+    await page.route('**/socket.io/socket.io.js', (route) => route.fulfill({
+      contentType: 'application/javascript',
+      body: `window.__visualSent = [];
+        window.io = () => ({
+          id: 'appearance-controls',
+          auth: {},
+          on(event, callback) { if (event === 'connect') queueMicrotask(callback); return this; },
+          onAny(handler) { this.receiver = handler; return this; },
+          emit(event, payload, ack) {
+            if (event !== 'lyric-settings:update') return;
+            window.__visualSent.push(payload);
+            queueMicrotask(() => { this.receiver(event, payload); ack?.({ ok: true, savedAt: Date.now() }); });
+          },
+        });`,
+    }));
+    await page.goto('/panel', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof window.LyricSettingsBridge?.select === 'function' && SocketClient.connected());
+    const hidden = () => page.evaluate(() => {
+      const attr = (id) => document.getElementById(id)?.hidden;
+      return {
+        family: attr('font-family-fields'), size: attr('particle-fontsize-field'), weight: attr('particle-fontweight-field'),
+        spacing: attr('letter-spacing-field'), shadow: attr('shared-lyric-shadow-field'), override: attr('jizura-typography-field'),
+      };
+    });
+    const letters = new Set(['classic', 'mirror', 'paperstrip', 'typewriter', 'particle', 'spellbook']);
+    const shadows = new Set(['classic', 'drift', 'columnflow', 'particle']);
+    const all = ['classic', ...CUSTOM_TEMPLATE_IDS];
+    for (const round of [all, all.slice().reverse()]) {
+      for (const template of round) {
+        await page.evaluate((template) => window.LyricSettingsBridge.select(template), template);
+        const visibility = await hidden();
+        expect(visibility.spacing, template + ' letter spacing field').toBe(!letters.has(template));
+        expect(visibility.shadow, template + ' shadow field').toBe(!shadows.has(template));
+        expect(visibility.override, template + ' typography override').toBe(template !== 'jizura');
+        expect(visibility.family, template + ' general font family').toBe(template === 'lightboard' || template === 'jizura');
+        expect(visibility.size, template + ' font size').toBe(template === 'jizura');
+        expect(visibility.weight, template + ' font weight').toBe(template === 'jizura');
+      }
+    }
+    await page.evaluate(() => window.LyricSettingsBridge.select('jizura'));
+    for (const checked of [true, false, true, false]) {
+      await page.locator('#ls-jizura-typography').evaluate((el, checked) => {
+        el.checked = checked;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }, checked);
+      await expect.poll(() => page.evaluate(() => window.__visualSent.at(-1)?.jizuraTypography)).toBe(checked);
+      await expect.poll(hidden).toMatchObject({ family: !checked, size: !checked, weight: !checked });
+    }
+    await expect(page.locator('#st-scale')).toHaveCount(0);
+  });
 });

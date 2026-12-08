@@ -9,7 +9,7 @@
  * /display     → OBS 歌詞疊加（透明底）
  * /setlist     → OBS 直播歌單疊加（透明底）
  */
-const { consumeShellHealthKey, createShellHealthProof } = require('./utils/shell-health-proof');
+const { consumeShellHealthKey, createShellHealthProof, SHELL_SERVER_LISTENING } = require('./utils/shell-health-proof');
 const shellHealthKey = consumeShellHealthKey();
 const express = require('express');
 const fs = require('fs');
@@ -952,6 +952,10 @@ app.use((err, req, res, next) => {
 
 // ─── Start Server ───
 server.listen(PORT, '0.0.0.0', () => {
+  if (shellHealthKey) {
+    try { process.parentPort?.postMessage({ type: SHELL_SERVER_LISTENING }); }
+    catch (_) { /* The shell also polls if the startup hint cannot be delivered. */ }
+  }
   log.info(`Elitesand Pro 伺服器已啟動 (port: ${PORT})`);
   log.info('╔══════════════════════════════════════════╗');
   log.info('║            🎤 Elitesand Pro              ║');
@@ -993,7 +997,7 @@ server.listen(PORT, '0.0.0.0', () => {
       onCleared: (id) => io.emit('library:lyrics-updated', { trackId: id, hasLyrics: false, lyricsType: null, lyricsSuspect: false }),
       manual: {
         list: () => socketApi.listManualLyrics(),
-        replace: (id, lines) => socketApi.replaceManualParsedLyrics(id, lines),
+        replace: (id, lines, expected) => socketApi.replaceManualParsedLyrics(id, lines, expected),
       },
       log,
       markerFile: path.join(dataDir, 'lyrics-reclean.json'),

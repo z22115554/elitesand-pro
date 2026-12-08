@@ -83,9 +83,9 @@ test('啟動流程有接上重洗，播放清單副本也會同步', () => {
   assert.match(socket, /replaceTrackParsedLyrics\(trackId, parsedLyrics\)/);
   // 歌詞選擇器選定的那份也要交給重洗（还痛吗：只洗歌曲庫，第一次播放就被選定的舊歌詞蓋回去）
   assert.match(index, /list: \(\) => socketApi\.listManualLyrics\(\)/);
-  assert.match(index, /replace: \(id, lines\) => socketApi\.replaceManualParsedLyrics\(id, lines\)/);
+  assert.match(index, /replace: \(id, lines, expected\) => socketApi\.replaceManualParsedLyrics\(id, lines, expected\)/);
   assert.match(socket, /listManualLyrics\(\)/);
-  assert.match(socket, /replaceManualParsedLyrics\(trackId, parsedLyrics\)/);
+  assert.match(socket, /replaceManualParsedLyrics\(trackId, parsedLyrics, expected\)/);
 });
 
 test('歌詞選擇器選定的歌詞也重洗；使用者自己貼上的、手動諧音的不碰', async () => {

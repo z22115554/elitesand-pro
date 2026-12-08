@@ -106,28 +106,28 @@ function entryHasLyrics(id, entry) {
   return lyricsFileExists(id);                                               // 還在分檔裡：看檔案在不在
 }
 
-/** 把磁碟上的歌詞讀回記憶體 entry。讀不到（檔案損毀）就維持未 hydrate，存檔時不碰那個檔。 */
+function readLyricsBlob(id) {
+  try {
+    const document = JSON.parse(fs.readFileSync(lyricsFileFor(id), 'utf8'));
+    if (!document || String(document.id) !== id) throw new Error('歌詞檔 id 不符');
+    return lyricsBlob(document);
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    log.warn('媒體庫歌詞檔讀取失敗（保留原檔，不覆寫）id=' + id + ': ' + error.message);
+    return null;
+  }
+}
+
+/** 寫入前保留既有歌詞與磁碟指紋。 */
 function hydrate(id) {
   id = String(id);
   const entry = library[id];
   if (!entry || _hydrated.has(id)) return;
-  const file = lyricsFileFor(id);
-  if (!fs.existsSync(file)) {
-    // 沒有歌詞檔＝這首本來就沒有歌詞（或是剛建立的新 entry），記憶體值即權威。
-    _hydrated.add(id);
-    _lyricsDigest.set(id, EMPTY_LYRICS_DIGEST);
-    return;
-  }
-  try {
-    const document = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!document || String(document.id) !== id) throw new Error('歌詞檔 id 不符');
-    const blob = lyricsBlob(document);
-    library[id] = { ...entry, ...blob };
-    _lyricsDigest.set(id, digestOf(blob));
-    _hydrated.add(id);
-  } catch (err) {
-    log.warn(`媒體庫歌詞檔讀取失敗（保留原檔，不覆寫）id=${id}: ${err.message}`);
-  }
+  const blob = readLyricsBlob(id);
+  if (blob === null) return;
+  if (blob) library[id] = { ...entry, ...blob };
+  _lyricsDigest.set(id, blob ? digestOf(blob) : EMPTY_LYRICS_DIGEST);
+  _hydrated.add(id);
 }
 
 /**
@@ -565,16 +565,26 @@ function isJapaneseEntry(id) {
 }
 
 /** 取得單筆記錄（含歌詞/檔名/變調），供從媒體庫即時還原。需要時會從磁碟讀回歌詞。 */
-function getEntry(id) {
+function getEntry(id, { cacheJapanese = false } = {}) {
   if (!id) return null;
   id = String(id);
-  const alreadyHydrated = _hydrated.has(id);
-  hydrate(id);
-  const entry = library[id] || null;
-  // Read-only hydration must not pin every song ever visited in memory.
-  // Dirty/write-owned entries keep their existing persistence lifecycle.
-  if (!alreadyHydrated && !_lyricsCheck.has(id)) dehydrate([id]);
-  return entry;
+  const entry = library[id];
+  if (!entry) return null;
+  let result = entry;
+  if (!_hydrated.has(id)) {
+    if (_lyricsCheck.has(id)) {
+      hydrate(id);
+      result = library[id];
+    } else {
+      const blob = readLyricsBlob(id);
+      if (blob !== null) result = { ...entry, ...blob };
+    }
+  }
+  // 還原待播清單已經讀過歌詞。第一份歌單快照可以沿用日文判定。
+  if (cacheJapanese && !_japaneseMemo.has(id)) {
+    _japaneseMemo.set(id, isJapaneseSong(result.parsedLyrics));
+  }
+  return result;
 }
 
 /**

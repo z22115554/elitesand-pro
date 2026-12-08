@@ -111,3 +111,34 @@ test('#71 翻唱找原唱：三個來源一繁兩簡（周杰倫／周杰伦／�
   assert.equal(all.artist, '周杰倫');
   assert.equal(all.confidence, 0.95);
 });
+
+test('Japanese titles and word fragments keep native kanji across generated kana ratios and English choruses', async () => {
+  const { readFileSync } = require('node:fs');
+  const { runInNewContext } = require('node:vm');
+  const source = readFileSync(require.resolve('../public/js/app-shared.js'), 'utf8');
+  const begin = source.indexOf('  const KANA_RE = ');
+  const end = source.indexOf('  function getAudioUploadLimitHint(', begin);
+  assert.ok(begin >= 0 && end > begin);
+  const open = require('opencc-js');
+  const converted = open.Converter({ from: 'cn', to: 'tw' });
+  const s2t = runInNewContext(source.slice(begin, end) + '\nlyricS2T', { OpenCC: open, state: {} });
+  await s2t.ensure();
+  const { isJapaneseSong } = require('../server/utils/japanese-song');
+  for (let i = 0; i < 32; i++) {
+    const kana = 1 + i % 6;
+    const english = i % 13;
+    const japanese = i % 2 === 0;
+    const titles = ['学校', '残響散歌', '恋愛', '会心'];
+    const title = titles[i % titles.length];
+    const lines = [
+      ...Array.from({ length: kana }, () => ({ text: '遥かな場所へ' })),
+      ...Array.from({ length: kana * 2 + (japanese ? 0 : 1) }, () => ({ text: '遠方的回答' })),
+      ...Array.from({ length: english }, () => ({ text: 'Sing along' })),
+    ];
+    if (i % 3) lines.reverse();
+    assert.equal(isJapaneseSong(lines), japanese);
+    assert.notEqual(converted(title), title);
+    assert.equal(s2t.convert(title, title, lines), japanese ? title : converted(title));
+    assert.equal(s2t.convert('学校', '学校の帰り道', lines), '学校');
+  }
+});

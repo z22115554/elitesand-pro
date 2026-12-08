@@ -5,6 +5,7 @@
 'use strict';
 
 const fs = require('fs');
+const vm = require('node:vm');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
@@ -515,6 +516,70 @@ test('tour failure is isolated from playback, OBS, and Twitch business logic', (
   ok(source.includes("document.getElementById('copy-obs-url')"), 'OBS action should delegate to the existing copy button');
   ok(/step\.action === 'copyObs'[\s\S]*?if \(!button \|\| button\.disabled\)/.test(source), 'Missing or disabled OBS copy action must not report success');
   ok(source.includes("document.getElementById('btn-preview-sample-lyrics')"), 'Sample action should delegate to the existing preview button');
+});
+
+
+test('control console and OBS WebSocket readiness stay independent as either connection changes', () => {
+  const codeBetween = (start, end) => {
+    const index = nav.indexOf(start);
+    const finish = nav.indexOf(end, index);
+    ok(index >= 0 && finish > index, 'Missing readiness handlers');
+    return nav.slice(index, finish);
+  };
+  const ids = { control: 'guide-check-control', obs: 'guide-check-websocket' };
+  const elements = new Map(Object.values(ids).map(id => {
+    ok(page.includes('id="' + id + '"'), 'Missing readiness row ' + id);
+    const classes = new Set(['pending']);
+    return [id, {
+      textContent: '',
+      classes,
+      classList: { add: name => classes.add(name), remove: (...names) => names.forEach(name => classes.delete(name)) },
+    }];
+  }));
+  const callbacks = new Map();
+  const context = vm.createContext({
+    window: {},
+    document: { getElementById: id => elements.get(id) },
+    readiness: {},
+    SocketClient: { on: (event, callback) => callbacks.set(event, callback) },
+    ObsWs: { on: (event, callback) => callbacks.set(event, callback) },
+    updateChecklist() {},
+  });
+  vm.runInContext(
+    codeBetween('    function setReadiness(', '    function refreshReadiness(') +
+    codeBetween("    SocketClient.on('connection-change'", "    SocketClient.on('state:sync'"),
+    context,
+  );
+
+  const cases = [false, true].flatMap(control => [
+    { control, obs: { connected: false }, state: 'error', label: '未連線' },
+    { control, obs: { connecting: true }, state: 'pending', label: '連線中' },
+    { control, obs: { connected: true }, state: 'ok', label: '已連線' },
+  ]);
+  const verify = ({ control }, obsState) => {
+    const consoleRow = elements.get(ids.control);
+    const obsRow = elements.get(ids.obs);
+    eq([...consoleRow.classes].join(), control ? 'ok' : 'error');
+    eq(consoleRow.textContent, control ? '控制台已連線' : '控制台未連線');
+    eq([...obsRow.classes].join(), obsState.state);
+    eq(obsRow.textContent, 'OBS WebSocket ' + obsState.label);
+  };
+  const updateControl = callbacks.get('connection-change');
+  const updateObs = callbacks.get('status');
+  for (const from of cases) {
+    for (const to of cases) {
+      updateControl(from.control);
+      updateObs(from.obs);
+      updateControl(to.control);
+      verify(to, from);
+      updateObs(to.obs);
+      verify(to, to);
+      updateObs(from.obs);
+      verify(to, from);
+      updateControl(from.control);
+      verify(from, from);
+    }
+  }
 });
 
 console.log(`\nTour test result: ${passed} passed, ${failed} failed`);

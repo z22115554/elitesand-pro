@@ -1,4 +1,4 @@
-﻿const fs = require('fs');
+const fs = require('fs');
 const path = require('path');
 const { redactDiagnosticText, redactValue } = require('./redaction');
 const { logsDir: LOG_DIR } = require('./app-paths');
@@ -17,10 +17,16 @@ let currentLogLevel = LOG_LEVELS.INFO;
 let logStream = null;
 let currentLogDate = '';
 let fileLoggingDisabled = false;
+const openLogStreams = new Set();
+let lastRotationTimestamp = 0;
 // 目前這條串流已經寫了多少 bytes：輪替判斷改成「寫入當下即時檢查」，不能只在開新
 // 串流那一刻檢查一次——同一天內持續寫入（例如失控迴圈）原本完全不會被這個上限攔住，
 // 2026-08-04 就是這樣一路寫到 80GB 才把 C 槽灌滿。
 let currentStreamBytes = 0;
+
+function writeConsole(write, ...args) {
+  try { write(...args); } catch (_) { /* A detached terminal can no longer receive logs. */ }
+}
 
 function ensureLogDir() {
   if (fileLoggingDisabled) return false;
@@ -29,7 +35,7 @@ function ensureLogDir() {
     return true;
   } catch (err) {
     fileLoggingDisabled = true;
-    console.error('[Logger] log directory unavailable, console logging only:', err.message);
+    writeConsole(console.error, '[Logger] log directory unavailable, console logging only:', err.message);
     return false;
   }
 }
@@ -81,69 +87,79 @@ function pruneOldLogFiles() {
   }
 }
 
-// 把目前這條串流關掉、把檔案更名成備份檔，讓下一次 writeLog() 的 getLogStream()
-// 開出全新的檔案——不能只把檔案更名卻讓現有串流繼續往（已改名的）舊檔案寫下去，
-// 那樣輪替形同虛設（改名瞬間之後所有內容仍流進同一個 inode，只是檔名變了）。
-function rotateLogFile() {
+function closeCurrentStream() {
   const stream = logStream;
-  const rotatingDate = currentLogDate;
   logStream = null;
   currentStreamBytes = 0;
-  if (!stream) return;
-  try { stream.end(); } catch (err) { /* ignore */ }
-  const logFile = path.join(LOG_DIR, `elitesand-pro-${rotatingDate}.log`);
+  if (stream) stream.end();
+}
+
+function rotateLogFile(logFile) {
   try {
-    const backupFile = logFile.replace('.log', `.${Date.now()}.log`);
+    const base = logFile.slice(0, -'.log'.length);
+    let timestamp = Math.max(Date.now(), lastRotationTimestamp + 1);
+    let backupFile = base + '.' + timestamp + '.log';
+    while (fs.existsSync(backupFile)) {
+      timestamp += 1;
+      backupFile = base + '.' + timestamp + '.log';
+    }
     fs.renameSync(logFile, backupFile);
-    console.log(`[Logger] rotated log: ${path.basename(backupFile)}`);
-  } catch (err) {
-    // Best-effort only.
+    lastRotationTimestamp = timestamp;
+    writeConsole(console.log, '[Logger] rotated log: ' + path.basename(backupFile));
+    return true;
+  } catch (_) {
+    return false;
   }
-  pruneOldLogFiles();
 }
 
 function disableFileLogging(err) {
   fileLoggingDisabled = true;
   if (logStream) {
-    try { logStream.destroy(); } catch (e) { /* ignore */ }
+    try { logStream.destroy(); } catch (_) { /* Best effort. */ }
     logStream = null;
   }
-  if (err) console.error('[Logger] log file unavailable, console logging only:', err.message || err);
+  if (err) writeConsole(console.error, '[Logger] log file unavailable, console logging only:', err.message || err);
+}
+
+function currentLogFile(date) {
+  return path.join(LOG_DIR, 'elitesand-pro-' + date + '.log');
 }
 
 function getLogStream() {
-  if (fileLoggingDisabled || !ensureLogDir()) return null;
+  if (fileLoggingDisabled) return null;
 
   const today = getDateString();
   if (today === currentLogDate && logStream) return logStream;
+  if (!ensureLogDir()) return null;
 
-  if (logStream) {
-    try { logStream.end(); } catch (err) { /* ignore */ }
-    logStream = null;
-  }
-
-  const logFile = path.join(LOG_DIR, `elitesand-pro-${today}.log`);
-
+  let fd;
   try {
-    const stream = fs.createWriteStream(logFile, { flags: 'a', encoding: 'utf8' });
+    closeCurrentStream();
+    const logFile = currentLogFile(today);
+    let priorBytes = fs.statSync(logFile, { throwIfNoEntry: false })?.size ?? 0;
+    if (priorBytes >= MAX_LOG_SIZE && rotateLogFile(logFile)) priorBytes = 0;
+    // Acquire the file before queuing writes so immediate rotation always has
+    // a directory entry. The stream still writes and flushes asynchronously.
+    fd = fs.openSync(logFile, 'a');
+    const stream = fs.createWriteStream(logFile, { fd, encoding: 'utf8' });
+    fd = undefined; // The stream now owns the descriptor.
     stream.on('error', disableFileLogging);
+    openLogStreams.add(stream);
+    stream.once('close', () => openLogStreams.delete(stream));
     logStream = stream;
     currentLogDate = today;
-    currentStreamBytes = 0;
-    const header = `\n${'='.repeat(60)}\n  Elitesand Pro log - ${today}\n  Started: ${getTimestamp()}\n${'='.repeat(60)}\n\n`;
+    const divider = '='.repeat(60);
+    const header = '\n' + divider + '\n  Elitesand Pro log - ' + today +
+      '\n  Started: ' + getTimestamp() + '\n' + divider + '\n\n';
     stream.write(header);
-    currentStreamBytes += Buffer.byteLength(header);
-    // 開檔當下若已存在（附加模式，可能是同一天重啟）且已經超過上限，先輪替一次；
-    // 之後的上限檢查交給 writeLog() 每次寫入即時判斷，不再只靠這裡的單次快照。
-    try {
-      const stats = fs.statSync(logFile);
-      if (stats.size > MAX_LOG_SIZE) rotateLogFile();
-    } catch (err) { /* 檔案不存在等同全新，忽略 */ }
+    currentStreamBytes = priorBytes + Buffer.byteLength(header);
     pruneOldLogFiles();
   } catch (err) {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch (_) { /* Best effort. */ }
+    }
     disableFileLogging(err);
   }
-
   return logStream;
 }
 
@@ -159,7 +175,7 @@ function writeLog(level, levelName, moduleName, message, extra) {
   // 的 uncaughtException 安全網接到、再呼叫這裡想記錄它、又再丟一次 EPIPE——無限迴圈，
   // 每一輪都把完整 stack trace 寫進 log，全速跑到硬碟見底。這裡吞掉寫入失敗就好，
   // 檔案那邊的寫入已經有獨立的 try/catch（見下方 stream.write），沒有理由 console 這邊沒有。
-  try { consoleFn(formatted); } catch (err) { /* 靜默：console 本身寫壞不該讓伺服器跟著炸 */ }
+  writeConsole(consoleFn, formatted);
 
   const stream = getLogStream();
   if (stream && stream.writable) {
@@ -169,7 +185,11 @@ function writeLog(level, levelName, moduleName, message, extra) {
       currentStreamBytes += Buffer.byteLength(line);
       // 即時檢查，不等下一次開新串流才輪替——見檔案開頭的說明，這是這次 80GB
       // 事故的第二個破口（原本只在開新串流那一刻檢查一次，同一天內完全不會再重算）。
-      if (currentStreamBytes > MAX_LOG_SIZE) rotateLogFile();
+      if (currentStreamBytes > MAX_LOG_SIZE) {
+        closeCurrentStream();
+        rotateLogFile(currentLogFile(currentLogDate));
+        pruneOldLogFiles();
+      }
     } catch (err) {
       disableFileLogging(err);
     }
@@ -204,14 +224,11 @@ function createLogger(moduleName) {
   };
 }
 
-function shutdown() {
+async function shutdown() {
   writeLog(LOG_LEVELS.INFO, 'INFO', 'Logger', 'Logger shutting down');
-  return new Promise((resolve) => {
-    if (!logStream) return resolve();
-    const stream = logStream;
-    logStream = null;
-    try { stream.end(resolve); } catch (err) { resolve(); }
-  });
+  const flushed = [...openLogStreams].map(stream => new Promise(resolve => stream.once('close', resolve)));
+  closeCurrentStream();
+  await Promise.all(flushed);
 }
 
 // 只保留「logger 自身資源」的收尾（關閉檔案串流）。

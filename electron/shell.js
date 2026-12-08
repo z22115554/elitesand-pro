@@ -9,9 +9,10 @@ const { createAiStorageIpc } = require('./ai-storage-ipc');
 const { runQueuedAiStorageOperation } = require('./ai-storage-startup');
 const { REQUEST_TYPE: AI_VERIFY_REQUEST, RESPONSE_TYPE: AI_VERIFY_RESPONSE } = require('../server/services/ai-storage-verify');
 const http = require('http');
+const { performance } = require('node:perf_hooks');
 const path = require('path');
 const crypto = require('crypto');
-const { SHELL_HEALTH_KEY_ENV, verifyShellHealthProof } = require('../server/utils/shell-health-proof');
+const { SHELL_HEALTH_KEY_ENV, SHELL_SERVER_LISTENING, verifyShellHealthProof } = require('../server/utils/shell-health-proof');
 const { execFileSync } = require('child_process');
 const { validateUpdatePlanShape, OFFICIAL_GITHUB_OWNER, OFFICIAL_GITHUB_REPOSITORY } = require('../server/services/update-policy');
 const { preparePackagedMediaStorage } = require('./packaged-media-storage');
@@ -39,6 +40,7 @@ function isTrustedGithubReleaseUrl(value) {
 
 const DEFAULT_PORT = 3000;
 const START_TIMEOUT_MS = 15000;
+const PACKAGED_WINDOWS_START_TIMEOUT_MS = 60000;
 const HEALTH_INTERVAL_MS = 250;
 const SHUTDOWN_TIMEOUT_MS = 5000;
 
@@ -288,7 +290,7 @@ function looksLikeElitesandHealth(payload) {
 
 // identityKey：只用在「本殼剛啟動的伺服器」，要求它用這次啟動的金鑰回應挑戰。
 // 既有伺服器（npm start、上次沒關乾淨留下的）不會知道新金鑰，必須走上面的身分判斷才能被重用。
-function probeHealth(port, { httpImpl = http, timeoutMs = 1000, identityKey = null } = {}) {
+function probeHealth(port, { httpImpl = http, timeoutMs = 1000, identityKey = null, retryTimeout = false } = {}) {
   return new Promise((resolve) => {
     let settled = false;
     let request;
@@ -298,14 +300,16 @@ function probeHealth(port, { httpImpl = http, timeoutMs = 1000, identityKey = nu
       clearTimeout(deadline);
       resolve(result);
     };
-    const rejectListener = () => {
+    const closeProbe = (state) => {
       if (settled) return;
-      finish({ state: 'occupied' });
+      finish({ state });
       request?.destroy();
     };
+    const rejectListener = () => closeProbe('occupied');
+    const onTimeout = () => closeProbe(retryTimeout && identityKey !== null ? 'pending' : 'occupied');
     // A socket inactivity timeout alone can be extended forever by a listener
     // trickling bytes. Bound the complete request, including its response body.
-    const deadline = setTimeout(rejectListener, timeoutMs);
+    const deadline = setTimeout(onTimeout, timeoutMs);
     deadline.unref?.();
     const challenge = identityKey !== null ? crypto.randomBytes(32).toString('hex') : null;
     try {
@@ -343,7 +347,7 @@ function probeHealth(port, { httpImpl = http, timeoutMs = 1000, identityKey = nu
           finish({ state: 'occupied' });
         });
       });
-      request.once('timeout', rejectListener);
+      request.once('timeout', onTimeout);
       request.once('error', (error) => {
         finish(error?.code === 'ECONNREFUSED' ? { state: 'free' } : { state: 'occupied' });
       });
@@ -469,9 +473,15 @@ function prepareMutableYtdlp(resourcesPath, userDataPath, options = fs) {
   if (expectedSeedHash && seedHash !== expectedSeedHash) {
     throw new Error('yt-dlp packaged seed integrity mismatch');
   }
-  const seedVersion = normalizeVersion(versionResolver(seed));
+  const manifestSeedVersion = expectedSeedHash ? normalizeVersion(options.packagedSeedVersion) : null;
+  let detectedSeedVersion = manifestSeedVersion || undefined;
+  function getSeedVersion() {
+    if (detectedSeedVersion === undefined) detectedSeedVersion = normalizeVersion(versionResolver(seed));
+    return detectedSeedVersion;
+  }
 
   const seedRuntime = (action, reason = null) => {
+    const seedVersion = getSeedVersion();
     fsImpl.mkdirSync(runtimeDir, { recursive: true });
     try { fsImpl.unlinkSync(temporary); } catch (_) { /* stale staging is safe to replace */ }
     try {
@@ -520,9 +530,10 @@ function prepareMutableYtdlp(resourcesPath, userDataPath, options = fs) {
         if (trust.seedHash === seedHash) {
           return {
             command: target, directory: runtimeDir, mutable: true, action: 'kept-runtime-copy',
-            statePath, seed, seedHash, seedVersion,
+            statePath, seed, seedHash, seedVersion: manifestSeedVersion || (expectedSeedHash && trust.seedVersion) || getSeedVersion(),
           };
         }
+        const seedVersion = getSeedVersion();
         const versionOrder = compareVersions(seedVersion, trust.runtimeVersion);
         if (versionOrder !== null && versionOrder <= 0) {
           // 新 Installer 的 seed 不比已受信任的官方更新新：保留 runtime，但把「目前 seed」
@@ -556,7 +567,7 @@ function prepareMutableYtdlp(resourcesPath, userDataPath, options = fs) {
       statePath,
       seed,
       seedHash,
-      seedVersion,
+      seedVersion: getSeedVersion(),
     };
   }
 }
@@ -606,7 +617,10 @@ function createElectronShell({
   projectRoot = path.resolve(__dirname, '..'),
   shellRoot = path.resolve(__dirname, '..'),
   port = resolveShellPort(processObject.env.ELITESAND_SHELL_PORT),
-  startTimeoutMs = START_TIMEOUT_MS,
+  // A slow Windows installation can take longer to load the utility and
+  // its packaged resources. Successful probes still release startup immediately.
+  startTimeoutMs = app?.isPackaged && processObject.platform === 'win32'
+    ? PACKAGED_WINDOWS_START_TIMEOUT_MS : START_TIMEOUT_MS,
   healthIntervalMs = HEALTH_INTERVAL_MS,
   shutdownTimeoutMs = SHUTDOWN_TIMEOUT_MS,
   headless = processObject.env.ELITESAND_SHELL_HEADLESS === '1',
@@ -646,6 +660,7 @@ function createElectronShell({
   // unreferenced tray icon, which would make a hidden window unrecoverable.
   let tray = null;
   let serverProcess = null;
+  let serverListeningHint = null;
   let ownsServer = false;
   let isQuitting = false;
   let serverReady = false;
@@ -1928,15 +1943,25 @@ function createElectronShell({
   }
 
   async function waitForHealthyServer() {
-    const deadline = Date.now() + startTimeoutMs;
+    const deadline = performance.now() + startTimeoutMs;
     let lastState = 'free';
-    while (Date.now() < deadline) {
+    let listening = serverListeningHint;
+    while (performance.now() < deadline) {
       if (startupExitCode !== null) throw new Error(`Elitesand Pro server exited during startup (code ${startupExitCode})`);
-      const result = await probeHealthImpl(port, { identityKey: serverHealthKey });
+      // A busy utility can accept TCP before its event loop can answer the
+      // challenge. Retry timeouts within the startup deadline; a completed
+      // invalid reply still fails and the listening hint never proves identity.
+      const result = await probeHealthImpl(port, { identityKey: serverHealthKey, retryTimeout: true });
       lastState = result?.state || 'occupied';
       if (lastState === 'healthy') return result.payload;
-      if (lastState === 'occupied') throw new Error(`Port ${port} is already occupied by another application`);
-      await delay(healthIntervalMs);
+      if (lastState === 'occupied') throw new Error(`Elitesand Pro server identity could not be verified on port ${port}`);
+      // Waking early only changes the time of the next authenticated probe.
+      if (listening) {
+        const announced = await Promise.race([listening, delay(healthIntervalMs).then(() => false)]);
+        if (announced) listening = null;
+      } else {
+        await delay(healthIntervalMs);
+      }
     }
     throw new Error(`Elitesand Pro server did not become ready on port ${port} (${lastState})`);
   }
@@ -2013,6 +2038,8 @@ function createElectronShell({
       serviceName: 'Elitesand Pro Server',
     });
     serverProcess = child;
+    let notifyListening;
+    serverListeningHint = new Promise((resolve) => { notifyListening = () => resolve(true); });
     child.on('exit', (code) => {
       startupExitCode = code;
       if (serverProcess === child) serverProcess = null;
@@ -2028,6 +2055,10 @@ function createElectronShell({
     // 播放模式登入：伺服器請殼用作業系統的加密保存 YouTube 工作階段（electron/secure-storage-bridge.js）。
     require('./secure-storage-bridge').attachSecureStorageResponder(child, { safeStorage, platform: processObject.platform });
     child.on('message', (message) => {
+      if (message?.type === SHELL_SERVER_LISTENING) {
+        notifyListening();
+        return;
+      }
       if (message?.type !== 'elitesand:webgpu-engine-start-request') return;
       syncWebgpuEngineWindow(true).catch((error) => {
         console.error?.('[WebGPU Engine] 反應式啟動失敗:', error.message);
@@ -2295,6 +2326,7 @@ function createElectronShell({
           app.getPath('userData'),
           {
             fsImpl,
+            packagedSeedVersion: packagedResourceIntegrity?.ytdlpSeedVersion,
             expectedSeedHash: packagedResourceIntegrity?.files?.[`tools/${packagedYtdlpName(processObject.platform)}`],
             platform: processObject.platform,
           },
@@ -2348,8 +2380,11 @@ function createElectronShell({
       if (autoQuitAfterReadyMs > 0) setTimeout(quitWithoutInstallPrompt, autoQuitAfterReadyMs).unref?.();
       return { started: true, ...server, updateSession };
     } catch (error) {
-      showStartupError(error);
-      try { await shutdown(); } finally { app.exit(1); }
+      // A native error dialog can block until the user acknowledges it.
+      // Release the owned backend first so it cannot become a healthy orphan.
+      try { await shutdown(); } finally {
+        try { showStartupError(error); } finally { app.exit(1); }
+      }
       throw error;
     }
   }

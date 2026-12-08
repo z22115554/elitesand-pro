@@ -84,3 +84,32 @@ test('unchanged idle playlist cues the confirmed row without autoplay',async()=>
  f.reply(ack);await job;
  assert.deepEqual(f.calls,[{index:ack.insertAt,autoplay:false,entryId:ack.track.entryId}]);
 });
+
+
+test('queued YouTube cue follows the accepted row across reordered or deleted duplicate songs', async () => {
+  let seed = 0x1417bb4b;
+  const random = (bound) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 8) % bound;
+  };
+  for (let trial = 0; trial < 80; trial++) {
+    const view = fixture();
+    const job = view.start();
+    const ack = await view.pending();
+    const added = view.state.playlist.find(({ entryId }) => entryId === ack.track.entryId);
+    const rows = [...view.old, ...Array.from({ length: random(12) }, (_, index) => ({
+      id: SONG.id, entryId: 'unrelated-copy-' + index, title: 'Other copy',
+    }))];
+    const finalIndex = random(rows.length + 1);
+    const removed = trial % 3 === 0;
+    if (!removed) rows.splice(finalIndex, 0, added);
+    view.state.playlist = rows;
+    const occupied = trial % 5 === 0;
+    if (occupied) view.playing();
+    view.reply(ack);
+    await job;
+    assert.deepEqual(view.calls, removed || occupied ? [] : [{
+      index: finalIndex, autoplay: false, entryId: added.entryId,
+    }]);
+  }
+});

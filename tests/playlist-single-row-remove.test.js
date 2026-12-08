@@ -215,3 +215,57 @@ test('active rejection carries a concrete five-language playback warning',()=>{
   assert.ok(l);
   assert.equal(JSON.parse(l.slice(l.indexOf('['),l.lastIndexOf(']')+1)).length,5);
 });
+
+
+test('confirm and ACK ordering never removes the wrong duplicate or rewinds a newer client queue', async () => {
+  let seed = 0x71840d5f;
+  const random = (bound) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 8) % bound;
+  };
+  for (let trial = 0; trial < 100; trial++) {
+    const start = Array.from({ length: 4 + random(13) }, (_, index) => ({
+      id: 'song-' + (index % 2), entryId: 'row-' + index, title: 'Song ' + index,
+    }));
+    const targetIndex = 1 + random(start.length - 2);
+    const target = start[targetIndex];
+    const removeCurrent = trial % 2 === 0;
+    let confirm;
+    const panel = frontend({ playlist: start, current: removeCurrent ? targetIndex : 0,
+      confirm: () => new Promise(resolve => { confirm = resolve; }) });
+    const pending = panel.remove(targetIndex);
+    const moved = start.slice();
+    moved.splice(targetIndex, 1);
+    const movedIndex = 1 + random(moved.length - 1);
+    moved.splice(movedIndex, 0, target);
+    moved.unshift({ id: 'fresh', entryId: 'fresh-' + trial, title: 'Added during confirmation' });
+    panel.sync(moved, removeCurrent ? movedIndex + 1 : 1);
+    confirm(true);
+    await pending;
+    assert.equal(panel.sent.length, 1);
+    const [event, payload, ack] = panel.sent[0];
+    const expected = moved.filter(row => row !== target);
+    if (removeCurrent) {
+      assert.equal(event, 'playlist:update');
+      assert.deepEqual(ids(payload), ids(expected));
+      assert.deepEqual(panel.actions, [['play', movedIndex + 1], ['render']]);
+    } else {
+      assert.equal(event, 'playlist:remove-row');
+      assert.equal(payload.entryId, target.entryId);
+      assert.deepEqual(panel.actions, []);
+      const store = backend({ current: moved[1] });
+      store.state.playlist = moved.slice();
+      assert.deepEqual(store.remove(payload.entryId), { ok: true });
+      assert.deepEqual(ids(store.state.playlist), ids(expected));
+    }
+
+    const synched = [...expected].reverse();
+    panel.sync(synched, 0);
+    if (trial % 3 === 0) ack(null, { code: 'TIMEOUT' });
+    else if (trial % 3 === 1) ack({ ok: false, code: 'PLAYLIST_ROW_MISSING' });
+    else ack({ ok: true });
+    assert.equal(panel.state.playlist, synched);
+    assert.equal(panel.state.currentTrackIndex, 0);
+    assert.equal(panel.sent.length, 1);
+  }
+});

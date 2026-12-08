@@ -50,3 +50,21 @@ test('ordinary success and partial results keep track counts and capacity warnin
     ['controller.collectionOverflow', { overflow: 1 }, 'warning'],
   ]);
 });
+
+
+test('mobile collection summaries independently account for ready, missing, and overflow counts', () => {
+  for (const added of [0, 1, 25]) {
+    for (const overflow of [0, 1, 27]) {
+      for (const pending of [0, 1, 8]) {
+        const response = load({ added, overflow, needsDownload: Array.from({ length: pending }, () => ({})) });
+        const expected = [];
+        if (added || pending) expected.push(pending
+          ? ['controller.collectionLoadedPartial', { added, pending }, 'warning']
+          : ['controller.collectionLoaded', { added }, 'success']);
+        if (overflow) expected.push(['controller.collectionOverflow', { overflow }, 'warning']);
+        if (!expected.length) expected.push(['controller.collectionNothing', null, 'info']);
+        assert.deepEqual(response, expected);
+      }
+    }
+  }
+});

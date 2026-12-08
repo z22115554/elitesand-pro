@@ -48,3 +48,24 @@ test('unsupported or empty drops give a translated message without echoing the n
   ui.drop();
   assert.deepEqual(ui.toasts.at(-1), ['No lyrics file selected', 'error']);
 });
+
+test('drop follows the picker suffix selection across generated mixed-case names and invalid neighbors', () => {
+  let seed = 0x8d66970f;
+  const formats = accept.split(',');
+  const ui = setup();
+  const expected = [];
+  for (let round = 0; round < 45; round++) {
+    const suffix = formats[round % formats.length];
+    const casing = Array.from(suffix, (character) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed >>> 31 ? character.toUpperCase() : character.toLowerCase();
+    }).join('');
+    const allowed = '夜空.live.' + round + casing;
+    const unsupported = 'looks-allowed' + casing + '.backup';
+    const other = 'later' + formats[(round + 1) % formats.length];
+    ui.drop(unsupported, allowed, other);
+    expected.push(allowed);
+    assert.deepEqual(ui.uploaded, expected);
+  }
+  assert.deepEqual(ui.toasts, []);
+});

@@ -1,0 +1,834 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+const read = (name) => readFileSync(join(__dirname, '../public/js', name), 'utf8');
+const shared = new vm.Script(read('shared-utils.js'), { filename: 'shared-utils.js' });
+const karaoke = new vm.Script(read('karaoke.js') + '\nKaraokeEngine;', { filename: 'karaoke.js' });
+const display = new vm.Script(read('display.js'), { filename: 'display.js' });
+const noop = () => {};
+
+function randomFor(seed) {
+  return (limit) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed / 0x100000000 * limit);
+  };
+}
+
+function fakeNode() {
+  const properties = new Map();
+  const classes = new Set();
+  return {
+    dataset: {}, children: [], textContent: '', className: '', hidden: false,
+    style: {
+      setProperty: (key, val) => properties.set(key, val),
+      getPropertyValue: (key) => properties.get(key) || '',
+      removeProperty: (key) => properties.delete(key),
+    },
+    classList: {
+      add: (...names) => names.forEach((name) => classes.add(name)),
+      remove: (...names) => names.forEach((name) => classes.delete(name)),
+      contains: (name) => classes.has(name),
+      toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name),
+    },
+    set innerHTML(_value) { this.children.length = 0; },
+    addEventListener: noop, setAttribute: noop,
+    querySelectorAll: () => [], querySelector: () => null,
+    appendChild(child) { this.children.push(child); child.parentElement = this; child.parentNode = this; },
+    remove() { this.parentNode?.removeChild(this); this.parentNode = null; },
+    removeChild(child) { this.children = this.children.filter((other) => other !== child); },
+  };
+}
+
+function displayFixture(search = '', fontProbe = null, { width = 1280, height = 720 } = {}) {
+  let now = 1;
+  let id = 0;
+  let renderedTemplate = '';
+  const visible = new Map(), mounted = [], hooks = [], frames = [], fastModes = [], audioHide = [], reports = [];
+  const byId = new Map(), sockets = new Map(), windowEvents = new Map(), templates = new Map();
+  const animationFrames = new Map(), timeoutJobs = new Map();
+  const element = (name) => {
+    if (!byId.has(name)) byId.set(name, fakeNode());
+    return byId.get(name);
+  };
+  const sandbox = vm.createContext({
+    innerWidth: width, innerHeight: height, performance: { now: () => now },
+    document: { body: fakeNode(), documentElement: fakeNode(), getElementById: element, createElement: fakeNode,
+      querySelector: () => null, querySelectorAll: () => [], addEventListener: noop },
+    URLSearchParams, location: { search }, console: { log: noop, warn: assert.fail },
+    SocketClient: {
+      init: noop, connected: () => false, send: (event, data) => reports.push([event, data]),
+      on(event, fn) {
+        if (!sockets.has(event)) sockets.set(event, []);
+        sockets.get(event).push(fn);
+      },
+    },
+    ElitesandFontProbe: fontProbe,
+    StylePresets: { init: noop, setStyle: noop, setOverrides: noop, getParams: () => ({ animation: { lineRemove: {} } }) },
+    gsap: { set: noop, to: noop, from: noop, fromTo: noop, killTweensOf: noop },
+    LyricTemplates: { register: (template) => templates.set(template.id, template),
+      has: (id) => templates.has(id), get: (id) => templates.get(id) },
+    DisplayAudioViz: { attach: noop, setTrack: noop, applySettings: noop, setHidden: (hidden) => audioHide.push(hidden) },
+    LyricTemplateSettings: { apply: (settings) => hooks.push(settings) },
+    addEventListener: (event, fn) => windowEvents.set(event, fn),
+    requestAnimationFrame(fn) { animationFrames.set(++id, fn); return id; },
+    cancelAnimationFrame: (key) => animationFrames.delete(key),
+    setTimeout(fn, delay) { timeoutJobs.set(++id, { fn, deadline: now + delay }); return id; },
+    clearTimeout: (key) => timeoutJobs.delete(key),
+  });
+  sandbox.window = sandbox;
+  sandbox.parent = sandbox;
+  shared.runInContext(sandbox);
+  const engine = karaoke.runInContext(sandbox);
+  for (const name of ['base', 'verse', 'chorus', 'columnflow', 'mirror', '__back-blank']) {
+    templates.set(name, {
+      id: name,
+      mount() { renderedTemplate = name; mounted.push(name); },
+      onLyricsLoaded() { visible.set(name, ''); },
+      onFrame(_time, ctx) { visible.set(name, ctx.getLyrics()[ctx.getLineIndex()]?.text ?? ''); },
+      destroy() { visible.delete(name); },
+    });
+  }
+  const update = engine.update, setFastMode = engine.setFastMode;
+  engine.update = (time) => { frames.push(time); update(time); };
+  engine.setFastMode = (on) => { fastModes.push(on); setFastMode(on); };
+  display.runInContext(sandbox);
+  const tick = (ms, raf = true) => {
+    const target = now + ms;
+    for (;;) {
+      const job = [...timeoutJobs.entries()].sort((a, b) => a[1].deadline - b[1].deadline)[0];
+      if (!job || job[1].deadline > target) break;
+      timeoutJobs.delete(job[0]); now = job[1].deadline; job[1].fn();
+    }
+    now = target;
+    if (raf) {
+      const ready = [...animationFrames.values()];
+      animationFrames.clear();
+      ready.forEach((fn) => fn());
+    }
+  };
+  const text = (node) => node.textContent + node.children.map(text).join('');
+  return {
+    send: (event, packet) => sockets.get(event).forEach((fn) => fn(packet)),
+    tick, element, mounted, hooks, frames, fastModes, audioHide, reports, engine, body: sandbox.document.body, root: sandbox.document.documentElement,
+    visible: () => engine.getRequestedTemplate() === 'classic' ? text(element('lyrics-active'))
+      : visible.get(renderedTemplate) || '',
+  };
+}
+
+test('OBS clears prior lyrics under repeated blank-song and playback-end transitions across renderers', () => {
+  const choose = randomFor(0x8e945975);
+  for (const template of ['classic', 'columnflow', 'mirror']) {
+    const f = displayFixture();
+    f.send('lyric-settings:update', { template });
+    f.engine.setFastMode(true);
+    for (let i = 0; i < 24; i += 1) {
+      const lyric = 'line ' + i;
+      const start = 1000 + choose(5000);
+      f.send('play:track', { id: 'sung-' + i, autoplay: true, parsedLyrics: [{ time: start, text: lyric }] });
+      f.send('play:seek', (start + 20) / 1000);
+      f.tick(20);
+      assert.equal(f.visible().replaceAll('\u00a0', ' '), lyric);
+      if (i % 2) f.send('play:track', { id: 'no-lyrics-' + i, autoplay: true });
+      else f.send('play:stop', { reason: 'ended' });
+      f.send('lyrics:romanized', { parsedLyrics: [{ time: start, text: lyric, phonetic: 'late reading' }] });
+      f.tick(20);
+      assert.equal(f.visible(), '');
+      assert.equal(f.engine.getLyrics().length, 0);
+    }
+  }
+});
+
+test('the OBS text renderer retains whole Unicode code points and draws an in-range progress scale', () => {
+  const f = displayFixture();
+  f.engine.setFastMode(true);
+  const choose = randomFor(0x33e45024);
+  const unicode = ['A', '歌', '𠮷', '🎤', '𝄞', '👩', '𣎴'];
+  for (let run = 0; run < 80; run += 1) {
+    const text = Array.from({ length: 3 + choose(16) }, () => unicode[choose(unicode.length)]).join('');
+    const duration = 2 + choose(5000) / 10;
+    const sample = (choose(Math.ceil(duration * 20)) - duration * 3) / 10;
+    f.send('play:track', { id: 'song-' + run, autoplay: true, lyrics: text, lyricsType: 'txt', duration });
+    f.send('lyrics:sync', { currentTime: sample, duration, seeking: true });
+    f.tick(0);
+    f.send('lyrics:sync', { currentTime: 0, duration, seeking: true });
+    f.send('play:seek', 0);
+    assert.equal(f.visible(), text);
+    const [line] = f.element('lyrics-active').children;
+    assert.deepEqual(line.children[0].children.map((child) => child.textContent), Array.from(text));
+    const progress = Number(f.element('obs-progress-fill').style.transform.match(/scaleX\(([^)]+)\)/)?.[1]);
+    assert.ok(Math.abs(progress - Math.max(0, Math.min(1, sample / duration))) < 1e-8);
+  }
+});
+
+test('emergency hide stays scoped to the emitted OBS layers through arbitrary settings, snapshots and frames', () => {
+  const choose = randomFor(0x6edff348);
+  const f = displayFixture();
+  f.engine.setFastMode(true);
+  const track = { id: 'song', title: 'Song', autoplay: true,
+    lyrics: '[00:40.000]intro ended', lyricsType: 'lrc' };
+  f.send('play:track', track);
+  f.send('metronome:update', true);
+  let hidden = false;
+  let backdrop = '1';
+  for (let step = 0; step < 144; step += 1) {
+    switch (choose(4)) {
+      case 0: hidden = true; f.send('emergency:hide'); break;
+      case 1: hidden = false; f.send('emergency:show'); break;
+      case 2:
+        backdrop = String(choose(101) / 100);
+        f.send('lyric-settings:update', { displayBgOpacity: Number(backdrop), showProgressBar: true });
+        break;
+      default:
+        hidden = choose(2) === 0;
+        f.send('state:sync', { currentTime: 38, currentTrack: track, emergencyHide: hidden, isPlaying: true });
+    }
+    f.send('play:seek', 38);
+    f.tick(35);
+    assert.equal(f.element('display-background').style.opacity, hidden ? '0' : backdrop);
+    assert.equal(f.element('lyrics-container').style.opacity, hidden ? '0' : '1');
+    assert.equal(f.element('obs-progress-fill').style.opacity, hidden ? '0' : '');
+    assert.equal(f.element('intro-metronome').classList.contains('metronome-visible'), !hidden);
+    assert.equal(f.body.style.background, undefined);
+    assert.equal(f.audioHide.at(-1) ?? false, hidden);
+  }
+});
+
+test('passive OBS snapshots preserve the active section template and explicit changes apply immediately', () => {
+  const choose = randomFor(0x0456bbba);
+  for (let run = 0; run < 30; run += 1) {
+    const f = displayFixture();
+    const intro = 1 + choose(5);
+    const change = intro + 4;
+    const timeline = [
+      { start: 0, end: intro, label: 'intro' }, { start: intro, end: change, label: 'verse' },
+      { start: change, end: change + 30, label: 'chorus' },
+    ];
+    const track = { id: 'song', entryId: 'repeated', autoplay: true,
+      lyrics: 'First line\nSecond line', lyricsType: 'txt', sections: timeline };
+    const settings = { template: 'base', sectionAwareEnabled: true, sectionTemplateMap: { verse: 'verse', chorus: 'chorus' }, fontSize: 42 };
+    f.send('lyric-settings:update', settings);
+    f.send('play:track', track);
+    const chorusStart = change + 0.2;
+    f.send('lyrics:sync', { currentTime: chorusStart, seeking: true });
+    f.tick(1);
+    assert.equal(f.mounted.at(-1), 'chorus');
+    const mountCount = f.mounted.length, settingCount = f.hooks.length;
+    for (let step = 0; step < 14; step += 1) {
+      f.send('state:sync', { currentTrack: structuredClone(track), currentTime: chorusStart + choose(80) / 100,
+        lyricSettings: structuredClone(settings), isPlaying: false, playlist: [{ id: String(step) }] });
+      f.tick(20);
+      assert.equal(f.mounted.at(-1), 'chorus');
+      assert.equal(f.mounted.length, mountCount);
+      assert.equal(f.hooks.length, settingCount);
+    }
+    const fontSize = 20 + choose(60);
+    f.send('state:sync', { currentTrack: track, currentTime: chorusStart,
+      lyricSettings: { ...settings, fontSize: fontSize === 42 ? 43 : fontSize }, isPlaying: false });
+    assert.equal(f.mounted.at(-1), 'base');
+    assert.equal(f.hooks.length, settingCount + 1);
+  }
+});
+
+test('normal lyrics sync lets rAF drive rendering, scrubbing takes over briefly, and dormant frames catch up', () => {
+  const choose = randomFor(0xb6061ccb);
+  const f = displayFixture();
+  f.send('lyric-settings:update', { template: 'columnflow' });
+  f.send('play:track', { id: 'song', autoplay: true, lyrics: 'lyrics', lyricsType: 'txt' });
+  for (let step = 0; step < 64; step += 1) {
+    f.tick(1 + choose(30));
+    const before = f.frames.length;
+    const currentTime = (1000 + choose(3600)) / 1000;
+    f.send('lyrics:sync', { currentTime });
+    assert.equal(f.frames.length, before, 'normal packets do not force rendering while rAF is healthy');
+    f.tick(17);
+    assert.equal(f.frames.length, before + 1);
+    if (step % 4 === 0) {
+      f.send('lyrics:sync', { currentTime, seeking: true });
+      assert.equal(f.fastModes.at(-1), true);
+      const frameCount = f.frames.length;
+      f.tick(0);
+      assert.equal(f.frames.length, frameCount, 'rAF does not double-render an in-progress seek');
+      f.send('lyrics:sync', { currentTime });
+      assert.equal(f.fastModes.at(-1), false);
+    }
+    if (step % 6 === 0) {
+      f.tick(440, false);
+      const beforeDormantSync = f.frames.length;
+      f.send('lyrics:sync', { currentTime });
+      assert.equal(f.frames.length, beforeDormantSync + 1, 'normal sync catches up while OBS throttles frames');
+    }
+  }
+});
+
+const idle = () => new Promise(setImmediate);
+
+test('font diagnostics discard superseded probes and only foreground OBS forwards a warning', async () => {
+  const choose = randomFor(0xffcbb143);
+  const path = require.resolve('../server/routes/socket-handler');
+  const sources = readFileSync(path, 'utf8');
+  const begin = sources.indexOf("    socket.on('font-probe:report'");
+  const end = sources.indexOf('    // ─── 客製歌詞模板', begin);
+  assert.ok(begin >= 0 && end > begin);
+  for (let trial = 0; trial < 32; trial += 1) {
+    const [query, role] = [['', 'display'], ['?layer=back', 'display-back'],
+      ['?preview=1', 'display-preview'], ['?output=spout', 'display-spout']][trial % 4];
+    const pending = [];
+    const f = displayFixture(query, { check: (names) => new Promise((resolve) => pending.push({ names, resolve })) });
+    const legacy = 'stale-' + choose(8000), latest = 'current-' + choose(8000);
+    f.send('lyric-settings:update', { fontFamily: legacy });
+    await idle();
+    f.tick(500);
+    f.send('lyric-settings:update', { fontFamily: latest });
+    await idle();
+    f.tick(500);
+    if (role === 'display' || role === 'display-back') {
+      assert.equal(pending.length, 2);
+      assert.equal(pending[0].names[0], legacy);
+      assert.equal(pending[1].names[0], latest);
+      for (const index of trial % 3 ? [0, 1] : [1, 0]) {
+        pending[index].resolve({ resolved: false });
+        await idle();
+      }
+      assert.deepEqual(f.reports.map(([event, { name }]) => [event, name]), [['font-probe:report', latest]]);
+    } else {
+      assert.deepEqual(pending, []);
+      assert.deepEqual(f.reports, []);
+    }
+
+    let accept;
+    const forwarded = [];
+    vm.runInNewContext(sources.slice(begin, end), {
+      socket: { clientType: role, on: (_event, fn) => { accept = fn; } },
+      Date: { now: () => 15000 }, FONT_PROBE_REPORT_MIN_INTERVAL_MS: 5000,
+      io: {}, emitToControlClients: (_io, event, payload) => forwarded.push([event, payload.name]),
+    });
+    for (const [, report] of f.reports) accept(report);
+    assert.deepEqual(forwarded, role === 'display' ? [['font-probe:warning', latest]] : []);
+  }
+});
+
+test('onboarding acknowledges a prepared lyric only after its marked nonempty text is drawn', async () => {
+  const source = read('onboarding-tour.js');
+  const start = source.indexOf('  function waitForPrepSample(');
+  const end = source.indexOf('  function next()', start);
+  assert.ok(start >= 0 && end > start);
+  const choose = randomFor(0xbb375c82);
+  for (let trial = 0; trial < 60; trial += 1) {
+    const listeners = new Map(), timers = new Map();
+    let node = null;
+    const env = {
+      root: { setTimeout: (fn, _) => { timers.set(1, fn); return 1; }, clearTimeout: (key) => timers.delete(key) },
+      document: {
+        getElementById: () => node,
+        addEventListener: (event, fn) => listeners.set(event, fn),
+        removeEventListener: (event, fn) => { if (listeners.get(event) === fn) listeners.delete(event); },
+      },
+    };
+    const wait = vm.runInNewContext(source.slice(start, end) + '\nwaitForPrepSample', env);
+    const result = wait(2000);
+    const sample = choose(2) === 0;
+    const hasText = choose(2) === 0;
+    const expired = choose(3) === 0;
+    if (expired) timers.get(1)();
+    else {
+      node = { dataset: { sample: sample ? '1' : '' }, textContent: hasText ? '  ' + trial + ' Test lyric' : '    ' };
+      listeners.get('sample-lyrics:shown')();
+    }
+    assert.equal(await result, !expired && sample && hasText);
+    assert.equal(timers.size, 0);
+    assert.equal(listeners.size, 0);
+  }
+});
+
+function motionTemplate(name, extras = {}, inspect = '') {
+  let template;
+  const context = vm.createContext({
+    innerWidth: 1280, innerHeight: 720,
+    document: { body: fakeNode(), documentElement: fakeNode(), createElement: fakeNode },
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    LyricTemplates: { register: (item) => { template = item; } },
+    LyricTemplateSettings: { STAGE_SAFE: [] },
+    gsap: { set: noop, killTweensOf: noop, to: noop }, console: { log: noop, warn: assert.fail },
+    ...extras,
+  });
+  context.window = context;
+  vm.runInContext(read('lyric-motion-kernel.js'), context);
+  if (name === 'ktv') vm.runInContext('LyricMotion.measureCharOffsets = text => Array.from({length: Array.from(text).length + 1}, (_, i) => i * 10)', context);
+  const source = read('lyric-template-' + name + '.js');
+  vm.runInContext(inspect ? source.replace('  LyricTemplates.register({', inspect + '\n  LyricTemplates.register({') : source, context);
+  assert.ok(template);
+  return { template, context };
+}
+
+test('Facet discards cached word shapes and clocks when same-length lyrics are replaced at the same timestamp', () => {
+  const choose = randomFor(0x73b5280f);
+  const rendered = [];
+  const { template } = motionTemplate('facet', {
+    LyricWordEngine: {
+      startBreathing: noop, animateLineEnter: noop, destroyWords: noop, snapWordStates: noop,
+      createWord(word) { rendered.push([word.text, word.startMs, word.endMs]); return { el: fakeNode(), tweens: [] }; },
+    },
+  });
+  let current = [];
+  const ctx = { getLyrics: () => current, isFastMode: () => true, getLineIndex: () => 0, getCurrentTimeMs: () => current[0].time + 500 };
+  template.mount(fakeNode(), ctx);
+  for (let run = 0; run < 70; run += 1) {
+    const time = 1000 + choose(100000);
+    for (const source of ['甲', '乙', '丙']) {
+      const start = choose(2000);
+      const duration = 30 + choose(650);
+      const text = choose(2) ? source : source + '歌';
+      current = [{ time, text, duration: 3500, words: [{ text, start, duration }] }];
+      template.onLyricsLoaded(current, ctx);
+      rendered.length = 0;
+      template.onSeek(time + start, ctx);
+      assert.equal(rendered.map(([word]) => word).join(''), text);
+      assert.equal(rendered[0][1], time + start);
+      assert.equal(rendered.at(-1)[2], time + start + duration);
+    }
+  }
+});
+
+function ktvFixture() {
+  const { template } = motionTemplate('ktv');
+  const container = fakeNode();
+  container.clientWidth = 1280;
+  let current = [];
+  const ctx = { getLyrics: () => current, isFastMode: () => false };
+  template.mount(container, ctx);
+  return {
+    load(lines) { current = lines; template.onLyricsLoaded(lines, ctx); },
+    frame: (time) => template.onFrame(time, ctx),
+    seek: (time) => template.onSeek(time, ctx),
+    slot(index) {
+      const node = container.children[0].children[index];
+      const base = node.children[0];
+      const transform = node.children[1].style.transform;
+      const fill = Number(transform.match(/scaleX\(([^)]+)\)/)?.[1]);
+      return { text: base.textContent, fill };
+    },
+  };
+}
+
+test('KTV advances each glyph at its source start and sweeps continuously across generated word gaps', () => {
+  const choose = randomFor(0x3aa6e87b);
+  const f = ktvFixture();
+  for (let run = 0; run < 60; run += 1) {
+    let start = 0;
+    const text = '甲乙丙丁戊己庚辛壬癸'.slice(0, 3 + choose(7));
+    const words = Array.from(text, (word) => {
+      const duration = 70 + choose(110);
+      const pos = start;
+      start += duration + 50 + choose(170);
+      return { text: word, start: pos, duration };
+    });
+    f.load([{ time: 0, text, words }]);
+    f.frame(0);
+    assert.equal(f.slot(0).text, text);
+    for (let i = 0; i + 1 < words.length; i += 1) {
+      const start = words[i].start, next = words[i + 1].start;
+      f.seek(start);
+      const atStart = f.slot(0).fill;
+      f.frame((start + next) / 2);
+      const midpoint = f.slot(0).fill;
+      f.frame(next);
+      const atNext = f.slot(0).fill;
+      assert.ok(Math.abs(atStart - i / words.length) < 1e-8);
+      assert.ok(Math.abs(atNext - (i + 1) / words.length) < 1e-8);
+      assert.ok(midpoint > atStart && midpoint < atNext);
+    }
+  }
+});
+
+test('KTV completes the interlude text hold, moves to countdown, and leaves the preview in place for singing', () => {
+  const choose = randomFor(0x91c14d9d);
+  const f = ktvFixture();
+  for (let trial = 0; trial < 58; trial += 1) {
+    const next = 14000 + choose(35000);
+    const first = { time: 0, text: '甲', words: [{ text: '甲', start: 0, duration: 100 + choose(700) }] };
+    const expected = '乙' + ['丙', '丁', '戊'][choose(3)];
+    f.load([first, { time: next, text: expected, words: [{ text: expected, start: 0, duration: 1100 }] }]);
+    f.seek(next - 6999);
+    assert.match(f.slot(0).text, /^《.+》$/);
+    assert.equal(f.slot(0).fill, 1);
+    f.frame(next - 5001);
+    assert.equal(f.slot(0).fill, 1);
+    const countdown = next - 5000;
+    f.frame(countdown);
+    assert.match(f.slot(0).text, /^[★●](?: [★●]){4}$/);
+    assert.equal(f.slot(0).fill, 0);
+    assert.deepEqual(f.slot(1), { text: expected, fill: 0 });
+    const step = 500 + choose(3500);
+    f.frame(countdown + step);
+    assert.ok(Math.abs(f.slot(0).fill - step / 5000) < 1e-8);
+    f.frame(countdown + step - 20);
+    assert.ok(Math.abs(f.slot(0).fill - step / 5000) < 1e-8);
+    f.seek(countdown + step - 20);
+    assert.ok(Math.abs(f.slot(0).fill - (step - 20) / 5000) < 1e-8);
+    f.frame(next);
+    assert.equal(f.slot(0).text, '');
+    assert.deepEqual(f.slot(1), { text: expected, fill: 0 });
+  }
+});
+
+test('Mirror highlights simultaneous and clipped or zero-duration glyphs at their lyric timestamps', () => {
+  const choose = randomFor(0x98ea7aae);
+  const { context } = motionTemplate('mirror', {},
+    '  globalThis.inspect = { glyphSingingPulsePlan, applyAssemblyFrame };');
+  const { glyphSingingPulsePlan, applyAssemblyFrame } = context.inspect;
+  for (let run = 0; run < 90; run += 1) {
+    const start = 1000 + choose(20000);
+    const left = 1 + choose(400);
+    const requested = [0, 1 + choose(900), 700 + choose(700)][run % 3];
+    const cutoff = run % 4 === 0 ? start + left : start + 3000;
+    const plan = { startMs: start, endMs: cutoff, glyphTimings: [{ startMs: start + left, endMs: start + left + requested }] };
+    for (const side of ['primary', 'echo']) {
+      const glyph = fakeNode();
+      const classes = glyph.classList;
+      classes.toggle = (key, shouldHave) => shouldHave ? classes.add(key) : classes.remove(key);
+      const pulse = glyphSingingPulsePlan(plan, side, 0, '天');
+      const motion = {
+        startOffset: 0, duration: 300, fromX: 0, fromY: 0, fromRotation: 0, fromScale: 1,
+        idle: { periodMs: 2000, phase: 0, swayAmplitude: 0, bobAmplitude: 0, rotationAmplitude: 0, scaleAmplitude: 0 },
+        singingPulse: pulse,
+      };
+      const frame = (time) => {
+        applyAssemblyFrame({ lineStartMs: start, assembly: [{ glyph, motion }] }, time);
+        return classes.contains('is-singing');
+      };
+      assert.equal(pulse.startOffset, left);
+      const activeDuration = Math.max(pulse.duration, Math.min(requested, cutoff - start - left));
+      assert.equal(frame(start + left - 1), false);
+      assert.equal(frame(start + left), true);
+      assert.equal(frame(start + left + activeDuration - 1), true);
+      assert.equal(frame(start + left + activeDuration), false);
+    }
+  }
+});
+
+test('OBS passes signed offsets and bubble appearance through unchanged at different source sizes', () => {
+  const choose = randomFor(0xa31ce043);
+  const { sanitizeLyricPosition, templateDefaults } = require('../public/js/lyric-template-defaults');
+  const names = ['typewriter', 'classic', 'mirror', 'columnflow', 'lightboard', 'particle', 'ktv'];
+  for (const [width, height] of [[300, 169], [640, 480], [1365, 768], [3840, 2160]]) {
+    const f = displayFixture('', null, { width, height });
+    for (let trial = 0; trial < 84; trial += 1) {
+      const template = names[trial % names.length];
+      const offsetX = choose(4200) - 2100;
+      const offsetY = choose(4200) - 2100;
+      const s = { ...templateDefaults(template), offsetX, offsetY, paddingY: 100 + choose(180),
+        fontWeight: 100 + choose(9) * 100, maxWidth: 45 + choose(55), activeColor: '#ffe3aa' };
+      sanitizeLyricPosition(s, template);
+      f.send('lyric-settings:update', s);
+      const style = f.root.style;
+      const clipped = (value) => Math.max(-1080, Math.min(1080, value));
+      assert.equal(style.getPropertyValue('--lyric-offset-x'), clipped(offsetX) + 'px');
+      assert.equal(style.getPropertyValue('--lyric-offset-y'), clipped(offsetY) + 'px');
+      assert.equal(style.getPropertyValue('--lyric-max-width'), s.maxWidth + '%');
+      if (template === 'typewriter') {
+        assert.equal(style.getPropertyValue('--lyric-padding-y'), s.paddingY + 'px');
+        assert.equal(style.getPropertyValue('--tw-bubble-left'), s.twBubbleLeft);
+        assert.equal(style.getPropertyValue('--tw-bubble-right'), s.twBubbleRight);
+      }
+    }
+  }
+});
+
+test('the registered template settings clear old data while preserving freshly shared fields', () => {
+  const choose = randomFor(0xb439e101);
+  const registered = new Map(), body = fakeNode();
+  const context = vm.createContext({
+    LyricTemplates: { register: (template) => registered.set(template.id, template),
+      list: () => [...registered.values()], get: (id) => registered.get(id) },
+  });
+  vm.runInContext(read('lyric-motion-kernel.js'), context);
+  vm.runInContext(read('lyric-template-settings.js'), context);
+  const names = ['columnflow', 'paperstrip', 'mirror', 'lightboard', 'ktv', 'typewriter'];
+  for (const name of names) vm.runInContext(read('lyric-template-' + name + '.js'), context);
+  const groups = [...names, 'classic'];
+  for (let run = 0; run < 315; run += 1) {
+    const template = groups[choose(groups.length)];
+    const stage = template === 'mirror' || template === 'paperstrip';
+    const margin = choose(80) - 25;
+    const safeGuide = choose(2) === 1;
+    const reading = 'Count in ' + choose(100);
+    const column = choose(12) - 1;
+    const gap = choose(35000);
+    const style = {
+      template, stageSafeMargin: margin, stageShowSafeZoneOnObs: safeGuide,
+      paperstripOrient: ['vertical', 'unsupported', 'horizontal'][choose(3)],
+      ktvInterludeText: choose(3) ? '  ' + reading + '  ' : '  ',
+      columnflowVariant: choose(2) ? 'sen' : 'fuda', columnflowEntrance: choose(2) ? 'native' : 'drift',
+      columnflowMaxLines: column, columnflowShowSafeZoneOnObs: safeGuide, twStickerEnabled: !safeGuide,
+      twStickerGapMs: gap, lightboardPan: safeGuide,
+    };
+    context.LyricTemplateSettings.apply(style, { body });
+    const d = body.dataset;
+    const expectedStage = stage ? String(Math.min(25, Math.max(2, margin))) : undefined;
+    assert.equal(d.stageSafeMargin, expectedStage);
+    assert.equal(body.style.getPropertyValue('--stage-safe-margin'), expectedStage ?? '');
+    assert.equal(body.classList.contains('stage-show-safe-zone'), stage && safeGuide);
+    assert.equal(d.paperstripOrient, template === 'paperstrip' ? (style.paperstripOrient === 'vertical' ? 'vertical' : 'horizontal') : undefined);
+    assert.equal(d.ktvInterludeText, template === 'ktv' && style.ktvInterludeText.trim() ? reading : undefined);
+    assert.equal(d.columnflowVariant, template === 'columnflow' ? style.columnflowVariant : undefined);
+    assert.equal(d.columnflowEntrance, template === 'columnflow' ? style.columnflowEntrance : undefined);
+    assert.equal(d.columnflowMaxLines, template === 'columnflow' ? String(Math.min(6, Math.max(1, column))) : undefined);
+    assert.equal(body.classList.contains('cf-show-safe-zone'), template === 'columnflow' && safeGuide);
+    assert.equal(d.twStickerEnabled, template === 'typewriter' ? (safeGuide ? '0' : '1') : undefined);
+    assert.equal(d.twStickerGapMs, template === 'typewriter' ? String(Math.min(20000, Math.max(3000, gap))) : undefined);
+    assert.equal(d.lightboardPan, template === 'lightboard' ? (safeGuide ? '1' : '0') : undefined);
+  }
+});
+
+test('KTV and dialogue bubbles preserve overlapping voices after forward play and backwards seeking', () => {
+  const choose = randomFor(0x2a679788);
+  const ktv = ktvFixture();
+  const { template } = motionTemplate('typewriter', { requestAnimationFrame: (fn) => fn() });
+  const holder = fakeNode();
+  let lines = [];
+  const ctx = { getLyrics: () => lines };
+  template.mount(holder, ctx);
+  const bubbles = () => holder.children[0].children;
+  const count = (bubble) => bubble.children[0].children.filter((glyph) => glyph.classList.contains('on')).length;
+  for (let trial = 0; trial < 80; trial += 1) {
+    const start = 1000 + choose(20000), delta = 850 + choose(500);
+    const a = '甲'.repeat(8 + choose(5)), b = '乙'.repeat(8 + choose(5));
+    const second = start + delta;
+    const latest = second + 100 + choose(160);
+    lines = [
+      { time: start, text: a, singer: 'a' },
+      { time: second, text: b, singer: trial % 2 === 0 ? 'b' : 'a' },
+      { time: second + 3000, text: '丙丁戊', singer: 'a' },
+    ];
+    template.onLyricsLoaded();
+    template.onFrame(start + 20, ctx);
+    assert.equal(bubbles().length, 1);
+    template.onFrame(latest, ctx);
+    assert.equal(bubbles().length, 2);
+    assert.equal(count(bubbles()[0]) === a.length, trial % 2 === 1);
+    assert.ok(count(bubbles()[1]) > 0 && count(bubbles()[1]) < b.length);
+    template.onSeek(latest + 25, ctx);
+    assert.equal(bubbles().length, 2);
+    assert.equal(count(bubbles()[0]) === a.length, trial % 2 === 1);
+    template.onSeek(start - 1, ctx);
+    assert.equal(bubbles().length, 0);
+
+    ktv.load(lines);
+    ktv.seek(latest);
+    const slots = [ktv.slot(0), ktv.slot(1)];
+    if (trial % 2 === 0) {
+      assert.deepEqual(slots.map((slot) => slot.text).sort(), [a, b].sort());
+      assert.ok(slots.find((slot) => slot.text === b).fill > 0);
+    } else {
+      assert.ok(slots.some((slot) => slot.text === b));
+      assert.ok(slots.some((slot) => slot.text === '丙丁戊'));
+    }
+  }
+});
+
+test('classic style effects all observe the one selected snapshot during rapid changes', () => {
+  const choose = randomFor(0x6d4535a7);
+  const source = read('karaoke.js');
+  const start = source.indexOf('  function runFrameEffects('), end = source.indexOf('\n  }', source.indexOf('  function resolveEffects(')) + 4;
+  assert.ok(start >= 0 && end > start);
+  const effects = new Map(), events = [];
+  let reads = 0, style, deferred;
+  for (const name of ['stagger', 'float', 'ripple', 'fade']) {
+    effects.set(name, { name, onFrame(node, time, selected) {
+      events.push({ name, node, time, selected });
+      if (name === 'stagger') style = deferred;
+    } });
+  }
+  const node = fakeNode();
+  const env = {
+    effectRegistry: effects, previousLineEl: node, fastMode: false, isWordMode: () => false,
+    StylePresets: { getParams() { reads += 1; return style; } },
+  };
+  vm.runInNewContext(source.slice(start, end), env);
+  const names = [...effects.keys()].slice(1);
+  for (let frame = 0; frame < 240; frame += 1) {
+    const selected = { effects: names.filter(() => choose(2)), frame };
+    if (frame % 4 === 0) selected.effects.push('retired-effect');
+    deferred = { effects: ['fade'], frame: -1 };
+    style = selected;
+    env.fastMode = frame % 7 === 0;
+    env.previousLineEl = frame % 11 === 0 ? null : node;
+    const active = !env.fastMode && env.previousLineEl;
+    const before = reads, time = choose(120000);
+    events.length = 0;
+    env.runFrameEffects(time);
+    assert.equal(reads - before, active ? 1 : 0);
+    assert.deepEqual(events.map((event) => event.name), active ? ['stagger', ...selected.effects.filter((name) => effects.has(name))] : []);
+    assert.ok(events.every((event) => event.node === node && event.time === time && event.selected === selected));
+  }
+});
+
+test('columnflow placement has the same geometry and early fades as the pre-optimization planner', () => {
+  const { createHash } = require('node:crypto');
+  const choose = randomFor(0x5e7e45fc);
+  const digest = createHash('sha256');
+  const sizes = [[720, 480], [1080, 1920], [1920, 1080], [1920, 480]];
+  let plansTested = 0, earlyFades = 0;
+  for (const placement of ['left', 'right', 'split']) {
+    for (const variant of ['sen', 'fuda']) {
+      for (const [width, height] of sizes) {
+        const { template, context } = motionTemplate('columnflow', {
+          innerWidth: width, innerHeight: height,
+          document: { body: fakeNode(), documentElement: fakeNode(), createElement: () =>
+            Object.assign(fakeNode(), { clientWidth: width, clientHeight: height }) },
+        }, '  window.planColumns = buildPlans;');
+        Object.assign(context.document.body.dataset, { columnflowPlacement: placement, columnflowVariant: variant });
+        template.mount(fakeNode());
+        for (const keep of [2, 4, 6]) {
+          for (const font of [22, 36]) {
+            const lines = Array.from({ length: 9 + choose(7) }, (_, i) => ({
+              time: 1000 + i * 4500 + choose(250), duration: 1100 + choose(2600),
+              text: '風吹把河谷點亮'.repeat(1 + choose(7)) + (i % 3 ? '' : ' Paper Lantern 24'),
+            }));
+            const plans = context.planColumns(lines, font, keep);
+            assert.equal(plans.length, lines.length);
+            for (const plan of plans) {
+              plansTested += 1;
+              const { ord, box, scale, hideAt } = plan;
+              const { left, top, width, height } = box;
+              assert.ok([left, top, width, height, scale].every(Number.isFinite));
+              assert.ok(hideAt === Infinity || (hideAt > ord && hideAt - ord < keep));
+              if (hideAt !== Infinity) earlyFades += 1;
+              digest.update(JSON.stringify([ord, plan.side, left, top, width, height, scale, hideAt]));
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.ok(plansTested > 1400);
+  assert.ok(earlyFades > 0);
+  const hash = digest.digest('hex');
+  // Captured with 5e7e45fc's parent using the same fixture and seed.
+  assert.equal(hash, '1902c4c2b9f4d9a136f4d472b6f09b7e9b1736cac9922160523c9ff8d6ccd51e');
+});
+
+test('particle callbacks skip detached glyphs and columnflow fits the measured line inside its planned box', () => {
+  const choose = randomFor(0x33e45024);
+  const source = read('karaoke.js');
+  const start = source.indexOf('  // ─── particle:');
+  const end = source.indexOf('  // ─── glitch:', start);
+  assert.ok(start >= 0 && end > start);
+  let effect, jobs = [], completions = [];
+  const container = fakeNode();
+  container.querySelectorAll = () => container.children;
+  container.getBoundingClientRect = () => ({ left: 10, top: 20 });
+  const gsap = {
+    fromTo: noop,
+    delayedCall: (_delay, fn) => jobs.push(fn),
+    timeline: () => ({ fromTo: () => ({ to: (_el, options) => completions.push(options.onComplete) }) }),
+  };
+  vm.runInNewContext(source.slice(start, end), {
+    registerEffect: (item) => { effect = item; }, gsap, activeColor: (v) => v,
+    containerEl: container, document: { createElement: fakeNode }, parsedLyrics: [], currentLineIndex: 0,
+  });
+  const { context } = motionTemplate('columnflow', {}, '  window.placeRenderedColumn = placeColumn;');
+  for (let run = 0; run < 136; run += 1) {
+    const chars = Array.from({ length: 2 + choose(24) }, () => ({
+      isConnected: true,
+      getBoundingClientRect() {
+        assert.equal(this.isConnected, true);
+        return { left: 50, top: 70, width: 18, height: 20 };
+      },
+    }));
+    const selectedNode = { querySelectorAll: (selector) => selector === '.phonetic-line' ? [] : chars };
+    jobs = [];
+    completions = [];
+    const parameters = { animation: { lineEnter: { duration: 0.2 }, wordActive: {} } };
+    effect.onLineEnter(selectedNode, { time: 0 }, parameters);
+    assert.equal(jobs.length, chars.length);
+    for (const char of chars) char.isConnected = choose(3) !== 0;
+    jobs.forEach((fn) => fn());
+    assert.equal(container.children.length, chars.filter((char) => char.isConnected).length * 3);
+    for (const particle of container.children) {
+      assert.equal(particle.style.left, '49px');
+      assert.equal(particle.style.top, '60px');
+    }
+    completions.forEach((complete) => complete());
+    assert.equal(container.children.length, 0);
+
+    const box = { left: choose(900), top: choose(500), width: 50 + choose(200), height: 50 + choose(300) };
+    const base = 12 + choose(100);
+    const el = { offsetWidth: 1 + choose(600), offsetHeight: 1 + choose(600), style: { fontSize: base + 'px' } };
+    context.placeRenderedColumn(el, { box });
+    assert.equal(el.style.left, box.left + 'px');
+    assert.equal(el.style.top, box.top + 'px');
+    const font = parseFloat(el.style.fontSize);
+    assert.ok(font >= 8 && font <= base);
+    if (font > 8) {
+      assert.ok(el.offsetWidth * font / base <= box.width + 0.50001);
+      assert.ok(el.offsetHeight * font / base <= box.height + 0.50001);
+    }
+  }
+});
+
+test('dialogue stickers respect interlude size, source order, and the enabled setting through real template frames', async () => {
+  const choose = randomFor(0xf46951f0);
+  const requests = [];
+  const { template, context } = motionTemplate('typewriter', {
+    requestAnimationFrame: (fn) => fn(),
+    fetch: (url) => {
+      assert.equal(url, '/api/typewriter-stickers');
+      return new Promise((resolve) => requests.push((json) => resolve({ ok: true, json: async () => json })));
+    },
+  });
+  const holder = fakeNode();
+  let lines = [];
+  const ctx = { getLyrics: () => lines };
+  const stickers = () => holder.children[0].children
+    .filter((bubble) => bubble.className.split(' ').includes('tw-sticker'))
+    .map((bubble) => bubble.children[0].src);
+  template.mount(holder, ctx);
+  template.onSettings({}, ctx);
+  assert.equal(requests.length, 2);
+  requests[1]({ builtin: [{ id: 'new', url: '/new-1' }], custom: [{ url: '/new-2' }, { url: '/new-3' }] });
+  await new Promise((resolve) => setImmediate(resolve));
+  requests[0]({ builtin: ['/replaced'] });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  for (let trial = 0; trial < 72; trial += 1) {
+    const mode = trial % 4;
+    const enabled = mode !== 3;
+    const threshold = 6000 + choose(1500);
+    const gap = mode === 0 ? threshold - 100
+      : mode === 1 ? threshold + 1000
+      : 16000 + choose(2500);
+    Object.assign(context.document.body.dataset, { twStickerEnabled: enabled ? '1' : '0', twStickerGapMs: String(threshold) });
+    const start = 1000 + choose(20000);
+    const lyric = '字'.repeat(2 + choose(11));
+    const end = start + lyric.length * 280, nextAt = end + gap;
+    lines = [{ time: start, text: lyric }, { time: nextAt, text: '下一首句' }];
+    template.onLyricsLoaded();
+    template.onFrame(end + 1199, ctx);
+    assert.deepEqual(stickers(), []);
+    const shouldDraw = enabled && mode !== 0;
+    const first = end + 1200;
+    template.onFrame(first, ctx);
+    assert.equal(stickers().length, shouldDraw ? 1 : 0);
+    const second = first + Math.min(gap * 0.42, 7000);
+    template.onFrame(second, ctx);
+    const expected = mode === 2 ? 2 : shouldDraw ? 1 : 0;
+    assert.equal(stickers().length, expected);
+    const images = stickers();
+    assert.ok(images.every((url) => ['/new-1', '/new-2', '/new-3'].includes(url)));
+    assert.equal(new Set(images).size, images.length);
+    template.onFrame(second + 100, ctx);
+    assert.deepEqual(stickers(), images);
+    template.onSeek(start, ctx);
+    assert.deepEqual(stickers(), []);
+    template.onSeek(second, ctx);
+    assert.deepEqual(stickers(), images);
+    template.onSeek(nextAt - 100, ctx);
+    assert.deepEqual(stickers(), []);
+  }
+});

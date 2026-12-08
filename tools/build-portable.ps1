@@ -556,6 +556,7 @@ $Manifest = [ordered]@{
   version = $Version
   builtAt = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss zzz")
   node = (& $NodeCommand.Source --version)
+  ytdlpSeed = @{ version = $YtdlpVersion; sha256 = $YtdlpHash }
   bundledTools = @(Get-ChildItem -LiteralPath (Join-Path $Stage "tools") -File | Select-Object -ExpandProperty Name)
 }
 $Manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Stage "portable-manifest.json") -Encoding UTF8

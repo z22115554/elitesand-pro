@@ -65,3 +65,56 @@ test('download progress redacts the same failure reason before the POST result i
   assert.equal(updates[0].error, runRoute(error).response.data.reason);
   assert.doesNotMatch(updates[0].error, /private-profile/);
 });
+
+test('Windows FFmpeg discovery matches where.exe for PATH additions, extensions, quoted entries and directories', { skip: process.platform !== 'win32' }, (t) => {
+  const { spawnSync } = require('node:child_process');
+  const source = read('server/services/ffmpeg-provider.js');
+  const start = source.indexOf('function commandExistsOnPath(');
+  const end = source.indexOf('function commandRuns(', start);
+  const commandExistsOnPath = vm.runInNewContext('(' + source.slice(start, end).trim() + ')', {
+    fs, path, process, isWindows: () => true,
+  });
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'elitesand-ffmpeg-path-'));
+  const originalPath = process.env.PATH;
+  const originalPathExt = process.env.PATHEXT;
+  t.after(() => {
+    if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
+    if (originalPathExt === undefined) delete process.env.PATHEXT; else process.env.PATHEXT = originalPathExt;
+  });
+  const working = path.join(root, 'ordinary spaces');
+  const quoted = path.join(root, 'quoted spaces');
+  fs.mkdirSync(working);
+  fs.mkdirSync(quoted);
+  const prefix = path.basename(root);
+  const names = ['mpeg', 'probe', 'quoted', 'directory', 'missing'].map((suffix) => prefix + '-' + suffix);
+  const [mpeg, probe, deliberatelyQuoted, directory] = names;
+  fs.writeFileSync(path.join(working, mpeg + '.exe'), 'path fixture');
+  fs.writeFileSync(path.join(working, probe + '.cmd'), '@exit /b 0');
+  fs.writeFileSync(path.join(quoted, deliberatelyQuoted + '.exe'), 'path fixture');
+  fs.mkdirSync(path.join(working, directory + '.exe'));
+  process.env.PATH = [working, '"' + quoted + '"', originalPath].join(path.delimiter);
+  process.env.PATHEXT = '.CMD;.EXE';
+  const where = spawnSync('where.exe', names, { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+  assert.ifError(where.error);
+  const nativeMatches = new Set(where.stdout.trim().split(/\r?\n/).map((file) => path.parse(file).name.toLowerCase()));
+  const expected = names.map((name) => nativeMatches.has(name.toLowerCase()));
+  assert.deepEqual(expected, [true, true, false, false, false]);
+  assert.deepEqual(names.map((name) => commandExistsOnPath(name)), expected);
+  assert.equal(commandExistsOnPath(mpeg + '.exe'), true);
+  fs.writeFileSync(path.join(working, names.at(-1) + '.exe'), 'added after first search');
+  assert.equal(commandExistsOnPath(names.at(-1)), true);
+
+  const networkLookup = vm.runInNewContext('(' + source.slice(start, end).trim() + ')', {
+    fs: { statSync: () => { assert.fail('network path must keep the bounded lookup'); } },
+    path,
+    process: { cwd: () => working, env: { PATH: '\\\\offline-share\\bin' } },
+    isWindows: () => true,
+    spawnSync: (command, args, options) => {
+      assert.equal(command, 'where');
+      assert.equal(args[0], 'ffmpeg');
+      assert.equal(options.timeout, 2000);
+      return { status: null };
+    },
+  });
+  assert.equal(networkLookup('ffmpeg'), false);
+});

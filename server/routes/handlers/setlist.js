@@ -17,6 +17,14 @@ const log = createLogger('Socket');
 // 同一場直播的開台時間容差（OBS 推流計時與 Twitch started_at 會差幾秒），跟 startTwitchSession 一致。
 const SAME_STREAM_TOLERANCE_MS = 60000;
 
+function resetPlayedHistory({ playState, markTrackPlayed }, { preserveCurrent = false } = {}) {
+  playState.playedEntryIds.clear();
+  playState.lastPlayedEntryId = null;
+  if (preserveCurrent && playState.currentTrack && playState.currentTrackStarted) {
+    markTrackPlayed(playState.currentTrack);
+  }
+}
+
 /**
  * @param {import('socket.io').Server} io
  * @param {import('socket.io').Socket} socket
@@ -25,19 +33,11 @@ const SAME_STREAM_TOLERANCE_MS = 60000;
 function registerSetlistHandlers(io, socket, ctx) {
   const {
     playState, session, effSetlistStore,
-    persistState, emitSetlist, recordSessionSong, markTrackPlayed, broadcastState,
+    persistState, emitSetlist, recordSessionSong, broadcastState,
   } = ctx;
 
   function normalizeSessionSource(source) {
     return ['obs', 'twitch', 'manual'].includes(source) ? source : 'manual';
-  }
-
-  function resetPlayedHistory({ preserveCurrent = false } = {}) {
-    playState.playedEntryIds.clear();
-    playState.lastPlayedEntryId = null;
-    if (preserveCurrent && playState.currentTrack && playState.currentTrackStarted) {
-      markTrackPlayed(playState.currentTrack);
-    }
   }
 
   function emitTemplateStyle(target) {
@@ -106,7 +106,7 @@ function registerSetlistHandlers(io, socket, ctx) {
     // playedEntryIds 是 setlist「已唱／未唱」真正使用的持久化進度。只清 session.songs
     // 會讓上一場甚至解除安裝前的已唱狀態在新直播繼續殘留。新場次必須一起歸零；若
     // 開台前已經在播歌，保留目前這一首為 current/played，避免它又跑回 upcoming。
-    resetPlayedHistory({ preserveCurrent: true });
+    resetPlayedHistory(ctx, { preserveCurrent: true });
     log.info(fromObs ? 'OBS 推流：直播 session 自動開始' : '直播 session 開始');
     // 開台前若已在播放某首，立刻把它記為第一首（offset≈0）→ 不必重點一次歌。
     if (playState.isPlaying && playState.currentTrack) recordSessionSong();
@@ -149,7 +149,7 @@ function registerSetlistHandlers(io, socket, ctx) {
     session.songs = [];
     // 「重設直播」就是使用者可預期的清除入口；同步清除 setlist 真正依賴的持久化
     // 播放進度，否則畫面雖然 songs=[]，已唱欄位仍會從 playedEntryIds 立刻長回來。
-    resetPlayedHistory();
+    resetPlayedHistory(ctx);
     log.info('直播 session 重設（已清除已唱進度）');
     emitSetlist();
     broadcastState();
@@ -235,3 +235,4 @@ function registerSetlistHandlers(io, socket, ctx) {
 }
 
 module.exports = registerSetlistHandlers;
+module.exports.resetPlayedHistory = resetPlayedHistory;

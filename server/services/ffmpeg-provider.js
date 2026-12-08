@@ -94,9 +94,28 @@ function isWindows() {
 }
 
 function commandExistsOnPath(command) {
+  const windows = isWindows();
+  if (windows) {
+    // where.exe checks the working directory and PATH. Keep ordinary local
+    // discovery in-process; the subprocess timeout still covers UNC paths.
+    const dirs = [process.cwd(), ...(process.env.PATH || '').split(path.delimiter)];
+    if (!dirs.some((dir) => /^[\\/]{2}/.test(dir))) {
+      const extensions = path.extname(command)
+        ? ['']
+        : (process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
+      for (const dir of dirs) {
+        for (const extension of extensions) {
+          try {
+            const candidate = path.join(dir, command + extension);
+            if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) return true;
+          } catch (_) { /* Continue the PATH search. */ }
+        }
+      }
+      return false;
+    }
+  }
   try {
-    const finder = isWindows() ? 'where' : 'which';
-    const result = spawnSync(finder, [command], { windowsHide: true, timeout: 2000 });
+    const result = spawnSync(windows ? 'where' : 'which', [command], { windowsHide: true, timeout: 2000 });
     return result.status === 0;
   } catch (_) {
     return false;

@@ -14,7 +14,7 @@ function slice(source, start, end) {
   return source.slice(a, b);
 }
 
-function fixture(readOnly) {
+function fixture(readOnly, trackCount = 2000) {
   const handlers = new Map(), emitted = [];
   let calls = 0;
   const socket = {
@@ -25,7 +25,7 @@ function fixture(readOnly) {
     },
     emit: (...args) => emitted.push(args),
   };
-  const tracks = Array.from({ length: 2000 }, (_, index) => ({
+  const tracks = Array.from({ length: trackCount }, (_, index) => ({
     id: String(index), title: 'Song ' + index, artist: 'Performer ' + index, entryId: 'entry' + index,
   }));
   const context = createContext({
@@ -93,4 +93,25 @@ test('the shared read-only query remains registered and allowed', () => {
   assert.equal(replies.length, 1);
   assert.equal(f.emitted.length, 1);
   assert.deepEqual(replies[0], f.emitted[0][1]);
+});
+
+
+test('query preserves exactly one build and one reply for either role and every queue size', () => {
+  for (const size of [0, 1, 4, 27, 199, 500, 1999, 2000]) {
+    for (const readOnly of [true, false]) {
+      const f = fixture(readOnly, size);
+      for (let request = 0; request < 5; request++) {
+        const outputs = [];
+        f.get(null, request % 2 ? undefined : (data) => outputs.push(data));
+        assert.equal(f.listeners().length, 1);
+        assert.equal(f.calls(), request + 1);
+        const emitted = f.emitted.splice(0);
+        assert.equal(outputs.length + emitted.length, 1);
+        const received = request % 2 ? emitted[0][1] : outputs[0];
+        assert.equal(received.upcoming.length, size);
+        if (size > 1) assert.equal(received.upcoming[1].ja, true);
+        assert.equal(received.styles.classic.classicShowDone, true);
+      }
+    }
+  }
 });

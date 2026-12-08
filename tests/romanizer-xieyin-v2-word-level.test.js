@@ -117,3 +117,42 @@ test('xieyinManual 標記過的行/word 不會被 v2 結果覆蓋（Phase 6 使�
   assert.equal(results[0].words[0].xieyin, '使用者改過的字', 'xieyinManual 的 word 不可被 v2 結果覆蓋');
   assert.equal(results[0].words[1].xieyin, 'v2:イウ', '同一行裡沒被標記的 word 仍要正常吃到 v2 結果');
 });
+
+test('whole-line G2P uses code point lengths and applies only automatic readings at matching indices', async (t) => {
+  const glyphCount = { 'カ': 1, 'が': 1, 'が': 2, '𠮷': 1, '👩🏽‍🎤': 4, 'ラーメン': 4, '🎵': 1 };
+  const pieces = Object.keys(glyphCount);
+  let seed = 0x6d1743da;
+  const random = (upper) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed / 4294967296 * upper);
+  };
+  const lines = Array.from({ length: 36 }, (_, i) => {
+    if (i % 9 === 0) return { text: '  ', xieyin: 'blank' };
+    const words = Array.from({ length: 2 + random(5) }, (_, j) => ({
+      text: pieces[random(pieces.length)], xieyin: 'legacy-' + i + '-' + j, xieyinManual: random(3) === 0,
+    }));
+    return { text: words.map((entry) => entry.text).join(''), xieyin: 'legacy-line-' + i,
+      xieyinManual: i % 4 === 0, ...(i % 7 ? { words } : {}) };
+  });
+  const active = lines.filter((line) => line.text.trim());
+  let calls = 0;
+  withFakeProvider(t, async (texts, { wordLengths }) => {
+    calls++;
+    assert.deepEqual(texts, active.map((line) => line.text));
+    assert.deepEqual(wordLengths, active.map((line) => line.words?.map(({ text }) => glyphCount[text]) || null));
+    return texts.map((_, i) => ({
+      phonemes: ['generated-line-' + i],
+      words: wordLengths[i]?.map((_, j) => (i + j) % 4 ? ['generated-word-' + i + '-' + j] : []),
+    }));
+  });
+  const before = structuredClone(active);
+  await upgradeJapaneseXieyinWithV2(lines);
+  assert.equal(calls, 1);
+  for (const [i, line] of active.entries()) {
+    assert.equal(line.xieyin, line.xieyinManual ? before[i].xieyin : 'generated-line-' + i);
+    for (const [j, word] of (line.words || []).entries()) {
+      assert.equal(word.xieyin, word.xieyinManual || (i + j) % 4 === 0 ? before[i].words[j].xieyin : 'generated-word-' + i + '-' + j);
+    }
+  }
+  assert.ok(lines.filter((line) => !line.text.trim()).every((line) => line.xieyin === 'blank'));
+});

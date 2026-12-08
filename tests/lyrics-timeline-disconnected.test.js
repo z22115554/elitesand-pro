@@ -61,7 +61,7 @@ const target = (selector, dataset) => {
 };
 
 function editor({ connected = false, bridge = true, lines = null } = {}) {
-  const events = {}, sent = [], toasts = [], created = [];
+  const events = {}, sent = [], toasts = [], created = [], keys = {};
   const krc = (time, parts) => ({
     time, text: parts.map((p) => p[0]).join(''), phonetic: '',
     words: parts.map(([text, start, duration]) => ({ text, start, duration, phonetic: '' })),
@@ -99,7 +99,7 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
   };
   const ctx = vm.createContext({
     document,
-    window: { I18n: { t: (key) => key, translate: (text) => text }, addEventListener() {}, innerWidth: 1280, innerHeight: 800 },
+    window: { I18n: { t: (key) => key, translate: (text) => text }, addEventListener(name, fn) { keys[name] = fn; }, innerWidth: 1280, innerHeight: 800 },
     console: { warn() {}, log() {}, error() {} },
     SharedUtils: { escapeHtml: (s) => String(s) },
     AppShared: {
@@ -147,7 +147,7 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
     selectWord: (k) => click(target('[data-lt-chip]', { ltChip: String(k) })),
     wordAction: (act) => click(target('[data-lt-act]', { ltAct: act })),
     undoDelete: (id) => click(target('[data-lt-undel]', { ltUndel: String(id) })),
-    created, chipFocus,
+    created, chipFocus, key: (key) => keys.keydown({ key, preventDefault() {}, stopImmediatePropagation() {} }),
     // 最後一次畫出來的逐字區 HTML（看按鈕有沒有 disabled）
     area: () => created.filter((el) => el.className === 'lt-words').pop().innerHTML,
     stamp: (ms) => { state.lastPlayTimeMs = ms; dom.ltRows.fire('pointerdown', { target: target('[data-lt-act="stamp"]', { ltAct: 'stamp' }) }); },
@@ -331,4 +331,90 @@ test('line without word timing: the custom grouping stays in the draft, is used 
   h4.apply();
   assert.equal(h4.sent[0].parsedLyrics.find((l) => l.time === 5000).words, undefined);
   assert.equal(h4.sent[0].edited, undefined);
+});
+
+test('tap, undo, switch song and retry follow a single timeline commit across generated reconnects', () => {
+  const first = pairLines()[0];
+  for (let scenario = 0; scenario < 24; scenario++) {
+    const h = editor({ lines: pairLines() });
+    h.open();
+    h.expand(0);
+    const selected = scenario % 2;
+    h.selectWord(selected);
+    assert.equal(disabledOf(h.area(), 'wsplit'), false);
+    h.wordAction('wsplit');
+    assert.equal(disabledOf(h.area(), 'wsplit'), true);
+    h.selectWord(3);
+    assert.equal(disabledOf(h.area(), 'wmerge'), true);
+    h.selectWord(selected);
+    h.wordAction('wmerge');
+    assert.equal(disabledOf(h.area(), 'wsplit'), false);
+    assert.equal(h.chipFocus.length, 2);
+
+    const start = 1100 + scenario * 11;
+    const durations = [180 + scenario, 370 - scenario, 290 + 2 * scenario];
+    const expected = durations.map((duration, i) => [
+      first.words[i].text,
+      durations.slice(0, i).reduce((sum, part) => sum + part, 0),
+      duration,
+    ]);
+    h.wordAction('tap');
+    h.stamp(start);
+    const next = start + durations[0];
+    h.stamp(next + 40);
+    h.key('Backspace');
+    h.stamp(next);
+    h.stamp(next - 1);
+    h.stamp(next + durations[1]);
+    h.stamp(next + durations[1] + durations[2]);
+    for (let retry = 0; retry <= scenario % 4; retry++) {
+      h.apply();
+      assert.equal(h.modal.hidden, false);
+      assert.equal(h.sent.length, 0);
+    }
+    if (scenario % 3) h.state.currentTrackIndex = 1;
+    h.connect();
+    assert.equal(h.sent.length, 0);
+    h.apply();
+    h.apply();
+    assert.equal(h.sent.length, 1);
+    const payload = h.sent[0];
+    assert.equal(payload.trackId, h.track.id);
+    assert.equal(payload.keepOffset, true);
+    assert.equal(payload.edited, true);
+    assert.equal(payload.parsedLyrics[0].time, start);
+    assert.deepEqual(wordsOf(payload.parsedLyrics[0]), expected, 'scenario ' + scenario);
+    assert.equal(h.another.parsedLyrics, undefined);
+    assert.equal(h.modal.hidden, true);
+  }
+});
+
+test('timeline controls and dynamic notices translate after every locale switch', () => {
+  const i18n = require('../public/js/i18n');
+  const previous = i18n.current();
+  const keys = ['expand', 'collapse', 'split', 'merge', 'playLine', 'tap', 'tapButton', 'tapUndo', 'tapDone', 'allDeleted'];
+  const literals = ['（空行）', '請先選一首歌', '時間格式錯誤，請用 分:秒.百分秒（例如 1:23.45）', '歌詞上傳失敗:'];
+  const track = new Map(keys.map((key) => [key, new Set()]));
+  const raw = new Map(literals.map((value) => [value, new Set()]));
+  try {
+    for (const locale of i18n.LOCALES) {
+      i18n.setLocale(locale, { persist: false, reload: false });
+      for (const key of keys) {
+        const fullKey = 'lyricsTimeline.' + key;
+        const translated = i18n.t(fullKey);
+        assert.ok(translated.trim());
+        assert.notEqual(translated, fullKey);
+        track.get(key).add(translated);
+      }
+      for (const literal of literals) raw.get(literal).add(i18n.translate(literal));
+      for (const seconds of ['0.13', '3.25', '25.34']) {
+        const text = i18n.t('lyricsTimeline.seconds', { s: seconds });
+        assert.ok(text.includes(seconds));
+        assert.doesNotMatch(text, /\{s\}/);
+      }
+    }
+    for (const [key, values] of [...track, ...raw]) assert.ok(values.size >= 4, key);
+  } finally {
+    i18n.setLocale(previous, { persist: false, reload: false });
+  }
 });

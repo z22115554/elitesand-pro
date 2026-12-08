@@ -146,3 +146,24 @@ test('正文開頭碰巧有冒號的句子不受影響', () => {
   const lines = ['Edited out of the picture', 'line two', 'line three'].map((text, i) => ({ time: 5000 + i * 3000, text }));
   assert.deepEqual(cleanLyrics(lines).map((l) => l.text), ['Edited out of the picture', 'line two', 'line three']);
 });
+
+test('likely Apple credit blocks are removed despite varying track intros and leave genuinely sung lines', () => {
+  for (let trial = 0; trial < 30; trial++) {
+    const title = ['潮聲', '紙船', '夜晚'][trial % 3];
+    const stem = 1400 + trial * 17;
+    const singers = ['林小禾', '孫明宇', '吳文田', '方海青'];
+    const lines = timed([
+      [0, 103 + trial, title + ' - 晴空樂團'],
+      ...singers.slice(0, 2 + trial % 3).map((singer, i) => [stem + i * 1030, 110 + (trial * 17 + i * 29) % 530, singer]),
+      ...(trial % 2 ? [[7400, 1450, '配唱制作人Vocal Producer：許名']] : []),
+      ...sung(8700 + trial * 119),
+    ]);
+    const expected = sung(8700 + trial * 119).map((r) => r[2]);
+    assert.deepEqual(cleanLyrics(lines).map((row) => row.text), expected, 'credit layout ' + trial);
+    const genuine = timed([
+      [0, 130 + trial, '那个'], [300, 500 + trial, '一一一一一个'], [1000, 650 + trial, '大家好'],
+      ...sung(5000 + trial * 111),
+    ]);
+    assert.deepEqual(cleanLyrics(genuine).map((row) => row.text), genuine.map((row) => row.text));
+  }
+});

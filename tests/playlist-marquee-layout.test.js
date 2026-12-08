@@ -80,3 +80,41 @@ test('marquee responds to width and text changes, clears when it fits, ignores a
   assert.equal(lost.props.get('--marquee-dist'), '-75px');
   assert.equal(lost.classes.has('is-overflowing'), true);
 });
+
+
+test('marquee batches near-threshold and long rows without writing unchanged animation state', () => {
+  let seed = 0xe118346e;
+  const rand = (limit) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 8) % limit;
+  };
+  for (let trial = 0; trial < 35; trial++) {
+    const specs = Array.from({ length: trial % 7 === 0 ? 2000 : rand(40) + 1 }, () => {
+      const width = 50 + rand(450);
+      const overflow = [-10, 3, 4, 5, 95, 100, 101, 100 + rand(360)][rand(8)];
+      return { width, text: width + overflow, span: rand(5) !== 0 };
+    });
+    const fixture = setup(specs);
+    function validate() {
+      const reads = specs.filter(({ span }) => span).length * 2;
+      assert.ok(fixture.calls.slice(0, reads).every((call) => call === 'read'));
+      assert.ok(fixture.calls.slice(reads).every((call) => call === 'write'));
+      fixture.elements.forEach((row, index) => {
+        const overflow = row.text - row.width;
+        const animates = specs[index].span && overflow > 4;
+        assert.equal(row.classes.has('is-overflowing'), animates);
+        assert.equal(row.props.get('--marquee-dist'), animates ? -overflow + 'px' : undefined);
+        if (animates) assert.equal(row.props.get('--marquee-duration'), Math.max(4, overflow / 25) + 's');
+      });
+    }
+    fixture.update();
+    validate();
+    fixture.calls.length = 0;
+    fixture.elements.forEach(row => { if (rand(3) === 0) row.text += rand(240) - 100; });
+    fixture.update();
+    validate();
+    fixture.calls.length = 0;
+    fixture.update();
+    assert.ok(fixture.calls.every((call) => call === 'read'));
+  }
+});

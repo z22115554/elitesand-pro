@@ -67,9 +67,10 @@ const KaraokeEngine = (() => {
     for (const l of lines) {
       const text = l && typeof l.text === 'string' ? l.text : '';
       // 只算有漢字或假名的句子：J-pop 常有整段英文副歌，算進分母會讓日文歌被當成中文歌。
-      if (!/[\u3040-\u30FF\u3400-\u9FFF]/.test(text)) continue;
+      const hasKana = KANA_RE.test(text);
+      if (!hasKana && !/[\u3040-\u30FF\u3400-\u9FFF]/.test(text)) continue;
       total += 1;
-      if (KANA_RE.test(text)) kana += 1;
+      if (hasKana) kana += 1;
     }
     const result = kana > 0 && kana * 3 >= total;
     japaneseSongCache.set(lines, result);
@@ -413,11 +414,11 @@ const KaraokeEngine = (() => {
     // 伺服器若提供了完整解析結果（含 time+text），直接採用為唯一真實來源。
     // 原因：前後端的 LRC/KRC 解析（尤其製作資訊行過濾）並不一致，
     // 若各自解析再用「索引」合併羅馬化，逐句(LRC)歌詞會錯位 → 拼音/諧音不顯示。
-    const hasServerParse = Array.isArray(preRomanizedLines) && preRomanizedLines.length > 0
-      && preRomanizedLines.every(l => l && typeof l.time === 'number' && typeof l.text === 'string');
-
-    if (hasServerParse) {
-      parsedLyrics = preRomanizedLines.map(l => ({
+    const serverLines = window.SharedUtils.orderedLyricLines(preRomanizedLines)
+      .filter((line) => typeof line.text === 'string');
+    // 解析結果不完整時，優先從完整的原文重建。只有沒有原文時才採用可讀的部分。
+    if (serverLines.length && (!lyricsText || serverLines.length === preRomanizedLines.length)) {
+      parsedLyrics = serverLines.map(l => ({
         ...l,
         words: Array.isArray(l.words) ? l.words.map(w => ({ ...w })) : [],
       }));
@@ -522,7 +523,7 @@ const KaraokeEngine = (() => {
     lastAdjustedTimeMs = adjustedTimeMs;
 
     const isClassic = templateId === 'classic';
-    const newLineIndex = findCurrentLine(adjustedTimeMs);
+    const newLineIndex = window.SharedUtils.findLyricLineIndex(parsedLyrics, adjustedTimeMs, currentLineIndex);
 
     if (newLineIndex !== currentLineIndex) {
       if (newLineIndex < currentLineIndex) {
@@ -576,44 +577,6 @@ const KaraokeEngine = (() => {
     } else if (activeTemplateObj && activeTemplateObj.onFrame) {
       try { activeTemplateObj.onFrame(adjustedTimeMs, buildTemplateContext()); } catch (e) { console.warn(`[Karaoke] 模板 ${templateId} onFrame 錯誤:`, e); }
     }
-  }
-
-  /**
-   * 找出當前時間對應的歌詞行
-   * 效能優化：60fps 下每幀都會呼叫，先用快取索引做 O(1) 快速路徑
-   * （絕大多數幀都停留在同一行或剛好進入下一行），
-   * 只有跳轉/拖曳進度時才退回二分搜尋 O(log n)
-   */
-  function findCurrentLine(timeMs) {
-    const n = parsedLyrics.length;
-    if (n === 0) return -1;
-
-    // 快速路徑 1：還在當前行
-    if (currentLineIndex >= 0 && currentLineIndex < n) {
-      const cur = parsedLyrics[currentLineIndex];
-      const next = parsedLyrics[currentLineIndex + 1];
-      if (timeMs >= cur.time && (!next || timeMs < next.time)) {
-        return currentLineIndex;
-      }
-      // 快速路徑 2：剛好進入下一行
-      if (next && timeMs >= next.time) {
-        const afterNext = parsedLyrics[currentLineIndex + 2];
-        if (!afterNext || timeMs < afterNext.time) {
-          return currentLineIndex + 1;
-        }
-      }
-    }
-
-    // 一般路徑：二分搜尋「最後一個 time <= timeMs 的行」
-    if (timeMs < parsedLyrics[0].time) return -1;
-    let lo = 0;
-    let hi = n - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (parsedLyrics[mid].time <= timeMs) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
   }
 
   // ═══════════════════════════════════════════

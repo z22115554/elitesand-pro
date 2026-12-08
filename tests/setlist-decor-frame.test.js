@@ -98,3 +98,34 @@ test('no work is dropped after a previously delayed frame and non-scroll layouts
   assert.equal(f.current().runway.children.length, 2);
   assert.equal(f.current().runway.children[1].label, 'last song');
 });
+
+
+test('decoration requests share one frame and measure only the last list across changing bursts', () => {
+  let seed = 0x6d2a025b;
+  const random = (bound) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 8) % bound;
+  };
+  const view = fixture();
+  let draws = 0;
+  let reads = 0;
+  for (let frame = 0; frame < 80; frame++) {
+    const length = 1 + random(90);
+    let scroll;
+    let label;
+    for (let index = 0; index < length; index++) {
+      label = frame + '-' + index;
+      scroll = random(2) === 1;
+      view.paint(label, scroll);
+    }
+    draws += length;
+    assert.equal(view.draws(), draws);
+    assert.equal(view.frameRequests(), 1);
+    const actual = view.current();
+    view.flush();
+    assert.equal(view.frameRequests(), 0);
+    assert.equal(actual.runway.children.length, scroll ? 2 : 1);
+    if (scroll) assert.equal(actual.runway.children[1].label, label);
+    assert.equal(view.reads(), ++reads);
+  }
+});

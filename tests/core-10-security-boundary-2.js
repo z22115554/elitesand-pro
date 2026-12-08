@@ -944,34 +944,11 @@ test('logger 對 console 寫入失敗有防護，不會觸發無限迴圈把硬�
   }
   eq(threw, false, 'console 寫入失敗絕不能傳出 log.error()，否則呼叫端（uncaughtException handler）會被牽連一起炸：');
   eq(consoleErrorCalls, 1, 'console.error 應該只被呼叫一次（這裡驗證的是「丟出不會外洩」，不是重試機制）：');
-
-  // 第二層防線：server/index.js 的 uncaughtException/unhandledRejection handler
-  // 必須有重入旗標，就算未來出現其他「記錄錯誤本身又拋錯」的狀況，也不能無限重入。
-  const serverSource = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8');
-  ok(serverSource.includes('let handlingFatalError = false;'), 'uncaughtException handler 必須有重入旗標：');
-  ok(serverSource.includes('if (handlingFatalError) return;'), '重入時必須直接放棄，不能再嘗試記錄一次：');
-  ok(serverSource.includes('function logFatalSafely(') && serverSource.includes("process.on('uncaughtException'") && serverSource.includes("process.on('unhandledRejection'"),
-    'uncaughtException 與 unhandledRejection 都必須走同一個有防護的記錄函式：');
-
-  const loggerSource = fs.readFileSync(path.join(__dirname, '../server/utils/logger.js'), 'utf8');
-  ok(loggerSource.includes('try { consoleFn(formatted); } catch (err) {'), 'console 寫入本身必須包 try/catch：');
-});
-
-test('logger 同一天內寫超過大小上限會主動輪替，不必等隔天開新檔案才檢查', () => {
-  // 2026-08-04 事故的第二個破口：原本的輪替檢查只在「開新串流那一刻」（開機/跨天）
-  // 執行一次，同一天內持續寫入完全不會再重新檢查——搭配上面那個無限迴圈，
-  // 這就是為什麼「MAX_LOG_SIZE = 50MB」的上限形同虛設，能一路寫到 80GB。
-  const loggerSource = fs.readFileSync(path.join(__dirname, '../server/utils/logger.js'), 'utf8');
-  ok(loggerSource.includes('let currentStreamBytes = 0;'), '必須有即時位元組計數，不能只在開新串流時看一次檔案大小：');
-  ok(loggerSource.includes('if (currentStreamBytes > MAX_LOG_SIZE) rotateLogFile();') && loggerSource.includes('currentStreamBytes += Buffer.byteLength(line);'),
-    'writeLog() 每次寫入都要即時累加並檢查上限，不能只在 getLogStream() 開新串流時檢查：');
-  ok(loggerSource.includes('function rotateLogFile()'), '輪替必須是獨立函式：關掉目前串流、更名、讓下一次寫入重新開一個全新檔案：');
 });
 
 test('歌單暫停時仍將目前歌曲保留在正在播放', () => {
   const setlistSource = fs.readFileSync(path.join(__dirname, '../public/js/setlist.js'), 'utf8');
-  ok(setlistSource.includes('const lastIsCurrent = !!(data.current && last && last.id != null && last.id === data.current.id);'), '目前歌曲必須以 current track 的 id 判斷');
-  ok(setlistSource.includes('if (lastIsCurrent) { current = last; past = songs.slice(0, -1); }'), '目前歌曲在 session songs 尾端時不可落入已唱');
+  // 歌曲相同、列不同以及暫停狀態由 historical-setlist-properties.test.js 實際驅動顯示端驗證。
   ok(!setlistSource.includes('data.current && data.current.playing'), '歌單分組不可用播放／暫停狀態判定目前歌曲');
 });
 

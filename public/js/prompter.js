@@ -42,9 +42,10 @@
     for (const l of lines || []) {
       const text = l && typeof l.text === 'string' ? l.text : '';
       // 只算有漢字或假名的句子（J-pop 的英文副歌不算進分母）。
-      if (!/[\u3040-\u30FF\u3400-\u9FFF]/.test(text)) continue;
+      const hasKana = KANA_RE.test(text);
+      if (!hasKana && !/[\u3040-\u30FF\u3400-\u9FFF]/.test(text)) continue;
       total += 1;
-      if (KANA_RE.test(text)) kana += 1;
+      if (hasKana) kana += 1;
     }
     return kana > 0 && kana * 3 >= total;
   }
@@ -703,18 +704,10 @@
     renderNotesPanel(noteMatch.orphans);
   }
 
-  function findLineIndex(t) {
-    let idx = -1;
-    for (let i = 0; i < parsedLines.length; i++) {
-      if (parsedLines[i].time <= t) idx = i; else break;
-    }
-    return idx;
-  }
-
   function updateLyricsHighlight() {
     if (!parsedLines.length) return;
     const adjustedMs = getCurrentTimeMs() + currentOffsetMs;
-    const idx = findLineIndex(adjustedMs);
+    const idx = window.SharedUtils.findLyricLineIndex(parsedLines, adjustedMs, activeLineIndex);
     if (idx === activeLineIndex) return;
     // 拖曳/跳轉可能一次跨好幾句（不是逐句遞增），舊的 --next 標記可能停在中途某一句沒被清到，
     // 統一整批清掉重貼，比只清「前一個 active」跟「前一個 next」兩個定點更保險。
@@ -990,7 +983,7 @@
     dom.npTitle.textContent = track.title || t('player.noTrack');
     dom.npArtist.textContent = track.artist || '';
     currentOffsetMs = typeof track.offset === 'number' ? track.offset : 0;
-    parsedLines = Array.isArray(track.parsedLyrics) ? track.parsedLyrics.filter((l) => l && typeof l.time === 'number') : [];
+    parsedLines = window.SharedUtils.orderedLyricLines(track.parsedLyrics);
     renderLyricsSkeleton();
     isPlaying = track.autoplay !== false;
     lastDuration = Number(track.duration) > 0 ? Number(track.duration) : 0;
@@ -1099,7 +1092,7 @@
       dom.npTitle.textContent = track.title || t('player.noTrack');
       dom.npArtist.textContent = track.artist || '';
       currentOffsetMs = typeof state.currentOffset === 'number' ? state.currentOffset : (track.offset || 0);
-      parsedLines = Array.isArray(track.parsedLyrics) ? track.parsedLyrics.filter((l) => l && typeof l.time === 'number') : [];
+      parsedLines = window.SharedUtils.orderedLyricLines(track.parsedLyrics);
       renderLyricsSkeleton();
       if (typeof state.duration === 'number' && state.duration > 0) lastDuration = state.duration;
       else if (typeof track.duration === 'number' && track.duration > 0) lastDuration = track.duration;

@@ -365,3 +365,148 @@ test('a failed file leaves no audio or artwork and does not stop the rest of a l
   assert.deepEqual(Array.from(allFailed.body.failedFiles), ['unreadable.wav']);
   assert.equal(fs.existsSync(files[0].path), false);
 });
+
+test('media metadata and YouTube structured fields correct reversed artist/title only when one field is a known artist', async () => {
+  const AudioProcessor = require('../server/services/audio-processor');
+  const songs = [
+    ['張宇', '傘下'], ['A Lin', '未寄出的紙船'], ['王菲', '窗外的潮聲'],
+    ['珂拉琪 Collage', '沿著堤防'], ['米津玄師', '夜裡的雜音'],
+  ];
+  const files = Array.from({ length: 20 }, (_, i) => ({ path: '/tmp/' + i + '.mp3', originalname: 'upload-' + i + '.mp3' }));
+  const metadata = (i) => {
+    const [artist, title] = songs[i % songs.length];
+    return i % 2 ? { title, artist } : { title: artist, artist: title };
+  };
+  const seen = [];
+  const remembered = [];
+  const handler = uploadHandler({
+    parseMusicFile: async (filename) => ({ common: metadata(Number(path.basename(filename, '.mp3'))), format: {} }),
+    AudioProcessor: {
+      measureLoudnessQueued: async () => -17,
+      parseVideoTitle: AudioProcessor.parseVideoTitle.bind(AudioProcessor),
+      isKnownArtistName: AudioProcessor.isKnownArtistName.bind(AudioProcessor),
+    },
+    LyricsEngine: { search: async (artist, title) => { seen.push([artist, title]); return null; } },
+    libraryStore: { rememberImport: (track) => remembered.push(track) },
+    fs, downloadsDir: '/tmp', parseOffset: () => 0, sanitizeTrack: (track) => track,
+  });
+  const res = responseFixture();
+  await handler({ files }, res);
+  assert.equal(res.code, 200);
+  assert.equal(res.body.tracks.length, files.length);
+  for (const [i, file] of files.entries()) {
+    const expected = songs[i % songs.length];
+    const viaUpload = res.body.tracks[i];
+    assert.deepEqual([viaUpload.artist, viaUpload.title], expected, file.path);
+    assert.ok(seen.some(([artist, title]) => artist === expected[0] && title === expected[1]));
+    const tags = metadata(i);
+    const viaVideo = AudioProcessor.resolveTrackIdentity({ artist: tags.artist, track: tags.title, title: 'Preview' });
+    assert.deepEqual([viaVideo.artist, viaVideo.title], expected);
+  }
+  assert.equal(remembered.length, files.length);
+});
+
+test('transient failures in any subset of lyric sources never permanently cache a no-lyrics result', async () => {
+  const methods = ['searchBetterLyrics', 'searchPaxsenix', 'searchKugou', 'searchQQMusic', 'searchLrclib', 'searchNetease'];
+  for (let trial = 1; trial <= 24; trial++) {
+    const { engine } = lyricsFixture();
+    const used = [];
+    let round = 0;
+    for (const [i, name] of methods.entries()) {
+      engine[name] = async () => {
+        used.push([round, name]);
+        if (round === 0 && (trial & (1 << i))) throw new Error('transient source failure');
+        if (round === 1 && name === methods[(trial + 1) % methods.length]) {
+          return { ...hit('Recovered ' + trial), source: name };
+        }
+        return null;
+      };
+    }
+    assert.equal(await engine.search('Artist', 'Retry ' + trial, 180, false), null);
+    round++;
+    const found = await engine.search('Artist', 'Retry ' + trial, 180, false);
+    assert.equal(found?.parsedLyrics[0].text, 'Recovered ' + trial);
+    assert.ok(used.some(([attempt]) => attempt === 1));
+    const checkpoint = used.length;
+    await engine.search('Artist', 'Retry ' + trial, 180, false);
+    assert.equal(used.length, checkpoint);
+  }
+});
+
+test('YouTube catalog duration takes priority without changing a confident identity across generated outcomes', async () => {
+  for (let trial = 0; trial < 18; trial++) {
+    const confident = trial % 2 === 0;
+    const officialDuration = [null, 115, 125, 126, 114, 120][trial % 6];
+    const providerDuration = trial % 3 !== 1;
+    const first = { artist: 'Fixture Band', title: 'Paper boats', confidence: confident ? 0.95 : 0.5 };
+    const suggested = officialDuration === null ? null : { artist: 'Catalog Artist', title: 'Catalog Song', durationSec: officialDuration };
+    const f = audioFixture(first);
+    const pending = f.audio._processYouTube('https://youtube.com/watch?v=video123456');
+    await tick();
+    assert.equal(f.calls.some((call) => call[0] === 'lyrics'), confident);
+    f.download.resolve(downloaded);
+    f.catalog.resolve(suggested);
+    f.lyric.resolve({ ...hit(), durationVerified: providerDuration });
+    f.loudness.resolve(-18);
+    const result = await pending;
+    const expected = confident || !suggested ? first : suggested;
+    assert.equal(result.artist, expected.artist);
+    assert.equal(result.title, expected.title);
+    assert.equal(result.lyricsDurationVerified, officialDuration === null ? providerDuration : Math.abs(officialDuration - 120) <= 5);
+    assert.deepEqual(f.calls.find((call) => call[0] === 'lyrics'), ['lyrics', expected.artist, expected.title]);
+    assert.equal(f.saved.length, 1);
+  }
+});
+
+test('Unicode lyric upload encodings recover the same timing and text across UI locale hints', () => {
+  const iconv = require('iconv-lite');
+  const { decodeUploadedText } = require('../server/utils/decode-text');
+  const { LyricsEngine } = require('../server/services/lyrics-engine');
+  const encodings = ['utf8', 'utf16-le', 'utf16-be'];
+  const locales = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
+  for (let i = 0; i < 25; i++) {
+    const lyric = ['春の遠い声', '聲音一直在這裡', '오늘 밤 바다', 'Holds the last note'][i % 4];
+    const seconds = String(10 + i).padStart(2, '0');
+    const fraction = String(105 + i * 2).padStart(3, '0');
+    const offset = i % 2 ? -50 - i : 100 + i;
+    const raw = '[ti:demo]\r\n[offset:' + offset + ']\r\n[00:' + seconds + '.' + fraction + ']' + lyric;
+    for (const encoding of encodings) {
+      const bytes = iconv.encode(raw, encoding, { addBOM: (i % 2 === 0) });
+      const decoded = decodeUploadedText(bytes, locales[i % locales.length]);
+      assert.equal(decoded, raw);
+      const lines = LyricsEngine.parseLrc(decoded);
+      assert.equal(lines[0].text, lyric);
+      assert.equal(lines[0].time, (10 + i) * 1000 + 105 + i * 2);
+      assert.equal(lines._lrcOffset, offset);
+    }
+  }
+});
+
+test('parallel background import romanizations update only their own lyrics without playback events', async () => {
+  const events = [];
+  const waits = new Map();
+  const mod = loadModule('server/services/lyrics-engine.js', {
+    '../utils/logger': { createLogger: () => silentLog },
+    './json-store': { createJsonStore: () => ({ load: () => [], save() {} }) },
+    './romanizer': { addRomanization: (lines) => waits.get(lines[0].text).promise },
+  });
+  mod.setIo({ emit: (...args) => events.push(args) });
+  for (let trial = 0; trial < 16; trial++) {
+    const imported = Array.from({ length: 2 + trial % 4 }, (_, i) => {
+      const text = 'Imported ' + trial + '-' + i;
+      const lines = [{ time: i + 1000, text, words: [{ text, start: 0, duration: 310 }] }];
+      const gate = deferred();
+      waits.set(text, gate);
+      return { lines, text, gate, finished: mod.LyricsEngine._asyncRomanize(lines, 'krc', text) };
+    });
+    const order = trial % 2 ? imported.slice().reverse() : [...imported.slice(1), imported[0]];
+    for (const { lines, text, gate, finished } of order) {
+      gate.resolve([{ ...lines[0], phonetic: text + ' line', words: [{ ...lines[0].words[0], phonetic: text + ' word' }] }]);
+      await finished;
+      assert.equal(lines[0].phonetic, text + ' line');
+      assert.equal(lines[0].words[0].phonetic, text + ' word');
+      assert.deepEqual(events, []);
+      waits.delete(text);
+    }
+  }
+});

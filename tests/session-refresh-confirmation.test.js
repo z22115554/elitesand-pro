@@ -118,3 +118,32 @@ test('the two parts of the refresh notice are translated in all five languages',
     assert.ok(arr.every(text => text.trim()));
   }
 });
+
+
+test('both replies can arrive first and a pushed session always wins during a refresh', async () => {
+  for (const songsReady of [true, false]) {
+    for (const active of [true, false, null]) {
+      for (const ackFirst of [true, false]) {
+        for (const pushed of [true, false]) {
+          const view = panel(true);
+          const operation = view.click();
+          await tick();
+          const data = { active: false, songs: ['fetched'] };
+          const sendAck = () => view.checkAck(songsReady ? data : null);
+          const reportObs = () => view.obs({ active });
+          (ackFirst ? sendAck : reportObs)();
+          if (pushed) view.push({ active: true, source: 'twitch', songs: ['newer'] });
+          (ackFirst ? reportObs : sendAck)();
+          await operation;
+          assert.deepEqual(view.changes, songsReady && !pushed ? [['controls', data], ['panel', data]] : []);
+          assert.deepEqual(view.toasts, [[
+            'home.session.' + (songsReady ? 'refreshSongsReceived' : 'refreshSongsUnconfirmed') + ' home.session.' +
+              (active === true ? 'refreshObsActive' : active === null ? 'refreshObsUnconfirmed' :
+                pushed ? 'refreshObsOffTwitch' : 'refreshObsInactive'),
+            songsReady && active !== null ? active ? 'success' : 'info' : 'warning',
+          ]]);
+        }
+      }
+    }
+  }
+});

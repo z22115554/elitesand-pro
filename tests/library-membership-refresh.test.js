@@ -46,3 +46,30 @@ test('BGM membership retains known tracks on bad replies but honors an empty tra
   assert.equal(f.chips(), 1);
   assert.equal(f.paints(), 1);
 });
+
+
+test('interleaved failed refreshes never replace confirmed membership across saved and BGM views', () => {
+  for (let trial = 0; trial < 48; trial++) {
+    const active = trial % 2 ? 'favorites' : 'bgm';
+    const f = fixture(active);
+    const known = [{ id: 'favorites' }, { id: 'new-' + trial }];
+    const knownBgm = ['track-' + trial];
+    f.refresh('savedPlaylists:get', known);
+    f.refresh('bgm:list', { ok: true, trackIds: knownBgm });
+    const before = [f.paints(), f.chips()];
+    const bad = [null, 'unavailable', { error: 'unavailable' }];
+    for (let i = 0; i < bad.length; i++) {
+      f.refresh('savedPlaylists:get', bad[(trial + i) % bad.length]);
+      f.refresh('bgm:list', [null, { ok: false, trackIds: [] }, {}][(trial + i) % 3]);
+    }
+    assert.deepEqual([f.paints(), f.chips()], before);
+    assert.equal(f.c.activePlaylistId, active);
+    assert.deepEqual(f.c.savedPlaylists, known);
+    assert.deepEqual(f.c.bgmTrackIds, knownBgm);
+    f.refresh('bgm:list', { ok: true, trackIds: [] });
+    f.refresh('savedPlaylists:get', []);
+    assert.equal(f.c.activePlaylistId, active === 'bgm' ? active : null);
+    assert.deepEqual(f.c.savedPlaylists, []);
+    assert.deepEqual(f.c.bgmTrackIds, []);
+  }
+});

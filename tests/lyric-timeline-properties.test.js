@@ -1,0 +1,275 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+const source = (file) => fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8');
+const sharedUtils = new vm.Script(source('shared-utils.js'), { filename: 'shared-utils.js' });
+const karaoke = new vm.Script(source('karaoke.js') + '\nKaraokeEngine', { filename: 'karaoke.js' });
+const { sanitizeParsedLyrics } = require('../server/utils/track-schema');
+
+function fixture() {
+  const templates = new Map();
+  let visible = null;
+  let seeks = 0;
+  let frameCount = 0;
+  const context = vm.createContext({
+    console: { log() {}, warn: assert.fail },
+    document: { body: { className: '', classList: { add() {} } } },
+    LyricTemplates: {
+      register(template) { templates.set(template.id, template); },
+      get(id) { return templates.get(id); },
+      has(id) { return templates.has(id); },
+    },
+  });
+  context.window = context;
+  sharedUtils.runInContext(context);
+  const engine = karaoke.runInContext(context);
+  context.LyricTemplates.register({
+    id: 'probe',
+    onLyricsLoaded() { visible = null; },
+    onSeek() { seeks += 1; },
+    onFrame(_time, ctx) {
+      frameCount += 1;
+      visible = ctx.getLyrics()[ctx.getLineIndex()]?.text ?? null;
+    },
+  });
+  engine.setTraditional(false);
+  engine.setTemplate('probe');
+  return {
+    utils: context.SharedUtils,
+    engine,
+    visible: () => visible,
+    seeks: () => seeks,
+    frameCount: () => frameCount,
+  };
+}
+
+function seededRandom() {
+  let state = 0x5e41206;
+  return (limit) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor((state / 0x100000000) * limit);
+  };
+}
+
+// A direct scan over the input also defines ties: the last row at a time wins.
+function expectedLine(lines, time) {
+  let line = null;
+  for (const candidate of lines) {
+    if (candidate && Number.isFinite(candidate.time) && candidate.time <= time
+        && (!line || candidate.time >= line.time)) {
+      line = candidate;
+    }
+  }
+  return line;
+}
+
+test('Karaoke follows stable timeline order for shuffled stored lyrics and mixed playback/seeks', () => {
+  const { engine, visible } = fixture();
+  const pick = seededRandom();
+  for (let run = 0; run < 48; run += 1) {
+    const count = 18 + pick(70);
+    const rows = Array.from({ length: count }, (_, i) => ({
+      time: (1 + pick(18)) * 1000,
+      text: 'row ' + i,
+    }));
+    // State restoration sanitizes these rows but has historically preserved their incoming order.
+    const storedRows = sanitizeParsedLyrics(rows);
+    assert.deepEqual(storedRows.map((line) => line.time), rows.map((line) => line.time));
+    engine.loadLyrics('', 'lrc', storedRows);
+    const times = [0, 1000, 19999, 0, ...Array.from({ length: 80 }, () => pick(21) * 1000 + pick(250))];
+    for (const time of times) {
+      engine.update(time);
+      assert.equal(visible(), expectedLine(rows, time)?.text ?? null, 'run ' + run + ', time ' + time);
+    }
+    assert.deepEqual(storedRows.map((line) => line.text), rows.map((line) => line.text));
+  }
+});
+
+test('only finite timestamps participate, with stable ties and a last-line lookup', () => {
+  const { engine, visible, utils } = fixture();
+  const first = { time: 4000, text: 'first at 4000' };
+  const last = { time: 4000, text: 'last at 4000' };
+  const earlier = { time: 1000, text: 'earlier' };
+  const rows = [first, null, { time: NaN, text: 'invalid' }, earlier, last, { time: Infinity, text: 'invalid' }];
+  const ordered = utils.orderedLyricLines(rows);
+  assert.deepEqual(Array.from(ordered), [earlier, first, last]);
+  assert.equal(ordered[1], first);
+  assert.equal(rows[0], first);
+  assert.equal(utils.findLyricLineIndex(ordered, -1, 0), -1);
+  assert.equal(utils.findLyricLineIndex(ordered, NaN, 2), -1);
+  for (const hint of [-1, 0, 1, 2, 3, 100]) {
+    assert.equal(utils.findLyricLineIndex(ordered, 4000, hint), 2);
+  }
+
+  engine.loadLyrics('', 'lrc', rows);
+  engine.update(1500);
+  assert.equal(visible(), 'earlier');
+  engine.update(4000);
+  assert.equal(visible(), 'last at 4000');
+});
+
+test('incomplete parsed lyrics still fall back to the complete original text', () => {
+  const { engine, visible } = fixture();
+  engine.loadLyrics('[00:01]First line\n[00:04]Second line', 'lrc', [
+    { time: 1000, text: 'Partial old parse' }, null,
+  ]);
+  engine.update(1100);
+  assert.equal(visible(), 'First line');
+  engine.update(4100);
+  assert.equal(visible(), 'Second line');
+});
+
+test('Karaoke filters only small, single-line clock jumps and resumes after a genuine seek', () => {
+  const { engine, visible, seeks } = fixture();
+  engine.loadLyrics('', 'lrc', [1000, 2000, 2100, 4000].map((time) => ({ time, text: String(time) })));
+  engine.update(2120);
+  assert.equal(visible(), '2100');
+  const before = seeks();
+  engine.update(2070);
+  assert.equal(visible(), '2100');
+  assert.equal(seeks(), before);
+
+  engine.update(1950);
+  assert.equal(visible(), '1000');
+  assert.equal(seeks(), before + 1);
+  engine.update(4100);
+  engine.setFastMode(true);
+  engine.update(3700);
+  assert.equal(visible(), '4000');
+  engine.update(3500);
+  assert.equal(visible(), '2100');
+  assert.equal(seeks(), before + 2);
+});
+
+test('ending a song clears registry templates and stale frames cannot redraw it', () => {
+  const { engine, visible, frameCount } = fixture();
+  engine.loadLyrics('', 'lrc', [{ time: 1000, text: 'old' }]);
+  engine.update(1000);
+  assert.equal(visible(), 'old');
+  engine.clearDisplay({ hard: true });
+  const count = frameCount();
+  engine.update(1000);
+  assert.equal(visible(), null);
+  assert.equal(engine.getLyrics().length, 0);
+  assert.equal(frameCount(), count);
+  engine.loadLyrics('', 'lrc', [{ time: 1000, text: 'new' }]);
+  engine.update(1000);
+  assert.equal(visible(), 'new');
+});
+
+test('late romanization attaches by original text and timestamp after a song changes', () => {
+  const { engine } = fixture();
+  const pick = seededRandom();
+  for (let run = 0; run < 24; run += 1) {
+    const time = pick(12) * 1000;
+    const oldText = 'old ' + run;
+    const newText = 'new ' + run;
+    engine.loadLyrics('', 'lrc', [{ time, text: oldText }]);
+    engine.loadLyrics('', 'lrc', [{ time, text: newText }]);
+    engine.updateRomanization([
+      { time, text: oldText, phonetic: 'old reading' },
+      { time: time + 1, text: newText, phonetic: 'wrong time' },
+    ]);
+    assert.equal(engine.getLyrics()[0].phonetic, undefined);
+    engine.updateRomanization([{ time, text: newText, phonetic: 'matching reading' }]);
+    assert.equal(engine.getLyrics()[0].phonetic, 'matching reading');
+  }
+});
+
+function prompterFixture() {
+  const listeners = new Map();
+  const elements = new Map();
+  const makeElement = () => ({
+    options: [],
+    style: { setProperty() {} },
+    classList: { add() {}, remove() {}, toggle() {} },
+    addEventListener() {},
+    setAttribute() {},
+  });
+  const lyricView = makeElement();
+  let rows = [];
+  Object.defineProperty(lyricView, 'innerHTML', {
+    set(html) {
+      this.html = html;
+      rows = Array.from(html.matchAll(/class="pt-line" data-index="\d+">\s*<div class="pt-line-text">([^<]*)/g), ([, text]) => {
+        const classes = new Set();
+        return {
+          text, classes,
+          classList: {
+            add: (...names) => names.forEach((name) => classes.add(name)),
+            remove: (...names) => names.forEach((name) => classes.delete(name)),
+          },
+          scrollIntoView() {},
+        };
+      });
+    },
+  });
+  lyricView.querySelector = (selector) => rows[Number(selector.match(/\d+/)?.[0])] || null;
+  lyricView.querySelectorAll = () => rows.filter(({ classes }) => classes.has('pt-line--active') || classes.has('pt-line--next'));
+  elements.set('pt-lyrics', lyricView);
+
+  const context = vm.createContext({
+    console: { log() {} },
+    document: {
+      body: makeElement(),
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, makeElement());
+        return elements.get(id);
+      },
+      querySelector: () => null,
+      addEventListener() {},
+    },
+    localStorage: { getItem: (key) => key === 'es-prompter-appearance' ? '{"showRomaji":true}' : null },
+    performance: { now: () => 0 },
+    SocketClient: {
+      init() {},
+      on(event, listener) { listeners.set(event, listener); },
+      sendWithCallback() {},
+    },
+    addEventListener() {},
+  });
+  context.window = context;
+  sharedUtils.runInContext(context);
+  vm.runInContext(source('playlist-state.js'), context);
+  vm.runInContext(source('prompter.js'), context);
+  return {
+    send: (event, data) => listeners.get(event)(data),
+    active: () => rows.find(({ classes }) => classes.has('pt-line--active'))?.text ?? null,
+    html: () => lyricView.html,
+  };
+}
+
+test('Prompter displays sorted playback or recovery lyrics and rejects a reading from a previous song', () => {
+  const f = prompterFixture();
+  const track = (id) => ({
+    id, autoplay: false,
+    parsedLyrics: [
+      { time: 4000, text: id + '-first at 4000' },
+      { time: 1000, text: id + '-early' },
+      { time: 4000, text: id + '-last at 4000' },
+    ],
+  });
+  f.send('play:track', track('old'));
+  f.send('play:seek', 1.25);
+  assert.equal(f.active(), 'old-early');
+  f.send('play:seek', 4.25);
+  assert.equal(f.active(), 'old-last at 4000');
+  f.send('state:sync', { currentTrack: track('new'), currentTime: 4.25, isPlaying: false });
+  assert.equal(f.active(), 'new-last at 4000');
+
+  f.send('lyrics:romanized', { parsedLyrics: [{ time: 4000, text: 'old-last at 4000', phonetic: 'stale reading' }] });
+  assert.doesNotMatch(f.html(), /stale reading/);
+  f.send('lyrics:romanized', { parsedLyrics: [{ time: 4000, text: 'new-last at 4000', phonetic: 'matching reading' }] });
+  assert.match(f.html(), /matching reading/);
+  assert.equal(f.active(), 'new-last at 4000');
+
+  f.send('play:seek', 0);
+  assert.equal(f.active(), null);
+  f.send('play:stop');
+  assert.doesNotMatch(f.html(), /new-last/);
+});

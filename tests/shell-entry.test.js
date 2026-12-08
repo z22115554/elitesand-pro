@@ -129,6 +129,8 @@ test('shell-entry.js 只呼叫 shell-boot；index.js 不受影響（node server/
 
 function shellHarness(fsImpl) {
   const forks = [];
+  const windows = [];
+  const handlers = new Map();
   const child = new EventEmitter();
   child.pid = 4321;
   child.postMessage = () => {};
@@ -139,7 +141,15 @@ function shellHarness(fsImpl) {
     getPath: () => path.join(os.tmpdir(), 'elitesand-shell-entry-unit'), quit() {}, exit() {},
   });
   class FakeWindow extends EventEmitter {
-    constructor() { super(); this.webContents = { setWindowOpenHandler: () => {}, on: () => {} }; }
+    constructor() {
+      super();
+      windows.push(this);
+      this.webContents = new EventEmitter();
+      this.webContents.setWindowOpenHandler = (handler) => { this.open = handler; };
+    }
+    removeMenu() { this.menuRemoved = true; }
+    setAlwaysOnTop(value) { this.pinned = value; }
+    isAlwaysOnTop() { return this.pinned; }
     async loadURL(url) { this.loadedUrl = url; this.emit('ready-to-show'); }
     show() {} hide() {} focus() {} isMinimized() { return false; }
   }
@@ -157,13 +167,13 @@ function shellHarness(fsImpl) {
     nativeImage: { createFromPath: () => ({}) },
     clipboard: { writeText: () => {} },
     powerSaveBlocker: { start: () => 1, stop: () => {} },
-    ipcMain: { handle: () => {}, on: () => {} },
+    ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), on: () => {} },
     processObject: { env: {}, platform: 'win32' },
     fsImpl: { mkdirSync: () => {}, ...fsImpl },
     probeHealthImpl: async () => { if (!started) { started = true; return { state: 'free' }; } return { state: 'healthy', payload: { status: 'ok' } }; },
     delay: async () => {},
   });
-  return { desktop, forks };
+  return { desktop, forks, windows, handlers, FakeWindow };
 }
 
 test('桌面殼：server/shell-entry.js 在就 fork 它，不在（或查不到）就照舊 fork index.js', async () => {
@@ -179,5 +189,65 @@ test('桌面殼：server/shell-entry.js 在就 fork 它，不在（或查不到�
     assert.equal(forks.length, 1);
     assert.equal(path.basename(forks[0]), expected);
     assert.equal(path.basename(path.dirname(forks[0])), 'server');
+  }
+});
+
+test('desktop prompter uses a framed sandbox and only a live prompter child can change its persisted pin', async () => {
+  let preference;
+  const { desktop, windows, handlers, FakeWindow } = shellHarness({
+    readFileSync: (file) => path.basename(file) === 'prompter-window.json' && preference !== undefined
+      ? preference
+      : fs.readFileSync(file, 'utf8'),
+    writeFileSync: (file, contents) => {
+      assert.equal(path.basename(file), 'prompter-window.json');
+      preference = contents;
+    },
+  });
+  await desktop.start();
+  const main = windows[0];
+  const livePort = new URL(main.loadedUrl).port;
+  const getPin = handlers.get('elitesand:prompter-pin-get');
+  const setPin = handlers.get('elitesand:prompter-pin-set');
+  assert.equal(getPin({ sender: main.webContents }), null);
+  assert.equal(setPin({ sender: main.webContents }, true), null);
+  assert.equal(preference, undefined);
+  for (const host of ['127.0.0.1', 'localhost']) {
+    const origin = 'http://' + host + ':' + livePort;
+    for (const suffix of ['', '?lang=ja', '#current']) {
+      const url = origin + '/prompter' + suffix;
+      const outcome = main.open({ url });
+      assert.equal(outcome.action, 'allow');
+      const options = outcome.overrideBrowserWindowOptions;
+      assert.equal(options.frame, true);
+      assert.equal(options.webPreferences.contextIsolation, true);
+      assert.equal(options.webPreferences.nodeIntegration, false);
+      assert.equal(options.webPreferences.sandbox, true);
+      assert.equal(path.basename(options.webPreferences.preload), 'prompter-preload.js');
+
+      const child = new FakeWindow();
+      main.webContents.emit('did-create-window', child, { url });
+      assert.equal(child.menuRemoved, true);
+      const event = { sender: child.webContents };
+      assert.deepEqual(getPin(event), { pinned: false });
+      assert.deepEqual(setPin(event, true), { pinned: true });
+      const replacement = new FakeWindow();
+      main.webContents.emit('did-create-window', replacement, { url });
+      assert.deepEqual(getPin({ sender: replacement.webContents }), { pinned: true });
+      assert.deepEqual(setPin({ sender: replacement.webContents }, false), { pinned: false });
+      child.emit('closed');
+      replacement.emit('closed');
+      assert.equal(getPin(event), null);
+      assert.equal(setPin(event, true), null);
+      assert.deepEqual(JSON.parse(preference), { alwaysOnTop: false });
+      assert.deepEqual(child.open({ url }), { action: 'deny' });
+      for (const [target, prevented] of [[origin + '/panel', false], ['https://example.test/prompter', true]]) {
+        let blocked = false;
+        child.webContents.emit('will-navigate', { preventDefault() { blocked = true; } }, target);
+        assert.equal(blocked, prevented);
+      }
+    }
+    for (const url of [origin + '/panel', origin + '/prompter/extra', origin + '/prompter/', 'https://example.test/prompter', 'http://' + host + ':' + (Number(livePort) + 1) + '/prompter']) {
+      assert.deepEqual(main.open({ url }), { action: 'deny' }, url);
+    }
   }
 });

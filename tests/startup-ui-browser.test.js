@@ -85,11 +85,15 @@ async function fixture(browser, file) {
       await page.evaluate(() => document.fonts.load('16px AuditCJK'));
       await page.screenshot({ path: path.join(process.env.ELITESAND_TEST_SCREENSHOTS, 'lyrics-timeline.png') });
     }
-    // Only the chosen input changes; no row nodes are removed over 100 edits.
+    // Only the targeted inputs change; no row nodes are replaced during 100 edits.
     const timelineMutations = await page.evaluate(async () => {
       const observer = new MutationObserver(() => {});
       observer.observe(AppShared.dom.ltRows, { childList: true, subtree: true });
-      for (let i = 0; i < 100; i++) AppShared.dom.ltRows.querySelector('[data-lt-nudge="100"]').click();
+      for (let i = 0; i < 100; i++) {
+        const row = 1 + (i * 83 % 239);
+        const delta = i % 3 ? 100 : -100;
+        AppShared.dom.ltRows.querySelector('[data-lt-nudge="' + delta + '"][data-idx="' + row + '"]').click();
+      }
       const count = observer.takeRecords().length; observer.disconnect(); return count;
     });
     assert.equal(timelineMutations, 0);
@@ -102,13 +106,13 @@ async function fixture(browser, file) {
       if ('lyrics' in AppShared.state.playlist[0]) throw new Error('A must be a summary after switching to B');
       AppShared.dom.ltRows.querySelector('[data-lt-tap="0"]').click();
     });
-    assert.equal(await inputs.nth(0).inputValue(), '0:22.44');
+    assert.equal(await inputs.nth(0).inputValue(), '0:12.44');
     assert.match(await page.evaluate(() => lastToast), /Song A/);
     await page.evaluate(() => AppShared.dom.ltApply.click());
     assert.equal(await page.evaluate(() => applied[0][0]), 'A');
     assert.equal(await page.evaluate(() => applied[0][1]), '[00:00.00]測試歌詞');
     assert.equal(await page.evaluate(() => applied[0][2]), 'lrc');
-    assert.equal(await page.evaluate(() => applied[0][3].find((line) => line.text === '測試歌詞 1').time), 22440);
+    assert.equal(await page.evaluate(() => applied[0][3].find((line) => line.text === '測試歌詞 1').time), 12440);
     // Removed source track: do not write the editor data into whichever song is playing.
     await page.evaluate(() => {
       AppShared.state.currentTrackIndex = 1; AppShared.dom.btnLyricsTimeline.click();
@@ -116,6 +120,70 @@ async function fixture(browser, file) {
       AppShared.dom.ltApply.click();
     });
     assert.equal(await page.evaluate(() => applied.length), 1);
+
+    const { catalogs } = require('../public/js/i18n');
+    await page.evaluate((catalog) => {
+      window.beforeTimelineLocaleTest = I18n.t;
+      I18n.t = (key) => key.startsWith('lyricsTimeline.') ? catalog[key] || key : beforeTimelineLocaleTest(key);
+    }, catalogs['zh-TW']);
+    // Check the actual controls and paint rules at several widths with short and long source tokens.
+    for (const width of [520, 760, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const stem of ['longEnglishWord', '逐字歌詞', 'écho👩🏽‍🎤']) {
+        const long = stem.repeat(12);
+        await page.evaluate(({ stem, long }) => {
+          const lines = [stem, long].map((text, i) => ({
+            time: 1000 + i * 2000, text: text + '歌', words: [
+              { text, start: 0, duration: 500 }, { text: '歌', start: 500, duration: 500 },
+            ],
+          }));
+          AppShared.state.playlist = [{ id: 'timeline-layout', title: 'Toolbar', lyrics: 'fixture', lyricsType: 'krc', parsedLyrics: lines }];
+          AppShared.state.currentTrackIndex = 0;
+          AppShared.dom.btnLyricsTimeline.click();
+        }, { stem, long });
+        for (let rowIndex = 0; rowIndex < 2; rowIndex++) {
+          const toggle = page.locator('[data-lt-words="' + rowIndex + '"]');
+          assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+          assert.equal(await toggle.locator('.lt-wt-open').isVisible(), true);
+          assert.equal(await toggle.locator('.lt-wt-close').isVisible(), false);
+          await toggle.click();
+          assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+          assert.equal(await toggle.locator('.lt-wt-open').isVisible(), false);
+          assert.equal(await toggle.locator('.lt-wt-close').isVisible(), true);
+          const area = page.locator('.lt-words');
+          const chips = area.locator('[data-lt-chip]');
+          await chips.first().click();
+          const toolbar = area.locator('.lt-wsel');
+          const label = toolbar.locator('b');
+          const labelStyle = await label.evaluate((el) => {
+            const { textOverflow, whiteSpace } = getComputedStyle(el);
+            return { textOverflow, whiteSpace, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+          });
+          assert.equal(labelStyle.textOverflow, 'ellipsis');
+          assert.equal(labelStyle.whiteSpace, 'nowrap');
+          if (rowIndex === 1) assert.ok(labelStyle.scrollWidth > labelStyle.clientWidth);
+          const buttons = await toolbar.locator('button').evaluateAll((nodes) => nodes.map((node) => {
+            const { top, right } = node.getBoundingClientRect();
+            return { top, right, groupRight: node.parentElement.getBoundingClientRect().right };
+          }));
+          assert.ok(buttons.every((button) => button.right <= button.groupRight + 1), 'toolbar controls stay within the group at ' + width);
+          if (width >= 760) assert.equal(new Set(buttons.map((button) => button.top)).size, 1, [width, stem, rowIndex].join(" / "));
+          const merge = toolbar.locator('[data-lt-act="wmerge"]');
+          assert.equal(await merge.isEnabled(), true);
+          const activeOpacity = await merge.evaluate((el) => Number(getComputedStyle(el).opacity));
+          await chips.last().click();
+          assert.equal(await merge.isDisabled(), true);
+          assert.equal(await toolbar.locator('[data-lt-act="wsplit"]').isDisabled(), true);
+          assert.ok((await merge.evaluate((el) => Number(getComputedStyle(el).opacity))) < activeOpacity);
+          assert.equal(await merge.evaluate((el) => getComputedStyle(el).cursor), 'not-allowed');
+          await toggle.click();
+          assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+          assert.equal(await area.count(), 0);
+        }
+        await page.evaluate(() => AppShared.dom.ltCancel.click());
+      }
+    }
+    await page.evaluate(() => { I18n.t = beforeTimelineLocaleTest; });
     const previewMutations = await page.evaluate(() => {
       const track = { id: 'sync-track', title: 'Sync track', lyrics: '[00:00.00]測試歌詞' };
       const payload = { playlist: [track], currentTrack: track };

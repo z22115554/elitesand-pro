@@ -32,7 +32,7 @@ function hashFile(file, createReadStream = fs.createReadStream) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
     let stream;
-    try { stream = createReadStream(file); } catch (error) { reject(error); return; }
+    try { stream = createReadStream(file, { highWaterMark: 1024 * 1024 }); } catch (error) { reject(error); return; }
     stream.on('data', (chunk) => hash.update(chunk));
     stream.once('error', reject);
     stream.once('end', () => resolve(hash.digest('hex')));

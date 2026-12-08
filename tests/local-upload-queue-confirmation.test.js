@@ -4,9 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { createRequire } = require('node:module');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const source = process.env.ELITESAND_LOCAL_UPLOAD_BASE ? read('base.js') : read('public/js/app-youtube-import.js');
-const server = read('server/routes/handlers/playlist.js');
+const serverPath = path.join(__dirname, '..', 'server/routes/handlers/playlist.js');
+const server = fs.readFileSync(serverPath, 'utf8');
 function part(s, from, to) {
   const a = s.indexOf(from), b = s.indexOf(to, a + from.length);
   assert.ok(a >= 0 && b > a);
@@ -21,20 +23,40 @@ function fixture({ upload, dropAck = null, limit = 2, starting = [] } = {}) {
   const dom = { dropZone: {}, fileInput: null, browseBtn: null };
   const audio = { id: 'file-fixture', title: 'A' };
   const audio2 = { id: 'file-fixture-2', title: 'B' };
-  let registered, localMarkupRenders = 0;
-  const serverEnv = {
-    socket: { on(_evt, fn) { registered = fn; } }, sanitizePlaylist: tracks => tracks,
-    assignFreshEntryIds: rows => rows.map((row, id) => ({ ...row, entryId: 'assigned-' + id })),
-    MAX_PLAYLIST_SIZE: limit, playState, getPublicPlaylist: () => playState.playlist,
-    emitPlaylistUpdate() { state.playlist = playState.playlist.map(row => ({ ...row })); },
-    emitSetlist() {}, broadcastState() {}, persistState() {},
-    applyCommunityOffsetSuggestion: async () => {}, ctx: {}, io: {}, log: { warn() {} },
+  let localMarkupRenders = 0;
+  const serverModule = { exports: {} };
+  const requireServer = createRequire(serverPath);
+  const handlers = new Map();
+  const deps = {
+    '../../utils/logger': { createLogger: () => ({ warn() {} }) },
+    '../../utils/socket-broadcast': {
+      emitToAccessRooms(_io, _event, playlist) { state.playlist = playlist.map(row => ({ ...row })); },
+    },
+    '../../utils/track-schema': {
+      ...requireServer('../../utils/track-schema'),
+      MAX_PLAYLIST_SIZE: limit,
+      assignFreshEntryIds: rows => rows.map((row, index) => ({ ...row, entryId: 'assigned-' + index })),
+    },
+    '../../services/playlist-export-store': {},
+    '../../services/library-store': {},
+    '../../services/lyric-offset-sync': {},
   };
-  vm.runInNewContext(part(server, "  socket.on('playlist:add'", "  // 直播中的 Twitch 點歌"), serverEnv);
+  vm.runInNewContext(server, {
+    module: serverModule,
+    require: name => deps[name] ?? requireServer(name),
+  });
+  serverModule.exports({}, { on: (event, handler) => handlers.set(event, handler) }, {
+    playState,
+    trackOffsets: new Map([[audio.id, 0], [audio2.id, 0]]),
+    getPublicPlaylist: () => playState.playlist,
+    emitSetlist() {},
+    broadcastState() {},
+    persistState() {},
+  });
   function dispatch(type, tracks, cb) {
     sent.push(type);
     if (dropAck === 'DISCONNECTED') { cb?.(null, { code: dropAck }); return; }
-    registered(tracks, (ack) => {
+    handlers.get(type)(tracks, (ack) => {
       if (dropAck) cb?.(null, { code: dropAck });
       else cb?.(ack);
     });

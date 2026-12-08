@@ -194,9 +194,10 @@ window.AppShared = (function () {
     let kana = 0;
     for (const l of lines) {
       const text = l && typeof l.text === 'string' ? l.text : '';
-      if (!/[぀-ヿ㐀-鿿]/.test(text)) continue;
+      const hasKana = KANA_RE.test(text);
+      if (!hasKana && !/[぀-ヿ㐀-鿿]/.test(text)) continue;
       total += 1;
-      if (KANA_RE.test(text)) kana += 1;
+      if (hasKana) kana += 1;
     }
     const result = kana > 0 && kana * 3 >= total;
     japaneseMemo.set(lines, result);

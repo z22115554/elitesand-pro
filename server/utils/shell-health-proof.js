@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const HEX_256 = /^[a-f0-9]{64}$/;
 const SHELL_HEALTH_KEY_ENV = 'ELITESAND_SHELL_HEALTH_KEY';
 
+const SHELL_SERVER_LISTENING = 'elitesand:server-listening';
+
 function consumeShellHealthKey(env = process.env) {
   const key = env[SHELL_HEALTH_KEY_ENV];
   // Do not pass the shell capability to downloaded tools or later child processes.
@@ -25,4 +27,4 @@ function verifyShellHealthProof(key, challenge, port, proof) {
   return expected !== null && crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(proof, 'hex'));
 }
 
-module.exports = { SHELL_HEALTH_KEY_ENV, consumeShellHealthKey, createShellHealthProof, verifyShellHealthProof };
+module.exports = { SHELL_HEALTH_KEY_ENV, SHELL_SERVER_LISTENING, consumeShellHealthKey, createShellHealthProof, verifyShellHealthProof };

@@ -285,3 +285,194 @@ test.after(() => {
   jobs._resetForTests();
   safeRemove(ROOT);
 });
+
+test('SongFormer worker loads the upstream inference functions with optional training-only imports', { timeout: 25000 }, async (t) => {
+  const { spawn, spawnSync } = require('node:child_process');
+  const python = process.env.ELITESAND_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const probe = spawnSync(python, ['-I', '-c', 'import sys; assert sys.version_info >= (3, 9)'], { windowsHide: true, timeout: 3500 });
+  if (probe.error?.code === 'ENOENT' || probe.status !== 0) {
+    t.skip('Python 3.9 or newer required to spawn the production worker');
+    return;
+  }
+  const fixture = path.join(ROOT, 'songformer-worker');
+  const appHome = path.join(fixture, 'src', 'SongFormer');
+  fs.mkdirSync(path.join(appHome, 'ckpts'), { recursive: true });
+  fs.writeFileSync(path.join(appHome, 'ckpts', 'fixture.txt'), 'fixture checkpoint');
+  // The real loader should skip optional UI imports, but retain the inference imports,
+  // top-level configuration, checkpoint function and paths relative to model sources.
+  fs.writeFileSync(path.join(fixture, 'app.py'), [
+    'import json',
+    'import os',
+    'import gradio_module_for_fixture_only as gradio',
+    'import matplotlib_module_for_fixture_only as matplotlib',
+    'from msaf.eval import compute_results',
+    'CONFIG = "SongFormer.yaml"',
+    'raise RuntimeError("demo UI must not start")',
+    'def load_checkpoint(path):',
+    '    return open(path, encoding="utf-8").read()',
+    'def initialize_models(name, checkpoint, config):',
+    '    assert (name, checkpoint, config) == ("SongFormer", "SongFormer.safetensors", CONFIG)',
+    '    assert load_checkpoint("ckpts/fixture.txt") == "fixture checkpoint"',
+    '    if os.environ["ELITESAND_WORKER_CASE"] == "native":',
+    '        assert compute_results(4) == 8',
+    '    if os.environ["ELITESAND_WORKER_CASE"] == "missing":',
+    '        try:',
+    '            compute_results(4)',
+    '        except RuntimeError as error:',
+    '            assert "inference only" in str(error)',
+    '        else:',
+    '            raise AssertionError("training-only fallback did not fail explicitly")',
+    '    if os.environ["ELITESAND_WORKER_CASE"] == "load-error":',
+    '        raise OSError("fixture checkpoint not usable")',
+    'def process_audio(input_path):',
+    '    if os.environ["ELITESAND_WORKER_CASE"] == "oom":',
+    '        raise RuntimeError("CUDA out of memory (fixture)")',
+    '    return None, json.load(open(input_path, encoding="utf-8"))',
+    'def format_as_segments(sections):',
+    '    return sections',
+  ].join('\n'));
+  const launcher = [
+    'import builtins, os, runpy, sys, types',
+    'kind = os.environ["ELITESAND_WORKER_CASE"]',
+    'torch = types.ModuleType("torch")',
+    'torch.cuda = types.SimpleNamespace(is_available=lambda: kind != "cpu", synchronize=lambda: None, empty_cache=lambda: None)',
+    'sys.modules["torch"] = torch',
+    'if kind == "native":',
+    '    msaf = types.ModuleType("msaf")',
+    '    msaf.eval = types.ModuleType("msaf.eval")',
+    '    msaf.eval.compute_results = lambda value: value * 2',
+    '    sys.modules["msaf"] = msaf',
+    '    sys.modules["msaf.eval"] = msaf.eval',
+    'else:',
+    '    original_import = builtins.__import__',
+    '    def fixture_import(name, *args, **kwargs):',
+    '        if name == "msaf.eval" and name not in sys.modules:',
+    '            raise ModuleNotFoundError("msaf intentionally omitted from the inference fixture")',
+    '        return original_import(name, *args, **kwargs)',
+    '    builtins.__import__ = fixture_import',
+    'worker = runpy.run_path(sys.argv[1])',
+    'worker["main"].__globals__["_enable_sdpa_patch"] = lambda: None',
+    'worker["main"]()',
+  ].join('\n');
+  const file = path.join(__dirname, '../ai/section_worker.py');
+  function run(kind, id, inputPath) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(python, ['-I', '-B', '-X', 'utf8', '-c', launcher, file], {
+        windowsHide: true, env: { ...process.env, ELITESAND_WORKER_CASE: kind, PYTHONUTF8: '1' },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let stdout = '', stderr = '';
+      const expiry = setTimeout(() => { child.kill(); reject(new Error(id + ' worker timeout')); }, 7000);
+      child.stdout.setEncoding('utf8').on('data', (part) => { stdout += part; });
+      child.stderr.setEncoding('utf8').on('data', (part) => { stderr += part; });
+      child.stdin.on('error', reject);
+      child.on('error', (error) => { clearTimeout(expiry); reject(error); });
+      child.on('close', (code) => {
+        clearTimeout(expiry);
+        if (code !== 0) { reject(new Error(id + ' worker exited ' + code + '\n' + stderr)); return; }
+        try { resolve(stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line))); }
+        catch (error) { reject(new Error(id + ' emitted invalid JSONL: ' + stdout, { cause: error })); }
+      });
+      // The worker interprets stdin EOF as supervisor cancellation. Keep the pipe
+      // open until the process exits, just like section_supervisor.py does.
+      child.stdin.write(JSON.stringify({ id, params: { inputPath, songformerDir: fixture } }) + '\n');
+    });
+  }
+  const kinds = ['native', 'missing', 'cpu', 'load-error', 'oom', 'bad-input'];
+  let seed = 0x7e71fea9;
+  const choose = (limit) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed / 0x100000000 * limit);
+  };
+  for (let i = 0; i < 24; i += 1) {
+    const kind = kinds[i % kinds.length];
+    const labels = ['verse', 'chorus', 'bridge', 'outro'];
+    let time = 0;
+    const sections = Array.from({ length: 1 + choose(12) }, () => {
+      const start = time;
+      time += (1 + choose(900)) / 100;
+      return { start, end: time, label: labels[choose(labels.length)] };
+    });
+    const id = 'segment-fixture-' + i;
+    const inputPath = path.join(fixture, id + '.json');
+    if (kind !== 'bad-input') fs.writeFileSync(inputPath, JSON.stringify(sections));
+    const messages = await run(kind, id, inputPath);
+    assert.ok(messages.every((message) => message.id === id));
+    const stages = messages.filter(({ event }) => event === 'progress').map(({ stage }) => stage);
+    const last = messages.at(-1);
+    if (kind === 'native' || kind === 'missing') {
+      assert.deepEqual(stages, ['load', 'inference'], JSON.stringify(messages));
+      assert.deepEqual(last.result.sections, sections);
+    } else {
+      assert.deepEqual(stages, kind === 'bad-input' ? [] : kind === 'oom' ? ['load', 'inference'] : ['load']);
+      assert.equal(last.error.code, { cpu: 'PROVIDER_UNAVAILABLE', 'load-error': 'INTERNAL', oom: 'GPU_OOM', 'bad-input': 'INPUT_UNREADABLE' }[kind]);
+      assert.equal(last.error.retryable, kind === 'load-error' || kind === 'oom');
+    }
+  }
+});
+
+test('a previous section runtime only repairs packages and advances the marker after successful imports', async () => {
+  const { createRequire } = require('node:module');
+  const { runInNewContext } = require('node:vm');
+  const providerPath = require.resolve('../server/services/section-runtime-provider');
+  const source = fs.readFileSync(providerPath, 'utf8');
+  const actualRequire = createRequire(providerPath);
+  const base = { pythonEmbedVersion: '3.11.9', pipInstallDone: true, sourceReady: true };
+  const files = Object.keys(provider.WEIGHT_MD5);
+  for (let trial = 0; trial < 36; trial += 1) {
+    const fail = trial % 3 === 0;
+    const legacy = trial % 2 === 0 ? {} : { packagesRevision: provider.PACKAGES_REVISION - 1 };
+    const aiDataDir = path.join(ROOT, 'package-repair', String(trial));
+    const calls = [], phases = [];
+    const published = {};
+    const weights = Object.fromEntries(files.map((name) => [name, { size: 50000 + trial, mtimeMs: 1730000000000 + trial }]));
+    let marker = { ...base, ...legacy, weights };
+    const fakeFs = {
+      existsSync: (name) => name.endsWith('python.exe') || name.endsWith('SongFormer'),
+      readFileSync(name) { assert.match(name, /\.installed\.json$/); return JSON.stringify(marker); },
+      writeFileSync(name, text) {
+        assert.match(name, /\.installed\.json$/);
+        published.marker = marker = JSON.parse(text);
+      },
+      statSync: () => ({ size: 50000 + trial, mtimeMs: 1730000000000 + trial }),
+      createReadStream: () => assert.fail('matching cached fingerprints must not reopen existing weights'),
+    };
+    const module = { exports: {} };
+    runInNewContext(source, {
+      module,
+      require(name) {
+        if (name === 'fs') return fakeFs;
+        if (name === '../utils/app-paths') return { aiDataDir, assertAiStorageWritable() {} };
+        if (name === '../utils/logger') return { createLogger: () => ({ info() {}, warn() {}, error() {} }) };
+        if (name === './ai-runtime-provider') return {
+          fetchToFile: () => assert.fail('legacy package repair must not fetch weights or source'),
+          parseToolProgress: () => ({}),
+          async runPythonStep(args, options) {
+            calls.push({ args: Array.from(args), cwd: options.cwd, python: options.pythonExe });
+            if (args[0] === '-c' && fail) throw new Error('injected model package import failure');
+          },
+        };
+        return actualRequire(name);
+      },
+    }, { filename: providerPath });
+    const runtime = module.exports;
+    const repair = runtime.downloadRuntime({ onProgress: (status) => phases.push(status.stage), platform: 'win32' });
+    if (fail) {
+      await assert.rejects(repair, /model package import failure/);
+      assert.equal(published.marker, undefined);
+      assert.equal(runtime.getDownloadStatus().stage, 'error');
+    } else {
+      assert.equal((await repair).ok, true);
+      assert.equal(published.marker.packagesRevision, provider.PACKAGES_REVISION);
+      assert.deepEqual(published.marker.weights, weights);
+      assert.equal(runtime.getDownloadStatus().overallPercent, 100);
+    }
+    assert.deepEqual(phases, ['repair-packages', 'verify-packages']);
+    assert.equal(calls.length, 4);
+    assert.ok(calls.slice(0, 2).every(({ args }) => args.includes('--require-hashes')));
+    assert.ok(calls[2].args.includes('--no-deps'));
+    assert.match(String(calls[3].args[1]), /from|import torch/);
+    assert.match(calls[3].args[1], /transformers\.__version__ == "4\.51\.1"/);
+    assert.ok(calls.every(({ python }) => python === runtime.PYTHON_EXE));
+  }
+});

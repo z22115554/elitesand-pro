@@ -365,3 +365,107 @@ test('清單摘要只對需要註明出處的來源帶 lyricsSource', () => {
   assert.ok(source.includes("const CREDITED_LYRIC_SOURCES = new Set(['lrcred']);"));
   assert.ok(source.includes('...(CREDITED_LYRIC_SOURCES.has(track.lyricsSource) ? { lyricsSource: track.lyricsSource } : {}),'));
 });
+
+test('lrc.red rejects wrong recordings and respects independent search and TTML budgets across candidate permutations', async () => {
+  const ids = ['ZZZ062600001', 'ZZZ062600002', 'ZZZ062600003', 'ZZZ062600004'];
+  const artist = 'Fixture Band';
+  const title = 'Paper Boats';
+  for (let i = 0; i < 12; i++) {
+    reset();
+    const duration = 166 + i * 11;
+    const suitable = { artist, title, duration };
+    const hits = [
+      { isrc: ids[0], ...suitable },
+      { isrc: ids[1], ...suitable, title: title + ' (Live)' },
+      { isrc: ids[2], ...suitable, artist: 'Different Band', duration: duration + 28 },
+      { isrc: ids[3], ...suitable, duration: duration + 18 },
+      { isrc: 'invalid', ...suitable },
+    ];
+    let firstAttempt = true;
+    route = (input) => {
+      const url = new URL(input);
+      if (url.pathname === '/search.json') {
+        const rotation = i % hits.length;
+        if (i % 3 === 0 && firstAttempt) { firstAttempt = false; return response(200, { hits: [] }); }
+        return response(200, { hits: [...hits.slice(rotation), ...hits.slice(0, rotation)] });
+      }
+      assert.equal(url.pathname, '/s/' + ids[0] + '.ttml');
+      return response(200, fixture(i % 2 ? 'word-duet.ttml' : 'line-only.ttml'));
+    };
+    const variants = [{ artist, title }, ...Array.from({ length: 6 }, (_, n) => ({ artist, title: title + ' alias ' + n }))];
+    const picked = await LyricsEngine.lookupLrcRed(variants, duration);
+    assert.equal(picked.source, 'lrcred');
+    assert.equal(picked.sourceRef, ids[0]);
+    assert.equal(picked.sourceUrl, 'https://lrc.red/s/' + ids[0]);
+    assert.equal(picked.type, i % 2 ? 'krc' : 'lrc');
+    assert.equal(calls.filter(({ url }) => new URL(url).pathname === '/search.json').length, i % 3 === 0 ? 2 : 1);
+    assert.equal(calls.filter(({ url }) => url.includes('.ttml')).length, 1);
+
+    reset();
+    let q = 0;
+    route = (input) => {
+      const url = new URL(input);
+      if (url.pathname === '/search.json') {
+        const pass = q++;
+        return response(200, { hits: Array.from({ length: i % 2 ? i % 4 + 2 : 0 }, (_, n) => ({
+          ...suitable, isrc: 'ZZZ0626' + String(10000 + pass * 100 + n),
+        })) });
+      }
+      return response(200, fixture('untimed.ttml'));
+    };
+    assert.equal(await LyricsEngine.lookupLrcRed(variants, duration), null);
+    if (i % 2) assert.ok(q >= 1 && q <= 3);
+    else assert.equal(q, 3);
+    assert.equal(calls.filter(({ url }) => url.includes('.ttml')).length, i % 2 ? 2 : 0);
+    assert.ok(calls.slice(1).every(({ at }, k) => at - calls[k].at >= 1000));
+  }
+});
+
+test('candidate credit links stay on the lrc.red song page or homepage and can be opened without applying lyrics', () => {
+  const vm = require('node:vm');
+  const { isLrcRedCreditUrl } = require('../electron/shell');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/lyric-extras.js'), 'utf8');
+  const start = source.indexOf('  function buildCandidateEl(');
+  const end = source.indexOf('  function applyCandidate(', start);
+  assert.ok(start >= 0 && end > start);
+  const applied = [];
+  function card() {
+    const click = new Map();
+    const model = {
+      classList: { add() {} },
+      addEventListener: (name, handler) => click.set(name, handler),
+      querySelector: () => model.innerHTML.includes('candidate-source-link') ? {
+        addEventListener: (name, handler) => click.set('link:' + name, handler),
+      } : null,
+      click,
+    };
+    return model;
+  }
+  const build = vm.runInNewContext(source.slice(start, end) + '\nbuildCandidateEl', {
+    document: { createElement: card }, window: {}, applyCandidate: (candidate) => applied.push(candidate),
+    escapeHtml: (text) => String(text).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'),
+  });
+  const body = { querySelectorAll: () => [] };
+  for (let i = 0; i < 24; i++) {
+    const ref = 'ZZZ0626' + String(20000 + i);
+    const canonical = 'https://lrc.red/s/' + ref;
+    const sourceUrl = [canonical, canonical + '?x=1', 'https://example.test/s/' + ref, '', canonical + '.ttml'][i % 5];
+    const c = { source: i % 4 ? 'lrcred' : 'qqmusic', sourceLabel: i % 4 ? 'lrc.red' : 'QQ', sourceUrl, lineCount: 4, preview: [] };
+    const view = build(body, c);
+    if (c.source === 'lrcred') {
+      const href = view.innerHTML.match(/href="([^"]+)"/)?.[1];
+      assert.equal(href, sourceUrl === canonical ? canonical : 'https://lrc.red');
+      assert.equal(isLrcRedCreditUrl(href), true);
+      assert.match(view.innerHTML, /target="_blank" rel="noopener noreferrer"/);
+      let stopped = false;
+      const before = applied.length;
+      view.click.get('link:click')({ stopPropagation() { stopped = true; } });
+      assert.equal(stopped, true);
+      assert.equal(applied.length, before);
+    } else {
+      assert.doesNotMatch(view.innerHTML, /<a\b/);
+    }
+    view.click.get('click')();
+    assert.equal(applied.at(-1), c);
+  }
+});

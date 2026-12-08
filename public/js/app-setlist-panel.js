@@ -211,11 +211,14 @@
   const MIN_CHAPTER_MS = 10000;
   function buildYoutubeChapterLines(songs, openingLine) {
     const ascending = [];
-    for (const s of songs || []) {
-      const ms = Number(s && s.offset);
+    const singleLine = (value) => String(value || '').replace(/[\r\n\u0085\u2028\u2029]+/g, ' ').trim();
+    for (const song of songs || []) {
+      const ms = Number(song?.offset);
       if (!Number.isFinite(ms) || ms < 0) continue;
       if (ascending.length && ms <= ascending[ascending.length - 1].ms) continue;
-      ascending.push({ ms, label: `${s.title || ''}${s.artist ? ' - ' + s.artist : ''}` });
+      const title = singleLine(song.title);
+      const artist = singleLine(song.artist);
+      ascending.push({ ms, label: `${title}${artist ? ' - ' + artist : ''}` });
     }
     const kept = ascending.filter((entry, i) => !ascending[i + 1] || ascending[i + 1].ms - entry.ms >= MIN_CHAPTER_MS);
     const lines = [];

@@ -491,6 +491,7 @@ module.exports = function socketHandler(io, {
     ctx.session.startedAt = resolvedStartedAt;
     ctx.session.source = 'twitch';
     ctx.session.songs = [];
+    registerSetlistHandlers.resetPlayedHistory(ctx, { preserveCurrent: true });
     if (ctx.playState.isPlaying && ctx.playState.currentTrack) ctx.recordSessionSong();
     ctx.emitSetlist();
     ctx.broadcastState();
@@ -1038,9 +1039,12 @@ module.exports = function socketHandler(io, {
     listManualLyrics() {
       return [...ctx.manualLyricsCache].map(([id, entry]) => ({ id, ...entry }));
     },
-    replaceManualParsedLyrics(trackId, parsedLyrics) {
+    replaceManualParsedLyrics(trackId, parsedLyrics, expected) {
       const entry = ctx.manualLyricsCache.get(trackId);
-      if (!entry) return false;
+      // 分批重洗讓出事件迴圈後，保留期間選定的新歌詞或剛完成的羅馬化。
+      if (!entry || entry.lyrics !== expected.lyrics || entry.lyricsType !== expected.lyricsType
+        || entry.source !== expected.source || entry.edited !== expected.edited
+        || entry.parsedLyrics !== expected.parsedLyrics) return false;
       ctx.manualLyricsCache.set(trackId, { ...entry, parsedLyrics: parsedLyrics.map((line) => ({ ...line })) });
       ctx.persistState();
       return true;

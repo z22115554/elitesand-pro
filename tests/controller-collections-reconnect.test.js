@@ -118,3 +118,30 @@ test('valid empty ACK and genuine push deletion clear the selection and timer', 
   ui.tap(ui.buttons[0]);
   assert.equal(ui.requests.length, 0);
 });
+
+
+test('bad reconnect replies in any delivery order cannot erase a recently pushed collection or armed tap', () => {
+  for (let trial = 0; trial < 60; trial++) {
+    const ui = setup();
+    const pushed = { id: 'active-' + trial, name: 'Active ' + trial, trackIds: ['new-song'] };
+    ui.connect();
+    ui.connect(false);
+    ui.connect();
+    ui.connect();
+    const pending = ui.requests.splice(0);
+    const invalid = [null, { code: 'UNAVAILABLE' }, [pushed, {}]];
+    if (trial % 2) pending.reverse();
+    ui.push([pushed]);
+    ui.tap(ui.buttons[0]);
+    const [armed] = ui.buttons;
+    for (let index = 0; index < pending.length; index++) {
+      pending[index].ack(invalid[(index + trial) % invalid.length]);
+      assert.equal(ui.buttons[0], armed);
+      assert.match(armed.className, / armed$/);
+    }
+    ui.tap(armed);
+    assert.equal(ui.requests.length, 1);
+    assert.equal(ui.requests[0].event, 'savedPlaylists:load');
+    assert.equal(ui.requests[0].data.id, pushed.id);
+  }
+});

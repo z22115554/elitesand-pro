@@ -260,7 +260,7 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
     const restored = [];
     for (const savedTrack of savedPlaylist.slice(0, MAX_PLAYLIST_SIZE)) {
       const libraryEntry = savedTrack && typeof savedTrack === 'object' && savedTrack.id
-        ? libraryStore.getEntry(savedTrack.id) : null;
+        ? libraryStore.getEntry(savedTrack.id, { cacheJapanese: true }) : null;
       const merged = libraryEntry ? { ...libraryEntry, ...savedTrack } : savedTrack;
       const deferWords = libraryEntry && libraryStore.isEntryDurable?.(savedTrack.id)
         && !Object.hasOwn(savedTrack, 'parsedLyrics')
@@ -628,7 +628,13 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
       startedAt: session.startedAt,
       source: session.source,
       songs: session.songs.map((song) => withJapanese(publicSessionSong(song), song.id)),
-      current: cur ? withJapanese({ id: cur.id, title: cur.title || '', artist: cur.artist || '', playing: !!playState.isPlaying }, cur.id) : null,
+      current: cur ? withJapanese({
+        id: cur.id,
+        ...(playlistEntryId(cur) ? { entryId: cur.entryId } : {}),
+        title: cur.title || '',
+        artist: cur.artist || '',
+        playing: !!playState.isPlaying,
+      }, cur.id) : null,
       currentTrackStarted,
       upcoming,
       theme: playState.setlistTheme || 'glass',

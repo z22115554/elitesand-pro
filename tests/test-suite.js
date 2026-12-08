@@ -9,6 +9,7 @@ const { spawnSync } = require('child_process');
 const path = require('path');
 
 const STEPS = [
+  ['--test', 'tests/lyric-timeline-properties.test.js', 'tests/lrc-interlude-properties.test.js', 'tests/playlist-insertion-properties.test.js'],
   ['--test', 'tests/columnflow-word-spacing.test.js', 'tests/mirror-singing-highlight.test.js', 'tests/display-emergency-layer-visibility.test.js', 'tests/display-next-song-lyrics.test.js', 'tests/display-section-passive-sync.test.js', 'tests/facet-lyric-cache-ux.test.js', 'tests/local-upload-queue-confirmation.test.js', 'tests/media-storage-migration-wait.test.js', 'tests/playback-diagnostic.test.js', 'tests/playlist-single-row-remove.test.js', 'tests/twitch-reward-local-save-status.test.js', 'tests/youtube-cookie-retry-cancel.test.js', 'tests/youtube-duplicate-cancel.test.js', 'tests/youtube-playlist-scan-draft.test.js', 'tests/youtube-risk-cancel.test.js'],
   ['--test', 'tests/nekolive-panel-notices.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js'],
@@ -73,7 +74,6 @@ const STEPS = [
   ['--test', 'tests/section-analysis-hardening.test.js'],
   ['--test', 'tests/moon-lanterns.test.js'],
   ['--test', 'tests/moon-event-cutoff.test.js'],
-  ['--test', 'tests/hotkeys.test.js'],
   ['--test', 'tests/hotkeys.test.js', 'tests/preview-layout.test.js', 'tests/setlist-layout-panel.test.js'],
   ['--test', 'tests/halloween-event.test.js'],
   ['--test', 'tests/halloween-interactions.test.js'],
@@ -105,6 +105,8 @@ const STEPS = [
   ['--test', 'tests/shell-entry.test.js'],
   ['--test', 'tests/credential-notice.test.js'],
   ['--test', 'tests/credential-vault-e2e.test.js'],
+  ['--test', 'tests/startup-critical-path.test.js', 'tests/startup-ui-audit.test.js', 'tests/shell-health-identity.test.js', 'tests/library-restore-memory.test.js'],
+  ['--test', 'tests/historical-playback-properties.test.js', 'tests/historical-playback-display-properties.test.js', 'tests/historical-playback-output-properties.test.js', 'tests/historical-playback-state-properties.test.js', 'tests/historical-setlist-properties.test.js', 'tests/historical-lyrics-properties.test.js'],
 ];
 
 const root = path.join(__dirname, '..');

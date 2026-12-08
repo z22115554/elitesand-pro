@@ -23,7 +23,7 @@ function fixture({height=720,variant='sen'}={}){
   document:{body,documentElement:{},createElement:()=>node()},window:{innerHeight:height,innerWidth:1200},
   getComputedStyle:()=>({getPropertyValue:()=>''}),setTimeout(){},
  });
- vm.runInContext([engine,read('public/js/lyric-motion-kernel.js'),template].join('\n'),box);
+ vm.runInContext([read('public/js/shared-utils.js'),engine,read('public/js/lyric-motion-kernel.js'),template].join('\n'),box);
  const k=vm.runInContext('KaraokeEngine',box), m=vm.runInContext('LyricMotion',box);
  k.init({container,active,history});k.setFastMode(true);
  if(!container.children.some(n=>n.id==='columnflow-root'))registry.get('columnflow').mount(container);

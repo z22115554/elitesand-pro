@@ -247,18 +247,21 @@
   // runtime 下載期間（實測約 2.7GB，可能要好幾分鐘）在背景輪詢真正的階段/百分比，
   // 不然畫面只會停在「準備中…」看起來像當機——這是使用者第一次實機測試就踩到的體感問題。
   function pollRuntimeDownload() {
-    let timer = null;
-    const stop = () => { if (timer) clearInterval(timer); timer = null; };
+    let active = true;
+    const stop = () => {
+      active = false;
+      clearInterval(timer);
+    };
     const poll = async () => {
       try {
         const res = await fetch('/api/section-analysis/runtime-status', { cache: 'no-store' });
         const status = await res.json().catch(() => ({}));
         // 失敗訊息交給 runAnalysis() 在下載請求回來時顯示；輪詢只負責畫進度
-        if (status.stage === 'error') return;
+        if (!active || status.stage === 'error') return;
         renderDownload(status);
       } catch (_) { /* 下一輪再試 */ }
     };
-    timer = setInterval(poll, 1000);
+    const timer = setInterval(poll, 1000);
     poll();
     return stop;
   }
