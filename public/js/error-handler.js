@@ -87,7 +87,7 @@ const ErrorHandler = (() => {
   /**
    * 顯示 Toast 通知
    */
-  function showToast(message, type = 'info', duration = TOAST_DURATION) {
+  function showToast(message, type = 'info', duration = TOAST_DURATION, action = null) {
     if (!toastContainer) init();
 
     // 防洗版：同一訊息冷卻
@@ -119,6 +119,15 @@ const ErrorHandler = (() => {
     toast.querySelector('.toast-close').addEventListener('click', () => {
       removeToast(toast);
     });
+
+    if (action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-ghost';
+      button.textContent = action.label;
+      button.addEventListener('click', () => { removeToast(toast); action.run(); });
+      toast.insertBefore(button, toast.querySelector('.toast-close'));
+    }
 
     toastContainer.appendChild(toast);
     toastQueue.push(toast);

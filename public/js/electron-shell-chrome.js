@@ -57,24 +57,37 @@ if (shell?.onCloseRequested && shell?.decideClose) {
     if (!modal || !cancel || !toTray || !quit) return;
 
     // 取消＝什麼都不做：關窗事件已在殼端 preventDefault，通知殼放棄本次關閉即可。
-    const dismiss = () => {
+    const hide = () => {
+      if (modal.open) modal.close();
       modal.hidden = true;
+    };
+    const dismiss = () => {
+      hide();
       shell.decideClose('cancel');
     };
-    shell.onCloseRequested(() => {
+    const description = document.getElementById('electron-close-description');
+    const defaults = { description: description.textContent, cancel: cancel.textContent, quit: quit.textContent };
+    shell.onCloseRequested((installing) => {
+      description.textContent = installing
+        ? window.I18n.t(installing === 'unknown' ? 'aiInstall.quitUnknown' : 'aiInstall.quitWarning') : defaults.description;
+      cancel.textContent = installing ? window.I18n.t('aiInstall.keepInstalling') : defaults.cancel;
+      quit.textContent = installing ? window.I18n.t('aiInstall.quitAnyway') : defaults.quit;
+      toTray.hidden = installing;
       modal.hidden = false;
+      if (!modal.open) modal.showModal();
       cancel.focus();
     });
+    modal.addEventListener('cancel', (event) => { event.preventDefault(); dismiss(); });
     cancel.addEventListener('click', dismiss);
     modal.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') { event.preventDefault(); dismiss(); }
     });
     toTray.addEventListener('click', () => {
-      modal.hidden = true;
+      hide();
       shell.decideClose('tray');
     });
     quit.addEventListener('click', () => {
-      modal.hidden = true;
+      hide();
       shell.decideClose('quit');
     });
   });

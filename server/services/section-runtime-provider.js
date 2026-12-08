@@ -312,6 +312,18 @@ function getDownloadStatus() {
   return { ...downloadStatus, serverNow: Date.now() };
 }
 
+function cleanInterruptedRuntime() {
+  if (downloadInFlight) return;
+  try { assertAiStorageWritable(); } catch (_) { return; }
+  if (!fs.existsSync(MARKER_FILE)) safeRemove(PYTHON_DIR);
+  safeRemove(path.join(RUNTIME_DIR, 'python.download'));
+  safeRemove(path.join(RUNTIME_DIR, 'python-embed.download.zip'));
+  for (const { name } of SOURCE_ARCHIVES) {
+    safeRemove(path.join(RUNTIME_DIR, `${name}.download.zip`));
+    safeRemove(path.join(RUNTIME_DIR, `${name}.extract`));
+  }
+}
+
 async function downloadAndExtractSource(archive, { onProgress } = {}) {
   const tmpZip = path.join(RUNTIME_DIR, `${archive.name}.download.zip`);
   safeRemove(tmpZip);
@@ -441,6 +453,7 @@ async function downloadRuntime({ onProgress, abortSignal, platform = process.pla
   assertAiStorageWritable();
   if (platform !== 'win32') throw new Error('目前只支援 Windows 的自動下載。');
   if (downloadInFlight) return downloadInFlight;
+  cleanInterruptedRuntime();
 
   downloadInFlight = (async () => {
     // 已安裝、只是指紋還沒記（舊版安裝）或檔案 mtime 變了：非同步補驗一次 MD5 就好，
@@ -563,6 +576,13 @@ async function downloadRuntime({ onProgress, abortSignal, platform = process.pla
       );
 
       progress('download-weights', { detail: null, downloadedBytes: 0, totalBytes: null, percent: null });
+      // 強制關閉可能讓下載器留下同名的半成品。先驗現有檔案，避免下載器因檔案存在而跳過。
+      for (const [rel, expected] of Object.entries(WEIGHT_MD5)) {
+        const full = weightPath(rel);
+        if (fs.existsSync(full) && !fingerprintMatches(rel, verifiedWeights.get(rel))) {
+          if (await fileMd5(full) !== expected) safeRemove(full);
+        }
+      }
       // 官方 download_all()：URL 已經寫在 SongFormer 自己的 utils/fetch_pretrained.py，
       // 不在這裡重複維護一份；它「檔案已存在就跳過」，所以驗證失敗時要主動清掉半成品
       // 檔案，下一次重跑才會真的重新下載，不會被誤判成「已經有了」。
@@ -642,6 +662,7 @@ module.exports = {
   isWeightsAvailable,
   verifyWeights,
   downloadRuntime,
+  cleanInterruptedRuntime,
   getDownloadStatus,
   RUNTIME_DIR,
   PYTHON_DIR,

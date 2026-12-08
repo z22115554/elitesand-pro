@@ -1108,7 +1108,7 @@
 
   async function separateImportedTrack(job, track) {
     if (!await window.AiSeparation.ensureReady()) {
-      throw new Error(t('import.separation.notEnabled'));
+      throw new Error(window.AiSeparation.installingText?.() || t('import.separation.notEnabled'));
     }
     updateJob(job, {
       status: 'separating', stage: '', percent: 0, separationTrackId: track.id,

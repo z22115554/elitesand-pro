@@ -79,6 +79,7 @@ const STEPS = [
   ['--test', 'tests/halloween-interactions.test.js'],
   ['--test', 'tests/halloween-cauldron.test.js'],
   ['--test', 'tests/primary-model-download.test.js'],
+  ['--test', 'tests/ai-install-background.test.js'],
   ['--test', 'tests/import-lyrics-pipeline.test.js'],
   ['--test', 'tests/webvtt-import.test.js'],
   ['--test', 'tests/word-lyrics-fallback.test.js', 'tests/lyrics-credit-roles.test.js', 'tests/lyrics-reclean.test.js', 'tests/krc-timed-spaces.test.js', 'tests/ttml-singer-codes.test.js', 'tests/lyrics-source-prefetch.test.js', 'tests/word-upgrade-timeout.test.js', 'tests/vocals-volume-independent.test.js', 'tests/precise-sync.test.js', 'tests/lyric-title-variants.test.js', 'tests/library-edit-meta.test.js', 'tests/song-notes.test.js'],

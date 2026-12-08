@@ -49,9 +49,25 @@ router.get('/ai-storage/preflight', require('./ai-storage-preflight').createPref
   separationPreflight: () => aiSeparationBundle.getStoragePreflight(),
   thresholds: {
     align: () => (process.platform === 'darwin' ? alignRuntimeProvider.MAC_REQUIRED_DISK_BYTES : 600 * 1024 * 1024),
-    section: () => sectionRuntimeProvider.REQUIRED_DISK_BYTES,
+    section: () => {
+      sectionRuntimeProvider.cleanInterruptedRuntime();
+      return sectionRuntimeProvider.REQUIRED_DISK_BYTES;
+    },
   },
 }));
+
+// 桌面殼關閉前只需確認有無安裝，避免掃描正式元件或啟動子行程。
+router.get('/ai-install/active', (req, res) => {
+  if (!isDirectLoopback(req)) return res.sendStatus(403);
+  const active = aiSeparationBundle.isInstalling()
+    || aiRuntimeProvider.getDownloadStatus().active
+    || aiRuntimeProvider.isInstallingPracticePitch()
+    || alignRuntimeProvider.getDownloadStatus().active
+    || sectionRuntimeProvider.getDownloadStatus().active
+    || webgpuRuntimeProvider.getDownloadStatus().active
+    || require('../../services/ffmpeg-provider').getDownloadStatus().active;
+  res.set('Cache-Control', 'no-store').json({ active: !!active });
+});
 
 router.get('/ai-separation/bundle-status', (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -78,7 +94,7 @@ router.get('/ai-separation/cuda-status', requireControlAccess, async (req, res) 
 router.post('/ai-separation/bundle/download', requirePin, async (req, res) => {
   try {
     if (process.platform === 'darwin' && aiSeparationBundle.getStatus().supported) macBetaDiagnostics.milestone('separation_precheck', 'ok');
-    const result = await aiSeparationBundle.downloadBundle();
+    const result = await aiSeparationBundle.downloadBundle({ installFfmpeg: true });
     macBetaDiagnostics.milestone('separation_click', 'install_ok');
     res.json(result);
   } catch (err) {

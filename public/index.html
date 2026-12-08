@@ -243,7 +243,7 @@
       </div>
     </div>
   </div>
-  <div id="electron-close-modal" class="modal electron-close-modal" role="dialog" aria-modal="true" aria-labelledby="electron-close-title" aria-describedby="electron-close-description" hidden>
+  <dialog id="electron-close-modal" class="modal electron-close-modal" role="dialog" aria-modal="true" aria-labelledby="electron-close-title" aria-describedby="electron-close-description" hidden>
     <div class="modal-card modal-card--small" role="document">
       <div class="modal-head electron-close-modal-head">
         <h3 id="electron-close-title">確認關閉程式？</h3>
@@ -257,7 +257,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </dialog>
   <div id="connection-banner" class="connection-banner" data-i18n="status.reconnecting">與伺服器連線中斷，重新連線中…</div>
   <!-- 互動式新手導覽：使用真實介面目標，不複製或偽造控制項。 -->
   <div id="tour-welcome" class="tour-welcome-layer" role="dialog" aria-modal="true" aria-labelledby="tour-welcome-title" hidden>
@@ -453,6 +453,10 @@
         </button>
       </div>
     </nav>
+    <div id="ai-install-notice" class="ai-install-notice" hidden>
+      <button id="ai-install-notice-button" class="btn btn-sm btn-ghost" type="button" aria-haspopup="dialog" aria-controls="ai-separation-install-modal"></button>
+      <span id="ai-install-notice-warning" data-i18n="aiInstall.liveImpact">下載與解壓會佔用網路及電腦效能，可能造成直播或聲音卡頓。建議在沒開台時安裝。</span>
+    </div>
 
     <!-- 通知留在頂部導覽之後的正常排版，不遮擋分頁或彼此重疊。 -->
   <div id="announcement-banner" class="announcement-banner" hidden>
@@ -4671,11 +4675,14 @@
           <div><span>3</span><strong data-i18n="aiInstall.cpu">CPU 最後備援</strong></div>
         </div>
         <p class="sub" data-i18n="aiInstall.shared">CPU 會共用 Python 元件，不會再下載第三套模型。下載完成前請保持程式開啟。</p>
+        <p class="ai-install-summary" data-i18n="aiInstall.liveImpact">下載與解壓會佔用網路及電腦效能，可能造成直播或聲音卡頓。建議在沒開台時安裝。</p>
         <div id="ai-separation-install-progress" class="ai-install-progress" hidden aria-live="polite">
           <div class="ai-install-progress-copy"><span id="ai-separation-install-stage">準備下載…</span><strong id="ai-separation-install-percent">0%</strong></div>
           <div class="ai-install-progress-track"><span></span></div>
         </div>
         <div class="ai-install-actions">
+          <span id="ai-separation-install-live" class="ai-install-live-warning" data-i18n="aiInstall.liveNow" hidden>目前正在直播。開始安裝可能造成直播或聲音卡頓。</span>
+          <button id="ai-separation-install-background" class="btn btn-ghost" type="button" data-i18n="aiInstall.background" hidden>在背景繼續</button>
           <button id="ai-separation-install-cancel" class="btn btn-ghost" type="button" data-i18n="common.cancel">取消</button>
           <button id="ai-separation-install-confirm" class="btn btn-primary" type="button" data-i18n="aiInstall.confirm">下載並啟用</button>
         </div>

@@ -51,6 +51,14 @@
   }
 
   function renderEngine() {
+    const installing = window.AiSeparation.installingText?.();
+    if (installing) {
+      els.engine.textContent = installing;
+      els.install.hidden = false;
+      els.install.textContent = T('aiInstall.viewProgress');
+      return;
+    }
+    els.install.textContent = T('aiInstall.downloadComponents');
     if (installed === null) { els.engine.textContent = T('home.ai.engineChecking'); return; }
     if (!installed) {
       els.engine.textContent = T('home.ai.engineMissing');
@@ -244,10 +252,15 @@
     scheduleRender();
   });
 
+  window.AiSeparation.subscribeInstall?.((status) => {
+    installed = !!status.available;
+    webgpuReady = !!status.webgpuEngineConnected;
+    if (!panel.hidden && (panel.tagName !== 'DETAILS' || panel.open)) renderEngine();
+  });
   els.install.addEventListener('click', () => makeAllOrInstall());
   async function makeAllOrInstall() {
     els.install.disabled = true;
-    try { await window.AiSeparation.ensureReady(); } catch (_) { /* modal 內處理 */ }
+    try { await window.AiSeparation.openProgress(); } catch (_) { /* modal 內處理 */ }
     els.install.disabled = false;
     refreshEngine();
   }

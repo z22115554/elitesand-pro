@@ -291,12 +291,11 @@ test('AI 伴奏首次啟用：缺 FFmpeg 時擋在門口，並在同一個安裝
   const bundle = fs.readFileSync(path.join(__dirname, '../server/services/ai-separation-bundle.js'), 'utf8');
   const client = fs.readFileSync(path.join(__dirname, '../public/js/ai-separation-client.js'), 'utf8');
   ok(bundle.includes('value.ffmpeg && value.python'), 'FFmpeg 必須算進「元件是否齊全」，否則分離會放行到一半才炸: ');
-  ok(bundle.includes('if (!ffmpegProvider.isAvailable())'), '安裝流程必須先擋 FFmpeg，不能讓使用者下載完 5GB 才吃 Python traceback: ');
+  ok(bundle.includes('const ffmpegReady = ffmpegProvider.isAvailable()'), '安裝流程必須先擋 FFmpeg，不能讓使用者下載完 5GB 才吃 Python traceback: ');
   ok(!bundle.includes('ffmpeg: ffmpegProvider.isAvailable()'), 'components() 每 500ms 被輪詢一次，不可每次都 spawn ffmpeg -version: ');
-  const startFn = client.indexOf('const start = async () => {');
-  const ensureCall = client.indexOf('await ensureFfmpeg();', startFn);
-  const bundlePost = client.indexOf("'/api/ai-separation/bundle/download'", startFn);
-  ok(startFn >= 0 && ensureCall > startFn && bundlePost > ensureCall, '安裝按鈕必須先補 FFmpeg 再下載 bundle: ');
+  const ffmpegCall = bundle.indexOf('await ffmpegProvider.downloadFfmpeg();');
+  const runtimeCall = bundle.indexOf('await aiRuntimeProvider.downloadRuntime(');
+  ok(ffmpegCall >= 0 && runtimeCall > ffmpegCall, '由伺服器先補 FFmpeg，再安裝 Python 元件：');
   ok(client.includes("new CustomEvent('elitesand:ffmpeg-invalidated')"), '補完 FFmpeg 要讓設定頁的就緒狀態立刻更新: ');
   const i18n = require('../public/js/i18n');
   for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
@@ -312,24 +311,12 @@ test('AI 伴奏首次啟用：下載跑完但元件仍不齊時，安裝視窗�
   // 一直是 false → poll() 兩個分支都不進，每 500ms 空轉，取消鍵 disabled、視窗關不掉。
   const client = fs.readFileSync(path.join(__dirname, '../public/js/ai-separation-client.js'), 'utf8');
   const modalFn = client.slice(client.indexOf('function openInstallModal'), client.indexOf('async function ensureReady'));
-  ok(/runOver\s*=\s*!status\.active/.test(modalFn) && modalFn.includes('runOver && !status.available'),
-    'poll() 必須處理「跑完但 isAvailable() 仍 false」的終局，不能無限輪詢: ');
-  ok(modalFn.includes("t('aiInstall.incomplete')"), '終局要給使用者看得懂的訊息（多半是缺 FFmpeg）: ');
-  ok(/onCancel = \(\) => \{\s*if \(!started \|\| runSettled\) \{ close\(false\); return; \}/.test(modalFn)
-    && /Escape.*!started \|\| runSettled/.test(modalFn),
-    '伺服器這輪結算後（runSettled），取消／Esc 一定要能關掉視窗: ');
-  // 2026-09-24（feedback #19）起取消鍵由 setCancelMode() 管：伺服器安裝中＝「取消安裝」，
-  // 這輪結算後＝關視窗，只有 FFmpeg 前置下載那一小段是 busy。
-  ok(modalFn.includes("setCancelMode(bundleRunning ? 'install' : (runSettled ? 'close' : 'busy'))"),
-    '重試期間也要保留一個出口，不可再把取消鍵完全鎖死: ');
-  ok(modalFn.includes('status.components.ffmpeg === true'),
-    'ensureFfmpeg 只有「明確查到 ffmpeg 在」才略過；狀態讀失敗不可當成已安裝: ');
-  // 元件都好了時：先關視窗，WebGPU 預熱丟背景——不可 await 在 close 前面（預熱會卡十幾秒）
-  const donePath = modalFn.slice(modalFn.indexOf('status.available && !status.active'), modalFn.indexOf("status.stage === 'error'"));
-  ok(donePath.includes('close(true)') && !/await\s+enableWebgpuFallback\(\)/.test(donePath),
-    '元件就緒後必須先 close(true) 再背景預熱 WebGPU，不能 await 卡在關視窗前面: ');
-  ok(/webgpuWarmInFlight/.test(client) && /let pollBusy = false/.test(modalFn),
-    'WebGPU 預熱要單例、輪詢要有重入鎖，避免每 500ms 堆疊把 settings 端點打爆: ');
+  ok(modalFn.includes("status.stage === 'done' && !status.available"), '下載完成仍缺元件須可重試：');
+  ok(modalFn.includes("t('aiInstall.incomplete')"), '終局要給使用者看得懂的訊息：');
+  ok(modalFn.includes("if (event.key === 'Escape' && !modal.hidden) close(false)"), '安裝中與結算後都可使用 Esc 收起視窗：');
+  ok(modalFn.includes("background.onclick = () => close(false)"), '收起視窗不呼叫取消安裝：');
+  ok(client.includes('void enableWebgpuFallback()') && /let statusRequest = null/.test(client),
+    'WebGPU 預熱須在背景執行，進度查詢共用進行中的請求：');
   const i18n = require('../public/js/i18n');
   for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
     ok(i18n.catalogs?.[locale]?.['aiInstall.incomplete'], `${locale} 缺少 aiInstall.incomplete: `);

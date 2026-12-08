@@ -381,9 +381,12 @@ function killProcessTree(proc) {
   }
 }
 
+let installShutdown = new AbortController();
+
 function runPythonStep(args, { cwd, pythonExe = PYTHON_EXE, onOutput, spawnImpl = spawn, timeoutMs = 20 * 60 * 1000, env, abortSignal } = {}) {
+  abortSignal = abortSignal ? AbortSignal.any([abortSignal, installShutdown.signal]) : installShutdown.signal;
   return new Promise((resolve, reject) => {
-    if (abortSignal?.aborted) { reject(cancelledError()); return; }
+    if (abortSignal.aborted) { reject(cancelledError()); return; }
     assertAiStorageWritable();
     let settled = false;
     let cancelled = false;
@@ -512,6 +515,30 @@ function getDownloadStatus() {
   return { ...downloadStatus };
 }
 
+function publishRuntime(tmpPythonDir, runtimeId) {
+  // 先移除舊目錄，再寫完成標記。只有最後的 rename 成功後，標記和正式執行檔才會同時存在。
+  // 即使程式在兩步之間退出，下一次也只會看到可安全清掉的暫存目錄。
+  if (!safeRemove(PYTHON_DIR)) fs.rmdirSync(PYTHON_DIR);
+  fs.writeFileSync(MARKER_FILE, JSON.stringify({
+    pythonEmbedVersion: runtimeId,
+    pipInstallDone: true,
+    installedAt: new Date().toISOString(),
+  }, null, 2), 'utf8');
+  fs.renameSync(tmpPythonDir, PYTHON_DIR);
+}
+
+let checkedInterruptedRuntime = false;
+function cleanInterruptedRuntime() {
+  if (checkedInterruptedRuntime || downloadInFlight) return;
+  try { assertAiStorageWritable(); } catch (_) { return; }
+  checkedInterruptedRuntime = true;
+  // 舊安裝流程可能已搬到正式目錄，卻還沒來得及寫標記。
+  if (!fs.existsSync(MARKER_FILE)) safeRemove(PYTHON_DIR);
+  for (const name of ['python-embed.download.zip', 'python-mac.download.tar.gz', 'python.download']) {
+    safeRemove(path.join(RUNTIME_DIR, name));
+  }
+}
+
 /**
  * 下載並安裝 AI runtime。四條失敗路徑（斷網／雜湊竄改／磁碟不足／中途取消）
  * 都在這裡處理，全部丟出可讀訊息、不留半成品目錄。
@@ -616,13 +643,7 @@ async function downloadRuntime({
       // 安裝路徑用「先裝到 .download、成功才 rename 進正式路徑」而不是直接解壓到
       // PYTHON_DIR：避免任何一步失敗時留下一個「檔案存在但半殘」的 runtime，讓
       // isAvailable() 誤判成可用。
-      safeRemove(PYTHON_DIR);
-      fs.renameSync(tmpPythonDir, PYTHON_DIR);
-      fs.writeFileSync(MARKER_FILE, JSON.stringify({
-        pythonEmbedVersion: PYTHON_EMBED_VERSION,
-        pipInstallDone: true,
-        installedAt: new Date().toISOString(),
-      }, null, 2), 'utf8');
+      publishRuntime(tmpPythonDir, PYTHON_EMBED_VERSION);
 
       progress('done', { active: false, percent: 100 });
       log.info(`AI runtime 安裝完成：${PYTHON_DIR}`);
@@ -806,13 +827,7 @@ async function downloadMacRuntime({
       }
 
       progress('install');
-      safeRemove(PYTHON_DIR);
-      fs.renameSync(tmpPythonDir, PYTHON_DIR);
-      fs.writeFileSync(MARKER_FILE, JSON.stringify({
-        pythonEmbedVersion: MAC_RUNTIME_ID,
-        pipInstallDone: true,
-        installedAt: new Date().toISOString(),
-      }, null, 2), 'utf8');
+      publishRuntime(tmpPythonDir, MAC_RUNTIME_ID);
       progress('done', { active: false, percent: 100 });
       log.info(`AI runtime（Mac）安裝完成：${PYTHON_DIR}`);
       return { ok: true, pythonExe: PYTHON_EXE };
@@ -857,6 +872,7 @@ function installPracticePitchModel({ abortSignal, runPythonStepImpl = runPythonS
 }
 
 function resetForTests() {
+  installShutdown = new AbortController();
   practiceInstallInFlight = null;
   downloadInFlight = null;
   downloadStatus = { active: false, stage: 'idle', percent: null, error: null, updatedAt: null };
@@ -867,6 +883,9 @@ module.exports = {
   isModelAvailable,
   isPracticePitchModelAvailable,
   installPracticePitchModel,
+  isInstallingPracticePitch: () => !!practiceInstallInFlight,
+  stopInstallSteps: () => installShutdown.abort(),
+  cleanInterruptedRuntime,
   practicePitchModelFile,
   PRACTICE_PITCH_PACKAGE,
   downloadRuntime,

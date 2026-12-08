@@ -7,7 +7,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
   onCloseRequested(callback) {
     if (typeof callback !== 'function') return () => {};
-    const listener = () => callback();
+    const listener = (_event, installing) => callback(installing === true || installing === 'unknown' ? installing : false);
     ipcRenderer.on('elitesand:close-requested', listener);
     return () => ipcRenderer.removeListener('elitesand:close-requested', listener);
   },

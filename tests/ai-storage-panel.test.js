@@ -152,5 +152,5 @@ test('first download: change the location, then "restart and download" continues
   assert.ok(changed.includes("confirm.textContent = t('aiStorage.firstLocation.restartAndDownload')") && changed.includes('confirm.onclick = () => { confirm.disabled = true; restartAndDownload(); }'), 'main button becomes restart-and-download');
   assert.ok(first.includes("button(t('aiStorage.change')") && !first.includes("t('aiStorage.firstLocation.restartAndDownload')"), 'the small button stays Change location');
   assert.ok(first.includes('if (state.changed) { try { onChanged?.({ restartAndDownload, directory: state.directory }); }'), 'reopened before the restart: still restart-and-download');
-  assert.ok(sep.includes('} else if (autoStartNext) {') && sep.includes('autoStartNext = false;\n        start();'.replace(/\n/g, '\n')) || sep.includes('autoStartNext = false;\r\n        start();'), 'starts by itself after the restart');
+  assert.match(sep, /else if \(autoStartNext\) \{\s*autoStartNext = false;\s*start\(\);/, 'starts by itself after the restart');
 });

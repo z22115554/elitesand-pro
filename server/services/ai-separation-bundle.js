@@ -18,7 +18,7 @@ const { webgpuModelDiagnostic } = require('../utils/webgpu-model-error');
 const webgpuRuntimeProvider = require('./webgpu-runtime-provider');
 const { createLogger } = require('../utils/logger');
 const { inspectDiskSpace } = require('./disk-space');
-const { aiDataDir } = require('../utils/app-paths');
+const { aiDataDir, assertAiStorageWritable } = require('../utils/app-paths');
 const ffmpegProvider = require('./ffmpeg-provider');
 
 const log = createLogger('AISeparationBundle');
@@ -87,8 +87,7 @@ function components() {
   };
 }
 
-function isAvailable() {
-  const value = components();
+function isAvailable(value = components()) {
   // ffmpeg 也算在內：三條引擎的 Python 端（audio-separator）在 Separator() 建構子就會
   // 檢查它，缺了它「元件齊全」是假的——會一路放行到分離途中才炸。
   // 但 WebGPU 模型刻意**不**算在內：它是備援的備援（Python GPU → WebGPU → CPU），
@@ -113,11 +112,13 @@ function requiredInstallBytes(before = components()) {
 }
 
 function getStoragePreflight() {
+  aiRuntimeProvider.cleanInterruptedRuntime();
   return inspectDiskSpace(aiDataDir, { thresholdBytes: requiredInstallBytes() });
 }
 
 function macDiskLow() {
   try {
+    aiRuntimeProvider.cleanInterruptedRuntime();
     const disk = inspectDiskSpace(aiDataDir, { thresholdBytes: aiRuntimeProvider.isAvailable() ? 2 * 1024 * 1024 * 1024 : MAC_REQUIRED_FREE_BYTES });
     return !!(disk.known && disk.low);
   } catch (_) {
@@ -144,7 +145,7 @@ function phaseFraction(phase, s) {
       case 'install-packages':
         if (s.step === 'pip-resolve') return 0.04;
         if (s.step === 'pip-download') return 0.05 + 0.72 * (bytesFrac ?? 0);
-        if (s.step === 'pip-install') return 0.8; // 解壓無位元組訊號，前端會在此段做輕微 creep
+        if (s.step === 'pip-install') return 0.8; // 解壓無位元組訊號，前端另顯示經過時間
         return 0.05;
       case 'install': return 0.97;
       case 'done': return 1;
@@ -180,7 +181,7 @@ function ingestProviderStatus(phase, s) {
   const frac = phaseFraction(phase, s);
   const overall = lerp(bandsFor()[phase] || [0, 100], frac);
   setStatus({
-    active: s.stage !== 'done',
+    active: true,
     phase,
     step: s.step || s.stage || phase,
     detail: s.detail || null,
@@ -196,10 +197,15 @@ function ingestProviderStatus(phase, s) {
 }
 
 function getStatus() {
+  const ffmpegProgress = installStatus.active && installStatus.phase === 'ffmpeg'
+    ? { overallPercent: ffmpegProvider.getDownloadStatus().percent || 0, canCancel: false }
+    : {};
   const support = aiRuntimeProvider.macSupport({ platform, arch, ...(release ? { release } : {}) });
+  const installedComponents = components();
+  const available = isAvailable(installedComponents);
   return {
-    available: isAvailable(),
-    components: components(),
+    available,
+    components: installedComponents,
     platform,
     // Windows 一律 true；Mac 只有 Apple Silicon＋macOS 14 以上才是 true（reason：intel／macos_old）
     supported: support.supported,
@@ -207,9 +213,10 @@ function getStatus() {
     expectedInstalledBytes: isMac() ? MAC_EXPECTED_INSTALLED_BYTES : EXPECTED_INSTALLED_BYTES,
     expectedDownloadBytes: isMac() ? MAC_EXPECTED_DOWNLOAD_BYTES : null,
     // Mac 的預檢在按「製作伴奏」時、下載前就要知道空間夠不夠（Windows 維持在安裝流程裡檢查）
-    diskLow: isMac() && !isAvailable() ? macDiskLow() : false,
+    diskLow: isMac() && !available && !installStatus.active ? macDiskLow() : false,
     requiredFreeBytes: isMac() ? MAC_REQUIRED_FREE_BYTES : REQUIRED_FREE_BYTES,
     ...installStatus,
+    ...ffmpegProgress,
     // 前端用伺服器自己的時鐘算經過時間，不受瀏覽器（例如手機）時鐘誤差影響。
     serverNow: Date.now(),
   };
@@ -225,7 +232,7 @@ function markPhase(phase, step, overall) {
   log.info(`AI 伴奏元件安裝：${phase}/${step} (${overall}%)`);
 }
 
-async function downloadBundle() {
+async function downloadBundle({ installFfmpeg = false } = {}) {
   if (installInFlight) return installInFlight;
   if (isAvailable()) return { ok: true, alreadyAvailable: true };
 
@@ -247,15 +254,31 @@ async function downloadBundle() {
             : '這台 Mac 不支援 AI 人聲分離：需要 macOS 14 以上。'), { code: 'MAC_UNSUPPORTED', reason: support.reason });
         }
       }
-      if (!ffmpegProvider.isAvailable()) {
+      setStatus({ webgpuUnavailable: null });
+      const ffmpegReady = ffmpegProvider.isAvailable();
+      if (!ffmpegReady && !installFfmpeg) {
         throw Object.assign(new Error('AI 伴奏製作需要 FFmpeg。請先到設定裡下載 FFmpeg，再回來啟用這個功能。'), { code: 'FFMPEG_MISSING' });
       }
+      assertAiStorageWritable();
+      aiRuntimeProvider.cleanInterruptedRuntime();
 
-      setStatus({ webgpuUnavailable: null });
       const requiredNow = requiredInstallBytes();
       const disk = inspectDiskSpace(aiDataDir, { thresholdBytes: requiredNow });
       if (disk.known && disk.low) {
         throw Object.assign(new Error(`磁碟空間不足：目前安裝階段需要至少 ${Math.ceil(requiredNow / 1024 / 1024 / 1024)} GB 可用空間。`), { code: 'DISK_FULL' });
+      }
+
+      if (!ffmpegReady) {
+        markPhase('ffmpeg', 'download', 0);
+        try {
+          await ffmpegProvider.downloadFfmpeg();
+          if (!ffmpegProvider.isAvailable()) throw new Error('FFmpeg 驗證失敗');
+        } catch (cause) {
+          throw Object.assign(new Error(cause.message, { cause }), { code: 'FFMPEG_MISSING' });
+        } finally {
+          require('./system-check').clearCache();
+        }
+        if (abortSignal.aborted) throw Object.assign(new Error('已取消安裝'), { code: 'CANCELLED' });
       }
 
       if (!aiRuntimeProvider.isAvailable()) {
@@ -334,7 +357,7 @@ async function downloadBundle() {
         throw Object.assign(error, { code: 'CANCELLED' });
       }
       const diagnostic = failedPhase === 'primary-model' ? describePrimaryModelError(error) : null;
-      setStatus({ active: false, phase: 'error', step: 'error', stage: 'error', error: diagnostic?.reason || error.message, overallPercent: 0, percent: 0, cancelling: false });
+      setStatus({ active: false, phase: 'error', step: 'error', stage: 'error', error: diagnostic?.reason || error.message, errorCode: error.code, overallPercent: 0, percent: 0, cancelling: false });
       throw error;
     }
   })();
@@ -373,6 +396,7 @@ function resetForTests() {
 
 module.exports = {
   getStoragePreflight,
+  isInstalling: () => !!installInFlight,
   _setPlatformForTests: (value, archValue, releaseValue) => { platform = value || process.platform; arch = archValue || process.arch; release = releaseValue; },
   MAC_EXPECTED_INSTALLED_BYTES,
   MAC_EXPECTED_DOWNLOAD_BYTES,

@@ -328,6 +328,7 @@ testAsync('Electron P1：關窗可明確選擇結束或收到系統匣，四項�
     processObject: { env: {}, platform: 'win32' },
     fsImpl: { mkdirSync: () => {} },
     probeHealthImpl: async () => ({ state: 'healthy', payload: { status: 'ok' } }),
+    checkAiInstallActiveImpl: async () => false,
   });
 
   await shell.start();
@@ -345,6 +346,7 @@ testAsync('Electron P1：關窗可明確選擇結束或收到系統匣，四項�
   eq(windowInstance.unmaximizeCalls, 1, '再次點最大化按鈕必須還原視窗：');
   const closeEvent = { prevented: false, preventDefault() { this.prevented = true; } };
   windowInstance.emit('close', closeEvent);
+  await Promise.resolve();
   eq(closeEvent.prevented, true, '有系統匣時 close 必須被攔截：');
   eq(windowInstance.lastSentChannel, 'elitesand:close-requested', '關窗必須交由面板顯示 Elitesand 風格確認視窗：');
   eq(windowInstance.hideCalls, 0, '使用者尚未決定前不可隱藏面板：');
@@ -364,6 +366,7 @@ testAsync('Electron P1：關窗可明確選擇結束或收到系統匣，四項�
 
   const quitEvent = { prevented: false, preventDefault() { this.prevented = true; } };
   windowInstance.emit('close', quitEvent);
+  await Promise.resolve();
   eq(quitEvent.prevented, true, '確認前仍需攔截視窗的預設關閉：');
   closeDecisionHandler({ sender: windowInstance.webContents }, 'quit');
   eq(app.quitCalls, 1, '選確認關閉時必須走正常 app.quit 生命週期：');
@@ -415,7 +418,13 @@ testAsync('Electron P1：重用既有 server 時決定結束後，關窗不可�
   app.exit = (code) => app.exitCodes.push(code);
   app.quitCalls = 0;
   // 真實 Electron 的 app.quit() 會先送出 before-quit，才進入關窗序列。
-  app.quit = () => { app.quitCalls++; app.emit('before-quit', { preventDefault() { this.prevented = true; } }); };
+  let quitAllowed = false;
+  app.quit = () => {
+    app.quitCalls++;
+    const event = { prevented: false, preventDefault() { this.prevented = true; } };
+    app.emit('before-quit', event);
+    quitAllowed = !event.prevented;
+  };
   class FakeWindow extends EventEmitter {
     constructor() {
       super();
@@ -452,12 +461,15 @@ testAsync('Electron P1：重用既有 server 時決定結束後，關窗不可�
     processObject: { env: {}, platform: 'win32' },
     fsImpl: { mkdirSync: () => {} },
     probeHealthImpl: async () => ({ state: 'healthy', payload: { status: 'ok' } }),
+    checkAiInstallActiveImpl: async () => false,
   });
 
   await shell.start();
   // 使用者按系統匣「結束」：走正常 app.quit 生命週期（會送出 before-quit）。
   trayInstance.menu.template.find((item) => item.label === '結束').click();
   eq(app.quitCalls, 1, '系統匣「結束」必須呼叫 app.quit：');
+  await Promise.resolve();
+  eq(quitAllowed, true, '確認沒有安裝後允許正常離開：');
   // before-quit 之後 Electron 會逐一關窗；此時 close 絕不可再被攔截，否則 app.quit
   // 會被自家關窗流程卡住，程式永遠關不掉。
   const closeDuringQuit = { prevented: false, preventDefault() { this.prevented = true; } };

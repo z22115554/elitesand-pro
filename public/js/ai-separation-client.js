@@ -87,11 +87,11 @@
     return () => subscribers.delete(subscriber);
   }
 
-  async function getBundleStatus() {
-    const response = await fetch('/api/ai-separation/bundle-status', { cache: 'no-store' });
+  async function getBundleStatus({ includeJobs = true } = {}) {
+    const response = await fetch('/api/ai-separation/bundle-status', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error(t('aiInstall.statusFailed'));
     const status = await response.json();
-    (status.jobs || []).forEach(ingest);
+    if (includeJobs) (status.jobs || []).forEach(ingest);
     return status;
   }
 
@@ -164,7 +164,7 @@
 
     if (s.cancelling) return t('aiInstall.cancellingStage');
     if (phase === 'done') return t('aiInstall.stageDone');
-    if (phase === 'error') return installErrorText({ reason: s.error }) || t('aiInstall.failed');
+    if (phase === 'error') return installErrorText({ reason: s.error, code: s.errorCode }) || t('aiInstall.failed');
     if (phase === 'ffmpeg') return t('aiInstall.step.ffmpeg');
     if (phase === 'python') {
       if (step === 'pip-download') return t('aiInstall.step.pipDownload', { detail });
@@ -237,10 +237,150 @@
     return '';
   }
 
+  const installNotice = document.getElementById('ai-install-notice');
+  const noticeButton = document.getElementById('ai-install-notice-button');
+  const noticeWarning = document.getElementById('ai-install-notice-warning');
+  const installSubscribers = new Set();
+  let installStatus = null;
+  let installRequest = null;
+  let installModal = null;
+  let requestError = '';
+  let live = false;
+  let statusRequest = null;
+
+  function installPercent(status) {
+    return Math.max(0, Math.min(100, Math.round(Number(status?.overallPercent ?? status?.percent) || 0)));
+  }
+
+  function installingText(status = installStatus) {
+    if (!status?.active) return installRequest ? t('aiInstall.downloading') : '';
+    const percent = installPercent(status);
+    if (status.phase === 'ffmpeg') return `${t('aiInstall.step.ffmpeg')} ${percent}%`;
+    return t('aiInstall.installingPercent', { percent });
+  }
+
+  function renderInstallNotice() {
+    const active = installStatus?.active ? installingText() : '';
+    const failed = !installStatus?.available && (requestError || ['error', 'done'].includes(installStatus?.stage));
+    if (installNotice && noticeButton && noticeWarning) {
+      installNotice.hidden = !!installModal || !(active || failed);
+      noticeButton.textContent = active || t('aiInstall.retry');
+      noticeWarning.hidden = !active;
+    }
+  }
+
+  function installToast(message, type, retry = false) {
+    if (typeof ErrorHandler === 'undefined') return;
+    ErrorHandler.showToast(message, type, retry ? 10000 : undefined, retry ? {
+      label: t('aiInstall.retry'), run: () => { void openProgress(); },
+    } : undefined);
+  }
+
+  function publishInstallStatus(status) {
+    const previous = installStatus;
+    installStatus = status;
+    if (status.active) requestError = '';
+    if (previous && !previous.components?.ffmpeg && status.components?.ffmpeg) {
+      window.dispatchEvent(new CustomEvent('elitesand:ffmpeg-invalidated'));
+    }
+    if (!status.active && status.updatedAt != null && ['done', 'error'].includes(status.stage)) {
+      const key = 'ai-install-last-notice';
+      const id = `${status.stage}:${status.updatedAt}`;
+      let last = null;
+      try { last = sessionStorage.getItem(key); } catch (_) { /* 選用儲存 */ }
+      if (last !== id && (previous?.stage !== status.stage || previous.updatedAt !== status.updatedAt)) {
+        try { sessionStorage.setItem(key, id); } catch (_) { /* 選用儲存 */ }
+        if (status.stage === 'done' && status.available) {
+          installToast(t('aiInstall.stageDone'), 'success');
+          if (status.webgpuUnavailable) installToast(t('aiInstall.webgpuSkipped'), 'info');
+          if (status.platform !== 'darwin') void enableWebgpuFallback();
+        } else {
+          installToast(status.stage === 'done' ? t('aiInstall.incomplete') : t('aiInstall.failed'), 'error', true);
+        }
+      }
+    }
+    renderInstallNotice();
+    if (status.active || !previous || previous.active || previous.stage !== status.stage || previous.updatedAt !== status.updatedAt || previous.available !== status.available) {
+      installSubscribers.forEach((listener) => listener(status));
+    }
+    return status;
+  }
+
+  function refreshInstallStatus() {
+    if (!statusRequest) {
+      statusRequest = getBundleStatus({ includeJobs: false }).then(publishInstallStatus)
+        .finally(() => { statusRequest = null; });
+    }
+    return statusRequest;
+  }
+
+  async function watchInstallStatus() {
+    try { await refreshInstallStatus(); } catch (_) { /* 稍後重新讀取伺服器狀態 */ }
+    setTimeout(watchInstallStatus, installStatus?.active || installRequest ? 750 : 4000);
+  }
+
+  function setLiveSession(session) {
+    live = session?.active === true && ['obs', 'twitch'].includes(session.source);
+    installModal?.renderLive();
+  }
+
+  SocketClient.on('state:sync', (state) => setLiveSession(state?.session));
+  SocketClient.on('setlist:update', setLiveSession);
+  SocketClient.on('connection-change', (connected) => { if (!connected) setLiveSession(null); });
+  window.addEventListener('i18n:change', () => {
+    renderInstallNotice();
+    installModal?.renderLive();
+  });
+  if (noticeButton) noticeButton.onclick = () => { void openProgress(); };
+
+  async function openProgress() {
+    if (installModal) return installModal.promise;
+    try {
+      const status = await refreshInstallStatus();
+      const blocked = !status.active && !status.available && macPrecheckMessage(status);
+      if (blocked) { installToast(blocked, 'error'); return false; }
+      return openInstallModal(status);
+    } catch (_) {
+      installToast(t('aiInstall.statusFailed'), 'error', true);
+      return false;
+    }
+  }
+
+  async function startInstall() {
+    if (installRequest) return installRequest;
+    requestError = '';
+    const previous = installStatus;
+    installRequest = (async () => {
+      try {
+        const response = await PinAuth.fetchWithPin('/api/ai-separation/bundle/download', { method: 'POST' });
+        const result = await response.json().catch(() => ({}));
+        if (!result.cancelled && (!response.ok || !result.ok)) {
+          throw new Error(installErrorText(result) || t('aiInstall.failed'));
+        }
+      } catch (error) {
+        const status = await refreshInstallStatus().catch(() => null);
+        if (!status?.active && !status?.available && !(status?.stage === 'error' && status.updatedAt !== previous?.updatedAt)) {
+          requestError = status ? error.message : t('aiInstall.statusFailed');
+          installToast(requestError, 'error', true);
+        }
+      }
+    })().finally(() => {
+      installRequest = null;
+      renderInstallNotice();
+      installModal?.render(installStatus || {});
+      void refreshInstallStatus().catch(() => {});
+    });
+    return installRequest;
+  }
+
   function openInstallModal(initialStatus) {
+    if (installModal) return installModal.promise;
+    if (initialStatus?.available && !initialStatus.active) return Promise.resolve(true);
     const modal = document.getElementById('ai-separation-install-modal');
     const cancel = document.getElementById('ai-separation-install-cancel');
     const confirm = document.getElementById('ai-separation-install-confirm');
+    const background = document.getElementById('ai-separation-install-background');
+    const liveWarning = document.getElementById('ai-separation-install-live');
     const progress = document.getElementById('ai-separation-install-progress');
     const stageEl = document.getElementById('ai-separation-install-stage');
     const percentEl = document.getElementById('ai-separation-install-percent');
@@ -262,6 +402,7 @@
         const response = await fetch('/api/ai-storage/preflight?component=separation', { cache: 'no-store' });
         if (response.ok) info = await response.json();
       } catch (_) { /* Existing server preflight remains authoritative. */ }
+      if (installModal !== view) return info;
       if (storage) storage.textContent = info?.directory
         ? t('aiStorage.detail', { path: info.directory, free: info.known ? fmtBytes(info.freeBytes) : t('aiStorage.unknown'), required: fmtBytes(info.thresholdBytes) })
           + (initialStatus?.expectedDownloadBytes == null ? ' — ' + t('aiStorage.downloadUnknown') : '')
@@ -270,7 +411,8 @@
         : t('aiStorage.localOnly');
       // 第一次下載前可以改位置（只在 Windows 桌面版、一個元件都還沒有時）。
       // 改好位置後鎖住「下載並啟用」：位置要重新啟動才生效，現在按會下載到舊位置。
-      if (storage && info?.directory && !initialStatus?.active) window.AiStorageFirstLocation?.attach(storage, { onChanged: ({ restartAndDownload, directory }) => {
+      if (storage && info?.directory && !installStatus?.active && !installRequest) window.AiStorageFirstLocation?.attach(storage, { onChanged: ({ restartAndDownload, directory }) => {
+        if (installModal !== view || installRequest || installStatus?.active) return;
         // 「會下載到」改顯示新位置，免得跟下面「已經改好」那行互相矛盾。
         if (directory) storage.textContent = t('aiStorage.firstLocation.downloadTo', { path: directory });
         // 右下角的主按鈕直接變成「重新啟動並下載」（新位置要重開才生效，原本的下載會下到舊位置）。
@@ -281,252 +423,128 @@
       } });
       return info;
     };
-    refreshStorage();
+    let resolveModal;
+    const promise = new Promise((resolve) => { resolveModal = resolve; });
+    let currentStatus = initialStatus;
+    let cancelArmed = false;
+    let cancelPending = false;
+    let cancelTimer;
+    let failedAttempt = false;
 
-    return new Promise((resolve) => {
-      let polling = null;
-      let started = !!initialStatus?.active;
-      let settled = false;
-      // 伺服器端這輪安裝已經跑完（成功／失敗／完成但元件不齊都算）。一旦為真，
-      // 就算 started 也一定要讓使用者能關掉視窗——背景 state 不會因為關視窗而丟。
-      let runSettled = false;
-      // pip 解壓 torch（~2.5 GB）沒有位元組訊號，是整條流程最容易看起來「卡住」的一段。
-      // 伺服器把它固定回報在 python band 的尾端；這裡讓顯示值隨時間輕微往上爬（不超過該
-      // band 上限 76%），一旦下個相位真的推進就交還給真實進度。
-      let pipCreepStart = 0;
-      // 伺服器端的 bundle 安裝正在跑（FFmpeg 前置下載期間還不算）：只有這段時間「取消」才代表
-      // 中止安裝；其他時候「取消」就是關視窗。取消要按兩下（第一下變成「確定取消？」），避免誤觸
-      // 把已經跑了十分鐘的安裝打掉。
-      let bundleRunning = false;
-      let cancelMode = 'close';
-      let cancelConfirmTimer = null;
+    const close = (ready) => {
+      clearTimeout(cancelTimer);
+      installSubscribers.delete(render);
+      modal.hidden = true;
+      installModal = null;
+      renderInstallNotice();
+      if (noticeButton && !installNotice?.hidden) noticeButton.focus();
+      resolveModal(ready);
+    };
 
-      const setCancelMode = (mode) => {
-        cancelMode = mode;
-        clearTimeout(cancelConfirmTimer);
-        cancel.disabled = mode === 'busy' || mode === 'cancelling';
-        cancel.textContent = mode === 'install' ? t('aiInstall.cancelInstall')
-          : mode === 'confirm' ? t('aiInstall.cancelConfirm')
-            : mode === 'cancelling' ? t('aiInstall.cancelling')
-              : t('common.cancel');
-        if (mode === 'confirm') {
-          cancelConfirmTimer = setTimeout(() => { if (cancelMode === 'confirm') setCancelMode('install'); }, 4000);
-        }
-      };
+    const renderLive = () => {
+      if (liveWarning) liveWarning.hidden = !live || !!currentStatus?.active || !!installRequest;
+    };
 
-      const close = (value) => {
-        if (settled) return;
-        settled = true;
-        if (polling) clearInterval(polling);
-        clearTimeout(cancelConfirmTimer);
-        modal.hidden = true;
-        resolve(value);
-      };
-      // 這輪安裝以「使用者取消」收尾：伺服器已中止 pip／下載並清掉半成品，視窗留著讓使用者決定
-      // 要重試還是關掉。
-      const showCancelled = () => {
-        if (polling) { clearInterval(polling); polling = null; }
-        runSettled = true;
-        started = false;
-        bundleRunning = false;
-        pipCreepStart = 0;
-        setCancelMode('close');
-        confirm.disabled = false;
-        confirm.textContent = t('aiInstall.retry');
-        stageEl.textContent = t('aiInstall.cancelled');
-        percentEl.textContent = '0%';
-        fill.style.setProperty('--work-progress', '0%');
-      };
-      const requestCancel = async () => {
-        setCancelMode('cancelling');
-        try {
-          const response = await PinAuth.fetchWithPin('/api/ai-separation/bundle/cancel', { method: 'POST' });
-          // 409＝伺服器這輪已經自己結束了（剛好完成或失敗），交給輪詢收尾即可。
-          if (!response.ok && response.status !== 409) throw new Error(String(response.status));
-        } catch (_) {
-          // 取消請求沒送到：恢復按鈕讓使用者再按一次，不能讓視窗停在「正在取消」卻沒人在取消。
-          if (!runSettled) setCancelMode('install');
-        }
-      };
-      const paint = (status) => {
-        const s = status || {};
-        let percent = normalizePercent(s.overallPercent ?? s.percent, s.phase === 'done' ? 'done' : s.stage);
-        if (s.step === 'pip-install') {
-          if (!pipCreepStart) pipCreepStart = Date.now();
-          percent = Math.min(76, Math.max(percent, percent + Math.floor((Date.now() - pipCreepStart) / 2500)));
-        } else {
-          pipCreepStart = 0;
-        }
-        stageEl.textContent = installStageText(s);
-        percentEl.textContent = `${percent}%`;
-        fill.style.setProperty('--work-progress', `${percent}%`);
-      };
-      const setDownloading = () => {
-        started = true;
-        progress.hidden = false;
-        // 這輪一旦結算過（含「完成但不齊」），重試期間也保留一個出口，別再把使用者關死。
-        // 伺服器端安裝一開始跑，「取消」就改成可以中止安裝（見 bundleRunning）。
-        setCancelMode(bundleRunning ? 'install' : (runSettled ? 'close' : 'busy'));
-        confirm.disabled = true;
-        confirm.textContent = t('aiInstall.downloading');
-      };
-      let pollBusy = false;
-      const poll = async () => {
-        if (pollBusy) return; // 輪詢每 500ms 觸發一次；上一輪還沒跑完就跳過，避免堆疊
-        pollBusy = true;
-        try {
-          const status = await getBundleStatus();
-          paint(status);
-          const runOver = !status.active
-            && (status.phase === 'done' || status.stage === 'done'
-              || Number(status.overallPercent ?? status.percent) >= 100);
-          if (status.available && !status.active) {
-            // WebGPU 備援模型下載失敗不擋安裝（server 的 downloadBundle 會照常完成），
-            // 但也不能悄悄帶過——使用者要知道少了哪條路、以及還能重試。
-            if (status.webgpuUnavailable) {
-              const advice = window.I18n?.translate?.(status.webgpuUnavailable) || status.webgpuUnavailable;
-              window.AppShared?.showToast?.(`${t('aiInstall.webgpuSkipped')} ${advice}`, 'info');
-            }
-            // 先關視窗再背景預熱 WebGPU：預熱動輒十幾秒、偶爾會卡住，await 在 close 前面
-            // 會讓「元件其實都好了」的視窗永遠關不掉（實測 test2 就是卡在這）。
-            close(true);
-            enableWebgpuFallback();
-            return;
-          } else if (status.stage === 'cancelled' && !status.active) {
-            showCancelled();
-          } else if (status.stage === 'error') {
-            if (polling) { clearInterval(polling); polling = null; }
-            runSettled = true;
-            started = false;
-            bundleRunning = false;
-            setCancelMode('close');
-            confirm.disabled = false;
-            confirm.textContent = t('aiInstall.retry');
-            stageEl.textContent = installErrorText({ reason: status.error }) || t('aiInstall.failed');
-          } else if (runOver && !status.available) {
-            // 下載整條跑完了，但 isAvailable() 仍為 false（實測最常見：FFmpeg 不在
-            // 這個行程的 PATH 上、也沒下載到 dataDir\bin）。不能無限輪詢把使用者關在
-            // 這個視窗裡——停掉輪詢、放開取消／重試，把缺的講清楚。
-            if (polling) { clearInterval(polling); polling = null; }
-            runSettled = true;
-            started = false;
-            bundleRunning = false;
-            setCancelMode('close');
-            confirm.disabled = false;
-            confirm.textContent = t('aiInstall.retry');
-            stageEl.textContent = t('aiInstall.incomplete');
-          }
-        } catch (_) { /* 下一輪輪詢再試；真正失敗會由 POST 回應顯示 */ }
-        finally { pollBusy = false; }
-      };
-      // FFmpeg 不在那 7.3 GB 裡，但 Python 引擎的 audio-separator 在 Separator() 建構子
-      // 就會檢查它，缺了它連「只下載模型」都會失敗（server/services/ai-runtime-provider.js）。
-      // 伺服器端 downloadBundle() 有硬性前置關卡；這裡在同一個流程裡先補齊，讓使用者
-      // 不必中斷安裝跑去設定頁找「下載 FFmpeg」。
-      const ensureFfmpeg = async () => {
-        const status = await getBundleStatus().catch(() => null);
-        // 只有「明確查到 ffmpeg 在」才略過。狀態讀失敗（null）或回應裡沒有 components
-        // 都當成「不確定」→ 照樣跑一次下載：POST /api/ffmpeg/download 對已存在的 ffmpeg
-        // 會直接回 ok（冪等），代價小；漏跑的代價是整個 bundle 裝完仍缺 ffmpeg → 卡住。
-        if (status && status.components && status.components.ffmpeg === true) return;
-        const paintFfmpeg = (s) => {
-          const percent = Math.max(0, Math.min(100, Math.round(Number(s?.percent) || 0)));
-          stageEl.textContent = installStageText({ phase: 'ffmpeg' });
-          percentEl.textContent = `${percent}%`;
-          fill.style.setProperty('--work-progress', `${percent}%`);
-        };
-        paintFfmpeg(null);
-        const ffmpegPolling = setInterval(() => {
-          fetch('/api/ffmpeg/download/status', { cache: 'no-store' })
-            .then((r) => r.json()).then(paintFfmpeg).catch(() => {});
-        }, 500);
-        try {
-          const response = await PinAuth.fetchWithPin('/api/ffmpeg/download', { method: 'POST' });
-          const result = await response.json().catch(() => ({}));
-          if (!response.ok || !result.ok) throw new Error(result.reason || t('aiInstall.ffmpegFailed'));
-          // 設定頁／導覽列的 FFmpeg 就緒狀態立刻跟著更新（沿用既有事件）。
-          window.dispatchEvent(new CustomEvent('elitesand:ffmpeg-invalidated'));
-        } finally {
-          clearInterval(ffmpegPolling);
-        }
-      };
-      const start = async () => {
-        if (started) return;
-        setDownloading();
-        paint(initialStatus || { stage: 'preparing', percent: 0 });
-        try {
-          // 先補 FFmpeg，再開始輪詢 bundle 進度——否則輪詢會把 FFmpeg 的階段文字蓋掉。
-          const disk = await refreshStorage();
-          if (disk?.mode === 'unsafe-configured') throw new Error(t('aiStorage.unavailable'));
-          if (disk?.low) throw new Error(t('aiStorage.insufficient', { path: disk.directory, free: fmtBytes(disk.freeBytes), required: fmtBytes(disk.thresholdBytes) }));
-          await ensureFfmpeg();
-          if (!polling) polling = setInterval(poll, 500);
-          // 新一輪伺服器安裝開始：上一輪（重試前）留下的 runSettled 要清掉，否則「取消安裝」
-          // 會被 onCancel 當成「這輪已結束、直接關視窗」，安裝其實還在背景跑。
-          runSettled = false;
-          bundleRunning = true;
-          setCancelMode('install');
-          const response = await PinAuth.fetchWithPin('/api/ai-separation/bundle/download', { method: 'POST' });
-          const result = await response.json().catch(() => ({}));
-          // POST 回來就代表這輪伺服器工作已結束（無論成敗）——視窗從這一刻起一定可關。
-          runSettled = true;
-          bundleRunning = false;
-          if (result.cancelled) { showCancelled(); return; }
-          if (!response.ok || !result.ok) throw new Error(installErrorText(result) || t('aiInstall.failed'));
-          setCancelMode('close');
-          await poll();
-        } catch (error) {
-          if (polling) { clearInterval(polling); polling = null; }
-          runSettled = true;
-          started = false;
-          bundleRunning = false;
-          setCancelMode('close');
-          confirm.disabled = false;
-          confirm.textContent = t('aiInstall.retry');
-          stageEl.textContent = error.message;
-        }
-      };
-      // started 之後仍可關：伺服器這輪已結束（runSettled），或使用者就是想收掉視窗——
-      // downloadBundle() 在背景會自己跑完並寫 state，關視窗不會遺失進度，下次開會接回。
-      const onCancel = () => {
-        if (!started || runSettled) { close(false); return; }
-        if (!bundleRunning) return;
-        if (cancelMode === 'install') setCancelMode('confirm');
-        else if (cancelMode === 'confirm') requestCancel();
-      };
-      const onBackdrop = (event) => { if (event.target === modal && (!started || runSettled)) close(false); };
-      const onKeydown = (event) => { if (event.key === 'Escape' && (!started || runSettled)) close(false); };
-
-      cancel.onclick = onCancel;
-      confirm.onclick = start;
-      modal.onclick = onBackdrop;
-      modal.onkeydown = onKeydown;
-      modal.hidden = false;
-      progress.hidden = !started;
-      // 重新打開視窗時伺服器已經在裝（initialStatus.active）：直接給「取消安裝」。
-      bundleRunning = started;
-      setCancelMode(started ? 'install' : 'close');
-      confirm.disabled = started;
-      confirm.textContent = started ? t('aiInstall.downloading') : t('aiInstall.confirm');
-      paint(initialStatus || { stage: 'preparing', percent: 0 });
-      if (started) {
-        setDownloading();
-        polling = setInterval(poll, 500);
-        poll();
-      } else if (autoStartNext) {
-        // 剛才選了新位置並按「重新啟動並下載」：重開後直接開始，不用再按一次。
-        autoStartNext = false;
-        start();
-      } else {
-        confirm.focus();
+    const render = (status) => {
+      currentStatus = status;
+      if (status.available && !status.active) {
+        close(true);
+        return;
       }
-    });
+      const busy = !!(status.active || installRequest);
+      const canCancel = status.active && status.canCancel !== false;
+      if (!canCancel && cancelArmed) {
+        clearTimeout(cancelTimer);
+        cancelArmed = false;
+      }
+      const error = requestError || (status.stage === 'error' && !status.active ? installErrorText({ reason: status.error, code: status.errorCode }) || t('aiInstall.failed') : '');
+      const incomplete = status.stage === 'done' && !status.available;
+      const cancelled = status.stage === 'cancelled' && !status.active;
+      failedAttempt ||= !!(error || incomplete || cancelled);
+      progress.hidden = !(busy || failedAttempt);
+      if (background) background.hidden = !busy;
+      cancel.disabled = busy && (!canCancel || cancelPending || status.cancelling);
+      cancel.textContent = status.cancelling || cancelPending ? t('aiInstall.cancelling')
+        : canCancel ? t(cancelArmed ? 'aiInstall.cancelConfirm' : 'aiInstall.cancelInstall')
+          : t('common.cancel');
+      confirm.disabled = busy;
+      confirm.textContent = t(busy ? 'aiInstall.downloading' : failedAttempt ? 'aiInstall.retry' : 'aiInstall.confirm');
+      const percent = installPercent(status);
+      stageEl.textContent = busy ? installStageText(status.active ? status : {})
+        : error || (incomplete ? t('aiInstall.incomplete') : cancelled ? t('aiInstall.cancelled') : installStageText(status));
+      percentEl.textContent = `${percent}%`;
+      fill.style.setProperty('--work-progress', `${percent}%`);
+      renderLive();
+    };
+
+    const onCancel = async () => {
+      if (cancel.disabled) return;
+      if (!currentStatus?.active) { close(false); return; }
+      if (!cancelArmed) {
+        cancelArmed = true;
+        cancelTimer = setTimeout(() => { cancelArmed = false; render(currentStatus); }, 4000);
+        render(currentStatus);
+        return;
+      }
+      clearTimeout(cancelTimer);
+      cancelArmed = false;
+      cancelPending = true;
+      render(currentStatus);
+      try {
+        await PinAuth.fetchWithPin('/api/ai-separation/bundle/cancel', { method: 'POST' });
+        await refreshInstallStatus();
+      } catch (_) { /* 下一次輪詢仍可重新取消 */ }
+      finally {
+        cancelPending = false;
+        if (installModal === view) render(currentStatus);
+      }
+    };
+
+    const view = { promise, render, renderLive };
+    installModal = view;
+    installSubscribers.add(render);
+    const start = () => {
+      if (currentStatus?.active || installRequest) return;
+      failedAttempt = false;
+      void startInstall();
+      render(currentStatus);
+      background?.focus();
+      void refreshInstallStatus().catch(() => {});
+    };
+
+    cancel.onclick = onCancel;
+    confirm.onclick = start;
+    if (background) background.onclick = () => close(false);
+    modal.onclick = (event) => { if (event.target === modal) close(false); };
+    // 重新開啟時焦點可能在背景按鈕，讓整個視窗都能接到 Escape。
+    modal.onkeydown = (event) => { if (event.key === 'Escape' && !modal.hidden) close(false); };
+    modal.hidden = false;
+    renderInstallNotice();
+    render(initialStatus);
+    void refreshStorage();
+    if (initialStatus?.active || installRequest) {
+      background?.focus();
+    } else if (autoStartNext) {
+      autoStartNext = false;
+      start();
+    } else {
+      confirm.focus();
+    }
+    return promise;
   }
 
   async function ensureReady() {
-    if (ensurePromise) return ensurePromise;
+    if (ensurePromise && !installRequest && !installStatus?.active) return ensurePromise;
+    if (ensurePromise) {
+      installToast(installingText() || t('aiInstall.downloading'), 'info');
+      return false;
+    }
     ensurePromise = (async () => {
-      const status = await getBundleStatus();
+      const status = await refreshInstallStatus();
+      if (!status.available && (status.active || installRequest)) {
+        installToast(installingText(status) || t('aiInstall.downloading'), 'info');
+        return false;
+      }
       const blocked = macPrecheckMessage(status);
       if (blocked && !status.available) {
         window.AppShared?.showToast?.(blocked, 'error');
@@ -570,6 +588,7 @@
 
   // 初次載入即把 server 仍在跑的工作灌進同一份快取；畫面晚開或重繪時可立即回放。
   getBundleStatus().catch(() => {});
+  if (installNotice) void watchInstallStatus();
 
   // 「重新啟動並下載」（AI 元件存放位置卡片寫的一次性便條）：面板開起來先把便條刪掉，
   // 再打開首次下載視窗並直接開始下載。超過 10 分鐘的便條視為過期，不會突然自己下載。
@@ -586,6 +605,13 @@
 
   window.AiSeparation = Object.freeze({
     ensureReady,
+    openProgress,
+    installingText,
+    subscribeInstall(listener) {
+      installSubscribers.add(listener);
+      if (installStatus) listener(installStatus);
+      return () => installSubscribers.delete(listener);
+    },
     getBundleStatus,
     subscribe,
     cancel,

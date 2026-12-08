@@ -509,7 +509,7 @@ test('AI 伴奏安裝取消：路由掛 requirePin、前端取消要按兩次且
   ok(api.includes("router.post('/ai-separation/bundle/cancel', requirePin,"), '取消路由必須手動掛 requirePin（鐵則 15）: ');
   const client = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'ai-separation-client.js'), 'utf8');
   ok(client.includes("PinAuth.fetchWithPin('/api/ai-separation/bundle/cancel'"), '取消請求要用 fetchWithPin（鐵則 16）: ');
-  ok(client.includes("if (cancelMode === 'install') setCancelMode('confirm');"), '取消要先進入確認狀態，避免誤觸打掉跑了十分鐘的安裝: ');
+  ok(/if \(!cancelArmed\) \{\s*cancelArmed = true;[\s\S]*?return;\s*\}[\s\S]*?PinAuth\.fetchWithPin/.test(client), '取消要先進入確認狀態，避免誤觸打掉跑了十分鐘的安裝: ');
   ok(client.includes("status.stage === 'cancelled'"), '輪詢要認得 cancelled 狀態並收尾: ');
 });
 

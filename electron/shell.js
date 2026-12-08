@@ -570,6 +570,19 @@ function initialMainWindowSize(screen) {
   return { width: fit(area.width, 1280, 1680), height: fit(area.height, 850, 1050) };
 }
 
+async function checkAiInstallActive(port) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/ai-install/active`, {
+      signal: AbortSignal.timeout(2000),
+      redirect: 'error',
+    });
+    return response.ok && (await response.json()).active === true;
+  } catch (error) {
+    // 大量解壓可能暫時佔住伺服器。等不到狀態不代表沒有下載。
+    return error?.name === 'TimeoutError' ? 'unknown' : false;
+  }
+}
+
 function createElectronShell({
   app,
   BrowserWindow,
@@ -588,6 +601,7 @@ function createElectronShell({
   processObject = process,
   fsImpl = fs,
   probeHealthImpl = probeHealth,
+  checkAiInstallActiveImpl = checkAiInstallActive,
   delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   projectRoot = path.resolve(__dirname, '..'),
   shellRoot = path.resolve(__dirname, '..'),
@@ -643,7 +657,8 @@ function createElectronShell({
   let serverHealthKey = crypto.randomBytes(32).toString('hex');
   let startupExitCode = null;
   let hasShownTrayBalloon = false;
-  let isCloseDecisionPending = false;
+  let closeDecision = null;
+  let quitAuthorized = false;
   let powerSaveBlockerId = null;
   let serverRestartAttempted = false;
   let shouldShowPortableDataMigrationNotice = false;
@@ -1057,32 +1072,42 @@ function createElectronShell({
     }
   }
 
+  function quitWithoutInstallPrompt() {
+    quitAuthorized = true;
+    closeDecision = null;
+    app.quit?.();
+  }
+
+  function sendCloseRequest(window) {
+    if (closeDecision?.window !== window || closeDecision.checking || window.webContents.isLoadingMainFrame?.()) return;
+    window.webContents.send('elitesand:close-requested', closeDecision.installing);
+  }
+
+  async function requestCloseDecision(window, fromWindow) {
+    if (closeDecision) return;
+    const request = { window, checking: true, installing: false };
+    closeDecision = request;
+    const installing = serverReady && await checkAiInstallActiveImpl(port);
+    if (isQuitting || closeDecision !== request || window.isDestroyed?.()) return;
+    if (!installing && (!fromWindow || !tray)) {
+      quitWithoutInstallPrompt();
+      return;
+    }
+    request.checking = false;
+    request.installing = installing;
+    if (installing) focusWindow();
+    sendCloseRequest(window);
+  }
+
   function hideWindowToTray(event, window) {
     if (isQuitting) return;
-    if (!tray) {
-      app.quit();
+    if (!ipcMain?.on || typeof window.webContents?.send !== 'function') {
+      if (tray) { event.preventDefault(); moveWindowToTray(window); }
+      else quitWithoutInstallPrompt();
       return;
     }
     event.preventDefault();
-    if (ipcMain?.on && typeof window.webContents?.send === 'function') {
-      isCloseDecisionPending = true;
-      window.webContents.send('elitesand:close-requested');
-      return;
-    }
-    const choice = dialog.showMessageBoxSync({
-      type: 'question',
-      title: '要結束 Elitesand Pro 嗎？',
-      message: '確認關閉會停止本機服務與音訊。收到系統匣會讓程式繼續執行，OBS 與音訊不中斷。',
-      buttons: ['確認關閉', '收到系統匣'],
-      defaultId: 1,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (choice === 0) {
-      app.quit();
-      return;
-    }
-    moveWindowToTray(window);
+    void requestCloseDecision(window, true);
   }
 
   function startPowerSaveBlocker() {
@@ -1524,7 +1549,7 @@ function createElectronShell({
         getWindow: () => window,
         // Same restart as after a media migration: before-quit shuts the
         // server down gracefully, so the next start sees a clean shutdown.
-        relaunch: () => { app.relaunch?.(); app.quit?.(); },
+        relaunch: () => { app.relaunch?.(); quitWithoutInstallPrompt(); },
         requestVerification: () => requestAiComponentVerification(),
         // Diagnostic trail for slow card actions (action, duration, result
         // code only): runs in the main process, outside the server's logger.
@@ -1553,7 +1578,7 @@ function createElectronShell({
         app.relaunch?.();
         // Do not use app.exit(): it bypasses before-quit, leaving the owned
         // Node server without its graceful shutdown and clean-session marker.
-        app.quit?.();
+        quitWithoutInstallPrompt();
         return true;
       });
       ipcMain.handle('elitesand:restart-for-update-check', async (event) => {
@@ -1577,7 +1602,7 @@ function createElectronShell({
         app.relaunch?.();
         // Let before-quit own the server shutdown. A renderer can only ask for
         // this after the native confirmation above; it cannot start a check.
-        app.quit?.();
+        quitWithoutInstallPrompt();
         return true;
       });
       ipcMain.handle('elitesand:open-github-release-page', async (event, url) => {
@@ -1692,7 +1717,7 @@ function createElectronShell({
           // exit before it swaps the payload and restarts the app itself.
           // Never app.relaunch() here — that would race a second old-version
           // launch against the updater's own post-swap restart.
-          app.quit?.();
+          quitWithoutInstallPrompt();
           return { status: 'restarting', targetVersion: plan.targetVersion };
         } catch (error) {
           logManualUpdateDebug(`exception: ${error?.stack || error}`);
@@ -1790,19 +1815,15 @@ function createElectronShell({
         }
       });
       ipcMain.on('elitesand:close-decision', (event, action) => {
-        if (event?.sender !== window.webContents || !isCloseDecisionPending) return;
-        if (action === 'cancel') {
-          // 放棄本次關閉：關窗事件已 preventDefault，視窗維持原狀，不藏匣也不結束。
-          isCloseDecisionPending = false;
-          return;
-        }
+        if (event?.sender !== window.webContents || closeDecision?.window !== window || closeDecision.checking) return;
+        const { installing } = closeDecision;
+        if (!['cancel', 'quit', 'tray'].includes(action) || (installing && action === 'tray')) return;
+        closeDecision = null;
+        if (action === 'cancel') return;
         if (action === 'quit') {
-          isCloseDecisionPending = false;
-          app.quit();
-          return;
-        }
-        if (action === 'tray') {
-          isCloseDecisionPending = false;
+          if (installing) quitWithoutInstallPrompt();
+          else app.quit(); // 再確認等待選擇期間有沒有開始新的安裝。
+        } else if (action === 'tray' && tray) {
           moveWindowToTray(window);
         }
       });
@@ -1829,7 +1850,11 @@ function createElectronShell({
     window.on('session-end', () => handleSessionEnd(true));
     window.on('maximize', () => window.webContents.send?.('elitesand:window-maximized', true));
     window.on('unmaximize', () => window.webContents.send?.('elitesand:window-maximized', false));
-    window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
+    window.webContents.on('did-stop-loading', () => sendCloseRequest(window));
+    window.on('closed', () => {
+      if (closeDecision?.window === window) closeDecision = null;
+      if (mainWindow === window) mainWindow = null;
+    });
     window.webContents.setWindowOpenHandler(({ url }) => {
       if (isProjectReleaseUrl(url) || isLrcRedCreditUrl(url)) {
         void liveSafetyControl.confirmOffline().then((status) => {
@@ -2162,9 +2187,15 @@ function createElectronShell({
     // macOS：視窗收進選單列後，點 Dock 圖示要把面板叫回來。
     if (processObject.platform === 'darwin') app.on('activate', focusWindow);
     app.on('before-quit', (event) => {
+      if (isQuitting) return;
+      if (!quitAuthorized && serverReady && !headless && ipcMain?.on && mainWindow
+          && !mainWindow.isDestroyed?.() && typeof mainWindow.webContents?.send === 'function') {
+        event.preventDefault();
+        void requestCloseDecision(mainWindow, false);
+        return;
+      }
       stopPowerSaveBlocker();
       globalHotkeys?.stop();
-      if (isQuitting) return;
       // 一旦決定結束就立刻標記，讓稍後 Electron 關窗序列裡的 window 'close'
       // 事件（hideWindowToTray）直接放行，而不是又 preventDefault 把整個 app.quit
       // 卡住。這對「重用既有 server（ownsServer=false）」尤其關鍵：那條路徑本來不會
@@ -2314,7 +2345,7 @@ function createElectronShell({
       void syncWebgpuEngineWindow().catch((error) => {
         console.error?.('[WebGPU Engine] 啟動時同步失敗（不影響主程式）:', error.message);
       });
-      if (autoQuitAfterReadyMs > 0) setTimeout(() => app.quit(), autoQuitAfterReadyMs).unref?.();
+      if (autoQuitAfterReadyMs > 0) setTimeout(quitWithoutInstallPrompt, autoQuitAfterReadyMs).unref?.();
       return { started: true, ...server, updateSession };
     } catch (error) {
       showStartupError(error);

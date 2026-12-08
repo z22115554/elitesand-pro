@@ -130,7 +130,7 @@
       const onCancel = (event) => { event.preventDefault(); close(false); };
       const onAbort = () => close(false);
       const trapFocus = (event) => {
-        if (event.key !== 'Tab' || !modal.open) return;
+        if (event.key !== 'Tab' || !modal.open || document.getElementById('electron-close-modal')?.open) return;
         event.stopImmediatePropagation();
         const targets = [...modal.querySelectorAll('a[href], button:not([disabled])')];
         const first = targets[0], last = targets[targets.length - 1];

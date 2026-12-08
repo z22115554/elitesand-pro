@@ -611,34 +611,22 @@
       const btn = document.getElementById('ai-separation-download-btn');
       if (!statusEl || !btn) return;
 
-      function refresh() {
-        window.AiSeparation.getBundleStatus().then((status) => {
-          if (status.available) {
-            statusEl.textContent = guideT('aiInstall.stageDone');
-            btn.hidden = true;
-            return;
-          }
-          if (status.active) {
-            const percent = Math.max(0, Math.min(100, Math.floor(Number(status.percent || 0))));
-            statusEl.textContent = `${guideT('aiInstall.downloading')} ${percent}%`;
-            btn.hidden = false;
-            btn.disabled = false;
-            btn.textContent = guideT('aiInstall.viewProgress');
-            return;
-          }
-          statusEl.textContent = guideT('aiInstall.notInstalled');
-          btn.hidden = false;
-          btn.disabled = false;
-          btn.textContent = guideT('aiInstall.downloadComponents');
-        }).catch(() => { statusEl.textContent = guideT('aiInstall.checkFailed'); });
+      function render(status) {
+        const installing = window.AiSeparation.installingText?.(status);
+        statusEl.textContent = installing || guideT(status.available ? 'aiInstall.stageDone' : 'aiInstall.notInstalled');
+        btn.hidden = status.available && !status.active;
+        btn.disabled = false;
+        btn.textContent = guideT(status.active ? 'aiInstall.viewProgress' : 'aiInstall.downloadComponents');
       }
 
+      function refresh() {
+        window.AiSeparation.getBundleStatus().then(render)
+          .catch(() => { statusEl.textContent = guideT('aiInstall.checkFailed'); });
+      }
+
+      window.AiSeparation.subscribeInstall?.(render);
       btn.addEventListener('click', async () => {
-        try {
-          await window.AiSeparation.ensureReady();
-        } catch (error) {
-          AppShared.showToast(`${guideT('aiInstall.statusFailed')}：${error.message}`, 'error');
-        }
+        await window.AiSeparation.openProgress();
         refresh();
       });
 
