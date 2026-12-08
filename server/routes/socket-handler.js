@@ -904,6 +904,10 @@ module.exports = function socketHandler(io, {
       registerOverlayShowHandlers(io, socket, { getOverlayShow: () => overlayShow });
       registerMoonEventHandlers(io, socket);
       registerChristmas?.(io, socket);
+      if (!christmasEvent && socket.clientType === 'controller') {
+        // 聖誕活動暫緩：面板問的時候直接回「沒開」，入口維持隱藏，也不會因為等不到回覆而跳錯誤
+        socket.on('christmas:get', (_data, ack) => { if (typeof ack === 'function') ack({ ok: false, held: true }); });
+      }
       if (christmasCards) require('./handlers/christmas-cards').registerChristmasCards(socket, ctx, christmasCards);
       if (socket.clientType === 'controller' && christmasEvent?.isActive()) {
         socket.on('christmas:candle:get', (_data, ack) => {

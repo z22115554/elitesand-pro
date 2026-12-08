@@ -34,7 +34,11 @@ const templateDelivery = require('./services/template-delivery');
 // 才會先註冊進歌詞設定的白名單。
 const customTemplates = require('./services/custom-template-store').getCustomTemplateStore();
 const { moonEvent, halloweenEvent } = require('./services/retired-seasonal-events');
-const christmasEvent = require('./services/christmas-event').createChristmasEvent();
+const { createChristmasEvent, CHRISTMAS_END, CHRISTMAS_HELD } = require('./services/christmas-event');
+// 聖誕活動暫緩時給一個永遠沒開始的替身：OBS 頁空白、不收 NekoLive 活動斗內，socket 那邊整組不註冊
+const christmasEvent = CHRISTMAS_HELD
+  ? Object.freeze({ isActive: () => false, snapshot: () => ({ endsAt: CHRISTMAS_END, donations: [] }) })
+  : createChristmasEvent();
 const ytdlpCompatibility = require('./services/ytdlp-compatibility');
 const PORT = process.env.PORT || config.port || 3000;
 deviceAccess.initialize();
@@ -664,7 +668,7 @@ const { createLiveLock } = require('./services/live-safety-lock');
 const { attachLiveSafetyCoordinator } = require('./services/live-safety-coordinator');
 const desktopLiveSafety = process.env.ELITESAND_SHELL === '1' && !!process.parentPort;
 const socketApi = socketHandler(io, {
-  christmasEvent,
+  christmasEvent: CHRISTMAS_HELD ? null : christmasEvent,
   songKeys,
   onTrackPlayback: (trackId) => {
     // 先完成播放事件，下一輪才查曲庫與快取。
