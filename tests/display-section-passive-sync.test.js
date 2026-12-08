@@ -46,6 +46,7 @@ function harness() {
         mounted = id;
       },
       notifyTemplateSettings() { hooks.push(mounted); },
+      update() {},
       getLyrics: () => ['歌詞'],
       setOffset() {},
       loadLyrics() {},
@@ -63,6 +64,7 @@ function harness() {
   vm.runInContext([
     slice('  const SECTION_LABEL_ALIAS', '  let previewSampleActive'),
     slice("  SocketClient.on('play:track'", '  // 播放/暫停'),
+    slice("  SocketClient.on('play:seek'", '  // 歌詞時間同步'),
     slice('  function applyLyricSettings', '  // ─── 自訂背景'),
     slice('  function restorePlaybackClock', '  // ─── 啟動動畫迴圈'),
   ].join('\n'), context);
@@ -79,6 +81,7 @@ function harness() {
         isPlaying: false, currentTime: 1.5, ...overrides,
       });
     },
+    seek: (t) => sockets.get('play:seek')(t),
     start: (t) => sockets.get('play:track')(t),
     restore: (s) => context.applyRecoveryState(s),
     frame: (ms) => context.applySectionAwareTemplate(ms),
@@ -131,4 +134,19 @@ test('full recovery and preview sample switches keep their existing reset paths'
   sample.showSample();
   sample.sync();
   assert.deepEqual(sample.calls, ['classic']);
+});
+
+
+test('paused seeking updates the section template in both directions without a frame', () => {
+  const f = harness();
+  f.seek(0.5);
+  assert.deepEqual(f.calls, ['classic']);
+  f.seek(1.5);
+  f.seek(1.7);
+  assert.deepEqual(f.calls, ['classic', 'ktv']);
+  f.sync({ lyricSettings: { ...f.settings, sectionAwareEnabled: false } });
+  f.calls.length = 0;
+  f.seek(0.5);
+  f.seek(1.5);
+  assert.deepEqual(f.calls, [], 'no overrides when section routing is disabled');
 });

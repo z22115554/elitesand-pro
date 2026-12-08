@@ -41,7 +41,7 @@ function setup() {
     currentTrackData: null, sectionAwareLastApplied: null, obsProgressFill,
     previewSampleActive: false, isControllerPlaying: false, audioDuration: 0,
     currentOffsetMs: 0, syncTimeMs: 0, lastSyncTimestamp: 0,
-    syncTrackMetaDataset() {}, hideMetronome() {},
+    syncTrackMetaDataset() {}, hideMetronome() {}, applySectionAwareTemplate() {},
   });
   context.window = context;
   vm.runInContext(read('shared-utils.js'), context);

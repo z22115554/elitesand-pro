@@ -586,6 +586,8 @@
     KaraokeEngine.update(syncTimeMs); // 立即重繪到新位置（含暫停時）
     updateProgressBar(syncTimeMs);
     hideMetronome();
+    // 暫停時不執行播放動畫幀，仍要採用跳轉落點所在段落。
+    if (!isControllerPlaying) applySectionAwareTemplate(syncTimeMs);
   });
 
   // 歌詞時間同步
