@@ -648,7 +648,12 @@
     if (view.kind === 'account') openQueue(); else renderSources();
   });
 
+  let latestPlaylistAdd = 0;
   async function addPlaylistLink(url) {
+    const source = view;
+    const request = ++latestPlaylistAdd;
+    // 歌單仍會儲存並提示結果；慢回覆不應把人帶離新頁面或帶回上一份匯入。
+    const ownsView = () => mode === 'player' && view === source && request === latestPlaylistAdd;
     showListMessage(t('playerMode.playlist.loading'));
     try {
       const res = await PinAuth.fetchWithPin('/api/player/playlists', {
@@ -657,10 +662,10 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) throw new Error(data.error || data.code || String(res.status));
       toast(data.existing ? t('playerMode.playlist.exists') : t('playerMode.playlist.added', { title: data.playlist.title, count: data.playlist.count }), 'success');
-      openPlaylist(data.playlist.id);
+      if (ownsView()) openPlaylist(data.playlist.id);
     } catch (error) {
       toast(t('playerMode.playlist.failed', { message: error.message }), 'error');
-      renderAll();
+      if (ownsView()) renderAll();
     }
   }
 

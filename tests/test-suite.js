@@ -20,6 +20,9 @@ const STEPS = [
   ['--test', 'tests/playback-metadata-seek.test.js'],
   ['--test', 'tests/controller-progress-track.test.js'],
   ['--test', 'tests/lyrics-paste-response-owner.test.js'],
+
+  ['--test', 'tests/custom-template-text-owner.test.js'],
+  ['--test', 'tests/player-playlist-add-view.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js', 'tests/output-settings-search.test.js'],
   ['--test', 'tests/beat-analysis-pcm-buffer.test.js'],
