@@ -493,6 +493,10 @@
 
   function updateProgressBar(timeMs) {
     if (!obsProgressFill) return;
+    if (timeMs <= 0) {
+      obsProgressFill.style.transform = 'scaleX(0)';
+      return;
+    }
 
     // 優先使用音訊的 duration，否則使用歌詞結束時間估算
     let totalMs = audioDuration * 1000;
@@ -527,7 +531,8 @@
     // Even a replay of the same playlist entry starts a new section selection.
     sectionAwareLastApplied = null;
     syncTrackMetaDataset(currentTrackData);
-    audioDuration = 0;
+    audioDuration = Number.isFinite(track.duration) ? Math.max(0, track.duration) : 0;
+    updateProgressBar(0);
 
     // Phase 5: 套用 offset
     if (typeof track.offset === 'number') {
@@ -565,6 +570,8 @@
   // 播放清單播完最後一首、沒有下一首可接：清空歌詞，不能讓最後一句永遠卡在畫面上。
   SocketClient.on('play:stop', () => {
     isControllerPlaying = false;
+    audioDuration = 0;
+    updateProgressBar(0);
     // hard：整首播完，連歌詞來源一起清掉並停時鐘，殘留的一幀 onFrame 也不會把最後一句畫回來
     KaraokeEngine.clearDisplay({ hard: true });
     if (window.DisplayAudioViz) window.DisplayAudioViz.setTrack(null); // 音波背景跟著淡出
@@ -577,6 +584,7 @@
     syncTimeMs = Math.max(0, time) * 1000;
     lastSyncTimestamp = performance.now();
     KaraokeEngine.update(syncTimeMs); // 立即重繪到新位置（含暫停時）
+    updateProgressBar(syncTimeMs);
     hideMetronome();
   });
 
@@ -618,7 +626,7 @@
       syncTimeMs = data.currentTime * 1000;
       lastSyncTimestamp = now;
       // 純視覺顯示端沒有本地音訊 → 用面板同步來的 duration 驅動 OBS 進度條
-      if (typeof data.duration === 'number' && data.duration > 0) audioDuration = data.duration;
+      if (Number.isFinite(data.duration) && data.duration > 0) audioDuration = data.duration;
 
       if (isScrubbing) {
         // 明確 seek 立刻同步平滑時鐘，避免小幅跳轉被 6% 校正拖慢。
@@ -1262,6 +1270,9 @@
     }
 
     restorePlaybackClock(state);
+    const recoveredDuration = state.currentTrack?.duration;
+    audioDuration = Number.isFinite(recoveredDuration) ? Math.max(0, recoveredDuration) : 0;
+    updateProgressBar(state.currentTrack ? syncTimeMs : 0);
   }
 
   // ─── 啟動動畫迴圈 ───
