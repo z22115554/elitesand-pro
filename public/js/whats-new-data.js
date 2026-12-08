@@ -220,11 +220,11 @@
       feature: 'player-mode',
       title: ['播放模式', 'Player mode', 'プレイヤーモード', '플레이어 모드', '播放模式'],
       desc: [
-        '左上角多了「直播｜播放」切換。播放模式是一個帶歌詞效果的播放器：打遊戲、聊天、畫圖時直接搜 YouTube／YouTube Music 或貼歌單連結來播，OBS 的歌詞照常出現，不用改 OBS 設定。可以調偏移、換一份歌詞、換動畫，每首歌都會記住；喜歡的歌按「加進歌曲庫」就留下來。點歌黑名單裡的歌在播放模式一律不播。直播的清單、已唱歌單都不會被動到，切回直播就跟原本一樣。播放佇列可以搜尋歌名、歌手；佇列底部會列出推薦歌曲，開著「自動播放」時佇列播完會接著播推薦的歌（可以關掉）。',
-        'A new Live | Player switch at the top left. Player mode is a music player with lyric effects: while gaming, chatting or drawing, search YouTube / YouTube Music or paste a playlist link and play — the lyrics still show in OBS with no OBS changes. Adjust the offset, try other lyrics or change the animation; each song remembers its settings. Press "Add to Songs" to keep a song you like. Songs on the request blacklist never play in Player mode. Your live playlist and sung list are never touched; switch back to Live and everything is as you left it. You can search the play queue by title or artist, and recommended songs appear at the bottom of the queue; with Autoplay on (you can turn it off), they keep playing after the queue ends.',
-        '左上に「配信｜プレイヤー」の切り替えが増えました。プレイヤーモードは歌詞演出付きの音楽プレイヤーです。ゲームや雑談、お絵描きの配信中に YouTube／YouTube Music を検索したりプレイリストのリンクを貼ったりして再生でき、OBS の歌詞も OBS の設定を変えずにそのまま出ます。オフセット、別の歌詞、アニメーションを変えられ、曲ごとに記憶します。気に入った曲は「曲ライブラリに追加」で残せます。リクエストのブラックリストにある曲はプレイヤーモードでは再生しません。配信のプレイリストや歌った曲リストには一切触れないので、配信に戻せば元のままです。再生キューは曲名・アーティストで検索でき、キューの下にはおすすめの曲が並びます。「自動再生」がオンなら、キューが終わったあともおすすめの曲を続けて再生します（オフにもできます）。',
-        '왼쪽 위에 "방송 | 플레이어" 전환이 생겼습니다. 플레이어 모드는 가사 연출이 있는 음악 플레이어입니다. 게임, 잡담, 그림 방송 중에 YouTube/YouTube Music을 검색하거나 재생목록 링크를 붙여넣어 재생하면 OBS 가사도 OBS 설정을 바꾸지 않고 그대로 나옵니다. 오프셋, 다른 가사, 애니메이션을 바꿀 수 있고 곡마다 기억합니다. 마음에 드는 곡은 "곡 보관함에 추가"로 남길 수 있습니다. 신청곡 차단 목록에 있는 곡은 플레이어 모드에서 절대 재생되지 않습니다. 방송 재생목록과 부른 곡 목록은 건드리지 않으므로 방송으로 돌아가면 그대로입니다. 재생 대기열은 곡명이나 가수로 검색할 수 있고, 대기열 아래에는 추천 곡이 표시됩니다. "자동 재생"을 켜 두면 대기열이 끝난 뒤에도 추천 곡을 이어서 재생합니다(끌 수 있습니다).',
-        '左上角多了“直播｜播放”切换。播放模式是一个带歌词效果的播放器：打游戏、聊天、画图时直接搜索 YouTube／YouTube Music 或粘贴歌单链接来播，OBS 的歌词照常出现，不用改 OBS 设置。可以调偏移、换一份歌词、换动画，每首歌都会记住；喜欢的歌按“加入歌曲库”就留下来。点歌黑名单里的歌在播放模式一律不播。直播的列表、已唱歌单都不会被动到，切回直播就跟原本一样。播放队列可以搜索歌名、歌手；队列底部会列出推荐歌曲，开着“自动播放”时队列播完会接着播推荐的歌（可以关掉）。',
+        '左上角多了「直播｜播放」切換。播放模式是一個帶歌詞效果的播放器：打遊戲、聊天、畫圖時直接搜 YouTube／YouTube Music 或貼歌單連結來播，OBS 的歌詞照常出現，不用改 OBS 設定。可以調偏移、換一份歌詞、換動畫，每首歌都會記住；喜歡的歌按「加進歌曲庫」就留下來。點歌黑名單裡的歌在播放模式一律不播。直播的清單、已唱歌單都不會被動到，切回直播就跟原本一樣。播放佇列可以搜尋歌名、歌手；佇列底部會列出推薦歌曲，開著「自動播放」時佇列播完會接著播推薦的歌（可以關掉）。畫面改成播放器的樣子：播放鍵、進度和音量在最下方一條播放列；右欄上面是正在播放，下面是整欄大字歌詞，右欄可以拖拉調寬。換歌詞、偏移、樣式收進「歌詞輸出設定」，收起時會顯示目前的偏移和樣式。點封面可以全螢幕看正在播放，按 Esc 回來。佇列裡的歌可以一首一首移除。',
+        'A new Live | Player switch at the top left. Player mode is a music player with lyric effects: while gaming, chatting or drawing, search YouTube / YouTube Music or paste a playlist link and play — the lyrics still show in OBS with no OBS changes. Adjust the offset, try other lyrics or change the animation; each song remembers its settings. Press "Add to Songs" to keep a song you like. Songs on the request blacklist never play in Player mode. Your live playlist and sung list are never touched; switch back to Live and everything is as you left it. You can search the play queue by title or artist, and recommended songs appear at the bottom of the queue; with Autoplay on (you can turn it off), they keep playing after the queue ends. The screen now looks like a music player: play, progress and volume sit in one bar along the bottom; the right column shows what is playing on top and large lyrics below, and you can drag it wider. Changing lyrics, offset and style is tucked into "Lyrics output settings", which shows the current offset and style when collapsed. Click the cover to view Now Playing full screen, and press Esc to return. Songs in the queue can be removed one by one.',
+        '左上に「配信｜プレイヤー」の切り替えが増えました。プレイヤーモードは歌詞演出付きの音楽プレイヤーです。ゲームや雑談、お絵描きの配信中に YouTube／YouTube Music を検索したりプレイリストのリンクを貼ったりして再生でき、OBS の歌詞も OBS の設定を変えずにそのまま出ます。オフセット、別の歌詞、アニメーションを変えられ、曲ごとに記憶します。気に入った曲は「曲ライブラリに追加」で残せます。リクエストのブラックリストにある曲はプレイヤーモードでは再生しません。配信のプレイリストや歌った曲リストには一切触れないので、配信に戻せば元のままです。再生キューは曲名・アーティストで検索でき、キューの下にはおすすめの曲が並びます。「自動再生」がオンなら、キューが終わったあともおすすめの曲を続けて再生します（オフにもできます）。画面が音楽プレイヤーらしくなりました。再生ボタン、進行、音量は最下部の再生バーにまとまり、右の列は上が再生中の曲、下が大きな文字の歌詞で、ドラッグして幅を広げられます。歌詞の変更、オフセット、スタイルは「歌詞出力の設定」にまとめ、閉じているときは現在のオフセットとスタイルを表示します。ジャケットをクリックすると再生中の曲を全画面で表示し、Esc で戻ります。キューの曲は 1 曲ずつ削除できます。',
+        '왼쪽 위에 "방송 | 플레이어" 전환이 생겼습니다. 플레이어 모드는 가사 연출이 있는 음악 플레이어입니다. 게임, 잡담, 그림 방송 중에 YouTube/YouTube Music을 검색하거나 재생목록 링크를 붙여넣어 재생하면 OBS 가사도 OBS 설정을 바꾸지 않고 그대로 나옵니다. 오프셋, 다른 가사, 애니메이션을 바꿀 수 있고 곡마다 기억합니다. 마음에 드는 곡은 "곡 보관함에 추가"로 남길 수 있습니다. 신청곡 차단 목록에 있는 곡은 플레이어 모드에서 절대 재생되지 않습니다. 방송 재생목록과 부른 곡 목록은 건드리지 않으므로 방송으로 돌아가면 그대로입니다. 재생 대기열은 곡명이나 가수로 검색할 수 있고, 대기열 아래에는 추천 곡이 표시됩니다. "자동 재생"을 켜 두면 대기열이 끝난 뒤에도 추천 곡을 이어서 재생합니다(끌 수 있습니다). 화면이 음악 플레이어처럼 바뀌었습니다. 재생 버튼, 진행 바, 볼륨은 맨 아래 재생 바에 모였고, 오른쪽 열은 위에 지금 재생 중인 곡, 아래에 큰 글씨 가사가 나오며 끌어서 너비를 넓힐 수 있습니다. 가사 변경, 오프셋, 스타일은 "가사 출력 설정"에 모았고, 접혀 있을 때는 현재 오프셋과 스타일을 보여 줍니다. 커버를 누르면 지금 재생 중인 곡을 전체 화면으로 보고, Esc로 돌아옵니다. 대기열의 곡은 하나씩 제거할 수 있습니다.',
+        '左上角多了“直播｜播放”切换。播放模式是一个带歌词效果的播放器：打游戏、聊天、画图时直接搜索 YouTube／YouTube Music 或粘贴歌单链接来播，OBS 的歌词照常出现，不用改 OBS 设置。可以调偏移、换一份歌词、换动画，每首歌都会记住；喜欢的歌按“加入歌曲库”就留下来。点歌黑名单里的歌在播放模式一律不播。直播的列表、已唱歌单都不会被动到，切回直播就跟原本一样。播放队列可以搜索歌名、歌手；队列底部会列出推荐歌曲，开着“自动播放”时队列播完会接着播推荐的歌（可以关掉）。画面改成播放器的样子：播放键、进度和音量在最下方一条播放栏；右栏上面是正在播放，下面是整栏大字歌词，右栏可以拖动调宽。换歌词、偏移、样式收进“歌词输出设置”，收起时会显示当前的偏移和样式。点封面可以全屏查看正在播放，按 Esc 返回。队列里的歌可以逐首移除。',
       ],
     },
     {
@@ -245,6 +245,58 @@
         'Twitch のチャットとチャンネルポイントのリクエストがプレイヤーモードでも使えるようになりました。ルール、上限、返信、返却は配信と同じです。「自分で決める」（「次に流す」か「最後に入れる」を押すまで待機）、「すぐ割り込む」（届いた順に今の曲の後へ）、オフから選べます。ブラックリストの曲は必ず自動で見送ります。配信側で待っているリクエストには触れません。',
         'Twitch 채팅과 채널 포인트 신청곡을 플레이어 모드에서도 받을 수 있습니다. 규칙, 한도, 답장, 환불은 방송과 같습니다. "직접 결정"(“다음에 재생” 또는 “맨 뒤에 추가”를 누를 때까지 대기), "바로 끼워 넣기"(들어온 순서대로 지금 곡 뒤에), 끄기 중에서 고르세요. 차단 목록의 곡은 항상 자동으로 거절합니다. 방송 쪽에서 기다리는 신청곡은 건드리지 않습니다.',
         'Twitch 聊天室与忠诚点数点歌在播放模式也能用，规则、上限、回复和退款都跟直播一样。可以选“我来决定”（点歌先排着，按“下一首播”或“排到最后”）、“直接插歌”（按点歌顺序插在这首后面）或关闭。黑名单里的歌一律自动拒绝。直播那边原本在等的点歌不会被动到。',
+      ],
+    },
+    {
+      title: ['顯示歌曲的調', 'See the key of each song', '曲のキーを表示', '곡의 키 표시', '显示歌曲的调'],
+      desc: [
+        '直播面板與手機遙控的「變調」旁邊會顯示這首歌的調，變調後也會同時列出原調；判斷不太確定時（大小調難分、可能有轉調）會照實標出來。歌單模板可以打開「顯示調性」，接在正在播放那首的歌手後面（預設關閉）。Twitch 聊天室多了 !調性 指令，觀眾可以問目前這首是什麼調，回覆文字可以自己改。',
+        'The Live panel and the phone remote now show the key of the current song next to "Key shift", and the original key too after you shift it. When the result is uncertain (major or minor is unclear, or the key may change during the song) it says so. Setlist templates have a new "Show key" option that adds the key after the artist of the song now playing (off by default). Twitch chat gets a new key command (!調性 by default) so viewers can ask what key the current song is in; the reply text can be edited.',
+        '配信パネルとスマホリモコンの「キー変更」の横に今の曲のキーを表示し、キーを変えたときは原曲キーも並べて表示します。判定がはっきりしないとき（長調か短調か分からない、途中で転調している可能性がある）はそのまま表示します。セットリストのテンプレートで「キーを表示」をオンにすると、再生中の曲のアーティスト名の後ろにキーが出ます（標準はオフ）。Twitch チャットに今の曲のキーを聞けるコマンド（標準は !調性）が増え、返信の文面は自由に変えられます。',
+        '방송 패널과 휴대폰 리모컨의 "키 변경" 옆에 지금 곡의 키가 표시되고, 키를 바꾸면 원키도 함께 보여 줍니다. 판별이 확실하지 않을 때(장조인지 단조인지 불확실하거나 곡 중간에 조가 바뀔 수 있을 때)는 그대로 표시합니다. 세트리스트 템플릿에서 "키 표시"를 켜면 지금 재생 중인 곡의 아티스트 이름 뒤에 키가 나옵니다(기본은 꺼짐). Twitch 채팅에 지금 곡의 키를 물어볼 수 있는 명령어(기본값 !調性)가 생겼고, 답장 문구는 직접 바꿀 수 있습니다.',
+        '直播面板与手机遥控的“变调”旁边会显示这首歌的调，变调后也会同时列出原调；判断不太确定时（大小调难分、可能有转调）会如实标出来。歌单模板可以打开“显示调性”，接在正在播放那首的歌手后面（默认关闭）。Twitch 聊天室多了 !調性 指令，观众可以问当前这首是什么调，回复文字可以自己改。',
+      ],
+    },
+    {
+      feature: 'song-key-presets',
+      title: ['一鍵男調、女調、適合我的調', 'One-tap male key, female key and My key', 'ワンタップで男性キー・女性キー・自分に合うキー', '한 번에 남성 키·여성 키·내게 맞는 키', '一键男调、女调、适合我的调'],
+      desc: [
+        '「變調」旁邊多了三個按鈕。「男調」「女調」會把歌移到一般男生、女生比較好唱的音高；「適合我的調」會依你練唱時的音域，挑你唱起來最舒服的調。「適合我的調」需要這首歌先分離過人聲，並且累積練唱 5 首才能使用，還不夠時按鈕旁會寫還差多少。',
+        'Three new buttons sit next to "Key shift". "Male key" and "Female key" move the song to a pitch that is comfortable for most male or female voices; "My key" picks the key that suits you best based on the range you sing in practice. "My key" needs the song\'s vocals to be separated first, and unlocks after you have practiced 5 songs; until then the button tells you how much is left.',
+        '「キー変更」の横に 3 つのボタンが増えました。「男性キー」「女性キー」は一般的な男性・女性が歌いやすい高さに曲を移し、「自分に合うキー」は練習で歌った音域から、いちばん歌いやすいキーを選びます。「自分に合うキー」は、その曲のボーカルを先に分離しておく必要があり、5 曲練習すると使えるようになります。足りないうちはボタンの横にあとどれくらいかを表示します。',
+        '"키 변경" 옆에 버튼 세 개가 생겼습니다. "남성 키", "여성 키"는 일반적인 남성·여성 목소리가 부르기 편한 높이로 곡을 옮기고, "내게 맞는 키"는 연습할 때 부른 음역을 바탕으로 가장 편하게 부를 수 있는 키를 골라 줍니다. "내게 맞는 키"는 먼저 그 곡의 보컬을 분리해야 하고, 5곡을 연습하면 쓸 수 있습니다. 아직 부족하면 버튼 옆에 얼마나 남았는지 표시됩니다.',
+        '“变调”旁边多了三个按钮。“男调”“女调”会把歌移到一般男生、女生比较好唱的音高；“适合我的调”会根据你练唱时的音域，挑你唱起来最舒服的调。“适合我的调”需要这首歌先分离过人声，并且累计练唱 5 首才能使用，还不够时按钮旁会写还差多少。',
+      ],
+    },
+    {
+      title: ['聊天室點歌可以直接打歌名', 'Request songs in chat by name', 'チャットで曲名だけでリクエスト', '채팅에서 곡 제목으로 신청', '聊天室点歌可以直接打歌名'],
+      desc: [
+        'Twitch 聊天室點歌不用再貼連結，打「!點歌 稻香」或「!點歌 周杰倫 稻香」就會自動找歌，優先找 YouTube Music 的正式音源，不會抓到直播、Shorts 或合輯。開關、權限、冷卻、上限、黑名單和主播確認都跟原本的 !點歌 一樣，直播模式和播放模式都能用。找不到、正在搜尋別首、搜尋失敗時各有一句回覆，可以改字或關掉。忠誠點數兌換和 !挑戰 還是只收連結。',
+        'Viewers no longer need to paste a link to request a song in Twitch chat: typing the request command with a title, or an artist and a title, finds the song automatically. Official tracks on YouTube Music come first, and live streams, Shorts and compilations are skipped. The on/off switch, permissions, cooldown, limits, blacklist and streamer approval all work the same as the existing request command, in both Live and Player mode. There are separate replies for "not found", "already searching for another song" and "search failed", which you can edit or turn off. Channel-point redemptions and the challenge command still take links only.',
+        'Twitch チャットのリクエストでリンクを貼る必要がなくなりました。リクエストのコマンドに曲名、または歌手名と曲名を付けると自動で曲を探します。YouTube Music の公式音源を優先し、ライブ配信、ショート、まとめ動画は選びません。オン・オフ、権限、クールダウン、上限、ブラックリスト、配信者の確認はこれまでのリクエストコマンドと同じで、配信モードでもプレイヤーモードでも使えます。見つからないとき、別の曲を検索中のとき、検索に失敗したときにはそれぞれ返信があり、文面の変更やオフもできます。チャンネルポイントの交換とチャレンジのコマンドは、引き続きリンクのみです。',
+        '이제 Twitch 채팅에서 신청곡을 받을 때 링크를 붙일 필요가 없습니다. 신청 명령어 뒤에 곡 제목이나 가수와 곡 제목을 쓰면 자동으로 곡을 찾습니다. YouTube Music의 공식 음원을 먼저 찾고, 라이브 방송, Shorts, 모음 영상은 고르지 않습니다. 켜기/끄기, 권한, 쿨다운, 한도, 차단 목록, 스트리머 확인은 기존 신청 명령어와 같고, 방송 모드와 플레이어 모드 모두에서 쓸 수 있습니다. 찾지 못했을 때, 다른 곡을 찾는 중일 때, 검색에 실패했을 때 각각 답장이 있으며 문구를 바꾸거나 끌 수 있습니다. 채널 포인트 교환과 도전 명령어는 계속 링크만 받습니다.',
+        'Twitch 聊天室点歌不用再贴链接，打“!點歌 稻香”或“!點歌 周杰倫 稻香”就会自动找歌，优先找 YouTube Music 的正式音源，不会抓到直播、Shorts 或合辑。开关、权限、冷却、上限、黑名单和主播确认都跟原本的 !點歌 一样，直播模式和播放模式都能用。找不到、正在搜索别的歌、搜索失败时各有一句回复，可以改字或关掉。忠诚点数兑换和 !挑戰 还是只收链接。',
+      ],
+    },
+    {
+      title: ['AI 元件在背景安裝', 'Install AI components in the background', 'AI コンポーネントをバックグラウンドでインストール', 'AI 구성 요소를 백그라운드에서 설치', 'AI 组件在后台安装'],
+      desc: [
+        '安裝 AI 元件時可以按「在背景繼續」把視窗收起來，安裝照跑，程式可以繼續用；頂部會一直顯示進度，點一下就能把視窗叫回來，裝好或失敗都會跳提示。安裝中關閉程式會先問你要繼續安裝還是仍要關閉。正在直播時安裝可能會讓電腦變卡，聲嶼會先提醒你。',
+        'While AI components are installing, press "Continue in background" to close the window: the installation keeps going and you can keep using the app. Progress stays visible at the top, a click brings the window back, and you get a notice when it finishes or fails. Closing the app during installation first asks whether to keep installing or close anyway. Installing during a live stream may slow your computer down, so Elitesand Pro warns you first.',
+        'AI コンポーネントのインストール中に「バックグラウンドで続ける」を押すとウィンドウを閉じられ、インストールは続いたままアプリを使えます。進捗は上部に表示され続け、クリックするとウィンドウに戻れます。完了や失敗はお知らせで表示します。インストール中にアプリを閉じようとすると、インストールを続けるか、それでも閉じるかを先に確認します。配信中のインストールはパソコンが重くなることがあるため、Elitesand Pro が先にお知らせします。',
+        'AI 구성 요소를 설치하는 동안 "백그라운드에서 계속"을 누르면 창을 닫아도 설치가 계속되고 앱을 그대로 쓸 수 있습니다. 진행률은 위쪽에 계속 표시되고, 누르면 창이 다시 열리며, 완료되거나 실패하면 알림이 뜹니다. 설치 중에 앱을 닫으려 하면 설치를 계속할지, 그래도 닫을지 먼저 묻습니다. 방송 중에 설치하면 컴퓨터가 느려질 수 있어 Elitesand Pro가 먼저 알려 줍니다.',
+        '安装 AI 组件时可以按“在后台继续”把窗口收起来，安装照常进行，程序可以继续用；顶部会一直显示进度，点一下就能把窗口叫回来，装好或失败都会弹出提示。安装中关闭程序会先问你要继续安装还是仍要关闭。正在直播时安装可能会让电脑变卡，声屿会先提醒你。',
+      ],
+    },
+    {
+      feature: 'custom-templates',
+      title: ['客製模板支援更大字型、SVG 與 WebM', 'Custom templates: bigger fonts, SVG and WebM', 'カスタムテンプレート：大きなフォント、SVG、WebM に対応', '커스텀 템플릿: 더 큰 글꼴, SVG와 WebM 지원', '自定义模板支持更大字体、SVG 与 WebM'],
+      desc: [
+        '客製歌詞模板的每個字型上限從 12 MB 放寬到 32 MB，中文字型整套放得進去。素材多了靜態 SVG（剪報、印章、插畫，每張 1 MB 內）和無聲 WebM 短動畫（翻頁、撕紙，30 秒、8 MB 內，可以有透明度）。用到新素材或大字型的模板，要 1.3.3 以後的版本才能匯入。',
+        'Each font in a custom lyric template can now be up to 32 MB instead of 12 MB, enough for a full Chinese font. Templates can also include static SVG images (clippings, stamps, illustrations, up to 1 MB each) and short silent WebM animations (page turns, paper tears, up to 30 seconds and 8 MB, transparency allowed). Templates that use the new assets or larger fonts need version 1.3.3 or later to import.',
+        'カスタム歌詞テンプレートのフォント 1 つあたりの上限が 12 MB から 32 MB になり、中国語フォントもまるごと入れられます。素材として静的な SVG（切り抜き、ハンコ、イラスト、1 枚 1 MB まで）と音声なしの短い WebM アニメーション（ページめくり、紙を破る演出など、30 秒・8 MB まで、透過可）も使えます。新しい素材や大きなフォントを使ったテンプレートの取り込みには 1.3.3 以降が必要です。',
+        '커스텀 가사 템플릿의 글꼴 하나당 한도가 12MB에서 32MB로 늘어나 중국어 글꼴도 통째로 넣을 수 있습니다. 소재로 정적 SVG(오려 낸 종이, 도장, 일러스트, 한 장 1MB 이하)와 소리 없는 짧은 WebM 애니메이션(책장 넘기기, 종이 찢기 등, 30초·8MB 이하, 투명도 가능)도 쓸 수 있습니다. 새 소재나 큰 글꼴을 쓴 템플릿은 1.3.3 이상에서 가져올 수 있습니다.',
+        '自定义歌词模板的每个字体上限从 12 MB 放宽到 32 MB，中文字体整套放得进去。素材多了静态 SVG（剪报、印章、插画，每张 1 MB 以内）和无声 WebM 短动画（翻页、撕纸，30 秒、8 MB 以内，可以有透明度）。用到新素材或大字体的模板，要 1.3.3 以后的版本才能导入。',
       ],
     },
     {
