@@ -7,7 +7,7 @@
 **為 VTuber 歌回與直播演出打造的本機歌詞演出系統**
 *A local lyric-performance system for VTubers, singing streamers, and live performers*
 
-**最新版本 / Latest：`v1.3.2`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
+**最新版本 / Latest：`v1.3.3`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
 
 繁體中文 · [English](#english) · [日本語](#日本語) · [한국어](#한국어) · [简体中文](#简体中文)
 
@@ -46,6 +46,8 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 匯入前檢查時長、類型與重複項，降低誤抓非音樂內容的機率。
 - 單一下載佇列、批次工作、取消、重試與工作狀態管理。
 - 每首歌獨立保存 ±12 半音變調、0.5×–1.5× 變速與時間偏移，內建 SoundTouch／WSOLA 高品質處理。
+- 變調旁顯示這首歌的調；一鍵移到男調、女調，或依練唱紀錄挑「適合我的調」。
+- 播放模式：不唱歌時當播放器用，搜 YouTube／YouTube Music 或貼歌單來播，OBS 歌詞照常出現；可登入 YouTube Music 播自己的歌單，也能收觀眾點歌。
 - 播放清單拖曳排序、歌曲資訊編輯、清單匯入／匯出。
 - 媒體庫自動記住用過的歌曲、播放次數、歌詞、對時與播放設定。
 - 收藏歌單：媒體庫破萬首後把常用的歌分組保存，一首歌可以放進多個收藏歌單，手機遙控器也能直接載入整份。
@@ -57,10 +59,10 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 
 #### 歌詞
 
-- 多來源並行搜尋：BetterLyrics、Apple Music、酷狗、QQ音樂、LRCLIB、網易雲等，自動挑最佳、也可手選。
+- 多來源並行搜尋：BetterLyrics、Apple Music、酷狗、QQ音樂、LRCLIB、網易雲、lrc.red 等，自動挑最佳、也可手選。
 - 支援逐字、逐句、LRC、KRC、TTML、SRT、WebVTT 與純文字；上傳或貼上酷狗 .krc 與逐字 LRC 也會保留逐字時間。
 - 逐字歌詞備援更多：QQ 音樂與網易雲改抓逐字版，另加 AMLL 社群逐字歌詞庫；雙語歌詞的譯文另外保存，不再蓋掉原文。
-- 逐行時間軸編輯器，一鍵「對齊第一句」整體平移。
+- 歌詞時間軸編輯器：改錯字、加刪行、調每個字的時間（可邊聽邊敲），一鍵「對齊第一句」整體平移。
 - 合唱聲部解析，KTV 模板據此自動上色。
 - 每個歌詞來源各自記住時間偏移，換來源不用重新對時。
 - 日文／韓文羅馬拼音、中文漢語拼音與部分諧音顯示；韓文照實際唸法（連音、鼻音化等）標音。
@@ -93,7 +95,8 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 跟唱視圖可置頂、可顯示雙語譯文，並可寫只有主播看得到的歌曲筆記（整首與逐句）。
 - 文字PV 新增「自選部件」：高耗能、大面積、恐怖風三個開關（預設關），讓你自己評估要不要用。
 - 排版模式：在預覽裡直接拖歌詞、拖歌單、拉大小，OBS 會跟著動，拖錯可以復原；模板挑選時有動態預覽。
-- 可以匯入作者簽章過的客製歌詞模板（`.estemplate`）。
+- 可以匯入作者簽章過的客製歌詞模板（`.estemplate`），模板可帶整套中文字型、靜態 SVG 與無聲 WebM 短動畫。
+- 音波背景：在「歌詞後景」來源畫跟著歌曲起伏的音波，放在角色後面，三種樣式。
 - 文字PV 新增華麗度（內斂／華麗／全開）、間奏畫面選項、聲嶼原創部件、濃厚恐怖與閃爍類效果開關；可多開一個「歌詞後景」來源放在角色下面。
 - 文字PV 版位：兩側／置中／下半（下半只避開頭臉框）。後景層可選「背後大字」或「置中PV」（角色後面畫一份置中的完整文字PV，間奏畫面可另外設定）；Spout 可同時輸出後景，前後景各一個 Sender。
 - 連上 OBS 時，預覽底下看得到目前直播場景的即時畫面；設定分頁並可搜尋。
@@ -108,12 +111,14 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 極簡歌單：大字顯示正在唱、底部跑馬燈列出已唱，四種外觀，附常駐小動畫與跟著播放狀態動的音波。
 - 單曲看板：只顯示正在唱的歌，沒在唱時顯示自訂待機文字，十種外觀。
 - 每個歌單版型都能在沒播歌時顯示待機文字。
+- 歌單可顯示正在播那首的調（預設關閉）。
 
 #### Twitch 點歌
 
 - Device Code Flow 登入，不需要 Client Secret。
 - 依 Twitch 實際開台時間自動建立場次。
 - 聊天室指令與 YouTube 連結解析；點歌先進待確認區，主播確認後才下載，不直接污染正式歌單。
+- 聊天室點歌可直接打歌名（`!點歌 稻香`），自動找正式音源；`!調性` 可查目前這首的調。
 - 忠誠點數兌換點歌，含必填文字、完成、拒絕、逾時與自動退款。
 - 點歌上限、歌曲長度、重複範圍、使用者名額與公平工作階段。
 - 觀眾可自助查詢與取消，管理員可透過聊天室管理。
@@ -132,6 +137,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 精準對時（中文歌）：聽歌詞內容判斷整首偏移，並逐句校正版本不同的段落；跟 AI 伴奏元件一起安裝，已裝分離的人第一次對中文歌時會在背景補裝。
 - 練唱（測試版）：分析原唱音高，邊唱邊看自己的音準與逐句評等，支援升降 Key、A–B 循環與跳到下一段，評分有寬鬆／嚴格兩種模式；唱完列出最需要練的句子、跟上次與最佳成績比較，也能開放觀眾點歌挑戰（預設關閉）。另有 OBS 練唱疊加層 `/practice-overlay`。歌曲庫可以多選批次建立練唱音軌。
 - AI 元件存放位置：聲嶼裝在 C 槽以外時，AI 元件下載到同一顆硬碟；設定 › 元件與更新可查看位置、搬到其他硬碟或移除。
+- AI 元件可在背景安裝，安裝中照常使用程式。
 
 > 實驗性功能，不建議在正式直播前才第一次啟用。
 
@@ -141,6 +147,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - Stream Deck HTTP API：`/api/deck/:action`。
 - 可選 PIN 保護，避免同區網裝置誤觸；OBS 顯示來源不受影響。
 - 唯讀／可寫權限與請求大小限制。
+- Windows 版的 Twitch 等連線資料用 Windows 內建加密保存。
 - 狀態版本化、損壞自動備份、恢復、資料遷移與回滾。
 - 媒體檔存在安裝位置旁的「Elitesand Pro Media」資料夾；解除安裝預設保留資料，另提供完整清除。
 - 詳細日誌、錯誤提示、yt-dlp／FFmpeg 健康檢查。
@@ -161,7 +168,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 請只從官方 GitHub Releases 下載，並核對隨附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
 ```
 
 ### OBS 設定
@@ -238,6 +245,8 @@ Everything runs on your own machine; OBS loads transparent lyrics and setlist ov
 - Pre-import checks for duration, type, and duplicates.
 - Single download queue, batch jobs, cancel, retry, and job-status management.
 - Per-song ±12-semitone transpose, 0.5×–1.5× tempo, and timing offset via built-in SoundTouch/WSOLA.
+- Shows each song's key next to the transpose control; one click moves it to a typical male or female key, or to "My key" based on your practice history.
+- Player mode: use it as a music player when you are not singing — search YouTube / YouTube Music or paste a playlist, and the OBS lyrics keep working. Sign in to YouTube Music for your own playlists, and take viewer requests too.
 - Playlist drag-reorder, song-info editing, list import/export.
 - Media library remembers used songs, play counts, lyrics, timing, and playback settings.
 - Saved collections: group frequently used songs once your media library grows large; a song can belong to multiple collections, and the mobile remote can load one directly.
@@ -249,10 +258,10 @@ Everything runs on your own machine; OBS loads transparent lyrics and setlist ov
 
 #### Lyrics
 
-- Parallel multi-source search: BetterLyrics, Apple Music, Kugou, QQ Music, LRCLIB, NetEase, and fallbacks — best match auto-selected or chosen manually.
+- Parallel multi-source search: BetterLyrics, Apple Music, Kugou, QQ Music, LRCLIB, NetEase, lrc.red, and fallbacks — best match auto-selected or chosen manually.
 - Word-synced, line-synced, LRC, KRC, TTML, SRT, WebVTT, and plain text; uploaded or pasted Kugou .krc and word-timed LRC keep their per-word timing.
 - More word-synced fallbacks: QQ Music and NetEase now fetch word-synced lyrics, plus the AMLL community word-synced library; translations in bilingual lyrics are kept separately instead of replacing the original line.
-- Timeline editor with one-click "align first line" global shift.
+- Lyrics timeline editor: fix typos, add or remove lines, adjust each word's timing (or tap along while listening), plus a one-click "align first line" global shift.
 - Choral-part parsing that drives KTV coloring.
 - Per-source timing offset memory — switching sources keeps your sync.
 - Japanese/Korean romanization, Mandarin pinyin, and partial phonetic hints; Korean follows actual pronunciation (liaison, nasalization and more).
@@ -285,7 +294,8 @@ Ten performance templates, each with independent style settings (font, size, col
 - The sing-along view can stay on top, show translations of bilingual lyrics, and hold song notes only you can see (whole song and per line).
 - Lyric PV gains optional parts: heavy, large-area, and horror switches (all off by default) so you can decide for yourself.
 - Layout mode: drag lyrics and the setlist right in the preview and resize them, and OBS follows; mistakes can be undone. Templates show an animated preview when you pick one.
-- Import custom lyric templates (`.estemplate`) signed by their author.
+- Import custom lyric templates (`.estemplate`) signed by their author; templates can carry full CJK fonts, static SVG, and silent WebM clips.
+- Audio visualizer: draws a visualizer that moves with the song on the "Lyrics back" source, behind your avatar, in three styles.
 - Lyric PV adds flair levels (restrained / ornate / full), interlude display options, Elitesand original parts, and switches for dense horror and flashing effects; an extra "lyrics back layer" source can sit below your avatar.
 - Lyric PV placement: Sides / Centre / Bottom (Bottom only avoids the face box). The back layer can draw a big word behind you or a full centred Lyric PV (with its own interlude display); Spout can also output the back layer as a second sender.
 - When connected to OBS, the previews show your live scene underneath; settings are split into tabs with search.
@@ -300,12 +310,14 @@ Ten performance templates, each with independent style settings (font, size, col
 - Minimal setlist: big "now singing" text with a ticker of sung songs, four looks, a gentle idle animation, and a waveform that follows playback.
 - Now-playing board: shows only the current song, with your own idle text between songs, in ten looks.
 - Every setlist layout can show idle text when nothing is playing.
+- The setlist can show the key of the song that is playing (off by default).
 
 #### Twitch song requests
 
 - Device Code Flow login — no Client Secret required.
 - Sessions created automatically from Twitch's actual stream-start time.
 - Chat commands and YouTube link parsing; requests land in an approval queue and download only after the host confirms.
+- Viewers can request by song name in chat (`!點歌 song title`) and the best official audio is found automatically; `!調性` reports the current song's key.
 - Channel Points requests with required text input, completion, rejection, timeout, and automatic refund.
 - Request caps, song length, duplicate scope, per-viewer quotas, and fair sessions.
 - Viewers self-query and self-cancel; moderators manage from chat.
@@ -324,6 +336,7 @@ Ten performance templates, each with independent style settings (font, size, col
 - Precise sync (Chinese songs): listens to the lyric content to find the whole-song offset and corrects individual lines where versions differ; installs together with the AI backing-track component, and is added in the background the first time you sync a Chinese song if separation is already installed.
 - Practice (beta): analyzes the original vocal pitch so you can see your own pitch and per-line ratings as you sing, with key shifting, A–B looping, skip-to-next-section, and relaxed or strict scoring. After a take it lists the lines to work on and compares with your previous and best scores; you can also open song challenges to viewers (off by default). Includes an OBS practice overlay at `/practice-overlay`, and practice tracks can be built in bulk from the library.
 - AI component location: when Elitesand Pro is installed outside drive C, AI components download to the same drive; Settings › Components & updates shows the location and can move or remove them.
+- AI components can install in the background while you keep using the app.
 
 > Experimental — don't enable it for the first time right before a live stream.
 
@@ -333,6 +346,7 @@ Ten performance templates, each with independent style settings (font, size, col
 - Stream Deck HTTP API: `/api/deck/:action`.
 - Optional PIN protection against stray LAN devices; OBS display sources are exempt.
 - Read-only / read-write roles and request size limits.
+- On Windows, Twitch and other connection data are stored with Windows' built-in encryption.
 - Versioned state, corrupt-backup capture, recovery, migration, and rollback.
 - Media lives in an "Elitesand Pro Media" folder beside the install location; uninstall keeps data by default and offers full cleanup.
 - Detailed logs, error hints, yt-dlp/FFmpeg health checks.
@@ -353,7 +367,7 @@ The build is **currently unsigned**, so Windows SmartScreen shows a blue warning
 Download only from the official GitHub Releases page and verify the bundled `.sha256`:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
 ```
 
 ### OBS setup
@@ -430,6 +444,8 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 取り込み前に長さ・種類・重複をチェック。
 - ダウンロードキュー、バッチ処理、キャンセル、再試行、ジョブ状態管理。
 - 曲ごとに ±12 半音のキー、0.5×–1.5× のテンポ、タイミングを保存（SoundTouch／WSOLA）。
+- キー変更の横に曲のキーを表示。ワンクリックで男性キー・女性キー、または練習の記録から「自分に合うキー」に移せます。
+- プレイヤーモード：歌わないときは音楽プレイヤーとして使えます。YouTube／YouTube Music を検索するかプレイリストを貼って再生し、OBS の歌詞はそのまま表示。YouTube Music にログインして自分のプレイリストを再生でき、リクエストも受け付けます。
 - プレイリストの並べ替え、曲情報編集、リストの入出力。
 - メディアライブラリが使用曲・再生回数・歌詞・タイミング・再生設定を記憶。
 - コレクション：曲が増えてもよく使う曲をグループ分けして保存。1 曲を複数のコレクションに入れられ、スマホリモコンからも直接読み込める。
@@ -441,10 +457,10 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 
 #### 歌詞
 
-- 複数ソース並行検索：BetterLyrics、Apple Music、Kugou、QQ Music、LRCLIB、NetEase ほか。自動選択・手動選択に対応。
+- 複数ソース並行検索：BetterLyrics、Apple Music、Kugou、QQ Music、LRCLIB、NetEase、lrc.red ほか。自動選択・手動選択に対応。
 - 単語同期・行同期・LRC・KRC・TTML・SRT・WebVTT・プレーンテキスト。酷狗（Kugou）の .krc や単語単位の LRC をアップロード・貼り付けしても単語ごとのタイミングを保持。
 - 単語同期の取得元を拡充：QQ Music と NetEase は単語同期版を取得し、AMLL コミュニティの単語同期ライブラリも追加。対訳付き歌詞の訳は別に保存し、原文の行を置き換えません。
-- タイムライン編集、「先頭行に合わせる」で全体シフト。
+- 歌詞タイムライン編集：誤字の修正、行の追加・削除、単語ごとのタイミング調整（聴きながらタップも可）、「先頭行に合わせる」で全体シフト。
 - 合唱パート解析（KTV の色分けに反映）。
 - 歌詞ソースごとにタイミングを記憶。
 - 日本語・韓国語のローマ字、中国語ピンイン、一部発音ヒント。韓国語は実際の発音（連音化・鼻音化など）で表記。
@@ -476,7 +492,8 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 歌唱ビューは最前面表示、対訳表示、配信者だけが見られる曲メモ（曲全体と行ごと）に対応。
 - 文字PV に「任意パーツ」を追加：高負荷・広範囲・ホラーの 3 つのスイッチ（既定オフ）。使うかどうかはご自身で判断できます。
 - レイアウトモード：プレビューで歌詞やセットリストを直接ドラッグ・サイズ変更でき、OBS も追従します。元に戻すも可能。テンプレート選択時はアニメーションでプレビューできます。
-- 作者の署名付きカスタム歌詞テンプレート（`.estemplate`）を取り込めます。
+- 作者の署名付きカスタム歌詞テンプレート（`.estemplate`）を取り込めます。テンプレートには日中韓フォント一式、静止 SVG、無音 WebM の短いアニメーションを含められます。
+- オーディオビジュアライザー：「歌詞の背景」ソースに曲に合わせて動くビジュアライザーを描き、キャラクターの後ろに置けます。3 スタイル。
 - 文字PV に華やかさ（控えめ／華やか／全開）、間奏表示の選択、聲嶼オリジナルパーツ、濃厚ホラーと点滅系エフェクトのスイッチを追加。キャラクターの下に置く「歌詞後景」ソースも追加できます。
 - 文字PV の配置：両側／中央／下半分（下半分は顔の枠だけを避けます）。後景レイヤーは「背後の大きな文字」か「中央PV」（キャラクターの後ろに中央構図の文字PV を丸ごと描画、間奏表示は別設定可）を選べ、Spout で後景も 2 つ目の Sender として出力できます。
 - OBS に接続すると、プレビューの下に配信中のシーンが表示されます。設定はタブ分けと検索に対応。
@@ -491,12 +508,14 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - ミニマルセットリスト：歌唱中の曲を大きく表示し、歌い終えた曲を下部のティッカーで流します。外観は 4 種類、常時の小さなアニメーションと再生に合わせて動く波形付き。
 - 単曲ボード：歌唱中の曲だけを表示し、歌っていない間は自分で決めた待機文字を表示。外観は 10 種類。
 - すべてのセットリスト型で、再生していないときに待機テキストを出せます。
+- セットリストに再生中の曲のキーを表示できます（初期値はオフ）。
 
 #### Twitch リクエスト
 
 - Device Code Flow ログイン（Client Secret 不要）。
 - Twitch の実際の配信開始時刻からセッションを自動生成。
 - チャットコマンドと YouTube リンク解析。リクエストは承認待ちに入り、確認後にダウンロード。
+- チャットで曲名だけでリクエストでき（`!點歌 曲名`）、公式音源を自動で探します。`!調性` で今の曲のキーを確認できます。
 - チャンネルポイントによるリクエスト（必須入力・完了・拒否・タイムアウト・自動返金）。
 - 上限、曲の長さ、重複範囲、視聴者枠、公平セッション。
 - 視聴者は自分で照会・キャンセル可能、モデレーターはチャットから管理。
@@ -515,6 +534,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 精密タイミング合わせ（中国語の曲）：歌詞の内容を聞き取って曲全体のずれを判定し、バージョン違いの行も 1 行ずつ補正します。AI 伴奏コンポーネントと一緒にインストールされ、分離をインストール済みの場合は初めて中国語の曲を合わせるときにバックグラウンドで追加されます。
 - 練習（ベータ版）：原曲ボーカルの音程を解析し、歌いながら自分の音程と 1 行ごとの評価を確認できます。キー変更、A–B ループ、次のパートへ移動、ゆるめ／厳しめの採点モードに対応。歌い終わると練習すべき行と前回・ベストとの比較を表示し、視聴者のリクエスト挑戦も受け付けられます（初期設定はオフ）。OBS 用の練習オーバーレイ `/practice-overlay` 付きで、ライブラリから練習トラックをまとめて作成できます。
 - AI コンポーネントの保存場所：C ドライブ以外にインストールした場合、AI コンポーネントも同じドライブにダウンロードされます。設定 › コンポーネントと更新で場所の確認、別ドライブへの移動、削除ができます。
+- AI コンポーネントはバックグラウンドでインストールでき、その間もアプリを使えます。
 
 > 試験的機能です。本番配信の直前に初めて有効化しないでください。
 
@@ -524,6 +544,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - Stream Deck HTTP API：`/api/deck/:action`。
 - 任意の PIN 保護（同一 LAN の誤操作対策、OBS 表示ソースは対象外）。
 - 読み取り専用／読み書きの権限とリクエストサイズ制限。
+- Windows 版では Twitch などの接続情報を Windows 標準の暗号化で保存します。
 - 状態のバージョン管理、破損バックアップ、復旧、移行、ロールバック。
 - メディアはインストール先の隣の「Elitesand Pro Media」フォルダーに保存。アンインストールは既定でデータを保持し、完全削除も選べます。
 - 詳細ログ、エラー案内、yt-dlp／FFmpeg のヘルスチェック。
@@ -544,7 +565,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 配布元は公式 GitHub Releases のみ。同梱の `.sha256` を照合してください：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
 ```
 
 ### OBS 設定
@@ -621,6 +642,8 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 가져오기 전 길이·유형·중복 검사.
 - 다운로드 대기열, 배치 작업, 취소, 재시도, 작업 상태 관리.
 - 곡별 ±12 반음 키, 0.5×–1.5× 속도, 타이밍 저장(SoundTouch/WSOLA).
+- 키 변경 옆에 곡의 키를 표시합니다. 한 번에 남성 키·여성 키로, 또는 연습 기록을 바탕으로 "나에게 맞는 키"로 옮길 수 있습니다.
+- 플레이어 모드: 노래하지 않을 때 음악 플레이어로 사용합니다. YouTube/YouTube Music을 검색하거나 재생목록을 붙여넣어 재생하고, OBS 가사는 그대로 나옵니다. YouTube Music에 로그인해 내 재생목록을 재생하고 신청곡도 받을 수 있습니다.
 - 재생목록 정렬, 곡 정보 편집, 목록 가져오기/내보내기.
 - 미디어 라이브러리가 사용 곡, 재생 횟수, 가사, 타이밍, 재생 설정을 기억.
 - 컬렉션: 곡이 많아져도 자주 쓰는 곡을 그룹으로 저장. 한 곡을 여러 컬렉션에 넣을 수 있고, 모바일 리모컨에서도 바로 불러올 수 있음.
@@ -632,10 +655,10 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 
 #### 가사
 
-- 다중 소스 병렬 검색: BetterLyrics, Apple Music, Kugou, QQ Music, LRCLIB, NetEase 등. 자동 선택·수동 선택 지원.
+- 다중 소스 병렬 검색: BetterLyrics, Apple Music, Kugou, QQ Music, LRCLIB, NetEase, lrc.red 등. 자동 선택·수동 선택 지원.
 - 단어 동기화, 문장 동기화, LRC, KRC, TTML, SRT, WebVTT, 일반 텍스트. 쿠거우(Kugou) .krc와 단어 단위 LRC를 업로드하거나 붙여 넣어도 단어별 타이밍 유지.
 - 단어 동기화 예비 소스 확대: QQ Music과 NetEase는 단어 동기화 버전을 가져오고, AMLL 커뮤니티 단어 동기화 라이브러리도 추가. 2개 언어 가사의 번역은 따로 저장해 원문 줄을 덮어쓰지 않습니다.
-- 타임라인 편집, "첫 줄 맞추기"로 전체 이동.
+- 가사 타임라인 편집: 오타 수정, 줄 추가·삭제, 글자별 타이밍 조정(들으며 탭하기 가능), "첫 줄 맞추기"로 전체 이동.
 - 합창 파트 분석(KTV 색상에 반영).
 - 가사 소스별 타이밍 기억.
 - 일본어·한국어 로마자, 중국어 병음, 일부 발음 힌트. 한국어는 실제 발음(연음, 비음화 등)대로 표기.
@@ -667,7 +690,8 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 따라 부르기 화면은 항상 위에 표시, 번역 표시, 방송인만 보는 곡 메모(곡 전체와 줄별)를 지원합니다.
 - 문자 PV에 「선택 부품」 추가: 고부하·넓은 면적·호러 스위치 3개(기본 꺼짐). 사용 여부는 직접 판단할 수 있습니다.
 - 레이아웃 모드: 미리보기에서 가사와 세트리스트를 직접 끌어 옮기고 크기를 바꾸면 OBS도 따라 움직이며, 실행 취소도 됩니다. 템플릿을 고를 때 움직이는 미리보기를 볼 수 있습니다.
-- 제작자 서명이 있는 커스텀 가사 템플릿(`.estemplate`)을 가져올 수 있습니다.
+- 제작자 서명이 있는 커스텀 가사 템플릿(`.estemplate`)을 가져올 수 있습니다. 템플릿에 한중일 폰트 전체, 정적 SVG, 소리 없는 WebM 짧은 애니메이션을 넣을 수 있습니다.
+- 오디오 비주얼라이저: "가사 뒷배경" 소스에 곡에 맞춰 움직이는 비주얼라이저를 그려 캐릭터 뒤에 둡니다. 스타일 3종.
 - 텍스트 PV에 화려함 단계(절제／화려／전부), 간주 화면 옵션, 성서 오리지널 파츠, 진한 호러와 깜빡임 효과 스위치를 추가했습니다. 캐릭터 아래에 두는 "가사 후경" 소스도 추가할 수 있습니다.
 - 텍스트 PV 배치: 양쪽／가운데／아래쪽(아래쪽은 얼굴 틀만 피함). 후경 레이어는 "뒤쪽 큰 글자" 또는 "가운데 PV"(캐릭터 뒤에 가운데 구도의 텍스트 PV 전체, 간주 화면은 따로 설정 가능)를 고를 수 있고, Spout로 후경도 두 번째 Sender로 출력할 수 있습니다.
 - OBS에 연결하면 미리보기 아래에 방송 중인 장면이 보입니다. 설정은 탭으로 나뉘고 검색할 수 있습니다.
@@ -682,12 +706,14 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 미니멀 세트리스트: 지금 부르는 곡을 크게, 부른 곡은 아래 티커로 표시. 외관 4종, 상시 작은 애니메이션과 재생에 맞춰 움직이는 파형 포함.
 - 단일 곡 보드: 지금 부르는 곡만 표시하고, 부르지 않을 때는 직접 정한 대기 문구를 표시. 외관 10종.
 - 모든 세트리스트 레이아웃에서 재생하지 않을 때 대기 문구를 띄울 수 있습니다.
+- 세트리스트에 재생 중인 곡의 키를 표시할 수 있습니다(기본값 끔).
 
 #### Twitch 신청곡
 
 - Device Code Flow 로그인(Client Secret 불필요).
 - Twitch 실제 방송 시작 시각으로 세션 자동 생성.
 - 채팅 명령과 YouTube 링크 파싱. 신청은 승인 대기로 들어가고 확인 후 다운로드.
+- 채팅에서 곡 제목만으로 신청할 수 있고(`!點歌 곡 제목`), 공식 음원을 자동으로 찾습니다. `!調性`으로 지금 곡의 키를 확인할 수 있습니다.
 - 채널 포인트 신청곡(필수 입력, 완료, 거절, 시간 초과, 자동 환불).
 - 상한, 곡 길이, 중복 범위, 시청자 한도, 공정 세션.
 - 시청자는 직접 조회·취소, 모더레이터는 채팅에서 관리.
@@ -706,6 +732,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 정밀 싱크(중국어 곡): 가사 내용을 듣고 곡 전체의 오차를 판단하며, 버전이 다른 줄은 한 줄씩 보정합니다. AI 반주 구성 요소와 함께 설치되며, 분리를 이미 설치했다면 중국어 곡을 처음 맞출 때 백그라운드에서 추가 설치됩니다.
 - 연습(베타): 원곡 보컬의 음정을 분석해 부르면서 내 음정과 줄별 평가를 볼 수 있습니다. 키 변경, A–B 반복, 다음 구간 이동, 느슨함/엄격함 채점 모드를 지원합니다. 다 부르면 연습할 줄과 지난번·최고 기록 비교를 보여 주고, 시청자 신청곡 도전도 열 수 있습니다(기본 꺼짐). OBS 연습 오버레이 `/practice-overlay`를 제공하며 라이브러리에서 연습 트랙을 한꺼번에 만들 수 있습니다.
 - AI 구성 요소 위치: C 드라이브가 아닌 곳에 설치했다면 AI 구성 요소도 같은 드라이브에 내려받습니다. 설정 › 구성 요소와 업데이트에서 위치 확인, 다른 드라이브로 이동, 제거가 가능합니다.
+- AI 구성 요소를 백그라운드에서 설치할 수 있고, 설치 중에도 프로그램을 계속 쓸 수 있습니다.
 
 > 실험적 기능입니다. 실제 방송 직전에 처음 켜지 마세요.
 
@@ -715,6 +742,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - Stream Deck HTTP API: `/api/deck/:action`.
 - 선택형 PIN 보호(같은 LAN의 오조작 방지, OBS 표시 소스는 예외).
 - 읽기 전용/읽기 쓰기 권한과 요청 크기 제한.
+- Windows 버전은 Twitch 등의 연결 정보를 Windows 기본 암호화로 저장합니다.
 - 상태 버전 관리, 손상 백업, 복구, 마이그레이션, 롤백.
 - 미디어는 설치 위치 옆 "Elitesand Pro Media" 폴더에 저장. 제거 시 기본적으로 데이터 유지, 완전 삭제도 선택 가능.
 - 상세 로그, 오류 안내, yt-dlp/FFmpeg 상태 점검.
@@ -735,7 +763,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 공식 GitHub Releases에서만 내려받고 동봉된 `.sha256`을 확인하세요:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
 ```
 
 ### OBS 설정
@@ -812,6 +840,8 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 导入前检查时长、类型与重复项。
 - 单一下载队列、批量作业、取消、重试与作业状态管理。
 - 每首歌独立保存 ±12 半音变调、0.5×–1.5× 变速与时间偏移，内置 SoundTouch／WSOLA。
+- 变调旁显示这首歌的调；一键移到男调、女调，或依练唱记录挑“适合我的调”。
+- 播放模式：不唱歌时当播放器用，搜索 YouTube／YouTube Music 或粘贴歌单来播，OBS 歌词照常出现；可登录 YouTube Music 播自己的歌单，也能收观众点歌。
 - 播放列表拖拽排序、歌曲信息编辑、列表导入／导出。
 - 媒体库自动记住用过的歌曲、播放次数、歌词、对时与播放设置。
 - 收藏歌单：媒体库破万首后把常用的歌分组保存，一首歌可以放进多个收藏歌单，手机遥控器也能直接加载整份。
@@ -823,10 +853,10 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 
 #### 歌词
 
-- 多来源并行搜索：BetterLyrics、Apple Music、酷狗、QQ音乐、LRCLIB、网易云等，自动挑最佳、也可手选。
+- 多来源并行搜索：BetterLyrics、Apple Music、酷狗、QQ音乐、LRCLIB、网易云、lrc.red 等，自动挑最佳、也可手选。
 - 支持逐字、逐句、LRC、KRC、TTML、SRT、WebVTT 与纯文本；上传或粘贴酷狗 .krc 与逐字 LRC 也会保留逐字时间。
 - 逐字歌词备援更多：QQ 音乐与网易云改抓逐字版，另加 AMLL 社区逐字歌词库；双语歌词的译文另外保存，不再盖掉原文。
-- 逐行时间轴编辑器，一键「对齐第一句」整体平移。
+- 歌词时间轴编辑器：改错字、加删行、调每个字的时间（可边听边敲），一键「对齐第一句」整体平移。
 - 合唱声部解析，KTV 模板据此自动上色。
 - 每个歌词来源各自记住时间偏移，换来源不用重新对时。
 - 日文／韩文罗马音、中文拼音与部分谐音显示；韩文按实际读法（连音、鼻音化等）标音。
@@ -858,7 +888,8 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 跟唱视图可置顶、可显示双语译文，并可写只有主播看得到的歌曲笔记（整首与逐句）。
 - 文字PV 新增「自选部件」：高耗能、大面积、恐怖风三个开关（默认关），让你自己评估要不要用。
 - 排版模式：在预览里直接拖动歌词、歌单并调整大小，OBS 会跟着动，拖错可以撤销；挑选模板时有动态预览。
-- 可以导入作者签名过的自定义歌词模板（`.estemplate`）。
+- 可以导入作者签名过的自定义歌词模板（`.estemplate`），模板可带整套中文字体、静态 SVG 与无声 WebM 短动画。
+- 音波背景：在“歌词后景”来源画跟着歌曲起伏的音波，放在角色后面，三种样式。
 - 文字PV 新增华丽度（内敛／华丽／全开）、间奏画面选项、声屿原创部件、浓厚恐怖与闪烁类效果开关；可多开一个“歌词后景”来源放在角色下面。
 - 文字PV 版位：两侧／置中／下半（下半只避开头脸框）。后景层可选“背后大字”或“置中PV”（角色后面画一份置中的完整文字PV，间奏画面可另外设置）；Spout 可同时输出后景，前后景各一个 Sender。
 - 连上 OBS 时，预览下方看得到当前直播场景的实时画面；设置分成标签页并可搜索。
@@ -873,12 +904,14 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 极简歌单：大字显示正在唱、底部跑马灯列出已唱，四种外观，附常驻小动画与跟着播放状态动的音波。
 - 单曲看板：只显示正在唱的歌，没在唱时显示自定义待机文字，十种外观。
 - 每个歌单版型都能在没播歌时显示待机文字。
+- 歌单可显示正在播那首的调（默认关闭）。
 
 #### Twitch 点歌
 
 - Device Code Flow 登录，不需要 Client Secret。
 - 依 Twitch 实际开播时间自动创建场次。
 - 聊天室指令与 YouTube 链接解析；点歌先进待确认区，主播确认后才下载，不直接污染正式歌单。
+- 聊天室点歌可直接打歌名（`!點歌 稻香`），自动找正式音源；`!調性` 可查目前这首的调。
 - 忠诚点数兑换点歌，含必填文字、完成、拒绝、超时与自动退款。
 - 点歌上限、歌曲长度、重复范围、用户名额与公平工作阶段。
 - 观众可自助查询与取消，管理员可通过聊天室管理。
@@ -897,6 +930,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 精准对时（中文歌）：听歌词内容判断整首偏移，并逐句校正版本不同的段落；跟 AI 伴奏组件一起安装，已装分离的人第一次对中文歌时会在后台补装。
 - 练唱（测试版）：分析原唱音高，边唱边看自己的音准与逐句评等，支持升降 Key、A–B 循环与跳到下一段，评分有宽松／严格两种模式；唱完列出最需要练的句子、跟上次与最佳成绩比较，也能开放观众点歌挑战（默认关闭）。另有 OBS 练唱叠加层 `/practice-overlay`。歌曲库可以多选批量建立练唱音轨。
 - AI 组件存放位置：Elitesand Pro 装在 C 盘以外时，AI 组件下载到同一块硬盘；设置 › 组件与更新可查看位置、移到其他硬盘或移除。
+- AI 组件可在后台安装，安装中照常使用程序。
 
 > 实验性功能，不建议在正式直播前才第一次启用。
 
@@ -906,6 +940,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - Stream Deck HTTP API：`/api/deck/:action`。
 - 可选 PIN 保护，避免同局域网设备误触；OBS 显示来源不受影响。
 - 只读／可写权限与请求大小限制。
+- Windows 版的 Twitch 等连接数据用 Windows 内置加密保存。
 - 状态版本化、损坏自动备份、恢复、数据迁移与回滚。
 - 媒体文件存在安装位置旁的「Elitesand Pro Media」文件夹；卸载默认保留数据，另提供完整清除。
 - 详细日志、错误提示、yt-dlp／FFmpeg 健康检查。
@@ -926,7 +961,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 请只从官方 GitHub Releases 下载，并核对随附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.2.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
 ```
 
 ### OBS 设置

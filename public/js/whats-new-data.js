@@ -15,6 +15,171 @@
 
   const RELEASES = [
     {
+      version: '1.3.3',
+      date: '2026-12-09',
+      items: [
+        {
+          feature: 'player-mode',
+          title: ['播放模式', 'Player mode', 'プレイヤーモード', '플레이어 모드', '播放模式'],
+          desc: [
+            '左上角多了「直播｜播放」切換。播放模式是一個帶歌詞效果的播放器：打遊戲、聊天、畫圖時直接搜 YouTube／YouTube Music 或貼歌單連結來播，OBS 的歌詞照常出現，不用改 OBS 設定。可以調偏移、換一份歌詞、換動畫，每首歌都會記住；喜歡的歌按「加進歌曲庫」就留下來。點歌黑名單裡的歌在播放模式一律不播。直播的清單、已唱歌單都不會被動到，切回直播就跟原本一樣。播放佇列可以搜尋歌名、歌手；佇列底部會列出推薦歌曲，開著「自動播放」時佇列播完會接著播推薦的歌（可以關掉）。畫面改成播放器的樣子：播放鍵、進度和音量在最下方一條播放列；右欄上面是正在播放，下面是整欄大字歌詞，右欄可以拖拉調寬。換歌詞、偏移、樣式收進「歌詞輸出設定」，收起時會顯示目前的偏移和樣式。點封面可以全螢幕看正在播放，按 Esc 回來。佇列裡的歌可以一首一首移除。',
+            'A new Live | Player switch at the top left. Player mode is a music player with lyric effects: while gaming, chatting or drawing, search YouTube / YouTube Music or paste a playlist link and play — the lyrics still show in OBS with no OBS changes. Adjust the offset, try other lyrics or change the animation; each song remembers its settings. Press "Add to Songs" to keep a song you like. Songs on the request blacklist never play in Player mode. Your live playlist and sung list are never touched; switch back to Live and everything is as you left it. You can search the play queue by title or artist, and recommended songs appear at the bottom of the queue; with Autoplay on (you can turn it off), they keep playing after the queue ends. The screen now looks like a music player: play, progress and volume sit in one bar along the bottom; the right column shows what is playing on top and large lyrics below, and you can drag it wider. Changing lyrics, offset and style is tucked into "Lyrics output settings", which shows the current offset and style when collapsed. Click the cover to view Now Playing full screen, and press Esc to return. Songs in the queue can be removed one by one.',
+            '左上に「配信｜プレイヤー」の切り替えが増えました。プレイヤーモードは歌詞演出付きの音楽プレイヤーです。ゲームや雑談、お絵描きの配信中に YouTube／YouTube Music を検索したりプレイリストのリンクを貼ったりして再生でき、OBS の歌詞も OBS の設定を変えずにそのまま出ます。オフセット、別の歌詞、アニメーションを変えられ、曲ごとに記憶します。気に入った曲は「曲ライブラリに追加」で残せます。リクエストのブラックリストにある曲はプレイヤーモードでは再生しません。配信のプレイリストや歌った曲リストには一切触れないので、配信に戻せば元のままです。再生キューは曲名・アーティストで検索でき、キューの下にはおすすめの曲が並びます。「自動再生」がオンなら、キューが終わったあともおすすめの曲を続けて再生します（オフにもできます）。画面が音楽プレイヤーらしくなりました。再生ボタン、進行、音量は最下部の再生バーにまとまり、右の列は上が再生中の曲、下が大きな文字の歌詞で、ドラッグして幅を広げられます。歌詞の変更、オフセット、スタイルは「歌詞出力の設定」にまとめ、閉じているときは現在のオフセットとスタイルを表示します。ジャケットをクリックすると再生中の曲を全画面で表示し、Esc で戻ります。キューの曲は 1 曲ずつ削除できます。',
+            '왼쪽 위에 "방송 | 플레이어" 전환이 생겼습니다. 플레이어 모드는 가사 연출이 있는 음악 플레이어입니다. 게임, 잡담, 그림 방송 중에 YouTube/YouTube Music을 검색하거나 재생목록 링크를 붙여넣어 재생하면 OBS 가사도 OBS 설정을 바꾸지 않고 그대로 나옵니다. 오프셋, 다른 가사, 애니메이션을 바꿀 수 있고 곡마다 기억합니다. 마음에 드는 곡은 "곡 보관함에 추가"로 남길 수 있습니다. 신청곡 차단 목록에 있는 곡은 플레이어 모드에서 절대 재생되지 않습니다. 방송 재생목록과 부른 곡 목록은 건드리지 않으므로 방송으로 돌아가면 그대로입니다. 재생 대기열은 곡명이나 가수로 검색할 수 있고, 대기열 아래에는 추천 곡이 표시됩니다. "자동 재생"을 켜 두면 대기열이 끝난 뒤에도 추천 곡을 이어서 재생합니다(끌 수 있습니다). 화면이 음악 플레이어처럼 바뀌었습니다. 재생 버튼, 진행 바, 볼륨은 맨 아래 재생 바에 모였고, 오른쪽 열은 위에 지금 재생 중인 곡, 아래에 큰 글씨 가사가 나오며 끌어서 너비를 넓힐 수 있습니다. 가사 변경, 오프셋, 스타일은 "가사 출력 설정"에 모았고, 접혀 있을 때는 현재 오프셋과 스타일을 보여 줍니다. 커버를 누르면 지금 재생 중인 곡을 전체 화면으로 보고, Esc로 돌아옵니다. 대기열의 곡은 하나씩 제거할 수 있습니다.',
+            '左上角多了“直播｜播放”切换。播放模式是一个带歌词效果的播放器：打游戏、聊天、画图时直接搜索 YouTube／YouTube Music 或粘贴歌单链接来播，OBS 的歌词照常出现，不用改 OBS 设置。可以调偏移、换一份歌词、换动画，每首歌都会记住；喜欢的歌按“加入歌曲库”就留下来。点歌黑名单里的歌在播放模式一律不播。直播的列表、已唱歌单都不会被动到，切回直播就跟原本一样。播放队列可以搜索歌名、歌手；队列底部会列出推荐歌曲，开着“自动播放”时队列播完会接着播推荐的歌（可以关掉）。画面改成播放器的样子：播放键、进度和音量在最下方一条播放栏；右栏上面是正在播放，下面是整栏大字歌词，右栏可以拖动调宽。换歌词、偏移、样式收进“歌词输出设置”，收起时会显示当前的偏移和样式。点封面可以全屏查看正在播放，按 Esc 返回。队列里的歌可以逐首移除。',
+          ],
+        },
+        {
+          title: ['登入 YouTube Music，播自己的歌單', 'Sign in to YouTube Music for your own playlists', 'YouTube Music にログインして自分のプレイリストを再生', 'YouTube Music에 로그인해 내 재생목록 재생', '登录 YouTube Music，播自己的歌单'],
+          desc: [
+            '播放模式左邊可以登入 YouTube Music：會另外開一個瀏覽器視窗登入 Google，登入好後視窗會自己關掉（沒關的話手動關掉就好）；聲嶼看不到密碼，登入只留在這台電腦、隨時可以登出。登入後「我的歌單」會列出你的歌單和喜歡的音樂。不想登入也沒關係，貼上歌單連結照常能用。播放器現在也會顯示歌曲的真封面，背景顏色跟著封面變。',
+            'You can now sign in to YouTube Music on the left side of Player mode: a separate browser window opens for signing in to Google (it closes by itself once you are signed in), Elitesand Pro never sees your password, and the sign-in stays on this computer until you sign out. After signing in, "My playlists" shows your playlists and liked music. Not signing in is fine too: pasted playlist links still work. The player now also shows real song covers, and the background colours follow them.',
+            'プレイヤーモードの左側から YouTube Music にログインできます。Google へのログイン用に別のブラウザウィンドウが開き（ログインが済むと自動で閉じます）、Elitesand Pro がパスワードを見ることはなく、ログインはこのパソコンにだけ残り、いつでもログアウトできます。ログイン後は「マイプレイリスト」に自分のプレイリストと高く評価した曲が並びます。ログインしなくても、プレイリストのリンクを貼ればそのまま使えます。プレイヤーには曲の本物のジャケットが表示され、背景の色もそれに合わせて変わります。',
+            '플레이어 모드 왼쪽에서 YouTube Music에 로그인할 수 있습니다. Google 로그인을 위해 별도의 브라우저 창이 열리고(로그인하면 창이 저절로 닫힘), Elitesand Pro는 비밀번호를 볼 수 없으며, 로그인은 이 컴퓨터에만 남고 언제든 로그아웃할 수 있습니다. 로그인하면 "내 재생목록"에 내 재생목록과 좋아요 표시한 음악이 표시됩니다. 로그인하지 않아도 재생목록 링크를 붙여넣으면 그대로 쓸 수 있습니다. 플레이어에 곡의 실제 커버가 표시되고 배경 색도 커버를 따라갑니다.',
+            '播放模式左边可以登录 YouTube Music：会另外打开一个浏览器窗口登录 Google，登录好后窗口会自己关掉（没关的话手动关掉就好）；声屿看不到密码，登录只留在这台电脑上，随时可以退出。登录后“我的歌单”会列出你的歌单和喜欢的音乐。不想登录也没关系，粘贴歌单链接照常能用。播放器现在也会显示歌曲的真封面，背景颜色跟着封面变。',
+          ],
+        },
+        {
+          title: ['播放模式也能收觀眾點歌', 'Viewer requests in Player mode', 'プレイヤーモードでもリクエストを受け付け', '플레이어 모드에서도 신청곡 받기', '播放模式也能收观众点歌'],
+          desc: [
+            'Twitch 聊天室與忠誠點數點歌在播放模式也能用，規則、上限、回覆和退款都跟直播一樣。可以選「我來決定」（點歌先排著，按「下一首播」或「排到最後」）、「直接插歌」（照點歌順序插在這首後面）或關閉。黑名單裡的歌一律自動拒絕。直播那邊原本在等的點歌不會被動到。',
+            'Twitch chat and channel-point requests now work in Player mode too, with the same rules, limits, replies and refunds as Live. Choose "I decide" (requests wait until you press "Play next" or "Add to end"), "Play right away" (inserted after this song in the order they came in) or Off. Songs on your blacklist are always turned down automatically. Requests already waiting in Live are left alone.',
+            'Twitch のチャットとチャンネルポイントのリクエストがプレイヤーモードでも使えるようになりました。ルール、上限、返信、返却は配信と同じです。「自分で決める」（「次に流す」か「最後に入れる」を押すまで待機）、「すぐ割り込む」（届いた順に今の曲の後へ）、オフから選べます。ブラックリストの曲は必ず自動で見送ります。配信側で待っているリクエストには触れません。',
+            'Twitch 채팅과 채널 포인트 신청곡을 플레이어 모드에서도 받을 수 있습니다. 규칙, 한도, 답장, 환불은 방송과 같습니다. "직접 결정"(“다음에 재생” 또는 “맨 뒤에 추가”를 누를 때까지 대기), "바로 끼워 넣기"(들어온 순서대로 지금 곡 뒤에), 끄기 중에서 고르세요. 차단 목록의 곡은 항상 자동으로 거절합니다. 방송 쪽에서 기다리는 신청곡은 건드리지 않습니다.',
+            'Twitch 聊天室与忠诚点数点歌在播放模式也能用，规则、上限、回复和退款都跟直播一样。可以选“我来决定”（点歌先排着，按“下一首播”或“排到最后”）、“直接插歌”（按点歌顺序插在这首后面）或关闭。黑名单里的歌一律自动拒绝。直播那边原本在等的点歌不会被动到。',
+          ],
+        },
+        {
+          title: ['顯示歌曲的調', 'See the key of each song', '曲のキーを表示', '곡의 키 표시', '显示歌曲的调'],
+          desc: [
+            '直播面板與手機遙控的「變調」旁邊會顯示這首歌的調，變調後也會同時列出原調；判斷不太確定時（大小調難分、可能有轉調）會照實標出來。歌單模板可以打開「顯示調性」，接在正在播放那首的歌手後面（預設關閉）。Twitch 聊天室多了 !調性 指令，觀眾可以問目前這首是什麼調，回覆文字可以自己改。',
+            'The Live panel and the phone remote now show the key of the current song next to "Key shift", and the original key too after you shift it. When the result is uncertain (major or minor is unclear, or the key may change during the song) it says so. Setlist templates have a new "Show key" option that adds the key after the artist of the song now playing (off by default). Twitch chat gets a new key command (!調性 by default) so viewers can ask what key the current song is in; the reply text can be edited.',
+            '配信パネルとスマホリモコンの「キー変更」の横に今の曲のキーを表示し、キーを変えたときは原曲キーも並べて表示します。判定がはっきりしないとき（長調か短調か分からない、途中で転調している可能性がある）はそのまま表示します。セットリストのテンプレートで「キーを表示」をオンにすると、再生中の曲のアーティスト名の後ろにキーが出ます（標準はオフ）。Twitch チャットに今の曲のキーを聞けるコマンド（標準は !調性）が増え、返信の文面は自由に変えられます。',
+            '방송 패널과 휴대폰 리모컨의 "키 변경" 옆에 지금 곡의 키가 표시되고, 키를 바꾸면 원키도 함께 보여 줍니다. 판별이 확실하지 않을 때(장조인지 단조인지 불확실하거나 곡 중간에 조가 바뀔 수 있을 때)는 그대로 표시합니다. 세트리스트 템플릿에서 "키 표시"를 켜면 지금 재생 중인 곡의 아티스트 이름 뒤에 키가 나옵니다(기본은 꺼짐). Twitch 채팅에 지금 곡의 키를 물어볼 수 있는 명령어(기본값 !調性)가 생겼고, 답장 문구는 직접 바꿀 수 있습니다.',
+            '直播面板与手机遥控的“变调”旁边会显示这首歌的调，变调后也会同时列出原调；判断不太确定时（大小调难分、可能有转调）会如实标出来。歌单模板可以打开“显示调性”，接在正在播放那首的歌手后面（默认关闭）。Twitch 聊天室多了 !調性 指令，观众可以问当前这首是什么调，回复文字可以自己改。',
+          ],
+        },
+        {
+          feature: 'song-key-presets',
+          title: ['一鍵男調、女調、適合我的調', 'One-tap male key, female key and My key', 'ワンタップで男性キー・女性キー・自分に合うキー', '한 번에 남성 키·여성 키·내게 맞는 키', '一键男调、女调、适合我的调'],
+          desc: [
+            '「變調」旁邊多了三個按鈕。「男調」「女調」會把歌移到一般男生、女生比較好唱的音高；「適合我的調」會依你練唱時的音域，挑你唱起來最舒服的調。「適合我的調」需要這首歌先分離過人聲，並且累積練唱 5 首才能使用，還不夠時按鈕旁會寫還差多少。',
+            'Three new buttons sit next to "Key shift". "Male key" and "Female key" move the song to a pitch that is comfortable for most male or female voices; "My key" picks the key that suits you best based on the range you sing in practice. "My key" needs the song\'s vocals to be separated first, and unlocks after you have practiced 5 songs; until then the button tells you how much is left.',
+            '「キー変更」の横に 3 つのボタンが増えました。「男性キー」「女性キー」は一般的な男性・女性が歌いやすい高さに曲を移し、「自分に合うキー」は練習で歌った音域から、いちばん歌いやすいキーを選びます。「自分に合うキー」は、その曲のボーカルを先に分離しておく必要があり、5 曲練習すると使えるようになります。足りないうちはボタンの横にあとどれくらいかを表示します。',
+            '"키 변경" 옆에 버튼 세 개가 생겼습니다. "남성 키", "여성 키"는 일반적인 남성·여성 목소리가 부르기 편한 높이로 곡을 옮기고, "내게 맞는 키"는 연습할 때 부른 음역을 바탕으로 가장 편하게 부를 수 있는 키를 골라 줍니다. "내게 맞는 키"는 먼저 그 곡의 보컬을 분리해야 하고, 5곡을 연습하면 쓸 수 있습니다. 아직 부족하면 버튼 옆에 얼마나 남았는지 표시됩니다.',
+            '“变调”旁边多了三个按钮。“男调”“女调”会把歌移到一般男生、女生比较好唱的音高；“适合我的调”会根据你练唱时的音域，挑你唱起来最舒服的调。“适合我的调”需要这首歌先分离过人声，并且累计练唱 5 首才能使用，还不够时按钮旁会写还差多少。',
+          ],
+        },
+        {
+          title: ['聊天室點歌可以直接打歌名', 'Request songs in chat by name', 'チャットで曲名だけでリクエスト', '채팅에서 곡 제목으로 신청', '聊天室点歌可以直接打歌名'],
+          desc: [
+            'Twitch 聊天室點歌不用再貼連結，打「!點歌 稻香」或「!點歌 周杰倫 稻香」就會自動找歌，優先找 YouTube Music 的正式音源，不會抓到直播、Shorts 或合輯。開關、權限、冷卻、上限、黑名單和主播確認都跟原本的 !點歌 一樣，直播模式和播放模式都能用。找不到、正在搜尋別首、搜尋失敗時各有一句回覆，可以改字或關掉。忠誠點數兌換和 !挑戰 還是只收連結。',
+            'Viewers no longer need to paste a link to request a song in Twitch chat: typing the request command with a title, or an artist and a title, finds the song automatically. Official tracks on YouTube Music come first, and live streams, Shorts and compilations are skipped. The on/off switch, permissions, cooldown, limits, blacklist and streamer approval all work the same as the existing request command, in both Live and Player mode. There are separate replies for "not found", "already searching for another song" and "search failed", which you can edit or turn off. Channel-point redemptions and the challenge command still take links only.',
+            'Twitch チャットのリクエストでリンクを貼る必要がなくなりました。リクエストのコマンドに曲名、または歌手名と曲名を付けると自動で曲を探します。YouTube Music の公式音源を優先し、ライブ配信、ショート、まとめ動画は選びません。オン・オフ、権限、クールダウン、上限、ブラックリスト、配信者の確認はこれまでのリクエストコマンドと同じで、配信モードでもプレイヤーモードでも使えます。見つからないとき、別の曲を検索中のとき、検索に失敗したときにはそれぞれ返信があり、文面の変更やオフもできます。チャンネルポイントの交換とチャレンジのコマンドは、引き続きリンクのみです。',
+            '이제 Twitch 채팅에서 신청곡을 받을 때 링크를 붙일 필요가 없습니다. 신청 명령어 뒤에 곡 제목이나 가수와 곡 제목을 쓰면 자동으로 곡을 찾습니다. YouTube Music의 공식 음원을 먼저 찾고, 라이브 방송, Shorts, 모음 영상은 고르지 않습니다. 켜기/끄기, 권한, 쿨다운, 한도, 차단 목록, 스트리머 확인은 기존 신청 명령어와 같고, 방송 모드와 플레이어 모드 모두에서 쓸 수 있습니다. 찾지 못했을 때, 다른 곡을 찾는 중일 때, 검색에 실패했을 때 각각 답장이 있으며 문구를 바꾸거나 끌 수 있습니다. 채널 포인트 교환과 도전 명령어는 계속 링크만 받습니다.',
+            'Twitch 聊天室点歌不用再贴链接，打“!點歌 稻香”或“!點歌 周杰倫 稻香”就会自动找歌，优先找 YouTube Music 的正式音源，不会抓到直播、Shorts 或合辑。开关、权限、冷却、上限、黑名单和主播确认都跟原本的 !點歌 一样，直播模式和播放模式都能用。找不到、正在搜索别的歌、搜索失败时各有一句回复，可以改字或关掉。忠诚点数兑换和 !挑戰 还是只收链接。',
+          ],
+        },
+        {
+          title: ['AI 元件在背景安裝', 'Install AI components in the background', 'AI コンポーネントをバックグラウンドでインストール', 'AI 구성 요소를 백그라운드에서 설치', 'AI 组件在后台安装'],
+          desc: [
+            '安裝 AI 元件時可以按「在背景繼續」把視窗收起來，安裝照跑，程式可以繼續用；頂部會一直顯示進度，點一下就能把視窗叫回來，裝好或失敗都會跳提示。安裝中關閉程式會先問你要繼續安裝還是仍要關閉。正在直播時安裝可能會讓電腦變卡，聲嶼會先提醒你。',
+            'While AI components are installing, press "Continue in background" to close the window: the installation keeps going and you can keep using the app. Progress stays visible at the top, a click brings the window back, and you get a notice when it finishes or fails. Closing the app during installation first asks whether to keep installing or close anyway. Installing during a live stream may slow your computer down, so Elitesand Pro warns you first.',
+            'AI コンポーネントのインストール中に「バックグラウンドで続ける」を押すとウィンドウを閉じられ、インストールは続いたままアプリを使えます。進捗は上部に表示され続け、クリックするとウィンドウに戻れます。完了や失敗はお知らせで表示します。インストール中にアプリを閉じようとすると、インストールを続けるか、それでも閉じるかを先に確認します。配信中のインストールはパソコンが重くなることがあるため、Elitesand Pro が先にお知らせします。',
+            'AI 구성 요소를 설치하는 동안 "백그라운드에서 계속"을 누르면 창을 닫아도 설치가 계속되고 앱을 그대로 쓸 수 있습니다. 진행률은 위쪽에 계속 표시되고, 누르면 창이 다시 열리며, 완료되거나 실패하면 알림이 뜹니다. 설치 중에 앱을 닫으려 하면 설치를 계속할지, 그래도 닫을지 먼저 묻습니다. 방송 중에 설치하면 컴퓨터가 느려질 수 있어 Elitesand Pro가 먼저 알려 줍니다.',
+            '安装 AI 组件时可以按“在后台继续”把窗口收起来，安装照常进行，程序可以继续用；顶部会一直显示进度，点一下就能把窗口叫回来，装好或失败都会弹出提示。安装中关闭程序会先问你要继续安装还是仍要关闭。正在直播时安装可能会让电脑变卡，声屿会先提醒你。',
+          ],
+        },
+        {
+          feature: 'custom-templates',
+          title: ['客製模板支援更大字型、SVG 與 WebM', 'Custom templates: bigger fonts, SVG and WebM', 'カスタムテンプレート：大きなフォント、SVG、WebM に対応', '커스텀 템플릿: 더 큰 글꼴, SVG와 WebM 지원', '自定义模板支持更大字体、SVG 与 WebM'],
+          desc: [
+            '客製歌詞模板的每個字型上限從 12 MB 放寬到 32 MB，中文字型整套放得進去。素材多了靜態 SVG（剪報、印章、插畫，每張 1 MB 內）和無聲 WebM 短動畫（翻頁、撕紙，30 秒、8 MB 內，可以有透明度）。用到新素材或大字型的模板，要 1.3.3 以後的版本才能匯入。',
+            'Each font in a custom lyric template can now be up to 32 MB instead of 12 MB, enough for a full Chinese font. Templates can also include static SVG images (clippings, stamps, illustrations, up to 1 MB each) and short silent WebM animations (page turns, paper tears, up to 30 seconds and 8 MB, transparency allowed). Templates that use the new assets or larger fonts need version 1.3.3 or later to import.',
+            'カスタム歌詞テンプレートのフォント 1 つあたりの上限が 12 MB から 32 MB になり、中国語フォントもまるごと入れられます。素材として静的な SVG（切り抜き、ハンコ、イラスト、1 枚 1 MB まで）と音声なしの短い WebM アニメーション（ページめくり、紙を破る演出など、30 秒・8 MB まで、透過可）も使えます。新しい素材や大きなフォントを使ったテンプレートの取り込みには 1.3.3 以降が必要です。',
+            '커스텀 가사 템플릿의 글꼴 하나당 한도가 12MB에서 32MB로 늘어나 중국어 글꼴도 통째로 넣을 수 있습니다. 소재로 정적 SVG(오려 낸 종이, 도장, 일러스트, 한 장 1MB 이하)와 소리 없는 짧은 WebM 애니메이션(책장 넘기기, 종이 찢기 등, 30초·8MB 이하, 투명도 가능)도 쓸 수 있습니다. 새 소재나 큰 글꼴을 쓴 템플릿은 1.3.3 이상에서 가져올 수 있습니다.',
+            '自定义歌词模板的每个字体上限从 12 MB 放宽到 32 MB，中文字体整套放得进去。素材多了静态 SVG（剪报、印章、插画，每张 1 MB 以内）和无声 WebM 短动画（翻页、撕纸，30 秒、8 MB 以内，可以有透明度）。用到新素材或大字体的模板，要 1.3.3 以后的版本才能导入。',
+          ],
+        },
+        {
+          feature: 'audio-viz',
+          title: ['音波背景', 'Audio visualizer', 'オーディオビジュアライザー', '오디오 비주얼라이저', '音波背景'],
+          desc: ['在「歌詞後景」來源畫跟著歌曲起伏的音波，放在角色後面：圓環、底部波浪、鏡射長條三種樣式，所有歌詞模板都能用。顏色可以跟著歌詞或自己選，大小、濃淡與圓環位置都能調。',
+            'Draws a visualizer that moves with the song on the "Lyrics back" source, behind your avatar. Three styles: ring, bottom waves and mirrored bars. It works with every lyric template; colors can match the lyrics or be picked yourself, and size, strength and ring position are adjustable.',
+            '「歌詞の背景」ソースに、曲に合わせて動くビジュアライザーを描き、キャラクターの後ろに置けます。リング、下の波、ミラーバーの 3 スタイルがあり、すべての歌詞テンプレートで使えます。色は歌詞に合わせるか自分で選べ、サイズ、濃さ、リングの位置も調整できます。',
+            '"가사 뒷배경" 소스에 곡에 맞춰 움직이는 비주얼라이저를 그려 캐릭터 뒤에 둘 수 있습니다. 링, 아래 물결, 미러 막대 세 가지 스타일이 있고 모든 가사 템플릿에서 쓸 수 있습니다. 색은 가사에 맞추거나 직접 고를 수 있으며 크기, 농도, 링 위치도 조절됩니다.',
+            '在“歌词后景”来源画跟着歌曲起伏的音波，放在角色后面：圆环、底部波浪、镜射长条三种样式，所有歌词模板都能用。颜色可以跟着歌词或自己选，大小、浓淡与圆环位置都能调。'],
+        },
+        {
+          title: ['前奏倒數圓點與底部進度條改成預設關閉', 'Intro countdown dot and bottom progress bar are now off by default', 'イントロのカウントダウンの点と下部の進行バーは標準でオフになりました', '인트로 카운트다운 점과 하단 진행 바가 기본으로 꺼집니다', '前奏倒数圆点与底部进度条改成默认关闭'],
+          desc: ['OBS 歌詞畫面上，第一句前的脈動圓點（前奏倒數提示）和最下緣的進度條，原本是開發時對時間用的，現在預設不顯示；更新後也會自動關掉一次。想繼續用的話，到「畫面」的歌詞畫面設定裡「其他顯示選項」重新打開，之後就會照你的設定。',
+            'The pulsing dot before the first line (intro countdown) and the thin progress bar at the bottom of the OBS lyrics output were originally timing aids used during development. They are now hidden by default, and this update turns them off once. To keep using them, switch them back on under Overlays, in the lyrics settings\' "Other display options"; your choice is kept from then on.',
+            'OBS の歌詞画面で、最初の歌詞の前に出る脈動する点（イントロカウントダウン）と最下部の進行バーは、もともと開発中のタイミング確認用でした。標準では表示されなくなり、今回の更新で一度オフになります。引き続き使う場合は、「画面」の歌詞設定にある「その他の表示オプション」でオンに戻してください。以降はその設定が保たれます。',
+            'OBS 가사 화면에서 첫 가사 전에 나오는 맥동하는 점(인트로 카운트다운)과 맨 아래 진행 바는 원래 개발 중 타이밍 확인용이었습니다. 이제 기본으로 표시되지 않으며, 이번 업데이트에서 한 번 꺼집니다. 계속 쓰려면 「화면」의 가사 설정에 있는 「기타 표시 옵션」에서 다시 켜 주세요. 이후에는 그 설정이 유지됩니다.',
+            'OBS 歌词画面上，第一句前的脉动圆点（前奏倒数提示）和最下缘的进度条，原本是开发时对时间用的，现在默认不显示；更新后也会自动关掉一次。想继续用的话，到「画面」的歌词画面设置里「其他显示选项」重新打开，之后就会按你的设置。'],
+        },
+        {
+          title: ['頂欄整理', 'Top bar tidied up', '上部バーを整理', '상단 바 정리', '顶栏整理'],
+          desc: ['「跟唱視圖」改成一眼看得出來的按鈕，滑鼠停上去會說明它是做什麼的。視窗不夠寬時，分頁上的 NEW 會縮成小紅點，右邊的語言、主題與說明不再被擠出畫面。',
+            'The Sing-Along View entry is now a clearly visible button, with a short description when you hover over it. When the window is narrow, the NEW marks on the tabs shrink to small red dots so the language, theme and Help buttons on the right no longer get pushed off screen.',
+            '「歌唱ビュー」がひと目でわかるボタンになり、マウスを重ねると説明が表示されます。ウィンドウの幅が足りないときは、タブの NEW が小さな赤い点になり、右側の言語・テーマ・ヘルプが画面外に押し出されなくなりました。',
+            '「따라 부르기」가 한눈에 보이는 버튼으로 바뀌었고, 마우스를 올리면 설명이 나옵니다. 창이 좁을 때는 탭의 NEW가 작은 빨간 점으로 줄어들어, 오른쪽의 언어·테마·도움말이 화면 밖으로 밀려나지 않습니다.',
+            '「跟唱视图」改成一眼看得出来的按钮，鼠标停上去会说明它是做什么的。窗口不够宽时，标签页上的 NEW 会缩成小红点，右边的语言、主题与说明不再被挤出画面。'],
+        },
+        {
+          title: ['更多歌有逐字歌詞', 'Word-by-word lyrics for more songs', '単語単位の歌詞が出る曲が増えました', '단어 단위 가사가 나오는 곡이 늘었습니다', '更多歌有逐字歌词'],
+          desc: ['找歌詞時多問一個來源 lrc.red：原本只找到逐句歌詞或完全找不到的歌，現在常常能拿到逐字歌詞；本來就是逐字的歌不受影響。歌曲庫的「升級成逐字歌詞」也會用到它。歌詞來自 lrc.red 時，「選擇來源」的候選清單和直播頁準備區會寫「歌詞來源：lrc.red」，點一下就在瀏覽器開啟它的網站。手動換歌詞（「選擇來源」或按「搜尋」）時，各來源的候選誰先回來就先列出來，不用等全部來源都問完；已經列出的候選不會移動，下面一行會寫還在等哪些來源。',
+            'Lyrics search now also asks lrc.red: songs that only had line-by-line lyrics, or none at all, often get word-by-word lyrics now. Songs that already had word-by-word lyrics stay as they are. "Upgrade to word-timed lyrics" in Songs uses it too. When lyrics come from lrc.red, the candidate list under "Choose source" and the prep area on the Live page say "Lyrics from lrc.red"; click the name to open the site in your browser. When you change lyrics yourself ("Choose source" or "Search"), each source\'s result shows up as soon as that source answers instead of waiting for all of them; results already listed stay in place, and a line below says which sources are still being asked.',
+            '歌詞を探すとき lrc.red にも問い合わせるようになりました。これまで行単位の歌詞しか見つからなかった曲や、見つからなかった曲でも、単語単位の歌詞が取れることが多くなります。もともと単語単位の曲は変わりません。曲ライブラリの「単語単位の歌詞に更新」でも使われます。歌詞が lrc.red から来たときは、「ソースを選択」の候補一覧と配信ページの準備エリアに「歌詞の提供元：lrc.red」と表示され、クリックするとブラウザでサイトが開きます。歌詞を手動で選び直すとき（「ソースを選択」や「検索」）は、すべてのソースを待たずに、返事が来たソースから順に候補が並びます。表示済みの候補は動かず、下の行にまだ問い合わせ中のソースが表示されます。',
+            '가사를 찾을 때 lrc.red에도 물어봅니다. 줄 단위 가사만 있거나 아예 없던 곡도 이제 단어 단위 가사를 받는 경우가 많습니다. 원래 단어 단위였던 곡은 그대로입니다. 곡 보관함의 "단어 단위 가사로 업그레이드"도 이 출처를 씁니다. 가사가 lrc.red에서 왔을 때는 "소스 선택" 후보 목록과 방송 페이지 준비 영역에 "가사 출처: lrc.red"가 표시되고, 누르면 브라우저에서 사이트가 열립니다. 가사를 직접 바꿀 때("소스 선택"이나 "검색")는 모든 소스를 기다리지 않고 답이 온 소스부터 후보가 나옵니다. 이미 나온 후보는 움직이지 않고, 아래 줄에 아직 확인 중인 소스가 표시됩니다.',
+            '找歌词时多问一个来源 lrc.red：原本只找到逐句歌词或完全找不到的歌，现在常常能拿到逐字歌词；本来就是逐字的歌不受影响。歌曲库的“升级成逐字歌词”也会用到它。歌词来自 lrc.red 时，“选择来源”的候选列表和直播页准备区会写“歌词来源：lrc.red”，点一下就在浏览器打开它的网站。手动换歌词（“选择来源”或按“搜索”）时，各来源的候选谁先回来就先列出来，不用等全部来源都问完；已经列出的候选不会移动，下面一行会写还在等哪些来源。'],
+        },
+        {
+          feature: 'lyrics-word-timing',
+          title: ['歌詞時間軸編輯：改字、加刪行、逐字時間', 'Lyrics timeline editor: fix text, add or remove lines, word timing', '歌詞タイムライン編集：文字の修正、行の追加と削除、文字ごとのタイミング', '가사 타임라인 편집: 글자 수정, 줄 추가와 삭제, 글자별 타이밍', '歌词时间轴编辑：改字、加删行、逐字时间'],
+          desc: [
+            '原本的「逐行時間軸編輯」改名為「歌詞時間軸編輯」。點一下歌詞就能改錯字，逐字歌詞改字後每個字的時間會跟著保留，不會變回逐句。按一行右邊的「展開」可以調每個字的時間：按「邊聽邊敲」後跟著歌，唱到每個字就按一下空白鍵，最快；也能微調單一個字或平均分配。一格裡有好幾個字時，可以按「拆開」分別對時，相鄰的兩格也能按「跟下一個合併」。每一行右邊的「⋯」可以在上方或下方加一行、刪除這一行（套用前都能復原）。改完按「套用」才會生效。',
+            'The line-by-line timeline editor is now the Lyrics timeline editor. Click a lyric to fix a typo; on word-by-word lyrics every word keeps its timing after the edit instead of turning into line timing. Press "Expand" on the right of a line to time each word: press "Tap along" and hit Space as each word is sung — that is the quickest way. You can also nudge a single word or spread the words evenly. A box that holds several characters can be split, and neighbouring boxes can be merged. The "⋯" button on each line adds a line above or below or deletes the line (you can restore it until you apply). Changes take effect when you press "Apply".',
+            '「行ごとのタイムライン編集」は「歌詞タイムライン編集」になりました。歌詞をクリックすると誤字を直せ、文字ごとの歌詞は直したあとも各文字のタイミングがそのまま残り、行単位に戻りません。行の右にある「開く」で文字ごとのタイミングを調整できます。「聴きながらタップ」を押して曲に合わせ、各文字を歌った瞬間にスペースキーを押すのがいちばん早い方法です。1 文字だけの微調整や均等な割り当てもできます。1 つの枠に複数の文字が入っているときは「分ける」で分けられ、隣り合う枠は「次と結合」でまとめられます。各行の右にある「⋯」から、上下に行を追加したり行を削除したりできます（適用するまでは元に戻せます）。「適用」を押すと反映されます。',
+            '"라인별 타임라인 편집"이 "가사 타임라인 편집"으로 바뀌었습니다. 가사를 클릭하면 오타를 고칠 수 있고, 글자별 가사는 고친 뒤에도 글자마다 타이밍이 그대로 남아 줄 단위로 돌아가지 않습니다. 줄 오른쪽의 "펼치기"를 누르면 글자마다 타이밍을 맞출 수 있습니다. "들으면서 탭"을 누르고 노래에 맞춰 글자를 부를 때마다 스페이스를 누르는 것이 가장 빠릅니다. 글자 하나만 미세 조정하거나 균등하게 나눌 수도 있습니다. 한 칸에 여러 글자가 들어 있으면 "나누기"로 나누고, 이웃한 칸은 "다음과 합치기"로 합칠 수 있습니다. 줄 오른쪽의 "⋯"에서 위나 아래에 줄을 추가하거나 줄을 삭제할 수 있습니다(적용 전까지는 되돌릴 수 있음). "적용"을 눌러야 반영됩니다.',
+            '原来的“逐行时间轴编辑”改名为“歌词时间轴编辑”。点一下歌词就能改错字，逐字歌词改字后每个字的时间会跟着保留，不会变回逐句。按一行右边的“展开”可以调每个字的时间：按“边听边敲”后跟着歌，唱到每个字就按一下空格键，最快；也能微调单个字或平均分配。一格里有好几个字时，可以按“拆开”分别对时，相邻的两格也能按“跟下一个合并”。每一行右边的“⋯”可以在上方或下方加一行、删除这一行（应用前都能恢复）。改完按“应用”才会生效。',
+          ],
+        },
+        {
+          title: ['直書句流的英文與換欄', 'Vertical Verse Flow: English words and line breaks', '縦書きフロー：英単語と折り返し', '세로쓰기 문장 흐름: 영어 단어와 줄 나눔', '竖排句流的英文与换栏'],
+          desc: ['直書句流裡的英文改成整個單字橫躺著排，跟中文對齊在同一條中線上，不再一個字母佔一格；「24」這種兩位數字會並排在同一格。句子只長一點時會稍微縮小、排成一欄，真的太長才平均分成兩三欄，也不會從英文單字中間切開。畫面擠的時候新的一句不會蓋到舊的，舊的那句會提早淡出。',
+            'In Vertical Verse Flow, English words now lie sideways as whole words on the same center line as the Chinese text, instead of one letter per cell, and two-digit numbers such as "24" sit side by side in one cell. A line that is only a little too long shrinks slightly to stay in one column; only really long lines are split evenly into two or three columns, never in the middle of an English word. When the screen gets crowded, a new line no longer covers an older one; the older line fades out a little earlier instead.',
+            '縦書きフローの英語は、1 文字ずつ 1 マスではなく単語まるごと横倒しで並び、漢字と同じ中心線にそろいます。「24」のような 2 桁の数字は 1 マスに横並びになります。少しだけ長い行は少し縮めて 1 列に収め、本当に長い行だけを 2〜3 列に均等に分けます。英単語の途中で切れることはありません。画面が混み合っても新しい行が古い行に重ならず、古い行が少し早めにフェードアウトします。',
+            '세로쓰기 문장 흐름에서 영어가 한 글자에 한 칸이 아니라 단어째 옆으로 눕혀 배치되고, 한자와 같은 중심선에 맞춰집니다. "24" 같은 두 자리 숫자는 한 칸에 나란히 들어갑니다. 조금만 긴 줄은 살짝 줄여 한 열에 넣고, 정말 긴 줄만 두세 열로 고르게 나누며, 영어 단어 중간에서 끊지 않습니다. 화면이 붐빌 때 새 줄이 이전 줄을 덮지 않고, 이전 줄이 조금 일찍 사라집니다.',
+            '竖排句流里的英文改成整个单词横躺着排，跟中文对齐在同一条中线上，不再一个字母占一格；“24”这种两位数字会并排在同一格。句子只长一点时会稍微缩小、排成一栏，真的太长才平均分成两三栏，也不会从英文单词中间切开。画面拥挤时新的一句不会盖到旧的，旧的那句会提早淡出。'],
+        },
+        {
+          title: ['Twitch 與 NekoLive 連線改成加密保存', 'Twitch and NekoLive connections are stored encrypted', 'Twitch と NekoLive の接続情報を暗号化して保存', 'Twitch와 NekoLive 연결 정보를 암호화해 저장', 'Twitch 与 NekoLive 连接改为加密保存'],
+          desc: ['Windows 版把 Twitch 與 NekoLive 的連線資料改用 Windows 內建的加密保存，只有這台電腦上的同一個 Windows 帳號打得開。更新後會自動轉換，不用重新連接。如果之前保存的連線打不開（例如資料夾是從別台電腦複製來的），面板會直接說明，重新連接就好。',
+            'On Windows, your Twitch and NekoLive connection data is now stored with Windows\' built-in encryption, so only the same Windows account on this computer can open it. It is converted automatically after updating; you do not need to reconnect. If a previously saved connection can no longer be opened (for example, the folder was copied from another computer), the panel tells you so and you just connect again.',
+            'Windows 版では、Twitch と NekoLive の接続情報を Windows 標準の暗号化で保存するようになりました。このパソコンの同じ Windows アカウントからしか開けません。更新後に自動で切り替わるので、接続し直す必要はありません。以前保存した接続が開けない場合（別のパソコンからフォルダーをコピーしたときなど）はパネルにそう表示されるので、もう一度接続してください。',
+            'Windows 버전에서 Twitch와 NekoLive 연결 정보를 Windows 기본 암호화로 저장합니다. 이 컴퓨터의 같은 Windows 계정에서만 열 수 있습니다. 업데이트 후 자동으로 바뀌므로 다시 연결할 필요가 없습니다. 이전에 저장한 연결을 열 수 없으면(예: 다른 컴퓨터에서 폴더를 복사해 온 경우) 패널에 그렇게 표시되니 다시 연결하면 됩니다.',
+            'Windows 版把 Twitch 与 NekoLive 的连接数据改用 Windows 内置的加密保存，只有这台电脑上的同一个 Windows 账户能打开。更新后会自动转换，不用重新连接。如果之前保存的连接打不开（例如文件夹是从别的电脑复制过来的），面板会直接说明，重新连接即可。'],
+        },
+        {
+          title: ['OBS 畫面修正', 'Overlay fixes', 'OBS 画面の修正', 'OBS 화면 수정', 'OBS 画面修正'],
+          desc: ['部分英文歌的逐字歌詞（酷狗來源）在 OBS 上每個單字黏在一起，現在會照原文留空格；已經存進歌曲庫的歌，更新後第一次開啟會自動補回。燈牌模板的英文單字之間也不再黏住。緊急隱藏時，前奏倒數和背景不會再自己冒出來；從有歌詞的歌切到沒有歌詞的歌，不會再顯示上一首的歌詞；折光階梯換歌或改歌詞後不再出現舊字；虛實鏡書唱中的顏色會維持到那個字唱完；開著段落搭配時增刪歌單，不會閃回主模板或重播入場。',
+            'Word-timed lyrics for some English songs (from Kugou) showed every word stuck together in OBS; spaces are now kept as in the original, and songs already in your library are fixed automatically the first time you open the app after updating. English words in the Lightboard template no longer run together either. Emergency hide no longer lets the intro countdown or the background reappear; switching from a song with lyrics to one without no longer shows the previous song\'s lyrics; Prism Steps no longer shows old text after changing songs or editing lyrics; in Mirror the sung colour now lasts until the word is finished; with Section pairing on, adding or removing songs no longer flashes back to the main template or replays the entrance.',
+            '一部の英語曲の単語単位の歌詞（酷狗から取得）が OBS で単語どうしくっついて表示されていた問題を修正し、元どおり空白が入るようになりました。ライブラリに保存済みの曲も、更新後の初回起動時に自動で直ります。電光掲示板テンプレートでも英単語がくっつかなくなりました。緊急非表示中にイントロカウントダウンや背景が再び出てこなくなりました。歌詞のある曲から歌詞のない曲に切り替えたとき、前の曲の歌詞が出なくなりました。屈折の階段で曲の切り替えや歌詞の編集のあとに古い文字が出なくなりました。ミラーの歌唱中の色は、その文字を歌い終えるまで保たれます。セクション割り当てを使っているときにセットリストを増減しても、メインのテンプレートに戻ったり登場アニメーションが再生されたりしなくなりました。',
+            '일부 영어 곡의 단어 단위 가사(쿠거우 출처)가 OBS에서 단어끼리 붙어 보이던 문제를 고쳐 원문대로 띄어쓰기가 들어갑니다. 라이브러리에 이미 저장된 곡도 업데이트 후 처음 실행할 때 자동으로 고쳐집니다. 전광판 템플릿에서도 영어 단어가 붙지 않습니다. 긴급 숨기기 중에 인트로 카운트다운이나 배경이 다시 나타나지 않습니다. 가사가 있는 곡에서 가사가 없는 곡으로 바꿀 때 이전 곡의 가사가 나오지 않습니다. 굴절 계단에서 곡을 바꾸거나 가사를 고친 뒤 옛 글자가 나오지 않습니다. 미러의 부르는 중 색이 그 글자를 다 부를 때까지 유지됩니다. 섹션 매칭을 켠 채 세트리스트를 늘리거나 줄여도 기본 템플릿으로 돌아가거나 등장 효과가 다시 재생되지 않습니다.',
+            '部分英文歌的逐字歌词（酷狗来源）在 OBS 上每个单词粘在一起，现在会照原文保留空格；已经存进曲库的歌，更新后第一次打开会自动补回。灯牌模板的英文单词之间也不再粘住。紧急隐藏时，前奏倒数和背景不会再自己冒出来；从有歌词的歌切到没有歌词的歌，不会再显示上一首的歌词；折光阶梯换歌或改歌词后不再出现旧字；虚实镜书唱中的颜色会保持到那个字唱完；开着段落搭配时增删歌单，不会闪回主模板或重播入场。'],
+        },
+        {
+          title: ['修正與改善', 'Fixes and improvements', '修正と改善', '수정 및 개선', '修正与改进'],
+          desc: ['待播歌單移掉一首歌時，不會再連帶影響其他歌；.krc 歌詞檔可以直接拖進歌詞區；取消 YouTube 播放清單匯入不再算成失敗，連結無效時網址會留在輸入框；打開字型選單會直接捲到目前用的字型；媒體庫搬遷比較久時不會誤報失敗；自動對時不會再動到手動對時過的歌。設定頁不再把啟動比較慢的 yt-dlp 寫成「找不到」，匯入時整台電腦連不上 YouTube 會直接說明；下載工具、轉檔、AI 元件安裝失敗時的訊息也更清楚。各歌詞模板的詳細設定拿掉了調了也不會有變化的選項，風息成字直書的字級可以調得更大。頂部分頁不會再因為目前看不到的設定一直掛著 NEW，「說明」視窗也多了「清除所有 NEW」，一次全部清掉。',
+            'Removing one song from the queue no longer affects the other songs; .krc lyric files can be dropped straight onto the lyrics area; cancelling a YouTube playlist import is no longer counted as a failure, and an invalid link stays in the input box; the font list opens scrolled to the font you are using; a slow media library move is no longer reported as failed; Auto sync no longer touches songs you synced by hand. The Settings page no longer reports a slow-starting yt-dlp as "not found", imports say clearly when this computer cannot reach YouTube at all, and failures of the download tools, file conversion and AI component installs are explained more clearly. Options that had no visible effect were removed from the detailed settings of several lyric templates, and the vertical text size in Windborne Particles can now go larger. Tabs no longer keep a NEW mark for settings you cannot currently see, and the Help window has a new "Clear all NEW marks" button that clears them all at once.',
+            '待機中の曲リストから 1 曲を外しても、ほかの曲に影響しなくなりました。.krc 歌詞ファイルを歌詞欄に直接ドロップできます。YouTube プレイリストの取り込みをキャンセルしても失敗扱いにならず、無効なリンクのときは URL が入力欄に残ります。フォント一覧を開くと、使用中のフォントの位置までスクロールします。メディアライブラリの移動に時間がかかっても失敗と表示されなくなりました。自動同期は手動で合わせた曲を変更しません。設定ページで起動の遅い yt-dlp を「見つからない」と表示しなくなり、取り込み時にこのパソコンから YouTube にまったくつながらない場合ははっきり伝えます。ダウンロードツール、変換、AI コンポーネントのインストールに失敗したときの説明もわかりやすくなりました。いくつかの歌詞テンプレートの詳細設定から、変えても見た目が変わらない項目を外しました。風が文字を結ぶの縦書きでは文字サイズをもっと大きくできます。今は表示されていない設定のせいで上部のタブに NEW が残り続けることがなくなり、「ヘルプ」ウィンドウに「NEW 表示をすべて消す」ボタンを追加しました。',
+            '대기 목록에서 곡 하나를 빼도 다른 곡에 영향을 주지 않습니다. .krc 가사 파일을 가사 영역에 바로 끌어다 놓을 수 있습니다. YouTube 재생목록 가져오기를 취소해도 실패로 치지 않고, 링크가 잘못되면 주소가 입력란에 남습니다. 글꼴 목록을 열면 지금 쓰는 글꼴 위치로 바로 스크롤됩니다. 미디어 보관함 이동이 오래 걸려도 실패로 표시하지 않습니다. 자동 싱크는 직접 맞춘 곡을 건드리지 않습니다. 설정 페이지에서 늦게 시작되는 yt-dlp를 "찾을 수 없음"으로 표시하지 않고, 가져오기 중 이 컴퓨터가 YouTube에 아예 연결되지 않으면 분명히 알려 줍니다. 다운로드 도구, 변환, AI 구성 요소 설치가 실패했을 때의 안내도 더 알기 쉬워졌습니다. 여러 가사 템플릿의 상세 설정에서 바꿔도 화면이 달라지지 않는 항목을 뺐고, 바람 입자 글자의 세로쓰기 글자 크기를 더 크게 할 수 있습니다. 지금 보이지 않는 설정 때문에 상단 탭에 NEW가 계속 남아 있지 않으며, "도움말" 창에 "NEW 표시 모두 지우기" 버튼이 생겨 한 번에 지울 수 있습니다.',
+            '待播歌单移掉一首歌时，不会再连带影响其他歌；.krc 歌词文件可以直接拖进歌词区；取消 YouTube 歌单导入不再算作失败，链接无效时网址会留在输入框；打开字体列表会直接滚动到当前使用的字体；媒体库迁移比较久时不会误报失败；自动对时不会再动到手动对时过的歌。设置页不再把启动较慢的 yt-dlp 写成“找不到”，导入时整台电脑连不上 YouTube 会直接说明；下载工具、转码、AI 组件安装失败时的提示也更清楚。各歌词模板的详细设置去掉了调了也不会有变化的选项，风息成字竖排的字号可以调得更大。顶部标签页不会再因为当前看不到的设置一直挂着 NEW，“说明”窗口也多了“清除所有 NEW”，一次全部清掉。'],
+        },
+      ],
+    },
+    {
       version: '1.3.2',
       date: '2026-12-02',
       items: [
@@ -215,167 +380,7 @@
     },
   ];
 
-  const UNRELEASED = [
-    {
-      feature: 'player-mode',
-      title: ['播放模式', 'Player mode', 'プレイヤーモード', '플레이어 모드', '播放模式'],
-      desc: [
-        '左上角多了「直播｜播放」切換。播放模式是一個帶歌詞效果的播放器：打遊戲、聊天、畫圖時直接搜 YouTube／YouTube Music 或貼歌單連結來播，OBS 的歌詞照常出現，不用改 OBS 設定。可以調偏移、換一份歌詞、換動畫，每首歌都會記住；喜歡的歌按「加進歌曲庫」就留下來。點歌黑名單裡的歌在播放模式一律不播。直播的清單、已唱歌單都不會被動到，切回直播就跟原本一樣。播放佇列可以搜尋歌名、歌手；佇列底部會列出推薦歌曲，開著「自動播放」時佇列播完會接著播推薦的歌（可以關掉）。畫面改成播放器的樣子：播放鍵、進度和音量在最下方一條播放列；右欄上面是正在播放，下面是整欄大字歌詞，右欄可以拖拉調寬。換歌詞、偏移、樣式收進「歌詞輸出設定」，收起時會顯示目前的偏移和樣式。點封面可以全螢幕看正在播放，按 Esc 回來。佇列裡的歌可以一首一首移除。',
-        'A new Live | Player switch at the top left. Player mode is a music player with lyric effects: while gaming, chatting or drawing, search YouTube / YouTube Music or paste a playlist link and play — the lyrics still show in OBS with no OBS changes. Adjust the offset, try other lyrics or change the animation; each song remembers its settings. Press "Add to Songs" to keep a song you like. Songs on the request blacklist never play in Player mode. Your live playlist and sung list are never touched; switch back to Live and everything is as you left it. You can search the play queue by title or artist, and recommended songs appear at the bottom of the queue; with Autoplay on (you can turn it off), they keep playing after the queue ends. The screen now looks like a music player: play, progress and volume sit in one bar along the bottom; the right column shows what is playing on top and large lyrics below, and you can drag it wider. Changing lyrics, offset and style is tucked into "Lyrics output settings", which shows the current offset and style when collapsed. Click the cover to view Now Playing full screen, and press Esc to return. Songs in the queue can be removed one by one.',
-        '左上に「配信｜プレイヤー」の切り替えが増えました。プレイヤーモードは歌詞演出付きの音楽プレイヤーです。ゲームや雑談、お絵描きの配信中に YouTube／YouTube Music を検索したりプレイリストのリンクを貼ったりして再生でき、OBS の歌詞も OBS の設定を変えずにそのまま出ます。オフセット、別の歌詞、アニメーションを変えられ、曲ごとに記憶します。気に入った曲は「曲ライブラリに追加」で残せます。リクエストのブラックリストにある曲はプレイヤーモードでは再生しません。配信のプレイリストや歌った曲リストには一切触れないので、配信に戻せば元のままです。再生キューは曲名・アーティストで検索でき、キューの下にはおすすめの曲が並びます。「自動再生」がオンなら、キューが終わったあともおすすめの曲を続けて再生します（オフにもできます）。画面が音楽プレイヤーらしくなりました。再生ボタン、進行、音量は最下部の再生バーにまとまり、右の列は上が再生中の曲、下が大きな文字の歌詞で、ドラッグして幅を広げられます。歌詞の変更、オフセット、スタイルは「歌詞出力の設定」にまとめ、閉じているときは現在のオフセットとスタイルを表示します。ジャケットをクリックすると再生中の曲を全画面で表示し、Esc で戻ります。キューの曲は 1 曲ずつ削除できます。',
-        '왼쪽 위에 "방송 | 플레이어" 전환이 생겼습니다. 플레이어 모드는 가사 연출이 있는 음악 플레이어입니다. 게임, 잡담, 그림 방송 중에 YouTube/YouTube Music을 검색하거나 재생목록 링크를 붙여넣어 재생하면 OBS 가사도 OBS 설정을 바꾸지 않고 그대로 나옵니다. 오프셋, 다른 가사, 애니메이션을 바꿀 수 있고 곡마다 기억합니다. 마음에 드는 곡은 "곡 보관함에 추가"로 남길 수 있습니다. 신청곡 차단 목록에 있는 곡은 플레이어 모드에서 절대 재생되지 않습니다. 방송 재생목록과 부른 곡 목록은 건드리지 않으므로 방송으로 돌아가면 그대로입니다. 재생 대기열은 곡명이나 가수로 검색할 수 있고, 대기열 아래에는 추천 곡이 표시됩니다. "자동 재생"을 켜 두면 대기열이 끝난 뒤에도 추천 곡을 이어서 재생합니다(끌 수 있습니다). 화면이 음악 플레이어처럼 바뀌었습니다. 재생 버튼, 진행 바, 볼륨은 맨 아래 재생 바에 모였고, 오른쪽 열은 위에 지금 재생 중인 곡, 아래에 큰 글씨 가사가 나오며 끌어서 너비를 넓힐 수 있습니다. 가사 변경, 오프셋, 스타일은 "가사 출력 설정"에 모았고, 접혀 있을 때는 현재 오프셋과 스타일을 보여 줍니다. 커버를 누르면 지금 재생 중인 곡을 전체 화면으로 보고, Esc로 돌아옵니다. 대기열의 곡은 하나씩 제거할 수 있습니다.',
-        '左上角多了“直播｜播放”切换。播放模式是一个带歌词效果的播放器：打游戏、聊天、画图时直接搜索 YouTube／YouTube Music 或粘贴歌单链接来播，OBS 的歌词照常出现，不用改 OBS 设置。可以调偏移、换一份歌词、换动画，每首歌都会记住；喜欢的歌按“加入歌曲库”就留下来。点歌黑名单里的歌在播放模式一律不播。直播的列表、已唱歌单都不会被动到，切回直播就跟原本一样。播放队列可以搜索歌名、歌手；队列底部会列出推荐歌曲，开着“自动播放”时队列播完会接着播推荐的歌（可以关掉）。画面改成播放器的样子：播放键、进度和音量在最下方一条播放栏；右栏上面是正在播放，下面是整栏大字歌词，右栏可以拖动调宽。换歌词、偏移、样式收进“歌词输出设置”，收起时会显示当前的偏移和样式。点封面可以全屏查看正在播放，按 Esc 返回。队列里的歌可以逐首移除。',
-      ],
-    },
-    {
-      title: ['登入 YouTube Music，播自己的歌單', 'Sign in to YouTube Music for your own playlists', 'YouTube Music にログインして自分のプレイリストを再生', 'YouTube Music에 로그인해 내 재생목록 재생', '登录 YouTube Music，播自己的歌单'],
-      desc: [
-        '播放模式左邊可以登入 YouTube Music：會另外開一個瀏覽器視窗登入 Google，登入好後視窗會自己關掉（沒關的話手動關掉就好）；聲嶼看不到密碼，登入只留在這台電腦、隨時可以登出。登入後「我的歌單」會列出你的歌單和喜歡的音樂。不想登入也沒關係，貼上歌單連結照常能用。播放器現在也會顯示歌曲的真封面，背景顏色跟著封面變。',
-        'You can now sign in to YouTube Music on the left side of Player mode: a separate browser window opens for signing in to Google (it closes by itself once you are signed in), Elitesand Pro never sees your password, and the sign-in stays on this computer until you sign out. After signing in, "My playlists" shows your playlists and liked music. Not signing in is fine too: pasted playlist links still work. The player now also shows real song covers, and the background colours follow them.',
-        'プレイヤーモードの左側から YouTube Music にログインできます。Google へのログイン用に別のブラウザウィンドウが開き（ログインが済むと自動で閉じます）、Elitesand Pro がパスワードを見ることはなく、ログインはこのパソコンにだけ残り、いつでもログアウトできます。ログイン後は「マイプレイリスト」に自分のプレイリストと高く評価した曲が並びます。ログインしなくても、プレイリストのリンクを貼ればそのまま使えます。プレイヤーには曲の本物のジャケットが表示され、背景の色もそれに合わせて変わります。',
-        '플레이어 모드 왼쪽에서 YouTube Music에 로그인할 수 있습니다. Google 로그인을 위해 별도의 브라우저 창이 열리고(로그인하면 창이 저절로 닫힘), Elitesand Pro는 비밀번호를 볼 수 없으며, 로그인은 이 컴퓨터에만 남고 언제든 로그아웃할 수 있습니다. 로그인하면 "내 재생목록"에 내 재생목록과 좋아요 표시한 음악이 표시됩니다. 로그인하지 않아도 재생목록 링크를 붙여넣으면 그대로 쓸 수 있습니다. 플레이어에 곡의 실제 커버가 표시되고 배경 색도 커버를 따라갑니다.',
-        '播放模式左边可以登录 YouTube Music：会另外打开一个浏览器窗口登录 Google，登录好后窗口会自己关掉（没关的话手动关掉就好）；声屿看不到密码，登录只留在这台电脑上，随时可以退出。登录后“我的歌单”会列出你的歌单和喜欢的音乐。不想登录也没关系，粘贴歌单链接照常能用。播放器现在也会显示歌曲的真封面，背景颜色跟着封面变。',
-      ],
-    },
-    {
-      title: ['播放模式也能收觀眾點歌', 'Viewer requests in Player mode', 'プレイヤーモードでもリクエストを受け付け', '플레이어 모드에서도 신청곡 받기', '播放模式也能收观众点歌'],
-      desc: [
-        'Twitch 聊天室與忠誠點數點歌在播放模式也能用，規則、上限、回覆和退款都跟直播一樣。可以選「我來決定」（點歌先排著，按「下一首播」或「排到最後」）、「直接插歌」（照點歌順序插在這首後面）或關閉。黑名單裡的歌一律自動拒絕。直播那邊原本在等的點歌不會被動到。',
-        'Twitch chat and channel-point requests now work in Player mode too, with the same rules, limits, replies and refunds as Live. Choose "I decide" (requests wait until you press "Play next" or "Add to end"), "Play right away" (inserted after this song in the order they came in) or Off. Songs on your blacklist are always turned down automatically. Requests already waiting in Live are left alone.',
-        'Twitch のチャットとチャンネルポイントのリクエストがプレイヤーモードでも使えるようになりました。ルール、上限、返信、返却は配信と同じです。「自分で決める」（「次に流す」か「最後に入れる」を押すまで待機）、「すぐ割り込む」（届いた順に今の曲の後へ）、オフから選べます。ブラックリストの曲は必ず自動で見送ります。配信側で待っているリクエストには触れません。',
-        'Twitch 채팅과 채널 포인트 신청곡을 플레이어 모드에서도 받을 수 있습니다. 규칙, 한도, 답장, 환불은 방송과 같습니다. "직접 결정"(“다음에 재생” 또는 “맨 뒤에 추가”를 누를 때까지 대기), "바로 끼워 넣기"(들어온 순서대로 지금 곡 뒤에), 끄기 중에서 고르세요. 차단 목록의 곡은 항상 자동으로 거절합니다. 방송 쪽에서 기다리는 신청곡은 건드리지 않습니다.',
-        'Twitch 聊天室与忠诚点数点歌在播放模式也能用，规则、上限、回复和退款都跟直播一样。可以选“我来决定”（点歌先排着，按“下一首播”或“排到最后”）、“直接插歌”（按点歌顺序插在这首后面）或关闭。黑名单里的歌一律自动拒绝。直播那边原本在等的点歌不会被动到。',
-      ],
-    },
-    {
-      title: ['顯示歌曲的調', 'See the key of each song', '曲のキーを表示', '곡의 키 표시', '显示歌曲的调'],
-      desc: [
-        '直播面板與手機遙控的「變調」旁邊會顯示這首歌的調，變調後也會同時列出原調；判斷不太確定時（大小調難分、可能有轉調）會照實標出來。歌單模板可以打開「顯示調性」，接在正在播放那首的歌手後面（預設關閉）。Twitch 聊天室多了 !調性 指令，觀眾可以問目前這首是什麼調，回覆文字可以自己改。',
-        'The Live panel and the phone remote now show the key of the current song next to "Key shift", and the original key too after you shift it. When the result is uncertain (major or minor is unclear, or the key may change during the song) it says so. Setlist templates have a new "Show key" option that adds the key after the artist of the song now playing (off by default). Twitch chat gets a new key command (!調性 by default) so viewers can ask what key the current song is in; the reply text can be edited.',
-        '配信パネルとスマホリモコンの「キー変更」の横に今の曲のキーを表示し、キーを変えたときは原曲キーも並べて表示します。判定がはっきりしないとき（長調か短調か分からない、途中で転調している可能性がある）はそのまま表示します。セットリストのテンプレートで「キーを表示」をオンにすると、再生中の曲のアーティスト名の後ろにキーが出ます（標準はオフ）。Twitch チャットに今の曲のキーを聞けるコマンド（標準は !調性）が増え、返信の文面は自由に変えられます。',
-        '방송 패널과 휴대폰 리모컨의 "키 변경" 옆에 지금 곡의 키가 표시되고, 키를 바꾸면 원키도 함께 보여 줍니다. 판별이 확실하지 않을 때(장조인지 단조인지 불확실하거나 곡 중간에 조가 바뀔 수 있을 때)는 그대로 표시합니다. 세트리스트 템플릿에서 "키 표시"를 켜면 지금 재생 중인 곡의 아티스트 이름 뒤에 키가 나옵니다(기본은 꺼짐). Twitch 채팅에 지금 곡의 키를 물어볼 수 있는 명령어(기본값 !調性)가 생겼고, 답장 문구는 직접 바꿀 수 있습니다.',
-        '直播面板与手机遥控的“变调”旁边会显示这首歌的调，变调后也会同时列出原调；判断不太确定时（大小调难分、可能有转调）会如实标出来。歌单模板可以打开“显示调性”，接在正在播放那首的歌手后面（默认关闭）。Twitch 聊天室多了 !調性 指令，观众可以问当前这首是什么调，回复文字可以自己改。',
-      ],
-    },
-    {
-      feature: 'song-key-presets',
-      title: ['一鍵男調、女調、適合我的調', 'One-tap male key, female key and My key', 'ワンタップで男性キー・女性キー・自分に合うキー', '한 번에 남성 키·여성 키·내게 맞는 키', '一键男调、女调、适合我的调'],
-      desc: [
-        '「變調」旁邊多了三個按鈕。「男調」「女調」會把歌移到一般男生、女生比較好唱的音高；「適合我的調」會依你練唱時的音域，挑你唱起來最舒服的調。「適合我的調」需要這首歌先分離過人聲，並且累積練唱 5 首才能使用，還不夠時按鈕旁會寫還差多少。',
-        'Three new buttons sit next to "Key shift". "Male key" and "Female key" move the song to a pitch that is comfortable for most male or female voices; "My key" picks the key that suits you best based on the range you sing in practice. "My key" needs the song\'s vocals to be separated first, and unlocks after you have practiced 5 songs; until then the button tells you how much is left.',
-        '「キー変更」の横に 3 つのボタンが増えました。「男性キー」「女性キー」は一般的な男性・女性が歌いやすい高さに曲を移し、「自分に合うキー」は練習で歌った音域から、いちばん歌いやすいキーを選びます。「自分に合うキー」は、その曲のボーカルを先に分離しておく必要があり、5 曲練習すると使えるようになります。足りないうちはボタンの横にあとどれくらいかを表示します。',
-        '"키 변경" 옆에 버튼 세 개가 생겼습니다. "남성 키", "여성 키"는 일반적인 남성·여성 목소리가 부르기 편한 높이로 곡을 옮기고, "내게 맞는 키"는 연습할 때 부른 음역을 바탕으로 가장 편하게 부를 수 있는 키를 골라 줍니다. "내게 맞는 키"는 먼저 그 곡의 보컬을 분리해야 하고, 5곡을 연습하면 쓸 수 있습니다. 아직 부족하면 버튼 옆에 얼마나 남았는지 표시됩니다.',
-        '“变调”旁边多了三个按钮。“男调”“女调”会把歌移到一般男生、女生比较好唱的音高；“适合我的调”会根据你练唱时的音域，挑你唱起来最舒服的调。“适合我的调”需要这首歌先分离过人声，并且累计练唱 5 首才能使用，还不够时按钮旁会写还差多少。',
-      ],
-    },
-    {
-      title: ['聊天室點歌可以直接打歌名', 'Request songs in chat by name', 'チャットで曲名だけでリクエスト', '채팅에서 곡 제목으로 신청', '聊天室点歌可以直接打歌名'],
-      desc: [
-        'Twitch 聊天室點歌不用再貼連結，打「!點歌 稻香」或「!點歌 周杰倫 稻香」就會自動找歌，優先找 YouTube Music 的正式音源，不會抓到直播、Shorts 或合輯。開關、權限、冷卻、上限、黑名單和主播確認都跟原本的 !點歌 一樣，直播模式和播放模式都能用。找不到、正在搜尋別首、搜尋失敗時各有一句回覆，可以改字或關掉。忠誠點數兌換和 !挑戰 還是只收連結。',
-        'Viewers no longer need to paste a link to request a song in Twitch chat: typing the request command with a title, or an artist and a title, finds the song automatically. Official tracks on YouTube Music come first, and live streams, Shorts and compilations are skipped. The on/off switch, permissions, cooldown, limits, blacklist and streamer approval all work the same as the existing request command, in both Live and Player mode. There are separate replies for "not found", "already searching for another song" and "search failed", which you can edit or turn off. Channel-point redemptions and the challenge command still take links only.',
-        'Twitch チャットのリクエストでリンクを貼る必要がなくなりました。リクエストのコマンドに曲名、または歌手名と曲名を付けると自動で曲を探します。YouTube Music の公式音源を優先し、ライブ配信、ショート、まとめ動画は選びません。オン・オフ、権限、クールダウン、上限、ブラックリスト、配信者の確認はこれまでのリクエストコマンドと同じで、配信モードでもプレイヤーモードでも使えます。見つからないとき、別の曲を検索中のとき、検索に失敗したときにはそれぞれ返信があり、文面の変更やオフもできます。チャンネルポイントの交換とチャレンジのコマンドは、引き続きリンクのみです。',
-        '이제 Twitch 채팅에서 신청곡을 받을 때 링크를 붙일 필요가 없습니다. 신청 명령어 뒤에 곡 제목이나 가수와 곡 제목을 쓰면 자동으로 곡을 찾습니다. YouTube Music의 공식 음원을 먼저 찾고, 라이브 방송, Shorts, 모음 영상은 고르지 않습니다. 켜기/끄기, 권한, 쿨다운, 한도, 차단 목록, 스트리머 확인은 기존 신청 명령어와 같고, 방송 모드와 플레이어 모드 모두에서 쓸 수 있습니다. 찾지 못했을 때, 다른 곡을 찾는 중일 때, 검색에 실패했을 때 각각 답장이 있으며 문구를 바꾸거나 끌 수 있습니다. 채널 포인트 교환과 도전 명령어는 계속 링크만 받습니다.',
-        'Twitch 聊天室点歌不用再贴链接，打“!點歌 稻香”或“!點歌 周杰倫 稻香”就会自动找歌，优先找 YouTube Music 的正式音源，不会抓到直播、Shorts 或合辑。开关、权限、冷却、上限、黑名单和主播确认都跟原本的 !點歌 一样，直播模式和播放模式都能用。找不到、正在搜索别的歌、搜索失败时各有一句回复，可以改字或关掉。忠诚点数兑换和 !挑戰 还是只收链接。',
-      ],
-    },
-    {
-      title: ['AI 元件在背景安裝', 'Install AI components in the background', 'AI コンポーネントをバックグラウンドでインストール', 'AI 구성 요소를 백그라운드에서 설치', 'AI 组件在后台安装'],
-      desc: [
-        '安裝 AI 元件時可以按「在背景繼續」把視窗收起來，安裝照跑，程式可以繼續用；頂部會一直顯示進度，點一下就能把視窗叫回來，裝好或失敗都會跳提示。安裝中關閉程式會先問你要繼續安裝還是仍要關閉。正在直播時安裝可能會讓電腦變卡，聲嶼會先提醒你。',
-        'While AI components are installing, press "Continue in background" to close the window: the installation keeps going and you can keep using the app. Progress stays visible at the top, a click brings the window back, and you get a notice when it finishes or fails. Closing the app during installation first asks whether to keep installing or close anyway. Installing during a live stream may slow your computer down, so Elitesand Pro warns you first.',
-        'AI コンポーネントのインストール中に「バックグラウンドで続ける」を押すとウィンドウを閉じられ、インストールは続いたままアプリを使えます。進捗は上部に表示され続け、クリックするとウィンドウに戻れます。完了や失敗はお知らせで表示します。インストール中にアプリを閉じようとすると、インストールを続けるか、それでも閉じるかを先に確認します。配信中のインストールはパソコンが重くなることがあるため、Elitesand Pro が先にお知らせします。',
-        'AI 구성 요소를 설치하는 동안 "백그라운드에서 계속"을 누르면 창을 닫아도 설치가 계속되고 앱을 그대로 쓸 수 있습니다. 진행률은 위쪽에 계속 표시되고, 누르면 창이 다시 열리며, 완료되거나 실패하면 알림이 뜹니다. 설치 중에 앱을 닫으려 하면 설치를 계속할지, 그래도 닫을지 먼저 묻습니다. 방송 중에 설치하면 컴퓨터가 느려질 수 있어 Elitesand Pro가 먼저 알려 줍니다.',
-        '安装 AI 组件时可以按“在后台继续”把窗口收起来，安装照常进行，程序可以继续用；顶部会一直显示进度，点一下就能把窗口叫回来，装好或失败都会弹出提示。安装中关闭程序会先问你要继续安装还是仍要关闭。正在直播时安装可能会让电脑变卡，声屿会先提醒你。',
-      ],
-    },
-    {
-      feature: 'custom-templates',
-      title: ['客製模板支援更大字型、SVG 與 WebM', 'Custom templates: bigger fonts, SVG and WebM', 'カスタムテンプレート：大きなフォント、SVG、WebM に対応', '커스텀 템플릿: 더 큰 글꼴, SVG와 WebM 지원', '自定义模板支持更大字体、SVG 与 WebM'],
-      desc: [
-        '客製歌詞模板的每個字型上限從 12 MB 放寬到 32 MB，中文字型整套放得進去。素材多了靜態 SVG（剪報、印章、插畫，每張 1 MB 內）和無聲 WebM 短動畫（翻頁、撕紙，30 秒、8 MB 內，可以有透明度）。用到新素材或大字型的模板，要 1.3.3 以後的版本才能匯入。',
-        'Each font in a custom lyric template can now be up to 32 MB instead of 12 MB, enough for a full Chinese font. Templates can also include static SVG images (clippings, stamps, illustrations, up to 1 MB each) and short silent WebM animations (page turns, paper tears, up to 30 seconds and 8 MB, transparency allowed). Templates that use the new assets or larger fonts need version 1.3.3 or later to import.',
-        'カスタム歌詞テンプレートのフォント 1 つあたりの上限が 12 MB から 32 MB になり、中国語フォントもまるごと入れられます。素材として静的な SVG（切り抜き、ハンコ、イラスト、1 枚 1 MB まで）と音声なしの短い WebM アニメーション（ページめくり、紙を破る演出など、30 秒・8 MB まで、透過可）も使えます。新しい素材や大きなフォントを使ったテンプレートの取り込みには 1.3.3 以降が必要です。',
-        '커스텀 가사 템플릿의 글꼴 하나당 한도가 12MB에서 32MB로 늘어나 중국어 글꼴도 통째로 넣을 수 있습니다. 소재로 정적 SVG(오려 낸 종이, 도장, 일러스트, 한 장 1MB 이하)와 소리 없는 짧은 WebM 애니메이션(책장 넘기기, 종이 찢기 등, 30초·8MB 이하, 투명도 가능)도 쓸 수 있습니다. 새 소재나 큰 글꼴을 쓴 템플릿은 1.3.3 이상에서 가져올 수 있습니다.',
-        '自定义歌词模板的每个字体上限从 12 MB 放宽到 32 MB，中文字体整套放得进去。素材多了静态 SVG（剪报、印章、插画，每张 1 MB 以内）和无声 WebM 短动画（翻页、撕纸，30 秒、8 MB 以内，可以有透明度）。用到新素材或大字体的模板，要 1.3.3 以后的版本才能导入。',
-      ],
-    },
-    {
-      feature: 'audio-viz',
-      title: ['音波背景', 'Audio visualizer', 'オーディオビジュアライザー', '오디오 비주얼라이저', '音波背景'],
-      desc: ['在「歌詞後景」來源畫跟著歌曲起伏的音波，放在角色後面：圓環、底部波浪、鏡射長條三種樣式，所有歌詞模板都能用。顏色可以跟著歌詞或自己選，大小、濃淡與圓環位置都能調。',
-        'Draws a visualizer that moves with the song on the "Lyrics back" source, behind your avatar. Three styles: ring, bottom waves and mirrored bars. It works with every lyric template; colors can match the lyrics or be picked yourself, and size, strength and ring position are adjustable.',
-        '「歌詞の背景」ソースに、曲に合わせて動くビジュアライザーを描き、キャラクターの後ろに置けます。リング、下の波、ミラーバーの 3 スタイルがあり、すべての歌詞テンプレートで使えます。色は歌詞に合わせるか自分で選べ、サイズ、濃さ、リングの位置も調整できます。',
-        '"가사 뒷배경" 소스에 곡에 맞춰 움직이는 비주얼라이저를 그려 캐릭터 뒤에 둘 수 있습니다. 링, 아래 물결, 미러 막대 세 가지 스타일이 있고 모든 가사 템플릿에서 쓸 수 있습니다. 색은 가사에 맞추거나 직접 고를 수 있으며 크기, 농도, 링 위치도 조절됩니다.',
-        '在“歌词后景”来源画跟着歌曲起伏的音波，放在角色后面：圆环、底部波浪、镜射长条三种样式，所有歌词模板都能用。颜色可以跟着歌词或自己选，大小、浓淡与圆环位置都能调。'],
-    },
-    {
-      title: ['前奏倒數圓點與底部進度條改成預設關閉', 'Intro countdown dot and bottom progress bar are now off by default', 'イントロのカウントダウンの点と下部の進行バーは標準でオフになりました', '인트로 카운트다운 점과 하단 진행 바가 기본으로 꺼집니다', '前奏倒数圆点与底部进度条改成默认关闭'],
-      desc: ['OBS 歌詞畫面上，第一句前的脈動圓點（前奏倒數提示）和最下緣的進度條，原本是開發時對時間用的，現在預設不顯示；更新後也會自動關掉一次。想繼續用的話，到「畫面」的歌詞畫面設定裡「其他顯示選項」重新打開，之後就會照你的設定。',
-        'The pulsing dot before the first line (intro countdown) and the thin progress bar at the bottom of the OBS lyrics output were originally timing aids used during development. They are now hidden by default, and this update turns them off once. To keep using them, switch them back on under Overlays, in the lyrics settings\' "Other display options"; your choice is kept from then on.',
-        'OBS の歌詞画面で、最初の歌詞の前に出る脈動する点（イントロカウントダウン）と最下部の進行バーは、もともと開発中のタイミング確認用でした。標準では表示されなくなり、今回の更新で一度オフになります。引き続き使う場合は、「画面」の歌詞設定にある「その他の表示オプション」でオンに戻してください。以降はその設定が保たれます。',
-        'OBS 가사 화면에서 첫 가사 전에 나오는 맥동하는 점(인트로 카운트다운)과 맨 아래 진행 바는 원래 개발 중 타이밍 확인용이었습니다. 이제 기본으로 표시되지 않으며, 이번 업데이트에서 한 번 꺼집니다. 계속 쓰려면 「화면」의 가사 설정에 있는 「기타 표시 옵션」에서 다시 켜 주세요. 이후에는 그 설정이 유지됩니다.',
-        'OBS 歌词画面上，第一句前的脉动圆点（前奏倒数提示）和最下缘的进度条，原本是开发时对时间用的，现在默认不显示；更新后也会自动关掉一次。想继续用的话，到「画面」的歌词画面设置里「其他显示选项」重新打开，之后就会按你的设置。'],
-    },
-    {
-      title: ['頂欄整理', 'Top bar tidied up', '上部バーを整理', '상단 바 정리', '顶栏整理'],
-      desc: ['「跟唱視圖」改成一眼看得出來的按鈕，滑鼠停上去會說明它是做什麼的。視窗不夠寬時，分頁上的 NEW 會縮成小紅點，右邊的語言、主題與說明不再被擠出畫面。',
-        'The Sing-Along View entry is now a clearly visible button, with a short description when you hover over it. When the window is narrow, the NEW marks on the tabs shrink to small red dots so the language, theme and Help buttons on the right no longer get pushed off screen.',
-        '「歌唱ビュー」がひと目でわかるボタンになり、マウスを重ねると説明が表示されます。ウィンドウの幅が足りないときは、タブの NEW が小さな赤い点になり、右側の言語・テーマ・ヘルプが画面外に押し出されなくなりました。',
-        '「따라 부르기」가 한눈에 보이는 버튼으로 바뀌었고, 마우스를 올리면 설명이 나옵니다. 창이 좁을 때는 탭의 NEW가 작은 빨간 점으로 줄어들어, 오른쪽의 언어·테마·도움말이 화면 밖으로 밀려나지 않습니다.',
-        '「跟唱视图」改成一眼看得出来的按钮，鼠标停上去会说明它是做什么的。窗口不够宽时，标签页上的 NEW 会缩成小红点，右边的语言、主题与说明不再被挤出画面。'],
-    },
-    {
-      title: ['更多歌有逐字歌詞', 'Word-by-word lyrics for more songs', '単語単位の歌詞が出る曲が増えました', '단어 단위 가사가 나오는 곡이 늘었습니다', '更多歌有逐字歌词'],
-      desc: ['找歌詞時多問一個來源 lrc.red：原本只找到逐句歌詞或完全找不到的歌，現在常常能拿到逐字歌詞；本來就是逐字的歌不受影響。歌曲庫的「升級成逐字歌詞」也會用到它。歌詞來自 lrc.red 時，「選擇來源」的候選清單和直播頁準備區會寫「歌詞來源：lrc.red」，點一下就在瀏覽器開啟它的網站。手動換歌詞（「選擇來源」或按「搜尋」）時，各來源的候選誰先回來就先列出來，不用等全部來源都問完；已經列出的候選不會移動，下面一行會寫還在等哪些來源。',
-        'Lyrics search now also asks lrc.red: songs that only had line-by-line lyrics, or none at all, often get word-by-word lyrics now. Songs that already had word-by-word lyrics stay as they are. "Upgrade to word-timed lyrics" in Songs uses it too. When lyrics come from lrc.red, the candidate list under "Choose source" and the prep area on the Live page say "Lyrics from lrc.red"; click the name to open the site in your browser. When you change lyrics yourself ("Choose source" or "Search"), each source\'s result shows up as soon as that source answers instead of waiting for all of them; results already listed stay in place, and a line below says which sources are still being asked.',
-        '歌詞を探すとき lrc.red にも問い合わせるようになりました。これまで行単位の歌詞しか見つからなかった曲や、見つからなかった曲でも、単語単位の歌詞が取れることが多くなります。もともと単語単位の曲は変わりません。曲ライブラリの「単語単位の歌詞に更新」でも使われます。歌詞が lrc.red から来たときは、「ソースを選択」の候補一覧と配信ページの準備エリアに「歌詞の提供元：lrc.red」と表示され、クリックするとブラウザでサイトが開きます。歌詞を手動で選び直すとき（「ソースを選択」や「検索」）は、すべてのソースを待たずに、返事が来たソースから順に候補が並びます。表示済みの候補は動かず、下の行にまだ問い合わせ中のソースが表示されます。',
-        '가사를 찾을 때 lrc.red에도 물어봅니다. 줄 단위 가사만 있거나 아예 없던 곡도 이제 단어 단위 가사를 받는 경우가 많습니다. 원래 단어 단위였던 곡은 그대로입니다. 곡 보관함의 "단어 단위 가사로 업그레이드"도 이 출처를 씁니다. 가사가 lrc.red에서 왔을 때는 "소스 선택" 후보 목록과 방송 페이지 준비 영역에 "가사 출처: lrc.red"가 표시되고, 누르면 브라우저에서 사이트가 열립니다. 가사를 직접 바꿀 때("소스 선택"이나 "검색")는 모든 소스를 기다리지 않고 답이 온 소스부터 후보가 나옵니다. 이미 나온 후보는 움직이지 않고, 아래 줄에 아직 확인 중인 소스가 표시됩니다.',
-        '找歌词时多问一个来源 lrc.red：原本只找到逐句歌词或完全找不到的歌，现在常常能拿到逐字歌词；本来就是逐字的歌不受影响。歌曲库的“升级成逐字歌词”也会用到它。歌词来自 lrc.red 时，“选择来源”的候选列表和直播页准备区会写“歌词来源：lrc.red”，点一下就在浏览器打开它的网站。手动换歌词（“选择来源”或按“搜索”）时，各来源的候选谁先回来就先列出来，不用等全部来源都问完；已经列出的候选不会移动，下面一行会写还在等哪些来源。'],
-    },
-    {
-      feature: 'lyrics-word-timing',
-      title: ['歌詞時間軸編輯：改字、加刪行、逐字時間', 'Lyrics timeline editor: fix text, add or remove lines, word timing', '歌詞タイムライン編集：文字の修正、行の追加と削除、文字ごとのタイミング', '가사 타임라인 편집: 글자 수정, 줄 추가와 삭제, 글자별 타이밍', '歌词时间轴编辑：改字、加删行、逐字时间'],
-      desc: [
-        '原本的「逐行時間軸編輯」改名為「歌詞時間軸編輯」。點一下歌詞就能改錯字，逐字歌詞改字後每個字的時間會跟著保留，不會變回逐句。按一行右邊的「展開」可以調每個字的時間：按「邊聽邊敲」後跟著歌，唱到每個字就按一下空白鍵，最快；也能微調單一個字或平均分配。一格裡有好幾個字時，可以按「拆開」分別對時，相鄰的兩格也能按「跟下一個合併」。每一行右邊的「⋯」可以在上方或下方加一行、刪除這一行（套用前都能復原）。改完按「套用」才會生效。',
-        'The line-by-line timeline editor is now the Lyrics timeline editor. Click a lyric to fix a typo; on word-by-word lyrics every word keeps its timing after the edit instead of turning into line timing. Press "Expand" on the right of a line to time each word: press "Tap along" and hit Space as each word is sung — that is the quickest way. You can also nudge a single word or spread the words evenly. A box that holds several characters can be split, and neighbouring boxes can be merged. The "⋯" button on each line adds a line above or below or deletes the line (you can restore it until you apply). Changes take effect when you press "Apply".',
-        '「行ごとのタイムライン編集」は「歌詞タイムライン編集」になりました。歌詞をクリックすると誤字を直せ、文字ごとの歌詞は直したあとも各文字のタイミングがそのまま残り、行単位に戻りません。行の右にある「開く」で文字ごとのタイミングを調整できます。「聴きながらタップ」を押して曲に合わせ、各文字を歌った瞬間にスペースキーを押すのがいちばん早い方法です。1 文字だけの微調整や均等な割り当てもできます。1 つの枠に複数の文字が入っているときは「分ける」で分けられ、隣り合う枠は「次と結合」でまとめられます。各行の右にある「⋯」から、上下に行を追加したり行を削除したりできます（適用するまでは元に戻せます）。「適用」を押すと反映されます。',
-        '"라인별 타임라인 편집"이 "가사 타임라인 편집"으로 바뀌었습니다. 가사를 클릭하면 오타를 고칠 수 있고, 글자별 가사는 고친 뒤에도 글자마다 타이밍이 그대로 남아 줄 단위로 돌아가지 않습니다. 줄 오른쪽의 "펼치기"를 누르면 글자마다 타이밍을 맞출 수 있습니다. "들으면서 탭"을 누르고 노래에 맞춰 글자를 부를 때마다 스페이스를 누르는 것이 가장 빠릅니다. 글자 하나만 미세 조정하거나 균등하게 나눌 수도 있습니다. 한 칸에 여러 글자가 들어 있으면 "나누기"로 나누고, 이웃한 칸은 "다음과 합치기"로 합칠 수 있습니다. 줄 오른쪽의 "⋯"에서 위나 아래에 줄을 추가하거나 줄을 삭제할 수 있습니다(적용 전까지는 되돌릴 수 있음). "적용"을 눌러야 반영됩니다.',
-        '原来的“逐行时间轴编辑”改名为“歌词时间轴编辑”。点一下歌词就能改错字，逐字歌词改字后每个字的时间会跟着保留，不会变回逐句。按一行右边的“展开”可以调每个字的时间：按“边听边敲”后跟着歌，唱到每个字就按一下空格键，最快；也能微调单个字或平均分配。一格里有好几个字时，可以按“拆开”分别对时，相邻的两格也能按“跟下一个合并”。每一行右边的“⋯”可以在上方或下方加一行、删除这一行（应用前都能恢复）。改完按“应用”才会生效。',
-      ],
-    },
-    {
-      title: ['直書句流的英文與換欄', 'Vertical Verse Flow: English words and line breaks', '縦書きフロー：英単語と折り返し', '세로쓰기 문장 흐름: 영어 단어와 줄 나눔', '竖排句流的英文与换栏'],
-      desc: ['直書句流裡的英文改成整個單字橫躺著排，跟中文對齊在同一條中線上，不再一個字母佔一格；「24」這種兩位數字會並排在同一格。句子只長一點時會稍微縮小、排成一欄，真的太長才平均分成兩三欄，也不會從英文單字中間切開。畫面擠的時候新的一句不會蓋到舊的，舊的那句會提早淡出。',
-        'In Vertical Verse Flow, English words now lie sideways as whole words on the same center line as the Chinese text, instead of one letter per cell, and two-digit numbers such as "24" sit side by side in one cell. A line that is only a little too long shrinks slightly to stay in one column; only really long lines are split evenly into two or three columns, never in the middle of an English word. When the screen gets crowded, a new line no longer covers an older one; the older line fades out a little earlier instead.',
-        '縦書きフローの英語は、1 文字ずつ 1 マスではなく単語まるごと横倒しで並び、漢字と同じ中心線にそろいます。「24」のような 2 桁の数字は 1 マスに横並びになります。少しだけ長い行は少し縮めて 1 列に収め、本当に長い行だけを 2〜3 列に均等に分けます。英単語の途中で切れることはありません。画面が混み合っても新しい行が古い行に重ならず、古い行が少し早めにフェードアウトします。',
-        '세로쓰기 문장 흐름에서 영어가 한 글자에 한 칸이 아니라 단어째 옆으로 눕혀 배치되고, 한자와 같은 중심선에 맞춰집니다. "24" 같은 두 자리 숫자는 한 칸에 나란히 들어갑니다. 조금만 긴 줄은 살짝 줄여 한 열에 넣고, 정말 긴 줄만 두세 열로 고르게 나누며, 영어 단어 중간에서 끊지 않습니다. 화면이 붐빌 때 새 줄이 이전 줄을 덮지 않고, 이전 줄이 조금 일찍 사라집니다.',
-        '竖排句流里的英文改成整个单词横躺着排，跟中文对齐在同一条中线上，不再一个字母占一格；“24”这种两位数字会并排在同一格。句子只长一点时会稍微缩小、排成一栏，真的太长才平均分成两三栏，也不会从英文单词中间切开。画面拥挤时新的一句不会盖到旧的，旧的那句会提早淡出。'],
-    },
-    {
-      title: ['Twitch 與 NekoLive 連線改成加密保存', 'Twitch and NekoLive connections are stored encrypted', 'Twitch と NekoLive の接続情報を暗号化して保存', 'Twitch와 NekoLive 연결 정보를 암호화해 저장', 'Twitch 与 NekoLive 连接改为加密保存'],
-      desc: ['Windows 版把 Twitch 與 NekoLive 的連線資料改用 Windows 內建的加密保存，只有這台電腦上的同一個 Windows 帳號打得開。更新後會自動轉換，不用重新連接。如果之前保存的連線打不開（例如資料夾是從別台電腦複製來的），面板會直接說明，重新連接就好。',
-        'On Windows, your Twitch and NekoLive connection data is now stored with Windows\' built-in encryption, so only the same Windows account on this computer can open it. It is converted automatically after updating; you do not need to reconnect. If a previously saved connection can no longer be opened (for example, the folder was copied from another computer), the panel tells you so and you just connect again.',
-        'Windows 版では、Twitch と NekoLive の接続情報を Windows 標準の暗号化で保存するようになりました。このパソコンの同じ Windows アカウントからしか開けません。更新後に自動で切り替わるので、接続し直す必要はありません。以前保存した接続が開けない場合（別のパソコンからフォルダーをコピーしたときなど）はパネルにそう表示されるので、もう一度接続してください。',
-        'Windows 버전에서 Twitch와 NekoLive 연결 정보를 Windows 기본 암호화로 저장합니다. 이 컴퓨터의 같은 Windows 계정에서만 열 수 있습니다. 업데이트 후 자동으로 바뀌므로 다시 연결할 필요가 없습니다. 이전에 저장한 연결을 열 수 없으면(예: 다른 컴퓨터에서 폴더를 복사해 온 경우) 패널에 그렇게 표시되니 다시 연결하면 됩니다.',
-        'Windows 版把 Twitch 与 NekoLive 的连接数据改用 Windows 内置的加密保存，只有这台电脑上的同一个 Windows 账户能打开。更新后会自动转换，不用重新连接。如果之前保存的连接打不开（例如文件夹是从别的电脑复制过来的），面板会直接说明，重新连接即可。'],
-    },
-    {
-      title: ['OBS 畫面修正', 'Overlay fixes', 'OBS 画面の修正', 'OBS 화면 수정', 'OBS 画面修正'],
-      desc: ['部分英文歌的逐字歌詞（酷狗來源）在 OBS 上每個單字黏在一起，現在會照原文留空格；已經存進歌曲庫的歌，更新後第一次開啟會自動補回。燈牌模板的英文單字之間也不再黏住。緊急隱藏時，前奏倒數和背景不會再自己冒出來；從有歌詞的歌切到沒有歌詞的歌，不會再顯示上一首的歌詞；折光階梯換歌或改歌詞後不再出現舊字；虛實鏡書唱中的顏色會維持到那個字唱完；開著段落搭配時增刪歌單，不會閃回主模板或重播入場。',
-        'Word-timed lyrics for some English songs (from Kugou) showed every word stuck together in OBS; spaces are now kept as in the original, and songs already in your library are fixed automatically the first time you open the app after updating. English words in the Lightboard template no longer run together either. Emergency hide no longer lets the intro countdown or the background reappear; switching from a song with lyrics to one without no longer shows the previous song\'s lyrics; Prism Steps no longer shows old text after changing songs or editing lyrics; in Mirror the sung colour now lasts until the word is finished; with Section pairing on, adding or removing songs no longer flashes back to the main template or replays the entrance.',
-        '一部の英語曲の単語単位の歌詞（酷狗から取得）が OBS で単語どうしくっついて表示されていた問題を修正し、元どおり空白が入るようになりました。ライブラリに保存済みの曲も、更新後の初回起動時に自動で直ります。電光掲示板テンプレートでも英単語がくっつかなくなりました。緊急非表示中にイントロカウントダウンや背景が再び出てこなくなりました。歌詞のある曲から歌詞のない曲に切り替えたとき、前の曲の歌詞が出なくなりました。屈折の階段で曲の切り替えや歌詞の編集のあとに古い文字が出なくなりました。ミラーの歌唱中の色は、その文字を歌い終えるまで保たれます。セクション割り当てを使っているときにセットリストを増減しても、メインのテンプレートに戻ったり登場アニメーションが再生されたりしなくなりました。',
-        '일부 영어 곡의 단어 단위 가사(쿠거우 출처)가 OBS에서 단어끼리 붙어 보이던 문제를 고쳐 원문대로 띄어쓰기가 들어갑니다. 라이브러리에 이미 저장된 곡도 업데이트 후 처음 실행할 때 자동으로 고쳐집니다. 전광판 템플릿에서도 영어 단어가 붙지 않습니다. 긴급 숨기기 중에 인트로 카운트다운이나 배경이 다시 나타나지 않습니다. 가사가 있는 곡에서 가사가 없는 곡으로 바꿀 때 이전 곡의 가사가 나오지 않습니다. 굴절 계단에서 곡을 바꾸거나 가사를 고친 뒤 옛 글자가 나오지 않습니다. 미러의 부르는 중 색이 그 글자를 다 부를 때까지 유지됩니다. 섹션 매칭을 켠 채 세트리스트를 늘리거나 줄여도 기본 템플릿으로 돌아가거나 등장 효과가 다시 재생되지 않습니다.',
-        '部分英文歌的逐字歌词（酷狗来源）在 OBS 上每个单词粘在一起，现在会照原文保留空格；已经存进曲库的歌，更新后第一次打开会自动补回。灯牌模板的英文单词之间也不再粘住。紧急隐藏时，前奏倒数和背景不会再自己冒出来；从有歌词的歌切到没有歌词的歌，不会再显示上一首的歌词；折光阶梯换歌或改歌词后不再出现旧字；虚实镜书唱中的颜色会保持到那个字唱完；开着段落搭配时增删歌单，不会闪回主模板或重播入场。'],
-    },
-    {
-      title: ['修正與改善', 'Fixes and improvements', '修正と改善', '수정 및 개선', '修正与改进'],
-      desc: ['待播歌單移掉一首歌時，不會再連帶影響其他歌；.krc 歌詞檔可以直接拖進歌詞區；取消 YouTube 播放清單匯入不再算成失敗，連結無效時網址會留在輸入框；打開字型選單會直接捲到目前用的字型；媒體庫搬遷比較久時不會誤報失敗；自動對時不會再動到手動對時過的歌。設定頁不再把啟動比較慢的 yt-dlp 寫成「找不到」，匯入時整台電腦連不上 YouTube 會直接說明；下載工具、轉檔、AI 元件安裝失敗時的訊息也更清楚。各歌詞模板的詳細設定拿掉了調了也不會有變化的選項，風息成字直書的字級可以調得更大。頂部分頁不會再因為目前看不到的設定一直掛著 NEW，「說明」視窗也多了「清除所有 NEW」，一次全部清掉。',
-        'Removing one song from the queue no longer affects the other songs; .krc lyric files can be dropped straight onto the lyrics area; cancelling a YouTube playlist import is no longer counted as a failure, and an invalid link stays in the input box; the font list opens scrolled to the font you are using; a slow media library move is no longer reported as failed; Auto sync no longer touches songs you synced by hand. The Settings page no longer reports a slow-starting yt-dlp as "not found", imports say clearly when this computer cannot reach YouTube at all, and failures of the download tools, file conversion and AI component installs are explained more clearly. Options that had no visible effect were removed from the detailed settings of several lyric templates, and the vertical text size in Windborne Particles can now go larger. Tabs no longer keep a NEW mark for settings you cannot currently see, and the Help window has a new "Clear all NEW marks" button that clears them all at once.',
-        '待機中の曲リストから 1 曲を外しても、ほかの曲に影響しなくなりました。.krc 歌詞ファイルを歌詞欄に直接ドロップできます。YouTube プレイリストの取り込みをキャンセルしても失敗扱いにならず、無効なリンクのときは URL が入力欄に残ります。フォント一覧を開くと、使用中のフォントの位置までスクロールします。メディアライブラリの移動に時間がかかっても失敗と表示されなくなりました。自動同期は手動で合わせた曲を変更しません。設定ページで起動の遅い yt-dlp を「見つからない」と表示しなくなり、取り込み時にこのパソコンから YouTube にまったくつながらない場合ははっきり伝えます。ダウンロードツール、変換、AI コンポーネントのインストールに失敗したときの説明もわかりやすくなりました。いくつかの歌詞テンプレートの詳細設定から、変えても見た目が変わらない項目を外しました。風が文字を結ぶの縦書きでは文字サイズをもっと大きくできます。今は表示されていない設定のせいで上部のタブに NEW が残り続けることがなくなり、「ヘルプ」ウィンドウに「NEW 表示をすべて消す」ボタンを追加しました。',
-        '대기 목록에서 곡 하나를 빼도 다른 곡에 영향을 주지 않습니다. .krc 가사 파일을 가사 영역에 바로 끌어다 놓을 수 있습니다. YouTube 재생목록 가져오기를 취소해도 실패로 치지 않고, 링크가 잘못되면 주소가 입력란에 남습니다. 글꼴 목록을 열면 지금 쓰는 글꼴 위치로 바로 스크롤됩니다. 미디어 보관함 이동이 오래 걸려도 실패로 표시하지 않습니다. 자동 싱크는 직접 맞춘 곡을 건드리지 않습니다. 설정 페이지에서 늦게 시작되는 yt-dlp를 "찾을 수 없음"으로 표시하지 않고, 가져오기 중 이 컴퓨터가 YouTube에 아예 연결되지 않으면 분명히 알려 줍니다. 다운로드 도구, 변환, AI 구성 요소 설치가 실패했을 때의 안내도 더 알기 쉬워졌습니다. 여러 가사 템플릿의 상세 설정에서 바꿔도 화면이 달라지지 않는 항목을 뺐고, 바람 입자 글자의 세로쓰기 글자 크기를 더 크게 할 수 있습니다. 지금 보이지 않는 설정 때문에 상단 탭에 NEW가 계속 남아 있지 않으며, "도움말" 창에 "NEW 표시 모두 지우기" 버튼이 생겨 한 번에 지울 수 있습니다.',
-        '待播歌单移掉一首歌时，不会再连带影响其他歌；.krc 歌词文件可以直接拖进歌词区；取消 YouTube 歌单导入不再算作失败，链接无效时网址会留在输入框；打开字体列表会直接滚动到当前使用的字体；媒体库迁移比较久时不会误报失败；自动对时不会再动到手动对时过的歌。设置页不再把启动较慢的 yt-dlp 写成“找不到”，导入时整台电脑连不上 YouTube 会直接说明；下载工具、转码、AI 组件安装失败时的提示也更清楚。各歌词模板的详细设置去掉了调了也不会有变化的选项，风息成字竖排的字号可以调得更大。顶部标签页不会再因为当前看不到的设置一直挂着 NEW，“说明”窗口也多了“清除所有 NEW”，一次全部清掉。'],
-    },
-  ];
+  const UNRELEASED = [];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };
 
