@@ -800,6 +800,7 @@
 
   function seekLoadedTrack(seconds, options = {}) {
     const target = Number.isFinite(Number(seconds)) ? Math.max(0, Number(seconds)) : 0;
+    stDesiredStartTime = target;
     lastPlayTimeMs = target * 1000;
     setCurrentTime(formatTime(target));
     if (stReady && typeof SoundTouchEngine !== 'undefined') {
@@ -1040,7 +1041,6 @@
 
     const notifyServer = options.notifyServer !== false;
     const startTime = Number.isFinite(Number(options.startTime)) ? Math.max(0, Number(options.startTime)) : 0;
-    stDesiredStartTime = startTime;
 
     const track = playlist[index];
     // 音檔遺失：YouTube 來源自動重新下載（補好再播）、直播中自動接歌先跳過、本機檔提示重新匯入。
@@ -1056,6 +1056,7 @@
 
     christmasVolume?.cancel();
     const loadToken = ++stLoadToken;
+    stDesiredStartTime = startTime;
     lastPlayTimeMs = startTime * 1000;
     state.currentTrackIndex = index;
     loadedTrackEntryId = track.entryId || track.id || null;
@@ -1150,11 +1151,12 @@
               const wf = (wantSeparation && vocalsOk) ? sepSharedFrame(0.09) : undefined;
               SoundTouchEngine.setPitch(currentPitchShift);
               SoundTouchEngine.setTempo(currentPlaybackRate);
-              SoundTouchEngine.play(startTime, wf);
+              const startAt = stDesiredStartTime;
+              SoundTouchEngine.play(startAt, wf);
               if (wantSeparation && vocalsOk) {
                 vocalsSTEngine.setPitch(currentPitchShift);
                 vocalsSTEngine.setTempo(currentPlaybackRate);
-                vocalsSTEngine.play(startTime, wf);
+                vocalsSTEngine.play(startAt, wf);
               }
               isPlaying = true; updatePlayButton();
               if (guardedAutoplay) {
@@ -1207,7 +1209,7 @@
           const vocalsPromise = wantSeparation ? loadVocalsFor(track, masterLoadPromise) : Promise.resolve(false);
           Promise.all([masterLoadPromise, vocalsPromise, dualReadyPromise]).then(([result]) => {
             if (result === 'stale' || loadToken !== stLoadToken) return;
-            seekLoadedTrack(startTime);
+            seekLoadedTrack(stDesiredStartTime);
           });
         }
         audioPlayer.load();
@@ -1708,6 +1710,7 @@
     const dur = stActive() ? SoundTouchEngine.getDuration() : audioPlayer.duration;
     if (!dur) return;
     const t = ratio * dur;
+    stDesiredStartTime = t;
     if (stActive()) {
       const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05) : undefined;
       SoundTouchEngine.seek(t, wf);

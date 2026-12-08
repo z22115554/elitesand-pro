@@ -1,0 +1,89 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const vm = require('node:vm');
+
+const source = readFileSync(join(__dirname, '../public/js/app-playback.js'), 'utf8');
+const pick = name => {
+  const code = source.match(new RegExp('^  function ' + name + '\\(.*(?:}\\r?$|\\n[^]*?^  })', 'm'))?.[0];
+  assert.ok(code, name);
+  return code;
+};
+
+function fixture(separated = false) {
+  const master = [], vocal = [], emitted = [];
+  const dom = { albumArt: { style: {}, classList: { add() {} } } };
+  const audioPlayer = { currentTime: 0, duration: 12, readyState: 1, pause() {}, load() {} };
+  const track = { id: 'track-a', entryId: 'entry-a', filename: 'a.wav', instrumentalFile: 'stem.wav' };
+  const next = { id: 'track-b', entryId: 'entry-b', filename: 'b.wav' };
+  const state = { playlist: [track, next], currentTrackIndex: 0 };
+  const pending = [];
+  const noop = () => {};
+  const context = vm.createContext({
+    dom, state, audioPlayer, window: {}, stLoadToken: 0, stReady: false, stDesiredStartTime: 0,
+    desktopRouting: false, dualAudioModeEnabled: false, useSoundTouch: true, separated,
+    lastPlayTimeMs: 0, loadedTrackEntryId: null, singleOutputEntry: null, outputFault: null,
+    practiceSourceEntryId: null, currentOffsetMs: 0, currentPitchShift: 0, currentPlaybackRate: 1,
+    separationActive: false, dualAudioActive: false, vocalsLoadPromise: null, isPlaying: false,
+    lastSeekBroadcast: 0, audioErrorCount: 0, vocalsSTEngine: separated ? {
+      dispose: noop, setPitch: noop, setTempo: noop, seek: (...args) => vocal.push(['seek', ...args]),
+      play: (...args) => vocal.push(['play', ...args]),
+    } : null,
+    AppShared: { setMarqueeText: noop, renderLyricsPreview: noop, renderPlaylist: noop },
+    SocketClient: { send: (...args) => emitted.push(args) }, CustomEvent: class {},
+    cancelOutroPauseFinish: noop, clearOutputIssue: noop, notifyPracticePlayback: noop,
+    markLocalTrackPlayed: noop, updateMiniPlayerInfo: noop, safeHttpUrl: () => '',
+    updateOffsetDisplay: noop, applyTrackPitchSpeed: noop, applyTrackLoudness: noop, applyTrackVolume: noop,
+    currentEntryUsesSingleOutput: () => false, trackSupportsSeparation: t => separated && t === track,
+    wireDualRouting: noop, ensureVocalsChain: noop, updateSeparationUiForTrack: noop, updatePlayButton: noop,
+    setCurrentTime: noop, setTotalTime: noop, setProgressFill: noop, formatTime: String,
+    sepSharedFrame: () => 4096, currentTrackId: () => state.playlist[state.currentTrackIndex].id,
+    stLoadCurrent: () => new Promise(resolve => pending.push(resolve)), loadVocalsFor: () => Promise.resolve(true),
+    SoundTouchEngine: { stop: noop, setPitch: noop, setTempo: noop, getDuration: () => 12,
+      seek: (...args) => master.push(['seek', ...args]), play: (...args) => master.push(['play', ...args]) },
+  });
+  context.window.dispatchEvent = noop;
+  context.stActive = () => context.useSoundTouch && context.stReady;
+  vm.runInContext(['seekLoadedTrack', 'playTrack', 'applySeek'].map(pick).join('\n'), context);
+  const finish = async i => {
+    context.stReady = true;
+    pending[i]('ok');
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  return { context, finish, master, vocal, audioPlayer, emitted };
+}
+
+test('standby decode does not undo a newer seek after native metadata is ready', async () => {
+  const f = fixture();
+  f.context.playTrack(0, false, { notifyServer: false, startTime: 3 });
+  f.context.applySeek(7 / 12, true);
+  await f.finish(0);
+  assert.equal(f.audioPlayer.currentTime, 7);
+  assert.equal(f.context.lastPlayTimeMs, 7000);
+  assert.deepEqual(f.master, [['seek', 7, undefined]]);
+  assert.equal(f.emitted.find(([event]) => event === 'play:seek')[1].time, 7);
+});
+
+test('a requested zero is respected and remains on the same frame in dual-stem autoplay', async () => {
+  const f = fixture(true);
+  f.context.playTrack(0, true, { notifyServer: false, startTime: 3 });
+  f.context.seekLoadedTrack(7);
+  f.context.seekLoadedTrack(0);
+  await f.finish(0);
+  assert.deepEqual(f.master, [['play', 0, 4096]]);
+  assert.deepEqual(f.vocal, [['play', 0, 4096]]);
+});
+
+test('new playback occurrence keeps its own start even if the older decode returns last', async () => {
+  const f = fixture();
+  f.context.playTrack(0, false, { notifyServer: false, startTime: 3 });
+  f.context.seekLoadedTrack(7);
+  f.context.playTrack(1, false, { notifyServer: false, startTime: 1 });
+  await f.finish(1);
+  await f.finish(0);
+  assert.equal(f.audioPlayer.currentTime, 1);
+  assert.deepEqual(f.master, [['seek', 1, undefined]]);
+});
