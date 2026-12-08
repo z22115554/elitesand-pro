@@ -356,17 +356,20 @@
     fileInput.click();
   }
 
-  async function reattach(target, file, confirmed = false) {
+  async function reattach(target, file) {
     const id = String(target.id);
-    if (reattaching.has(id) && !confirmed) return null;
+    if (reattaching.has(id)) return null;
     reattaching.add(id);
     scheduleRender();
-    try {
+    async function submit(confirmed = false) {
       const form = new FormData();
       form.append('file', file);
       if (confirmed) form.append('confirmDurationMismatch', '1');
       const response = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(id)}/reattach`, { method: 'POST', body: form });
-      const data = await response.json().catch(() => ({}));
+      return { response, data: await response.json().catch(() => ({})) };
+    }
+    try {
+      let { response, data } = await submit();
       if (response.status === 409 && data.code === 'DURATION_MISMATCH') {
         const ok = window.PanelConfirm ? await window.PanelConfirm.request({
           title: t('missingAudio.mismatch.confirmTitle'),
@@ -380,8 +383,8 @@
           tone: 'neutral',
         }) : false;
         if (!ok) return null;
-        reattaching.delete(id);
-        return reattach(target, file, true);
+        // 確認後重傳仍屬於這次操作；直到完成前不開放同一首再匯入。
+        ({ response, data } = await submit(true));
       }
       if (!response.ok || !data.ok) throw new Error(tr(data.error || t('missingAudio.reimportFailedUnknown')));
       markRestoredLocally(id, { filename: data.restore?.filename, duration: data.restore?.newDuration });

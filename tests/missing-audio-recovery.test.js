@@ -520,7 +520,7 @@ test('預抓目標＝接下來一兩首裡可自動補回的；輪到時跳到�
 
 // ═══ 7. 面板模組：按播放、直播中自動接歌、使用者改選、預抓 ═══
 
-function loadPanelModule({ playlist, currentTrackIndex = -1, importImpl } = {}) {
+function loadPanelModule({ playlist, currentTrackIndex = -1, importImpl, reattachImpl, confirmReattach } = {}) {
   const listeners = { doc: {}, socket: {} };
   const node = () => ({ style: { setProperty() {} }, addEventListener() {}, setAttribute() {}, appendChild() {}, click() {}, dataset: {} });
   const document = {
@@ -555,13 +555,14 @@ function loadPanelModule({ playlist, currentTrackIndex = -1, importImpl } = {}) 
     CSS: { escape: (s) => s },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
     SocketClient: { on: (event, fn) => { (listeners.socket[event] ||= []).push(fn); }, sendWithCallback: (event, data, cb) => cb(null) },
-    PinAuth: {}, FormData: class {}, AbortController,
+    PinAuth: { fetchWithPin: reattachImpl }, FormData: class extends Map { append(key, value) { this.set(key, value); } }, AbortController,
     fetch: async () => ({ ok: true, json: async () => ({ ffmpeg: { available: true } }) }),
     navigator: { onLine: true },
     setTimeout: (fn, ms) => { timers.push(fn); return timers.length; }, clearTimeout() {},
   };
   context.window.I18n = { t: (key, vars) => (vars && vars.title ? `${key}:${vars.title}` : key), translate: (v) => v };
   context.window.MissingAudioCore = Core;
+  if (confirmReattach) context.window.PanelConfirm = { request: confirmReattach };
   context.window.window = context.window;
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public/js/missing-audio-recovery.js'), 'utf8'), context);
@@ -807,4 +808,74 @@ test('沒有線索的舊歌也會走「重新匯入」：提示不可以斷定�
     }
   }
   i18n.setLocale('zh-TW', { persist: false, updateQuery: false });
+});
+
+const reattachMismatch = () => ({
+  status: 409, ok: false, json: async () => ({ code: 'DURATION_MISMATCH', previousDuration: 30, newDuration: 45, error: 'duration mismatch' }),
+});
+const reattachSuccess = (filename) => ({
+  status: 200, ok: true, json: async () => ({ ok: true, restore: { filename, newDuration: 45 } }),
+});
+const missingLocalTrack = (id) => ({ id, title: id, audioMissing: true, audioRecovery: 'reimport' });
+
+test('確認重傳期間仍鎖住同一首；其他歌曲可以重新掛回', async () => {
+  const confirmed = deferred();
+  const calls = [];
+  const a = missingLocalTrack('first');
+  const b = missingLocalTrack('other');
+  const m = loadPanelModule({
+    playlist: [a, b], confirmReattach: async () => true,
+    reattachImpl: async (url, { body }) => {
+      calls.push([url, body.get('file'), body.get('confirmDurationMismatch')]);
+      if (url.includes('/other/')) return reattachSuccess('other.wav');
+      if (body.has('confirmDurationMismatch')) return confirmed.promise;
+      return body.get('file') === 'first.wav' ? reattachMismatch() : reattachSuccess('wrong.wav');
+    },
+  });
+  const restoring = m.api.reattach(a, 'first.wav');
+  await tick();
+  assert.equal(m.api.statusOf(a).key, 'working');
+  assert.equal(await m.api.reattach(a, 'different.wav'), null);
+  assert.equal((await m.api.reattach(b, 'other.wav')).filename, 'other.wav');
+  confirmed.resolve(reattachSuccess('first.wav'));
+  assert.equal((await restoring).filename, 'first.wav');
+  assert.deepEqual(calls.map(([, file, approved]) => [file, approved]), [
+    ['first.wav', undefined], ['first.wav', '1'], ['other.wav', undefined],
+  ]);
+  assert.equal(a.filename, 'first.wav');
+});
+
+test('伺服器第二次拒絕長度時不再彈同一個確認，之後仍可改選檔案', async () => {
+  let prompts = 0;
+  const files = [];
+  const a = missingLocalTrack('first');
+  const m = loadPanelModule({
+    playlist: [a], confirmReattach: async () => ++prompts === 1,
+    reattachImpl: async (_url, { body }) => {
+      files.push(body.get('file'));
+      return body.get('file') === 'again.wav' ? reattachSuccess('again.wav') : reattachMismatch();
+    },
+  });
+  assert.equal(await m.api.reattach(a, 'first.wav'), null);
+  assert.equal(prompts, 1);
+  assert.equal(m.api.statusOf(a).key, 'reimport');
+  assert.ok(m.toasts.some((toast) => toast.type === 'error'));
+  assert.equal((await m.api.reattach(a, 'again.wav')).filename, 'again.wav');
+  assert.deepEqual(files, ['first.wav', 'first.wav', 'again.wav']);
+});
+
+test('取消檔案長度確認不重傳，隨後同一首仍可選正確檔案', async () => {
+  const files = [];
+  const a = missingLocalTrack('first');
+  const m = loadPanelModule({
+    playlist: [a], confirmReattach: async () => false,
+    reattachImpl: async (_url, { body }) => {
+      files.push(body.get('file'));
+      return body.get('file') === 'correct.wav' ? reattachSuccess('correct.wav') : reattachMismatch();
+    },
+  });
+  assert.equal(await m.api.reattach(a, 'first.wav'), null);
+  assert.equal(m.api.statusOf(a).key, 'reimport');
+  assert.deepEqual(files, ['first.wav']);
+  assert.equal((await m.api.reattach(a, 'correct.wav')).filename, 'correct.wav');
 });
