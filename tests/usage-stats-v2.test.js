@@ -397,7 +397,13 @@ test('system-check 用假的執行結果記細分狀態，畫面拿到的內容�
   `;
   try {
     const result = require('child_process').spawnSync(process.execPath, ['-e', script, systemCheckPath], {
-      encoding: 'utf8', env: { ...process.env, ELITESAND_DATA_DIR: tempData }, timeout: 15000,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ELITESAND_DATA_DIR: tempData,
+        ELITESAND_YTDLP_PATH: path.join(tempData, 'missing-yt-dlp.exe'),
+      },
+      timeout: 15000,
     });
     assert.strictEqual(result.status, 0, result.stderr);
     const runs = JSON.parse(result.stdout.split('__RESULT__')[1]);
