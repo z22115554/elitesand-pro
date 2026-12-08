@@ -168,6 +168,8 @@ function sanitizeTrack(value) {
     // 避免每次 sanitize 都洗掉既有識別碼。
     entryId: text(value.entryId, 100, null),
     title,
+    ...(typeof value.requestedBy?.name === 'string' && value.requestedBy.name.trim()
+      ? { requestedBy: { name: text(value.requestedBy.name.trim(), 120) } } : {}),
     artist: text(value.artist, 500),
     performer: text(value.performer, 500),
     uploader: text(value.uploader, 500),

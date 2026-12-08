@@ -73,7 +73,7 @@ const log = createLogger('Socket');
 // 不算進「OBS 歌詞來源已連線」，另外計數（後景來源數、已在畫的數量），前景頁靠它決定要不要把後景裝飾交出去。
 // display-spout-back：桌面版 Spout 的後景輸出（/display?output=spout&layer=back），同樣唯讀、豁免 PIN。
 // 它只跟 Spout 前景（display-spout）成對：OBS 的前景只看 display-back、Spout 的前景只看它，兩對互不影響。
-const PIN_EXEMPT_CLIENT_TYPES = new Set(['display', 'display-spout', 'display-back', 'display-spout-back', 'setlist', 'display-preview', 'setlist-preview', 'webgpu-engine', 'practice-overlay', AUDIENCE_CLIENT_TYPE, ...SEASONAL_OVERLAYS.keys()]);
+const PIN_EXEMPT_CLIENT_TYPES = new Set(['display', 'display-spout', 'display-back', 'display-spout-back', 'setlist', 'display-preview', 'setlist-preview', 'webgpu-engine', 'practice-overlay', AUDIENCE_CLIENT_TYPE, 'christmas', ...SEASONAL_OVERLAYS.keys()]);
 // prompter（跟唱視圖）給主播自己看，不是唯讀的 OBS 疊加層——跟 remote 一樣要 PIN、也能送播放指令。
 const CLIENT_TYPES = new Set(['controller', 'remote', 'prompter', ...PIN_EXEMPT_CLIENT_TYPES]);
 const READ_ONLY_EVENTS = new Set([
@@ -136,13 +136,45 @@ module.exports = function socketHandler(io, {
   createLiveSafety = null,
   onTrackPlayback,
   songKeys,
+  christmasEvent,
 } = {}) {
   // ─── 全域狀態（單一事實來源，含 state.json 還原）───
   let restoredLive = false;
-  const ctx = createAppState(io, { songKeys, onRestoreLiveSession: (active) => { restoredLive = active; } });
+  let christmasCandle = null;
+  const cardService = christmasEvent && require('../services/christmas-cards');
+  const ctx = createAppState(io, {
+    onChristmasSong: cardService && ((track) => christmasCards.active() ? { christmasLine: cardService.backupLine(track).slice(0, 1000) } : {}),
+    songKeys,
+    onRestoreLiveSession: (active) => { restoredLive = active; },
+    onPlaybackIdle: () => christmasCandle?.cancel(),
+  });
   ctx.onTrackPlayback = onTrackPlayback;
   ctx.liveSafety = createLiveSafety?.(restoredLive) ?? null;
   const practiceOverlay = createPracticeOverlay();
+  const seasonalOverlays = new Map(SEASONAL_OVERLAYS);
+  let christmasReward = null;
+  const publishChristmas = (event, payload) => {
+    if (typeof io.to === 'function') io.to([CONTROL_ROOM, 'seasonal:christmas']).emit(event, payload);
+    else io.emit(event, payload);
+  };
+  const christmasCards = cardService && cardService.createChristmasCards({
+    publish: (event, payload) => {
+      if (typeof io.to === 'function') io.to('seasonal:christmas').emit(event, payload);
+      else io.emit(event, payload);
+    },
+  });
+  christmasCandle = christmasEvent && require('../services/christmas-candle').createChristmasCandle({
+    isActive: christmasEvent.isActive,
+    isPlaying: () => !!ctx.playState.currentTrack && ctx.playState.isPlaying && clients.controllers.size > 0,
+    settings: () => christmasReward.snapshot(),
+    publish: (state) => publishChristmas('christmas:candle', state),
+  });
+  const registerChristmas = christmasEvent && require('./handlers/seasonal-event').createSeasonalEventHandlers({
+    prefix: 'christmas', service: christmasEvent, endedError: '聖誕活動已結束',
+    publish: (_io, ...args) => publishChristmas(...args),
+  });
+  if (christmasEvent) seasonalOverlays.set('christmas', christmasEvent);
+  ctx.onChristmasPlaybackChange = () => christmasCandle?.cancel();
 
   // ─── 匿名統計：歌詞真的在 OBS 顯示時用的是哪個模板（EULA §7.9(j)，2.4.0 起）───
   // 條件：正在播放、這首有歌詞、正式歌詞輸出（OBS 歌詞來源或 Spout）有連上。面板預覽不算。
@@ -674,6 +706,7 @@ module.exports = function socketHandler(io, {
       if (typeof socket.join === 'function') {
         socket.join(socket.readOnly ? READ_ONLY_ROOM : CONTROL_ROOM);
         registerOverlayShowHandlers.joinOutputRoom(socket);
+        if (type === 'christmas') socket.join('seasonal:christmas');
       }
       runtimeEvidence.recordSocketConnected({ socketId: socket.id, clientType: type });
       // 正式 OBS 輸出連線本身就是核心功能使用；面板內預覽不計入。
@@ -694,7 +727,7 @@ module.exports = function socketHandler(io, {
       // 面板內的預覽 iframe 也要收，預覽才會跟正式來源顯示同一種語言。
       // controller 也收：面板要用 mode 還原「OBS 顯示語言」選單的選項（不會動面板自己的語言）。
       if (type === 'controller' || type === 'display' || type === 'display-spout' || type === 'display-preview' || type === 'display-back'
-        || type === 'display-spout-back' || type === 'setlist' || type === 'setlist-preview' || type === 'practice-overlay' || type === AUDIENCE_CLIENT_TYPE || SEASONAL_OVERLAYS.has(type)) {
+        || type === 'display-spout-back' || type === 'setlist' || type === 'setlist-preview' || type === 'practice-overlay' || type === AUDIENCE_CLIENT_TYPE || seasonalOverlays.has(type)) {
         socket.emit('obs-locale:update', {
           mode: ctx.playState.obsLocale,
           panelLocale: ctx.playState.panelLocale,
@@ -709,12 +742,16 @@ module.exports = function socketHandler(io, {
         // 歌單頁也需要 lyricSettings（簡轉繁等）：setlist:update 只有清單資料沒有這塊，
         // 過去只能等某個無關操作觸發 broadcastState() 才會補到，OBS 剛載入來源時吃不到設定。
         socket.emit('state:sync', ctx.getReadOnlyState());
-      } else if (SEASONAL_OVERLAYS.has(type)) {
-        const seasonal = SEASONAL_OVERLAYS.get(type);
+      } else if (seasonalOverlays.has(type)) {
+        const seasonal = seasonalOverlays.get(type);
         if (seasonal.isActive()) {
           // 謝幕名單的「糖果王」要用到排行，必須比 update 先到：?autoplay=1 收到第一份 update 就開始捲。
           if (type === 'halloween' && halloweenInteractions) socket.emit('halloween:board', halloweenInteractions.board());
           socket.emit(`${type}:update`, seasonal.snapshot());
+          if (type === 'christmas') {
+            socket.emit('christmas:candle', christmasCandle.snapshot());
+            socket.emit('christmas:cards:overlay', christmasCards.overlay());
+          }
         } else socket.emit(`${type}:ended`);
       } else if (type === 'practice-overlay') {
         // 練唱疊加層不需要整份 state：只要目前的練唱歌曲、外觀與時鐘
@@ -865,6 +902,24 @@ module.exports = function socketHandler(io, {
       registerBgmHandlers(io, socket, ctx);
       registerOverlayShowHandlers(io, socket, { getOverlayShow: () => overlayShow });
       registerMoonEventHandlers(io, socket);
+      registerChristmas?.(io, socket);
+      if (christmasCards) require('./handlers/christmas-cards').registerChristmasCards(socket, ctx, christmasCards);
+      if (socket.clientType === 'controller' && christmasEvent?.isActive()) {
+        socket.on('christmas:candle:get', (_data, ack) => {
+          if (typeof ack === 'function') ack(christmasReward.snapshot());
+        });
+        socket.on('christmas:candle:config', async (data, ack) => {
+          const result = await christmasReward.configure(data);
+          if (typeof ack === 'function') ack(result);
+        });
+        socket.on('christmas:candle:trigger', (_data, ack) => {
+          const result = christmasCandle.trigger();
+          if (typeof ack === 'function') ack(result);
+        });
+        socket.on('christmas:candle:cancel', (data) => {
+          if (data?.id === christmasCandle.snapshot()?.id) christmasCandle.cancel();
+        });
+      }
       // 練唱 OBS 疊加層：只有桌面面板能送；伺服器驗證後只轉給 practice-overlay 房間（不廣播給 /display）
       if (socket.clientType === 'controller') {
         socket.on('practice:overlay', (message) => practiceOverlay.handle(io, socket, message));
@@ -893,7 +948,7 @@ module.exports = function socketHandler(io, {
     // ─── 斷線處理 ───
     socket.on('disconnect', (reason) => {
       runtimeEvidence.recordSocketDisconnected({ socketId: socket.id });
-      clients.controllers.delete(socket.id);
+      if (clients.controllers.delete(socket.id) && !clients.controllers.size) christmasCandle?.cancel();
       clients.displays.delete(socket.id);
       clients.remotes.delete(socket.id);
       clients.setlists.delete(socket.id);
@@ -935,6 +990,7 @@ module.exports = function socketHandler(io, {
     liveSafety: ctx.liveSafety,
     pauseAfterRendererLoss() {
       const { playState } = ctx;
+      christmasCandle?.cancel();
       playState.rendererRecoveryPending = true;
       playState.isPlaying = false;
       playState.bgmSettings.playing = false;
@@ -954,6 +1010,13 @@ module.exports = function socketHandler(io, {
     command: createDeckCommands(io, ctx),
     playerMode,
     getState: ctx.getPublicState,
+    getPanelLocale: () => ctx.playState.panelLocale,
+    triggerChristmasCandle: (name) => christmasCandle.trigger(name),
+    setChristmasReward(service) { christmasReward = service; },
+    addChristmasDonation(event) {
+      const result = christmasEvent.addOrder(event);
+      if (result.ok) publishChristmas('christmas:update', result.state);
+    },
     onSongKeyUpdate: ctx.onSongKeyUpdate,
     // 歌曲庫背景重洗歌詞後，播放清單／目前歌曲裡同一首的副本一起換掉（鐵則 17：
     // 不同步的話下次存檔或廣播會用舊快照蓋回去）。不廣播：避免 OBS 重跑入場動畫，

@@ -25,7 +25,7 @@
     view.classList.add('seslim');
 
     // ── 說明文字：欄位標籤／placeholder 已經講清楚的就不再重複 ──
-    [view.querySelector(`[data-i18n="${prefix}.addHint"]`), view.querySelector(`[data-i18n="${prefix}.scaleHint"]`)]
+    [prefix !== 'christmas' && view.querySelector(`[data-i18n="${prefix}.addHint"]`), view.querySelector(`[data-i18n="${prefix}.scaleHint"]`)]
       .forEach((node) => { if (node) node.hidden = true; });
 
     // ── OBS 網址：主網址常駐，其餘收進「分開擺放」 ──
@@ -57,7 +57,8 @@
     const theme = view.querySelector('.seasonal-theme-row');
     const tabs = [
       // 萬聖節的大鍋卡（比例＋熬煮）放直播中、藥水菜單放活動設定；中秋沒有這兩張，filter 掉。
-      { id: 'live', key: 'seasonalSlim.tab.live', left: [card('add'), card('cauldron'), card('raffle')], right: [card('list')] },
+      { id: 'live', key: 'seasonalSlim.tab.live', left: [card('add'), card('candle'), card('cauldron'), card('raffle')], right: [card('list')] },
+      { id: 'cards', key: 'christmas.cards.title', left: [card('card')], right: [] },
       { id: 'obs', key: 'seasonalSlim.tab.obs', left: [card('preview')], right: [] },
       { id: 'fx', key: 'seasonalSlim.tab.fx', left: [card('fx')], right: [card('board')] },
       { id: 'setup', key: 'seasonalSlim.tab.setup', left: [card('config'), card('potions')], right: [theme, card('recap')] },
@@ -85,6 +86,7 @@
       bar.appendChild(btn);
       const pane = el('div', 'seslim-pane');
       pane.setAttribute('role', 'tabpanel');
+      pane.dataset.tab = tab.id;
       const left = el('div', 'seslim-col');
       const right = el('div', 'seslim-col');
       tab.left.filter(Boolean).forEach((n) => left.appendChild(n));
@@ -125,5 +127,5 @@
     });
   }
 
-  ['halloween', 'moon'].forEach(slim);
+  ['christmas', 'halloween', 'moon'].forEach(slim);
 })();

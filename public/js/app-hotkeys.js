@@ -48,6 +48,7 @@
     'restart-track': () => shared.seekBy && shared.seekBy(-1e9),
     'vocals-toggle': () => toggleVocals(),
     'metronome-toggle': () => click(dom.metronomeToggle),
+    'christmas-card': () => click(document.getElementById('christmas-card-send')),
     'show-help': () => openHelp(),
   };
   for (let i = 0; i < 20; i += 1) RUN[`template-${i + 1}`] = () => applyTemplateSlot(i);

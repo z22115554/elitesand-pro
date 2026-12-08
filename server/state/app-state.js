@@ -32,7 +32,7 @@ const log = createLogger('State');
 const STATE_SYNC_WARN_BYTES = 512 * 1024;
 const STATE_SYNC_LOG_EVERY = 100;
 const STATE_SYNC_WARN_INTERVAL_MS = 60 * 1000;
-const READ_ONLY_TRACK_FIELDS = ['filename', 'url', 'cover', 'originalName', 'audioAvailable', 'audioMissing'];
+const READ_ONLY_TRACK_FIELDS = ['filename', 'url', 'cover', 'originalName', 'audioAvailable', 'audioMissing', 'requestedBy'];
 const LYRIC_FIELDS = new Set(['lyrics', 'parsedLyrics', 'manualLyrics']);
 // 條款要求在顯示它的資料的地方註明出處的歌詞來源（lrc.red）：清單摘要帶上來源代號，
 // 面板準備區才能寫「歌詞來源：lrc.red」。其他來源不帶，清單大小不變。
@@ -104,7 +104,7 @@ const SETLIST_IDLE_LAYOUTS = SETLIST_LAYOUTS.filter((layout) => !['now-playing',
  * 建立狀態容器
  * @param {import('socket.io').Server} io - 廣播用
  */
-function createAppState(io, { onRestoreLiveSession = () => {}, songKeys = null } = {}) {
+function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, songKeys = null, onPlaybackIdle = () => {} } = {}) {
   const stateSyncMetrics = {
     samples: 0,
     lastBytes: 0,
@@ -627,7 +627,7 @@ function createAppState(io, { onRestoreLiveSession = () => {}, songKeys = null }
       active: session.active,
       startedAt: session.startedAt,
       source: session.source,
-      songs: session.songs.map((song) => withJapanese({ ...song }, song.id)),
+      songs: session.songs.map((song) => withJapanese(publicSessionSong(song), song.id)),
       current: cur ? withJapanese({ id: cur.id, title: cur.title || '', artist: cur.artist || '', playing: !!playState.isPlaying }, cur.id) : null,
       currentTrackStarted,
       upcoming,
@@ -698,6 +698,10 @@ function createAppState(io, { onRestoreLiveSession = () => {}, songKeys = null }
     }
   }
 
+  function publicSessionSong({ requestedBy, christmasLine, ...song }) {
+    return song;
+  }
+
   /**
    * 把「目前正在播放的歌」記入已唱歌單——真的開始播放時呼叫（非載入待命）。
    * 用最後一首的 id 去重：同一首連續觸發（播放→暫停→續播、或重複點同一首）不會重覆記錄。
@@ -719,6 +723,7 @@ function createAppState(io, { onRestoreLiveSession = () => {}, songKeys = null }
       playlistEntryId: playlistEntryId(t) || null,
       title: t.title || '',
       artist: t.artist || '',
+      ...(t.requestedBy && { requestedBy: t.requestedBy, ...onChristmasSong?.(t) }),
       startedAt: Date.now(),
       offset: counting ? Date.now() - session.startedAt : 0,
     });
@@ -732,6 +737,7 @@ function createAppState(io, { onRestoreLiveSession = () => {}, songKeys = null }
 
   /** 廣播完整播放狀態給所有客戶端 */
   function broadcastState() {
+    if (!playState.currentTrack || !playState.isPlaying) onPlaybackIdle();
     playState.lastStateUpdateTimestamp = Date.now();
     const exists = libraryStore.getAudioExistsLookup();
     const payload = getPublicState(exists);
@@ -821,6 +827,7 @@ function createAppState(io, { onRestoreLiveSession = () => {}, songKeys = null }
       id: track.id,
       ...(track.entryId ? { entryId: track.entryId } : {}),
       title: track.title || '',
+      ...(track.requestedBy ? { requestedBy: track.requestedBy } : {}),
       artist: track.artist || '',
       ...(track.performer ? { performer: track.performer } : {}),
       ...(track.needsArtistConfirmation ? { needsArtistConfirmation: true } : {}),

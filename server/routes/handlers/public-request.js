@@ -67,7 +67,7 @@ function registerPublicRequestHandlers(io, socket, ctx, { getRelayService }) {
     const mode = payload?.placement === 'next' ? 'insert-next' : 'add';
     const approved = service.approve(requestId);
     if (!approved.ok) { if (typeof ack === 'function') ack(approved); return; }
-    const result = insertTracksIntoPlaylist(ctx, io, [approved.track], { mode });
+    const result = insertTracksIntoPlaylist(ctx, io, [{ ...approved.track, requestedBy: { name: approved.request?.displayName } }], { mode });
     // 核准不是「先刪請求再碰碰運氣」：播放清單滿了、資料驗證失敗等最後一步
     // 拒絕加入時，請求要回到待核准清單，讓主播可以先整理清單再重試。
     if (!result.ok && typeof service.restorePendingRequest === 'function') {

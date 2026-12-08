@@ -29,6 +29,9 @@ const esbuild = require('esbuild');
 const SERVER_REQUIRED_PUBLIC_JS = [
   'practice/practice-fx.js', // server/services/practice-overlay.js 共用演出風格與 OBS 外觀預設
   'lyric-template-defaults.js',
+  'christmas-card-lyrics.js',
+  'christmas-volume.js', // 平安夜共用淡入淡出時間線
+  'i18n.js', // 平安夜的 Twitch 獎勵名稱使用面板語系
   'audio-viz-settings.js', // server/routes/handlers/lyrics.js 共用音波背景設定的清理
   'custom-template-schema.js', // server/services/custom-template-*.js 共用客製模板 manifest／設定宣告的驗證
   'playback-sequence.js', // server/state/app-state.js、handlers/playback.js 共用尾奏收尾秒數驗證
@@ -294,6 +297,7 @@ const PAGE_BUNDLES = [
   { html: 'display.html', bundleName: 'display' },
   { html: 'moon.html', bundleName: 'moon' },
   { html: 'halloween.html', bundleName: 'halloween' },
+  { html: 'christmas.html', bundleName: 'christmas' },
   { html: 'webgpu-separation-worker.html', bundleName: 'webgpu-separation-worker' },
   { html: 'practice-overlay.html', bundleName: 'practice-overlay' },
   { html: 'audience-overlay.html', bundleName: 'audience-overlay' },

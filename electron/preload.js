@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
   aiStorage(action, group) {
     return ipcRenderer.invoke('elitesand:ai-storage', action, group);
   },
+  christmasCards(action, data) {
+    return ipcRenderer.invoke('elitesand:christmas-cards', action, data);
+  },
   chooseMediaLocation() {
     return ipcRenderer.invoke('elitesand:choose-media-location');
   },

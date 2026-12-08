@@ -32,6 +32,41 @@ function retiredRewardIds(directory = dataDir) {
   ].filter(value => typeof value === 'string' && ID.test(value)))];
 }
 
+async function pauseAndRefundReward(twitch, broadcaster, rewardId, isStopped = () => false) {
+  if (isStopped()) return;
+  const query = `broadcaster_id=${broadcaster}&id=${encodeURIComponent(rewardId)}`;
+  const paused = await twitch.helix(`/channel_points/custom_rewards?${query}`, {
+    method: 'PATCH', body: { is_paused: true },
+  });
+  if (paused.status === 404) return; // It was already removed upstream.
+  if (!paused.ok) throw new Error(`暫停已到期獎勵失敗（${paused.status}）`);
+  let cursor = '';
+  const seen = new Set();
+  const pending = new Set();
+  do {
+    if (isStopped()) return;
+    const response = await twitch.helix(`/channel_points/custom_rewards/redemptions?broadcaster_id=${broadcaster}&reward_id=${encodeURIComponent(rewardId)}&status=UNFULFILLED&first=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`);
+    if (!response.ok) throw new Error(`讀取已到期兌換失敗（${response.status}）`);
+    const page = await response.json();
+    if (!Array.isArray(page?.data)) throw new Error('已到期兌換回應格式錯誤');
+    for (const redemption of page.data) {
+      if (isStopped()) return;
+      if (typeof redemption.id !== 'string' || !ID.test(redemption.id)) throw new Error('無效的兌換識別碼');
+      pending.add(redemption.id);
+    }
+    cursor = String(page.pagination?.cursor || '');
+    if (cursor && (seen.has(cursor) || seen.size >= 100)) throw new Error('已到期兌換分頁異常');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  // Enumerate before changing status so cancellation cannot move the next
+  // page underneath a cursor in the filtered UNFULFILLED result set.
+  for (const id of pending) {
+    if (isStopped()) return;
+    const result = await twitch.updateRewardRedemptionStatus({ id, rewardId }, 'CANCELED');
+    if (!result?.confirmed) throw new Error('已到期兌換結算狀態尚未確認');
+  }
+}
+
 function createRetiredEventCleanup({ twitch, directory = dataDir, timers = globalThis }) {
   const ids = new Set(retiredRewardIds(directory));
   let inFlight = null, timer = null, complete = false, stopped = false;
@@ -46,38 +81,7 @@ function createRetiredEventCleanup({ twitch, directory = dataDir, timers = globa
     await twitch.requireRedemptionAuthorization();
     const broadcaster = encodeURIComponent(twitch.auth.userId);
     for (const rewardId of ids) {
-      if (stopped) return;
-      const query = `broadcaster_id=${broadcaster}&id=${encodeURIComponent(rewardId)}`;
-      const paused = await twitch.helix(`/channel_points/custom_rewards?${query}`, {
-        method: 'PATCH', body: { is_paused: true },
-      });
-      if (paused.status === 404) continue; // It was already removed upstream.
-      if (!paused.ok) throw new Error(`暫停已到期獎勵失敗（${paused.status}）`);
-      let cursor = '';
-      const seen = new Set();
-      const pending = new Set();
-      do {
-        if (stopped) return;
-        const response = await twitch.helix(`/channel_points/custom_rewards/redemptions?broadcaster_id=${broadcaster}&reward_id=${encodeURIComponent(rewardId)}&status=UNFULFILLED&first=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`);
-        if (!response.ok) throw new Error(`讀取已到期兌換失敗（${response.status}）`);
-        const page = await response.json();
-        if (!Array.isArray(page?.data)) throw new Error('已到期兌換回應格式錯誤');
-        for (const redemption of page.data) {
-          if (stopped) return;
-          if (typeof redemption.id !== 'string' || !ID.test(redemption.id)) throw new Error('無效的兌換識別碼');
-          pending.add(redemption.id);
-        }
-        cursor = String(page.pagination?.cursor || '');
-        if (cursor && (seen.has(cursor) || seen.size >= 100)) throw new Error('已到期兌換分頁異常');
-        if (cursor) seen.add(cursor);
-      } while (cursor);
-      // Enumerate before changing status so cancellation cannot move the next
-      // page underneath a cursor in the filtered UNFULFILLED result set.
-      for (const id of pending) {
-        if (stopped) return;
-        const result = await twitch.updateRewardRedemptionStatus({ id, rewardId }, 'CANCELED');
-        if (!result?.confirmed) throw new Error('已到期兌換結算狀態尚未確認');
-      }
+      await pauseAndRefundReward(twitch, broadcaster, rewardId, () => stopped);
     }
     complete = !stopped;
   }
@@ -115,4 +119,4 @@ function createRetiredEventCleanup({ twitch, directory = dataDir, timers = globa
   };
 }
 
-module.exports = { retiredRewardIds, createRetiredEventCleanup };
+module.exports = { retiredRewardIds, createRetiredEventCleanup, pauseAndRefundReward };

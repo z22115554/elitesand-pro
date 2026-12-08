@@ -101,11 +101,13 @@ function createDiskStores() {
 /**
  * @param {object} deps
  * @param {(event:object)=>object} deps.onDonation 收到新斗內時呼叫（overlay-show.handleDonation）
- * @param {()=>boolean} [deps.isEnabled] 斗內演出有開才輪詢
+ * @param {(event:object)=>void} [deps.onCampaignDonation] 活動記帳回呼，自行保存訂單去重紀錄
+ * @param {()=>boolean} [deps.isEnabled] 斗內演出或限時活動可用時才輪詢
  * @param {(status:object)=>void} [deps.onStatus] 狀態變了通知面板
  */
 function createNekoliveService({
   onDonation,
+  onCampaignDonation = null,
   isEnabled = () => true,
   onStatus = null,
   fetchImpl = globalThis.fetch,
@@ -333,12 +335,12 @@ function createNekoliveService({
   // ─── 輪詢 ───
 
   /**
-   * 這筆單要不要演：沒看過、付款（沒有付款時間就看建立時間）在這次開程式（或連結）之後。
+   * 訂單付款（沒有付款時間就看建立時間）是否在這次開程式（或連結）之後。
    * is_test 的單也演：實測只有主播在 NekoLive 後台「補登站外斗內」會出現在清單裡且標 is_test
    * （純「模擬通知」根本不會出現在清單），主播手動補登通常就是想讓它算進來（2026-11-25 使用者決定）。
    */
-  function shouldShow(order) {
-    if (!order || !order.order_id || seen.has(String(order.order_id))) return false;
+  function isRecentOrder(order) {
+    if (!order?.order_id) return false;
     const paidAt = orderTime(order);
     const watermark = Math.max(Number(credentials?.connectedAt) || 0, startedAt - STARTUP_GRACE_MS);
     return Number.isFinite(paidAt) && paidAt >= watermark;
@@ -364,7 +366,8 @@ function createNekoliveService({
       const lookback = slow ? SLOW_LOOKBACK_MS : FAST_LOOKBACK_MS;
       const orders = await fetchOrders(now() - lookback, slow ? SLOW_MAX_PAGES : 1);
       // 清單是新的在前；演的順序要舊的先
-      const fresh = orders.filter(shouldShow).sort((a, b) => (orderTime(a) || 0) - (orderTime(b) || 0));
+      const recent = orders.filter(isRecentOrder).sort((a, b) => orderTime(a) - orderTime(b));
+      const fresh = recent.filter((order) => !seen.has(String(order.order_id)));
       for (const order of orders) if (order?.order_id && !seen.has(String(order.order_id))) {
         seen.set(String(order.order_id), now());
       }
@@ -375,6 +378,15 @@ function createNekoliveService({
         try { onDonation(event); shown += 1; } catch (error) { log.warn?.(`NekoLive 斗內排入演出失敗：${error.message}`); }
       }
       saveSeen();
+      // 活動使用自己的永久去重紀錄，寫入失敗在下次輪詢重試，互動演出照常處理。
+      let campaignError = null;
+      if (onCampaignDonation) {
+        for (const order of recent) {
+          try { onCampaignDonation(orderToDonation(order)); }
+          catch (error) { campaignError = error; }
+        }
+      }
+      if (campaignError) throw campaignError;
       lastPollAt = now();
       if (lastError) { lastError = ''; notify(); }
       return { ok: true, fetched: orders.length, shown };
@@ -392,7 +404,7 @@ function createNekoliveService({
     if (slowTimer) { timers.clearInterval(slowTimer); slowTimer = null; }
   }
 
-  /** 有連結、斗內演出開著才輪詢；設定一改就呼叫一次。 */
+  /** 有連結、斗內演出或活動可用時才輪詢；設定一改就呼叫一次。 */
   function syncPolling() {
     const want = !!credentials?.refreshToken && !credentials.needsReauth && !!isEnabled();
     if (!want) { if (fastTimer) { stopPolling(); notify(); } return; }

@@ -1537,6 +1537,9 @@ function createElectronShell({
         },
       });
       ipcMain.handle('elitesand:ai-storage', (event, action, options) => aiStorageIpc.handle(event, action, options));
+      ipcMain.handle('elitesand:christmas-cards', require('./christmas-card-ipc').createChristmasCardIpc({
+        window, dialog, shell, dataDir: getRuntimePaths(app.getPath('userData')).dataDir,
+      }));
       ipcMain.handle('elitesand:choose-media-location', async (event) => {
         if (event?.sender !== window.webContents || typeof dialog.showOpenDialog !== 'function') return null;
         const result = await dialog.showOpenDialog(window, {

@@ -1,0 +1,39 @@
+[data-christmas-ended="true"] .christmas-card-recipient-field,
+[data-christmas-ended="true"] > .seasonal-end-notice,
+[data-christmas-ended="true"] > .seslim-pane:not([data-tab="cards"]),
+[data-christmas-ended="true"] > .seslim-tabs > :not([data-tab="cards"]) { display: none; }
+.christmas-card-fields, .christmas-card-actions, .christmas-card-source, .christmas-card-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.christmas-card-actions [hidden] { display: none; }
+.christmas-card-fields { align-items: flex-end; }
+.christmas-card-fields input, .christmas-card-fields select, #christmas-cards-panel button,
+#christmas-card-session, .christmas-card-entry textarea { border-radius: 4px; }
+.christmas-card-seconds { width: 6em; }
+.christmas-card-source, #christmas-card-live { margin-bottom: 14px; }
+.christmas-card-source > div { flex: 1 1 260px; min-width: 0; }
+#christmas-card-signature {
+  display: block;
+  width: min(100%, 420px);
+  height: auto;
+  background: #fff7e5;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  touch-action: none;
+  cursor: crosshair;
+  margin-bottom: 8px;
+}
+.christmas-card-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.christmas-card-entry label, .christmas-card-entry textarea { grid-column: 1 / -1; }
+.christmas-card-entry label { overflow-wrap: anywhere; }
+.christmas-card-entry textarea { resize: vertical; }

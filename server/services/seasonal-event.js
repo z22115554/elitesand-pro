@@ -2,7 +2,7 @@
  * 限時節慶募資活動的共用核心（中秋月亮、萬聖節南瓜燈……）。
  *
  * 每個活動只是一份設定：存檔名、截止時間、名牌樣式與門檻、預設文案、可調大小的欄位。
- * 斗內金額由主播／管理員在面板手動輸入，不串任何金流。跟 bgm-playlist.js 同一套慣例：
+ * 斗內金額由面板手動輸入，活動也可選擇接收已付款的訂單。
  * 獨立檔案、debounce 寫入、不進 playState。
  *
  * 限時活動：只在建立當下（伺服器啟動時）判斷一次是否已過截止時間。程式開著時跨過截止
@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { createLogger } = require('../utils/logger');
 const { createJsonStore } = require('./json-store');
+const { TWD_RATE, toTwd, formatAmount, normalizeCurrency } = require('./donation-tiers');
 const { dataDir: DATA_DIR } = require('../utils/app-paths');
 
 const MAX_DONATIONS = 1000;
@@ -52,13 +53,13 @@ function cleanScale(value, fallback) {
  * @param {boolean} [options.styleByAmount] 材料活動的名牌仍依金額門檻判定
  * @param {string} [options.plainStyle] 沒選材料的斗內用的名牌樣式
  */
-function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultTiers, defaults, scaleKeys = [], ingredients = null, plainStyle = null, styleByAmount = false }) {
+function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultTiers, defaults, scaleKeys = [], ingredients = null, plainStyle = null, styleByAmount = false, acceptOrders = false, directory = DATA_DIR, now = Date.now }) {
   const log = createLogger(logTag);
-  const FILE = path.join(DATA_DIR, fileName);
+  const FILE = path.join(directory, fileName);
   const EVENT_END = Date.parse(endsAt);
   if (!Number.isFinite(EVENT_END)) throw new Error(`${label} 截止時間無效：${endsAt}`);
   const isActiveAt = (now) => now < EVENT_END;
-  const ACTIVE_AT_STARTUP = isActiveAt(Date.now());
+  const ACTIVE_AT_STARTUP = isActiveAt(now());
 
   const STYLES = Object.freeze([...styles]);
   const amountStyles = styleByAmount ? STYLES.filter((style) => style !== plainStyle) : STYLES;
@@ -73,6 +74,7 @@ function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultT
 
   let config = { ...DEFAULTS };
   let donations = [];
+  const orderIds = new Set();
   let saveTimer = null;
   // 選用：外掛模組（萬聖節大鍋）在快照上加自己的欄位；不設就是原樣。
   let decorate = null;
@@ -117,21 +119,22 @@ function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultT
     const goal = cleanAmount(input?.goal, { min: 1 });
     const base = cleanAmount(input?.base);
     const next = {
-      title: title || fallback.title,
-      doneText: doneText || fallback.doneText || DEFAULTS.doneText,
+      title: acceptOrders && typeof input?.title === 'string' ? title : title || fallback.title,
+      doneText: acceptOrders && typeof input?.doneText === 'string' ? doneText : doneText || fallback.doneText || DEFAULTS.doneText,
       goal: goal ?? fallback.goal,
       base: base ?? fallback.base,
       tiers: cleanTiers(input?.tiers, fallback.tiers),
-      ...(styleByAmount ? { tagTiersVersion: 1 } : {}),
+      ...(styleByAmount && INGREDIENTS ? { tagTiersVersion: 1 } : {}),
     };
     for (const key of scaleKeys) next[key] = cleanScale(input?.[key], fallback[key]);
     return next;
   }
 
   function cleanDonation(raw) {
-    const name = cleanText(raw?.name, MAX_NAME_LENGTH);
+    const anonymous = acceptOrders && raw?.anonymous === true;
+    const name = anonymous ? '' : cleanText(raw?.name, MAX_NAME_LENGTH);
     const amount = cleanAmount(raw?.amount, { min: 1 });
-    if (!name || amount === null) return null;
+    if ((!name && !anonymous) || amount === null) return null;
     const id = typeof raw?.id === 'string' && /^[a-f0-9]{8,32}$/.test(raw.id) ? raw.id : crypto.randomBytes(6).toString('hex');
     const at = Number.isFinite(raw?.at) ? raw.at : Date.now();
     if (INGREDIENTS) {
@@ -139,7 +142,14 @@ function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultT
       return ingredient ? { id, name, amount, at, ingredient } : { id, name, amount, at };
     }
     const style = cleanStyle(raw?.style);
-    return style ? { id, name, amount, at, style } : { id, name, amount, at };
+    const source = acceptOrders ? { source: raw.source === 'nekolive' ? 'nekolive' : 'manual' } : {};
+    const originalAmount = source.source === 'nekolive' ? cleanText(raw.originalAmount, 32) : '';
+    return {
+      id, name, amount, at, ...source,
+      ...(originalAmount ? { originalAmount } : {}),
+      ...(anonymous ? { anonymous } : {}),
+      ...(style ? { style } : {}),
+    };
   }
 
   function cleanIngredient(value) {
@@ -158,23 +168,32 @@ function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultT
     config = cleanConfig(loaded?.config, DEFAULTS);
     // 大鍋舊版把所有門檻固定成 1；只在第一次恢復金額分級時換回預設。
     // 已有自訂門檻保留；新版刻意設成全部 1 的設定也可正常重載。
-    if (styleByAmount && loaded?.config && loaded.config.tagTiersVersion !== 1
+    if (styleByAmount && INGREDIENTS && loaded?.config && loaded.config.tagTiersVersion !== 1
       && amountStyles.every((style) => loaded.config.tiers?.[style] === 1)) {
       config.tiers = { ...DEFAULT_TIERS };
     }
     donations = (Array.isArray(loaded?.donations) ? loaded.donations : [])
-      .map(cleanDonation).filter(Boolean).slice(-MAX_DONATIONS);
+      .map(cleanDonation).filter(Boolean);
+    if (!acceptOrders) donations = donations.slice(-MAX_DONATIONS);
+    if (acceptOrders && Array.isArray(loaded.orderIds)) {
+      for (const id of loaded.orderIds) if (typeof id === 'string') orderIds.add(id);
+    }
     log.info(`${label}已載入: ${donations.length} 筆斗內`);
   })();
 
-  function saveNow() {
-    saveTimer = null;
+  function saveData() {
     try {
-      return diskStore.save({ config, donations });
+      return diskStore.save({ config, donations, ...(acceptOrders ? { orderIds: [...orderIds] } : {}) });
     } catch (err) {
       log.warn(`${label}寫入失敗: ${err.message}`);
       return false;
     }
+  }
+
+  function saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    return saveData();
   }
 
   function scheduleSave() {
@@ -209,8 +228,34 @@ function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultT
     const donation = cleanDonation({ name: input?.name, amount: input?.amount, style: input?.style, ingredient: input?.ingredient });
     if (!donation) return { ok: false, error: '請填寫名字與大於 0 的金額' };
     donations.push(donation);
-    if (donations.length > MAX_DONATIONS) donations = donations.slice(-MAX_DONATIONS);
+    if (!acceptOrders && donations.length > MAX_DONATIONS) donations = donations.slice(-MAX_DONATIONS);
     scheduleSave();
+    return { ok: true, state: snapshot({ latestId: donation.id }) };
+  }
+
+  function addOrder(event) {
+    if (!acceptOrders || !ACTIVE_AT_STARTUP || event?.source !== 'nekolive') return { ok: false };
+    const currency = normalizeCurrency(event.currency);
+    if (!Object.hasOwn(TWD_RATE, currency)) return { ok: false };
+    const orderId = String(event.eventId || '');
+    if (!orderId || orderIds.has(orderId)) return { ok: false };
+    const name = cleanText(event.name, MAX_NAME_LENGTH);
+    const donation = cleanDonation({
+      name, anonymous: event.anonymous || !name,
+      amount: toTwd(event.amount, currency), source: 'nekolive',
+      originalAmount: currency !== 'TWD' ? formatAmount(event.amount, currency) : '',
+    });
+    if (!donation) return { ok: false };
+    // 訂單與去重紀錄同一次落盤，確認後才發布給面板與疊加層。
+    orderIds.add(orderId);
+    donations.push(donation);
+    if (!saveData()) {
+      donations.pop();
+      orderIds.delete(orderId);
+      throw new Error('聖誕活動斗內尚未寫入');
+    }
+    clearTimeout(saveTimer);
+    saveTimer = null;
     return { ok: true, state: snapshot({ latestId: donation.id }) };
   }
 
@@ -243,7 +288,7 @@ function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultT
   require('../utils/exit-hooks').onExit(() => { if (saveTimer) { clearTimeout(saveTimer); try { saveNow(); } catch (e) { /* 靜默 */ } } });
 
   return {
-    snapshot, setConfig, addDonation, updateDonation, removeDonation, clearDonations, saveNow, setDecorator,
+    snapshot, setConfig, addDonation, addOrder, updateDonation, removeDonation, clearDonations, saveNow, setDecorator,
     isActive: () => ACTIVE_AT_STARTUP, isActiveAt, EVENT_END,
     MAX_NAME_LENGTH, MAX_TITLE_LENGTH, STYLES, DEFAULT_TIERS, INGREDIENTS,
   };

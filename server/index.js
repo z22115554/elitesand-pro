@@ -34,6 +34,7 @@ const templateDelivery = require('./services/template-delivery');
 // 才會先註冊進歌詞設定的白名單。
 const customTemplates = require('./services/custom-template-store').getCustomTemplateStore();
 const { moonEvent, halloweenEvent } = require('./services/retired-seasonal-events');
+const christmasEvent = require('./services/christmas-event').createChristmasEvent();
 const ytdlpCompatibility = require('./services/ytdlp-compatibility');
 const PORT = process.env.PORT || config.port || 3000;
 deviceAccess.initialize();
@@ -314,9 +315,8 @@ app.get('/webgpu-separation/model/:filename', (req, res) => {
 
 // 萬聖節美術素材清單：前端（halloween-art.js）只載入真的放了檔案的插槽。
 // 不先問清單就逐一探測的話，缺圖的插槽每開一次 OBS 來源就各打一次 404、各寫一行 WARN。
-const HALLOWEEN_ART_DIR = path.join(projectRoot, 'public', 'assets', 'halloween');
-app.get('/assets/halloween/manifest.json', (req, res) => {
-  fs.readdir(HALLOWEEN_ART_DIR, (err, names) => {
+for (const theme of ['halloween', 'christmas']) app.get(`/assets/${theme}/manifest.json`, (req, res) => {
+  fs.readdir(path.join(projectRoot, 'public', 'assets', theme), (err, names) => {
     const slots = err ? [] : names.filter((n) => /^[a-z0-9-]+\.webp$/.test(n)).map((n) => n.slice(0, -5)).sort();
     res.set('Cache-Control', 'no-cache').json({ slots });
   });
@@ -333,6 +333,7 @@ app.use((req, res, next) => {
     pathname = path.posix.normalize(decodeURIComponent(req.path).replace(/\\/g, '/'))
       .toLowerCase().replace(/\/+$/, '');
   } catch (_) { return next(); }
+  if (pathname === '/christmas.html') return res.redirect(307, `/christmas${req.url.slice(req.path.length)}`);
   const sourcePage = new Map([
     ['/practice-overlay', 'practice-overlay.html'], ['/practice-overlay.html', 'practice-overlay.html'],
     ['/display', 'display.html'], ['/display.html', 'display.html'],
@@ -452,7 +453,9 @@ app.get('/setlist', requireSourceAccess, (req, res) => {
 
 // 限時節慶活動疊加頁：/moon（月亮進度條＋燈籠名牌）、/halloween（南瓜燈＋萬聖節名牌）。
 // 活動已結束（啟動時判斷）：OBS 來源若還留著，給一張完全透明的空白頁。
-for (const [route, seasonal] of [['moon', moonEvent], ['halloween', halloweenEvent]]) {
+const seasonalRoutes = [['moon', moonEvent], ['halloween', halloweenEvent]];
+seasonalRoutes.push(['christmas', christmasEvent]);
+for (const [route, seasonal] of seasonalRoutes) {
   app.get(`/${route}`, requireSourceAccess, (req, res) => {
     if (!seasonal.isActive()) {
       res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -661,6 +664,7 @@ const { createLiveLock } = require('./services/live-safety-lock');
 const { attachLiveSafetyCoordinator } = require('./services/live-safety-coordinator');
 const desktopLiveSafety = process.env.ELITESAND_SHELL === '1' && !!process.parentPort;
 const socketApi = socketHandler(io, {
+  christmasEvent,
   songKeys,
   onTrackPlayback: (trackId) => {
     // 先完成播放事件，下一輪才查曲庫與快取。
@@ -701,6 +705,7 @@ const overlayShow = require('./services/overlay-show').createOverlayShow({
 });
 socketApi.setOverlayShow(overlayShow);
 let retiredEventCleanup = null;
+let christmasReward = null;
 const twitch = new TwitchService({
   config,
   onStreamOnline: (event) => socketApi.startTwitchSession(event),
@@ -718,6 +723,7 @@ const twitch = new TwitchService({
   onStatusChange: (status) => {
     socketApi.recordTwitchStatus(status);
     if (status.authorized && status.connected) retiredEventCleanup?.run();
+    if (status.authorized) christmasReward?.sync();
   },
   getPlaybackSnapshot: () => socketApi.getState(),
   songKeys,
@@ -728,14 +734,25 @@ attachLiveSafetyCoordinator(socketApi.liveSafety, process.parentPort, socketApi,
 // Campaign modules stay archived. Only pause/refund rewards that this app
 // previously created; never recreate a missing expired reward or touch records.
 retiredEventCleanup = require('./services/retired-event-cleanup').createRetiredEventCleanup({ twitch });
+christmasReward = require('./services/christmas-reward').createChristmasReward({
+  twitch,
+  isActive: christmasEvent.isActive,
+  trigger: socketApi.triggerChristmasCandle,
+  getLocale: socketApi.getPanelLocale,
+  canReceiveRedemptions: () => twitch.rewardSubscriptionReady,
+  publish: (settings) => require('./utils/socket-broadcast').emitToControlClients(io, 'christmas:candle:settings', settings),
+});
+socketApi.setChristmasReward(christmasReward);
 twitch.setRedemptionInterceptor(retiredEventCleanup.handleRedemption);
+twitch.addRedemptionInterceptor(christmasReward.handleRedemption);
 app.use(require('./routes/twitch-auth')(twitch));
 twitch.start();
 
 // ─── 斗內來源：NekoLive（只讀斗內紀錄，不碰金流；token 只存 data/nekolive-auth.json，Windows 桌面版加密成 .sealed）───
 nekolive = require('./services/nekolive-service').createNekoliveService({
   onDonation: (event) => overlayShow.handleDonation(event),
-  isEnabled: () => !!overlayShow.getSettings().donations?.enabled,
+  onCampaignDonation: christmasEvent.isActive() ? socketApi.addChristmasDonation : null,
+  isEnabled: () => christmasEvent.isActive() || !!overlayShow.getSettings().donations?.enabled,
   onStatus: (status) => require('./utils/socket-broadcast').emitToControlClients(io, 'nekolive:status', status),
 });
 app.use(require('./routes/nekolive-auth')(nekolive, { getPort: () => server.address()?.port || Number(PORT) }));
@@ -743,7 +760,7 @@ nekolive.start();
 require('./utils/exit-hooks').onExit(() => nekolive.stop());
 // 活動已結束（啟動時判斷）：等 Twitch 連上後把大鍋的兌換項目暫停，觀眾不會再看到能兌換的項目。
 retiredEventCleanup.start();
-require('./utils/exit-hooks').onExit(() => { retiredEventCleanup.stop(); twitch.stop(); });
+require('./utils/exit-hooks').onExit(() => { retiredEventCleanup.stop(); christmasReward.stop(); twitch.stop(); });
 
 // ─── 公開點歌頁：向外連到 Cloudflare 中繼（docs/PUBLIC-SONG-REQUEST-PLAN.md）───
 // 未在面板啟用，或 songRequestRelayUrl 空白／非 HTTPS 時保持閒置，零外連。
@@ -784,7 +801,6 @@ async function gracefulShutdown({ reason = 'signal', exitCode = 0 } = {}) {
     // library 落盤後 durable entry 會讓 state 從 crash-safe full fallback 收斂成 compact reference；
     // 關閉流程不可等 800ms debounce，這裡立即做第二次 state flush。
     try { require('./services/state-store').saveNow(); } catch (err) { log.warn(`狀態二次 flush 失敗：${err.message}`); }
-    try { await twitch.shutdown(); } catch (err) { log.warn(`Twitch 關閉失敗：${err.message}`); }
     // 登入剛換過、背景加密還沒做完的話給它一點時間收尾；沒做完也沒關係，明文檔還在，下次啟動接著做。
     try { await require('./services/credential-vault').getCredentialVault().flush(1500); } catch (err) { log.warn(`登入資料保存收尾失敗：${err.message}`); }
     try { songRequestRelay.stop(); } catch (err) { log.warn(`公開點歌頁中繼關閉失敗：${err.message}`); }
@@ -809,6 +825,8 @@ async function gracefulShutdown({ reason = 'signal', exitCode = 0 } = {}) {
     }, 8000);
     hardExitTimer.unref?.();
 
+    try { await christmasReward.shutdown(); } catch (err) { log.warn(`平安夜兌換關閉失敗：${err.message}`); }
+    try { await twitch.shutdown(); } catch (err) { log.warn(`Twitch 關閉失敗：${err.message}`); }
     await new Promise((resolve) => {
       try { io.close(() => resolve()); } catch (_) { resolve(); }
     });

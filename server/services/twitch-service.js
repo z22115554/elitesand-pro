@@ -111,6 +111,13 @@ class TwitchService {
     this.redemptionInterceptor = typeof fn === 'function' ? fn : null;
   }
 
+  addRedemptionInterceptor(fn) {
+    if (typeof fn !== 'function') return;
+    const previous = this.redemptionInterceptor;
+    this.redemptionInterceptor = async (...args) =>
+      (await this.runInterceptor(previous, '兌換', ...args)) || this.runInterceptor(fn, '兌換', ...args);
+  }
+
   // 播放模式的點歌分流（server/services/player-mode-requests.js）：回傳 null＝照直播的流程
   // （送到直播面板的待確認區）；回傳物件＝這段時間的點歌改進播放模式自己的待確認區（lane='player'），
   // 直播的待確認區與直播清單完全不碰。規則、上限、回覆、退款都還是這裡同一套。

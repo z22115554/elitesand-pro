@@ -1067,6 +1067,8 @@
         source: job.source,
         sourceKey: job.sourceKey,
         sourceVars: job.sourceVars,
+        requestedBy: job.requestedBy,
+        placement: job.placement,
         label: job.label,
         labelKey: job.labelKey,
         labelVars: job.labelVars,
@@ -1187,6 +1189,7 @@
         source: options.source || 'YouTube',
         sourceKey: options.sourceKey || (!options.source ? 'import.job.defaultSource' : ''),
         sourceVars: options.sourceVars || {},
+        requestedBy: options.requestedBy || null,
         label: options.label || '',
         labelKey: options.labelKey || '',
         labelVars: options.labelVars || {},
@@ -1368,6 +1371,7 @@
           job.resolve(data.track);
         } else if (res.ok && data.success && data.track) {
           let placement = null;
+          if (job.requestedBy) data.track.requestedBy = { name: job.requestedBy };
           if (job.replaceTrackId) {
             const index = state.playlist.findIndex((track) => track.id === job.replaceTrackId);
             if (index >= 0) {

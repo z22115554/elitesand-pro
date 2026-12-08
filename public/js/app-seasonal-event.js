@@ -17,15 +17,18 @@
   const toast = (message, type) => window.AppShared?.showToast?.(message, type);
   const t = (key, vars) => (window.I18n ? window.I18n.t(key, vars) : key);
 
-  function createPanel({ prefix, scaleFields, choices = null }) {
+  function createPanel({ prefix, scaleFields, choices = null, showSource = false }) {
     const el = (suffix) => document.getElementById(`${prefix}-${suffix}`);
     const view = () => document.querySelector(`.view[data-view="${prefix}"]`);
     const inView = (selector) => [...(view()?.querySelectorAll(selector) || [])];
     const styleLabel = (style) => t(`${prefix}.style.${style}`);
-    const overlayUrl = (suffix) => `${location.origin}/${prefix}${suffix || ''}`;
+    const overlayUrl = (suffix) => {
+      const path = `/${prefix}${suffix || ''}`;
+      return typeof AccessAuth !== 'undefined' ? AccessAuth.sourceUrl(path) : `${location.origin}${path}`;
+    };
     let state = null;
     let configDirty = false;
-    let scaleTimer = 0;
+    const scaleTimers = new Map();
     let scaleDragging = false;
 
     function renderSummary() {
@@ -43,7 +46,7 @@
       const end = new Date(state.endsAt);
       const box = el('end-notice');
       if (!Number.isFinite(end.getTime())) { box.replaceChildren(); return; }
-      const date = end.toLocaleString(locale(), { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+      const date = end.toLocaleString(locale(), { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...(prefix === 'christmas' ? { timeZone: 'Asia/Taipei' } : {}) });
       const [before, after = ''] = t(`${prefix}.endNotice`).split('{date}');
       const strong = document.createElement('strong');
       strong.textContent = date;
@@ -74,6 +77,16 @@
       const nav = document.querySelector(`.nav-item[data-nav="${prefix}"]`);
       const viewNode = view();
       if (!nav || !viewNode) return;
+      if (prefix === 'christmas') {
+        viewNode.dataset.christmasEnded = String(!active);
+        nav.hidden = false;
+        viewNode.hidden = false;
+        if (!active) {
+          const target = document.getElementById('christmas-card-title');
+          document.dispatchEvent(new CustomEvent('ui:reveal', { detail: { target } }));
+        }
+        return;
+      }
       nav.hidden = !active;
       viewNode.hidden = !active;
       if (!active && (nav.classList.contains('active') || viewNode.classList.contains('is-active'))) {
@@ -96,11 +109,13 @@
         li.className = 'bgm-track-item';
         const label = document.createElement('span');
         label.className = 'bgm-track-title';
-        label.textContent = d.name;
+        label.textContent = d.anonymous ? t(`${prefix}.anonymous`) : d.name;
         const meta = document.createElement('span');
         meta.className = 'seasonal-donation-meta';
         const amount = document.createElement('span');
-        amount.textContent = `NT$${nf.format(d.amount)}`;
+        amount.textContent = d.originalAmount
+          ? t(`${prefix}.convertedAmount`, { original: d.originalAmount, twd: nf.format(d.amount) })
+          : `NT$${nf.format(d.amount)}`;
         const style = choices ? choiceSelect(d) : document.createElement('span');
         if (!choices) {
           style.className = 'seasonal-style-chip';
@@ -123,6 +138,12 @@
         remove.className = 'btn btn-sm btn-ghost';
         remove.textContent = t('common.delete');
         remove.addEventListener('click', () => removeDonation(d));
+        if (showSource) {
+          const source = document.createElement('span');
+          source.className = 'sub';
+          source.textContent = t(`${prefix}.source.${d.source === 'nekolive' ? 'nekolive' : 'manual'}`);
+          meta.append(source);
+        }
         meta.append(style, amount, time, remove);
         li.append(label, meta);
         return li;
@@ -170,7 +191,7 @@
         requirePhrase: false,
         tone: 'neutral',
         title: t(`${prefix}.confirmDelete.title`),
-        summary: `${d.name}　NT$${nf.format(d.amount)}`,
+        summary: `${d.anonymous ? t(`${prefix}.anonymous`) : d.name}　NT$${nf.format(d.amount)}`,
         impact: t(`${prefix}.confirmDelete.impact`),
         confirmLabel: t('common.delete'),
       }).then((ok) => { if (ok) send('remove', { id: d.id }); });
@@ -189,11 +210,11 @@
         const name = el('add-name').value.trim();
         const amount = Number(el('add-amount').value);
         if (!name || !(amount > 0)) { toast(t(`${prefix}.toast.invalid`), 'error'); return; }
-        const choice = el('add-style').value || undefined;
+        const choice = el('add-style')?.value || undefined;
         send('donate', { name, amount, [choices ? 'ingredient' : 'style']: choice }, () => {
           el('add-name').value = '';
           el('add-amount').value = '';
-          el('add-style').value = '';
+          if (el('add-style')) el('add-style').value = '';
           el('add-name').focus();
         });
       });
@@ -218,8 +239,8 @@
         input.addEventListener('input', () => {
           scaleDragging = true;
           el(`${suffix}-val`).textContent = `${input.value}%`;
-          clearTimeout(scaleTimer);
-          scaleTimer = setTimeout(() => send('config', { [key]: Number(input.value) / 100 }), 120);
+          clearTimeout(scaleTimers.get(key));
+          scaleTimers.set(key, setTimeout(() => send('config', { [key]: Number(input.value) / 100 }), 120));
         });
         input.addEventListener('change', () => { scaleDragging = false; });
       }
@@ -233,9 +254,6 @@
         }).then((ok) => { if (ok) send('clear'); });
       });
 
-      inView('[data-overlay-url]').forEach((node) => {
-        node.textContent = overlayUrl(node.dataset.overlayUrl);
-      });
       inView('[data-overlay-copy]').forEach((button) => {
         button.addEventListener('click', () => {
           navigator.clipboard.writeText(overlayUrl(button.dataset.overlayCopy))
@@ -250,10 +268,17 @@
         const doc = iframe.contentDocument;
         if (doc) doc.documentElement.style.colorScheme = getComputedStyle(document.documentElement).colorScheme || 'normal';
       });
-      iframe.src = `/${prefix}`;
-      el('preview-mode').addEventListener('change', (event) => {
-        iframe.src = `/${prefix}${event.target.value}`;
-      });
+      const previewMode = el('preview-mode');
+      const refreshUrls = () => {
+        inView('[data-overlay-url]').forEach((node) => {
+          node.textContent = overlayUrl(node.dataset.overlayUrl);
+        });
+        const next = overlayUrl(previewMode.value);
+        if (iframe.src !== next) iframe.src = next;
+      };
+      refreshUrls();
+      previewMode.addEventListener('change', refreshUrls);
+      window.addEventListener('access:source-token', refreshUrls);
       el('play-celebrate').addEventListener('click', () => {
         SocketClient.sendWithCallback(`${prefix}:celebrate`, null, (result) => {
           if (result?.ok) toast(t(`${prefix}.toast.celebrate`), 'success');
@@ -284,10 +309,54 @@
     else wireUi();
   }
 
-  createPanel({ prefix: 'moon', scaleFields: [['lantern-scale', 'lanternScale'], ['moon-scale', 'moonScale']] });
   createPanel({
-    prefix: 'halloween',
-    scaleFields: [['treat-scale', 'treatScale'], ['pumpkin-scale', 'pumpkinScale']],
-    choices: { values: ['candy', 'ghost', 'bat', 'pumpkin', 'witch'], plain: 'water' },
+    prefix: 'christmas',
+    scaleFields: [['ornament-scale', 'ornamentScale'], ['tree-scale', 'treeScale']],
+    showSource: true,
   });
+
+  function wireCandle() {
+    const el = (key) => document.getElementById(`christmas-candle-${key}`);
+    const fields = ['volume', 'duration', 'cooldown', 'cost'];
+    let dirty = false;
+    let status = 'idle';
+    const renderStatus = () => {
+      el('status').textContent = status === 'idle' ? '' : t(`christmas.reward.${status}`);
+    };
+    function render(settings) {
+      if (!settings) return;
+      status = settings.status;
+      renderStatus();
+      if (dirty) return;
+      for (const key of fields) el(key).value = settings[key];
+      el('enabled').checked = settings.enabled;
+    }
+    el('form').addEventListener('input', () => { dirty = true; });
+    el('form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = Object.fromEntries(fields.map((key) => [key, Number(el(key).value)]));
+      input.enabled = el('enabled').checked;
+      dirty = false;
+      SocketClient.sendWithCallback('christmas:candle:config', input, (result) => {
+        if (!result?.ok) return toast(t('christmas.toast.failed'), 'error');
+        render(result.settings);
+        toast(t('christmas.toast.saved'), 'success');
+      }, { timeoutMs: 30000 });
+    });
+    el('trigger').addEventListener('click', () => {
+      SocketClient.sendWithCallback('christmas:candle:trigger', null, (result) => {
+        if (!result?.ok) toast(t(`christmas.candleError.${result?.reason || 'idle'}`), 'error');
+      });
+    });
+    SocketClient.on('christmas:candle:settings', render);
+    SocketClient.on('connection-change', (connected) => {
+      if (!connected) return;
+      SocketClient.sendWithCallback('christmas:get', null, (result) => {
+        if (result?.ok) SocketClient.sendWithCallback('christmas:candle:get', null, render);
+      });
+    });
+    window.addEventListener('i18n:change', renderStatus);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireCandle);
+  else wireCandle();
 })();

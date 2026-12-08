@@ -564,6 +564,7 @@ function createPlayerMode({
       // 直播正在播：先停下來（只改「是否在播」，目前歌曲、已唱、清單都不動）。
       if (playState.isPlaying) {
         playState.isPlaying = false;
+        ctx.onChristmasPlaybackChange?.();
         playState.lastStateUpdateTimestamp = now();
         toControl('play:toggle', { playing: false, _originSocketId: null, _originClientType: 'player-mode' });
         ctx.overlayShow?.setSongState?.(false, 'pause');

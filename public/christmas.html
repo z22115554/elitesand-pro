@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>聖誕活動</title>
+  <link rel="stylesheet" href="/css/christmas.css">
+</head>
+<body data-activity="pending">
+  <div id="christmas-ornaments" class="christmas-ornaments" aria-live="polite"></div>
+  <section id="christmas-tree-panel" class="christmas-tree-panel">
+    <div id="christmas-thanks" class="christmas-thanks" aria-live="polite"></div>
+    <div class="christmas-tree" aria-hidden="true">
+      <div id="christmas-tree-art" class="christmas-tree-art"></div>
+      <div id="christmas-lights" class="christmas-lights"></div>
+      <div id="christmas-star" class="christmas-star"></div>
+      <div id="christmas-celebration" class="christmas-celebration"></div>
+    </div>
+    <div class="christmas-fund">
+      <div id="christmas-title"></div>
+      <div class="christmas-amount">NT$ <span id="christmas-total"></span> / <span id="christmas-goal"></span></div>
+      <div id="christmas-done" hidden></div>
+    </div>
+  </section>
+  <section class="christmas-credits">
+    <div id="christmas-credits-roll" class="christmas-credits-roll"></div>
+  </section>
+  <section id="christmas-candle" class="christmas-candle" aria-live="polite" hidden>
+    <svg class="christmas-candle-art" viewBox="0 0 120 170" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="candle-wax">
+          <stop stop-color="#e8bf92"/>
+          <stop offset=".25" stop-color="#fff2d7"/>
+          <stop offset=".52" stop-color="#fff8e6"/>
+          <stop offset="1" stop-color="#edcfa8"/>
+        </linearGradient>
+        <linearGradient id="candle-drips" x2="0" y2="1">
+          <stop stop-color="#fffdf2"/>
+          <stop offset="1" stop-color="#fff1cf"/>
+        </linearGradient>
+        <linearGradient id="candle-gold" x2="0" y2="1">
+          <stop stop-color="#fff3ca"/>
+          <stop offset="1" stop-color="#e8bc78"/>
+        </linearGradient>
+        <linearGradient id="candle-mint" x2=".75" y2="1">
+          <stop stop-color="#d7efd4"/>
+          <stop offset="1" stop-color="#86baa2"/>
+        </linearGradient>
+        <linearGradient id="candle-berry" x2=".55" y2="1">
+          <stop stop-color="#ffa6ac"/>
+          <stop offset="1" stop-color="#ba4d67"/>
+        </linearGradient>
+        <radialGradient id="candle-halo">
+          <stop stop-color="#ffd381" stop-opacity=".42"/>
+          <stop offset=".5" stop-color="#ffcb79" stop-opacity=".17"/>
+          <stop offset="1" stop-color="#ffcb79" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="candle-flame" x2=".2" y2="1">
+          <stop stop-color="#ffe2a6"/>
+          <stop offset=".58" stop-color="#ffad66"/>
+          <stop offset="1" stop-color="#f49a73"/>
+        </linearGradient>
+        <linearGradient id="candle-flame-gold" x2="0" y2="1">
+          <stop stop-color="#fff2a4"/>
+          <stop offset="1" stop-color="#ffd470"/>
+        </linearGradient>
+        <linearGradient id="candle-flame-core" x2="0" y2="1">
+          <stop offset=".55" stop-color="#fffdf1"/>
+          <stop offset="1" stop-color="#bde2f2"/>
+        </linearGradient>
+        <linearGradient id="candle-smoke" x2="0" y2="1">
+          <stop stop-color="#fffaf1" stop-opacity="0"/>
+          <stop offset=".42" stop-color="#fffaf1"/>
+          <stop offset="1" stop-color="#eaded5" stop-opacity=".65"/>
+        </linearGradient>
+      </defs>
+      <g class="christmas-candle-light">
+        <ellipse class="christmas-candle-halo" cx="59" cy="54" rx="52" ry="49" fill="url(#candle-halo)"/>
+      </g>
+      <g stroke="#c29a71" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M15 147C15 140 34 135 59 135S103 140 103 147V152C103 160 83 165 59 165S15 160 15 152Z" fill="url(#candle-gold)"/>
+        <ellipse cx="59" cy="146" rx="44" ry="11" fill="url(#candle-gold)"/>
+        <path d="M25 145C32 141 44 140 57 140" fill="none" stroke="#fffae7" stroke-width="1.6"/>
+        <ellipse cx="57" cy="147" rx="28" ry="5" fill="#bd8758" opacity=".2" stroke="none"/>
+        <path d="M36 77C36 66 81 66 81 77V143C81 152 36 152 36 143Z" fill="url(#candle-wax)"/>
+        <path d="M44 106V137C44 140 46 141 48 141" fill="none" stroke="#fffdf0" stroke-width="2.8" opacity=".8"/>
+        <path d="M36 77C36 67 81 67 81 77V89C81 94 75 95 74 89L73 86C71 83 68 85 68 89V99C68 107 60 107 60 100V91C60 85 54 85 53 90L52 94C51 99 45 98 45 93V86C45 81 36 84 36 77Z" fill="url(#candle-drips)"/>
+        <ellipse cx="58.5" cy="76" rx="19.5" ry="4.5" fill="#fff0cf" stroke="#e5bc8f" stroke-width=".8"/>
+      </g>
+      <g stroke="#9b9872" stroke-width=".9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M85 151C77 147 74 141 75 134Q78 136 80 133Q81 137 85 137Q84 140 88 141Q86 145 89 149Z" fill="url(#candle-mint)"/>
+        <path d="M86 150C90 143 96 139 105 138Q103 141 106 143Q102 144 103 147Q99 146 98 150Q94 149 92 152Z" fill="url(#candle-mint)"/>
+        <path d="M86 149L79 138M89 150L101 141" fill="none" stroke="#f1f6da"/>
+      </g>
+      <g fill="url(#candle-berry)" stroke="#ad6470" stroke-width=".8">
+        <path d="M87 153Q88 161 96 165L96 161L100 162Q94 157 93 152ZM86 152Q82 157 77 161L82 160L82 164Q88 159 90 154Z"/>
+        <path d="M89 153C84 153 77 153 77 149C77 145 84 147 89 152C93 147 100 147 100 151C100 155 94 155 89 153Z"/>
+        <ellipse cx="89" cy="153" rx="2.6" ry="2.4"/>
+        <circle cx="86" cy="145" r="3.4"/>
+        <circle cx="92" cy="146" r="3.1"/>
+        <circle cx="89" cy="141.5" r="3.4"/>
+      </g>
+      <path d="M88 140.5l.8-.4m-4 4.1l.6-.3m5.7 1.4l.6-.3" fill="none" stroke="#ffe1d7" stroke-linecap="round"/>
+      <path d="M58 76Q60 72 59 68" fill="none" stroke="#735047" stroke-width="1.7" stroke-linecap="round"/>
+      <g class="christmas-candle-light">
+        <g class="christmas-candle-flame">
+          <path d="M59 31C61 42 73 48 73 59C73 67 67 72 59 72C50 72 45 66 46 59C47 47 57 43 59 31Z" fill="url(#candle-flame)" stroke="#e8a773" stroke-width=".7"/>
+          <path d="M59 41C61 49 69 54 69 61C69 67 65 71 59 71C52 71 49 67 50 61C51 53 57 49 59 41Z" fill="url(#candle-flame-gold)"/>
+          <path d="M59 53C61 58 65 61 65 65C65 69 62 71 59 71C55 71 52 68 53 65C54 60 58 57 59 53Z" fill="url(#candle-flame-core)"/>
+        </g>
+      </g>
+      <g class="christmas-candle-smoke" fill="none" stroke-linecap="round">
+        <path d="M59 70C63 62 51 58 53 49S69 42 68 32C68 24 61 20 55 21" stroke="#997d70" stroke-opacity=".28" stroke-width="3.6"/>
+        <path d="M59 70C63 62 51 58 53 49S69 42 68 32C68 24 61 20 55 21" stroke="url(#candle-smoke)" stroke-width="2.9"/>
+      </g>
+    </svg>
+    <div class="christmas-candle-label">
+      <div data-i18n="christmas.candle"></div>
+      <strong id="christmas-candle-name"></strong>
+    </div>
+  </section>
+  <section id="christmas-card-stage" aria-live="polite" hidden></section>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/access-auth.js"></script>
+  <script src="/js/socket-client.js"></script>
+  <script src="/js/obs-locale-follow.js"></script>
+  <script src="/js/seasonal-overlay.js"></script>
+  <script src="/js/christmas-volume.js"></script>
+  <script src="/js/christmas-card-art.js"></script>
+  <script src="/js/christmas-card-overlay.js"></script>
+  <script src="/js/christmas.js"></script>
+</body>
+</html>

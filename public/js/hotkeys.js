@@ -38,6 +38,7 @@
     { id: 'restart-track', inApp: '', global: '' },
     { id: 'vocals-toggle', inApp: '', global: '' },
     { id: 'metronome-toggle', inApp: '', global: '' },
+    { id: 'christmas-card', inApp: '', global: '' },
     // 快捷歌詞模板 1～20：要套哪個模板在快捷鍵設定裡選，使用者可自行增減（預設 5 個）。
     // 1～9 面板內預設 Ctrl+Alt+數字；全域一律不預綁，避免搶走 OBS／遊戲的按鍵。
     ...Array.from({ length: 20 }, (_, i) => ({ id: `template-${i + 1}`, inApp: i < 9 ? `Ctrl+Alt+Digit${i + 1}` : '', global: '' })),

@@ -3,7 +3,7 @@
  * 疊加層只讀，連上時由 socket-handler 主動推一份 <prefix>:update（活動已結束則推 <prefix>:ended）。
  * 活動是否結束只在伺服器啟動時判斷一次（見 services/seasonal-event.js）。
  */
-function createSeasonalEventHandlers({ prefix, service, endedError }) {
+function createSeasonalEventHandlers({ prefix, service, endedError, publish = (io, ...args) => io.emit(...args) }) {
   const events = ['config', 'donate', 'edit', 'remove', 'clear', 'credits', 'celebrate'].map((name) => `${prefix}:${name}`);
 
   return function registerSeasonalEventHandlers(io, socket) {
@@ -22,7 +22,7 @@ function createSeasonalEventHandlers({ prefix, service, endedError }) {
     }
 
     function reply(ack, result) {
-      if (result.ok) io.emit(`${prefix}:update`, result.state);
+      if (result.ok) publish(io, `${prefix}:update`, result.state);
       if (typeof ack === 'function') ack(result.ok ? { ok: true, state: result.state } : result);
     }
 
@@ -37,12 +37,12 @@ function createSeasonalEventHandlers({ prefix, service, endedError }) {
     socket.on(`${prefix}:clear`, (_data, ack) => reply(ack, service.clearDonations()));
     // 謝幕名單：純轉播觸發訊號，不寫 state、不持久化。
     socket.on(`${prefix}:credits`, (_data, ack) => {
-      io.emit(`${prefix}:credits`, { at: Date.now() });
+      publish(io, `${prefix}:credits`, { at: Date.now() });
       if (typeof ack === 'function') ack({ ok: true });
     });
     // 手動重播達標慶祝：同樣純轉播（達標當下的自動慶祝由疊加層自己偵測）。
     socket.on(`${prefix}:celebrate`, (_data, ack) => {
-      io.emit(`${prefix}:celebrate`, { at: Date.now() });
+      publish(io, `${prefix}:celebrate`, { at: Date.now() });
       if (typeof ack === 'function') ack({ ok: true });
     });
   };

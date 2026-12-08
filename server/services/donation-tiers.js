@@ -146,5 +146,5 @@ function toDonationEvent({ eventId = '', source = '', name = '', anonymous = fal
 
 module.exports = {
   DONATION_STEPS, DONATION_TIERS, DONATION_SOURCES, DONATION_THEMES, TIER_DURATION_MS, DEFAULT_DONATIONS, LIMITS,
-  normalizeCurrency, toTwd, formatAmount, normalizeDonationSettings, tierForTwd, toDonationEvent,
+  TWD_RATE, normalizeCurrency, toTwd, formatAmount, normalizeDonationSettings, tierForTwd, toDonationEvent,
 };

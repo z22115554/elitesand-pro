@@ -106,6 +106,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
     track.lyricTemplate = savedTemplate;
     track.jizuraSalt = trackJizuraSalt.get(trackId) || 0;
     track.playbackRate = savedSpeed;
+    ctx.onChristmasPlaybackChange?.();
     playState.currentTrack = track;
     playState.isPlaying = autoplay;
     playState.currentTrackStarted = autoplay;
@@ -273,6 +274,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
       && typeof markTrackPlayed === 'function') {
       markTrackPlayed(playState.currentTrack);
     }
+    ctx.onChristmasPlaybackChange?.();
     playState.currentTrack = null;
     playState.currentTrackStarted = false;
     playState.isPlaying = false;

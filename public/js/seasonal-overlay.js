@@ -157,7 +157,7 @@
       });
       panel.classList.add('is-celebrating');
       tagString.classList.add('is-celebrating');
-      theme.celebrate();
+      theme.celebrate?.();
       celebrateTimer = setTimeout(() => {
         panel.classList.remove('is-celebrating');
         tagString.classList.remove('is-celebrating');
@@ -307,7 +307,16 @@
 
     SocketClient.on(`${prefix}:celebrate`, celebrate);
     SocketClient.on(`${prefix}:credits`, playCredits);
-    SocketClient.on(`${prefix}:update`, render);
+    if (theme.refreshLocale) {
+      let lastState;
+      SocketClient.on(`${prefix}:update`, (state) => {
+        lastState = state;
+        render(state);
+      });
+      root.addEventListener('i18n:change', () => {
+        if (lastState) render({ ...lastState, latestId: null });
+      });
+    } else SocketClient.on(`${prefix}:update`, render);
     // 活動已結束（伺服器啟動時判斷）：重連上新伺服器的舊來源整個藏起來。
     SocketClient.on(`${prefix}:ended`, () => {
       ended = true;

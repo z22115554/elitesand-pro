@@ -312,6 +312,7 @@
     try { SoundTouchEngine.pause(); } catch (_) {}
     try { vocalsSTEngine?.pause(); } catch (_) {}
     audioPlayer.pause();
+    christmasVolume?.cancel();
     isPlaying = false;
     updatePlayButton();
     SocketClient.send('play:toggle', false);
@@ -680,12 +681,14 @@
   }
   /** 本地監聽音量（耳機路）；疊加在主音量之上，不影響對外那路。 */
   function setDualAudioHeadphoneVolume(vol) {
+    endChristmasVolume();
     dualHeadphoneVolume = Math.max(0, Math.min(3.0, Number(vol) || 0));
     if (dualHeadphoneGain) { try { dualHeadphoneGain.gain.value = dualHeadphoneVolume; } catch (e) { /* 靜默 */ } }
     try { localStorage.setItem('vk-dual-audio-headphone-volume', String(dualHeadphoneVolume)); } catch (e) { /* 靜默 */ }
   }
   /** 對外音量（OBS 擷取那路）；疊加在主音量之上，不影響本地監聽那路。 */
   function setDualAudioStreamVolume(vol) {
+    endChristmasVolume();
     dualStreamVolume = Math.max(0, Math.min(3.0, Number(vol) || 0));
     if (dualStreamGain) { try { dualStreamGain.gain.value = dualStreamVolume; } catch (e) { /* 靜默 */ } }
     try { localStorage.setItem('vk-dual-audio-stream-volume', String(dualStreamVolume)); } catch (e) { /* 靜默 */ }
@@ -1034,6 +1037,7 @@
       return false;
     }
 
+    christmasVolume?.cancel();
     const loadToken = ++stLoadToken;
     lastPlayTimeMs = startTime * 1000;
     state.currentTrackIndex = index;
@@ -1205,6 +1209,7 @@
   }
 
   function stopPlayback() {
+    christmasVolume?.cancel();
     cancelOutroPauseFinish();
     ++stLoadToken;
     audioPlayer.pause();
@@ -1318,6 +1323,7 @@
     // 立刻同步鎖定狀態，不要等 SoundTouch 非同步 decode 完才設——否則 decode 那幾百毫秒的空窗期，
     // 若又收到一次回音/重複指令，上面的提早 return 擋不住（isPlaying 當下還是舊值），
     // 會讓 SoundTouch 被啟動兩次、雪崩式狂送 play:toggle（實測會看到播放/暫停瞬間狂跳）。
+    if (!shouldPlay) christmasVolume?.cancel();
     isPlaying = shouldPlay;
     cancelOutroPauseFinish();
     if (window.AppBgm) window.AppBgm.syncWithPlayback(shouldPlay, 'pause');
@@ -1542,6 +1548,7 @@
   }
 
   function handlePlaybackEnded() {
+    christmasVolume?.cancel();
     if (practiceTakesOverEnd(isPlaying)) return;
     const playlist = state.playlist;
     const endedTrack = playlist[state.currentTrackIndex] || null;
@@ -1629,6 +1636,7 @@
   });
 
   function handleAudioError(error, source = 'play') {
+    endChristmasVolume();
     const errorLoadToken = stLoadToken;
     if (desktopRouting && dualAudioModeEnabled) reportOutputFault({ code: 'decode' });
     if (separationActive && vocalsSTEngine) { try { vocalsSTEngine.pause(); } catch (e) { /* 靜默 */ } } // 伴奏出錯下線時，避免人聲引擎孤兒繼續播放
@@ -1857,9 +1865,7 @@
     if (!force && now - lastLyricNowPaint < 150) return;
     lastLyricNowPaint = now;
     const tr = state.playlist[state.currentTrackIndex];
-    const lines = tr && Array.isArray(tr.parsedLyrics)
-      ? tr.parsedLyrics.filter((l) => l && typeof l.time === 'number' && l.text)
-      : [];
+    const lines = ChristmasCardLyrics.timedLines(tr);
     if (!lines.length) {
       dom.lyricNowLine.textContent = t(tr ? 'home.lyricNow.noTimeline' : 'home.lyricNow.empty');
       dom.lyricNowLine.classList.remove('has-word-marks');
@@ -1873,8 +1879,7 @@
       return;
     }
     const adjusted = lastPlayTimeMs + currentOffsetMs;
-    let idx = -1;
-    for (let i = 0; i < lines.length; i++) { if (lines[i].time <= adjusted) idx = i; else break; }
+    const idx = ChristmasCardLyrics.lineIndex(lines, adjusted);
     const line = idx >= 0 ? lines[idx] : lines[0];
     renderNowLineWithMarks(tr, line, idx >= 0 ? idx : 0, adjusted, idx >= 0 ? '' : '♪ ');
     if (dom.lyricNextLine) {
@@ -2261,6 +2266,29 @@
     return true;
   }
 
+  function applyChristmasVolume(volume) {
+    if (typeof AudioProcessor !== 'undefined' && AudioProcessor.setVolume) {
+      AudioProcessor.setVolume(volume, { remember: false });
+    }
+    if (!audioProcessorReady) audioPlayer.volume = volume;
+    if (stGain) stGain.gain.value = volume;
+  }
+
+  const christmasVolume = window.ChristmasVolume?.createVolumeEffect({
+    read: () => Number(dom.volumeSlider.value) / 100,
+    apply: applyChristmasVolume,
+  });
+  function endChristmasVolume({ restore = true } = {}) {
+    const id = christmasVolume?.id;
+    if (christmasVolume?.cancel({ restore })) SocketClient.send('christmas:candle:cancel', { id });
+  }
+  SocketClient.on('christmas:candle', (effect) => {
+    if (!effect || (isPlaying && dom.volumeSlider)) christmasVolume?.sync(effect);
+  });
+  SocketClient.on('connection-change', (connected) => {
+    if (!connected) christmasVolume?.cancel();
+  });
+
   if (dom.volumeSlider) {
     // 初始化：讀取 AudioProcessor 記住的音量（預設 70%）
     let initVol = 0.7;
@@ -2282,6 +2310,7 @@
       updateVolumeIconLevel(pct);
       // 每首記憶開啟且有載入歌曲時，這次調整只記給這首歌，不改預設音量
       const perSong = !transientVolumeChange && perSongVolume && rememberTrackVolume(pct);
+      endChristmasVolume({ restore: false });
       // 不論降級鏈是否已初始化，都交給 AudioProcessor 記住音量；SoundTouch 常在
       // 它之前就可播放，若只在 ready 後呼叫會造成「這次聽得到、重開又回 70%」。
       if (typeof AudioProcessor !== 'undefined' && AudioProcessor.setVolume) {
@@ -2439,6 +2468,7 @@
   }
   if (defaultVolumeSlider) {
     defaultVolumeSlider.addEventListener('input', () => {
+      endChristmasVolume();
       const pct = Math.max(0, Math.min(100, parseInt(defaultVolumeSlider.value, 10) || 0));
       if (typeof AudioProcessor !== 'undefined' && AudioProcessor.setDefaultVolume) AudioProcessor.setDefaultVolume(pct / 100);
       // 目前這首沒記憶音量時，跟著預設音量即時變化
@@ -2481,6 +2511,9 @@
   AppShared.updateMiniPlayerInfo = updateMiniPlayerInfo;
   AppShared.updateOffsetDisplay = updateOffsetDisplay;
   AppShared.isPlaying = () => isPlaying;
+  AppShared.christmasCardPlayback = () => ({
+    track: (state.playlist || [])[state.currentTrackIndex] || null, playing: isPlaying, adjustedMs: lastPlayTimeMs + currentOffsetMs,
+  });
   AppShared.getPracticePlaybackSnapshot = getPracticePlaybackSnapshot;
   AppShared.subscribePracticePlayback = subscribePracticePlayback;
   AppShared.seekPracticeTo = seekPracticeTo;

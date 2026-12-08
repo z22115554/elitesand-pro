@@ -1651,6 +1651,7 @@
           source: `Twitch · ${requester}`,
           sourceKey: 'import.job.twitchSource',
           sourceVars: { requester },
+          requestedBy: req.requester || req.userName || null,
           assessment: req.assessment || null,
           placement,
         });
