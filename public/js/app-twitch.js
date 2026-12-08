@@ -478,7 +478,7 @@
       const enabledLabel = window.I18n
         ? window.I18n.t(settings.enabled ? 'common.enabled' : 'common.disabled')
         : (settings.enabled ? '啟用' : '停用');
-      el('twitch-command-preview').textContent = `${enabledLabel}｜${settings.command || '—'}${definition.usage ? ` ${definition.usage}` : (activeCommandKey === 'request' ? ' <YouTube URL>' : '')}｜${tr(definition.description)}`;
+      el('twitch-command-preview').textContent = `${enabledLabel}｜${settings.command || '—'}${definition.usage ? ` ${definition.usage}` : (activeCommandKey === 'request' ? ` <${tr('歌名或 YouTube 單曲連結')}>` : '')}｜${tr(definition.description)}`;
     }
     return validation;
   }
@@ -1281,7 +1281,7 @@
     if (!definition || !reply) return;
     const group = TwitchReplySettings.REPLY_GROUPS.find((item) => item.key === definition.group);
     el('twitch-reply-editor').dataset.twitchReplyKey = activeReplyKey;
-    el('twitch-reply-editor-label').textContent = definition.label;
+    el('twitch-reply-editor-label').textContent = tr(definition.label);
     el('twitch-reply-editor-group').textContent = group?.label || '';
     el('twitch-reply-item-enabled').checked = reply.enabled;
     el('twitch-reply-template').value = reply.template;

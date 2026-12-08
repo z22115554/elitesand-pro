@@ -7,6 +7,8 @@
 const TwitchReplySettings = (() => {
   'use strict';
 
+  const LINK_ONLY_REPLY_TEMPLATE = '請在 {command} 後附上 YouTube 連結，例如：{command} https://youtu.be/…';
+  const INVALID_LINK_REPLY_TEMPLATE = '請在 {command} 後輸入歌名（可加歌手）或貼 YouTube 單曲連結。';
   const MAX_MESSAGE_LENGTH = 500;
   const REPLY_MODES = Object.freeze(['reply', 'mention', 'plain']);
   const VARIABLE_DEFINITIONS = Object.freeze([
@@ -64,7 +66,7 @@ const TwitchReplySettings = (() => {
     { key: 'cooldownActive', group: 'restrictions', label: '指令冷卻中', defaultEnabled: true, defaultTemplate: '操作太快了，請再等 {seconds} 秒。' },
     { key: 'userLimitReached', group: 'restrictions', label: '每人待確認已達上限', defaultEnabled: true, defaultTemplate: '你已有 {limit} 首歌等待確認，請等主播處理後再點。' },
     { key: 'durationExceeded', group: 'restrictions', label: '歌曲超過長度限制', defaultEnabled: true, defaultTemplate: '這首歌長度 {duration}，超過目前 {limit} 分鐘的限制。' },
-    { key: 'invalidLink', group: 'restrictions', label: '沒有附有效的 YouTube 連結', defaultEnabled: true, defaultTemplate: '請在 {command} 後附上 YouTube 連結，例如：{command} https://youtu.be/…' },
+    { key: 'invalidLink', group: 'restrictions', label: '沒有附有效的 YouTube 連結', defaultEnabled: true, defaultTemplate: INVALID_LINK_REPLY_TEMPLATE },
     { key: 'playlistNotAllowed', group: 'restrictions', label: '貼了播放清單連結', defaultEnabled: true, defaultTemplate: '點歌只接受單曲連結，不接受播放清單。' },
     { key: 'duplicatePending', group: 'restrictions', label: '重複點同一首歌', defaultEnabled: true, defaultTemplate: '這首歌已在目前的重複檢查範圍內，不需重複點歌。' },
     { key: 'blockedRequest', group: 'restrictions', label: '命中黑名單規則', defaultEnabled: true, defaultTemplate: '這次點歌不符合目前規則：{reason}' },
@@ -76,6 +78,9 @@ const TwitchReplySettings = (() => {
     { key: 'panelUnavailable', group: 'restrictions', label: '控制面板沒有開啟', defaultEnabled: true, defaultTemplate: '目前控制面板未開啟，暫時無法接收點歌。' },
     { key: 'hostRejected', group: 'failures', label: '主播拒絕歌曲', defaultEnabled: true, defaultTemplate: '主播暫時略過了這首點歌，可以換一首再試～' },
     { key: 'importFailure', group: 'failures', label: '永久匯入失敗', defaultEnabled: true, defaultTemplate: '點歌失敗：{reason}' },
+    { key: 'songNameNotFound', group: 'failures', label: '歌名搜尋找不到', defaultEnabled: true, defaultTemplate: '找不到可點的歌曲，請加上歌手名稱或貼 YouTube 單曲連結。' },
+    { key: 'songNameSearchBusy', group: 'failures', label: '正在搜尋另一首點歌', defaultEnabled: true, defaultTemplate: '正在搜尋另一首點歌，請稍後再試或貼 YouTube 單曲連結。' },
+    { key: 'songNameSearchFailed', group: 'failures', label: '歌名搜尋暫時失敗', defaultEnabled: true, defaultTemplate: '目前無法搜尋歌名，請稍後再試或貼 YouTube 單曲連結。' },
     { key: 'retryableFailure', group: 'failures', label: '暫時匯入失敗、等待重試', defaultEnabled: false, defaultTemplate: '這首歌暫時匯入失敗，主播可以重新嘗試。' },
     { key: 'requestExpired', group: 'failures', label: '等待確認超過 30 分鐘', defaultEnabled: true, defaultTemplate: '點歌等待確認逾時，已自動取消；歡迎重新點歌。' },
     { key: 'requestCancelFailed', group: 'failures', label: '觀眾取消暫時失敗', defaultEnabled: true, defaultTemplate: '這筆點歌目前無法取消，請稍後再試。' },
@@ -153,7 +158,10 @@ const TwitchReplySettings = (() => {
       const incoming = value.replies[definition.key];
       if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return;
       if (typeof incoming.enabled === 'boolean') defaults.replies[definition.key].enabled = incoming.enabled;
-      if (typeof incoming.template === 'string' && validateTemplate(incoming.template).valid) {
+      // 存檔裡的「沒附連結」若還是舊版預設文字（只提連結），沿用新的預設，讓觀眾知道也能打歌名；
+      // 主播自己改過的文字照舊保留。
+      const oldDefault = definition.key === 'invalidLink' && incoming.template === LINK_ONLY_REPLY_TEMPLATE;
+      if (!oldDefault && typeof incoming.template === 'string' && validateTemplate(incoming.template).valid) {
         defaults.replies[definition.key].template = incoming.template;
       }
     });
@@ -203,6 +211,8 @@ const TwitchReplySettings = (() => {
     VARIABLE_DEFINITIONS,
     REPLY_GROUPS,
     REPLY_DEFINITIONS,
+    INVALID_LINK_REPLY_TEMPLATE,
+    LINK_ONLY_REPLY_TEMPLATE,
     getDefaults,
     normalizeSettings,
     validateTemplate,

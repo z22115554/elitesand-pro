@@ -280,7 +280,11 @@ const TwitchRequestSettings = require('../public/js/twitch-request-settings');
 const TwitchRewardSettings = require('../public/js/twitch-reward-settings');
 
 test('Twitch 自訂回覆契約涵蓋點歌生命週期、管理員操作與變數拼字', () => {
-  eq(TwitchReplySettings.REPLY_DEFINITIONS.length, 49);
+  // 既有回覆＋歌名點歌的三個（找不到、正在搜尋另一首、搜尋暫時失敗）
+  eq(TwitchReplySettings.REPLY_DEFINITIONS.length, 52);
+  for (const key of ['songNameNotFound', 'songNameSearchBusy', 'songNameSearchFailed']) {
+    ok(TwitchReplySettings.REPLY_DEFINITIONS.some((definition) => definition.key === key), key);
+  }
   const defaults = TwitchReplySettings.getDefaults();
   eq(defaults.enabled, true);
   eq(defaults.replies.retryableFailure.enabled, false);

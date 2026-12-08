@@ -14,7 +14,8 @@ process.env.ELITESAND_LOGS_DIR = path.join(root, 'logs');
 
 const audioPath = require.resolve('../server/services/audio-processor');
 const oldAudio = require.cache[audioPath];
-require.cache[audioPath] = { id: audioPath, filename: audioPath, loaded: true, exports: {} };
+const stubAudioProcessor = {};
+require.cache[audioPath] = { id: audioPath, filename: audioPath, loaded: true, exports: stubAudioProcessor };
 const { TwitchService } = require('../server/services/twitch-service');
 if (oldAudio) require.cache[audioPath] = oldAudio;
 else delete require.cache[audioPath];
@@ -341,4 +342,264 @@ test('control panel preserves import outcome when Twitch acknowledgement fails',
   assert.match(ui, /if \(!imported\)/);
   assert.match(ui, /twitch:song-request:dismiss/);
   assert.match(socket, /dismissSongRequestLocally/);
+});
+
+function songNameFixture() {
+  const f = fixture();
+  const accepted = [], searched = [], metadata = [], reasons = [];
+  f.service.onSongRequest = request => { accepted.push(request); return true; };
+  f.service.sendCommandReply = async (_event, key, values) => { reasons.push([key, values?.reason]); };
+  f.service.fetchYouTubeMetadata = async url => {
+    metadata.push(url);
+    return { title: '周杰倫 稻香', author: '周杰倫', duration: 223, metadataAvailable: true };
+  };
+  f.service.lookupSongRequestName = async name => {
+    searched.push(name); return { videoId: '9bZkp7q19f0' };
+  };
+  let id = 0;
+  const send = (text, user = 'two') => f.service.handleChatMessage({
+    message_id: `typed-song-${++id}`, chatter_user_id: user, chatter_user_login: user,
+    chatter_user_name: user, badges: [], message: { text },
+  });
+  return { ...f, accepted, searched, metadata, reasons, send };
+}
+
+test('chat accepts a Unicode song name as the same cancellable pending request as a URL', async () => {
+  const f = songNameFixture();
+  await f.send('！點歌  稻香');
+  assert.deepEqual(f.searched, ['稻香']);
+  assert.deepEqual(f.metadata, ['https://www.youtube.com/watch?v=9bZkp7q19f0']);
+  assert.equal(f.accepted.length, 1);
+  assert.equal(f.accepted[0].title, '周杰倫 稻香');
+  const id = f.accepted[0].requestId;
+  assert.equal(f.service.pendingRequests.get(id).source, 'chat');
+  assert.ok(f.replies.includes('received'));
+  await f.send('!取消點歌');
+  assert.equal(f.service.pendingRequests.has(id), false);
+});
+
+test('direct links, playlists, invalid external links and rewards never become name searches', async () => {
+  const f = songNameFixture();
+  await f.send('!點歌 https://youtu.be/aqz-KE-bpKQ');
+  await f.send('!點歌 https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PL12345');
+  await f.send('!點歌 https://example.org/watch');
+  await f.send('!點歌 youtu.be');
+  f.service.getPracticeHistoryService = () => ({ getSettings: () => ({ viewerRequestsEnabled: true }) });
+  await f.send('!挑戰 90 稻香');
+  await f.service.handleSongRequestInput({ event: {}, requestId: 'reward-no-keyword',
+    url: '稻香', command: '!點歌', source: 'channel-points' });
+  assert.deepEqual(f.searched, []);
+  assert.deepEqual(f.metadata, ['https://youtu.be/aqz-KE-bpKQ']);
+  assert.equal(f.accepted.length, 1);
+  assert.ok(f.replies.includes('playlistNotAllowed'));
+  assert.ok(f.replies.includes('invalidLink'));
+});
+
+test('paused requests and full queues cannot start a keyword lookup', async () => {
+  const f = songNameFixture();
+  const rules = f.service.requestSettings;
+  f.service.setRequestSettings({ ...rules, enabled: false });
+  await f.send('!點歌 稻香');
+  assert.deepEqual(f.searched, []);
+  f.service.setRequestSettings({ ...rules, enabled: true, maxPending: 1 });
+  await f.send('!點歌 稻香');
+  assert.deepEqual(f.searched, []);
+  assert.ok(f.replies.includes('queueFull'));
+});
+
+test('busy, not found and failed name lookups use configurable replies and release the slot', async () => {
+  const f = songNameFixture();
+  const messages = [];
+  delete f.service.sendConfiguredReply;
+  delete f.service.sendCommandReply;
+  f.service.sendChatReply = async (_event, message) => { messages.push(message); };
+
+  function resetReplyCooldown() {
+    f.service.chatReplyUserCooldowns.clear();
+    f.service.lastChatReplyAt = 0;
+  }
+
+  async function exercise() {
+    // Use the real reply path and start each attempt outside its flood limits.
+    let finish;
+    f.service.lookupSongRequestName = () => new Promise(resolve => { finish = resolve; });
+    const running = f.send('!點歌 稻香');
+    await new Promise(setImmediate);
+    await f.send('!點歌 七里香', 'three');
+    resetReplyCooldown();
+    finish(null);
+    await running;
+    resetReplyCooldown();
+    f.service.lookupSongRequestName = async () => { throw new Error('offline'); };
+    await f.send('!點歌 稻香');
+    resetReplyCooldown();
+    assert.equal(f.accepted.length, 0);
+    assert.equal(f.service.songNameLookupPending, false);
+  }
+
+  await exercise();
+  assert.equal(messages.length, 3);
+  assert.match(messages[0], /正在搜尋/);
+  assert.match(messages[1], /找不到/);
+  assert.match(messages[2], /目前無法搜尋/);
+
+  const keys = ['songNameSearchBusy', 'songNameNotFound', 'songNameSearchFailed'];
+  f.service.setReplySettings({ replies: Object.fromEntries(keys.map(key => [key, { enabled: false }])) });
+  messages.length = 0;
+  await exercise();
+  assert.deepEqual(messages, []);
+
+  f.service.setReplySettings({ replies: Object.fromEntries(keys.map(key => [key, { template: key }])) });
+  await exercise();
+  assert.deepEqual(messages, keys);
+});
+
+test('late matches cannot bypass current rules or duplicate video checks', async () => {
+  const f = songNameFixture();
+  const rules = f.service.requestSettings;
+  f.service.lookupSongRequestName = async () => {
+    f.service.setRequestSettings({ ...rules, enabled: false });
+    return { videoId: '9bZkp7q19f0' };
+  };
+  await f.send('!點歌 稻香');
+  assert.equal(f.metadata.length, 0);
+  assert.equal(f.reasons.at(-1)[0], 'requestDisabled');
+  f.service.setRequestSettings({ ...rules, enabled: true, duplicateScope: 'pending' });
+  f.service.lookupSongRequestName = async () => ({ videoId: 'dQw4w9WgXcQ' });
+  await f.send('!點歌 稻香');
+  assert.equal(f.metadata.length, 0);
+  assert.ok(f.replies.includes('duplicatePending'));
+});
+
+test('song-name lookup reuses a bounded search with Music preference and skips unsuitable videos', async () => {
+  const f = fixture();
+  let options;
+  const music = { videoId: '123456789ab', title: 'Daoxiang', source: 'youtube-music' };
+  const fallback = [
+    { videoId: 'abcdefghijk', title: '稻香 直播', source: 'youtube-music', unavailable: true },
+    { videoId: 'lmnopqrstuv', title: '稻香 Shorts', source: 'youtube-music', isShort: true },
+    { videoId: 'wxyz0123456', title: '稻香合輯', source: 'youtube-music', isCompilation: true },
+    { videoId: '0123456789a', title: '另一首歌' },
+    { videoId: '9bZkp7q19f0', title: '周杰倫 稻香' },
+    { videoId: '23456789abc', title: '稻香', source: 'youtube-music', metadataPending: true },
+  ];
+  stubAudioProcessor.searchYouTube = async (_query, opts) => {
+    options = opts;
+    return { results: [...fallback, music] };
+  };
+  try {
+    const choice = await f.service.lookupSongRequestName('稻香');
+    assert.equal(choice.videoId, music.videoId);
+    stubAudioProcessor.searchYouTube = async () => ({ results: fallback });
+    assert.equal((await f.service.lookupSongRequestName('稻香')).videoId, '9bZkp7q19f0');
+    assert.equal(options.limit, 5);
+    assert.equal(options.includeMusic, true);
+    assert.equal(options.timeoutMs, 8000);
+    assert.equal(typeof options.onUpdate, 'function');
+  } finally { delete stubAudioProcessor.searchYouTube; }
+});
+
+test('the streamer can reject a searched match, and direct links still work during a lookup', async () => {
+  const f = songNameFixture();
+  let settle;
+  f.service.lookupSongRequestName = () => new Promise(resolve => { settle = resolve; });
+  const waiting = f.send('!點歌 稻香');
+  await new Promise(setImmediate);
+  await f.send('!點歌 https://youtu.be/aqz-KE-bpKQ', 'another-viewer');
+  assert.equal(f.accepted.length, 1);
+  settle({ videoId: '9bZkp7q19f0' });
+  await waiting;
+  assert.equal(f.accepted.length, 2);
+  const { requestId } = f.accepted[1];
+  await f.service.completeSongRequest({ requestId, success: false, rejected: true });
+  assert.equal(f.service.pendingRequests.has(requestId), false);
+  assert.equal(f.service.getRequestHistory(10).find(row => row.video.id === '9bZkp7q19f0')?.result, 'rejected');
+});
+
+test('while a title match loads its video details, pausing chat requests stops admission', async () => {
+  const f = songNameFixture();
+  let settle;
+  f.service.fetchYouTubeMetadata = () => new Promise(resolve => { settle = resolve; });
+  const task = f.send('!點歌 稻香');
+  await new Promise(setImmediate);
+  assert.equal(typeof settle, 'function');
+  f.service.setRequestSettings({ ...f.service.requestSettings, enabled: false });
+  settle({ title: '稻香', author: '周杰倫', duration: 223, metadataAvailable: true });
+  await task;
+  assert.equal(f.accepted.length, 0);
+  assert.equal(f.reasons.at(-1)?.[0], 'requestDisabled');
+  assert.equal(f.service.songNameLookupPending, false);
+});
+
+test('while a title match loads its video details, restricting chat requests stops admission', async () => {
+  const f = songNameFixture();
+  let settle;
+  f.service.fetchYouTubeMetadata = () => new Promise(resolve => { settle = resolve; });
+  const task = f.send('!點歌 稻香');
+  await new Promise(setImmediate);
+  assert.equal(typeof settle, 'function');
+  const current = f.service.requestSettings;
+  f.service.setRequestSettings({ ...current, commands: { ...current.commands,
+    request: { ...current.commands.request, permissionLevel: 'moderator' } } });
+  settle({ title: '稻香', author: '周杰倫', duration: 223, metadataAvailable: true });
+  await task;
+  assert.equal(f.accepted.length, 0);
+  assert.equal(f.reasons.at(-1)?.[0], 'permissionDenied');
+});
+
+test('song names reach the player review lane and leave the live lane alone', async () => {
+  const f = songNameFixture(), playerRequests = [];
+  f.service.setRequestRouter(() => ({
+    lane: 'player', mode: 'review',
+    accept: request => { playerRequests.push(request); return true; },
+  }));
+  await f.send('!點歌 稻香');
+  assert.deepEqual(f.searched, ['稻香']);
+  assert.equal(playerRequests.length, 1);
+  assert.equal(playerRequests[0].lane, 'player');
+  assert.equal(f.service.pendingInLane('player')[0].requestId, playerRequests[0].requestId);
+  assert.equal(f.service.pendingInLane('live').length, 1);
+  assert.equal(f.accepted.length, 0);
+  assert.ok(f.replies.includes('received'));
+});
+
+test('player mode with requests off blocks song names before searching', async () => {
+  const f = songNameFixture();
+  f.service.setRequestRouter(() => ({ lane: 'player', mode: 'off' }));
+  await f.send('!點歌 稻香');
+  assert.deepEqual(f.searched, []);
+  assert.deepEqual(f.metadata, []);
+  assert.equal(f.service.pendingInLane('player').length, 0);
+  assert.ok(f.replies.includes('requestDisabled'));
+});
+
+test('a real redemption with song-name text refunds without searching', async () => {
+  const f = songNameFixture(), updates = [];
+  f.service.rewardSettings = { enabled: true, rewardId: 'test-reward', cost: 500 };
+  f.service.updateRewardRedemptionStatus = async (redemption, status) => { updates.push([redemption.id, status]); };
+  await f.service.handleRewardRedemption({
+    id: 'text-redemption', user_id: 'two', user_input: '稻香', reward: { id: 'test-reward' },
+  });
+  assert.deepEqual(updates, [['text-redemption', 'CANCELED']]);
+  assert.deepEqual(f.searched, []);
+  assert.deepEqual(f.metadata, []);
+  assert.ok(f.replies.includes('rewardRefunded'));
+});
+
+test('saved replies still holding the old link-only hint move to the song-name hint; custom text stays', () => {
+  const TwitchReplySettings = require('../public/js/twitch-reply-settings.js');
+  const oldDefault = TwitchReplySettings.normalizeSettings({ enabled: true, replyMode: 'reply', replies: {
+    invalidLink: { enabled: true, template: TwitchReplySettings.LINK_ONLY_REPLY_TEMPLATE },
+  } });
+  assert.equal(oldDefault.replies.invalidLink.template, TwitchReplySettings.INVALID_LINK_REPLY_TEMPLATE);
+  const custom = TwitchReplySettings.normalizeSettings({ enabled: true, replyMode: 'reply', replies: {
+    invalidLink: { enabled: false, template: '請貼連結喔 {command}' },
+  } });
+  assert.equal(custom.replies.invalidLink.template, '請貼連結喔 {command}');
+  assert.equal(custom.replies.invalidLink.enabled, false);
+  // 新增的三個回覆，舊存檔沒有也會補上預設
+  for (const key of ['songNameNotFound', 'songNameSearchBusy', 'songNameSearchFailed']) {
+    assert.equal(custom.replies[key].enabled, true);
+    assert.ok(custom.replies[key].template.length > 0);
+  }
 });

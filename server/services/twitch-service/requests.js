@@ -4,7 +4,37 @@
 const { crypto, parseYouTubeUrl, isSingleVideoInMix, AudioProcessor, TwitchReplySettings, TwitchRequestSettings, log, REQUEST_TTL_MS, ADMIN_ACTION_TIMEOUT_MS, CHAT_REPLY_USER_COOLDOWN_MS, CHAT_REPLY_GLOBAL_COOLDOWN_MS, HISTORY_MAX_ENTRIES, HISTORY_MAX_AGE_MS, normalizeShortRequestId, safeHistoryText, safeHistoryUrl, wait, toTimestamp, formatDuration, requesterKey, normalizeRequestSessionState } = require('./shared');
 const { describe, keyName } = require('../../../public/js/song-key-format');
 
+const SONG_NAME_SEARCH_TIMEOUT_MS = 8000;
+const SONG_NAME_SEARCH_LIMIT = 5;
+const URL_LIKE_REQUEST = /(?:[a-z][a-z\d+.-]*:\/\/|(?:^|\s)(?:https?:|www\.|(?:[\w-]+\.)+[a-z]{2,}(?:[\s/:?#]|$)))/iu;
+const foldSearchTitle = (value) => String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+function currentSongNameRefusal(settings, event) {
+  const rules = settings || TwitchRequestSettings.getDefaults();
+  const currentCommand = TwitchRequestSettings.getCommand(rules, 'request');
+  if (!rules.enabled || !currentCommand?.enabled) return 'requestDisabled';
+  if (!TwitchRequestSettings.permissionAllows(event, currentCommand.permissionLevel)) return 'permissionDenied';
+  return null;
+}
+
 module.exports = {
+  async lookupSongRequestName(query) {
+    const { results, partial } = await AudioProcessor.searchYouTube(query, {
+      limit: SONG_NAME_SEARCH_LIMIT,
+      includeMusic: true,
+      timeoutMs: SONG_NAME_SEARCH_TIMEOUT_MS,
+      onUpdate: () => {},
+    });
+    const candidates = results.filter((row) => row?.title && /^[A-Za-z0-9_-]{6,18}$/.test(row.videoId || '')
+      && !row.metadataPending && !row.unavailable && !row.isShort && !row.isCompilation);
+    const needle = foldSearchTitle(query);
+    const titleMatches = (row) => foldSearchTitle(row.title).includes(needle);
+    const music = candidates.filter((row) => row.source === 'youtube-music');
+    const candidate = music.find(titleMatches) || music[0] || candidates.find(titleMatches) || candidates[0];
+    if (!candidate && partial) throw new Error('YouTube 搜尋未完成');
+    return candidate || null;
+  },
+
   setReplySettings(settings) {
     this.replySettings = TwitchReplySettings.normalizeSettings(settings);
     return this.replySettings;
@@ -518,6 +548,7 @@ module.exports = {
     const permission = TwitchRequestSettings.PERMISSION_LEVELS.find((level) => level.key === requestCommand.permissionLevel)?.label || '所有觀眾';
     const details = [
       rules.enabled ? '目前開放' : '目前暫停',
+      '可輸入歌名（可加歌手）或貼 YouTube 單曲連結',
       permission,
       rules.perUserPending > 0 ? `每人最多 ${rules.perUserPending} 首待確認` : '每人待確認不限首數',
       rules.maxDurationMinutes > 0 ? `最長 ${rules.maxDurationMinutes} 分鐘` : '歌曲長度不限',
@@ -906,7 +937,7 @@ module.exports = {
       const targetScore = argument ? Number(argument[1]) : NaN;
       if (!Number.isFinite(targetScore) || targetScore < 0 || targetScore > 100) {
         if (!fairnessExempt) this.recordCommandCooldown(match.key, commandSettings, event);
-        await this.rejectSongRequest({ event, key: 'invalidLink', values: { command },
+        await this.rejectSongRequest({ event, key: 'invalidLink', values: { command, linkOnly: true },
           reason: '挑戰格式：!挑戰 0～100 的目標分數 YouTube 單曲連結' });
         return;
       }
@@ -917,35 +948,40 @@ module.exports = {
     if (!fairnessExempt) this.recordCommandCooldown(match.key, commandSettings, event);
   },
 
-  async handleSongRequestInput({ event, requestId, url, command, source, redemption = null, challenge = null }) {
+  async handleSongRequestInput({ event, requestId, url, command, source, redemption = null, challenge = null, resolvedFromName = false }) {
     const rules = this.requestSettings || TwitchRequestSettings.getDefaults();
     const history = this.historyContext({ event, source, url, redemption });
     const parsedUrl = parseYouTubeUrl(url);
+    const name = String(url || '').replace(/\s+/g, ' ').trim();
+    const searchByName = source === 'chat' && !redemption && !challenge && !parsedUrl
+      && name.length >= 2 && name.length <= 100 && !name.startsWith('-')
+      && !/[\u0000-\u001f\u007f]/u.test(name) && !URL_LIKE_REQUEST.test(name.normalize('NFKC'));
     history.videoId = parsedUrl?.videoId || '';
-    if (!parsedUrl?.videoId) {
-      await this.rejectSongRequest({ event, key: 'invalidLink', values: { command }, redemption, reason: '沒有提供有效的 YouTube 單曲連結', history });
+    if (!parsedUrl?.videoId && !searchByName) {
+      await this.rejectSongRequest({ event, key: 'invalidLink', values: { command, linkOnly: !!challenge }, redemption,
+        reason: '沒有提供有效的 YouTube 單曲連結', history });
       return false;
     }
-    if (parsedUrl.playlistId && !isSingleVideoInMix(parsedUrl)) {
+    if (parsedUrl?.playlistId && !isSingleVideoInMix(parsedUrl)) {
       await this.rejectSongRequest({ event, key: 'playlistNotAllowed', values: { url }, redemption, reason: '播放清單連結不屬於單曲點歌', history });
       return false;
     }
     // 觀眾從 YouTube 自動合輯（list=RD…&start_radio=1）複製的單曲網址：只留影片本身，
     // 後面查資料、記錄、匯入都不帶那串合輯參數。
-    if (parsedUrl.playlistId) url = `https://www.youtube.com/watch?v=${parsedUrl.videoId}`;
+    if (parsedUrl?.playlistId) url = `https://www.youtube.com/watch?v=${parsedUrl.videoId}`;
     const preMetadataBlock = TwitchRequestSettings.findBlacklistMatch(rules, {
-      event, videoId: parsedUrl.videoId, phase: 'pre',
+      event, videoId: parsedUrl?.videoId, phase: 'pre',
     });
     if (preMetadataBlock) {
       const reason = preMetadataBlock.reason || '這位使用者或影片已被點歌規則封鎖';
-      this.notifyRouteBlocked(this.activeRequestRoute(), { videoId: parsedUrl.videoId, event, reason });
+      this.notifyRouteBlocked(this.activeRequestRoute(), { videoId: parsedUrl?.videoId, event, reason });
       await this.rejectSongRequest({ event, key: 'blockedRequest', values: { url, reason }, redemption, reason, history });
       return false;
     }
     // 播放模式：先看「絕對不播」（不管誰點、不管哪種收歌方式，管理員也不例外），再看收不收點歌。
     let route = this.activeRequestRoute();
     if (route) {
-      const neverPlay = this.routeBlockMatch(route, { videoId: parsedUrl.videoId });
+      const neverPlay = parsedUrl?.videoId && this.routeBlockMatch(route, { videoId: parsedUrl.videoId });
       if (neverPlay) {
         const reason = neverPlay.reason || '這首歌在黑名單裡';
         this.notifyRouteBlocked(route, { title: '', videoId: parsedUrl.videoId, event, reason });
@@ -973,7 +1009,7 @@ module.exports = {
       await this.rejectSongRequest({ event, key: 'sessionLimit', values: { url, limit: rules.sessionRequestLimit }, redemption, reason: '本場點歌已達總上限', history });
       return false;
     }
-    if (!fairnessExempt) {
+    if (!fairnessExempt && parsedUrl?.videoId) {
       const duplicateAt = this.duplicateScopeMatch(parsedUrl.videoId, route);
       if (duplicateAt) {
         await this.rejectSongRequest({ event, key: 'duplicatePending', values: { url, reason: duplicateAt }, redemption, reason: `同一首歌已在${duplicateAt}`, history });
@@ -991,6 +1027,41 @@ module.exports = {
         return false;
       }
     }
+    if (searchByName) {
+      // A channel can resolve one typed name at a time. URL requests do not
+      // acquire this slot, so the existing direct-link path stays available.
+      if (this.songNameLookupPending) {
+        await this.sendCommandReply(event, 'songNameSearchBusy', { command });
+        return false;
+      }
+      this.songNameLookupPending = true;
+      try {
+        let candidate;
+        try {
+          candidate = await this.lookupSongRequestName(name);
+        } catch (error) {
+          log.warn(`Twitch 歌名點歌搜尋失敗：${error.message}`);
+          await this.sendCommandReply(event, 'songNameSearchFailed', { command });
+          return false;
+        }
+        if (!candidate) {
+          await this.sendCommandReply(event, 'songNameNotFound', { command });
+          return false;
+        }
+        // Recheck current settings and queue limits after the asynchronous
+        // lookup, then use the original metadata and streamer approval path.
+        const refusal = currentSongNameRefusal(this.requestSettings, event);
+        if (refusal) {
+          await this.sendCommandReply(event, refusal, { command });
+          return false;
+        }
+        return await this.handleSongRequestInput({ event, requestId, command, source, resolvedFromName: true,
+          url: `https://www.youtube.com/watch?v=${candidate.videoId}` });
+      } finally {
+        this.songNameLookupPending = false;
+      }
+    }
+
     let metadata;
     try {
       metadata = await this.fetchYouTubeMetadata(url);
@@ -1006,6 +1077,15 @@ module.exports = {
         historyResult: 'failed',
       });
       return false;
+    }
+    // The title path waits twice: for a search match, then for video details.
+    // Do not add a late match after the host has paused or restricted requests.
+    if (resolvedFromName) {
+      const refusal = currentSongNameRefusal(this.requestSettings, event);
+      if (refusal) {
+        await this.sendCommandReply(event, refusal, { command });
+        return false;
+      }
     }
     history.metadata = metadata;
     const postMetadataBlock = TwitchRequestSettings.findBlacklistMatch(rules, {
@@ -1161,7 +1241,11 @@ module.exports = {
     const settings = this.replySettings || TwitchReplySettings.getDefaults();
     const reply = settings.replies && settings.replies[replyKey];
     if (!settings.enabled || !reply || !reply.enabled) return { sent: false, skipped: true };
-    const text = TwitchReplySettings.renderTemplate(reply.template, {
+    const template = replyKey === 'invalidLink' && values.linkOnly
+      && reply.template === TwitchReplySettings.INVALID_LINK_REPLY_TEMPLATE
+      ? TwitchReplySettings.LINK_ONLY_REPLY_TEMPLATE
+      : reply.template;
+    const text = TwitchReplySettings.renderTemplate(template, {
       user: event?.chatter_user_name || event?.chatter_user_login || '觀眾',
       command: TwitchRequestSettings.getCommand(this.requestSettings, 'request')?.command || this.config.twitchRequestCommand || '!點歌',
       title: '', artist: '', reason: '', position: '', queue: '', url: '',
