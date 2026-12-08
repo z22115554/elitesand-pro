@@ -121,3 +121,64 @@ test('one available output keeps the dual route visible and lets the user turn i
   assert.equal(toggle.disabled, false);
   assert.deepEqual(changes, [false], 'reconnecting does not enable the route automatically');
 });
+
+function hotplugFixture() {
+  const start = source.indexOf("  navigator.mediaDevices?.addEventListener?.('devicechange'");
+  const end = source.indexOf('\n\n  /**', start);
+  assert.ok(start >= 0 && end > start);
+  const waiting = [], faults = [];
+  let onChange;
+  const inputs = {
+    navigator: { mediaDevices: {
+      addEventListener(_type, listener) { onChange = listener; },
+      enumerateDevices() { return new Promise(resolve => waiting.push(resolve)); },
+    } },
+    reportOutputFault: issue => faults.push([issue.code, issue.role]),
+    rememberAudioOutputLabels() {},
+    isPlaying: true,
+    dualAudioModeEnabled: true,
+    dualSinkAppliedKey: 'applied',
+    dualSinkGeneration: 1,
+    dualHeadphoneDeviceId: 'headset',
+    dualStreamDeviceId: 'broadcast',
+    currentEntryUsesSingleOutput: () => false,
+    desktopRouting: true,
+  };
+  vm.runInNewContext('let outputDeviceProbeId = 0;\n' + source.slice(start, end), inputs);
+  return {
+    inputs, faults,
+    change: () => onChange(),
+    reply: (index, devices) => waiting[index](devices.map(deviceId => ({ kind: 'audiooutput', deviceId }))),
+  };
+}
+
+test('a slower device list cannot stop audio after the latest device change finds both outputs', async () => {
+  const h = hotplugFixture();
+  const older = h.change(), latest = h.change();
+  h.reply(1, ['headset', 'broadcast']);
+  await latest;
+  h.reply(0, ['headset']);
+  await older;
+  assert.deepEqual(h.faults, []);
+});
+
+test('an obsolete probe cannot stop a newer routing generation with the same IDs', async () => {
+  const h = hotplugFixture();
+  const older = h.change();
+  h.inputs.dualSinkGeneration++;
+  h.reply(0, ['broadcast']);
+  await older;
+  assert.deepEqual(h.faults, []);
+});
+
+test('the latest device list still stops dual-route output when the monitor or program is missing', async () => {
+  for (const [devices, role] of [[['headset'], 'program'], [['broadcast'], 'monitor']]) {
+    const h = hotplugFixture();
+    const older = h.change(), latest = h.change();
+    h.reply(1, devices);
+    await latest;
+    h.reply(0, ['headset', 'broadcast']);
+    await older;
+    assert.deepEqual(h.faults, [['removed', role]]);
+  }
+});

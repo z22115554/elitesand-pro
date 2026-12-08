@@ -259,6 +259,7 @@
   let outputFault = null;
   let singleOutputEntry = null;
   let lastDeviceNotice = 0;
+  let outputDeviceProbeId = 0;
 
   function rememberAudioOutputLabels(devices) {
     for (const device of devices) {
@@ -368,6 +369,7 @@
 
 
   navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+    const probeId = ++outputDeviceProbeId;
     if (!desktopRouting || !isPlaying) return;
     if (!dualAudioModeEnabled || currentEntryUsesSingleOutput()) {
       const now = Date.now();
@@ -379,8 +381,12 @@
     }
     const appliedKey = dualSinkAppliedKey;
     if (!appliedKey) return;
+    const routingGeneration = dualSinkGeneration;
     const outputs = await navigator.mediaDevices.enumerateDevices().catch(() => null);
-    if (!isPlaying || appliedKey !== dualSinkAppliedKey || currentEntryUsesSingleOutput() || !outputs) return;
+    // An older device snapshot can arrive after a replug or after the same
+    // output IDs have been reopened. It cannot stop the current playback.
+    if (probeId !== outputDeviceProbeId || routingGeneration !== dualSinkGeneration) return;
+    if (!isPlaying || !dualAudioModeEnabled || appliedKey !== dualSinkAppliedKey || currentEntryUsesSingleOutput() || !outputs) return;
     rememberAudioOutputLabels(outputs);
     const available = (id) => outputs.some((device) => device.kind === 'audiooutput' && device.deviceId === id);
     if (!available(dualHeadphoneDeviceId)) reportOutputFault({ code: 'removed', role: 'monitor' });
