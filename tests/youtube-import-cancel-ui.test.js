@@ -299,3 +299,171 @@ test('Twitch retry replaces its old work card, not another request for the same 
   assert.equal(sameSong, other);
   assert.equal(manualImport, ordinary);
 });
+
+function separationReconnectHarness({ initiallyConnected = true, deferStart = false, jobId = 'job-accepted' } = {}) {
+  const socketCallbacks = new Map();
+  const progressListeners = new Set();
+  let resolveStart;
+  const initial = deferStart ? new Promise(resolve => { resolveStart = resolve; }) : Promise.resolve();
+  const lookups = [], writes = [];
+  let settled = null;
+  const context = vm.createContext({
+    io: () => ({
+      id: 'fixture',
+      on: (name, fn) => socketCallbacks.set(name, fn),
+      emit: () => {},
+      onAny: () => {},
+    }),
+    console: { log() {}, warn() {}, error() {} },
+    window: { AiSeparation: {
+      ensureReady: async () => true,
+      subscribe: fn => { progressListeners.add(fn); return () => progressListeners.delete(fn); },
+      label: () => 'progress',
+    } },
+    PinAuth: { get: () => '', fetchWithPin: async (target, options) => {
+      writes.push([target, options.method]);
+      await initial;
+      return { ok: true, json: async () => ({ ok: true, jobId }) };
+    } },
+    fetch: (target, options) => {
+      assert.equal(target, '/api/ai-separation/bundle-status');
+      assert.equal(options.cache, 'no-store');
+      return new Promise((resolve, reject) => lookups.push({ resolve, reject }));
+    },
+    AbortSignal, setTimeout: () => 1, clearTimeout: () => {},
+    updateJob: (job, patch) => Object.assign(job, patch), t: key => key,
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js/socket-client.js'), 'utf8')
+    + '\nSocketClient.init("controller");', context);
+  if (initiallyConnected) socketCallbacks.get('connect')();
+  const start = source.indexOf('  async function separateImportedTrack(job, track)');
+  const end = source.indexOf('  function queueYouTubeImport', start);
+  vm.runInContext(source.slice(start, end), context);
+  const completion = context.separateImportedTrack({}, { id: 'song-1' }).then(
+    () => { settled = 'done'; },
+    error => { settled = error.code || error.message; },
+  );
+  return {
+    lookups, writes, progressListeners, completion,
+    get settled() { return settled; },
+    turn: () => new Promise(setImmediate),
+    disconnect: () => socketCallbacks.get('disconnect')('test'),
+    connect: () => socketCallbacks.get('connect')(),
+    event: (stage, id = jobId) => progressListeners.forEach(fn => fn({ stage, jobId: id, trackId: 'song-1' })),
+    snapshot: (at, jobs) => lookups[at].resolve({ ok: true, json: async () => ({ jobs }) }),
+    accept: () => resolveStart(),
+  };
+}
+
+test('lost completion releases the import only after reconnect, without restarting or cancelling separation', async () => {
+  const h = separationReconnectHarness();
+  await h.turn();
+  h.disconnect(); await h.turn();
+  assert.equal(h.lookups.length, 0);
+  assert.equal(h.settled, null);
+  h.connect(); await h.turn();
+  assert.equal(h.lookups.length, 1);
+  h.snapshot(0, []); await h.turn();
+  assert.equal(h.settled, 'SEPARATION_RECONNECT_UNCONFIRMED');
+  assert.equal(h.progressListeners.size, 0);
+  assert.deepEqual(h.writes, [['/api/library/song-1/separate', 'POST']]);
+  h.disconnect(); h.connect(); await h.turn();
+  assert.equal(h.lookups.length, 1, 'connection listener was removed');
+});
+
+test('active identity after reconnect keeps waiting for the live result, including queued acceptance', async () => {
+  for (const jobId of ['job-accepted', null]) {
+    const h = separationReconnectHarness({ jobId });
+    await h.turn();
+    h.disconnect(); h.connect(); await h.turn();
+    assert.equal(h.lookups.length, 1);
+    h.snapshot(0, [{ trackId: 'song-1', jobId: 'job-accepted', stage: 'queued' }]); await h.turn();
+    assert.equal(h.settled, null);
+    if (jobId) {
+      h.event('done', 'different-job'); await h.turn();
+      assert.equal(h.settled, null);
+    }
+    h.event('done', 'job-accepted'); await h.completion;
+    assert.equal(h.settled, 'done');
+  }
+});
+
+test('a second disconnect invalidates the first recovery response', async () => {
+  const h = separationReconnectHarness();
+  await h.turn();
+  h.disconnect(); h.connect(); await h.turn();
+  assert.equal(h.lookups.length, 1);
+  h.disconnect(); h.snapshot(0, []); await h.turn();
+  assert.equal(h.settled, null);
+  h.connect(); await h.turn();
+  assert.equal(h.lookups.length, 2);
+  h.snapshot(1, [{ trackId: 'song-1', jobId: 'old-job', stage: 'preparing' }]); await h.completion;
+  assert.equal(h.settled, 'SEPARATION_RECONNECT_UNCONFIRMED');
+});
+
+test('reconnect during start waits for accepted identity before reading status', async () => {
+  const h = separationReconnectHarness({ initiallyConnected: false, deferStart: true });
+  await h.turn();
+  h.connect(); await h.turn();
+  assert.equal(h.lookups.length, 0);
+  h.accept(); await h.turn();
+  assert.equal(h.lookups.length, 1);
+  h.lookups[0].reject(new Error('offline lookup')); await h.completion;
+  assert.equal(h.settled, 'SEPARATION_RECONNECT_UNCONFIRMED');
+  assert.equal(h.writes.length, 1);
+});
+
+test('live terminal result wins over an empty recovery snapshot that arrives later', async () => {
+  const h = separationReconnectHarness();
+  await h.turn();
+  h.disconnect(); h.connect(); await h.turn();
+  assert.equal(h.lookups.length, 1);
+  h.event('done'); await h.completion;
+  h.snapshot(0, []); await h.turn();
+  assert.equal(h.settled, 'done');
+  assert.equal(h.progressListeners.size, 0);
+});
+
+test('unconfirmed separation keeps the song in the playlist and advances the next import on reconnect', async () => {
+  const part = (a,b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
+  const calls=[], trackList=[], listeners=new Map(), notes=[], placements=[], jobA={}, jobB={};
+  let online=true, syncCalls=0, practiceCalls=0, probeCount=0;
+  const tick=()=>new Promise(setImmediate);
+  const context=vm.createContext({
+    state:{playlist:trackList,currentTrackIndex:0},activeImportJob:null,ytImportJobs:[],ytImportQueue:[],
+    ytImportActive:false,ytImportDoneCount:0,activeRequestIds:new Set(),
+    window:{AiSeparation:{ensureReady:async()=>true,subscribe(){return ()=>{};},label:()=>''},
+      AutoSync:{syncTrack(){syncCalls++;}},PracticePrep:{prepare(){practiceCalls++;}}},
+    AppShared:{showToast:text=>notes.push(text),renderPlaylist(){}},
+    SocketClient:{on:(e,f)=>listeners.set(e,f),off:e=>listeners.delete(e),connected:()=>online,
+      send:(name,payload)=>placements.push([name,payload])},
+    fetch:async()=>{assert.equal(online,true);probeCount++;return {ok:true,json:async()=>({jobs:[]})};},
+    AbortSignal,setTimeout:()=>1,clearTimeout(){},t:k=>k,tr:x=>x,
+    renderWorkCenter(){},setYtProgressQueue(){},setYtProgressQueueResult(){},setYtProgress(){},
+    updateJob(job,p){Object.assign(job,p);job.onUpdate?.(job)},inspectWithAuthFallback:async()=>({warning:false}),
+    throwIfImportCancelled(){},confirmRiskAssessment:async()=>true,notifyFfmpegInvalidated(){},
+    PinAuth:{fetchWithPin:async (route,{body}={})=>{
+      calls.push(route);
+      if(route.endsWith('/separate'))return {ok:true,json:async()=>({ok:true,jobId:'job-a'})};
+      const id=JSON.parse(body).url.endsWith('A')?'track-a':'track-b';
+      return {ok:true,json:async()=>({success:true,track:{id,title:id,filename:id+'.wav'}})};
+    }},
+  });
+  vm.runInContext([part('  function youtubeRequestBody(', '  async function inspectWithAuthFallback('),
+    part('  function separationStartError(', '  function fetchYouTube(')].join('\n'),context);
+  const first=context.queueYouTubeImport('fixture-A',{autoSeparate:true,autoSync:true,practice:true,onUpdate:j=>Object.assign(jobA,j)});
+  const second=context.queueYouTubeImport('fixture-B',{onUpdate:j=>Object.assign(jobB,j)});
+  await tick();
+  assert.deepEqual(trackList.map(x=>x.id),['track-a']);
+  assert.equal(jobA.status,'separating');assert.equal(jobB.status,undefined);
+  online=false;listeners.get('connection-change')(false);await tick();
+  assert.equal(probeCount,0);assert.equal(calls.filter(x=>x==='/api/youtube').length,1);
+  online=true;listeners.get('connection-change')(true);await tick();
+  assert.equal((await first).id,'track-a');assert.equal((await second).id,'track-b');
+  assert.equal(jobA.status,'completed');assert.equal(jobA.postActionKey,'import.separation.reconnectUnconfirmed');
+  assert.deepEqual(trackList.map(x=>x.id),['track-a','track-b']);assert.equal(probeCount,1);
+  assert.deepEqual(calls,['/api/youtube','/api/library/track-a/separate','/api/youtube']);
+  assert.deepEqual(notes,['import.separation.reconnectUnconfirmed']);
+  assert.equal(syncCalls,0);assert.equal(practiceCalls,0);
+  assert.equal(placements.length,2);assert.equal(listeners.size,0);
+});

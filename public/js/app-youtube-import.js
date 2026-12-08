@@ -1121,6 +1121,11 @@
       postActionKey: 'import.separation.starting', postActionVars: {},
     });
     let finished = false;
+    let accepted = false;
+    let acceptedJobId = null;
+    let connectionEpoch = 0;
+    let needRecovery = !SocketClient.connected();
+    let checkingEpoch = -1;
     let timer = null;
     let resolveCompletion;
     let rejectCompletion;
@@ -1128,8 +1133,11 @@
       resolveCompletion = resolve;
       rejectCompletion = reject;
     });
+    // A terminal event can arrive before the HTTP response settles.
+    completion.catch(() => {});
     const onProgress = (data) => {
       if (!data || String(data.trackId) !== String(track.id) || finished) return;
+      if (acceptedJobId && data.jobId && String(data.jobId) !== acceptedJobId) return;
       if (data.stage === 'done') {
         finished = true;
         resolveCompletion();
@@ -1166,7 +1174,41 @@
         },
       });
     };
+    async function checkAfterReconnect() {
+      if (!accepted || finished || !needRecovery || !SocketClient.connected() || checkingEpoch === connectionEpoch) return;
+      const epoch = connectionEpoch;
+      checkingEpoch = epoch;
+      let active = null;
+      try {
+        const response = await fetch('/api/ai-separation/bundle-status', {
+          cache: 'no-store', signal: AbortSignal.timeout(8000),
+        });
+        const snapshot = response.ok ? await response.json() : null;
+        if (Array.isArray(snapshot?.jobs)) {
+          active = snapshot.jobs.find(entry => entry && String(entry.trackId) === String(track.id) &&
+            (!acceptedJobId || String(entry.jobId) === acceptedJobId));
+        }
+      } catch {
+        // The track already imported. A failed lookup is not a separation failure.
+      }
+      if (finished || epoch !== connectionEpoch || !SocketClient.connected()) return;
+      needRecovery = false;
+      if (active) return; // The live listener remains attached for this job's actual result.
+      finished = true;
+      const unknown = new Error(t('import.separation.reconnectUnconfirmed'));
+      unknown.code = 'SEPARATION_RECONNECT_UNCONFIRMED';
+      rejectCompletion(unknown);
+    }
+    function onConnectionChange(connected) {
+      if (!connected) {
+        connectionEpoch += 1;
+        needRecovery = true;
+        return;
+      }
+      void checkAfterReconnect();
+    }
     const unsubscribe = window.AiSeparation.subscribe(onProgress, { replay: false });
+    SocketClient.on('connection-change', onConnectionChange);
     timer = setTimeout(() => {
       if (finished) return;
       finished = true;
@@ -1179,11 +1221,15 @@
         finished = true;
         throw new Error(separationStartError(data));
       }
+      accepted = true;
+      acceptedJobId = data.jobId == null ? null : String(data.jobId);
+      void checkAfterReconnect();
       await completion;
     } finally {
       finished = true;
       if (timer) clearTimeout(timer);
       unsubscribe();
+      SocketClient.off('connection-change', onConnectionChange);
     }
   }
 
@@ -1475,14 +1521,16 @@
               });
             } catch (separationError) {
               const cancelled = separationError.code === 'SEPARATION_CANCELLED';
-              if (!cancelled) {
-                AppShared.showToast(t('import.separation.failedAfterImport', { message: separationError.message }), 'warning');
-              }
+              const unconfirmed = separationError.code === 'SEPARATION_RECONNECT_UNCONFIRMED';
+              const noteKey = cancelled ? 'import.separation.cancelled'
+                : unconfirmed ? 'import.separation.reconnectUnconfirmed' : 'import.separation.failedAfterImport';
+              const noteVars = cancelled || unconfirmed ? {} : { message: separationError.message };
+              if (!cancelled) AppShared.showToast(t(noteKey, noteVars), 'warning');
               updateJob(job, {
                 status: 'completed', stage: '已完成', completedPlacement: placementKey,
                 completedTitle: data.track.title, percent: 100, messageKey: '', errorMessage: '',
-                postActionKey: cancelled ? 'import.separation.cancelled' : 'import.separation.failedAfterImport',
-                postActionVars: cancelled ? {} : { message: separationError.message },
+                postActionKey: noteKey,
+                postActionVars: noteVars,
               });
             }
           } else {
