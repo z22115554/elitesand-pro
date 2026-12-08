@@ -36,6 +36,7 @@ function fixture() {
   ] };
   const state = { playlist: [track, { ...track, entryId: 'entry-2' }], currentTrackIndex: 0 };
   const context = {
+    ChristmasCardLyrics: require('../public/js/christmas-card-lyrics'),
     dom: { lyricNowLine: host }, state, currentTrackId: () => state.playlist[state.currentTrackIndex]?.id,
     AppShared: { lyricS2T: { enabled: () => false, ready: () => false, convert: (s) => s } },
     document: { createDocumentFragment: node, createElement: node },
