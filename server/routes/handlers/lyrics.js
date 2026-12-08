@@ -305,6 +305,13 @@ function registerLyricsHandlers(io, socket, ctx) {
     return clampedOffset;
   }
 
+  function rememberAutoSyncUndo(trackId, previousOffsetMs, appliedOffsetMs, lyrics) {
+    autoSyncUndo.set(trackId, {
+      offsetMs: previousOffsetMs, appliedOffsetMs, lyrics,
+      appliedLyrics: manualLyricsCache.get(trackId),
+    });
+  }
+
   // 自動對時：用 AI 分離出的人聲算整首偏移（services/auto-sync.js）。只有高信心才套用，
   // 低信心時不動任何東西。人聲檔是前提——沒有就回 NEEDS_SEPARATION，由面板走既有的分離流程。
   // 目前的歌詞對不上時，再搜其他歌詞來源（逐字歌詞優先），找到能可靠對上的才換過去。
@@ -375,7 +382,7 @@ function registerLyricsHandlers(io, socket, ctx) {
         }
         if (retimed) applyManualLyrics(trackId, currentLyrics, snapshot.lyricsType, retimed.lines, currentSource);
         const offsetMs = setTrackOffset(trackId, plan.offsetMs);
-        autoSyncUndo.set(trackId, { offsetMs: previousOffsetMs, appliedOffsetMs: offsetMs, lyrics: retimed ? snapshot : null });
+        rememberAutoSyncUndo(trackId, previousOffsetMs, offsetMs, retimed ? snapshot : null);
         log.info(`自動對時: ${trackId}: ${previousOffsetMs ?? '無'} → ${offsetMs}ms (${plan.how})${retimed ? `，逐句校正 ${retimed.moved} 句` : ''}`);
         return reply({ ok: true, applied: true, offsetMs, retimedLines: retimed ? retimed.moved : 0, ...(handEdited ? { handEdited: true } : {}) });
       };
@@ -428,7 +435,7 @@ function registerLyricsHandlers(io, socket, ctx) {
         }
         applyManualLyrics(trackId, candidate.lyrics, candidate.type, retimed ? retimed.lines : candidate.lines, normLyricSource(candidate.source));
         const offsetMs = setTrackOffset(trackId, candidate.result.offsetMs);
-        autoSyncUndo.set(trackId, { offsetMs: previousOffsetMs, appliedOffsetMs: offsetMs, lyrics: snapshot.lyrics || snapshot.parsedLyrics.length ? snapshot : null });
+        rememberAutoSyncUndo(trackId, previousOffsetMs, offsetMs, snapshot.lyrics || snapshot.parsedLyrics.length ? snapshot : null);
         log.info(`自動對時換歌詞來源: ${trackId}: ${candidate.source}${candidate.wordLevel ? '（逐字）' : ''} → ${offsetMs}ms (${candidate.how})${retimed ? `，逐句校正 ${retimed.moved} 句` : ''}`);
         return reply({
           ok: true, applied: true, offsetMs, switchedSource: candidate.sourceLabel || candidate.source, wordLevel: candidate.wordLevel,
@@ -492,14 +499,17 @@ function registerLyricsHandlers(io, socket, ctx) {
     return { best: accepted[0] || null, forModel };
   }
 
-  // 還原上一次自動對時：偏移，以及換過來源時的原本歌詞。偏移已被手動改過就不還原。
+  // 還原上一次自動對時。偏移或歌詞已被手動改過，就保留使用者的新版本。
   socket.on('offset:auto-undo', (data, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
     const trackId = data && typeof data === 'object' ? data.trackId : null;
     const undo = trackId && autoSyncUndo.get(trackId);
     if (!undo) return reply({ ok: false, code: 'NOTHING_TO_UNDO' });
     const now = trackOffsets.has(trackId) ? trackOffsets.get(trackId) : null;
-    if (now !== undo.appliedOffsetMs) { autoSyncUndo.delete(trackId); return reply({ ok: false, code: 'CHANGED' }); }
+    if (now !== undo.appliedOffsetMs || manualLyricsCache.get(trackId) !== undo.appliedLyrics) {
+      autoSyncUndo.delete(trackId);
+      return reply({ ok: false, code: 'CHANGED' });
+    }
     autoSyncUndo.delete(trackId);
     if (undo.lyrics) applyManualLyrics(trackId, undo.lyrics.lyrics, undo.lyrics.lyricsType, undo.lyrics.parsedLyrics, normLyricSource(undo.lyrics.source));
     if (undo.offsetMs == null) {

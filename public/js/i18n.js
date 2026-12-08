@@ -1571,7 +1571,7 @@
     'autoSync.separationStopped': ['人聲分離沒有完成，偏移沒有改變', 'Vocal separation did not finish. The offset was not changed.', 'ボーカル分離が完了しなかったため、オフセットは変更していません。', '보컬 분리가 끝나지 않아 오프셋을 바꾸지 않았습니다.', '人声分离没有完成，偏移没有改变'],
     'autoSync.failed': ['自動對時失敗：{code}', 'Auto sync failed: {code}', '自動同期に失敗しました：{code}', '자동 싱크 실패: {code}', '自动对时失败：{code}'],
     'autoSync.undone': ['已還原自動對時前的偏移', 'Restored the offset from before auto sync.', '自動同期前のオフセットに戻しました。', '자동 싱크 전 오프셋으로 되돌렸습니다.', '已还原自动对时前的偏移'],
-    'autoSync.undoUnavailable': ['偏移之後已經改過，沒有還原', 'The offset was changed afterwards, so nothing was restored.', 'その後オフセットが変更されたため、元に戻していません。', '이후 오프셋이 바뀌어 되돌리지 않았습니다.', '偏移之后已经改过，没有还原'],
+    'autoSync.undoUnavailable': ['歌詞或偏移後來有變更，沒有還原', 'The lyrics or offset changed afterwards, so nothing was restored.', 'その後、歌詞またはオフセットが変更されたため、元に戻していません。', '이후 가사나 오프셋이 바뀌어 되돌리지 않았습니다.', '歌词或偏移后来有变更，没有还原'],
     'autoSync.undoneLyrics': ['已還原自動對時前的歌詞與偏移', 'Restored the lyrics and offset from before auto sync.', '自動同期前の歌詞とオフセットに戻しました。', '자동 싱크 전 가사와 오프셋으로 되돌렸습니다.', '已还原自动对时前的歌词与偏移'],
     'autoSync.appliedSwitchedWord': ['已換成 {source} 的逐字歌詞並自動對時：偏移 {seconds} 秒', 'Switched to word-timed lyrics from {source} and synced: offset {seconds}s', '{source} の単語単位の歌詞に切り替えて同期しました：オフセット {seconds} 秒', '{source} 단어 단위 가사로 바꾸고 싱크를 맞췄습니다: 오프셋 {seconds}초', '已换成 {source} 的逐字歌词并自动对时：偏移 {seconds} 秒'],
     'autoSync.appliedSwitched': ['已換成 {source} 的歌詞並自動對時：偏移 {seconds} 秒', 'Switched to lyrics from {source} and synced: offset {seconds}s', '{source} の歌詞に切り替えて同期しました：オフセット {seconds} 秒', '{source} 가사로 바꾸고 싱크를 맞췄습니다: 오프셋 {seconds}초', '已换成 {source} 的歌词并自动对时：偏移 {seconds} 秒'],
