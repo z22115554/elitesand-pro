@@ -114,6 +114,7 @@ test('painted desktop word marks use the displayed token clocks across retiming,
     const state = { playlist: [track, next], currentTrackIndex: 0 };
     const seek = [];
     const scope = {
+      ChristmasCardLyrics: require('../public/js/christmas-card-lyrics'),
       dom: { lyricNowLine: host }, state, currentTrackId: () => state.playlist[state.currentTrackIndex].id,
       AppShared: { lyricS2T: { enabled: () => false, ready: () => false, convert: (value) => value } },
       document: { createDocumentFragment: node, createElement: node },
@@ -630,7 +631,7 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
     let beforeQuit, finish;
     const exited = new Promise((resolve) => { finish = resolve; });
     const env = {
-      isQuitting: false, ownsServer: owned, serverProcess: child, spoutDisplayOutput: {}, spoutBackOutput: null, webgpuEngineWindow: {},
+      isQuitting: false, quitAuthorized: true, ownsServer: owned, serverProcess: child, spoutDisplayOutput: {}, spoutBackOutput: null, webgpuEngineWindow: {},
       SHUTDOWN_MESSAGE: 'elitesand:shutdown', shutdownTimeoutMs, delay: noop,
       async waitForExit(pid, timeout) {
         trace.push(['wait', pid.pid, timeout]);
@@ -866,34 +867,39 @@ test('the AI component installer closes before WebGPU warmup and releases retrie
   const choose = randomFor(0x795fccae);
   const source = read('public/js/ai-separation-client');
   const script = [
-    section(source, '      const close = (value)', '      const requestCancel'),
-    section(source, '      let pollBusy = false;', '      // FFmpeg 不在那 7.3 GB'),
-    '\nthis.step = poll;',
+    section(source, '    const close = (ready)', '    const onCancel ='),
+    section(source, '  function publishInstallStatus(', '  async function watchInstallStatus('),
+    'installSubscribers.add(render); this.step = refreshInstallStatus;',
   ].join('\n');
   const modes = ['ready', 'cancelled', 'incomplete', 'error', 'downloading', 'network'];
   for (let trial = 0; trial < 96; trial += 1) {
     const mode = modes[trial % modes.length];
     const id = 1 + choose(9999), percent = choose(80);
-    const observed = [], clears = [];
+    const observed = [];
     let complete, reject, calls = 0;
     const env = {
-      settled: false, started: true, runSettled: false, bundleRunning: true, polling: id, cancelConfirmTimer: id + 1, pipCreepStart: 10,
-      modal: { hidden: false }, resolve: (value) => observed.push(['resolved', value]),
+      installStatus: { active: true, stage: 'downloading' },
+      statusRequest: null, installRequest: null, installModal: {}, installSubscribers: new Set(),
+      currentStatus: null, cancelArmed: false, cancelPending: false, cancelTimer: null,
+      failedAttempt: false, requestError: '', renderInstallNotice: noop,
+      modal: { hidden: false }, resolveModal: (value) => observed.push(['resolved', value]),
+      noticeButton: null, background: {}, cancel: {}, progress: {}, liveWarning: null,
       confirm: { disabled: true }, stageEl: {}, percentEl: {}, fill: { style: { setProperty: noop } },
-      setCancelMode: (value) => observed.push(['cancel', value]), clearInterval: (value) => clears.push(value),
-      clearTimeout: noop, t: (key) => key, window: {}, paint: (status) => observed.push(['paint', status.stage]),
-      installErrorText: () => 'component failure',
-      enableWebgpuFallback() {
-        assert.equal(env.modal.hidden, true);
-        observed.push(['warming']);
+      clearTimeout: noop, t: (key) => key, window: {},
+      installErrorText: () => 'component failure', installToast: noop,
+      installPercent: (status) => status.overallPercent, installStageText: (status) => status.stage,
+      sessionStorage: { getItem: () => null, setItem: noop },
+      async enableWebgpuFallback() {
+        await Promise.resolve();
+        observed.push(['warming', env.modal.hidden]);
         return new Promise(() => {});
       },
       getBundleStatus() { calls += 1; return new Promise((yes, no) => { complete = yes; reject = no; }); },
     };
     runInNewContext(script, env);
     const initial = env.step();
-    await env.step();
-    await env.step();
+    assert.equal(env.step(), initial);
+    assert.equal(env.step(), initial);
     assert.equal(calls, 1);
     if (mode === 'network') reject(new Error('network'));
     else complete({
@@ -901,25 +907,29 @@ test('the AI component installer closes before WebGPU warmup and releases retrie
       available: mode === 'ready',
       stage: mode === 'ready' || mode === 'incomplete' ? 'done' : mode,
       overallPercent: mode === 'ready' || mode === 'incomplete' ? 100 : percent,
-      error: 'fixture',
+      platform: 'win32', updatedAt: id, error: 'fixture',
     });
-    await initial;
+    if (mode === 'network') await assert.rejects(initial, /network/);
+    else await initial;
     assert.equal(env.modal.hidden, mode === 'ready');
+    assert.equal(env.statusRequest, null);
     if (mode === 'ready') {
-      assert.deepEqual(observed, [['paint', 'done'], ['resolved', true], ['warming']]);
-      assert.deepEqual(clears, [id]);
+      assert.deepEqual(observed, [['resolved', true], ['warming', true]]);
+      assert.equal(env.installSubscribers.size, 0);
+      assert.equal(env.installModal, null);
     } else if (['incomplete', 'error', 'cancelled'].includes(mode)) {
-      assert.deepEqual(clears, [id]);
+      assert.deepEqual(observed, []);
       assert.equal(env.confirm.disabled, false);
       assert.equal(env.confirm.textContent, 'aiInstall.retry');
-      assert.equal(env.runSettled, true);
+      assert.equal(env.installSubscribers.size, 1);
     } else {
-      assert.deepEqual(clears, []);
+      assert.deepEqual(observed, []);
       assert.equal(env.confirm.disabled, true);
       const retry = env.step();
       assert.equal(calls, 2);
       complete({ active: true, stage: 'downloading', available: false, overallPercent: percent });
       await retry;
+      assert.equal(env.percentEl.textContent, percent + '%');
     }
   }
 });

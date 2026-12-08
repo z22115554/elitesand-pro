@@ -55,7 +55,7 @@ function volumeFixture({ wired, beforeMute, vocalPercent, hasMonitor }) {
     vocalsVolume: vocalPercent / 100, separationCompLatencySec: 0.006,
     dualRoutingWired: wired, dualHeadphoneDelay, dualStreamDelay, transientVolumeChange: false,
     rememberTrackVolume: () => false, perSongVolume: false, updateRangeFill: noop, updateVolumeIconLevel: noop,
-    stInitChain: noop, window: { createSoundTouchEngine: (options) => ({
+    endChristmasVolume: noop, stInitChain: noop, window: { createSoundTouchEngine: (options) => ({
       attach(context, node) { assert.equal(context, stCtx); assert.equal(options.preserveFormants, true); engineOutput = node; },
     }) },
   };
