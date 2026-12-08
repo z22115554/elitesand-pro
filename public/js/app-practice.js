@@ -59,6 +59,7 @@
   let trackId = '';
   let guideState = { status: 'none', progress: 0, code: '' };
   let guideToken = 0;
+  const guideStartAttempts = new Map();
   let pollTimer = 0;
   let visible = false;
   let lastPlaying = false;
@@ -283,8 +284,9 @@
   }
 
   /** 開始建立練唱音軌。人聲剛分離完時，歌曲資料可能還差一點點才寫進去，稍等重試幾次。 */
-  async function startGuide(id) {
+  async function startGuide(id, manualAttempt) {
     for (let attempt = 0; ; attempt++) {
+      if (manualAttempt?.cancelled) throw Object.assign(new Error('superseded'), { superseded: true });
       try {
         return await request(`/guides/${encodeURIComponent(id)}`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ algorithm: 'auto' }) });
@@ -311,16 +313,23 @@
     if (!trackId || guideState.status === 'busy' || guideState.status === 'syncing') return;
     const id = trackId, token = ++guideToken;
     const first = FIRST_BUILD.includes(guideState.status);
+    const attempt = { cancelled: false };
     try {
       if (first) await syncLyricsFirst(id, token);
+      if (token !== guideToken) return;
+      const older = guideStartAttempts.get(id);
+      if (older) older.cancelled = true;
+      guideStartAttempts.set(id, attempt);
       guideState = { status: 'busy', progress: 0, code: '' };
       renderGuideState();
-      const result = await startGuide(id);
+      const result = await startGuide(id, attempt);
       if (token === guideToken) applyGuideResult(id, token, result);
     } catch (error) {
       if (token !== guideToken || error.superseded) return;
       guideState = { status: error.code === 'PRACTICE_VOCALS_REQUIRED' ? 'vocals' : 'failed', progress: 0, code: error.code };
       renderGuideState();
+    } finally {
+      if (guideStartAttempts.get(id) === attempt) guideStartAttempts.delete(id);
     }
   }
 
@@ -414,6 +423,9 @@
       return;   // 伺服器廣播取消後由 onSeparation 回到「需要人聲」
     }
     if (guideState.status !== 'busy') return;
+    // 分離狀態尚未寫回時，取消 API 可能還找不到工作；同時停掉前端尚未送出的重試。
+    const attempt = guideStartAttempts.get(id);
+    if (attempt) attempt.cancelled = true;
     guideToken++; clearTimeout(pollTimer);
     guideState = { status: 'cancelled', progress: 0, code: '' };
     renderGuideState();

@@ -100,3 +100,40 @@ test('import guidance keys have translations in all five languages', () => {
     assert.ok(values.every(s => typeof s === 'string' && s.trim()));
   }
 });
+
+test('manual guide cancellation disarms a pending retry without blocking a fresh build', async () => {
+  const start = source.indexOf('  /** 開始建立練唱音軌。');
+  const end = source.indexOf('  /**\n   * 匯入後處理用', start);
+  assert.ok(start >= 0 && end > start);
+  const requests = [], replies = [], waits = [];
+  const ctx = {
+    trackId: 'song', guideToken: 0, pollTimer: 0, guideState: { status: 'missing' }, window: {},
+    guideStartAttempts: new Map(), renderGuideState() {}, clearTimeout() {},
+    sleep() { return new Promise(resolve => waits.push(resolve)); },
+    async request(path) {
+      requests.push(path);
+      if (path.endsWith('/cancel')) return { cancelled: false };
+      return replies.shift()();
+    },
+    applyGuideResult(_id, _token, result) { ctx.guideState = { status: result.status }; },
+  };
+  const notReady = () => { throw Object.assign(new Error('not ready yet'), { code: 'PRACTICE_VOCALS_REQUIRED' }); };
+  replies.push(notReady, notReady, () => ({ status: 'queued' }), () => ({ status: 'queued' }));
+  runInNewContext(source.slice(start, end) + '\nthis.build = buildGuide; this.cancel = cancelGuide;', ctx);
+  const first = ctx.build();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(waits.length, 1);
+  await ctx.cancel();
+  assert.equal(ctx.guideState.status, 'cancelled');
+  const second = ctx.build();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(waits.length, 2);
+  waits.shift()();
+  await first;
+  assert.deepEqual(requests, ['/guides/song', '/guides/song/cancel', '/guides/song']);
+  assert.equal(ctx.guideState.status, 'busy');
+  waits.shift()();
+  await second;
+  assert.deepEqual(requests, ['/guides/song', '/guides/song/cancel', '/guides/song', '/guides/song']);
+  assert.equal(ctx.guideState.status, 'queued');
+});
