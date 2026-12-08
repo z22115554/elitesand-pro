@@ -1078,16 +1078,21 @@ module.exports = {
       });
       return false;
     }
-    // The title path waits twice: for a search match, then for video details.
-    // Do not add a late match after the host has paused or restricted requests.
+    history.metadata = metadata;
+    // 歌名點歌要等搜尋與影片資料兩次，讀完時可能已經下播或改了設定。
     if (resolvedFromName) {
-      const refusal = currentSongNameRefusal(this.requestSettings, event);
+      const currentRules = this.requestSettings || TwitchRequestSettings.getDefaults();
+      const refusal = currentSongNameRefusal(currentRules, event);
       if (refusal) {
         await this.sendCommandReply(event, refusal, { command });
         return false;
       }
+      if (currentRules.liveOnly && !this.streamOnline && !this.requestFairnessExempt(event)) {
+        await this.rejectSongRequest({ event, key: 'streamOffline', values: { url },
+          reason: '目前只在直播期間接受點歌', history });
+        return false;
+      }
     }
-    history.metadata = metadata;
     const postMetadataBlock = TwitchRequestSettings.findBlacklistMatch(rules, {
       event, videoId: parsedUrl.videoId, metadata, phase: 'post',
     });
