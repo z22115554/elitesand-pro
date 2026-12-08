@@ -6,6 +6,8 @@
 
 const { toSupportEvent } = require('../../services/twitch-service');
 const { CONTROL_ROOM } = require('../../utils/socket-broadcast');
+const { createLogger } = require('../../utils/logger');
+const log = createLogger('OverlayShow');
 
 const DISPLAY_CLIENT_TYPES = new Set(['display', 'display-preview', 'display-spout']);
 const AUDIENCE_CLIENT_TYPE = 'audience-overlay';
@@ -91,7 +93,13 @@ function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
     const service = getOverlayShow();
     if (!service) { reply(ack, { ok: false, error: '互動演出服務尚未啟動' }); return; }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) { reply(ack, { ok: false, error: '設定格式無效' }); return; }
-    reply(ack, { ok: true, settings: service.updateSettings(payload) });
+    const settings = service.updateSettings(payload, () => {
+      log.warn('OVERLAY_SHOW_SETTINGS_NOT_PERSISTED');
+      // Keep live settings active; only the panel that made the change needs
+      // to know that the settings file could not be updated.
+      socket.emit('overlay-show:settings-not-persisted');
+    });
+    reply(ack, { ok: true, settings });
   });
 
   socket.on('overlay-show:test', (payload, ack) => {

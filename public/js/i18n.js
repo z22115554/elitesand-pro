@@ -3857,6 +3857,7 @@
     'overlayShow.anchorBottomLeft': ['左下', 'Bottom left', '左下', '왼쪽 아래', '左下'],
     'overlayShow.skip': ['收掉目前演出', 'Dismiss current show', '表示中の演出を閉じる', '현재 연출 닫기', '收掉目前演出'],
     'overlayShow.saveFailed': ['儲存觀眾演出設定失敗', 'Could not save viewer show settings', '視聴者演出の設定を保存できませんでした', '시청자 연출 설정을 저장하지 못했습니다', '保存观众演出设置失败'],
+    'overlayShow.settingsNotPersisted': ['觀眾演出設定已在本次執行套用，但未能寫入設定檔，重新開啟後可能恢復舊設定。確認資料夾可寫且磁碟有空間後，調整任一項演出設定就能重試存檔。', 'Audience effects settings are active for this session but could not be saved. They may revert after restart. Check that the data folder is writable and disk space is available, then change any audience effects setting to retry saving.', '視聴者演出設定は今回だけ適用されましたが、保存できませんでした。再起動すると元に戻る場合があります。データフォルダーの書き込み権限と空き容量を確認して、いずれかの演出設定を変更して保存を再試行してください。', '시청자 연출 설정이 이번 실행에는 적용됐지만 저장하지 못했습니다. 다시 시작하면 이전 설정으로 돌아갈 수 있습니다. 데이터 폴더의 쓰기 권한과 디스크 여유 공간을 확인한 뒤 아무 연출 설정이나 변경해 저장을 다시 시도하세요.', '观众演出设置已在本次运行中生效，但未能写入配置文件，重新打开后可能恢复旧设置。确认数据文件夹可写且磁盘空间充足后，修改任一演出设置即可重试保存。'],
     'overlayShow.testFailed': ['無法試播，請稍後再試', 'Could not start the preview, try again shortly', '試し再生できませんでした。しばらくしてからもう一度お試しください', '미리보기를 시작하지 못했습니다. 잠시 후 다시 시도하세요', '无法试播，请稍后再试'],
     'overlayShow.postcardToggle': ['留言上畫面（播這首歌時在 OBS 顯示）', 'Show this note on stream when the song plays', 'この曲の再生時にメッセージを配信画面に表示', '이 곡이 재생될 때 메시지를 방송 화면에 표시', '留言上画面（播这首歌时在 OBS 显示）'],
     'overlayShow.postcardFrom': ['來自 {name}', 'From {name}', '{name} さんより', '{name} 님이 보냄', '来自 {name}'],

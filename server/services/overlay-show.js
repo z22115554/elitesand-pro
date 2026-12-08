@@ -322,10 +322,12 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   function nextId() { seq += 1; return `show-${now().toString(36)}-${seq}`; }
 
   function persist() {
-    try { settingsStore.save(settings); } catch (_) { /* 存不了就只活在記憶體，不影響演出 */ }
+    let written = false;
+    try { written = settingsStore.save(settings) !== false; } catch (_) { /* 仍保留直播中的設定 */ }
     if (typeof onSettingsChange === 'function') {
       try { onSettingsChange(getSettings()); } catch (_) { /* 觀測失敗不影響演出 */ }
     }
+    return written;
   }
 
   function getSettings() {
@@ -346,10 +348,11 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     };
   }
 
-  function updateSettings(partial) {
+  function updateSettings(partial, onWriteFailure) {
     settings = normalizeSettings(partial, settings);
-    persist();
+    const written = persist();
     if (settings.alerts.timing.singing === 'now' && waiting.length) releaseWaiting(); // 改成「馬上演」：等待中的也不用再等
+    if (!written && typeof onWriteFailure === 'function') onWriteFailure();
     return getSettings();
   }
 
