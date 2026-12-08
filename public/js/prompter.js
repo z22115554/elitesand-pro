@@ -743,6 +743,12 @@
       el.classList.remove('pt-line--active', 'pt-line--next');
       el.classList.add('pt-line--past');
     });
+    // 回拖後，原先唱過的行可能又是待唱；還原這次跨過的區段，不重建歌詞。
+    if (idx < activeLineIndex) {
+      for (let i = idx + 2; i <= activeLineIndex + 1; i++) {
+        dom.lyrics.children[i]?.classList.remove('pt-line--past');
+      }
+    }
     activeLineIndex = idx;
     const el = idx >= 0 ? dom.lyrics.querySelector(`[data-index="${idx}"]`) : null;
     if (el) {
