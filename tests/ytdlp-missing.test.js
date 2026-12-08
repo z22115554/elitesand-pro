@@ -249,3 +249,85 @@ test('更新驗證失敗且回復舊檔失敗時，保留可修復的 error 狀�
   assert.equal(status.repairable, true);
   assert.deepEqual(f.telemetry.find(([tool]) => tool === 'ytdlp'), ['ytdlp', 'error']);
 });
+
+function settingsFixture() {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-style-sync.js'), 'utf8');
+  const start = source.indexOf('    let repairMode =');
+  const end = source.lastIndexOf('\n  }\n})();');
+  assert.ok(start >= 0 && end > start);
+  const requests = [], timers = [], toasts = [];
+  const handlers = {};
+  const button = () => ({
+    disabled: false,
+    addEventListener(_name, handler) { this.handle = handler; },
+    click() { if (!this.disabled) return this.handle(); },
+  });
+  const dom = {
+    ytdlpVersion: {}, ytdlpUpdateRow: { hidden: true }, ytdlpCheckBtn: button(),
+    ytdlpUpdateBtn: button(), ytdlpLatest: {},
+  };
+  let locale = 'zh-TW', message = '';
+  const ctx = {
+    dom, t: key => locale + ':' + key,
+    window: { addEventListener: (key, handler) => { handlers[key] = handler; } },
+    showMsg: value => { message = value; },
+    fetch(url, options) {
+      return new Promise((resolve, reject) => requests.push({ url, options, resolve, reject }));
+    },
+    clearTimeout() {}, setTimeout(fn, delay) { timers.push({ fn, delay }); return timers.length; },
+    AppShared: { showToast: (...args) => toasts.push(args) }, refreshCompatibility() {},
+  };
+  vm.runInNewContext(source.slice(start, end), ctx);
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  async function answer(i, body) {
+    requests[i].resolve({ ok: true, json: async () => body });
+    await flush();
+  }
+  return { dom, requests, toasts, timers, answer, flush, message: () => message,
+    translate: () => { locale = 'en'; handlers['i18n:change'](); } };
+}
+
+const missingStatus = { available: false, failureReason: 'missing', repairable: true };
+test('late version checks cannot overwrite or unlock a running repair', async () => {
+  for (const lateDuring of [true, false]) {
+    const f = settingsFixture();
+    f.dom.ytdlpCheckBtn.click();
+    await f.answer(0, missingStatus);
+    f.dom.ytdlpCheckBtn.click();
+    f.dom.ytdlpUpdateBtn.click();
+    f.translate();
+    assert.equal(f.dom.ytdlpVersion.textContent, 'en:system.ytdlpUpdating');
+    assert.equal(f.message(), 'en:system.ytdlpUpdating');
+    if (lateDuring) {
+      f.requests[1].reject(new Error('old failure')); await f.flush();
+      assert.equal(f.dom.ytdlpCheckBtn.disabled, true);
+      assert.equal(f.dom.ytdlpUpdateBtn.disabled, true);
+      assert.equal(f.dom.ytdlpVersion.textContent, 'en:system.ytdlpUpdating');
+    }
+    await f.answer(2, { ok: true, currentVersion: version, downloadVerified: false });
+    if (!lateDuring) await f.answer(1, missingStatus);
+    assert.equal(f.dom.ytdlpVersion.textContent, version);
+    assert.equal(f.dom.ytdlpUpdateRow.hidden, true);
+    assert.equal(f.dom.ytdlpCheckBtn.disabled, false);
+    assert.equal(f.toasts.at(-1)[1], 'warning', 'audio verification still reported separately');
+    f.dom.ytdlpCheckBtn.click();
+    assert.equal(f.requests.length, 4);
+    await f.answer(3, { available: true, currentVersion: version, latestVersion: version });
+  }
+});
+
+test('a real repair failure retains its localized retry even if an old check reports updating', async () => {
+  const f = settingsFixture();
+  f.dom.ytdlpCheckBtn.click(); await f.answer(0, missingStatus);
+  f.dom.ytdlpCheckBtn.click(); f.dom.ytdlpUpdateBtn.click();
+  await f.answer(2, { ok: false });
+  await f.answer(1, { available: false, failureReason: 'updating' });
+  f.translate();
+  assert.equal(f.dom.ytdlpLatest.textContent, 'en:system.ytdlpRepairFailed');
+  assert.equal(f.dom.ytdlpUpdateRow.hidden, false);
+  assert.equal(f.dom.ytdlpUpdateBtn.disabled, false);
+  assert.equal(f.timers.length, 0, 'stale pending work does not start polling');
+  f.dom.ytdlpUpdateBtn.click();
+  assert.equal(f.requests[3].options.method, 'POST');
+  await f.answer(3, { ok: false });
+});
