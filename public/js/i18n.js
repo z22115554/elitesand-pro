@@ -1543,6 +1543,7 @@
     'lyricsTimeline.tapButton': ["敲一下", "Tap", "タップ", "탭", "敲一下"],
     'lyricsTimeline.tapDone': ["這一句的逐字時間記好了，按「套用」才會生效。", "Word timing for this line is set. Press \"Apply\" to use it.", "この行の文字ごとのタイミングを記録しました。「適用」を押すと反映されます。", "이 줄의 글자별 타이밍을 기록했습니다. \"적용\"을 눌러야 반영됩니다.", "这一句的逐字时间记好了，按“应用”才会生效。"],
     'lyricsTimeline.tapPartial': ["還有字沒敲到，這一句先維持逐句。", "Some words were not tapped, so this line keeps line timing for now.", "まだタップしていない文字があるため、この行は行単位のままです。", "아직 탭하지 않은 글자가 있어 이 줄은 줄 단위로 유지됩니다.", "还有字没敲到，这一句先维持逐句。"],
+    'lyricsTimeline.tapTrackChanged': ["播放曲目已變更，已停止敲點並保留原曲草稿。切回原曲可再次敲點。", "The playing track changed. Tapping stopped; your draft was kept. Switch back to tap again.", "再生曲が変わったためタップを終了しました。下書きは保持しています。元の曲に戻ると、またタップできます。", "재생 곡이 바뀌어 탭 입력을 중단했습니다. 초안은 유지됩니다. 원래 곡으로 돌아가 다시 탭할 수 있습니다.", "播放曲目已变更，已停止敲点并保留原曲草稿。切回原曲可再次敲点。"],
     'lyricsTimeline.emptyText': ["歌詞不能是空的，已保留原本的字。", "Lyrics can't be empty, so the original text was kept.", "歌詞を空にはできないため、元の文字のままにしました。", "가사는 비울 수 없어 원래 글자를 유지했습니다.", "歌词不能是空的，已保留原来的字。"],
     'lyricsTimeline.rewritten': ["這一句改動很多，逐字時間先平均分配，建議用「邊聽邊敲」重對一次。", "This line changed a lot, so its word timing was spread evenly. Use \"Tap along\" to re-time it.", "大きく変わったため、文字ごとのタイミングを均等に割り当てました。「聴きながらタップ」で合わせ直してください。", "많이 바뀌어 글자별 타이밍을 균등하게 나눴습니다. \"들으면서 탭\"으로 다시 맞춰 주세요.", "这一句改动很多，逐字时间先平均分配，建议用“边听边敲”重对一次。"],
     'lyricsTimeline.clamped': ["只能調到前後兩個字之間。", "A word can only move between its neighbours.", "前後の文字の間でのみ動かせます。", "앞뒤 글자 사이에서만 옮길 수 있습니다.", "只能调到前后两个字之间。"],
