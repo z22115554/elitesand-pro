@@ -14,6 +14,8 @@ async function openPanel(page) {
     body: 'window.io = () => ({id:"fixture-panel", auth:{}, connected:true, on(name, handler){if(name === "connect") queueMicrotask(handler);return this}, onAny(push){window.panelEvent=push}, emit(){}});',
   }));
   await page.route('**/api/eula', route => route.fulfill({ json: { required: false } }));
+  // CI 機器沒有 FFmpeg，面板一開就會跳「補裝音訊元件」視窗擋住點擊與新手教學；這裡測的不是它，先當作已裝好
+  await page.route('**/api/system-check*', route => route.fulfill({ json: { ffmpeg: { available: true } } }));
   await page.goto('/panel');
   await page.waitForFunction(() => typeof window.panelEvent === 'function' && typeof window.AppShared?.playTrack === 'function' && window.OnboardingTour);
 }
