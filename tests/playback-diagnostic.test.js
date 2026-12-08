@@ -49,11 +49,12 @@ test('native event and play rejection keep the existing safe toast/socket and sk
   const body = code.match(/^  function handleAudioError\([^]*?^  }/m)?.[0];
   assert.ok(body);
   assert.match(code, /handleAudioError\(error, 'media'\)/);
-  const toasts = [], events = [], timers = [], plays = [];
+  const toasts = [], events = [], timers = [], plays = [], volumeResets = [];
   const sandbox = vm.createContext({
     SharedUtils: loadShared('en'),
     stLoadToken: 7, desktopRouting: false, dualAudioModeEnabled: false,
     separationActive: false, audioErrorCount: 0, outputFault: false,
+    endChristmasVolume: () => volumeResets.push(true),
     state: { playlist: [{ id: 'TRACK_1' }, { id: 'TRACK_2' }], currentTrackIndex: 0 },
     AppShared: { showToast: (...args) => toasts.push(args) },
     SocketClient: { send: (...args) => events.push(args) },
@@ -66,6 +67,7 @@ test('native event and play rejection keep the existing safe toast/socket and sk
   assert.equal(timers.length, 0);
   report(new Error(raw));
   assert.equal(sandbox.audioErrorCount, 3);
+  assert.equal(volumeResets.length, 3);
   assert.equal(timers.length, 1);
   assert.equal(timers[0][1], 1500);
   timers[0][0]();
