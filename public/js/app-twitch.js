@@ -50,6 +50,8 @@
   let focusBeforeManagement = null;
   let lastRuntimeStatus = null;
   let lastRuntimeStatusError = '';
+  let runtimeStatusRead = 0;
+  let runtimeStatusApplied = 0;
 
   function setLastRuntimeStatus(status) {
     lastRuntimeStatus = status;
@@ -179,14 +181,21 @@
     setStatusChip('twitch-status-connection', t('twitch.runtime.statusReadFailed'), 'off');
   }
 
-  async function refreshStatus() {
+  async function refreshStatus({ supersedePending = false } = {}) {
+    const read = ++runtimeStatusRead;
+    if (supersedePending) runtimeStatusApplied = read;
     try {
       const response = await PinAuth.fetchWithPin('/api/twitch/status');
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || t('twitch.error.noResponse'));
+      // 有新版結果後不再被舊回覆覆蓋，但後一個輪詢較慢時仍能顯示先回的資訊。
+      if (read < runtimeStatusApplied) return;
+      runtimeStatusApplied = read;
       setLastRuntimeStatus(data);
       renderRuntimeStatus(data);
     } catch (err) {
+      if (read < runtimeStatusApplied) return;
+      runtimeStatusApplied = read;
       lastRuntimeStatusError = err.message;
       renderRuntimeStatusError(lastRuntimeStatusError);
     }
@@ -1590,7 +1599,7 @@
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || '解除 Twitch 授權失敗');
         showStatus(data.remoteError ? t('twitch.auth.remoteDeauthorizeFailed', { message: data.remoteError }) : t('twitch.auth.deauthorized'), data.remoteError ? 'warning' : 'success');
-        await refreshStatus();
+        await refreshStatus({ supersedePending: true });
       } catch (err) { showStatus(t('twitch.auth.deauthorizeFailed', { message: err.message }), 'error'); }
       finally { button.disabled = false; }
     });
