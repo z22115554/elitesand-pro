@@ -19,6 +19,7 @@
 
   const audioPlayer = document.getElementById('audio-player');
   let audioErrorCount = 0;
+  let pendingAudioMetadataSeek = null;
 
   let lastSyncTime = 0;
   const SYNC_INTERVAL = 200;
@@ -790,6 +791,13 @@
     state.lastPlayedEntryId = track.entryId;
   }
 
+  // 載入中的定位只屬於當次選曲。同一個 <audio> 會重用，不能讓舊回呼定位下一首。
+  function cancelPendingAudioMetadataSeek() {
+    if (!pendingAudioMetadataSeek) return;
+    audioPlayer.removeEventListener('loadedmetadata', pendingAudioMetadataSeek);
+    pendingAudioMetadataSeek = null;
+  }
+
   function seekLoadedTrack(seconds, options = {}) {
     const target = Number.isFinite(Number(seconds)) ? Math.max(0, Number(seconds)) : 0;
     lastPlayTimeMs = target * 1000;
@@ -805,8 +813,15 @@
       setTotalTime(formatTime(audioPlayer.duration));
       setProgressFill((audioPlayer.currentTime / audioPlayer.duration) * 100);
     };
+    cancelPendingAudioMetadataSeek();
     if (audioPlayer.readyState >= 1) applyAudioSeek();
-    else audioPlayer.addEventListener('loadedmetadata', applyAudioSeek, { once: true });
+    else {
+      pendingAudioMetadataSeek = () => {
+        pendingAudioMetadataSeek = null;
+        applyAudioSeek();
+      };
+      audioPlayer.addEventListener('loadedmetadata', pendingAudioMetadataSeek, { once: true });
+    }
   }
 
   // 這幾個只有播放相關程式碼會動（原本背後變數在 app.js，現在搬到這裡當本體）。
@@ -1044,6 +1059,7 @@
     lastPlayTimeMs = startTime * 1000;
     state.currentTrackIndex = index;
     loadedTrackEntryId = track.entryId || track.id || null;
+    cancelPendingAudioMetadataSeek();
     if (window.MissingAudio) window.MissingAudio.onTrackLoaded(track);
     if (options.singleOutput && outputFault && outputFault.code !== 'decode') singleOutputEntry = loadedTrackEntryId;
     else if (!currentEntryUsesSingleOutput()) singleOutputEntry = null;
@@ -1215,6 +1231,7 @@
     cancelOutroPauseFinish();
     ++stLoadToken;
     audioPlayer.pause();
+    cancelPendingAudioMetadataSeek();
     audioPlayer.src = '';
     loadedTrackEntryId = null;
     singleOutputEntry = null;
