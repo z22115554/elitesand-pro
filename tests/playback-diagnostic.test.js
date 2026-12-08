@@ -84,3 +84,27 @@ test('native event and play rejection keep the existing safe toast/socket and sk
   assert.ok(!JSON.stringify({ events, toasts }).includes(raw));
   assert.doesNotMatch(code, /console\.error\('\[Audio\] 播放失敗:', err\)/);
 });
+
+test('native media errors are ignored only when no audio source is selected', () => {
+  const code = read('app-playback.js');
+  const listener = code.match(/^  audioPlayer\.addEventListener\('error', \(\) => \{[^]*?^  \}\);/m)?.[0];
+  assert.ok(listener);
+  const error = media(4);
+  function event(src, currentError) {
+    const handled = [];
+    const audioPlayer = {
+      error: currentError,
+      getAttribute(name) { assert.equal(name, 'src'); return src; },
+      addEventListener(name, callback) { assert.equal(name, 'error'); this.emitError = callback; },
+    };
+    vm.runInNewContext(listener, {
+      audioPlayer, suppressNextAudioError: true, // No stop-time event has been delivered.
+      handleAudioError: (...args) => handled.push(args),
+    });
+    audioPlayer.emitError();
+    return handled;
+  }
+  assert.deepEqual(event('', error), [], 'empty source from a manual stop');
+  assert.deepEqual(event('/audio/next.wav', error), [[error, 'media']], 'real error on the next track');
+  assert.deepEqual(event('/audio/next.wav', null), [], 'late event without an active error');
+});

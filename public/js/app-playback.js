@@ -19,10 +19,6 @@
 
   const audioPlayer = document.getElementById('audio-player');
   let audioErrorCount = 0;
-  // stopPlayback() 主動把 src 清空收尾（例如播完清單最後一首）時，瀏覽器仍會非同步吐出一次
-  // MEDIA_ERR_SRC_NOT_SUPPORTED 的 'error' 事件——這不是真的播放失敗，靠這個旗標讓下一次
-  // error 事件略過，不要跳出「音訊格式不支援」的錯誤 toast。
-  let suppressNextAudioError = false;
 
   let lastSyncTime = 0;
   const SYNC_INTERVAL = 200;
@@ -1213,7 +1209,6 @@
     cancelOutroPauseFinish();
     ++stLoadToken;
     audioPlayer.pause();
-    suppressNextAudioError = true;
     audioPlayer.src = '';
     loadedTrackEntryId = null;
     singleOutputEntry = null;
@@ -1625,10 +1620,8 @@
 
   // Phase 5: 音訊錯誤處理
   audioPlayer.addEventListener('error', () => {
-    if (suppressNextAudioError) {
-      suppressNextAudioError = false;
-      return;
-    }
+    // 停播清空 src 可能觸發 error；只忽略空來源，不吞掉下一首真的讀取失敗。
+    if (!audioPlayer.getAttribute('src')) return;
     const error = audioPlayer.error;
     if (error) {
       handleAudioError(error, 'media');
