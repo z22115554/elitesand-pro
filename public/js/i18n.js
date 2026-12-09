@@ -4011,6 +4011,8 @@
     'playerMode.toast.libraryNotReady': ['這首還沒下載好', 'This song has not finished downloading', 'この曲はまだダウンロードが終わっていません', '이 곡은 아직 다운로드가 끝나지 않았습니다', '这首还没下载好'],
     'playerMode.toast.blacklisted': ['已加入黑名單，以後不會播這首', 'Added to the blacklist. This song will never play.', 'ブラックリストに追加しました。この曲は今後再生されません', '차단 목록에 추가했습니다. 이 곡은 앞으로 재생되지 않습니다', '已加入黑名单，以后不会播这首'],
     'playerMode.toast.blacklistExists': ['這首已經在黑名單裡', 'This song is already on the blacklist', 'この曲はすでにブラックリストにあります', '이 곡은 이미 차단 목록에 있습니다', '这首已经在黑名单里'],
+    'playerMode.toast.cacheClearAccess': ['未取得清除播放暫存的權限。請確認控制面板已連線，並檢查 PIN 後再試。', 'Access to clear the player cache was denied. Check the panel connection and PIN before trying again.', '再生キャッシュを消去する権限がありません。パネルの接続と PIN を確認してから、もう一度お試しください。', '재생 캐시를 지울 권한이 없습니다. 패널 연결과 PIN을 확인한 뒤 다시 시도하세요.', '没有清除播放缓存的权限。请确认控制面板已连接，并在核对 PIN 后重试。'],
+    'playerMode.toast.cacheClearUnconfirmed': ['無法確認播放暫存是否已清除。請先確認控制面板的連線及暫存用量，再決定是否重試。', 'Could not confirm that the player cache was cleared. Check the panel connection and cache usage before retrying.', '再生キャッシュを消去できたか確認できません。再試行する前に、パネルの接続とキャッシュ使用量を確認してください。', '재생 캐시가 지워졌는지 확인할 수 없습니다. 다시 시도하기 전에 패널 연결과 캐시 사용량을 확인하세요.', '无法确认播放缓存是否已清除。请先检查控制面板的连接与缓存用量，再决定是否重试。'],
     'playerMode.toast.cacheCleared': ['已清除播放暫存', 'Player cache cleared', '再生キャッシュを消去しました', '재생 캐시를 지웠습니다', '已清除播放缓存'],
     'playerMode.toast.enqueued': ['已加到佇列最後', 'Added to the end of the queue', 'キューの最後に追加しました', '대기열 끝에 추가했습니다', '已添加到队列末尾'],
     'playerMode.toast.failed': ['沒有成功：{message}', 'Did not work: {message}', 'うまくいきませんでした：{message}', '실패했습니다: {message}', '没有成功：{message}'],

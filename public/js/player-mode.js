@@ -710,10 +710,38 @@
     addPlaylistLink(url);
   });
 
+  let cacheClearPending = false;
   els.cacheClear.addEventListener('click', async () => {
-    const res = await PinAuth.fetchWithPin('/api/player/cache/clear', { method: 'POST' });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.success) toast(t('playerMode.toast.cacheCleared'), 'success');
+    if (cacheClearPending) return;
+    cacheClearPending = true;
+    // aria-disabled keeps the keyboard focus while the guard prevents duplicate requests.
+    els.cacheClear.setAttribute('aria-disabled', 'true');
+    els.cacheClear.setAttribute('aria-busy', 'true');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    let code;
+    try {
+      const res = await PinAuth.fetchWithPin('/api/player/cache/clear', { method: 'POST', signal: controller.signal });
+      if (res.status === 401 || res.status === 403) code = 'CACHE_CLEAR_ACCESS';
+      else if (!res.ok) code = 'CACHE_CLEAR_REJECTED';
+      else {
+        const data = await res.json().catch(() => null);
+        if (data?.success === true) {
+          toast(t('playerMode.toast.cacheCleared'), 'success');
+          return;
+        }
+        code = 'CACHE_CLEAR_INVALID_REPLY';
+      }
+    } catch (_) {
+      code = 'CACHE_CLEAR_NO_RESPONSE';
+    } finally {
+      clearTimeout(timeout);
+      cacheClearPending = false;
+      els.cacheClear.removeAttribute('aria-busy');
+      els.cacheClear.removeAttribute('aria-disabled');
+    }
+    console.warn('[PlayerMode] ' + code);
+    toast(t(code === 'CACHE_CLEAR_ACCESS' ? 'playerMode.toast.cacheClearAccess' : 'playerMode.toast.cacheClearUnconfirmed'), 'error');
   });
 
   // ─── 佇列搜尋框：打字就篩；Esc 先清字，再按一次離開輸入框 ───
