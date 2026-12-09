@@ -194,7 +194,8 @@ function createCustomTemplateStore({
         installed: existing ? { version: existing.version } : null,
         isUpdate: !!existing && compareVersions(manifest.version, existing.version) > 0,
         isDowngrade: !!existing && compareVersions(manifest.version, existing.version) < 0,
-        isSame: !!existing && existing.rev === result.packageHash.slice(0, 16),
+        isSame: !!existing && (existing.packageRevision || existing.rev) === result.packageHash.slice(0, 16)
+          && !['damaged', 'untrusted'].includes(verifyInstalled(existing)),
       },
     };
   }
@@ -229,22 +230,14 @@ function createCustomTemplateStore({
     pending.delete(token);
     const { manifest, files, signatureBuf, keyId, testOnly, packageHash } = item.result;
     const id = manifest.id;
-    const rev = packageHash.slice(0, 16);
-    const finalDir = packageDir(id, rev);
+    const packageRevision = packageHash.slice(0, 16);
     const previous = index.templates[id] || null;
+    let rev = (previous?.packageRevision || previous?.rev) === packageRevision ? previous.rev : packageRevision;
+    let finalDir = packageDir(id, rev);
+    let createdDir = null;
+    let installedStatus;
     try {
-      if (!fs.existsSync(finalDir)) {
-        const staging = path.join(packagesDir, id, `.staging-${crypto.randomBytes(6).toString('hex')}`);
-        try {
-          writeFiles(staging, files, signatureBuf);
-          fs.renameSync(staging, finalDir);
-        } finally {
-          safeRemove(staging);
-        }
-      }
-      const fileHashes = {};
-      for (const [name, buf] of files) fileHashes[name] = pkg.sha256(buf);
-      index.templates[id] = {
+      const entry = {
         id,
         rev,
         version: manifest.version,
@@ -252,17 +245,44 @@ function createCustomTemplateStore({
         testOnly: !!testOnly,
         installedAt: previous ? previous.installedAt : new Date(now()).toISOString(),
         updatedAt: new Date(now()).toISOString(),
-        files: fileHashes,
+        files: Object.fromEntries([...files].map(([name, buf]) => [name, pkg.sha256(buf)])),
         manifest,
       };
+      if (fs.existsSync(finalDir)) {
+        installedStatus = verifyInstalled(entry);
+        if (installedStatus === 'damaged') {
+          // 新路徑避免沿用已損毀的檔案或瀏覽器資源；索引成功後才清舊目錄。
+          do {
+            rev = crypto.randomBytes(8).toString('hex');
+            finalDir = packageDir(id, rev);
+          } while (fs.existsSync(finalDir) || rev === previous?.rev || rev === packageRevision);
+          entry.rev = rev;
+          installedStatus = undefined;
+        }
+      }
+      if (rev !== packageRevision) entry.packageRevision = packageRevision;
+      if (!installedStatus) {
+        const staging = path.join(packagesDir, id, `.staging-${crypto.randomBytes(6).toString('hex')}`);
+        try {
+          writeFiles(staging, files, signatureBuf);
+          fs.renameSync(staging, finalDir);
+          createdDir = finalDir;
+        } finally {
+          safeRemove(staging);
+        }
+        installedStatus = verifyInstalled(entry);
+        if (installedStatus === 'damaged') throw new Error('installed template failed verification');
+      }
+      index.templates[id] = entry;
       writeIndex();
     } catch (e) {
       warn(`安裝客製模板失敗 ${id}`, e);
       if (previous) index.templates[id] = previous; else delete index.templates[id];
+      if (createdDir && previous?.rev !== rev) safeRemove(createdDir);
       return { ok: false, code: 'INSTALL_WRITE_FAILED' };
     }
     removeOtherRevisions(id, rev);
-    status.set(id, verifyInstalled(index.templates[id]));
+    status.set(id, installedStatus);
     syncRegistrations();
     emit();
     return { ok: true, id, version: manifest.version, updated: !!previous, previousVersion: previous ? previous.version : null };
