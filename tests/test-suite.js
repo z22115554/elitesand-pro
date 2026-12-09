@@ -19,6 +19,7 @@ const STEPS = [
   ['--test', 'tests/controller-progress-track.test.js'],
   ['--test', 'tests/lyrics-paste-response-owner.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js'],
+  ['--test', 'tests/new-badges-reachable.test.js', 'tests/output-settings-search.test.js'],
   ['--test', 'tests/beat-analysis-pcm-buffer.test.js'],
   ['--test', 'tests/auto-sync-decode-buffer.test.js'],
   ['--test', 'tests/track-volume-debounce.test.js'],

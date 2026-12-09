@@ -66,7 +66,8 @@
     });
     box.append(summary, body);
     box.addEventListener('toggle', () => {
-      if (!box.open) return;
+      // Search opens all matching groups, rather than picking one accordion item.
+      if (!box.open || box.closest('.oslim-panel.is-searching')) return;
       box.parentElement?.querySelectorAll('.oslim-intent[open]').forEach((other) => { if (other !== box) other.open = false; });
     });
     return box;
