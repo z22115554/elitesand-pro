@@ -192,6 +192,40 @@ for (let round = 1; round <= 3; round++) runRound(round);
   assert.strictEqual(path.resolve(readConfiguredPath(fixture.userData)), path.resolve(legacy));
 })();
 
+(function failedInstallerReferenceKeepsTheCommittedVerifiedCopy() {
+  const fixture = makeFixture();
+  try {
+    const legacy = writeLegacyLibrary(fixture);
+    const preferred = getPreferredSiblingMediaDir(fixture.executablePath);
+    const reference = path.join(fixture.userData, 'media-storage.ini');
+    const previousReference = fs.readFileSync(reference);
+    const failingFs = new Proxy(fs, {
+      get(target, prop) {
+        if (prop === 'renameSync') return (from, to) => {
+          if (to === reference) throw Object.assign(new Error('reference blocked'), { code: 'EPERM' });
+          return target.renameSync(from, to);
+        };
+        const value = target[prop];
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const prepare = fsImpl => preparePackagedMediaStorage({
+      userDataPath: fixture.userData, executablePath: fixture.executablePath, fsImpl, platform: 'win32',
+    });
+    const first = prepare(failingFs);
+    assert.equal(first.mediaDir, preferred);
+    assert.equal(first.action, 'copied-from-install-dir');
+    assert.equal(readConfiguredPath(fixture.userData), preferred);
+    assert.deepEqual(fs.readFileSync(reference), previousReference);
+    for (const leaf of ['song-a.webm', path.join('nested', 'song-b.m4a')]) {
+      assert.deepEqual(fs.readFileSync(path.join(preferred, leaf)), fs.readFileSync(path.join(legacy, leaf)));
+    }
+    assert.equal(prepare(fs).mediaDir, preferred, 'restart must not point at a removed copy');
+  } finally {
+    fs.rmSync(fixture.root, { recursive: true, force: true });
+  }
+})();
+
 function executableNsi(source) {
   return source
     .split(/\r?\n/)

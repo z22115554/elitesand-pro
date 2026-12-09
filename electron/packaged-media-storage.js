@@ -62,16 +62,23 @@ function ensureMarker(mediaDir, fsImpl = fs) {
   if (!fsImpl.existsSync(marker)) fsImpl.writeFileSync(marker, 'Elitesand Pro managed media root\n', 'utf8');
 }
 
-function writeReferences(userDataPath, mediaDir, fsImpl = fs) {
-  const root = path.resolve(userDataPath);
-  const dataDir = path.join(root, 'data');
+function writeStartupReference(userDataPath, mediaDir, fsImpl) {
+  const dataDir = path.join(path.resolve(userDataPath), 'data');
   fsImpl.mkdirSync(dataDir, { recursive: true });
   writeFileAtomic(
     path.join(dataDir, 'media-storage.json'),
     `${JSON.stringify({ version: 1, mediaDir: path.resolve(mediaDir) }, null, 2)}\n`,
     fsImpl,
   );
-  writeFileAtomic(path.join(root, 'media-storage.ini'), `[media]\npath=${path.resolve(mediaDir)}\n`, fsImpl);
+}
+
+function writeInstallerReference(userDataPath, mediaDir, fsImpl) {
+  writeFileAtomic(path.join(path.resolve(userDataPath), 'media-storage.ini'), `[media]\npath=${path.resolve(mediaDir)}\n`, fsImpl);
+}
+
+function writeReferences(userDataPath, mediaDir, fsImpl = fs) {
+  writeStartupReference(userDataPath, mediaDir, fsImpl);
+  writeInstallerReference(userDataPath, mediaDir, fsImpl);
 }
 
 function getInstallRoot(executablePath) {
@@ -241,13 +248,19 @@ function preparePackagedMediaStorage({ userDataPath, executablePath, fsImpl = fs
         return { mediaDir: configuredMediaDir, action: 'vulnerable-copy-deferred', reason: result.reason };
       }
       try {
-        writeReferences(userDataPath, destination, fsImpl);
+        writeStartupReference(userDataPath, destination, fsImpl);
       } catch (error) {
         // 複製成功但「提交新路徑」失敗時，舊 source 與舊設定仍是權威。
         // 清掉這次由本程序建立的 migration destination，避免下次啟動改挑 (2)/(3)
         // 又完整複製一次。destination 在 copyVulnerableMedia 開始前已確認為空。
         safeRemove(destination, { fsImpl });
         throw error;
+      }
+      // JSON 已是下次啟動讀取的路徑，不能因為輔助 INI 寫失敗而刪掉已驗證的副本。
+      try {
+        writeInstallerReference(userDataPath, destination, fsImpl);
+      } catch (_) {
+        console.warn('[Elitesand Pro Electron] MEDIA_STORAGE_INSTALLER_REFERENCE_PENDING');
       }
       return { mediaDir: destination, action: 'copied-from-install-dir', copiedEntries: result.entries };
     } catch (error) {
