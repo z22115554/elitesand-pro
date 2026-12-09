@@ -67,3 +67,57 @@ test('single-route playback keeps playing across device changes and fallback exc
   assert.match(source, /if \(useSoundTouch && !playSingle\)/);
   assert.doesNotMatch(source, /readLiveSafety\(|liveSafetyStatus/);
 });
+
+test('one available output keeps the dual route visible and lets the user turn it off', async () => {
+  const nav = fs.readFileSync(path.join(__dirname, '../public/js/nav.js'), 'utf8');
+  const start = nav.indexOf('(function wireDualAudioRouting()');
+  assert.ok(start >= 0);
+  const end = nav.indexOf('})();', start);
+  assert.ok(end > start);
+  const nodes = new Map();
+  const element = (id) => {
+    if (!nodes.has(id)) nodes.set(id, {
+      value: '', disabled: false, checked: false, events: {},
+      addEventListener(name, callback) { (this.events[name] ||= []).push(callback); },
+      replaceChildren() {}, appendChild() {},
+    });
+    return nodes.get(id);
+  };
+  const output = (deviceId) => ({ kind: 'audiooutput', deviceId });
+  let devices = [output('monitor')];
+  const mode = { enabled: true, headphoneDeviceId: 'monitor', streamDeviceId: 'program', syncOffsetMs: 0 };
+  const changes = [];
+  vm.runInNewContext(nav.slice(start, end + 5), {
+    document: { getElementById: element, addEventListener() {}, createElement: () => ({}) },
+    window: { I18n: { t: (key) => key } },
+    navigator: { mediaDevices: { enumerateDevices: async () => devices } },
+    AppShared: {
+      getDualAudioState: () => ({ ...mode }),
+      setDualAudioMode: async (enabled) => { changes.push(enabled); mode.enabled = enabled; },
+      showToast() {},
+    },
+  });
+  const toggle = element('dual-audio-mode-toggle');
+  const clickTest = element('dual-audio-click-test');
+  const refresh = async () => {
+    // A granted microphone isn't required for the list to be read.
+    await Promise.all(element('dual-audio-refresh-devices').events.click.map((callback) => callback()));
+  };
+  await refresh();
+  assert.equal(mode.enabled, true);
+  assert.equal(toggle.checked, true);
+  assert.equal(toggle.disabled, false);
+  assert.equal(clickTest.disabled, true);
+  assert.equal(element('dual-audio-stream-device').disabled, true);
+  assert.deepEqual(changes, []);
+
+  toggle.checked = false;
+  await Promise.all(toggle.events.change.map((callback) => callback()));
+  assert.deepEqual(changes, [false]);
+  assert.equal(toggle.disabled, true, 'cannot enable when only one output is listed');
+  devices = [output('monitor'), output('program')];
+  await refresh();
+  assert.equal(toggle.checked, false);
+  assert.equal(toggle.disabled, false);
+  assert.deepEqual(changes, [false], 'reconnecting does not enable the route automatically');
+});

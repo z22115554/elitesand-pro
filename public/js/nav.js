@@ -688,6 +688,14 @@
         sel.value = devices.some((device) => device.deviceId === savedId) ? savedId : '';
       }
 
+      let enoughOutputs = null;
+      function syncOutputToggle(enabled) {
+        toggle.checked = enabled;
+        // 拔掉任一路時，仍顯示實際狀態並讓使用者關閉；只有開啟需要兩個裝置。
+        toggle.disabled = enoughOutputs === false && !enabled;
+        syncClickTestBtn();
+      }
+
       async function populateDevices({ silent = false } = {}) {
         refreshBtn.disabled = true;
         refreshBtn.textContent = '偵測中…';
@@ -703,14 +711,13 @@
           const st = (typeof AppShared.getDualAudioState === 'function') ? AppShared.getDualAudioState() : {};
           fillSelect(streamSel, outputs, st.streamDeviceId);
           fillSelect(headphoneSel, outputs, st.headphoneDeviceId);
-          const enough = outputs.length >= 2;
-          warningEl.hidden = enough;
-          [streamSel, headphoneSel, toggle].forEach((el) => { el.disabled = !enough; });
-          if (!enough) toggle.checked = false;
-          if (typeof syncClickTestBtn === 'function') syncClickTestBtn(); // test7：裝置狀態變了同步按鈕可用性
+          enoughOutputs = outputs.length >= 2;
+          warningEl.hidden = enoughOutputs;
+          [streamSel, headphoneSel].forEach((el) => { el.disabled = !enoughOutputs; });
+          syncOutputToggle(st.enabled ?? toggle.checked);
           // 開頁面時的安靜自動列舉（見下方 Permissions API 那段）不彈 toast——只有使用者
           // 自己按「重新整理」才需要這個確認回饋，安靜載入跳出來反而像沒來由的通知。
-          if (!silent) AppShared.showToast(`已偵測到 ${outputs.length} 個獨立音訊輸出裝置`, enough ? 'success' : 'info');
+          if (!silent) AppShared.showToast(`已偵測到 ${outputs.length} 個獨立音訊輸出裝置`, enoughOutputs ? 'success' : 'info');
         } catch (e) {
           if (!silent) AppShared.showToast(`無法列舉音訊裝置：${e.message}`, 'error');
         } finally {
@@ -743,8 +750,8 @@
       headphoneSel.addEventListener('change', pushDevices);
 
       toggle.addEventListener('change', async () => {
-        if (typeof AppShared.setDualAudioMode === 'function'
-          && await AppShared.setDualAudioMode(toggle.checked) === false) toggle.checked = AppShared.getDualAudioState().enabled;
+        if (typeof AppShared.setDualAudioMode === 'function') await AppShared.setDualAudioMode(toggle.checked);
+        syncOutputToggle(AppShared.getDualAudioState?.()?.enabled ?? toggle.checked);
       });
 
       offsetSlider.addEventListener('input', async () => {
@@ -778,7 +785,7 @@
         const key = running ? 'dualAudio.clickTestStop' : 'dualAudio.clickTestStart';
         clickTestBtn.textContent = window.I18n ? window.I18n.t(key) : (running ? '停止對時測試' : '開始對時測試');
         // 只有雙路路由真的開著才有意義（toggle 打勾 + 至少兩個輸出裝置）
-        clickTestBtn.disabled = !toggle.checked || toggle.disabled;
+        clickTestBtn.disabled = !toggle.checked || enoughOutputs === false;
       }
       if (clickTestBtn) {
         clickTestBtn.addEventListener('click', () => {
@@ -791,7 +798,6 @@
           }
           syncClickTestBtn();
         });
-        toggle.addEventListener('change', syncClickTestBtn);
         document.addEventListener('view:change', (e) => {
           if (e.detail && e.detail.view !== 'general' && typeof AppShared.stopDualAudioClickTest === 'function') {
             AppShared.stopDualAudioClickTest();
