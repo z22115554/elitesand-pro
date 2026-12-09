@@ -447,6 +447,7 @@
   let notes = { songNote: '', lines: [] };
   let notesTrackId = null;
   let notesRequestSeq = 0;
+  let notesSongVisit = 0;
   let songNoteTimer = null;
   let songNoteDirty = false;
   let lineNoteEditor = null;
@@ -541,9 +542,11 @@
 
   function sendNotes(partial) {
     const trackId = notesTrackId;
+    const visit = notesSongVisit;
     if (trackId == null) return;
     setNotesStatus('prompter.notes.saving');
     SocketClient.sendWithCallback('song-notes:set', { trackId, ...partial }, (res) => {
+      if (visit !== notesSongVisit) return;
       if (!res || !res.ok) { setNotesStatus('prompter.notes.failed'); return; }
       if (String(res.trackId) !== String(notesTrackId)) return;
       notes.lines = Array.isArray(res.notes.lines) ? res.notes.lines : [];
@@ -585,6 +588,7 @@
     if (next === notesTrackId) return;
     flushSongNote();
     notesTrackId = next;
+    notesSongVisit += 1;
     notes = { songNote: '', lines: [] };
     songNoteDirty = false;
     setNotesStatus('');
