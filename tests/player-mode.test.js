@@ -301,6 +301,37 @@ test('暫存：超過上限時從最久沒播的開始刪，正在播／下一�
   assert.equal(cache.usage().bytes, 3000);
 });
 
+test('暫存：乾淨重開不寫索引，也不覆蓋上一次可用的索引備份', (t) => {
+  const dir = freshDir('cache');
+  const cache = createPlayerCache({ dir });
+  cache.load();
+  addFake(cache, dir, 'aaaaaaaa', 10);
+  addFake(cache, dir, 'bbbbbbbb', 20);
+  const index = path.join(dir, 'index.json');
+  const previous = index + '.last-good';
+  const mainBefore = fs.readFileSync(index, 'utf8');
+  const backupBefore = fs.readFileSync(previous, 'utf8');
+  assert.deepEqual(Object.keys(JSON.parse(backupBefore).entries), ['aaaaaaaa']);
+  const orphan = path.join(dir, 'zzzzzzzz.part');
+  fs.writeFileSync(orphan, '沒有登記的半成品');
+  const rename = fs.renameSync;
+  const writes = [];
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === index || to === previous) writes.push(to);
+    return rename(from, to);
+  });
+
+  const reloaded = createPlayerCache({ dir });
+  assert.equal(reloaded.load(), 2);
+  assert.deepEqual(reloaded.ids(), ['aaaaaaaa', 'bbbbbbbb']);
+  assert.equal(reloaded.usage().bytes, 30);
+  assert.equal(reloaded.readLyrics('bbbbbbbb').lyrics, LRC);
+  assert.equal(fs.existsSync(orphan), false, '乾淨索引仍照常清掉未登記的半成品');
+  assert.equal(writes.length, 0, '未變更的索引與備份都不重寫');
+  assert.equal(fs.readFileSync(index, 'utf8'), mainBefore);
+  assert.equal(fs.readFileSync(previous, 'utf8'), backupBefore);
+});
+
 test('暫存：重開程式後還在；檔案不見的項目與半成品會清掉', () => {
   const dir = freshDir('cache');
   const cache = createPlayerCache({ dir });
@@ -314,6 +345,7 @@ test('暫存：重開程式後還在；檔案不見的項目與半成品會清�
   const reloaded = createPlayerCache({ dir });
   reloaded.load();
   assert.deepEqual(reloaded.ids(), ['aaaaaaaa']);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')).entries), ['aaaaaaaa'], '缺檔會修正磁碟索引');
   assert.equal(reloaded.readLyrics('aaaaaaaa').lyrics, LRC);
   assert.equal(fs.existsSync(path.join(dir, 'zzzzzzzz.part')), false);
   assert.equal(fs.existsSync(path.join(dir, 'notes.txt')), true, '不是暫存產生的檔案不碰');

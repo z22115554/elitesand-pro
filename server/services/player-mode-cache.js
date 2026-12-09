@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { isDeepStrictEqual } = require('node:util');
 const { createJsonStore } = require('./json-store');
 const { createLogger } = require('../utils/logger');
 
@@ -80,7 +81,8 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
 
   function load() {
     entries.clear();
-    const saved = diskStore().load() || {};
+    const disk = diskStore();
+    const saved = disk.load() || {};
     for (const [videoId, entry] of Object.entries(saved)) {
       if (!VIDEO_ID_RE.test(videoId) || !entry || typeof entry.filename !== 'string') continue;
       const file = path.join(dir, path.basename(entry.filename));
@@ -116,7 +118,9 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
         try { fs.unlinkSync(path.join(dir, name)); } catch (_) { /* best effort */ }
       }
     } catch (_) { /* 資料夾還不存在 */ }
-    save();
+    // 清理有變更才持久化；乾淨重開不重寫索引，也不把前一份正常備份換成同一份。
+    const normalized = Object.fromEntries(entries);
+    if (!isDeepStrictEqual(saved, normalized)) disk.save(normalized);
     return entries.size;
   }
 
