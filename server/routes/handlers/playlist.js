@@ -257,6 +257,10 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
   });
 
   function buildExportData() {
+    // 既有 offset: 0 同時代表「沒調過」與「明確設成零」；另記後者，不改舊匯出格式。
+    const zeroOffsetTrackIds = [...new Set(playState.playlist
+      .filter((track) => trackOffsets.get(track.id) === 0)
+      .map((track) => track.id))];
     return {
       version: '5.0',
       timestamp: Date.now(),
@@ -267,6 +271,7 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
           ? manualLyricsCache.get(track.id)
           : null,
       })),
+      ...(zeroOffsetTrackIds.length ? { zeroOffsetTrackIds } : {}),
       currentTrackIndex: playState.playlist.findIndex(
         t => playState.currentTrack && (
           playState.currentTrack.entryId
@@ -346,9 +351,11 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
     playState.isPlaying = false;
     playState.currentTime = 0;
 
-    // 恢復 offset 和手動歌詞
+    // 舊檔案裡的 offset: 0 不足以確認是否有覆寫，維持原本略過零值的行為。
+    const zeroOffsets = new Set(Array.isArray(data.zeroOffsetTrackIds)
+      ? data.zeroOffsetTrackIds.slice(0, MAX_PLAYLIST_SIZE) : []);
     for (const track of clean) {
-      if (track.offset) {
+      if (track.offset || zeroOffsets.has(track.id)) {
         trackOffsets.set(track.id, track.offset);
       }
       if (track.manualLyrics) {
