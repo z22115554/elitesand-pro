@@ -206,9 +206,9 @@ function fetchRange(url, partPath, {
   });
 }
 
-async function sha256File(filePath) {
+async function sha256File(filePath, signal) {
   const hash = crypto.createHash('sha256');
-  await pipeline(fs.createReadStream(filePath), hash);
+  await pipeline(fs.createReadStream(filePath), hash, { signal });
   return hash.digest('hex');
 }
 
@@ -236,7 +236,9 @@ async function downloadPrimaryModelFile(modelDir, { abortSignal, onProgress, log
           onProgress: (p) => onProgress?.({ ...p, step: 'model-download', detail: `${file.filename}（${source.label}）` }),
         });
         onProgress?.({ step: 'model-verify', detail: file.filename, downloadedBytes: file.size, totalBytes: file.size, percent: 100 });
-        const actual = await sha256File(partPath);
+        if (abortSignal?.aborted) throw cancelledError();
+        const actual = await sha256File(partPath, abortSignal);
+        if (abortSignal?.aborted) throw cancelledError();
         if (actual !== file.sha256) {
           safeRemove(partPath);
           throw Object.assign(new Error('檔案驗證失敗（SHA-256 不符），已刪除重新下載'), { code: 'MODEL_HASH_MISMATCH' });
