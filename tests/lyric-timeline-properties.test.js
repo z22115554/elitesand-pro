@@ -181,14 +181,18 @@ test('late romanization attaches by original text and timestamp after a song cha
   }
 });
 
-function prompterFixture() {
+function prompterFixture({ loadFont = async () => ({ family: 'LocalInternal' }) } = {}) {
+  const styles = new Map();
+  const stored = new Map([['es-prompter-appearance', '{"showRomaji":true}']]);
   const listeners = new Map();
   const elements = new Map();
   const makeElement = () => ({
     options: [],
-    style: { setProperty() {} },
+    appendChild() {},
+    events: new Map(),
+    style: { setProperty: (key, value) => styles.set(key, value) },
     classList: { add() {}, remove() {}, toggle() {} },
-    addEventListener() {},
+    addEventListener(name, listener) { this.events.set(name, listener); },
     setAttribute() {},
   });
   const lyricView = makeElement();
@@ -221,10 +225,17 @@ function prompterFixture() {
         if (!elements.has(id)) elements.set(id, makeElement());
         return elements.get(id);
       },
+      createElement: makeElement,
+      createDocumentFragment: makeElement,
       querySelector: () => null,
       addEventListener() {},
     },
-    localStorage: { getItem: (key) => key === 'es-prompter-appearance' ? '{"showRomaji":true}' : null },
+    localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+    ElitesandFontAssets: { isAssetId: Boolean, load: loadFont },
+    fetch: async () => ({ json: async () => ({
+      success: true, fonts: ['Local A', 'Local B'],
+      assets: { 'Local A': { id: 'asset-a' }, 'Local B': { id: 'asset-b' } },
+    }) }),
     performance: { now: () => 0 },
     SocketClient: {
       init() {},
@@ -241,6 +252,18 @@ function prompterFixture() {
     send: (event, data) => listeners.get(event)(data),
     active: () => rows.find(({ classes }) => classes.has('pt-line--active'))?.text ?? null,
     html: () => lyricView.html,
+    cssFont: () => styles.get('--pt-font'),
+    appearance: () => JSON.parse(stored.get('es-prompter-appearance')),
+    async openFontSettings() {
+      elements.get('pt-settings-btn').events.get('click')();
+      await new Promise(setImmediate);
+    },
+    selectFont(value) {
+      const select = elements.get('pt-set-font');
+      select.value = value;
+      return select.events.get('change')();
+    },
+    resetAppearance() { elements.get('pt-set-reset').events.get('click')(); },
   };
 }
 
@@ -272,4 +295,43 @@ test('Prompter displays sorted playback or recovery lyrics and rejects a reading
   assert.equal(f.active(), null);
   f.send('play:stop');
   assert.doesNotMatch(f.html(), /new-last/);
+});
+
+test('Prompter keeps the last font choice even when the first local font loads later', async () => {
+  const a = Promise.withResolvers();
+  const b = Promise.withResolvers();
+  const f = prompterFixture({ loadFont: (id) => id === 'asset-a' ? a.promise : b.promise });
+  await f.openFontSettings();
+  const old = f.selectFont('local:Local A');
+  const latest = f.selectFont('local:Local B');
+  b.resolve({ family: 'LocalBInternal' });
+  await latest;
+  assert.match(f.cssFont(), /LocalBInternal/);
+  a.resolve({ family: 'LocalAInternal' });
+  await old;
+  assert.equal(f.appearance().font, 'local:Local B');
+  assert.equal(f.appearance().fontAssetId, 'asset-b');
+  assert.match(f.cssFont(), /LocalBInternal/);
+});
+
+test('Prompter reset cannot be overwritten by a late local font or change existing fallback', async () => {
+  const a = Promise.withResolvers();
+  let attempts = 0;
+  const f = prompterFixture({ loadFont: () => { attempts++; return a.promise; } });
+  await f.openFontSettings();
+  const old = f.selectFont('local:Local A');
+  f.resetAppearance();
+  a.resolve({ family: 'LocalAInternal' });
+  await old;
+  assert.equal(f.appearance().font, 'default');
+  assert.equal(f.appearance().fontAssetId, '');
+  assert.equal(f.cssFont(), 'var(--font)');
+  assert.equal(attempts, 1);
+
+  const withFallback = prompterFixture({ loadFont: async () => { throw Error('unavailable'); } });
+  await withFallback.openFontSettings();
+  await withFallback.selectFont('local:Local A');
+  assert.equal(withFallback.appearance().font, 'local:Local A');
+  assert.equal(withFallback.appearance().fontAssetId, '');
+  assert.match(withFallback.cssFont(), /Local A/);
 });

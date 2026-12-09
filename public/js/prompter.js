@@ -286,7 +286,9 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !dom.settingsModal.hidden) { e.preventDefault(); closeSettingsPopover(); }
   });
+  let fontSelectionVersion = 0;
   dom.setFont.addEventListener('change', async () => {
+    const version = ++fontSelectionVersion;
     const nextFont = dom.setFont.value;
     const family = localFontFamily(nextFont);
     let assetId = localFontAssets[family]?.id || '';
@@ -296,6 +298,8 @@
       // --pt-font 的 fallback 堆疊（含家族名稱與英文別名）由 CSS 接手渲染。
       try { await window.ElitesandFontAssets.load(assetId); } catch (_) { assetId = ''; }
     }
+    // A slow asset cannot replace a newer selection or a reset.
+    if (version !== fontSelectionVersion) return;
     updateAppearance({ font: nextFont, fontAssetId: assetId });
   });
   dom.setSize.addEventListener('input', () => {
@@ -313,6 +317,7 @@
   dom.setFurigana.addEventListener('change', () => updateLyricsDisplayOptions({ showFurigana: dom.setFurigana.checked }));
   if (dom.setTranslation) dom.setTranslation.addEventListener('change', () => updateLyricsDisplayOptions({ showTranslation: dom.setTranslation.checked }));
   dom.setReset.addEventListener('click', () => {
+    fontSelectionVersion++;
     appearance = { ...DEFAULT_APPEARANCE };
     saveAppearance(appearance);
     applyAppearance();
