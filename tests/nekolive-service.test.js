@@ -232,3 +232,108 @@ test('回呼中繼 Worker：只轉回 localhost、照 state 的 port、只帶授
   const state = new URL(service.beginAuthorization(3005).url).searchParams.get('state');
   assert.match(relayTarget(`${base}?code=x&state=${state}`), /^http:\/\/localhost:3005\/auth\/nekolive\/callback\?/);
 });
+
+function pendingOrdersFixture() {
+  const now = Date.parse('2026-11-25T12:00:00Z');
+  const paid = { order_id: 'fixture-order', amount: 300, paid_at: at(now) };
+  const auth = memoryStore({ accessToken: 'fixture-access', refreshToken: 'fixture-refresh', expiresAt: now + 3600000, connectedAt: now - 1000 });
+  const state = memoryStore({ seen: [] });
+  const shows = [], campaign = [], requestedPages = [];
+  let releaseOrders, releaseRevoke, ordersRequested;
+  const ordersStarted = new Promise((resolve) => { ordersRequested = resolve; });
+  const pendingOrders = new Promise((resolve) => { releaseOrders = resolve; });
+  const pendingRevoke = new Promise((resolve) => { releaseRevoke = resolve; });
+  const fallback = fakeNekolive();
+  const results = (orders, totalPages = 1) => jsonResponse(200, { data: { orders, pagination: { totalPages } } });
+  const service = createNekoliveService({
+    now: () => now,
+    onDonation: (order) => shows.push(order.eventId),
+    onCampaignDonation: (order) => campaign.push(order.eventId),
+    stores: { auth, state, logger: { warn() {}, info() {} } },
+    timers: { setTimeout: () => 0, clearTimeout() {}, setInterval: () => ({ unref() {} }), clearInterval() {} },
+    async fetchImpl(url, options) {
+      const u = new URL(url);
+      if (u.pathname === '/oauth/revoke') return pendingRevoke;
+      if (u.pathname !== '/me/orders') return fallback.fetch(url, options);
+      requestedPages.push(u.searchParams.get('page'));
+      if (requestedPages.length === 1) { ordersRequested(); return pendingOrders; }
+      return results([paid]);
+    },
+  });
+  return {
+    service, auth, state, shows, campaign, requestedPages, ordersStarted,
+    finishOrders(fullPage = false) {
+      const orders = fullPage ? Array.from({ length: 100 }, (_, i) => ({ ...paid, order_id: 'fixture-old-' + i })) : [paid];
+      releaseOrders(results(orders, fullPage ? 2 : 1));
+    },
+    failOrders() { releaseOrders(jsonResponse(503, {})); },
+    finishRevoke() { releaseRevoke(jsonResponse(200, {})); },
+  };
+}
+
+test('解除連結等待撤銷時，晚到的舊訂單不再演出、記活動或標成已讀', async () => {
+  const f = pendingOrdersFixture();
+  const poll = f.service.poll({ slow: true });
+  await f.ordersStarted;
+  const unlink = f.service.disconnect();
+  f.finishOrders(true);
+  const result = await poll;
+  const whileUnlinking = await f.service.poll();
+  f.finishRevoke();
+  await unlink;
+  assert.equal(result.ok, false);
+  assert.deepEqual(whileUnlinking, { ok: false, reason: 'idle' });
+  assert.deepEqual(f.requestedPages, ['1']);
+  assert.deepEqual(f.shows, []);
+  assert.deepEqual(f.campaign, []);
+  assert.deepEqual(f.state.peek().seen, []);
+  assert.equal(f.service.status().lastPollAt, 0);
+  assert.equal(f.auth.peek(), null);
+});
+
+test('換到新授權後不消化上一輪訂單，新連線仍能接收訂單', async () => {
+  const f = pendingOrdersFixture();
+  const poll = f.service.poll();
+  await f.ordersStarted;
+  const state = new URL(f.service.beginAuthorization(3291).url).searchParams.get('state');
+  await f.service.completeAuthorization({ state, code: 'fixture-code' });
+  f.finishOrders();
+  const stale = await poll;
+  assert.equal(stale.ok, false);
+  assert.deepEqual(f.state.peek().seen, []);
+  assert.deepEqual(f.shows, []);
+  assert.deepEqual(f.campaign, []);
+  const current = await f.service.poll();
+  assert.equal(current.ok, true);
+  assert.deepEqual(f.shows, ['fixture-order']);
+  assert.deepEqual(f.campaign, ['fixture-order']);
+  assert.equal(f.state.peek().seen[0].id, 'fixture-order');
+  f.service.stop();
+});
+
+
+test('解除成功後，舊輪詢失敗不覆蓋目前的連線狀態', async () => {
+  const f = pendingOrdersFixture();
+  const poll = f.service.poll();
+  await f.ordersStarted;
+  const unlink = f.service.disconnect();
+  f.finishRevoke();
+  await unlink;
+  f.failOrders();
+  assert.deepEqual(await poll, { ok: false, reason: 'idle' });
+  assert.equal(f.service.status().connected, false);
+  assert.equal(f.service.status().lastError, '');
+  assert.deepEqual(f.state.peek().seen, []);
+});
+
+test('服務停止時不再採用已送出而晚回來的訂單', async () => {
+  const f = pendingOrdersFixture();
+  const poll = f.service.poll();
+  await f.ordersStarted;
+  f.service.stop();
+  f.finishOrders();
+  assert.deepEqual(await poll, { ok: false, reason: 'idle' });
+  assert.deepEqual(f.shows, []);
+  assert.deepEqual(f.campaign, []);
+  assert.deepEqual(f.state.peek().seen, []);
+});

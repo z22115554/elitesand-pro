@@ -131,6 +131,8 @@ function createNekoliveService({
   let fastTimer = null;
   let slowTimer = null;
   let polling = false;
+  let orderPollGeneration = 0;
+  let unlinking = 0;
   let lastPollAt = 0;
   let lastError = '';
 
@@ -297,6 +299,7 @@ function createNekoliveService({
       redirect_uri: entry.redirectUri,
       code_verifier: entry.verifier,
     });
+    orderPollGeneration++;
     saveCredentials({ ...credentialsFrom(data), connectedAt: now(), account: null });
     try {
       const info = await apiGet('/me/account');
@@ -316,20 +319,27 @@ function createNekoliveService({
 
   async function disconnect() {
     const current = credentials;
+    // 不等遠端撤銷完成才停止採用訂單；已發出的舊輪詢可能在等待期間回來。
+    orderPollGeneration++;
+    unlinking++;
     stopPolling();
-    if (current?.refreshToken) {
-      try {
-        await request(REVOKE_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ token: current.refreshToken, client_id: CLIENT_ID }).toString(),
-        });
-      } catch (error) { log.warn?.(`NekoLive 撤銷授權失敗（本機已清除）：${error.message}`); }
+    try {
+      if (current?.refreshToken) {
+        try {
+          await request(REVOKE_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ token: current.refreshToken, client_id: CLIENT_ID }).toString(),
+          });
+        } catch (error) { log.warn?.(`NekoLive 撤銷授權失敗（本機已清除）：${error.message}`); }
+      }
+      saveCredentials(null);
+      lastError = '';
+      notify();
+      return status();
+    } finally {
+      unlinking--;
     }
-    saveCredentials(null);
-    lastError = '';
-    notify();
-    return status();
   }
 
   // ─── 輪詢 ───
@@ -346,11 +356,12 @@ function createNekoliveService({
     return Number.isFinite(paidAt) && paidAt >= watermark;
   }
 
-  async function fetchOrders(sinceMs, maxPages) {
+  async function fetchOrders(sinceMs, maxPages, generation) {
     const out = [];
     for (let page = 1; page <= maxPages; page += 1) {
       const query = new URLSearchParams({ page: String(page), limit: String(PAGE_LIMIT), since: new Date(sinceMs).toISOString() });
       const data = await apiGet(`/me/orders?${query}`);
+      if (generation !== orderPollGeneration) return [];
       const orders = Array.isArray(data?.data?.orders) ? data.data.orders : [];
       out.push(...orders);
       const totalPages = Number(data?.data?.pagination?.totalPages) || 1;
@@ -360,11 +371,13 @@ function createNekoliveService({
   }
 
   async function poll({ slow = false } = {}) {
-    if (polling || !credentials?.refreshToken || credentials.needsReauth) return { ok: false, reason: 'idle' };
+    if (unlinking || polling || !credentials?.refreshToken || credentials.needsReauth) return { ok: false, reason: 'idle' };
+    const generation = orderPollGeneration;
     polling = true;
     try {
       const lookback = slow ? SLOW_LOOKBACK_MS : FAST_LOOKBACK_MS;
-      const orders = await fetchOrders(now() - lookback, slow ? SLOW_MAX_PAGES : 1);
+      const orders = await fetchOrders(now() - lookback, slow ? SLOW_MAX_PAGES : 1, generation);
+      if (generation !== orderPollGeneration) return { ok: false, reason: 'idle' };
       // 清單是新的在前；演的順序要舊的先
       const recent = orders.filter(isRecentOrder).sort((a, b) => orderTime(a) - orderTime(b));
       const fresh = recent.filter((order) => !seen.has(String(order.order_id)));
@@ -391,6 +404,7 @@ function createNekoliveService({
       if (lastError) { lastError = ''; notify(); }
       return { ok: true, fetched: orders.length, shown };
     } catch (error) {
+      if (generation !== orderPollGeneration) return { ok: false, reason: 'idle' };
       const message = error.message || String(error);
       if (message !== lastError) { lastError = message; notify(); }
       return { ok: false, reason: error.code || 'error', error: message };
@@ -406,7 +420,7 @@ function createNekoliveService({
 
   /** 有連結、斗內演出或活動可用時才輪詢；設定一改就呼叫一次。 */
   function syncPolling() {
-    const want = !!credentials?.refreshToken && !credentials.needsReauth && !!isEnabled();
+    const want = !unlinking && !!credentials?.refreshToken && !credentials.needsReauth && !!isEnabled();
     if (!want) { if (fastTimer) { stopPolling(); notify(); } return; }
     if (fastTimer) return;
     fastTimer = timers.setInterval(() => { void poll(); }, FAST_POLL_MS);
@@ -434,6 +448,7 @@ function createNekoliveService({
 
   function start() { syncPolling(); }
   function stop() {
+    orderPollGeneration++;
     stopPolling();
     if (stopWatchingSavedLogin) { stopWatchingSavedLogin(); stopWatchingSavedLogin = null; }
   }
