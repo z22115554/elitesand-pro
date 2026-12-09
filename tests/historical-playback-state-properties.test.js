@@ -933,3 +933,40 @@ test('the AI component installer closes before WebGPU warmup and releases retrie
     }
   }
 });
+
+test('跟唱：變速只影響下一段間隔，不回頭改變剛唱過的時間', () => {
+  const source = read('public/js/prompter');
+  const clock = section(source, '  let playlist = [];', '  function reconcileCurrentTrackIndex(');
+  const event = section(source, "  SocketClient.on('speed:update'", "  SocketClient.on('playlist:update'");
+  let wall = 0;
+  let speed;
+  const api = runInNewContext(clock + event + `
+    ({
+      seek(ms, playing) { syncTimeMs = ms; isPlaying = playing; lastSyncTimestamp = performance.now(); },
+      scrub(ms) { scrubSeconds = ms / 1000; isScrubbing = true; },
+      time: getCurrentTimeMs,
+    });
+  `, {
+    performance: { now: () => wall },
+    SocketClient: { on(name, fn) { assert.equal(name, 'speed:update'); speed = fn; } },
+  });
+  api.seek(850, true);
+  wall += 190;
+  assert.equal(api.time(), 1040);
+  speed(0.5);
+  assert.equal(api.time(), 1040, '切換瞬間不能退回上一句');
+  wall += 120;
+  assert.equal(api.time(), 1100);
+  speed(1.5);
+  assert.equal(api.time(), 1100, '加速時不能提前跳到下一句');
+  wall += 100;
+  assert.equal(api.time(), 1250);
+  api.seek(1600, false);
+  wall += 100;
+  speed(1);
+  wall += 150;
+  assert.equal(api.time(), 1600, '暫停時換速度仍固定在原處');
+  api.scrub(3000);
+  speed(0.75);
+  assert.equal(api.time(), 3000, '拖曳預覽位置由指標控制');
+});

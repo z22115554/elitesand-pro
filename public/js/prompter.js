@@ -1064,7 +1064,14 @@
   });
 
   SocketClient.on('speed:update', (rate) => {
-    if (typeof rate === 'number') currentPlaybackRate = rate;
+    if (!Number.isFinite(rate)) return;
+    const nextRate = Math.max(0.5, Math.min(1.5, rate));
+    if (nextRate === currentPlaybackRate) return;
+    const at = performance.now();
+    // 先用舊速率結算已經走過的時間，再從這一刻套用新速率。
+    if (isPlaying && !isScrubbing) syncTimeMs += (at - lastSyncTimestamp) * currentPlaybackRate;
+    lastSyncTimestamp = at;
+    currentPlaybackRate = nextRate;
   });
 
   SocketClient.on('playlist:update', (newPlaylist) => {
