@@ -449,6 +449,7 @@
   let notesRequestSeq = 0;
   let songNoteTimer = null;
   let songNoteDirty = false;
+  let lineNoteEditor = null;
 
   // 側欄開關：寬視窗記在這台裝置（預設開）；窄視窗（例如置頂縮小）預設收起，只在這次開著。
   const NOTES_OPEN_KEY = 'elitesand.prompter.notesOpen';
@@ -639,16 +640,22 @@
     input.placeholder = t('prompter.notes.editPlaceholder');
     holder.appendChild(input);
     el.replaceWith(holder);
+    const editor = { trackId: notesTrackId, lines: parsedLines, input };
+    lineNoteEditor = editor;
     input.focus();
     input.select();
     let settled = false;
     const finish = (save) => {
       if (settled) return;
       settled = true;
-      if (save) {
+      if (lineNoteEditor !== editor) return;
+      lineNoteEditor = null;
+      if (save && editor.trackId === notesTrackId) {
         const value = input.value.trim();
         if (value !== (existing ? existing.note : '')) {
-          const rest = notes.lines.filter((item) => item !== existing);
+          // 同首的即時推播可能已替換筆記物件；以最新配對取代當句，別重加一份或蓋掉其他句。
+          const latest = matchLineNotes().byIndex.get(idx);
+          const rest = notes.lines.filter((item) => item !== latest);
           notes.lines = value ? [...rest, { time: Math.round(line.time), text: String(line.text || ''), note: value }].sort((a, b) => a.time - b.time) : rest;
           sendNotes({ lines: notes.lines });
         }
@@ -665,6 +672,18 @@
   }
 
   function renderLyricsSkeleton() {
+    if (lineNoteEditor) {
+      const { trackId, lines, input } = lineNoteEditor;
+      // 同一份歌詞的推播可更新資料，但不能重建正在輸入的 DOM（焦點、選取與輸入法）。
+      if (trackId === notesTrackId && input.isConnected &&
+          (lines === parsedLines || (lines.length === parsedLines.length &&
+            lines.every((line, i) => line.time === parsedLines[i].time && line.text === parsedLines[i].text)))) {
+        renderNotesPanel();
+        return;
+      }
+      // 真換歌詞或歌曲，舊輸入不能再寫入此時的筆記。
+      lineNoteEditor = null;
+    }
     if (!parsedLines.length) {
       renderNotesPanel();
       const key = currentTrackId == null ? 'player.noTrack' : 'prompter.noLyrics';
