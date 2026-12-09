@@ -32,6 +32,7 @@ function createStartupUpdateRequester({ child, randomBytes = crypto.randomBytes,
   }
   const capability = makeToken(randomBytes, 32);
   const pending = new Map();
+  let closedError = null;
 
   const onMessage = (event) => {
     const message = event?.data || event;
@@ -42,10 +43,13 @@ function createStartupUpdateRequester({ child, randomBytes = crypto.randomBytes,
     clearTimeout(entry.timer);
     entry.resolve(message);
   };
+  const onExit = () => disconnect(new Error('startup update utility process exited'));
   child.on('message', onMessage);
+  child.on('exit', onExit);
 
   function request({ action, phase, planId = null } = {}) {
     if (!ACTIONS.has(action) || !PHASES.has(phase)) return Promise.reject(new TypeError('invalid startup update action'));
+    if (closedError) return Promise.reject(closedError);
     const requestId = makeToken(randomBytes, 16);
     const effectiveTimeoutMs = LONG_RUNNING_ACTIONS.has(action) ? acceptTimeoutMs : timeoutMs;
     return new Promise((resolve, reject) => {
@@ -64,13 +68,20 @@ function createStartupUpdateRequester({ child, randomBytes = crypto.randomBytes,
     });
   }
 
-  function close() {
+  function disconnect(error) {
+    if (closedError) return;
+    closedError = error;
     child.removeListener?.('message', onMessage);
-    for (const [requestId, entry] of pending.entries()) {
-      pending.delete(requestId);
+    child.removeListener?.('exit', onExit);
+    for (const entry of pending.values()) {
       clearTimeout(entry.timer);
-      entry.reject(new Error('startup update requester closed'));
+      entry.reject(error);
     }
+    pending.clear();
+  }
+
+  function close() {
+    disconnect(new Error('startup update requester closed'));
   }
 
   return Object.freeze({ request, close });

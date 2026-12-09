@@ -2367,6 +2367,9 @@ function createElectronShell({
         app.exit(0);
         return { started: false, reason: 'startup-update-exit', ...server, updateSession };
       }
+      // The owned utility can exit after its last healthy probe or update reply.
+      // Don't open a panel whose startup server is already gone.
+      if (ownsServer && !serverProcess) throw new Error(`啟動期間，本機服務意外結束（代碼 ${startupExitCode ?? '未知'}）。`);
       serverReady = true;
       showPortableDataMigrationNotice();
       createTray();

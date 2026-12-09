@@ -20,8 +20,9 @@ test.after(async () => {
 const { createElectronShell, prepareMutableYtdlp } = require('../electron/shell');
 const { SHELL_SERVER_LISTENING } = require('../server/utils/shell-health-proof');
 const { packagedYtdlpName } = require('../server/utils/platform-binaries');
+const { REQUEST_TYPE, RESPONSE_TYPE } = require('../server/services/startup-update-coordinator');
 
-function makeShell(probe, { waitsForHint = true, lifecycle = null } = {}) {
+function makeShell(probe, { waitsForHint = true, lifecycle = null, packageFixture, onPost } = {}) {
   const child = new EventEmitter();
   const delays = [];
   let windows = 0;
@@ -33,8 +34,13 @@ function makeShell(probe, { waitsForHint = true, lifecycle = null } = {}) {
       child.emit('exit', 0);
     };
   }
+  if (onPost) child.postMessage = (request) => onPost(child, request);
   const app = Object.assign(new EventEmitter(), {
-    getPath: () => root, whenReady: async () => {}, requestSingleInstanceLock: () => true, exit() { lifecycle?.push('exit'); },
+    isPackaged: Boolean(packageFixture),
+    getPath: (name) => packageFixture
+      ? path.join(packageFixture.resourcesPath, '..', name === 'exe' ? 'ElitesandTest.exe' : 'profile')
+      : root,
+    whenReady: async () => {}, requestSingleInstanceLock: () => true, exit() { lifecycle?.push('exit'); },
   });
   class Window extends EventEmitter {
     constructor() {
@@ -50,7 +56,12 @@ function makeShell(probe, { waitsForHint = true, lifecycle = null } = {}) {
     shell: {}, Tray: class Tray extends EventEmitter { setToolTip() {} setContextMenu() {} },
     Menu: { buildFromTemplate: () => ({}) }, nativeImage: { createFromPath: () => ({}) },
     clipboard: { writeText() {} }, powerSaveBlocker: { start: () => 1, stop() {} },
-    processObject: { env: {}, platform: process.platform }, port: 49151, headless: true,
+    processObject: {
+      env: {}, platform: packageFixture ? 'win32' : process.platform,
+      resourcesPath: packageFixture?.resourcesPath,
+    },
+    packagedResourceIntegrity: packageFixture?.manifest,
+    port: 49151, headless: true,
     probeHealthImpl: (port, options) => probe(child, options),
     delay(ms) {
       delays.push(ms);
@@ -104,6 +115,36 @@ test('a failed owned startup stops its utility before showing the modal error', 
   await assert.rejects(f.desktop.start(), /identity could not be verified/);
   assert.deepEqual(lifecycle, ['elitesand:shutdown', 'error-dialog', 'exit']);
   assert.equal(f.windows(), 0);
+});
+
+test('an owned server exiting during the startup update check cannot open the panel', async () => {
+  const resourcesPath = path.join(root, 'fixture-startup-exit', 'resources');
+  fs.mkdirSync(path.join(resourcesPath, 'tools'), { recursive: true });
+  const fixture = Buffer.from('fixture');
+  fs.writeFileSync(path.join(resourcesPath, 'tools', 'yt-dlp.exe'), fixture);
+  const manifest = {
+    ytdlpSeedVersion: '2026.12.08',
+    files: { 'tools/yt-dlp.exe': crypto.createHash('sha256').update(fixture).digest('hex') },
+  };
+  const lifecycle = [];
+  let checks = 0;
+  const f = makeShell((_child, options) => options?.identityKey
+    ? { state: 'healthy', payload: { status: 'ok' } } : { state: 'free' }, {
+    lifecycle,
+    packageFixture: { resourcesPath, manifest },
+    onPost(child, request) {
+      assert.equal(request.type, REQUEST_TYPE);
+      assert.equal(request.action, 'check');
+      checks++;
+      child.emit('message', { ...request, type: RESPONSE_TYPE, ok: true, kind: 'none' });
+      child.pid = null;
+      child.emit('exit', 42);
+    },
+  });
+  await assert.rejects(f.desktop.start(), /本機服務.*結束.*42/);
+  assert.equal(checks, 1);
+  assert.equal(f.windows(), 0);
+  assert.deepEqual(lifecycle, ['error-dialog', 'exit']);
 });
 
 test('a utility without a readiness hint still starts on the next fallback poll', async () => {
