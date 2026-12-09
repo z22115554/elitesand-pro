@@ -501,3 +501,41 @@ test('two-output calibration shares a graph pulse and stops scheduling after the
     click.stop();
   }
 });
+
+test('a failed worklet load can recover once on the next attempt without reloading the audio context', async () => {
+  const main = vm.createContext({ window: {}, console: { warn() {} } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js/soundtouch-engine.js'), 'utf8'), main);
+  const requests = [];
+  let online = false;
+  const context = {
+    audioWorklet: {
+      async addModule(url) {
+        requests.push(url);
+        if (!online) throw new Error('temporarily unavailable');
+      },
+    },
+  };
+  const engines = Array.from({ length: 2 }, () => {
+    const e = main.window.createSoundTouchEngine();
+    e.attach(context, {});
+    return e;
+  });
+  assert.deepEqual(await Promise.all(engines.map(e => e.ensureModule())), [false, false]);
+  assert.deepEqual(requests, ['/vendor/signalsmith-playback-worklet.js', '/vendor/soundtouch-worklet.js']);
+
+  online = true;
+  assert.deepEqual(await Promise.all(engines.map(e => e.ensureModule())), [true, true]);
+  assert.equal(await engines[0].ensureModule(), true);
+  assert.deepEqual(requests.slice(2), ['/vendor/soundtouch-worklet.js?recovery=1']);
+
+  online = false;
+  const dead = { audioWorklet: context.audioWorklet };
+  const unusable = main.window.createSoundTouchEngine();
+  unusable.attach(dead, {});
+  for (let i = 0; i < 4; i++) assert.equal(await unusable.ensureModule(), false);
+  assert.deepEqual(requests.slice(3), [
+    '/vendor/signalsmith-playback-worklet.js',
+    '/vendor/soundtouch-worklet.js',
+    '/vendor/soundtouch-worklet.js?recovery=1',
+  ]);
+});
