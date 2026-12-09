@@ -1611,8 +1611,12 @@
     if (!confirmed) return;
     SocketClient.sendWithCallback('savedPlaylists:delete', active.id, (res) => {
       if (!res?.ok) return toast(playlistError(res), 'error');
-      savedPlaylists = savedPlaylists.filter((p) => p.id !== active.id);
-      setActivePlaylist(null);
+      const remaining = savedPlaylists.filter((p) => p.id !== active.id);
+      // 伺服器的清單推播可能已移除這份歌單，回覆到達時不要重繪或重置新選擇。
+      if (remaining.length === savedPlaylists.length) return;
+      savedPlaylists = remaining;
+      if (activePlaylistId === active.id) setActivePlaylist(null);
+      else renderPlaylistChips();
     });
   }
 
