@@ -271,7 +271,11 @@
     syncAbout();
     schedule();
   }).observe(picker, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-checked', 'hidden', 'class'] });
-  document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('visibilitychange', () => {
+    // Hidden windows may stop receiving animation frames while media is still playing.
+    if (document.hidden) update();
+    else schedule();
+  });
   document.addEventListener('view:change', schedule);
   if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', schedule);
   window.addEventListener('i18n:change', () => {
