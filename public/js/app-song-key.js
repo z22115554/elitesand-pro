@@ -66,7 +66,17 @@
         text = tr('home.songKeyPending', null, '分析中…');
       } else if (!result || result.confidence === 'none') {
         root.classList.add('is-unknown');
-        text = tr('home.songKeyUnknown', null, '無法判定');
+        if (state?.status === 'failed' && state.code === 'FFMPEG_MISSING') {
+          text = tr('home.songKeyFfmpegMissing', null, 'FFmpeg 無法使用');
+          note = tr('home.songKeyFfmpegHint', null, '請到設定 › 總覽檢查或補裝 FFmpeg');
+          tips.push(note);
+        } else if (state?.status === 'failed' && state.code === 'AUDIO_MISSING') {
+          text = tr('home.songKeyAudioMissing', null, '音檔遺失');
+          note = tr('home.songKeyAudioHint', null, '請先在歌曲庫補回原音檔');
+          tips.push(note);
+        } else {
+          text = tr('home.songKeyUnknown', null, '無法判定');
+        }
       } else {
         const current = shift();
         const described = Format.describe(result, current);
@@ -248,7 +258,7 @@
       });
       SocketClient.on('song-key:update', (update) => {
         if (!update || update.trackId !== trackId) return;
-        state = { status: update.status, result: update.result || null };
+        state = { status: update.status, result: update.result || null, code: update.code };
         clearTimeout(pollTimer);
         render();
       });
