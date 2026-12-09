@@ -834,6 +834,10 @@
     calibration = null;
   }
 
+  const calibrationWindow = Calibration.MAX_MS / 1000;
+  // 不用等距試音：相差一聲或多聲的回音，不應湊出估算器所需的五個一致樣本。
+  const calibrationGapPadding = [0.2, 0.2, 0.35, 0.35, 0.2, 0.2, 0.35];
+
   // 聲學回路校準：從喇叭發出 8 聲 880Hz 短音，量麥克風多久之後收到；中位數取整到 10ms
   async function runCalibration() {
     syncLatencyProfile();
@@ -850,25 +854,27 @@
       if (!ui.dialog.open || attempt !== calibrationAttempt || !latencyProfiles.isCurrent(token)) return;
       const c = { pulses: [], tones: [], gains: [], floor: [], timer: 0, token };
       calibration = c;
-      const now = ctx.currentTime;
-      for (let i = 0; i < 8; i++) {
-        const at = now + 0.8 + i * 0.7;
+      let at = ctx.currentTime + 0.8;
+      for (let i = 0; i <= calibrationGapPadding.length; i++) {
+        if (i > 0) at += calibrationWindow + calibrationGapPadding[i - 1];
         const tone = ctx.createOscillator(), gain = ctx.createGain();
         tone.frequency.value = 880; gain.gain.setValueAtTime(0, at);
         gain.gain.linearRampToValueAtTime(0.12, at + 0.004); gain.gain.setValueAtTime(0.12, at + 0.07); gain.gain.linearRampToValueAtTime(0, at + 0.08);
         tone.connect(gain).connect(ctx.destination); tone.start(at); tone.stop(at + 0.09);
-        c.pulses.push({ at, heard: null }); c.tones.push(tone); c.gains.push(gain);
+        c.pulses.push({ at, delayMs: null }); c.tones.push(tone); c.gains.push(gain);
       }
+      // 最後一聲也有完整收音窗，再留 200 ms 讓 AudioWorklet 的訊息送達。
+      const completeAt = c.pulses.at(-1).at + calibrationWindow + 0.2;
       c.timer = setTimeout(() => {
         syncLatencyProfile();
         if (calibration !== c) return;
-        const estimate = PracticeScoring.latencyEstimate(c.pulses.filter((p) => p.heard != null).map((p) => (p.heard - p.at) * 1000));
+        const estimate = PracticeScoring.latencyEstimate(c.pulses.map((p) => p.delayMs));
         cancelCalibration();
         if (estimate == null) { ui.calStatus.textContent = t('practice.calibrationFailed'); return; }
         calibrationResult = { token: c.token, ms: estimate };
         ui.calApply.dataset.value = estimate; ui.calApply.hidden = false;
         ui.calStatus.textContent = t('practice.calibrationResult', { ms: estimate });
-      }, 7000);
+      }, Math.ceil((completeAt - ctx.currentTime) * 1000));
     } catch (error) {
       if (attempt !== calibrationAttempt) return;
       cancelCalibration();
@@ -882,8 +888,9 @@
     if (d.time < c.pulses[0].at - 0.1) { c.floor.push(d.rms); return; }
     const noise = c.floor.length ? c.floor.reduce((a, b) => a + b, 0) / c.floor.length : 0.003;
     if (d.rms < Math.max(0.004, noise * 4) || d.clarity < 0.85 || Math.abs(d.f0 - 880) > 35) return;
-    const pulse = c.pulses.find((p) => p.heard == null && d.time >= p.at && d.time <= p.at + 0.4);
-    if (pulse) pulse.heard = d.time;
+    const pulse = c.pulses.find((p) => p.delayMs == null && d.time >= p.at && d.time <= p.at + calibrationWindow);
+    // 先比對音訊時間的上界，再限制浮點相減在 800 ms 邊界的捨入誤差。
+    if (pulse) pulse.delayMs = Math.min(Calibration.MAX_MS, (d.time - pulse.at) * 1000);
   }
 
   // ── OBS 外觀（伺服器為準）────────────────────────────────────────────────

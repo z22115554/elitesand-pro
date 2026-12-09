@@ -206,7 +206,11 @@ function panel(options = {}) {
     async source(mode) { get('practice-source').value = mode; const p = get('practice-source').fire('change'); await flush(); return { done: p }; },
     playback(change) { playback = { ...playback, ...change }; onPlayback(playback); },
     pitch(data) { nodes.at(-1).port.onmessage({ data }); },
-    finishCalibration() { const item = [...timers.values()].find((item) => item.delay === 7000); assert.ok(item); item.fn(); },
+    pendingCalibration() {
+      assert.equal(timers.size, 1, 'exactly one completion is pending in the calibration dialog');
+      return timers.values().next().value;
+    },
+    get timerCount() { return timers.size; },
   };
 }
 async function startMic(p, stream = micStream('mic-a')) {
@@ -215,14 +219,85 @@ async function startMic(p, stream = micStream('mic-a')) {
   await task.done; await flush();
   return stream;
 }
-async function measure(p) {
+async function startMeasurement(p) {
+  const firstTone = p.ctx.tones.length;
   await p.get('practice-calibrate').fire('click');
   await p.get('practice-calibration-start').fire('click');
-  p.pitch({ time: .1, rms: .001, clarity: 0, f0: 0 });
-  for (let i = 0; i < 8; i++) p.pitch({ time: .8 + i * .7 + .12, rms: .1, clarity: .99, f0: 880 });
-  p.finishCalibration();
+  p.pitch({ time: p.ctx.currentTime + .1, rms: .001, clarity: 0, f0: 0 });
+  return p.ctx.tones.slice(firstTone);
+}
+
+function hear(p, tones, delayMs, count = tones.length) {
+  for (const tone of tones.slice(0, count)) {
+    p.pitch({ time: tone.at + delayMs / 1000, rms: .1, clarity: .99, f0: 880 });
+  }
+}
+
+async function measure(p) {
+  hear(p, await startMeasurement(p), 120);
+  p.pendingCalibration().fn();
   assert.equal(p.get('practice-calibration-apply').hidden, false);
 }
+
+for (const ms of [500, 750, 800]) {
+  test(`dialog matches delayed 880 Hz responses to the emitting pulse at ${ms} ms`, async () => {
+    const p = panel();
+    p.ctx.currentTime = 123.456;
+    await startMic(p);
+    const tones = await startMeasurement(p);
+    const timer = p.pendingCalibration();
+    hear(p, tones, ms);
+    timer.fn();
+    const apply = p.get('practice-calibration-apply');
+    assert.equal(apply.dataset.value, ms, 'do not suggest a folded delay or discard an in-range response');
+    assert.equal(apply.hidden, false);
+    assert.ok(timer.delay > (tones.at(-1).at + .8 - p.ctx.currentTime) * 1000, 'wait past the last supported arrival');
+    assert.equal(p.store.has(Calibration.STORAGE_KEY), false, 'measurement never saves before Apply');
+    await apply.fire('click');
+    assert.equal(JSON.parse(p.store.get(Calibration.STORAGE_KEY)).profiles[0].ms, ms);
+  });
+}
+
+test('dialog rejects silence, insufficient matches and out-of-range synthetic pulse trains', async () => {
+  for (const [ms, count] of [[120, 0], [120, 4], [810, 8], [850, 8], [1050, 8], [1250, 8], [2250, 8]]) {
+    const p = panel();
+    await startMic(p);
+    const tones = await startMeasurement(p);
+    hear(p, tones, ms, count);
+    p.pendingCalibration().fn();
+    assert.equal(p.get('practice-calibration-apply').hidden, true, `${ms} ms / ${count} samples`);
+    assert.equal(p.get('practice-calibration-status').textContent, 'practice.calibrationFailed');
+    assert.equal(p.store.has(Calibration.STORAGE_KEY), false);
+  }
+});
+
+test('dialog tolerates missing pulses and modest detection jitter without changing the suggested delay', async () => {
+  const p = panel();
+  await startMic(p);
+  const tones = await startMeasurement(p);
+  for (const [i, delay] of [[1, 748], [2, 751], [3, 742], [5, 754], [7, 750]]) hear(p, [tones[i]], delay);
+  p.pendingCalibration().fn();
+  assert.equal(p.get('practice-calibration-apply').dataset.value, 750);
+});
+
+test('closing or changing playback output during a measurement clears its pending result', async () => {
+  for (const stop of [
+    (p) => p.get('practice-calibration').close(),
+    (p) => p.playback({ outputSignature: '["speaker-b",false,"","",0]' }),
+  ]) {
+    const p = panel();
+    await startMic(p);
+    const tones = await startMeasurement(p);
+    const { fn } = p.pendingCalibration();
+    hear(p, tones, 750, 6);
+    stop(p);
+    assert.equal(p.timerCount, 0);
+    hear(p, tones.slice(6), 750);
+    fn(); // A queued completion must be harmless after cancellation.
+    assert.equal(p.get('practice-calibration-apply').hidden, true);
+    assert.equal(p.store.has(Calibration.STORAGE_KEY), false);
+  }
+});
 
 test('panel keeps scoring available with 120 ms fallback, ignores legacy global and restores only matching profiles', async () => {
   const p = panel({ storage: { 'elitesand-practice-latency': '380' } });
