@@ -120,3 +120,115 @@ test('changing language redraws the separate cancellation count without rerunnin
   assert.equal(messages.size, 5);
   assert.equal(h.queued.length, 2);
 });
+
+
+// Check the real import queue, Twitch panel callback, and server placement handlers as one transaction.
+{
+const pathLib = require('node:path');
+const schema = require('../server/utils/track-schema');
+const { createHash } = require('node:crypto');
+function cut(path, start, end) {
+ const text = fs.readFileSync(pathLib.resolve(__dirname, '..', path), 'utf8'), i = text.indexOf(start), j = text.indexOf(end, i+start.length);
+ assert.ok(i >= 0 && j > i, start);
+ return text.slice(i,j);
+}
+function twitchTailFixture({initial=[], max=schema.MAX_PLAYLIST_SIZE, drop=0, hasCursor=true, role='controller', trackIds=[]}={}) {
+ const playState={playlist:initial.slice(),currentTrack:hasCursor ? initial[0]:undefined};
+ const state={playlist:initial.slice(),currentTrackIndex:hasCursor?0:-1};
+ const pending=new Map(), handlers=new Map(), sent=[], notices=[], play=[], acks=[];
+ const ctx={playState,trackOffsets:new Map(), getPublicPlaylist:()=>playState.playlist, emitSetlist(){},broadcastState(){},persistState(){}};
+ const server={...schema,MAX_PLAYLIST_SIZE:max,createHash,emitToAccessRooms(){
+   state.playlist=playState.playlist.slice();
+ },applyCommunityOffsetSuggestion:()=>Promise.resolve(),log:{warn(){}}};
+ const file1='./server/routes/handlers/playlist.js';
+ vm.runInNewContext(cut(file1,'function nextInsertionCursor(', 'function syncNamesToLibrary(')
+  + cut(file1,'function registerPlaylistHandlers(', "  socket.on('playlist:remove',") + '\n}',
+  server);
+ server.registerPlaylistHandlers({}, {clientType:role,on:(event,handle)=>handlers.set(event,handle)}, ctx, {});
+ let d=0;
+ const client={
+  AppShared:{state,renderPlaylist(){},showToast(...a){notices.push(a);},playTrack(...a){play.push(a);}},
+  state,pending,busy:new Map(),renderRequests(){},window:{}, activeRequestIds:new Set(),ytImportQueue:[],ytImportJobs:[],
+  ytImportActive:false,ytImportDoneCount:0,activeImportJob:null,
+  PinAuth:{fetchWithPin:async()=>({ok:true,json:async()=>({success:true,track:{id:trackIds[d++] || 'clip',title:'Fixture track'}})})},
+  SocketClient:{
+   send(event,payload){sent.push([event,payload]);handlers.get(event)(payload);},
+   sendWithCallback(event,payload,cb){
+    sent.push([event,payload]);
+    if (event==='twitch:song-request:result') return cb({ok:true});
+    handlers.get(event)(payload,result=>{acks.push(result);cb(--drop>=0?null:result);});
+   },
+  },
+  renderWorkCenter(){},setYtProgressQueue(){},setYtProgressQueueResult(){},setYtProgress(){},
+  updateJob:(j,v)=>Object.assign(j,v),inspectWithAuthFallback:async()=>null,throwIfImportCancelled(){},
+  confirmRiskAssessment:async()=>true,youtubeRequestBody:()=>({}),t:k=>k,tr:s=>s,notifyFfmpegInvalidated(){},
+ };
+ vm.runInNewContext(cut('./public/js/app-youtube-import.js','  function queueYouTubeImport(', '  // 播放模式的下載'),client);
+ client.AppShared.queueYouTubeImport=client.queueYouTubeImport;
+ vm.runInNewContext(cut('./public/js/app-twitch.js','  async function confirmRequest(', '\n  function rejectRequest'),client);
+ return {playState,state,ctx,client,sent,notices,acks,play,
+  request(id='req-1'){pending.set(id,{url:'test-song',requestId:id,requester:'Fixture'});},
+  settle(id='req-1',mode='end'){return client.confirmRequest(id,mode);},
+  reports(){return sent.filter(([e])=>e==='twitch:song-request:result').map(([,p])=>p);},
+  tail(){return playState.playlist.map(x=>x.id);},
+ };
+}
+const track=(id, entryId=id)=>({id,title:id,entryId});
+test('tail approval with a full authoritative playlist does not settle or fake a client row',async()=>{
+ const h=twitchTailFixture({initial:Array.from({length:schema.MAX_PLAYLIST_SIZE},(_,i)=>track('track-'+i))});
+ h.request();await h.settle();
+ assert.equal(h.playState.playlist.length,schema.MAX_PLAYLIST_SIZE);
+ assert.equal(h.state.playlist.length,schema.MAX_PLAYLIST_SIZE);
+ const [f]=h.reports();
+ assert.equal(f?.success,false);assert.equal(f.retryable,true);
+ assert.ok(h.client.pending.has('req-1'));
+ assert.ok(h.notices.some(a=>a[0]==='import.error.playlistUpdateFailed'));
+});
+test('lost tail ACK and retry via next returns original row, even after playlist filled',async()=>{
+ const h=twitchTailFixture({initial:[track('clip','prior')],max:2,drop:1});
+ h.request();await h.settle();
+ assert.equal(h.reports()[0].success,false);assert.equal(h.tail().length,2);
+ h.state.playlist.reverse();
+ await h.settle('req-1','next');
+ assert.equal(h.tail().length,2);
+ assert.equal(h.reports()[1].success,true);
+ assert.equal(h.reports()[1].position,'歌單尾端');
+ assert.equal(h.reports()[1].queue,1);
+});
+test('same song with independent requests still queues separate rows; queue index is the canonical new row',async()=>{
+ const h=twitchTailFixture({initial:[track('clip','prior')]});
+ h.request('r:1');await h.settle('r:1','next');
+ h.request('r:2');await h.settle('r:2','end');
+ assert.equal(h.tail().length,3);
+ assert.equal(new Set(h.playState.playlist.map(x=>x.entryId)).size,3);
+ assert.deepEqual(h.reports().map(r=>r.queue),[2,3]);
+});
+test('a request key cannot acknowledge a different song on retry',async()=>{
+ const h=twitchTailFixture({drop:1,trackIds:['one','two']});
+ h.request();await h.settle();await h.settle('req-1','next');
+ assert.deepEqual(h.tail(),['one']);
+ assert.deepEqual(h.reports().map(r=>r.success),[false,false]);
+ assert.ok(h.client.pending.has('req-1'));
+});
+test('ordinary add and insert-next keep the original wire shape, repeated songs allowed',async()=>{
+ const h=twitchTailFixture({initial:[track('clip','prior')]});
+ await h.client.AppShared.queueYouTubeImport('ordinary');
+ await h.client.AppShared.queueYouTubeImport('ordinary',{placement:'next'});
+ assert.ok(Array.isArray(h.sent[0][1]));
+ assert.equal(h.sent[1][1].id,'clip');
+ assert.equal(h.tail().length,3);
+});
+test('idle next correctly falls back to tail, and ACK replay does not load again',async()=>{
+ const h=twitchTailFixture({hasCursor:false,drop:1});
+ h.request();await h.settle('req-1','next');
+ await h.settle('req-1','end');
+ assert.equal(h.reports()[1].position,'歌單尾端');
+ assert.equal(h.tail().length,1);assert.equal(h.play.length,0);
+});
+test('non-controller cannot opt in to stable Twitch placement',async()=>{
+ const h=twitchTailFixture({role:'mobile'});
+ h.request();await h.settle();
+ assert.deepEqual(h.tail(),[]);assert.equal(h.reports()[0].success,false);
+});
+
+}

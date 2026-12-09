@@ -1653,6 +1653,7 @@
           sourceVars: { requester },
           requestedBy: req.requester || req.userName || null,
           assessment: req.assessment || null,
+          twitchRequestId: requestId,
           placement,
         });
         imported = true;
@@ -1661,11 +1662,14 @@
           AppShared.showToast(t('twitch.request.importedAfterClosed', { title: track?.title || t('twitch.request.fallbackTrack') }), 'warning');
           return;
         }
+        const rowIndex = (AppShared.state.playlist || []).findIndex((item) => (
+          track?.entryId ? item?.entryId === track.entryId && item.id === track.id : item && item.id === track?.id
+        ));
         reportPayload = {
           requestId, success: true, title: track && (track.title || track.name),
           artist: track && track.artist,
-          position: placement === 'next' ? '下一首' : '歌單尾端',
-          queue: Math.max(1, (AppShared.state.playlist || []).findIndex((item) => item && track && item.id === track.id) + 1),
+          position: (track?.twitchPlacement || placement) === 'next' ? '下一首' : '歌單尾端',
+          queue: rowIndex >= 0 ? rowIndex + 1 : Math.max(1, (track?.twitchInsertAt ?? -1) + 1),
         };
         // UI 先記住已匯入；伺服器收到後也會持久化，後續只能重試 Twitch 結算。
         pending.set(requestId, { ...req, importResult: reportPayload });
@@ -1675,7 +1679,7 @@
       if (report.synced === false) {
         AppShared.showToast(t('twitch.request.settledMismatch'), 'warning');
       } else if (track) {
-        const key = placement === 'next' ? 'twitch.request.addedNext' : 'twitch.request.addedEnd';
+        const key = (track.twitchPlacement || placement) === 'next' ? 'twitch.request.addedNext' : 'twitch.request.addedEnd';
         AppShared.showToast(t(key, { title: track?.title || t('twitch.request.fallbackTrack') }), 'success');
       } else AppShared.showToast(t('twitch.request.settlementDone'), 'success');
       pending.delete(requestId);
@@ -1684,7 +1688,11 @@
         SocketClient.sendWithCallback('twitch:song-request:result', {
           requestId, success: false, retryable: true, error: err?.message || '下載或匯入失敗',
         }, () => {});
-        AppShared.showToast('聊天室點歌下載失敗', 'error');
+        if (err?.code === 'PLAYLIST_INSERT_FAILED' || err?.code === 'PLAYLIST_INSERT_UNCONFIRMED') {
+          AppShared.showToast(t('import.error.playlistUpdateFailed', { message: err.message }), 'error');
+        } else {
+          AppShared.showToast('聊天室點歌下載失敗', 'error');
+        }
       } else {
         AppShared.showToast(t('twitch.request.settlementFailed'), 'error');
       }
@@ -1819,3 +1827,4 @@
   setInterval(() => { if (!document.hidden) refreshStatus(); }, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });
 })();
+

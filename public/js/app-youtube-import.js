@@ -1190,6 +1190,7 @@
         sourceKey: options.sourceKey || (!options.source ? 'import.job.defaultSource' : ''),
         sourceVars: options.sourceVars || {},
         requestedBy: options.requestedBy || null,
+        twitchRequestId: options.twitchRequestId || null,
         label: options.label || '',
         labelKey: options.labelKey || '',
         labelVars: options.labelVars || {},
@@ -1391,6 +1392,20 @@
               state.playlist.push(data.track);
               SocketClient.send('playlist:add', [data.track]);
             }
+          } else if (job.twitchRequestId) {
+            const next = job.placement === 'next';
+            const payload = next
+              ? { track: data.track, twitchRequestId: job.twitchRequestId }
+              : { tracks: [data.track], twitchRequestId: job.twitchRequestId };
+            placement = await new Promise((resolve) => SocketClient.sendWithCallback(
+              next ? 'playlist:insert-next' : 'playlist:add', payload, resolve,
+              { reportTransportError: false, notifyIfDisconnectedAfterSend: true }
+            ));
+            if (!placement?.ok || !placement.track?.entryId || placement.track.id !== data.track.id) {
+              const error = new Error(placement?.error ? tr(placement.error) : t('import.error.serverUnconfirmed'));
+              error.code = placement?.ok === false ? 'PLAYLIST_INSERT_FAILED' : 'PLAYLIST_INSERT_UNCONFIRMED';
+              throw error;
+            }
           } else if (job.placement === 'next') {
             placement = await new Promise((resolve) => {
               SocketClient.sendWithCallback('playlist:insert-next', data.track, resolve);
@@ -1405,9 +1420,9 @@
             SocketClient.send('playlist:add', [data.track]);
           }
           AppShared.renderPlaylist();
-          if (state.currentTrackIndex === -1 && job.placement !== 'next') {
+          if (state.currentTrackIndex === -1 && !job.twitchRequestId && job.placement !== 'next') {
             AppShared.playTrack(state.playlist.length - 1, false); // 匯入後載入待命，不自動播放
-          } else if (state.currentTrackIndex === -1 && placement?.ok && !AppShared.isPlaying?.()) {
+          } else if (state.currentTrackIndex === -1 && placement?.ok && !placement.replayed && !AppShared.isPlaying?.()) {
             // The insert index describes the server's earlier snapshot. A later push
             // may reorder or remove that row before this acknowledgement arrives.
             const inserted = placement.track;
@@ -1462,7 +1477,9 @@
             });
           }
           ok++;
-          job.resolve(data.track);
+          job.resolve(job.twitchRequestId && placement?.ok
+            ? { ...data.track, entryId: placement.track.entryId, twitchPlacement: placement.placement, twitchInsertAt: placement.insertAt }
+            : data.track);
         } else {
           const errorMsg = data.error ? tr(data.error) : t('import.error.unknown');
           const recovery = data.recovery ? ` ${tr(data.recovery)}` : '';
@@ -1482,7 +1499,10 @@
       } catch (err) {
         const intentionallyStopped = err.code === 'IMPORT_CANCELLED' || err.code === 'IMPORT_SKIPPED';
         notifyFfmpegInvalidated(err.code);
-        if (!intentionallyStopped && !job.silentFailure) AppShared.showToast(t('import.error.importFailed', { message: err.message }), 'error');
+        const twitchPlacementFailure = job.twitchRequestId && (err.code === 'PLAYLIST_INSERT_FAILED' || err.code === 'PLAYLIST_INSERT_UNCONFIRMED');
+        if (!intentionallyStopped && !job.silentFailure && !twitchPlacementFailure) {
+          AppShared.showToast(t('import.error.importFailed', { message: err.message }), 'error');
+        }
         if (!intentionallyStopped) fail++;
         updateJob(job, {
           status: intentionallyStopped ? 'cancelled' : 'failed',
@@ -1672,3 +1692,4 @@
     if (uploadingHint && !dom.dropZone.querySelector('#file-input')) uploadingHint.textContent = t('import.uploading');
   });
 })();
+
