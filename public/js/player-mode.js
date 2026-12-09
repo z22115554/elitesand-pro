@@ -75,6 +75,8 @@
   let noticeTimer = null;
   let popover = null;
   let seeking = false;
+  let audioGeneration = 0;
+  let seekGesture = null;
 
   // ═══════════════════════ 小工具 ═══════════════════════
 
@@ -202,6 +204,8 @@
   // ═══════════════════════ 音訊引擎 ═══════════════════════
 
   function stopAudio() {
+    audioGeneration++;
+    seeking = false;
     audio.pause();
     audio.removeAttribute('src');
     try { audio.load(); } catch (_) { /* 已經是空的 */ }
@@ -1100,16 +1104,41 @@
     els.seek.style.setProperty('--pm-fill', `${duration ? Math.min(100, (current / duration) * 100) : 0}%`);
   }
 
+  // 一次拖曳只屬於按下時載入的音檔；換歌又換回同曲也算不同次載入。
+  els.seek.addEventListener('pointerdown', (event) => {
+    if (event.button === 0 && event.isPrimary) seekGesture = { generation: audioGeneration, pointerId: event.pointerId };
+  });
+  function finishSeekPointer(event) {
+    const gesture = seekGesture;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (event.type === 'pointercancel') gesture.cancelled = true;
+    // 滑桿原生的 change 可能在 pointerup 之後才發，讓它先判斷原手勢。
+    setTimeout(() => {
+      if (seekGesture !== gesture) return;
+      seekGesture = null;
+      seeking = false;
+      renderProgress();
+    }, 0);
+  }
+  window.addEventListener('pointerup', finishSeekPointer, true);
+  window.addEventListener('pointercancel', finishSeekPointer, true);
   els.seek.addEventListener('input', () => {
+    seekGesture ||= { generation: audioGeneration };
+    if (!loadedKey || seekGesture.cancelled || seekGesture.generation !== audioGeneration) return;
     seeking = true;
-    if (!loadedKey) return;
     const time = Number(els.seek.value) / 10;
     els.timeCur.textContent = fmtTime(time);
     els.seek.style.setProperty('--pm-fill', `${(Number(els.seek.value) / Number(els.seek.max || 1)) * 100}%`);
   });
   els.seek.addEventListener('change', () => {
+    const gesture = seekGesture;
+    seekGesture = null;
     seeking = false;
-    if (!loadedKey || !audioReady) return;
+    if (mode !== 'player' || !loadedKey || !audioReady ||
+        (gesture && (gesture.cancelled || gesture.generation !== audioGeneration))) {
+      renderProgress();
+      return;
+    }
     const time = Number(els.seek.value) / 10;
     audio.currentTime = time;
     SocketClient.send('player:seek', { key: loadedKey, time });
