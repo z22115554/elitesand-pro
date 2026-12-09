@@ -129,6 +129,43 @@ function makePlayer({ ctx = fakeCtx(), io = fakeIo(), dataDir = freshDir('data')
   return { player, io, ctx, dataDir, audio, library };
 }
 
+test('播放模式的媒體庫只查到可供清單顯示的 2,000 首，略過前面的缺檔並維持既有順序', () => {
+  const entries = Array.from({ length: 10_000 }, (_, i) => ({
+    id: String(i), title: `歌曲 ${i}`, filename: `${i}.mp3`,
+  }));
+  const library = fakeLibraryStore(entries);
+  const checked = new Set();
+  library.audioExists = (filename) => {
+    checked.add(filename);
+    return filename !== '0.mp3' && filename !== '500.mp3';
+  };
+  const { player } = makePlayer({ library });
+  const items = player.libraryItems();
+  assert.equal(items.length, 2_000);
+  assert.deepEqual(items.map((item) => item.key), entries.slice(0, 2_002)
+    .filter((entry) => entry.id !== '0' && entry.id !== '500')
+    .map((entry) => `lib:${entry.id}`));
+  assert.equal(checked.size, 2_002, '不檢查上限後不會顯示的歌曲');
+});
+
+test('未達顯示上限時播放模式的媒體庫仍檢查到最後且重開反映檔案異動', () => {
+  const dir = freshDir('library-reopen');
+  const entries = [
+    { id: 'gone', filename: 'gone.mp3' },
+    { id: 'later', filename: 'later.mp3' },
+    { id: 'last', filename: 'last.mp3' },
+  ];
+  const library = fakeLibraryStore(entries);
+  library.audioExists = (filename) => fs.existsSync(path.join(dir, filename));
+  const { player } = makePlayer({ library });
+  fs.writeFileSync(path.join(dir, 'gone.mp3'), '');
+  fs.writeFileSync(path.join(dir, 'last.mp3'), '');
+  assert.deepEqual(player.libraryItems().map((item) => item.key), ['lib:gone', 'lib:last']);
+  fs.unlinkSync(path.join(dir, 'gone.mp3'));
+  fs.writeFileSync(path.join(dir, 'later.mp3'), '');
+  assert.deepEqual(player.libraryItems().map((item) => item.key), ['lib:later', 'lib:last']);
+});
+
 const yt = (id, extra = {}) => ({ key: `yt:${id}`, title: `歌 ${id}`, channel: '虛構頻道', duration: 200, ...extra });
 
 // ════════════════════════ 佇列 ════════════════════════

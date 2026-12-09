@@ -1345,9 +1345,14 @@ function createPlayerMode({
   function libraryItems() {
     let list = [];
     try { list = libraryStore.getLibrary(); } catch (_) { list = []; }
-    return list
-      .filter((entry) => entry && entry.id && entry.filename && libraryStore.audioExists(entry.filename))
-      .slice(0, 2000)
+    const playable = [];
+    for (const entry of list) {
+      if (!entry || !entry.id || !entry.filename || !libraryStore.audioExists(entry.filename)) continue;
+      playable.push(entry);
+      // 面板最多顯示這些歌曲，後面的檔案不需要再同步檢查。
+      if (playable.length === 2000) break;
+    }
+    return playable
       .map((entry) => publicItem(normalizeItem({ key: `lib:${entry.id}`, title: entry.title, artist: entry.artist, duration: entry.duration, cover: entry.cover })))
       .filter(Boolean);
   }
