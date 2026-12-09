@@ -37,14 +37,20 @@ function sanitizeName(name) {
 function list() {
   ensureDir();
   try {
-    return fs.readdirSync(EXPORT_DIR)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => {
-        const full = path.join(EXPORT_DIR, f);
-        const stat = fs.statSync(full);
-        return { filename: f, name: f.replace(/\.json$/, ''), savedAt: stat.mtimeMs };
-      })
-      .sort((a, b) => b.savedAt - a.savedAt);
+    const files = [];
+    for (const filename of fs.readdirSync(EXPORT_DIR)) {
+      if (!filename.endsWith('.json')) continue;
+      try {
+        // 使用者可能在列目錄後移走舊匯出；不要因此隱藏其他歌單。
+        const stat = fs.statSync(path.join(EXPORT_DIR, filename), { throwIfNoEntry: false });
+        if (stat?.isFile()) {
+          files.push({ filename, name: filename.slice(0, -5), savedAt: stat.mtimeMs });
+        }
+      } catch (error) {
+        log.warn(`略過無法讀取的匯出清單項目: ${error.code || 'UNKNOWN'}`);
+      }
+    }
+    return files.sort((a, b) => b.savedAt - a.savedAt);
   } catch (e) {
     log.warn(`列出匯出清單失敗: ${e.message}`);
     return [];
