@@ -2801,6 +2801,7 @@
     'controller.collectionLoadedPartial': ['已加入 {added} 首；{pending} 首音檔不在，請在桌面面板重新下載', 'Added {added} songs; {pending} have no local audio and must be re-downloaded from the desktop panel', '{added} 曲を追加しました。{pending} 曲は音声ファイルがないため、デスクトップ側で再ダウンロードしてください', '{added}곡을 추가했습니다. {pending}곡은 오디오 파일이 없어 데스크톱 패널에서 다시 내려받아야 합니다', '已加入 {added} 首；{pending} 首音频不在，请在桌面面板重新下载'],
     'controller.collectionNothing': ['這個收藏歌單沒有可直接加入的歌', 'No songs in this collection are ready to add', 'このコレクションにはすぐ追加できる曲がありません', '이 컬렉션에는 바로 추가할 수 있는 곡이 없습니다', '这个收藏歌单没有可直接加入的歌'],
     'controller.collectionOverflow': ['播放清單已滿，{overflow} 首沒有加入', 'The playlist is full; {overflow} songs were not added', 'プレイリストが満杯のため {overflow} 曲は追加されませんでした', '재생목록이 가득 차 {overflow}곡은 추가되지 않았습니다', '播放列表已满，{overflow} 首没有加入'],
+    'controller.playlistTapChanged': ['歌單已更新，請再點一次要播放的歌曲。', 'The playlist changed. Tap the song you want to play again.', '再生リストが更新されました。再生したい曲をもう一度タップしてください。', '재생목록이 바뀌었습니다. 재생할 곡을 다시 눌러 주세요.', '播放列表已更新，请再点一次要播放的歌曲。'],
     'controller.emptyPlaylist': ['尚無歌曲', 'No tracks yet', '曲がありません', '곡이 없습니다', '暂无歌曲'],
     'controller.addFromPanel': ['請從控制面板新增歌曲', 'Add tracks from the control panel', 'コントロールパネルから曲を追加してください', '제어판에서 곡을 추가하세요', '请从控制面板添加歌曲'],
     'controller.pastePlaceholder': ['貼上 LRC 或純文字歌詞…', 'Paste LRC or plain-text lyrics…', 'LRC またはプレーンテキストの歌詞を貼り付け…', 'LRC 또는 일반 텍스트 가사를 붙여넣으세요…', '粘贴 LRC 或纯文本歌词…'],

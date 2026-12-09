@@ -1011,13 +1011,33 @@
   function bindPlaylistClick() {
     if (playlistClickBound || !dom.playlist) return;
     playlistClickBound = true;
+    let press = null;
+    const rowIndex = (target) => {
+      const item = target.closest('.ctrl-playlist-item');
+      return item && dom.playlist.contains(item) ? Number.parseInt(item.dataset.index, 10) : -1;
+    };
+    // 列節點按索引重用。手指按下後若清單推播更新，原來那個節點可能已是另一首。
+    const entryKey = (track) => track.entryId != null ? `entry:${track.entryId}` : track.id != null ? `track:${track.id}` : track;
+    dom.playlist.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      const track = playlist[rowIndex(event.target)];
+      press = track ? { pointerId: event.pointerId, key: entryKey(track) } : null;
+    });
+    dom.playlist.addEventListener('pointercancel', (event) => {
+      if (press?.pointerId === event.pointerId) press = null;
+    });
     dom.playlist.addEventListener('click', (event) => {
-      const item = event.target.closest('.ctrl-playlist-item');
-      if (!item || !dom.playlist.contains(item)) return;
-      const index = parseInt(item.dataset.index, 10);
-      if (!Number.isInteger(index) || !playlist[index]) return;
+      const original = press;
+      press = null;
+      const index = rowIndex(event.target);
+      const track = playlist[index];
+      if (!track) return;
+      if (event.detail > 0 && original && original.key !== entryKey(track)) {
+        showToast(t('controller.playlistTapChanged'), 'info');
+        return;
+      }
       currentTrackIndex = index;
-      SocketClient.send('play:track', playlist[index]);
+      SocketClient.send('play:track', track);
     });
   }
 
