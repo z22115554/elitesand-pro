@@ -235,3 +235,63 @@ test('播放模式像播放器：底部播放列、右欄正在播放＋大字�
   const keys = ['playerMode.now.label', 'playerMode.bar.label', 'playerMode.full.open', 'playerMode.full.close', 'playerMode.output.title', 'playerMode.sheet.resize', 'playerMode.action.removeFromQueue', 'playerMode.toast.removeCurrent'];
   for (const locale of i18n.LOCALES) for (const key of keys) assert.ok(i18n.catalogs[locale][key], locale + ' 缺少 ' + key);
 });
+
+test('重連後，上一條連線逾時不阻擋另一面板切換模式', async () => {
+  const { createModeSwitch } = require('../public/js/player-mode-switch.js');
+  const held = [];
+  const applied = [];
+  const errors = [];
+  const sw = createModeSwitch({
+    initial: 'live',
+    send: (mode) => new Promise((resolve) => held.push({ mode, resolve })),
+    apply: (mode, info) => applied.push([mode, info.cause]),
+    onError: (result) => errors.push(result.code),
+  });
+
+  const beforeDisconnect = sw.request('player');
+  await Promise.resolve();
+  const afterReconnect = sw.request('live');
+  await Promise.resolve();
+  held[1].resolve({ ok: true, mode: 'live' });
+  await afterReconnect;
+  const pendingAfterAck = sw.pending();
+
+  // 另一面板進入播放模式；舊連線的 ack 此時仍在等逾時。
+  sw.fromServer('player');
+  held[0].resolve({ ok: false, code: 'TIMEOUT' });
+  await beforeDisconnect;
+
+  assert.equal(sw.current(), 'player');
+  assert.equal(sw.serverMode(), 'player');
+  assert.equal(pendingAfterAck, false);
+  assert.deepEqual(applied, [['player', 'user'], ['live', 'user'], ['player', 'server']]);
+  assert.deepEqual(errors, []);
+});
+
+test('過時成功回覆不覆蓋現行模式；當前請求仍可正確回退', async () => {
+  const { createModeSwitch } = require('../public/js/player-mode-switch.js');
+  const held = [];
+  const errors = [];
+  const sw = createModeSwitch({
+    initial: 'live',
+    send: (mode) => new Promise((resolve) => held.push({ mode, resolve })),
+    apply() {},
+    onError: (result) => errors.push(result.code),
+  });
+  const older = sw.request('player');
+  const latest = sw.request('live');
+  await Promise.resolve();
+  held[1].resolve({ ok: true, mode: 'live' });
+  await latest;
+  held[0].resolve({ ok: true, mode: 'player' });
+  await older;
+
+  const retry = sw.request('player');
+  await Promise.resolve();
+  held[2].resolve({ ok: false, code: 'TIMEOUT' });
+  await retry;
+  assert.equal(sw.current(), 'live');
+  assert.equal(sw.serverMode(), 'live');
+  assert.equal(sw.pending(), false);
+  assert.deepEqual(errors, ['TIMEOUT']);
+});
