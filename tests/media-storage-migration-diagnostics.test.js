@@ -52,7 +52,6 @@ test('failed preparation, copying, and settings send only stage codes and safe r
     ['prepare', 'EACCES', 'PREPARE', 'permission'],
     ['copy', 'ENOSPC', 'COPY', 'disk_full'],
     ['settings-main', 'EIO', 'SETTINGS', undefined],
-    ['settings-reference', 'EROFS', 'SETTINGS', 'permission'],
   ]) {
     const f = fixture(phase, osCode);
     const got = f.run();
@@ -62,8 +61,18 @@ test('failed preparation, copying, and settings send only stage codes and safe r
     assert.match(f.logs[0], new RegExp(diagnostic));
     assert.doesNotMatch(JSON.stringify([got, f.logs]), /private\/path/);
     assert.ok(!f.record.includes('removed'));
-    if (phase === 'settings-reference') assert.deepEqual(f.record, ['prepare', 'copy', 'config-mkdir', 'settings-main', 'settings-reference']);
   }
+});
+
+test('a committed media folder is usable when its installer reference is locked, and old files remain', () => {
+  const f = fixture('settings-reference', 'EROFS');
+  const result = f.run();
+  assert.equal(result.ok, true);
+  assert.equal(result.mediaDir, '/virtual/other/Elitesand Pro Media');
+  assert.equal(result.oldFilesRemoved, false);
+  assert.equal(result.installerReferencePending, true);
+  assert.deepEqual(f.record, ['prepare', 'copy', 'config-mkdir', 'settings-main', 'settings-reference']);
+  assert.deepEqual(f.logs, ['媒體庫原檔保留 [MEDIA_MIGRATION_INSTALLER_REFERENCE_PENDING]']);
 });
 
 test('validation still explains an invalid destination and successful migration keeps its sequence', () => {

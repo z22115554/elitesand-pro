@@ -100,7 +100,11 @@ function registerLibraryHandlers(io, socket, ctx, {
       return;
     }
     try {
-      reply({ ok: true, ...mediaStorage.migrateToParent(data?.parentDir) });
+      const migrated = mediaStorage.migrateToParent(data?.parentDir);
+      if (migrated.installerReferencePending) {
+        log.warn('媒體庫原檔保留 [MEDIA_MIGRATION_INSTALLER_REFERENCE_PENDING]');
+      }
+      reply({ ok: true, ...migrated });
     } catch (error) {
       const failure = mediaStorage.describeMigrationFailure(error);
       log.warn(`媒體庫搬遷未完成 [${failure.diagnostic}]${failure.reason ? ` [${failure.reason}]` : ''}`);
