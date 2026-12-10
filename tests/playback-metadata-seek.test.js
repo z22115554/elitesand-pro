@@ -9,7 +9,7 @@ const test = require('node:test');
 const express = require('express');
 const publicDir = path.join(__dirname, '../public');
 const liveScripts = [
-  'shared-utils', 'lyric-word-timing', 'app-shared', 'playback-sequence',
+  'shared-utils', 'lyric-word-timing', 'christmas-card-lyrics', 'app-shared', 'playback-sequence',
   'loudness-gain', 'soundtouch-engine', 'app-playback',
 ].map(name => `/js/${name}.js`);
 
