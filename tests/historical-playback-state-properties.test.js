@@ -560,7 +560,7 @@ test('half-width and extended kana participate in the same Japanese threshold in
   const source = read('public/js/prompter');
   const callbacks = new Map(), dom = { lyrics: {} };
   const prompter = {
-    OpenCC, dom, parsedLines: [], activeLineIndex: -1, currentTrackId: 'fixture',
+    OpenCC, dom, parsedLines: [], activeLineIndex: -1, currentTrackId: 'fixture', lineNoteEditor: null,
     t: (key) => key, escapeHtml: (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;'),
     appearance: { showRomaji: true, showXieyin: true, showFurigana: true, showTranslation: true },
     matchLineNotes: () => ({ byIndex: new Map(), orphans: [] }), renderNotesPanel: noop, lineNoteHtml: () => '',
@@ -790,7 +790,7 @@ test('the prompter handles alternate readings and offset-aware lyric seeks indep
     const dom = { lyrics: node(), setRomaji: node(), setXieyin: node(), setFurigana: node() };
     const env = {
       dom, parsedLines, currentTrackId: trackId, currentOffsetMs: offset, syncTimeMs: 0, lastSyncTimestamp: 0, isScrubbing: true,
-      activeLineIndex: 0, appearance: {}, performance: { now: () => 1090 },
+      activeLineIndex: 0, appearance: {}, lineNoteEditor: null, performance: { now: () => 1090 },
       SocketClient: { send: (...args) => events.push(plain(args)) }, setProgressDisplay: (value) => progress.push(value),
       t: String, escapeHtml: String, isJapaneseSong: () => false, KANA_RE: /[\u3040-\u30ff]/, s2t: String,
       renderNotesPanel: noop, lineNoteHtml: () => '', matchLineNotes: () => ({ byIndex: new Map(), orphans: [] }),
