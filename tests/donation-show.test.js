@@ -22,16 +22,16 @@ function makeService({ donationCatalog = [], random, saved = null } = {}) {
   return { service, plays };
 }
 
-const D5_ONLY = [{ id: 'd5', variants: [{ index: 0, name: '全場起立', dur: 13 }, { index: 1, name: '夜市大獎', dur: 13 }, { index: 2, name: '激熱斗內', dur: 12.5 }] }];
+const D4_ONLY = [{ id: 'd4', variants: [{ index: 0, name: '全場起立', dur: 13 }, { index: 1, name: '夜市大獎', dur: 13 }, { index: 2, name: '激熱斗內', dur: 12.5 }] }];
 
 test('主題與畫面：還沒畫面的級數暫用最近有畫面的級數，秒數讀畫面清單，主題照勾選', () => {
-  const { service, plays } = makeService({ donationCatalog: D5_ONLY, random: () => 0.99 });
+  const { service, plays } = makeService({ donationCatalog: D4_ONLY, random: () => 0.99 });
   service.updateSettings({ donations: { enabled: true, themesOff: [0, 1] } });
   const r = service.handleDonation({ eventId: 'a', source: 'manual', name: 'A', amount: 50 });
   assert.equal(r.ok, true);
   assert.equal(r.tier, 'd1', '回報給面板的是金額實際的級數');
   const show = plays()[0];
-  assert.deepEqual({ tier: show.payload.tier, level: show.payload.level, variant: show.payload.variant }, { tier: 'd5', level: 'd1', variant: 2 });
+  assert.deepEqual({ tier: show.payload.tier, level: show.payload.level, variant: show.payload.variant }, { tier: 'd4', level: 'd1', variant: 2 });
   assert.equal(show.durationMs, 12500);
 
   // 勾兩個：輪流不連續重複
@@ -47,7 +47,7 @@ test('主題與畫面：還沒畫面的級數暫用最近有畫面的級數，�
   for (let i = 1; i < picks.length; i += 1) assert.notEqual(picks[i], picks[i - 1], '同一級不連續重複');
 
   // 試播可以指定沒勾的主題
-  assert.ok(service.test('donation', { tier: 'd5', variant: 2 }));
+  assert.ok(service.test('donation', { tier: 'd4', variant: 2 }));
   assert.equal(plays().at(-1).payload.variant, 2);
 
   // 全部取消：演第一個主題，不會什麼都不演
@@ -57,17 +57,17 @@ test('主題與畫面：還沒畫面的級數暫用最近有畫面的級數，�
   assert.equal(plays().at(-1).payload.variant, 0);
 });
 
-test('新主題只做了 d5：只勾新主題時小額斗內演新主題的 d5，舊主題照樣演自己的級數', () => {
+test('新主題只做了 d4：只勾新主題時小額斗內演新主題的 d4，舊主題照樣演自己的級數', () => {
   const catalog = [
     { id: 'd1', variants: [{ index: 0, name: 'a', dur: 5 }, { index: 1, name: 'b', dur: 5 }, { index: 2, name: 'c', dur: 5 }] },
-    { id: 'd5', variants: [0, 1, 2, 3, 4].map((index) => ({ index, name: `v${index}`, dur: 13 })) },
+    { id: 'd4', variants: [0, 1, 2, 3, 4].map((index) => ({ index, name: `v${index}`, dur: 13 })) },
   ];
   const { service, plays } = makeService({ donationCatalog: catalog });
   service.updateSettings({ donations: { enabled: true, themesOff: [0, 1, 2, 4] } });
   service.handleDonation({ eventId: 'n', source: 'manual', name: 'N', amount: 10 });
   assert.deepEqual(
     { tier: plays().at(-1).payload.tier, level: plays().at(-1).payload.level, variant: plays().at(-1).payload.variant, ms: plays().at(-1).durationMs },
-    { tier: 'd5', level: 'd1', variant: 3, ms: 13000 },
+    { tier: 'd4', level: 'd1', variant: 3, ms: 13000 },
   );
   service.skip();
   service.updateSettings({ donations: { themesOff: [1, 2, 3, 4] } });
@@ -96,7 +96,7 @@ test('最後一幕延長：預設 0 秒、限制為 0～20 的整數、部分更
 });
 
 test('只有支援延長的主題會增加排程時間與 holdSec，實際斗內與試播都適用', () => {
-  const donationCatalog = [{ id: 'd5', variants: [{ index: 0, dur: 12.5, hold: true }, { index: 1, dur: 13 }] }];
+  const donationCatalog = [{ id: 'd4', variants: [{ index: 0, dur: 12.5, hold: true }, { index: 1, dur: 13 }] }];
   const { service, plays } = makeService({ donationCatalog });
   service.updateSettings({ donations: { enabled: true, holdExtraSec: 7, themesOff: [1] } });
   assert.ok(service.handleDonation({ amount: 5000 }).ok);
@@ -104,17 +104,17 @@ test('只有支援延長的主題會增加排程時間與 holdSec，實際斗內
   assert.equal(plays().at(-1).payload.holdSec, 7);
 
   service.skip();
-  assert.ok(service.test('donation', { tier: 'd5', variant: 0 }));
+  assert.ok(service.test('donation', { tier: 'd4', variant: 0 }));
   assert.equal(plays().at(-1).durationMs, 19500);
   assert.equal(plays().at(-1).payload.holdSec, 7);
 
   service.skip();
-  assert.ok(service.test('donation', { tier: 'd5', variant: 1 }));
+  assert.ok(service.test('donation', { tier: 'd4', variant: 1 }));
   assert.equal(plays().at(-1).durationMs, 13000);
   assert.equal(plays().at(-1).payload.holdSec, 0);
 });
 
-const HOLD_CATALOG = [{ id: 'd5', variants: [{ index: 0, dur: 12.5, hold: true }] }];
+const HOLD_CATALOG = [{ id: 'd4', variants: [{ index: 0, dur: 12.5, hold: true }] }];
 
 test('取出斗內準備開演時才看後面有沒有通知，最後一場仍可延長', () => {
   const { service, plays } = makeService({ donationCatalog: HOLD_CATALOG });
@@ -143,7 +143,7 @@ test('唱歌時等待中的通知也會讓面板斗內試播略過延長', () =>
   const raid = service.handleRaid({ fromName: 'Raider', viewers: 10 });
   assert.ok(raid.ok && raid.waiting);
   assert.equal(plays().length, 0);
-  assert.ok(service.test('donation', { tier: 'd5', variant: 0 }));
+  assert.ok(service.test('donation', { tier: 'd4', variant: 0 }));
   assert.equal(plays().length, 1);
   assert.equal(plays()[0].kind, 'donation');
   assert.equal(plays()[0].durationMs, 12500);
@@ -162,13 +162,35 @@ test('金額換算：外幣換成約當新台幣分級，金額文字照幣別�
 });
 
 test('門檻：後一級不能比前一級低，最低金額會把門檻往上推', () => {
-  const s = tiers.normalizeDonationSettings({ minTwd: 200, steps: { d2: 50, d3: 40, d4: 3000, d5: 1000 } });
-  assert.deepEqual(s.steps, { d2: 200, d3: 200, d4: 3000, d5: 3000 });
+  const s = tiers.normalizeDonationSettings({ minTwd: 200, steps: { d2: 50, d3: 40, d4: 3000 } });
+  assert.deepEqual(s.steps, { d2: 200, d3: 200, d4: 3000 });
   assert.equal(tiers.tierForTwd(199, s.steps), 'd1');
   assert.equal(tiers.tierForTwd(200, s.steps), 'd3', '同時達到用大的那一級');
-  assert.equal(tiers.tierForTwd(5000, s.steps), 'd5');
+  assert.equal(tiers.tierForTwd(5000, s.steps), 'd4');
   const old = tiers.normalizeDonationSettings(undefined, undefined);
   assert.equal(old.enabled, false, '舊存檔沒有斗內設定：預設關閉');
+});
+
+test('新設定預設為四級，門檻從新台幣 1、100、500、2000 元起', () => {
+  const { minTwd, steps } = tiers.normalizeDonationSettings();
+  assert.equal(minTwd, 1);
+  assert.deepEqual(steps, { d2: 100, d3: 500, d4: 2000 });
+  assert.deepEqual([1, 99, 100, 499, 500, 1999, 2000].map((amount) => tiers.tierForTwd(amount, steps)),
+    ['d1', 'd1', 'd2', 'd2', 'd3', 'd3', 'd4']);
+  assert.equal(tiers.TIER_DURATION_MS.d4, 13000);
+});
+
+test('讀取舊斗內存檔時沿用最高級的門檻與其他設定', () => {
+  const savedDonations = {
+    enabled: true, showMessage: false, holdExtraSec: 10, minTwd: 5, themesOff: [1, 7],
+    steps: { d2: 120, d3: 600, d4: 3000, d5: 4500 },
+  };
+  const { service } = makeService({ saved: { donations: savedDonations } });
+  const expected = { ...savedDonations, steps: { d2: 120, d3: 600, d4: 4500 } };
+  assert.deepEqual(service.getSettings().donations, expected);
+  assert.deepEqual(tiers.normalizeDonationSettings({}, savedDonations), expected);
+  assert.equal(service.updateSettings({ donations: { steps: { d4: 4200 } } }).donations.steps.d4, 4200);
+  assert.equal(savedDonations.steps.d4, 3000, '不覆寫原存檔物件');
 });
 
 test('斗內佇列：關閉時不演、去重、低於最低金額不演、留言開關', () => {
@@ -204,7 +226,7 @@ test('匿名斗內不帶名字；試播不看開關、馬上演', () => {
   const { service: s2, plays: p2 } = makeService();
   assert.ok(s2.test('donation', { tier: 'd4' }));
   assert.equal(p2()[0].payload.tier, 'd4');
-  assert.equal(p2()[0].payload.amount, 1000, '沒填金額就用該級門檻');
+  assert.equal(p2()[0].payload.amount, 2000, '沒填金額就用該級門檻');
 });
 
 test('手動斗內與試播的 socket 入口：只給桌面面板，欄位清洗', () => {

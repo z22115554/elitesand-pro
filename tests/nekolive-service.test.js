@@ -204,7 +204,7 @@ test('真實訂單格式：補登的單（is_test、沒有付款時間）和一�
     { level: plays[0].payload.level, name: plays[0].payload.name, amountText: plays[0].payload.amountText, message: plays[0].payload.message, source: plays[0].payload.source },
     { level: 'd2', name: '聲嶼測試', amountText: 'NT$120', message: '測試斗內串接', source: 'nekolive' },
   );
-  assert.match(plays[0].payload.tier, /^d[1-5]$/);
+  assert.match(plays[0].payload.tier, /^d[1-4]$/);
   assert.ok(Number.isInteger(plays[0].payload.variant));
 });
 

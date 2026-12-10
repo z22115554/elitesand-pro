@@ -1,5 +1,5 @@
-// ======================= 斗內 d5・主題 10「雪花水晶球」（2026-12-10 重製） =======================
-// 劇本（對音效 d5_10.ogg）：雪夜的原野，一顆大水晶球從天上落下（0.98 重重落地、1.31／1.64 彈兩下，有擠壓和影子）
+// ======================= 斗內 d4・主題 10「雪花水晶球」（2026-12-10 重製） =======================
+// 劇本（對音效 d4_10.ogg）：雪夜的原野，一顆大水晶球從天上落下（0.98 重重落地、1.31／1.64 彈兩下，有擠壓和影子）
 //   → 1.62～3.6 被搖晃，球裡下起大風雪；底座的金色名牌慢慢刻出斗內者的名字
 //   → 3.9 音樂盒換成大合唱：球退到左邊，右邊飛進一張節日卡片（留言）
 //   → 5.22 蓄力：球裡的雪轉成一圈一圈、四周的光被吸進去、鏡頭推近 → 6.40 玻璃發光、結晶裂紋、雪花衝出球外飄滿畫面
@@ -485,8 +485,8 @@ function xg10_scene(ctx, t) {
   if (t >= T.hits[0] && t < T.hits[0] + 0.1) flash(ctx, (1 - (t - T.hits[0]) / 0.1) * 0.18, '#eaf4ff');
   if (after && qa < 0.28) flash(ctx, Math.pow(1 - qa / 0.28, 2) * 0.8, '#eef8ff');
 }
-function xg10_d5(ctx, t) {
+function xg10_d4(ctx, t) {
   const keep = exitV2.center, po = xg10_pose(Math.min(t, XG10_T.dur - 0.6)); exitV2.center = [po.x, po.cy];
   try { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xg10_scene }); } finally { exitV2.center = keep; }
 }
-VARS.d5[10] = { name: '雪花水晶球', fn: xg10_d5, dur: XG10_T.dur, hold: true, holdAudio: { cut: 8.385, beat: 0.435, loopAt: 7.83, unit: 12 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+VARS.d4[10] = { name: '雪花水晶球', fn: xg10_d4, dur: XG10_T.dur, hold: true, holdAudio: { cut: 8.385, beat: 0.435, loopAt: 7.83, unit: 12 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD

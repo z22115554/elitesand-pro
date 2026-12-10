@@ -1,5 +1,5 @@
 
-// ======================= donation d1 / d2 / d3, theme 9: tree lighting (same theme as 61_d5_xmas_tree.js) =======================
+// ======================= donation d1 / d2 / d3, theme 9: tree lighting (same theme as 61_d4_xmas_tree.js) =======================
 // Each tier is "something dark lights up", growing with the amount:
 //   d1 (5 s)   bottom-left corner: a snowy fir branch slides in with a gift tag on two cords. One bell (0.55 s): the bulbs on
 //              the branch and the tag light up; name on the ribbon, message types in, amount pops on the tag (2.34 s).
@@ -10,7 +10,7 @@
 //              up to the star, which ignites on 3.4 s (small flash, rays, sparks); title 3.5 s, amount bell 3.8 s.
 // Audio: tools/alert-show/synthesize-xmas-tiers-9.py (O Tannenbaum), cue times are the same numbers as below.
 // Comments stay ASCII (every non-ASCII character in src/ is checked against the stage font subset).
-// Self-contained: every top-level name starts with xt9t_ / XT9T_; the illustrations are the xmas9_* assets of the d5.
+// Self-contained: every top-level name starts with xt9t_ / XT9T_; the illustrations are the xmas9_* assets of the d4.
 const XT9T_T = {
   d1: { dur: 5.0, ring: 0.55, type0: 0.75, type1: 2.2, amt: 2.34, beat: 0.36, end: 3.42 },
   d2: { dur: 6.5, pull: 1.05, light0: 1.2, top: 2.8, type0: 1.6, type1: 2.75, beat: 0.4 },
@@ -327,7 +327,7 @@ function xt9t_rings() {   // garlands in tree-image coords (x relative to the tr
   }));
 }
 let xt9t_treeC = null;
-function xt9t_tree() {   // decorated tree, night and lit versions, star crops (same look as the d5)
+function xt9t_tree() {   // decorated tree, night and lit versions, star crops (same look as the d4)
   if (!xt9t_img.tree) return null;
   if (xt9t_treeC && xt9t_treeC.n === xt9t_imgN) return xt9t_treeC;
   const pad = 40, w = 680, h = 980, deco = mk(w, h), d = deco.getContext('2d');

@@ -2,7 +2,7 @@
 /**
  * 把一支演出逐格算成預覽影片（疊在模擬直播背景上、60fps、含音效），給人看效果用；程式本身不需要這支。
  *
- *   node tools/alert-show/render.js http://localhost:3574 輸出.mp4 d5:0 [音效.wav]
+ *   node tools/alert-show/render.js http://localhost:3574 輸出.mp4 d4:0 [音效.wav]
  *   環境變數：SHEET_LANG（語言）、SHEET_DON（斗內資料 JSON）、SHEET_N（份數）、SHEET_NAME
  *
  * 離線算圖才開抖色（dither），漸層不會一圈一圈；x264 參數照踩坑清單第二節。

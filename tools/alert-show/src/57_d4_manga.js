@@ -1,5 +1,5 @@
 
-// ======================= 斗內 d5・主題 5「必殺一擊」（2026-11-26） =======================
+// ======================= 斗內 d4・主題 5「必殺一擊」（2026-11-26） =======================
 // 少年漫畫的三格分鏡（原創畫面，不模仿任何作品）：
 //   A 格（左上大格）蓄力：黑白網點的角色、集中線、「轟轟轟」，左邊對話泡泡＝留言
 //   B 格（右上）斬擊：斜向速度線、一道刀光、「斬！」，下方旁白框＝「某某的必殺斗內！」
@@ -128,5 +128,5 @@ function v2MgFin(ctx, m, t) {
   ctx.restore();
   mgShards(ctx, m);
 }
-function v2MgD5(ctx, t) { runV2(ctx, t, { T: MG_T.boom, cutA: 0.9, exit: 0.55, exitKind: 'slice', pre: v2MgPre, fin: v2MgFin }); }
-VARS.d5[5] = { name: '必殺一擊', fn: v2MgD5, dur: MG_T.dur };
+function v2MgD4(ctx, t) { runV2(ctx, t, { T: MG_T.boom, cutA: 0.9, exit: 0.55, exitKind: 'slice', pre: v2MgPre, fin: v2MgFin }); }
+VARS.d4[5] = { name: '必殺一擊', fn: v2MgD4, dur: MG_T.dur };

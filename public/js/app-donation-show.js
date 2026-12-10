@@ -11,7 +11,7 @@
   const pane = el('alert-show-donation');
   if (!pane || typeof SocketClient === 'undefined') return;
 
-  const STEPS = ['d2', 'd3', 'd4', 'd5'];
+  const STEPS = ['d2', 'd3', 'd4'];
   const ui = {
     cardEnabled: el('donation-show-enabled'),
     enabled: el('donation-show-enabled-modal'),
@@ -135,7 +135,7 @@
         const byIndex = new Map();
         const tiers = Array.isArray(catalog?.donation) ? catalog.donation : [];
         // 由低到高掃，同一主題留最高一級（試播演最華麗的那支）
-        ['d1', 'd2', 'd3', 'd4', 'd5'].forEach((tierId) => {
+        ['d1', 'd2', 'd3', 'd4'].forEach((tierId) => {
           const tier = tiers.find((item) => item && item.id === tierId);
           (tier?.variants || []).forEach((variant) => {
             if (Number.isInteger(variant.index)) byIndex.set(variant.index, { index: variant.index, tier: tierId, name: String(variant.name || '') });
@@ -143,7 +143,7 @@
         });
         themes = byIndex.size
           ? [...byIndex.values()].sort((a, b) => a.index - b.index)
-          : [0, 1, 2].map((index) => ({ index, tier: 'd5', name: '' })); // 還沒有斗內畫面（只有資料流分支）
+          : [0, 1, 2].map((index) => ({ index, tier: 'd4', name: '' })); // 還沒有斗內畫面（只有資料流分支）
         renderThemes();
       });
   }

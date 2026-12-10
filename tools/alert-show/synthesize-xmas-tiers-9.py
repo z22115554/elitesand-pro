@@ -3,7 +3,7 @@
     python3 tools/alert-show/synthesize-xmas-tiers-9.py
 
 Writes public/alert-show/sfx/d1_9.ogg (5 s), d2_9.ogg (6.5 s) and d3_9.ogg (8 s). The tune is the first phrase of
-O Tannenbaum, the same tune as d5_9.ogg; the cue times match XT9T_T in tools/alert-show/src/64_dx_xmas_tree.js.
+O Tannenbaum, the same tune as d4_9.ogg; the cue times match XT9T_T in tools/alert-show/src/64_dx_xmas_tree.js.
   d1  one bell as the gift tag lights up (0.55 s), then the phrase on music box over soft keys; the amount on 2.34 s.
   d2  the light string is pulled in (whoosh), bulbs light along the melody; small climax on 2.80 s, then the
       phrase ends with more harmony (keys, strings, music box).

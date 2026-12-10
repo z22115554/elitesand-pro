@@ -1,4 +1,4 @@
-window.__V2_TEXT = "—…→◀★♪　、。〉》「」』】぀あいうえかがぎくけげさしそぞたちっつでとなにのはほまみもゅよらりるれろをんアィイェォカキギクコゴサザシジスズセゾチッツテトドニバパビピフブプミムメャュョリルレロン・ーヿ㐀一七三上下不且世丘並中串临主之乗乘也亂了予二五些交亮人什今介他代以件任份仿众伙会伝传伴伺位低住体佔何作你佬併使來例依便保信個倍倒候借值假偏做停側偵偶偷備傳傷傾像價元先光兌免入內全兩八六共其具典再冒凍出击函刀分切列別利到制券刺刻則前剩剪副創劃劇力加動勝勞化匿區十升半卡印即厚原去参參反发取口句另只叫召可台右号各合吉吊同名向含吸告员周呼命和咖咻品員哥哪唱啡啪喔喚喜單嘯器噴囊四回固圈國圍圓圖團在地场址垂型城執堆報場塊塔塗塘塞填塵墊墜墨壁壓壞夏外多夜夥大天太央失头夾奇奖套好始子孔字它宇安完宙定宝害容實寫寬寶寸射將專對小少尖就尺尾局屋屏屑層屬山峙崩嶼工左巨差己已巴市布带席帶帷常幅幕幣平年幸幾序应底度座廓建式弦弧張強彈彎当形彩影往待很律後徑得從復微徽心必応快急意愛感態慢懂應成戒或截戲戳戶所扇扉手才打扭批把抓投抖报抽拆拉拍拖招括拱拼拿指按挖捲掃掉排掛探接控推描插換揪揭援搖撐撕撞撥播擊擋擔據擠擬擲擴擺攏攤支收改放效敗散数整數文斑斗料斜斩斬新斷方於旁旋旗日昇明星映是時晃普景晶暈暖暗暫曉更書替最會有服望朝期末本杀杆材束来板析果架柄柏某柔查柱校核根格桅框案桌條棒棚楚構槍樂樓標模樣樹機橡橫檔檢檻次歌歡止正步歩死殘段殺殼殿母每比毛氣水池決沉沒沸油法泡波泥洞活派流浪浮海消液淡深清減測港游満準滑滴滾滿漏演漫漲漸潮激濾瀏火灰炮炸為热無然煙照熄熱燈爆爍爬爾牆片版牌物特狀狂獎獨獲率玉现玻珠現球璃環瓶生用甩由甲界留畫當疊疲痕登發白的皮盒盞盤目直相省看真眼眾着睛瞄瞬知短矮石砰破砸碎碰確碼示神祥票祭禮秒移稀程稍稜種稱稿空突窄窗立站章端竹符第筆等算管箭箱節範簡籠籤粉粒粗糊系約紅紋純紙級素紧紫細終組結給統絲綁經綠網緊総緒線緞緣緩縫縮繁繞繪繼續缺罩置羅羽翅翻翼者而聚聞聲聴聽股胃背胜能脈脹腦膀膠臂臉臨自至致與舊舞舰舷船艘艦色芒花英草获菊華菱落著蒙蓄蓋藍藏處號虹蛋螢螺蟲蠟血行街衝表衰被袭裁裂補裝裡製襲要覆見規視覽觀观角解觸言訂計訊記設詞試話該誕誘語說説調謝證警譯讀變讓讚订证说谢負貨貼資賞質贈赏赠赤走起超越跑距跟跡路跳蹦身躲軌転軸較載輕輪輸轉轟轰近追退送逆透逐這通速連進遇遊運過道達遠遮避還邊那部郵都配重野量金釘針鈕銀銭鋪鋸鋼錄錨錯録鎖鏡鐘長門閃閉開間閱關阅队降限陣陰陽隊階隔隙際隧隨險隻集雙雜離雨雪雲雷電需震霓露霸青靜靠面韓音響頁頂順預頭頸頻顆題額顏類顯風飄飛飾餌餘首馬駁騰驚驾骨骰體高鬧鴉麒麗麟麼黃黑點齊齐齒鿿가감강개거격견고과광구권급기긴께꽃뉴니님다대도독드득등뜨량레로르를리림립마메명물박발보부불사살상선설속손수스습승시신아악앙야어외요운워원으을응의이익자장잭전지집착참청초촤컬코쾅쿠크큰터템티판팟필함합했형호획후힯！（）＋，／：；＝？～";
+window.__V2_TEXT = "—…→◀★♪　、。〉》「」』】぀あいうえかがぎくけげさしそぞたちっつでとなにのはほまみもゅよらりるれろをんアィイェォカキギクコゴサザシジスズセゾチッツテトドニバパビピフブプミムメャュョリルレロン・ーヿ㐀一七三上下不且世丘並中串临主之乗乘也亂了予二五些交亮人什今介他代以件任份仿众伙会伝传伴伺位低住体佔何作你佬併使來例依便保信個倍倒候借值假偏做停側偵偶偷備傳傷傾像價元先光兌免入內全兩八六共其具典再冒凍出击函刀分切列別利到制券刺刻則前剩剪副創劃劇力加動勝勞化匿區十升半卡印即厚原去参參反发取口句另只叫召可台右号各合吉吊同名向含吸告员周呼命和咖咻品員哥哪唱啡啪喔喚喜單嘯器噴囊四回固圈國圍圓圖團在地场址垂型城執堆報場塊塔塗塘塞填塵墊墜墨壁壓壞夏外多夜夥大天太央失头夾奇奖套好始子孔字宇完宙定宝害容實寫寬寶寸射將專對小少尖就尺尾局屋屏屑層屬山峙崩嶼工左巨差己已巴市布带席帶帷常幅幕幣平年幸幾序应底度座廓建式弦弧張強彈彎当形彩影往待很律後徑得從復微徽心必応快急意愛感態慢懂應成戒或截戲戳戶所扇扉手才打扭批把抓投抖报抽拆拉拍拖招括拱拼拿指按挖捲掃掉排掛探接控推描插換揪揭援搖撐撕撞撥播擊擋擔據擠擬擲擴擺攏攤支收改放效敗散数整數文斑斗料斜斩斬新斷方於旁旋旗日昇明星映是時晃普景晶暈暖暗暫曉更書替最會有服望朝期末本杀杆材束来板析果架柄柏某柔查柱校核根格桅框案桌條棒棚楚構槍樂樓標模樣樹機橡橫檔檢檻次歌歡止正步歩死殘段殺殼殿母每比毛氣水池決沉沒沸油法泡波泥洞活派流浪浮海消液淡深清減測港游満準滑滴滾滿漏演漫漲漸潮激濾瀏火灰炮炸為热無然煙照熄熱燈爆爍爬爾牆片版牌物特狀狂獎獨獲率玉现玻珠現球璃環瓶生用甩由甲界留畫當疊疲痕登發白的皮盒盞盤目直相省看真眼眾着睛瞄瞬知短矮石砰破砸碎碰確碼示神祥票祭禮秒移稀程稍稜種稱稿空突窄窗立站章端竹符第筆等算管箭箱節範簡籠籤粉粒粗糊系約紅紋純紙級素紧紫細終組結給統絲綁經綠網緊総緒線緞緣緩縫縮繁繞繪繼續缺罩置羅羽翅翻翼者而聚聞聲聴聽股胃背胜能脈脹腦膀膠臂臉臨自至致與舊舞舰舷船艘艦色芒花英草获菊華菱落著蒙蓄蓋藍藏處號虹蛋螢螺蟲蠟血行街衝表衰被袭裁裂補裝裡製襲要覆見規視覽觀观角解觸言訂計訊記設詞試話該誕誘語說説調謝證警譯讀變讓讚订证说谢負貨貼資賞質贈赏赠赤走起超越跑距跟跡路跳蹦身躲軌転軸較載輕輪輸轉轟轰近追退送逆透逐這通速連進遇遊運過道達遠遮避還邊那部郵都配重野量金釘針鈕銀銭鋪鋸鋼錄錨錯録鎖鏡鐘長門閃閉開間閱關阅队降限陣陰陽隊階隔隙際隧隨險隻集雙雜離雨雪雲雷電需震霓露霸青靜靠面韓音響頁頂順預頭頸頻顆題額顏類顯風飄飛飾餌餘首馬駁騰驚驾骨骰體高鬧鴉麒麗麟麼黃黑點齊齐齒鿿가감강개거격견고과광구권급기긴께꽃뉴니님다대도독드득등뜨량레로를리림립마메명물박발보부불사살상선설속손수스습승시신아악야어외요운워원으을응의이익자장잭전지집착참청초촤컬쾅쿠크큰터템티판팟필함합했형호획후힯！（）＋，／：；＝？～";
 // 抖內「大物降臨」激熱演出：draw(t) 純函式逐格算圖，1920x1080
 const W = 1920, H = 1080, CX = W / 2, CY = H / 2;
 const cv = document.getElementById('c');
@@ -5237,46 +5237,45 @@ function cityNear(ctx, t, lit) {   // 覆寫：看板另外畫（共用同一張
 
 // ======================= 斗內演出：共用層（2026-11-25） =======================
 // 斗內跟訂閱不同的地方：多了「金額」和「留言」，名字可能是匿名。三種主題（演唱會／夜市／柏青哥）共用這一層：
-//   ・等級 d1～d5（目前先做 d5），第幾種＝第幾個主題：0 演唱會、1 夜市、2 柏青哥。
+//   ・等級 d1～d4，第幾種＝第幾個主題：0 演唱會、1 夜市、2 柏青哥。
 //   ・外層用 setDonation({ name, anonymous, amountText, message }) 帶資料；金額字串由伺服器排好（NT$1,000、US$40、¥500）。
 //   ・留言最多 140 字，只能用 canvas 畫字（不當 HTML）；layoutMsg() 會量字自動換行、縮字，放不下才截斷加「…」。
 const DON_TIERS = {   // 秒數以各演出的 VARS 登記為準，這裡只是預設
   d1: { label: '斗內 d1', kind: 'card', dur: 5, pal: 'sky', title: '', n: 0, power: 0.4 },
   d2: { label: '斗內 d2', kind: 'card', dur: 6.5, pal: 'blue', title: '', n: 0, power: 0.6 },
   d3: { label: '斗內 d3', kind: 'card', dur: 8, pal: 'red', title: '', n: 0, power: 0.8 },
-  d4: { label: '斗內 d4', kind: 'card', dur: 10, pal: 'gold', title: '', n: 0, power: 1.0, hi: true },
-  d5: { label: '斗內 d5', kind: 'card', dur: 13, pal: 'rainbow', title: '', n: 0, power: 1.15, hi: true },
+  d4: { label: '斗內 d4', kind: 'card', dur: 13, pal: 'rainbow', title: '', n: 0, power: 1.15, hi: true },
 };
 for (const [id, d] of Object.entries(DON_TIERS)) TIERS[id] = Object.assign({ coins: 120 }, d);
-VARS.d1 = []; VARS.d2 = []; VARS.d3 = []; VARS.d4 = []; VARS.d5 = [];
+VARS.d1 = []; VARS.d2 = []; VARS.d3 = []; VARS.d4 = [];
 window.DON_TIERS = DON_TIERS;
-const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['gold', 'gold', 'gold'], d5: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold', 'red', 'green', 'sky'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
+const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold', 'red', 'green', 'sky'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
 const isDon = () => !!DON_TIERS[CFG.id];
 
 // ---------- 五語：只放斗內用到的字 ----------
 const DON_L10N = {
   'zh-TW': { anon: '匿名', sub1Don: (n) => `${n} 斗內了`, from: (n) => `來自 ${n}`, thanks: '謝謝你的斗內！', mkPrize: '頭獎',
-    donTitle: { d1: ['應援收到!', '參加獎!', '斗內感謝!'], d2: ['全場應援!', '四獎!', '熱斗內!'], d3: ['大螢幕感謝!!', '三獎!!', '激熱!!'], d4: ['安可!!', '二獎!!', '超激熱!!'], d5: ['全場起立!!', '夜市大獎!!', '激熱斗內!!', '緊急快報!!', '謝謝你!!', '必殺斗內!!', '花火斗內!!', '傳說寶箱!!', '雪夜大禮!!', '點燈!!', '水晶球驚喜!!'] },
+    donTitle: { d1: ['應援收到!', '參加獎!', '斗內感謝!'], d2: ['全場應援!', '四獎!', '熱斗內!'], d3: ['大螢幕感謝!!', '三獎!!', '激熱!!'], d4: ['全場起立!!', '夜市大獎!!', '激熱斗內!!', '緊急快報!!', '謝謝你!!', '必殺斗內!!', '花火斗內!!', '傳說寶箱!!', '雪夜大禮!!', '點燈!!', '水晶球驚喜!!'] },
     nwShow: '斗內快報', nwFlash: '速報', nwMsg: '觀眾留言', nwExtra: '號外', nwIndex: '斗內指數', cyStamp: '感謝',
     mgSfx1: '轟轟轟', mgSfx2: '斬！', mgSfx3: '轟！！', mgAtk: (n) => `${n} 的必殺斗內！`, mgCrit: '會心一擊！',
     pxFound: (n) => `${n} 發現了傳說寶箱！`, pxGot: (n, a) => `${n} 獲得了 ${a}！`, pxRare: '傳說', pxItem: '物品說明' },
   'zh-CN': { anon: '匿名', sub1Don: (n) => `${n} 打赏了`, from: (n) => `来自 ${n}`, thanks: '谢谢你的打赏！',  mkPrize: '头奖',
-    donTitle: { d1: ['应援收到!', '参加奖!', '打赏感谢!'], d2: ['全场应援!', '四奖!', '热打赏!'], d3: ['大屏幕感谢!!', '三奖!!', '激热!!'], d4: ['安可!!', '二奖!!', '超激热!!'], d5: ['全场起立!!', '夜市大奖!!', '激热打赏!!', '紧急快报!!', '谢谢你!!', '必杀打赏!!', '花火打赏!!', '传说宝箱!!', '雪夜大奖!!', '星光!!', '水晶球之光!!'] },
+    donTitle: { d1: ['应援收到!', '参加奖!', '打赏感谢!'], d2: ['全场应援!', '四奖!', '热打赏!'], d3: ['大屏幕感谢!!', '三奖!!', '激热!!'], d4: ['全场起立!!', '夜市大奖!!', '激热打赏!!', '紧急快报!!', '谢谢你!!', '必杀打赏!!', '花火打赏!!', '传说宝箱!!', '雪夜大奖!!', '星光!!', '水晶球之光!!'] },
     nwShow: '打赏快报', nwFlash: '速报', nwMsg: '观众留言', nwExtra: '号外', nwIndex: '打赏指数', cyStamp: '感谢',
     mgSfx1: '轰轰轰', mgSfx2: '斩！', mgSfx3: '轰！！', mgAtk: (n) => `${n} 的必杀打赏！`, mgCrit: '会心一击！',
     pxFound: (n) => `${n} 发现了传说宝箱！`, pxGot: (n, a) => `${n} 获得了 ${a}！`, pxRare: '传说', pxItem: '物品说明' },
   ja: { anon: '匿名さん', sub1Don: (n) => `${n} さんから`, from: (n) => `${n} さんより`, thanks: '投げ銭ありがとう！', mkPrize: '一等賞',
-    donTitle: { d1: ['応援ありがとう!', '参加賞!', '投げ銭感謝!'], d2: ['みんなで応援!', '四等賞!', 'アツい投げ銭!'], d3: ['大型ビジョン感謝!!', '三等賞!!', '激アツ!!'], d4: ['アンコール!!', '二等賞!!', '超激アツ!!'], d5: ['総立ち!!', '屋台大当たり!!', '激アツ投げ銭!!', '緊急速報!!', 'ありがとう!!', '必殺投げ銭!!', '打ち上げ花火!!', '伝説の宝箱!!', '雪の贈り物!!', 'ツリーに光を!!', '雪の世界!!'] },
+    donTitle: { d1: ['応援ありがとう!', '参加賞!', '投げ銭感謝!'], d2: ['みんなで応援!', '四等賞!', 'アツい投げ銭!'], d3: ['大型ビジョン感謝!!', '三等賞!!', '激アツ!!'], d4: ['総立ち!!', '屋台大当たり!!', '激アツ投げ銭!!', '緊急速報!!', 'ありがとう!!', '必殺投げ銭!!', '打ち上げ花火!!', '伝説の宝箱!!', '雪の贈り物!!', 'ツリーに光を!!', '雪の世界!!'] },
     nwShow: '投げ銭ニュース', nwFlash: '速報', nwMsg: '視聴者コメント', nwExtra: '号外', nwIndex: '投げ銭指数', cyStamp: '感謝',
     mgSfx1: 'ゴゴゴ', mgSfx2: 'ズバッ！', mgSfx3: 'ドォン！！', mgAtk: (n) => `${n} の必殺投げ銭！`, mgCrit: 'クリティカル！',
     pxFound: (n) => `${n} は 伝説の宝箱を 見つけた！`, pxGot: (n, a) => `${n} は ${a} を 手に入れた！`, pxRare: 'レジェンド', pxItem: 'アイテム説明' },
   ko: { anon: '익명', sub1Don: (n) => `${n} 님의 후원`, from: (n) => `${n} 님으로부터`, thanks: '후원 감사합니다!', mkPrize: '1등',
-    donTitle: { d1: ['응원 고마워!', '참가상!', '후원 감사!'], d2: ['다 함께 응원!', '4등!', '뜨거운 후원!'], d3: ['전광판 감사!!', '3등!!', '대박!!'], d4: ['앙코르!!', '2등!!', '초대박!!'], d5: ['기립박수!!', '야시장 대박!!', '잭팟 후원!!', '긴급 속보!!', '고마워!!', '필살 후원!!', '불꽃 후원!!', '전설의 보물상자!!', '크리스마스 선물!!', '등불이 가득!!', '선물이 가득!!'] },
+    donTitle: { d1: ['응원 고마워!', '참가상!', '후원 감사!'], d2: ['다 함께 응원!', '4등!', '뜨거운 후원!'], d3: ['전광판 감사!!', '3등!!', '대박!!'], d4: ['기립박수!!', '야시장 대박!!', '잭팟 후원!!', '긴급 속보!!', '고마워!!', '필살 후원!!', '불꽃 후원!!', '전설의 보물상자!!', '크리스마스 선물!!', '등불이 가득!!', '선물이 가득!!'] },
     nwShow: '후원 뉴스', nwFlash: '속보', nwMsg: '시청자 메시지', nwExtra: '호외', nwIndex: '후원 지수', cyStamp: '감사',
     mgSfx1: '쿠구구', mgSfx2: '촤악!', mgSfx3: '쾅!!', mgAtk: (n) => `${n} 님의 필살 후원!`, mgCrit: '크리티컬!',
     pxFound: (n) => `${n} 님이 전설의 보물상자를 발견했다!`, pxGot: (n, a) => `${n} 님이 ${a} 을(를) 획득했다!`, pxRare: '전설', pxItem: '아이템 설명' },
   en: { anon: 'Anonymous', sub1Don: (n) => `${n} tipped`, from: (n) => `from ${n}`, thanks: 'THANK YOU!', mkPrize: '1ST PRIZE',
-    donTitle: { d1: ['THANKS FOR THE CHEER!', 'NICE TRY!', 'THANKS FOR THE TIP!'], d2: ['EVERYONE CHEER!', '4TH PRIZE!', 'HOT TIP!'], d3: ['ON THE BIG SCREEN!!', '3RD PRIZE!!', 'BIG HIT!!'], d4: ['ENCORE!!', '2ND PRIZE!!', 'SUPER HIT!!'], d5: ['STANDING OVATION!!', 'GRAND PRIZE!!', 'JACKPOT TIP!!', 'BREAKING NEWS!!', 'THANK YOU!!', 'FINISHING BLOW!!', 'FIREWORKS!!', 'LEGENDARY LOOT!!', 'CHRISTMAS DELIVERY!!', 'LIGHT THE TREE!!', 'SNOW GLOBE MAGIC!!'] },
+    donTitle: { d1: ['THANKS FOR THE CHEER!', 'NICE TRY!', 'THANKS FOR THE TIP!'], d2: ['EVERYONE CHEER!', '4TH PRIZE!', 'HOT TIP!'], d3: ['ON THE BIG SCREEN!!', '3RD PRIZE!!', 'BIG HIT!!'], d4: ['STANDING OVATION!!', 'GRAND PRIZE!!', 'JACKPOT TIP!!', 'BREAKING NEWS!!', 'THANK YOU!!', 'FINISHING BLOW!!', 'FIREWORKS!!', 'LEGENDARY LOOT!!', 'CHRISTMAS DELIVERY!!', 'LIGHT THE TREE!!', 'SNOW GLOBE MAGIC!!'] },
     nwShow: 'TIP NEWS', nwFlash: 'BREAKING', nwMsg: 'VIEWER MESSAGE', nwExtra: 'EXTRA', nwIndex: 'TIP INDEX', cyStamp: 'THANKS',
     mgSfx1: 'RUMBLE', mgSfx2: 'SLASH!', mgSfx3: 'BOOM!!', mgAtk: (n) => `${n}'s FINISHING TIP!`, mgCrit: 'CRITICAL!',
     pxFound: (n) => `${n} found a legendary chest!`, pxGot: (n, a) => `${n} obtained ${a}!`, pxRare: 'LEGENDARY', pxItem: 'ITEM INFO' },
@@ -5469,7 +5468,7 @@ function balloons(ctx, t, t0, o = {}) {
   ctx.restore();
 }
 
-// ======================= 斗內 d5・演唱會「全場起立」 =======================
+// ======================= 斗內 d4・演唱會「全場起立」 =======================
 // 劇本：巨蛋暗場、手機燈點點 → 中央大螢幕通電，打出斗內者的留言（鏡頭慢慢推近，讓觀眾讀得到）
 //       → 觀眾席的螢光棒由左到右換成金色（人浪）→ 全場再暗、四盞追光一盞一盞打到舞台中央、停住
 //       → 紙帶炮＋火柱炸開，角色從舞台下升起；結尾是「大螢幕構圖」：左邊大螢幕放留言與金額，右邊角色，標題在下方。
@@ -5659,10 +5658,10 @@ function v2CcFin(ctx, m, t) {
   ctx.restore();
   if (m >= T0) flash(ctx, (1 - lin(m, T0, T0 + 0.1)) * 0.3, '#fff6d0');
 }
-function v2Concert5(ctx, t) { runV2(ctx, t, { T: CC_T.boom, cutA: 0.85, exit: 0.55, exitKind: 'crt', pre: v2CcPre, fin: v2CcFin }); }
-VARS.d5[0] = { name: '全場起立', fn: v2Concert5, dur: CC_T.dur };
+function v2Concert4(ctx, t) { runV2(ctx, t, { T: CC_T.boom, cutA: 0.85, exit: 0.55, exitKind: 'crt', pre: v2CcPre, fin: v2CcFin }); }
+VARS.d4[0] = { name: '全場起立', fn: v2Concert4, dur: CC_T.dur };
 
-// ======================= 斗內 d5・夜市「夜市大獎」（射氣球攤） =======================
+// ======================= 斗內 d4・夜市「夜市大獎」（射氣球攤） =======================
 // 2026-11-26 使用者不喜歡第一版（招牌牆＋收據），整支重做成夜市最熱鬧的「射氣球」攤：
 //   開場：攤位上一整面彩色氣球牆，準星跟著配樂節拍一顆一顆射破，破掉的洞後面露出藏著的大字（頭獎）
 //   高潮：最後瞄準中間的金色大氣球 → 停住 → 「砰」→ 整面氣球從中間連鎖爆開，大字整個亮出來
@@ -5853,10 +5852,10 @@ function v2MkFin(ctx, m, t) {
   ctx.restore();
   if (m >= T0) flash(ctx, (1 - lin(m, T0, T0 + 0.1)) * 0.3, '#fff0d0');
 }
-function v2Market5(ctx, t) { runV2(ctx, t, { T: MK_T.boom, cutA: 0.8, cutCol: '#fff4e0', exit: 0.55, exitKind: 'slice', pre: v2MkPre, fin: v2MkFin }); }
-VARS.d5[1] = { name: '夜市大獎', fn: v2Market5, dur: MK_T.dur };
+function v2Market4(ctx, t) { runV2(ctx, t, { T: MK_T.boom, cutA: 0.8, cutCol: '#fff4e0', exit: 0.55, exitKind: 'slice', pre: v2MkPre, fin: v2MkFin }); }
+VARS.d4[1] = { name: '夜市大獎', fn: v2Market4, dur: MK_T.dur };
 
-// ======================= 斗內 d5・柏青哥「激熱斗內」 =======================
+// ======================= 斗內 d4・柏青哥「激熱斗內」 =======================
 // 用的是贈訂那 43 種還沒用過的機台手法：
 //   ・ステップアップ予告：青→綠→赤→金→麒麟紋，一段比一段高（STEP 1～5）
 //   ・セリフ予告：角色特寫切進來，斗內留言當成台詞一個字一個字打出來（台詞框是彩虹＝最高期待度）
@@ -6025,8 +6024,8 @@ function v2PcFin(ctx, m, t) {
   ctx.save(); ctx.globalAlpha = lin(m, 0, 0.25); ledFrame(ctx, t); ctx.restore();
   if (m >= T0) flash(ctx, (1 - lin(m, T0, T0 + 0.1)) * 0.32, '#fff6d0');
 }
-function v2Pachi5(ctx, t) { runV2(ctx, t, { T: PC_T.boom, cutA: 0.85, exit: 0.55, exitKind: 'whipR', pre: v2PcPre, fin: v2PcFin }); }
-VARS.d5[2] = { name: '激熱斗內', fn: v2Pachi5, dur: PC_T.dur };
+function v2Pachi4(ctx, t) { runV2(ctx, t, { T: PC_T.boom, cutA: 0.85, exit: 0.55, exitKind: 'whipR', pre: v2PcPre, fin: v2PcFin }); }
+VARS.d4[2] = { name: '激熱斗內', fn: v2Pachi4, dur: PC_T.dur };
 
 // ---------- 柏青哥的大字（取代 wordV2）：筆畫多的字（超、激、柄、確）描邊太粗會把字裡的空隙填死，看起來一團白 ----------
 // 做法：立體厚度用「填色」往右下疊（不用描邊）、外框細、白邊更細；字面一律用漸層色，不用白字配白邊；o.plate 在字後面墊深色底（背景太花時）
@@ -6052,14 +6051,12 @@ function pcWord(ctx, txt, x, y, k, o = {}) {
 //   d1 小螢幕（5 秒）：左下角一台小 LED 螢幕彈出來，打出留言與金額，飄幾顆愛心。只佔角落。
 //   d2 應援橫幅（6.5 秒）：下方三分之一升起一排觀眾螢光棒＋一條 LED 應援橫幅，左右光柱、小紙帶炮。
 //   d3 大螢幕（8 秒）：直播畫面只壓暗（不全蓋），中央大螢幕升起打出留言；紙帶炮、追光、觀眾。還沒有角色。
-//   d4 安可舞台（10 秒）：全場暗轉 → 大螢幕通電打字 → 火柱＋紙帶炮，角色登場。結尾左角色、右大螢幕、標題在上（跟 d5 左右相反）。
-//   d5 全場起立（13 秒，51_d5_concert.js）：追光收束、全場起立，只有它有。
+//   d4 全場起立（13 秒，51_d4_concert.js）：追光收束、全場起立。
 // 配樂一樣是 170 BPM（CC_T.P），各級的第一拍時間寫在常數裡，音效對同一個時間。
 const CX_T = {
   d1: { dur: 5.0, in: 0.0, on: 0.35, type0: 0.65, type1: 2.2, amt: 2.3, beat: 0.6 },
   d2: { dur: 6.5, up: 0.0, tape: 0.55, type0: 0.85, type1: 2.9, amt: 3.0, beat: 0.55 },
   d3: { dur: 8.0, lift: 0.3, on: 0.9, type0: 1.25, type1: 3.5, amt: 3.6, boom: 4.0, beat: 0.9 },
-  d4: { dur: 10.0, house: 0.5, on: 1.0, type0: 1.35, type1: 3.3, amt: 3.4, boom: 4.6, beat: 1.0 },
 };
 function cxTitlePill(ctx, x, y, k, o = {}) {   // 小標題（d1、d2 用）：粉紅底帶＋白字，跳出來
   if (k <= 0) return; const s = (k < 1 ? eback(k, 2.2) : 1) * (o.s ?? 1);
@@ -6139,50 +6136,11 @@ function v2CxD3Scene(ctx, t) {
   if (t >= T.boom && t < T.boom + 0.1) flash(ctx, (1 - (t - T.boom) / 0.1) * 0.35, '#fff6d0');
 }
 function v2CxD3(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'crt', pre: v2CxD3Scene }); }
-// ---------------- d4 安可舞台 ----------------
-function v2CxD4Pre(ctx, t) {
-  const T = CX_T.d4, P = CC_T.P, app = eo(lin(t, 0, 0.4)), push = eio(lin(t, T.type0 - 0.2, T.boom - 0.2)), zoom = 1.0 + 0.55 * push, n = msgLen() || 6, rev = n * lin(t, T.type0, T.type1), house = 1 - lin(t, T.house, T.house + 0.18);
-  const bt = beatK(t, T.beat, P * 2, T.boom), bn = Math.max(0, beatN(t, T.beat, P)), pk = decay(t, [[T.house, 0.4], [T.on, 0.5]], 10), strobe = t > T.boom - 0.45 ? (Math.floor(t * 12) % 2) : 0;
-  ctx.save(); ctx.globalAlpha = app;
-  ctx.save(); ctx.translate(960, 380 + 140 * push); ctx.scale(zoom + pk * 0.02 + bt * 0.012, zoom + pk * 0.02 + bt * 0.012); ctx.translate(-960, -380);
-  ccArena(ctx, t, { truss: lin(t, T.on, T.on + 0.4), edge: lin(t, T.on, T.on + 0.3), house, wash: t >= T.on ? lin(t, T.on, T.on + 0.4) : 0, washN: bn,
-    lights: { phone: t < T.on ? 1 : 0, gold: t > T.amt, a: t < T.house + 0.2 ? lin(t, T.house + 0.1, T.house + 0.2) : 1 },
-    jumbo: t >= T.on ? { open: lin(t, T.on, T.on + 0.3), reveal: rev, amt: lin(t, T.amt, T.amt + 0.25), pk, chase: bn } : null });
-  ctx.restore();
-  ctx.save(); camV2(ctx, 960, 1080, 1 + 0.06 * push); ctx.translate(0, push * 300); ccCrowd(ctx, t, 930, 1, (i) => (t < T.on ? 220 : [330, 200, 46, 280][(i + bn) % 4]), (i) => (t >= T.on ? beatK(t + (i % 2) * P, T.beat, P * 2) * 26 : 0)); ctx.restore();
-  if (strobe) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,240,220,0.12)'; ctx.fillRect(-80, -80, W + 160, H + 160); ctx.restore(); }   // 爆開前的舞台頻閃（只打亮一點點，不全白閃）
-  ctx.restore();
-}
-function v2CxD4Fin(ctx, m, t) {
-  const T0 = 0.45, hits = [[0, 1.0], [T0, 0.9], [0.75, 0.5]]; for (let b = 1.1; b < 4.4; b += 0.45) hits.push([b, 0.2]);
-  const pk = decay(m, hits, 12), P = CC_T.P, bt = beatK(m, 0, P * 2), bn = beatN(m, 0, P), JX = 1385, JY = 492;
-  ctx.save(); camV2(ctx, CX, CY, 1.014 + pk * 0.04 + Math.min(m, 4.5) * 0.004 + bt * 0.012); shakeAt(ctx, t, 2 + pk * 22);
-  const sky = ctx.createLinearGradient(0, -80, 0, H); sky.addColorStop(0, '#0a0420'); sky.addColorStop(0.6, '#2a0c48'); sky.addColorStop(1, '#14061e'); ctx.fillStyle = sky; ctx.fillRect(-80, -80, W + 160, H + 160);
-  ctx.save(); ctx.globalAlpha = 0.45; rainbowBG2(ctx, t * 2.2, 480, 340); ctx.restore();
-  ccTruss(ctx, t, 40, 1); lasersV2(ctx, t, 9, 0.38); ccWash(ctx, t, 0.75, bn); ccPenlights(ctx, t, { gold: true, a: 0.8, step: 2 });
-  fwBurst(ctx, 700, 160, m - 0.9, 1.3, 64, 280, 40, 3); fwBurst(ctx, 1050, 120, m - 1.6, 1.3, 64, 260, 320, 5);
-  silverTapes(ctx, m, 0, { gold: true, n: 50, from: [[1000, 1100, -1.5], [1450, 1100, -1.6], [1880, 1100, -1.72]] });   // 右邊三門在大螢幕後面
-  const jk = eo5(lin(m, 0, 0.32)); ccJumbo(ctx, t, JX + (1 - jk) * 80, JY, 900 * mixv(0.94, 1, jk), { amt: lin(m, 0.75, 0.95), pk, chase: bn + 8 });
-  lightPillar(ctx, 400, 1080, 430, 0.8 * Math.exp(-Math.max(0, m - 0.5) * 0.9) + 0.2);
-  const gk = lin(m, 0.08, 0.5);
-  if (gk > 0 && GIRL) { const gh = 1460 * (1 + pk * 0.016), gy = 150 + gh / 2 + (1 - eo5(gk)) * 980 + Math.sin(t * 2.1) * 6 - bt * 16; girlV2(ctx, 390, gy, gh, t, { rot: -0.015 }); }
-  fireJets(ctx, [60, 800], 1090, Math.max(0, Math.sin(Math.PI * lin(m, 0.02, 1.0))));
-  ccCrowd(ctx, t, 968, 0.95, (i) => (Math.floor(t * 2.2 + i * 0.25) % 2 ? 46 : 330), (i) => beatK(m + (i % 2) * P, 0, P * 2) * 28);
-  silverTapes(ctx, m, 0, { gold: true, n: 60, from: [[60, 1100, -1.4], [420, 1100, -1.55], [780, 1100, -1.7]] });   // 左邊三門在角色前面（不飄到大螢幕）
-  mascotV2(ctx, t, lin(m, T0 + 0.7, T0 + 1.0), 830, 910, 230, true);
-  if (m >= T0) slamFx(ctx, 1385, 910, m - T0);
-  heroTitle(ctx, t, 1385, 915, lin(m, T0, T0 + 0.18), { maxW: 900, rot: -0.04, pk, depth: 16, s: 0.95 });
-  ctx.restore();
-  joyFloat(ctx, m, 0.4, { x0: 20, x1: 260, y0: 1060, rise: 700, n: 10 });
-  if (m >= T0) flash(ctx, (1 - lin(m, T0, T0 + 0.1)) * 0.3, '#fff6d0');
-}
-function v2CxD4(ctx, t) { runV2(ctx, t, { T: CX_T.d4.boom, cutA: 0.75, exit: 0.55, exitKind: 'whipL', pre: v2CxD4Pre, fin: v2CxD4Fin }); }
 VARS.d1[0] = { name: '小螢幕', fn: v2CxD1, dur: CX_T.d1.dur };
 VARS.d2[0] = { name: '應援橫幅', fn: v2CxD2, dur: CX_T.d2.dur };
 VARS.d3[0] = { name: '大螢幕', fn: v2CxD3, dur: CX_T.d3.dur };
-VARS.d4[0] = { name: '安可舞台', fn: v2CxD4, dur: CX_T.d4.dur };
 
-// ======================= 斗內 d5・主題 3「緊急快報」（2026-11-26） =======================
+// ======================= 斗內 d4・主題 3「緊急快報」（2026-11-26） =======================
 // 直播畫面被「插播」：訊號撕裂 → 雪花跳台（彩條、藍畫面）→ 垂直同步沒鎖好捲上來的新聞片頭 → 白斜條轉場進新聞棚。
 // 新聞棚是原創節目（不是任何真實電視台）：主播（角色）在左，右邊上「觀眾留言」卡、下「斗內指數」股價面板，
 // 下方速報條放名字、最底跑馬燈。金額像股價一樣一位一位跳動定格、線圖一路往上；
@@ -6440,10 +6398,10 @@ function v2NwScene(ctx, t) {
     else nwStudio(ctx, t);
   }
 }
-function v2NwD5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'crt', pre: v2NwScene }); }
-VARS.d5[3] = { name: '緊急快報', fn: v2NwD5, dur: NW_T.dur };
+function v2NwD4(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'crt', pre: v2NwScene }); }
+VARS.d4[3] = { name: '緊急快報', fn: v2NwD4, dur: NW_T.dur };
 
-// ======================= 斗內 d5・主題 4「蠟筆塗鴉」（2026-11-26） =======================
+// ======================= 斗內 d4・主題 4「蠟筆塗鴉」（2026-11-26） =======================
 // 一張筆記本紙滑上來，蠟筆一筆一筆寫出名字、金額（再圈起來），便利貼「啪」地貼上寫著留言，
 // 角色變成貼紙貼在右邊，四周長出手繪星星、愛心、箭頭；蠟筆狂畫強調線 → 紅色「感謝」印章砸下、標題用彩色蠟筆寫在上面。
 // 蠟筆質感：所有蠟筆筆畫先畫在一張圖層上，再用斜向的細紋「挖掉」一些（蠟筆在紙上的顆粒），
@@ -6612,10 +6570,10 @@ function v2CyScene(ctx, t) {
   ctx.restore();
   if (t >= B && t < B + 0.1) flash(ctx, (1 - (t - B) / 0.1) * 0.25, '#fff4dd');
 }
-function v2CyD5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'slice', pre: v2CyScene }); }
-VARS.d5[4] = { name: '蠟筆塗鴉', fn: v2CyD5, dur: CY_T.dur };
+function v2CyD4(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'slice', pre: v2CyScene }); }
+VARS.d4[4] = { name: '蠟筆塗鴉', fn: v2CyD4, dur: CY_T.dur };
 
-// ======================= 斗內 d5・主題 5「必殺一擊」（2026-11-26） =======================
+// ======================= 斗內 d4・主題 5「必殺一擊」（2026-11-26） =======================
 // 少年漫畫的三格分鏡（原創畫面，不模仿任何作品）：
 //   A 格（左上大格）蓄力：黑白網點的角色、集中線、「轟轟轟」，左邊對話泡泡＝留言
 //   B 格（右上）斬擊：斜向速度線、一道刀光、「斬！」，下方旁白框＝「某某的必殺斗內！」
@@ -6744,10 +6702,10 @@ function v2MgFin(ctx, m, t) {
   ctx.restore();
   mgShards(ctx, m);
 }
-function v2MgD5(ctx, t) { runV2(ctx, t, { T: MG_T.boom, cutA: 0.9, exit: 0.55, exitKind: 'slice', pre: v2MgPre, fin: v2MgFin }); }
-VARS.d5[5] = { name: '必殺一擊', fn: v2MgD5, dur: MG_T.dur };
+function v2MgD4(ctx, t) { runV2(ctx, t, { T: MG_T.boom, cutA: 0.9, exit: 0.55, exitKind: 'slice', pre: v2MgPre, fin: v2MgFin }); }
+VARS.d4[5] = { name: '必殺一擊', fn: v2MgD4, dur: MG_T.dur };
 
-// ======================= 斗內 d5・主題 6「天燈花火」（2026-11-26） =======================
+// ======================= 斗內 d4・主題 6「天燈花火」（2026-11-26） =======================
 // 夏夜祭典：夜空、遠方山稜和攤位屋頂、一串紅燈籠。左邊升起一盞大天燈，留言寫在燈上；
 // 螢火蟲從下面飄上來聚成名字；一發煙火衝上天炸開，火花在空中拼成金額；之後滿天煙火、角色在右下歡呼、標題。
 // 光點拼字：先把字畫到小畫布、每隔幾像素取一個點當目標；點拼好以後改貼一張預先畫好的點陣圖（省效能），只留少數點閃爍。
@@ -6846,10 +6804,10 @@ function v2FwScene(ctx, t) {
   ctx.restore();
   if (t >= B && t < B + 0.12) flash(ctx, (1 - (t - B) / 0.12) * 0.3, '#fff2d0');
 }
-function v2FwD5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: v2FwScene }); }
-VARS.d5[6] = { name: '天燈花火', fn: v2FwD5, dur: FW_T.dur };
+function v2FwD4(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: v2FwScene }); }
+VARS.d4[6] = { name: '天燈花火', fn: v2FwD4, dur: FW_T.dur };
 
-// ======================= 斗內 d5・主題 7「傳說寶箱」（2026-11-26） =======================
+// ======================= 斗內 d4・主題 7「傳說寶箱」（2026-11-26） =======================
 // 像素風冒險地圖（原創，不模仿任何遊戲）：世界畫在 320×180 的小畫布上、放大 6 倍不平滑，就是一格一格的像素。
 // 角色縮成像素小人走到寶箱旁；對話框打字機：「某某發現了傳說寶箱！」→ 角色說的話＝留言；
 // 寶箱發光震動、稀有度光柱一路升級（白→綠→藍→紫→金）→ 打開：光柱衝天、金幣寶石噴出、金額浮在寶箱上、
@@ -6974,10 +6932,10 @@ function v2PxScene(ctx, t) {
   }
   ctx.restore();
 }
-function v2PxD5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'slice', pre: v2PxScene }); }
-VARS.d5[7] = { name: '傳說寶箱', fn: v2PxD5, dur: PX_T.dur };
-// ======================= 斗內 d5・主題 8 (Christmas sleigh, 2026-12-10 重寫) =======================
-// Script (synced to d5_8.ogg):
+function v2PxD4(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'slice', pre: v2PxScene }); }
+VARS.d4[7] = { name: '傳說寶箱', fn: v2PxD4, dur: PX_T.dur };
+// ======================= 斗內 d4・主題 8 (Christmas sleigh, 2026-12-10 重寫) =======================
+// Script (synced to d4_8.ogg):
 //   0-1.3   Snowy field under a full moon, camera close on the moon. 0.17 whoosh: the reindeer sleigh silhouette flies in from
 //           the right and crosses right in front of the moon on the 1.33 bell, trailing gold stardust and dropping gifts.
 //   1.3-4   Camera pulls back to the whole field, gifts land one by one; at 4.05 (thud) the biggest one lands near the camera
@@ -7698,10 +7656,10 @@ function xs8_scene(ctx, t) {
   if (t >= T.amt && t < T.amt + 0.15) flash(ctx, (1 - lin(t, T.amt, T.amt + 0.15)) * 0.2, '#fff3c8');
   ctx.restore();
 }
-function xs8_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8_scene }); }
-VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56, unit: 16 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+function xs8_d4(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8_scene }); }
+VARS.d4[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d4, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56, unit: 16 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
 
-// ======================= d5 theme 9: tree lighting (rewritten 2026-12-10) =======================
+// ======================= d4 theme 9: tree lighting (rewritten 2026-12-10) =======================
 // A dark, snowy night in a small plaza. The big illustrated tree is only a cold silhouette until a little guide light
 // rises out of the snow and lights the garlands ring by ring from the bottom (bells at 1.22 / 2.26 / 3.30 / 4.34 / 5.38 s).
 // The gift tag with the donor's name and message drops onto a branch on the third bell. 5.75 s whoosh: the light drains
@@ -8173,10 +8131,10 @@ function xt9_scene(ctx, t) {
   if (t >= B && t < B + 0.35) flash(ctx, (1 - lin(t, B, B + 0.35)) * 0.92, '#fffaf0');
   if (t >= T.charge && t < B) flash(ctx, ei(lin(t, T.charge, B)) * 0.18, '#ffe6b0');
 }
-function xt9_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9_scene }); }
-VARS.d5[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d5, hold: true, holdAudio: { cut: 7.663, beat: 0.397, loopAt: 7.543, unit: 13 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
-// ======================= 斗內 d5・主題 10「雪花水晶球」（2026-12-10 重製） =======================
-// 劇本（對音效 d5_10.ogg）：雪夜的原野，一顆大水晶球從天上落下（0.98 重重落地、1.31／1.64 彈兩下，有擠壓和影子）
+function xt9_d4(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9_scene }); }
+VARS.d4[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d4, hold: true, holdAudio: { cut: 7.663, beat: 0.397, loopAt: 7.543, unit: 13 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+// ======================= 斗內 d4・主題 10「雪花水晶球」（2026-12-10 重製） =======================
+// 劇本（對音效 d4_10.ogg）：雪夜的原野，一顆大水晶球從天上落下（0.98 重重落地、1.31／1.64 彈兩下，有擠壓和影子）
 //   → 1.62～3.6 被搖晃，球裡下起大風雪；底座的金色名牌慢慢刻出斗內者的名字
 //   → 3.9 音樂盒換成大合唱：球退到左邊，右邊飛進一張節日卡片（留言）
 //   → 5.22 蓄力：球裡的雪轉成一圈一圈、四周的光被吸進去、鏡頭推近 → 6.40 玻璃發光、結晶裂紋、雪花衝出球外飄滿畫面
@@ -8662,13 +8620,13 @@ function xg10_scene(ctx, t) {
   if (t >= T.hits[0] && t < T.hits[0] + 0.1) flash(ctx, (1 - (t - T.hits[0]) / 0.1) * 0.18, '#eaf4ff');
   if (after && qa < 0.28) flash(ctx, Math.pow(1 - qa / 0.28, 2) * 0.8, '#eef8ff');
 }
-function xg10_d5(ctx, t) {
+function xg10_d4(ctx, t) {
   const keep = exitV2.center, po = xg10_pose(Math.min(t, XG10_T.dur - 0.6)); exitV2.center = [po.x, po.cy];
   try { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xg10_scene }); } finally { exitV2.center = keep; }
 }
-VARS.d5[10] = { name: '雪花水晶球', fn: xg10_d5, dur: XG10_T.dur, hold: true, holdAudio: { cut: 8.385, beat: 0.435, loopAt: 7.83, unit: 12 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+VARS.d4[10] = { name: '雪花水晶球', fn: xg10_d4, dur: XG10_T.dur, hold: true, holdAudio: { cut: 8.385, beat: 0.435, loopAt: 7.83, unit: 12 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
 // ======================= Donation d1-d3, theme 8: Christmas sleigh (2026-12-10) =======================
-// Same world as d5:8 (60_d5_xmas_sleigh.js): moonlit night, full moon, the reindeer team silhouette with a moonlight rim, gold stardust,
+// Same world as d4:8 (60_d4_xmas_sleigh.js): moonlit night, full moon, the reindeer team silhouette with a moonlight rim, gold stardust,
 // gift boxes, the cream card with the red name ribbon. That file is still being reworked, so every drawing helper used here is a copy
 // under the xs8t_ prefix; nothing calls into it.
 //   d1 parachute gift (5 s): a small gift box floats down to the lower left under a parachute, lands, the lid pops and a small card
@@ -8719,7 +8677,7 @@ const XS8T_GOLD = ['#fffdf0', '#ffe589', '#ffb52e', '#e27a12'];
 function xs8t_gold(ctx) { const g = ctx.createLinearGradient(0, -72, 0, 72); g.addColorStop(0, XS8T_GOLD[0]); g.addColorStop(0.42, XS8T_GOLD[1]); g.addColorStop(0.72, XS8T_GOLD[2]); g.addColorStop(1, XS8T_GOLD[3]); return g; }
 function xs8t_glow(ctx, col, x, y, w, h, a) { if (a <= 0) return; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= a; ctx.drawImage(tintDot(col), x - w / 2, y - h / 2, w, h); ctx.restore(); }
 
-// ---------- moon (same as d5: warm white disc, faint maria, glow and halo ring) ----------
+// ---------- moon (same as d4: warm white disc, faint maria, glow and halo ring) ----------
 function xs8t_moon(r) {
   const S = Math.ceil(r * 9.4), c0 = S / 2;
   return xs8t_cv('moon' + r, S, S, (x) => {
@@ -8951,7 +8909,7 @@ function xs8t_msg(ctx, cx, cy, w, h, rev, ok, o) {
   ctx.save(); ctx.globalAlpha *= clamp(rev / 6); xs8t_fit(ctx, LX('thanks'), cx, cy, w - 40, xs8t_font(o.max + 8), '#4a2232', 'center', ok && rev >= 6 ? 'msg' : null); ctx.restore();
 }
 function xs8t_caret(ctx, t, rev, x, y, h) { if (P.msg && rev > 0 && rev < msgLen() && Math.floor(t * 4) % 2) { ctx.fillStyle = 'rgba(74,34,50,0.6)'; ctx.fillRect(x, y - h / 2, h * 0.5, h); } }
-// amount: gold 3D word (wordV2 like d5) with a ring and shards when it lands
+// amount: gold 3D word (wordV2 like d4) with a ring and shards when it lands
 function xs8t_amount(ctx, t, x, y, t0, o) {
   const k = lin(t, t0, t0 + 0.16); if (k <= 0) return;
   xs8t_glow(ctx, '#ffc85a', x, y, o.gw, o.gh, 0.32 + 0.08 * Math.sin(t * 2.6) + 0.5 * Math.exp(-(t - t0) * 3));
@@ -9207,7 +9165,7 @@ function v2Xs8tD2(ctx, t) {
 const XS8T_M3 = { x: 1490, y: 236, r: 122 };
 const XS8T_C3 = { x: 960, y: 716, w: 1120, h: 316 };   // 400-1520 x 558-874
 const XS8T_TT3 = { x: 712, y: 150 }, XS8T_AM3 = { x: 712, y: 338 };
-const XS8T_LX = -100, XS8T_DY = 80;   // left edge of the land cache; how far the land sits lower than in d5
+const XS8T_LX = -100, XS8T_DY = 80;   // left edge of the land cache; how far the land sits lower than in d4
 function xs8t_sky() {   // translucent night sky: the stream still shows through faintly
   return xs8t_cv('sky3', W, H, (x) => {
     const gr = x.createLinearGradient(0, 0, 0, H);
@@ -9358,7 +9316,7 @@ function xs8t_d3gather(ctx, t) {   // before the amount: stardust spirals into t
   ctx.globalAlpha = q * 0.55; ctx.drawImage(tintDot('#ffcf66'), A.x - 300 * q, A.y - 110 * q, 600 * q, 220 * q);
   ctx.restore();
 }
-function xs8t_d3boom(ctx, t) {   // climax: stardust burst, snow crystals, the celebration picture (about half of d5)
+function xs8t_d3boom(ctx, t) {   // climax: stardust burst, snow crystals, the celebration picture (about half of d4)
   const q = t - XS8T_3.boom; if (q < 0 || q > 3) return; const { x: cx, y: cy } = XS8T_AM3;
   if (XS8T_IMG.cele && q < 1.1) { const k = eo(lin(q, 0, 1.05)), s = 0.7 + 1.6 * k, im = XS8T_IMG.cele; ctx.save(); ctx.globalAlpha *= 0.8 * (1 - lin(q, 0.2, 1.05)); ctx.translate(cx, cy + 20); ctx.rotate(k * 0.2); ctx.drawImage(im, -im.width * s / 2, -im.height * s / 2, im.width * s, im.height * s); ctx.restore(); }
   ringBurst(ctx, cx, cy, q, { r0: 70, r1: 1200, sq: 0.55, w: 40, dur: 0.55, col: '#fff1c8' }); ringBurst(ctx, cx, cy, q - 0.1, { r0: 50, r1: 900, sq: 0.58, w: 18, dur: 0.65, col: '#cfe2ff' });
@@ -9438,7 +9396,7 @@ VARS.d1[8] = { name: '降落\u5098禮物', fn: v2Xs8tD1, dur: XS8T_1.dur };
 VARS.d2[8] = { name: '\u6708夜雪\u6a47', fn: v2Xs8tD2, dur: XS8T_2.dur };
 VARS.d3[8] = { name: '禮物雨', fn: v2Xs8tD3, dur: XS8T_3.dur };
 
-// ======================= donation d1 / d2 / d3, theme 9: tree lighting (same theme as 61_d5_xmas_tree.js) =======================
+// ======================= donation d1 / d2 / d3, theme 9: tree lighting (same theme as 61_d4_xmas_tree.js) =======================
 // Each tier is "something dark lights up", growing with the amount:
 //   d1 (5 s)   bottom-left corner: a snowy fir branch slides in with a gift tag on two cords. One bell (0.55 s): the bulbs on
 //              the branch and the tag light up; name on the ribbon, message types in, amount pops on the tag (2.34 s).
@@ -9449,7 +9407,7 @@ VARS.d3[8] = { name: '禮物雨', fn: v2Xs8tD3, dur: XS8T_3.dur };
 //              up to the star, which ignites on 3.4 s (small flash, rays, sparks); title 3.5 s, amount bell 3.8 s.
 // Audio: tools/alert-show/synthesize-xmas-tiers-9.py (O Tannenbaum), cue times are the same numbers as below.
 // Comments stay ASCII (every non-ASCII character in src/ is checked against the stage font subset).
-// Self-contained: every top-level name starts with xt9t_ / XT9T_; the illustrations are the xmas9_* assets of the d5.
+// Self-contained: every top-level name starts with xt9t_ / XT9T_; the illustrations are the xmas9_* assets of the d4.
 const XT9T_T = {
   d1: { dur: 5.0, ring: 0.55, type0: 0.75, type1: 2.2, amt: 2.34, beat: 0.36, end: 3.42 },
   d2: { dur: 6.5, pull: 1.05, light0: 1.2, top: 2.8, type0: 1.6, type1: 2.75, beat: 0.4 },
@@ -9766,7 +9724,7 @@ function xt9t_rings() {   // garlands in tree-image coords (x relative to the tr
   }));
 }
 let xt9t_treeC = null;
-function xt9t_tree() {   // decorated tree, night and lit versions, star crops (same look as the d5)
+function xt9t_tree() {   // decorated tree, night and lit versions, star crops (same look as the d4)
   if (!xt9t_img.tree) return null;
   if (xt9t_treeC && xt9t_treeC.n === xt9t_imgN) return xt9t_treeC;
   const pad = 40, w = 680, h = 980, deco = mk(w, h), d = deco.getContext('2d');
@@ -9944,11 +9902,11 @@ VARS.d1[9] = { name: '\u8056\u8a95\u540a\u724c', fn: xt9t_d1, dur: XT9T_T.d1.dur
 VARS.d2[9] = { name: '\u8056\u8a95\u71c8\u4e32', fn: xt9t_d2, dur: XT9T_T.d2.dur };   // string of lights
 VARS.d3[9] = { name: '\u8056\u8a95\u5c0f\u6a39', fn: xt9t_d3, dur: XT9T_T.d3.dur };   // small tree
 // ======================= 斗內 d1～d3・主題 10「雪花水晶球」（2026-12-10） =======================
-// 跟 d5（62_d5_xmas_globe.js）同一顆水晶球，金額越小越短、越輕、越不擋畫面。配樂是 We Wish You a Merry Christmas 的短版，以音樂盒為主：
+// 跟 d4（62_d4_xmas_globe.js）同一顆水晶球，金額越小越短、越輕、越不擋畫面。配樂是 We Wish You a Merry Christmas 的短版，以音樂盒為主：
 //   d1（5 秒）：很小的水晶球從左下角一跳一跳地進來、輕輕搖一下，旁邊一張小卡片（名字、金額、留言）。只佔左下角。
 //   d2（6.5 秒）：中型水晶球從上面落下、彈一次，被搖出大風雪；留言卡從球後面滑出來。3.2 小高潮：球發光、雪花噴出來。
 //   d3（8 秒）：雪夜原野、大水晶球落下，名牌刻上名字、搖晃；蓄力後 4.0 玻璃發光、雪花噴出半個畫面（不碎裂），標題與金額。
-// 球的玻璃、小世界、底座、卡片花樣都用 d5 那個檔裡的快取畫布（同一個主題，畫法一致）；這裡只畫各級自己的動作。
+// 球的玻璃、小世界、底座、卡片花樣都用 d4 那個檔裡的快取畫布（同一個主題，畫法一致）；這裡只畫各級自己的動作。
 // 頂層名稱一律用 xg10t_ 開頭。時間點與 tools/alert-show/synthesize-xmas-tiers-10.py 的節拍一致。
 const XG10T = {
   d1: { dur: 5.0, land: 0.5, hop: 0.74, sh0: 0.8, sh1: 1.7, card0: 0.3, type0: 0.75, type1: 2.2, amt: 2.3, end: 3.2, out: 4.45 },
@@ -10083,7 +10041,7 @@ function xg10t_snowLocal(ctx, t, x0, y0, x1, y1, n, a) {   // 只在一塊地方
   ctx.restore();
 }
 
-// ---------- 快取：留言卡（跟 d5 同樣的紙、緞帶、金框，大小各級不同） ----------
+// ---------- 快取：留言卡（跟 d4 同樣的紙、緞帶、金框，大小各級不同） ----------
 const xg10t_cardCs = new Map();
 function xg10t_card(w, h) {
   const key = w + 'x' + h; let c = xg10t_cardCs.get(key); if (c) return c;
@@ -10292,7 +10250,7 @@ function xg10t_d3Scene(ctx, t) {
     else { const a = lin(t, T.type0, T.type0 + 0.5); ctx.globalAlpha *= a; fitText(ctx, LX('thanks'), 0, 8, tw, cyFont(72), XG10T_INK, null, 0, 'center'); if (ok && a >= 1) dbgBoxC(ctx, 'text', 'msg', 0, 8, tw, 86); }
     ctx.restore(); }
   if (MASCOT && t >= T.amt1 - 0.2) mascotV2(ctx, t, lin(t, T.amt1 - 0.2, T.amt1 + 0.15), 1800, 975, 170, true);
-  // 金額（用 d5 的金色大字快取，縮小一點）
+  // 金額（用 d4 的金色大字快取，縮小一點）
   const ak = lin(t, T.amt0, T.amt1);
   if (ak > 0) { const c = xg10_amt(P.amountText), A = XG10T_AMT3, fit = Math.min(0.82, A.w / c.tw), s = fit * (ak < 1 ? eback(ak, 2.4) : 1) * (1 + pk * 0.05 + 0.015 * Math.sin(t * 3)), y = A.y + Math.sin(t * 1.8) * 4;
     ctx.save(); ctx.globalAlpha *= Math.min(1, ak * 3); ctx.translate(A.x, y); ctx.scale(s, s); ctx.drawImage(c, -c.width / 2, -c.height / 2); ctx.restore();

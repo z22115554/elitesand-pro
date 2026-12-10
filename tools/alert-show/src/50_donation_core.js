@@ -1,46 +1,45 @@
 
 // ======================= 斗內演出：共用層（2026-11-25） =======================
 // 斗內跟訂閱不同的地方：多了「金額」和「留言」，名字可能是匿名。三種主題（演唱會／夜市／柏青哥）共用這一層：
-//   ・等級 d1～d5（目前先做 d5），第幾種＝第幾個主題：0 演唱會、1 夜市、2 柏青哥。
+//   ・等級 d1～d4，第幾種＝第幾個主題：0 演唱會、1 夜市、2 柏青哥。
 //   ・外層用 setDonation({ name, anonymous, amountText, message }) 帶資料；金額字串由伺服器排好（NT$1,000、US$40、¥500）。
 //   ・留言最多 140 字，只能用 canvas 畫字（不當 HTML）；layoutMsg() 會量字自動換行、縮字，放不下才截斷加「…」。
 const DON_TIERS = {   // 秒數以各演出的 VARS 登記為準，這裡只是預設
   d1: { label: '斗內 d1', kind: 'card', dur: 5, pal: 'sky', title: '', n: 0, power: 0.4 },
   d2: { label: '斗內 d2', kind: 'card', dur: 6.5, pal: 'blue', title: '', n: 0, power: 0.6 },
   d3: { label: '斗內 d3', kind: 'card', dur: 8, pal: 'red', title: '', n: 0, power: 0.8 },
-  d4: { label: '斗內 d4', kind: 'card', dur: 10, pal: 'gold', title: '', n: 0, power: 1.0, hi: true },
-  d5: { label: '斗內 d5', kind: 'card', dur: 13, pal: 'rainbow', title: '', n: 0, power: 1.15, hi: true },
+  d4: { label: '斗內 d4', kind: 'card', dur: 13, pal: 'rainbow', title: '', n: 0, power: 1.15, hi: true },
 };
 for (const [id, d] of Object.entries(DON_TIERS)) TIERS[id] = Object.assign({ coins: 120 }, d);
-VARS.d1 = []; VARS.d2 = []; VARS.d3 = []; VARS.d4 = []; VARS.d5 = [];
+VARS.d1 = []; VARS.d2 = []; VARS.d3 = []; VARS.d4 = [];
 window.DON_TIERS = DON_TIERS;
-const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['gold', 'gold', 'gold'], d5: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold', 'red', 'green', 'sky'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
+const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold', 'red', 'green', 'sky'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
 const isDon = () => !!DON_TIERS[CFG.id];
 
 // ---------- 五語：只放斗內用到的字 ----------
 const DON_L10N = {
   'zh-TW': { anon: '匿名', sub1Don: (n) => `${n} 斗內了`, from: (n) => `來自 ${n}`, thanks: '謝謝你的斗內！', mkPrize: '頭獎',
-    donTitle: { d1: ['應援收到!', '參加獎!', '斗內感謝!'], d2: ['全場應援!', '四獎!', '熱斗內!'], d3: ['大螢幕感謝!!', '三獎!!', '激熱!!'], d4: ['安可!!', '二獎!!', '超激熱!!'], d5: ['全場起立!!', '夜市大獎!!', '激熱斗內!!', '緊急快報!!', '謝謝你!!', '必殺斗內!!', '花火斗內!!', '傳說寶箱!!', '雪夜大禮!!', '點燈!!', '水晶球驚喜!!'] },
+    donTitle: { d1: ['應援收到!', '參加獎!', '斗內感謝!'], d2: ['全場應援!', '四獎!', '熱斗內!'], d3: ['大螢幕感謝!!', '三獎!!', '激熱!!'], d4: ['全場起立!!', '夜市大獎!!', '激熱斗內!!', '緊急快報!!', '謝謝你!!', '必殺斗內!!', '花火斗內!!', '傳說寶箱!!', '雪夜大禮!!', '點燈!!', '水晶球驚喜!!'] },
     nwShow: '斗內快報', nwFlash: '速報', nwMsg: '觀眾留言', nwExtra: '號外', nwIndex: '斗內指數', cyStamp: '感謝',
     mgSfx1: '轟轟轟', mgSfx2: '斬！', mgSfx3: '轟！！', mgAtk: (n) => `${n} 的必殺斗內！`, mgCrit: '會心一擊！',
     pxFound: (n) => `${n} 發現了傳說寶箱！`, pxGot: (n, a) => `${n} 獲得了 ${a}！`, pxRare: '傳說', pxItem: '物品說明' },
   'zh-CN': { anon: '匿名', sub1Don: (n) => `${n} 打赏了`, from: (n) => `来自 ${n}`, thanks: '谢谢你的打赏！',  mkPrize: '头奖',
-    donTitle: { d1: ['应援收到!', '参加奖!', '打赏感谢!'], d2: ['全场应援!', '四奖!', '热打赏!'], d3: ['大屏幕感谢!!', '三奖!!', '激热!!'], d4: ['安可!!', '二奖!!', '超激热!!'], d5: ['全场起立!!', '夜市大奖!!', '激热打赏!!', '紧急快报!!', '谢谢你!!', '必杀打赏!!', '花火打赏!!', '传说宝箱!!', '雪夜大奖!!', '星光!!', '水晶球之光!!'] },
+    donTitle: { d1: ['应援收到!', '参加奖!', '打赏感谢!'], d2: ['全场应援!', '四奖!', '热打赏!'], d3: ['大屏幕感谢!!', '三奖!!', '激热!!'], d4: ['全场起立!!', '夜市大奖!!', '激热打赏!!', '紧急快报!!', '谢谢你!!', '必杀打赏!!', '花火打赏!!', '传说宝箱!!', '雪夜大奖!!', '星光!!', '水晶球之光!!'] },
     nwShow: '打赏快报', nwFlash: '速报', nwMsg: '观众留言', nwExtra: '号外', nwIndex: '打赏指数', cyStamp: '感谢',
     mgSfx1: '轰轰轰', mgSfx2: '斩！', mgSfx3: '轰！！', mgAtk: (n) => `${n} 的必杀打赏！`, mgCrit: '会心一击！',
     pxFound: (n) => `${n} 发现了传说宝箱！`, pxGot: (n, a) => `${n} 获得了 ${a}！`, pxRare: '传说', pxItem: '物品说明' },
   ja: { anon: '匿名さん', sub1Don: (n) => `${n} さんから`, from: (n) => `${n} さんより`, thanks: '投げ銭ありがとう！', mkPrize: '一等賞',
-    donTitle: { d1: ['応援ありがとう!', '参加賞!', '投げ銭感謝!'], d2: ['みんなで応援!', '四等賞!', 'アツい投げ銭!'], d3: ['大型ビジョン感謝!!', '三等賞!!', '激アツ!!'], d4: ['アンコール!!', '二等賞!!', '超激アツ!!'], d5: ['総立ち!!', '屋台大当たり!!', '激アツ投げ銭!!', '緊急速報!!', 'ありがとう!!', '必殺投げ銭!!', '打ち上げ花火!!', '伝説の宝箱!!', '雪の贈り物!!', 'ツリーに光を!!', '雪の世界!!'] },
+    donTitle: { d1: ['応援ありがとう!', '参加賞!', '投げ銭感謝!'], d2: ['みんなで応援!', '四等賞!', 'アツい投げ銭!'], d3: ['大型ビジョン感謝!!', '三等賞!!', '激アツ!!'], d4: ['総立ち!!', '屋台大当たり!!', '激アツ投げ銭!!', '緊急速報!!', 'ありがとう!!', '必殺投げ銭!!', '打ち上げ花火!!', '伝説の宝箱!!', '雪の贈り物!!', 'ツリーに光を!!', '雪の世界!!'] },
     nwShow: '投げ銭ニュース', nwFlash: '速報', nwMsg: '視聴者コメント', nwExtra: '号外', nwIndex: '投げ銭指数', cyStamp: '感謝',
     mgSfx1: 'ゴゴゴ', mgSfx2: 'ズバッ！', mgSfx3: 'ドォン！！', mgAtk: (n) => `${n} の必殺投げ銭！`, mgCrit: 'クリティカル！',
     pxFound: (n) => `${n} は 伝説の宝箱を 見つけた！`, pxGot: (n, a) => `${n} は ${a} を 手に入れた！`, pxRare: 'レジェンド', pxItem: 'アイテム説明' },
   ko: { anon: '익명', sub1Don: (n) => `${n} 님의 후원`, from: (n) => `${n} 님으로부터`, thanks: '후원 감사합니다!', mkPrize: '1등',
-    donTitle: { d1: ['응원 고마워!', '참가상!', '후원 감사!'], d2: ['다 함께 응원!', '4등!', '뜨거운 후원!'], d3: ['전광판 감사!!', '3등!!', '대박!!'], d4: ['앙코르!!', '2등!!', '초대박!!'], d5: ['기립박수!!', '야시장 대박!!', '잭팟 후원!!', '긴급 속보!!', '고마워!!', '필살 후원!!', '불꽃 후원!!', '전설의 보물상자!!', '크리스마스 선물!!', '등불이 가득!!', '선물이 가득!!'] },
+    donTitle: { d1: ['응원 고마워!', '참가상!', '후원 감사!'], d2: ['다 함께 응원!', '4등!', '뜨거운 후원!'], d3: ['전광판 감사!!', '3등!!', '대박!!'], d4: ['기립박수!!', '야시장 대박!!', '잭팟 후원!!', '긴급 속보!!', '고마워!!', '필살 후원!!', '불꽃 후원!!', '전설의 보물상자!!', '크리스마스 선물!!', '등불이 가득!!', '선물이 가득!!'] },
     nwShow: '후원 뉴스', nwFlash: '속보', nwMsg: '시청자 메시지', nwExtra: '호외', nwIndex: '후원 지수', cyStamp: '감사',
     mgSfx1: '쿠구구', mgSfx2: '촤악!', mgSfx3: '쾅!!', mgAtk: (n) => `${n} 님의 필살 후원!`, mgCrit: '크리티컬!',
     pxFound: (n) => `${n} 님이 전설의 보물상자를 발견했다!`, pxGot: (n, a) => `${n} 님이 ${a} 을(를) 획득했다!`, pxRare: '전설', pxItem: '아이템 설명' },
   en: { anon: 'Anonymous', sub1Don: (n) => `${n} tipped`, from: (n) => `from ${n}`, thanks: 'THANK YOU!', mkPrize: '1ST PRIZE',
-    donTitle: { d1: ['THANKS FOR THE CHEER!', 'NICE TRY!', 'THANKS FOR THE TIP!'], d2: ['EVERYONE CHEER!', '4TH PRIZE!', 'HOT TIP!'], d3: ['ON THE BIG SCREEN!!', '3RD PRIZE!!', 'BIG HIT!!'], d4: ['ENCORE!!', '2ND PRIZE!!', 'SUPER HIT!!'], d5: ['STANDING OVATION!!', 'GRAND PRIZE!!', 'JACKPOT TIP!!', 'BREAKING NEWS!!', 'THANK YOU!!', 'FINISHING BLOW!!', 'FIREWORKS!!', 'LEGENDARY LOOT!!', 'CHRISTMAS DELIVERY!!', 'LIGHT THE TREE!!', 'SNOW GLOBE MAGIC!!'] },
+    donTitle: { d1: ['THANKS FOR THE CHEER!', 'NICE TRY!', 'THANKS FOR THE TIP!'], d2: ['EVERYONE CHEER!', '4TH PRIZE!', 'HOT TIP!'], d3: ['ON THE BIG SCREEN!!', '3RD PRIZE!!', 'BIG HIT!!'], d4: ['STANDING OVATION!!', 'GRAND PRIZE!!', 'JACKPOT TIP!!', 'BREAKING NEWS!!', 'THANK YOU!!', 'FINISHING BLOW!!', 'FIREWORKS!!', 'LEGENDARY LOOT!!', 'CHRISTMAS DELIVERY!!', 'LIGHT THE TREE!!', 'SNOW GLOBE MAGIC!!'] },
     nwShow: 'TIP NEWS', nwFlash: 'BREAKING', nwMsg: 'VIEWER MESSAGE', nwExtra: 'EXTRA', nwIndex: 'TIP INDEX', cyStamp: 'THANKS',
     mgSfx1: 'RUMBLE', mgSfx2: 'SLASH!', mgSfx3: 'BOOM!!', mgAtk: (n) => `${n}'s FINISHING TIP!`, mgCrit: 'CRITICAL!',
     pxFound: (n) => `${n} found a legendary chest!`, pxGot: (n, a) => `${n} obtained ${a}!`, pxRare: 'LEGENDARY', pxItem: 'ITEM INFO' },

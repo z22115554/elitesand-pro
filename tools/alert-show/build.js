@@ -71,10 +71,10 @@ function readCatalog(engineSource) {
     if (!Array.isArray(list) || !list.length) throw new Error(`演出登記表缺少等級 ${id}`);
     return { id, group: id === 'sub' ? 'sub' : (id[0] === 'r' ? 'raid' : 'gift'), variants: variantsOf(id, list) };
   });
-  // 斗內（d1～d5）另外放一份：index＝第幾個主題。不混進 tiers，訂閱／贈訂／揪團的設定畫面與停用清單不會看到它。
-  // 斗內可以有空號（例如聖誕主題只做了 d1～d3 的 0、8～10）：只輸出有登記的主題、保留原本的 index，不重新編號；
+  // 斗內（d1～d4）另外放一份：index＝第幾個主題。不混進 tiers，訂閱／贈訂／揪團的設定畫面與停用清單不會看到它。
+  // 斗內可以有空號（例如 d1～d3 只登記了演唱會與聖誕主題 0、8～10）：只輸出有登記的主題、保留原本的 index，不重新編號；
   // 這一級沒有的主題由伺服器改演最近一級有畫面的（overlay-show.js visualTierFor）。
-  const donation = Object.keys(VARS).filter((id) => /^d[1-5]$/.test(id) && VARS[id].some(Boolean)).sort().map((id) => ({
+  const donation = Object.keys(VARS).filter((id) => /^d[1-4]$/.test(id) && VARS[id].some(Boolean)).sort().map((id) => ({
     id, variants: VARS[id].map((v, index) => (v ? variantOf(id, v, index) : null)).filter(Boolean),
   }));
   return { version: 1, giftMin: { ...TIER_MIN }, raidMin: { ...RAID_MIN }, tiers, donation };

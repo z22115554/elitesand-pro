@@ -1,5 +1,5 @@
 // ======================= Donation d1-d3, theme 8: Christmas sleigh (2026-12-10) =======================
-// Same world as d5:8 (60_d5_xmas_sleigh.js): moonlit night, full moon, the reindeer team silhouette with a moonlight rim, gold stardust,
+// Same world as d4:8 (60_d4_xmas_sleigh.js): moonlit night, full moon, the reindeer team silhouette with a moonlight rim, gold stardust,
 // gift boxes, the cream card with the red name ribbon. That file is still being reworked, so every drawing helper used here is a copy
 // under the xs8t_ prefix; nothing calls into it.
 //   d1 parachute gift (5 s): a small gift box floats down to the lower left under a parachute, lands, the lid pops and a small card
@@ -50,7 +50,7 @@ const XS8T_GOLD = ['#fffdf0', '#ffe589', '#ffb52e', '#e27a12'];
 function xs8t_gold(ctx) { const g = ctx.createLinearGradient(0, -72, 0, 72); g.addColorStop(0, XS8T_GOLD[0]); g.addColorStop(0.42, XS8T_GOLD[1]); g.addColorStop(0.72, XS8T_GOLD[2]); g.addColorStop(1, XS8T_GOLD[3]); return g; }
 function xs8t_glow(ctx, col, x, y, w, h, a) { if (a <= 0) return; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= a; ctx.drawImage(tintDot(col), x - w / 2, y - h / 2, w, h); ctx.restore(); }
 
-// ---------- moon (same as d5: warm white disc, faint maria, glow and halo ring) ----------
+// ---------- moon (same as d4: warm white disc, faint maria, glow and halo ring) ----------
 function xs8t_moon(r) {
   const S = Math.ceil(r * 9.4), c0 = S / 2;
   return xs8t_cv('moon' + r, S, S, (x) => {
@@ -282,7 +282,7 @@ function xs8t_msg(ctx, cx, cy, w, h, rev, ok, o) {
   ctx.save(); ctx.globalAlpha *= clamp(rev / 6); xs8t_fit(ctx, LX('thanks'), cx, cy, w - 40, xs8t_font(o.max + 8), '#4a2232', 'center', ok && rev >= 6 ? 'msg' : null); ctx.restore();
 }
 function xs8t_caret(ctx, t, rev, x, y, h) { if (P.msg && rev > 0 && rev < msgLen() && Math.floor(t * 4) % 2) { ctx.fillStyle = 'rgba(74,34,50,0.6)'; ctx.fillRect(x, y - h / 2, h * 0.5, h); } }
-// amount: gold 3D word (wordV2 like d5) with a ring and shards when it lands
+// amount: gold 3D word (wordV2 like d4) with a ring and shards when it lands
 function xs8t_amount(ctx, t, x, y, t0, o) {
   const k = lin(t, t0, t0 + 0.16); if (k <= 0) return;
   xs8t_glow(ctx, '#ffc85a', x, y, o.gw, o.gh, 0.32 + 0.08 * Math.sin(t * 2.6) + 0.5 * Math.exp(-(t - t0) * 3));
@@ -538,7 +538,7 @@ function v2Xs8tD2(ctx, t) {
 const XS8T_M3 = { x: 1490, y: 236, r: 122 };
 const XS8T_C3 = { x: 960, y: 716, w: 1120, h: 316 };   // 400-1520 x 558-874
 const XS8T_TT3 = { x: 712, y: 150 }, XS8T_AM3 = { x: 712, y: 338 };
-const XS8T_LX = -100, XS8T_DY = 80;   // left edge of the land cache; how far the land sits lower than in d5
+const XS8T_LX = -100, XS8T_DY = 80;   // left edge of the land cache; how far the land sits lower than in d4
 function xs8t_sky() {   // translucent night sky: the stream still shows through faintly
   return xs8t_cv('sky3', W, H, (x) => {
     const gr = x.createLinearGradient(0, 0, 0, H);
@@ -689,7 +689,7 @@ function xs8t_d3gather(ctx, t) {   // before the amount: stardust spirals into t
   ctx.globalAlpha = q * 0.55; ctx.drawImage(tintDot('#ffcf66'), A.x - 300 * q, A.y - 110 * q, 600 * q, 220 * q);
   ctx.restore();
 }
-function xs8t_d3boom(ctx, t) {   // climax: stardust burst, snow crystals, the celebration picture (about half of d5)
+function xs8t_d3boom(ctx, t) {   // climax: stardust burst, snow crystals, the celebration picture (about half of d4)
   const q = t - XS8T_3.boom; if (q < 0 || q > 3) return; const { x: cx, y: cy } = XS8T_AM3;
   if (XS8T_IMG.cele && q < 1.1) { const k = eo(lin(q, 0, 1.05)), s = 0.7 + 1.6 * k, im = XS8T_IMG.cele; ctx.save(); ctx.globalAlpha *= 0.8 * (1 - lin(q, 0.2, 1.05)); ctx.translate(cx, cy + 20); ctx.rotate(k * 0.2); ctx.drawImage(im, -im.width * s / 2, -im.height * s / 2, im.width * s, im.height * s); ctx.restore(); }
   ringBurst(ctx, cx, cy, q, { r0: 70, r1: 1200, sq: 0.55, w: 40, dur: 0.55, col: '#fff1c8' }); ringBurst(ctx, cx, cy, q - 0.1, { r0: 50, r1: 900, sq: 0.58, w: 18, dur: 0.65, col: '#cfe2ff' });

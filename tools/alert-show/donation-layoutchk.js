@@ -30,7 +30,7 @@ const CASES = [
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${base}/alert-show/stage.html`);
   await page.evaluate(() => window.ready);
-  const only = (process.env.DON_ONLY || '').split(',').filter(Boolean);   // 例：DON_ONLY=d5:3,d5:4 只檢查這幾支
+  const only = (process.env.DON_ONLY || '').split(',').filter(Boolean);   // 例：DON_ONLY=d4:3,d4:4 只檢查這幾支
   const list = (await page.evaluate(() => Object.keys(DON_TIERS).flatMap((id) => VARS[id].map((v, i) => [id, i, v && v.name]).filter((x) => x[2]))))
     .filter(([id, v]) => !only.length || only.includes(`${id}:${v}`));
   let bad = 0;

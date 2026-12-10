@@ -378,16 +378,6 @@
       "variants": [
         {
           "index": 0,
-          "name": "安可舞台",
-          "dur": 10
-        }
-      ]
-    },
-    {
-      "id": "d5",
-      "variants": [
-        {
-          "index": 0,
           "name": "全場起立",
           "dur": 13
         },

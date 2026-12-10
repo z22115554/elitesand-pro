@@ -3,7 +3,7 @@
  * 密集分鏡圖：一支演出從頭到尾每 0.33 秒一格（或指定時間範圍），疊在模擬直播背景上，存成一張 JPG。
  * 交件前每支都要從頭看到尾，不可以只看結尾（踩坑清單第六節）。
  *
- *   node tools/alert-show/sheet.js http://localhost:3574 輸出資料夾 欄數 格寬 d5:0 [d5:0:5.5:7.2:12] ...
+ *   node tools/alert-show/sheet.js http://localhost:3574 輸出資料夾 欄數 格寬 d4:0 [d4:0:5.5:7.2:12] ...
  *   環境變數：SHEET_LANG（語言）、SHEET_DON（斗內資料 JSON：name／anonymous／amountText／message）、SHEET_N（份數）、SHEET_NAME
  */
 const fs = require('fs');

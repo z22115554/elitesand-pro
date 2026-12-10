@@ -1,5 +1,5 @@
 
-// ======================= 斗內 d5・柏青哥「激熱斗內」 =======================
+// ======================= 斗內 d4・柏青哥「激熱斗內」 =======================
 // 用的是贈訂那 43 種還沒用過的機台手法：
 //   ・ステップアップ予告：青→綠→赤→金→麒麟紋，一段比一段高（STEP 1～5）
 //   ・セリフ予告：角色特寫切進來，斗內留言當成台詞一個字一個字打出來（台詞框是彩虹＝最高期待度）
@@ -168,8 +168,8 @@ function v2PcFin(ctx, m, t) {
   ctx.save(); ctx.globalAlpha = lin(m, 0, 0.25); ledFrame(ctx, t); ctx.restore();
   if (m >= T0) flash(ctx, (1 - lin(m, T0, T0 + 0.1)) * 0.32, '#fff6d0');
 }
-function v2Pachi5(ctx, t) { runV2(ctx, t, { T: PC_T.boom, cutA: 0.85, exit: 0.55, exitKind: 'whipR', pre: v2PcPre, fin: v2PcFin }); }
-VARS.d5[2] = { name: '激熱斗內', fn: v2Pachi5, dur: PC_T.dur };
+function v2Pachi4(ctx, t) { runV2(ctx, t, { T: PC_T.boom, cutA: 0.85, exit: 0.55, exitKind: 'whipR', pre: v2PcPre, fin: v2PcFin }); }
+VARS.d4[2] = { name: '激熱斗內', fn: v2Pachi4, dur: PC_T.dur };
 
 // ---------- 柏青哥的大字（取代 wordV2）：筆畫多的字（超、激、柄、確）描邊太粗會把字裡的空隙填死，看起來一團白 ----------
 // 做法：立體厚度用「填色」往右下疊（不用描邊）、外框細、白邊更細；字面一律用漸層色，不用白字配白邊；o.plate 在字後面墊深色底（背景太花時）

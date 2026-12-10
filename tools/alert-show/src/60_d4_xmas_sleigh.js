@@ -1,5 +1,5 @@
-// ======================= 斗內 d5・主題 8 (Christmas sleigh, 2026-12-10 重寫) =======================
-// Script (synced to d5_8.ogg):
+// ======================= 斗內 d4・主題 8 (Christmas sleigh, 2026-12-10 重寫) =======================
+// Script (synced to d4_8.ogg):
 //   0-1.3   Snowy field under a full moon, camera close on the moon. 0.17 whoosh: the reindeer sleigh silhouette flies in from
 //           the right and crosses right in front of the moon on the 1.33 bell, trailing gold stardust and dropping gifts.
 //   1.3-4   Camera pulls back to the whole field, gifts land one by one; at 4.05 (thud) the biggest one lands near the camera
@@ -720,5 +720,5 @@ function xs8_scene(ctx, t) {
   if (t >= T.amt && t < T.amt + 0.15) flash(ctx, (1 - lin(t, T.amt, T.amt + 0.15)) * 0.2, '#fff3c8');
   ctx.restore();
 }
-function xs8_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8_scene }); }
-VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56, unit: 16 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+function xs8_d4(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8_scene }); }
+VARS.d4[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d4, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56, unit: 16 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD

@@ -4,12 +4,12 @@
  * 斗內演出：金額換算、分級、設定清洗。
  *
  * 聲嶼只做「演出」，不碰金流：斗內從各來源（手動觸發、NekoLive……）進來後統一成一筆 DonationEvent，
- * 依「約當新台幣」落在 d1～d5 哪一級，排進 overlay-show 的同一條演出佇列（kind: donation）。
+ * 依「約當新台幣」落在 d1～d4 哪一級，排進 overlay-show 的同一條演出佇列（kind: donation）。
  * 畫面由 /display 的演出層負責；這裡只決定演哪一級、演多久、帶哪些文字。
  *
  * 佇列送到顯示端的 payload（顯示端只用 textContent，不吃 HTML）：
- *   tier        'd1'～'d5'：要演的畫面那一級。還沒有畫面的級數暫用最近一個有畫面的級數
- *   level       'd1'～'d5'：金額實際落在哪一級（畫面補齊後兩者相同）
+ *   tier        'd1'～'d4'：要演的畫面那一級。還沒有畫面的級數暫用最近一個有畫面的級數
+ *   level       'd1'～'d4'：金額實際落在哪一級（畫面補齊後兩者相同）
  *   variant     主題編號（catalog 的 variants[].index；在主播沒取消勾選的主題裡隨機，連續兩次不重複）
  *   name        斗內者名字（匿名或沒填時是空字串，畫面自己顯示各語言的「匿名」）
  *   anonymous   true／false
@@ -22,7 +22,7 @@
  *   volume      0～100（沿用全畫面演出的音量）
  */
 
-const DONATION_STEPS = Object.freeze(['d2', 'd3', 'd4', 'd5']); // d1 是「達到最低金額」
+const DONATION_STEPS = Object.freeze(['d2', 'd3', 'd4']); // d1 是「達到最低金額」
 const DONATION_TIERS = Object.freeze(['d1', ...DONATION_STEPS]);
 const DONATION_SOURCES = Object.freeze(['manual', 'nekolive']);
 
@@ -32,7 +32,7 @@ const DONATION_THEMES = Object.freeze([0, 1, 2]);
 const MAX_THEMES = 32;
 
 // 演多久以 catalog.json 的畫面長度為準；這組只在整個 catalog 都還沒有斗內畫面時備用。
-const TIER_DURATION_MS = Object.freeze({ d1: 6000, d2: 7000, d3: 8500, d4: 10000, d5: 12000 });
+const TIER_DURATION_MS = Object.freeze({ d1: 6000, d2: 7000, d3: 8500, d4: 13000 });
 
 // 約當新台幣的粗略匯率，只用來決定「演哪一級」，不是記帳。換不到的幣別當成新台幣。
 const TWD_RATE = Object.freeze({
@@ -50,7 +50,7 @@ const DEFAULT_DONATIONS = Object.freeze({
   showMessage: true,
   holdExtraSec: 0,
   minTwd: 1,
-  steps: Object.freeze({ d2: 100, d3: 500, d4: 1000, d5: 5000 }),
+  steps: Object.freeze({ d2: 100, d3: 500, d4: 2000 }),
   // 記「取消勾選的主題」而不是「勾選的」：之後新增的主題預設就會加入隨機
   themesOff: Object.freeze([]),
 });
@@ -91,8 +91,8 @@ function formatAmount(amount, currency) {
 
 /** 門檻：後一級不能比前一級低（填反了就往上推），可以相同（同時達到用大的那一級）。 */
 function normalizeSteps(input, current, floor) {
-  const src = input && typeof input === 'object' ? input : {};
-  const cur = current && typeof current === 'object' ? current : DEFAULT_DONATIONS.steps;
+  const src = migrateDonationSteps(input);
+  const cur = migrateDonationSteps(current);
   const out = {};
   let min = floor;
   for (const id of DONATION_STEPS) {
@@ -101,6 +101,14 @@ function normalizeSteps(input, current, floor) {
     min = out[id];
   }
   return out;
+}
+
+/** 舊設定的最高級沿用原門檻，舊第四級的門檻隨演出移除。 */
+function migrateDonationSteps(steps) {
+  if (!steps || typeof steps !== 'object') return {};
+  if (!Object.prototype.hasOwnProperty.call(steps, 'd5')) return steps;
+  const { d2, d3, d5 } = steps;
+  return { d2, d3, d4: d5 };
 }
 
 function normalizeDonationSettings(input, current) {

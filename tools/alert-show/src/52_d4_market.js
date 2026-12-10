@@ -1,5 +1,5 @@
 
-// ======================= 斗內 d5・夜市「夜市大獎」（射氣球攤） =======================
+// ======================= 斗內 d4・夜市「夜市大獎」（射氣球攤） =======================
 // 2026-11-26 使用者不喜歡第一版（招牌牆＋收據），整支重做成夜市最熱鬧的「射氣球」攤：
 //   開場：攤位上一整面彩色氣球牆，準星跟著配樂節拍一顆一顆射破，破掉的洞後面露出藏著的大字（頭獎）
 //   高潮：最後瞄準中間的金色大氣球 → 停住 → 「砰」→ 整面氣球從中間連鎖爆開，大字整個亮出來
@@ -190,5 +190,5 @@ function v2MkFin(ctx, m, t) {
   ctx.restore();
   if (m >= T0) flash(ctx, (1 - lin(m, T0, T0 + 0.1)) * 0.3, '#fff0d0');
 }
-function v2Market5(ctx, t) { runV2(ctx, t, { T: MK_T.boom, cutA: 0.8, cutCol: '#fff4e0', exit: 0.55, exitKind: 'slice', pre: v2MkPre, fin: v2MkFin }); }
-VARS.d5[1] = { name: '夜市大獎', fn: v2Market5, dur: MK_T.dur };
+function v2Market4(ctx, t) { runV2(ctx, t, { T: MK_T.boom, cutA: 0.8, cutCol: '#fff4e0', exit: 0.55, exitKind: 'slice', pre: v2MkPre, fin: v2MkFin }); }
+VARS.d4[1] = { name: '夜市大獎', fn: v2Market4, dur: MK_T.dur };

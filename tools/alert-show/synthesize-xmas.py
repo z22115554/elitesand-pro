@@ -1,9 +1,9 @@
-"""Regenerate the three Christmas d5 mixes with NumPy and /usr/bin/ffmpeg.
+"""Regenerate the three Christmas d4 mixes with NumPy and /usr/bin/ffmpeg.
 
-Each theme n gets d5_<n>.ogg (the 13 s mix) and d5_<n>_loop.ogg: a softer music-box version of the same tune
+Each theme n gets d4_<n>.ogg (the 13 s mix) and d4_<n>_loop.ogg: a softer music-box version of the same tune
 (melody, harmony, sleigh bells, string pad) that loops seamlessly for "hold the last scene". With a hold the stage
-plays d5_<n>.ogg up to HOLD[n]['cut'], loops d5_<n>_loop.ogg (entering it at HOLD[n]['loopAt']) for holdSec, then
-plays d5_<n>.ogg on from the cut. The same numbers are registered in the engine (VARS.d5[n].holdAudio).
+plays d4_<n>.ogg up to HOLD[n]['cut'], loops d4_<n>_loop.ogg (entering it at HOLD[n]['loopAt']) for holdSec, then
+plays d4_<n>.ogg on from the cut. The same numbers are registered in the engine (VARS.d4[n].holdAudio).
 """
 import math
 from pathlib import Path
@@ -143,7 +143,7 @@ class Mix:
 
 
 def level(bus, rms_db):
-    # Fit the decoded level of the neighboring d5 mixes with room for Vorbis peaks.
+    # Fit the decoded level of the neighboring d4 mixes with room for Vorbis peaks.
     target_rms, peak = 10 ** (rms_db / 20), 10 ** (-1.1 / 20)
     lo, hi = 0, 12
     for _ in range(28):
@@ -310,9 +310,9 @@ def main():
     with TemporaryDirectory() as temp:
         # --loops-only leaves the main mixes alone (re-encoding gives the same audio in a new Ogg stream serial).
         for score in ([] if '--loops-only' in sys.argv else scores):
-            write_ogg(arrange(*score), OUTPUT / f'd5_{score[0]}.ogg', temp)
+            write_ogg(arrange(*score), OUTPUT / f'd4_{score[0]}.ogg', temp)
         for index, spec in LOOPS.items():
-            write_ogg(arrange_loop(index, spec), OUTPUT / f'd5_{index}_loop.ogg', temp)
+            write_ogg(arrange_loop(index, spec), OUTPUT / f'd4_{index}_loop.ogg', temp)
 
 
 if __name__ == '__main__':

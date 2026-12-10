@@ -1,6 +1,6 @@
 """Generate the small-tip mixes for Christmas theme 8 (sleigh): d1_8.ogg, d2_8.ogg, d3_8.ogg.
 
-The same public-domain tune as d5_8 (Jingle Bells, own arrangement) at three sizes, synced to the engine
+The same public-domain tune as d4_8 (Jingle Bells, own arrangement) at three sizes, synced to the engine
 (tools/alert-show/src/63_dx_xmas_sleigh.js, XS8T_1 / XS8T_2 / XS8T_3):
   d1 (5 s)   one phrase on glockenspiel + sleigh bells: parachute 0.12, landing 1.1, lid pop 1.3 starts the phrase,
              the amount lands on "way" (3.1).

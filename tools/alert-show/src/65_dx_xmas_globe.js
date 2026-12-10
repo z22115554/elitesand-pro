@@ -1,9 +1,9 @@
 // ======================= 斗內 d1～d3・主題 10「雪花水晶球」（2026-12-10） =======================
-// 跟 d5（62_d5_xmas_globe.js）同一顆水晶球，金額越小越短、越輕、越不擋畫面。配樂是 We Wish You a Merry Christmas 的短版，以音樂盒為主：
+// 跟 d4（62_d4_xmas_globe.js）同一顆水晶球，金額越小越短、越輕、越不擋畫面。配樂是 We Wish You a Merry Christmas 的短版，以音樂盒為主：
 //   d1（5 秒）：很小的水晶球從左下角一跳一跳地進來、輕輕搖一下，旁邊一張小卡片（名字、金額、留言）。只佔左下角。
 //   d2（6.5 秒）：中型水晶球從上面落下、彈一次，被搖出大風雪；留言卡從球後面滑出來。3.2 小高潮：球發光、雪花噴出來。
 //   d3（8 秒）：雪夜原野、大水晶球落下，名牌刻上名字、搖晃；蓄力後 4.0 玻璃發光、雪花噴出半個畫面（不碎裂），標題與金額。
-// 球的玻璃、小世界、底座、卡片花樣都用 d5 那個檔裡的快取畫布（同一個主題，畫法一致）；這裡只畫各級自己的動作。
+// 球的玻璃、小世界、底座、卡片花樣都用 d4 那個檔裡的快取畫布（同一個主題，畫法一致）；這裡只畫各級自己的動作。
 // 頂層名稱一律用 xg10t_ 開頭。時間點與 tools/alert-show/synthesize-xmas-tiers-10.py 的節拍一致。
 const XG10T = {
   d1: { dur: 5.0, land: 0.5, hop: 0.74, sh0: 0.8, sh1: 1.7, card0: 0.3, type0: 0.75, type1: 2.2, amt: 2.3, end: 3.2, out: 4.45 },
@@ -138,7 +138,7 @@ function xg10t_snowLocal(ctx, t, x0, y0, x1, y1, n, a) {   // 只在一塊地方
   ctx.restore();
 }
 
-// ---------- 快取：留言卡（跟 d5 同樣的紙、緞帶、金框，大小各級不同） ----------
+// ---------- 快取：留言卡（跟 d4 同樣的紙、緞帶、金框，大小各級不同） ----------
 const xg10t_cardCs = new Map();
 function xg10t_card(w, h) {
   const key = w + 'x' + h; let c = xg10t_cardCs.get(key); if (c) return c;
@@ -347,7 +347,7 @@ function xg10t_d3Scene(ctx, t) {
     else { const a = lin(t, T.type0, T.type0 + 0.5); ctx.globalAlpha *= a; fitText(ctx, LX('thanks'), 0, 8, tw, cyFont(72), XG10T_INK, null, 0, 'center'); if (ok && a >= 1) dbgBoxC(ctx, 'text', 'msg', 0, 8, tw, 86); }
     ctx.restore(); }
   if (MASCOT && t >= T.amt1 - 0.2) mascotV2(ctx, t, lin(t, T.amt1 - 0.2, T.amt1 + 0.15), 1800, 975, 170, true);
-  // 金額（用 d5 的金色大字快取，縮小一點）
+  // 金額（用 d4 的金色大字快取，縮小一點）
   const ak = lin(t, T.amt0, T.amt1);
   if (ak > 0) { const c = xg10_amt(P.amountText), A = XG10T_AMT3, fit = Math.min(0.82, A.w / c.tw), s = fit * (ak < 1 ? eback(ak, 2.4) : 1) * (1 + pk * 0.05 + 0.015 * Math.sin(t * 3)), y = A.y + Math.sin(t * 1.8) * 4;
     ctx.save(); ctx.globalAlpha *= Math.min(1, ak * 3); ctx.translate(A.x, y); ctx.scale(s, s); ctx.drawImage(c, -c.width / 2, -c.height / 2); ctx.restore();

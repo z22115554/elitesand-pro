@@ -1,5 +1,5 @@
 
-// ======================= d5 theme 9: tree lighting (rewritten 2026-12-10) =======================
+// ======================= d4 theme 9: tree lighting (rewritten 2026-12-10) =======================
 // A dark, snowy night in a small plaza. The big illustrated tree is only a cold silhouette until a little guide light
 // rises out of the snow and lights the garlands ring by ring from the bottom (bells at 1.22 / 2.26 / 3.30 / 4.34 / 5.38 s).
 // The gift tag with the donor's name and message drops onto a branch on the third bell. 5.75 s whoosh: the light drains
@@ -471,5 +471,5 @@ function xt9_scene(ctx, t) {
   if (t >= B && t < B + 0.35) flash(ctx, (1 - lin(t, B, B + 0.35)) * 0.92, '#fffaf0');
   if (t >= T.charge && t < B) flash(ctx, ei(lin(t, T.charge, B)) * 0.18, '#ffe6b0');
 }
-function xt9_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9_scene }); }
-VARS.d5[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d5, hold: true, holdAudio: { cut: 7.663, beat: 0.397, loopAt: 7.543, unit: 13 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+function xt9_d4(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9_scene }); }
+VARS.d4[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d4, hold: true, holdAudio: { cut: 7.663, beat: 0.397, loopAt: 7.543, unit: 13 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD

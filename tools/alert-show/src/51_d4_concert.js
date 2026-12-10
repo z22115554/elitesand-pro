@@ -1,5 +1,5 @@
 
-// ======================= 斗內 d5・演唱會「全場起立」 =======================
+// ======================= 斗內 d4・演唱會「全場起立」 =======================
 // 劇本：巨蛋暗場、手機燈點點 → 中央大螢幕通電，打出斗內者的留言（鏡頭慢慢推近，讓觀眾讀得到）
 //       → 觀眾席的螢光棒由左到右換成金色（人浪）→ 全場再暗、四盞追光一盞一盞打到舞台中央、停住
 //       → 紙帶炮＋火柱炸開，角色從舞台下升起；結尾是「大螢幕構圖」：左邊大螢幕放留言與金額，右邊角色，標題在下方。
@@ -189,5 +189,5 @@ function v2CcFin(ctx, m, t) {
   ctx.restore();
   if (m >= T0) flash(ctx, (1 - lin(m, T0, T0 + 0.1)) * 0.3, '#fff6d0');
 }
-function v2Concert5(ctx, t) { runV2(ctx, t, { T: CC_T.boom, cutA: 0.85, exit: 0.55, exitKind: 'crt', pre: v2CcPre, fin: v2CcFin }); }
-VARS.d5[0] = { name: '全場起立', fn: v2Concert5, dur: CC_T.dur };
+function v2Concert4(ctx, t) { runV2(ctx, t, { T: CC_T.boom, cutA: 0.85, exit: 0.55, exitKind: 'crt', pre: v2CcPre, fin: v2CcFin }); }
+VARS.d4[0] = { name: '全場起立', fn: v2Concert4, dur: CC_T.dur };
