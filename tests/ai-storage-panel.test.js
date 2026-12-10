@@ -180,9 +180,10 @@ function firstLocationRestartHarness(ipc) {
   const restartAndDownload = createFlow(localStorage, ipc, () => 'zh-TW', key,
     (message) => errors.push(message), (code) => 'error:' + code);
   const confirm = {};
-  const createDialog = new Function('confirm', 'storage', 't',
+  const view = {};
+  const createDialog = new Function('confirm', 'storage', 't', 'installModal', 'view', 'installRequest', 'installStatus',
     'return ({' + sep.slice(dialogStart, dialogEnd + 1) + '}).onChanged;');
-  createDialog(confirm, {}, (value) => value)({ restartAndDownload, directory: null });
+  createDialog(confirm, {}, (value) => value, view, view, null, null)({ restartAndDownload, directory: null });
   return { confirm, key, values, errors };
 }
 
