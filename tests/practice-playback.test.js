@@ -389,6 +389,7 @@ test('the panel drives both real stem engines at common frames despite skew in m
       currentPitchShift: 0, currentPlaybackRate: 1, lastPlayTimeMs: 0,
       SoundTouchEngine: master, vocalsSTEngine: {}, audioPlayer: volume, audioProcessorReady: false,
       formatTime: String, setCurrentTime: noOp, setTotalTime: noOp, setProgressFill: noOp,
+      cancelPendingAudioMetadataSeek: noOp, scheduleAudioMetadataSeek: noOp,
     };
     for (const method of ['seek', 'setPitch', 'setTempo']) {
       sandbox.vocalsSTEngine[method] = (...args) => queuedGuide.push({ method, args, sent: now() });
