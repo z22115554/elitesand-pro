@@ -373,14 +373,15 @@
   // 做好時：把項目搬回 UNRELEASED、拿掉 index.html 的 data-held-feature，並更新 new-badges.js 的上線日期。
   // eslint-disable-next-line no-unused-vars
   const HELD = [
+  ];
+
+  const UNRELEASED = [
     {
       feature: 'donation-show',
       title: ['斗內演出', 'Donation shows', '投げ銭の演出', '후원 연출', '打赏演出'],
       desc: ['觀眾斗內時在 OBS 播全畫面演出，金額越多越華麗（分五級）。可連結 NekoLive 自動接收斗內，或在面板手動輸入其他平台的斗內；主題可勾一個固定或勾幾個隨機，唱歌時會先等。聲嶼只讀斗內紀錄，不經手金流。', 'Play a full-screen show in OBS when viewers donate, bigger for larger amounts (five tiers). Connect NekoLive to pick up donations automatically, or enter donations from other platforms in the panel. Check one theme to always use it or several to pick at random; shows wait while you sing. Elitesand Pro only reads donation records and never handles payments.', '視聴者が投げ銭すると OBS で全画面の演出を流し、金額が大きいほど豪華になります（5 段階）。NekoLive と連携すると自動で受け取れ、他のサービスの投げ銭はパネルから手動で入力できます。テーマは 1 つ選べば固定、複数選べばランダムで、歌っている間は待ちます。Elitesand Pro は投げ銭の記録を読むだけで、お金は扱いません。', '시청자가 후원하면 OBS에 전체 화면 연출을 띄우고, 금액이 클수록 화려해집니다(5단계). NekoLive를 연결하면 자동으로 받고, 다른 플랫폼의 후원은 패널에서 직접 입력할 수 있습니다. 테마는 하나만 고르면 고정, 여러 개를 고르면 무작위이며, 노래하는 동안에는 기다립니다. Elitesand Pro는 후원 기록만 읽고 결제는 다루지 않습니다.', '观众打赏时在 OBS 播全画面演出，金额越多越华丽（分五级）。可连接 NekoLive 自动接收打赏，或在面板手动输入其他平台的打赏；主题可勾一个固定或勾几个随机，唱歌时会先等。声屿只读取打赏记录，不经手资金。'],
     },
   ];
-
-  const UNRELEASED = [];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };
 

@@ -272,16 +272,13 @@ test('觀眾演出選獨立來源時，斗內演出與收場都送到獨立來�
   assert.equal(sent.find((item) => item.event === 'overlay-show:clear').output, 'standalone');
 });
 
-// 2026-12-01：斗內演出還沒做好，這版先藏起入口（程式保留）。做好要上線時，拿掉 data-held-feature、
-// 把 whats-new 的 HELD 項目搬回 UNRELEASED，並把這個測試改成「入口看得到」。
-test("暫緩上線：斗內分頁與觀眾演出卡片的開關都藏起來，更新說明不列斗內演出", () => {
+// 2026-12-10：斗內演出上線，入口打開（之前用 data-held-feature 藏著）。
+test("斗內演出上線：斗內分頁與觀眾演出卡片的開關都看得到，更新說明列出斗內演出", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
   const tab = html.match(/<button[^>]*data-group="donation"[^>]*>/);
-  assert.ok(tab && tab[0].includes('data-held-feature="donation-show"'), "斗內分頁要藏起來");
+  assert.ok(tab && !tab[0].includes("data-held-feature"), "斗內分頁要看得到");
   const cardSwitch = html.match(/<div class="switch-row"[^>]*data-new-feature="donation-show"[^>]*>/);
-  assert.ok(cardSwitch && cardSwitch[0].includes('data-held-feature="donation-show"'), "觀眾演出卡片的斗內開關要藏起來");
-  const css = fs.readFileSync(path.join(__dirname, "..", "public", "css", "panel.css"), "utf8");
-  assert.ok(css.includes("[data-held-feature] { display: none !important; }"), "panel.css 要有藏入口的規則");
+  assert.ok(cardSwitch && !cardSwitch[0].includes("data-held-feature"), "觀眾演出卡片的斗內開關要看得到");
   const WhatsNew = require("../public/js/whats-new-data");
-  assert.ok(![...WhatsNew.UNRELEASED, ...WhatsNew.RELEASES.flatMap((r) => r.items)].some((item) => item.feature === "donation-show"), "更新說明不可列斗內演出");
+  assert.ok(WhatsNew.UNRELEASED.some((item) => item.feature === "donation-show"), "下一版更新說明要列斗內演出");
 });
