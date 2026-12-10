@@ -2405,69 +2405,80 @@
               <button id="overlay-show-skip" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.skip">收掉目前演出</button>
             </div>
 
-            <div class="field">
-              <label for="overlay-show-output" data-i18n="overlayShow.output">演出顯示來源</label>
-              <select id="overlay-show-output" class="input" aria-describedby="overlay-show-output-hint">
-                <option value="lyrics" data-i18n="overlayShow.outputLyrics">跟隨歌詞來源（預設）</option>
-                <option value="standalone" data-i18n="overlayShow.outputStandalone">獨立觀眾演出來源</option>
-              </select>
-              <p id="overlay-show-output-hint" class="field-hint" data-i18n="overlayShow.outputHint">先將下方網址新增為 OBS 瀏覽器來源，再切到「獨立觀眾演出來源」。切換從下一個演出開始生效。</p>
-              <label for="overlay-show-source-url" data-i18n="overlayShow.sourceUrl">獨立 OBS 來源網址</label>
-              <div class="public-request-share-input-row">
-                <input id="overlay-show-source-url" class="input" type="text" readonly>
-                <button id="overlay-show-copy-source" class="btn btn-sm btn-ghost" type="button" data-i18n="common.copy">複製</button>
+            <div class="overlay-show-source-row">
+              <div class="field">
+                <label for="overlay-show-output" data-i18n="overlayShow.output">演出顯示來源</label>
+                <select id="overlay-show-output" class="input" aria-describedby="overlay-show-output-hint">
+                  <option value="lyrics" data-i18n="overlayShow.outputLyrics">跟隨歌詞來源（預設）</option>
+                  <option value="standalone" data-i18n="overlayShow.outputStandalone">獨立觀眾演出來源</option>
+                </select>
               </div>
+              <div class="field">
+                <label for="overlay-show-source-url" data-i18n="overlayShow.sourceUrl">獨立 OBS 來源網址</label>
+                <div class="public-request-share-input-row">
+                  <input id="overlay-show-source-url" class="input" type="text" readonly>
+                  <button id="overlay-show-copy-source" class="btn btn-sm btn-ghost" type="button" data-i18n="common.copy">複製</button>
+                </div>
+              </div>
+              <p id="overlay-show-output-hint" class="field-hint overlay-show-source-hint" data-i18n="overlayShow.outputHint">先將下方網址新增為 OBS 瀏覽器來源，再切到「獨立觀眾演出來源」。切換從下一個演出開始生效。</p>
             </div>
 
-            <div id="overlay-show-postcard-group" class="overlay-show-group">
-              <div class="overlay-show-group-head">
-                <div>
-                  <div class="label" data-i18n="overlayShow.postcardTitle">點歌明信片</div>
-                  <div class="sub" data-i18n="overlayShow.postcardHint">核准點歌時勾「留言上畫面」，那首歌開始播放時顯示留言。</div>
+            <div class="overlay-show-columns">
+              <div class="overlay-show-col">
+                <div class="overlay-show-group" id="alert-show-group" data-new-feature="alert-show">
+                  <div class="overlay-show-group-head">
+                    <div>
+                      <div class="label alert-show-label"><span data-i18n="alertShow.title">訂閱與贈訂演出</span><span data-new-badge-slot></span></div>
+                      <div class="sub" data-i18n="alertShow.hint">有人訂閱或贈送訂閱時，在 OBS 播一段演出；送得越多越華麗。需要先連接 Twitch。</div>
+                    </div>
+                    <button id="alert-show-open" class="btn btn-sm" type="button" data-i18n="alertShow.manage">演出與門檻</button>
+                  </div>
+                  <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
+                  <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
+                  <div class="switch-row" data-new-feature="donation-show"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
+                  <div id="alert-show-waiting" class="alert-show-waiting" role="status" aria-live="polite" hidden>
+                    <span id="alert-show-waiting-text" class="alert-show-waiting-text"></span>
+                    <button id="alert-show-release" class="btn btn-sm" type="button" data-i18n="alertShow.releaseNow">現在演</button>
+                    <button id="alert-show-clear-waiting" class="btn btn-sm btn-ghost" type="button" data-i18n="alertShow.clearWaiting">清掉</button>
+                  </div>
+                  <div class="alert-show-volume">
+                    <label for="alert-show-volume" data-i18n="alertShow.volume">演出音效音量</label>
+                    <input id="alert-show-volume" type="range" min="0" max="100" step="5" value="70">
+                    <output id="alert-show-volume-value" for="alert-show-volume">70</output>
+                  </div>
                 </div>
-                <button id="overlay-show-test-postcard" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
               </div>
-              <div class="overlay-show-grid">
-                <div class="field"><label for="overlay-show-postcard-style" data-i18n="overlayShow.style">外觀</label><select id="overlay-show-postcard-style" class="input"><option value="paper" data-i18n="overlayShow.stylePaper">紙本</option><option value="gold" data-i18n="overlayShow.styleGold">金箔</option><option value="polaroid" data-i18n="overlayShow.stylePolaroid">拍立得</option><option value="neon" data-i18n="overlayShow.styleNeon">霓虹</option><option value="sakura" data-i18n="overlayShow.styleSakura">櫻花</option></select></div>
-                <div class="field"><label for="overlay-show-postcard-anchor" data-i18n="overlayShow.anchor">畫面位置</label><select id="overlay-show-postcard-anchor" class="input"><option value="top-right" data-i18n="overlayShow.anchorTopRight">右上</option><option value="top-left" data-i18n="overlayShow.anchorTopLeft">左上</option><option value="bottom-right" data-i18n="overlayShow.anchorBottomRight">右下</option><option value="bottom-left" data-i18n="overlayShow.anchorBottomLeft">左下</option></select></div>
-                <div class="field"><label for="overlay-show-postcard-seconds" data-i18n="overlayShow.seconds">顯示秒數</label><input id="overlay-show-postcard-seconds" class="input" type="number" min="6" max="20" step="1" value="10" inputmode="numeric"></div>
-              </div>
-            </div>
 
-            <div id="overlay-show-raid-group" class="overlay-show-group">
-              <div class="overlay-show-group-head">
-                <div>
-                  <div class="label" data-i18n="overlayShow.raidTitle">揪團感謝</div>
-                  <div class="sub" data-i18n="overlayShow.raidNeedsTwitch">需要先連接 Twitch 才收得到揪團。</div>
+              <div class="overlay-show-col">
+                <div id="overlay-show-postcard-group" class="overlay-show-group">
+                  <div class="overlay-show-group-head">
+                    <div>
+                      <div class="label" data-i18n="overlayShow.postcardTitle">點歌明信片</div>
+                      <div class="sub" data-i18n="overlayShow.postcardHint">核准點歌時勾「留言上畫面」，那首歌開始播放時顯示留言。</div>
+                    </div>
+                    <button id="overlay-show-test-postcard" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
+                  </div>
+                  <div class="overlay-show-grid">
+                    <div class="field"><label for="overlay-show-postcard-style" data-i18n="overlayShow.style">外觀</label><select id="overlay-show-postcard-style" class="input"><option value="paper" data-i18n="overlayShow.stylePaper">紙本</option><option value="gold" data-i18n="overlayShow.styleGold">金箔</option><option value="polaroid" data-i18n="overlayShow.stylePolaroid">拍立得</option><option value="neon" data-i18n="overlayShow.styleNeon">霓虹</option><option value="sakura" data-i18n="overlayShow.styleSakura">櫻花</option></select></div>
+                    <div class="field"><label for="overlay-show-postcard-anchor" data-i18n="overlayShow.anchor">畫面位置</label><select id="overlay-show-postcard-anchor" class="input"><option value="top-right" data-i18n="overlayShow.anchorTopRight">右上</option><option value="top-left" data-i18n="overlayShow.anchorTopLeft">左上</option><option value="bottom-right" data-i18n="overlayShow.anchorBottomRight">右下</option><option value="bottom-left" data-i18n="overlayShow.anchorBottomLeft">左下</option></select></div>
+                    <div class="field"><label for="overlay-show-postcard-seconds" data-i18n="overlayShow.seconds">顯示秒數</label><input id="overlay-show-postcard-seconds" class="input" type="number" min="6" max="20" step="1" value="10" inputmode="numeric"></div>
+                  </div>
                 </div>
-                <div class="overlay-show-head-actions">
-                  <button id="overlay-show-raid-settings" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.raidSettings">揪團設定</button>
-                  <button id="overlay-show-test-raid" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
+
+                <div id="overlay-show-raid-group" class="overlay-show-group">
+                  <div class="overlay-show-group-head">
+                    <div>
+                      <div class="label" data-i18n="overlayShow.raidTitle">揪團感謝</div>
+                      <div class="sub" data-i18n="overlayShow.raidNeedsTwitch">需要先連接 Twitch 才收得到揪團。</div>
+                    </div>
+                    <div class="overlay-show-head-actions">
+                      <button id="overlay-show-raid-settings" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.raidSettings">揪團設定</button>
+                      <button id="overlay-show-test-raid" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
+                    </div>
+                  </div>
+                  <div class="switch-row"><div class="label" data-i18n="overlayShow.raidEnabled">收到揪團時自動演出</div><label class="switch"><input id="overlay-show-raid-enabled" type="checkbox"><span class="track"></span></label></div>
+                  <p id="overlay-show-raid-summary" class="overlay-show-raid-summary"></p>
                 </div>
-              </div>
-              <div class="switch-row"><div class="label" data-i18n="overlayShow.raidEnabled">收到揪團時自動演出</div><label class="switch"><input id="overlay-show-raid-enabled" type="checkbox"><span class="track"></span></label></div>
-              <p id="overlay-show-raid-summary" class="overlay-show-raid-summary"></p>
-            </div>
-            <div class="overlay-show-group" id="alert-show-group" data-new-feature="alert-show">
-              <div class="overlay-show-group-head">
-                <div>
-                  <div class="label alert-show-label"><span data-i18n="alertShow.title">訂閱與贈訂演出</span><span data-new-badge-slot></span></div>
-                  <div class="sub" data-i18n="alertShow.hint">有人訂閱或贈送訂閱時，在 OBS 播一段演出；送得越多越華麗。需要先連接 Twitch。</div>
-                </div>
-                <button id="alert-show-open" class="btn btn-sm" type="button" data-i18n="alertShow.manage">演出與門檻</button>
-              </div>
-              <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
-              <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
-              <div class="switch-row" data-new-feature="donation-show"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
-              <div id="alert-show-waiting" class="alert-show-waiting" role="status" aria-live="polite" hidden>
-                <span id="alert-show-waiting-text" class="alert-show-waiting-text"></span>
-                <button id="alert-show-release" class="btn btn-sm" type="button" data-i18n="alertShow.releaseNow">現在演</button>
-                <button id="alert-show-clear-waiting" class="btn btn-sm btn-ghost" type="button" data-i18n="alertShow.clearWaiting">清掉</button>
-              </div>
-              <div class="alert-show-volume">
-                <label for="alert-show-volume" data-i18n="alertShow.volume">演出音效音量</label>
-                <input id="alert-show-volume" type="range" min="0" max="100" step="5" value="70">
-                <output id="alert-show-volume-value" for="alert-show-volume">70</output>
               </div>
             </div>
           </section>
