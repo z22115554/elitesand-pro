@@ -5250,33 +5250,33 @@ const DON_TIERS = {   // 秒數以各演出的 VARS 登記為準，這裡只是�
 for (const [id, d] of Object.entries(DON_TIERS)) TIERS[id] = Object.assign({ coins: 120 }, d);
 VARS.d1 = []; VARS.d2 = []; VARS.d3 = []; VARS.d4 = []; VARS.d5 = [];
 window.DON_TIERS = DON_TIERS;
-const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['gold', 'gold', 'gold'], d5: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
+const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['gold', 'gold', 'gold'], d5: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold', 'red', 'green', 'sky'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
 const isDon = () => !!DON_TIERS[CFG.id];
 
 // ---------- 五語：只放斗內用到的字 ----------
 const DON_L10N = {
   'zh-TW': { anon: '匿名', sub1Don: (n) => `${n} 斗內了`, from: (n) => `來自 ${n}`, thanks: '謝謝你的斗內！', mkPrize: '頭獎',
-    donTitle: { d1: ['應援收到!', '參加獎!', '斗內感謝!'], d2: ['全場應援!', '四獎!', '熱斗內!'], d3: ['大螢幕感謝!!', '三獎!!', '激熱!!'], d4: ['安可!!', '二獎!!', '超激熱!!'], d5: ['全場起立!!', '夜市大獎!!', '激熱斗內!!', '緊急快報!!', '謝謝你!!', '必殺斗內!!', '花火斗內!!', '傳說寶箱!!'] },
+    donTitle: { d1: ['應援收到!', '參加獎!', '斗內感謝!'], d2: ['全場應援!', '四獎!', '熱斗內!'], d3: ['大螢幕感謝!!', '三獎!!', '激熱!!'], d4: ['安可!!', '二獎!!', '超激熱!!'], d5: ['全場起立!!', '夜市大獎!!', '激熱斗內!!', '緊急快報!!', '謝謝你!!', '必殺斗內!!', '花火斗內!!', '傳說寶箱!!', '雪夜大禮!!', '點燈!!', '水晶球驚喜!!'] },
     nwShow: '斗內快報', nwFlash: '速報', nwMsg: '觀眾留言', nwExtra: '號外', nwIndex: '斗內指數', cyStamp: '感謝',
     mgSfx1: '轟轟轟', mgSfx2: '斬！', mgSfx3: '轟！！', mgAtk: (n) => `${n} 的必殺斗內！`, mgCrit: '會心一擊！',
     pxFound: (n) => `${n} 發現了傳說寶箱！`, pxGot: (n, a) => `${n} 獲得了 ${a}！`, pxRare: '傳說', pxItem: '物品說明' },
   'zh-CN': { anon: '匿名', sub1Don: (n) => `${n} 打赏了`, from: (n) => `来自 ${n}`, thanks: '谢谢你的打赏！',  mkPrize: '头奖',
-    donTitle: { d1: ['应援收到!', '参加奖!', '打赏感谢!'], d2: ['全场应援!', '四奖!', '热打赏!'], d3: ['大屏幕感谢!!', '三奖!!', '激热!!'], d4: ['安可!!', '二奖!!', '超激热!!'], d5: ['全场起立!!', '夜市大奖!!', '激热打赏!!', '紧急快报!!', '谢谢你!!', '必杀打赏!!', '花火打赏!!', '传说宝箱!!'] },
+    donTitle: { d1: ['应援收到!', '参加奖!', '打赏感谢!'], d2: ['全场应援!', '四奖!', '热打赏!'], d3: ['大屏幕感谢!!', '三奖!!', '激热!!'], d4: ['安可!!', '二奖!!', '超激热!!'], d5: ['全场起立!!', '夜市大奖!!', '激热打赏!!', '紧急快报!!', '谢谢你!!', '必杀打赏!!', '花火打赏!!', '传说宝箱!!', '雪夜大奖!!', '星光!!', '水晶球之光!!'] },
     nwShow: '打赏快报', nwFlash: '速报', nwMsg: '观众留言', nwExtra: '号外', nwIndex: '打赏指数', cyStamp: '感谢',
     mgSfx1: '轰轰轰', mgSfx2: '斩！', mgSfx3: '轰！！', mgAtk: (n) => `${n} 的必杀打赏！`, mgCrit: '会心一击！',
     pxFound: (n) => `${n} 发现了传说宝箱！`, pxGot: (n, a) => `${n} 获得了 ${a}！`, pxRare: '传说', pxItem: '物品说明' },
   ja: { anon: '匿名さん', sub1Don: (n) => `${n} さんから`, from: (n) => `${n} さんより`, thanks: '投げ銭ありがとう！', mkPrize: '一等賞',
-    donTitle: { d1: ['応援ありがとう!', '参加賞!', '投げ銭感謝!'], d2: ['みんなで応援!', '四等賞!', 'アツい投げ銭!'], d3: ['大型ビジョン感謝!!', '三等賞!!', '激アツ!!'], d4: ['アンコール!!', '二等賞!!', '超激アツ!!'], d5: ['総立ち!!', '屋台大当たり!!', '激アツ投げ銭!!', '緊急速報!!', 'ありがとう!!', '必殺投げ銭!!', '打ち上げ花火!!', '伝説の宝箱!!'] },
+    donTitle: { d1: ['応援ありがとう!', '参加賞!', '投げ銭感謝!'], d2: ['みんなで応援!', '四等賞!', 'アツい投げ銭!'], d3: ['大型ビジョン感謝!!', '三等賞!!', '激アツ!!'], d4: ['アンコール!!', '二等賞!!', '超激アツ!!'], d5: ['総立ち!!', '屋台大当たり!!', '激アツ投げ銭!!', '緊急速報!!', 'ありがとう!!', '必殺投げ銭!!', '打ち上げ花火!!', '伝説の宝箱!!', '雪の贈り物!!', 'ツリーに光を!!', '雪の世界!!'] },
     nwShow: '投げ銭ニュース', nwFlash: '速報', nwMsg: '視聴者コメント', nwExtra: '号外', nwIndex: '投げ銭指数', cyStamp: '感謝',
     mgSfx1: 'ゴゴゴ', mgSfx2: 'ズバッ！', mgSfx3: 'ドォン！！', mgAtk: (n) => `${n} の必殺投げ銭！`, mgCrit: 'クリティカル！',
     pxFound: (n) => `${n} は 伝説の宝箱を 見つけた！`, pxGot: (n, a) => `${n} は ${a} を 手に入れた！`, pxRare: 'レジェンド', pxItem: 'アイテム説明' },
   ko: { anon: '익명', sub1Don: (n) => `${n} 님의 후원`, from: (n) => `${n} 님으로부터`, thanks: '후원 감사합니다!', mkPrize: '1등',
-    donTitle: { d1: ['응원 고마워!', '참가상!', '후원 감사!'], d2: ['다 함께 응원!', '4등!', '뜨거운 후원!'], d3: ['전광판 감사!!', '3등!!', '대박!!'], d4: ['앙코르!!', '2등!!', '초대박!!'], d5: ['기립박수!!', '야시장 대박!!', '잭팟 후원!!', '긴급 속보!!', '고마워!!', '필살 후원!!', '불꽃 후원!!', '전설의 보물상자!!'] },
+    donTitle: { d1: ['응원 고마워!', '참가상!', '후원 감사!'], d2: ['다 함께 응원!', '4등!', '뜨거운 후원!'], d3: ['전광판 감사!!', '3등!!', '대박!!'], d4: ['앙코르!!', '2등!!', '초대박!!'], d5: ['기립박수!!', '야시장 대박!!', '잭팟 후원!!', '긴급 속보!!', '고마워!!', '필살 후원!!', '불꽃 후원!!', '전설의 보물상자!!', '크리스마스 선물!!', '등불이 가득!!', '선물이 가득!!'] },
     nwShow: '후원 뉴스', nwFlash: '속보', nwMsg: '시청자 메시지', nwExtra: '호외', nwIndex: '후원 지수', cyStamp: '감사',
     mgSfx1: '쿠구구', mgSfx2: '촤악!', mgSfx3: '쾅!!', mgAtk: (n) => `${n} 님의 필살 후원!`, mgCrit: '크리티컬!',
     pxFound: (n) => `${n} 님이 전설의 보물상자를 발견했다!`, pxGot: (n, a) => `${n} 님이 ${a} 을(를) 획득했다!`, pxRare: '전설', pxItem: '아이템 설명' },
   en: { anon: 'Anonymous', sub1Don: (n) => `${n} tipped`, from: (n) => `from ${n}`, thanks: 'THANK YOU!', mkPrize: '1ST PRIZE',
-    donTitle: { d1: ['THANKS FOR THE CHEER!', 'NICE TRY!', 'THANKS FOR THE TIP!'], d2: ['EVERYONE CHEER!', '4TH PRIZE!', 'HOT TIP!'], d3: ['ON THE BIG SCREEN!!', '3RD PRIZE!!', 'BIG HIT!!'], d4: ['ENCORE!!', '2ND PRIZE!!', 'SUPER HIT!!'], d5: ['STANDING OVATION!!', 'GRAND PRIZE!!', 'JACKPOT TIP!!', 'BREAKING NEWS!!', 'THANK YOU!!', 'FINISHING BLOW!!', 'FIREWORKS!!', 'LEGENDARY LOOT!!'] },
+    donTitle: { d1: ['THANKS FOR THE CHEER!', 'NICE TRY!', 'THANKS FOR THE TIP!'], d2: ['EVERYONE CHEER!', '4TH PRIZE!', 'HOT TIP!'], d3: ['ON THE BIG SCREEN!!', '3RD PRIZE!!', 'BIG HIT!!'], d4: ['ENCORE!!', '2ND PRIZE!!', 'SUPER HIT!!'], d5: ['STANDING OVATION!!', 'GRAND PRIZE!!', 'JACKPOT TIP!!', 'BREAKING NEWS!!', 'THANK YOU!!', 'FINISHING BLOW!!', 'FIREWORKS!!', 'LEGENDARY LOOT!!', 'CHRISTMAS DELIVERY!!', 'LIGHT THE TREE!!', 'SNOW GLOBE MAGIC!!'] },
     nwShow: 'TIP NEWS', nwFlash: 'BREAKING', nwMsg: 'VIEWER MESSAGE', nwExtra: 'EXTRA', nwIndex: 'TIP INDEX', cyStamp: 'THANKS',
     mgSfx1: 'RUMBLE', mgSfx2: 'SLASH!', mgSfx3: 'BOOM!!', mgAtk: (n) => `${n}'s FINISHING TIP!`, mgCrit: 'CRITICAL!',
     pxFound: (n) => `${n} found a legendary chest!`, pxGot: (n, a) => `${n} obtained ${a}!`, pxRare: 'LEGENDARY', pxItem: 'ITEM INFO' },
@@ -6950,6 +6950,743 @@ function v2PxScene(ctx, t) {
 }
 function v2PxD5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'slice', pre: v2PxScene }); }
 VARS.d5[7] = { name: '傳說寶箱', fn: v2PxD5, dur: PX_T.dur };
+// Christmas d5 共用：柔光、雪、留言載體與已排好的斗內資料。
+const XMAS = { cream: '#fff3db', gold: '#ffdc96', red: '#c8455a', ink: '#332137', snow: '#e1efff' };
+const XMAS_EXIT = 0.55;
+let xmasGift, xmasBauble, xmasDefaultGirl;
+const xmasLoadVarAssets = window.loadVarAssets;
+window.loadVarAssets = async function () {
+  if (!P.girl) xmasDefaultGirl = GIRL;
+  await xmasLoadVarAssets();
+};
+load('assets/xmas_gift.webp').then((img) => { xmasGift = img; });
+load('assets/xmas_bauble.webp').then((img) => { xmasBauble = img; });
+
+function xmasDisc(ctx, x, y, r, fill) {
+  ctx.fillStyle = fill;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+function xmasPanel(ctx, x, y, w, h, r, fill, edge) {
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = fill; ctx.fill();
+  if (edge) { ctx.lineWidth = 3; ctx.strokeStyle = edge; ctx.stroke(); }
+}
+function xmasGradient(ctx, x, y, w, h, a, b) {
+  const gr = ctx.createLinearGradient(x, y, w, h);
+  gr.addColorStop(0, a); gr.addColorStop(1, b);
+  return gr;
+}
+function xmasGlow(ctx, x, y, r, color, alpha) {
+  ctx.save(); ctx.globalAlpha *= alpha;
+  ctx.drawImage(tintDot(color), x - r, y - r, r * 2, r * 2); ctx.restore();
+}
+function xmasSnow(ctx, t, x, y, w, h, count, speed) {
+  ctx.fillStyle = XMAS.snow;
+  ctx.beginPath();
+  for (let i = 0; i < count; i++) {
+    const r = 1.5 + R(i, 601) * 3;
+    const px = x + R(i, 602) * w + Math.sin(t * 1.3 + i) * 15;
+    const py = y + (R(i, 603) * h + t * speed * (0.6 + R(i, 604))) % h;
+    ctx.moveTo(px + r, py); ctx.arc(px, py, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
+function xmasBurst(ctx, t, x, y, col, speed, seed) {
+  if (t < 0 || t >= 1.6) return;
+  ctx.save(); ctx.globalAlpha *= 1 - lin(t, 0.3, 1.6);
+  xmasGlow(ctx, x, y, 490, col, Math.exp(-t * 4));
+  for (let i = 0; i < 96; i++) {
+    const a = R(i, seed) * Math.PI * 2;
+    const d = speed * (0.18 + R(i, seed + 1)) * eo(t / 1.6);
+    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d * 0.66 + 100 * t * t;
+    star4(ctx, px, py, 3 + R(i, seed + 2) * 13, i % 3 ? col : XMAS.gold, ctx.globalAlpha);
+  }
+  ctx.restore();
+}
+function xmasRibbon(ctx, x, y, w) {
+  ctx.fillStyle = '#803645';
+  for (const d of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(x + d * (w / 2 - 45), y - 31);
+    ctx.lineTo(x + d * (w / 2 + 60), y - 24); ctx.lineTo(x + d * (w / 2 + 37), y + 5);
+    ctx.lineTo(x + d * (w / 2 + 60), y + 39); ctx.lineTo(x + d * (w / 2 - 45), y + 33); ctx.fill();
+  }
+  xmasPanel(ctx, x - w / 2, y - 40, w, 80, 15, XMAS.red, '#fac3a5');
+  nwFitDraw(ctx, P.name, P.name, x, y, w - 64, nwFont(54), XMAS.cream, 'center', 'name');
+}
+function xmasMessage(ctx, x, y, w, h, edge, paper = '#fff8ea') {
+  xmasPanel(ctx, x - w / 2 - 9, y - h / 2 + 11, w + 18, h + 8, 29, '#241123');
+  xmasPanel(ctx, x - w / 2, y - h / 2, w, h, 24,
+    xmasGradient(ctx, x - w / 2, y - h / 2, x + w / 2, y + h / 2, '#fff2b7', '#b36a42'), edge);
+  xmasPanel(ctx, x - w / 2 + 13, y - h / 2 + 13, w - 26, h - 26, 15, paper, '#dfb890');
+  for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+    star4(ctx, x + dx * (w / 2 - 32), y + dy * (h / 2 - 30), 10, '#b77a52', ctx.globalAlpha);
+  }
+  if (P.msg) drawMsg(ctx, P.msg, x, y, w - 86, h - 64, { max: 68, min: 27, fill: XMAS.ink, fam: nwFont(24).split('px ')[1] });
+  else nwFitDraw(ctx, LX('thanks'), LX('thanks'), x, y, w - 86, nwFont(64), XMAS.ink, 'center', 'msg');
+}
+function xmasAmount(ctx, t, from, to, x, y, px, w, colors, origin) {
+  const k = lin(t, from, to);
+  if (k <= 0 || !P.amountText) return;
+  const pts = fwPts(P.amountText, px, w - 42, 12);
+  if (k < 1) {
+    fwDots(ctx, t, pts, x, y, k, origin, colors, 23);
+    return;
+  }
+  const hit = 1 - lin(t, to, to + 0.36);
+  ringBurst(ctx, x, y, t - to, { r0: 55, r1: 650, sq: 0.28, col: colors[0] });
+  xmasGlow(ctx, x, y, w * 0.63, colors[0], 0.4 + 0.45 * hit);
+  const gx = x + (((t - to) * 0.54) % 1.35 - 0.17) * w - w / 2;
+  const face = ctx.createLinearGradient(gx - 110, y + 65, gx + 110, y - 55);
+  face.addColorStop(0, colors[0]); face.addColorStop(0.49, '#fff');
+  face.addColorStop(1, colors[1]);
+  wordV2(ctx, P.amountText, x, y, 1, {
+    maxW: w, s: px / 150, font: nwFont(150), depth: 6, rot: 0, beat: 0.06 * hit,
+    fill: face, stroke: '#41242f',
+  });
+}
+const xmasPortraits = new WeakMap();
+function xmasOutlinedPortrait(img, col, h, edge, white) {
+  let variants = xmasPortraits.get(img);
+  if (!variants) {
+    variants = new Map();
+    xmasPortraits.set(img, variants);
+  }
+  if (variants.has(col)) return variants.get(col);
+  const pad = Math.ceil(edge) + 2, w = Math.ceil(img.width * h / img.height);
+  const canvas = mk(w + pad * 2, h + pad * 2), c = canvas.getContext('2d');
+  const x = canvas.width / 2, y = canvas.height / 2;
+  outlineV2(c, img, x, y, h, 0, col, edge);
+  outlineV2(c, img, x, y, h, 0, '#fff', white, 10);
+  drawImg(c, img, x, y, h, 0);
+  const portrait = { canvas, heightRatio: canvas.height / h };
+  variants.set(col, portrait);
+  return portrait;
+}
+function xmasCast(ctx, t, start, col) {
+  const k = lin(t, start, start + 0.72);
+  if (k <= 0) return;
+  const e = eo5(k), x = 1695 + (1 - e) * 740;
+  const y = 632 + (1 - e) * 385 + Math.sin(t * 2.8) * 9;
+  const h = 925 + Math.sin(t * 2.2) * 9, rot = 0.035 + Math.sin(t * 2.45) * 0.024;
+  xmasGlow(ctx, x, y - 95, 480, col, 0.53 * e);
+  if (GIRL && k < 0.9) {
+    for (let i = 3; i > 0; i--) drawImg(ctx, GIRL, x + i * 47, y + i * 22, h, rot, 0.15 * (1 - k));
+  }
+  if (GIRL) {
+    const portrait = xmasOutlinedPortrait(GIRL, col, 925, 8, 4);
+    drawImg(ctx, portrait.canvas, x, y, h * portrait.heightRatio, rot, ctx.globalAlpha);
+    const [fx, fy] = facePos(x, y, h), r = FACE.s * h * 0.5;
+    dbgBox(ctx, 'face', 'girl', fx - r, fy - r * 0.85, fx + r, fy + r * 1.05);
+  }
+  if (GIRL && GIRL === xmasDefaultGirl) {
+    const [fx, fy] = facePos(x, y, h);
+    ctx.save(); ctx.translate(fx + 13, fy - h * 0.094); ctx.rotate(rot + 0.11);
+    ctx.fillStyle = xmasGradient(ctx, -75, -68, 65, 15, '#ff6a70', '#a82547');
+    ctx.beginPath(); ctx.moveTo(-69, 11); ctx.quadraticCurveTo(-42, -119, 42, -81);
+    ctx.quadraticCurveTo(70, -68, 94, -42); ctx.quadraticCurveTo(44, -71, 61, 11);
+    ctx.closePath(); ctx.fill();
+    xmasPanel(ctx, -77, -1, 150, 26, 13, '#fff4e2', '#efc69e');
+    xmasDisc(ctx, 93, -46, 17, '#fff5df');
+    ctx.restore();
+  }
+  const m = eo(lin(t, start + 0.24, start + 0.88));
+  if (MASCOT && m > 0) {
+    const bounce = Math.sin(t * 6.75);
+    const portrait = xmasOutlinedPortrait(MASCOT, col, 222, 9, 4);
+    drawImg(ctx, portrait.canvas, 1484, 968 - Math.abs(bounce) * 22,
+      222 * popK(m, 2.6) * portrait.heightRatio, -0.1 + bounce * 0.07, ctx.globalAlpha);
+  }
+}
+function xmasTitle(ctx, t, start, x, y, w) {
+  const k = lin(t, start, start + 0.42);
+  if (k <= 0) return;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, W, 393); ctx.clip();
+  ctx.globalAlpha *= eo(lin(k, 0, 0.35));
+  heroTitle(ctx, t, x, y - (1 - eo(k)) * 210, k, {
+    s: 1.14, maxW: w, rot: -0.036, depth: 14, big: 1.35,
+    pk: 0.23 + Math.sin(t * 3.4) * 0.19, ext: ['#692542', '#4b152d'],
+  });
+  ctx.restore();
+}
+// Cached rays keep the rotating light inexpensive at full stage resolution.
+const xmasRays = new Map();
+function xmasRayFan(ctx, x, y, t, color, opacity) {
+  let img = xmasRays.get(color);
+  if (!img) {
+    img = mk(512, 512);
+    const c = img.getContext('2d');
+    const fade = c.createRadialGradient(256, 256, 0, 256, 256, 256);
+    fade.addColorStop(0, color); fade.addColorStop(1, color + '00');
+    c.fillStyle = fade;
+    c.beginPath();
+    for (let i = 0; i < 23; i++) {
+      const a = i * Math.PI * 2 / 23, spread = 0.018 + R(i, 688) * 0.067;
+      c.moveTo(256, 256);
+      for (const d of [-1, 1]) c.lineTo(256 + 256 * Math.cos(a + d * spread), 256 + 256 * Math.sin(a + d * spread));
+      c.closePath();
+    }
+    c.fill();
+    xmasRays.set(color, img);
+  }
+  ctx.save(); ctx.globalAlpha *= opacity; ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(x, y); ctx.rotate(t * 0.11);
+  ctx.drawImage(img, -1530, -1530, 3060, 3060);
+  ctx.restore();
+}
+function xmasCamera(ctx, t, beat) {
+  const hit = t >= beat ? Math.exp(-(t - beat) * 9) : 0;
+  camV2(ctx, 960, 540, 1.013 + lin(t, 0.2, 12.5) * 0.025 + hit * 0.025);
+  shakeAt(ctx, t, hit * 34);
+}
+function xmasImpact(ctx, t, beat, x, y, color, seed) {
+  const d = t - beat;
+  if (d < 0) return;
+  const hit = Math.exp(-d * 3.2);
+  xmasRayFan(ctx, x, y, t, color, 0.19 + hit * 0.62);
+  ringBurst(ctx, x, y, d, { r0: 80, r1: 1830, sq: 0.63, w: 47, dur: 0.78, col: color });
+  ringBurst(ctx, x, y, d - 0.14, { r0: 65, r1: 1470, sq: 0.68, w: 20, dur: 0.84, col: '#fff4c8' });
+  xmasBurst(ctx, d, x, y, color, 1680, seed);
+  silverTapes(ctx, t, beat, { n: 65, gold: true, from: [[100, 1090, -1.12], [1820, 1090, -2.02]] });
+  for (let i = 0; i < 3; i++) {
+    const age = d - 2.12 - i * 1.27;
+    const px = [171, 1780, 110][i], py = [887, 873, 375][i];
+    xmasBurst(ctx, age, px, py, color, 360, seed + 15 + i * 3);
+  }
+}
+function xmasFinaleAir(ctx, t, beat, color) {
+  const d = t - beat;
+  if (d < 0) return;
+
+  ctx.save();
+  ctx.globalAlpha *= eo(lin(d, 0, 0.82));
+  sparkleField(ctx, t, 46, 28, 28, W - 28, H - 20, 0.7, [color, XMAS.gold, '#fff']);
+  for (let i = 0; i < 42; i++) {
+    const x = (R(i, 660) * W + t * (24 + 25 * R(i, 659))) % W;
+    const y = (R(i, 658) * H + t * (87 + 76 * R(i, 657))) % H;
+    const r = 6 + 10 * R(i, 656), turn = t * 2.6 + i;
+    // Keep the dense foreground ribbons outside the reading area.
+    if (x > 145 && x < 1420 && y > 235 && y < 950) continue;
+    ctx.strokeStyle = i % 3 ? XMAS.gold : color;
+    ctx.lineWidth = 3 + 4 * Math.abs(Math.sin(turn));
+    ctx.beginPath(); ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + Math.sin(turn) * r, y + r, x + Math.cos(turn) * r, y + r * 2.2);
+    ctx.stroke();
+  }
+  ctx.restore();
+  flash(ctx, 0.88 * (1 - lin(d, 0, 0.21)), '#fff8eb');
+}
+function xmasD5(ctx, t, scene) {
+  runV2(ctx, t, { T: Infinity, exit: XMAS_EXIT, exitKind: 'iris', pre: scene });
+}
+
+// The sleigh delivers gifts on the first pass and brings stardust back on the return.
+const SLEIGH_T = { flight: 0.12, clear: 3.2, drop: 1.33, land: 4.05, card: 4.12, cast: 6.42, back: 5.15, boom: 6.26, amount: 7.32, dur: 13 };
+let sleighSky;
+function xmasSleighSky() {
+  if (sleighSky) return sleighSky;
+  const c = mk(W, H), ctx = c.getContext('2d');
+  ctx.fillStyle = xmasGradient(ctx, 0, 0, 0, H, '#100f37', '#903e60'); ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 100; i++) {
+    const x = R(i, 614) * W, y = R(i, 615) * 680;
+    if (i % 12 === 0) star4(ctx, x, y, 9, XMAS.gold, 0.7);
+    else xmasDisc(ctx, x, y, 1 + R(i, 616) * 2, '#c8cee7');
+  }
+  xmasGlow(ctx, 452, 358, 345, '#ffd8a2', 0.5);
+  xmasDisc(ctx, 452, 358, 169, xmasGradient(ctx, 405, 150, 550, 456, '#fff9e4', '#edc9a2'));
+  ctx.save(); ctx.beginPath(); ctx.arc(452, 358, 169, 0, Math.PI * 2); ctx.clip();
+  ctx.globalAlpha = 0.16;
+  for (let i = 0; i < 13; i++) xmasDisc(ctx, 320 + R(i, 621) * 270, 224 + R(i, 622) * 255, 8 + R(i, 623) * 31, '#d59f8d');
+  ctx.restore();
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = ['#666e94', '#9eabc9', '#d7e2ef'][i];
+    ctx.beginPath(); ctx.moveTo(0, 810 + i * 70);
+    ctx.bezierCurveTo(710, 560 + i * 136, 990, 1060 - i * 100, W, 765 + i * 97);
+    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+  }
+  for (let i = 0; i < 23; i++) {
+    const x = i * 94 - 40, y = 945 + 34 * Math.sin(i * 0.64), h = 30 + R(i, 637) * 95;
+    ctx.fillStyle = '#231a3c';
+    ctx.beginPath(); ctx.moveTo(x - 34, y); ctx.lineTo(x, y - h - 30); ctx.lineTo(x + 38, y);
+    ctx.lineTo(x + 33, y + 50); ctx.lineTo(x - 30, y + 50); ctx.fill();
+    xmasGlow(ctx, x, y + 9, 36, '#ffc26a', 0.8);
+    ctx.fillStyle = '#ffc781'; ctx.fillRect(x - 7, y, 13, 20);
+  }
+  return (sleighSky = c);
+}
+function xmasReindeer(ctx, x, stride) {
+  ctx.save(); ctx.translate(x, 0);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = '#52384a'; ctx.lineWidth = 7;
+  ctx.beginPath();
+  for (const d of [-1, 1]) {
+    ctx.moveTo(d * 27, 4); ctx.lineTo(d * 31 + stride * d, 25); ctx.lineTo(d * 44 + stride * d, 37);
+    ctx.moveTo(43 + d * 6, -48); ctx.lineTo(34 + d * 17, -79); ctx.lineTo(37 + d * 19, -90);
+    ctx.moveTo(34 + d * 17, -79); ctx.lineTo(23 + d * 23, -83);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#9f6460'; ctx.beginPath(); ctx.ellipse(0, -1, 48, 23, -0.08, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(34, -24, 15, 29, 0.4, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(49, -45, 24, 14, 0.15, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(30, -55, 12, 6, 0.75, 0, 7); ctx.fill();
+  xmasDisc(ctx, 55, -48, 3.3, '#392c3b'); xmasDisc(ctx, 72, -42, 5, '#d66a68');
+  ctx.strokeStyle = XMAS.gold; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(24, -21); ctx.lineTo(48, -18); ctx.stroke();
+  ctx.restore();
+}
+function xmasSleighVehicle(ctx, x, y, s, facing, t) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(facing * s, s); ctx.rotate(-0.11);
+  ctx.strokeStyle = XMAS.gold; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-83, -35); ctx.quadraticCurveTo(60, 16, 252, -30); ctx.stroke();
+  xmasReindeer(ctx, 97, Math.sin(t * 14) * 15);
+  xmasReindeer(ctx, 228, Math.sin(t * 14 + 1) * 15);
+  if (xmasGift) ctx.drawImage(xmasGift, -266, -127, 112, 112);
+  xmasDisc(ctx, -145, -65, 25, '#e4aa8d'); xmasDisc(ctx, -129, -88, 12, XMAS.cream);
+  ctx.fillStyle = xmasGradient(ctx, 0, -75, 0, 42, '#ff737b', '#921632'); ctx.beginPath(); ctx.moveTo(-276, -72);
+  ctx.bezierCurveTo(-228, -90, -252, 17, -106, -25);
+  ctx.quadraticCurveTo(-74, -33, -73, -58); ctx.quadraticCurveTo(-50, 37, -132, 42);
+  ctx.lineTo(-226, 42); ctx.quadraticCurveTo(-272, 20, -276, -72); ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = '#ffcc85'; ctx.stroke();
+  for (let i = 0; i < 5; i++) star4(ctx, -230 + i * 29, 11 + Math.sin(i) * 8, 8, '#fff2ac', ctx.globalAlpha);
+  ctx.strokeStyle = XMAS.gold; ctx.lineWidth = 8; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-278, 55); ctx.quadraticCurveTo(-253, 69, -213, 66);
+  ctx.lineTo(-116, 66); ctx.quadraticCurveTo(-61, 65, -57, 38); ctx.stroke();
+  ctx.restore();
+}
+function xmasParachute(ctx, x, y, s, sway, opened, canopy) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(sway); ctx.scale(s, s);
+  if (!opened) {
+    ctx.save(); ctx.globalAlpha *= canopy;
+    ctx.strokeStyle = XMAS.gold; ctx.lineWidth = 2.5; ctx.beginPath();
+    for (const dx of [-92, 0, 92]) { ctx.moveTo(dx, -165); ctx.lineTo(0, -25); }
+    ctx.stroke();
+    ctx.fillStyle = XMAS.red; ctx.beginPath(); ctx.moveTo(-96, -165);
+    ctx.bezierCurveTo(-76, -263, 76, -263, 96, -165);
+    ctx.quadraticCurveTo(65, -186, 32, -165); ctx.quadraticCurveTo(0, -186, -32, -165);
+    ctx.quadraticCurveTo(-63, -186, -96, -165); ctx.fill();
+    ctx.fillStyle = XMAS.cream; ctx.beginPath(); ctx.moveTo(-32, -165);
+    ctx.bezierCurveTo(-35, -264, 35, -264, 32, -165);
+    ctx.quadraticCurveTo(0, -186, -32, -165); ctx.fill();
+    ctx.restore();
+    if (xmasGift) ctx.drawImage(xmasGift, -69, -74, 138, 138);
+  } else {
+    xmasPanel(ctx, -94, -21, 188, 105, 14, XMAS.red, '#f9c78a');
+    xmasPanel(ctx, -12, -21, 24, 105, 4, XMAS.gold);
+    ctx.translate(-114, -17 - opened * 42); ctx.rotate(-opened * 0.58);
+    xmasPanel(ctx, -95, -15, 190, 33, 8, '#de7482', XMAS.gold);
+  }
+  ctx.restore();
+}
+function xmasSleighSpeed(ctx, t, x, y, strength, radial) {
+  ctx.save(); ctx.lineCap = 'round';
+  for (let i = 0; i < 80; i++) {
+    const a = radial ? R(i, 632) * Math.PI * 2 : Math.PI + (R(i, 632) - 0.5) * 0.34;
+    const d = 180 + ((R(i, 638) * 1650 + t * 1500) % 1650);
+    const px = radial ? x + Math.cos(a) * d : (R(i, 639) * 2400 - t * 2100 % 2400 + 2400) % 2400;
+    const py = radial ? y + Math.sin(a) * d * 0.66 : y + (R(i, 640) - 0.5) * 950;
+    const len = 35 + R(i, 641) * 280;
+    ctx.globalAlpha = strength * (0.18 + R(i, 642) * 0.66);
+    ctx.strokeStyle = i % 3 ? XMAS.gold : '#fff5ed'; ctx.lineWidth = 1 + R(i, 643) * 5;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len); ctx.stroke();
+  }
+  ctx.restore();
+}
+function xmasSleighHeadOn(ctx, t, x, y, s) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  for (const side of [-1, 1]) {
+    ctx.save(); ctx.translate(side * 125, -46 + Math.sin(t * 14 + side) * 10);
+    ctx.strokeStyle = '#f5b983'; ctx.lineCap = 'round'; ctx.lineWidth = 8;
+    for (const d of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(d * 33, -31); ctx.quadraticCurveTo(d * 68, -64, d * 57, -109);
+      ctx.moveTo(d * 58, -69); ctx.lineTo(d * 84, -91); ctx.stroke();
+      ctx.fillStyle = '#ba6e59'; ctx.beginPath();
+      ctx.ellipse(d * 49, -24, 27, 12, d * 0.34, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = xmasGradient(ctx, -40, -50, 46, 61, '#f7bc86', '#9b493f');
+    ctx.beginPath(); ctx.ellipse(0, 5, 44, 58, 0, 0, Math.PI * 2); ctx.fill();
+    xmasDisc(ctx, -18, 0, 5, '#331f37'); xmasDisc(ctx, 18, 0, 5, '#331f37');
+    xmasDisc(ctx, 0, 25, 19, '#ff7564'); xmasDisc(ctx, -5, 20, 6, '#ffd9b5');
+    ctx.restore();
+  }
+  xmasDisc(ctx, 3, -84, 24, '#f2bb95');
+  xmasDisc(ctx, 12, -63, 26, '#fff6e3');
+  ctx.fillStyle = '#cf3149'; ctx.beginPath();
+  ctx.moveTo(-26, -92); ctx.quadraticCurveTo(3, -158, 44, -99); ctx.closePath(); ctx.fill();
+  xmasPanel(ctx, -28, -101, 67, 12, 6, '#fff4de');
+  xmasDisc(ctx, 38, -110, 10, '#fff4de');
+  const paint = xmasGradient(ctx, 0, -31, 0, 132, '#fa655f', '#7c123a');
+  xmasPanel(ctx, -93, -32, 186, 154, 39, paint, '#ffda8c');
+  for (const d of [-1, 1]) {
+    ctx.strokeStyle = '#ffcf80'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(d * 89, 120); ctx.quadraticCurveTo(d * 118, 86, d * 104, 39); ctx.stroke();
+  }
+  star4(ctx, 0, 32, 34, '#fff2a8', ctx.globalAlpha);
+  ctx.restore();
+}
+function xmasSleighScene(ctx, t) {
+  const T = SLEIGH_T, B = T.boom;
+  ctx.save(); ctx.globalAlpha *= eo(lin(t, 0, 0.31));
+  xmasCamera(ctx, t, B);
+  ctx.drawImage(xmasSleighSky(), 0, 0);
+  xmasSnow(ctx, t, 0, 0, W, H, 144, 128);
+  const flight = (tt) => mixv(-390, 2500, lin(tt, T.flight, T.clear));
+  const altitude = (tt) => 603 - Math.sin(lin(tt, T.flight, T.clear) * Math.PI) * 205;
+  if (t > T.flight && t < T.clear) {
+    const x = flight(t), y = altitude(t);
+    xmasSleighSpeed(ctx, t, x, y, 0.72, false);
+    for (let i = 6; i > 0; i--) {
+      ctx.save(); ctx.globalAlpha *= 0.18 * (1 - i / 7);
+      xmasSleighVehicle(ctx, flight(t - i * 0.055), altitude(t - i * 0.055), 2.05, 1, t - i * 0.06);
+      ctx.restore();
+    }
+    xmasGlow(ctx, x - 230, y, 530, '#fd885f', 0.72);
+    xmasSleighVehicle(ctx, x, y, 2.05, 1, t);
+  }
+  for (let i = 0; i < 27; i++) {
+    const start = T.drop + i * 0.055, end = T.land + (i ? R(i, 646) * 1.9 : 0);
+    const q = lin(t, start, end);
+    if (q <= 0) continue;
+    const sway = Math.sin(q * 13 + i) * (1 - q);
+    const x = mixv(flight(start) - 190, i ? 35 + R(i, 644) * 1720 : 610, eo(q)) + sway * 96;
+    const y = mixv(altitude(start), i ? 889 + R(i, 645) * 195 : 921, q);
+    const open = i ? 0 : eo(lin(t, T.card, T.card + 0.48));
+    xmasParachute(ctx, x, y, i ? 0.36 + R(i, 647) * 0.68 : 1.55, sway * 0.24, open, 1 - lin(t, end, end + 0.32));
+  }
+  const back = lin(t, T.back, B);
+  if (back > 0 && back < 1) {
+    const x = mixv(2160, 942, eo(back)), y = mixv(240, 548, back);
+    xmasSleighSpeed(ctx, t, x, y, back, true);
+    xmasGlow(ctx, x, y, 720, '#ffc58b', back);
+    for (let i = 6; i >= 0; i--) {
+      const q = clamp(back - i * 0.037);
+      ctx.save(); ctx.globalAlpha *= i ? 0.12 : 1;
+      const sx = mixv(2160, 942, eo(q)), sy = mixv(240, 548, q), s = 0.55 + q ** 3 * 7.75;
+      const turn = eo(lin(q, 0.53, 0.82));
+      ctx.save(); ctx.globalAlpha *= 1 - turn;
+      xmasSleighVehicle(ctx, sx, sy, s, -1, t);
+      ctx.restore();
+      ctx.globalAlpha *= turn;
+      xmasSleighHeadOn(ctx, t, sx, sy, s);
+      ctx.restore();
+    }
+  }
+  xmasImpact(ctx, t, B, 920, 464, '#ffd290', 633);
+  const card = eo5(lin(t, T.card, T.card + 0.68));
+  if (card > 0 && (back < 0.79 || back >= 1)) {
+    ctx.save(); ctx.translate(624, mixv(850, 750, card)); ctx.scale(card, card);
+    xmasMessage(ctx, 0, 0, 1000, 345, '#f4ac74');
+    xmasRibbon(ctx, 0, -193, 728);
+    ctx.restore();
+  }
+  xmasCast(ctx, t, T.cast, '#ff9380');
+  xmasTitle(ctx, t, B + 0.13, 865, 175, 1470);
+  xmasAmount(ctx, t, B + 0.23, T.amount, 813, 408, 154, 995, [XMAS.gold, '#ffab65'],
+    (i) => [R(i, 635) * W, R(i, 636) * 870]);
+  xmasFinaleAir(ctx, t, B, '#ffcb97');
+  ctx.restore();
+}
+// Catalog labels are shown by the panel in its own font. Escape glyphs that the stage never draws.
+VARS.d5[8] = { name: '\u8056誕雪\u6a47', dur: SLEIGH_T.dur, fn: (ctx, t) => xmasD5(ctx, t, xmasSleighScene) };
+// The spiral lights the ornaments from the bottom up before reaching the star.
+const TREE_T = { intro: 0.42, tag: 3.45, cast: 6.42, boom: 6.25, amount: 7.4, dur: 13 };
+const TREE_CUES = [1.22, 2.26, 3.3, 4.34, 5.38];
+const TREE_TOP = { x: 544, y: 180 };
+const TREE_ORN = [[398, 767], [674, 746], [518, 659], [752, 630], [383, 568], [629, 500], [488, 439], [580, 366], [532, 294]];
+const TREE_LAMPS = Array.from({ length: 110 }, (_, i) => {
+  const u = i / 109, theta = u * Math.PI * 10;
+  return [TREE_TOP.x + Math.cos(theta) * (310 - u * 290), 817 - u * 598 + Math.sin(theta) * 29 * (1 - u)];
+});
+let treeRoom;
+function xmasTreeRoom() {
+  if (treeRoom) return treeRoom;
+  const c = mk(W, H), ctx = c.getContext('2d');
+  ctx.fillStyle = xmasGradient(ctx, 0, 0, W, 930, '#211226', '#944844'); ctx.fillRect(0, 0, W, H);
+  xmasGlow(ctx, 690, 550, 910, '#e39b6a', 0.48);
+  for (let i = 0; i < 19; i++) {
+    ctx.fillStyle = i % 2 ? '#ffffff07' : '#301e3b34'; ctx.fillRect(24 + i * 110, 0, 13, 925);
+  }
+  xmasPanel(ctx, 1010, 82, 720, 750, 135, '#825766', '#b98478');
+  xmasPanel(ctx, 1035, 105, 670, 704, 124, xmasGradient(ctx, 0, 107, 0, 830, '#17243e', '#455374'));
+  ctx.fillStyle = '#8292ac'; ctx.beginPath(); ctx.moveTo(1037, 733); ctx.quadraticCurveTo(1320, 608, 1703, 735);
+  ctx.lineTo(1703, 767); ctx.quadraticCurveTo(1670, 807, 1600, 807);
+  ctx.lineTo(1140, 807); ctx.quadraticCurveTo(1070, 807, 1037, 767); ctx.fill();
+  ctx.fillStyle = xmasGradient(ctx, 0, 900, 0, H, '#603f49', '#34273b'); ctx.fillRect(0, 900, W, 180);
+  ctx.fillStyle = '#9f6d66'; ctx.fillRect(0, 897, W, 9);
+  ctx.fillStyle = '#aa7764'; ctx.beginPath(); ctx.ellipse(548, 952, 430, 71, 0, 0, 7); ctx.fill();
+  xmasPanel(ctx, 492, 752, 104, 177, 18, '#70453f', '#ba8b6a');
+  for (let i = 0; i < 5; i++) {
+    const y = 819 - i * 140, w = 371 - i * 69, height = 282 - i * 50;
+    ctx.fillStyle = xmasGradient(ctx, 310, y - height, 790, y + 65, '#358870', '#072d35');
+    ctx.beginPath(); ctx.moveTo(544, y - height);
+    ctx.bezierCurveTo(544 - w * 0.18, y - 128, 544 - w * 0.64, y - 42, 544 - w, y);
+    ctx.bezierCurveTo(544 - w * 0.54, y + 65, 544 + w * 0.51, y + 67, 544 + w, y);
+    ctx.bezierCurveTo(544 + w * 0.58, y - 49, 544 + w * 0.27, y - 127, 544, y - height);
+    ctx.fill();
+    ctx.strokeStyle = '#c8e4aa85'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(544 - w * 0.88, y + 5); ctx.quadraticCurveTo(544, y + 64, 544 + w * 0.86, y + 5); ctx.stroke();
+  }
+  for (let i = 0; i < 1350; i++) {
+    const y = 220 + R(i, 648) * 623, w = (y - 160) * 0.49;
+    const x = 544 + (R(i, 649) * 2 - 1) * w;
+    ctx.strokeStyle = i % 3 ? '#94caa06b' : '#102c30';
+    ctx.lineWidth = 1 + R(i, 650) * 2;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    ctx.lineTo(x + (x - 544) * 0.082, y + 4 + R(i, 651) * 15); ctx.stroke();
+  }
+  for (let i = 0; i < 4; i++) {
+    const y = 771 - i * 141, w = 297 - i * 64;
+    ctx.strokeStyle = '#9f592f'; ctx.lineWidth = 14;
+    ctx.beginPath(); ctx.moveTo(544 - w, y - 26); ctx.bezierCurveTo(544 - w * 0.3, y + 98, 544 + w * 0.48, y + 43, 544 + w, y - 4);
+    ctx.stroke(); ctx.strokeStyle = '#ffcf7b'; ctx.lineWidth = 6; ctx.stroke();
+  }
+  ctx.strokeStyle = '#c59655'; ctx.lineWidth = 4; ctx.beginPath();
+  TREE_LAMPS.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.stroke();
+  return (treeRoom = c);
+}
+function xmasTreeStar(ctx, glow) {
+  const { x, y } = TREE_TOP;
+  xmasGlow(ctx, x, y, 212, '#ffefba', glow);
+  ctx.fillStyle = glow > 0 ? XMAS.cream : '#a67d61'; ctx.strokeStyle = '#f0c586'; ctx.lineWidth = 3; ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 5 - 0.5) * Math.PI, r = i % 2 ? 25 : 56;
+    ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+  }
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  if (glow > 0) {
+    ctx.strokeStyle = '#fff1ab'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * 0.4 - 0.5) * Math.PI;
+      ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 52, y + Math.sin(a) * 52);
+    }
+    ctx.stroke();
+  }
+}
+function xmasTreeScene(ctx, t) {
+  const T = TREE_T, B = T.boom;
+  ctx.save(); ctx.globalAlpha *= eo(lin(t, 0, T.intro));
+  xmasCamera(ctx, t, B);
+  ctx.fillStyle = '#3d2331'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(-181, -113); ctx.scale(1.15, 1.17);
+  ctx.drawImage(xmasTreeRoom(), 0, 0);
+  ctx.save(); ctx.beginPath(); ctx.roundRect(1035, 105, 670, 704, 124); ctx.clip();
+  xmasSnow(ctx, t, 1036, 106, 668, 685, 74, 96);
+  ctx.restore();
+  ctx.fillStyle = '#a16e6c'; ctx.fillRect(1361, 107, 15, 703); ctx.fillRect(1035, 369, 670, 12);
+  for (let i = 0; i < TREE_LAMPS.length; i++) {
+    const [x, y] = TREE_LAMPS[i], cue = TREE_CUES[Math.floor(i / 22)];
+    const dt = t - cue - (i % 22) * 0.017;
+    const col = ['#ffd778', '#ff8a8b', '#afffd0', '#fff6df'][i % 4];
+    const flicker = dt < 0 ? 0 : 0.6 + Math.sin(t * 5.3 + i * 0.48) * 0.24 + 0.55 * Math.exp(-dt * 7);
+    if (flicker > 0) xmasGlow(ctx, x, y, 31 + 13 * flicker, col, flicker);
+    xmasDisc(ctx, x, y, 3.4 + flicker * 2.2, flicker ? col : '#769384');
+  }
+  TREE_ORN.forEach(([x, y], i) => {
+    const cue = TREE_CUES[Math.floor(i / 2)], k = eo(lin(t, cue, cue + 0.34));
+    if (k > 0) xmasGlow(ctx, x, y, 75, '#ffc08f', k * (0.67 + Math.sin(t * 4 + i) * 0.23));
+    ctx.save(); ctx.globalAlpha *= 0.55 + k * 0.45;
+    if (xmasBauble) drawImg(ctx, xmasBauble, x, y, 90 + Math.sin(t * 2 + i) * 3, Math.sin(t * 2.3 + i) * 0.22, ctx.globalAlpha);
+    else xmasDisc(ctx, x, y, 27, XMAS.red);
+    ctx.restore();
+  });
+  for (let i = 0; i < 9; i++) if (xmasGift) {
+    drawImg(ctx, xmasGift, 198 + i * 82, 926 + Math.sin(i * 0.76) * 27, 81 + R(i, 685) * 56, Math.sin(i) * 0.18, ctx.globalAlpha);
+  }
+  const charge = 0.36 * eo(lin(t, 5.86, B));
+  const star = t >= B ? 0.67 + Math.sin(t * 3.5) * 0.17 + 0.25 * Math.exp(-(t - B) * 4) : charge;
+  xmasTreeStar(ctx, star);
+  ctx.restore();
+  const sx = TREE_TOP.x * 1.15 - 181, sy = TREE_TOP.y * 1.17 - 113;
+  xmasImpact(ctx, t, B, sx, sy, '#ffdf91', 652);
+  for (let i = 0; i < TREE_CUES.length; i++) {
+    const [x, y] = TREE_LAMPS[i * 22 + 10];
+    const d = t - TREE_CUES[i];
+    ringBurst(ctx, x * 1.15 - 181, y * 1.17 - 113, d, { r0: 25, r1: 230, sq: 0.48, dur: 0.55, w: 12, col: XMAS.gold });
+  }
+  const tag = eo5(lin(t, T.tag, T.tag + 0.64));
+  if (tag > 0) {
+    const y = mixv(555, 741, tag);
+    ctx.strokeStyle = '#ecc480'; ctx.lineWidth = 7; ctx.beginPath();
+    ctx.moveTo(704, 492); ctx.quadraticCurveTo(775, 487, 826, y - 137); ctx.stroke();
+    ctx.save(); ctx.translate(1055, y); ctx.rotate((1 - tag) * -0.13); ctx.scale(tag, tag);
+    xmasMessage(ctx, 0, 0, 768, 342, '#d7aa66');
+    xmasRibbon(ctx, 0, -192, 621); ctx.restore();
+  }
+  xmasCast(ctx, t, T.cast, '#ffe0a1');
+  xmasTitle(ctx, t, B + 0.13, 1040, 181, 1080);
+  xmasAmount(ctx, t, B + 0.27, T.amount, 1041, 406, 143, 730, ['#fff4b8', '#ffba5e'],
+    (i) => [sx + (R(i, 653) - 0.15) * 1550, sy + R(i, 654) * 990]);
+  xmasFinaleAir(ctx, t, B, '#ffe6a6');
+  ctx.restore();
+}
+VARS.d5[9] = { name: '\u8056誕樹點燈', dur: TREE_T.dur, fn: (ctx, t) => xmasD5(ctx, t, xmasTreeScene) };
+// 雪花水晶球：用同一時間值推算下墜、回彈、雪流和球外的雪花。
+const GLOBE_T = { drop: 0.17, hit: 0.98, shake: 1.62, card: 3.48, cast: 6.51, amount: 7.46, boom: 6.4, dur: 13 };
+const GLOBE = { x: 460, y: 464, r: 385 };
+let globeBackdrop, globeTown, globeGlass, globeFlake;
+function xmasGlobeBackdrop() {
+  if (globeBackdrop) return globeBackdrop;
+  const c = mk(W, H), ctx = c.getContext('2d');
+  ctx.fillStyle = xmasGradient(ctx, 0, 0, W, H, '#10163b', '#61416f'); ctx.fillRect(0, 0, W, H);
+  xmasGlow(ctx, 898, 492, 970, '#60c3d8', 0.81);
+  for (let i = 0; i < 44; i++) {
+    const x = R(i, 661) * W, y = R(i, 662) * 770;
+    xmasGlow(ctx, x, y, 20 + R(i, 663) * 69, i % 4 ? '#d4e0ff' : '#f9cda3', 0.18);
+  }
+  ctx.fillStyle = xmasGradient(ctx, 0, 796, 0, 1080, '#9893ab', '#47475e');
+  ctx.beginPath(); ctx.moveTo(0, 850); ctx.bezierCurveTo(510, 723, 1350, 771, W, 895);
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+  return (globeBackdrop = c);
+}
+function xmasGlobeTown() {
+  if (globeTown) return globeTown;
+  const c = mk(GLOBE.r * 2, GLOBE.r * 2), ctx = c.getContext('2d'), r = GLOBE.r;
+  ctx.translate(r, r);
+  xmasDisc(ctx, 0, 0, r, xmasGradient(ctx, 0, -r, 0, r, '#15264f', '#6fa7bf'));
+  xmasGlow(ctx, -132, -157, 146, '#f6daa6', 0.55); xmasDisc(ctx, -132, -157, 48, XMAS.cream);
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = ['#617497', '#8194b0', '#c8d8e9'][i];
+    ctx.beginPath(); ctx.moveTo(-r, 60 + i * 52);
+    ctx.bezierCurveTo(-110, -165 + i * 104, 53, 134 + i * 28, r, -31 + i * 72);
+    ctx.lineTo(r, r); ctx.lineTo(-r, r); ctx.fill();
+  }
+  for (let i = 0; i < 7; i++) {
+    const x = -239 + i * 69, y = 73 + Math.sin(i * 1.5) * 26, w = 53 + R(i, 665) * 26;
+    const h = 40 + R(i, 666) * 46;
+    xmasPanel(ctx, x, y - h, w, h, 4, ['#ac6c72', '#84738e', '#487376'][i % 3]);
+    ctx.fillStyle = '#e6eafa'; ctx.beginPath(); ctx.moveTo(x - 10, y - h + 4);
+    ctx.lineTo(x + w / 2, y - h - 46); ctx.lineTo(x + w + 10, y - h + 4);
+    ctx.quadraticCurveTo(x + w / 2, y - h - 4, x - 10, y - h + 4); ctx.fill();
+    for (let j = 0; j < 2; j++) {
+      const wx = x + 11 + j * (w - 39), wy = y - h + 15;
+      xmasGlow(ctx, wx + 8, wy + 10, 26, '#ffca86', 0.5);
+      xmasPanel(ctx, wx, wy, 16, 22, 4, XMAS.gold);
+      ctx.fillStyle = '#bc8e6b'; ctx.fillRect(wx + 7, wy, 2, 22);
+    }
+  }
+  for (let i = 0; i < 17; i++) {
+    const x = (i - 8) * 45, y = 112 + R(i, 669) * 62, h = 50 + R(i, 668) * 115;
+    if (Math.abs(x) < 235) continue;
+    for (let tier = 0; tier < 3; tier++) {
+      const w = h * (0.25 - tier * 0.05), tip = y - h * (0.51 + tier * 0.23);
+      ctx.fillStyle = ['#2f616c', '#458e91', '#a1d8da'][tier];
+      ctx.beginPath(); ctx.moveTo(x, tip); ctx.lineTo(x + w, tip + h * 0.56);
+      ctx.quadraticCurveTo(x, tip + h * 0.67, x - w, tip + h * 0.56); ctx.fill();
+    }
+  }
+  ctx.fillStyle = '#e1e8f1'; ctx.beginPath(); ctx.moveTo(-r, 124);
+  ctx.quadraticCurveTo(10, 63, r, 153); ctx.lineTo(r, r); ctx.lineTo(-r, r); ctx.fill();
+  return (globeTown = c);
+}
+function xmasGlobeGlass() {
+  if (globeGlass) return globeGlass;
+  const r = GLOBE.r, c = mk(r * 2 + 12, r * 2 + 12), ctx = c.getContext('2d');
+  ctx.translate(r + 6, r + 6);
+  const edge = ctx.createRadialGradient(-32, -64, r * 0.64, 0, 0, r);
+  edge.addColorStop(0, '#cbeaff00'); edge.addColorStop(0.78, '#cbeaff18'); edge.addColorStop(1, '#e2f1ffc7');
+  xmasDisc(ctx, 0, 0, r, edge);
+  ctx.strokeStyle = '#e9f2f9b8'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.stroke();
+  ctx.lineCap = 'round'; ctx.lineWidth = 14; ctx.beginPath();
+  ctx.arc(0, 0, r - 24, 3.43, 4.14); ctx.stroke();
+  ctx.strokeStyle = '#e9f2f966'; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(0, 0, r - 25, 0.31, 0.76); ctx.stroke();
+  return (globeGlass = c);
+}
+function xmasGlobeSwirl(ctx, t, power) {
+  ctx.fillStyle = '#f2f8ff'; ctx.beginPath();
+  for (let i = 0; i < 278; i++) {
+    const depth = 0.35 + R(i, 670) * 0.72, speed = 19 + 58 * depth;
+    const a = R(i, 671) * 7 + (t - GLOBE_T.shake) * (1.25 + power * 5);
+    const x = (R(i, 672) - 0.5) * 820 + Math.cos(a) * power * 245;
+    const y = ((R(i, 673) * 780 + t * speed) % 780) - 390 + Math.sin(a) * power * 174;
+    const r = 1.5 + 3.3 * depth;
+    ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
+function xmasGlobeCrystals(ctx, t, x, y) {
+  if (!globeFlake) {
+    globeFlake = mk(100, 100);
+    const c = globeFlake.getContext('2d');
+    c.translate(50, 50); c.strokeStyle = '#e9faff'; c.lineWidth = 3.4; c.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      c.rotate(Math.PI / 3); c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -43);
+      for (const d of [-1, 1]) {
+        c.moveTo(0, -19); c.lineTo(d * 13, -31);
+        c.moveTo(0, -31); c.lineTo(d * 8, -39);
+      }
+      c.stroke();
+    }
+  }
+  const d = t - GLOBE_T.boom;
+  if (d <= 0 || d >= 3.8) return;
+  for (let i = 0; i < 83; i++) {
+    const angle = R(i, 681) * Math.PI * 2, drift = R(i, 682);
+    const radius = (255 + drift * 1710) * eo(lin(d, 0, 2.3));
+    const px = x + Math.cos(angle) * radius + d * (drift - 0.5) * 70;
+    const py = y + Math.sin(angle) * radius * 0.65 + d * d * 29;
+    const size = (24 + R(i, 684) * 92) * (0.55 + lin(d, 0, 0.8) * 0.45);
+    if (px < -size || px > W + size || py < -size || py > H + size) continue;
+    ctx.save(); ctx.globalAlpha *= (1 - lin(d, 0.95, 3.8)) * 0.91;
+    ctx.translate(px, py); ctx.rotate(angle + d * (drift - 0.5) * 5);
+    ctx.drawImage(globeFlake, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  }
+}
+function xmasGlobeScene(ctx, t) {
+  const T = GLOBE_T, B = T.boom, { y, r } = GLOBE;
+  const x = GLOBE.x + 330 * (1 - eo(lin(t, 2.82, 4.22)));
+  ctx.save(); ctx.globalAlpha *= eo(lin(t, 0, 0.31));
+  xmasCamera(ctx, t, B);
+  ctx.drawImage(xmasGlobeBackdrop(), 0, 0);
+  xmasSnow(ctx, t, 0, 0, W, H, 124, 72);
+  const fall = lin(t, T.drop, T.hit), after = Math.max(0, t - T.hit);
+  const bounce = Math.abs(Math.sin(after * 9.5)) * 191 * Math.exp(-after * 3.5);
+  const swing = eo(lin(t, T.shake, T.shake + 0.34)) * (1 - 0.86 * eo(lin(t, 3.52, 4.9)));
+  const pressure = 0.88 * eo(lin(t, 5.22, B)) * (1 - eo(lin(t, B, B + 0.68)));
+  const k = eo5(lin(t, T.card, T.card + 0.7)), dy = mixv(-930, 0, fall * fall) - bounce;
+  const dx = Math.sin(t * 17) * swing * 33;
+  if (t < B) xmasRayFan(ctx, x, y, t, '#b7eeff', 0.06 + pressure * 0.15);
+  sparkleField(ctx, t, 36, 40, 20, W - 65, 830, 0.42 * ctx.globalAlpha, ['#ddfaff', '#ffd1a2']);
+  const angle = Math.sin(t * 13.6) * (swing + pressure * 0.38) * 0.13;
+  const squash = Math.exp(-after * 20) * lin(t, T.hit, T.hit + 0.035) * 0.16;
+  shakeAt(ctx, t, t < T.hit ? 0 : Math.exp(-after * 11) * 31);
+  xmasGlow(ctx, x, 940, 410, '#212038', fall * 0.95);
+  ringBurst(ctx, x, 929, t - T.hit, { r0: 220, r1: 730, sq: 0.27, dur: 0.67, col: '#d5f3ff' });
+  ctx.save(); ctx.translate(x + dx, y + dy + squash * 380); ctx.rotate(angle);
+  ctx.scale(1 + squash * 0.42, 1 - squash);
+  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.clip();
+  ctx.drawImage(xmasGlobeTown(), -r, -r);
+  xmasGlobeSwirl(ctx, t, swing + pressure + 0.37 * (1 - lin(t, T.hit, T.hit + 0.5)) * fall);
+  ctx.restore();
+  const glass = xmasGlobeGlass();
+  ctx.drawImage(glass, -glass.width / 2, -glass.height / 2);
+  xmasGlow(ctx, -170, -240, 152, '#c7f6ff', 0.32 + 0.28 * Math.sin(t * 3.2) + pressure * 0.45);
+  ctx.restore();
+  ctx.save(); ctx.translate(x + dx, dy);
+  const wood = xmasGradient(ctx, 0, 777, 0, 982, '#f7aa69', '#512744');
+  xmasPanel(ctx, -365, 794, 730, 176, 59, wood, '#ffe3a7');
+  xmasPanel(ctx, -386, 914, 772, 68, 26, '#7b3850', '#e8b37a');
+  xmasPanel(ctx, -312, 804, 624, 92, 36, '#783f4d', '#c18a64');
+  for (let i = -3; i <= 3; i++) {
+    star4(ctx, i * 78, 850, i ? 16 : 29, XMAS.gold, ctx.globalAlpha);
+  }
+  ctx.restore();
+  xmasImpact(ctx, t, B, x, y, '#b7eeff', 675);
+  xmasGlobeCrystals(ctx, t, x, y);
+  if (k > 0) {
+    ctx.save(); ctx.translate(1052, mixv(872, 736, k)); ctx.scale(k, k);
+    xmasMessage(ctx, 0, 0, 765, 344, '#d9ab82', '#fff5e6');
+    xmasRibbon(ctx, 0, -194, 620);
+    ctx.restore();
+  }
+  xmasCast(ctx, t, T.cast, '#a8e3ff');
+  xmasTitle(ctx, t, B + 0.14, 1046, 185, 1136);
+  xmasAmount(ctx, t, B + 0.28, T.amount, 1044, 415, 144, 740, ['#d5faff', '#a3d5ff'],
+    (i) => [x + (R(i, 678) - 0.15) * 1450, y + (R(i, 679) - 0.5) * 820]);
+  xmasFinaleAir(ctx, t, B, '#d7f4ff');
+  ctx.restore();
+}
+VARS.d5[10] = { name: '雪花水晶球', dur: GLOBE_T.dur, fn: (ctx, t) => xmasD5(ctx, t, xmasGlobeScene) };
 
 // ======================= 時間軸與輸出 =======================
 const SCN = { teaser: sceneTeaser, black: sceneBlack, burst: sceneBurst, montage: sceneMontage, laser: sceneLaser, ink: sceneInk, main: sceneMain, exit: sceneExit };

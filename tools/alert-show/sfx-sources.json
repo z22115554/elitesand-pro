@@ -1,0 +1,31 @@
+{
+  "generator": "synthesize-xmas.py",
+  "tracks": [
+    {
+      "file": "public/alert-show/sfx/d5_8.ogg",
+      "composition": "Jingle Bells (The One Horse Open Sleigh)",
+      "author": "James Lord Pierpont",
+      "firstPublished": 1857,
+      "source": "https://www.loc.gov/item/2023812429/",
+      "license": "Public domain (composition)",
+      "synthesizedEffects": ["Sleigh bells", "Flyby", "Gift landing", "Impact", "Chimes"]
+    },
+    {
+      "file": "public/alert-show/sfx/d5_9.ogg",
+      "composition": "O Tannenbaum",
+      "author": "Traditional German melody; Ernst Anschütz (1824 text)",
+      "source": "https://www.liederlexikon.de/lieder/o_tannenbaum/editionb",
+      "license": "Public domain (traditional melody)",
+      "synthesizedEffects": ["Five lighting chimes", "Star ignition", "Impact", "Chimes"]
+    },
+    {
+      "file": "public/alert-show/sfx/d5_10.ogg",
+      "composition": "We Wish You a Merry Christmas",
+      "author": "Traditional English West Country carol; melody documented in 1935",
+      "source": "https://www.bristol.ac.uk/news/2017/december/we-wish-merry-christmas.html",
+      "license": "Public domain (traditional melody)",
+      "synthesizedEffects": ["Globe impact and bounces", "Snow swirl", "Ice cracks", "Chimes"]
+    }
+  ],
+  "externalAudio": []
+}

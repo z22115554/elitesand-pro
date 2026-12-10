@@ -106,3 +106,5 @@ cloudflare/update-worker/control/
 # Python 執行時自動產生的位元組碼（不進版控）
 __pycache__/
 *.pyc
+
+/tools/alert-show/_out/xmas/

@@ -562,13 +562,14 @@ test('演出時機：演出時 BGM 讓路（壓低／暫停／不變），斷線
 });
 
 // ───────── 斗內演出（d5：演唱會／夜市／柏青哥）─────────
-test('斗內演出：目錄另外放一份 donation（不混進訂閱／贈訂／揪團），三個主題都有音效檔與合理秒數', () => {
+test('斗內演出：目錄另外放一份 donation（不混進訂閱／贈訂／揪團），每個主題都有音效檔與合理秒數', () => {
   const catalog = overlay.CATALOG;
   ok(Array.isArray(catalog.donation), 'catalog.json 要有 donation');
   eq(catalog.tiers.some((tier) => /^d\d$/.test(tier.id)), false, '斗內不可混進 tiers（設定畫面與停用清單會看到它）');
   const d5 = catalog.donation.find((tier) => tier.id === 'd5');
   ok(d5, '要有 d5');
-  eq(d5.variants.map((v) => v.name).join('、'), '全場起立、夜市大獎、激熱斗內、緊急快報、蠟筆塗鴉、必殺一擊、天燈花火、傳說寶箱');
+  eq(d5.variants.map((v) => v.name).join('、'), '全場起立、夜市大獎、激熱斗內、緊急快報、蠟筆塗鴉、必殺一擊、天燈花火、傳說寶箱、聖誕雪橇、聖誕樹點燈、雪花水晶球');
+  eq(d5.variants.slice(8).map(({ index, dur }) => `${index}:${dur}`).join(','), '8:13,9:13,10:13');
   const maxDur = (tier) => Math.max(...tier.variants.map((v) => v.dur));
   for (const tier of catalog.donation) {
     ok(/^d[1-5]$/.test(tier.id), `斗內級數名稱不對：${tier.id}`);
