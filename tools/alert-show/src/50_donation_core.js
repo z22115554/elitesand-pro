@@ -61,8 +61,18 @@ function donorName() {
 }
 const FONT_DON = [];   // 留言用的字型（Noto 900）已經在 FONT_FAMS 裡
 function fontsForDon() { for (const f of FONT_FAMS.concat(FONT_DON)) { try { document.fonts.load(f, P.name + P.msg + P.amountText); } catch (e) {} } }
+// Hold the last scene: the donation settings can keep the final scene (name, amount, message on screen) up for 0-30 more seconds.
+// Only themes registered with hold: true get longer: holdSec is added to CFG.dur and DUR, and runV2's exit follows CFG.dur.
+// Ambient motion (snow, stars, the character's idle moves) keeps using the real t; one-off cues before the exit use donEndT(t).
+function cleanHold(v) {
+  const n = typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : 0;
+  return Number.isNaN(n) ? 0 : Math.min(30, Math.max(0, n));
+}
+P.holdSec = 0;
+function donEndT(t, at = 12.45) { const h = CFG.holdSec || 0; return t <= at ? t : Math.max(at, t - h); }   // stays at `at` during the hold, then carries on
 window.setDonation = function (o = {}) {
   P.dName = String(o.name ?? ''); P.dAnon = !!o.anonymous; P.amountText = String(o.amountText ?? '').slice(0, 24); P.msg = cleanMsg(o.message);
+  P.holdSec = cleanHold(o.holdSec);
   setTier(CFG.id, CFG.v); fontsForDon();
 };
 const _setTierDon = window.setTier;
@@ -74,6 +84,9 @@ window.setTier = function (id, v) {
     const list = (L10N[curLang()].donTitle || {})[id] || L10N['zh-TW'].donTitle[id] || [];
     CFG.title = list[CFG.v] || list[0] || ''; CFG.n = 0; CFG.pal = (DON_PAL[id] || [])[CFG.v] || CFG.pal;
     CFG.sub1 = LX('sub1Don', P.name); CFG.sub2 = P.amountText; CFG.medalText = P.amountText; CFG.ticker = `JACKPOT ★ ${CFG.title.replace(/!+$/, '')} ★ ${P.amountText} ★`;
+    const V = (VARS[id] || [])[CFG.v];
+    CFG.holdSec = V && V.hold ? P.holdSec || 0 : 0;
+    if (CFG.holdSec) { CFG.dur += CFG.holdSec; window.DUR = CFG.dur; return window.DUR; }
   }
   return d;
 };

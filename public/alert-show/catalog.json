@@ -384,17 +384,20 @@
         {
           "index": 8,
           "name": "聖誕雪橇",
-          "dur": 13
+          "dur": 13,
+          "hold": true
         },
         {
           "index": 9,
           "name": "聖誕樹點燈",
-          "dur": 13
+          "dur": 13,
+          "hold": true
         },
         {
           "index": 10,
           "name": "雪花水晶球",
-          "dur": 13
+          "dur": 13,
+          "hold": true
         }
       ]
     }

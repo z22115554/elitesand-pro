@@ -57,12 +57,12 @@ function loadEngine(engineSource, extra = '') {
 
 /** 把演出登記表讀出來（只需要等級、順序、秒數）。 */
 function readCatalog(engineSource) {
-  const win = loadEngine(engineSource, 'window.__CAT = { VARS: Object.fromEntries(Object.keys(VARS).map((id) => [id, VARS[id].map((v, i) => ({ name: v.name, dur: setTier(id, i) }))])), TIER_MIN: window.TIER_MIN, RAID_MIN: window.RAID_MIN };');
+  const win = loadEngine(engineSource, 'window.__CAT = { VARS: Object.fromEntries(Object.keys(VARS).map((id) => [id, VARS[id].map((v, i) => ({ name: v.name, dur: setTier(id, i), hold: !!v.hold }))])), TIER_MIN: window.TIER_MIN, RAID_MIN: window.RAID_MIN };');
   const { VARS, TIER_MIN, RAID_MIN } = win.__CAT;
   const order = ['sub', 'g1', 'g5', 'g10', 'g25', 'g50', 'g100', 'r1', 'r2', 'r3', 'r4'];
   const variantsOf = (id, list) => list.map((v, index) => {
     if (!v || typeof v.dur !== 'number') throw new Error(`${id} 第 ${index} 種演出沒有秒數`);
-    return { index, name: String(v.name || ''), dur: Math.round(v.dur * 100) / 100 };
+    return Object.assign({ index, name: String(v.name || ''), dur: Math.round(v.dur * 100) / 100 }, v.hold ? { hold: true } : {});   // hold：支援「最後一幕延長」，dur 是不延長的長度
   });
   const tiers = order.map((id) => {
     const list = VARS[id];

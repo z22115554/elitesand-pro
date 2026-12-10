@@ -608,6 +608,30 @@ test('斗內演出：引擎清洗留言（控制字元、換行、最多 140 字
   }
 });
 
+test('斗內演出：最後一幕延長（holdSec）只對登記 hold 的主題（8～10）有效，夾在 0～30 秒，目錄的秒數仍是原長度', () => {
+  const vm = require('vm');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  const win = loadEngine(buildEngine());
+  const run = (code) => JSON.parse(vm.runInContext(code, win));
+  const don = (v, hold) => run(`setLang('zh-TW'); setTier('d5', ${v}); setDonation({ name: 'a', amountText: 'NT$100', message: 'hi', holdSec: ${hold} }); JSON.stringify({ dur: DUR, cfg: CFG.dur, hold: CFG.holdSec })`);
+  for (const v of [8, 9, 10]) {
+    eq(don(v, 10).dur, 23, `d5:${v} 延長 10 秒要演 23 秒`);
+    eq(don(v, 10).cfg, 23, `d5:${v} 的退場要跟著往後推`);
+    eq(don(v, 0).dur, 13);
+  }
+  for (const v of [0, 4, 7]) eq(don(v, 10).dur, 13, `d5:${v} 不支援延長，holdSec 要被忽略`);
+  eq(don(8, 999).dur, 43, '超過 30 秒夾到 30');
+  eq(don(8, -5).dur, 13, '負數夾到 0');
+  for (const bad of ["'abc'", 'NaN', 'null', 'undefined', 'true', '[]', '{}']) eq(don(8, bad).dur, 13, `亂值 ${bad} 當 0`);
+  eq(don(8, "'7.5'").dur, 20.5, '數字字串照數字');
+  eq(run(`setTier('d5', 8); setDonation({ name: 'a', amountText: 'NT$1', message: '' }); JSON.stringify(DUR)`), 13, '沒帶 holdSec 就是不延長（不沿用上一筆）');
+  eq(run(`setDonation({ name: 'a', amountText: 'NT$1', message: '', holdSec: 10 }); setTier('d5', 9); setLang('en'); JSON.stringify(DUR)`), 23, '換主題、換語言後延長仍有效');
+  const d5 = overlay.CATALOG.donation.find((tier) => tier.id === 'd5');
+  eq(d5.variants.filter((v) => v.hold).map((v) => v.index).join(','), '8,9,10', '目錄只有 8～10 標 hold');
+  ok(d5.variants.filter((v) => !v.hold).every((v) => !('hold' in v)), '不支援的主題不輸出 hold 欄位');
+  eq(d5.variants.slice(8).map((v) => v.dur).join(','), '13,13,13', '目錄的秒數是不延長的原長度');
+});
+
 test('斗內演出：/display 把 kind donation 交給舞台、舞台只用 canvas 畫留言，第一場之前先預熱', () => {
   const display = read('public/js/overlay-show.js');
   ok(display.includes("if (kind === 'alert' || kind === 'donation') { playAlert(message, payload); return; }"));
