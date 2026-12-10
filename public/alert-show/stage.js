@@ -159,6 +159,16 @@
     holdNodes = null;
   }
 
+  /**
+   * 演出的音效檔名（不含 .ogg）：引擎登記的演出可以帶 sfx（例如借用斗內主題的 'd2_8'），沒有就照舊用 <等級>_<第幾種>。
+   * 只接受小寫英數與底線，避免組出奇怪的路徑。
+   */
+  function sfxBase(tier, variant) {
+    var entry = window.VARS && window.VARS[tier] && window.VARS[tier][variant];
+    var own = entry && typeof entry.sfx === 'string' && /^[a-z0-9_]+$/.test(entry.sfx) ? entry.sfx : '';
+    return 'sfx/' + (own || tier + '_' + variant);
+  }
+
   /** 開始播聲音：有延長就排三段，否則（或排不起來）照舊 new Audio。 */
   function startSound(tier, variant, volume, plan, buffers) {
     var ctx = plan && buffers ? getAudioContext() : null;
@@ -173,7 +183,7 @@
         return 'hold';
       } catch (_) { stopHoldAudio(); }
     }
-    audio = new Audio('sfx/' + tier + '_' + variant + '.ogg');
+    audio = new Audio(sfxBase(tier, variant) + '.ogg');
     audio.volume = volume;
     var started = audio.play();
     if (started && typeof started.catch === 'function') started.catch(function () { /* 瀏覽器擋自動播放時只少了聲音 */ });
@@ -246,7 +256,7 @@
       var sound = volume > 0 && !message.muted;
       var plan = sound ? holdPlan(list[variant], duration) : null;
       var ctx = plan ? getAudioContext() : null;
-      var base = 'sfx/' + tier + '_' + variant;
+      var base = sfxBase(tier, variant);
       // 延長的配樂要先把兩個檔解碼好才能排時間；最多等 3 秒，等不到就照舊播主檔
       var buffers = ctx ? withTimeout(Promise.all([loadBuffer(ctx, base + '.ogg'), loadBuffer(ctx, base + '_loop.ogg')]), 3000) : Promise.resolve(null);
       return buffers.then(function (decoded) {
@@ -353,7 +363,7 @@
   });
 
   // 給效能量測與自動化測試用（同源頁面才碰得到）。
-  window.__alertStage = { play: play, stop: stop, applyCharacter: applyCharacter, holdPlan: holdPlan, scheduleHold: scheduleHold, startSound: startSound, prefetchHoldAudio: prefetchHoldAudio, holdAudioBytes: holdAudioBytes };
+  window.__alertStage = { play: play, stop: stop, applyCharacter: applyCharacter, holdPlan: holdPlan, scheduleHold: scheduleHold, startSound: startSound, prefetchHoldAudio: prefetchHoldAudio, holdAudioBytes: holdAudioBytes, sfxBase: sfxBase };
 
   // 引擎自己把畫面畫成「背景透明」之前，先確保畫布是空的。
   P.bg = "0";

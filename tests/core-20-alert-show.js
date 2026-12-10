@@ -92,10 +92,12 @@ test('訂閱演出：門檻全自訂——全部設成 1 時，1 份贈訂、1 �
 
 test('訂閱演出：停用清單只收目錄裡有的演出，而且每一級至少留一種', () => {
   const h = makeHarness();
-  const next = h.service.updateSettings({ alerts: { off: ['g10:0', 'g10:0', 'nope:1', 'g5:99', 'sub:0', 'sub:1', 'sub:2', 'sub:3', 'sub:4', 42] } });
+  const subAll = overlay.CATALOG.tiers.find((tier) => tier.id === 'sub').variants.map((v) => `sub:${v.index}`);
+  eq(subAll.length, 8, 'sub 有 5 種原本的演出＋3 種聖誕主題');
+  const next = h.service.updateSettings({ alerts: { off: ['g10:0', 'g10:0', 'nope:1', 'g5:99', ...subAll, 42] } });
   ok(next.alerts.off.includes('g10:0'));
   ok(!next.alerts.off.some((item) => item.startsWith('nope') || item === 'g5:99'));
-  eq(next.alerts.off.filter((item) => item.startsWith('sub:')).length, 4, '整級都停用時自動留下一種');
+  eq(next.alerts.off.filter((item) => item.startsWith('sub:')).length, subAll.length - 1, '整級都停用時自動留下一種');
 });
 
 test('訂閱演出：贈訂依份數落到對應等級，沒開就不演，同一事件不演兩次', () => {
@@ -315,10 +317,11 @@ test('訂閱演出：每一種演出都有音效檔，引擎用到的道具圖�
   let count = 0;
   for (const tier of catalog.tiers) for (const variant of tier.variants) {
     count += 1;
-    ok(fs.existsSync(path.join(dir, 'sfx', `${tier.id}_${variant.index}.ogg`)), `缺音效 ${tier.id}_${variant.index}.ogg`);
+    const sfx = variant.sfx || `${tier.id}_${variant.index}`;   // 借用斗內主題的演出帶 sfx（例如 d2_8），舞台播那個檔
+    ok(fs.existsSync(path.join(dir, 'sfx', `${sfx}.ogg`)), `缺音效 ${sfx}.ogg（${tier.id}:${variant.index}）`);
     ok(variant.dur >= 2 && variant.dur <= 15, `${tier.id}:${variant.index} 的秒數不合理`);
   }
-  eq(count, 43);
+  eq(count, 43 + 33, '原本 43 種＋三個聖誕主題登記在 11 個等級');
   const engine = read('public/alert-show/engine.js');
   const images = new Set(['girl', 'mascot']);
   for (const match of engine.matchAll(/'(?:\.\.\/assets\/)?([a-z_0-9]+)\.png'/g)) images.add(match[1]);
@@ -568,33 +571,73 @@ test('斗內演出：目錄另外放一份 donation（不混進訂閱／贈訂�
   ok(Array.isArray(catalog.donation), 'catalog.json 要有 donation');
   eq(catalog.tiers.some((tier) => /^d\d$/.test(tier.id)), false, '斗內不可混進 tiers（設定畫面與停用清單會看到它）');
   eq(catalog.donation.map((tier) => tier.id).join(','), 'd1,d2,d3,d4');
-  for (const tier of catalog.donation.slice(0, 3)) {
+  for (const tier of catalog.donation) eq(tier.variants.map((v) => v.index).join(','), '8,9,10', `${tier.id} 目錄只有聖誕三主題（0～7 暫時隱藏）`);
+  // 隱藏的舊主題還在引擎裡：把 DON_HELD_THEMES 清空（正式上線要拿回來時的做法）就會回到目錄，內容照舊
+  const { buildEngine, readCatalog } = require('../tools/alert-show/build');
+  const full = readCatalog(`${buildEngine()}\n;DON_HELD_THEMES.length = 0;`);
+  for (const tier of full.donation.slice(0, 3)) {
     eq(tier.variants.map((v) => v.index).join(','), '0,8,9,10', `${tier.id} 只有演唱會與聖誕主題`);
   }
-  ok(!catalog.donation.some((tier) => tier.variants.some((v) => v.name === '安可舞台')), '目錄已移除安可舞台');
-  const d4 = catalog.donation.find((tier) => tier.id === 'd4');
+  ok(!full.donation.some((tier) => tier.variants.some((v) => v.name === '安可舞台')), '目錄已移除安可舞台');
+  eq(JSON.stringify(full.tiers), JSON.stringify(catalog.tiers), '隱藏斗內主題不影響訂閱／贈訂／揪團目錄');
+  for (const tier of catalog.donation) {
+    eq(JSON.stringify(tier.variants), JSON.stringify(full.donation.find((t) => t.id === tier.id).variants.filter((v) => v.index >= 8)), `${tier.id} 聖誕主題的登記不受隱藏影響`);
+  }
+  const d4 = full.donation.find((tier) => tier.id === 'd4');
   ok(d4, '要有 d4');
   eq(d4.variants.find((v) => v.index === 0).name, '全場起立');
   ok(d4.variants.every((v) => v.dur === 13), '最高級各主題維持 13 秒');
   eq(d4.variants.map((v) => v.name).join('、'), '全場起立、夜市大獎、激熱斗內、緊急快報、蠟筆塗鴉、必殺一擊、天燈花火、傳說寶箱、聖誕雪橇、聖誕樹點燈、雪花水晶球');
   eq(d4.variants.slice(8).map(({ index, dur }) => `${index}:${dur}`).join(','), '8:13,9:13,10:13');
-  for (const tier of catalog.donation) ok(tier.variants.every((v, i) => v && Number.isInteger(v.index) && (i === 0 || v.index > tier.variants[i - 1].index)), `${tier.id} 的主題要是有登記的、照 index 排、沒有 null`);
+  for (const tier of [...catalog.donation, ...full.donation]) ok(tier.variants.every((v, i) => v && Number.isInteger(v.index) && (i === 0 || v.index > tier.variants[i - 1].index)), `${tier.id} 的主題要是有登記的、照 index 排、沒有 null`);
   const maxDur = (tier) => Math.max(...tier.variants.map((v) => v.dur));
-  for (const tier of catalog.donation) {
+  for (const tier of full.donation) {
     ok(/^d[1-4]$/.test(tier.id), `斗內級數名稱不對：${tier.id}`);
     for (const v of tier.variants) {
       ok(fs.existsSync(path.join(ROOT, 'public/alert-show/sfx', `${tier.id}_${v.index}.ogg`)), `缺音效 ${tier.id}_${v.index}.ogg`);
       ok(v.dur >= 4 && v.dur <= 15, `${tier.id}:${v.index} 的秒數不合理`);
     }
   }
-  for (let i = 1; i < catalog.donation.length; i++) ok(maxDur(catalog.donation[i - 1]) <= maxDur(catalog.donation[i]), '金額越小的級數演出不可比較大的長');
+  for (const list of [catalog.donation, full.donation]) for (let i = 1; i < list.length; i++) ok(maxDur(list[i - 1]) <= maxDur(list[i]), '金額越小的級數演出不可比較大的長');
+});
+
+test('斗內演出：暫時隱藏的舊主題（0～7）不進目錄，伺服器挑不到、面板看不到；引擎裡照樣能演', () => {
+  const vm = require('vm');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  const win = loadEngine(buildEngine());
+  const run = (code) => JSON.parse(vm.runInContext(code, win));
+  const held = run('JSON.stringify(DON_HELD_THEMES)');
+  eq(held.join(','), '0,1,2,3,4,5,6,7');
+  const catalog = overlay.CATALOG;
+  for (const tier of catalog.donation) ok(!tier.variants.some((v) => held.includes(v.index)), `${tier.id} 目錄裡有隱藏的主題`);
+  ok(!JSON.stringify(catalog.donation).includes('全場起立'), '目錄不可出現隱藏主題的名字');
+  // 引擎仍保留舊主題：setTier 照樣能演、秒數與標題照舊
+  for (const v of held) {
+    const d = run(`setLang('zh-TW'); setTier('d4', ${v}); setDonation({ name: 'a', amountText: 'NT$100', message: 'hi' }); JSON.stringify({ dur: DUR, title: CFG.title, fn: typeof VARS.d4[${v}].fn })`);
+    eq(d.dur, 13, `d4:${v} 秒數`); ok(d.title, `d4:${v} 沒有標題`); eq(d.fn, 'function');
+  }
+  eq(run(`setTier('d1', 0); JSON.stringify(DUR)`), 5, 'd1 演唱會也還在');
+  ok(read('tools/alert-show/src/95_donation_warm.js').includes('!DON_HELD_THEMES.includes(v)'), '預熱只做看得到的主題');
+  // 伺服器：使用者把三個聖誕主題都關掉時，仍退回一個聖誕主題，不會挑到隱藏的
+  for (const amount of [50, 300, 900, 9000]) {
+    const events = [];
+    const service = overlay.createOverlayShow({ emit: (event, payload) => events.push({ event, payload }), store: { load: () => null, save: () => {} },
+      timers: { setTimeout: () => 0, clearTimeout: () => {} }, donationCatalog: catalog.donation, random: () => 0.99 });
+    service.updateSettings({ donations: { enabled: true, themesOff: [8, 9, 10] } });
+    ok(service.handleDonation({ eventId: `off-${amount}`, source: 'manual', name: 'A', amount }).ok, '全關也要能演');
+    const play = events.filter((item) => item.event === 'overlay-show:play').map((item) => item.payload.payload).at(-1);
+    ok([8, 9, 10].includes(play.variant), `全關時退回聖誕主題，實際 ${play.tier}:${play.variant}`);
+  }
+  // 面板的主題清單只從目錄收主題
+  const panel = read('public/js/app-donation-show.js');
+  ok(/\(tier\?\.variants \|\| \[\]\)\.forEach\(\(variant\) => \{\s*if \(Number\.isInteger\(variant\.index\)\)/.test(panel), '面板主題清單來自目錄');
 });
 
 test('斗內演出：斗內等級可以有空號（目錄只列有登記的主題、保留 index），小額斗內選到只有 d4 的主題改演 d4；訂閱等級仍不可缺號', () => {
   const { buildEngine, readCatalog } = require('../tools/alert-show/build');
   const engine = buildEngine();
   // 假裝 d2 只做了主題 0 與 4（中間空號、也有明確的 null），d4 照舊
-  const gapped = readCatalog(`${engine}\n;VARS.d2 = []; VARS.d2[0] = VARS.d4[0]; VARS.d2[3] = null; VARS.d2[4] = VARS.d4[4];`);
+  const gapped = readCatalog(`${engine}\n;DON_HELD_THEMES.length = 0; VARS.d2 = []; VARS.d2[0] = VARS.d4[0]; VARS.d2[3] = null; VARS.d2[4] = VARS.d4[4];`);
   const d2 = gapped.donation.find((tier) => tier.id === 'd2');
   eq(d2.variants.map((v) => v.index).join(','), '0,4', '只列有登記的主題，不重新編號');
   ok(gapped.donation.every((tier) => tier.variants.every(Boolean)), '目錄不可有 null');
@@ -602,7 +645,8 @@ test('斗內演出：斗內等級可以有空號（目錄只列有登記的主�
   try { readCatalog(`${engine}\n;VARS.g5[VARS.g5.length + 1] = VARS.g5[0];`); } catch (err) { threw = err.message; }
   ok(/g5/.test(threw), '訂閱／贈訂／揪團的等級缺號仍要擋下');
 
-  const donationCatalog = overlay.CATALOG.donation;
+  // 這一段測「只有 d4 的主題」：用把隱藏主題放回來的目錄（DON_HELD_THEMES 清空）
+  const donationCatalog = readCatalog(`${engine}\n;DON_HELD_THEMES.length = 0;`).donation;
   const run = (themesOff, amount) => {
     const events = [];
     const service = overlay.createOverlayShow({ emit: (event, payload) => events.push({ event, payload }), store: { load: () => null, save: () => {} },
@@ -724,10 +768,17 @@ test('斗內演出：伺服器的延長秒數跟引擎同一套取整（排程�
       eq(engineSnap(play.payload.holdSec, d4.variants.find((item) => item.index === v).holdStep), play.payload.holdSec, '舞台拿到的值引擎不會再改');
     }
   }
-  const { service, plays } = makeHarness();
+  // 不支援延長的主題：用把隱藏主題放回來的目錄（0 號目前隱藏）
+  const { readCatalog } = require('../tools/alert-show/build');
+  const fullD4 = readCatalog(`${buildEngine()}\n;DON_HELD_THEMES.length = 0;`).donation.find((tier) => tier.id === 'd4');
+  const events = [];
+  const service = overlay.createOverlayShow({ emit: (event, payload) => events.push({ event, payload }), store: { load: () => null, save: () => {} },
+    timers: { setTimeout: () => 0, clearTimeout: () => {} }, donationCatalog: [fullD4] });
   service.updateSettings({ donations: { enabled: true, holdExtraSec: 10 } });
   ok(service.test('donation', { tier: 'd4', variant: 0 }));
-  eq(plays().at(-1).payload.holdSec, 0, '不支援延長的主題仍是 0');
+  const last = events.filter((item) => item.event === 'overlay-show:play').at(-1).payload;
+  eq(last.payload.variant, 0);
+  eq(last.payload.holdSec, 0, '不支援延長的主題仍是 0');
 });
 
 test('斗內演出：延長時的配樂——有循環版音檔、三段排程（主檔→循環→主檔）、holdSec=0 照舊 new Audio、循環版載不到就退回', () => {
@@ -883,4 +934,89 @@ test('斗內演出：/display 把 kind donation 交給舞台、舞台只用 canv
     const text = read(`tools/alert-show/src/${file}`);
     ok(![...text].some((ch) => ch.codePointAt(0) >= 0x1F300), `${file} 不可有 emoji`);
   }
+});
+
+test('通用橋接：聖誕三主題也登記在訂閱／贈訂／揪團——原本的演出不變、對應秒數與音效、文字與標題照類型、不互相殘留', () => {
+  const vm = require('vm');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  const catalog = overlay.CATALOG;
+  // 原本的 43 種演出：index、名稱、秒數都不變
+  const ORIGINAL = {
+    sub: '0:滑入卡片:3.2|1:和紙便條:3.4|2:泡泡:3.4|3:郵票蓋章:3.3|4:對話框:3.6',
+    g1: '0:卡片禮物:3.6|1:禮盒開箱:3.8|2:扭蛋機:4|3:紙飛機:4|4:霓虹招牌:3.6',
+    g5: '0:斜橫帶:4|1:抽卡翻牌:4.8|2:小彈珠台:4.8|3:衝線拍照:4.6|4:單發煙火:4.6',
+    g10: '0:PUSH 按鈕:5.3|1:幸運大轉盤:6.1|2:鎖定掃描:5.4|3:VS 對決:5.6|4:號外:5.8',
+    g25: '0:金扉:5.6|1:寶箱:6.6|2:火箭:7|3:舞台大幕:6.4|4:十連抽:7.4',
+    g50: '0:拉霸 777:9.25|1:保留變化＋機關合體:7.6|2:擲骰ゾロ目:7.6|3:流星墜落:7.2|4:演唱會轉播:7.4',
+    g100: '0:神降臨:11.2|1:時間逆轉:8.6|2:宇宙創世:9|3:巨大化:8.2|4:全回轉:9.4',
+    r1: '0:小船靠港:4.4|1:登船證蓋章:4.2', r2: '0:船隊進港:5.6|1:吉祥物遊行:5.6', r3: '0:警報・雷達・大浪:7.2|1:擠爆滿員:7.4', r4: '0:大艦隊來襲:9.6|1:傳送門艦隊:9.4',
+  };
+  const FROM = { sub: 'd1', g1: 'd1', g5: 'd1', g10: 'd2', g25: 'd3', g50: 'd4', g100: 'd4', r1: 'd1', r2: 'd2', r3: 'd3', r4: 'd4' };
+  const DON_DUR = { d1: 5, d2: 6.5, d3: 8, d4: 13 };
+  for (const tier of catalog.tiers) {
+    const n = ORIGINAL[tier.id].split('|').length;
+    eq(tier.variants.slice(0, n).map((v) => `${v.index}:${v.name}:${v.dur}`).join('|'), ORIGINAL[tier.id], `${tier.id} 原本的演出被改了`);
+    ok(tier.variants.slice(0, n).every((v) => !('sfx' in v)), `${tier.id} 原本的演出照舊用自己的音效`);
+    const added = tier.variants.slice(n);
+    eq(added.map((v) => `${v.index}:${v.name}:${v.dur}:${v.sfx}`).join('|'),
+      ['聖誕雪橇', '聖誕樹點燈', '雪花水晶球'].map((name, i) => `${n + i}:${name}:${DON_DUR[FROM[tier.id]]}:${FROM[tier.id]}_${8 + i}`).join('|'), `${tier.id} 要接著登記三個聖誕主題`);
+    ok(added.every((v) => !v.hold && !('holdStep' in v)), `${tier.id} 的聖誕主題不延長`);
+  }
+
+  const win = loadEngine(buildEngine());
+  const run = (code) => JSON.parse(vm.runInContext(code, win));
+  // 畫一格時演出看到的文字（大字＝P.amountText、小字＝P.msg），畫完要還原
+  vm.runInContext('var __seen = []; var __spy = genWrap(() => __seen.push({ big: P.amountText, small: P.msg, title: CFG.title, name: P.name }));', win);
+  const show = (tier, v, lang, n = 10) => run(`setLang('${lang}'); P.n = ${n}; setTier('${tier}', ${v}); setName('星見'); __seen.length = 0; __spy(g, 1);
+    JSON.stringify({ seen: __seen[0], after: { big: P.amountText, msg: P.msg }, title: CFG.title, dur: DUR, hold: CFG.holdSec, pal: CFG.pal, kind: CFG.gen && CFG.gen.kind, sfx: VARS['${tier}'][${v}].sfx, wrapped: VARS['${tier}'][${v}].fn.toString() === __spy.toString() })`);
+  run(`setTier('d2', 8); setDonation({ name: '甲', amountText: 'NT$300', message: '斗內留言', holdSec: 10 }); JSON.stringify(1)`);
+  // 贈訂：大字 ×N、小字「<名字> 送出了 N 份訂閱」
+  let s = show('g10', 5, 'zh-TW', 10);
+  eq(JSON.stringify(s.seen), JSON.stringify({ big: '×10', small: '星見 送出了 10 份訂閱', title: '禮物雨!!', name: '星見' }));
+  eq(JSON.stringify(s.after), JSON.stringify({ big: 'NT$300', msg: '斗內留言' }), '畫完把斗內的金額與留言還原');
+  eq(s.dur, 6.5); eq(s.hold, 0, '借用的演出不延長（即使斗內設了 holdSec）'); eq(s.pal, run(`JSON.stringify(DON_PAL.d2[8])`), '用 d2 雪橇的配色'); eq(s.kind, 'gift'); eq(s.sfx, 'd2_8'); ok(s.wrapped, '登記的畫面函式經過橋接（畫的時候換文字）');
+  eq(run(`JSON.stringify(VARS.g10[5].fn !== VARS.d2[8].fn && VARS.d2[8].fn === v2Xs8tD2)`), true, '斗內自己的畫面函式不被改動');
+  eq(show('g10', 5, 'en').seen.small, run(`setLang('en'); JSON.stringify(LX('nameGift', '星見', 10))`), '英文用既有的 nameGift');
+  eq(show('g10', 5, 'en').seen.small, '星見 gifted 10 subs');
+  eq(show('g10', 5, 'en').title, 'GIFT DROP!!');
+  eq(show('g1', 6, 'ja', 1).title, 'ツリーにギフト!!'); eq(show('g1', 6, 'ja', 1).seen.big, '×1');
+  eq(show('g100', 7, 'ko', 100).title, '선물이 가득!!'); eq(show('g100', 7, 'ko', 100).dur, 13);
+  eq(show('g25', 5, 'zh-CN', 25).title, '礼物雨!!');
+  // 揪團：大字「N 人」（依語言）、小字「<名字> 帶著 N 位夥伴來了」
+  s = show('r4', 3, 'zh-TW', 500);
+  eq(JSON.stringify(s.seen), JSON.stringify({ big: '500 人', small: '星見 帶著 500 位夥伴來了', title: '大家來點燈!!', name: '星見' }));
+  eq(s.dur, 13); eq(s.kind, 'raid'); eq(s.sfx, 'd4_9');
+  eq(show('r4', 3, 'ko', 500).seen.big, '500명'); eq(show('r4', 3, 'en', 500).seen.big, '500 RAIDERS'); eq(show('r4', 3, 'ja', 500).seen.big, '500 人');
+  eq(show('r1', 2, 'en', 3).title, 'CHRISTMAS RAID!!'); eq(show('r2', 4, 'zh-CN', 20).title, '水晶球派对!!'); eq(show('r3', 2, 'ja', 80).title, 'クリスマス大レイド!!');
+  // 訂閱：大字是名字、小字是感謝句
+  s = show('sub', 7, 'zh-TW', 0);
+  eq(JSON.stringify(s.seen), JSON.stringify({ big: '星見', small: '謝謝你的訂閱！聖誕快樂！', title: '歡迎來到雪花小鎮!!', name: '星見' }));
+  eq(s.dur, 5); eq(s.kind, 'sub'); eq(s.sfx, 'd1_10');
+  const THANKS = { 'zh-CN': '谢谢你的订阅！圣诞快乐！', ja: 'サブスクありがとう！メリークリスマス！', ko: '구독 감사합니다! 메리 크리스마스!', en: 'Thanks for subscribing! Merry Christmas!' };
+  for (const [lang, text] of Object.entries(THANKS)) eq(show('sub', 5, lang, 0).seen.small, text, `${lang} 訂閱感謝句`);
+  eq(show('sub', 5, 'en', 0).title, 'ALL ABOARD!!'); eq(show('sub', 6, 'ko', 0).title, '새 별이 빛나요!!');
+  // 每個等級、每種語言、每個主題都有標題，而且跟類型對得上
+  for (const tier of catalog.tiers) for (const v of tier.variants.filter((x) => x.sfx)) for (const lang of ['zh-TW', 'zh-CN', 'ja', 'ko', 'en']) {
+    const r = show(tier.id, v.index, lang, 5);
+    ok(r.title && r.seen.big && r.seen.small, `${tier.id}:${v.index} ${lang} 缺文字`);
+    eq(r.dur, v.dur, `${tier.id}:${v.index} 秒數要跟目錄一樣`);
+  }
+  // 換類型不殘留：借用的演出 → 原本的演出 → 斗內，各自的標題與文字
+  run(`setLang('zh-TW'); P.n = 10; setTier('g10', 5); JSON.stringify(1)`);
+  const plain = run(`setTier('g10', 0); JSON.stringify({ gen: CFG.gen, title: CFG.title, kind: CFG.kind })`);
+  eq(plain.gen, null, '原本的演出沒有橋接設定'); ok(plain.title !== '禮物雨!!', '原本的演出用自己的標題');
+  const back = run(`setTier('d2', 8); setDonation({ name: '甲', amountText: 'NT$300', message: '斗內留言' }); JSON.stringify({ gen: CFG.gen, title: CFG.title, big: P.amountText, msg: P.msg, name: P.name })`);
+  eq(JSON.stringify(back), JSON.stringify({ gen: null, title: run(`JSON.stringify(L10N['zh-TW'].donTitle.d2[8])`), big: 'NT$300', msg: '斗內留言', name: '甲' }), '回到斗內：沒有橋接設定、標題與文字是斗內自己的');
+  const giftThenRaid = run(`P.n = 10; setTier('g10', 5); setName('乙'); P.n = 30; setTier('r2', 2); __seen.length = 0; __spy(g, 1); JSON.stringify(__seen[0])`);
+  eq(giftThenRaid.small, '乙 帶著 30 位夥伴來了', '贈訂換成揪團後用揪團的文字'); eq(giftThenRaid.title, '聖誕大揪團!!');
+  // 舞台：有 sfx 就播那個檔，沒有就照舊；不合法的名字不用
+  const stageWin = { VARS: { g10: [{}, { sfx: 'd2_8' }, { sfx: '../x' }] } };
+  const sfxBase = new Function('window', `${read('public/alert-show/stage.js').match(/function sfxBase\(tier, variant\) \{[\s\S]*?\n  \}/)[0]}; return sfxBase;`)(stageWin);
+  eq(sfxBase('g10', 1), 'sfx/d2_8'); eq(sfxBase('g10', 0), 'sfx/g10_0'); eq(sfxBase('g10', 2), 'sfx/g10_2', '不合法的 sfx 退回原本的檔名'); eq(sfxBase('r9', 0), 'sfx/r9_0');
+  const stage = read('public/alert-show/stage.js');
+  ok(/audio = new Audio\(sfxBase\(tier, variant\) \+ '\.ogg'\);/.test(stage) && /var base = sfxBase\(tier, variant\);/.test(stage), '舞台播音效都經過 sfxBase');
+  // 共用層不寫死聖誕：橋接在自己的檔，聖誕主題只是呼叫 genRegister
+  const bridge = read('tools/alert-show/src/66_generic_bridge.js');
+  ok(!/xs8|xt9|xg10|聖誕/.test(bridge.replace(/^\/\/.*$/gm, '')), '橋接層不可寫死任何主題');
+  eq((read('tools/alert-show/src/67_xmas_everywhere.js').match(/genRegister\((\d+),/g) || []).join(','), 'genRegister(8,,genRegister(9,,genRegister(10,');
 });

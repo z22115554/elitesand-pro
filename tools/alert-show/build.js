@@ -57,14 +57,14 @@ function loadEngine(engineSource, extra = '') {
 
 /** 把演出登記表讀出來（只需要等級、順序、秒數）。 */
 function readCatalog(engineSource) {
-  const win = loadEngine(engineSource, 'window.__CAT = { VARS: Object.fromEntries(Object.keys(VARS).map((id) => [id, Array.from(VARS[id], (v, i) => (v ? { name: v.name, dur: setTier(id, i), hold: !!v.hold, holdStep: v.hold ? donHoldStep(v) : 0 } : null))])), TIER_MIN: window.TIER_MIN, RAID_MIN: window.RAID_MIN };');
-  const { VARS, TIER_MIN, RAID_MIN } = win.__CAT;
+  const win = loadEngine(engineSource, 'window.__CAT = { VARS: Object.fromEntries(Object.keys(VARS).map((id) => [id, Array.from(VARS[id], (v, i) => (v ? { name: v.name, dur: setTier(id, i), hold: !!v.hold, holdStep: v.hold ? donHoldStep(v) : 0, sfx: typeof v.sfx === "string" ? v.sfx : "" } : null))])), TIER_MIN: window.TIER_MIN, RAID_MIN: window.RAID_MIN, HELD: (window.DON_HELD_THEMES || []).slice() };');
+  const { VARS, TIER_MIN, RAID_MIN, HELD } = win.__CAT;
   const order = ['sub', 'g1', 'g5', 'g10', 'g25', 'g50', 'g100', 'r1', 'r2', 'r3', 'r4'];
   // list 已經用 Array.from 攤平：空號是 null（不是陣列空洞），逐一檢查才不會被 map／some 跳過
   const variantOf = (id, v, index) => {
     if (!v || typeof v.dur !== 'number') throw new Error(`${id} 第 ${index} 種演出沒有秒數`);
-    return Object.assign({ index, name: String(v.name || ''), dur: Math.round(v.dur * 100) / 100 }, v.hold ? Object.assign({ hold: true }, v.holdStep > 0 ? { holdStep: v.holdStep } : {}) : {});   // hold：支援「最後一幕延長」，dur 是不延長的長度；holdStep：延長以這麼多秒（一個樂句）為單位取整
-  };
+    return Object.assign({ index, name: String(v.name || ''), dur: Math.round(v.dur * 100) / 100 }, v.hold ? Object.assign({ hold: true }, v.holdStep > 0 ? { holdStep: v.holdStep } : {}) : {}, v.sfx ? { sfx: v.sfx } : {});   // hold：支援「最後一幕延長」，dur 是不延長的長度；holdStep：延長以這麼多秒（一個樂句）為單位取整
+  };   // sfx：演出借用別的音效檔（例如 'd2_8'），舞台播 sfx/<sfx>.ogg；沒有就是 sfx/<等級>_<第幾種>.ogg
   const variantsOf = (id, list) => list.map((v, index) => variantOf(id, v, index));
   const tiers = order.map((id) => {
     const list = VARS[id];
@@ -74,8 +74,10 @@ function readCatalog(engineSource) {
   // 斗內（d1～d4）另外放一份：index＝第幾個主題。不混進 tiers，訂閱／贈訂／揪團的設定畫面與停用清單不會看到它。
   // 斗內可以有空號（例如 d1～d3 只登記了演唱會與聖誕主題 0、8～10）：只輸出有登記的主題、保留原本的 index，不重新編號；
   // 這一級沒有的主題由伺服器改演最近一級有畫面的（overlay-show.js visualTierFor）。
-  const donation = Object.keys(VARS).filter((id) => /^d[1-4]$/.test(id) && VARS[id].some(Boolean)).sort().map((id) => ({
-    id, variants: VARS[id].map((v, index) => (v ? variantOf(id, v, index) : null)).filter(Boolean),
+  // 暫時隱藏的主題（引擎 DON_HELD_THEMES）不進目錄：伺服器挑不到、面板也不會列出，引擎裡的演出照樣保留。
+  const shown = (v, index) => !!v && !HELD.includes(index);
+  const donation = Object.keys(VARS).filter((id) => /^d[1-4]$/.test(id) && VARS[id].some(shown)).sort().map((id) => ({
+    id, variants: VARS[id].map((v, index) => (shown(v, index) ? variantOf(id, v, index) : null)).filter(Boolean),
   }));
   return { version: 1, giftMin: { ...TIER_MIN }, raidMin: { ...RAID_MIN }, tiers, donation };
 }

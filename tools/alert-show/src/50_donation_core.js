@@ -13,6 +13,10 @@ const DON_TIERS = {   // 秒數以各演出的 VARS 登記為準，這裡只是�
 for (const [id, d] of Object.entries(DON_TIERS)) TIERS[id] = Object.assign({ coins: 120 }, d);
 VARS.d1 = []; VARS.d2 = []; VARS.d3 = []; VARS.d4 = [];
 window.DON_TIERS = DON_TIERS;
+// Donation themes kept in the engine but hidden for now: catalog.json leaves them out, so the server never picks them and the
+// panel never lists them (the code and art stay; setTier still plays them for testing). To bring them back, empty this array.
+const DON_HELD_THEMES = [0, 1, 2, 3, 4, 5, 6, 7];
+window.DON_HELD_THEMES = DON_HELD_THEMES;
 const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold', 'red', 'green', 'sky'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
 const isDon = () => !!DON_TIERS[CFG.id];
 

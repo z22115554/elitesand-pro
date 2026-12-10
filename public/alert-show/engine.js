@@ -1,4 +1,4 @@
-window.__V2_TEXT = "—…→◀★♪　、。〉》「」』】぀あいうえかがぎくけげさしそぞたちっつでとなにのはほまみもゅよらりるれろをんアィイェォカキギクコゴサザシジスズセゾチッツテトドニバパビピフブプミムメャュョリルレロン・ーヿ㐀一七三上下不且世丘並中串临主之乗乘也亂了予二五些交亮人什今介他代以件任份仿众伙会伝传伴伺位低住体佔何作你佬併使來例依便保信個倍倒候借值假偏做停側偵偶偷備傳傷傾像價元先光兌免入內全兩八六共其具典再冒凍出击函刀分切列別利到制券刺刻則前剩剪副創劃劇力加動勝勞化匿區十升半卡印即厚原去参參反发取口句另只叫召可台右号各合吉吊同名向含吸告员周呼命和咖咻品員哥哪唱啡啪喔喚喜單嘯器噴囊四回固圈國圍圓圖團在地场址垂型城執堆報場塊塔塗塘塞填塵墊墜墨壁壓壞夏外多夜夥大天太央失头夾奇奖套好始子孔字宇完宙定宝害容實寫寬寶寸射將專對小少尖就尺尾局屋屏屑層屬山峙崩嶼工左巨差己已巴市布带席帶帷常幅幕幣平年幸幾序应底度座廓建式弦弧張強彈彎当形彩影往待很律後徑得從復微徽心必応快急意愛感態慢懂應成戒或截戲戳戶所扇扉手才打扭批把抓投抖报抽拆拉拍拖招括拱拼拿指按挖捲掃掉排掛探接控推描插換揪揭援搖撐撕撞撥播擊擋擔據擠擬擲擴擺攏攤支收改放效敗散数整數文斑斗料斜斩斬新斷方於旁旋旗日昇明星映是時晃普景晶暈暖暗暫曉更書替最會有服望朝期末本杀杆材束来板析果架柄柏某柔查柱校核根格桅框案桌條棒棚楚構槍樂樓標模樣樹機橡橫檔檢檻次歌歡止正步歩死殘段殺殼殿母每比毛氣水池決沉沒沸油法泡波泥洞活派流浪浮海消液淡深清減測港游満準滑滴滾滿漏演漫漲漸潮激濾瀏火灰炮炸為热無然煙照熄熱燈爆爍爬爾牆片版牌物特狀狂獎獨獲率玉现玻珠現球璃環瓶生用甩由甲界留畫當疊疲痕登發白的皮盒盞盤目直相省看真眼眾着睛瞄瞬知短矮石砰破砸碎碰確碼示神祥票祭禮秒移稀程稍稜種稱稿空突窄窗立站章端竹符第筆等算管箭箱節範簡籠籤粉粒粗糊系約紅紋純紙級素紧紫細終組結給統絲綁經綠網緊総緒線緞緣緩縫縮繁繞繪繼續缺罩置羅羽翅翻翼者而聚聞聲聴聽股胃背胜能脈脹腦膀膠臂臉臨自至致與舊舞舰舷船艘艦色芒花英草获菊華菱落著蒙蓄蓋藍藏處號虹蛋螢螺蟲蠟血行街衝表衰被袭裁裂補裝裡製襲要覆見規視覽觀观角解觸言訂計訊記設詞試話該誕誘語說説調謝證警譯讀變讓讚订证说谢負貨貼資賞質贈赏赠赤走起超越跑距跟跡路跳蹦身躲軌転軸較載輕輪輸轉轟轰近追退送逆透逐這通速連進遇遊運過道達遠遮避還邊那部郵都配重野量金釘針鈕銀銭鋪鋸鋼錄錨錯録鎖鏡鐘長門閃閉開間閱關阅队降限陣陰陽隊階隔隙際隧隨險隻集雙雜離雨雪雲雷電需震霓露霸青靜靠面韓音響頁頂順預頭頸頻顆題額顏類顯風飄飛飾餌餘首馬駁騰驚驾骨骰體高鬧鴉麒麗麟麼黃黑點齊齐齒鿿가감강개거격견고과광구권급기긴께꽃뉴니님다대도독드득등뜨량레로를리림립마메명물박발보부불사살상선설속손수스습승시신아악야어외요운워원으을응의이익자장잭전지집착참청초촤컬쾅쿠크큰터템티판팟필함합했형호획후힯！（）＋，／：；＝？～";
+window.__V2_TEXT = "—…→◀★♪　、。〉》「」』】぀あいうえかがぎくけげこさしそぞたちっつでとなにのはぱへほまみもゅよらりるれろをんアィイェォカキギクコゴサザシジスズセゼソゾチッツテトドニノバパビピフブプマミムメャュョリルレロン・ーヿ㐀一七三上下不且世丘並中串临主之乐乗乘也亂了予二五些交亮人什今介他代以件任份仿众伙会伝传伴伺位低住体佔何作你佬併使來例依便保信個倍倒候借值假偏做停側偵偶偷備傳傷傾像價元先光兌免入內全兩八六共其具典再冒凍出击函刀分切列別利到制券刺刻則前剩剪副創劃劇力加動勝勞化匿區十升半卡印即厚原去参參反发取口句另只叫召可台右号各合吉吊同名向含吸告员周呼命和咖咻品員哥哪唱啡啪喔喚喜單嘯器噴囊四回固圈國圍圓圖團圣在地场址坐垂型城執堆報場塊塔塗塘塞填塵墊墜墨壁壓壞夏外多夜夥大天太央失头夾奇奖套好始子孔字宇完宙定宝害家容實寫寬寶寸对射將專對小少尖就尺尾局屋屏屑層屬山峙崩嶼工左巨差己已巴市布带席帶帷常幅幕幣平年幸幾序应底度座廓建式弦弧張強彈彎当形彩影往待很律後徑得從復微徽心必応快急意愛感態慢懂應成戒或截戲戳戶所扇扉手才打扭批把抓投抖报抽拆拉拍拖招括拱拼拿挂指按挖捲掃掉排掛探接控推描插換揪揭援搖搭撐撕撞撥播擊擋擔據擠擬擲擴擺攏攤支收改放效敗散数整數文斑斗料斜斩斬新斷方於旁旋旗日昇明星映是時晃普景晶暈暖暗暫曉更書替最會有服望朝期末本杀杆材束来板析果架柄柏某柔查柱树校核根格桅框案桌條棒棚楚構槍樂樓標模樣樹橇機橡橫檔檢檻次欢歌歡止正步歩死殘段殺殼殿母每比毛氣水池決沉沒沸油法泡波泥洞活派流浪浮海消液淡深清減測港游満準滑满滴滾滿漏演漫漲漸潮激濾瀏火灯灰炮炸点為热無然煙照熄熱燈爆爍爬爾牆片版牌物特狀狂獎獨獲率玉现玻珠現球璃環瓶生用甩由甲界留畫當疊疲痕登發白的皮盒盞盤目直相省看真眼眾着睛瞄瞬知短矮石砰破砸碎碰確碼示礼神祥票祭禮秒移稀程稍稜種稱稿空突窄窗立站章端竹符第筆等算管箭箱節範簡籠籤粉粒粗糊系約紅紋純紙級素紧紫細終組結給統絲綁經綠網緊総緒線緞緣緩縫縮繁繞繪繼續缺罩置羅羽翅翻翼者而聖聚聞聲聴聽股胃背胜能脈脹腦膀膠臂臉臨自至致與舊舞舰舷船艘艦色芒花英草获菊華菱落著蒙蓄蓋藍藏處號虹蛋螢螺蟲蠟血行街衝表衰被袭裁裂補裝裡製襲要覆見規視覽觀观角解觸言訂計訊記設詞試話該誕誘語說説調謝證警譯讀變讓讚订证诞说谢負貨貼資賞質贈赏赠赤走起超越跑距跟跡路跳蹦身躲軌転軸較載輕輪輸轉轟轰迎近追退送逆透逐這通速連進遇遊運過道達遠遮避還邊那部郵都配重野量金釘針鈕銀銭鋪鋸鋼錄錨錯録鎖鎮鏡鐘镇長門閃閉開間閱關阅队降限陣陰陽隊階隔隙際隧隨險隻集雙雜離雨雪雲雷電需震霓露霸青靜靠面韓音響頁頂順預頭頸頻顆題額顏類顯風飄飛飾餌餘首馬駁騰驚驾骨骰體高鬧鴉麒麗麟麼黃黑點齊齐齒鿿가감강개거격견고과광구권급기긴께꽃나내노눈뉴니님다대도독드득등뜨량레려로를리림립마매메명물박발별보볼부불비빛사살상새서선설속손수스습승시신썰아악야어에와외요운워원으을응의이익자장잭전점지집착참청초촤컬쾅쿠크큰탑터템트티파판팟필함합했형호획후힯！（）＋，／：；＝？～";
 // 抖內「大物降臨」激熱演出：draw(t) 純函式逐格算圖，1920x1080
 const W = 1920, H = 1080, CX = W / 2, CY = H / 2;
 const cv = document.getElementById('c');
@@ -5249,6 +5249,10 @@ const DON_TIERS = {   // 秒數以各演出的 VARS 登記為準，這裡只是�
 for (const [id, d] of Object.entries(DON_TIERS)) TIERS[id] = Object.assign({ coins: 120 }, d);
 VARS.d1 = []; VARS.d2 = []; VARS.d3 = []; VARS.d4 = [];
 window.DON_TIERS = DON_TIERS;
+// Donation themes kept in the engine but hidden for now: catalog.json leaves them out, so the server never picks them and the
+// panel never lists them (the code and art stay; setTier still plays them for testing). To bring them back, empty this array.
+const DON_HELD_THEMES = [0, 1, 2, 3, 4, 5, 6, 7];
+window.DON_HELD_THEMES = DON_HELD_THEMES;
 const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold', 'red', 'green', 'sky'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
 const isDon = () => !!DON_TIERS[CFG.id];
 
@@ -10270,6 +10274,100 @@ function xg10t_d3(ctx, t) {
 VARS.d1[10] = { name: '小水晶球', fn: xg10t_d1, dur: XG10T.d1.dur };
 VARS.d2[10] = { name: '搖一搖水晶球', fn: xg10t_d2, dur: XG10T.d2.dur };
 VARS.d3[10] = { name: '水晶球發光', fn: xg10t_d3, dur: XG10T.d3.dur };
+// ======================= Generic bridge: a donation show played for a sub, gift sub or raid =======================
+// A donation show draws four things: the name (P.name), a big line (P.amountText), a small line (P.msg) and the title
+// (CFG.title). genRegister() registers a donation theme on the sub / gift / raid tiers; when such an entry plays, the bridge
+//   - picks the donation tier whose show to use (GEN_FROM) and takes that show's draw function, length and sound,
+//   - sets the title for the kind (sub / gift / raid) from the theme's own five-language titles,
+//   - swaps P.amountText and P.msg for the kind's text only while the frame is drawn, so the donation state is never touched
+//     and nothing carries over between shows (the next donation still sees its own amount and message).
+// Big / small line:  gift  "x N"            / "<name> gifted N subs"      (LX nameGift)
+//                    raid  "N people"        / "<name> is here with N"    (LX sub1Raid + sub2Raid)
+//                    sub   "<name>"          / the theme's thank-you line (o.subLine), else LX nameSub
+// It never holds the last scene (CFG.holdSec = 0). Other donation themes can use it the same way: genRegister(index, {...}).
+const GEN_FROM = { sub: 'd1', g1: 'd1', g5: 'd1', g10: 'd2', g25: 'd3', g50: 'd4', g100: 'd4', r1: 'd1', r2: 'd2', r3: 'd3', r4: 'd4' };
+const genKind = (id) => (id === 'sub' ? 'sub' : id[0] === 'r' ? 'raid' : 'gift');
+const GEN_L10N = {
+  'zh-TW': { genRaidBig: (n) => `${n} 人` },
+  'zh-CN': { genRaidBig: (n) => `${n} 人` },
+  ja: { genRaidBig: (n) => `${n} 人` },
+  ko: { genRaidBig: (n) => `${n}명` },
+  en: { genRaidBig: (n) => `${n} RAIDERS` },
+};
+const genPick = (byLang) => (byLang ? byLang[curLang()] || byLang['zh-TW'] || '' : '');
+for (const l of Object.keys(GEN_L10N)) Object.assign(L10N[l], GEN_L10N[l]);
+
+function genText(G) {
+  const n = CFG.n || 1, name = P.name;
+  if (G.kind === 'gift') return { big: `×${n}`, small: LX('nameGift', name, n) };
+  if (G.kind === 'raid') return { big: LX('genRaidBig', n), small: `${LX('sub1Raid', name)} ${LX('sub2Raid', n)}` };
+  return { big: name, small: genPick(G.subLine) || LX('nameSub', name) };
+}
+function genWrap(fn) {
+  return (ctx, t) => {
+    const G = CFG.gen; if (!G) return fn(ctx, t);
+    const keep = [P.amountText, P.msg], txt = genText(G);
+    P.amountText = txt.big; P.msg = txt.small;
+    try { return fn(ctx, t); } finally { P.amountText = keep[0]; P.msg = keep[1]; }
+  };
+}
+// theme: the donation theme index; o.name: the entry name; o.titles: { sub, gift, raid } each { 'zh-TW': ..., en: ..., ... };
+// o.subLine (optional): the small line for a sub, by language.
+function genRegister(theme, o) {
+  for (const [id, from] of Object.entries(GEN_FROM)) {
+    const src = (VARS[from] || [])[theme];
+    if (!src || !src.fn) throw new Error(`genRegister: ${from} has no theme ${theme}`);
+    VARS[id].push({ name: o.name, fn: genWrap(src.fn), dur: src.dur, sfx: `${from}_${theme}`, gen: { from, theme, kind: genKind(id), titles: o.titles, subLine: o.subLine || null } });
+  }
+}
+const _setTierGen = window.setTier;
+window.setTier = function (id, v) {
+  const d = _setTierGen(id, v), V = (VARS[id] || [])[CFG.v], G = !DON_TIERS[id] && V && V.gen ? V.gen : null;
+  CFG.gen = G;
+  if (G) {
+    CFG.title = genPick(G.titles[G.kind]) || CFG.title;
+    CFG.pal = (DON_PAL[G.from] || [])[G.theme] || DON_TIERS[G.from].pal;
+    CFG.holdSec = 0;
+    const txt = genText(G);
+    for (const f of FONT_FAMS) { try { document.fonts.load(f, P.name + txt.big + txt.small + CFG.title); } catch (e) {} }
+  }
+  return d;
+};
+// ======================= The three Christmas donation themes, also on sub / gift sub / raid =======================
+// Registered through the generic bridge (66_generic_bridge.js): appended after each tier's own shows, in this order
+// (sleigh, tree, globe), so existing indexes stay as they are. Titles are per kind, in five languages; a sub's small line is
+// the same Christmas thank-you for all three.
+const XMAS_SUB_LINE = {
+  'zh-TW': '謝謝你的訂閱！聖誕快樂！', 'zh-CN': '谢谢你的订阅！圣诞快乐！', ja: 'サブスクありがとう！メリークリスマス！',
+  ko: '구독 감사합니다! 메리 크리스마스!', en: 'Thanks for subscribing! Merry Christmas!',
+};
+genRegister(8, {
+  name: '聖誕雪橇',
+  subLine: XMAS_SUB_LINE,
+  titles: {
+    gift: { 'zh-TW': '禮物雨!!', 'zh-CN': '礼物雨!!', ja: 'プレゼントの雨!!', ko: '선물 비가 내려요!!', en: 'GIFT DROP!!' },
+    raid: { 'zh-TW': '聖誕大揪團!!', 'zh-CN': '圣诞大突袭!!', ja: 'クリスマス大レイド!!', ko: '크리스마스 레이드!!', en: 'CHRISTMAS RAID!!' },
+    sub: { 'zh-TW': '歡迎搭上雪橇!!', 'zh-CN': '欢迎坐上雪橇!!', ja: 'ソリへようこそ!!', ko: '썰매에 탑승!!', en: 'ALL ABOARD!!' },
+  },
+});
+genRegister(9, {
+  name: '聖誕樹點燈',
+  subLine: XMAS_SUB_LINE,
+  titles: {
+    gift: { 'zh-TW': '禮物掛滿樹!!', 'zh-CN': '礼物挂满树!!', ja: 'ツリーにギフト!!', ko: '트리에 선물 가득!!', en: 'GIFTS ON THE TREE!!' },
+    raid: { 'zh-TW': '大家來點燈!!', 'zh-CN': '大家来点灯!!', ja: 'みんなで点灯!!', ko: '다 함께 점등!!', en: 'LIGHT IT UP TOGETHER!!' },
+    sub: { 'zh-TW': '點亮新的星星!!', 'zh-CN': '点亮新的星星!!', ja: '新しい星が灯った!!', ko: '새 별이 빛나요!!', en: 'A NEW STAR!!' },
+  },
+});
+genRegister(10, {
+  name: '雪花水晶球',
+  subLine: XMAS_SUB_LINE,
+  titles: {
+    gift: { 'zh-TW': '禮物滿滿!!', 'zh-CN': '礼物满满!!', ja: 'ギフトがいっぱい!!', ko: '선물이 가득!!', en: 'GIFTS GALORE!!' },
+    raid: { 'zh-TW': '水晶球派對!!', 'zh-CN': '水晶球派对!!', ja: 'スノードームに集合!!', ko: '스노볼 파티!!', en: 'SNOW GLOBE PARTY!!' },
+    sub: { 'zh-TW': '歡迎來到雪花小鎮!!', 'zh-CN': '欢迎来到雪花小镇!!', ja: '雪の街へようこそ!!', ko: '눈의 마을에 어서 와요!!', en: 'WELCOME TO SNOWTOWN!!' },
+  },
+});
 
 // ======================= 時間軸與輸出 =======================
 const SCN = { teaser: sceneTeaser, black: sceneBlack, burst: sceneBurst, montage: sceneMontage, laser: sceneLaser, ink: sceneInk, main: sceneMain, exit: sceneExit };
@@ -10345,7 +10443,7 @@ window.ready = (async () => {
 // busy() 回傳 true（開始演了）就馬上停，不再碰畫布和目前的演出設定。
 window.warmDonation = function (busy) {
   const keep = [CFG.id, CFG.v], list = [], isBusy = () => typeof busy === 'function' && busy();
-  for (const id of Object.keys(DON_TIERS)) for (let v = 0; v < VARS[id].length; v++) if (VARS[id][v]) list.push([id, v]);
+  for (const id of Object.keys(DON_TIERS)) for (let v = 0; v < VARS[id].length; v++) if (VARS[id][v] && !DON_HELD_THEMES.includes(v)) list.push([id, v]);   // hidden themes are never played, so skip them
   const clean = () => { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none'; g.clearRect(0, 0, W, H); };
   let i = 0;
   const step = () => {

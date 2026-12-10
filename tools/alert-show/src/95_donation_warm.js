@@ -7,7 +7,7 @@
 // busy() 回傳 true（開始演了）就馬上停，不再碰畫布和目前的演出設定。
 window.warmDonation = function (busy) {
   const keep = [CFG.id, CFG.v], list = [], isBusy = () => typeof busy === 'function' && busy();
-  for (const id of Object.keys(DON_TIERS)) for (let v = 0; v < VARS[id].length; v++) if (VARS[id][v]) list.push([id, v]);
+  for (const id of Object.keys(DON_TIERS)) for (let v = 0; v < VARS[id].length; v++) if (VARS[id][v] && !DON_HELD_THEMES.includes(v)) list.push([id, v]);   // hidden themes are never played, so skip them
   const clean = () => { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none'; g.clearRect(0, 0, W, H); };
   let i = 0;
   const step = () => {
