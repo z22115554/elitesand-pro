@@ -34,6 +34,7 @@ function fixture() {
       { id: 'one', entryId: 'one-b' }],
   };
   const sandbox = {
+    window: {},
     state, loadedTrackEntryId: state.playlist[0].entryId, dom: { volumeSlider: slider },
     document: { getElementById: id => id === 'track-volume-reset' ? reset : null },
     localStorage: { getItem: () => null },
