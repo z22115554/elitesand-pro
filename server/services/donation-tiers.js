@@ -17,6 +17,7 @@
  *   currency    'TWD'、'USD'、'JPY'……（大寫三碼）
  *   amountText  已排好的金額字串，例如 'NT$1,000'、'US$5'、'¥500'
  *   message     留言（設定關掉「顯示留言」時是空字串）
+ *   holdSec     最後一幕延長秒數（主題不支援時為 0）
  *   source      'manual'｜'nekolive'
  *   volume      0～100（沿用全畫面演出的音量）
  */
@@ -47,13 +48,14 @@ const CURRENCY_PREFIX = Object.freeze({
 const DEFAULT_DONATIONS = Object.freeze({
   enabled: false,
   showMessage: true,
+  holdExtraSec: 0,
   minTwd: 1,
   steps: Object.freeze({ d2: 100, d3: 500, d4: 1000, d5: 5000 }),
   // 記「取消勾選的主題」而不是「勾選的」：之後新增的主題預設就會加入隨機
   themesOff: Object.freeze([]),
 });
 
-const LIMITS = Object.freeze({ minTwdMax: 100000, stepMax: 10000000, amountMax: 100000000 });
+const LIMITS = Object.freeze({ minTwdMax: 100000, stepMax: 10000000, amountMax: 100000000, holdExtraSecMax: 30 });
 
 function clampInt(value, fallback, min, max) {
   const n = Number(value);
@@ -108,6 +110,7 @@ function normalizeDonationSettings(input, current) {
   return {
     enabled: typeof src.enabled === 'boolean' ? src.enabled : !!cur.enabled,
     showMessage: typeof src.showMessage === 'boolean' ? src.showMessage : cur.showMessage !== false,
+    holdExtraSec: clampInt(src.holdExtraSec ?? cur.holdExtraSec, DEFAULT_DONATIONS.holdExtraSec, 0, LIMITS.holdExtraSecMax),
     minTwd,
     steps: normalizeSteps(src.steps, cur.steps, minTwd),
     themesOff: normalizeThemesOff(src.themesOff, cur.themesOff),

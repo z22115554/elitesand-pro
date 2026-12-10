@@ -16,6 +16,7 @@
     cardEnabled: el('donation-show-enabled'),
     enabled: el('donation-show-enabled-modal'),
     showMessage: el('donation-show-message'),
+    hold: el('donation-show-hold'),
     min: el('donation-show-min'),
     steps: Object.fromEntries(STEPS.map((id) => [id, el(`donation-show-${id}`)])),
     nekoState: el('donation-neko-state'),
@@ -47,6 +48,7 @@
       [ui.cardEnabled, ui.enabled].forEach((box) => { if (box) box.checked = !!donations.enabled; });
       if (ui.showMessage) ui.showMessage.checked = donations.showMessage !== false;
       // 正在輸入的欄位不要被廣播蓋掉
+      if (ui.hold && document.activeElement !== ui.hold) ui.hold.value = donations.holdExtraSec ?? 0;
       if (ui.min && document.activeElement !== ui.min) ui.min.value = donations.minTwd;
       STEPS.forEach((id) => {
         const input = ui.steps[id];
@@ -82,9 +84,12 @@
     render();
   }
 
-  function send(partial) {
+  function send(partial, onSaved) {
     SocketClient.sendWithCallback('overlay-show:settings:update', { donations: partial }, (result) => {
-      if (result?.ok && result.settings) applySettings(result.settings);
+      if (result?.ok && result.settings) {
+        applySettings(result.settings);
+        onSaved?.();
+      }
     });
   }
 
@@ -108,6 +113,12 @@
   // ─── 設定 ───
   [ui.cardEnabled, ui.enabled].forEach((box) => box?.addEventListener('change', () => send({ enabled: box.checked })));
   ui.showMessage?.addEventListener('change', () => send({ showMessage: ui.showMessage.checked }));
+  ui.hold?.addEventListener('change', () => {
+    const value = ui.hold.value;
+    send({ holdExtraSec: Number(value) }, () => {
+      if (ui.hold.value === value) ui.hold.value = donations.holdExtraSec;
+    });
+  });
   ui.min?.addEventListener('change', () => send({ minTwd: Number(ui.min.value) || 1, steps: readSteps() }));
   STEPS.forEach((id) => ui.steps[id]?.addEventListener('change', () => send({ steps: readSteps() })));
 

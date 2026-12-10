@@ -546,10 +546,19 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return pick;
   }
 
+  function donationVariant(visualTier, theme) {
+    return donationVisuals.get(visualTier)?.variants.find((item) => item.index === theme);
+  }
+
+  function donationHoldSec(variant) {
+    return variant?.hold === true ? settings.donations.holdExtraSec : 0;
+  }
+
   function donationDurationMs(visualTier, theme) {
-    const variant = donationVisuals.get(visualTier)?.variants.find((item) => item.index === theme);
+    const variant = donationVariant(visualTier, theme);
     const sec = Number(variant?.dur);
-    return Number.isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : donationTiers.TIER_DURATION_MS[visualTier];
+    const baseMs = Number.isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : donationTiers.TIER_DURATION_MS[visualTier];
+    return baseMs + donationHoldSec(variant) * 1000;
   }
 
   function enqueueDonation(event, { bypassWait = false, force = false, variant = null } = {}) {
@@ -567,6 +576,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         tier: visualTier,
         level: tierId,
         variant: theme,
+        holdSec: donationHoldSec(donationVariant(visualTier, theme)),
         name: event.anonymous ? '' : cleanText(event.name, TEXT_LIMITS.name),
         anonymous: !!event.anonymous,
         amount: event.amount,

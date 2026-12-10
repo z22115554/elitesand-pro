@@ -138,6 +138,11 @@
                 <ul class="alert-variants" id="donation-show-themes"></ul>
               </div>
               <div class="donation-steps" id="donation-show-steps">
+                <div class="donation-step">
+                  <label for="donation-show-hold" data-i18n="donation.holdExtraSec">最後一幕延長（秒）</label>
+                  <input id="donation-show-hold" class="input" type="number" min="0" max="30" step="1" inputmode="numeric" aria-describedby="donation-show-hold-hint">
+                  <p id="donation-show-hold-hint" class="field-hint" data-i18n="donation.holdExtraHint">只對支援的主題有效（例如聖誕主題），讓標題與留言停留更久</p>
+                </div>
                 <div class="donation-step"><label for="donation-show-min" data-i18n="donation.minAmount">最低金額（NT$）</label><input id="donation-show-min" class="input" type="number" min="1" max="100000" step="1" inputmode="numeric"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d1" data-i18n="donation.testLevel1">試播第 1 級</button></div>
                 <div class="donation-step"><label for="donation-show-d2" data-i18n="donation.level2">第 2 級（NT$ 起）</label><input id="donation-show-d2" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d2"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d2" data-i18n="donation.test">試播</button></div>
                 <div class="donation-step"><label for="donation-show-d3" data-i18n="donation.level3">第 3 級（NT$ 起）</label><input id="donation-show-d3" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d3"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d3" data-i18n="donation.test">試播</button></div>

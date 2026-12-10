@@ -3706,6 +3706,8 @@
     'donation.v.d5.10': ['雪花水晶球', 'Snow Globe', 'スノードーム', '스노우볼', '雪花水晶球'],
     'donation.themeN': ['主題 {n}', 'Theme {n}', 'テーマ {n}', '테마 {n}', '主题 {n}'],
     'donation.keepOneTheme': ['至少要留一個主題。', 'Keep at least one theme.', 'テーマは最低1つ残してください。', '테마를 최소 하나는 남겨 주세요.', '至少要留一个主题。'],
+    'donation.holdExtraSec': ['最後一幕延長（秒）', 'Final scene extension (seconds)', '最後のシーンの延長（秒）', '마지막 장면 연장(초)', '最后一幕延长（秒）'],
+    'donation.holdExtraHint': ['只對支援的主題有效（例如聖誕主題），讓標題與留言停留更久', 'Keeps the title and message on screen longer for supported themes, such as Christmas themes.', 'クリスマステーマなどの対応テーマで、タイトルとメッセージを長く表示します。', '크리스마스 테마 등 지원되는 테마에서 제목과 메시지를 더 오래 표시합니다.', '仅对支持的主题有效（例如圣诞主题），让标题与留言停留更久'],
     'donation.minAmount': ['最低金額（NT$）', 'Minimum amount (NT$)', '最低金額（NT$）', '최소 금액(NT$)', '最低金额（NT$）'],
     'donation.level2': ['第 2 級（NT$ 起）', 'Level 2 (from NT$)', 'レベル 2（NT$ 以上）', '2단계(NT$ 이상)', '第 2 级（NT$ 起）'],
     'donation.level3': ['第 3 級（NT$ 起）', 'Level 3 (from NT$)', 'レベル 3（NT$ 以上）', '3단계(NT$ 이상)', '第 3 级（NT$ 起）'],

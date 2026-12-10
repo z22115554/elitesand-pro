@@ -76,6 +76,7 @@
       anonymous: message.anonymous === true,
       amountText: String(message.amountText == null ? '' : message.amountText).slice(0, 24),
       message: String(message.message == null ? '' : message.message).slice(0, 400),
+      holdSec: typeof message.holdSec === 'number' ? message.holdSec : 0,
     } : null;
     var volume = Math.max(0, Math.min(1, Number(message.volume)));
     if (!isFinite(volume)) volume = 0.7;

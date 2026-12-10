@@ -226,6 +226,7 @@
       command.amountText = String(payload.amountText || '');
       command.message = String(payload.message || '');
       command.anonymous = payload.anonymous === true;
+      command.holdSec = payload.holdSec ?? 0;
     }
     if (host.ready) postToStage(command); else host.pending = command; // 還在載入：載好馬上演
   }

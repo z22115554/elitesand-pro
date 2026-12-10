@@ -82,6 +82,34 @@ test('主題設定：記取消勾選的主題，新主題預設會加入；只�
   assert.deepEqual(tiers.normalizeDonationSettings({ minTwd: 5 }, { themesOff: [3] }).themesOff, [3], '沒帶就沿用');
 });
 
+test('最後一幕延長：預設 0 秒、限制為 0～30 的整數、部分更新沿用原值', () => {
+  assert.equal(tiers.normalizeDonationSettings().holdExtraSec, 0);
+  assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: -5 }).holdExtraSec, 0);
+  assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: 31 }).holdExtraSec, 30);
+  assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: '無效' }, { holdExtraSec: 7 }).holdExtraSec, 0);
+  assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: 4.6 }).holdExtraSec, 5);
+  assert.equal(tiers.normalizeDonationSettings({ showMessage: false }, { holdExtraSec: 7 }).holdExtraSec, 7);
+});
+
+test('只有支援延長的主題會增加排程時間與 holdSec，實際斗內與試播都適用', () => {
+  const donationCatalog = [{ id: 'd5', variants: [{ index: 0, dur: 12.5, hold: true }, { index: 1, dur: 13 }] }];
+  const { service, plays } = makeService({ donationCatalog });
+  service.updateSettings({ donations: { enabled: true, holdExtraSec: 7, themesOff: [1] } });
+  assert.ok(service.handleDonation({ amount: 5000 }).ok);
+  assert.equal(plays().at(-1).durationMs, 19500);
+  assert.equal(plays().at(-1).payload.holdSec, 7);
+
+  service.skip();
+  assert.ok(service.test('donation', { tier: 'd5', variant: 0 }));
+  assert.equal(plays().at(-1).durationMs, 19500);
+  assert.equal(plays().at(-1).payload.holdSec, 7);
+
+  service.skip();
+  assert.ok(service.test('donation', { tier: 'd5', variant: 1 }));
+  assert.equal(plays().at(-1).durationMs, 13000);
+  assert.equal(plays().at(-1).payload.holdSec, 0);
+});
+
 test('金額換算：外幣換成約當新台幣分級，金額文字照幣別排', () => {
   assert.equal(tiers.toTwd(100, 'TWD'), 100);
   assert.equal(tiers.toTwd(10, 'usd'), 320);
