@@ -480,79 +480,23 @@
   };
   const LINE_NOTE_MAX_DRIFT_MS = 2000;
 
-  /** 比對主播逐句筆記。相同歌詞的候選重疊時，不讓前一筆搶走後一筆的位置。 */
+  /** 逐句筆記對回目前歌詞：同樣的字、時間差 2 秒內、取最近的一句。對不上的列為「待核對」。 */
   function matchLineNotes() {
     const byIndex = new Map();
-    const matched = new Set();
-    if (!notes.lines.length || !parsedLines.length) return { byIndex, orphans: notes.lines.slice() };
-    const targetsByText = new Map();
-    const cuesByText = new Map();
-    const groupFor = (map, key) => {
-      if (!map.has(key)) map.set(key, []);
-      return map.get(key);
-    };
-    parsedLines.forEach((line, index) => groupFor(targetsByText, normLine(line.text)).push({ time: line.time, index }));
-    for (const cue of notes.lines) groupFor(cuesByText, normLine(cue.text)).push(cue);
-
-    const apply = (cue, target) => {
-      byIndex.set(target.index, cue);
-      matched.add(cue);
-    };
-    for (const [key, cues] of cuesByText) {
-      const targets = targetsByText.get(key);
-      if (!targets) continue;
-      const ranges = [];
-      let low = 0;
-      let high = 0;
-      for (const cue of cues.sort((a, b) => a.time - b.time)) {
-        while (low < targets.length && targets[low].time < cue.time - LINE_NOTE_MAX_DRIFT_MS) low++;
-        high = Math.max(high, low);
-        while (high < targets.length && targets[high].time <= cue.time + LINE_NOTE_MAX_DRIFT_MS) high++;
-        if (high > low) ranges.push({ cue, low, high });
-      }
-
-      for (let start = 0; start < ranges.length;) {
-        let end = start + 1;
-        while (end < ranges.length && ranges[end].low < ranges[end - 1].high) end++;
-        const group = ranges.slice(start, end);
-        start = end;
-
-        if (group.length === 1) {
-          const { cue, low, high } = group[0];
-          let best = low;
-          for (let i = low + 1; i < high; i++) {
-            if (Math.abs(targets[i].time - cue.time) < Math.abs(targets[best].time - cue.time)) best = i;
-          }
-          apply(cue, targets[best]);
-          continue;
-        }
-
-        // 如果全組都還在各自原本的唯一時間點，保留穩定錨點。換過時間軸時，
-        // 由前／後各找一組守順序的配對；只有兩端都得到同一組才套用。
-        const exact = group.map(({ cue, low, high }) => {
-          let i = low;
-          while (i < high && targets[i].time < cue.time) i++;
-          return i < high && targets[i].time === cue.time && targets[i + 1]?.time !== cue.time ? i : -1;
-        });
-        if (exact.every((i, k) => i >= 0 && (!k || i > exact[k - 1]))) {
-          group.forEach(({ cue }, k) => apply(cue, targets[exact[k]]));
-          continue;
-        }
-        let prior = -1;
-        const earliest = group.map(({ low }) => (prior = Math.max(low, prior + 1)));
-        let next = targets.length;
-        const unique = group.every(({ high, low }, k) => earliest[k] < high && earliest[k] >= low)
-          && group.slice().reverse().every(({ high }, k) => {
-            next = Math.min(high - 1, next - 1);
-            return next === earliest[group.length - 1 - k];
-          })
-          && earliest.every((i, k) => !k || (
-            targets[i].time > targets[earliest[k - 1]].time && group[k].cue.time > group[k - 1].cue.time
-          ));
-        if (unique) group.forEach(({ cue }, k) => apply(cue, targets[earliest[k]]));
-      }
+    const orphans = [];
+    for (const item of notes.lines) {
+      const key = normLine(item.text);
+      let best = -1;
+      let bestGap = Infinity;
+      parsedLines.forEach((line, i) => {
+        if (byIndex.has(i) || normLine(line.text) !== key) return;
+        const gap = Math.abs(line.time - item.time);
+        if (gap <= LINE_NOTE_MAX_DRIFT_MS && gap < bestGap) { best = i; bestGap = gap; }
+      });
+      if (best >= 0) byIndex.set(best, item);
+      else orphans.push(item);
     }
-    return { byIndex, orphans: notes.lines.filter(cue => !matched.has(cue)) };
+    return { byIndex, orphans };
   }
 
   function lineNoteHtml(i, item) {
