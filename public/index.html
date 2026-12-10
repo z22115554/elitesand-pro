@@ -391,6 +391,9 @@
         <button class="nav-item nav-item--sub" data-nav="setlist" data-parent="settings" type="button">
           <span class="nav-label" data-i18n="nav.sub.setlist">歌單畫面</span>
         </button>
+        <button class="nav-item nav-item--sub" data-nav="overlay-show" data-parent="settings" type="button" data-new-feature="alert-show-nav">
+          <span class="nav-label" data-i18n="nav.sub.overlayShow">觀眾演出</span>
+        </button>
         <button class="nav-item nav-item--sub" data-nav="christmas" data-parent="settings" type="button" data-i18n-title="nav.christmas" hidden>
           <span class="nav-label" data-i18n="nav.christmas"></span>
           <span class="nav-sub" data-i18n="nav.christmasLimited"></span>
@@ -399,7 +402,7 @@
           <span class="nav-label" data-i18n="nav.moon">中秋活動</span>
           <span class="nav-sub" data-i18n="nav.moonLimited">（限時開放）</span>
         </button>
-        <button class="nav-item nav-item--sub" data-nav="public-request" data-parent="twitch" type="button" data-new-feature="alert-show-nav">
+        <button class="nav-item nav-item--sub" data-nav="public-request" data-parent="twitch" type="button">
           <span class="nav-label" data-i18n="nav.publicRequest">公開點歌頁</span>
           <span id="public-request-nav-badge" class="pi-badge" hidden>0</span>
         </button>
@@ -2380,6 +2383,19 @@
             </div>
           </section>
 
+          <section class="card" aria-labelledby="public-request-overlay-link-title">
+            <div class="playlist-head">
+              <div>
+                <p id="public-request-overlay-link-title" class="eyebrow m-0" data-i18n="overlayShow.title">觀眾演出</p>
+                <p class="sub" data-i18n="publicRequest.overlayMovedHint">點歌明信片、揪團、訂閱與斗內演出已集中到「畫面 → 觀眾演出」。</p>
+              </div>
+              <button id="public-request-open-overlay-show" class="btn btn-sm" type="button" data-i18n="publicRequest.openOverlayShow">前往觀眾演出</button>
+            </div>
+          </section>
+
+        </div><!-- /view public-request -->
+
+        <div class="view content-col" data-view="overlay-show">
           <section id="overlay-show-card" class="card overlay-show-card" aria-labelledby="overlay-show-title" data-new-feature="overlay-show">
             <div class="playlist-head">
               <div>
@@ -2456,7 +2472,7 @@
             </div>
           </section>
 
-        </div><!-- /view public-request -->
+        </div><!-- /view overlay-show -->
 
         <!-- ═══ 視圖：BGM 待機音樂（仿歌回救星雙軌切換：唱歌時自動暫停，唱完自動恢復）═══ -->
         <div class="view content-col" data-view="bgm">

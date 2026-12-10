@@ -30,6 +30,7 @@
     sections: 'nav.songLibrary',
     settings: 'nav.output',
     setlist: 'nav.output',
+    'overlay-show': 'nav.output',
     moon: 'nav.output',
     halloween: 'nav.output',
     twitch: 'nav.requests',
@@ -39,6 +40,9 @@
   };
 
   const views = document.querySelectorAll('.view[data-view]');
+  document.getElementById('public-request-open-overlay-show')?.addEventListener('click', () => {
+    document.querySelector('.nav-item[data-nav="overlay-show"]')?.click();
+  });
   const content = document.querySelector('.content');
   const subnav = document.getElementById('subnav');
 

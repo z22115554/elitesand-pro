@@ -161,7 +161,7 @@ test('all advanced copy resolves in all five locales', () => {
 test('viewer requests page tour: first visit starts it, every target exists, replay button is on the page', () => {
   const steps = tour.PUBLIC_REQUEST_STEPS;
   ok(steps.length >= 8, 'Viewer requests tour should cover the request page and the viewer shows');
-  ok(steps.every((step) => step.view === 'public-request'), 'All steps belong to the request page');
+  ok(steps.every((step) => step.view === 'public-request' || step.view === 'overlay-show'), 'All steps belong to the request page or viewer shows');
   ok(steps[0].id === 'public-request-intro' && steps[steps.length - 1].id === 'public-request-manage', 'Starts with the request page, ends with the shows window');
   for (const step of steps) {
     for (const selector of [step.target, step.fallbackTarget].filter(Boolean)) ok(page.includes(`id="${selector.slice(1)}"`), `Missing ${selector}`);

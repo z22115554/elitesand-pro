@@ -353,7 +353,7 @@ test('訂閱演出：面板入口標 NEW、設定不存 localStorage、每一種
   const panel = read('public/index.html');
   ok(/id="alert-show-group"[^>]*data-new-feature="alert-show"/.test(panel));
   ok(/class="label alert-show-label">[^\n]{0,120}data-new-badge-slot/.test(panel), 'NEW 放在這一組的標題旁');
-  ok(/data-nav="public-request"[^>]*data-new-feature="alert-show-nav"/.test(panel), '入口導覽項目也要標 NEW');
+  ok(/data-nav="overlay-show"[^>]*data-new-feature="alert-show-nav"/.test(panel), '入口導覽項目也要標 NEW');
   ok(panel.includes('<script src="/js/app-alert-show.js"></script>'));
   ok(panel.includes('id="overlay-show-raid-mode"') && panel.includes('data-raid-card-only'));
   const badges = read('public/js/new-badges.js');

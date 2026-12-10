@@ -320,7 +320,9 @@
     ['alerts', '#alert-show-group'],
     ['manage', '#alert-show-open'],
   ].map(([id, target, fallbackTarget]) => ({
-    id: `public-request-${id}`, view: 'public-request', target,
+    id: `public-request-${id}`,
+    view: ['overlay', 'postcard', 'raid', 'alerts', 'manage'].includes(id) ? 'overlay-show' : 'public-request',
+    target,
     ...(fallbackTarget ? { fallbackTarget } : {}),
     // 觀眾演出卡片很高，外面常放不下導覽卡：允許放進卡片裡
     cardInside: id === 'overlay',
