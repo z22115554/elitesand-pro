@@ -129,21 +129,25 @@ test('two viewers of the same settings can disable different alert variants with
 });
 
 test('the server rejects disabling the last available variant without enabling a different variant', () => {
+  const catalog = require('../public/alert-show/catalog.json');
+  const g1Count = catalog.tiers.find((t) => t.id === 'g1').variants.length;
+  const initialOff = [];
+  for (let i = 0; i < g1Count - 2; i++) initialOff.push(`g1:${i}`);
   const service = createOverlayShow({ store: { load: () => null, save() {} } });
-  service.updateSettings({ alerts: { off: ['g1:0', 'g1:1', 'g1:2', 'r1:1'] } });
+  service.updateSettings({ alerts: { off: [...initialOff, 'r1:1'] } });
   const a = variantPanel(service.getSettings()), b = variantPanel(service.getSettings());
-  a.toggle(3, false);
-  b.toggle(4, false);
+  a.toggle(g1Count - 2, false);
+  b.toggle(g1Count - 1, false);
   const write = handlers(service)['overlay-show:settings:update'];
   for (const f of [a, b]) {
     const { patch, done } = f.requests[0];
     const response = request(write, patch);
     done?.(response.settings);
   }
-  assert.deepEqual(service.getSettings().alerts.off, ['g1:0', 'g1:1', 'g1:2', 'g1:3', 'r1:1']);
+  assert.deepEqual(service.getSettings().alerts.off, [...initialOff, `g1:${g1Count - 2}`, 'r1:1']);
   assert.deepEqual(a.notices, []);
   assert.deepEqual(b.notices, [['alertShow.keepOne', 'error']]);
   const beforeInvalid = service.getSettings().alerts.off;
-  const ignored = service.updateSettings({ alerts: { variantChange: { tier: 'g1', index: '4', enabled: false } } });
+  const ignored = service.updateSettings({ alerts: { variantChange: { tier: 'g1', index: String(g1Count - 1), enabled: false } } });
   assert.deepEqual(ignored.alerts.off, beforeInvalid);
 });
