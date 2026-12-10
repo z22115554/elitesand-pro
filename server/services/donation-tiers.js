@@ -55,7 +55,7 @@ const DEFAULT_DONATIONS = Object.freeze({
   themesOff: Object.freeze([]),
 });
 
-const LIMITS = Object.freeze({ minTwdMax: 100000, stepMax: 10000000, amountMax: 100000000, holdExtraSecMax: 30 });
+const LIMITS = Object.freeze({ minTwdMax: 100000, stepMax: 10000000, amountMax: 100000000, holdExtraSecMax: 20 });
 
 function clampInt(value, fallback, min, max) {
   const n = Number(value);

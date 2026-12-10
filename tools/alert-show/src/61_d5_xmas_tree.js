@@ -472,4 +472,4 @@ function xt9_scene(ctx, t) {
   if (t >= T.charge && t < B) flash(ctx, ei(lin(t, T.charge, B)) * 0.18, '#ffe6b0');
 }
 function xt9_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9_scene }); }
-VARS.d5[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d5, hold: true };
+VARS.d5[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d5, hold: true, holdAudio: { cut: 7.663, beat: 0.397, loopAt: 7.146 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD

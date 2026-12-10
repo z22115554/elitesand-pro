@@ -5297,12 +5297,12 @@ function donorName() {
 }
 const FONT_DON = [];   // 留言用的字型（Noto 900）已經在 FONT_FAMS 裡
 function fontsForDon() { for (const f of FONT_FAMS.concat(FONT_DON)) { try { document.fonts.load(f, P.name + P.msg + P.amountText); } catch (e) {} } }
-// Hold the last scene: the donation settings can keep the final scene (name, amount, message on screen) up for 0-30 more seconds.
+// Hold the last scene: the donation settings can keep the final scene (name, amount, message on screen) up for 0-20 more seconds.
 // Only themes registered with hold: true get longer: holdSec is added to CFG.dur and DUR, and runV2's exit follows CFG.dur.
 // Ambient motion (snow, stars, the character's idle moves) keeps using the real t; one-off cues before the exit use donEndT(t).
 function cleanHold(v) {
   const n = typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : 0;
-  return Number.isNaN(n) ? 0 : Math.min(30, Math.max(0, n));
+  return Number.isNaN(n) ? 0 : Math.min(20, Math.max(0, n));
 }
 P.holdSec = 0;
 function donEndT(t, at = 12.45) { const h = CFG.holdSec || 0; return t <= at ? t : Math.max(at, t - h); }   // stays at `at` during the hold, then carries on
@@ -7664,7 +7664,7 @@ function xs8_scene(ctx, t) {
   ctx.restore();
 }
 function xs8_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8_scene }); }
-VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true };
+VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
 
 // ======================= d5 theme 9: tree lighting (rewritten 2026-12-10) =======================
 // A dark, snowy night in a small plaza. The big illustrated tree is only a cold silhouette until a little guide light
@@ -8139,7 +8139,7 @@ function xt9_scene(ctx, t) {
   if (t >= T.charge && t < B) flash(ctx, ei(lin(t, T.charge, B)) * 0.18, '#ffe6b0');
 }
 function xt9_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9_scene }); }
-VARS.d5[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d5, hold: true };
+VARS.d5[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d5, hold: true, holdAudio: { cut: 7.663, beat: 0.397, loopAt: 7.146 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
 // ======================= 斗內 d5・主題 10「雪花水晶球」（2026-12-10 重製） =======================
 // 劇本（對音效 d5_10.ogg）：雪夜的原野，一顆大水晶球從天上落下（0.98 重重落地、1.31／1.64 彈兩下，有擠壓和影子）
 //   → 1.62～3.6 被搖晃，球裡下起大風雪；底座的金色名牌慢慢刻出斗內者的名字
@@ -8631,7 +8631,7 @@ function xg10_d5(ctx, t) {
   const keep = exitV2.center, po = xg10_pose(Math.min(t, XG10_T.dur - 0.6)); exitV2.center = [po.x, po.cy];
   try { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xg10_scene }); } finally { exitV2.center = keep; }
 }
-VARS.d5[10] = { name: '雪花水晶球', fn: xg10_d5, dur: XG10_T.dur, hold: true };
+VARS.d5[10] = { name: '雪花水晶球', fn: xg10_d5, dur: XG10_T.dur, hold: true, holdAudio: { cut: 8.385, beat: 0.435, loopAt: 7.83 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
 
 // ======================= 時間軸與輸出 =======================
 const SCN = { teaser: sceneTeaser, black: sceneBlack, burst: sceneBurst, montage: sceneMontage, laser: sceneLaser, ink: sceneInk, main: sceneMain, exit: sceneExit };

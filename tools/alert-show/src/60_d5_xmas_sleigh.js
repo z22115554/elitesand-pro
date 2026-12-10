@@ -699,4 +699,4 @@ function xs8_scene(ctx, t) {
   ctx.restore();
 }
 function xs8_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8_scene }); }
-VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true };
+VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD

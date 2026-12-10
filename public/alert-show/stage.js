@@ -32,10 +32,124 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
+  // ─── 最後一幕延長的配樂（Web Audio）───
+  // 主題有登記 holdAudio、而且這次有延長：主檔 0～cut → 輕柔循環版（_loop.ogg）播 holdSec 秒 → 主檔從 cut 播到結尾，
+  // 兩個接點交叉淡化，所以收尾音效照樣對上退場動畫。其他情況照舊用 new Audio 播主檔。
+  // 循環版載入失敗：只播主檔的兩段、延長期間安靜；主檔也載不到（或沒有 Web Audio）：退回 new Audio。
+  var HOLD_XFADE = 0.5;
+  var audioCtx = null;   // 只開一個，之後的演出重用
+  var holdNodes = null;
+  var bufferJobs = {};
+
+  function getAudioContext() {
+    if (audioCtx) return audioCtx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { audioCtx = new AC(); } catch (_) { audioCtx = null; }
+    return audioCtx;
+  }
+
+  function loadBuffer(ctx, url) {
+    if (!bufferJobs[url]) {
+      bufferJobs[url] = fetch(url).then(function (res) {
+        if (!res.ok) throw new Error('http ' + res.status);
+        return res.arrayBuffer();
+      }).then(function (data) {
+        return new Promise(function (resolve, reject) {
+          var job = ctx.decodeAudioData(data, resolve, reject);
+          if (job && typeof job.then === 'function') job.then(resolve, reject);
+        });
+      }).catch(function () { delete bufferJobs[url]; return null; });   // 下次再試；這次當作沒有
+    }
+    return bufferJobs[url];
+  }
+
+  function withTimeout(job, ms) {
+    return Promise.race([job, new Promise(function (resolve) { setTimeout(function () { resolve(null); }, ms); })]);
+  }
+
+  /** 這次要不要走三段配樂：主題有登記 holdAudio，而且引擎算出來的長度比原長度多 0.1 秒以上。 */
+  function holdPlan(entry, duration) {
+    var meta = entry && entry.hold && entry.holdAudio;
+    if (!meta) return null;
+    var hold = Number(duration) - Number(entry.dur);
+    var cut = Number(meta.cut), beat = Number(meta.beat), loopAt = Number(meta.loopAt);
+    if (!(hold >= 0.1) || !(cut > 0) || !(beat > 0) || !(loopAt >= 0)) return null;
+    return { cut: cut, beat: beat, loopAt: loopAt, hold: hold };
+  }
+
+  function fadeCurve(up) {
+    var curve = new Float32Array(32);
+    for (var i = 0; i < 32; i++) { var k = i / 31; curve[i] = up ? Math.sin(k * Math.PI / 2) : Math.cos(k * Math.PI / 2); }
+    return curve;
+  }
+
+  /** 排三段：主檔第一段、循環版（loop=true）、主檔第二段。回傳所有節點（停的時候全部停掉、斷開）。 */
+  function scheduleHold(ctx, out, main, loop, o) {
+    var x = Math.min(HOLD_XFADE, o.hold / 2), a = o.when + o.cut - x / 2, b = a + o.hold, nodes = [];
+    function voice(buffer, level) {
+      var source = ctx.createBufferSource(), gain = ctx.createGain();
+      source.buffer = buffer; gain.gain.value = level;
+      source.connect(gain); gain.connect(out); nodes.push(source, gain);
+      return { source: source, gain: gain };
+    }
+    var first = voice(main, 1);
+    first.source.start(o.when, 0);
+    first.gain.gain.setValueCurveAtTime(fadeCurve(false), a, x);
+    first.source.stop(a + x + 0.05);
+    var nudge = 0;
+    if (loop) {
+      var mid = voice(loop, 0), len = loop.duration;
+      mid.source.loop = true; mid.source.loopStart = 0; mid.source.loopEnd = len;
+      mid.source.start(a, (((o.loopAt - x / 2) % len) + len) % len);   // 從主檔停的那一拍接下去
+      mid.gain.gain.setValueCurveAtTime(fadeCurve(true), a, x);
+      mid.gain.gain.setValueCurveAtTime(fadeCurve(false), b, x);
+      mid.source.stop(b + x + 0.05);
+      // 接回主檔時對齊循環版的拍子（最多挪半拍），交叉淡化時兩邊的拍點不會打架
+      var phase = (((o.loopAt + o.hold) % o.beat) + o.beat) % o.beat;
+      nudge = phase > o.beat / 2 ? phase - o.beat : phase;
+    }
+    var last = voice(main, 0);
+    last.source.start(b, Math.max(0, o.cut + nudge - x / 2));
+    last.gain.gain.setValueCurveAtTime(fadeCurve(true), b, x);
+    return nodes;
+  }
+
+  function stopHoldAudio() {
+    if (!holdNodes) return;
+    holdNodes.forEach(function (node) {
+      try { if (typeof node.stop === 'function') node.stop(); } catch (_) { /* 已經停了 */ }
+      try { node.disconnect(); } catch (_) { /* 已經斷開 */ }
+    });
+    holdNodes = null;
+  }
+
+  /** 開始播聲音：有延長就排三段，否則（或排不起來）照舊 new Audio。 */
+  function startSound(tier, variant, volume, plan, buffers) {
+    var ctx = plan && buffers ? getAudioContext() : null;
+    if (plan && buffers && buffers[0] && ctx) {
+      try {
+        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume().catch(function () {});
+        var out = ctx.createGain();
+        out.gain.value = volume;
+        out.connect(ctx.destination);
+        holdNodes = scheduleHold(ctx, out, buffers[0], buffers[1], { when: ctx.currentTime + 0.03, cut: plan.cut, beat: plan.beat, loopAt: plan.loopAt, hold: plan.hold });
+        holdNodes.push(out);
+        return 'hold';
+      } catch (_) { stopHoldAudio(); }
+    }
+    audio = new Audio('sfx/' + tier + '_' + variant + '.ogg');
+    audio.volume = volume;
+    var started = audio.play();
+    if (started && typeof started.catch === 'function') started.catch(function () { /* 瀏覽器擋自動播放時只少了聲音 */ });
+    return 'audio';
+  }
+
   function stop(reason) {
     token += 1;
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     if (audio) { try { audio.pause(); } catch (_) { /* 已經停了 */ } audio = null; }
+    stopHoldAudio();
     clearCanvas();
     if (current) { post('ended', { id: current.id, reason: reason || 'stopped' }); current = null; }
   }
@@ -94,41 +208,45 @@
       window.setLang(lang);
       if (don) window.setDonation(don); else window.setName(name);
       var duration = Number(window.DUR) || 4;
-
-      if (volume > 0 && !message.muted) {
-        audio = new Audio('sfx/' + tier + '_' + variant + '.ogg');
-        audio.volume = volume;
-        var started = audio.play();
-        if (started && typeof started.catch === 'function') started.catch(function () { /* 瀏覽器擋自動播放時只少了聲音 */ });
-      }
-
-      var t0 = performance.now();
-      var frames = 0;
-      var slow = 0;
-      var worst = 0;
-      var lastNow = t0;
-      post('started', { id: current.id, tier: tier, variant: variant, duration: duration });
-      var loop = function (now) {
+      var sound = volume > 0 && !message.muted;
+      var plan = sound ? holdPlan(list[variant], duration) : null;
+      var ctx = plan ? getAudioContext() : null;
+      var base = 'sfx/' + tier + '_' + variant;
+      // 延長的配樂要先把兩個檔解碼好才能排時間；最多等 3 秒，等不到就照舊播主檔
+      var buffers = ctx ? withTimeout(Promise.all([loadBuffer(ctx, base + '.ogg'), loadBuffer(ctx, base + '_loop.ogg')]), 3000) : Promise.resolve(null);
+      return buffers.then(function (decoded) {
         if (mine !== token) return;
-        var t = (now - t0) / 1000;
-        var gap = now - lastNow;
-        lastNow = now;
-        if (frames > 0) { if (gap > 34) slow += 1; if (gap > worst) worst = gap; }
-        frames += 1;
-        if (t >= duration) {
-          raf = 0;
-          clearCanvas();
-          var done = current;
-          current = null;
-          audio = null;
-          window.__alertStagePerf = { tier: tier, variant: variant, frames: frames, slowFrames: slow, worstGapMs: Math.round(worst), fps: Math.round(frames / duration) };
-          post('ended', { id: done ? done.id : '', reason: 'finished', perf: window.__alertStagePerf });
-          return;
-        }
-        window.draw(t);
+        var lead = sound && startSound(tier, variant, volume, plan, decoded) === 'hold' ? 30 : 0;   // Web Audio 排在 30 ms 後開始，畫面跟著晚 30 ms
+
+        var t0 = performance.now() + lead;
+        var frames = 0;
+        var slow = 0;
+        var worst = 0;
+        var lastNow = t0;
+        post('started', { id: current.id, tier: tier, variant: variant, duration: duration });
+        var loop = function (now) {
+          if (mine !== token) return;
+          var t = Math.max(0, (now - t0) / 1000);
+          var gap = now - lastNow;
+          lastNow = now;
+          if (frames > 0) { if (gap > 34) slow += 1; if (gap > worst) worst = gap; }
+          frames += 1;
+          if (t >= duration) {
+            raf = 0;
+            clearCanvas();
+            var done = current;
+            current = null;
+            audio = null;
+            stopHoldAudio();
+            window.__alertStagePerf = { tier: tier, variant: variant, frames: frames, slowFrames: slow, worstGapMs: Math.round(worst), fps: Math.round(frames / duration) };
+            post('ended', { id: done ? done.id : '', reason: 'finished', perf: window.__alertStagePerf });
+            return;
+          }
+          window.draw(t);
+          raf = requestAnimationFrame(loop);
+        };
         raf = requestAnimationFrame(loop);
-      };
-      raf = requestAnimationFrame(loop);
+      });
     }).catch(function (err) {
       if (mine !== token) return;
       clearCanvas();
@@ -200,7 +318,7 @@
   });
 
   // 給效能量測與自動化測試用（同源頁面才碰得到）。
-  window.__alertStage = { play: play, stop: stop, applyCharacter: applyCharacter };
+  window.__alertStage = { play: play, stop: stop, applyCharacter: applyCharacter, holdPlan: holdPlan, scheduleHold: scheduleHold, startSound: startSound };
 
   // 引擎自己把畫面畫成「背景透明」之前，先確保畫布是空的。
   P.bg = "0";

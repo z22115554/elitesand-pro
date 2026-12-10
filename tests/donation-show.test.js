@@ -9,9 +9,8 @@ const { createOverlayShow } = require('../server/services/overlay-show');
 const registerOverlayShowHandlers = require('../server/routes/handlers/overlay-show');
 
 // 預設假裝還沒有任何斗內畫面，秒數走備用表；測畫面清單的地方自己帶 donationCatalog
-function makeService({ donationCatalog = [], random } = {}) {
+function makeService({ donationCatalog = [], random, saved = null } = {}) {
   const sent = [];
-  let saved = null;
   const service = createOverlayShow({
     emit: (event, payload) => sent.push({ event, payload }),
     store: { load: () => saved, save: (value) => { saved = value; } },
@@ -82,10 +81,15 @@ test('主題設定：記取消勾選的主題，新主題預設會加入；只�
   assert.deepEqual(tiers.normalizeDonationSettings({ minTwd: 5 }, { themesOff: [3] }).themesOff, [3], '沒帶就沿用');
 });
 
-test('最後一幕延長：預設 0 秒、限制為 0～30 的整數、部分更新沿用原值', () => {
+test('最後一幕延長：預設 0 秒、限制為 0～20 的整數、部分更新沿用原值', () => {
   assert.equal(tiers.normalizeDonationSettings().holdExtraSec, 0);
   assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: -5 }).holdExtraSec, 0);
-  assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: 31 }).holdExtraSec, 30);
+  assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: 20 }).holdExtraSec, 20);
+  assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: 25 }).holdExtraSec, 20);
+  assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: 30 }).holdExtraSec, 20);
+  assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: 31 }).holdExtraSec, 20);
+  const { service } = makeService({ saved: { donations: { holdExtraSec: 30 } } });
+  assert.equal(service.getSettings().donations.holdExtraSec, 20);
   assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: '無效' }, { holdExtraSec: 7 }).holdExtraSec, 0);
   assert.equal(tiers.normalizeDonationSettings({ holdExtraSec: 4.6 }).holdExtraSec, 5);
   assert.equal(tiers.normalizeDonationSettings({ showMessage: false }, { holdExtraSec: 7 }).holdExtraSec, 7);
@@ -108,6 +112,42 @@ test('只有支援延長的主題會增加排程時間與 holdSec，實際斗內
   assert.ok(service.test('donation', { tier: 'd5', variant: 1 }));
   assert.equal(plays().at(-1).durationMs, 13000);
   assert.equal(plays().at(-1).payload.holdSec, 0);
+});
+
+const HOLD_CATALOG = [{ id: 'd5', variants: [{ index: 0, dur: 12.5, hold: true }] }];
+
+test('取出斗內準備開演時才看後面有沒有通知，最後一場仍可延長', () => {
+  const { service, plays } = makeService({ donationCatalog: HOLD_CATALOG });
+  service.updateSettings({ donations: { enabled: true, holdExtraSec: 7 } });
+  assert.ok(service.test('alert', { tier: 'sub' }));
+  const first = service.handleDonation({ amount: 5000 });
+  const last = service.handleDonation({ amount: 5000 });
+  assert.ok(first.ok && last.ok);
+  assert.equal(plays().length, 1);
+
+  service.skip();
+  assert.equal(plays().at(-1).id, first.id);
+  assert.equal(plays().at(-1).durationMs, 12500);
+  assert.equal(plays().at(-1).payload.holdSec, 0);
+
+  service.skip();
+  assert.equal(plays().at(-1).id, last.id);
+  assert.equal(plays().at(-1).durationMs, 19500);
+  assert.equal(plays().at(-1).payload.holdSec, 7);
+});
+
+test('唱歌時等待中的通知也會讓面板斗內試播略過延長', () => {
+  const { service, plays } = makeService({ donationCatalog: HOLD_CATALOG });
+  service.updateSettings({ donations: { holdExtraSec: 7 }, raid: { enabled: true } });
+  service.setSongState(true);
+  const raid = service.handleRaid({ fromName: 'Raider', viewers: 10 });
+  assert.ok(raid.ok && raid.waiting);
+  assert.equal(plays().length, 0);
+  assert.ok(service.test('donation', { tier: 'd5', variant: 0 }));
+  assert.equal(plays().length, 1);
+  assert.equal(plays()[0].kind, 'donation');
+  assert.equal(plays()[0].durationMs, 12500);
+  assert.equal(plays()[0].payload.holdSec, 0);
 });
 
 test('金額換算：外幣換成約當新台幣分級，金額文字照幣別排', () => {

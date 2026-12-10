@@ -1,7 +1,14 @@
-"""Regenerate the three Christmas d5 mixes with NumPy and /usr/bin/ffmpeg."""
+"""Regenerate the three Christmas d5 mixes with NumPy and /usr/bin/ffmpeg.
+
+Each theme n gets d5_<n>.ogg (the 13 s mix) and d5_<n>_loop.ogg: a softer music-box version of the same tune
+(melody, harmony, sleigh bells, string pad) that loops seamlessly for "hold the last scene". With a hold the stage
+plays d5_<n>.ogg up to HOLD[n]['cut'], loops d5_<n>_loop.ogg (entering it at HOLD[n]['loopAt']) for holdSec, then
+plays d5_<n>.ogg on from the cut. The same numbers are registered in the engine (VARS.d5[n].holdAudio).
+"""
 import math
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import wave
 
@@ -10,6 +17,11 @@ import numpy as np
 RATE = 48000
 DURATION = 13
 OUTPUT = Path(__file__).resolve().parents[2] / 'public/alert-show/sfx'
+# Cut point (a bar line near the start of the last scene), beat length, and where the loop picks up at the cut.
+HOLD = {8: {'cut': 7.68, 'beat': .378, 'loopAt': 7.56},
+        9: {'cut': 7.663, 'beat': .397, 'loopAt': 7.146},
+        10: {'cut': 8.385, 'beat': .435, 'loopAt': 7.83}}
+LOOP_GAIN_DB = -6
 # Pitch in MIDI semitones, duration in beats. These are the melody alone.
 JINGLE = [
     (76,.5),(76,.5),(76,1),(76,.5),(76,.5),(76,1),
@@ -40,8 +52,8 @@ CHORDS = {'C': (48,55,60,64,67), 'F': (41,53,60,65,69),
 
 
 class Mix:
-    def __init__(self, seed):
-        self.bus = np.zeros((RATE * DURATION, 2))
+    def __init__(self, seed, seconds=DURATION):
+        self.bus = np.zeros((round(RATE * seconds), 2))
         self.random = np.random.default_rng(seed)
 
     def add(self, at, signal, amp, pan=0):
@@ -102,26 +114,44 @@ class Mix:
             envelope = np.minimum(1, t * 190) * np.exp(-t * 10)
         self.add(at, voice * envelope, amp, pan)
 
-    def finish(self):
+    def room(self):
         dry = self.bus.copy()
         # Crossfed early reflections and a decorrelated room tail.
         for i, delay in enumerate((.031, .047, .071, .089, .113, .137, .173, .211, .269, .329, .397)):
             n = round(delay * RATE)
             source = dry[:-n, ::-1] if i % 2 else dry[:-n]
             self.bus[n:] += source * (.19 * math.exp(-delay / .16))
+
+    def finish(self):
+        self.room()
         t = np.arange(len(self.bus)) / RATE
         self.bus *= (np.minimum(1, t / .024) * np.clip((13 - t) / .5, 0, 1) ** 1.25)[:, None]
-        # Fit the decoded level of the neighboring d5 mixes with room for Vorbis peaks.
-        target_rms, peak = 10 ** (-16.65 / 20), 10 ** (-1.1 / 20)
-        lo, hi = 0, 12
-        for _ in range(28):
-            gain = (lo + hi) / 2
-            shaped = peak * np.tanh(self.bus * gain / peak)
-            if np.sqrt(np.mean(shaped ** 2)) < target_rms:
-                lo = gain
-            else:
-                hi = gain
-        return peak * np.tanh(self.bus * hi / peak)
+        return level(self.bus, -16.65)
+
+    def finish_loop(self, samples):
+        # Render past the end, then fold the overhang (note releases, room tail) back onto the start:
+        # the result is one period of an endlessly repeating performance, so the loop point has no seam.
+        self.room()
+        out = self.bus[:samples].copy()
+        rest = self.bus[samples:]
+        while len(rest):
+            out[:min(samples, len(rest))] += rest[:samples]
+            rest = rest[samples:]
+        return level(out, -16.65 + LOOP_GAIN_DB)
+
+
+def level(bus, rms_db):
+    # Fit the decoded level of the neighboring d5 mixes with room for Vorbis peaks.
+    target_rms, peak = 10 ** (rms_db / 20), 10 ** (-1.1 / 20)
+    lo, hi = 0, 12
+    for _ in range(28):
+        gain = (lo + hi) / 2
+        shaped = peak * np.tanh(bus * gain / peak)
+        if np.sqrt(np.mean(shaped ** 2)) < target_rms:
+            lo = gain
+        else:
+            hi = gain
+    return peak * np.tanh(bus * hi / peak)
 
 
 def arrange(index, melody, beat, boom, palette, progression):
@@ -182,6 +212,56 @@ def arrange(index, melody, beat, boom, palette, progression):
     return mix.finish()
 
 
+def arrange_loop(index, melody, beat, bars, meter, pickup, lead, progression):
+    # Same tune, soft: music box / glockenspiel melody, music-box broken chords, sleigh bells, string pad.
+    # Loop time 0 is the first downbeat after the pickup; the pickup sits at the end of the loop.
+    total = bars * meter
+    samples = round(total * beat * RATE)
+    mix = Mix(100 + index, total * beat + 4)
+    pos = -pickup
+    for i, (note, length) in enumerate(melody):
+        at = (pos % total) * beat
+        mix.note(at, note, length * beat * .9, .2, lead, (-.16 if i % 2 else .14))
+        mix.note(at + .011, note + 12, length * beat * .5, .045, 'glock', .3)
+        pos += length
+    pos = 0
+    for beats, symbol in progression:
+        at = pos * beat
+        pos += beats
+        notes = CHORDS[symbol]
+        for j in range(beats * 2):
+            n = notes[0] + 12 if j == 0 else notes[1 + j % 4]
+            mix.note(at + j * beat / 2, n, beat * .45, .05 if j % 2 else .062, 'box', (j % 4 - 1.5) * .22)
+        for j, n in enumerate(notes[1:5]):
+            mix.note(at, n, beats * beat * .98, .05, 'strings', (j - 1.5) * .5)
+    for i in range(total):
+        if index == 8 and i % 2 == 1:
+            mix.noise(i * beat, .18, .05, 'jingle', (-1) ** (i // 2) * .4)
+        elif index != 8 and i % meter == 0:
+            mix.noise(i * beat, .18, .034, 'jingle', (-1) ** (i // meter) * .4)
+    assert pos == total, (index, pos, total)
+    return mix.finish_loop(samples)
+
+
+def write_ogg(stereo, target, temp):
+    wav = Path(temp) / 'mix.wav'
+    with wave.open(str(wav), 'wb') as out:
+        out.setparams((2, 2, RATE, 0, 'NONE', 'not compressed'))
+        out.writeframes(np.round(stereo * 32767).astype('<i2').tobytes())
+    subprocess.run(['/usr/bin/ffmpeg', '-v', 'error', '-y', '-i', str(wav),
+                    '-c:a', 'libvorbis', '-q:a', '5', str(target)], check=True)
+
+
+LOOPS = [
+    (8, JINGLE, .378, 8, 4, 0, 'glock',
+     [(4, 'C'), (4, 'C'), (3, 'F'), (1, 'C'), (4, 'G7'), (4, 'C'), (4, 'C'), (3, 'F'), (1, 'C'), (2, 'G7'), (2, 'C')]),
+    (9, TREE, .397, 9, 3, 1, 'box',
+     [(3, 'C'), (3, 'C'), (2, 'F'), (2, 'G7'), (2, 'C'), (1, 'G'), (3, 'C'), (3, 'C'), (2, 'F'), (2, 'G7'), (3, 'C'), (1, 'G')]),
+    (10, WISH, .435, 8, 3, 1, 'box',
+     [(3, 'C'), (2, 'F'), (1, 'D'), (2, 'G'), (3, 'G7'), (3, 'Am'), (3, 'F'), (2, 'Dm'), (2, 'G7'), (2, 'C'), (1, 'G')]),
+]
+
+
 def main():
     scores = [
         (8, JINGLE, .378, 6.26, ('keys', 'glock'),
@@ -196,14 +276,11 @@ def main():
           (3, 'Am'), (3, 'F'), (2, 'Dm'), (2, 'G7'), (3, 'C'), (2, 'F'), (3, 'C')]),
     ]
     with TemporaryDirectory() as temp:
-        wav = Path(temp) / 'mix.wav'
-        for score in scores:
-            stereo = arrange(*score)
-            with wave.open(str(wav), 'wb') as out:
-                out.setparams((2, 2, RATE, 0, 'NONE', 'not compressed'))
-                out.writeframes(np.round(stereo * 32767).astype('<i2').tobytes())
-            subprocess.run(['/usr/bin/ffmpeg', '-v', 'error', '-y', '-i', str(wav),
-                            '-c:a', 'libvorbis', '-q:a', '5', str(OUTPUT / f'd5_{score[0]}.ogg')], check=True)
+        # --loops-only leaves the main mixes alone (re-encoding gives the same audio in a new Ogg stream serial).
+        for score in ([] if '--loops-only' in sys.argv else scores):
+            write_ogg(arrange(*score), OUTPUT / f'd5_{score[0]}.ogg', temp)
+        for loop in LOOPS:
+            write_ogg(arrange_loop(*loop), OUTPUT / f'd5_{loop[0]}_loop.ogg', temp)
 
 
 if __name__ == '__main__':

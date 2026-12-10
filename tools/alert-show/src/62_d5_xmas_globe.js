@@ -489,4 +489,4 @@ function xg10_d5(ctx, t) {
   const keep = exitV2.center, po = xg10_pose(Math.min(t, XG10_T.dur - 0.6)); exitV2.center = [po.x, po.cy];
   try { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xg10_scene }); } finally { exitV2.center = keep; }
 }
-VARS.d5[10] = { name: '雪花水晶球', fn: xg10_d5, dur: XG10_T.dur, hold: true };
+VARS.d5[10] = { name: '雪花水晶球', fn: xg10_d5, dur: XG10_T.dur, hold: true, holdAudio: { cut: 8.385, beat: 0.435, loopAt: 7.83 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD

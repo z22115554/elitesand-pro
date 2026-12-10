@@ -608,7 +608,7 @@ test('斗內演出：引擎清洗留言（控制字元、換行、最多 140 字
   }
 });
 
-test('斗內演出：最後一幕延長（holdSec）只對登記 hold 的主題（8～10）有效，夾在 0～30 秒，目錄的秒數仍是原長度', () => {
+test('斗內演出：最後一幕延長（holdSec）只對登記 hold 的主題（8～10）有效，夾在 0～20 秒，目錄的秒數仍是原長度', () => {
   const vm = require('vm');
   const { buildEngine, loadEngine } = require('../tools/alert-show/build');
   const win = loadEngine(buildEngine());
@@ -620,7 +620,9 @@ test('斗內演出：最後一幕延長（holdSec）只對登記 hold 的主題�
     eq(don(v, 0).dur, 13);
   }
   for (const v of [0, 4, 7]) eq(don(v, 10).dur, 13, `d5:${v} 不支援延長，holdSec 要被忽略`);
-  eq(don(8, 999).dur, 43, '超過 30 秒夾到 30');
+  eq(don(8, 999).dur, 33, '超過 20 秒夾到 20');
+  eq(don(8, 20).dur, 33, '20 秒是上限');
+  eq(don(8, 25).dur, 33, '25 秒也夾到 20');
   eq(don(8, -5).dur, 13, '負數夾到 0');
   for (const bad of ["'abc'", 'NaN', 'null', 'undefined', 'true', '[]', '{}']) eq(don(8, bad).dur, 13, `亂值 ${bad} 當 0`);
   eq(don(8, "'7.5'").dur, 20.5, '數字字串照數字');
@@ -630,6 +632,88 @@ test('斗內演出：最後一幕延長（holdSec）只對登記 hold 的主題�
   eq(d5.variants.filter((v) => v.hold).map((v) => v.index).join(','), '8,9,10', '目錄只有 8～10 標 hold');
   ok(d5.variants.filter((v) => !v.hold).every((v) => !('hold' in v)), '不支援的主題不輸出 hold 欄位');
   eq(d5.variants.slice(8).map((v) => v.dur).join(','), '13,13,13', '目錄的秒數是不延長的原長度');
+});
+
+test('斗內演出：延長時的配樂——有循環版音檔、三段排程（主檔→循環→主檔）、holdSec=0 照舊 new Audio、循環版載不到就退回', () => {
+  const vm = require('vm');
+  for (const v of [8, 9, 10]) ok(fs.existsSync(path.join(ROOT, 'public/alert-show/sfx', `d5_${v}_loop.ogg`)), `缺 d5_${v}_loop.ogg`);
+  // 引擎登記的切點要跟合成腳本一致（換曲子時兩邊一起改）
+  const synth = read('tools/alert-show/synthesize-xmas.py');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  const eng = loadEngine(buildEngine());
+  for (const v of [8, 9, 10]) {
+    const meta = JSON.parse(vm.runInContext(`JSON.stringify(VARS.d5[${v}].holdAudio)`, eng));
+    const m = synth.match(new RegExp(`${v}: \\{'cut': ([\\d.]+), 'beat': ([\\d.]+), 'loopAt': ([\\d.]+)\\}`));
+    ok(m, `合成腳本缺主題 ${v} 的切點`);
+    eq([meta.cut, meta.beat, meta.loopAt].join(','), [Number(m[1]), Number(m[2]), Number(m[3])].join(','), `主題 ${v} 的切點要跟合成腳本一樣`);
+  }
+  ok(!vm.runInContext('VARS.d5[0].holdAudio', eng), '不支援延長的主題沒有 holdAudio');
+
+  // 假的 Web Audio：記下每個節點的 start／stop／淡入淡出
+  const calls = [];
+  let nid = 0, audios = [];
+  function FakeCtx() { this.currentTime = 100; this.state = 'running'; this.destination = {}; FakeCtx.made += 1; }
+  FakeCtx.made = 0;
+  FakeCtx.prototype.createBufferSource = function () {
+    const id = `s${nid++}`, node = { id, loop: false, connect() {}, disconnect() { node.off = true; } };
+    node.start = (when, offset) => calls.push({ id, op: 'start', loop: node.loop, when, offset, loopEnd: node.loopEnd });
+    node.stop = (when) => calls.push({ id, op: 'stop', when });
+    return node;
+  };
+  FakeCtx.prototype.createGain = function () {
+    const id = `g${nid++}`;
+    return { id, connect() {}, disconnect() {}, gain: { value: 1, setValueCurveAtTime: (curve, at, dur) => calls.push({ id, op: curve[0] < 0.5 ? 'fadeIn' : 'fadeOut', at, dur }) } };
+  };
+  function FakeAudio(src) { this.src = src; audios.push(this); }
+  FakeAudio.prototype.play = function () { return Promise.resolve(); };
+  FakeAudio.prototype.pause = function () {};
+  const noop = () => {};
+  const ctx2d = new Proxy({}, { get: () => noop, set: () => true });
+  const win = { document: { getElementById: () => ({ width: 1920, height: 1080, getContext: () => ctx2d }), fonts: { load: () => Promise.resolve() } },
+    location: { origin: 'http://x', search: '' }, addEventListener: noop, ready: new Promise(noop), P: {}, AudioContext: FakeCtx, Audio: FakeAudio,
+    setTimeout: noop, Promise, Math, Number, String, Float32Array, Array, Object, URLSearchParams, performance: { now: () => 0 }, requestAnimationFrame: noop, cancelAnimationFrame: noop };
+  win.window = win; win.parent = win;
+  vm.createContext(win);
+  vm.runInContext(read('public/alert-show/stage.js'), win);
+  const S = win.__alertStage;
+  const entry = { name: 'x', dur: 13, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56 } };
+  const plan = S.holdPlan(entry, 23);
+  eq(JSON.stringify(plan), JSON.stringify({ cut: 7.68, beat: 0.378, loopAt: 7.56, hold: 10 }));
+  eq(S.holdPlan(entry, 13), null, 'holdSec=0 不走三段');
+  eq(S.holdPlan({ name: 'x', dur: 13 }, 23), null, '沒登記延長的主題不走三段');
+
+  // 三段：主檔 0 秒開始、循環版在切點前半個交叉淡化開始且 loop=true、主檔第二段在 holdSec 秒後從切點附近接回
+  const main = { duration: 13 }, loop = { duration: 12.096 };
+  S.scheduleHold(new FakeCtx(), {}, main, loop, { when: 100, cut: 7.68, beat: 0.378, loopAt: 7.56, hold: 10 });
+  const starts = calls.filter((c) => c.op === 'start');
+  eq(starts.length, 3);
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  ok(near(starts[0].when, 100) && near(starts[0].offset, 0) && !starts[0].loop, '主檔從頭播');
+  ok(starts[1].loop && near(starts[1].when, 107.43) && near(starts[1].offset, 7.31) && near(starts[1].loopEnd, 12.096), '循環版：切點前 0.25 秒開始、從同一拍接、整個檔循環');
+  ok(!starts[2].loop && near(starts[2].when, 117.43) && Math.abs(starts[2].offset - 7.43) <= 0.378 / 2 + 1e-6, '主檔第二段：延長 10 秒後從切點接回（最多挪半拍對齊）');
+  ok(calls.some((c) => c.op === 'stop' && near(c.when, 117.43 + 0.55)), '循環版淡出後停掉');
+  eq(calls.filter((c) => c.op === 'fadeIn').length, 2); eq(calls.filter((c) => c.op === 'fadeOut').length, 2);
+  ok(calls.filter((c) => c.op.startsWith('fade')).every((c) => near(c.dur, 0.5)), '兩個接點都交叉淡化 0.5 秒');
+
+  // 循環版載不到：只排主檔兩段，延長期間安靜，結尾照樣對上
+  calls.length = 0;
+  S.scheduleHold(new FakeCtx(), {}, main, null, { when: 100, cut: 7.68, beat: 0.378, loopAt: 7.56, hold: 10 });
+  const s2 = calls.filter((c) => c.op === 'start');
+  eq(s2.length, 2); ok(s2.every((c) => !c.loop));
+  ok(near(s2[1].when, 117.43) && near(s2[1].offset, 7.43), '沒有循環版時主檔照切點接回');
+
+  // startSound：有延長＋解碼好 → Web Audio（不開 new Audio）；holdSec=0 或解碼失敗 → 原本的 new Audio
+  calls.length = 0; audios = [];
+  eq(S.startSound('d5', 8, 0.5, plan, [main, loop]), 'hold'); eq(audios.length, 0);
+  eq(S.startSound('d5', 8, 0.5, plan, [main, null]), 'hold', '循環版載不到仍用主檔排兩段');
+  eq(S.startSound('d5', 8, 0.5, null, null), 'audio'); eq(audios[0].src, 'sfx/d5_8.ogg', 'holdSec=0 照舊 new Audio 播主檔');
+  eq(S.startSound('d5', 8, 0.5, plan, null), 'audio', '解碼逾時或失敗就退回 new Audio');
+  eq(FakeCtx.made, 1 + 2, 'AudioContext 只開一個、重用（另外兩個是測試自己建的）');
+  S.stop();
+  ok(calls.filter((c) => c.op === 'stop').length >= 2, '停止演出時三段都要停');
+  const stage = read('public/alert-show/stage.js');
+  ok(/var plan = sound \? holdPlan\(list\[variant\], duration\) : null;/.test(stage), '只有要出聲、主題支援延長時才排三段');
+  ok(/function stop\(reason\)[\s\S]{0,200}stopHoldAudio\(\);/.test(stage), '收掉演出時停掉 Web Audio');
 });
 
 test('斗內演出：/display 把 kind donation 交給舞台、舞台只用 canvas 畫留言，第一場之前先預熱', () => {
