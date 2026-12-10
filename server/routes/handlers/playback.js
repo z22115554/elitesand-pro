@@ -272,9 +272,12 @@ function registerPlaybackHandlers(io, socket, ctx) {
     const ending = payload && typeof payload === 'object' ? payload : {};
     const reason = typeof ending.reason === 'string' ? ending.reason : 'stopped';
     const current = playState.currentTrack;
-    // 遙控端可能已切歌，才收到面板上一首的收尾。舊收尾不可清掉新歌或新的一次點唱。
-    if ((ending.endedTrackId && ending.endedTrackId !== current?.id)
-      || (ending.endedEntryId && ending.endedEntryId !== current?.entryId)) return;
+    const isAutoFinish = reason === 'ended' || reason === 'outro-paused';
+    // 遙控端可能已切歌，才收到面板上一首的自動收尾。舊收尾不可清掉新歌或新的一次點唱。
+    if (isAutoFinish && (
+      (ending.endedTrackId && current?.id && ending.endedTrackId !== current.id)
+      || (ending.endedEntryId && current?.entryId && ending.endedEntryId !== current.entryId)
+    )) return;
     if (ending.endedEntryId && ending.endedEntryId === current?.entryId && typeof markTrackPlayed === 'function') {
       markTrackPlayed(current);
     }
