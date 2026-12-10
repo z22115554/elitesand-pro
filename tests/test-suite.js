@@ -84,7 +84,7 @@ const STEPS = [
   ['--test', 'tests/ai-install-background.test.js'],
   ['--test', 'tests/import-lyrics-pipeline.test.js'],
   ['--test', 'tests/webvtt-import.test.js'],
-  ['--test', 'tests/word-lyrics-fallback.test.js', 'tests/lyrics-credit-roles.test.js', 'tests/lyrics-reclean.test.js', 'tests/krc-timed-spaces.test.js', 'tests/ttml-singer-codes.test.js', 'tests/lyrics-source-prefetch.test.js', 'tests/word-upgrade-timeout.test.js', 'tests/vocals-volume-independent.test.js', 'tests/precise-sync.test.js', 'tests/lyric-title-variants.test.js', 'tests/library-edit-meta.test.js', 'tests/song-notes.test.js'],
+  ['--test', 'tests/word-lyrics-fallback.test.js', 'tests/lyrics-credit-roles.test.js', 'tests/lyrics-reclean.test.js', 'tests/krc-timed-spaces.test.js', 'tests/ttml-singer-codes.test.js', 'tests/lyrics-source-prefetch.test.js', 'tests/word-upgrade-timeout.test.js', 'tests/vocals-volume-independent.test.js', 'tests/precise-sync.test.js', 'tests/lyric-title-variants.test.js', 'tests/library-edit-meta.test.js', 'tests/song-notes.test.js', 'tests/prompter-repeated-line-notes.test.js'],
   ['--test', 'tests/youtube-search-latency.test.js', 'tests/youtube-progressive-search.test.js'],
   ['--test', 'tests/audio-component-setup.test.js', 'tests/ai-storage.test.js', 'tests/ai-storage-maintenance.test.js', 'tests/ai-storage-acl.test.js', 'tests/ai-storage-startup.test.js', 'tests/ai-storage-ipc.test.js', 'tests/ai-storage-panel.test.js', 'tests/ai-storage-uninstall.test.js', 'tests/ai-storage-uninstall-behaviour.test.js', 'tests/uninstall-purge.test.js'],
   ['--test', 'tests/security-dependencies.test.js'],
