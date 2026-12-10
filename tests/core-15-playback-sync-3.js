@@ -104,9 +104,10 @@ test('Electron shell chrome stays inside the Elitesand Pro design system', () =>
   const installerNsh = fs.readFileSync(path.join(__dirname, '..', 'electron', 'installer.nsh'), 'utf8');
   ok(chrome.includes("shellQuery.get('lang')"), '殼層必須讀出精靈語言參數：');
   ok(chrome.includes('window.I18n?.setLocale?.(installerLang)'), '讀到的語言必須真的套用並持久化，不能只是顯示一次：');
-  ok(shellSource.includes("const panelUrl = `http://127.0.0.1:${port}/panel?electronShell=1${localeQuery}`")
-    && shellSource.includes('await window.loadURL(panelUrl)') && shellSource.includes('reloadPanel: () => window.loadURL(panelUrl)'),
-  '首次開窗與復原網址都必須帶上語言參數：');
+  ok(shellSource.includes('const panelUrl = `http://127.0.0.1:${port}/panel?electronShell=1`')
+    && shellSource.includes('const firstPanelUrl = installerLocale ? `${panelUrl}&installerLocale=${installerLocale}` : panelUrl')
+    && shellSource.includes('await window.loadURL(firstPanelUrl)') && shellSource.includes('reloadPanel: () => window.loadURL(panelUrl)'),
+  '首次開窗必須帶上安裝語系參數，復原網址保持乾淨：');
   ok(shellSource.includes('function consumeInstallerLocale'), '缺少讀取＋刪除 installer-locale marker 的邏輯：');
   ok(installerNsh.includes('installer-locale.txt'), 'NSIS 端必須把精靈語言寫進 marker 檔：');
 });

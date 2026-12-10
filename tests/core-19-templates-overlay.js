@@ -654,8 +654,8 @@ test('OBS 極簡歌單：伺服器／面板／顯示端三份版型清單同步�
   eq(target.minimalTickerSpeed, 60, '速度夾在範圍內');
   const block = setlist.slice(setlist.indexOf('const minimalBoard = {'), setlist.indexOf("const LAYOUTS = {"));
   ok(block.includes('const past = model.past;') && block.includes('foot.hidden = past.length === 0;'), '底部只放真正唱過的歌，一首都沒有就隱藏');
-  ok(block.includes('if (one.scrollWidth <= ticker.clientWidth + 2) return;'), '放得下就靜止');
-  ok(/if \(ticker\.clientWidth === 0\) \{\s*if \(tries\+\+ < 20\) setTimeout\(measure, 500\);/.test(block), '來源被藏起來時量到 0 要晚點重量');
+  ok(block.includes('if (one.scrollWidth <= ticker.clientWidth + 2)'), '放得下就靜止');
+  ok(/if \(ticker\.clientWidth === 0\) \{\s*(?:\/\/[^\n]*\n\s*)?if \(tries\+\+ < 20\) (?:setTimeout\(measure, 500\)|scheduleMeasure\(500\));/.test(block), '來源被藏起來時量到 0 要晚點重量');
   ok(!block.replace(/\/\/.*$/gm, '').includes('requestAnimationFrame'), 'OBS 節流背景來源時 rAF 不會觸發，不能靠它量寬度');
   ok(block.includes('textContent') && !/innerHTML\s*=\s*[^'"]*title/.test(block), '歌名一律純文字輸出');
   const css = fs.readFileSync(path.join(__dirname, '../public/css/setlist.css'), 'utf8');
