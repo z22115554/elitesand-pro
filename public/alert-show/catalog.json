@@ -305,6 +305,21 @@
           "index": 0,
           "name": "小螢幕",
           "dur": 5
+        },
+        {
+          "index": 8,
+          "name": "降落傘禮物",
+          "dur": 5
+        },
+        {
+          "index": 9,
+          "name": "聖誕吊牌",
+          "dur": 5
+        },
+        {
+          "index": 10,
+          "name": "小水晶球",
+          "dur": 5
         }
       ]
     },
@@ -315,6 +330,21 @@
           "index": 0,
           "name": "應援橫幅",
           "dur": 6.5
+        },
+        {
+          "index": 8,
+          "name": "月夜雪橇",
+          "dur": 6.5
+        },
+        {
+          "index": 9,
+          "name": "聖誕燈串",
+          "dur": 6.5
+        },
+        {
+          "index": 10,
+          "name": "搖一搖水晶球",
+          "dur": 6.5
         }
       ]
     },
@@ -324,6 +354,21 @@
         {
           "index": 0,
           "name": "大螢幕",
+          "dur": 8
+        },
+        {
+          "index": 8,
+          "name": "禮物雨",
+          "dur": 8
+        },
+        {
+          "index": 9,
+          "name": "聖誕小樹",
+          "dur": 8
+        },
+        {
+          "index": 10,
+          "name": "水晶球發光",
           "dur": 8
         }
       ]
@@ -385,19 +430,22 @@
           "index": 8,
           "name": "聖誕雪橇",
           "dur": 13,
-          "hold": true
+          "hold": true,
+          "holdStep": 6.048
         },
         {
           "index": 9,
           "name": "聖誕樹點燈",
           "dur": 13,
-          "hold": true
+          "hold": true,
+          "holdStep": 5.161
         },
         {
           "index": 10,
           "name": "雪花水晶球",
           "dur": 13,
-          "hold": true
+          "hold": true,
+          "holdStep": 5.22
         }
       ]
     }

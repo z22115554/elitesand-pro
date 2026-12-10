@@ -262,6 +262,20 @@ function createDiskSettingsStore() {
  * @param {{load:Function,save:Function}} [deps.store]         設定存取；不給就用磁碟版
  * @param {{setTimeout:Function,clearTimeout:Function}} [deps.timers]
  */
+/**
+ * 最後一幕延長的實際秒數：以主題的一個樂句（catalog 的 holdStep 秒）為單位四捨五入，至少一個、不超過 20 秒。
+ * 跟引擎的 donSnapHold（tools/alert-show/src/50_donation_core.js）同一套算法，伺服器計時才會跟畫面一致；
+ * 沒有 holdStep 的主題照設定的秒數。
+ */
+function snapHoldSec(sec, step) {
+  const n = Number(sec);
+  if (!(n > 0)) return 0;
+  const unit = Number(step);
+  if (!(unit > 0)) return Math.min(20, n);
+  const count = Math.min(Math.floor(20 / unit + 1e-9), Math.max(1, Math.round(n / unit)));
+  return Math.round(count * unit * 1000) / 1000;
+}
+
 function createOverlayShow({ emit, store = null, timers = globalThis, now = Date.now, onSettingsChange = null, random = Math.random, donationCatalog = CATALOG.donation, onRealShow = null } = {}) {
   const send = typeof emit === 'function' ? emit : () => {};
   // 匿名統計用：真的事件（不是試播）排進演出時通知一次，kind 是 'alert' 或 'donation'。
@@ -409,7 +423,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     active = { ...queue.shift(), output: settings.output };
     if (active.kind === KIND_DONATION) {
       const holdSec = queue.length || waiting.length ? 0 : active.holdSec;
-      active.durationMs = active.baseDurationMs + holdSec * 1000;
+      active.durationMs = active.baseDurationMs + Math.round(holdSec * 1000);
       active.payload = { ...active.payload, holdSec };
     }
     send('overlay-show:play', {
@@ -555,6 +569,10 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return donationVisuals.get(visualTier)?.variants.find((item) => item.index === theme);
   }
 
+  function donationHoldSec(variant, sec) {
+    return variant?.hold === true ? snapHoldSec(sec, variant.holdStep) : 0;
+  }
+
   function donationBaseDurationMs(visualTier, variant) {
     const sec = Number(variant?.dur);
     return Number.isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : donationTiers.TIER_DURATION_MS[visualTier];
@@ -572,7 +590,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       kind: KIND_DONATION,
       bypassWait,
       baseDurationMs: donationBaseDurationMs(visualTier, chosenVariant),
-      holdSec: chosenVariant?.hold === true ? cfg.holdExtraSec : 0,
+      holdSec: donationHoldSec(chosenVariant, cfg.holdExtraSec),
       payload: {
         tier: visualTier,
         level: tierId,
@@ -766,5 +784,5 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 module.exports = {
   createOverlayShow, normalizeSettings, cleanText,
   DEFAULTS, LIMITS, ANCHORS, RAID_STYLES, RAID_MODES, POSTCARD_STYLES, KIND_POSTCARD, KIND_RAID, KIND_ALERT, KIND_DONATION, MAX_QUEUE,
-  CATALOG, GIFT_STEPS, RAID_STEPS, tierForCount, MAX_WAITING,
+  CATALOG, GIFT_STEPS, RAID_STEPS, tierForCount, MAX_WAITING, snapHoldSec,
 };

@@ -40,6 +40,7 @@
   var audioCtx = null;   // 只開一個，之後的演出重用
   var holdNodes = null;
   var bufferJobs = {};
+  var decodedBuffers = {};
 
   function getAudioContext() {
     if (audioCtx) return audioCtx;
@@ -59,9 +60,43 @@
           var job = ctx.decodeAudioData(data, resolve, reject);
           if (job && typeof job.then === 'function') job.then(resolve, reject);
         });
+      }).then(function (buffer) {
+        decodedBuffers[url] = buffer;
+        return buffer;
       }).catch(function () { delete bufferJobs[url]; return null; });   // 下次再試；這次當作沒有
     }
     return bufferJobs[url];
+  }
+
+  /** 解碼好留在記憶體的配樂共幾個位元組（float32 PCM）。 */
+  function holdAudioBytes() {
+    return Object.keys(decodedBuffers).reduce(function (sum, url) {
+      var b = decodedBuffers[url];
+      return sum + (b ? b.length * b.numberOfChannels * 4 : 0);
+    }, 0);
+  }
+
+  /**
+   * 閒置時先把支援延長的主題的主檔與循環版抓下來、解碼好，第一次延長播放就不用等。
+   * 一次只做一個檔；有演出（busy() 為真）就先讓出，等演完再繼續。失敗的檔不重試，演出時還會再載一次（照樣有 3 秒保護）。
+   */
+  function prefetchHoldAudio(busy) {
+    var ctx = getAudioContext();
+    if (!ctx || !window.VARS || !window.DON_TIERS) return 0;
+    var urls = [];
+    Object.keys(window.DON_TIERS).forEach(function (tier) {
+      (window.VARS[tier] || []).forEach(function (entry, v) {
+        if (entry && entry.hold && entry.holdAudio) urls.push('sfx/' + tier + '_' + v + '.ogg', 'sfx/' + tier + '_' + v + '_loop.ogg');
+      });
+    });
+    var i = 0;
+    function next() {
+      if (i >= urls.length) return;
+      if (busy()) { setTimeout(next, 1500); return; }
+      loadBuffer(ctx, urls[i]).then(function () { i += 1; setTimeout(next, 50); });
+    }
+    next();
+    return urls.length;
   }
 
   function withTimeout(job, ms) {
@@ -318,7 +353,7 @@
   });
 
   // 給效能量測與自動化測試用（同源頁面才碰得到）。
-  window.__alertStage = { play: play, stop: stop, applyCharacter: applyCharacter, holdPlan: holdPlan, scheduleHold: scheduleHold, startSound: startSound };
+  window.__alertStage = { play: play, stop: stop, applyCharacter: applyCharacter, holdPlan: holdPlan, scheduleHold: scheduleHold, startSound: startSound, prefetchHoldAudio: prefetchHoldAudio, holdAudioBytes: holdAudioBytes };
 
   // 引擎自己把畫面畫成「背景透明」之前，先確保畫布是空的。
   P.bg = "0";
@@ -327,6 +362,8 @@
     post('ready', {});
     // 斗內演出的快取先建好（載好一秒後、而且沒有在演才做；馬上要演的時候不搶第一場的時間）
     setTimeout(function () { if (!current && typeof window.warmDonation === 'function') window.warmDonation(function () { return !!current; }); }, 1000);
+    // 延長用的配樂也趁閒置先解碼（解碼在背景執行緒，不搶畫面；有演出就暫停）
+    setTimeout(function () { prefetchHoldAudio(function () { return !!current; }); }, 1500);
     // 開發用：stage.html?autoplay=g50:1&n=50&name=xxx 直接演一次（沒有外層頁面時）。
     var query = new URLSearchParams(location.search);
     var auto = query.get('autoplay');

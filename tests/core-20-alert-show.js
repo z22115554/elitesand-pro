@@ -5,6 +5,7 @@ const {
   fs,
   path,
   test,
+  testAsync,
   eq,
   ok,
 } = require('./core-harness');
@@ -570,6 +571,7 @@ test('斗內演出：目錄另外放一份 donation（不混進訂閱／贈訂�
   ok(d5, '要有 d5');
   eq(d5.variants.map((v) => v.name).join('、'), '全場起立、夜市大獎、激熱斗內、緊急快報、蠟筆塗鴉、必殺一擊、天燈花火、傳說寶箱、聖誕雪橇、聖誕樹點燈、雪花水晶球');
   eq(d5.variants.slice(8).map(({ index, dur }) => `${index}:${dur}`).join(','), '8:13,9:13,10:13');
+  for (const tier of catalog.donation) ok(tier.variants.every((v, i) => v && Number.isInteger(v.index) && (i === 0 || v.index > tier.variants[i - 1].index)), `${tier.id} 的主題要是有登記的、照 index 排、沒有 null`);
   const maxDur = (tier) => Math.max(...tier.variants.map((v) => v.dur));
   for (const tier of catalog.donation) {
     ok(/^d[1-5]$/.test(tier.id), `斗內級數名稱不對：${tier.id}`);
@@ -579,6 +581,43 @@ test('斗內演出：目錄另外放一份 donation（不混進訂閱／贈訂�
     }
   }
   for (let i = 1; i < catalog.donation.length; i++) ok(maxDur(catalog.donation[i - 1]) <= maxDur(catalog.donation[i]), '金額越小的級數演出不可比較大的長');
+});
+
+test('斗內演出：斗內等級可以有空號（目錄只列有登記的主題、保留 index），小額斗內選到只有 d5 的主題改演 d5；訂閱等級仍不可缺號', () => {
+  const { buildEngine, readCatalog } = require('../tools/alert-show/build');
+  const engine = buildEngine();
+  // 假裝 d2 只做了主題 0 與 4（中間空號、也有明確的 null），d5 照舊
+  const gapped = readCatalog(`${engine}\n;VARS.d2 = []; VARS.d2[0] = VARS.d5[0]; VARS.d2[3] = null; VARS.d2[4] = VARS.d5[4];`);
+  const d2 = gapped.donation.find((tier) => tier.id === 'd2');
+  eq(d2.variants.map((v) => v.index).join(','), '0,4', '只列有登記的主題，不重新編號');
+  ok(gapped.donation.every((tier) => tier.variants.every(Boolean)), '目錄不可有 null');
+  let threw = '';
+  try { readCatalog(`${engine}\n;VARS.g5[VARS.g5.length + 1] = VARS.g5[0];`); } catch (err) { threw = err.message; }
+  ok(/g5/.test(threw), '訂閱／贈訂／揪團的等級缺號仍要擋下');
+
+  // 伺服器：目錄 d1 只有 0、8、9、10（聖誕），d5 有 0～10
+  const v = (index) => ({ index, name: `t${index}`, dur: 13 });
+  const donationCatalog = [{ id: 'd1', variants: [0, 8, 9, 10].map(v) }, { id: 'd5', variants: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(v) }];
+  const run = (themesOff, amount) => {
+    const events = [];
+    const service = overlay.createOverlayShow({ emit: (event, payload) => events.push({ event, payload }), store: { load: () => null, save: () => {} },
+      timers: { setTimeout: () => 0, clearTimeout: () => {} }, donationCatalog, random: () => 0 });
+    service.updateSettings({ donations: { enabled: true, themesOff } });
+    ok(service.handleDonation({ eventId: `e${amount}-${themesOff.length}`, source: 'manual', name: 'A', amount }).ok, '斗內要能演');
+    return events.filter((item) => item.event === 'overlay-show:play').map((item) => item.payload.payload).at(-1);
+  };
+  const all = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const xmas = run(all.filter((i) => i !== 9), 50);
+  eq(`${xmas.tier}:${xmas.variant}:${xmas.level}`, 'd1:9:d1', '小額斗內選到聖誕主題：演 d1 的聖誕畫面');
+  const only5 = run(all.filter((i) => i !== 5), 50);
+  eq(`${only5.tier}:${only5.variant}:${only5.level}`, 'd5:5:d1', '小額斗內選到只有 d5 的主題：照原本規則改演 d5');
+  const big = run(all.filter((i) => i !== 9), 9000);
+  eq(`${big.tier}:${big.variant}`, 'd5:9');
+  const svc = overlay.createOverlayShow({ emit: () => {}, store: { load: () => null, save: () => {} }, timers: { setTimeout: () => 0, clearTimeout: () => {} }, donationCatalog });
+  ok(svc.test('donation', { tier: 'd1', variant: 6 }), '試播只有 d5 的主題也能演');
+  // 面板的主題清單：同一主題留最高一級，空號不影響
+  const panel = read('public/js/app-donation-show.js');
+  ok(/\(tier\?\.variants \|\| \[\]\)\.forEach\(\(variant\) => \{\s*if \(Number\.isInteger\(variant\.index\)\)/.test(panel), '面板照 variant.index 收主題（不是照陣列位置）');
 });
 
 test('斗內演出：引擎清洗留言（控制字元、換行、最多 140 字），匿名依語言顯示，標題與金額照資料', () => {
@@ -608,30 +647,80 @@ test('斗內演出：引擎清洗留言（控制字元、換行、最多 140 字
   }
 });
 
-test('斗內演出：最後一幕延長（holdSec）只對登記 hold 的主題（8～10）有效，夾在 0～20 秒，目錄的秒數仍是原長度', () => {
+test('斗內演出：最後一幕延長（holdSec）只對登記 hold 的主題（8～10）有效，夾在 0～20 秒、取整到樂句，目錄的秒數仍是原長度', () => {
   const vm = require('vm');
   const { buildEngine, loadEngine } = require('../tools/alert-show/build');
   const win = loadEngine(buildEngine());
   const run = (code) => JSON.parse(vm.runInContext(code, win));
   const don = (v, hold) => run(`setLang('zh-TW'); setTier('d5', ${v}); setDonation({ name: 'a', amountText: 'NT$100', message: 'hi', holdSec: ${hold} }); JSON.stringify({ dur: DUR, cfg: CFG.dur, hold: CFG.holdSec })`);
+  // 一個樂句：8 是 4/4 四小節（16 拍 × 0.378）、9 是含弱起的一句（13 拍 × 0.397）、10 是 3/4 四小節（12 拍 × 0.435）
+  const STEP = { 8: 6.048, 9: 5.161, 10: 5.22 };
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
   for (const v of [8, 9, 10]) {
-    eq(don(v, 10).dur, 23, `d5:${v} 延長 10 秒要演 23 秒`);
-    eq(don(v, 10).cfg, 23, `d5:${v} 的退場要跟著往後推`);
+    const d = don(v, 10);
+    ok(near(d.dur, 13 + 2 * STEP[v]) && near(d.hold, 2 * STEP[v]), `d5:${v} 延長 10 秒取整到兩個樂句，實際 ${d.hold}`);
+    eq(d.cfg, d.dur, `d5:${v} 的退場要跟著往後推`);
     eq(don(v, 0).dur, 13);
   }
   for (const v of [0, 4, 7]) eq(don(v, 10).dur, 13, `d5:${v} 不支援延長，holdSec 要被忽略`);
-  eq(don(8, 999).dur, 33, '超過 20 秒夾到 20');
-  eq(don(8, 20).dur, 33, '20 秒是上限');
-  eq(don(8, 25).dur, 33, '25 秒也夾到 20');
+  // 邊界：1 秒至少延長一個樂句；19、20 秒取最接近的整句，超過 20 秒就少一句
+  const edge = (v, sec) => Math.round(don(v, sec).hold * 1000) / 1000;
+  eq(edge(8, 1), 6.048); eq(edge(8, 19), 18.144); eq(edge(8, 20), 18.144);
+  eq(edge(9, 1), 5.161); eq(edge(9, 19), 15.483, '9：19 秒最接近 4 句（20.644）但超過 20，取 3 句'); eq(edge(9, 20), 15.483);
+  eq(edge(10, 1), 5.22); eq(edge(10, 19), 15.66); eq(edge(10, 20), 15.66);
+  eq(edge(8, 0.2), 6.048, '大於 0 就至少一句'); eq(edge(8, 9), 6.048, '9 秒是 1.49 句，四捨五入成 1 句'); eq(edge(8, 9.1), 12.096, '9.1 秒是 1.5 句以上，取 2 句');
+  ok(near(don(8, 999).dur, 13 + 18.144), '超過 20 秒先夾到 20 再取整');
+  ok(near(don(8, 25).dur, 13 + 18.144), '25 秒也夾到 20');
   eq(don(8, -5).dur, 13, '負數夾到 0');
   for (const bad of ["'abc'", 'NaN', 'null', 'undefined', 'true', '[]', '{}']) eq(don(8, bad).dur, 13, `亂值 ${bad} 當 0`);
-  eq(don(8, "'7.5'").dur, 20.5, '數字字串照數字');
+  ok(near(don(8, "'7.5'").dur, 13 + 6.048), '數字字串照數字');
   eq(run(`setTier('d5', 8); setDonation({ name: 'a', amountText: 'NT$1', message: '' }); JSON.stringify(DUR)`), 13, '沒帶 holdSec 就是不延長（不沿用上一筆）');
-  eq(run(`setDonation({ name: 'a', amountText: 'NT$1', message: '', holdSec: 10 }); setTier('d5', 9); setLang('en'); JSON.stringify(DUR)`), 23, '換主題、換語言後延長仍有效');
+  ok(near(run(`setDonation({ name: 'a', amountText: 'NT$1', message: '', holdSec: 10 }); setTier('d5', 9); setLang('en'); JSON.stringify(DUR)`), 13 + 2 * STEP[9]), '換主題、換語言後延長仍有效（照新主題的樂句取整）');
+  for (const v of [8, 9, 10]) for (let k = 1; k * STEP[v] <= 20; k++) eq(edge(v, k * STEP[v]), Math.round(k * STEP[v] * 1000) / 1000, `已取整的秒數再送一次不變（d5:${v} × ${k}）`);
   const d5 = overlay.CATALOG.donation.find((tier) => tier.id === 'd5');
-  eq(d5.variants.filter((v) => v.hold).map((v) => v.index).join(','), '8,9,10', '目錄只有 8～10 標 hold');
-  ok(d5.variants.filter((v) => !v.hold).every((v) => !('hold' in v)), '不支援的主題不輸出 hold 欄位');
-  eq(d5.variants.slice(8).map((v) => v.dur).join(','), '13,13,13', '目錄的秒數是不延長的原長度');
+  eq(d5.variants.filter((v) => v && v.hold).map((v) => v.index).join(','), '8,9,10', '目錄只有 8～10 標 hold');
+  ok(d5.variants.filter((v) => v && !v.hold).every((v) => !('hold' in v) && !('holdStep' in v)), '不支援的主題不輸出 hold 欄位');
+  const holdVariants = [8, 9, 10].map((index) => d5.variants.find((v) => v.index === index));
+  eq(holdVariants.map((v) => v.dur).join(','), '13,13,13', '目錄的秒數是不延長的原長度');
+  eq(holdVariants.map((v) => v.holdStep).join(','), '6.048,5.161,5.22', '目錄帶每個樂句的秒數，伺服器用它取整');
+});
+
+test('斗內演出：伺服器的延長秒數跟引擎同一套取整（排程時間、送給舞台的 holdSec 都用取整後的值）', () => {
+  const vm = require('vm');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  const win = loadEngine(buildEngine());
+  const engineSnap = (sec, step) => JSON.parse(vm.runInContext(`JSON.stringify(donSnapHold(${sec}, ${step}))`, win));
+  for (const step of [6.048, 5.161, 5.22, 1.512, 0.5]) {
+    for (let sec = 0; sec <= 20; sec += 0.25) eq(overlay.snapHoldSec(sec, step), engineSnap(sec, step), `取整 ${sec} 秒（每句 ${step}）兩邊不一致`);
+  }
+  eq(overlay.snapHoldSec(7, undefined), 7, '沒有 holdStep 的主題照設定秒數');
+  eq(overlay.snapHoldSec(0, 6.048), 0);
+  eq(overlay.snapHoldSec(-3, 6.048), 0);
+  const d5 = overlay.CATALOG.donation.find((tier) => tier.id === 'd5');
+  const expect = { 8: { 1: 6.048, 19: 18.144, 20: 18.144 }, 9: { 1: 5.161, 19: 15.483, 20: 15.483 }, 10: { 1: 5.22, 19: 15.66, 20: 15.66 } };
+  // 只拿目錄的 d5（其他級數的畫面還在陸續加，這裡只測延長）
+  const makeHarness = () => {
+    const events = [];
+    const service = overlay.createOverlayShow({ emit: (event, payload) => events.push({ event, payload }), store: { load: () => null, save: () => {} },
+      timers: { setTimeout: () => 0, clearTimeout: () => {} }, donationCatalog: [d5] });
+    return { service, plays: () => events.filter((item) => item.event === 'overlay-show:play').map((item) => item.payload) };
+  };
+  for (const v of [8, 9, 10]) {
+    for (const sec of [1, 19, 20]) {
+      const { service, plays } = makeHarness();
+      service.updateSettings({ donations: { enabled: true, holdExtraSec: sec } });
+      ok(service.test('donation', { tier: 'd5', variant: v }), `d5:${v} 試播失敗`);
+      const play = plays().at(-1);
+      eq(play.payload.variant, v);
+      eq(play.payload.holdSec, expect[v][sec], `d5:${v} 設 ${sec} 秒`);
+      eq(play.durationMs, Math.round(d5.variants.find((item) => item.index === v).dur * 1000) + Math.round(expect[v][sec] * 1000), `d5:${v} 設 ${sec} 秒的排程時間`);
+      eq(engineSnap(play.payload.holdSec, d5.variants.find((item) => item.index === v).holdStep), play.payload.holdSec, '舞台拿到的值引擎不會再改');
+    }
+  }
+  const { service, plays } = makeHarness();
+  service.updateSettings({ donations: { enabled: true, holdExtraSec: 10 } });
+  ok(service.test('donation', { tier: 'd5', variant: 0 }));
+  eq(plays().at(-1).payload.holdSec, 0, '不支援延長的主題仍是 0');
 });
 
 test('斗內演出：延長時的配樂——有循環版音檔、三段排程（主檔→循環→主檔）、holdSec=0 照舊 new Audio、循環版載不到就退回', () => {
@@ -643,9 +732,16 @@ test('斗內演出：延長時的配樂——有循環版音檔、三段排程�
   const eng = loadEngine(buildEngine());
   for (const v of [8, 9, 10]) {
     const meta = JSON.parse(vm.runInContext(`JSON.stringify(VARS.d5[${v}].holdAudio)`, eng));
-    const m = synth.match(new RegExp(`${v}: \\{'cut': ([\\d.]+), 'beat': ([\\d.]+), 'loopAt': ([\\d.]+)\\}`));
+    const m = synth.match(new RegExp(`${v}: \\{'cut': ([\\d.]+), 'beat': ([\\d.]+), 'loopAt': ([\\d.]+), 'unit': (\\d+)\\}`));
     ok(m, `合成腳本缺主題 ${v} 的切點`);
-    eq([meta.cut, meta.beat, meta.loopAt].join(','), [Number(m[1]), Number(m[2]), Number(m[3])].join(','), `主題 ${v} 的切點要跟合成腳本一樣`);
+    eq([meta.cut, meta.beat, meta.loopAt, meta.unit].join(','), [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])].join(','), `主題 ${v} 的切點要跟合成腳本一樣`);
+    // 循環版至少 20 秒（延長到上限也聽不到重複），而且是整數個樂句（繞回開頭時樂句不會錯開）
+    const ogg = fs.readFileSync(path.join(ROOT, 'public/alert-show/sfx', `d5_${v}_loop.ogg`));
+    const last = ogg.lastIndexOf(Buffer.from('OggS'));
+    const seconds = Number(ogg.readBigUInt64LE(last + 6)) / 48000;
+    const phrases = seconds / (meta.unit * meta.beat);
+    ok(seconds >= 20, `d5_${v}_loop.ogg 只有 ${seconds} 秒`);
+    ok(Math.abs(phrases - Math.round(phrases)) < 0.001, `d5_${v}_loop.ogg 不是整數個樂句（${phrases}）`);
   }
   ok(!vm.runInContext('VARS.d5[0].holdAudio', eng), '不支援延長的主題沒有 holdAudio');
 
@@ -714,6 +810,51 @@ test('斗內演出：延長時的配樂——有循環版音檔、三段排程�
   const stage = read('public/alert-show/stage.js');
   ok(/var plan = sound \? holdPlan\(list\[variant\], duration\) : null;/.test(stage), '只有要出聲、主題支援延長時才排三段');
   ok(/function stop\(reason\)[\s\S]{0,200}stopHoldAudio\(\);/.test(stage), '收掉演出時停掉 Web Audio');
+});
+
+testAsync('斗內演出：舞台閒置時先解碼延長用的配樂（一次一個檔），有演出就讓出、演完再繼續', async () => {
+  const vm = require('vm');
+  const timers = [], fetched = [];
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  function FakeCtx() { this.currentTime = 0; this.state = 'suspended'; this.destination = {}; FakeCtx.made += 1; }
+  FakeCtx.made = 0;
+  FakeCtx.prototype.decodeAudioData = function (data, done) { done({ length: 48000, numberOfChannels: 2, duration: 1 }); };
+  const noop = () => {};
+  const ctx2d = new Proxy({}, { get: () => noop, set: () => true });
+  let ready;
+  const win = { document: { getElementById: () => ({ width: 1920, height: 1080, getContext: () => ctx2d }), fonts: { load: () => Promise.resolve() } },
+    location: { origin: 'http://x', search: '' }, addEventListener: noop, ready: new Promise((resolve) => { ready = resolve; }), P: {}, AudioContext: FakeCtx,
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, Promise, Math, Number, String, Float32Array, Array, Object, URLSearchParams,
+    performance: { now: () => 0 }, requestAnimationFrame: noop, cancelAnimationFrame: noop,
+    fetch: (url) => { fetched.push(url); return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }); },
+    DON_TIERS: { d5: 1, d4: 1 }, VARS: { d5: [{ dur: 13 }, { dur: 13, hold: true, holdAudio: { cut: 7, beat: 0.4, loopAt: 7, unit: 12 } }, null, { dur: 13, hold: true, holdAudio: { cut: 7, beat: 0.4, loopAt: 7, unit: 12 } }], d4: [{ dur: 13 }], sub: [{ dur: 5, hold: true, holdAudio: {} }] } };
+  win.window = win; win.parent = win;
+  vm.createContext(win);
+  vm.runInContext(read('public/alert-show/stage.js'), win);
+  ready(); await flush();
+  const prefetchTimer = timers.find((t) => t.ms === 1500 && /prefetchHoldAudio/.test(String(t.fn)));
+  ok(prefetchTimer, '舞台載好後排了閒置預先解碼');
+  eq(fetched.length, 0, '載好當下不搶第一場的時間');
+
+  const S = win.__alertStage;
+  let busy = true;
+  eq(S.prefetchHoldAudio(() => busy), 4, '只抓支援延長的斗內主題：主檔與循環版各一');
+  eq(fetched.length, 0, '有演出時不抓');
+  const retry = timers.at(-1);
+  ok(retry.ms >= 1000, '有演出就晚一點再看');
+  busy = false;
+  retry.fn(); await flush(); await flush();
+  eq(fetched.join(','), 'sfx/d5_1.ogg', '一次只抓一個檔');
+  eq(S.holdAudioBytes(), 48000 * 2 * 4, '解碼好的配樂留在記憶體（float32）');
+  busy = true;
+  timers.at(-1).fn(); await flush();
+  eq(fetched.length, 1, '下一個檔開始前發現有演出，就先讓出');
+  busy = false;
+  timers.at(-1).fn(); await flush(); await flush();
+  for (let i = 0; i < 6 && fetched.length < 4; i++) { timers.at(-1).fn(); await flush(); await flush(); }
+  eq(fetched.join(','), 'sfx/d5_1.ogg,sfx/d5_1_loop.ogg,sfx/d5_3.ogg,sfx/d5_3_loop.ogg');
+  eq(FakeCtx.made, 1, '只開一個 AudioContext，演出時重用同一個（已解碼的直接用）');
+  eq(S.holdAudioBytes(), 4 * 48000 * 2 * 4);
 });
 
 test('斗內演出：/display 把 kind donation 交給舞台、舞台只用 canvas 畫留言，第一場之前先預熱', () => {

@@ -226,6 +226,17 @@ function xs8_deer(x, ph, e, col, far, nose) {
   xs8_legs(x, A, e, [36, 8], [-42, 6]);
   xs8_antler(x, 62, -66, 1, 4.6, e);
   if (nose === undefined) return;
+  // moonlit details so the close-up reads as a reindeer: back and neck highlight, pale throat ruff, long muzzle, eye, antler shine
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  x.strokeStyle = 'rgba(132,148,214,0.5)'; x.lineWidth = 2.2; x.beginPath(); x.moveTo(-44, -19); x.bezierCurveTo(-28, -26, 4, -22, 25, -26); x.bezierCurveTo(35, -31, 45, -46, 55, -60); x.stroke();
+  x.strokeStyle = 'rgba(170,182,232,0.62)'; x.lineWidth = 2.4; x.beginPath();
+  for (const [a, b, c, d] of [[63, -36, 55, -25], [60, -28, 52, -15], [57, -20, 50, -7], [53, -12, 46, 1]]) { x.moveTo(a, b); x.quadraticCurveTo((a + c) / 2 - 3, (b + d) / 2, c, d); }
+  x.stroke();
+  x.fillStyle = '#273064'; x.beginPath(); x.moveTo(66, -62); x.bezierCurveTo(76, -66, 88, -56, 99, -47); x.bezierCurveTo(102, -43, 99, -39, 94, -40); x.bezierCurveTo(86, -41, 76, -44, 70, -45); x.bezierCurveTo(66, -50, 64, -57, 66, -62); x.fill();   // face plate
+  x.fillStyle = '#343e7a'; x.beginPath(); x.ellipse(95, -43.5, 6.5, 4.4, 0.45, 0, 7); x.fill();   // muzzle
+  x.strokeStyle = '#090b22'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(97, -38.5); x.quadraticCurveTo(92, -38, 88, -40); x.stroke();   // mouth
+  x.fillStyle = '#eef1ff'; x.beginPath(); x.ellipse(77.5, -56.5, 2.6, 2, 0.4, 0, 7); x.fill(); x.fillStyle = '#0a0c24'; x.beginPath(); x.arc(78.2, -56.2, 1.2, 0, 7); x.fill();   // eye
+  x.strokeStyle = 'rgba(206,214,255,0.7)'; x.lineWidth = 1.3; x.beginPath(); x.moveTo(62, -66); x.bezierCurveTo(52, -88, 40, -104, 44, -124); x.bezierCurveTo(46, -136, 56, -144, 68, -148); x.stroke();   // antler shine (follows the near antler's main beam)
   x.strokeStyle = '#a82a44'; x.lineWidth = 5; x.lineCap = 'round'; x.beginPath(); x.moveTo(44, -40); x.quadraticCurveTo(50, -28, 56, -20); x.stroke();   // collar + bell
   x.fillStyle = '#ffd77a'; x.beginPath(); x.arc(54, -14, 3.6, 0, 7); x.fill(); x.fillStyle = '#fff6d8'; x.beginPath(); x.arc(53, -15.2, 1.3, 0, 7); x.fill();
   if (nose) {   // lead reindeer: glowing red nose
@@ -328,15 +339,25 @@ function xs8_dive0() {   // where the climb ends (5.15) in camera space; the div
   if (xs8_D0) return xs8_D0;
   const c = xs8_cam(XS8_T.back), S = xs8_at(XS8_T.back - 0.001), [wx, wy] = xs8_off(S, -XS8_TA.x, -XS8_TA.y), s0 = S.s * c.z;
   const X0 = c.z * (wx - c.fx) / s0, Y0 = (c.sy + c.z * (wy - c.fy) - 540) / s0, Z0 = XS8_F / s0, P = { x: 150, y: 70, z: XS8_F / 3 };   // P: sleigh at the climax (6.26)
-  const d = [P.x - X0, P.y - Y0, P.z - Z0], n = Math.hypot(...d);
-  return (xs8_D0 = { X0, Y0, Z0, P, dir: d.map((v) => v / n), vp: [960 + XS8_F * d[0] / d[2], 540 + XS8_F * d[1] / d[2]] });
+  const d = [P.x - X0, P.y - Y0, P.z - Z0];
+  return (xs8_D0 = { X0, Y0, Z0, P, sx0: X0 * s0, sy0: Y0 * s0, sx1: 480, sy1: 130, vp: [960 + XS8_F * d[0] / d[2], 540 + XS8_F * d[1] / d[2]] });
 }
-function xs8_dive3(t) {   // sleigh origin + heading in camera space (null once it is behind the camera)
-  const D = xs8_dive0(), u = (t - XS8_T.back) / (XS8_T.boom - XS8_T.back); if (u < 0) return null;
-  const sw = Math.sin(Math.PI * clamp(u / 0.6)) * (1 - u);   // the turn: swing out to the right first
-  const e = Math.pow(u, 0.65), X = mixv(D.X0, D.P.x, e) + 520 * sw, Y = mixv(D.Y0, D.P.y, e) - 260 * sw, Z = mixv(D.Z0, D.P.z, e);   // straight run; perspective makes it grow faster and faster
-  const b = eio(lin(u, 0.04, 0.5)), h = [mixv(1, D.dir[0], b), mixv(-0.06, D.dir[1], b), mixv(0, D.dir[2], b)], n = Math.hypot(...h);
-  return { X, Y, Z, h: h.map((v) => v / n), u };
+function xs8_divePos(u) {   // sleigh origin in camera space at dive progress u (0 at 5.15, 1 at the climax, past 1 it shoots by the camera)
+  // Depth closes at a steady ratio per second, so the team visibly grows from the moment it turns at the moon instead of
+  // all at once at the end.
+  const D = xs8_dive0(), q = clamp(u);
+  const Z = u <= 1 ? D.Z0 * Math.pow(D.P.z / D.Z0, Math.pow(q, 1.12)) : D.P.z * Math.max(0.04, 1 - (u - 1) * 6);
+  const over = Math.max(0, u - 1);   // x eases out and y eases in: it leaves the moon still heading right, then curves down at the camera
+  const sx = mixv(D.sx0, D.sx1, 1 - (1 - q) * (1 - q)) + over * 1900, sy = mixv(D.sy0, D.sy1, Math.pow(q, 1.7)) + over * 900;
+  return [sx * Z / XS8_F, sy * Z / XS8_F, Z];
+}
+function xs8_dive3(t) {   // sleigh origin + heading in camera space (null before the dive)
+  const u = (t - XS8_T.back) / (XS8_T.boom - XS8_T.back); if (u < 0) return null;
+  const [X, Y, Z] = xs8_divePos(u), a = xs8_divePos(Math.max(0, u - 0.02)), b = xs8_divePos(u + 0.02);
+  const h = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], n = Math.hypot(...h) || 1;
+  const side = 1 - eio(lin(u, 0, 0.18));   // still facing right as the turn starts
+  const hh = [h[0] / n + side * 2, h[1] / n, h[2] / n], m = Math.hypot(...hh);
+  return { X, Y, Z, h: hh.map((v) => v / m), u };
 }
 function xs8_proj(X, Y, Z) { const s = XS8_F / Z; return [960 + X * s, 540 + Y * s, s]; }
 function xs8_diveParts(t) {   // parts far to near: { kind, x, y, s, rot, fk, f }
@@ -344,9 +365,10 @@ function xs8_diveParts(t) {   // parts far to near: { kind, x, y, s, rot, fk, f 
   const out = [], [hx, hy, hz] = R3.h, fr = Math.floor(t * 2.6 * 6);
   for (const [kind, ox, oy, fo] of XS8_PARTS) {
     const X = R3.X + hx * ox, Y = R3.Y + hy * ox + oy, Z = R3.Z + hz * ox; if (Z < 70) continue;
-    const [x, y, s] = xs8_proj(X, Y, Z), Z2 = Z + hz * 40; if (Z2 < 60) continue;
+    const [x, y, s0] = xs8_proj(X, Y, Z), Z2 = Z + hz * 40; if (Z2 < 60) continue;
+    const s = s0 > 3.3 ? 3.3 + (s0 - 3.3) * 0.3 : s0;   // past this size a part sweeps out of frame instead of swallowing it, so the close-up stays a whole reindeer
     const [x2, y2] = xs8_proj(X + hx * 40, Y + hy * 40, Z2), L = Math.hypot(x2 - x, y2 - y);
-    out.push({ kind, x, y, s, Z, rot: clamp(Math.atan2(y2 - y, x2 - x), -0.25, 0.62), fk: clamp(L / (40 * s), 0.4, 1), f: (fr + fo) % 6 });
+    out.push({ kind, x, y, s, Z, a: 1 - lin(s0, 4.6, 6.4), rot: clamp(Math.atan2(y2 - y, x2 - x), -0.25, 0.8), fk: clamp(L / (40 * s0), kind === 'l' ? 0.78 : kind === 'p' ? 0.62 : 0.5, 1), f: (fr + fo) % 6 });   // the lead pair keeps most of its profile: head, muzzle and antlers stay readable up close
   }
   return out.sort((a, b) => b.Z - a.Z);
 }
@@ -383,10 +405,10 @@ function xs8_dive(ctx, t) {
     ctx.save(); ctx.strokeStyle = '#d7ad62'; ctx.lineCap = 'round'; ctx.globalAlpha *= 0.9;
     const front = (q, lx, ly) => { const c = Math.cos(q.rot), s = Math.sin(q.rot), X = lx * q.s * q.fk, Y = ly * q.s; return [q.x + X * c - Y * s, q.y + X * s + Y * c]; };
     let [ax, ay] = front(sl, 76, -20);
-    for (const q of pr.slice().sort((a, b) => b.Z - a.Z)) { const [bx, by] = front(q, 44, -24); ctx.lineWidth = Math.max(1.5, 2.2 * Math.min(sl.s, q.s)); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); [ax, ay] = front(q, 50, -20); }
+    for (const q of pr.slice().sort((a, b) => b.Z - a.Z)) { const [bx, by] = front(q, 44, -24); ctx.globalAlpha = 0.9 * Math.min(sl.a, q.a); ctx.lineWidth = Math.max(1.5, 2.2 * Math.min(sl.s, q.s)); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); [ax, ay] = front(q, 50, -20); }
     ctx.restore();
   }
-  for (const q of parts) xs8_drawPart(ctx, q, 1);
+  for (const q of parts) xs8_drawPart(ctx, q, q.a);   // a part leaving the frame fades on its way out
 }
 function xs8_dust(ctx, t, t0, t1, o = {}) {   // gold stardust: one grain every dt seconds from the sleigh tail, drifting down, shrinking, fading
   const dt = o.dt ?? 0.016, n = o.n ?? 80, life = o.life ?? 1.3, base = Math.floor(t / dt);
@@ -699,4 +721,4 @@ function xs8_scene(ctx, t) {
   ctx.restore();
 }
 function xs8_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8_scene }); }
-VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56, unit: 16 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD

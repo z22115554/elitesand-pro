@@ -18,9 +18,11 @@ RATE = 48000
 DURATION = 13
 OUTPUT = Path(__file__).resolve().parents[2] / 'public/alert-show/sfx'
 # Cut point (a bar line near the start of the last scene), beat length, and where the loop picks up at the cut.
-HOLD = {8: {'cut': 7.68, 'beat': .378, 'loopAt': 7.56},
-        9: {'cut': 7.663, 'beat': .397, 'loopAt': 7.146},
-        10: {'cut': 8.385, 'beat': .435, 'loopAt': 7.83}}
+# unit: the hold phrase in beats (the hold is a whole number of these). 8: four 4/4 bars; 9: one "O Tannenbaum"-style
+# phrase with its pickup (13 beats, the same phrase spacing as the main mix); 10: four 3/4 bars.
+HOLD = {8: {'cut': 7.68, 'beat': .378, 'loopAt': 7.56, 'unit': 16},
+        9: {'cut': 7.663, 'beat': .397, 'loopAt': 7.543, 'unit': 13},
+        10: {'cut': 8.385, 'beat': .435, 'loopAt': 7.83, 'unit': 12}}
 LOOP_GAIN_DB = -6
 # Pitch in MIDI semitones, duration in beats. These are the melody alone.
 JINGLE = [
@@ -45,7 +47,7 @@ WISH = [
     (71,1),(67,1),(67,1),(76,1),(76,.5),(77,.5),(76,.5),(74,.5),
     (72,1),(69,1),(67,.5),(67,.5),(69,1),(74,1),(71,1),(72,2),
 ]
-CHORDS = {'C': (48,55,60,64,67), 'F': (41,53,60,65,69),
+CHORDS = {'C': (48,55,60,64,67), 'F': (41,53,60,65,69), 'Em': (40,52,59,64,67),
           'G': (43,55,59,62,67), 'Am': (45,52,60,64,69),
           'Dm': (50,57,62,65,69), 'D': (50,57,62,66,69),
           'G7': (43,55,59,65,67)}
@@ -212,34 +214,52 @@ def arrange(index, melody, beat, boom, palette, progression):
     return mix.finish()
 
 
-def arrange_loop(index, melody, beat, bars, meter, pickup, lead, progression):
-    # Same tune, soft: music box / glockenspiel melody, music-box broken chords, sleigh bells, string pad.
-    # Loop time 0 is the first downbeat after the pickup; the pickup sits at the end of the loop.
-    total = bars * meter
+def arrange_loop(index, spec):
+    # Same tune, soft, in two halves that both loop: A is the music box with glockenspiel sparkle, B is the glockenspiel
+    # with a string counter-line, lighter bells and a few changed chords. Each half is a whole number of hold phrases
+    # (HOLD[n]['unit'] beats) and every phrase line holds the same melody and chord as the main mix at the cut, so a hold of
+    # whole phrases leaves the loop exactly where the main mix picks up again.
+    beat, total = spec['beat'], spec['beats']
     samples = round(total * beat * RATE)
     mix = Mix(100 + index, total * beat + 4)
-    pos = -pickup
-    for i, (note, length) in enumerate(melody):
-        at = (pos % total) * beat
-        mix.note(at, note, length * beat * .9, .2, lead, (-.16 if i % 2 else .14))
-        mix.note(at + .011, note + 12, length * beat * .5, .045, 'glock', .3)
-        pos += length
-    pos = 0
-    for beats, symbol in progression:
-        at = pos * beat
-        pos += beats
-        notes = CHORDS[symbol]
-        for j in range(beats * 2):
-            n = notes[0] + 12 if j == 0 else notes[1 + j % 4]
-            mix.note(at + j * beat / 2, n, beat * .45, .05 if j % 2 else .062, 'box', (j % 4 - 1.5) * .22)
-        for j, n in enumerate(notes[1:5]):
-            mix.note(at, n, beats * beat * .98, .05, 'strings', (j - 1.5) * .5)
-    for i in range(total):
-        if index == 8 and i % 2 == 1:
-            mix.noise(i * beat, .18, .05, 'jingle', (-1) ** (i // 2) * .4)
-        elif index != 8 and i % meter == 0:
-            mix.noise(i * beat, .18, .034, 'jingle', (-1) ** (i // meter) * .4)
-    assert pos == total, (index, pos, total)
+    for part, start in enumerate((0, total // 2)):
+        b_part = part == 1
+        for first, melody in spec['melody']:
+            pos = start + first
+            for i, (note, length) in enumerate(melody):
+                at = (pos % total) * beat
+                if b_part:
+                    mix.note(at, note, length * beat * .86, .16, 'glock', (.16 if i % 2 else -.12))
+                    mix.note(at + .013, note - 12, length * beat * .7, .035, 'box', -.3)
+                else:
+                    mix.note(at, note, length * beat * .9, .2, 'box', (-.16 if i % 2 else .14))
+                    mix.note(at + .011, note + 12, length * beat * .5, .045, 'glock', .3)
+                pos += length
+        pos = start
+        for beats, symbol in spec['chords'][part]:
+            at = pos * beat
+            pos += beats
+            notes = CHORDS[symbol]
+            for j in range(beats * 2):
+                n = notes[0] + 12 if j == 0 else notes[1 + j % 4]
+                level_ = (.04 if j % 2 else .05) if b_part else (.05 if j % 2 else .062)
+                mix.note(at + j * beat / 2, n, beat * .45, level_, 'box', (j % 4 - 1.5) * .22)
+            for j, n in enumerate(notes[1:5]):
+                mix.note(at, n, beats * beat * .98, .042 if b_part else .05, 'strings', (j - 1.5) * .5)
+        assert pos == start + total // 2, (index, part, pos)
+        if b_part:
+            pos = start
+            for i, (note, length) in enumerate(spec['counter']):
+                mix.note(pos * beat, note, length * beat * .97, .062, 'strings', -.38 if i % 2 else .38)
+                pos += length
+            assert pos == start + total // 2, (index, 'counter', pos)
+        period, accents = spec['bells']
+        for i in range(total // 2):
+            accent = i % period in accents
+            if b_part:
+                mix.noise((start + i) * beat, .16, .036 if accent else .022, 'jingle', (-1) ** i * .45)
+            elif accent:
+                mix.noise((start + i) * beat, .18, .05 if index == 8 else .034, 'jingle', (-1) ** (i // 2) * .4)
     return mix.finish_loop(samples)
 
 
@@ -252,14 +272,26 @@ def write_ogg(stereo, target, temp):
                     '-c:a', 'libvorbis', '-q:a', '5', str(target)], check=True)
 
 
-LOOPS = [
-    (8, JINGLE, .378, 8, 4, 0, 'glock',
-     [(4, 'C'), (4, 'C'), (3, 'F'), (1, 'C'), (4, 'G7'), (4, 'C'), (4, 'C'), (3, 'F'), (1, 'C'), (2, 'G7'), (2, 'C')]),
-    (9, TREE, .397, 9, 3, 1, 'box',
-     [(3, 'C'), (3, 'C'), (2, 'F'), (2, 'G7'), (2, 'C'), (1, 'G'), (3, 'C'), (3, 'C'), (2, 'F'), (2, 'G7'), (3, 'C'), (1, 'G')]),
-    (10, WISH, .435, 8, 3, 1, 'box',
-     [(3, 'C'), (2, 'F'), (1, 'D'), (2, 'G'), (3, 'G7'), (3, 'Am'), (3, 'F'), (2, 'Dm'), (2, 'G7'), (2, 'C'), (1, 'G')]),
-]
+# Loop time 0: 8 starts on the tune's first downbeat, 9 on a phrase's pickup, 10 on the first downbeat after the pickup.
+LOOPS = {
+    8: {'beat': .378, 'beats': 64, 'bells': (2, {1}), 'melody': [(0, JINGLE)],
+        'chords': ([(4, 'C'), (4, 'C'), (3, 'F'), (1, 'C'), (4, 'G7'), (4, 'C'), (4, 'C'), (3, 'F'), (1, 'C'), (2, 'G7'), (2, 'C')],
+                   [(4, 'C'), (4, 'C'), (2, 'F'), (2, 'Am'), (2, 'Dm'), (2, 'G7'), (4, 'C'), (4, 'C'), (2, 'F'), (2, 'Am'),
+                    (2, 'G7'), (2, 'C')]),
+        'counter': [(64, 2), (67, 2), (67, 2), (64, 2), (69, 2), (69, 2), (65, 2), (71, 2),
+                    (64, 2), (67, 2), (67, 2), (64, 2), (69, 2), (72, 2), (71, 2), (67, 2)]},
+    9: {'beat': .397, 'beats': 52, 'bells': (13, {1, 4, 7, 10}), 'melody': [(0, TREE[:15]), (13, TREE[:15])],
+        'chords': ([(1, 'G'), (3, 'C'), (3, 'C'), (2, 'F'), (2, 'G7'), (2, 'C')] * 2,
+                   [(1, 'G'), (3, 'C'), (3, 'C'), (2, 'Dm'), (2, 'G7'), (2, 'C'),
+                    (1, 'G'), (3, 'C'), (3, 'C'), (2, 'F'), (2, 'G7'), (1, 'C'), (1, 'Am')]),
+        'counter': [(67, 1), (64, 3), (67, 3), (65, 2), (65, 2), (64, 2),
+                    (67, 1), (64, 3), (67, 3), (69, 2), (71, 2), (72, 1), (69, 1)]},
+    10: {'beat': .435, 'beats': 48, 'bells': (3, {0}), 'melody': [(-1, WISH)],
+         'chords': ([(3, 'C'), (2, 'F'), (2, 'Dm'), (4, 'G7'), (3, 'Am'), (3, 'F'), (2, 'Dm'), (2, 'G7'), (2, 'C'), (1, 'G')],
+                    [(2, 'C'), (1, 'Am'), (2, 'F'), (2, 'Dm'), (2, 'G7'), (2, 'Em'), (3, 'Am'), (3, 'F'), (2, 'Dm'), (2, 'G7'),
+                     (2, 'C'), (1, 'G')]),
+         'counter': [(64, 3), (65, 3), (65, 3), (64, 3), (60, 3), (60, 2), (62, 1), (62, 3), (64, 2), (62, 1)]},
+}
 
 
 def main():
@@ -279,8 +311,8 @@ def main():
         # --loops-only leaves the main mixes alone (re-encoding gives the same audio in a new Ogg stream serial).
         for score in ([] if '--loops-only' in sys.argv else scores):
             write_ogg(arrange(*score), OUTPUT / f'd5_{score[0]}.ogg', temp)
-        for loop in LOOPS:
-            write_ogg(arrange_loop(*loop), OUTPUT / f'd5_{loop[0]}_loop.ogg', temp)
+        for index, spec in LOOPS.items():
+            write_ogg(arrange_loop(index, spec), OUTPUT / f'd5_{index}_loop.ogg', temp)
 
 
 if __name__ == '__main__':

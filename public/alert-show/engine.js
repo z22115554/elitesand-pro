@@ -5298,11 +5298,24 @@ function donorName() {
 const FONT_DON = [];   // 留言用的字型（Noto 900）已經在 FONT_FAMS 裡
 function fontsForDon() { for (const f of FONT_FAMS.concat(FONT_DON)) { try { document.fonts.load(f, P.name + P.msg + P.amountText); } catch (e) {} } }
 // Hold the last scene: the donation settings can keep the final scene (name, amount, message on screen) up for 0-20 more seconds.
-// Only themes registered with hold: true get longer: holdSec is added to CFG.dur and DUR, and runV2's exit follows CFG.dur.
+// Only themes registered with hold: true get longer: the snapped hold is added to CFG.dur and DUR, and runV2's exit follows CFG.dur.
 // Ambient motion (snow, stars, the character's idle moves) keeps using the real t; one-off cues before the exit use donEndT(t).
 function cleanHold(v) {
   const n = typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : 0;
   return Number.isNaN(n) ? 0 : Math.min(20, Math.max(0, n));
+}
+// The hold snaps to whole phrases of the theme's music (holdAudio.unit beats), so the music returns to the ending on a
+// phrase line: round to the nearest phrase, at least one, never past 20 s. catalog.json carries the phrase as holdStep and the
+// server snaps the same way (server/services/overlay-show.js snapHoldSec), so its timer matches the stage.
+function donHoldStep(V) {
+  const a = V && V.holdAudio, s = a ? Math.round(Number(a.beat) * Number(a.unit) * 1000) / 1000 : 0;
+  return s > 0 ? s : 0;
+}
+function donSnapHold(sec, step) {
+  if (!(sec > 0)) return 0;
+  if (!(step > 0)) return sec;
+  const n = Math.min(Math.floor(20 / step + 1e-9), Math.max(1, Math.round(sec / step)));
+  return Math.round(n * step * 1000) / 1000;
 }
 P.holdSec = 0;
 function donEndT(t, at = 12.45) { const h = CFG.holdSec || 0; return t <= at ? t : Math.max(at, t - h); }   // stays at `at` during the hold, then carries on
@@ -5321,7 +5334,7 @@ window.setTier = function (id, v) {
     CFG.title = list[CFG.v] || list[0] || ''; CFG.n = 0; CFG.pal = (DON_PAL[id] || [])[CFG.v] || CFG.pal;
     CFG.sub1 = LX('sub1Don', P.name); CFG.sub2 = P.amountText; CFG.medalText = P.amountText; CFG.ticker = `JACKPOT ★ ${CFG.title.replace(/!+$/, '')} ★ ${P.amountText} ★`;
     const V = (VARS[id] || [])[CFG.v];
-    CFG.holdSec = V && V.hold ? P.holdSec || 0 : 0;
+    CFG.holdSec = V && V.hold ? donSnapHold(P.holdSec || 0, donHoldStep(V)) : 0;
     if (CFG.holdSec) { CFG.dur += CFG.holdSec; window.DUR = CFG.dur; return window.DUR; }
   }
   return d;
@@ -7191,6 +7204,17 @@ function xs8_deer(x, ph, e, col, far, nose) {
   xs8_legs(x, A, e, [36, 8], [-42, 6]);
   xs8_antler(x, 62, -66, 1, 4.6, e);
   if (nose === undefined) return;
+  // moonlit details so the close-up reads as a reindeer: back and neck highlight, pale throat ruff, long muzzle, eye, antler shine
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  x.strokeStyle = 'rgba(132,148,214,0.5)'; x.lineWidth = 2.2; x.beginPath(); x.moveTo(-44, -19); x.bezierCurveTo(-28, -26, 4, -22, 25, -26); x.bezierCurveTo(35, -31, 45, -46, 55, -60); x.stroke();
+  x.strokeStyle = 'rgba(170,182,232,0.62)'; x.lineWidth = 2.4; x.beginPath();
+  for (const [a, b, c, d] of [[63, -36, 55, -25], [60, -28, 52, -15], [57, -20, 50, -7], [53, -12, 46, 1]]) { x.moveTo(a, b); x.quadraticCurveTo((a + c) / 2 - 3, (b + d) / 2, c, d); }
+  x.stroke();
+  x.fillStyle = '#273064'; x.beginPath(); x.moveTo(66, -62); x.bezierCurveTo(76, -66, 88, -56, 99, -47); x.bezierCurveTo(102, -43, 99, -39, 94, -40); x.bezierCurveTo(86, -41, 76, -44, 70, -45); x.bezierCurveTo(66, -50, 64, -57, 66, -62); x.fill();   // face plate
+  x.fillStyle = '#343e7a'; x.beginPath(); x.ellipse(95, -43.5, 6.5, 4.4, 0.45, 0, 7); x.fill();   // muzzle
+  x.strokeStyle = '#090b22'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(97, -38.5); x.quadraticCurveTo(92, -38, 88, -40); x.stroke();   // mouth
+  x.fillStyle = '#eef1ff'; x.beginPath(); x.ellipse(77.5, -56.5, 2.6, 2, 0.4, 0, 7); x.fill(); x.fillStyle = '#0a0c24'; x.beginPath(); x.arc(78.2, -56.2, 1.2, 0, 7); x.fill();   // eye
+  x.strokeStyle = 'rgba(206,214,255,0.7)'; x.lineWidth = 1.3; x.beginPath(); x.moveTo(62, -66); x.bezierCurveTo(52, -88, 40, -104, 44, -124); x.bezierCurveTo(46, -136, 56, -144, 68, -148); x.stroke();   // antler shine (follows the near antler's main beam)
   x.strokeStyle = '#a82a44'; x.lineWidth = 5; x.lineCap = 'round'; x.beginPath(); x.moveTo(44, -40); x.quadraticCurveTo(50, -28, 56, -20); x.stroke();   // collar + bell
   x.fillStyle = '#ffd77a'; x.beginPath(); x.arc(54, -14, 3.6, 0, 7); x.fill(); x.fillStyle = '#fff6d8'; x.beginPath(); x.arc(53, -15.2, 1.3, 0, 7); x.fill();
   if (nose) {   // lead reindeer: glowing red nose
@@ -7293,15 +7317,25 @@ function xs8_dive0() {   // where the climb ends (5.15) in camera space; the div
   if (xs8_D0) return xs8_D0;
   const c = xs8_cam(XS8_T.back), S = xs8_at(XS8_T.back - 0.001), [wx, wy] = xs8_off(S, -XS8_TA.x, -XS8_TA.y), s0 = S.s * c.z;
   const X0 = c.z * (wx - c.fx) / s0, Y0 = (c.sy + c.z * (wy - c.fy) - 540) / s0, Z0 = XS8_F / s0, P = { x: 150, y: 70, z: XS8_F / 3 };   // P: sleigh at the climax (6.26)
-  const d = [P.x - X0, P.y - Y0, P.z - Z0], n = Math.hypot(...d);
-  return (xs8_D0 = { X0, Y0, Z0, P, dir: d.map((v) => v / n), vp: [960 + XS8_F * d[0] / d[2], 540 + XS8_F * d[1] / d[2]] });
+  const d = [P.x - X0, P.y - Y0, P.z - Z0];
+  return (xs8_D0 = { X0, Y0, Z0, P, sx0: X0 * s0, sy0: Y0 * s0, sx1: 480, sy1: 130, vp: [960 + XS8_F * d[0] / d[2], 540 + XS8_F * d[1] / d[2]] });
 }
-function xs8_dive3(t) {   // sleigh origin + heading in camera space (null once it is behind the camera)
-  const D = xs8_dive0(), u = (t - XS8_T.back) / (XS8_T.boom - XS8_T.back); if (u < 0) return null;
-  const sw = Math.sin(Math.PI * clamp(u / 0.6)) * (1 - u);   // the turn: swing out to the right first
-  const e = Math.pow(u, 0.65), X = mixv(D.X0, D.P.x, e) + 520 * sw, Y = mixv(D.Y0, D.P.y, e) - 260 * sw, Z = mixv(D.Z0, D.P.z, e);   // straight run; perspective makes it grow faster and faster
-  const b = eio(lin(u, 0.04, 0.5)), h = [mixv(1, D.dir[0], b), mixv(-0.06, D.dir[1], b), mixv(0, D.dir[2], b)], n = Math.hypot(...h);
-  return { X, Y, Z, h: h.map((v) => v / n), u };
+function xs8_divePos(u) {   // sleigh origin in camera space at dive progress u (0 at 5.15, 1 at the climax, past 1 it shoots by the camera)
+  // Depth closes at a steady ratio per second, so the team visibly grows from the moment it turns at the moon instead of
+  // all at once at the end.
+  const D = xs8_dive0(), q = clamp(u);
+  const Z = u <= 1 ? D.Z0 * Math.pow(D.P.z / D.Z0, Math.pow(q, 1.12)) : D.P.z * Math.max(0.04, 1 - (u - 1) * 6);
+  const over = Math.max(0, u - 1);   // x eases out and y eases in: it leaves the moon still heading right, then curves down at the camera
+  const sx = mixv(D.sx0, D.sx1, 1 - (1 - q) * (1 - q)) + over * 1900, sy = mixv(D.sy0, D.sy1, Math.pow(q, 1.7)) + over * 900;
+  return [sx * Z / XS8_F, sy * Z / XS8_F, Z];
+}
+function xs8_dive3(t) {   // sleigh origin + heading in camera space (null before the dive)
+  const u = (t - XS8_T.back) / (XS8_T.boom - XS8_T.back); if (u < 0) return null;
+  const [X, Y, Z] = xs8_divePos(u), a = xs8_divePos(Math.max(0, u - 0.02)), b = xs8_divePos(u + 0.02);
+  const h = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], n = Math.hypot(...h) || 1;
+  const side = 1 - eio(lin(u, 0, 0.18));   // still facing right as the turn starts
+  const hh = [h[0] / n + side * 2, h[1] / n, h[2] / n], m = Math.hypot(...hh);
+  return { X, Y, Z, h: hh.map((v) => v / m), u };
 }
 function xs8_proj(X, Y, Z) { const s = XS8_F / Z; return [960 + X * s, 540 + Y * s, s]; }
 function xs8_diveParts(t) {   // parts far to near: { kind, x, y, s, rot, fk, f }
@@ -7309,9 +7343,10 @@ function xs8_diveParts(t) {   // parts far to near: { kind, x, y, s, rot, fk, f 
   const out = [], [hx, hy, hz] = R3.h, fr = Math.floor(t * 2.6 * 6);
   for (const [kind, ox, oy, fo] of XS8_PARTS) {
     const X = R3.X + hx * ox, Y = R3.Y + hy * ox + oy, Z = R3.Z + hz * ox; if (Z < 70) continue;
-    const [x, y, s] = xs8_proj(X, Y, Z), Z2 = Z + hz * 40; if (Z2 < 60) continue;
+    const [x, y, s0] = xs8_proj(X, Y, Z), Z2 = Z + hz * 40; if (Z2 < 60) continue;
+    const s = s0 > 3.3 ? 3.3 + (s0 - 3.3) * 0.3 : s0;   // past this size a part sweeps out of frame instead of swallowing it, so the close-up stays a whole reindeer
     const [x2, y2] = xs8_proj(X + hx * 40, Y + hy * 40, Z2), L = Math.hypot(x2 - x, y2 - y);
-    out.push({ kind, x, y, s, Z, rot: clamp(Math.atan2(y2 - y, x2 - x), -0.25, 0.62), fk: clamp(L / (40 * s), 0.4, 1), f: (fr + fo) % 6 });
+    out.push({ kind, x, y, s, Z, a: 1 - lin(s0, 4.6, 6.4), rot: clamp(Math.atan2(y2 - y, x2 - x), -0.25, 0.8), fk: clamp(L / (40 * s0), kind === 'l' ? 0.78 : kind === 'p' ? 0.62 : 0.5, 1), f: (fr + fo) % 6 });   // the lead pair keeps most of its profile: head, muzzle and antlers stay readable up close
   }
   return out.sort((a, b) => b.Z - a.Z);
 }
@@ -7348,10 +7383,10 @@ function xs8_dive(ctx, t) {
     ctx.save(); ctx.strokeStyle = '#d7ad62'; ctx.lineCap = 'round'; ctx.globalAlpha *= 0.9;
     const front = (q, lx, ly) => { const c = Math.cos(q.rot), s = Math.sin(q.rot), X = lx * q.s * q.fk, Y = ly * q.s; return [q.x + X * c - Y * s, q.y + X * s + Y * c]; };
     let [ax, ay] = front(sl, 76, -20);
-    for (const q of pr.slice().sort((a, b) => b.Z - a.Z)) { const [bx, by] = front(q, 44, -24); ctx.lineWidth = Math.max(1.5, 2.2 * Math.min(sl.s, q.s)); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); [ax, ay] = front(q, 50, -20); }
+    for (const q of pr.slice().sort((a, b) => b.Z - a.Z)) { const [bx, by] = front(q, 44, -24); ctx.globalAlpha = 0.9 * Math.min(sl.a, q.a); ctx.lineWidth = Math.max(1.5, 2.2 * Math.min(sl.s, q.s)); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); [ax, ay] = front(q, 50, -20); }
     ctx.restore();
   }
-  for (const q of parts) xs8_drawPart(ctx, q, 1);
+  for (const q of parts) xs8_drawPart(ctx, q, q.a);   // a part leaving the frame fades on its way out
 }
 function xs8_dust(ctx, t, t0, t1, o = {}) {   // gold stardust: one grain every dt seconds from the sleigh tail, drifting down, shrinking, fading
   const dt = o.dt ?? 0.016, n = o.n ?? 80, life = o.life ?? 1.3, base = Math.floor(t / dt);
@@ -7664,7 +7699,7 @@ function xs8_scene(ctx, t) {
   ctx.restore();
 }
 function xs8_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8_scene }); }
-VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+VARS.d5[8] = { name: '\u8056誕雪\u6a47', fn: xs8_d5, dur: XS8_T.dur, hold: true, holdAudio: { cut: 7.68, beat: 0.378, loopAt: 7.56, unit: 16 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
 
 // ======================= d5 theme 9: tree lighting (rewritten 2026-12-10) =======================
 // A dark, snowy night in a small plaza. The big illustrated tree is only a cold silhouette until a little guide light
@@ -8139,7 +8174,7 @@ function xt9_scene(ctx, t) {
   if (t >= T.charge && t < B) flash(ctx, ei(lin(t, T.charge, B)) * 0.18, '#ffe6b0');
 }
 function xt9_d5(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9_scene }); }
-VARS.d5[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d5, hold: true, holdAudio: { cut: 7.663, beat: 0.397, loopAt: 7.146 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+VARS.d5[9] = { name: '\u8056誕樹點燈', dur: XT9_T.dur, fn: xt9_d5, hold: true, holdAudio: { cut: 7.663, beat: 0.397, loopAt: 7.543, unit: 13 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
 // ======================= 斗內 d5・主題 10「雪花水晶球」（2026-12-10 重製） =======================
 // 劇本（對音效 d5_10.ogg）：雪夜的原野，一顆大水晶球從天上落下（0.98 重重落地、1.31／1.64 彈兩下，有擠壓和影子）
 //   → 1.62～3.6 被搖晃，球裡下起大風雪；底座的金色名牌慢慢刻出斗內者的名字
@@ -8631,7 +8666,1652 @@ function xg10_d5(ctx, t) {
   const keep = exitV2.center, po = xg10_pose(Math.min(t, XG10_T.dur - 0.6)); exitV2.center = [po.x, po.cy];
   try { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xg10_scene }); } finally { exitV2.center = keep; }
 }
-VARS.d5[10] = { name: '雪花水晶球', fn: xg10_d5, dur: XG10_T.dur, hold: true, holdAudio: { cut: 8.385, beat: 0.435, loopAt: 7.83 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+VARS.d5[10] = { name: '雪花水晶球', fn: xg10_d5, dur: XG10_T.dur, hold: true, holdAudio: { cut: 8.385, beat: 0.435, loopAt: 7.83, unit: 12 } };   // holdAudio: see tools/alert-show/synthesize-xmas.py HOLD
+// ======================= Donation d1-d3, theme 8: Christmas sleigh (2026-12-10) =======================
+// Same world as d5:8 (60_d5_xmas_sleigh.js): moonlit night, full moon, the reindeer team silhouette with a moonlight rim, gold stardust,
+// gift boxes, the cream card with the red name ribbon. That file is still being reworked, so every drawing helper used here is a copy
+// under the xs8t_ prefix; nothing calls into it.
+//   d1 parachute gift (5 s): a small gift box floats down to the lower left under a parachute, lands, the lid pops and a small card
+//      springs out of the box (name ribbon, message, amount).
+//   d2 moonlit sleigh (6.5 s): a moon rises on the right, a small sleigh silhouette crosses in front of it and glides down to the left;
+//      the stardust it drops falls onto the bottom third and weaves a starry banner (name, message, amount).
+//   d3 gift shower (8 s): night closes over the screen (the stream still shows through), the sleigh sweeps across from the lower left
+//      past the moon raining gifts; the biggest gift lands and opens into the message card; the sleigh turns back and its stardust
+//      gathers into the amount (4.3 climax), the title slams in, then it holds for reading (snow, stars, a tiny sleigh circling the moon).
+// Audio: public/alert-show/sfx/d1_8.ogg, d2_8.ogg, d3_8.ogg from tools/alert-show/synthesize-xmas-tiers-8.py (Jingle Bells), cued to the
+// times below. Perf: moon, sky, land, every gallop frame of the team, the card and the banner are cached; per frame we only blit.
+const XS8T_1 = { dur: 5, chute: 0.12, land: 1.1, pop: 1.3, type0: 1.7, type1: 2.85, amt: 3.1, out: 4.45 };
+const XS8T_2 = { dur: 6.5, pass: 0.6, done: 1.85, type0: 2.05, type1: 3.1, amt: 3.24, back: 4.85, hey: 5.55, out: 6.0 };
+const XS8T_3 = { dur: 8, sweep0: 0.2, moon: 1.5, sweep1: 2.15, card: 1.78, type0: 2.1, type1: 3.55, back: 3.45, boom: 4.3, title: 4.5, orbit: 4.9 };
+const XS8T_IMG = {}, XS8T_C = {};
+function xs8t_cv(key, w, h, paint) { let c = XS8T_C[key]; if (!c) { c = mk(Math.ceil(w), Math.ceil(h)); paint(c.getContext('2d'), c); XS8T_C[key] = c; } return c; }
+function xs8t_drop(re) { for (const k of Object.keys(XS8T_C)) if (re.test(k)) delete XS8T_C[k]; }
+load('../assets/xmas8_gift.png').then((im) => { XS8T_IMG.gift = im; xs8t_drop(/^gift/); });
+load('../assets/xmas8_tree.png').then((im) => { XS8T_IMG.tree = im; xs8t_drop(/^(tree|land)/); });
+load('../assets/xmas8_ornament.png').then((im) => { XS8T_IMG.orn = im; xs8t_drop(/^card/); });
+load('../assets/xmas8_celebration.png').then((im) => { XS8T_IMG.cele = im; });
+
+// ---------- titles in five languages and palettes for theme 8 (50_donation_core.js stays untouched) ----------
+const XS8T_TITLE = {
+  'zh-TW': ['驚喜送到!', '滿天星光!', '禮物雨!!'],
+  'zh-CN': ['心意送到!', '雪夜星光!', '宝物雨!!'],
+  ja: ['贈り物到着!', '星降る夜!', '空から贈り物!!'],
+  ko: ['선물 도착!', '메리 크리스마스!', '선물 가득!!'],
+  en: ['SPECIAL DELIVERY!', 'MOONLIT SLEIGH!', 'GIFT SHOWER!!'],
+};
+for (const [l, list] of Object.entries(XS8T_TITLE)) {
+  for (const book of [DON_L10N[l], L10N[l]]) {   // 50 merges with Object.assign so donTitle is shared; set both to be safe
+    if (!book) continue; if (!book.donTitle) book.donTitle = {};
+    ['d1', 'd2', 'd3'].forEach((id, k) => { if (!book.donTitle[id]) book.donTitle[id] = []; book.donTitle[id][8] = list[k]; });
+  }
+}
+DON_PAL.d1[8] = 'red'; DON_PAL.d2[8] = 'red'; DON_PAL.d3[8] = 'red';
+
+// ---------- helpers ----------
+function xs8t_font(px) { const l = curLang(); return `900 ${px}px ${l === 'zh-CN' ? "'Noto Sans SC'" : l === 'ja' ? "'Noto Sans JP'" : l === 'ko' ? "'Noto Sans KR'" : "'Noto Sans TC'"}`; }
+function xs8t_fit(ctx, full, x, y, maxW, font, fill, align = 'center', box = null) {   // measure the full text, shrink to fit, draw
+  ctx.save(); ctx.font = font; const fw = ctx.measureText(full).width, s = Math.min(1, maxW / Math.max(1, fw)), px = parseFloat(font.match(/(\d+)px/)[1]);
+  ctx.translate(x, y); ctx.scale(s, s); ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = fill; ctx.fillText(full, 0, px * 0.04);
+  if (box) { const x0 = align === 'left' ? 0 : align === 'right' ? -fw : -fw / 2; dbgBox(ctx, 'text', box, x0, -px * 0.55, x0 + fw, px * 0.55); }
+  ctx.restore(); return fw * s;
+}
+const XS8T_GOLD = ['#fffdf0', '#ffe589', '#ffb52e', '#e27a12'];
+function xs8t_gold(ctx) { const g = ctx.createLinearGradient(0, -72, 0, 72); g.addColorStop(0, XS8T_GOLD[0]); g.addColorStop(0.42, XS8T_GOLD[1]); g.addColorStop(0.72, XS8T_GOLD[2]); g.addColorStop(1, XS8T_GOLD[3]); return g; }
+function xs8t_glow(ctx, col, x, y, w, h, a) { if (a <= 0) return; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= a; ctx.drawImage(tintDot(col), x - w / 2, y - h / 2, w, h); ctx.restore(); }
+
+// ---------- moon (same as d5: warm white disc, faint maria, glow and halo ring) ----------
+function xs8t_moon(r) {
+  const S = Math.ceil(r * 9.4), c0 = S / 2;
+  return xs8t_cv('moon' + r, S, S, (x) => {
+    let gr = x.createRadialGradient(c0, c0, r * 0.8, c0, c0, c0);
+    gr.addColorStop(0, 'rgba(255,240,214,0.5)'); gr.addColorStop(0.1, 'rgba(255,228,200,0.26)'); gr.addColorStop(0.3, 'rgba(176,170,255,0.11)'); gr.addColorStop(0.62, 'rgba(110,110,220,0.04)'); gr.addColorStop(1, 'rgba(90,90,200,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, S, S);
+    gr = x.createRadialGradient(c0, c0, r * 2.35, c0, c0, r * 3.05);
+    gr.addColorStop(0, 'rgba(210,220,255,0)'); gr.addColorStop(0.5, 'rgba(225,232,255,0.075)'); gr.addColorStop(1, 'rgba(210,220,255,0)');
+    x.fillStyle = gr; x.beginPath(); x.arc(c0, c0, r * 3.05, 0, 7); x.fill();
+    x.save(); x.shadowColor = 'rgba(255,246,222,0.95)'; x.shadowBlur = r * 0.47;
+    gr = x.createRadialGradient(c0 - r * 0.3, c0 - r * 0.35, r * 0.1, c0, c0, r);
+    gr.addColorStop(0, '#fffef9'); gr.addColorStop(0.55, '#fff6e2'); gr.addColorStop(0.88, '#f5e6c8'); gr.addColorStop(1, '#ecd8b2');
+    x.fillStyle = gr; x.beginPath(); x.arc(c0, c0, r, 0, 7); x.fill(); x.restore();
+    x.save(); x.beginPath(); x.arc(c0, c0, r, 0, 7); x.clip(); x.filter = `blur(${Math.max(3, r * 0.047)}px)`;
+    for (const [dx, dy, rx, ry, a] of [[-0.35, -0.2, 0.34, 0.24, 0.2], [0.12, -0.4, 0.26, 0.17, 0.15], [0.32, 0.06, 0.3, 0.36, 0.16], [-0.1, 0.34, 0.36, 0.2, 0.13], [-0.56, 0.26, 0.16, 0.22, 0.12]]) {
+      x.fillStyle = `rgba(196,174,148,${a})`; x.beginPath(); x.ellipse(c0 + dx * r, c0 + dy * r, rx * r, ry * r, dx, 0, 7); x.fill();
+    }
+    x.filter = 'none';
+    for (let i = 0; i < 14; i++) {
+      const a = R(i, 831) * 6.283, d = Math.sqrt(R(i, 832)) * r * 0.84, cr = (3 + R(i, 833) * 9) * r / 150, px = c0 + Math.cos(a) * d, py = c0 + Math.sin(a) * d;
+      x.fillStyle = 'rgba(190,166,140,0.2)'; x.beginPath(); x.arc(px, py, cr, 0, 7); x.fill();
+      x.strokeStyle = 'rgba(255,252,240,0.4)'; x.lineWidth = 1.2; x.beginPath(); x.arc(px - 0.6, py - 0.8, cr, 3.6, 5.8); x.stroke();
+    }
+    gr = x.createRadialGradient(c0 - r * 0.2, c0 - r * 0.25, r * 0.6, c0, c0, r * 1.02); gr.addColorStop(0, 'rgba(170,140,110,0)'); gr.addColorStop(1, 'rgba(170,140,110,0.26)');
+    x.fillStyle = gr; x.fillRect(c0 - r, c0 - r, r * 2, r * 2);
+    x.restore();
+  });
+}
+function xs8t_moonAt(ctx, M, k, pulse) {   // k: entrance 0..1 (grows and fades in)
+  if (k <= 0) return; const c = xs8t_moon(M.r), s = 0.86 + 0.14 * eo(k);
+  ctx.save(); ctx.globalAlpha *= clamp(k * 1.4); ctx.translate(M.x, M.y); ctx.scale(s, s); ctx.drawImage(c, -c.width / 2, -c.height / 2); ctx.restore();
+  xs8t_glow(ctx, '#fff0d0', M.x, M.y, M.r * 5.6, M.r * 5.6, clamp(0.12 + pulse * 0.4) * k);
+}
+
+// ---------- reindeer team (side silhouette, origin at the sleigh, flying right; 10 gallop frames cached) ----------
+const XS8T_TK = 1.25, XS8T_TP = 22, XS8T_TB = { x0: -150, y0: -205, x1: 580, y1: 92 }, XS8T_TA = { x: 215, y: -45 };
+function xs8t_taper(x, ax, ay, bx, by, wa, wb) {
+  const d = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / d, ny = (bx - ax) / d;
+  x.beginPath(); x.moveTo(ax + nx * wa / 2, ay + ny * wa / 2); x.lineTo(bx + nx * wb / 2, by + ny * wb / 2); x.lineTo(bx - nx * wb / 2, by - ny * wb / 2); x.lineTo(ax - nx * wa / 2, ay - ny * wa / 2); x.closePath(); x.fill();
+  x.beginPath(); x.moveTo(ax + wa / 2, ay); x.arc(ax, ay, wa / 2, 0, 7); x.moveTo(bx + wb / 2, by); x.arc(bx, by, wb / 2, 0, 7); x.fill();
+}
+function xs8t_limb(x, ax, ay, a1, l1, a2, l2, w0, w1, w2, e) {
+  const kx = ax + Math.cos(a1) * l1, ky = ay + Math.sin(a1) * l1, hx = kx + Math.cos(a2) * l2, hy = ky + Math.sin(a2) * l2;
+  xs8t_taper(x, ax, ay, kx, ky, w0 + e, w1 + e); xs8t_taper(x, kx, ky, hx, hy, w1 + e, w2 + e);
+  x.beginPath(); x.ellipse(hx + Math.cos(a2) * 2.5, hy + Math.sin(a2) * 2.5, (w2 + 4 + e) / 2, (w2 + 1.5 + e) / 2, a2, 0, 7); x.fill();
+}
+function xs8t_legs(x, A, e, front, hind) {   // flying gallop: front legs reach and tuck, hind legs kick back
+  const fa = 0.55 + 0.45 * Math.sin(A), ha = 2.05 + 0.3 * Math.sin(A + Math.PI);
+  xs8t_limb(x, front[0], front[1], fa, 24, fa + 1.3 + 0.5 * Math.cos(A), 24, 15, 8, 6, e);
+  xs8t_limb(x, hind[0], hind[1], ha, 27, ha + 0.5 + 0.25 * Math.cos(A + Math.PI), 31, 22, 9, 6.5, e);
+}
+function xs8t_antler(x, bx, by, k, w, e) {
+  x.lineWidth = w + e; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(bx, by); x.bezierCurveTo(bx - 10 * k, by - 22 * k, bx - 22 * k, by - 40 * k, bx - 18 * k, by - 58 * k); x.bezierCurveTo(bx - 16 * k, by - 70 * k, bx - 6 * k, by - 78 * k, bx + 6 * k, by - 82 * k); x.stroke();
+  x.lineWidth = w * 0.72 + e; x.beginPath();
+  for (const [a, b, c, d] of [[-2, -6, 16, -13], [-5, -15, 14, -24], [-14, -33, 2, -46], [-19, -50, -5, -66], [-17, -62, -31, -73]]) { x.moveTo(bx + a * k, by + b * k); x.quadraticCurveTo(bx + (a + c) * 0.5 * k, by + Math.min(b, d) * k, bx + c * k, by + d * k); }
+  x.stroke();
+}
+function xs8t_deer(x, ph, e, col, far, nose) {
+  const A = ph * 6.2832;
+  x.fillStyle = far; x.strokeStyle = far;
+  xs8t_legs(x, A + 0.8, e, [28, 4], [-46, 2]);
+  xs8t_antler(x, 57, -64, 0.94, 4.2, e);
+  x.fillStyle = col; x.strokeStyle = col;
+  x.beginPath(); x.moveTo(-50, -16);
+  x.bezierCurveTo(-32, -25, 4, -21, 26, -25); x.bezierCurveTo(36, -30, 46, -46, 56, -60); x.bezierCurveTo(60, -68, 70, -70, 78, -64);
+  x.bezierCurveTo(86, -58, 94, -52, 100, -47); x.bezierCurveTo(105, -43, 102, -37, 96, -38); x.bezierCurveTo(88, -38, 78, -41, 70, -42);
+  x.bezierCurveTo(64, -38, 58, -30, 55, -22); x.lineTo(60, -16); x.lineTo(54, -13); x.lineTo(57, -7); x.lineTo(51, -4);
+  x.bezierCurveTo(50, 8, 42, 18, 28, 20); x.bezierCurveTo(8, 23, -22, 22, -38, 17); x.bezierCurveTo(-54, 14, -63, 2, -60, -7); x.bezierCurveTo(-59, -12, -55, -15, -50, -16);
+  x.closePath(); x.fill(); if (e) { x.lineWidth = e; x.lineJoin = 'round'; x.stroke(); }
+  x.beginPath(); x.moveTo(64, -62); x.quadraticCurveTo(52, -75, 45, -73); x.quadraticCurveTo(51, -64, 59, -58); x.fill(); if (e) x.stroke();
+  x.beginPath(); x.moveTo(-52, -15); x.quadraticCurveTo(-64, -27, -62, -31); x.quadraticCurveTo(-55, -25, -47, -17); x.fill(); if (e) x.stroke();
+  xs8t_legs(x, A, e, [36, 8], [-42, 6]);
+  xs8t_antler(x, 62, -66, 1, 4.6, e);
+  if (nose === undefined) return;
+  x.strokeStyle = '#a82a44'; x.lineWidth = 5; x.lineCap = 'round'; x.beginPath(); x.moveTo(44, -40); x.quadraticCurveTo(50, -28, 56, -20); x.stroke();
+  x.fillStyle = '#ffd77a'; x.beginPath(); x.arc(54, -14, 3.6, 0, 7); x.fill(); x.fillStyle = '#fff6d8'; x.beginPath(); x.arc(53, -15.2, 1.3, 0, 7); x.fill();
+  if (nose) {
+    x.save(); x.globalCompositeOperation = 'lighter'; x.drawImage(tintDot('#ff4a40'), 100 - 16, -41 - 16, 32, 32); x.restore();
+    x.fillStyle = '#ff6a5a'; x.beginPath(); x.arc(101, -41.5, 3.6, 0, 7); x.fill();
+  }
+}
+function xs8t_sleigh(x, e, body, dark, detail) {
+  x.strokeStyle = body; x.lineCap = 'round'; x.lineJoin = 'round';
+  const runner = () => { x.beginPath(); x.moveTo(-124, 44); x.bezierCurveTo(-138, 50, -130, 62, -112, 62); x.bezierCurveTo(-60, 66, 20, 66, 72, 60); x.bezierCurveTo(98, 56, 114, 40, 110, 22); x.bezierCurveTo(107, 10, 94, 10, 94, 20); x.bezierCurveTo(94, 27, 102, 28, 103, 22); };
+  x.lineWidth = 5 + e; runner(); x.stroke();
+  x.lineWidth = 4 + e; x.beginPath(); for (const sx of [-84, -24, 36]) { x.moveTo(sx, 38); x.lineTo(sx + 2, 62); } x.stroke();
+  const shell = () => { x.beginPath(); x.moveTo(-100, 42); x.bezierCurveTo(-116, 22, -120, -16, -110, -42); x.bezierCurveTo(-104, -60, -84, -60, -86, -46); x.bezierCurveTo(-88, -36, -80, -26, -66, -24); x.lineTo(12, -22); x.bezierCurveTo(34, -24, 50, -34, 62, -50); x.bezierCurveTo(70, -62, 88, -62, 86, -48); x.bezierCurveTo(84, -38, 72, -40, 74, -30); x.bezierCurveTo(76, -6, 64, 28, 40, 42); x.closePath(); };
+  x.fillStyle = dark; x.strokeStyle = dark; x.lineWidth = e;
+  x.save(); x.translate(-96, -82); x.rotate(-0.35); x.fillRect(-11 - e / 2, -11 - e / 2, 22 + e, 20 + e); x.restore();
+  x.beginPath(); x.ellipse(-76, -50, 34 + e / 2, 30 + e / 2, -0.2, 0, 7); x.fill();
+  x.beginPath(); x.moveTo(-72, -76); x.lineTo(-60, -93); x.lineTo(-52, -87); x.lineTo(-62, -73); x.closePath(); x.fill(); if (e) x.stroke();
+  x.beginPath(); x.ellipse(-34, -40, 26 + e / 2, 25 + e / 2, 0, 0, 7); x.fill();
+  x.beginPath(); x.arc(-22, -72, 12 + e / 2, 0, 7); x.fill();
+  x.beginPath(); x.ellipse(-13, -63, 9 + e / 2, 13 + e / 2, 0.3, 0, 7); x.fill();
+  x.beginPath(); x.moveTo(-10, -78); x.bezierCurveTo(-12, -94, -24, -102, -36, -98); x.bezierCurveTo(-42, -96, -46, -90, -48, -86); x.lineTo(-40, -86); x.bezierCurveTo(-38, -84, -36, -80, -35, -77); x.closePath(); x.fill(); if (e) x.stroke();
+  x.beginPath(); x.arc(-48, -86, 5.5 + e / 2, 0, 7); x.fill();
+  x.lineWidth = 9 + e; x.beginPath(); x.moveTo(-24, -50); x.lineTo(2, -46); x.stroke();
+  x.fillStyle = body; x.strokeStyle = body; shell(); x.fill(); if (e) { x.lineWidth = e; x.stroke(); }
+  if (!detail) return;
+  x.save(); shell(); x.clip(); const gr = x.createLinearGradient(0, -60, 0, 44); gr.addColorStop(0, 'rgba(120,30,58,0.55)'); gr.addColorStop(1, 'rgba(40,10,30,0)'); x.fillStyle = gr; x.fillRect(-130, -70, 230, 120); x.restore();
+  x.strokeStyle = '#e8c070'; x.lineWidth = 2.4; x.beginPath(); x.moveTo(-100, 40); x.bezierCurveTo(-116, 22, -120, -16, -110, -42); x.bezierCurveTo(-104, -60, -84, -60, -86, -46); x.moveTo(12, -22); x.bezierCurveTo(34, -24, 50, -34, 62, -50); x.bezierCurveTo(70, -62, 88, -62, 86, -48); x.stroke();
+  x.lineWidth = 1.6; x.beginPath(); x.moveTo(-96, 30); x.bezierCurveTo(-40, 34, 20, 32, 52, 24); x.stroke();
+  star4(x, -30, 8, 10, '#ffd884', 0.95);
+  x.strokeStyle = '#e2b866'; x.lineWidth = 3; runner(); x.stroke(); x.strokeStyle = 'rgba(255,244,210,0.8)'; x.lineWidth = 1; runner(); x.stroke();
+  x.fillStyle = '#aeb6d8'; x.beginPath(); x.ellipse(-22, -78, 13, 3.5, 0, 0, 7); x.fill(); x.beginPath(); x.arc(-48, -86, 5, 0, 7); x.fill();
+  x.fillStyle = 'rgba(174,182,216,0.75)'; x.beginPath(); x.ellipse(-12, -61, 7, 10, 0.3, 0, 7); x.fill();
+  x.save(); x.globalCompositeOperation = 'lighter'; x.drawImage(tintDot('#ffc764'), 92 - 22, -36 - 22, 44, 44); x.restore();
+  x.strokeStyle = '#7a5a30'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(86, -48); x.lineTo(92, -40); x.stroke();
+  x.fillStyle = '#fff0c0'; x.beginPath(); x.arc(92, -36, 3.4, 0, 7); x.fill();
+}
+const XS8T_DEER = [[430, -26, 0.0, true], [250, -10, 0.37, false]];
+function xs8t_team(x, ph, e, rim) {
+  const C = rim ? { far: rim, farLeg: rim, near: rim, nearLeg: rim, body: rim, dark: rim } : { far: '#0e1130', farLeg: '#0a0c26', near: '#171c3c', nearLeg: '#10142f', body: '#231a3a', dark: '#2a1a34' };
+  const bob = (o) => Math.sin((ph + o) * 6.2832) * 3;
+  for (const [dx, dy, o] of XS8T_DEER) { x.save(); x.translate(dx + 16, dy - 9 + bob(o + 0.3)); x.scale(0.94, 0.94); xs8t_deer(x, ph + o + 0.27, e, C.far, C.farLeg); x.restore(); }
+  if (!rim) {
+    x.strokeStyle = '#d7ad62'; x.lineWidth = 2; x.lineCap = 'round'; x.beginPath(); x.moveTo(74, -18); x.lineTo(222, -6 + bob(0.37)); x.lineTo(296, -18 + bob(0.37)); x.lineTo(402, -22 + bob(0)); x.lineTo(476, -34 + bob(0)); x.stroke();
+    x.lineWidth = 1.3; x.beginPath(); x.moveTo(2, -46); x.quadraticCurveTo(160, -30, 318, -52 + bob(0.37)); x.lineTo(500, -70 + bob(0)); x.stroke();
+    for (const [bx, by] of [[110, -15], [150, -12], [190, -9], [350, -20], [384, -21]]) { x.fillStyle = '#ffd77a'; x.beginPath(); x.arc(bx, by + 2, 3, 0, 7); x.fill(); x.fillStyle = '#fff8e0'; x.beginPath(); x.arc(bx - 0.8, by + 1, 1.1, 0, 7); x.fill(); }
+  }
+  xs8t_sleigh(x, e, C.body, C.dark, !rim);
+  for (const [dx, dy, o, lead] of [XS8T_DEER[1], XS8T_DEER[0]]) { x.save(); x.translate(dx, dy + bob(o)); xs8t_deer(x, ph + o, e, C.near, C.nearLeg, rim ? undefined : lead); x.restore(); }
+}
+function xs8t_teamFrame(f) {
+  const B = XS8T_TB, K = XS8T_TK, p = XS8T_TP, w = (B.x1 - B.x0 + p * 2) * K, h = (B.y1 - B.y0 + p * 2) * K;
+  return xs8t_cv('team' + f, w, h, (x, c) => {
+    const ph = f / 10, place = (q) => { q.setTransform(K, 0, 0, K, (p - B.x0) * K, (p - B.y0) * K); };
+    const rim = mk(c.width, c.height), r = rim.getContext('2d'); place(r); xs8t_team(r, ph, 3.4, '#e2e8ff');
+    x.filter = 'blur(6px)'; x.globalAlpha = 0.85; x.drawImage(rim, 0, 0); x.filter = 'none'; x.globalAlpha = 1; x.drawImage(rim, 0, 0);
+    place(x); xs8t_team(x, ph, 0, null);
+  });
+}
+function xs8t_teamAt(ctx, S, a = 1) {   // S: { x, y, s, face, rot, ph }
+  const f = ((Math.floor(S.ph * 10) % 10) + 10) % 10, c = xs8t_teamFrame(f), K = XS8T_TK, B = XS8T_TB, p = XS8T_TP;
+  ctx.save(); ctx.globalAlpha *= a; ctx.translate(S.x, S.y); ctx.rotate(S.rot); ctx.scale(S.face * S.s / K, S.s / K);
+  ctx.drawImage(c, -(p - B.x0 + XS8T_TA.x) * K, -(p - B.y0 + XS8T_TA.y) * K); ctx.restore();
+}
+function xs8t_aim(raw, t) {   // heading from the path velocity (clamped to +-0.3) and gallop phase
+  const S = raw(t); if (!S) return null;
+  const a = raw(t - 0.02) || S, b = raw(t + 0.02) || S, vx = b.x - a.x, vy = b.y - a.y;
+  S.rot = vx || vy ? clamp(S.face > 0 ? Math.atan2(vy, vx) : Math.atan2(-vy, -vx), -0.3, 0.3) : 0; S.ph = t * 2.4; return S;
+}
+function xs8t_off(S, lx, ly) { const c = Math.cos(S.rot), s = Math.sin(S.rot), X = lx * S.face * S.s, Y = ly * S.s; return [S.x + X * c - Y * s, S.y + X * s + Y * c]; }
+// gold stardust: one grain every dt seconds from the tail, drifting down, shrinking, fading (at(te) gives the team at that time)
+function xs8t_dust(ctx, t, at, t0, t1, o = {}) {
+  const dt = o.dt ?? 0.016, n = o.n ?? 80, life = o.life ?? 1.3, base = Math.floor(t / dt), A = o.a ?? 1;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < n; k++) {
+    const id = base - k, te = id * dt, age = t - te; if (te < t0 || te > t1 || age > life || age < 0) continue;
+    const S = at(te); if (!S) continue;
+    const [ex, ey] = xs8t_off(S, -300 + R(id, 902) * 60, 96 + R(id, 903) * 18), sp = S.s * 2, q = age / life;
+    const x = ex + (R(id, 904) - 0.5) * 40 * sp + Math.sin(age * 3 + id) * 14 * age, y = ey + age * (22 + R(id, 905) * 46) + (R(id, 906) - 0.5) * 30 * sp;
+    const a = Math.pow(1 - q, 1.5) * A, sz = (4 + R(id, 907) * 11) * (0.5 + sp) * (1 - q * 0.6);
+    ctx.globalAlpha = a; ctx.drawImage(tintDot(id % 5 ? '#ffd88a' : '#ffffff'), x - sz, y - sz, sz * 2, sz * 2);
+    if (id % 7 === 0) star4(ctx, x, y, sz * 1.5, '#fff3c4', a * 0.9);
+    if (id % 4 === 0 && q < 0.5) { const gg = sz * 4; ctx.globalAlpha = a * 0.12; ctx.drawImage(tintDot('#ffb860'), x - gg, y - gg, gg * 2, gg * 2); }
+  }
+  ctx.restore();
+}
+
+// ---------- gift box, card, ribbon, holly, snow crystal ----------
+const XS8T_LID = 101 / 206;   // gift picture: the lid (with the bow) is this top fraction
+function xs8t_gift(v) {   // three colours: original mint, red box with green bow, blue box with gold bow
+  const im = XS8T_IMG.gift; if (!im) return null;
+  return xs8t_cv('gift' + v, im.width, im.height, (x) => { x.filter = ['none', 'hue-rotate(205deg) saturate(1.3)', 'hue-rotate(60deg) saturate(1.1)'][v]; x.drawImage(im, 0, 0); });
+}
+function xs8t_holly(x, px, py, rot, s) {
+  x.save(); x.translate(px, py); x.rotate(rot); x.scale(s, s);
+  for (const a of [-0.55, 0.5, 1.6]) {
+    x.save(); x.rotate(a); const L = 62, Wd = 19, n = 4;
+    x.beginPath(); x.moveTo(0, 0);
+    for (let i = 1; i <= n; i++) { const u = i / n, um = (i - 0.5) / n; x.quadraticCurveTo(L * um, -Wd * 0.55 * Math.sin(Math.PI * um), L * u, -Wd * Math.sin(Math.PI * u) - (i < n ? 4 : 0)); }
+    for (let i = n - 1; i >= 0; i--) { const u = i / n, um = (i + 0.5) / n; x.quadraticCurveTo(L * um, Wd * 0.55 * Math.sin(Math.PI * um), L * u, Wd * Math.sin(Math.PI * u) + (i > 0 ? 4 : 0)); }
+    const gr = x.createLinearGradient(0, -Wd, 0, Wd); gr.addColorStop(0, '#4f9a58'); gr.addColorStop(1, '#1f5a34'); x.fillStyle = gr; x.fill();
+    x.strokeStyle = 'rgba(200,240,190,0.55)'; x.lineWidth = 2; x.beginPath(); x.moveTo(4, 0); x.lineTo(L - 6, 0); x.stroke(); x.restore();
+  }
+  for (const [bx, by] of [[-4, -8], [9, -3], [-1, 8]]) { const gr = x.createRadialGradient(bx - 3, by - 3, 1, bx, by, 9); gr.addColorStop(0, '#ff8a8a'); gr.addColorStop(0.6, '#d8283e'); gr.addColorStop(1, '#8a1024'); x.fillStyle = gr; x.beginPath(); x.arc(bx, by, 9, 0, 7); x.fill(); x.fillStyle = 'rgba(255,255,255,0.85)'; x.beginPath(); x.arc(bx - 3, by - 3.5, 2.2, 0, 7); x.fill(); }
+  x.restore();
+}
+function xs8t_cardBg(key, w, h, hs) {   // cream card: gold edge, faint snowflakes, dotted inner frame, holly and ornament in the corners (hs: decoration scale)
+  const pad = 90;
+  return xs8t_cv('card' + key, w + pad * 2, h + pad * 2, (x) => {
+    x.translate(pad, pad);
+    x.save(); x.shadowColor = 'rgba(6,4,30,0.62)'; x.shadowBlur = 46; x.shadowOffsetY = 16;
+    let gr = x.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#fff2c8'); gr.addColorStop(0.3, '#e3ae58'); gr.addColorStop(0.55, '#fff0c6'); gr.addColorStop(0.8, '#d69c48'); gr.addColorStop(1, '#f6d58e');
+    const rr = 38 * hs;
+    x.fillStyle = gr; x.beginPath(); x.roundRect(0, 0, w, h, rr); x.fill(); x.restore();
+    gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#fffcf4'); gr.addColorStop(1, '#f6e8d0');
+    x.fillStyle = gr; x.beginPath(); x.roundRect(10 * hs, 10 * hs, w - 20 * hs, h - 20 * hs, rr - 8); x.fill();
+    x.save(); x.beginPath(); x.roundRect(10 * hs, 10 * hs, w - 20 * hs, h - 20 * hs, rr - 8); x.clip();
+    x.strokeStyle = 'rgba(214,186,150,0.2)'; x.lineWidth = 2; x.lineCap = 'round';
+    for (let i = 0; i < Math.round(28 * w * h / 472000); i++) { const px = 40 + R(i, 921) * (w - 80), py = 40 + R(i, 922) * (h - 80), r = (9 + R(i, 923) * 15) * hs; x.beginPath(); for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3 + R(i, 924); x.moveTo(px + Math.cos(a) * r, py + Math.sin(a) * r); x.lineTo(px - Math.cos(a) * r, py - Math.sin(a) * r); } x.stroke(); }
+    gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,0.7)'); gr.addColorStop(0.16, 'rgba(255,255,255,0)'); gr.addColorStop(0.84, 'rgba(150,100,60,0)'); gr.addColorStop(1, 'rgba(150,100,60,0.14)'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    x.restore();
+    x.strokeStyle = 'rgba(196,64,86,0.55)'; x.lineWidth = 3; x.lineCap = 'round'; x.setLineDash([1, 10]); x.beginPath(); x.roundRect(26 * hs, 26 * hs, w - 52 * hs, h - 52 * hs, rr - 16); x.stroke(); x.setLineDash([]);
+    xs8t_holly(x, w - 46 * hs, h - 40 * hs, -0.4, 0.95 * hs); xs8t_holly(x, 44 * hs, h - 38 * hs, 0.2, 0.75 * hs);
+    if (XS8T_IMG.orn) { x.save(); x.translate(w - 30 * hs, 20 * hs); x.rotate(0.22); x.scale(hs, hs); x.drawImage(XS8T_IMG.orn, -62, -70, 124, 141); x.restore(); }
+  });
+}
+function xs8t_ribbon(ctx, cx, cy, s, maxW, ok) {   // red name ribbon (length follows the name, shrinks if too long); s: scale, maxW: widest band before scaling
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
+  ctx.font = xs8t_font(56); const nw = ctx.measureText(P.name).width, bw = clamp(nw + 150, Math.min(460, maxW), maxW), bh = 82;
+  for (const d of [-1, 1]) {
+    const ex = d * bw / 2;
+    ctx.fillStyle = '#8e1b36'; ctx.beginPath(); ctx.moveTo(ex - d * 30, -26); ctx.lineTo(ex + d * 70, -18); ctx.lineTo(ex + d * 46, 10); ctx.lineTo(ex + d * 70, 40); ctx.lineTo(ex - d * 30, 36); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#5c0e22'; ctx.beginPath(); ctx.moveTo(ex - d * 2, bh / 2 - 6); ctx.lineTo(ex - d * 26, bh / 2 - 6); ctx.lineTo(ex - d * 26, 40); ctx.closePath(); ctx.fill();
+  }
+  const x0 = -bw / 2, band = () => { ctx.beginPath(); ctx.moveTo(x0, -bh / 2 + 5); ctx.quadraticCurveTo(0, -bh / 2 - 7, x0 + bw, -bh / 2 + 5); ctx.lineTo(x0 + bw, bh / 2 + 3); ctx.quadraticCurveTo(0, bh / 2 - 9, x0, bh / 2 + 3); ctx.closePath(); };
+  let gr = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2); gr.addColorStop(0, '#f6697f'); gr.addColorStop(0.45, '#d23656'); gr.addColorStop(1, '#a11f3f');
+  ctx.save(); ctx.shadowColor = 'rgba(40,0,20,0.45)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6; band(); ctx.fillStyle = gr; ctx.fill(); ctx.restore();
+  ctx.save(); band(); ctx.clip(); gr = ctx.createLinearGradient(0, -bh / 2, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,0.32)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = gr; ctx.fillRect(x0, -bh / 2 - 10, bw, bh / 2 + 10); ctx.restore();
+  ctx.strokeStyle = '#ffd98c'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0 + 4, -bh / 2 + 12); ctx.quadraticCurveTo(0, -bh / 2, x0 + bw - 4, -bh / 2 + 12); ctx.moveTo(x0 + 4, bh / 2 - 4); ctx.quadraticCurveTo(0, bh / 2 - 16, x0 + bw - 4, bh / 2 - 4); ctx.stroke();
+  ctx.shadowColor = 'rgba(90,0,24,0.7)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+  xs8t_fit(ctx, P.name, 0, 0, bw - 120, xs8t_font(56), '#fff8ea', 'center', ok ? 'name' : null);
+  ctx.restore();
+}
+function xs8t_crystal() {
+  return xs8t_cv('crys', 100, 100, (x) => {
+    x.translate(50, 50); x.strokeStyle = '#ffffff'; x.lineCap = 'round'; x.shadowColor = 'rgba(190,220,255,0.95)'; x.shadowBlur = 8; x.lineWidth = 3.4; x.beginPath();
+    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3, c = Math.cos(a), s = Math.sin(a); x.moveTo(0, 0); x.lineTo(c * 38, s * 38); for (const [d, l] of [[15, 11], [26, 8]]) for (const sg of [-1, 1]) { const b = a + sg * 0.8; x.moveTo(c * d, s * d); x.lineTo(c * d + Math.cos(b) * l, s * d + Math.sin(b) * l); } }
+    x.stroke(); x.fillStyle = '#ffffff'; x.beginPath(); x.arc(0, 0, 5, 0, 7); x.fill();
+  });
+}
+// message (or the thanks line when empty); laid out from the full text so typing does not reflow
+function xs8t_msg(ctx, cx, cy, w, h, rev, ok, o) {
+  const fam = xs8t_font(24).split('px ')[1];
+  if (P.msg) { drawMsg(ctx, P.msg, cx, cy, w, h, Object.assign({ fill: '#4a2232', fam, reveal: rev, box: ok }, o)); return; }
+  ctx.save(); ctx.globalAlpha *= clamp(rev / 6); xs8t_fit(ctx, LX('thanks'), cx, cy, w - 40, xs8t_font(o.max + 8), '#4a2232', 'center', ok && rev >= 6 ? 'msg' : null); ctx.restore();
+}
+function xs8t_caret(ctx, t, rev, x, y, h) { if (P.msg && rev > 0 && rev < msgLen() && Math.floor(t * 4) % 2) { ctx.fillStyle = 'rgba(74,34,50,0.6)'; ctx.fillRect(x, y - h / 2, h * 0.5, h); } }
+// amount: gold 3D word (wordV2 like d5) with a ring and shards when it lands
+function xs8t_amount(ctx, t, x, y, t0, o) {
+  const k = lin(t, t0, t0 + 0.16); if (k <= 0) return;
+  xs8t_glow(ctx, '#ffc85a', x, y, o.gw, o.gh, 0.32 + 0.08 * Math.sin(t * 2.6) + 0.5 * Math.exp(-(t - t0) * 3));
+  wordV2(ctx, P.amountText, x, y, k, { s: o.s, maxW: o.maxW, rot: o.rot ?? -0.03, fill: xs8t_gold(ctx), stroke: '#3c0d1e', depth: o.depth ?? 8, big: o.big ?? 2.2, beat: o.beat ?? 0 });
+  ringBurst(ctx, x, y, t - t0, { r0: 40 * o.s / 0.9, r1: o.ring, sq: 0.36, w: 26, dur: 0.5, col: '#ffe9a8' });
+  shardsV2(ctx, x, y, t - t0 - 0.02, o.shards ?? 22);
+}
+// small title tag (d1, d2): red band with gold trim and a gold star; shrinks to o.maxW
+function xs8t_tag(ctx, t, x, y, k, o = {}) {
+  if (k <= 0) return; const px = o.px ?? 56, font = titleFont(CFG.title).replace('200px', `${px}px`), s = (k < 1 ? eback(k, 2.2) : 1) * (o.s ?? 1);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot ?? -0.04); ctx.scale(s, s);
+  ctx.font = font; const tw0 = ctx.measureText(CFG.title).width, f = Math.min(1, (o.maxW ?? 600) / tw0), tw = tw0 * f, h = px * 1.5, x0 = -28, x1 = tw + 92;
+  const band = () => { ctx.beginPath(); ctx.moveTo(x0, -h / 2); ctx.lineTo(x1, -h / 2); ctx.lineTo(x1 - 16, 0); ctx.lineTo(x1, h / 2); ctx.lineTo(x0, h / 2); ctx.quadraticCurveTo(x0 - 14, 0, x0, -h / 2); ctx.closePath(); };
+  ctx.save(); ctx.shadowColor = 'rgba(30,0,16,0.5)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6;
+  let gr = ctx.createLinearGradient(0, -h / 2, 0, h / 2); gr.addColorStop(0, '#f05a74'); gr.addColorStop(0.5, '#c42a4c'); gr.addColorStop(1, '#8a1634'); band(); ctx.fillStyle = gr; ctx.fill(); ctx.restore();
+  ctx.save(); band(); ctx.clip(); gr = ctx.createLinearGradient(0, -h / 2, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = gr; ctx.fillRect(x0 - 20, -h / 2, x1 - x0 + 40, h / 2); ctx.restore();
+  band(); ctx.strokeStyle = '#ffd98c'; ctx.lineWidth = 4; ctx.stroke();
+  ctx.setLineDash([1, 8]); ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,236,190,0.75)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0 + 8, -h / 2 + 9); ctx.lineTo(x1 - 8, -h / 2 + 9); ctx.moveTo(x0 + 8, h / 2 - 9); ctx.lineTo(x1 - 8, h / 2 - 9); ctx.stroke(); ctx.setLineDash([]);
+  const sp = 0.75 + 0.25 * Math.sin(t * 5); star4(ctx, 12, 0, 22 * sp + 6, '#ffe7a0', 1); xs8t_glow(ctx, '#ffd890', 12, 0, 70, 70, 0.5);
+  ctx.save(); ctx.translate(46, 2); ctx.scale(f, f); ctx.font = font; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#5a0a22'; ctx.lineWidth = 9; ctx.strokeText(CFG.title, 0, 0);
+  gr = ctx.createLinearGradient(0, -px / 2, 0, px / 2); gr.addColorStop(0, '#fffaf0'); gr.addColorStop(0.55, '#fff0c8'); gr.addColorStop(1, '#ffd27a'); ctx.fillStyle = gr; ctx.fillText(CFG.title, 0, 0);
+  ctx.restore();
+  if (k >= 1) dbgBox(ctx, 'text', 'title', x0, -h / 2, x1, h / 2);
+  ctx.restore();
+}
+// local snow (d1, d2 only snow around their own area, not over the whole stream)
+function xs8t_snowIn(ctx, t, n, x0, y0, x1, y1, a, seed = 0) {
+  if (a <= 0) return; const w = x1 - x0, h = y1 - y0;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) {
+    const v = 40 + R(i, 1101 + seed) * 50, x = x0 + ((R(i, 1102 + seed) * w + Math.sin(t * 1.1 + i) * 22 + t * 12) % w), q = ((R(i, 1103 + seed) * h + t * v) % h) / h, y = y0 + q * h, s = 3 + R(i, 1104 + seed) * 6;
+    ctx.globalAlpha = a * Math.sin(q * Math.PI) * (0.5 + R(i, 1105 + seed) * 0.4); ctx.drawImage(tintDot('#f4f7ff'), x - s, y - s, s * 2, s * 2);
+  }
+  ctx.restore();
+}
+function xs8t_twinkleIn(ctx, t, n, x0, y0, x1, y1, a, seed = 0) {
+  for (let i = 0; i < n; i++) { const ph = (t * (0.35 + R(i, 941 + seed) * 0.5) + R(i, 942 + seed)) % 1, s = Math.sin(ph * Math.PI); if (s < 0.08) continue; star4(ctx, x0 + R(i, 943 + seed) * (x1 - x0), y0 + R(i, 944 + seed) * (y1 - y0), 4 + s * (5 + R(i, 945 + seed) * 10), i % 4 ? '#ffffff' : '#ffe7b0', s * 0.85 * a); }
+}
+function xs8t_puff(ctx, x, y, tb, n, size, a = 1) {   // snow puff on landing
+  if (tb < 0 || tb > 0.8) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) { const an = Math.PI + R(i, 975) * Math.PI, d = (0.4 + R(i, 976)) * size * eo(tb / 0.8), s = (6 + R(i, 977) * 12) * size / 70;
+    ctx.globalAlpha = (1 - tb / 0.8) * 0.75 * a; ctx.drawImage(tintDot('#f2f5ff'), x + Math.cos(an) * d * 1.4 - s, y + Math.sin(an) * d * 0.45 - s + tb * tb * 60, s * 2, s * 2); }
+  ctx.restore();
+}
+
+// ======================= d1 parachute gift =======================
+const XS8T_C1 = { x: 450, y: 868, w: 680, h: 292 };   // card: 110-790 x 722-1014
+const XS8T_B1 = { x: 882, y: 1044, h: 150 };            // gift box when landed: bottom centre, height
+function xs8t_chute() {   // parachute: red and cream gores, lit from the top, moonlight rim, scalloped hem
+  return xs8t_cv('chute', 320, 200, (x) => {
+    x.translate(160, 170); const R0 = 140, H0 = 128, n = 6;
+    const dome = () => { x.beginPath(); x.moveTo(-R0, 0); x.bezierCurveTo(-R0, -H0 * 1.08, R0, -H0 * 1.08, R0, 0); for (let i = n - 1; i >= 0; i--) { const a = -R0 + (i + 1) * 2 * R0 / n, b = -R0 + i * 2 * R0 / n; x.quadraticCurveTo((a + b) / 2, 22, b, 0); } x.closePath(); };
+    x.save(); dome(); x.clip();
+    for (let i = 0; i < n; i++) {
+      const a = -R0 + i * 2 * R0 / n, b = a + 2 * R0 / n;
+      x.fillStyle = i % 2 ? '#fff4e2' : '#d8304e'; x.beginPath(); x.moveTo(0, -H0 * 0.95); x.quadraticCurveTo(a * 0.75, -H0 * 0.5, a, 24); x.lineTo(b, 24); x.quadraticCurveTo(b * 0.75, -H0 * 0.5, 0, -H0 * 0.95); x.closePath(); x.fill();
+    }
+    let gr = x.createRadialGradient(-50, -100, 10, 0, -30, 220); gr.addColorStop(0, 'rgba(255,255,255,0.45)'); gr.addColorStop(0.45, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(40,10,60,0.45)');
+    x.fillStyle = gr; x.fillRect(-R0 - 10, -H0 - 20, R0 * 2 + 20, H0 + 60);
+    gr = x.createLinearGradient(0, -20, 0, 24); gr.addColorStop(0, 'rgba(60,10,40,0)'); gr.addColorStop(1, 'rgba(60,10,40,0.35)'); x.fillStyle = gr; x.fillRect(-R0, -20, R0 * 2, 44);
+    x.restore();
+    x.save(); dome(); x.strokeStyle = 'rgba(226,232,255,0.85)'; x.lineWidth = 3; x.stroke(); x.restore();
+    x.fillStyle = '#ffd77a'; x.beginPath(); x.arc(0, -H0 * 0.86, 6, 0, 7); x.fill();
+  });
+}
+function xs8t_d1box(t) {   // box bottom centre, rotation, squash
+  const T = XS8T_1, B = XS8T_B1, u = lin(t, 0, T.land), fall = 1 - u;
+  const x = B.x + 150 * Math.pow(fall, 1.4) + Math.sin(t * 4.2) * 34 * fall, y = B.y - (B.y + 170) * Math.pow(fall, 2.3);
+  const rot = t < T.land ? Math.sin(t * 4.2 + 1.2) * 0.2 * fall : 0, tb = t - T.land, sq = tb >= 0 ? 1 - 0.16 * Math.exp(-tb * 12) * Math.cos(tb * 30) : 1;
+  return { x, y, rot, sq };
+}
+function v2Xs8tD1(ctx, t) {
+  const T = XS8T_1, C = XS8T_C1, B = XS8T_B1, n = msgLen() || 6, out = ei(lin(t, T.out, T.dur - 0.05)), img = xs8t_gift(0);
+  const bh = B.h, bw = img ? bh * img.width / img.height : bh * 0.89, bx = xs8t_d1box(t), tb = t - T.land, lq = t - T.pop;
+  ctx.save(); ctx.translate(-out * 140, out * 520); ctx.rotate(out * -0.06);
+  // ground shadow, local snow
+  xs8t_snowIn(ctx, t, 26, 60, 560, 1000, 1070, lin(t, 0.3, 1.0), 0);
+  const near = lin(t, T.land - 0.4, T.land);
+  if (near > 0) { ctx.save(); ctx.globalAlpha *= 0.35 * near; ctx.fillStyle = '#0c0a26'; ctx.beginPath(); ctx.ellipse(B.x, B.y + 4, bw * 0.62, bh * 0.08, 0, 0, 7); ctx.fill(); ctx.restore(); }
+  // parachute opens at 0.12; after landing the canopy drifts right, collapses and fades
+  const ok = lin(t, T.chute, T.chute + 0.3), dq = lin(t, T.land, T.land + 0.75);
+  if (ok > 0 && dq < 1) {
+    const ch = xs8t_chute(), sx = (0.25 + 0.75 * eback(ok, 2.4)) * (1 - dq * 0.45), sy = (0.4 + 0.6 * eo(ok)) * (1 - dq * 0.7);
+    const top = [bx.x + Math.sin(bx.rot) * bh, bx.y - Math.cos(bx.rot) * bh];
+    const cx = top[0] + Math.sin(bx.rot * 0.5) * bh * 0.9 + eo(dq) * 150, cy = top[1] - bh * 1.2 + dq * dq * 170 - (1 - eo(ok)) * 30, crot = bx.rot * 0.6 + dq * 0.7 + Math.sin(t * 3.1) * 0.05;
+    ctx.save(); ctx.globalAlpha *= 1 - dq;
+    ctx.strokeStyle = 'rgba(240,232,214,0.9)'; ctx.lineWidth = 2; ctx.beginPath();   // lines from four points on the hem to the top of the box
+    for (const f of [-0.95, -0.35, 0.35, 0.95]) { const rx = cx + Math.cos(crot) * f * 140 * sx * 0.8, ry = cy + Math.sin(crot) * f * 140 * sx * 0.8; ctx.moveTo(rx, ry); ctx.quadraticCurveTo((rx + top[0]) / 2 + dq * 30, (ry + top[1]) / 2 + dq * 40, top[0] + f * bw * 0.22, top[1] + bh * 0.06); }
+    ctx.stroke();
+    ctx.translate(cx, cy); ctx.rotate(crot); ctx.scale(sx * 0.8, sy * 0.8); ctx.drawImage(ch, -160, -170); ctx.restore();
+  }
+  if (t < T.land + 0.3) {   // a short trail of gold sparkles behind the falling box
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let k = 1; k <= 7; k++) { const p = xs8t_d1box(t - k * 0.045); if (t - k * 0.045 < 0) break; const s = (12 - k) * 1.4, a = (1 - k / 8) * 0.55 * (1 - lin(t, T.land, T.land + 0.3)); ctx.globalAlpha = a; ctx.drawImage(tintDot(k % 2 ? '#ffd88a' : '#ffffff'), p.x + Math.sin(k * 2.1) * 14 - s, p.y - bh * 0.5 - s, s * 2, s * 2); if (k % 3 === 1) star4(ctx, p.x + Math.sin(k * 2.1) * 14, p.y - bh * 0.5, s * 1.4, '#fff3c4', a); }
+    ctx.restore();
+  }
+  // gift box: bounces on landing; the lid pops at 1.3
+  if (img) {
+    const lidH = img.height * XS8T_LID;
+    ctx.save(); ctx.translate(bx.x, bx.y); ctx.rotate(bx.rot); ctx.scale(1 / bx.sq, bx.sq);
+    ctx.drawImage(img, 0, lidH, img.width, img.height - lidH, -bw / 2, -bh * (1 - XS8T_LID), bw, bh * (1 - XS8T_LID));
+    if (lq < 0) ctx.drawImage(img, 0, 0, img.width, lidH, -bw / 2, -bh, bw, bh * XS8T_LID);
+    ctx.restore();
+    xs8t_glow(ctx, '#ffd890', bx.x, bx.y - bh * 0.5, bh * 1.9, bh * 1.9, (0.22 + 0.08 * Math.sin(t * 3)) * lin(t, 0.2, 0.8));
+    if (lq >= 0) {   // the lid flies up to the right, turns and lands leaning against the box
+      const lh2 = bh * XS8T_LID, k = Math.min(1, lq / 0.55), lx = bx.x + bw * 0.8 * eo(k), ly = mixv(bx.y - bh + lh2 / 2, B.y - lh2 * 0.62, k * k) - 190 * Math.sin(Math.PI * Math.min(1, k * 1.15)), lr = 0.5 * eo(k) + Math.sin(k * Math.PI) * 1.4;
+      ctx.save(); ctx.translate(lx, Math.min(ly, B.y - lh2 * 0.62)); ctx.rotate(lr); ctx.drawImage(img, 0, 0, img.width, lidH, -bw / 2, -lh2 / 2, bw, lh2); ctx.restore();
+      if (lq < 0.9) { const k = lq / 0.9; star4(ctx, bx.x, bx.y - bh * 0.82, 40 + 120 * eo(k), '#fff8e0', Math.sin(Math.PI * k)); ringBurst(ctx, bx.x, bx.y - bh * 0.8, lq, { r0: 20, r1: 260, sq: 0.5, w: 16, dur: 0.45, col: '#ffe6b0' }); }
+      xs8t_glow(ctx, '#ffcf70', bx.x, bx.y - bh * 1.0, bh * 1.5, bh * 2.4, 0.55 * Math.exp(-lq * 2.2) + 0.18);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';   // gold sparkles keep rising out of the box
+      for (let i = 0; i < 14; i++) { const ph = (lq * (0.6 + R(i, 1201) * 0.5) + R(i, 1202)) % 1, s = 3 + R(i, 1203) * 6; ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.8; ctx.drawImage(tintDot(i % 3 ? '#ffd88a' : '#ffffff'), bx.x + (R(i, 1204) - 0.5) * bw * 0.7 + Math.sin(ph * 6 + i) * 10 - s, bx.y - bh * 0.6 - ph * 170 - s, s * 2, s * 2); }
+      ctx.restore();
+    }
+  }
+  xs8t_puff(ctx, B.x, B.y, tb, 16, 80);
+  // card: springs out of the box, straightens and grows into place on the left
+  const ck = lin(t, T.pop + 0.05, T.pop + 0.5);
+  if (ck > 0) {
+    const e = eo(ck), s = 0.1 + 0.9 * eback(ck, 1.5), px = mixv(B.x - 10, C.x, e), py = mixv(B.y - bh * 0.8, C.y, e) - Math.sin(Math.PI * ck) * 60, bg = xs8t_cardBg('1', C.w, C.h, 0.72), ok2 = ck >= 1 && t >= T.type1;
+    ctx.save(); ctx.translate(px, py); ctx.rotate((1 - e) * 0.32 - 0.012); ctx.scale(s, s); ctx.translate(-C.x, -C.y);
+    ctx.drawImage(bg, C.x - bg.width / 2, C.y - bg.height / 2);
+    const rev = n * lin(t, T.type0, T.type1);
+    xs8t_msg(ctx, C.x, C.y - 14, C.w - 96, 156, rev, ok2, { max: 40, min: 19 });
+    xs8t_caret(ctx, t, rev, C.x + C.w / 2 - 66, C.y + 58, 24);
+    xs8t_ribbon(ctx, C.x, C.y - C.h / 2 + 4, 0.74, 820, ck >= 1);
+    for (let i = 0; i < 4; i++) { const ph = (t * 0.7 + i * 0.25) % 1, sp = Math.sin(ph * Math.PI); star4(ctx, C.x + [-1, 1, -1, 1][i] * (C.w / 2 - 6), C.y + [-1, -1, 1, 1][i] * (C.h / 2 - 6), 6 + sp * 12, '#fff6d0', sp * ctx.globalAlpha); }
+    ctx.restore();
+  }
+  xs8t_amount(ctx, t, C.x, C.y + C.h / 2 - 46, T.amt, { s: 0.36, maxW: 560, gw: 560, gh: 150, ring: 420, shards: 18, depth: 6 });
+  xs8t_tag(ctx, t, 92, 652, lin(t, T.pop + 0.3, T.pop + 0.5), { px: 46, maxW: 470 });
+  ctx.restore();
+}
+
+// ======================= d2 moonlit sleigh =======================
+const XS8T_M2 = { x: 1500, y: 398, r: 92 };
+const XS8T_BN = { x: 960, y: 862, w: 1300, h: 252 };   // banner: 310-1610 x 736-988
+function xs8t_haze() {   // a patch of night around the moon (not a full cover) with a few stars
+  return xs8t_cv('haze', 1200, 1000, (x) => {
+    const gr = x.createRadialGradient(600, 500, 30, 600, 500, 560); gr.addColorStop(0, 'rgba(14,20,64,0.72)'); gr.addColorStop(0.55, 'rgba(12,16,56,0.42)'); gr.addColorStop(1, 'rgba(10,12,48,0)');
+    x.fillStyle = gr; x.save(); x.translate(600, 500); x.scale(1, 0.84); x.translate(-600, -500); x.fillRect(0, 0, 1200, 1000); x.restore();
+    for (let i = 0; i < 90; i++) { const a = R(i, 1301) * 6.283, d = Math.sqrt(R(i, 1302)) * 470, s = R(i, 1303); x.globalAlpha = (0.25 + s * 0.6) * (1 - d / 520); x.fillStyle = s > 0.9 ? '#fff1d0' : '#ffffff'; x.beginPath(); x.arc(600 + Math.cos(a) * d, 500 + Math.sin(a) * d * 0.8, 0.7 + s * s * 1.6, 0, 7); x.fill(); }
+  });
+}
+function xs8t_banner() {   // starry banner: deep blue, gold frame, stars, snow along the top edge, holly in the corners
+  const B = XS8T_BN, pad = 80;
+  return xs8t_cv('banner', B.w + pad * 2, B.h + pad * 2, (x) => {
+    x.translate(pad, pad); const w = B.w, h = B.h, rr = 30;
+    x.save(); x.shadowColor = 'rgba(4,4,24,0.6)'; x.shadowBlur = 40; x.shadowOffsetY = 14;
+    let gr = x.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#fff2c8'); gr.addColorStop(0.3, '#e3ae58'); gr.addColorStop(0.55, '#fff0c6'); gr.addColorStop(0.8, '#d69c48'); gr.addColorStop(1, '#f6d58e');
+    x.fillStyle = gr; x.beginPath(); x.roundRect(0, 0, w, h, rr); x.fill(); x.restore();
+    gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1c2668'); gr.addColorStop(0.6, '#141c52'); gr.addColorStop(1, '#0e143e');
+    x.fillStyle = gr; x.beginPath(); x.roundRect(9, 9, w - 18, h - 18, rr - 7); x.fill();
+    x.save(); x.beginPath(); x.roundRect(9, 9, w - 18, h - 18, rr - 7); x.clip();
+    x.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 9; i++) { const s = 160 + R(i, 1311) * 200; x.globalAlpha = 0.07; x.drawImage(tintDot(i % 2 ? '#8f9cff' : '#d9b8ff'), R(i, 1312) * w - s, R(i, 1313) * h - s * 0.5, s * 2, s); }
+    x.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 150; i++) { const s = R(i, 1321); x.globalAlpha = 0.18 + s * 0.5; x.fillStyle = s > 0.9 ? '#ffe9b8' : '#ffffff'; x.beginPath(); x.arc(14 + R(i, 1322) * (w - 28), 14 + R(i, 1323) * (h - 28), 0.6 + s * s * 1.5, 0, 7); x.fill(); }
+    x.globalAlpha = 1; gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,0.12)'); gr.addColorStop(0.2, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    x.restore();
+    x.strokeStyle = 'rgba(255,216,140,0.7)'; x.lineWidth = 2.5; x.lineCap = 'round'; x.setLineDash([1, 9]); x.beginPath(); x.roundRect(24, 24, w - 48, h - 48, rr - 14); x.stroke(); x.setLineDash([]);
+    // snow on the top edge: soft lumps lit from the upper right
+    for (let i = 0; i < 58; i++) {
+      const px = 6 + i * (w - 12) / 57 + (R(i, 1331) - 0.5) * 10, r = 9 + R(i, 1332) * 10 + 6 * Math.sin(i * 0.37) ** 2, py = 4 + (R(i, 1333) - 0.5) * 4;
+      const g2 = x.createRadialGradient(px + r * 0.3, py - r * 0.4, 1, px, py, r); g2.addColorStop(0, '#ffffff'); g2.addColorStop(0.7, '#eef1ff'); g2.addColorStop(1, '#bcc4ea');
+      x.fillStyle = g2; x.beginPath(); x.arc(px, py, r, Math.PI, 0); x.quadraticCurveTo(px + r * 0.6, py + r * 0.5, px, py + r * 0.45); x.quadraticCurveTo(px - r * 0.6, py + r * 0.5, px - r, py); x.fill();
+    }
+    xs8t_holly(x, 30, h - 30, 0.3, 0.8); xs8t_holly(x, w - 34, h - 32, -0.5, 0.9);
+  });
+}
+function xs8t_d2raw(t) {   // team flies left: in front of the moon at 0.6, glides down to the left, then climbs out
+  const M = XS8T_M2; if (t < 0.18 || t > 1.75) return null;
+  const x = M.x - 1600 * (t - 0.6), y = M.y + 6 + 196 * Math.sin(Math.PI * clamp((t - 0.6) / 1.15)) - 300 * Math.pow(Math.max(0, t - 1.4), 1.3);
+  return { x, y, s: 0.3 + 0.08 * clamp((t - 0.6) / 0.6), face: -1 };
+}
+function xs8t_d2back(t) {   // on the "hey": a tiny far sleigh flies back right across the moon
+  const M = XS8T_M2, T = XS8T_2; if (t < T.back || t > T.back + 1.3) return null;
+  return { x: M.x + 900 * (t - T.hey), y: M.y + 30 - 40 * (t - T.hey), s: 0.13, face: 1 };
+}
+const XS8T_FALL = 0.45;   // time for the stardust to fall onto the banner top (the banner is woven leftwards with this lag)
+function xs8t_d2front(t) {   // how far the banner is woven (x, grows to the left)
+  const S = xs8t_d2raw(t - XS8T_FALL); if (!S) return t < 1 ? 99999 : -99999;
+  return S.x + 300 * S.s;
+}
+function xs8t_d2rain(ctx, t) {   // stardust falling from the team; it glints and settles when it reaches the banner top
+  const dt = 0.012, base = Math.floor(t / dt), top = XS8T_BN.y - XS8T_BN.h / 2, L = XS8T_BN.x - XS8T_BN.w / 2, Rr = XS8T_BN.x + XS8T_BN.w / 2;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 120; k++) {
+    const id = base - k, te = id * dt, age = t - te; if (age < 0 || age > 1.2) continue;
+    const S0 = xs8t_d2raw(te); if (!S0) continue; const S = xs8t_aim(xs8t_d2raw, te);
+    const [ex, ey] = xs8t_off(S, -300 + R(id, 1341) * 60, 90 + R(id, 1342) * 16); if (ex < L - 20 || ex > Rr + 20) continue;
+    const fall = (top - ey) / XS8T_FALL, x = ex + (R(id, 1343) - 0.5) * 50 + Math.sin(age * 5 + id) * 8, y0 = ey + fall * age, sz = 4 + R(id, 1344) * 9;
+    if (y0 < top) { ctx.globalAlpha = 0.85; ctx.drawImage(tintDot(id % 5 ? '#ffd88a' : '#ffffff'), x - sz, y0 - sz, sz * 2, sz * 2); if (id % 6 === 0) star4(ctx, x, y0, sz * 1.6, '#fff3c4', 0.9); continue; }
+    const q = (age - XS8T_FALL) / 0.6; if (q > 1) continue;   // settled on the banner: a glint, then fades
+    ctx.globalAlpha = (1 - q) * 0.9; ctx.drawImage(tintDot('#ffe3a0'), x - sz * 1.4, top - sz * 1.4 + q * 6, sz * 2.8, sz * 2.8);
+    if (id % 3 === 0) star4(ctx, x, top + q * 6, sz * 2 * (1 - q), '#ffffff', 1 - q);
+  }
+  ctx.restore();
+}
+function v2Xs8tD2(ctx, t) {
+  const T = XS8T_2, M = XS8T_M2, B = XS8T_BN, n = msgLen() || 6, out = ei(lin(t, T.out, T.dur - 0.05)), app = eo(lin(t, 0, 0.4));
+  ctx.save(); ctx.translate(0, out * 1200);
+  // faint night over the bottom third to lift the banner off the stream; a patch of night sky round the moon
+  ctx.save(); ctx.globalAlpha *= app;
+  const hz = ctx.createLinearGradient(0, 600, 0, H); hz.addColorStop(0, 'rgba(12,14,50,0)'); hz.addColorStop(1, 'rgba(12,14,50,0.72)'); ctx.fillStyle = hz; ctx.fillRect(-80, 600, W + 160, H - 520);
+  const hc = xs8t_haze(); ctx.drawImage(hc, M.x - 600, M.y - 500);
+  ctx.restore();
+  xs8t_twinkleIn(ctx, t, 14, M.x - 460, M.y - 300, M.x + 400, M.y + 260, app, 7);
+  const pulse = decay(t, [[T.pass, 0.8], [T.amt, 0.4], [T.hey, 0.6]], 3) + 0.08 * Math.sin(t * 1.7);
+  xs8t_moonAt(ctx, M, lin(t, 0, 0.45), pulse);
+  if (t >= T.pass - 0.05 && t < T.pass + 0.8) { const q = lin(t, T.pass - 0.05, T.pass + 0.8); star4(ctx, M.x - 30, M.y - 8, 40 + 110 * eo(q), '#fffaf0', Math.sin(q * Math.PI) * 0.9); }
+  // the tiny sleigh flying back (in front of the moon)
+  const Sb = xs8t_aim(xs8t_d2back, t);
+  if (Sb) { xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d2back, te), T.back, T.back + 1.3, { n: 30, dt: 0.03, life: 0.8 }); xs8t_teamAt(ctx, Sb, clamp(Math.min(t - T.back, T.back + 1.3 - t) * 4)); }
+  if (t >= T.hey - 0.05 && t < T.hey + 0.6) { const q = lin(t, T.hey - 0.05, T.hey + 0.6); star4(ctx, M.x + 20, M.y + 20, 30 + 80 * eo(q), '#fff6dc', Math.sin(q * Math.PI)); }
+  xs8t_snowIn(ctx, t, 34, 0, 520, W, 1080, app * 0.9, 20);
+  // banner: woven right to left behind the falling stardust; gifts pop onto the corners once done
+  const front = xs8t_d2front(t), L = B.x - B.w / 2 - 80, Rr = B.x + B.w / 2 + 80, bk = decay(t, [[T.done, 1], [T.amt, 0.7]], 9), bn = xs8t_banner();
+  if (front < Rr) {
+    ctx.save(); const s = 1 + bk * 0.012; ctx.translate(B.x, B.y); ctx.scale(s, s); ctx.translate(-B.x, -B.y);
+    ctx.save(); ctx.beginPath(); ctx.rect(Math.max(L, front), B.y - B.h, Rr - Math.max(L, front), B.h * 2); ctx.clip(); ctx.drawImage(bn, B.x - bn.width / 2, B.y - bn.height / 2); ctx.restore();
+    if (front > L && front < Rr) xs8t_glow(ctx, '#ffd890', front, B.y, 140, B.h * 1.5, 0.9);
+    const ok = t >= T.type1, rev = n * lin(t, T.type0, T.type1);
+    if (t >= T.done) {
+      xs8t_msg(ctx, B.x - 40, B.y + 24, B.w - 220, B.h - 92, rev, ok, { max: 42, min: 20, fill: '#fdf6e6', glow: 'rgba(150,170,255,0.55)', glowB: 10 });
+      xs8t_ribbon(ctx, 800, B.y - B.h / 2 + 2, 0.7 * (t < T.done + 0.3 ? eback(lin(t, T.done, T.done + 0.3), 1.8) : 1), 880, t > T.done + 0.3);
+    }
+    ctx.restore();
+    if (t >= T.done) for (const [gx, gy, gh, v, d] of [[B.x - B.w / 2 + 34, B.y + B.h / 2 + 10, 96, 1, 0], [B.x + B.w / 2 - 28, B.y + B.h / 2 + 12, 112, 2, 0.08]]) {
+      const img = xs8t_gift(v), k = lin(t, T.done + d, T.done + d + 0.35); if (!img || k <= 0) continue; const s = eback(k, 2.4), w = gh * img.width / img.height, hop = Math.abs(Math.sin((t - T.done) * 3 + d * 9)) * 4 * lin(t, T.amt, T.amt + 0.3);
+      xs8t_glow(ctx, '#ffd890', gx, gy - gh * 0.5, gh * 1.6, gh * 1.6, 0.3);
+      ctx.save(); ctx.translate(gx, gy - hop); ctx.rotate((d ? 0.1 : -0.12)); ctx.scale(s, s); ctx.drawImage(img, -w / 2, -gh, w, gh); ctx.restore();
+    }
+    if (t >= T.done && t < T.done + 0.6) {   // a sheen sweeps across the finished banner
+      const q = eio(lin(t, T.done, T.done + 0.6)), sx = mixv(B.x - B.w / 2 - 200, B.x + B.w / 2 + 200, q);
+      ctx.save(); ctx.beginPath(); ctx.roundRect(B.x - B.w / 2 + 9, B.y - B.h / 2 + 9, B.w - 18, B.h - 18, 23); ctx.clip(); ctx.globalCompositeOperation = 'lighter';
+      const gr = ctx.createLinearGradient(sx - 160, 0, sx + 160, 0); gr.addColorStop(0, 'rgba(255,230,170,0)'); gr.addColorStop(0.5, 'rgba(255,236,190,0.38)'); gr.addColorStop(1, 'rgba(255,230,170,0)');
+      ctx.fillStyle = gr; ctx.transform(1, 0, -0.35, 1, 0.35 * B.y, 0); ctx.fillRect(sx - 160, B.y - B.h, 320, B.h * 2); ctx.restore();
+    }
+  }
+  // team gliding down-left with its stardust rain
+  xs8t_d2rain(ctx, t);
+  const S = xs8t_aim(xs8t_d2raw, t);
+  if (S) { xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d2raw, te), 0.2, 1.75, { n: 50, life: 0.7, a: 0.6 }); xs8t_teamAt(ctx, S, 1); }
+  xs8t_tag(ctx, t, 330, 666, lin(t, T.done + 0.1, T.done + 0.3), { px: 50, maxW: 420 });
+  xs8t_amount(ctx, t, 1400, B.y - B.h / 2 + 4, T.amt, { s: 0.5, maxW: 430, gw: 640, gh: 180, ring: 380, shards: 24, depth: 7, beat: bk * 0.03 });
+  if (t >= T.amt) { ctx.save(); const q = t - T.amt, cr = xs8t_crystal(); for (let i = 0; i < 10; i++) { if (q > 1.4) break; const a = R(i, 1351) * 6.283, v = 300 + R(i, 1352) * 400, k = (1 - Math.exp(-q * 3)) / 3, s = (20 + R(i, 1353) * 22) * (1 - q / 1.6); ctx.globalAlpha = Math.pow(1 - q / 1.4, 1.2); ctx.save(); ctx.translate(1400 + Math.cos(a) * v * k * 1.4, B.y - B.h / 2 + Math.sin(a) * v * k * 0.7 + q * q * 60); ctx.rotate(q * 3 * (i % 2 ? 1 : -1)); ctx.drawImage(cr, -s / 2, -s / 2, s, s); ctx.restore(); } ctx.restore(); }
+  ctx.restore();
+}
+
+// ======================= d3 gift shower =======================
+const XS8T_M3 = { x: 1490, y: 236, r: 122 };
+const XS8T_C3 = { x: 960, y: 716, w: 1120, h: 316 };   // 400-1520 x 558-874
+const XS8T_TT3 = { x: 712, y: 150 }, XS8T_AM3 = { x: 712, y: 338 };
+const XS8T_LX = -100, XS8T_DY = 80;   // left edge of the land cache; how far the land sits lower than in d5
+function xs8t_sky() {   // translucent night sky: the stream still shows through faintly
+  return xs8t_cv('sky3', W, H, (x) => {
+    const gr = x.createLinearGradient(0, 0, 0, H);
+    [[0, 'rgba(5,8,34,0.93)'], [0.4, 'rgba(14,21,68,0.88)'], [0.7, 'rgba(34,42,102,0.86)'], [1, 'rgba(61,58,124,0.86)']].forEach(([p, c]) => gr.addColorStop(p, c));
+    x.fillStyle = gr; x.fillRect(0, 0, W, H);
+    x.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 70; i++) { const u = R(i, 801), px = -200 + u * 2300, py = 520 - u * 600 + (R(i, 802) - 0.5) * 220, s = 80 + R(i, 805) * 160; x.globalAlpha = 0.04 + R(i, 804) * 0.05; x.drawImage(tintDot(i % 3 ? '#8f9cff' : '#d9b8ff'), px - s, py - s * 0.6, s * 2, s * 1.2); }
+    x.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 380; i++) { const px = R(i, 811) * W, py = Math.pow(R(i, 812), 1.3) * 760, s = R(i, 813); x.globalAlpha = 0.22 + s * 0.65; x.fillStyle = s > 0.93 ? '#fff1d0' : s > 0.8 ? '#cfe0ff' : '#ffffff'; x.beginPath(); x.arc(px, py, 0.6 + s * s * 1.7, 0, 7); x.fill(); }
+  });
+}
+function xs8t_ridge(X) { return 700 - 95 * Math.pow(Math.max(0, Math.sin(X / 330 + 0.4)), 1.7) - 55 * Math.pow(Math.max(0, Math.sin(X / 160 + 2.2)), 2.2) - 16 * Math.sin(X / 57 + 1) - 7 * Math.sin(X / 21 + 0.3); }
+function xs8t_hillY(X) { return 792 - 26 * Math.sin(X / 270 + 1.1) - 16 * Math.sin(X / 120 + 2.6) - 6 * Math.sin(X / 47); }
+function xs8t_pine(x, px, by, h, body, snow, mx) {
+  const lit = px < mx ? 1 : -1;
+  x.fillStyle = body; x.fillRect(px - h * 0.03, by - h * 0.14, h * 0.06, h * 0.16);
+  for (let k = 0; k < 4; k++) {
+    const top = by - h + k * h * 0.19, th = h * 0.36, w = h * (0.2 + k * 0.1);
+    x.fillStyle = body; x.beginPath(); x.moveTo(px, top);
+    x.quadraticCurveTo(px - w * 0.18, top + th * 0.55, px - w / 2, top + th); x.quadraticCurveTo(px - w * 0.2, top + th * 0.84, px, top + th * 0.92);
+    x.quadraticCurveTo(px + w * 0.2, top + th * 0.84, px + w / 2, top + th); x.quadraticCurveTo(px + w * 0.18, top + th * 0.55, px, top); x.fill();
+    x.strokeStyle = snow; x.lineWidth = Math.max(1, h * 0.03); x.beginPath(); x.moveTo(px, top + 1); x.quadraticCurveTo(px + lit * w * 0.16, top + th * 0.5, px + lit * w * 0.45, top + th * 0.92); x.stroke();
+  }
+}
+const XS8T_HOUSES = [0, 1, 2, 3, 4].map((i) => { const X = 1580 + i * 62 + R(i, 881) * 18; return { x: X, y: xs8t_hillY(X) + 12 + (i % 2) * 8 + XS8T_DY, s: 0.8 + R(i, 882) * 0.4 }; });
+function xs8t_house(x, h) {
+  const { x: px, y: by, s } = h, w = 46 * s, hh = 30 * s, rh = 22 * s;
+  x.fillStyle = '#262a5c'; x.fillRect(px - w / 2, by - hh, w, hh);
+  x.fillStyle = '#1d2050'; x.fillRect(px + w * 0.18, by - hh - rh - 6 * s, 7 * s, 16 * s);
+  x.fillStyle = '#e2e6ff'; x.beginPath(); x.moveTo(px - w / 2 - 6 * s, by - hh + 3); x.lineTo(px, by - hh - rh); x.lineTo(px + w / 2 + 6 * s, by - hh + 3); x.closePath(); x.fill();
+  x.fillStyle = '#9aa2dc'; x.beginPath(); x.moveTo(px + w / 2 + 6 * s, by - hh + 3); x.lineTo(px, by - hh - rh); x.lineTo(px + w * 0.12, by - hh + 3); x.closePath(); x.fill();
+  x.save(); x.globalCompositeOperation = 'lighter'; x.globalAlpha = 0.55; x.drawImage(tintDot('#ffb350'), px - 44 * s, by - hh * 0.6 - 30 * s, 88 * s, 60 * s); x.restore();
+  x.fillStyle = '#ffd27a'; x.fillRect(px - w * 0.32, by - hh * 0.72, 9 * s, 10 * s); x.fillRect(px + w * 0.08, by - hh * 0.72, 9 * s, 10 * s);
+}
+function xs8t_treeImg(v) {   // illustrated tree in night colours: 0 near (dark, rim light top right), 1 mid (hazy blue)
+  const im = XS8T_IMG.tree; if (!im) return null;
+  return xs8t_cv('tree' + v, im.width, im.height, (x, c) => {
+    x.drawImage(im, 0, 0); x.globalCompositeOperation = 'source-atop';
+    const gr = x.createLinearGradient(0, 0, 0, c.height);
+    if (v === 0) { gr.addColorStop(0, 'rgba(36,54,112,0.6)'); gr.addColorStop(1, 'rgba(10,14,40,0.88)'); } else { gr.addColorStop(0, 'rgba(96,104,176,0.7)'); gr.addColorStop(1, 'rgba(74,78,146,0.84)'); }
+    x.fillStyle = gr; x.fillRect(0, 0, c.width, c.height);
+    const rim = mk(c.width, c.height), r = rim.getContext('2d');
+    r.drawImage(im, 0, 0); r.globalCompositeOperation = 'source-in'; r.fillStyle = '#e6ebff'; r.fillRect(0, 0, c.width, c.height);
+    r.globalCompositeOperation = 'destination-out'; r.drawImage(im, -7, 6);
+    x.globalAlpha = v === 0 ? 0.55 : 0.3; x.drawImage(rim, 0, 0);
+  });
+}
+function xs8t_land() {   // far mountains (snow caps lit towards the moon), hills with a village and pines, the near snow field with drifts and the moon path, two mid trees: one image
+  const Y0 = 520;
+  return xs8t_cv('land' + (XS8T_IMG.tree ? 1 : 0), W, H - Y0, (x) => {
+    x.translate(0, -Y0);
+    const MX = XS8T_M3.x, LX = XS8T_LX, LW = W - LX * 2, DY = XS8T_DY;
+    x.save(); x.translate(0, DY);
+    const shape = () => { x.beginPath(); x.moveTo(LX, 940); for (let X = LX; X <= LX + LW; X += 4) x.lineTo(X, xs8t_ridge(X)); x.lineTo(LX + LW, 940); x.closePath(); };
+    let gr = x.createLinearGradient(0, 560, 0, 820); gr.addColorStop(0, '#5a60a4'); gr.addColorStop(1, '#363a78');
+    shape(); x.fillStyle = gr; x.fill();
+    const cap = mk(LW, 460), cx = cap.getContext('2d'); cx.translate(-LX, -480); cx.fillStyle = '#d6dbff';
+    for (let X = LX; X <= LX + LW; X += 3) {
+      const y = xs8t_ridge(X), sl = xs8t_ridge(X + 3) - y, face = (X < MX ? 1 : -1) * sl, lit = clamp(0.3 + face * 0.45), dep = (16 + 54 * clamp((700 - y) / 150)) * (0.55 + 0.45 * R(Math.floor(X / 9), 861));
+      cx.globalAlpha = 0.12 + 0.6 * lit; cx.fillRect(X, y - 1, 3.4, dep);
+    }
+    x.save(); shape(); x.clip(); x.filter = 'blur(2.5px)'; x.drawImage(cap, LX, 480); x.filter = 'none';
+    gr = x.createLinearGradient(0, 640, 0, 900); gr.addColorStop(0, 'rgba(126,122,204,0)'); gr.addColorStop(1, 'rgba(126,122,204,0.6)'); x.fillStyle = gr; x.fillRect(LX, 480, LW, 460);
+    x.restore();
+    x.beginPath(); x.moveTo(LX, 1060); for (let X = LX; X <= LX + LW; X += 6) x.lineTo(X, xs8t_hillY(X)); x.lineTo(LX + LW, 1060); x.closePath();
+    gr = x.createLinearGradient(0, 740, 0, 900); gr.addColorStop(0, '#4b5198'); gr.addColorStop(1, '#2c2f68'); x.fillStyle = gr; x.fill();
+    x.strokeStyle = 'rgba(205,212,255,0.6)'; x.lineWidth = 2; x.beginPath(); for (let X = LX; X <= LX + LW; X += 6) x.lineTo(X, xs8t_hillY(X) + 1); x.stroke();
+    x.restore();
+    for (let i = 0; i < 60; i++) { const X = LX + 40 + R(i, 871) * (LW - 80); if (X > 1550 && X < 1900) continue; xs8t_pine(x, X, xs8t_hillY(X) + DY + 8 + R(i, 873) * 16, 34 + R(i, 872) * 72, '#1f2354', 'rgba(205,214,255,0.75)', MX); }
+    for (const h of XS8T_HOUSES) xs8t_house(x, h);
+    x.save(); x.translate(0, DY);
+    gr = x.createLinearGradient(0, 800, 0, 1100); gr.addColorStop(0, '#6f78bd'); gr.addColorStop(0.4, '#8d97d4'); gr.addColorStop(1, '#bfc8f0');
+    x.beginPath(); x.moveTo(LX, 840); for (let X = LX; X <= LX + LW; X += 8) x.lineTo(X, 832 - 13 * Math.sin(X / 260 + 1) - 6 * Math.sin(X / 110)); x.lineTo(LX + LW, 1260); x.lineTo(LX, 1260); x.closePath(); x.fillStyle = gr; x.fill();
+    const top = ['#a8b1e3', '#b5beeb', '#c3cbf1', '#d1d8f7'], mid = ['#9099d6', '#9ea8e0', '#aeb7e8', '#bcc5ef'], bot = ['#7a84c5', '#8690ce', '#959fd8', '#a5afe2'];
+    for (let k = 0; k < 4; k++) {
+      const y0 = 852 + k * 44, amp = 11 + k * 7, ph = R(k, 891) * 6, yy = (X) => y0 - amp * Math.sin(X / (260 + k * 70) + ph) - amp * 0.5 * Math.sin(X / (110 + k * 30) + ph * 2);
+      x.beginPath(); x.moveTo(LX, 1260); for (let X = LX; X <= LX + LW; X += 8) x.lineTo(X, yy(X)); x.lineTo(LX + LW, 1260); x.closePath();
+      const g2 = x.createLinearGradient(0, y0 - amp * 1.5, 0, y0 + 90); g2.addColorStop(0, top[k]); g2.addColorStop(0.25, mid[k]); g2.addColorStop(1, bot[k]);
+      x.fillStyle = g2; x.fill();
+      x.strokeStyle = 'rgba(246,248,255,0.75)'; x.lineWidth = 2 + k * 0.6; x.beginPath(); for (let X = LX; X <= LX + LW; X += 8) x.lineTo(X, yy(X) + 1); x.stroke();
+    }
+    x.save(); x.globalCompositeOperation = 'lighter'; x.translate(MX, 920); x.scale(0.36, 1);
+    gr = x.createRadialGradient(0, 0, 0, 0, 0, 440); gr.addColorStop(0, 'rgba(255,238,212,0.42)'); gr.addColorStop(0.4, 'rgba(226,214,255,0.15)'); gr.addColorStop(1, 'rgba(200,200,255,0)');
+    x.fillStyle = gr; x.fillRect(-440, -440, 880, 880); x.restore();
+    x.restore();
+    const t1 = xs8t_treeImg(1); if (t1) for (const [tx, ty, th] of [[300, 1060, 330], [1640, 1056, 300]]) x.drawImage(t1, tx - th / 3, ty - th, th * 2 / 3, th);
+  });
+}
+// the sweep: lower left (near, big), climbing to the right, in front of the moon at 1.5, out at the top right
+const XS8T_P3 = (() => {
+  const M = XS8T_M3, um = lin(XS8T_3.moon, XS8T_3.sweep0, XS8T_3.sweep1), P0 = [-640, 900], P1 = [420, 770], P3 = [2400, 40], tgt = [M.x - 130, M.y + 34];
+  const a = (1 - um) ** 3, b = 3 * (1 - um) ** 2 * um, c = 3 * (1 - um) * um * um, d = um ** 3;
+  return [P0, P1, [0, 1].map((i) => (tgt[i] - a * P0[i] - b * P1[i] - d * P3[i]) / c), P3];   // solve the third control point so the team is in front of the moon at exactly 1.5 s
+})();
+function xs8t_d3raw(t) {
+  const T = XS8T_3; if (t < T.sweep0 || t > T.sweep1) return null;
+  const u = lin(t, T.sweep0, T.sweep1), [P0, P1, P2, P3] = XS8T_P3, a = (1 - u) ** 3, b = 3 * (1 - u) ** 2 * u, c = 3 * (1 - u) * u * u, d = u ** 3;
+  const um = lin(T.moon, T.sweep0, T.sweep1);
+  return { x: a * P0[0] + b * P1[0] + c * P2[0] + d * P3[0], y: a * P0[1] + b * P1[1] + c * P2[1] + d * P3[1], s: u < um ? mixv(1.4, 0.44, eio(u / um)) : mixv(0.44, 0.34, (u - um) / (1 - um)), face: 1 };
+}
+function xs8t_d3back(t) {   // the return: from the right up to the left over the amount spot, leaving its stardust there
+  const T = XS8T_3; if (t < T.back || t > T.back + 1.3) return null; const q = t - T.back;
+  return { x: 2080 - 1580 * q, y: 520 - 330 * Math.pow(q, 1.25), s: 0.3, face: -1 };
+}
+const XS8T_GIFTS3 = (() => {   // drop time, landing x, landing y (bottom), height, colour; the biggest lands right under the card
+  const out = [{ i: 0, td: 0.95, tl: XS8T_3.card - 0.1, lx: 960, ly: 1012, h: 190, v: 0, hero: true }];
+  for (let i = 1; i < 15; i++) { const z = Math.pow(R(i, 1401), 1.2), td = 0.55 + i * 0.075, side = i % 2 ? -1 : 1, lx = 960 + side * (470 + R(i, 1402) * 420); out.push({ i, td, tl: Math.min(3.0, td + 0.95 + R(i, 1403) * 0.5), lx, ly: 938 + z * 118, h: 36 + z * 62, v: i % 3, spin: (R(i, 1404) - 0.5) * 2 }); }
+  return out.sort((a, b) => a.ly - b.ly);
+})();
+function xs8t_d3giftAt(G, t) {
+  const q = lin(t, G.td, G.tl), S = xs8t_aim(xs8t_d3raw, G.td), [dx, dy] = S ? xs8t_off(S, -76, -50) : [960, 300];
+  const x = mixv(dx, G.lx, eio(q)) + Math.sin(q * 7 + G.i) * 24 * (1 - q), y = mixv(dy, G.ly, Math.pow(q, 1.35));
+  const h = G.hero ? mixv(26, G.h, q * q) : mixv(G.h * 0.45, G.h, q), rot = G.hero ? Math.sin(q * 5) * 0.4 * (1 - q) : G.spin * (1 - q) * Math.sin(q * 6 + G.i);
+  return [x, y, h, rot];
+}
+function xs8t_d3gifts(ctx, t) {
+  const T = XS8T_3;
+  for (const G of XS8T_GIFTS3) {
+    if (t < G.td) continue; const img = xs8t_gift(G.v); if (!img) continue;
+    if (G.hero && t > T.card + 0.22) continue;
+    const landed = t >= G.tl, [x, y, h, rot] = xs8t_d3giftAt(G, t), tb = t - G.tl, w = h * img.width / img.height;
+    if (!landed) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (let k = 1; k <= 4; k++) { const [px, py, ph] = xs8t_d3giftAt(G, t - k * 0.05), s = ph * 0.5 * (1 - k / 5); ctx.globalAlpha = 0.45 * (1 - k / 5); ctx.drawImage(tintDot('#ffe1a0'), px - s, py - ph / 2 - s, s * 2, s * 2); } ctx.restore(); }
+    const hop = landed ? Math.abs(Math.sin(tb * 10)) * Math.exp(-tb * 6) * h * 0.18 : 0, sq = landed ? 1 - 0.14 * Math.exp(-tb * 14) : 1;
+    let a = 1, sc = 1; if (G.hero && t > T.card) { const k = lin(t, T.card, T.card + 0.22); a = 1 - k; sc = 1 + k * 0.25; }
+    const near = landed ? 1 : lin(lin(t, G.td, G.tl), 0.8, 1);
+    if (near > 0) { ctx.save(); ctx.globalAlpha *= 0.35 * near * a; ctx.fillStyle = '#20245e'; ctx.beginPath(); ctx.ellipse(x, y, w * 0.55, h * 0.09, 0, 0, 7); ctx.fill(); ctx.restore(); }
+    xs8t_glow(ctx, '#ffd890', x, y - h * 0.5, h * 1.8, h * 1.8, (0.28 + 0.1 * Math.sin(t * 3 + G.i)) * a + (G.hero && t > T.card - 0.08 ? 0.6 * Math.sin(Math.PI * lin(t, T.card - 0.08, T.card + 0.22)) : 0));
+    ctx.save(); ctx.globalAlpha *= a; ctx.translate(x, y - hop); ctx.rotate(rot); ctx.scale(sc / sq, sc * sq); ctx.drawImage(img, -w / 2, -h, w, h); ctx.restore();
+    if (landed) xs8t_puff(ctx, x, y, tb, G.hero ? 30 : 8, h * (G.hero ? 2 : 0.9));
+  }
+  const hero = XS8T_GIFTS3.find((G) => G.hero); if (t >= hero.tl) ringBurst(ctx, hero.lx, hero.ly, t - hero.tl, { r0: 60, r1: 560, sq: 0.18, w: 24, dur: 0.6, col: '#f6f2ff' });
+}
+function xs8t_d3card(ctx, t, k, rev, ok) {
+  const C = XS8T_C3, bg = xs8t_cardBg('3', C.w, C.h, 1), s = k < 1 ? 0.15 + 0.85 * eback(k, 1.5) : 1, y = mixv(960, C.y, eo(k));
+  ctx.save(); ctx.translate(C.x, y); ctx.rotate((1 - eo(k)) * -0.14); ctx.scale(s, s); ctx.translate(-C.x, -C.y);
+  ctx.drawImage(bg, C.x - bg.width / 2, C.y - bg.height / 2);
+  xs8t_msg(ctx, C.x, C.y + 30, C.w - 130, C.h - 120, rev, ok, { max: 54, min: 24 });
+  xs8t_caret(ctx, t, rev, C.x + C.w / 2 - 84, C.y + C.h / 2 - 52, 32);
+  xs8t_ribbon(ctx, C.x, C.y - C.h / 2 + 4, 0.94, 940, ok);
+  for (let i = 0; i < 4; i++) { const ph = (t * 0.7 + i * 0.25) % 1, sp = Math.sin(ph * Math.PI); star4(ctx, C.x + [-1, 1, -1, 1][i] * (C.w / 2 - 6), C.y + [-1, -1, 1, 1][i] * (C.h / 2 - 6), 8 + sp * 16, '#fff6d0', sp * ctx.globalAlpha); }
+  ctx.restore();
+}
+function xs8t_d3gather(ctx, t) {   // before the amount: stardust spirals into the amount spot
+  const q = lin(t, 3.62, XS8T_3.boom); if (q <= 0 || q >= 1) return; const A = XS8T_AM3;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 64; i++) { const st = R(i, 1001) * 0.35, k = clamp((q - st) / (1 - st)); if (k <= 0) continue; const e = eio(k), an = R(i, 1002) * 6.283 + e * 3.4, r = (1 - e) * (300 + R(i, 1003) * 380), s = 5 + R(i, 1004) * 10;
+    ctx.globalAlpha = Math.sin(k * Math.PI) * 0.85 + 0.1; ctx.drawImage(tintDot(i % 3 ? '#ffd877' : '#ffffff'), A.x + Math.cos(an) * r * 1.4 - s, A.y + Math.sin(an) * r * 0.55 - s, s * 2, s * 2); }
+  ctx.globalAlpha = q * 0.55; ctx.drawImage(tintDot('#ffcf66'), A.x - 300 * q, A.y - 110 * q, 600 * q, 220 * q);
+  ctx.restore();
+}
+function xs8t_d3boom(ctx, t) {   // climax: stardust burst, snow crystals, the celebration picture (about half of d5)
+  const q = t - XS8T_3.boom; if (q < 0 || q > 3) return; const { x: cx, y: cy } = XS8T_AM3;
+  if (XS8T_IMG.cele && q < 1.1) { const k = eo(lin(q, 0, 1.05)), s = 0.7 + 1.6 * k, im = XS8T_IMG.cele; ctx.save(); ctx.globalAlpha *= 0.8 * (1 - lin(q, 0.2, 1.05)); ctx.translate(cx, cy + 20); ctx.rotate(k * 0.2); ctx.drawImage(im, -im.width * s / 2, -im.height * s / 2, im.width * s, im.height * s); ctx.restore(); }
+  ringBurst(ctx, cx, cy, q, { r0: 70, r1: 1200, sq: 0.55, w: 40, dur: 0.55, col: '#fff1c8' }); ringBurst(ctx, cx, cy, q - 0.1, { r0: 50, r1: 900, sq: 0.58, w: 18, dur: 0.65, col: '#cfe2ff' });
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 90; i++) {
+    const life = 1.3 + R(i, 963) * 1.5; if (q > life) continue;
+    const a = R(i, 961) * 6.283, v = 450 + R(i, 962) * 1200, k = (1 - Math.exp(-q * 3.2)) / 3.2, x = cx + Math.cos(a) * v * k * 1.3 + Math.sin(q * 2 + i) * 14 * q, y = cy + Math.sin(a) * v * k * 0.8 + q * q * 70;
+    const al = Math.pow(1 - q / life, 1.3), s = (6 + R(i, 964) * 14) * (1 - q / life * 0.5);
+    ctx.globalAlpha = al; ctx.drawImage(tintDot(['#ffe6a0', '#ffffff', '#cfe3ff', '#ffc070'][i % 4]), x - s, y - s, s * 2, s * 2);
+  }
+  ctx.restore();
+  const cr = xs8t_crystal();
+  for (let i = 0; i < 14; i++) {
+    const life = 1.6 + R(i, 1041) * 1.2; if (q > life) continue;
+    const a = R(i, 1042) * 6.283, v = 600 + R(i, 1043) * 1000, k = (1 - Math.exp(-q * 2.6)) / 2.6, x = cx + Math.cos(a) * v * k * 1.25, y = cy + Math.sin(a) * v * k * 0.8 + q * q * 50, s = (24 + R(i, 1044) * 40) * (1 - q / life * 0.3);
+    ctx.save(); ctx.globalAlpha *= Math.pow(1 - q / life, 1.2) * 0.95; ctx.translate(x, y); ctx.rotate(q * (2 + R(i, 1045) * 3) * (i % 2 ? 1 : -1)); ctx.drawImage(cr, -s / 2, -s / 2, s, s); ctx.restore();
+  }
+}
+function xs8t_d3orbit(ctx, t, behind) {   // hold: tiny sleigh circling the moon (upper half of the orbit behind it)
+  const T = XS8T_3, M = XS8T_M3; if (t < T.orbit) return;
+  const th0 = (t - T.orbit) * 1.2 + 2.6, sn = Math.sin(th0); if ((sn < 0) !== behind) return;
+  const at = (tt) => { const th = (tt - T.orbit) * 1.2 + 2.6, s2 = Math.sin(th); return { x: M.x + Math.cos(th) * 220, y: M.y + 20 + s2 * 52, s: 0.11 + 0.025 * s2, face: s2 > 0 ? -1 : 1, rot: -0.12 * Math.cos(th) * (s2 > 0 ? -1 : 1), ph: tt * 2.4 }; };
+  const a = lin(t, T.orbit, T.orbit + 0.6) * (behind ? 0.7 : 1), S = at(t), turn = clamp(Math.abs(sn) * 5);
+  xs8t_dust(ctx, t, at, T.orbit, 99, { n: 26, dt: 0.03, life: 0.8 });
+  ctx.save(); ctx.translate(S.x, S.y); ctx.scale(Math.max(0.12, turn), 1); ctx.translate(-S.x, -S.y); xs8t_teamAt(ctx, S, a); ctx.restore();
+}
+function xs8t_d3snow(ctx, t, A) {
+  ctx.save(); ctx.fillStyle = '#f2f5ff'; ctx.globalAlpha = 0.7 * A; ctx.beginPath();
+  for (let i = 0; i < 110; i++) { const v = 28 + R(i, 1021) * 34, x = ((R(i, 1022) * 2040 + Math.sin(t * 0.9 + i) * 18 + t * 14) % 2040) - 60, y = ((R(i, 1023) * 1140 + t * v) % 1140) - 30, r = 1 + R(i, 1024) * 1.6; ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); }
+  ctx.fill(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 44; i++) { const v = 70 + R(i, 1031) * 60, x = ((R(i, 1032) * 2080 + Math.sin(t * 1.2 + i) * 30 + t * 24) % 2080) - 80, y = ((R(i, 1033) * 1180 + t * v) % 1180) - 50, s = 4 + R(i, 1034) * 5; ctx.globalAlpha = (0.5 + R(i, 1035) * 0.4) * A; ctx.drawImage(tintDot('#f4f7ff'), x - s, y - s, s * 2, s * 2); }
+  for (let i = 0; i < 8; i++) { const v = 150 + R(i, 1011) * 90, x = ((R(i, 1012) * 2200 + Math.sin(t * 0.6 + i) * 60 + t * 40) % 2200) - 140, y = ((R(i, 1013) * 1400 + t * v) % 1400) - 160, s = 18 + R(i, 1014) * 22; ctx.globalAlpha = (0.14 + R(i, 1015) * 0.14) * A; ctx.drawImage(tintDot('#eef3ff'), x - s, y - s, s * 2, s * 2); }
+  ctx.restore();
+}
+function xs8t_d3scene(ctx, t) {
+  const T = XS8T_3, M = XS8T_M3, B = T.boom, n = msgLen() || 6, A = eo(lin(t, 0, 0.4));
+  const pk = decay(t, [[B, 1], [T.title, 0.6]], 8), cardHit = t >= T.card ? Math.exp(-(t - T.card) * 9) : 0;
+  ctx.save(); ctx.globalAlpha = A;
+  ctx.drawImage(xs8t_sky(), 0, 0);
+  ctx.save(); shakeAt(ctx, t, cardHit * 10 + pk * 20);
+  xs8t_twinkleIn(ctx, t, 22, 0, 0, W, 600, A, 31);
+  xs8t_d3orbit(ctx, t, true);
+  const pulse = decay(t, [[T.moon, 0.8], [B, 1]], 3) + 0.08 * Math.sin(t * 1.7);
+  xs8t_moonAt(ctx, M, lin(t, 0.05, 0.5), pulse);
+  if (t >= T.moon - 0.05 && t < T.moon + 0.8) { const q = lin(t, T.moon - 0.05, T.moon + 0.8); star4(ctx, M.x - 30, M.y - 10, 50 + 140 * eo(q), '#fffaf0', Math.sin(q * Math.PI) * 0.9); }
+  xs8t_d3orbit(ctx, t, false);
+  ctx.drawImage(xs8t_land(), 0, 520);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (const [i, h] of XS8T_HOUSES.entries()) { ctx.globalAlpha = (0.25 + 0.15 * Math.sin(t * (2 + i) + i * 2)) * A; ctx.drawImage(tintDot('#ffb860'), h.x - 34 * h.s, h.y - 46 * h.s, 68 * h.s, 52 * h.s); } ctx.restore();
+  for (let i = 0; i < 30; i++) { const ph = (t * (0.45 + R(i, 981) * 0.6) + R(i, 982)) % 1, s = Math.sin(ph * Math.PI) - 0.3; if (s <= 0) continue; star4(ctx, M.x + (R(i, 983) - 0.5) * (i % 3 ? 640 : 2100), 930 + R(i, 984) * 140, 3 + s * 13, '#ffffff', s * 1.3 * A); }
+  xs8t_d3gifts(ctx, t);
+  const t0 = xs8t_treeImg(0); if (t0) for (const [x, y, h] of [[30, 1150, 700], [1900, 1160, 740]]) ctx.drawImage(t0, x - h / 3, y - h, h * 2 / 3, h);
+  // first pass: the wide sweep, close to the camera (in front of the near trees)
+  const S = xs8t_aim(xs8t_d3raw, t);
+  xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d3raw, te), T.sweep0, T.sweep1, { n: 90, dt: 0.014, life: 1.2 });
+  if (S) xs8t_teamAt(ctx, S, 1);
+  ctx.restore();
+  xs8t_d3snow(ctx, t, A);
+  // screen layer: climax burst (behind the card), card, the returning team and gathering stardust, amount, title
+  xs8t_d3boom(ctx, t);
+  const ck = lin(t, T.card, T.card + 0.46);
+  if (ck > 0) { ctx.save(); const s = 1 + pk * 0.012; ctx.translate(XS8T_C3.x, XS8T_C3.y); ctx.scale(s, s); ctx.translate(-XS8T_C3.x, -XS8T_C3.y); xs8t_d3card(ctx, t, ck, n * lin(t, T.type0, T.type1), ck >= 1 && t >= T.type1); ctx.restore(); }
+  const Sb = xs8t_aim(xs8t_d3back, t);
+  xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d3back, te), T.back, T.back + 1.3, { n: 70, dt: 0.014, life: 1.0 });
+  if (Sb) xs8t_teamAt(ctx, Sb, clamp((t - T.back) * 5));
+  xs8t_d3gather(ctx, t);
+  if (t >= T.title - 0.05) xs8t_glow(ctx, '#ff8aa0', XS8T_TT3.x, XS8T_TT3.y, 1100, 300, (0.28 + 0.08 * Math.sin(t * 3)) / 0.9);
+  xs8t_amount(ctx, t, XS8T_AM3.x, XS8T_AM3.y, B, { s: 0.84, maxW: 960, gw: 980, gh: 280, ring: 850, shards: 30, depth: 9, big: 2.5, beat: pk * 0.04 });
+  heroTitle(ctx, t, XS8T_TT3.x, XS8T_TT3.y, lin(t, T.title, T.title + 0.2), { maxW: 1020, s: 0.86, rot: -0.035, depth: 14, pk: pk + 0.1 + 0.1 * Math.sin(t * 3.1), ext: ['#5a1020', '#7c1a30'] });
+  if (t >= T.title) ringBurst(ctx, XS8T_TT3.x, XS8T_TT3.y, t - T.title - 0.08, { r0: 90, r1: 950, sq: 0.4, w: 30, dur: 0.5, col: '#ffd6de' });
+  ctx.restore();
+  if (t >= B && t < B + 0.45) { flash(ctx, (1 - lin(t, B, B + 0.13)) * 0.75, '#fffaf0'); ctx.save(); ctx.globalCompositeOperation = 'lighter'; flash(ctx, (1 - lin(t, B, B + 0.45)) * 0.2, '#ffd9a0'); ctx.restore(); }
+  if (t >= T.card && t < T.card + 0.12) flash(ctx, (1 - lin(t, T.card, T.card + 0.12)) * 0.15, '#fff3c8');
+}
+function v2Xs8tD3(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8t_d3scene }); }
+
+VARS.d1[8] = { name: '降落\u5098禮物', fn: v2Xs8tD1, dur: XS8T_1.dur };
+VARS.d2[8] = { name: '\u6708夜雪\u6a47', fn: v2Xs8tD2, dur: XS8T_2.dur };
+VARS.d3[8] = { name: '禮物雨', fn: v2Xs8tD3, dur: XS8T_3.dur };
+
+// ======================= donation d1 / d2 / d3, theme 9: tree lighting (same theme as 61_d5_xmas_tree.js) =======================
+// Each tier is "something dark lights up", growing with the amount:
+//   d1 (5 s)   bottom-left corner: a snowy fir branch slides in with a gift tag on two cords. One bell (0.55 s): the bulbs on
+//              the branch and the tag light up; name on the ribbon, message types in, amount pops on the tag (2.34 s).
+//   d2 (6.5 s) bottom third: a string of lights with the message card and a red amount tag is pulled in from the left
+//              (cards swing as it stops). A spark runs along the wire lighting the bulbs one by one (1.2 -> 2.8 s);
+//              climax on 2.8 s: every bulb flares, the amount tag lights. Then the lights chase while viewers read.
+//   d3 (8 s)   stream dimmed, a half-size tree on the right is lit ring by ring (1.0 / 1.6 / 2.2 / 2.8 s), the light runs
+//              up to the star, which ignites on 3.4 s (small flash, rays, sparks); title 3.5 s, amount bell 3.8 s.
+// Audio: tools/alert-show/synthesize-xmas-tiers-9.py (O Tannenbaum), cue times are the same numbers as below.
+// Comments stay ASCII (every non-ASCII character in src/ is checked against the stage font subset).
+// Self-contained: every top-level name starts with xt9t_ / XT9T_; the illustrations are the xmas9_* assets of the d5.
+const XT9T_T = {
+  d1: { dur: 5.0, ring: 0.55, type0: 0.75, type1: 2.2, amt: 2.34, beat: 0.36, end: 3.42 },
+  d2: { dur: 6.5, pull: 1.05, light0: 1.2, top: 2.8, type0: 1.6, type1: 2.75, beat: 0.4 },
+  d3: { dur: 8.0, card: 0.45, cues: [1.0, 1.6, 2.2, 2.8], charge: 2.85, boom: 3.4, title: 3.5, amount: 3.8, type0: 1.05, type1: 3.0, beat: 0.4 },
+};
+const XT9T_COLS = ['#ffd36e', '#ff7486', '#fff0cc', '#9cf0c8', '#ffab5e'];
+const xt9t_img = {};
+let xt9t_imgN = 0;
+for (const k of ['tree', 'topstar', 'bauble', 'gingerbread', 'snowflake', 'stocking', 'star', 'gift']) load(`assets/xmas9_${k}.webp`).then((im) => { if (im) { xt9t_img[k] = im; xt9t_imgN++; } });
+
+// ---------- shared pieces ----------
+function xt9t_holly(x, hx, hy, s, flip) {   // two leaves and three berries
+  for (const [a, l] of [[-0.5, 1], [0.55, 0.9]]) {
+    x.save(); x.translate(hx, hy); x.scale(flip ? -s : s, s); x.rotate(a); x.scale(l, l);
+    const lg = x.createLinearGradient(0, -14, 0, 14); lg.addColorStop(0, '#5fae6e'); lg.addColorStop(1, '#22603e'); x.fillStyle = lg;
+    x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(14, -16, 34, -14, 52, -4); x.lineTo(46, 2); x.bezierCurveTo(34, 12, 14, 12, 0, 0); x.fill();
+    x.strokeStyle = 'rgba(220,255,210,0.55)'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(4, 0); x.quadraticCurveTo(26, -3, 46, -2); x.stroke(); x.restore();
+  }
+  for (const [bx, by] of [[-4, -8], [8, -4], [0, 6]]) { const bg = x.createRadialGradient(hx + bx * s - 2, hy + by * s - 3, 1, hx + bx * s, hy + by * s, 8 * s); bg.addColorStop(0, '#ff9aa0'); bg.addColorStop(0.5, '#d8283e'); bg.addColorStop(1, '#7a0e22'); x.fillStyle = bg; x.beginPath(); x.arc(hx + bx * s, hy + by * s, 7 * s, 0, 7); x.fill(); }
+}
+function xt9t_darken(src, col) {   // night copy of a cached layer
+  const c = mk(src.width, src.height), x = c.getContext('2d'); x.drawImage(src, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); return c;
+}
+const xt9t_cards = new Map();
+function xt9t_card(w, h) {   // gift-tag paper with frame, holly, two eyelets and a red ribbon across the top (text goes on per frame)
+  const key = w + 'x' + h; if (xt9t_cards.has(key)) return xt9t_cards.get(key);
+  const pad = 60, c = mk(w + pad * 2, h + pad * 2), x = c.getContext('2d');
+  x.translate(pad + w / 2, pad + h / 2);
+  x.save(); x.shadowColor = 'rgba(16,4,18,0.55)'; x.shadowBlur = 26; x.shadowOffsetY = 14; x.beginPath(); x.roundRect(-w / 2, -h / 2, w, h, 22); x.fillStyle = '#efd9b4'; x.fill(); x.restore();
+  const pg = x.createLinearGradient(0, -h / 2, 0, h / 2); pg.addColorStop(0, '#fffaf0'); pg.addColorStop(0.6, '#fbefd8'); pg.addColorStop(1, '#f1dcb8');
+  x.beginPath(); x.roundRect(-w / 2, -h / 2, w, h, 22); x.fillStyle = pg; x.fill();
+  x.save(); x.clip(); for (let i = 0; i < w * h / 300; i++) { x.fillStyle = i % 2 ? 'rgba(150,110,60,0.06)' : 'rgba(255,255,255,0.25)'; x.fillRect(-w / 2 + R(i, 1961) * w, -h / 2 + R(i, 1962) * h, 1.5, 1.5); } x.restore();
+  x.strokeStyle = '#d6a75a'; x.lineWidth = 4; x.beginPath(); x.roundRect(-w / 2 + 12, -h / 2 + 12, w - 24, h - 24, 16); x.stroke();
+  x.strokeStyle = 'rgba(214,167,90,0.55)'; x.lineWidth = 1.5; x.setLineDash([6, 6]); x.beginPath(); x.roundRect(-w / 2 + 21, -h / 2 + 21, w - 42, h - 42, 11); x.stroke(); x.setLineDash([]);
+  xt9t_holly(x, -w / 2 + 40, h / 2 - 36, 0.8, false); xt9t_holly(x, w / 2 - 40, h / 2 - 36, 0.8, true);
+  for (const d of [-1, 1]) { x.fillStyle = '#c79744'; x.beginPath(); x.arc(d * (w / 2 - 34), -h / 2 + 34, 11, 0, 7); x.fill(); x.fillStyle = '#5a3a24'; x.beginPath(); x.arc(d * (w / 2 - 34), -h / 2 + 34, 5, 0, 7); x.fill(); }
+  const ry = -h / 2 + 4, rw = Math.min(w - 170, 720);
+  for (const d of [-1, 1]) { x.fillStyle = '#7e1a2e'; x.beginPath(); x.moveTo(d * (rw / 2 - 26), ry - 26); x.lineTo(d * (rw / 2 + 50), ry - 22); x.lineTo(d * (rw / 2 + 31), ry + 4); x.lineTo(d * (rw / 2 + 50), ry + 31); x.lineTo(d * (rw / 2 - 26), ry + 28); x.fill(); }
+  const rg = x.createLinearGradient(0, ry - 33, 0, ry + 33); rg.addColorStop(0, '#f2566a'); rg.addColorStop(0.5, '#cc2a44'); rg.addColorStop(1, '#9a1830');
+  x.save(); x.shadowColor = 'rgba(60,0,20,0.45)'; x.shadowBlur = 9; x.shadowOffsetY = 4; x.beginPath(); x.roundRect(-rw / 2, ry - 33, rw, 66, 11); x.fillStyle = rg; x.fill(); x.restore();
+  x.strokeStyle = '#ffd98e'; x.lineWidth = 2.2; x.beginPath(); x.moveTo(-rw / 2 + 9, ry - 25); x.lineTo(rw / 2 - 9, ry - 25); x.moveTo(-rw / 2 + 9, ry + 25); x.lineTo(rw / 2 - 9, ry + 25); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,0.18)'; x.fillRect(-rw / 2 + 6, ry - 29, rw - 12, 14);
+  const out = { c, dark: xt9t_darken(c, 'rgba(14,20,52,0.78)'), pad, w, h, rw };
+  xt9t_cards.set(key, out); return out;
+}
+// card text: name on the ribbon, message in the middle, optional amount at the bottom; lit = 0..1 fades text in
+function xt9t_cardText(ctx, t, C, o) {
+  const { w, h } = C, done = o.done, n = msgLen();
+  nwFitDraw(ctx, P.name, P.name, 0, -h / 2 + 4, C.rw - 60, nwFont(o.nameF), '#fff8ea', 'center', done ? 'name' : null);
+  const fam = nwFont(10).split('px ')[1], rev = n ? n * lin(t, o.type0, o.type1) : undefined;
+  if (P.msg) drawMsg(ctx, P.msg, 0, o.my, o.mw, o.mh, { max: o.max, min: o.min, fill: '#4b2230', fam, reveal: rev, box: done && rev >= n });
+  else { ctx.save(); ctx.globalAlpha *= lin(t, o.type0, o.type0 + 0.3); nwFitDraw(ctx, LX('thanks'), LX('thanks'), 0, o.my, o.mw - 40, nwFont(o.max + 8), '#4b2230', 'center', done ? 'msg' : null); ctx.restore(); }
+}
+const xt9t_amts = new Map();
+function xt9t_amtImg(font, mw) {   // gold amount text with a warm glow, drawn once per text/size
+  const key = [curLang(), P.amountText, font, mw].join('|'); if (xt9t_amts.has(key)) return xt9t_amts.get(key);
+  const px = parseFloat(font.match(/(\d+)px/)[1]), c = mk(mw + px * 1.2, px * 2), x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2);
+  x.save(); x.shadowColor = 'rgba(255,170,60,0.9)'; x.shadowBlur = px * 0.25; fitText(x, P.amountText, 0, 0, mw, font, '#4a1006', '#4a1006', px * 0.22, 'center'); x.restore();
+  fitText(x, P.amountText, 0, 0, mw, font, '#fff', '#fff', px * 0.1, 'center');
+  const gg = x.createLinearGradient(0, -px * 0.44, 0, px * 0.44); gg.addColorStop(0, '#fffdf0'); gg.addColorStop(0.42, '#ffe07a'); gg.addColorStop(0.58, '#ffb22e'); gg.addColorStop(1, '#ff8a1e');
+  fitText(x, P.amountText, 0, 0, mw, font, gg, null, 0, 'center');
+  x.font = font; const out = { c, w: Math.min(mw, x.measureText(P.amountText).width), px };
+  if (xt9t_amts.size > 12) xt9t_amts.clear(); xt9t_amts.set(key, out); return out;
+}
+function xt9t_amount(ctx, x, y, font, mw, k, done, rot = 0) {
+  if (k <= 0 || !P.amountText) return; const A = xt9t_amtImg(font, mw), s = k < 1 ? eback(k, 2.6) : 1;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s); ctx.drawImage(A.c, -A.c.width / 2, -A.c.height / 2); ctx.restore();
+  if (done) dbgBoxC(ctx, 'text', 'amount', x, y, A.w, A.px, rot);
+}
+function xt9t_pill(ctx, x, y, k, o = {}) {   // small title on a red ribbon with holly (d1, d2)
+  if (k <= 0) return; const s = (k < 1 ? eback(k, 2.2) : 1) * (o.s ?? 1), font = titleFont(CFG.title).replace('200px', (o.px ?? 58) + 'px');
+  ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot ?? -0.04); ctx.scale(s, s);
+  ctx.font = font; const tw = Math.min(o.maxW ?? 600, ctx.measureText(CFG.title).width), hh = (o.px ?? 58) * 0.72;
+  const rg = ctx.createLinearGradient(0, -hh, 0, hh); rg.addColorStop(0, '#f04a60'); rg.addColorStop(0.55, '#c8223e'); rg.addColorStop(1, '#8e1430');
+  ctx.save(); ctx.shadowColor = 'rgba(30,0,10,0.5)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6; ctx.beginPath(); ctx.roundRect(-22, -hh, tw + 70, hh * 2, 18); ctx.fillStyle = rg; ctx.fill(); ctx.restore();
+  ctx.strokeStyle = '#ffd98e'; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(-22, -hh, tw + 70, hh * 2, 18); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,217,142,0.5)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.roundRect(-14, -hh + 8, tw + 54, hh * 2 - 16, 12); ctx.stroke(); ctx.setLineDash([]);
+  xt9t_holly(ctx, tw + 44, -hh + 2, 0.62, true);
+  fitText(ctx, CFG.title, 4, 3, o.maxW ?? 600, font, '#fff7e2', '#5a0418', 9, 'left');
+  if (k >= 1) dbgBox(ctx, 'text', 'title', -22, -hh, tw + 48, hh);
+  ctx.restore();
+}
+function xt9t_bulb(ctx, x, y, col, a, r) {   // one lit bulb: halo + core (call inside a 'lighter' block)
+  if (a <= 0) return;
+  ctx.globalAlpha = clamp(a * 0.55); ctx.drawImage(tintDot(col), x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = clamp(a); ctx.drawImage(tintDot(col), x - 9, y - 9, 18, 18); ctx.drawImage(glowDot(), x - 6, y - 6, 12, 12);
+}
+function xt9t_glass(x, px, py, s = 1) {   // unlit bulb (baked into the cached layers)
+  x.fillStyle = 'rgba(70,70,60,0.85)'; x.fillRect(px - 2.5 * s, py - 9 * s, 5 * s, 5 * s); x.fillStyle = 'rgba(210,220,200,0.8)'; x.beginPath(); x.ellipse(px, py, 4.6 * s, 6.2 * s, 0, 0, 7); x.fill();
+}
+function xt9t_snow(ctx, t, n, seed, x0, y0, w, h, size, sp, a, col) {
+  ctx.save(); ctx.fillStyle = col; ctx.globalAlpha = a; ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const x = x0 + (((R(i, seed) * w + Math.sin(t * 0.9 + i) * 20 + t * 14) % w) + w) % w, y = y0 + (R(i, seed + 1) * h + t * sp * (0.7 + R(i, seed + 2) * 0.6)) % h, r = size * (0.6 + R(i, seed + 3) * 0.8);
+    ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7);
+  }
+  ctx.fill(); ctx.restore();
+}
+function xt9t_sparks(ctx, x, y, d, n, seed, v0, v1, size, dur = 0.9, sq = 0.7) {   // star sparks thrown out from a point
+  if (d < 0 || d > dur) return; const q = d / dur;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < n; k++) { const ang = R(k, seed) * Math.PI * 2, v = v0 + R(k, seed + 1) * (v1 - v0);
+    star4(ctx, x + Math.cos(ang) * v * eo(q), y + Math.sin(ang) * v * eo(q) * sq + 40 * q * q, size * (0.5 + R(k, seed + 2)) * (1 - q), k % 3 ? '#fff4c8' : '#ffd36e', 1 - q); }
+  ctx.restore();
+}
+// damped pendulum driven by the sideways acceleration of its hanging point; returns phi(t) from a cached table
+const xt9t_swings = new Map();
+function xt9t_swing(key, dur, posX, w0, damp, gain) {
+  let tb = xt9t_swings.get(key);
+  if (!tb) {
+    tb = []; const dt = 1 / 240; let ph = 0, v = 0;
+    const acc = (t) => t < 0.02 ? 0 : (posX(t + dt) - 2 * posX(t) + posX(t - dt)) / (dt * dt);
+    for (let i = 0; i <= dur * 240 + 2; i++) { const t = i * dt; tb.push(ph); const a = -w0 * w0 * Math.sin(ph) - damp * v - gain * acc(t) * Math.cos(ph); v += a * dt; ph += v * dt; }
+    xt9t_swings.set(key, tb);
+  }
+  return (t) => tb[Math.max(0, Math.min(tb.length - 1, Math.round(t * 240)))];
+}
+
+function xt9t_needles(x, pts) {   // fir needles in five layers (dark back -> light front tips), one path per layer
+  const layers = [['#14352a', 1.15, 3.6], ['#1f4d37', 1.0, 3.2], ['#2f6e4a', 0.82, 2.8], ['#4e9466', 0.6, 2.4], ['#86c494', 0.3, 2]];
+  x.lineCap = 'round';
+  layers.forEach(([col, lk, lw], li) => {
+    x.strokeStyle = col; x.lineWidth = lw; x.beginPath();
+    for (const [px, py, ang, size, under, seed] of pts) for (const side of [-1, 1]) for (let k = 0; k < 2; k++) {
+      const down = Math.sin(ang + side * 1.0) > 0.35, a = ang + side * (0.7 + k * 0.38 + (R(seed + k * 5 + side, 1971 + li) - 0.5) * 0.3);
+      let l = size * lk * (0.75 + R(seed + k + side * 3, 1972 + li) * 0.5); if (down && !under) l *= 0.5;
+      const o = li >= 3 ? l * 0.55 : 0;
+      x.moveTo(px + Math.cos(a) * o, py + Math.sin(a) * o); x.lineTo(px + Math.cos(a) * (o + l), py + Math.sin(a) * (o + l));
+    }
+    x.stroke();
+  });
+}
+
+// =============== d1: branch + gift tag (bottom-left corner) ===============
+const XT9T_D1 = { bx: -30, by: 520, card: { x: 384, y: 880, w: 640, h: 320 }, title: [56, 552] };
+const XT9T_D1BULB = [0.1, 0.23, 0.36, 0.5, 0.63, 0.77, 0.9];
+function xt9t_stem(u) {   // branch stem in branch-local coords (canvas 880 x 330), u = 0 at the left edge
+  const ax = 0, ay = 150, cx = 430, cy = 114, bx = 840, by = 176, x = (1 - u) * (1 - u) * ax + 2 * u * (1 - u) * cx + u * u * bx, y = (1 - u) * (1 - u) * ay + 2 * u * (1 - u) * cy + u * u * by;
+  const tx = 2 * (1 - u) * (cx - ax) + 2 * u * (bx - cx), ty = 2 * (1 - u) * (cy - ay) + 2 * u * (by - cy), l = Math.hypot(tx, ty);
+  return [x, y, tx / l, ty / l];
+}
+let xt9t_brC = null;
+function xt9t_branch() {   // snowy fir branch with unlit bulbs and a bauble, plus its night copy
+  if (xt9t_brC && xt9t_brC.n === xt9t_imgN) return xt9t_brC;
+  const c = mk(880, 330), x = c.getContext('2d');
+  x.lineCap = 'round';
+  // a fir branch: woody stem, side twigs, then layers of needles (dark back, mid, light front tips); needles under the
+  // stem stay short so they do not cover the ribbon of the tag hanging below
+  const twigs = [[0.12, -1, 120], [0.3, -1, 150], [0.47, -1, 120], [0.64, -1, 140], [0.8, -1, 110], [0.93, 1, 80], [0.38, 1, 60], [0.72, 1, 55]];
+  const runs = [];   // [x, y, dx, dy, len, size, under]
+  for (const [u, side, len] of twigs) { const [sx, sy, tx, ty] = xt9t_stem(u), a = Math.atan2(ty, tx) + side * 0.6; runs.push([sx, sy, Math.cos(a), Math.sin(a), len, 34, side > 0]); }
+  x.strokeStyle = '#4a3020'; x.lineWidth = 10; x.beginPath(); for (let i = 0; i <= 30; i++) { const [sx, sy] = xt9t_stem(i / 30); if (i) x.lineTo(sx, sy); else x.moveTo(sx, sy); } x.stroke();
+  for (const [sx, sy, dx, dy, len] of runs) { x.lineWidth = 5; x.beginPath(); x.moveTo(sx, sy); x.lineTo(sx + dx * len, sy + dy * len); x.stroke(); }
+  const pts = [];   // needle fans: [x, y, direction, size, allow long needles downwards, seed]
+  for (let i = 0; i < 150; i++) { const u = i / 149, [sx, sy, tx, ty] = xt9t_stem(u); pts.push([sx, sy, Math.atan2(ty, tx), 46 * (1 - u * 0.35), false, i * 3]); }
+  runs.forEach(([sx, sy, dx, dy, len, size, under], r) => { const n = Math.round(len / 7), ang = Math.atan2(dy, dx); for (let i = 0; i < n; i++) { const u = i / (n - 1); pts.push([sx + dx * len * u, sy + dy * len * u, ang, size * (1 - u * 0.5), under, 500 + r * 40 + i]); } });
+  xt9t_needles(x, pts);
+  // a few clumps of snow resting on top
+  for (const [u, r] of [[0.06, 20], [0.2, 26], [0.36, 22], [0.53, 28], [0.69, 22], [0.84, 18]]) {
+    const [sx, sy, tx, ty] = xt9t_stem(u), cy = sy - 18, sg = x.createLinearGradient(0, cy - r * 0.7, 0, cy + r * 0.5);
+    sg.addColorStop(0, '#ffffff'); sg.addColorStop(0.6, '#eef3ff'); sg.addColorStop(1, '#b9c8ea'); x.fillStyle = sg;
+    x.save(); x.translate(sx, cy); x.rotate(Math.atan2(ty, tx)); x.beginPath(); x.ellipse(0, 0, r * 1.5, r * 0.55, 0, 0, 7); x.ellipse(-r * 0.8, 3, r * 0.8, r * 0.42, 0, 0, 7); x.ellipse(r * 0.9, 2, r * 0.75, r * 0.4, 0, 0, 7); x.fill(); x.restore();
+  }
+  // wire + unlit bulbs hanging just under the stem
+  x.strokeStyle = 'rgba(40,40,30,0.75)'; x.lineWidth = 2.4; x.beginPath();
+  for (let i = 0; i <= 40; i++) { const u = 0.04 + 0.92 * i / 40, [sx, sy] = xt9t_stem(u); const yy = sy + 16 + 6 * Math.sin(u * Math.PI * 6.5); if (i) x.lineTo(sx, yy); else x.moveTo(sx, yy); }
+  x.stroke();
+  const bulbs = XT9T_D1BULB.map((u) => { const [sx, sy] = xt9t_stem(u); return [sx, sy + 26 + 6 * Math.sin(u * Math.PI * 6.5)]; });
+  for (const [px, py] of bulbs) xt9t_glass(x, px, py, 1.5);
+  const bb = xt9t_img.bauble; if (bb) { const [sx, sy] = xt9t_stem(0.97); x.strokeStyle = '#c79744'; x.lineWidth = 2; x.beginPath(); x.moveTo(sx, sy); x.lineTo(sx, sy + 70); x.stroke(); drawImg(x, bb, sx, sy + 112, 92, 0.05); }
+  return (xt9t_brC = { n: xt9t_imgN, c, dark: xt9t_darken(c, 'rgba(12,18,48,0.7)'), bulbs });
+}
+function xt9t_d1(ctx, t) {
+  const T = XT9T_T.d1, D = T.dur, inK = eback(lin(t, 0, 0.42), 1.25), out = ei(lin(t, D - 0.5, D - 0.05)), ring = T.ring, lit = eo(lin(t, ring, ring + 0.28));
+  const pk = decay(t, [[ring, 1], [T.amt, 0.6]], 9), bt = t > T.end ? 0 : beatK(t, 0.9, T.beat * 3);
+  const L = XT9T_D1, C = L.card, B = xt9t_branch();
+  ctx.save(); ctx.translate(-(1 - inK) * 860 - out * 860, 0);
+  // soft shade in the corner so the tag reads on any stream; warm glow once lit
+  ctx.save(); const sh = ctx.createRadialGradient(360, 900, 60, 360, 900, 720); sh.addColorStop(0, 'rgba(8,10,30,0.55)'); sh.addColorStop(1, 'rgba(8,10,30,0)'); ctx.fillStyle = sh; ctx.fillRect(-200, 360, 1300, 800); ctx.restore();
+  if (lit > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.32 * lit + 0.25 * pk; ctx.drawImage(tintDot('#ffb860'), C.x - 520, C.y - 360, 1040, 680); ctx.restore(); }
+  ringBurst(ctx, C.x, C.y - 120, t - ring, { r0: 60, r1: 520, sq: 0.45, w: 22, dur: 0.6, rot: 0, col: 'rgba(255,214,140,0.85)' });
+  // tag on two cords (drawn before the branch so the knots hide in the needles)
+  const sw = t - 0.38, swing = sw > 0 ? 0.045 * Math.exp(-sw * 2.2) * Math.sin(sw * 7.5) : 0, bump = decay(t, [[ring, 1]], 7) * Math.sin((t - ring) * 22) * 0.015;
+  const rot = swing + bump + 0.008 * Math.sin(t * 1.3), CC = xt9t_card(C.w, C.h), top = C.y - C.h / 2;
+  ctx.save(); ctx.translate(C.x, top); ctx.rotate(rot);
+  ctx.strokeStyle = '#b8862e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  for (const d of [-1, 1]) { const ex = d * (C.w / 2 - 34), ey = 34, [sx, sy] = xt9t_stem(d < 0 ? 0.13 : 0.86), ax = L.bx + sx - C.x, ay = L.by + sy - top; ctx.save(); ctx.rotate(-rot); ctx.beginPath(); ctx.moveTo(Math.cos(rot) * ex - Math.sin(rot) * ey, Math.sin(rot) * ex + Math.cos(rot) * ey); ctx.lineTo(ax, ay); ctx.stroke(); ctx.restore(); }
+  ctx.translate(0, C.h / 2); const s = 1 + pk * 0.02 + bt * 0.006; ctx.scale(s, s);
+  if (lit < 1) ctx.drawImage(CC.dark, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
+  if (lit > 0) { ctx.save(); ctx.globalAlpha *= lit; ctx.drawImage(CC.c, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
+    const done = inK >= 1 && out <= 0 && t > T.amt + 0.3;
+    xt9t_cardText(ctx, t, CC, { nameF: 40, type0: T.type0, type1: T.type1, my: -28, mw: C.w - 110, mh: C.h - 150, max: 40, min: 19, done });
+    xt9t_amount(ctx, 0, C.h / 2 - 50, "62px 'Dela Gothic One', 'Noto Sans TC'", C.w - 230, lin(t, T.amt - 0.04, T.amt + 0.22), done, -0.02);
+    ctx.restore(); }
+  ctx.restore();
+  // branch: night copy, then the lit copy on the bell
+  ctx.save(); ctx.translate(L.bx, L.by + bt * 2);
+  if (lit < 1) ctx.drawImage(B.dark, 0, 0);
+  if (lit > 0) { ctx.save(); ctx.globalAlpha *= lit; ctx.drawImage(B.c, 0, 0); ctx.restore(); }
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  B.bulbs.forEach(([bx, by], i) => { const d = t - ring - i * 0.03; if (d < 0) return; const pop = Math.exp(-d * 5), tw = 0.8 + 0.2 * Math.sin(t * 3.4 + i * 1.9);
+    xt9t_bulb(ctx, bx, by, XT9T_COLS[i % 5], clamp(d / 0.05) * Math.min(1.5, tw + pop), 46 + pop * 34); });
+  ctx.restore();
+  for (let i = 0; i < B.bulbs.length; i += 2) xt9t_sparks(ctx, B.bulbs[i][0], B.bulbs[i][1], t - ring, 7, 1980 + i * 11, 40, 150, 11, 0.8);
+  ctx.restore();
+  // amount sparkle, title, falling snow in the corner
+  if (t > T.amt) xt9t_sparks(ctx, C.x, C.y + C.h / 2 - 50, t - T.amt, 18, 1990, 120, 330, 14, 1.0, 0.45);
+  xt9t_pill(ctx, L.title[0], L.title[1], lin(t, ring - 0.05, ring + 0.17), { maxW: 520, s: 1 + bt * 0.02 });
+  if (lit > 0) { sparkleField(ctx, t * 0.8, 5, 40, 560, 800, 690, 0.6 * lit, ['#fff', '#ffe6a8']); sparkleField(ctx, t * 0.8 + 0.5, 3, 716, 700, 860, 1040, 0.6 * lit, ['#fff', '#ffe6a8']); }
+  xt9t_snow(ctx, t, 26, 2001, -20, 460, 820, 640, 2.4, 50, 0.7, '#f2f5ff');
+  ctx.restore();
+}
+
+// =============== d2: a string of lights pulled in from the left ===============
+const XT9T_D2 = { y: 640, hang: [-2350, -1890, -1430, -970, -510, -50, 410, 830, 1250, 1600, 1990], card: { x: 830, y: 862, w: 1000, h: 296, l: 72 }, tag: { x: 1600, y: 790, w: 410, h: 150, l: 50 }, title: [338, 574] };
+const xt9t_d2off = (t) => (1 - eo(lin(t, 0, XT9T_T.d2.pull))) * 2400;
+function xt9t_wy(x) {
+  const H_ = XT9T_D2.hang; let i = 0; while (i < H_.length - 2 && x > H_[i + 1]) i++;
+  const a = H_[i], b = H_[i + 1], u = clamp((x - a) / (b - a)); return XT9T_D2.y + 0.085 * (b - a) * 4 * u * (1 - u) - (i % 2 ? 6 : 0) * Math.sin(u * Math.PI);
+}
+let xt9t_wireC = null;
+function xt9t_wire() {   // the whole wire (x from -2400 to 2000) with unlit bulbs, cached, plus bulb list
+  if (xt9t_wireC) return xt9t_wireC;
+  const x0 = -2420, c = mk(4440, 140), x = c.getContext('2d'), oy = XT9T_D2.y - 50, bulbs = [];
+  x.lineCap = 'round';
+  for (const [col, lw] of [['rgba(30,34,26,0.85)', 4], ['rgba(120,130,90,0.55)', 1.6]]) { x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); for (let px = -2400; px <= 2010; px += 10) { const py = xt9t_wy(px) - oy; if (px === -2400) x.moveTo(px - x0, py); else x.lineTo(px - x0, py); } x.stroke(); }
+  const pts = []; for (let px = -2400; px <= 2010; px += 7) { const a = Math.atan2(xt9t_wy(px + 4) - xt9t_wy(px - 4), 8) + (px % 14 ? 0 : Math.PI); pts.push([px - x0, xt9t_wy(px) - oy, a, 20, true, px]); }
+  xt9t_needles(x, pts);
+  let i = 0; for (let px = -2380; px <= 1980; px += 46) { const py = xt9t_wy(px) + 16; bulbs.push([px, py, XT9T_COLS[i % 5], i]); xt9t_glass(x, px - x0, py - oy, 1.5); i++; }
+  return (xt9t_wireC = { c, x0, oy, bulbs });
+}
+let xt9t_tagC = null;
+function xt9t_tag() {   // red velvet amount tag
+  if (xt9t_tagC) return xt9t_tagC; const { w, h } = XT9T_D2.tag, pad = 40, c = mk(w + pad * 2, h + pad * 2), x = c.getContext('2d'); x.translate(pad + w / 2, pad + h / 2);
+  const shape = () => { x.beginPath(); x.moveTo(-w / 2 + 40, -h / 2); x.lineTo(w / 2 - 40, -h / 2); x.lineTo(w / 2, -h / 2 + 40); x.lineTo(w / 2, h / 2 - 16); x.quadraticCurveTo(w / 2, h / 2, w / 2 - 16, h / 2); x.lineTo(-w / 2 + 16, h / 2); x.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - 16); x.lineTo(-w / 2, -h / 2 + 40); x.closePath(); };
+  x.save(); x.shadowColor = 'rgba(20,0,8,0.55)'; x.shadowBlur = 20; x.shadowOffsetY = 10; shape(); const g2 = x.createLinearGradient(0, -h / 2, 0, h / 2); g2.addColorStop(0, '#e03c52'); g2.addColorStop(0.6, '#b01c36'); g2.addColorStop(1, '#7c0e26'); x.fillStyle = g2; x.fill(); x.restore();
+  x.strokeStyle = '#ffd98e'; x.lineWidth = 4; shape(); x.stroke();
+  x.save(); x.translate(0, 0); x.scale((w - 22) / w, (h - 22) / h); x.strokeStyle = 'rgba(255,217,142,0.5)'; x.lineWidth = 1.6; x.setLineDash([5, 5]); shape(); x.stroke(); x.restore();
+  x.fillStyle = '#c79744'; x.beginPath(); x.arc(0, -h / 2 + 22, 10, 0, 7); x.fill(); x.fillStyle = '#3a0a14'; x.beginPath(); x.arc(0, -h / 2 + 22, 4.5, 0, 7); x.fill();
+  xt9t_holly(x, -w / 2 + 34, -h / 2 + 30, 0.6, false);
+  return (xt9t_tagC = { c, dark: xt9t_darken(c, 'rgba(14,20,52,0.78)'), pad });
+}
+function xt9t_d2(ctx, t) {
+  const T = XT9T_T.d2, D = T.dur, L = XT9T_D2, off = xt9t_d2off(t), up = 1 - eo5(lin(t, 0, 0.35)), out = ei(lin(t, D - 0.5, D - 0.05));
+  const top = T.top, spark = t < T.light0 ? -1e9 : mixv(-40, 1990, lin(t, T.light0, top)), onAt = (px) => T.light0 + (top - T.light0) * (px + 40) / 2030;
+  const pk = decay(t, [[top, 1], [top + 0.4, 0.3]], 8), bt = t > top ? beatK(t, top, T.beat * 3) : 0, ch = t > top + 0.2;
+  const phiC = xt9t_swing('d2c', D, (q) => -xt9t_d2off(q), 6.2, 2.4, 0.0009)(t), phiT = xt9t_swing('d2t', D, (q) => -xt9t_d2off(q), 7.6, 2.6, 0.001)(t);
+  ctx.save(); ctx.translate(0, (up + out) * 560);
+  // lower-third shade; warm wash after the climax
+  const hz = ctx.createLinearGradient(0, 500, 0, H); hz.addColorStop(0, 'rgba(8,10,34,0)'); hz.addColorStop(0.35, 'rgba(8,10,34,0.5)'); hz.addColorStop(1, 'rgba(8,10,34,0.8)'); ctx.fillStyle = hz; ctx.fillRect(-80, 500, W + 160, H - 420);
+  const warm = t > T.light0 ? 0.25 * lin(t, T.light0, top) + 0.25 * lin(t, top, top + 0.3) + 0.25 * pk : 0;
+  if (warm > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(warm); ctx.translate(960, 860); ctx.scale(1, 0.32); ctx.drawImage(tintDot('#ffb05a'), -1100, -1100, 2200, 2200); ctx.restore(); }
+  if (t > top) ringBurst(ctx, 960, L.y + 20, t - top, { r0: 100, r1: 1200, sq: 0.12, w: 14, dur: 0.6, rot: 0, col: 'rgba(255,220,150,0.5)' });
+  ctx.save(); ctx.translate(-off, 0);
+  const Wr = xt9t_wire(), lit = (px) => (t >= onAt(px) ? 1 : 0);
+  // cords + card + tag hang under the wire
+  const cardLit = eo(lin(t, onAt(L.card.x - L.card.w / 2 + 80), onAt(L.card.x - L.card.w / 2 + 80) + 0.3)), tagLit = eo(lin(t, top, top + 0.22));
+  const C = L.card, CC = xt9t_card(C.w, C.h), dx = Math.sin(phiC) * C.l, dy = (1 - Math.cos(phiC)) * C.l, cx = C.x + dx, cy = C.y + dy;
+  ctx.strokeStyle = '#b8862e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  for (const d of [-1, 1]) { const ex = cx + d * (C.w / 2 - 34), ey = cy - C.h / 2 + 34, hx = C.x + d * (C.w / 2 - 34); ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, xt9t_wy(hx) + 2); ctx.stroke(); }
+  const G = L.tag, TG = xt9t_tag();
+  ctx.beginPath(); ctx.moveTo(G.x, xt9t_wy(G.x) + 2); ctx.lineTo(G.x + Math.sin(phiT) * (G.l + 22), xt9t_wy(G.x) + Math.cos(phiT) * (G.l + 22)); ctx.stroke();
+  ctx.drawImage(Wr.c, Wr.x0, Wr.oy);
+  // card
+  ctx.save(); ctx.translate(cx, cy); const s = 1 + pk * 0.015 + bt * 0.006; ctx.scale(s, s);
+  if (cardLit < 1) ctx.drawImage(CC.dark, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
+  if (cardLit > 0) { ctx.save(); ctx.globalAlpha *= cardLit; ctx.drawImage(CC.c, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
+    xt9t_cardText(ctx, t, CC, { nameF: 44, type0: T.type0, type1: T.type1, my: 14, mw: C.w - 200, mh: C.h - 106, max: 44, min: 20, done: off < 1 && out <= 0 && t > top + 0.3 && Math.abs(phiC) < 0.05 });
+    ctx.restore(); }
+  ctx.restore();
+  // amount tag (pivots on its cord)
+  ctx.save(); ctx.translate(G.x, xt9t_wy(G.x) + 2); ctx.rotate(-phiT); ctx.translate(0, G.l + G.h / 2); const ts = 1 + 0.08 * decay(t, [[top, 1]], 6); ctx.scale(ts, ts);
+  if (tagLit < 1) ctx.drawImage(TG.dark, -G.w / 2 - TG.pad, -G.h / 2 - TG.pad);
+  if (tagLit > 0) { ctx.save(); ctx.globalAlpha *= tagLit; ctx.drawImage(TG.c, -G.w / 2 - TG.pad, -G.h / 2 - TG.pad); ctx.restore();
+    xt9t_amount(ctx, 0, 12, "70px 'Dela Gothic One', 'Noto Sans TC'", G.w - 70, lin(t, top - 0.02, top + 0.22), off < 1 && out <= 0 && t > top + 0.3 && Math.abs(phiT) < 0.05); }
+  ctx.restore();
+  // bulbs
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const [px, py, col, i] of Wr.bulbs) {
+    const sx = px - off; if (sx < -60 || sx > W + 60) continue;
+    const d = t - onAt(px); if (d < 0) continue;
+    const pop = Math.exp(-d * 5), chase = ch ? 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * 5 - i * 0.7), 2) : 0.85 + 0.15 * Math.sin(t * 3.1 + i * 1.7);
+    xt9t_bulb(ctx, px, py, col, clamp(d / 0.05) * Math.min(1.6, chase + pop * 0.8 + pk * 0.7), 40 + pop * 30 + pk * 24);
+  }
+  // the spark running along the wire
+  if (spark > -100 && t < top + 0.05) { const sy = xt9t_wy(spark) + 4, fl = 1 + 0.2 * Math.sin(t * 40);
+    for (let k = 10; k >= 1; k--) { const px = spark - k * 18; ctx.globalAlpha = 0.35 * (1 - k / 11); ctx.drawImage(tintDot('#ffd36e'), px - 18, xt9t_wy(px) - 14, 36, 36); }
+    ctx.globalAlpha = 0.9; ctx.drawImage(tintDot('#ffe2a0'), spark - 60 * fl, sy - 60 * fl, 120 * fl, 120 * fl); ctx.globalAlpha = 1; star4(ctx, spark, sy, 24 * fl, '#ffffff', 0.95); }
+  ctx.restore();
+  if (t > T.light0 && t < top + 0.6) for (let k = 0; k < 14; k++) { const px = -40 + (2030 * k) / 13, d = t - onAt(px); if (d > 0 && d < 0.6) xt9t_sparks(ctx, px, xt9t_wy(px) + 12, d, 5, 2010 + k * 7, 30, 110, 9, 0.6); }
+  if (t > top) for (let k = 0; k < 6; k++) xt9t_sparks(ctx, 160 + k * 320, xt9t_wy(160 + k * 320) + 12, t - top - k * 0.03, 10, 2050 + k * 13, 80, 260, 14, 1.0);
+  ctx.restore();
+  // title, snow, floating sparkles
+  xt9t_pill(ctx, L.title[0], L.title[1], lin(t, T.pull - 0.1, T.pull + 0.12), { maxW: 640, s: 1 + bt * 0.03 + pk * 0.04 });
+  if (t > top) for (const [i, a, b, c, d] of [[0, 20, 560, 320, 1040], [1, 1340, 860, 1900, 1040], [2, 340, 520, 1900, 640]]) sparkleField(ctx, t * 0.8 + i * 0.37, 4 + i, a, b, c, d, 0.55, ['#fff', '#ffe6a8']);
+  xt9t_snow(ctx, t, 40, 2101, -20, 480, W + 40, 600, 2.2, 46, 0.6, '#f2f5ff');
+  ctx.restore();
+}
+
+// =============== d3: half-size tree on the right, lit ring by ring ===============
+const XT9T_D3 = { tx: 1400, ty: 262, s: 0.8, ringY: [772, 590, 410, 252], card: { x: 600, y: 470, w: 820, h: 392 }, amt: [600, 770], title: [600, 938] };
+const XT9T_ORN = [['bauble', 168, 712, 84, -0.06], ['gingerbread', 418, 700, 86, 0.05], ['stocking', 236, 584, 80, 0.04], ['gift', 378, 566, 72, -0.05],
+  ['snowflake', 262, 444, 74, 0.03], ['bauble', 352, 448, 64, 0.06], ['star', 302, 300, 62, -0.04], ['gingerbread', 104, 808, 70, -0.08], ['bauble', 494, 810, 72, 0.07]];
+const xt9t_hw = (iy) => clamp((iy - 12) / 815) * 292;
+let xt9t_ringsC = null;
+function xt9t_rings() {   // garlands in tree-image coords (x relative to the trunk centre)
+  if (xt9t_ringsC) return xt9t_ringsC;
+  return (xt9t_ringsC = XT9T_D3.ringY.map((yc, i) => {
+    const hw = xt9t_hw(yc) * 0.9, sag = hw * 0.17, tilt = hw * 0.1 * (i % 2 ? -1 : 1), n = Math.max(6, Math.round(hw * 1.84 / 24)), pts = [], curve = [];
+    const at = (u) => [u * hw, yc + sag * (1 - u * u) + tilt * u];
+    for (let j = 0; j < n; j++) pts.push(at(-0.94 + 1.88 * j / (n - 1)));
+    for (let j = 0; j <= 24; j++) curve.push(at(-1 + 2 * j / 24));
+    return { pts, curve, cy: yc + sag * 0.55, top: yc - sag * 0.3, hw, dir: i % 2 ? -1 : 1 };
+  }));
+}
+let xt9t_treeC = null;
+function xt9t_tree() {   // decorated tree, night and lit versions, star crops (same look as the d5)
+  if (!xt9t_img.tree) return null;
+  if (xt9t_treeC && xt9t_treeC.n === xt9t_imgN) return xt9t_treeC;
+  const pad = 40, w = 680, h = 980, deco = mk(w, h), d = deco.getContext('2d');
+  d.translate(pad, pad); d.drawImage(xt9t_img.tree, 0, 0); d.lineCap = 'round';
+  for (const rg of xt9t_rings()) { d.beginPath(); rg.curve.forEach(([lx, ly], j) => { if (j) d.lineTo(lx + 300, ly); else d.moveTo(lx + 300, ly); }); d.strokeStyle = 'rgba(40,40,30,0.55)'; d.lineWidth = 3.2; d.stroke(); d.strokeStyle = 'rgba(120,110,70,0.6)'; d.lineWidth = 1.4; d.stroke(); }
+  for (const [k, ix, iy, oh, rot] of XT9T_ORN) { const im = xt9t_img[k]; if (im) { d.save(); d.shadowColor = 'rgba(20,30,20,0.35)'; d.shadowBlur = 8; d.shadowOffsetY = 5; drawImg(d, im, ix, iy, oh, rot); d.restore(); } }
+  for (const rg of xt9t_rings()) for (const [lx, ly] of rg.pts) xt9t_glass(d, lx + 300, ly);
+  const dark = mk(w, h), x = dark.getContext('2d');
+  x.drawImage(deco, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(9,14,42,0.88)'; x.fillRect(0, 0, w, h);
+  const rim = silhouette(deco, '#9fb6ff'), rx = rim.getContext('2d'); rx.globalCompositeOperation = 'destination-out'; rx.drawImage(deco, -5, 4);
+  x.globalCompositeOperation = 'source-over'; x.globalAlpha = 0.5; x.drawImage(rim, 0, 0); x.globalAlpha = 1;
+  const lit = mk(w, h), y = lit.getContext('2d');
+  y.drawImage(deco, 0, 0); y.globalCompositeOperation = 'multiply'; y.fillStyle = '#7a9f6c'; y.fillRect(0, 0, w, h);
+  y.globalCompositeOperation = 'destination-in'; y.drawImage(deco, 0, 0); y.globalCompositeOperation = 'source-atop';
+  const sh = y.createLinearGradient(pad, 0, pad + 600, 0); sh.addColorStop(0, 'rgba(40,20,50,0.38)'); sh.addColorStop(0.35, 'rgba(40,20,50,0)'); sh.addColorStop(0.7, 'rgba(40,20,50,0)'); sh.addColorStop(1, 'rgba(40,20,50,0.42)');
+  y.fillStyle = sh; y.fillRect(0, 0, w, h);
+  const wm = y.createRadialGradient(pad + 300, pad + 640, 40, pad + 300, pad + 520, 640); wm.addColorStop(0, 'rgba(255,196,110,0.22)'); wm.addColorStop(1, 'rgba(255,160,110,0.04)'); y.fillStyle = wm; y.fillRect(0, 0, w, h);
+  const rim2 = silhouette(deco, '#ffe3a8'), r2 = rim2.getContext('2d'); r2.globalCompositeOperation = 'destination-out'; r2.drawImage(deco, 4, 3);
+  y.globalCompositeOperation = 'source-over'; y.globalAlpha = 0.85; y.drawImage(rim2, 0, 0); y.globalAlpha = 1;
+  const star = xt9t_img.topstar, sc = star ? mk(star.width, star.height - 30) : null; let starDark = null;
+  if (star) { sc.getContext('2d').drawImage(star, 0, -30); starDark = xt9t_darken(sc, 'rgba(10,14,40,0.8)'); }
+  return (xt9t_treeC = { n: xt9t_imgN, dark, lit, scratch: mk(w, h), ox: -300 - pad, oy: -pad, w, h, star: sc, starDark });
+}
+let xt9t_raysC = null;
+function xt9t_rays() {
+  if (xt9t_raysC) return xt9t_raysC;
+  const c = mk(512, 512), x = c.getContext('2d'), fade = x.createRadialGradient(256, 256, 0, 256, 256, 256);
+  fade.addColorStop(0, 'rgba(255,246,214,1)'); fade.addColorStop(0.35, 'rgba(255,220,150,0.5)'); fade.addColorStop(1, 'rgba(255,200,120,0)');
+  x.fillStyle = fade; x.beginPath();
+  for (let i = 0; i < 30; i++) { const a = i / 30 * Math.PI * 2 + R(i, 2151) * 0.12, sp = 0.012 + R(i, 2152) * (i % 2 ? 0.02 : 0.04); x.moveTo(256, 256); x.lineTo(256 + 256 * Math.cos(a - sp), 256 + 256 * Math.sin(a - sp)); x.lineTo(256 + 256 * Math.cos(a + sp), 256 + 256 * Math.sin(a + sp)); x.closePath(); }
+  x.fill(); return (xt9t_raysC = c);
+}
+function xt9t_level(t) {   // tree-image y above which the tree is still dark
+  const T = XT9T_T.d3, rg = xt9t_rings(); let L = 940;
+  T.cues.forEach((q, i) => { L = mixv(L, rg[i].top - 40, eo(lin(t, q, q + 0.45))); });
+  return mixv(L, -80, eio(lin(t, T.charge, T.boom)));
+}
+function xt9t_onAt(i, j, n) { return XT9T_T.d3.cues[i] + (xt9t_rings()[i].dir > 0 ? j : n - 1 - j) * 0.26 / (n - 1); }
+function xt9t_treeDraw(ctx, t) {   // inside the tree transform (tree-image coords, x centred)
+  const T = XT9T_T.d3, B = T.boom, C = xt9t_tree(); if (!C) return; const lv = xt9t_level(t), litAll = t >= B;
+  if (!litAll || lv > -20) ctx.drawImage(C.dark, C.ox, C.oy);
+  if (lv < C.h) {
+    if (lv <= -20 || litAll) ctx.drawImage(C.lit, C.ox, C.oy);
+    else { const x = C.scratch.getContext('2d'), ly = lv - C.oy; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, C.w, C.h); x.drawImage(C.lit, 0, 0);
+      const gr = x.createLinearGradient(0, ly - 110, 0, ly + 20); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)'); x.globalCompositeOperation = 'destination-in'; x.fillStyle = gr; x.fillRect(0, 0, C.w, C.h);
+      ctx.drawImage(C.scratch, C.ox, C.oy); }
+  }
+  if (t >= B) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 * Math.exp(-(t - B) * 2.5); ctx.drawImage(C.lit, C.ox, C.oy); ctx.restore(); }
+  // ring glow, bulbs, ring halo + sparks
+  const drain = t >= T.charge && t < B ? 1 - 0.5 * eo(lin(t, T.charge, B - 0.05)) : 1, post = t >= B ? Math.exp(-(t - B) * 3) : 0;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  xt9t_rings().forEach((rg, i) => {
+    const f = eo(lin(t, T.cues[i], T.cues[i] + 0.4)); if (f > 0) { ctx.globalAlpha = 0.3 * f * drain; ctx.drawImage(tintDot('#ffc070'), -rg.hw * 1.35, rg.cy - rg.hw * 0.42 - 10, rg.hw * 2.7, rg.hw * 0.84 + 20); }
+    const n = rg.pts.length;
+    rg.pts.forEach(([x, y], j) => { const d = t - xt9t_onAt(i, j, n); if (d < 0) return; const ord = rg.dir > 0 ? j : n - 1 - j, pop = Math.exp(-d * 5);
+      const chase = t >= B ? 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * 5.2 - ord * 0.75 + i * 1.3), 2) : 0.8 + 0.2 * Math.sin(t * 3.1 + j * 1.7 + i * 2.3);
+      xt9t_bulb(ctx, x, y, XT9T_COLS[(j + i * 2) % 5], clamp(d / 0.05) * Math.min(1.6, chase * drain + pop * 0.9 + post * 0.6), 30 + pop * 34 + post * 14); });
+    const d = t - T.cues[i]; if (d > -0.05 && d < 1) { ctx.save(); ctx.globalAlpha = 0.5 * Math.exp(-Math.max(0, d) * 3.2) * clamp((d + 0.05) / 0.08); ctx.translate(0, rg.cy); ctx.scale(1, 0.32); ctx.drawImage(tintDot('#ffd28a'), -rg.hw * 2.3, -rg.hw * 2.3, rg.hw * 4.6, rg.hw * 4.6); ctx.restore(); }
+  });
+  ctx.restore();
+  xt9t_rings().forEach((rg, i) => { const d = t - T.cues[i];
+    ringBurst(ctx, 0, rg.cy, d, { r0: rg.hw * 0.6, r1: rg.hw * 1.8 + 200, sq: 0.24, dur: 0.75, w: 14, rot: 0, col: 'rgba(255,206,120,0.75)' });
+    if (d > 0 && d < 0.8) for (let k = 0; k < 10; k++) { const p = rg.pts[(k * 3) % rg.pts.length], q = d / 0.8, ang = R(k + i * 31, 2171) * Math.PI * 2, v = 50 + R(k + i * 31, 2172) * 110;
+      star4(ctx, p[0] + Math.cos(ang) * v * eo(q), p[1] + Math.sin(ang) * v * eo(q) * 0.7 - 26 * q, (6 + R(k, 2173) * 9) * (1 - q), k % 3 ? '#fff4c8' : '#ffd36e', 1 - q); } });
+}
+function xt9t_orbPos(t) {   // guide light: runs along each ring, hops to the next, then climbs to the star
+  const T = XT9T_T.d3, rg = xt9t_rings(), st = (i) => rg[i].pts[rg[i].dir > 0 ? 0 : rg[i].pts.length - 1], en = (i) => rg[i].pts[rg[i].dir > 0 ? rg[i].pts.length - 1 : 0];
+  const bez = (a, c, b, k) => [mixv(mixv(a[0], c[0], k), mixv(c[0], b[0], k), k), mixv(mixv(a[1], c[1], k), mixv(c[1], b[1], k), k)];
+  if (t < 0.55) return null;
+  if (t < T.cues[0]) { const s = st(0); return bez([380, 1060], [300, 860], s, eio(lin(t, 0.55, T.cues[0]))); }
+  for (let i = 0; i < 4; i++) {
+    const a = T.cues[i], e = a + 0.26, nx = i < 3 ? T.cues[i + 1] : T.charge;
+    if (t < e) { const P_ = rg[i].pts, n = P_.length, f = lin(t, a, e) * (n - 1), j = Math.min(n - 2, Math.floor(f)), ii = rg[i].dir > 0 ? j : n - 1 - j, jj = rg[i].dir > 0 ? j + 1 : n - 2 - j;
+      return [mixv(P_[ii][0], P_[jj][0], f - j), mixv(P_[ii][1], P_[jj][1], f - j)]; }
+    if (t < nx) { const A = en(i), Bp = i < 3 ? st(i + 1) : [0, 30]; return bez(A, [A[0] + rg[i].dir * 90, mixv(A[1], Bp[1], 0.5)], Bp, eio(lin(t, e, nx))); }
+  }
+  if (t < T.boom) return [0, mixv(30, -40, eo(lin(t, T.charge, T.boom - 0.05)))];
+  return null;
+}
+function xt9t_orb(ctx, t) {
+  if (t < 0.55 || t >= XT9T_T.d3.boom) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let k = 20; k >= 0; k--) { const p = xt9t_orbPos(t - k * 0.012); if (!p) continue; const s = 1 - k / 21, r = 5 + 20 * s; ctx.globalAlpha = 0.42 * s; ctx.drawImage(tintDot(k % 2 ? '#ffd36e' : '#fff4d0'), p[0] - r, p[1] - r, r * 2, r * 2); }
+  const p = xt9t_orbPos(t); if (p) { const fl = 1 + 0.15 * Math.sin(t * 40); ctx.globalAlpha = 0.85; ctx.drawImage(tintDot('#ffe2a0'), p[0] - 60 * fl, p[1] - 60 * fl, 120 * fl, 120 * fl); ctx.globalAlpha = 1; ctx.drawImage(glowDot(), p[0] - 16, p[1] - 16, 32, 32); star4(ctx, p[0], p[1], 22 * fl, '#ffffff', 0.9); }
+  ctx.restore();
+}
+function xt9t_star(ctx, t) {   // tree coords; the star sits at (0, -38)
+  const C = xt9t_tree(), T = XT9T_T.d3, B = T.boom, sx = 0, sy = -38; if (!C || !C.star) return;
+  const ch = eo(lin(t, T.charge, B)), lit = t >= B, pk = lit ? Math.exp(-(t - B) * 4) : 0, sh = 160 * (1 + 0.14 * pk + 0.03 * ch + (lit ? 0.02 * Math.sin(t * 3) : 0));
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; const ga = lit ? 0.7 + 0.15 * Math.sin(t * 2.4) + 0.5 * pk : 0.12 + 0.55 * ch;
+  ctx.globalAlpha = clamp(ga * 0.65); ctx.drawImage(tintDot('#ffcf78'), sx - 300, sy - 300, 600, 600);
+  ctx.globalAlpha = clamp(ga); ctx.drawImage(tintDot('#fff2c8'), sx - 140, sy - 140, 280, 280); ctx.restore();
+  const w = C.star.width * sh / C.star.height;
+  ctx.drawImage(lit ? C.star : C.starDark, sx - w / 2, sy - sh / 2 + 6, w, sh);
+  if (!lit && ch > 0) { ctx.save(); ctx.globalAlpha *= ch; ctx.drawImage(C.star, sx - w / 2, sy - sh / 2 + 6, w, sh); ctx.restore(); }
+  if (lit || ch > 0) { const c = lit ? 0.5 + 0.25 * Math.sin(t * 5) + pk : ch; ctx.save(); ctx.globalCompositeOperation = 'lighter'; star4(ctx, sx, sy + 8, 80 * c + 26, '#ffffff', clamp(c)); ctx.translate(sx, sy + 8); ctx.rotate(Math.PI / 4); star4(ctx, 0, 0, 44 * c + 12, '#fff4c8', clamp(c * 0.8)); ctx.restore(); }
+}
+function xt9t_gather(ctx, t) {   // 2.85 whoosh: light pulled in to the star (tree coords)
+  const T = XT9T_T.d3; if (t < T.charge - 0.05 || t >= T.boom) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 44; i++) { const k = lin(t, T.charge + R(i, 2191) * 0.15, T.boom - 0.02); if (k <= 0 || k >= 1) continue;
+    const a0 = R(i, 2192) * Math.PI * 2 + k * 2.2, r = (300 + R(i, 2193) * 520) * (1 - ei(k)), x = Math.cos(a0) * r, y = -38 + Math.sin(a0) * r * 0.8;
+    ctx.globalAlpha = Math.sin(k * Math.PI); ctx.drawImage(tintDot(i % 3 ? '#ffe0a0' : '#ffffff'), x - 13, y - 13, 26, 26); }
+  ctx.restore();
+}
+function xt9t_d3Scene(ctx, t) {
+  const T = XT9T_T.d3, B = T.boom, L = XT9T_D3, app = eo(lin(t, 0, 0.35)), bk = eo(lin(t, B, B + 0.6)), lit4 = T.cues.reduce((s, q) => s + eo(lin(t, q, q + 0.4)), 0) / 4;
+  const hits = [[B, 1.0], [T.title, 0.5], [T.amount, 0.45]]; for (let b = T.amount + 1.2; b < T.dur; b += 1.2) hits.push([b, 0.1]);
+  const pk = decay(t, hits, 9);
+  ctx.save(); ctx.globalAlpha = app;
+  // dim the stream: cool blue before, warm after the star
+  dimBG(ctx, 1, [L.tx, 620, 1000, `rgba(40,60,150,${0.4 * (1 - bk)})`]);
+  ctx.save(); ctx.fillStyle = 'rgba(4,6,22,0.22)'; ctx.fillRect(-80, -80, W + 160, H + 160); ctx.restore();
+  if (bk > 0 || lit4 > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(0.25 * lit4 + 0.45 * bk + 0.08 * Math.sin(t * 1.7) * bk); ctx.drawImage(tintDot('#ffae5e'), L.tx - 700, 80, 1400, 1100); ctx.restore(); }
+  ctx.save(); camV2(ctx, CX, CY, 1 + pk * 0.012); shakeAt(ctx, t, pk * 10);
+  // snowy ground under the tree
+  const gy = L.ty + 900 * L.s + 8, gg = ctx.createRadialGradient(L.tx, gy + 30, 20, L.tx, gy + 30, 520);
+  gg.addColorStop(0, bk > 0 ? 'rgba(255,236,214,0.75)' : 'rgba(200,214,255,0.55)'); gg.addColorStop(1, 'rgba(200,214,255,0)');
+  ctx.save(); ctx.translate(L.tx, gy + 30); ctx.scale(1, 0.18); ctx.translate(-L.tx, -gy - 30); ctx.fillStyle = gg; ctx.fillRect(L.tx - 560, gy - 500, 1120, 1100); ctx.restore();
+  xt9t_snow(ctx, t, 70, 2201, -20, -40, W + 40, H + 80, 1.8, 46, 0.55, bk > 0 ? '#fff0dc' : '#d6e0ff');
+  // rays behind the tree after the star ignites
+  const d = t - B;
+  if (d >= 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(0.16 + 0.34 * Math.exp(-d * 2.6)); ctx.translate(L.tx, L.ty - 38 * L.s); ctx.rotate(t * 0.12); const rs = 560 + 260 * eo(clamp(d / 0.5)); ctx.drawImage(xt9t_rays(), -rs, -rs, rs * 2, rs * 2); ctx.restore(); }
+  ctx.save(); ctx.translate(L.tx, L.ty); ctx.scale(L.s, L.s);
+  xt9t_treeDraw(ctx, t); xt9t_star(ctx, t); xt9t_gather(ctx, t); xt9t_orb(ctx, t);
+  ctx.restore();
+  const [sx, sy] = [L.tx, L.ty - 38 * L.s];
+  ringBurst(ctx, sx, sy, d, { r0: 50, r1: 1100, sq: 0.9, w: 26, dur: 0.7, col: 'rgba(255,230,160,0.75)' });
+  if (d >= 0 && d < 1.8) xt9t_sparks(ctx, sx, sy, d, 70, 2211, 300, 900, 20, 1.6, 0.85);
+  if (d >= 0) sparkleField(ctx, t * 0.8, 12, L.tx - 300, 240, L.tx + 300, 980, 0.55, ['#fff', '#ffe6a8']);
+  if (bk > 0) {   // warm bokeh drifting up once the tree is lit
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 14; i++) { const x = R(i, 2241) * W + Math.sin(t * 0.3 + i) * 40, y = ((R(i, 2242) * (H + 300) - t * (20 + R(i, 2243) * 26)) % (H + 300) + H + 300) % (H + 300) - 150, r = 36 + R(i, 2244) * 60;
+      ctx.globalAlpha = bk * (0.08 + 0.08 * Math.sin(t * 1.3 + i * 2)); ctx.drawImage(tintDot(['#ffd28a', '#ff9a8a', '#fff0c8'][i % 3]), x - r, y - r, r * 2, r * 2); }
+    ctx.restore();
+  }
+  // gift tag hung from the top edge on two gold cords
+  const C = L.card, CC = xt9t_card(C.w, C.h), k = lin(t, T.card, T.card + 0.5);
+  if (k > 0) {
+    const dropY = (1 - eback(k, 1.3)) * -720, sw = t - T.card - 0.5, rot = (sw > 0 ? 0.04 * Math.exp(-sw * 2) * Math.sin(sw * 6.5) : 0) + 0.006 * Math.sin(t * 1.25), top = C.y - C.h / 2 + dropY;
+    const cardLit = eo(lin(t, T.cues[0] - 0.05, T.cues[0] + 0.3));
+    ctx.save(); ctx.translate(C.x, top); ctx.rotate(rot);
+    ctx.strokeStyle = '#b8862e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (const dd of [-1, 1]) { const ex = dd * (C.w / 2 - 34), ey = 34; ctx.save(); ctx.rotate(-rot); ctx.beginPath(); ctx.moveTo(Math.cos(rot) * ex - Math.sin(rot) * ey, Math.sin(rot) * ex + Math.cos(rot) * ey); ctx.lineTo(dd * (C.w / 2 - 70), -top - 40); ctx.stroke(); ctx.restore(); }
+    ctx.translate(0, C.h / 2);
+    if (cardLit < 1) ctx.drawImage(CC.dark, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
+    if (cardLit > 0) { ctx.save(); ctx.globalAlpha *= cardLit; ctx.drawImage(CC.c, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
+      xt9t_cardText(ctx, t, CC, { nameF: 46, type0: T.type0, type1: T.type1, my: 8, mw: C.w - 190, mh: C.h - 118, max: 46, min: 21, done: k >= 1 && Math.abs(rot) < 0.03 && t > T.amount + 0.3 });
+      ctx.restore(); }
+    ctx.restore();
+  }
+  // title and amount
+  if (t >= T.title) ringBurst(ctx, L.title[0], L.title[1], t - T.title, { r1: 900, col: 'rgba(255,236,190,0.9)' });
+  heroTitle(ctx, t, L.title[0], L.title[1] + Math.sin(t * 2) * 3, lin(t, T.title, T.title + 0.18), { maxW: 900, rot: -0.03, pk: pk + 0.04 * Math.sin(t * 3), depth: 14, s: 0.74 });
+  const ak = lin(t, T.amount - 0.04, T.amount + 0.22);
+  if (ak > 0) { ringBurst(ctx, L.amt[0], L.amt[1], t - T.amount, { r0: 50, r1: 520, sq: 0.3, w: 22, dur: 0.55, rot: 0, col: 'rgba(255,220,130,0.95)' });
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.4 * ak; ctx.translate(L.amt[0], L.amt[1] + 4); ctx.scale(1, 0.34); ctx.drawImage(tintDot('#ffb04a'), -420, -420, 840, 840); ctx.restore();
+    xt9t_amount(ctx, L.amt[0], L.amt[1], "104px 'Dela Gothic One', 'Noto Sans TC'", 720, ak, t > T.amount + 0.3, -0.03);
+    xt9t_sparks(ctx, L.amt[0], L.amt[1], t - T.amount, 22, 2231, 180, 360, 14, 1.1, 0.5); }
+  ctx.restore();
+  ctx.restore();
+  if (d >= 0 && d < 0.22) flash(ctx, (1 - d / 0.22) * 0.38, '#fffaf0');
+  if (t >= T.charge && t < B) flash(ctx, ei(lin(t, T.charge, B)) * 0.12, '#ffe6b0');
+}
+function xt9t_d3(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9t_d3Scene }); }
+
+// ---------- registration, titles (five languages; DON_L10N[l].donTitle is the same object as L10N[l].donTitle) ----------
+const XT9T_TITLES = {
+  'zh-TW': ['亮晶晶!', '燈串亮起!', '滿樹星光!!'], 'zh-CN': ['亮晶晶!', '亮起来!', '星星亮了!!'], ja: ['ピカッ!', '光をありがとう!', 'ツリーが光った!!'],
+  ko: ['등불 고마워!', '감사의 등불!', '크리스마스 등불!!'], en: ['TWINKLE!', 'LIGHTS ON!', 'TREE LIGHTS UP!!'],
+};
+for (const l of Object.keys(XT9T_TITLES)) ['d1', 'd2', 'd3'].forEach((id, i) => { DON_L10N[l].donTitle[id][9] = XT9T_TITLES[l][i]; });
+DON_PAL.d1[9] = 'gold'; DON_PAL.d2[9] = 'red'; DON_PAL.d3[9] = 'red';
+VARS.d1[9] = { name: '\u8056\u8a95\u540a\u724c', fn: xt9t_d1, dur: XT9T_T.d1.dur };   // tag on a branch
+VARS.d2[9] = { name: '\u8056\u8a95\u71c8\u4e32', fn: xt9t_d2, dur: XT9T_T.d2.dur };   // string of lights
+VARS.d3[9] = { name: '\u8056\u8a95\u5c0f\u6a39', fn: xt9t_d3, dur: XT9T_T.d3.dur };   // small tree
+// ======================= 斗內 d1～d3・主題 10「雪花水晶球」（2026-12-10） =======================
+// 跟 d5（62_d5_xmas_globe.js）同一顆水晶球，金額越小越短、越輕、越不擋畫面。配樂是 We Wish You a Merry Christmas 的短版，以音樂盒為主：
+//   d1（5 秒）：很小的水晶球從左下角一跳一跳地進來、輕輕搖一下，旁邊一張小卡片（名字、金額、留言）。只佔左下角。
+//   d2（6.5 秒）：中型水晶球從上面落下、彈一次，被搖出大風雪；留言卡從球後面滑出來。3.2 小高潮：球發光、雪花噴出來。
+//   d3（8 秒）：雪夜原野、大水晶球落下，名牌刻上名字、搖晃；蓄力後 4.0 玻璃發光、雪花噴出半個畫面（不碎裂），標題與金額。
+// 球的玻璃、小世界、底座、卡片花樣都用 d5 那個檔裡的快取畫布（同一個主題，畫法一致）；這裡只畫各級自己的動作。
+// 頂層名稱一律用 xg10t_ 開頭。時間點與 tools/alert-show/synthesize-xmas-tiers-10.py 的節拍一致。
+const XG10T = {
+  d1: { dur: 5.0, land: 0.5, hop: 0.74, sh0: 0.8, sh1: 1.7, card0: 0.3, type0: 0.75, type1: 2.2, amt: 2.3, end: 3.2, out: 4.45 },
+  d2: { dur: 6.5, fall: 0.08, land: 0.5, hop: 0.76, sh0: 0.85, sh1: 2.25, card0: 1.0, type0: 1.35, type1: 3.0, pop: 3.2, end: 5.0, out: 6.0 },
+  d3: { dur: 8.0, fall: 0.12, land: 0.62, hop: 0.88, name0: 0.95, name1: 1.6, sh0: 1.05, sh1: 2.45, card0: 1.5, type0: 1.9, type1: 3.3, charge: 3.0, boom: 4.0, title: 4.1, amt0: 4.38, amt1: 4.75 },
+};
+const XG10T_G = { d1: { x: 182, gy: 1042, r: 112 }, d2: { x: 330, gy: 1042, r: 185 }, d3: { x: 600, gy: 1012, r: 300 } };   // 球：gy 是底座落地的那條線，r 是玻璃半徑
+const XG10T_C = { d1: { x: 640, y: 878, w: 640, h: 290 }, d2: { x: 1060, y: 872, w: 1060, h: 290 }, d3: { x: 1350, y: 668, w: 780, h: 400 } };   // 留言卡
+const XG10T_AMT3 = { x: 1350, y: 372, w: 700 }, XG10T_TITLE3 = { x: 1310, y: 168, maxW: 880 };
+
+// ---------- 標題五語與配色（不改 50_donation_core.js，在這裡補上第 10 個主題） ----------
+const XG10T_TITLES = {
+  'zh-TW': ['雪花小禮物!', '搖一搖!', '水晶球發光!!'],
+  'zh-CN': ['雪花小心意!', '晃一晃!', '水晶球发光!!'],
+  ja: ['雪のドーム!', 'シャカシャカ!', '光の雪!!'],
+  ko: ['선물이야!', '메리 크리스마스!', '대박 선물!!'],
+  en: ['SNOW GLOBE!', 'SHAKE IT UP!', 'SNOW BURST!!'],
+};
+for (const l of Object.keys(XG10T_TITLES)) {
+  for (const book of [DON_L10N[l], L10N[l]]) {   // 兩邊通常是同一個物件；不是的話兩邊都要有
+    if (!book) continue; book.donTitle = book.donTitle || {};
+    ['d1', 'd2', 'd3'].forEach((id, i) => { (book.donTitle[id] = book.donTitle[id] || [])[10] = XG10T_TITLES[l][i]; });
+  }
+}
+for (const id of ['d1', 'd2', 'd3']) DON_PAL[id][10] = 'sky';
+
+// ---------- 球裡的雪：搖動強度（各級自己的時間表）與加起來的量（先算表，每格查表＝純函式） ----------
+const xg10t_env = (t, a, b, fi = 0.15, fo = 0.45) => lin(t, a, a + fi) * (1 - eio(lin(t, b - fo * 0.6, b + fo * 0.4)));
+const xg10t_after = (t, t0, a, k) => (t >= t0 ? a * Math.exp(-(t - t0) * k) : 0);
+const XG10T_P = {
+  d1: (t) => { const T = XG10T.d1; return 0.06 + xg10t_after(t, T.land, 0.35, 3) + 0.95 * xg10t_env(t, T.sh0, T.sh1) + xg10t_after(t, T.end, 0.3, 2.5); },
+  d2: (t) => { const T = XG10T.d2; return 0.06 + xg10t_after(t, T.land, 0.45, 3) + xg10t_env(t, T.sh0, T.sh1) + xg10t_after(t, T.pop, 0.75, 2) + xg10t_after(t, T.end, 0.25, 2.5); },
+  d3: (t) => { const T = XG10T.d3; let p = 0.06 + xg10t_after(t, T.land, 0.5, 3) + xg10t_env(t, T.sh0, T.sh1, 0.3, 0.6);
+    return p + (t < T.boom ? 1.2 * ei(lin(t, T.charge, T.boom)) : 0.6 * Math.exp(-(t - T.boom) * 2.2)); },
+};
+const xg10t_Et = {};
+function xg10t_E(id, t) {
+  const D = XG10T[id].dur; let tb = xg10t_Et[id];
+  if (!tb) { const n = Math.ceil(D * 120) + 2; tb = xg10t_Et[id] = new Float32Array(n); for (let i = 1; i < n; i++) tb[i] = tb[i - 1] + XG10T_P[id](i / 120) / 120; }
+  const f = clamp(t, 0, D) * 120, i = Math.floor(f), j = Math.min(i + 1, tb.length - 1); return tb[i] + (tb[j] - tb[i]) * (f - i);
+}
+const xg10t_squash = (t, list) => { let s = 0; for (const [h, a] of list) if (t >= h) s += a * Math.exp(-(t - h) * 12) * Math.cos((t - h) * 30); return s; };
+
+// ---------- 畫一顆球（含底座）：o = x, gy, r, dy, sx, sy, rot, glow, lit, p, E, nk（名牌刻字進度；沒有就畫一顆星） ----------
+function xg10t_snow(ctx, t, r, p, E) {   // 球裡的雪（已經裁成圓、在球的座標裡）
+  const a = sstep(clamp(p * 1.15)), vort = clamp(p - 1), dot = glowDot(), k = r / XG10_CR, sc = Math.min(1, r / 260), n0 = Math.round(50 + 80 * sc), n = n0 + Math.round(170 * sc * a);
+  for (let i = 0; i < n; i++) {
+    const d = R(i, 851), v = 0.03 + d * 0.05, bx = (R(i, 852) * 2 - 1) * 0.88 + Math.sin(t * 0.7 + i) * 0.02, by = -0.95 + ((R(i, 853) * 1.55 + t * v) % 1.55);
+    const ang = R(i, 854) * 6.283 + E * (1.5 + R(i, 855) * 2.3), rad = (0.18 + R(i, 856) * 0.68) * (1 - vort * 0.45), sx = Math.cos(ang) * rad, sy = Math.sin(ang) * rad * 0.85 - 0.08 + Math.sin(E * 2 + i) * 0.05 * a;
+    const x = mixv(bx, sx, a), y = mixv(by, sy, a); if (x * x + y * y > 0.88) continue;
+    let al = (i >= n0 ? a : 1) * (0.55 + d * 0.45); if (a < 0.5) al *= clamp((0.6 - by) / 0.25) * clamp((by + 0.95) / 0.12);
+    if (al <= 0.02) continue; const s = Math.max(1.6, (2.4 + d * 5 + (i % 9 === 0 ? 5 * a : 0)) * k * (1 + vort * 0.4 + a * 0.7) * (1.6 - 0.6 * sc));
+    ctx.globalAlpha = al; ctx.drawImage(dot, x * r - s, y * r - s, s * 2, s * 2);
+    if (a > 0.3 && i % 2 === 0) { const a2 = ang - 0.16, x2 = mixv(bx, Math.cos(a2) * rad, a), y2 = mixv(by, Math.sin(a2) * rad * 0.85 - 0.08 + Math.sin(E * 2 + i) * 0.05 * a, a), s2 = s * 0.8; ctx.globalAlpha = al * 0.45 * a; ctx.drawImage(dot, x2 * r - s2, y2 * r - s2, s2 * 2, s2 * 2); }   // 轉得快：拖一點尾巴
+  }
+  ctx.globalAlpha = 1;
+}
+function xg10t_globe(ctx, t, o) {
+  const r = o.r, cs = r / XG10_CR, cy = -XG10_BASE * r, glow = o.glow || 0;
+  ctx.save(); ctx.translate(o.x, o.gy + (o.dy || 0)); ctx.rotate(o.rot || 0); ctx.scale(o.sx ?? 1, o.sy ?? 1);
+  ctx.save(); ctx.translate(0, cy);
+  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.clip();
+  const sc = xg10_innerScene(), m = 1.05; ctx.drawImage(sc, -r * m, -r * m * 0.98, r * 2 * m, r * 2 * m);
+  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.arc(0, 0, r * 0.84, 0, 7, true); ctx.clip(); ctx.globalAlpha = 0.9; ctx.drawImage(sc, -r * 0.94, -r * 0.9, r * 1.88, r * 1.88); ctx.restore();   // 邊緣：透過水被壓小
+  const lights = 0.65 + 0.35 * Math.sin(t * 2.3);   // 樹上的燈
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.scale(cs * m, cs * m);
+  XG10_LIGHTS.forEach(([lx, ly], i) => { const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * (1.6 + R(i, 861) * 2.2) + i)); ctx.globalAlpha = tw * lights; ctx.drawImage(tintDot(['#ffd98a', '#ff9aa8', '#fff4d0', '#a8e4ff'][i % 4]), lx - 13, ly - 13 + 4, 26, 26); });
+  ctx.restore();
+  xg10t_snow(ctx, t, r, o.p, o.E);
+  const sa = sstep(clamp(o.p - 0.15)); if (sa > 0.02) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * sa; ctx.rotate(o.E * 0.8); ctx.drawImage(glowDot(), -r * 0.9, -r * 0.75, r * 1.8, r * 1.5); ctx.restore(); }   // 大風雪：一片白
+  if (glow > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const gr = ctx.createRadialGradient(0, r * 0.1, 0, 0, 0, r); gr.addColorStop(0, `rgba(235,250,255,${0.9 * glow})`); gr.addColorStop(0.5, `rgba(170,225,255,${0.45 * glow})`); gr.addColorStop(1, `rgba(140,200,255,${0.25 * glow})`); ctx.fillStyle = gr; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.restore(); }
+  if (o.lit > 0) { const ph = (t * 0.28 + (o.ph || 0)) % 1, bx = -1.6 * r + ph * 3.2 * r, bd = xg10_band(); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * o.lit; ctx.rotate(0.55); ctx.drawImage(bd, bx - 120 * cs * 1.4, -450 * cs * 1.2, 240 * cs * 1.4, 900 * cs * 1.2); ctx.restore(); }   // 流動的高光
+  const cg = ctx.createLinearGradient(0, r * 0.2, 0, r); cg.addColorStop(0, 'rgba(40,70,140,0)'); cg.addColorStop(1, 'rgba(40,70,140,0.35)'); ctx.fillStyle = cg; ctx.fillRect(-r, 0, r * 2, r);
+  ctx.restore();
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; const cu = xg10_caustic(); ctx.globalAlpha = clamp(0.55 + 0.25 * Math.sin(t * 3.1) + glow * 0.4); ctx.drawImage(cu, -r * 0.62, r * 0.47, r * 1.24, r * 0.33); ctx.restore();
+  const gl = xg10_glass(), gp = 30 * cs; ctx.drawImage(gl, -r - gp, -r - gp, r * 2 + gp * 2, r * 2 + gp * 2);
+  if (glow > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(glow); ctx.drawImage(gl, -r - gp, -r - gp, r * 2 + gp * 2, r * 2 + gp * 2); ctx.restore(); }
+  ctx.restore();
+  const bs = xg10_base(); ctx.drawImage(bs, -bs.ox * cs, cy - bs.oy * cs, bs.width * cs, bs.height * cs);
+  const Pl = XG10_PLATE, py = cy + Pl.y * r;
+  if (o.nk === undefined) { star4(ctx, 0, py, r * 0.11, '#6a3c10', 0.85); star4(ctx, 0, py - r * 0.008, r * 0.09, '#fff2c0', 0.5); }   // 名牌太小：只刻一顆星
+  else if (o.nk > 0) {
+    const s = r / XG10_A.r, pw = Pl.w * XG10_A.r - 44, ph = Pl.h * XG10_A.r - 26, fam = nwFont(10).replace(/^900 10px /, '');
+    ctx.save(); ctx.translate(0, py); ctx.scale(s, s);
+    if (o.nk < 1) { ctx.beginPath(); ctx.rect(-pw / 2 - 10, -ph, (pw + 20) * o.nk, ph * 2); ctx.clip(); }
+    ctx.font = `900 52px ${fam}`; const nw1 = ctx.measureText(P.name).width, npx = Math.min(52, Math.floor(52 * pw / Math.max(1, nw1)));
+    if (npx >= 28) { ctx.font = `900 ${npx}px ${fam}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,250,225,0.75)'; ctx.fillText(P.name, 0, 4); ctx.fillStyle = '#4a2a0c'; ctx.fillText(P.name, 0, 2); }
+    else { drawMsg(ctx, P.name, 0, 2, pw, ph, { max: 52, min: 20, fam, weight: 900, gap: 1.1, fill: 'rgba(255,250,225,0.75)', box: false }); drawMsg(ctx, P.name, 0, 0, pw, ph, { max: 52, min: 20, fam, weight: 900, gap: 1.1, fill: '#4a2a0c', box: false }); }
+    if (o.nk >= 1 && o.box !== false) dbgBox(ctx, 'text', 'name', -pw / 2, -ph / 2, pw / 2, ph / 2);
+    ctx.restore();
+    if (o.nk < 1) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const hx = (-pw / 2 + pw * o.nk) * s; ctx.drawImage(tintDot('#fff2c0'), hx - 40, py - 40, 80, 80); star4(ctx, hx, py, 34 * s, '#ffffff', 0.9); ctx.restore(); }
+  }
+  ctx.restore();
+}
+function xg10t_shadow(ctx, x, gy, r, lift, a = 1) {
+  const k = clamp(1 - lift / 1400), w = r * 1.25 * (0.4 + 0.6 * k); ctx.save(); ctx.translate(x, gy - 4); ctx.scale(1, 0.13); ctx.globalAlpha = a * (0.25 + 0.75 * k);
+  const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, w); gr.addColorStop(0, 'rgba(20,20,60,0.7)'); gr.addColorStop(0.6, 'rgba(30,30,80,0.3)'); gr.addColorStop(1, 'rgba(30,30,80,0)'); ctx.fillStyle = gr; ctx.fillRect(-w, -w, w * 2, w * 2); ctx.restore();
+}
+function xg10t_puffs(ctx, t, x, gy, r, hits) {   // 落地時噴起來的雪
+  const dot = glowDot(); ctx.save();
+  hits.forEach(([h, amp], j) => { const q = (t - h) / 0.7; if (q < 0 || q > 1) return;
+    ringBurst(ctx, x, gy - 4, t - h, { r0: r * 0.8, r1: r * 2.4 * amp, sq: 0.14, dur: 0.45, col: 'rgba(225,240,255,0.85)', w: 18 * amp, rot: 0 });
+    for (let i = 0; i < 20; i++) { const s = i % 2 ? 1 : -1, d = (r * 0.72 + R(i + j * 40, 871) * r * 0.9 * amp) * eo(q), py = gy - 8 - Math.sin(Math.min(1, q * 1.3) * Math.PI) * (12 + R(i, 872) * r * 0.5) * amp, sz = (8 + R(i, 873) * r * 0.2) * (0.6 + amp * 0.5);
+      ctx.globalAlpha = (1 - q) * 0.75; ctx.drawImage(dot, x + s * d - sz, py - sz, sz * 2, sz * 2); } });
+  ctx.restore();
+}
+function xg10t_flakes(ctx, t, t0, cx, cy, o) {   // 從球裡噴出來的雪花：先往外，之後慢慢往下飄。o: n, d0, d1, s0, s1, up（只往上半邊）, life, layer（1 只畫小的、2 只畫大的模糊雪花）
+  const q = t - t0; if (q < 0) return; const life = o.life ?? 1e9, fade = clamp((life - q) / 0.6);
+  if (fade <= 0) return;
+  for (let i = 0; i < o.n; i++) {
+    const big = i % 5 === 0; if ((o.layer === 1 && big) || (o.layer === 2 && !big)) continue;
+    const a = o.up ? -Math.PI * (0.06 + 0.88 * R(i, 881)) : R(i, 881) * Math.PI * 2, D = o.d0 + R(i, 882) * (o.d1 - o.d0), out = D * (1 - Math.exp(-q * 3.2)), sp = 30 + R(i, 883) * 60;
+    const x = cx + Math.cos(a) * out * 1.2 + Math.sin(q * 0.9 + i) * 24 * Math.min(1, q), y = cy + Math.sin(a) * out * 0.85 + Math.max(0, q - 0.4) * sp;
+    const s = (big ? o.s1 : o.s0 + R(i, 885) * (o.s1 - o.s0) * 0.5) * (0.4 + 0.6 * eo(Math.min(1, q * 3))), v = big && o.blur !== false ? 3 : i % 3;
+    ctx.save(); ctx.globalAlpha = (big ? 0.6 : 0.92) * Math.min(1, q * 6) * fade; ctx.translate(x, y); ctx.rotate(R(i, 886) * 6 + q * (R(i, 887) - 0.5) * 2.4); ctx.drawImage(xg10_flake(v), -s / 2, -s / 2, s, s); ctx.restore();
+  }
+}
+function xg10t_sparks(ctx, t, t0, cx, cy, n, v0, v1, dur) {   // 細碎的光粒
+  const q = t - t0; if (q < 0 || q > dur) return; ctx.save(); ctx.globalCompositeOperation = 'lighter'; const dot = tintDot('#dff4ff');
+  for (let i = 0; i < n; i++) { const a = R(i, 891) * 6.283, v = v0 + R(i, 892) * (v1 - v0), d = v * (1 - Math.exp(-q * 2.6)) / 2.6, s = (5 + R(i, 893) * 12) * (1 - q / dur); ctx.globalAlpha = 1 - q / dur; ctx.drawImage(dot, cx + Math.cos(a) * d - s, cy + Math.sin(a) * d * 0.8 + q * q * 60 - s, s * 2, s * 2); }
+  ctx.restore();
+}
+function xg10t_twinkle(ctx, t, t0, cx, cy, r, n) {   // 球四周一閃一閃的星
+  const q = t - t0; if (q < 0) return; ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) { const ph = (q * (0.8 + R(i, 961) * 0.6) + R(i, 962)) % 1, sa = Math.sin(ph * Math.PI) * Math.min(1, q * 4), a = R(i, 963) * 6.283, d = r * (1.05 + R(i, 964) * 0.35); star4(ctx, cx + Math.cos(a) * d, cy + Math.sin(a) * d, (6 + sa * 16) * r / 150, i % 2 ? '#ffffff' : '#fff2b0', sa * 0.9); }
+  ctx.restore();
+}
+function xg10t_snowLocal(ctx, t, x0, y0, x1, y1, n, a) {   // 只在一塊地方飄的雪（d1、d2 不蓋滿畫面）
+  if (a <= 0) return; const dot = glowDot(), hh = y1 - y0; ctx.save();
+  for (let i = 0; i < n; i++) { const d = R(i, 971), sp = 28 + d * 50, q = (t * sp + R(i, 972) * hh) % hh, y = y0 + q, x = x0 + R(i, 973) * (x1 - x0) + Math.sin(t * (0.6 + d) + i) * 16, s = 3 + d * d * 9;
+    ctx.globalAlpha = a * (0.4 + 0.5 * d) * Math.min(1, q / 60, (hh - q) / 60); ctx.drawImage(dot, x - s, y - s, s * 2, s * 2); }
+  ctx.restore();
+}
+
+// ---------- 快取：留言卡（跟 d5 同樣的紙、緞帶、金框，大小各級不同） ----------
+const xg10t_cardCs = new Map();
+function xg10t_card(w, h) {
+  const key = w + 'x' + h; let c = xg10t_cardCs.get(key); if (c) return c;
+  const pad = 60, rr = 20, k = clamp(h / 400, 0.68, 1); c = mk(w + pad * 2, h + pad * 2); const x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2);
+  x.save(); x.shadowColor = 'rgba(8,10,40,0.5)'; x.shadowBlur = 34; x.shadowOffsetY = 14; x.fillStyle = '#fff7ea'; x.beginPath(); x.roundRect(-w / 2, -h / 2, w, h, rr); x.fill(); x.restore();
+  const pg = x.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2); pg.addColorStop(0, '#fffdf6'); pg.addColorStop(0.6, '#fbf1e0'); pg.addColorStop(1, '#f1e2c8'); x.fillStyle = pg; x.beginPath(); x.roundRect(-w / 2, -h / 2, w, h, rr); x.fill();
+  x.save(); x.clip();
+  for (let i = 0; i < Math.round(w * h / 500); i++) { x.fillStyle = `rgba(160,120,80,${0.03 + R(i, 831) * 0.05})`; x.fillRect((R(i, 832) - 0.5) * w, (R(i, 833) - 0.5) * h, 1.5, 1.5); }   // 紙的小點
+  x.save(); x.translate(w / 2 - 40 * k, -h / 2 + 40 * k); x.rotate(Math.PI / 4); const bw = 34 * k;   // 右上角斜綁的緞帶
+  const rb = x.createLinearGradient(0, -bw / 2, 0, bw / 2); rb.addColorStop(0, '#e86a7a'); rb.addColorStop(0.45, '#c8354e'); rb.addColorStop(1, '#8a1e36'); x.fillStyle = rb; x.fillRect(-200, -bw / 2, 400, bw);
+  x.fillStyle = '#f2cf7a'; x.fillRect(-200, -bw / 2 - 2, 400, 3); x.fillRect(-200, bw / 2 - 1, 400, 3); x.restore();
+  x.restore();
+  const gold = x.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2); gold.addColorStop(0, '#f6dc8e'); gold.addColorStop(0.35, '#c9933a'); gold.addColorStop(0.65, '#f3d27a'); gold.addColorStop(1, '#a8752a');
+  x.strokeStyle = gold; x.lineWidth = 4; x.beginPath(); x.roundRect(-w / 2 + 14, -h / 2 + 14, w - 28, h - 28, rr - 8); x.stroke();
+  x.lineWidth = 1.5; x.beginPath(); x.roundRect(-w / 2 + 22, -h / 2 + 22, w - 44, h - 44, rr - 12); x.stroke();
+  for (const sx of [-1, 1]) star4(x, sx * (w / 2 - 22), h / 2 - 22, 12, '#d9a64a');
+  const cf = XG10_IMG.cflake; if (cf) { const fh = 150 * k, fw = cf.width * fh / cf.height; x.save(); x.translate(-w / 2 + 30 * k, -h / 2 + 24 * k); x.rotate(-0.22); x.shadowColor = 'rgba(40,20,10,0.35)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.drawImage(cf, -fw / 2, -fh / 2, fw, fh); x.restore(); }
+  if (xg10t_cardCs.size > 6) xg10t_cardCs.clear(); xg10t_cardCs.set(key, c); return c;
+}
+const XG10T_INK = '#4a2638', XG10T_HAND = "'LXGW WenKai TC', 'Gaegu', 'Noto Sans TC'";
+function xg10t_cardBody(ctx, t, C, o) {   // d1、d2：上排「來自 名字」＋金額，下面是留言。o: reveal, tk（沒有留言時謝詞出現的進度）, amt（金額跳出的進度）, box, tag（金額改成右下角的吊牌）
+  const w = C.w, h = C.h, top = -h / 2 + 50, lx = -w / 2 + 92, nameW = o.tag ? w - 140 : w * 0.5 - 70;
+  fitText(ctx, LX('from', P.name), lx, top, nameW, nwFont(34), '#6a2a40', null, 0, 'left');
+  if (o.box) dbgBox(ctx, 'text', 'name', lx, top - 22, lx + nameW, top + 22);
+  const ak = o.amt ?? 1;
+  if (ak > 0 && !o.tag) { ctx.save(); ctx.translate(w / 2 - 46, top + 2); const s = ak < 1 ? eback(ak, 2.4) : 1; ctx.scale(s, s);
+    const gg = ctx.createLinearGradient(0, -26, 0, 26); gg.addColorStop(0, '#fff6c8'); gg.addColorStop(0.45, '#ffd44a'); gg.addColorStop(1, '#e89418');
+    fitText(ctx, P.amountText, 0, 0, w * 0.36, "50px 'Dela Gothic One', 'Noto Sans TC'", gg, '#5a2a06', 10, 'right'); ctx.restore();
+    if (ak >= 1 && o.box) dbgBox(ctx, 'text', 'amount', w / 2 - 46 - w * 0.36, top - 28, w / 2 - 46, top + 28); }
+  ctx.save(); ctx.strokeStyle = 'rgba(190,140,60,0.55)'; ctx.lineWidth = 2; ctx.setLineDash([6, 7]); ctx.beginPath(); ctx.moveTo(-w / 2 + 40, top + 36); ctx.lineTo(w / 2 - 40, top + 36); ctx.stroke(); ctx.restore();
+  const my0 = top + 44, my1 = h / 2 - (o.tag ? 50 : 28), my = (my0 + my1) / 2, mh = my1 - my0, mw = w - 96;
+  if (P.msg) drawMsg(ctx, P.msg, 0, my, mw, mh, { max: o.max ?? 40, min: 17, weight: 700, fam: XG10T_HAND, fill: XG10T_INK, reveal: o.reveal, box: o.box });
+  else { const a = clamp(o.tk ?? 1); ctx.save(); ctx.globalAlpha *= a; fitText(ctx, LX('thanks'), 0, my, mw, cyFont(Math.min(56, mh * 0.6)), XG10T_INK, null, 0, 'center'); ctx.restore(); if (o.box && a >= 1) dbgBoxC(ctx, 'text', 'msg', 0, my, mw, Math.min(56, mh * 0.6) * 1.2); }
+}
+function xg10t_pill(ctx, x, y, k, maxW) {   // d1、d2 的小標題：深藍底帶＋金邊＋白字，左邊一顆雪花
+  if (k <= 0) return; const s = k < 1 ? eback(k, 2.2) : 1, font = titleFont(CFG.title).replace('200px', '54px');
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.035); ctx.scale(s, s);
+  ctx.font = font; const tw = Math.min(maxW, ctx.measureText(CFG.title).width), w = tw + 96, h = 76;
+  const bg = ctx.createLinearGradient(0, -h / 2, 0, h / 2); bg.addColorStop(0, '#2a4ea8'); bg.addColorStop(1, '#122a6a');
+  ctx.save(); ctx.shadowColor = 'rgba(10,20,60,0.5)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6; ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(0, -h / 2, w, h, h / 2); ctx.fill(); ctx.restore();
+  ctx.strokeStyle = '#f3d27a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(0, -h / 2, w, h, h / 2); ctx.stroke();
+  ctx.save(); ctx.translate(40, 0); ctx.rotate(t0Spin(k)); ctx.drawImage(xg10_flake(0), -26, -26, 52, 52); ctx.restore();
+  fitText(ctx, CFG.title, 72, 3, maxW, font, '#ffffff', '#0a1a4a', 8, 'left');
+  if (k >= 1) dbgBox(ctx, 'text', 'title', 0, -h / 2, w, h / 2);
+  ctx.restore();
+}
+function xg10t_tag(ctx, t, x, y, k, box) {   // d1 的金額吊牌：紅底金邊，掛在卡片右下角（x 是右緣）
+  if (k <= 0) return; const font = "52px 'Dela Gothic One', 'Noto Sans TC'"; ctx.save(); ctx.font = font; const tw0 = ctx.measureText(P.amountText).width, f = Math.min(1, 300 / tw0), tw = tw0 * f, w = tw + 56, h = 70;
+  const s = k < 1 ? eback(k, 2.4) : 1; ctx.translate(x - w / 2, y); ctx.rotate(-0.04 + Math.sin(t * 2) * 0.01); ctx.scale(s, s);
+  ctx.save(); ctx.shadowColor = 'rgba(40,0,10,0.45)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5; const bg = ctx.createLinearGradient(0, -h / 2, 0, h / 2); bg.addColorStop(0, '#e2485e'); bg.addColorStop(1, '#9a1a34'); ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 16); ctx.fill(); ctx.restore();
+  ctx.strokeStyle = '#f3d27a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(-w / 2 + 5, -h / 2 + 5, w - 10, h - 10, 12); ctx.stroke();
+  const gg = ctx.createLinearGradient(0, -26, 0, 26); gg.addColorStop(0, '#fffbe0'); gg.addColorStop(0.5, '#ffd84a'); gg.addColorStop(1, '#ffb21a');
+  fitText(ctx, P.amountText, 0, 2, 300, font, gg, '#4a0a14', 10, 'center');
+  if (k >= 1 && box) dbgBox(ctx, 'text', 'amount', -tw / 2, -h / 2, tw / 2, h / 2);
+  ctx.restore();
+}
+const t0Spin = (k) => (1 - eo(clamp(k))) * -2.4;
+
+// ---------------- d1：小水晶球（左下角） ----------------
+function xg10t_pose1(t) {
+  const T = XG10T.d1, G = XG10T_G.d1, k = lin(t, 0, T.land), u = Math.min(1.999, k * 2), f = u % 1;
+  let x = mixv(-230, G.x, eo(k)), dy = 0, rot = 0;
+  if (t < T.land) { dy = -(Math.floor(u) ? 34 : 70) * 4 * f * (1 - f); rot = -0.3 * (1 - eo(k)) + 0.12 * Math.sin(f * Math.PI) * (Math.floor(u) ? 0.5 : 1); }   // 一跳一跳地進來
+  else if (t < T.hop) { const v = lin(t, T.land, T.hop); dy = -16 * 4 * v * (1 - v); }
+  const sq = xg10t_squash(t, [[T.land / 2, 0.06], [T.land, 0.12], [T.hop, 0.05]]), env = xg10t_env(t, T.sh0, T.sh1, 0.12, 0.4);
+  rot += env * 0.11 * Math.sin((t - T.sh0) * Math.PI * 2 * 2.6) + 0.04 * Math.exp(-Math.max(0, t - T.land) * 5) * Math.sin((t - T.land) * 20) * (t > T.land ? 1 : 0);
+  x += env * 5 * Math.sin((t - T.sh0) * Math.PI * 2 * 5.2);
+  return { x, gy: G.gy, r: G.r, dy, sx: 1 + sq * 0.7, sy: 1 - sq, rot, cy: G.gy + dy - XG10_BASE * G.r };
+}
+function xg10t_d1(ctx, t) {
+  const T = XG10T.d1, G = XG10T_G.d1, C = XG10T_C.d1, D = T.dur, out = ei(lin(t, T.out, D - 0.05)), po = xg10t_pose1(t);
+  const glow = 0.55 * xg10t_after(t, T.end, 1, 2.2) + 0.3 * xg10t_after(t, T.amt, 1, 3) + 0.05 + 0.04 * Math.sin(t * 2.6);
+  ctx.save(); ctx.translate(-out * 1080, 0);
+  // 底下一層淡淡的藍光，讓小卡和直播畫面分開
+  ctx.save(); ctx.globalAlpha = eo(lin(t, 0, 0.4)); ctx.translate(500, 1010); ctx.scale(1, 0.36); ctx.drawImage(tintDot('#2a3a8a'), -640, -640, 1280, 1280); ctx.restore();
+  xg10t_snowLocal(ctx, t, 20, 660, 980, 1075, 16, eo(lin(t, 0.2, 0.8)));
+  // 卡片
+  const ck = lin(t, T.card0, T.card0 + 0.42);
+  if (ck > 0) { const cc = xg10t_card(C.w, C.h), e = ck < 1 ? eback(ck, 1.5) : 1;
+    ctx.save(); ctx.globalAlpha *= Math.min(1, ck * 3); ctx.translate(C.x - (1 - eo5(ck)) * 120, C.y + Math.sin(t * 1.4) * 3); ctx.rotate(-0.015 + (1 - e) * 0.12); ctx.scale(0.85 + 0.15 * e, 0.85 + 0.15 * e); ctx.drawImage(cc, -cc.width / 2, -cc.height / 2);
+    xg10t_cardBody(ctx, t, C, { reveal: msgLen() * lin(t, T.type0, T.type1), tk: lin(t, T.type0, T.type0 + 0.5), box: ck >= 1 && t >= T.type1 && out <= 0, max: 36, tag: true });
+    xg10t_tag(ctx, t, C.w / 2 - 26, C.h / 2 - 6, lin(t, T.amt, T.amt + 0.3), ck >= 1 && out <= 0);
+    ctx.restore();
+    const q = t - T.amt; if (q >= 0 && q < 0.45) { const ax = C.x + C.w / 2 - 150, ay = C.y + C.h / 2 - 6; ringBurst(ctx, ax, ay, q, { r0: 40, r1: 200, sq: 0.45, dur: 0.4, col: 'rgba(255,236,170,0.9)', w: 14, rot: 0 }); xg10t_sparks(ctx, t, T.amt, ax, ay, 18, 200, 520, 0.6); }
+  }
+  xg10t_pill(ctx, C.x - C.w / 2 + 6, C.y - C.h / 2 - 30, lin(t, 0.45, 0.68), 520);
+  // 小水晶球
+  xg10t_shadow(ctx, po.x, po.gy, po.r, -po.dy, Math.min(1, t * 4));
+  xg10t_globe(ctx, t, { ...po, glow, lit: lin(t, T.land, T.land + 1), p: XG10T_P.d1(t), E: xg10t_E('d1', t), ph: 0.4 });
+  xg10t_puffs(ctx, t, po.x, po.gy, po.r, [[T.land, 0.8], [T.hop, 0.35]]);
+  xg10t_flakes(ctx, t, T.end, po.x, po.cy - po.r * 0.6, { n: 9, d0: 90, d1: 230, s0: 18, s1: 40, up: true, life: 1.3, blur: false });
+  xg10t_twinkle(ctx, t, T.amt, po.x, po.cy, po.r, 6);
+  ctx.restore();
+}
+
+// ---------------- d2：中型水晶球（下方三分之一） ----------------
+let xg10t_bankC = null;
+function xg10t_bank() {   // 下方的雪堆（快取）
+  if (xg10t_bankC) return xg10t_bankC; const c = mk(W, 260), x = c.getContext('2d');
+  const layer = (y0, amp, f, ph, c0, c1) => { const gr = x.createLinearGradient(0, y0 - amp, 0, 260); gr.addColorStop(0, c0); gr.addColorStop(1, c1); x.fillStyle = gr; x.beginPath(); x.moveTo(0, 260);
+    for (let i = 0; i <= 64; i++) { const u = i / 64; x.lineTo(u * W, y0 - amp * (0.5 + 0.5 * Math.sin(u * f + ph)) - amp * 0.4 * Math.sin(u * f * 2.3 + ph * 2)); } x.lineTo(W, 260); x.fill(); };
+  x.filter = 'blur(2px)'; layer(120, 60, 7, 1, 'rgba(170,190,240,0.75)', 'rgba(90,110,180,0.9)'); layer(170, 50, 9, 3, 'rgba(225,235,255,0.95)', 'rgba(150,170,225,1)'); x.filter = 'none';
+  for (let i = 0; i < 90; i++) { x.globalAlpha = 0.4 + R(i, 981) * 0.5; star4(x, R(i, 982) * W, 150 + R(i, 983) * 100, 2 + R(i, 984) * 5, '#ffffff'); }
+  return (xg10t_bankC = c);
+}
+function xg10t_pose2(t) {
+  const T = XG10T.d2, G = XG10T_G.d2; let dy = 0;
+  if (t < T.land) { const k = lin(t, T.fall, T.land); dy = -980 * (1 - k * k); }
+  else if (t < T.hop) { const v = lin(t, T.land, T.hop); dy = -46 * 4 * v * (1 - v); }
+  const sq = xg10t_squash(t, [[T.land, 0.14], [T.hop, 0.06]]), env = xg10t_env(t, T.sh0, T.sh1, 0.15, 0.45);
+  let rot = env * 0.085 * Math.sin((t - T.sh0) * Math.PI * 2 * 2.4), x = G.x + env * 8 * Math.sin((t - T.sh0) * Math.PI * 2 * 4.8 + 1);
+  rot += 0.022 * xg10t_after(t, T.pop, 1, 3) * Math.sin((t - T.pop) * 22);
+  const fk = t < T.land ? lin(t, T.fall, T.land) : 1;
+  return { x, gy: G.gy, r: G.r, dy, sx: (1 + sq * 0.7) * (1 - 0.03 * fk * fk * (t < T.land ? 1 : 0)), sy: (1 - sq) * (1 + 0.06 * fk * fk * (t < T.land ? 1 : 0)), rot, cy: G.gy + dy - XG10_BASE * G.r };
+}
+function xg10t_d2(ctx, t) {
+  const T = XG10T.d2, C = XG10T_C.d2, D = T.dur, app = eo(lin(t, 0, 0.35)), out = ei(lin(t, T.out, D - 0.05)), po = xg10t_pose2(t);
+  const pk = decay(t, [[T.land, 1], [T.hop, 0.35], [T.pop, 0.8]], 10), glow = 0.85 * xg10t_after(t, T.pop, 1, 1.8) + 0.4 * xg10t_after(t, T.end, 1, 2.2) + (t > T.pop ? 0.12 + 0.05 * Math.sin(t * 2.4) : 0);
+  ctx.save(); ctx.globalAlpha = 1 - out * 0.6; ctx.translate(0, out * 600);
+  ctx.save(); shakeAt(ctx, t, pk * 9);
+  // 下方三分之一：夜色漸層＋雪堆
+  ctx.save(); ctx.globalAlpha *= app; const hz = ctx.createLinearGradient(0, 520, 0, H); hz.addColorStop(0, 'rgba(12,18,60,0)'); hz.addColorStop(0.55, 'rgba(14,22,72,0.55)'); hz.addColorStop(1, 'rgba(10,14,50,0.82)'); ctx.fillStyle = hz; ctx.fillRect(-80, 520, W + 160, H - 440);
+  ctx.drawImage(xg10t_bank(), 0, H - 200 + (1 - app) * 80, W, 260); ctx.restore();
+  xg10t_snowLocal(ctx, t, -20, 470, W + 20, 1080, 38, app);
+  // 卡片：從球後面滑出來
+  const ck = lin(t, T.card0, T.card0 + 0.5);
+  if (ck > 0) { const cc = xg10t_card(C.w, C.h), e = eo5(ck), cx = mixv(po.x + 60, C.x, e), sc = mixv(0.3, 1, e);
+    ctx.save(); ctx.globalAlpha *= Math.min(1, ck * 4); ctx.translate(cx, C.y + Math.sin(t * 1.3) * 3); ctx.rotate(-0.012 + (1 - e) * 0.1); ctx.scale(sc, sc); ctx.drawImage(cc, -cc.width / 2, -cc.height / 2);
+    xg10t_cardBody(ctx, t, C, { reveal: msgLen() * lin(t, T.type0, T.type1), tk: lin(t, T.type0, T.type0 + 0.5), amt: lin(t, T.pop, T.pop + 0.3), box: ck >= 1 && t >= T.type1 && out <= 0, max: 40 });
+    ctx.restore();
+    const q = t - T.pop; if (q >= 0 && q < 0.5) { const ax = C.x + C.w / 2 - 46 - C.w * 0.1, ay = C.y - C.h / 2 + 52; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - q / 0.5; ctx.drawImage(tintDot('#fff6d0'), ax - 260, ay - 80, 520, 160); ctx.restore(); ringBurst(ctx, ax, ay, q, { r0: 60, r1: 300, sq: 0.4, dur: 0.45, col: 'rgba(255,236,170,0.9)', w: 18, rot: 0 }); }
+  }
+  xg10t_pill(ctx, C.x - C.w / 2 + 8, C.y - C.h / 2 - 34, lin(t, T.card0 + 0.3, T.card0 + 0.5), 640);
+  // 水晶球
+  if (t >= T.fall) {
+    xg10t_shadow(ctx, po.x, po.gy, po.r, -po.dy);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 + glow * 0.45; ctx.translate(po.x, po.gy + 12); ctx.scale(1, 0.2); ctx.drawImage(tintDot('#cfeeff'), -po.r * 1.5, -po.r * 1.5, po.r * 3, po.r * 3); ctx.restore();   // 地上的光
+    if (t > T.pop - 0.1) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * xg10t_after(t, T.pop, 1, 1.2) + 0.15; ctx.translate(po.x, po.cy); ctx.rotate(t * 0.2); const rc = xg10_rays(), rs = po.r / 300 * 0.85; ctx.drawImage(rc, -800 * rs, -800 * rs, 1600 * rs, 1600 * rs); ctx.restore(); }   // 小高潮後球後面的光芒
+    if (t < T.land) { const v = lin(t, T.fall, T.land); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';   // 落下的速度線
+      for (let i = 0; i < 10; i++) { const sx = po.x + (R(i, 951) * 2 - 1) * po.r * 1.1, len = 100 + R(i, 952) * 200, y0 = po.cy - po.r * (0.2 + R(i, 953) * 0.8) - ((t * 2200 + R(i, 954) * 700) % 700); ctx.globalAlpha = v * (0.25 + R(i, 955) * 0.3); ctx.strokeStyle = '#d8ecff'; ctx.lineWidth = 2 + R(i, 956) * 3; ctx.beginPath(); ctx.moveTo(sx, y0); ctx.lineTo(sx, y0 - len); ctx.stroke(); }
+      ctx.restore(); }
+    xg10t_globe(ctx, t, { ...po, glow, lit: lin(t, T.land, T.land + 1), p: XG10T_P.d2(t), E: xg10t_E('d2', t), ph: 0.7 });
+    xg10t_puffs(ctx, t, po.x, po.gy, po.r, [[T.land, 1], [T.hop, 0.45]]);
+  }
+  // 小高潮：雪花從球裡噴出來
+  if (t >= T.pop) { ringBurst(ctx, po.x, po.cy, t - T.pop, { r0: po.r * 0.95, r1: 520, sq: 0.8, dur: 0.5, col: 'rgba(210,240,255,0.95)', w: 30, rot: 0 }); xg10t_sparks(ctx, t, T.pop, po.x, po.cy, 40, 300, 900, 1.1); }
+  xg10t_flakes(ctx, t, T.pop, po.x, po.cy - po.r * 0.3, { n: 20, d0: 220, d1: 560, s0: 26, s1: 90, up: true, life: 2.6 });
+  xg10t_twinkle(ctx, t, T.end, po.x, po.cy, po.r, 8);
+  ctx.restore();
+  if (t >= T.pop && t < T.pop + 0.12) flash(ctx, (1 - (t - T.pop) / 0.12) * 0.12, '#eef8ff');
+  ctx.restore();
+}
+
+// ---------------- d3：大水晶球（接近全螢幕） ----------------
+function xg10t_pose3(t) {
+  const T = XG10T.d3, G = XG10T_G.d3; let dy = 0, sx = 1, sy = 1;
+  if (t < T.land) { const k = lin(t, T.fall, T.land); dy = -1100 * (1 - k * k); sy = 1 + 0.06 * k * k; sx = 1 - 0.03 * k * k; }
+  else if (t < T.hop) { const v = lin(t, T.land, T.hop); dy = -70 * 4 * v * (1 - v); }
+  const sq = xg10t_squash(t, [[T.land, 0.15], [T.hop, 0.07]]); sx *= 1 + sq * 0.7; sy *= 1 - sq;
+  const env = xg10t_env(t, T.sh0, T.sh1, 0.18, 0.55);
+  let rot = env * 0.075 * Math.sin((t - T.sh0) * Math.PI * 2 * 2.4), jx = env * 10 * Math.sin((t - T.sh0) * Math.PI * 2 * 4.8 + 1);
+  if (t > T.charge && t < T.boom) { const c = lin(t, T.charge, T.boom); jx += (R(Math.floor(t * 40), 991) - 0.5) * 8 * c * c; }   // 蓄力：抖
+  if (t >= T.boom) rot += 0.025 * Math.exp(-(t - T.boom) * 3) * Math.sin((t - T.boom) * 22);
+  return { x: G.x + jx, gy: G.gy, r: G.r, dy, sx, sy, rot, cy: G.gy + dy - XG10_BASE * G.r };
+}
+function xg10t_d3Scene(ctx, t) {
+  const T = XG10T.d3, C = XG10T_C.d3, B = T.boom, po = xg10t_pose3(t), ck = lin(t, T.charge, B), cke = ei(ck), after = t >= B, qa = t - B, app = eo(lin(t, 0, 0.35));
+  const pk = decay(t, [[T.land, 1], [T.hop, 0.4], [B, 1.4], [T.title, 0.4], [T.amt1, 0.3]], 9), gcx = po.x, gcy = po.cy;
+  const glow = after ? 0.2 + 0.85 * Math.exp(-qa * 2.2) + 0.07 * Math.sin(t * 2.4) : 0.85 * cke;
+  ctx.save(); ctx.globalAlpha = app;
+  dimBG(ctx, 1, [600, 500, 1000, 'rgba(90,140,255,0.35)']);
+  ctx.save(); ctx.globalAlpha *= 0.9; ctx.drawImage(xg10_bg(), -60, -40, W + 120, H + 80); ctx.restore();
+  ctx.save(); camV2(ctx, gcx, XG10T_G.d3.gy - XG10_BASE * XG10T_G.d3.r, 1 + 0.06 * (after ? Math.exp(-qa * 5) : cke) + pk * 0.01); shakeAt(ctx, t, pk * 16 + (t < B ? cke * 6 : 0));
+  xg10_snowBg(ctx, t, 1, 0, 50);
+  if (ck > 0 && t < B + 0.2) { ctx.fillStyle = `rgba(4,6,24,${0.45 * eo(ck) * (after ? 1 - qa / 0.2 : 1)})`; ctx.fillRect(-100, -100, W + 200, H + 200); }
+  const ra = t < B ? 0.8 * cke : 0.28 + 0.6 * Math.exp(-qa * 1.6);   // 球後面的光芒
+  if (ra > 0) { const rc = xg10_rays(), rs = (t < B ? 0.75 + 0.25 * cke : 1.05 + 0.15 * Math.exp(-qa * 2)) * po.r / 300; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ra; ctx.translate(gcx, gcy); ctx.rotate(t * 0.16); ctx.drawImage(rc, -800 * rs, -800 * rs, 1600 * rs, 1600 * rs); ctx.restore(); }
+  xg10t_flakes(ctx, t, B, gcx, gcy - po.r * 0.2, { n: 40, d0: 260, d1: 950, s0: 30, s1: 150, layer: 2 });   // 大的模糊雪花在球後面，不擋名牌
+  if (t >= T.fall) {
+    xg10t_shadow(ctx, po.x, po.gy, po.r, -po.dy);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.32 + glow * 0.4; ctx.translate(po.x, po.gy + 16); ctx.scale(1, 0.18); ctx.drawImage(tintDot('#cfeeff'), -po.r * 1.4, -po.r * 1.4, po.r * 2.8, po.r * 2.8); ctx.restore();
+    if (t < T.land) { const v = lin(t, T.fall, T.land); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+      for (let i = 0; i < 14; i++) { const sx = po.x + (R(i, 951) * 2 - 1) * po.r * 1.15, len = 140 + R(i, 952) * 280, y0 = po.cy - po.r * (0.2 + R(i, 953) * 0.9) - ((t * 2500 + R(i, 954) * 850) % 850); ctx.globalAlpha = v * (0.25 + R(i, 955) * 0.35); ctx.strokeStyle = '#d8ecff'; ctx.lineWidth = 2 + R(i, 956) * 4; ctx.beginPath(); ctx.moveTo(sx, y0); ctx.lineTo(sx, y0 - len); ctx.stroke(); }
+      ctx.restore(); }
+    xg10t_globe(ctx, t, { ...po, glow, lit: lin(t, T.land, T.land + 1), p: XG10T_P.d3(t), E: xg10t_E('d3', t), nk: lin(t, T.name0, T.name1) });
+    xg10t_puffs(ctx, t, po.x, po.gy, po.r, [[T.land, 1], [T.hop, 0.45]]);
+    const sw = ((t - T.name1) / 2.4) % 1;   // 名牌刻好之後偶爾閃一道光
+    if (t > T.name1 && sw < 0.35) { const q = sw / 0.35, hx = po.x + (-0.5 + q) * XG10_PLATE.w * po.r, hy = po.cy + XG10_PLATE.y * po.r; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.sin(q * Math.PI) * 0.7; ctx.drawImage(tintDot('#fff0c0'), hx - 26, hy - 26, 52, 52); ctx.restore(); }
+  }
+  // 蓄力：光被吸進球裡
+  if (ck > 0 && t < B) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; const dot = tintDot('#d6f2ff');
+    for (let i = 0; i < 44; i++) { const q = ((t - T.charge) * (0.8 + R(i, 921) * 0.9) * (1 + ck) + R(i, 922)) % 1, a = R(i, 923) * 6.283, d = po.r * 1.02 + (450 + R(i, 924) * 550) * Math.pow(1 - q, 1.6), d2 = d + 30 + 130 * (1 - q), s = 6 + R(i, 925) * 10, al = Math.sin(q * Math.PI) * Math.min(1, ck * 2.5);
+      const ca = Math.cos(a), sa = Math.sin(a) * 0.85; ctx.globalAlpha = al * 0.5; ctx.strokeStyle = '#bfe8ff'; ctx.lineWidth = s * 0.5; ctx.beginPath(); ctx.moveTo(gcx + ca * d, gcy + sa * d); ctx.lineTo(gcx + ca * d2, gcy + sa * d2); ctx.stroke();
+      ctx.globalAlpha = al; ctx.drawImage(dot, gcx + ca * d - s, gcy + sa * d - s, s * 2, s * 2); }
+    ctx.restore(); }
+  // 爆點：衝擊波、雪花噴出半個畫面（不碎裂）
+  if (after && qa < 0.8) { ringBurst(ctx, gcx, gcy, qa, { r0: po.r * 0.9, r1: 1000, sq: 0.8, dur: 0.55, col: 'rgba(210,240,255,0.95)', w: 44, rot: 0 }); ringBurst(ctx, gcx, gcy, qa - 0.12, { r0: po.r, r1: 760, sq: 0.8, dur: 0.55, col: 'rgba(255,255,255,0.8)', w: 20, rot: 0 }); }
+  xg10t_sparks(ctx, t, B, gcx, gcy, 70, 400, 1300, 1.3);
+  xg10t_flakes(ctx, t, B, gcx, gcy - po.r * 0.2, { n: 40, d0: 260, d1: 950, s0: 30, s1: 150, layer: 1 });
+  // 卡片（留言）
+  const k = lin(t, T.card0, T.card0 + 0.5);
+  if (k > 0) { const cc = xg10t_card(C.w, C.h), e = k < 1 ? eback(k, 1.4) : 1;
+    ctx.save(); ctx.translate(C.x + (1 - eo5(k)) * 900, C.y + Math.sin(t * 1.3) * 4); ctx.rotate(-0.022 + (1 - e) * 0.3 + Math.sin(t * 1.1) * 0.004); ctx.drawImage(cc, -cc.width / 2, -cc.height / 2);
+    const ok = t >= T.type1 && k >= 1, tw = C.w - 150, th = C.h - 110;
+    if (P.msg) drawMsg(ctx, P.msg, -4, 10, tw, th, { max: 48, min: 22, weight: 700, fam: XG10T_HAND, fill: XG10T_INK, reveal: msgLen() * lin(t, T.type0, T.type1), box: ok });
+    else { const a = lin(t, T.type0, T.type0 + 0.5); ctx.globalAlpha *= a; fitText(ctx, LX('thanks'), 0, 8, tw, cyFont(72), XG10T_INK, null, 0, 'center'); if (ok && a >= 1) dbgBoxC(ctx, 'text', 'msg', 0, 8, tw, 86); }
+    ctx.restore(); }
+  if (MASCOT && t >= T.amt1 - 0.2) mascotV2(ctx, t, lin(t, T.amt1 - 0.2, T.amt1 + 0.15), 1800, 975, 170, true);
+  // 金額（用 d5 的金色大字快取，縮小一點）
+  const ak = lin(t, T.amt0, T.amt1);
+  if (ak > 0) { const c = xg10_amt(P.amountText), A = XG10T_AMT3, fit = Math.min(0.82, A.w / c.tw), s = fit * (ak < 1 ? eback(ak, 2.4) : 1) * (1 + pk * 0.05 + 0.015 * Math.sin(t * 3)), y = A.y + Math.sin(t * 1.8) * 4;
+    ctx.save(); ctx.globalAlpha *= Math.min(1, ak * 3); ctx.translate(A.x, y); ctx.scale(s, s); ctx.drawImage(c, -c.width / 2, -c.height / 2); ctx.restore();
+    if (ak >= 1) { dbgBoxC(ctx, 'text', 'amount', A.x, y, c.tw * fit, c.th * fit * 1.1); ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (let i = 0; i < 6; i++) { const ph = (t * 0.7 + R(i, 901)) % 1, sa = Math.sin(ph * Math.PI); star4(ctx, A.x + (R(i, 902) - 0.5) * c.tw * fit, y + (R(i, 903) - 0.5) * c.th * fit * 0.9, 8 + sa * 18, i % 2 ? '#ffffff' : '#fff2b0', sa * 0.9); } ctx.restore(); }
+    const q = t - T.amt1; if (q >= 0 && q < 0.45) ringBurst(ctx, A.x, y, q, { r0: 140, r1: 440, sq: 0.36, dur: 0.42, col: 'rgba(255,240,200,0.9)', rot: 0 }); }
+  if (t >= T.title) { ringBurst(ctx, XG10T_TITLE3.x, XG10T_TITLE3.y, t - T.title, { r1: 900, sq: 0.4, col: 'rgba(220,240,255,0.9)' }); shardsV2(ctx, XG10T_TITLE3.x, XG10T_TITLE3.y, t - T.title, 20, ['#ffffff', '#d6f2ff', '#fff2b0']); }
+  heroTitle(ctx, t, XG10T_TITLE3.x, XG10T_TITLE3.y, lin(t, T.title, T.title + 0.2), { maxW: XG10T_TITLE3.maxW, rot: -0.035, pk: pk * 0.6 + 0.04 * Math.sin(t * 2.6), depth: 14, s: 0.82 });
+  xg10_snowBg(ctx, t * 1.1 + 3, 0.7 * lin(t, B, B + 0.6), 70, 80);
+  ctx.restore(); ctx.restore();
+  if (t >= T.land && t < T.land + 0.1) flash(ctx, (1 - (t - T.land) / 0.1) * 0.12, '#eaf4ff');
+  if (after && qa < 0.26) flash(ctx, Math.pow(1 - qa / 0.26, 2) * 0.6, '#eef8ff');
+}
+function xg10t_d3(ctx, t) {
+  const keep = exitV2.center, po = xg10t_pose3(Math.min(t, XG10T.d3.dur - 0.6)); exitV2.center = [po.x, po.cy];
+  try { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xg10t_d3Scene }); } finally { exitV2.center = keep; }
+}
+VARS.d1[10] = { name: '小水晶球', fn: xg10t_d1, dur: XG10T.d1.dur };
+VARS.d2[10] = { name: '搖一搖水晶球', fn: xg10t_d2, dur: XG10T.d2.dur };
+VARS.d3[10] = { name: '水晶球發光', fn: xg10t_d3, dur: XG10T.d3.dur };
 
 // ======================= 時間軸與輸出 =======================
 const SCN = { teaser: sceneTeaser, black: sceneBlack, burst: sceneBurst, montage: sceneMontage, laser: sceneLaser, ink: sceneInk, main: sceneMain, exit: sceneExit };

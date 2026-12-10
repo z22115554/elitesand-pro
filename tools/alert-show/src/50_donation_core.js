@@ -62,11 +62,24 @@ function donorName() {
 const FONT_DON = [];   // 留言用的字型（Noto 900）已經在 FONT_FAMS 裡
 function fontsForDon() { for (const f of FONT_FAMS.concat(FONT_DON)) { try { document.fonts.load(f, P.name + P.msg + P.amountText); } catch (e) {} } }
 // Hold the last scene: the donation settings can keep the final scene (name, amount, message on screen) up for 0-20 more seconds.
-// Only themes registered with hold: true get longer: holdSec is added to CFG.dur and DUR, and runV2's exit follows CFG.dur.
+// Only themes registered with hold: true get longer: the snapped hold is added to CFG.dur and DUR, and runV2's exit follows CFG.dur.
 // Ambient motion (snow, stars, the character's idle moves) keeps using the real t; one-off cues before the exit use donEndT(t).
 function cleanHold(v) {
   const n = typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : 0;
   return Number.isNaN(n) ? 0 : Math.min(20, Math.max(0, n));
+}
+// The hold snaps to whole phrases of the theme's music (holdAudio.unit beats), so the music returns to the ending on a
+// phrase line: round to the nearest phrase, at least one, never past 20 s. catalog.json carries the phrase as holdStep and the
+// server snaps the same way (server/services/overlay-show.js snapHoldSec), so its timer matches the stage.
+function donHoldStep(V) {
+  const a = V && V.holdAudio, s = a ? Math.round(Number(a.beat) * Number(a.unit) * 1000) / 1000 : 0;
+  return s > 0 ? s : 0;
+}
+function donSnapHold(sec, step) {
+  if (!(sec > 0)) return 0;
+  if (!(step > 0)) return sec;
+  const n = Math.min(Math.floor(20 / step + 1e-9), Math.max(1, Math.round(sec / step)));
+  return Math.round(n * step * 1000) / 1000;
 }
 P.holdSec = 0;
 function donEndT(t, at = 12.45) { const h = CFG.holdSec || 0; return t <= at ? t : Math.max(at, t - h); }   // stays at `at` during the hold, then carries on
@@ -85,7 +98,7 @@ window.setTier = function (id, v) {
     CFG.title = list[CFG.v] || list[0] || ''; CFG.n = 0; CFG.pal = (DON_PAL[id] || [])[CFG.v] || CFG.pal;
     CFG.sub1 = LX('sub1Don', P.name); CFG.sub2 = P.amountText; CFG.medalText = P.amountText; CFG.ticker = `JACKPOT ★ ${CFG.title.replace(/!+$/, '')} ★ ${P.amountText} ★`;
     const V = (VARS[id] || [])[CFG.v];
-    CFG.holdSec = V && V.hold ? P.holdSec || 0 : 0;
+    CFG.holdSec = V && V.hold ? donSnapHold(P.holdSec || 0, donHoldStep(V)) : 0;
     if (CFG.holdSec) { CFG.dur += CFG.holdSec; window.DUR = CFG.dur; return window.DUR; }
   }
   return d;
