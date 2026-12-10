@@ -330,6 +330,13 @@
     }
   });
 
+  /** 這個演出借用的斗內主題（目錄的 theme）有自訂標題就回傳，沒有是空字串。 */
+  function themeTitle(tierId, index) {
+    const variant = catalog?.tiers?.find((tier) => tier.id === tierId)?.variants?.find((item) => item.index === index);
+    if (!variant || !Number.isInteger(variant.theme)) return '';
+    return String(settings?.donations?.themeTitles?.[String(variant.theme)] || '');
+  }
+
   function previewName() {
     const value = (ui.name.value || '').trim();
     return value || t('alertShow.sampleName');
@@ -356,6 +363,8 @@
       lang: window.I18n && typeof window.I18n.current === 'function' ? window.I18n.current() : 'zh-TW',
       volume: (settings ? settings.alerts.volume : 70) / 100,
     };
+    const titleOverride = themeTitle(tierId, index);
+    if (titleOverride) command.titleOverride = titleOverride;   // 借用聖誕主題的演出：預覽也用實況主填的自訂標題
     ensureStage();
     if (stageReady) postToStage(command); else pendingPlay = command;
   }

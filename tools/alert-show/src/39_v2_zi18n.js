@@ -79,19 +79,24 @@ function titleW(txt) { const k = curLang() + '|' + txt; if (_tw[k]) return _tw[k
 // 內文字型：程式裡到處寫死 'Noto Sans TC'／'Dela Gothic One'，這裡在「設定字型」的時候統一改寫，不用每個地方都改：
 //   ・韓文、簡中：把 Dela Gothic One 換成該語言的標題字型（Dela 是日文字型，沒有韓文、簡體字也不全）
 //   ・所有語言：Noto Sans TC 後面補上日、韓、簡的 Noto 當備用，觀眾名字是哪一國文字都有粗體可用
+// Last of all a generic family (sans-serif): glyphs in a custom title or a viewer name that no bundled subset has (emoji
+// included) fall back to an ordinary font instead of a missing-glyph box.
+const _fontStack = new Map();
+function canvasFontStack(v) {
+  const cache = _fontStack;
+  const l = curLang(), key = l + '|' + v; let out = cache.get(key); if (out) return out;
+  out = v;
+  if (l === 'ko') out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
+  else if (l === 'zh-CN') out = out.replace(/^(?:(?:\d{3}|bold)\s+)?(\d+(?:\.\d+)?px)\s+'Dela Gothic One'/, "900 $1 'Noto Sans SC'");
+  const first = { ja: "'Noto Sans JP', 'Noto Sans TC'", ko: "'Noto Sans KR', 'Noto Sans TC'", 'zh-CN': "'Noto Sans SC', 'Noto Sans TC'" }[l] || "'Noto Sans TC'";
+  if (/'Noto Sans TC'/.test(out)) out = out.replace(/'Noto Sans TC'/, first) + ", 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
+  else out += ", 'Noto Sans TC', 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
+  if (!/(?:^|,)\s*sans-serif\s*$/.test(out)) out += ', sans-serif';
+  if (cache.size > 600) cache.clear(); cache.set(key, out); return out;
+}
 (function patchCanvasFont() {
   const d = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'font'); if (!d || d.__v2) return;
-  const cache = new Map();
-  const rewrite = (v) => {
-    const l = curLang(), key = l + '|' + v; let out = cache.get(key); if (out) return out;
-    out = v;
-    if (l === 'ko') out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
-    else if (l === 'zh-CN') out = out.replace(/^(?:(?:\d{3}|bold)\s+)?(\d+(?:\.\d+)?px)\s+'Dela Gothic One'/, "900 $1 'Noto Sans SC'");
-    const first = { ja: "'Noto Sans JP', 'Noto Sans TC'", ko: "'Noto Sans KR', 'Noto Sans TC'", 'zh-CN': "'Noto Sans SC', 'Noto Sans TC'" }[l] || "'Noto Sans TC'";
-    if (/'Noto Sans TC'/.test(out)) out = out.replace(/'Noto Sans TC'/, first) + ", 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
-    else out += ", 'Noto Sans TC', 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
-    if (cache.size > 600) cache.clear(); cache.set(key, out); return out;
-  };
+  const rewrite = canvasFontStack;
   Object.defineProperty(CanvasRenderingContext2D.prototype, 'font', { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, typeof v === 'string' ? rewrite(v) : v); } });
 })();
 const FONT_FAMS = ["150px 'Dela Gothic One'", "900 150px 'Noto Sans TC'", "900 150px 'Noto Sans JP'", "900 150px 'Noto Sans KR'", "900 150px 'Noto Sans SC'", "150px 'Black Han Sans'", "700 40px 'LXGW WenKai TC'", "700 40px 'Gaegu'"];

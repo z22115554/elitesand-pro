@@ -5041,19 +5041,24 @@ function titleW(txt) { const k = curLang() + '|' + txt; if (_tw[k]) return _tw[k
 // 內文字型：程式裡到處寫死 'Noto Sans TC'／'Dela Gothic One'，這裡在「設定字型」的時候統一改寫，不用每個地方都改：
 //   ・韓文、簡中：把 Dela Gothic One 換成該語言的標題字型（Dela 是日文字型，沒有韓文、簡體字也不全）
 //   ・所有語言：Noto Sans TC 後面補上日、韓、簡的 Noto 當備用，觀眾名字是哪一國文字都有粗體可用
+// Last of all a generic family (sans-serif): glyphs in a custom title or a viewer name that no bundled subset has (emoji
+// included) fall back to an ordinary font instead of a missing-glyph box.
+const _fontStack = new Map();
+function canvasFontStack(v) {
+  const cache = _fontStack;
+  const l = curLang(), key = l + '|' + v; let out = cache.get(key); if (out) return out;
+  out = v;
+  if (l === 'ko') out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
+  else if (l === 'zh-CN') out = out.replace(/^(?:(?:\d{3}|bold)\s+)?(\d+(?:\.\d+)?px)\s+'Dela Gothic One'/, "900 $1 'Noto Sans SC'");
+  const first = { ja: "'Noto Sans JP', 'Noto Sans TC'", ko: "'Noto Sans KR', 'Noto Sans TC'", 'zh-CN': "'Noto Sans SC', 'Noto Sans TC'" }[l] || "'Noto Sans TC'";
+  if (/'Noto Sans TC'/.test(out)) out = out.replace(/'Noto Sans TC'/, first) + ", 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
+  else out += ", 'Noto Sans TC', 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
+  if (!/(?:^|,)\s*sans-serif\s*$/.test(out)) out += ', sans-serif';
+  if (cache.size > 600) cache.clear(); cache.set(key, out); return out;
+}
 (function patchCanvasFont() {
   const d = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'font'); if (!d || d.__v2) return;
-  const cache = new Map();
-  const rewrite = (v) => {
-    const l = curLang(), key = l + '|' + v; let out = cache.get(key); if (out) return out;
-    out = v;
-    if (l === 'ko') out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
-    else if (l === 'zh-CN') out = out.replace(/^(?:(?:\d{3}|bold)\s+)?(\d+(?:\.\d+)?px)\s+'Dela Gothic One'/, "900 $1 'Noto Sans SC'");
-    const first = { ja: "'Noto Sans JP', 'Noto Sans TC'", ko: "'Noto Sans KR', 'Noto Sans TC'", 'zh-CN': "'Noto Sans SC', 'Noto Sans TC'" }[l] || "'Noto Sans TC'";
-    if (/'Noto Sans TC'/.test(out)) out = out.replace(/'Noto Sans TC'/, first) + ", 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
-    else out += ", 'Noto Sans TC', 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
-    if (cache.size > 600) cache.clear(); cache.set(key, out); return out;
-  };
+  const rewrite = canvasFontStack;
   Object.defineProperty(CanvasRenderingContext2D.prototype, 'font', { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, typeof v === 'string' ? rewrite(v) : v); } });
 })();
 const FONT_FAMS = ["150px 'Dela Gothic One'", "900 150px 'Noto Sans TC'", "900 150px 'Noto Sans JP'", "900 150px 'Noto Sans KR'", "900 150px 'Noto Sans SC'", "150px 'Black Han Sans'", "700 40px 'LXGW WenKai TC'", "700 40px 'Gaegu'"];
@@ -10368,6 +10373,41 @@ genRegister(10, {
     sub: { 'zh-TW': '歡迎來到雪花小鎮!!', 'zh-CN': '欢迎来到雪花小镇!!', ja: '雪の街へようこそ!!', ko: '눈의 마을에 어서 와요!!', en: 'WELCOME TO SNOWTOWN!!' },
   },
 });
+// ======================= Custom title per theme =======================
+// The streamer can give a theme its own title (settings.donations.themeTitles on the server). The server sends it with each
+// show of that theme as titleOverride (a donation, or a sub / gift / raid show borrowing the theme), and the stage calls
+// setTitleOverride() before setTier for every show (an empty string for shows without one) and again with '' when the show
+// ends, so it never carries over to the next show. While set, it replaces CFG.title whatever the tier, kind or language.
+// Each theme already shrinks its title to fit its band / plate (heroTitle's maxW, the d1-d3 tags' maxW), so a long custom
+// title is scaled down, not drawn past the ribbon. Glyphs missing from the bundled font subsets fall back through the canvas
+// font stack (canvasFontStack in 39_v2_zi18n.js ends with a generic family).
+// setThemeTitles(map) keeps the whole map so the warm-up draws each theme with the title it will really show.
+const TITLE_MAX = 16;   // the server cuts at the same length (server/services/donation-tiers.js cleanThemeTitle)
+function cleanTitle(s) {
+  const text = String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+  return Array.from(text).slice(0, TITLE_MAX).join('').trim();
+}
+P.titleOverride = '';
+let THEME_TITLES = {};
+window.setTitleOverride = function (s) {
+  P.titleOverride = cleanTitle(s);
+  if (CFG && CFG.id) setTier(CFG.id, CFG.v);
+};
+window.setThemeTitles = function (map) {
+  const out = {};
+  if (map && typeof map === 'object') for (const k of Object.keys(map)) { const v = /^\d{1,2}$/.test(k) ? cleanTitle(map[k]) : ''; if (v) out[k] = v; }
+  THEME_TITLES = out;
+};
+const themeTitleFor = (theme) => THEME_TITLES[String(theme)] || '';
+const _setTierTitle = window.setTier;
+window.setTier = function (id, v) {
+  const d = _setTierTitle(id, v);
+  if (P.titleOverride) {
+    CFG.title = P.titleOverride;
+    for (const f of FONT_FAMS) { try { document.fonts.load(f, CFG.title); } catch (e) {} }
+  }
+  return d;
+};
 
 // ======================= 時間軸與輸出 =======================
 const SCN = { teaser: sceneTeaser, black: sceneBlack, burst: sceneBurst, montage: sceneMontage, laser: sceneLaser, ink: sceneInk, main: sceneMain, exit: sceneExit };
@@ -10448,7 +10488,8 @@ window.warmDonation = function (busy) {
   let i = 0;
   const step = () => {
     if (isBusy()) return;
-    try { const [id, v] = list[i]; setTier(id, v); for (const f of [0.04, 0.12, 0.25, 0.4, 0.5, 0.56, 0.62, 0.7, 0.85]) draw(DUR * f); } catch (e) { /* 預熱失敗不影響演出，只是第一場可能卡一下 */ }
+    const keepTitle = P.titleOverride;   // warm each theme with its custom title (cached title art is per text), then put it back
+    try { const [id, v] = list[i]; P.titleOverride = themeTitleFor(v); setTier(id, v); for (const f of [0.04, 0.12, 0.25, 0.4, 0.5, 0.56, 0.62, 0.7, 0.85]) draw(DUR * f); } catch (e) { /* 預熱失敗不影響演出，只是第一場可能卡一下 */ } finally { P.titleOverride = keepTitle; }
     i += 1;
     if (i < list.length) { clean(); setTimeout(step, 30); return; }
     try { setTier(keep[0] || 'sub', keep[1]); } catch (e) {}

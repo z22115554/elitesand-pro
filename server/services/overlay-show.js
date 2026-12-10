@@ -483,6 +483,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     const tier = TIER_BY_ID.get(tierId);
     if (!tier) return null;
     const index = Number.isInteger(variant) && tier.variants[variant] ? variant : pickVariant(tierId);
+    const titleOverride = themeTitleFor(tier.variants[index].theme);   // 借用斗內主題的演出（目錄帶 theme）跟著主題的自訂標題
     return enqueue({
       kind: KIND_ALERT,
       bypassWait,
@@ -493,8 +494,15 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         n: tierId === 'sub' ? 0 : clampInt(count, 1, 1, LIMITS.alertCountMax),
         name: cleanText(name, TEXT_LIMITS.name),
         volume: settings.alerts.volume,
+        ...(titleOverride ? { titleOverride } : {}),
       },
     });
+  }
+
+  /** 主題的自訂標題（只有 donation-tiers 的 TITLE_THEMES 有）；沒填或不是可自訂的主題就是空字串。 */
+  function themeTitleFor(theme) {
+    if (!Number.isInteger(theme)) return '';
+    return settings.donations.themeTitles?.[String(theme)] || '';
   }
 
   /**
@@ -586,6 +594,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     const theme = pickDonationTheme(tierId, variant);
     const visualTier = visualTierFor(tierId, theme);
     const chosenVariant = donationVariant(visualTier, theme);
+    const titleOverride = themeTitleFor(theme);
     const id = enqueue({
       kind: KIND_DONATION,
       bypassWait,
@@ -603,6 +612,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         message: cfg.showMessage ? cleanText(event.message, TEXT_LIMITS.message) : '',
         source: event.source,
         volume: settings.alerts.volume,
+        ...(titleOverride ? { titleOverride } : {}),
       },
     });
     return id ? { ok: true, id, tier: tierId, waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };

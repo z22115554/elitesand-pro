@@ -186,7 +186,8 @@ test('讀取舊斗內存檔時沿用最高級的門檻與其他設定', () => {
     steps: { d2: 120, d3: 600, d4: 3000, d5: 4500 },
   };
   const { service } = makeService({ saved: { donations: savedDonations } });
-  const expected = { ...savedDonations, steps: { d2: 120, d3: 600, d4: 4500 } };
+  // 舊存檔沒有自訂標題：補上三個聖誕主題的空字串（＝用預設標題）
+  const expected = { ...savedDonations, steps: { d2: 120, d3: 600, d4: 4500 }, themeTitles: { 8: '', 9: '', 10: '' } };
   assert.deepEqual(service.getSettings().donations, expected);
   assert.deepEqual(tiers.normalizeDonationSettings({}, savedDonations), expected);
   assert.equal(service.updateSettings({ donations: { steps: { d4: 4200 } } }).donations.steps.d4, 4200);

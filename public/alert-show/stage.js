@@ -190,8 +190,14 @@
     return 'audio';
   }
 
+  /** 交給引擎的自訂標題（引擎比舞台舊、沒有這個函式時就略過）。 */
+  function setTitle(text) {
+    if (typeof window.setTitleOverride === 'function') window.setTitleOverride(text || '');
+  }
+
   function stop(reason) {
     token += 1;
+    setTitle('');
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     if (audio) { try { audio.pause(); } catch (_) { /* 已經停了 */ } audio = null; }
     stopHoldAudio();
@@ -229,6 +235,8 @@
     var count = tier === 'sub' ? 0 : clampInt(message.n, 1, 9999999, 1);
     var lang = LANGS.indexOf(message.lang) >= 0 ? message.lang : 'zh-TW';
     var name = String(message.name == null ? '' : message.name).slice(0, 60);
+    // 主題的自訂標題：伺服器只在該主題有填時才帶；每一場都重設（沒帶就清掉），引擎會再清一次長度與控制字元
+    var titleOverride = String(message.titleOverride == null ? '' : message.titleOverride).slice(0, 64);
     // 斗內：金額字串由伺服器排好；留言只會用 canvas 畫字（不當 HTML），長度與控制字元引擎會再清一次
     var don = donation ? {
       name: name,
@@ -245,10 +253,11 @@
     current = { id: String(message.id || '') };
 
     // 換角色圖是非同步的：等最近一次換圖完成再開演，不會演到一半才換臉。
-    window.ready.then(function () { return characterJob; }).then(function () { return waitFonts(name + (don ? don.message + don.amountText : '')); }).then(function () {
+    window.ready.then(function () { return characterJob; }).then(function () { return waitFonts(name + (don ? don.message + don.amountText : '') + titleOverride); }).then(function () {
       if (mine !== token) return;
       P.n = donation ? 1 : count;
       P.bg = "0";
+      setTitle(titleOverride);
       window.setTier(tier, variant);
       window.setLang(lang);
       if (don) window.setDonation(don); else window.setName(name);
@@ -283,6 +292,7 @@
             current = null;
             audio = null;
             stopHoldAudio();
+            setTitle('');   // 演完清掉自訂標題，不帶到下一場
             window.__alertStagePerf = { tier: tier, variant: variant, frames: frames, slowFrames: slow, worstGapMs: Math.round(worst), fps: Math.round(frames / duration) };
             post('ended', { id: done ? done.id : '', reason: 'finished', perf: window.__alertStagePerf });
             return;
@@ -360,10 +370,11 @@
     else if (message.type === 'stop') stop('stopped');
     else if (message.type === 'face') applyFace(message.face);
     else if (message.type === 'character') applyCharacter(message.character);
+    else if (message.type === 'titles' && typeof window.setThemeTitles === 'function') window.setThemeTitles(message.titles);   // 預熱用：每個主題的自訂標題
   });
 
   // 給效能量測與自動化測試用（同源頁面才碰得到）。
-  window.__alertStage = { play: play, stop: stop, applyCharacter: applyCharacter, holdPlan: holdPlan, scheduleHold: scheduleHold, startSound: startSound, prefetchHoldAudio: prefetchHoldAudio, holdAudioBytes: holdAudioBytes, sfxBase: sfxBase };
+  window.__alertStage = { play: play, stop: stop, applyCharacter: applyCharacter, holdPlan: holdPlan, scheduleHold: scheduleHold, startSound: startSound, prefetchHoldAudio: prefetchHoldAudio, holdAudioBytes: holdAudioBytes, sfxBase: sfxBase, setTitle: setTitle };
 
   // 引擎自己把畫面畫成「背景透明」之前，先確保畫布是空的。
   P.bg = "0";

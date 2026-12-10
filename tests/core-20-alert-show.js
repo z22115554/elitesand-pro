@@ -1020,3 +1020,250 @@ test('通用橋接：聖誕三主題也登記在訂閱／贈訂／揪團——�
   ok(!/xs8|xt9|xg10|聖誕/.test(bridge.replace(/^\/\/.*$/gm, '')), '橋接層不可寫死任何主題');
   eq((read('tools/alert-show/src/67_xmas_everywhere.js').match(/genRegister\((\d+),/g) || []).join(','), 'genRegister(8,,genRegister(9,,genRegister(10,');
 });
+
+test('自訂標題：設定正規化——只收聖誕三主題、去控制字元與換行、最多 16 個字（emoji 也算字）、舊設定補空字串、局部更新保留其他主題', () => {
+  const donationTiers = require('../server/services/donation-tiers');
+  const norm = (input, current) => donationTiers.normalizeDonationSettings(input, current).themeTitles;
+  eq(JSON.stringify(donationTiers.TITLE_THEMES), '["8","9","10"]');
+  eq(JSON.stringify(norm({}, { enabled: true, steps: { d2: 100, d3: 500, d4: 2000 } })), '{"8":"","9":"","10":""}', '舊設定沒有這欄就補空字串');
+  eq(JSON.stringify(norm(undefined, undefined)), '{"8":"","9":"","10":""}');
+  eq(JSON.stringify(donationTiers.DEFAULT_DONATIONS.themeTitles), '{"8":"","9":"","10":""}');
+  const a = norm({ themeTitles: { 8: '  歡迎\n來到\r\n星見\t小屋!!  ', 9: 'a' + String.fromCharCode(0) + 'b' + String.fromCharCode(0x7f) + 'c' + ' d‮e', 10: '🎄'.repeat(20), 0: '舊主題', 11: 'x', 99: 'y', nope: 'z' } });
+  eq(a['8'], '歡迎來到星見小屋!!', '換行、tab 去掉，頭尾去空白');
+  eq(a['9'], 'abcde', '控制字元、行分隔、方向控制字元去掉');
+  eq(Array.from(a['10']).length, 16, 'emoji 照字數算，最多 16 個');
+  eq(a['10'], '🎄'.repeat(16), '不會切到半個 emoji');
+  eq(Object.keys(a).join(','), '8,9,10', '未知的 key 丟掉');
+  eq(norm({ themeTitles: { 8: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' } })['8'], 'ABCDEFGHIJKLMNOP');
+  eq(norm({ themeTitles: { 8: '  ' + 'x'.repeat(15) + '   y' } })['8'], 'x'.repeat(15), '截到 16 個字後尾巴的空白也去掉');
+  const cur = { themeTitles: { 8: '舊的', 9: '留著', 10: '' } };
+  eq(JSON.stringify(norm({ themeTitles: { 8: '新的' } }, cur)), '{"8":"新的","9":"留著","10":""}', '只改有帶到的主題');
+  eq(JSON.stringify(norm({ themeTitles: { 9: '' } }, cur)), '{"8":"舊的","9":"","10":""}', '送空字串＝改回預設');
+  eq(JSON.stringify(norm({ themeTitles: 'abc' }, cur)), JSON.stringify(cur.themeTitles), '不是物件就沿用');
+  eq(JSON.stringify(norm({ themeTitles: [1, 2] }, cur)), JSON.stringify(cur.themeTitles));
+  eq(norm({ themeTitles: { 8: 12345 } })['8'], '12345');
+  eq(norm({ themeTitles: { 8: null } })['8'], '');
+  // 伺服器端：存進設定的也是清過的值
+  const h = makeHarness();
+  const next = h.service.updateSettings({ donations: { themeTitles: { 10: ' 歡迎來到星見小屋!! ', 3: 'x' } } });
+  eq(JSON.stringify(next.donations.themeTitles), '{"8":"","9":"","10":"歡迎來到星見小屋!!"}');
+  eq(donationTiers.cleanThemeTitle('a\nb'), 'ab');
+});
+
+test('自訂標題：伺服器送演出時帶 titleOverride——斗內與借用聖誕主題的訂閱／贈訂／揪團都帶，其他演出與沒填的主題不帶', () => {
+  // 目錄帶得出借用的是哪個主題
+  for (const tier of overlay.CATALOG.tiers) {
+    const xmas = tier.variants.filter((v) => v.sfx);
+    eq(xmas.map((v) => v.theme).join(','), '8,9,10', `${tier.id} 借用的演出要標 theme`);
+    ok(tier.variants.filter((v) => !v.sfx).every((v) => !('theme' in v)), `${tier.id} 原本的演出不標 theme`);
+  }
+  ok(overlay.CATALOG.donation.every((tier) => tier.variants.every((v) => !('theme' in v))), '斗內本身的主題就是 index，不另外標');
+  const events = [];
+  const service = overlay.createOverlayShow({ emit: (event, payload) => events.push({ event, payload }), store: { load: () => null, save: () => {} },
+    timers: { setTimeout: () => 0, clearTimeout: () => {} }, donationCatalog: overlay.CATALOG.donation, random: () => 0 });
+  service.updateSettings({ donations: { enabled: true, themeTitles: { 10: '歡迎來到星見小屋!!', 8: 'Merry Xmas 🎄' } } });
+  const last = () => events.filter((item) => item.event === 'overlay-show:play').at(-1).payload.payload;
+  const origTest = service.test;
+  service.test = (...args) => { service.clearAll(); return origTest(...args); };   // 每次試播都馬上演（前一場收掉），才看得到這一場的 payload
+  const variantOf = (tierId, theme) => overlay.CATALOG.tiers.find((tier) => tier.id === tierId).variants.find((v) => v.theme === theme).index;
+  // 斗內
+  ok(service.test('donation', { tier: 'd1', variant: 10 }));
+  eq(`${last().variant}:${last().titleOverride}`, '10:歡迎來到星見小屋!!');
+  ok(service.test('donation', { tier: 'd4', variant: 8 }));
+  eq(last().titleOverride, 'Merry Xmas 🎄');
+  ok(service.test('donation', { tier: 'd3', variant: 9 }));
+  ok(!('titleOverride' in last()), '沒填的主題不帶');
+  service.clearAll(); ok(service.handleDonation({ eventId: 'tt-1', source: 'manual', name: 'A', amount: 5000 }).ok);
+  ok(last().variant !== 10 || last().titleOverride === '歡迎來到星見小屋!!');
+  // 借用聖誕主題的訂閱／贈訂／揪團
+  ok(service.test('alert', { tier: 'sub', variant: variantOf('sub', 10) }));
+  eq(`${last().tier}:${last().variant}:${last().titleOverride}`, `sub:${variantOf('sub', 10)}:歡迎來到星見小屋!!`);
+  ok(service.test('alert', { tier: 'g10', variant: variantOf('g10', 8), count: 10 }));
+  eq(last().titleOverride, 'Merry Xmas 🎄');
+  ok(service.test('alert', { tier: 'r4', variant: variantOf('r4', 10), count: 500 }));
+  eq(last().titleOverride, '歡迎來到星見小屋!!');
+  ok(service.test('alert', { tier: 'r2', variant: variantOf('r2', 9), count: 30 }));
+  ok(!('titleOverride' in last()), '借用沒填標題的主題不帶');
+  // 非聖誕演出不帶
+  for (const [tier, variant] of [['sub', 0], ['g10', 4], ['g100', 0], ['r1', 1], ['r4', 0]]) {
+    ok(service.test('alert', { tier, variant, count: 10 }));
+    ok(!('titleOverride' in last()), `${tier}:${variant} 不是聖誕演出，不帶自訂標題`);
+  }
+  // 清掉之後就不帶
+  service.updateSettings({ donations: { themeTitles: { 10: '' } } });
+  ok(service.test('alert', { tier: 'sub', variant: variantOf('sub', 10) }));
+  ok(!('titleOverride' in last()), '改回空白就不帶');
+  // 延長最後一幕時 payload 重新組過，titleOverride 仍要在
+  const ev2 = [];
+  const svc2 = overlay.createOverlayShow({ emit: (event, payload) => ev2.push({ event, payload }), store: { load: () => null, save: () => {} },
+    timers: { setTimeout: () => 0, clearTimeout: () => {} }, donationCatalog: overlay.CATALOG.donation });
+  svc2.updateSettings({ donations: { enabled: true, holdExtraSec: 10, themeTitles: { 9: '點亮星見!!' } } });
+  ok(svc2.test('donation', { tier: 'd4', variant: 9 }));
+  const p2 = ev2.filter((item) => item.event === 'overlay-show:play').at(-1).payload.payload;
+  ok(p2.holdSec > 0 && p2.titleOverride === '點亮星見!!', '延長時也帶自訂標題');
+  // 顯示端把 titleOverride 交給舞台、舞台交給引擎；設定裡的整組標題交給舞台預熱
+  const display = read('public/js/overlay-show.js');
+  ok(/if \(payload\.titleOverride\) command\.titleOverride = String\(payload\.titleOverride\);/.test(display), '/display 轉交 titleOverride（kind alert 與 donation 都走這裡）');
+  ok(/postToStage\(\{ type: 'titles', titles: stageTitles \}\)/.test(display), '/display 把每個主題的標題交給舞台預熱');
+  const panel = read('public/js/app-alert-show.js');
+  ok(/const titleOverride = themeTitle\(tierId, index\);\s*if \(titleOverride\) command\.titleOverride = titleOverride;/.test(panel), '面板的預覽也用自訂標題');
+});
+
+test('自訂標題：引擎套用到該場演出（不分類型、語言），每場重設、演完清掉不殘留；舞台每一場都重設；字型堆疊有退回字型', () => {
+  const vm = require('vm');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  const win = loadEngine(buildEngine());
+  const run = (code) => JSON.parse(vm.runInContext(code, win));
+  const title = (tier, v, lang = 'zh-TW', n = 10) => run(`setLang('${lang}'); P.n = ${n}; setTier('${tier}', ${v}); setName('星見'); JSON.stringify(CFG.title)`);
+  const defaults = { sub7: title('sub', 7), g10: title('g10', 5), d1: run(`setTier('d1', 10); setDonation({ name: 'a', amountText: 'NT$1', message: '' }); JSON.stringify(CFG.title)`), plain: title('g10', 0) };
+  eq(defaults.sub7, '歡迎來到雪花小鎮!!');
+  run(`setTitleOverride('歡迎來到星見小屋!!'); JSON.stringify(1)`);
+  for (const lang of ['zh-TW', 'zh-CN', 'ja', 'ko', 'en']) {
+    eq(title('sub', 7, lang), '歡迎來到星見小屋!!', `${lang} 訂閱用自訂標題`);
+    eq(title('r4', 4, lang, 500), '歡迎來到星見小屋!!', `${lang} 揪團用自訂標題`);
+  }
+  eq(run(`setLang('en'); setTier('d4', 10); setDonation({ name: 'a', amountText: 'NT$1', message: 'hi' }); JSON.stringify(CFG.title)`), '歡迎來到星見小屋!!', '斗內也用自訂標題，不分語言');
+  // 清掉：回到各自的預設標題
+  run(`setTitleOverride(''); JSON.stringify(1)`);
+  eq(title('sub', 7), defaults.sub7); eq(title('g10', 5), defaults.g10); eq(title('g10', 0), defaults.plain);
+  eq(run(`setTier('d1', 10); setDonation({ name: 'a', amountText: 'NT$1', message: '' }); JSON.stringify(CFG.title)`), defaults.d1);
+  // 引擎也會清一次：控制字元、16 個字
+  eq(run(`setTitleOverride('a' + String.fromCharCode(10) + 'b' + String.fromCharCode(0x202e) + 'c'); JSON.stringify(P.titleOverride)`), 'abc');
+  eq(run(`setTitleOverride('🎄'.repeat(30)); JSON.stringify(Array.from(CFG.title).length)`), 16, '設定後馬上套用到目前的演出，最多 16 個字');
+  run(`setTitleOverride(''); JSON.stringify(1)`);
+  // 預熱：每個主題用自己的自訂標題畫，畫完放回去
+  vm.runInContext(`var __warmTitles = []; var __draw0 = draw; draw = function (t) { __warmTitles.push(CFG.id + ':' + CFG.v + ':' + CFG.title); }; var __st = setTimeout; setTimeout = (fn) => fn();
+    setThemeTitles({ 8: '雪橇自訂', 10: '水晶球自訂', 9: '', x: 'bad', 99: 'y' }); warmDonation(() => false); draw = __draw0; setTimeout = __st;`, win);
+  const warmed = run('JSON.stringify([...new Set(__warmTitles)])');
+  ok(warmed.includes('d4:8:雪橇自訂') && warmed.includes('d1:10:水晶球自訂'), '預熱用自訂標題');
+  ok(warmed.some((x) => x.startsWith('d2:9:') && !x.endsWith('自訂')), '沒填的主題用預設標題預熱');
+  eq(run('JSON.stringify(P.titleOverride)'), '', '預熱完不殘留');
+  // 舞台：每一場在 setTier 之前設定（沒帶就清掉），演完、停止都清掉
+  const stage = read('public/alert-show/stage.js');
+  ok(/setTitle\(titleOverride\);\s*window\.setTier\(tier, variant\);/.test(stage), '開演時先設定自訂標題再 setTier');
+  ok(/var titleOverride = String\(message\.titleOverride == null \? '' : message\.titleOverride\)/.test(stage), '沒帶就是空字串（清掉上一場的）');
+  ok(/stopHoldAudio\(\);\s*setTitle\(''\);/.test(stage), '演完清掉');
+  ok(/function stop\(reason\) \{\s*token \+= 1;\s*setTitle\(''\);/.test(stage), '停止／被下一場取代時清掉');
+  ok(/message\.type === 'titles' && typeof window\.setThemeTitles === 'function'/.test(stage), '舞台收整組標題給預熱用');
+  // 字型堆疊：每個 canvas 字型最後都有通用字型，子集沒有的字（含 emoji）不會變缺字方塊
+  for (const lang of ['zh-TW', 'zh-CN', 'ja', 'ko', 'en']) {
+    for (const f of ["200px 'Dela Gothic One', 'Noto Sans TC'", "900 54px 'Noto Sans TC'", "200px 'Black Han Sans', 'Noto Sans KR'", "700 40px 'LXGW WenKai TC'", 'bold 30px monospace']) {
+      const out = run(`setLang('${lang}'); JSON.stringify(canvasFontStack(${JSON.stringify(f)}))`);
+      ok(/, sans-serif$/.test(out), `${lang} ${f} → ${out} 要以通用字型結尾`);
+      eq((out.match(/sans-serif/g) || []).length, 1, '只補一次');
+    }
+  }
+  eq(run(`setLang('zh-TW'); JSON.stringify(canvasFontStack("900 54px 'Noto Sans TC'"))`), "900 54px 'Noto Sans TC', 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC', sans-serif");
+});
+
+test('自訂標題：超長標題等比縮小，不超出緞帶／牌子與畫面（中、英、日、韓、emoji，斗內 d1～d4 與借用演出）', () => {
+  const vm = require('vm');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  // 假的 2D context：記住變形矩陣，measureText 依字型大小估寬（CJK／emoji 一個字一個字高，其他 0.6），記下每次畫的字在螢幕上的範圍
+  const drawn = [];
+  let made = 0;
+  const makeCtx = () => {
+    const id = made++;   // 0 是舞台的主畫布（引擎第一個 getContext）；其他是快取用的離屏畫布，座標不是螢幕座標
+    const I = () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+    let m = I(); const stack = [];
+    const props = { globalAlpha: 1, lineWidth: 1, font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic', shadowBlur: 0, globalCompositeOperation: 'source-over', filter: 'none', letterSpacing: '0px' };
+    const mul = (n) => { m = { a: m.a * n.a + m.c * n.b, b: m.b * n.a + m.d * n.b, c: m.a * n.c + m.c * n.d, d: m.b * n.c + m.d * n.d, e: m.a * n.e + m.c * n.f + m.e, f: m.b * n.e + m.d * n.f + m.f }; };
+    const width = (txt) => { const px = Number((/(\d+(?:\.\d+)?)px/.exec(props.font) || [0, 10])[1]); let w = 0; for (const ch of Array.from(String(txt))) w += ch.codePointAt(0) > 0x2e7f ? px : px * 0.6; return w; };
+    const grad = { addColorStop() {} };
+    const record = (txt, x, y) => {
+      if (id !== 0) return;
+      const w = width(txt), al = props.textAlign, left = al === 'center' ? x - w / 2 : (al === 'right' || al === 'end') ? x - w : x;
+      const xs = [left, left + w].map((px) => m.a * px + m.c * y + m.e);
+      drawn.push({ txt: String(txt), x0: Math.min(...xs), x1: Math.max(...xs), alpha: props.globalAlpha });
+    };
+    const own = {
+      save() { stack.push([m, { ...props }]); }, restore() { const s = stack.pop(); if (s) { m = s[0]; Object.assign(props, s[1]); } },
+      translate(x, y) { mul({ a: 1, b: 0, c: 0, d: 1, e: x, f: y }); }, scale(x, y = x) { mul({ a: x, b: 0, c: 0, d: y, e: 0, f: 0 }); },
+      rotate(r) { const c = Math.cos(r), s = Math.sin(r); mul({ a: c, b: s, c: -s, d: c, e: 0, f: 0 }); },
+      transform(a, b, c, d, e, f) { mul({ a, b, c, d, e, f }); },
+      setTransform(a, b, c, d, e, f) { m = a && typeof a === 'object' ? { a: a.a, b: a.b, c: a.c, d: a.d, e: a.e, f: a.f } : (a === undefined ? I() : { a, b, c, d, e, f }); },
+      resetTransform() { m = I(); }, getTransform() { return { ...m }; },
+      measureText(txt) { return { width: width(txt), actualBoundingBoxAscent: 10, actualBoundingBoxDescent: 3, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width(txt) }; },
+      fillText: record, strokeText: record,
+      createLinearGradient: () => grad, createRadialGradient: () => grad, createConicGradient: () => grad, createPattern: () => grad,
+      getImageData: () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }), createImageData: () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }),
+      canvas: { width: 1920, height: 1080 },
+    };
+    return new Proxy(own, { get: (target, key) => (key in target ? target[key] : key in props ? props[key] : (typeof key === 'string' ? () => undefined : undefined)), set: (target, key, value) => { props[key] = value; return true; } });
+  };
+  const win = loadEngine(buildEngine(), 'window.Path2D = function Path2D() { return new Proxy({}, { get: () => () => {} }); };', { makeCtx });
+  const run = (code) => JSON.parse(vm.runInContext(code, win));
+  // d3、d4 的大標題（heroTitle）版面寬度：60～65 傳給 heroTitle 的 maxW
+  const HERO_MAX = { d4: { 8: 1060, 9: 820, 10: 900 }, d3: { 8: 1020, 9: 900, 10: run('JSON.stringify(XG10T_TITLE3.maxW)') } };
+  const TITLES = {
+    'zh-TW': '歡迎來到星見小屋大家一起過聖誕節', en: 'WELCOME TO HOSHIMI HOUSE!!', ja: 'ほしみハウスへようこそみんなでメリクリ',
+    ko: '별빛 하우스에 오신 것을 환영합니다', 'zh-CN': 'Merry聖誕Xmas星見小屋!!🎄', emoji: '🎄🎁⛄✨🎄🎁⛄✨🎄🎁⛄✨🎄🎁⛄✨',
+  };
+  const frame = (tier, v, t) => run(`JSON.stringify(__dbgFrame(${t}).filter((b) => b.name === 'title'))`);
+  let checked = 0;
+  for (const [key, text] of Object.entries(TITLES)) {
+    const lang = key === 'emoji' ? 'en' : key;
+    for (const [tier, v, n] of [['d1', 8], ['d2', 8], ['d3', 8], ['d4', 8], ['d1', 9], ['d2', 9], ['d3', 9], ['d4', 9], ['d1', 10], ['d2', 10], ['d3', 10], ['d4', 10], ['g10', 5, 10], ['r4', 3, 500], ['sub', 7, 0]]) {
+      const dur = run(`setLang('${lang}'); setTitleOverride(${JSON.stringify(text)}); P.n = ${n ?? 1}; setTier('${tier}', ${v}); ${tier[0] === 'd' ? "setDonation({ name: '星見', amountText: 'NT$5,000', message: 'hi' })" : "setName('星見')"}; JSON.stringify(DUR)`);
+      const want = run('JSON.stringify(CFG.title)');
+      eq(want, Array.from(text).slice(0, 16).join('').trim(), '標題就是自訂的字（最多 16 個）');
+      let boxes = [], at = 0;
+      for (const f of [0.85, 0.75, 0.9]) { drawn.length = 0; at = dur * f; boxes = frame(tier, v, at); if (boxes.length) break; }
+      ok(boxes.length > 0, `${tier}:${v} ${key} 畫面上找不到標題`);
+      const theme = tier[0] === 'd' ? v : run(`JSON.stringify(VARS['${tier}'][${v}].gen.theme)`);
+      const level = tier[0] === 'd' ? tier : run(`JSON.stringify(VARS['${tier}'][${v}].gen.from)`), hero = !!HERO_MAX[level];
+      // 大標題的外框是旋轉後的範圍，鏡頭也會慢慢推近，所以上限取「版面寬」與「預設標題同一格的寬」較大者
+      let heroCap = 0;
+      if (hero) {
+        const saved = run('JSON.stringify(P.titleOverride)');
+        run(`P.titleOverride = ''; setTier('${tier}', ${v}); JSON.stringify(1)`);
+        const def = frame(tier, v, at)[0];
+        run(`P.titleOverride = ${JSON.stringify(saved)}; setTier('${tier}', ${v}); JSON.stringify(1)`);
+        heroCap = Math.max(HERO_MAX[level][theme], def ? def.x1 - def.x0 : 0) * 1.01;
+      }
+      for (const b of boxes) {
+        ok(b.x0 >= -1 && b.x1 <= 1921 && b.y0 >= -1 && b.y1 <= 1081, `${tier}:${v} ${key} 標題超出畫面 ${JSON.stringify(b)}`);
+        if (hero) ok(b.x1 - b.x0 <= heroCap, `${tier}:${v} ${key} 大標題寬 ${Math.round(b.x1 - b.x0)} 超過版面 ${Math.round(heroCap)}`);
+      }
+      if (!hero) {
+        // 小標題（d1～d3）：畫出來的字要在緞帶／牌子裡
+        const band = boxes[0];
+        const texts = drawn.filter((d) => d.txt === want && d.alpha >= 0.5);
+        ok(texts.length > 0, `${tier}:${v} ${key} 沒畫出標題字`);
+        for (const d of texts) ok(d.x0 >= band.x0 - 1 && d.x1 <= band.x1 + 1, `${tier}:${v} ${key} 標題字 ${Math.round(d.x0)}～${Math.round(d.x1)} 超出緞帶 ${Math.round(band.x0)}～${Math.round(band.x1)}`);
+      }
+      checked += 1;
+    }
+  }
+  eq(checked, 6 * 15);
+  // 縮小是等比的：長標題的緞帶不會比放得下時更寬（以 16 個全形字和 64 個字的情況比，寬度一樣＝已經到上限、字被縮小）
+  const bandW = (txt) => { run(`setLang('zh-TW'); setTitleOverride(''); P.titleOverride = ${JSON.stringify(txt)}; setTier('d2', 10); setDonation({ name: 'a', amountText: 'NT$1', message: 'hi' }); JSON.stringify(1)`); const b = frame('d2', 10, run('JSON.stringify(DUR)') * 0.85)[0]; return b.x1 - b.x0; };
+  const w16 = bandW('歡'.repeat(16)), w64 = bandW('歡'.repeat(64)), w3 = bandW('歡迎!');
+  ok(w3 < w16, '短標題的緞帶比較窄');
+  ok(Math.abs(w16 - w64) < 1, `長標題到上限後緞帶不再變寬（${w16} vs ${w64}）`);
+  run(`setTitleOverride(''); JSON.stringify(1)`);
+});
+
+test('自訂標題：面板斗內分頁的聖誕主題列有「自訂標題」欄，placeholder 是該主題斗內的預設標題，五語提示，存法跟延長秒數一樣', () => {
+  const vm = require('vm');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  const win = loadEngine(buildEngine());
+  const i18n = read('public/js/i18n.js');
+  const row = (key) => { const m = i18n.match(new RegExp(`'${key.replace(/\./g, '\\.')}': \\[((?:'(?:[^'\\\\]|\\\\.)*', ){4}'(?:[^'\\\\]|\\\\.)*')\\],`)); return m ? JSON.parse(`[${m[1].replace(/'/g, '"')}]`) : null; };
+  const LANG_ORDER = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
+  for (const key of ['donation.themeTitle', 'donation.themeTitleHint', 'donation.defaultTitle.8', 'donation.defaultTitle.9', 'donation.defaultTitle.10']) ok(row(key), `缺五語 ${key}`);
+  eq(row('donation.themeTitleHint')[0], '留空就用預設標題。這個標題也會用在訂閱、贈訂、揪團的聖誕演出。字型沒有的字會用一般字型顯示。');
+  for (const theme of [8, 9, 10]) {
+    const engine = JSON.parse(vm.runInContext(`JSON.stringify(${JSON.stringify(LANG_ORDER)}.map((l) => L10N[l].donTitle.d4[${theme}]))`, win));
+    eq(JSON.stringify(row(`donation.defaultTitle.${theme}`)), JSON.stringify(engine), `主題 ${theme} 的 placeholder 要跟引擎斗內的預設標題一樣`);
+  }
+  const panel = read('public/js/app-donation-show.js');
+  ok(panel.includes("const TITLE_THEMES = ['8', '9', '10'];"));
+  ok(/input\.placeholder = label\(`donation\.defaultTitle\.\$\{key\}`, ''\);/.test(panel), 'placeholder 用目前介面語言的預設標題');
+  ok(/send\(\{ themeTitles: \{ \[key\]: value \} \}/.test(panel), '在 change 時送出（跟 holdExtraSec 一樣），伺服器清過的值為準');
+  ok(!/\b(alert|confirm|prompt)\(/.test(panel) && !/\.style\./.test(panel), '不用原生對話框、不寫 inline style');
+  const html = read('public/index.html');
+  ok(/<p id="donation-show-title-hint" class="field-hint" data-i18n="donation\.themeTitleHint">/.test(html));
+  ok(!/donation-show-title-hint[^>]*style=/.test(html));
+  ok(read('public/css/panel.css').includes('.donation-theme-title .input'), '沿用 .input 樣式，排版寫在 panel.css');
+});

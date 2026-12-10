@@ -12,7 +12,8 @@ window.warmDonation = function (busy) {
   let i = 0;
   const step = () => {
     if (isBusy()) return;
-    try { const [id, v] = list[i]; setTier(id, v); for (const f of [0.04, 0.12, 0.25, 0.4, 0.5, 0.56, 0.62, 0.7, 0.85]) draw(DUR * f); } catch (e) { /* 預熱失敗不影響演出，只是第一場可能卡一下 */ }
+    const keepTitle = P.titleOverride;   // warm each theme with its custom title (cached title art is per text), then put it back
+    try { const [id, v] = list[i]; P.titleOverride = themeTitleFor(v); setTier(id, v); for (const f of [0.04, 0.12, 0.25, 0.4, 0.5, 0.56, 0.62, 0.7, 0.85]) draw(DUR * f); } catch (e) { /* 預熱失敗不影響演出，只是第一場可能卡一下 */ } finally { P.titleOverride = keepTitle; }
     i += 1;
     if (i < list.length) { clean(); setTimeout(step, 30); return; }
     try { setTier(keep[0] || 'sub', keep[1]); } catch (e) {}

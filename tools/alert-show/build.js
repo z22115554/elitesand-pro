@@ -26,7 +26,7 @@ function buildEngine() {
 }
 
 /** 在假的瀏覽器環境跑一次引擎，回傳那個環境；extra 是接在引擎後面一起跑的程式（測試也用它檢查斗內資料的清洗）。 */
-function loadEngine(engineSource, extra = '') {
+function loadEngine(engineSource, extra = '', opts = {}) {   // opts.makeCtx：測試可換成自己的 2D context（每張畫布一個）
   const vm = require('vm');
   const noop = () => {};
   const ctx2d = new Proxy(function () {}, {
@@ -39,7 +39,7 @@ function loadEngine(engineSource, extra = '') {
     set: () => true,
     apply: () => ctx2d,
   });
-  const canvas = () => ({ width: 1920, height: 1080, getContext: () => ctx2d, toDataURL: () => '' });
+  const canvas = () => { let own = null; return { width: 1920, height: 1080, getContext: () => (opts.makeCtx ? (own || (own = opts.makeCtx())) : ctx2d), toDataURL: () => '' }; };
   const win = {
     location: { search: '' },
     document: { getElementById: canvas, createElement: canvas, fonts: { load: () => Promise.resolve([]) } },
@@ -57,14 +57,14 @@ function loadEngine(engineSource, extra = '') {
 
 /** 把演出登記表讀出來（只需要等級、順序、秒數）。 */
 function readCatalog(engineSource) {
-  const win = loadEngine(engineSource, 'window.__CAT = { VARS: Object.fromEntries(Object.keys(VARS).map((id) => [id, Array.from(VARS[id], (v, i) => (v ? { name: v.name, dur: setTier(id, i), hold: !!v.hold, holdStep: v.hold ? donHoldStep(v) : 0, sfx: typeof v.sfx === "string" ? v.sfx : "" } : null))])), TIER_MIN: window.TIER_MIN, RAID_MIN: window.RAID_MIN, HELD: (window.DON_HELD_THEMES || []).slice() };');
+  const win = loadEngine(engineSource, 'window.__CAT = { VARS: Object.fromEntries(Object.keys(VARS).map((id) => [id, Array.from(VARS[id], (v, i) => (v ? { name: v.name, dur: setTier(id, i), hold: !!v.hold, holdStep: v.hold ? donHoldStep(v) : 0, sfx: typeof v.sfx === "string" ? v.sfx : "", theme: v.gen && Number.isInteger(v.gen.theme) ? v.gen.theme : null } : null))])), TIER_MIN: window.TIER_MIN, RAID_MIN: window.RAID_MIN, HELD: (window.DON_HELD_THEMES || []).slice() };');
   const { VARS, TIER_MIN, RAID_MIN, HELD } = win.__CAT;
   const order = ['sub', 'g1', 'g5', 'g10', 'g25', 'g50', 'g100', 'r1', 'r2', 'r3', 'r4'];
   // list 已經用 Array.from 攤平：空號是 null（不是陣列空洞），逐一檢查才不會被 map／some 跳過
   const variantOf = (id, v, index) => {
     if (!v || typeof v.dur !== 'number') throw new Error(`${id} 第 ${index} 種演出沒有秒數`);
-    return Object.assign({ index, name: String(v.name || ''), dur: Math.round(v.dur * 100) / 100 }, v.hold ? Object.assign({ hold: true }, v.holdStep > 0 ? { holdStep: v.holdStep } : {}) : {}, v.sfx ? { sfx: v.sfx } : {});   // hold：支援「最後一幕延長」，dur 是不延長的長度；holdStep：延長以這麼多秒（一個樂句）為單位取整
-  };   // sfx：演出借用別的音效檔（例如 'd2_8'），舞台播 sfx/<sfx>.ogg；沒有就是 sfx/<等級>_<第幾種>.ogg
+    return Object.assign({ index, name: String(v.name || ''), dur: Math.round(v.dur * 100) / 100 }, v.hold ? Object.assign({ hold: true }, v.holdStep > 0 ? { holdStep: v.holdStep } : {}) : {}, v.sfx ? { sfx: v.sfx } : {}, v.theme != null ? { theme: v.theme } : {});   // hold：支援「最後一幕延長」，dur 是不延長的長度；holdStep：延長以這麼多秒（一個樂句）為單位取整
+  };   // sfx：演出借用別的音效檔（例如 'd2_8'），舞台播 sfx/<sfx>.ogg；沒有就是 sfx/<等級>_<第幾種>.ogg。theme：借用的是哪個斗內主題（自訂標題跟著主題走）
   const variantsOf = (id, list) => list.map((v, index) => variantOf(id, v, index));
   const tiers = order.map((id) => {
     const list = VARS[id];

@@ -18,6 +18,7 @@
  *   amountText  已排好的金額字串，例如 'NT$1,000'、'US$5'、'¥500'
  *   message     留言（設定關掉「顯示留言」時是空字串）
  *   holdSec     最後一幕延長秒數（主題不支援時為 0）
+ *   titleOverride 實況主替這個主題填的自訂標題（沒填就不帶這個欄位，畫面用預設標題）
  *   source      'manual'｜'nekolive'
  *   volume      0～100（沿用全畫面演出的音量）
  */
@@ -30,6 +31,10 @@ const DONATION_SOURCES = Object.freeze(['manual', 'nekolive']);
 // 有哪些主題以 catalog 為準；這組只在 catalog 還沒有斗內畫面時備用。
 const DONATION_THEMES = Object.freeze([0, 1, 2]);
 const MAX_THEMES = 32;
+
+// 可以自訂標題的主題：目前看得到的聖誕三主題（雪橇、聖誕樹、水晶球）。自訂標題也會用在借用這些主題的訂閱／贈訂／揪團演出。
+const TITLE_THEMES = Object.freeze(['8', '9', '10']);
+const TITLE_MAX_CHARS = 16;
 
 // 演多久以 catalog.json 的畫面長度為準；這組只在整個 catalog 都還沒有斗內畫面時備用。
 const TIER_DURATION_MS = Object.freeze({ d1: 6000, d2: 7000, d3: 8500, d4: 13000 });
@@ -53,6 +58,8 @@ const DEFAULT_DONATIONS = Object.freeze({
   steps: Object.freeze({ d2: 100, d3: 500, d4: 2000 }),
   // 記「取消勾選的主題」而不是「勾選的」：之後新增的主題預設就會加入隨機
   themesOff: Object.freeze([]),
+  // 每個主題一個自訂標題，空字串＝用預設標題（依類型、依語言）
+  themeTitles: Object.freeze(Object.fromEntries(TITLE_THEMES.map((key) => [key, '']))),
 });
 
 const LIMITS = Object.freeze({ minTwdMax: 100000, stepMax: 10000000, amountMax: 100000000, holdExtraSecMax: 20 });
@@ -122,7 +129,24 @@ function normalizeDonationSettings(input, current) {
     minTwd,
     steps: normalizeSteps(src.steps, cur.steps, minTwd),
     themesOff: normalizeThemesOff(src.themesOff, cur.themesOff),
+    themeTitles: normalizeThemeTitles(src.themeTitles, cur.themeTitles),
   };
+}
+
+/** 自訂標題：去掉控制字元、換行與方向控制字元，頭尾去空白，最多 16 個字（照 Array.from 算，emoji 也算字）。 */
+function cleanThemeTitle(value) {
+  const text = String(value == null ? '' : value)
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .trim();
+  return Array.from(text).slice(0, TITLE_MAX_CHARS).join('').trim();
+}
+
+/** 只收 TITLE_THEMES 的 key，其他丟掉；這次沒帶到的 key 沿用目前的值，舊設定沒有這欄就補空字串。 */
+function normalizeThemeTitles(input, current) {
+  const src = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const cur = current && typeof current === 'object' && !Array.isArray(current) ? current : {};
+  const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  return Object.fromEntries(TITLE_THEMES.map((key) => [key, cleanThemeTitle(has(src, key) ? src[key] : cur[key])]));
 }
 
 /** 「至少留一個」要看 catalog 有哪些主題，在 overlay-show 挑主題時處理（全關就演第一個）。 */
@@ -157,5 +181,6 @@ function toDonationEvent({ eventId = '', source = '', name = '', anonymous = fal
 
 module.exports = {
   DONATION_STEPS, DONATION_TIERS, DONATION_SOURCES, DONATION_THEMES, TIER_DURATION_MS, DEFAULT_DONATIONS, LIMITS,
+  TITLE_THEMES, TITLE_MAX_CHARS, cleanThemeTitle,
   TWD_RATE, normalizeCurrency, toTwd, formatAmount, normalizeDonationSettings, tierForTwd, toDonationEvent,
 };

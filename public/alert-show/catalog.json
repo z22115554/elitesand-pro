@@ -48,19 +48,22 @@
           "index": 5,
           "name": "聖誕雪橇",
           "dur": 5,
-          "sfx": "d1_8"
+          "sfx": "d1_8",
+          "theme": 8
         },
         {
           "index": 6,
           "name": "聖誕樹點燈",
           "dur": 5,
-          "sfx": "d1_9"
+          "sfx": "d1_9",
+          "theme": 9
         },
         {
           "index": 7,
           "name": "雪花水晶球",
           "dur": 5,
-          "sfx": "d1_10"
+          "sfx": "d1_10",
+          "theme": 10
         }
       ]
     },
@@ -97,19 +100,22 @@
           "index": 5,
           "name": "聖誕雪橇",
           "dur": 5,
-          "sfx": "d1_8"
+          "sfx": "d1_8",
+          "theme": 8
         },
         {
           "index": 6,
           "name": "聖誕樹點燈",
           "dur": 5,
-          "sfx": "d1_9"
+          "sfx": "d1_9",
+          "theme": 9
         },
         {
           "index": 7,
           "name": "雪花水晶球",
           "dur": 5,
-          "sfx": "d1_10"
+          "sfx": "d1_10",
+          "theme": 10
         }
       ]
     },
@@ -146,19 +152,22 @@
           "index": 5,
           "name": "聖誕雪橇",
           "dur": 5,
-          "sfx": "d1_8"
+          "sfx": "d1_8",
+          "theme": 8
         },
         {
           "index": 6,
           "name": "聖誕樹點燈",
           "dur": 5,
-          "sfx": "d1_9"
+          "sfx": "d1_9",
+          "theme": 9
         },
         {
           "index": 7,
           "name": "雪花水晶球",
           "dur": 5,
-          "sfx": "d1_10"
+          "sfx": "d1_10",
+          "theme": 10
         }
       ]
     },
@@ -195,19 +204,22 @@
           "index": 5,
           "name": "聖誕雪橇",
           "dur": 6.5,
-          "sfx": "d2_8"
+          "sfx": "d2_8",
+          "theme": 8
         },
         {
           "index": 6,
           "name": "聖誕樹點燈",
           "dur": 6.5,
-          "sfx": "d2_9"
+          "sfx": "d2_9",
+          "theme": 9
         },
         {
           "index": 7,
           "name": "雪花水晶球",
           "dur": 6.5,
-          "sfx": "d2_10"
+          "sfx": "d2_10",
+          "theme": 10
         }
       ]
     },
@@ -244,19 +256,22 @@
           "index": 5,
           "name": "聖誕雪橇",
           "dur": 8,
-          "sfx": "d3_8"
+          "sfx": "d3_8",
+          "theme": 8
         },
         {
           "index": 6,
           "name": "聖誕樹點燈",
           "dur": 8,
-          "sfx": "d3_9"
+          "sfx": "d3_9",
+          "theme": 9
         },
         {
           "index": 7,
           "name": "雪花水晶球",
           "dur": 8,
-          "sfx": "d3_10"
+          "sfx": "d3_10",
+          "theme": 10
         }
       ]
     },
@@ -293,19 +308,22 @@
           "index": 5,
           "name": "聖誕雪橇",
           "dur": 13,
-          "sfx": "d4_8"
+          "sfx": "d4_8",
+          "theme": 8
         },
         {
           "index": 6,
           "name": "聖誕樹點燈",
           "dur": 13,
-          "sfx": "d4_9"
+          "sfx": "d4_9",
+          "theme": 9
         },
         {
           "index": 7,
           "name": "雪花水晶球",
           "dur": 13,
-          "sfx": "d4_10"
+          "sfx": "d4_10",
+          "theme": 10
         }
       ]
     },
@@ -342,19 +360,22 @@
           "index": 5,
           "name": "聖誕雪橇",
           "dur": 13,
-          "sfx": "d4_8"
+          "sfx": "d4_8",
+          "theme": 8
         },
         {
           "index": 6,
           "name": "聖誕樹點燈",
           "dur": 13,
-          "sfx": "d4_9"
+          "sfx": "d4_9",
+          "theme": 9
         },
         {
           "index": 7,
           "name": "雪花水晶球",
           "dur": 13,
-          "sfx": "d4_10"
+          "sfx": "d4_10",
+          "theme": 10
         }
       ]
     },
@@ -376,19 +397,22 @@
           "index": 2,
           "name": "聖誕雪橇",
           "dur": 5,
-          "sfx": "d1_8"
+          "sfx": "d1_8",
+          "theme": 8
         },
         {
           "index": 3,
           "name": "聖誕樹點燈",
           "dur": 5,
-          "sfx": "d1_9"
+          "sfx": "d1_9",
+          "theme": 9
         },
         {
           "index": 4,
           "name": "雪花水晶球",
           "dur": 5,
-          "sfx": "d1_10"
+          "sfx": "d1_10",
+          "theme": 10
         }
       ]
     },
@@ -410,19 +434,22 @@
           "index": 2,
           "name": "聖誕雪橇",
           "dur": 6.5,
-          "sfx": "d2_8"
+          "sfx": "d2_8",
+          "theme": 8
         },
         {
           "index": 3,
           "name": "聖誕樹點燈",
           "dur": 6.5,
-          "sfx": "d2_9"
+          "sfx": "d2_9",
+          "theme": 9
         },
         {
           "index": 4,
           "name": "雪花水晶球",
           "dur": 6.5,
-          "sfx": "d2_10"
+          "sfx": "d2_10",
+          "theme": 10
         }
       ]
     },
@@ -444,19 +471,22 @@
           "index": 2,
           "name": "聖誕雪橇",
           "dur": 8,
-          "sfx": "d3_8"
+          "sfx": "d3_8",
+          "theme": 8
         },
         {
           "index": 3,
           "name": "聖誕樹點燈",
           "dur": 8,
-          "sfx": "d3_9"
+          "sfx": "d3_9",
+          "theme": 9
         },
         {
           "index": 4,
           "name": "雪花水晶球",
           "dur": 8,
-          "sfx": "d3_10"
+          "sfx": "d3_10",
+          "theme": 10
         }
       ]
     },
@@ -478,19 +508,22 @@
           "index": 2,
           "name": "聖誕雪橇",
           "dur": 13,
-          "sfx": "d4_8"
+          "sfx": "d4_8",
+          "theme": 8
         },
         {
           "index": 3,
           "name": "聖誕樹點燈",
           "dur": 13,
-          "sfx": "d4_9"
+          "sfx": "d4_9",
+          "theme": 9
         },
         {
           "index": 4,
           "name": "雪花水晶球",
           "dur": 13,
-          "sfx": "d4_10"
+          "sfx": "d4_10",
+          "theme": 10
         }
       ]
     }

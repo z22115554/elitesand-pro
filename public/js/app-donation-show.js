@@ -125,6 +125,9 @@
   // ─── 主題：照 /alert-show/catalog.json 的 donation 區塊長出來，新主題加進 catalog 就自動出現 ───
   // 伺服器記的是「取消勾選的主題」（themesOff），所以新主題預設是勾選的。勾一個＝固定，勾幾個＝隨機；至少留一個。
   const themeList = el('donation-show-themes');
+  // 可以自訂標題的主題（伺服器 donation-tiers.js 的 TITLE_THEMES）；留空＝預設標題，也會用在借用這些主題的訂閱／贈訂／揪團演出
+  const TITLE_THEMES = ['8', '9', '10'];
+  const TITLE_MAX = 16;
   let themes = null; // [{ index, tier（試播用：有這主題畫面的最高一級）, name（catalog 的演出名，翻譯表沒有時備用） }]
 
   function loadThemes() {
@@ -156,7 +159,11 @@
   function renderThemes() {
     if (!themeList || !themes) return;
     const off = new Set(Array.isArray(donations?.themesOff) ? donations.themesOff : []);
-    const focused = document.activeElement?.dataset?.focusKey || '';
+    const active = document.activeElement;
+    const focused = active?.dataset?.focusKey || '';
+    // 正在打字的標題欄不要被廣播蓋掉：保留打到一半的字與游標位置
+    const typing = active?.dataset?.donationTitle != null && themeList.contains(active)
+      ? { key: active.dataset.donationTitle, value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     themeList.replaceChildren(...themes.map((theme) => {
       const item = document.createElement('li');
       item.className = 'alert-variant';
@@ -183,11 +190,53 @@
       preview.dataset.focusKey = `theme-test-${theme.index}`;
       preview.setAttribute('aria-label', `${t('donation.test')}：${name.textContent}`);
       item.append(check, show, preview);
+      const key = String(theme.index);
+      if (TITLE_THEMES.includes(key)) {
+        item.classList.add('has-title');
+        const row = document.createElement('div');
+        row.className = 'donation-theme-title';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'input';
+        input.id = `donation-theme-title-${key}`;
+        input.maxLength = TITLE_MAX * 2;   // emoji 在輸入框算兩格；真正的上限（16 個字）由伺服器照字數算
+        input.autocomplete = 'off';
+        input.dataset.donationTitle = key;
+        input.dataset.focusKey = `theme-title-${key}`;
+        input.placeholder = label(`donation.defaultTitle.${key}`, '');
+        input.value = typing && typing.key === key ? typing.value : String(donations?.themeTitles?.[key] || '');
+        input.setAttribute('aria-describedby', 'donation-show-title-hint');
+        const caption = document.createElement('label');
+        caption.htmlFor = input.id;
+        caption.textContent = t('donation.themeTitle');
+        input.setAttribute('aria-label', `${t('donation.themeTitle')}：${name.textContent}`);
+        row.append(caption, input);
+        item.append(row);
+      }
       return item;
     }));
-    if (focused) themeList.querySelector(`[data-focus-key="${focused}"]`)?.focus();
+    if (focused) {
+      const target = themeList.querySelector(`[data-focus-key="${focused}"]`);
+      target?.focus();
+      if (typing && target && typeof target.setSelectionRange === 'function') { try { target.setSelectionRange(typing.start, typing.end); } catch (_) { /* 不支援就算了 */ } }
+    }
   }
 
+  // 自訂標題：跟「最後一幕延長」一樣在 change（離開欄位或按 Enter）時存；存完以伺服器清過的值為準
+  themeList?.addEventListener('change', (event) => {
+    const input = event.target.closest('input[data-donation-title]');
+    if (!input) return;
+    const key = input.dataset.donationTitle;
+    const value = input.value;
+    send({ themeTitles: { [key]: value } }, () => {
+      if (input.isConnected && input.value === value) input.value = donations?.themeTitles?.[key] || '';
+      const fresh = themeList.querySelector(`input[data-donation-title="${key}"]`);
+      if (fresh && fresh !== input && document.activeElement !== fresh) fresh.value = donations?.themeTitles?.[key] || '';
+    });
+  });
+  themeList?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target.closest('input[data-donation-title]')) event.target.blur();
+  });
   themeList?.addEventListener('change', (event) => {
     const box = event.target.closest('input[data-donation-theme]');
     if (!box || !themes) return;

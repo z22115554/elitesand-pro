@@ -175,6 +175,7 @@
   let stage = null;        // { frame, ready, pending }
   let stageShowId = '';
   let stageCharacter = null; // 設定裡的角色圖；舞台每次載好都要再給一次
+  let stageTitles = null;    // 每個主題的自訂標題（舞台預熱用；開演時的標題由 payload.titleOverride 帶）
 
   function ensureStage() {
     if (stage && stage.frame.isConnected) return stage;
@@ -201,6 +202,7 @@
     if (data.type === 'ready') {
       stage.ready = true;
       if (stageCharacter) postToStage({ type: 'character', character: stageCharacter });
+      if (stageTitles) postToStage({ type: 'titles', titles: stageTitles });
       if (stage.pending) { postToStage(stage.pending); stage.pending = null; }
     } else if (data.type === 'ended' || data.type === 'error') {
       if (!data.id || data.id === stageShowId) stageShowId = '';
@@ -228,6 +230,7 @@
       command.anonymous = payload.anonymous === true;
       command.holdSec = payload.holdSec ?? 0;
     }
+    if (payload.titleOverride) command.titleOverride = String(payload.titleOverride);   // 主題的自訂標題（斗內，或借用聖誕主題的訂閱／贈訂／揪團）
     if (host.ready) postToStage(command); else host.pending = command; // 還在載入：載好馬上演
   }
 
@@ -247,6 +250,10 @@
     if (alerts.character && typeof alerts.character === 'object') {
       stageCharacter = alerts.character;
       if (stage && stage.ready) postToStage({ type: 'character', character: stageCharacter });
+    }
+    if (settings.donations && settings.donations.themeTitles && typeof settings.donations.themeTitles === 'object') {
+      stageTitles = { ...settings.donations.themeTitles };
+      if (stage && stage.ready) postToStage({ type: 'titles', titles: stageTitles });
     }
     if ((settings.output || 'lyrics') === output && (alerts.subEnabled || alerts.giftEnabled || (raid.enabled && raid.mode === 'show') || (settings.donations && settings.donations.enabled))) ensureStage();
   }
