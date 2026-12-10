@@ -4292,6 +4292,20 @@
     }
   }
 
+  function consumeDesktopInstallerLocale() {
+    try {
+      const url = new URL(root.location.href);
+      if (url.pathname !== '/panel' || url.searchParams.get('electronShell') !== '1'
+          || !url.searchParams.has('installerLocale')) return null;
+      const locale = normalizeLocale(url.searchParams.get('installerLocale'));
+      url.searchParams.delete('installerLocale');
+      try { root.history.replaceState(root.history.state, '', url.href); } catch (_) { /* best effort */ }
+      return locale;
+    } catch (_) {
+      return null;
+    }
+  }
+
   function getBrowserLocale() {
     try {
       const values = [root.navigator && root.navigator.language].concat(
@@ -4628,7 +4642,14 @@
   function init() {
     if (initialized || typeof document === 'undefined') return;
     initialized = true;
-    activeLocale = resolveLocale();
+    const installerLocale = consumeDesktopInstallerLocale();
+    const explicitLocale = getQueryLocale();
+    const savedLocale = getSavedLocale();
+    // The installer seeds the desktop preference only when the user hasn't chosen one.
+    activeLocale = explicitLocale || savedLocale || installerLocale || getBrowserLocale();
+    if (installerLocale && !explicitLocale && !savedLocale) {
+      try { root.localStorage && root.localStorage.setItem(STORAGE_KEY, installerLocale); } catch (_) { /* private mode */ }
+    }
     bindLocaleControls();
     apply();
     if (!autoObserver && document.body) {

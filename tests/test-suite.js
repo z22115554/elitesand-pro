@@ -64,6 +64,7 @@ const STEPS = [
   ['--test', 'tests/safe-zip-extract.test.js'],
   ['--test', 'tests/startup-update-gate.test.js', 'tests/update-reminder.test.js'],
   ['--test', 'tests/startup-update-i18n.test.js'],
+  ['--test', 'tests/installer-panel-locale.test.js'],
   ['--test', 'tests/manual-update-check.test.js'],
   ['tests/app-update-check.test.js'],
   ['--test', 'tests/font-reliability.test.js'],

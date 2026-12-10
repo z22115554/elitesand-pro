@@ -1921,9 +1921,9 @@ function createElectronShell({
       });
     });
     const installerLocale = consumeInstallerLocale(app.getPath('userData'));
-    const localeQuery = installerLocale ? `&lang=${installerLocale}` : '';
-    const panelUrl = `http://127.0.0.1:${port}/panel?electronShell=1${localeQuery}`;
-    await window.loadURL(panelUrl);
+    const panelUrl = `http://127.0.0.1:${port}/panel?electronShell=1`;
+    const firstPanelUrl = installerLocale ? `${panelUrl}&installerLocale=${installerLocale}` : panelUrl;
+    await window.loadURL(firstPanelUrl);
     if (ownsServer && !isSpoutExperiment) {
       const { createPanelRendererRecovery } = require('./panel-renderer-recovery');
       const recovery = createPanelRendererRecovery({
