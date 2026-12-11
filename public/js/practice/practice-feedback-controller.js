@@ -28,7 +28,6 @@
       'challenge-status', 'challenge-ranking'].map(id => [id, el(id)]));
     const showcase = doc.querySelector('#practice-stage [data-practice-showcase]');
     const ghostCache = new Map();
-    const clearingChallenges = new Set();
     let trackId = '', epoch = 0, revision = 0, history = [], selected = null, latest = null, comparison = null;
     let challenge = null, loop = null, pending = null, recap = null, source = '', statusKey = 'empty', saveQueue = Promise.resolve();
     let refreshSerial = 0, ghostSerial = 0, retrySave = null;
@@ -96,7 +95,7 @@
       ui['history-delete'].disabled = !ui.history.value;
       ui.ghost.disabled = !selected || !sameContext(selected, context());
       ui['challenge-create'].disabled = !trackId;
-      ui['challenge-clear'].disabled = !challenge || clearingChallenges.has(challenge.id);
+      ui['challenge-clear'].disabled = !challenge;
       ui['challenge-status'].textContent = challenge ? t('practice.challenge.active', { title: challenge.title, score: rounded(challenge.targetScore), name: challenge.requester || '—' }) : t('practice.challenge.empty');
       ui['challenge-ranking'].textContent = '';
       const current = context();
@@ -128,9 +127,7 @@
       } catch (_) { /* Current feedback remains usable while the server is unavailable. */ }
     }
     function reset(id) {
-      const nextTrackId = String(id || '');
-      if (trackId !== nextTrackId) challenge = null;
-      epoch++; revision++; refreshSerial++; trackId = nextTrackId; latest = null; comparison = null; history = []; selected = null;
+      epoch++; revision++; refreshSerial++; trackId = String(id || ''); latest = null; comparison = null; history = []; selected = null;
       loop = null; pending = null; retrySave = null; ghostCache.clear(); statusKey = 'empty'; clearGhost(); clearRecap(); render();
     }
     function seekLoop(forceResume = false) {
@@ -246,23 +243,9 @@
       finally { ui['challenge-create'].disabled = !trackId; }
     });
     ui['challenge-clear'].addEventListener('click', async () => {
-      const id = challenge?.id;
-      if (!id || clearingChallenges.has(id)) return;
-      clearingChallenges.add(id);
-      ui['challenge-clear'].disabled = true;
-      let deleted = false;
-      try {
-        const result = await request(`/challenges/${encodeURIComponent(id)}`, { method: 'DELETE' });
-        deleted = result?.deleted === true;
-      } catch (_) { /* Keep the current challenge available for a retry. */ }
-      finally { clearingChallenges.delete(id); }
-
-      // A different song or a newer challenge on this song may be on screen
-      // by now. The response belongs only to the original challenge ID.
-      if (challenge?.id !== id) return;
-      if (deleted) challenge = null;
-      render();
-      if (!deleted) ui['challenge-status'].textContent = t('practice.challenge.failed');
+      if (!challenge) return;
+      try { await request(`/challenges/${encodeURIComponent(challenge.id)}`, { method: 'DELETE' }); challenge = null; render(); }
+      catch (_) { ui['challenge-status'].textContent = t('practice.challenge.failed'); }
     });
     render();
     // 任意區段循環（練唱頁上方的 A–B 循環）；跟「重唱這句」同一套：等播放器確認跳轉後才開始新一輪

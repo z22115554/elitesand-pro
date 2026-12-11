@@ -18,7 +18,6 @@ function panel(server, storage = new Map()) {
   let nextTimer = 0;
   const elements = new Map();
   const sockets = new Map();
-  const statusReads = [];
   const toasts = [];
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
@@ -36,12 +35,7 @@ function panel(server, storage = new Map()) {
     ErrorHandler: { showToast: (...args) => toasts.push(args) },
     SocketClient: { on: (event, handler) => sockets.set(event, handler) },
     fetch: async (url) => {
-      if (url.startsWith('/api/ai-separation/bundle-status')) {
-        statusReads.push(url);
-        const snapshot = { ...server.status };
-        if (url.endsWith('?includeJobs=0')) delete snapshot.jobs;
-        return response(snapshot);
-      }
+      if (url.endsWith('bundle-status')) return response({ ...server.status });
       if (url.startsWith('/api/ai-storage/preflight')) return response({});
       throw new Error(url);
     },
@@ -51,7 +45,7 @@ function panel(server, storage = new Map()) {
     clearTimeout(id) { timers.delete(id); },
   });
   return {
-    api: window.AiSeparation, toasts, sockets, statusReads,
+    api: window.AiSeparation, toasts, sockets,
     notice: element('ai-install-notice'), noticeButton: element('ai-install-notice-button'),
     warning: element('ai-install-notice-warning'),
     modal: element('ai-separation-install-modal'), background: element('ai-separation-install-background'),
@@ -66,46 +60,6 @@ function panel(server, storage = new Map()) {
     },
   };
 }
-
-test('背景安裝讀精簡狀態，初次載入或主動查詢仍重建伴奏工作佇列', async () => {
-  const job = { trackId: 'test-track', jobId: 'job-1', stage: 'queued', progress: 0, queuePosition: 1 };
-  const ui = panel({ status: { ...idle, jobs: [job] } });
-  await settle();
-  await ui.poll();
-  const full = '/api/ai-separation/bundle-status';
-  assert.deepEqual(ui.statusReads, [full, full + '?includeJobs=0', full + '?includeJobs=0']);
-  assert.equal(ui.api.get(job.trackId)?.jobId, job.jobId);
-  const status = await ui.api.getBundleStatus();
-  assert.equal(ui.statusReads.at(-1), full);
-  assert.equal(status.jobs[0].trackId, job.trackId);
-});
-
-test('安裝狀態端點只在指定精簡時略過伴奏工作快照', (t) => {
-  const jobs = require('../server/services/ai-separation-jobs');
-  const bundle = require('../server/services/ai-separation-bundle');
-  const router = require('../server/routes/api/separation');
-  const { handle } = router.stack.find((layer) => layer.route?.path === '/ai-separation/bundle-status').route.stack[0];
-  const jobSnapshot = [{ trackId: 'test-track' }];
-  const snapshot = { ...running, diskLow: false, components: { ffmpeg: true } };
-  const readJobs = t.mock.method(jobs, 'getActiveJobs', () => jobSnapshot);
-  t.mock.method(bundle, 'getStatus', () => snapshot);
-  const send = (query) => {
-    let body, header;
-    const res = { set(...args) { header = args; }, json(value) { body = value; } };
-    handle({ query }, res);
-    assert.deepEqual(header, ['Cache-Control', 'no-store']);
-    return body;
-  };
-  const before = send({});
-  assert.deepEqual(before.jobs, jobSnapshot);
-  assert.equal(readJobs.mock.callCount(), 1);
-  const status = send({ includeJobs: '0' });
-  assert.equal(Object.hasOwn(status, 'jobs'), false);
-  assert.deepEqual(status, Object.fromEntries(Object.entries(before).filter(([key]) => key !== 'jobs')));
-  assert.equal(readJobs.mock.callCount(), 1);
-  assert.deepEqual(send({ includeJobs: '1' }).jobs, jobSnapshot);
-  assert.equal(readJobs.mock.callCount(), 2);
-});
 
 test('收起安裝視窗後安裝繼續，重整可讀取進度並點開，完成只通知一次', async () => {
   const calls = [];

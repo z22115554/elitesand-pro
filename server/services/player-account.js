@@ -14,13 +14,13 @@
  *
  * ── 什麼時候用到登入的帳號（對使用者的帳號保守）────────────────────────────────
  * - 列出帳號的歌單；打開帳號的歌單（「喜歡的音樂」一定要；其他先匿名，讀不到才用帳號）。
- * - 播放模式匿名遇到登入限制時才自動重試；直播匯入、檢查與歌單掃描由本機使用者逐次選擇備援。
+ * - 貼上的歌單連結、下載歌曲（播放模式與直播模式都是）：一律先匿名；匿名因為「需要登入」失敗時，
+ *   才用帳號重試一次。觀眾點歌的資訊檢查只用匿名。
  * - 帳號被拒（工作階段過期）只會把狀態改成「已過期」，從不停止或卡住播放。
  * ────────────────────────────────────────────────────────────────────────────
  */
 
 const path = require('path');
-const { randomInt } = require('crypto');
 const { createLogger } = require('../utils/logger');
 const { createPlaylistCovers } = require('./player-playlist-covers');
 
@@ -49,9 +49,6 @@ function createPlayerAccount({
   let playlistsLoading = false;
   let lastOutcome = null;
   let signInPromise = null;
-  // 用隨機起點避免重開程式後舊面板認錯帳號。只在登入、登出時換代，不含身份資料。
-  let sessionGeneration = randomInt(1, 2 ** 47);
-  const currentGeneration = () => status.signedIn && !signInPromise ? sessionGeneration : null;
 
   function init() {
     ready ||= (async () => {
@@ -70,7 +67,6 @@ function createPlayerAccount({
     return {
       loaded,
       signedIn: !!status.signedIn,
-      sessionGeneration: currentGeneration(),
       signingIn: !!signInPromise,
       code: status.signedIn ? null : (status.code || 'signed-out'),
       // 'os-encrypted'｜'user-only-file'（比較不安全）｜'memory-only'（不存檔，重開要再登入）
@@ -91,7 +87,7 @@ function createPlayerAccount({
     try { emit(publicStatus()); } catch (_) { /* 面板之後自己來拿也行 */ }
   }
 
-  async function refreshStatus({ verify = false, finishSignIn = false } = {}) {
+  async function refreshStatus({ verify = false } = {}) {
     try {
       const account = await init();
       const next = await account.status({ verify });
@@ -105,7 +101,6 @@ function createPlayerAccount({
     } catch (_) {
       status = { ...status, signedIn: false, code: 'internal-error' };
     }
-    if (finishSignIn) signInPromise = null;
     loaded = true;
     if (!status.signedIn) { playlists = []; playlistsCode = null; if (status.code !== 'internal-error') covers.clear().catch(() => {}); }
     changed();
@@ -159,10 +154,10 @@ function createPlayerAccount({
     signInPromise = (async () => {
       let result;
       try { result = await account.signIn(); } catch (_) { result = { ok: false, code: 'internal-error' }; }
-      if (result.ok) sessionGeneration++;
       lastOutcome = result.code || (result.ok ? 'signed-in' : 'internal-error');
       log.info(`登入結果：${lastOutcome}`);
-      await refreshStatus({ finishSignIn: true });
+      signInPromise = null;
+      await refreshStatus();
       if (result.ok) await loadPlaylists();
       return result;
     })();
@@ -177,7 +172,6 @@ function createPlayerAccount({
   }
 
   async function signOut() {
-    sessionGeneration++;
     const account = await init();
     let result;
     try { result = await account.signOut(); } catch (_) { result = { ok: false, code: 'sign-out-incomplete' }; }
@@ -222,7 +216,6 @@ function createPlayerAccount({
   /** player-mode-sources 的帳號來源（同步的 available 看最近一次狀態）。 */
   const provider = Object.freeze({
     available: () => status.signedIn === true,
-    sessionGeneration: currentGeneration,
     listPlaylists: async () => playlists.map((pl) => ({ ...pl })),
     withSession,
     checkSession: checkSessionInBackground,

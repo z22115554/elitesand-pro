@@ -737,9 +737,7 @@
       return;
     }
     const batchStart = targetBatchStart(timeMs);
-    const lastMountedLine = renderedEntries[renderedEntries.length - 1];
-    // 同一頁倒回也要移掉尚未開唱的句子；用正常換頁的流程還原當時構圖。
-    if (batchStart !== renderedBatchStart || (lastMountedLine && timeMs < lastMountedLine.lineStartMs)) {
+    if (batchStart !== renderedBatchStart) {
       renderedBatchStart = batchStart;
       renderBatch(batchStart, timeMs);
       return;

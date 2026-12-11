@@ -108,22 +108,6 @@ test('客製模板相容性：範例模板在真的歌詞頁跑完整生命週�
       ['x-elitesand-future', 'needs-app-update'], ['x-elitesand-mascot-stage', 'ok'], ['x-elitesand-simple-line', 'ok'],
     ]);
 
-    // 新版若要求更高程式版本，HTTP 匯入先拒絕，真歌詞頁仍能用同 ID 的舊版。
-    const working = list.templates.find((t) => t.id === 'x-elitesand-simple-line');
-    const futureSameId = H.sign(H.withManifest(H.exampleFiles('simple-line'), (m) => {
-      m.version = '99.0.0';
-      m.minAppVersion = '99.0.0';
-    }));
-    const replacement = new FormData();
-    replacement.append('package', new Blob([futureSameId]), 'future.estemplate');
-    const rejected = await fetch(`${base}/api/custom-templates/inspect`, { method: 'POST', body: replacement });
-    assert.equal(rejected.status, 400);
-    const blocked = await rejected.json();
-    assert.equal(blocked.code, 'REPLACEMENT_NEEDS_APP_UPDATE');
-    assert.equal(blocked.token, undefined);
-    const workingResponse = await fetch(`${base}/custom-templates/${working.id}/${working.rev}/files/template.js`);
-    assert.equal(workingResponse.status, 200, '可用舊版仍能由後端提供給歌詞頁');
-
     // 檔案路由：正確 Content-Type、nosniff、拒絕路徑穿越與簽章檔
     const sample = list.templates.find((t) => t.id === 'x-elitesand-mascot-stage');
     const asset = await fetch(`${base}/custom-templates/${sample.id}/${sample.rev}/files/assets/sandumpling.png`);

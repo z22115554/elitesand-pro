@@ -317,8 +317,6 @@
 
   function wireCandle() {
     const el = (key) => document.getElementById(`christmas-candle-${key}`);
-    const form = el('form');
-    if (!form || form.closest('section[hidden]')) return;
     const fields = ['volume', 'duration', 'cooldown', 'cost'];
     let dirty = false;
     let status = 'idle';
@@ -333,8 +331,8 @@
       for (const key of fields) el(key).value = settings[key];
       el('enabled').checked = settings.enabled;
     }
-    form.addEventListener('input', () => { dirty = true; });
-    form.addEventListener('submit', (event) => {
+    el('form').addEventListener('input', () => { dirty = true; });
+    el('form').addEventListener('submit', (event) => {
       event.preventDefault();
       const input = Object.fromEntries(fields.map((key) => [key, Number(el(key).value)]));
       input.enabled = el('enabled').checked;
@@ -359,94 +357,6 @@
     });
     window.addEventListener('i18n:change', renderStatus);
   }
-
-  function wireChristmasNekoLive() {
-    const bar = document.getElementById('christmas-nekolive-shortcut');
-    const hint = document.getElementById('christmas-nekolive-hint');
-    const btn = document.getElementById('christmas-nekolive-connect');
-    if (!bar || !hint || !btn) return;
-    let neko = null;
-    let busy = false;
-    let notice = '';
-    let statusRevision = 0;
-
-    async function api(path, method = 'GET') {
-      const fetcher = typeof PinAuth !== 'undefined' && typeof PinAuth.fetchWithPin === 'function'
-        ? PinAuth.fetchWithPin.bind(PinAuth) : fetch;
-      const response = await fetcher(path, { method, headers: { 'Content-Type': 'application/json' } });
-      let data = null;
-      try { data = await response.json(); } catch (_) { data = null; }
-      if (!response.ok) throw Object.assign(new Error('NekoLive action not confirmed'), { status: response.status, code: data?.code });
-      return data;
-    }
-
-    function adoptStatus(status) {
-      if (typeof status?.connected !== 'boolean') return false;
-      neko = status;
-      statusRevision++;
-      if ((notice === 'donation.nekoWaiting' || notice === 'donation.nekoConnectUnconfirmed')
-        && status.connected && !status.needsReauth) notice = '';
-      return true;
-    }
-
-    function render() {
-      if (!neko || (neko.connected && !neko.needsReauth)) {
-        bar.hidden = true;
-        return;
-      }
-      bar.hidden = false;
-      bar.classList.toggle('is-warn', !!neko.needsReauth || (!!notice && notice !== 'donation.nekoWaiting'));
-      hint.textContent = notice
-        ? t(notice)
-        : t(neko.needsReauth ? 'christmas.nekoShortcutReauth' : 'christmas.nekoShortcutHint');
-      btn.textContent = t(neko.needsReauth ? 'christmas.nekoShortcutReconnect' : 'donation.nekoConnect');
-      btn.disabled = busy;
-    }
-
-    async function loadStatus() {
-      const revision = statusRevision;
-      try {
-        const status = await api('/api/nekolive/status');
-        if (!busy && revision === statusRevision) adoptStatus(status);
-      } catch (_) { /* PIN 還沒驗或伺服器沒起來：維持隱藏 */ }
-      render();
-    }
-
-    btn.addEventListener('click', async () => {
-      if (busy) return;
-      busy = true;
-      const revision = ++statusRevision;
-      notice = '';
-      render();
-      try {
-        const result = await api('/api/nekolive/authorize', 'POST');
-        if (typeof result?.url !== 'string' || !result.url.trim()) throw new Error();
-        if (revision !== statusRevision && neko?.connected && !neko.needsReauth) return;
-        window.open(result.url, '_blank', 'noopener');
-        notice = 'donation.nekoWaiting';
-      } catch (error) {
-        notice = (error?.status === 401 || error?.status === 403) ? 'donation.nekoActionDenied'
-          : error?.code === 'port_not_registered' ? 'donation.nekoPortNotRegistered' : 'donation.nekoConnectUnconfirmed';
-        toast(t(notice), 'error');
-      } finally {
-        busy = false;
-        render();
-      }
-    });
-
-    SocketClient.on('nekolive:status', (status) => {
-      if (adoptStatus(status)) render();
-    });
-    SocketClient.on('connection-change', (connected) => { if (connected) loadStatus(); });
-    document.querySelector('.nav-item[data-nav="christmas"]')?.addEventListener('click', loadStatus);
-    window.addEventListener('i18n:change', render);
-    if (SocketClient.connected) loadStatus();
-  }
-
-  function wireChristmasExtras() {
-    wireCandle();
-    wireChristmasNekoLive();
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireChristmasExtras);
-  else wireChristmasExtras();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireCandle);
+  else wireCandle();
 })();

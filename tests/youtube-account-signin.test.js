@@ -77,8 +77,6 @@ const signedInHere = ({ cookies, pageUrls }) => {
 function makeAccount(dataDir = DATA_DIR, signInOverrides = {}) {
   return createYouTubeAccount({
     dataDir,
-    // The synthetic profile is rooted in the test sandbox, never in the user's home.
-    env: process.platform === 'win32' ? { ...process.env, USERPROFILE: runtime } : process.env,
     cookieDomainFilter: onlyLoopbackHost,
     signInDefaults: {
       executablePath: CHROMIUM, headless: true, testNoSandbox: true,
@@ -89,30 +87,13 @@ function makeAccount(dataDir = DATA_DIR, signInOverrides = {}) {
   });
 }
 
-function browserPids(profileDir, mainOnly = false) {
-  if (process.platform === 'win32') {
-    assert.ok(profileDir.startsWith(runtime + path.sep));
-    // /proc is Linux-only. Only return IDs for this Chromium executable and this unique test profile.
-    const query = [
-      "$ErrorActionPreference = 'Stop'",
-      "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' OR Name='chrome-headless-shell.exe' OR Name='msedge.exe'\" |",
-      "Where-Object { $_.ExecutablePath -eq $env:TEST_BROWSER_FILE -and $_.CommandLine -and",
-      "$_.CommandLine.Replace('\"','').Contains('--user-data-dir=' + $env:TEST_BROWSER_PROFILE) -and",
-      "($env:TEST_MAIN_ONLY -ne '1' -or ($_.ParentProcessId -eq [int]$env:TEST_PARENT_PID -and $_.CommandLine -notmatch '--type=')) } |",
-      "Select-Object -ExpandProperty ProcessId",
-    ].join('\n');
-    const output = require('node:child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], {
-      encoding: 'utf8', windowsHide: true, timeout: 10000,
-      env: { ...process.env, TEST_BROWSER_FILE: CHROMIUM, TEST_BROWSER_PROFILE: profileDir, TEST_PARENT_PID: String(process.pid), TEST_MAIN_ONLY: mainOnly ? '1' : '0' },
-    });
-    return output.trim().split(/\s+/).filter(Boolean).map(Number);
-  }
+function browserPids(profileDir) {
   const pids = [];
   for (const name of fs.readdirSync('/proc')) {
     if (!/^\d+$/.test(name)) continue;
     try {
       const cmd = fs.readFileSync(`/proc/${name}/cmdline`, 'utf8');
-      if (cmd.includes(profileDir) && (!mainOnly || !cmd.includes('--type='))) pids.push(Number(name));
+      if (cmd.includes(profileDir)) pids.push(Number(name));
     } catch (_) { /* exited */ }
   }
   return pids;
@@ -131,12 +112,6 @@ function portFile(profileDir) {
 
 // Listening sockets for a port from /proc/net/tcp{,6}: local addresses in hex.
 function listeners(portNumber) {
-  if (process.platform === 'win32') {
-    const tcp = require('node:child_process').execFileSync('netstat.exe', ['-ano'], { encoding: 'utf8', windowsHide: true });
-    return tcp.split(/\r?\n/).map(line => line.trim().split(/\s+/))
-      .filter(([proto, local, remote]) => proto === 'TCP' && local.endsWith(':' + portNumber) && remote.endsWith(':0'))
-      .map(([, local]) => local.slice(0, local.lastIndexOf(':')));
-  }
   const hexPort = portNumber.toString(16).toUpperCase().padStart(4, '0');
   const found = [];
   for (const file of ['/proc/net/tcp', '/proc/net/tcp6']) {
@@ -195,23 +170,15 @@ test('end to end: launch → detect → collect → filter → close → store �
 
   // The DevTools endpoint was loopback-only while it existed, and is gone now.
   assert.ok(debugPort > 0);
-  assert.deepEqual(boundTo, [process.platform === 'win32' ? '127.0.0.1' : '0100007F']);
+  assert.deepEqual(boundTo, ['0100007F']);
   assert.equal(await connectRefused(debugPort), true);
   assert.equal(fs.existsSync(path.join(profileDir, 'DevToolsActivePort')), false);
   assert.ok(await waitFor(() => browserPids(profileDir).length === 0), 'browser processes exited');
 
   // Stored: one file, user-only, no foreign cookie.
-  function checkPrivateFile(file) {
-    if (process.platform === 'win32') {
-      // Windows has no POSIX owner bits. Enforce the store's profile boundary and exclude links.
-      assert.ok(fs.realpathSync(file).startsWith(fs.realpathSync(runtime) + path.sep));
-      assert.ok(fs.lstatSync(file).isFile());
-    } else {
-      assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-      assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
-    }
-  }
-  checkPrivateFile(sessionFile);
+  const stat = fs.statSync(sessionFile);
+  assert.equal(stat.mode & 0o777, 0o600);
+  assert.equal(fs.statSync(accountDir).mode & 0o777, 0o700);
   assert.equal(fileContainsAny(sessionFile, [VALUES.FOREIGN]), false);
   assert.equal(fileContainsAny(sessionFile, [VALUES.LOGIN_INFO]), true);
 
@@ -229,7 +196,8 @@ test('end to end: launch → detect → collect → filter → close → store �
     assert.equal(args[0], '--cookies');
     seenFile = args[1];
     assert.ok(seenFile.startsWith(path.join(accountDir, 'run') + path.sep));
-    checkPrivateFile(seenFile);
+    assert.equal(fs.statSync(seenFile).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(path.dirname(seenFile)).mode & 0o777, 0o700);
     const text = fs.readFileSync(seenFile, 'utf8');
     assert.match(text, /^# Netscape HTTP Cookie File/);
     assert.match(text, new RegExp(`^#HttpOnly_127\\.0\\.0\\.1\\tFALSE\\t/\\tFALSE\\t0\\tLOGIN_INFO\\t${VALUES.LOGIN_INFO}$`, 'm'));
@@ -363,8 +331,7 @@ test('browser killed mid-flow: clear code, no leftovers', { skip, timeout: 30000
       if (name !== 'protocol-connected') return;
       debugPort = portFile(profileDir).port;
       setTimeout(() => {
-        const [main] = browserPids(profileDir, true);
-        assert.ok(Number.isSafeInteger(main) && main > 0);
+        const main = browserPids(profileDir).find((pid) => !fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type='));
         process.kill(main, 'SIGKILL');
       }, 200);
     },

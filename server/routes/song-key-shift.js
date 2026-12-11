@@ -26,22 +26,15 @@ function createSongKeyShiftHandler({
       return res.status(400).json({ status: 'failed', code: 'INVALID_SHIFT_MODE' });
     }
 
-    const only = req.query?.only;
-    if (only !== undefined && (!SUGGESTION_MODES.has(only) || (mode !== null && only !== mode))) {
-      return res.status(400).json({ status: 'failed', code: 'INVALID_SHIFT_MODE' });
-    }
-    const project = (result) => only ? { [only]: result(only) }
-      : { male: result('male'), female: result('female'), mine: result('mine') };
-
     try {
       const track = getTrack(trackId);
       if (!track) return res.status(404).json({ status: 'failed', code: 'TRACK_NOT_FOUND' });
-      const personal = !only || only === 'mine' ? getPersonalRange() : {};
+      const personal = getPersonalRange();
       const needMore = personal.needMore ? { status: 'need_more', needMore: personal.needMore } : null;
       const sendStatus = (status) => {
         const result = { status };
         const pending = mode && status === 'analyzing' && (mode !== 'mine' || !needMore);
-        return res.status(pending ? 202 : 200).json(project(key => key === 'mine' && needMore ? needMore : result));
+        return res.status(pending ? 202 : 200).json({ male: result, female: result, mine: needMore || result });
       };
       if (track.separationStatus !== 'done' || !track.vocalsFile) return sendStatus('needs_separation');
 
@@ -69,9 +62,11 @@ function createSongKeyShiftHandler({
         const keyLabel = original ? keyName(original.tonicPc, original.mode, shift) : '';
         return { status: 'ready', shift, keyLabel: keyLabel || null };
       };
-      return res.json(project(key => key === 'mine'
-        ? needMore || suggest(personal.range)
-        : suggest(DEFAULT_RANGES[key])));
+      return res.json({
+        male: suggest(DEFAULT_RANGES.male),
+        female: suggest(DEFAULT_RANGES.female),
+        mine: needMore || suggest(personal.range),
+      });
     } catch (error) {
       if (error instanceof PracticeGuideError) return res.status(error.status).json({ status: 'failed', code: error.code });
       log.error('讀取變調建議失敗', error);

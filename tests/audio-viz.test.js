@@ -114,7 +114,7 @@ function loadDisplayViz(overrides = {}) {
     ...overrides,
   };
   const context = vm.createContext({
-    window: win, document: overrides.document || { getElementById: () => null, createElement: () => ({ getContext: () => null, style: {}, setAttribute() {} }) },
+    window: win, document: { getElementById: () => null, createElement: () => ({ getContext: () => null, style: {}, setAttribute() {} }) },
     performance: { now: () => 0 }, requestAnimationFrame: () => 0, setTimeout, clearTimeout,
     URLSearchParams, AbortController, DataView, Uint8Array, Float32Array, Map, Math, String, Number, Object, console,
     fetch: overrides.fetch,
@@ -154,76 +154,6 @@ test('後景頁：沒帶 audioViz 的設定更新不會把音波關掉；沒掛�
   assert.equal(viz._state().settings.style, 'wave');
   viz.setTrack({ id: 'song-1' });
   assert.deepEqual(fetched, [], '前景頁載入了這支腳本也不發請求');
-});
-
-function spectrumFetchFixture() {
-  const requests = [];
-  const doc = {
-    getElementById: (id) => id === 'karaoke-display' ? { firstChild: null, insertBefore() {} } : null,
-    createElement: () => ({ getContext: () => ({ clearRect() {} }), style: {}, setAttribute() {} }),
-  };
-  const viz = loadDisplayViz({
-    document: doc,
-    fetch: (url) => new Promise((resolve, reject) => { requests.push({ url, resolve, reject }); }),
-  });
-  viz.attach({ getTimeMs: () => 1000 });
-  const apply = (on) => viz.applySettings({ audioViz: { on } });
-  const status = (id) => viz._state().cache.find(([key]) => key === id)?.[1];
-  const tick = () => new Promise(setImmediate);
-  const valid = () => {
-    const bytes = spectrum.encode({ bands: 48, rate: 40, frames: 1, data: new Uint8Array(48) }, { size: 1, mtimeMs: 2 });
-    return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) };
-  };
-  return { viz, requests, apply, status, tick, valid };
-}
-
-test('後景頁：暫時取不到頻譜時，只在重新開啟或重新進入歌曲時重試', async () => {
-  const f = spectrumFetchFixture();
-  f.viz.setTrack({ id: 'song-a' });
-  f.apply(true);
-  f.requests[0].resolve({ ok: false, status: 503 });
-  await f.tick();
-  for (let i = 0; i < 8; i++) f.apply(true); // 伺服器可能反覆推送完整設定
-  assert.equal(f.requests.length, 1);
-  f.apply(false);
-  f.apply(true);
-  assert.equal(f.requests.length, 2);
-  f.apply(false);
-  f.apply(true);
-  assert.equal(f.requests.length, 2, '重新開啟不會重送還在等待的請求');
-  f.requests[1].reject(new Error('offline'));
-  await f.tick();
-  f.viz.setTrack(null);
-  f.viz.setTrack({ id: 'song-a' });
-  assert.equal(f.requests.length, 3);
-  f.requests[2].resolve(f.valid());
-  await f.tick();
-  assert.equal(f.status('song-a'), 'ok');
-  f.apply(false);
-  f.apply(true);
-  f.viz.setTrack(null);
-  f.viz.setTrack({ id: 'song-a' });
-  assert.equal(f.requests.length, 3, '有有效頻譜後重用原快取');
-});
-
-test('後景頁：明確不存在、整首無頻譜與壞格式不會反覆發出請求', async () => {
-  for (const result of [
-    { ok: false, status: 404 },
-    { ok: false, status: 422 },
-    { ok: true, arrayBuffer: async () => new ArrayBuffer(16) },
-  ]) {
-    const f = spectrumFetchFixture();
-    f.viz.setTrack({ id: 'song-missing' });
-    f.apply(true);
-    f.requests[0].resolve(result);
-    await f.tick();
-    f.apply(false);
-    f.apply(true);
-    f.viz.setTrack(null);
-    f.viz.setTrack({ id: 'song-missing' });
-    assert.equal(f.status('song-missing'), 'none');
-    assert.equal(f.requests.length, 1);
-  }
 });
 
 test('顯示端接線：只有後景頁掛上、緊急隱藏會一起藏、時間用音訊時間', () => {

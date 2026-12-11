@@ -169,17 +169,29 @@ function blockWritesForMigrationFailure(error) {
   log.warn(_writeBlockReason);
 }
 
+function restorePrimaryFromBackup(state, restoredMessage) {
+  _lastKnownSavedAt = Number(state.savedAt) || 0;
+  try {
+    atomicWrite(STATE_FILE, JSON.stringify(state));
+  } catch (_) {
+    // A failed write says nothing about the already validated backup. Keep it
+    // at its recovery path and don't let this session rotate or replace it.
+    _writeBlockReason = '狀態已從備份載入，但無法寫回 state.json [STATE_RECOVERY_WRITE_FAILED]';
+    setStartupAlert(`${_writeBlockReason}。本次不會保存狀態變更；請檢查磁碟空間或資料夾權限後重新啟動。`, 'error');
+    log.warn(_writeBlockReason);
+    return state;
+  }
+  setStartupAlert(restoredMessage);
+  log.info('已從 state.json.last-good 恢復狀態');
+  return state;
+}
+
 function recoverMissingPrimaryFromBackup() {
   if (!fs.existsSync(STATE_BACKUP_FILE)) return null;
   try {
     const backupResult = readMigratedStateFile(STATE_BACKUP_FILE);
     persistMigration(STATE_BACKUP_FILE, backupResult);
-    const recovered = backupResult.state;
-    atomicWrite(STATE_FILE, JSON.stringify(recovered));
-    _lastKnownSavedAt = Number(recovered.savedAt) || 0;
-    setStartupAlert('找不到 state.json，已從最近可用備份恢復。請確認歌單與設定。');
-    log.info('state.json 不存在，已從 state.json.last-good 恢復狀態');
-    return recovered;
+    return restorePrimaryFromBackup(backupResult.state, '找不到 state.json，已從最近可用備份恢復。請確認歌單與設定。');
   } catch (error) {
     if (error instanceof UnsupportedStateSchemaError) {
       blockWritesForFutureSchema(error, STATE_BACKUP_FILE);
@@ -244,12 +256,8 @@ function loadState() {
       try {
         const backupResult = readMigratedStateFile(STATE_BACKUP_FILE);
         persistMigration(STATE_BACKUP_FILE, backupResult);
-        const recovered = backupResult.state;
-        atomicWrite(STATE_FILE, JSON.stringify(recovered));
-        _lastKnownSavedAt = Number(recovered.savedAt) || 0;
-        setStartupAlert(`偵測到 state.json 損壞，原檔已保留為 ${path.basename(preserved)}，並已從最近可用備份恢復。請確認歌單與設定。`);
-        log.info('已從 state.json.last-good 恢復狀態');
-        return recovered;
+        return restorePrimaryFromBackup(backupResult.state,
+          `偵測到 state.json 損壞，原檔已保留為 ${path.basename(preserved)}，並已從最近可用備份恢復。請確認歌單與設定。`);
       } catch (backupError) {
         if (backupError instanceof UnsupportedStateSchemaError) {
           blockWritesForFutureSchema(backupError, STATE_BACKUP_FILE);

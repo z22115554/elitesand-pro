@@ -141,60 +141,20 @@ function createPlayerRequests({ getPlayerMode, getTwitchService, emitToControl =
     }
   }
 
-  /** 「不再播放」：加進黑名單（影片規則）並拒絕／退款，同時清掉待確認區裡同影片的其他點歌。 */
-  async function block(requestId) {
-    const service = twitch();
-    const pm = player();
-    const id = String(requestId || '');
-    if (!service || !pm) return { ok: false, code: 'UNAVAILABLE' };
-    const request = service.pendingRequests?.get(id);
-    if (!request || service.requestLane?.(request) !== 'player') return { ok: false, code: 'NOT_FOUND' };
-    if (request.importResult?.success) return { ok: false, code: 'ALREADY_PLACED' };
-    if (placing.has(id)) return { ok: false, code: 'BUSY' };
-    const videoId = String(request.videoId || '').trim();
-    if (!videoId) return { ok: false, code: 'NO_VIDEO_ID' };
-    placing.add(id);
-    broadcast();
-    try {
-      const added = await pm.addToBlacklist(`yt:${videoId}`, { title: request.title || '' });
-      if (!added?.ok) return added || { ok: false, code: 'FAILED' };
-      let outcome;
-      try {
-        const settlement = await service.completeSongRequest({ requestId: id, success: false, rejected: true });
-        emitToControl('player:request:notice', { kind: 'blocked', title: request.title || '', requester: request.requester || '', reason: request.title || '' });
-        outcome = { ok: true, synced: settlement?.synced !== false, exists: !!added.exists };
-      } catch (err) {
-        log.warn(`播放模式黑名單拒絕點歌失敗：${err.message}`);
-        outcome = { ok: false, code: 'SETTLEMENT_FAILED', blacklisted: true };
-      }
-      await rejectBlockedPending();
-      return outcome;
-    } finally {
-      placing.delete(id);
-      broadcast();
-    }
-  }
-
   /** 黑名單有變：播放模式待確認區裡命中的點歌自動拒絕（同一條回覆／退款路）。 */
-  let rejectBlockedChain = Promise.resolve();
-  async function runRejectBlockedPending() {
+  async function rejectBlockedPending() {
     const service = twitch();
     const pm = player();
     if (!service || !pm || typeof service.getPlayerPendingRequests !== 'function') return;
     for (const request of service.getPlayerPendingRequests()) {
       if (request.importResult?.success || placing.has(request.requestId)) continue;
-      const matched = pm.requestBlockMatch({ videoId: request.videoId, title: request.title, channel: request.author, channelId: request.assessment?.channelId });
-      if (!matched) continue;
+      const block = pm.requestBlockMatch({ videoId: request.videoId, title: request.title, channel: request.author, channelId: request.assessment?.channelId });
+      if (!block) continue;
       try {
-        const res = await reject(request.requestId);
-        if (res.ok) emitToControl('player:request:notice', { kind: 'blocked', title: request.title, requester: request.requester, reason: matched.reason || '' });
+        await reject(request.requestId);
+        emitToControl('player:request:notice', { kind: 'blocked', title: request.title, requester: request.requester, reason: block.reason || '' });
       } catch (err) { log.warn(`黑名單自動拒絕點歌失敗：${err.message}`); }
     }
-  }
-
-  function rejectBlockedPending() {
-    rejectBlockedChain = rejectBlockedChain.then(runRejectBlockedPending, runRejectBlockedPending);
-    return rejectBlockedChain;
   }
 
   /** 給 twitch.setRequestRouter：播放模式關著回 null（直播照舊）。不會丟錯。 */
@@ -236,7 +196,7 @@ function createPlayerRequests({ getPlayerMode, getTwitchService, emitToControl =
     return result;
   }
 
-  return { route: safeRoute, list, snapshot, broadcast, place, reject, block, setMode, rejectBlockedPending, PLACEMENTS };
+  return { route: safeRoute, list, snapshot, broadcast, place, reject, setMode, rejectBlockedPending, PLACEMENTS };
 }
 
 module.exports = { createPlayerRequests, PLACEMENTS };

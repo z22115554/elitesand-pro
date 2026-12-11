@@ -39,7 +39,7 @@ function wireFakeJobs() {
     ],
     currentTrack: null,
   };
-  const calls = { cancel: [], analyze: [], kill: 0, libraryUpdates: [] };
+  const calls = { cancel: [], analyze: [], kill: 0 };
   let attempt = 0;
   supervisor.probe = async () => ({ cudaAvailable: true });
   supervisor.analyze = (params) => { calls.analyze.push(params); attempt += 1; return `attempt-${attempt}`; };
@@ -52,7 +52,6 @@ function wireFakeJobs() {
     playState,
     persistState: () => {},
     broadcastState: () => {},
-    updateLibraryMeta: (id, patch) => calls.libraryUpdates.push({ id, patch }),
   });
   const progress = () => emitted.filter((e) => e.event === 'sections:progress').map((e) => e.payload);
   return { playState, calls, progress };
@@ -68,50 +67,6 @@ test('A4：模型原始標籤 pre-chorus 寫回前正規化成 pre_chorus', asyn
   const track = playState.playlist[0];
   assert.equal(track.sectionsStatus, 'done');
   assert.deepEqual(track.sections.map((s) => s.label), ['intro', 'pre_chorus']);
-  assert.equal(jobs.isGpuBusy(), false);
-});
-
-test('初次段落分析回傳空清單不宣告成功，並繼續下一首', async () => {
-  const { playState, calls, progress } = wireFakeJobs();
-  await jobs.startJobForTrack('t1', { inputPath: 'a.mp3' });
-  await jobs.startJobForTrack('t2', { inputPath: 'b.mp3' });
-
-  supervisor.emitter.emit('result', { id: 'attempt-1', result: { sections: [] } });
-  assert.equal(playState.playlist[0].sectionsStatus, 'failed');
-  assert.equal(playState.playlist[0].sections, undefined);
-  assert.equal(progress().findLast((p) => p.trackId === 't1')?.error, 'NO_OUTPUT');
-  assert.equal(progress().some((p) => p.trackId === 't1' && p.stage === 'done'), false);
-  await flush();
-  assert.equal(calls.analyze.length, 2);
-  supervisor.emitter.emit('result', {
-    id: 'attempt-2', result: { sections: [{ start: 0, end: 2, label: 'verse' }] },
-  });
-  assert.equal(playState.playlist[1].sectionsStatus, 'done');
-  assert.equal(jobs.isGpuBusy(), false);
-});
-
-test('重跑段落分析沒有有效段落時保留清單與正在播放的舊段落', async () => {
-  const { playState, calls, progress } = wireFakeJobs();
-  const previous = [{ start: 0, end: 2, label: 'chorus' }];
-  const [track] = playState.playlist;
-  Object.assign(track, { sections: previous, sectionsStatus: 'done' });
-  playState.currentTrack = { ...track };
-  await jobs.startJobForTrack(track.id, { inputPath: 'a.mp3' });
-
-  supervisor.emitter.emit('result', {
-    id: 'attempt-1',
-    result: { sections: [
-      { start: 2, end: 1, label: 'intro' },
-      { start: 0, end: 1, label: '' },
-      { start: -2, end: -1, label: 'verse' },
-    ] },
-  });
-  assert.equal(track.sectionsStatus, 'failed');
-  assert.equal(playState.currentTrack.sectionsStatus, 'failed');
-  assert.equal(track.sections, previous);
-  assert.equal(playState.currentTrack.sections, previous);
-  assert.deepEqual(calls.libraryUpdates.at(-1), { id: track.id, patch: { sectionsStatus: 'failed' } });
-  assert.equal(progress().at(-1)?.error, 'NO_OUTPUT');
   assert.equal(jobs.isGpuBusy(), false);
 });
 

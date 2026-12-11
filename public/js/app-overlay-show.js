@@ -127,9 +127,6 @@
   el('overlay-show-skip')?.addEventListener('click', () => SocketClient.sendWithCallback('overlay-show:skip', {}, () => {}));
 
   SocketClient.on('overlay-show:settings', render);
-  SocketClient.on('overlay-show:settings-not-persisted', () => {
-    toast(t('overlayShow.settingsNotPersisted'), 'warning');
-  });
   window.addEventListener('i18n:change', renderRaidSummary);
   SocketClient.on('connection-change', (connected) => { if (connected) load(); });
   load();

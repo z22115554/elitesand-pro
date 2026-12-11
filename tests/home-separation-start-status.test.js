@@ -140,37 +140,3 @@ test('retry only counts each failed song once and skips non-failed songs', async
   assert.deepEqual(h.requests, [['/api/library/song1/separate', 'POST']]);
   assert.deepEqual(h.toasts, [['home.ai.queueAllPartial:1', 'warning']]);
 });
-
-test('batch and failed-only retry explain when readiness cannot be read, then allow a manual retry', async () => {
-  for (const onlyFailed of [false, true]) {
-    let checks = 0;
-    const h = panel(async () => response(200, { ok: true, queued: true }), {
-      async ready() {
-        if (++checks === 1) throw new Error('synthetic-private-readiness-detail');
-        return true;
-      },
-    });
-    h.ctx.state.playlist = [{ id: 'song1', separationStatus: 'failed' }];
-    h.ctx.statusOf = track => ({ key: track.separationStatus });
-    const batch = () => vm.runInContext(`queueAll(${onlyFailed})`, h.ctx);
-    await assert.doesNotReject(batch);
-    assert.deepEqual(h.requests, []);
-    assert.deepEqual(h.toasts, [['aiInstall.statusFailed', 'error']]);
-    assert.deepEqual(h.logs, ['[HomeAI] SEPARATION_BUNDLE_STATUS_UNAVAILABLE']);
-    assert.equal(h.ctx.queueingAll, false);
-    assert.equal(h.ctx.installed, false);
-    await batch();
-    assert.equal(checks, 2);
-    assert.deepEqual(h.requests, [['/api/library/song1/separate', 'POST']]);
-    assert.equal(h.toasts.length, 1);
-  }
-});
-
-test('declining the batch readiness prompt remains silent and sends nothing', async () => {
-  const h = panel(async () => assert.fail('no separation should be requested'), { ready: async () => false });
-  await h.batch();
-  assert.equal(h.ctx.queueingAll, false);
-  assert.deepEqual(h.requests, []);
-  assert.deepEqual(h.toasts, []);
-  assert.deepEqual(h.logs, []);
-});

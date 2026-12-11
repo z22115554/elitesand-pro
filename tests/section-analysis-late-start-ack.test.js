@@ -8,13 +8,13 @@ const start = source.indexOf('  let currentJob =');
 const end = source.indexOf('  async function cancelAnalysis()', start);
 assert.ok(start >= 0 && end > start);
 
-function fixture(locale = null) {
+function fixture() {
   const calls = [], resolves = [], events = new Map();
   const track = { id: 'song-fixture', title: 'Synthetic title' };
   const dom = { progress: {}, runBtn: {}, cancelBtn: {}, stage: {}, percent: {}, result: {}, trackLabel: {} };
   const win = { VKState: { getCurrentTrack: () => track } };
   const context = {
-    dom, window: win, t: (key, vars) => locale ? require('../public/js/i18n').catalogs[locale][key] : key + (vars?.count != null ? ':' + vars.count : ''),
+    dom, window: win, t: (key, vars) => key + (vars?.count != null ? ':' + vars.count : ''),
     performance: { now: () => 32 }, setInterval: () => 1, clearInterval() {},
     SocketClient: { on(name, handler) { events.set(name, handler); } },
     PinAuth: { fetchWithPin(url, options) {
@@ -72,23 +72,4 @@ test('accepted reply without a progress event starts with a finite value and res
   await waiting;
   assert.equal(g.dom.stage.textContent, 'aiJob.queued');
   assert.equal(g.dom.percent.textContent, '0%');
-});
-
-
-test('未找到可用段落時，五語面板顯示重試提示而非錯誤碼，舊受理回覆不蓋掉提示', async () => {
-  const { catalogs } = require('../public/js/i18n');
-  const locales = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
-  const expected = locales.map((locale) => catalogs[locale]['sections.failedNoOutput']);
-  assert.ok(expected.every((msg) => typeof msg === 'string' && msg.length > 10));
-  assert.equal(new Set(expected).size, locales.length);
-  for (const [i, locale] of locales.entries()) {
-    const f = fixture(locale);
-    const pending = f.start();
-    f.event('error', { error: 'NO_OUTPUT', errorMessage: 'NO_OUTPUT: section analysis produced no usable segments' });
-    f.success();
-    await pending;
-    assert.equal(f.dom.result.textContent, expected[i], locale);
-    assert.equal(f.dom.progress.hidden, true, locale);
-    assert.equal(f.dom.runBtn.disabled, false, locale);
-  }
 });

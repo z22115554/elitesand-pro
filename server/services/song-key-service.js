@@ -210,10 +210,7 @@ function createSongKeyService({
       if (state.status === 'ready' && !sourceMatches(trackId)) continue;
       if (state.status === 'failed' && !notifyFailure) continue;
       try {
-        const update = { trackId, status: state.status, result: state.result || null };
-        // Only expose the actionable component code, never decoder paths or errors.
-        if (state.code === 'FFMPEG_MISSING') update.code = state.code;
-        onUpdate(update);
+        onUpdate({ trackId, status: state.status, result: state.result || null });
       } catch (err) {
         log?.warn(`歌曲調性通知失敗: ${err.message}`);
       }

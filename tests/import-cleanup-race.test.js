@@ -48,7 +48,7 @@ for (const registered of [true, false]) {
       const io = { to: () => ({ emit() {} }), emit() {} };
       wireLibrary(io, socket, { playState: { playlist: [], currentTrack: null },
         onLibraryChanged() {}, getLibrary: () => library.getLibrary() });
-      const request = (event, data = {}) => new Promise(resolve => handlers[event](data, resolve));
+      const request = event => new Promise(resolve => handlers[event]({}, resolve));
       (async () => {
         const importing = audio.processYouTube(url, { requestId: 'cleanup-race' });
         importing.catch(() => {});
@@ -56,7 +56,7 @@ for (const registered of [true, false]) {
         assert.equal(fs.existsSync(path.join(media, original)), true);
         const preview = await request('library:cleanupAudioPreview');
         assert.equal(fs.existsSync(path.join(media, original)), true, 'preview is read-only');
-        const cleanup = await request('library:cleanupAudio', { previewId: preview.previewId });
+        const cleanup = await request('library:cleanupAudio');
         const existsDuringLookup = fs.existsSync(path.join(media, original));
         releaseLyrics({ type: 'lrc', lyrics: '[00:01]test', parsedLyrics: [{ time: 1000, text: 'test' }] });
         let imported = null, error = null;
@@ -113,52 +113,4 @@ test('download completion requires a nonempty regular file in the actual output 
     env: { ...process.env, ELITESAND_DATA_DIR: path.join(root, 'data'),
       ELITESAND_DOWNLOADS_DIR: path.join(root, 'media'), ELITESAND_LOGS_DIR: path.join(root, 'logs') } });
   assert.match(output, /validated actual files/);
-});
-
-test('cleanup confirms only unchanged files from the same preview that are still eligible', t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-cleanup-preview-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const script = `
-    const assert = require('node:assert/strict'), fs = require('fs'), path = require('path');
-    const { Server } = require('socket.io'), { io: connect } = require(path.resolve(require.resolve('socket.io'), '../../client-dist/socket.io.js'));
-    const library = require('./server/services/library-store');
-    const wireLibrary = require('./server/routes/handlers/library');
-    const dir = process.env.ELITESAND_DOWNLOADS_DIR;
-    const playlist = [{ filename: 'newly-eligible.mp3' }];
-    const io = new Server(0);
-    fs.mkdirSync(dir, { recursive: true });
-    for (const [i, name] of ['approved', 'newly-eligible', 'replaced', 'now-playing'].entries()) {
-      const id = String(i).repeat(11);
-      library.rememberImport({ id, title: name, filename: name + '.mp3', url: 'https://youtu.be/' + id });
-      fs.writeFileSync(path.join(dir, name + '.mp3'), 'fixture');
-    }
-    io.on('connection', socket => wireLibrary(io, socket, { playState: { playlist } }));
-    const url = 'http://127.0.0.1:' + io.httpServer.address().port;
-    const a = connect(url, { transports: ['websocket'] }), b = connect(url, { transports: ['websocket'] });
-    const request = (socket, event, data) => socket.timeout(2500).emitWithAck(event, data);
-    (async () => {
-      try {
-        const preview = await request(a, 'library:cleanupAudioPreview', null);
-        assert.equal(preview.deleted, 3);
-        playlist.splice(0, 1, { filename: 'now-playing.mp3' });
-        fs.writeFileSync(path.join(dir, 'replaced.mp3'), 'redownloaded audio');
-        const payload = { previewId: preview.previewId };
-        const result = await request(a, 'library:cleanupAudio', payload);
-        assert.deepEqual(fs.readdirSync(dir).sort(), ['newly-eligible.mp3', 'now-playing.mp3', 'replaced.mp3']);
-        assert.equal(result.deleted, 1);
-        assert.equal(result.freedBytes, 7);
-        assert.equal((await request(a, 'library:cleanupAudio', payload)).error, 'preview_required');
-        const next = await request(a, 'library:cleanupAudioPreview', null);
-        assert.equal(next.deleted, 2);
-        assert.equal((await request(b, 'library:cleanupAudio', { previewId: next.previewId })).error, 'preview_required');
-        assert.equal((await request(a, 'library:cleanupAudio', { previewId: next.previewId })).deleted, 2);
-        assert.deepEqual(fs.readdirSync(dir), ['now-playing.mp3']);
-      } finally {
-        a.close(); b.close(); await io.close();
-      }
-    })().catch(error => { console.error(error); process.exitCode = 1; });
-  `;
-  execFileSync(process.execPath, ['-e', script], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 15000,
-    env: { ...process.env, ELITESAND_DATA_DIR: path.join(root, 'data'),
-      ELITESAND_DOWNLOADS_DIR: path.join(root, 'media'), ELITESAND_LOGS_DIR: path.join(root, 'logs') } });
 });

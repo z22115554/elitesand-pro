@@ -155,14 +155,13 @@ test('the OBS text renderer retains whole Unicode code points and draws an in-ra
     f.send('play:track', { id: 'song-' + run, autoplay: true, lyrics: text, lyricsType: 'txt', duration });
     f.send('lyrics:sync', { currentTime: sample, duration, seeking: true });
     f.tick(0);
-    const progress = Number(f.element('obs-progress-fill').style.transform.match(/scaleX\(([^)]+)\)/)?.[1]);
-    assert.ok(Math.abs(progress - Math.max(0, Math.min(1, sample / duration))) < 1e-8);
     f.send('lyrics:sync', { currentTime: 0, duration, seeking: true });
     f.send('play:seek', 0);
     assert.equal(f.visible(), text);
     const [line] = f.element('lyrics-active').children;
     assert.deepEqual(line.children[0].children.map((child) => child.textContent), Array.from(text));
-    assert.equal(f.element('obs-progress-fill').style.transform, 'scaleX(0)');
+    const progress = Number(f.element('obs-progress-fill').style.transform.match(/scaleX\(([^)]+)\)/)?.[1]);
+    assert.ok(Math.abs(progress - Math.max(0, Math.min(1, sample / duration))) < 1e-8);
   }
 });
 

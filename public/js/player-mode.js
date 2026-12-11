@@ -48,7 +48,7 @@
     lyricsStatus: $('pm-lyrics-status'), swap: $('pm-lyrics-swap'),
     offsetValue: $('pm-offset-value'), align: $('pm-offset-align'), offsetReset: $('pm-offset-reset'),
     tiles: $('pm-tiles'), copyObs: $('pm-copy-obs'),
-    reqMode: $('pm-req-mode'), reqOffline: $('pm-req-offline'), reqOpenTwitch: $('pm-req-open-twitch'), reqSettings: $('pm-req-settings'), reqList: $('pm-req-list'),
+    reqMode: $('pm-req-mode'), reqOffline: $('pm-req-offline'), reqList: $('pm-req-list'),
     barArt: $('pm-bar-art'), barTitle: $('pm-bar-title'), barArtist: $('pm-bar-artist'),
     full: $('pm-full'), fullArt: $('pm-full-art'), fullTitle: $('pm-full-title'), fullArtist: $('pm-full-artist'), fullLyrics: $('pm-full-lyrics'),
     fullOpen: $('pm-full-open'), fullToggle: $('pm-full-toggle'), fullClose: $('pm-full-close'),
@@ -71,11 +71,10 @@
   let startPending = false;
   let lastSyncAt = 0;
   let searchController = null;
+  let searchGeneration = 0;
   let noticeTimer = null;
   let popover = null;
   let seeking = false;
-  let audioGeneration = 0;
-  let seekGesture = null;
 
   // ═══════════════════════ 小工具 ═══════════════════════
 
@@ -203,8 +202,6 @@
   // ═══════════════════════ 音訊引擎 ═══════════════════════
 
   function stopAudio() {
-    audioGeneration++;
-    seeking = false;
     audio.pause();
     audio.removeAttribute('src');
     try { audio.load(); } catch (_) { /* 已經是空的 */ }
@@ -354,9 +351,8 @@
     now = payload || null;
     if (now) known.set(now.key, { ...known.get(now.key), ...now });
     renderNow();
-    // Invalidate the preview before painting this snapshot, even if playback is paused.
-    renderOutput();
     renderPreview();
+    renderOutput();
     reconcile();
   });
   SocketClient.on('player:mode', (payload) => switcher.fromServer(payload?.mode));
@@ -468,22 +464,14 @@
     });
   });
 
-  function setListView(next) {
-    // 離開搜尋時中止串流，讓正在看的清單不受晚到的結果或錯誤影響。
-    const previous = searchController;
-    searchController = null;
-    view = next;
-    previous?.abort();
-  }
-
   function openQueue() {
-    setListView({ kind: 'queue', id: null, query: '' });
+    view = { kind: 'queue', id: null, query: '' };
     viewItems = [];
     renderAll();
   }
 
   async function openPlaylist(id) {
-    setListView({ kind: 'playlist', id, query: '' });
+    view = { kind: 'playlist', id, query: '' };
     viewItems = [];
     renderList(t('playerMode.list.loading'));
     renderSources();
@@ -496,7 +484,7 @@
   }
 
   async function openLibrary() {
-    setListView({ kind: 'library', id: null, query: '' });
+    view = { kind: 'library', id: null, query: '' };
     viewItems = [];
     renderList(t('playerMode.list.loading'));
     renderSources();
@@ -508,8 +496,7 @@
   }
 
   async function openAccountPlaylist(id) {
-    const requestedView = { kind: 'account', id, query: '' };
-    setListView(requestedView);
+    view = { kind: 'account', id, query: '' };
     viewItems = [];
     renderList(t('playerMode.list.loading'));
     renderSources();
@@ -518,8 +505,7 @@
       const res = await PinAuth.fetchWithPin(`/api/player/account/playlists/${encodeURIComponent(id)}/open`, { method: 'POST' });
       data = await res.json().catch(() => ({}));
     } catch (_) { data = { code: 'PLAYLIST_READ_FAILED' }; }
-    // A → B → A can leave an older request for the same playlist in flight.
-    if (view !== requestedView) return;
+    if (view.kind !== 'account' || view.id !== id) return;
     if (!data.success) {
       renderList(t(data.code === 'EMPTY_PLAYLIST' ? 'playerMode.empty.playlist' : 'playerMode.account.list.openFailed'));
       return;
@@ -655,12 +641,7 @@
     if (view.kind === 'account') openQueue(); else renderSources();
   });
 
-  let latestPlaylistAdd = 0;
   async function addPlaylistLink(url) {
-    const source = view;
-    const request = ++latestPlaylistAdd;
-    // 歌單仍會儲存並提示結果；慢回覆不應把人帶離新頁面或帶回上一份匯入。
-    const ownsView = () => mode === 'player' && view === source && request === latestPlaylistAdd;
     showListMessage(t('playerMode.playlist.loading'));
     try {
       const res = await PinAuth.fetchWithPin('/api/player/playlists', {
@@ -669,10 +650,10 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) throw new Error(data.error || data.code || String(res.status));
       toast(data.existing ? t('playerMode.playlist.exists') : t('playerMode.playlist.added', { title: data.playlist.title, count: data.playlist.count }), 'success');
-      if (ownsView()) openPlaylist(data.playlist.id);
+      openPlaylist(data.playlist.id);
     } catch (error) {
       toast(t('playerMode.playlist.failed', { message: error.message }), 'error');
-      if (ownsView()) renderAll();
+      renderAll();
     }
   }
 
@@ -680,7 +661,6 @@
     try {
       const res = await PinAuth.fetchWithPin(`/api/player/playlists/${encodeURIComponent(playlist.id)}/refresh`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
-      if (data.code === 'PLAYLIST_REFRESH_SUPERSEDED') return;
       if (!res.ok || !data.success) throw new Error(data.error || data.code || String(res.status));
       toast(t('playerMode.playlist.refreshed', { title: data.playlist.title }), 'success');
       if (view.kind === 'playlist' && view.id === playlist.id) openPlaylist(playlist.id);
@@ -723,38 +703,10 @@
     addPlaylistLink(url);
   });
 
-  let cacheClearPending = false;
   els.cacheClear.addEventListener('click', async () => {
-    if (cacheClearPending) return;
-    cacheClearPending = true;
-    // aria-disabled keeps the keyboard focus while the guard prevents duplicate requests.
-    els.cacheClear.setAttribute('aria-disabled', 'true');
-    els.cacheClear.setAttribute('aria-busy', 'true');
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
-    let code;
-    try {
-      const res = await PinAuth.fetchWithPin('/api/player/cache/clear', { method: 'POST', signal: controller.signal });
-      if (res.status === 401 || res.status === 403) code = 'CACHE_CLEAR_ACCESS';
-      else if (!res.ok) code = 'CACHE_CLEAR_REJECTED';
-      else {
-        const data = await res.json().catch(() => null);
-        if (data?.success === true) {
-          toast(t('playerMode.toast.cacheCleared'), 'success');
-          return;
-        }
-        code = 'CACHE_CLEAR_INVALID_REPLY';
-      }
-    } catch (_) {
-      code = 'CACHE_CLEAR_NO_RESPONSE';
-    } finally {
-      clearTimeout(timeout);
-      cacheClearPending = false;
-      els.cacheClear.removeAttribute('aria-busy');
-      els.cacheClear.removeAttribute('aria-disabled');
-    }
-    console.warn('[PlayerMode] ' + code);
-    toast(t(code === 'CACHE_CLEAR_ACCESS' ? 'playerMode.toast.cacheClearAccess' : 'playerMode.toast.cacheClearUnconfirmed'), 'error');
+    const res = await PinAuth.fetchWithPin('/api/player/cache/clear', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) toast(t('playerMode.toast.cacheCleared'), 'success');
   });
 
   // ─── 佇列搜尋框：打字就篩；Esc 先清字，再按一次離開輸入框 ───
@@ -801,34 +753,33 @@
 
   async function runSearch(query) {
     if (query.length < 2 || query.length > 100 || !window.AppShared?.requestYouTubeSearch) return;
-    const searchView = { kind: 'search', id: null, query };
-    setListView(searchView);
+    searchController?.abort();
     const controller = new AbortController();
     searchController = controller;
+    const generation = ++searchGeneration;
+    view = { kind: 'search', id: null, query };
     viewItems = [];
     renderSources();
     renderList(t('playerMode.list.searching'));
     let results = [];
     try {
       await window.AppShared.requestYouTubeSearch({ query, limit: 10, requestId: `pm-search-${Date.now()}` }, (data) => {
-        if (view !== searchView || controller.signal.aborted) return;
+        if (generation !== searchGeneration) return;
         const byId = new Map(results.map((r) => [r.videoId, r]));
         for (const r of Array.isArray(data.results) ? data.results : []) if (r?.videoId && !r.unavailable) byId.set(r.videoId, r);
         results = [...byId.values()].slice(0, 30);
-        annotateSearch(results, searchView);
+        annotateSearch(results, generation);
       }, controller);
     } catch (error) {
-      if (view !== searchView || controller.signal.aborted) return;
+      if (generation !== searchGeneration || controller.signal.aborted) return;
       if (!results.length) renderList(t('playerMode.empty.searchFailed', { message: error.message }));
-    } finally {
-      if (searchController === controller) searchController = null;
     }
   }
 
-  async function annotateSearch(results, searchView) {
+  async function annotateSearch(results, generation) {
     const items = results.map((r) => ({ key: `yt:${r.videoId}`, title: r.title, channel: r.channel, artist: r.channel, duration: r.duration }));
     const result = await send('player:annotate', { items });
-    if (view !== searchView) return;
+    if (generation !== searchGeneration || view.kind !== 'search') return;
     viewItems = result.ok ? result.items : [];
     renderAll();
   }
@@ -1077,23 +1028,13 @@
   }
 
   async function addToBlacklist(item) {
-    const requestView = view;
     const result = await send('player:blacklist:add', { key: item.key });
-    if (!result.ok) {
-      toast(t('playerMode.toast.failed', { message: result.error || result.code || '' }), 'error');
-      return;
+    if (result.ok) toast(result.exists ? t('playerMode.toast.blacklistExists') : t('playerMode.toast.blacklisted'), 'success');
+    else toast(t('playerMode.toast.failed', { message: result.error || result.code || '' }), 'error');
+    if (view.kind !== 'queue') {
+      const refreshed = await send('player:annotate', { items: viewItems });
+      if (refreshed.ok) { viewItems = refreshed.items; renderAll(); }
     }
-    toast(result.exists ? t('playerMode.toast.blacklistExists') : t('playerMode.toast.blacklisted'), 'success');
-    // 佇列由伺服器推送。其他清單只重查這首：批次 annotate 有筆數上限，不能拿回覆取代清單。
-    if (view !== requestView || view.kind === 'queue' || !viewItems.some((row) => row.key === item.key)) return;
-    const refreshed = await send('player:annotate', { items: [item] });
-    const row = refreshed.ok && Array.isArray(refreshed.items) ? refreshed.items[0] : null;
-    if (view !== requestView || row?.key !== item.key || row.status !== 'blocked' ||
-      !viewItems.some((entry) => entry.key === item.key)) return;
-    const blocked = { status: row.status, reason: row.reason };
-    viewItems = viewItems.map((entry) => entry.key === item.key ? { ...entry, ...blocked } : entry);
-    if (known.has(item.key)) known.set(item.key, { ...known.get(item.key), ...blocked });
-    renderAll();
   }
 
   function renderNowState() {
@@ -1156,41 +1097,16 @@
     els.seek.style.setProperty('--pm-fill', `${duration ? Math.min(100, (current / duration) * 100) : 0}%`);
   }
 
-  // 一次拖曳只屬於按下時載入的音檔；換歌又換回同曲也算不同次載入。
-  els.seek.addEventListener('pointerdown', (event) => {
-    if (event.button === 0 && event.isPrimary) seekGesture = { generation: audioGeneration, pointerId: event.pointerId };
-  });
-  function finishSeekPointer(event) {
-    const gesture = seekGesture;
-    if (!gesture || gesture.pointerId !== event.pointerId) return;
-    if (event.type === 'pointercancel') gesture.cancelled = true;
-    // 滑桿原生的 change 可能在 pointerup 之後才發，讓它先判斷原手勢。
-    setTimeout(() => {
-      if (seekGesture !== gesture) return;
-      seekGesture = null;
-      seeking = false;
-      renderProgress();
-    }, 0);
-  }
-  window.addEventListener('pointerup', finishSeekPointer, true);
-  window.addEventListener('pointercancel', finishSeekPointer, true);
   els.seek.addEventListener('input', () => {
-    seekGesture ||= { generation: audioGeneration };
-    if (!loadedKey || seekGesture.cancelled || seekGesture.generation !== audioGeneration) return;
     seeking = true;
+    if (!loadedKey) return;
     const time = Number(els.seek.value) / 10;
     els.timeCur.textContent = fmtTime(time);
     els.seek.style.setProperty('--pm-fill', `${(Number(els.seek.value) / Number(els.seek.max || 1)) * 100}%`);
   });
   els.seek.addEventListener('change', () => {
-    const gesture = seekGesture;
-    seekGesture = null;
     seeking = false;
-    if (mode !== 'player' || !loadedKey || !audioReady ||
-        (gesture && (gesture.cancelled || gesture.generation !== audioGeneration))) {
-      renderProgress();
-      return;
-    }
+    if (!loadedKey || !audioReady) return;
     const time = Number(els.seek.value) / 10;
     audio.currentTime = time;
     SocketClient.send('player:seek', { key: loadedKey, time });
@@ -1689,8 +1605,7 @@
     if (!els.reqMode) return;
     const connected = !!requests.twitch?.connected;
     els.reqMode.hidden = !connected;
-    if (els.reqSettings) els.reqSettings.hidden = !connected;
-    if (els.reqOffline) els.reqOffline.hidden = connected;
+    els.reqOffline.hidden = connected;
     els.reqMode.querySelectorAll('[data-pm-req-mode]').forEach((button) => {
       const on = button.dataset.pmReqMode === requests.requestMode;
       button.setAttribute('aria-checked', on ? 'true' : 'false');
@@ -1736,11 +1651,6 @@
         button(t('playerMode.requests.action.end'), 'pm-mini', () => placeRequest(item, 'end')),
         button(t('playerMode.requests.action.reject'), 'pm-mini pm-mini--danger', () => rejectRequest(item)),
       );
-      if (item.videoId) {
-        const blockBtn = button(t('playerMode.requests.action.block'), 'pm-mini pm-mini--danger', () => blockRequest(item));
-        blockBtn.title = t('playerMode.requests.action.blockHint');
-        acts.append(blockBtn);
-      }
     }
     row.append(info, acts);
     return row;
@@ -1770,31 +1680,6 @@
     if (result.ok) toast(t(item.source === 'channel-points' ? 'playerMode.requests.toast.rejectedRefund' : 'playerMode.requests.toast.rejected'), 'info');
     else toast(t('playerMode.requests.toast.syncFailed'), 'error');
   }
-
-  async function blockRequest(item) {
-    if (reqBusy.has(item.requestId)) return;
-    reqBusy.add(item.requestId);
-    renderRequests();
-    const result = await send('player:request:block', { requestId: item.requestId });
-    reqBusy.delete(item.requestId);
-    renderRequests();
-    if (result.ok) {
-      toast(t(item.source === 'channel-points' ? 'playerMode.requests.toast.blockedRefund' : 'playerMode.requests.toast.blocked', { title: item.title || '' }), 'info');
-      if (result.synced === false) toast(t('playerMode.requests.toast.syncMismatch'), 'warning');
-    } else if (result.code === 'SETTLEMENT_FAILED') {
-      toast(t('playerMode.requests.toast.syncFailed'), 'error');
-    } else {
-      toast(t('playerMode.toast.failed', { message: result.code || '' }), 'error');
-    }
-  }
-
-  function openTwitchSettings() {
-    document.querySelector('.nav-item[data-nav="twitch"]')?.click();
-    if (switcher.current() !== 'live' || switcher.pending()) switcher.request('live');
-  }
-
-  els.reqOpenTwitch?.addEventListener('click', openTwitchSettings);
-  els.reqSettings?.addEventListener('click', openTwitchSettings);
 
   els.reqMode?.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-pm-req-mode]');
@@ -1849,10 +1734,5 @@
   window.PlayerMode = Object.freeze({
     isActive: () => mode === 'player',
     mode: () => mode,
-    getAudioDiagnostics: () => ({
-      playerAudioPaused: audio.paused,
-      playerAudioMuted: audio.muted,
-      playerAudioVolumePct: Math.round((audio.volume || 0) * 100),
-    }),
   });
 }());

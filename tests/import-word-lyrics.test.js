@@ -123,27 +123,3 @@ test('.krc is accepted by the upload filter, the file pickers and the panel vali
     assert.equal(JSON.parse(row[1]).length, 5);
   }
 });
-
-test('enhanced LRC paste keeps explicit word separators without changing lyric timing', () => {
-  const paste = routeHandler('/lyrics/paste');
-  const res = fakeRes();
-  const input = [
-    '[offset:125]',
-    '[00:01.00]<00:01.00>Sky<00:01.20> <00:01.30>blue<00:01.60>',
-    '[00:02.00]v1: <00:02.00>Stay<00:02.20>   here<00:02.60> <00:03.00>',
-    '[00:04.00]<00:04.00>Hel<00:04.12>lo <00:04.30>there<00:05.00>',
-    '[00:06.00]<00:06.00>星<00:06.12>空<00:06.30>',
-  ].join('\n');
-  paste({ body: { content: input } }, res);
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.payload.lyricsType, 'krc');
-  assert.equal(res.payload.offset, 125);
-  assert.deepEqual(summary(res.payload.parsedLyrics), [
-    [1000, 'Sky blue', ['Sky@0+200', 'blue@300+300']],
-    [2000, 'Stay here', ['Stay@0+200', 'here@200+400']],
-    [4000, 'Hello there', ['Hel@0+120', 'lo@120+180', 'there@300+700']],
-    [6000, '星空', ['星@0+120', '空@120+180']],
-  ]);
-  assert.deepEqual(res.payload.parsedLyrics.slice(0, 2).map(line => line.words.map(word => word.text)),
-    [['Sky ', 'blue'], ['Stay ', 'here']]);
-});

@@ -77,25 +77,17 @@ class PracticePitchDetector extends AudioWorkletProcessor {
     if (rms < 0.0006) return { f0: 0, clarity: 0, rms };
     const W = x.length / 2, d = this.d, minT = Math.max(2, Math.floor(this.rate / 1400)), maxT = Math.min(W - 1, Math.ceil(this.rate / 65));
     d[0] = 1;
-    let run = 0, best = -1, falling = false, neededThrough = maxT;
+    let run = 0;
     for (let tau = 1; tau <= maxT; tau++) {
       let s = 0;
       // 兩個比較區段的共同中心須對齊回報時間；固定從 0 開始會把滑音估成十多毫秒前的音高。
       const first = (x.length - W - tau) >> 1;
       for (let i = first; i < first + W; i++) { const q = x[i] - x[i + tau]; s += q * q; }
       run += s; d[tau] = run > 0 ? s * tau / run : 1;
-
-      // The first below-threshold valley is final once its descent stops.
-      // Keep its interpolation neighbor and the half-period neighborhood for octave checks.
-      if (best < 0) {
-        if (falling && (tau === maxT || !(d[tau] < d[tau - 1]))) {
-          best = tau - 1;
-          neededThrough = Math.min(maxT, Math.max(best + 1, minT + 2, Math.round(best / 2) + 4));
-        } else if (tau >= minT && tau < maxT && d[tau] < 0.15) {
-          falling = true;
-        }
-      }
-      if (best >= 0 && tau >= neededThrough) break;
+    }
+    let best = -1;
+    for (let tau = minT; tau < maxT; tau++) {
+      if (d[tau] < 0.15) { while (tau + 1 < maxT && d[tau + 1] < d[tau]) tau++; best = tau; break; }
     }
     if (best < 0) {
       // 沒有點低於門檻：退而取全域最低點（YIN 原始做法），夠清楚才採用

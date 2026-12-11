@@ -375,8 +375,6 @@
     let repairMode = false;
     let lastCheck = null;
     let checkTimer = null;
-    let checkRevision = 0;
-    let updatePending = false;
 
     const applyCheck = (data) => {
       lastCheck = data;
@@ -413,21 +411,18 @@
     };
 
     const checkVersion = async (force = false) => {
-      if (updatePending) return;
-      const revision = ++checkRevision;
       clearTimeout(checkTimer);
       dom.ytdlpCheckBtn.disabled = true;
       try {
         const response = await fetch(force ? '/api/ytdlp/check?force=1' : '/api/ytdlp/check', { cache: 'no-store' });
         if (!response.ok) throw new Error('檢查失敗');
         const data = await response.json();
-        if (revision !== checkRevision) return;
         applyCheck(data);
         if (data.failureReason === 'updating') checkTimer = setTimeout(checkVersion, 2000);
       } catch (_) {
-        if (revision === checkRevision) applyCheck({ available: false, failureReason: 'error' });
+        applyCheck({ available: false, failureReason: 'error' });
       } finally {
-        if (revision === checkRevision) dom.ytdlpCheckBtn.disabled = false;
+        dom.ytdlpCheckBtn.disabled = false;
       }
     };
 
@@ -436,26 +431,18 @@
       showMsg('');
       checkVersion(true);
     });
-    const showUpdateProgress = () => {
-      if (repairMode) dom.ytdlpVersion.textContent = t('system.ytdlpUpdating');
-      showMsg(t('system.ytdlpUpdating'));
-    };
     window.addEventListener('i18n:change', () => {
-      if (updatePending) showUpdateProgress();
-      else if (lastCheck) applyCheck(lastCheck);
+      if (lastCheck) applyCheck(lastCheck);
     });
 
     if (dom.ytdlpUpdateBtn) {
       dom.ytdlpUpdateBtn.addEventListener('click', () => {
-        if (updatePending) return;
         const repairing = repairMode;
-        // 更新開始後，先前檢查的結果與錯誤都不能改畫面或解鎖按鈕。
-        updatePending = true;
-        checkRevision++;
         clearTimeout(checkTimer);
         dom.ytdlpUpdateBtn.disabled = true;
         dom.ytdlpCheckBtn.disabled = true;
-        showUpdateProgress();
+        if (repairing) dom.ytdlpVersion.textContent = t('system.ytdlpUpdating');
+        showMsg(t('system.ytdlpUpdating'));
         // 受保護路由：用 PinAuth.fetchWithPin，PIN 啟用時才不會被自己伺服器 401
         const doFetch = (typeof PinAuth !== 'undefined')
           ? PinAuth.fetchWithPin('/api/ytdlp/update', { method: 'POST' })
@@ -477,7 +464,6 @@
           if (repairing) applyCheck({ available: false, failureReason: 'error', repairable: true });
           else showMsg('更新失敗：伺服器無回應。');
         }).finally(() => {
-          updatePending = false;
           dom.ytdlpUpdateBtn.disabled = false;
           dom.ytdlpCheckBtn.disabled = false;
         });

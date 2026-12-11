@@ -43,12 +43,6 @@ function fixture(initial = { status: 'loading' }) {
         return body;
       } }));
     },
-    defer() {
-      let finish;
-      const pending = new Promise(resolve => { finish = resolve; });
-      queue.push(() => pending);
-      return (body, status = 200) => finish({ status, ok: status >= 200 && status < 300, json: () => body });
-    },
     reject: () => queue.push(() => { throw new Error('internal fixture data'); }),
     load: () => ctx.loadGuide(ctx.trackId, ctx.guideToken),
     click: () => ctx.onBuildClick(),
@@ -142,57 +136,4 @@ test('lookup statuses have localized text for all five supported languages', () 
     assert.equal(values.length, 5);
     assert.ok(values.every(s => typeof s === 'string' && s.trim()));
   }
-});
-
-test('切回練唱時，較晚收到的舊音高不會重設已開始唱的一輪', async () => {
-  const f = fixture();
-  const initialReply = f.defer();
-  const revisitReply = f.defer();
-  const initial = f.load();
-  const revisit = f.load();
-  revisitReply({ status: 'ready', guide: { algorithm: 'yin' } });
-  await revisit;
-  initialReply({ status: 'ready', guide: { algorithm: 'yin' } });
-  await initial;
-  assert.equal(f.calls.length, 2, '切回可再查，不被停滯的舊請求擋住');
-  assert.deepEqual(f.actions, [['setGuide', 'song']]);
-});
-
-test('新的明確查詢取得進度後，舊遺失或失敗回覆不能覆蓋', async () => {
-  for (const stale of ['missing', 'error']) {
-    const f = fixture();
-    const oldReply = f.defer();
-    const progressReply = f.defer();
-    const old = f.load();
-    const retry = f.load();
-    progressReply({ status: 'processing', job: { progress: 45 } });
-    await retry;
-    oldReply({ status: 'missing' }, stale === 'error' ? 503 : 200);
-    await old;
-    assert.equal(f.ctx.guideState.progress, 45);
-    assert.equal(f.timers.length, 1);
-    assert.deepEqual(f.warns, []);
-  }
-});
-
-test('舊查詢在等轉繁字典時也不能蓋掉新的音高', async () => {
-  const f = fixture();
-  let release;
-  let starts = 0;
-  const dictionary = new Promise(resolve => { release = resolve; });
-  f.ctx.AppShared.lyricS2T = {
-    enabled: () => true,
-    ensure: () => { starts++; return starts === 1 ? dictionary : Promise.resolve(); },
-  };
-  f.ctx.PracticeScoring.applyLyricText = () => false;
-  f.reply(200, { status: 'ready', guide: { algorithm: 'old' } });
-  const old = f.load();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(starts, 1);
-  f.reply(200, { status: 'ready', guide: { algorithm: 'new' } });
-  await f.load();
-  release();
-  await old;
-  assert.equal(f.ctx.guideState.algorithm, 'new');
-  assert.deepEqual(f.actions, [['setGuide', 'song']]);
 });

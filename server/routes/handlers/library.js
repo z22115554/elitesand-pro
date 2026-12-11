@@ -4,7 +4,6 @@
  * 注意：sendWithCallback → socket.emit(event, data, ack)，故 server 端收到 (data, ack)
  */
 
-const { randomUUID } = require('node:crypto');
 const libraryStore = require('../../services/library-store');
 const savedPlaylists = require('../../services/saved-playlists');
 const bgmPlaylist = require('../../services/bgm-playlist');
@@ -64,13 +63,6 @@ function buildTrackFromEntry(entry, { includeLyrics = true } = {}) {
   };
 }
 
-function isPlayerModeActivePlayback(playerMode) {
-  if (!playerMode || typeof playerMode.isActive !== 'function' || !playerMode.isActive()) return false;
-  if (typeof playerMode.isPlaying === 'function') return !!playerMode.isPlaying();
-  const playback = typeof playerMode.panelState === 'function' ? playerMode.panelState()?.playback : null;
-  return !!(playback && (playback.isPlaying || playback.wantPlay || playback.playing));
-}
-
 /**
  * @param {import('socket.io').Server} io
  * @param {import('socket.io').Socket} socket
@@ -79,9 +71,6 @@ function isPlayerModeActivePlayback(playerMode) {
 function registerLibraryHandlers(io, socket, ctx, {
   onSavedPlaylistsChanged = () => {},
   onLibraryChanged = () => {},
-  isPlayerModePlaying = typeof ctx?.isPlayerModePlaying === 'function'
-    ? ctx.isPlayerModePlaying
-    : () => isPlayerModeActivePlayback(ctx?.playerMode),
 } = {}) {
   const {
     playState, persistState,
@@ -106,16 +95,12 @@ function registerLibraryHandlers(io, socket, ctx, {
       reply({ ok: false, error: 'desktop_only' });
       return;
     }
-    if (playState.isPlaying || (typeof isPlayerModePlaying === 'function' && isPlayerModePlaying())) {
+    if (playState.isPlaying) {
       reply({ ok: false, error: 'stop_playback_first' });
       return;
     }
     try {
-      const migrated = mediaStorage.migrateToParent(data?.parentDir);
-      if (migrated.installerReferencePending) {
-        log.warn('媒體庫原檔保留 [MEDIA_MIGRATION_INSTALLER_REFERENCE_PENDING]');
-      }
-      reply({ ok: true, ...migrated });
+      reply({ ok: true, ...mediaStorage.migrateToParent(data?.parentDir) });
     } catch (error) {
       const failure = mediaStorage.describeMigrationFailure(error);
       log.warn(`媒體庫搬遷未完成 [${failure.diagnostic}]${failure.reason ? ` [${failure.reason}]` : ''}`);
@@ -219,27 +204,17 @@ function registerLibraryHandlers(io, socket, ctx, {
     reply({ ok: true, title, artist });
   });
 
-  // One preview per connected panel; don't expose filesystem names to the client.
-  let cleanupPreview = null;
   function cleanupAudio(data, ack, dryRun = false) {
-    if (typeof ack !== 'function') return;
-    if (!dryRun && (!cleanupPreview || data?.previewId !== cleanupPreview.id)) {
-      log.warn('[MediaCleanup] PREVIEW_REQUIRED');
-      ack({ ok: false, error: 'preview_required' });
-      return;
-    }
-    const preview = dryRun ? { id: randomUUID(), files: new Map() } : cleanupPreview;
-    cleanupPreview = dryRun ? preview : null;
     // 一首歌可能同時引用原檔／人聲／伴奏三個實體資產。播放清單、待命/播放中的
     // currentTrack，以及仍在分離中的來源都不可被 cleanup 刪掉。
     const keep = libraryStore.getProcessingMediaFilenames();
     for (const track of playState.playlist) libraryStore.collectMediaFilenames(track, keep);
     libraryStore.collectMediaFilenames(playState.currentTrack, keep);
-    const result = libraryStore.cleanupAudio(keep, { dryRun, previewFiles: preview.files });
-    if (dryRun) { ack({ ok: true, ...result, previewId: preview.id }); return; }
+    const result = libraryStore.cleanupAudio(keep, { dryRun });
+    if (dryRun) { if (typeof ack === 'function') ack({ ok: true, ...result }); return; }
     emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
     onLibraryChanged();
-    ack({ ok: true, ...result });
+    if (typeof ack === 'function') ack({ ok: true, ...result });
   }
   socket.on('library:cleanupAudio', (data, ack) => cleanupAudio(data, ack));
   socket.on('library:cleanupAudioPreview', (data, ack) => cleanupAudio(data, ack, true));

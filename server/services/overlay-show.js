@@ -134,20 +134,6 @@ function normalizeOff(input, current) {
   return [...seen].sort();
 }
 
-/** 只修改單一樣式，避免另一筆更新先到時被舊的整張停用清單蓋掉。 */
-function applyVariantChange(off, change) {
-  if (!change || typeof change.enabled !== 'boolean' || !Number.isInteger(change.index)) return off;
-  const tier = TIER_BY_ID.get(change.tier);
-  if (!tier?.variants.some((variant) => variant.index === change.index)) return off;
-  const key = `${tier.id}:${change.index}`;
-  if (change.enabled) return off.filter((item) => item !== key);
-  if (off.includes(key)) return off;
-  const updated = new Set(off);
-  updated.add(key);
-  // 保留最後一種：不可直接套用全陣列的後備行為（自動打開另一種）。
-  return tier.variants.every((variant) => updated.has(`${tier.id}:${variant.index}`)) ? off : [...updated].sort();
-}
-
 const SINGING_MODES = Object.freeze(['wait', 'now']);
 const BGM_MODES = Object.freeze(['duck', 'pause', 'none']);
 
@@ -202,7 +188,7 @@ function normalizeAlerts(input, current) {
     volume: clampInt(src.volume, current.volume, 0, 100),
     giftMin: normalizeSteps(src.giftMin, current.giftMin, GIFT_STEPS, 1),
     raidMin: normalizeSteps(src.raidMin, current.raidMin, RAID_STEPS, 1),
-    off: applyVariantChange(normalizeOff(src.off, current.off), src.variantChange),
+    off: normalizeOff(src.off, current.off),
     tierOff: normalizeTierOff(src.tierOff, current.tierOff),
     character: normalizeCharacter(src.character, current.character),
     timing: normalizeTiming(src.timing, current.timing),
@@ -322,12 +308,10 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   function nextId() { seq += 1; return `show-${now().toString(36)}-${seq}`; }
 
   function persist() {
-    let written = false;
-    try { written = settingsStore.save(settings) !== false; } catch (_) { /* 仍保留直播中的設定 */ }
+    try { settingsStore.save(settings); } catch (_) { /* 存不了就只活在記憶體，不影響演出 */ }
     if (typeof onSettingsChange === 'function') {
       try { onSettingsChange(getSettings()); } catch (_) { /* 觀測失敗不影響演出 */ }
     }
-    return written;
   }
 
   function getSettings() {
@@ -348,11 +332,10 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     };
   }
 
-  function updateSettings(partial, onWriteFailure) {
+  function updateSettings(partial) {
     settings = normalizeSettings(partial, settings);
-    const written = persist();
+    persist();
     if (settings.alerts.timing.singing === 'now' && waiting.length) releaseWaiting(); // 改成「馬上演」：等待中的也不用再等
-    if (!written && typeof onWriteFailure === 'function') onWriteFailure();
     return getSettings();
   }
 

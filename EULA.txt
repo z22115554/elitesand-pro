@@ -2,8 +2,8 @@ Elitesand Pro
 END-USER LICENSE AGREEMENT AND DISCLAIMER
 最終使用者授權暨免責聲明
 
-Version: 2.5.0
-Effective Date / 生效日期：2026-12-12
+Version: 2.4.0
+Effective Date / 生效日期：2026-11-29
 
 IMPORTANT INFORMATION / 重要資訊
 --------------------------------
@@ -227,15 +227,6 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
    與延遲統計）、顯示卡的廠商與型號代碼、Spout 歌詞頁是否連上，以及送出當下
    是否載入或播放歌曲（不含歌名）。這些紀錄只存在記憶體，不送出就不會離開
    你的電腦。
-
-   自本版（2.5.0）起，若你未取消附加診斷資訊，問題回報會另附上較完整的已清
-   理伺服器日誌摘要、本機服務連接埠、各 OBS 來源的連線次數，以及面板端運作
-   與音訊狀態快照（包含目前模式與分頁、連線狀態、音量／靜音與雙路音訊開關
-   設定、偵測到的音訊輸出與輸入裝置數量、麥克風權限狀態、音訊取樣率、輸出
-   故障與連線錯誤代碼，以及最近的前端錯誤與警告訊息摘要）。上述快照僅包含
-   計數、布林值與狀態代碼，不包含音訊裝置名稱、硬體識別碼或任何錄音；前端
-   錯誤訊息同樣會於本機與接收端進行遮蔽處理，且你可在送出前於預覽畫面完整
-   檢視。
 
    為限制濫用，本軟體於首次啟動時產生一組隨機安裝識別碼，儲存於本機資料
    目錄，並僅在你送出問題回報時一併傳送。該識別碼不含、也不衍生自任何硬體
@@ -708,17 +699,6 @@ Spout output record (status, size, frame counts and timing), the graphics card's
 vendor and device ID, whether the Spout lyrics page was connected, and whether a
 song was loaded or playing when you sent it (never its title). The record stays
 in memory and never leaves your computer unless you send a report.
-
-From this version (2.5.0), when you keep diagnostics attached, a report also
-includes an expanded redacted server log summary, the local service port,
-per-source OBS connection counts, and a panel runtime and audio status snapshot
-(current mode and view, connection status, volume/mute and dual-audio routing
-settings, counts of detected audio output and input devices, microphone
-permission state, audio sample rates, output fault and sink connection error
-codes, and recent frontend error/warning summaries). This snapshot contains only
-counts, booleans, and status codes — never audio device names, hardware IDs, or
-recordings. Frontend error summaries undergo the same local and relay redaction,
-and the complete text is shown for review before submission.
 
 A random installation identifier is stored locally and sent only with a report
 to limit abuse. It is not derived from hardware or a device fingerprint and is

@@ -32,23 +32,3 @@ test('新存檔：有 \\x01 的走原本路徑', () => {
   const raw = ['[00:01.00]<900>\x01a\x01about<0,900>', '[00:02.00]<900>\x01b\x01dance<0,900>'].join('\n');
   assert.deepEqual(LyricsEngine.parseKrc(raw).map((l) => [l.text, l.singer]), [['about', 'a'], ['dance', 'b']]);
 });
-
-test('TTML timed spaces and XML numeric space entities preserve word separation and singer timings', () => {
-  const { parseTTML } = require('../server/services/ttml-parser');
-  const ttml = separator => '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:space="preserve">'
-    + '<head><metadata><ttm:agent type="person" xml:id="v1"><ttm:name type="full">Fixture</ttm:name></ttm:agent></metadata></head>'
-    + '<body><div><p begin="1.0" end="2.0" ttm:agent="v1">'
-    + '<span begin="1.0" end="1.4">Sky</span>' + separator + '<span begin="1.5" end="2.0">blue</span>'
-    + '</p><p begin="3.0" end="4.0" ttm:agent="v2"><span begin="3.0" end="4.0">Sure</span></p></div></body></tt>';
-  for (const sep of [' ', '&#32;', '&#x20;', '\u00a0',
-    '<span begin="1.4" end="1.5"> </span>', '<span begin="1.4" end="1.5">&#32;</span>']) {
-    const [line] = LyricsEngine.parseKrc(parseTTML(ttml(sep)));
-    assert.equal(line.text, 'Sky blue', sep);
-    assert.equal(line.singer, 'a', sep);
-    assert.deepEqual(line.words.map(w => [w.text, w.start, w.duration]), [['Sky ', 0, 400], ['blue', 500, 500]], sep);
-  }
-  const [unspaced] = LyricsEngine.parseKrc(parseTTML(ttml('')));
-  assert.equal(unspaced.text, 'Skyblue');
-  const [background] = LyricsEngine.parseKrc(parseTTML(ttml('<span ttm:role="x-bg"><span begin="1.4" end="1.5"> echo </span></span>')));
-  assert.equal(background.text, 'Skyblue');
-});

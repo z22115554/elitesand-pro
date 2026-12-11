@@ -97,8 +97,8 @@
         <path d="M179 585H523M677 585H1021 M575 585L600 572 625 585 600 598Z" fill="${p.foil}" stroke="${p.edge}" stroke-width="2"/>
         ${block(card.line, 801, { width: 903, maxLines: 8, height: 360, maxSize: 79, minSize: 26 }, measure)}
         <path d="M359 1021H841" stroke="${p.edge}" stroke-width="2"/>
-        ${card.title ? block(card.title, 1104, { width: 860, maxLines: 2, maxSize: 45, minSize: 24 }, measure) : ''}
-        ${block(number ? `${card.date}   ·   ${number}` : card.date, card.title ? 1200 : 1140, { width: 740, maxLines: 1, maxSize: 30, minSize: 20 }, measure)}
+        ${block(card.title, 1104, { width: 860, maxLines: 2, maxSize: 45, minSize: 24 }, measure)}
+        ${block(`${card.date}   ·   ${number || ''}`, 1200, { width: 740, maxLines: 1, maxSize: 30, minSize: 20 }, measure)}
       </g>
       ${signed ? `<rect x="375" y="1258" width="450" height="135" rx="8" fill="#fff7e5" opacity=".86"/><image x="390" y="1262" width="420" height="126" href="${signed}"/>` : ''}
       <circle cx="600" cy="1440" r="41" fill="${p.edge}" stroke="${p.foil}" stroke-width="3"/>
@@ -128,7 +128,7 @@
     const image = new Image();
     image.alt = `${t('dedication', { name: card.name })} — ${card.line}`;
     const source = svg(card, {
-      heading: t('for'), number: card.number ? t('number', { n: card.number }) : '', signature, art: await getArt(palette.slot),
+      heading: t('for'), number: t('number', { n: card.number }), signature, art: await getArt(palette.slot),
       measure: (value, size) => { context.font = `${size}px ${font}`; return context.measureText(value).width * 1.06; },
     });
     const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }));

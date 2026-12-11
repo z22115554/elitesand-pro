@@ -61,15 +61,9 @@ function decodeMono(file, { ffmpeg = getFfmpegPath(), spawnImpl = spawn, timeout
       settled = true;
       if (code !== 0) return reject(new Error(`DECODE_FAILED`));
       const buf = Buffer.concat(chunks);
-      const usableBytes = buf.length - (buf.length % Float32Array.BYTES_PER_ELEMENT);
-      // FFmpeg 長音檔合併後通常已有完整且獨立的緩衝；直接沿用，不複製第二份 PCM。
-      if (buf.byteOffset === 0 && buf.buffer.byteLength === usableBytes) {
-        resolve(new Float32Array(buf.buffer));
-        return;
-      }
-      // 小緩衝可能來自共用池；非對齊或末尾不完整時照舊複製完整樣本。
-      const aligned = new Uint8Array(usableBytes);
-      aligned.set(buf.subarray(0, usableBytes));
+      // Buffer 的 byteOffset 不保證 4-byte 對齊，複製一份再當 Float32Array 讀。
+      const aligned = new Uint8Array(buf.length - (buf.length % 4));
+      aligned.set(buf.subarray(0, aligned.length));
       resolve(new Float32Array(aligned.buffer));
     });
   });

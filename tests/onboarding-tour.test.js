@@ -144,9 +144,6 @@ test('all advanced copy resolves in all five locales', () => {
     ...tour.HALLOWEEN_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
     'halloween.tour.complete.kicker', 'halloween.tour.complete.title', 'halloween.tour.complete.body',
     'halloween.tour.replay',
-    ...tour.CHRISTMAS_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
-    'christmas.tour.complete.kicker', 'christmas.tour.complete.title', 'christmas.tour.complete.body',
-    'christmas.tour.replay',
     ...tour.PUBLIC_REQUEST_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
     'publicRequest.tour.complete.kicker', 'publicRequest.tour.complete.title', 'publicRequest.tour.complete.body',
     'publicRequest.tour.replay',
@@ -164,7 +161,7 @@ test('all advanced copy resolves in all five locales', () => {
 test('viewer requests page tour: first visit starts it, every target exists, replay button is on the page', () => {
   const steps = tour.PUBLIC_REQUEST_STEPS;
   ok(steps.length >= 8, 'Viewer requests tour should cover the request page and the viewer shows');
-  ok(steps.every((step) => step.view === 'public-request' || step.view === 'overlay-show'), 'All steps belong to the request page or viewer shows');
+  ok(steps.every((step) => step.view === 'public-request'), 'All steps belong to the request page');
   ok(steps[0].id === 'public-request-intro' && steps[steps.length - 1].id === 'public-request-manage', 'Starts with the request page, ends with the shows window');
   for (const step of steps) {
     for (const selector of [step.target, step.fallbackTarget].filter(Boolean)) ok(page.includes(`id="${selector.slice(1)}"`), `Missing ${selector}`);
@@ -173,18 +170,6 @@ test('viewer requests page tour: first visit starts it, every target exists, rep
   ok(/id="public-request-start-tour"[^>]*data-i18n="publicRequest.tour.replay"/.test(page), 'Replay button missing');
   ok(/publicRequest: \{ view: 'public-request', replayButton: 'public-request-start-tour'/.test(source), 'Page tour not registered');
   ok(source.includes("else if (tourKind === 'publicRequest') publicRequestState = state;"), 'Progress must be saved separately');
-});
-
-test('christmas event page tour: first visit starts it, every target exists, replay button is on the page', () => {
-  const steps = tour.CHRISTMAS_STEPS;
-  ok(steps.length >= 5, 'Christmas tour should cover donations, OBS, setup, and Christmas cards');
-  ok(steps.every((step) => step.view === 'christmas'), 'All steps belong to the christmas view');
-  for (const step of steps) {
-    if (step.target.startsWith('#')) ok(page.includes(`id="${step.target.slice(1)}"`), `Missing ${step.target}`);
-  }
-  ok(/id="christmas-start-tour"[^>]*data-i18n="christmas\.tour\.replay"/.test(page), 'Christmas replay button missing');
-  ok(/christmas: \{ view: 'christmas', replayButton: 'christmas-start-tour'/.test(source), 'Christmas page tour not registered');
-  ok(source.includes("else if (tourKind === 'christmas') christmasState = state;"), 'Christmas tour progress must be saved separately');
 });
 
 test('every spotlight selector exists in the panel HTML', () => {

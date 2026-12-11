@@ -225,13 +225,7 @@
     queueingAll = true;
     render();
     try {
-      try {
-        if (!await window.AiSeparation.ensureReady()) return;
-      } catch (_) {
-        console.warn('[HomeAI] SEPARATION_BUNDLE_STATUS_UNAVAILABLE');
-        toast(T('aiInstall.statusFailed'), 'error');
-        return;
-      }
+      if (!await window.AiSeparation.ensureReady()) return;
       installed = true;
       let failures = 0;
       for (const track of targets) {

@@ -460,33 +460,18 @@ const KaraokeEngine = (() => {
       if (rl && typeof rl.time === 'number') byKey.set(romanizationKey(rl.time, rl.text), rl);
     }
 
-    let changed = false;
-    function applyPhonetics(target, source) {
-      if (source?.phonetic && source.phonetic !== target.phonetic) {
-        target.phonetic = source.phonetic;
-        changed = true;
-      }
-      if (source?.xieyin && source.xieyin !== target.xieyin) {
-        target.xieyin = source.xieyin;
-        changed = true;
-      }
-    }
-
     for (const line of parsedLyrics) {
       const rl = byKey.get(romanizationKey(line.time, line.text));
       if (!rl) continue;
-      applyPhonetics(line, rl);
+      if (rl.phonetic) line.phonetic = rl.phonetic;
+      if (rl.xieyin) line.xieyin = rl.xieyin;
       if (line.words && rl.words) {
         for (let j = 0; j < line.words.length && j < rl.words.length; j++) {
-          applyPhonetics(line.words[j], rl.words[j]);
+          if (rl.words[j] && rl.words[j].phonetic) line.words[j].phonetic = rl.words[j].phonetic;
+          if (rl.words[j] && rl.words[j].xieyin) line.words[j].xieyin = rl.words[j].xieyin;
         }
       }
     }
-
-    // Both the converted-lyrics cache and the custom template's frozen API
-    // snapshot are keyed by array identity. A real metadata change needs a
-    // fresh snapshot, without reloading the song or resetting the renderer.
-    if (changed) parsedLyrics = parsedLyrics.slice();
 
     // 如果當前正在顯示某行，更新其羅馬拼音 DOM
     if (currentLineIndex >= 0 && previousLineEl) {

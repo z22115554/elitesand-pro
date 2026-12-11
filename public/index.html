@@ -391,9 +391,6 @@
         <button class="nav-item nav-item--sub" data-nav="setlist" data-parent="settings" type="button">
           <span class="nav-label" data-i18n="nav.sub.setlist">歌單畫面</span>
         </button>
-        <button class="nav-item nav-item--sub" data-nav="overlay-show" data-parent="settings" type="button" data-new-feature="alert-show-nav">
-          <span class="nav-label" data-i18n="nav.sub.overlayShow">觀眾演出</span>
-        </button>
         <button class="nav-item nav-item--sub" data-nav="christmas" data-parent="settings" type="button" data-i18n-title="nav.christmas" hidden>
           <span class="nav-label" data-i18n="nav.christmas"></span>
           <span class="nav-sub" data-i18n="nav.christmasLimited"></span>
@@ -402,7 +399,7 @@
           <span class="nav-label" data-i18n="nav.moon">中秋活動</span>
           <span class="nav-sub" data-i18n="nav.moonLimited">（限時開放）</span>
         </button>
-        <button class="nav-item nav-item--sub" data-nav="public-request" data-parent="twitch" type="button">
+        <button class="nav-item nav-item--sub" data-nav="public-request" data-parent="twitch" type="button" data-new-feature="alert-show-nav">
           <span class="nav-label" data-i18n="nav.publicRequest">公開點歌頁</span>
           <span id="public-request-nav-badge" class="pi-badge" hidden>0</span>
         </button>
@@ -2383,19 +2380,6 @@
             </div>
           </section>
 
-          <section class="card" aria-labelledby="public-request-overlay-link-title">
-            <div class="playlist-head">
-              <div>
-                <p id="public-request-overlay-link-title" class="eyebrow m-0" data-i18n="overlayShow.title">觀眾演出</p>
-                <p class="sub" data-i18n="publicRequest.overlayMovedHint">點歌明信片、揪團、訂閱與斗內演出已集中到「畫面 → 觀眾演出」。</p>
-              </div>
-              <button id="public-request-open-overlay-show" class="btn btn-sm" type="button" data-i18n="publicRequest.openOverlayShow">前往觀眾演出</button>
-            </div>
-          </section>
-
-        </div><!-- /view public-request -->
-
-        <div class="view content-col" data-view="overlay-show">
           <section id="overlay-show-card" class="card overlay-show-card" aria-labelledby="overlay-show-title" data-new-feature="overlay-show">
             <div class="playlist-head">
               <div>
@@ -2405,85 +2389,74 @@
               <button id="overlay-show-skip" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.skip">收掉目前演出</button>
             </div>
 
-            <div class="overlay-show-source-row">
-              <div class="field">
-                <label for="overlay-show-output" data-i18n="overlayShow.output">演出顯示來源</label>
-                <select id="overlay-show-output" class="input" aria-describedby="overlay-show-output-hint">
-                  <option value="lyrics" data-i18n="overlayShow.outputLyrics">跟隨歌詞來源（預設）</option>
-                  <option value="standalone" data-i18n="overlayShow.outputStandalone">獨立觀眾演出來源</option>
-                </select>
+            <div class="field">
+              <label for="overlay-show-output" data-i18n="overlayShow.output">演出顯示來源</label>
+              <select id="overlay-show-output" class="input" aria-describedby="overlay-show-output-hint">
+                <option value="lyrics" data-i18n="overlayShow.outputLyrics">跟隨歌詞來源（預設）</option>
+                <option value="standalone" data-i18n="overlayShow.outputStandalone">獨立觀眾演出來源</option>
+              </select>
+              <p id="overlay-show-output-hint" class="field-hint" data-i18n="overlayShow.outputHint">先將下方網址新增為 OBS 瀏覽器來源，再切到「獨立觀眾演出來源」。切換從下一個演出開始生效。</p>
+              <label for="overlay-show-source-url" data-i18n="overlayShow.sourceUrl">獨立 OBS 來源網址</label>
+              <div class="public-request-share-input-row">
+                <input id="overlay-show-source-url" class="input" type="text" readonly>
+                <button id="overlay-show-copy-source" class="btn btn-sm btn-ghost" type="button" data-i18n="common.copy">複製</button>
               </div>
-              <div class="field">
-                <label for="overlay-show-source-url" data-i18n="overlayShow.sourceUrl">獨立 OBS 來源網址</label>
-                <div class="public-request-share-input-row">
-                  <input id="overlay-show-source-url" class="input" type="text" readonly>
-                  <button id="overlay-show-copy-source" class="btn btn-sm btn-ghost" type="button" data-i18n="common.copy">複製</button>
-                </div>
-              </div>
-              <p id="overlay-show-output-hint" class="field-hint overlay-show-source-hint" data-i18n="overlayShow.outputHint">先將下方網址新增為 OBS 瀏覽器來源，再切到「獨立觀眾演出來源」。切換從下一個演出開始生效。</p>
             </div>
 
-            <div class="overlay-show-columns">
-              <div class="overlay-show-col">
-                <div class="overlay-show-group" id="alert-show-group" data-new-feature="alert-show">
-                  <div class="overlay-show-group-head">
-                    <div>
-                      <div class="label alert-show-label"><span data-i18n="alertShow.title">訂閱與贈訂演出</span><span data-new-badge-slot></span></div>
-                      <div class="sub" data-i18n="alertShow.hint">有人訂閱或贈送訂閱時，在 OBS 播一段演出；送得越多越華麗。需要先連接 Twitch。</div>
-                    </div>
-                    <button id="alert-show-open" class="btn btn-sm" type="button" data-i18n="alertShow.manage">演出與門檻</button>
-                  </div>
-                  <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
-                  <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
-                  <div class="switch-row" data-new-feature="donation-show"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
-                  <div id="alert-show-waiting" class="alert-show-waiting" role="status" aria-live="polite" hidden>
-                    <span id="alert-show-waiting-text" class="alert-show-waiting-text"></span>
-                    <button id="alert-show-release" class="btn btn-sm" type="button" data-i18n="alertShow.releaseNow">現在演</button>
-                    <button id="alert-show-clear-waiting" class="btn btn-sm btn-ghost" type="button" data-i18n="alertShow.clearWaiting">清掉</button>
-                  </div>
-                  <div class="alert-show-volume">
-                    <label for="alert-show-volume" data-i18n="alertShow.volume">演出音效音量</label>
-                    <input id="alert-show-volume" type="range" min="0" max="100" step="5" value="70">
-                    <output id="alert-show-volume-value" for="alert-show-volume">70</output>
-                  </div>
+            <div id="overlay-show-postcard-group" class="overlay-show-group">
+              <div class="overlay-show-group-head">
+                <div>
+                  <div class="label" data-i18n="overlayShow.postcardTitle">點歌明信片</div>
+                  <div class="sub" data-i18n="overlayShow.postcardHint">核准點歌時勾「留言上畫面」，那首歌開始播放時顯示留言。</div>
+                </div>
+                <button id="overlay-show-test-postcard" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
+              </div>
+              <div class="overlay-show-grid">
+                <div class="field"><label for="overlay-show-postcard-style" data-i18n="overlayShow.style">外觀</label><select id="overlay-show-postcard-style" class="input"><option value="paper" data-i18n="overlayShow.stylePaper">紙本</option><option value="gold" data-i18n="overlayShow.styleGold">金箔</option><option value="polaroid" data-i18n="overlayShow.stylePolaroid">拍立得</option><option value="neon" data-i18n="overlayShow.styleNeon">霓虹</option><option value="sakura" data-i18n="overlayShow.styleSakura">櫻花</option></select></div>
+                <div class="field"><label for="overlay-show-postcard-anchor" data-i18n="overlayShow.anchor">畫面位置</label><select id="overlay-show-postcard-anchor" class="input"><option value="top-right" data-i18n="overlayShow.anchorTopRight">右上</option><option value="top-left" data-i18n="overlayShow.anchorTopLeft">左上</option><option value="bottom-right" data-i18n="overlayShow.anchorBottomRight">右下</option><option value="bottom-left" data-i18n="overlayShow.anchorBottomLeft">左下</option></select></div>
+                <div class="field"><label for="overlay-show-postcard-seconds" data-i18n="overlayShow.seconds">顯示秒數</label><input id="overlay-show-postcard-seconds" class="input" type="number" min="6" max="20" step="1" value="10" inputmode="numeric"></div>
+              </div>
+            </div>
+
+            <div id="overlay-show-raid-group" class="overlay-show-group">
+              <div class="overlay-show-group-head">
+                <div>
+                  <div class="label" data-i18n="overlayShow.raidTitle">揪團感謝</div>
+                  <div class="sub" data-i18n="overlayShow.raidNeedsTwitch">需要先連接 Twitch 才收得到揪團。</div>
+                </div>
+                <div class="overlay-show-head-actions">
+                  <button id="overlay-show-raid-settings" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.raidSettings">揪團設定</button>
+                  <button id="overlay-show-test-raid" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
                 </div>
               </div>
-
-              <div class="overlay-show-col">
-                <div id="overlay-show-postcard-group" class="overlay-show-group">
-                  <div class="overlay-show-group-head">
-                    <div>
-                      <div class="label" data-i18n="overlayShow.postcardTitle">點歌明信片</div>
-                      <div class="sub" data-i18n="overlayShow.postcardHint">核准點歌時勾「留言上畫面」，那首歌開始播放時顯示留言。</div>
-                    </div>
-                    <button id="overlay-show-test-postcard" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
-                  </div>
-                  <div class="overlay-show-grid">
-                    <div class="field"><label for="overlay-show-postcard-style" data-i18n="overlayShow.style">外觀</label><select id="overlay-show-postcard-style" class="input"><option value="paper" data-i18n="overlayShow.stylePaper">紙本</option><option value="gold" data-i18n="overlayShow.styleGold">金箔</option><option value="polaroid" data-i18n="overlayShow.stylePolaroid">拍立得</option><option value="neon" data-i18n="overlayShow.styleNeon">霓虹</option><option value="sakura" data-i18n="overlayShow.styleSakura">櫻花</option></select></div>
-                    <div class="field"><label for="overlay-show-postcard-anchor" data-i18n="overlayShow.anchor">畫面位置</label><select id="overlay-show-postcard-anchor" class="input"><option value="top-right" data-i18n="overlayShow.anchorTopRight">右上</option><option value="top-left" data-i18n="overlayShow.anchorTopLeft">左上</option><option value="bottom-right" data-i18n="overlayShow.anchorBottomRight">右下</option><option value="bottom-left" data-i18n="overlayShow.anchorBottomLeft">左下</option></select></div>
-                    <div class="field"><label for="overlay-show-postcard-seconds" data-i18n="overlayShow.seconds">顯示秒數</label><input id="overlay-show-postcard-seconds" class="input" type="number" min="6" max="20" step="1" value="10" inputmode="numeric"></div>
-                  </div>
+              <div class="switch-row"><div class="label" data-i18n="overlayShow.raidEnabled">收到揪團時自動演出</div><label class="switch"><input id="overlay-show-raid-enabled" type="checkbox"><span class="track"></span></label></div>
+              <p id="overlay-show-raid-summary" class="overlay-show-raid-summary"></p>
+            </div>
+            <div class="overlay-show-group" id="alert-show-group" data-new-feature="alert-show">
+              <div class="overlay-show-group-head">
+                <div>
+                  <div class="label alert-show-label"><span data-i18n="alertShow.title">訂閱與贈訂演出</span><span data-new-badge-slot></span></div>
+                  <div class="sub" data-i18n="alertShow.hint">有人訂閱或贈送訂閱時，在 OBS 播一段演出；送得越多越華麗。需要先連接 Twitch。</div>
                 </div>
-
-                <div id="overlay-show-raid-group" class="overlay-show-group">
-                  <div class="overlay-show-group-head">
-                    <div>
-                      <div class="label" data-i18n="overlayShow.raidTitle">揪團感謝</div>
-                      <div class="sub" data-i18n="overlayShow.raidNeedsTwitch">需要先連接 Twitch 才收得到揪團。</div>
-                    </div>
-                    <div class="overlay-show-head-actions">
-                      <button id="overlay-show-raid-settings" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.raidSettings">揪團設定</button>
-                      <button id="overlay-show-test-raid" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
-                    </div>
-                  </div>
-                  <div class="switch-row"><div class="label" data-i18n="overlayShow.raidEnabled">收到揪團時自動演出</div><label class="switch"><input id="overlay-show-raid-enabled" type="checkbox"><span class="track"></span></label></div>
-                  <p id="overlay-show-raid-summary" class="overlay-show-raid-summary"></p>
-                </div>
+                <button id="alert-show-open" class="btn btn-sm" type="button" data-i18n="alertShow.manage">演出與門檻</button>
+              </div>
+              <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
+              <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
+              <div class="switch-row" data-new-feature="donation-show"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
+              <div id="alert-show-waiting" class="alert-show-waiting" role="status" aria-live="polite" hidden>
+                <span id="alert-show-waiting-text" class="alert-show-waiting-text"></span>
+                <button id="alert-show-release" class="btn btn-sm" type="button" data-i18n="alertShow.releaseNow">現在演</button>
+                <button id="alert-show-clear-waiting" class="btn btn-sm btn-ghost" type="button" data-i18n="alertShow.clearWaiting">清掉</button>
+              </div>
+              <div class="alert-show-volume">
+                <label for="alert-show-volume" data-i18n="alertShow.volume">演出音效音量</label>
+                <input id="alert-show-volume" type="range" min="0" max="100" step="5" value="70">
+                <output id="alert-show-volume-value" for="alert-show-volume">70</output>
               </div>
             </div>
           </section>
 
-        </div><!-- /view overlay-show -->
+        </div><!-- /view public-request -->
 
         <!-- ═══ 視圖：BGM 待機音樂（仿歌回救星雙軌切換：唱歌時自動暫停，唱完自動恢復）═══ -->
         <div class="view content-col" data-view="bgm">
@@ -2545,15 +2518,10 @@
         <!-- ═══ 視圖：聖誕活動 ═══ -->
         <div class="view content-col" data-view="christmas" hidden>
           <div id="christmas-end-notice" class="seasonal-end-notice" role="note"></div>
-          <button id="christmas-start-tour" class="btn btn-ghost btn-sm" type="button" data-i18n="christmas.tour.replay" disabled></button>
 
           <section class="card" aria-labelledby="christmas-add-title">
             <p id="christmas-add-title" class="eyebrow m-0" data-i18n="christmas.addTitle"></p>
             <p class="sub" data-i18n="christmas.addHint"></p>
-            <div id="christmas-nekolive-shortcut" class="seasonal-nekolive-bar" hidden>
-              <span id="christmas-nekolive-hint" class="seasonal-nekolive-hint" role="status" aria-live="polite" data-i18n="christmas.nekoShortcutHint"></span>
-              <button id="christmas-nekolive-connect" class="btn btn-sm btn-primary" type="button" data-i18n="donation.nekoConnect"></button>
-            </div>
             <form id="christmas-add-form" class="seasonal-add-row" autocomplete="off">
               <input id="christmas-add-name" class="input" type="text" maxlength="24" data-i18n-placeholder="christmas.name" data-i18n-aria-label="christmas.name" required>
               <input id="christmas-add-amount" class="input seasonal-amount-input" type="number" min="1" step="1" inputmode="numeric" data-i18n-placeholder="christmas.amount" data-i18n-aria-label="christmas.amountAria" required>
@@ -2570,7 +2538,7 @@
           </section>
 
 
-          <section class="card" aria-labelledby="christmas-candle-title" data-held-feature="christmas-candle" hidden>
+          <section class="card" aria-labelledby="christmas-candle-title">
             <div class="playlist-head">
               <p id="christmas-candle-title" class="eyebrow m-0" data-i18n="christmas.candleSettings"></p>
               <button id="christmas-candle-trigger" class="btn btn-sm btn-primary" type="button" data-i18n="christmas.candle"></button>
@@ -2598,7 +2566,7 @@
                 <option value="" data-i18n="christmas.previewLive"></option>
                 <option value="?demo=1" data-i18n="christmas.previewOrnaments"></option>
                 <option value="?demo=celebrate" data-i18n="christmas.previewCelebrate"></option>
-                <option value="?part=candle&amp;demo=1" data-i18n="christmas.previewCandle" hidden disabled></option>
+                <option value="?part=candle&amp;demo=1" data-i18n="christmas.previewCandle"></option>
                 <option value="?part=credits&amp;autoplay=1" data-i18n="christmas.previewCredits"></option>
                 <option value="?part=card" data-i18n="christmas.cards.singleSource"></option>
                 <option value="?part=cardwall" data-i18n="christmas.cards.wallSource"></option>
@@ -2623,7 +2591,7 @@
               <div><div class="label" data-i18n="christmas.urlTree"></div><div class="url-field"><code data-overlay-url="?part=tree"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=tree" data-i18n="common.copy"></button></div></div>
               <div><div class="label" data-i18n="christmas.urlOrnaments"></div><div class="url-field"><code data-overlay-url="?part=ornaments"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=ornaments" data-i18n="common.copy"></button></div></div>
               <div><div class="label" data-i18n="christmas.urlCredits"></div><div class="url-field"><code data-overlay-url="?part=credits"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=credits" data-i18n="common.copy"></button></div></div>
-              <div data-held-feature="christmas-candle" hidden><div class="label" data-i18n="christmas.urlCandle"></div><div class="url-field"><code data-overlay-url="?part=candle"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=candle" data-i18n="common.copy"></button></div></div>
+              <div><div class="label" data-i18n="christmas.urlCandle"></div><div class="url-field"><code data-overlay-url="?part=candle"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=candle" data-i18n="common.copy"></button></div></div>
             </div>
             <p class="val mt-10" data-i18n="christmas.obsHint"></p>
           </section>
@@ -2678,54 +2646,45 @@
           </section>
           <section id="christmas-cards-panel" class="card" aria-labelledby="christmas-card-title">
             <p id="christmas-card-title" class="eyebrow m-0" data-i18n="christmas.cards.title"></p>
-            <p class="sub" data-i18n="christmas.cards.subtitle"></p>
-            <div class="row-gap-10 christmas-card-fields">
-              <div class="field flex-grow christmas-card-recipient-field">
-                <label for="christmas-card-recipient" data-i18n="christmas.cards.recipient"></label>
-                <input class="input" id="christmas-card-recipient" list="christmas-card-names" autocomplete="off" maxlength="120" data-i18n-placeholder="christmas.cards.recipientPlaceholder">
-                <datalist id="christmas-card-names"></datalist>
+              <div class="row-gap-10 christmas-card-fields">
+                <div class="field flex-grow christmas-card-recipient-field">
+                  <label for="christmas-card-recipient" data-i18n="christmas.cards.recipient"></label>
+                  <input class="input" id="christmas-card-recipient" list="christmas-card-names" autocomplete="off" maxlength="120" data-i18n-placeholder="christmas.cards.recipientPlaceholder">
+                  <datalist id="christmas-card-names"></datalist>
+                </div>
+                <div class="field">
+                  <label for="christmas-card-style" data-i18n="christmas.cards.style"></label>
+                  <select class="input" id="christmas-card-style">
+                    <option value="classic" data-i18n="christmas.cards.classic"></option>
+                    <option value="snow" data-i18n="christmas.cards.snow"></option>
+                    <option value="kraft" data-i18n="christmas.cards.kraft"></option>
+                    <option value="random" data-i18n="christmas.cards.random"></option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="christmas-card-seconds" data-i18n="christmas.cards.seconds"></label>
+                  <input class="input christmas-card-seconds" id="christmas-card-seconds" type="number" min="1" max="30" step="1" value="6">
+                </div>
               </div>
-              <div class="field christmas-card-style-field">
-                <label for="christmas-card-style" data-i18n="christmas.cards.style"></label>
-                <select class="input" id="christmas-card-style">
-                  <option value="classic" data-i18n="christmas.cards.classic"></option>
-                  <option value="snow" data-i18n="christmas.cards.snow"></option>
-                  <option value="kraft" data-i18n="christmas.cards.kraft"></option>
-                  <option value="random" data-i18n="christmas.cards.random"></option>
-                </select>
-              </div>
-              <div class="field christmas-card-seconds-field">
-                <label for="christmas-card-seconds" data-i18n="christmas.cards.seconds"></label>
-                <input class="input christmas-card-seconds" id="christmas-card-seconds" type="number" min="1" max="30" step="1" value="6">
-              </div>
-            </div>
-            <div class="field christmas-card-line-field">
-              <label for="christmas-card-line" data-i18n="christmas.cards.lineLabel"></label>
-              <textarea class="input" id="christmas-card-line" rows="2" maxlength="1000" data-i18n-placeholder="christmas.cards.linePlaceholder"></textarea>
-            </div>
-            <div id="christmas-card-live" class="christmas-card-send-row">
+            <div id="christmas-card-live">
               <button class="btn btn-sm btn-primary" id="christmas-card-send" type="button" data-i18n="christmas.cards.send" disabled></button>
-              <p id="christmas-card-send-hint" class="field-hint m-0" role="status"></p>
+              <p id="christmas-card-send-hint" class="field-hint" role="status"></p>
+              <div class="row-gap-10 christmas-card-source">
+                <div><div class="label" data-i18n="christmas.cards.singleSource"></div><div class="url-field"><code data-overlay-url="?part=card"></code><button type="button" class="btn btn-sm" data-overlay-copy="?part=card" data-i18n="common.copy"></button></div></div>
+                <div><div class="label" data-i18n="christmas.cards.wallSource"></div><div class="url-field"><code data-overlay-url="?part=cardwall"></code><button type="button" class="btn btn-sm" data-overlay-copy="?part=cardwall" data-i18n="common.copy"></button></div></div>
+              </div>
             </div>
             <p id="christmas-card-ended" class="field-hint" data-i18n="christmas.cards.ended" hidden></p>
-            <div class="christmas-card-divider"></div>
-            <div class="field m-0">
-              <div class="christmas-card-sig-head">
-                <label class="m-0" for="christmas-card-signature" data-i18n="christmas.cards.signature"></label>
-                <label class="christmas-card-check"><input id="christmas-card-use-signature" type="checkbox" checked> <span data-i18n="christmas.cards.useSignature"></span></label>
-              </div>
+            <div class="field">
+              <label for="christmas-card-signature" data-i18n="christmas.cards.signature"></label>
               <canvas id="christmas-card-signature" width="600" height="180" data-i18n-aria-label="christmas.cards.signature"></canvas>
               <div class="row-gap-10 christmas-card-actions">
                 <button class="btn btn-sm" id="christmas-card-sign" type="button" data-i18n="christmas.cards.saveSignature" disabled></button>
                 <button class="btn btn-sm" id="christmas-card-redraw" type="button" data-i18n="christmas.cards.redraw"></button>
                 <button class="btn btn-sm btn-danger" id="christmas-card-clear" type="button" data-i18n="christmas.cards.clearSignature"></button>
+                <label><input id="christmas-card-use-signature" type="checkbox" checked> <span data-i18n="christmas.cards.useSignature"></span></label>
               </div>
             </div>
-          </section>
-
-          <section id="christmas-cards-session-panel" class="card" aria-labelledby="christmas-card-session-title">
-            <p id="christmas-card-session-title" class="eyebrow m-0" data-i18n="christmas.cards.sessionTitle"></p>
-            <p class="sub" data-i18n="christmas.cards.sessionHint"></p>
             <div class="field">
               <label for="christmas-card-session" data-i18n="christmas.cards.session"></label>
               <select id="christmas-card-session" class="input"></select>
@@ -2733,22 +2692,12 @@
             <div class="row-gap-10 christmas-card-actions">
               <button class="btn btn-sm" id="christmas-card-generate" type="button" data-i18n="christmas.cards.generate"></button>
               <button class="btn btn-sm" id="christmas-card-wall" type="button" data-i18n="christmas.cards.startWall" disabled></button>
+              <label id="christmas-card-custom" hidden><input id="christmas-card-choose" type="checkbox"> <span data-i18n="christmas.cards.chooseFolder"></span></label>
               <button class="btn btn-sm" id="christmas-card-export" type="button" data-i18n="christmas.cards.export" disabled></button>
               <button class="btn btn-sm" id="christmas-card-open" type="button" data-i18n="christmas.cards.openFolder" hidden></button>
-              <label id="christmas-card-custom" class="christmas-card-check" hidden><input id="christmas-card-choose" type="checkbox"> <span data-i18n="christmas.cards.chooseFolder"></span></label>
             </div>
             <p id="christmas-card-status" class="field-hint" role="status" aria-live="polite"></p>
             <ul id="christmas-card-list" class="bgm-track-list"></ul>
-          </section>
-
-          <section id="christmas-cards-preview-panel" class="card" aria-labelledby="christmas-card-preview-title">
-            <p id="christmas-card-preview-title" class="eyebrow m-0" data-i18n="christmas.cards.previewTitle"></p>
-            <div id="christmas-card-preview-stage" class="christmas-card-preview-stage" aria-live="polite"></div>
-            <div id="christmas-card-urls" class="obs-url-list christmas-card-source">
-              <div><div class="label" data-i18n="christmas.cards.singleSource"></div><div class="url-field"><code data-overlay-url="?part=card"></code><button type="button" class="btn btn-sm" data-overlay-copy="?part=card" data-i18n="common.copy"></button></div></div>
-              <div><div class="label" data-i18n="christmas.cards.wallSource"></div><div class="url-field"><code data-overlay-url="?part=cardwall"></code><button type="button" class="btn btn-sm" data-overlay-copy="?part=cardwall" data-i18n="common.copy"></button></div></div>
-              <p class="field-hint m-0" data-i18n="christmas.cards.obsHint"></p>
-            </div>
           </section>
         </div><!-- /view christmas -->
 
@@ -3436,52 +3385,6 @@
             </details>
           </section>
 
-          <!-- ═══ 卡片：換機備份與還原（app-settings-backup.js）═══
-               匯出不含憑證／PIN／音檔的 .zip 備份；還原一律先驗證再排程，下次啟動前套用並自動建立回滾備份。 -->
-          <section class="card" id="machine-backup-card" data-new-feature="machine-backup">
-            <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>換機備份與還原</span><span data-new-badge-slot></span></p>
-            <p class="sub section-intro">把歌單、歌曲庫、歌詞、外觀設定與客製模板打包成單一 .zip 帶到新電腦。帳號登入、PIN、音檔與 AI 模型不會進入備份，換機後需重新登入。</p>
-            <div class="switch-row">
-              <div class="backup-summary-wrap">
-                <div class="label">目前本機資料</div>
-                <div class="sub mono" id="backup-current-summary">讀取中…</div>
-              </div>
-              <div class="inline-row inline-row--wrap">
-                <button id="backup-export-btn" class="btn btn-sm btn-primary" type="button">匯出備份檔 (.zip)</button>
-                <button id="backup-restore-pick-btn" class="btn btn-sm" type="button">選擇備份檔還原</button>
-                <input id="backup-restore-input" type="file" accept=".zip,application/zip" hidden>
-              </div>
-            </div>
-            <p id="backup-status-msg" class="val val--status-message" aria-live="polite" hidden></p>
-
-            <div id="backup-preview-box" class="backup-panel" hidden>
-              <div class="label">備份檔預覽</div>
-              <div class="sub mono" id="backup-preview-meta"></div>
-              <div class="sub mono" id="backup-preview-counts"></div>
-              <ul id="backup-preview-warnings" class="backup-warnings" hidden></ul>
-              <div class="inline-row inline-row--wrap mt-10">
-                <button id="backup-preview-stage-btn" class="btn btn-sm btn-danger" type="button">排程還原並覆寫本機資料</button>
-                <button id="backup-preview-cancel-btn" class="btn btn-sm btn-ghost" type="button">取消</button>
-              </div>
-            </div>
-
-            <div id="backup-pending-box" class="backup-panel backup-panel--pending" hidden>
-              <div class="label">已排程待還原</div>
-              <p id="backup-pending-text" class="val mt-8"></p>
-              <div class="inline-row inline-row--wrap mt-10">
-                <button id="backup-restart-btn" class="btn btn-sm btn-primary" type="button" hidden>立即重新啟動並套用</button>
-                <button id="backup-cancel-pending-btn" class="btn btn-sm btn-ghost" type="button">取消排程</button>
-              </div>
-            </div>
-
-            <div id="backup-last-result-box" class="backup-panel" hidden>
-              <div class="switch-row">
-                <p id="backup-last-result-text" class="val"></p>
-                <button id="backup-dismiss-result-btn" class="btn btn-sm btn-ghost" type="button">知道了</button>
-              </div>
-            </div>
-          </section>
-
           <section class="card" id="app-update-card">
             <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 5v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"/></svg><span data-i18n="appUpdate.title">程式更新</span></p>
             <p class="sub section-intro" data-i18n="appUpdate.intro">請先按「檢查更新」查看是否有新版本；確認後才會由你決定是否重新啟動更新，直播中不會自動中斷。</p>
@@ -3747,18 +3650,10 @@
               <p class="setlist-layout-hint setlist-sizing-hint" id="setlist-sizing-hint" role="status">大小與顯示首數跟著你在 OBS 拉的 Browser Source 寬高變化。</p>
               <p class="field-hint setlist-legacy-layout-notice" id="setlist-legacy-layout-notice" role="status" hidden>這個模板已暫停提供。你目前的 OBS 畫面與已保存設定不會自動改變；選擇其他模板後才會切換。</p>
             </div>
-            <div class="field" id="setlist-display-mode-field" data-sl-layout-not="now-playing diagonal timeline constellation" data-new-feature="setlist-single-mode">
-              <label for="sls-display-mode"><span data-i18n="settings.setlist.displayMode">顯示模式</span> <span data-new-badge-slot></span></label>
-              <select id="sls-display-mode" class="input">
-                <option value="full" data-i18n="settings.setlist.displayModeFull">完整清單</option>
-                <option value="single" data-i18n="settings.setlist.displayModeSingle">單曲（只顯示現在這首）</option>
-              </select>
-            </div>
-            <div class="field" id="setlist-idle-layout-field" data-sl-when="single" hidden>
+            <div class="field" data-sl-layout="now-playing" hidden>
               <label for="setlist-idle-layout" data-i18n="settings.setlist.idleLayout">未演唱時顯示</label>
               <select id="setlist-idle-layout" class="input">
                 <option value="" data-i18n="settings.setlist.idleLayoutStandby">單曲看板待機畫面</option>
-                <option value="same" data-i18n="settings.setlist.idleLayoutSameFull" hidden>同模板完整清單</option>
               </select>
             </div>
           </section>
@@ -3787,7 +3682,7 @@
                      低頻且會蓋住整塊來源的「整體背板」已移到詳細設定。 -->
 
                 <div class="field-group-title mt-0">版面</div>
-                <div class="field field--setlist-sections" data-sl-layout="classic cards terminal billboard index label glow round pager haunt" data-sl-hide-in-single>
+                <div class="field field--setlist-sections" data-sl-layout="classic cards terminal billboard index label glow round pager haunt">
                   <label>要顯示哪些區塊</label>
                   <div class="check-row">
                     <label class="check-inline"><input id="sls-show-upcoming" type="checkbox" checked><span class="check-box" aria-hidden="true"></span><span class="check-text">未唱歌曲</span></label>
@@ -4400,7 +4295,7 @@
           </div><!-- /.setlist-main -->
           <aside class="setlist-preview-bar" aria-label="歌單即時預覽" data-i18n-aria-label="settings.setlist.previewTitle">
             <div class="setlist-preview-head"><div><p class="eyebrow m-0" data-i18n="settings.setlist.previewTitle">歌單即時預覽</p><p class="field-hint m-0" data-i18n="settings.preview.hint">調整設定時，這裡會即時顯示 OBS 輸出。</p></div><span class="save-status saved" data-setlist-save-status role="status" aria-live="polite" data-i18n="settings.workspace.liveSaved">已即時儲存</span></div>
-            <div class="field" data-sl-when="single" hidden>
+            <div class="field" data-sl-layout="now-playing" hidden>
               <label for="setlist-preview-activity" data-i18n="settings.setlist.previewActivity">預覽狀態</label>
               <select id="setlist-preview-activity" class="input">
                 <option value="" data-i18n="settings.setlist.previewActivityLive">跟隨目前播放</option>
@@ -4571,11 +4466,7 @@
               <button type="button" role="radio" aria-checked="false" data-pm-req-mode="review" data-i18n="playerMode.requests.mode.review" title="點歌先排在這裡，由你決定要不要放" data-i18n-title="playerMode.requests.modeHint.review">我來決定</button>
               <button type="button" role="radio" aria-checked="false" data-pm-req-mode="auto" data-i18n="playerMode.requests.mode.auto" title="符合點歌規則的歌直接插在這首後面，照點歌順序播" data-i18n-title="playerMode.requests.modeHint.auto">直接插歌</button>
             </div>
-            <button id="pm-req-settings" class="pm-link-btn pm-req-settings" type="button" data-i18n="playerMode.requests.openSettings" title="切回直播模式的 Twitch 頁調整點歌規則與黑名單" data-i18n-title="playerMode.requests.openSettingsHint" hidden>點歌規則</button>
-            <div id="pm-req-offline" class="pm-req-offline" hidden>
-              <p class="pm-hint pm-req-offline-text" data-i18n="playerMode.requests.needTwitch">觀眾點歌要先在直播模式的 Twitch 頁連上 Twitch。</p>
-              <button id="pm-req-open-twitch" class="pm-mini pm-req-open-twitch" type="button" data-i18n="playerMode.requests.openTwitch">前往設定 Twitch</button>
-            </div>
+            <p id="pm-req-offline" class="pm-hint pm-req-offline" data-i18n="playerMode.requests.needTwitch" hidden>觀眾點歌要先在直播模式的 Twitch 頁連上 Twitch。</p>
           </div>
           <div id="pm-req-list" class="pm-req-list" role="list" aria-label="待決定的點歌" data-i18n-aria-label="playerMode.requests.listLabel" data-i18n-skip hidden></div>
         </section>
@@ -4755,29 +4646,23 @@
   <!-- ═══ Modal：YouTube 登入狀態最後救援（只在匿名鏈失敗後出現）═══ -->
   <div id="youtube-cookie-modal" class="modal" hidden>
     <div class="modal-card modal-card--small" role="dialog" aria-modal="true" aria-labelledby="youtube-cookie-heading" aria-describedby="youtube-cookie-summary">
-      <div class="modal-head"><h3 id="youtube-cookie-heading" data-i18n="youtubeAuth.title">YouTube 登入驗證</h3></div>
+      <div class="modal-head"><h3 id="youtube-cookie-heading" data-i18n="youtubeAuth.title">這支影片需要登入 YouTube 才能下載</h3></div>
       <div class="modal-body">
-        <p id="youtube-cookie-summary"></p>
-        <strong id="youtube-cookie-target" dir="auto" hidden></strong>
-        <p class="sub" data-i18n="youtubeAuth.risk">與播放模式共用登入，可隨時在播放模式登出。頻繁重試可能導致帳號受限。</p>
-        <p id="youtube-cookie-status" role="status" class="sub" hidden></p>
-        <details id="youtube-cookie-advanced">
-          <summary data-i18n="youtubeAuth.advanced">改用瀏覽器的登入狀態</summary>
-          <div class="field">
-            <label for="youtube-cookie-browser" data-i18n="youtubeAuth.browser">你平常用哪個瀏覽器登入 YouTube？</label>
-            <select id="youtube-cookie-browser" class="input">
-              <option value="edge">Microsoft Edge</option>
-              <option value="chrome">Google Chrome</option>
-              <option value="firefox">Mozilla Firefox</option>
-              <option value="brave">Brave</option>
-            </select>
-            <p class="field-hint" data-i18n="youtubeAuth.browserHint">如果選 Chrome 或 Edge 失敗，先把那個瀏覽器完全關掉再試；還是不行的話，Firefox 通常比較容易成功。</p>
-          </div>
-          <button id="youtube-cookie-retry" class="btn btn-sm" type="button" data-i18n="youtubeAuth.retry">用這個瀏覽器重試</button>
-        </details>
+        <p id="youtube-cookie-summary" data-i18n="youtubeAuth.summary">一般的下載方式都試過了，YouTube 還是要求登入（常見於會員限定、年齡限制，或 YouTube 暫時把這台電腦當成機器人）。</p>
+        <p class="sub" data-i18n="youtubeAuth.risk">可以借用這台電腦上瀏覽器已登入的 YouTube 帳號再試一次。Elitesand Pro 不會問你的 Google 密碼，也不會保存任何登入資料；這次下載會算在那個帳號上，請不要短時間內反覆重試。</p>
+        <div class="field">
+          <label for="youtube-cookie-browser" data-i18n="youtubeAuth.browser">你平常用哪個瀏覽器登入 YouTube？</label>
+          <select id="youtube-cookie-browser" class="input">
+            <option value="edge">Microsoft Edge</option>
+            <option value="chrome">Google Chrome</option>
+            <option value="firefox">Mozilla Firefox</option>
+            <option value="brave">Brave</option>
+          </select>
+          <p class="field-hint" data-i18n="youtubeAuth.browserHint">如果選 Chrome 或 Edge 失敗，先把那個瀏覽器完全關掉再試；還是不行的話，Firefox 通常比較容易成功。</p>
+        </div>
         <div class="youtube-risk-actions">
           <button id="youtube-cookie-cancel" class="btn btn-ghost" type="button" data-i18n="youtubeAuth.cancel">不用了</button>
-          <button id="youtube-cookie-account" class="btn btn-primary" type="button" data-new-feature="youtube-account-backup"></button>
+          <button id="youtube-cookie-retry" class="btn btn-primary" type="button" data-i18n="youtubeAuth.retry">用這個瀏覽器的登入再試一次</button>
         </div>
       </div>
     </div>
@@ -5320,7 +5205,6 @@
   <script src="/js/app-seasonal-event.js"></script>
   <script src="/js/christmas-volume.js"></script>
   <script src="/js/christmas-card-lyrics.js"></script>
-  <script src="/js/lyric-word-timing.js"></script>
   <script src="/js/app-playback.js"></script>
   <script src="/js/christmas-card-art.js"></script>
   <script src="/js/app-christmas-cards.js"></script>
@@ -5328,6 +5212,7 @@
   <script src="/js/app-song-key.js"></script>
   <script src="/js/app-section-design.js"></script>
   <script src="/js/section-analysis-client.js"></script>
+  <script src="/js/lyric-word-timing.js"></script>
   <script src="/js/app-lyrics-timeline.js"></script>
   <script src="/js/app-setlist-panel.js"></script>
   <script src="/js/app-toast-utils.js"></script>
@@ -5337,7 +5222,6 @@
   <script src="/js/audio-viz-settings.js"></script>
   <script src="/js/app-audio-viz.js"></script>
   <script src="/js/app-diagnostics.js"></script>
-  <script src="/js/app-settings-backup.js"></script>
   <script src="/js/app-feedback.js"></script>
   <script src="/js/usage-telemetry-settings.js"></script>
   <script src="/js/lyric-offset-sync-settings.js"></script>

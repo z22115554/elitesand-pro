@@ -230,7 +230,6 @@ router.post('/feedback/preview', requirePin, async (req, res) => {
     const built = feedbackReport.buildReport(req.body || {}, {
       systemCheck: await systemCheck.getSystemCheck(),
       runtimeEvidence: runtimeEvidence.getSnapshot(),
-      serverPort: req.socket?.localPort || null,
     });
     if (!built.ok) return res.status(400).json({ ok: false, errors: built.errors });
     const canSubmit = feedbackClient.isEnabled();

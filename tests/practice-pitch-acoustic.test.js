@@ -145,25 +145,3 @@ for (const rate of [44100, 48000, 96000]) {
     assert.ok(frames.every(frame => frame.f0 === 0), 'a high-frequency interferer must not become A5');
   });
 }
-
-test('clear periodic frames do not calculate lags beyond the first valley and its required neighbors', () => {
-  const { instance } = detector(48000);
-  instance.d.fill(NaN);
-  const expected = 440;
-  const input = signal(instance.rate, instance.size / instance.rate, expected);
-  const result = instance.detect(input);
-  assert.ok(Math.abs(1200 * Math.log2(result.f0 / expected)) < 3);
-  assert.ok(result.clarity > 0.98);
-  const maxLag = Math.ceil(instance.rate / 65);
-  assert.ok(Number.isNaN(instance.d[maxLag]), 'the slow end of the range was not evaluated');
-});
-
-test('without the early valley the detector still searches the full range before rejecting noise', () => {
-  const { instance } = detector(48000);
-  // First inspect a well-supported tone so this also catches a stale-lag read.
-  instance.detect(signal(instance.rate, instance.size / instance.rate, 440));
-  instance.d.fill(NaN);
-  const noise = signal(instance.rate, instance.size / instance.rate, 0, { noise: 0.2 });
-  assert.equal(instance.detect(noise).f0, 0);
-  assert.ok(Number.isFinite(instance.d[Math.ceil(instance.rate / 65)]), 'the fallback filled all candidate lags');
-});

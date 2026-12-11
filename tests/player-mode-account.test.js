@@ -321,8 +321,8 @@ function routeHandlers(router, method, routePath) {
   return layer.route.stack.map((s) => s.handle);
 }
 
-async function callRoute(handlers, { address = '127.0.0.1', params = {}, body = {}, query = {} } = {}) {
-  const req = { socket: { remoteAddress: address }, headers: {}, query, params, body, ip: address };
+async function callRoute(handlers, { address = '127.0.0.1', params = {}, body = {} } = {}) {
+  const req = { socket: { remoteAddress: address }, headers: {}, query: {}, params, body, ip: address };
   return new Promise((resolve) => {
     const res = {
       statusCode: 200, headers: {},
@@ -357,16 +357,7 @@ test('路由：登入相關一律 requirePin＋只給本機（非本機 403、�
   const signIn = await callRoute(routeHandlers(router, 'post', '/player/account/sign-in').slice(1));
   assert.equal(signIn.status, 202);
   await service._waitForSignIn();
-  const read = routeHandlers(router, 'get', '/player/account').slice(1);
-  let refreshes = 0;
-  const ensure = service.ensurePlaylistsOnce;
-  service.ensurePlaylistsOnce = () => { refreshes++; return ensure(); };
-  const check = await callRoute(read, { query: { statusOnly: '1' } });
-  assert.equal(check.payload.account.signedIn, true);
-  assert.equal(check.payload.account.playlists, undefined);
-  assert.equal(refreshes, 0);
-  const status = await callRoute(read);
-  assert.equal(refreshes, 1);
+  const status = await callRoute(routeHandlers(router, 'get', '/player/account').slice(1));
   assert.equal(status.payload.account.signedIn, true);
   assert.ok(!JSON.stringify(status.payload).includes(SECRET));
   assert.ok(!JSON.stringify(signIn.payload).includes(SECRET));

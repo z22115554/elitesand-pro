@@ -303,6 +303,5 @@ test("斗內演出上線：斗內分頁與觀眾演出卡片的開關都看得�
   const cardSwitch = html.match(/<div class="switch-row"[^>]*data-new-feature="donation-show"[^>]*>/);
   assert.ok(cardSwitch && !cardSwitch[0].includes("data-held-feature"), "觀眾演出卡片的斗內開關要看得到");
   const WhatsNew = require("../public/js/whats-new-data");
-  const allItems = [...WhatsNew.UNRELEASED, ...WhatsNew.RELEASES.flatMap((r) => r.items)];
-  assert.ok(allItems.some((item) => item.feature === "donation-show"), "更新說明要列斗內演出");
+  assert.ok(WhatsNew.UNRELEASED.some((item) => item.feature === "donation-show"), "下一版更新說明要列斗內演出");
 });

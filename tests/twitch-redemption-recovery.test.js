@@ -357,9 +357,9 @@ function songNameFixture() {
     searched.push(name); return { videoId: '9bZkp7q19f0' };
   };
   let id = 0;
-  const send = (text, user = 'two', badges = []) => f.service.handleChatMessage({
+  const send = (text, user = 'two') => f.service.handleChatMessage({
     message_id: `typed-song-${++id}`, chatter_user_id: user, chatter_user_login: user,
-    chatter_user_name: user, badges, message: { text },
+    chatter_user_name: user, badges: [], message: { text },
   });
   return { ...f, accepted, searched, metadata, reasons, send };
 }
@@ -545,49 +545,6 @@ test('while a title match loads its video details, restricting chat requests sto
   await task;
   assert.equal(f.accepted.length, 0);
   assert.equal(f.reasons.at(-1)?.[0], 'permissionDenied');
-});
-
-test('a name request cannot arrive after stream end with live-only requests enabled', async () => {
-  const f = songNameFixture();
-  f.service.setRequestSettings({ ...f.service.requestSettings, liveOnly: true });
-  f.service.startRequestSession();
-  let settle;
-  f.service.fetchYouTubeMetadata = () => new Promise((resolve) => { settle = resolve; });
-  const task = f.send('!點歌 稻香');
-  await new Promise(setImmediate);
-  assert.equal(typeof settle, 'function');
-  f.service.stopRequestSession();
-  settle({ title: '稻香', author: '周杰倫', duration: 223, metadataAvailable: true });
-  await task;
-  assert.equal(f.accepted.length, 0);
-  assert.equal(f.service.pendingRequests.size, 1, '原本存在的兌換不變');
-  assert.equal(f.service.requestSession.session.acceptedCount, 0);
-  assert.equal(f.replies.at(-1), 'streamOffline');
-  assert.equal(f.service.getRequestHistory(1)[0].result, 'rejected');
-  assert.equal(f.service.songNameLookupPending, false);
-});
-
-test('after stream end a name request still follows the current live-only and moderator settings', async () => {
-  for (const { liveOnly, moderator, exempt, accepted } of [
-    { liveOnly: false, moderator: false, exempt: false, accepted: true },
-    { liveOnly: true, moderator: true, exempt: true, accepted: true },
-    { liveOnly: true, moderator: true, exempt: false, accepted: false },
-  ]) {
-    const f = songNameFixture();
-    f.service.setRequestSettings({ ...f.service.requestSettings, liveOnly: true, fairnessModeratorExempt: true });
-    f.service.startRequestSession();
-    let settle;
-    f.service.fetchYouTubeMetadata = () => new Promise((resolve) => { settle = resolve; });
-    const task = f.send('!點歌 稻香', 'viewer-test', moderator ? [{ set_id: 'moderator' }] : []);
-    await new Promise(setImmediate);
-    assert.equal(typeof settle, 'function');
-    f.service.stopRequestSession();
-    f.service.setRequestSettings({ ...f.service.requestSettings, liveOnly, fairnessModeratorExempt: exempt });
-    settle({ title: '稻香', author: '周杰倫', duration: 223, metadataAvailable: true });
-    await task;
-    assert.equal(f.accepted.length, Number(accepted));
-    assert.equal(f.replies.at(-1), accepted ? 'received' : 'streamOffline');
-  }
 });
 
 test('song names reach the player review lane and leave the live lane alone', async () => {

@@ -124,7 +124,6 @@ router.use(require('./api/separation'));
 router.use(require('./api/audio-restore'));
 router.use(require('./api/mac-beta-diag'));
 router.use(require('./api/player-mode'));
-router.use(require('./api/backup'));
 
 // ─── 本地檔案上傳 ───
 router.post('/upload', requirePin, receiveAudioUpload, async (req, res) => {
@@ -282,45 +281,21 @@ router.post('/upload', requirePin, receiveAudioUpload, async (req, res) => {
 });
 
 // ─── YouTube 連結處理 ───
-// 瀏覽器與播放模式帳號都是本機的登入狀態。只接受明確的單次選擇，絕不轉交前端傳入的路徑或 Cookie。
-function canUseLiveAuth(req) {
-  return !req.body?.isBatch && !req.body?.twitchRequestId && !req.body?.requestedBy && isLoopbackAddress(getClientAddress(req));
-}
-
-function liveYouTubeAuth(req, res, playlist = false) {
-  const body = req.body || {};
-  const useAccount = body.useAccount === true;
-  const requestedCookieBrowser = String(body.cookieBrowser || '').trim();
-  const cookieBrowser = AudioProcessor.normalizeCookieBrowser(requestedCookieBrowser);
-  if (requestedCookieBrowser && (!cookieBrowser || playlist)) {
-    res.status(400).json({ error: '不支援的瀏覽器 Cookie 來源', code: 'INVALID_COOKIE_BROWSER' });
-    return null;
-  }
-  if ((body.useAccount !== undefined && typeof body.useAccount !== 'boolean')
-    || (useAccount && cookieBrowser)
-    || ((useAccount || cookieBrowser) && (body.isBatch || body.twitchRequestId || body.requestedBy))) {
-    res.status(400).json({ error: '請只為這次匯入選擇一種登入方式。', code: 'INVALID_YOUTUBE_AUTH' });
-    return null;
-  }
-  if ((cookieBrowser || useAccount) && !isLoopbackAddress(getClientAddress(req))) {
-    res.status(403).json(useAccount
-      ? { error: '只能在這台電腦上使用已登入的帳號。', code: 'YOUTUBE_ACCOUNT_LOCAL_ONLY' }
-      : { error: '瀏覽器登入狀態只能由這台電腦上的 Elitesand Pro 面板使用。', code: 'COOKIE_BROWSER_LOCAL_ONLY' });
-    return null;
-  }
-  if (useAccount && body.accountGeneration !== undefined) {
-    // 登入確認、預檢、下載之間可能已換帳號。由服務確認有登入，且仍是同一代。
-    require('../services/player-mode-sources').accountScope(body.accountGeneration);
-  }
-  return { cookieBrowser, useAccount, accountGeneration: body.accountGeneration };
-}
-
 router.post('/youtube', requirePin, async (req, res) => {
   const start = Date.now();
   try {
     const { url } = req.body;
-    const auth = liveYouTubeAuth(req, res);
-    if (!auth) return;
+    const requestedCookieBrowser = String(req.body?.cookieBrowser || '').trim();
+    const cookieBrowser = AudioProcessor.normalizeCookieBrowser(requestedCookieBrowser);
+    if (requestedCookieBrowser && !cookieBrowser) {
+      return res.status(400).json({ error: '不支援的瀏覽器 Cookie 來源', code: 'INVALID_COOKIE_BROWSER' });
+    }
+    if (cookieBrowser && !isLoopbackAddress(getClientAddress(req))) {
+      return res.status(403).json({
+        error: '瀏覽器登入狀態只能由這台電腦上的 Elitesand Pro 面板使用。',
+        code: 'COOKIE_BROWSER_LOCAL_ONLY',
+      });
+    }
     if (!url) {
       log.warn('YouTube 請求缺少 URL');
       return res.status(400).json({ error: '請提供 YouTube 連結' });
@@ -346,7 +321,7 @@ router.post('/youtube', requirePin, async (req, res) => {
       requestId: req.body.requestId,
       isBatch: req.body.isBatch === true,
       forceReplace: req.body.forceReplace === true,
-      ...auth,
+      cookieBrowser,
       ...(restoreTrackId ? { restoreTrackId } : {}),
     });
     // 快取命中（媒體庫那份音檔其實還在、只是清單那列的檔名過期）或併入同一支影片進行中的匯入：
@@ -374,11 +349,9 @@ router.post('/youtube', requirePin, async (req, res) => {
     res.json({ success: true, track: safeTrack, ...(result.restore ? { restore: result.restore } : {}) });
   } catch (err) {
     const duration = Date.now() - start;
-    const classified = classifyImportError(err, req.body);
+    const classified = classifyImportError(err);
     if (classified.component === 'yt-dlp') {
       log.error(`YouTube 匯入失敗 [${classified.component}/${classified.stage}/${classified.code}] (${duration}ms)`);
-    } else if (req.body?.useAccount || req.body?.cookieBrowser) {
-      log.error(`YouTube 備援匯入失敗 [${classified.code}] (${duration}ms)`);
     } else {
       log.error(`YouTube 處理失敗 (${duration}ms)`, err);
     }
@@ -391,8 +364,7 @@ router.post('/youtube', requirePin, async (req, res) => {
       code: classified.code,
       recovery: classified.recovery,
       retryable: classified.retryable,
-      browserCookieFallback: classified.browserCookieFallback === true && canUseLiveAuth(req),
-      accountFallback: classified.browserCookieFallback === true && canUseLiveAuth(req),
+      browserCookieFallback: classified.browserCookieFallback === true && isLoopbackAddress(getClientAddress(req)),
       details: classified.technical,
     });
   }
@@ -456,20 +428,28 @@ router.post('/youtube/inspect', requirePin, async (req, res) => {
   try {
     const { url } = req.body || {};
     if (!url || !isYouTubeUrl(url)) return res.status(400).json({ error: '請提供有效的 YouTube 連結' });
-    const auth = liveYouTubeAuth(req, res);
-    if (!auth) return;
-    const assessment = await AudioProcessor.inspectYouTube(url, { requestId: req.body.requestId, ...auth });
+    const requestedCookieBrowser = String(req.body?.cookieBrowser || '').trim();
+    const cookieBrowser = AudioProcessor.normalizeCookieBrowser(requestedCookieBrowser);
+    if (requestedCookieBrowser && !cookieBrowser) {
+      return res.status(400).json({ error: '不支援的瀏覽器 Cookie 來源', code: 'INVALID_COOKIE_BROWSER' });
+    }
+    if (cookieBrowser && !isLoopbackAddress(getClientAddress(req))) {
+      return res.status(403).json({
+        error: '瀏覽器登入狀態只能由這台電腦上的 Elitesand Pro 面板使用。',
+        code: 'COOKIE_BROWSER_LOCAL_ONLY',
+      });
+    }
+    const assessment = await AudioProcessor.inspectYouTube(url, { requestId: req.body.requestId, cookieBrowser });
     res.json({ success: true, assessment });
   } catch (err) {
-    const classified = classifyImportError(err, req.body);
+    const classified = classifyImportError(err);
     if (classified.component === 'yt-dlp') log.warn(`YouTube 檢查失敗 [${classified.component}/${classified.stage}/${classified.code}]`);
     res.status(classified.status).json({
       error: classified.message,
       code: classified.code,
       recovery: classified.recovery,
       retryable: classified.retryable,
-      browserCookieFallback: classified.browserCookieFallback === true && canUseLiveAuth(req),
-      accountFallback: classified.browserCookieFallback === true && canUseLiveAuth(req),
+      browserCookieFallback: classified.browserCookieFallback === true && isLoopbackAddress(getClientAddress(req)),
     });
   }
 });
@@ -484,22 +464,16 @@ router.post('/youtube/playlist', requirePin, async (req, res) => {
       return res.status(400).json({ error: '請提供有效的 YouTube 播放清單連結（含 list= 參數）' });
     }
 
-    const auth = liveYouTubeAuth(req, res, true);
-    if (!auth) return;
-    // 選擇帳號只授權這次讀取清單，後續歌曲逐首匿名處理。
-    const entries = await AudioProcessor.getPlaylistEntries(url, 300, auth);
+    // 私人／不公開列出的歌單：登入 YouTube Music 後匿名讀不到時用帳號重讀一次。
+    const entries = await AudioProcessor.getPlaylistEntries(url, 300, { accountRetry: true });
     const total = entries.length;
     if (total === 0) return res.status(404).json({ error: '播放清單是空的或無法讀取' });
 
     log.info(`播放清單掃描完成: ${total} 首 (${Date.now() - start}ms)`);
     res.json({ success: true, entries, total, needsConfirm: total > CONFIRM_THRESHOLD, confirmThreshold: CONFIRM_THRESHOLD });
   } catch (err) {
-    const classified = classifyImportError(err, req.body);
-    log.error(`播放清單匯入失敗 [${classified.code}] (${Date.now() - start}ms)`);
-    res.status(classified.status).json({
-      error: classified.message, code: classified.code, recovery: classified.recovery,
-      accountFallback: classified.code === 'PLAYLIST_NEEDS_ACCOUNT' && !req.body?.useAccount && canUseLiveAuth(req),
-    });
+    log.error(`播放清單匯入失敗 (${Date.now() - start}ms)`, err);
+    res.status(500).json({ error: '播放清單匯入失敗', details: err.message });
   }
 });
 

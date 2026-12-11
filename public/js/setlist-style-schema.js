@@ -84,9 +84,6 @@
   const PANEL_MIN_H = 90;
 
   const SETLIST_STYLE_FIELDS = [
-    // 顯示模式：完整清單（預設）或單曲（保留模板外觀，只顯示當前歌名、可選歌手與辨識元素，並附切歌轉場）。
-    // 不直接掛 dataAttr：未演唱自動切回閒聊歌單時，該模板即使平常設為單曲也必須以完整清單呈現，由 setlist.js 統一決定有效模式。
-    { key: 'displayMode', type: 'enum', default: 'full', values: ['full', 'single'], domId: 'sls-display-mode', needsRerender: true },
     // ── 舊欄位（classic 效果，向後相容）──
     { key: 'scale', type: 'number', default: 1.0, min: 0.6, max: 1.8, domId: 'sls-scale', format: 'multiplierPercent', cssVar: '--sl-scale' },
     // 預設保留文字與卡片的安全對比；關閉才回到完全透明的演出效果。

@@ -911,7 +911,7 @@
 
     rootEl.appendChild(el);
     placeColumn(el, plan);
-    return { el, glyphs: glyphEls, words: wordEls, age: -1, onCount: 0, currentGlyph: -1 };
+    return { el, glyphs: glyphEls, words: wordEls, age: -1, onCount: -1 };
   }
 
   function fadeRemoveColumn(item) {
@@ -943,26 +943,24 @@
 
   /** 活躍行逐字顯影；殘影行全亮。倒帶時同一迴圈自然把未來的字關回去。 */
   function applyGlyphStates(item, timeMs, isActive) {
-    let on = item.glyphs.length;
-    if (isActive) {
-      on = 0;
-      while (on < item.glyphs.length && item.glyphs[on].startMs <= timeMs) on += 1;
+    if (!isActive) {
+      if (item.onCount === item.glyphs.length && !item.el.querySelector('.cf-cur')) return;
+      item.glyphs.forEach((g) => { g.el.classList.add('cf-on'); g.el.classList.remove('cf-cur'); });
+      (item.words || []).forEach((w) => w.el.classList.add('cf-on'));
+      item.onCount = item.glyphs.length;
+      return;
     }
-    if (on !== item.onCount) {
-      const from = Math.min(on, item.onCount);
-      const to = Math.max(on, item.onCount);
-      for (let i = from; i < to; i += 1) item.glyphs[i].el.classList.toggle('cf-on', i < on);
-      (item.words || []).forEach((w) => {
-        if (w.firstGlyph >= from && w.firstGlyph < to) w.el.classList.toggle('cf-on', w.firstGlyph < on);
-      });
-      item.onCount = on;
+    let on = 0;
+    for (let i = 0; i < item.glyphs.length; i += 1) {
+      if (item.glyphs[i].startMs <= timeMs) on = i + 1; else break;
     }
-    const current = isActive ? on - 1 : -1;
-    if (current !== item.currentGlyph) {
-      if (item.currentGlyph >= 0) item.glyphs[item.currentGlyph].el.classList.remove('cf-cur');
-      if (current >= 0) item.glyphs[current].el.classList.add('cf-cur');
-      item.currentGlyph = current;
-    }
+    if (on === item.onCount) return;
+    item.glyphs.forEach((g, i) => {
+      g.el.classList.toggle('cf-on', i < on);
+      g.el.classList.toggle('cf-cur', i === on - 1);
+    });
+    (item.words || []).forEach((w) => w.el.classList.toggle('cf-on', w.firstGlyph < on));
+    item.onCount = on;
   }
 
   function syncVariant() {

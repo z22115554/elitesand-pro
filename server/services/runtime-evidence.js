@@ -8,7 +8,7 @@
 // display-spout is the hidden /display page that feeds the Spout sender. Tracking
 // its connection lets a Spout problem report show whether the lyrics page was
 // actually loaded while output was running.
-const TRACKED_CLIENT_TYPES = Object.freeze(['controller', 'remote', 'display', 'setlist', 'display-spout', 'display-back', 'audience-overlay']);
+const TRACKED_CLIENT_TYPES = Object.freeze(['controller', 'remote', 'display', 'setlist', 'display-spout']);
 const OBS_CLIENT_TYPES = new Set(['display', 'setlist']);
 
 function emptyRole() {

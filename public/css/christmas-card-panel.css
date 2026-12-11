@@ -1,158 +1,31 @@
 [data-christmas-ended="true"] .christmas-card-recipient-field,
-[data-christmas-ended="true"] .christmas-card-line-field,
-[data-christmas-ended="true"] .christmas-card-source,
-[data-christmas-ended="true"] #christmas-start-tour,
 [data-christmas-ended="true"] > .seasonal-end-notice,
 [data-christmas-ended="true"] > .seslim-pane:not([data-tab="cards"]),
-[data-christmas-ended="true"] .seslim-tabs > :not([data-tab="cards"]) { display: none; }
-
-.christmas-card-fields,
-.christmas-card-actions,
-.christmas-card-send-row,
-.christmas-card-entry-actions {
+[data-christmas-ended="true"] > .seslim-tabs > :not([data-tab="cards"]) { display: none; }
+.christmas-card-fields, .christmas-card-actions, .christmas-card-source, .christmas-card-entry-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
 }
 .christmas-card-actions [hidden] { display: none; }
-
-.christmas-card-fields {
-  align-items: flex-end;
-  margin-top: 12px;
-}
-.christmas-card-fields > .field { margin-bottom: 0; }
-.christmas-card-recipient-field { flex: 1 1 180px; min-width: 0; }
-.christmas-card-style-field { flex: 0 1 145px; min-width: 125px; }
-.christmas-card-seconds-field { flex: 0 0 auto; }
-.christmas-card-fields input,
-.christmas-card-fields select,
-#christmas-cards-panel button,
-#christmas-cards-session-panel button,
-#christmas-cards-preview-panel button,
-#christmas-card-session,
-.christmas-card-entry textarea { border-radius: 4px; }
-.christmas-card-seconds { width: 5.5em; }
-.christmas-card-line-field { margin-top: 12px; margin-bottom: 0; }
-.christmas-card-line-field textarea { resize: vertical; min-height: 54px; border-radius: 4px; }
-
-.christmas-card-send-row { margin-top: 12px; }
-.christmas-card-send-row[hidden] { display: none; }
-
-.christmas-card-divider {
-  margin: 16px 0 14px;
-  border-top: 1px solid var(--border);
-}
-
-.christmas-card-sig-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-.christmas-card-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-dim);
-  cursor: pointer;
-  margin: 0;
-}
-
+.christmas-card-fields { align-items: flex-end; }
+.christmas-card-fields input, .christmas-card-fields select, #christmas-cards-panel button,
+#christmas-card-session, .christmas-card-entry textarea { border-radius: 4px; }
+.christmas-card-seconds { width: 6em; }
+.christmas-card-source, #christmas-card-live { margin-bottom: 14px; }
+.christmas-card-source > div { flex: 1 1 260px; min-width: 0; }
 #christmas-card-signature {
   display: block;
-  width: 100%;
-  aspect-ratio: 600 / 180;
+  width: min(100%, 420px);
   height: auto;
   background: #fff7e5;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
   touch-action: none;
   cursor: crosshair;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
-
-.christmas-card-preview-stage {
-  margin-top: 12px;
-  padding: 18px 16px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  background: radial-gradient(ellipse at 50% 22%, #2c3147, #151824 76%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 360px;
-}
-.christmas-card-preview-card {
-  position: relative;
-  width: min(100%, 290px);
-  aspect-ratio: 3 / 4;
-  container-type: inline-size;
-  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.42));
-  --card-ink: #592527;
-}
-.christmas-card-preview-card[data-card-style="snow"] { --card-ink: #fff6df; }
-.christmas-card-preview-card[data-card-style="kraft"] { --card-ink: #463025; }
-.christmas-card-preview-plate {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 4px;
-}
-.christmas-card-preview-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  color: var(--card-ink);
-  font-family: Georgia, "Noto Serif CJK TC", "Yu Mincho", Batang, serif;
-  text-align: center;
-}
-.christmas-card-preview-slot {
-  position: absolute;
-  left: 11.5%;
-  right: 11.5%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  line-height: 1.32;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-.christmas-card-preview-name {
-  top: 21.8%;
-  height: 14%;
-}
-.christmas-card-preview-line {
-  top: 37.6%;
-  height: 25.2%;
-}
-.christmas-card-preview-line.is-placeholder {
-  opacity: 0.62;
-}
-.christmas-card-preview-meta {
-  top: 64.6%;
-  height: 13%;
-  gap: 2.5cqi;
-}
-.christmas-card-preview-title,
-.christmas-card-preview-date {
-  width: 100%;
-  overflow: hidden;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-.christmas-card-source {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-.christmas-card-source[hidden] { display: none; }
-
 .christmas-card-entry {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

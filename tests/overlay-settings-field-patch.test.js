@@ -11,7 +11,6 @@ function setup() {
   let server = normalizeSettings({});
   const nodes = new Map();
   const requests = [], toasts = [];
-  const events = new Map();
   const document = { activeElement: null, querySelectorAll: () => [], getElementById(id) {
     if (!nodes.has(id)) {
       const events = new Map();
@@ -27,7 +26,7 @@ function setup() {
     return nodes.get(id);
   } };
   const socket = {
-    on(event, fn) { events.set(event, fn); },
+    on() {},
     sendWithCallback(event, patch, callback) {
       if (event === 'overlay-show:settings:get') callback({ ok: true, settings: server });
       if (event === 'overlay-show:settings:update') requests.push({
@@ -39,7 +38,7 @@ function setup() {
     document, SocketClient: socket, AccessAuth: { sourceUrl: () => '/audience-overlay' },
     window: { addEventListener() {}, AppShared: { showToast: (...args) => toasts.push(args) } },
   });
-  return { toasts, requests, push: (event) => events.get(event)?.(), node: (id) => document.getElementById('overlay-show-' + id),
+  return { toasts, requests, node: (id) => document.getElementById('overlay-show-' + id),
     remote(patch) { server = normalizeSettings(patch, server); },
     apply() { const req = requests.at(-1); server = normalizeSettings(req.patch, server); req.reply({ ok: true, settings: server }); return server; },
   };
@@ -86,65 +85,4 @@ test('output selection still saves only output and restores the prior value on r
   ui.requests.at(-1).reply({ ok: false });
   assert.equal(ui.node('output').value, 'lyrics');
   assert.deepEqual(ui.toasts, [['overlayShow.saveFailed', 'error']]);
-});
-
-test('a settings write failure warns only the requesting controller and keeps the applied live settings', (t) => {
-  const os = require('node:os');
-  const path = require('node:path');
-  const { createJsonStore } = require('../server/services/json-store');
-  const { createOverlayShow } = require('../server/services/overlay-show');
-  const register = require('../server/routes/handlers/overlay-show');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'overlay-store-failure-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const blockedParent = path.join(dir, 'data');
-  fs.writeFileSync(blockedParent, '');
-  const warnings = [];
-  const store = createJsonStore({
-    file: path.join(blockedParent, 'settings.json'),
-    defaultValue: () => normalizeSettings({}),
-    logger: { warn: message => warnings.push(message) },
-  });
-  const broadcasts = [], events = [], requests = new Map(), other = [];
-  const service = createOverlayShow({ store, onSettingsChange: settings => broadcasts.push(settings) });
-  register({}, { clientType: 'controller', on: (name, fn) => requests.set(name, fn), emit: (name, data) => events.push([name, data]) },
-    { getOverlayShow: () => service });
-  register({}, { clientType: 'controller', on() {}, emit: (...args) => other.push(args) }, { getOverlayShow: () => service });
-  const save = (patch) => {
-    let response;
-    requests.get('overlay-show:settings:update')(patch, ack => { response = ack; });
-    return response;
-  };
-  assert.equal(save({ output: 'standalone' }).settings.output, 'standalone');
-  assert.equal(service.getSettings().output, 'standalone');
-  assert.equal(broadcasts[0].output, 'standalone');
-  assert.deepEqual(events, [['overlay-show:settings-not-persisted', undefined]]);
-  assert.deepEqual(other, []);
-  assert.ok(warnings.some(message => /寫入失敗/.test(message)));
-
-  fs.unlinkSync(blockedParent);
-  assert.equal(save({ raid: { minViewers: 23 } }).settings.raid.minViewers, 23);
-  assert.equal(events.length, 1);
-  assert.equal(store.load().output, 'standalone');
-  assert.equal(store.load().raid.minViewers, 23);
-});
-
-test('a persistence warning is nonblocking and does not undo the active settings', () => {
-  const ui = setup();
-  ui.node('output').value = 'standalone';
-  ui.node('output').change();
-  ui.push('overlay-show:settings-not-persisted');
-  assert.equal(ui.apply().output, 'standalone');
-  assert.equal(ui.node('output').value, 'standalone');
-  assert.deepEqual(ui.toasts, [['overlayShow.settingsNotPersisted', 'warning']]);
-});
-
-test('the persistence warning is distinct from rejected changes in all five languages', () => {
-  const { LOCALES, catalogs } = require('../public/js/i18n.js');
-  assert.equal(LOCALES.length, 5);
-  for (const locale of LOCALES) {
-    const warning = catalogs[locale]['overlayShow.settingsNotPersisted'];
-    assert.equal(typeof warning, 'string');
-    assert.ok(warning.length > 20);
-    assert.notEqual(warning, catalogs[locale]['overlayShow.saveFailed']);
-  }
 });

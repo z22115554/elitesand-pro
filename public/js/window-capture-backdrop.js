@@ -25,7 +25,6 @@
   let crop = null;      // { x, y, w, h } 0～1 的比例
   let cropTimer = 0;
   let dialog = null;
-  let captureAttempt = null;
 
   const obsConnected = () => !!(obs && obs.isConnected());
 
@@ -145,20 +144,10 @@
     render();
   }
 
-  function isCurrentCapture(attempt) {
-    return captureAttempt === attempt && dialog?.open && !obsConnected();
-  }
-
-  async function start(id, attempt) {
+  async function start(id) {
     const armed = await shell.windowCapture.arm(id);
-    if (!isCurrentCapture(attempt)) return false;
     if (!armed) throw new Error('arm');
     const next = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 12, max: 15 } }, audio: false });
-    if (!isCurrentCapture(attempt)) {
-      // 關閉／重開選擇器，或期間改由 OBS 接手：不要掛上已過時的預覽。
-      next.getTracks().forEach((track) => track.stop());
-      return false;
-    }
     stop();
     stream = next;
     const track = stream.getVideoTracks()[0];
@@ -168,12 +157,10 @@
     const tick = () => measureCrop(document.querySelector('.has-capture .capture-backdrop video') || firstVideo);
     setTimeout(tick, 400);
     cropTimer = setInterval(tick, CROP_EVERY_MS);
-    return true;
   }
 
   // ── 挑視窗的對話框 ──
   function openPicker() {
-    captureAttempt = null;
     if (!dialog) {
       dialog = document.createElement('dialog');
       dialog.className = 'capture-picker';
@@ -213,29 +200,19 @@
       name.textContent = source.screen ? `${T('windowCapture.screen')}：${source.name}` : source.name;
       item.append(img, name);
       item.addEventListener('click', async () => {
-        if (!dialog.open || obsConnected() || captureAttempt) return;
-        const attempt = {};
-        captureAttempt = attempt;
         status.textContent = T('windowCapture.starting');
         try {
-          if (await start(source.id, attempt) && isCurrentCapture(attempt)) dialog.close();
+          await start(source.id);
+          dialog.close();
         } catch (_) {
-          if (isCurrentCapture(attempt)) status.textContent = T('windowCapture.startFailed');
-        } finally {
-          if (captureAttempt === attempt) captureAttempt = null;
+          status.textContent = T('windowCapture.startFailed');
         }
       });
       list.appendChild(item);
     });
   }
 
-  if (obs) obs.on('status', (info) => {
-    if (info?.connected) {
-      captureAttempt = null;
-      if (dialog?.open) dialog.close();
-      stop();
-    } else render();
-  });
+  if (obs) obs.on('status', (info) => { if (info && info.connected) stop(); else render(); });
   window.addEventListener('i18n:change', render);
   window.addEventListener('resize', layoutAll);
   document.addEventListener('view:change', () => setTimeout(ensureControls, 60));

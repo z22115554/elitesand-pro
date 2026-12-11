@@ -463,10 +463,7 @@ body.pm-instant .pm-wash-tone, body.pm-instant .pm-cover-layer { transition: non
 .pm-req { flex: none; margin: 0 0 12px; }
 .pm-req-head { display: flex; align-items: center; gap: 12px; padding: 0 12px; min-width: 0; flex-wrap: wrap; }
 .pm-req-h { margin: 0; font-size: 13px; font-weight: 700; color: var(--pm-dim); white-space: nowrap; }
-.pm-req-offline { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.pm-req-offline-text { margin: 0; flex: 1 1 200px; min-width: 0; }
-.pm-req-open-twitch { min-height: 28px; padding: 0 11px; font-size: 12px; }
-.pm-req-settings { margin-left: auto; min-height: 28px; padding: 0 10px; }
+.pm-req-offline { flex: 1; min-width: 0; }
 /* 三選一：一條連在一起的膠囊，選中的那格有底色（跟偏移的連續按鈕同一個語言） */
 .pm-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--pm-sheet); border: 1px solid var(--pm-line); }
 .pm-seg button {
@@ -488,7 +485,7 @@ body.pm-instant .pm-wash-tone, body.pm-instant .pm-cover-layer { transition: non
 .pm-req-src { flex: none; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--pm-line); color: var(--pm-dim); white-space: nowrap; }
 .pm-req-src.is-points { background: var(--pm-accent-soft); color: var(--pm-accent-ink); }
 .pm-req-song { margin-top: 1px; font-size: 13px; color: var(--pm-dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.pm-req-acts { display: inline-flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.pm-req-acts { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .pm-mini--danger:hover:not(:disabled) { background: var(--pm-danger-soft); color: var(--pm-danger); }
 /* 佇列裡觀眾點的歌：歌名後面一個小標，寫是誰點的 */
 .pm-row-main.has-req { display: flex; align-items: center; gap: 8px; }

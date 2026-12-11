@@ -58,11 +58,11 @@
     const tabs = [
       // 萬聖節的大鍋卡（比例＋熬煮）放直播中、藥水菜單放活動設定；中秋沒有這兩張，filter 掉。
       { id: 'live', key: 'seasonalSlim.tab.live', left: [card('add'), card('candle'), card('cauldron'), card('raffle')], right: [card('list')] },
-      { id: 'cards', key: 'christmas.cards.title', left: [card('card'), card('card-session')], right: [card('card-preview')] },
+      { id: 'cards', key: 'christmas.cards.title', left: [card('card')], right: [] },
       { id: 'obs', key: 'seasonalSlim.tab.obs', left: [card('preview')], right: [] },
       { id: 'fx', key: 'seasonalSlim.tab.fx', left: [card('fx')], right: [card('board')] },
       { id: 'setup', key: 'seasonalSlim.tab.setup', left: [card('config'), card('potions')], right: [theme, card('recap')] },
-    ].filter((tab) => [...tab.left, ...tab.right].some((n) => n && !n.hidden));
+    ].filter((tab) => [...tab.left, ...tab.right].some(Boolean));
 
     // OBS 頁：網址那半張卡獨立成右欄，預覽留左欄（同一張卡拆兩張，id 不變）
     const preview = card('preview');
@@ -89,8 +89,8 @@
       pane.dataset.tab = tab.id;
       const left = el('div', 'seslim-col');
       const right = el('div', 'seslim-col');
-      tab.left.filter((n) => n && !n.hidden).forEach((n) => left.appendChild(n));
-      tab.right.filter((n) => n && !n.hidden).forEach((n) => right.appendChild(n));
+      tab.left.filter(Boolean).forEach((n) => left.appendChild(n));
+      tab.right.filter(Boolean).forEach((n) => right.appendChild(n));
       pane.append(left);
       if (right.children.length) pane.append(right); else pane.classList.add('seslim-pane--single');
       panes.set(tab.id, { btn, pane });
@@ -98,14 +98,7 @@
 
     const notice = byId('end-notice');
     const anchor = notice ? notice.nextSibling : view.firstChild;
-    const tourBtn = byId('start-tour');
-    if (tourBtn && tourBtn.parentElement === view) {
-      const topbar = el('div', 'seslim-topbar');
-      topbar.append(bar, tourBtn);
-      view.insertBefore(topbar, anchor);
-    } else {
-      view.insertBefore(bar, anchor);
-    }
+    view.insertBefore(bar, anchor);
     panes.forEach(({ pane }) => view.appendChild(pane));
 
     const storeKey = `elite-seasonal-tab-${prefix}`;

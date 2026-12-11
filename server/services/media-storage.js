@@ -58,9 +58,6 @@ function writeFileAtomic(file, contents) {
 function writeConfiguration(mediaDir) {
   fs.mkdirSync(dataDir, { recursive: true });
   writeFileAtomic(CONFIG_FILE, `${JSON.stringify({ version: 1, mediaDir }, null, 2)}\n`);
-}
-
-function writeInstallerReference(mediaDir) {
   // This small INI is intentionally duplicated outside `data`: NSIS can read
   // it before deleting userData during an explicitly opted-in uninstall.
   writeFileAtomic(UNINSTALL_REFERENCE_FILE, `[media]\npath=${mediaDir}\n`);
@@ -185,14 +182,6 @@ function migrateToParent(parentDir, sourceOverride = null) {
     // The destination is owned by this operation only when its marker exists;
     // leave copied files intact for recovery rather than deleting unknown data.
     throw migrationIoError(stage, error);
-  }
-
-  // 設定已指向已複製的新位置；輔助 INI 如果仍可能指向來源，就保留來源副本。
-  try {
-    writeInstallerReference(destinationDir);
-  } catch (_) {
-    return { mediaDir: destinationDir, sourceDir, movedEntries: entries.length,
-      oldFilesRemoved: false, installerReferencePending: true };
   }
 
   let oldFilesRemoved = true;

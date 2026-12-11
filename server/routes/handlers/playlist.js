@@ -2,13 +2,12 @@
  * 播放清單 socket 事件：增刪改排序 + JSON 匯出匯入。
  */
 
-const { createHash } = require('node:crypto');
 const { createLogger } = require('../../utils/logger');
 const { emitToAccessRooms, emitToControlClients } = require('../../utils/socket-broadcast');
 const playlistExportStore = require('../../services/playlist-export-store');
 const libraryStore = require('../../services/library-store');
 const lyricOffsetSync = require('../../services/lyric-offset-sync');
-const { sanitizeTrack, sanitizePlaylist, MAX_PLAYLIST_SIZE, assignFreshEntryIds, ensureEntryIds, lrcDefaultOffset } = require('../../utils/track-schema');
+const { sanitizePlaylist, MAX_PLAYLIST_SIZE, assignFreshEntryIds, ensureEntryIds, lrcDefaultOffset } = require('../../utils/track-schema');
 
 const log = createLogger('Socket');
 
@@ -79,34 +78,16 @@ function publishPlaylistChange(ctx, io, onPlaylistChanged) {
   return playlist;
 }
 
-function insertPlaylistRows(ctx, io, cleanTracks, { next = false, onPlaylistChanged, onInserted, twitchRequestId = null } = {}) {
+function insertPlaylistRows(ctx, io, cleanTracks, { next = false, onPlaylistChanged, onInserted } = {}) {
   const { playState } = ctx;
-  // The same Twitch approval can lose its ACK or be retried using the other button.
-  // Tie its canonical playlist row to the request, not the song (which may be queued twice).
-  const key = twitchRequestId
-    ? 'twp-' + createHash('sha256').update(twitchRequestId).digest('hex').slice(0, 32)
-    : null;
-  if (key) {
-    const index = playState.playlist.findIndex((t) => t?.entryId === key + '-next' || t?.entryId === key + '-end');
-    if (index >= 0) {
-      const row = playState.playlist[index];
-      if (row.id !== cleanTracks[0]?.id) return { ok: false, code: 'PLAYLIST_REQUEST_TRACK_CHANGED' };
-      const placement = row.entryId.endsWith('-next') ? 'next' : 'end';
-      const result = { ok: true, tracks: [row], insertAt: index, placement, replayed: true };
-      onInserted?.(result, ctx.getPublicPlaylist());
-      return result;
-    }
-  }
   const capacity = Math.max(0, MAX_PLAYLIST_SIZE - playState.playlist.length);
   const tracks = assignFreshEntryIds(cleanTracks.slice(0, next ? Math.min(1, capacity) : capacity));
   if (!tracks.length) return { ok: false, error: `播放清單已達 ${MAX_PLAYLIST_SIZE} 首上限` };
 
   const cursor = next ? nextInsertionCursor(playState) : -1;
   const insertAt = cursor < 0 ? playState.playlist.length : cursor + 1;
-  const placement = cursor < 0 ? 'end' : 'next';
-  if (key) tracks[0] = { ...tracks[0], entryId: key + '-' + placement };
   playState.playlist.splice(insertAt, 0, ...tracks);
-  const result = { ok: true, tracks, insertAt, placement };
+  const result = { ok: true, tracks, insertAt, placement: cursor < 0 ? 'end' : 'next' };
   const playlist = publishPlaylistChange(ctx, io, onPlaylistChanged);
   onInserted?.(result, playlist);
   for (const track of tracks) {
@@ -193,65 +174,18 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
     if (typeof ack === 'function') ack({ ok: true, playlist: getPublicPlaylist() });
   });
 
-  function twitchPlacementInput(payload) {
-    if (socket.clientType !== 'controller'
-        || typeof payload?.twitchRequestId !== 'string'
-        || !/^[A-Za-z0-9:_-]{1,160}$/.test(payload.twitchRequestId)) return null;
-    return payload.twitchRequestId;
-  }
-
-  // A name edit must never replace the queue with a desktop snapshot.
-  socket.on('playlist:rename-row', (payload, ack) => {
-    const reply = typeof ack === 'function' ? ack : () => {};
-    const { entryId, title, artist } = payload || {};
-    if (typeof entryId !== 'string' || !entryId || entryId.length > 100 || typeof title !== 'string' || typeof artist !== 'string') {
-      reply({ ok: false, code: 'PLAYLIST_RENAME_INVALID' });
-      return;
-    }
-    const track = playState.playlist.find(row => row?.entryId === entryId);
-    if (!track) {
-      reply({ ok: false, code: 'PLAYLIST_ROW_MISSING' });
-      return;
-    }
-    const clean = sanitizeTrack({ id: track.id, title, artist });
-    if (!clean) {
-      reply({ ok: false, code: 'PLAYLIST_RENAME_INVALID' });
-      return;
-    }
-    const names = {
-      title: clean.title,
-      artist: clean.artist,
-      needsArtistConfirmation: !clean.artist,
-      artistConfidence: clean.artist ? 1 : 0,
-    };
-    Object.assign(track, names);
-    const current = playState.currentTrack;
-    const matchesCurrent = current && (current.entryId
-      ? current.entryId === entryId
-      : current.id === track.id && playState.playlist.find(row => row?.id === track.id) === track);
-    if (matchesCurrent) Object.assign(current, names);
-    if (syncNamesToLibrary([track])) emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
-    syncNamesToSession(ctx.session, [track]);
-    publishPlaylistChange(ctx, io, onPlaylistChanged);
-    reply({ ok: true });
-  });
-
   socket.on('playlist:add', (tracks, ack) => {
     const reply = typeof ack === 'function' ? ack : undefined;
-    const wrapped = tracks && !Array.isArray(tracks) && Object.hasOwn(tracks, 'twitchRequestId');
-    const twitchRequestId = wrapped ? twitchPlacementInput(tracks) : null;
-    const input = wrapped ? tracks.tracks : tracks;
-    const clean = sanitizePlaylist(input);
-    if (!clean || (wrapped && (!twitchRequestId || !Array.isArray(input) || input.length !== 1 || clean.length !== 1))) {
+    const clean = sanitizePlaylist(tracks);
+    if (!clean) {
       log.warn('playlist:add 收到非陣列資料');
       reply?.({ ok: false, error: '播放清單格式無效' });
       return;
     }
     const result = insertPlaylistRows(ctx, io, clean, {
-      onPlaylistChanged, twitchRequestId,
-      onInserted({ tracks: added, insertAt, placement, replayed }, playlist) {
-        const rows = playlist.slice(insertAt, insertAt + added.length);
-        reply?.({ ok: true, added: added.length, tracks: rows, ...(twitchRequestId && { insertAt, placement, track: rows[0], replayed: !!replayed }) });
+      onPlaylistChanged,
+      onInserted({ tracks: added, insertAt }, playlist) {
+        reply?.({ ok: true, added: added.length, tracks: playlist.slice(insertAt, insertAt + added.length) });
       },
     });
     if (!result.ok) reply?.(result);
@@ -259,18 +193,16 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
 
   socket.on('playlist:insert-next', (track, ack) => {
     const reply = typeof ack === 'function' ? ack : undefined;
-    const wrapped = track && Object.hasOwn(track, 'twitchRequestId');
-    const twitchRequestId = wrapped ? twitchPlacementInput(track) : null;
-    const clean = sanitizePlaylist([wrapped ? track.track : track]);
-    if (!clean.length || (wrapped && !twitchRequestId)) {
+    const clean = sanitizePlaylist([track]);
+    if (!clean.length) {
       reply?.({ ok: false, error: '歌曲資料無效，無法插播' });
       return;
     }
     const result = insertPlaylistRows(ctx, io, clean, {
       next: true,
-      onPlaylistChanged, twitchRequestId,
-      onInserted({ tracks: [insertedTrack], insertAt, placement, replayed }) {
-        reply?.({ ok: true, insertAt, placement, track: insertedTrack, ...(twitchRequestId && { replayed: !!replayed }) });
+      onPlaylistChanged,
+      onInserted({ tracks: [insertedTrack], insertAt, placement }) {
+        reply?.({ ok: true, insertAt, placement, track: insertedTrack });
       },
     });
     if (!result.ok) reply?.(result);
@@ -325,10 +257,6 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
   });
 
   function buildExportData() {
-    // 既有 offset: 0 同時代表「沒調過」與「明確設成零」；另記後者，不改舊匯出格式。
-    const zeroOffsetTrackIds = [...new Set(playState.playlist
-      .filter((track) => trackOffsets.get(track.id) === 0)
-      .map((track) => track.id))];
     return {
       version: '5.0',
       timestamp: Date.now(),
@@ -339,7 +267,6 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
           ? manualLyricsCache.get(track.id)
           : null,
       })),
-      ...(zeroOffsetTrackIds.length ? { zeroOffsetTrackIds } : {}),
       currentTrackIndex: playState.playlist.findIndex(
         t => playState.currentTrack && (
           playState.currentTrack.entryId
@@ -419,11 +346,9 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
     playState.isPlaying = false;
     playState.currentTime = 0;
 
-    // 舊檔案裡的 offset: 0 不足以確認是否有覆寫，維持原本略過零值的行為。
-    const zeroOffsets = new Set(Array.isArray(data.zeroOffsetTrackIds)
-      ? data.zeroOffsetTrackIds.slice(0, MAX_PLAYLIST_SIZE) : []);
+    // 恢復 offset 和手動歌詞
     for (const track of clean) {
-      if (track.offset || zeroOffsets.has(track.id)) {
+      if (track.offset) {
         trackOffsets.set(track.id, track.offset);
       }
       if (track.manualLyrics) {
@@ -467,4 +392,3 @@ module.exports = registerPlaylistHandlers;
 // 不要各自重寫一份 push/broadcast/persist 而漏掉這一步。
 module.exports.applyCommunityOffsetSuggestion = applyCommunityOffsetSuggestion;
 module.exports.insertTracksIntoPlaylist = insertTracksIntoPlaylist;
-

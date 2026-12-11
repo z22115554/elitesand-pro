@@ -88,9 +88,8 @@
     }).then((track) => {
       say('library.add.done', { title: track?.title || label || '' }, 'ok');
       refreshLibrary();
-      return true;
     }).catch((error) => {
-      if (error?.code === 'IMPORT_CANCELLED' || error?.code === 'IMPORT_SKIPPED') { say(''); return false; }
+      if (error?.code === 'IMPORT_CANCELLED' || error?.code === 'IMPORT_SKIPPED') { say(''); return; }
       say('library.add.failed', { message: error?.message || '' }, 'error');
       throw error;
     });
@@ -148,13 +147,7 @@
       pick.disabled = true;
       i18n(pick, 'youtubeSearch.queued');
       const latest = searchRows.find(row => row.videoId === result.videoId) || result;
-      const restore = () => {
-        delete pick.dataset.queued;
-        const current = searchRows.find(row => row.videoId === result.videoId) || result;
-        pick.disabled = !!current.unavailable;
-        i18n(pick, 'library.add.importVerb');
-      };
-      importUrl(result.url, latest.title).then(imported => { if (!imported) restore(); }, restore);
+      importUrl(result.url, latest.title).catch(() => { delete pick.dataset.queued; pick.disabled = false; i18n(pick, 'library.add.importVerb'); });
     });
     item.append(thumb, copy, pick);
     return item;
@@ -178,9 +171,7 @@
   }
   go.addEventListener('click', submit);
   window.addEventListener('i18n:change', renderSearch);
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) submit();
-  });
+  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') submit(); });
 
   // 本機檔案：上傳中同一批不重送（上傳要幾秒，使用者容易以為沒反應再按一次）
   let uploading = false;

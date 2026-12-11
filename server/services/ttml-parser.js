@@ -115,21 +115,14 @@ function parseTTML(ttmlText) {
       const spanRegex = /<span\s+([^>]*)>([\s\S]*?)<\/span>/g;
       let spanMatch;
       let prevSpanEnd = 0;
-      let pendingSpace = false;
       while ((spanMatch = spanRegex.exec(content)) !== null) {
         const between = content.slice(prevSpanEnd, spanMatch.index);
         prevSpanEnd = spanRegex.lastIndex;
         const spanAttrs = spanMatch[1];
         const spanContent = stripTags(spanMatch[2]);
-        const separator = stripTags(between);
-        // 字元實體跟純文字空白等價，獨立時碼的空白 span 也保留字距、不成為另一個詞。
-        if (spans.length && /\s/.test(separator.includes('&') ? he.decode(separator) : separator)) pendingSpace = true;
-        if (!spanContent.trim()) {
-          if (spanContent && spans.length) pendingSpace = true;
-          continue;
-        }
-        if (pendingSpace) spans[spans.length - 1].text += ' ';
-        pendingSpace = false;
+        if (!spanContent.trim()) continue;
+        const needsSpace = spans.length > 0 && /\s/.test(stripTags(between));
+        if (needsSpace) spans[spans.length - 1].text += ' ';
         const sb = getAttr(spanAttrs, 'begin');
         const se = getAttr(spanAttrs, 'end');
         spans.push({

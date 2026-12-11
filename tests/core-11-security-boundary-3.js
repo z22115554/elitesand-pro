@@ -456,112 +456,51 @@ testAsync('AI 伴奏安裝取消：runtime 下載途中取消會回報 cancelled
   eq(status.error, null);
 });
 
-// 這裡驗的是 bundle 的前置容量門檻和安裝取消，不實際下載或安裝。各情境載入獨立的
-// bundle，讓其他核心測試、執行機器的真實容量和已安裝的模型都不會影響結果。
-function bundleCancelFixture(freeGiB) {
-  const diskSpace = require('../server/services/disk-space');
-  const file = require.resolve('../server/services/ai-separation-bundle');
-  const aiDataDir = path.resolve(os.tmpdir(), 'bundle-cancel-fixture');
-  let signal;
-  let runtimeCalls = 0;
-  let checkedThreshold;
-  let notifyStarted;
-  const started = new Promise((resolve) => { notifyStarted = resolve; });
-  const dependencies = {
-    '../utils/primary-model-error': require('../server/utils/primary-model-error'),
-    '../utils/webgpu-model-error': require('../server/utils/webgpu-model-error'),
-    '../utils/logger': { createLogger: () => ({ info() {}, warn() {} }) },
-    '../utils/app-paths': { aiDataDir, assertAiStorageWritable() {} },
-    './ffmpeg-provider': { isAvailable: () => true, resolveFfmpegPaths: () => ({ ffmpeg: 'fixture' }) },
-    './webgpu-runtime-provider': { isAvailable: () => false },
-    './disk-space': {
-      inspectDiskSpace(directory, options) {
-        checkedThreshold = options.thresholdBytes;
-        eq(directory, aiDataDir);
-        return diskSpace.inspectDiskSpace(directory, {
-          ...options,
-          existsSync: (candidate) => candidate === aiDataDir,
-          statfsSync: () => ({ bsize: 4096, bavail: freeGiB * 2 ** 18 }),
-        });
-      },
-    },
-    './ai-runtime-provider': {
-      macSupport: () => ({ supported: true, reason: null }),
-      isAvailable: () => false,
-      isModelAvailable: () => false,
-      cleanInterruptedRuntime() {},
-      downloadRuntime: ({ abortSignal, onProgress }) => {
-        runtimeCalls++;
-        // 即使容量防線退化，低空間案例也只能失敗，不能掛住或去下載。
-        if (freeGiB < 9) throw new Error('低空間的測試不應進入安裝');
-        signal = abortSignal;
-        onProgress({ stage: 'install-packages', step: 'pip-install' });
-        return new Promise((_resolve, reject) => {
-          abortSignal.addEventListener('abort', () => reject(Object.assign(new Error('安裝已取消'), { code: 'CANCELLED' })), { once: true });
-          notifyStarted();
-        });
-      },
-    },
-  };
-  const mod = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
-    module: mod, process: { platform: 'win32', arch: 'x64' }, AbortController,
-    require(name) {
-      if (Object.hasOwn(dependencies, name)) return dependencies[name];
-      throw new Error(`未設定的 bundle 測試依賴：${name}`);
-    },
-  }, { filename: file });
-  return {
-    bundle: mod.exports, started,
-    get signal() { return signal; },
-    get runtimeCalls() { return runtimeCalls; },
-    get checkedThreshold() { return checkedThreshold; },
-  };
-}
-
-testAsync('AI 伴奏安裝：初次安裝剩 7 GiB 時先回 DISK_FULL，不啟動 runtime', async () => {
-  const fixture = bundleCancelFixture(7);
-  const code = await fixture.bundle.downloadBundle().then(() => null, (error) => error.code);
-  eq(code, 'DISK_FULL');
-  eq(fixture.checkedThreshold, 9 * 1024 ** 3);
-  eq(fixture.runtimeCalls, 0);
-  eq(fixture.bundle.getStatus().active, false);
-});
-
 testAsync('AI 伴奏安裝取消：bundle 取消後狀態為 cancelled，並提供 step 經過時間給前端', async () => {
-  const fixture = bundleCancelFixture(10);
-  const { bundle } = fixture;
-  eq(bundle.cancelBundle().ok, false, '沒有在安裝時取消要回 not-running: ');
-  // 啟動時就接住兩種結果；等假 runtime 真的開始，避免用固定 sleep 猜它已進 pip。
-  const completion = bundle.downloadBundle().then(
-    () => ({ code: null }),
-    (error) => ({ code: error.code, error }),
-  );
-  let timeout;
+  const bundle = require('../server/services/ai-separation-bundle');
+  const aiRuntime = require('../server/services/ai-runtime-provider');
+  const ffmpeg = require('../server/services/ffmpeg-provider');
+  const original = {
+    ffmpegAvailable: ffmpeg.isAvailable,
+    runtimeAvailable: aiRuntime.isAvailable,
+    downloadRuntime: aiRuntime.downloadRuntime,
+  };
+  bundle._resetForTests();
   try {
-    const started = await Promise.race([
-      fixture.started.then(() => true),
-      completion.then(({ error }) => { if (error) throw error; return false; }),
-      new Promise((resolve) => { timeout = setTimeout(() => resolve(false), 2000); }),
-    ]);
-    ok(started, '安裝應進入假 runtime 才驗取消: ');
-    eq(fixture.runtimeCalls, 1);
-    eq(fixture.checkedThreshold, 9 * 1024 ** 3);
+    ffmpeg.isAvailable = () => true;
+    aiRuntime.isAvailable = () => false;
+    let receivedSignal = null;
+    aiRuntime.downloadRuntime = ({ abortSignal, onProgress }) => {
+      receivedSignal = abortSignal;
+      onProgress({ stage: 'install-packages', step: 'pip-install' });
+      return new Promise((_resolve, reject) => {
+        abortSignal.addEventListener('abort', () => reject(Object.assign(new Error('安裝已取消'), { code: 'CANCELLED' })), { once: true });
+      });
+    };
+    eq(bundle.cancelBundle().ok, false, '沒有在安裝時取消要回 not-running: ');
+
+    const pending = bundle.downloadBundle();
+    await new Promise((resolve) => setTimeout(resolve, 20));
     const running = bundle.getStatus();
     eq(running.step, 'pip-install');
     ok(Number.isFinite(running.stepStartedAt) && Number.isFinite(running.serverNow), '狀態要帶 stepStartedAt／serverNow 讓前端顯示經過時間: ');
-    ok(fixture.signal && !fixture.signal.aborted);
+    ok(running.serverNow >= running.stepStartedAt);
+    ok(receivedSignal && !receivedSignal.aborted, '中止訊號要一路傳到 downloadRuntime: ');
+
     eq(bundle.cancelBundle().ok, true);
-    ok(fixture.signal.aborted, '中止訊號要一路傳到 downloadRuntime: ');
-    eq((await completion).code, 'CANCELLED');
+    let error = null;
+    try { await pending; } catch (e) { error = e; }
+    eq(error && error.code, 'CANCELLED');
     const after = bundle.getStatus();
     eq(after.stage, 'cancelled');
     eq(after.active, false);
-    eq(after.error, null);
+    eq(after.error, null, '取消不是錯誤，不可帶錯誤訊息: ');
     eq(bundle.cancelBundle().ok, false, '這輪結束後再取消要回 not-running: ');
   } finally {
-    clearTimeout(timeout);
-    bundle.cancelBundle();
+    ffmpeg.isAvailable = original.ffmpegAvailable;
+    aiRuntime.isAvailable = original.runtimeAvailable;
+    aiRuntime.downloadRuntime = original.downloadRuntime;
+    bundle._resetForTests();
   }
 });
 

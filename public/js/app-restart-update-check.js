@@ -31,8 +31,6 @@
   // load so the panel shows "an update is available" and a sidebar dot without
   // making the user press "Check for updates" a second time.
   let pendingUpdate = null;
-  // An IPC read begun on page load may resolve after a newer signed check.
-  let pendingUpdateSuperseded = false;
 
   function setNavBadge(on) {
     if (systemNavBadge) systemNavBadge.hidden = !on;
@@ -172,10 +170,7 @@
             state = 'cfDeclined';
             // The user chose "Later" — the update still exists, so keep the
             // sidebar dot and remember the version for the pending state.
-            if (cf.targetVersion) {
-              pendingUpdateSuperseded = true;
-              pendingUpdate = { targetVersion: cf.targetVersion };
-            }
+            pendingUpdate = cf.targetVersion ? { targetVersion: cf.targetVersion } : pendingUpdate;
             setNavBadge(!!pendingUpdate);
           }
           else if (cf.status === 'accept-failed') {
@@ -193,7 +188,6 @@
           else {
             state = 'latest'; // up-to-date
             // A real "no update" answer retires any earlier cold-start marker.
-            if (cf.status === 'up-to-date') pendingUpdateSuperseded = true;
             pendingUpdate = null;
             setNavBadge(false);
           }
@@ -223,7 +217,7 @@
     if (typeof getPendingUpdate !== 'function') return;
     try {
       const plan = await getPendingUpdate();
-      if (pendingUpdateSuperseded || !plan?.targetVersion) return;
+      if (!plan || !plan.targetVersion) return;
       pendingUpdate = plan;
       setNavBadge(true);
       if (state === 'notChecked') state = 'pendingAvailable';

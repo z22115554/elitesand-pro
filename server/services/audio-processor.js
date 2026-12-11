@@ -274,43 +274,30 @@ function isPlaylistAccountNeededError(error) {
   return isYouTubeAuthRequiredError(error) || /playlist does not exist|this playlist is private|private playlist/i.test(ytdlpErrorText(error));
 }
 
-// 直播只能由使用者為這次工作指定帳號。排隊期間切換帳號時，不把原本的授權交給下一個帳號。
-function liveImportScope(options) {
-  if (options.useAccount === true) {
-    if (options.cookieBrowser || options.isBatch || options.accountRetry === false) {
-      throw Object.assign(new Error('不能同時使用多種登入來源或批次使用帳號'), { code: 'INVALID_YOUTUBE_AUTH' });
-    }
-    return 'account:' + require('./player-mode-sources').accountScope(options.accountGeneration) + ':' + (options.requestId || '');
-  }
-  return options.cookieBrowser ? 'browser:' + options.cookieBrowser + ':' + (options.requestId || '') : '';
-}
+// 登入的 YouTube Music 帳號（播放模式的登入；沒登入時 anonymousFirst 就只跑匿名那次）。
+function accountSources() { return require('./player-mode-sources'); }
 
-function runLiveYouTube(options, scope, run) {
-  return runQueued(async () => {
-    throwIfCancelled(options.signal);
-    if (options.useAccount !== true) return run([]);
-    const sources = require('./player-mode-sources');
-    const checkScope = () => {
-      throwIfCancelled(options.signal);
-      if (scope !== liveImportScope(options)) {
-        throw Object.assign(new Error('YouTube Music 帳號已變更'), { code: 'NOT_SIGNED_IN' });
-      }
-    };
-    checkScope();
+/**
+ * 直播的匯入／下載前檢查：先匿名 run([])；因為「需要登入」失敗、又登入著，才用帳號再跑一次。
+ * 帳號那次也失敗時丟回「匿名那次的要登入錯誤」（取消除外），面板才會照舊提供「借用瀏覽器登入狀態」；
+ * 帳號那次還是要登入，就請帳號背後確認工作階段是不是過期了。
+ */
+async function liveAccountRetry(run) {
+  const sources = accountSources();
+  try {
+    return await run([]);
+  } catch (error) {
+    if (!isYouTubeAuthRequiredError(error) || !sources.accountStatus().available) throw error;
     try {
-      return await sources.withAccount((args) => {
-        checkScope();
-        const session = sessionCookieArgs(args);
-        if (!session.length) throw Object.assign(new Error('請重新登入 YouTube Music'), { code: 'NOT_SIGNED_IN' });
-        return run(session);
-      });
-    } catch (error) {
-      if (error?.code !== 'NOT_SIGNED_IN' && !isYouTubeRateLimitError(error) && (isYouTubeAuthRequiredError(error) || error?.code === 'PLAYLIST_NEEDS_ACCOUNT')) {
-        try { sources.getAccountProvider().checkSession(); } catch (_) { /* 不蓋掉原始錯誤 */ }
+      return await sources.getAccountProvider().withSession(run);
+    } catch (retryError) {
+      if (retryError instanceof ImportCancelledError || retryError?.code === 'IMPORT_CANCELLED') throw retryError;
+      if (isYouTubeAuthRequiredError(retryError)) {
+        try { sources.getAccountProvider().checkSession(); } catch (_) { /* 確認不到也不影響 */ }
       }
       throw error;
     }
-  }, options.priority, options.signal);
+  }
 }
 
 function isYouTubeRateLimitError(error) {
@@ -438,12 +425,8 @@ function createYouTubeMusicPremiumError() {
   return error;
 }
 
-function importCacheKey(id, scope) {
-  return id && scope ? id + ':' + scope : id;
-}
-
-function rememberPrefetchedInfo(url, info, scope) {
-  const videoId = importCacheKey(extractVideoId(url) || info?.id, scope);
+function rememberPrefetchedInfo(url, info) {
+  const videoId = extractVideoId(url) || info?.id;
   if (!videoId || !info) return;
   for (const [key, value] of prefetchedInfo) {
     if (value.expiresAt <= Date.now()) prefetchedInfo.delete(key);
@@ -452,8 +435,8 @@ function rememberPrefetchedInfo(url, info, scope) {
   prefetchedInfo.set(videoId, { info, expiresAt: Date.now() + PREFETCH_TTL_MS });
 }
 
-function takePrefetchedInfo(url, scope) {
-  const videoId = importCacheKey(extractVideoId(url), scope);
+function takePrefetchedInfo(url) {
+  const videoId = extractVideoId(url);
   const cached = videoId && prefetchedInfo.get(videoId);
   if (!cached) return null;
   prefetchedInfo.delete(videoId);
@@ -646,13 +629,11 @@ class AudioProcessor {
     // 交給 yt-dlp 的是清過的網址（剝掉黏在後面的標點），不然「…v=xxxx。」驗證過了卻下載失敗。
     url = parseYouTubeUrl(url).url;
     const requestId = options.requestId ? String(options.requestId) : '';
-    const importScope = liveImportScope(options);
     const controller = registerRequestController(requestId);
-    options = { ...options, importScope, signal: controller?.signal || options.signal };
+    options = { ...options, signal: controller?.signal || options.signal };
     const videoId = extractVideoId(url);
     const libraryStore = require('./library-store');
-    const cacheKey = importCacheKey(videoId, importScope);
-    const prepared = options.forceReplace && duplicateImports.get(cacheKey);
+    const prepared = options.forceReplace && duplicateImports.get(videoId);
     if (prepared) {
       try {
         throwIfCancelled(options.signal);
@@ -666,7 +647,7 @@ class AudioProcessor {
           if (duplicate && !libraryStore.remove(duplicate.id)) throw new Error('無法安全保存舊歌曲資料，因此已取消取代');
           const track = { ...prepared.track, filename };
           libraryStore.rememberImport(track);
-          duplicateImports.delete(cacheKey); clearTimeout(prepared.timer);
+          duplicateImports.delete(videoId); clearTimeout(prepared.timer);
           return track;
         } catch (error) { try { fs.unlinkSync(path.join(downloadsDir, filename)); } catch (_) {} throw error; }
       } finally { clearRequestController(requestId, controller); }
@@ -679,27 +660,22 @@ class AudioProcessor {
       return { ...cached, id: videoId, cacheHit: true };
     }
     if (videoId && activeImports.has(videoId)) {
-      clearRequestController(requestId, controller);
-      // 同一影片的下載共用暫存檔名。不同登入來源既不能借用結果，也不能同時寫檔。
-      const active = activeImports.get(videoId);
-      if (active.scope !== importScope) {
-        throw Object.assign(new Error('這支影片已有另一個匯入工作'), { code: 'IMPORT_BUSY' });
-      }
       log.info(`合併同影片進行中請求: ${videoId}`);
-      return active.promise;
+      clearRequestController(requestId, controller);
+      return activeImports.get(videoId);
     }
-    const promise = runLiveYouTube(options, importScope, (session) => this._processYouTube(url, {
-      ...options, sessionCookieArgs: session.length ? session : undefined,
-    }));
-    if (videoId) activeImports.set(videoId, { scope: importScope, promise });
+    // 直播的匯入：匿名因為「需要登入」失敗、又登入著 YouTube Music，就在同一個佇列位置裡用帳號重試一次
+    // （面板不會先看到一次「失敗」）。使用者選了「借用瀏覽器登入狀態」時就照那條走，不動帳號。
+    const useAccount = options.accountRetry !== false && !options.cookieBrowser && !sessionCookieArgs(options.sessionCookieArgs).length;
+    const promise = runQueued(() => (useAccount
+      ? liveAccountRetry((cookieArgs) => this._processYouTube(url, cookieArgs.length ? { ...options, sessionCookieArgs: cookieArgs } : options))
+      : this._processYouTube(url, options)), options.priority, options.signal);
+    if (videoId) activeImports.set(videoId, promise);
     try { return await promise; } catch (err) {
-      if (typeof this._progressEmitter === 'function') {
-        const error = importScope ? require('../utils/import-error').classifyImportError(err, options).message : err.message;
-        this._progressEmitter({ requestId: options.requestId, stage: '失敗', error });
-      }
+      if (typeof this._progressEmitter === 'function') this._progressEmitter({ requestId: options.requestId, stage: '失敗', error: err.message });
       throw err;
     } finally {
-      if (videoId && activeImports.get(videoId)?.promise === promise) activeImports.delete(videoId);
+      if (videoId && activeImports.get(videoId) === promise) activeImports.delete(videoId);
       clearRequestController(requestId, controller);
     }
   }
@@ -718,7 +694,7 @@ class AudioProcessor {
     const activeKey = `player:${videoId}`;
     if (activeImports.has(activeKey)) {
       clearRequestController(requestId, controller);
-      return activeImports.get(activeKey).promise;
+      return activeImports.get(activeKey);
     }
     const runOptions = {
       requestId,
@@ -736,12 +712,12 @@ class AudioProcessor {
       const thumbnailFile = await fetchPlayerThumbnail(videoId, options.cacheDir, runOptions.signal);
       return thumbnailFile ? { ...track, thumbnailFile } : track;
     }, runOptions.priority, runOptions.signal);
-    activeImports.set(activeKey, { promise });
+    activeImports.set(activeKey, promise);
     try { return await promise; } catch (err) {
       if (typeof this._progressEmitter === 'function') this._progressEmitter({ requestId, stage: '失敗', error: err.message });
       throw err;
     } finally {
-      if (activeImports.get(activeKey)?.promise === promise) activeImports.delete(activeKey);
+      if (activeImports.get(activeKey) === promise) activeImports.delete(activeKey);
       clearRequestController(requestId, controller);
     }
   }
@@ -773,7 +749,7 @@ class AudioProcessor {
     }
     progress('正在取得影片資訊');
     const infoStart = Date.now();
-    const prefetched = options.playerCacheDir ? null : takePrefetchedInfo(url, options.importScope);
+    const prefetched = takePrefetchedInfo(url);
     // 播放模式（playerCacheDir）：同一條下載＋歌詞管線，但音檔落在播放暫存，不進歌曲庫。
     const downloadOptions = {
       cookieBrowser: options.cookieBrowser,
@@ -790,27 +766,22 @@ class AudioProcessor {
     catch (primaryError) {
       throwIfCancelled(options.signal);
       const { classifyImportError, isNetworkOfflineError } = require('../utils/import-error');
-      if (isNetworkOfflineError(primaryError) || primaryError.code === 'YOUTUBE_RATE_LIMITED' || classifyImportError(primaryError).component === 'yt-dlp') throw primaryError;
+      if (isNetworkOfflineError(primaryError) || classifyImportError(primaryError).component === 'yt-dlp') throw primaryError;
       log.warn(`單次流程在 metadata 前失敗，啟用 client/oEmbed 降級: ${primaryError.message}`);
       // 降級查詢與還在跑的下載同時進行；下載那邊一確認「連不上網路」就整個結束，
       // 不必等降級查詢自己再逾時一輪。
-      // 帳號備援只允許這次下載。若還沒取得 metadata 就已失敗，直接傳遞原始錯誤，
-      // 不用相同登入再打一輪影片資訊，也不要在 yt-dlp 還讀著工作階段時提早回收它。
-      const singleAttempt = options.useAccount === true || !!options.cookieBrowser;
-      if (singleAttempt) await downloadTask.completed;
       const networkFailure = downloadTask.completed.then(
         () => new Promise(() => {}),
         (err) => (isNetworkOfflineError(err) ? Promise.reject(err) : new Promise(() => {})),
       );
       info = await Promise.race([
-        singleAttempt ? this.getVideoInfoOembed(url, options.signal)
-          : this.getVideoInfo(url, options.signal, { cookieBrowser: options.cookieBrowser, sessionCookieArgs: options.sessionCookieArgs, allowNightly: false }),
+        this.getVideoInfo(url, options.signal, { cookieBrowser: options.cookieBrowser, sessionCookieArgs: options.sessionCookieArgs, allowNightly: false }),
         networkFailure,
       ]);
       if (!info) throw primaryError;
       // metadata 輸出格式不相容／解析失敗時，原本的 yt-dlp 下載仍在正常進行；沿用它可避免
       // 為同一支影片再跑一次 extractor。只有 yt-dlp 子程序本身失敗才重啟下載。
-      if (primaryError.code === 'YTDLP_METADATA' || singleAttempt) {
+      if (primaryError.code === 'YTDLP_METADATA') {
         downloadTask = {
           metadata: Promise.resolve(info),
           completed: downloadTask.completed,
@@ -1057,7 +1028,7 @@ class AudioProcessor {
       if (!referenced && fs.existsSync(path.join(downloaded.outputDir, filename))) {
         const file = path.join(downloaded.outputDir, filename);
         if (!options.isBatch && fs.statSync(file).size <= DUPLICATE_CACHE_MAX_BYTES) {
-          cacheDuplicateImport(importCacheKey(extractVideoId(url), options.importScope), track, fs.readFileSync(file));
+          cacheDuplicateImport(extractVideoId(url), track, fs.readFileSync(file));
         }
         fs.unlinkSync(file);
       }
@@ -1632,8 +1603,15 @@ class AudioProcessor {
    * @returns {Promise<Array<{id,title,url,duration}>>}
    */
   static async getPlaylistEntries(url, limit = 300, options = {}) {
-    const details = await runLiveYouTube(options, liveImportScope(options), (session) => this.getPlaylistDetails(url, limit, session));
-    return details.entries;
+    if (options.accountRetry === true) {
+      // 私人／不公開列出的歌單：匿名讀不到、又登入著 YouTube Music，才用帳號重讀一次。
+      const details = await accountSources().anonymousFirst(
+        (cookieArgs) => this.getPlaylistDetails(url, limit, cookieArgs),
+        { needsAccount: (error) => error?.code === 'PLAYLIST_NEEDS_ACCOUNT' },
+      );
+      return details.entries;
+    }
+    return (await this.getPlaylistDetails(url, limit)).entries;
   }
 
   /**
@@ -1655,9 +1633,6 @@ class AudioProcessor {
       if (!stdout) {
         // yt-dlp 的原文只拿來判斷要不要用帳號重讀，不放進訊息（可能帶著暫時 cookies 檔的路徑）。
         const error = new Error('無法取得播放清單內容：' + (e.message || 'yt-dlp 失敗'));
-        if (isYouTubeRateLimitError(e)) throw createYouTubeRateLimitedError(e);
-        const diagnostics = require('../utils/import-error');
-        if (diagnostics.isYouTubeUnreachable([e])) throw diagnostics.toUnreachableErrorIfAll([e], e);
         if (isPlaylistAccountNeededError(e)) error.code = 'PLAYLIST_NEEDS_ACCOUNT';
         throw error;
       }
@@ -1736,8 +1711,7 @@ class AudioProcessor {
         if (isYouTubeMusicPremiumError(err)) throw createYouTubeMusicPremiumError();
         // 連不上網路時換 client／EJS／PO token 都一樣連不上，直接停，不再一條條等逾時。
         attemptErrors.push(err);
-        const diagnostics = require('../utils/import-error');
-        if (diagnostics.isNetworkOfflineError(err) || (cookieArgs.length && diagnostics.isYouTubeUnreachable([err]))) {
+        if (require('../utils/import-error').isNetworkOfflineError(err)) {
           log.warn(`yt-dlp 影片資訊失敗 (${id}): 連不上網路，停止嘗試其他路徑`);
           throw require('../utils/import-error').toUnreachableErrorIfAll(attemptErrors, err);
         }
@@ -1755,7 +1729,6 @@ class AudioProcessor {
     if (sessionArgs.length) {
       const withSession = await attempt('account-session', ytdlpCaps.REMOTE_EJS_ARGS, [], sessionArgs);
       if (withSession) return withSession;
-      if (isYouTubeRateLimitError(lastError)) throw createYouTubeRateLimitedError(lastError);
       if (sawAuthRequired) throw createYouTubeAuthRequiredError(lastError);
       throw lastError || new Error('使用登入的帳號後仍無法取得影片資訊');
     }
@@ -1770,7 +1743,6 @@ class AudioProcessor {
         browserCookieArgs(cookieBrowser),
       );
       if (withCookies) return withCookies;
-      if (isYouTubeRateLimitError(lastError)) throw createYouTubeRateLimitedError(lastError);
       if (sawAuthRequired) throw createYouTubeAuthRequiredError(lastError);
       throw lastError || new Error('使用瀏覽器登入狀態後仍無法取得影片資訊');
     }
@@ -1808,8 +1780,8 @@ class AudioProcessor {
     // metadata 最後用 YouTube 公開 oEmbed 補基本資料；它不提供媒體 URL，也不算下載成功。
     const oembed = await this.getVideoInfoOembed(url, signal);
     if (oembed) return oembed;
-    if (isYouTubeRateLimitError(lastError)) throw createYouTubeRateLimitedError(lastError);
     if (sawAuthRequired) throw createYouTubeAuthRequiredError(lastError);
+    if (isYouTubeRateLimitError(lastError)) throw createYouTubeRateLimitedError(lastError);
     if (lastError) throw require('../utils/import-error').toUnreachableErrorIfAll(attemptErrors, lastError);
     return null;
   }
@@ -1859,13 +1831,12 @@ class AudioProcessor {
       // 必須與 processYouTube 共用 runQueued：Twitch 點歌不經過瀏覽器的
       // queueYouTubeImport()，若直接查 metadata 便會繞過全域 yt-dlp 併發上限。
       // runQueued 也會在尚未開始時正確移除已取消的 /youtube/inspect 工作。
-      const scope = liveImportScope(options);
-      const info = await runLiveYouTube({ ...options, signal }, scope, (session) => this.getVideoInfo(url, signal, {
-        cookieBrowser: options.cookieBrowser, allowNightly: !options.cookieBrowser && !session.length,
-        ...(session.length ? { sessionCookieArgs: session } : {}),
-      }));
+      const useAccount = options.accountRetry !== false && !options.cookieBrowser;
+      const info = await runQueued(() => (useAccount
+        ? liveAccountRetry((cookieArgs) => this.getVideoInfo(url, signal, cookieArgs.length ? { sessionCookieArgs: cookieArgs, allowNightly: false } : { allowNightly: true }))
+        : this.getVideoInfo(url, signal, { cookieBrowser: options.cookieBrowser, allowNightly: !options.cookieBrowser })), options.priority, signal);
       if (!info) throw new Error('無法取得影片資訊');
-      rememberPrefetchedInfo(url, info, scope);
+      rememberPrefetchedInfo(url, info);
       const assessment = assessYouTubeImport(info);
       const outputDir = downloadsDir;
       return appendDiskSpaceWarning(assessment, inspectDiskSpace(outputDir));
@@ -2011,7 +1982,7 @@ class AudioProcessor {
           }
           if (isYouTubeAuthRequiredError(err)) sawAuthRequired = true;
           if (isYouTubeMusicPremiumError(err)) return false;
-          log.warn(`yt-dlp ${strategy.id} 失敗，${message}: ${strategy.cookieArgs?.length ? classified.code : err.message}`);
+          log.warn(`yt-dlp ${strategy.id} 失敗，${message}: ${err.message}`);
           // 每次重試前清掉留下的半套檔案（.part/.webm…），避免和下一策略混淆。
           cleanupOwnedTemporaryDownload(tempImport?.videoId, outputDir);
           return false;
@@ -2042,9 +2013,8 @@ class AudioProcessor {
           );
           if (!primarySucceeded && isYouTubeRateLimitError(lastError)) {
             cleanupTempImport();
-            const error = createYouTubeRateLimitedError(lastError);
-            rejectMetadata(error);
-            throw error;
+            rejectMetadata('YouTube 暫時限制請求');
+            throw createYouTubeRateLimitedError(lastError);
           }
         }
 
@@ -2079,8 +2049,8 @@ class AudioProcessor {
       if (!downloaded) {
         cleanupTempImport();
         rejectMetadata('yt-dlp 下載失敗且未提供影片 metadata');
-        if (isYouTubeRateLimitError(lastError)) throw createYouTubeRateLimitedError(lastError);
         if (!cookieBrowser && sawAuthRequired) throw createYouTubeAuthRequiredError(lastError);
+        if (isYouTubeRateLimitError(lastError)) throw createYouTubeRateLimitedError(lastError);
         throw require('../utils/import-error').toUnreachableErrorIfAll(attemptErrors, lastError || new Error('yt-dlp 下載失敗'));
       }
       rejectMetadata('yt-dlp 下載完成但未提供影片 metadata');

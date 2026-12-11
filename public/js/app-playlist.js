@@ -208,27 +208,12 @@
       const index = parseInt(item.dataset.index, 10);
       if (AppShared.isPlaying && AppShared.isPlaying() && index !== state.currentTrackIndex && window.PanelConfirm) {
         const next = state.playlist[index];
-        const playing = state.playlist[state.currentTrackIndex];
-        const sameEntry = (track, candidate) => track === candidate || !!(track?.entryId && track.entryId === candidate?.entryId);
         window.PanelConfirm.request({
           title: t('playlist.switchConfirm.title'),
           summary: t('playlist.switchConfirm.summary', { title: (next && next.title) || '' }),
           confirmLabel: t('playlist.switchConfirm.confirm'),
           tone: 'neutral',
-        }).then((ok) => {
-          if (!ok) return;
-          const latestIndex = next ? state.playlist.findIndex(track => sameEntry(track, next)) : -1;
-          if (latestIndex < 0) {
-            AppShared.showToast(t('playlist.removeRow.missing'), 'warning');
-            return;
-          }
-          if (latestIndex === state.currentTrackIndex) return;
-          if (AppShared.isPlaying() && !sameEntry(state.playlist[state.currentTrackIndex], playing)) {
-            AppShared.showToast(t('playlist.switchConfirm.currentChanged'), 'warning');
-            return;
-          }
-          AppShared.playTrack(latestIndex, false);
-        });
+        }).then((ok) => { if (ok) AppShared.playTrack(index, false); });
         return;
       }
       AppShared.playTrack(index, false);
@@ -325,24 +310,26 @@
   }
 
   function savePlaylistTrackName(staleTrack, newTitle, newArtist) {
-    const entryId = staleTrack?.entryId;
-    if (!entryId || !state.playlist.some(track => track?.entryId === entryId)) {
-      AppShared.showToast(t(entryId ? 'playlist.removeRow.missing' : 'playlist.renameRow.notReady'), 'warning');
-      return;
+    const playlist = state.playlist;
+    // 視窗開著時清單可能被伺服器同步換成新陣列：用 entryId 找回同一列
+    const trackIndex = playlist.findIndex((t) => t === staleTrack || (staleTrack.entryId && t && t.entryId === staleTrack.entryId));
+    if (trackIndex < 0) { AppShared.showToast('這首已不在播放清單裡', 'warning'); closeTrackEditModal(); return; }
+    const track = playlist[trackIndex];
+    track.title = newTitle;
+    track.artist = newArtist;
+    track.needsArtistConfirmation = !track.artist;
+    if (track.artist) track.artistConfidence = 1;
+    renderPlaylist();
+    if (trackIndex === state.currentTrackIndex) {
+      setMarqueeText(dom.trackTitle, track.title);
+      setMarqueeText(dom.trackArtist, track.artist || '');
+      AppShared.updateMiniPlayerInfo(track.title, track.artist || '', track.cover);
     }
-    const editing = trackEditSave;
-    SocketClient.sendWithCallback('playlist:rename-row', { entryId, title: newTitle, artist: newArtist }, (result, transport) => {
-      if (trackEditSave !== editing) return;
-      if (result?.ok === true) {
-        AppShared.showToast(t('library.edit.saved'), 'success');
-        if (trackEditTitleInput.value.trim() === newTitle && trackEditArtistInput.value.trim() === newArtist) closeTrackEditModal();
-      } else {
-        const key = transport?.code === 'DISCONNECTED' ? 'playlist.renameRow.notSent'
-          : result?.code === 'PLAYLIST_ROW_MISSING' ? 'playlist.removeRow.missing'
-          : result?.ok === false ? 'playlist.renameRow.rejected' : 'library.edit.noReply';
-        AppShared.showToast(t(key), 'warning');
-      }
-    }, { reportTransportError: false });
+    // 用整份清單同步，讓 OBS/歌單等其他端也拿到修正後的歌名/歌手
+    SocketClient.sendWithCallback('playlist:update', playlist, (result) => {
+      if (result && result.ok) { AppShared.showToast('已更新歌名/歌手', 'success'); closeTrackEditModal(); }
+      else AppShared.showToast(`更新失敗：${result?.error || '伺服器沒有確認'}`, 'error');
+    });
   }
 
   // 歌曲準備度：依 lyricsType 判斷有沒有「能對上時間軸」的歌詞。

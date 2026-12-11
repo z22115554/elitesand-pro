@@ -6,14 +6,14 @@ const sr = 22050;
 const major = [[0, 4, 7], [5, 9, 12], [7, 11, 14, 17], [0, 4, 7]];
 const minor = [[0, 3, 7], [5, 8, 12], [7, 11, 14, 17], [0, 3, 7]];
 
-function progression(tonicPc, mode, { seconds = 6, cents = 0, sampleRate = sr, chords = mode === 'major' ? major : minor } = {}) {
-  const pcm = new Float32Array(seconds * sampleRate);
+function progression(tonicPc, mode, { seconds = 6, cents = 0, chords = mode === 'major' ? major : minor } = {}) {
+  const pcm = new Float32Array(seconds * sr);
   const chordSamples = pcm.length / chords.length;
   for (let chord = 0; chord < chords.length; chord++) {
     const notes = chords[chord];
     const bass = 36 + (tonicPc + notes[0]) % 12;
     const tones = [bass, ...notes.map((note) => 60 + tonicPc + note)];
-    const phases = tones.map((note) => 2 * Math.PI * 440 * 2 ** ((note - 69 + cents / 100) / 12) / sampleRate);
+    const phases = tones.map((note) => 2 * Math.PI * 440 * 2 ** ((note - 69 + cents / 100) / 12) / sr);
     const start = Math.round(chord * chordSamples);
     const end = Math.round((chord + 1) * chordSamples);
     for (let i = start; i < end; i++) {
@@ -183,18 +183,4 @@ test('分批分析會讓出事件迴圈，結果與同步分析一致', async ()
   const result = await analyzeKeyCooperatively(pcm, sr);
   assert.equal(yielded, true);
   assert.deepEqual(result, analyzeKey(pcm, sr));
-});
-
-
-test('實值 FFT 在不同取樣率維持調性與偏音校正', () => {
-  for (const sampleRate of [11025, 22050, 44100, 48000]) {
-    const input = progression(7, 'major', { sampleRate, cents: -27 });
-    const result = analyzeKey(input, sampleRate);
-    assert.equal(result.tonicPc, 7);
-    assert.equal(result.mode, 'major');
-    assert.equal(result.confidence, 'high');
-    assert.equal(result.modulation, false);
-    assert.ok(Math.abs(result.tuningCents + 27) < 2, JSON.stringify(result));
-    assert.equal(result.alternatives.length, 3);
-  }
 });

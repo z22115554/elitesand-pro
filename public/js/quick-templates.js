@@ -107,7 +107,6 @@
   let memory = readMemory();
   const writeMemory = () => writeJson(MEMORY_KEY, memory);
   let loadedTrackId = null;
-  const pendingMemory = new Map(); // 每首等待確認的最新選擇
   let loadedTemplate = null; // 這首記住的模板（伺服器確認過的值）
 
   function sharedPlaylist() {
@@ -121,11 +120,7 @@
   }
   function sendMemory(trackId, template) {
     if (typeof SocketClient === 'undefined') return;
-    const request = { template };
-    pendingMemory.set(trackId, request);
     SocketClient.sendWithCallback('track-template:set', { trackId, template }, (result) => {
-      if (pendingMemory.get(trackId) !== request) return;
-      pendingMemory.delete(trackId);
       if (!result || !result.ok) return;
       setLocalMemory(result.trackId, result.template);
     });
@@ -153,10 +148,7 @@
     const template = event.detail && event.detail.template;
     if (!template) return;
     if (loadedTrackId) {
-      const pending = pendingMemory.get(loadedTrackId);
-      // 快速切回舊模板仍是新選擇，不能只和最後確認的值比。
-      const previousChoice = pending ? pending.template : loadedTemplate;
-      if (template !== previousChoice) sendMemory(loadedTrackId, template);
+      if (template !== loadedTemplate) sendMemory(loadedTrackId, template);
     } else if (template !== memory.base) {
       memory.base = template;
       writeMemory();

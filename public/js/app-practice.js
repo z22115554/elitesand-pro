@@ -59,7 +59,6 @@
   let trackId = '';
   let guideState = { status: 'none', progress: 0, code: '' };
   let guideToken = 0;
-  const guideStartAttempts = new Map();
   let pollTimer = 0;
   let visible = false;
   let lastPlaying = false;
@@ -203,26 +202,20 @@
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const GUIDE_ACTIVE = ['queued', 'processing', 'cancelling'];
 
-  let guideLookupRevision = 0;
-
   async function loadGuide(id, token) {
-    if (token !== guideToken) return;
-    // Navigating back can start a new lookup for the same song without changing the track token.
-    const revision = ++guideLookupRevision;
-    const stillCurrent = () => token === guideToken && revision === guideLookupRevision;
     clearTimeout(pollTimer);
     try {
       const result = await request(`/guides/${encodeURIComponent(id)}`);
-      if (!stillCurrent()) return;
+      if (token !== guideToken) return;
       const status = result?.status;
       if (![...GUIDE_ACTIVE, 'ready', 'stale', 'failed', 'cancelled', 'missing'].includes(status)
         || (status === 'ready' && !result.guide)) {
         markGuideLookupUnconfirmed();
         return;
       }
-      await applyGuideResult(id, token, result, stillCurrent);
+      await applyGuideResult(id, token, result);
     } catch (error) {
-      if (!stillCurrent()) return;
+      if (token !== guideToken) return;
       if (error?.status === 404 && error.code === 'GUIDE_NOT_FOUND') {
         guideState = { status: 'missing', progress: 0, code: '' };
       } else if (error?.code === 'PRACTICE_VOCALS_REQUIRED') {
@@ -257,11 +250,11 @@
     });
   }
 
-  async function applyGuideResult(id, token, result, stillCurrent = () => token === guideToken) {
+  async function applyGuideResult(id, token, result) {
     if (result.status === 'ready' && result.guide) {
       if (AppShared.lyricS2T && AppShared.lyricS2T.enabled()) {
         await AppShared.lyricS2T.ensure();
-        if (!stillCurrent()) return;
+        if (token !== guideToken) return;
       }
       const guide = PracticeScoring.prepareGuide(result.guide);
       if (AppShared.lyricS2T) PracticeScoring.applyLyricText(guide, lyricText);
@@ -290,9 +283,8 @@
   }
 
   /** 開始建立練唱音軌。人聲剛分離完時，歌曲資料可能還差一點點才寫進去，稍等重試幾次。 */
-  async function startGuide(id, manualAttempt) {
+  async function startGuide(id) {
     for (let attempt = 0; ; attempt++) {
-      if (manualAttempt?.cancelled) throw Object.assign(new Error('superseded'), { superseded: true });
       try {
         return await request(`/guides/${encodeURIComponent(id)}`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ algorithm: 'auto' }) });
@@ -319,23 +311,16 @@
     if (!trackId || guideState.status === 'busy' || guideState.status === 'syncing') return;
     const id = trackId, token = ++guideToken;
     const first = FIRST_BUILD.includes(guideState.status);
-    const attempt = { cancelled: false };
     try {
       if (first) await syncLyricsFirst(id, token);
-      if (token !== guideToken) return;
-      const older = guideStartAttempts.get(id);
-      if (older) older.cancelled = true;
-      guideStartAttempts.set(id, attempt);
       guideState = { status: 'busy', progress: 0, code: '' };
       renderGuideState();
-      const result = await startGuide(id, attempt);
+      const result = await startGuide(id);
       if (token === guideToken) applyGuideResult(id, token, result);
     } catch (error) {
       if (token !== guideToken || error.superseded) return;
       guideState = { status: error.code === 'PRACTICE_VOCALS_REQUIRED' ? 'vocals' : 'failed', progress: 0, code: error.code };
       renderGuideState();
-    } finally {
-      if (guideStartAttempts.get(id) === attempt) guideStartAttempts.delete(id);
     }
   }
 
@@ -429,9 +414,6 @@
       return;   // 伺服器廣播取消後由 onSeparation 回到「需要人聲」
     }
     if (guideState.status !== 'busy') return;
-    // 分離狀態尚未寫回時，取消 API 可能還找不到工作；同時停掉前端尚未送出的重試。
-    const attempt = guideStartAttempts.get(id);
-    if (attempt) attempt.cancelled = true;
     guideToken++; clearTimeout(pollTimer);
     guideState = { status: 'cancelled', progress: 0, code: '' };
     renderGuideState();
@@ -852,10 +834,6 @@
     calibration = null;
   }
 
-  const calibrationWindow = Calibration.MAX_MS / 1000;
-  // 不用等距試音：相差一聲或多聲的回音，不應湊出估算器所需的五個一致樣本。
-  const calibrationGapPadding = [0.2, 0.2, 0.35, 0.35, 0.2, 0.2, 0.35];
-
   // 聲學回路校準：從喇叭發出 8 聲 880Hz 短音，量麥克風多久之後收到；中位數取整到 10ms
   async function runCalibration() {
     syncLatencyProfile();
@@ -872,27 +850,25 @@
       if (!ui.dialog.open || attempt !== calibrationAttempt || !latencyProfiles.isCurrent(token)) return;
       const c = { pulses: [], tones: [], gains: [], floor: [], timer: 0, token };
       calibration = c;
-      let at = ctx.currentTime + 0.8;
-      for (let i = 0; i <= calibrationGapPadding.length; i++) {
-        if (i > 0) at += calibrationWindow + calibrationGapPadding[i - 1];
+      const now = ctx.currentTime;
+      for (let i = 0; i < 8; i++) {
+        const at = now + 0.8 + i * 0.7;
         const tone = ctx.createOscillator(), gain = ctx.createGain();
         tone.frequency.value = 880; gain.gain.setValueAtTime(0, at);
         gain.gain.linearRampToValueAtTime(0.12, at + 0.004); gain.gain.setValueAtTime(0.12, at + 0.07); gain.gain.linearRampToValueAtTime(0, at + 0.08);
         tone.connect(gain).connect(ctx.destination); tone.start(at); tone.stop(at + 0.09);
-        c.pulses.push({ at, delayMs: null }); c.tones.push(tone); c.gains.push(gain);
+        c.pulses.push({ at, heard: null }); c.tones.push(tone); c.gains.push(gain);
       }
-      // 最後一聲也有完整收音窗，再留 200 ms 讓 AudioWorklet 的訊息送達。
-      const completeAt = c.pulses.at(-1).at + calibrationWindow + 0.2;
       c.timer = setTimeout(() => {
         syncLatencyProfile();
         if (calibration !== c) return;
-        const estimate = PracticeScoring.latencyEstimate(c.pulses.map((p) => p.delayMs));
+        const estimate = PracticeScoring.latencyEstimate(c.pulses.filter((p) => p.heard != null).map((p) => (p.heard - p.at) * 1000));
         cancelCalibration();
         if (estimate == null) { ui.calStatus.textContent = t('practice.calibrationFailed'); return; }
         calibrationResult = { token: c.token, ms: estimate };
         ui.calApply.dataset.value = estimate; ui.calApply.hidden = false;
         ui.calStatus.textContent = t('practice.calibrationResult', { ms: estimate });
-      }, Math.ceil((completeAt - ctx.currentTime) * 1000));
+      }, 7000);
     } catch (error) {
       if (attempt !== calibrationAttempt) return;
       cancelCalibration();
@@ -906,9 +882,8 @@
     if (d.time < c.pulses[0].at - 0.1) { c.floor.push(d.rms); return; }
     const noise = c.floor.length ? c.floor.reduce((a, b) => a + b, 0) / c.floor.length : 0.003;
     if (d.rms < Math.max(0.004, noise * 4) || d.clarity < 0.85 || Math.abs(d.f0 - 880) > 35) return;
-    const pulse = c.pulses.find((p) => p.delayMs == null && d.time >= p.at && d.time <= p.at + calibrationWindow);
-    // 先比對音訊時間的上界，再限制浮點相減在 800 ms 邊界的捨入誤差。
-    if (pulse) pulse.delayMs = Math.min(Calibration.MAX_MS, (d.time - pulse.at) * 1000);
+    const pulse = c.pulses.find((p) => p.heard == null && d.time >= p.at && d.time <= p.at + 0.4);
+    if (pulse) pulse.heard = d.time;
   }
 
   // ── OBS 外觀（伺服器為準）────────────────────────────────────────────────
@@ -1202,15 +1177,6 @@
       cancelCalibration(true); releaseDetectorNode(); stopMicStream();
     });
     if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => {
-      const selected = ui.device.value;
-      const stream = detector.mode === 'mic' && detector.stream;
-      const track = stream?.active ? stream.getAudioTracks()[0] : null;
-      // 裝置清單變了不代表正在用的實體麥克風斷線。真的斷線仍由 track 的 ended 處理。
-      if (selected && selected !== 'default' && selected !== 'communications'
-        && track?.readyState === 'live' && track.getSettings().deviceId === selected) {
-        refreshDevices();
-        return;
-      }
       availableDevices = []; syncLatencyProfile(true);
       refreshDevices();
       if (detector.mode === 'mic') setSource('mic');

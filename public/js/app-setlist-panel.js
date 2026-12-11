@@ -352,13 +352,8 @@
   }
 
   const setlistLayoutSel = document.getElementById('setlist-layout');
-  const setlistDisplayModeSel = document.getElementById('sls-display-mode');
   const setlistIdleLayoutSel = document.getElementById('setlist-idle-layout');
   const previewActivitySel = document.getElementById('setlist-preview-activity');
-  function isCurrentLayoutSingleMode() {
-    const layout = setlistLayoutSel?.value || 'classic';
-    return layout !== 'now-playing' && !SETLIST_HIDDEN_LAYOUTS.includes(layout) && setlistDisplayModeSel?.value === 'single';
-  }
 
   // Setlist OBS URL 固定；版型、主題與外觀都由 socket state 同步，
   // 歌單大小則由使用者在 OBS 拉 Browser Source 的寬高決定，不需要換網址。
@@ -366,7 +361,7 @@
     const url = new URL('/setlist', window.location.origin);
     if (preview) {
       url.searchParams.set('preview', '1');
-      if ((setlistLayoutSel?.value === 'now-playing' || isCurrentLayoutSingleMode()) && previewActivitySel?.value) {
+      if (setlistLayoutSel?.value === 'now-playing' && previewActivitySel?.value) {
         url.searchParams.set('activity', previewActivitySel.value);
       }
     }
@@ -513,11 +508,8 @@
     }
     window.addEventListener('i18n:change', () => {
       for (const option of setlistIdleLayoutSel.options) {
-        if (option.value && option.value !== 'same' && SETLIST_LAYOUT_UI[option.value]) {
-          option.textContent = translateText(SETLIST_LAYOUT_UI[option.value].name);
-        }
+        if (option.value) option.textContent = translateText(SETLIST_LAYOUT_UI[option.value].name);
       }
-      syncSetlistControlsForLayout();
     });
   }
   const setlistLayoutButtons = Array.from(document.querySelectorAll('[data-setlist-layout]'));
@@ -533,9 +525,7 @@
     const hint = document.getElementById('setlist-sizing-hint');
     if (!hint) return;
     const layout = setlistLayoutSel?.value || 'classic';
-    if (isCurrentLayoutSingleMode()) {
-      hint.textContent = translateText('單曲模式只顯示當前歌曲與模板辨識外觀，唱完可依設定切回完整清單或待機畫面。');
-    } else if (SETLIST_SECTIONED_LAYOUTS.includes(layout)) {
+    if (SETLIST_SECTIONED_LAYOUTS.includes(layout)) {
       hint.textContent = translateText('大小與顯示首數跟著你在 OBS 拉的 Browser Source 寬高變化。');
     } else if (SETLIST_FILL_LAYOUTS.includes(layout)) {
       hint.textContent = translateText('版位固定，來源寬高只決定寬度與字級；不顯示已唱與未唱清單。');
@@ -661,28 +651,6 @@
     fieldRows.get(row).push(field.key);
   }
   const settingsCards = [...document.querySelectorAll('#setlist-advanced-modal .mw-settings > details.card-collapse')];
-  function syncSingleModeIdleControls(layout, singleCapable) {
-    document.querySelectorAll('[data-sl-when="single"]').forEach((el) => {
-      el.hidden = !singleCapable;
-    });
-    if (setlistIdleLayoutSel) {
-      const standbyOpt = setlistIdleLayoutSel.querySelector('option[value=""]');
-      const sameOpt = setlistIdleLayoutSel.querySelector('option[value="same"]');
-      const isNowPlaying = layout === 'now-playing';
-      if (standbyOpt) {
-        standbyOpt.dataset.i18n = isNowPlaying ? 'settings.setlist.idleLayoutStandby' : 'settings.setlist.idleLayoutTemplateStandby';
-        standbyOpt.textContent = isNowPlaying
-          ? workspaceText('settings.setlist.idleLayoutStandby', '單曲看板待機畫面')
-          : workspaceText('settings.setlist.idleLayoutTemplateStandby', '保留待機畫面');
-      }
-      if (sameOpt) {
-        sameOpt.hidden = isNowPlaying;
-        sameOpt.disabled = isNowPlaying;
-        sameOpt.textContent = workspaceText('settings.setlist.idleLayoutSameFull', '同模板完整清單');
-      }
-      if (isNowPlaying && setlistIdleLayoutSel.value === 'same') setlistIdleLayoutSel.value = '';
-    }
-  }
   // 依目前版型「能動什麼顯示什麼」：data-sl-scope 列出適用類別
   function syncSetlistControlsForLayout() {
     const cat = setlistCategory();
@@ -698,8 +666,6 @@
     for (const [row, keys] of fieldRows) {
       row.classList.toggle('sl-field-unsupported', keys.every((key) => omitted.has(key)));
     }
-    const singleMode = isCurrentLayoutSingleMode();
-    const singleCapable = layout === 'now-playing' || singleMode;
     document.querySelectorAll('[data-sl-scope],[data-sl-layout],[data-sl-layout-not]').forEach((el) => {
       const scope = el.getAttribute('data-sl-scope');
       const only = el.getAttribute('data-sl-layout');
@@ -708,10 +674,8 @@
       if (scope) visible = scope.split(/\s+/).includes(cat);
       if (only) visible = only.split(/\s+/).includes(layout);
       if (not && not.split(/\s+/).includes(layout)) visible = false;
-      if (singleMode && el.getAttribute('data-sl-hide-in-single') !== null) visible = false;
       el.hidden = !visible;
     });
-    syncSingleModeIdleControls(layout, singleCapable);
     for (const card of settingsCards) {
       card.classList.toggle('sl-field-unsupported', ![...card.querySelectorAll('input,select')].some(
         (control) => !card.contains(control.closest('[hidden]')) && !control.closest('.sl-field-unsupported:not(details)')
@@ -978,8 +942,7 @@
       editTarget(previewLayout) {
         const selected = setlistTarget();
         const idle = setlistIdleLayoutSel?.value;
-        const resolvedIdle = idle === 'same' ? selected : idle;
-        return (selected === 'now-playing' || isCurrentLayoutSingleMode()) && resolvedIdle && previewLayout === resolvedIdle ? resolvedIdle : selected;
+        return selected === 'now-playing' && idle && previewLayout === idle ? idle : selected;
       },
       label: (layout) => translateText(SETLIST_LAYOUT_UI[layout].name),
       getPanel(target = setlistTarget()) {
@@ -1015,11 +978,10 @@
     function adoptStyleUI(s) {
       if (!s || typeof s !== 'object') return;
       genericFields.forEach((f) => {
-        const val = s[f.key] != null ? s[f.key] : (f.key === 'displayMode' ? f.default : null);
-        if (val == null) return;
+        if (s[f.key] == null) return;
         const el = g(f.domId); if (!el) return;
-        writeVal(f, el, val);
-        const fmt = fmtOf(f); if (fmt) setVal(f.domId + '-val', fmt.toLabel(val));
+        writeVal(f, el, s[f.key]);
+        const fmt = fmtOf(f); if (fmt) setVal(f.domId + '-val', fmt.toLabel(s[f.key]));
       });
       // ── 特例：textColor ──
       const hasText = typeof s.textColor === 'string' && s.textColor;
@@ -1027,9 +989,6 @@
       if (tt) tt.checked = !hasText; if (tc) { tc.disabled = !hasText; if (hasText) tc.value = s.textColor; }
       // ── 特例：字體 ──
       Object.keys(FONT_FIELD_IDS).forEach((key) => { if (s[key] != null) writeFontValue(key, s[key]); });
-      syncSetlistControlsForLayout();
-      syncSetlistSizingHint();
-      refreshSetlistUrl();
     }
 
     // 事件綁定（input/change → 更新 val 標籤 + 送出）：checkbox 與 <select> 用 change，其餘用 input
@@ -1038,12 +997,6 @@
       const ev = (el.tagName === 'SELECT' || f.type === 'boolean') ? 'change' : 'input';
       el.addEventListener(ev, () => {
         const fmt = fmtOf(f); if (fmt) setVal(f.domId + '-val', fmt.toLabel(readVal(f, el)));
-        if (slStores[setlistTarget()]) slStores[setlistTarget()] = { ...slStores[setlistTarget()], [f.key]: readVal(f, el) };
-        if (f.key === 'displayMode') {
-          syncSetlistControlsForLayout();
-          syncSetlistSizingHint();
-          refreshSetlistUrl();
-        }
         sendStyle({ [f.key]: readVal(f, el) });
       });
     });

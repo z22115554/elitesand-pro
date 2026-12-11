@@ -22,87 +22,28 @@
   const alternate = document.getElementById('danger-confirm-alternate');
   const warning = document.getElementById('danger-confirm-warning');
 
-  const MAX_QUEUE = 20;
-  const queue = [];
   let pending = null;
   let expectedPhrase = '';
   let requiresPhrase = true;
   let previousFocus = null;
 
-  function hasCoreDom() {
-    return Boolean(modal && title && summary && impact && phraseText && input && inputField && cancel && submit);
-  }
-
-  function resetFields() {
+  function close(accepted) {
+    if (!pending) return;
     if (alternate) { alternate.hidden = true; alternate.textContent = ''; }
     if (warning) { warning.hidden = true; warning.textContent = ''; }
+    const resolve = pending;
+    pending = null;
+    modal.hidden = true;
     input.value = '';
     submit.disabled = true;
     expectedPhrase = '';
     requiresPhrase = true;
     inputField.hidden = false;
     modal.classList.remove('is-neutral');
-  }
-
-  function openEntry(entry) {
-    pending = entry;
-    requiresPhrase = entry.requirePhrase;
-    expectedPhrase = entry.expectedPhrase;
-    title.textContent = tr(String(entry.title || '確認此操作'));
-    summary.textContent = tr(String(entry.summary || '這個動作會變更資料。'));
-    impact.textContent = tr(String(entry.impact || '請確認這正是你要做的動作。'));
-    input.value = '';
-    inputField.hidden = !requiresPhrase;
-    modal.classList.toggle('is-neutral', entry.tone === 'neutral');
-    phraseText.textContent = expectedPhrase;
-    input.placeholder = requiresPhrase ? t('common.enterPhrase', { phrase: expectedPhrase }) : '';
-    submit.textContent = tr(String(entry.confirmLabel || (requiresPhrase ? expectedPhrase : '確認')));
-    submit.disabled = requiresPhrase;
-    if (entry.isChoose) {
-      alternate.textContent = tr(String(entry.alternateLabel || ''));
-      alternate.hidden = !entry.alternateLabel;
-      const text = entry.warning ? tr(String(entry.warning)) : '';
-      warning.textContent = text;
-      warning.hidden = !text;
-    }
-    modal.hidden = false;
-    requestAnimationFrame(() => {
-      if (pending !== entry) return;
-      if (entry.isChoose && entry.focusAlternate && entry.alternateLabel) {
-        alternate.focus();
-        return;
-      }
-      (requiresPhrase ? input : submit).focus();
-    });
-  }
-
-  function close(accepted) {
-    if (!pending) return;
-    const current = pending;
-    pending = null;
-    resetFields();
-
-    let next = null;
-    while (queue.length > 0) {
-      const candidate = queue.shift();
-      if (candidate.signal?.aborted) {
-        candidate.settle(false);
-        continue;
-      }
-      next = candidate;
-      break;
-    }
-
-    if (next) {
-      openEntry(next);
-    } else {
-      modal.hidden = true;
-      const focusTarget = previousFocus;
-      previousFocus = null;
-      if (focusTarget && document.contains(focusTarget)) focusTarget.focus();
-    }
-
-    current.settle(accepted);
+    const focusTarget = previousFocus;
+    previousFocus = null;
+    if (focusTarget && document.contains(focusTarget)) focusTarget.focus();
+    resolve(accepted);
   }
 
   function inputMatches() {
@@ -113,103 +54,83 @@
     submit.disabled = !inputMatches();
   }
 
-  function enqueueConfirm(options, isChoose) {
-    const cancelledValue = isChoose ? null : false;
-    if (!hasCoreDom() || (isChoose && (!alternate || !warning))) {
+  function request(options) {
+    if (!modal || !title || !summary || !impact || !phraseText || !input || !inputField || !cancel || !submit) {
       // 寧可不執行，也不要在彈窗資源意外缺失時退回瀏覽器原生確認。
-      return Promise.resolve(cancelledValue);
+      return Promise.resolve(false);
     }
+    if (pending) return Promise.resolve(false);
 
     const config = options && typeof options === 'object' ? options : {};
     const signal = config.signal;
-    if (signal?.aborted) return Promise.resolve(cancelledValue);
+    if (signal?.aborted) return Promise.resolve(false);
+    requiresPhrase = config.requirePhrase !== false;
+    expectedPhrase = requiresPhrase ? tr(String(config.phrase || '確認').trim()) : '';
+    if (requiresPhrase && !expectedPhrase) return Promise.resolve(false);
 
-    const reqPhrase = isChoose ? false : config.requirePhrase !== false;
-    const phrase = reqPhrase ? tr(String(config.phrase || '確認').trim()) : '';
-    if (reqPhrase && !phrase) return Promise.resolve(false);
-
-    if (pending && queue.length >= MAX_QUEUE) return Promise.resolve(cancelledValue);
-
+    title.textContent = tr(String(config.title || '確認此操作'));
+    summary.textContent = tr(String(config.summary || '這個動作會變更資料。'));
+    impact.textContent = tr(String(config.impact || '請確認這正是你要做的動作。'));
+    input.value = '';
+    inputField.hidden = !requiresPhrase;
+    modal.classList.toggle('is-neutral', config.tone === 'neutral');
+    phraseText.textContent = expectedPhrase;
+    input.placeholder = requiresPhrase ? t('common.enterPhrase', { phrase: expectedPhrase }) : '';
+    submit.textContent = tr(String(config.confirmLabel || (requiresPhrase ? expectedPhrase : '確認')));
+    submit.disabled = requiresPhrase;
+    previousFocus = document.activeElement;
+    modal.hidden = false;
     return new Promise((resolve) => {
-      let settled = false;
-      const entry = {
-        isChoose,
-        requirePhrase: reqPhrase,
-        expectedPhrase: phrase,
-        title: config.title,
-        summary: config.summary,
-        impact: config.impact,
-        confirmLabel: config.confirmLabel,
-        tone: isChoose ? (config.tone || 'neutral') : config.tone,
-        alternateLabel: config.alternateLabel,
-        warning: config.warning,
-        focusAlternate: Boolean(config.focusAlternate),
-        signal,
-        onAbort: null,
-        settle(rawValue) {
-          if (settled) return;
-          settled = true;
-          if (signal && entry.onAbort) signal.removeEventListener('abort', entry.onAbort);
-          if (isChoose) {
-            resolve(rawValue === 'alternate' ? 'alternate' : rawValue === true ? 'primary' : null);
-          } else {
-            resolve(rawValue);
-          }
-        },
+      const onAbort = () => {
+        if (pending === settle) close(false);
       };
-
-      if (signal) {
-        entry.onAbort = () => {
-          if (pending === entry) {
-            close(false);
-            return;
-          }
-          const index = queue.indexOf(entry);
-          if (index !== -1) {
-            queue.splice(index, 1);
-            entry.settle(false);
-          }
-        };
-        signal.addEventListener('abort', entry.onAbort, { once: true });
-      }
-
-      if (pending) {
-        queue.push(entry);
-      } else {
-        previousFocus = document.activeElement;
-        openEntry(entry);
-      }
+      const settle = (accepted) => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(accepted);
+      };
+      pending = settle;
+      signal?.addEventListener('abort', onAbort, { once: true });
+      requestAnimationFrame(() => {
+        if (pending === settle) (requiresPhrase ? input : submit).focus();
+      });
     });
-  }
-
-  function request(options) {
-    return enqueueConfirm(options, false);
   }
 
   // 三選一：resolve 'primary'（確認鍵）、'alternate'（第三顆）或 null（取消／Esc／點背景）。
   // warning 有內容時以醒目文字放在按鈕正上方，只是提醒、不會擋住操作。
   function choose(options) {
-    return enqueueConfirm(options, true);
+    const config = options && typeof options === 'object' ? options : {};
+    if (!alternate || !warning || pending) return Promise.resolve(null);
+    const result = request({ ...config, requirePhrase: false, tone: config.tone || 'neutral' });
+    if (!pending) return result.then(() => null);
+    alternate.textContent = tr(String(config.alternateLabel || ''));
+    alternate.hidden = !config.alternateLabel;
+    const text = config.warning ? tr(String(config.warning)) : '';
+    warning.textContent = text;
+    warning.hidden = !text;
+    // 正在播放／直播中時，Enter 不該直接觸發重新啟動：焦點改放在較安全的那顆。
+    if (config.focusAlternate && config.alternateLabel) requestAnimationFrame(() => requestAnimationFrame(() => alternate.focus()));
+    return result.then((value) => (value === 'alternate' ? 'alternate' : value === true ? 'primary' : null));
   }
 
   function requestSimple(options) {
     const config = options && typeof options === 'object' ? options : {};
-    return enqueueConfirm({ ...config, requirePhrase: false, tone: config.tone || 'neutral' }, false);
+    return request({ ...config, requirePhrase: false, tone: config.tone || 'neutral' });
   }
 
-  if (cancel) cancel.addEventListener('click', () => close(false));
-  if (alternate) alternate.addEventListener('click', () => { if (pending?.isChoose) close('alternate'); });
-  if (submit) submit.addEventListener('click', () => {
+  cancel.addEventListener('click', () => close(false));
+  if (alternate) alternate.addEventListener('click', () => close('alternate'));
+  submit.addEventListener('click', () => {
     if (inputMatches()) close(true);
   });
-  if (input) input.addEventListener('input', updateSubmitState);
-  if (input) input.addEventListener('keydown', (event) => {
+  input.addEventListener('input', updateSubmitState);
+  input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && inputMatches()) {
       event.preventDefault();
       close(true);
     }
   });
-  if (modal) modal.addEventListener('click', (event) => {
+  modal.addEventListener('click', (event) => {
     if (event.target === modal) close(false);
   });
   document.addEventListener('keydown', (event) => {

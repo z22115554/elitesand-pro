@@ -74,8 +74,7 @@ router.get('/ai-separation/bundle-status', (req, res) => {
   res.json({
     ...aiSeparationBundle.getStatus(),
     webgpuEngineConnected: webgpuSeparationJobs.isEngineAvailable(),
-    // 安裝進度不需要每次重建正在製作伴奏的曲目清單；初次還原與舊客戶端維持原格式。
-    ...(req.query.includeJobs === '0' ? {} : { jobs: aiSeparationJobs.getActiveJobs() }),
+    jobs: aiSeparationJobs.getActiveJobs(),
   });
 });
 

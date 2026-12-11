@@ -161,7 +161,6 @@ test('FFmpeg 無法啟動時回傳 FFMPEG_MISSING，恢復後可重試', async (
   f.service.ensure('track');
   await waitFor(() => f.updates.length === 1);
   assert.deepEqual(f.service.getCached('track'), { status: 'failed', code: 'FFMPEG_MISSING' });
-  assert.deepEqual(f.updates[0], { trackId: 'track', status: 'failed', result: null, code: 'FFMPEG_MISSING' });
   installed = true;
   assert.deepEqual(f.service.ensure('track'), { status: 'queued' });
   await waitFor(() => f.updates.length === 2);

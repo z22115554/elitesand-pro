@@ -169,8 +169,7 @@ function createPlayerQueue({ random = Math.random } = {}) {
       marks.delete(key);
       if (wasCurrent) index = -1;
       else if (index > i) index -= 1;
-      // 刪歌只移除這首、修正索引，不要洗掉已經走過的隨機播放順序。
-      order = order.filter((at) => at !== i).map((at) => (at > i ? at - 1 : at));
+      rebuildOrder();
       return true;
     },
 

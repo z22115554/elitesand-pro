@@ -1,9 +1,9 @@
 const { createSeasonalEvent } = require('./seasonal-event');
 
 const CHRISTMAS_END = '2026-12-31T16:00:00Z';
-// 1.3.4 開啟聖誕活動（1.3.3 先不開）：false＝整組載入、面板入口出現、OBS 頁正常。
-// 要暫緩時改回 true。
-const CHRISTMAS_HELD = false;
+// 1.3.3 先不開聖誕活動（使用者 2026-12-08 決定，還沒仔細處理）：true＝整組不載入、面板入口不出現、OBS 頁空白。
+// 要開時改成 false。
+const CHRISTMAS_HELD = true;
 const styles = ['bauble', 'stocking', 'gingerbread', 'gift', 'snowflake'];
 
 function createChristmasEvent(options = {}) {

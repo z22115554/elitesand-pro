@@ -30,7 +30,6 @@ function fixture(implementation = source, convert = (v) => v.replaceAll('气', '
   let enabled = true, songId = 'song';
   const render = vm.runInNewContext(implementation.slice(begin, end) + '\nrenderNowLineWithMarks;', {
     currentTrackId: () => songId, dom: { lyricNowLine: host },
-    LyricWordTiming: require('../public/js/lyric-word-timing'),
     AppShared: { lyricS2T: {
       ready: () => true, enabled: () => enabled,
       convert(value, lineText) {
@@ -114,32 +113,4 @@ test('同內容的資料換成新陣列不會重建；反覆切回逐字時仍�
   f.render(track, copy, 0, 800, '');
   assert.notEqual(f.host.children[0], initial);
   assert.equal(f.titles()[0][0], '跳到「氣球」');
-});
-
-test('逐字字點不拆開罕見漢字、表情符號和組合重音', () => {
-  const f = fixture();
-  const glyphs = ['𠮷', '👩🏽‍🎤', 'e\u0301', '歌'];
-  const line = { time: 100, text: glyphs.join(''), words: glyphs.map((text, i) => ({ text, start: i * 400 })) };
-  const track = { id: 'song', lyricsType: 'krc', parsedLyrics: [line] };
-  f.render(track, line, 0, 700, '');
-  const cells = f.host.children[0].children;
-  assert.deepEqual(cells.map(c => c.children[0].textContent), glyphs);
-  assert.deepEqual(f.titles().map(x => x[0]), glyphs.map(x => `跳到「${x}」`));
-  assert.equal(f.titles()[1][2], true);
-});
-
-test('來源在字素內另外標時時，保留兩個時間點', () => {
-  const f = fixture();
-  const line = { time: 100, text: 'e\u0301', words: [{ text: 'e', start: 0 }, { text: '\u0301', start: 400 }] };
-  const track = { id: 'song', lyricsType: 'krc', parsedLyrics: [line] };
-  f.render(track, line, 0, 700, '');
-  assert.deepEqual(f.host.children[0].children.map(c => c.children[0].textContent), ['e', '\u0301']);
-  assert.equal(f.titles().length, 2);
-});
-
-test('面板在直播歌詞初始化前載入字素切分器，第一句也不用降級切字', () => {
-  const html = fs.readFileSync(join(__dirname, '../public/index.html'), 'utf8');
-  const timing = html.indexOf('<script src="/js/lyric-word-timing.js"></script>');
-  const playback = html.indexOf('<script src="/js/app-playback.js"></script>');
-  assert.ok(timing >= 0 && playback > timing);
 });

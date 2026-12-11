@@ -21,7 +21,7 @@
   let lyricColor = '#febc6c';
   let hidden = false;
   let trackId = '';
-  const cache = new Map();    // trackId → { status: 'loading'|'ok'|'none'|'retryable', bands, rate, frames, data }
+  const cache = new Map();    // trackId → { status: 'loading'|'ok'|'none', bands, rate, frames, data }
   let rafId = 0;
   let lastWall = 0;
   let visibility = 0;         // 整體淡入淡出（0–1）
@@ -79,12 +79,9 @@
     if (!bands || !rate || buffer.byteLength !== HEADER_BYTES + frames * bands) return null;
     return { bands, rate, frames, data: new Uint8Array(buffer, HEADER_BYTES) };
   }
-  function requestSpectrum(id, retryTransient = false) {
-    if (!id || typeof fetch !== 'function') return;
-    const cached = cache.get(id);
-    if (cached && !(retryTransient && cached.status === 'retryable')) return;
+  function requestSpectrum(id) {
+    if (!id || cache.has(id) || typeof fetch !== 'function') return;
     if (/^(preview|sample|demo)/.test(id)) { cache.set(id, { status: 'none' }); return; }
-    if (cached) cache.delete(id); // 重新嘗試的歌曲留在最近使用的一端。
     const entry = { status: 'loading' };
     cache.set(id, entry);
     // 只留最近幾首，長時間直播不會一直累積
@@ -95,15 +92,9 @@
     try { src = new URLSearchParams(window.location.search).get('source') || ''; } catch (e) { src = ''; }
     fetch('/spectrum/' + encodeURIComponent(id) + (src ? '?source=' + encodeURIComponent(src) : ''),
       { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
-      .then(async (r) => {
-        if (!r.ok) {
-          entry.status = r.status === 408 || r.status === 429 || r.status >= 500 ? 'retryable' : 'none';
-          return;
-        }
-        const parsed = parseSpectrum(await r.arrayBuffer());
-        Object.assign(entry, parsed || {}, { status: parsed ? 'ok' : 'none' });
-      })
-      .catch(() => { entry.status = 'retryable'; }) // 包含既有計時器中止的請求。
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((buf) => { const parsed = parseSpectrum(buf); Object.assign(entry, parsed || {}, { status: parsed ? 'ok' : 'none' }); })
+      .catch(() => { entry.status = 'none'; })
       .finally(() => { clearTimeout(timer); wake(); });
   }
   /** 把某個時間點的頻譜寫進 out（0–1），相鄰兩格線性內插；回傳有沒有資料 */
@@ -457,14 +448,12 @@
   function applySettings(s) {
     if (!Settings || !s || typeof s !== 'object') return;
     if (typeof s.activeColor === 'string' && s.activeColor) lyricColor = s.activeColor;
-    const wasOn = settings.on;
     if (s.audioViz !== undefined) settings = Settings.sanitize(s.audioViz);
     if (!host) return;
     if (settings.on) {
       if (!ensureCanvas()) return;
       applyVisibility();
-      // 同一份 ON 設定可能被反覆推播，只有重新開啟才允許重試。
-      if (trackId) requestSpectrum(trackId, !wasOn);
+      if (trackId) requestSpectrum(trackId);
       wake();
     } else if (canvas) {
       applyVisibility();
@@ -476,7 +465,7 @@
     const id = track && track.id != null ? String(track.id) : '';
     if (id === trackId) return;
     trackId = id;
-    if (id && host && settings.on) requestSpectrum(id, true);
+    if (id && host && settings.on) requestSpectrum(id);
     wake();
   }
   function setHidden(next) {

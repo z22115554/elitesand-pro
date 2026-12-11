@@ -39,7 +39,6 @@
   let alertActive = '';
   let pausedForAlert = false;
   let alertSafetyTimer = null;
-  let alertResumeTimer = null;
 
   const audioEl = document.createElement('audio');
   audioEl.id = 'bgm-audio-player';
@@ -60,8 +59,7 @@
     fadeGainNode = actx.createGain();   // 淡入/淡出的音量包絡
     fadeGainNode.gain.value = 0;
     duckGainNode = actx.createGain();   // 觀眾演出時把 BGM 壓低（跟淡入淡出分開，兩者互不干擾）
-    // 第一次播放可能在演出開始後：當時還沒有 GainNode 可以壓低。
-    duckGainNode.gain.value = alertActive && alertTiming.bgm === 'duck' ? alertTiming.bgmDuck / 100 : 1;
+    duckGainNode.gain.value = 1;
     sourceNode.connect(trackGainNode);
     trackGainNode.connect(volumeGainNode);
     volumeGainNode.connect(fadeGainNode);
@@ -118,7 +116,6 @@
   // 淡出後才真正 pause 的計時器：淡出那 0.25 秒內又要播（手動連按、恢復延遲設 0 秒時暫停歌曲
   // 又馬上繼續），舊計時器會在新的播放開始後把它暫停，畫面顯示播放中、其實沒有聲音。
   let pauseAfterFadeTimer = null;
-  let pendingPlay = null;
 
   function isPlaybackHeld() {
     return window.ElitesandShell?.confirmRendererRecovery && window.AppShared?.rendererRecoveryPending !== false;
@@ -132,11 +129,7 @@
     if (alertActive && alertTiming.bgm === 'pause') { pausedForAlert = true; return; } // 演出結束後再接回來
     ensureAudioGraph();
     if (currentIndex === -1 || !audioEl.src) loadTrack(0, false);
-    const attempt = audioEl.play();
-    pendingPlay = attempt;
-    attempt.then(() => {
-      if (pendingPlay !== attempt) return;
-      pendingPlay = null;
+    audioEl.play().then(() => {
       // play() 要等音檔載入才 resolve（幾百毫秒）。這段時間內開始唱歌、關掉 BGM、手動暫停或演出要求暫停時，
       // pausePlayback() 看到 localPlaying 還是 false 就直接略過——舊版這裡照樣淡入，BGM 疊在歌上一起播。
       if (songIsPlaying || !enabled || manualPause || isPlaybackHeld() || (alertActive && alertTiming.bgm === 'pause')) {
@@ -146,10 +139,7 @@
       }
       fadeTo(1);
       reportStatus(true);
-    }).catch(() => {
-      if (pendingPlay === attempt) pendingPlay = null;
-      // 需要使用者互動過才能自動播放；下次手動操作時會再重試。
-    });
+    }).catch(() => { /* 需要使用者互動過才能自動播放；下次手動操作時會再重試 */ });
   }
 
   function pausePlayback() {
@@ -201,8 +191,6 @@
   function onAlertStart(message) {
     if (!message || (message.kind !== 'alert' && message.kind !== 'raid' && message.kind !== 'donation')) return;
     alertActive = String(message.id || 'alert');
-    clearTimeout(alertResumeTimer);
-    alertResumeTimer = null;
     clearTimeout(alertSafetyTimer);
     alertSafetyTimer = setTimeout(() => onAlertEnd({ id: alertActive }), Math.max(3000, Number(message.durationMs) || 8000) + 3000);
     if (alertTiming.bgm === 'duck') rampDuck(alertTiming.bgmDuck / 100, 0.3);
@@ -216,14 +204,9 @@
     clearTimeout(alertSafetyTimer);
     rampDuck(1, 0.8);
     if (pausedForAlert) {
-      // 下一個演出緊接著開始時，保留本次暫停的接回意圖，最後一場結束再計時。
-      clearTimeout(alertResumeTimer);
-      alertResumeTimer = setTimeout(() => {
-        alertResumeTimer = null;
-        if (alertActive) return;
-        pausedForAlert = false;
-        if (!manualPause && !songIsPlaying) startPlayback();
-      }, 700);
+      pausedForAlert = false;
+      // 下一個演出常常緊接著開始：稍等一下，真的沒有演出了才接回 BGM
+      setTimeout(() => { if (!alertActive && !manualPause && !songIsPlaying) startPlayback(); }, 700);
     }
   }
 
@@ -337,17 +320,10 @@
     const previousId = tracks[currentIndex]?.id || null;
     tracks = payload.tracks;
     currentIndex = previousId ? tracks.findIndex((track) => track.id === previousId) : -1;
-    const removedPendingTrack = currentIndex === -1 && pendingPlay !== null;
-    if (removedPendingTrack) pendingPlay = null; // 舊 play() 即使晚到，也不再回報或控制新的一首。
     // 正在播的那首被移出 BGM 清單（或音檔被清掉）：換 src 會讓音樂停掉，要接著播下一首，
     // 不然畫面還顯示播放中、其實已經沒有聲音（'ended' 也不會再觸發）。
     if (currentIndex === -1 && tracks.length && localPlaying) loadTrack(0, true);
     else if (!tracks.length && localPlaying) pausePlayback();
-    else if (removedPendingTrack) {
-      // play() 還在載入時 localPlaying 仍是 false，需要自己取消已被移除的來源。
-      audioEl.pause();
-      if (tracks.length && !manualPause && enabled && !songIsPlaying) loadTrack(0, true);
-    }
     renderTrackList();
     renderTransportState();
   }
@@ -373,21 +349,15 @@
       source: 'BGM',
       sourceKey: 'bgm.importSource',
       skipPlaylistInsert: true,
-      onLibraryImported: (track) => new Promise((resolve, reject) => {
-        const fail = (code, key) => reject(Object.assign(new Error(t(key)), { code }));
-        if (!track?.id) { fail('BGM_IMPORT_NOT_ADDED', 'bgm.importNotAdded'); return; }
-        SocketClient.sendWithCallback('bgm:addTracks', { trackIds: [track.id] }, (result) => {
-          if (result?.ok && Array.isArray(result.trackIds) && result.trackIds.includes(track.id)) {
-            requestPlaylist();
-            resolve('bgm.importAdded');
-          } else if (result) {
-            fail('BGM_IMPORT_NOT_ADDED', 'bgm.importNotAdded');
-          } else {
-            fail('BGM_IMPORT_ADD_UNCONFIRMED', 'bgm.importAddUnconfirmed');
-          }
-        }, { reportTransportError: false, notifyIfDisconnectedAfterSend: true });
-      }),
-    }).catch(() => {}); // The import work center owns the result and its retry action.
+    }).then((track) => {
+      if (!track?.id) return;
+      SocketClient.sendWithCallback('bgm:addTracks', { trackIds: [track.id] }, (result) => {
+        if (result?.ok) requestPlaylist();
+      });
+    }).catch((error) => {
+      if (error?.code === 'IMPORT_CANCELLED' || error?.code === 'IMPORT_SKIPPED') return;
+      AppShared.showToast?.(t('bgm.importFailed', { message: error?.message || '' }), 'error');
+    });
   }
 
   async function uploadLocalFiles(files) {

@@ -86,33 +86,3 @@ test('invalid input with no active search sends nothing, and Clear still cancels
   assert.equal(f.state().key, '');
   assert.equal(f.state().results.length, 0);
 });
-
-function searchKeyboardEntry(source, start, end, inputBinding, actionBinding) {
-  const input = new EventTarget();
-  let submissions = 0;
-  const context = { ...inputBinding(input), [actionBinding]: () => { submissions++; } };
-  const from = source.indexOf(start);
-  const to = source.indexOf(end, from + start.length);
-  assert.ok(from >= 0 && to > from, start);
-  runInNewContext(source.slice(from, to), context);
-  const press = (fields) => input.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), fields));
-  return { press, count: () => submissions };
-}
-
-const libraryEntry = readFileSync(join(__dirname, '..', 'public', 'js', 'library-add.js'), 'utf8');
-for (const [name, source, start, end, inputBinding, action] of [
-  ['live YouTube search', src, "  dom.youtubeSearchQuery?.addEventListener('keydown'", '  dom.ytFetchBtn.addEventListener',
-    (input) => ({ dom: { youtubeSearchQuery: input } }), 'searchYouTube'],
-  ['song library search', libraryEntry, "  input.addEventListener('keydown'", '  // 本機檔案：',
-    (input) => ({ input }), 'submit'],
-]) {
-  test(name + ' lets Enter commit IME composition without submitting, then submits committed text', () => {
-    const entry = searchKeyboardEntry(source, start, end, inputBinding, action);
-    assert.equal(entry.press({ key: 'Enter', isComposing: true, keyCode: 13 }), true);
-    assert.equal(entry.press({ key: 'Enter', isComposing: false, keyCode: 229 }), true);
-    assert.equal(entry.press({ key: 'Space', isComposing: false, keyCode: 32 }), true);
-    assert.equal(entry.count(), 0);
-    entry.press({ key: 'Enter', isComposing: false, keyCode: 13 });
-    assert.equal(entry.count(), 1);
-  });
-}

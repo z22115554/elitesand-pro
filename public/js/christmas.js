@@ -113,7 +113,7 @@
       done: 'christmas-done', creditsRoll: 'christmas-credits-roll',
     },
     pageDotsClass: 'christmas-dots',
-    tagBodyClass: 'christmas-tag',
+    tagBodyClass: 'christmas-ornament',
     tagSlotPx: 126,
     tagEdgePx: 32,
     tagScaleKey: 'ornamentScale',

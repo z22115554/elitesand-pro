@@ -174,8 +174,7 @@ test.describe('OBS lyric template visual regression', () => {
           caret: 'hide',
           scale: 'css',
         });
-        // Keep the job red, but attach the other changed frames in this template too.
-        expect.soft(screenshot).toMatchSnapshot(`${templateId}-${frame.name}.png`, {
+        expect(screenshot).toMatchSnapshot(`${templateId}-${frame.name}.png`, {
           maxDiffPixelRatio: 0.001,
         });
       }

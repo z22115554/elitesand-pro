@@ -55,7 +55,7 @@ test('YouTube import response and reportable log share a code without logging co
   const start = section.lastIndexOf('  } catch (err) {') + '  } catch (err) {'.length;
   const end = section.lastIndexOf('\n  }');
   const logs = [], response = {};
-  const ctx = { ...diagnostics, req: { body: {} }, start: Date.now(), err: noExe, log: { error: (...data) => logs.push(data) },
+  const ctx = { ...diagnostics, start: Date.now(), err: noExe, log: { error: (...data) => logs.push(data) },
     usageTelemetry: { recordOutcome() {} }, res: { status: code => ({ json: payload => Object.assign(response, { code, payload }) }) } };
   vm.runInNewContext(section.slice(start, end), ctx);
   assert.equal(response.code, 422);

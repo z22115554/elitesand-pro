@@ -23,7 +23,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { createJsonStore } = require('./json-store');
 const { createPlayerQueue } = require('./player-mode-queue');
-const { createPlayerCache, lyricLevelOf } = require('./player-mode-cache');
+const { createPlayerCache } = require('./player-mode-cache');
 const { findNeverPlayMatch, withVideoRule } = require('./player-mode-blacklist');
 const sources = require('./player-mode-sources');
 const { createLogger } = require('../utils/logger');
@@ -54,6 +54,17 @@ const MAX_FAILED_KEYS = 500;
 
 function clip(value, max = MAX_TITLE) {
   return Array.from(String(value ?? '').replace(/[\r\n\t]+/g, ' ').trim()).slice(0, max).join('');
+}
+
+function lyricLevelOf(lyrics) {
+  if (!lyrics) return 'none';
+  const hasText = !!(lyrics.lyrics || (Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.length));
+  if (!hasText) return 'none';
+  if (lyrics.lyricsType === 'krc') return 'word';
+  if (Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.some((line) => Array.isArray(line?.words) && line.words.length > 1)) return 'word';
+  if (['lrc', 'srt', 'vtt', 'ttml'].includes(lyrics.lyricsType)) return 'line';
+  if (Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.some((line) => Number.isFinite(line?.time) && line.time > 0)) return 'line';
+  return 'none';
 }
 
 /** 面板／API 送進來的一首歌，整理成佇列項目（只留需要的欄位）。 */
@@ -124,7 +135,6 @@ function createPlayerMode({
   let mode = 'live';
   let requestMode = DEFAULT_REQUEST_MODE;
   let playlists = [];          // [{ id, url, title, count, entries, updatedAt }]
-  const playlistAddsInFlight = new Map(); // YouTube 播放清單 id → 共用這次讀取與儲存
   const memory = new Map();    // key -> { offsetMs?, lyrics?: { lyrics, lyricsType, source } }
   const playback = {
     isPlaying: false,
@@ -336,11 +346,7 @@ function createPlayerMode({
     if (mark?.status === 'failed') return { status: 'failed', reason: mark.reason };
     const ready = isReady(item);
     const info = { status: ready ? 'ready' : 'waiting' };
-    if (ready) {
-      info.lyricLevel = item.videoId && !item.libraryId && !memory.get(item.key)?.lyrics
-        ? cache.readLyricLevel(item.videoId)
-        : lyricLevelOf(lyricsFor(item));
-    }
+    if (ready) info.lyricLevel = lyricLevelOf(lyricsFor(item));
     if (ready && item.videoId && lyricsPending.has(item.videoId)) info.lyricsPending = true;
     return info;
   }
@@ -864,33 +870,8 @@ function createPlayerMode({
     return findRecommended(item.key) || item;
   }
 
-  function withSavedEntries(items) {
-    if (items.length < 2 || (!playlists.length && !accountPlaylistCache.size)) return items.map(withSavedEntry);
-    const matches = new Map();
-    for (const item of items) if (item.videoId) matches.set(item.key, null);
-    if (matches.size < 2) return items.map(withSavedEntry);
-
-    let remaining = matches.size;
-    // Resolve each key once. The first pasted playlist still wins over
-    // later playlists, account playlists, recommendations, or the input.
-    lookup: for (const group of [playlists, accountPlaylistCache.values()]) {
-      for (const playlist of group) {
-        for (const entry of playlist.entries) {
-          if (matches.get(entry.key) !== null) continue;
-          matches.set(entry.key, entry);
-          if (--remaining === 0) break lookup;
-        }
-      }
-    }
-    return items.map((item) => {
-      if (!item.videoId) return item;
-      const entry = matches.get(item.key);
-      return entry ? { ...entry } : findRecommended(item.key) || item;
-    });
-  }
-
   function playItems(rawItems, startKey) {
-    const items = withSavedEntries((Array.isArray(rawItems) ? rawItems : []).map(normalizeItem).filter(Boolean));
+    const items = (Array.isArray(rawItems) ? rawItems : []).map(normalizeItem).filter(Boolean).map(withSavedEntry);
     if (!items.length) return { ok: false, code: 'EMPTY' };
     queue.setItems(items, null);
     return playKey(startKey && queue.has(startKey) ? startKey : items[0].key);
@@ -1297,64 +1278,38 @@ function createPlayerMode({
   async function addPlaylist(url) {
     const parsed = parseYouTubeUrl(String(url || ''));
     if (!parsed?.playlistId) return { ok: false, code: 'INVALID_PLAYLIST_URL' };
-    const { playlistId } = parsed;
-    const existing = playlists.find((pl) => pl.playlistId === playlistId);
+    const existing = playlists.find((pl) => pl.playlistId === parsed.playlistId);
     if (existing) return { ok: true, existing: true, playlist: playlistSummary(existing) };
-    const pending = playlistAddsInFlight.get(playlistId);
-    if (pending) {
-      const result = await pending;
-      return result.ok ? { ...result, existing: true } : result;
-    }
     if (playlists.length >= MAX_PLAYLISTS) return { ok: false, code: 'TOO_MANY_PLAYLISTS' };
-
-    const task = readPlaylist(parsed.url).then(({ title, entries }) => {
-      if (!entries.length) return { ok: false, code: 'EMPTY_PLAYLIST' };
-      // 讀取期間可能有其他歌單先存好；同一個名額不能用兩次。
-      if (playlists.length >= MAX_PLAYLISTS) return { ok: false, code: 'TOO_MANY_PLAYLISTS' };
-      const playlist = {
-        id: crypto.randomBytes(6).toString('hex'),
-        url: parsed.url,
-        playlistId,
-        title: title || playlistId,
-        count: entries.length,
-        entries,
-        updatedAt: now(),
-      };
-      playlists.push(playlist);
-      saveNow();
-      emitState();
-      return { ok: true, playlist: playlistSummary(playlist) };
-    });
-    playlistAddsInFlight.set(playlistId, task);
-    try { return await task; } finally { playlistAddsInFlight.delete(playlistId); }
+    const { title, entries } = await readPlaylist(parsed.url);
+    if (!entries.length) return { ok: false, code: 'EMPTY_PLAYLIST' };
+    const playlist = {
+      id: crypto.randomBytes(6).toString('hex'),
+      url: parsed.url,
+      playlistId: parsed.playlistId,
+      title: title || parsed.playlistId,
+      count: entries.length,
+      entries,
+      updatedAt: now(),
+    };
+    playlists.push(playlist);
+    saveNow();
+    emitState();
+    return { ok: true, playlist: playlistSummary(playlist) };
   }
 
-  // 同一份已存歌單只接受最新一次刷新；移除的舊物件也不能落盤。
-  const refreshOwners = new WeakMap();
   async function refreshPlaylist(id) {
     const playlist = playlists.find((pl) => pl.id === id);
     if (!playlist) return { ok: false, code: 'NOT_FOUND' };
-    const owner = Symbol();
-    refreshOwners.set(playlist, owner);
-    const isCurrent = () => refreshOwners.get(playlist) === owner && playlists.includes(playlist);
-    const superseded = { ok: false, code: 'PLAYLIST_REFRESH_SUPERSEDED' };
-    try {
-      const { title, entries } = await readPlaylist(playlist.url);
-      if (!isCurrent()) return superseded;
-      if (!entries.length) return { ok: false, code: 'EMPTY_PLAYLIST' };
-      playlist.title = title || playlist.title;
-      playlist.entries = entries;
-      playlist.count = entries.length;
-      playlist.updatedAt = now();
-      saveNow();
-      emitState();
-      return { ok: true, playlist: playlistSummary(playlist) };
-    } catch (error) {
-      if (!isCurrent()) return superseded;
-      throw error;
-    } finally {
-      if (refreshOwners.get(playlist) === owner) refreshOwners.delete(playlist);
-    }
+    const { title, entries } = await readPlaylist(playlist.url);
+    if (!entries.length) return { ok: false, code: 'EMPTY_PLAYLIST' };
+    playlist.title = title || playlist.title;
+    playlist.entries = entries;
+    playlist.count = entries.length;
+    playlist.updatedAt = now();
+    saveNow();
+    emitState();
+    return { ok: true, playlist: playlistSummary(playlist) };
   }
 
   /** 只忘掉這個連結；不刪任何音檔、不動 YouTube 上的清單。 */
@@ -1390,14 +1345,9 @@ function createPlayerMode({
   function libraryItems() {
     let list = [];
     try { list = libraryStore.getLibrary(); } catch (_) { list = []; }
-    const playable = [];
-    for (const entry of list) {
-      if (!entry || !entry.id || !entry.filename || !libraryStore.audioExists(entry.filename)) continue;
-      playable.push(entry);
-      // 面板最多顯示這些歌曲，後面的檔案不需要再同步檢查。
-      if (playable.length === 2000) break;
-    }
-    return playable
+    return list
+      .filter((entry) => entry && entry.id && entry.filename && libraryStore.audioExists(entry.filename))
+      .slice(0, 2000)
       .map((entry) => publicItem(normalizeItem({ key: `lib:${entry.id}`, title: entry.title, artist: entry.artist, duration: entry.duration, cover: entry.cover })))
       .filter(Boolean);
   }
@@ -1427,9 +1377,9 @@ function createPlayerMode({
 
   // ═══════════════════════ 黑名單 ═══════════════════════
 
-  async function addToBlacklist(key, { title = '' } = {}) {
+  async function addToBlacklist(key) {
     if (typeof saveRequestSettings !== 'function') return { ok: false, code: 'UNAVAILABLE' };
-    const item = queue.items().find((it) => it.key === key) || findRecommended(key) || normalizeItem({ key, title });
+    const item = queue.items().find((it) => it.key === key) || findRecommended(key) || normalizeItem({ key });
     if (!item) return { ok: false, code: 'NOT_FOUND' };
     const meta = metadataFor(item);
     if (!meta.videoId) return { ok: false, code: 'NO_VIDEO_ID' };
@@ -1638,7 +1588,6 @@ function createPlayerMode({
     // 狀態
     mode: () => mode,
     isActive: () => mode === 'player',
-    isPlaying: () => mode === 'player' && (playback.isPlaying || playback.wantPlay),
     requestMode: () => requestMode,
     setRequestMode,
     requestSnapshot,

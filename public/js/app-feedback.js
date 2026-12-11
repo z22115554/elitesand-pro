@@ -68,87 +68,13 @@
     };
   }
 
-  async function collectClientDiagnostics() {
-    let devices = null;
-    try {
-      if (navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function') {
-        devices = await navigator.mediaDevices.enumerateDevices();
-      }
-    } catch (_) { /* 靜默：列舉失敗不可阻擋問題回報 */ }
-
-    let micPermission = 'unsupported';
-    try {
-      if (navigator.permissions && typeof navigator.permissions.query === 'function') {
-        const status = await navigator.permissions.query({ name: 'microphone' });
-        micPermission = status && typeof status.state === 'string' ? status.state : 'unknown';
-      }
-    } catch (_) {
-      micPermission = 'error';
-    }
-
-    const playbackSnap = (window.AppShared && typeof window.AppShared.getAudioDiagnosticsSnapshot === 'function')
-      ? window.AppShared.getAudioDiagnosticsSnapshot(devices)
-      : { audio: null, dualAudio: null };
-    const uiDiag = (window.AppShared && typeof window.AppShared.getDualAudioUiDiagnostics === 'function')
-      ? window.AppShared.getDualAudioUiDiagnostics()
-      : {};
-    const playerDiag = (window.PlayerMode && typeof window.PlayerMode.getAudioDiagnostics === 'function')
-      ? window.PlayerMode.getAudioDiagnostics()
-      : null;
-
-    const outputs = Array.isArray(devices) ? devices.filter((d) => d && d.kind === 'audiooutput') : null;
-    const inputs = Array.isArray(devices) ? devices.filter((d) => d && d.kind === 'audioinput') : null;
-    const independentOutputs = outputs
-      ? outputs.filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications').length
-      : null;
-    const emptyIdOutputs = outputs ? outputs.filter((d) => !d.deviceId).length : null;
-    const unlabeledOutputs = outputs ? outputs.filter((d) => !d.label).length : null;
-
-    const activeViewEl = document.querySelector('.view.active[data-view]');
-    const parsedPort = Number(window.location.port) || (window.location.protocol === 'https:' ? 443 : 80);
-    const recentErrors = (window.ErrorHandler && typeof window.ErrorHandler.getHistory === 'function')
-      ? window.ErrorHandler.getHistory().slice(0, 15).map((entry) => ({
-        timestamp: entry && entry.timestamp,
-        source: entry && entry.source,
-        message: entry && entry.message,
-      }))
-      : [];
-
-    return {
-      pagePort: parsedPort,
-      activeMode: window.PlayerMode && window.PlayerMode.isActive?.() ? 'player' : 'live',
-      activeView: activeViewEl?.dataset?.view || 'unknown',
-      electronShell: Boolean(window.ElitesandShell),
-      socketConnected: Boolean(window.SocketClient && window.SocketClient.connected?.()),
-      visibilityState: document.visibilityState || 'unknown',
-      audio: playbackSnap.audio ? { ...playbackSnap.audio, ...(playerDiag || {}) } : (playerDiag || null),
-      dualAudio: {
-        ...(playbackSnap.dualAudio || {}),
-        totalAudioOutputs: outputs ? outputs.length : null,
-        independentOutputs,
-        emptyIdOutputs,
-        unlabeledOutputs,
-        totalAudioInputs: inputs ? inputs.length : null,
-        micPermission,
-        lastMicPromptError: uiDiag.lastMicPromptError || '',
-      },
-      recentErrors,
-    };
-  }
-
   async function attachSpoutDiagnostics(report) {
-    if (!report.includeDiagnostics) return report;
-    try {
-      report.clientDiagnostics = await collectClientDiagnostics();
-    } catch (_) {
-      // Diagnostics are helpful but never allowed to block a user's report.
-    }
-    if (report.type === 'practice') {
+    if (report.type === 'practice' && report.includeDiagnostics) {
       const diagnostics = window.PracticeDiagnostics && window.PracticeDiagnostics.snapshot();
       if (diagnostics) report.practiceDiagnostics = diagnostics;
       return report;
     }
-    if (report.type !== 'spout') return report;
+    if (report.type !== 'spout' || !report.includeDiagnostics) return report;
     try {
       const diagnostics = await window.ElitesandShell?.spout?.getIssueDiagnostics?.();
       if (diagnostics && typeof diagnostics === 'object') report.spoutDiagnostics = diagnostics;

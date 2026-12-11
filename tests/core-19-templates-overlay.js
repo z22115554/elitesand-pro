@@ -406,7 +406,7 @@ test('觀眾演出：只有桌面面板能改設定／試播，OBS 只收轉播�
   ok(/id="overlay-show-title"[^>]*>[^\n]{0,120}data-new-badge-slot/.test(panel), '卡片的 NEW 要放在標題旁，不是卡片最底下');
   const badges = fs.readFileSync(path.join(__dirname, '../public/js/new-badges.js'), 'utf8');
   ok(badges.includes("'overlay-show':") && badges.includes("'overlay-show-nav':"));
-  ok(/data-nav="overlay-show"[^>]*data-new-feature="alert-show-nav"/.test(panel), '入口導覽項目也要標 NEW，不然沒點進去看不到');
+  ok(/data-nav="public-request"[^>]*data-new-feature="alert-show-nav"/.test(panel), '入口導覽項目也要標 NEW，不然沒點進去看不到');
   ok(panel.includes('id="overlay-show-raid-anchor"') && panel.includes('id="overlay-show-postcard-anchor"'), '揪團與明信片位置各自設定');
   ok(badges.includes("addEventListener('change', seenNow)") && badges.includes(".closest('label')?.control"), '改了設定或用了 label 對應的選單，NEW 也要消失');
 });
@@ -654,8 +654,8 @@ test('OBS 極簡歌單：伺服器／面板／顯示端三份版型清單同步�
   eq(target.minimalTickerSpeed, 60, '速度夾在範圍內');
   const block = setlist.slice(setlist.indexOf('const minimalBoard = {'), setlist.indexOf("const LAYOUTS = {"));
   ok(block.includes('const past = model.past;') && block.includes('foot.hidden = past.length === 0;'), '底部只放真正唱過的歌，一首都沒有就隱藏');
-  ok(block.includes('if (one.scrollWidth <= ticker.clientWidth + 2)'), '放得下就靜止');
-  ok(/if \(ticker\.clientWidth === 0\) \{\s*(?:\/\/[^\n]*\n\s*)?if \(tries\+\+ < 20\) (?:setTimeout\(measure, 500\)|scheduleMeasure\(500\));/.test(block), '來源被藏起來時量到 0 要晚點重量');
+  ok(block.includes('if (one.scrollWidth <= ticker.clientWidth + 2) return;'), '放得下就靜止');
+  ok(/if \(ticker\.clientWidth === 0\) \{\s*if \(tries\+\+ < 20\) setTimeout\(measure, 500\);/.test(block), '來源被藏起來時量到 0 要晚點重量');
   ok(!block.replace(/\/\/.*$/gm, '').includes('requestAnimationFrame'), 'OBS 節流背景來源時 rAF 不會觸發，不能靠它量寬度');
   ok(block.includes('textContent') && !/innerHTML\s*=\s*[^'"]*title/.test(block), '歌名一律純文字輸出');
   const css = fs.readFileSync(path.join(__dirname, '../public/css/setlist.css'), 'utf8');

@@ -7,7 +7,6 @@
   const canvas = el('signature');
   const pen = canvas.getContext('2d');
   const recipient = el('recipient');
-  const lineInput = el('line');
   const session = el('session');
   let state;
   let selected = '';
@@ -18,12 +17,6 @@
   let dirty = false;
   let signatureVersion = 0;
   let signatureInput;
-  let plateToken = 0;
-  let lastPlateKey = '';
-  let lastTextKey = '';
-  let lyricPollTimer = 0;
-  let previewNodes = null;
-  let measureCtx = null;
   let trackKey;
   let cutoffTimer;
 
@@ -33,150 +26,6 @@
     return new Promise((resolve) => SocketClient.sendWithCallback(`christmas:cards:${action}`, data, resolve, { reportTransportError: false }));
   }
 
-  function previewDate() {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
-  }
-
-  function isPreviewVisible() {
-    const stage = el('preview-stage');
-    return !!(stage && stage.offsetParent !== null && !document.hidden);
-  }
-
-  const CARD_FONT = 'Georgia, "Noto Serif CJK TC", "Yu Mincho", Batang, serif';
-  function measureTextWidth(value, size) {
-    if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
-    if (!measureCtx) return value.length * size;
-    measureCtx.font = `${size}px ${CARD_FONT}`;
-    return measureCtx.measureText(value).width * 1.06;
-  }
-
-  function ensurePreviewNodes(stage) {
-    if (previewNodes && previewNodes.card.isConnected) return previewNodes;
-    const card = document.createElement('div');
-    card.className = 'christmas-card-preview-card';
-    const plateSlot = document.createElement('div');
-    plateSlot.className = 'christmas-card-preview-plate';
-    const layer = document.createElement('div');
-    layer.className = 'christmas-card-preview-layer';
-    const nameEl = document.createElement('div');
-    nameEl.className = 'christmas-card-preview-slot christmas-card-preview-name';
-    const lineEl = document.createElement('div');
-    lineEl.className = 'christmas-card-preview-slot christmas-card-preview-line';
-    const metaEl = document.createElement('div');
-    metaEl.className = 'christmas-card-preview-slot christmas-card-preview-meta';
-    const titleEl = document.createElement('div');
-    titleEl.className = 'christmas-card-preview-title';
-    const dateEl = document.createElement('div');
-    dateEl.className = 'christmas-card-preview-date';
-    metaEl.append(titleEl, dateEl);
-    layer.append(nameEl, lineEl, metaEl);
-    card.append(plateSlot, layer);
-    stage.replaceChildren(card);
-    previewNodes = { card, plateSlot, nameEl, lineEl, titleEl, dateEl };
-    return previewNodes;
-  }
-
-  function applyFittedText(node, value, options) {
-    if (!value) {
-      node.textContent = '';
-      node.hidden = true;
-      return;
-    }
-    node.hidden = false;
-    const fitted = typeof ChristmasCardArt?.fitText === 'function'
-      ? ChristmasCardArt.fitText(value, { ...options, measure: measureTextWidth })
-      : { size: options.minSize, lines: [value] };
-    node.style.fontSize = `${(fitted.size / 12).toFixed(3)}cqi`;
-    node.textContent = fitted.lines.join('\n');
-  }
-
-  function resolvePreviewData() {
-    const playback = AppShared.christmasCardPlayback?.() || {};
-    const track = playback.track;
-    const rawStyle = el('style')?.value || 'classic';
-    const style = rawStyle === 'random' ? 'classic' : rawStyle;
-    const customLine = lineInput?.value.trim() || '';
-    const hasPlayingSong = !!(playback.playing && track);
-    const name = recipient.value.trim() || (hasPlayingSong ? track?.requestedBy?.name : '') || t('previewSampleName');
-    const title = hasPlayingSong ? (track.title || '') : '';
-    const liveLyric = hasPlayingSong && typeof ChristmasCardLyrics?.currentLine === 'function'
-      ? ChristmasCardLyrics.currentLine(track, playback.adjustedMs) : '';
-    const isPlaceholder = !customLine && !liveLyric;
-    const line = customLine || liveLyric || t('previewSampleLine');
-    const number = hasPlayingSong ? Math.max(1, activeCards().length + 1) : null;
-    const useSig = !!el('use-signature')?.checked;
-    const sigKey = useSig ? (dirty ? `dirty:${signatureVersion}` : (signatureInput || '')) : '';
-    const date = previewDate();
-    const locale = I18n.current();
-    return {
-      style,
-      useSig,
-      name,
-      title,
-      line,
-      isPlaceholder,
-      dateText: number ? `${date}   ·   ${t('number', { n: number })}` : date,
-      plateKey: `${style}\0${sigKey}\0${locale}`,
-      textKey: `${style}\0${name}\0${title}\0${line}\0${isPlaceholder ? '1' : '0'}\0${date}\0${number ?? ''}\0${locale}`,
-    };
-  }
-
-  async function renderPreviewPlate(nodes, data, { force = false } = {}) {
-    if (!force && data.plateKey === lastPlateKey) return;
-    lastPlateKey = data.plateKey;
-    const token = ++plateToken;
-    const sig = data.useSig ? (dirty ? canvas.toDataURL('image/png') : (signatureInput || '')) : '';
-    try {
-      const img = await ChristmasCardArt.picture(
-        { name: '', title: '', line: '', date: '', style: data.style, number: null },
-        { signature: sig, t },
-      );
-      if (token !== plateToken) return;
-      img.className = 'christmas-card-preview-plate';
-      nodes.plateSlot.replaceChildren(img);
-    } catch (_) {
-      lastPlateKey = '';
-    }
-  }
-
-  function renderPreview({ force = false } = {}) {
-    const stage = el('preview-stage');
-    if (!stage || typeof ChristmasCardArt?.picture !== 'function') return;
-    if (!force && !isPreviewVisible()) return;
-    const nodes = ensurePreviewNodes(stage);
-    const data = resolvePreviewData();
-    nodes.card.dataset.cardStyle = data.style;
-    renderPreviewPlate(nodes, data, { force });
-    if (!force && data.textKey === lastTextKey) return;
-    lastTextKey = data.textKey;
-    applyFittedText(nodes.nameEl, data.name, { width: 910, maxLines: 2, maxSize: 94, minSize: 32 });
-    applyFittedText(nodes.lineEl, data.line, { width: 903, maxLines: 8, height: 360, maxSize: 79, minSize: 26 });
-    nodes.lineEl.classList.toggle('is-placeholder', data.isPlaceholder);
-    applyFittedText(nodes.titleEl, data.title, { width: 860, maxLines: 2, maxSize: 45, minSize: 24 });
-    applyFittedText(nodes.dateEl, data.dateText, { width: 740, maxLines: 1, maxSize: 30, minSize: 20 });
-  }
-
-  function syncLivePreviewTimer() {
-    const playback = AppShared.christmasCardPlayback?.() || {};
-    const customLine = lineInput?.value.trim() || '';
-    const shouldPoll = isPreviewVisible() && !!(playback.playing && playback.track) && !customLine
-      && typeof ChristmasCardLyrics?.currentLine === 'function';
-    if (shouldPoll && !lyricPollTimer) {
-      lyricPollTimer = setInterval(() => {
-        if (!isPreviewVisible()) { syncLivePreviewTimer(); return; }
-        renderPreview();
-      }, 250);
-    } else if (!shouldPoll && lyricPollTimer) {
-      clearInterval(lyricPollTimer);
-      lyricPollTimer = 0;
-    }
-  }
-
-  function schedulePreview(options) {
-    renderPreview(options);
-    syncLivePreviewTimer();
-  }
-
   function updateSend() {
     const playback = AppShared.christmasCardPlayback();
     const track = playback.track;
@@ -184,19 +33,12 @@
     if (key !== trackKey) { recipient.value = ''; trackKey = key; }
     const fallback = track?.requestedBy?.name || '';
     recipient.placeholder = fallback || t('recipientPlaceholder');
-    const customLine = lineInput?.value.trim() || '';
-    const hasPlayingSong = !!(playback.playing && track);
-    const hasName = !!(recipient.value.trim() || (hasPlayingSong && fallback));
-    const reason = !customLine && !hasPlayingSong ? 'playingOrCustom' : !hasName ? 'recipientMissing' : '';
-    const sendBtn = el('send');
-    sendBtn.disabled = !state?.active || sending || busy || !!reason;
-    sendBtn.textContent = t(customLine ? 'sendCustom' : 'send');
-    delete sendBtn.dataset.i18n;
+    const reason = !playback.playing || !track ? 'playing' : !(recipient.value.trim() || fallback) ? 'recipientMissing' : '';
+    el('send').disabled = !state?.active || sending || busy || !!reason;
     el('send-hint').textContent = reason ? t(reason) : '';
     const names = new Set((AppShared.state.playlist || []).map((item) => item.requestedBy?.name).filter(Boolean));
     for (const card of state?.cards || []) if (card.session === state.current) names.add(card.name);
     el('names').replaceChildren(...[...names].map((name) => new Option(name, name)));
-    schedulePreview();
   }
 
   function activeCards() {
@@ -206,7 +48,6 @@
   function updateActions() {
     const hasCards = activeCards().length > 0;
     el('live').hidden = state?.active === false;
-    if (el('urls')) el('urls').hidden = state?.active === false;
     el('ended').hidden = state?.active !== false;
     el('wall').hidden = state?.active === false;
     el('wall').disabled = !state?.active || busy || (!state.wall && !hasCards);
@@ -227,20 +68,12 @@
   }
 
   function renderList() {
-    const cards = activeCards();
-    if (!cards.length) {
-      const empty = document.createElement('li');
-      empty.className = 'bgm-track-empty';
-      empty.textContent = t('emptyList');
-      el('list').replaceChildren(empty);
-      return;
-    }
-    const rows = cards.map((card) => {
+    const rows = activeCards().map((card) => {
       const row = document.createElement('li');
       row.className = 'christmas-card-entry';
       const label = document.createElement('label');
       label.htmlFor = `xmas-line-${card.id}`;
-      label.textContent = [card.name, card.title, card.number ? t('number', { n: card.number }) : ''].filter(Boolean).join(' · ');
+      label.textContent = `${card.name} · ${card.title} · ${t('number', { n: card.number })}`;
       label.dataset.i18nSkip = '';
       const textarea = document.createElement('textarea');
       textarea.className = 'input';
@@ -268,10 +101,7 @@
     const token = signatureVersion;
     const img = new Image();
     img.onload = () => {
-      if (token === signatureVersion) {
-        pen.drawImage(img, 0, 0, canvas.width, canvas.height);
-        renderPreview();
-      }
+      if (token === signatureVersion) pen.drawImage(img, 0, 0, canvas.width, canvas.height);
     };
     img.src = value;
   }
@@ -328,30 +158,20 @@
 
   el('send').addEventListener('click', async () => {
     const { track, adjustedMs, playing } = AppShared.christmasCardPlayback();
-    const customLine = lineInput?.value.trim() || '';
-    const hasPlayingSong = !!(track && playing);
-    if ((!hasPlayingSong && !customLine) || sending) return;
-    const name = recipient.value.trim() || (hasPlayingSong ? track.requestedBy?.name : '');
+    if (!track || !playing || sending) return;
+    const name = recipient.value.trim() || track.requestedBy?.name;
     if (!name) { updateSend(); return; }
     sending = true;
     updateActions();
     try {
-      const ok = await change('send', {
-        trackId: hasPlayingSong ? track.id : null,
-        entryId: hasPlayingSong ? track.entryId : null,
-        name,
-        adjustedMs,
-        ...(customLine ? { line: customLine } : {}),
-      }, 'sent');
-      if (ok && lineInput && customLine) lineInput.value = '';
+      await change('send', { trackId: track.id, entryId: track.entryId, name, adjustedMs }, 'sent');
     } finally {
       sending = false;
       updateActions();
     }
   });
   recipient.addEventListener('input', updateSend);
-  lineInput?.addEventListener('input', updateSend);
-  for (const id of ['style', 'seconds', 'use-signature']) el(id).addEventListener('change', () => { config(); renderPreview(); });
+  for (const id of ['style', 'seconds', 'use-signature']) el(id).addEventListener('change', config);
   session.addEventListener('change', () => { selected = session.value; render(); });
   el('generate').addEventListener('click', () => change('generate', null, 'generated'));
   el('wall').addEventListener('click', () => change('wall', { session: selected, running: !state.wall }, state.wall ? 'wallStopped' : 'wallStarted'));
@@ -393,15 +213,10 @@
     stroke(pointer.at, at);
     pointer.at = at;
   });
-  canvas.addEventListener('lostpointercapture', (event) => {
-    if (pointer?.id === event.pointerId) {
-      pointer = null;
-      renderPreview({ force: true });
-    }
-  });
-  el('redraw').addEventListener('click', () => { resetPad(); renderPreview({ force: true }); });
+  canvas.addEventListener('lostpointercapture', (event) => { if (pointer?.id === event.pointerId) pointer = null; });
+  el('redraw').addEventListener('click', resetPad);
   el('sign').addEventListener('click', () => { if (dirty) change('signature', { png: canvas.toDataURL('image/png') }); });
-  el('clear').addEventListener('click', async () => { if (await change('signature', { png: null })) { resetPad(); renderPreview({ force: true }); } });
+  el('clear').addEventListener('click', async () => { if (await change('signature', { png: null })) resetPad(); });
 
   el('custom').hidden = !desktop;
   el('open').addEventListener('click', async () => {
@@ -423,7 +238,7 @@
       }
       const signatures = new Map();
       const heading = t('for');
-      const numbers = cards.map((card) => (card.number ? t('number', { n: card.number }) : ''));
+      const numbers = cards.map((card) => t('number', { n: card.number }));
       for (const [index, card] of cards.entries()) {
         if (card.signatureId && !signatures.has(card.signatureId)) {
           const result = await request('image', { id: card.signatureId });
@@ -462,12 +277,6 @@
     sessionStartedAt = setlist.startedAt;
     refresh();
   });
-  window.addEventListener('i18n:change', () => { render(); renderPreview({ force: true }); });
-  document.addEventListener('view:change', () => { renderPreview(); syncLivePreviewTimer(); });
-  document.addEventListener('ui:reveal', () => queueMicrotask(() => { renderPreview(); syncLivePreviewTimer(); }));
-  document.addEventListener('visibilitychange', () => { renderPreview(); syncLivePreviewTimer(); });
-  document.querySelector('.view[data-view="christmas"]')?.addEventListener('click', (event) => {
-    if (event.target.closest('button[data-tab]')) queueMicrotask(() => { renderPreview(); syncLivePreviewTimer(); });
-  });
+  window.addEventListener('i18n:change', render);
   updateActions();
 })();

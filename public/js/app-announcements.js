@@ -16,14 +16,9 @@
   const criticalLink = document.getElementById('announcement-critical-link');
   const criticalClose = document.getElementById('announcement-critical-close');
   if (!statusEl || !listEl || !refreshBtn) return;
-  const t = (key, fallback, vars) => window.I18n ? window.I18n.t(key, vars) : fallback;
+  const tr = (value) => window.I18n ? window.I18n.translate(value) : value;
   const locale = () => window.I18n ? window.I18n.current() : 'zh-TW';
-  let lastItems = null;
-  let formatStatus = null;
-
-  function renderStatus() {
-    if (formatStatus) statusEl.textContent = formatStatus();
-  }
+  let loaded = false;
 
   // 走「強制彈窗」介面的公告等級，依顯示優先序排列（陣列前面的比較急，同時存在時優先顯示）。
   // className 是額外疊上去的外觀 class（樣式中性、無需額外樣式就填 null）。之後要再讓一個
@@ -56,7 +51,7 @@
     if (!items.length) {
       const empty = document.createElement('div');
       empty.className = 'sub';
-      empty.textContent = t('announcements.empty', '目前沒有適用於此版本的公告。');
+      empty.textContent = tr('目前沒有適用於此版本的公告。');
       listEl.appendChild(empty);
       return;
     }
@@ -73,8 +68,8 @@
       title.textContent = item.title;
       const meta = document.createElement('span');
       meta.className = 'announcement-item-meta';
-      const date = item.publishedAt ? new Date(item.publishedAt).toLocaleDateString(locale()) : t('announcements.undated', '未標日期');
-      meta.textContent = `${date} · ${(item.read ? t('announcements.read', '已讀') : t('announcements.unread', '未讀'))}`;
+      const date = item.publishedAt ? new Date(item.publishedAt).toLocaleDateString(locale()) : tr('未標日期');
+      meta.textContent = `${date} · ${tr(item.read ? '已讀' : '未讀')}`;
       head.append(level, title);
       row.append(head, meta);
       listEl.appendChild(row);
@@ -82,10 +77,7 @@
   }
 
   async function markSeen(item) {
-    try {
-      const response = await protectedPost(`/api/announcements/${encodeURIComponent(item.id)}/seen`);
-      if (response.ok) item.read = true;
-    } catch (_) { /* 本機狀態失敗不阻斷公告 */ }
+    try { await protectedPost(`/api/announcements/${encodeURIComponent(item.id)}/seen`); } catch (_) { /* 本機狀態失敗不阻斷公告 */ }
   }
 
   async function dismiss(item, element) {
@@ -138,34 +130,25 @@
 
   async function load(force) {
     refreshBtn.disabled = true;
-    formatStatus = () => force ? t('announcements.refreshing', '正在重新整理公告…') : t('announcements.loading', '背景讀取中…');
-    renderStatus();
+    statusEl.textContent = tr(force ? '正在重新整理…' : '背景讀取中…');
     try {
       const response = await fetch(`/api/announcements${force ? '?force=1' : ''}`, { cache: 'no-store' });
       const data = await response.json();
-      if (!response.ok) throw new Error('announcements unavailable');
+      if (!response.ok) throw new Error(data.error || '伺服器沒有回應');
       const items = Array.isArray(data.announcements) ? data.announcements : [];
-      const fetchedAt = data.fetchedAt;
-      formatStatus = fetchedAt ? () => {
-        const date = new Date(fetchedAt).toLocaleString(locale());
-        return t('announcements.lastSync', `最近同步：${date}`, { date });
-      } : () => t('announcements.noCache', '尚無成功下載的公告快取');
-      renderStatus();
-      lastItems = items;
+      statusEl.textContent = data.fetchedAt
+        ? tr(`最近同步：${new Date(data.fetchedAt).toLocaleString(locale())}`)
+        : tr('尚無成功下載的公告快取');
       renderList(items);
       window.dispatchEvent(new CustomEvent('announcements:actions', { detail: data.actions || {} }));
       present(items);
-    } catch (_) {
-      formatStatus = () => t('announcements.unavailable', '公告暫時無法讀取，請稍後重新整理。');
-      renderStatus();
+    } catch (err) {
+      statusEl.textContent = tr(`公告暫時無法讀取：${err.message}`);
     } finally { refreshBtn.disabled = false; }
   }
 
   refreshBtn.addEventListener('click', () => load(true));
-  // 公告內容不依面板語系載入。只重畫本地文字與日期，不重播公告或重送已讀。
-  window.addEventListener('i18n:change', () => {
-    renderStatus();
-    if (lastItems) renderList(lastItems);
-  });
-  setTimeout(() => load(false), 4000);
+  // 這裡的狀態列是 JS 直接寫進 DOM 的，語系層不會回頭重繪；換語言時要自己重畫。
+  window.addEventListener('i18n:change', () => { if (loaded) load(false); });
+  setTimeout(() => { loaded = true; load(false); }, 4000);
 })();

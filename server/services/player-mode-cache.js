@@ -12,7 +12,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { isDeepStrictEqual } = require('node:util');
 const { createJsonStore } = require('./json-store');
 const { createLogger } = require('../utils/logger');
 
@@ -38,21 +37,9 @@ function cleanMeta(source = {}) {
   return meta;
 }
 
-function lyricLevelOf(lyrics) {
-  if (!lyrics) return 'none';
-  const hasText = !!(lyrics.lyrics || (Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.length));
-  if (!hasText) return 'none';
-  if (lyrics.lyricsType === 'krc') return 'word';
-  if (Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.some((line) => Array.isArray(line?.words) && line.words.length > 1)) return 'word';
-  if (['lrc', 'srt', 'vtt', 'ttml'].includes(lyrics.lyricsType)) return 'line';
-  if (Array.isArray(lyrics.parsedLyrics) && lyrics.parsedLyrics.some((line) => Number.isFinite(line?.time) && line.time > 0)) return 'line';
-  return 'none';
-}
-
 function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date.now() } = {}) {
   if (!dir) throw new Error('player cache 需要 dir');
   const entries = new Map();
-  const lyricLevels = new WeakMap(); // entries evicted/reloaded also release their cached labels.
   let cap = Number.isFinite(capBytes) && capBytes > 0 ? capBytes : DEFAULT_CAP_BYTES;
   let store = null;
 
@@ -93,8 +80,7 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
 
   function load() {
     entries.clear();
-    const disk = diskStore();
-    const saved = disk.load() || {};
+    const saved = diskStore().load() || {};
     for (const [videoId, entry] of Object.entries(saved)) {
       if (!VIDEO_ID_RE.test(videoId) || !entry || typeof entry.filename !== 'string') continue;
       const file = path.join(dir, path.basename(entry.filename));
@@ -130,9 +116,7 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
         try { fs.unlinkSync(path.join(dir, name)); } catch (_) { /* best effort */ }
       }
     } catch (_) { /* 資料夾還不存在 */ }
-    // 清理有變更才持久化；乾淨重開不重寫索引，也不把前一份正常備份換成同一份。
-    const normalized = Object.fromEntries(entries);
-    if (!isDeepStrictEqual(saved, normalized)) disk.save(normalized);
+    save();
     return entries.size;
   }
 
@@ -198,7 +182,6 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     const { lyrics: _text, parsedLyrics: _parsed, ...rest } = fields;
     const meta = { ...entry.meta, ...rest };
     if (!Number.isFinite(fields.lrcOffset)) delete meta.lrcOffset;
-    lyricLevels.delete(entry);
     entry.meta = cleanMeta({ ...meta, hasLyrics: !!(lyrics.lyrics || (lyrics.parsedLyrics && lyrics.parsedLyrics.length)) });
     save();
     return entry;
@@ -211,33 +194,9 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     } catch (_) { return null; }
   }
 
-  // The panel only needs the level, not the full timed lyric. Still stat the
-  // sidecar so a manual file removal or replacement refreshes the badge.
-  function readLyricLevel(videoId) {
-    const entry = entries.get(videoId);
-    if (!entry) return 'none';
-    let stat;
-    try { stat = fs.statSync(lyricsPath(videoId), { bigint: true, throwIfNoEntry: false }); }
-    catch (_) { /* Match readLyrics' unreadable-file fallback. */ }
-    if (!stat?.isFile()) { lyricLevels.delete(entry); return 'none'; }
-    const saved = lyricLevels.get(entry);
-    if (saved && saved.mtimeNs === stat.mtimeNs && saved.ctimeNs === stat.ctimeNs
-        && saved.size === stat.size && saved.ino === stat.ino && saved.dev === stat.dev) return saved.level;
-    const lyrics = readLyrics(videoId);
-    const level = lyricLevelOf(lyrics);
-    if (lyrics) lyricLevels.set(entry, {
-      level, mtimeNs: stat.mtimeNs, ctimeNs: stat.ctimeNs, size: stat.size, ino: stat.ino, dev: stat.dev,
-    });
-    else lyricLevels.delete(entry); // A transient read/parse failure may succeed on the next attempt.
-    return level;
-  }
-
   function writeLyrics(videoId, lyrics) {
-    const entry = entries.get(videoId);
-    if (!entry) return false;
-    try { fs.writeFileSync(lyricsPath(videoId), JSON.stringify(lyrics)); } catch (_) { return false; }
-    lyricLevels.delete(entry);
-    return true;
+    if (!entries.has(videoId)) return false;
+    try { fs.writeFileSync(lyricsPath(videoId), JSON.stringify(lyrics)); return true; } catch (_) { return false; }
   }
 
   function touch(videoId) {
@@ -300,7 +259,6 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     thumbPath: (videoId) => thumbFile(entries.get(videoId)),
     applyDetails,
     readLyrics,
-    readLyricLevel,
     writeLyrics,
     touch,
     evict,
@@ -312,4 +270,4 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
   };
 }
 
-module.exports = { createPlayerCache, DEFAULT_CAP_BYTES, VIDEO_ID_RE, lyricLevelOf };
+module.exports = { createPlayerCache, DEFAULT_CAP_BYTES, VIDEO_ID_RE };
