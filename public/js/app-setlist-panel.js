@@ -661,6 +661,28 @@
     fieldRows.get(row).push(field.key);
   }
   const settingsCards = [...document.querySelectorAll('#setlist-advanced-modal .mw-settings > details.card-collapse')];
+  function syncSingleModeIdleControls(layout, singleCapable) {
+    document.querySelectorAll('[data-sl-when="single"]').forEach((el) => {
+      el.hidden = !singleCapable;
+    });
+    if (setlistIdleLayoutSel) {
+      const standbyOpt = setlistIdleLayoutSel.querySelector('option[value=""]');
+      const sameOpt = setlistIdleLayoutSel.querySelector('option[value="same"]');
+      const isNowPlaying = layout === 'now-playing';
+      if (standbyOpt) {
+        standbyOpt.dataset.i18n = isNowPlaying ? 'settings.setlist.idleLayoutStandby' : 'settings.setlist.idleLayoutTemplateStandby';
+        standbyOpt.textContent = isNowPlaying
+          ? workspaceText('settings.setlist.idleLayoutStandby', '單曲看板待機畫面')
+          : workspaceText('settings.setlist.idleLayoutTemplateStandby', '保留待機畫面');
+      }
+      if (sameOpt) {
+        sameOpt.hidden = isNowPlaying;
+        sameOpt.disabled = isNowPlaying;
+        sameOpt.textContent = workspaceText('settings.setlist.idleLayoutSameFull', '同模板完整清單');
+      }
+      if (isNowPlaying && setlistIdleLayoutSel.value === 'same') setlistIdleLayoutSel.value = '';
+    }
+  }
   // 依目前版型「能動什麼顯示什麼」：data-sl-scope 列出適用類別
   function syncSetlistControlsForLayout() {
     const cat = setlistCategory();
@@ -689,26 +711,7 @@
       if (singleMode && el.getAttribute('data-sl-hide-in-single') !== null) visible = false;
       el.hidden = !visible;
     });
-    document.querySelectorAll('[data-sl-when="single"]').forEach((el) => {
-      el.hidden = !singleCapable;
-    });
-    if (setlistIdleLayoutSel) {
-      const standbyOpt = setlistIdleLayoutSel.querySelector('option[value=""]');
-      const sameOpt = setlistIdleLayoutSel.querySelector('option[value="same"]');
-      const isNowPlaying = layout === 'now-playing';
-      if (standbyOpt) {
-        standbyOpt.dataset.i18n = isNowPlaying ? 'settings.setlist.idleLayoutStandby' : 'settings.setlist.idleLayoutTemplateStandby';
-        standbyOpt.textContent = isNowPlaying
-          ? workspaceText('settings.setlist.idleLayoutStandby', '單曲看板待機畫面')
-          : workspaceText('settings.setlist.idleLayoutTemplateStandby', '保留待機畫面');
-      }
-      if (sameOpt) {
-        sameOpt.hidden = isNowPlaying;
-        sameOpt.disabled = isNowPlaying;
-        sameOpt.textContent = workspaceText('settings.setlist.idleLayoutSameFull', '同模板完整清單');
-      }
-      if (isNowPlaying && setlistIdleLayoutSel.value === 'same') setlistIdleLayoutSel.value = '';
-    }
+    syncSingleModeIdleControls(layout, singleCapable);
     for (const card of settingsCards) {
       card.classList.toggle('sl-field-unsupported', ![...card.querySelectorAll('input,select')].some(
         (control) => !card.contains(control.closest('[hidden]')) && !control.closest('.sl-field-unsupported:not(details)')
@@ -1035,14 +1038,13 @@
       const ev = (el.tagName === 'SELECT' || f.type === 'boolean') ? 'change' : 'input';
       el.addEventListener(ev, () => {
         const fmt = fmtOf(f); if (fmt) setVal(f.domId + '-val', fmt.toLabel(readVal(f, el)));
-        const val = readVal(f, el);
-        if (slStores[setlistTarget()]) slStores[setlistTarget()] = { ...slStores[setlistTarget()], [f.key]: val };
+        if (slStores[setlistTarget()]) slStores[setlistTarget()] = { ...slStores[setlistTarget()], [f.key]: readVal(f, el) };
         if (f.key === 'displayMode') {
           syncSetlistControlsForLayout();
           syncSetlistSizingHint();
           refreshSetlistUrl();
         }
-        sendStyle({ [f.key]: val });
+        sendStyle({ [f.key]: readVal(f, el) });
       });
     });
     // 特例欄位事件
