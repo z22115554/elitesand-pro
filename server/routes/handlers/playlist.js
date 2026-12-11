@@ -8,7 +8,7 @@ const { emitToAccessRooms, emitToControlClients } = require('../../utils/socket-
 const playlistExportStore = require('../../services/playlist-export-store');
 const libraryStore = require('../../services/library-store');
 const lyricOffsetSync = require('../../services/lyric-offset-sync');
-const { sanitizePlaylist, MAX_PLAYLIST_SIZE, assignFreshEntryIds, ensureEntryIds, lrcDefaultOffset } = require('../../utils/track-schema');
+const { sanitizeTrack, sanitizePlaylist, MAX_PLAYLIST_SIZE, assignFreshEntryIds, ensureEntryIds, lrcDefaultOffset } = require('../../utils/track-schema');
 
 const log = createLogger('Socket');
 
@@ -199,6 +199,42 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
         || !/^[A-Za-z0-9:_-]{1,160}$/.test(payload.twitchRequestId)) return null;
     return payload.twitchRequestId;
   }
+
+  // A name edit must never replace the queue with a desktop snapshot.
+  socket.on('playlist:rename-row', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const { entryId, title, artist } = payload || {};
+    if (typeof entryId !== 'string' || !entryId || entryId.length > 100 || typeof title !== 'string' || typeof artist !== 'string') {
+      reply({ ok: false, code: 'PLAYLIST_RENAME_INVALID' });
+      return;
+    }
+    const track = playState.playlist.find(row => row?.entryId === entryId);
+    if (!track) {
+      reply({ ok: false, code: 'PLAYLIST_ROW_MISSING' });
+      return;
+    }
+    const clean = sanitizeTrack({ id: track.id, title, artist });
+    if (!clean) {
+      reply({ ok: false, code: 'PLAYLIST_RENAME_INVALID' });
+      return;
+    }
+    const names = {
+      title: clean.title,
+      artist: clean.artist,
+      needsArtistConfirmation: !clean.artist,
+      artistConfidence: clean.artist ? 1 : 0,
+    };
+    Object.assign(track, names);
+    const current = playState.currentTrack;
+    const matchesCurrent = current && (current.entryId
+      ? current.entryId === entryId
+      : current.id === track.id && playState.playlist.find(row => row?.id === track.id) === track);
+    if (matchesCurrent) Object.assign(current, names);
+    if (syncNamesToLibrary([track])) emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
+    syncNamesToSession(ctx.session, [track]);
+    publishPlaylistChange(ctx, io, onPlaylistChanged);
+    reply({ ok: true });
+  });
 
   socket.on('playlist:add', (tracks, ack) => {
     const reply = typeof ack === 'function' ? ack : undefined;
