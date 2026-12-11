@@ -98,7 +98,7 @@ function getDefaultLyricSettings() {
 // 重置規則清空），使用者實測回報調了沒反應；真正能動它的「場景版設定」滑桿反而被藏起來。
 const SETLIST_SCENE = ['timeline', 'diagonal', 'constellation', 'film'];
 const SETLIST_LAYOUTS = ['classic', 'simple', 'timeline', 'diagonal', 'constellation', 'terminal', 'billboard', 'cards', 'signal', 'index', 'label', 'glow', 'round', 'pager', 'haunt', 'flap', 'note', 'film', 'now-playing', 'minimal-board'];
-const SETLIST_IDLE_LAYOUTS = SETLIST_LAYOUTS.filter((layout) => !['now-playing', 'timeline', 'diagonal', 'constellation'].includes(layout));
+const SETLIST_IDLE_LAYOUTS = ['same', ...SETLIST_LAYOUTS.filter((layout) => !['now-playing', 'timeline', 'diagonal', 'constellation'].includes(layout))];
 
 /**
  * 建立狀態容器

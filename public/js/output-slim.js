@@ -511,15 +511,16 @@
     const presets = collapse.querySelector('.setlist-quick-presets');
     if (presets) { presets.classList.add('oslim-presets'); galleryFoot.appendChild(presets); }
 
-    // 2 快速調整：大小、配色、歌手名字、唱過的歌
+    // 2 快速調整：顯示模式、未演唱時顯示、大小、配色、歌手名字、唱過的歌
     [
+      fieldOf('sls-display-mode'),
+      fieldOf('setlist-idle-layout'),
       fieldOf('sls-scale'), fieldOf('sls-scene-scale'),
       fieldOf('sls-accent'), fieldOf('sls-note-now-color'),
       // 極簡歌單的外觀／跑馬燈速度／曲序（只在選到這個版型時顯示）
       fieldOf('sls-minimal-skin'),
       // 單曲看板的外觀／對齊／待機文字與閒聊歌單
       fieldOf('sls-now-skin'),
-      fieldOf('setlist-idle-layout'),
       // 沒播歌時的待機文字（所有版型；單曲看板與其他版型各有一個開關，依版型輪流顯示）
       fieldOf('sls-now-idle-show'), fieldOf('sls-idle-slot-show'), byId('sls-idle-text-field'),
       fieldOf('sls-show-artist'),

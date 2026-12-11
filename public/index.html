@@ -3723,10 +3723,18 @@
               <p class="setlist-layout-hint setlist-sizing-hint" id="setlist-sizing-hint" role="status">大小與顯示首數跟著你在 OBS 拉的 Browser Source 寬高變化。</p>
               <p class="field-hint setlist-legacy-layout-notice" id="setlist-legacy-layout-notice" role="status" hidden>這個模板已暫停提供。你目前的 OBS 畫面與已保存設定不會自動改變；選擇其他模板後才會切換。</p>
             </div>
-            <div class="field" data-sl-layout="now-playing" hidden>
+            <div class="field" id="setlist-display-mode-field" data-sl-layout-not="now-playing diagonal timeline constellation" data-new-feature="setlist-single-mode">
+              <label for="sls-display-mode"><span data-i18n="settings.setlist.displayMode">顯示模式</span> <span data-new-badge-slot></span></label>
+              <select id="sls-display-mode" class="input">
+                <option value="full" data-i18n="settings.setlist.displayModeFull">完整清單</option>
+                <option value="single" data-i18n="settings.setlist.displayModeSingle">單曲（只顯示現在這首）</option>
+              </select>
+            </div>
+            <div class="field" id="setlist-idle-layout-field" data-sl-when="single" hidden>
               <label for="setlist-idle-layout" data-i18n="settings.setlist.idleLayout">未演唱時顯示</label>
               <select id="setlist-idle-layout" class="input">
                 <option value="" data-i18n="settings.setlist.idleLayoutStandby">單曲看板待機畫面</option>
+                <option value="same" data-i18n="settings.setlist.idleLayoutSameFull" hidden>同模板完整清單</option>
               </select>
             </div>
           </section>
@@ -3755,7 +3763,7 @@
                      低頻且會蓋住整塊來源的「整體背板」已移到詳細設定。 -->
 
                 <div class="field-group-title mt-0">版面</div>
-                <div class="field field--setlist-sections" data-sl-layout="classic cards terminal billboard index label glow round pager haunt">
+                <div class="field field--setlist-sections" data-sl-layout="classic cards terminal billboard index label glow round pager haunt" data-sl-hide-in-single>
                   <label>要顯示哪些區塊</label>
                   <div class="check-row">
                     <label class="check-inline"><input id="sls-show-upcoming" type="checkbox" checked><span class="check-box" aria-hidden="true"></span><span class="check-text">未唱歌曲</span></label>
@@ -4368,7 +4376,7 @@
           </div><!-- /.setlist-main -->
           <aside class="setlist-preview-bar" aria-label="歌單即時預覽" data-i18n-aria-label="settings.setlist.previewTitle">
             <div class="setlist-preview-head"><div><p class="eyebrow m-0" data-i18n="settings.setlist.previewTitle">歌單即時預覽</p><p class="field-hint m-0" data-i18n="settings.preview.hint">調整設定時，這裡會即時顯示 OBS 輸出。</p></div><span class="save-status saved" data-setlist-save-status role="status" aria-live="polite" data-i18n="settings.workspace.liveSaved">已即時儲存</span></div>
-            <div class="field" data-sl-layout="now-playing" hidden>
+            <div class="field" data-sl-when="single" hidden>
               <label for="setlist-preview-activity" data-i18n="settings.setlist.previewActivity">預覽狀態</label>
               <select id="setlist-preview-activity" class="input">
                 <option value="" data-i18n="settings.setlist.previewActivityLive">跟隨目前播放</option>

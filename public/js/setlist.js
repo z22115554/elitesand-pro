@@ -42,13 +42,29 @@
   // 清單型模板：有「已唱／未唱」兩個區塊，各自可由設定開關。
   // 單點式（signal 舞台訊號、simple 極簡兩排）版位固定、只呈現現在＋少量待播，不吃這組設定。
   const SECTIONED_LAYOUTS = new Set(['classic', 'cards', 'terminal', 'billboard', 'index', 'label', 'glow', 'round', 'pager', 'haunt']);
+  // 16 款現行一般模板皆支援「單曲模式」與共用切歌轉場（單曲看板沿用自己的十款外觀；三款暫停場景模板先不啟用）。
+  const SINGLE_MODE_CAPABLE = new Set([
+    'classic', 'cards', 'simple', 'round', 'minimal-board',
+    'signal', 'flap', 'film', 'billboard',
+    'terminal', 'index', 'pager',
+    'label', 'note', 'glow', 'haunt',
+  ]);
+  const SINGLE_ANIM_GROUP = Object.freeze({
+    classic: 'fade-up', cards: 'fade-up', simple: 'fade-up', round: 'fade-up', 'minimal-board': 'fade-up',
+    signal: 'slide-h', billboard: 'slide-h',
+    flap: 'slide-v', film: 'slide-v',
+    terminal: 'step', index: 'step', pager: 'step',
+    label: 'card-glow', note: 'card-glow', glow: 'card-glow', haunt: 'card-glow',
+  });
+  let effectiveSingleMode = false;
 
   function isFillLayout() { return FILL_LAYOUTS.has(layoutId); }
   function isSectionedLayout() { return SECTIONED_LAYOUTS.has(layoutId); }
-  function usesAutoScrollQueues() { return AUTO_SCROLL_QUEUE_LAYOUTS.has(layoutId); }
+  function isSingleMode() { return effectiveSingleMode && SINGLE_MODE_CAPABLE.has(layoutId); }
+  function usesAutoScrollQueues() { return !isSingleMode() && AUTO_SCROLL_QUEUE_LAYOUTS.has(layoutId); }
   // key 名稱的 classic 前綴是歷史包袱，實際適用五個清單型模板（見 schema 註解）。
-  function showDone() { return !isSectionedLayout() || curStyle.classicShowDone !== false; }
-  function showWait() { return !isSectionedLayout() || curStyle.classicShowUpcoming !== false; }
+  function showDone() { return !isSingleMode() && (!isSectionedLayout() || curStyle.classicShowDone !== false); }
+  function showWait() { return !isSingleMode() && (!isSectionedLayout() || curStyle.classicShowUpcoming !== false); }
 
   function syncOutputMode() {
     document.documentElement.dataset.slFit = isFillLayout() ? 'fill' : 'scene';
@@ -215,12 +231,22 @@
     const songKey = curStyle.showKey === true && current && data.current && data.current.songKey
       && typeof data.current.songKey.label === 'string' ? data.current.songKey.label.slice(0, 16) : '';
     const currentArtist = current ? s2tSong(current, current.artist) : '';
+    const currentTrackEntryId = (typeof data.current?.entryId === 'string' && data.current.entryId)
+      || (typeof last?.playlistEntryId === 'string' && last.playlistEntryId)
+      || '';
+    const baseCurrentKey = current ? keyOf(current) : '';
+    const currentTrackKey = current ? (currentTrackEntryId ? `${baseCurrentKey}|${currentTrackEntryId}` : baseCurrentKey) : '';
     return {
       active: !!data.active,
       startedAt: data.startedAt || null,
       showTime: pastMapped.some((s) => (s.offset || 0) > 0), // 時間全 0（未開台）就不顯示時間欄
       past: pastMapped,
-      current: current ? { title: s2tSong(current, current.title), artist: songKey ? (currentArtist ? `${currentArtist} · ${songKey}` : songKey) : currentArtist, key: keyOf(current) } : null,
+      current: current ? {
+        title: s2tSong(current, current.title),
+        artist: songKey ? (currentArtist ? `${currentArtist} · ${songKey}` : songKey) : currentArtist,
+        key: baseCurrentKey,
+        trackKey: currentTrackKey,
+      } : null,
       // 正在播放（不是暫停）：只給音波、唱片轉盤這類裝飾用。哪首是目前歌曲照上面的 id 判斷，
       // 絕不可拿這個旗標來分組（暫停時歌還沒唱完，見「歌單暫停時仍將目前歌曲保留在正在播放」）。
       playing: !!current && isPlayingFlag(data),
@@ -232,7 +258,12 @@
   // 使用者打開「沒播歌時顯示待機文字」才有值；沒打開回空字串＝照舊（藏起來或顯示下一首）。
   // 單曲看板自己有 nowIdleShow（預設開），其他版型用 idleSlotShow（預設關，更新後畫面不變）。
   function idleSlotText() {
-    if (model.current || layoutId === 'now-playing' || curStyle.idleSlotShow !== true) return '';
+    if (model.current || layoutId === 'now-playing') return '';
+    if (isSingleMode()) {
+      if (previewActivity === 'idle' || curStyle.idleSlotShow === true) return npIdleText();
+      return '';
+    }
+    if (curStyle.idleSlotShow !== true) return '';
     return npIdleText();
   }
   // 待機那一列：狀態當成「正在播放」放在已唱與未唱之間，但不編號、不算進曲數。
@@ -648,19 +679,23 @@
     render(root) {
       const now = root.querySelector('#cl-now');
       const idle = idleSlotText();
+      const single = isSingleMode();
       now.classList.toggle('is-idle', !model.current && !!idle);
       if (model.current) {
         now.hidden = false;
         root.querySelector('#cl-t').textContent = model.current.title;
         const a = root.querySelector('#cl-a'); a.textContent = model.current.artist; a.hidden = !model.current.artist;
         const total = model.past.length + 1 + model.upcoming.length;
-        root.querySelector('#cl-ordinal').textContent = `${String(model.past.length + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+        root.querySelector('#cl-ordinal').textContent = single ? '' : `${String(model.past.length + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
       } else if (idle) {
         now.hidden = false;
         root.querySelector('#cl-t').textContent = idle;
         const a = root.querySelector('#cl-a'); a.textContent = ''; a.hidden = true;
         root.querySelector('#cl-ordinal').textContent = '';
       } else now.hidden = true;
+      const cols = root.querySelector('.cl-cols');
+      if (cols) cols.hidden = single;
+      if (single) return;
       // 未唱（左）
       const upEl = root.querySelector('#cl-up');
       const up = usesAutoScrollQueues() ? model.upcoming : model.upcoming.slice(0, upCap());
@@ -703,10 +738,27 @@
     },
     render(root) {
       const idle = idleSlotText();
+      const single = isSingleMode();
+      const card = root.querySelector('.sm-card');
+      const rows = root.querySelectorAll('.sm-row');
+      rows.forEach((r) => { r.hidden = single; });
+      if (single) {
+        const hasContent = !!model.current || !!idle;
+        if (card) card.hidden = !hasContent;
+        root.querySelector('#sm-eye').textContent = model.current ? lastLabels.nowPlaying : '';
+        root.querySelector('#sm-t').textContent = model.current ? model.current.title : idle;
+        const a = root.querySelector('#sm-a');
+        a.textContent = model.current ? model.current.artist : '';
+        a.hidden = !model.current || !model.current.artist;
+        return;
+      }
+      if (card) card.hidden = false;
       const now = model.current || (idle ? null : model.upcoming[0]) || null;
       root.querySelector('#sm-eye').textContent = model.current ? lastLabels.nowPlaying : idle ? '' : `· ${t('setlist.upcoming')}`;
       root.querySelector('#sm-t').textContent = now ? now.title : (idle || '—');
-      root.querySelector('#sm-a').textContent = now ? now.artist : '';
+      const a = root.querySelector('#sm-a');
+      a.textContent = now ? now.artist : '';
+      a.hidden = false;
       const done = model.past, wait = model.current || idle ? model.upcoming : model.upcoming.slice(1);
       root.querySelector('#sm-dc').textContent = done.length || '';
       root.querySelector('#sm-wc').textContent = wait.length || '';
@@ -903,10 +955,18 @@
     mount(root) { root.innerHTML = '<div class="lay-stage term-stage"><div class="terminal"><div class="term-bar"><div class="term-dot r"></div><div class="term-dot y"></div><div class="term-dot g"></div><div class="term-filename">setlist.txt</div></div><div class="term-list" id="term-list"></div></div></div>'; },
     render(root) {
       const list = windowList();
+      const single = isSingleMode();
+      const shell = root.querySelector('.terminal');
+      if (single && !list.length) {
+        if (shell) shell.hidden = true;
+        return;
+      }
+      if (shell) shell.hidden = false;
       const row = (s) => {
         const prompt = s.state === 'done' ? '#' : s.state === 'active' ? '▶' : '·';
         const pc = s.state === 'active' ? ' t-prompt-active' : '';
-        return `<div class="term-item ${s.state === 'active' ? 'active' : s.state === 'done' ? 'done' : ''}"><span class="t-prompt${pc}">${prompt}</span><span class="t-num">${s.n}</span><span class="t-line">${escapeHtml(s.title)}</span></div>`;
+        const artist = single && s.artist ? `<span class="t-artist setlist-artist"> — ${escapeHtml(s.artist)}</span>` : '';
+        return `<div class="term-item ${s.state === 'active' ? 'active' : s.state === 'done' ? 'done' : ''}"><span class="t-prompt${pc}">${prompt}</span><span class="t-num">${single ? '' : s.n}</span><span class="t-line">${escapeHtml(s.title)}${artist}</span></div>`;
       };
       const label = (text, kind) => `<div class="term-group" data-group-label data-group="${kind}"># ${escapeHtml(text)}</div>`;
       root.querySelector('#term-list').innerHTML = groupedHtml(list, row, label)
@@ -918,13 +978,20 @@
     mount(root) { root.innerHTML = '<div class="lay-stage bb-stage"><div class="billboard"><div class="bb-header"><div class="bb-title">Setlist</div><div class="bb-meta" id="bb-meta"></div></div><div class="bb-list" id="bb-list"></div></div></div>'; },
     render(root) {
       const list = windowList();
+      const single = isSingleMode();
+      const board = root.querySelector('.billboard');
+      if (single && !list.length) {
+        if (board) board.hidden = true;
+        return;
+      }
+      if (board) board.hidden = false;
       const total = model.past.length + (model.current ? 1 : 0) + model.upcoming.length;
       const idx = model.past.length + (model.current ? 1 : 0);
-      root.querySelector('#bb-meta').textContent = `Live · ${idx}/${total}`;
+      root.querySelector('#bb-meta').textContent = single ? (model.current ? lastLabels.nowPlaying : '') : `Live · ${idx}/${total}`;
       const row = (s) => {
         const cls = s.state === 'active' ? 'active' : s.state === 'done' ? 'done' : '';
         const nowBlk = s.state === 'active' && !s.idle ? '<div class="bb-now"><div class="bb-bar"><span></span><span></span><span></span><span></span></div><div class="bb-now-label">NOW</div></div>' : '';
-        return `<div class="bb-item ${cls}"><div class="bb-rank">${s.n}</div><div class="bb-vline"></div><div class="bb-info"><div class="bb-name">${escapeHtml(s.title)}</div><div class="bb-artist">${escapeHtml(s.artist)}</div></div>${nowBlk}</div>`;
+        return `<div class="bb-item ${cls}"><div class="bb-rank">${single ? '' : s.n}</div><div class="bb-vline"></div><div class="bb-info"><div class="bb-name">${escapeHtml(s.title)}</div><div class="bb-artist">${escapeHtml(s.artist)}</div></div>${nowBlk}</div>`;
       };
       const label = (text, kind) => `<div class="bb-group" data-group-label data-group="${kind}">${escapeHtml(text)}</div>`;
       root.querySelector('#bb-list').innerHTML = groupedHtml(list, row, label)
@@ -936,12 +1003,18 @@
     mount(root) { root.innerHTML = '<div class="lay-stage cards-stage"><div class="cards" id="cards-list"></div></div>'; },
     render(root) {
       const list = windowList();
+      const single = isSingleMode();
+      const box = root.querySelector('#cards-list');
+      if (single && !list.length) {
+        box.innerHTML = '';
+        return;
+      }
       const row = (s) => {
         const cls = s.state === 'active' ? 'active' : s.state === 'done' ? 'done' : '';
-        return `<div class="card ${cls}"><div class="card-num">${s.n}</div><div class="card-info"><div class="card-title">${escapeHtml(s.title)}</div><div class="card-artist">${escapeHtml(s.artist)}</div></div><div class="card-status"></div></div>`;
+        return `<div class="card ${cls}"><div class="card-num">${single ? '' : s.n}</div><div class="card-info"><div class="card-title">${escapeHtml(s.title)}</div><div class="card-artist">${escapeHtml(s.artist)}</div></div><div class="card-status"></div></div>`;
       };
       const label = (text, kind) => `<div class="card-group" data-group-label data-group="${kind}">${escapeHtml(text)}</div>`;
-      root.querySelector('#cards-list').innerHTML = groupedHtml(list, row, label)
+      box.innerHTML = groupedHtml(list, row, label)
         || `<div class="card"><div class="card-info"><div class="card-title">${escapeHtml(t('setlist.noTracks'))}</div></div></div>`;
     },
   };
@@ -959,6 +1032,21 @@
     render(root) {
       const hasCurrent = !!model.current;
       const idle = idleSlotText();
+      const single = isSingleMode();
+      const strip = root.querySelector('.signal-strip');
+      const nextBox = root.querySelector('.signal-next');
+      if (nextBox) nextBox.hidden = single;
+      if (single) {
+        if (strip) strip.hidden = !hasCurrent && !idle;
+        root.querySelector('#sg-eye').textContent = hasCurrent ? lastLabels.nowPlaying : '';
+        root.querySelector('#sg-ordinal').textContent = '';
+        root.querySelector('#sg-title').textContent = hasCurrent ? model.current.title : idle;
+        const artist = root.querySelector('#sg-artist');
+        artist.textContent = hasCurrent ? model.current.artist : '';
+        artist.hidden = !hasCurrent || !model.current.artist;
+        return;
+      }
+      if (strip) strip.hidden = false;
       const now = model.current || (idle ? null : model.upcoming[0]) || null;
       const wait = (hasCurrent || idle ? model.upcoming : model.upcoming.slice(1)).slice(0, 2);
       const total = model.past.length + (model.current ? 1 : 0) + model.upcoming.length;
@@ -987,16 +1075,23 @@
     },
     render(root) {
       const list = windowList();
+      const single = isSingleMode();
+      const sheet = root.querySelector('.index-sheet');
+      if (single && !list.length) {
+        if (sheet) sheet.hidden = true;
+        return;
+      }
+      if (sheet) sheet.hidden = false;
       const firstNumber = list.start + 1;
       const total = model.past.length + (model.current ? 1 : 0) + model.upcoming.length;
       const current = model.current ? model.past.length + 1 : 0;
-      root.querySelector('#ix-total').textContent = current ? `${String(current).padStart(2, '0')} / ${String(total).padStart(2, '0')}` : (total ? `00 / ${String(total).padStart(2, '0')}` : '');
+      root.querySelector('#ix-total').textContent = single ? '' : (current ? `${String(current).padStart(2, '0')} / ${String(total).padStart(2, '0')}` : (total ? `00 / ${String(total).padStart(2, '0')}` : ''));
       let itemIndex = -1;
       const row = (song) => {
         if (!song.idle) itemIndex += 1;
         const cls = song.state === 'active' ? 'active' : song.state === 'done' ? 'done' : 'wait';
         const state = song.state === 'active' && !song.idle ? `<span class="ix-state">${escapeHtml(lastLabels.nowPlaying)}</span>` : '';
-        return `<div class="index-item ${cls}${song.idle ? ' is-idle' : ''}"><span class="index-number">${song.idle ? '' : String(firstNumber + itemIndex).padStart(2, '0')}</span><span class="index-rail"></span><div class="index-info"><div class="index-title setlist-title">${escapeHtml(song.title)}</div>${song.artist ? `<div class="index-artist setlist-artist">${escapeHtml(song.artist)}</div>` : ''}</div>${state}</div>`;
+        return `<div class="index-item ${cls}${song.idle ? ' is-idle' : ''}"><span class="index-number">${single || song.idle ? '' : String(firstNumber + itemIndex).padStart(2, '0')}</span><span class="index-rail"></span><div class="index-info"><div class="index-title setlist-title">${escapeHtml(song.title)}</div>${song.artist ? `<div class="index-artist setlist-artist">${escapeHtml(song.artist)}</div>` : ''}</div>${state}</div>`;
       };
       const label = (text, kind) => `<div class="index-group" data-group-label data-group="${kind}">${escapeHtml(text)}</div>`;
       root.querySelector('#ix-list').innerHTML = list.length
@@ -1050,6 +1145,9 @@
         const nowT = root.querySelector(`#${id}-now-t`);
         const nowA = root.querySelector(`#${id}-now-a`);
         const idle = idleSlotText();
+        const single = isSingleMode();
+        const bodyEl = root.querySelector('.sk-cols, .sk-stack');
+        if (bodyEl) bodyEl.hidden = single;
         nowEl.classList.toggle('is-idle', !model.current && !!idle);
         if (!model.current && idle) {
           nowEl.hidden = false;
@@ -1061,10 +1159,13 @@
           nowT.textContent = model.current.title;
           nowA.textContent = model.current.artist || ''; nowA.hidden = !model.current.artist;
           const total = model.past.length + 1 + model.upcoming.length;
-          root.querySelector(`#${id}-ordinal`).textContent = `${String(model.past.length + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+          root.querySelector(`#${id}-ordinal`).textContent = single ? '' : `${String(model.past.length + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
         } else {
           nowEl.hidden = true;
         }
+        const shell = root.querySelector('.sk-shell');
+        if (shell) shell.hidden = single && nowEl.hidden;
+        if (single) return;
         // 歌手欄一律輸出（沒有歌手就留空 span），氣泡高度才不會因為「這首有歌手、那首沒有」
         // 一行/兩行忽高忽低——使用者反應圓角氣泡忽大忽小看了不舒服，根源就是這裡的條件式渲染。
         const row = (s, kind) => `<div class="sk-row sk-row--${kind}"><span class="sk-num">${s.n || ''}</span><div class="sk-info"><span class="sk-title">${escapeHtml(s.title)}</span><span class="sk-artist">${escapeHtml(s.artist || '')}</span></div></div>`;
@@ -1116,6 +1217,21 @@
       const total = arr.filter((it) => !it.idle).length;
       const hasCurrent = !!model.current;
       const idle = idleSlotText();
+      const single = isSingleMode();
+      const board = root.querySelector('.flap-board');
+      const strip = root.querySelector('#fp-strip');
+      if (strip) strip.hidden = single;
+      if (single) {
+        if (board) board.hidden = !hasCurrent && !idle;
+        root.querySelector('#fp-run').textContent = t('setlist.performanceList');
+        root.querySelector('#fp-tag').textContent = hasCurrent ? lastLabels.nowPlaying : '';
+        root.querySelector('#fp-dest').textContent = hasCurrent ? model.current.title : idle;
+        const by = root.querySelector('#fp-by');
+        by.textContent = hasCurrent ? model.current.artist : '';
+        by.hidden = !hasCurrent || !model.current.artist;
+        return;
+      }
+      if (board) board.hidden = false;
       const now = model.current || (idle ? null : model.upcoming[0]) || null;
       const ordinal = now ? model.past.length + 1 : 0;
       root.querySelector('#fp-run').textContent = ordinal
@@ -1137,7 +1253,6 @@
         ? Math.max(0, Math.min(total - FLAP_WIN, anchor - (FLAP_WIN >> 1)))
         : 0;
       const windowStops = arr.slice(start, start + FLAP_WIN);
-      const strip = root.querySelector('#fp-strip');
       strip.innerHTML = '<div class="flap-rail"></div>' + (total
         ? windowStops.map((it) => {
           const st = it.state === 'now' ? 'here' : it.state === 'done' ? 'passed' : 'ahead';
@@ -1161,18 +1276,27 @@
     },
     render(root) {
       const list = windowList();
+      const single = isSingleMode();
+      const sheet = root.querySelector('.note-sheet');
+      const foot = root.querySelector('#nt-foot');
+      if (single && !list.length) {
+        if (sheet) sheet.hidden = true;
+        return;
+      }
+      if (sheet) sheet.hidden = false;
       const done = model.past.length;
       const total = done + (model.current ? 1 : 0) + model.upcoming.length;
-      root.querySelector('#nt-foot').textContent = total
+      foot.hidden = single;
+      foot.textContent = !single && total
         ? `${String(done).padStart(2, '0')} / ${String(total).padStart(2, '0')}` : '';
       const box = root.querySelector('#nt-list');
       if (!list.length && model.active) {
         box.innerHTML = `<div class="note-empty">${escapeHtml(t('setlist.startingSoon'))}</div>`;
         return;
       }
-      box.innerHTML = list.map((s, i) => {
+      box.innerHTML = list.map((s) => {
         const st = s.state === 'active' ? 'now' : s.state === 'done' ? 'done' : 'wait';
-        const num = s.idle ? '' : String(list.start + Number(s.n)).padStart(2, '0');
+        const num = single || s.idle ? '' : String(list.start + Number(s.n)).padStart(2, '0');
         // 蓋章是照著「已唱」兩個字設計的正圓形，換成英/日/韓譯文常常 3～9 字，
         // 硬塞進小圓圈裡會擠成三行、疊到邊框（實機截圖回報）。字數一長就換成
         // 護照章那種橢圓長條，繁中/簡中兩字仍走原本的圓形，不用跟著改。
@@ -1199,8 +1323,26 @@
         '</div></div>';
     },
     render(root) {
-      const arr = flat().arr;
+      const single = isSingleMode();
+      const strip = root.querySelector('.film-strip');
       const frames = root.querySelector('#fm-frames');
+      if (single) {
+        const idle = idleSlotText();
+        const cur = model.current ? { ...model.current, state: 'now', idle: false } : (idle ? idleItem(idle, 'now') : null);
+        if (strip) strip.hidden = !cur;
+        if (!cur) {
+          frames.innerHTML = '';
+          frames.style.setProperty('--film-shift', '0');
+          return;
+        }
+        frames.innerHTML = `<div class="film-frame film-frame--now"><div class="film-num"></div>` +
+          `<div class="film-t setlist-title">${escapeHtml(cur.title)}</div>` +
+          `<div class="film-a setlist-artist">${escapeHtml(cur.artist || '')}</div></div>`;
+        frames.style.setProperty('--film-shift', '0.5');
+        return;
+      }
+      if (strip) strip.hidden = false;
+      const arr = flat().arr;
       if (!arr.length) {
         frames.innerHTML = `<div class="film-empty">${escapeHtml(model.active ? t('setlist.startingSoon') : t('setlist.notStarted'))}</div>`;
         frames.style.setProperty('--film-shift', '0');
@@ -1208,7 +1350,7 @@
       }
       const nowIdx = arr.findIndex((it) => it.state === 'now');
       const center = nowIdx >= 0 ? nowIdx : Math.min(model.past.length, Math.max(0, arr.length - 1));
-      frames.innerHTML = arr.map((it, i) => {
+      frames.innerHTML = arr.map((it) => {
         const st = it.state === 'now' ? 'now' : it.state === 'done' ? 'done' : 'up';
         return `<div class="film-frame film-frame--${st}"><div class="film-num">${it.idle ? '' : `SC-${it.n}`}</div>` +
           `<div class="film-t setlist-title">${escapeHtml(it.title)}</div>` +
@@ -1251,6 +1393,20 @@
     render(root) {
       const cur = model.current;
       const idle = idleSlotText();
+      const single = isSingleMode();
+      const board = root.querySelector('.mb-board');
+      const foot = root.querySelector('#mb-foot');
+      if (single) {
+        if (board) board.hidden = !cur && !idle;
+        root.querySelector('#mb-eye').textContent = cur ? lastLabels.nowPlaying : '';
+        root.querySelector('#mb-num').textContent = '';
+        root.querySelector('#mb-t').textContent = cur ? cur.title : idle;
+        root.querySelector('#mb-a').textContent = cur && cur.artist ? cur.artist : '';
+        root.querySelector('#mb-now').classList.remove('is-next');
+        if (foot) foot.hidden = true;
+        return;
+      }
+      if (board) board.hidden = false;
       const next = !cur && !idle && model.upcoming.length ? model.upcoming[0] : null;
       const shown = cur || next;
       root.querySelector('#mb-eye').textContent = cur ? lastLabels.nowPlaying
@@ -1263,13 +1419,11 @@
       const key = shown ? `${cur ? 'now' : 'next'}:${shown.title}:${shown.artist || ''}:${model.past.length}` : idle ? 'idle' : 'empty';
       if (key !== mbLastKey) {
         mbLastKey = key;
-        const board = root.querySelector('.mb-board');
         board.classList.remove('is-enter');
         void board.offsetWidth; // 重新觸發進場動畫
         board.classList.add('is-enter');
       }
       // 底部已唱：只放真正唱過的歌（暫停中的這首仍算正在唱，不會跑進來）；一首都沒有就整條隱藏
-      const foot = root.querySelector('#mb-foot');
       const past = model.past;
       foot.hidden = past.length === 0;
       root.querySelector('#mb-foot-lbl').textContent = lastLabels.done;
@@ -1396,7 +1550,7 @@
       if (!slot) return;
       const cur = model.current;
       const showIdle = curStyle.nowIdleShow !== false;
-      const key = cur ? `song:${cur.key}` : (showIdle ? 'idle' : 'none');
+      const key = cur ? `song:${cur.trackKey || cur.key}` : (showIdle ? 'idle' : 'none');
       if (key !== npShownKey) {
         npShownKey = key;
         slot.querySelectorAll('.np-card:not(.is-leaving)').forEach((old) => {
@@ -1430,11 +1584,51 @@
 
   const LAYOUTS = { classic, simple, timeline, diagonal, constellation, terminal, billboard, cards, signal, index, flap, note, film, 'now-playing': nowPlaying, 'minimal-board': minimalBoard, ...skinLayouts };
 
+  // ─── 單曲模式共用外層轉場（作用於外層容器，不干擾模板自身動畫與跑馬燈）───
+  // 僅於開唱、切歌（含同曲不同 entryId）、收尾才播放；暫停／續播、改色、重連與調尺寸不重播。
+  // 快速連切最多只留一張退場卡；計時器用 setTimeout 避免 OBS 背景節流時漏清。
+  const SINGLE_LEAVE_MS = 320;
+  const SINGLE_ENTER_MS = 460;
+  let singleShownKey = null;
+  let singleLeaveTimer = null;
+  let singleEnterTimer = null;
+  function clearSingleTransition() {
+    if (singleLeaveTimer) { clearTimeout(singleLeaveTimer); singleLeaveTimer = null; }
+    if (singleEnterTimer) { clearTimeout(singleEnterTimer); singleEnterTimer = null; }
+    rootEl.querySelectorAll(':scope > .sl-single-ghost').forEach((g) => g.remove());
+    rootEl.querySelectorAll(':scope > .sl-single-enter').forEach((n) => n.classList.remove('sl-single-enter'));
+  }
+  function stripCloneIds(node) {
+    if (!node || node.nodeType !== 1) return;
+    node.removeAttribute('id');
+    node.querySelectorAll('[id]').forEach((child) => child.removeAttribute('id'));
+  }
+  function syncSingleModeAttrs() {
+    const html = document.documentElement;
+    if (isSingleMode()) {
+      html.dataset.slMode = 'single';
+      html.dataset.slSingleAnim = SINGLE_ANIM_GROUP[layoutId] || 'fade-up';
+    } else {
+      delete html.dataset.slMode;
+      delete html.dataset.slSingleAnim;
+    }
+  }
+  function currentSingleTransitionKey() {
+    if (model.current) return `song:${model.current.trackKey || model.current.key}`;
+    return idleSlotText() ? 'idle' : 'none';
+  }
+  function primaryStageEl() {
+    return rootEl.querySelector(':scope > .lay-stage:not(.sl-single-ghost), :scope > .classic-shell:not(.sl-single-ghost)');
+  }
+
   // ─── 版型掛載/切換 ───
   function setLayout(id) {
     if (!Object.hasOwn(LAYOUTS, id)) id = 'classic';
+    clearSingleTransition();
+    singleShownKey = null;
     layoutId = id;
     document.documentElement.dataset.layout = id;
+    syncSingleModeAttrs();
     syncOutputMode();
     rootEl.innerHTML = '';
     LAYOUTS[id].mount(rootEl);
@@ -1447,6 +1641,55 @@
     return !!cur && cur.playing === true;
   }
 
+  function renderWithSingleTransition(lay) {
+    syncSingleModeAttrs();
+    const single = isSingleMode();
+    let shouldEnter = false;
+    if (single) {
+      const nextKey = currentSingleTransitionKey();
+      if (singleShownKey !== null && nextKey !== singleShownKey) {
+        // 先複製目前畫面當退場卡（最多保留一張），再重繪新曲。
+        if (singleLeaveTimer) { clearTimeout(singleLeaveTimer); singleLeaveTimer = null; }
+        rootEl.querySelectorAll(':scope > .sl-single-ghost').forEach((g) => g.remove());
+        if (singleShownKey !== 'none') {
+          const prevStage = primaryStageEl();
+          if (prevStage && !prevStage.hidden) {
+            const ghost = prevStage.cloneNode(true);
+            stripCloneIds(ghost);
+            ghost.classList.remove('sl-single-enter');
+            ghost.classList.add('sl-single-ghost', 'is-leaving');
+            ghost.setAttribute('aria-hidden', 'true');
+            rootEl.appendChild(ghost);
+            singleLeaveTimer = setTimeout(() => {
+              singleLeaveTimer = null;
+              ghost.remove();
+            }, SINGLE_LEAVE_MS);
+          }
+        }
+        shouldEnter = nextKey !== 'none';
+      }
+      singleShownKey = nextKey;
+    } else if (singleShownKey !== null) {
+      singleShownKey = null;
+      clearSingleTransition();
+    }
+    lay.render(rootEl);
+    if (shouldEnter) {
+      const liveStage = primaryStageEl();
+      if (liveStage && !liveStage.hidden) {
+        if (singleEnterTimer) { clearTimeout(singleEnterTimer); singleEnterTimer = null; }
+        liveStage.classList.remove('sl-single-enter');
+        void liveStage.offsetWidth;
+        liveStage.classList.add('sl-single-enter');
+        singleEnterTimer = setTimeout(() => {
+          singleEnterTimer = null;
+          liveStage.classList.remove('sl-single-enter');
+        }, SINGLE_ENTER_MS);
+      }
+    }
+    return single;
+  }
+
   let decorFramePending = false;
   function renderActive() {
     // 播放／暫停狀態掛在 <html>，任何版型的 CSS 都能直接用（音波、轉盤等跟著狀態動的裝飾）
@@ -1455,9 +1698,9 @@
     // 場景被隱藏、視窗最小化等情況可能延後送達；換歌時順手重算就不會停在舊尺寸。
     applyFit();
     const lay = LAYOUTS[layoutId] || classic;
-    lay.render(rootEl);
+    const single = typeof renderWithSingleTransition === 'function' ? renderWithSingleTransition(lay) : (lay.render(rootEl), false);
     applyLabels();
-    if (isFillLayout()) fitRows();
+    if (isFillLayout() && !single) fitRows();
     fitNoteSheet();
     // Multiple renders before paint all leave the same final DOM. Measuring it
     // more than once clones the same scroll track again and restarts its CSS animation.
@@ -1534,14 +1777,19 @@
   function renderSetlist({ refreshStyle = false } = {}) {
     let data = layoutDemoData || lastRawData || {};
     let nextLayout = editingLayout || configuredLayout;
+    const configuredStyle = effStyleFrom(setlistSnapshot, configuredLayout);
+    const configuredSingle = SINGLE_MODE_CAPABLE.has(configuredLayout) && configuredStyle?.displayMode === 'single';
+    let nextSingle = false;
+
     if (configuredLayout === 'now-playing' || editingLayout === 'now-playing') {
-      const idleLayout = editingLayout && editingLayout !== 'now-playing' ? editingLayout : setlistSnapshot?.idleLayout;
+      const rawIdle = editingLayout && editingLayout !== 'now-playing' ? editingLayout : setlistSnapshot?.idleLayout;
+      const idleLayout = rawIdle === 'same' ? null : rawIdle;
       // 編輯期間固定進入時的版型，避免播放狀態改變後把位移寫到另一份版型。
       const activity = editingLayout ? (editingLayout === 'now-playing' ? 'singing' : 'idle') : previewActivity;
       const trackStarted = !!data.current && data.currentTrackStarted !== false;
       if (activity === 'singing') {
         if (!trackStarted) {
-          data = { ...data, current: { id: 'preview-song', title: t('settings.setlist.previewSampleSong', { n: 1 }), playing: true } };
+          data = { ...data, current: { id: 'preview-song', entryId: 'preview-song', title: t('settings.setlist.previewSampleSong', { n: 1 }), playing: true }, currentTrackStarted: true };
         }
       } else if (activity === 'idle' || (!trackStarted && idleLayout)) {
         // 待命的曲目已經由伺服器排進 upcoming，避免同時顯示為「正在播放」。
@@ -1554,6 +1802,43 @@
           }
         }
       }
+    } else if (configuredSingle) {
+      const rawIdle = editingLayout && editingLayout !== configuredLayout ? editingLayout : setlistSnapshot?.idleLayout;
+      const idleLayout = rawIdle === 'same' ? configuredLayout : rawIdle;
+      const activity = editingLayout ? (editingLayout === configuredLayout ? 'singing' : 'idle') : previewActivity;
+      const trackStarted = !!data.current && data.currentTrackStarted !== false;
+      if (activity === 'singing') {
+        nextSingle = true;
+        if (!trackStarted) {
+          data = { ...data, current: { id: 'preview-song', entryId: 'preview-song', title: t('settings.setlist.previewSampleSong', { n: 1 }), playing: true }, currentTrackStarted: true };
+        }
+      } else if (activity === 'idle' || (!trackStarted && idleLayout)) {
+        // 閒聊分支一律用所選模板的完整清單模式，即使那套模板平常也設定了單曲。
+        data = { ...data, current: null };
+        if (idleLayout && Object.hasOwn(LAYOUTS, idleLayout)) {
+          nextLayout = idleLayout;
+          nextSingle = false;
+          if (activity === 'idle' && !data.songs?.length && !data.upcoming?.length) {
+            data.songs = [{ id: 'preview-done', title: t('settings.setlist.previewSampleSong', { n: 1 }) }];
+            data.upcoming = [{ title: t('settings.setlist.previewSampleSong', { n: 2 }) }];
+          }
+        } else {
+          nextSingle = true;
+        }
+      } else if (!trackStarted) {
+        // 預載下一首但尚未開唱：先不顯示該首的單曲卡。
+        data = { ...data, current: null };
+        nextSingle = true;
+      } else {
+        nextSingle = true;
+      }
+    }
+
+    const modeChanged = nextSingle !== effectiveSingleMode;
+    effectiveSingleMode = nextSingle;
+    if (modeChanged) {
+      clearSingleTransition();
+      singleShownKey = null;
     }
     model = normalize(data);
     const changed = nextLayout !== layoutId;
@@ -1594,9 +1879,15 @@
     const target = payload?.target || layoutId;
     const style = payload?.style || payload;
     const templateStyles = setlistSnapshot?.styles;
+    const prevMode = templateStyles?.[target]?.displayMode;
     if (templateStyles) {
       if (target === 'shared') return;
       if (Object.hasOwn(templateStyles, target)) templateStyles[target] = style;
+    }
+    // 切換目前模板的完整清單／單曲模式時，需要透過 renderSetlist 重新評估有效版型與閒聊分支。
+    if (target === effTarget(configuredLayout) && style && style.displayMode !== prevMode) {
+      renderSetlist({ refreshStyle: true });
+      return;
     }
     if (target !== effTarget(layoutId) && target !== 'shared') return;
     // 排版模式拖動中，伺服器回彈的是拖動途中較舊的框；以預覽本地的框為準（見 preview-layout-setlist.js）。

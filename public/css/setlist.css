@@ -2392,3 +2392,187 @@ html[data-sl-blocks][data-layout="round"] .sk-cols { translate: var(--sl-blx, 0p
 .sk-now.is-idle .sk-now-eye,
 .sk-now.is-idle .sk-now-ordinal { display: none; }
 .index-item.is-idle .index-number { visibility: hidden; }
+
+/* ═══════════════════════════════════════════
+   所有一般歌單模板的「單曲模式」與共用切歌轉場（data-sl-mode="single"）
+   - 收合已唱／未唱清單、計數、編號與空區塊，保留各模板原外觀、字體、配色與跑馬燈。
+   - 轉場作用於外層（.sl-single-ghost / .sl-single-enter），不干擾內部動畫與跑馬燈。
+   ═══════════════════════════════════════════ */
+/* 僅非 fill／非 film 才補 position:relative；fill（absolute; inset:0）與 film（fixed; inset:0）本來就已是定位容器 */
+html[data-sl-mode="single"]:not([data-sl-fit="fill"]):not([data-layout="film"]) #setlist-root { position: relative; }
+
+/* 經典資訊：收起左右兩欄與曲序，並取消 fill 模式的 flex 撐滿，讓正播卡乾淨獨立呈現 */
+html[data-sl-fit="fill"][data-sl-mode="single"][data-layout="classic"] .classic-shell,
+html[data-sl-mode="single"][data-layout="classic"] .classic-shell {
+  flex: 0 0 auto; height: auto; min-height: 0; align-content: start;
+}
+html[data-sl-mode="single"][data-layout="classic"] .classic-now { padding-bottom: 0; }
+html[data-sl-mode="single"][data-layout="classic"] .cl-cols,
+html[data-sl-mode="single"][data-layout="classic"] .classic-ordinal { display: none !important; }
+
+/* 五款皮膚（紙牌標籤／夜間霓虹／圓角氣泡／復古字卡／萬聖夜）：收起清單區與曲序 */
+html[data-sl-fit="fill"][data-sl-mode="single"] .sk-stage,
+html[data-sl-mode="single"] .sk-stage { align-items: flex-start; }
+html[data-sl-fit="fill"][data-sl-mode="single"][data-layout] .sk-shell,
+html[data-sl-mode="single"] .sk-shell { flex: 0 0 auto; height: auto; min-height: 0; }
+html[data-sl-mode="single"] .sk-cols,
+html[data-sl-mode="single"] .sk-stack,
+html[data-sl-mode="single"] .sk-now-ordinal { display: none !important; }
+html[data-sl-mode="single"][data-layout="pager"] .sk-shell::after { display: none; }
+
+/* 極簡兩排：隱藏上下兩排已唱／未唱膠囊，置中呈現正播卡 */
+html[data-sl-mode="single"][data-layout="simple"] .sm-row { display: none !important; }
+html[data-sl-mode="single"][data-layout="simple"] .sm-card { height: auto; min-height: 0; }
+
+/* 舞台訊號：隱藏右側待唱區與曲序，正播區獨占剩餘寬度 */
+html[data-sl-fit="fill"][data-sl-mode="single"][data-layout="signal"] .signal-strip,
+html[data-sl-mode="single"][data-layout="signal"] .signal-strip {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+html[data-sl-mode="single"][data-layout="signal"] .signal-next,
+html[data-sl-mode="single"][data-layout="signal"] .signal-ordinal { display: none !important; }
+
+/* 發車看板：隱藏下方站點路線條，保留頂部與正播橫帶 */
+html[data-sl-mode="single"][data-layout="flap"] .flap-strip { display: none !important; }
+html[data-sl-mode="single"][data-layout="flap"] .flap-board { gap: calc(6px * var(--sl-fit, 1)); }
+
+/* 卡片清單／終端機／排行榜／章節索引／手帳頁：隱藏曲序、計數與頁尾，收合多餘高度 */
+html[data-sl-fit="fill"][data-sl-mode="single"] .cards-stage,
+html[data-sl-fit="fill"][data-sl-mode="single"] .term-stage,
+html[data-sl-fit="fill"][data-sl-mode="single"] .bb-stage,
+html[data-sl-fit="fill"][data-sl-mode="single"] .index-stage,
+html[data-sl-fit="fill"][data-sl-mode="single"][data-layout="note"] .lay-stage,
+html[data-sl-mode="single"] .cards-stage,
+html[data-sl-mode="single"] .term-stage,
+html[data-sl-mode="single"] .bb-stage,
+html[data-sl-mode="single"] .index-stage,
+html[data-sl-mode="single"] .note-stage { align-items: flex-start; }
+html[data-sl-fit="fill"][data-sl-mode="single"][data-layout="cards"] .cards,
+html[data-sl-fit="fill"][data-sl-mode="single"][data-layout="terminal"] .terminal,
+html[data-sl-fit="fill"][data-sl-mode="single"][data-layout="billboard"] .billboard,
+html[data-sl-fit="fill"][data-sl-mode="single"][data-layout="index"] .index-sheet,
+html[data-sl-mode="single"] .cards,
+html[data-sl-mode="single"] .terminal,
+html[data-sl-mode="single"] .billboard,
+html[data-sl-mode="single"] .index-sheet,
+html[data-sl-mode="single"] .note-sheet { flex: 0 0 auto; height: auto; min-height: 0; }
+/* 章節索引隱藏曲序欄後，grid 欄數改為 3 欄（狀態線／歌名歌手／正在播放），避免歌名被擠到 2px 欄寬 */
+html[data-sl-fit="fill"][data-sl-mode="single"][data-layout="index"] .index-item,
+html[data-sl-mode="single"][data-layout="index"] .index-item {
+  grid-template-columns: calc(3px * var(--sl-fit, 1)) minmax(0, 1fr) auto;
+}
+html[data-sl-mode="single"] .card-num,
+html[data-sl-mode="single"] .t-num,
+html[data-sl-mode="single"] .bb-rank,
+html[data-sl-mode="single"] .index-number,
+html[data-sl-mode="single"] .index-total,
+html[data-sl-mode="single"] .note-nm-no,
+html[data-sl-mode="single"] .note-foot { display: none !important; }
+html[data-sl-mode="single"] .t-artist { opacity: .72; font-size: .88em; }
+html[data-sl-mode="single"][data-layout="note"] .note-sheet { padding-bottom: calc(18px * var(--sl-fit, 1)); }
+html[data-sl-mode="single"][data-layout="note"] .note-list { flex: 0 0 auto; min-height: 0; }
+
+/* 底片邊條：只留目前這一格框在片門裡，隱藏編號 */
+html[data-sl-mode="single"][data-layout="film"] .film-num { display: none !important; }
+
+/* 極簡歌單：隱藏底部已唱跑馬燈與曲序 */
+html[data-sl-mode="single"][data-layout="minimal-board"] .mb-foot,
+html[data-sl-mode="single"][data-layout="minimal-board"] .mb-num { display: none !important; }
+
+/* ── 共用外層轉場：退場副本疊在同一格內交叉切換，不擠版面 ── */
+#setlist-root > .sl-single-ghost {
+  position: absolute !important;
+  inset: 0 !important;
+  pointer-events: none !important;
+  z-index: 2;
+}
+#setlist-root > .sl-single-enter {
+  position: relative;
+  z-index: 3;
+}
+
+/* Group A (fade-up): 經典資訊、卡片清單、極簡兩排、圓角氣泡、極簡歌單 */
+html[data-sl-single-anim="fade-up"] #setlist-root > .sl-single-enter {
+  animation: sl-single-fade-up-in 340ms cubic-bezier(.2, .72, .2, 1) 70ms both;
+}
+html[data-sl-single-anim="fade-up"] #setlist-root > .sl-single-ghost.is-leaving {
+  animation: sl-single-fade-up-out 220ms ease-in both;
+}
+@keyframes sl-single-fade-up-in {
+  from { opacity: 0; transform: translateY(calc(12px * var(--sl-fit, 1))); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes sl-single-fade-up-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(calc(-8px * var(--sl-fit, 1))); }
+}
+
+/* Group B-1 (slide-h): 舞台訊號、排行榜 */
+html[data-sl-single-anim="slide-h"] #setlist-root > .sl-single-enter {
+  animation: sl-single-slide-h-in 360ms cubic-bezier(.22, .78, .22, 1) 70ms both;
+}
+html[data-sl-single-anim="slide-h"] #setlist-root > .sl-single-ghost.is-leaving {
+  animation: sl-single-slide-h-out 240ms ease-in both;
+}
+@keyframes sl-single-slide-h-in {
+  from { opacity: 0; transform: translateX(calc(-20px * var(--sl-fit, 1))); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes sl-single-slide-h-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(calc(20px * var(--sl-fit, 1))); }
+}
+
+/* Group B-2 (slide-v): 發車看板、底片邊條 */
+html[data-sl-single-anim="slide-v"] #setlist-root > .sl-single-enter {
+  animation: sl-single-slide-v-in 360ms cubic-bezier(.22, .78, .22, 1) 70ms both;
+}
+html[data-sl-single-anim="slide-v"] #setlist-root > .sl-single-ghost.is-leaving {
+  animation: sl-single-slide-v-out 240ms ease-in both;
+}
+@keyframes sl-single-slide-v-in {
+  from { opacity: 0; transform: translateY(calc(16px * var(--sl-fit, 1))); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes sl-single-slide-v-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(calc(-16px * var(--sl-fit, 1))); }
+}
+
+/* Group C (step): 終端機、章節索引、復古字卡 */
+html[data-sl-single-anim="step"] #setlist-root > .sl-single-enter {
+  animation: sl-single-step-in 300ms steps(4, end) 60ms both;
+}
+html[data-sl-single-anim="step"] #setlist-root > .sl-single-ghost.is-leaving {
+  animation: sl-single-step-out 180ms linear both;
+}
+@keyframes sl-single-step-in {
+  0% { opacity: 0; }
+  45% { opacity: .65; }
+  100% { opacity: 1; }
+}
+@keyframes sl-single-step-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* Group D (card-glow): 紙牌標籤、手帳頁、夜間霓虹、萬聖夜 */
+html[data-sl-single-anim="card-glow"] #setlist-root > .sl-single-enter {
+  animation: sl-single-card-in 380ms cubic-bezier(.2, .72, .2, 1) 70ms both;
+}
+html[data-sl-single-anim="card-glow"] #setlist-root > .sl-single-ghost.is-leaving {
+  animation: sl-single-card-out 240ms ease-in both;
+}
+@keyframes sl-single-card-in {
+  from { opacity: 0; transform: translateY(calc(8px * var(--sl-fit, 1))) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes sl-single-card-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(calc(-6px * var(--sl-fit, 1))) scale(.99); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-sl-single-anim] #setlist-root > .sl-single-enter { animation: none !important; }
+  html[data-sl-single-anim] #setlist-root > .sl-single-ghost.is-leaving { animation: none !important; opacity: 0; }
+}
