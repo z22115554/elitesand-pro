@@ -1,4 +1,5 @@
 [data-christmas-ended="true"] .christmas-card-recipient-field,
+[data-christmas-ended="true"] .christmas-card-line-field,
 [data-christmas-ended="true"] .christmas-card-source,
 [data-christmas-ended="true"] #christmas-start-tour,
 [data-christmas-ended="true"] > .seasonal-end-notice,
@@ -32,6 +33,8 @@
 #christmas-card-session,
 .christmas-card-entry textarea { border-radius: 4px; }
 .christmas-card-seconds { width: 5.5em; }
+.christmas-card-line-field { margin-top: 12px; margin-bottom: 0; }
+.christmas-card-line-field textarea { resize: vertical; min-height: 54px; border-radius: 4px; }
 
 .christmas-card-send-row { margin-top: 12px; }
 .christmas-card-send-row[hidden] { display: none; }

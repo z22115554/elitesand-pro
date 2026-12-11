@@ -7,6 +7,7 @@
   const canvas = el('signature');
   const pen = canvas.getContext('2d');
   const recipient = el('recipient');
+  const lineInput = el('line');
   const session = el('session');
   let state;
   let selected = '';
@@ -18,6 +19,7 @@
   let signatureVersion = 0;
   let signatureInput;
   let previewToken = 0;
+  let previewTimer = 0;
   let trackKey;
   let cutoffTimer;
 
@@ -40,18 +42,26 @@
     const rawStyle = el('style')?.value || 'classic';
     const style = rawStyle === 'random' ? 'classic' : rawStyle;
     const name = recipient.value.trim() || track?.requestedBy?.name || t('previewSampleName');
-    const title = track?.title || t('previewSampleSong');
-    const line = t('previewSampleLine');
+    const customLine = lineInput?.value.trim() || '';
+    const hasPlayingSong = !!(playback.playing && track);
+    const title = hasPlayingSong ? track.title : (customLine ? '' : t('previewSampleSong'));
+    const line = customLine || t('previewSampleLine');
+    const number = hasPlayingSong || !customLine ? Math.max(1, activeCards().length + 1) : null;
     const useSig = !!el('use-signature')?.checked;
     const sig = useSig ? (dirty ? canvas.toDataURL('image/png') : (signatureInput || '')) : '';
     try {
       const img = await ChristmasCardArt.picture(
-        { name, title, line, date: previewDate(), style, number: Math.max(1, activeCards().length + 1) },
+        { name, title, line, date: previewDate(), style, number },
         { signature: sig, t },
       );
       if (token !== previewToken) return;
       stage.replaceChildren(img);
     } catch (_) { /* 預覽失敗不影響送卡 */ }
+  }
+
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(renderPreview, 80);
   }
 
   function updateSend() {
@@ -61,13 +71,19 @@
     if (key !== trackKey) { recipient.value = ''; trackKey = key; }
     const fallback = track?.requestedBy?.name || '';
     recipient.placeholder = fallback || t('recipientPlaceholder');
-    const reason = !playback.playing || !track ? 'playing' : !(recipient.value.trim() || fallback) ? 'recipientMissing' : '';
-    el('send').disabled = !state?.active || sending || busy || !!reason;
+    const customLine = lineInput?.value.trim() || '';
+    const hasPlayingSong = !!(playback.playing && track);
+    const hasName = !!(recipient.value.trim() || (hasPlayingSong && fallback));
+    const reason = !customLine && !hasPlayingSong ? 'playingOrCustom' : !hasName ? 'recipientMissing' : '';
+    const sendBtn = el('send');
+    sendBtn.disabled = !state?.active || sending || busy || !!reason;
+    sendBtn.textContent = t(customLine ? 'sendCustom' : 'send');
+    delete sendBtn.dataset.i18n;
     el('send-hint').textContent = reason ? t(reason) : '';
     const names = new Set((AppShared.state.playlist || []).map((item) => item.requestedBy?.name).filter(Boolean));
     for (const card of state?.cards || []) if (card.session === state.current) names.add(card.name);
     el('names').replaceChildren(...[...names].map((name) => new Option(name, name)));
-    renderPreview();
+    schedulePreview();
   }
 
   function activeCards() {
@@ -111,7 +127,7 @@
       row.className = 'christmas-card-entry';
       const label = document.createElement('label');
       label.htmlFor = `xmas-line-${card.id}`;
-      label.textContent = `${card.name} · ${card.title} · ${t('number', { n: card.number })}`;
+      label.textContent = [card.name, card.title, card.number ? t('number', { n: card.number }) : ''].filter(Boolean).join(' · ');
       label.dataset.i18nSkip = '';
       const textarea = document.createElement('textarea');
       textarea.className = 'input';
@@ -199,19 +215,29 @@
 
   el('send').addEventListener('click', async () => {
     const { track, adjustedMs, playing } = AppShared.christmasCardPlayback();
-    if (!track || !playing || sending) return;
-    const name = recipient.value.trim() || track.requestedBy?.name;
+    const customLine = lineInput?.value.trim() || '';
+    const hasPlayingSong = !!(track && playing);
+    if ((!hasPlayingSong && !customLine) || sending) return;
+    const name = recipient.value.trim() || (hasPlayingSong ? track.requestedBy?.name : '');
     if (!name) { updateSend(); return; }
     sending = true;
     updateActions();
     try {
-      await change('send', { trackId: track.id, entryId: track.entryId, name, adjustedMs }, 'sent');
+      const ok = await change('send', {
+        trackId: hasPlayingSong ? track.id : null,
+        entryId: hasPlayingSong ? track.entryId : null,
+        name,
+        adjustedMs,
+        ...(customLine ? { line: customLine } : {}),
+      }, 'sent');
+      if (ok && lineInput && customLine) lineInput.value = '';
     } finally {
       sending = false;
       updateActions();
     }
   });
   recipient.addEventListener('input', updateSend);
+  lineInput?.addEventListener('input', updateSend);
   for (const id of ['style', 'seconds', 'use-signature']) el(id).addEventListener('change', () => { config(); renderPreview(); });
   session.addEventListener('change', () => { selected = session.value; render(); });
   el('generate').addEventListener('click', () => change('generate', null, 'generated'));
@@ -284,7 +310,7 @@
       }
       const signatures = new Map();
       const heading = t('for');
-      const numbers = cards.map((card) => t('number', { n: card.number }));
+      const numbers = cards.map((card) => (card.number ? t('number', { n: card.number }) : ''));
       for (const [index, card] of cards.entries()) {
         if (card.signatureId && !signatures.has(card.signatureId)) {
           const result = await request('image', { id: card.signatureId });

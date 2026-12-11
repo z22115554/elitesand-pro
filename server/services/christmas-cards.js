@@ -98,8 +98,9 @@ function createChristmasCards({ directory = dataDir, now = Date.now, endsAt = Da
   function makeCard(session, song, index, name, line, automatic) {
     const id = randomUUID();
     return {
-      id, session: sessionKey(session), date: day(session.startedAt ?? now()), number: index + 1,
-      name, title: clean(song.title, 500), line: clean(line, 1000),
+      id, session: sessionKey(session), date: day(session.startedAt ?? now()),
+      number: Number.isInteger(index) && index >= 0 ? index + 1 : null,
+      name, title: clean(song?.title, 500), line: clean(line, 1000),
       style: state.style === 'random' ? STYLES[parseInt(id.slice(0, 2), 16) % STYLES.length] : state.style,
       signatureId: state.useSignature ? state.signature : null, automatic,
     };
@@ -146,13 +147,22 @@ function createChristmasCards({ directory = dataDir, now = Date.now, endsAt = Da
 
   function send(session, track, data) {
     if (!active()) return { ok: false, reason: 'ended' };
-    if (!track || data?.trackId !== track.id || (data.entryId || null) !== (track.entryId || null)) return { ok: false, reason: 'playing' };
-    const name = clean(data.name ?? requester(track), 120);
-    if (!name) return { ok: false, reason: 'recipient' };
+    const customLine = clean(data?.line, 1000);
+    const matchesTrack = !!(track && data?.trackId === track.id && (data.entryId || null) === (track.entryId || null));
     const index = session.songs.length - 1;
     const song = session.songs[index];
-    if (song?.id !== track.id || (song.playlistEntryId || null) !== (track.entryId || null)) return { ok: false, reason: 'playing' };
-    const card = makeCard(session, track, index, name, currentLine(track, data.adjustedMs), false);
+    const matchesSession = matchesTrack && song?.id === track.id && (song.playlistEntryId || null) === (track.entryId || null);
+    if (!customLine && !matchesSession) return { ok: false, reason: 'playing' };
+    const name = clean(data?.name ?? (matchesTrack ? requester(track) : ''), 120);
+    if (!name) return { ok: false, reason: 'recipient' };
+    const card = makeCard(
+      session,
+      matchesSession ? track : null,
+      matchesSession ? index : null,
+      name,
+      customLine || currentLine(track, data.adjustedMs),
+      false,
+    );
     const gifted = { ...state.gifted, [card.session]: [...new Set([...(state.gifted[card.session] || []), recipientKey(name)])] };
     save({ ...state, gifted, cards: [...state.cards, card] });
     queue.push({ card, seconds: state.seconds });
