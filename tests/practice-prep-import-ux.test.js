@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
-const read = name => readFileSync(join(__dirname, '../public/js', name), 'utf8');
+const read = name => readFileSync(join(__dirname, '../public/js', name), 'utf8').replace(/\r\n/g, '\n');
 const source = read('app-practice.js');
 
 function fixture(start, polls = [], selected = 'song') {

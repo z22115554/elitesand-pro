@@ -306,7 +306,7 @@ test('suspended contexts and missing acknowledgements release ports within a bou
 });
 
 test('retired vocal graph drains its compensation delay and cannot disconnect the next song', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('  function retireVocalsChain()');
   const end = source.indexOf('  /** 練唱示範', start);
   assert.ok(start > 0 && end > start);
@@ -356,7 +356,7 @@ test('stop and dispose bound sample discontinuities at eight phases on both real
 });
 
 test('the panel drives both real stem engines at common frames despite skew in message delivery', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8').replace(/\r\n/g, '\n');
   const extract = (start, end) => {
     const from = source.indexOf(start);
     const until = source.indexOf(end, from + start.length);
@@ -430,7 +430,7 @@ test('the panel drives both real stem engines at common frames despite skew in m
 });
 
 test('two-output calibration shares a graph pulse and stops scheduling after the reference is closed', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('  function applyDualSyncOffset(');
   const end = source.indexOf('  // 對外入口（UI 接線在 public/js/nav.js', start);
   assert.ok(start >= 0 && end > start);
