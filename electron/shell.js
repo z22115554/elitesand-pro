@@ -2119,6 +2119,20 @@ function createElectronShell({
     } else {
       await resolveAiStorageForStart();
     }
+    // 換機備份還原：同 AI 元件搬移，在 cold start 且擁有 server 權限時，於啟動 server 之前套用。
+    try {
+      const { applyPendingRestoreIfNeeded } = require(path.join(projectRoot, 'server', 'services', 'backup-restore-apply'));
+      const { APP_VERSION } = require(path.join(projectRoot, 'server', 'utils', 'app-version'));
+      const restoreOutcome = applyPendingRestoreIfNeeded({
+        dataDir: getRuntimePaths(app.getPath('userData')).dataDir,
+        appVersion: APP_VERSION,
+      });
+      if (restoreOutcome?.applied && !restoreOutcome.ok) {
+        console.error('[Backup restore] queued restore failed:', restoreOutcome.error || 'unknown');
+      }
+    } catch (error) {
+      console.error('[Backup restore] startup check failed:', error?.message || error);
+    }
     startServer();
     return { reused: false, health: await waitForHealthyServer(), portFallback };
   }

@@ -1755,6 +1755,15 @@ dialog.electron-close-modal {
 #ai-storage-card .switch-row > .btn { flex-shrink: 0; }
 #ai-storage-card .ai-storage-detail { margin-top: 4px; }
 
+/* 換機備份與還原（app-settings-backup.js）：沿用直播控台細線面板與琥珀強調 */
+.backup-summary-wrap { flex: 1; min-width: 0; }
+.backup-panel { margin-top: 12px; padding: 12px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 3px; }
+.backup-panel--pending { border-color: var(--accent); }
+.backup-panel.is-error { border-color: var(--danger); }
+#machine-backup-card .backup-warnings { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-dim); line-height: 1.55; }
+#machine-backup-card .backup-warnings li + li { margin-top: 4px; }
+#backup-status-msg.is-error { color: var(--danger); }
+
 /* 加寬彈窗（詳細設定）：近全螢幕、左預覽右多欄 */
 .modal-wide .modal-card { max-width: 1180px; width: 96vw; max-height: 90vh; }
 .modal-split { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 24px; padding: 18px 22px; overflow-y: auto; }

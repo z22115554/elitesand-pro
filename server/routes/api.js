@@ -124,6 +124,7 @@ router.use(require('./api/separation'));
 router.use(require('./api/audio-restore'));
 router.use(require('./api/mac-beta-diag'));
 router.use(require('./api/player-mode'));
+router.use(require('./api/backup'));
 
 // ─── 本地檔案上傳 ───
 router.post('/upload', requirePin, receiveAudioUpload, async (req, res) => {
