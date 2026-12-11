@@ -48,7 +48,7 @@
     lyricsStatus: $('pm-lyrics-status'), swap: $('pm-lyrics-swap'),
     offsetValue: $('pm-offset-value'), align: $('pm-offset-align'), offsetReset: $('pm-offset-reset'),
     tiles: $('pm-tiles'), copyObs: $('pm-copy-obs'),
-    reqMode: $('pm-req-mode'), reqOffline: $('pm-req-offline'), reqList: $('pm-req-list'),
+    reqMode: $('pm-req-mode'), reqOffline: $('pm-req-offline'), reqOpenTwitch: $('pm-req-open-twitch'), reqSettings: $('pm-req-settings'), reqList: $('pm-req-list'),
     barArt: $('pm-bar-art'), barTitle: $('pm-bar-title'), barArtist: $('pm-bar-artist'),
     full: $('pm-full'), fullArt: $('pm-full-art'), fullTitle: $('pm-full-title'), fullArtist: $('pm-full-artist'), fullLyrics: $('pm-full-lyrics'),
     fullOpen: $('pm-full-open'), fullToggle: $('pm-full-toggle'), fullClose: $('pm-full-close'),
@@ -1675,7 +1675,8 @@
     if (!els.reqMode) return;
     const connected = !!requests.twitch?.connected;
     els.reqMode.hidden = !connected;
-    els.reqOffline.hidden = connected;
+    if (els.reqSettings) els.reqSettings.hidden = !connected;
+    if (els.reqOffline) els.reqOffline.hidden = connected;
     els.reqMode.querySelectorAll('[data-pm-req-mode]').forEach((button) => {
       const on = button.dataset.pmReqMode === requests.requestMode;
       button.setAttribute('aria-checked', on ? 'true' : 'false');
@@ -1721,6 +1722,11 @@
         button(t('playerMode.requests.action.end'), 'pm-mini', () => placeRequest(item, 'end')),
         button(t('playerMode.requests.action.reject'), 'pm-mini pm-mini--danger', () => rejectRequest(item)),
       );
+      if (item.videoId) {
+        const blockBtn = button(t('playerMode.requests.action.block'), 'pm-mini pm-mini--danger', () => blockRequest(item));
+        blockBtn.title = t('playerMode.requests.action.blockHint');
+        acts.append(blockBtn);
+      }
     }
     row.append(info, acts);
     return row;
@@ -1750,6 +1756,31 @@
     if (result.ok) toast(t(item.source === 'channel-points' ? 'playerMode.requests.toast.rejectedRefund' : 'playerMode.requests.toast.rejected'), 'info');
     else toast(t('playerMode.requests.toast.syncFailed'), 'error');
   }
+
+  async function blockRequest(item) {
+    if (reqBusy.has(item.requestId)) return;
+    reqBusy.add(item.requestId);
+    renderRequests();
+    const result = await send('player:request:block', { requestId: item.requestId });
+    reqBusy.delete(item.requestId);
+    renderRequests();
+    if (result.ok) {
+      toast(t(item.source === 'channel-points' ? 'playerMode.requests.toast.blockedRefund' : 'playerMode.requests.toast.blocked', { title: item.title || '' }), 'info');
+      if (result.synced === false) toast(t('playerMode.requests.toast.syncMismatch'), 'warning');
+    } else if (result.code === 'SETTLEMENT_FAILED') {
+      toast(t('playerMode.requests.toast.syncFailed'), 'error');
+    } else {
+      toast(t('playerMode.toast.failed', { message: result.code || '' }), 'error');
+    }
+  }
+
+  function openTwitchSettings() {
+    document.querySelector('.nav-item[data-nav="twitch"]')?.click();
+    if (switcher.current() !== 'live' || switcher.pending()) switcher.request('live');
+  }
+
+  els.reqOpenTwitch?.addEventListener('click', openTwitchSettings);
+  els.reqSettings?.addEventListener('click', openTwitchSettings);
 
   els.reqMode?.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-pm-req-mode]');

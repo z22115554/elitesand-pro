@@ -4493,7 +4493,11 @@
               <button type="button" role="radio" aria-checked="false" data-pm-req-mode="review" data-i18n="playerMode.requests.mode.review" title="點歌先排在這裡，由你決定要不要放" data-i18n-title="playerMode.requests.modeHint.review">我來決定</button>
               <button type="button" role="radio" aria-checked="false" data-pm-req-mode="auto" data-i18n="playerMode.requests.mode.auto" title="符合點歌規則的歌直接插在這首後面，照點歌順序播" data-i18n-title="playerMode.requests.modeHint.auto">直接插歌</button>
             </div>
-            <p id="pm-req-offline" class="pm-hint pm-req-offline" data-i18n="playerMode.requests.needTwitch" hidden>觀眾點歌要先在直播模式的 Twitch 頁連上 Twitch。</p>
+            <button id="pm-req-settings" class="pm-link-btn pm-req-settings" type="button" data-i18n="playerMode.requests.openSettings" title="切回直播模式的 Twitch 頁調整點歌規則與黑名單" data-i18n-title="playerMode.requests.openSettingsHint" hidden>點歌規則</button>
+            <div id="pm-req-offline" class="pm-req-offline" hidden>
+              <p class="pm-hint pm-req-offline-text" data-i18n="playerMode.requests.needTwitch">觀眾點歌要先在直播模式的 Twitch 頁連上 Twitch。</p>
+              <button id="pm-req-open-twitch" class="pm-mini pm-req-open-twitch" type="button" data-i18n="playerMode.requests.openTwitch">前往設定 Twitch</button>
+            </div>
           </div>
           <div id="pm-req-list" class="pm-req-list" role="list" aria-label="待決定的點歌" data-i18n-aria-label="playerMode.requests.listLabel" data-i18n-skip hidden></div>
         </section>

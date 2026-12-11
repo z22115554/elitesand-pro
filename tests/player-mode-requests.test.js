@@ -84,16 +84,21 @@ function setup({ settings = {}, requestMode = 'review' } = {}) {
     emitSetlist() {},
   };
   const dataDir = freshDir('data');
+  let twitch = null;
   const player = createPlayerMode({
     io, ctx, dataDir, downloadsDir: process.env.ELITESAND_DOWNLOADS_DIR,
     libraryStore: fakeLibrary,
     getAudioProcessor: () => ({ resolveTrackIdentity: ({ title }) => ({ title, artist: '' }) }),
     getLyricsEngine: () => ({ parseByType: () => [] }),
     getRomanizer: () => ({ needsRomanization: () => false }),
+    saveRequestSettings: async (nextSettings) => {
+      ctx.playState.twitchRequestSettings = nextSettings;
+      if (twitch) twitch.setRequestSettings(nextSettings);
+      player.recheckBlacklist();
+    },
     saveDebounceMs: 1,
   });
   const panelEvents = [];
-  let twitch = null;
   const requests = createPlayerRequests({
     getPlayerMode: () => player,
     getTwitchService: () => twitch,
@@ -421,4 +426,71 @@ test('收歌方式記住：重開後還是同一個；不認得的值不收', ()
   f.player.saveNow();
   const document = JSON.parse(fs.readFileSync(path.join(f.dataDir, 'player-mode.json'), 'utf8'));
   assert.equal(document.requestMode, 'auto');
+});
+
+// ════════════════════════ 拒絕並加入黑名單（不再播放） ════════════════════════
+
+test('不再播放（block）：加入影片黑名單、拒絕並退款，同時清掉待確認區裡同影片的其他點歌，且不影響別首歌與直播', async () => {
+  const f = setup({ requestMode: 'review', settings: { duplicateScope: 'allow' } });
+  await chat(f, 'live0000001', { user: 'liveViewer' });
+  const liveBefore = liveSnapshot(f);
+
+  f.player.setMode('player');
+  startQueue(f, ['aaaaaaaaaa1']);
+  await points(f, 'strike00001', { user: 'u1' });
+  await points(f, 'strike00001', { user: 'u2' });
+  await chat(f, 'bbbbbbbbbb2', { user: 'u3' });
+  assert.equal(f.requests.list().length, 3);
+
+  const [firstStrike] = f.requests.list().filter((item) => item.videoId === 'strike00001');
+  const result = await f.requests.block(firstStrike.requestId);
+  assert.equal(result.ok, true);
+  assert.equal(result.synced, true);
+  assert.equal(result.exists, false);
+
+  // 黑名單已加入該影片規則（帶歌名、管理員不豁免）
+  const addedRule = f.ctx.playState.twitchRequestSettings.blacklist.find((r) => r.type === 'video' && r.value === 'strike00001');
+  assert.ok(addedRule, '應新增影片黑名單規則');
+  assert.equal(addedRule.reason, VIDEOS.strike00001.title);
+  assert.equal(addedRule.moderatorExempt, false);
+
+  // 兩筆同影片的點歌都被拒絕並退款，另一首無關點歌留下
+  assert.deepEqual(f.requests.list().map((item) => item.videoId), ['bbbbbbbbbb2']);
+  assert.deepEqual(f.redemptions.map((r) => r.status), ['CANCELED', 'CANCELED']);
+  const blockedNotices = f.panelEvents.filter((e) => e.event === 'player:request:notice' && e.payload.kind === 'blocked');
+  assert.equal(blockedNotices.length, 2, '兩筆被黑名單拒絕的點歌各發一次通知');
+
+  // 之後再點同一首直接被黑名單擋掉
+  assert.equal(await chat(f, 'strike00001', { user: 'u4' }), false);
+  assert.equal(f.replies.at(-1).key, 'blockedRequest');
+
+  // 直播清單與直播待確認區完全不動
+  f.player.setMode('live');
+  assert.equal(liveSnapshot(f), liveBefore);
+});
+
+test('不再播放（block）：找不到、非播放模式、已放進佇列、缺少影片 ID 或無效參數都安全回錯不拋例外', async () => {
+  const f = setup({ requestMode: 'review' });
+  // 直播模式的點歌：不能用播放模式的 block 動到
+  await chat(f, 'aaaaaaaaaa1', { user: 'liveViewer' });
+  const liveReq = f.twitch.getPendingRequests()[0];
+
+  assert.deepEqual(await f.requests.block(''), { ok: false, code: 'NOT_FOUND' });
+  assert.deepEqual(await f.requests.block(null), { ok: false, code: 'NOT_FOUND' });
+  assert.deepEqual(await f.requests.block('missing-id'), { ok: false, code: 'NOT_FOUND' });
+  assert.deepEqual(await f.requests.block(liveReq.requestId), { ok: false, code: 'NOT_FOUND' });
+
+  f.player.setMode('player');
+  await chat(f, 'xxxxxxxxxx1', { user: 'u1' });
+  const [req] = f.requests.list();
+  // 模擬已放進佇列（只剩結算重試）
+  const raw = f.twitch.pendingRequests.get(req.requestId);
+  raw.importResult = { success: true };
+  assert.deepEqual(await f.requests.block(req.requestId), { ok: false, code: 'ALREADY_PLACED' });
+
+  // 模擬缺少 videoId
+  raw.importResult = null;
+  raw.videoId = '';
+  assert.deepEqual(await f.requests.block(req.requestId), { ok: false, code: 'NO_VIDEO_ID' });
+  assert.equal(f.ctx.playState.twitchRequestSettings.blacklist.length, 0);
 });

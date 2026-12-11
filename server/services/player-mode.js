@@ -1400,9 +1400,9 @@ function createPlayerMode({
 
   // ═══════════════════════ 黑名單 ═══════════════════════
 
-  async function addToBlacklist(key) {
+  async function addToBlacklist(key, { title = '' } = {}) {
     if (typeof saveRequestSettings !== 'function') return { ok: false, code: 'UNAVAILABLE' };
-    const item = queue.items().find((it) => it.key === key) || findRecommended(key) || normalizeItem({ key });
+    const item = queue.items().find((it) => it.key === key) || findRecommended(key) || normalizeItem({ key, title });
     if (!item) return { ok: false, code: 'NOT_FOUND' };
     const meta = metadataFor(item);
     if (!meta.videoId) return { ok: false, code: 'NO_VIDEO_ID' };

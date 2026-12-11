@@ -364,3 +364,24 @@ test('two completed blacklist actions update their own rows without overwriting 
   assert.equal(f.context.viewItems[259].status, 'blocked');
   assert.equal(f.context.viewItems[7], f.items[7]);
 });
+
+test('播放模式觀眾點歌 UI：未連 Twitch 可直接跳往設定頁、已連可開點歌規則、待決定列有「不再播放」並走 player:request:block', () => {
+  const html = read('public/index.html');
+  const reqStart = html.indexOf('id="pm-requests"');
+  const reqEnd = html.indexOf('</section>', reqStart);
+  assert.ok(reqStart > 0 && reqEnd > reqStart);
+  const reqHtml = html.slice(reqStart, reqEnd);
+  assert.ok(reqHtml.includes('id="pm-req-open-twitch"'), '未連 Twitch 區塊應有跳轉按鈕');
+  assert.ok(reqHtml.includes('id="pm-req-settings"'), '已連 Twitch 標頭應有點歌規則按鈕');
+
+  const js = read('public/js/player-mode.js');
+  assert.ok(js.includes("document.querySelector('.nav-item[data-nav=\"twitch\"]')?.click()"), '跳轉按鈕應導向 Twitch 分頁');
+  assert.ok(js.includes("switcher.request('live')"), '跳轉按鈕應切回直播模式');
+  assert.ok(js.includes("els.reqOpenTwitch?.addEventListener('click', openTwitchSettings)"));
+  assert.ok(js.includes("els.reqSettings?.addEventListener('click', openTwitchSettings)"));
+  assert.ok(js.includes("'playerMode.requests.action.block'"), '待決定列應有「不再播放」按鈕');
+  assert.ok(js.includes("send('player:request:block'"), '「不再播放」應送 player:request:block');
+
+  const handlers = read('server/routes/handlers/player-mode.js');
+  assert.match(handlers, /on\('player:request:block'/);
+});

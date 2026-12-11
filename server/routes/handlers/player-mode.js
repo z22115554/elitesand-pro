@@ -122,6 +122,7 @@ function registerPlayerModeHandlers(io, socket, { getPlayerMode, getPlayerReques
     return requests() ? requests().place(String(obj(data).requestId || ''), placement) : { ok: false, code: 'UNAVAILABLE' };
   });
   on('player:request:reject', (_service, data) => (requests() ? requests().reject(String(obj(data).requestId || '')) : { ok: false, code: 'UNAVAILABLE' }));
+  on('player:request:block', (_service, data) => (requests() ? requests().block(String(obj(data).requestId || '')) : { ok: false, code: 'UNAVAILABLE' }));
 }
 
 module.exports = registerPlayerModeHandlers;
