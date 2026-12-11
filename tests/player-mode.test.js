@@ -1223,3 +1223,76 @@ test('本機暫存的歌詞徽章跟隨補寫、覆寫、淘汰與重新載入',
   cache.add(id, { filename, ...word });
   assert.equal(cache.readLyricLevel(id), 'word');
 });
+
+test('我的歌單：本機 API 忽略被較新刷新取代或連結已移除的舊回覆', { timeout: 10000 }, async (t) => {
+  const express = require('express');
+  const { once } = require('node:events');
+  const playerModule = require('../server/services/player-mode');
+  const audio = fakeAudioProcessor();
+  const details = (title, id) => ({ title, entries: [{ title, id }] });
+  const requests = [];
+  let onRead;
+  audio.getPlaylistDetails = () => new Promise((resolve, reject) => {
+    requests.push({ resolve, reject });
+    onRead?.();
+  });
+  const { player, dataDir, io } = makePlayer({ audio });
+  const url = 'https://www.youtube.com/playlist?list=PLrefreshRace';
+  const adding = player.addPlaylist(url);
+  requests.shift().resolve(details('原本', 'aaaaaaaa'));
+  const id = (await adding).playlist.id;
+
+  playerModule.setActive(player);
+  t.after(() => playerModule.setActive(null));
+  const app = express();
+  app.use('/api', require('../server/routes/api/player-mode'));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    for (const request of requests.splice(0)) request.resolve({ entries: [] });
+    server.closeAllConnections();
+    return new Promise(done => server.close(done));
+  });
+  const root = 'http://127.0.0.1:' + server.address().port + '/api/player/playlists/';
+  async function refresh(id) {
+    const read = new Promise(resolve => { onRead = resolve; });
+    const reply = fetch(root + id + '/refresh', { method: 'POST' }).then(async res => ({ status: res.status, ...await res.json() }));
+    await read;
+    return { reply, upstream: requests[requests.length - 1] };
+  }
+  const count = () => io.count(CONTROL_ROOM, 'player:state');
+  const before = count();
+  const first = await refresh(id);
+  const second = await refresh(id);
+  second.upstream.resolve(details('較新的清單', 'bbbbbbbb'));
+  assert.equal((await second.reply).status, 200);
+  first.upstream.resolve(details('晚到的舊清單', 'cccccccc'));
+  assert.deepEqual(await first.reply, { status: 400, success: false, code: 'PLAYLIST_REFRESH_SUPERSEDED' });
+  assert.equal(count() - before, 1);
+  const savedItems = () => makePlayer({ audio, dataDir }).player.getPlaylist(id)?.items.map(item => item.key);
+  assert.deepEqual(savedItems(), ['yt:bbbbbbbb']);
+
+  const slow = await refresh(id);
+  const empty = await refresh(id);
+  empty.upstream.resolve({ entries: [] });
+  assert.equal((await empty.reply).code, 'EMPTY_PLAYLIST');
+  slow.upstream.reject(new Error('stale fixture failure'));
+  assert.equal((await slow.reply).code, 'PLAYLIST_REFRESH_SUPERSEDED');
+  assert.deepEqual(savedItems(), ['yt:bbbbbbbb']);
+
+  const failed = await refresh(id);
+  failed.upstream.reject(new Error('current fixture failure'));
+  assert.equal((await failed.reply).code, 'PLAYLIST_READ_FAILED');
+  const retry = await refresh(id);
+  retry.upstream.resolve(details('重試成功', 'dddddddd'));
+  assert.equal((await retry.reply).status, 200);
+  assert.deepEqual(savedItems(), ['yt:dddddddd']);
+
+  const whileRemoved = await refresh(id);
+  assert.equal(player.removePlaylist(id).ok, true);
+  const afterRemove = count();
+  whileRemoved.upstream.resolve(details('已移除的清單', 'eeeeeeee'));
+  assert.equal((await whileRemoved.reply).code, 'PLAYLIST_REFRESH_SUPERSEDED');
+  assert.equal(count(), afterRemove);
+  assert.equal(savedItems(), undefined);
+});

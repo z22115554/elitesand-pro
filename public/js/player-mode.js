@@ -673,6 +673,7 @@
     try {
       const res = await PinAuth.fetchWithPin(`/api/player/playlists/${encodeURIComponent(playlist.id)}/refresh`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
+      if (data.code === 'PLAYLIST_REFRESH_SUPERSEDED') return;
       if (!res.ok || !data.success) throw new Error(data.error || data.code || String(res.status));
       toast(t('playerMode.playlist.refreshed', { title: data.playlist.title }), 'success');
       if (view.kind === 'playlist' && view.id === playlist.id) openPlaylist(playlist.id);

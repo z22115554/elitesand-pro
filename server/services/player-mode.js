@@ -1329,18 +1329,32 @@ function createPlayerMode({
     try { return await task; } finally { playlistAddsInFlight.delete(playlistId); }
   }
 
+  // 同一份已存歌單只接受最新一次刷新；移除的舊物件也不能落盤。
+  const refreshOwners = new WeakMap();
   async function refreshPlaylist(id) {
     const playlist = playlists.find((pl) => pl.id === id);
     if (!playlist) return { ok: false, code: 'NOT_FOUND' };
-    const { title, entries } = await readPlaylist(playlist.url);
-    if (!entries.length) return { ok: false, code: 'EMPTY_PLAYLIST' };
-    playlist.title = title || playlist.title;
-    playlist.entries = entries;
-    playlist.count = entries.length;
-    playlist.updatedAt = now();
-    saveNow();
-    emitState();
-    return { ok: true, playlist: playlistSummary(playlist) };
+    const owner = Symbol();
+    refreshOwners.set(playlist, owner);
+    const isCurrent = () => refreshOwners.get(playlist) === owner && playlists.includes(playlist);
+    const superseded = { ok: false, code: 'PLAYLIST_REFRESH_SUPERSEDED' };
+    try {
+      const { title, entries } = await readPlaylist(playlist.url);
+      if (!isCurrent()) return superseded;
+      if (!entries.length) return { ok: false, code: 'EMPTY_PLAYLIST' };
+      playlist.title = title || playlist.title;
+      playlist.entries = entries;
+      playlist.count = entries.length;
+      playlist.updatedAt = now();
+      saveNow();
+      emitState();
+      return { ok: true, playlist: playlistSummary(playlist) };
+    } catch (error) {
+      if (!isCurrent()) return superseded;
+      throw error;
+    } finally {
+      if (refreshOwners.get(playlist) === owner) refreshOwners.delete(playlist);
+    }
   }
 
   /** 只忘掉這個連結；不刪任何音檔、不動 YouTube 上的清單。 */
