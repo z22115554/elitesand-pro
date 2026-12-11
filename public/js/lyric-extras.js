@@ -2073,8 +2073,8 @@
   // 正在跑的那一次邊查邊交搜尋（同時只有一個）
   let pickerLive = null;
 
-  function pickerSearchKey(track, artist, title) {
-    return `${track?.id || ''}\u0000${artist.trim()}\u0000${title.trim()}`;
+  function pickerSearchKey(track, artist, title, duration) {
+    return `${track?.id || ''}\u0000${artist.trim()}\u0000${title.trim()}\u0000${duration}`;
   }
 
   // 選擇器平常內嵌在直播頁準備區；從別的頁（例如歌曲庫）打開時，那一頁的 view 是 display:none，
@@ -2167,7 +2167,7 @@
       title: title.trim(),
       duration: Math.round((pickerCurrentTrack && pickerCurrentTrack.duration) || 0),
     };
-    const cacheKey = pickerSearchKey(pickerCurrentTrack, payload.artist, payload.title);
+    const cacheKey = pickerSearchKey(pickerCurrentTrack, payload.artist, payload.title, payload.duration);
     pickerActiveSearchKey = cacheKey;
     const cached = pickerSearchCache.get(cacheKey);
     if (cached) {

@@ -318,3 +318,79 @@ test('伺服器兩分鐘內查過同樣的字（只送一次 done）：整批畫
   assert.ok(h.body.children[0].classList.contains('picker-health-notice'));
   assert.equal(h.status(), null);
 });
+
+
+test('selecting a candidate only dismisses the picker view that it came from', async (t) => {
+  async function deliver(h, name) {
+    const req = h.requests.at(-1);
+    req.send({ type: 'done', success: true, candidates: [candidate(name, 'betterlyrics', name, 0)] });
+    req.close();
+    await h.tick();
+  }
+  for (const action of ['new-song', 'reopen-same-song', 'new-query', 'player-callback']) {
+    await t.test(action, async () => {
+      const h = page();
+      const other = { ...TRACK, id: 't2', title: '另一首' };
+      let playerApplied = 0;
+      const options = action === 'player-callback' ? { onApply: () => { playerApplied++; h.picker.open(other); } } : {};
+      h.picker.open(TRACK, options);
+      await deliver(h, '原候選');
+      h.cards()[0].click();
+      assert.equal(action === 'player-callback' ? playerApplied : h.applied.length, 1);
+      assert.equal(h.dismissals.length, 1);
+
+      if (action === 'new-song') h.picker.open(other);
+      if (action === 'reopen-same-song') { h.picker.close(); h.picker.open(TRACK); }
+      if (action === 'new-query') { h.setTitle('另一個搜尋詞'); h.picker.search(); }
+      if (action !== 'reopen-same-song') await deliver(h, '新候選');
+      const card = h.cards()[0];
+      h.dismissals.shift()();
+      assert.equal(h.modal.hidden, false);
+      assert.equal(h.cards()[0], card);
+
+      h.cards()[0].click();
+      h.dismissals.shift()();
+      assert.equal(h.modal.hidden, true, 'the current selection can still dismiss its own view');
+    });
+  }
+});
+
+test('updated track duration does not reuse candidates cached before the duration was known', async () => {
+  const h = page();
+  h.picker.open({ ...TRACK, duration: 0 });
+  const unknown = h.requests[0];
+  unknown.send({ type: 'done', success: true, candidates: [candidate('long', 'betterlyrics', '長版本', 0)] });
+  unknown.close(); await h.tick();
+  h.picker.close();
+  h.picker.open({ ...TRACK, duration: 0 });
+  assert.equal(h.requests.length, 1, 'unchanged duration still reuses the cache');
+  h.picker.close();
+
+  h.picker.open({ ...TRACK, duration: 195.25 });
+  assert.deepEqual(h.requests.map(r => r.payload.duration), [0, 195]);
+  assert.equal(h.cards().length, 0, 'old candidates are not selectable while the new duration is checked');
+  const known = h.requests[1];
+  known.send({ type: 'done', success: true, candidates: [candidate('short', 'betterlyrics', '短版本', 0, { durationMatch: true })] });
+  known.close(); await h.tick();
+  assert.deepEqual(h.sources(), ['短版本']);
+  assert.match(h.cards()[0].innerHTML, /時長吻合/);
+  h.picker.close();
+  h.picker.open({ ...TRACK, duration: 195.49 });
+  assert.equal(h.requests.length, 2, 'equivalent rounded requests share the same result');
+  assert.deepEqual(h.sources(), ['短版本']);
+});
+
+test('reopening for a corrected duration replaces an in-flight query with otherwise identical inputs', async () => {
+  const h = page();
+  h.picker.open(TRACK);
+  h.requests[0].send({ type: 'update', success: true, candidates: [candidate('short', 'betterlyrics', '舊時長', 0)] });
+  await h.tick();
+  h.picker.close();
+  h.picker.open({ ...TRACK, duration: 239 });
+  assert.deepEqual(h.requests.map(r => r.payload.duration), [200, 239]);
+  assert.equal(h.requests[0].aborted, true);
+  assert.equal(h.cards().length, 0);
+  h.requests[1].send({ type: 'done', success: true, candidates: [candidate('long', 'betterlyrics', '新時長', 0)] });
+  h.requests[1].close(); await h.tick();
+  assert.deepEqual(h.sources(), ['新時長']);
+});
