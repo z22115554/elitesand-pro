@@ -119,6 +119,7 @@ test('panel UI, NEW badge, and 5-locale i18n contracts are complete with zero em
     'settings.setlist.displayModeSingle',
     'settings.setlist.idleLayoutTemplateStandby',
     'settings.setlist.idleLayoutSameFull',
+    'templatePreview.setlistToggle',
   ];
   const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
   for (const key of keys) {
@@ -126,4 +127,30 @@ test('panel UI, NEW badge, and 5-locale i18n contracts are complete with zero em
     assert.ok(lineMatch, `i18n key ${key} must exist`);
     assert.equal(emoji.test(lineMatch[1]), false, `i18n key ${key} must not contain emoji`);
   }
+});
+
+test('setlist & lyrics pickers: always expanded, persisted collapse state, and 17 static WebP setlist previews', () => {
+  const slim = read('public/js/output-slim.js');
+  const previewsJs = read('public/js/template-picker-previews.js');
+  const badges = read('public/js/new-badges.js');
+
+  assert.equal(slim.includes('collapsibleGallery'), false, 'output-slim.js must keep both galleries always expanded');
+  assert.ok(slim.includes('elitesand:oslim-open:') && slim.includes('persistDetails') && slim.includes('persistIntentAccordion'),
+    'output-slim.js must persist collapse/expand state for both lyrics and setlist settings');
+  assert.ok(previewsJs.includes('initSetlistPreviews') && previewsJs.includes('elitesand.setlistPreviews') && previewsJs.includes('elitesand:oslim-open:lyrics:about'),
+    'template-picker-previews.js must enhance setlist previews and persist toggle/about state');
+  assert.ok(badges.includes("'setlist-previews':"), 'setlist-previews NEW badge must be registered');
+
+  const dir = path.join(ROOT, 'public', 'assets', 'setlist-previews');
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  const all17 = [...GENERAL_16, 'now-playing'];
+  let totalBytes = 0;
+  for (const id of all17) {
+    assert.ok(manifest.items[id], `setlist preview missing from manifest: ${id}`);
+    const buf = fs.readFileSync(path.join(dir, `${id}.webp`));
+    assert.equal(buf.toString('ascii', 0, 4), 'RIFF', `${id}.webp must be RIFF`);
+    assert.equal(buf.toString('ascii', 8, 12), 'WEBP', `${id}.webp must be WEBP`);
+    totalBytes += buf.length;
+  }
+  assert.ok(totalBytes < 512 * 1024, `17 setlist previews should stay compact (<512KB), got ${totalBytes}`);
 });

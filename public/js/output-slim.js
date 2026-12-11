@@ -87,28 +87,41 @@
     });
   }
 
-  // 樣式縮圖：先露 6 個，其餘收在「全部 N 種」；目前選的那個永遠看得到。
-  // 按鈕整列寬、緊貼在縮圖正下方（2026-11-28 使用者：原本小小一顆擠在「儲存外觀」旁邊，找不到）
-  function collapsibleGallery(picker, cardSelector, toggleHost) {
-    const btn = el('button', 'btn oslim-more', { type: 'button' });
-    let expanded = false;
-    function render() {
-      const cards = Array.from(picker.querySelectorAll(cardSelector)).filter((c) => !c.hidden);
-      cards.forEach((card, i) => {
-        const active = card.classList.contains('active') || card.classList.contains('is-selected') || card.getAttribute('aria-checked') === 'true';
-        const fold = !expanded && i >= 6 && !active;
-        if (card.classList.contains('oslim-folded') !== fold) card.classList.toggle('oslim-folded', fold);
-      });
-      const label = expanded ? T('outputSlim.showFewer') : T('outputSlim.showAll', { n: cards.length });
-      if (btn.textContent !== label) btn.textContent = label;
-      if (btn.hidden !== (cards.length <= 6)) btn.hidden = cards.length <= 6;
+  // ═══ 記憶展開／收起狀態（2026-12-12 使用者：歌單與歌詞設定都要記住上次展開或收起）═══
+  const OPEN_STORE_PREFIX = 'elitesand:oslim-open:';
+  function readOpen(key) {
+    try { return localStorage.getItem(OPEN_STORE_PREFIX + key); } catch (_) { return null; }
+  }
+  function writeOpen(key, value) {
+    try {
+      if (value === null || value === undefined || value === '') localStorage.removeItem(OPEN_STORE_PREFIX + key);
+      else localStorage.setItem(OPEN_STORE_PREFIX + key, String(value));
+    } catch (_) { /* 私密視窗等：不記也沒關係 */ }
+  }
+  function persistDetails(box, key) {
+    if (!box) return;
+    const saved = readOpen(key);
+    if (saved === '1') box.open = true;
+    else if (saved === '0') box.open = false;
+    box.addEventListener('toggle', () => {
+      if (box.closest('.oslim-panel.is-searching')) return;
+      writeOpen(key, box.open ? '1' : '0');
+    });
+  }
+  function persistIntentAccordion(scope, panel, intents) {
+    const storeKey = `intent:${scope}`;
+    const saved = readOpen(storeKey);
+    if (saved) {
+      const target = intents.find((box) => box.dataset.intent === saved);
+      if (target) target.open = true;
     }
-    btn.addEventListener('click', () => { expanded = !expanded; render(); });
-    picker.addEventListener('click', () => setTimeout(render, 0));
-    toggleHost.appendChild(btn);
-    render();
-    window.addEventListener('i18n:change', render);
-    return render;
+    intents.forEach((box) => {
+      box.addEventListener('toggle', () => {
+        if (panel.classList.contains('is-searching')) return;
+        const active = intents.find((item) => item.open);
+        writeOpen(storeKey, active ? active.dataset.intent : '');
+      });
+    });
   }
 
   // ═══ 分頁＋搜尋（2026-12-01 使用者：預覽太大、設定太窄、東西不好找）═══
@@ -316,14 +329,12 @@
     const tplHeading = $('.lyric-template-heading');
     s1.sec.appendChild(picker);
     if (tplHeading) { tplHeading.classList.add('oslim-hidden'); }
-    const moreRow = el('div', 'oslim-more-row');
-    s1.sec.appendChild(moreRow);
     const galleryFoot = el('div', 'oslim-section-foot');
     s1.sec.appendChild(galleryFoot);
-    const renderGallery = collapsibleGallery(picker, '.lyric-template-card', moreRow);
     if (presets) {
       presets.classList.add('oslim-presets');
       galleryFoot.appendChild(presets);
+      persistDetails(presets, 'lyrics:presets');
       // 摘要只留「儲存外觀」，長說明改滑鼠提示
       const sum = presets.querySelector('summary');
       const hint = sum && sum.querySelector('[data-i18n="lyricStyle.saveAppearanceHint"]');
@@ -395,6 +406,7 @@
       const inner = el('div', 'oslim-sub-body');
       nodes.filter(Boolean).forEach((node) => inner.appendChild(node));
       box.append(summary, inner);
+      persistDetails(box, `lyrics:sub:${id}`);
       return box;
     }
     const jizuraInterlude = byId('jizura-interlude-field');
@@ -439,6 +451,7 @@
     $('#btn-display-advanced')?.closest('.preview-detail-card')?.setAttribute('hidden', '');
 
     hintsToTooltips(panel);
+    persistIntentAccordion('lyrics', panel, intents);
     tabsAndSearch('lyrics', panel, [
       { key: 'pick', labelKey: 'outputSlim.tabPick', sec: s1.sec },
       { key: 'quick', labelKey: 'outputSlim.quick', sec: s2.sec },
@@ -458,7 +471,6 @@
         if (box.hidden !== !any) box.hidden = !any;
       });
       refreshIntents(panel);
-      renderGallery();
     }
     let timer = 0;
     const schedule = () => { clearTimeout(timer); timer = setTimeout(refresh, 30); };
@@ -499,17 +511,18 @@
     const s3 = section(3, 'outputSlim.wrong');
     panel.append(s1.sec, s2.sec, s3.sec);
 
-    // 1 選一個版型：三組縮圖攤平成一格，分組小標與尺寸說明收起
+    // 1 選一個版型：三組縮圖攤平成一格，直接全展開不收起（分頁後不佔其他設定空間）
     s1.sec.appendChild(layoutField);
     layoutField.querySelectorAll('.setlist-layout-group-title, .setlist-layout-heading, #setlist-sizing-hint')
       .forEach((n) => n.classList.add('oslim-hidden'));
-    const moreRow = el('div', 'oslim-more-row');
-    s1.sec.appendChild(moreRow);
     const galleryFoot = el('div', 'oslim-section-foot');
     s1.sec.appendChild(galleryFoot);
-    const renderGallery = collapsibleGallery(layoutField, '.setlist-layout-card', moreRow);
     const presets = collapse.querySelector('.setlist-quick-presets');
-    if (presets) { presets.classList.add('oslim-presets'); galleryFoot.appendChild(presets); }
+    if (presets) {
+      presets.classList.add('oslim-presets');
+      galleryFoot.appendChild(presets);
+      persistDetails(presets, 'setlist:presets');
+    }
 
     // 2 快速調整：顯示模式、未演唱時顯示、大小、配色、歌手名字、唱過的歌
     [
@@ -546,6 +559,7 @@
     main.classList.add('oslim-retired');
     stageBar.querySelector('.preview-detail-card')?.setAttribute('hidden', '');
     hintsToTooltips(panel);
+    persistIntentAccordion('setlist', panel, intents);
     tabsAndSearch('setlist', panel, [
       { key: 'pick', labelKey: 'outputSlim.tabPickLayout', sec: s1.sec },
       { key: 'quick', labelKey: 'outputSlim.quick', sec: s2.sec },
@@ -559,7 +573,6 @@
       const title = T('outputSlim.templateOnly.q', { name: active ? active.textContent.trim() : '' });
       if (q && q.textContent !== title) q.textContent = title;
       refreshIntents(panel);
-      renderGallery();
     }
     let timer = 0;
     const schedule = () => { clearTimeout(timer); timer = setTimeout(refresh, 30); };

@@ -118,6 +118,7 @@
     'templatePreview.chip.experimental': ['實驗性', 'Experimental', '試験的', '실험적', '实验性'],
     'templatePreview.about': ['關於「{name}」', 'About “{name}”', '「{name}」について', '「{name}」 정보', '关于「{name}」'],
     'templatePreview.toggle': ['動態預覽', 'Live previews', '動くプレビュー', '움직이는 미리보기', '动态预览'],
+    'templatePreview.setlistToggle': ['預覽縮圖', 'Preview thumbnails', 'サムネイル表示', '미리보기 썸네일', '预览缩略图'],
     'app.brand': ['聲嶼 Elitesand Pro', 'Elitesand Pro', 'Elitesand Pro', 'Elitesand Pro', '聲嶼 Elitesand Pro'],
     'app.panelTitle': ['聲嶼 Elitesand Pro 控制面板', 'Elitesand Pro Control Panel', 'Elitesand Pro コントロールパネル', 'Elitesand Pro 제어판', '聲嶼 Elitesand Pro 控制面板'],
     'app.remoteTitle': ['聲嶼 Elitesand Pro 遙控器', 'Elitesand Pro Remote', 'Elitesand Pro リモコン', 'Elitesand Pro 리모컨', '聲嶼 Elitesand Pro 遥控器'],
