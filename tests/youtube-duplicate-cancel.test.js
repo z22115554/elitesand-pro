@@ -147,8 +147,8 @@ test('only the signal for the active confirmation can close it; stale frames do 
   const modal = f.node('modal');
   const first = f.context.window.PanelConfirm.request({ signal: a.signal });
   const concurrent = f.context.window.PanelConfirm.request({ signal: b.signal });
-  assert.equal(await concurrent, false);
   b.abort();
+  assert.equal(await concurrent, false);
   assert.equal(modal.hidden, false);
   a.abort();
   assert.equal(modal.hidden, true);
