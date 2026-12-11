@@ -1938,6 +1938,19 @@
     return anchors;
   }
 
+  function* renderLyricCells(text, anchors) {
+    const glyphs = typeof LyricWordTiming !== 'undefined' ? LyricWordTiming.graphemes(text) : Array.from(text);
+    let pos = 0;
+    for (const glyph of glyphs) {
+      // 文字比對的索引是 UTF-16；版面以完整字素為一格。來源若明確在字素中間標時，仍保留原有字點。
+      const hasInnerMark = glyph.length > 1 && anchors.slice(pos + 1, pos + glyph.length).some((wi) => wi >= 0);
+      for (const part of hasInnerMark ? Array.from(glyph) : [glyph]) {
+        yield [part, anchors[pos]];
+        pos += part.length;
+      }
+    }
+  }
+
   function renderNowLineWithMarks(tr, line, lineIndex, adjusted, prefix) {
     const host = dom.lyricNowLine;
     if (!host) return;
@@ -1980,15 +1993,14 @@
         pre.textContent = prefix;
         frag.appendChild(pre);
       }
-      for (let i = 0; i < text.length; i++) {
+      for (const [glyph, wi] of renderLyricCells(text, anchors)) {
         const cell = document.createElement('span');
         cell.className = 'lb-ch';
         const t = document.createElement('span');
         t.className = 'lb-ch-t';
-        t.textContent = text[i];
+        t.textContent = glyph;
         const d = document.createElement('span');
         d.className = 'lb-ch-d';
-        const wi = anchors[i];
         if (wi >= 0) {
           d.classList.add('is-anchor');
           d.dataset.wi = String(wi);
