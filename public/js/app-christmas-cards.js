@@ -20,6 +20,8 @@
   let signatureInput;
   let previewToken = 0;
   let previewTimer = 0;
+  let lyricPollTimer = 0;
+  let lastPreviewKey = '';
   let trackKey;
   let cutoffTimer;
 
@@ -33,35 +35,76 @@
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
   }
 
-  async function renderPreview() {
+  function isPreviewVisible() {
     const stage = el('preview-stage');
-    if (!stage || typeof ChristmasCardArt?.picture !== 'function') return;
-    const token = ++previewToken;
+    return !!(stage && stage.offsetParent !== null && !document.hidden);
+  }
+
+  function resolvePreviewData() {
     const playback = AppShared.christmasCardPlayback?.() || {};
     const track = playback.track;
     const rawStyle = el('style')?.value || 'classic';
     const style = rawStyle === 'random' ? 'classic' : rawStyle;
-    const name = recipient.value.trim() || track?.requestedBy?.name || t('previewSampleName');
     const customLine = lineInput?.value.trim() || '';
     const hasPlayingSong = !!(playback.playing && track);
-    const title = hasPlayingSong ? track.title : (customLine ? '' : t('previewSampleSong'));
-    const line = customLine || t('previewSampleLine');
-    const number = hasPlayingSong || !customLine ? Math.max(1, activeCards().length + 1) : null;
+    const name = recipient.value.trim() || (hasPlayingSong ? track?.requestedBy?.name : '') || t('previewSampleName');
+    const title = hasPlayingSong ? (track.title || '') : '';
+    const liveLyric = hasPlayingSong && typeof ChristmasCardLyrics?.currentLine === 'function'
+      ? ChristmasCardLyrics.currentLine(track, playback.adjustedMs) : '';
+    const line = customLine || liveLyric || t('previewSampleLine');
+    const number = hasPlayingSong ? Math.max(1, activeCards().length + 1) : null;
     const useSig = !!el('use-signature')?.checked;
-    const sig = useSig ? (dirty ? canvas.toDataURL('image/png') : (signatureInput || '')) : '';
-    try {
-      const img = await ChristmasCardArt.picture(
-        { name, title, line, date: previewDate(), style, number },
-        { signature: sig, t },
-      );
-      if (token !== previewToken) return;
-      stage.replaceChildren(img);
-    } catch (_) { /* 預覽失敗不影響送卡 */ }
+    const sigKey = useSig ? (dirty ? `dirty:${signatureVersion}` : (signatureInput || '')) : '';
+    const date = previewDate();
+    return {
+      card: { name, title, line, date, style, number },
+      useSig,
+      hasPlayingSong,
+      customLine,
+      key: `${name}\0${title}\0${line}\0${date}\0${style}\0${number ?? ''}\0${sigKey}\0${I18n.current()}`,
+    };
   }
 
-  function schedulePreview() {
+  async function renderPreview({ force = false } = {}) {
+    const stage = el('preview-stage');
+    if (!stage || typeof ChristmasCardArt?.picture !== 'function') return;
+    if (!force && !isPreviewVisible()) return;
+    const data = resolvePreviewData();
+    if (!force && data.key === lastPreviewKey) return;
+    lastPreviewKey = data.key;
+    const token = ++previewToken;
+    const sig = data.useSig ? (dirty ? canvas.toDataURL('image/png') : (signatureInput || '')) : '';
+    try {
+      const img = await ChristmasCardArt.picture(data.card, { signature: sig, t });
+      if (token !== previewToken) return;
+      stage.replaceChildren(img);
+    } catch (_) {
+      lastPreviewKey = '';
+    }
+  }
+
+  function syncLivePreviewTimer() {
+    const playback = AppShared.christmasCardPlayback?.() || {};
+    const customLine = lineInput?.value.trim() || '';
+    const shouldPoll = isPreviewVisible() && !!(playback.playing && playback.track) && !customLine
+      && typeof ChristmasCardLyrics?.currentLine === 'function';
+    if (shouldPoll && !lyricPollTimer) {
+      lyricPollTimer = setInterval(() => {
+        if (!isPreviewVisible()) { syncLivePreviewTimer(); return; }
+        renderPreview();
+      }, 350);
+    } else if (!shouldPoll && lyricPollTimer) {
+      clearInterval(lyricPollTimer);
+      lyricPollTimer = 0;
+    }
+  }
+
+  function schedulePreview(options) {
     clearTimeout(previewTimer);
-    previewTimer = setTimeout(renderPreview, 80);
+    previewTimer = setTimeout(() => {
+      renderPreview(options);
+      syncLivePreviewTimer();
+    }, 80);
   }
 
   function updateSend() {
@@ -283,12 +326,12 @@
   canvas.addEventListener('lostpointercapture', (event) => {
     if (pointer?.id === event.pointerId) {
       pointer = null;
-      renderPreview();
+      renderPreview({ force: true });
     }
   });
-  el('redraw').addEventListener('click', () => { resetPad(); renderPreview(); });
+  el('redraw').addEventListener('click', () => { resetPad(); renderPreview({ force: true }); });
   el('sign').addEventListener('click', () => { if (dirty) change('signature', { png: canvas.toDataURL('image/png') }); });
-  el('clear').addEventListener('click', async () => { if (await change('signature', { png: null })) { resetPad(); renderPreview(); } });
+  el('clear').addEventListener('click', async () => { if (await change('signature', { png: null })) { resetPad(); renderPreview({ force: true }); } });
 
   el('custom').hidden = !desktop;
   el('open').addEventListener('click', async () => {
@@ -349,6 +392,12 @@
     sessionStartedAt = setlist.startedAt;
     refresh();
   });
-  window.addEventListener('i18n:change', render);
+  window.addEventListener('i18n:change', () => { render(); renderPreview({ force: true }); });
+  document.addEventListener('view:change', () => { renderPreview(); syncLivePreviewTimer(); });
+  document.addEventListener('ui:reveal', () => queueMicrotask(() => { renderPreview(); syncLivePreviewTimer(); }));
+  document.addEventListener('visibilitychange', () => { renderPreview(); syncLivePreviewTimer(); });
+  document.querySelector('.view[data-view="christmas"]')?.addEventListener('click', (event) => {
+    if (event.target.closest('button[data-tab]')) queueMicrotask(() => { renderPreview(); syncLivePreviewTimer(); });
+  });
   updateActions();
 })();

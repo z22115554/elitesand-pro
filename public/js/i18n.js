@@ -113,7 +113,7 @@
     'christmas.cards.subtitle': ["唱歌時留空直接按「送出這句」會抓取當下歌詞；也可以自訂卡片文字，隨時送出專屬聖誕卡飛進 OBS。", "Leave the message blank while singing to capture the current lyric, or type a custom message to send a card anytime.", "歌唱中は空欄のまま「この一節を贈る」で今の歌詞を贈れます。本文を自由に書いていつでも送ることもできます。", "노래할 때 문구를 비워 두면 지금 부르는 가사를 담고, 직접 입력하면 언제든 맞춤 카드를 OBS로 보낼 수 있습니다.", "唱歌时留空直接按“送出这句”会抓取当下歌词；也可以自定义卡片文字，随时送出专属圣诞卡飞进 OBS。"],
     'christmas.cards.previewTitle': ["卡片即時預覽", "Live card preview", "カードプレビュー", "카드 실시간 미리보기", "卡片实时预览"],
     'christmas.cards.previewSampleName': ["小雪", "Snow", "ゆき", "눈송이", "小雪"],
-    'christmas.cards.previewSampleLine': ["願今晚的歌聲陪你度過溫暖的聖誕夜", "May tonight’s song keep your Christmas Eve warm", "今夜の歌声が、あたたかな聖夜に寄り添いますように", "오늘 밤의 노랫소리가 따뜻한 크리스마스 이브를 함께하길", "愿今晚的歌声陪你度过温暖的圣诞夜"],
+    'christmas.cards.previewSampleLine': ["（播歌時這裡會顯示當下歌詞）", "(Current lyric appears here while playing)", "（曲の再生中、ここに今の歌詞が表示されます）", "(곡을 재생하면 여기에 현재 가사가 표시됩니다)", "（播歌时这里会显示当下歌词）"],
     'christmas.cards.previewSampleSong': ["聖誕歌回", "Christmas Singing Stream", "クリスマス歌枠", "크리스마스 노래 방송", "圣诞歌回"],
     'christmas.cards.obsHint': ["在 OBS 新增 1920×1080 瀏覽器來源；「單張」會在右下角飛入卡片，「卡牆」用來收台輪播整場卡片。", "Add 1920×1080 Browser sources in OBS. Single card flies into the bottom-right corner; Card wall scrolls tonight’s cards at sign-off.", "OBS に 1920×1080 のブラウザソースを追加します。単体は右下に表示され、カード一覧は配信終わりに全体を流せます。", "OBS에 1920×1080 브라우저 소스를 추가하세요. 카드 한 장은 오른쪽 아래로 들어오고, 카드 월은 방송 마무리에 전체 카드를 보여 줍니다.", "在 OBS 添加 1920×1080 浏览器来源；“单张”会在右下角飞入卡片，“卡墙”用来收台轮播整场卡片。"],
     'christmas.cards.sessionTitle': ["本場卡片與謝幕", "Session cards & credits", "配信回のカードとエンディング", "이번 방송 카드와 엔딩", "本场卡片与谢幕"],
