@@ -7,7 +7,7 @@
 **為 VTuber 歌回與直播演出打造的本機歌詞演出系統**
 *A local lyric-performance system for VTubers, singing streamers, and live performers*
 
-**最新版本 / Latest：`v1.3.3`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
+**最新版本 / Latest：`v1.3.4`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
 
 繁體中文 · [English](#english) · [日本語](#日本語) · [한국어](#한국어) · [简体中文](#简体中文)
 
@@ -112,6 +112,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 單曲看板：只顯示正在唱的歌，沒在唱時顯示自訂待機文字，十種外觀。
 - 每個歌單版型都能在沒播歌時顯示待機文字。
 - 歌單可顯示正在播那首的調（預設關閉）。
+- 所有一般歌單版型皆支援「完整清單／單曲」顯示模式與切歌轉場動畫；歌單版型選擇器提供靜態預覽縮圖，歌詞與歌單版型清單保持展開並記住收合狀態。
 
 #### Twitch 點歌
 
@@ -126,6 +127,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 斷線重連、請求持久化、程式重啟後恢復。
 - 觀眾演出：點歌明信片（核准公開點歌時勾選，該首開始播放時在 OBS 顯示觀眾留言）與揪團感謝，各有五種外觀，位置可分別設定，一次只演一個。
 - 訂閱／贈訂／揪團全畫面演出：43 種，依份數分級，每一級的門檻、開關與演出都可自訂；可換成自己的角色與吉祥物（圖只存在本機）；唱歌中收到會等這首唱完再演，演出時背景音樂自動讓路；面板可模擬 Twitch 事件試播。
+- 觀眾演出獨立整理在「畫面 → 觀眾演出」分頁，支援斗內全畫面演出（可連結 NekoLive 自動讀取斗內紀錄，或手動輸入），以及限時聖誕活動（聖誕樹與吊飾進度、即時預覽手寫簽名聖誕卡與卡牆謝幕）。
 
 #### AI 人聲分離（實驗性，預設關閉）
 
@@ -149,6 +151,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 唯讀／可寫權限與請求大小限制。
 - Windows 版的 Twitch 等連線資料用 Windows 內建加密保存。
 - 狀態版本化、損壞自動備份、恢復、資料遷移與回滾。
+- 換機本機備份與安全還原：於設定頁一鍵匯出不含登入憑證與密碼的備份檔，並可於下次啟動前自動還原（失敗自動回滾）。
 - 媒體檔存在安裝位置旁的「Elitesand Pro Media」資料夾；解除安裝預設保留資料，另提供完整清除。
 - 詳細日誌、錯誤提示、yt-dlp／FFmpeg 健康檢查。
 
@@ -168,7 +171,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 請只從官方 GitHub Releases 下載，並核對隨附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
 ```
 
 ### OBS 設定
@@ -311,6 +314,7 @@ Twelve performance templates, each with independent style settings (font, size, 
 - Now-playing board: shows only the current song, with your own idle text between songs, in ten looks.
 - Every setlist layout can show idle text when nothing is playing.
 - The setlist can show the key of the song that is playing (off by default).
+- All 16 general setlist layouts support Single-song mode with track-switch transitions and idle fallback, plus static preview thumbnails in the picker; lyric and setlist template galleries stay expanded with remembered collapse states.
 
 #### Twitch song requests
 
@@ -325,6 +329,7 @@ Twelve performance templates, each with independent style settings (font, size, 
 - Reconnect, request persistence, and recovery across app restarts.
 - Viewer shows: request postcards (tick when approving a public request; the viewer's note appears on OBS when that song starts) and raid thank-yous, each with five styles and its own screen position, shown one at a time.
 - Full-screen sub / gift sub / raid shows: 43 shows tiered by count, with thresholds, on/off and the show chosen per tier; swap in your own character and mascot (images stay on your computer); shows wait until the current song ends and background music ducks while they play; simulate Twitch events from the panel to preview.
+- Viewer shows live under their own Overlays › Viewer Shows tab, including tiered donation shows (auto-synced from NekoLive or entered manually) and the limited-time Christmas event (tree and hanging ornaments, live-preview signed Christmas cards, and a sign-off card wall).
 
 #### AI vocal separation (experimental, off by default)
 
@@ -348,6 +353,7 @@ Twelve performance templates, each with independent style settings (font, size, 
 - Read-only / read-write roles and request size limits.
 - On Windows, Twitch and other connection data are stored with Windows' built-in encryption.
 - Versioned state, corrupt-backup capture, recovery, migration, and rollback.
+- Local machine backup & pre-startup safe restore: export a `.zip` backup (excluding credentials and passwords) from Settings and restore safely on next launch with automatic rollback on failure.
 - Media lives in an "Elitesand Pro Media" folder beside the install location; uninstall keeps data by default and offers full cleanup.
 - Detailed logs, error hints, yt-dlp/FFmpeg health checks.
 
@@ -367,7 +373,7 @@ The build is **currently unsigned**, so Windows SmartScreen shows a blue warning
 Download only from the official GitHub Releases page and verify the bundled `.sha256`:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
 ```
 
 ### OBS setup
@@ -509,6 +515,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 単曲ボード：歌唱中の曲だけを表示し、歌っていない間は自分で決めた待機文字を表示。外観は 10 種類。
 - すべてのセットリスト型で、再生していないときに待機テキストを出せます。
 - セットリストに再生中の曲のキーを表示できます（初期値はオフ）。
+- 16 種類の通常セットリストすべてで「全体一覧／単曲」表示と曲切り替えアニメーションに対応。セットリスト選択に静的サムネイルを追加し、歌詞・セットリストのテンプレート一覧は常時展開して開閉状態を記憶します。
 
 #### Twitch リクエスト
 
@@ -523,6 +530,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 再接続、リクエスト永続化、アプリ再起動後の復元。
 - 視聴者演出：リクエストはがき（公開リクエスト承認時に選ぶと、その曲の再生開始時に OBS へメッセージを表示）とレイド感謝。それぞれ 5 種類のデザインと個別の表示位置、1 つずつ表示。
 - サブスク／ギフトサブ／レイドの全画面演出：43 種類を数量で段階分け。段階ごとにしきい値・オンオフ・演出を設定でき、自分のキャラクターやマスコットに差し替え可能（画像は PC 内にのみ保存）。歌唱中に届いた演出はその曲が終わってから再生し、演出中は BGM が自動で下がります。パネルから Twitch イベントを模擬して試せます。
+- 視聴者演出を「画面 → 視聴者演出」タブにまとめ、投げ銭の全画面演出（NekoLive 自動連携または手動入力）と期間限定のクリスマスイベント（ツリーと飾り、手書きサイン対応のクリスマスカードとカード一覧）に対応。
 
 #### AI ボーカル分離（試験的・既定オフ）
 
@@ -546,6 +554,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 読み取り専用／読み書きの権限とリクエストサイズ制限。
 - Windows 版では Twitch などの接続情報を Windows 標準の暗号化で保存します。
 - 状態のバージョン管理、破損バックアップ、復旧、移行、ロールバック。
+- 機種変更向けローカルバックアップと起動前復元：認証情報やパスワードを除いた `.zip` バックアップを設定画面から書き出し、次回起動前に安全に復元できます（失敗時は自動ロールバック）。
 - メディアはインストール先の隣の「Elitesand Pro Media」フォルダーに保存。アンインストールは既定でデータを保持し、完全削除も選べます。
 - 詳細ログ、エラー案内、yt-dlp／FFmpeg のヘルスチェック。
 
@@ -565,7 +574,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 配布元は公式 GitHub Releases のみ。同梱の `.sha256` を照合してください：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
 ```
 
 ### OBS 設定
@@ -707,6 +716,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 단일 곡 보드: 지금 부르는 곡만 표시하고, 부르지 않을 때는 직접 정한 대기 문구를 표시. 외관 10종.
 - 모든 세트리스트 레이아웃에서 재생하지 않을 때 대기 문구를 띄울 수 있습니다.
 - 세트리스트에 재생 중인 곡의 키를 표시할 수 있습니다(기본값 끔).
+- 일반 세트리스트 16종 모두에서 ‘전체 목록 / 단일 곡’ 모드와 곡 전환 애니메이션을 지원하며, 세트리스트 선택기에 정적 미리보기 썸네일을 추가했습니다. 가사·세트리스트 템플릿 목록은 펼쳐진 상태를 유지하고 접힘 상태를 기억합니다.
 
 #### Twitch 신청곡
 
@@ -721,6 +731,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 재연결, 신청 영속화, 앱 재시작 후 복구.
 - 시청자 연출: 신청곡 엽서(공개 신청 승인 시 선택하면 그 곡이 시작될 때 OBS에 메시지 표시)와 레이드 감사. 각각 5가지 디자인과 개별 위치, 한 번에 하나씩 표시.
 - 구독/선물 구독/레이드 전체 화면 연출: 수량별 단계로 나뉜 43종. 단계마다 기준값·켜기/끄기·연출을 설정하고, 내 캐릭터와 마스코트로 바꿀 수 있습니다(이미지는 내 PC에만 저장). 노래 중에 받은 연출은 그 곡이 끝난 뒤 재생하며, 연출 중에는 BGM이 자동으로 줄어듭니다. 패널에서 Twitch 이벤트를 모의로 보내 미리 볼 수 있습니다.
+- 시청자 연출을 ‘화면 → 시청자 연출’ 탭으로 분리하고 후원 전체 화면 연출(NekoLive 자동 연동 또는 직접 입력)과 기간 한정 크리스마스 이벤트(트리·장식, 손글씨 서명 크리스마스 카드와 카드 월)를 지원합니다.
 
 #### AI 보컬 분리(실험적, 기본 꺼짐)
 
@@ -744,6 +755,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 읽기 전용/읽기 쓰기 권한과 요청 크기 제한.
 - Windows 버전은 Twitch 등의 연결 정보를 Windows 기본 암호화로 저장합니다.
 - 상태 버전 관리, 손상 백업, 복구, 마이그레이션, 롤백.
+- 기기 이전용 로컬 백업 및 시작 전 안전 복원: 로그인 자격 증명과 비밀번호를 제외한 `.zip` 백업을 설정에서 내보내고 다음 실행 전에 안전하게 복원합니다(실패 시 자동 롤백).
 - 미디어는 설치 위치 옆 "Elitesand Pro Media" 폴더에 저장. 제거 시 기본적으로 데이터 유지, 완전 삭제도 선택 가능.
 - 상세 로그, 오류 안내, yt-dlp/FFmpeg 상태 점검.
 
@@ -763,7 +775,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 공식 GitHub Releases에서만 내려받고 동봉된 `.sha256`을 확인하세요:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
 ```
 
 ### OBS 설정
@@ -905,6 +917,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 单曲看板：只显示正在唱的歌，没在唱时显示自定义待机文字，十种外观。
 - 每个歌单版型都能在没播歌时显示待机文字。
 - 歌单可显示正在播那首的调（默认关闭）。
+- 全部 16 款常规歌单版型均支持“完整列表／单曲”显示模式与切歌转场动画；歌单选择器新增静态预览缩略图，歌词与歌单模板列表保持展开并记住收起状态。
 
 #### Twitch 点歌
 
@@ -919,6 +932,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 断线重连、请求持久化、程序重启后恢复。
 - 观众演出：点歌明信片（核准公开点歌时勾选，该首开始播放时在 OBS 显示观众留言）与揪团感谢，各有五种外观，位置可分别设置，一次只演一个。
 - 订阅／赠订／揪团全屏演出：43 种，依份数分级，每一级的门槛、开关与演出都可自定义；可换成自己的角色与吉祥物（图只存在本机）；唱歌中收到会等这首唱完再演，演出时背景音乐自动让路；面板可模拟 Twitch 事件试播。
+- 观众演出独立整理在「画面 → 观众演出」分页，支持打赏全屏演出（可连接 NekoLive 自动读取打赏记录，或手动输入），以及限时圣诞活动（圣诞树与挂饰进度、实时预览手写签名圣诞卡与卡墙谢幕）。
 
 #### AI 人声分离（实验性，默认关闭）
 
@@ -942,6 +956,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 只读／可写权限与请求大小限制。
 - Windows 版的 Twitch 等连接数据用 Windows 内置加密保存。
 - 状态版本化、损坏自动备份、恢复、数据迁移与回滚。
+- 换机本地备份与安全还原：在设置页一键导出不含登录凭据与密码的备份文件，并可在下次启动前自动还原（失败自动回滚）。
 - 媒体文件存在安装位置旁的「Elitesand Pro Media」文件夹；卸载默认保留数据，另提供完整清除。
 - 详细日志、错误提示、yt-dlp／FFmpeg 健康检查。
 
@@ -961,7 +976,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 请只从官方 GitHub Releases 下载，并核对随附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.3.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
 ```
 
 ### OBS 设置

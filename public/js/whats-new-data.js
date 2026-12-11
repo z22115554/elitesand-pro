@@ -15,6 +15,76 @@
 
   const RELEASES = [
     {
+      version: '1.3.4',
+      date: '2026-12-12',
+      items: [
+        {
+          title: ['2026 聖誕特別活動與聖誕卡', '2026 Christmas Event & Christmas Cards', '2026 クリスマスイベント＆クリスマスカード', '2026 크리스마스 이벤트 & 크리스마스 카드', '2026 圣诞特别活动与圣诞卡'],
+          desc: [
+            '「畫面 → 聖誕活動」限時開放至 2026 年底（首次進入會自動帶你走一次互動教學）。連結 NekoLive 後觀眾斗內會自動累計並把五種吊飾掛上畫面、點亮聖誕樹，也可直接手動輸入；達標慶祝與謝幕名單都能一鍵播放。全新「聖誕卡」功能可把唱歌當下的歌詞（或自訂文字，不播歌也能送）加上你的手寫簽名做成卡片飛進 OBS，右側提供即時預覽，收台時能補做今晚點歌觀眾的卡片、播卡牆謝幕並匯出 PNG。',
+            'The limited-time Christmas Event is open under Overlays › Christmas Event through the end of 2026 (an interactive guide walks you through on first visit). Link NekoLive to sync donations automatically and hang five ornament styles as the tree lights up, or add entries manually; replay goal celebrations and credits anytime. With Christmas Cards, turn the current lyric (or your own custom text, even while paused) plus your handwritten signature into a card on OBS with live preview, then generate missing requester cards, roll the card wall, and export PNGs at sign-off.',
+            '「画面 → クリスマスイベント」が 2026 年末まで期間限定で開放されます（初回は対話ガイドが自動で案内します）。NekoLive と連携すると投げ銭が自動集計されて 5 種類の飾りが並び、ツリーが点灯します（手動入力にも対応）。新機能「クリスマスカード」では、歌っている今の歌詞や自由文（曲の再生外でも送信可）に手書きサインを添えて OBS に表示でき、右側でリアルタイムにプレビュー。配信終わりにはリクエスト分のカード補完、カード一覧演出、PNG 書き出しまでまとめて行えます。',
+            '‘화면 → 크리스마스 이벤트’가 2026년 말까지 기간 한정으로 열립니다(처음 들어가면 안내 튜토리얼이 자동으로 시작됩니다). NekoLive를 연결하면 후원이 자동 집계되어 장식 5종이 걸리고 트리에 불이 켜지며, 직접 입력할 수도 있습니다. 새 기능 ‘크리스마스 카드’로 지금 부르는 가사나 직접 적은 문구(곡을 재생하지 않아도 전송 가능)에 손글씨 서명을 더해 OBS에 띄우고 오른쪽에서 바로 미리 볼 수 있습니다. 방송 마무리에는 신청곡 카드 일괄 생성, 카드 월, PNG 내보내기까지 지원합니다.',
+            '「画面 → 圣诞活动」限时开放至 2026 年底（首次进入会自动带你走一次互动教学）。连接 NekoLive 后观众打赏会自动累计并把五种挂饰挂上画面、点亮圣诞树，也可直接手动输入；达标庆祝与谢幕名单都能一键播放。全新「圣诞卡」功能可把唱歌当下的歌词（或自定义文字，不播歌也能送）加上你的手写签名做成卡片飞进 OBS，右侧提供实时预览，收台时能补做今晚点歌观众的卡片、播卡墙谢幕并导出 PNG。',
+          ],
+        },
+        {
+          feature: 'donation-show',
+          title: ['斗內演出與觀眾演出獨立分頁', 'Donation shows & dedicated Viewer Shows tab', '投げ銭の演出と独立した視聴者演出タブ', '후원 연출과 독립된 시청자 연출 탭', '打赏演出与观众演出独立分页'],
+          desc: [
+            '觀眾演出從公開點歌頁移至「畫面 → 觀眾演出」並改成雙欄一屏排版。新增「斗內時演出」：觀眾斗內時在 OBS 播全畫面演出，依金額分四級，可連結 NekoLive 自動接收或手動輸入；提供三個聖誕主題並同步加入訂閱／贈訂／揪團隨機演出，聲嶼只讀斗內紀錄、不經手金流。',
+            'Viewer Shows now have their own two-column tab under Overlays › Viewer Shows. New Donation shows play full-screen OBS effects across four amount tiers, synced from NekoLive or entered manually, including three Christmas themes also available for subs, gift subs, and raids. Elitesand Pro only reads donation records and never handles payments.',
+            '視聴者演出が「画面 → 視聴者演出」の独立した 2 列タブになりました。新たに投げ銭演出に対応し、金額に応じた 4 段階の全画面演出を OBS で再生できます（NekoLive 自動連携・手動入力の両対応）。3 種類のクリスマス演出はサブスク・ギフト・レイドにも追加されました。Elitesand Pro は記録を読むだけで決済は扱いません。',
+            '시청자 연출이 ‘화면 → 시청자 연출’의 독립된 2열 탭으로 옮겨졌습니다. 새 후원 연출은 금액에 따라 4단계 전체 화면 연출을 OBS에 띄우며 NekoLive 자동 연동과 직접 입력을 모두 지원합니다. 크리스마스 테마 3종은 구독·선물 구독·레이드에도 추가되었습니다. Elitesand Pro는 기록만 읽고 결제는 다루지 않습니다.',
+            '观众演出从公开点歌页移至「画面 → 观众演出」并改成双栏一屏排版。新增「打赏时演出」：观众打赏时在 OBS 播全屏演出，按金额分四级，可连接 NekoLive 自动接收或手动输入；提供三个圣诞主题并同步加入订阅／赠订／揪团随机演出，声屿只读取打赏记录、不经手资金。',
+          ],
+        },
+        {
+          feature: 'setlist-single-mode',
+          title: ['全部 16 款一般歌單支援單曲模式與切歌動畫', 'Single-song mode & transitions for all 16 general setlists', '通常セットリスト 16 種すべてで単曲モードと切替演出に対応', '일반 세트리스트 16종 모두 단일 곡 모드와 전환 애니메이션 지원', '全部 16 款常规歌单支持单曲模式与切歌动画'],
+          desc: [
+            '16 款一般 OBS 歌單版型全面新增「顯示模式（完整清單／單曲）」，切換單曲時可搭配 5 組切歌轉場動畫，沒播歌時可選擇顯示待機文字或退回同模板完整清單。',
+            'All 16 general OBS setlist layouts now offer a Display mode switch (Full list / Single song) with five track-switch transition styles, and can show idle text or fall back to the full list when nothing is playing.',
+            '16 種類の通常 OBS セットリストすべてに「表示モード（全体一覧／単曲）」と 5 種類の曲切替アニメーションを追加。未再生時は待機テキスト表示か同テンプレートの全体一覧に戻せます。',
+            '16종의 일반 OBS 세트리스트 모두에 ‘표시 모드(전체 목록 / 단일 곡)’와 5가지 곡 전환 애니메이션이 추가되었습니다. 재생 중이 아닐 때는 대기 문구를 띄우거나 같은 템플릿의 전체 목록으로 돌아갈 수 있습니다.',
+            '16 款常规 OBS 歌单版型全面新增「显示模式（完整列表／单曲）」，切换单曲时可搭配 5 组切歌转场动画，没播歌时可选择显示待机文字或退回同模板完整列表。',
+          ],
+        },
+        {
+          feature: 'setlist-previews',
+          title: ['歌單版型預覽縮圖與展開狀態記憶', 'Setlist preview thumbnails & remembered gallery layout', 'セットリストのサムネイル表示と開閉状態の記憶', '세트리스트 미리보기 썸네일과 펼침 상태 기억', '歌单版型预览缩略图与展开状态记忆'],
+          desc: [
+            '歌單版型選擇器新增 17 款靜態預覽縮圖與顯示開關；歌詞與歌單的版型清單改為直接展開不收起，並記住各設定區塊的收合狀態。',
+            'The setlist picker now includes 17 static preview thumbnails with a toggle; lyric and setlist template galleries stay expanded and remember each section’s collapse state.',
+            'セットリスト選択に 17 種の静的プレビューサムネイルと切替スイッチを追加。歌詞・セットリストのテンプレート一覧は常時展開し、各設定ブロックの開閉状態を記憶します。',
+            '세트리스트 선택기에 17종의 정적 미리보기 썸네일과 토글이 추가되었고, 가사·세트리스트 템플릿 목록은 펼쳐진 상태를 유지하며 각 설정 구역의 접힘 상태를 기억합니다.',
+            '歌单版型选择器新增 17 款静态预览缩略图与显示开关；歌词与歌单的版型列表改为直接展开不收起，并记住各设置区块的收起状态。',
+          ],
+        },
+        {
+          feature: 'machine-backup',
+          title: ['換機本機備份與啟動前安全還原', 'Local machine backup & pre-startup safe restore', '機種変更バックアップと起動前の安全復元', '기기 이전 로컬 백업 및 시작 전 안전 복원', '换机本地备份与启动前安全还原'],
+          desc: [
+            '「設定 → 元件與更新」新增「換機備份與還原」，可一鍵匯出設定、歌曲庫與歌單成 `.zip`（嚴格排除登入憑證與密碼）；換機後匯入會在下次啟動前自動安全還原，出錯自動回滾不傷既有資料。',
+            'Settings › Components & updates now includes Machine backup & restore to export settings, library, and playlists as a `.zip` (strictly excluding credentials and passwords) and safely restore on next launch with automatic rollback.',
+            '「設定 → コンポーネントと更新」にバックアップと復元を追加。認証情報やパスワードを除いた設定・曲ライブラリ・セットリストを `.zip` で書き出し、次回起動前に安全に復元できます（失敗時は自動ロールバック）。',
+            '‘설정 → 구성 요소 및 업데이트’에 백업과 복원이 추가되었습니다. 로그인 정보와 비밀번호를 제외한 설정·곡 보관함·세트리스트를 `.zip`으로 내보내고 다음 실행 전 안전하게 복원할 수 있습니다(실패 시 자동 롤백).',
+            '「设置 → 组件与更新」新增「换机备份与还原」，可一键导出设置、歌曲库与歌单成 `.zip`（严格排除登录凭据与密码）；换机后导入会在下次启动前自动安全还原，出错自动回滚不伤既有数据。',
+          ],
+        },
+        {
+          title: ['播放模式點歌補強與多項穩定性修正', 'Player mode request controls & stability fixes', 'プレイヤーモードのリクエスト改善と安定性修正', '플레이어 모드 신청곡 보강 및 안정성 수정', '播放模式点歌补强与多项稳定性修正'],
+          desc: [
+            '播放模式補齊未連 Twitch 快捷跳轉、點歌規則入口與待決定列「不再播放（拒絕＋加入黑名單）」；媒體庫搬遷在播放模式播放中同樣防呆阻擋。同步修正逐字歌詞詞間空白、跟唱視圖同步、OBS 暫停跳轉、待機音樂壓低與恢復、練唱音高運算加速等超過百項穩定性與安全更新。',
+            'Player mode adds a quick Twitch connect link, request rules shortcut, and a one-click "Reject & blacklist" action on pending requests, while library relocation now blocks during Player mode playback too. Also includes over a hundred stability, performance, and security fixes across word-timed lyrics, prompter sync, OBS paused seeking, BGM ducking, and practice pitch tracking.',
+            'プレイヤーモードに Twitch 連携ショートカット、ルール入口、承認待ちの「拒否＋ブラックリスト」を追加し、再生中のライブラリ移動も防止。単語単位歌詞の空白保持、歌唱ビュー同期、OBS 一時停止シーク、BGM ダッキング、練習ピッチ解析の軽量化など多数の修正を行いました。',
+            '플레이어 모드에 Twitch 연결 바로가기, 규칙 진입, 대기 신청곡 ‘거절+차단 목록 추가’를 보강했고 재생 중 라이브러리 이동도 차단합니다. 단어 단위 가사 공백, 따라 부르기 동기화, OBS 일시정지 탐색, BGM 덕킹, 연습 음정 분석 가속 등 다수의 안정성·보안 수정이 포함되었습니다.',
+            '播放模式补齐未连 Twitch 快捷跳转、点歌规则入口与待决定列「不再播放（拒绝＋加入黑名单）」；媒体库搬迁在播放模式播放中同样防呆阻挡。同步修正逐字歌词词间空白、跟唱视图同步、OBS 暂停跳转、待机音乐压低与恢复、练唱音高运算加速等超过百项稳定性与安全更新。',
+          ],
+        },
+      ],
+    },
+    {
       version: '1.3.3',
       date: '2026-12-09',
       items: [
@@ -376,11 +446,6 @@
   ];
 
   const UNRELEASED = [
-    {
-      feature: 'donation-show',
-      title: ['斗內演出', 'Donation shows', '投げ銭の演出', '후원 연출', '打赏演出'],
-      desc: ['觀眾斗內時在 OBS 播全畫面演出，金額越多越華麗（分四級）。可連結 NekoLive 自動接收斗內，或在面板手動輸入其他平台的斗內；主題可勾一個固定或勾幾個隨機，唱歌時會先等。聲嶼只讀斗內紀錄，不經手金流。目前提供三個聖誕主題，每個主題可以自訂標題；聖誕演出也加進了訂閱、贈訂、揪團的隨機演出，不想要的話取消勾選就好。', 'Play a full-screen show in OBS when viewers donate, bigger for larger amounts (four tiers). Connect NekoLive to pick up donations automatically, or enter donations from other platforms in the panel. Check one theme to always use it or several to pick at random; shows wait while you sing. Elitesand Pro only reads donation records and never handles payments. Three Christmas themes are available for now, each with an optional custom title. The Christmas shows are also added to the random picks for subs, gift subs and raids; uncheck them if you do not want them.', '視聴者が投げ銭すると OBS で全画面の演出を流し、金額が大きいほど豪華になります（4 段階）。NekoLive と連携すると自動で受け取れ、他のサービスの投げ銭はパネルから手動で入力できます。テーマは 1 つ選べば固定、複数選べばランダムで、歌っている間は待ちます。Elitesand Pro は投げ銭の記録を読むだけで、お金は扱いません。今はクリスマスのテーマが 3 つあり、それぞれタイトルを自由に変えられます。クリスマスの演出はサブスク・ギフト・レイドのランダム演出にも加わりました。不要ならチェックを外してください。', '시청자가 후원하면 OBS에 전체 화면 연출을 띄우고, 금액이 클수록 화려해집니다(4단계). NekoLive를 연결하면 자동으로 받고, 다른 플랫폼의 후원은 패널에서 직접 입력할 수 있습니다. 테마는 하나만 고르면 고정, 여러 개를 고르면 무작위이며, 노래하는 동안에는 기다립니다. Elitesand Pro는 후원 기록만 읽고 결제는 다루지 않습니다. 지금은 크리스마스 테마 3개가 있고, 테마마다 제목을 직접 바꿀 수 있습니다. 크리스마스 연출은 구독·선물 구독·레이드의 무작위 연출에도 추가되었으니, 원하지 않으면 체크를 해제하세요.', '观众打赏时在 OBS 播全画面演出，金额越多越华丽（分四级）。可连接 NekoLive 自动接收打赏，或在面板手动输入其他平台的打赏；主题可勾一个固定或勾几个随机，唱歌时会先等。声屿只读取打赏记录，不经手资金。目前提供三个圣诞主题，每个主题可以自定义标题；圣诞演出也加入了订阅、赠订、揪团的随机演出，不想要的话取消勾选即可。'],
-    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };
