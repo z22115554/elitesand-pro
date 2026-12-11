@@ -47,6 +47,7 @@ const STEPS = [
   ['--test', 'tests/library-migration-player-mode-guard.test.js'],
   ['--test', 'tests/library-separation-error-controls.test.js'],
   ['--test', 'tests/window-capture-pending-preview.test.js'],
+  ['--test', 'tests/player-mode-search-lifetime.test.js'],
   ['--test', 'tests/section-analysis-late-start-ack.test.js'],
   ['--test', 'tests/home-ai-collapsed-render.test.js'],
   ['--test', 'tests/hotkey-recording-cancel-focus.test.js'],

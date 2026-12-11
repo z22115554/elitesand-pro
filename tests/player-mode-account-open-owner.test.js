@@ -17,6 +17,7 @@ function fixture() {
   const known = new Map();
   const panel = {
     view: { kind: 'queue' },
+    setListView(next) { panel.view = next; },
     viewItems: [],
     known,
     t: key => key,

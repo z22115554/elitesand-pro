@@ -71,7 +71,6 @@
   let startPending = false;
   let lastSyncAt = 0;
   let searchController = null;
-  let searchGeneration = 0;
   let noticeTimer = null;
   let popover = null;
   let seeking = false;
@@ -469,14 +468,22 @@
     });
   });
 
+  function setListView(next) {
+    // 離開搜尋時中止串流，讓正在看的清單不受晚到的結果或錯誤影響。
+    const previous = searchController;
+    searchController = null;
+    view = next;
+    previous?.abort();
+  }
+
   function openQueue() {
-    view = { kind: 'queue', id: null, query: '' };
+    setListView({ kind: 'queue', id: null, query: '' });
     viewItems = [];
     renderAll();
   }
 
   async function openPlaylist(id) {
-    view = { kind: 'playlist', id, query: '' };
+    setListView({ kind: 'playlist', id, query: '' });
     viewItems = [];
     renderList(t('playerMode.list.loading'));
     renderSources();
@@ -489,7 +496,7 @@
   }
 
   async function openLibrary() {
-    view = { kind: 'library', id: null, query: '' };
+    setListView({ kind: 'library', id: null, query: '' });
     viewItems = [];
     renderList(t('playerMode.list.loading'));
     renderSources();
@@ -502,7 +509,7 @@
 
   async function openAccountPlaylist(id) {
     const requestedView = { kind: 'account', id, query: '' };
-    view = requestedView;
+    setListView(requestedView);
     viewItems = [];
     renderList(t('playerMode.list.loading'));
     renderSources();
@@ -794,33 +801,34 @@
 
   async function runSearch(query) {
     if (query.length < 2 || query.length > 100 || !window.AppShared?.requestYouTubeSearch) return;
-    searchController?.abort();
+    const searchView = { kind: 'search', id: null, query };
+    setListView(searchView);
     const controller = new AbortController();
     searchController = controller;
-    const generation = ++searchGeneration;
-    view = { kind: 'search', id: null, query };
     viewItems = [];
     renderSources();
     renderList(t('playerMode.list.searching'));
     let results = [];
     try {
       await window.AppShared.requestYouTubeSearch({ query, limit: 10, requestId: `pm-search-${Date.now()}` }, (data) => {
-        if (generation !== searchGeneration) return;
+        if (view !== searchView || controller.signal.aborted) return;
         const byId = new Map(results.map((r) => [r.videoId, r]));
         for (const r of Array.isArray(data.results) ? data.results : []) if (r?.videoId && !r.unavailable) byId.set(r.videoId, r);
         results = [...byId.values()].slice(0, 30);
-        annotateSearch(results, generation);
+        annotateSearch(results, searchView);
       }, controller);
     } catch (error) {
-      if (generation !== searchGeneration || controller.signal.aborted) return;
+      if (view !== searchView || controller.signal.aborted) return;
       if (!results.length) renderList(t('playerMode.empty.searchFailed', { message: error.message }));
+    } finally {
+      if (searchController === controller) searchController = null;
     }
   }
 
-  async function annotateSearch(results, generation) {
+  async function annotateSearch(results, searchView) {
     const items = results.map((r) => ({ key: `yt:${r.videoId}`, title: r.title, channel: r.channel, artist: r.channel, duration: r.duration }));
     const result = await send('player:annotate', { items });
-    if (generation !== searchGeneration || view.kind !== 'search') return;
+    if (view !== searchView) return;
     viewItems = result.ok ? result.items : [];
     renderAll();
   }
