@@ -164,12 +164,14 @@ module.exports = function socketHandler(io, {
       else io.emit(event, payload);
     },
   });
-  christmasCandle = CHRISTMAS_CANDLE_ENABLED && christmasEvent && require('../services/christmas-candle').createChristmasCandle({
-    isActive: christmasEvent.isActive,
-    isPlaying: () => !!ctx.playState.currentTrack && ctx.playState.isPlaying && clients.controllers.size > 0,
-    settings: () => christmasReward.snapshot(),
-    publish: (state) => publishChristmas('christmas:candle', state),
-  });
+  christmasCandle = (CHRISTMAS_CANDLE_ENABLED && christmasEvent)
+    ? require('../services/christmas-candle').createChristmasCandle({
+      isActive: christmasEvent.isActive,
+      isPlaying: () => !!ctx.playState.currentTrack && ctx.playState.isPlaying && clients.controllers.size > 0,
+      settings: () => christmasReward.snapshot(),
+      publish: (state) => publishChristmas('christmas:candle', state),
+    })
+    : null;
   const registerChristmas = christmasEvent && require('./handlers/seasonal-event').createSeasonalEventHandlers({
     prefix: 'christmas', service: christmasEvent, endedError: '聖誕活動已結束',
     publish: (_io, ...args) => publishChristmas(...args),
