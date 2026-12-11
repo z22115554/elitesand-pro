@@ -597,7 +597,7 @@ test('a stale autoplay awaits either delivery order and cannot trigger SoundTouc
       reportOutputFault: (fault) => outputs.push(['warning', fault?.code ?? null]), currentSinksMatch: () => true,
       wantSeparation: vocals, sepSharedFrame: () => 444, isPlaying: false, updatePlayButton: noop,
       SoundTouchEngine: engines('master'), vocalsSTEngine: engines('guide'), guardedAutoplay: false,
-      currentPitchShift: 1, currentPlaybackRate: 0.9, startTime,
+      currentPitchShift: 1, currentPlaybackRate: 0.9, startTime, stDesiredStartTime: startTime,
       audioPlayer: { muted: true, play: async () => { outputs.push(['native']); } },
       audioProcessorReady: false, initAudioProcessorOnce: noop, handleAudioError: assert.fail,
     };
