@@ -237,3 +237,36 @@ test('BGM keeps a pending start during failed refresh or a reorder that still in
   await Promise.resolve();
   assert.deepEqual(f.statuses, [true]);
 });
+
+function initialDuckGain({ alertActive, mode = 'duck', percent = 25 }) {
+  const gainNodes = [];
+  const context = {
+    window: {
+      AudioContext: class {
+        createMediaElementSource() { return { connect() {} }; }
+        createGain() {
+          const node = { gain: { value: 1 }, connect() {} };
+          gainNodes.push(node);
+          return node;
+        }
+      },
+    },
+    audioEl: {}, alertActive, alertTiming: { bgm: mode, bgmDuck: percent }, volume: 70,
+  };
+  const start = src.indexOf('  let actx = null');
+  const end = src.indexOf('  const FADE_SECONDS', start);
+  vm.runInNewContext(src.slice(start, end) + '\nensureAudioGraph();\nensureAudioGraph();', context);
+  assert.equal(gainNodes.length, 4, 'the existing BGM graph is reused');
+  return gainNodes.map((node) => node.gain.value);
+}
+
+test('first BGM start during a viewer show starts at the configured duck level', () => {
+  assert.deepEqual(initialDuckGain({ alertActive: 'donation-1' }), [1, 0.7, 0, 0.25]);
+  assert.deepEqual(initialDuckGain({ alertActive: 'raid-2', percent: 0 }), [1, 0.7, 0, 0]);
+});
+
+test('initial BGM gain stays normal with no active show or without ducking', () => {
+  assert.equal(initialDuckGain({ alertActive: '' })[3], 1);
+  assert.equal(initialDuckGain({ alertActive: 'gift-3', mode: 'none' })[3], 1);
+  assert.equal(initialDuckGain({ alertActive: 'gift-4', mode: 'pause' })[3], 1);
+});

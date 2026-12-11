@@ -60,7 +60,8 @@
     fadeGainNode = actx.createGain();   // 淡入/淡出的音量包絡
     fadeGainNode.gain.value = 0;
     duckGainNode = actx.createGain();   // 觀眾演出時把 BGM 壓低（跟淡入淡出分開，兩者互不干擾）
-    duckGainNode.gain.value = 1;
+    // 第一次播放可能在演出開始後：當時還沒有 GainNode 可以壓低。
+    duckGainNode.gain.value = alertActive && alertTiming.bgm === 'duck' ? alertTiming.bgmDuck / 100 : 1;
     sourceNode.connect(trackGainNode);
     trackGainNode.connect(volumeGainNode);
     volumeGainNode.connect(fadeGainNode);
