@@ -18,10 +18,12 @@
   let dirty = false;
   let signatureVersion = 0;
   let signatureInput;
-  let previewToken = 0;
-  let previewTimer = 0;
+  let plateToken = 0;
+  let lastPlateKey = '';
+  let lastTextKey = '';
   let lyricPollTimer = 0;
-  let lastPreviewKey = '';
+  let previewNodes = null;
+  let measureCtx = null;
   let trackKey;
   let cutoffTimer;
 
@@ -40,6 +42,54 @@
     return !!(stage && stage.offsetParent !== null && !document.hidden);
   }
 
+  const CARD_FONT = 'Georgia, "Noto Serif CJK TC", "Yu Mincho", Batang, serif';
+  function measureTextWidth(value, size) {
+    if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+    if (!measureCtx) return value.length * size;
+    measureCtx.font = `${size}px ${CARD_FONT}`;
+    return measureCtx.measureText(value).width * 1.06;
+  }
+
+  function ensurePreviewNodes(stage) {
+    if (previewNodes && previewNodes.card.isConnected) return previewNodes;
+    const card = document.createElement('div');
+    card.className = 'christmas-card-preview-card';
+    const plateSlot = document.createElement('div');
+    plateSlot.className = 'christmas-card-preview-plate';
+    const layer = document.createElement('div');
+    layer.className = 'christmas-card-preview-layer';
+    const nameEl = document.createElement('div');
+    nameEl.className = 'christmas-card-preview-slot christmas-card-preview-name';
+    const lineEl = document.createElement('div');
+    lineEl.className = 'christmas-card-preview-slot christmas-card-preview-line';
+    const metaEl = document.createElement('div');
+    metaEl.className = 'christmas-card-preview-slot christmas-card-preview-meta';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'christmas-card-preview-title';
+    const dateEl = document.createElement('div');
+    dateEl.className = 'christmas-card-preview-date';
+    metaEl.append(titleEl, dateEl);
+    layer.append(nameEl, lineEl, metaEl);
+    card.append(plateSlot, layer);
+    stage.replaceChildren(card);
+    previewNodes = { card, plateSlot, nameEl, lineEl, titleEl, dateEl };
+    return previewNodes;
+  }
+
+  function applyFittedText(node, value, options) {
+    if (!value) {
+      node.textContent = '';
+      node.hidden = true;
+      return;
+    }
+    node.hidden = false;
+    const fitted = typeof ChristmasCardArt?.fitText === 'function'
+      ? ChristmasCardArt.fitText(value, { ...options, measure: measureTextWidth })
+      : { size: options.minSize, lines: [value] };
+    node.style.fontSize = `${(fitted.size / 12).toFixed(3)}cqi`;
+    node.textContent = fitted.lines.join('\n');
+  }
+
   function resolvePreviewData() {
     const playback = AppShared.christmasCardPlayback?.() || {};
     const track = playback.track;
@@ -51,36 +101,59 @@
     const title = hasPlayingSong ? (track.title || '') : '';
     const liveLyric = hasPlayingSong && typeof ChristmasCardLyrics?.currentLine === 'function'
       ? ChristmasCardLyrics.currentLine(track, playback.adjustedMs) : '';
+    const isPlaceholder = !customLine && !liveLyric;
     const line = customLine || liveLyric || t('previewSampleLine');
     const number = hasPlayingSong ? Math.max(1, activeCards().length + 1) : null;
     const useSig = !!el('use-signature')?.checked;
     const sigKey = useSig ? (dirty ? `dirty:${signatureVersion}` : (signatureInput || '')) : '';
     const date = previewDate();
+    const locale = I18n.current();
     return {
-      card: { name, title, line, date, style, number },
+      style,
       useSig,
-      hasPlayingSong,
-      customLine,
-      key: `${name}\0${title}\0${line}\0${date}\0${style}\0${number ?? ''}\0${sigKey}\0${I18n.current()}`,
+      name,
+      title,
+      line,
+      isPlaceholder,
+      dateText: number ? `${date}   ·   ${t('number', { n: number })}` : date,
+      plateKey: `${style}\0${sigKey}\0${locale}`,
+      textKey: `${style}\0${name}\0${title}\0${line}\0${isPlaceholder ? '1' : '0'}\0${date}\0${number ?? ''}\0${locale}`,
     };
   }
 
-  async function renderPreview({ force = false } = {}) {
+  async function renderPreviewPlate(nodes, data, { force = false } = {}) {
+    if (!force && data.plateKey === lastPlateKey) return;
+    lastPlateKey = data.plateKey;
+    const token = ++plateToken;
+    const sig = data.useSig ? (dirty ? canvas.toDataURL('image/png') : (signatureInput || '')) : '';
+    try {
+      const img = await ChristmasCardArt.picture(
+        { name: '', title: '', line: '', date: '', style: data.style, number: null },
+        { signature: sig, t },
+      );
+      if (token !== plateToken) return;
+      img.className = 'christmas-card-preview-plate';
+      nodes.plateSlot.replaceChildren(img);
+    } catch (_) {
+      lastPlateKey = '';
+    }
+  }
+
+  function renderPreview({ force = false } = {}) {
     const stage = el('preview-stage');
     if (!stage || typeof ChristmasCardArt?.picture !== 'function') return;
     if (!force && !isPreviewVisible()) return;
+    const nodes = ensurePreviewNodes(stage);
     const data = resolvePreviewData();
-    if (!force && data.key === lastPreviewKey) return;
-    lastPreviewKey = data.key;
-    const token = ++previewToken;
-    const sig = data.useSig ? (dirty ? canvas.toDataURL('image/png') : (signatureInput || '')) : '';
-    try {
-      const img = await ChristmasCardArt.picture(data.card, { signature: sig, t });
-      if (token !== previewToken) return;
-      stage.replaceChildren(img);
-    } catch (_) {
-      lastPreviewKey = '';
-    }
+    nodes.card.dataset.cardStyle = data.style;
+    renderPreviewPlate(nodes, data, { force });
+    if (!force && data.textKey === lastTextKey) return;
+    lastTextKey = data.textKey;
+    applyFittedText(nodes.nameEl, data.name, { width: 910, maxLines: 2, maxSize: 94, minSize: 32 });
+    applyFittedText(nodes.lineEl, data.line, { width: 903, maxLines: 8, height: 360, maxSize: 79, minSize: 26 });
+    nodes.lineEl.classList.toggle('is-placeholder', data.isPlaceholder);
+    applyFittedText(nodes.titleEl, data.title, { width: 860, maxLines: 2, maxSize: 45, minSize: 24 });
+    applyFittedText(nodes.dateEl, data.dateText, { width: 740, maxLines: 1, maxSize: 30, minSize: 20 });
   }
 
   function syncLivePreviewTimer() {
@@ -92,7 +165,7 @@
       lyricPollTimer = setInterval(() => {
         if (!isPreviewVisible()) { syncLivePreviewTimer(); return; }
         renderPreview();
-      }, 350);
+      }, 250);
     } else if (!shouldPoll && lyricPollTimer) {
       clearInterval(lyricPollTimer);
       lyricPollTimer = 0;
@@ -100,11 +173,8 @@
   }
 
   function schedulePreview(options) {
-    clearTimeout(previewTimer);
-    previewTimer = setTimeout(() => {
-      renderPreview(options);
-      syncLivePreviewTimer();
-    }, 80);
+    renderPreview(options);
+    syncLivePreviewTimer();
   }
 
   function updateSend() {
