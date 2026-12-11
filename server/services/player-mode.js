@@ -1611,6 +1611,7 @@ function createPlayerMode({
     // 狀態
     mode: () => mode,
     isActive: () => mode === 'player',
+    isPlaying: () => mode === 'player' && (playback.isPlaying || playback.wantPlay),
     requestMode: () => requestMode,
     setRequestMode,
     requestSnapshot,

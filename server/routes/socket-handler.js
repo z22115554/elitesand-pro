@@ -894,6 +894,7 @@ module.exports = function socketHandler(io, {
       registerLibraryHandlers(io, socket, ctx, {
         onSavedPlaylistsChanged: () => songRequestRelayService?.notifyCatalogMayHaveChanged(),
         onLibraryChanged: () => songRequestRelayService?.notifyCatalogMayHaveChanged(),
+        isPlayerModePlaying: () => playerMode.isPlaying(),
       });
       registerSongNotesHandlers(io, socket);
       registerSetlistHandlers(io, socket, ctx);

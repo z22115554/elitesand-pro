@@ -63,6 +63,13 @@ function buildTrackFromEntry(entry, { includeLyrics = true } = {}) {
   };
 }
 
+function isPlayerModeActivePlayback(playerMode) {
+  if (!playerMode || typeof playerMode.isActive !== 'function' || !playerMode.isActive()) return false;
+  if (typeof playerMode.isPlaying === 'function') return !!playerMode.isPlaying();
+  const playback = typeof playerMode.panelState === 'function' ? playerMode.panelState()?.playback : null;
+  return !!(playback && (playback.isPlaying || playback.wantPlay || playback.playing));
+}
+
 /**
  * @param {import('socket.io').Server} io
  * @param {import('socket.io').Socket} socket
@@ -71,6 +78,9 @@ function buildTrackFromEntry(entry, { includeLyrics = true } = {}) {
 function registerLibraryHandlers(io, socket, ctx, {
   onSavedPlaylistsChanged = () => {},
   onLibraryChanged = () => {},
+  isPlayerModePlaying = typeof ctx?.isPlayerModePlaying === 'function'
+    ? ctx.isPlayerModePlaying
+    : () => isPlayerModeActivePlayback(ctx?.playerMode),
 } = {}) {
   const {
     playState, persistState,
@@ -95,7 +105,7 @@ function registerLibraryHandlers(io, socket, ctx, {
       reply({ ok: false, error: 'desktop_only' });
       return;
     }
-    if (playState.isPlaying) {
+    if (playState.isPlaying || (typeof isPlayerModePlaying === 'function' && isPlayerModePlaying())) {
       reply({ ok: false, error: 'stop_playback_first' });
       return;
     }
