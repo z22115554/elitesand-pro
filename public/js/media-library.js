@@ -1377,7 +1377,7 @@
 
   if (btnCleanup) btnCleanup.addEventListener('click', async () => {
     const preview = await new Promise((resolve) => SocketClient.sendWithCallback('library:cleanupAudioPreview', null, resolve));
-    if (!preview?.ok) { toast(tr('音檔清理失敗：伺服器沒有確認'), 'error'); return; }
+    if (!preview?.ok || !preview.previewId) { toast(tr('音檔清理失敗：伺服器沒有確認'), 'error'); return; }
     const confirmed = await window.DangerConfirm?.request({
       title: '確認清理音檔',
       summary: `即將清理 ${preview.deleted} 個可重新下載的音檔，釋放 ${(preview.freedBytes / 1048576).toFixed(1)}MB。`,
@@ -1386,8 +1386,10 @@
       confirmLabel: '清理音檔',
     });
     if (!confirmed) return;
-    SocketClient.sendWithCallback('library:cleanupAudio', null, (res) => {
-      if (res?.ok && typeof res.deleted === 'number') {
+    SocketClient.sendWithCallback('library:cleanupAudio', { previewId: preview.previewId }, (res) => {
+      if (res?.error === 'preview_required') {
+        toast(tr('音檔清理預覽已失效，請再按一次「清理音檔」重新確認。'), 'warning');
+      } else if (res?.ok && typeof res.deleted === 'number') {
         toast(tr(`已清理 ${res.deleted} 個音檔，釋放 ${(res.freedBytes / 1048576).toFixed(1)}MB`), 'success');
       } else toast(tr('音檔清理失敗：伺服器沒有確認'), 'error');
     });

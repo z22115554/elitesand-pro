@@ -831,7 +831,11 @@ function clear() {
  * @param {Set<string>} keepFilenames 目前播放清單正在用的檔名集合
  * @returns {{deleted:number, freedBytes:number}}
  */
-function cleanupAudio(keepFilenames = new Set(), { dryRun = false } = {}) {
+function cleanupFileVersion(stat) {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+}
+
+function cleanupAudio(keepFilenames = new Set(), { dryRun = false, previewFiles = null } = {}) {
   keepFilenames = new Set(keepFilenames);
   const eligible = new Set();
   const { isYouTubeUrl } = require('../utils/youtube-url');
@@ -855,13 +859,21 @@ function cleanupAudio(keepFilenames = new Set(), { dryRun = false } = {}) {
   try {
     if (!fs.existsSync(DOWNLOADS_DIR)) return { deleted, freedBytes };
     for (const name of fs.readdirSync(DOWNLOADS_DIR)) {
-      if (keepFilenames.has(name) || !eligible.has(name) || name.startsWith('.')
+      if ((!dryRun && previewFiles && !previewFiles.has(name))
+        || keepFilenames.has(name) || !eligible.has(name) || name.startsWith('.')
         || !/\.(?:mp3|m4a|wav|flac|ogg|opus|aac|webm)$/i.test(name)
         || activeImports.some((id) => name.startsWith(`${id}.`))) continue;
       const fp = path.join(DOWNLOADS_DIR, name);
       try {
         const st = fs.lstatSync(fp);
         if (st.isFile()) {
+          // The preview is an upper bound. Recheck current protection and skip a
+          // file that was downloaded/replaced at the same name after confirmation opened.
+          if (previewFiles) {
+            const version = cleanupFileVersion(st);
+            if (dryRun) previewFiles.set(name, version);
+            else if (previewFiles.get(name) !== version) continue;
+          }
           freedBytes += st.size;
           if (!dryRun) fs.unlinkSync(fp);
           deletedNames.add(name);
@@ -894,7 +906,8 @@ function cleanupAudio(keepFilenames = new Set(), { dryRun = false } = {}) {
       }
       if (repairedEntries) scheduleSave();
     }
-    log.info(`音檔清理: 刪除 ${deleted} 個檔、釋放 ${(freedBytes / 1048576).toFixed(1)}MB`);
+    if (dryRun) log.info(`音檔清理預覽: ${deleted} 個可清理音檔`);
+    else log.info(`音檔清理: 刪除 ${deleted} 個檔、釋放 ${(freedBytes / 1048576).toFixed(1)}MB`);
   } catch (err) {
     log.warn(`音檔清理失敗: ${err.message}`);
   }
