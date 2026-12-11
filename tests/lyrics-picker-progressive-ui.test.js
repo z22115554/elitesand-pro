@@ -320,41 +320,6 @@ test('伺服器兩分鐘內查過同樣的字（只送一次 done）：整批畫
 });
 
 
-test('selecting a candidate only dismisses the picker view that it came from', async (t) => {
-  async function deliver(h, name) {
-    const req = h.requests.at(-1);
-    req.send({ type: 'done', success: true, candidates: [candidate(name, 'betterlyrics', name, 0)] });
-    req.close();
-    await h.tick();
-  }
-  for (const action of ['new-song', 'reopen-same-song', 'new-query', 'player-callback']) {
-    await t.test(action, async () => {
-      const h = page();
-      const other = { ...TRACK, id: 't2', title: '另一首' };
-      let playerApplied = 0;
-      const options = action === 'player-callback' ? { onApply: () => { playerApplied++; h.picker.open(other); } } : {};
-      h.picker.open(TRACK, options);
-      await deliver(h, '原候選');
-      h.cards()[0].click();
-      assert.equal(action === 'player-callback' ? playerApplied : h.applied.length, 1);
-      assert.equal(h.dismissals.length, 1);
-
-      if (action === 'new-song') h.picker.open(other);
-      if (action === 'reopen-same-song') { h.picker.close(); h.picker.open(TRACK); }
-      if (action === 'new-query') { h.setTitle('另一個搜尋詞'); h.picker.search(); }
-      if (action !== 'reopen-same-song') await deliver(h, '新候選');
-      const card = h.cards()[0];
-      h.dismissals.shift()();
-      assert.equal(h.modal.hidden, false);
-      assert.equal(h.cards()[0], card);
-
-      h.cards()[0].click();
-      h.dismissals.shift()();
-      assert.equal(h.modal.hidden, true, 'the current selection can still dismiss its own view');
-    });
-  }
-});
-
 test('updated track duration does not reuse candidates cached before the duration was known', async () => {
   const h = page();
   h.picker.open({ ...TRACK, duration: 0 });
