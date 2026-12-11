@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const src = fs.readFileSync(path.join(__dirname, '../public/js/lyric-extras.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '../public/js/lyric-extras.js'), 'utf8').replace(/\r\n/g, '\n');
 const start = src.indexOf('  let pickerCurrentTrack = null;');
 const end = src.indexOf('  // ═══════════════════════════════════════════\n  // 工具');
 assert.ok(start > 0 && end > start, '找得到選擇器那一段');

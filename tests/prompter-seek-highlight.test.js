@@ -5,7 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const src = fs.readFileSync(path.join(__dirname, '../public/js/prompter.js'), 'utf8');
+const sharedSrc = fs.readFileSync(path.join(__dirname, '../public/js/shared-utils.js'), 'utf8').replace(/\r\n/g, '\n');
+const src = fs.readFileSync(path.join(__dirname, '../public/js/prompter.js'), 'utf8').replace(/\r\n/g, '\n');
 
 function fixture() {
   let now = 0;
@@ -18,7 +19,10 @@ function fixture() {
       scrollIntoView: () => scroll.push(index),
     };
   });
+  const sharedCtx = { window: {}, document: {} };
+  vm.runInNewContext(sharedSrc, sharedCtx);
   const ctx = {
+    window: { SharedUtils: sharedCtx.window.SharedUtils },
     parsedLines: rows.map((_, index) => ({ time: (index + 1) * 1000 })),
     activeLineIndex: -1, currentOffsetMs: 0, getCurrentTimeMs: () => now,
     dom: { lyrics: {
@@ -27,7 +31,7 @@ function fixture() {
       querySelectorAll: () => rows.filter(x => x.classes.has('pt-line--active') || x.classes.has('pt-line--next')),
     } },
   };
-  vm.runInNewContext(src.slice(src.indexOf('  function findLineIndex('), src.indexOf('  // 點歌詞跳到')), ctx);
+  vm.runInNewContext(src.slice(src.indexOf('  function updateLyricsHighlight('), src.indexOf('  // 點歌詞跳到')), ctx);
   return {
     seek(seconds) { now = seconds * 1000; ctx.updateLyricsHighlight(); },
     get(bit) { return rows.flatMap(({ classes }, i) => classes.has('pt-line--' + bit) ? [i] : []); },

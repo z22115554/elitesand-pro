@@ -6,7 +6,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
 
-const source = readFileSync(join(__dirname, '../public/js/app-playback.js'), 'utf8');
+const source = readFileSync(join(__dirname, '../public/js/app-playback.js'), 'utf8').replace(/\r\n/g, '\n');
 const pick = name => {
   const code = source.match(new RegExp('^  function ' + name + '\\(.*(?:}\\r?$|\\n[^]*?^  })', 'm'))?.[0];
   assert.ok(code, name);
@@ -33,6 +33,8 @@ function fixture(separated = false) {
       play: (...args) => vocal.push(['play', ...args]),
     } : null,
     AppShared: { setMarqueeText: noop, renderLyricsPreview: noop, renderPlaylist: noop },
+    christmasVolume: null,
+    cancelPendingAudioMetadataSeek: noop,
     SocketClient: { send: (...args) => emitted.push(args) }, CustomEvent: class {},
     cancelOutroPauseFinish: noop, clearOutputIssue: noop, notifyPracticePlayback: noop,
     markLocalTrackPlayed: noop, updateMiniPlayerInfo: noop, safeHttpUrl: () => '',
