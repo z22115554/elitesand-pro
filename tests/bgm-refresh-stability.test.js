@@ -10,7 +10,7 @@ function fixture() {
   let reply;
   const calls = [], track = { id: 'old' };
   const ctx = {
-    tracks: [track], currentIndex: 0, localPlaying: true,
+    tracks: [track], currentIndex: 0, localPlaying: true, pendingPlay: null,
     SocketClient: { sendWithCallback: (event, data, fn) => { assert.equal(event, 'bgm:list'); reply = fn; } },
     loadTrack: (...args) => calls.push(args), pausePlayback: () => calls.push('pause'), renderTrackList() {}, renderTransportState() {},
   };
@@ -159,4 +159,81 @@ test('library-only placement stays pending until confirmed and keeps downloaded 
   assert.equal(job.completedPlacement, 'bgm.importAdded');
   assert.equal(job.libraryImportedTrack, null);
   assert.equal(resolved, track);
+});
+
+function withPendingMedia() {
+  const events = new Map(), actions = new Map(), statuses = [], attempts = [];
+  const audio = {
+    src: '', style: {}, pauses: 0,
+    addEventListener() {},
+    play() {
+      return new Promise((resolve) => attempts.push({ src: this.src, resolve }));
+    },
+    pause() { this.pauses++; },
+  };
+  const window = {};
+  const ctx = {
+    window, SharedUtils: { escapeHtml: String },
+    document: {
+      readyState: 'complete',
+      addEventListener() {},
+      getElementById(id) {
+        return id === 'bgm-transport-play' ? { addEventListener(name, cb) { actions.set(name, cb); } } : null;
+      },
+      createElement() { return audio; },
+      body: { appendChild() {} },
+    },
+    SocketClient: {
+      on(name, cb) { events.set(name, cb); },
+      send(name, value) { if (name === 'bgm:status') statuses.push(value.playing); },
+      sendWithCallback() {},
+    },
+    clearTimeout, setTimeout,
+  };
+  window.addEventListener = () => {};
+  vm.runInNewContext(src, ctx);
+  events.get('bgm:settings:update')({ enabled: true });
+  const receive = (tracks, ok = true) => events.get('bgm:playlist')({ ok, tracks });
+  receive([{ id: 'a', filename: 'a.wav' }]);
+  actions.get('click')();
+  return { audio, attempts, receive, statuses, play: actions.get('click') };
+}
+
+test('BGM cancels a pending start when the last playable track is removed', async () => {
+  const f = withPendingMedia();
+  f.receive([]);
+  assert.equal(f.audio.pauses, 1);
+  f.attempts[0].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, []);
+  f.receive([{ id: 'b', filename: 'b.wav' }]);
+  assert.equal(f.attempts.length, 1, 'refilling an empty list must not restart audio');
+  f.play();
+  assert.equal(f.attempts[1].src, '/audio/b.wav');
+  f.attempts[1].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, [true]);
+});
+
+test('BGM replaces a removed pending track and never lets the old result affect its replacement', async () => {
+  const f = withPendingMedia();
+  f.receive([{ id: 'b', filename: 'b.wav' }]);
+  assert.equal(f.attempts[1]?.src, '/audio/b.wav');
+  f.attempts[0].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, []);
+  f.attempts[1].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, [true]);
+});
+
+test('BGM keeps a pending start during failed refresh or a reorder that still includes it', async () => {
+  const f = withPendingMedia();
+  f.receive([], false);
+  f.receive([{ id: 'b', filename: 'b.wav' }, { id: 'a', filename: 'a.wav' }]);
+  assert.equal(f.audio.pauses, 0);
+  assert.equal(f.attempts.length, 1);
+  f.attempts[0].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, [true]);
 });
