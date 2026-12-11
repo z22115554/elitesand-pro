@@ -1015,7 +1015,7 @@ module.exports = function socketHandler(io, {
     },
     command: createDeckCommands(io, ctx),
     playerMode,
-    isPlaybackActive: () => !!ctx.playState.isPlaying || !!playerMode?.panelState?.()?.playback?.isPlaying,
+    isPlaybackActive: () => !!ctx.playState.isPlaying || !!playerMode?.isPlaying?.(),
     getState: ctx.getPublicState,
     getPanelLocale: () => ctx.playState.panelLocale,
     triggerChristmasCandle: (name) => christmasCandle.trigger(name),
