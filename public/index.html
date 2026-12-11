@@ -2545,10 +2545,15 @@
         <!-- ═══ 視圖：聖誕活動 ═══ -->
         <div class="view content-col" data-view="christmas" hidden>
           <div id="christmas-end-notice" class="seasonal-end-notice" role="note"></div>
+          <button id="christmas-start-tour" class="btn btn-ghost btn-sm" type="button" data-i18n="christmas.tour.replay" disabled></button>
 
           <section class="card" aria-labelledby="christmas-add-title">
             <p id="christmas-add-title" class="eyebrow m-0" data-i18n="christmas.addTitle"></p>
             <p class="sub" data-i18n="christmas.addHint"></p>
+            <div id="christmas-nekolive-shortcut" class="seasonal-nekolive-bar" hidden>
+              <span id="christmas-nekolive-hint" class="seasonal-nekolive-hint" role="status" aria-live="polite" data-i18n="christmas.nekoShortcutHint"></span>
+              <button id="christmas-nekolive-connect" class="btn btn-sm btn-primary" type="button" data-i18n="donation.nekoConnect"></button>
+            </div>
             <form id="christmas-add-form" class="seasonal-add-row" autocomplete="off">
               <input id="christmas-add-name" class="input" type="text" maxlength="24" data-i18n-placeholder="christmas.name" data-i18n-aria-label="christmas.name" required>
               <input id="christmas-add-amount" class="input seasonal-amount-input" type="number" min="1" step="1" inputmode="numeric" data-i18n-placeholder="christmas.amount" data-i18n-aria-label="christmas.amountAria" required>
@@ -2565,7 +2570,7 @@
           </section>
 
 
-          <section class="card" aria-labelledby="christmas-candle-title">
+          <section class="card" aria-labelledby="christmas-candle-title" data-held-feature="christmas-candle" hidden>
             <div class="playlist-head">
               <p id="christmas-candle-title" class="eyebrow m-0" data-i18n="christmas.candleSettings"></p>
               <button id="christmas-candle-trigger" class="btn btn-sm btn-primary" type="button" data-i18n="christmas.candle"></button>
@@ -2593,7 +2598,7 @@
                 <option value="" data-i18n="christmas.previewLive"></option>
                 <option value="?demo=1" data-i18n="christmas.previewOrnaments"></option>
                 <option value="?demo=celebrate" data-i18n="christmas.previewCelebrate"></option>
-                <option value="?part=candle&amp;demo=1" data-i18n="christmas.previewCandle"></option>
+                <option value="?part=candle&amp;demo=1" data-i18n="christmas.previewCandle" hidden disabled></option>
                 <option value="?part=credits&amp;autoplay=1" data-i18n="christmas.previewCredits"></option>
                 <option value="?part=card" data-i18n="christmas.cards.singleSource"></option>
                 <option value="?part=cardwall" data-i18n="christmas.cards.wallSource"></option>
@@ -2618,7 +2623,7 @@
               <div><div class="label" data-i18n="christmas.urlTree"></div><div class="url-field"><code data-overlay-url="?part=tree"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=tree" data-i18n="common.copy"></button></div></div>
               <div><div class="label" data-i18n="christmas.urlOrnaments"></div><div class="url-field"><code data-overlay-url="?part=ornaments"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=ornaments" data-i18n="common.copy"></button></div></div>
               <div><div class="label" data-i18n="christmas.urlCredits"></div><div class="url-field"><code data-overlay-url="?part=credits"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=credits" data-i18n="common.copy"></button></div></div>
-              <div><div class="label" data-i18n="christmas.urlCandle"></div><div class="url-field"><code data-overlay-url="?part=candle"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=candle" data-i18n="common.copy"></button></div></div>
+              <div data-held-feature="christmas-candle" hidden><div class="label" data-i18n="christmas.urlCandle"></div><div class="url-field"><code data-overlay-url="?part=candle"></code><button class="btn btn-sm" type="button" data-overlay-copy="?part=candle" data-i18n="common.copy"></button></div></div>
             </div>
             <p class="val mt-10" data-i18n="christmas.obsHint"></p>
           </section>
@@ -2673,45 +2678,50 @@
           </section>
           <section id="christmas-cards-panel" class="card" aria-labelledby="christmas-card-title">
             <p id="christmas-card-title" class="eyebrow m-0" data-i18n="christmas.cards.title"></p>
-              <div class="row-gap-10 christmas-card-fields">
-                <div class="field flex-grow christmas-card-recipient-field">
-                  <label for="christmas-card-recipient" data-i18n="christmas.cards.recipient"></label>
-                  <input class="input" id="christmas-card-recipient" list="christmas-card-names" autocomplete="off" maxlength="120" data-i18n-placeholder="christmas.cards.recipientPlaceholder">
-                  <datalist id="christmas-card-names"></datalist>
-                </div>
-                <div class="field">
-                  <label for="christmas-card-style" data-i18n="christmas.cards.style"></label>
-                  <select class="input" id="christmas-card-style">
-                    <option value="classic" data-i18n="christmas.cards.classic"></option>
-                    <option value="snow" data-i18n="christmas.cards.snow"></option>
-                    <option value="kraft" data-i18n="christmas.cards.kraft"></option>
-                    <option value="random" data-i18n="christmas.cards.random"></option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="christmas-card-seconds" data-i18n="christmas.cards.seconds"></label>
-                  <input class="input christmas-card-seconds" id="christmas-card-seconds" type="number" min="1" max="30" step="1" value="6">
-                </div>
+            <p class="sub" data-i18n="christmas.cards.subtitle"></p>
+            <div class="row-gap-10 christmas-card-fields">
+              <div class="field flex-grow christmas-card-recipient-field">
+                <label for="christmas-card-recipient" data-i18n="christmas.cards.recipient"></label>
+                <input class="input" id="christmas-card-recipient" list="christmas-card-names" autocomplete="off" maxlength="120" data-i18n-placeholder="christmas.cards.recipientPlaceholder">
+                <datalist id="christmas-card-names"></datalist>
               </div>
-            <div id="christmas-card-live">
-              <button class="btn btn-sm btn-primary" id="christmas-card-send" type="button" data-i18n="christmas.cards.send" disabled></button>
-              <p id="christmas-card-send-hint" class="field-hint" role="status"></p>
-              <div class="row-gap-10 christmas-card-source">
-                <div><div class="label" data-i18n="christmas.cards.singleSource"></div><div class="url-field"><code data-overlay-url="?part=card"></code><button type="button" class="btn btn-sm" data-overlay-copy="?part=card" data-i18n="common.copy"></button></div></div>
-                <div><div class="label" data-i18n="christmas.cards.wallSource"></div><div class="url-field"><code data-overlay-url="?part=cardwall"></code><button type="button" class="btn btn-sm" data-overlay-copy="?part=cardwall" data-i18n="common.copy"></button></div></div>
+              <div class="field christmas-card-style-field">
+                <label for="christmas-card-style" data-i18n="christmas.cards.style"></label>
+                <select class="input" id="christmas-card-style">
+                  <option value="classic" data-i18n="christmas.cards.classic"></option>
+                  <option value="snow" data-i18n="christmas.cards.snow"></option>
+                  <option value="kraft" data-i18n="christmas.cards.kraft"></option>
+                  <option value="random" data-i18n="christmas.cards.random"></option>
+                </select>
+              </div>
+              <div class="field christmas-card-seconds-field">
+                <label for="christmas-card-seconds" data-i18n="christmas.cards.seconds"></label>
+                <input class="input christmas-card-seconds" id="christmas-card-seconds" type="number" min="1" max="30" step="1" value="6">
               </div>
             </div>
+            <div id="christmas-card-live" class="christmas-card-send-row">
+              <button class="btn btn-sm btn-primary" id="christmas-card-send" type="button" data-i18n="christmas.cards.send" disabled></button>
+              <p id="christmas-card-send-hint" class="field-hint m-0" role="status"></p>
+            </div>
             <p id="christmas-card-ended" class="field-hint" data-i18n="christmas.cards.ended" hidden></p>
-            <div class="field">
-              <label for="christmas-card-signature" data-i18n="christmas.cards.signature"></label>
+            <div class="christmas-card-divider"></div>
+            <div class="field m-0">
+              <div class="christmas-card-sig-head">
+                <label class="m-0" for="christmas-card-signature" data-i18n="christmas.cards.signature"></label>
+                <label class="christmas-card-check"><input id="christmas-card-use-signature" type="checkbox" checked> <span data-i18n="christmas.cards.useSignature"></span></label>
+              </div>
               <canvas id="christmas-card-signature" width="600" height="180" data-i18n-aria-label="christmas.cards.signature"></canvas>
               <div class="row-gap-10 christmas-card-actions">
                 <button class="btn btn-sm" id="christmas-card-sign" type="button" data-i18n="christmas.cards.saveSignature" disabled></button>
                 <button class="btn btn-sm" id="christmas-card-redraw" type="button" data-i18n="christmas.cards.redraw"></button>
                 <button class="btn btn-sm btn-danger" id="christmas-card-clear" type="button" data-i18n="christmas.cards.clearSignature"></button>
-                <label><input id="christmas-card-use-signature" type="checkbox" checked> <span data-i18n="christmas.cards.useSignature"></span></label>
               </div>
             </div>
+          </section>
+
+          <section id="christmas-cards-session-panel" class="card" aria-labelledby="christmas-card-session-title">
+            <p id="christmas-card-session-title" class="eyebrow m-0" data-i18n="christmas.cards.sessionTitle"></p>
+            <p class="sub" data-i18n="christmas.cards.sessionHint"></p>
             <div class="field">
               <label for="christmas-card-session" data-i18n="christmas.cards.session"></label>
               <select id="christmas-card-session" class="input"></select>
@@ -2719,12 +2729,22 @@
             <div class="row-gap-10 christmas-card-actions">
               <button class="btn btn-sm" id="christmas-card-generate" type="button" data-i18n="christmas.cards.generate"></button>
               <button class="btn btn-sm" id="christmas-card-wall" type="button" data-i18n="christmas.cards.startWall" disabled></button>
-              <label id="christmas-card-custom" hidden><input id="christmas-card-choose" type="checkbox"> <span data-i18n="christmas.cards.chooseFolder"></span></label>
               <button class="btn btn-sm" id="christmas-card-export" type="button" data-i18n="christmas.cards.export" disabled></button>
               <button class="btn btn-sm" id="christmas-card-open" type="button" data-i18n="christmas.cards.openFolder" hidden></button>
+              <label id="christmas-card-custom" class="christmas-card-check" hidden><input id="christmas-card-choose" type="checkbox"> <span data-i18n="christmas.cards.chooseFolder"></span></label>
             </div>
             <p id="christmas-card-status" class="field-hint" role="status" aria-live="polite"></p>
             <ul id="christmas-card-list" class="bgm-track-list"></ul>
+          </section>
+
+          <section id="christmas-cards-preview-panel" class="card" aria-labelledby="christmas-card-preview-title">
+            <p id="christmas-card-preview-title" class="eyebrow m-0" data-i18n="christmas.cards.previewTitle"></p>
+            <div id="christmas-card-preview-stage" class="christmas-card-preview-stage" aria-live="polite"></div>
+            <div id="christmas-card-urls" class="obs-url-list christmas-card-source">
+              <div><div class="label" data-i18n="christmas.cards.singleSource"></div><div class="url-field"><code data-overlay-url="?part=card"></code><button type="button" class="btn btn-sm" data-overlay-copy="?part=card" data-i18n="common.copy"></button></div></div>
+              <div><div class="label" data-i18n="christmas.cards.wallSource"></div><div class="url-field"><code data-overlay-url="?part=cardwall"></code><button type="button" class="btn btn-sm" data-overlay-copy="?part=cardwall" data-i18n="common.copy"></button></div></div>
+              <p class="field-hint m-0" data-i18n="christmas.cards.obsHint"></p>
+            </div>
           </section>
         </div><!-- /view christmas -->
 

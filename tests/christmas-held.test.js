@@ -24,13 +24,16 @@ test('聖誕活動已開啟：開關是關著的，伺服器載入真活動、so
   assert.equal(event.EVENT_END, Date.parse(CHRISTMAS_END));
   assert.equal(event.snapshot().endsAt, new Date(CHRISTMAS_END).toISOString());
 
-  // socket：真活動在時註冊整組 christmas:* 事件；暫緩用的「回沒開」替身只在沒活動時才註冊。
+  // socket：真活動在時註冊整組 christmas:* 事件；平安夜已關閉；暫緩用的「回沒開」替身只在沒活動時才註冊。
   const socket = read('server/routes/socket-handler.js');
   assert.match(socket, /registerChristmas\?\.\(io, socket\);/);
   assert.match(socket, /if \(christmasEvent\) seasonalOverlays\.set\('christmas', christmasEvent\);/);
-  assert.match(socket, /if \(socket\.clientType === 'controller' && christmasEvent\?\.isActive\(\)\) \{/);
+  assert.match(socket, /const CHRISTMAS_CANDLE_ENABLED = false;/, '平安夜已關閉');
+  assert.match(socket, /if \(CHRISTMAS_CANDLE_ENABLED && socket\.clientType === 'controller' && christmasEvent\?\.isActive\(\)\) \{/);
   assert.match(socket, /if \(!christmasEvent && socket\.clientType === 'controller'\) \{\s*\n[^\n]*\n\s*socket\.on\('christmas:get', \(_data, ack\) => \{ if \(typeof ack === 'function'\) ack\(\{ ok: false, held: true \}\); \}\);/,
     '暫緩替身只在沒活動時註冊，開關關掉後不應走到這條路');
+  assert.match(read('public/index.html'), /aria-labelledby="christmas-candle-title"[^>]*hidden/, '平安夜卡片應隱藏');
+  assert.match(read('public/index.html'), /id="christmas-nekolive-shortcut"[^>]*hidden/, '新增斗內卡應內建 NekoLive 快捷連線列');
 
   // NekoLive 斗內接進聖誕記帳：活動啟用時 onCampaignDonation 掛上 addChristmasDonation，
   // isEnabled 在活動進行中回 true，輪詢才會跑。

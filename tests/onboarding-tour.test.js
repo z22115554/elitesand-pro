@@ -144,6 +144,9 @@ test('all advanced copy resolves in all five locales', () => {
     ...tour.HALLOWEEN_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
     'halloween.tour.complete.kicker', 'halloween.tour.complete.title', 'halloween.tour.complete.body',
     'halloween.tour.replay',
+    ...tour.CHRISTMAS_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
+    'christmas.tour.complete.kicker', 'christmas.tour.complete.title', 'christmas.tour.complete.body',
+    'christmas.tour.replay',
     ...tour.PUBLIC_REQUEST_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
     'publicRequest.tour.complete.kicker', 'publicRequest.tour.complete.title', 'publicRequest.tour.complete.body',
     'publicRequest.tour.replay',
@@ -170,6 +173,18 @@ test('viewer requests page tour: first visit starts it, every target exists, rep
   ok(/id="public-request-start-tour"[^>]*data-i18n="publicRequest.tour.replay"/.test(page), 'Replay button missing');
   ok(/publicRequest: \{ view: 'public-request', replayButton: 'public-request-start-tour'/.test(source), 'Page tour not registered');
   ok(source.includes("else if (tourKind === 'publicRequest') publicRequestState = state;"), 'Progress must be saved separately');
+});
+
+test('christmas event page tour: first visit starts it, every target exists, replay button is on the page', () => {
+  const steps = tour.CHRISTMAS_STEPS;
+  ok(steps.length >= 5, 'Christmas tour should cover donations, OBS, setup, and Christmas cards');
+  ok(steps.every((step) => step.view === 'christmas'), 'All steps belong to the christmas view');
+  for (const step of steps) {
+    if (step.target.startsWith('#')) ok(page.includes(`id="${step.target.slice(1)}"`), `Missing ${step.target}`);
+  }
+  ok(/id="christmas-start-tour"[^>]*data-i18n="christmas\.tour\.replay"/.test(page), 'Christmas replay button missing');
+  ok(/christmas: \{ view: 'christmas', replayButton: 'christmas-start-tour'/.test(source), 'Christmas page tour not registered');
+  ok(source.includes("else if (tourKind === 'christmas') christmasState = state;"), 'Christmas tour progress must be saved separately');
 });
 
 test('every spotlight selector exists in the panel HTML', () => {

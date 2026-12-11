@@ -17,6 +17,7 @@
   let dirty = false;
   let signatureVersion = 0;
   let signatureInput;
+  let previewToken = 0;
   let trackKey;
   let cutoffTimer;
 
@@ -24,6 +25,33 @@
 
   function request(action, data) {
     return new Promise((resolve) => SocketClient.sendWithCallback(`christmas:cards:${action}`, data, resolve, { reportTransportError: false }));
+  }
+
+  function previewDate() {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
+  }
+
+  async function renderPreview() {
+    const stage = el('preview-stage');
+    if (!stage || typeof ChristmasCardArt?.picture !== 'function') return;
+    const token = ++previewToken;
+    const playback = AppShared.christmasCardPlayback?.() || {};
+    const track = playback.track;
+    const rawStyle = el('style')?.value || 'classic';
+    const style = rawStyle === 'random' ? 'classic' : rawStyle;
+    const name = recipient.value.trim() || track?.requestedBy?.name || t('previewSampleName');
+    const title = track?.title || t('previewSampleSong');
+    const line = t('previewSampleLine');
+    const useSig = !!el('use-signature')?.checked;
+    const sig = useSig ? (dirty ? canvas.toDataURL('image/png') : (signatureInput || '')) : '';
+    try {
+      const img = await ChristmasCardArt.picture(
+        { name, title, line, date: previewDate(), style, number: Math.max(1, activeCards().length + 1) },
+        { signature: sig, t },
+      );
+      if (token !== previewToken) return;
+      stage.replaceChildren(img);
+    } catch (_) { /* 預覽失敗不影響送卡 */ }
   }
 
   function updateSend() {
@@ -39,6 +67,7 @@
     const names = new Set((AppShared.state.playlist || []).map((item) => item.requestedBy?.name).filter(Boolean));
     for (const card of state?.cards || []) if (card.session === state.current) names.add(card.name);
     el('names').replaceChildren(...[...names].map((name) => new Option(name, name)));
+    renderPreview();
   }
 
   function activeCards() {
@@ -48,6 +77,7 @@
   function updateActions() {
     const hasCards = activeCards().length > 0;
     el('live').hidden = state?.active === false;
+    if (el('urls')) el('urls').hidden = state?.active === false;
     el('ended').hidden = state?.active !== false;
     el('wall').hidden = state?.active === false;
     el('wall').disabled = !state?.active || busy || (!state.wall && !hasCards);
@@ -68,7 +98,15 @@
   }
 
   function renderList() {
-    const rows = activeCards().map((card) => {
+    const cards = activeCards();
+    if (!cards.length) {
+      const empty = document.createElement('li');
+      empty.className = 'bgm-track-empty';
+      empty.textContent = t('emptyList');
+      el('list').replaceChildren(empty);
+      return;
+    }
+    const rows = cards.map((card) => {
       const row = document.createElement('li');
       row.className = 'christmas-card-entry';
       const label = document.createElement('label');
@@ -101,7 +139,10 @@
     const token = signatureVersion;
     const img = new Image();
     img.onload = () => {
-      if (token === signatureVersion) pen.drawImage(img, 0, 0, canvas.width, canvas.height);
+      if (token === signatureVersion) {
+        pen.drawImage(img, 0, 0, canvas.width, canvas.height);
+        renderPreview();
+      }
     };
     img.src = value;
   }
@@ -171,7 +212,7 @@
     }
   });
   recipient.addEventListener('input', updateSend);
-  for (const id of ['style', 'seconds', 'use-signature']) el(id).addEventListener('change', config);
+  for (const id of ['style', 'seconds', 'use-signature']) el(id).addEventListener('change', () => { config(); renderPreview(); });
   session.addEventListener('change', () => { selected = session.value; render(); });
   el('generate').addEventListener('click', () => change('generate', null, 'generated'));
   el('wall').addEventListener('click', () => change('wall', { session: selected, running: !state.wall }, state.wall ? 'wallStopped' : 'wallStarted'));
@@ -213,10 +254,15 @@
     stroke(pointer.at, at);
     pointer.at = at;
   });
-  canvas.addEventListener('lostpointercapture', (event) => { if (pointer?.id === event.pointerId) pointer = null; });
-  el('redraw').addEventListener('click', resetPad);
+  canvas.addEventListener('lostpointercapture', (event) => {
+    if (pointer?.id === event.pointerId) {
+      pointer = null;
+      renderPreview();
+    }
+  });
+  el('redraw').addEventListener('click', () => { resetPad(); renderPreview(); });
   el('sign').addEventListener('click', () => { if (dirty) change('signature', { png: canvas.toDataURL('image/png') }); });
-  el('clear').addEventListener('click', async () => { if (await change('signature', { png: null })) resetPad(); });
+  el('clear').addEventListener('click', async () => { if (await change('signature', { png: null })) { resetPad(); renderPreview(); } });
 
   el('custom').hidden = !desktop;
   el('open').addEventListener('click', async () => {

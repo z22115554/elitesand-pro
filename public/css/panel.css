@@ -2416,6 +2416,10 @@ a.candidate-source { color: var(--text); }
 }
 
 /* 中秋募資活動 */
+.seasonal-nekolive-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--bg-raised); }
+.seasonal-nekolive-bar[hidden] { display: none; }
+.seasonal-nekolive-hint { font-size: 12px; color: var(--text-dim); flex: 1 1 200px; min-width: 0; line-height: 1.5; }
+.seasonal-nekolive-bar.is-warn { border-color: var(--accent-line, var(--border)); }
 .seasonal-add-row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .seasonal-add-row .input { flex: 1 1 160px; min-width: 0; }
 .seasonal-add-row .seasonal-amount-input { flex: 0 1 140px; }
@@ -2861,7 +2865,11 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 /* ═══ 節慶活動頁整理（seasonal-slim.js）：分頁＋固定兩欄，不再讓高矮不一的卡片自動擠成一團 ═══ */
 .view.seslim.is-active { display: block; }
 .seslim > .seasonal-end-notice { margin-bottom: var(--gap); }
+.seslim-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: var(--gap); }
+.seslim-topbar > .seslim-tabs { margin-bottom: 0; }
 .seslim-tabs { margin-bottom: var(--gap); }
+.view[data-view="christmas"] .row-gap-10 { align-items: flex-end; }
+.view[data-view="christmas"] .row-gap-10 > .field { margin-bottom: 0; }
 .seslim-pane { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
 .seslim-pane--single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
 .seslim-pane[hidden] { display: none; }

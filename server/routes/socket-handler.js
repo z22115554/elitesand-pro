@@ -140,6 +140,7 @@ module.exports = function socketHandler(io, {
 } = {}) {
   // ─── 全域狀態（單一事實來源，含 state.json 還原）───
   let restoredLive = false;
+  const CHRISTMAS_CANDLE_ENABLED = false;
   let christmasCandle = null;
   const cardService = christmasEvent && require('../services/christmas-cards');
   const ctx = createAppState(io, {
@@ -163,7 +164,7 @@ module.exports = function socketHandler(io, {
       else io.emit(event, payload);
     },
   });
-  christmasCandle = christmasEvent && require('../services/christmas-candle').createChristmasCandle({
+  christmasCandle = CHRISTMAS_CANDLE_ENABLED && christmasEvent && require('../services/christmas-candle').createChristmasCandle({
     isActive: christmasEvent.isActive,
     isPlaying: () => !!ctx.playState.currentTrack && ctx.playState.isPlaying && clients.controllers.size > 0,
     settings: () => christmasReward.snapshot(),
@@ -750,7 +751,7 @@ module.exports = function socketHandler(io, {
           if (type === 'halloween' && halloweenInteractions) socket.emit('halloween:board', halloweenInteractions.board());
           socket.emit(`${type}:update`, seasonal.snapshot());
           if (type === 'christmas') {
-            socket.emit('christmas:candle', christmasCandle.snapshot());
+            if (christmasCandle) socket.emit('christmas:candle', christmasCandle.snapshot());
             socket.emit('christmas:cards:overlay', christmasCards.overlay());
           }
         } else socket.emit(`${type}:ended`);
@@ -910,7 +911,7 @@ module.exports = function socketHandler(io, {
         socket.on('christmas:get', (_data, ack) => { if (typeof ack === 'function') ack({ ok: false, held: true }); });
       }
       if (christmasCards) require('./handlers/christmas-cards').registerChristmasCards(socket, ctx, christmasCards);
-      if (socket.clientType === 'controller' && christmasEvent?.isActive()) {
+      if (CHRISTMAS_CANDLE_ENABLED && socket.clientType === 'controller' && christmasEvent?.isActive()) {
         socket.on('christmas:candle:get', (_data, ack) => {
           if (typeof ack === 'function') ack(christmasReward.snapshot());
         });
@@ -1018,7 +1019,7 @@ module.exports = function socketHandler(io, {
     isPlaybackActive: () => !!ctx.playState.isPlaying || !!playerMode?.isPlaying?.(),
     getState: ctx.getPublicState,
     getPanelLocale: () => ctx.playState.panelLocale,
-    triggerChristmasCandle: (name) => christmasCandle.trigger(name),
+    triggerChristmasCandle: (name) => (christmasCandle ? christmasCandle.trigger(name) : { ok: false, reason: 'disabled' }),
     setChristmasReward(service) { christmasReward = service; },
     addChristmasDonation(event) {
       const result = christmasEvent.addOrder(event);

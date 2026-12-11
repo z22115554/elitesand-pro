@@ -755,9 +755,11 @@ attachLiveSafetyCoordinator(socketApi.liveSafety, process.parentPort, socketApi,
 // Campaign modules stay archived. Only pause/refund rewards that this app
 // previously created; never recreate a missing expired reward or touch records.
 retiredEventCleanup = require('./services/retired-event-cleanup').createRetiredEventCleanup({ twitch });
+// 平安夜（蠟燭頻道點數兌換）已關閉：isActive 恆回 false，不會在 Twitch 建立或開放兌換項目；
+// 若過去曾建過，仍會沿用既有機制在連上 Twitch 時自動暫停並退費。
 christmasReward = require('./services/christmas-reward').createChristmasReward({
   twitch,
-  isActive: christmasEvent.isActive,
+  isActive: () => false,
   trigger: socketApi.triggerChristmasCandle,
   getLocale: socketApi.getPanelLocale,
   canReceiveRedemptions: () => twitch.rewardSubscriptionReady,
