@@ -301,7 +301,11 @@ const ObsWs = (() => {
   async function getStreamStatus() {
     try {
       const s = await request('GetStreamStatus');
-      return { active: typeof s.outputActive === 'boolean' && !s.outputReconnecting ? s.outputActive : null, timecode: s.outputTimecode || null };
+      return {
+        active: typeof s.outputActive === 'boolean' && !s.outputReconnecting ? s.outputActive : null,
+        timecode: s.outputTimecode || null,
+        durationMs: Number.isFinite(s.outputDuration) && s.outputDuration > 0 ? s.outputDuration : null,
+      };
     } catch (e) { return { active: null, timecode: null }; }
   }
 
@@ -374,13 +378,14 @@ const ObsWs = (() => {
       return;
     }
     if (stream.active) {
-      const elapsed = parseTimecodeMs(stream.timecode);
-      SocketClient.send('session:start', {
-        source: 'obs',
-        startedAt: elapsed == null ? Date.now() : Date.now() - elapsed,
-      });
+      const parsed = parseTimecodeMs(stream.timecode);
+      const elapsed = parsed > 0 ? parsed : stream.durationMs;
+      const startedAt = elapsed > 0 ? Date.now() - elapsed : null;
+      // 推流中不代表已知開台時間；查詢失敗退回事件時尤其不能拿現在假裝成新場。
+      SocketClient.send('session:start', { source: 'obs', startedAt });
       observedStreamActive = true;
-      showMsg(`OBS 正在推流；直播 Session 已自動同步${stream.timecode ? `（已開台 ${stream.timecode}）` : ''}。`);
+      showMsg(startedAt === null ? (window.I18n?.translate?.('OBS 推流中') || 'OBS 推流中')
+        : `OBS 正在推流；直播 Session 已自動同步${stream.timecode ? `（已開台 ${stream.timecode}）` : ''}。`);
     } else {
       SocketClient.send('session:stop', { source: 'obs' });
       const hadObservedStream = observedStreamActive;

@@ -61,6 +61,9 @@ function registerSetlistHandlers(io, socket, ctx) {
     const validObsTime = Number.isFinite(obsStartedAt)
       && obsStartedAt > 0
       && obsStartedAt <= Date.now() + 5000;
+    // OBS still running with an unreadable clock is not evidence that a new
+    // session began. Keep the current history; explicit manual start/reset is unaffected.
+    if (fromObs && !validObsTime && session.active) return;
     const effectiveStartedAt = fromObs && validObsTime ? obsStartedAt : Date.now();
 
     // OBS 健康檢查／斷線重連時會再次回報目前正在推流；同一場直播只能初始化一次，
