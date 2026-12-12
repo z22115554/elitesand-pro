@@ -129,3 +129,67 @@ test('decoration requests share one frame and measure only the last list across 
     assert.equal(view.reads(), ++reads);
   }
 });
+
+function setlistKeyFixture() {
+  let artist;
+  let title;
+  let renders = 0;
+  const sandbox = {
+    model: {}, curStyle: {}, layoutId: 'classic', configuredLayout: 'classic', previewActivity: null,
+    LAYOUTS: { classic: {}, simple: {}, 'now-playing': {} }, t: key => key,
+    s2tSong: (_song, value) => value || '', keyOf: song => song.title,
+    isPlayingFlag: data => data.current?.playing === true,
+    applyTheme() {},
+    setLayout(layout) { sandbox.layoutId = layout; },
+    applyStyle(style, { rerender }) {
+      assert.equal(rerender, false);
+      if (style) sandbox.curStyle = style;
+    },
+  };
+  vm.runInNewContext([
+    excerpt('  function normalize(data)', '  // 沒在唱歌時'),
+    excerpt('  const SETLIST_LAYOUTS', '  // 字體別名'),
+    'function renderActive() { publish(model.current); }',
+  ].join('\n'), Object.assign(sandbox, { publish(song) { renders++; title = song?.title; artist = song?.artist; } }));
+  const current = { id: 'a', title: 'Song A', artist: 'Singer', songKey: { label: 'Db' }, playing: true };
+  const styles = { classic: { showKey: true }, simple: { showKey: false }, 'now-playing': { showKey: true } };
+  return {
+    show(layout, data = {}, refresh = false) {
+      sandbox.applySetlistSnapshot({ layout, current, styles, ...data }, refresh);
+    },
+    artist: () => artist,
+    title: () => title,
+    renders: () => renders,
+  };
+}
+
+test('first setlist snapshot uses its saved key display setting without waiting for a second song update', () => {
+  const f = setlistKeyFixture();
+  f.show('classic');
+  assert.equal(f.artist(), 'Singer · Db');
+  assert.equal(f.renders(), 1);
+});
+
+test('setlist layout changes take the destination key display setting on the same frame', () => {
+  const f = setlistKeyFixture();
+  f.show('classic');
+  f.show('classic');
+  assert.equal(f.artist(), 'Singer · Db');
+  f.show('simple');
+  assert.equal(f.artist(), 'Singer');
+  f.show('now-playing');
+  assert.equal(f.artist(), 'Singer · Db');
+  assert.equal(f.renders(), 4);
+});
+
+test('single-song layout clears a missing key and keeps unstaged songs out of its current slot', () => {
+  const f = setlistKeyFixture();
+  f.show('now-playing');
+  f.show('now-playing', { current: { id: 'b', title: 'Song B', artist: 'Other' } });
+  assert.equal(f.artist(), 'Other');
+  f.show('now-playing', {
+    current: { id: 'b', title: 'Song B', artist: 'Other', songKey: { label: 'D' } },
+    currentTrackStarted: false, idleLayout: 'simple',
+  });
+  assert.equal(f.title(), undefined);
+});

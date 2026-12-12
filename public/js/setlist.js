@@ -1840,13 +1840,14 @@
       clearSingleTransition();
       singleShownKey = null;
     }
-    model = normalize(data);
     const changed = nextLayout !== layoutId;
     if (changed) setLayout(nextLayout);
     if (changed || refreshStyle) {
       const style = effStyleFrom(setlistSnapshot, layoutId);
       applyStyle(layoutController ? layoutController.filterIncoming(style) : style, { rerender: false });
     }
+    // 曲目模型的調性文字依賴目前版型的 showKey，必須先套用快照中的樣式。
+    model = normalize(data);
     renderActive();
   }
 
