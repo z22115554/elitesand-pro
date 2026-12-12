@@ -26,6 +26,7 @@ const { atomicWriteRaw: atomicWrite, saveWithBackup } = require('./atomic-store-
 const { createLogger } = require('../utils/logger');
 const {
   CURRENT_STATE_SCHEMA_VERSION,
+  StateSchemaError,
   UnsupportedStateSchemaError,
   migrateState,
 } = require('./state-migrations');
@@ -69,17 +70,21 @@ function conflictBackupPathFor(filename, now = new Date()) {
 function parseState(raw, filename) {
   const state = JSON.parse(raw);
   if (!state || typeof state !== 'object' || Array.isArray(state)) {
-    throw new Error(`${path.basename(filename)} 內容不是有效的狀態物件`);
+    throw new StateSchemaError(`${path.basename(filename)} 內容不是有效的狀態物件`);
   }
   return state;
 }
 
-function readStateFile(filename) {
-  return parseState(fs.readFileSync(filename, 'utf8'), filename);
-}
-
-function readMigratedStateFile(filename) {
-  return migrateState(readStateFile(filename));
+function readMigratedStateFile(filename, { allowMissing = false } = {}) {
+  let raw;
+  try {
+    raw = fs.readFileSync(filename, 'utf8');
+  } catch (error) {
+    // 檔案不存在才允許首次保存；存在檢查失敗也可能是權限或磁碟錯誤。
+    if (allowMissing && error.code === 'ENOENT') return null;
+    throw error;
+  }
+  return migrateState(parseState(raw, filename));
 }
 
 function corruptPathFor(filename, now = new Date()) {
@@ -327,51 +332,56 @@ function saveNow() {
     const rawSnapshot = _lastSnapshotFn();
     if (!rawSnapshot) throw new Error('無法取得要保存的狀態快照');
     const snapshot = { ...rawSnapshot, schemaVersion: CURRENT_STATE_SCHEMA_VERSION };
-    if (fs.existsSync(STATE_FILE)) {
-      try {
-        const diskResult = readMigratedStateFile(STATE_FILE);
-        if (diskResult.migrated) {
+    let diskResult;
+    try {
+      diskResult = readMigratedStateFile(STATE_FILE, { allowMissing: true });
+    } catch (diskError) {
+      if (diskError instanceof UnsupportedStateSchemaError) {
+        blockWritesForFutureSchema(diskError);
+        throw new Error(`${_writeBlockReason}，已拒絕寫入`);
+      }
+      // 只有確定是內容損毀才移動主檔；讀不到不代表檔案壞了。
+      if (!(diskError instanceof SyntaxError || diskError instanceof StateSchemaError)) {
+        throw new Error('暫時無法讀取狀態檔，未保存，也未覆寫原檔。請檢查磁碟及資料夾權限後再試。[STATE_SAVE_VERIFY_FAILED]');
+      }
+      const preserved = preserveCorruptFile(STATE_FILE);
+      const retained = preserved ? `，原檔已保留為 ${path.basename(preserved)}` : '';
+      const message = `寫入前發現 state.json 已損壞${retained}；目前狀態將重新保存。`;
+      log.warn(`${message} (${diskError.message})`);
+      if (_errorReporter) _errorReporter({ type: 'warning', area: '狀態恢復', message });
+    }
+    if (diskResult) {
+      if (diskResult.migrated) {
+        try {
+          preservePreMigrationFile(STATE_FILE, diskResult.fromVersion);
+        } catch (migrationError) {
+          blockWritesForMigrationFailure(migrationPersistenceError(STATE_FILE, migrationError));
+          throw new Error(`${_writeBlockReason}，已拒絕寫入`);
+        }
+      }
+      const diskSavedAt = Number(diskResult.state.savedAt) || 0;
+      if (diskSavedAt > _lastKnownSavedAt) {
+        const now = Date.now();
+        if (_conflict && _conflict.savedAt === diskSavedAt && now - _conflict.firstSeenAt >= TAKEOVER_QUIET_MS) {
+          // 對方已停止寫入：把對方最後狀態備份成 .conflict-* 再接管，不讓任何一邊的資料消失。
+          const preserved = conflictBackupPathFor(STATE_FILE);
           try {
-            preservePreMigrationFile(STATE_FILE, diskResult.fromVersion);
-          } catch (migrationError) {
-            throw migrationPersistenceError(STATE_FILE, migrationError);
-          }
-        }
-        const disk = diskResult.state;
-        const diskSavedAt = Number(disk.savedAt) || 0;
-        if (diskSavedAt > _lastKnownSavedAt) {
-          const now = Date.now();
-          if (_conflict && _conflict.savedAt === diskSavedAt && now - _conflict.firstSeenAt >= TAKEOVER_QUIET_MS) {
-            // 對方已停止寫入：把對方最後狀態備份成 .conflict-* 再接管，不讓任何一邊的資料消失。
-            const preserved = conflictBackupPathFor(STATE_FILE);
             fs.copyFileSync(STATE_FILE, preserved);
-            prunePreserved(STATE_FILE, 'conflict');
-            _lastKnownSavedAt = diskSavedAt;
-            _conflict = null;
-            const message = `另一個伺服器已停止更新 state.json，本程序已接管保存；對方最後狀態備份為 ${path.basename(preserved)}。`;
-            log.warn(message);
-            if (_errorReporter) _errorReporter({ type: 'warning', area: '狀態保存', message });
-          } else {
-            if (!_conflict || _conflict.savedAt !== diskSavedAt) _conflict = { savedAt: diskSavedAt, firstSeenAt: now };
-            throw new Error('偵測到另一個伺服器已更新 state.json，已拒絕用舊狀態覆寫（若對方已關閉，稍後會自動接管恢復保存）');
+          } catch (_) {
+            throw new Error('無法保留另一個伺服器的狀態備份，未覆寫原檔。請檢查磁碟空間及權限後再試。[STATE_SAVE_CONFLICT_BACKUP_FAILED]');
           }
-        } else {
+          prunePreserved(STATE_FILE, 'conflict');
+          _lastKnownSavedAt = diskSavedAt;
           _conflict = null;
+          const message = `另一個伺服器已停止更新 state.json，本程序已接管保存；對方最後狀態備份為 ${path.basename(preserved)}。`;
+          log.warn(message);
+          if (_errorReporter) _errorReporter({ type: 'warning', area: '狀態保存', message });
+        } else {
+          if (!_conflict || _conflict.savedAt !== diskSavedAt) _conflict = { savedAt: diskSavedAt, firstSeenAt: now };
+          throw new Error('偵測到另一個伺服器已更新 state.json，已拒絕用舊狀態覆寫（若對方已關閉，稍後會自動接管恢復保存）');
         }
-      } catch (diskError) {
-        if (diskError instanceof UnsupportedStateSchemaError) {
-          blockWritesForFutureSchema(diskError);
-          throw new Error(`${_writeBlockReason}，已拒絕寫入`);
-        }
-        if (diskError.code === 'STATE_MIGRATION_PERSIST_FAILED') {
-          blockWritesForMigrationFailure(diskError);
-          throw new Error(`${_writeBlockReason}，已拒絕寫入`);
-        }
-        if (/另一個伺服器/.test(diskError.message)) throw diskError;
-        const preserved = preserveCorruptFile(STATE_FILE);
-        const message = `寫入前發現 state.json 已損壞，原檔已保留為 ${path.basename(preserved)}；目前狀態將重新保存。`;
-        log.warn(`${message} (${diskError.message})`);
-        if (_errorReporter) _errorReporter({ type: 'warning', area: '狀態恢復', message });
+      } else {
+        _conflict = null;
       }
     }
 
