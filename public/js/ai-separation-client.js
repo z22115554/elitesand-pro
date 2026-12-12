@@ -202,6 +202,7 @@
     if (r.code === 'MAC_UNSUPPORTED') return t(r.unsupportedReason === 'intel' ? 'aiInstall.macUnsupportedIntel' : 'aiInstall.macUnsupportedOs');
     if (r.code === 'DISK_FULL') return t('aiInstall.diskFull') + (r.reason ? ' — ' + r.reason : '');
     if (r.code === 'FFMPEG_MISSING') return t('aiInstall.ffmpegFailed');
+    if (r.code === 'FFMPEG_CONFIG_UNAVAILABLE') return t('aiInstall.ffmpegConfigUnavailable') + ' [FFMPEG_CONFIG_UNAVAILABLE]';
     if (r.code === 'AI_STORAGE_UNAVAILABLE') return t('aiStorage.unavailable');
     return r.reason ? (window.I18n?.translate?.(r.reason) || r.reason) : '';
   }
@@ -262,7 +263,8 @@
 
   function renderInstallNotice() {
     const active = installStatus?.active ? installingText() : '';
-    const failed = !installStatus?.available && (requestError || ['error', 'done'].includes(installStatus?.stage));
+    const failed = (!installStatus?.available || installStatus?.errorCode === 'FFMPEG_CONFIG_UNAVAILABLE')
+      && (requestError || ['error', 'done'].includes(installStatus?.stage));
     if (installNotice && noticeButton && noticeWarning) {
       installNotice.hidden = !!installModal || !(active || failed);
       noticeButton.textContent = active || t('aiInstall.retry');
@@ -284,19 +286,22 @@
     if (previous && !previous.components?.ffmpeg && status.components?.ffmpeg) {
       window.dispatchEvent(new CustomEvent('elitesand:ffmpeg-invalidated'));
     }
-    if (!status.active && status.updatedAt != null && ['done', 'error'].includes(status.stage)) {
+    if (!status.active && status.updatedAt != null && ['done', 'ffmpeg-repaired', 'error'].includes(status.stage)) {
       const key = 'ai-install-last-notice';
       const id = `${status.stage}:${status.updatedAt}`;
       let last = null;
       try { last = sessionStorage.getItem(key); } catch (_) { /* 選用儲存 */ }
       if (last !== id && (previous?.stage !== status.stage || previous.updatedAt !== status.updatedAt)) {
         try { sessionStorage.setItem(key, id); } catch (_) { /* 選用儲存 */ }
-        if (status.stage === 'done' && status.available) {
+        if (['done', 'ffmpeg-repaired'].includes(status.stage) && status.available) {
           installToast(t('aiInstall.stageDone'), 'success');
-          if (status.webgpuUnavailable) installToast(t('aiInstall.webgpuSkipped'), 'info');
-          if (status.platform !== 'darwin') void enableWebgpuFallback();
+          if (status.stage === 'done') {
+            if (status.webgpuUnavailable) installToast(t('aiInstall.webgpuSkipped'), 'info');
+            if (status.platform !== 'darwin') void enableWebgpuFallback();
+          }
         } else {
-          installToast(status.stage === 'done' ? t('aiInstall.incomplete') : t('aiInstall.failed'), 'error', true);
+          const customAudioError = status.errorCode === 'FFMPEG_CONFIG_UNAVAILABLE' ? installErrorText({ code: status.errorCode }) : '';
+          installToast(customAudioError || (status.stage === 'done' ? t('aiInstall.incomplete') : t('aiInstall.failed')), 'error', true);
         }
       }
     }
@@ -376,7 +381,7 @@
 
   function openInstallModal(initialStatus) {
     if (installModal) return installModal.promise;
-    if (initialStatus?.available && !initialStatus.active) return Promise.resolve(true);
+    if (initialStatus?.available && !initialStatus.active && initialStatus.stage !== 'error') return Promise.resolve(true);
     const modal = document.getElementById('ai-separation-install-modal');
     const cancel = document.getElementById('ai-separation-install-cancel');
     const confirm = document.getElementById('ai-separation-install-confirm');
@@ -388,7 +393,15 @@
     const fill = progress?.querySelector('.ai-install-progress-track span');
     if (!modal || !cancel || !confirm || !progress || !stageEl || !percentEl || !fill) return Promise.resolve(false);
     applyMacInstallCopy(modal, initialStatus);
+    const audioRepairOnly = !initialStatus?.active && initialStatus?.components?.python && initialStatus?.components?.primaryModel;
     const summary = modal.querySelector('#ai-separation-install-summary');
+    const title = modal.querySelector('#ai-separation-install-title');
+    for (const [element, key] of [[title, audioRepairOnly ? 'audioSetup.title' : 'aiInstall.title'],
+      [summary, audioRepairOnly ? 'aiInstall.ffmpegRepairOnly' : initialStatus?.platform !== 'darwin' ? 'aiInstall.summary' : null]]) {
+      if (!element || !key) continue;
+      element.setAttribute('data-i18n', key);
+      element.textContent = t(key);
+    }
     let storage = modal.querySelector('#ai-separation-install-storage');
     if (!storage && summary) {
       storage = document.createElement('p');
@@ -397,7 +410,9 @@
       storage.setAttribute('aria-live', 'polite');
       summary.after(storage);
     }
+    if (storage) storage.hidden = !!audioRepairOnly;
     const refreshStorage = async () => {
+      if (audioRepairOnly) return null; // The tools are not installed on the AI model disk.
       let info = null;
       try {
         const response = await fetch('/api/ai-storage/preflight?component=separation', { cache: 'no-store' });
@@ -454,7 +469,7 @@
 
     const render = (status) => {
       currentStatus = status;
-      if (status.available && !status.active) {
+      if (status.available && !status.active && !installRequest && status.stage !== 'error' && !requestError) {
         close(true);
         return;
       }
@@ -475,7 +490,8 @@
         : canCancel ? t(cancelArmed ? 'aiInstall.cancelConfirm' : 'aiInstall.cancelInstall')
           : t('common.cancel');
       confirm.disabled = busy;
-      confirm.textContent = t(busy ? 'aiInstall.downloading' : failedAttempt ? 'aiInstall.retry' : 'aiInstall.confirm');
+      confirm.textContent = t(busy ? 'aiInstall.downloading' : failedAttempt ? 'aiInstall.retry'
+        : audioRepairOnly ? 'guide.ffmpegDownload' : 'aiInstall.confirm');
       const percent = installPercent(status);
       stageEl.textContent = busy ? installStageText(status.active ? status : {})
         : error || (incomplete ? t('aiInstall.incomplete') : cancelled ? t('aiInstall.cancelled') : installStageText(status));
@@ -581,7 +597,8 @@
         try { PinAuth.fetchWithPin('/api/mac-beta-diag/precheck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ result: status.supported === false ? status.unsupportedReason : 'disk_low' }) }).catch(() => {}); } catch (_) { /* 只是診斷 */ }
         return false;
       }
-      if (status.available) {
+      const audioRepairFailed = status.stage === 'error' && ['FFMPEG_MISSING', 'FFMPEG_CONFIG_UNAVAILABLE'].includes(status.errorCode);
+      if (status.available && !audioRepairFailed) {
         if (!(await verifyAudioTools())) return false;
         // Mac 不使用 WebGPU 備援（主引擎 MPS、退路 CPU）；預熱會把 741MB 的 WebGPU 模型下載下來
         if (status.platform === 'darwin') return true;

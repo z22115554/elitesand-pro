@@ -228,7 +228,7 @@ function getStatus() {
     expectedInstalledBytes: isMac() ? MAC_EXPECTED_INSTALLED_BYTES : EXPECTED_INSTALLED_BYTES,
     expectedDownloadBytes: isMac() ? MAC_EXPECTED_DOWNLOAD_BYTES : null,
     // Mac 的預檢在按「製作伴奏」時、下載前就要知道空間夠不夠（Windows 維持在安裝流程裡檢查）
-    diskLow: isMac() && !available && !installStatus.active ? macDiskLow() : false,
+    diskLow: isMac() && (!installedComponents.python || !installedComponents.primaryModel) && !installStatus.active ? macDiskLow() : false,
     requiredFreeBytes: isMac() ? MAC_REQUIRED_FREE_BYTES : REQUIRED_FREE_BYTES,
     ...installStatus,
     ...ffmpegProgress,
@@ -247,13 +247,18 @@ function markPhase(phase, step, overall) {
   log.info(`AI 伴奏元件安裝：${phase}/${step} (${overall}%)`);
 }
 
+async function selectedPairRuns(paths) {
+  if (!paths) return false;
+  const checks = await Promise.all([paths.ffmpeg, paths.ffprobe].map(command => probeTool(command, ['-version'])));
+  return checks.every(check => check.state === 'ok');
+}
+
 async function downloadBundle({ installFfmpeg = false } = {}) {
   if (installInFlight) return installInFlight;
-  if (isAvailable()) return { ok: true, alreadyAvailable: true };
 
   installAbort = new AbortController();
   const abortSignal = installAbort.signal;
-  setStatus({ cancelling: false });
+  if (installStatus.cancelling) setStatus({ cancelling: false });
 
   installInFlight = (async () => {
     try {
@@ -269,31 +274,58 @@ async function downloadBundle({ installFfmpeg = false } = {}) {
             : '這台 Mac 不支援 AI 人聲分離：需要 macOS 14 以上。'), { code: 'MAC_UNSUPPORTED', reason: support.reason });
         }
       }
-      setStatus({ webgpuUnavailable: null });
-      const ffmpegReady = ffmpegProvider.isAvailable();
+      const selected = ffmpegProvider.resolveFfmpegPaths();
+      const ffmpegReady = await selectedPairRuns(selected);
+      if (abortSignal.aborted) throw Object.assign(new Error('已取消安裝'), { code: 'CANCELLED' });
+      const coreReady = aiRuntimeProvider.isAvailable() && aiRuntimeProvider.isModelAvailable();
+      if (ffmpegReady && coreReady) {
+        if (installStatus.stage === 'error') {
+          setStatus({ phase: 'idle', step: 'idle', stage: 'idle', error: null, errorCode: null });
+        }
+        return { ok: true, alreadyAvailable: true };
+      }
+      if (!ffmpegReady && selected?.source === 'config') {
+        // The manual path takes precedence after a download too, so replacing
+        // an unused app copy cannot fix it.
+        log.warn('伴奏音訊元件預檢未通過 [FFMPEG_CONFIG_UNAVAILABLE]');
+        throw Object.assign(new Error('無法執行自訂的 FFmpeg 或 FFprobe，請修復這兩個工具或移除自訂路徑。'), { code: 'FFMPEG_CONFIG_UNAVAILABLE' });
+      }
       if (!ffmpegReady && !installFfmpeg) {
         throw Object.assign(new Error('AI 伴奏製作需要 FFmpeg。請先到設定裡下載 FFmpeg，再回來啟用這個功能。'), { code: 'FFMPEG_MISSING' });
       }
-      assertAiStorageWritable();
-      aiRuntimeProvider.cleanInterruptedRuntime();
-
-      const requiredNow = requiredInstallBytes();
-      const disk = inspectDiskSpace(aiDataDir, { thresholdBytes: requiredNow });
-      if (disk.known && disk.low) {
-        throw Object.assign(new Error(`磁碟空間不足：目前安裝階段需要至少 ${Math.ceil(requiredNow / 1024 / 1024 / 1024)} GB 可用空間。`), { code: 'DISK_FULL' });
+      if (!coreReady) {
+        assertAiStorageWritable();
+        aiRuntimeProvider.cleanInterruptedRuntime();
+        const requiredNow = requiredInstallBytes();
+        const disk = inspectDiskSpace(aiDataDir, { thresholdBytes: requiredNow });
+        if (disk.known && disk.low) {
+          throw Object.assign(new Error(`磁碟空間不足：目前安裝階段需要至少 ${Math.ceil(requiredNow / 1024 / 1024 / 1024)} GB 可用空間。`), { code: 'DISK_FULL' });
+        }
+        setStatus({ webgpuUnavailable: null });
       }
 
       if (!ffmpegReady) {
         markPhase('ffmpeg', 'download', 0);
         try {
           await ffmpegProvider.downloadFfmpeg();
-          if (!ffmpegProvider.isAvailable()) throw new Error('FFmpeg 驗證失敗');
+          if (!(await selectedPairRuns(ffmpegProvider.resolveFfmpegPaths()))) throw new Error('FFmpeg 驗證失敗');
         } catch (cause) {
           throw Object.assign(new Error(cause.message, { cause }), { code: 'FFMPEG_MISSING' });
         } finally {
           require('./system-check').clearCache();
         }
         if (abortSignal.aborted) throw Object.assign(new Error('已取消安裝'), { code: 'CANCELLED' });
+      }
+
+      if (coreReady) {
+        if (!aiRuntimeProvider.isAvailable() || !aiRuntimeProvider.isModelAvailable()) {
+          throw Object.assign(new Error('AI 伴奏元件在修復期間變更，請重新檢查。'), { code: 'AI_RUNTIME_NOT_READY' });
+        }
+        // Only the audio tools were repaired. Do not trigger optional AI
+        // downloads (including client-side WebGPU warmup after a full install).
+        setStatus({ active: false, phase: 'done', step: 'done', stage: 'ffmpeg-repaired',
+          overallPercent: 100, percent: 100, error: null, errorCode: null });
+        return { ok: true, alreadyAvailable: false };
       }
 
       if (!aiRuntimeProvider.isAvailable()) {
