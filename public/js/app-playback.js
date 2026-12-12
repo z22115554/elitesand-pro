@@ -258,9 +258,18 @@
   const outputLabels = new Map();
   let routeFailure = null;
   let outputFault = null;
+  let lastDualSinkError = null;
   let singleOutputEntry = null;
   let lastDeviceNotice = 0;
   let outputDeviceProbeId = 0;
+
+  function recordDualSinkError(role, stage, errorName) {
+    lastDualSinkError = {
+      role: role || 'unknown',
+      stage: stage || 'unknown',
+      errorName: (typeof errorName === 'string' && errorName.trim()) ? errorName.trim().slice(0, 64) : 'Error',
+    };
+  }
 
   function rememberAudioOutputLabels(devices) {
     for (const device of devices) {
@@ -295,6 +304,7 @@
   function clearOutputIssue() {
     outputFault = null;
     routeFailure = null;
+    lastDualSinkError = null;
     renderOutputIssue();
   }
 
@@ -394,38 +404,6 @@
     else if (!available(dualStreamDeviceId)) reportOutputFault({ code: 'removed', role: 'program' });
   });
 
-  /**
-   * 觀眾／串流路的輸出：用第二個 AudioContext 播 MediaStream，介面跟 <audio> 一樣
-   * （setSinkId／play／pause／paused），上面的裝置切換流程不用改。
-   *
-   * 不用 <audio srcObject=MediaStream>：Chromium 會把 MediaStream 的播放當成即時通話音訊，
-   * Windows 視為「通訊活動」，預設把電腦其他聲音降低 80%。使用者實測：開雙路音訊時，
-   * 開聲嶼會短暫變小、播歌時變小；把 Windows 通訊設定改成「不執行任何動作」就沒事。
-   * AudioContext 的輸出是一般媒體播放，不會觸發。
-   */
-  function createDualStreamOutput(stream) {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new Ctx({ latencyHint: 'interactive' });
-    ctx.createMediaStreamSource(stream).connect(ctx.destination);
-    let paused = true;
-    ctx.suspend().catch(() => { /* 還沒開始就是暫停狀態 */ });
-    return {
-      get paused() { return paused; },
-      get sinkId() { return typeof ctx.sinkId === 'string' ? ctx.sinkId : ''; },
-      setSinkId: typeof ctx.setSinkId === 'function' ? (id) => ctx.setSinkId(id) : undefined,
-      // 跟 <audio>.play() 一樣：起不來就丟錯，不要無限等（瀏覽器版在使用者還沒點過畫面前，
-      // resume() 可能一直不結束，會卡住整條裝置切換佇列）。下一次播歌會再試。
-      play: async () => {
-        await Promise.race([ctx.resume(), new Promise((resolve) => setTimeout(resolve, 1500))]);
-        if (ctx.state !== 'running') throw new Error('dual stream output not running');
-        paused = false;
-      },
-      pause: () => { paused = true; ctx.suspend().catch(() => { /* 靜默 */ }); },
-      // 桌面版的輸出故障偵測要聽 error（AudioContext 在輸出裝置失效時會發 error）
-      addEventListener: (type, fn) => ctx.addEventListener?.(type, fn),
-    };
-  }
-
   function ensureDualAudioRouting() {
     if (dualStreamDelay) return;
     stInitChain(); // 確保 stCtx 存在（idempotent，可安全重複呼叫）
@@ -439,13 +417,21 @@
     dualStreamDelay.connect(dualStreamGain);
     dualStreamMediaDest = stCtx.createMediaStreamDestination();
     dualStreamGain.connect(dualStreamMediaDest);
-    dualStreamAudioEl = createDualStreamOutput(dualStreamMediaDest.stream);
+    dualStreamAudioEl = new Audio();
+    dualStreamAudioEl.srcObject = dualStreamMediaDest.stream;
     if (desktopRouting) {
       dualStreamAudioEl.addEventListener('error', () => {
-        if (dualSinkAppliedKey && isPlaying) reportOutputFault({ code: 'connect', role: 'program' });
+        if (dualSinkAppliedKey && isPlaying) {
+          const code = dualStreamAudioEl.error?.code;
+          recordDualSinkError('program', 'event', code ? `MediaError_${code}` : 'AudioElementError');
+          reportOutputFault({ code: 'connect', role: 'program' });
+        }
       });
       stCtx.addEventListener?.('sinkchange', () => {
-        if (dualSinkAppliedKey && isPlaying && stCtx.sinkId !== dualHeadphoneDeviceId) reportOutputFault({ code: 'removed', role: 'monitor' });
+        if (dualSinkAppliedKey && isPlaying && stCtx.sinkId !== dualHeadphoneDeviceId) {
+          recordDualSinkError('monitor', 'event', 'SinkChanged');
+          reportOutputFault({ code: 'removed', role: 'monitor' });
+        }
       });
     }
     dualHeadphoneDelay.connect(dualHeadphoneGain);
@@ -460,9 +446,19 @@
   /** 真正套用一次兩個輸出裝置。呼叫端用 generation 保證舊請求不會覆蓋新裝置。 */
   async function applyDualDeviceSinksNow(generation, key) {
     const current = () => generation === dualSinkGeneration && dualAudioModeEnabled;
-    const fail = (code, role) => {
-      if (current()) routeFailure = { code, role };
+    const noteError = (role, stage, errorName) => {
+      if (current() && typeof recordDualSinkError === 'function') recordDualSinkError(role, stage, errorName);
+    };
+    const fail = (code, role, stage, errorName) => {
+      if (current()) {
+        routeFailure = { code, role };
+        if (stage) noteError(role, stage, errorName);
+      }
       return false;
+    };
+    const errorNameOf = (err) => {
+      if (err && typeof err.name === 'string' && err.name.trim()) return err.name.trim().slice(0, 64);
+      return 'Error';
     };
     if (!current()) return false;
     const headphone = dualHeadphoneDeviceId;
@@ -477,28 +473,35 @@
       if (!current()) return false;
       if (devices) {
         rememberAudioOutputLabels(devices);
-        if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === headphone)) return fail('missing', 'monitor');
-        if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === program)) return fail('missing', 'program');
+        if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === headphone)) return fail('missing', 'monitor', 'enumerate', 'DeviceNotInList');
+        if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === program)) return fail('missing', 'program', 'enumerate', 'DeviceNotInList');
       }
     }
     dualSinkAppliedKey = '';
     dualStreamAudioEl.pause();
+    let stage = 'resume';
     try {
       if (stCtx.state === 'suspended') await stCtx.resume();
       if (!current()) return false;
+      stage = 'setSinkId';
       if (headphone && typeof stCtx.setSinkId === 'function') await stCtx.setSinkId(headphone);
-      if (desktopRouting && stCtx.sinkId !== headphone) return fail('connect', 'monitor');
-    } catch (_) { return fail('connect', 'monitor'); }
+      stage = 'verify';
+      if (desktopRouting && stCtx.sinkId !== headphone) return fail('connect', 'monitor', stage, 'SinkMismatch');
+    } catch (err) { return fail('connect', 'monitor', stage, errorNameOf(err)); }
     if (!current()) return false;
+    stage = 'setSinkId';
     try {
       if (program && typeof dualStreamAudioEl.setSinkId === 'function') await dualStreamAudioEl.setSinkId(program);
       if (!current()) return false;
-      if (desktopRouting && dualStreamAudioEl.sinkId !== program) return fail('connect', 'program');
+      stage = 'verify';
+      if (desktopRouting && dualStreamAudioEl.sinkId !== program) return fail('connect', 'program', stage, 'SinkMismatch');
+      stage = 'play';
       await dualStreamAudioEl.play();
-    } catch (_) { return fail('connect', 'program'); }
+    } catch (err) { return fail('connect', 'program', stage, errorNameOf(err)); }
     if (!current()) { dualStreamAudioEl.pause(); return false; }
     dualSinkAppliedKey = key;
     routeFailure = null;
+    if (typeof lastDualSinkError !== 'undefined') lastDualSinkError = null;
     return true;
   }
 
@@ -702,6 +705,62 @@
       streamDeviceId: dualStreamDeviceId, headphoneDeviceId: dualHeadphoneDeviceId,
       syncOffsetMs: dualSyncOffsetMs,
       headphoneVolume: dualHeadphoneVolume, streamVolume: dualStreamVolume,
+    };
+  }
+  /** 供問題回報附上的音訊與雙路狀態快照：只輸出數值、布林與封閉狀態，絕不包含裝置名稱或硬體 ID。 */
+  function getAudioDiagnosticsSnapshot(enumeratedDevices = null) {
+    const physical = (id) => Boolean(id && id !== 'default' && id !== 'communications');
+    const outputs = Array.isArray(enumeratedDevices)
+      ? enumeratedDevices.filter((d) => d && d.kind === 'audiooutput')
+      : null;
+    const sinkState = (target, expectedId) => {
+      if (!target) return 'uninitialized';
+      const currentId = typeof target.sinkId === 'string' ? target.sinkId : '';
+      if (!currentId) return 'empty';
+      return expectedId && currentId === expectedId ? 'matched' : 'mismatch';
+    };
+    const activeIssue = outputFault || routeFailure || null;
+    const sinkError = lastDualSinkError ? { ...lastDualSinkError } : null;
+    const masterVol = dom.volumeSlider ? Number(dom.volumeSlider.value) : null;
+    const monitorSinkSupported = Boolean(
+      (stCtx && typeof stCtx.setSinkId === 'function')
+      || (typeof window !== 'undefined' && window.AudioContext && typeof window.AudioContext.prototype?.setSinkId === 'function'),
+    );
+    const programSinkSupported = Boolean(
+      (dualStreamAudioEl && typeof dualStreamAudioEl.setSinkId === 'function')
+      || (typeof window !== 'undefined' && window.HTMLMediaElement && typeof window.HTMLMediaElement.prototype?.setSinkId === 'function'),
+    );
+    const setSinkSupported = monitorSinkSupported && programSinkSupported;
+    return {
+      audio: {
+        masterVolumePct: Number.isFinite(masterVol) ? Math.round(masterVol) : null,
+        muted: Boolean(audioPlayer.muted || masterVol === 0),
+        stCtxState: stCtx ? String(stCtx.state || 'unknown') : 'uninitialized',
+        stCtxSampleRate: stCtx ? (Number(stCtx.sampleRate) || 0) : 0,
+      },
+      dualAudio: {
+        enabled: !!dualAudioModeEnabled,
+        active: !!dualAudioActive,
+        singleOutputFallback: currentEntryUsesSingleOutput(),
+        hasHeadphoneId: physical(dualHeadphoneDeviceId),
+        hasStreamId: physical(dualStreamDeviceId),
+        sameDeviceId: physical(dualHeadphoneDeviceId) && dualHeadphoneDeviceId === dualStreamDeviceId,
+        headphoneSavedMatchesList: outputs
+          ? (physical(dualHeadphoneDeviceId) ? outputs.some((d) => d.deviceId === dualHeadphoneDeviceId) : false)
+          : null,
+        streamSavedMatchesList: outputs
+          ? (physical(dualStreamDeviceId) ? outputs.some((d) => d.deviceId === dualStreamDeviceId) : false)
+          : null,
+        setSinkIdSupported: setSinkSupported,
+        monitorSinkState: sinkState(stCtx, dualHeadphoneDeviceId),
+        programSinkState: sinkState(dualStreamAudioEl, dualStreamDeviceId),
+        programOutputState: !dualStreamAudioEl ? 'uninitialized' : (dualStreamAudioEl.paused ? 'paused' : 'playing'),
+        headphoneVolumePct: Math.round((dualHeadphoneVolume ?? 1) * 100),
+        streamVolumePct: Math.round((dualStreamVolume ?? 1) * 100),
+        syncOffsetMs: Math.round(dualSyncOffsetMs || 0),
+        outputFault: activeIssue ? { code: activeIssue.code, role: activeIssue.role || '' } : null,
+        lastSinkError: sinkError,
+      },
     };
   }
 
@@ -2599,6 +2658,7 @@
   AppShared.setDualAudioHeadphoneVolume = setDualAudioHeadphoneVolume;
   AppShared.setDualAudioStreamVolume = setDualAudioStreamVolume;
   AppShared.getDualAudioState = getDualAudioState;
+  AppShared.getAudioDiagnosticsSnapshot = getAudioDiagnosticsSnapshot;
   AppShared.startDualAudioClickTest = startDualAudioClickTest;   // test7：點擊對時
   AppShared.stopDualAudioClickTest = stopDualAudioClickTest;
   AppShared.isDualAudioClickTestRunning = isDualAudioClickTestRunning;

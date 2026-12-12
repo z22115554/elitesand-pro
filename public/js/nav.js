@@ -693,6 +693,10 @@
       }
 
       let enoughOutputs = null;
+      let lastMicPromptError = '';
+      if (typeof AppShared === 'object' && AppShared) {
+        AppShared.getDualAudioUiDiagnostics = () => ({ lastMicPromptError });
+      }
       function syncOutputToggle(enabled) {
         toggle.checked = enabled;
         // 拔掉任一路時，仍顯示實際狀態並讓使用者關閉；只有開啟需要兩個裝置。
@@ -708,7 +712,11 @@
           if (!silent) try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             stream.getTracks().forEach((t) => t.stop());
-          } catch (e) { /* 使用者拒絕權限：裝置清單可能沒有 label，仍繼續嘗試列舉 */ }
+            lastMicPromptError = '';
+          } catch (e) {
+            /* 使用者拒絕權限：裝置清單可能沒有 label，仍繼續嘗試列舉 */
+            lastMicPromptError = (e && typeof e.name === 'string' && e.name.trim()) ? e.name.trim().slice(0, 64) : 'Error';
+          }
           const all = await navigator.mediaDevices.enumerateDevices();
           const outputs = dedupedOutputDevices(all);
           AppShared.rememberAudioOutputLabels?.(outputs);

@@ -466,51 +466,47 @@ test('a dual-audio fallback requires confirmation and stays tied to the affected
   }
 });
 
-test('stream playback uses a media graph and can recover a context whose resume initially stalls', async () => {
-  const source = excerpt(playback, '  function createDualStreamOutput(', '  function ensureDualAudioRouting(');
+test('stream playback routes through HTMLAudioElement srcObject and reports playback errors on desktop', async () => {
+  const source = excerpt(playback, '  function ensureDualAudioRouting(', '  function dualSinkKey(');
   const choose = randomFor(0xe62173bf);
-  for (let run = 0; run < 48; run += 1) {
-    const calls = [];
-    const timeoutJobs = [];
+  for (let run = 0; run < 24; run += 1) {
     const stream = { id: 'fixture-stream-' + choose(100000) };
-    let created;
-    let stalls = choose(2) === 0;
-    class FixtureContext {
-      constructor({ latencyHint }) { this.state = 'running'; this.destination = {}; created = this; assert.equal(latencyHint, 'interactive'); }
-      createMediaStreamSource(input) {
-        assert.equal(input, stream);
-        return { connect: (destination) => { assert.equal(destination, this.destination); calls.push('connect'); } };
-      }
-      async suspend() { this.state = 'suspended'; calls.push('suspend'); }
-      async resume() {
-        calls.push('resume');
-        if (stalls) return new Promise(noop);
-        this.state = 'running';
-      }
-      async setSinkId(id) { this.sinkId = id; calls.push('set sink'); }
+    let audioEl = null;
+    const faults = [];
+    class FakeAudio {
+      constructor() { this.srcObject = null; this.sinkId = ''; this.paused = true; this.error = null; this.listeners = {}; audioEl = this; }
+      addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
     }
-    const f = runInNewContext(source + '\ncreateDualStreamOutput', {
-      window: { AudioContext: FixtureContext },
-      setTimeout(fn, ms) { assert.equal(ms, 1500); timeoutJobs.push(fn); },
-    });
-    const output = f(stream);
-    assert.deepEqual(calls, ['connect', 'suspend']);
-    assert.equal(output.paused, true);
-    const target = 'stream-device-' + choose(1000);
-    await output.setSinkId(target);
-    assert.equal(created.sinkId, target);
-    assert.equal(output.sinkId, target);
-    if (stalls) {
-      const pending = output.play();
-      timeoutJobs.shift()();
-      await assert.rejects(pending, /not running/);
-      assert.equal(output.paused, true);
-      stalls = false;
-    }
-    await output.play();
-    assert.equal(output.paused, false);
-    output.pause();
-    assert.equal(output.paused, true);
+    const makeNode = () => ({ gain: { value: 1 }, connected: [], connect(dest) { this.connected.push(dest); return dest; } });
+    const ctxListeners = {};
+    const stCtx = {
+      destination: { kind: 'destination' },
+      sinkId: 'hp-1',
+      createDelay: () => makeNode(),
+      createGain: () => makeNode(),
+      createMediaStreamDestination: () => ({ stream, connected: [] }),
+      addEventListener(type, fn) { (ctxListeners[type] ||= []).push(fn); },
+    };
+    const box = {
+      Audio: FakeAudio,
+      stCtx,
+      desktopRouting: true,
+      dualStreamDelay: null, dualHeadphoneDelay: null, dualStreamGain: null, dualHeadphoneGain: null,
+      dualStreamMediaDest: null, dualStreamAudioEl: null,
+      dualStreamVolume: 1, dualHeadphoneVolume: 1, dualSyncOffsetMs: 0,
+      dualSinkAppliedKey: 'k', dualHeadphoneDeviceId: 'hp-1', isPlaying: true,
+      stInitChain: () => true, applyDualSyncOffset: noop,
+      recordDualSinkError: noop,
+      reportOutputFault: (issue) => faults.push(issue),
+    };
+    const ensure = runInNewContext(source + '\nensureDualAudioRouting', box);
+    ensure();
+    assert.ok(audioEl);
+    assert.equal(audioEl.srcObject, stream);
+    for (const fn of audioEl.listeners.error || []) fn();
+    assert.equal(faults.length, 1);
+    assert.equal(faults[0].code, 'connect');
+    assert.equal(faults[0].role, 'program');
   }
 });
 

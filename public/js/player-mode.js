@@ -1849,5 +1849,10 @@
   window.PlayerMode = Object.freeze({
     isActive: () => mode === 'player',
     mode: () => mode,
+    getAudioDiagnostics: () => ({
+      playerAudioPaused: audio.paused,
+      playerAudioMuted: audio.muted,
+      playerAudioVolumePct: Math.round((audio.volume || 0) * 100),
+    }),
   });
 }());

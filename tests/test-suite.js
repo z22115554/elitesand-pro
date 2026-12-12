@@ -152,6 +152,7 @@ const STEPS = [
   ['--test', 'tests/historical-playback-properties.test.js', 'tests/historical-playback-display-properties.test.js', 'tests/historical-playback-output-properties.test.js', 'tests/historical-playback-state-properties.test.js', 'tests/historical-setlist-properties.test.js', 'tests/historical-lyrics-properties.test.js'],
   ['--test', 'tests/backup-restore.test.js'],
   ['--test', 'tests/setlist-single-mode.test.js'],
+  ['--test', 'tests/feedback-diagnostics-expanded.test.js'],
 ];
 
 const root = path.join(__dirname, '..');
