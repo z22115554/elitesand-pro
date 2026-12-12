@@ -215,6 +215,19 @@ function recoverMissingPrimaryFromBackup() {
   }
 }
 
+function useBackupWithoutOverwritingPrimary() {
+  // 只預覽備份：主檔讀不到不等於損毀，可能比備份更新。
+  let recovered = null;
+  try {
+    recovered = readMigratedStateFile(STATE_BACKUP_FILE).state;
+  } catch (_) { /* 主檔不可讀時不移動或修復任何檔案 */ }
+  _writeBlockReason = '啟動時暫時無法讀取 state.json [STATE_LOAD_VERIFY_FAILED]';
+  const status = recovered ? '畫面暫時以最近可用備份顯示，原檔未被覆寫。' : '暫時沒有可顯示的備份，兩份原檔均未更動。';
+  setStartupAlert(`${_writeBlockReason}。${status}本次不會保存狀態變更；請檢查磁碟或資料夾權限後重新啟動。`, 'error');
+  log.warn(_writeBlockReason);
+  return recovered;
+}
+
 /**
  * 啟動時載入狀態
  * @returns {object|null} { playlist, style, romanizationMode, showRomanization,
@@ -222,7 +235,6 @@ function recoverMissingPrimaryFromBackup() {
  */
 function loadState() {
   _writeBlockReason = null;
-  if (!fs.existsSync(STATE_FILE)) return recoverMissingPrimaryFromBackup();
   try {
     const result = readMigratedStateFile(STATE_FILE);
     persistMigration(STATE_FILE, result);
@@ -239,6 +251,7 @@ function loadState() {
     }
     return state;
   } catch (err) {
+    if (err.code === 'ENOENT') return recoverMissingPrimaryFromBackup();
     if (err instanceof UnsupportedStateSchemaError) {
       blockWritesForFutureSchema(err);
       return null;
@@ -247,6 +260,7 @@ function loadState() {
       blockWritesForMigrationFailure(err);
       return null;
     }
+    if (!(err instanceof SyntaxError || err instanceof StateSchemaError)) return useBackupWithoutOverwritingPrimary();
     let preserved = null;
     try {
       preserved = preserveCorruptFile(STATE_FILE);
