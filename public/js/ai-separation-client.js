@@ -540,6 +540,29 @@
     return promise;
   }
 
+  async function verifyAudioTools() {
+    let result;
+    try {
+      const response = await fetch('/api/ai-separation/audio-tools', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: typeof AccessAuth !== 'undefined' ? AccessAuth.headers() : {},
+        signal: AbortSignal.timeout(8000),
+      });
+      if (response.ok) result = await response.json();
+    } catch (_) { /* Report only what could be verified. */ }
+    if (result?.ready === true) return true;
+    const labels = { missing: 'guide.toolProbeMissing', timeout: 'guide.toolProbeTimeout', error: 'guide.toolProbeError' };
+    const failures = (Array.isArray(result?.problems) ? result.problems : []).flatMap((problem) => {
+      const { tool, reason } = problem || {};
+      if (!['ffmpeg', 'ffprobe'].includes(tool) || !Object.hasOwn(labels, reason)) return [];
+      const name = tool === 'ffmpeg' ? 'FFmpeg' : 'FFprobe';
+      return [`${t(labels[reason], { tool: name })} [${tool.toUpperCase()}_CHECK_${reason.toUpperCase()}]`];
+    });
+    window.AppShared?.showToast?.(failures.join(' ') || t('audioSetup.checkFailed'), 'error');
+    return false;
+  }
+
   async function ensureReady() {
     if (ensurePromise && !installRequest && !installStatus?.active) return ensurePromise;
     if (ensurePromise) {
@@ -559,6 +582,7 @@
         return false;
       }
       if (status.available) {
+        if (!(await verifyAudioTools())) return false;
         // Mac 不使用 WebGPU 備援（主引擎 MPS、退路 CPU）；預熱會把 741MB 的 WebGPU 模型下載下來
         if (status.platform === 'darwin') return true;
         // WebGPU 引擎預熱「不擋」主流程：以前這裡 await，會讓「製作伴奏」按下後乾等

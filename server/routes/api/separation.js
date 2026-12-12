@@ -79,6 +79,22 @@ router.get('/ai-separation/bundle-status', (req, res) => {
   });
 });
 
+// Only an explicit attempt to make an accompaniment runs these processes.
+let pendingAudioToolCheck = null;
+router.post('/ai-separation/audio-tools', requireControlAccess, async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!pendingAudioToolCheck) {
+    pendingAudioToolCheck = aiSeparationBundle.checkAudioTools()
+      .finally(() => { pendingAudioToolCheck = null; });
+  }
+  try {
+    res.json(await pendingAudioToolCheck);
+  } catch (_) {
+    log.warn('伴奏音訊元件預檢未完成 [AUDIO_TOOLS_CHECK_FAILED]');
+    res.status(503).json({ code: 'AUDIO_TOOLS_CHECK_FAILED' });
+  }
+});
+
 // 面板端「開啟 AI 分離」時打這支，決定要不要提早預熱 WebGPU 備援：探測到沒有 CUDA
 // 就馬上預熱（反正一定要用它，不預熱只是讓使用者乾等冷啟），探測到有 CUDA 就完全
 // 不預熱，等真的分離時 CUDA 用不動才臨時暖機（見 ai-separation-jobs.js 的

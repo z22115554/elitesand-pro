@@ -20,6 +20,7 @@ const { createLogger } = require('../utils/logger');
 const { inspectDiskSpace } = require('./disk-space');
 const { aiDataDir, assertAiStorageWritable } = require('../utils/app-paths');
 const ffmpegProvider = require('./ffmpeg-provider');
+const { probeTool } = require('../utils/tool-probe');
 
 const log = createLogger('AISeparationBundle');
 
@@ -85,6 +86,20 @@ function components() {
     webgpu: isMac() ? false : webgpuRuntimeProvider.isAvailable(),
     cpu: aiRuntimeProvider.isAvailable() && aiRuntimeProvider.isModelAvailable(),
   };
+}
+
+async function checkAudioTools() {
+  const selected = ffmpegProvider.resolveFfmpegPaths();
+  const checks = await Promise.all(['ffmpeg', 'ffprobe'].map(async (tool) => {
+    const state = selected ? (await probeTool(selected[tool], ['-version'])).state : 'missing';
+    return state === 'ok' ? null : { tool, reason: state };
+  }));
+  const problems = checks.filter(Boolean);
+  if (problems.length) {
+    const codes = problems.map(({ tool, reason }) => `${tool.toUpperCase()}_CHECK_${reason.toUpperCase()}`);
+    log.warn(`伴奏音訊元件預檢未通過 [${codes.join(', ')}]`);
+  }
+  return { ready: problems.length === 0, problems };
 }
 
 function isAvailable(value = components()) {
@@ -403,6 +418,7 @@ module.exports = {
   MAC_REQUIRED_FREE_BYTES,
   isAvailable,
   getStatus,
+  checkAudioTools,
   downloadBundle,
   cancelBundle,
   EXPECTED_INSTALLED_BYTES,
