@@ -162,6 +162,7 @@ const STEPS = [
   ['--test', 'tests/state-save-read-failure.test.js'],
   ['--test', 'tests/credential-vault-e2e.test.js'],
   ['--test', 'tests/startup-critical-path.test.js', 'tests/startup-ui-audit.test.js', 'tests/shell-health-identity.test.js', 'tests/library-restore-memory.test.js', 'tests/playlist-export-list-entries.test.js'],
+  ['--test', 'tests/state-backup-read-failure.test.js'],
   ['--test', 'tests/historical-playback-properties.test.js', 'tests/historical-playback-display-properties.test.js', 'tests/historical-playback-output-properties.test.js', 'tests/historical-playback-state-properties.test.js', 'tests/historical-setlist-properties.test.js', 'tests/historical-lyrics-properties.test.js'],
   ['--test', 'tests/backup-restore.test.js'],
   ['--test', 'tests/backup-export-category-limit.test.js'],

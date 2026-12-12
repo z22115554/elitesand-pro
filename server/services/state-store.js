@@ -191,10 +191,30 @@ function restorePrimaryFromBackup(state, restoredMessage) {
   return state;
 }
 
-function recoverMissingPrimaryFromBackup() {
-  if (!fs.existsSync(STATE_BACKUP_FILE)) return null;
+function readRecoveryBackup() {
+  let raw;
   try {
-    const backupResult = readMigratedStateFile(STATE_BACKUP_FILE);
+    raw = fs.readFileSync(STATE_BACKUP_FILE, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    // A failed read cannot establish that the backup's contents are corrupt.
+    const unreadable = new Error('無法讀取 state.json.last-good 以確認安全備份');
+    unreadable.code = 'STATE_BACKUP_VERIFY_FAILED';
+    throw unreadable;
+  }
+  return migrateState(parseState(raw, STATE_BACKUP_FILE));
+}
+
+function blockWritesForUnreadableBackup(error) {
+  _writeBlockReason = `${error.code}：${error.message}`;
+  setStartupAlert(`${_writeBlockReason}。備份已保留原位，已停止狀態寫入；請檢查磁碟或資料夾權限後重新啟動。`, 'error');
+  log.warn(_writeBlockReason);
+}
+
+function recoverMissingPrimaryFromBackup() {
+  try {
+    const backupResult = readRecoveryBackup();
+    if (!backupResult) return null;
     persistMigration(STATE_BACKUP_FILE, backupResult);
     return restorePrimaryFromBackup(backupResult.state, '找不到 state.json，已從最近可用備份恢復。請確認歌單與設定。');
   } catch (error) {
@@ -204,6 +224,10 @@ function recoverMissingPrimaryFromBackup() {
     }
     if (error.code === 'STATE_MIGRATION_PERSIST_FAILED') {
       blockWritesForMigrationFailure(error);
+      return null;
+    }
+    if (error.code === 'STATE_BACKUP_VERIFY_FAILED') {
+      blockWritesForUnreadableBackup(error);
       return null;
     }
     let preserved = null;
@@ -271,28 +295,32 @@ function loadState() {
       return null;
     }
 
-    if (fs.existsSync(STATE_BACKUP_FILE)) {
-      try {
-        const backupResult = readMigratedStateFile(STATE_BACKUP_FILE);
+    try {
+      const backupResult = readRecoveryBackup();
+      if (backupResult) {
         persistMigration(STATE_BACKUP_FILE, backupResult);
         return restorePrimaryFromBackup(backupResult.state,
           `偵測到 state.json 損壞，原檔已保留為 ${path.basename(preserved)}，並已從最近可用備份恢復。請確認歌單與設定。`);
-      } catch (backupError) {
-        if (backupError instanceof UnsupportedStateSchemaError) {
-          blockWritesForFutureSchema(backupError, STATE_BACKUP_FILE);
-          return null;
-        }
-        if (backupError.code === 'STATE_MIGRATION_PERSIST_FAILED') {
-          blockWritesForMigrationFailure(backupError);
-          return null;
-        }
-        let backupPreserved = null;
-        try { backupPreserved = preserveCorruptFile(STATE_BACKUP_FILE); } catch (_) { /* 保留原位 */ }
-        log.warn(`最近可用備份也無法載入: ${backupError.message}`);
-        const backupNote = backupPreserved ? `；損壞備份另存為 ${path.basename(backupPreserved)}` : '';
-        setStartupAlert(`偵測到 state.json 損壞，原檔已保留為 ${path.basename(preserved)}${backupNote}。沒有可用備份，已用預設狀態啟動，請重新確認歌單與設定。`, 'error');
+      }
+    } catch (backupError) {
+      if (backupError instanceof UnsupportedStateSchemaError) {
+        blockWritesForFutureSchema(backupError, STATE_BACKUP_FILE);
         return null;
       }
+      if (backupError.code === 'STATE_MIGRATION_PERSIST_FAILED') {
+        blockWritesForMigrationFailure(backupError);
+        return null;
+      }
+      if (backupError.code === 'STATE_BACKUP_VERIFY_FAILED') {
+        blockWritesForUnreadableBackup(backupError);
+        return null;
+      }
+      let backupPreserved = null;
+      try { backupPreserved = preserveCorruptFile(STATE_BACKUP_FILE); } catch (_) { /* 保留原位 */ }
+      log.warn(`最近可用備份也無法載入: ${backupError.message}`);
+      const backupNote = backupPreserved ? `；損壞備份另存為 ${path.basename(backupPreserved)}` : '';
+      setStartupAlert(`偵測到 state.json 損壞，原檔已保留為 ${path.basename(preserved)}${backupNote}。沒有可用備份，已用預設狀態啟動，請重新確認歌單與設定。`, 'error');
+      return null;
     }
 
     setStartupAlert(`偵測到 state.json 損壞，原檔已保留為 ${path.basename(preserved)}。沒有可用備份，已用預設狀態啟動，請重新確認歌單與設定。`, 'error');
