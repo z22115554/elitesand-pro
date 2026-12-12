@@ -37,7 +37,7 @@ function resolveAiScriptDir() {
 }
 // 每次 start() 才算，不是模組載入時算死：ffmpeg 可能是使用者在同一次執行中途才按下載的，
 // 而 withFfmpegOnPath 是依當下解析結果補 PATH（見 ffmpeg-provider.js 的說明）。
-// supervisor 再 spawn worker 時是繼承 os.environ，所以 worker 端的 Separator() 也跟著吃得到。
+// 已啟動的 supervisor 不會更新環境；新 worker 使用 separate 請求當下的 PATH。
 function supervisorEnv() {
   return withFfmpegOnPath({ ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' });
 }
@@ -175,6 +175,12 @@ class AISeparationSupervisor {
     if (!this.isRunning()) this.start();
     const requestId = id || `${method}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const request = { id: requestId, method, params };
+    if (method === 'separate') {
+      // This is internal spawn metadata, not a separation option supplied by callers.
+      const env = supervisorEnv();
+      const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
+      request.workerPath = pathKey ? env[pathKey] : null;
+    }
 
     return new Promise((resolve, reject) => {
       const timeoutHandle = timeoutMs

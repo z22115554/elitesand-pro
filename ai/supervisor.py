@@ -140,6 +140,15 @@ def handle_separate(request):
                 "error": {"code": "BUSY", "retryable": True, "message": "another job is already running"},
             })
             return
+        worker_env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        # The app may have installed its tools after this supervisor started.
+        # Consume metadata here so the worker still receives the same job protocol.
+        if "workerPath" in request:
+            worker_path = request.pop("workerPath")
+            if isinstance(worker_path, str):
+                worker_env["PATH"] = worker_path
+            elif worker_path is None:
+                worker_env.pop("PATH", None)
         proc = subprocess.Popen(
             [sys.executable, WORKER_PATH],
             stdin=subprocess.PIPE,
@@ -147,7 +156,7 @@ def handle_separate(request):
             stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
-            env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
+            env=worker_env,
         )
         job = {"id": job_id, "proc": proc, "cancel_initiated": False}
         _active_job = job
