@@ -1159,6 +1159,61 @@ test('快速連點：伺服器依序處理，最後一下為準', () => {
   assert.equal(player.mode(), 'live');
 });
 
+test('播放模式歌單保留純漢字日文歌名，換歌詞時只同步已變的語言判斷', () => {
+  const { ctx, io, libraryStore } = liveFixture();
+  const japanese = '[00:01.00]こっちへおいで';
+  const song = {
+    id: 'ja-setlist-fixture', title: '国境', filename: 'ja-setlist-fixture.wav',
+    parsedLyrics: fakeLyricsEngine.parseByType(japanese), lyrics: japanese, lyricsType: 'lrc', source: 'local',
+  };
+  fs.writeFileSync(path.join(process.env.ELITESAND_DOWNLOADS_DIR, song.filename), '');
+  libraryStore.rememberImport(song);
+  const { player } = makePlayer({ ctx, io, library: libraryStore });
+  player.setMode('player');
+  const key = 'lib:' + song.id;
+  assert.ok(player.playNow({ key, title: song.title }).ok);
+  assert.ok(player.start(key).ok);
+  assert.equal(ctx.getReadOnlySetlistPayload().current.ja, true);
+  assert.equal(ctx.getReadOnlyState().session.current.ja, true);
+  assert.equal(ctx.getReadOnlySetlistPayload().current.title, song.title);
+  player.toggle(false);
+  assert.equal(ctx.getReadOnlySetlistPayload().current.ja, true, '暫停仍保留判斷');
+  const updates = io.count(READ_ONLY_ROOM, 'setlist:update');
+  const fullUpdates = io.count(READ_ONLY_ROOM, 'state:sync');
+  assert.ok(player.setLyrics(key, { lyrics: LRC, lyricsType: 'lrc' }).ok);
+  assert.equal(io.count(READ_ONLY_ROOM, 'setlist:update'), updates + 1);
+  assert.equal(io.last(READ_ONLY_ROOM, 'setlist:update').payload.current.ja, undefined);
+  assert.ok(player.setLyrics(key, { lyrics: '[00:02.00]第二份中文', lyricsType: 'lrc' }).ok);
+  assert.equal(io.count(READ_ONLY_ROOM, 'setlist:update'), updates + 1, '同一語言不重送');
+  assert.equal(io.count(READ_ONLY_ROOM, 'state:sync'), fullUpdates);
+  assert.equal(ctx.playState.currentTrack.id, 'live-b');
+  assert.equal(libraryStore.getEntry(song.id).lyrics, japanese, '播放器選詞不改曲庫');
+});
+
+test('播放模式歌單：晚到日文歌詞、歌名未變也要更新 OBS', async () => {
+  const { ctx, io, libraryStore } = liveFixture();
+  const audio = lateAudioProcessor();
+  const id = 'titlelive123', key = 'yt:' + id;
+  const { player } = makePlayer({ ctx, io, audio, library: libraryStore });
+  player.setMode('player');
+  player.playItems([yt(id)], key);
+  assert.ok((await player.fetchToCache(key)).ok);
+  assert.ok(player.start(key).ok);
+  const before = ctx.getReadOnlySetlistPayload().current;
+  assert.equal(before.ja, undefined);
+  const count = io.count(READ_ONLY_ROOM, 'setlist:update');
+  const stateSyncs = io.count(READ_ONLY_ROOM, 'state:sync');
+  const japanese = '[00:01.00]さあ、始めよう';
+  audio.resolveLate(id, { title: before.title, lyrics: japanese, lyricsType: 'lrc', parsedLyrics: fakeLyricsEngine.parseByType(japanese) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(io.count(READ_ONLY_ROOM, 'setlist:update'), count + 1);
+  const after = io.last(READ_ONLY_ROOM, 'setlist:update').payload.current;
+  assert.equal(after.id, before.id);
+  assert.equal(after.title, before.title);
+  assert.equal(after.ja, true);
+  assert.equal(io.count(READ_ONLY_ROOM, 'state:sync'), stateSyncs);
+});
+
 test.after(() => { try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch (_) { /* ignore */ } });
 
 test('面板重複整理就緒的暫存歌曲時不重讀歌詞，仍反映歌詞換檔和刪除', async (t) => {

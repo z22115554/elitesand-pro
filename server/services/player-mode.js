@@ -30,6 +30,7 @@ const { createLogger } = require('../utils/logger');
 const { CONTROL_ROOM, READ_ONLY_ROOM } = require('../utils/socket-broadcast');
 const { lrcDefaultOffset, sanitizeParsedLyrics, MAX_OFFSET_MS, MAX_LYRICS_LENGTH } = require('../utils/track-schema');
 const { parseYouTubeUrl, isRadioMixId } = require('../utils/youtube-url');
+const { isJapaneseSong } = require('../utils/japanese-song');
 
 const log = createLogger('PlayerMode');
 const MODES = Object.freeze(['live', 'player']);
@@ -499,11 +500,12 @@ function createPlayerMode({
     };
   }
 
-  function projectedSetlist(base) {
+  function projectedSetlist(base, parsedLyrics) {
     const item = queue.current();
     const current = item && playback.started
       ? { id: displayIdOf(item), title: publicItem(item).title, artist: publicItem(item).artist, playing: playback.isPlaying }
       : null;
+    if (current && isJapaneseSong(parsedLyrics === undefined ? lyricsFor(item)?.parsedLyrics : parsedLyrics)) current.ja = true;
     const songKey = current && ctx.getSetlistSongKey?.(item.libraryId, 0);
     if (songKey) current.songKey = songKey;
     return {
@@ -519,9 +521,10 @@ function createPlayerMode({
     const item = queue.current();
     const started = !!item && playback.started;
     const age = now() - playback.lastUpdateAt;
+    const currentTrack = started ? displayTrack(item, { autoplay: playback.isPlaying }) : null;
     return {
       ...base,
-      currentTrack: started ? displayTrack(item, { autoplay: playback.isPlaying }) : null,
+      currentTrack,
       isPlaying: started && playback.isPlaying,
       currentTrackStarted: started,
       currentTime: started ? playback.currentTime : 0,
@@ -532,7 +535,7 @@ function createPlayerMode({
       pitchShift: 0,
       playbackRate: 1,
       playbackAgeMs: Number.isFinite(age) && age >= 0 && age <= 30000 ? age : 0,
-      session: projectedSetlist(base.session || {}),
+      session: projectedSetlist(base.session || {}, currentTrack?.parsedLyrics),
     };
   }
 
@@ -1112,6 +1115,8 @@ function createPlayerMode({
     const text = typeof data.lyrics === 'string' ? data.lyrics : '';
     if (!text.trim() || text.length > MAX_LYRICS_LENGTH) return { ok: false, code: 'INVALID_LYRICS' };
     const lyricsType = typeof data.lyricsType === 'string' ? data.lyricsType.slice(0, 12) : 'lrc';
+    const isCurrentLyrics = queue.current()?.key === key && playback.started;
+    const jaBefore = isCurrentLyrics && isJapaneseSong(lyricsFor(item)?.parsedLyrics);
     const entry = rememberFor(key);
     entry.lyrics = { lyrics: text, lyricsType, source: typeof data.source === 'string' ? data.source.slice(0, 40) : 'manual' };
     // 換了一份歌詞：之前對這份調的偏移不再適用，回到新歌詞自己的預設。
@@ -1119,9 +1124,10 @@ function createPlayerMode({
     parsedCache.delete(key);
     const lyrics = lyricsFor(item);
     scheduleSave();
-    if (queue.current()?.key === key && playback.started) {
+    if (isCurrentLyrics) {
       toReadOnly('lyrics:updated', { trackId: displayIdOf(item), lyrics: lyrics.lyrics, lyricsType: lyrics.lyricsType, parsedLyrics: lyrics.parsedLyrics, source: lyrics.lyricsSource });
       toReadOnly('offset:update', { trackId: displayIdOf(item), offset: offsetFor(item, lyrics) });
+      if (jaBefore !== isJapaneseSong(lyrics.parsedLyrics)) ctx.emitReadOnlySetlist?.();
       romanizeIfNeeded(item);
     }
     emitState();
@@ -1155,6 +1161,8 @@ function createPlayerMode({
       }
       const before = queue.current();
       const titleBefore = before?.videoId === videoId ? publicItem(before).title : null;
+      const jaBefore = before?.videoId === videoId && !before.libraryId && playback.started && mode === 'player'
+        ? isJapaneseSong(lyricsFor(before)?.parsedLyrics) : false;
       cache.applyDetails(videoId, fields);
       for (const it of queue.items()) {
         if (it.videoId !== videoId || it.libraryId) continue;
@@ -1178,8 +1186,8 @@ function createPlayerMode({
             toReadOnly('offset:update', { trackId: displayIdOf(current), offset: offsetFor(current, lyrics) });
             romanizeIfNeeded(current);
           }
-          // 歌名變了：OBS 歌單的「正在播放」也跟著換（只送歌單，不送整包 state:sync，鐵則 5）。
-          if (titleBefore !== publicItem(current).title) ctx.emitReadOnlySetlist?.();
+          // 原歌名或簡轉繁規則變了才更新歌單；不重送整包 state:sync。
+          if (titleBefore !== publicItem(current).title || jaBefore !== isJapaneseSong(lyrics.parsedLyrics)) ctx.emitReadOnlySetlist?.();
         }
       }
       emitState();
