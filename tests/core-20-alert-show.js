@@ -482,6 +482,52 @@ test('演出時機：唱歌中進來的演出先等，暫停／唱完後照秒�
   ok(h.events.some((e) => e.event === 'overlay-show:status'), '狀態要通知面板');
 });
 
+for (const [reason, delay] of [['pause', 3000], ['end', 5000]]) {
+  test(`演出時機：等待倒數期間新演出不插隊（${reason}）`, () => {
+    const h = makeClockHarness();
+    h.service.updateSettings({ alerts: { subEnabled: true }, raid: { enabled: true }, donations: { enabled: true } });
+    h.service.setSongState(true);
+    const first = h.service.handleSupport({ eventId: 'first', type: 'sub', name: 'First' });
+    ok(first.waiting, '唱歌時先等待');
+    h.service.setSongState(false, reason);
+    const deadline = h.service.status().releaseAt;
+    h.advance(delay - 1);
+    const second = h.service.handleRaid({ eventId: 'second', fromName: 'Second', viewers: 10 });
+    const third = h.service.handleDonation({ eventId: 'third', name: 'Third', amount: 100, currency: 'TWD' });
+    ok(second.waiting && third.waiting, '倒數中的新通知也排在已等待的演出後面');
+    eq(h.plays().length, 0, '不能在倒數結束前演出');
+    eq(h.service.status().releaseAt, deadline, '新通知不能延長倒數');
+    h.advance(1);
+    eq(h.plays()[0]?.id, first.id);
+    h.service.skip();
+    eq(h.plays()[1]?.id, second.id);
+    h.service.skip();
+    eq(h.plays()[2]?.id, third.id);
+    eq(h.service.status().waiting, 0);
+  });
+}
+
+test('演出時機：倒數不擋試播或明信片，清除後也不留下倒數限制', () => {
+  const h = makeClockHarness();
+  h.service.updateSettings({ alerts: { subEnabled: true } });
+  h.service.setSongState(true);
+  h.service.handleSupport({ eventId: 'held', type: 'sub', name: 'Held' });
+  h.service.setSongState(false, 'pause');
+  const preview = h.service.test('alert', { tier: 'sub' });
+  eq(h.plays()[0]?.id, preview, '試播不受倒數限制');
+  h.service.skip();
+  h.service.armPostcard('song-1', { message: 'hello' });
+  const postcard = h.service.onTrackPlaying({ entryId: 'song-1', title: 'Song' });
+  eq(h.plays()[1]?.id, postcard, '明信片仍跟歌曲走');
+  h.service.skip();
+  h.service.clearWaiting();
+  const immediate = h.service.handleSupport({ eventId: 'after-clear', type: 'sub', name: 'Immediate' });
+  eq(h.plays()[2]?.id, immediate.id);
+  eq(h.service.status().releaseAt, null);
+  h.advance(3000);
+  eq(h.plays().length, 3, '過期的倒數不得再放出已清除項目');
+});
+
 test('演出時機：開始唱的那一刻，佇列裡還沒開演的退回等待；正在演的讓它演完', () => {
   const h = makeClockHarness();
   h.service.updateSettings({ alerts: { subEnabled: true } });

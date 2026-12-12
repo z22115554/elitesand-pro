@@ -456,7 +456,9 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   }
 
   function enqueue(show) {
-    if (songPlaying && settings.alerts.timing.singing === 'wait' && holdsForSong(show)) {
+    // Keep newly arriving shows in the same FIFO while held shows count down.
+    // A preview or a request postcard still bypasses this wait.
+    if ((songPlaying || releaseTimer !== null) && settings.alerts.timing.singing === 'wait' && holdsForSong(show)) {
       if (waiting.length >= MAX_WAITING) return null;
       const held = { id: nextId(), ...show };
       waiting.push(held);
