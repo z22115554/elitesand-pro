@@ -51,6 +51,11 @@ function timestamp() {
   return new Date().toISOString().replace(/[:.]/g, '-');
 }
 
+function diskErrorTag(error) {
+  const code = error?.code;
+  return typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? ` (${code})` : '';
+}
+
 function uniquePath(base) {
   let candidate = base;
   let suffix = 1;
@@ -128,7 +133,8 @@ function createJsonStore(options) {
   }
 
   function preserve(fileToPreserve, kind, fromVersion = null) {
-    if (!fs.existsSync(fileToPreserve)) return null;
+    // A migration requires a real backup copy; let copyFileSync report if the source disappeared.
+    if (kind !== 'pre-migration' && !fs.existsSync(fileToPreserve)) return null;
     const versionPart = fromVersion === null ? '' : `-v${fromVersion}`;
     const destination = uniquePath(`${fileToPreserve}.${kind}${versionPart}-${timestamp()}`);
     if (kind === 'pre-migration') fs.copyFileSync(fileToPreserve, destination, fs.constants.COPYFILE_EXCL);
@@ -138,7 +144,13 @@ function createJsonStore(options) {
   }
 
   function readCandidate(candidate) {
-    const raw = fs.readFileSync(candidate, 'utf8');
+    let raw;
+    try { raw = fs.readFileSync(candidate, 'utf8'); } catch (error) {
+      // existsSync() also returns false for some access errors. Only an actual
+      // missing-file read should make recovery treat this generation as absent.
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
     const result = migrate(JSON.parse(raw));
     if (result.migrated) {
       let preserved;
@@ -159,9 +171,9 @@ function createJsonStore(options) {
   }
 
   function recoverFromLastGood(reason) {
-    if (!fs.existsSync(lastGoodFile)) return fallback();
     try {
       const document = readCandidate(lastGoodFile);
+      if (document === null) return fallback();
       try { atomicWrite(file, document, { pretty, mode }); } catch (error) {
         writeBlockReason = `${label} 備份可讀，但主檔無法恢復：${error.message}`;
         report(`${writeBlockReason}；已保留備份並停止寫入。`, 'error');
@@ -180,8 +192,8 @@ function createJsonStore(options) {
         return fallback();
       }
       if (!(error instanceof SyntaxError) && !(error instanceof JsonStoreSchemaError)) {
-        writeBlockReason = `${label} 備份暫時無法讀取：${error.message}`;
-        report(writeBlockReason, 'error');
+        writeBlockReason = `${label} 備份暫時無法讀取${diskErrorTag(error)}`;
+        report(`${writeBlockReason}；已停止寫入，請檢查磁碟或資料夾權限後重新啟動。`, 'error');
         return fallback();
       }
       let preserved = null;
@@ -193,15 +205,15 @@ function createJsonStore(options) {
 
   function load() {
     writeBlockReason = null;
-    if (!fs.existsSync(file)) return recoverFromLastGood(`${label} 主檔不存在`);
     try {
       const document = readCandidate(file);
+      if (document === null) return recoverFromLastGood(`${label} 主檔不存在`);
       // Loading is read-only when a backup already exists. Never replace the
       // previous generation merely because the application restarted.
-      if (!fs.existsSync(lastGoodFile)) {
-        try { atomicWrite(lastGoodFile, document, { pretty, mode }); } catch (error) {
-          report(`${label} 備份暫時無法寫入：${error.message}`);
-        }
+      try {
+        if (!fs.statSync(lastGoodFile, { throwIfNoEntry: false })) atomicWrite(lastGoodFile, document, { pretty, mode });
+      } catch (error) {
+        report(`${label} 備份暫時無法寫入${diskErrorTag(error)}`);
       }
       return deserialize(document);
     } catch (error) {
@@ -215,8 +227,8 @@ function createJsonStore(options) {
         return fallback();
       }
       if (!(error instanceof SyntaxError) && !(error instanceof JsonStoreSchemaError)) {
-        writeBlockReason = `${label} 主檔暫時無法讀取：${error.message}`;
-        report(`${writeBlockReason}；已保留原檔並停止寫入。`, 'error');
+        writeBlockReason = `${label} 主檔暫時無法讀取${diskErrorTag(error)}`;
+        report(`${writeBlockReason}；已保留原檔並停止寫入，請檢查磁碟或資料夾權限後重新啟動。`, 'error');
         return fallback();
       }
       let preserved = null;

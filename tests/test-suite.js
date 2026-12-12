@@ -150,6 +150,7 @@ const STEPS = [
   ['--test', 'tests/json-store-remove.test.js'],
   ['--test', 'tests/json-store-peek.test.js'],
   ['--test', 'tests/state-startup-read-failure.test.js'],
+  ['--test', 'tests/json-store-startup-read.test.js'],
   ['--test', 'tests/sealed-credential-file.test.js'],
   ['--test', 'tests/credential-vault.test.js'],
   ['--test', 'tests/credential-wiring.test.js'],
