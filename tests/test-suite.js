@@ -143,6 +143,7 @@ const STEPS = [
   ['--test', 'tests/prompter-seek-highlight.test.js'],
   ['--test', 'tests/lyrics-lrcred.test.js', 'tests/lyrics-picker-progressive.test.js', 'tests/lyrics-picker-progressive-ui.test.js'],
   ['--test', 'tests/audio-viz.test.js'],
+  ['--test', 'tests/json-store-remove.test.js'],
   ['--test', 'tests/json-store-peek.test.js'],
   ['--test', 'tests/state-startup-read-failure.test.js'],
   ['--test', 'tests/sealed-credential-file.test.js'],

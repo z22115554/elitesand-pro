@@ -252,7 +252,13 @@ function createJsonStore(options) {
       return false;
     }
     try {
-      for (const candidate of [file, lastGoodFile]) if (fs.existsSync(candidate)) fs.unlinkSync(candidate);
+      // If the backup cannot be removed, keep the active file so the next
+      // startup cannot restore an older value in its place.
+      for (const candidate of [lastGoodFile, file]) {
+        try { fs.unlinkSync(candidate); } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+      }
       return true;
     } catch (error) {
       report(`${label} 刪除失敗：${error.message}`, 'error');
