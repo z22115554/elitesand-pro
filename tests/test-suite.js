@@ -17,11 +17,10 @@ const STEPS = [
   ['--test', 'tests/controller-lyrics-upload-status.test.js'],
   ['--test', 'tests/columnflow-word-spacing.test.js', 'tests/mirror-singing-highlight.test.js', 'tests/display-emergency-layer-visibility.test.js', 'tests/display-next-song-lyrics.test.js', 'tests/display-section-passive-sync.test.js', 'tests/facet-lyric-cache-ux.test.js', 'tests/local-upload-queue-confirmation.test.js', 'tests/media-storage-migration-wait.test.js', 'tests/playback-diagnostic.test.js', 'tests/playlist-single-row-remove.test.js', 'tests/twitch-reward-local-save-status.test.js', 'tests/youtube-cookie-retry-cancel.test.js', 'tests/youtube-duplicate-cancel.test.js', 'tests/youtube-playlist-scan-draft.test.js', 'tests/youtube-risk-cancel.test.js'],
   ['--test', 'tests/nekolive-panel-notices.test.js'],
-  ['--test', 'tests/christmas-held.test.js'],
+  ['--test', 'tests/christmas-held.test.js', 'tests/christmas-event.test.js', 'tests/christmas-candle.test.js', 'tests/christmas-cards.test.js', 'tests/christmas-overlay.test.js'],
   ['--test', 'tests/playback-metadata-seek.test.js'],
   ['--test', 'tests/controller-progress-track.test.js'],
   ['--test', 'tests/lyrics-paste-response-owner.test.js'],
-
   ['--test', 'tests/player-playlist-add-view.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js', 'tests/output-settings-search.test.js'],
