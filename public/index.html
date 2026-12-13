@@ -4755,23 +4755,29 @@
   <!-- ═══ Modal：YouTube 登入狀態最後救援（只在匿名鏈失敗後出現）═══ -->
   <div id="youtube-cookie-modal" class="modal" hidden>
     <div class="modal-card modal-card--small" role="dialog" aria-modal="true" aria-labelledby="youtube-cookie-heading" aria-describedby="youtube-cookie-summary">
-      <div class="modal-head"><h3 id="youtube-cookie-heading" data-i18n="youtubeAuth.title">這支影片需要登入 YouTube 才能下載</h3></div>
+      <div class="modal-head"><h3 id="youtube-cookie-heading" data-i18n="youtubeAuth.title">YouTube 登入驗證</h3></div>
       <div class="modal-body">
-        <p id="youtube-cookie-summary" data-i18n="youtubeAuth.summary">一般的下載方式都試過了，YouTube 還是要求登入（常見於會員限定、年齡限制，或 YouTube 暫時把這台電腦當成機器人）。</p>
-        <p class="sub" data-i18n="youtubeAuth.risk">可以借用這台電腦上瀏覽器已登入的 YouTube 帳號再試一次。Elitesand Pro 不會問你的 Google 密碼，也不會保存任何登入資料；這次下載會算在那個帳號上，請不要短時間內反覆重試。</p>
-        <div class="field">
-          <label for="youtube-cookie-browser" data-i18n="youtubeAuth.browser">你平常用哪個瀏覽器登入 YouTube？</label>
-          <select id="youtube-cookie-browser" class="input">
-            <option value="edge">Microsoft Edge</option>
-            <option value="chrome">Google Chrome</option>
-            <option value="firefox">Mozilla Firefox</option>
-            <option value="brave">Brave</option>
-          </select>
-          <p class="field-hint" data-i18n="youtubeAuth.browserHint">如果選 Chrome 或 Edge 失敗，先把那個瀏覽器完全關掉再試；還是不行的話，Firefox 通常比較容易成功。</p>
-        </div>
+        <p id="youtube-cookie-summary"></p>
+        <strong id="youtube-cookie-target" dir="auto" hidden></strong>
+        <p class="sub" data-i18n="youtubeAuth.risk">與播放模式共用登入，可隨時在播放模式登出。頻繁重試可能導致帳號受限。</p>
+        <p id="youtube-cookie-status" role="status" class="sub" hidden></p>
+        <details id="youtube-cookie-advanced">
+          <summary data-i18n="youtubeAuth.advanced">改用瀏覽器的登入狀態</summary>
+          <div class="field">
+            <label for="youtube-cookie-browser" data-i18n="youtubeAuth.browser">你平常用哪個瀏覽器登入 YouTube？</label>
+            <select id="youtube-cookie-browser" class="input">
+              <option value="edge">Microsoft Edge</option>
+              <option value="chrome">Google Chrome</option>
+              <option value="firefox">Mozilla Firefox</option>
+              <option value="brave">Brave</option>
+            </select>
+            <p class="field-hint" data-i18n="youtubeAuth.browserHint">如果選 Chrome 或 Edge 失敗，先把那個瀏覽器完全關掉再試；還是不行的話，Firefox 通常比較容易成功。</p>
+          </div>
+          <button id="youtube-cookie-retry" class="btn btn-sm" type="button" data-i18n="youtubeAuth.retry">用這個瀏覽器重試</button>
+        </details>
         <div class="youtube-risk-actions">
           <button id="youtube-cookie-cancel" class="btn btn-ghost" type="button" data-i18n="youtubeAuth.cancel">不用了</button>
-          <button id="youtube-cookie-retry" class="btn btn-primary" type="button" data-i18n="youtubeAuth.retry">用這個瀏覽器的登入再試一次</button>
+          <button id="youtube-cookie-account" class="btn btn-primary" type="button" data-new-feature="youtube-account-backup"></button>
         </div>
       </div>
     </div>

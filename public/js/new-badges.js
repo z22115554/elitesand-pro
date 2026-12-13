@@ -18,6 +18,7 @@
   'use strict';
 
   const FEATURES = {
+    'youtube-account-backup': '2026-12-10', // 直播匯入單次帳號備援
     'setlist-previews': '2026-12-12', // 歌單版型選擇器的靜態預覽縮圖與「預覽縮圖」開關
     'setlist-single-mode': '2026-12-12', // 歌單畫面所有一般模板的「顯示模式：完整清單／單曲」與切歌轉場
     'machine-backup': '2026-12-12', // 設定 › 元件與更新的「換機備份與還原」卡片（本機匯出 .zip 與啟動前安全還原）

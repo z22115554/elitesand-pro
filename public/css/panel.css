@@ -735,6 +735,16 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 .work-item-progress > span { display: block; width: var(--work-progress,0%); height: 100%; background: var(--accent); transition: width .15s linear; }
 .risk-preference { margin-top: 8px; padding: 8px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--warning, #d59b36); border-radius: var(--r-sm); color: var(--text-dim); font-size: 11px; }
 .risk-preference[hidden] { display: none !important; }
+#youtube-cookie-modal .modal-card { width: min(430px, 100%); max-width: 100%; }
+#youtube-cookie-modal .modal-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; line-height: 1.55; }
+#youtube-cookie-modal p, #youtube-cookie-modal .youtube-risk-actions { margin: 0; }
+#youtube-cookie-modal .youtube-risk-actions { flex-wrap: wrap; }
+#youtube-cookie-modal .sub { color: var(--text-dim); font-size: 13px; }
+#youtube-cookie-target { overflow-wrap: anywhere; max-height: 4.65em; overflow: auto; }
+#youtube-cookie-advanced { border-top: 1px solid var(--border); padding-top: 10px; font-size: 13px; }
+#youtube-cookie-advanced summary { cursor: pointer; color: var(--text-dim); }
+#youtube-cookie-advanced summary:hover { color: var(--text); }
+#youtube-cookie-advanced .field { margin: 10px 0; }
 .youtube-risk-card { max-width: 560px; }
 .ai-separation-install-card { max-width: 460px !important; }
 .ai-install-summary { margin: 0; color: var(--text); line-height: 1.65; }

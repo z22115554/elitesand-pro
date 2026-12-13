@@ -148,16 +148,14 @@ test('YouTube 登入救援：API 僅接收瀏覽器名稱，前端必須明確�
   ok(html.includes('id="youtube-cookie-modal"') && html.includes('id="youtube-cookie-browser"'), '必須有獨立登入狀態確認視窗: ');
   {
     // 只有使用者在登入確認視窗按下重試才會拿到瀏覽器名稱；取消、點背景或匯入被取消（abort）都回傳空字串。
-    ok(frontend.includes('const onRetry = () => finish(String(select.value'), '前端必須由使用者明確選擇後才重試: ');
-    ok(frontend.includes("const onCancel = () => finish('');") && frontend.includes("signal?.addEventListener('abort', onCancel"), '前端必須由使用者明確選擇後才重試: ');
-    ok(frontend.includes('return await requestBrowserCookieRetry(confirmation.signal);'), '前端必須由使用者明確選擇後才重試: ');
-    // 每一個帶瀏覽器登入重試的地方，都要先經過這個確認視窗。
-    const assigns = (frontend.match(/job\.cookieBrowser = browser;/g) || []).length;
-    const asks = (frontend.match(/const browser = await chooseCookieRetryBrowser\(job\);/g) || []).length;
-    ok(assigns > 0 && assigns === asks, '前端必須由使用者明確選擇後才重試: ');
+    ok(frontend.includes("if (browserAllowed && !busy) finish(String(select.value"), '瀏覽器重試須明確選擇，歌單或等待登入時不可用');
+    ok(frontend.includes("const onCancel = () => finish('');") && frontend.includes("signal?.addEventListener('abort', onCancel"), '取消不可同意重試');
+    ok(frontend.includes('return await requestBrowserCookieRetry(confirmation.signal, false, error);'), '只從使用者選擇取得授權');
+    ok(frontend.includes("job.useAccount = choice.useAccount === true;") && frontend.includes("job.cookieBrowser = job.useAccount ? '' : choice;"), '帳號與瀏覽器擇一');
+    ok(frontend.includes('authorizeImportRetry(job, error)') && frontend.includes('authorizeImportRetry(job, data)'), '檢查和匯入共用同一個授權流程');
   }
-  ok(frontend.includes("&& !job.isBatch"), '播放清單批次不得逐首跳登入視窗: ');
-  ok(frontend.includes("job.cookieBrowser = '';"), '工作結束後不可把瀏覽器登入來源留在歷史 job: ');
+  ok(frontend.includes('job.isBatch || job.twitchRequestId || job.requestedBy'), '批次和觀眾點歌不彈登入視窗');
+  ok(frontend.includes("job.cookieBrowser = '';") && frontend.includes("job.useAccount = false;"), '工作結束清除授權');
   ok(!frontend.includes('cookies.txt'), '前端不可要求或保存 cookies.txt: ');
 });
 
@@ -208,7 +206,7 @@ test('YouTube 登入救援對話框用白話，不出現內部技術名詞', () 
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   ok(html.includes('data-i18n="youtubeAuth.browserHint"'), '要提示 Chrome／Edge 失敗時怎麼辦: ');
   for (const locale of i18n.LOCALES) {
-    for (const key of ['youtubeAuth.title', 'youtubeAuth.summary', 'youtubeAuth.risk', 'youtubeAuth.browser', 'youtubeAuth.browserHint', 'youtubeAuth.cancel', 'youtubeAuth.retry']) {
+    for (const key of ['youtubeAuth.title', 'youtubeAuth.summary', 'youtubeAuth.risk', 'youtubeAuth.browser', 'youtubeAuth.browserHint', 'youtubeAuth.cancel', 'youtubeAuth.retry', 'youtubeAuth.signIn', 'youtubeAuth.useAccount', 'youtubeAuth.playlist', 'youtubeAuth.denied', 'youtubeAuth.pending', 'youtubeAuth.expired']) {
       const text = String(i18n.catalogs[locale][key] || '');
       ok(text.trim(), `${locale}.${key} 不得為空: `);
       ok(!/nightly|EJS|yt-dlp|Cookie|cookie/.test(text), `${locale}.${key} 不可出現技術名詞: `);

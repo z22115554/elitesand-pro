@@ -10,7 +10,8 @@ const response = (status, body) => ({ status, ok: status >= 200 && status < 300,
 const song = { url: 'https://example.invalid/watch?v=fixture', title: 'Fixture video' };
 const valid = entries => ({ success: true, entries, total: entries.length, needsConfirm: false });
 
-function fixture({ confirmed = true, jobsDeferred = false } = {}) {
+function fixture({ confirmed = true, jobsDeferred = false, accountChoice = '' } = {}) {
+  const accountPrompts = [];
   const requests = [], queued = [], prompts = [], progress = [], toasts = [], logs = [];
   const field = { value: URL, addEventListener(event, cb) { this[event] = cb; } };
   const btn = { disabled: false, textContent: 'Import' };
@@ -21,8 +22,14 @@ function fixture({ confirmed = true, jobsDeferred = false } = {}) {
     setYtProgressPlaylistResult: (...args) => progress.push(args),
     PinAuth: { fetchWithPin(path, options) {
       assert.equal(path, '/api/youtube/playlist'); assert.equal(options.method, 'POST');
-      const read = deferred(); requests.push({ ...read, input: JSON.parse(options.body).url }); return read.promise;
+      const read = deferred(), body = JSON.parse(options.body);
+      requests.push({ ...read, input: body.url, body });
+      return read.promise;
     } },
+    async requestBrowserCookieRetry(signal, playlist) {
+      accountPrompts.push({ signal, playlist });
+      return accountChoice;
+    },
     queueYouTubeImport(url, options) {
       const hold = deferred();
       queued.push({ url, options, ...hold });
@@ -38,7 +45,7 @@ function fixture({ confirmed = true, jobsDeferred = false } = {}) {
   const fetchEnd = app.indexOf('  let _ytProgressClearTimer', fetchAt);
   assert.ok(start >= 0 && end > start && fetchAt > end && fetchEnd > fetchAt);
   runInNewContext(app.slice(start, end) + '\n' + app.slice(fetchAt, fetchEnd), ctx);
-  return { field, btn, requests, queued, prompts, progress, toasts, logs,
+  return { field, btn, requests, queued, prompts, progress, toasts, logs, accountPrompts,
     edit: value => { field.value = value; field.input?.(); },
     start: () => ctx.fetchYouTube(), enter: () => field.keydown({ key: 'Enter' }),
   };
@@ -111,4 +118,49 @@ test('the earlier batch finishing cannot unlock the button during a newer scan',
   f.requests[1].resolve(response(404, {}));
   await second;
   assert.equal(f.btn.disabled, false);
+});
+
+const privateList = { code: 'PLAYLIST_NEEDS_ACCOUNT', accountFallback: true };
+
+test('a private playlist retry authorizes only the list read and leaves queued songs anonymous', async () => {
+  const f = fixture({ accountChoice: {useAccount:true,accountGeneration:7} });
+  const read = f.start();
+  assert.deepEqual(f.requests[0].body, { url: URL });
+  assert.equal(f.accountPrompts.length, 0);
+  f.requests[0].resolve(response(422, privateList));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.accountPrompts.length, 1);
+  assert.equal(f.accountPrompts[0].playlist, true);
+  assert.deepEqual(f.requests[1].body, { url: URL, useAccount: true, accountGeneration:7 });
+  assert.equal(f.queued.length, 0);
+  const edited = 'https://example.invalid/playlist?list=later';
+  f.edit(edited); f.enter();
+  assert.equal(f.requests.length, 2);
+  f.requests[1].resolve(response(200, valid([song, { ...song, url: song.url + '2' }])));
+  await read;
+  assert.equal(f.field.value, edited);
+  assert.equal(f.queued.length, 2);
+  for (const { options } of f.queued) {
+    assert.equal(options.isBatch, true);
+    assert.ok(!options.useAccount && !options.cookieBrowser);
+  }
+});
+
+test('a cancelled, disallowed or failed account retry keeps the playlist draft and never loops', async () => {
+  for (const scenario of ['declined', 'unavailable', 'failed']) {
+    const f = fixture({ accountChoice: scenario === 'declined' ? '' : {useAccount:true,accountGeneration:7} });
+    const read = f.start();
+    f.requests[0].resolve(response(422, { ...privateList, accountFallback: scenario !== 'unavailable' }));
+    await new Promise(resolve => setImmediate(resolve));
+    if (scenario === 'failed') {
+      assert.equal(f.requests[1].body.useAccount, true);
+      f.requests[1].resolve(response(422, privateList));
+    }
+    await read;
+    assert.equal(f.requests.length, scenario === 'failed' ? 2 : 1);
+    assert.equal(f.accountPrompts.length, scenario === 'unavailable' ? 0 : 1);
+    assert.equal(f.queued.length, 0);
+    assert.equal(f.field.value, URL);
+    assert.equal(f.btn.disabled, false);
+  }
 });

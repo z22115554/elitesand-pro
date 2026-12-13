@@ -64,7 +64,20 @@ function toUnreachableErrorIfAll(attemptErrors, fallback) {
   return error;
 }
 
-function classifyImportError(error) {
+function classifyImportError(error, options) {
+  const result = classifyFailure(error);
+  if (!options?.useAccount && !options?.cookieBrowser) return result;
+  // 登入重試失敗不再提示同一種救援，也不把暫存檔案路徑或瀏覽器資訊送到面板。
+  result.technical = '';
+  result.browserCookieFallback = false;
+  if (result.code === 'YOUTUBE_AUTH_REQUIRED') {
+    result.message = '使用登入狀態後，YouTube 仍拒絕存取這支影片。';
+    result.recovery = '請確認登入的帳號能播放這支影片，或改用本機音檔。';
+  }
+  return result;
+}
+
+function classifyFailure(error) {
   if (Array.isArray(error?.attempts) && isYouTubeUnreachable(error.attempts)) {
     const technical = String(error?.message || '').trim();
     return {
@@ -86,7 +99,9 @@ function classifyOne(error) {
     const [status, message, recovery] = FFMPEG_CONVERT_MESSAGES[code];
     return { code, status, message, recovery, retryable: true, technical: '' };
   }
-  const text = `${code} ${technical} ${error?.stderr || ''} ${error?.ffmpegStderr || ''}`.toLowerCase();
+  // 參數 --socket-timeout 與 --cookies 不代表實際錯誤，保留後面的 stderr 供分類。
+  const text = `${code} ${technical} ${error?.stderr || ''} ${error?.ffmpegStderr || ''}`.toLowerCase()
+    .replace(/--(?:socket-timeout|cookies(?:-from-browser)?)(?:=|[ \t]+)(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)/g, '');
   if (code === 'IMPORT_CANCELLED' || /cancelled|canceled|已取消/.test(text)) {
     return { code: 'IMPORT_CANCELLED', status: 409, message: '匯入已取消，沒有加入播放清單。', recovery: '需要時可重新加入佇列。', retryable: true, technical };
   }
@@ -108,12 +123,31 @@ function classifyOne(error) {
   if (code === 'YOUTUBE_RATE_LIMITED' || /(?:http\s*error|httperror)?\s*429\b|too many requests|rate.?limit|temporarily blocked|請求.*頻繁/.test(text)) {
     return { code: 'YOUTUBE_RATE_LIMITED', status: 429, message: 'YouTube 暫時限制了這台電腦的請求。', recovery: '程式已停止連續重試；請稍後再匯入，避免持續觸發限制。', retryable: true, technical };
   }
-  if (code === 'YOUTUBE_AUTH_REQUIRED' || /cookies?|sign in|login|required to view|confirm your age|authentication|members[- ]?only|認證|登入|會員/.test(text)) {
+  if (code === 'NOT_SIGNED_IN') {
+    return { code: 'YOUTUBE_ACCOUNT_REQUIRED', status: 422, message: 'YouTube Music 尚未登入或登入狀態已失效。', recovery: '請重新登入後再試。', retryable: true, technical: '' };
+  }
+  if (code === 'PLAYLIST_NEEDS_ACCOUNT') {
+    return { code, status: 422, message: '這份歌單可能是私人歌單，或連結已失效。', recovery: '請確認連結及帳號的存取權限。', retryable: true, technical: '' };
+  }
+  if (code === 'IMPORT_BUSY') {
+    return { code, status: 409, message: '這支影片已有另一個匯入工作。', recovery: '請等該工作完成後再試。', retryable: true, technical: '' };
+  }
+  if (code === 'NETWORK_OFFLINE' || NETWORK_OFFLINE_PATTERN.test(text)) {
+    return { code: 'NETWORK_OFFLINE', status: 503, message: '連不上網路，這次沒有下載到音檔。', recovery: '確認網路連線後再試一次。', retryable: true, technical };
+  }
+  if (code === 'ETIMEDOUT' || /timed?\s*out|timeout|逾時|超時/.test(text)) {
+    return { code: 'IMPORT_TIMEOUT', status: 504, message: 'YouTube 回應逾時，這次匯入沒有完成。', recovery: '確認網路後重試；若持續發生，先更新 yt-dlp。', retryable: true, technical };
+  }
+  // --cookies 是命令參數，出現它不代表 YouTube 要求登入。
+  if (/could not copy .{0,50}cookie database|failed to decrypt with dpapi|could not find .{0,50}cookies? database/.test(text)) {
+    return { code: 'YOUTUBE_COOKIES_UNAVAILABLE', status: 422, message: '無法讀取瀏覽器的登入狀態。', recovery: '請改用聲嶼內的 YouTube Music 登入，或使用本機音檔。', retryable: true, technical: '' };
+  }
+  if (code === 'YOUTUBE_AUTH_REQUIRED' || /cookies? required|sign in|login|required to view|confirm your age|authentication|members[- ]?only|認證|登入|會員/.test(text)) {
     return {
       code: 'YOUTUBE_AUTH_REQUIRED',
       status: 422,
       message: '匿名 YouTube 修復流程已嘗試完成，但 YouTube 仍要求登入驗證。',
-      recovery: '可選擇「使用瀏覽器登入狀態重試」作為最後手段；不使用帳號時請改用本機音檔或其他公開來源。',
+      recovery: '可在本機面板選擇用帳號重試一次，或改用本機音檔。',
       retryable: true,
       browserCookieFallback: true,
       technical,
@@ -124,12 +158,6 @@ function classifyOne(error) {
   }
   if (/video unavailable|private video|has been removed|deleted video|this video is unavailable|影片.*下架|私人影片/.test(text)) {
     return { code: 'VIDEO_UNAVAILABLE', status: 404, message: '影片已下架、設為私人或目前不可用。', recovery: '換一個仍可公開播放的 YouTube 連結。', retryable: false, technical };
-  }
-  if (code === 'NETWORK_OFFLINE' || NETWORK_OFFLINE_PATTERN.test(text)) {
-    return { code: 'NETWORK_OFFLINE', status: 503, message: '連不上網路，這次沒有下載到音檔。', recovery: '確認網路連線後再試一次。', retryable: true, technical };
-  }
-  if (code === 'ETIMEDOUT' || /timed?\s*out|timeout|逾時|超時/.test(text)) {
-    return { code: 'IMPORT_TIMEOUT', status: 504, message: 'YouTube 回應逾時，這次匯入沒有完成。', recovery: '確認網路後重試；若持續發生，先更新 yt-dlp。', retryable: true, technical };
   }
   if (/找不到 ffmpeg/.test(text)) {
     return { code: 'FFMPEG_MISSING', status: 422, message: '找不到 FFmpeg，YouTube 匯入的轉檔步驟需要它。', recovery: '請到「連線與系統」頁下載 FFmpeg，完成後再重試。', retryable: true, technical };
@@ -151,6 +179,7 @@ const TELEMETRY_CODE_BY_IMPORT_CODE = {
   IMPORT_CANCELLED: null,
   DISK_FULL: 'disk_full',
   YOUTUBE_AUTH_REQUIRED: 'ytdlp_auth_required',
+  YOUTUBE_ACCOUNT_REQUIRED: 'ytdlp_auth_required',
   YOUTUBE_RATE_LIMITED: 'ytdlp_rate_limited',
   REGION_RESTRICTED: 'ytdlp_geo_blocked',
   VIDEO_UNAVAILABLE: 'ytdlp_private',
