@@ -169,6 +169,8 @@ test('hidden document pauses active preview videos without waiting for another a
       };
     });
     await page.goto(origin + '/panel', { waitUntil: 'domcontentloaded', timeout: 8000 });
+    // 使用面板的預覽尺寸；沒有樣式時原尺寸影片會把第二張卡片擠出視窗，觸發離屏暫停。
+    await page.addStyleTag({ path: path.join(ROOT, 'public/css/template-picker.css') });
     await page.addScriptTag({ path: path.join(ROOT, 'public/js/template-picker-previews.js') });
     await page.locator('[data-template="ktv"]').focus();
     const allPlaying = () => [...document.querySelectorAll('video')].filter((v) => !v.paused && v.currentTime > 0).length === 2;
