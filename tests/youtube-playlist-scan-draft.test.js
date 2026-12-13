@@ -164,3 +164,47 @@ test('a cancelled, disallowed or failed account retry keeps the playlist draft a
     assert.equal(f.btn.disabled, false);
   }
 });
+
+test('playlist scan shows known server diagnostics without reusing technical text or starting downloads', async () => {
+  const { classifyImportError, toUnreachableErrorIfAll } = require('../server/utils/import-error');
+  const fixtureMessage = 'private path fixture';
+  const transport = Object.assign(new Error('connection reset ' + fixtureMessage), { code: 'ECONNRESET' });
+  for (const [error, expectedCode, expectedKey] of [
+    [Object.assign(new Error(fixtureMessage), { code: 'YTDLP_MISSING' }), 'YTDLP_MISSING', 'system.ytdlpMissingHint'],
+    [Object.assign(new Error(fixtureMessage), { code: 'YTDLP_UNUSABLE' }), 'YTDLP_UNUSABLE', 'import.playlist.ytdlpUnusable'],
+    [Object.assign(new Error(fixtureMessage), { code: 'NETWORK_OFFLINE' }), 'NETWORK_OFFLINE', 'missingAudio.failure.offline'],
+    [toUnreachableErrorIfAll([transport], transport), 'YOUTUBE_UNREACHABLE', 'import.playlist.youtubeUnreachable'],
+    [new Error('YouTube timed out ' + fixtureMessage), 'IMPORT_TIMEOUT', 'import.playlist.scanTimedOut'],
+  ]) {
+    const f = fixture();
+    const diagnostic = classifyImportError(error);
+    assert.equal(diagnostic.code, expectedCode);
+    const scan = f.start();
+    f.requests[0].resolve(response(diagnostic.status, { code: diagnostic.code, recovery: fixtureMessage, error: fixtureMessage }));
+    await scan;
+    assert.equal(f.field.value, URL);
+    assert.equal(f.btn.disabled, false);
+    assert.equal(f.queued.length, 0);
+    assert.equal(f.accountPrompts.length, 0);
+    assert.equal(f.progress.at(-1)[0], expectedKey);
+    assert.deepEqual(f.toasts.at(-1), [expectedKey, 'warning']);
+    assert.deepEqual(f.logs, ['[YouTube] ' + expectedCode]);
+    assert.doesNotMatch(JSON.stringify(f.toasts.concat(f.logs)), /private path fixture/);
+    const retry = f.start();
+    f.requests[1].resolve(response(200, valid([song])));
+    await retry;
+    assert.equal(f.queued.length, 1);
+  }
+});
+
+test('unknown scan errors fall back to the generic copy, including other 503 or 504 failures', async () => {
+  for (const status of [422, 503, 504]) {
+    const f = fixture();
+    const scan = f.start();
+    f.requests[0].resolve(response(status, { code: '__proto__', error: 'private probe' }));
+    await scan;
+    assert.equal(f.queued.length, 0);
+    assert.equal(f.toasts.at(-1)[0], 'import.playlist.scanUnconfirmed');
+    assert.deepEqual(f.logs, ['[YouTube] YOUTUBE_PLAYLIST_SCAN_UNCONFIRMED']);
+  }
+});

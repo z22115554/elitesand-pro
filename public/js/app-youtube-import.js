@@ -612,6 +612,18 @@
         if (!response.ok && data?.code === 'YOUTUBE_ACCOUNT_REQUIRED') return reportPlaylistScan(data.code, 'youtubeAuth.expired');
         if (!response.ok && ['YOUTUBE_AUTH_REQUIRED', 'PLAYLIST_NEEDS_ACCOUNT'].includes(data?.code)) return reportPlaylistScan(data.code, 'youtubeAuth.denied');
       }
+      if (!response.ok) {
+        // Only recognized API diagnostics may replace the neutral scan failure.
+        // Keep raw tool output and request arguments out of the UI and console.
+        const scanFailureKeys = {
+          YTDLP_MISSING: 'system.ytdlpMissingHint',
+          YTDLP_UNUSABLE: 'import.playlist.ytdlpUnusable',
+          NETWORK_OFFLINE: 'missingAudio.failure.offline',
+          YOUTUBE_UNREACHABLE: 'import.playlist.youtubeUnreachable',
+          IMPORT_TIMEOUT: 'import.playlist.scanTimedOut',
+        };
+        if (Object.hasOwn(scanFailureKeys, data?.code)) return reportPlaylistScan(data.code, scanFailureKeys[data.code]);
+      }
       if (response.status === 429) return reportPlaylistScan('YOUTUBE_RATE_LIMITED', 'missingAudio.failure.rateLimited');
       if (response.status === 400) return reportPlaylistScan('YOUTUBE_PLAYLIST_LINK_INVALID', 'import.playlist.linkInvalid');
       if (response.status === 401 || response.status === 403) return reportPlaylistScan('YOUTUBE_PLAYLIST_LOCAL_DENIED', 'import.playlist.localDenied');
