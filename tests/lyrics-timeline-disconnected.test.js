@@ -61,7 +61,7 @@ const target = (selector, dataset) => {
 };
 
 function editor({ connected = false, bridge = true, lines = null } = {}) {
-  const events = {}, sent = [], toasts = [], created = [], keys = {};
+  const events = {}, sent = [], toasts = [], created = [], keys = {}, windowEvents = new FakeEl(), seeks = [];
   const krc = (time, parts) => ({
     time, text: parts.map((p) => p[0]).join(''), phonetic: '',
     words: parts.map(([text, start, duration]) => ({ text, start, duration, phonetic: '' })),
@@ -99,12 +99,13 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
   };
   const ctx = vm.createContext({
     document,
-    window: { I18n: { t: (key) => key, translate: (text) => text }, addEventListener(name, fn) { keys[name] = fn; }, innerWidth: 1280, innerHeight: 800 },
+    window: { I18n: { t: (key) => key, translate: (text) => text }, addEventListener(name, fn) { keys[name] = fn; windowEvents.addEventListener(name, fn); }, innerWidth: 1280, innerHeight: 800 },
     console: { warn() {}, log() {}, error() {} },
     SharedUtils: { escapeHtml: (s) => String(s) },
     AppShared: {
       dom, state,
       showToast: (...args) => toasts.push(args),
+      seekToSeconds: (value) => seeks.push(value),
       renderPlaylist() {}, renderLyricsPreview() {}, updateOffsetDisplay() {},
       lyricS2T: { ensure: () => Promise.resolve(), convert: (s) => s, ready: () => false, enabled: () => false },
     },
@@ -135,7 +136,8 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
     el.fire('click', { target: target('[data-lt-menu]', { ltMenu: action }) });
   };
   return {
-    state, track, another, original, sent, toasts,
+    state, track, another, original, sent, toasts, seeks,
+    windowEvent: (name, event) => windowEvents.fire(name, event),
     modal: dom.ltModal,
     open: () => dom.btnLyricsTimeline.fire('click'),
     apply: () => dom.ltApply.fire('click'),
@@ -228,6 +230,17 @@ test('a missing bridge cannot falsely close edits; deliberately closing still wo
 test('timeline not-sent message is translated in all five locales', () => {
   const i18n = require('../public/js/i18n');
   const key = 'lyrics.timelineNotSent';
+  const values = i18n.LOCALES.map((locale) => {
+    i18n.setLocale(locale, { persist: false, reload: false });
+    return i18n.t(key);
+  });
+  assert.ok(values.every((text) => text !== key));
+  assert.equal(new Set(values).size, 5);
+});
+
+test('tap-along track change warning is translated in all five locales', () => {
+  const i18n = require('../public/js/i18n');
+  const key = 'lyricsTimeline.tapTrackChanged';
   const values = i18n.LOCALES.map((locale) => {
     i18n.setLocale(locale, { persist: false, reload: false });
     return i18n.t(key);
@@ -332,7 +345,6 @@ test('line without word timing: the custom grouping stays in the draft, is used 
   assert.equal(h4.sent[0].parsedLyrics.find((l) => l.time === 5000).words, undefined);
   assert.equal(h4.sent[0].edited, undefined);
 });
-
 test('tap, undo, switch song and retry follow a single timeline commit across generated reconnects', () => {
   const first = pairLines()[0];
   for (let scenario = 0; scenario < 24; scenario++) {
@@ -417,4 +429,59 @@ test('timeline controls and dynamic notices translate after every locale switch'
   } finally {
     i18n.setLocale(previous, { persist: false, reload: false });
   }
+});
+
+test('tap-along ends on a new playlist entry, preserving earlier edits and never applying automatically', () => {
+  const h = editor({ connected: true, lines: pairLines() });
+  h.track.entryId = 'first';
+  h.open();
+  h.typeText(0, '我們還要唱');
+  h.expand(1);
+  h.wordAction('tap');
+  h.stamp(5200);
+  const encore = { ...h.track, entryId: 'encore' };
+  // A status refresh of the same entry is not a song change.
+  h.state.playlist[0] = { ...h.track };
+  h.windowEvent('track:loaded', { detail: { track: h.state.playlist[0] } });
+  assert.match(h.area(), /lt-tapbar/);
+  h.state.playlist.push(encore);
+  h.state.currentTrackIndex = 2;
+  h.windowEvent('track:loaded', { detail: { track: encore } });
+  assert.doesNotMatch(h.area(), /lt-tapbar/);
+  assert.equal(h.modal.hidden, false);
+  assert.deepEqual(h.sent, []);
+  assert.deepEqual(h.toasts.at(-1), ['lyricsTimeline.tapTrackChanged', 'warning']);
+  h.apply();
+  assert.deepEqual(h.sent.map((p) => p.trackId), ['song']);
+  assert.deepEqual(h.sent[0].parsedLyrics.map((l) => [l.time, l.text]), [[1000, '我們還要唱'], [5200, '你好嗎']]);
+});
+
+test('a late pointer stamp cannot use the new song clock even before a playback event', () => {
+  const h = editor({ connected: true, lines: pairLines() });
+  h.open(); h.expand(1); h.wordAction('tap');
+  h.state.currentTrackIndex = 1;
+  h.stamp(26000);
+  h.apply();
+  assert.deepEqual(h.sent[0].parsedLyrics.map((l) => l.time), [1000, 5000]);
+});
+
+test('Backspace after a track change cannot seek the new song or undo a valid tap', () => {
+  const h = editor({ connected: true, lines: pairLines() });
+  h.open(); h.expand(1); h.wordAction('tap'); h.stamp(5200);
+  h.state.currentTrackIndex = 1;
+  h.windowEvent('keydown', { key: 'Backspace' });
+  assert.equal(h.seeks.length, 1, 'only the original preroll');
+  h.apply();
+  assert.deepEqual(h.sent[0].parsedLyrics.map((l) => l.time), [1000, 5200]);
+});
+
+test('unloading the track during tap-along exits without writing or moving playback', () => {
+  const h = editor({ connected: true, lines: pairLines() });
+  h.open(); h.expand(1); h.wordAction('tap');
+  h.state.currentTrackIndex = -1;
+  h.windowEvent('track:unloaded');
+  assert.doesNotMatch(h.area(), /lt-tapbar/);
+  assert.equal(h.modal.hidden, false);
+  assert.equal(h.seeks.length, 1);
+  assert.deepEqual(h.sent, []);
 });

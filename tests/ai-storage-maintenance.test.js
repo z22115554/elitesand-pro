@@ -404,6 +404,10 @@ async function manyFiles(f, count) {
 test('faster move: the recorded digest equals the one the hashed listing gives, so later cleanup still accepts it', async t => {
   const f = await fixture(t);
   await manyFiles(f, 300);
+  // A real installed file may be much older than the copy operation. Use a
+  // fractional second so accidental copy-time stamps cannot pass this check.
+  const old = new Date('2024-08-10T12:00:00.789Z');
+  await fsp.utimes(path.join(f.data, 'ai-runtime', 'sample.bin'), old, old);
   const expected = require('node:crypto').createHash('sha256').update(JSON.stringify(await m.manifest(f.data))).digest('hex');
   const r = await m.apply(f.data, f.data, f.install, { action: 'move', source: f.data, parent: f.parent }, f.options);
   assert.equal(config(f.data).backupDigest, expected, 'same digest as hashing the source with manifest()');
@@ -417,6 +421,29 @@ test('faster move: the recorded digest equals the one the hashed listing gives, 
   await fsp.writeFile(path.join(f.data, '.session-marker'), '{"clean":true}');
   const clean = await m.executePending(f.data, r.directory, f.install, f.options);
   assert.equal(clean.ok, true, 'cleanup of the old copy is accepted');
+});
+
+test('when the destination cannot preserve times, the verified copy remains usable and restore still rechecks it', {
+  skip: process.platform === 'win32',
+}, async t => {
+  const f = await fixture(t);
+  const old = new Date('2024-08-10T12:00:00.789Z');
+  const copyTime = new Date('2025-08-10T12:00:00.789Z');
+  await fsp.utimes(path.join(f.data, 'ai-runtime', 'sample.bin'), old, old);
+  const copyFile = fsp.copyFile.bind(fsp);
+  const setTimes = fsp.utimes.bind(fsp);
+  t.mock.method(fsp, 'copyFile', async (from, to, mode) => {
+    await copyFile(from, to, mode);
+    await setTimes(to, copyTime, copyTime);
+  });
+  t.mock.method(fsp, 'lutimes', async () => { throw Object.assign(new Error('timestamp not supported'), { code: 'ENOTSUP' }); });
+
+  const moved = await m.apply(f.data, f.data, f.install, { action: 'move', source: f.data, parent: f.parent }, f.options);
+  assert.deepEqual(await m.manifest(moved.directory), await m.manifest(f.data));
+  assert.notEqual(m.snapshotOf(f.data, moved.directory).fingerprint, (await m.fingerprint(moved.directory)).digest);
+  const restored = await m.apply(f.data, moved.directory, f.install, { action: 'restore', source: moved.directory, backup: f.data }, f.options);
+  assert.equal(restored.quick, undefined, 'an unmatched timestamp cannot skip full verification');
+  assert.equal(config(f.data).directory, f.data);
 });
 
 test('faster move: a same-size change to a source file after the scan is caught and nothing is switched', async t => {

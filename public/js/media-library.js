@@ -700,9 +700,17 @@
       applyView();
     } else if (data.stage === 'error') {
       if (cached) cached.separationStatus = 'failed';
-      if (btn) {
+      if (row && btn) {
+        // 工作已結束，只清這列的進度與取消，不重建媒體庫或中斷別首的試聽。
+        const cancel = row.querySelector('.lib-separate-cancel');
+        const restoreFocus = cancel && document.activeElement === cancel;
+        cancel?.remove();
+        row.querySelector('.lib-cover-progress')?.remove();
+        row.querySelector('.lib-separate-progress')?.remove();
+        btn.classList.remove('is-making');
         btn.disabled = false;
-        btn.textContent = tx('aiJob.retryAction');
+        btn.textContent = tx(viewMode === 'grid' ? 'library.grid.retryBacking' : 'aiJob.retryAction');
+        if (restoreFocus) btn.focus({ preventScroll: true });
       }
       toast(tr(`人聲分離失敗：${data.errorMessage || data.error || ''}`), 'error');
     } else if (data.stage === 'cancelled') {
@@ -1369,7 +1377,7 @@
 
   if (btnCleanup) btnCleanup.addEventListener('click', async () => {
     const preview = await new Promise((resolve) => SocketClient.sendWithCallback('library:cleanupAudioPreview', null, resolve));
-    if (!preview?.ok) { toast(tr('音檔清理失敗：伺服器沒有確認'), 'error'); return; }
+    if (!preview?.ok || !preview.previewId) { toast(tr('音檔清理失敗：伺服器沒有確認'), 'error'); return; }
     const confirmed = await window.DangerConfirm?.request({
       title: '確認清理音檔',
       summary: `即將清理 ${preview.deleted} 個可重新下載的音檔，釋放 ${(preview.freedBytes / 1048576).toFixed(1)}MB。`,
@@ -1378,8 +1386,10 @@
       confirmLabel: '清理音檔',
     });
     if (!confirmed) return;
-    SocketClient.sendWithCallback('library:cleanupAudio', null, (res) => {
-      if (res?.ok && typeof res.deleted === 'number') {
+    SocketClient.sendWithCallback('library:cleanupAudio', { previewId: preview.previewId }, (res) => {
+      if (res?.error === 'preview_required') {
+        toast(tr('音檔清理預覽已失效，請再按一次「清理音檔」重新確認。'), 'warning');
+      } else if (res?.ok && typeof res.deleted === 'number') {
         toast(tr(`已清理 ${res.deleted} 個音檔，釋放 ${(res.freedBytes / 1048576).toFixed(1)}MB`), 'success');
       } else toast(tr('音檔清理失敗：伺服器沒有確認'), 'error');
     });
@@ -1404,6 +1414,7 @@
   const chipsEl = document.getElementById('lib-playlist-chips');
   const newForm = document.getElementById('lib-playlist-new');
   const newNameInput = document.getElementById('lib-playlist-new-name');
+  const newSubmitBtn = newForm?.querySelector('button[type=submit]');
   const newFromQueueBtn = document.getElementById('lib-playlist-new-from-queue');
   const newCancelBtn = document.getElementById('lib-playlist-new-cancel');
   const actionsEl = document.getElementById('lib-playlist-actions');
@@ -1500,11 +1511,11 @@
     applyView();
   }
 
-  function refreshSavedPlaylists() {
+  function refreshSavedPlaylists({ reportTransportError = true } = {}) {
     if (!SocketClient.connected()) return;
     SocketClient.sendWithCallback('savedPlaylists:get', null, (list) => {
       if (Array.isArray(list)) applySavedPlaylists(list);
-    });
+    }, { reportTransportError });
   }
 
   // BGM 清單成員（見 app-bgm.js）：這裡只讀成員關係——決定「加入歌單」小面板的勾選狀態、
@@ -1522,16 +1533,38 @@
   function showNewForm(show) {
     if (!newForm) return;
     newForm.hidden = !show;
-    if (show) { newNameInput.value = ''; requestAnimationFrame(() => newNameInput.focus()); }
+    if (show) {
+      if (!creatingPlaylist) newNameInput.value = '';
+      requestAnimationFrame(() => newNameInput.focus());
+    }
+  }
+
+  let creatingPlaylist = false;
+  function setPlaylistCreating(pending) {
+    creatingPlaylist = pending;
+    if (newSubmitBtn) newSubmitBtn.disabled = pending;
+    if (newFromQueueBtn) newFromQueueBtn.disabled = pending;
+    if (newNameInput) newNameInput.readOnly = pending;
+    newForm?.setAttribute('aria-busy', String(pending));
   }
 
   function createPlaylist(fromQueue) {
+    if (creatingPlaylist) return;
     const name = newNameInput?.value.trim();
     if (!name) { toast(tx('library.playlists.error.name_required'), 'error'); newNameInput?.focus(); return; }
     const trackIds = fromQueue ? (window.VKState?.getPlaylistIds?.() || []) : [];
     if (fromQueue && !trackIds.length) { toast(tx('library.playlists.queueEmpty'), 'error'); return; }
-    SocketClient.sendWithCallback('savedPlaylists:create', { name, trackIds }, (res) => {
-      if (!res?.ok) return toast(playlistError(res), 'error');
+    setPlaylistCreating(true);
+    SocketClient.sendWithCallback('savedPlaylists:create', { name, trackIds }, (res, transportError) => {
+      setPlaylistCreating(false);
+      if (res?.ok !== true) {
+        if (res?.ok === false) return toast(playlistError(res), 'error');
+        if (transportError?.code === 'DISCONNECTED') return toast(tx('library.playlists.createNotSent'), 'warning');
+        // 已送出但沒確認，不等於未建立。先讀回，不自動再送一次。
+        console.warn('[SavedPlaylists] CREATE_UNCONFIRMED');
+        refreshSavedPlaylists({ reportTransportError: false });
+        return toast(tx('library.playlists.createUnconfirmed'), 'warning');
+      }
       showNewForm(false);
       toast(fromQueue
         ? tx('library.playlists.createdFromQueue', { name: res.playlist.name, count: res.playlist.trackIds.length })
@@ -1539,7 +1572,7 @@
       // 廣播會再送一次完整清單；先本地更新讓 chip 立刻出現並切過去
       savedPlaylists = savedPlaylists.filter((p) => p.id !== res.playlist.id).concat([res.playlist]);
       setActivePlaylist(res.playlist.id);
-    });
+    }, { reportTransportError: false });
   }
 
   function renamePlaylist() {
@@ -1588,8 +1621,12 @@
     if (!confirmed) return;
     SocketClient.sendWithCallback('savedPlaylists:delete', active.id, (res) => {
       if (!res?.ok) return toast(playlistError(res), 'error');
-      savedPlaylists = savedPlaylists.filter((p) => p.id !== active.id);
-      setActivePlaylist(null);
+      const remaining = savedPlaylists.filter((p) => p.id !== active.id);
+      // 伺服器的清單推播可能已移除這份歌單，回覆到達時不要重繪或重置新選擇。
+      if (remaining.length === savedPlaylists.length) return;
+      savedPlaylists = remaining;
+      if (activePlaylistId === active.id) setActivePlaylist(null);
+      else renderPlaylistChips();
     });
   }
 

@@ -3,7 +3,7 @@
  *
  * createModeSwitch：使用者按切換鈕時「先照他要的換」（畫面與聲音立刻反應），同時通知伺服器。
  * 連點好幾下時永遠以最後一下為準：
- *   - 還有自己的要求在路上時，伺服器廣播的模式先不理（那是前幾下的結果，照著換會來回閃）；
+ *   - 最新的要求還在路上時，伺服器廣播的模式先不理（那是前幾下的結果，照著換會來回閃）；
  *   - 等最後一個要求的回覆到了，才用伺服器說的模式收尾（失敗就退回伺服器的模式）。
  * 伺服器依序處理同一條連線的事件，所以最後一個回覆就是伺服器現在的模式。
  *
@@ -32,7 +32,7 @@
     let shown = norm(initial);
     let serverMode = shown;
     let seq = 0;
-    let inFlight = 0;
+    let waitingForLatest = false;
     let known = false; // 伺服器第一次告訴我們模式之前，畫面是用記住的模式先頂著
 
     function show(next, cause) {
@@ -48,21 +48,21 @@
       const mode = norm(next);
       if (!MODES.includes(next)) return Promise.resolve({ ok: false, code: 'INVALID_MODE' });
       const id = ++seq;
-      inFlight += 1;
+      waitingForLatest = true;
       show(mode, 'user');
       return Promise.resolve()
         .then(() => send(mode))
         .catch((error) => ({ ok: false, code: error?.code || 'FAILED' }))
         .then((result) => {
-          inFlight -= 1;
+          if (id !== seq) return result; // 舊請求不能覆寫已確認的模式（例如跨重連逾時）
+          waitingForLatest = false;
           const ok = !!(result && result.ok);
           if (ok && MODES.includes(result.mode)) serverMode = result.mode;
           known = known || ok;
-          if (id !== seq) return result; // 已經有更新的一下，這個回覆只是過程
           if (!ok) {
             onError?.(result || { ok: false });
             show(serverMode, 'revert');
-          } else if (inFlight === 0) {
+          } else {
             show(serverMode, 'server');
           }
           return result;
@@ -73,7 +73,7 @@
     function fromServer(mode) {
       if (!MODES.includes(mode)) return;
       serverMode = mode;
-      if (inFlight > 0) return;
+      if (waitingForLatest) return;
       const first = !known;
       known = true;
       show(mode, first ? 'initial' : 'server');
@@ -84,7 +84,7 @@
       fromServer,
       current: () => shown,
       serverMode: () => serverMode,
-      pending: () => inFlight > 0,
+      pending: () => waitingForLatest,
       knowsServer: () => known,
     };
   }

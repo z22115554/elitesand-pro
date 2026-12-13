@@ -50,7 +50,7 @@ function isDisabled() {
 function readMarker(dependencies, file) {
   try {
     const parsed = JSON.parse(dependencies.readFileSync(file, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    return parsed && typeof parsed.clean === 'boolean' ? parsed : null;
   } catch (_) {
     // 不存在、空檔或壞掉都當成「沒有上一輪紀錄」——絕不能因為標記檔壞掉就誤報當機。
     return null;
@@ -72,6 +72,8 @@ function markStarted(options = {}) {
   }
 
   const previous = readMarker(dependencies, file);
+  const previousTime = typeof previous?.startedAt === 'number' ? new Date(previous.startedAt) : null;
+  const previousStartedAt = previousTime && Number.isFinite(previousTime.getTime()) ? previous.startedAt : null;
   // 版本變了＝上一輪是被安裝程式結束的（它先送 WM_CLOSE 被「關閉＝收到系統匣」攔下，再強制結束），不是當機
   const upgraded = !!(previous && previous.clean !== true && previous.version && options.version
     && previous.version !== options.version);
@@ -80,7 +82,7 @@ function markStarted(options = {}) {
       wasClean: previous.clean === true || upgraded,
       previousCleanlyClosed: previous.clean === true,
       upgraded,
-      previousStartedAt: previous.startedAt || null,
+      previousStartedAt,
       previousReason: previous.reason || null,
       previousVersion: previous.version || null,
     }
@@ -103,7 +105,8 @@ function markStarted(options = {}) {
   }
 
   if (!startupState.wasClean) {
-    log.warn(`偵測到上次未正常關閉（上次啟動時間 ${new Date(startupState.previousStartedAt || 0).toISOString()}）`);
+    const timestamp = previousStartedAt === null ? '不明' : previousTime.toISOString();
+    log.warn(`偵測到上次未正常關閉（上次啟動時間 ${timestamp}）`);
   }
   return startupState;
 }

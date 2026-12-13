@@ -88,7 +88,8 @@
   }
 
   async function getBundleStatus({ includeJobs = true } = {}) {
-    const response = await fetch('/api/ai-separation/bundle-status', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const url = '/api/ai-separation/bundle-status' + (includeJobs ? '' : '?includeJobs=0');
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error(t('aiInstall.statusFailed'));
     const status = await response.json();
     if (includeJobs) (status.jobs || []).forEach(ingest);
@@ -419,7 +420,13 @@
         confirm.hidden = false;
         confirm.disabled = false;
         confirm.textContent = t('aiStorage.firstLocation.restartAndDownload');
-        confirm.onclick = () => { confirm.disabled = true; restartAndDownload(); };
+        const onRestart = async () => {
+          if (confirm.disabled) return;
+          confirm.disabled = true;
+          const restarting = await restartAndDownload();
+          if (!restarting && confirm.onclick === onRestart) confirm.disabled = false;
+        };
+        confirm.onclick = onRestart;
       } });
       return info;
     };

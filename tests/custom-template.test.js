@@ -276,6 +276,48 @@ test('API 版本比程式新、或要求較新的程式：可以安裝但不載�
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('同 ID 不相容新版不覆蓋可用模板；先檢查後另裝舊版也不會覆蓋', () => {
+  const dir = H.tmpDir('ct-keep-working-');
+  try {
+    const store = newStore(dir, { appVersion: '1.3.2' });
+    const future = H.sign(H.withManifest(H.exampleFiles('simple-line'), (m) => {
+      m.version = '1.1.0';
+      m.minAppVersion = '1.3.3';
+    }));
+    const early = store.inspect(future);
+    assert.equal(early.ok, true, '沒有可用舊版時仍可先檢查未支援的模板');
+    const old = H.sign(H.withManifest(H.exampleFiles('simple-line'), (m) => {
+      m.version = '1.0.0';
+      m.minAppVersion = '1.3.2';
+    }));
+    const { done } = install(store, old);
+    const [before] = store.listInstalled();
+    const indexPath = path.join(dir, 'installed.json');
+    const indexBefore = fs.readFileSync(indexPath, 'utf8');
+    const revisionsDir = path.join(dir, 'packages', done.id);
+    let changed = 0;
+    store.onChange(() => { changed++; });
+    const [inspectResult, installResult] = [store.inspect(future), store.install(early.token)];
+    assert.deepEqual([inspectResult, installResult], [
+      { ok: false, code: 'REPLACEMENT_NEEDS_APP_UPDATE' },
+      { ok: false, code: 'REPLACEMENT_NEEDS_APP_UPDATE' },
+    ]);
+    assert.equal(store.install(early.token).code, 'INSTALL_TOKEN_EXPIRED');
+    assert.deepEqual(fs.readdirSync(revisionsDir), [before.rev]);
+    assert.equal(fs.readFileSync(indexPath, 'utf8'), indexBefore);
+    assert.equal(changed, 0);
+    const reopened = newStore(dir, { appVersion: '1.3.2' });
+    assert.equal(reopened.statusOf(done.id), 'ok');
+    assert.equal(reopened.listInstalled()[0].rev, before.rev);
+    assert.ok(reopened.readFile(done.id, before.rev, 'template.js'));
+    assert.equal(reopened.runtimeList().length, 1);
+    const newer = newStore(dir, { appVersion: '1.3.3' });
+    assert.equal(install(newer, future).done.version, '1.1.0');
+    assert.equal(newer.statusOf(done.id), 'ok');
+    assert.equal(newer.remove(done.id).ok, true);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('歌詞設定：客製模板的 customOptions 依宣告驗證；內建模板不留 customOptions', () => {
   const dir = H.tmpDir('ct-settings-');
   try {
@@ -421,4 +463,58 @@ test('模板骨架資料夾本身就能打包', () => {
   const { zip, manifest } = packFolder(path.join(H.ROOT, 'tools', 'custom-template', 'skeleton'), { privateKey, keyId: H.TEST_KEY_ID, trustedKeys: trusted });
   assert.ok(read(zip).ok);
   assert.ok(schema.isCustomTemplateId(manifest.id));
+});
+
+test('同一簽章包重新匯入可補回遺失的模板檔，重開後仍可使用', () => {
+  const dir = H.tmpDir('ct-reimport-');
+  try {
+    const store = newStore(dir);
+    const buffer = H.sign(H.exampleFiles('simple-line'));
+    install(store, buffer);
+    const [entry] = store.listInstalled();
+    const expected = store.readFile(entry.id, entry.rev, 'template.js').buffer;
+    fs.unlinkSync(path.join(dir, 'packages', entry.id, entry.rev, 'template.js'));
+    assert.equal(store.readFile(entry.id, entry.rev, 'template.js'), null);
+
+    const inspected = store.inspect(buffer);
+    assert.equal(inspected.template.isSame, false, '損毀的安裝不應顯示同版不變');
+    assert.equal(store.install(inspected.token).ok, true);
+    assert.equal(store.statusOf(entry.id), 'ok');
+    const [repaired] = store.listInstalled();
+    assert.notEqual(repaired.rev, entry.rev, '更新快取網址');
+    assert.deepEqual(store.readFile(entry.id, repaired.rev, 'template.js').buffer, expected);
+    assert.deepEqual(newStore(dir).readFile(entry.id, repaired.rev, 'template.js').buffer, expected);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'packages', entry.id)), [repaired.rev]);
+    assert.equal(store.inspect(buffer).template.isSame, true, '健康版本仍可顯示已安裝');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('修復版索引寫入失敗時保留原安裝，並可再次匯入', (t) => {
+  const dir = H.tmpDir('ct-reimport-rollback-');
+  try {
+    const store = newStore(dir);
+    const buffer = H.sign(H.exampleFiles('simple-line'));
+    install(store, buffer);
+    const [entry] = store.listInstalled();
+    const packageBase = path.join(dir, 'packages', entry.id);
+    const indexFile = path.join(dir, 'installed.json');
+    const persistedBefore = fs.readFileSync(indexFile, 'utf8');
+    fs.unlinkSync(path.join(packageBase, entry.rev, 'template.js'));
+    const confirmation = store.inspect(buffer);
+    const realRename = fs.renameSync;
+    const rename = t.mock.method(fs, 'renameSync', (source, target) => {
+      if (target === indexFile) throw Object.assign(new Error('simulated write failure'), { code: 'EACCES' });
+      return realRename(source, target);
+    });
+    try {
+      assert.deepEqual(store.install(confirmation.token), { ok: false, code: 'INSTALL_WRITE_FAILED' });
+    } finally {
+      rename.mock.restore();
+    }
+    assert.equal(fs.readFileSync(indexFile, 'utf8'), persistedBefore);
+    assert.deepEqual(fs.readdirSync(packageBase), [entry.rev]);
+    assert.equal(newStore(dir).statusOf(entry.id), 'damaged');
+    install(store, buffer);
+    assert.equal(newStore(dir).statusOf(entry.id), 'ok');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

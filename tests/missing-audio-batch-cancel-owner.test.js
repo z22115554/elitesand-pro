@@ -63,3 +63,78 @@ test('the batch still aborts an active item owned only by the batch',async()=>{
   assert.equal(summary.cancelled,2);
   assert.equal(f.jobs.has('next'),false);
 });
+
+function toolFixture() {
+  let checks = 0;
+  let available = false;
+  const downloads = [];
+  const cleaned = (id) => ({ ...song(id), url: 'https://www.youtube.com/watch?v=AbCdEfGh123' });
+  const window = { MissingAudioCore: Core };
+  const el = () => ({ style: {}, setAttribute() {}, addEventListener() {}, appendChild() {} });
+  const document = {
+    head: el(), body: el(), createElement: el, addEventListener() {},
+  };
+  vm.runInNewContext(code, {
+    window, document, AbortController, navigator: { onLine: true },
+    setTimeout: () => 1, clearTimeout() {},
+    AppShared: {
+      state: { playlist: [] },
+      async queueYouTubeImport(url, options) {
+        assert.equal(url, 'https://www.youtube.com/watch?v=AbCdEfGh123');
+        downloads.push([options.restoreTrackId, options.isBatch]);
+        return { id: options.restoreTrackId, filename: 'fixture.mp3' };
+      },
+    },
+    async fetch(url, options) {
+      assert.equal(url, '/api/system-check');
+      assert.equal(options.cache, 'no-store');
+      checks++;
+      return { ok: true, json: async () => ({ ffmpeg: { available } }) };
+    },
+  });
+  return {
+    api: window.MissingAudio,
+    cleaned,
+    downloads,
+    install() { available = true; },
+    get checks() { return checks; },
+  };
+}
+
+test('新的批次補回會重查上次未就緒的 FFmpeg，剛安裝好便可重試', async () => {
+  const f = toolFixture();
+  const tracks = ['a', 'b', 'c'].map(f.cleaned);
+  const failed = await f.api.runBatch(tracks);
+  assert.equal(failed.ok, 0);
+  assert.equal(failed.failed.length, 3);
+  assert.ok(failed.failed.every((failure) => failure.category === 'tools-missing'));
+  assert.equal(f.checks, 1);
+  assert.deepEqual(f.downloads, []);
+
+  f.install();
+  const retry = await f.api.runBatch(tracks);
+  assert.equal(retry.ok, 3);
+  assert.equal(retry.failed.length, 0);
+  assert.equal(f.checks, 2);
+  assert.deepEqual(f.downloads, [['a', true], ['b', true], ['c', true]]);
+});
+
+test('未就緒仍是每批最多一次負面重查，背景預抓不強制重查', async () => {
+  const f = toolFixture();
+  const tracks = ['a', 'b', 'c'].map(f.cleaned);
+  const prefetch = await f.api.recover(f.cleaned('prefetch-a'), { reason: 'prefetch' });
+  assert.equal(prefetch.category, 'tools-missing');
+  assert.equal(f.checks, 1);
+  const prefetch2 = await f.api.recover(f.cleaned('prefetch-b'), { reason: 'prefetch' });
+  assert.equal(prefetch2.category, 'tools-missing');
+  assert.equal(f.checks, 1);
+
+  const manual = await f.api.recover(f.cleaned('manual'), { reason: 'play' });
+  assert.equal(manual.status, 'done');
+  assert.equal(f.checks, 1);
+  const retry = await f.api.runBatch(tracks);
+  assert.equal(retry.failed.length, 3);
+  assert.ok(retry.failed.every((failure) => failure.category === 'tools-missing'));
+  assert.equal(f.checks, 2);
+  assert.deepEqual(f.downloads, [['manual', false]]);
+});

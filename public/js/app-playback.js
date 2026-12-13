@@ -19,10 +19,7 @@
 
   const audioPlayer = document.getElementById('audio-player');
   let audioErrorCount = 0;
-  // stopPlayback() 主動把 src 清空收尾（例如播完清單最後一首）時，瀏覽器仍會非同步吐出一次
-  // MEDIA_ERR_SRC_NOT_SUPPORTED 的 'error' 事件——這不是真的播放失敗，靠這個旗標讓下一次
-  // error 事件略過，不要跳出「音訊格式不支援」的錯誤 toast。
-  let suppressNextAudioError = false;
+  let pendingAudioMetadataSeek = null;
 
   let lastSyncTime = 0;
   const SYNC_INTERVAL = 200;
@@ -261,8 +258,18 @@
   const outputLabels = new Map();
   let routeFailure = null;
   let outputFault = null;
+  let lastDualSinkError = null;
   let singleOutputEntry = null;
   let lastDeviceNotice = 0;
+  let outputDeviceProbeId = 0;
+
+  function recordDualSinkError(role, stage, errorName) {
+    lastDualSinkError = {
+      role: role || 'unknown',
+      stage: stage || 'unknown',
+      errorName: (typeof errorName === 'string' && errorName.trim()) ? errorName.trim().slice(0, 64) : 'Error',
+    };
+  }
 
   function rememberAudioOutputLabels(devices) {
     for (const device of devices) {
@@ -297,6 +304,7 @@
   function clearOutputIssue() {
     outputFault = null;
     routeFailure = null;
+    lastDualSinkError = null;
     renderOutputIssue();
   }
 
@@ -372,6 +380,7 @@
 
 
   navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+    const probeId = ++outputDeviceProbeId;
     if (!desktopRouting || !isPlaying) return;
     if (!dualAudioModeEnabled || currentEntryUsesSingleOutput()) {
       const now = Date.now();
@@ -383,45 +392,17 @@
     }
     const appliedKey = dualSinkAppliedKey;
     if (!appliedKey) return;
+    const routingGeneration = dualSinkGeneration;
     const outputs = await navigator.mediaDevices.enumerateDevices().catch(() => null);
-    if (!isPlaying || appliedKey !== dualSinkAppliedKey || currentEntryUsesSingleOutput() || !outputs) return;
+    // An older device snapshot can arrive after a replug or after the same
+    // output IDs have been reopened. It cannot stop the current playback.
+    if (probeId !== outputDeviceProbeId || routingGeneration !== dualSinkGeneration) return;
+    if (!isPlaying || !dualAudioModeEnabled || appliedKey !== dualSinkAppliedKey || currentEntryUsesSingleOutput() || !outputs) return;
     rememberAudioOutputLabels(outputs);
     const available = (id) => outputs.some((device) => device.kind === 'audiooutput' && device.deviceId === id);
     if (!available(dualHeadphoneDeviceId)) reportOutputFault({ code: 'removed', role: 'monitor' });
     else if (!available(dualStreamDeviceId)) reportOutputFault({ code: 'removed', role: 'program' });
   });
-
-  /**
-   * 觀眾／串流路的輸出：用第二個 AudioContext 播 MediaStream，介面跟 <audio> 一樣
-   * （setSinkId／play／pause／paused），上面的裝置切換流程不用改。
-   *
-   * 不用 <audio srcObject=MediaStream>：Chromium 會把 MediaStream 的播放當成即時通話音訊，
-   * Windows 視為「通訊活動」，預設把電腦其他聲音降低 80%。使用者實測：開雙路音訊時，
-   * 開聲嶼會短暫變小、播歌時變小；把 Windows 通訊設定改成「不執行任何動作」就沒事。
-   * AudioContext 的輸出是一般媒體播放，不會觸發。
-   */
-  function createDualStreamOutput(stream) {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new Ctx({ latencyHint: 'interactive' });
-    ctx.createMediaStreamSource(stream).connect(ctx.destination);
-    let paused = true;
-    ctx.suspend().catch(() => { /* 還沒開始就是暫停狀態 */ });
-    return {
-      get paused() { return paused; },
-      get sinkId() { return typeof ctx.sinkId === 'string' ? ctx.sinkId : ''; },
-      setSinkId: typeof ctx.setSinkId === 'function' ? (id) => ctx.setSinkId(id) : undefined,
-      // 跟 <audio>.play() 一樣：起不來就丟錯，不要無限等（瀏覽器版在使用者還沒點過畫面前，
-      // resume() 可能一直不結束，會卡住整條裝置切換佇列）。下一次播歌會再試。
-      play: async () => {
-        await Promise.race([ctx.resume(), new Promise((resolve) => setTimeout(resolve, 1500))]);
-        if (ctx.state !== 'running') throw new Error('dual stream output not running');
-        paused = false;
-      },
-      pause: () => { paused = true; ctx.suspend().catch(() => { /* 靜默 */ }); },
-      // 桌面版的輸出故障偵測要聽 error（AudioContext 在輸出裝置失效時會發 error）
-      addEventListener: (type, fn) => ctx.addEventListener?.(type, fn),
-    };
-  }
 
   function ensureDualAudioRouting() {
     if (dualStreamDelay) return;
@@ -436,13 +417,21 @@
     dualStreamDelay.connect(dualStreamGain);
     dualStreamMediaDest = stCtx.createMediaStreamDestination();
     dualStreamGain.connect(dualStreamMediaDest);
-    dualStreamAudioEl = createDualStreamOutput(dualStreamMediaDest.stream);
+    dualStreamAudioEl = new Audio();
+    dualStreamAudioEl.srcObject = dualStreamMediaDest.stream;
     if (desktopRouting) {
       dualStreamAudioEl.addEventListener('error', () => {
-        if (dualSinkAppliedKey && isPlaying) reportOutputFault({ code: 'connect', role: 'program' });
+        if (dualSinkAppliedKey && isPlaying) {
+          const code = dualStreamAudioEl.error?.code;
+          recordDualSinkError('program', 'event', code ? `MediaError_${code}` : 'AudioElementError');
+          reportOutputFault({ code: 'connect', role: 'program' });
+        }
       });
       stCtx.addEventListener?.('sinkchange', () => {
-        if (dualSinkAppliedKey && isPlaying && stCtx.sinkId !== dualHeadphoneDeviceId) reportOutputFault({ code: 'removed', role: 'monitor' });
+        if (dualSinkAppliedKey && isPlaying && stCtx.sinkId !== dualHeadphoneDeviceId) {
+          recordDualSinkError('monitor', 'event', 'SinkChanged');
+          reportOutputFault({ code: 'removed', role: 'monitor' });
+        }
       });
     }
     dualHeadphoneDelay.connect(dualHeadphoneGain);
@@ -457,9 +446,19 @@
   /** 真正套用一次兩個輸出裝置。呼叫端用 generation 保證舊請求不會覆蓋新裝置。 */
   async function applyDualDeviceSinksNow(generation, key) {
     const current = () => generation === dualSinkGeneration && dualAudioModeEnabled;
-    const fail = (code, role) => {
-      if (current()) routeFailure = { code, role };
+    const noteError = (role, stage, errorName) => {
+      if (current() && typeof recordDualSinkError === 'function') recordDualSinkError(role, stage, errorName);
+    };
+    const fail = (code, role, stage, errorName) => {
+      if (current()) {
+        routeFailure = { code, role };
+        if (stage) noteError(role, stage, errorName);
+      }
       return false;
+    };
+    const errorNameOf = (err) => {
+      if (err && typeof err.name === 'string' && err.name.trim()) return err.name.trim().slice(0, 64);
+      return 'Error';
     };
     if (!current()) return false;
     const headphone = dualHeadphoneDeviceId;
@@ -474,28 +473,35 @@
       if (!current()) return false;
       if (devices) {
         rememberAudioOutputLabels(devices);
-        if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === headphone)) return fail('missing', 'monitor');
-        if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === program)) return fail('missing', 'program');
+        if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === headphone)) return fail('missing', 'monitor', 'enumerate', 'DeviceNotInList');
+        if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === program)) return fail('missing', 'program', 'enumerate', 'DeviceNotInList');
       }
     }
     dualSinkAppliedKey = '';
     dualStreamAudioEl.pause();
+    let stage = 'resume';
     try {
       if (stCtx.state === 'suspended') await stCtx.resume();
       if (!current()) return false;
+      stage = 'setSinkId';
       if (headphone && typeof stCtx.setSinkId === 'function') await stCtx.setSinkId(headphone);
-      if (desktopRouting && stCtx.sinkId !== headphone) return fail('connect', 'monitor');
-    } catch (_) { return fail('connect', 'monitor'); }
+      stage = 'verify';
+      if (desktopRouting && stCtx.sinkId !== headphone) return fail('connect', 'monitor', stage, 'SinkMismatch');
+    } catch (err) { return fail('connect', 'monitor', stage, errorNameOf(err)); }
     if (!current()) return false;
+    stage = 'setSinkId';
     try {
       if (program && typeof dualStreamAudioEl.setSinkId === 'function') await dualStreamAudioEl.setSinkId(program);
       if (!current()) return false;
-      if (desktopRouting && dualStreamAudioEl.sinkId !== program) return fail('connect', 'program');
+      stage = 'verify';
+      if (desktopRouting && dualStreamAudioEl.sinkId !== program) return fail('connect', 'program', stage, 'SinkMismatch');
+      stage = 'play';
       await dualStreamAudioEl.play();
-    } catch (_) { return fail('connect', 'program'); }
+    } catch (err) { return fail('connect', 'program', stage, errorNameOf(err)); }
     if (!current()) { dualStreamAudioEl.pause(); return false; }
     dualSinkAppliedKey = key;
     routeFailure = null;
+    if (typeof lastDualSinkError !== 'undefined') lastDualSinkError = null;
     return true;
   }
 
@@ -701,6 +707,62 @@
       headphoneVolume: dualHeadphoneVolume, streamVolume: dualStreamVolume,
     };
   }
+  /** 供問題回報附上的音訊與雙路狀態快照：只輸出數值、布林與封閉狀態，絕不包含裝置名稱或硬體 ID。 */
+  function getAudioDiagnosticsSnapshot(enumeratedDevices = null) {
+    const physical = (id) => Boolean(id && id !== 'default' && id !== 'communications');
+    const outputs = Array.isArray(enumeratedDevices)
+      ? enumeratedDevices.filter((d) => d && d.kind === 'audiooutput')
+      : null;
+    const sinkState = (target, expectedId) => {
+      if (!target) return 'uninitialized';
+      const currentId = typeof target.sinkId === 'string' ? target.sinkId : '';
+      if (!currentId) return 'empty';
+      return expectedId && currentId === expectedId ? 'matched' : 'mismatch';
+    };
+    const activeIssue = outputFault || routeFailure || null;
+    const sinkError = lastDualSinkError ? { ...lastDualSinkError } : null;
+    const masterVol = dom.volumeSlider ? Number(dom.volumeSlider.value) : null;
+    const monitorSinkSupported = Boolean(
+      (stCtx && typeof stCtx.setSinkId === 'function')
+      || (typeof window !== 'undefined' && window.AudioContext && typeof window.AudioContext.prototype?.setSinkId === 'function'),
+    );
+    const programSinkSupported = Boolean(
+      (dualStreamAudioEl && typeof dualStreamAudioEl.setSinkId === 'function')
+      || (typeof window !== 'undefined' && window.HTMLMediaElement && typeof window.HTMLMediaElement.prototype?.setSinkId === 'function'),
+    );
+    const setSinkSupported = monitorSinkSupported && programSinkSupported;
+    return {
+      audio: {
+        masterVolumePct: Number.isFinite(masterVol) ? Math.round(masterVol) : null,
+        muted: Boolean(audioPlayer.muted || masterVol === 0),
+        stCtxState: stCtx ? String(stCtx.state || 'unknown') : 'uninitialized',
+        stCtxSampleRate: stCtx ? (Number(stCtx.sampleRate) || 0) : 0,
+      },
+      dualAudio: {
+        enabled: !!dualAudioModeEnabled,
+        active: !!dualAudioActive,
+        singleOutputFallback: currentEntryUsesSingleOutput(),
+        hasHeadphoneId: physical(dualHeadphoneDeviceId),
+        hasStreamId: physical(dualStreamDeviceId),
+        sameDeviceId: physical(dualHeadphoneDeviceId) && dualHeadphoneDeviceId === dualStreamDeviceId,
+        headphoneSavedMatchesList: outputs
+          ? (physical(dualHeadphoneDeviceId) ? outputs.some((d) => d.deviceId === dualHeadphoneDeviceId) : false)
+          : null,
+        streamSavedMatchesList: outputs
+          ? (physical(dualStreamDeviceId) ? outputs.some((d) => d.deviceId === dualStreamDeviceId) : false)
+          : null,
+        setSinkIdSupported: setSinkSupported,
+        monitorSinkState: sinkState(stCtx, dualHeadphoneDeviceId),
+        programSinkState: sinkState(dualStreamAudioEl, dualStreamDeviceId),
+        programOutputState: !dualStreamAudioEl ? 'uninitialized' : (dualStreamAudioEl.paused ? 'paused' : 'playing'),
+        headphoneVolumePct: Math.round((dualHeadphoneVolume ?? 1) * 100),
+        streamVolumePct: Math.round((dualStreamVolume ?? 1) * 100),
+        syncOffsetMs: Math.round(dualSyncOffsetMs || 0),
+        outputFault: activeIssue ? { code: activeIssue.code, role: activeIssue.role || '' } : null,
+        lastSinkError: sinkError,
+      },
+    };
+  }
 
   let currentOffsetMs = 0; // Phase 5: 當前歌曲 offset
   let lastPlayTimeMs = 0;  // 最新播放位置（ms）；timeupdate 與 SoundTouch 回呼都更新，給「對齊第一句」用
@@ -788,8 +850,16 @@
     state.lastPlayedEntryId = track.entryId;
   }
 
+  // 載入中的定位只屬於當次選曲。同一個 <audio> 會重用，不能讓舊回呼定位下一首。
+  function cancelPendingAudioMetadataSeek() {
+    if (!pendingAudioMetadataSeek) return;
+    audioPlayer.removeEventListener('loadedmetadata', pendingAudioMetadataSeek);
+    pendingAudioMetadataSeek = null;
+  }
+
   function seekLoadedTrack(seconds, options = {}) {
     const target = Number.isFinite(Number(seconds)) ? Math.max(0, Number(seconds)) : 0;
+    stDesiredStartTime = target;
     lastPlayTimeMs = target * 1000;
     setCurrentTime(formatTime(target));
     if (stReady && typeof SoundTouchEngine !== 'undefined') {
@@ -803,8 +873,15 @@
       setTotalTime(formatTime(audioPlayer.duration));
       setProgressFill((audioPlayer.currentTime / audioPlayer.duration) * 100);
     };
+    cancelPendingAudioMetadataSeek();
     if (audioPlayer.readyState >= 1) applyAudioSeek();
-    else audioPlayer.addEventListener('loadedmetadata', applyAudioSeek, { once: true });
+    else {
+      pendingAudioMetadataSeek = () => {
+        pendingAudioMetadataSeek = null;
+        applyAudioSeek();
+      };
+      audioPlayer.addEventListener('loadedmetadata', pendingAudioMetadataSeek, { once: true });
+    }
   }
 
   // 這幾個只有播放相關程式碼會動（原本背後變數在 app.js，現在搬到這裡當本體）。
@@ -1023,7 +1100,6 @@
 
     const notifyServer = options.notifyServer !== false;
     const startTime = Number.isFinite(Number(options.startTime)) ? Math.max(0, Number(options.startTime)) : 0;
-    stDesiredStartTime = startTime;
 
     const track = playlist[index];
     // 音檔遺失：YouTube 來源自動重新下載（補好再播）、直播中自動接歌先跳過、本機檔提示重新匯入。
@@ -1039,9 +1115,11 @@
 
     christmasVolume?.cancel();
     const loadToken = ++stLoadToken;
+    stDesiredStartTime = startTime;
     lastPlayTimeMs = startTime * 1000;
     state.currentTrackIndex = index;
     loadedTrackEntryId = track.entryId || track.id || null;
+    cancelPendingAudioMetadataSeek();
     if (window.MissingAudio) window.MissingAudio.onTrackLoaded(track);
     if (options.singleOutput && outputFault && outputFault.code !== 'decode') singleOutputEntry = loadedTrackEntryId;
     else if (!currentEntryUsesSingleOutput()) singleOutputEntry = null;
@@ -1132,11 +1210,12 @@
               const wf = (wantSeparation && vocalsOk) ? sepSharedFrame(0.09) : undefined;
               SoundTouchEngine.setPitch(currentPitchShift);
               SoundTouchEngine.setTempo(currentPlaybackRate);
-              SoundTouchEngine.play(startTime, wf);
+              const startAt = stDesiredStartTime;
+              SoundTouchEngine.play(startAt, wf);
               if (wantSeparation && vocalsOk) {
                 vocalsSTEngine.setPitch(currentPitchShift);
                 vocalsSTEngine.setTempo(currentPlaybackRate);
-                vocalsSTEngine.play(startTime, wf);
+                vocalsSTEngine.play(startAt, wf);
               }
               isPlaying = true; updatePlayButton();
               if (guardedAutoplay) {
@@ -1189,7 +1268,7 @@
           const vocalsPromise = wantSeparation ? loadVocalsFor(track, masterLoadPromise) : Promise.resolve(false);
           Promise.all([masterLoadPromise, vocalsPromise, dualReadyPromise]).then(([result]) => {
             if (result === 'stale' || loadToken !== stLoadToken) return;
-            seekLoadedTrack(startTime);
+            seekLoadedTrack(stDesiredStartTime);
           });
         }
         audioPlayer.load();
@@ -1213,7 +1292,7 @@
     cancelOutroPauseFinish();
     ++stLoadToken;
     audioPlayer.pause();
-    suppressNextAudioError = true;
+    cancelPendingAudioMetadataSeek();
     audioPlayer.src = '';
     loadedTrackEntryId = null;
     singleOutputEntry = null;
@@ -1579,7 +1658,8 @@
     AppShared.renderPlaylist();
     SocketClient.send('play:stop', {
       reason,
-      endedEntryId: endedTrack && endedTrack.entryId ? endedTrack.entryId : null,
+      endedTrackId: endedTrack?.id || null,
+      endedEntryId: endedTrack?.entryId || null,
     });
     return endedTrack;
   }
@@ -1625,10 +1705,8 @@
 
   // Phase 5: 音訊錯誤處理
   audioPlayer.addEventListener('error', () => {
-    if (suppressNextAudioError) {
-      suppressNextAudioError = false;
-      return;
-    }
+    // 停播清空 src 可能觸發 error；只忽略空來源，不吞掉下一首真的讀取失敗。
+    if (!audioPlayer.getAttribute('src')) return;
     const error = audioPlayer.error;
     if (error) {
       handleAudioError(error, 'media');
@@ -1691,6 +1769,7 @@
     const dur = stActive() ? SoundTouchEngine.getDuration() : audioPlayer.duration;
     if (!dur) return;
     const t = ratio * dur;
+    stDesiredStartTime = t;
     if (stActive()) {
       const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05) : undefined;
       SoundTouchEngine.seek(t, wf);
@@ -1918,6 +1997,19 @@
     return anchors;
   }
 
+  function* renderLyricCells(text, anchors) {
+    const glyphs = typeof LyricWordTiming !== 'undefined' ? LyricWordTiming.graphemes(text) : Array.from(text);
+    let pos = 0;
+    for (const glyph of glyphs) {
+      // 文字比對的索引是 UTF-16；版面以完整字素為一格。來源若明確在字素中間標時，仍保留原有字點。
+      const hasInnerMark = glyph.length > 1 && anchors.slice(pos + 1, pos + glyph.length).some((wi) => wi >= 0);
+      for (const part of hasInnerMark ? Array.from(glyph) : [glyph]) {
+        yield [part, anchors[pos]];
+        pos += part.length;
+      }
+    }
+  }
+
   function renderNowLineWithMarks(tr, line, lineIndex, adjusted, prefix) {
     const host = dom.lyricNowLine;
     if (!host) return;
@@ -1960,15 +2052,14 @@
         pre.textContent = prefix;
         frag.appendChild(pre);
       }
-      for (let i = 0; i < text.length; i++) {
+      for (const [glyph, wi] of renderLyricCells(text, anchors)) {
         const cell = document.createElement('span');
         cell.className = 'lb-ch';
         const t = document.createElement('span');
         t.className = 'lb-ch-t';
-        t.textContent = text[i];
+        t.textContent = glyph;
         const d = document.createElement('span');
         d.className = 'lb-ch-d';
-        const wi = anchors[i];
         if (wi >= 0) {
           d.classList.add('is-anchor');
           d.dataset.wi = String(wi);
@@ -2203,7 +2294,7 @@
   try { perSongVolume = localStorage.getItem(PER_SONG_VOLUME_KEY) !== '0'; } catch (e) { /* 預設開啟 */ }
   // 程式自己改滑桿（換歌套用、靜音）時為 true：只套用音量，不寫記憶也不改預設音量
   let transientVolumeChange = false;
-  let trackVolumeSaveTimer = null;
+  const pendingTrackVolumeSaves = new Map();
   const trackVolumeReset = document.getElementById('track-volume-reset');
   const perSongVolumeToggle = document.getElementById('per-song-volume-toggle');
   const defaultVolumeField = document.getElementById('default-volume-field');
@@ -2253,16 +2344,23 @@
     (Array.isArray(state.playlist) ? state.playlist : []).forEach((entry) => { if (entry && entry.id === trackId) entry.volume = volume; });
     renderTrackVolumeMemory();
   }
+  function cancelTrackVolumeSave(trackId) {
+    const timer = pendingTrackVolumeSaves.get(trackId);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    pendingTrackVolumeSaves.delete(trackId);
+  }
   function rememberTrackVolume(pct) {
     const track = currentLoadedTrack();
     if (!track || !track.id) return false;
     setTrackVolumeMemory(track.id, pct);
-    clearTimeout(trackVolumeSaveTimer);
     const trackId = track.id;
-    // 拖滑桿會連續觸發 input，停手後再存一次
-    trackVolumeSaveTimer = setTimeout(() => {
+    cancelTrackVolumeSave(trackId);
+    // 同一首拖滑桿停手後只存一次；切去另一首不會取消這首尚待儲存的音量。
+    pendingTrackVolumeSaves.set(trackId, setTimeout(() => {
+      pendingTrackVolumeSaves.delete(trackId);
       SocketClient.sendWithCallback('track-volume:set', { trackId, volume: pct }, () => {});
-    }, 400);
+    }, 400));
     return true;
   }
 
@@ -2448,7 +2546,7 @@
     trackVolumeReset.addEventListener('click', () => {
       const track = currentLoadedTrack();
       if (!track || !track.id) return;
-      clearTimeout(trackVolumeSaveTimer);
+      cancelTrackVolumeSave(track.id);
       setTrackVolumeMemory(track.id, null);
       SocketClient.sendWithCallback('track-volume:set', { trackId: track.id, volume: null }, () => {});
       setVolumeTransient(defaultVolumePercent());
@@ -2560,6 +2658,7 @@
   AppShared.setDualAudioHeadphoneVolume = setDualAudioHeadphoneVolume;
   AppShared.setDualAudioStreamVolume = setDualAudioStreamVolume;
   AppShared.getDualAudioState = getDualAudioState;
+  AppShared.getAudioDiagnosticsSnapshot = getAudioDiagnosticsSnapshot;
   AppShared.startDualAudioClickTest = startDualAudioClickTest;   // test7：點擊對時
   AppShared.stopDualAudioClickTest = stopDualAudioClickTest;
   AppShared.isDualAudioClickTestRunning = isDualAudioClickTestRunning;

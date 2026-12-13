@@ -79,8 +79,14 @@ body[data-part="tree"] .christmas-tree-panel { right: 50%; transform: translateX
   font-size: calc(16px * var(--ornament-scale));
   text-align: center;
   --ornament-color: #ad3c51;
+  transform-origin: 50% 0;
+  will-change: transform;
+  animation: christmas-sway var(--sway-dur, 5.4s) cubic-bezier(.45, .05, .55, .95) var(--sway-delay, 0s) infinite;
 }
-.christmas-tag::before { content: ""; position: absolute; top: 0; bottom: 66%; left: 50%; width: 1px; background: var(--christmas-gold); }
+.christmas-tag:nth-child(2n) { --sway-dur: 6.3s; --sway-delay: -1.7s; }
+.christmas-tag:nth-child(3n) { --sway-dur: 5.9s; --sway-delay: -3.1s; }
+.christmas-tag:nth-child(5n) { --sway-dur: 6.8s; --sway-delay: -.9s; }
+.christmas-tag::before { content: ""; position: absolute; top: 0; height: calc(38px * var(--ornament-scale)); left: 50%; width: 1.5px; transform: translateX(-50%); background: linear-gradient(180deg, #f8d68088, var(--christmas-gold)); }
 .christmas-ornament { position: relative; width: 64%; aspect-ratio: 1; margin: auto; }
 .christmas-ornament::before { content: ""; position: absolute; inset: 6%; background: radial-gradient(circle at 35% 30%, var(--christmas-gold), var(--ornament-color) 48%); border-radius: 50%; }
 .christmas-ornament img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -103,9 +109,34 @@ body[data-part="tree"] .christmas-tree-panel { right: 50%; transform: translateX
 .christmas-celebration { position: absolute; inset: -25% -35% 0; opacity: 0; pointer-events: none; }
 .christmas-celebration::before { content: ""; position: absolute; inset: 10%; border: 3px dotted var(--christmas-gold); border-radius: 50%; box-shadow: 0 0 40px #ffce5777; }
 .is-celebrating .christmas-celebration { animation: christmas-burst 2.6s ease-out; }
-.is-celebrating .christmas-ornament, .christmas-tag.is-new .christmas-ornament { animation: christmas-swing .8s ease-in-out var(--cheer-delay, 0ms); }
+.christmas-tag.is-new {
+  animation: christmas-drop-swing 2.2s cubic-bezier(.37, 0, .63, 1) both,
+    christmas-sway var(--sway-dur, 5.4s) cubic-bezier(.45, .05, .55, .95) 2.2s infinite;
+}
+.is-celebrating .christmas-tag {
+  animation: christmas-cheer-swing 2.1s cubic-bezier(.37, 0, .63, 1) var(--cheer-delay, 0ms) both;
+}
 @keyframes christmas-burst { 0% { opacity: 0; transform: scale(.45); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.15); } }
-@keyframes christmas-swing { 25% { transform: rotate(10deg); } 70% { transform: rotate(-8deg); } }
+@keyframes christmas-sway {
+  0%, 100% { transform: rotate(-1.8deg); }
+  50% { transform: rotate(1.8deg); }
+}
+@keyframes christmas-drop-swing {
+  0% { opacity: 0; transform: translateY(-16px) rotate(6.5deg); }
+  18% { opacity: 1; transform: translateY(0) rotate(-5.2deg); }
+  38% { transform: rotate(3.4deg); }
+  58% { transform: rotate(-2.1deg); }
+  78% { transform: rotate(1deg); }
+  100% { transform: rotate(-1.8deg); }
+}
+@keyframes christmas-cheer-swing {
+  0% { transform: rotate(0deg); }
+  16% { transform: rotate(5.8deg); }
+  36% { transform: rotate(-4.6deg); }
+  56% { transform: rotate(2.8deg); }
+  76% { transform: rotate(-1.4deg); }
+  100% { transform: rotate(0deg); }
+}
 
 .christmas-credits { position: absolute; inset: 0; text-align: center; text-shadow: 0 2px 5px #091c15, 0 0 12px #091c15; }
 .christmas-credits-roll { display: none; position: absolute; left: 50%; top: 100%; width: min(80%, 1100px); }
@@ -164,7 +195,7 @@ body[data-part="tree"] .christmas-tree-panel { right: 50%; transform: translateX
 @keyframes christmas-candle-fade-in { from { opacity: 0; } }
 @keyframes christmas-candle-fade-out { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .christmas-ornament { animation: none !important; }
+  .christmas-tag, .christmas-ornament { animation: none !important; }
   .christmas-candle-flame, .christmas-candle-halo,
   .christmas-candle[data-phase="extinguishing"] .christmas-candle-smoke { animation: none; }
   .christmas-candle-light { animation: christmas-candle-fade-in .25s ease-out both; }

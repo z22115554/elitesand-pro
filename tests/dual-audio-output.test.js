@@ -1,26 +1,138 @@
 'use strict';
-// 雙路音訊的觀眾／串流路不可用 <audio srcObject=MediaStream> 播：Chromium 把它當即時通話音訊，
-// Windows 視為「通訊活動」，預設把電腦其他聲音降低 80%（使用者實測：開聲嶼、播歌時其他聲音變小，
-// 把 Windows 通訊設定改成「不執行任何動作」就沒事）。改用第二個 AudioContext 播。
+// 雙路音訊的觀眾／串流路走原生 <audio srcObject=MediaStream> + setSinkId（撤回 e62173bf 的
+// 第二個 AudioContext 實驗：實測未改善 Windows 通訊降音，且第二個 AudioContext.setSinkId
+// 對部分錄音介面／虛擬線較挑）。這裡驗證接線、裝置切換、播放／暫停與錯誤監聽都完整保留。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8').replace(/\r\n/g, '\n');
 
-test('雙路音訊的串流路不經 <audio srcObject> 播放', () => {
-  assert.doesNotMatch(source, /\.srcObject\s*=/, '任何 MediaStream 都不要接到 <audio> 播放');
-  assert.match(source, /dualStreamAudioEl = createDualStreamOutput\(dualStreamMediaDest\.stream\)/);
+test('雙路音訊串流路透過 <audio srcObject> 輸出，不再建立第二個 AudioContext', () => {
+  assert.doesNotMatch(source, /function createDualStreamOutput\(/, '已撤回第二個 AudioContext 包裝函式');
+  const start = source.indexOf('  function ensureDualAudioRouting()');
+  const end = source.indexOf('  function dualSinkKey(', start);
+  assert.ok(start > 0 && end > start);
+  const body = source.slice(start, end);
+  assert.match(body, /dualStreamAudioEl = new Audio\(\);/);
+  assert.match(body, /dualStreamAudioEl\.srcObject = dualStreamMediaDest\.stream;/);
+  assert.match(body, /dualStreamAudioEl\.addEventListener\('error'/);
 });
 
-test('串流路輸出用 AudioContext，介面跟 <audio> 相容，起不來會丟錯不卡住', () => {
-  const start = source.indexOf('function createDualStreamOutput(');
-  assert.ok(start > 0);
-  const body = source.slice(start, source.indexOf('function ensureDualAudioRouting(', start));
-  assert.match(body, /new Ctx\(\{ latencyHint: 'interactive' \}\)/);
-  assert.match(body, /createMediaStreamSource\(stream\)\.connect\(ctx\.destination\)/);
-  for (const name of ['paused', 'sinkId', 'setSinkId', 'play', 'pause']) assert.match(body, new RegExp(`\\b${name}\\b`), `缺 ${name}`);
-  assert.match(body, /Promise\.race\(\[ctx\.resume\(\)/, 'resume 要有逾時');
-  assert.match(body, /ctx\.state !== 'running'\) throw/, '沒跑起來要丟錯，讓下一次播歌重試');
+test('雙路音訊接線、setSinkId、播放／暫停與裝置中斷監聽完整運作', async () => {
+  const start = source.indexOf('  function ensureDualAudioRouting()');
+  const end = source.indexOf('  /**\n   * 將裝置切換', start);
+  assert.ok(start > 0 && end > start);
+  const snippet = source.slice(start, end);
+
+  const createdNodes = [];
+  const makeNode = (kind) => {
+    const node = {
+      kind,
+      gain: { value: 1 },
+      delayTime: { setTargetAtTime() {} },
+      connectedTo: [],
+      connect(dest) { this.connectedTo.push(dest); return dest; },
+    };
+    createdNodes.push(node);
+    return node;
+  };
+  const stream = { id: 'dual-stream-1' };
+  const ctxListeners = {};
+  const stCtx = {
+    state: 'running',
+    sinkId: '',
+    currentTime: 0,
+    destination: { kind: 'destination' },
+    createDelay: () => makeNode('delay'),
+    createGain: () => makeNode('gain'),
+    createMediaStreamDestination: () => {
+      const dest = makeNode('mediaDest');
+      dest.stream = stream;
+      return dest;
+    },
+    async resume() { this.state = 'running'; },
+    async setSinkId(id) { this.sinkId = id; },
+    addEventListener(type, fn) { (ctxListeners[type] ||= []).push(fn); },
+  };
+  let audioEl = null;
+  const audioEvents = [];
+  class FakeAudio {
+    constructor() {
+      this.srcObject = null;
+      this.sinkId = '';
+      this.paused = true;
+      this.error = null;
+      this.listeners = {};
+      audioEl = this;
+    }
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+    async setSinkId(id) { audioEvents.push(['setSinkId', id]); this.sinkId = id; }
+    async play() { audioEvents.push(['play']); this.paused = false; }
+    pause() { audioEvents.push(['pause']); this.paused = true; }
+  }
+
+  const faults = [];
+  const recordedErrors = [];
+  const box = {
+    Audio: FakeAudio,
+    stCtx,
+    desktopRouting: true,
+    dualAudioModeEnabled: true,
+    dualStreamVolume: 0.85,
+    dualHeadphoneVolume: 1.1,
+    dualSyncOffsetMs: 25,
+    dualHeadphoneDeviceId: 'hp-dev',
+    dualStreamDeviceId: 'obs-dev',
+    dualStreamDelay: null,
+    dualHeadphoneDelay: null,
+    dualStreamGain: null,
+    dualHeadphoneGain: null,
+    dualStreamMediaDest: null,
+    dualStreamAudioEl: null,
+    dualSinkGeneration: 1,
+    dualSinkAppliedKey: '',
+    routeFailure: null,
+    isPlaying: true,
+    stInitChain: () => true,
+    applyDualSyncOffset: () => {},
+    rememberAudioOutputLabels: () => {},
+    recordDualSinkError: (role, stage, name) => recordedErrors.push({ role, stage, name }),
+    reportOutputFault: (issue) => faults.push(issue),
+    navigator: {
+      mediaDevices: {
+        enumerateDevices: async () => [
+          { kind: 'audiooutput', deviceId: 'hp-dev', label: 'Headphones' },
+          { kind: 'audiooutput', deviceId: 'obs-dev', label: 'OBS Line' },
+        ],
+      },
+    },
+  };
+
+  const run = vm.runInNewContext(
+    `${snippet}\n({ ensureDualAudioRouting, applyDualDeviceSinksNow, dualSinkKey })`,
+    box,
+  );
+  run.ensureDualAudioRouting();
+  assert.ok(audioEl, '應建立 Audio 實例');
+  assert.equal(audioEl.srcObject, stream, '串流路必須接到 MediaStreamDestination.stream');
+  assert.equal(box.dualStreamGain.gain.value, 0.85);
+  assert.equal(box.dualHeadphoneGain.gain.value, 1.1);
+  assert.ok(box.dualHeadphoneGain.connectedTo.includes(stCtx.destination));
+  assert.ok(box.dualStreamGain.connectedTo.includes(box.dualStreamMediaDest));
+
+  const ready = await run.applyDualDeviceSinksNow(1, run.dualSinkKey());
+  assert.equal(ready, true);
+  assert.equal(stCtx.sinkId, 'hp-dev');
+  assert.equal(audioEl.sinkId, 'obs-dev');
+  assert.equal(audioEl.paused, false);
+  assert.deepEqual(audioEvents, [['pause'], ['setSinkId', 'obs-dev'], ['play']]);
+
+  // 播放中 <audio> 觸發 error 時必須正確回報 program 連線故障
+  audioEl.error = { code: 3 };
+  for (const fn of audioEl.listeners.error || []) fn();
+  assert.deepEqual(faults.map((f) => ({ ...f })), [{ code: 'connect', role: 'program' }]);
+  assert.deepEqual(recordedErrors, [{ role: 'program', stage: 'event', name: 'MediaError_3' }]);
 });

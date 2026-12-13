@@ -232,9 +232,10 @@ function wireDependencies({ io, playState, persistState, broadcastState, updateL
     const result = message.result || {};
     // 模型原始標籤是 pre-chorus（連字號），段落搭配頁／display.js 用 pre_chorus；
     // 一定要經過 sanitizeSections 才寫回，不然 playState 裡的原始值到重開前都套不到模板。
-    const sections = Array.isArray(result.sections) ? sanitizeSections(result.sections) : null;
-    if (!sections) {
-      finalizeError(activeJob, { code: 'NO_OUTPUT', message: 'section analysis produced no sections' });
+    const sections = sanitizeSections(result.sections)?.filter(({ start, end }) => end > start);
+    if (!sections?.length) {
+      // 沒有任何可用段落不是成功，不能清掉上一次有效結果。
+      finalizeError(activeJob, { code: 'NO_OUTPUT', message: 'NO_OUTPUT: section analysis produced no usable segments' });
       return;
     }
     applyResult(activeJob.trackId, { sections, sectionsStatus: 'done' });

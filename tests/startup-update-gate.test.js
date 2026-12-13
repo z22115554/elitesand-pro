@@ -266,6 +266,34 @@ test('accept-incremental/open-required-installer use a long timeout; check/defer
   assert.ok(Date.now() - acceptStarted >= 450, 'accept-incremental should honor the long acceptTimeoutMs');
 });
 
+test('utility exit rejects current and future update requests instead of waiting for download timeout', async () => {
+  const child = new EventEmitter();
+  const sent = [];
+  child.postMessage = (message) => sent.push(message);
+  const requester = createStartupUpdateRequester({ child, timeoutMs: 100, acceptTimeoutMs: 500 });
+  let rejected = 0;
+  const pending = [
+    requester.request({ action: 'accept-incremental', phase: 'OPTIONAL_PROMPT', planId: optionalPlan.planId }),
+    requester.request({ action: 'progress', phase: 'OPTIONAL_PROMPT' }),
+  ].map((result) => assert.rejects(result, /utility process exited/).then(() => { rejected++; }));
+  // A main-line timeout rejection must not become unhandled when the first assertion fails.
+  const settled = Promise.allSettled(pending);
+  try {
+    assert.equal(sent.length, 2);
+    child.emit('exit', 42);
+    await new Promise(setImmediate);
+    assert.equal(rejected, 2, 'both requests must settle on exit, before their timers');
+    await Promise.all(pending);
+    await assert.rejects(requester.request({ action: 'check', phase: 'BOOT' }), /utility process exited/);
+    assert.equal(sent.length, 2);
+    assert.equal(child.listenerCount('message'), 0);
+    assert.equal(child.listenerCount('exit'), 0);
+  } finally {
+    requester.close();
+    await settled;
+  }
+});
+
 test('沒有 parentPort 時 coordinator 不會綁 process message 或啟動 provider', async () => {
   const provider = createFakeStartupUpdateProvider({ plan: optionalPlan });
   const coordinator = attachStartupUpdateCoordinator({ parentPort: null, provider });

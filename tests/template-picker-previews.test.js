@@ -127,3 +127,67 @@ test('打包：預覽檔在 public/ 底下（安裝版整包複製、公開倉�
   try { ignored = execFileSync('git', ['-C', ROOT, 'check-ignore', 'public/assets/template-previews/classic.webm'], { encoding: 'utf8' }); } catch (_) { ignored = ''; }
   assert.equal(ignored.trim(), '', '預覽檔被 .gitignore 擋掉了');
 });
+
+test('hidden document pauses active preview videos without waiting for another animation frame', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30000,
+}, async () => {
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch({
+    executablePath: process.env.ELITESAND_TEST_BROWSER || undefined,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await browser.newPage({ reducedMotion: 'no-preference' });
+    const origin = 'http://127.0.0.1:32761';
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname === '/panel') {
+        const fixture = ['classic', 'ktv'].map((id, index) =>
+          `<button class="lyric-template-card" data-template="${id}" aria-checked="${index === 0}"><strong>${id}</strong></button>`).join('');
+        return route.fulfill({ contentType: 'text/html', body: `<div id="template-buttons">${fixture}</div>` });
+      }
+      const name = url.pathname.split('/').at(-1);
+      if (!/^(classic|ktv)\.(webm|webp)$/.test(name)) return route.abort();
+      return route.fulfill({
+        path: path.join(PREVIEW_DIR, name),
+        contentType: name.endsWith('.webm') ? 'video/webm' : 'image/webp',
+      });
+    });
+    await page.addInitScript(() => {
+      const raf = window.requestAnimationFrame.bind(window);
+      let hidden = false;
+      const waiting = [];
+      // Simulate a browser which suspends animation callbacks for hidden
+      // documents. The real WebM elements still run without that scheduler.
+      Object.defineProperty(document, 'hidden', { get: () => hidden });
+      window.requestAnimationFrame = (callback) => hidden ? waiting.push(callback) : raf(callback);
+      window.setPreviewHidden = (next) => {
+        hidden = next;
+        document.dispatchEvent(new Event('visibilitychange'));
+        if (!hidden) waiting.splice(0).forEach((callback) => raf(callback));
+      };
+    });
+    await page.goto(origin + '/panel', { waitUntil: 'domcontentloaded', timeout: 8000 });
+    // 使用面板的預覽尺寸；沒有樣式時原尺寸影片會把第二張卡片擠出視窗，觸發離屏暫停。
+    await page.addStyleTag({ path: path.join(ROOT, 'public/css/template-picker.css') });
+    await page.addScriptTag({ path: path.join(ROOT, 'public/js/template-picker-previews.js') });
+    await page.locator('[data-template="ktv"]').focus();
+    const allPlaying = () => [...document.querySelectorAll('video')].filter((v) => !v.paused && v.currentTime > 0).length === 2;
+    // Keep Playwright polling independent of the page's suspended animation scheduler.
+    const waitForPlayback = () => page.waitForFunction(allPlaying, null, { timeout: 8000, polling: 40 });
+    await waitForPlayback();
+    const hidden = await page.evaluate(() => {
+      window.setPreviewHidden(true);
+      return {
+        paused: [...document.querySelectorAll('video')].map((v) => v.paused),
+        playingCards: [...window.TemplatePickerPreviews.playing()],
+      };
+    });
+    assert.deepEqual(hidden, { paused: [true, true], playingCards: [] });
+    await page.evaluate(() => window.setPreviewHidden(false));
+    await waitForPlayback();
+  } finally {
+    await browser.close();
+  }
+});

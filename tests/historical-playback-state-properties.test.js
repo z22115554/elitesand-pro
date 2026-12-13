@@ -560,7 +560,7 @@ test('half-width and extended kana participate in the same Japanese threshold in
   const source = read('public/js/prompter');
   const callbacks = new Map(), dom = { lyrics: {} };
   const prompter = {
-    OpenCC, dom, parsedLines: [], activeLineIndex: -1, currentTrackId: 'fixture',
+    OpenCC, dom, parsedLines: [], activeLineIndex: -1, currentTrackId: 'fixture', lineNoteEditor: null,
     t: (key) => key, escapeHtml: (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;'),
     appearance: { showRomaji: true, showXieyin: true, showFurigana: true, showTranslation: true },
     matchLineNotes: () => ({ byIndex: new Map(), orphans: [] }), renderNotesPanel: noop, lineNoteHtml: () => '',
@@ -790,7 +790,7 @@ test('the prompter handles alternate readings and offset-aware lyric seeks indep
     const dom = { lyrics: node(), setRomaji: node(), setXieyin: node(), setFurigana: node() };
     const env = {
       dom, parsedLines, currentTrackId: trackId, currentOffsetMs: offset, syncTimeMs: 0, lastSyncTimestamp: 0, isScrubbing: true,
-      activeLineIndex: 0, appearance: {}, performance: { now: () => 1090 },
+      activeLineIndex: 0, appearance: {}, lineNoteEditor: null, performance: { now: () => 1090 },
       SocketClient: { send: (...args) => events.push(plain(args)) }, setProgressDisplay: (value) => progress.push(value),
       t: String, escapeHtml: String, isJapaneseSong: () => false, KANA_RE: /[\u3040-\u30ff]/, s2t: String,
       renderNotesPanel: noop, lineNoteHtml: () => '', matchLineNotes: () => ({ byIndex: new Map(), orphans: [] }),
@@ -932,4 +932,41 @@ test('the AI component installer closes before WebGPU warmup and releases retrie
       assert.equal(env.percentEl.textContent, percent + '%');
     }
   }
+});
+
+test('跟唱：變速只影響下一段間隔，不回頭改變剛唱過的時間', () => {
+  const source = read('public/js/prompter');
+  const clock = section(source, '  let playlist = [];', '  function reconcileCurrentTrackIndex(');
+  const event = section(source, "  SocketClient.on('speed:update'", "  SocketClient.on('playlist:update'");
+  let wall = 0;
+  let speed;
+  const api = runInNewContext(clock + event + `
+    ({
+      seek(ms, playing) { syncTimeMs = ms; isPlaying = playing; lastSyncTimestamp = performance.now(); },
+      scrub(ms) { scrubSeconds = ms / 1000; isScrubbing = true; },
+      time: getCurrentTimeMs,
+    });
+  `, {
+    performance: { now: () => wall },
+    SocketClient: { on(name, fn) { assert.equal(name, 'speed:update'); speed = fn; } },
+  });
+  api.seek(850, true);
+  wall += 190;
+  assert.equal(api.time(), 1040);
+  speed(0.5);
+  assert.equal(api.time(), 1040, '切換瞬間不能退回上一句');
+  wall += 120;
+  assert.equal(api.time(), 1100);
+  speed(1.5);
+  assert.equal(api.time(), 1100, '加速時不能提前跳到下一句');
+  wall += 100;
+  assert.equal(api.time(), 1250);
+  api.seek(1600, false);
+  wall += 100;
+  speed(1);
+  wall += 150;
+  assert.equal(api.time(), 1600, '暫停時換速度仍固定在原處');
+  api.scrub(3000);
+  speed(0.75);
+  assert.equal(api.time(), 3000, '拖曳預覽位置由指標控制');
 });

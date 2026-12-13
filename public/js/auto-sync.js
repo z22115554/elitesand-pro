@@ -55,30 +55,45 @@
     if (!await window.AiSeparation?.ensureReady()) return 'not-installed';
     let unsubscribe = null;
     let terminal = null;
+    let resolveDone;
+    const done = new Promise((resolve) => { resolveDone = resolve; });
     const stopListening = () => {
       const stop = unsubscribe;
       unsubscribe = null;
-      stop?.();
+      if (!stop) return;
+      stop();
+      SocketClient.off('connection-change', onConnectionChange);
     };
-    const done = new Promise((resolve) => {
-      unsubscribe = window.AiSeparation.subscribe((s) => {
-        if (String(s.trackId) !== String(trackId)) return;
-        if (s.stage === 'done' || s.stage === 'error' || s.stage === 'cancelled') {
-          terminal = s.stage === 'done' ? 'ready' : 'stopped';
-          stopListening();
-          resolve(terminal);
-          return;
-        }
-        setStep(trackId, T('autoSync.separating', { percent: Math.round(s.percent || 0) }));
-      }, { replay: false });
-    });
+    const finish = (state) => {
+      if (terminal) return;
+      terminal = state;
+      stopListening();
+      resolveDone(state);
+    };
+    function onConnectionChange(connected) {
+      // 結束事件如果在斷線期間送來，不會補發。這裡只放開 UI，不取消分離工作。
+      if (connected === false) finish('disconnected');
+    }
+    unsubscribe = window.AiSeparation.subscribe((s) => {
+      if (String(s.trackId) !== String(trackId)) return;
+      if (s.stage === 'done' || s.stage === 'error' || s.stage === 'cancelled') {
+        finish(s.stage === 'done' ? 'ready' : 'stopped');
+        return;
+      }
+      setStep(trackId, T('autoSync.separating', { percent: Math.round(s.percent || 0) }));
+    }, { replay: false });
+    SocketClient.on('connection-change', onConnectionChange);
     let rejection = null;
     try {
       const res = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(trackId)}/separate`, { method: 'POST' });
       // 伺服器明確拒絕（404、500、PIN 被拒等）是確定沒開始，維持原本的錯誤碼；只有沒收到可用回覆才算未確認。
       const body = await res.json().catch(() => (res.ok ? undefined : {}));
       if (terminal) return terminal; // A matching completion can arrive before the HTTP response.
-      if (res.ok ? body?.ok === true : res.status === 409 && body?.error === 'ALREADY_PROCESSING') return await done;
+      if (res.ok ? body?.ok === true : res.status === 409 && body?.error === 'ALREADY_PROCESSING') {
+        // 有可能在 ensureReady 等安裝時就已斷線，還沒註冊上面的監聽。
+        if (!SocketClient.connected()) finish('disconnected');
+        return await done;
+      }
       if (!res.ok && body?.error === 'AI_RUNTIME_NOT_READY') return 'not-installed';
       if (!res.ok) rejection = new Error(body.error || `HTTP ${res.status}`);
       else return 'unconfirmed';
@@ -130,7 +145,10 @@
       if (result.code === 'NEEDS_SEPARATION') {
         const separation = await separate(trackId);
         if (separation !== 'ready') {
-          if (separation === 'unconfirmed') {
+          if (separation === 'disconnected') {
+            console.warn('[AutoSync] SEPARATION_STATUS_DISCONNECTED');
+            say([T('autoSync.separationDisconnected') + ' [SEPARATION_STATUS_DISCONNECTED]', 'info']);
+          } else if (separation === 'unconfirmed') {
             console.warn('[AutoSync] SEPARATION_START_UNCONFIRMED');
             say([T('autoSync.separationStartUnconfirmed') + ' [SEPARATION_START_UNCONFIRMED]', 'info']);
           } else {

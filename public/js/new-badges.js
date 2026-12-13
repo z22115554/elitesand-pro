@@ -18,6 +18,10 @@
   'use strict';
 
   const FEATURES = {
+    'youtube-account-backup': '2026-12-10', // 直播匯入單次帳號備援
+    'setlist-previews': '2026-12-12', // 歌單版型選擇器的靜態預覽縮圖與「預覽縮圖」開關
+    'setlist-single-mode': '2026-12-12', // 歌單畫面所有一般模板的「顯示模式：完整清單／單曲」與切歌轉場
+    'machine-backup': '2026-12-12', // 設定 › 元件與更新的「換機備份與還原」卡片（本機匯出 .zip 與啟動前安全還原）
     'song-key-presets': '2026-12-08', // 變調旁的男調／女調
     'song-key-personal': '2026-12-08', // 變調旁的適合我的調
     'audio-viz': '2026-12-05',  // 音波背景（歌詞後景來源畫的頻譜圖形：圓環／底部波浪／鏡射長條，所有模板都能用）
@@ -107,7 +111,12 @@
     badge.setAttribute('role', 'img');
     badge.setAttribute('aria-label', 'NEW');
     // 點圓點本身也算看過（2026-11-28 使用者：A–B 循環的 NEW 點不掉）
-    badge.addEventListener('click', () => markSeenAndRefresh(id));
+    badge.addEventListener('click', (event) => {
+      // 關掉提示不等於使用功能：避免啟動外層按鈕或 label 對應的控制項。
+      event.preventDefault();
+      event.stopPropagation();
+      markSeenAndRefresh(id);
+    });
     const slot = el.querySelector('[data-new-badge-slot]');
     // 會被停用的按鈕（例如練唱還沒準備好時的 A–B 循環）：停用時整顆按鈕連點擊事件都收不到，
     // 圓點放在裡面就永遠點不掉，所以改放在按鈕後面；輸入框、選單本身放不進子元素

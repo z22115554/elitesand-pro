@@ -23,6 +23,21 @@ const { attachStartupUpdateCoordinator } = require('./services/startup-update-co
 const { attachManualUpdateCheckCoordinator } = require('./services/manual-update-check-coordinator');
 const { createCloudflareUpdateProvider } = require('./services/cloudflare-update-provider');
 const log = createLogger('Server');
+// 換機備份還原：必須在 customTemplates／stateStore／libraryStore 等任何資料模組載入前執行，
+// 避免記憶體中的舊狀態與還原檔衝突或被退場 flush 覆寫。
+try {
+  const { APP_VERSION } = require('./utils/app-version');
+  const backupRestoreOutcome = require('./services/backup-restore-apply').applyPendingRestoreIfNeeded({
+    dataDir,
+    appVersion: APP_VERSION,
+  });
+  if (backupRestoreOutcome?.applied) {
+    if (backupRestoreOutcome.ok) log.info('已於啟動前套用排程的換機備份還原');
+    else log.warn(`啟動前換機備份還原失敗（已回復原狀）：${backupRestoreOutcome.error || 'unknown'}`);
+  }
+} catch (err) {
+  log.warn(`啟動前換機備份檢查失敗：${err.message}`);
+}
 const config = require('./utils/load-config');
 const { isAllowedSocketRequest, isAllowedCorsOrigin } = require('./utils/socket-origin');
 const { hostGuard } = require('./middleware/host-guard');
@@ -167,6 +182,7 @@ const SIDE_EFFECT_GET_PREFIXES = [
   '/api/ytdlp/check',      // ?force=1 強制外連 GitHub
   '/api/announcements',    // ?force=1 強制抓遠端公告
   '/api/update-check',     // ?force=1 強制外連
+  '/api/backup/',          // 換機備份狀態與操作（跨站不可讀寫）
 ];
 const EXPENSIVE_GET_COOLDOWN_MS = 5000;
 const EXPENSIVE_GET_MAX_KEYS = 512;
@@ -690,6 +706,7 @@ const socketApi = socketHandler(io, {
 });
 const { setLiveSafetyLock, finishProtectedShutdown } = require('./services/live-safety-runtime');
 setLiveSafetyLock(socketApi.liveSafety);
+app.locals.isPlaybackActive = () => socketApi.isPlaybackActive();
 
 // ─── Twitch：本機 Device Code Flow + EventSub WebSocket ───
 // 未填 twitchClientId 時 service 保持閒置，零外連；設定後才會在登入成功後建立 EventSub。
@@ -738,9 +755,11 @@ attachLiveSafetyCoordinator(socketApi.liveSafety, process.parentPort, socketApi,
 // Campaign modules stay archived. Only pause/refund rewards that this app
 // previously created; never recreate a missing expired reward or touch records.
 retiredEventCleanup = require('./services/retired-event-cleanup').createRetiredEventCleanup({ twitch });
+// 平安夜（蠟燭頻道點數兌換）已關閉：isActive 恆回 false，不會在 Twitch 建立或開放兌換項目；
+// 若過去曾建過，仍會沿用既有機制在連上 Twitch 時自動暫停並退費。
 christmasReward = require('./services/christmas-reward').createChristmasReward({
   twitch,
-  isActive: christmasEvent.isActive,
+  isActive: () => false,
   trigger: socketApi.triggerChristmasCandle,
   getLocale: socketApi.getPanelLocale,
   canReceiveRedemptions: () => twitch.rewardSubscriptionReady,

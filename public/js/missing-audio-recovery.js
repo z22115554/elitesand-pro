@@ -90,8 +90,9 @@
 
   // 背景（預抓／批次）不能跳出「安裝下載工具」視窗打斷直播：先非互動地問一次，沒裝就直接算失敗。
   let toolsCheck = { at: 0, ok: null };
-  async function toolsReady() {
-    if (toolsCheck.ok !== null && Date.now() - toolsCheck.at < 60 * 1000) return toolsCheck.ok;
+  async function toolsReady(recheckUnavailable = false) {
+    if (toolsCheck.ok !== null && (!recheckUnavailable || toolsCheck.ok)
+      && Date.now() - toolsCheck.at < 60 * 1000) return toolsCheck.ok;
     try {
       const response = await fetch('/api/system-check', {
         headers: typeof AccessAuth !== 'undefined' ? AccessAuth.headers() : {}, cache: 'no-store',
@@ -127,8 +128,14 @@
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       const error = new Error(t('missingAudio.failure.offline')); error.online = false; throw error;
     }
-    if (reason !== 'play' && !(await toolsReady())) {
-      const error = new Error(t('missingAudio.failure.toolsMissing')); error.code = 'AUDIO_TOOLS_MISSING'; throw error;
+    if (reason !== 'play') {
+      const owner = reason === 'batch' ? batch : null;
+      // 手動開新一批時可能剛裝好工具，第一首需要下載的歌不要沿用上一次的未就緒。
+      const ready = await toolsReady(owner?.checkedTools === false);
+      if (owner) owner.checkedTools = true;
+      if (!ready) {
+        const error = new Error(t('missingAudio.failure.toolsMissing')); error.code = 'AUDIO_TOOLS_MISSING'; throw error;
+      }
     }
     if (signal.aborted) { const error = new Error('cancelled'); error.code = 'IMPORT_CANCELLED'; throw error; }
     const track = await AppShared.queueYouTubeImport(url, {
@@ -349,17 +356,20 @@
     fileInput.click();
   }
 
-  async function reattach(target, file, confirmed = false) {
+  async function reattach(target, file) {
     const id = String(target.id);
-    if (reattaching.has(id) && !confirmed) return null;
+    if (reattaching.has(id)) return null;
     reattaching.add(id);
     scheduleRender();
-    try {
+    async function submit(confirmed = false) {
       const form = new FormData();
       form.append('file', file);
       if (confirmed) form.append('confirmDurationMismatch', '1');
       const response = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(id)}/reattach`, { method: 'POST', body: form });
-      const data = await response.json().catch(() => ({}));
+      return { response, data: await response.json().catch(() => ({})) };
+    }
+    try {
+      let { response, data } = await submit();
       if (response.status === 409 && data.code === 'DURATION_MISMATCH') {
         const ok = window.PanelConfirm ? await window.PanelConfirm.request({
           title: t('missingAudio.mismatch.confirmTitle'),
@@ -373,8 +383,8 @@
           tone: 'neutral',
         }) : false;
         if (!ok) return null;
-        reattaching.delete(id);
-        return reattach(target, file, true);
+        // 確認後重傳仍屬於這次操作；直到完成前不開放同一首再匯入。
+        ({ response, data } = await submit(true));
       }
       if (!response.ok || !data.ok) throw new Error(tr(data.error || t('missingAudio.reimportFailedUnknown')));
       markRestoredLocally(id, { filename: data.restore?.filename, duration: data.restore?.newDuration });
@@ -550,11 +560,11 @@
   }
 
   // ─── 批次（歌曲庫「音檔遺失」篩選）───
-  let batch = null; // { cancelled, currentId }
+  let batch = null; // { cancelled, currentId, checkedTools }
   async function runBatch(items, { onProgress } = {}) {
     if (batch) return null;
     const list = items.filter((item) => item && (item.audioRecovery ? item.audioRecovery === 'redownload' : Core.canonicalUrl(item.url)));
-    const current = { cancelled: false, currentId: null };
+    const current = { cancelled: false, currentId: null, checkedTools: false };
     batch = current;
     const batchQueue = {
       enqueue(item, options) {

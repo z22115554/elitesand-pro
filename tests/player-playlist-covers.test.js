@@ -70,7 +70,7 @@ test('下載：缺的才抓、不帶 cookie、不跟轉址；不是圖片或太�
     assert.equal(call.options.credentials, 'omit');
     assert.ok(!('headers' in call.options), '不送任何自訂標頭（沒有 cookie）');
   }
-  assert.match(covers.urlFor('PLone'), /^\/api\/player\/playlist-cover\/PLone\?v=\d+$/);
+  assert.match(covers.urlFor('PLone'), /^\/api\/player\/playlist-cover\/PLone\?v=[\w.-]+$/);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['PLone.jpg', 'PLtwo.png']);
 
   // 第二次：已經有的不再抓；不在清單裡的刪掉
@@ -89,6 +89,31 @@ test('下載：缺的才抓、不帶 cookie、不跟轉址；不是圖片或太�
   await reopened.clear();
   assert.equal(fs.existsSync(dir), false);
   assert.equal(reopened.urlFor('PLone'), null);
+});
+
+test('更換同大小的歌單封面也換本機網址；相同圖片仍可沿用快取', async () => {
+  const dir = freshDir('same-size');
+  const updated = Buffer.from(JPEG);
+  updated[10] ^= 1;
+  assert.equal(JPEG.length, updated.length);
+  const { fetchImpl, calls } = fakeFetch({ [GOOD(1)]: JPEG, [GOOD(2)]: updated, [GOOD(3)]: updated });
+  const covers = createPlaylistCovers({ dir, fetchImpl });
+  const sync = (n) => covers.sync([{ id: 'PLsame', thumbnailUrl: GOOD(n) }]);
+
+  assert.equal(await sync(1), true);
+  const before = covers.urlFor('PLsame');
+  assert.deepEqual(fs.readFileSync(covers.fileFor('PLsame')), JPEG);
+  assert.equal(await sync(2), true);
+  const after = covers.urlFor('PLsame');
+  assert.notEqual(after, before, '瀏覽器不可沿用仍有效的舊圖快取');
+  assert.deepEqual(fs.readFileSync(covers.fileFor('PLsame')), updated);
+
+  assert.equal(await sync(2), false);
+  assert.equal(covers.urlFor('PLsame'), after);
+  assert.equal(calls.length, 2);
+  await sync(3); // 上游網址換了，但下載的圖沒有換。
+  assert.equal(covers.urlFor('PLsame'), after);
+  assert.equal(calls.length, 3);
 });
 
 test('沒有資料夾（沒給 dataDir）：什麼都不做、不連網', async () => {
@@ -123,16 +148,19 @@ async function waitFor(check, ms = 2000) {
 test('帳號歌單：讀完清單後背後抓封面、抓好再通知面板；喜歡的音樂不抓；登出整個清掉', async () => {
   const dataDir = freshDir('acct');
   fs.mkdirSync(dataDir, { recursive: true });
-  const { fetchImpl, calls } = fakeFetch({ [GOOD(1)]: JPEG });
+  const updated = Buffer.from(JPEG);
+  updated[10] ^= 1;
+  const { fetchImpl, calls } = fakeFetch({ [GOOD(1)]: JPEG, [GOOD(2)]: updated });
   const emitted = [];
+  const playlists = [
+    { id: 'LM', title: null, kind: 'liked', trackCount: null, thumbnailUrl: null },
+    { id: 'PLmine0001', title: '我的清單', kind: 'playlist', trackCount: 3, thumbnailUrl: GOOD(1) },
+    { id: 'PLnocover', title: '沒有封面', kind: 'playlist', trackCount: 1, thumbnailUrl: null },
+  ];
   const service = createPlayerAccount({
     dataDir,
     secureStorage: { probe: async () => false },
-    createAccount: () => fakeAccountModule([
-      { id: 'LM', title: null, kind: 'liked', trackCount: null, thumbnailUrl: null },
-      { id: 'PLmine0001', title: '我的清單', kind: 'playlist', trackCount: 3, thumbnailUrl: GOOD(1) },
-      { id: 'PLnocover', title: '沒有封面', kind: 'playlist', trackCount: 1, thumbnailUrl: null },
-    ]),
+    createAccount: () => fakeAccountModule(playlists),
     emit: (status) => emitted.push(structuredClone(status)),
     coverFetch: fetchImpl,
   });
@@ -142,13 +170,20 @@ test('帳號歌單：讀完清單後背後抓封面、抓好再通知面板；�
   assert.ok(emitted.at(-1).playlists.find((pl) => pl.id === 'PLmine0001').cover, '抓好封面後有再通知面板');
   const status = service.publicStatus();
   const mine = status.playlists.find((pl) => pl.id === 'PLmine0001');
-  assert.match(mine.cover, /^\/api\/player\/playlist-cover\/PLmine0001\?v=\d+$/);
+  assert.match(mine.cover, /^\/api\/player\/playlist-cover\/PLmine0001\?v=[\w.-]+$/);
   assert.equal(status.playlists.find((pl) => pl.id === 'LM').cover, undefined);
   assert.equal(status.playlists.find((pl) => pl.id === 'PLnocover').cover, undefined);
   assert.ok(!JSON.stringify(status).includes('googleusercontent'), '面板拿不到 Google 的網址');
   assert.equal(calls.length, 1);
   assert.ok(service.coverFileFor('PLmine0001'));
   assert.equal(service.coverFileFor('PLsomeoneelse'), null, '不在帳號歌單裡的 id 不給');
+
+  playlists[1].thumbnailUrl = GOOD(2);
+  await service.loadPlaylists();
+  const latestCover = () => emitted.at(-1).playlists.find((pl) => pl.id === 'PLmine0001')?.cover;
+  assert.ok(await waitFor(() => latestCover() && latestCover() !== mine.cover), '新圖下載後要通知面板換網址');
+  assert.deepEqual(fs.readFileSync(service.coverFileFor('PLmine0001')), updated);
+  assert.equal(calls.length, 2);
 
   await service.signOut();
   assert.equal(service.coverFileFor('PLmine0001'), null);

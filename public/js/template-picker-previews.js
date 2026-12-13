@@ -65,6 +65,14 @@
   const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false, addEventListener() {} };
   const states = new Map(); // card → { id, media, poster, video, visible, hover, focus, playing, since }
 
+  const enhanced = new WeakMap(); // 保留同一張暫離畫廊的卡片結構，不保留已丟棄的 DOM
+
+  function observeCard(card, state) {
+    states.set(card, state);
+    if (io) io.observe(card);
+    else state.visible = true;
+  }
+
   function el(tag, cls, attrs = {}) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -74,6 +82,8 @@
 
   function enhanceCard(card) {
     if (states.has(card)) return;
+    const existing = enhanced.get(card);
+    if (existing) { observeCard(card, existing); return; }
     const id = card.dataset.template;
     if (!id) return;
     card.classList.add('tpl-card');
@@ -106,13 +116,12 @@
     card.appendChild(body);
 
     const state = { id, media, poster, video: null, visible: false, hover: false, focus: false, playing: false, since: 0 };
-    states.set(card, state);
+    enhanced.set(card, state);
     card.addEventListener('pointerenter', () => { state.hover = true; schedule(); });
     card.addEventListener('pointerleave', () => { state.hover = false; schedule(); });
     card.addEventListener('focus', () => { state.focus = true; schedule(); });
     card.addEventListener('blur', () => { state.focus = false; schedule(); });
-    if (io) io.observe(card);
-    else state.visible = true;
+    observeCard(card, state);
   }
 
   // 「動態預覽」開關（2026-11-28 使用者：預覽很佔位，要能自己選開或關）。
@@ -157,7 +166,9 @@
     if (!state.video) {
       const video = el('video', 'tpl-video', { muted: '', loop: '', playsinline: '', preload: 'none', disablepictureinpicture: '', tabindex: '-1' });
       video.muted = true;
-      video.addEventListener('playing', () => card.classList.add('tpl-card--playing'));
+      video.addEventListener('playing', () => {
+        if (state.playing && picker.contains(card)) card.classList.add('tpl-card--playing');
+      });
       video.addEventListener('error', () => { card.classList.add('tpl-card--no-video'); stopVideo(card, state); });
       video.src = `${BASE}${encodeURIComponent(state.id)}.webm`;
       state.media.insertBefore(video, state.poster.nextSibling);
@@ -183,7 +194,13 @@
   function update() {
     const want = [];
     states.forEach((state, card) => {
-      if (!card.isConnected) { states.delete(card); return; }
+      if (!card.isConnected || !picker.contains(card)) {
+        io?.unobserve(card);
+        stopVideo(card, state);
+        state.visible = state.hover = state.focus = false;
+        states.delete(card);
+        return;
+      }
       if (wantsPlay(card, state)) want.push([card, state]);
       else if (state.playing) stopVideo(card, state);
     });
@@ -223,7 +240,16 @@
     const pScope = el('p', 'tpl-about-scope');
     body.append(pDesc, pScope);
     about.append(summary, body);
-    // 放在「全部 N 種」按鈕下面（output-slim.js 把按鈕放在縮圖正下方）
+    const ABOUT_STORE_KEY = 'elitesand:oslim-open:lyrics:about';
+    try {
+      const savedAbout = localStorage.getItem(ABOUT_STORE_KEY);
+      if (savedAbout === '1') about.open = true;
+      else if (savedAbout === '0') about.open = false;
+    } catch (_) { /* 私密視窗等：不記也沒關係 */ }
+    about.addEventListener('toggle', () => {
+      try { localStorage.setItem(ABOUT_STORE_KEY, about.open ? '1' : '0'); } catch (_) {}
+    });
+    // 放在畫廊下方（若有舊版按鈕列則接在後面）
     const more = picker.nextElementSibling;
     (more && more.classList.contains('oslim-more-row') ? more : picker).after(about);
     const sync = () => {
@@ -271,7 +297,11 @@
     syncAbout();
     schedule();
   }).observe(picker, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-checked', 'hidden', 'class'] });
-  document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('visibilitychange', () => {
+    // Hidden windows may stop receiving animation frames while media is still playing.
+    if (document.hidden) update();
+    else schedule();
+  });
   document.addEventListener('view:change', schedule);
   if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', schedule);
   window.addEventListener('i18n:change', () => {
@@ -282,6 +312,73 @@
     });
   });
   schedule();
+
+  // ═══ 歌單版型選擇器：靜態 WebP 預覽縮圖（輕量、不播影片） ═══
+  // 預覽檔由 tools/template-previews/record-setlist.js 產生於 /assets/setlist-previews/<id>.webp。
+  // 關掉「預覽縮圖」開關＝縮回原本 44px 純文字小卡；開關狀態持久化在 localStorage。
+  function initSetlistPreviews() {
+    const slField = typeof document.querySelector === 'function'
+      ? document.querySelector('.view[data-view="setlist"] .setlist-layout-field')
+      : null;
+    if (!slField) return;
+    const SL_BASE = '/assets/setlist-previews/';
+    const SL_PREF_KEY = 'elitesand.setlistPreviews';
+    let slOn = true;
+    try { slOn = localStorage.getItem(SL_PREF_KEY) !== 'off'; } catch (_) {}
+
+    function enhanceSetlistCard(card) {
+      if (card.classList.contains('sl-tpl-card')) return;
+      const id = card.dataset.setlistLayout;
+      if (!id) return;
+      card.classList.add('sl-tpl-card');
+
+      const media = el('span', 'tpl-media', { 'aria-hidden': 'true' });
+      const poster = el('img', 'tpl-poster', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+      poster.addEventListener('error', () => { card.classList.add('sl-tpl-card--no-preview'); }, { once: true });
+      poster.src = `${SL_BASE}${encodeURIComponent(id)}.webp`;
+      media.append(poster, el('span', 'tpl-check'));
+
+      const body = el('span', 'tpl-body');
+      const name = card.querySelector(':scope > strong');
+      const desc = Array.from(card.querySelectorAll(':scope > span')).find((s) => !s.classList.contains('new-badge') && !s.classList.contains('tpl-media') && !s.classList.contains('tpl-body'));
+      if (name) body.appendChild(name);
+      if (desc) { desc.classList.add('tpl-desc'); body.appendChild(desc); }
+      card.prepend(media);
+      card.appendChild(body);
+    }
+
+    slField.classList.add('tpl-picker', 'sl-tpl-picker');
+    slField.querySelectorAll('.setlist-layout-card[data-setlist-layout]').forEach(enhanceSetlistCard);
+
+    function applySlPref() {
+      slField.classList.toggle('tpl-picker--compact', !slOn);
+    }
+
+    const wrap = el('label', 'tpl-preview-toggle');
+    const text = el('span', 'tpl-preview-toggle-text', {
+      'data-i18n': 'templatePreview.setlistToggle',
+      'data-new-feature': 'setlist-previews',
+      'data-new-placement': 'after',
+    });
+    text.textContent = T('templatePreview.setlistToggle', '預覽縮圖');
+    const sw = el('span', 'switch');
+    const input = el('input', '', { type: 'checkbox', id: 'sl-tpl-preview-toggle' });
+    input.checked = slOn;
+    input.addEventListener('change', () => {
+      slOn = input.checked;
+      try { localStorage.setItem(SL_PREF_KEY, slOn ? 'on' : 'off'); } catch (_) {}
+      applySlPref();
+    });
+    sw.append(input, el('span', 'track'));
+    wrap.append(text, sw);
+    const head = slField.closest('.oslim-section')?.querySelector('.oslim-section-head');
+    if (head) head.appendChild(wrap);
+    else slField.before(wrap);
+    applySlPref();
+    if (window.NewBadges && typeof window.NewBadges.scan === 'function') window.NewBadges.scan();
+  }
+
+  initSetlistPreviews();
 
   // 給測試與除錯用：目前在播的模板
   window.TemplatePickerPreviews = {

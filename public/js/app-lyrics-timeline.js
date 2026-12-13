@@ -27,7 +27,7 @@
   let ltSelWord = 0;         // 展開那一列裡選中的字
   const ltDrafts = new Map(); // 列 id → 逐字草稿（絕對毫秒）
   const ltStale = new Set();  // 改字改到幾乎整句重寫：「時間待重對」
-  let ltTap = null;          // { id, state }
+  let ltTap = null;          // { id, entryId, state }
   let ltFrame = 0;
   let ltMenu = null;         // 「更多」選單（整個編輯器共用一個）
 
@@ -368,6 +368,7 @@
   function frameLoop() {
     ltFrame = 0;
     if (!ltRowsData || dom.ltModal.hidden) return;
+    interruptTapOnTrackChange();
     tickWordArea();
     ltFrame = requestAnimationFrame(frameLoop);
   }
@@ -381,7 +382,11 @@
     const id = ltOpenId;
     if (id < 0 || !requireCurrentTrack()) return;
     closeRowMenu(false);
-    ltTap = { id, state: LWT().createTap(draftFor(id)) };
+    ltTap = {
+      id,
+      entryId: state.playlist[state.currentTrackIndex]?.entryId || null,
+      state: LWT().createTap(draftFor(id)),
+    };
     if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
     renderWordArea();
     dom.ltRows.querySelector('.lt-tapbar')?.focus({ preventScroll: true });
@@ -397,7 +402,7 @@
     return Math.round(lyricNowMs() - lag * rate);
   }
   function doStamp(event) {
-    if (!ltTap) return;
+    if (!ltTap || interruptTapOnTrackChange()) return;
     const id = ltTap.id;
     const res = LWT().tapStamp(ltTap.state, stampTime(event));
     if (!res.accepted) return;
@@ -406,7 +411,7 @@
     renderWordArea();
   }
   function undoStamp() {
-    if (!ltTap) return;
+    if (!ltTap || interruptTapOnTrackChange()) return;
     const undone = ltTap.state.last;
     if (!LWT().tapUndo(ltTap.state)) return;
     const id = ltTap.id;
@@ -418,7 +423,7 @@
     renderWordArea();
     if (undone != null) playFromLyricMs(undone - 1500);
   }
-  function exitTap(finished) {
+  function exitTap(finished, trackChanged = false) {
     if (!ltTap) return;
     const { id, state: tapState } = ltTap;
     ltTap = null;
@@ -428,13 +433,26 @@
       if (LWT().draftComplete(draft)) ltStale.delete(id);
       refreshRow(id);
       if (finished) AppShared.showToast(T('lyricsTimeline.tapDone'), 'success');
-      else if (!LWT().draftComplete(draft)) AppShared.showToast(T('lyricsTimeline.tapPartial'));
+      else if (!trackChanged && !LWT().draftComplete(draft)) AppShared.showToast(T('lyricsTimeline.tapPartial'));
     }
     if (id === ltOpenId) renderWordArea();
   }
 
+  // 播放器可能自己接歌，也可能從遙控端切歌。先收好原曲草稿，不再用新曲的時鐘或跳轉。
+  function interruptTapOnTrackChange() {
+    if (!ltTap) return false;
+    const track = state.playlist[state.currentTrackIndex];
+    if (track?.id === ltTrackId
+      && (!ltTap.entryId || !track.entryId || track.entryId === ltTap.entryId)) return false;
+    exitTap(false, true);
+    AppShared.showToast(T('lyricsTimeline.tapTrackChanged'), 'warning');
+    return true;
+  }
+
   // 敲的時候：空白鍵、Backspace、Esc 只給這裡用（不觸發面板快捷鍵、不捲動清單、不按到焦點上的按鈕）
   if (typeof window !== 'undefined') {
+    window.addEventListener('track:loaded', interruptTapOnTrackChange);
+    window.addEventListener('track:unloaded', interruptTapOnTrackChange);
     const isSpace = (e) => e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space';
     window.addEventListener('keydown', (e) => {
       if (!ltTap || !dom.ltModal || dom.ltModal.hidden || e.isComposing) return;
@@ -884,6 +902,9 @@
   }
   let pasteTargetId = null;
 
+  // 歌詞檔案解析可重疊；同一首只接受最後選定的檔案，其他歌曲各自處理。
+  const pendingLyricUploads = new Map();
+
   async function uploadLyricsFile(file) {
     const trackId = prepTargetTrackId();
     if (!trackId) {
@@ -895,12 +916,17 @@
     formData.append('lyrics', file);
     formData.append('locale', window.I18n?.current?.() || '');
 
+    const attempt = {};
+    pendingLyricUploads.set(trackId, attempt);
+    const isLatest = () => pendingLyricUploads.get(trackId) === attempt;
+
     try {
       const res = await PinAuth.fetchWithPin('/api/lyrics/upload', {
         method: 'POST',
         body: formData,
       });
       const data = await res.json();
+      if (!isLatest()) return;
 
       if (data.success) {
         applyManualLyrics(trackId, data.lyrics, data.lyricsType, data.parsedLyrics, data.offset);
@@ -909,12 +935,16 @@
         AppShared.showToast(data.error || tr('歌詞解析失敗'), 'error');
       }
     } catch (err) {
-        AppShared.showToast(`${tr('歌詞上傳失敗:')} ${err.message}`, 'error');
+        if (isLatest()) AppShared.showToast(`${tr('歌詞上傳失敗:')} ${err.message}`, 'error');
+    } finally {
+      if (isLatest()) pendingLyricUploads.delete(trackId);
     }
   }
 
   // 貼上歌詞按鈕
+  let pasteRequest = null;
   function closeLyricsPasteModal() {
+    pasteRequest = null;
     if (!dom.lyricsPasteModal) return;
     dom.lyricsPasteModal.classList.remove('active');
     dom.lyricsPasteModal.hidden = true;
@@ -923,6 +953,7 @@
   if (dom.btnPasteLyrics) {
     dom.btnPasteLyrics.addEventListener('click', () => {
       const trackId = prepTargetTrackId();
+      pasteRequest = null;
       pasteTargetId = trackId;
       if (!trackId) {
         AppShared.showToast(tr('請先選擇一首歌曲'), 'error');
@@ -948,6 +979,10 @@
       // 用開啟對話框當下的目標，避免貼到一半切歌或換選取後套到別首
       const trackId = pasteTargetId || prepTargetTrackId();
       if (!trackId) return;
+      // 解析還沒改到歌詞；取消、重開或重新提交時，舊回覆不能再套用。
+      const request = {};
+      pasteRequest = request;
+      const isCurrent = () => pasteRequest === request && !dom.lyricsPasteModal?.hidden;
 
       try {
         const res = await PinAuth.fetchWithPin('/api/lyrics/paste', {
@@ -956,6 +991,7 @@
           body: JSON.stringify({ content }),
         });
         const data = await res.json();
+        if (!isCurrent()) return;
 
         if (data.success) {
           applyManualLyrics(trackId, data.lyrics, data.lyricsType, data.parsedLyrics, data.offset);
@@ -964,7 +1000,8 @@
           AppShared.showToast(data.error || tr('歌詞解析失敗'), 'error');
         }
       } catch (err) {
-      AppShared.showToast(`${tr('歌詞解析失敗:')} ${err.message}`, 'error');
+        if (!isCurrent()) return;
+        AppShared.showToast(`${tr('歌詞解析失敗:')} ${err.message}`, 'error');
       }
       closeLyricsPasteModal();
     });

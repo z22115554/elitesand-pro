@@ -10,13 +10,80 @@ function fixture() {
   let reply;
   const calls = [], track = { id: 'old' };
   const ctx = {
-    tracks: [track], currentIndex: 0, localPlaying: true,
+    tracks: [track], currentIndex: 0, localPlaying: true, pendingPlay: null,
     SocketClient: { sendWithCallback: (event, data, fn) => { assert.equal(event, 'bgm:list'); reply = fn; } },
     loadTrack: (...args) => calls.push(args), pausePlayback: () => calls.push('pause'), renderTrackList() {}, renderTransportState() {},
   };
   vm.runInNewContext(src.slice(src.indexOf('  function applyPlaylist('), src.indexOf('  function pushSettings(')), ctx);
   return { ctx, calls, track, refresh: (...args) => { ctx.requestPlaylist(); reply(...args); } };
 }
+
+function withAlertChain() {
+  let seq = 0;
+  let resumes = 0;
+  const timers = new Map();
+  const ctx = {
+    alertActive: '', pausedForAlert: false, alertSafetyTimer: null, alertResumeTimer: null,
+    localPlaying: true, manualPause: false, songIsPlaying: false,
+    alertTiming: { bgm: 'pause', bgmDuck: 25 },
+    rampDuck() {},
+    pausePlayback() { ctx.localPlaying = false; },
+    startPlayback() { resumes++; ctx.localPlaying = true; },
+    setTimeout(fn, ms) { timers.set(++seq, { fn, ms }); return seq; },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  vm.runInNewContext(src.slice(src.indexOf('  function onAlertStart('), src.indexOf('  function applyAlertTiming(')), ctx);
+  function runResumeTimers() {
+    for (const [id, timer] of [...timers]) {
+      if (timer.ms !== 700) continue;
+      timers.delete(id);
+      timer.fn();
+    }
+  }
+  return {
+    ctx, resumes: () => resumes, runResumeTimers,
+    start: (id) => ctx.onAlertStart({ kind: 'donation', id }), end: (id) => ctx.onAlertEnd({ id }),
+    resumeTimers: () => [...timers].filter(([, timer]) => timer.ms === 700).map(([id]) => id),
+  };
+}
+
+test('consecutive shows keep BGM paused until the last show ends, then resume once', () => {
+  const f = withAlertChain();
+  f.start('a'); f.end('a'); f.start('b');
+  assert.equal(f.resumeTimers().length, 0, 'a fresh show cancels the previous resume timer');
+  f.runResumeTimers();
+  assert.equal(f.resumes(), 0);
+  f.end('a');
+  assert.equal(f.ctx.alertActive, 'b', 'the earlier show cannot end the new one');
+  f.end('b');
+  assert.equal(f.resumeTimers().length, 1);
+  f.runResumeTimers();
+  assert.equal(f.resumes(), 1);
+  assert.equal(f.ctx.pausedForAlert, false);
+});
+
+test('when the next show ends quickly it gets its own grace window, not the old timer', () => {
+  const f = withAlertChain();
+  f.start('a'); f.end('a');
+  const oldTimer = f.resumeTimers()[0];
+  f.start('b'); f.end('b');
+  assert.equal(f.resumeTimers().length, 1);
+  assert.notEqual(f.resumeTimers()[0], oldTimer);
+  f.runResumeTimers();
+  assert.equal(f.resumes(), 1);
+});
+
+test('a manual pause, a playing song, and already-idle BGM still do not auto-resume', () => {
+  for (const blocked of ['manualPause', 'songIsPlaying', 'idle']) {
+    const f = withAlertChain();
+    if (blocked === 'idle') f.ctx.localPlaying = false;
+    f.start('a'); f.end('a'); f.start('b'); f.end('b');
+    if (blocked !== 'idle') f.ctx[blocked] = true;
+    f.runResumeTimers();
+    assert.equal(f.resumes(), 0);
+    assert.equal(f.ctx.pausedForAlert, false);
+  }
+});
 
 test('BGM keeps playing the current track when a playlist query times out or returns invalid data', () => {
   const f = fixture();
@@ -34,4 +101,172 @@ test('BGM still pauses for an authoritative empty list and switches when a song 
   const changed = fixture();
   changed.refresh({ ok: true, tracks: [{ id: 'next' }] });
   assert.deepEqual(changed.calls, [[0, true]]);
+});
+
+test('BGM finalization requires the requested ID in the acknowledgement, not just ok', async () => {
+  const events = [];
+  let options;
+  let reply;
+  const ctx = {
+    AppShared: { queueYouTubeImport: (url, opts) => { options = opts; return Promise.resolve(); } },
+    SocketClient: { sendWithCallback: (event, data, cb) => { events.push([event, Array.from(data.trackIds)]); reply = cb; } },
+    requestPlaylist: () => events.push('refresh'),
+    t: (key) => key,
+  };
+  vm.runInNewContext(src.slice(src.indexOf('  function importYouTubeUrl('), src.indexOf('  async function uploadLocalFiles(')), ctx);
+  ctx.importYouTubeUrl('fixture');
+  assert.equal(options.skipPlaylistInsert, true);
+  const add = () => options.onLibraryImported({ id: 'track' });
+  const unconfirmed = add();
+  reply(null);
+  await assert.rejects(unconfirmed, /bgm.importAddUnconfirmed/);
+  const notAdded = add();
+  reply({ ok: true, added: 0, trackIds: ['other'] });
+  await assert.rejects(notAdded, /bgm.importNotAdded/);
+  const existing = add();
+  reply({ ok: true, added: 0, trackIds: ['track'] });
+  assert.equal(await existing, 'bgm.importAdded');
+  assert.deepEqual(events, [
+    ['bgm:addTracks', ['track']], ['bgm:addTracks', ['track']], ['bgm:addTracks', ['track']], 'refresh',
+  ]);
+});
+
+test('library-only placement stays pending until confirmed and keeps downloaded audio for retry', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-youtube-import.js'), 'utf8');
+  const start = source.indexOf('  async function finishLibraryOnlyImport(');
+  const end = source.indexOf('  async function drainYtImportQueue(', start);
+  assert.ok(start >= 0 && end > start);
+  const changes = [];
+  const ctx = { activeRequestIds: new Set(['request']), updateJob: (j, patch) => { Object.assign(j, patch); changes.push(patch.status); } };
+  vm.runInNewContext(source.slice(start, end), ctx);
+  const track = { id: 'track', title: 'Already downloaded' };
+  let reply;
+  let resolved;
+  const place = (value) => new Promise((resolve, reject) => { assert.equal(value, track); reply = { resolve, reject }; });
+  const job = { requestId: 'request', onLibraryImported: place, resolve: value => { resolved = value; } };
+  const pending = ctx.finishLibraryOnlyImport(job, track);
+  assert.equal(job.status, 'placing');
+  assert.equal(job.libraryImportedTrack, track);
+  assert.equal(ctx.activeRequestIds.has('request'), false);
+  assert.equal(resolved, undefined);
+  reply.reject(new Error('Unconfirmed'));
+  await assert.rejects(pending, /Unconfirmed/);
+  assert.equal(job.libraryImportedTrack, track);
+  const retry = ctx.finishLibraryOnlyImport(job, job.libraryImportedTrack);
+  reply.resolve('bgm.importAdded');
+  await retry;
+  assert.deepEqual(changes, ['placing', 'placing', 'completed']);
+  assert.equal(job.completedPlacement, 'bgm.importAdded');
+  assert.equal(job.libraryImportedTrack, null);
+  assert.equal(resolved, track);
+});
+
+function withPendingMedia() {
+  const events = new Map(), actions = new Map(), statuses = [], attempts = [];
+  const audio = {
+    src: '', style: {}, pauses: 0,
+    addEventListener() {},
+    play() {
+      return new Promise((resolve) => attempts.push({ src: this.src, resolve }));
+    },
+    pause() { this.pauses++; },
+  };
+  const window = {};
+  const ctx = {
+    window, SharedUtils: { escapeHtml: String },
+    document: {
+      readyState: 'complete',
+      addEventListener() {},
+      getElementById(id) {
+        return id === 'bgm-transport-play' ? { addEventListener(name, cb) { actions.set(name, cb); } } : null;
+      },
+      createElement() { return audio; },
+      body: { appendChild() {} },
+    },
+    SocketClient: {
+      on(name, cb) { events.set(name, cb); },
+      send(name, value) { if (name === 'bgm:status') statuses.push(value.playing); },
+      sendWithCallback() {},
+    },
+    clearTimeout, setTimeout,
+  };
+  window.addEventListener = () => {};
+  vm.runInNewContext(src, ctx);
+  events.get('bgm:settings:update')({ enabled: true });
+  const receive = (tracks, ok = true) => events.get('bgm:playlist')({ ok, tracks });
+  receive([{ id: 'a', filename: 'a.wav' }]);
+  actions.get('click')();
+  return { audio, attempts, receive, statuses, play: actions.get('click') };
+}
+
+test('BGM cancels a pending start when the last playable track is removed', async () => {
+  const f = withPendingMedia();
+  f.receive([]);
+  assert.equal(f.audio.pauses, 1);
+  f.attempts[0].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, []);
+  f.receive([{ id: 'b', filename: 'b.wav' }]);
+  assert.equal(f.attempts.length, 1, 'refilling an empty list must not restart audio');
+  f.play();
+  assert.equal(f.attempts[1].src, '/audio/b.wav');
+  f.attempts[1].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, [true]);
+});
+
+test('BGM replaces a removed pending track and never lets the old result affect its replacement', async () => {
+  const f = withPendingMedia();
+  f.receive([{ id: 'b', filename: 'b.wav' }]);
+  assert.equal(f.attempts[1]?.src, '/audio/b.wav');
+  f.attempts[0].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, []);
+  f.attempts[1].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, [true]);
+});
+
+test('BGM keeps a pending start during failed refresh or a reorder that still includes it', async () => {
+  const f = withPendingMedia();
+  f.receive([], false);
+  f.receive([{ id: 'b', filename: 'b.wav' }, { id: 'a', filename: 'a.wav' }]);
+  assert.equal(f.audio.pauses, 0);
+  assert.equal(f.attempts.length, 1);
+  f.attempts[0].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, [true]);
+});
+
+function initialDuckGain({ alertActive, mode = 'duck', percent = 25 }) {
+  const gainNodes = [];
+  const context = {
+    window: {
+      AudioContext: class {
+        createMediaElementSource() { return { connect() {} }; }
+        createGain() {
+          const node = { gain: { value: 1 }, connect() {} };
+          gainNodes.push(node);
+          return node;
+        }
+      },
+    },
+    audioEl: {}, alertActive, alertTiming: { bgm: mode, bgmDuck: percent }, volume: 70,
+  };
+  const start = src.indexOf('  let actx = null');
+  const end = src.indexOf('  const FADE_SECONDS', start);
+  vm.runInNewContext(src.slice(start, end) + '\nensureAudioGraph();\nensureAudioGraph();', context);
+  assert.equal(gainNodes.length, 4, 'the existing BGM graph is reused');
+  return gainNodes.map((node) => node.gain.value);
+}
+
+test('first BGM start during a viewer show starts at the configured duck level', () => {
+  assert.deepEqual(initialDuckGain({ alertActive: 'donation-1' }), [1, 0.7, 0, 0.25]);
+  assert.deepEqual(initialDuckGain({ alertActive: 'raid-2', percent: 0 }), [1, 0.7, 0, 0]);
+});
+
+test('initial BGM gain stays normal with no active show or without ducking', () => {
+  assert.equal(initialDuckGain({ alertActive: '' })[3], 1);
+  assert.equal(initialDuckGain({ alertActive: 'gift-3', mode: 'none' })[3], 1);
+  assert.equal(initialDuckGain({ alertActive: 'gift-4', mode: 'pause' })[3], 1);
 });

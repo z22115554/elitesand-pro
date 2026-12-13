@@ -66,7 +66,17 @@
         text = tr('home.songKeyPending', null, '分析中…');
       } else if (!result || result.confidence === 'none') {
         root.classList.add('is-unknown');
-        text = tr('home.songKeyUnknown', null, '無法判定');
+        if (state?.status === 'failed' && state.code === 'FFMPEG_MISSING') {
+          text = tr('home.songKeyFfmpegMissing', null, 'FFmpeg 無法使用');
+          note = tr('home.songKeyFfmpegHint', null, '請到設定 › 總覽檢查或補裝 FFmpeg');
+          tips.push(note);
+        } else if (state?.status === 'failed' && state.code === 'AUDIO_MISSING') {
+          text = tr('home.songKeyAudioMissing', null, '音檔遺失');
+          note = tr('home.songKeyAudioHint', null, '請先在歌曲庫補回原音檔');
+          tips.push(note);
+        } else {
+          text = tr('home.songKeyUnknown', null, '無法判定');
+        }
       } else {
         const current = shift();
         const described = Format.describe(result, current);
@@ -115,7 +125,7 @@
     async function requestShift(request, start) {
       if (pendingShift !== request || !canShift()) return;
       try {
-        const url = '/api/song-keys/' + encodeURIComponent(request.trackId) + '/shift-suggestions';
+        const url = '/api/song-keys/' + encodeURIComponent(request.trackId) + '/shift-suggestions?only=' + encodeURIComponent(request.mode);
         const options = { cache: 'no-store', signal: request.controller.signal };
         if (start) Object.assign(options, {
           method: 'POST',
@@ -181,12 +191,13 @@
       const pending = !state || ['queued', 'processing', 'not_analyzed'].includes(state.status);
       if (!trackId || !pending || polls >= POLL_LIMIT) return;
       polls += 1;
-      pollTimer = setTimeout(() => fetchState(token), POLL_MS);
+      const myToken = token;
+      pollTimer = setTimeout(() => fetchState(myToken), POLL_MS);
     }
 
     async function fetchState(myToken) {
       const id = trackId;
-      if (!id) return;
+      if (!id || myToken !== token) return;
       try {
         const res = await fetch('/api/song-keys/' + encodeURIComponent(id), {
           headers: typeof AccessAuth !== 'undefined' ? AccessAuth.headers() : {},
@@ -248,7 +259,9 @@
       });
       SocketClient.on('song-key:update', (update) => {
         if (!update || update.trackId !== trackId) return;
-        state = { status: update.status, result: update.result || null };
+        // 已完成的推播比先前送出的查詢新，舊回覆不能把畫面倒回等待或失敗。
+        if (update.status === 'ready') token += 1;
+        state = { status: update.status, result: update.result || null, code: update.code };
         clearTimeout(pollTimer);
         render();
       });

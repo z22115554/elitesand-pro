@@ -1395,3 +1395,43 @@ test('鏡像模板 P0 固定雙側構圖、語言安全轉換與 deterministic g
     && lyricExtras.includes('if (offsetYRow) offsetYRow.hidden = false;')
     && !lyricExtras.includes('clampedY'), '固定雙側模式應能調整 X/Y，切換模板時保留原本的位移');
 });
+
+test('OBS 重連提示只比較斷線前現有的來源，並保留尚未完成的恢復', () => {
+  const both = { displays: 1, setlists: 1, displayRuntime: {} };
+  const setlistOnly = { displays: 0, setlists: 1, displayRuntime: {} };
+  const empty = { displays: 0, setlists: 0, displayRuntime: {} };
+  const changed = createObsRecoveryToastHarness();
+  changed.emit('connection-change', true);
+  changed.emit('client:counts', both);
+  changed.emit('connection-change', false);
+  changed.emit('connection-change', true);
+  changed.emit('client:counts', both);
+  changed.flushTimers();
+  // Lyrics source was removed while both sides were connected, not lost in the restart.
+  changed.emit('client:counts', setlistOnly);
+  changed.emit('connection-change', false);
+  changed.emit('connection-change', true);
+  changed.emit('client:counts', setlistOnly);
+  changed.flushTimers();
+  eq(changed.toasts.length, 0, '先前正常移除的歌詞來源不應觸發重連警告: ');
+  changed.emit('connection-change', false);
+  changed.emit('connection-change', true);
+  changed.emit('client:counts', empty);
+  changed.flushTimers();
+  eq(changed.toasts.length, 1);
+  ok(changed.toasts[0].message.includes('OBS 歌單來源'), '這次真的遺失的歌單來源仍會提醒: ');
+
+  const flapping = createObsRecoveryToastHarness();
+  flapping.emit('connection-change', true);
+  flapping.emit('client:counts', both);
+  flapping.emit('connection-change', false);
+  flapping.emit('connection-change', true);
+  flapping.emit('client:counts', setlistOnly);
+  // Disconnect again before the first recovery window could finish.
+  flapping.emit('connection-change', false);
+  flapping.emit('connection-change', true);
+  flapping.emit('client:counts', setlistOnly);
+  flapping.flushTimers();
+  eq(flapping.toasts.length, 1);
+  ok(flapping.toasts[0].message.includes('OBS 歌詞來源'), '恢復中的另一輪斷線不應遺忘還在等的來源: ');
+});

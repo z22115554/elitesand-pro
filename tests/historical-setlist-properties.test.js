@@ -1020,3 +1020,35 @@ test('shared drag reorder uses rows’ current positions, and input outside a ha
     assert.ok(Array.from(markers.values()).every(set => set.size === 0));
   }
 });
+
+test('playlist backups restore a deliberately set zero lyric offset without reinterpreting legacy zeroes', () => {
+  const { state } = loadState();
+  state.playState.playlist = [
+    { id: 'explicit-zero', entryId: 'first', title: 'Explicit zero', lrcOffset: 1_250 },
+    { id: 'keep-file-offset', entryId: 'second', title: 'Use file offset', lrcOffset: 1_250 },
+    { id: 'negative-offset', entryId: 'third', title: 'Nonzero override', lrcOffset: 1_250 },
+  ];
+  state.trackOffsets.set('explicit-zero', 0);
+  state.trackOffsets.set('negative-offset', -450);
+
+  let saved;
+  const store = {
+    save(_name, data) { saved = JSON.stringify(data); return 'fixture.json'; },
+    load() { return JSON.parse(saved); },
+  };
+  const f = playlistHandlers({ state, store });
+  assert.equal(f.send('playlist:export-save', 'Fixture').ok, true);
+  state.trackOffsets.clear();
+  assert.equal(f.send('playlist:import-saved', 'fixture.json').ok, true);
+  assert.equal(state.trackOffsets.get('explicit-zero'), 0, 'restored song must not fall back to the file offset');
+  assert.equal(state.trackOffsets.has('keep-file-offset'), false, 'a song with no override retains the file offset');
+  assert.equal(state.trackOffsets.get('negative-offset'), -450);
+  const legacy = JSON.parse(saved);
+  assert.deepEqual(legacy.zeroOffsetTrackIds, ['explicit-zero']);
+  delete legacy.zeroOffsetTrackIds;
+  state.trackOffsets.set('explicit-zero', 400);
+  state.trackOffsets.set('keep-file-offset', 550);
+  assert.equal(f.send('playlist:import', legacy).ok, true);
+  assert.equal(state.trackOffsets.get('explicit-zero'), 400, 'a legacy zero is ambiguous and must not replace an existing override');
+  assert.equal(state.trackOffsets.get('keep-file-offset'), 550);
+});

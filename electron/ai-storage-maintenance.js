@@ -284,7 +284,7 @@ async function fingerprint(root) {
   return { digest: digest(entries), groups: groupsPresent(entries), artefacts: artefactsOf(entries), entries };
 }
 // fingerprint(destination).digest right after a move, derived from the source
-// listing: copyFile keeps sizes and modification times. If the derivation ever
+// listing: the copy keeps sizes and the rounded modification times when supported. If the derivation ever
 // differs from a real fingerprint the quick path is simply not taken.
 // mtimeMs exactly as a non-bigint stat reports it (seconds * 1e3 + the
 // nanosecond remainder / 1e6); dividing the whole nanosecond count differs in
@@ -361,8 +361,8 @@ async function withHashes(root, entries, { onBytes, checkStop } = {}) {
 
 // scanned: stat-only listing of the source with exact modification times,
 // taken before the free-space check. Each file is hashed and then copied (the
-// copy reads it again from the system cache); copyFile keeps the timestamps
-// section-runtime uses to recognise weights it has already verified.
+// copy reads it again from the system cache). Keep the rounded modification
+// time used to recognise weights that section-runtime already verified.
 // The copy is verified by hashing it; the source is re-checked by size and
 // exact modification time, which change on any write. Returns the hashed
 // listing of what was copied, in manifest() form.
@@ -379,7 +379,15 @@ async function copyVerified(source, destination, scanned, report, checkStop = ()
     report.entry(entry.relative);
     const from = path.join(source, entry.relative);
     sums[index] = await hash(from);
-    await fsp.copyFile(from, path.join(destination, entry.relative), fs.constants.COPYFILE_EXCL);
+    const to = path.join(destination, entry.relative);
+    await fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL);
+    if (process.platform !== 'win32') {
+      // The POSIX copy can assign the time of the copy instead of the source
+      // mtime. Preserve the same rounded stamp used by fingerprint().
+      const mtime = new Date(Math.round(msFromNs(entry.mtimeNs)));
+      try { await fsp.lutimes(to, new Date(), mtime); }
+      catch (_) { /* Filesystem cannot preserve it: later verification falls back to the full check. */ }
+    }
     report.bytes(entry.size || 0);
   });
   const before = hashedForm(scanned, sums);
@@ -625,7 +633,7 @@ async function apply(dataDir, active, installRoot, operation, { secure = checkPr
       // (what fingerprint() would compute now) lets "delete the old copy"
       // skip a second full verification while nothing in it has changed.
       // Both copies are now known to be identical, file by file; their quick
-      // fingerprints are the same (copyFile keeps sizes and times).
+      // fingerprints are the same when the destination preserves these times.
       const quick = copiedFingerprint(scanned);
       try { saveSnapshots(dataDir, [[destination, { ...makeSnapshot(destination, before), fingerprint: quick }], [active, before.length ? { ...makeSnapshot(active, before), fingerprint: quick } : null]]); }
       catch (_) { /* snapshots only make later checks stronger */ }

@@ -155,6 +155,7 @@
     if (code === 'GPU_BUSY') return t('sections.gpuBusy');
     if (code === 'GPU_OOM') return t('sections.failedOom');
     if (code === 'TIMEOUT') return t('sections.failedTimeout');
+    if (code === 'NO_OUTPUT') return t('sections.failedNoOutput');
     if (code === 'INPUT_UNREADABLE') return t('sections.failedInput');
     if (code === 'AI_STORAGE_UNAVAILABLE') return t('aiStorage.unavailable');
     const reason = String(message || code || '').trim();

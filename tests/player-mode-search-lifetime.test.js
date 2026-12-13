@@ -1,0 +1,98 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const code = fs.readFileSync(path.join(__dirname, '../public/js/player-mode.js'), 'utf8');
+function section(from, until) {
+  const start = code.indexOf(from);
+  const end = code.indexOf(until, start);
+  assert.ok(start >= 0 && end > start);
+  return code.slice(start, end);
+}
+
+function fixture() {
+  const pending = [], rendered = [], status = [], annotations = [];
+  const context = {
+    AbortController, searchGeneration: 0, searchController: null,
+    view: { kind: 'queue' }, viewItems: [], known: new Map(), t: (key) => key,
+    renderSources() {},
+    renderList: (message) => { status.push({ kind: context.view.kind, message }); },
+    renderAll: () => { rendered.push([context.view.kind, ...context.viewItems.map(item => item.title)]); },
+    send: (type, payload) => {
+      if (type === 'player:annotate') return new Promise(resolve => annotations.push({ payload, resolve }));
+      if (type === 'player:library:list') return { ok: true, items: [{ key: 'L', title: 'Library song' }] };
+      if (type === 'player:playlist:get') return { ok: true, playlist: { items: [{ key: 'P', title: 'Saved song' }] } };
+      throw Error(type);
+    },
+    PinAuth: { fetchWithPin: async () => ({ json: async () => ({ success: true, playlist: { title: 'Account', items: [] } }) }) },
+    window: { AppShared: { requestYouTubeSearch: (_body, update, controller) => new Promise((resolve, reject) => {
+      pending.push({ update, controller, resolve, reject });
+    }) } },
+  };
+  const first = code.includes('  function setListView(') ? '  function setListView(' : '  function openQueue(';
+  vm.runInNewContext(section(first, '  // ═══════════════════════ 登入 YouTube Music') +
+    section('  async function runSearch(', '  // ═══════════════════════ 中間：'), context);
+  return { ...context, pending, rendered, status, annotations, current: () => context.view.kind,
+    controller: () => context.searchController };
+}
+
+test('leaving player search aborts it and a stale rejection cannot remove the queue rows', async () => {
+  const f = fixture();
+  const search = f.runSearch('old keyword');
+  const first = f.pending[0];
+  f.openQueue();
+  first.reject(Error('old timeout'));
+  await search;
+  assert.equal(first.controller.signal.aborted, true);
+  assert.deepEqual(f.rendered, [['queue']]);
+  assert.equal(f.status.some(({ kind }) => kind === 'queue'), false);
+});
+
+test('every other source retires search, including handlers that ignore abort and deliver a batch', async () => {
+  for (const open of ['openLibrary', 'openPlaylist', 'openAccountPlaylist']) {
+    const f = fixture();
+    const search = f.runSearch('old keyword');
+    const first = f.pending[0];
+    await f[open]('selected');
+    first.update({ results: [{ videoId: 'stale', title: 'Do not paint' }] });
+    first.resolve();
+    await search;
+    assert.equal(first.controller.signal.aborted, true);
+    assert.equal(f.annotations.length, 0);
+    assert.notEqual(f.current(), 'search');
+  }
+});
+
+test('new/current search still uses valid results and shows a genuine failure only in its own view', async () => {
+  const f = fixture();
+  const old = f.runSearch('old keyword');
+  const next = f.runSearch('new keyword');
+  assert.equal(f.pending[0].controller.signal.aborted, true);
+  f.pending[0].reject(Error('old timeout'));
+  f.pending[1].update({ results: [{ videoId: 'new', title: 'Current result' }] });
+  f.annotations[0].resolve({ ok: true, items: [{ key: 'yt:new', title: 'Current result' }] });
+  f.pending[1].resolve();
+  await Promise.all([old, next]);
+  assert.equal(f.rendered.at(-1)?.[1], 'Current result');
+
+  const same = f.runSearch('actually fails');
+  f.pending[2].reject(Error('current timeout'));
+  await same;
+  assert.equal(f.status.at(-1)?.message, 'playerMode.empty.searchFailed');
+});
+
+test('an annotation that was already outstanding is ignored after changing sources', async () => {
+  const f = fixture();
+  const search = f.runSearch('first keyword');
+  f.pending[0].update({ results: [{ videoId: 'first', title: 'first result' }] });
+  f.pending[0].resolve();
+  await search;
+  f.openQueue();
+  f.annotations[0].resolve({ ok: true, items: [{ key: 'yt:first', title: 'first result' }] });
+  await Promise.resolve();
+  assert.deepEqual(f.rendered, [['queue']]);
+});

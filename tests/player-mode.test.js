@@ -129,6 +129,43 @@ function makePlayer({ ctx = fakeCtx(), io = fakeIo(), dataDir = freshDir('data')
   return { player, io, ctx, dataDir, audio, library };
 }
 
+test('播放模式的媒體庫只查到可供清單顯示的 2,000 首，略過前面的缺檔並維持既有順序', () => {
+  const entries = Array.from({ length: 10_000 }, (_, i) => ({
+    id: String(i), title: `歌曲 ${i}`, filename: `${i}.mp3`,
+  }));
+  const library = fakeLibraryStore(entries);
+  const checked = new Set();
+  library.audioExists = (filename) => {
+    checked.add(filename);
+    return filename !== '0.mp3' && filename !== '500.mp3';
+  };
+  const { player } = makePlayer({ library });
+  const items = player.libraryItems();
+  assert.equal(items.length, 2_000);
+  assert.deepEqual(items.map((item) => item.key), entries.slice(0, 2_002)
+    .filter((entry) => entry.id !== '0' && entry.id !== '500')
+    .map((entry) => `lib:${entry.id}`));
+  assert.equal(checked.size, 2_002, '不檢查上限後不會顯示的歌曲');
+});
+
+test('未達顯示上限時播放模式的媒體庫仍檢查到最後且重開反映檔案異動', () => {
+  const dir = freshDir('library-reopen');
+  const entries = [
+    { id: 'gone', filename: 'gone.mp3' },
+    { id: 'later', filename: 'later.mp3' },
+    { id: 'last', filename: 'last.mp3' },
+  ];
+  const library = fakeLibraryStore(entries);
+  library.audioExists = (filename) => fs.existsSync(path.join(dir, filename));
+  const { player } = makePlayer({ library });
+  fs.writeFileSync(path.join(dir, 'gone.mp3'), '');
+  fs.writeFileSync(path.join(dir, 'last.mp3'), '');
+  assert.deepEqual(player.libraryItems().map((item) => item.key), ['lib:gone', 'lib:last']);
+  fs.unlinkSync(path.join(dir, 'gone.mp3'));
+  fs.writeFileSync(path.join(dir, 'later.mp3'), '');
+  assert.deepEqual(player.libraryItems().map((item) => item.key), ['lib:later', 'lib:last']);
+});
+
 const yt = (id, extra = {}) => ({ key: `yt:${id}`, title: `歌 ${id}`, channel: '虛構頻道', duration: 200, ...extra });
 
 // ════════════════════════ 佇列 ════════════════════════
@@ -301,6 +338,37 @@ test('暫存：超過上限時從最久沒播的開始刪，正在播／下一�
   assert.equal(cache.usage().bytes, 3000);
 });
 
+test('暫存：乾淨重開不寫索引，也不覆蓋上一次可用的索引備份', (t) => {
+  const dir = freshDir('cache');
+  const cache = createPlayerCache({ dir });
+  cache.load();
+  addFake(cache, dir, 'aaaaaaaa', 10);
+  addFake(cache, dir, 'bbbbbbbb', 20);
+  const index = path.join(dir, 'index.json');
+  const previous = index + '.last-good';
+  const mainBefore = fs.readFileSync(index, 'utf8');
+  const backupBefore = fs.readFileSync(previous, 'utf8');
+  assert.deepEqual(Object.keys(JSON.parse(backupBefore).entries), ['aaaaaaaa']);
+  const orphan = path.join(dir, 'zzzzzzzz.part');
+  fs.writeFileSync(orphan, '沒有登記的半成品');
+  const rename = fs.renameSync;
+  const writes = [];
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === index || to === previous) writes.push(to);
+    return rename(from, to);
+  });
+
+  const reloaded = createPlayerCache({ dir });
+  assert.equal(reloaded.load(), 2);
+  assert.deepEqual(reloaded.ids(), ['aaaaaaaa', 'bbbbbbbb']);
+  assert.equal(reloaded.usage().bytes, 30);
+  assert.equal(reloaded.readLyrics('bbbbbbbb').lyrics, LRC);
+  assert.equal(fs.existsSync(orphan), false, '乾淨索引仍照常清掉未登記的半成品');
+  assert.equal(writes.length, 0, '未變更的索引與備份都不重寫');
+  assert.equal(fs.readFileSync(index, 'utf8'), mainBefore);
+  assert.equal(fs.readFileSync(previous, 'utf8'), backupBefore);
+});
+
 test('暫存：重開程式後還在；檔案不見的項目與半成品會清掉', () => {
   const dir = freshDir('cache');
   const cache = createPlayerCache({ dir });
@@ -314,6 +382,7 @@ test('暫存：重開程式後還在；檔案不見的項目與半成品會清�
   const reloaded = createPlayerCache({ dir });
   reloaded.load();
   assert.deepEqual(reloaded.ids(), ['aaaaaaaa']);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')).entries), ['aaaaaaaa'], '缺檔會修正磁碟索引');
   assert.equal(reloaded.readLyrics('aaaaaaaa').lyrics, LRC);
   assert.equal(fs.existsSync(path.join(dir, 'zzzzzzzz.part')), false);
   assert.equal(fs.existsSync(path.join(dir, 'notes.txt')), true, '不是暫存產生的檔案不碰');
@@ -366,6 +435,111 @@ test('我的歌單：貼上清單連結會存標題與首數，重開後還在�
   assert.equal(audio.calls.playlists.length, 1);
   assert.equal(reopened.removePlaylist(list[0].id).ok, true);
   assert.equal(reopened.panelState().playlists.length, 0);
+});
+
+function deferredPlaylistRead() {
+  let resolve, reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+test('我的歌單：同一連結同時送到本機 API，只讀一次並返回同一份已存歌單', { timeout: 10000 }, async (t) => {
+  const express = require('express');
+  const { once } = require('node:events');
+  const playerModule = require('../server/services/player-mode');
+  const readGate = deferredPlaylistRead();
+  const requestsEntered = deferredPlaylistRead();
+  const audio = fakeAudioProcessor();
+  const seen = [];
+  audio.getPlaylistDetails = async url => {
+    seen.push(url);
+    return readGate.promise;
+  };
+  const { player, dataDir, io } = makePlayer({ audio });
+  const original = player.addPlaylist;
+  let entered = 0;
+  const stateBefore = io.count(CONTROL_ROOM, 'player:state');
+  t.mock.method(player, 'addPlaylist', (url) => {
+    if (++entered === 4) requestsEntered.resolve();
+    return original(url);
+  });
+  playerModule.setActive(player);
+  t.after(() => playerModule.setActive(null));
+  const app = express();
+  app.use(express.json());
+  app.use('/api', require('../server/routes/api/player-mode'));
+  const http = app.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  t.after(() => { readGate.resolve({ entries: [] }); http.closeAllConnections(); return new Promise(done => http.close(done)); });
+  const endpoint = 'http://127.0.0.1:' + http.address().port + '/api/player/playlists';
+  const post = async (url) => {
+    const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+    return { status: res.status, body: await res.json() };
+  };
+  const requests = ['www.youtube.com', 'music.youtube.com', 'www.youtube.com', 'music.youtube.com']
+    .map((host, i) => post('https://' + host + '/playlist?list=PLshared1234&si=' + i));
+  await requestsEntered.promise;
+  readGate.resolve({ title: '測試歌單', entries: [{ id: 'aaaaaaaa', title: '一' }] });
+  const result = await Promise.all(requests);
+  assert.equal(seen.length, 1);
+  assert.ok(result.every(x => x.status === 200 && x.body.success === true));
+  const ids = result.map(x => x.body.playlist.id);
+  assert.equal(new Set(ids).size, 1);
+  assert.equal(result.filter(x => x.body.existing === false).length, 1);
+  assert.equal(result.filter(x => x.body.existing === true).length, 3);
+  assert.equal(io.count(CONTROL_ROOM, 'player:state') - stateBefore, 1);
+  assert.deepEqual(makePlayer({ audio, dataDir }).player.panelState().playlists.map(x => x.id), [ids[0]]);
+});
+
+test('我的歌單：同一連結共用的讀取失敗或為空，下一次仍可重試', async () => {
+  const gates = [];
+  const audio = fakeAudioProcessor();
+  audio.getPlaylistDetails = () => {
+    const gate = deferredPlaylistRead();
+    gates.push(gate);
+    return gate.promise;
+  };
+  const { player } = makePlayer({ audio });
+  const link = 'https://www.youtube.com/playlist?list=PLretry1234';
+  const first = [player.addPlaylist(link), player.addPlaylist(link)];
+  for (const gate of gates) gate.reject(new Error('fixture network error'));
+  const rejected = await Promise.allSettled(first);
+  assert.ok(rejected.every(x => x.status === 'rejected'));
+  assert.equal(gates.length, 1);
+  const empty = player.addPlaylist(link);
+  gates[1].resolve({ title: '空歌單', entries: [] });
+  assert.deepEqual(await empty, { ok: false, code: 'EMPTY_PLAYLIST' });
+  const retry = player.addPlaylist(link);
+  gates[2].resolve({ title: '有曲目', entries: [{ id: 'aaaaaaaa', title: '一' }] });
+  const result = await retry;
+  assert.equal(result.ok, true);
+  assert.deepEqual(player.panelState().playlists.map(x => x.id), [result.playlist.id]);
+});
+
+test('我的歌單：不同歌單同時讀取，最後一個名額只存先完成的一份', async () => {
+  const audio = fakeAudioProcessor();
+  const hold = new Map();
+  const details = { title: '測試歌單', entries: [{ id: 'aaaaaaaa', title: '一' }] };
+  audio.getPlaylistDetails = async (url) => {
+    const id = new URL(url).searchParams.get('list');
+    if (id.startsWith('PLsaved')) return details;
+    const gate = deferredPlaylistRead();
+    hold.set(id, gate);
+    return gate.promise;
+  };
+  const { player, dataDir } = makePlayer({ audio });
+  const link = id => 'https://www.youtube.com/playlist?list=' + id;
+  for (let n = 0; n < 49; n++) assert.equal((await player.addPlaylist(link('PLsaved' + n))).ok, true);
+  const slow = player.addPlaylist(link('PLlastSlotA'));
+  const fast = player.addPlaylist(link('PLlastSlotB'));
+  hold.get('PLlastSlotB').resolve(details);
+  const winner = await fast;
+  assert.equal(winner.ok, true);
+  hold.get('PLlastSlotA').resolve(details);
+  assert.deepEqual(await slow, { ok: false, code: 'TOO_MANY_PLAYLISTS' });
+  const saved = makePlayer({ audio, dataDir }).player.panelState().playlists;
+  assert.equal(saved.length, 50);
+  assert.equal(saved.at(-1).id, winner.playlist.id);
 });
 
 test('網址判斷：單曲（含清單裡的一首、自動合輯）＝播放；只有 list= 才是歌單', () => {
@@ -919,6 +1093,45 @@ test('D.1：歌單一到，還沒下載的歌就用匯入同一套規則顯示�
   assert.equal(reopened.getPlaylist(added.playlist.id).items[1].title, '夜行列車 2:47');
 });
 
+test('batch playback keeps metadata precedence across pasted and account playlists, including duplicate and local tracks', async (t) => {
+  const sources = require('../server/services/player-mode-sources');
+  sources.setAccountProvider({
+    available: () => true,
+    listPlaylists: async () => [{ id: 'PLbenchMine', title: '帳號測試', kind: 'playlist' }],
+  });
+  t.after(() => sources.setAccountProvider(null));
+  const entry = (id, title) => ({ id, title, channel: '虛構頻道' });
+  const dataDir = freshDir('batch-metadata');
+  fs.writeFileSync(path.join(dataDir, 'player-mode.json'), JSON.stringify({
+    schemaVersion: 1,
+    mode: 'live',
+    playlists: [
+      { id: 'first', url: 'https://www.youtube.com/playlist?list=PLbenchFirst', entries: [entry('bbbbbbbb', '第一份歌單'), entry('bbbbbbbb', '不採用的重複項')] },
+      { id: 'second', url: 'https://www.youtube.com/playlist?list=PLbenchSecond', entries: [entry('bbbbbbbb', '第二份歌單')] },
+    ],
+  }));
+  const audio = fakeAudioProcessor({ playlists: {
+    PLbenchMine: { title: '帳號測試', entries: [entry('bbbbbbbb', '帳號內的重複歌'), entry('cccccccc', '僅帳號有')] },
+  } });
+  const { player } = makePlayer({ audio, dataDir });
+  assert.equal((await player.openAccountPlaylist('PLbenchMine')).ok, true);
+  const items = [
+    yt('bbbbbbbb', { title: '較少的面板資料' }),
+    { key: 'lib:local-batch', title: '本機曲目' },
+    yt('cccccccc', { title: '較少的面板資料' }),
+    yt('bbbbbbbb', { title: '重複面板項目' }),
+    yt('dddddddd', { title: '僅本次輸入有' }),
+  ];
+  assert.deepEqual(player.playItems(items, 'yt:cccccccc'), { ok: true, key: 'yt:cccccccc' });
+  assert.deepEqual(player.panelState().queue.items.map(x => [x.key, x.title]), [
+    ['yt:bbbbbbbb', '第一份歌單'],
+    ['lib:local-batch', '本機曲目'],
+    ['yt:cccccccc', '僅帳號有'],
+    ['yt:dddddddd', '僅本次輸入有'],
+  ]);
+  assert.deepEqual(audio.calls.fetch, []);
+});
+
 test('Phase 2 D.1：搜尋結果也跟歌單一樣先顯示整理過的「歌名／歌手」；原始標題帶著走，黑名單照原始標題比', () => {
   const AudioProcessor = require('../server/services/audio-processor');
   const audio = fakeAudioProcessor();
@@ -947,3 +1160,139 @@ test('快速連點：伺服器依序處理，最後一下為準', () => {
 });
 
 test.after(() => { try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch (_) { /* ignore */ } });
+
+test('面板重複整理就緒的暫存歌曲時不重讀歌詞，仍反映歌詞換檔和刪除', async (t) => {
+  const dataDir = freshDir('lyric-status');
+  const dir = path.join(dataDir, 'player-cache');
+  fs.mkdirSync(dir);
+  const cache = createPlayerCache({ dir });
+  const ids = Array.from({ length: 12 }, (_, i) => 'statussong' + String(i).padStart(2, '0'));
+  const line = { lyrics: LRC, lyricsType: 'lrc', parsedLyrics: [{ time: 1000, text: '第一句' }] };
+  const word = { lyrics: LRC, lyricsType: 'krc', parsedLyrics: [{ time: 1000, text: '第一句', words: [{ text: '第一' }, { text: '句' }] }] };
+  for (const id of ids) {
+    const filename = id + '.mp3';
+    fs.writeFileSync(path.join(dir, filename), Buffer.alloc(64));
+    cache.add(id, { filename, ...line });
+  }
+  const { player } = makePlayer({ dataDir });
+  player.setMode('player');
+  await player.playItems(ids.map(id => yt(id)), 'yt:' + ids[0]);
+  const sidecar = path.join(dir, ids[2] + '.lyrics.json');
+  const levels = () => player.panelState().queue.items.map(r => r.lyricLevel);
+  assert.deepEqual(levels(), ids.map(() => 'line'));
+  const readFileSync = fs.readFileSync;
+  let lyricReads = 0;
+  const spy = t.mock.method(fs, 'readFileSync', function (file, ...options) {
+    if (typeof file === 'string' && file.startsWith(dir) && file.endsWith('.lyrics.json')) lyricReads++;
+    return readFileSync.call(this, file, ...options);
+  });
+  for (let i = 0; i < 4; i++) assert.deepEqual(levels(), ids.map(() => 'line'));
+  const repeatReads = lyricReads;
+  fs.writeFileSync(sidecar, JSON.stringify(word));
+  assert.equal(levels()[2], 'word');
+  fs.unlinkSync(sidecar);
+  assert.equal(levels()[2], 'none');
+  fs.writeFileSync(sidecar, JSON.stringify(line));
+  assert.equal(levels()[2], 'line');
+  spy.mock.restore();
+  assert.equal(repeatReads, 0, 'unchanged sidecars need no repeat read/parse');
+});
+
+test('本機暫存的歌詞徽章跟隨補寫、覆寫、淘汰與重新載入', () => {
+  const dir = freshDir('lyric-label-mutations');
+  const cache = createPlayerCache({ dir });
+  const id = 'statuslyric';
+  const filename = id + '.mp3';
+  const line = { lyrics: LRC, lyricsType: 'lrc' };
+  const word = { lyrics: LRC, lyricsType: 'krc' };
+  fs.writeFileSync(path.join(dir, filename), Buffer.alloc(64));
+  cache.add(id, { filename, ...line });
+  assert.equal(cache.readLyricLevel(id), 'line');
+  assert.equal(cache.readLyricLevel(id), 'line');
+  cache.applyDetails(id, word);
+  assert.equal(cache.readLyricLevel(id), 'word');
+  cache.writeLyrics(id, {});
+  assert.equal(cache.readLyricLevel(id), 'none');
+  cache.load();
+  assert.equal(cache.readLyricLevel(id), 'none');
+  cache.writeLyrics(id, line);
+  assert.equal(cache.readLyricLevel(id), 'line');
+  cache.remove(id);
+  assert.equal(cache.readLyricLevel(id), 'none');
+  fs.writeFileSync(path.join(dir, filename), Buffer.alloc(64));
+  cache.add(id, { filename, ...word });
+  assert.equal(cache.readLyricLevel(id), 'word');
+});
+
+test('我的歌單：本機 API 忽略被較新刷新取代或連結已移除的舊回覆', { timeout: 10000 }, async (t) => {
+  const express = require('express');
+  const { once } = require('node:events');
+  const playerModule = require('../server/services/player-mode');
+  const audio = fakeAudioProcessor();
+  const details = (title, id) => ({ title, entries: [{ title, id }] });
+  const requests = [];
+  let onRead;
+  audio.getPlaylistDetails = () => new Promise((resolve, reject) => {
+    requests.push({ resolve, reject });
+    onRead?.();
+  });
+  const { player, dataDir, io } = makePlayer({ audio });
+  const url = 'https://www.youtube.com/playlist?list=PLrefreshRace';
+  const adding = player.addPlaylist(url);
+  requests.shift().resolve(details('原本', 'aaaaaaaa'));
+  const id = (await adding).playlist.id;
+
+  playerModule.setActive(player);
+  t.after(() => playerModule.setActive(null));
+  const app = express();
+  app.use('/api', require('../server/routes/api/player-mode'));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    for (const request of requests.splice(0)) request.resolve({ entries: [] });
+    server.closeAllConnections();
+    return new Promise(done => server.close(done));
+  });
+  const root = 'http://127.0.0.1:' + server.address().port + '/api/player/playlists/';
+  async function refresh(id) {
+    const read = new Promise(resolve => { onRead = resolve; });
+    const reply = fetch(root + id + '/refresh', { method: 'POST' }).then(async res => ({ status: res.status, ...await res.json() }));
+    await read;
+    return { reply, upstream: requests[requests.length - 1] };
+  }
+  const count = () => io.count(CONTROL_ROOM, 'player:state');
+  const before = count();
+  const first = await refresh(id);
+  const second = await refresh(id);
+  second.upstream.resolve(details('較新的清單', 'bbbbbbbb'));
+  assert.equal((await second.reply).status, 200);
+  first.upstream.resolve(details('晚到的舊清單', 'cccccccc'));
+  assert.deepEqual(await first.reply, { status: 400, success: false, code: 'PLAYLIST_REFRESH_SUPERSEDED' });
+  assert.equal(count() - before, 1);
+  const savedItems = () => makePlayer({ audio, dataDir }).player.getPlaylist(id)?.items.map(item => item.key);
+  assert.deepEqual(savedItems(), ['yt:bbbbbbbb']);
+
+  const slow = await refresh(id);
+  const empty = await refresh(id);
+  empty.upstream.resolve({ entries: [] });
+  assert.equal((await empty.reply).code, 'EMPTY_PLAYLIST');
+  slow.upstream.reject(new Error('stale fixture failure'));
+  assert.equal((await slow.reply).code, 'PLAYLIST_REFRESH_SUPERSEDED');
+  assert.deepEqual(savedItems(), ['yt:bbbbbbbb']);
+
+  const failed = await refresh(id);
+  failed.upstream.reject(new Error('current fixture failure'));
+  assert.equal((await failed.reply).code, 'PLAYLIST_READ_FAILED');
+  const retry = await refresh(id);
+  retry.upstream.resolve(details('重試成功', 'dddddddd'));
+  assert.equal((await retry.reply).status, 200);
+  assert.deepEqual(savedItems(), ['yt:dddddddd']);
+
+  const whileRemoved = await refresh(id);
+  assert.equal(player.removePlaylist(id).ok, true);
+  const afterRemove = count();
+  whileRemoved.upstream.resolve(details('已移除的清單', 'eeeeeeee'));
+  assert.equal((await whileRemoved.reply).code, 'PLAYLIST_REFRESH_SUPERSEDED');
+  assert.equal(count(), afterRemove);
+  assert.equal(savedItems(), undefined);
+});

@@ -1,0 +1,193 @@
+'use strict';
+
+/**
+ * API 路由：換機本機備份匯出與安全排程還原（Step 1：不需帳號）。
+ * 由 server/routes/api.js 掛載在 /api 底下。
+ *
+ * 安全原則：
+ * - 每條路由一律掛 requirePin（鐵則 15）。
+ * - stage-restore 與 cancel-restore 額外限本機桌面 loopback（手機遙控器不可覆寫桌面資料）。
+ * - 播放中（直播模式或播放模式）禁止 stage-restore，回 409 stop_playback_first。
+ * - 還原不會在執行中覆寫任何檔案，而是暫存至 pending-backup-restore/，等下次啟動前套用。
+ */
+
+const express = require('express');
+const { dataDir: defaultDataDir } = require('../../utils/app-paths');
+const { APP_VERSION: defaultAppVersion } = require('../../utils/app-version');
+const { createLogger } = require('../../utils/logger');
+const defaultRequirePin = require('../../middleware/require-pin');
+const { getClientAddress, isLoopbackAddress } = require('../../utils/pin-setup-policy');
+const {
+  inspectCurrentData,
+  createBackupBuffer,
+  inspectBackupBuffer,
+} = require('../../services/backup-archive');
+const {
+  stageRestore,
+  getPendingRestoreStatus,
+  cancelPendingRestore,
+  ackPendingClientPrefs,
+} = require('../../services/backup-restore-apply');
+
+const log = createLogger('BackupAPI');
+
+const rawZipParser = express.raw({
+  type: ['application/zip', 'application/octet-stream'],
+  limit: '128mb',
+});
+
+function defaultFlushStores() {
+  for (const mod of [
+    '../../services/state-store',
+    '../../services/library-store',
+    '../../services/saved-playlists',
+    '../../services/bgm-playlist',
+    '../../services/song-notes',
+  ]) {
+    try { require(mod).saveNow?.(); } catch (_) { /* best effort */ }
+  }
+  try { require('../../services/player-mode').getActive()?.saveNow?.(); } catch (_) { /* best effort */ }
+}
+
+function createBackupRouter(options = {}) {
+  const router = express.Router();
+  const dataDir = options.dataDir || defaultDataDir;
+  const appVersion = options.appVersion || defaultAppVersion;
+  const requirePin = options.requirePin || defaultRequirePin;
+  const flushStores = options.flushStores !== undefined
+    ? options.flushStores
+    : (options.dataDir ? null : defaultFlushStores);
+
+  function checkPlaybackActive(req) {
+    const probe = options.isPlaybackActive || req.app?.locals?.isPlaybackActive;
+    if (typeof probe !== 'function') return false;
+    try { return !!probe(); } catch (_) { return false; }
+  }
+
+  function requireLoopback(req, res, next) {
+    if (!isLoopbackAddress(getClientAddress(req))) {
+      return res.status(403).json({
+        ok: false,
+        code: 'LOCAL_DESKTOP_REQUIRED',
+        error: '備份還原只能在這台電腦上的 Elitesand Pro 面板操作。',
+      });
+    }
+    next();
+  }
+
+  // ─── 查詢目前可備份摘要、排程狀態、上次還原結果、待套用前端偏好 ───
+  router.get('/backup/status', requirePin, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const summary = inspectCurrentData({ dataDir });
+      const restore = getPendingRestoreStatus({ dataDir });
+      res.json({
+        ok: true,
+        summary,
+        pendingRestore: restore.pending ? restore.plan : null,
+        lastRestoreResult: restore.lastResult,
+        pendingClientPrefs: restore.pendingClientPrefs,
+        isLoopback: isLoopbackAddress(getClientAddress(req)),
+      });
+    } catch (err) {
+      log.error('讀取備份狀態失敗', err);
+      res.status(500).json({ ok: false, code: 'BACKUP_STATUS_FAILED', error: '無法讀取備份狀態。' });
+    }
+  });
+
+  // ─── 匯出備份檔 (.zip) ───
+  router.post('/backup/export', requirePin, (req, res) => {
+    try {
+      if (typeof flushStores === 'function') flushStores();
+      const clientPrefs = req.body && typeof req.body === 'object' ? req.body.clientPrefs : {};
+      const bundle = createBackupBuffer({ dataDir, appVersion, clientPrefs });
+      res.set('Cache-Control', 'no-store');
+      res.type('application/zip');
+      res.attachment(bundle.filename);
+      res.send(bundle.buffer);
+      log.info(`已匯出換機備份檔：${bundle.filename}（歌曲 ${bundle.manifest.counts.songs}、歌詞 ${bundle.manifest.counts.lyrics}）`);
+    } catch (err) {
+      log.error('匯出換機備份檔失敗', err);
+      res.status(500).json({ ok: false, code: 'BACKUP_EXPORT_FAILED', error: '無法建立備份檔，請稍後再試。' });
+    }
+  });
+
+  // ─── 檢驗並預覽備份檔（不寫入磁碟）───
+  router.post('/backup/inspect', requirePin, rawZipParser, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!buffer || buffer.length === 0) {
+        return res.status(400).json({ ok: false, code: 'NO_FILE', error: '請選擇要檢查的 .zip 備份檔。' });
+      }
+      const result = inspectBackupBuffer(buffer, { currentAppVersion: appVersion });
+      if (!result.ok) {
+        return res.status(400).json({ ok: false, code: result.code, error: result.error });
+      }
+      const preview = { ...result };
+      delete preview._manifest;
+      res.json({ ok: true, preview });
+    } catch (err) {
+      log.error('檢查備份檔失敗', err);
+      res.status(500).json({ ok: false, code: 'BACKUP_INSPECT_FAILED', error: '無法檢查備份檔。' });
+    }
+  });
+
+  // ─── 排程還原（限本機桌面、播放中封鎖；下次啟動前套用）───
+  router.post('/backup/stage-restore', requirePin, requireLoopback, rawZipParser, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      if (checkPlaybackActive(req)) {
+        return res.status(409).json({
+          ok: false,
+          code: 'stop_playback_first',
+          error: '請先停止目前播放（直播或播放模式），再排程還原備份。',
+        });
+      }
+      const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!buffer || buffer.length === 0) {
+        return res.status(400).json({ ok: false, code: 'NO_FILE', error: '請選擇要還原的 .zip 備份檔。' });
+      }
+      const staged = stageRestore({ dataDir, buffer, currentAppVersion: appVersion });
+      if (!staged.ok) {
+        return res.status(400).json({ ok: false, code: staged.code, error: staged.error });
+      }
+      log.info(`已排程換機備份還原（來源版本 v${staged.preview.appVersion}，將於下次啟動前套用）`);
+      res.json(staged);
+    } catch (err) {
+      log.error('排程備份還原失敗', err);
+      res.status(500).json({ ok: false, code: 'BACKUP_STAGE_FAILED', error: '無法排程還原備份，請檢查磁碟空間或權限。' });
+    }
+  });
+
+  // ─── 取消已排程的還原（限本機桌面）───
+  router.post('/backup/cancel-restore', requirePin, requireLoopback, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const result = cancelPendingRestore({ dataDir });
+      if (result.cancelled) log.info('已取消排程中的換機備份還原');
+      res.json(result);
+    } catch (err) {
+      log.error('取消排程還原失敗', err);
+      res.status(500).json({ ok: false, code: 'BACKUP_CANCEL_FAILED', error: '無法取消還原排程。' });
+    }
+  });
+
+  // ─── 面板套用完待套用瀏覽器偏好後清除旗標 ───
+  router.post('/backup/ack-client-prefs', requirePin, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const dismissLastResult = req.body?.dismissLastResult === true;
+      res.json(ackPendingClientPrefs({ dataDir, dismissLastResult }));
+    } catch (err) {
+      log.warn(`清除待套用前端偏好失敗：${err.message}`);
+      res.status(500).json({ ok: false, code: 'BACKUP_ACK_FAILED', error: '無法更新還原狀態。' });
+    }
+  });
+
+  return router;
+}
+
+const defaultRouter = createBackupRouter();
+defaultRouter.createBackupRouter = createBackupRouter;
+module.exports = defaultRouter;

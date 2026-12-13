@@ -167,8 +167,13 @@ router.get('/player/account', requirePin, desktopOnly, async (req, res) => {
   const service = account();
   if (!service) return accountUnavailable(res);
   const status = await service.refreshStatus();
-  service.ensurePlaylistsOnce();
   res.set('Cache-Control', 'no-store');
+  // 直播匯入的確認視窗只讀本機狀態，尚未取得同意，不觸發帳號歌單請求。
+  if (req.query?.statusOnly === '1') {
+    const { signedIn, signingIn, sessionGeneration, code, outcome } = status;
+    return res.json({ success: true, account: { signedIn, signingIn, sessionGeneration, code, outcome } });
+  }
+  service.ensurePlaylistsOnce();
   res.json({ success: true, account: service.publicStatus ? service.publicStatus() : status });
 });
 

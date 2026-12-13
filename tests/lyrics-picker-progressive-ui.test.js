@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const src = fs.readFileSync(path.join(__dirname, '../public/js/lyric-extras.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '../public/js/lyric-extras.js'), 'utf8').replace(/\r\n/g, '\n');
 const start = src.indexOf('  let pickerCurrentTrack = null;');
 const end = src.indexOf('  // ═══════════════════════════════════════════\n  // 工具');
 assert.ok(start > 0 && end > start, '找得到選擇器那一段');
@@ -317,4 +317,45 @@ test('伺服器兩分鐘內查過同樣的字（只送一次 done）：整批畫
   assert.deepEqual(h.sources(), ['BetterLyrics', '酷狗音樂']);
   assert.ok(h.body.children[0].classList.contains('picker-health-notice'));
   assert.equal(h.status(), null);
+});
+
+
+test('updated track duration does not reuse candidates cached before the duration was known', async () => {
+  const h = page();
+  h.picker.open({ ...TRACK, duration: 0 });
+  const unknown = h.requests[0];
+  unknown.send({ type: 'done', success: true, candidates: [candidate('long', 'betterlyrics', '長版本', 0)] });
+  unknown.close(); await h.tick();
+  h.picker.close();
+  h.picker.open({ ...TRACK, duration: 0 });
+  assert.equal(h.requests.length, 1, 'unchanged duration still reuses the cache');
+  h.picker.close();
+
+  h.picker.open({ ...TRACK, duration: 195.25 });
+  assert.deepEqual(h.requests.map(r => r.payload.duration), [0, 195]);
+  assert.equal(h.cards().length, 0, 'old candidates are not selectable while the new duration is checked');
+  const known = h.requests[1];
+  known.send({ type: 'done', success: true, candidates: [candidate('short', 'betterlyrics', '短版本', 0, { durationMatch: true })] });
+  known.close(); await h.tick();
+  assert.deepEqual(h.sources(), ['短版本']);
+  assert.match(h.cards()[0].innerHTML, /時長吻合/);
+  h.picker.close();
+  h.picker.open({ ...TRACK, duration: 195.49 });
+  assert.equal(h.requests.length, 2, 'equivalent rounded requests share the same result');
+  assert.deepEqual(h.sources(), ['短版本']);
+});
+
+test('reopening for a corrected duration replaces an in-flight query with otherwise identical inputs', async () => {
+  const h = page();
+  h.picker.open(TRACK);
+  h.requests[0].send({ type: 'update', success: true, candidates: [candidate('short', 'betterlyrics', '舊時長', 0)] });
+  await h.tick();
+  h.picker.close();
+  h.picker.open({ ...TRACK, duration: 239 });
+  assert.deepEqual(h.requests.map(r => r.payload.duration), [200, 239]);
+  assert.equal(h.requests[0].aborted, true);
+  assert.equal(h.cards().length, 0);
+  h.requests[1].send({ type: 'done', success: true, candidates: [candidate('long', 'betterlyrics', '新時長', 0)] });
+  h.requests[1].close(); await h.tick();
+  assert.deepEqual(h.sources(), ['新時長']);
 });

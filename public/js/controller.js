@@ -66,6 +66,7 @@
     lyricsFileInput: document.getElementById('lyrics-file-input'),
     lyricsPasteModal: document.getElementById('lyrics-paste-modal'),
     lyricsPasteTextarea: document.getElementById('lyrics-paste-textarea'),
+    lyricsPasteTrack: document.getElementById('lyrics-paste-track'),
     lyricsPasteConfirm: document.getElementById('lyrics-paste-confirm'),
     lyricsPasteCancel: document.getElementById('lyrics-paste-cancel'),
     // Phase 7: Pitch/Speed
@@ -95,7 +96,7 @@
   let currentOffsetMs = 0;
   let currentPitchShift = 0;
   let currentPlaybackRate = 1.0;
-  let lastDuration = 0; // 由 lyrics:sync 取得，供進度條與拖曳跳轉換算
+  let lastDuration = 0; // 只保留目前歌曲的時長；實際播放器的同步可更新媒體庫資料。
   let lyricSettings = {};
 
   // controller 重開時只會拿到目前歌曲物件和清單摘要；索引不能沿用舊分頁的值。
@@ -367,16 +368,28 @@
     SocketClient.send('play:next');
   });
 
-  // 進度條點擊跳轉（換算成秒，與面板一致）
+  function updateSeekDuration(duration) {
+    lastDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+    dom.timeTotal.textContent = formatTime(lastDuration);
+  }
+
+  function renderProgress(seconds) {
+    const time = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    dom.timeCurrent.textContent = formatTime(time);
+    if (dom.progressFill) {
+      const pct = lastDuration ? Math.min(100, time / lastDuration * 100) : 0;
+      dom.progressFill.style.width = pct + '%';
+    }
+  }
+
+  // 進度條點擊跳轉：切歌後不能用上一首的時長換算。
   dom.progressTrack.addEventListener('click', (e) => {
-    if (!lastDuration) return; // 尚未取得時長就不跳轉
+    if (!currentTrackId || !lastDuration) return;
     const rect = dom.progressTrack.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const seconds = ratio * lastDuration;
-    SocketClient.send('play:seek', seconds);
-    // 樂觀更新本地顯示，操作更跟手
-    if (dom.progressFill) dom.progressFill.style.width = (ratio * 100) + '%';
-    dom.timeCurrent.textContent = formatTime(seconds);
+    SocketClient.send('play:seek', { time: seconds, trackId: currentTrackId });
+    renderProgress(seconds);
   });
 
   // ═══════════════════════════════════════════
@@ -439,27 +452,31 @@
   // Phase 5: 手動歌詞補救
   // ═══════════════════════════════════════════
 
+  let lyricsFileTrackId = null;
   if (dom.btnLyricsDrop) {
     dom.btnLyricsDrop.addEventListener('click', () => {
-      if (dom.lyricsFileInput) dom.lyricsFileInput.click();
+      // The host can change songs while the phone's file picker is open.
+      lyricsFileTrackId = playlist[currentTrackIndex]?.id || null;
+      if (!lyricsFileTrackId) {
+        showToast(t('controller.chooseTrack'), 'error');
+        return;
+      }
+      dom.lyricsFileInput?.click();
     });
   }
 
   if (dom.lyricsFileInput) {
+    dom.lyricsFileInput.addEventListener('cancel', () => { lyricsFileTrackId = null; });
     dom.lyricsFileInput.addEventListener('change', () => {
       const file = dom.lyricsFileInput.files[0];
-      if (file) uploadLyricsFile(file);
+      const trackId = lyricsFileTrackId;
+      lyricsFileTrackId = null;
       dom.lyricsFileInput.value = '';
+      if (file && trackId) uploadLyricsFile(file, trackId);
     });
   }
 
-  async function uploadLyricsFile(file) {
-    const trackId = playlist[currentTrackIndex] ? playlist[currentTrackIndex].id : null;
-    if (!trackId) {
-      showToast(t('controller.chooseTrack'), 'error');
-      return;
-    }
-
+  async function uploadLyricsFile(file, trackId) {
     const formData = new FormData();
     formData.append('lyrics', file);
     formData.append('locale', window.I18n?.current?.() || '');
@@ -473,13 +490,18 @@
       const data = await res.json();
 
       if (data.success) {
-        SocketClient.send('lyrics:manual', {
+        const sent = SocketClient.send('lyrics:manual', {
           trackId,
           lyrics: data.lyrics,
           lyricsType: data.lyricsType,
           parsedLyrics: data.parsedLyrics,
         });
-        showToast(t('controller.lyricsLoaded', { count: data.lineCount }), 'success');
+        // Local parsing and sending the event are not server confirmation.
+        if (!sent) {
+          showToast(t('controller.lyricsFileNotSent'), 'warning');
+          return;
+        }
+        showToast(t('controller.lyricsFileSent', { count: data.lineCount }), 'info');
 
         // 更新本地 playlist
         const track = playlist.find(t => t.id === trackId);
@@ -497,15 +519,28 @@
     }
   }
 
+  let lyricsPasteSession = null;
+
+  function closeLyricsPaste() {
+    lyricsPasteSession = null;
+    dom.lyricsPasteModal?.classList.remove('active');
+  }
+
   if (dom.btnLyricsPaste) {
     dom.btnLyricsPaste.addEventListener('click', () => {
-      const trackId = playlist[currentTrackIndex] ? playlist[currentTrackIndex].id : null;
-      if (!trackId) {
+      const track = playlist[currentTrackIndex];
+      if (!track?.id) {
         showToast(t('controller.chooseTrack'), 'error');
         return;
       }
       if (dom.lyricsPasteModal) {
+        lyricsPasteSession = { trackId: track.id };
+        if (dom.lyricsPasteTrack) {
+          dom.lyricsPasteTrack.textContent = track.title || t('player.unknownTrack');
+        }
+        if (dom.lyricsPasteConfirm) dom.lyricsPasteConfirm.disabled = false;
         dom.lyricsPasteModal.classList.add('active');
+        dom.lyricsPasteTextarea.disabled = false;
         dom.lyricsPasteTextarea.value = '';
         dom.lyricsPasteTextarea.focus();
       }
@@ -514,14 +549,18 @@
 
   if (dom.lyricsPasteConfirm) {
     dom.lyricsPasteConfirm.addEventListener('click', async () => {
+      const session = lyricsPasteSession;
+      if (!session || session.pending) return;
       const content = dom.lyricsPasteTextarea ? dom.lyricsPasteTextarea.value.trim() : '';
       if (!content) {
         showToast(t('controller.enterLyrics'), 'error');
         return;
       }
 
-      const trackId = playlist[currentTrackIndex] ? playlist[currentTrackIndex].id : null;
-      if (!trackId) return;
+      const { trackId } = session;
+      session.pending = true;
+      dom.lyricsPasteTextarea.disabled = true;
+      dom.lyricsPasteConfirm.disabled = true;
 
       try {
         const res = await PinAuth.fetchWithPin('/api/lyrics/paste', {
@@ -530,6 +569,8 @@
           body: JSON.stringify({ content }),
         });
         const data = await res.json();
+        // 解析不是儲存；關閉或重開後不可讓舊結果套用歌詞。
+        if (lyricsPasteSession !== session) return;
 
         if (data.success) {
           SocketClient.send('lyrics:manual', {
@@ -547,21 +588,26 @@
             track.manualLyrics = true;
             renderPlaylist();
           }
+          closeLyricsPaste();
         } else {
           showToast(data.error || t('controller.lyricsParseFailed'), 'error');
         }
       } catch (err) {
-        showToast(t('controller.parseFailed', { message: err.message }), 'error');
+        if (lyricsPasteSession === session) {
+          showToast(t('controller.parseFailed', { message: err.message }), 'error');
+        }
+      } finally {
+        if (lyricsPasteSession === session) {
+          session.pending = false;
+          dom.lyricsPasteTextarea.disabled = false;
+          dom.lyricsPasteConfirm.disabled = false;
+        }
       }
-
-      dom.lyricsPasteModal.classList.remove('active');
     });
   }
 
   if (dom.lyricsPasteCancel) {
-    dom.lyricsPasteCancel.addEventListener('click', () => {
-      dom.lyricsPasteModal.classList.remove('active');
-    });
+    dom.lyricsPasteCancel.addEventListener('click', closeLyricsPaste);
   }
 
   // ═══════════════════════════════════════════
@@ -745,6 +791,8 @@
   // 播放歌曲
   SocketClient.on('play:track', (track) => {
     reconcileCurrentTrackIndex(track);
+    updateSeekDuration(track.duration);
+    renderProgress(0);
     announceSongKeyTrack(true);
     dom.trackTitle.textContent = track.title || t('player.unknownTrack');
     dom.trackArtist.textContent = track.artist || '';
@@ -782,20 +830,16 @@
     dom.albumArt.style.backgroundImage = 'none';
     isPlaying = false;
     dom.playIcon.textContent = '▶';
-    if (dom.progressFill) dom.progressFill.style.width = '0%';
-    dom.timeCurrent.textContent = formatTime(0);
+    updateSeekDuration(0);
+    renderProgress(0);
   });
 
   // 歌詞時間同步（同時驅動進度條填色與總時長）
   SocketClient.on('lyrics:sync', (data) => {
-    if (!data || typeof data.currentTime !== 'number') return;
-    dom.timeCurrent.textContent = formatTime(data.currentTime);
-    if (typeof data.duration === 'number' && data.duration > 0) {
-      lastDuration = data.duration;
-      dom.timeTotal.textContent = formatTime(data.duration);
-      const pct = Math.max(0, Math.min(100, (data.currentTime / data.duration) * 100));
-      if (dom.progressFill) dom.progressFill.style.width = pct + '%';
-    }
+    if (!currentTrackId || !Number.isFinite(data?.currentTime)
+      || (data.trackId && data.trackId !== currentTrackId)) return;
+    if (Number.isFinite(data.duration) && data.duration > 0) updateSeekDuration(data.duration);
+    renderProgress(data.currentTime);
   });
 
   // 風格切換同步
@@ -864,7 +908,12 @@
     // 當前歌曲
     if (state.currentTrack) {
       const track = state.currentTrack;
+      const changed = track.id !== currentTrackId || (track.entryId ?? null) !== currentEntryId;
       reconcileCurrentTrackIndex(track);
+      if (changed || (!lastDuration && Number.isFinite(track.duration) && track.duration > 0)) {
+        updateSeekDuration(track.duration);
+        renderProgress(state.currentTime);
+      }
       announceSongKeyTrack();
       dom.trackTitle.textContent = track.title || t('player.unknownTrack');
       dom.trackArtist.textContent = track.artist || '';
@@ -881,6 +930,8 @@
       }
     } else if (hasCurrentTrack) {
       reconcileCurrentTrackIndex(null);
+      updateSeekDuration(0);
+      renderProgress(0);
       announceSongKeyTrack();
       dom.trackTitle.textContent = t('player.noTrack');
       dom.trackArtist.textContent = '';
@@ -969,13 +1020,33 @@
   function bindPlaylistClick() {
     if (playlistClickBound || !dom.playlist) return;
     playlistClickBound = true;
+    let press = null;
+    const rowIndex = (target) => {
+      const item = target.closest('.ctrl-playlist-item');
+      return item && dom.playlist.contains(item) ? Number.parseInt(item.dataset.index, 10) : -1;
+    };
+    // 列節點按索引重用。手指按下後若清單推播更新，原來那個節點可能已是另一首。
+    const entryKey = (track) => track.entryId != null ? `entry:${track.entryId}` : track.id != null ? `track:${track.id}` : track;
+    dom.playlist.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      const track = playlist[rowIndex(event.target)];
+      press = track ? { pointerId: event.pointerId, key: entryKey(track) } : null;
+    });
+    dom.playlist.addEventListener('pointercancel', (event) => {
+      if (press?.pointerId === event.pointerId) press = null;
+    });
     dom.playlist.addEventListener('click', (event) => {
-      const item = event.target.closest('.ctrl-playlist-item');
-      if (!item || !dom.playlist.contains(item)) return;
-      const index = parseInt(item.dataset.index, 10);
-      if (!Number.isInteger(index) || !playlist[index]) return;
+      const original = press;
+      press = null;
+      const index = rowIndex(event.target);
+      const track = playlist[index];
+      if (!track) return;
+      if (event.detail > 0 && original && original.key !== entryKey(track)) {
+        showToast(t('controller.playlistTapChanged'), 'info');
+        return;
+      }
       currentTrackIndex = index;
-      SocketClient.send('play:track', playlist[index]);
+      SocketClient.send('play:track', track);
     });
   }
 

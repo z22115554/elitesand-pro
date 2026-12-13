@@ -269,14 +269,17 @@ function registerPlaybackHandlers(io, socket, ctx) {
   // 過去沒有任何地方會被設回 null——OBS 顯示端／跟唱視圖只有在「換到下一首」時才更新畫面，
   // 播完最後一首後沒有下一首可換，歌詞就永遠卡在最後一句，直到有人手動點別首歌才會消失。
   socket.on('play:stop', (payload = {}) => {
-    const reason = typeof payload?.reason === 'string' ? payload.reason : 'stopped';
-    const endedEntryId = payload?.endedEntryId;
-    const currentEntryId = playState.currentTrack?.entryId;
-    // 另一個控制端可能已切歌。播放結束通知只負責收掉它當時所在的列。
-    if ((reason === 'ended' || reason === 'outro-paused') && endedEntryId && currentEntryId
-      && endedEntryId !== currentEntryId) return;
-    if (endedEntryId && endedEntryId === currentEntryId && typeof markTrackPlayed === 'function') {
-      markTrackPlayed(playState.currentTrack);
+    const ending = payload && typeof payload === 'object' ? payload : {};
+    const reason = typeof ending.reason === 'string' ? ending.reason : 'stopped';
+    const current = playState.currentTrack;
+    const isAutoFinish = reason === 'ended' || reason === 'outro-paused';
+    // 遙控端可能已切歌，才收到面板上一首的自動收尾。舊收尾不可清掉新歌或新的一次點唱。
+    if (isAutoFinish && (
+      (ending.endedTrackId && ending.endedTrackId !== current?.id)
+      || (ending.endedEntryId && current?.entryId && ending.endedEntryId !== current.entryId)
+    )) return;
+    if (ending.endedEntryId && ending.endedEntryId === current?.entryId && typeof markTrackPlayed === 'function') {
+      markTrackPlayed(current);
     }
     ctx.onChristmasPlaybackChange?.();
     playState.currentTrack = null;

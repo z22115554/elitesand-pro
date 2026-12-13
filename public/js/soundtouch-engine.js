@@ -4,25 +4,36 @@
  * Signalsmith 初始化失敗時使用原 SoundTouch DSP，worklet 或解碼失敗時交給既有播放備援。
  */
 const pitchWorkletModules = new WeakMap();
+const pitchWorkletAttempted = new WeakSet();
 
 function getPitchWorkletModule(context) {
   if (!context?.audioWorklet) return Promise.resolve(null);
   if (!pitchWorkletModules.has(context)) {
-    pitchWorkletModules.set(context, (async () => {
-      try {
-        await context.audioWorklet.addModule('/vendor/signalsmith-playback-worklet.js');
-        return 'signalsmith';
-      } catch (error) {
-        console.warn('[Pitch] Signalsmith worklet unavailable:', error.message);
+    const recovering = pitchWorkletAttempted.has(context);
+    pitchWorkletAttempted.add(context);
+    const pending = (async () => {
+      if (!recovering) {
+        try {
+          await context.audioWorklet.addModule('/vendor/signalsmith-playback-worklet.js');
+          return 'signalsmith';
+        } catch (error) {
+          console.warn('[Pitch] Signalsmith worklet unavailable:', error.message);
+        }
       }
       try {
-        await context.audioWorklet.addModule('/vendor/soundtouch-worklet.js');
+        // Chromium remembers failed module URLs for the lifetime of a worklet context.
+        await context.audioWorklet.addModule(recovering ? '/vendor/soundtouch-worklet.js?recovery=1' : '/vendor/soundtouch-worklet.js');
         return 'soundtouch';
       } catch (error) {
         console.warn('[Pitch] AudioWorklet unavailable:', error.message);
         return null;
       }
-    })());
+    })();
+    pitchWorkletModules.set(context, pending);
+    // Only a later request may try once more; concurrent stems share the same load.
+    pending.then((backend) => {
+      if (!backend && !recovering) pitchWorkletModules.delete(context);
+    });
   }
   return pitchWorkletModules.get(context);
 }

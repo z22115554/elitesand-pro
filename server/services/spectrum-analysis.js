@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { makeFft } = require('./fft');
+const FFT = require('fft.js');
 const { decodeMono, SAMPLE_RATE } = require('./beat-analysis');
 
 const MAGIC = 'ESP1';
@@ -57,11 +57,13 @@ function* spectrumSteps(mono, sr) {
   const hop = Math.round(sr / RATE);
   const frames = Math.floor(mono.length / hop);
   if (frames < RATE * 2) return null;
-  const fft = makeFft(FFT_SIZE);
+  // 單聲道是實數，48 個頻帶只會讀正頻率；不計算用不到的鏡像半邊。
+  const fft = new FFT(FFT_SIZE);
   const win = new Float64Array(FFT_SIZE);
   for (let i = 0; i < FFT_SIZE; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (FFT_SIZE - 1));
   const edges = bandEdges(sr);
-  const re = new Float64Array(FFT_SIZE), im = new Float64Array(FFT_SIZE);
+  const windowed = new Float64Array(FFT_SIZE);
+  const transformed = new Float64Array(FFT_SIZE * 2); // fft.js 使用交錯的實部／虛部
   const db = new Float32Array(frames * BANDS);
   const half = FFT_SIZE / 2;
   for (let f = 0; f < frames; f++) {
@@ -69,14 +71,17 @@ function* spectrumSteps(mono, sr) {
     const start = f * hop - half;
     for (let i = 0; i < FFT_SIZE; i++) {
       const s = start + i;
-      re[i] = s >= 0 && s < mono.length ? mono[s] * win[i] : 0;
-      im[i] = 0;
+      windowed[i] = s >= 0 && s < mono.length ? mono[s] * win[i] : 0;
     }
-    fft(re, im);
+    fft.realTransform(transformed, windowed);
     for (let b = 0; b < BANDS; b++) {
       const [lo, hi] = edges[b];
       let power = 0;
-      for (let k = lo; k < hi; k++) power += re[k] * re[k] + im[k] * im[k];
+      for (let k = lo; k < hi; k++) {
+        const re = transformed[2 * k];
+        const im = transformed[2 * k + 1];
+        power += re * re + im * im;
+      }
       db[f * BANDS + b] = 10 * Math.log10(power / (hi - lo) + 1e-12);
     }
     if ((f + 1) % FRAMES_PER_TURN === 0) yield;

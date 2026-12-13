@@ -531,7 +531,8 @@
   dom.youtubeSearchClear?.addEventListener('click', clearYouTubeSearchResults);
   dom.youtubeSearchMore?.addEventListener('click', loadMoreYouTubeSearch);
   dom.youtubeSearchQuery?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') searchYouTube();
+    // IME 選字的 Enter 不是送出；部分瀏覽器在組字結束時只回報 229。
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) searchYouTube();
   });
 
   dom.ytFetchBtn.addEventListener('click', fetchYouTube);
@@ -551,10 +552,10 @@
     if (e.key === 'Enter') fetchYouTube();
   });
 
-  function postPlaylist(url) {
+  function postPlaylist(url, consent) {
     return PinAuth.fetchWithPin('/api/youtube/playlist', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify(consent ? { url, useAccount: true, accountGeneration: consent.accountGeneration } : { url }),
     });
   }
 
@@ -597,12 +598,25 @@
     dom.ytFetchBtn.textContent = t('import.playlist.processing');
     // 先驗證整份回覆，再交給既有單工佇列。
     try {
-      const response = await postPlaylist(url);
+      let response = await postPlaylist(url);
+      let data = await response.json().catch(() => null);
+      if (!response.ok && data?.code === 'PLAYLIST_NEEDS_ACCOUNT' && data.accountFallback === true) {
+        const consent = await requestBrowserCookieRetry(undefined, true);
+        if (!consent?.useAccount) {
+          setYtProgressKey('import.playlist.cancelled', {}, true);
+          return;
+        }
+        // 授權僅用來讀取歌單曲目，不傳給下面的批次下載工作。
+        response = await postPlaylist(url, consent);
+        data = await response.json().catch(() => null);
+        if (!response.ok && data?.code === 'YOUTUBE_ACCOUNT_REQUIRED') return reportPlaylistScan(data.code, 'youtubeAuth.expired');
+        if (!response.ok && ['YOUTUBE_AUTH_REQUIRED', 'PLAYLIST_NEEDS_ACCOUNT'].includes(data?.code)) return reportPlaylistScan(data.code, 'youtubeAuth.denied');
+      }
+      if (response.status === 429) return reportPlaylistScan('YOUTUBE_RATE_LIMITED', 'missingAudio.failure.rateLimited');
       if (response.status === 400) return reportPlaylistScan('YOUTUBE_PLAYLIST_LINK_INVALID', 'import.playlist.linkInvalid');
       if (response.status === 401 || response.status === 403) return reportPlaylistScan('YOUTUBE_PLAYLIST_LOCAL_DENIED', 'import.playlist.localDenied');
       if (response.status === 404) return reportPlaylistScan('YOUTUBE_PLAYLIST_NO_ENTRIES', 'import.playlist.noEntries');
       if (!response.ok) return reportPlaylistScan('YOUTUBE_PLAYLIST_SCAN_UNCONFIRMED', 'import.playlist.scanUnconfirmed');
-      const data = await response.json();
       const entries = data?.entries;
       if (data?.success !== true || !Array.isArray(entries) || data.total !== entries.length ||
           typeof data.needsConfirm !== 'boolean' ||
@@ -761,38 +775,107 @@
     });
   }
 
-  function requestBrowserCookieRetry(signal) {
-    if (signal?.aborted) return Promise.resolve('');
-    const modal = document.getElementById('youtube-cookie-modal');
-    const select = document.getElementById('youtube-cookie-browser');
-    const cancel = document.getElementById('youtube-cookie-cancel');
-    const retry = document.getElementById('youtube-cookie-retry');
-    if (!modal || !select || !cancel || !retry) return Promise.resolve('');
+  function requestBrowserCookieRetry(signal, playlist = false, allowed = {}) {
+    const element = name => document.getElementById('youtube-cookie-' + name);
+    const modal = element('modal'), select = element('browser');
+    const cancel = element('cancel'), retry = element('retry'), account = element('account');
+    // 歌單掃描和單曲佇列可同時進行，不能讓同一次點擊授權兩個工作。
+    if (signal?.aborted || !modal?.hidden || !select || !cancel || !retry || !account) return Promise.resolve('');
 
     return new Promise((resolve) => {
-      modal.hidden = false;
-      let finished = false;
-      const finish = (browser = '') => {
+      const advanced = element('advanced'), status = element('status');
+      const browserAllowed = !playlist && allowed.browserCookieFallback === true;
+      const accountAllowed = playlist || allowed.accountFallback === true;
+      account.hidden = !accountAllowed;
+      const previousFocus = document.activeElement;
+      let finished = false, busy = false, current = null, timer, ownsSignIn = false;
+      const cancelSignIn = () => PinAuth.fetchWithPin('/api/player/account/cancel', { method: 'POST' }).catch(() => {});
+      const finish = (choice = '') => {
         if (finished) return;
         finished = true;
+        if (timer) clearTimeout(timer);
+        if (ownsSignIn && !choice?.useAccount) cancelSignIn();
         modal.hidden = true;
         signal?.removeEventListener('abort', onCancel);
         cancel.removeEventListener('click', onCancel);
         retry.removeEventListener('click', onRetry);
+        account.removeEventListener('click', onAccount);
         modal.removeEventListener('click', onBackdrop);
         document.removeEventListener('keydown', onKeydown);
-        resolve(browser);
+        previousFocus?.focus?.();
+        resolve(choice);
       };
+      const approveAccount = () => finish({ useAccount: true, accountGeneration: current.sessionGeneration });
       const onCancel = () => finish('');
-      const onRetry = () => finish(String(select.value || ''));
-      const onBackdrop = (event) => { if (event.target === modal) finish(''); };
-      const onKeydown = (event) => { if (event.key === 'Escape') finish(''); };
+      const onRetry = () => { if (browserAllowed && !busy) finish(String(select.value || '')); };
+      const onBackdrop = event => { if (event.target === modal) onCancel(); };
+      const onKeydown = event => { if (event.key === 'Escape') onCancel(); };
+
+      function render(key = '') {
+        advanced.hidden = !browserAllowed || busy;
+        status.hidden = !key;
+        status.textContent = key ? t(key) : '';
+        account.disabled = busy || !current;
+        account.textContent = t(busy ? 'youtubeAuth.waiting' : current?.signedIn ? 'youtubeAuth.useAccount'
+          : current?.code === 'session-expired' ? 'youtubeAuth.reconnect' : 'youtubeAuth.signIn');
+      }
+
+      // 只有按下帳號按鈕才可登入或重試。初次讀取狀態、其他面板登入成功都不代表同意。
+      async function refresh(start = false) {
+        if (finished) return;
+        try {
+          const res = start
+            ? await PinAuth.fetchWithPin('/api/player/account/sign-in', { method: 'POST' })
+            : await PinAuth.fetchWithPin('/api/player/account?statusOnly=1', { method: 'GET' });
+          const data = await res.json();
+          if (start && res.ok && data.success && data.account?.signingIn) {
+            if (finished) { cancelSignIn(); return; }
+            ownsSignIn = true;
+          }
+          if (finished) return;
+          if ((!res.ok && data.code !== 'in-progress') || !data.account) throw new Error();
+          current = data.account;
+          if (!busy) { render(current.signingIn ? 'youtubeAuth.pending' : ''); return; }
+          if (current.signedIn) { approveAccount(); return; }
+          if (current.signingIn) {
+            timer = setTimeout(() => refresh(), 1200);
+            return;
+          }
+          ownsSignIn = false;
+          busy = false;
+          render(current.outcome === 'browser-missing' ? 'playerMode.account.msg.browserMissing' : 'youtubeAuth.failed');
+        } catch (_) {
+          if (finished) return;
+          if (ownsSignIn) cancelSignIn();
+          ownsSignIn = false;
+          busy = false;
+          current = null;
+          render('youtubeAuth.unavailable');
+        }
+      }
+      function onAccount() {
+        if (finished || busy || !accountAllowed || !current) return;
+        if (current.signedIn) { approveAccount(); return; }
+        busy = true;
+        render('youtubeAuth.pending');
+        refresh(!current.signingIn);
+      }
+      element('summary').textContent = t(playlist ? 'youtubeAuth.playlist' : 'youtubeAuth.summary');
+      const song = playlist ? null : activeImportJob;
+      const id = song?.url?.match(/(?:[?&]v=|youtu\.be\/|\/(?:shorts|live|embed)\/)([\w-]{11})(?:[?&#]|$)/i)?.[1];
+      element('target').textContent = song?.label || (id ? 'youtu.be/' + id : '');
+      element('target').hidden = !element('target').textContent;
+      advanced.open = !accountAllowed;
+      modal.hidden = false;
+      render(accountAllowed ? 'youtubeAuth.checking' : '');
       cancel.addEventListener('click', onCancel);
       retry.addEventListener('click', onRetry);
+      account.addEventListener('click', onAccount);
       modal.addEventListener('click', onBackdrop);
       document.addEventListener('keydown', onKeydown);
       signal?.addEventListener('abort', onCancel, { once: true });
-      retry.focus();
+      cancel.focus();
+      if (accountAllowed) refresh();
     });
   }
 
@@ -806,7 +889,10 @@
       ...extra,
     };
     // Cookie 來源只活在「目前這一個 job」；不寫 localStorage、不進 playlist/state。
-    if (job.cookieBrowser) body.cookieBrowser = job.cookieBrowser;
+    if (job.useAccount) {
+      body.useAccount = true;
+      body.accountGeneration = job.accountGeneration;
+    } else if (job.cookieBrowser) body.cookieBrowser = job.cookieBrowser;
     return body;
   }
 
@@ -818,38 +904,52 @@
     }
   }
 
-  async function chooseCookieRetryBrowser(job) {
+  async function chooseImportAuth(job, error) {
     throwIfImportCancelled(job);
     const confirmation = new AbortController();
     job.cookieConfirmController = confirmation;
     try {
-      return await requestBrowserCookieRetry(confirmation.signal);
+      return await requestBrowserCookieRetry(confirmation.signal, false, error);
     } finally {
       job.cookieConfirmController = null;
     }
+  }
+
+  async function authorizeImportRetry(job, error) {
+    if (error?.code !== 'YOUTUBE_AUTH_REQUIRED' || (!error.browserCookieFallback && !error.accountFallback) ||
+        job.isBatch || job.twitchRequestId || job.requestedBy || job.cookieBrowser || job.useAccount) return false;
+    const choice = await chooseImportAuth(job, error);
+    throwIfImportCancelled(job);
+    if (!choice) return false;
+    job.useAccount = choice.useAccount === true;
+    job.accountGeneration = choice.accountGeneration;
+    job.cookieBrowser = job.useAccount ? '' : choice;
+    job.assessment = null;
+    updateJob(job, {
+      status: 'active',
+      stage: job.useAccount ? t('youtubeAuth.retrying') : '正在使用瀏覽器登入狀態重試',
+      messageKey: job.useAccount ? 'youtubeAuth.retrying' : 'import.stage.browserCookieRetry',
+      messageVars: {},
+    });
+    throwIfImportCancelled(job);
+    return true;
+  }
+
+  function accountFailure(job, data) {
+    if (data.code === 'YOUTUBE_RATE_LIMITED') return t('missingAudio.failure.rateLimited');
+    if (data.code === 'YOUTUBE_COOKIES_UNAVAILABLE') return t('youtubeAuth.browserFailed');
+    if (!job.useAccount && !job.cookieBrowser) return '';
+    if (data.code === 'YOUTUBE_ACCOUNT_REQUIRED') return t('youtubeAuth.expired');
+    if (data.code === 'YOUTUBE_AUTH_REQUIRED') return t('youtubeAuth.denied');
+    return '';
   }
 
   async function inspectWithAuthFallback(job) {
     try {
       return await inspectImport(job);
     } catch (error) {
-      const canOfferCookies = !job.isBatch
-        && !job.cookieBrowser
-        && error?.code === 'YOUTUBE_AUTH_REQUIRED'
-        && error?.browserCookieFallback === true;
-      if (!canOfferCookies) throw error;
-
-      const browser = await chooseCookieRetryBrowser(job);
+      if (!(await authorizeImportRetry(job, error))) throw error;
       throwIfImportCancelled(job);
-      if (!browser) throw error;
-      job.cookieBrowser = browser;
-      job.assessment = null;
-      updateJob(job, {
-        status: 'active',
-        stage: '正在使用瀏覽器登入狀態重試',
-        messageKey: 'import.stage.browserCookieRetry',
-        messageVars: {},
-      });
       return inspectImport(job);
     }
   }
@@ -857,7 +957,7 @@
   async function inspectImport(job) {
     if (job.assessment) return job.assessment;
     updateJob(job, { stage: '正在檢查影片', messageKey: 'import.stage.inspectDetails' });
-    if (job.cookieBrowser) throwIfImportCancelled(job);
+    throwIfImportCancelled(job);
     const response = await PinAuth.fetchWithPin('/api/youtube/inspect', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(youtubeRequestBody(job)),
     });
@@ -868,11 +968,16 @@
       cancelled.code = 'IMPORT_CANCELLED';
       throw cancelled;
     }
-    if (data.code === 'YOUTUBE_AUTH_REQUIRED' && data.browserCookieFallback === true) {
+    if (job.useAccount || job.cookieBrowser || data.code === 'YOUTUBE_RATE_LIMITED') {
+      const reason = accountFailure(job, data) || [data.error, data.recovery].filter(Boolean).map(tr).join(' ');
+      throw Object.assign(new Error(reason || t('import.error.unknown')), { code: data.code || 'IMPORT_FAILED' });
+    }
+    if (data.code === 'YOUTUBE_AUTH_REQUIRED') {
       const auth = new Error([data.error, data.recovery].filter(Boolean).map(tr).join(' '));
       auth.code = 'YOUTUBE_AUTH_REQUIRED';
       auth.retryable = data.retryable !== false;
-      auth.browserCookieFallback = true;
+      auth.browserCookieFallback = data.browserCookieFallback === true;
+      auth.accountFallback = data.accountFallback === true;
       throw auth;
     }
     // 「根本抓不到 metadata」（私人/下架/地區限制，yt-dlp 全部策略＋oEmbed 都失敗）是純技術性
@@ -948,6 +1053,11 @@
       stateEl.dataset.state = job.status;
       const queueIndex = pending.indexOf(job);
       stateEl.textContent = displayJobState(job, queueIndex);
+      const retryInTwitch = job.twitchRequestId && (job.status === 'failed' || job.status === 'cancelled');
+      if (retryInTwitch) {
+        stateEl.textContent = `${t('twitch.request.retryFromPanel')} · ${stateEl.textContent}`;
+        stateEl.title = stateEl.textContent;
+      }
       const actions = document.createElement('div');
       actions.className = 'work-item-actions';
       if (job.status === 'queued' || job.status === 'active' || job.status === 'cancelling') {
@@ -963,7 +1073,7 @@
         cancelSep.dataset.workAction = 'cancel-separation';
         cancelSep.textContent = t('import.job.cancel');
         actions.appendChild(cancelSep);
-      } else if (job.status === 'failed' || job.status === 'cancelled') {
+      } else if (!retryInTwitch && (job.status === 'failed' || job.status === 'cancelled')) {
         const retry = document.createElement('button');
         retry.type = 'button'; retry.className = 'btn btn-sm btn-ghost'; retry.dataset.workAction = 'retry'; retry.textContent = t('import.job.retry');
         actions.appendChild(retry);
@@ -1021,7 +1131,7 @@
 
   async function cancelImportJob(job) {
     if (job.status === 'queued') { cancelQueuedJob(job); return; }
-    if (job !== activeImportJob || !job.requestId) return;
+    if (job !== activeImportJob || !job.requestId || job.status === 'placing') return;
     job.cancelRequested = true;
     const confirmation = job.riskConfirmController || job.duplicateConfirmController || job.cookieConfirmController;
     if (confirmation) {
@@ -1062,7 +1172,9 @@
       button.disabled = true;
       window.AiSeparation?.cancel(job.separationTrackId);
     }
-    if (button.dataset.workAction === 'retry') {
+    if (button.dataset.workAction === 'retry' && !job.twitchRequestId) {
+      // Retain the destination callback, and retry only placement if audio already arrived.
+      if (job.onLibraryImported) ytImportJobs.splice(ytImportJobs.indexOf(job), 1);
       queueYouTubeImport(job.url, {
         source: job.source,
         sourceKey: job.sourceKey,
@@ -1077,6 +1189,8 @@
         practice: job.practice,
         restoreTrackId: job.restoreTrackId,
         skipPlaylistInsert: job.skipPlaylistInsert,
+        onLibraryImported: job.onLibraryImported,
+        libraryImportedTrack: job.libraryImportedTrack,
       }).catch(() => {});
     }
   });
@@ -1115,6 +1229,11 @@
       postActionKey: 'import.separation.starting', postActionVars: {},
     });
     let finished = false;
+    let accepted = false;
+    let acceptedJobId = null;
+    let connectionEpoch = 0;
+    let needRecovery = !SocketClient.connected();
+    let checkingEpoch = -1;
     let timer = null;
     let resolveCompletion;
     let rejectCompletion;
@@ -1122,8 +1241,11 @@
       resolveCompletion = resolve;
       rejectCompletion = reject;
     });
+    // A terminal event can arrive before the HTTP response settles.
+    completion.catch(() => {});
     const onProgress = (data) => {
       if (!data || String(data.trackId) !== String(track.id) || finished) return;
+      if (acceptedJobId && data.jobId && String(data.jobId) !== acceptedJobId) return;
       if (data.stage === 'done') {
         finished = true;
         resolveCompletion();
@@ -1160,7 +1282,41 @@
         },
       });
     };
+    async function checkAfterReconnect() {
+      if (!accepted || finished || !needRecovery || !SocketClient.connected() || checkingEpoch === connectionEpoch) return;
+      const epoch = connectionEpoch;
+      checkingEpoch = epoch;
+      let active = null;
+      try {
+        const response = await fetch('/api/ai-separation/bundle-status', {
+          cache: 'no-store', signal: AbortSignal.timeout(8000),
+        });
+        const snapshot = response.ok ? await response.json() : null;
+        if (Array.isArray(snapshot?.jobs)) {
+          active = snapshot.jobs.find(entry => entry && String(entry.trackId) === String(track.id) &&
+            (!acceptedJobId || String(entry.jobId) === acceptedJobId));
+        }
+      } catch {
+        // The track already imported. A failed lookup is not a separation failure.
+      }
+      if (finished || epoch !== connectionEpoch || !SocketClient.connected()) return;
+      needRecovery = false;
+      if (active) return; // The live listener remains attached for this job's actual result.
+      finished = true;
+      const unknown = new Error(t('import.separation.reconnectUnconfirmed'));
+      unknown.code = 'SEPARATION_RECONNECT_UNCONFIRMED';
+      rejectCompletion(unknown);
+    }
+    function onConnectionChange(connected) {
+      if (!connected) {
+        connectionEpoch += 1;
+        needRecovery = true;
+        return;
+      }
+      void checkAfterReconnect();
+    }
     const unsubscribe = window.AiSeparation.subscribe(onProgress, { replay: false });
+    SocketClient.on('connection-change', onConnectionChange);
     timer = setTimeout(() => {
       if (finished) return;
       finished = true;
@@ -1173,11 +1329,15 @@
         finished = true;
         throw new Error(separationStartError(data));
       }
+      accepted = true;
+      acceptedJobId = data.jobId == null ? null : String(data.jobId);
+      void checkAfterReconnect();
       await completion;
     } finally {
       finished = true;
       if (timer) clearTimeout(timer);
       unsubscribe();
+      SocketClient.off('connection-change', onConnectionChange);
     }
   }
 
@@ -1190,6 +1350,7 @@
         sourceKey: options.sourceKey || (!options.source ? 'import.job.defaultSource' : ''),
         sourceVars: options.sourceVars || {},
         requestedBy: options.requestedBy || null,
+        twitchRequestId: options.twitchRequestId || null,
         label: options.label || '',
         labelKey: options.labelKey || '',
         labelVars: options.labelVars || {},
@@ -1197,6 +1358,8 @@
         restoreTrackId: options.restoreTrackId || null,
         onUpdate: typeof options.onUpdate === 'function' ? options.onUpdate : null,
         silentFailure: options.silentFailure === true,
+        // Twitch retries must stay with the original request (placement and settlement).
+        twitchRequestId: options.twitchRequestId || null,
         placement: options.placement === 'next' ? 'next' : 'end',
         assessment: options.assessment || null,
         autoSeparate: options.autoSeparate === true,
@@ -1207,12 +1370,21 @@
           && (options.practice !== undefined ? options.practice === true : !!window.ImportPrefs?.get().practice),
         isBatch: options.isBatch === true,
         skipPlaylistInsert: options.skipPlaylistInsert === true,
+        onLibraryImported: options.skipPlaylistInsert === true && typeof options.onLibraryImported === 'function' ? options.onLibraryImported : null,
+        libraryImportedTrack: options.libraryImportedTrack || null,
         // 播放模式：下載到播放暫存（不進歌曲庫、不進播放清單），一樣排在這條單工佇列裡。
         target: options.target === 'player' ? 'player' : 'library',
         playerKey: options.target === 'player' ? String(options.playerKey || '') : '',
-        cookieBrowser: '',
+        cookieBrowser: '', useAccount: false,
         status: 'queued', stage: '等待中', percent: 0, resolve, reject, createdAt: Date.now(),
       };
+      if (job.twitchRequestId) {
+        // Retrying from the source replaces that request's old failed card, not another
+        // viewer's separate request for the same YouTube URL.
+        const previous = ytImportJobs.findIndex((item) => item.twitchRequestId === job.twitchRequestId
+          && (item.status === 'failed' || item.status === 'cancelled'));
+        if (previous >= 0) ytImportJobs.splice(previous, 1);
+      }
       ytImportQueue.push(job);
       ytImportJobs.unshift(job);
       // 呼叫端（音檔遺失補回）可以用 AbortSignal 取消：排隊中直接移除，進行中走跟按鈕一樣的取消。
@@ -1232,6 +1404,22 @@
     setYtProgressQueue(nth, total, false, true);
   }
 
+  async function finishLibraryOnlyImport(job, track) {
+    let completedPlacement = 'import.placement.added';
+    if (job.onLibraryImported) {
+      job.libraryImportedTrack = track;
+      activeRequestIds.delete(job.requestId);
+      updateJob(job, { status: 'placing', messageKey: 'bgm.importAdding' });
+      completedPlacement = await job.onLibraryImported(track);
+      job.libraryImportedTrack = null;
+    }
+    updateJob(job, {
+      status: 'completed', stage: '已完成', completedPlacement,
+      completedTitle: track.title, percent: 100, messageKey: '', errorMessage: '',
+    });
+    job.resolve(track);
+  }
+
   async function drainYtImportQueue() {
     ytImportActive = true;
     ytImportDoneCount = 0;
@@ -1249,6 +1437,12 @@
           ok++;
           ytImportDoneCount++;
           renderWorkCenter();
+          continue;
+        }
+        if (job.onLibraryImported && job.libraryImportedTrack) {
+          await finishLibraryOnlyImport(job, job.libraryImportedTrack);
+          ok++;
+          ytImportDoneCount++;
           continue;
         }
         const assessment = await inspectWithAuthFallback(job);
@@ -1298,31 +1492,14 @@
         });
         let data = await res.json();
 
-        // 匿名鏈真的跑完仍是 LOGIN_REQUIRED 才出現這個最後手段；批次匯入絕不逐首
-        // 跳帳號視窗。使用者選瀏覽器後只把名稱送給後端，Cookie 本身不經過前端。
-        if (!res.ok
-          && !job.isBatch
-          && !job.cookieBrowser
-          && data?.code === 'YOUTUBE_AUTH_REQUIRED'
-          && data?.browserCookieFallback === true) {
-          const browser = await chooseCookieRetryBrowser(job);
+        if (!res.ok && data?.code === 'YOUTUBE_AUTH_REQUIRED' && await authorizeImportRetry(job, data)) {
           throwIfImportCancelled(job);
-          if (browser) {
-            job.cookieBrowser = browser;
-            updateJob(job, {
-              status: 'active',
-              stage: '正在使用瀏覽器登入狀態重試',
-              messageKey: 'import.stage.browserCookieRetry',
-              messageVars: {},
-            });
-            throwIfImportCancelled(job);
-            res = await PinAuth.fetchWithPin('/api/youtube', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(youtubeRequestBody(job)),
-            });
-            data = await res.json();
-          }
+          res = await PinAuth.fetchWithPin('/api/youtube', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(youtubeRequestBody(job)),
+          });
+          data = await res.json();
         }
         // 落地前去重：伺服器發現「歌手+歌名」跟既有一首歌相符（不同 YouTube 上傳的同一首歌）。
         // 批次匯入時伺服器直接沿用既有版本，不會走到這裡；只有單首匯入才需要問使用者
@@ -1363,12 +1540,8 @@
         // BGM 匯入：只要下載進媒體庫、不進目前播放清單／不自動載入待命——BGM 是旁路
         // 待機清單，跟正在唱的歌完全分開（鐵則：不可污染 playState.playlist）。
         if (res.ok && data.success && data.track && job.skipPlaylistInsert) {
-          updateJob(job, {
-            status: 'completed', stage: '已完成', completedPlacement: 'import.placement.added',
-            completedTitle: data.track.title, percent: 100, messageKey: '', errorMessage: '',
-          });
+          await finishLibraryOnlyImport(job, data.track);
           ok++;
-          job.resolve(data.track);
         } else if (res.ok && data.success && data.track) {
           let placement = null;
           if (job.requestedBy) data.track.requestedBy = { name: job.requestedBy };
@@ -1391,6 +1564,20 @@
               state.playlist.push(data.track);
               SocketClient.send('playlist:add', [data.track]);
             }
+          } else if (job.twitchRequestId) {
+            const next = job.placement === 'next';
+            const payload = next
+              ? { track: data.track, twitchRequestId: job.twitchRequestId }
+              : { tracks: [data.track], twitchRequestId: job.twitchRequestId };
+            placement = await new Promise((resolve) => SocketClient.sendWithCallback(
+              next ? 'playlist:insert-next' : 'playlist:add', payload, resolve,
+              { reportTransportError: false, notifyIfDisconnectedAfterSend: true }
+            ));
+            if (!placement?.ok || !placement.track?.entryId || placement.track.id !== data.track.id) {
+              const error = new Error(placement?.error ? tr(placement.error) : t('import.error.serverUnconfirmed'));
+              error.code = placement?.ok === false ? 'PLAYLIST_INSERT_FAILED' : 'PLAYLIST_INSERT_UNCONFIRMED';
+              throw error;
+            }
           } else if (job.placement === 'next') {
             placement = await new Promise((resolve) => {
               SocketClient.sendWithCallback('playlist:insert-next', data.track, resolve);
@@ -1405,9 +1592,9 @@
             SocketClient.send('playlist:add', [data.track]);
           }
           AppShared.renderPlaylist();
-          if (state.currentTrackIndex === -1 && job.placement !== 'next') {
+          if (state.currentTrackIndex === -1 && !job.twitchRequestId && job.placement !== 'next') {
             AppShared.playTrack(state.playlist.length - 1, false); // 匯入後載入待命，不自動播放
-          } else if (state.currentTrackIndex === -1 && placement?.ok && !AppShared.isPlaying?.()) {
+          } else if (state.currentTrackIndex === -1 && placement?.ok && !placement.replayed && !AppShared.isPlaying?.()) {
             // The insert index describes the server's earlier snapshot. A later push
             // may reorder or remove that row before this acknowledgement arrives.
             const inserted = placement.track;
@@ -1445,14 +1632,16 @@
               });
             } catch (separationError) {
               const cancelled = separationError.code === 'SEPARATION_CANCELLED';
-              if (!cancelled) {
-                AppShared.showToast(t('import.separation.failedAfterImport', { message: separationError.message }), 'warning');
-              }
+              const unconfirmed = separationError.code === 'SEPARATION_RECONNECT_UNCONFIRMED';
+              const noteKey = cancelled ? 'import.separation.cancelled'
+                : unconfirmed ? 'import.separation.reconnectUnconfirmed' : 'import.separation.failedAfterImport';
+              const noteVars = cancelled || unconfirmed ? {} : { message: separationError.message };
+              if (!cancelled) AppShared.showToast(t(noteKey, noteVars), 'warning');
               updateJob(job, {
                 status: 'completed', stage: '已完成', completedPlacement: placementKey,
                 completedTitle: data.track.title, percent: 100, messageKey: '', errorMessage: '',
-                postActionKey: cancelled ? 'import.separation.cancelled' : 'import.separation.failedAfterImport',
-                postActionVars: cancelled ? {} : { message: separationError.message },
+                postActionKey: noteKey,
+                postActionVars: noteVars,
               });
             }
           } else {
@@ -1462,11 +1651,13 @@
             });
           }
           ok++;
-          job.resolve(data.track);
+          job.resolve(job.twitchRequestId && placement?.ok
+            ? { ...data.track, entryId: placement.track.entryId, twitchPlacement: placement.placement, twitchInsertAt: placement.insertAt }
+            : data.track);
         } else {
           const errorMsg = data.error ? tr(data.error) : t('import.error.unknown');
           const recovery = data.recovery ? ` ${tr(data.recovery)}` : '';
-          const error = new Error(`${errorMsg}${recovery}`);
+          const error = new Error(accountFailure(job, data) || errorMsg + recovery);
           error.code = data.code || 'IMPORT_FAILED';
           error.retryable = data.retryable !== false;
           if (data.details) error.details = String(data.details);
@@ -1482,17 +1673,25 @@
       } catch (err) {
         const intentionallyStopped = err.code === 'IMPORT_CANCELLED' || err.code === 'IMPORT_SKIPPED';
         notifyFfmpegInvalidated(err.code);
-        if (!intentionallyStopped && !job.silentFailure) AppShared.showToast(t('import.error.importFailed', { message: err.message }), 'error');
+        const twitchPlacementFailure = job.twitchRequestId && (err.code === 'PLAYLIST_INSERT_FAILED' || err.code === 'PLAYLIST_INSERT_UNCONFIRMED');
+        const placementFailure = job.status === 'placing' && job.libraryImportedTrack;
+        if (!intentionallyStopped && !job.silentFailure && !twitchPlacementFailure) {
+          AppShared.showToast(placementFailure ? err.message : t('import.error.importFailed', { message: err.message }), 'error');
+        }
         if (!intentionallyStopped) fail++;
         updateJob(job, {
           status: intentionallyStopped ? 'cancelled' : 'failed',
           stage: err.code === 'IMPORT_SKIPPED' ? '已略過' : err.code === 'IMPORT_CANCELLED' ? '已取消' : '失敗',
-          messageKey: '', message: '', errorMessage: intentionallyStopped ? '' : err.message, errorCode: err.code || 'NETWORK_ERROR',
+          messageKey: '', message: placementFailure ? err.message : '',
+          errorMessage: intentionallyStopped || placementFailure ? '' : err.message,
+          errorCode: err.code || 'NETWORK_ERROR',
         });
         job.reject(err);
       } finally {
         activeRequestIds.delete(requestId);
         job.cookieBrowser = '';
+        job.useAccount = false;
+        job.accountGeneration = undefined;
         if (activeImportJob === job) activeImportJob = null;
       }
       ytImportDoneCount++;
@@ -1672,3 +1871,4 @@
     if (uploadingHint && !dom.dropZone.querySelector('#file-input')) uploadingHint.textContent = t('import.uploading');
   });
 })();
+

@@ -5,17 +5,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createOverlayShow } = require('../server/services/overlay-show');
+const registerOverlayShowHandlers = require('../server/routes/handlers/overlay-show');
 
 const root = path.join(__dirname, '..');
 const raw = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const panel = raw('public/js/app-alert-show.js');
-const handler = raw('server/routes/handlers/overlay-show.js');
 const i18n = raw('public/js/i18n.js');
 
 function handlers(service, clientType = 'controller') {
-  const callbacks = {}, mod = { exports: {} };
-  vm.runInNewContext(handler, { module: mod, require: () => ({}) });
-  mod.exports({}, { clientType, on: (event, fn) => { callbacks[event] = fn; } }, { getOverlayShow: () => service });
+  const callbacks = {};
+  registerOverlayShowHandlers({}, { clientType, on: (event, fn) => { callbacks[event] = fn; } }, { getOverlayShow: () => service });
   return callbacks;
 }
 
@@ -96,4 +95,59 @@ test('試播接受狀態和排隊提示為五語，文案不聲稱已送達 OBS'
     assert.equal(messages.length, 5);
     assert.doesNotMatch(messages.join(' '), /已送到 OBS|Sent to OBS/);
   }
+});
+
+function variantPanel(settings) {
+  const start = panel.indexOf('  function toggleVariant(');
+  const end = panel.indexOf('  function applyPreset(', start);
+  assert.ok(start >= 0 && end > start);
+  const requests = [];
+  const notices = [];
+  const toggle = vm.runInNewContext(panel.slice(start, end) + '\ntoggleVariant;', {
+    settings, t: (key) => key, toast: (...args) => notices.push(args),
+    send: (patch, done) => requests.push({ patch: JSON.parse(JSON.stringify(patch)), done }),
+  });
+  const tier = require('../public/alert-show/catalog.json').tiers.find((entry) => entry.id === 'g1');
+  return { toggle: (index, checked) => toggle(tier, index, { checked }), requests, notices };
+}
+
+test('two viewers of the same settings can disable different alert variants without overwriting each other', () => {
+  const snapshots = [];
+  const service = createOverlayShow({ store: { load: () => null, save: (settings) => snapshots.push(settings) } });
+  const twoPanels = [variantPanel(service.getSettings()), variantPanel(service.getSettings())];
+  const write = handlers(service)['overlay-show:settings:update'];
+  function update({ patch, done }) { const result = request(write, patch); done?.(result.settings); return result; }
+  twoPanels.forEach((panel, index) => panel.toggle(index, false));
+  twoPanels.forEach((panel) => update(panel.requests[0]));
+  assert.deepEqual(service.getSettings().alerts.off, ['g1:0', 'g1:1']);
+  assert.equal(snapshots.at(-1).alerts.variantChange, undefined, 'only the legacy array is persisted');
+
+  const latest = variantPanel(service.getSettings());
+  latest.toggle(0, true);
+  update(latest.requests[0]);
+  assert.deepEqual(service.getSettings().alerts.off, ['g1:1']);
+});
+
+test('the server rejects disabling the last available variant without enabling a different variant', () => {
+  const catalog = require('../public/alert-show/catalog.json');
+  const g1Count = catalog.tiers.find((t) => t.id === 'g1').variants.length;
+  const initialOff = [];
+  for (let i = 0; i < g1Count - 2; i++) initialOff.push(`g1:${i}`);
+  const service = createOverlayShow({ store: { load: () => null, save() {} } });
+  service.updateSettings({ alerts: { off: [...initialOff, 'r1:1'] } });
+  const a = variantPanel(service.getSettings()), b = variantPanel(service.getSettings());
+  a.toggle(g1Count - 2, false);
+  b.toggle(g1Count - 1, false);
+  const write = handlers(service)['overlay-show:settings:update'];
+  for (const f of [a, b]) {
+    const { patch, done } = f.requests[0];
+    const response = request(write, patch);
+    done?.(response.settings);
+  }
+  assert.deepEqual(service.getSettings().alerts.off, [...initialOff, `g1:${g1Count - 2}`, 'r1:1']);
+  assert.deepEqual(a.notices, []);
+  assert.deepEqual(b.notices, [['alertShow.keepOne', 'error']]);
+  const beforeInvalid = service.getSettings().alerts.off;
+  const ignored = service.updateSettings({ alerts: { variantChange: { tier: 'g1', index: String(g1Count - 1), enabled: false } } });
+  assert.deepEqual(ignored.alerts.off, beforeInvalid);
 });

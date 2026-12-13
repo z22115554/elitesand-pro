@@ -62,10 +62,14 @@
       if (banner) banner.classList.remove('visible');
       settleSourceRecoveryHint();
     } else {
-      // latestClientCounts 是本輪 server 的資料；先記住已被實際驗證過的來源，再等
-      // 下一輪 client:counts。這不會把預覽 iframe 或第一次使用者算進來。
-      sourcesBeforeServerDisconnect.display ||= Boolean(latestClientCounts?.displays > 0);
-      sourcesBeforeServerDisconnect.setlist ||= Boolean(latestClientCounts?.setlists > 0);
+      // 用本輪最新狀態，不拿已移除的來源當成故障。若上一輪的恢復還沒結束，
+      // 則保留仍在等的來源（連線可能在還沒收到完整狀態前又中斷）。
+      if (latestClientCounts) {
+        sourcesBeforeServerDisconnect = {
+          display: latestClientCounts.displays > 0 || (sourceRecoveryPending && sourcesBeforeServerDisconnect.display),
+          setlist: latestClientCounts.setlists > 0 || (sourceRecoveryPending && sourcesBeforeServerDisconnect.setlist),
+        };
+      }
       sourceRecoveryPending = sourcesBeforeServerDisconnect.display || sourcesBeforeServerDisconnect.setlist;
       latestClientCounts = null;
       clearSourceRecoveryTimer();

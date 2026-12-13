@@ -78,6 +78,13 @@ function createCustomTemplateStore({
     return 'ok';
   }
 
+  function blockIncompatibleReplacement(manifest, compatibility) {
+    if (status.get(manifest.id) !== 'ok' || compatibility === 'ok') return null;
+    const code = compatibility === 'needs-app-update' ? 'REPLACEMENT_NEEDS_APP_UPDATE' : 'REPLACEMENT_NEEDS_TEMPLATE_UPDATE';
+    warn(`保留現有客製模板：${code}`);
+    return { ok: false, code };
+  }
+
   // 啟動時（以及信任清單可能改變後）重新驗證每個已安裝模板：簽章仍受信任、檔案雜湊都對得上。
   function verifyInstalled(entry) {
     const dir = packageDir(entry.id, entry.rev);
@@ -178,6 +185,9 @@ function createCustomTemplateStore({
     if (defaults.BUILTIN_TEMPLATE_IDS.includes(manifest.id)) return { ok: false, code: 'ID_CONFLICT_BUILTIN', params: { id: manifest.id } };
     const existing = index.templates[manifest.id];
     if (!existing && Object.keys(index.templates).length >= MAX_INSTALLED) return { ok: false, code: 'TOO_MANY_INSTALLED', params: { max: MAX_INSTALLED } };
+    const compatibility = compatibilityOf(manifest);
+    const blocked = blockIncompatibleReplacement(manifest, compatibility);
+    if (blocked) return blocked;
     prunePending();
     const token = crypto.randomBytes(16).toString('hex');
     pending.set(token, { result, expires: now() + PENDING_TTL_MS });
@@ -188,13 +198,14 @@ function createCustomTemplateStore({
       token,
       template: {
         ...summary(manifest),
-        compatibility: compatibilityOf(manifest),
+        compatibility,
         testKey: result.testOnly,
         previewDataUrl: `data:${pkg.mimeFor(manifest.preview)};base64,${preview.toString('base64')}`,
         installed: existing ? { version: existing.version } : null,
         isUpdate: !!existing && compareVersions(manifest.version, existing.version) > 0,
         isDowngrade: !!existing && compareVersions(manifest.version, existing.version) < 0,
-        isSame: !!existing && existing.rev === result.packageHash.slice(0, 16),
+        isSame: !!existing && (existing.packageRevision || existing.rev) === result.packageHash.slice(0, 16)
+          && !['damaged', 'untrusted'].includes(verifyInstalled(existing)),
       },
     };
   }
@@ -228,23 +239,18 @@ function createCustomTemplateStore({
     if (!item) return { ok: false, code: 'INSTALL_TOKEN_EXPIRED' };
     pending.delete(token);
     const { manifest, files, signatureBuf, keyId, testOnly, packageHash } = item.result;
+    // 另一個視窗可能在檢查上傳後、送出確認前安裝了可用版本。
+    const blocked = blockIncompatibleReplacement(manifest, compatibilityOf(manifest));
+    if (blocked) return blocked;
     const id = manifest.id;
-    const rev = packageHash.slice(0, 16);
-    const finalDir = packageDir(id, rev);
+    const packageRevision = packageHash.slice(0, 16);
     const previous = index.templates[id] || null;
+    let rev = (previous?.packageRevision || previous?.rev) === packageRevision ? previous.rev : packageRevision;
+    let finalDir = packageDir(id, rev);
+    let createdDir = null;
+    let installedStatus;
     try {
-      if (!fs.existsSync(finalDir)) {
-        const staging = path.join(packagesDir, id, `.staging-${crypto.randomBytes(6).toString('hex')}`);
-        try {
-          writeFiles(staging, files, signatureBuf);
-          fs.renameSync(staging, finalDir);
-        } finally {
-          safeRemove(staging);
-        }
-      }
-      const fileHashes = {};
-      for (const [name, buf] of files) fileHashes[name] = pkg.sha256(buf);
-      index.templates[id] = {
+      const entry = {
         id,
         rev,
         version: manifest.version,
@@ -252,17 +258,44 @@ function createCustomTemplateStore({
         testOnly: !!testOnly,
         installedAt: previous ? previous.installedAt : new Date(now()).toISOString(),
         updatedAt: new Date(now()).toISOString(),
-        files: fileHashes,
+        files: Object.fromEntries([...files].map(([name, buf]) => [name, pkg.sha256(buf)])),
         manifest,
       };
+      if (fs.existsSync(finalDir)) {
+        installedStatus = verifyInstalled(entry);
+        if (installedStatus === 'damaged') {
+          // 新路徑避免沿用已損毀的檔案或瀏覽器資源；索引成功後才清舊目錄。
+          do {
+            rev = crypto.randomBytes(8).toString('hex');
+            finalDir = packageDir(id, rev);
+          } while (fs.existsSync(finalDir) || rev === previous?.rev || rev === packageRevision);
+          entry.rev = rev;
+          installedStatus = undefined;
+        }
+      }
+      if (rev !== packageRevision) entry.packageRevision = packageRevision;
+      if (!installedStatus) {
+        const staging = path.join(packagesDir, id, `.staging-${crypto.randomBytes(6).toString('hex')}`);
+        try {
+          writeFiles(staging, files, signatureBuf);
+          fs.renameSync(staging, finalDir);
+          createdDir = finalDir;
+        } finally {
+          safeRemove(staging);
+        }
+        installedStatus = verifyInstalled(entry);
+        if (installedStatus === 'damaged') throw new Error('installed template failed verification');
+      }
+      index.templates[id] = entry;
       writeIndex();
     } catch (e) {
       warn(`安裝客製模板失敗 ${id}`, e);
       if (previous) index.templates[id] = previous; else delete index.templates[id];
+      if (createdDir && previous?.rev !== rev) safeRemove(createdDir);
       return { ok: false, code: 'INSTALL_WRITE_FAILED' };
     }
     removeOtherRevisions(id, rev);
-    status.set(id, verifyInstalled(index.templates[id]));
+    status.set(id, installedStatus);
     syncRegistrations();
     emit();
     return { ok: true, id, version: manifest.version, updated: !!previous, previousVersion: previous ? previous.version : null };

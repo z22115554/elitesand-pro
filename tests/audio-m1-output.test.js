@@ -67,3 +67,118 @@ test('single-route playback keeps playing across device changes and fallback exc
   assert.match(source, /if \(useSoundTouch && !playSingle\)/);
   assert.doesNotMatch(source, /readLiveSafety\(|liveSafetyStatus/);
 });
+
+test('one available output keeps the dual route visible and lets the user turn it off', async () => {
+  const nav = fs.readFileSync(path.join(__dirname, '../public/js/nav.js'), 'utf8');
+  const start = nav.indexOf('(function wireDualAudioRouting()');
+  assert.ok(start >= 0);
+  const end = nav.indexOf('})();', start);
+  assert.ok(end > start);
+  const nodes = new Map();
+  const element = (id) => {
+    if (!nodes.has(id)) nodes.set(id, {
+      value: '', disabled: false, checked: false, events: {},
+      addEventListener(name, callback) { (this.events[name] ||= []).push(callback); },
+      replaceChildren() {}, appendChild() {},
+    });
+    return nodes.get(id);
+  };
+  const output = (deviceId) => ({ kind: 'audiooutput', deviceId });
+  let devices = [output('monitor')];
+  const mode = { enabled: true, headphoneDeviceId: 'monitor', streamDeviceId: 'program', syncOffsetMs: 0 };
+  const changes = [];
+  vm.runInNewContext(nav.slice(start, end + 5), {
+    document: { getElementById: element, addEventListener() {}, createElement: () => ({}) },
+    window: { I18n: { t: (key) => key } },
+    navigator: { mediaDevices: { enumerateDevices: async () => devices } },
+    AppShared: {
+      getDualAudioState: () => ({ ...mode }),
+      setDualAudioMode: async (enabled) => { changes.push(enabled); mode.enabled = enabled; },
+      showToast() {},
+    },
+  });
+  const toggle = element('dual-audio-mode-toggle');
+  const clickTest = element('dual-audio-click-test');
+  const refresh = async () => {
+    // A granted microphone isn't required for the list to be read.
+    await Promise.all(element('dual-audio-refresh-devices').events.click.map((callback) => callback()));
+  };
+  await refresh();
+  assert.equal(mode.enabled, true);
+  assert.equal(toggle.checked, true);
+  assert.equal(toggle.disabled, false);
+  assert.equal(clickTest.disabled, true);
+  assert.equal(element('dual-audio-stream-device').disabled, true);
+  assert.deepEqual(changes, []);
+
+  toggle.checked = false;
+  await Promise.all(toggle.events.change.map((callback) => callback()));
+  assert.deepEqual(changes, [false]);
+  assert.equal(toggle.disabled, true, 'cannot enable when only one output is listed');
+  devices = [output('monitor'), output('program')];
+  await refresh();
+  assert.equal(toggle.checked, false);
+  assert.equal(toggle.disabled, false);
+  assert.deepEqual(changes, [false], 'reconnecting does not enable the route automatically');
+});
+
+function hotplugFixture() {
+  const start = source.indexOf("  navigator.mediaDevices?.addEventListener?.('devicechange'");
+  const end = source.indexOf('\n\n  /**', start);
+  assert.ok(start >= 0 && end > start);
+  const waiting = [], faults = [];
+  let onChange;
+  const inputs = {
+    navigator: { mediaDevices: {
+      addEventListener(_type, listener) { onChange = listener; },
+      enumerateDevices() { return new Promise(resolve => waiting.push(resolve)); },
+    } },
+    reportOutputFault: issue => faults.push([issue.code, issue.role]),
+    rememberAudioOutputLabels() {},
+    isPlaying: true,
+    dualAudioModeEnabled: true,
+    dualSinkAppliedKey: 'applied',
+    dualSinkGeneration: 1,
+    dualHeadphoneDeviceId: 'headset',
+    dualStreamDeviceId: 'broadcast',
+    currentEntryUsesSingleOutput: () => false,
+    desktopRouting: true,
+  };
+  vm.runInNewContext('let outputDeviceProbeId = 0;\n' + source.slice(start, end), inputs);
+  return {
+    inputs, faults,
+    change: () => onChange(),
+    reply: (index, devices) => waiting[index](devices.map(deviceId => ({ kind: 'audiooutput', deviceId }))),
+  };
+}
+
+test('a slower device list cannot stop audio after the latest device change finds both outputs', async () => {
+  const h = hotplugFixture();
+  const older = h.change(), latest = h.change();
+  h.reply(1, ['headset', 'broadcast']);
+  await latest;
+  h.reply(0, ['headset']);
+  await older;
+  assert.deepEqual(h.faults, []);
+});
+
+test('an obsolete probe cannot stop a newer routing generation with the same IDs', async () => {
+  const h = hotplugFixture();
+  const older = h.change();
+  h.inputs.dualSinkGeneration++;
+  h.reply(0, ['broadcast']);
+  await older;
+  assert.deepEqual(h.faults, []);
+});
+
+test('the latest device list still stops dual-route output when the monitor or program is missing', async () => {
+  for (const [devices, role] of [[['headset'], 'program'], [['broadcast'], 'monitor']]) {
+    const h = hotplugFixture();
+    const older = h.change(), latest = h.change();
+    h.reply(1, devices);
+    await latest;
+    h.reply(0, ['headset', 'broadcast']);
+    await older;
+    assert.deepEqual(h.faults, [['removed', role]]);
+  }
+});

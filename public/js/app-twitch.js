@@ -50,6 +50,8 @@
   let focusBeforeManagement = null;
   let lastRuntimeStatus = null;
   let lastRuntimeStatusError = '';
+  let runtimeStatusRead = 0;
+  let runtimeStatusApplied = 0;
 
   function setLastRuntimeStatus(status) {
     lastRuntimeStatus = status;
@@ -179,14 +181,21 @@
     setStatusChip('twitch-status-connection', t('twitch.runtime.statusReadFailed'), 'off');
   }
 
-  async function refreshStatus() {
+  async function refreshStatus({ supersedePending = false } = {}) {
+    const read = ++runtimeStatusRead;
+    if (supersedePending) runtimeStatusApplied = read;
     try {
       const response = await PinAuth.fetchWithPin('/api/twitch/status');
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || t('twitch.error.noResponse'));
+      // 有新版結果後不再被舊回覆覆蓋，但後一個輪詢較慢時仍能顯示先回的資訊。
+      if (read < runtimeStatusApplied) return;
+      runtimeStatusApplied = read;
       setLastRuntimeStatus(data);
       renderRuntimeStatus(data);
     } catch (err) {
+      if (read < runtimeStatusApplied) return;
+      runtimeStatusApplied = read;
       lastRuntimeStatusError = err.message;
       renderRuntimeStatusError(lastRuntimeStatusError);
     }
@@ -1590,7 +1599,7 @@
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || '解除 Twitch 授權失敗');
         showStatus(data.remoteError ? t('twitch.auth.remoteDeauthorizeFailed', { message: data.remoteError }) : t('twitch.auth.deauthorized'), data.remoteError ? 'warning' : 'success');
-        await refreshStatus();
+        await refreshStatus({ supersedePending: true });
       } catch (err) { showStatus(t('twitch.auth.deauthorizeFailed', { message: err.message }), 'error'); }
       finally { button.disabled = false; }
     });
@@ -1653,6 +1662,7 @@
           sourceVars: { requester },
           requestedBy: req.requester || req.userName || null,
           assessment: req.assessment || null,
+          twitchRequestId: requestId,
           placement,
         });
         imported = true;
@@ -1661,11 +1671,14 @@
           AppShared.showToast(t('twitch.request.importedAfterClosed', { title: track?.title || t('twitch.request.fallbackTrack') }), 'warning');
           return;
         }
+        const rowIndex = (AppShared.state.playlist || []).findIndex((item) => (
+          track?.entryId ? item?.entryId === track.entryId && item.id === track.id : item && item.id === track?.id
+        ));
         reportPayload = {
           requestId, success: true, title: track && (track.title || track.name),
           artist: track && track.artist,
-          position: placement === 'next' ? '下一首' : '歌單尾端',
-          queue: Math.max(1, (AppShared.state.playlist || []).findIndex((item) => item && track && item.id === track.id) + 1),
+          position: (track?.twitchPlacement || placement) === 'next' ? '下一首' : '歌單尾端',
+          queue: rowIndex >= 0 ? rowIndex + 1 : Math.max(1, (track?.twitchInsertAt ?? -1) + 1),
         };
         // UI 先記住已匯入；伺服器收到後也會持久化，後續只能重試 Twitch 結算。
         pending.set(requestId, { ...req, importResult: reportPayload });
@@ -1675,7 +1688,7 @@
       if (report.synced === false) {
         AppShared.showToast(t('twitch.request.settledMismatch'), 'warning');
       } else if (track) {
-        const key = placement === 'next' ? 'twitch.request.addedNext' : 'twitch.request.addedEnd';
+        const key = (track.twitchPlacement || placement) === 'next' ? 'twitch.request.addedNext' : 'twitch.request.addedEnd';
         AppShared.showToast(t(key, { title: track?.title || t('twitch.request.fallbackTrack') }), 'success');
       } else AppShared.showToast(t('twitch.request.settlementDone'), 'success');
       pending.delete(requestId);
@@ -1684,7 +1697,11 @@
         SocketClient.sendWithCallback('twitch:song-request:result', {
           requestId, success: false, retryable: true, error: err?.message || '下載或匯入失敗',
         }, () => {});
-        AppShared.showToast('聊天室點歌下載失敗', 'error');
+        if (err?.code === 'PLAYLIST_INSERT_FAILED' || err?.code === 'PLAYLIST_INSERT_UNCONFIRMED') {
+          AppShared.showToast(t('import.error.playlistUpdateFailed', { message: err.message }), 'error');
+        } else {
+          AppShared.showToast('聊天室點歌下載失敗', 'error');
+        }
       } else {
         AppShared.showToast(t('twitch.request.settlementFailed'), 'error');
       }
@@ -1732,10 +1749,12 @@
   }
 
   el('twitch-reject-all')?.addEventListener('click', async () => {
-    if (!pending.size) return;
-    const confirmed = await window.PanelConfirm?.request({ title: t('twitch.request.rejectAllTitle', { count: formatNumber(pending.size) }), summary: t('twitch.request.rejectAllSummary'), impact: t('twitch.request.rejectAllImpact'), tone: 'danger', confirmLabel: t('twitch.rejectAll') });
+    // Only reject the batch shown in the confirmation, not new incoming requests.
+    const requestIds = [...pending.keys()];
+    if (!requestIds.length) return;
+    const confirmed = await window.PanelConfirm?.request({ title: t('twitch.request.rejectAllTitle', { count: formatNumber(requestIds.length) }), summary: t('twitch.request.rejectAllSummary'), impact: t('twitch.request.rejectAllImpact'), tone: 'danger', confirmLabel: t('twitch.rejectAll') });
     if (!confirmed) return;
-    for (const requestId of [...pending.keys()]) rejectRequest(requestId);
+    for (const requestId of requestIds) rejectRequest(requestId);
   });
 
   el('twitch-request-quick-toggle')?.addEventListener('click', () => {
@@ -1819,3 +1838,4 @@
   setInterval(() => { if (!document.hidden) refreshStatus(); }, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });
 })();
+

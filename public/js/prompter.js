@@ -286,7 +286,9 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !dom.settingsModal.hidden) { e.preventDefault(); closeSettingsPopover(); }
   });
+  let fontSelectionVersion = 0;
   dom.setFont.addEventListener('change', async () => {
+    const version = ++fontSelectionVersion;
     const nextFont = dom.setFont.value;
     const family = localFontFamily(nextFont);
     let assetId = localFontAssets[family]?.id || '';
@@ -296,6 +298,8 @@
       // --pt-font 的 fallback 堆疊（含家族名稱與英文別名）由 CSS 接手渲染。
       try { await window.ElitesandFontAssets.load(assetId); } catch (_) { assetId = ''; }
     }
+    // A slow asset cannot replace a newer selection or a reset.
+    if (version !== fontSelectionVersion) return;
     updateAppearance({ font: nextFont, fontAssetId: assetId });
   });
   dom.setSize.addEventListener('input', () => {
@@ -313,6 +317,7 @@
   dom.setFurigana.addEventListener('change', () => updateLyricsDisplayOptions({ showFurigana: dom.setFurigana.checked }));
   if (dom.setTranslation) dom.setTranslation.addEventListener('change', () => updateLyricsDisplayOptions({ showTranslation: dom.setTranslation.checked }));
   dom.setReset.addEventListener('click', () => {
+    fontSelectionVersion++;
     appearance = { ...DEFAULT_APPEARANCE };
     saveAppearance(appearance);
     applyAppearance();
@@ -442,8 +447,10 @@
   let notes = { songNote: '', lines: [] };
   let notesTrackId = null;
   let notesRequestSeq = 0;
+  let notesSongVisit = 0;
   let songNoteTimer = null;
   let songNoteDirty = false;
+  let lineNoteEditor = null;
 
   // 側欄開關：寬視窗記在這台裝置（預設開）；窄視窗（例如置頂縮小）預設收起，只在這次開著。
   const NOTES_OPEN_KEY = 'elitesand.prompter.notesOpen';
@@ -535,9 +542,11 @@
 
   function sendNotes(partial) {
     const trackId = notesTrackId;
+    const visit = notesSongVisit;
     if (trackId == null) return;
     setNotesStatus('prompter.notes.saving');
     SocketClient.sendWithCallback('song-notes:set', { trackId, ...partial }, (res) => {
+      if (visit !== notesSongVisit) return;
       if (!res || !res.ok) { setNotesStatus('prompter.notes.failed'); return; }
       if (String(res.trackId) !== String(notesTrackId)) return;
       notes.lines = Array.isArray(res.notes.lines) ? res.notes.lines : [];
@@ -579,6 +588,7 @@
     if (next === notesTrackId) return;
     flushSongNote();
     notesTrackId = next;
+    notesSongVisit += 1;
     notes = { songNote: '', lines: [] };
     songNoteDirty = false;
     setNotesStatus('');
@@ -634,16 +644,22 @@
     input.placeholder = t('prompter.notes.editPlaceholder');
     holder.appendChild(input);
     el.replaceWith(holder);
+    const editor = { trackId: notesTrackId, lines: parsedLines, input };
+    lineNoteEditor = editor;
     input.focus();
     input.select();
     let settled = false;
     const finish = (save) => {
       if (settled) return;
       settled = true;
-      if (save) {
+      if (lineNoteEditor !== editor) return;
+      lineNoteEditor = null;
+      if (save && editor.trackId === notesTrackId) {
         const value = input.value.trim();
         if (value !== (existing ? existing.note : '')) {
-          const rest = notes.lines.filter((item) => item !== existing);
+          // 同首的即時推播可能已替換筆記物件；以最新配對取代當句，別重加一份或蓋掉其他句。
+          const latest = matchLineNotes().byIndex.get(idx);
+          const rest = notes.lines.filter((item) => item !== latest);
           notes.lines = value ? [...rest, { time: Math.round(line.time), text: String(line.text || ''), note: value }].sort((a, b) => a.time - b.time) : rest;
           sendNotes({ lines: notes.lines });
         }
@@ -660,6 +676,18 @@
   }
 
   function renderLyricsSkeleton() {
+    if (lineNoteEditor) {
+      const { trackId, lines, input } = lineNoteEditor;
+      // 同一份歌詞的推播可更新資料，但不能重建正在輸入的 DOM（焦點、選取與輸入法）。
+      if (trackId === notesTrackId && input.isConnected &&
+          (lines === parsedLines || (lines.length === parsedLines.length &&
+            lines.every((line, i) => line.time === parsedLines[i].time && line.text === parsedLines[i].text)))) {
+        renderNotesPanel();
+        return;
+      }
+      // 真換歌詞或歌曲，舊輸入不能再寫入此時的筆記。
+      lineNoteEditor = null;
+    }
     if (!parsedLines.length) {
       renderNotesPanel();
       const key = currentTrackId == null ? 'player.noTrack' : 'prompter.noLyrics';
@@ -715,6 +743,12 @@
       el.classList.remove('pt-line--active', 'pt-line--next');
       el.classList.add('pt-line--past');
     });
+    // 回拖後，原先唱過的行可能又是待唱；還原這次跨過的區段，不重建歌詞。
+    if (idx < activeLineIndex) {
+      for (let i = idx + 2; i <= activeLineIndex + 1; i++) {
+        (dom.lyrics.children ? dom.lyrics.children[i] : dom.lyrics.querySelector(`[data-index="${i}"]`))?.classList.remove('pt-line--past');
+      }
+    }
     activeLineIndex = idx;
     const el = idx >= 0 ? dom.lyrics.querySelector(`[data-index="${idx}"]`) : null;
     if (el) {
@@ -1032,9 +1066,7 @@
       const estimatedMs = getCurrentTimeMs();
       const regressedMs = estimatedMs - proposedMs;
       if (regressedMs > 0 && regressedMs < SYNC_REGRESSION_TOLERANCE_MS) {
-        // 忽略這次抖動造成的倒退：只重新校準時間戳基準，畫面維持原本估計值繼續往前跑，
-        // 不會有「跳到下一句前先退回上一句」的閃爍。
-        lastSyncTimestamp = performance.now();
+        // 忽略抖動時保留時間與牆鐘基準；只重設時間戳會讓下次輪詢從舊的時間重新算。
         setProgressDisplay(estimatedMs / 1000);
         return;
       }
@@ -1064,7 +1096,14 @@
   });
 
   SocketClient.on('speed:update', (rate) => {
-    if (typeof rate === 'number') currentPlaybackRate = rate;
+    if (!Number.isFinite(rate)) return;
+    const nextRate = Math.max(0.5, Math.min(1.5, rate));
+    if (nextRate === currentPlaybackRate) return;
+    const at = performance.now();
+    // 先用舊速率結算已經走過的時間，再從這一刻套用新速率。
+    if (isPlaying && !isScrubbing) syncTimeMs += (at - lastSyncTimestamp) * currentPlaybackRate;
+    lastSyncTimestamp = at;
+    currentPlaybackRate = nextRate;
   });
 
   SocketClient.on('playlist:update', (newPlaylist) => {

@@ -45,16 +45,21 @@ const LIMITS = Object.freeze({
   contact: { max: 200 },
   // 日誌以「警告與錯誤優先」取，不是無腦取最後 N 行：實測最後 200 行有 95% 是
   // GET /js/... -> 200 的靜態檔存取記錄，除錯價值為零卻會把回報撐到 19 KB。
-  logWarnings: 60,
-  logRecent: 40,
-  logBytes: 24 * 1024,
+  // 2026-12-12：掃描窗口擴大到 192 KB，並把輪詢 API 濾乾淨後保留最多 80 筆警告／錯誤與 120 行近期事件，
+  // 同時在組報告時控制日誌區塊總字數，絕不超過中繼的 60,000 字上限。
+  logWarnings: 80,
+  logRecent: 120,
+  logBytes: 192 * 1024,
+  logMaxChars: 28000,
+  clientErrors: 15,
+  clientErrorMessageMax: 240,
 });
 
 // 靜態資源與輪詢端點的成功存取記錄：量大且不帶資訊，一律排除。
 const LOG_NOISE = new RegExp([
   '\\[API\\]\\s+(GET|HEAD)\\s+/(js|css|vendor|fonts|img)/',
-  '\\[API\\]\\s+GET\\s+/api/(twitch/status|announcements|update-check|system-check)\\s+->\\s+(200|304)',
-  '\\[API\\]\\s+GET\\s+/(display|setlist|controller)\\b[^\\s]*\\s+->\\s+(200|304)',
+  '\\[API\\]\\s+GET\\s+/api/(health|twitch/status|announcements|update-check|system-check|ai-separation/bundle-status|align-model/runtime-status|ai-storage/preflight|ai-install/active|obs-launcher|eula|pin/status|feedback/status|player/state)(?:\\?[^\\s]*)?\\s+->\\s+(200|304)',
+  '\\[API\\]\\s+GET\\s+/(display|setlist|controller|practice-overlay|audience-overlay|prompter)\\b[^\\s]*\\s+->\\s+(200|304)',
 ].join('|'));
 
 function asText(value) {
@@ -164,6 +169,145 @@ function formatPracticeDiagnosticsBlock(data) {
   ];
 }
 
+// 面板端運作與音訊狀態診斷：嚴格白名單，只收布林、數字、封閉狀態代碼與截斷清理後的錯誤摘要。
+// 絕不接受音訊裝置名稱、硬體 ID、檔案路徑或自由文字欄位，避免外洩硬體指紋或隱私。
+const SAFE_TAG_RE = /^[A-Za-z0-9._:/ -]{1,64}$/;
+function safeTag(value, fallback = '') {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  return SAFE_TAG_RE.test(trimmed) ? trimmed : fallback;
+}
+function safeEnum(value, allowed, fallback = 'unknown') {
+  return typeof value === 'string' && allowed.includes(value) ? value : fallback;
+}
+function optionalBool(value) {
+  return typeof value === 'boolean' ? value : null;
+}
+function optionalBoundedNumber(value, min, max) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.max(min, Math.min(max, number));
+}
+
+function sanitizeClientDiagnostics(input) {
+  const source = input && typeof input === 'object' ? input : null;
+  if (!source) return null;
+  const dual = source.dualAudio && typeof source.dualAudio === 'object' ? source.dualAudio : null;
+  const audio = source.audio && typeof source.audio === 'object' ? source.audio : null;
+  const fault = dual && dual.outputFault && typeof dual.outputFault === 'object' ? dual.outputFault : null;
+  const sinkErr = dual && dual.lastSinkError && typeof dual.lastSinkError === 'object' ? dual.lastSinkError : null;
+  const rawErrors = Array.isArray(source.recentErrors) ? source.recentErrors : [];
+  const recentErrors = [];
+  for (const item of rawErrors.slice(0, LIMITS.clientErrors)) {
+    if (!item || typeof item !== 'object') continue;
+    const timestamp = typeof item.timestamp === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(item.timestamp.trim())
+      ? item.timestamp.trim()
+      : '';
+    const errSource = safeTag(item.source, 'unknown');
+    const message = redactDiagnosticText(String(item.message || '').replace(/[\r\n]+/g, ' ').trim())
+      .slice(0, LIMITS.clientErrorMessageMax);
+    if (!message) continue;
+    recentErrors.push({ timestamp, source: errSource, message });
+  }
+  return {
+    pagePort: optionalBoundedNumber(source.pagePort, 1, 65535),
+    activeMode: safeEnum(source.activeMode, ['live', 'player'], 'unknown'),
+    activeView: safeTag(source.activeView, 'unknown'),
+    electronShell: optionalBool(source.electronShell),
+    socketConnected: optionalBool(source.socketConnected),
+    visibilityState: safeEnum(source.visibilityState, ['visible', 'hidden', 'prerender'], 'unknown'),
+    audio: audio ? {
+      masterVolumePct: optionalBoundedNumber(audio.masterVolumePct, 0, 300),
+      muted: optionalBool(audio.muted),
+      stCtxState: safeEnum(audio.stCtxState, ['running', 'suspended', 'closed', 'interrupted', 'uninitialized'], 'unknown'),
+      stCtxSampleRate: optionalBoundedNumber(audio.stCtxSampleRate, 0, 384000),
+      playerAudioPaused: optionalBool(audio.playerAudioPaused),
+      playerAudioMuted: optionalBool(audio.playerAudioMuted),
+      playerAudioVolumePct: optionalBoundedNumber(audio.playerAudioVolumePct, 0, 100),
+    } : null,
+    dualAudio: dual ? {
+      enabled: optionalBool(dual.enabled),
+      active: optionalBool(dual.active),
+      singleOutputFallback: optionalBool(dual.singleOutputFallback),
+      hasHeadphoneId: optionalBool(dual.hasHeadphoneId),
+      hasStreamId: optionalBool(dual.hasStreamId),
+      sameDeviceId: optionalBool(dual.sameDeviceId),
+      headphoneSavedMatchesList: optionalBool(dual.headphoneSavedMatchesList),
+      streamSavedMatchesList: optionalBool(dual.streamSavedMatchesList),
+      totalAudioOutputs: optionalBoundedNumber(dual.totalAudioOutputs, 0, 256),
+      independentOutputs: optionalBoundedNumber(dual.independentOutputs, 0, 256),
+      emptyIdOutputs: optionalBoundedNumber(dual.emptyIdOutputs, 0, 256),
+      unlabeledOutputs: optionalBoundedNumber(dual.unlabeledOutputs, 0, 256),
+      totalAudioInputs: optionalBoundedNumber(dual.totalAudioInputs, 0, 256),
+      micPermission: safeEnum(dual.micPermission, ['granted', 'denied', 'prompt', 'unsupported', 'error'], 'unknown'),
+      lastMicPromptError: safeTag(dual.lastMicPromptError, ''),
+      setSinkIdSupported: optionalBool(dual.setSinkIdSupported),
+      monitorSinkState: safeEnum(dual.monitorSinkState, ['matched', 'mismatch', 'empty', 'uninitialized'], 'unknown'),
+      programSinkState: safeEnum(dual.programSinkState, ['matched', 'mismatch', 'empty', 'uninitialized'], 'unknown'),
+      programOutputState: safeEnum(dual.programOutputState, ['playing', 'paused', 'uninitialized'], 'unknown'),
+      headphoneVolumePct: optionalBoundedNumber(dual.headphoneVolumePct, 0, 300),
+      streamVolumePct: optionalBoundedNumber(dual.streamVolumePct, 0, 300),
+      syncOffsetMs: optionalBoundedNumber(dual.syncOffsetMs, -1000, 1000),
+      outputFault: fault ? {
+        code: safeEnum(fault.code, ['missing', 'connect', 'same', 'removed', 'unsupported', 'decode'], 'unknown'),
+        role: safeEnum(fault.role, ['monitor', 'program', 'both'], ''),
+      } : null,
+      lastSinkError: sinkErr ? {
+        role: safeEnum(sinkErr.role, ['monitor', 'program'], 'unknown'),
+        stage: safeEnum(sinkErr.stage, ['resume', 'setSinkId', 'verify', 'play', 'enumerate', 'event'], 'unknown'),
+        errorName: safeTag(sinkErr.errorName, 'Error'),
+      } : null,
+    } : null,
+    recentErrors,
+  };
+}
+
+function yesNo(value) {
+  if (value === true) return '是';
+  if (value === false) return '否';
+  return '未知';
+}
+
+function formatClientDiagnosticsBlock(data) {
+  if (!data) return [];
+  const lines = ['## 面板與音訊狀態（已清理，不含裝置名稱）', ''];
+  const modeLabel = data.activeMode === 'live' ? '直播模式' : data.activeMode === 'player' ? '播放模式' : '未知';
+  const portLabel = data.pagePort != null ? `${data.pagePort}${data.pagePort === 3000 ? '（預設）' : '（非預設）'}` : '未知';
+  lines.push(`- 面板連線埠：${portLabel}；模式：${modeLabel}；目前分頁：${data.activeView}；Socket 連線：${yesNo(data.socketConnected)}；桌面殼：${yesNo(data.electronShell)}`);
+  if (data.audio) {
+    const a = data.audio;
+    const rate = a.stCtxSampleRate ? `${a.stCtxSampleRate}Hz` : '未初始化';
+    lines.push(`- 主播放音訊：主音量 ${a.masterVolumePct == null ? '未知' : `${a.masterVolumePct}%`}；靜音：${yesNo(a.muted)}；AudioContext：${a.stCtxState}（${rate}）`);
+    if (data.activeMode === 'player') {
+      lines.push(`- 播放模式音訊：音量 ${a.playerAudioVolumePct == null ? '未知' : `${a.playerAudioVolumePct}%`}；靜音：${yesNo(a.playerAudioMuted)}；暫停中：${yesNo(a.playerAudioPaused)}`);
+    }
+  }
+  if (data.dualAudio) {
+    const d = data.dualAudio;
+    lines.push(`- 雙路音訊開關：${yesNo(d.enabled)}；實際路由中：${yesNo(d.active)}；本首降級單路：${yesNo(d.singleOutputFallback)}；setSinkId 支援：${yesNo(d.setSinkIdSupported)}`);
+    lines.push(`- 雙路音量與偏移：監聽 ${d.headphoneVolumePct == null ? '未知' : `${d.headphoneVolumePct}%`}；直播 ${d.streamVolumePct == null ? '未知' : `${d.streamVolumePct}%`}；偏移 ${d.syncOffsetMs == null ? '未知' : `${d.syncOffsetMs}ms`}`);
+    lines.push(`- 裝置選取狀態：已選耳機 ${yesNo(d.hasHeadphoneId)}（清單吻合：${yesNo(d.headphoneSavedMatchesList)}）；已選直播 ${yesNo(d.hasStreamId)}（清單吻合：${yesNo(d.streamSavedMatchesList)}）；兩路相同：${yesNo(d.sameDeviceId)}`);
+    lines.push(`- 裝置列舉統計：獨立輸出 ${d.independentOutputs ?? '未知'}（總輸出 ${d.totalAudioOutputs ?? '未知'}、空 ID ${d.emptyIdOutputs ?? '未知'}、無名稱 ${d.unlabeledOutputs ?? '未知'}）；輸入裝置 ${d.totalAudioInputs ?? '未知'}；麥克風權限：${d.micPermission}${d.lastMicPromptError ? `（重新整理授權錯誤：${d.lastMicPromptError}）` : ''}`);
+    lines.push(`- 雙路 Sink 狀態：耳機 ${d.monitorSinkState}；直播 ${d.programSinkState}（直播輸出：${d.programOutputState}）`);
+    if (d.outputFault) {
+      lines.push(`- 最後輸出故障：${d.outputFault.code}${d.outputFault.role ? `（${d.outputFault.role}）` : ''}`);
+    }
+    if (d.lastSinkError) {
+      lines.push(`- 最後 Sink 連線錯誤：${d.lastSinkError.role} / ${d.lastSinkError.stage} / ${d.lastSinkError.errorName}`);
+    }
+  }
+  if (data.recentErrors && data.recentErrors.length) {
+    lines.push('', `最近 ${data.recentErrors.length} 筆前端錯誤與警告：`, '', '```');
+    for (const err of data.recentErrors) {
+      lines.push(`${err.timestamp ? `[${err.timestamp}] ` : ''}[${err.source}] ${err.message}`);
+    }
+    lines.push('```');
+  }
+  lines.push('');
+  return lines;
+}
+
 function validateReport(input) {
   const source = input && typeof input === 'object' ? input : {};
   const errors = [];
@@ -219,6 +363,9 @@ function validateReport(input) {
       practiceDiagnostics: type === 'practice' && source.includeDiagnostics !== false
         ? sanitizePracticeDiagnostics(source.practiceDiagnostics)
         : null,
+      clientDiagnostics: source.includeDiagnostics !== false
+        ? sanitizeClientDiagnostics(source.clientDiagnostics)
+        : null,
     },
   };
 }
@@ -237,11 +384,27 @@ function tailLogLines(options = {}) {
     .filter((line, index) => line.trim() && (index > 0 || line.startsWith('[')));
   const warnings = all.filter((line) => /\[(WARN|ERROR)\]/.test(line)).slice(-LIMITS.logWarnings);
   const recent = all.filter((line) => !LOG_NOISE.test(line)).slice(-LIMITS.logRecent);
+  // 控制日誌文字總長，避免整份報告逼近中繼 60,000 字上限；優先保留警告與最新行。
+  let remaining = LIMITS.logMaxChars;
+  const boundedWarnings = [];
+  for (let i = warnings.length - 1; i >= 0; i--) {
+    const line = warnings[i];
+    if (boundedWarnings.length > 0 && line.length + 1 > remaining) break;
+    boundedWarnings.unshift(line);
+    remaining = Math.max(0, remaining - line.length - 1);
+  }
+  const boundedRecent = [];
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const line = recent[i];
+    if (boundedRecent.length > 0 && line.length + 1 > remaining) break;
+    boundedRecent.unshift(line);
+    remaining = Math.max(0, remaining - line.length - 1);
+  }
   return {
-    available: warnings.length > 0 || recent.length > 0,
+    available: boundedWarnings.length > 0 || boundedRecent.length > 0,
     name: logs[0].name,
-    warnings,
-    recent,
+    warnings: boundedWarnings,
+    recent: boundedRecent,
   };
 }
 
@@ -253,6 +416,7 @@ function collectDiagnostics(options = {}) {
   const diagnostics = {
     appVersion: APP_VERSION,
     distribution: process.env.ELITESAND_SHELL === '1' ? 'desktop-shell' : 'standalone',
+    serverPort: optionalBoundedNumber(options.serverPort, 1, 65535),
     node: process.version,
     os: null,
     tools: null,
@@ -276,15 +440,18 @@ function collectDiagnostics(options = {}) {
 
   try {
     const evidence = options.runtimeEvidence || null;
+    const roleSummary = (name) => {
+      const role = evidence && evidence.clients && evidence.clients[name];
+      return role ? { connections: role.connections || 0, activeConnections: role.activeConnections || 0 } : null;
+    };
     diagnostics.runtime = evidence ? redactValue({
       observedMs: evidence.observedMs || 0,
       obs: evidence.obs || null,
-      spoutPage: evidence.clients && evidence.clients['display-spout']
-        ? {
-          connections: evidence.clients['display-spout'].connections || 0,
-          activeConnections: evidence.clients['display-spout'].activeConnections || 0,
-        }
-        : null,
+      displayPage: roleSummary('display'),
+      setlistPage: roleSummary('setlist'),
+      displayBackPage: roleSummary('display-back'),
+      audienceOverlayPage: roleSummary('audience-overlay'),
+      spoutPage: roleSummary('display-spout'),
       playback: evidence.playback
         ? { trackLoaded: !!evidence.playback.trackLoaded, playing: !!evidence.playback.playing }
         : null,
@@ -313,6 +480,9 @@ function formatDiagnosticsBlock(diagnostics) {
   const lines = [];
   lines.push(`- Elitesand Pro：${diagnostics.appVersion}`);
   lines.push(`- 發行形式：${diagnostics.distribution === 'desktop-shell' ? '桌面版（Electron）' : '直接執行 server'}`);
+  if (diagnostics.serverPort != null) {
+    lines.push(`- 本機服務連接埠：${diagnostics.serverPort}${diagnostics.serverPort === 3000 ? '（預設）' : '（非預設）'}`);
+  }
   lines.push(`- Node：${diagnostics.node}`);
   lines.push(diagnostics.os
     ? `- 系統：${diagnostics.os.platform} ${diagnostics.os.release} ${diagnostics.os.arch}`
@@ -332,6 +502,20 @@ function formatDiagnosticsBlock(diagnostics) {
     const twitch = diagnostics.runtime.twitch || {};
     lines.push(`- 本場記錄時長：${formatEvidenceDuration(diagnostics.runtime.observedMs)}`);
     lines.push(`- OBS 兩來源曾同時連線：${obs.bothSourcesSeen ? '是' : '否'}（中斷 ${obs.interruptions || 0} 次）`);
+    const obsParts = [];
+    if (diagnostics.runtime.displayPage) {
+      obsParts.push(`歌詞 ${diagnostics.runtime.displayPage.activeConnections}（本場 ${diagnostics.runtime.displayPage.connections} 次）`);
+    }
+    if (diagnostics.runtime.setlistPage) {
+      obsParts.push(`歌單 ${diagnostics.runtime.setlistPage.activeConnections}（本場 ${diagnostics.runtime.setlistPage.connections} 次）`);
+    }
+    if (diagnostics.runtime.displayBackPage && (diagnostics.runtime.displayBackPage.connections > 0 || diagnostics.runtime.displayBackPage.activeConnections > 0)) {
+      obsParts.push(`後景 ${diagnostics.runtime.displayBackPage.activeConnections}（本場 ${diagnostics.runtime.displayBackPage.connections} 次）`);
+    }
+    if (diagnostics.runtime.audienceOverlayPage && (diagnostics.runtime.audienceOverlayPage.connections > 0 || diagnostics.runtime.audienceOverlayPage.activeConnections > 0)) {
+      obsParts.push(`觀眾演出 ${diagnostics.runtime.audienceOverlayPage.activeConnections}（本場 ${diagnostics.runtime.audienceOverlayPage.connections} 次）`);
+    }
+    if (obsParts.length) lines.push(`- OBS 各來源目前連線：${obsParts.join('；')}`);
     lines.push(`- Twitch：${twitch.configured ? (twitch.connected ? '已連線' : '已啟用但未連線') : '未啟用'}`);
     const spoutPage = diagnostics.runtime.spoutPage;
     if (spoutPage) {
@@ -430,6 +614,7 @@ function buildReport(input, options = {}) {
     '',
     ...formatLogBlock(diagnostics),
     '',
+    ...(value.includeDiagnostics ? formatClientDiagnosticsBlock(value.clientDiagnostics) : []),
     ...(value.type === 'spout' && value.includeDiagnostics ? formatSpoutDiagnosticsBlock(value.spoutDiagnostics) : []),
     ...(value.type === 'practice' && value.includeDiagnostics ? formatPracticeDiagnosticsBlock(value.practiceDiagnostics) : []),
   ];
@@ -468,5 +653,6 @@ module.exports = {
   collectDiagnostics,
   sanitizeSpoutDiagnostics,
   sanitizePracticeDiagnostics,
+  sanitizeClientDiagnostics,
   buildReport,
 };

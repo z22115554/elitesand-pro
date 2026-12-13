@@ -288,15 +288,11 @@
   }
 
   function toggleVariant(tier, index, box) {
-    const off = new Set(settings.alerts.off);
+    const enabled = box.checked;
     const key = `${tier.id}:${index}`;
-    if (box.checked) off.delete(key); else off.add(key);
-    if (tier.variants.every((variant) => off.has(`${tier.id}:${variant.index}`))) {
-      box.checked = true; // 每一級至少留一種，不然這一級收到時沒東西可演
-      toast(t('alertShow.keepOne'), 'error');
-      return;
-    }
-    send({ alerts: { off: [...off] } });
+    send({ alerts: { variantChange: { tier: tier.id, index, enabled } } }, (saved) => {
+      if (!enabled && !saved.alerts.off.includes(key)) toast(t('alertShow.keepOne'), 'error');
+    });
   }
 
   function applyPreset(name) {

@@ -30,17 +30,18 @@ function node() {
 function setup() {
   const active = node(), history = node(), container = node();
   const handlers = new Map();
+  const obsProgressFill = node();
   const context = vm.createContext({
-    console: { log() {}, warn() {} },
+    console: { log() {}, warn() {} }, window: {},
     document: { createElement: node },
     performance: { now: () => 1000 }, getComputedStyle: () => ({ fontSize: '42px' }),
     StylePresets: { init() {}, getParams: () => ({ animation: { lineRemove: {} } }) },
     gsap: { set() {}, killTweensOf() {}, fromTo() {}, to() {} },
     SocketClient: { on: (event, handler) => handlers.set(event, handler) },
-    currentTrackData: null, sectionAwareLastApplied: null,
+    currentTrackData: null, sectionAwareLastApplied: null, obsProgressFill,
     previewSampleActive: false, isControllerPlaying: false, audioDuration: 0,
     currentOffsetMs: 0, syncTimeMs: 0, lastSyncTimestamp: 0,
-    syncTrackMetaDataset() {}, hideMetronome() {},
+    syncTrackMetaDataset() {}, hideMetronome() {}, applySectionAwareTemplate() {},
   });
   context.window = context;
   vm.runInContext(read('shared-utils.js'), context);
@@ -48,6 +49,7 @@ function setup() {
   k.init({ active, history, container });
   k.setFastMode(true);
   vm.runInContext([
+    grab("  function updateProgressBar", "  // ─── Socket 事件處理"),
     grab("  SocketClient.on('play:track'", '  // 歌詞時間同步'),
     grab("  SocketClient.on('lyrics:romanized'", "  SocketClient.on('offset:update'"),
   ].join('\n'), context);
@@ -58,6 +60,7 @@ function setup() {
     playing: () => context.isControllerPlaying,
     length: () => k.getLyrics().length,
     visible,
+    progress: () => obsProgressFill.style.transform,
   };
 }
 
@@ -104,4 +107,19 @@ test('the current song can receive lyrics later and same-song backward seeking s
   f.send('play:toggle', { playing: true });
   f.frame(1100);
   assert.equal(f.visible(), '新補上的字');
+});
+
+
+test('paused OBS progress follows the seek and clears when selecting or stopping a song', () => {
+  const f = setup();
+  f.send('play:track', { ...first, duration: 100, autoplay: false });
+  f.send('play:seek', 80);
+  assert.equal(f.progress(), 'scaleX(0.8)');
+  assert.equal(f.playing(), false);
+  f.send('play:track', { id: 'song-b', duration: 40, autoplay: false });
+  assert.equal(f.progress(), 'scaleX(0)');
+  f.send('play:seek', 10);
+  assert.equal(f.progress(), 'scaleX(0.25)');
+  f.send('play:stop');
+  assert.equal(f.progress(), 'scaleX(0)');
 });

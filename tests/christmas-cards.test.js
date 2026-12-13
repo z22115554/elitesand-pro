@@ -189,6 +189,25 @@ test('聖誕卡事件只由控制面板寫入，送出綁定當前播放的清�
   const send = handlers.get('christmas:cards:send');
   send({ trackId: 'a', entryId: 'previous', adjustedMs: 1500 }, (result) => assert.equal(result.ok, false));
   send({ trackId: 'a', entryId: 'a', adjustedMs: 1500 }, (result) => assert.equal(result.state.cards[0].line, '副歌很長'));
+  send({ trackId: 'a', entryId: 'a', adjustedMs: 1500, name: '小雪', line: '聖誕快樂！' }, (result) => {
+    assert.equal(result.ok, true);
+    assert.equal(result.state.cards[1].line, '聖誕快樂！');
+    assert.equal(result.state.cards[1].title, '歌 a');
+    assert.equal(result.state.cards[1].number, 1);
+  });
+  ctx.playState.isPlaying = false;
+  ctx.playState.currentTrack = null;
+  send({ name: 'Mina', line: '不播歌也能送祝福' }, (result) => {
+    assert.equal(result.ok, true);
+    const card = result.state.cards[2];
+    assert.equal(card.name, 'Mina');
+    assert.equal(card.line, '不播歌也能送祝福');
+    assert.equal(card.title, '');
+    assert.equal(card.number, null);
+    const rendered = svg(card, { heading: '這句送給', number: '' });
+    assert.match(rendered, /不播歌也能送祝福/);
+    assert.doesNotMatch(rendered, /2026-12-08\s*·/);
+  });
 });
 
 

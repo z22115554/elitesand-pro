@@ -12,6 +12,7 @@
   const ADVANCED_OBS_STORAGE_KEY = 'elite-advanced-obs-tour-v1';
   const ADVANCED_LIVE_STORAGE_KEY = 'elite-advanced-live-tour-v1';
   const HALLOWEEN_STORAGE_KEY = 'elite-halloween-tour-2026-v1';
+  const CHRISTMAS_STORAGE_KEY = 'elite-christmas-tour-2026-v1';
   const PRACTICE_STORAGE_KEY = 'elite-practice-tour-v1';
   const PUBLIC_REQUEST_STORAGE_KEY = 'elite-public-request-tour-v1';
   // 舊版導覽的完成／延後紀錄：刻意不再讀取，留著是為了標明「這些 key 已經不會擋住新使用者」
@@ -293,6 +294,19 @@
     id: `halloween-${id}`, view: 'halloween', target,
     title: `halloween.tour.${id}.title`, body: `halloween.tour.${id}.body`, hint: 'halloween.tour.hint',
   }));
+  // 聖誕活動分頁：第一次點進去才自動開始；各子分頁由 ui:reveal 切過去
+  const CHRISTMAS_STEPS = [
+    ['donation', '#christmas-add-form'],
+    ['obs', '.view[data-view="christmas"] .seasonal-preview-frame'],
+    ['setup', '#christmas-config-form'],
+    ['cardSend', '#christmas-cards-panel'],
+    ['cardPreview', '#christmas-cards-preview-panel'],
+    ['cardSession', '#christmas-cards-session-panel'],
+  ].map(([id, target]) => ({
+    id: `christmas-${id}`, view: 'christmas', target,
+    cardInside: id === 'cardSend' || id === 'cardPreview',
+    title: `christmas.tour.${id}.title`, body: `christmas.tour.${id}.body`, hint: 'christmas.tour.hint',
+  }));
   // 練唱分頁：第一次點進去才開始；右欄設定的分頁由 ui:reveal 切到目標所在那一頁
   const PRACTICE_STEPS = [
     ['stage', '#practice-stage'],
@@ -320,7 +334,9 @@
     ['alerts', '#alert-show-group'],
     ['manage', '#alert-show-open'],
   ].map(([id, target, fallbackTarget]) => ({
-    id: `public-request-${id}`, view: 'public-request', target,
+    id: `public-request-${id}`,
+    view: ['overlay', 'postcard', 'raid', 'alerts', 'manage'].includes(id) ? 'overlay-show' : 'public-request',
+    target,
     ...(fallbackTarget ? { fallbackTarget } : {}),
     // 觀眾演出卡片很高，外面常放不下導覽卡：允許放進卡片裡
     cardInside: id === 'overlay',
@@ -334,6 +350,7 @@
   let advancedObsState = loadAdvancedObsState();
   let advancedLiveState = loadAdvancedLiveState();
   let halloweenState = loadStoredState(HALLOWEEN_STORAGE_KEY, 1, HALLOWEEN_STEPS);
+  let christmasState = loadStoredState(CHRISTMAS_STORAGE_KEY, 1, CHRISTMAS_STEPS);
   let practiceState = loadStoredState(PRACTICE_STORAGE_KEY, 1, PRACTICE_STEPS);
   let publicRequestState = loadStoredState(PUBLIC_REQUEST_STORAGE_KEY, 1, PUBLIC_REQUEST_STEPS);
   let state = basicState;
@@ -409,6 +426,7 @@
     obs: { steps: ADVANCED_OBS_STEPS, storageKey: ADVANCED_OBS_STORAGE_KEY },
     live: { steps: ADVANCED_LIVE_STEPS, storageKey: ADVANCED_LIVE_STORAGE_KEY },
     halloween: { steps: HALLOWEEN_STEPS, storageKey: HALLOWEEN_STORAGE_KEY, version: 1 },
+    christmas: { steps: CHRISTMAS_STEPS, storageKey: CHRISTMAS_STORAGE_KEY, version: 1 },
     practice: { steps: PRACTICE_STEPS, storageKey: PRACTICE_STORAGE_KEY, version: 1 },
     publicRequest: { steps: PUBLIC_REQUEST_STEPS, storageKey: PUBLIC_REQUEST_STORAGE_KEY, version: 1 },
   };
@@ -416,6 +434,7 @@
   // 之後別的頁面要加，只要在這裡加一筆、在 ADVANCED_KINDS 登記步驟、補翻譯即可。
   const PAGE_TOURS = {
     halloween: { view: 'halloween', replayButton: 'halloween-start-tour', getState: () => halloweenState },
+    christmas: { view: 'christmas', replayButton: 'christmas-start-tour', getState: () => christmasState },
     practice: { view: 'practice', replayButton: 'practice-start-tour', getState: () => practiceState },
     publicRequest: { view: 'public-request', replayButton: 'public-request-start-tour', getState: () => publicRequestState },
   };
@@ -426,6 +445,7 @@
     else if (tourKind === 'obs') advancedObsState = state;
     else if (tourKind === 'live') advancedLiveState = state;
     else if (tourKind === 'halloween') halloweenState = state;
+    else if (tourKind === 'christmas') christmasState = state;
     else if (tourKind === 'practice') practiceState = state;
     else if (tourKind === 'publicRequest') publicRequestState = state;
     else basicState = state;
@@ -640,6 +660,7 @@
     const view = document.querySelector('.view.is-active[data-view]')?.dataset.view;
     const kind = Object.keys(PAGE_TOURS).find((key) => PAGE_TOURS[key].view === view);
     if (!kind || PAGE_TOURS[kind].getState().status !== 'not_started') return;
+    if (kind === 'christmas' && document.querySelector('.view[data-view="christmas"]')?.dataset.christmasEnded === 'true') return;
     if (root.EulaGate?.cleared === false || !dom.welcome.hidden || !dom.complete.hidden || findBlockingModal()) return;
     if (root.AudioComponentSetup?.startupSettled === false) return;
     start({ kind });
@@ -1538,6 +1559,7 @@
       ADVANCED_LIVE_STEPS: ADVANCED_LIVE_STEPS.map((step) => ({ ...step })),
       ADVANCED_STEPS: ADVANCED_STEPS.map((step) => ({ ...step })),
       HALLOWEEN_STEPS: HALLOWEEN_STEPS.map((step) => ({ ...step })),
+      CHRISTMAS_STEPS: CHRISTMAS_STEPS.map((step) => ({ ...step })),
       PUBLIC_REQUEST_STEPS: PUBLIC_REQUEST_STEPS.map((step) => ({ ...step })),
       clamp,
       clampStep,

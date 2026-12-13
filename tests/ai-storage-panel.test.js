@@ -149,8 +149,78 @@ test('first download: change the location, then "restart and download" continues
   assert.ok(resume.includes('10 * 60 * 1000') && resume.includes("window.ElitesandShell?.aiStorage"), 'expires, desktop only');
   // The main button bottom-right becomes the next step; nothing else competes with it.
   const changed = sep.slice(sep.indexOf('onChanged: ({ restartAndDownload, directory }) => {'), sep.indexOf('} });', sep.indexOf('onChanged: ({ restartAndDownload, directory }) => {')));
-  assert.ok(changed.includes("confirm.textContent = t('aiStorage.firstLocation.restartAndDownload')") && changed.includes('confirm.onclick = () => { confirm.disabled = true; restartAndDownload(); }'), 'main button becomes restart-and-download');
+  assert.ok(changed.includes("confirm.textContent = t('aiStorage.firstLocation.restartAndDownload')") && changed.includes('confirm.onclick = onRestart;') && changed.includes('await restartAndDownload()'), 'main button becomes restart-and-download');
   assert.ok(first.includes("button(t('aiStorage.change')") && !first.includes("t('aiStorage.firstLocation.restartAndDownload')"), 'the small button stays Change location');
   assert.ok(first.includes('if (state.changed) { try { onChanged?.({ restartAndDownload, directory: state.directory }); }'), 'reopened before the restart: still restart-and-download');
   assert.match(sep, /else if \(autoStartNext\) \{\s*autoStartNext = false;\s*start\(\);/, 'starts by itself after the restart');
+});
+
+function firstLocationRestartHarness(ipc) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const client = read('public/js/ai-storage-client.js');
+  const flowStart = client.indexOf('    const restartAndDownload = async () => {');
+  const flowEnd = client.indexOf('    const state = anchor._aiFirstLocation;', flowStart);
+  const sep = read('public/js/ai-separation-client.js');
+  const dialogStart = sep.indexOf('onChanged: ({ restartAndDownload, directory }) => {');
+  const dialogEnd = sep.indexOf('} });', dialogStart);
+  assert.ok(flowStart >= 0 && flowEnd > flowStart && dialogStart >= 0 && dialogEnd > dialogStart);
+
+  const key = 'vk-ai-download-after-restart';
+  const values = new Map();
+  const localStorage = {
+    getItem: (name) => values.get(name) ?? null,
+    setItem: (name, value) => values.set(name, value),
+    removeItem: (name) => values.delete(name),
+  };
+  const errors = [];
+  const createFlow = new Function('localStorage', 'ipc', 'locale', 'DOWNLOAD_AFTER_RESTART', 'toast', 'errorText',
+    client.slice(flowStart, flowEnd) + '\nreturn restartAndDownload;');
+  const restartAndDownload = createFlow(localStorage, ipc, () => 'zh-TW', key,
+    (message) => errors.push(message), (code) => 'error:' + code);
+  const confirm = {};
+  const view = {};
+  const createDialog = new Function('confirm', 'storage', 't', 'installModal', 'view', 'installRequest', 'installStatus',
+    'return ({' + sep.slice(dialogStart, dialogEnd + 1) + '}).onChanged;');
+  createDialog(confirm, {}, (value) => value, view, view, null, null)({ restartAndDownload, directory: null });
+  return { confirm, key, values, errors };
+}
+
+test('first download: a busy restart clears its note, shows the cause and lets the same button retry', async () => {
+  const replies = [{ ok: false, error: 'BUSY' }, { ok: true, restarting: true }];
+  const h = firstLocationRestartHarness(async (action) => {
+    assert.equal(action, 'restart');
+    return replies.shift();
+  });
+  await h.confirm.onclick();
+  assert.equal(h.values.has(h.key), false);
+  assert.deepEqual(h.errors, ['error:BUSY']);
+  assert.equal(h.confirm.disabled, false);
+  await h.confirm.onclick();
+  assert.equal(JSON.parse(h.values.get(h.key)).component, 'separation');
+  assert.equal(h.confirm.disabled, true);
+  assert.equal(replies.length, 0);
+});
+
+test('first download: an unconfirmed restart must not leave an automatic download scheduled', async () => {
+  const h = firstLocationRestartHarness(async () => { throw Error('mock IPC unavailable'); });
+  await h.confirm.onclick();
+  assert.equal(h.values.has(h.key), false);
+  assert.deepEqual(h.errors, ['error:IO']);
+  assert.equal(h.confirm.disabled, false);
+});
+
+test('first download: an old failed restart does not delete a newer note or unlock a different button action', async () => {
+  let settle;
+  const h = firstLocationRestartHarness(() => new Promise((resolve) => { settle = resolve; }));
+  const old = h.confirm.onclick();
+  assert.equal(h.confirm.disabled, true);
+  const newNote = JSON.stringify({ component: 'separation', at: Date.now() + 1 });
+  h.values.set(h.key, newNote);
+  h.confirm.onclick = () => {};
+  settle({ ok: false, error: 'BUSY' });
+  await old;
+  assert.equal(h.values.get(h.key), newNote);
+  assert.equal(h.confirm.disabled, true);
 });

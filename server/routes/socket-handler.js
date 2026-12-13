@@ -93,7 +93,7 @@ const FONT_PROBE_REPORT_MIN_INTERVAL_MS = 5000;
 const STATE_REQUEST_MIN_INTERVAL_MS = 1000;
 const CORE_USAGE_EVENTS = new Set([
   'play:track', 'play:toggle', 'play:seek', 'play:prev', 'play:next', 'play:stop',
-  'playlist:update', 'playlist:add', 'playlist:insert-next', 'playlist:remove', 'playlist:remove-row', 'playlist:import',
+  'playlist:update', 'playlist:add', 'playlist:insert-next', 'playlist:remove', 'playlist:remove-row', 'playlist:rename-row', 'playlist:import',
   'lyrics:manual', 'lyric-settings:update', 'offset:adjust', 'offset:set', 'offset:reset',
   'style:change', 'style:override', 'pitch:change', 'speed:change',
   'session:start', 'session:stop', 'session:reset', 'session:remove-song',
@@ -140,6 +140,7 @@ module.exports = function socketHandler(io, {
 } = {}) {
   // ─── 全域狀態（單一事實來源，含 state.json 還原）───
   let restoredLive = false;
+  const CHRISTMAS_CANDLE_ENABLED = false;
   let christmasCandle = null;
   const cardService = christmasEvent && require('../services/christmas-cards');
   const ctx = createAppState(io, {
@@ -163,12 +164,14 @@ module.exports = function socketHandler(io, {
       else io.emit(event, payload);
     },
   });
-  christmasCandle = christmasEvent && require('../services/christmas-candle').createChristmasCandle({
-    isActive: christmasEvent.isActive,
-    isPlaying: () => !!ctx.playState.currentTrack && ctx.playState.isPlaying && clients.controllers.size > 0,
-    settings: () => christmasReward.snapshot(),
-    publish: (state) => publishChristmas('christmas:candle', state),
-  });
+  christmasCandle = (CHRISTMAS_CANDLE_ENABLED && christmasEvent)
+    ? require('../services/christmas-candle').createChristmasCandle({
+      isActive: christmasEvent.isActive,
+      isPlaying: () => !!ctx.playState.currentTrack && ctx.playState.isPlaying && clients.controllers.size > 0,
+      settings: () => christmasReward.snapshot(),
+      publish: (state) => publishChristmas('christmas:candle', state),
+    })
+    : null;
   const registerChristmas = christmasEvent && require('./handlers/seasonal-event').createSeasonalEventHandlers({
     prefix: 'christmas', service: christmasEvent, endedError: '聖誕活動已結束',
     publish: (_io, ...args) => publishChristmas(...args),
@@ -750,7 +753,7 @@ module.exports = function socketHandler(io, {
           if (type === 'halloween' && halloweenInteractions) socket.emit('halloween:board', halloweenInteractions.board());
           socket.emit(`${type}:update`, seasonal.snapshot());
           if (type === 'christmas') {
-            socket.emit('christmas:candle', christmasCandle.snapshot());
+            if (christmasCandle) socket.emit('christmas:candle', christmasCandle.snapshot());
             socket.emit('christmas:cards:overlay', christmasCards.overlay());
           }
         } else socket.emit(`${type}:ended`);
@@ -894,6 +897,7 @@ module.exports = function socketHandler(io, {
       registerLibraryHandlers(io, socket, ctx, {
         onSavedPlaylistsChanged: () => songRequestRelayService?.notifyCatalogMayHaveChanged(),
         onLibraryChanged: () => songRequestRelayService?.notifyCatalogMayHaveChanged(),
+        isPlayerModePlaying: () => playerMode.isPlaying(),
       });
       registerSongNotesHandlers(io, socket);
       registerSetlistHandlers(io, socket, ctx);
@@ -909,7 +913,7 @@ module.exports = function socketHandler(io, {
         socket.on('christmas:get', (_data, ack) => { if (typeof ack === 'function') ack({ ok: false, held: true }); });
       }
       if (christmasCards) require('./handlers/christmas-cards').registerChristmasCards(socket, ctx, christmasCards);
-      if (socket.clientType === 'controller' && christmasEvent?.isActive()) {
+      if (CHRISTMAS_CANDLE_ENABLED && socket.clientType === 'controller' && christmasEvent?.isActive()) {
         socket.on('christmas:candle:get', (_data, ack) => {
           if (typeof ack === 'function') ack(christmasReward.snapshot());
         });
@@ -1014,9 +1018,10 @@ module.exports = function socketHandler(io, {
     },
     command: createDeckCommands(io, ctx),
     playerMode,
+    isPlaybackActive: () => !!ctx.playState.isPlaying || !!playerMode?.isPlaying?.(),
     getState: ctx.getPublicState,
     getPanelLocale: () => ctx.playState.panelLocale,
-    triggerChristmasCandle: (name) => christmasCandle.trigger(name),
+    triggerChristmasCandle: (name) => (christmasCandle ? christmasCandle.trigger(name) : { ok: false, reason: 'disabled' }),
     setChristmasReward(service) { christmasReward = service; },
     addChristmasDonation(event) {
       const result = christmasEvent.addOrder(event);
