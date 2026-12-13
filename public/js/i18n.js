@@ -1417,6 +1417,7 @@
     'library.playlists.serverNoAck': ['伺服器沒有確認', 'The server did not confirm the change', 'サーバーが変更を確認しませんでした', '서버가 변경을 확인하지 않았습니다', '服务器没有确认'],
     'library.playlists.error.name_required': ['請輸入收藏歌單名稱', 'Enter a collection name', 'コレクション名を入力してください', '컬렉션 이름을 입력하세요', '请输入收藏歌单名称'],
     'library.playlists.error.too_many_playlists': ['收藏歌單數量已達上限', 'Collection limit reached', 'コレクション数が上限に達しました', '컬렉션 수가 한도에 도달했습니다', '收藏歌单数量已达上限'],
+    'library.playlists.error.save_failed': ['收藏歌單未儲存。請確認儲存空間與寫入權限後再試。', 'The collection was not saved. Check available storage and write permissions, then try again.', 'コレクションを保存できませんでした。空き容量と書き込み権限を確認してから、もう一度お試しください。', '컬렉션을 저장하지 못했습니다. 저장 공간과 쓰기 권한을 확인한 후 다시 시도하세요.', '收藏歌单未保存。请确认存储空间和写入权限后重试。'],
     'library.playlists.error.playlist_full': ['這個收藏歌單已滿', 'This collection is full', 'このコレクションは満杯です', '이 컬렉션이 가득 찼습니다', '这个收藏歌单已满'],
     'library.playlists.error.not_found': ['找不到這個收藏歌單', 'Collection not found', 'コレクションが見つかりません', '컬렉션을 찾을 수 없습니다', '找不到这个收藏歌单'],
     'common.confirm': ['確認', 'Confirm', '確認', '확인', '确认'],

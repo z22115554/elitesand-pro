@@ -482,7 +482,7 @@ test('儲存歌單：建立／改名／加歌去重／移歌／刪除／上限�
   }
 });
 
-test('儲存歌單 socket：只收媒體庫存在的 id、變更才廣播給控制端、媒體庫刪歌／清空會同步剪歌單', () => {
+test('儲存歌單 socket：只收媒體庫存在的 id、變更才廣播給控制端、媒體庫刪歌／清空會同步剪歌單', async () => {
   const registerLibraryHandlers = require('../server/routes/handlers/library');
   const libraryStore = require('../server/services/library-store');
   const savedPlaylists = require('../server/services/saved-playlists');
@@ -505,7 +505,7 @@ test('儲存歌單 socket：只收媒體庫存在的 id、變更才廣播給控�
     registerLibraryHandlers(io, socket, { playState: { playlist: [], currentTrack: null }, persistState: () => persisted.push(1) });
 
     let ack = null;
-    events.get('savedPlaylists:create')({ name: '直播 set', trackIds: [] }, (r) => { ack = r; });
+    await events.get('savedPlaylists:create')({ name: '直播 set', trackIds: [] }, (r) => { ack = r; });
     ok(ack.ok, '建立: ');
     const id = ack.playlist.id;
     const listBroadcasts = () => broadcasts.filter((b) => b.event === 'savedPlaylists:list').length;

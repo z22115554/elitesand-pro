@@ -22,6 +22,9 @@ const MAX_ID_LENGTH = 128;
 
 let playlists = []; // [{ id, name, trackIds: string[], createdAt, updatedAt }]
 let _saveTimer = null;
+let _creationTimer = null;
+const pendingCreations = [];
+const CREATE_BATCH_MS = 40;
 let _errorReporter = null;
 
 const diskStore = createJsonStore({
@@ -85,14 +88,36 @@ function scheduleSave() {
 }
 
 function saveNow() {
+  if (_saveTimer) clearTimeout(_saveTimer);
   _saveTimer = null;
+  return flushCreationsAndEdits();
+}
+
+function flushCreationsAndEdits() {
+  if (_creationTimer) clearTimeout(_creationTimer);
+  _creationTimer = null;
+  const batch = pendingCreations.splice(0);
+  const next = batch.length ? playlists.concat(batch.map(({ item }) => item)) : playlists;
+  let saved = false;
   try {
-    return diskStore.save(playlists);
+    saved = diskStore.save(next);
   } catch (err) {
     log.warn(`歌單寫入失敗: ${err.message}`);
     if (_errorReporter) _errorReporter({ area: '歌單保存', message: err.message });
-    return false;
   }
+  if (saved) {
+    playlists = next;
+    // 這次也已存下原本 debounce 中的編輯；若失敗則保留其計時器。
+    if (_saveTimer) clearTimeout(_saveTimer);
+    _saveTimer = null;
+  }
+  for (const [index, { item, resolve }] of batch.entries()) {
+    // 首筆帶完整清單更新訊號，同一批只廣播一次。
+    resolve(saved
+      ? { ok: true, playlist: clone(item), broadcast: index === 0 }
+      : { ok: false, error: 'save_failed' });
+  }
+  return saved;
 }
 
 function clone(item) {
@@ -114,10 +139,10 @@ function touch(item) {
 }
 
 /** @returns {{ok:true, playlist:object}|{ok:false, error:string}} */
-function create({ name, trackIds } = {}) {
+function prepareCreation({ name, trackIds } = {}) {
   const cleaned = cleanName(name);
   if (!cleaned) return { ok: false, error: 'name_required' };
-  if (playlists.length >= MAX_PLAYLISTS) return { ok: false, error: 'too_many_playlists' };
+  if (playlists.length + pendingCreations.length >= MAX_PLAYLISTS) return { ok: false, error: 'too_many_playlists' };
   const now = Date.now();
   const item = {
     id: crypto.randomBytes(8).toString('hex'),
@@ -126,9 +151,24 @@ function create({ name, trackIds } = {}) {
     createdAt: now,
     updatedAt: now,
   };
-  playlists.push(item);
+  return { ok: true, item };
+}
+
+function create(input) {
+  const prepared = prepareCreation(input);
+  if (!prepared.ok) return prepared;
+  playlists.push(prepared.item);
   scheduleSave();
-  return { ok: true, playlist: clone(item) };
+  return { ok: true, playlist: clone(prepared.item) };
+}
+
+async function createPersisted(input) {
+  const prepared = prepareCreation(input);
+  if (!prepared.ok) return prepared;
+  return new Promise((resolve) => {
+    pendingCreations.push({ item: prepared.item, resolve });
+    if (!_creationTimer) _creationTimer = setTimeout(flushCreationsAndEdits, CREATE_BATCH_MS);
+  });
 }
 
 function rename(id, name) {
@@ -208,16 +248,20 @@ function pruneTrackIds(removedIds) {
     item.trackIds = drop === null ? [] : item.trackIds.filter((trackId) => !drop.has(trackId));
     if (item.trackIds.length !== before) { item.updatedAt = Date.now(); changed++; }
   }
+  // 仍未公佈的建立也必須遵守媒體庫刪歌與清空。
+  for (const { item } of pendingCreations) {
+    item.trackIds = drop === null ? [] : item.trackIds.filter((trackId) => !drop.has(trackId));
+  }
   if (changed) scheduleSave();
   return changed;
 }
 
-require('../utils/exit-hooks').onExit(() => { if (_saveTimer) { clearTimeout(_saveTimer); try { saveNow(); } catch (e) { /* 靜默 */ } } });
+require('../utils/exit-hooks').onExit(() => { if (_saveTimer || _creationTimer) { try { saveNow(); } catch (e) { /* 靜默 */ } } });
 
 function setErrorReporter(fn) { _errorReporter = typeof fn === 'function' ? fn : null; }
 
 module.exports = {
-  list, get, create, rename, remove, addTracks, removeTracks, setOrder, pruneTrackIds,
+  list, get, create, createPersisted, rename, remove, addTracks, removeTracks, setOrder, pruneTrackIds,
   saveNow, setErrorReporter,
   MAX_PLAYLISTS, MAX_NAME_LENGTH, MAX_TRACKS_PER_PLAYLIST,
 };

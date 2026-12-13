@@ -259,9 +259,9 @@ function registerLibraryHandlers(io, socket, ctx, {
     if (typeof ack === 'function') ack(list); else socket.emit('savedPlaylists:list', list);
   });
 
-  socket.on('savedPlaylists:create', (data, ack) => {
-    const result = savedPlaylists.create({ name: data?.name, trackIds: data?.trackIds });
-    if (result.ok) broadcastSavedPlaylists();
+  socket.on('savedPlaylists:create', async (data, ack) => {
+    const { broadcast, ...result } = await savedPlaylists.createPersisted({ name: data?.name, trackIds: data?.trackIds });
+    if (broadcast) broadcastSavedPlaylists();
     reply(ack, result);
   });
 
