@@ -17,6 +17,7 @@
   let pointer = null;
   let dirty = false;
   let signatureVersion = 0;
+  let pendingSignatureVersion = null;
   let signatureInput;
   let plateToken = 0;
   let lastPlateKey = '';
@@ -292,9 +293,11 @@
     }
   }
 
-  function updateSignature(value) {
-    if (value === signatureInput) return;
+  function updateSignature(value, commitDraft) {
+    if (value === signatureInput && !commitDraft) return;
     signatureInput = value;
+    // 只收最新的已存圖，不清除另一筆回覆之後新增的筆跡。
+    if (dirty && !commitDraft) return;
     resetPad();
     if (!value) return;
     const token = signatureVersion;
@@ -323,12 +326,12 @@
     renderList();
   }
 
-  function apply(next) {
+  function apply(next, signatureCommitVersion) {
     state = next;
     el('style').value = state.style;
     el('seconds').value = state.seconds;
     el('use-signature').checked = state.useSignature;
-    updateSignature(state.signature);
+    updateSignature(state.signature, signatureCommitVersion === signatureVersion);
     document.querySelector('.nav-item[data-nav="christmas"]').hidden = false;
     clearTimeout(cutoffTimer);
     if (state.active) cutoffTimer = setTimeout(refresh, Math.min(2147483647, Math.max(0, state.remainingMs) + 100));
@@ -340,14 +343,14 @@
     if (result?.ok) apply(result.state);
   }
 
-  async function change(action, data, resultMessage = 'saved') {
+  async function change(action, data, resultMessage = 'saved', signatureCommitVersion) {
     const result = await request(action, data);
     if (!result?.ok) {
       if (result?.reason === 'ended') refresh();
       message(result?.reason === 'playing' ? 'playing' : result?.reason === 'recipient' ? 'recipientMissing' : result?.reason === 'ended' ? 'ended' : 'failed');
       return false;
     }
-    if (result.state) apply(result.state);
+    if (result.state) apply(result.state, signatureCommitVersion);
     message(resultMessage, { n: result.count });
     return true;
   }
@@ -388,12 +391,17 @@
   el('generate').addEventListener('click', () => change('generate', null, 'generated'));
   el('wall').addEventListener('click', () => change('wall', { session: selected, running: !state.wall }, state.wall ? 'wallStopped' : 'wallStarted'));
 
+  function updateSignatureButtons() {
+    el('sign').disabled = pendingSignatureVersion !== null || !dirty;
+    el('clear').disabled = pendingSignatureVersion !== null;
+  }
+
   function resetPad() {
     signatureVersion += 1;
     pen.clearRect(0, 0, canvas.width, canvas.height);
     pointer = null;
     dirty = false;
-    el('sign').disabled = true;
+    updateSignatureButtons();
   }
 
   function point(event) {
@@ -417,10 +425,11 @@
     canvas.setPointerCapture(event.pointerId);
     stroke(at, [at[0] + 0.1, at[1]]);
     dirty = true;
-    el('sign').disabled = false;
+    updateSignatureButtons();
   });
   canvas.addEventListener('pointermove', (event) => {
     if (pointer?.id !== event.pointerId) return;
+    if (signatureVersion === pendingSignatureVersion) signatureVersion += 1;
     const at = point(event);
     stroke(pointer.at, at);
     pointer.at = at;
@@ -432,8 +441,22 @@
     }
   });
   el('redraw').addEventListener('click', () => { resetPad(); renderPreview({ force: true }); });
-  el('sign').addEventListener('click', () => { if (dirty) change('signature', { png: canvas.toDataURL('image/png') }); });
-  el('clear').addEventListener('click', async () => { if (await change('signature', { png: null })) { resetPad(); renderPreview({ force: true }); } });
+  async function changeSignature(png) {
+    if (pendingSignatureVersion !== null) return;
+    const revision = signatureVersion;
+    pendingSignatureVersion = revision;
+    updateSignatureButtons();
+    try {
+      if (await change('signature', { png }, 'saved', revision)) renderPreview({ force: true });
+    } finally {
+      pendingSignatureVersion = null;
+      updateSignatureButtons();
+    }
+  }
+  el('sign').addEventListener('click', () => {
+    if (dirty && pendingSignatureVersion === null) changeSignature(canvas.toDataURL('image/png'));
+  });
+  el('clear').addEventListener('click', () => changeSignature(null));
 
   el('custom').hidden = !desktop;
   el('open').addEventListener('click', async () => {

@@ -248,3 +248,132 @@ test('卡牆頁收到截止訊號立即隱藏，未完成繪製也不會把卡�
   assert.equal(stage.hidden, true);
   assert.equal(stage.children.length, 0);
 });
+
+test('待簽名儲存或清除確認時，新筆跡不被回覆抹掉', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30000,
+}, async (t) => {
+  const { chromium } = require('playwright');
+  const executablePath = process.env.ELITESAND_TEST_BROWSER;
+  const browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const origin = 'http://elitesand-signature.test';
+  const html = readFileSync(path.join(__dirname, '../public/index.html'), 'utf8')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '');
+  const source = readFileSync(path.join(__dirname, '../public/js/app-christmas-cards.js'), 'utf8');
+  async function panel(t) {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    t.after(() => assert.deepEqual(errors, []));
+    await page.route('**/*', route => route.request().url() === origin + '/'
+      ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
+    await page.goto(origin);
+    await page.evaluate(() => {
+      window.fixtureHandlers = {};
+      window.fixtureRequests = [];
+      window.I18n = { t: key => key, current: () => 'zh-TW' };
+      window.AppShared = { state: { playlist: [] }, christmasCardPlayback: () => ({}) };
+      window.ChristmasCardArt = null;
+      window.SocketClient = {
+        on(name, callback) { fixtureHandlers[name] = callback; },
+        sendWithCallback(event, data, answer) { fixtureRequests.push({ event, data, answer }); },
+      };
+      const canvas = document.getElementById('christmas-card-signature');
+      for (let node = canvas; node; node = node.parentElement) node.hidden = false;
+      Object.assign(canvas.style, { position: 'fixed', top: '4px', left: '4px', width: '600px', height: '180px', zIndex: '999999' });
+      window.fixtureState = signature => ({
+        active: true, remainingMs: 60000, sessions: [{ id: 'current', date: '2026-12-14' }],
+        current: 'current', cards: [], signature, useSignature: true, wall: false, style: 'classic', seconds: 5,
+      });
+    });
+    await page.addScriptTag({ content: source });
+    await page.evaluate(async () => {
+      fixtureHandlers['connection-change'](true);
+      fixtureRequests.at(-1).answer({ ok: true, state: fixtureState(null) });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    return {
+      draw: async x => {
+        await page.mouse.move(x + 4, 30);
+        await page.mouse.down();
+        await page.mouse.move(x + 4, 45);
+        await page.mouse.up();
+      },
+      ink: x => page.evaluate(x => document.getElementById('christmas-card-signature').getContext('2d').getImageData(x, 34, 1, 1).data[3] > 0, x),
+      click: id => page.locator('#christmas-card-' + id).evaluate(button => button.click()),
+      disabled: id => page.locator('#christmas-card-' + id).isDisabled(),
+      count: () => page.evaluate(() => fixtureRequests.filter(r => r.event.endsWith(':signature')).length),
+      refreshWithSavedInk: () => page.evaluate(async () => {
+        const png = document.createElement('canvas');
+        png.width = 600;
+        png.height = 180;
+        png.getContext('2d').fillRect(10, 10, 20, 20);
+        fixtureHandlers['connection-change'](true);
+        fixtureRequests.at(-1).answer({ ok: true, state: fixtureState(png.toDataURL('image/png')) });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }),
+      answer: (mode, index = -1) => page.evaluate(async ({ mode, index }) => {
+        const req = fixtureRequests.at(index);
+        req.answer(mode === 'failure' ? { ok: false }
+          : { ok: true, state: fixtureState(mode === 'useRequest' ? req.data.png : null) });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }, { mode, index }),
+    };
+  }
+
+  await t.test('舊儲存回覆不刪後續新增的簽名，並阻止重複送出', async t => {
+    const f = await panel(t);
+    await f.draw(30);
+    await f.click('sign');
+    await f.draw(120);
+    assert.equal(await f.ink(120), true);
+    const pendingButtons = [await f.disabled('sign'), await f.disabled('clear')];
+    await f.click('sign');
+    await f.answer('useRequest', 1);
+    assert.equal(await f.ink(120), true);
+    assert.deepEqual(pendingButtons, [true, true]);
+    assert.equal(await f.count(), 1);
+    assert.equal(await f.disabled('sign'), false);
+    await f.click('sign');
+    await f.answer('useRequest');
+    assert.equal(await f.count(), 2);
+    assert.equal(await f.disabled('sign'), true);
+  });
+
+  await t.test('清除確認晚到時仍留新筆跡；手動再次清除可以照常完成', async t => {
+    const f = await panel(t);
+    await f.draw(30);
+    await f.click('sign');
+    await f.answer('useRequest');
+    await f.click('clear');
+    await f.click('redraw');
+    await f.draw(140);
+    assert.equal(await f.ink(140), true);
+    await f.answer('empty');
+    assert.equal(await f.ink(140), true);
+    assert.equal(await f.disabled('sign'), false);
+    await f.click('clear');
+    await f.answer('empty');
+    assert.equal(await f.ink(140), false);
+    assert.equal(await f.disabled('sign'), true);
+  });
+
+  await t.test('重連補讀舊簽名不覆蓋仍在編輯的畫布', async t => {
+    const f = await panel(t);
+    await f.draw(150);
+    await f.refreshWithSavedInk();
+    assert.equal(await f.ink(150), true);
+    assert.equal(await f.disabled('sign'), false);
+  });
+
+  await t.test('儲存失敗不清掉畫布，使用者可重試', async t => {
+    const f = await panel(t);
+    await f.draw(100);
+    await f.click('sign');
+    await f.answer('failure');
+    assert.equal(await f.ink(100), true);
+    assert.equal(await f.disabled('sign'), false);
+    assert.equal(await f.disabled('clear'), false);
+  });
+});
