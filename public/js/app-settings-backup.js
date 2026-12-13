@@ -61,6 +61,7 @@
   const lastResultText = $('backup-last-result-text');
   const dismissResultBtn = $('backup-dismiss-result-btn');
 
+  let previewGeneration = 0;
   let stagedCandidateBuffer = null;
   let stagedCandidatePreview = null;
   let lastRestoreToastedAt = null;
@@ -157,6 +158,7 @@
   }
 
   function clearPreview() {
+    previewGeneration++;
     stagedCandidateBuffer = null;
     stagedCandidatePreview = null;
     if (previewBox) previewBox.hidden = true;
@@ -310,15 +312,18 @@
   async function handleFileSelected(file) {
     if (!file) return;
     clearPreview();
+    const generation = previewGeneration;
     setStatus('正在檢查備份檔內容…', false);
     try {
       const buffer = await file.arrayBuffer();
+      if (generation !== previewGeneration) return;
       const res = await fetchApi('/api/backup/inspect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },
         body: buffer,
       });
       const data = await res.json().catch(() => ({}));
+      if (generation !== previewGeneration) return;
       if (!res.ok || !data.ok) {
         throw new Error(data.error || '這個檔案不是有效的聲嶼備份檔。');
       }
@@ -327,6 +332,7 @@
       setStatus('', false);
       renderPreview(data.preview);
     } catch (err) {
+      if (generation !== previewGeneration) return;
       const msg = err?.message || '備份檔檢查失敗。';
       setStatus(msg, true);
       showToast(msg, 'error');
@@ -335,19 +341,22 @@
   }
 
   async function handleStageRestore() {
-    if (!stagedCandidateBuffer || !stagedCandidatePreview) return;
-    const c = stagedCandidatePreview.counts || {};
+    if (!stagedCandidateBuffer || !stagedCandidatePreview || previewStageBtn?.disabled) return;
+    const generation = previewGeneration;
+    const candidateBuffer = stagedCandidateBuffer;
+    const candidatePreview = stagedCandidatePreview;
+    const c = candidatePreview.counts || {};
     const confirmApi = window.DangerConfirm;
     const accepted = confirmApi && typeof confirmApi.request === 'function'
       ? await confirmApi.request({
         title: '確認排程還原換機備份',
-        summary: `將排程還原來源 v${stagedCandidatePreview.appVersion || '?'} 的備份（歌曲 ${c.songs || 0} 首、歌詞 ${c.lyrics || 0} 份、收藏歌單 ${c.savedPlaylists || 0} 個）。`,
+        summary: `將排程還原來源 v${candidatePreview.appVersion || '?'} 的備份（歌曲 ${c.songs || 0} 首、歌詞 ${c.lyrics || 0} 份、收藏歌單 ${c.savedPlaylists || 0} 個）。`,
         impact: '下次啟動時會自動備份現有資料並以這份備份覆寫歌單、歌曲庫、歌詞與外觀設定；本機登入狀態、PIN 與音訊裝置設定不會被覆寫。',
         phrase: '還原',
         confirmLabel: '排程還原',
       })
       : false;
-    if (!accepted) return;
+    if (!accepted || generation !== previewGeneration || previewStageBtn?.disabled) return;
 
     if (previewStageBtn) previewStageBtn.disabled = true;
     setStatus('正在驗證並暫存備份檔…', false);
@@ -355,24 +364,26 @@
       const res = await fetchApi('/api/backup/stage-restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },
-        body: stagedCandidateBuffer,
+        body: candidateBuffer,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
         const msg = data.code === 'stop_playback_first'
           ? '目前正在播放歌曲，請先停止播放再排程還原。'
           : (data.error || '排程還原失敗，請稍後再試。');
-        setStatus(msg, true);
+        if (generation === previewGeneration) setStatus(msg, true);
         showToast(msg, 'warning');
         return;
       }
-      clearPreview();
-      setStatus('', false);
+      if (generation === previewGeneration) {
+        clearPreview();
+        setStatus('', false);
+      }
       showToast('已排程換機還原，重新啟動後生效', 'success');
       await refreshStatus();
     } catch (err) {
       const msg = err?.message || '排程還原失敗。';
-      setStatus(msg, true);
+      if (generation === previewGeneration) setStatus(msg, true);
       showToast(msg, 'error');
     } finally {
       if (previewStageBtn) previewStageBtn.disabled = false;

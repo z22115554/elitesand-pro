@@ -637,3 +637,96 @@ test('結構契約：啟動順序、PIN 保護、NEW 標記與無 emoji 規範�
   const cardBlock = indexHtml.slice(indexHtml.indexOf('id="machine-backup-card"'), indexHtml.indexOf('id="app-update-card"'));
   assert.equal(emojiRe.test(cardBlock), false, '換機備份卡片 HTML 不可包含 emoji');
 });
+
+function backupPreviewPanel() {
+  const handlers = new Map();
+  const visible = new Map();
+  const notifications = [];
+  const pending = new Map();
+  const submissions = [];
+  const dialogs = [];
+  let resolveConfirmation;
+  const mkEl = (id) => ({
+    id, hidden: true, disabled: false, value: '', textContent: '',
+    classList: { add() {}, remove() {}, toggle() {} },
+    addEventListener(event, fn) { handlers.set(id + ':' + event, fn); },
+  });
+  const get = (id) => {
+    if (!visible.has(id)) visible.set(id, mkEl(id));
+    return visible.get(id);
+  };
+  const fetch = async (url, options) => {
+    if (url.endsWith('/inspect')) return new Promise((resolve) => pending.set(options.body, resolve));
+    if (url.endsWith('/stage-restore')) {
+      submissions.push(options.body);
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const script = fs.readFileSync(path.join(__dirname, '../public/js/app-settings-backup.js'), 'utf8');
+  require('node:vm').runInNewContext(script, {
+    window: {
+      AppShared: { showToast: (text) => notifications.push(text) },
+      DangerConfirm: { request: (args) => {
+        dialogs.push(args.summary);
+        return new Promise((resolve) => { resolveConfirmation = resolve; });
+      } },
+    },
+    document: { getElementById: get, readyState: 'loading', addEventListener() {} },
+    fetch,
+  });
+  const flush = () => new Promise(setImmediate);
+  return {
+    visible: get, notifications, submissions, dialogs,
+    startConfirm() { return handlers.get('backup-preview-stage-btn:click')(); },
+    accept() { resolveConfirmation(true); },
+    async choose(name) {
+      handlers.get('backup-restore-input:change')({ target: { files: [{ arrayBuffer: async () => name }] } });
+      await flush();
+    },
+    async reply(name, version) {
+      const ok = Boolean(version);
+      pending.get(name)({
+        ok, json: async () => ok
+          ? { ok, preview: { appVersion: version, counts: { songs: version === '1.3.4' ? 3 : 1 } } }
+          : { ok, error: 'fixture read failure' },
+      });
+      await flush();
+    },
+  };
+}
+
+test('換機備份預覽保留最後選取檔案，舊回覆或失敗不覆蓋', async () => {
+  const ui = backupPreviewPanel();
+  await ui.choose('early');
+  await ui.choose('late');
+  await ui.reply('late', '1.3.4');
+  await ui.reply('early', '1.3.3');
+  assert.match(ui.visible('backup-preview-meta').textContent, /1\.3\.4/);
+  assert.match(ui.visible('backup-preview-counts').textContent, /歌曲 3 首/);
+
+  await ui.choose('old-error');
+  await ui.choose('new-ok');
+  await ui.reply('new-ok', '1.3.4');
+  await ui.reply('old-error', null);
+  assert.deepEqual(ui.notifications, []);
+  assert.equal(ui.visible('backup-status-msg').textContent, '');
+});
+
+test('換機備份確認屬於當時預覽；切檔須重新確認', async () => {
+  const ui = backupPreviewPanel();
+  await ui.choose('old');
+  await ui.reply('old', '1.3.3');
+  const previous = ui.startConfirm();
+  await ui.choose('new');
+  await ui.reply('new', '1.3.4');
+  ui.accept();
+  await previous;
+  assert.deepEqual(ui.submissions, []);
+
+  const current = ui.startConfirm();
+  assert.match(ui.dialogs.at(-1), /1\.3\.4/);
+  ui.accept();
+  await current;
+  assert.deepEqual(ui.submissions, ['new']);
+});
