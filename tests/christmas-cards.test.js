@@ -376,4 +376,74 @@ test('待簽名儲存或清除確認時，新筆跡不被回覆抹掉', {
     assert.equal(await f.disabled('sign'), false);
     assert.equal(await f.disabled('clear'), false);
   });
+function greetingPanel() {
+  const source = readFileSync(path.join(__dirname, '../public/js/app-christmas-cards.js'), 'utf8');
+  const browserEvents = () => ({
+    value: '', listeners: {},
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+  });
+  const send = browserEvents(), lineInput = browserEvents(), recipient = browserEvents();
+  recipient.value = 'Fixture recipient';
+  const calls = [];
+  const start = source.indexOf("  el('send').addEventListener(");
+  const end = source.indexOf("  for (const id of ['style', 'seconds', 'use-signature'])", start);
+  const state = source.match(/^  let (sending|greetingRevision) = .*;$/gm).join('\n');
+  vm.runInNewContext(state + '\n' + source.slice(start, end), {
+    el: () => send, lineInput, recipient,
+    AppShared: { christmasCardPlayback: () => ({ playing: false }) },
+    updateSend() {}, updateActions() {},
+    change(action, data, message) { return new Promise(resolve => calls.push({ action, data, message, resolve })); },
+  });
+  return { calls, lineInput,
+    type(value) { lineInput.value = value; lineInput.listeners.input(); },
+    submit() { return send.listeners.click(); },
+  };
+}
+
+test('發卡成功只清除該次送出的祝福，不清除等待期間開始寫的下一張', async () => {
+  const f = greetingPanel();
+  f.type('第一張測試卡');
+  const pending = f.submit();
+  f.type('第二張還未送出');
+  await f.submit();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].action, 'send');
+  assert.equal(f.calls[0].data.line, '第一張測試卡');
+  f.calls[0].resolve(true);
+  await pending;
+  assert.equal(f.lineInput.value, '第二張還未送出');
+  const next = f.submit();
+  assert.equal(f.calls[1].data.line, '第二張還未送出');
+  f.calls[1].resolve(true);
+  await next;
+  assert.equal(f.lineInput.value, '');
+});
+
+test('發卡等待期間重新輸入同一句或開始組字時，舊回覆不清欄位', async () => {
+  for (const edit of [
+    f => f.type('同一句測試'),
+    f => f.lineInput.listeners.compositionstart?.(),
+  ]) {
+    const f = greetingPanel();
+    f.type('同一句測試');
+    const pending = f.submit();
+    edit(f);
+    f.calls[0].resolve(true);
+    await pending;
+    assert.equal(f.lineInput.value, '同一句測試');
+  }
+});
+
+test('發卡失敗保留這張祝福，使用者可再送', async () => {
+  const f = greetingPanel();
+  f.type('仍然可重試');
+  const pending = f.submit();
+  f.calls[0].resolve(false);
+  await pending;
+  assert.equal(f.lineInput.value, '仍然可重試');
+  const retry = f.submit();
+  assert.equal(f.calls[1].data.line, '仍然可重試');
+  f.calls[1].resolve(true);
+  await retry;
+  assert.equal(f.lineInput.value, '');
 });

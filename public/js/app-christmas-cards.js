@@ -14,6 +14,7 @@
   let sessionStartedAt;
   let busy = false;
   let sending = false;
+  let greetingRevision = 0;
   let pointer = null;
   let dirty = false;
   let signatureVersion = 0;
@@ -368,6 +369,7 @@
     if ((!hasPlayingSong && !customLine) || sending) return;
     const name = recipient.value.trim() || (hasPlayingSong ? track.requestedBy?.name : '');
     if (!name) { updateSend(); return; }
+    const revision = greetingRevision;
     sending = true;
     updateActions();
     try {
@@ -378,14 +380,18 @@
         adjustedMs,
         ...(customLine ? { line: customLine } : {}),
       }, 'sent');
-      if (ok && lineInput && customLine) lineInput.value = '';
+      if (ok && lineInput && customLine && revision === greetingRevision) lineInput.value = '';
     } finally {
       sending = false;
       updateActions();
     }
   });
   recipient.addEventListener('input', updateSend);
-  lineInput?.addEventListener('input', updateSend);
+  lineInput?.addEventListener('compositionstart', () => { greetingRevision += 1; });
+  lineInput?.addEventListener('input', () => {
+    greetingRevision += 1;
+    updateSend();
+  });
   for (const id of ['style', 'seconds', 'use-signature']) el(id).addEventListener('change', () => { config(); renderPreview(); });
   session.addEventListener('change', () => { selected = session.value; render(); });
   el('generate').addEventListener('click', () => change('generate', null, 'generated'));
