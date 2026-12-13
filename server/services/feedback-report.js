@@ -319,11 +319,11 @@ function validateReport(input) {
   if (!REPORT_TYPES[type]) errors.push({ field: 'type', code: 'INVALID_TYPE' });
 
   const title = asText(source.title);
-  if (title.length < LIMITS.title.min) errors.push({ field: 'title', code: 'TOO_SHORT' });
+  if (title.length < LIMITS.title.min) errors.push({ field: 'title', code: 'TOO_SHORT', minLength: LIMITS.title.min });
   else if (title.length > LIMITS.title.max) errors.push({ field: 'title', code: 'TOO_LONG' });
 
   const description = asText(source.description);
-  if (description.length < LIMITS.description.min) errors.push({ field: 'description', code: 'TOO_SHORT' });
+  if (description.length < LIMITS.description.min) errors.push({ field: 'description', code: 'TOO_SHORT', minLength: LIMITS.description.min });
   else if (description.length > LIMITS.description.max) errors.push({ field: 'description', code: 'TOO_LONG' });
 
   const steps = (Array.isArray(source.steps) ? source.steps : String(source.steps || '').split(/\r?\n/))

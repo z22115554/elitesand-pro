@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const reportFor = issueBody => ({ schemaVersion: 1, type: 'app-error', issueTitle: 'Demo', issueBody, issueLabels: ['demo'] });
 
-function api() {
+function api(reportBuilder = null) {
   const handlers = new Map(), sent = [];
   let clock = 0, generation = 0;
   const requirePin = {};
@@ -16,7 +16,7 @@ function api() {
   const context = {
     router: { post: (url, guard, handler) => { assert.equal(guard, requirePin); handlers.set(url, handler); } },
     requirePin, feedbackClient, getClientAddress: req => req.address,
-    feedbackReport: { buildReport(input, { systemCheck }) {
+    feedbackReport: reportBuilder || { buildReport(input, { systemCheck }) {
       const report = reportFor(input.description + ':' + systemCheck.note);
       return { ok: true, report, plainText: report.issueTitle + '\n\n' + report.issueBody, byteLength: 12 };
     } },
@@ -81,4 +81,36 @@ test('editing while the preview is in flight does not enable a stale submit', as
   await pending;
   assert.equal(shown, 0);
   assert.equal(dom.previewPanel.hidden, true);
+});
+
+test('preview tells the user the minimum for short title/description, but not for a missing step', async () => {
+  const report = require('../server/services/feedback-report');
+  const i18n = require('../public/js/i18n');
+  const a = api(report);
+  const sample = { schemaVersion: 1, type: 'obs', title: ' 短標題 ', description: ' 測試音訊 ', steps: [], actual: '僅供測試', includeDiagnostics: false };
+  const response = await a.request('preview', sample);
+  assert.equal(response.code, 400);
+  assert.deepEqual(JSON.parse(JSON.stringify(response.data.errors)), [
+    { field: 'title', code: 'TOO_SHORT', minLength: 5 },
+    { field: 'description', code: 'TOO_SHORT', minLength: 10 },
+    { field: 'steps', code: 'TOO_SHORT' },
+  ]);
+  const dom = { formError: {} };
+  const {catalogs} = i18n;
+  let lang = 'zh-TW';
+  const ctx = { dom, t: (key, vars = {}) => (catalogs[lang][key] || key).replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? '') };
+  const src = source('public/js/app-feedback.js');
+  vm.runInNewContext(src.slice(src.indexOf('  const FIELD_LABEL_KEYS ='), src.indexOf('  function setStatus(')), ctx);
+  ctx.showFormError(response.data.errors);
+  for (lang of i18n.LOCALES) {
+    ctx.renderFormError();
+    const [title, desc, steps] = dom.formError.textContent.split('\n');
+    assert.ok(title.includes('5') && title.includes(catalogs[lang]['feedback.fieldTitle']));
+    assert.ok(desc.includes('10') && desc.includes(catalogs[lang]['feedback.fieldDescription']));
+    assert.equal(steps, catalogs[lang]['feedback.errorTooShort'].replace('{field}', catalogs[lang]['feedback.fieldSteps']));
+  }
+  const good = await a.request('preview', { ...sample, title: '12345', description: '1234567890', steps: ['播放測試音訊'] });
+  assert.equal(good.code, 200);
+  assert.ok(good.data.previewId);
+  assert.equal(a.sent.length, 0, 'validation and preview never submit a report');
 });

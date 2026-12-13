@@ -214,9 +214,13 @@
 
   function renderFormError() {
     const message = (formErrors || [])
-      .map((error) => t(ERROR_CODE_KEYS[error.code] || 'feedback.errorGeneric', {
-        field: t(FIELD_LABEL_KEYS[error.field] || error.field),
-      }))
+      .map((error) => {
+        const field = t(FIELD_LABEL_KEYS[error.field] || error.field);
+        if (error.code === 'TOO_SHORT' && Number.isInteger(error.minLength) && error.minLength > 1) {
+          return t('feedback.errorMinLength', { field, count: error.minLength });
+        }
+        return t(ERROR_CODE_KEYS[error.code] || 'feedback.errorGeneric', { field });
+      })
       .join('\n');
     dom.formError.textContent = message;
     dom.formError.hidden = !message;

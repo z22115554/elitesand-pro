@@ -2788,6 +2788,7 @@
     'feedback.privacyHint': ['回報只在你按下「送出回報」時才會離開這台電腦。內容會先移除 Token、Cookie、PIN、Email 與家目錄路徑，但日誌仍可能提到歌名或影片標題——送出前請看過預覽。', 'Nothing leaves this computer until you press “Send report.” Tokens, cookies, PINs, emails, and home-folder paths are removed first, but logs may still mention song or video titles — read the preview before sending.', '「報告を送信」を押すまで、この PC から何も送信されません。トークン・Cookie・PIN・メール・ホームフォルダーのパスは事前に除去されますが、ログに曲名や動画タイトルが残る場合があります。送信前にプレビューをご確認ください。', '“신고 보내기”를 누르기 전에는 이 컴퓨터에서 아무것도 나가지 않습니다. 토큰, 쿠키, PIN, 이메일, 홈 폴더 경로는 먼저 제거되지만 로그에 곡명이나 영상 제목이 남을 수 있습니다. 보내기 전에 미리보기를 확인하세요.', '回报只在你按下“送出回报”时才会离开这台电脑。内容会先移除 Token、Cookie、PIN、Email 与家目录路径，但日志仍可能提到歌名或视频标题——送出前请看过预览。'],
     'feedback.fieldSchema': ['回報格式', 'Report format', '報告フォーマット', '신고 형식', '回报格式'],
     'feedback.errorTooShort': ['「{field}」還沒填，或填得太短。', '“{field}” is missing or too short.', '「{field}」が未入力か短すぎます。', '“{field}”이(가) 비었거나 너무 짧습니다.', '“{field}”还没填，或填得太短。'],
+    'feedback.errorMinLength': ['「{field}」請至少輸入 {count} 個字。', 'Enter at least {count} characters for “{field}”.', '「{field}」は {count} 文字以上で入力してください。', '“{field}”에 {count}자 이상 입력해 주세요.', '“{field}”请至少输入 {count} 个字。'],
     'feedback.errorTooLong': ['「{field}」超過長度上限。', '“{field}” is too long.', '「{field}」が長すぎます。', '“{field}”이(가) 너무 깁니다.', '“{field}”超过长度上限。'],
     'feedback.errorTooMany': ['「{field}」的項目太多了。', '“{field}” has too many items.', '「{field}」の項目が多すぎます。', '“{field}” 항목이 너무 많습니다.', '“{field}”的项目太多了。'],
     'feedback.errorInvalidType': ['請選擇一個問題類型。', 'Choose a problem type.', '問題の種類を選んでください。', '문제 유형을 선택하세요.', '请选择一个问题类型。'],
