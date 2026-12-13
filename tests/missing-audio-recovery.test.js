@@ -722,11 +722,45 @@ test('連不上網路要分成獨立一類（下載策略看到就停）；被 Y
   }
 });
 
-test('下載流程：連不上網路時不再輪其他策略、不再跑降級查詢', () => {
+test('下載流程：離線、YouTube 限流或工具缺檔時不再跑降級查詢', async (t) => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'server/services/audio-processor.js'), 'utf8');
   assert.match(src, /\['DISK_FULL', 'REGION_RESTRICTED', 'NETWORK_OFFLINE'\]\.includes\(classified\.code\)/);
-  assert.match(src, /isNetworkOfflineError\(primaryError\) \|\| classifyImportError\(primaryError\)\.component === 'yt-dlp'\) throw primaryError/);
-  assert.match(src, /isNetworkOfflineError\(err\)\) \{\s*log\.warn\(`yt-dlp 影片資訊失敗/);
+  // 實際走進匯入流程，避免斷言綁死在條件排列順序。
+  const processor = require('../server/services/audio-processor');
+  const metadata = t.mock.method(processor, 'getVideoInfo', async () => null);
+  const oembed = t.mock.method(processor, 'getVideoInfoOembed', async () => null);
+  let failure;
+  const download = t.mock.method(processor, 'downloadWithMetadata', () => ({
+    metadata: Promise.reject(failure), completed: Promise.reject(failure),
+  }));
+  for (const [i, cause] of [
+    new Error('getaddrinfo failed'),
+    Object.assign(new Error('HTTP Error 429'), { code: 'YOUTUBE_RATE_LIMITED' }),
+    Object.assign(new Error('tool missing'), { code: 'YTDLP_MISSING' }),
+  ].entries()) {
+    failure = cause;
+    await assert.rejects(processor.processYouTube('https://youtu.be/qaFailure0' + i), err => err === cause);
+    assert.equal(download.mock.callCount(), i + 1);
+    assert.equal(metadata.mock.callCount(), 0);
+    assert.equal(oembed.mock.callCount(), 0);
+  }
+  // 實際檢查匿名 metadata 遇到離線是否只試一次；不連到 YouTube。
+  const { execFile } = require('../server/utils/owned-process');
+  const { promisify } = require('node:util');
+  t.mock.method(require('../server/utils/ytdlp-capabilities'), 'ensure', async () => ({}));
+  const offline = t.mock.method(execFile, promisify.custom, async () => {
+    throw Object.assign(new Error('yt-dlp exited with code 1'), { stderr: 'getaddrinfo failed' });
+  });
+  const file = require.resolve('../server/services/audio-processor');
+  const original = require.cache[file];
+  delete require.cache[file];
+  let isolated;
+  try { isolated = require(file); } finally { require.cache[file] = original; }
+  const fallback = t.mock.method(isolated, 'getVideoInfoOembed', async () => null);
+  await assert.rejects(isolated.inspectYouTube('https://youtu.be/qaOffline01'),
+    err => require('../server/utils/import-error').classifyImportError(err).code === 'YOUTUBE_UNREACHABLE');
+  assert.equal(offline.mock.callCount(), 1);
+  assert.equal(fallback.mock.callCount(), 0);
 });
 
 test('影片下架這類補不回來的失敗：不給「再試一次」、按播放不再重下一次；網路失敗仍可再試', async () => {
