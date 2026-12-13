@@ -90,3 +90,46 @@ test('reserves a single remaining slot across panels', async () => {
   assert.equal(disk().length, saved.MAX_PLAYLISTS);
   assert.equal(announcements.length - before, 1);
 });
+
+test('public request panel translates an unsaved playlist and does not publish it', () => {
+  const vm = require('node:vm');
+  const i18n = require('../public/js/i18n');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-public-requests.js'), 'utf8');
+
+  for (const locale of i18n.LOCALES) {
+    const messages = [];
+    const calls = [];
+    let click;
+    const button = { disabled: false, addEventListener(_type, listener) { click = listener; } };
+    vm.runInNewContext(source, {
+      SharedUtils: { escapeHtml: String },
+      document: {
+        addEventListener() {},
+        getElementById: id => id === 'public-request-create-catalog' ? button : null,
+      },
+      window: {
+        addEventListener() {},
+        I18n: { catalogs: i18n.catalogs, t: key => i18n.catalogs[locale][key] || key },
+        VKState: { getPlaylistIds: () => ['a'] },
+      },
+      AppShared: { showToast: (message, type) => messages.push([message, type]) },
+      SocketClient: {
+        on() {},
+        connected: () => false,
+        sendWithCallback: (type, data, callback) => calls.push({ type, data, callback }),
+      },
+    });
+    const expected = i18n.catalogs[locale]['library.playlists.error.save_failed'];
+    assert.ok(expected && expected !== 'save_failed');
+    click({ currentTarget: button });
+    assert.equal(button.disabled, true);
+    calls[0].callback({ ok: false, error: 'save_failed' });
+    assert.deepEqual(messages, [[expected, 'error']], locale);
+    assert.equal(button.disabled, false);
+    assert.deepEqual(calls.map(call => call.type), ['savedPlaylists:create']);
+    click({ currentTarget: button });
+    assert.equal(calls[1].type, 'savedPlaylists:create');
+    calls[1].callback({ ok: false, error: 'too_many_playlists' });
+    assert.deepEqual(messages[1], ['too_many_playlists', 'error']);
+  }
+});

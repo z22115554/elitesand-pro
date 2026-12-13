@@ -305,7 +305,10 @@
     SocketClient.sendWithCallback('savedPlaylists:create', { name, trackIds }, (created) => {
       if (!created?.ok || !created.playlist) {
         button.disabled = false;
-        AppShared.showToast(created?.error || t('publicRequest.catalogCreateFailed'), 'error');
+        const message = created?.error === 'save_failed'
+          ? t('library.playlists.error.save_failed') || t('publicRequest.catalogCreateFailed')
+          : created?.error || t('publicRequest.catalogCreateFailed');
+        AppShared.showToast(message, 'error');
         return;
       }
       playlists = playlists.filter((playlist) => playlist.id !== created.playlist.id).concat([created.playlist]);
