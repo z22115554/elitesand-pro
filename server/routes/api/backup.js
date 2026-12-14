@@ -107,6 +107,11 @@ function createBackupRouter(options = {}) {
       res.send(bundle.buffer);
       log.info(`已匯出換機備份檔：${bundle.filename}（歌曲 ${bundle.manifest.counts.songs}、歌詞 ${bundle.manifest.counts.lyrics}）`);
     } catch (err) {
+      if (err.code === 'BACKUP_EXPORT_CATEGORY_LIMIT' || err.code === 'BACKUP_EXPORT_ARCHIVE_LIMIT') {
+        log.warn(`${err.code}：匯出已中止，沒有產生無法完整還原的備份檔`);
+        res.set('Cache-Control', 'no-store');
+        return res.status(422).json({ ok: false, code: err.code, error: err.message });
+      }
       log.error('匯出換機備份檔失敗', err);
       res.status(500).json({ ok: false, code: 'BACKUP_EXPORT_FAILED', error: '無法建立備份檔，請稍後再試。' });
     }

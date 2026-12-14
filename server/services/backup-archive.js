@@ -22,6 +22,7 @@ const BACKUP_APP_ID = 'elitesand-pro';
 const MAX_ZIP_BYTES = 128 * 1024 * 1024;          // 128 MiB 壓縮檔上限
 const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024; // 256 MiB 解壓後總大小上限（防 zip-bomb）
 const MAX_ZIP_ENTRIES = 25000;                    // 支援 10k 歌曲歌詞＋素材
+const MAX_MANIFEST_BYTES = 10 * 1024 * 1024;    // 還原讀取 manifest.json 的上限
 const MAX_ASSET_DIR_BYTES = 64 * 1024 * 1024;     // 單一素材資料夾匯出上限 64 MiB
 const MAX_CLIENT_PREF_VALUE_BYTES = 128 * 1024;   // 單一 localStorage 值上限
 
@@ -457,6 +458,8 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs } = {}) {
     entries.push({ zipPath: `data/${filename}`, buffer: buf, size: buf.length });
   }
 
+  const overBudgetCategories = [];
+
   // 5. library-lyrics/（所有 .json 歌詞分檔）
   const lyricsDir = path.join(resolvedDataDir, 'library-lyrics');
   const lyricsCollected = collectDirectoryFiles(lyricsDir, {
@@ -464,6 +467,7 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs } = {}) {
     maxBytes: 128 * 1024 * 1024,
     filter: (rel, name) => !rel.includes('/') && name.toLowerCase().endsWith('.json'),
   });
+  if (lyricsCollected.skippedBytes > 0) overBudgetCategories.push('歌詞');
   for (const file of lyricsCollected.files) {
     entries.push({ zipPath: `data/library-lyrics/${file.rel}`, sourcePath: file.fullPath, size: file.size });
   }
@@ -475,6 +479,7 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs } = {}) {
     maxBytes: MAX_ASSET_DIR_BYTES,
     filter: (rel, name) => !rel.includes('/') && IMAGE_EXTS.has(path.extname(name).toLowerCase()),
   });
+  if (bgCollected.skippedBytes > 0) overBudgetCategories.push('自訂背景圖');
   for (const file of bgCollected.files) {
     entries.push({ zipPath: `data/backgrounds/${file.rel}`, sourcePath: file.fullPath, size: file.size });
     counts.assetFiles++;
@@ -486,6 +491,7 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs } = {}) {
     maxBytes: MAX_ASSET_DIR_BYTES,
     filter: (rel, name) => !rel.includes('/') && ALERT_IMAGE_EXTS.has(path.extname(name).toLowerCase()),
   });
+  if (alertCollected.skippedBytes > 0) overBudgetCategories.push('自訂演出角色圖');
   for (const file of alertCollected.files) {
     entries.push({ zipPath: `data/alert-show/${file.rel}`, sourcePath: file.fullPath, size: file.size });
     counts.assetFiles++;
@@ -497,6 +503,7 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs } = {}) {
     maxBytes: MAX_ASSET_DIR_BYTES,
     filter: (rel, name) => !rel.includes('/') && IMAGE_EXTS.has(path.extname(name).toLowerCase()),
   });
+  if (stickersCollected.skippedBytes > 0) overBudgetCategories.push('自訂間奏貼圖');
   for (const file of stickersCollected.files) {
     entries.push({ zipPath: `data/typewriter-stickers/${file.rel}`, sourcePath: file.fullPath, size: file.size });
     counts.assetFiles++;
@@ -514,6 +521,7 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs } = {}) {
       maxBytes: MAX_ASSET_DIR_BYTES,
       filter: (rel) => !isExcludedRelativePath(`custom-templates/packages/${rel}`),
     });
+    if (pkgCollected.skippedBytes > 0) overBudgetCategories.push('客製模板');
     for (const file of pkgCollected.files) {
       entries.push({ zipPath: `data/custom-templates/packages/${file.rel}`, sourcePath: file.fullPath, size: file.size });
     }
@@ -535,6 +543,7 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs } = {}) {
     fonts,
     clientPrefs: safeClientPrefs,
     estimatedBytes,
+    overBudgetCategories,
   };
 }
 
@@ -563,15 +572,34 @@ function formatBackupFilename(date = new Date()) {
   return `elitesand-backup-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.zip`;
 }
 
+function exportArchiveLimit(reason) {
+  const err = new Error(`備份超過可還原的上限（${reason}），未產生備份檔。請保留原始資料，減少備份資料量後再試。`);
+  err.code = 'BACKUP_EXPORT_ARCHIVE_LIMIT';
+  throw err;
+}
+
 /** 建立換機備份 ZIP Buffer。 */
 function createBackupBuffer({ dataDir, appVersion = '0.0.0', clientPrefs = {}, createdAt = new Date(), fsImpl = fs } = {}) {
   const plan = collectExportPlan({ dataDir, clientPrefs, fsImpl });
+  if (plan.overBudgetCategories.length > 0) {
+    const err = new Error(`備份超過容量上限（${plan.overBudgetCategories.join('、')}），未產生不完整的備份檔。請保留原始資料，減少這些項目的容量後再試。`);
+    err.code = 'BACKUP_EXPORT_CATEGORY_LIMIT';
+    throw err;
+  }
+  // Keep the generated archive within the same limits as the restore inspector.
+  // Count manifest.json too; no parent directory entries are added by addFile.
+  if (plan.entries.length + 1 > MAX_ZIP_ENTRIES) exportArchiveLimit('檔案數量');
+  if (plan.estimatedBytes > MAX_UNCOMPRESSED_BYTES) exportArchiveLimit('解壓後總大小');
+
   const zip = new AdmZip();
   const createdIso = (createdAt instanceof Date ? createdAt : new Date(createdAt)).toISOString();
 
   const fileList = [];
+  let actualBytes = 0;
   for (const item of plan.entries) {
     const data = item.buffer || fsImpl.readFileSync(item.sourcePath);
+    actualBytes += data.length;
+    if (actualBytes > MAX_UNCOMPRESSED_BYTES) exportArchiveLimit('解壓後總大小');
     zip.addFile(item.zipPath, data);
     fileList.push({ path: item.zipPath, size: data.length });
   }
@@ -588,8 +616,12 @@ function createBackupBuffer({ dataDir, appVersion = '0.0.0', clientPrefs = {}, c
     files: fileList,
   };
 
-  zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
+  const manifestBuffer = Buffer.from(JSON.stringify(manifest, null, 2), 'utf8');
+  if (manifestBuffer.length > MAX_MANIFEST_BYTES) exportArchiveLimit('備份清單大小');
+  if (actualBytes + manifestBuffer.length > MAX_UNCOMPRESSED_BYTES) exportArchiveLimit('解壓後總大小');
+  zip.addFile('manifest.json', manifestBuffer);
   const buffer = zip.toBuffer();
+  if (buffer.length > MAX_ZIP_BYTES) exportArchiveLimit('壓縮檔總大小');
 
   return {
     buffer,
@@ -717,7 +749,7 @@ function inspectBackupBuffer(buffer, { currentAppVersion = '0.0.0' } = {}) {
   let manifest;
   try {
     const manifestBuf = manifestEntry.getData();
-    if (manifestBuf.length > 10 * 1024 * 1024) {
+    if (manifestBuf.length > MAX_MANIFEST_BYTES) {
       return { ok: false, code: 'INVALID_MANIFEST', error: '備份檔清單格式異常。' };
     }
     manifest = JSON.parse(manifestBuf.toString('utf8'));
