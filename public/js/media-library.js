@@ -976,7 +976,9 @@
     storageCard.hidden = false;
     if (storagePath) storagePath.textContent = info.mediaDir || '';
     if (storageStatus && !mediaMigrationState) {
-      if (info.migrationSourceDir && (!info.mediaDirExists || !info.mediaEntryCount)) {
+      if (info.migrationSourceReadFailed) {
+        storageStatus.textContent = tx('library.storage.sourceFailed');
+      } else if (info.migrationSourceDir && (!info.mediaDirExists || !info.mediaEntryCount)) {
         storageStatus.textContent = tr(`目前位置沒有歌曲；搬遷時會自動從原始位置搬移（${info.migrationSourceEntryCount} 個項目）。`);
       } else if (!info.migrationSourceDir) {
         storageStatus.textContent = tr('目前記錄的位置找不到歌曲；請先確認歌曲沒有被移除。');
@@ -995,12 +997,14 @@
       return `${tr(result.validationMessage)} [MEDIA_MIGRATION_VALIDATION]`;
     }
     const stages = {
+      MEDIA_MIGRATION_SOURCE: 'library.storage.sourceFailed',
       MEDIA_MIGRATION_PREPARE: 'library.storage.prepareFailed',
       MEDIA_MIGRATION_COPY: 'library.storage.copyFailed',
       MEDIA_MIGRATION_SETTINGS: 'library.storage.settingsFailed',
     };
     const diagnostic = Object.hasOwn(stages, result?.diagnostic) ? result.diagnostic : 'MEDIA_MIGRATION_FAILED';
-    const detail = result?.reason === 'disk_full' ? tx('aiInstall.diskFull')
+    const detail = diagnostic === 'MEDIA_MIGRATION_SOURCE' ? ''
+      : result?.reason === 'disk_full' ? tx('aiInstall.diskFull')
       : (result?.reason === 'permission' ? tx('library.storage.permission') : '');
     return [tx(stages[diagnostic] || 'library.storage.failed'), detail, `[${diagnostic}]`].filter(Boolean).join(' ');
   }
@@ -1064,7 +1068,7 @@
   }
 
   async function promptLegacyMigration() {
-    if (!storageInfo?.legacyMigrationRequired || legacyPromptShown) return;
+    if (!storageInfo?.legacyMigrationRequired || storageInfo.migrationSourceReadFailed || legacyPromptShown) return;
     legacyPromptShown = true;
     const confirmed = await window.PanelConfirm?.request({
       title: tr('找到舊版歌曲'),

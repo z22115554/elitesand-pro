@@ -72,18 +72,20 @@ function ensureMarker(mediaDir) {
   if (!fs.existsSync(marker)) fs.writeFileSync(marker, 'Elitesand Pro managed media root\n', 'utf8');
 }
 
-function visibleEntries(directory) {
+function visibleEntries(directory, stage, allowMissing = true) {
   try {
     return fs.readdirSync(directory).filter((name) => name !== MEDIA_MARKER_NAME);
-  } catch (_) {
+  } catch (error) {
+    // A missing directory allows searching legacy locations. A temporarily
+    // unreadable one cannot be assumed empty or replaced by an older copy.
+    if (stage && (!allowMissing || error?.code !== 'ENOENT')) throw migrationIoError(stage, error);
     return [];
   }
 }
 
 function migrationSourceCandidates() {
-  // Keep recovery automatic: a failed earlier migration can leave the current
-  // configured directory missing, while the actual legacy media is still in
-  // Electron userData or, during development, the project downloads folder.
+  // Older profiles can still have media in Electron userData or, during
+  // development, in the project downloads folder.
   const candidates = [
     downloadsDir,
     path.join(path.dirname(dataDir), 'downloads'),
@@ -92,9 +94,22 @@ function migrationSourceCandidates() {
   return candidates.filter((directory, index) => candidates.findIndex((other) => samePath(directory, other)) === index);
 }
 
-function resolveMigrationSource(candidates = migrationSourceCandidates()) {
-  for (const directory of candidates) {
-    const entries = visibleEntries(directory);
+function resolveMigrationSource(candidates, configured = candidates ? null : readConfig()) {
+  const recordedDir = configured?.mediaDir;
+  if (recordedDir) {
+    // An offline configured drive may look exactly like a missing directory.
+    // Legacy playback can remain available, but must not replace its source.
+    if (!samePath(recordedDir, downloadsDir)) {
+      // Restart after reconnecting so playback and migration agree on the
+      // active source, rather than moving a folder this session is not using.
+      throw migrationIoError('SOURCE');
+    }
+    const entries = visibleEntries(recordedDir, 'SOURCE', false);
+    if (entries.length) return { sourceDir: recordedDir, entries };
+  }
+  for (const directory of candidates || migrationSourceCandidates()) {
+    if (recordedDir && samePath(directory, recordedDir)) continue;
+    const entries = visibleEntries(directory, 'SOURCE');
     if (entries.length) return { sourceDir: directory, entries };
   }
   return { sourceDir: null, entries: [] };
@@ -103,13 +118,23 @@ function resolveMigrationSource(candidates = migrationSourceCandidates()) {
 function status() {
   const configured = readConfig();
   const mediaDirExists = fs.existsSync(downloadsDir);
-  const migrationSource = resolveMigrationSource();
+  let migrationSource;
+  let migrationSourceReadFailed = false;
+  try {
+    migrationSource = resolveMigrationSource(undefined, configured);
+  } catch (error) {
+    if (error?.diagnostic !== 'MEDIA_MIGRATION_SOURCE') throw error;
+    migrationSource = { sourceDir: null, entries: [] };
+    migrationSourceReadFailed = true;
+  }
   return {
     mediaDir: downloadsDir,
     configured: !!configured,
     managed: fs.existsSync(markerPath(downloadsDir)),
     mediaDirExists,
-    mediaEntryCount: mediaDirExists ? visibleEntries(downloadsDir).length : 0,
+    mediaEntryCount: migrationSourceReadFailed ? null
+      : (migrationSource.sourceDir && samePath(migrationSource.sourceDir, downloadsDir) ? migrationSource.entries.length : 0),
+    ...(migrationSourceReadFailed ? { migrationSourceReadFailed } : {}),
     migrationSourceDir: migrationSource.sourceDir,
     migrationSourceEntryCount: migrationSource.entries.length,
     legacyMigrationRequired: process.env.ELITESAND_MEDIA_STORAGE_MODE === 'legacy-migration-required',
@@ -147,7 +172,7 @@ function migrateToParent(parentDir, sourceOverride = null) {
     throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'A valid source media folder is required.');
   }
   const migrationSource = sourceOverride
-    ? { sourceDir: path.resolve(sourceOverride), entries: visibleEntries(sourceOverride) }
+    ? { sourceDir: path.resolve(sourceOverride), entries: visibleEntries(sourceOverride, 'SOURCE', false) }
     : resolveMigrationSource();
   const { sourceDir, entries } = migrationSource;
   if (!entries.length) {
@@ -202,7 +227,7 @@ function migrateToParent(parentDir, sourceOverride = null) {
     }
     // A prior managed external folder contains only our marker after a
     // zero-file/custom relocation. Remove that empty app-owned root as well.
-    if (fs.existsSync(markerPath(sourceDir)) && visibleEntries(sourceDir).length === 0) {
+    if (fs.existsSync(markerPath(sourceDir)) && visibleEntries(sourceDir, 'SOURCE').length === 0) {
       if (!safeRemove(sourceDir)) oldFilesRemoved = false;
     }
   } catch (_) {
