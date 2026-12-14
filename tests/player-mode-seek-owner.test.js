@@ -77,6 +77,7 @@ test('播放模式快轉：只定位這次拖曳開始時的歌曲，下一次�
     window.seekCalls = calls;
     window.SocketClient = {
       connected: () => false,
+      getId: () => 'seek-panel',
       on(event, handler) { handlers.set(event, handler); },
       send(event, data) { calls.push({ event, data }); },
     };
@@ -85,7 +86,7 @@ test('播放模式快轉：只定位這次拖曳開始時的歌曲，下一次�
       const item = { key, title: song, artist: '', status: 'ready', ready: true, audioUrl: '/' + song + '.wav' };
       handlers.get('player:state')({
         mode: 'player', playlists: [], queue: { items: [item], currentKey: key },
-        playback: { wantPlay: false, started: true, isPlaying: false },
+        playback: { wantPlay: false, started: true, isPlaying: false, outputSocketId: 'seek-panel' },
       });
       handlers.get('player:now')({ ...item, lyricLevel: 'none', duration: song === 'a' ? 12 : 20 });
     };
