@@ -136,6 +136,8 @@ function setlistKeyFixture() {
   let renders = 0;
   const sandbox = {
     model: {}, curStyle: {}, layoutId: 'classic', configuredLayout: 'classic', previewActivity: null,
+    SINGLE_MODE_CAPABLE: new Set(['classic', 'simple']), effectiveSingleMode: false, singleShownKey: null,
+    clearSingleTransition() {},
     LAYOUTS: { classic: {}, simple: {}, 'now-playing': {} }, t: key => key,
     s2tSong: (_song, value) => value || '', keyOf: song => song.title,
     isPlayingFlag: data => data.current?.playing === true,
