@@ -65,6 +65,7 @@ const STEPS = [
   ['--test', 'tests/announcement-locale-refresh.test.js'],
   ['--test', 'tests/runtime-audit.test.js'],
   ['--test', 'tests/controller-lyrics-paste.test.js'],
+  ['--test', 'tests/display-clock-skew.test.js'],
   ['tests/run-tests.js'],
   ['--test', 'tests/state-recovery-write-failure.test.js'],
   ['tests/p0-installer-media-loss.test.js'],

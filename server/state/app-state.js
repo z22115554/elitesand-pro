@@ -744,7 +744,7 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
   /** 廣播完整播放狀態給所有客戶端 */
   function broadcastState() {
     if (!playState.currentTrack || !playState.isPlaying) onPlaybackIdle();
-    playState.lastStateUpdateTimestamp = Date.now();
+    // 歌單或設定更新也會廣播，但播放取樣的時間只能由播放事件更新。
     const exists = libraryStore.getAudioExistsLookup();
     const payload = getPublicState(exists);
     const bytes = Buffer.byteLength(JSON.stringify(payload), 'utf8');

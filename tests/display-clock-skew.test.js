@@ -74,3 +74,84 @@ test('one real server snapshot restores identically in clients one day apart', (
   displays.forEach(display => display.advance(200));
   assert.deepEqual(displays.map(display => display.clock()), [45600, 45600]);
 });
+
+function bindHandlers(relative, ctx) {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const { createRequire } = require('node:module');
+  const filename = require.resolve(relative);
+  const load = createRequire(filename);
+  const noop = () => {};
+  const stubs = {
+    '../../utils/logger': { createLogger: () => ({ info: noop, warn: noop }) },
+    '../../services/playlist-export-store': {},
+    '../../services/library-store': { peekEntry: () => null, updateMeta: noop },
+    '../../services/lyric-offset-sync': { getSuggestedOffset: async () => null, lyricsKeyFor: () => null },
+    '../../services/usage-telemetry': { recordIncident: noop },
+    '../../services/romanizer': {},
+    './lyrics': { LYRIC_TEMPLATES: [] },
+  };
+  const module = { exports: {} };
+  vm.compileFunction(fs.readFileSync(filename, 'utf8'), ['module', 'require', 'Date'], { filename })(
+    module, (name) => Object.hasOwn(stubs, name) ? stubs[name] : load(name),
+    class extends Date { static now() { return 100000; } },
+  );
+  const commands = new Map();
+  module.exports({ emit: noop }, { on: (name, cb) => commands.set(name, cb) }, ctx);
+  return commands;
+}
+
+function playbackFixture(rate, sampleAgeMs) {
+  const { state, emitted } = loadState();
+  const playing = { id: 'playing', title: 'Playing now', entryId: 'current-row', filename: 'fixture.wav', duration: 180 };
+  Object.assign(state.playState, {
+    playlist: [playing], currentTrack: playing, currentTime: 45, currentTrackStarted: true,
+    isPlaying: true, playbackRate: rate, lastStateUpdateTimestamp: 100000 - sampleAgeMs,
+  });
+  const current = (room = 'access:read-only') =>
+    emitted.findLast(message => message.room === room && message.event === 'state:sync')?.payload;
+  const display = loadDisplay(undefined, { wallTime: 100000 + 86400000 });
+  const initial = state.getReadOnlyState();
+  display.emit('state:recovery', { ...initial, playbackAgeMs: 0 });
+  display.advance(sampleAgeMs);
+  return { state, display, current, playlist: bindHandlers('../server/routes/handlers/playlist', state) };
+}
+
+for (const [rate, age] of [[1, 400], [1.5, 250]]) {
+  test(`adding the next song does not rewind OBS at ${rate}x`, () => {
+    const f = playbackFixture(rate, age);
+    const elapsed = 45000 + age * rate;
+    assert.equal(f.display.clock(), elapsed);
+    let ack;
+    f.playlist.get('playlist:insert-next')({ id: 'next', title: 'Next song' }, reply => { ack = reply; });
+    assert.equal(ack.ok, true);
+    assert.equal(f.state.playState.playlist[1].id, 'next');
+    const stateOnWire = JSON.parse(JSON.stringify(f.current()));
+    f.display.emit('state:sync', stateOnWire);
+    assert.equal(f.display.clock(), elapsed);
+    assert.equal(stateOnWire.playbackAgeMs, age);
+    assert.equal(f.current('access:control').playbackAgeMs, age);
+    assert.equal(stateOnWire.currentTime, 45, 'a metadata change does not synthesize another playback sample');
+    f.display.advance(10);
+    assert.equal(f.display.clock(), elapsed + 10 * rate);
+  });
+}
+
+test('a real backward seek reanchors the sample, while pause still holds it', () => {
+  const f = playbackFixture(1.5, 250);
+  const playback = bindHandlers('../server/routes/handlers/playback', f.state);
+  playback.get('play:seek')({ time: 12, trackId: 'playing' });
+  f.playlist.get('playlist:insert-next')({ id: 'next', title: 'Next song' }, () => {});
+  f.display.emit('state:sync', f.current());
+  assert.equal(f.display.clock(), 12000);
+  assert.equal(f.current().playbackAgeMs, 0, 'the seek is a newly sampled position');
+  f.display.advance(100);
+  assert.equal(f.display.clock(), 12150);
+
+  playback.get('play:toggle')(false);
+  f.display.emit('state:sync', f.current());
+  assert.equal(f.current().isPlaying, false);
+  const paused = f.display.clock();
+  f.display.advance(500);
+  assert.equal(f.display.clock(), paused);
+});
