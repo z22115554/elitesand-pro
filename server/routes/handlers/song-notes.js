@@ -20,11 +20,13 @@ function registerSongNotesHandlers(io, socket) {
     if (Object.prototype.hasOwnProperty.call(data, 'songNote')) partial.songNote = data.songNote;
     if (Object.prototype.hasOwnProperty.call(data, 'lines')) partial.lines = data.lines;
     if (!Object.keys(partial).length) { reply({ ok: false, error: 'invalid' }); return; }
-    const saved = songNotes.set(data.trackId, partial);
+    const saved = songNotes.set(data.trackId, partial, typeof ack === 'function' ? (persisted) => {
+      if (!persisted) { reply({ ok: false, trackId, error: 'NOTE_SAVE_FAILED' }); return; }
+      reply({ ok: true, trackId, notes: songNotes.get(trackId) });
+    } : null);
     if (!saved) { reply({ ok: false, error: 'invalid' }); return; }
     const trackId = String(data.trackId).trim();
     emitToControlClients(io, 'song-notes:updated', { trackId, notes: saved });
-    reply({ ok: true, trackId, notes: saved });
   });
 }
 

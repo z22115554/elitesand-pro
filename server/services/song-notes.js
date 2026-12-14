@@ -28,6 +28,7 @@ const MAX_LINE_TEXT = 300;
 // （舊版 get('constructor') 直接丟例外，set('__proto__') 會把整個筆記表的 prototype 換掉）。
 let notes = Object.create(null); // trackId -> { songNote, lines, updatedAt }
 let _saveTimer = null;
+const pendingSaveReplies = [];
 let _errorReporter = null;
 
 const diskStore = createJsonStore({
@@ -96,19 +97,24 @@ function sanitize(entry) {
 })();
 
 function scheduleSave() {
-  if (_saveTimer) clearTimeout(_saveTimer);
-  _saveTimer = setTimeout(saveNow, 1000);
+  // Batch nearby edits without extending the wait for a save acknowledgement.
+  if (!_saveTimer) _saveTimer = setTimeout(saveNow, 1000);
 }
 
 function saveNow() {
   if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
+  const replies = pendingSaveReplies.splice(0);
+  let saved = false;
   try {
-    return diskStore.save(notes);
+    saved = diskStore.save(notes);
   } catch (err) {
     log.warn(`歌曲筆記寫入失敗: ${err.message}`);
     if (_errorReporter) _errorReporter({ area: '歌曲筆記保存', message: err.message });
-    return false;
   }
+  for (const reply of replies) {
+    try { reply(saved); } catch (_) { /* A closed connection cannot block other replies. */ }
+  }
+  return saved;
 }
 
 const EMPTY = Object.freeze({ songNote: '', lines: Object.freeze([]), updatedAt: 0 });
@@ -123,7 +129,7 @@ function get(trackId) {
  * 更新一首歌的筆記。partial 只帶要改的欄位（songNote 或 lines，lines 是整份取代）。
  * 回傳更新後的內容；trackId 不合法回傳 null。兩個欄位都清空＝刪掉這首的紀錄。
  */
-function set(trackId, partial) {
+function set(trackId, partial, onSaved) {
   const id = cleanId(trackId);
   if (!id || !partial || typeof partial !== 'object') return null;
   const prev = notes[id] || { songNote: '', lines: [] };
@@ -138,6 +144,7 @@ function set(trackId, partial) {
   } else {
     delete notes[id];
   }
+  if (typeof onSaved === 'function') pendingSaveReplies.push(onSaved);
   scheduleSave();
   return get(id);
 }

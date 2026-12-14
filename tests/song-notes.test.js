@@ -71,6 +71,7 @@ test('歌曲筆記：更新只推給主播端房間，絕不 io.emit 到 OBS', (
     let setAck = null; let getAck = null; let badAck = null;
     events.get('song-notes:set')({ trackId: 'aaaaaaaaaaa', songNote: '換氣' }, (r) => { setAck = r; });
     events.get('song-notes:get')({ trackId: 'aaaaaaaaaaa' }, (r) => { getAck = r; });
+    require(path.join(process.argv[1], 'server/services/song-notes')).saveNow();
     events.get('song-notes:set')({ trackId: 'aaaaaaaaaaa' }, (r) => { badAck = r; });
     process.stdout.write('__RESULT__' + JSON.stringify({ rooms, globalEmits, setAck, getAck, badAck }));
   `);
@@ -154,4 +155,106 @@ test('跟唱視圖：遲到的筆記儲存回覆只能更新原本那次選歌',
   assert.equal(status.at(-1), 'prompter.notes.saving', '即使回到同一首，前一次儲存不能冒充這次的結果');
   currentB.callback({ ok: false, code: 'TIMEOUT' });
   assert.equal(status.at(-1), 'prompter.notes.failed', '這次真的失敗仍需提醒');
+});
+
+test('歌曲筆記：寫入失敗不回已儲存，保留編輯後可重試並落盤', () => {
+  const { out, tempData } = runIsolated(`
+    const fs = require('fs'), path = require('path');
+    const notes = require(path.join(process.argv[1], 'server/services/song-notes'));
+    const register = require(path.join(process.argv[1], 'server/routes/handlers/song-notes'));
+    const file = path.join(process.env.ELITESAND_DATA_DIR, 'song-notes.json');
+    notes.set('a', { songNote: 'old' });
+    if (!notes.saveNow()) throw new Error('could not seed the fixture');
+
+    const events = new Map(), replies = [], pushed = [];
+    register({ to(room) { return { emit(event) { pushed.push([room, event]); } }; } },
+      { on(event, cb) { events.set(event, cb); } });
+    const set = (trackId, songNote) => events.get('song-notes:set')({ trackId, songNote }, reply => replies.push(reply));
+    const read = () => JSON.parse(fs.readFileSync(file, 'utf8')).notes;
+    const write = fs.writeFileSync;
+    const schedule = global.setTimeout;
+    const pending = [];
+    fs.writeFileSync = (candidate, ...args) => {
+      if (String(candidate).startsWith(file + '.tmp-')) throw Object.assign(new Error('synthetic full disk'), { code: 'ENOSPC' });
+      return write(candidate, ...args);
+    };
+    global.setTimeout = (fn, ms) => { pending.push({ fn, ms }); return { unref() {} }; };
+    try {
+      set('a', 'new');
+      set('b', 'another');
+      const beforeWrite = replies.length;
+      const timers = pending.length;
+      const delay = pending[0].ms;
+      pending[0].fn();
+      const diskAfterFailure = read();
+      const inMemory = notes.get('a').songNote;
+      fs.writeFileSync = write;
+      // Same value remains retryable. Clearing the other note still works.
+      set('a', 'new');
+      set('b', '');
+      pending[1].fn();
+      process.stdout.write('__RESULT__' + JSON.stringify({
+        beforeWrite, timers, delay, pushed, diskAfterFailure, inMemory, diskAfterRetry: read(), replies,
+      }));
+    } finally {
+      global.setTimeout = schedule;
+      fs.writeFileSync = write;
+    }
+  `);
+  try {
+    assert.equal(out.beforeWrite, 0);
+    assert.equal(out.timers, 1);
+    assert.equal(out.delay, 1000);
+    assert.equal(out.diskAfterFailure.a.songNote, 'old');
+    assert.equal(out.diskAfterFailure.b, undefined);
+    assert.equal(out.inMemory, 'new');
+    assert.deepEqual(out.replies.slice(0, 2), [
+      { ok: false, trackId: 'a', error: 'NOTE_SAVE_FAILED' },
+      { ok: false, trackId: 'b', error: 'NOTE_SAVE_FAILED' },
+    ]);
+    assert.equal(out.replies[2].ok, true);
+    assert.equal(out.replies[2].notes.songNote, 'new');
+    assert.equal(out.replies[3].ok, true);
+    assert.equal(out.diskAfterRetry.a.songNote, 'new');
+    assert.equal(out.diskAfterRetry.b, undefined);
+    assert.equal(out.pushed.length, 4);
+    assert.ok(out.pushed.every(([room]) => room === 'access:control'));
+  } finally {
+    fs.rmSync(tempData, { recursive: true });
+  }
+});
+
+test('跟唱筆記：儲存結果不蓋掉換歌後的狀態，也不把正在輸入的文字標為已儲存', () => {
+  const vm = require('node:vm');
+  const src = fs.readFileSync(path.join(root, 'public/js/prompter.js'), 'utf8');
+  const code = src.slice(src.indexOf('  function sendNotes('), src.indexOf('  function flushSongNote('));
+  const replies = [], states = [];
+  const ctx = {
+    notesTrackId: 'a', notes: { songNote: 'active', lines: [] }, notesWriteSeq: 0, notesSongVisit: 0, songNoteDirty: false,
+    setNotesStatus: (key) => states.push(key),
+    SocketClient: { sendWithCallback: (_event, _data, reply) => replies.push(reply) },
+  };
+  vm.runInNewContext(code, ctx);
+  ctx.sendNotes({ songNote: 'active' });
+  ctx.notesTrackId = 'b';
+  ctx.sendNotes({ songNote: 'next' });
+  replies[0]({ ok: false, error: 'NOTE_SAVE_FAILED' });
+  assert.deepEqual(states, ['prompter.notes.saving', 'prompter.notes.saving']);
+  ctx.songNoteDirty = true;
+  replies[1]({ ok: true, trackId: 'b', notes: { songNote: 'next', lines: [] } });
+  assert.equal(ctx.notes.songNote, 'active');
+  assert.equal(states.at(-1), 'prompter.notes.saving');
+  ctx.songNoteDirty = false;
+  ctx.sendNotes({ songNote: 'next' });
+  replies[2]({ ok: false, trackId: 'b', error: 'NOTE_SAVE_FAILED' });
+  assert.equal(states.at(-1), 'prompter.notes.failed');
+  ctx.sendNotes({ songNote: 'next' });
+  replies[3]({ ok: true, trackId: 'b', notes: { songNote: 'next', lines: [] } });
+  assert.equal(states.at(-1), 'prompter.notes.saved');
+  ctx.sendNotes({ songNote: 'earlier on B' });
+  ctx.sendNotes({ songNote: 'latest on B' });
+  replies[5]({ ok: true, trackId: 'b', notes: { songNote: 'latest on B', lines: [] } });
+  replies[4]({ ok: false, trackId: 'b', error: 'NOTE_SAVE_FAILED' });
+  assert.equal(states.at(-1), 'prompter.notes.saved');
+  assert.equal(ctx.notes.songNote, 'latest on B');
 });
