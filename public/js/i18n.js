@@ -62,6 +62,7 @@
   // Each row is [繁中, English, 日本語, 한국어, 简中].
   // Keeping all five values together makes missing translations mechanically testable.
   const ROWS = {
+    'backup.exportPrivacy': ["備份 ZIP 未加密，包含你儲存的歌曲筆記。請勿把完整備份當成問題回報附件。", "The backup ZIP is not encrypted and includes saved song notes. Do not attach the full backup to a bug report.", "バックアップ ZIP は暗号化されておらず、保存した曲のメモも含まれます。不具合報告にバックアップ全体を添付しないでください。", "백업 ZIP은 암호화되지 않으며 저장한 곡 메모를 포함합니다. 문제를 신고할 때 전체 백업을 첨부하지 마세요.", "备份 ZIP 未加密，包含你保存的歌曲笔记。请勿把完整备份当作问题反馈附件。"],
     'christmas.cards.title': ["聖誕卡", "Christmas Cards", "クリスマスカード", "크리스마스 카드", "圣诞卡"],
     'christmas.cards.recipient': ["收卡人", "Recipient", "受取人", "받는 사람", "收卡人"],
     'christmas.cards.recipientPlaceholder': ["選擇或輸入名字", "Choose or enter a name", "名前を選ぶか入力", "이름을 선택하거나 입력", "选择或输入名字"],

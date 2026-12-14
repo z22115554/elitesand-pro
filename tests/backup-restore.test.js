@@ -140,7 +140,7 @@ function seedSampleSourceData(dataDir) {
   });
   writeJson(path.join(dataDir, 'song-notes.json'), {
     schemaVersion: 1,
-    notes: { 'yt-abc12345678': { songNote: '副歌前換氣', lines: [], updatedAt: 1700000000000 } },
+    notes: { 'yt-abc12345678': { songNote: '副歌前換氣', lines: [{ time: 12000, text: '合成歌詞', note: '此句輕唱' }], updatedAt: 1700000000000 } },
   });
   writeJson(path.join(dataDir, 'song-keys.json'), { 'yt-abc12345678': { tonicPc: 5, mode: 'minor' } });
   writeJson(path.join(dataDir, 'practice-history.json'), { schemaVersion: 1, attempts: [{ trackId: 'yt-abc12345678', score: 92 }] });
@@ -248,6 +248,9 @@ test('匯出備份檔：包含白名單資料、字型與本機曲偵測，且�
     assert.ok(entryNames.includes('data/playlists.json'));
     assert.ok(entryNames.includes('data/bgm-playlist.json'));
     assert.ok(entryNames.includes('data/song-notes.json'));
+    const backedUpSongNotes = JSON.parse(zip.readAsText('data/song-notes.json'));
+    assert.equal(backedUpSongNotes.notes['yt-abc12345678'].songNote, '副歌前換氣');
+    assert.deepEqual(backedUpSongNotes.notes['yt-abc12345678'].lines, [{ time: 12000, text: '合成歌詞', note: '此句輕唱' }]);
     assert.ok(entryNames.includes('data/song-keys.json'));
     assert.ok(entryNames.includes('data/practice-history.json'));
     assert.ok(entryNames.includes('data/overlay-show-settings.json'));
@@ -436,6 +439,9 @@ test('完整排程 → 啟動前套用還原往返：保留目標機機敏檔、
     assert.equal(restoredState.trackVolume['yt-abc12345678'], 82);
     assert.equal(fs.existsSync(path.join(dstDir, 'library-lyrics', 'aaa111.json')), true);
     assert.equal(fs.existsSync(path.join(dstDir, 'playlists.json')), true);
+    const restoredSongNotes = JSON.parse(fs.readFileSync(path.join(dstDir, 'song-notes.json'), 'utf8'));
+    assert.equal(restoredSongNotes.notes['yt-abc12345678'].songNote, '副歌前換氣');
+    assert.deepEqual(restoredSongNotes.notes['yt-abc12345678'].lines, [{ time: 12000, text: '合成歌詞', note: '此句輕唱' }]);
     assert.equal(fs.existsSync(path.join(dstDir, 'backgrounds', 'bg-1.png')), true);
     assert.equal(fs.existsSync(path.join(dstDir, 'alert-show', 'girl.webp')), true);
     assert.equal(fs.existsSync(path.join(dstDir, 'custom-templates', 'installed.json')), true);
@@ -595,6 +601,18 @@ test('HTTP API：播放中封鎖 stage-restore (409 stop_playback_first)、停�
     await new Promise((resolve) => server.close(resolve));
     safeRemove(dataDir);
   }
+});
+
+test('匯出前在換機卡上提醒 ZIP 未加密、含筆記且不宜附在回報，並提供五語', () => {
+  const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const card = indexHtml.match(/<section class="card" id="machine-backup-card"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(card);
+  assert.match(card, /id="backup-export-privacy-note" data-i18n="backup\.exportPrivacy">[^<]*未加密[^<]*歌曲筆記[^<]*問題回報附件/);
+  assert.match(card, /id="backup-export-btn"[^>]*aria-describedby="backup-export-privacy-note"/);
+  const i18n = require('../public/js/i18n');
+  const texts = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map((locale) => i18n.catalogs[locale]?.['backup.exportPrivacy']);
+  assert.equal(new Set(texts).size, 5);
+  assert.ok(texts.every((text) => typeof text === 'string' && text !== 'backup.exportPrivacy'));
 });
 
 test('結構契約：啟動順序、PIN 保護、NEW 標記與無 emoji 規範皆符合專案鐵則', () => {

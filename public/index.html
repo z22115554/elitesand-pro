@@ -3441,13 +3441,14 @@
           <section class="card" id="machine-backup-card" data-new-feature="machine-backup">
             <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>換機備份與還原</span><span data-new-badge-slot></span></p>
             <p class="sub section-intro">把歌單、歌曲庫、歌詞、外觀設定與客製模板打包成單一 .zip 帶到新電腦。帳號登入、PIN、音檔與 AI 模型不會進入備份，換機後需重新登入。</p>
+            <p class="sub" id="backup-export-privacy-note" data-i18n="backup.exportPrivacy">備份 ZIP 未加密，包含你儲存的歌曲筆記。請勿把完整備份當成問題回報附件。</p>
             <div class="switch-row">
               <div class="backup-summary-wrap">
                 <div class="label">目前本機資料</div>
                 <div class="sub mono" id="backup-current-summary">讀取中…</div>
               </div>
               <div class="inline-row inline-row--wrap">
-                <button id="backup-export-btn" class="btn btn-sm btn-primary" type="button">匯出備份檔 (.zip)</button>
+                <button id="backup-export-btn" class="btn btn-sm btn-primary" type="button" aria-describedby="backup-export-privacy-note">匯出備份檔 (.zip)</button>
                 <button id="backup-restore-pick-btn" class="btn btn-sm" type="button">選擇備份檔還原</button>
                 <input id="backup-restore-input" type="file" accept=".zip,application/zip" hidden>
               </div>
