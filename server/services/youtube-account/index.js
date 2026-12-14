@@ -280,26 +280,31 @@ function createYouTubeAccount({
     try {
       await ensureLoaded();
       if (!cookies) return { ok: false, code: code || CODES.SIGNED_OUT };
-      if (playlistsInFlight) return playlistsInFlight;
+      const expected = generation;
+      if (playlistsInFlight?.generation === expected) return playlistsInFlight.promise;
       const at = now();
       if (at < cooldownUntil) return { ok: false, code: CODES.COOLING_DOWN, lastCode: cooldownCode, retryAfterMs: cooldownUntil - at };
-      const expected = generation;
-      playlistsInFlight = (async () => {
+      const read = { generation: expected, promise: null };
+      playlistsInFlight = read;
+      read.promise = (async () => {
         const result = await fetchLibraryPlaylists({ cookies, fetchImpl, timeoutMs, signal });
+        if (expected !== generation) return { ok: false, code: 'superseded' };
         if (result.ok) {
-          if (expected === generation) lastCheckedAt = now();
+          lastCheckedAt = now();
           return result;
         }
         if (result.code === CODES.SESSION_EXPIRED) {
-          if (expected === generation && cookies) expireSession();
+          if (cookies) expireSession();
           return { ok: false, code: CODES.SESSION_EXPIRED };
         }
         cooldownCode = result.code;
         cooldownUntil = now() + (result.code === CODES.RATE_LIMITED ? RATE_LIMIT_COOLDOWN_MS : FAILURE_COOLDOWN_MS);
         note('warn', `playlist listing failed: ${result.code}${result.diagnostic ? ` ${JSON.stringify(result.diagnostic).slice(0, 4000)}` : ''}`);
         return result;
-      })().catch(() => ({ ok: false, code: CODES.INTERNAL_ERROR })).finally(() => { playlistsInFlight = null; });
-      return playlistsInFlight;
+      })().catch(() => ({ ok: false, code: CODES.INTERNAL_ERROR })).finally(() => {
+        if (playlistsInFlight === read) playlistsInFlight = null;
+      });
+      return read.promise;
     } catch (_) {
       return { ok: false, code: CODES.INTERNAL_ERROR };
     }

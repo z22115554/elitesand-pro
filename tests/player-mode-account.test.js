@@ -464,3 +464,89 @@ test('播放模式：沒登入時跟 Phase 1 一樣（貼上的清單、匿名�
   assert.deepEqual(fetches, [[]], '沒登入：不重試');
   assert.equal(player.panelState().account.available, false);
 });
+
+
+function fixtureResponse(id) {
+  const tile = { musicTwoRowItemRenderer: { title: { runs: [{ text: id }] }, navigationEndpoint: { browseEndpoint: { browseId: 'VL' + id } } } };
+  const shelf = { sectionListRenderer: { contents: [{ gridRenderer: { items: [tile] } }] } };
+  return new Response(JSON.stringify({ contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: shelf } }] } } }), { status: 200 });
+}
+
+test('YouTube account in-flight playlist reads and cooldown are scoped to the session that started them', async () => {
+  const dataDir = freshDir('inflight-session');
+  const pending = [];
+  let identity = 0;
+  const module = createYouTubeAccount({
+    dataDir, log: null, env: { ...process.env, USERPROFILE: ROOT },
+    findBrowserImpl: async () => ({ ok: true, kind: 'test', path: '/bin/true' }),
+    runSignInFlowImpl: async () => ({
+      code: 'signed-in', cookies: COOKIES.map((c) => ({ ...c, value: c.value + '-fixture-' + identity })),
+    }),
+    fetchImpl: async () => new Promise((resolve) => pending.push(resolve)),
+  });
+  const waitForCalls = async (count) => {
+    for (let i = 0; i < 50 && pending.length < count; i++) await new Promise(setImmediate);
+    assert.equal(pending.length, count);
+  };
+  let first, second, joined, refreshed;
+  try {
+    assert.ok((await module.signIn()).ok);
+    first = module.listMyPlaylists();
+    await waitForCalls(1);
+    assert.ok((await module.signOut()).ok);
+    identity++;
+    assert.ok((await module.signIn()).ok);
+    second = module.listMyPlaylists();
+    await waitForCalls(2);
+    // The old request must not pass its response through, cool down the new
+    // session, or remove the newer in-flight marker when it finishes.
+    pending[0](new Response(null, { status: 429 }));
+    assert.deepEqual(await first, { ok: false, code: 'superseded' });
+    joined = module.listMyPlaylists();
+    await waitForCalls(2);
+    pending[1](fixtureResponse('PLcurrent'));
+    assert.ok((await second).playlists.some((p) => p.id === 'PLcurrent'));
+    assert.deepEqual(await second, await joined);
+    refreshed = module.listMyPlaylists();
+    await waitForCalls(3);
+    pending[2](fixtureResponse('PLfresh'));
+    assert.ok((await refreshed).playlists.some((p) => p.id === 'PLfresh'));
+  } finally {
+    pending.forEach((resolve) => resolve(fixtureResponse('PLfinally')));
+    await Promise.allSettled([first, second, joined, refreshed]);
+    await module.signOut();
+  }
+});
+
+test('switching accounts through the panel only publishes the second session’s playlist', async () => {
+  const dataDir = freshDir('panel-account-switch');
+  const pending = [];
+  const { service, emitted } = account({
+    dataDir,
+    secureStorage: { probe: async () => false },
+    listPlaylists: () => new Promise((resolve) => pending.push(resolve)),
+  });
+  const waitFor = async (condition) => {
+    for (let i = 0; i < 90 && !condition(); i++) await new Promise(setImmediate);
+    assert.ok(condition());
+  };
+  try {
+    assert.ok((await service.signIn()).started);
+    await waitFor(() => pending.length === 1);
+    assert.ok((await service.signOut()).ok);
+    assert.ok((await service.signIn()).started);
+    await waitFor(() => pending.length === 2);
+    pending[0](fixtureResponse('PLformer'));
+    await new Promise(setImmediate);
+    assert.equal(service.publicStatus().playlistsLoading, true);
+    assert.ok(!emitted.some((state) => state.playlists.some((p) => p.id === 'PLformer')));
+    pending[1](fixtureResponse('PLcurrent'));
+    await waitFor(() => service.publicStatus().playlists.some((p) => p.id === 'PLcurrent'));
+    assert.equal(service.publicStatus().playlistsLoading, false);
+    assert.ok(!emitted.some((state) => state.playlists.some((p) => p.id === 'PLformer')));
+  } finally {
+    pending.forEach((resolve) => resolve(fixtureResponse('PLfinally')));
+    await service._waitForSignIn();
+    await service.signOut();
+  }
+});

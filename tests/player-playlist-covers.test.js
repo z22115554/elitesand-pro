@@ -205,3 +205,99 @@ test('路由與面板：封面走跟其他封面同一套媒體存取規則；�
   const coverModule = read('server/services/player-playlist-covers.js').replace(/\/\/.*$/gm, '');
   assert.match(coverModule, /safeRemove\(dir\)/, '清封面資料夾要用中文路徑安全的 safeRemove');
 });
+
+
+function delayedAccountFixture() {
+  const dataDir = freshDir('switch-acct');
+  const { fetchImpl, calls } = fakeFetch({ [GOOD(1)]: JPEG, [GOOD(2)]: JPEG });
+  const reads = [];
+  const emitted = [];
+  let signedIn = true;
+  const account = {
+    status: async () => ({ signedIn, code: signedIn ? null : 'signed-out' }),
+    listMyPlaylists: () => new Promise((resolve) => reads.push(resolve)),
+    signOut: async () => { signedIn = false; return { ok: true }; },
+    signIn: async () => { signedIn = true; return { ok: true }; },
+  };
+  const service = createPlayerAccount({
+    dataDir,
+    secureStorage: { probe: async () => false },
+    createAccount: () => account,
+    emit: (status) => emitted.push(structuredClone(status)),
+    coverFetch: fetchImpl,
+  });
+  return { service, reads, calls, emitted, next: () => { signedIn = true; }, expire: () => { signedIn = false; } };
+}
+
+function accountList(id, cover) {
+  return { ok: true, playlists: [{ id, title: id, kind: 'playlist', thumbnailUrl: GOOD(cover) }] };
+}
+
+test('a late account playlist response after sign out does not restore the list or fetch its cover', async () => {
+  const f = delayedAccountFixture();
+  await f.service.refreshStatus();
+  const older = f.service.loadPlaylists();
+  assert.ok(await waitFor(() => f.reads.length === 1));
+  await f.service.signOut();
+  f.reads[0](accountList('PLformer', 1));
+  await older;
+  await new Promise(setImmediate);
+  assert.equal(f.service.publicStatus().signedIn, false);
+  assert.deepEqual(f.service.publicStatus().playlists, []);
+  assert.equal(f.service.publicStatus().playlistsLoading, false);
+  assert.equal(f.calls.length, 0);
+  assert.ok(!f.emitted.some((e) => !e.signedIn && e.playlists.some((p) => p.id === 'PLformer')));
+});
+
+test('switching accounts can load the new list while the previous account read is pending', async () => {
+  const f = delayedAccountFixture();
+  await f.service.refreshStatus();
+  const older = f.service.loadPlaylists();
+  assert.ok(await waitFor(() => f.reads.length === 1));
+  await f.service.signOut();
+  const go = await f.service.signIn();
+  assert.equal(go.started, true);
+  // The real sign-in coordinator issues the replacement playlist read.
+  try {
+    assert.ok(await waitFor(() => f.reads.length === 2, 220));
+    assert.equal(f.service.publicStatus().playlistsLoading, true);
+    f.reads[0](accountList('PLformer', 1));
+    await older;
+    assert.equal(f.service.publicStatus().playlistsLoading, true, 'old completion cannot clear the indicator for the next read');
+    f.reads[1](accountList('PLactive', 2));
+    assert.ok(await waitFor(() => f.service.publicStatus().playlists[0]?.cover));
+    assert.deepEqual(f.service.publicStatus().playlists.map((p) => p.id), ['PLactive']);
+    assert.deepEqual(f.calls.map((entry) => entry.url), [GOOD(2)]);
+    assert.ok(!f.emitted.some((e) => e.playlists.some((p) => p.id === 'PLformer')));
+  } finally {
+    // Complete controlled requests even if the baseline fails early.
+    f.reads[0]?.(accountList('PLformer', 1));
+    f.reads[1]?.(accountList('PLactive', 2));
+    await older;
+  }
+});
+
+test('a stale failure does not change the new account playlist result', async () => {
+  const f = delayedAccountFixture();
+  await f.service.refreshStatus();
+  const older = f.service.loadPlaylists();
+  assert.ok(await waitFor(() => f.reads.length === 1));
+  f.expire();
+  await f.service.refreshStatus();
+  f.next();
+  await f.service.refreshStatus();
+  const newer = f.service.loadPlaylists();
+  try {
+    assert.ok(await waitFor(() => f.reads.length === 2, 220));
+    f.reads[1](accountList('PLactive', 2));
+    await newer;
+    f.reads[0]({ ok: false, code: 'session-expired' });
+    await older;
+    assert.equal(f.service.publicStatus().playlistsCode, null);
+    assert.deepEqual(f.service.publicStatus().playlists.map((p) => p.id), ['PLactive']);
+  } finally {
+    f.reads[0]?.({ ok: false, code: 'session-expired' });
+    f.reads[1]?.(accountList('PLactive', 2));
+    await Promise.all([older, newer]);
+  }
+});

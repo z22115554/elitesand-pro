@@ -47,6 +47,7 @@ function createPlayerAccount({
   let playlists = [];
   let playlistsCode = null;
   let playlistsLoading = false;
+  let playlistSession = 0;
   let lastOutcome = null;
   let signInPromise = null;
   // 用隨機起點避免重開程式後舊面板認錯帳號。只在登入、登出時換代，不含身份資料。
@@ -91,6 +92,14 @@ function createPlayerAccount({
     try { emit(publicStatus()); } catch (_) { /* 面板之後自己來拿也行 */ }
   }
 
+  function forgetPlaylists() {
+    // Returning from a read started by a previous session must not change the panel.
+    playlistSession++;
+    playlistsLoading = false;
+    playlists = [];
+    playlistsCode = null;
+  }
+
   async function refreshStatus({ verify = false, finishSignIn = false } = {}) {
     try {
       const account = await init();
@@ -107,18 +116,30 @@ function createPlayerAccount({
     }
     if (finishSignIn) signInPromise = null;
     loaded = true;
-    if (!status.signedIn) { playlists = []; playlistsCode = null; if (status.code !== 'internal-error') covers.clear().catch(() => {}); }
+    if (!status.signedIn) {
+      forgetPlaylists();
+      if (status.code !== 'internal-error') covers.clear().catch(() => {});
+    }
     changed();
     return publicStatus();
   }
 
   async function loadPlaylists() {
     if (!status.signedIn || playlistsLoading) return publicStatus();
+    const session = playlistSession;
+    const current = () => session === playlistSession && status.signedIn;
     playlistsLoading = true;
     changed();
     try {
       const account = await init();
+      if (!current()) return publicStatus();
       const result = await account.listMyPlaylists();
+      if (!current()) return publicStatus();
+      if (result.code === 'superseded') {
+        playlistsLoading = false;
+        changed();
+        return publicStatus();
+      }
       if (result.ok) {
         // 喜歡的音樂排第一（模組已經這樣排；這裡再保證一次）。
         const list = (Array.isArray(result.playlists) ? result.playlists : []).slice(0, MAX_PLAYLISTS)
@@ -131,7 +152,7 @@ function createPlayerAccount({
           .filter((pl) => pl && pl.kind !== 'liked' && list.some((item) => item.id === pl.id))
           .map((pl) => ({ id: pl.id, thumbnailUrl: pl.thumbnailUrl }));
         // 背後抓封面，不擋清單；有新封面再通知面板一次。
-        covers.sync(thumbs).then((coversChanged) => { if (coversChanged && status.signedIn) changed(); }).catch(() => {});
+        covers.sync(thumbs).then((coversChanged) => { if (coversChanged && current()) changed(); }).catch(() => {});
       } else {
         playlistsCode = result.code || 'unexpected-response';
         log.warn(`我的歌單讀取失敗：${playlistsCode}`);
@@ -143,9 +164,10 @@ function createPlayerAccount({
         }
       }
     } catch (_) {
+      if (!current()) return publicStatus();
       playlistsCode = 'internal-error';
     } finally {
-      playlistsLoading = false;
+      if (session === playlistSession) playlistsLoading = false;
     }
     changed();
     return publicStatus();
@@ -159,7 +181,10 @@ function createPlayerAccount({
     signInPromise = (async () => {
       let result;
       try { result = await account.signIn(); } catch (_) { result = { ok: false, code: 'internal-error' }; }
-      if (result.ok) sessionGeneration++;
+      if (result.ok) {
+        sessionGeneration++;
+        forgetPlaylists();
+      }
       lastOutcome = result.code || (result.ok ? 'signed-in' : 'internal-error');
       log.info(`登入結果：${lastOutcome}`);
       await refreshStatus({ finishSignIn: true });
@@ -182,8 +207,7 @@ function createPlayerAccount({
     let result;
     try { result = await account.signOut(); } catch (_) { result = { ok: false, code: 'sign-out-incomplete' }; }
     lastOutcome = result.ok ? 'signed-out' : (result.code || 'sign-out-incomplete');
-    playlists = [];
-    playlistsCode = null;
+    forgetPlaylists();
     await refreshStatus();
     return { ok: result.ok === true, code: result.code || null };
   }
