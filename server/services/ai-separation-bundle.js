@@ -20,7 +20,7 @@ const { createLogger } = require('../utils/logger');
 const { inspectDiskSpace } = require('./disk-space');
 const { aiDataDir, assertAiStorageWritable } = require('../utils/app-paths');
 const ffmpegProvider = require('./ffmpeg-provider');
-const { probeTool } = require('../utils/tool-probe');
+const toolProbe = require('../utils/tool-probe');
 
 const log = createLogger('AISeparationBundle');
 
@@ -91,7 +91,7 @@ function components() {
 async function checkAudioTools() {
   const selected = ffmpegProvider.resolveFfmpegPaths();
   const checks = await Promise.all(['ffmpeg', 'ffprobe'].map(async (tool) => {
-    const state = selected ? (await probeTool(selected[tool], ['-version'])).state : 'missing';
+    const state = selected ? (await toolProbe.probeTool(selected[tool], ['-version'])).state : 'missing';
     return state === 'ok' ? null : { tool, reason: state };
   }));
   const problems = checks.filter(Boolean);
@@ -249,7 +249,7 @@ function markPhase(phase, step, overall) {
 
 async function selectedPairRuns(paths) {
   if (!paths) return false;
-  const checks = await Promise.all([paths.ffmpeg, paths.ffprobe].map(command => probeTool(command, ['-version'])));
+  const checks = await Promise.all([paths.ffmpeg, paths.ffprobe].map(command => toolProbe.probeTool(command, ['-version'])));
   return checks.every(check => check.state === 'ok');
 }
 

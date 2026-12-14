@@ -220,6 +220,7 @@ test('伺服器在同一輪完成 FFmpeg 與 Python，FFmpeg 下載中可獨立�
   process.env.ELITESAND_LOGS_DIR = root;
   const bundle = require('../server/services/ai-separation-bundle');
   const ffmpeg = require('../server/services/ffmpeg-provider');
+  const toolProbe = require('../server/utils/tool-probe');
   const runtime = require('../server/services/ai-runtime-provider');
   const webgpu = require('../server/services/webgpu-runtime-provider');
   const steps = [];
@@ -228,7 +229,8 @@ test('伺服器在同一輪完成 FFmpeg 與 Python，FFmpeg 下載中可獨立�
   let pythonReady = false;
   let availableBlocks = 4_000_000;
   t.mock.method(fs, 'statfsSync', () => ({ bavail: availableBlocks, bsize: 4096 }));
-  t.mock.method(ffmpeg, 'resolveFfmpegPaths', () => ready ? {} : null);
+  t.mock.method(ffmpeg, 'resolveFfmpegPaths', () => ready ? { ffmpeg: 'stub', ffprobe: 'stub' } : null);
+  t.mock.method(toolProbe, 'probeTool', async () => ({ state: ready ? 'ok' : 'missing' }));
   t.mock.method(ffmpeg, 'isAvailable', () => ready);
   t.mock.method(ffmpeg, 'getDownloadStatus', () => ({ active: !ready, percent: 31 }));
   t.mock.method(ffmpeg, 'downloadFfmpeg', () => {
@@ -244,6 +246,7 @@ test('伺服器在同一輪完成 FFmpeg 與 Python，FFmpeg 下載中可獨立�
     assert.equal(bundle.getStatus().active, true, '單一元件完成時整體安裝仍在進行');
   });
   t.mock.method(runtime, 'installPracticePitchModel', async () => {});
+  t.mock.method(require('../server/services/align-runtime-provider'), 'autoInstall', () => {});
   t.mock.method(webgpu, 'isAvailable', () => true);
 
   fs.mkdirSync(path.join(runtime.RUNTIME_DIR, 'python.download'), { recursive: true });
@@ -255,6 +258,7 @@ test('伺服器在同一輪完成 FFmpeg 與 Python，FFmpeg 下載中可獨立�
   assert.equal(fs.existsSync(path.join(runtime.RUNTIME_DIR, 'python.download')), false);
   const install = bundle.downloadBundle({ installFfmpeg: true });
   const duplicate = bundle.downloadBundle({ installFfmpeg: true });
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(bundle.getStatus().phase, 'ffmpeg');
   assert.equal(bundle.getStatus().overallPercent, 31);
   assert.equal(bundle.isInstalling(), true);
