@@ -291,7 +291,7 @@ test('AI 伴奏首次啟用：缺 FFmpeg 時擋在門口，並在同一個安裝
   const bundle = fs.readFileSync(path.join(__dirname, '../server/services/ai-separation-bundle.js'), 'utf8');
   const client = fs.readFileSync(path.join(__dirname, '../public/js/ai-separation-client.js'), 'utf8');
   ok(bundle.includes('value.ffmpeg && value.python'), 'FFmpeg 必須算進「元件是否齊全」，否則分離會放行到一半才炸: ');
-  ok(bundle.includes('const ffmpegReady = ffmpegProvider.isAvailable()'), '安裝流程必須先擋 FFmpeg，不能讓使用者下載完 5GB 才吃 Python traceback: ');
+  ok(bundle.includes('const ffmpegReady = await selectedPairRuns(selected)'), '安裝流程必須先擋 FFmpeg，不能讓使用者下載完 5GB 才吃 Python traceback: ');
   ok(!bundle.includes('ffmpeg: ffmpegProvider.isAvailable()'), 'components() 每 500ms 被輪詢一次，不可每次都 spawn ffmpeg -version: ');
   const ffmpegCall = bundle.indexOf('await ffmpegProvider.downloadFfmpeg();');
   const runtimeCall = bundle.indexOf('await aiRuntimeProvider.downloadRuntime(');

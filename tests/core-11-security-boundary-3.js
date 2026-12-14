@@ -472,7 +472,8 @@ function bundleCancelFixture(freeGiB) {
     '../utils/webgpu-model-error': require('../server/utils/webgpu-model-error'),
     '../utils/logger': { createLogger: () => ({ info() {}, warn() {} }) },
     '../utils/app-paths': { aiDataDir, assertAiStorageWritable() {} },
-    './ffmpeg-provider': { isAvailable: () => true, resolveFfmpegPaths: () => ({ ffmpeg: 'fixture' }) },
+    './ffmpeg-provider': { isAvailable: () => true, resolveFfmpegPaths: () => ({ ffmpeg: 'fixture', ffprobe: 'fixture' }) },
+    '../utils/tool-probe': { probeTool: async () => ({ state: 'ok' }) },
     './webgpu-runtime-provider': { isAvailable: () => false },
     './disk-space': {
       inspectDiskSpace(directory, options) {
