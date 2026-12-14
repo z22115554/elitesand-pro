@@ -226,38 +226,70 @@
     return node;
   }
 
+  const cardRows = new Map();
+
+  function makeCardRow(id) {
+    const row = document.createElement('li');
+    row.className = 'christmas-card-entry';
+    const label = document.createElement('label');
+    label.htmlFor = `xmas-line-${id}`;
+    label.dataset.i18nSkip = '';
+    const textarea = document.createElement('textarea');
+    textarea.className = 'input';
+    textarea.id = label.htmlFor;
+    textarea.maxLength = 1000;
+    textarea.rows = 2;
+    const actions = document.createElement('div');
+    actions.className = 'christmas-card-entry-actions';
+    const save = button('saveLine', () => change('edit', { id, line: textarea.value.trim() }));
+    const remove = button('delete', () => change('edit', { id, line: null }), true);
+    const entry = { row, label, textarea, save, remove, savedLine: '' };
+    textarea.addEventListener('input', () => updateCardSave(entry));
+    actions.append(save, remove);
+    row.append(label, textarea, actions);
+    return entry;
+  }
+
+  function updateCardSave({ save, textarea, savedLine }) {
+    const line = textarea.value.trim();
+    save.disabled = !line || line === savedLine;
+  }
+
   function renderList() {
+    const list = el('list');
     const cards = activeCards();
+    const ids = new Set(cards.map((card) => card.id));
+    for (const [id, entry] of cardRows) {
+      if (!ids.has(id)) {
+        entry.row.remove();
+        cardRows.delete(id);
+      }
+    }
     if (!cards.length) {
       const empty = document.createElement('li');
       empty.className = 'bgm-track-empty';
       empty.textContent = t('emptyList');
-      el('list').replaceChildren(empty);
+      list.replaceChildren(empty);
       return;
     }
-    const rows = cards.map((card) => {
-      const row = document.createElement('li');
-      row.className = 'christmas-card-entry';
-      const label = document.createElement('label');
-      label.htmlFor = `xmas-line-${card.id}`;
-      label.textContent = [card.name, card.title, card.number ? t('number', { n: card.number }) : ''].filter(Boolean).join(' · ');
-      label.dataset.i18nSkip = '';
-      const textarea = document.createElement('textarea');
-      textarea.className = 'input';
-      textarea.id = label.htmlFor;
-      textarea.maxLength = 1000;
-      textarea.rows = 2;
-      textarea.value = card.line;
-      const actions = document.createElement('div');
-      actions.className = 'christmas-card-entry-actions';
-      const save = button('saveLine', () => change('edit', { id: card.id, line: textarea.value }));
-      save.disabled = true;
-      textarea.addEventListener('input', () => { save.disabled = !textarea.value.trim() || textarea.value === card.line; });
-      actions.append(save, button('delete', () => change('edit', { id: card.id, line: null }), true));
-      row.append(label, textarea, actions);
-      return row;
-    });
-    el('list').replaceChildren(...rows);
+    if (list.firstElementChild?.className === 'bgm-track-empty') list.firstElementChild.remove();
+    let next = list.firstElementChild;
+    for (const { id, name, title, number, line } of cards) {
+      const entry = cardRows.get(id) || makeCardRow(id);
+      cardRows.set(id, entry);
+      const label = [name, title, number ? t('number', { n: number }) : ''].filter(Boolean).join(' · ');
+      if (entry.label.textContent !== label) entry.label.textContent = label;
+      const saveLabel = t('saveLine'), removeLabel = t('delete');
+      if (entry.save.textContent !== saveLabel) entry.save.textContent = saveLabel;
+      if (entry.remove.textContent !== removeLabel) entry.remove.textContent = removeLabel;
+      // Keep the editor itself (focus, selection and IME), and only replace text
+      // when it still matches the last server value. Saving a draft remains explicit.
+      if (entry.textarea.value.trim() === entry.savedLine && entry.savedLine !== line) entry.textarea.value = line;
+      entry.savedLine = line;
+      updateCardSave(entry);
+      if (entry.row !== next) list.insertBefore(entry.row, next);
+      next = entry.row.nextElementSibling;
+    }
   }
 
   function updateSignature(value) {
