@@ -123,6 +123,7 @@ function createPlayerMode({
   });
 
   let mode = 'live';
+  let outputSocketId = null; // In-memory only; one connected renderer produces sound.
   let requestMode = DEFAULT_REQUEST_MODE;
   let playlists = [];          // [{ id, url, title, count, entries, updatedAt }]
   const playlistAddsInFlight = new Map(); // YouTube 播放清單 id → 共用這次讀取與儲存
@@ -431,6 +432,7 @@ function createPlayerMode({
         started: playback.started,
         wantPlay: playback.wantPlay,
         currentTime: playback.currentTime,
+        outputSocketId,
       },
       playlists: playlists.map((pl) => ({ id: pl.id, title: pl.title, count: pl.count, url: pl.url, updatedAt: pl.updatedAt, ...(playlistCover(pl) ? { cover: playlistCover(pl) } : {}) })),
       libraryCount: (() => { try { return libraryStore.getLibraryCount?.() ?? libraryStore.getLibrary().length; } catch (_) { return 0; } })(),
@@ -579,6 +581,7 @@ function createPlayerMode({
       playback.started = false;
       playback.currentTime = 0;
       mode = 'live';
+      outputSocketId = null;
       detachProjection();
       toReadOnly('play:stop', { reason: 'live-mode' });
       ctx.broadcastState?.();
@@ -989,18 +992,32 @@ function createPlayerMode({
   /**
    * 面板的音檔已經可以播了，開始前最後一次檢查黑名單。通過才回 ok；面板拿到 ok 才真的出聲。
    */
-  function start(key) {
+  function start(key, socketId) {
     const item = queue.current();
     if (!item || item.key !== key) return { ok: false, code: 'STALE' };
     if (mode !== 'player') return { ok: false, code: 'NOT_PLAYER_MODE' };
-    playGen += 1;
     if (!isReady(item)) return { ok: false, code: 'NOT_READY' };
+    if (socketId && outputSocketId && (outputSocketId !== socketId || playback.started)) {
+      return { ok: false, code: 'OUTPUT_ALREADY_ACTIVE' };
+    }
+    if (socketId && !playback.wantPlay) return { ok: false, code: 'STALE' };
+    playGen += 1;
     const block = neverPlayMatch(item);
     if (block) {
       queue.markBlocked(item.key, block.reason);
       notice('blocked', item, block.reason);
       next({ auto: true });
       return { ok: false, code: 'BLOCKED', reason: block.reason };
+    }
+    if (socketId) outputSocketId = socketId;
+    if (socketId && playback.started) {
+      const currentTime = playback.currentTime;
+      playback.isPlaying = true;
+      playback.lastUpdateAt = now();
+      toReadOnly('play:toggle', { playing: true });
+      ctx.emitReadOnlySetlist?.();
+      emitState();
+      return { ok: true, currentTime };
     }
     queue.markStarted(key);
     playback.started = true;
@@ -1019,7 +1036,21 @@ function createPlayerMode({
     return { ok: true };
   }
 
-  function toggle(playing) {
+  function releaseOutput(socketId) {
+    if (outputSocketId !== socketId) return;
+    outputSocketId = null;
+    if (playback.isPlaying) {
+      playback.isPlaying = false;
+      playback.lastUpdateAt = now();
+      toReadOnly('play:toggle', { playing: false });
+      ctx.emitReadOnlySetlist?.();
+    }
+    emitState();
+  }
+
+  function canReportOutput(socketId) { return outputSocketId === socketId; }
+
+  function toggle(playing, requireOutput = false) {
     const item = queue.current();
     if (!item) return { ok: false, code: 'NO_TRACK' };
     playGen += 1;
@@ -1035,7 +1066,7 @@ function createPlayerMode({
       }
     }
     playback.wantPlay = playing === true;
-    if (!playback.started) { emitState(); return { ok: true, pending: true }; }
+    if (!playback.started || (playing && requireOutput && !outputSocketId)) { emitState(); return { ok: true, pending: true }; }
     playback.isPlaying = playing === true;
     playback.lastUpdateAt = now();
     toReadOnly('play:toggle', { playing: playback.isPlaying });
@@ -1666,6 +1697,8 @@ function createPlayerMode({
     ended,
     failed,
     start,
+    releaseOutput,
+    canReportOutput,
     toggle,
     seek,
     sync,

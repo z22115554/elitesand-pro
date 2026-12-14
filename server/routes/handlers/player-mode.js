@@ -87,17 +87,23 @@ function registerPlayerModeHandlers(io, socket, { getPlayerMode, getPlayerReques
   on('player:queue:remove', (service, data) => service.removeFromQueue(String(obj(data).key || '')));
   on('player:next', (service) => service.next({ auto: false }));
   on('player:prev', (service) => service.prev());
-  on('player:ended', (service, data) => service.ended(String(obj(data).key || '')));
+  on('player:ended', (service, data) => service.canReportOutput(socket.id) ? service.ended(String(obj(data).key || '')) : { ok: false, code: 'NOT_OUTPUT_PANEL' });
   on('player:failed', (service, data) => service.failed(String(obj(data).key || ''), String(obj(data).reason || '').slice(0, 300)));
-  on('player:start', (service, data) => service.start(String(obj(data).key || '')));
-  on('player:toggle', (service, data) => service.toggle(obj(data).playing === true));
-  on('player:seek', (service, data) => { service.seek(String(obj(data).key || ''), Number(obj(data).time)); return { ok: true }; });
-  on('player:sync', (service, data) => { service.sync(String(obj(data).key || ''), obj(data)); return undefined; });
+  on('player:start', (service, data) => service.start(String(obj(data).key || ''), socket.id));
+  socket.on('disconnect', () => player()?.releaseOutput(socket.id));
+  on('player:toggle', (service, data) => service.toggle(obj(data).playing === true, true));
+  on('player:seek', (service, data) => { if (!service.canReportOutput(socket.id)) return { ok: false, code: 'NOT_OUTPUT_PANEL' }; service.seek(String(obj(data).key || ''), Number(obj(data).time)); return { ok: true }; });
+  on('player:sync', (service, data) => { if (!service.canReportOutput(socket.id)) return; service.sync(String(obj(data).key || ''), obj(data)); return undefined; });
   on('player:shuffle', (service, data) => service.setShuffle(obj(data).value === true));
   on('player:repeat', (service, data) => service.setRepeat(String(obj(data).value || 'off')));
   // 佇列播完自動接推薦的歌（開關存在伺服器）
   on('player:autoplay', (service, data) => service.setAutoplay(obj(data).value === true));
-  on('player:offset', (service, data) => service.setOffset(String(obj(data).key || ''), String(obj(data).op || ''), Number(obj(data).value)));
+  on('player:offset', (service, data) => {
+    const { key, op, value } = obj(data);
+    // 'set' is the align action calculated against the renderer's audio clock.
+    if (op === 'set' && !service.canReportOutput(socket.id)) return { ok: false, code: 'NOT_OUTPUT_PANEL' };
+    return service.setOffset(String(key || ''), String(op || ''), Number(value));
+  });
   on('player:lyrics:set', (service, data) => service.setLyrics(String(obj(data).key || ''), obj(data)));
   on('player:open-url', (service, data) => {
     const kind = service.classifyUrl(obj(data).url);

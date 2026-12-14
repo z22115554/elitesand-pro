@@ -1351,3 +1351,68 @@ test('我的歌單：本機 API 忽略被較新刷新取代或連結已移除的
   assert.equal(count(), afterRemove);
   assert.equal(savedItems(), undefined);
 });
+test('只有發聲面板能啟播或回報進度；重連依原位置接續，同首單曲循環仍重頭播', async () => {
+  const { player, io } = makePlayer();
+  const key = 'yt:aaaaaaaa';
+  function panel(id) {
+    const handlers = {};
+    registerPlayerModeHandlers(io, { id, clientType: 'controller', on: (name, fn) => { handlers[name] = fn; } }, { getPlayerMode: () => player });
+    return (name, data) => {
+      let result;
+      handlers[name](data, (value) => { result = value; });
+      return result;
+    };
+  }
+  const first = panel('first');
+  const second = panel('second');
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaa')], key);
+  await player.fetchToCache(key);
+  assert.equal(first('player:start', { key }).ok, true);
+  first('player:sync', { key, currentTime: 36, duration: 200 });
+  assert.equal(second('player:start', { key }).ok, false);
+  assert.equal(first('player:start', { key }).ok, false, '重送開始不能重置');
+  second('player:sync', { key, currentTime: 0 });
+  second('player:seek', { key, time: 0 });
+  second('player:ended', { key });
+  second('disconnect');
+  assert.equal(player.panelState().playback.currentTime, 36);
+  assert.equal(player.panelState().playback.isPlaying, true);
+  assert.equal(io.count(READ_ONLY_ROOM, 'play:track'), 1);
+  first('disconnect');
+  assert.equal(player.panelState().playback.isPlaying, false);
+  assert.equal(player.panelState().playback.currentTime, 36);
+  assert.equal(second('player:start', { key }).currentTime, 36);
+  assert.equal(io.count(READ_ONLY_ROOM, 'play:track'), 1, '同首重連不重送 OBS 開始');
+  player.setRepeat('one');
+  assert.equal(second('player:ended', { key }).ok, true);
+  assert.equal(second('player:start', { key }).ok, true);
+  assert.equal(io.count(READ_ONLY_ROOM, 'play:track'), 2);
+  assert.equal(player.panelState().playback.currentTime, 0);
+});
+
+test('靜音面板不能用 0 秒覆寫歌詞對齊，仍可手動微調及重設', async () => {
+  const { player, io } = makePlayer();
+  const key = 'yt:aaaaaaaa';
+  player.setMode('player');
+  player.playItems([yt('aaaaaaaa')], key);
+  await player.fetchToCache(key);
+  const send = (id, event, data) => {
+    const registered = {};
+    registerPlayerModeHandlers(io, { id, clientType: 'controller', on: (name, fn) => { registered[name] = fn; } }, { getPlayerMode: () => player });
+    let result;
+    registered[event](data, (value) => { result = value; });
+    return result;
+  };
+  assert.equal(send('audio', 'player:start', { key }).ok, true);
+  player.setOffset(key, 'set', 200);
+  const count = () => io.count(READ_ONLY_ROOM, 'offset:update');
+  const before = count();
+  assert.equal(send('silent', 'player:offset', { key, op: 'set', value: 0 }).code, 'NOT_OUTPUT_PANEL');
+  assert.equal(player.nowPayload().offsetMs, 200);
+  assert.equal(count(), before);
+  assert.equal(send('silent', 'player:offset', { key, op: 'adjust', value: 100 }).offsetMs, 300);
+  assert.equal(send('silent', 'player:offset', { key, op: 'reset' }).offsetMs, 0);
+  assert.equal(send('audio', 'player:offset', { key, op: 'set', value: -300 }).offsetMs, -300);
+  assert.equal(count(), before + 3);
+});

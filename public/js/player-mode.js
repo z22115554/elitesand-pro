@@ -68,7 +68,8 @@
   const jobs = new Map();    // key -> { phase: 'waiting' | 'downloading', percent, controller }
   let loadedKey = null;
   let audioReady = false;
-  let startPending = false;
+  let startPending = null;
+  let mayRecoverOutput = true;
   let lastSyncAt = 0;
   let searchController = null;
   let noticeTimer = null;
@@ -210,7 +211,7 @@
     try { audio.load(); } catch (_) { /* 已經是空的 */ }
     loadedKey = null;
     audioReady = false;
-    startPending = false;
+    startPending = null;
     renderTransport();
   }
 
@@ -224,17 +225,20 @@
 
   async function requestStart() {
     if (!now || !loadedKey || loadedKey !== now.key || startPending) return;
-    startPending = true;
+    const attempt = {};
+    startPending = attempt;
     const key = loadedKey;
     const result = await send('player:start', { key });
-    startPending = false;
-    if (key !== loadedKey) return;
+    if (startPending !== attempt || key !== loadedKey) return;
+    startPending = null;
     if (!result.ok) {
       if (result.code === 'BLOCKED') stopAudio();
       return;
     }
     try {
-      audio.currentTime = 0;
+      if (!ownsOutput() || !state.playback.isPlaying) return;
+      mayRecoverOutput = false;
+      audio.currentTime = result.currentTime || 0;
       await audio.play();
     } catch (error) {
       if (key !== loadedKey) return;
@@ -245,10 +249,22 @@
     renderTransport();
   }
 
+  function ownsOutput() {
+    return !!state?.playback?.outputSocketId && state.playback.outputSocketId === SocketClient.getId?.();
+  }
+
+  function shouldOpenOutput() {
+    const playback = state?.playback;
+    return playback?.wantPlay
+      && (!playback.outputSocketId || ownsOutput())
+      && (!playback.started || (!playback.outputSocketId && mayRecoverOutput));
+  }
+
   audio.addEventListener('canplay', () => {
     if (audioReady) return;
     audioReady = true;
-    if (state?.playback?.wantPlay) requestStart();
+    renderAlignAvailability();
+    if (shouldOpenOutput()) requestStart();
   });
   audio.addEventListener('timeupdate', () => {
     if (!loadedKey) return;
@@ -280,12 +296,26 @@
     const keep = new Set([current?.key, upNextKey].filter(Boolean));
     cancelJobs(keep);
     if (!current) { if (loadedKey) stopAudio(); return; }
+    if (state.playback.outputSocketId && !ownsOutput()) {
+      mayRecoverOutput = false;
+      if (loadedKey) stopAudio();
+      return;
+    }
+    if (!state.playback.isPlaying && !audio.paused) audio.pause();
+    if (ownsOutput() && state.playback.isPlaying && current.key === loadedKey && audio.paused && audioReady && !startPending) {
+      // Another control panel can pause or resume this renderer; it never produces a second output.
+      audio.play().catch((error) => {
+        if (ownsOutput() && state?.queue?.currentKey === current.key && audio.paused && error?.name === 'NotAllowedError') {
+          send('player:toggle', { playing: false });
+        }
+      });
+    }
     if (current.key !== loadedKey) {
       if (current.ready && current.audioUrl) loadAudio(current);
       else if (loadedKey) stopAudio();
       // 只有要播（按了播放／自動接歌）才下載；重開程式後停在這首不會自己開始抓。
       if (!current.ready && current.status !== 'blocked' && state.playback.wantPlay) ensureDownload(current);
-    } else if (audioReady && state.playback.wantPlay && !state.playback.started && !startPending) {
+    } else if (audioReady && shouldOpenOutput() && !startPending) {
       // 單曲循環播完、或暫停中被要求重新開始：同一首從頭再來一次。
       requestStart();
     }
@@ -379,7 +409,14 @@
     if (requests.ok) absorbRequests(requests);
     loadAccount();
   }
-  SocketClient.on('connection-change', (connected) => { if (connected) refresh(); });
+  SocketClient.on('connection-change', (connected) => {
+    if (connected) refresh();
+    else {
+      mayRecoverOutput = true;
+      state = null;
+      if (loadedKey) stopAudio();
+    }
+  });
   if (SocketClient.connected?.()) refresh();
 
   // ═══════════════════════ 提示 ═══════════════════════
@@ -1126,7 +1163,8 @@
   }
 
   function renderTransport() {
-    const playing = !!loadedKey && !audio.paused;
+    renderAlignAvailability();
+    const playing = !!state?.playback?.isPlaying;
     screen.classList.toggle('is-playing', playing && mode === 'player');
     els.play.innerHTML = playing ? ICONS.pause : ICONS.play;
     const label = playing ? t('playerMode.transport.pause') : t('playerMode.transport.play');
@@ -1146,9 +1184,10 @@
 
   function renderProgress() {
     const duration = loadedKey && Number.isFinite(audio.duration) ? audio.duration : (now?.duration || 0);
-    const current = loadedKey ? audio.currentTime : 0;
+    const current = ownsOutput() ? audio.currentTime : (state?.playback?.currentTime || 0);
     els.timeCur.textContent = fmtTime(current);
     els.timeTotal.textContent = fmtTime(duration);
+    els.seek.disabled = !ownsOutput();
     if (!seeking) {
       els.seek.max = String(Math.max(1, Math.round(duration * 10)));
       els.seek.value = String(Math.round(current * 10));
@@ -1186,7 +1225,7 @@
     const gesture = seekGesture;
     seekGesture = null;
     seeking = false;
-    if (mode !== 'player' || !loadedKey || !audioReady ||
+    if (mode !== 'player' || !ownsOutput() || !loadedKey || !audioReady ||
         (gesture && (gesture.cancelled || gesture.generation !== audioGeneration))) {
       renderProgress();
       return;
@@ -1198,13 +1237,16 @@
   });
 
   els.play.addEventListener('click', async () => {
-    if (loadedKey && audioReady && state?.playback.started) {
-      if (audio.paused) {
-        const result = await send('player:toggle', { playing: true });
-        if (result.ok) audio.play().catch(() => {});
+    if (state?.playback.started) {
+      if (state.playback.isPlaying) {
+        await send('player:toggle', { playing: false });
+      } else if (state.playback.outputSocketId) {
+        // Restart sound only in the renderer that owns it.
+        await send('player:toggle', { playing: true });
       } else {
-        audio.pause();
-        send('player:toggle', { playing: false });
+        mayRecoverOutput = true;
+        const result = await send('player:toggle', { playing: true });
+        if (result.ok && audioReady && shouldOpenOutput()) requestStart();
       }
       return;
     }
@@ -1214,7 +1256,7 @@
   });
   els.prev.addEventListener('click', () => {
     // 播超過三秒按上一首＝回到這首開頭
-    if (loadedKey && audio.currentTime > 3) {
+    if (ownsOutput() && loadedKey && audio.currentTime > 3) {
       audio.currentTime = 0;
       SocketClient.send('player:seek', { key: loadedKey, time: 0 });
       return;
@@ -1393,6 +1435,15 @@
   // 對時：播放／暫停／拖進度後，填色從現在的位置重新開始
   ['play', 'seeked'].forEach((name) => audio.addEventListener(name, () => renderPreview(true)));
 
+  function canAlignCurrentLine() {
+    // Secondary panels have no live audio clock. A server snapshot can also be stale.
+    return mode === 'player' && !!now && loadedKey === now.key && audioReady && ownsOutput();
+  }
+
+  function renderAlignAvailability() {
+    els.align.disabled = !canAlignCurrentLine() || !timedLines().length;
+  }
+
   function renderOutput() {
     const has = !!now;
     const level = now?.lyricLevel || 'none';
@@ -1405,7 +1456,7 @@
     const offset = has ? (now.offsetMs || 0) / 1000 : 0;
     els.offsetValue.textContent = t('playerMode.offset.value', { value: `${offset >= 0 ? '+' : '−'}${Math.abs(offset).toFixed(2)}` });
     screen.querySelectorAll('[data-pm-offset]').forEach((button) => { button.disabled = !has; });
-    els.align.disabled = !has || !timedLines().length;
+    renderAlignAvailability();
     els.offsetReset.disabled = !has;
     renderOutSub();
     lastPreviewKey = '';
@@ -1420,6 +1471,7 @@
   });
   els.offsetReset.addEventListener('click', () => { if (now) send('player:offset', { key: now.key, op: 'reset' }); });
   els.align.addEventListener('click', () => {
+    if (!canAlignCurrentLine()) return;
     const lines = timedLines();
     if (!now || !lines.length) { toast(t('playerMode.offset.noLine'), 'info'); return; }
     const nowMs = currentMs();
