@@ -66,6 +66,7 @@
   let stagedCandidatePreview = null;
   let lastRestoreToastedAt = null;
   let isLoopbackClient = true;
+  let statusRequest = 0;
 
   function fetchApi(url, opts) {
     return typeof PinAuth !== 'undefined' ? PinAuth.fetchWithPin(url, opts) : fetch(url, opts);
@@ -252,11 +253,13 @@
   }
 
   async function refreshStatus() {
+    // Load/auth and the reply after staging or cancelling can overlap.
+    const request = ++statusRequest;
     try {
       const res = await fetchApi('/api/backup/status', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      if (!data || !data.ok) return;
+      if (request !== statusRequest || !data || !data.ok) return;
       isLoopbackClient = data.isLoopback !== false;
       if (restorePickBtn) restorePickBtn.disabled = !isLoopbackClient;
       renderSummary(data.summary);
@@ -264,7 +267,7 @@
       if (data.pendingClientPrefs) {
         await applyPendingClientPrefsIfAny(data.pendingClientPrefs);
       }
-      renderLastResult(data.lastRestoreResult);
+      if (request === statusRequest) renderLastResult(data.lastRestoreResult);
     } catch (_) { /* 離線或尚未通過 PIN 時保持靜默 */ }
   }
 

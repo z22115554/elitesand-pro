@@ -747,4 +747,78 @@ test('換機備份確認屬於當時預覽；切檔須重新確認', async () =>
   ui.accept();
   await current;
   assert.deepEqual(ui.submissions, ['new']);
+function createBackupStatusPanel() {
+  const vm = require('node:vm');
+  const nodes = new Map();
+  const pending = [];
+  const toasts = [];
+  const writes = new Map();
+  let onAuth;
+  const mockNode = (id) => {
+    if (!nodes.has(id)) nodes.set(id, {
+      hidden: true, disabled: false, textContent: '',
+      classList: { add() {}, remove() {}, toggle() {} },
+      addEventListener(name, listener) { this[name] = listener; },
+    });
+    return nodes.get(id);
+  };
+  const ui = fs.readFileSync(path.join(__dirname, '../public/js/app-settings-backup.js'), 'utf8');
+  vm.runInNewContext(ui, {
+    document: { readyState: 'complete', getElementById: mockNode },
+    window: { AppShared: { showToast(message) { toasts.push(message); } } },
+    SocketClient: { on(name, callback) { if (name === 'auth:ok') onAuth = callback; } },
+    localStorage: { setItem: (key, value) => writes.set(key, value), getItem: (key) => writes.get(key) },
+    fetch(route) {
+      return new Promise((resolve) => pending.push({
+        route, respond: (body) => resolve({ ok: true, json: async () => ({ ok: true, ...body }) }),
+      }));
+    },
+  });
+  function respond(route, body) {
+    const i = pending.findIndex((req) => req.route === '/api/backup/' + route);
+    assert.notEqual(i, -1, route);
+    pending.splice(i, 1)[0].respond(body);
+  }
+  const tick = () => new Promise(setImmediate);
+  return { node: mockNode, pending, reauth: onAuth, respond, tick, toasts, writes };
+}
+
+test('a delayed backup status does not bring back a restore plan that was just cancelled', async () => {
+  const f = createBackupStatusPanel();
+  const plan = { sourceAppVersion: '1.3.3' };
+  f.respond('status', { pendingRestore: plan });
+  await f.tick();
+  assert.equal(f.node('backup-pending-box').hidden, false);
+
+  const stale = f.reauth(); // takes its snapshot before the cancellation
+  const oldStatus = f.pending.shift();
+  const cancelling = f.node('backup-cancel-pending-btn').click();
+  f.respond('cancel-restore', {});
+  await f.tick();
+  f.respond('status', { pendingRestore: null, summary: { songCount: 2 } });
+  await cancelling;
+  assert.equal(f.node('backup-pending-box').hidden, true);
+
+  oldStatus.respond({ pendingRestore: plan, summary: { songCount: 1 }, pendingClientPrefs: { prefs: { 'vk-theme': 'dark' } } });
+  await f.tick();
+  // If a stale response tries to acknowledge preferences, allow it to finish so assertions can detect the overwrite.
+  if (f.pending.some(x => x.route.endsWith('/ack-client-prefs'))) f.respond('ack-client-prefs', {});
+  await stale;
+  assert.equal(f.node('backup-pending-box').hidden, true);
+  assert.match(f.node('backup-current-summary').textContent, /歌曲 2 首/);
+  assert.equal(f.writes.has('vk-theme'), false);
+});
+
+test('backup status resumed after the preference acknowledge cannot restore an older result notice', async () => {
+  const f = createBackupStatusPanel();
+  f.respond('status', { pendingClientPrefs: { prefs: { 'vk-volume': '0.4' } }, lastRestoreResult: { ok: true, appliedAt: '2026-01-01T00:00:00Z', counts: { songs: 1 } } });
+  await f.tick();
+  assert.equal(f.writes.get('vk-volume'), '0.4');
+  const current = f.reauth();
+  f.respond('status', { lastRestoreResult: null });
+  await current;
+  f.respond('ack-client-prefs', {});
+  await f.tick();
+  assert.equal(f.node('backup-last-result-box').hidden, true);
+  assert.equal(f.toasts.length, 0);
 });
