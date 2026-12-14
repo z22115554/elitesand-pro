@@ -376,6 +376,8 @@ test('待簽名儲存或清除確認時，新筆跡不被回覆抹掉', {
     assert.equal(await f.disabled('sign'), false);
     assert.equal(await f.disabled('clear'), false);
   });
+});
+
 function greetingPanel() {
   const source = readFileSync(path.join(__dirname, '../public/js/app-christmas-cards.js'), 'utf8');
   const browserEvents = () => ({

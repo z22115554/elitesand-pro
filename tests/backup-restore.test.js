@@ -747,6 +747,8 @@ test('換機備份確認屬於當時預覽；切檔須重新確認', async () =>
   ui.accept();
   await current;
   assert.deepEqual(ui.submissions, ['new']);
+});
+
 function createBackupStatusPanel() {
   const vm = require('node:vm');
   const nodes = new Map();
