@@ -54,6 +54,16 @@ function createChristmasCards({ directory = dataDir, now = Date.now, endsAt = Da
     }
   }
 
+  // Automatic display and control snapshots can still show the card without its
+  // optional image. Explicit image requests continue to report read errors.
+  function displaySignature(id) {
+    try { return signature(id); }
+    catch (error) {
+      log.warn(`聖誕卡簽名暫時無法讀取，略過顯示（${error.code || 'READ_FAILED'}）。`);
+      return null;
+    }
+  }
+
   function setSignature(png) {
     let id = null;
     if (png) {
@@ -82,7 +92,7 @@ function createChristmasCards({ directory = dataDir, now = Date.now, endsAt = Da
     for (const card of state.cards.slice().reverse()) sessions.set(card.session, card.date);
     return {
       active: active(), remainingMs: Math.max(0, endsAt - now()), current, sessions: [...sessions].map(([id, date]) => ({ id, date })),
-      cards: state.cards, signature: signature(state.signature),
+      cards: state.cards, signature: displaySignature(state.signature),
       style: state.style, seconds: state.seconds, useSignature: state.useSignature,
       wall: wall?.session || null,
     };
@@ -138,7 +148,7 @@ function createChristmasCards({ directory = dataDir, now = Date.now, endsAt = Da
     showing = null;
     if (active() && queue.length) {
       const { card, seconds } = queue.shift();
-      showing = { card, signature: signature(card.signatureId), until: Math.min(now() + seconds * 1000, endsAt) };
+      showing = { card, signature: displaySignature(card.signatureId), until: Math.min(now() + seconds * 1000, endsAt) };
       timer = timers.setTimeout(nextCard, showing.until - now());
       timer?.unref?.();
     }
@@ -205,7 +215,7 @@ function createChristmasCards({ directory = dataDir, now = Date.now, endsAt = Da
     if (running && !cards.length) return { ok: false };
     wall = running ? {
       session: selected || sessionKey(session), cards,
-      signatures: Object.fromEntries([...new Set(cards.map((card) => card.signatureId).filter(Boolean))].map((id) => [id, signature(id)])),
+      signatures: Object.fromEntries([...new Set(cards.map((card) => card.signatureId).filter(Boolean))].map((id) => [id, displaySignature(id)])),
     } : null;
     scheduleCutoff();
     publish('christmas:cards:wall', overlay('cardwall'));
