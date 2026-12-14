@@ -200,7 +200,73 @@ test('EULA 2.5.0 discloses expanded problem-report diagnostics in both Chinese a
   const eula = fs.readFileSync(path.join(__dirname, '..', 'EULA.txt'), 'utf8').replace(/\r\n/g, '\n');
   assert.match(eula, /^Version: 2\.5\.0$/m);
   assert.ok(eula.includes('自本版（2.5.0）起'));
-  assert.ok(eula.includes('不包含音訊裝置名稱、硬體識別碼或任何錄音'));
+  assert.ok(eula.includes('音訊裝置名稱、硬體識別碼或任何錄音'));
+  assert.ok(eula.includes('NekoLive'));
   assert.ok(eula.includes('From this version (2.5.0)'));
-  assert.ok(eula.includes('never audio device names, hardware IDs, or\nrecordings'));
+  assert.ok(/never[\s\S]{0,80}audio device names,\s*hardware IDs,\s*or\s*recordings/.test(eula));
+});
+
+test('panel feedback collector queries .view.is-active[data-view] instead of stale .view.active', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app-feedback.js'), 'utf8');
+  assert.match(source, /document\.querySelector\(['"]\.view\.is-active\[data-view\]['"]\)/);
+  assert.doesNotMatch(source, /document\.querySelector\(['"]\.view\.active\[data-view\]['"]\)/);
+});
+
+test('expanded LOG_NOISE filters nekolive/backup polling and christmas assets while keeping real errors', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'feedback-noise-250-'));
+  try {
+    const logLines = [
+      '[2026-12-14 10:00:00.000] [INFO] [API] GET /api/nekolive/status -> 200',
+      '[2026-12-14 10:00:01.000] [INFO] [API] GET /api/backup/status -> 200',
+      '[2026-12-14 10:00:02.000] [INFO] [API] GET /christmas?part=card -> 200',
+      '[2026-12-14 10:00:03.000] [INFO] [API] GET /assets/christmas/manifest.json -> 304',
+      '[2026-12-14 10:00:04.000] [ERROR] [NekoLive] 輪詢逾時',
+    ];
+    fs.writeFileSync(path.join(tmpDir, 'server-2026-12-14.log'), `${logLines.join('\n')}\n`, 'utf8');
+    const diagnostics = feedbackReport.collectDiagnostics({ logDir: tmpDir });
+    assert.equal(diagnostics.logs.available, true);
+    assert.ok(diagnostics.logs.recent.every((line) => !line.includes('/api/nekolive/status')));
+    assert.ok(diagnostics.logs.recent.every((line) => !line.includes('/api/backup/status')));
+    assert.ok(diagnostics.logs.recent.every((line) => !line.includes('/christmas?part=card')));
+    assert.ok(diagnostics.logs.recent.every((line) => !line.includes('/assets/christmas/manifest.json')));
+    assert.ok(diagnostics.logs.warnings.some((line) => line.includes('[NekoLive] 輪詢逾時')));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('appSummary emits 3 zero-PII diagnostic lines and strips custom template IDs and account secrets', () => {
+  const builtCustom = feedbackReport.buildReport(baseInput(), {
+    appSummary: {
+      lyricTemplate: 'my-secret-custom-template-vtuber-name',
+      setlistLayout: 'classic',
+      setlistDisplayMode: 'single',
+      nekoliveState: 'needs_reauth',
+      youtubeAccountBackup: 'active',
+      nekoliveAccountName: 'SECRET_NEKOLIVE_USER',
+      youtubeEmail: 'secret@example.com',
+    },
+  });
+  assert.equal(builtCustom.ok, true);
+  const body = builtCustom.report.issueBody;
+  assert.match(body, /- 歌詞／歌單設定：歌詞模板 客製模板；歌單版型 classic（單曲模式）/);
+  assert.match(body, /- NekoLive 連線：需重新授權/);
+  assert.match(body, /- YouTube 帳號備援工作階段：已登入（待命）/);
+  assert.doesNotMatch(body, /my-secret-custom-template-vtuber-name/);
+  assert.doesNotMatch(body, /SECRET_NEKOLIVE_USER/);
+  assert.doesNotMatch(body, /secret@example\.com/);
+
+  const builtBuiltin = feedbackReport.buildReport(baseInput(), {
+    appSummary: {
+      lyricTemplate: 'jizura',
+      setlistLayout: 'now-playing',
+      setlistDisplayMode: 'full',
+      nekoliveState: 'connected',
+      youtubeAccountBackup: 'inactive',
+    },
+  });
+  assert.equal(builtBuiltin.ok, true);
+  assert.match(builtBuiltin.report.issueBody, /- 歌詞／歌單設定：歌詞模板 jizura；歌單版型 now-playing（完整清單）/);
+  assert.match(builtBuiltin.report.issueBody, /- NekoLive 連線：已連線/);
+  assert.match(builtBuiltin.report.issueBody, /- YouTube 帳號備援工作階段：未登入/);
 });

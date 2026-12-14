@@ -216,6 +216,9 @@ function registerSetlistHandlers(io, socket, ctx) {
     // （數值 clamp 到 min~max、enum 限定合法值、color/string 需為字串、boolean 轉型；
     //  不合法的欄位直接忽略，不寫入、不影響其他欄位——比舊版「壞數字退回 0 再 clamp」更安全）。
     setlistStyleSchema.validateAndApply(style, s);
+    if (style.displayMode === 'single' && s.displayMode === 'single') {
+      try { require('../../services/usage-telemetry').recordFeature('setlist_single_mode'); } catch (_) { /* 不影響歌單設定 */ }
+    }
 
     emitTemplateStyle(target);
     persistState((result) => {

@@ -340,6 +340,7 @@ router.post('/youtube', requirePin, async (req, res) => {
       if (!check.ok) return res.status(check.status).json({ error: check.error, code: check.code });
     }
 
+    if (auth.useAccount) usageTelemetry.recordFeature('youtube_account_backup');
     log.info(`處理 YouTube 連結: ${url}`);
     let result = await AudioProcessor.processYouTube(url, {
       priority: 'interactive',
@@ -458,6 +459,7 @@ router.post('/youtube/inspect', requirePin, async (req, res) => {
     if (!url || !isYouTubeUrl(url)) return res.status(400).json({ error: '請提供有效的 YouTube 連結' });
     const auth = liveYouTubeAuth(req, res);
     if (!auth) return;
+    if (auth.useAccount) usageTelemetry.recordFeature('youtube_account_backup');
     const assessment = await AudioProcessor.inspectYouTube(url, { requestId: req.body.requestId, ...auth });
     res.json({ success: true, assessment });
   } catch (err) {
@@ -486,6 +488,7 @@ router.post('/youtube/playlist', requirePin, async (req, res) => {
 
     const auth = liveYouTubeAuth(req, res, true);
     if (!auth) return;
+    if (auth.useAccount) usageTelemetry.recordFeature('youtube_account_backup');
     // 選擇帳號只授權這次讀取清單，後續歌曲逐首匿名處理。
     const entries = await AudioProcessor.getPlaylistEntries(url, 300, auth);
     const total = entries.length;

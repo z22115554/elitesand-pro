@@ -781,6 +781,19 @@ nekolive = require('./services/nekolive-service').createNekoliveService({
 app.use(require('./routes/nekolive-auth')(nekolive, { getPort: () => server.address()?.port || Number(PORT) }));
 nekolive.start();
 require('./utils/exit-hooks').onExit(() => nekolive.stop());
+app.locals.getFeedbackAppSummary = () => {
+  const display = socketApi.getFeedbackDisplaySummary?.() || {};
+  const neko = nekolive?.status?.();
+  const nekoliveState = neko?.connected ? (neko.needsReauth ? 'needs_reauth' : 'connected') : 'disconnected';
+  const yt = require('./services/player-account').getActive()?.publicStatus?.();
+  return {
+    lyricTemplate: display.lyricTemplate || '',
+    setlistLayout: display.setlistLayout || '',
+    setlistDisplayMode: display.setlistDisplayMode || 'full',
+    nekoliveState,
+    youtubeAccountBackup: yt?.signedIn ? 'active' : 'inactive',
+  };
+};
 // 活動已結束（啟動時判斷）：等 Twitch 連上後把大鍋的兌換項目暫停，觀眾不會再看到能兌換的項目。
 retiredEventCleanup.start();
 require('./utils/exit-hooks').onExit(() => { retiredEventCleanup.stop(); christmasReward.stop(); twitch.stop(); });

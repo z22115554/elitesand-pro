@@ -36,6 +36,9 @@ function createSongKeyShiftHandler({
     try {
       const track = getTrack(trackId);
       if (!track) return res.status(404).json({ status: 'failed', code: 'TRACK_NOT_FOUND' });
+      if (req.method === 'POST') {
+        try { require('../services/usage-telemetry').recordFeature('song_key_preset'); } catch (_) { /* 不影響變調建議 */ }
+      }
       const personal = !only || only === 'mine' ? getPersonalRange() : {};
       const needMore = personal.needMore ? { status: 'need_more', needMore: personal.needMore } : null;
       const sendStatus = (status) => {

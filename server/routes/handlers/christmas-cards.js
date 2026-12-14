@@ -36,6 +36,9 @@ function registerChristmasCards(socket, ctx, cards) {
       if (typeof ack !== 'function') return;
       try {
         const result = run(data);
+        if (result.ok && (action === 'send' || action === 'generate')) {
+          try { require('../../services/usage-telemetry').recordFeature('christmas_cards'); } catch (_) { /* 不影響聖誕卡 */ }
+        }
         ack(result.ok && action !== 'image' && action !== 'export' ? { ...result, state: cards.snapshot(session) } : result);
       } catch (error) {
         log.warn(`聖誕卡操作失敗（${action}）：${error.code || error.message}`);

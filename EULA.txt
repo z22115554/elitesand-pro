@@ -229,13 +229,14 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
    你的電腦。
 
    自本版（2.5.0）起，若你未取消附加診斷資訊，問題回報會另附上較完整的已清
-   理伺服器日誌摘要、本機服務連接埠、各 OBS 來源的連線次數，以及面板端運作
-   與音訊狀態快照（包含目前模式與分頁、連線狀態、音量／靜音與雙路音訊開關
-   設定、偵測到的音訊輸出與輸入裝置數量、麥克風權限狀態、音訊取樣率、輸出
-   故障與連線錯誤代碼，以及最近的前端錯誤與警告訊息摘要）。上述快照僅包含
-   計數、布林值與狀態代碼，不包含音訊裝置名稱、硬體識別碼或任何錄音；前端
-   錯誤訊息同樣會於本機與接收端進行遮蔽處理，且你可在送出前於預覽畫面完整
-   檢視。
+   理伺服器日誌摘要、本機服務連接埠、各 OBS 來源的連線次數、目前套用的歌詞內建
+   模板（客製模板僅記為「客製模板」）、歌單版型與單曲／完整清單模式、NekoLive
+   連線狀態代碼、YouTube 帳號備援工作階段是否啟用，以及面板端運作與音訊狀態快照
+   （包含目前模式與分頁、連線狀態、音量／靜音與雙路音訊開關設定、偵測到的音訊
+   輸出與輸入裝置數量、麥克風權限狀態、音訊取樣率、輸出故障與連線錯誤代碼，以
+   及最近的前端錯誤與警告訊息摘要）。上述快照僅包含計數、布林值與狀態代碼，不
+   包含帳號名稱、電子郵件、Cookie、音訊裝置名稱、硬體識別碼或任何錄音；前端錯
+   誤訊息同樣會於本機與接收端進行遮蔽處理，且你可在送出前於預覽畫面完整檢視。
 
    為限制濫用，本軟體於首次啟動時產生一組隨機安裝識別碼，儲存於本機資料
    目錄，並僅在你送出問題回報時一併傳送。該識別碼不含、也不衍生自任何硬體
@@ -309,7 +310,9 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
        「當天用過／沒用過」，不含使用次數與時間點。自本版（2.4.0）起，另含
        公開點歌頁、OBS 觀眾演出來源、訂閱與揪團演出、斗內演出、匯入客製歌詞
        模板、雙路音訊輸出、練唱、歌曲段落分析、自動對時、精準對時、
-       跟唱視圖、Spout 輸出、快捷歌詞模板與背景音樂；
+       跟唱視圖、Spout 輸出、快捷歌詞模板與背景音樂。自本版（2.5.0）起，另含
+       播放模式、聖誕活動、聖誕卡、歌單單曲模式、歌曲調性快速變調、換機備份還
+       原，以及 YouTube 帳號單次備援；
    (c) 各歌詞來源的命中或未命中次數（以來源名稱分類，不含歌名或歌詞內容）、
        自動配對結果當天是否曾被你手動修改；
    (d) 直播期間下列事故當天是否發生：播放器錯誤、找不到音檔、OBS 畫面或
@@ -711,14 +714,17 @@ in memory and never leaves your computer unless you send a report.
 
 From this version (2.5.0), when you keep diagnostics attached, a report also
 includes an expanded redacted server log summary, the local service port,
-per-source OBS connection counts, and a panel runtime and audio status snapshot
-(current mode and view, connection status, volume/mute and dual-audio routing
-settings, counts of detected audio output and input devices, microphone
-permission state, audio sample rates, output fault and sink connection error
-codes, and recent frontend error/warning summaries). This snapshot contains only
-counts, booleans, and status codes — never audio device names, hardware IDs, or
-recordings. Frontend error summaries undergo the same local and relay redaction,
-and the complete text is shown for review before submission.
+per-source OBS connection counts, the active built-in lyric template (custom
+templates are recorded only as "custom"), setlist layout and single/full display
+mode, NekoLive connection state code, whether the YouTube account backup session
+is active, and a panel runtime and audio status snapshot (current mode and view,
+connection status, volume/mute and dual-audio routing settings, counts of
+detected audio output and input devices, microphone permission state, audio
+sample rates, output fault and sink connection error codes, and recent frontend
+error/warning summaries). This snapshot contains only counts, booleans, and
+status codes — never account names, emails, cookies, audio device names,
+hardware IDs, or recordings. Frontend error summaries undergo the same local and
+relay redaction, and the complete text is shown for review before submission.
 
 A random installation identifier is stored locally and sent only with a report
 to limit abuse. It is not derived from hardware or a device fingerprint and is
@@ -820,7 +826,9 @@ categorized or bucketed counts are added:
     importing custom lyric templates, dual audio output, practice, song
     section analysis, automatic sync, precise sync, the
     sing-along view, Spout output, quick lyric templates, and background
-    music;
+    music. From this version (2.5.0) this also covers player mode, the
+    Christmas event, Christmas cards, setlist single-song mode, song key
+    presets, machine backup/restore, and single-use YouTube account backup;
 (c) Hit/miss counts per lyric source (categorized by source name, never
     song titles or lyric content), and whether an automatic lyric match was
     manually edited that day;

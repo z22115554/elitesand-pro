@@ -34,6 +34,8 @@ const FEATURES = Object.freeze([
   'lyrics_offset_edit',
   // EULA §7.9(b)（2.4.0 起）：近幾版新增的功能。各自在「真的用到」的那一刻記，不是打開設定頁就算。
   ...featuresSince240(),
+  // EULA §7.9(b)（2.5.0 起）：v1.3.3／v1.3.4 新增的功能。
+  ...featuresSince250(),
 ]);
 
 /**
@@ -56,6 +58,19 @@ function featuresSince240() {
     'spout_output',        // Spout 輸出：Spout 歌詞輸出連上
     'quick_templates',     // 快捷歌詞模板：按快捷槽位或快捷鍵套用模板
     'bgm',                 // 背景音樂：BGM 開始播放
+  ];
+}
+
+/** 2.5.0 起新增的功能旗標（v1.3.3／v1.3.4）。 */
+function featuresSince250() {
+  return [
+    'player_mode',             // 播放模式：實際開始播放一首歌
+    'christmas_event',         // 聖誕活動：聖誕疊加層連上或收到活動斗內
+    'christmas_cards',         // 聖誕卡：成功送出或產生聖誕卡
+    'setlist_single_mode',     // 歌單單曲模式：套用單曲顯示模式或正式歌單來源以單曲模式連線
+    'song_key_preset',         // 歌曲調性快速變調：點擊男調／女調／適合我的調建議
+    'machine_backup',          // 換機備份還原：匯出備份檔或排程還原
+    'youtube_account_backup',  // YouTube 帳號單次備援：直播匯入／檢查／掃描明確啟用單次帳號重試
   ];
 }
 
@@ -415,6 +430,8 @@ function isDailyBooleanKey(key) {
  * 同意的版本還沒到，就算其他欄位照送，這些欄位也一個都不收。
  */
 const KEY_DISCLOSED_SINCE = Object.freeze([
+  // 2.5.0：§7.9(b) v1.3.3／v1.3.4 新增功能旗標。
+  ...featuresSince250().map((name) => [`feature.${name}`, '2.5.0']),
   // 2.4.0：§7.9(b) 新功能旗標、(e) 依賴檢查細分、(i)～(l)。update.ok／update.failed 與
   // dep.*_ok／dep.*_missing 是 1.6.0 就有的舊欄位，不在這裡。
   ...featuresSince240().map((name) => [`feature.${name}`, '2.4.0']),

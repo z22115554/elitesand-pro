@@ -104,7 +104,7 @@
     const emptyIdOutputs = outputs ? outputs.filter((d) => !d.deviceId).length : null;
     const unlabeledOutputs = outputs ? outputs.filter((d) => !d.label).length : null;
 
-    const activeViewEl = document.querySelector('.view.active[data-view]');
+    const activeViewEl = document.querySelector('.view.is-active[data-view]');
     const parsedPort = Number(window.location.port) || (window.location.protocol === 'https:' ? 443 : 80);
     const recentErrors = (window.ErrorHandler && typeof window.ErrorHandler.getHistory === 'function')
       ? window.ErrorHandler.getHistory().slice(0, 15).map((entry) => ({

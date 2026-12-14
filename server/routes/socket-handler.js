@@ -117,6 +117,7 @@ const CONNECTED_CLIENT_FEATURES = Object.freeze({
   prompter: 'prompter',
   'display-spout': 'spout_output',
   'audience-overlay': 'audience_overlay',
+  christmas: 'christmas_event',
 });
 // 歌詞真的在 OBS 顯示的判斷：開始播放後等面板把「這首記住的模板」套上去再看（quick-templates.js
 // 收到 track:loaded 才切模板），所以延後幾秒；之後每次換模板也再記一次。
@@ -717,6 +718,9 @@ module.exports = function socketHandler(io, {
       if (type === 'display' || type === 'setlist') {
         usageTelemetry.markCoreUsed().catch((error) => log.warn(`匿名使用統計標記失敗：${error.message}`));
         usageTelemetry.recordFeature(type === 'display' ? 'obs_display' : 'obs_setlist');
+        if (type === 'setlist' && ctx.effSetlistStore(ctx.playState.setlistLayout)?.displayMode === 'single') {
+          usageTelemetry.recordFeature('setlist_single_mode');
+        }
       }
       // 手機遙控連上（PIN 已驗證過才能連到這裡）本身就是使用了這個功能，
       // 不需要等它送出第一個指令才算——跟上面 display/setlist 的判斷邏輯一致。
@@ -1021,11 +1025,19 @@ module.exports = function socketHandler(io, {
     isPlaybackActive: () => !!ctx.playState.isPlaying || !!playerMode?.isPlaying?.(),
     getState: ctx.getPublicState,
     getPanelLocale: () => ctx.playState.panelLocale,
+    getFeedbackDisplaySummary: () => ({
+      lyricTemplate: ctx.playState.style || '',
+      setlistLayout: ctx.playState.setlistLayout || '',
+      setlistDisplayMode: ctx.effSetlistStore(ctx.playState.setlistLayout)?.displayMode === 'single' ? 'single' : 'full',
+    }),
     triggerChristmasCandle: (name) => (christmasCandle ? christmasCandle.trigger(name) : { ok: false, reason: 'disabled' }),
     setChristmasReward(service) { christmasReward = service; },
     addChristmasDonation(event) {
       const result = christmasEvent.addOrder(event);
-      if (result.ok) publishChristmas('christmas:update', result.state);
+      if (result.ok) {
+        usageTelemetry.recordFeature('christmas_event');
+        publishChristmas('christmas:update', result.state);
+      }
     },
     onSongKeyUpdate: ctx.onSongKeyUpdate,
     // 歌曲庫背景重洗歌詞後，播放清單／目前歌曲裡同一首的副本一起換掉（鐵則 17：

@@ -615,7 +615,14 @@ test('新功能旗標：都在白名單、都是當日布林、都標 2.4.0；�
     assert.strictEqual(fields.disclosedSince(`feature.${name}`), '2.4.0', name);
     assert.strictEqual(fields.isDailyBooleanKey(`feature.${name}`), true, name);
   }
-  assert.strictEqual(fields.FEATURES.length, 9 + added.length);
+  const added250 = ['player_mode', 'christmas_event', 'christmas_cards', 'setlist_single_mode',
+    'song_key_preset', 'machine_backup', 'youtube_account_backup'];
+  for (const name of added250) {
+    assert.ok(fields.FEATURES.includes(name), name);
+    assert.strictEqual(fields.disclosedSince(`feature.${name}`), '2.5.0', name);
+    assert.strictEqual(fields.isDailyBooleanKey(`feature.${name}`), true, name);
+  }
+  assert.strictEqual(fields.FEATURES.length, 9 + added.length + added250.length);
   for (const name of fields.PANEL_REPORTED_FEATURES) assert.ok(added.includes(name), name);
 });
 
@@ -764,7 +771,7 @@ test('記錄端內部出錯時新 API 不往外丟例外', () => {
 
 test('EULA 中英文都揭露 2.4.0 的新欄位，且版本不低於每個欄位的揭露版本', () => {
   const { versionAtLeast } = require('../server/services/usage-telemetry');
-  const eula = fs.readFileSync(path.join(__dirname, '..', 'EULA.txt'), 'utf8');
+  const eula = fs.readFileSync(path.join(__dirname, '..', 'EULA.txt'), 'utf8').replace(/\r\n/g, '\n');
   const version = (eula.match(/^Version:\s*([0-9.]+)\s*$/m) || [])[1];
   for (const key of fields.ALLOWED_KEYS) {
     const since = fields.disclosedSince(key);
@@ -867,4 +874,44 @@ test('system-check：yt-dlp 冷啟動慢，等它的時間要比其他工具長�
   const panel = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'audio-component-setup.js'), 'utf8');
   const panelWait = Number(/AbortSignal\.timeout\((\d+)\)/.exec(panel)[1]);
   assert.ok(result.ytdlp < panelWait && result.tool < panelWait);
+});
+
+test('2.5.0 新增 7 項功能旗標：EULA 2.4.0 阻擋、2.5.0 記成當日布林且在白名單內', async () => {
+  const newFeatures = [
+    'player_mode',
+    'christmas_event',
+    'christmas_cards',
+    'setlist_single_mode',
+    'song_key_preset',
+    'machine_backup',
+    'youtube_account_backup',
+  ];
+  for (const name of newFeatures) {
+    const key = `feature.${name}`;
+    assert.strictEqual(fields.isAllowedKey(key), true, `${key} 必須在白名單內`);
+    assert.strictEqual(fields.disclosedSince(key), '2.5.0', `${key} 揭露版本應為 2.5.0`);
+    assert.strictEqual(fields.isDailyBooleanKey(key), true, `${key} 必須是當日布林`);
+  }
+
+  const gated = harness({ eulaVersion: '2.4.0' });
+  try {
+    for (const name of newFeatures) gated.telemetry.recordFeature(name);
+    const counters = await gated.counters();
+    for (const name of newFeatures) {
+      assert.ok(!(`feature.${name}` in counters), `EULA 2.4.0 不得記錄 feature.${name}`);
+    }
+  } finally { gated.cleanup(); }
+
+  const allowed = harness({ eulaVersion: '2.5.0' });
+  try {
+    for (const name of newFeatures) {
+      allowed.telemetry.recordFeature(name);
+      allowed.telemetry.recordFeature(name);
+    }
+    const counters = await allowed.counters();
+    assertAllWhitelisted(counters);
+    for (const name of newFeatures) {
+      assert.strictEqual(counters[`feature.${name}`], 1, `feature.${name} 多次呼叫仍只記成當日布林 1`);
+    }
+  } finally { allowed.cleanup(); }
 });

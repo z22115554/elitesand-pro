@@ -19,6 +19,8 @@ const { APP_VERSION } = require('../utils/app-version');
 const { LOG_DIR } = require('../utils/logger');
 const { redactDiagnosticText, redactValue } = require('../utils/redaction');
 const { tailFile, findRecentLogs, formatEvidenceDuration } = require('./diagnostic-bundle');
+const { LYRIC_TEMPLATES } = require('./telemetry-fields');
+const { SETLIST_LAYOUTS } = require('../state/app-state');
 
 const SCHEMA_VERSION = 1;
 
@@ -57,9 +59,9 @@ const LIMITS = Object.freeze({
 
 // 靜態資源與輪詢端點的成功存取記錄：量大且不帶資訊，一律排除。
 const LOG_NOISE = new RegExp([
-  '\\[API\\]\\s+(GET|HEAD)\\s+/(js|css|vendor|fonts|img)/',
-  '\\[API\\]\\s+GET\\s+/api/(health|twitch/status|announcements|update-check|system-check|ai-separation/bundle-status|align-model/runtime-status|ai-storage/preflight|ai-install/active|obs-launcher|eula|pin/status|feedback/status|player/state)(?:\\?[^\\s]*)?\\s+->\\s+(200|304)',
-  '\\[API\\]\\s+GET\\s+/(display|setlist|controller|practice-overlay|audience-overlay|prompter)\\b[^\\s]*\\s+->\\s+(200|304)',
+  '\\[API\\]\\s+(GET|HEAD)\\s+/(js|css|vendor|fonts|img|assets/christmas)/',
+  '\\[API\\]\\s+GET\\s+/api/(health|twitch/status|nekolive/status|backup/status|announcements|update-check|system-check|ai-separation/bundle-status|align-model/runtime-status|ai-storage/preflight|ai-install/active|obs-launcher|eula|pin/status|feedback/status|player/state)(?:\\?[^\\s]*)?\\s+->\\s+(200|304)',
+  '\\[API\\]\\s+GET\\s+/(display|setlist|controller|practice-overlay|audience-overlay|prompter|christmas)\\b[^\\s]*\\s+->\\s+(200|304)',
 ].join('|'));
 
 function asText(value) {
@@ -188,6 +190,23 @@ function optionalBoundedNumber(value, min, max) {
   const number = Number(value);
   if (!Number.isFinite(number)) return null;
   return Math.max(min, Math.min(max, number));
+}
+
+// 伺服器端零個資功能摘要：只收封閉代碼，絕不帶客製模板名稱／ID、NekoLive 帳號名稱或 YouTube 帳號資訊。
+function sanitizeAppSummary(input) {
+  const source = input && typeof input === 'object' ? input : null;
+  if (!source) return null;
+  const rawTemplate = asText(source.lyricTemplate);
+  const lyricTemplate = !rawTemplate
+    ? 'unknown'
+    : (LYRIC_TEMPLATES.includes(rawTemplate) ? rawTemplate : 'custom');
+  return {
+    lyricTemplate,
+    setlistLayout: safeEnum(asText(source.setlistLayout), SETLIST_LAYOUTS, 'unknown'),
+    setlistDisplayMode: safeEnum(source.setlistDisplayMode, ['full', 'single'], 'unknown'),
+    nekoliveState: safeEnum(source.nekoliveState, ['connected', 'needs_reauth', 'disconnected'], 'unknown'),
+    youtubeAccountBackup: safeEnum(source.youtubeAccountBackup, ['active', 'inactive'], 'unknown'),
+  };
 }
 
 function sanitizeClientDiagnostics(input) {
@@ -421,6 +440,7 @@ function collectDiagnostics(options = {}) {
     os: null,
     tools: null,
     runtime: null,
+    appSummary: null,
     logs: null,
   };
 
@@ -467,6 +487,10 @@ function collectDiagnostics(options = {}) {
         : null,
     }) : null;
   } catch (_) { diagnostics.runtime = null; }
+
+  try {
+    diagnostics.appSummary = sanitizeAppSummary(options.appSummary);
+  } catch (_) { diagnostics.appSummary = null; }
 
   try {
     diagnostics.logs = tailLogLines(options);
@@ -527,6 +551,25 @@ function formatDiagnosticsBlock(diagnostics) {
     }
   } else {
     lines.push('- 連線觀測：取不到');
+  }
+  if (diagnostics.appSummary) {
+    const summary = diagnostics.appSummary;
+    const lyricLabel = summary.lyricTemplate === 'custom'
+      ? '客製模板'
+      : (summary.lyricTemplate === 'unknown' ? '未知' : summary.lyricTemplate);
+    const layoutLabel = summary.setlistLayout === 'unknown' ? '未知' : summary.setlistLayout;
+    const modeLabel = summary.setlistDisplayMode === 'single'
+      ? '單曲模式'
+      : (summary.setlistDisplayMode === 'full' ? '完整清單' : '未知');
+    const nekoLabel = summary.nekoliveState === 'connected'
+      ? '已連線'
+      : (summary.nekoliveState === 'needs_reauth' ? '需重新授權' : (summary.nekoliveState === 'disconnected' ? '未連線' : '未知'));
+    const ytLabel = summary.youtubeAccountBackup === 'active'
+      ? '已登入（待命）'
+      : (summary.youtubeAccountBackup === 'inactive' ? '未登入' : '未知');
+    lines.push(`- 歌詞／歌單設定：歌詞模板 ${lyricLabel}；歌單版型 ${layoutLabel}（${modeLabel}）`);
+    lines.push(`- NekoLive 連線：${nekoLabel}`);
+    lines.push(`- YouTube 帳號備援工作階段：${ytLabel}`);
   }
   return lines;
 }
@@ -654,5 +697,6 @@ module.exports = {
   sanitizeSpoutDiagnostics,
   sanitizePracticeDiagnostics,
   sanitizeClientDiagnostics,
+  sanitizeAppSummary,
   buildReport,
 };

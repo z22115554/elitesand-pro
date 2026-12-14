@@ -89,7 +89,13 @@ function registerPlayerModeHandlers(io, socket, { getPlayerMode, getPlayerReques
   on('player:prev', (service) => service.prev());
   on('player:ended', (service, data) => service.canReportOutput(socket.id) ? service.ended(String(obj(data).key || '')) : { ok: false, code: 'NOT_OUTPUT_PANEL' });
   on('player:failed', (service, data) => service.failed(String(obj(data).key || ''), String(obj(data).reason || '').slice(0, 300)));
-  on('player:start', (service, data) => service.start(String(obj(data).key || ''), socket.id));
+  on('player:start', (service, data) => {
+    const result = service.start(String(obj(data).key || ''), socket.id);
+    if (result && result.ok) {
+      try { require('../../services/usage-telemetry').recordFeature('player_mode'); } catch (_) { /* 不影響播放 */ }
+    }
+    return result;
+  });
   socket.on('disconnect', () => player()?.releaseOutput(socket.id));
   on('player:toggle', (service, data) => service.toggle(obj(data).playing === true, true));
   on('player:seek', (service, data) => { if (!service.canReportOutput(socket.id)) return { ok: false, code: 'NOT_OUTPUT_PANEL' }; service.seek(String(obj(data).key || ''), Number(obj(data).time)); return { ok: true }; });

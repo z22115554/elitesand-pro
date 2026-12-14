@@ -105,6 +105,7 @@ function createBackupRouter(options = {}) {
       res.type('application/zip');
       res.attachment(bundle.filename);
       res.send(bundle.buffer);
+      try { require('../../services/usage-telemetry').recordFeature('machine_backup'); } catch (_) { /* 不影響備份匯出 */ }
       log.info(`已匯出換機備份檔：${bundle.filename}（歌曲 ${bundle.manifest.counts.songs}、歌詞 ${bundle.manifest.counts.lyrics}）`);
     } catch (err) {
       if (err.code === 'BACKUP_EXPORT_CATEGORY_LIMIT' || err.code === 'BACKUP_EXPORT_ARCHIVE_LIMIT') {
@@ -158,6 +159,7 @@ function createBackupRouter(options = {}) {
         return res.status(400).json({ ok: false, code: staged.code, error: staged.error });
       }
       log.info(`已排程換機備份還原（來源版本 v${staged.preview.appVersion}，將於下次啟動前套用）`);
+      try { require('../../services/usage-telemetry').recordFeature('machine_backup'); } catch (_) { /* 不影響備份還原 */ }
       res.json(staged);
     } catch (err) {
       log.error('排程備份還原失敗', err);
