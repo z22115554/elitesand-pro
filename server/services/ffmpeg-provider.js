@@ -201,11 +201,17 @@ function withFfmpegOnPath(env = process.env) {
   // Windows 的環境變數名稱大小寫不敏感（實際多半是 Path）；直接寫 next.PATH 會多出一個
   // 重複鍵，子行程拿到哪個不可靠。沿用原本存在的那個鍵。
   const key = Object.keys(next).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
-  const separator = isWindows() ? ';' : ':';
-  const current = next[key];
-  const already = (current || '').split(separator)
-    .some((entry) => entry && path.resolve(entry) === path.resolve(dir));
-  if (!already) next[key] = current ? `${dir}${separator}${current}` : dir;
+  const windows = isWindows();
+  const separator = windows ? ';' : ':';
+  const entries = next[key] ? next[key].split(separator) : [];
+  const comparable = (entry) => {
+    const resolved = path.resolve(entry);
+    return windows ? resolved.toLowerCase() : resolved;
+  };
+  const selected = comparable(dir);
+  const isSelected = (entry) => entry && comparable(entry) === selected;
+  // A matching directory later in PATH still lets an older FFmpeg win.
+  if (!isSelected(entries[0])) next[key] = [dir, ...entries.filter((entry) => !isSelected(entry))].join(separator);
   return next;
 }
 
