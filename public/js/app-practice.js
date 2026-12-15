@@ -63,6 +63,7 @@
   let pollTimer = 0;
   let visible = false;
   let lastPlaying = false;
+  let cardMicStart = false;
   let verdictTake = null;
   // 偵測器跟播放器共用 AudioContext（換歌重建時也可能換新的 context）
   const detector = { ctx: null, node: null, sink: null, stream: null, mic: null, gain: null, untapDemo: null, mode: 'off', loading: null,
@@ -120,6 +121,10 @@
       return;
     }
     if (nextId !== trackId) changeTrack(nextId, s);
+    if (s.playing && !lastPlaying) {
+      window.PracticeCards?.playbackStarted();
+      if (s.sourceTime <= 0.25) cardMicStart = detector.mode === 'mic';
+    }
     if (!timeline) timeline = PracticeClock.createTimeline({ duration: s.durationSeconds || Infinity });
     if (Number.isFinite(s.effectiveContextTime ?? s.contextTime)) {
       timeline.record({ audioTime: s.effectiveContextTime ?? s.contextTime, sourceTime: s.sourceTime, key: s.pitchShift,
@@ -170,12 +175,18 @@
   function onBoundary(s) {
     if (s && s.boundary === 'ended' && detector.mode !== 'off' && engine.getGuide()) {
       if (feedback.boundary(s)) return true;
-      engine.finish(detector.mode, { end: s.durationSeconds });
+      const take = engine.finish(detector.mode, { end: s.durationSeconds });
+      // 只在播放器的歌曲結尾發卡。重播、切換來源或重複收到 ended 都必須重新從頭唱。
+      if (cardMicStart && s.valid && s.track && String(s.track.id) === trackId && take) {
+        cardMicStart = false;
+        window.PracticeCards?.issue(take, { trackId, song: s.track.title || ui.heading.textContent });
+      }
     }
     return false;
   }
 
   function changeTrack(id, s) {
+    cardMicStart = false;
     trackId = id;
     loopStart = null;
     timeline = null; lastPlaying = false;
@@ -720,6 +731,7 @@
   }
 
   async function setSource(mode) {
+    cardMicStart = mode === 'mic' && !!snapshot?.playing && snapshot.sourceTime <= 0.25;
     feedback.cancel();
     engine.startNewPass();
     const sourceRevision = ++detector.sourceRevision;

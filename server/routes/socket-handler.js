@@ -57,6 +57,7 @@ const telemetryFields = require('../services/telemetry-fields');
 const macBetaDiagnostics = require('../services/mac-beta-diagnostics');
 const { CONTROL_ROOM, READ_ONLY_ROOM, emitToControlClients } = require('../utils/socket-broadcast');
 const { createPracticeOverlay } = require('../services/practice-overlay');
+const { registerPracticeCards } = require('./practice-cards');
 
 const log = createLogger('Socket');
 
@@ -936,6 +937,7 @@ module.exports = function socketHandler(io, {
       // 練唱 OBS 疊加層：只有桌面面板能送；伺服器驗證後只轉給 practice-overlay 房間（不廣播給 /display）
       if (socket.clientType === 'controller') {
         socket.on('practice:overlay', (message) => practiceOverlay.handle(io, socket, message));
+        registerPracticeCards(io, socket);
         socket.on('practice:style:get', (_data, ack) => { if (typeof ack === 'function') ack({ ok: true, style: practiceOverlay.getStyle() }); });
         // 練唱結算 → 匿名每日統計的分數區間（EULA §7.9(g)）。只取三個欄位，其餘一律忽略；
         // 是否收、收哪一格由 usage-telemetry 判斷（關閉統計或尚未同意 2.1.0 時什麼都不記）。

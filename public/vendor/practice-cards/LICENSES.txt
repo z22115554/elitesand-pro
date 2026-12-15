@@ -1,0 +1,32 @@
+第三方授權 / Third-party notices
+
+three.js r169 — MIT License, © 2010-2024 three.js authors
+
+RuiC-card-skill — MIT License, © 2026 HRuiCcc (https://github.com/HRuiCcc/RuiC-card-skill)
+  本專案參考其瀏覽器材質模型（分層視差、依視角的光譜相位、掃光帶、輪廓閃光）並在 src/gl/shaders.js 重新實作與擴充；未使用其 Blender 流程或任何生成素材。
+
+字型 Noto Sans TC / Noto Serif TC / Barlow Condensed / Cinzel / Unbounded — SIL Open Font License 1.1（全文見 fonts/LICENSE-OFL.txt）
+
+六個佔位角色圖：沿用你先前專案包內的 assets/character_*.png（轉為 WebP）。
+
+The MIT License
+
+Copyright © 2010-2024 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

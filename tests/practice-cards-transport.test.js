@@ -1,0 +1,156 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { registerPracticeCards, mountPracticeCardRoutes } = require('../server/routes/practice-cards');
+const { ROOM, EVENT } = require('../server/services/practice-overlay');
+const { CONTROL_ROOM } = require('../server/utils/socket-broadcast');
+
+test('panel sends a stable result ID and compact score only for scorable full mic takes', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const sent = [];
+  const SocketClient = {
+    on() {}, connected: () => true,
+    sendWithCallback(event, data, ack) {
+      if (event === 'practice-card:summary') {
+        return ack({ ok: true, data: { settings: { enabled: true, mode: 'queue' }, profiles: [], pending: 0 } });
+      }
+      sent.push({ event, data });
+      ack({ ok: true, data: { card: { id: 'test' }, reused: sent.length > 1 } });
+    },
+  };
+  const window = { addEventListener() {}, I18n: { t: key => key } };
+  const document = { getElementById: () => ({ addEventListener() {}, replaceChildren() {} }) };
+  const file = require.resolve('../public/js/app-practice-cards');
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), { SocketClient, window, document, Option: class {} });
+  await new Promise(resolve => setImmediate(resolve));
+  const context = { trackId: 'song-a', song: 'A' };
+  const take = {
+    at: 12345, source: 'mic', scope: { type: 'full' }, score: 68.5,
+    observedSeconds: 55, voicedSeconds: 25, pitchTrace: [{}], lineFeedback: [{}],
+  };
+  for (const patch of [{ at: NaN }, { at: 0 }, { score: null }, { source: 'demo' }, { scope: { type: 'partial' } },
+    { scope: { type: 'range' } }, { voicedSeconds: 0.1 }, { observedSeconds: 1 }]) {
+    await window.PracticeCards.issue({ ...take, ...patch }, context);
+  }
+  assert.equal(sent.length, 0);
+  await window.PracticeCards.issue(take, context);
+  await window.PracticeCards.issue(take, context);
+  assert.deepEqual(sent.map(x => x.data.eventId), ['song-a:12345', 'song-a:12345']);
+  assert.equal(sent[0].event, 'practice-card:issue');
+  assert.equal(sent[0].data.result.score, take.score);
+  assert.equal('pitchTrace' in sent[0].data.result, false);
+  assert.equal('lineFeedback' in sent[0].data.result, false);
+});
+
+function fixture() {
+  const out = [];
+  const io = { to: room => ({ emit: (event, data) => out.push({ room, event, data }) }) };
+  const settings = { obs: true, depth: 100, holdSeconds: 9 };
+  const card = { id: 'real', spec: { score: 97 }, opened: false };
+  let issued = false;
+  const store = {
+    get: id => id === card.id ? card : null,
+    summary: () => ({ settings }),
+    update: patch => Object.assign(settings, patch),
+    issue: () => {
+      const reused = issued;
+      issued = true;
+      return { card, reused };
+    },
+  };
+  function connect(id, clientType = 'controller', readOnly = false) {
+    const socket = Object.assign(new EventEmitter(), { id, clientType, readOnly });
+    registerPracticeCards(io, socket, () => store);
+    return socket;
+  }
+  return { connect, card, out };
+}
+function rpc(socket, action, payload = {}) {
+  let reply;
+  socket.emit('practice-card:' + action, payload, response => { reply = response; });
+  return reply;
+}
+const relay = (socket, fields) => socket.emit('practice-card:relay', { session: 'first', ...fields });
+
+test('only writable panel sockets control local cards and OBS', () => {
+  const { connect } = fixture();
+  for (const type of ['practice-overlay', 'display', 'remote', 'setlist', 'controller']) {
+    const socket = connect(type, type, type === 'controller');
+    assert.deepEqual(socket.eventNames(), []);
+  }
+});
+
+test('newly issued pack stays sealed and duplicate receipt is silent', () => {
+  const { connect, out, card } = fixture();
+  const socket = connect('panel');
+  assert.deepEqual(rpc(socket, 'issue'), { ok: true, data: { card: { id: card.id }, reused: false } });
+  assert.equal(rpc(socket, 'issue').data.reused, true);
+  assert.deepEqual(out, [{ room: CONTROL_ROOM, event: 'practice-card:changed', data: { action: 'issue' } }]);
+  assert.deepEqual(rpc(socket, 'prepare', { id: card.id }).data, card);
+});
+
+test('OBS resolves official card and follows only the current presentation owner', () => {
+  const { connect, out, card } = fixture();
+  const one = connect('one'), two = connect('two');
+  relay(one, { kind: 'start', id: 'unknown' });
+  relay(one, { kind: 'start', id: card.id, card: { spec: { score: 100 } }, depth: 500, auto: true });
+  assert.deepEqual(out, [{ room: ROOM, event: EVENT, data: {
+    type: 'card-show', message: { kind: 'start', session: 'first', card, depth: 150, auto: true, holdSeconds: 9, t: 0 },
+  } }]);
+  relay(one, { kind: 'move', session: 'stale' });
+  relay(two, { kind: 'stop' });
+  relay(one, { kind: 'unsupported' });
+  relay(one, { kind: 'move', p: 0.32, grip: 0.4, t: 82, velocity: 0.25, bend: 0.1, x: NaN, junk: true });
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[1].data.message, { kind: 'move', session: 'first', p: 0.32, grip: 0.4, t: 82, velocity: 0.25, bend: 0.1 });
+  relay(two, { kind: 'start', id: card.id, session: 'second' });
+  one.emit('disconnect');
+  two.emit('disconnect');
+  assert.deepEqual(out.slice(2).map(e => [e.data.message.kind, e.data.message.session]),
+    [['stop', 'first'], ['start', 'second'], ['stop', 'second']]);
+});
+
+test('only labelled samples are previewed, never minted, and disabling OBS terminates relay', () => {
+  const { connect, out } = fixture();
+  const socket = connect('panel');
+  const spec = { score: 99, stats: [99, 98, 100] };
+  relay(socket, { kind: 'start', card: { spec } });
+  assert.equal(out.length, 0);
+  const start = { kind: 'start', card: { spec: { ...spec, sample: true }, portrait: { assetId: '../avatar.png' } } };
+  relay(socket, start);
+  assert.deepEqual(out[0].data.message.card, { spec: start.card.spec, portrait: null });
+  rpc(socket, 'update', { obs: false });
+  relay(socket, start);
+  assert.deepEqual(out.filter(e => e.room === ROOM).map(e => e.data.message.kind), ['start', 'stop']);
+  assert.equal(rpc(socket, 'issue').data.reused, false);
+});
+
+test('portrait upload and management require PIN, OBS image uses the existing source guard', () => {
+  const requirePin = require('../server/middleware/require-pin');
+  const { requireSourceAccess } = require('../server/middleware/require-source-access');
+  const guards = {};
+  mountPracticeCardRoutes({
+    post(path, guard) { guards['POST ' + path] = guard; },
+    get(path, guard) { guards['GET ' + path] = guard; },
+  });
+  assert.deepEqual(guards, {
+    'POST /api/practice-cards/portrait': requirePin,
+    'GET /api/practice-cards/portrait/:assetId': requirePin,
+    'GET /practice-cards/portrait/:assetId': requireSourceAccess,
+  });
+});
+
+test('OBS layout updates broadcast live and inspect mode relays with play=false', () => {
+  const { connect, out, card } = fixture();
+  const socket = connect('panel');
+  rpc(socket, 'update', { obsX: 28, obsY: -5, obsScale: 80 });
+  relay(socket, { kind: 'start', id: card.id, play: false });
+  assert.equal(out[out.length - 1].data.message.play, false);
+  assert.deepEqual(out[out.length - 1].data.message.layout, { x: 28, y: -5, scale: 80 });
+  rpc(socket, 'update', { obsX: -24, obsY: 4, obsScale: 75 });
+  const lastObs = out.filter(e => e.room === ROOM).at(-1).data.message;
+  assert.deepEqual(lastObs, { kind: 'layout', session: 'first', layout: { x: -24, y: 4, scale: 75 } });
+});

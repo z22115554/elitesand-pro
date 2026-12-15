@@ -25,6 +25,7 @@
   const TARGETS = [
     { sel: '.obs-preview-wrap', name: obs.DISPLAY_SOURCE, path: '/display' },
     { sel: '.setlist-preview-wrap', name: obs.SETLIST_SOURCE, path: '/setlist' },
+    { sel: '.pc-layout-canvas', name: 'Elitesand 練唱', path: '/practice-overlay' },
   ];
 
   let enabled = true;
@@ -230,5 +231,8 @@
   document.addEventListener('view:change', () => setTimeout(() => { ensureControls(); schedule(0); }, 60));
   ensureControls();
   schedule(SHOT_INTERVAL_MS);
-  window.ObsLiveBackdrop = { _itemRect: itemRect };
+  window.ObsLiveBackdrop = {
+    _itemRect: itemRect,
+    refresh() { ensureControls(); render(); schedule(0); },
+  };
 })();

@@ -1,0 +1,2064 @@
+/* 練唱收藏卡（原生直播控台）：
+   - 練唱右側「收藏」分頁維護輕量設定；點入口切至「練唱 › 收藏卡冊」子分頁。
+   - 卡片 3D 繪圖與聲音引擎（/vendor/practice-cards/card-engine.js）只在切入卡冊或揭卡時按需載入。
+   - 設定與藏品一律以伺服器為真實來源（鐵則 4）；立繪讀寫走 PinAuth.fetchWithPin（鐵則 16）。 */
+(function () {
+  'use strict';
+
+  const ui = (id) => document.getElementById('pc-' + id);
+  if (!ui('enabled') || typeof SocketClient === 'undefined') return;
+
+  const t = (key, vars) => (window.I18n ? window.I18n.t('practice.cards.' + key, vars) : key);
+  const notify = (msg, type = 'error') => {
+    const text = typeof msg === 'string' ? msg : (msg?.message || t('failed'));
+    window.AppShared?.showToast(text, type);
+  };
+
+  let settings = null;
+  let fullState = null;
+  let activePage = 'collection';
+  let viewActive = false;
+  let theatreOpen = false;
+  let theatreRecord = null;
+  let theatreDrawFn = null;
+  let holdTimer = 0;
+  let generation = 0;
+  let summaryId = 0;
+  let stateId = 0;
+  let enginePromise = null;
+
+  // 各頁籤介面狀態
+  const filters = {
+    collection: 'all', catalog: 'all', grade: '', best: false, trial: 'LR',
+    search: '', song: '', order: 'time',
+  };
+  let editingProfileId = null;
+  let profilePreviewDesign = 4;
+
+  // 試抽表單狀態（完整調整表單，保留切頁不遺失）
+  const demoState = {
+    song: '夜行頻率',
+    singer: '',
+    key: '+2',
+    score: 97.4,
+    stats: null,
+    designIdx: 4,
+    pool: 'all',
+    customArt: null,
+    backSide: false,
+    initializedSinger: false,
+    stockCount: new Map(),
+    simCount: 0,
+  };
+
+  // ─── RPC 與 HTTP 立繪存取 ───
+  function rpc(action, payload = {}) {
+    return new Promise((resolve, reject) => {
+      SocketClient.sendWithCallback('practice-card:' + action, payload, (reply) => {
+        if (reply?.ok) resolve(reply.data);
+        else reject(new Error(reply?.error || t('failed')));
+      }, { notifyIfDisconnectedAfterSend: true, reportTransportError: false });
+    });
+  }
+
+  const PORTRAIT_ENDPOINT = '/api/practice-cards/portrait';
+  async function asset(id) {
+    const response = await PinAuth.fetchWithPin(PORTRAIT_ENDPOINT + '/' + encodeURIComponent(id));
+    if (!response.ok) throw new Error(t('failed'));
+    return response.blob();
+  }
+  async function upload(file) {
+    const response = await PinAuth.fetchWithPin(PORTRAIT_ENDPOINT, {
+      method: 'POST', body: file, headers: { 'Content-Type': file.type },
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.error || t('failed'));
+    }
+    return response.json();
+  }
+
+  // ─── 按需載入 3D 卡片引擎 ───
+  function ensureEngine() {
+    if (window.PracticeCardEngine) return window.PracticeCardEngine.init().then(() => window.PracticeCardEngine);
+    if (enginePromise) return enginePromise;
+    enginePromise = new Promise((resolve, reject) => {
+      if (!document.head) return reject(new Error(t('failed')));
+      if (!document.querySelector('link[data-pc-fonts]')) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = '/vendor/practice-cards/fonts/fonts.css';
+        link.dataset.pcFonts = '1';
+        document.head.appendChild(link);
+      }
+      const script = document.createElement('script');
+      script.src = '/vendor/practice-cards/card-engine.js';
+      script.onload = () => {
+        if (!window.PracticeCardEngine) return reject(new Error(t('failed')));
+        window.PracticeCardEngine.init().then(() => resolve(window.PracticeCardEngine), reject);
+      };
+      script.onerror = () => reject(new Error(t('failed')));
+      document.head.appendChild(script);
+    }).catch((err) => {
+      enginePromise = null;
+      throw err;
+    });
+    return enginePromise;
+  }
+
+  // ─── DOM 輔助 ───
+  function el(tag, cls = '', ...children) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    node.append(...children.filter((v) => v !== null && v !== undefined && v !== false));
+    return node;
+  }
+  function makeBtn(label, onClick, cls = 'btn btn-sm') {
+    const b = el('button', cls, label);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { await onClick(b); }
+      catch (err) { notify(err, 'error'); }
+      finally { b.disabled = false; }
+    });
+    return b;
+  }
+  function makeSelect(ariaLabel, items, value, onChange) {
+    const sel = document.createElement('select');
+    sel.className = 'input';
+    sel.setAttribute('aria-label', ariaLabel);
+    for (const [k, label] of items) sel.add(new Option(label, k));
+    sel.value = value;
+    if (onChange) sel.addEventListener('change', () => onChange(sel.value));
+    return sel;
+  }
+  function makeGradeBadge(engine, gradeId) {
+    const g = engine.getMeta().grades.find((x) => x.id === gradeId) || engine.getMeta().grades[0];
+    const span = el('span', 'pc-grade', g.id);
+    span.style.setProperty('--grade-color', g.color);
+    return span;
+  }
+  function makePackVisual(engine, gradeId) {
+    const g = gradeId ? engine.getMeta().grades.find((x) => x.id === gradeId) : null;
+    const wrap = el('div', 'pc-pack-visual',
+      el('span', '', 'ELITESAND'),
+      el('b', '', gradeId || 'E'),
+      el('small', '', 'VOICE ARCHIVE'),
+    );
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.style.setProperty('--pack-color', g ? g.color : '#e9b949');
+    return wrap;
+  }
+  const timeFmt = new Intl.DateTimeFormat('zh-TW', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+  const formatTime = (iso) => timeFmt.format(new Date(iso));
+  const formatScore = (n) => Number(n).toFixed(1);
+  function localTimeInput(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  }
+
+  // ─── 縮圖懶繪製佇列 ───
+  const thumbQueue = new Map();
+  let thumbPainting = false;
+  const thumbObserver = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const canvas = entry.target;
+          if (!entry.isIntersecting) thumbQueue.delete(canvas);
+          else if (canvas.isConnected && canvas._paint) thumbQueue.set(canvas, canvas._paint);
+        }
+        pumpThumbs();
+      }, { rootMargin: '160px' })
+    : null;
+
+  async function pumpThumbs() {
+    if (thumbPainting || !thumbQueue.size) return;
+    thumbPainting = true;
+    const [canvas, paint] = thumbQueue.entries().next().value;
+    thumbQueue.delete(canvas);
+    thumbObserver?.unobserve(canvas);
+    try {
+      if (canvas.isConnected) await paint(canvas);
+    } catch (_) {
+      if (canvas.isConnected) canvas.replaceWith(el('span', 'pc-no-art', t('viewCard')));
+    } finally {
+      thumbPainting = false;
+      if (thumbQueue.size) requestAnimationFrame(pumpThumbs);
+    }
+  }
+  function stopThumbs() {
+    thumbObserver?.disconnect();
+    thumbQueue.clear();
+  }
+  function makeThumbCanvas(paint) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 336;
+    canvas._paint = paint;
+    if (thumbObserver) thumbObserver.observe(canvas);
+    else paint(canvas).catch(() => {});
+    return canvas;
+  }
+
+  // ─── 練唱右欄與導覽徽章同步 ───
+  const sideFields = {
+    enabled: 'enabled', singer: 'singer', profile: 'profileId',
+    mode: 'mode', obs: 'obs', hold: 'holdSeconds',
+  };
+
+  function updateSummaryUI(data) {
+    settings = data.settings;
+    const profileSel = ui('profile');
+    if (profileSel) {
+      profileSel.replaceChildren(
+        new Option(t('default'), ''),
+        ...(data.profiles || []).map((p) => new Option(p.name, p.id)),
+      );
+    }
+    for (const [name, key] of Object.entries(sideFields)) {
+      const input = ui(name);
+      if (!input) continue;
+      input.disabled = false;
+      if (input.type === 'checkbox') input.checked = !!settings[key];
+      else if (document.activeElement !== input || input.tagName === 'SELECT') input.value = settings[key] ?? '';
+    }
+    const dur = ui('duration');
+    if (dur) dur.hidden = !settings.obs;
+
+    const packsBtn = ui('packs');
+    if (packsBtn) {
+      packsBtn.hidden = !data.pending;
+      packsBtn.textContent = t('pending', { n: data.pending });
+    }
+
+    const navBadge = document.getElementById('practice-cards-nav-badge');
+    if (navBadge) {
+      navBadge.hidden = !data.pending;
+      navBadge.textContent = String(data.pending || 0);
+    }
+
+    const tabCount = ui('tab-packs-count');
+    if (tabCount) {
+      tabCount.hidden = !data.pending;
+      tabCount.textContent = String(data.pending || 0);
+    }
+
+    const viewEnabled = ui('view-enabled');
+    if (viewEnabled) {
+      viewEnabled.disabled = false;
+      viewEnabled.checked = !!settings.enabled;
+    }
+
+    const summaryEl = ui('topbar-summary');
+    if (summaryEl) {
+      summaryEl.textContent = t('topbarSummary', {
+        owned: data.owned || 0,
+        pending: data.pending || 0,
+      });
+    }
+  }
+
+  async function refreshSummary() {
+    const id = ++summaryId;
+    if (!SocketClient.connected()) return;
+    const data = await rpc('summary');
+    if (id !== summaryId) return;
+    updateSummaryUI(data);
+  }
+
+  async function refreshFullState(rerender = true) {
+    const id = ++stateId;
+    if (!SocketClient.connected()) return null;
+    const data = await rpc('state');
+    if (id !== stateId) return null;
+    fullState = data;
+    updateSummaryUI(data);
+    if (rerender && viewActive && !theatreOpen) {
+      if (activePage !== 'profiles' && activePage !== 'demo' && activePage !== 'layout') renderActivePage();
+    }
+    return data;
+  }
+
+  for (const [name, key] of Object.entries(sideFields)) {
+    const input = ui(name);
+    if (!input) continue;
+    input.addEventListener('change', async () => {
+      const value = input.type === 'checkbox'
+        ? input.checked
+        : (input.type === 'number' ? input.valueAsNumber : input.value);
+      if (input.type === 'number' && (!Number.isFinite(value) || !input.validity.valid)) {
+        input.value = settings[key];
+        return;
+      }
+      try {
+        settings = await rpc('update', { [key]: value });
+        const viewEnabled = ui('view-enabled');
+        if (key === 'enabled' && viewEnabled) viewEnabled.checked = !!settings.enabled;
+        if (key === 'obs' && ui('duration')) ui('duration').hidden = !settings.obs;
+      } catch (e) {
+        notify(e, 'error');
+        if (input.type === 'checkbox') input.checked = settings[key];
+        else input.value = settings[key];
+      }
+    });
+  }
+
+  const viewEnabledEl = ui('view-enabled');
+  viewEnabledEl?.addEventListener('change', async () => {
+    const checked = viewEnabledEl.checked;
+    try {
+      settings = await rpc('update', { enabled: checked });
+      if (ui('enabled')) ui('enabled').checked = !!settings.enabled;
+    } catch (e) {
+      notify(e, 'error');
+      viewEnabledEl.checked = !!settings?.enabled;
+    }
+  });
+
+  // ─── 子分頁與頁籤切換 ───
+  function setTabHighlight(page) {
+    const tabs = ui('view-tabs');
+    if (!tabs) return;
+    for (const btn of tabs.querySelectorAll('[data-pc-page]')) {
+      const on = btn.dataset.pcPage === page;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+  }
+
+  async function selectPage(page, { forceState = false } = {}) {
+    const valid = ['packs', 'collection', 'catalog', 'history', 'profiles', 'demo', 'layout'];
+    activePage = valid.includes(page) ? page : 'collection';
+    setTabHighlight(activePage);
+    if (!viewActive) return;
+    await renderActivePage({ forceState });
+  }
+
+  function openView(page = 'collection') {
+    activePage = ['packs', 'collection', 'catalog', 'history', 'profiles', 'demo', 'layout'].includes(page) ? page : 'collection';
+    setTabHighlight(activePage);
+    const navBtn = document.querySelector?.('.nav-item[data-nav="practice-cards"]');
+    if (navBtn && !viewActive) navBtn.click();
+    else if (viewActive) renderActivePage({ forceState: true }).catch(notify);
+  }
+
+  for (const page of ['packs', 'collection', 'profiles', 'demo', 'layout']) {
+    const b = ui(page);
+    if (b) b.onclick = () => openView(page);
+  }
+
+  ui('view-tabs')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pc-page]');
+    if (!btn) return;
+    selectPage(btn.dataset.pcPage).catch(notify);
+  });
+
+  // ─── 原生 3D 揭卡／單卡放大檢視舞台 ───
+  function theatreRefs() {
+    return {
+      root: ui('theatre'),
+      envCanvas: ui('theatre-env'),
+      sparkCanvas: ui('theatre-spark'),
+      stage: ui('theatre-stage'),
+      mount: ui('theatre-mount'),
+      case: ui('theatre-case'),
+      score: ui('theatre-score'),
+      meter: ui('theatre-meter'),
+      seam: ui('theatre-seam'),
+      stamp: ui('theatre-stamp'),
+      manual: ui('theatre-manual'),
+      message: ui('theatre-message'),
+      percent: ui('theatre-percent'),
+      automatic: ui('theatre-auto'),
+      skip: ui('theatre-skip'),
+    };
+  }
+
+  function updateSoundButton(engine) {
+    const b = ui('theatre-sound');
+    if (!b) return;
+    const on = engine.getSound();
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.textContent = on ? t('soundOn') : t('soundOff');
+  }
+
+  function updateTheatreObsButton() {
+    const b = ui('theatre-obs');
+    if (!b) return;
+    const engine = window.PracticeCardEngine;
+    const relaying = !!engine?.isRelaying?.();
+    b.hidden = !settings?.obs;
+    b.setAttribute('aria-pressed', relaying ? 'true' : 'false');
+    b.textContent = relaying ? t('stopObsShow') : t('showOnObs');
+  }
+
+  function closeTheatre() {
+    clearTimeout(holdTimer);
+    holdTimer = 0;
+    const root = ui('theatre');
+    if (!theatreOpen) return;
+    theatreOpen = false;
+    theatreRecord = null;
+    theatreDrawFn = null;
+    window.PracticeCardEngine?.unmountTheatre();
+    if (root) root.hidden = true;
+    // 若使用者正停在卡冊子分頁（特別是試抽頁），重新掛回 3D 預覽
+    if (viewActive) renderActivePage({ forceState: false }).catch(notify);
+  }
+
+  async function openTheatreRecord(record, { play = false, auto = false, drawAgain = null } = {}) {
+    const engine = await ensureEngine();
+    clearTimeout(holdTimer);
+    holdTimer = 0;
+    engine.unmountPreview();
+
+    const root = ui('theatre');
+    if (!root) return;
+    theatreRecord = record;
+    theatreDrawFn = drawAgain;
+    theatreOpen = true;
+    root.hidden = false;
+
+    const rollBtn = ui('theatre-roll');
+    if (rollBtn) rollBtn.hidden = !drawAgain;
+    updateSoundButton(engine);
+
+    engine.mountTheatre(theatreRefs(), {
+      isObs: false,
+      onRelay: (message) => SocketClient.send('practice-card:relay', message),
+      onNotice: (msg) => notify(msg, 'info'),
+      onStatus: (text) => { if (ui('theatre-live')) ui('theatre-live').textContent = text; },
+      onState: (mode, rec, isBack) => {
+        const flipBtn = ui('theatre-flip');
+        if (flipBtn) flipBtn.textContent = isBack ? t('viewFront') : t('viewBack');
+        updateTheatreObsButton();
+        if (mode === 'focus') ui('theatre-flip')?.focus?.({ preventScroll: true });
+        else if (mode === 'opening') ui('theatre-skip')?.focus?.({ preventScroll: true });
+      },
+      onReveal: (rec) => {
+        const holdSec = settings?.holdSeconds ?? 9;
+        if (settings?.obs) {
+          clearTimeout(holdTimer);
+          holdTimer = setTimeout(() => {
+            engine.stopRelay();
+            updateTheatreObsButton();
+          }, holdSec * 1000);
+        }
+        if (rec?.official) {
+          rpc('open', { id: rec.official })
+            .then(() => refreshFullState(false))
+            .catch((e) => notify(e, 'error'));
+        }
+      },
+    });
+
+    const depth = settings?.depth ?? 100;
+    await engine.openInTheatre(record, {
+      play,
+      auto: play ? (auto ?? settings?.mode === 'auto') : false,
+      relayObs: !!(play && settings?.obs),
+      depth,
+    });
+    updateTheatreObsButton();
+  }
+
+  async function playCardById(id, play = true, auto = false) {
+    const engine = await ensureEngine();
+    const card = await rpc('prepare', { id });
+    const record = await engine.unpackCard(card, asset);
+    await openTheatreRecord(record, { play, auto });
+  }
+
+  // 舞台按鈕綁定
+  ui('theatre-back')?.addEventListener('click', closeTheatre);
+  ui('theatre-flip')?.addEventListener('click', () => window.PracticeCardEngine?.flip());
+  ui('theatre-skip')?.addEventListener('click', () => window.PracticeCardEngine?.skip());
+  ui('theatre-auto')?.addEventListener('click', () => window.PracticeCardEngine?.automaticTear());
+  ui('theatre-sound')?.addEventListener('click', () => {
+    const engine = window.PracticeCardEngine;
+    if (!engine) return;
+    engine.setSound(!engine.getSound());
+    updateSoundButton(engine);
+  });
+  ui('theatre-again')?.addEventListener('click', () => {
+    if (!theatreRecord) return;
+    openTheatreRecord(theatreRecord, { play: true, auto: false, drawAgain: theatreDrawFn }).catch(notify);
+  });
+  ui('theatre-roll')?.addEventListener('click', () => {
+    if (theatreDrawFn) theatreDrawFn();
+  });
+  ui('theatre-obs')?.addEventListener('click', () => {
+    const engine = window.PracticeCardEngine;
+    if (!engine || !theatreRecord) return;
+    clearTimeout(holdTimer);
+    holdTimer = 0;
+    if (engine.isRelaying?.()) engine.stopRelay();
+    else engine.startInspectRelay?.(theatreRecord);
+    updateTheatreObsButton();
+  });
+
+  document.addEventListener?.('keydown', (e) => {
+    if (!theatreOpen) return;
+    const engine = window.PracticeCardEngine;
+    if (!engine) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (ui('theatre')?.dataset.mode === 'opening') engine.skip();
+      else closeTheatre();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      engine.nudgeTilt(-1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      engine.nudgeTilt(1);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      engine.nudgeTilt(0);
+    }
+  });
+
+  // ─── 6 個原生控台頁籤繪製 ───
+  function renderSeriesFilterBar(engine, filterKey, onSelect) {
+    const meta = engine.getMeta();
+    const groups = [['all', t('allSeries')], ...meta.series.map((s) => [String(s.index), s.title])];
+    const bar = el('div', 'pc-series-bar');
+    for (const [key, label] of groups) {
+      const btn = el('button', 'pc-series-btn', label);
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', filters[filterKey] === key ? 'true' : 'false');
+      btn.addEventListener('click', () => {
+        filters[filterKey] = key;
+        for (const item of bar.children) item.setAttribute('aria-pressed', item === btn ? 'true' : 'false');
+        onSelect();
+      });
+      bar.appendChild(btn);
+    }
+    return bar;
+  }
+
+  function renderPaginatedGrid(parent, items, buildCell, batchSize = 24) {
+    const grid = el('div', 'pc-grid');
+    const moreWrap = el('div', 'pc-more-wrap');
+    let cursor = 0;
+    const moreBtn = makeBtn(t('loadMore'), () => appendBatch(), 'btn btn-sm btn-ghost');
+    moreWrap.appendChild(moreBtn);
+    function appendBatch() {
+      const end = Math.min(items.length, cursor + batchSize);
+      while (cursor < end) grid.appendChild(buildCell(items[cursor++]));
+      moreWrap.hidden = cursor >= items.length;
+    }
+    parent.append(grid, moreWrap);
+    appendBatch();
+  }
+
+  function buildHelpers(engine, state) {
+    const meta = engine.getMeta();
+    const designs = new Map(meta.catalogue.map((d) => [d.code, d]));
+    const opened = state.records.filter((c) => c.opened && c.spec);
+    const pending = state.records.filter((c) => !c.opened);
+    const topByDesign = new Map();
+    for (const c of opened) {
+      const key = c.spec.seriesId;
+      if (c.score > (topByDesign.get(key)?.score ?? -1)) topByDesign.set(key, c);
+    }
+    const findDesign = (c) => designs.get(c.spec?.seriesId);
+    const findTitle = (c) => findDesign(c)?.title || t('cardFallback');
+    return { meta, designs, opened, pending, topByDesign, findDesign, findTitle };
+  }
+
+  // ① 待開卡包
+  function renderPacksPage(root, engine, state, h) {
+    const headActions = [
+      makeBtn(t('navDemo'), () => selectPage('demo'), 'btn btn-sm btn-ghost'),
+      h.pending.length
+        ? makeBtn(t('openOldest'), () => playCardById(h.pending[h.pending.length - 1].id, true, false), 'btn btn-sm btn-primary')
+        : null,
+    ];
+    root.appendChild(el('div', 'pc-section-head',
+      el('div', 'pc-section-title-group',
+        el('h3', 'pc-section-title', t('navPacks')),
+        el('p', 'pc-section-sub', t('packsSummary', { pending: h.pending.length, owned: h.opened.length })),
+      ),
+      el('div', 'pc-controls-row', ...headActions),
+    ));
+
+    if (!h.pending.length) {
+      const visual = el('div', 'pc-empty-pack', makePackVisual(engine, null));
+      root.appendChild(el('div', 'pc-empty',
+        visual,
+        el('h3', '', t('noPacksTitle')),
+        el('p', '', state.settings.enabled ? t('noPacksEnabled') : t('noPacksDisabled')),
+        el('div', 'pc-controls-row',
+          makeBtn(t('goCollection'), () => selectPage('collection'), 'btn btn-sm btn-primary'),
+          makeBtn(t('demo'), () => selectPage('demo'), 'btn btn-sm btn-ghost'),
+        ),
+      ));
+      return;
+    }
+
+    renderPaginatedGrid(root, h.pending, (c) => {
+      const trigger = el('button', 'pc-card-trigger',
+        el('div', 'pc-card-media', makePackVisual(engine, c.grade)),
+        el('div', 'pc-card-meta',
+          el('div', 'pc-card-row', makeGradeBadge(engine, c.grade), el('span', 'pc-card-song', c.song)),
+          el('span', 'pc-card-sub', formatScore(c.score) + ' · ' + formatTime(c.createdAt)),
+        ),
+      );
+      trigger.type = 'button';
+      trigger.title = t('openManual');
+      trigger.addEventListener('click', () => playCardById(c.id, true, false).catch(notify));
+
+      const foot = el('div', 'pc-card-foot',
+        makeBtn(t('openManual'), () => playCardById(c.id, true, false), 'btn btn-sm'),
+        makeBtn(t('openAuto'), () => playCardById(c.id, true, true), 'btn btn-sm btn-ghost'),
+      );
+      return el('article', 'pc-card-cell', trigger, foot);
+    });
+  }
+
+  // ② 我的收藏
+  function renderCollectionPage(root, engine, state, h) {
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'input';
+    search.value = filters.search;
+    search.placeholder = t('searchPlaceholder');
+    search.setAttribute('aria-label', t('searchPlaceholder'));
+
+    const gradeSel = makeSelect(t('rarityFilter'), [
+      ['', t('allGrades')],
+      ...h.meta.grades.map((g) => [g.id, g.id]),
+    ], filters.grade, (val) => { filters.grade = val; paintList(); });
+
+    const sortSel = makeSelect(t('sortLabel'), [
+      ['time', t('sortNewest')],
+      ['score', t('sortScore')],
+    ], filters.order, (val) => { filters.order = val; paintList(); });
+
+    const bestBtn = makeBtn(t('bestPerDesign'), () => {
+      filters.best = !filters.best;
+      bestBtn.setAttribute('aria-pressed', filters.best ? 'true' : 'false');
+      bestBtn.classList.toggle('pc-filter-active', filters.best);
+      paintList();
+    }, 'btn btn-sm btn-ghost' + (filters.best ? ' pc-filter-active' : ''));
+    bestBtn.setAttribute('aria-pressed', filters.best ? 'true' : 'false');
+
+    root.appendChild(el('div', 'pc-section-head',
+      el('div', 'pc-section-title-group',
+        el('h3', 'pc-section-title', t('navCollection')),
+        el('p', 'pc-section-sub', t('collectionSummary', {
+          owned: h.opened.length, unique: h.topByDesign.size, total: h.meta.catalogue.length,
+        })),
+      ),
+      el('div', 'pc-controls-row', search, gradeSel, sortSel, bestBtn),
+    ));
+
+    if (!h.opened.length) {
+      root.appendChild(el('div', 'pc-empty',
+        el('h3', '', t('noCollectionTitle')),
+        el('p', '', h.pending.length ? t('noCollectionHasPacks') : t('noCollectionEmpty')),
+        el('div', 'pc-controls-row',
+          h.pending.length
+            ? makeBtn(t('goPacks'), () => selectPage('packs'), 'btn btn-sm btn-primary')
+            : makeBtn(t('demo'), () => selectPage('demo'), 'btn btn-sm btn-primary'),
+        ),
+      ));
+      return;
+    }
+
+    const listHost = el('div', 'pc-body');
+    root.append(renderSeriesFilterBar(engine, 'collection', paintList), listHost);
+    search.addEventListener('input', () => { filters.search = search.value; paintList(); });
+
+    function paintList() {
+      stopThumbs();
+      listHost.replaceChildren();
+      const q = filters.search.trim().toLowerCase();
+      const list = h.opened.filter((c) =>
+        (!filters.grade || filters.grade === c.grade) &&
+        (filters.collection === 'all' || String(h.findDesign(c)?.b) === filters.collection) &&
+        (!filters.best || h.topByDesign.get(c.spec.seriesId) === c) &&
+        (c.song + ' ' + h.findTitle(c)).toLowerCase().includes(q)
+      );
+      if (filters.order === 'score') list.sort((a, b) => b.score - a.score);
+
+      if (!list.length) {
+        listHost.appendChild(el('div', 'pc-empty',
+          el('h3', '', t('noMatchTitle')),
+          el('p', '', t('noMatchHint')),
+          makeBtn(t('clearFilters'), () => {
+            Object.assign(filters, { search: '', grade: '', best: false, collection: 'all' });
+            renderActivePage({ forceState: false });
+          }, 'btn btn-sm'),
+        ));
+        return;
+      }
+
+      renderPaginatedGrid(listHost, list, (c) => {
+        const canvas = makeThumbCanvas(async (cv) => {
+          const rec = await engine.unpackCard(c, asset);
+          await engine.renderThumb(cv, rec);
+        });
+        const trigger = el('button', 'pc-card-trigger',
+          el('div', 'pc-card-media', canvas),
+          el('div', 'pc-card-meta',
+            el('div', 'pc-card-row', makeGradeBadge(engine, c.grade), el('span', 'pc-card-song', c.song)),
+            el('span', 'pc-card-sub', h.findTitle(c) + ' · ' + formatScore(c.score)),
+            el('span', 'pc-card-sub', formatTime(c.createdAt)),
+          ),
+        );
+        trigger.type = 'button';
+        trigger.addEventListener('click', () => playCardById(c.id, false, false).catch(notify));
+
+        const foot = el('div', 'pc-card-foot',
+          makeBtn(t('inspect'), () => playCardById(c.id, false, false), 'btn btn-sm btn-ghost'),
+          makeBtn(t('replay'), () => playCardById(c.id, true, true), 'btn btn-sm btn-ghost'),
+        );
+        return el('article', 'pc-card-cell', trigger, foot);
+      });
+    }
+    paintList();
+  }
+
+  // ③ 系列圖鑑
+  function renderCatalogPage(root, engine, state, h) {
+    const trialSel = makeSelect(t('trialGrade'), h.meta.grades.map((g) => [g.id, t('trialAs', { grade: g.id })]),
+      filters.trial, (val) => { filters.trial = val; });
+
+    const pityText = h.topByDesign.size < h.meta.catalogue.length && !h.pending.length && state.dry
+      ? ' · ' + t('pityDry', { n: state.dry })
+      : '';
+
+    root.appendChild(el('div', 'pc-section-head',
+      el('div', 'pc-section-title-group',
+        el('h3', 'pc-section-title', t('navCatalog')),
+        el('p', 'pc-section-sub', t('catalogSummary', {
+          unique: h.topByDesign.size, total: h.meta.catalogue.length,
+        }) + pityText),
+      ),
+      el('div', 'pc-controls-row', trialSel),
+    ));
+
+    const listHost = el('div', 'pc-body');
+    root.append(renderSeriesFilterBar(engine, 'catalog', paintCatalog), listHost);
+
+    function jumpToDemo(designIdx, gradeId) {
+      const idx = h.meta.grades.findIndex((g) => g.id === gradeId);
+      const presetScores = [54.45, 68.12, 81.65, 91.35, 97.4, 99.6];
+      const sc = presetScores[idx >= 0 ? idx : 5];
+      demoState.designIdx = designIdx;
+      demoState.pool = 'fixed';
+      demoState.score = sc;
+      demoState.stats = engine.detailsFromTotal(sc, demoState.song);
+      selectPage('demo');
+    }
+
+    function paintCatalog() {
+      stopThumbs();
+      listHost.replaceChildren();
+      for (const s of h.meta.series) {
+        if (filters.catalog !== 'all' && Number(filters.catalog) !== s.index) continue;
+        const designsHere = h.meta.catalogue.filter((d) => d.b === s.index);
+        const ownedCount = designsHere.filter((d) => h.topByDesign.has(d.code)).length;
+        listHost.appendChild(el('div', 'pc-group-head',
+          el('h3', '', s.title),
+          el('span', '', ownedCount + ' / ' + designsHere.length),
+        ));
+        const grid = el('div', 'pc-grid');
+        for (const d of designsHere) {
+          const card = h.topByDesign.get(d.code);
+          const canvas = makeThumbCanvas(async (cv) => {
+            if (card) {
+              const rec = await engine.unpackCard(card, asset);
+              await engine.renderThumb(cv, rec);
+            } else {
+              const rec = engine.buildPreviewRecord({
+                designIdx: d.idx, song: d.song || '夜行頻率', singer: state.settings.singer || d.voice || '聲嶼',
+                key: '0', score: 99.6,
+              });
+              await engine.renderThumb(cv, rec);
+            }
+          });
+          const trigger = el('button', 'pc-card-trigger',
+            el('div', 'pc-card-media', canvas),
+            el('div', 'pc-card-meta',
+              el('span', 'pc-card-song', d.title),
+              card
+                ? el('div', 'pc-card-row', makeGradeBadge(engine, card.grade), el('span', 'pc-card-sub', formatScore(card.score)))
+                : el('span', 'pc-card-sub', t('uncollected')),
+            ),
+          );
+          trigger.type = 'button';
+          trigger.addEventListener('click', () => {
+            if (card) playCardById(card.id, false, false).catch(notify);
+            else jumpToDemo(d.idx, filters.trial);
+          });
+          const foot = el('div', 'pc-card-foot',
+            makeBtn(t('tryDesign'), () => jumpToDemo(d.idx, filters.trial), 'btn btn-sm btn-ghost'),
+          );
+          grid.appendChild(el('article', 'pc-card-cell' + (card ? '' : ' is-locked'), trigger, foot));
+        }
+        listHost.appendChild(grid);
+      }
+    }
+    paintCatalog();
+  }
+
+  // ④ 演唱紀錄
+  function renderHistoryPage(root, engine, state, h) {
+    const tracks = new Map();
+    for (const c of state.records) {
+      const k = engine.normalizeSong(c.song);
+      if (!tracks.has(k)) tracks.set(k, []);
+      tracks.get(k).push(c);
+    }
+    if (!tracks.has(filters.song)) filters.song = '';
+    const songChoices = [
+      ['', t('allSongs')],
+      ...Array.from(tracks, ([key, list]) => [key, list[0].song + ' · ' + list.length]),
+    ];
+    const songSel = makeSelect(t('filterSong'), songChoices, filters.song, (val) => {
+      filters.song = val;
+      paintRows();
+    });
+
+    root.appendChild(el('div', 'pc-section-head',
+      el('div', 'pc-section-title-group',
+        el('h3', 'pc-section-title', t('navHistory')),
+        el('p', 'pc-section-sub', t('historySummary', { songs: tracks.size, total: state.records.length })),
+      ),
+      el('div', 'pc-controls-row', songSel),
+    ));
+
+    if (!tracks.size) {
+      root.appendChild(el('div', 'pc-empty',
+        el('h3', '', t('noHistoryTitle')),
+        el('p', '', t('noHistoryHint')),
+        makeBtn(t('demo'), () => selectPage('demo'), 'btn btn-sm btn-primary'),
+      ));
+      return;
+    }
+
+    const host = el('div', 'pc-body');
+    root.appendChild(host);
+
+    function paintRows() {
+      host.replaceChildren();
+      const rows = tracks.get(filters.song) || state.records;
+      const bestBySong = new Map();
+      for (const c of rows) {
+        const id = engine.normalizeSong(c.song);
+        if (c.score > (bestBySong.get(id)?.score ?? -1)) bestBySong.set(id, c);
+      }
+      const listEl = el('div', 'pc-history-list');
+      const moreWrap = el('div', 'pc-more-wrap');
+      let cursor = 0;
+      const moreBtn = makeBtn(t('loadMore'), () => appendBatch(), 'btn btn-sm btn-ghost');
+      moreWrap.appendChild(moreBtn);
+
+      function appendBatch() {
+        const batch = rows.slice(cursor, cursor + 40);
+        for (const c of batch) {
+          const isBest = bestBySong.get(engine.normalizeSong(c.song)) === c;
+          const modeLabel = c.scoreMode === 'strict' ? t('modeStrict') : t('modeRelaxed');
+          const metaLine = formatTime(c.createdAt) + ' · ' + modeLabel + ' · Key ' + (c.key || '0');
+          const actionBtn = makeBtn(
+            c.opened ? t('viewCard') : t('openPack'),
+            () => (c.opened ? playCardById(c.id, false, false) : playCardById(c.id, true, false)),
+            c.opened ? 'btn btn-sm btn-ghost' : 'btn btn-sm btn-primary',
+          );
+          listEl.appendChild(el('div', 'pc-history-row',
+            el('div', 'pc-history-title', el('span', 'pc-card-song', c.song), el('span', 'pc-card-sub', metaLine)),
+            el('div', 'pc-history-score', makeGradeBadge(engine, c.grade), el('span', '', formatScore(c.score))),
+            el('span', 'pc-record-badge', isBest ? t('songBest') : ''),
+            el('span', 'pc-card-sub', c.opened ? h.findTitle(c) : t('pendingPack')),
+            actionBtn,
+          ));
+        }
+        cursor += batch.length;
+        moreWrap.hidden = cursor >= rows.length;
+      }
+
+      host.append(listEl, moreWrap);
+      appendBatch();
+    }
+    paintRows();
+  }
+
+  // ⑤ 形象與卡池
+  function renderProfilesPage(root, engine, state, h) {
+    const list = state.profiles || [];
+    const activeId = state.settings.profileId;
+    if (editingProfileId === null) editingProfileId = activeId || list[0]?.id || '';
+    const existing = list.find((p) => p.id === editingProfileId);
+    const baseCrop = { zoom: 1, x: 0, y: 0 };
+    const draft = {
+      ...baseCrop, name: '', signature: '', ...existing,
+      overrides: structuredClone(existing?.overrides || {}),
+    };
+
+    const currentProfile = list.find((p) => p.id === activeId);
+    const choices = [
+      ...list.map((p) => [p.id, p.name + (activeId === p.id ? ' · ' + t('inUse') : '')]),
+      ['', t('newProfile')],
+    ];
+    const chooseSel = makeSelect(t('selectProfile'), choices, existing?.id || '', (id) => {
+      editingProfileId = id;
+      renderActivePage({ forceState: false });
+    });
+
+    const headBtns = [
+      currentProfile ? makeBtn(t('useBuiltIn'), async () => {
+        await rpc('update', { profileId: '' });
+        editingProfileId = null;
+        await refreshFullState(false);
+        renderActivePage({ forceState: false });
+      }, 'btn btn-sm btn-ghost') : null,
+      chooseSel,
+      existing ? makeBtn(t('newProfile'), () => {
+        editingProfileId = '';
+        renderActivePage({ forceState: false });
+      }, 'btn btn-sm') : null,
+    ];
+
+    root.appendChild(el('div', 'pc-section-head',
+      el('div', 'pc-section-title-group',
+        el('h3', 'pc-section-title', t('navProfiles')),
+        el('p', 'pc-section-sub', t('currentProfile', { name: currentProfile?.name || t('default') })),
+      ),
+      el('div', 'pc-controls-row', ...headBtns),
+    ));
+
+    // 左欄：預覽與拖曳上傳
+    const dropzone = el('div', 'pc-dropzone');
+    const designSel = makeSelect(t('previewDesign'),
+      h.meta.catalogue.map((d) => [String(d.idx), h.meta.series[d.b].title + ' · ' + d.title]),
+      String(profilePreviewDesign),
+      (val) => { profilePreviewDesign = Number(val); syncSliders(); schedulePreview(); },
+    );
+
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/png,image/jpeg,image/webp';
+    fileInput.hidden = true;
+
+    const previewCard = el('div', 'pc-profile-preview-card',
+      dropzone,
+      el('label', 'pc-field', el('span', '', t('previewDesign')), designSel),
+    );
+
+    // 右欄：形象表單
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.maxLength = 32;
+    nameInput.value = draft.name;
+    nameInput.placeholder = t('profileNamePh');
+
+    const sigInput = document.createElement('input');
+    sigInput.type = 'text';
+    sigInput.maxLength = 24;
+    sigInput.value = draft.signature;
+    sigInput.placeholder = t('signaturePh');
+
+    const statusNote = el('span', 'pc-card-sub', draft.assetId ? t('replaceHint') : t('uploadHint'));
+    const uploadBtn = makeBtn(draft.assetId ? t('replaceArt') : t('uploadArt'), () => fileInput.click(), 'btn btn-sm');
+
+    const code = () => h.meta.catalogue[profilePreviewDesign].code;
+    const crop = () => draft.overrides[code()] || draft;
+
+    const customCheck = document.createElement('input');
+    customCheck.type = 'checkbox';
+    const sliders = [
+      ['zoom', t('zoom'), 35, 300],
+      ['x', t('offsetX'), -150, 150],
+      ['y', t('offsetY'), -250, 250],
+    ].map(([key, labelText, min, max]) => {
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = String(min);
+      range.max = String(max);
+      const out = document.createElement('output');
+      range.addEventListener('input', () => {
+        crop()[key] = Number(range.value) / (key === 'zoom' ? 100 : 1);
+        syncSliders();
+        schedulePreview();
+      });
+      return { key, range, out, row: el('label', 'pc-slider-row', el('span', '', labelText), range, out) };
+    });
+
+    function syncSliders() {
+      customCheck.checked = Boolean(draft.overrides[code()]);
+      for (const s of sliders) {
+        const val = Math.round(crop()[s.key] * (s.key === 'zoom' ? 100 : 1));
+        s.range.value = String(val);
+        s.out.value = val + (s.key === 'zoom' ? '%' : '');
+      }
+    }
+
+    customCheck.addEventListener('change', () => {
+      if (customCheck.checked) draft.overrides[code()] = { zoom: draft.zoom, x: draft.x, y: draft.y };
+      else delete draft.overrides[code()];
+      syncSliders();
+      schedulePreview();
+    });
+
+    const resetBtn = makeBtn(t('resetCrop'), () => {
+      Object.assign(crop(), baseCrop);
+      syncSliders();
+      schedulePreview();
+    }, 'btn btn-sm btn-ghost');
+
+    let previewTimer = 0;
+    let previewRev = 0;
+    function schedulePreview() {
+      const rev = ++previewRev;
+      clearTimeout(previewTimer);
+      if (!draft.assetId) {
+        dropzone.replaceChildren(makeBtn(t('dropOrSelectArt'), () => fileInput.click(), 'btn btn-sm btn-ghost'));
+        return;
+      }
+      previewTimer = setTimeout(async () => {
+        if (!dropzone.isConnected) return;
+        const cv = document.createElement('canvas');
+        try {
+          const portrait = await engine.resolvePortrait(draft, code(), asset);
+          const rec = engine.buildPreviewRecord({
+            designIdx: profilePreviewDesign,
+            song: '夜行頻率',
+            singer: state.settings.singer || draft.name || '聲嶼',
+            key: '0',
+            score: 99.6,
+            portrait,
+            signature: sigInput.value.trim(),
+          });
+          await engine.renderThumb(cv, rec);
+          if (rev === previewRev && dropzone.isConnected) dropzone.replaceChildren(cv);
+        } catch (err) {
+          if (rev === previewRev) dropzone.replaceChildren(el('span', 'pc-no-art', err.message || t('loadArtFailed')));
+        }
+      }, 90);
+    }
+
+    let uploading = false;
+    async function handleFile(file) {
+      if (!file || uploading) return;
+      uploading = true;
+      saveBtn.disabled = uploadBtn.disabled = true;
+      statusNote.textContent = t('readingArt');
+      try {
+        if (file.size > 15 * 1024 * 1024) throw new Error(t('artTooLarge'));
+        await engine.decodePortrait(file);
+        const { assetId } = await upload(file);
+        draft.assetId = assetId;
+        if (!nameInput.value.trim()) nameInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 32);
+        statusNote.textContent = file.name;
+        uploadBtn.textContent = t('replaceArt');
+        syncSliders();
+        schedulePreview();
+      } catch (err) {
+        statusNote.textContent = err.message || t('loadArtFailed');
+        notify(err, 'error');
+      } finally {
+        uploading = false;
+        saveBtn.disabled = uploadBtn.disabled = false;
+      }
+    }
+
+    fileInput.addEventListener('change', () => { handleFile(fileInput.files[0]); fileInput.value = ''; });
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('is-over'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('is-over'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('is-over');
+      handleFile(e.dataTransfer.files[0]);
+    });
+
+    const saveBtn = makeBtn(t('saveAndUse'), async () => {
+      if (!draft.assetId) throw new Error(t('needArt'));
+      if (!nameInput.value.trim()) { nameInput.focus(); throw new Error(t('needProfileName')); }
+      const saved = await rpc('save-profile', {
+        ...draft, name: nameInput.value.trim(), signature: sigInput.value.trim(),
+      });
+      editingProfileId = saved.id;
+      await rpc('update', { profileId: saved.id });
+      await refreshFullState(false);
+      notify(t('profileSaved'), 'success');
+      renderActivePage({ forceState: false });
+    }, 'btn btn-sm btn-primary');
+
+    const confirmBox = el('div', 'pc-confirm-inline',
+      el('span', '', t('removeProfileHint')),
+      makeBtn(t('cancel'), () => { confirmBox.hidden = true; }, 'btn btn-sm btn-ghost'),
+      makeBtn(t('confirmRemove'), async () => {
+        await rpc('remove-profile', { id: existing.id });
+        editingProfileId = null;
+        await refreshFullState(false);
+        notify(t('profileRemoved'), 'success');
+        renderActivePage({ forceState: false });
+      }, 'btn btn-sm btn-danger'),
+    );
+    confirmBox.hidden = true;
+
+    const removeBtn = existing ? makeBtn(t('removeProfile'), () => { confirmBox.hidden = false; }, 'btn btn-sm btn-ghost') : null;
+
+    const lockSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    lockSvg.setAttribute('viewBox', '0 0 16 16');
+    lockSvg.setAttribute('width', '15');
+    lockSvg.setAttribute('height', '15');
+    lockSvg.setAttribute('aria-hidden', 'true');
+    lockSvg.innerHTML = '<rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/>';
+
+    const formCard = el('div', 'pc-profile-form-card',
+      el('div', 'pc-privacy-note', lockSvg, el('span', '', t('privacyNote'))),
+      el('div', 'pc-field-grid-2',
+        el('label', 'pc-field', el('span', '', t('profileName')), nameInput),
+        el('label', 'pc-field', el('span', '', t('signature')), sigInput),
+      ),
+      el('div', 'pc-controls-row', uploadBtn, fileInput, statusNote),
+      el('div', 'pc-controls-row',
+        el('label', 'practice-check', customCheck, el('span', '', t('perDesignCrop'))),
+        resetBtn,
+      ),
+      ...sliders.map((s) => s.row),
+      el('div', 'pc-controls-row', saveBtn, removeBtn),
+      confirmBox,
+    );
+
+    root.appendChild(el('div', 'pc-profiles-layout', previewCard, formCard));
+
+    // 下方：發卡系列與期間限定卡片
+    const cfg = state.settings;
+    const poolGroups = [['all', t('allSeries')], ...h.meta.series.map((s) => [String(s.index), s.title])];
+    const poolSel = makeSelect(t('poolSeries'), poolGroups, cfg.pool || 'all', updatePoolUI);
+    const startInput = document.createElement('input');
+    startInput.type = 'datetime-local';
+    startInput.value = localTimeInput(cfg.startAt);
+    const endInput = document.createElement('input');
+    endInput.type = 'datetime-local';
+    endInput.value = localTimeInput(cfg.endAt);
+    const poolHint = el('p', 'pc-card-sub', '');
+    const poolStatus = el('span', 'pc-card-sub', '');
+
+    function updatePoolUI() {
+      const isAll = poolSel.value === 'all';
+      startInput.disabled = endInput.disabled = isAll;
+      poolHint.textContent = isAll ? t('poolAllHint') : t('poolLimitedHint');
+    }
+    function describePool(s) {
+      const name = poolGroups.find((g) => g[0] === String(s.pool))?.[1] || t('allSeries');
+      const hasPeriod = s.startAt || s.endAt;
+      let flag = '';
+      if (hasPeriod && s.pool !== 'all') {
+        if (s.startAt && Date.parse(s.startAt) > Date.now()) flag = ' · ' + t('periodUpcoming');
+        else if (s.endAt && Date.parse(s.endAt) <= Date.now()) flag = ' · ' + t('periodEnded');
+        else flag = ' · ' + t('periodActive');
+      }
+      poolStatus.textContent = name + flag;
+    }
+
+    const applyPoolBtn = makeBtn(t('applyPool'), async () => {
+      if (!startInput.reportValidity() || !endInput.reportValidity()) return;
+      const toIso = (f) => (poolSel.value !== 'all' && f.value ? new Date(f.value).toISOString() : '');
+      const startAt = toIso(startInput);
+      const endAt = toIso(endInput);
+      if (startAt && endAt && startAt >= endAt) throw new Error(t('invalidPeriod'));
+      const patch = { pool: poolSel.value, startAt, endAt };
+      await rpc('update', patch);
+      Object.assign(cfg, patch);
+      describePool(patch);
+      startInput.value = localTimeInput(startAt);
+      endInput.value = localTimeInput(endAt);
+      notify(t('poolSaved'), 'success');
+    }, 'btn btn-sm btn-primary');
+
+    updatePoolUI();
+    describePool(cfg);
+
+    root.appendChild(el('div', 'pc-pool-card',
+      el('div', 'pc-controls-row',
+        el('h3', 'pc-section-title', t('poolTitle')),
+        poolStatus,
+      ),
+      el('div', 'pc-pool-grid',
+        el('label', 'pc-field', el('span', '', t('poolSeries')), poolSel),
+        el('label', 'pc-field', el('span', '', t('periodStart')), startInput),
+        el('label', 'pc-field', el('span', '', t('periodEnd')), endInput),
+        applyPoolBtn,
+      ),
+      poolHint,
+    ));
+
+    syncSliders();
+    schedulePreview();
+  }
+
+  // ⑥ 試抽（完整調整表單＋3D 互動預覽）
+  async function renderDemoPage(root, engine, state, h) {
+    if (!demoState.stats) demoState.stats = engine.detailsFromTotal(demoState.score, demoState.song);
+    const activeProfile = (state.profiles || []).find((p) => p.id === state.settings.profileId);
+    if (!demoState.initializedSinger) {
+      demoState.singer = state.settings.singer || activeProfile?.name || '演唱者';
+      demoState.initializedSinger = true;
+    }
+    if (!demoState.customArt && activeProfile?.assetId) {
+      try {
+        const resolved = await engine.resolvePortrait(activeProfile, h.meta.catalogue[demoState.designIdx].code, asset);
+        if (resolved) demoState.customArt = { ...resolved, overrides: activeProfile.overrides, signature: activeProfile.signature, name: activeProfile.name };
+      } catch (_) { /* 退回內建立繪 */ }
+    }
+
+    // 左欄表單元件
+    const songInput = document.createElement('input');
+    songInput.type = 'text';
+    songInput.maxLength = 22;
+    songInput.value = demoState.song;
+
+    const singerInput = document.createElement('input');
+    singerInput.type = 'text';
+    singerInput.maxLength = 12;
+    singerInput.value = demoState.singer;
+
+    const keyItems = [];
+    for (let k = -12; k <= 12; k++) {
+      const val = k > 0 ? '+' + k : String(k);
+      keyItems.push([val, k === 0 ? t('originalKey') : val]);
+    }
+    const keySel = makeSelect(t('keyLabel'), keyItems, demoState.key);
+
+    const totalInput = document.createElement('input');
+    totalInput.type = 'number';
+    totalInput.className = 'pc-demo-total-input';
+    totalInput.min = '0';
+    totalInput.max = '100';
+    totalInput.step = '0.01';
+    totalInput.value = demoState.score.toFixed(2);
+    totalInput.id = 'pc-demo-total-input';
+
+    const rankEl = el('div', 'pc-demo-rank');
+
+    const metersHost = el('div', 'pc-demo-meters');
+    const meterInputs = h.meta.detailLabels.map((labelText, i) => {
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = '0'; range.max = '100'; range.step = '0.01';
+      range.setAttribute('aria-label', labelText);
+      const num = document.createElement('input');
+      num.type = 'number';
+      num.min = '0'; num.max = '100'; num.step = '0.01';
+      num.setAttribute('aria-label', labelText);
+      metersHost.appendChild(el('label', 'pc-demo-meter-row', el('span', '', labelText), range, num));
+      return { range, num, index: i };
+    });
+
+    const presetsHost = el('div', 'pc-demo-presets');
+    const presetScores = [54.45, 68.12, 81.65, 91.35, 97.4, 99.6];
+    const presetBtns = h.meta.grades.map((g, i) => {
+      const b = el('button', 'pc-preset-btn', el('span', '', g.id), el('small', '', g.min + '+'));
+      b.type = 'button';
+      b.title = g.material + ' · ' + g.min + '+';
+      b.addEventListener('click', () => {
+        demoState.stats = engine.detailsFromTotal(presetScores[i], demoState.song);
+        syncDemoNumbers();
+      });
+      presetsHost.appendChild(b);
+      return b;
+    });
+
+    const poolItems = [
+      ['all', t('poolAllRandom')],
+      ['fixed', t('poolFixedDesign')],
+      ...h.meta.series.map((s) => [String(s.index), s.title + ' · ' + t('poolRandom')]),
+    ];
+    const poolSel = makeSelect(t('drawPool'), poolItems, demoState.pool, (val) => {
+      demoState.pool = val;
+      if (!Number.isNaN(Number(val))) {
+        const idx = h.meta.catalogue.findIndex((d) => d.b === Number(val));
+        if (idx >= 0) { demoState.designIdx = idx; refresh3DPreview(); }
+      }
+    });
+
+    const drawBtn = makeBtn(t('simulateDraw'), () => runSimulatedDraw(), 'btn btn-sm btn-primary');
+
+    const formCard = el('div', 'pc-demo-form-card',
+      el('div', 'pc-demo-basics',
+        el('label', 'pc-field', el('span', '', t('songLabel')), songInput),
+        el('label', 'pc-field', el('span', '', t('singer')), singerInput),
+        el('label', 'pc-field', el('span', '', t('keyLabel')), keySel),
+      ),
+      el('div', 'pc-demo-score-bar',
+        el('div', 'pc-demo-score-left', el('label', '', t('simTotal')), totalInput),
+        rankEl,
+      ),
+      metersHost,
+      presetsHost,
+      el('div', 'pc-demo-draw-row',
+        el('label', 'pc-field', el('span', '', t('drawPool')), poolSel),
+        drawBtn,
+      ),
+      el('p', 'pc-card-sub', t('demoNote')),
+    );
+
+    // 右欄 3D 預覽舞台
+    const leftSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>';
+    const rightSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7"/></svg>';
+    const prevBtn = el('button', 'pc-demo-arrow');
+    prevBtn.type = 'button'; prevBtn.innerHTML = leftSvg; prevBtn.setAttribute('aria-label', t('prevDesign'));
+    const nextBtn = el('button', 'pc-demo-arrow');
+    nextBtn.type = 'button'; nextBtn.innerHTML = rightSvg; nextBtn.setAttribute('aria-label', t('nextDesign'));
+
+    const host3D = el('div', 'pc-demo-host');
+    host3D.tabIndex = 0;
+    host3D.setAttribute('role', 'button');
+    host3D.setAttribute('aria-label', t('previewAria'));
+    host3D.title = t('previewAria');
+
+    const viewport = el('div', 'pc-demo-viewport', prevBtn, host3D, nextBtn);
+
+    const captionEl = el('div', 'pc-demo-caption');
+    const depthRange = document.createElement('input');
+    depthRange.type = 'range';
+    depthRange.min = '0'; depthRange.max = '150'; depthRange.step = '5';
+    depthRange.value = String(state.settings.depth ?? 100);
+    const depthOut = document.createElement('output');
+    depthOut.textContent = depthRange.value + '%';
+    const depthWrap = el('label', 'pc-demo-depth', el('span', '', t('depth')), depthRange, depthOut);
+    depthWrap.hidden = !h.meta.hasWebGL;
+
+    const artFileInput = document.createElement('input');
+    artFileInput.type = 'file';
+    artFileInput.accept = 'image/png,image/webp,image/jpeg';
+    artFileInput.hidden = true;
+
+    const uploadTempBtn = makeBtn(demoState.customArt ? t('replaceArt') : t('uploadArt'), () => artFileInput.click(), 'btn btn-sm btn-ghost');
+    const flipBtn = makeBtn(t('viewBack'), () => engine.flip(), 'btn btn-sm btn-ghost');
+    const zoomBtn = makeBtn(t('zoomInspect'), () => openTheatreRecord(buildDemoRecord(false), { play: false, drawAgain: runSimulatedDraw }), 'btn btn-sm btn-ghost');
+
+    // 臨時立繪裁切面板
+    const tempFileLabel = el('span', '', demoState.customArt?.name || '');
+    const adjustControls = [
+      ['zoom', t('zoom'), 35, 300, 100],
+      ['x', t('offsetX'), -80, 80, 0],
+      ['y', t('offsetY'), -100, 100, 0],
+    ].map(([key, labelText, min, max, def]) => {
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = String(min); range.max = String(max);
+      const val = demoState.customArt
+        ? Math.round((demoState.customArt[key] ?? (key === 'zoom' ? 1 : 0)) * (key === 'zoom' ? 100 : 1))
+        : def;
+      range.value = String(val);
+      const out = document.createElement('output');
+      out.textContent = val + (key === 'zoom' ? '%' : '');
+      range.addEventListener('input', () => {
+        out.textContent = range.value + (key === 'zoom' ? '%' : '');
+        if (demoState.customArt) {
+          demoState.customArt[key] = Number(range.value) / (key === 'zoom' ? 100 : 1);
+          refresh3DPreview(60);
+        }
+      });
+      return { key, range, out, def, row: el('label', 'pc-slider-row', el('span', '', labelText), range, out) };
+    });
+
+    const adjustBox = el('div', 'pc-demo-adjust',
+      el('div', 'pc-demo-adjust-head',
+        tempFileLabel,
+        el('div', 'pc-controls-row',
+          makeBtn(t('resetCrop'), () => {
+            for (const c of adjustControls) {
+              c.range.value = String(c.def);
+              c.out.textContent = c.def + (c.key === 'zoom' ? '%' : '');
+              if (demoState.customArt) demoState.customArt[c.key] = c.key === 'zoom' ? 1 : 0;
+            }
+            refresh3DPreview(30);
+          }, 'btn btn-sm btn-ghost'),
+          makeBtn(t('removeArt'), () => {
+            demoState.customArt = null;
+            adjustBox.hidden = true;
+            uploadTempBtn.textContent = t('uploadArt');
+            refresh3DPreview(30);
+          }, 'btn btn-sm btn-ghost'),
+        ),
+      ),
+      ...adjustControls.map((c) => c.row),
+    );
+    adjustBox.hidden = !demoState.customArt;
+
+    const stageCard = el('div', 'pc-demo-stage-card',
+      viewport,
+      el('div', 'pc-demo-caption-bar', captionEl, depthWrap),
+      el('div', 'pc-demo-actions', uploadTempBtn, artFileInput, flipBtn, zoomBtn),
+      adjustBox,
+    );
+
+    root.appendChild(el('div', 'pc-demo-layout', formCard, stageCard));
+
+    // 互動邏輯
+    function nextDesign(delta) {
+      const scope = demoState.pool;
+      const available = h.meta.catalogue.map((d) => d.idx).filter((idx) => Number.isNaN(Number(scope)) || h.meta.catalogue[idx].b === Number(scope));
+      const pos = available.indexOf(demoState.designIdx);
+      return available[(pos + delta + available.length) % available.length];
+    }
+
+    function randomDesign() {
+      const scope = demoState.pool;
+      if (scope === 'fixed') return demoState.designIdx;
+      const b = scope === 'all' ? Math.floor(Math.random() * h.meta.series.length) : Number(scope);
+      const opts = h.meta.catalogue.filter((d) => d.b === b);
+      return opts[Math.floor(Math.random() * opts.length)].idx;
+    }
+
+    function buildDemoRecord(forIssue = false, idxOverride = null) {
+      const idx = idxOverride ?? demoState.designIdx;
+      const d = h.meta.catalogue[idx];
+      const score = engine.totalFromDetails(demoState.stats);
+      const g = engine.gradeFor(score);
+      let edId = h.meta.editions[g.tier].id;
+      let number = 0;
+      if (forIssue) {
+        const songName = demoState.song.trim() || '無題';
+        const available = h.meta.editions.filter((e) => e.min <= score && (demoState.stockCount.get(engine.poolKey(songName, d.code, e.id)) || 0) < e.cap);
+        if (available.length) {
+          let r = Math.random() * available.reduce((s, e) => s + e.weight, 0);
+          const picked = available.find((e) => (r -= e.weight) < 0) || available[0];
+          edId = picked.id;
+          const pk = engine.poolKey(songName, d.code, edId);
+          number = 1 + (demoState.stockCount.get(pk) || 0);
+          demoState.stockCount.set(pk, number);
+        }
+        demoState.simCount++;
+      }
+      return engine.buildPreviewRecord({
+        designIdx: idx,
+        song: demoState.song,
+        singer: demoState.singer,
+        key: demoState.key,
+        score,
+        stats: demoState.stats,
+        portrait: demoState.customArt,
+        editionId: edId,
+        number,
+        sample: true,
+        mintId: 'SIM' + String(demoState.simCount + 1).padStart(5, '0'),
+      });
+    }
+
+    function runSimulatedDraw() {
+      const pickedIdx = randomDesign();
+      demoState.designIdx = pickedIdx;
+      const rec = buildDemoRecord(true, pickedIdx);
+      openTheatreRecord(rec, { play: true, auto: false, drawAgain: runSimulatedDraw }).catch(notify);
+    }
+
+    let previewDebounce = 0;
+    function refresh3DPreview(delay = 0) {
+      clearTimeout(previewDebounce);
+      const d = h.meta.catalogue[demoState.designIdx];
+      captionEl.replaceChildren(el('small', '', h.meta.series[d.b].title), el('span', '', d.title));
+      previewDebounce = setTimeout(() => {
+        if (!host3D.isConnected || theatreOpen) return;
+        engine.showPreview(buildDemoRecord(false)).catch((err) => notify(err, 'error'));
+      }, delay);
+    }
+
+    function syncDemoNumbers(skipEl = null) {
+      const total = engine.totalFromDetails(demoState.stats);
+      demoState.score = total;
+      const g = engine.gradeFor(total);
+      if (skipEl !== totalInput) totalInput.value = total.toFixed(2);
+      rankEl.replaceChildren(makeGradeBadge(engine, g.id), el('span', '', g.material));
+      for (const m of meterInputs) {
+        const v = demoState.stats[m.index];
+        m.range.value = String(v);
+        if (skipEl !== m.num) m.num.value = v.toFixed(2);
+      }
+      presetBtns.forEach((b, i) => b.setAttribute('aria-pressed', g.tier === i ? 'true' : 'false'));
+      refresh3DPreview(100);
+    }
+
+    songInput.addEventListener('input', () => { demoState.song = songInput.value; refresh3DPreview(160); });
+    singerInput.addEventListener('input', () => { demoState.singer = singerInput.value; refresh3DPreview(160); });
+    keySel.addEventListener('change', () => { demoState.key = keySel.value; refresh3DPreview(80); });
+
+    totalInput.addEventListener('input', () => {
+      if (totalInput.value === '') return;
+      demoState.stats = engine.detailsFromTotal(totalInput.value, demoState.song);
+      syncDemoNumbers(totalInput);
+    });
+    totalInput.addEventListener('blur', () => { totalInput.value = demoState.score.toFixed(2); });
+
+    for (const m of meterInputs) {
+      const onChange = (src) => {
+        if (src.value === '') return;
+        demoState.stats[m.index] = engine.normaliseScore(src.value);
+        syncDemoNumbers(src);
+      };
+      m.range.addEventListener('input', () => onChange(m.range));
+      m.num.addEventListener('input', () => onChange(m.num));
+      m.num.addEventListener('blur', () => syncDemoNumbers());
+    }
+
+    prevBtn.addEventListener('click', () => { demoState.designIdx = nextDesign(-1); refresh3DPreview(); });
+    nextBtn.addEventListener('click', () => { demoState.designIdx = nextDesign(1); refresh3DPreview(); });
+
+    depthRange.addEventListener('input', () => {
+      const n = Number(depthRange.value);
+      depthOut.textContent = n + '%';
+      engine.setDepth(n);
+    });
+    depthRange.addEventListener('change', () => {
+      rpc('update', { depth: Number(depthRange.value) }).catch((e) => notify(e, 'error'));
+    });
+
+    async function loadTempPortrait(file) {
+      if (!file) return;
+      try {
+        const pic = await engine.decodePortrait(file);
+        demoState.customArt = pic;
+        tempFileLabel.textContent = pic.name || file.name;
+        uploadTempBtn.textContent = t('replaceArt');
+        adjustBox.hidden = false;
+        for (const c of adjustControls) {
+          c.range.value = String(c.def);
+          c.out.textContent = c.def + (c.key === 'zoom' ? '%' : '');
+        }
+        refresh3DPreview(30);
+      } catch (err) {
+        notify(err, 'error');
+      }
+    }
+
+    artFileInput.addEventListener('change', () => { loadTempPortrait(artFileInput.files[0]); artFileInput.value = ''; });
+    viewport.addEventListener('dragover', (e) => { e.preventDefault(); viewport.classList.add('is-over'); });
+    viewport.addEventListener('dragleave', () => viewport.classList.remove('is-over'));
+    viewport.addEventListener('drop', (e) => {
+      e.preventDefault();
+      viewport.classList.remove('is-over');
+      loadTempPortrait(e.dataTransfer.files[0]);
+    });
+
+    engine.setDepth(state.settings.depth ?? 100);
+    engine.mountPreview(host3D, {
+      onFlip: (isBack) => {
+        demoState.backSide = isBack;
+        flipBtn.textContent = isBack ? t('viewFront') : t('viewBack');
+      },
+    });
+    syncDemoNumbers();
+  }
+
+  // ⑦ OBS 排版模式（16:9 透明預覽畫布、拖曳／四角縮放、中線／三分線吸附、復原重做、即時 OBS 測試）
+  let layoutHistory = null;
+  let layoutPreviewMode = 'card'; // 'card' | 'pack'
+  let layoutTestSession = '';
+
+  function stopLayoutTestObs() {
+    if (!layoutTestSession) return;
+    SocketClient.send('practice-card:relay', { kind: 'stop', session: layoutTestSession });
+    layoutTestSession = '';
+  }
+
+  function renderLayoutPage(root, engine, state, h) {
+    if (!layoutHistory) {
+      layoutHistory = window.PreviewLayout?.createHistory
+        ? window.PreviewLayout.createHistory(50)
+        : {
+            _s: [], _i: -1,
+            push(v) { this._s = this._s.slice(0, this._i + 1); this._s.push(v); this._i = this._s.length - 1; },
+            canUndo() { return this._i > 0; },
+            canRedo() { return this._i >= 0 && this._i < this._s.length - 1; },
+            undo() { return this.canUndo() ? this._s[--this._i] : null; },
+            redo() { return this.canRedo() ? this._s[++this._i] : null; },
+          };
+    }
+
+    const cur = {
+      x: Number.isFinite(state.settings.obsX) ? state.settings.obsX : 0,
+      y: Number.isFinite(state.settings.obsY) ? state.settings.obsY : 0,
+      scale: Number.isFinite(state.settings.obsScale) ? state.settings.obsScale : 100,
+    };
+    const clampVal = (v, min, max) => Math.max(min, Math.min(max, v));
+    const round1 = (v) => Math.round(v * 10) / 10;
+    const samePos = (a, b) => a && b && a.x === b.x && a.y === b.y && a.scale === b.scale;
+
+    let saveTimer = 0;
+    function commitToServer(next, immediate = false) {
+      Object.assign(state.settings, { obsX: next.x, obsY: next.y, obsScale: next.scale });
+      if (settings) Object.assign(settings, { obsX: next.x, obsY: next.y, obsScale: next.scale });
+      if (layoutTestSession) {
+        SocketClient.send('practice-card:relay', {
+          kind: 'layout', session: layoutTestSession, x: next.x, y: next.y, scale: next.scale,
+        });
+      }
+      clearTimeout(saveTimer);
+      const send = () => rpc('update', { obsX: next.x, obsY: next.y, obsScale: next.scale }).catch((e) => notify(e, 'error'));
+      if (immediate) send();
+      else saveTimer = setTimeout(send, 120);
+    }
+
+    const readoutEl = el('p', 'pc-section-sub', '');
+
+    const undoBtn = makeBtn(t('layoutUndo'), () => {
+      const prev = layoutHistory.undo();
+      if (!prev) return;
+      Object.assign(cur, prev);
+      syncVisuals();
+      commitToServer(cur, true);
+    }, 'btn btn-sm btn-ghost');
+
+    const redoBtn = makeBtn(t('layoutRedo'), () => {
+      const next = layoutHistory.redo();
+      if (!next) return;
+      Object.assign(cur, next);
+      syncVisuals();
+      commitToServer(cur, true);
+    }, 'btn btn-sm btn-ghost');
+
+    const applyPreset = (x, y, scale) => {
+      const before = { ...cur };
+      cur.x = x; cur.y = y; cur.scale = scale;
+      if (!samePos(before, cur)) {
+        if (!layoutHistory.canUndo()) layoutHistory.push(before);
+        layoutHistory.push({ ...cur });
+      }
+      syncVisuals();
+      commitToServer(cur, true);
+    };
+
+    const leftPreset = makeBtn(t('layoutLeft'), () => applyPreset(-28, 0, 85), 'btn btn-sm btn-ghost');
+    const centerPreset = makeBtn(t('layoutCenter'), () => applyPreset(0, 0, 100), 'btn btn-sm btn-ghost');
+    const rightPreset = makeBtn(t('layoutRight'), () => applyPreset(28, 0, 85), 'btn btn-sm btn-ghost');
+    const resetBtn = makeBtn(t('layoutReset'), () => applyPreset(0, 0, 100), 'btn btn-sm btn-ghost');
+
+    const modeSeg = el('div', 'segmented');
+    const cardModeBtn = el('button', layoutPreviewMode === 'card' ? 'active' : '', t('layoutModeCard'));
+    const packModeBtn = el('button', layoutPreviewMode === 'pack' ? 'active' : '', t('layoutModePack'));
+    cardModeBtn.type = packModeBtn.type = 'button';
+    modeSeg.append(cardModeBtn, packModeBtn);
+
+    const testObsBtn = makeBtn(layoutTestSession ? t('stopObsShow') : t('layoutTestObs'), async () => {
+      if (layoutTestSession) {
+        stopLayoutTestObs();
+        testObsBtn.textContent = t('layoutTestObs');
+        return;
+      }
+      if (!state.settings.obs) {
+        await rpc('update', { obs: true });
+        state.settings.obs = true;
+        if (settings) settings.obs = true;
+        obsCheck.checked = true;
+        if (ui('obs')) ui('obs').checked = true;
+        if (ui('duration')) ui('duration').hidden = false;
+      }
+      const sampleRec = engine.buildPreviewRecord({
+        designIdx: demoState.designIdx ?? 4,
+        song: demoState.song || '夜行頻率',
+        singer: state.settings.singer || '演唱者',
+        key: '0',
+        score: 98.4,
+        sample: true,
+      });
+      layoutTestSession = (crypto.randomUUID?.() || (Date.now() + '-' + Math.random()));
+      SocketClient.send('practice-card:relay', {
+        kind: 'start',
+        session: layoutTestSession,
+        play: false,
+        depth: state.settings.depth ?? 100,
+        card: { spec: sampleRec.spec, portrait: null },
+        layout: { ...cur },
+      });
+      testObsBtn.textContent = t('stopObsShow');
+      notify(t('layoutTestSent'), 'success');
+    }, 'btn btn-sm btn-primary');
+
+    root.appendChild(el('div', 'pc-section-head',
+      el('div', 'pc-section-title-group',
+        el('h3', 'pc-section-title', t('navLayout')),
+        readoutEl,
+      ),
+      el('div', 'pc-controls-row', leftPreset, centerPreset, rightPreset, undoBtn, redoBtn, resetBtn, modeSeg, testObsBtn),
+    ));
+
+    // 16:9 預覽畫布
+    const guideV50 = el('div', 'pc-layout-guide pc-layout-guide--v'); guideV50.style.left = '50%';
+    const guideV33 = el('div', 'pc-layout-guide pc-layout-guide--v'); guideV33.style.left = '33.333%';
+    const guideV67 = el('div', 'pc-layout-guide pc-layout-guide--v'); guideV67.style.left = '66.667%';
+    const guideH50 = el('div', 'pc-layout-guide pc-layout-guide--h'); guideH50.style.top = '50%';
+    const guideH33 = el('div', 'pc-layout-guide pc-layout-guide--h'); guideH33.style.top = '33.333%';
+    const guideH67 = el('div', 'pc-layout-guide pc-layout-guide--h'); guideH67.style.top = '66.667%';
+    const gridEl = el('div', 'pc-layout-grid', guideV50, guideV33, guideV67, guideH50, guideH33, guideH67);
+    const hostRef = el('div', 'pc-layout-host-ref', t('layoutHostRef'));
+
+    const innerBox = el('div', 'pc-layout-item-inner');
+    const itemTag = el('span', 'pc-layout-item-tag', '');
+    const pouchBounds = el('div', 'pc-layout-pouch-bounds');
+    const handles = ['nw', 'ne', 'sw', 'se'].map((dir) => {
+      const hd = el('div', 'pc-layout-handle pc-layout-handle--' + dir);
+      hd.dataset.handle = dir;
+      return hd;
+    });
+
+    const itemEl = el('div', 'pc-layout-item', pouchBounds, innerBox, itemTag, ...handles);
+    const canvasEl = el('div', 'pc-layout-canvas', gridEl, hostRef, itemEl);
+    canvasEl.tabIndex = 0;
+    canvasEl.setAttribute('aria-label', t('layoutCanvasAria'));
+
+    // 繪製縮圖或卡包進卡片框
+    function paintPreviewContent() {
+      innerBox.replaceChildren();
+      if (layoutPreviewMode === 'pack') {
+        innerBox.appendChild(makePackVisual(engine, 'LR'));
+      } else {
+        const cv = document.createElement('canvas');
+        innerBox.appendChild(cv);
+        const rec = engine.buildPreviewRecord({
+          designIdx: demoState.designIdx ?? 4,
+          song: demoState.song || '夜行頻率',
+          singer: state.settings.singer || '演唱者',
+          key: '0',
+          score: 98.4,
+        });
+        engine.renderThumb(cv, rec).catch(() => {});
+      }
+      cardModeBtn.classList.toggle('active', layoutPreviewMode === 'card');
+      packModeBtn.classList.toggle('active', layoutPreviewMode === 'pack');
+    }
+    cardModeBtn.addEventListener('click', () => { layoutPreviewMode = 'card'; paintPreviewContent(); });
+    packModeBtn.addEventListener('click', () => { layoutPreviewMode = 'pack'; paintPreviewContent(); });
+
+    // 下方微調滑桿列
+    const makeSlider = (key, labelText, min, max, step, suffix) => {
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = String(min); range.max = String(max); range.step = String(step);
+      const out = document.createElement('output');
+      let dragStart = null;
+      range.addEventListener('pointerdown', () => { dragStart = { ...cur }; });
+      range.addEventListener('input', () => {
+        cur[key] = Number(range.value);
+        syncVisuals();
+        commitToServer(cur, false);
+      });
+      range.addEventListener('change', () => {
+        if (dragStart && !samePos(dragStart, cur)) {
+          if (!layoutHistory.canUndo()) layoutHistory.push(dragStart);
+          layoutHistory.push({ ...cur });
+        }
+        dragStart = null;
+        syncVisuals();
+        commitToServer(cur, true);
+      });
+      return { key, range, out, suffix, row: el('label', 'pc-slider-row', el('span', '', labelText), range, out) };
+    };
+
+    const sX = makeSlider('x', t('layoutPosX'), -50, 50, 0.5, '%');
+    const sY = makeSlider('y', t('layoutPosY'), -50, 50, 0.5, '%');
+    const sScale = makeSlider('scale', t('layoutSize'), 40, 140, 1, '%');
+
+    // 底部 OBS 同步開關與停留秒數
+    const obsCheck = document.createElement('input');
+    obsCheck.type = 'checkbox';
+    obsCheck.checked = !!state.settings.obs;
+    obsCheck.addEventListener('change', async () => {
+      try {
+        const updated = await rpc('update', { obs: obsCheck.checked });
+        Object.assign(state.settings, updated);
+        if (settings) Object.assign(settings, updated);
+        if (ui('obs')) ui('obs').checked = !!updated.obs;
+        if (ui('duration')) ui('duration').hidden = !updated.obs;
+        if (!updated.obs) { stopLayoutTestObs(); testObsBtn.textContent = t('layoutTestObs'); }
+      } catch (e) {
+        obsCheck.checked = !!state.settings.obs;
+        notify(e, 'error');
+      }
+    });
+
+    const holdInput = document.createElement('input');
+    holdInput.type = 'number';
+    holdInput.min = '2'; holdInput.max = '60'; holdInput.step = '1';
+    holdInput.value = String(state.settings.holdSeconds ?? 9);
+    holdInput.addEventListener('change', async () => {
+      const val = holdInput.valueAsNumber;
+      if (!Number.isFinite(val) || !holdInput.validity.valid) {
+        holdInput.value = String(state.settings.holdSeconds ?? 9);
+        return;
+      }
+      try {
+        const updated = await rpc('update', { holdSeconds: val });
+        Object.assign(state.settings, updated);
+        if (settings) Object.assign(settings, updated);
+        if (ui('hold')) ui('hold').value = String(updated.holdSeconds);
+      } catch (e) {
+        holdInput.value = String(state.settings.holdSeconds ?? 9);
+        notify(e, 'error');
+      }
+    });
+
+    function clearGuides() {
+      for (const g of [guideV50, guideV33, guideV67, guideH50, guideH33, guideH67]) g.classList.remove('is-active');
+    }
+
+    function syncVisuals() {
+      canvasEl.style.setProperty('--obs-x', String(cur.x));
+      canvasEl.style.setProperty('--obs-y', String(cur.y));
+      canvasEl.style.setProperty('--obs-scale', String(cur.scale));
+      const xStr = (cur.x > 0 ? '+' : '') + cur.x.toFixed(cur.x % 1 ? 1 : 0) + '%';
+      const yStr = (cur.y > 0 ? '+' : '') + cur.y.toFixed(cur.y % 1 ? 1 : 0) + '%';
+      sX.range.value = String(cur.x); sX.out.value = xStr;
+      sY.range.value = String(cur.y); sY.out.value = yStr;
+      sScale.range.value = String(cur.scale); sScale.out.value = cur.scale + '%';
+      const pxX = Math.round((cur.x / 100) * 1920);
+      const pxY = Math.round((cur.y / 100) * 1080);
+      readoutEl.textContent = cur.x === 0 && cur.y === 0 && cur.scale === 100
+        ? t('layoutReadoutDefault')
+        : `X ${xStr} (${pxX >= 0 ? '+' : ''}${pxX}px) · Y ${yStr} (${pxY >= 0 ? '+' : ''}${pxY}px) · ${cur.scale}%`;
+      itemTag.textContent = `${xStr}, ${yStr} · ${cur.scale}%`;
+      undoBtn.disabled = !layoutHistory.canUndo();
+      redoBtn.disabled = !layoutHistory.canRedo();
+      resetBtn.disabled = cur.x === 0 && cur.y === 0 && cur.scale === 100;
+    }
+
+    // 拖曳移動與四角等比縮放
+    let gesture = null;
+    const SNAP_PCT = 1.6;
+    const snapLinesX = [
+      { target: 0, el: guideV50 },
+      { target: -16.7, el: guideV33 },
+      { target: 16.7, el: guideV67 },
+    ];
+    const snapLinesY = [
+      { target: 3, el: guideH50 },
+      { target: -13.7, el: guideH33 },
+      { target: 19.7, el: guideH67 },
+    ];
+
+    itemEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      canvasEl.focus({ preventScroll: true });
+      const handle = e.target.closest('[data-handle]')?.dataset.handle || null;
+      const rect = canvasEl.getBoundingClientRect();
+      gesture = {
+        id: e.pointerId,
+        handle,
+        startX: e.clientX,
+        startY: e.clientY,
+        orig: { ...cur },
+        rect,
+      };
+      itemEl.setPointerCapture?.(e.pointerId);
+    });
+
+    itemEl.addEventListener('pointermove', (e) => {
+      if (!gesture || e.pointerId !== gesture.id) return;
+      clearGuides();
+      if (gesture.handle) {
+        const dx = e.clientX - gesture.startX;
+        const dy = e.clientY - gesture.startY;
+        const signX = gesture.handle.includes('w') ? -1 : 1;
+        const signY = gesture.handle.includes('n') ? -1 : 1;
+        const deltaPx = (dx * signX + dy * signY) * 0.5;
+        const baseH = gesture.rect.height * 0.5;
+        const nextScale = Math.round(clampVal(gesture.orig.scale + (deltaPx / Math.max(40, baseH)) * 200, 40, 140));
+        cur.scale = nextScale;
+      } else {
+        const dxPct = ((e.clientX - gesture.startX) / Math.max(1, gesture.rect.width)) * 100;
+        const dyPct = ((e.clientY - gesture.startY) / Math.max(1, gesture.rect.height)) * 100;
+        let nx = clampVal(round1(gesture.orig.x + dxPct), -50, 50);
+        let ny = clampVal(round1(gesture.orig.y + dyPct), -50, 50);
+        if (!e.altKey) {
+          for (const g of snapLinesX) {
+            if (Math.abs(nx - g.target) <= SNAP_PCT) { nx = g.target; g.el.classList.add('is-active'); break; }
+          }
+          for (const g of snapLinesY) {
+            if (Math.abs(ny - g.target) <= SNAP_PCT) { ny = g.target; g.el.classList.add('is-active'); break; }
+          }
+        }
+        cur.x = nx;
+        cur.y = ny;
+      }
+      syncVisuals();
+      commitToServer(cur, false);
+    });
+
+    const endGesture = (e) => {
+      if (!gesture || (e.pointerId != null && e.pointerId !== gesture.id)) return;
+      const orig = gesture.orig;
+      gesture = null;
+      clearGuides();
+      if (!samePos(orig, cur)) {
+        if (!layoutHistory.canUndo()) layoutHistory.push(orig);
+        layoutHistory.push({ ...cur });
+        commitToServer(cur, true);
+      }
+      syncVisuals();
+    };
+    itemEl.addEventListener('pointerup', endGesture);
+    itemEl.addEventListener('pointercancel', endGesture);
+
+    // 鍵盤微調（方向鍵 1%，Shift+方向鍵 5%，Ctrl+Z/Y 復原重做）
+    canvasEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        (e.shiftKey ? redoBtn : undoBtn).click();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redoBtn.click();
+        return;
+      }
+      const step = e.shiftKey ? 5 : 1;
+      let dx = 0, dy = 0;
+      if (e.key === 'ArrowLeft') dx = -step;
+      else if (e.key === 'ArrowRight') dx = step;
+      else if (e.key === 'ArrowUp') dy = -step;
+      else if (e.key === 'ArrowDown') dy = step;
+      else return;
+      e.preventDefault();
+      const orig = { ...cur };
+      cur.x = round1(clampVal(cur.x + dx, -50, 50));
+      cur.y = round1(clampVal(cur.y + dy, -50, 50));
+      if (!samePos(orig, cur)) {
+        if (!layoutHistory.canUndo()) layoutHistory.push(orig);
+        layoutHistory.push({ ...cur });
+        syncVisuals();
+        commitToServer(cur, true);
+      }
+    });
+
+    root.appendChild(el('div', 'pc-layout-card-panel',
+      el('div', 'pc-layout-canvas-wrap', canvasEl),
+      el('div', 'pc-layout-sliders', sX.row, sY.row, sScale.row),
+      el('div', 'pc-layout-footer-bar',
+        el('div', 'pc-controls-row',
+          el('label', 'practice-check', obsCheck, el('span', '', t('obs'))),
+          el('label', 'pc-layout-hold-inline', el('span', '', t('hold')), holdInput),
+        ),
+        el('span', 'pc-card-sub', t('layoutHint')),
+      ),
+    ));
+
+    paintPreviewContent();
+    syncVisuals();
+    window.ObsLiveBackdrop?.refresh?.();
+  }
+
+  let renderToken = 0;
+  async function renderActivePage({ forceState = false } = {}) {
+    const body = ui('view-body');
+    if (!body || !viewActive) return;
+    const token = ++renderToken;
+    stopThumbs();
+    window.PracticeCardEngine?.unmountPreview();
+
+    if (!window.PracticeCardEngine || !fullState || forceState) {
+      body.replaceChildren(el('div', 'pc-loading', t('loading')));
+    }
+
+    try {
+      const [engine, state] = await Promise.all([
+        ensureEngine(),
+        (!fullState || forceState) ? refreshFullState(false) : Promise.resolve(fullState),
+      ]);
+      if (token !== renderToken || !viewActive) return;
+      if (!state) {
+        body.replaceChildren(el('div', 'pc-empty', el('h3', '', t('offlineTitle')), el('p', '', t('offlineHint'))));
+        return;
+      }
+      body.replaceChildren();
+      const h = buildHelpers(engine, state);
+      if (activePage === 'packs') renderPacksPage(body, engine, state, h);
+      else if (activePage === 'collection') renderCollectionPage(body, engine, state, h);
+      else if (activePage === 'catalog') renderCatalogPage(body, engine, state, h);
+      else if (activePage === 'history') renderHistoryPage(body, engine, state, h);
+      else if (activePage === 'profiles') renderProfilesPage(body, engine, state, h);
+      else if (activePage === 'demo') await renderDemoPage(body, engine, state, h);
+      else if (activePage === 'layout') renderLayoutPage(body, engine, state, h);
+    } catch (err) {
+      if (token !== renderToken) return;
+      body.replaceChildren(el('div', 'pc-empty',
+        el('h3', '', t('failed')),
+        el('p', '', err.message || ''),
+        makeBtn(t('retry'), () => renderActivePage({ forceState: true }), 'btn btn-sm'),
+      ));
+    }
+  }
+
+  // ─── 練唱結算發卡（契約維持與既有測試一致）───
+  async function issue(take, { trackId, song }) {
+    if (!settings?.enabled || !trackId || take.source !== 'mic' || take.scope?.type !== 'full' ||
+        !Number.isFinite(take.score) || !Number.isSafeInteger(take.at) || take.at <= 0 ||
+        !(take.observedSeconds >= 2 && take.voicedSeconds >= 0.5)) return;
+    const attempt = generation;
+    const { at, source, score, key, seconds, lines, scoreMode, tech, maxCombo, tiers, mixedContext } = take;
+    try {
+      const { card, reused } = await rpc('issue', {
+        eventId: trackId + ':' + at, trackId, song,
+        result: { source, scope: { type: 'full' }, score, key, seconds, lines, scoreMode, tech, maxCombo, tiers, mixedContext },
+      });
+      if (reused) return;
+      if (settings.mode === 'queue' || attempt !== generation || theatreOpen) {
+        notify(t('earned'), 'success');
+      } else {
+        await playCardById(card.id, true, settings.mode === 'auto');
+      }
+    } catch (e) {
+      notify(e, 'error');
+    }
+  }
+
+  // ─── 視圖切換監聽 ───
+  document.addEventListener?.('view:change', (e) => {
+    const on = e?.detail?.view === 'practice-cards';
+    if (on === viewActive) return;
+    viewActive = on;
+    if (on) {
+      renderActivePage({ forceState: true }).catch(notify);
+    } else {
+      stopThumbs();
+      stopLayoutTestObs();
+      window.PracticeCardEngine?.unmountPreview();
+    }
+  });
+
+  // ─── 對外 API ───
+  window.PracticeCards = {
+    rpc, asset, upload, issue, openView,
+    close: closeTheatre,
+    show: (opts = {}) => {
+      if (opts.page === 'play' && opts.id) return playCardById(opts.id, true, !!opts.auto);
+      return openView(opts.page || 'collection');
+    },
+    relay: (message) => SocketClient.send('practice-card:relay', message),
+    playbackStarted() { generation++; closeTheatre(); },
+  };
+
+  function sync() {
+    refreshSummary().catch(notify);
+    if (viewActive) refreshFullState(true).catch(notify);
+  }
+
+  SocketClient.on('practice-card:changed', sync);
+  SocketClient.on('connection-change', (connected) => {
+    if (connected) sync();
+    else {
+      for (const name of Object.keys(sideFields)) {
+        const input = ui(name);
+        if (input) input.disabled = true;
+      }
+      if (viewEnabledEl) viewEnabledEl.disabled = true;
+    }
+  });
+
+  window.addEventListener('i18n:change', () => {
+    refreshSummary().catch(notify);
+    if (viewActive) renderActivePage({ forceState: false }).catch(notify);
+  });
+
+  if (SocketClient.connected()) sync();
+})();

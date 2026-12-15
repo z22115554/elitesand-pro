@@ -379,6 +379,7 @@ const { createPracticeRouter } = require('./routes/practice');
 // 歌詞在真的開始分析時才取（socketApi 在下面建立；分析不會在啟動期間發生）。
 const practiceGuideService = createPracticeGuideService({ getLyrics: (trackId) => socketApi.getPracticeLyrics(trackId) });
 app.use('/api/practice', createPracticeRouter({ service: practiceGuideService }));
+require('./routes/practice-cards').mountPracticeCardRoutes(app);
 
 const apiRoutes = require('./routes/api');
 app.use(['/audio', '/beatmap', '/spectrum', '/api/player/audio', '/api/player/cover', '/api/player/playlist-cover', '/background', '/typewriter-sticker', '/alert-show/custom', '/api/cover', '/custom-templates'],

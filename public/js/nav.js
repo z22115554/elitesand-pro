@@ -26,6 +26,7 @@
   const TITLE_KEYS = {
     karaoke: 'nav.live',
     practice: 'nav.practice',
+    'practice-cards': 'nav.practice',
     library: 'nav.songLibrary',
     sections: 'nav.songLibrary',
     settings: 'nav.output',

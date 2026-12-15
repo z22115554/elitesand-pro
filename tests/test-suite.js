@@ -106,6 +106,7 @@ const STEPS = [
   ['--test', 'tests/japanese-g2p-provider.test.js'],
   ['--test', 'tests/romanizer-xieyin-v2-word-level.test.js'],
   ['--test', 'tests/song-request-relay.test.js'],
+  ['--test', 'tests/practice-cards-store.test.js', 'tests/practice-cards-transport.test.js'],
   ['--test', 'tests/twitch-redemption-recovery.test.js', 'tests/practice-diagnostics-report.test.js', 'tests/gpu-preference.test.js'],
   ['--test', 'tests/section-analysis-hardening.test.js'],
   ['--test', 'tests/moon-lanterns.test.js'],

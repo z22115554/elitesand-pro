@@ -12,3 +12,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 #practice-stage { position: fixed; inset: 0; }
 /* 還沒收到歌曲時整個舞台不顯示，OBS 畫面上什麼都不會留下 */
 #practice-stage:not(.has-song) { visibility: hidden; }
+
+#practice-stage.card-showing { visibility: hidden; }
+#card-source { position: fixed; inset: 0; width: 100%; height: 100%; background: transparent; color-scheme: normal; visibility: hidden; border: 0; pointer-events: none; }

@@ -1,0 +1,105 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color-scheme: normal;
+  color: #edebe4;
+  font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  user-select: none;
+}
+#obs-root {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: clip;
+  pointer-events: none;
+}
+#stage {
+  --large: min(66vw, 50svh, 610px);
+  position: relative;
+  width: var(--large);
+  aspect-ratio: 9 / 13;
+  transform: translate(calc(var(--obs-x, 0) * 1vw), calc(var(--obs-y, 0) * 1vh - 3svh)) scale(calc(var(--obs-scale, 100) / 100));
+  transform-origin: center center;
+}
+#mount {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(0 10px 14px #0009);
+  pointer-events: none;
+}
+.model {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+#score {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  text-align: center;
+  gap: 10px;
+  color: #ffda8d;
+  text-shadow: 0 2px 8px #080500, 0 1px 18px #18120c;
+}
+#score small {
+  font: 900 min(4svh, 3vw, 26px) "Noto Serif TC", serif;
+  letter-spacing: .25em;
+}
+#score strong {
+  font: italic 800 min(19svh, 19vw, 150px)/1 "Barlow Condensed", sans-serif;
+  color: #fff4de;
+  text-shadow: 0 0 45px #edb65c61;
+}
+#meter {
+  display: flex;
+  gap: 1%;
+  height: 9svh;
+  align-items: center;
+  justify-content: center;
+}
+#meter i { width: 1%; background: #ffdc96; }
+#case {
+  position: absolute;
+  inset: -33% -60%;
+  z-index: 3;
+  pointer-events: none;
+  filter: drop-shadow(0 12px 15px #000a);
+}
+#case canvas { width: 100%; height: 100%; }
+#case canvas.wide {
+  width: 163.63636%;
+  height: 160.1483%;
+  position: absolute;
+  top: 0;
+  left: -31.81818%;
+}
+#spark {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100svh;
+  pointer-events: none;
+}
+#stamp {
+  position: absolute;
+  top: calc(100% + 1svh);
+  width: 172%;
+  left: -36%;
+  text-align: center;
+  font-size: min(2svh, 18px);
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: .08em;
+  white-space: nowrap;
+  color: #fddda3;
+  text-shadow: 0 2px 8px #080500, 0 1px 18px #18120c;
+}
+#obs-root.is-sample #stamp::before { content: "試抽　"; }
+#obs-root:not([data-mode="opening"]) :is(#case, #score) { display: none; }

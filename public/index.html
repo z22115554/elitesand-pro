@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/css/christmas-card-panel.css">
   <link rel="stylesheet" href="/css/practice-stage.css">
   <link rel="stylesheet" href="/css/practice.css">
+  <link rel="stylesheet" href="/css/practice-cards.css">
   <link rel="stylesheet" href="/css/practice-showcase.css">
   <link rel="stylesheet" href="/css/onboarding-tour.css">
   <link rel="stylesheet" href="/css/font-picker.css">
@@ -364,7 +365,7 @@
         <button class="nav-item active" data-nav="karaoke" type="button" data-sub-i18n="nav.live">
           <span class="nav-label" data-i18n="nav.live">直播</span>
         </button>
-        <button class="nav-item" data-nav="practice" type="button" data-new-feature="practice">
+        <button class="nav-item" data-nav="practice" type="button" data-sub-i18n="nav.practice" data-new-feature="practice">
           <span class="nav-label" data-i18n="nav.practice">練唱</span>
         </button>
         <button class="nav-item" data-nav="library" type="button">
@@ -388,6 +389,10 @@
         </button>
 
         <!-- 次級項目：nav.js 啟動時搬進 #subnav，只在所屬分頁顯示 -->
+        <button class="nav-item nav-item--sub" data-nav="practice-cards" data-parent="practice" type="button" data-new-feature="practice-cards">
+          <span class="nav-label" data-i18n="nav.sub.practiceCards">收藏卡冊</span>
+          <span id="practice-cards-nav-badge" class="pi-badge" hidden>0</span>
+        </button>
         <button class="nav-item nav-item--sub" data-nav="setlist" data-parent="settings" type="button">
           <span class="nav-label" data-i18n="nav.sub.setlist">歌單畫面</span>
         </button>
@@ -1104,8 +1109,43 @@
                   <button id="practice-tab-input" class="practice-tab" type="button" role="tab" aria-selected="true" aria-controls="practice-pane-input" data-tab="input" data-i18n="practice.input">輸入</button>
                   <button id="practice-tab-display" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-display" data-tab="display" data-i18n="practice.display">顯示</button>
                   <button id="practice-tab-obs" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-obs" data-tab="obs" data-i18n="practice.obsLook">OBS 外觀</button>
+                  <button id="practice-tab-cards" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-cards" data-tab="cards" data-new-feature="practice-cards"><span data-i18n="practice.cards.tab">收藏</span></button>
                   <button id="practice-tab-review" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-review" data-tab="review" data-new-feature="practice-review"><span data-i18n="practice.review.tab">回饋</span></button>
                   <button id="practice-tab-challenge" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-challenge" data-tab="challenge" data-new-feature="practice-challenge"><span data-i18n="practice.challenge.tab">挑戰</span></button>
+                </div>
+
+                <div id="practice-pane-cards" class="practice-pane" role="tabpanel" aria-labelledby="practice-tab-cards" data-pane="cards" hidden>
+                  <div class="pc-title">
+                    <strong data-i18n="practice.cards.title">演唱收藏卡</strong>
+                    <label class="switch"><input type="checkbox" id="pc-enabled" aria-label="演唱收藏卡" data-i18n-aria-label="practice.cards.title" disabled><span class="track"></span></label>
+                  </div>
+                  <div class="pc-actions">
+                    <button id="pc-collection" class="btn btn-primary btn-sm" type="button" data-i18n="practice.cards.book">開啟卡冊</button>
+                    <button id="pc-demo" class="btn btn-sm" type="button" data-i18n="practice.cards.demo">試抽預覽</button>
+                  </div>
+                  <button id="pc-packs" type="button" class="btn btn-sm" hidden></button>
+                  <label class="practice-field"><span data-i18n="practice.cards.singer">演唱者</span>
+                    <input id="pc-singer" class="input" maxlength="32" autocomplete="off" disabled>
+                  </label>
+                  <div class="pc-profile">
+                    <label class="practice-field"><span data-i18n="practice.cards.portrait">使用形象</span>
+                      <select id="pc-profile" class="input" disabled></select>
+                    </label>
+                    <button id="pc-profiles" class="btn btn-ghost btn-sm" type="button" data-i18n="practice.cards.manage">管理形象</button>
+                  </div>
+                  <label class="practice-field"><span data-i18n="practice.cards.mode">開卡方式</span>
+                    <select id="pc-mode" class="input" disabled>
+                      <option value="queue" data-i18n="practice.cards.queue">累積卡包</option>
+                      <option value="manual" data-i18n="practice.cards.manual">唱完手動開卡</option>
+                      <option value="auto" data-i18n="practice.cards.auto">唱完自動開卡</option>
+                    </select>
+                  </label>
+                  <label class="practice-check"><input type="checkbox" id="pc-obs" disabled><span data-i18n="practice.cards.obs">同步到 OBS 練唱來源</span></label>
+                  <div class="pc-profile" id="pc-duration" hidden>
+                    <label class="practice-field"><span data-i18n="practice.cards.hold">OBS 揭卡停留秒數</span><input type="number" id="pc-hold" class="input" min="2" max="60" step="1"></label>
+                    <button id="pc-layout" class="btn btn-ghost btn-sm" type="button" data-i18n="practice.cards.adjustObsPos">調整位置</button>
+                  </div>
+                  <small id="pc-status" role="status" data-i18n="practice.cards.hint">啟用後，用麥克風唱完整首並取得分數即可獲得卡包。試抽不列入收藏。</small>
                 </div>
 
                 <div id="practice-pane-input" class="practice-pane" role="tabpanel" aria-labelledby="practice-tab-input" data-pane="input">
@@ -1261,6 +1301,75 @@
             </div>
           </dialog>
         </section>
+
+        <!-- 練唱 › 收藏卡冊（原生直播控台介面；3D 卡片引擎按需載入） -->
+        <section id="view-practice-cards" class="view practice-cards-view" data-view="practice-cards" aria-label="收藏卡冊" data-i18n-aria-label="nav.sub.practiceCards">
+          <div class="pc-topbar">
+            <div class="pc-topbar-tabs">
+              <div id="pc-view-tabs" class="segmented" role="tablist" aria-label="收藏卡冊分頁" data-i18n-aria-label="practice.cards.tabsLabel">
+                <button type="button" role="tab" data-pc-page="packs" aria-selected="false">
+                  <span data-i18n="practice.cards.navPacks">待開卡包</span>
+                  <span id="pc-tab-packs-count" class="pc-tab-count" hidden>0</span>
+                </button>
+                <button type="button" role="tab" class="active" data-pc-page="collection" aria-selected="true" data-i18n="practice.cards.navCollection">我的收藏</button>
+                <button type="button" role="tab" data-pc-page="catalog" aria-selected="false" data-i18n="practice.cards.navCatalog">系列圖鑑</button>
+                <button type="button" role="tab" data-pc-page="history" aria-selected="false" data-i18n="practice.cards.navHistory">演唱紀錄</button>
+                <button type="button" role="tab" data-pc-page="profiles" aria-selected="false" data-i18n="practice.cards.navProfiles">形象與卡池</button>
+                <button type="button" role="tab" data-pc-page="demo" aria-selected="false" data-i18n="practice.cards.navDemo">試抽</button>
+                <button type="button" role="tab" data-pc-page="layout" aria-selected="false" data-i18n="practice.cards.navLayout">OBS 排版</button>
+              </div>
+            </div>
+            <div class="pc-topbar-meta">
+              <span id="pc-topbar-summary" class="pc-summary-stat" data-i18n-skip></span>
+              <label class="pc-enable-toggle">
+                <span data-i18n="practice.cards.enableIssue">唱完發卡</span>
+                <span class="switch"><input type="checkbox" id="pc-view-enabled" aria-label="啟用演唱收藏卡" data-i18n-aria-label="practice.cards.title" disabled><span class="track"></span></span>
+              </label>
+            </div>
+          </div>
+          <div id="pc-view-body" class="pc-body" data-i18n-skip></div>
+        </section>
+
+        <div id="pc-theatre" class="pc-theatre" role="dialog" aria-modal="true" aria-label="演唱收藏卡" data-i18n-aria-label="practice.cards.title" data-mode="focus" hidden>
+          <canvas id="pc-theatre-env" class="pc-theatre-env" aria-hidden="true"></canvas>
+          <div class="pc-theatre-topbar">
+            <div>
+              <button id="pc-theatre-back" class="btn btn-sm btn-ghost" type="button" data-i18n="practice.cards.back">返回</button>
+            </div>
+            <div>
+              <button id="pc-theatre-sound" class="btn btn-sm btn-ghost" type="button" aria-pressed="true" data-i18n="practice.cards.soundOn">音效開啟</button>
+              <button id="pc-theatre-skip" class="btn btn-sm btn-ghost" type="button" data-i18n="practice.cards.skip">跳過動畫</button>
+            </div>
+          </div>
+          <div id="pc-theatre-stage" class="pc-theatre-stage">
+            <div id="pc-theatre-mount" class="pc-theatre-mount"></div>
+            <div id="pc-theatre-score" class="pc-theatre-score">
+              <small>演唱完成</small>
+              <strong>0.00</strong>
+              <div id="pc-theatre-meter" class="pc-theatre-meter"></div>
+            </div>
+            <div id="pc-theatre-case" class="pc-theatre-case"></div>
+            <div id="pc-theatre-seam" class="pc-theatre-seam" hidden>
+              <div class="trail"><div class="knob"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 7 5 5-5 5m8-10 5 5-5 5"/></svg></div></div>
+            </div>
+            <div id="pc-theatre-stamp" class="pc-theatre-stamp"></div>
+          </div>
+          <canvas id="pc-theatre-spark" class="pc-theatre-spark" aria-hidden="true"></canvas>
+          <div class="pc-theatre-bottom">
+            <div id="pc-theatre-manual" class="pc-theatre-manual" hidden>
+              <span id="pc-theatre-message"></span>
+              <span id="pc-theatre-percent" class="pc-tear-pct"></span>
+              <button id="pc-theatre-auto" class="btn btn-sm" type="button" data-i18n="practice.cards.autoTear">自動撕開</button>
+            </div>
+            <div class="pc-theatre-focus-actions">
+              <button id="pc-theatre-flip" class="btn btn-sm" type="button" data-i18n="practice.cards.flip">翻面</button>
+              <button id="pc-theatre-obs" class="btn btn-sm btn-ghost" type="button" aria-pressed="false" hidden data-i18n="practice.cards.showOnObs">秀到 OBS</button>
+              <button id="pc-theatre-again" class="btn btn-sm btn-primary" type="button" data-i18n="practice.cards.replay">重播揭卡</button>
+              <button id="pc-theatre-roll" class="btn btn-sm" type="button" data-i18n="practice.cards.drawAgain">再抽一張</button>
+            </div>
+          </div>
+          <div id="pc-theatre-live" class="pc-sr-only" role="status" aria-live="polite"></div>
+        </div>
 
         <div class="view" data-view="settings">
           <!-- 即時預覽（鏡像 OBS 輸出，調整下方設定時所見即所得；示範歌詞由歌詞頁按鈕手動載入）
@@ -5398,6 +5507,7 @@
   <script src="/js/practice/practice-engine.js"></script>
   <script src="/js/practice/practice-showcase.js"></script>
   <script src="/js/practice/practice-feedback-controller.js"></script>
+  <script src="/js/app-practice-cards.js"></script>
   <script src="/js/app-practice.js"></script>
   <script src="/js/mac-beta-diag.js"></script>
   <script src="/js/help-search.js"></script>
