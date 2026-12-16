@@ -83,8 +83,11 @@ function startShow(io, socket, store, msg, shows) {
     const portrait = sample.portrait;
     card = { spec: sample.spec, portrait: null };
     if (portrait && assetPattern.test(portrait.assetId) && store.assetPath(portrait.assetId)) {
-      const { assetId, zoom, x, y } = portrait;
+      const { assetId, zoom, x, y, autographId } = portrait;
       card.portrait = { assetId, zoom, x, y };
+      if (typeof autographId === 'string' && assetPattern.test(autographId) && store.assetPath(autographId)) {
+        card.portrait.autographId = autographId;
+      }
     }
   }
   stopCurrent(io);

@@ -114,14 +114,17 @@ function createPublisher({
       const cards = variants.map(spec => {
         if (!card.portrait) return { spec };
         const art = input.materials?.[spec.seriesId];
-        if (!['print','depth'].every(k => typeof art?.[k] === 'string' && /^UklGR[a-z0-9+/]+=*$/i.test(art[k]))) {
+        const fields = card.portrait.autographId ? ['print', 'depth', 'stamp'] : ['print', 'depth'];
+        if (!fields.every(k => typeof art?.[k] === 'string' && /^UklGR[a-z0-9+/]+=*$/i.test(art[k]))) {
           reject(400, '請先在本機合成卡面。');
         }
-        return { spec, art: { print: art.print, depth: art.depth } };
+        if (card.portrait.autographId && art.stamp.length > 40000) reject(413, '手簽卡面過大，請重新合成。');
+        return { spec, art: Object.fromEntries(fields.map(k => [k, art[k]])) };
       });
       const claimLimit = input.claimLimit ?? 500;
       if (!Number.isInteger(claimLimit) || claimLimit < 1 || claimLimit > 500) reject(400, '領取上限須為 1 至 500。');
       body = JSON.stringify({ cards, minutes: input.minutes, claimLimit });
+      if (Buffer.byteLength(body) > 2097152) reject(413, '合成卡面過大，請先縮小立繪。');
     }
     const data = await remote(current, '/v1/publish/' + card.id + (action === 'close' ? '/close' : ''),
       action !== 'lookup', body);

@@ -102,10 +102,95 @@ test('public payload never includes original portrait or profile and rejects mis
     return Response.json({ state: 'active', id: 'a'.repeat(40), expires: Date.now() + 900000 });
   });
   await assert.rejects(pub.handle('publish', { minutes: 15 }, store), { status: 400 });
-  const materials = Object.fromEntries(editions(card).map(s => [s.seriesId, { print: 'UklGRaaa', depth: 'UklGRbbb', original: 'private' }]));
+  const materials = Object.fromEntries(editions(card).map(s => [s.seriesId, { print: 'UklGRaaa', depth: 'UklGRbbb', stamp: 'private', original: 'private' }]));
   const result = await pub.handle('publish', { minutes: 15, materials }, store);
   assert.match(result.qr, /^data:image\/png;base64,/);
   assert.equal(result.url, endpoint + '/?drop=' + 'a'.repeat(40));
+});
+
+function webpFrame(width, height, size = 30) {
+  const b = Buffer.alloc(size);
+  b.write('RIFF');
+  b.writeUInt32LE(size - 8, 4);
+  b.write('WEBPVP8 ', 8);
+  b.writeUInt32LE(size - 20, 16);
+  b.set([157,1,42], 23);
+  b.writeUInt16LE(width, 26);
+  b.writeUInt16LE(height, 28);
+  return b.toString('base64');
+}
+
+test('autographed editions require a bounded opaque stamp and fit in a single publish', async () => {
+  const { opaqueWebp } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const card = makeCard();
+  card.portrait = { autographId: 'private-hand', signature: '聲嶼' };
+  const art = { print: webpFrame(950, 1330, 446250), depth: webpFrame(144, 208, 36000) };
+  const stamp = webpFrame(400, 120, 30000);
+  assert.equal(opaqueWebp(stamp, 'stamp'), stamp);
+  assert.throws(() => opaqueWebp(art.depth, 'stamp'));
+  assert.throws(() => opaqueWebp(webpFrame(400, 120, 30002), 'stamp'));
+  const pub = await session(async req => {
+    const raw = await req.text();
+    assert.ok(Buffer.byteLength(raw) <= 2097152);
+    assert.doesNotMatch(raw, /private|autographId/);
+    assert.ok(JSON.parse(raw).cards.every(c => c.art.stamp === stamp));
+    return Response.json({ state: 'active', id: 'b'.repeat(40), expires: Date.now() + 300000 });
+  });
+  const materials = Object.fromEntries(editions(card).map(s => [s.seriesId, art]));
+  const publish = () => pub.handle('publish', { minutes: 5, materials }, { get: () => card });
+  await assert.rejects(publish(), { status: 400 });
+  art.stamp = stamp + 'aaaa';
+  await assert.rejects(publish(), { status: 413 });
+  art.stamp = stamp;
+  await publish();
+  art.print = webpFrame(950, 1330, 468750);
+  await assert.rejects(publish(), { status: 413 });
+});
+
+test('legacy and autographed prints retain a single verified object through claim and backup', { skip: !sqlite }, async t => {
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const worker = createWorker(() => 'creator', () => {}, () => {});
+  const env = environment(t);
+  const objects = new Map();
+  env.ART = {
+    head: name => objects.has(name),
+    put: (name, bytes) => objects.set(name, bytes),
+    get: name => Response.json(JSON.parse(new TextDecoder().decode(objects.get(name)))),
+  };
+  const pub = await session(req => worker.fetch(req, env));
+  const viewer = fs.readFileSync(path.join(__dirname, '../cloudflare/cards-worker/viewer/viewer.js'), 'utf8');
+  const { decodeArt, encodeArt } = require('node:vm').runInNewContext(
+    viewer.slice(viewer.indexOf('async function decodeArt'), viewer.indexOf("$('export').onclick")) + '\n;({decodeArt, encodeArt})',
+    { crypto: require('node:crypto').webcrypto, TextEncoder, Blob, atob, FileReader: class {
+      async readAsDataURL(blob) {
+        this.result = 'data:image/webp;base64,' + Buffer.from(await blob.arrayBuffer()).toString('base64');
+        this.onload();
+      }
+    } });
+  for (const signed of [false, true]) {
+    const card = makeCard();
+    card.portrait = { signature: '聲嶼', autographId: signed ? 'private-hand' : undefined };
+    const art = { print: webpFrame(720, 1040), depth: webpFrame(144, 208) };
+    if (signed) art.stamp = webpFrame(400, 120);
+    const materials = Object.fromEntries(editions(card).map(s => [s.seriesId, art]));
+    const { url } = await pub.handle('publish', { minutes: 5, materials }, { get: () => card });
+    const id = new URL(url).searchParams.get('drop');
+    const claim = await worker.fetch(new Request(endpoint + '/v1/drops/' + id + '/claim', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guest: 'a'.repeat(32) }),
+    }), env);
+    assert.equal(claim.status, 200);
+    const received = await claim.json();
+    const hash = require('node:crypto').createHash('sha256').update(JSON.stringify(art)).digest('hex');
+    assert.equal(received.payload.art, hash);
+    assert.deepEqual(received.materials, art);
+    const decoded = await decodeArt(hash, received.materials);
+    const backup = await encodeArt(decoded);
+    assert.equal(JSON.stringify(backup), JSON.stringify(art));
+    const restored = await decodeArt(hash, backup);
+    assert.equal(restored.stamp instanceof Blob, signed);
+    await assert.rejects(decodeArt(hash, { ...backup, stamp: art.depth }), /驗證失敗/);
+  }
+  assert.equal(objects.size, 2);
 });
 
 function environment(t) {

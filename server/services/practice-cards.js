@@ -162,7 +162,16 @@ function createPracticeCards({
     const name = text(input.name ?? prev?.name, 32);
     const assetId = input.assetId ?? prev?.assetId;
     if (!name || !assetPath(assetId)) fail('請填寫形象名稱及上傳立繪。');
+    const autographId = input.autographId === undefined ? prev?.autographId : input.autographId;
+    if (autographId != null && autographId !== '') {
+      const file = assetPath(autographId);
+      if (!file || !autographId.endsWith('.png') || fs.statSync(file).size > 512 * 1024) fail('手寫簽名格式不符。');
+      const bytes = fs.readFileSync(file);
+      if (bytes.length < 33 || bytes.toString('ascii',12,16) !== 'IHDR' ||
+          bytes.readUInt32BE(16) !== 600 || bytes.readUInt32BE(20) !== 180) fail('手寫簽名尺寸不符。');
+    }
     const profile = {
+      ...(autographId ? { autographId } : {}),
       id: prev?.id || randomUUID(), name, assetId, signature: text(input.signature ?? prev?.signature, 24),
       ...crop(input, prev), overrides: {},
     };
@@ -213,6 +222,7 @@ function createPracticeCards({
     const grade = rules.gradeFor(score).id;
     const profile = profiles.find(p => p.id === settings.profileId);
     const portrait = profile ? {
+      ...(profile.autographId ? { autographId: profile.autographId } : {}),
       assetId: profile.assetId, name: profile.name, signature: profile.signature, ...crop(profile.overrides[series.id], profile),
     } : null;
     const { status, prev } = rules.collectOutcome(best, series.id, grade);
@@ -277,8 +287,8 @@ function createPracticeCards({
       if (card.opened && card.portrait && card.spec.createdAt === spec.createdAt &&
           card.spec.seed === spec.seed && card.score === spec.score && card.song === spec.song &&
           assetPath(card.portrait.assetId)) {
-        const { assetId, zoom, x, y, overrides } = card.portrait;
-        return { spec, portrait: { assetId, zoom, x, y, overrides } };
+        const { assetId, zoom, x, y, overrides, autographId } = card.portrait;
+        return { spec, portrait: { assetId, zoom, x, y, overrides, ...(autographId ? { autographId } : {}) } };
       }
     }
     fail('本機缺少原卡立繪。');

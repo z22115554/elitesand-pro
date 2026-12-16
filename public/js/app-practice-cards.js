@@ -1237,6 +1237,99 @@
   }
 
   // ⑤ 形象與卡池
+  function autographPad(id, preview) {
+    const pad = el('canvas', 'pc-autograph-pad');
+    pad.width = 600;
+    pad.height = 180;
+    pad.setAttribute('aria-label', t('autograph'));
+    const ctx = pad.getContext('2d', { willReadFrequently: true });
+    ctx.strokeStyle = ctx.fillStyle = '#30231e';
+    ctx.lineCap = ctx.lineJoin = 'round';
+    const history = [];
+    let ink = false, dirty = false, ready = !id, pointer = null, last;
+    const undo = el('button', 'btn btn-sm btn-ghost', t('undoStroke'));
+    const clear = el('button', 'btn btn-sm btn-ghost', t('clearInk'));
+    undo.type = clear.type = 'button';
+    const summary = el('summary', '', t('autograph'));
+    summary.dataset.newFeature = 'practice-card-autograph';
+    const panel = el('details', 'pc-autograph', summary, pad,
+      el('div', 'pc-controls-row', undo, clear, el('span', 'pc-card-sub', t('inkPublic'))));
+    function refresh() {
+      undo.disabled = !history.length || pointer !== null;
+      clear.disabled = !ink || pointer !== null;
+      pad.setAttribute('aria-disabled', String(!ready));
+    }
+    function remember() {
+      if (history.length >= 12) history.shift();
+      history.push({ pixels: ctx.getImageData(0, 0, pad.width, pad.height), ink, dirty });
+    }
+    undo.onclick = () => {
+      const prev = history.pop();
+      if (!prev) return;
+      ctx.putImageData(prev.pixels, 0, 0);
+      ink = prev.ink;
+      dirty = prev.dirty;
+      refresh(); preview();
+    };
+    clear.onclick = () => {
+      remember();
+      ctx.clearRect(0, 0, pad.width, pad.height);
+      dirty = true; ink = false;
+      refresh(); preview();
+    };
+    function point(e) {
+      const box = pad.getBoundingClientRect();
+      return { x: (e.clientX - box.left) * pad.width / box.width,
+        y: (e.clientY - box.top) * pad.height / box.height,
+        width: e.pointerType === 'pen' ? 2.5 + 7 * e.pressure : 5.5 };
+    }
+    pad.onpointerdown = e => {
+      if (!ready || pointer !== null || e.button !== 0) return;
+      pad.setPointerCapture(e.pointerId);
+      pointer = e.pointerId;
+      remember();
+      last = point(e);
+      ctx.beginPath(); ctx.arc(last.x, last.y, last.width / 2, 0, Math.PI * 2); ctx.fill();
+      ink = dirty = true;
+      refresh();
+    };
+    pad.onpointermove = e => {
+      if (e.pointerId !== pointer) return;
+      const samples = e.getCoalescedEvents?.();
+      for (const sample of samples?.length ? samples : [e]) {
+        const p = point(sample);
+        ctx.lineWidth = (last.width + p.width) / 2;
+        ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+        last = p;
+      }
+    };
+    pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = e => {
+      if (e.pointerId !== pointer) return;
+      pointer = null;
+      refresh(); preview();
+    };
+    panel.ontoggle = () => { if (panel.open) preview(); };
+    refresh();
+    if (id) asset(id).then(blob => createImageBitmap(blob)).then(bitmap => {
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      ready = ink = true;
+      refresh();
+      if (panel.open && panel.isConnected) preview();
+    }).catch(err => { if (panel.isConnected) notify(err, 'error'); });
+    return {
+      panel,
+      image: () => ink ? pad : null,
+      async save() {
+        if (!dirty) return id || null;
+        if (!ink) return null;
+        const blob = await new Promise(resolve => pad.toBlob(resolve, 'image/png'));
+        if (!blob) throw Error(t('failed'));
+        return (await upload(blob)).assetId;
+      },
+    };
+  }
+
   function renderProfilesPage(root, engine, state, h) {
     const list = state.profiles || [];
     const activeId = state.settings.profileId;
@@ -1293,8 +1386,15 @@
     fileInput.accept = 'image/png,image/jpeg,image/webp';
     fileInput.hidden = true;
 
+    let back = false;
+    const flipBtn = makeBtn(t('seeBack'), () => showSide(!back), 'btn btn-sm btn-ghost');
+    function showSide(value) {
+      back = value;
+      flipBtn.textContent = t(back ? 'seeFront' : 'seeBack');
+      schedulePreview();
+    }
     const previewCard = el('div', 'pc-profile-preview-card',
-      dropzone,
+      dropzone, flipBtn,
       el('label', 'pc-field', el('span', '', t('previewDesign')), designSel),
     );
 
@@ -1310,6 +1410,8 @@
     sigInput.maxLength = 24;
     sigInput.value = draft.signature;
     sigInput.placeholder = t('signaturePh');
+    sigInput.oninput = () => showSide(true);
+    const autograph = autographPad(draft.autographId, () => showSide(true));
 
     const statusNote = el('span', 'pc-card-sub', draft.assetId ? t('replaceHint') : t('uploadHint'));
     const uploadBtn = makeBtn(draft.assetId ? t('replaceArt') : t('uploadArt'), () => fileInput.click(), 'btn btn-sm');
@@ -1364,7 +1466,7 @@
     function schedulePreview() {
       const rev = ++previewRev;
       clearTimeout(previewTimer);
-      if (!draft.assetId) {
+      if (!draft.assetId && !back) {
         dropzone.replaceChildren(makeBtn(t('dropOrSelectArt'), () => fileInput.click(), 'btn btn-sm btn-ghost'));
         return;
       }
@@ -1372,7 +1474,9 @@
         if (!dropzone.isConnected) return;
         const cv = document.createElement('canvas');
         try {
-          const portrait = await engine.resolvePortrait(draft, code(), asset);
+          const portrait = back ? { autograph: autograph.image() }
+            : await engine.resolvePortrait({ ...draft, autographId: null }, code(), asset);
+          if (rev !== previewRev) return;
           const rec = engine.buildPreviewRecord({
             designIdx: profilePreviewDesign,
             song: '夜行頻率',
@@ -1382,7 +1486,7 @@
             portrait,
             signature: sigInput.value.trim(),
           });
-          await engine.renderThumb(cv, rec);
+          await engine.renderThumb(cv, rec, back);
           if (rev === previewRev && dropzone.isConnected) dropzone.replaceChildren(cv);
         } catch (err) {
           if (rev === previewRev) dropzone.replaceChildren(el('span', 'pc-no-art', err.message || t('loadArtFailed')));
@@ -1401,6 +1505,7 @@
         await engine.decodePortrait(file);
         const { assetId } = await upload(file);
         draft.assetId = assetId;
+        showSide(false);
         if (!nameInput.value.trim()) nameInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 32);
         statusNote.textContent = file.name;
         uploadBtn.textContent = t('replaceArt');
@@ -1427,9 +1532,15 @@
     const saveBtn = makeBtn(t('saveAndUse'), async () => {
       if (!draft.assetId) throw new Error(t('needArt'));
       if (!nameInput.value.trim()) { nameInput.focus(); throw new Error(t('needProfileName')); }
-      const saved = await rpc('save-profile', {
-        ...draft, name: nameInput.value.trim(), signature: sigInput.value.trim(),
-      });
+      formCard.inert = true;
+      let saved;
+      try {
+        saved = await rpc('save-profile', {
+          ...draft, name: nameInput.value.trim(), signature: sigInput.value.trim(),
+          autographId: await autograph.save(),
+        });
+      } finally { formCard.inert = false; }
+      if (demoState.customArt?.assetId) demoState.customArt = null;
       editingProfileId = saved.id;
       await rpc('update', { profileId: saved.id });
       await refreshFullState(false);
@@ -1465,6 +1576,7 @@
         el('label', 'pc-field', el('span', '', t('profileName')), nameInput),
         el('label', 'pc-field', el('span', '', t('signature')), sigInput),
       ),
+      autograph.panel,
       el('div', 'pc-controls-row', uploadBtn, fileInput, statusNote),
       el('div', 'pc-controls-row',
         el('label', 'practice-check', customCheck, el('span', '', t('perDesignCrop'))),
@@ -1476,6 +1588,7 @@
     );
 
     root.appendChild(el('div', 'pc-profiles-layout', previewCard, formCard));
+    window.NewBadges?.scan?.();
 
     // 下方：發卡系列與期間限定卡片
     const cfg = state.settings;

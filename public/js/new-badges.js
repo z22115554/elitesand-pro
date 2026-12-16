@@ -19,6 +19,7 @@
 
   const FEATURES = {
     'practice-cards': '2026-12-16',
+    'practice-card-autograph': '2026-12-17',
     'practice-card-shows': '2026-12-16',
     'practice-drop-manager': '2026-12-16',
     'practice-card-drop': '2026-12-16',

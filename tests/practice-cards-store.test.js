@@ -110,6 +110,32 @@ test('immutable cropped artwork and signatures survive profile edits and deletio
   assert.deepEqual(fs.readFileSync(reopened.assetPath(assetId)), png);
 });
 
+test('handwritten and text signatures coexist, snapshot at issue, clear independently and survive recovery', t => {
+  const c = collection(t), s = c.store;
+  const {assetId} = s.putAsset(png,'image/png');
+  for (const bad of [assetId, '../other.png', 'f'.repeat(64)+'.png', false]) {
+    assert.throws(()=>s.saveProfile({name:'墨',assetId,autographId:bad}),/手寫簽名/);
+  }
+  const header = Buffer.from(png);
+  header.writeUInt32BE(600,16);
+  header.writeUInt32BE(180,20);
+  const autographId = s.putAsset(header,'image/png').assetId;
+  const profile = s.saveProfile({name:'墨',signature:'Voice',assetId,autographId});
+  s.update({enabled:true,profileId:profile.id});
+  const {card} = s.issue(take('signed'));
+  assert.equal(s.saveProfile({id:profile.id,signature:''}).autographId,autographId);
+  assert.equal(s.issue(take('ink-only')).card.portrait.signature,'');
+  s.saveProfile({id:profile.id,autographId:null,signature:'Text'});
+  assert.equal(s.issue(take('text-only')).card.portrait.autographId,undefined);
+  s.removeProfile(profile.id);
+  const restored = c.reopen();
+  const opened = restored.open(card.id);
+  assert.equal(opened.portrait.autographId,autographId);
+  assert.equal(opened.portrait.signature,'Voice');
+  const shown = restored.showCard({spec:{...opened.spec,source:'audience'},art:true});
+  assert.equal(shown.portrait.autographId,autographId);
+});
+
 test('five repeats force an unowned design on the next draw, even for sealed packs', t => {
   const c = collection(t);
   c.store.update({ enabled: true, pool: '2' });

@@ -540,6 +540,26 @@
   gap: 12px;
 }
 
+.pc-autograph summary {
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13px;
+  width: fit-content;
+}
+.pc-autograph summary::marker { color: var(--accent); }
+.pc-autograph-pad {
+  display: block;
+  width: min(100%, 600px);
+  height: auto;
+  margin: 10px 0 6px;
+  background: #f6efdf;
+  border-radius: var(--r-md);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.pc-autograph-pad[aria-disabled="true"] { opacity: .45; cursor: wait; }
+
 .pc-dropzone {
   width: 100%;
   aspect-ratio: 5 / 7;
@@ -1480,12 +1500,14 @@
 @media (max-width: 1040px) {
   .pc-layout-sliders { grid-template-columns: 1fr; }
   .pc-demo-layout { grid-template-columns: 1fr; }
-  .pc-profiles-layout { grid-template-columns: 1fr; }
-  .pc-profile-preview-card { max-width: 340px; }
+  .pc-profiles-layout { grid-template-columns: minmax(240px, 30%) minmax(0, 1fr); }
+  .pc-profile-form-card, .pc-profile-preview-card { min-width: 0; }
   .pc-pool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 760px) {
+  .pc-profiles-layout { grid-template-columns: minmax(0, 1fr); }
+  .pc-profile-preview-card { width: 100%; max-width: 300px; justify-self: center; }
   .pc-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
   .pc-demo-basics { grid-template-columns: 1fr; }
   .pc-field-grid-2 { grid-template-columns: 1fr; }
