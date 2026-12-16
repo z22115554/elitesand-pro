@@ -1016,10 +1016,7 @@
 
 .pc-theatre {
   position: fixed;
-  top: var(--desktop-windowbar-h, 0px);
-  right: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
   z-index: 450;
   display: grid;
   place-items: center;
@@ -1027,6 +1024,10 @@
   color: #edebe4;
   overflow: clip;
   user-select: none;
+}
+
+html.electron-shell .pc-theatre {
+  top: var(--desktop-windowbar-height);
 }
 
 .pc-theatre[hidden] { display: none !important; }
