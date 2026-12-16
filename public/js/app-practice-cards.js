@@ -57,7 +57,8 @@
       SocketClient.sendWithCallback('practice-card:' + action, payload, (reply) => {
         if (reply?.ok) resolve(reply.data);
         else reject(new Error(reply?.error || t('failed')));
-      }, { notifyIfDisconnectedAfterSend: true, reportTransportError: false });
+      }, { notifyIfDisconnectedAfterSend: true, reportTransportError: false,
+        ...(action === 'show-reward' ? { timeoutMs: 30000 } : {}) });
     });
   }
 
@@ -278,7 +279,7 @@
     fullState = data;
     updateSummaryUI(data);
     if (rerender && viewActive && !theatreOpen) {
-      if (activePage !== 'profiles' && activePage !== 'demo' && activePage !== 'layout') renderActivePage();
+      if (activePage !== 'profiles' && activePage !== 'demo' && activePage !== 'layout' && activePage !== 'shows') renderActivePage();
     }
     return data;
   }
@@ -331,7 +332,7 @@
   }
 
   async function selectPage(page, { forceState = false } = {}) {
-    const valid = ['packs', 'collection', 'catalog', 'history', 'profiles', 'demo', 'layout'];
+    const valid = ['packs', 'collection', 'catalog', 'history', 'profiles', 'demo', 'layout', 'shows'];
     activePage = valid.includes(page) ? page : 'collection';
     setTabHighlight(activePage);
     if (!viewActive) return;
@@ -339,7 +340,7 @@
   }
 
   function openView(page = 'collection') {
-    activePage = ['packs', 'collection', 'catalog', 'history', 'profiles', 'demo', 'layout'].includes(page) ? page : 'collection';
+    activePage = ['packs', 'collection', 'catalog', 'history', 'profiles', 'demo', 'layout', 'shows'].includes(page) ? page : 'collection';
     setTabHighlight(activePage);
     const navBtn = document.querySelector?.('.nav-item[data-nav="practice-cards"]');
     if (navBtn && !viewActive) navBtn.click();
@@ -386,15 +387,18 @@
     b.textContent = on ? t('soundOn') : t('soundOff');
   }
 
-  async function manageDrop(id) {
+  async function manageDrop(id, dashboard = false) {
     const dialog = el('dialog', 'pc-drop');
     const content = el('div', 'pc-drop-content');
-    const title = el('h3', '', t('drop'));
+    const title = el('h3', '', t(dashboard ? 'drops.manage' : id ? 'drop' : 'shows.account'));
+    if (dashboard) dialog.classList.add('pc-drop-manager');
+    dialog.setAttribute('aria-label', title.textContent);
     const back = makeBtn(t('back'), () => dialog.close(), 'btn btn-sm btn-ghost');
     dialog.append(el('div', 'pc-controls-row', title, back), content);
     document.body.appendChild(dialog);
     let timer;
     dialog.addEventListener('close', () => { clearTimeout(timer); dialog.remove(); }, { once: true });
+    if (!id) dialog.addEventListener('close', () => rpc('show-state').then(acceptShows).catch(notify), { once: true });
     dialog.showModal();
     async function call(action, data = {}) {
       const response = await PinAuth.fetchWithPin('/api/practice-cards/drop/' + action, {
@@ -404,6 +408,48 @@
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(payload.error || t('failed'));
       return payload;
+    }
+    function renderManager(identity, login, data) {
+      const reload = makeBtn(t('drops.refresh'), () => draw());
+      const totals = el('div', 'pc-drop-totals');
+      for (const [label, used, cap] of [['published',data.published,data.publishLimit],['claimed',data.claimed,data.claimLimit]]) {
+        const bar = el('progress');
+        bar.max = cap;
+        bar.value = used;
+        bar.setAttribute('aria-label', t('drops.' + label));
+        totals.append(el('div', '', el('div', 'pc-controls-row', t('drops.' + label),
+          el('strong', '', used + ' / ' + cap)), bar));
+      }
+      const controls = el('div', 'pc-controls-row');
+      function confirmStop(dropId) {
+        const confirm = makeBtn(t(dropId ? 'dropEnd' : 'drops.stop'),
+          () => draw(dropId ? 'end' : 'stop', { login, dropId }), 'btn btn-sm btn-danger');
+        const cancel = makeBtn(t('cancel'), () => renderManager(identity,login,data));
+        content.replaceChildren(el('strong', '', dropId
+          ? data.history.find(row => row.id === dropId).song || t('drop') : login),
+          el('span', '', t(dropId ? 'drops.endHint' : 'drops.stopHint')),
+          el('div', 'pc-controls-row', cancel, confirm));
+        cancel.focus();
+      }
+      controls.append(el('span', 'pc-section-sub', t('drops.reset')),
+        data.paused ? makeBtn(t('drops.resume'), () => draw('resume',{ login }), 'btn btn-sm btn-primary')
+          : makeBtn(t('drops.stop'), () => confirmStop(), 'btn btn-sm btn-danger'));
+      const history = el('div','pc-drop-history');
+      for (const row of data.history) {
+        const date = new Date(row.created).toLocaleString(undefined, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+        const active = row.state === 'active';
+        const status = active && row.claimed === row.cap ? 'full' : row.state;
+        const end = active ? ' · ' + t('dropUntil') + ' ' + new Date(row.expires).toLocaleTimeString(undefined,
+          {hour:'2-digit',minute:'2-digit'}) : '';
+        history.append(el('div', 'pc-drop-entry',
+          el('div','',el('strong','',row.song || t('drop')),el('div','pc-section-sub',date + ' · ' + t('drops.' + status) + end)),
+          el('span','', (row.claimed ?? '—') + ' / ' + row.cap),
+          active && makeBtn(t('dropEnd'), () => confirmStop(row.id), 'btn btn-sm btn-ghost')));
+      }
+      if (!history.childElementCount) history.append(el('p','pc-section-sub',t('drops.empty')));
+      content.replaceChildren(identity, totals, controls);
+      if (data.paused) content.append(el('strong','',t('drops.paused')));
+      content.append(el('div','pc-controls-row',el('strong','',t('drops.history')),reload),history);
     }
     async function draw(action = 'status', args) {
       clearTimeout(timer);
@@ -416,27 +462,43 @@
           if (auth.code) {
             nodes.push(el('strong', '', auth.code), el('span', '', 'twitch.tv/activate'));
           }
-          nodes.push(makeBtn(t(auth.code ? 'dropPoll' : 'dropBind'), () => draw('bind'), 'btn btn-primary'));
+          nodes.push(makeBtn(t(auth.code ? 'dropPoll' : id ? 'dropBind' : 'shows.link'), () => draw('bind'), 'btn btn-primary'));
           if (auth.code) nodes.push(makeBtn(t('cancel'), () => draw('unbind')));
           content.replaceChildren(...nodes);
           return;
         }
+        const identity = el('div', 'pc-controls-row', el('strong', '', 'Twitch · ' + auth.login),
+          makeBtn(t('dropUnbind'), () => draw('unbind'), 'btn btn-sm btn-ghost'));
+        if (dashboard) {
+          const command = ['stop','resume','end'].includes(action) ? action : 'history';
+          const data = await call(command, args || { login: auth.login });
+          if (dialog.open) renderManager(identity, auth.login, data);
+          return;
+        }
+        if (!id) {
+          content.replaceChildren(identity);
+          return;
+        }
         const data = await call(['publish', 'close'].includes(action) ? action : 'lookup', args);
         if (!dialog.open) return;
-        content.replaceChildren(el('div', 'pc-controls-row', el('strong', '', 'Twitch · ' + auth.login),
-          makeBtn(t('dropUnbind'), () => draw('unbind'), 'btn btn-sm btn-ghost')));
+        content.replaceChildren(identity);
         if (data.state === 'new') {
           const card = await rpc('prepare', { id });
           const select = makeSelect(t('dropLength'), [5, 15, 30, 60, 1440].map(n => [n, n + ' ' + t('dropMin')]), '15');
+          const limit = el('input','input');
+          Object.assign(limit, { type:'number', min:1, max:500, step:1, required:true, value:500 });
+          limit.style.width = '7em';
           const publish = makeBtn(t('dropStart'), async b => {
+            if (!limit.reportValidity()) return;
             b.textContent = t('dropLoading');
             try {
               const materials = await window.PracticeCardEngine.audienceMaterials(card, data.variants, asset);
-              if (dialog.open) await draw('publish', { materials, minutes: Number(select.value) });
+              if (dialog.open) await draw('publish', { materials, minutes: Number(select.value), claimLimit: limit.valueAsNumber });
             } finally { b.textContent = t('dropStart'); }
           }, 'btn btn-primary');
           content.append(el('strong', '', card.song + ' · ' + card.grade),
-            el('span', '', t('dropConsent')), el('label', 'pc-controls-row', t('dropLength'), select), publish);
+            el('span', '', t('dropConsent')), el('label', 'pc-controls-row', t('dropLength'), select),
+            el('label','pc-controls-row', t('drops.limit'), limit), publish);
         } else if (data.state === 'active') {
           const qr = el('img');
           qr.src = data.qr;
@@ -453,7 +515,10 @@
             }, 'btn btn-sm btn-primary'), makeBtn(t('dropEnd'), () => draw('close'))));
           timer = setTimeout(() => { content.textContent = t('dropDone'); }, Math.max(0, data.expires - Date.now()));
         } else content.append(el('span', '', t('dropDone')));
-      } catch (err) { content.textContent = err.message || t('failed'); }
+      } catch (err) {
+        content.textContent = err.message || t('failed');
+        if (dashboard) content.append(makeBtn(t('drops.refresh'), () => draw()));
+      }
     }
     await draw();
   }
@@ -468,7 +533,17 @@
     b.textContent = relaying ? t('stopObsShow') : t('showOnObs');
   }
 
+  // 從載入卡面開始保留主播舞台，包含沒有同步到 OBS 的本機開封。
+  let theatreRequest = 0;
+  let hostBusy = false;
+  function setHostBusy(busy) {
+    if (hostBusy === busy) return;
+    hostBusy = busy;
+    if (SocketClient.connected()) SocketClient.send('practice-card:host-busy', busy);
+  }
   function closeTheatre() {
+    theatreRequest++;
+    setHostBusy(false);
     clearTimeout(holdTimer);
     holdTimer = 0;
     const root = ui('theatre');
@@ -482,14 +557,30 @@
     if (viewActive) renderActivePage({ forceState: false }).catch(notify);
   }
 
-  async function openTheatreRecord(record, { play = false, auto = false, drawAgain = null } = {}) {
-    const engine = await ensureEngine();
+  async function openTheatreRecord(record, options = {}) {
+    const request = ++theatreRequest;
+    clearTimeout(holdTimer);
+    setHostBusy(!!options.play);
+    try {
+      const engine = await ensureEngine();
+      if (request !== theatreRequest) return;
+      const resolved = typeof record === 'function' ? await record(engine) : record;
+      if (request !== theatreRequest) return;
+      await mountRecord(engine, resolved, options);
+    } catch (err) {
+      if (request !== theatreRequest) return;
+      closeTheatre();
+      throw err;
+    }
+  }
+
+  async function mountRecord(engine, record, { play = false, auto = false, drawAgain = null }) {
     clearTimeout(holdTimer);
     holdTimer = 0;
     engine.unmountPreview();
 
     const root = ui('theatre');
-    if (!root) return;
+    if (!root) return closeTheatre();
     theatreRecord = record;
     theatreDrawFn = drawAgain;
     theatreOpen = true;
@@ -524,13 +615,13 @@
       },
       onReveal: (rec) => {
         const holdSec = settings?.holdSeconds ?? 9;
-        if (settings?.obs) {
-          clearTimeout(holdTimer);
-          holdTimer = setTimeout(() => {
-            engine.stopRelay();
-            updateTheatreObsButton();
-          }, holdSec * 1000);
-        }
+        // Browsing a revealed card locally must not hold the audience queue forever.
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(() => {
+          engine.stopRelay();
+          setHostBusy(false);
+          updateTheatreObsButton();
+        }, holdSec * 1000);
         if (rec?.official) {
           rpc('open', { id: rec.official })
             .then(() => refreshFullState(false))
@@ -550,10 +641,10 @@
   }
 
   async function playCardById(id, play = true, auto = false) {
-    const engine = await ensureEngine();
-    const card = await rpc('prepare', { id });
-    const record = await engine.unpackCard(card, asset);
-    await openTheatreRecord(record, { play, auto });
+    return openTheatreRecord(async engine => {
+      const card = await rpc('prepare', { id });
+      return engine.unpackCard(card, asset);
+    }, { play, auto });
   }
 
   // 舞台按鈕綁定
@@ -581,6 +672,8 @@
     holdTimer = 0;
     if (engine.isRelaying?.()) engine.stopRelay();
     else engine.startInspectRelay?.(theatreRecord);
+    // Explicit OBS presentations have a separate server-owned stage lock.
+    setHostBusy(false);
     updateTheatreObsButton();
   });
 
@@ -604,7 +697,175 @@
     }
   });
 
-  // ─── 6 個原生控台頁籤繪製 ───
+  // 觀眾秀卡的設定與實際播放時機由伺服器管理。只刷新佇列，保留正在編輯的欄位。
+  let updateShows = null;
+  const showCount = ui('view-tabs')?.append && el('span', 'pc-tab-count');
+  if (showCount) {
+    showCount.hidden = true;
+    const label = el('span', '', t('navShows'));
+    label.dataset.i18n = 'practice.cards.navShows';
+    const tab = el('button', '', label, showCount);
+    tab.type = 'button';
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', 'false');
+    tab.dataset.pcPage = 'shows';
+    tab.dataset.newFeature = 'practice-card-shows';
+    ui('view-tabs').classList.add('wrap');
+    ui('view-tabs').append(tab);
+    window.NewBadges?.scan?.();
+  }
+
+  function acceptShows(state) {
+    if (!state?.settings || !Array.isArray(state.queue)) return;
+    if (showCount) {
+      showCount.hidden = !state.queue.length;
+      showCount.textContent = String(state.queue.length);
+    }
+    if (viewActive && activePage === 'shows') updateShows?.(state);
+  }
+
+  async function renderShowsPage(root, engine, token) {
+    const initial = await rpc('show-state');
+    if (token !== renderToken || !viewActive) return;
+    let snapshot = initial;
+    const inputs = new Map();
+    function field(key, input) {
+      input.name = key;
+      return el('label', 'pc-field', el('span', '', t('shows.' + key)), input);
+    }
+    function track(key, input) {
+      inputs.set(key, input);
+      input.addEventListener('change', async () => {
+        if (!input.reportValidity()) {
+          input.value = snapshot.settings[key];
+          return;
+        }
+        const value = input.type === 'checkbox' ? input.checked
+          : input.type === 'number' ? input.valueAsNumber : input.value.trim();
+        const patch = { [key]: value };
+        if (key === 'trigger' && value !== 'chat') patch.subOnly = false;
+        input.disabled = true;
+        try { acceptShows(await rpc('show-update', patch)); }
+        catch (err) { notify(err); }
+        finally {
+          input.disabled = false;
+          if (input.isConnected) syncFields(key);
+        }
+      });
+      return input;
+    }
+    function toggle(key) {
+      const check = el('input');
+      check.type = 'checkbox';
+      check.name = key;
+      return el('label', 'pc-enable-toggle', el('span', 'switch', track(key, check), el('span', 'track')),
+        t('shows.' + key));
+    }
+    function select(key, values) {
+      const items = values.map(v => [v, key === 'minGrade' ? (v === 'N' ? t('allGrades') : v) : t('shows.' + v)]);
+      return field(key, track(key, makeSelect(t('shows.' + key), items, snapshot.settings[key])));
+    }
+    function numeric(key, min, max) {
+      const input = el('input', 'input');
+      Object.assign(input, { type: 'number', min, max, required: true });
+      return field(key, track(key, input));
+    }
+    const rewardTitle = el('input', 'input');
+    Object.assign(rewardTitle, { type: 'text', maxLength: 45, required: true, pattern: '.*\\S.*' });
+    const cost = el('input', 'input');
+    Object.assign(cost, { type: 'number', min: 1, max: 1000000, required: true, value: '100' });
+    function syncReward() {
+      rewardTitle.value = snapshot.settings.rewardTitle;
+      cost.value = snapshot.settings.rewardCost ?? 100;
+    }
+    const createReward = makeBtn(t('shows.create'), async () => {
+      if (!rewardTitle.reportValidity() || !cost.reportValidity()) return;
+      const title = rewardTitle.value.trim();
+      const amount = cost.valueAsNumber;
+      rewardTitle.disabled = cost.disabled = true;
+      try {
+        await rpc('show-reward', { title, cost: amount });
+        notify(t('shows.created'), 'success');
+        acceptShows(await rpc('show-state'));
+      } finally { rewardTitle.disabled = cost.disabled = false; }
+    });
+    const points = el('div', 'pc-shows-points',
+      field('rewardTitle', rewardTitle),
+      el('p', 'pc-section-sub', t('shows.pointsHint')),
+      el('div', 'pc-field-grid-2', field('cost', cost), createReward));
+    const subscribers = toggle('subOnly');
+    const options = el('div', 'pc-profile-form-card',
+      el('div', 'pc-field-grid-2', select('trigger', ['chat', 'points', 'both']),
+        select('minGrade', ['N','R','SR','SSR','UR','LR'])),
+      points, subscribers, toggle('confirm'), toggle('once'),
+      el('div', 'pc-field-grid-2', numeric('personalSeconds', 0, 3600), numeric('globalSeconds', 0, 600)),
+      el('div', 'pc-field-grid-2', numeric('maxQueue', 1, 20), select('mode', ['light','normal','grand'])),
+      toggle('sound'),
+      el('div', 'pc-controls-row pc-shows-layout', el('span', 'pc-section-sub', t('shows.position')),
+        makeBtn(t('navLayout'), () => selectPage('layout', { forceState: true }))));
+    const why = el('span', 'pc-record-badge');
+    why.setAttribute('role', 'status');
+    const account = makeBtn('', () => manageDrop(null), 'btn btn-sm btn-ghost');
+    const header = el('div', 'pc-section-head',
+      el('div', 'pc-section-title-group',
+        el('div', 'pc-controls-row', el('h3', 'pc-section-title', t('navShows')), why),
+        el('p', 'pc-section-sub', t('shows.hint'))),
+      el('div', 'pc-controls-row', account, toggle('enabled')));
+    const action = (name, id) => rpc('show-action', { action: name, id }).then(acceptShows);
+    const pause = makeBtn('', () => action(snapshot.paused ? 'resume' : 'pause'));
+    const clear = makeBtn(t('shows.clear'), () => action('clear'), 'btn btn-sm btn-ghost');
+    const title = el('h3', 'pc-section-title');
+    const list = el('div', 'pc-shows-list');
+    const queue = el('div', 'pc-history-list',
+      el('div', 'pc-shows-toolbar', title, el('div', 'pc-controls-row', pause, clear)), list);
+
+    function row(item, position) {
+      const buttons = el('div', 'pc-controls-row');
+      if (position === 0) buttons.append(makeBtn(t('shows.stop'), () => action('stop', item.id)));
+      else {
+        if (!item.approved) buttons.append(makeBtn(t('shows.approve'), () => action('approve', item.id), 'btn btn-sm btn-primary'));
+        buttons.append(makeBtn(t('shows.remove'), () => action('remove', item.id), 'btn btn-sm btn-ghost'));
+      }
+      return el('div', 'pc-shows-item',
+        position ? el('span', 'pc-summary-stat', String(position)) : el('span', 'pc-record-badge', t('shows.playing')),
+        el('div', 'pc-history-title', el('bdi', 'pc-card-song', item.displayName),
+          el('div', 'pc-card-row', makeGradeBadge(engine, item.grade), el('bdi', 'pc-section-sub', item.song))), buttons);
+    }
+    function syncFields(force) {
+      for (const [key, input] of inputs) {
+        if (key !== force && document.activeElement === input && input.type === 'number') continue;
+        if (input.type === 'checkbox') input.checked = snapshot.settings[key];
+        else input.value = snapshot.settings[key];
+      }
+      points.hidden = snapshot.settings.trigger === 'chat';
+      subscribers.hidden = !points.hidden;
+    }
+    let queueKey;
+    updateShows = next => {
+      const changed = JSON.stringify(snapshot.settings) !== JSON.stringify(next.settings);
+      const rewardChanged = snapshot.settings.rewardTitle !== next.settings.rewardTitle
+        || snapshot.settings.rewardCost !== next.settings.rewardCost;
+      snapshot = next;
+      if (rewardChanged || queueKey === undefined) syncReward();
+      if (changed || queueKey === undefined) syncFields();
+      why.textContent = t('shows.' + (next.recovered && next.paused ? 'recovered' : next.reason));
+      account.textContent = t(next.bound ? 'shows.account' : 'shows.link');
+      pause.textContent = t(next.paused ? 'shows.resume' : 'shows.pause');
+      title.textContent = t('shows.queue') + ' · ' + next.queue.length + ' / ' + next.settings.maxQueue;
+      clear.hidden = !next.queue.length;
+      const key = JSON.stringify([next.active, next.queue]);
+      if (key === queueKey) return;
+      queueKey = key;
+      const rows = next.queue.map((item, i) => row(item, i + 1));
+      if (next.active) rows.unshift(row(next.active, 0));
+      if (!rows.length) rows.push(el('p', 'pc-section-sub pc-shows-empty', t('shows.empty')));
+      list.replaceChildren(...rows);
+    };
+    acceptShows(initial);
+    root.replaceChildren(header, el('div', 'pc-shows', queue, options));
+  }
+
+  // ─── 原生控台頁籤繪製 ───
   function renderSeriesFilterBar(engine, filterKey, onSelect) {
     const meta = engine.getMeta();
     const groups = [['all', t('allSeries')], ...meta.series.map((s) => [String(s.index), s.title])];
@@ -722,6 +983,8 @@
       ['score', t('sortScore')],
     ], filters.order, (val) => { filters.order = val; paintList(); });
 
+    const manager = makeBtn(t('drops.manage'), () => manageDrop(null, true));
+    manager.dataset.newFeature = 'practice-drop-manager';
     const bestBtn = makeBtn(t('bestPerDesign'), () => {
       filters.best = !filters.best;
       bestBtn.setAttribute('aria-pressed', filters.best ? 'true' : 'false');
@@ -737,8 +1000,9 @@
           owned: h.opened.length, unique: h.topByDesign.size, total: h.meta.catalogue.length,
         })),
       ),
-      el('div', 'pc-controls-row', search, gradeSel, sortSel, bestBtn),
+      el('div', 'pc-controls-row', search, gradeSel, sortSel, bestBtn, manager),
     ));
+    window.NewBadges?.scan?.();
 
     if (!h.opened.length) {
       root.appendChild(el('div', 'pc-empty',
@@ -1838,8 +2102,8 @@
       return { key, range, out, suffix, row: el('label', 'pc-slider-row', el('span', '', labelText), range, out) };
     };
 
-    const sX = makeSlider('x', t('layoutPosX'), -50, 50, 0.5, '%');
-    const sY = makeSlider('y', t('layoutPosY'), -50, 50, 0.5, '%');
+    const sX = makeSlider('x', t('layoutPosX'), -50, 50, 0.1, '%');
+    const sY = makeSlider('y', t('layoutPosY'), -50, 50, 0.1, '%');
     const sScale = makeSlider('scale', t('layoutSize'), 40, 140, 1, '%');
 
     // 底部 OBS 同步開關與停留秒數
@@ -2036,6 +2300,7 @@
     const body = ui('view-body');
     if (!body || !viewActive) return;
     const token = ++renderToken;
+    updateShows = null;
     stopThumbs();
     window.PracticeCardEngine?.unmountPreview();
 
@@ -2062,6 +2327,7 @@
       else if (activePage === 'profiles') renderProfilesPage(body, engine, state, h);
       else if (activePage === 'demo') await renderDemoPage(body, engine, state, h);
       else if (activePage === 'layout') renderLayoutPage(body, engine, state, h);
+      else if (activePage === 'shows') await renderShowsPage(body, engine, token);
     } catch (err) {
       if (token !== renderToken) return;
       body.replaceChildren(el('div', 'pc-empty',
@@ -2127,9 +2393,16 @@
   }
 
   SocketClient.on('practice-card:changed', sync);
+  SocketClient.on('practice-card:shows', acceptShows);
   SocketClient.on('connection-change', (connected) => {
-    if (connected) sync();
-    else {
+    if (connected) {
+      if (hostBusy) SocketClient.send('practice-card:host-busy', true);
+      sync();
+      if (viewActive && activePage === 'shows') {
+        if (updateShows) rpc('show-state').then(acceptShows).catch(notify);
+        else renderActivePage({ forceState: true }).catch(notify);
+      }
+    } else {
       for (const name of Object.keys(sideFields)) {
         const input = ui(name);
         if (input) input.disabled = true;

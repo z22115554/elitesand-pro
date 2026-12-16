@@ -50,11 +50,16 @@
     },
     visible(session) {
       if (show?.session !== session) return;
+      if (show.audience) {
+        show.ack?.(true);
+        show.ack = null;
+        return;
+      }
       root.classList.add('card-showing');
       show.frame.style.visibility = 'visible';
     },
   };
-  function relay(message) {
+  function relay(message, ack) {
     if (!message) return;
     if (message.kind === 'start') {
       clearCards();
@@ -62,12 +67,34 @@
       frame.id = 'card-source';
       frame.title = '演唱收藏卡';
       frame.src = '/vendor/practice-cards/obs.html';
-      show = { session: message.session, at: performance.now(), hold: message.holdSeconds, pending: new Map(), frame };
+      show = { audience: message.audience, ack, session: message.session, at: performance.now(), hold: message.holdSeconds, pending: new Map(), frame };
       document.body.append(frame);
       expire(120000);
     }
     if (!show || show.session !== message.session) return;
-    if (message.kind === 'stop') return clearCards();
+    if (message.kind === 'stop') {
+      if (show.audience && show.visible) {
+        show.child.stop?.();
+        const frame = show.frame;
+        frame.removeAttribute('id');
+        frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:none;pointer-events:none;visibility:visible';
+        frame.animate([{opacity:1},{opacity:0}], {duration:110,fill:'forwards'});
+        setTimeout(() => frame.remove(), 130);
+        clearTimeout(show.timer);
+        show = null;
+        root.classList.remove('card-showing');
+        return;
+      }
+      return clearCards();
+    }
+    if (message.kind === 'present' && show.audience && show.child) {
+      root.classList.add('card-showing');
+      show.frame.style.visibility = 'visible';
+      show.visible = true;
+      show.child.present();
+      expire(show.hold * 1000 + 500);
+      return;
+    }
     if (message.kind === 'finish') expire(show.hold * 1000);
     if (message.kind === 'move') expire(120000);
     if (show.child) show.child.receive(message);
@@ -75,10 +102,11 @@
   }
   SocketClient.on('connection-change', connected => { if (!connected) clearCards(); });
   SocketClient.init('practice-overlay');
-  SocketClient.on('practice:overlay', (message) => {
+  SocketClient.on('practice:overlay', (message, ack) => {
     if (!message) return;
-    if (message.type === 'card-show') return relay(message.message);
-    if (['song', 'clear', 'seek'].includes(message.type)) clearCards();
+    if (message.type === 'card-show') return relay(message.message, ack);
+    if (!show?.audience && ['song', 'clear', 'seek'].includes(message.type)) clearCards();
+    if (show?.audience && message.type === 'frame' && message.clock?.playing) clearCards();
     if (message.type === 'song') {
       trackId = message.song ? (message.song.trackId || message.song.key) : null;
       showRecap(null);

@@ -1,0 +1,93 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const sqlite = process.getBuiltinModule?.('node:sqlite');
+
+async function setup(t) {
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const { signingKey, sign, eventId, check } = await import('../cloudflare/cards-worker/src/guard.mjs');
+  const sql = new sqlite.DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  const schema = fs.readFileSync(path.join(__dirname, '../cloudflare/cards-worker/schema.sql'), 'utf8');
+  sql.exec(schema);
+  sql.exec(schema); // existing deployments can apply the same schema safely
+  const env = { CARD_SIGNING_KEY: 'unit-test-only-'.repeat(4), DB: { prepare(query) {
+    const stmt = sql.prepare(query);
+    return { bind(...args) { return { first: () => stmt.get(...args), run: () => stmt.run(...args) }; } };
+  } } };
+  const worker = createWorker(req => {
+    const auth = req.headers.get('Authorization');
+    check(auth, 401);
+    return auth.slice(7);
+  }, () => {}, () => {});
+  const key = await signingKey(env);
+  const owner = 'twitch:42';
+  const drop = await eventId(key, owner, 'song1');
+  const post = (url, body, token) => worker.fetch(new Request('https://cards.example/v1/' + url, {
+    method:'POST', headers:{ 'Content-Type':'application/json', 'CF-Connecting-IP':'192.0.2.1',
+      ...(token ? { Authorization:'Bearer ' + token } : {}) }, body:JSON.stringify(body),
+  }), env);
+  const spec = { source:'audience', sample:false, song:'演唱', score:96 };
+  sql.prepare('INSERT INTO drops(id,issuer,payload,created,expires) VALUES(?,?,?,?,?)')
+    .run(drop, owner, JSON.stringify([{spec}]), Date.now(), Date.now()+60000);
+  const receipt = await (await post('drops/'+drop+'/claim', {guest:'1'.repeat(32)})).json();
+  const signed = async payload => ({ payload, signature: await sign(key,'card/' + JSON.stringify(payload)) });
+  const code = (body=receipt) => post('show/code', body);
+  const redeem = (value, token=owner) => post('show/redeem', {code:value}, token);
+  return { sql, owner, receipt, code, redeem, signed, cleanup: () => worker.scheduled(null,env) };
+}
+
+test('old signed audience receipt can show after cleanup, only once and only on original channel', { skip: !sqlite }, async t => {
+  const { sql, owner, receipt, code, redeem, cleanup } = await setup(t);
+  sql.exec('UPDATE drops SET closed=1,expires=1');
+  await cleanup();
+  assert.equal(sql.prepare('SELECT payload FROM drops').get().payload, '[]');
+  const before = Date.now();
+  const results = await Promise.all([code(),code(),code()]);
+  const [a,b,c] = await Promise.all(results.map(r => r.json()));
+  assert.match(a.code,/^[A-HJ-NP-Z2-9]{8}$/);
+  assert.ok(a.expires >= before + 180000 && a.expires <= Date.now() + 180000);
+  assert.deepEqual(a,b);
+  assert.deepEqual(b,c);
+  assert.equal(sql.prepare('SELECT count(*) n FROM show_codes').get().n,1);
+  assert.equal((await redeem(a.code,null)).status,401);
+  assert.equal((await redeem(a.code,'twitch:77')).status,404);
+  assert.equal((await redeem('bad')).status,400);
+  const race = await Promise.all([redeem(a.code),redeem(a.code)]);
+  assert.deepEqual(race.map(r=>r.status).sort(), [200,404]);
+  assert.deepEqual(await race.find(r=>r.ok).json(),{ ...receipt.payload, art:null, issuer:owner });
+  assert.equal((await redeem(a.code)).status,404);
+  assert.equal((await code()).status,429);
+});
+
+test('show rejects forged or sample receipts and does not send artwork or signature', { skip: !sqlite }, async t => {
+  const { receipt, code, redeem, signed } = await setup(t);
+  const { payload } = receipt;
+  assert.equal((await code({ ...receipt, payload:{...payload, art:'fake'} })).status,403);
+  assert.equal((await code(await signed({...payload,demo:true}))).status,403);
+  assert.equal((await code(await signed({...payload,spec:{...payload.spec,sample:true}}))).status,403);
+  assert.equal((await code(await signed({...payload,spec:{...payload.spec,source:'preview'}}))).status,403);
+  const card = { ...payload, art:'a'.repeat(64) };
+  const request = await code({ ...await signed(card), materials:{print:'private'} });
+  const result = await redeem((await request.json()).code);
+  assert.deepEqual(await result.json(),{...card,issuer:'twitch:42'});
+});
+
+test('show codes expire before scheduled cleanup, card, network and global budgets roll back atomically', { skip: !sqlite }, async t => {
+  const { sql, code, redeem, cleanup } = await setup(t);
+  const issued = await (await code()).json();
+  sql.exec('UPDATE show_codes SET expires=1');
+  assert.equal((await redeem(issued.code)).status,404);
+  await cleanup();
+  assert.equal(sql.prepare('SELECT count(*) n FROM show_codes').get().n,0);
+  for (const scope of ['show/card/%','show/network/%','show/day/%']) {
+    sql.prepare("UPDATE counters SET n=ceiling WHERE scope LIKE ?").run(scope);
+    assert.equal((await code()).status,429);
+    assert.equal(sql.prepare('SELECT count(*) n FROM show_codes').get().n,0);
+    sql.prepare("UPDATE counters SET n=1 WHERE scope LIKE ?").run(scope);
+    assert.equal(sql.prepare("SELECT sum(n) n FROM counters WHERE scope LIKE 'show/%'").get().n,3);
+  }
+  assert.equal((await code()).status,200);
+});

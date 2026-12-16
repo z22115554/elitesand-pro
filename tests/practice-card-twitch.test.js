@@ -1,0 +1,186 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'card-show-twitch-'));
+process.env.ELITESAND_DATA_DIR = path.join(root, 'data');
+process.env.ELITESAND_DOWNLOADS_DIR = path.join(root, 'downloads');
+process.env.ELITESAND_LOGS_DIR = path.join(root, 'logs');
+test.after(() => fs.rmSync(root, { recursive: true, force: true }));
+const { TwitchService } = require('../server/services/twitch-service');
+const { install, createShowReward } = require('../server/services/practice-card-twitch');
+
+const config = { title: '直播秀卡', cost: 70 };
+const chat = { chatter_user_id: '42', broadcaster_user_id: '21', chatter_user_name: '觀眾', message: { text: '！秀卡 abcd2345' } };
+const point = { id: 'redemption', status: 'unfulfilled', user_id: '42', broadcaster_user_id: '21',
+  reward: { id: 'dedicated', title: config.title }, user_input: 'ABCD2345', user_name: '觀眾' };
+
+function fixture(t, dir) {
+  const directory = dir || fs.mkdtempSync(path.join(root, 'reward-'));
+  const calls = [], submissions = [], decisions = [];
+  const settings = { enabled: true, trigger: 'both', rewardTitle: config.title, subOnly: false };
+  const state = { settings, bound: true, paused: false };
+  const shows = {
+    settings: () => settings,
+    matchesChannel: id => id === '21',
+    snapshot: () => state,
+    onChange(handler) { this.sync = handler; return () => {}; },
+    async submit(input) { submissions.push(input); return { ok: true }; },
+  };
+  const twitch = Object.assign(Object.create(TwitchService.prototype), {
+    auth: { userId: '21' }, seenRedemptions: new Map(), rewardSubscriptionReady: true,
+    rewardSettings: { rewardId: 'song', title: '點歌', enabled: false },
+    async requireRedemptionAuthorization() {},
+    async helix(url, { method, body }) {
+      calls.push({ url, method, body });
+      return Response.json({ data: method === 'GET' ? [] : [{ id: 'dedicated' }] });
+    },
+    async updateRewardRedemptionStatus({ id }, status) {
+      decisions.push([id, status]);
+      return { confirmed: true, status };
+    },
+  });
+  twitch.setChatInterceptor(event => event.message.text === '!treat');
+  twitch.setRedemptionInterceptor(event => event.reward.id === 'retired');
+  const bridge = install(twitch, { shows, directory });
+  return { twitch, shows, bridge, settings, submissions, calls, decisions, state, directory };
+}
+
+test('chat uses Twitch identity and subscriber badges, ignores shared rooms and mirrored point requests', async t => {
+  const { twitch, submissions, settings } = fixture(t);
+  assert.equal(await twitch.chatInterceptor({ message: { text: '!treat' } }), true);
+  assert.equal(await twitch.chatInterceptor({ message: { text: '!點歌' } }), false);
+  for (const patch of [
+    { source_broadcaster_user_id: '22' }, { broadcaster_user_id: '22' }, { channel_points_custom_reward_id: 'dedicated' },
+    { message: { text: '!秀卡 ABCDO123' } }, { chatter_user_id: 'user' },
+  ]) await twitch.handleChatMessage({ ...chat, ...patch });
+  settings.subOnly = true;
+  await twitch.handleChatMessage(chat);
+  await twitch.handleChatMessage({ ...chat, badges: [{ set_id: 'founder' }] });
+  assert.deepEqual(submissions, [{ source: 'chat', subscriber: true, channelId: '21', code: 'ABCD2345', userId: '42', displayName: '觀眾' }]);
+});
+
+test('one dedicated Twitch reward is created disabled and reused after restart, no other reward is touched', async t => {
+  const f = fixture(t);
+  assert.equal((await createShowReward({ title: '點歌', cost: 1 })).ok, false);
+  assert.equal((await createShowReward(config)).ok, true);
+  assert.equal(f.calls[0].method, 'POST');
+  assert.equal(f.calls[0].body.is_enabled, false);
+  assert.equal(f.calls[0].body.should_redemptions_skip_request_queue, false);
+  assert.equal(f.calls[0].body.is_user_input_required, true);
+  assert.equal(await f.twitch.redemptionInterceptor({ ...point, reward: { ...point.reward, id: 'manual' } }), false);
+  assert.equal(await f.twitch.redemptionInterceptor({ ...point, reward: { ...point.reward, id: 'song' } }), false);
+  assert.equal(await f.twitch.redemptionInterceptor({ ...point, reward: { id: 'retired' } }), true);
+  await f.bridge.shutdown();
+  assert.equal(f.calls.at(-1).body.is_paused, true);
+  const again = fixture(t, f.directory);
+  assert.equal((await createShowReward(config)).ok, true);
+  assert.ok(again.calls.every(c => c.method !== 'POST'));
+  again.twitch.auth.userId = '22';
+  assert.equal((await createShowReward(config)).ok, false);
+  assert.equal(await again.twitch.redemptionInterceptor(point), false);
+});
+
+test('concurrent redemptions settle once and only after the queue finishes', async t => {
+  const f = fixture(t);
+  await createShowReward(config);
+  await Promise.all([point, point].map(p => f.twitch.handleRewardRedemption(p)));
+  assert.equal(f.submissions.length, 1);
+  assert.equal(f.submissions[0].source, 'points');
+  assert.equal(f.decisions.length, 0);
+  await Promise.all([f.submissions[0].settle(true), f.submissions[0].settle(false)]);
+  await f.twitch.handleRewardRedemption({ ...point, id: 'deny', user_input: '!秀卡 abcd2345' });
+  await f.submissions[1].settle(false);
+  assert.deepEqual(f.decisions, [['redemption', 'FULFILLED'], ['deny', 'CANCELED']]);
+});
+
+test('rejected, invalid, paused, sub-only and failed point submissions get refunded, not queued twice', async t => {
+  const f = fixture(t);
+  await createShowReward(config);
+  await f.twitch.handleRewardRedemption({ ...point, id: 'bad', user_input: 'abc' });
+  f.settings.subOnly = true;
+  await f.shows.sync();
+  assert.equal(f.calls.findLast(c => c.method === 'PATCH').body.is_paused, true);
+  await f.twitch.handleRewardRedemption({ ...point, id: 'sub' });
+  f.settings.subOnly = false;
+  f.state.paused = true;
+  await f.twitch.handleRewardRedemption({ ...point, id: 'paused' });
+  f.state.paused = false;
+  assert.equal(f.submissions.length, 0);
+  f.shows.submit = async () => ({ ok: false });
+  await f.twitch.handleRewardRedemption({ ...point, id: 'full' });
+  f.shows.submit = async () => { throw Error(); };
+  await f.twitch.handleRewardRedemption({ ...point, id: 'error' });
+  assert.deepEqual(f.decisions, ['bad', 'sub', 'paused', 'full', 'error'].map(id => [id, 'CANCELED']));
+});
+
+test('restart refunds interrupted queues and retries completed decisions without retaining codes', async t => {
+  const f = fixture(t);
+  await createShowReward(config);
+  await f.twitch.handleRewardRedemption(point);
+  await f.twitch.handleRewardRedemption({ ...point, id: 'complete' });
+  f.twitch.updateRewardRedemptionStatus = async () => { throw Error(); };
+  await f.submissions[1].settle(true);
+  assert.ok(!fs.readFileSync(path.join(f.directory, 'practice-card-reward.json'), 'utf8').includes(point.user_input));
+  await f.bridge.shutdown().catch(() => {});
+  const again = fixture(t, f.directory);
+  await again.bridge.sync();
+  assert.deepEqual(again.decisions, [['redemption', 'CANCELED'], ['complete', 'FULFILLED']]);
+  await again.twitch.handleRewardRedemption(point);
+  assert.equal(again.submissions.length,0);
+  assert.equal(again.decisions.length,2);
+});
+
+test('one unconfirmed refund survives restart without blocking other refunds or replaying a reward', async t => {
+  const f = fixture(t);
+  await createShowReward(config);
+  for (const id of ['lost','next']) await f.twitch.handleRewardRedemption({...point,id});
+  const b = fixture(t,f.directory);
+  const settle = b.twitch.updateRewardRedemptionStatus;
+  b.twitch.updateRewardRedemptionStatus = (item,status) => item.id === 'lost'
+    ? {status:'UNKNOWN',confirmed:false} : settle(item,status);
+  await b.bridge.sync();
+  assert.deepEqual(b.decisions,[['next','CANCELED']]);
+  const pending = () => JSON.parse(fs.readFileSync(path.join(f.directory,'practice-card-reward.json'),'utf8')).pending;
+  assert.deepEqual(Object.keys(pending()),['lost']);
+  await b.twitch.handleRewardRedemption({...point,id:'lost'});
+  assert.equal(b.submissions.length,0);
+  b.twitch.updateRewardRedemptionStatus=settle;
+  await b.bridge.sync();
+  assert.deepEqual(b.decisions,[['next','CANCELED'],['lost','CANCELED']]);
+  assert.deepEqual(pending(),{});
+  await b.bridge.shutdown();
+});
+
+test('missing management scope or a duplicate title cannot claim a manual Twitch reward', async t => {
+  const f = fixture(t);
+  f.shows.matchesChannel = () => false;
+  assert.equal((await createShowReward(config)).ok, false);
+  f.shows.matchesChannel = () => true;
+  f.twitch.rewardSubscriptionReady = false;
+  assert.equal((await createShowReward(config)).ok, false);
+  assert.equal(f.calls.length, 0);
+  f.twitch.rewardSubscriptionReady = true;
+  f.twitch.helix = async () => Response.json({ message: 'private' }, { status: 400 });
+  const response = await createShowReward(config);
+  assert.equal(response.ok, false);
+  assert.ok(!response.reason.includes('private'));
+  assert.equal(await f.twitch.redemptionInterceptor(point), false);
+});
+
+test('reconnecting refunds missed events but preserves shows accepted before a disconnect', async t => {
+  const f = fixture(t);
+  await createShowReward(config);
+  await f.twitch.handleRewardRedemption(point);
+  f.twitch.rewardSubscriptionReady = false;
+  await f.bridge.sync();
+  f.twitch.helix = async (url, { method }) =>
+    Response.json({ data: method === 'GET' ? [{ id: point.id }, { id: 'missed' }] : [] });
+  f.twitch.rewardSubscriptionReady = true;
+  await f.bridge.sync();
+  assert.deepEqual(f.decisions, [['missed', 'CANCELED']]);
+  await f.submissions[0].settle(true);
+  assert.deepEqual(f.decisions[1], ['redemption', 'FULFILLED']);
+});

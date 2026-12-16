@@ -977,6 +977,15 @@
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
 }
+.pc-drop-manager { width: min(560px, 94vw); max-height: 88vh; }
+.pc-drop-manager .pc-drop-content { grid-template-columns: minmax(0,1fr); }
+.pc-drop-totals { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 16px; }
+.pc-drop-totals progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.pc-drop-history { max-height: 38vh; overflow: auto; }
+.pc-drop-entry { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center;
+  gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.pc-drop-entry strong { overflow-wrap: anywhere; }
+.pc-drop-entry > span { color: var(--text-dim); }
 .pc-drop::backdrop { background: #0009; }
 .pc-drop h3 { margin: 0 auto 0 0; font-size: 15px; }
 .pc-drop-content { display: grid; gap: 12px; margin-top: 16px; font-size: 13px; line-height: 1.6; }
@@ -1484,4 +1493,43 @@
   .pc-history-row { grid-template-columns: minmax(0, 1fr) 96px auto; }
   .pc-history-row > .pc-card-sub { display: none; }
   .pc-history-row > .pc-record-badge { grid-column: 1; grid-row: 2; justify-self: start; }
+}
+
+/* 觀眾秀卡：佇列優先，設定只佔一欄，沿用卡冊操作列與表單。 */
+.pc-shows {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(310px, 35%);
+  gap: var(--gap);
+}
+.pc-shows-toolbar,
+.pc-shows-item {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 14px;
+}
+.pc-shows-toolbar { justify-content: space-between; flex-wrap: wrap; }
+.pc-shows-item,
+.pc-shows-empty { border-top: 1px solid var(--border); }
+.pc-shows-item:hover { background: var(--bg-hover); }
+.pc-shows-item .pc-history-title { flex: 1; gap: 5px; }
+.pc-shows-item .pc-section-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-shows-item .pc-summary-stat { min-width: 2ch; text-align: center; }
+.pc-shows-empty { padding: 30px 12px; text-align: center; }
+.pc-shows .pc-enable-toggle { gap: 10px; }
+.pc-shows .switch:focus-within .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pc-shows-layout,
+.pc-shows-points { border-top: 1px solid var(--border); padding-top: 12px; }
+.pc-shows-points { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.pc-shows-points .pc-field-grid-2 { align-items: end; }
+.pc-shows-points .btn { height: auto; min-height: 34px; white-space: normal; }
+.pc-shows-layout { justify-content: space-between; }
+@media (max-width: 1050px) {
+  .pc-shows { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 650px) {
+  .pc-shows-item { flex-wrap: wrap; }
+  .pc-shows-item .pc-history-title { min-width: 120px; }
+  .pc-shows-item .pc-controls-row { margin-left: auto; }
 }

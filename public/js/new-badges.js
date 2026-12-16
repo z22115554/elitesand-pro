@@ -19,6 +19,8 @@
 
   const FEATURES = {
     'practice-cards': '2026-12-16',
+    'practice-card-shows': '2026-12-16',
+    'practice-drop-manager': '2026-12-16',
     'practice-card-drop': '2026-12-16',
     'youtube-account-backup': '2026-12-10', // 直播匯入單次帳號備援
     'setlist-previews': '2026-12-12', // 歌單版型選擇器的靜態預覽縮圖與「預覽縮圖」開關

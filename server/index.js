@@ -728,6 +728,7 @@ const overlayShow = require('./services/overlay-show').createOverlayShow({
 socketApi.setOverlayShow(overlayShow);
 let retiredEventCleanup = null;
 let christmasReward = null;
+let cardTwitch;
 const twitch = new TwitchService({
   config,
   onStreamOnline: (event) => socketApi.startTwitchSession(event),
@@ -744,6 +745,7 @@ const twitch = new TwitchService({
   onHistoryChanged: (entries) => socketApi.broadcastTwitchHistory(entries),
   onStatusChange: (status) => {
     socketApi.recordTwitchStatus(status);
+    cardTwitch?.sync();
     if (status.authorized && status.connected) retiredEventCleanup?.run();
     if (status.authorized) christmasReward?.sync();
   },
@@ -769,6 +771,7 @@ christmasReward = require('./services/christmas-reward').createChristmasReward({
 socketApi.setChristmasReward(christmasReward);
 twitch.setRedemptionInterceptor(retiredEventCleanup.handleRedemption);
 twitch.addRedemptionInterceptor(christmasReward.handleRedemption);
+cardTwitch = require('./services/practice-card-twitch').install(twitch);
 app.use(require('./routes/twitch-auth')(twitch));
 twitch.start();
 
@@ -865,6 +868,10 @@ async function gracefulShutdown({ reason = 'signal', exitCode = 0 } = {}) {
     hardExitTimer.unref?.();
 
     try { await christmasReward.shutdown(); } catch (err) { log.warn(`平安夜兌換關閉失敗：${err.message}`); }
+    try {
+      await require('./services/practice-card-shows').getCardShows()?.dispose();
+      await cardTwitch.shutdown();
+    } catch { log.warn('秀卡點數暫停失敗'); }
     try { await twitch.shutdown(); } catch (err) { log.warn(`Twitch 關閉失敗：${err.message}`); }
     await new Promise((resolve) => {
       try { io.close(() => resolve()); } catch (_) { resolve(); }

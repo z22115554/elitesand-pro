@@ -1,0 +1,291 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { createCardShows } = require('../server/services/practice-card-shows');
+const { attachShows, registerPracticeCards } = require('../server/routes/practice-cards');
+const { EventEmitter } = require('node:events');
+const card = mint => ({ spec: { source: 'audience', sample: false, mintId: mint.repeat(32), grade: 'UR', song: '夜行頻率' } });
+const request = (userId = '1', extra = {}) => ({ userId, channelId: '42', source: 'chat', displayName: '小海豚', code: 'ABCD2345', ...extra });
+function fixture(extra = {}) {
+  const state = { playing: false, online: true, owner: 'twitch:42', t: 1000, live: null, ...extra.state };
+  const starts = [], stops = [], visible = [], calls = [];
+  const manager = createCardShows({
+    initial: { ...extra.settings, enabled: true, confirm: extra.confirm ?? false },
+    now: () => state.t, schedule: () => null, cancel() {},
+    stream: () => state.live, journal: extra.journal, reload: extra.reload,
+    playing: () => state.playing, online: () => state.online, owner: () => state.owner,
+    redeem: code => { calls.push(code); return extra.redeem ? extra.redeem(code) : card('1'); },
+    present: (show, ready) => starts.push({ ...show, ready }), stop: session => stops.push(session),
+    readyToShow: s => visible.push(s),
+  });
+  const advance = ms => { state.t += ms; manager.tick(); };
+  return { manager, state, starts, stops, visible, calls, advance };
+}
+
+function queueFile(t) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'cards-queue-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  return require('../server/services/json-store').createJsonStore({
+    file: path.join(dir, 'queue.json'), mode: 0o600, retainPreviousBackup: false,
+  });
+}
+
+test('restart restores active chat first and keeps approvals and playback gates without redeeming again', async t => {
+  const journal = queueFile(t);
+  const state = {live: 300};
+  let mint = 0;
+  const a = fixture({journal, state, confirm: true, redeem: () => ({
+    ...card(String(++mint)), portrait: {assetId:'local-only'}, token:'secret',
+  })});
+  await a.manager.submit(request('1234567898765'));
+  await a.manager.submit(request('2'));
+  a.manager.action({action:'approve', id:a.manager.snapshot().queue[1].id});
+  a.starts[0].ready();
+  await a.manager.dispose();
+  const disk = JSON.stringify(journal.load());
+  assert.doesNotMatch(disk, /1234567898765|ABCD2345|local-only|secret/);
+  const reloads = [];
+  const b = fixture({journal, state: {...state, owner:null}, confirm:true, reload: data => { reloads.push(data); return data; }});
+  assert.equal(b.manager.snapshot().queue.length, 0);
+  b.advance(30000);
+  b.state.owner = 'twitch:42';
+  b.manager.tick();
+  assert.equal(b.manager.snapshot().recovered,true);
+  assert.equal(b.manager.snapshot().paused,true);
+  assert.deepEqual(b.manager.snapshot().queue.map(x=>x.approved), [true,false]);
+  assert.deepEqual(reloads.map(item => item.art),[true,true]);
+  assert.equal(b.starts.length,0);
+  b.state.playing = true;
+  b.manager.action({action:'resume'});
+  b.advance(4000);
+  b.state.playing = false;
+  b.manager.host('a',true);
+  b.advance(4000);
+  b.manager.host('a',false);
+  b.advance(1999);
+  assert.equal(b.starts.length,0);
+  b.advance(1);
+  assert.equal(b.starts[0].card.spec.mintId,'2'.repeat(32));
+  b.starts[0].ready();
+  b.advance(7000);
+  b.advance(16000);
+  assert.equal(b.starts.length,1);
+  assert.equal(b.calls.length,0);
+});
+
+test('abrupt restart keeps personal, global and per-card limits, but never replays point requests', async t => {
+  const journal = queueFile(t);
+  const settings = {trigger:'both'};
+  let mint=0;
+  const a = fixture({journal, settings, redeem:()=>card(String(++mint))});
+  await a.manager.submit(request('1'));
+  a.starts[0].ready();
+  await a.manager.submit(request('2',{source:'points', displayName:'point-only'}));
+  a.advance(7000);
+  assert.doesNotMatch(JSON.stringify(journal.load()), /point-only/);
+  const b = fixture({journal, settings, state: {t:a.state.t+1000}});
+  assert.deepEqual(b.manager.snapshot().queue,[]);
+  assert.equal(b.manager.snapshot().reason,'cooldown');
+  b.advance(15000);
+  assert.equal((await b.manager.submit(request('1'))).reason,'cooldown');
+  assert.equal((await b.manager.submit(request('3'))).reason,'shown');
+  assert.equal(b.starts.length,0);
+});
+
+test('stale, unbound, wrong channel, changed stream and disabled queues cannot leak or play', async t => {
+  for (const op of ['expired','other','different-stream','disabled','removed','live-ended','missing-art']) {
+    const journal = queueFile(t);
+    const a = fixture({journal,state:{live:100}});
+    await a.manager.submit(request());
+    const b = fixture({journal,state:{owner:null,live:100},reload: data => {
+      if (op==='missing-art') throw Error('gone');
+      return data;
+    }});
+    if (op==='disabled') b.manager.update({enabled:false});
+    if (op==='removed') b.manager.action({action:'clear'});
+    if (op==='expired') b.advance(900000);
+    if (op==='different-stream') b.state.live = 110;
+    b.state.owner = op==='other' ? 'twitch:43' : 'twitch:42';
+    b.manager.tick();
+    if (op==='live-ended') b.state.live=null;
+    b.advance(3000);
+    assert.deepEqual(b.manager.snapshot().queue,[],op);
+    assert.equal(b.starts.length,0,op);
+    assert.equal(journal.load()?.items.length || 0,0,op);
+  }
+});
+
+test('auto admission waits through a long song, results, host opening and two full seconds of quiet', async () => {
+  const { manager: m, state, starts, advance } = fixture();
+  state.playing = true;
+  assert.ok((await m.submit(request())).ok);
+  advance(600000);
+  m.result();
+  state.playing = false;
+  advance(300);
+  advance(2100);
+  assert.equal(starts.length, 0);
+  m.host('controller', true);
+  advance(30000);
+  assert.equal(starts.length, 0);
+  m.host('controller', false);
+  advance(1999);
+  assert.equal(starts.length, 0);
+  advance(1);
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].duration, 7000);
+});
+
+test('song starting during OBS load or display preempts, ignores stale ACK, preserves the same item and fulfills once', async () => {
+  const { manager: m, starts, state, stops, visible, advance, calls } = fixture();
+  const decisions = [];
+  await m.submit(request('1',{ source:'chat', settle: ok => decisions.push(ok) }));
+  const id = m.snapshot().active.id;
+  state.playing = true;
+  m.tick();
+  starts[0].ready();
+  assert.deepEqual(visible, []);
+  assert.equal(m.snapshot().queue[0].id, id);
+  state.playing = false;
+  m.tick(); advance(2000);
+  starts[1].ready();
+  advance(3000);
+  state.playing = true;
+  m.tick();
+  assert.equal(stops.length, 2);
+  assert.deepEqual(decisions, []);
+  state.playing = false;
+  m.tick(); advance(2000);
+  starts[2].ready();
+  advance(7000);
+  await Promise.resolve();
+  assert.deepEqual(decisions, [true]);
+  assert.equal(calls.length, 1);
+  assert.equal(m.snapshot().reason, 'cooldown');
+  assert.equal((await m.submit(request('2'))).reason, 'cooldown');
+  advance(15000);
+  assert.equal((await m.submit(request('2'))).reason, 'shown');
+});
+
+test('manual approval cannot override a pause or a missing source, clear refunds, identity changes cancel admission', async () => {
+  const { manager:m, starts, state, advance } = fixture({confirm:true});
+  const decisions = [];
+  await m.submit(request('1',{settle: ok => decisions.push(ok)}));
+  const id = m.snapshot().queue[0].id;
+  m.action({action:'pause'});
+  m.action({action:'approve',id});
+  advance(10000);
+  state.online = false;
+  m.action({action:'resume'});
+  assert.equal(starts.length,0);
+  state.online = true;
+  m.tick();
+  starts[0].ready();
+  state.online = false;
+  m.tick();
+  assert.equal(m.snapshot().queue[0].id,id);
+  m.action({action:'clear'});
+  await Promise.resolve();
+  assert.deepEqual(decisions,[false]);
+  await m.submit(request('2'));
+  state.owner = 'twitch:77';
+  m.tick();
+  assert.equal(m.snapshot().queue.length,0);
+});
+
+test('local controls limit spam before redemption, pending reservations and clear are race safe', async () => {
+  let release;
+  const { manager:m, calls } = fixture({settings:{maxQueue:1,subOnly:true}, redeem: () => new Promise(fn => { release=fn; })});
+  for (const patch of [{channelId:'9'}, {source:'points'}, {code:'TOOSHORT'}, {subscriber:false}]) {
+    assert.equal((await m.submit(request('1',{subscriber:true,...patch}))).ok,false);
+  }
+  assert.equal(calls.length,0);
+  const first=m.submit(request('1',{subscriber:true}));
+  assert.equal((await m.submit(request('2',{subscriber:true,code:'BCDE2345'}))).reason,'full');
+  m.action({action:'clear'});
+  release(card('1'));
+  assert.equal((await first).ok,false);
+  assert.equal(calls.length,1);
+  assert.equal(m.snapshot().active,null);
+  m.update({enabled:false});
+  assert.equal((await m.submit(request())).ok,false);
+});
+
+test('real app-state pause boundary, standby transition and OBS readiness are enforced server side', async t => {
+  const io = { to: () => ({emit() {}}) };
+  const ctx = {playState:{currentTrack:{id:'1'},isPlaying:true,currentTrackStarted:true}};
+  let clock=1000;
+  const s = attachShows(io, ctx, {owner:()=> 'twitch:42', redeem:async()=>card('1')},()=>({showCard:x=>x,summary:()=>({settings:{}})}), deps =>
+    createCardShows({...deps, now:()=>clock, schedule:()=>null, cancel() {}}));
+  t.after(()=>s.dispose());
+  const callbacks = [];
+  const obs = {timeout() { return this; },emit(_key,_data,cb) { if (cb) callbacks.push(cb); }};
+  s.connect(obs);
+  assert.equal(s.snapshot().bound,true);
+  const socket = Object.assign(new EventEmitter(),{clientType:'practice-overlay',readOnly:true});
+  registerPracticeCards(io,socket,()=>({}),s);
+  assert.equal(socket.listenerCount('practice-card:show-action'),0);
+  assert.equal(socket.listenerCount('practice-card:show-reward'),0);
+  assert.equal(s.snapshot().reason,'disabled');
+  s.update({enabled:true,confirm:false});
+  await s.submit(request());
+  ctx.playState.isPlaying=false;
+  s.tick();
+  clock+=900000;
+  s.tick();
+  assert.equal(s.snapshot().reason,'singing');
+  assert.equal(callbacks.length,0);
+  ctx.playState.currentTrackStarted=false;
+  s.tick();
+  clock+=2000;
+  s.tick();
+  assert.equal(callbacks.length,1);
+  callbacks[0](null,true);
+  assert.equal(s.snapshot().reason,'playing');
+  s.disconnect(obs);
+  assert.equal(s.snapshot().queue.length,1);
+  assert.equal(s.snapshot().reason,'offline');
+});
+
+test('audience cards follow the shared OBS layout while queued, loading and on screen', async t => {
+  const sent = [];
+  const io = { to: () => ({ emit(_event, data) { if (data.type === 'card-show') sent.push(data.message); } }) };
+  const ctx = { playState: { isPlaying: true } };
+  const settings = { obs: false, obsX: 12, obsY: 6, obsScale: 90 };
+  const store = () => ({ showCard:x=>x, summary:()=>({settings}), update:patch=>Object.assign(settings, patch) });
+  let clock = 1000, ready;
+  const shows = attachShows(io, ctx, {owner:()=> 'twitch:42', redeem:async()=>card('1')}, store, deps =>
+    createCardShows({ ...deps, initial:{ enabled:true, confirm:false, x:25, y:0, scale:76 },
+      now:()=>clock, schedule:()=>null, cancel() {} }));
+  t.after(()=>shows.dispose());
+  shows.connect({ timeout() { return this; }, emit(_event, data, cb) {
+    sent.push(data.message);
+    if (cb) ready = cb;
+  } });
+  const panel = Object.assign(new EventEmitter(), {clientType:'controller'});
+  registerPracticeCards(io,panel,store,shows);
+  const update = patch => panel.emit('practice-card:update', patch, result=>assert.ok(result.ok));
+  await shows.submit(request());
+  shows.update({ x:30, y:9, scale:50 });
+  assert.equal(shows.settings().x, undefined);
+  update({obsX:-22.5,obsY:7.5,obsScale:84});
+  assert.equal(sent.length,0);
+  ctx.playState.isPlaying = false;
+  shows.tick();
+  clock += 2000;
+  shows.tick();
+  const { session, layout } = sent[0];
+  assert.deepEqual(layout,{ x:-22.5, y:7.5, scale:84 });
+  update({obsX:9.5});
+  assert.deepEqual(sent.at(-1),{kind:'layout',session,layout:{x:9.5,y:7.5,scale:84}});
+  ready(null,true);
+  assert.equal(sent.at(-1).kind,'present');
+  update({obs:true,obsScale:112,obsY:-11});
+  assert.deepEqual(sent.at(-1),{kind:'layout',session,layout:{x:9.5,y:-11,scale:112}});
+  assert.equal(sent.filter(x=>x.kind==='start').length,1);
+  shows.action({action:'stop',id:shows.snapshot().active.id});
+  update({obsX:0});
+  assert.equal(sent.at(-1).kind,'stop');
+});

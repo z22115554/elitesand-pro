@@ -218,3 +218,74 @@ test('expired drops cannot be reopened and an expired receipt can still be verif
   assert.equal((await worker.fetch(new Request(route + '/claim', guest), env)).status, 410);
   assert.equal((await (await worker.fetch(new Request(endpoint + '/v1/verify', { ...guest, body: JSON.stringify(receipt) }), env)).json()).valid, true);
 });
+
+test('issuer dashboard counts tickets once, bounds concurrent claims and hides other channels', { skip: !sqlite }, async t => {
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const env = environment(t);
+  const worker = createWorker(r => r.headers.has('Authorization') ? 'twitch:21' : 'twitch:42', () => {}, () => {});
+  const act = req => worker.fetch(req, env);
+  const pub = await session(act);
+  const manage = (action, dropId) => pub.handle(action, { login:'test', dropId });
+  const card = makeCard();
+  const publish = claimLimit => pub.handle('publish', { minutes: 15, claimLimit }, { get:()=>card });
+  await assert.rejects(publish(501), {status:400});
+  await assert.rejects(manage('end', 'wrong'), {status:400});
+  await assert.rejects(pub.handle('stop',{login:'other'}), {status:409});
+  const { url } = await publish(10);
+  const id = new URL(url).searchParams.get('drop');
+  const claim = n => act(new Request(endpoint+'/v1/drops/'+id+'/claim', {
+    method:'POST', headers:{'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.'+n},
+    body:JSON.stringify({guest:String(n).padStart(32,'0')}),
+  }));
+  const first = await (await claim(1)).json();
+  const batch = await Promise.all(Array.from({length:100}, (_,i)=>claim(i+2)));
+  assert.equal(batch.filter(r=>r.status===200).length,9);
+  assert.equal(batch.filter(r=>r.status===429).length,91);
+  assert.deepEqual(await (await claim(1)).json(),first);
+  const data = await manage('history');
+  assert.equal(data.claimed,10);
+  assert.equal(data.published,1);
+  assert.equal(data.history[0].cap,10);
+  assert.equal(data.history[0].song,card.spec.song);
+  assert.doesNotMatch(JSON.stringify(data),/guest|network|ticket|profile|private|signature/);
+  const foreign = await act(new Request(endpoint+'/v1/manage/stop',{method:'POST'}));
+  assert.deepEqual((await foreign.json()).history,[]);
+  await act(new Request(endpoint+'/v1/manage/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}));
+  assert.equal((await manage('history')).history[0].state,'active');
+  assert.equal((await manage('end',id)).history[0].state,'closed');
+  env.sql.exec('DELETE FROM redemptions; DELETE FROM counters');
+  assert.equal((await manage('history')).history[0].claimed,10);
+  assert.equal((await claim(80)).status,410);
+});
+
+test('emergency stop blocks in-flight and new uploads, preserves collections, and resume keeps old links closed', { skip: !sqlite }, async t => {
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const env = environment(t);
+  const worker = createWorker(()=>'twitch:21',()=>{},()=>{});
+  const pub = await session(req=>worker.fetch(req,env));
+  const manage = action => pub.handle(action,{login:'test'});
+  const publish = () => pub.handle('publish',{minutes:5},{get:()=>makeCard()});
+  await publish();
+  await publish();
+  const past = Date.now()-1000;
+  const stopped = await manage('stop');
+  assert.equal(stopped.paused,true);
+  assert.equal(stopped.history.filter(x=>x.state==='closed').length,2);
+  await assert.rejects(publish(),{status:409});
+  assert.equal((await manage('resume')).paused,false);
+  assert.throws(()=>env.sql.prepare("INSERT INTO drops(id,issuer,payload,created,expires) VALUES('late','twitch:21','[]',?,?)")
+    .run(past,past+30000),/channel_stopped/);
+  assert.equal((await manage('history')).history.filter(x=>x.state==='active').length,0);
+  await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal((await publish()).state,'active');
+  env.sql.exec("UPDATE counters SET n=ceiling WHERE scope LIKE 'channel/%'");
+  const item=(await manage('history')).history.find(x=>x.state==='active');
+  const claim=()=>worker.fetch(new Request(endpoint+'/v1/drops/'+item.id+'/claim',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({guest:'0'.repeat(32)})}),env);
+  assert.equal((await claim()).status,200);
+  env.sql.exec("UPDATE counters SET n=ceiling WHERE scope LIKE 'channel/%'");
+  const refused=await worker.fetch(new Request(endpoint+'/v1/drops/'+item.id+'/claim',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({guest:'1'.repeat(32)})}),env);
+  assert.equal(refused.status,429);
+  assert.equal((await manage('history')).history.find(x=>x.id===item.id).claimed,1);
+});

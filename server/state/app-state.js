@@ -104,7 +104,7 @@ const SETLIST_IDLE_LAYOUTS = ['same', ...SETLIST_LAYOUTS.filter((layout) => !['n
  * 建立狀態容器
  * @param {import('socket.io').Server} io - 廣播用
  */
-function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, songKeys = null, onPlaybackIdle = () => {} } = {}) {
+function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, songKeys = null, onPlaybackIdle = () => {}, onPlaybackState = () => {} } = {}) {
   const stateSyncMetrics = {
     samples: 0,
     lastBytes: 0,
@@ -743,6 +743,7 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
 
   /** 廣播完整播放狀態給所有客戶端 */
   function broadcastState() {
+    onPlaybackState();
     if (!playState.currentTrack || !playState.isPlaying) onPlaybackIdle();
     // 歌單或設定更新也會廣播，但播放取樣的時間只能由播放事件更新。
     const exists = libraryStore.getAudioExistsLookup();

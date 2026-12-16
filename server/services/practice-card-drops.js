@@ -76,7 +76,7 @@ function createPublisher({
         if (!resp.ok || user.client_id !== clientId || !user.user_id || !user.login || !(user.expires_in > 0)) {
           reject(401, '發卡身分驗證失敗。');
         }
-        session = { login: user.login, token: data.access_token, until: now() + user.expires_in * 1000 };
+        session = { issuer: 'twitch:' + user.user_id, login: user.login, token: data.access_token, until: now() + user.expires_in * 1000 };
       } else if (data.message !== 'authorization_pending') {
         pending = null;
         reject(400, 'Twitch 授權已取消或逾時。');
@@ -94,8 +94,18 @@ function createPublisher({
       if (token) await oauth('revoke', { token }).catch(() => {});
       return status();
     }
-    if (!['lookup', 'publish', 'close'].includes(action)) reject(404, '未知操作。');
+    const management = ['history', 'stop', 'resume', 'end'].includes(action);
+    if (!management && !['lookup', 'publish', 'close'].includes(action)) reject(404, '未知操作。');
     if (!status().bound) reject(401, '請先綁定 Twitch 發卡帳號。');
+    const current = session;
+    if (management) {
+      if (input.login !== current.login) reject(409, '發卡帳號已變更，請重新開啟管理。');
+      if (action === 'end' && !/^[a-f0-9]{40}$/.test(input.dropId)) reject(400, '無效的發卡紀錄。');
+      const data = await remote(current, '/v1/manage/' + action, action !== 'history',
+        action === 'end' ? JSON.stringify({ id: input.dropId }) : undefined);
+      if (!Array.isArray(data.history) || data.history.length > 30) reject(502, '發卡服務回應異常。');
+      return data;
+    }
     const card = store.get(input.id);
     const variants = editions(card);
     let body;
@@ -109,19 +119,12 @@ function createPublisher({
         }
         return { spec, art: { print: art.print, depth: art.depth } };
       });
-      body = JSON.stringify({ cards, minutes: input.minutes });
+      const claimLimit = input.claimLimit ?? 500;
+      if (!Number.isInteger(claimLimit) || claimLimit < 1 || claimLimit > 500) reject(400, '領取上限須為 1 至 500。');
+      body = JSON.stringify({ cards, minutes: input.minutes, claimLimit });
     }
-    const current = session;
-    const response = await request(endpoint + '/v1/publish/' + card.id + (action === 'close' ? '/close' : ''), {
-      method: body || action === 'close' ? 'POST' : 'GET', body,
-      headers: { Authorization: 'Bearer ' + current.token, 'Content-Type': 'application/json' },
-      redirect: 'error', signal: AbortSignal.timeout(25000),
-    });
-    if (session !== current) reject(409, '發卡帳號已變更。');
-    if (response.status === 401) { session = null; reject(401, '請重新綁定發卡帳號。'); }
-    if (response.status === 429) reject(429, '已達發放上限或操作太頻繁，請稍後重試。');
-    if (!response.ok) reject(502, '發卡服務暫時無法使用。');
-    const data = await response.json();
+    const data = await remote(current, '/v1/publish/' + card.id + (action === 'close' ? '/close' : ''),
+      action !== 'lookup', body);
     if (data.state === 'new') return { state: 'new', variants };
     if (!/^[0-9a-f]{40}$/.test(data.id) || !Number.isSafeInteger(data.expires) ||
         !['active', 'closed', 'expired'].includes(data.state)) reject(502, '發卡服務回應異常。');
@@ -132,6 +135,36 @@ function createPublisher({
     }
     return result;
   }
-  return { handle, status };
+  async function remote(current, path, post, body) {
+    const response = await request(endpoint + path, {
+      method: post ? 'POST' : 'GET', body,
+      headers: { Authorization: 'Bearer ' + current.token, 'Content-Type': 'application/json' },
+      redirect: 'error', signal: AbortSignal.timeout(25000),
+    });
+    if (session !== current) reject(409, '發卡帳號已變更。');
+    if (response.status === 401) { session = null; reject(401, '請重新綁定發卡帳號。'); }
+    if (response.status === 409) reject(409, '頻道已停止發卡，請至發卡管理恢復。');
+    if (response.status === 429) reject(429, '已達發放上限或操作太頻繁，請稍後重試。');
+    if (!response.ok) reject(502, '發卡服務暫時無法使用。');
+    return response.json();
+  }
+  function owner() { return status().bound ? session.issuer : null; }
+  async function redeem(code) {
+    const issuer = owner();
+    if (!issuer) reject(401, '請先綁定發卡帳號。');
+    const current = session;
+    const response = await request(endpoint + '/v1/show/redeem', {
+      method: 'POST', body: JSON.stringify({ code }), redirect: 'error',
+      headers: { Authorization: 'Bearer ' + current.token, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (current !== session) reject(409, '發卡帳號已變更。');
+    if (response.status === 401) session = null;
+    if (!response.ok) reject(response.status, '無法驗證秀卡碼。');
+    const result = await response.json();
+    if (result.issuer !== issuer || owner() !== issuer) reject(403, '無法核對發卡頻道。');
+    return result;
+  }
+  return { handle, status, owner, redeem };
 }
 module.exports = { createPublisher, editions };

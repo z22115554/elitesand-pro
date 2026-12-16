@@ -268,7 +268,22 @@ function createPracticeCards({
       card.opened ? { ...card, spec, portrait } : card).reverse();
     return { ...summary(), records: structuredClone(records) };
   }
-  return { state, summary, update, issue, open, get, saveProfile, removeProfile, putAsset, assetPath, close: storage.close };
+  // Match an old signed fan edition to its immutable local performance, never to
+  // the current avatar. Nothing in a viewer payload selects a file or asset ID.
+  function showCard({ spec, art }) {
+    if (spec?.source !== 'audience' || spec.sample !== false || !Array.isArray(spec.stats)) fail('非觀眾卡。');
+    if (!art) return { spec };
+    for (const card of byId.values()) {
+      if (card.opened && card.portrait && card.spec.createdAt === spec.createdAt &&
+          card.spec.seed === spec.seed && card.score === spec.score && card.song === spec.song &&
+          assetPath(card.portrait.assetId)) {
+        const { assetId, zoom, x, y, overrides } = card.portrait;
+        return { spec, portrait: { assetId, zoom, x, y, overrides } };
+      }
+    }
+    fail('本機缺少原卡立繪。');
+  }
+  return { state, summary, update, issue, open, get, showCard, saveProfile, removeProfile, putAsset, assetPath, close: storage.close };
 }
 
 let shared;

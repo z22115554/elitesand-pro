@@ -57,7 +57,7 @@ const telemetryFields = require('../services/telemetry-fields');
 const macBetaDiagnostics = require('../services/mac-beta-diagnostics');
 const { CONTROL_ROOM, READ_ONLY_ROOM, emitToControlClients } = require('../utils/socket-broadcast');
 const { createPracticeOverlay } = require('../services/practice-overlay');
-const { registerPracticeCards } = require('./practice-cards');
+const { registerPracticeCards, attachShows } = require('./practice-cards');
 
 const log = createLogger('Socket');
 
@@ -145,7 +145,9 @@ module.exports = function socketHandler(io, {
   const CHRISTMAS_CANDLE_ENABLED = false;
   let christmasCandle = null;
   const cardService = christmasEvent && require('../services/christmas-cards');
+  let cardShows;
   const ctx = createAppState(io, {
+    onPlaybackState: () => cardShows?.tick(),
     onChristmasSong: cardService && ((track) => christmasCards.active() ? { christmasLine: cardService.backupLine(track).slice(0, 1000) } : {}),
     songKeys,
     onRestoreLiveSession: (active) => { restoredLive = active; },
@@ -153,7 +155,7 @@ module.exports = function socketHandler(io, {
   });
   ctx.onTrackPlayback = onTrackPlayback;
   ctx.liveSafety = createLiveSafety?.(restoredLive) ?? null;
-  const practiceOverlay = createPracticeOverlay();
+  const practiceOverlay = createPracticeOverlay({ onResult: () => cardShows?.result() });
   const seasonalOverlays = new Map(SEASONAL_OVERLAYS);
   let christmasReward = null;
   const publishChristmas = (event, payload) => {
@@ -288,6 +290,7 @@ module.exports = function socketHandler(io, {
     saveRequestSettings: (settings) => persistTwitchRequestSettingsFromService(settings),
   });
   ctx.playerMode = playerMode;
+  cardShows = attachShows(io, ctx);
   playerModeService.setActive(playerMode);
   // 播放模式的觀眾點歌：Twitch 點歌那一套的分流（server/services/player-mode-requests.js）。
   const playerRequests = createPlayerRequests({
@@ -765,6 +768,7 @@ module.exports = function socketHandler(io, {
       } else if (type === 'practice-overlay') {
         // 練唱疊加層不需要整份 state：只要目前的練唱歌曲、外觀與時鐘
         practiceOverlay.greet(socket);
+        cardShows.connect(socket);
       } else if (type !== 'webgpu-engine' && type !== AUDIENCE_CLIENT_TYPE) {
         // webgpu-engine 不需要完整 state（歌詞、播放清單等）——它只回應伺服器主動
         // 派發的 webgpu:job:start，不需要自己知道目前播放狀態，省一份無用的大 payload。
@@ -937,7 +941,7 @@ module.exports = function socketHandler(io, {
       // 練唱 OBS 疊加層：只有桌面面板能送；伺服器驗證後只轉給 practice-overlay 房間（不廣播給 /display）
       if (socket.clientType === 'controller') {
         socket.on('practice:overlay', (message) => practiceOverlay.handle(io, socket, message));
-        registerPracticeCards(io, socket);
+        registerPracticeCards(io, socket, undefined, cardShows);
         socket.on('practice:style:get', (_data, ack) => { if (typeof ack === 'function') ack({ ok: true, style: practiceOverlay.getStyle() }); });
         // 練唱結算 → 匿名每日統計的分數區間（EULA §7.9(g)）。只取三個欄位，其餘一律忽略；
         // 是否收、收哪一格由 usage-telemetry 判斷（關閉統計或尚未同意 2.1.0 時什麼都不記）。
@@ -975,6 +979,7 @@ module.exports = function socketHandler(io, {
       forgetDisplayConnection(socket.id);
       webgpuSeparationJobs.handleEngineDisconnected(socket.id);
       practiceOverlay.disconnect(io, socket.id);
+      cardShows.disconnect(socket);
       const c = getClientCounts();
       emitClientCounts();
       log.info(`斷線: ${socket.id} (${socket.clientType || 'unknown'}, 原因: ${reason}) (剩餘連線: ${c.total})`);

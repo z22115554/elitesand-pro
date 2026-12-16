@@ -151,7 +151,7 @@ function sanitizeFrame(input) {
 const PENDING_ON_EXIT = new Set();
 require('../utils/exit-hooks').onExit(() => { for (const flush of PENDING_ON_EXIT) flush(); });
 
-function createPracticeOverlay({ file = path.join(DATA_DIR, 'practice-overlay.json') } = {}) {
+function createPracticeOverlay({ onResult = () => {}, file = path.join(DATA_DIR, 'practice-overlay.json') } = {}) {
   const store = createJsonStore({
     file, label: '練唱 OBS 外觀',
     defaultValue: () => ({ style: { ...STYLE_DEFAULT } }),
@@ -220,6 +220,7 @@ function createPracticeOverlay({ file = path.join(DATA_DIR, 'practice-overlay.js
       if (!recap || recap.trackId !== (snapshot.song.trackId || snapshot.song.key)) return null;
       if (snapshot.score && snapshot.score.result && (snapshot.score.unscorable || snapshot.score.result.source === 'demo')) return null;
       snapshot.recap = recap;
+      onResult();
       const out = { type: 'recap', recap };
       emit(io, out);
       return out;
@@ -281,6 +282,7 @@ function createPracticeOverlay({ file = path.join(DATA_DIR, 'practice-overlay.js
     if (!snapshot.song || activeSocketId !== id) return null;
     lastFrameAt.set(id, Date.now());
     if (frame.clock) snapshot.clock = frame.clock;
+    if (frame.score?.result && !snapshot.score?.result) onResult();
     if (frame.score) snapshot.score = frame.score;
     if (snapshot.recap && frame.score && frame.score.result && (frame.score.unscorable || frame.score.result.source === 'demo')) {
       snapshot.recap = null;

@@ -11,13 +11,14 @@ const { getPracticeCards, PORTRAIT_TYPES, MAX_PORTRAIT_BYTES } = require('../ser
 
 const assetPattern = /^[0-9a-f]{64}\.(?:jpg|webp|png)$/;
 const active = new WeakMap();
+const { installCardShows, getCardShows } = require('../services/practice-card-shows');
 const publisher = require('../services/practice-card-drops').createPublisher();
 const movements = new Set(['move', 'release', 'finish', 'stop', 'flip', 'tilt', 'layout']);
 const numeric = ['p', 'grip', 'velocity', 'bend', 'x', 'y', 't', 'scale'];
 
 function layoutOf(settings, override) {
   const clamp = (v, min, max, fallback) => (Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback);
-  const src = override || settings || {};
+  const src = override || {};
   return {
     x: Math.round(clamp(src.x ?? settings?.obsX, -50, 50, 0) * 10) / 10,
     y: Math.round(clamp(src.y ?? settings?.obsY, -50, 50, 0) * 10) / 10,
@@ -33,7 +34,7 @@ function mountPracticeCardRoutes(app, store = getPracticeCards, drops = publishe
       return res.json(await drops.handle(req.params.action, req.body || {}, store()));
     } catch (err) {
       return res.status(err.status || 502).json({ error: err.status ? err.message : '觀眾發卡服務無法連線。' });
-    }
+    } finally { getCardShows()?.tick(); }
   });
   function sendPortrait(req, res) {
     const { assetId } = req.params;
@@ -63,10 +64,11 @@ function stopCurrent(io) {
   const last = active.get(io);
   if (!last) return;
   active.delete(io);
+  last.shows?.host('obs:' + last.owner, false);
   emitShow(io, { kind: 'stop', session: last.session });
 }
 
-function startShow(io, socket, store, msg) {
+function startShow(io, socket, store, msg, shows) {
   const { settings } = store.summary();
   if (!settings.obs) return;
   let card;
@@ -86,7 +88,8 @@ function startShow(io, socket, store, msg) {
     }
   }
   stopCurrent(io);
-  active.set(io, { owner: socket.id, session: msg.session });
+  shows?.host('obs:' + socket.id, true);
+  active.set(io, { owner: socket.id, session: msg.session, shows });
   const payload = {
     kind: 'start', session: msg.session, card,
     depth: Number.isFinite(msg.depth) ? Math.min(150, Math.max(0, msg.depth)) : settings.depth,
@@ -100,7 +103,57 @@ function startShow(io, socket, store, msg) {
   emitShow(io, payload);
 }
 
-function registerPracticeCards(io, socket, store = getPracticeCards) {
+function attachShows(io, ctx, drops = publisher, store = getPracticeCards, install = installCardShows) {
+  const sources = new Set();
+  let rendering;
+  const shows = install({
+    owner: () => drops.owner(),
+    redeem: async code => store().showCard(await drops.redeem(code)),
+    playing: () => {
+      const p = ctx.playState;
+      // Pause retains currentTrackStarted. A new loaded-but-unstarted song is a gap.
+      return !!(p.rendererRecoveryPending || p.emergencyHide || p.isPlaying ||
+        (p.currentTrack && p.currentTrackStarted) || ctx.playerMode?.isActive?.());
+    },
+    online: () => sources.size > 0,
+    stream: () => ctx.session?.active ? ctx.session.startedAt : null,
+    changed: state => io.to?.(CONTROL_ROOM).emit('practice-card:shows', state),
+    present({ session, card, settings: s, displayName, duration }, ready) {
+      const message = { kind: 'start', session, card, play: false, holdSeconds: duration/1000,
+        // Resolve when dequeued so even requests held through a song use the latest OBS layout.
+        layout: layoutOf(store().summary().settings), audience: { displayName, mode: s.mode, sound: s.sound, duration } };
+      rendering = { session, loaded: new Set(), visible: false };
+      for (const source of sources) {
+        source.timeout(20000).emit(EVENT, { type: 'card-show', message }, (error, ok) => {
+          if (error || ok !== true || rendering?.session !== session || !sources.has(source)) return;
+          rendering.loaded.add(source);
+          if (!rendering.visible) ready();
+          else source.emit(EVENT, { type: 'card-show', message: { kind: 'present', session } });
+        });
+      }
+    },
+    readyToShow(session) {
+      rendering.visible = true;
+      for (const source of rendering.loaded) source.emit(EVENT, { type: 'card-show', message: { kind: 'present', session } });
+    },
+    stop(session) {
+      rendering = null;
+      emitShow(io, { kind: 'stop', session });
+    },
+  });
+  shows.syncLayout = layout => {
+    if (rendering) emitShow(io, { kind: 'layout', session: rendering.session, layout });
+  };
+  shows.connect = socket => { sources.add(socket); shows.tick(); };
+  shows.disconnect = socket => {
+    if (!sources.delete(socket)) return;
+    if (rendering?.loaded.delete(socket) && !rendering.loaded.size) shows.offline(rendering.session);
+    else shows.tick();
+  };
+  return shows;
+}
+
+function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
   if (socket.readOnly || socket.clientType !== 'controller') return;
   function add(action, fn, mutates = false) {
     socket.on('practice-card:' + action, (payload, ack) => {
@@ -114,13 +167,32 @@ function registerPracticeCards(io, socket, store = getPracticeCards) {
       }
     });
   }
+  if (shows) {
+    add('show-state', () => shows.snapshot());
+    add('show-update', (_, patch) => shows.update(patch));
+    add('show-action', (_, action) => shows.action(action));
+    socket.on('practice-card:host-busy', value => {
+      if (typeof value === 'boolean') shows.host(socket.id, value);
+    });
+    socket.on('practice-card:show-reward', async (input, ack) => {
+      if (typeof ack !== 'function') return;
+      try {
+        const result = await require('../services/practice-card-twitch').createShowReward(input || {});
+        if (result.ok) shows.update({ rewardTitle: input.title, rewardCost: input.cost });
+        ack(result.ok ? { ok: true, data: result } : { ok: false, error: result.reason });
+      } catch { ack({ ok: false, error: '無法建立秀卡獎勵。' }); }
+    });
+  }
   add('summary', s => s.summary());
   add('state', s => publisher.status().configured ? { ...s.state(), canPublish: true } : s.state());
   add('update', (s, patch) => {
     const settings = s.update(patch);
     if (!settings.obs) stopCurrent(io);
-    else if (active.get(io) && (patch.obsX !== undefined || patch.obsY !== undefined || patch.obsScale !== undefined)) {
-      emitShow(io, { kind: 'layout', session: active.get(io).session, layout: layoutOf(settings) });
+    if (patch.obsX !== undefined || patch.obsY !== undefined || patch.obsScale !== undefined) {
+      const layout = layoutOf(settings);
+      const current = active.get(io);
+      if (current) emitShow(io, { kind: 'layout', session: current.session, layout });
+      shows?.syncLayout(layout);
     }
     return settings;
   }, true);
@@ -136,7 +208,7 @@ function registerPracticeCards(io, socket, store = getPracticeCards) {
   socket.on('practice-card:relay', msg => {
     if (typeof msg?.session !== 'string' || !msg.session || msg.session.length > 128) return;
     if (msg.kind === 'start') {
-      try { startShow(io, socket, store(), msg); } catch (_) { /* A missing record cannot start a show. */ }
+      try { startShow(io, socket, store(), msg, shows); } catch (_) { /* A missing record cannot start a show. */ }
       return;
     }
     const current = active.get(io);
@@ -148,7 +220,8 @@ function registerPracticeCards(io, socket, store = getPracticeCards) {
     emitShow(io, message);
   });
   socket.on('disconnect', () => {
+    shows?.host(socket.id, false);
     if (active.get(io)?.owner === socket.id) stopCurrent(io);
   });
 }
-module.exports = { mountPracticeCardRoutes, registerPracticeCards };
+module.exports = { mountPracticeCardRoutes, registerPracticeCards, attachShows };
