@@ -11,6 +11,7 @@ const { getPracticeCards, PORTRAIT_TYPES, MAX_PORTRAIT_BYTES } = require('../ser
 
 const assetPattern = /^[0-9a-f]{64}\.(?:jpg|webp|png)$/;
 const active = new WeakMap();
+const publisher = require('../services/practice-card-drops').createPublisher();
 const movements = new Set(['move', 'release', 'finish', 'stop', 'flip', 'tilt', 'layout']);
 const numeric = ['p', 'grip', 'velocity', 'bend', 'x', 'y', 't', 'scale'];
 
@@ -24,7 +25,16 @@ function layoutOf(settings, override) {
   };
 }
 
-function mountPracticeCardRoutes(app, store = getPracticeCards) {
+function mountPracticeCardRoutes(app, store = getPracticeCards, drops = publisher) {
+  app.post('/api/practice-cards/drop/:action', requirePin, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!req.is('application/json')) return res.sendStatus(415);
+    try {
+      return res.json(await drops.handle(req.params.action, req.body || {}, store()));
+    } catch (err) {
+      return res.status(err.status || 502).json({ error: err.status ? err.message : '觀眾發卡服務無法連線。' });
+    }
+  });
   function sendPortrait(req, res) {
     const { assetId } = req.params;
     const path = assetPattern.test(assetId) && store().assetPath(assetId);
@@ -105,7 +115,7 @@ function registerPracticeCards(io, socket, store = getPracticeCards) {
     });
   }
   add('summary', s => s.summary());
-  add('state', s => s.state());
+  add('state', s => publisher.status().configured ? { ...s.state(), canPublish: true } : s.state());
   add('update', (s, patch) => {
     const settings = s.update(patch);
     if (!settings.obs) stopCurrent(io);

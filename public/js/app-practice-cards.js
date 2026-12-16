@@ -386,6 +386,78 @@
     b.textContent = on ? t('soundOn') : t('soundOff');
   }
 
+  async function manageDrop(id) {
+    const dialog = el('dialog', 'pc-drop');
+    const content = el('div', 'pc-drop-content');
+    const title = el('h3', '', t('drop'));
+    const back = makeBtn(t('back'), () => dialog.close(), 'btn btn-sm btn-ghost');
+    dialog.append(el('div', 'pc-controls-row', title, back), content);
+    document.body.appendChild(dialog);
+    let timer;
+    dialog.addEventListener('close', () => { clearTimeout(timer); dialog.remove(); }, { once: true });
+    dialog.showModal();
+    async function call(action, data = {}) {
+      const response = await PinAuth.fetchWithPin('/api/practice-cards/drop/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, ...data }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(payload.error || t('failed'));
+      return payload;
+    }
+    async function draw(action = 'status', args) {
+      clearTimeout(timer);
+      content.textContent = t('dropLoading');
+      try {
+        const auth = await call(['status', 'bind', 'unbind'].includes(action) ? action : 'status');
+        if (!dialog.open) return;
+        if (!auth.bound) {
+          const nodes = [];
+          if (auth.code) {
+            nodes.push(el('strong', '', auth.code), el('span', '', 'twitch.tv/activate'));
+          }
+          nodes.push(makeBtn(t(auth.code ? 'dropPoll' : 'dropBind'), () => draw('bind'), 'btn btn-primary'));
+          if (auth.code) nodes.push(makeBtn(t('cancel'), () => draw('unbind')));
+          content.replaceChildren(...nodes);
+          return;
+        }
+        const data = await call(['publish', 'close'].includes(action) ? action : 'lookup', args);
+        if (!dialog.open) return;
+        content.replaceChildren(el('div', 'pc-controls-row', el('strong', '', 'Twitch · ' + auth.login),
+          makeBtn(t('dropUnbind'), () => draw('unbind'), 'btn btn-sm btn-ghost')));
+        if (data.state === 'new') {
+          const card = await rpc('prepare', { id });
+          const select = makeSelect(t('dropLength'), [5, 15, 30, 60, 1440].map(n => [n, n + ' ' + t('dropMin')]), '15');
+          const publish = makeBtn(t('dropStart'), async b => {
+            b.textContent = t('dropLoading');
+            try {
+              const materials = await window.PracticeCardEngine.audienceMaterials(card, data.variants, asset);
+              if (dialog.open) await draw('publish', { materials, minutes: Number(select.value) });
+            } finally { b.textContent = t('dropStart'); }
+          }, 'btn btn-primary');
+          content.append(el('strong', '', card.song + ' · ' + card.grade),
+            el('span', '', t('dropConsent')), el('label', 'pc-controls-row', t('dropLength'), select), publish);
+        } else if (data.state === 'active') {
+          const qr = el('img');
+          qr.src = data.qr;
+          qr.alt = t('dropQR');
+          const link = el('input', 'input');
+          link.readOnly = true;
+          link.value = data.url;
+          link.addEventListener('focus', () => link.select());
+          content.append(qr, el('span', '', t('dropUntil') + ' ' + new Date(data.expires).toLocaleString()), link,
+            el('div', 'pc-controls-row', makeBtn(t('dropCopy'), async b => {
+              link.select();
+              await navigator.clipboard.writeText(data.url);
+              b.textContent = t('dropCopied');
+            }, 'btn btn-sm btn-primary'), makeBtn(t('dropEnd'), () => draw('close'))));
+          timer = setTimeout(() => { content.textContent = t('dropDone'); }, Math.max(0, data.expires - Date.now()));
+        } else content.append(el('span', '', t('dropDone')));
+      } catch (err) { content.textContent = err.message || t('failed'); }
+    }
+    await draw();
+  }
+
   function updateTheatreObsButton() {
     const b = ui('theatre-obs');
     if (!b) return;
@@ -436,6 +508,17 @@
         const flipBtn = ui('theatre-flip');
         if (flipBtn) flipBtn.textContent = isBack ? t('viewFront') : t('viewBack');
         updateTheatreObsButton();
+        const anchor = ui('theatre-obs');
+        let drop = ui('theatre-drop');
+        const visible = mode === 'focus' && fullState?.canPublish && rec?.official && !rec.spec.sample;
+        if (visible && !drop && anchor) {
+          drop = makeBtn(t('drop'), () => manageDrop(theatreRecord.official), 'btn btn-sm btn-ghost');
+          drop.id = 'pc-theatre-drop';
+          drop.dataset.newFeature = 'practice-card-drop';
+          anchor.before(drop);
+          window.NewBadges?.scan?.();
+        }
+        if (drop) { drop.hidden = !visible; }
         if (mode === 'focus') ui('theatre-flip')?.focus?.({ preventScroll: true });
         else if (mode === 'opening') ui('theatre-skip')?.focus?.({ preventScroll: true });
       },

@@ -138,6 +138,7 @@ test('portrait upload and management require PIN, OBS image uses the existing so
   });
   assert.deepEqual(guards, {
     'POST /api/practice-cards/portrait': requirePin,
+    'POST /api/practice-cards/drop/:action': requirePin,
     'GET /api/practice-cards/portrait/:assetId': requirePin,
     'GET /practice-cards/portrait/:assetId': requireSourceAccess,
   });

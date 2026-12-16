@@ -1,0 +1,220 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createPublisher, editions } = require('../server/services/practice-card-drops');
+const rules = require('../server/services/practice-cards-data.gen');
+const sqlite = process.getBuiltinModule?.('node:sqlite');
+const endpoint = 'https://cards.example';
+const user = { client_id: 'test', user_id: '21', login: 'test', expires_in: 300 };
+const makeCard = (index = 0) => ({
+  id: randomUUID(), opened: true, trackId: 'private-track', eventId: 'private-event',
+  spec: rules.makeSpec({
+    source: 'practice', sample: false, song: '夜行頻率', score: 97.4, singer: '聲嶼', stats: [72,91,85],
+    createdAt: '2026-12-01T01:23:45Z', seriesId: rules.SERIES[index].id, editionId: 'ST', number: 4,
+  }),
+});
+
+test('opaque WebP accepts Chromium ICC exports, strips profiles, rejects inconsistent frames and alpha', async () => {
+  const { opaqueWebp } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const image = Buffer.from('RIFF0000WEBPVP8X00000000000000ICCP0000testVP8 0000', 'ascii');
+  const file = Buffer.concat([image, Buffer.from([0,0,0,157,1,42,144,0,208,0])]);
+  file.writeUInt32LE(file.length-8, 4);
+  file.writeUInt32LE(10, 16);
+  file.writeUInt32LE(32, 20);
+  file.writeUIntLE(143, 24, 3);
+  file.writeUIntLE(207, 27, 3);
+  file.writeUInt32LE(4, 34);
+  file.writeUInt32LE(10, 46);
+  const encode = () => file.toString('base64');
+  const simple = opaqueWebp(encode(), true);
+  assert.equal(Buffer.from(simple, 'base64').toString('ascii', 8, 16), 'WEBPVP8 ');
+  assert.equal(opaqueWebp(simple, true), simple);
+  assert.throws(() => opaqueWebp(encode(), false));
+  file[24]++;
+  assert.throws(() => opaqueWebp(encode(), true));
+  file[24]--;
+  file[20] |= 16;
+  assert.throws(() => opaqueWebp(encode(), true));
+});
+
+async function session(send, identity = user) {
+  let ms = 0;
+  const publisher = createPublisher({ endpoint, clientId: 'test', now: () => ms, request: async (url, init) => {
+    if (url.startsWith(endpoint + '/')) return send(new Request(url, init));
+    const result = {
+      device: { device_code: 'private-code', user_code: 'code', expires_in: 300 },
+      token: { access_token: 'private-token' }, validate: identity, revoke: {},
+    }[url.split('/').pop()];
+    assert.ok(result);
+    return Response.json(result);
+  } });
+  const pending = await publisher.handle('bind');
+  assert.equal(pending.code, 'code');
+  assert.equal(JSON.stringify(pending).includes('private'), false);
+  ms += 6000;
+  const bound = await publisher.handle('bind');
+  assert.equal(bound.bound, true);
+  assert.equal(JSON.stringify(bound).includes('private'), false);
+  return publisher;
+}
+
+test('publishing is opt-in and binding is independent of local performance and Twitch chat', async () => {
+  const pub = createPublisher({ endpoint: '', clientId: '', request: assert.fail });
+  assert.equal(pub.status().configured, false);
+  await assert.rejects(pub.handle('publish', {}, {}), { status: 401 });
+  await assert.rejects(pub.handle('bind'), { status: 503 });
+  await assert.rejects(session(assert.fail, { ...user, client_id: 'another' }), { status: 401 });
+  const linked = await session(assert.fail);
+  assert.equal((await linked.handle('unbind')).bound, false);
+  await assert.rejects(linked.handle('publish', {}, {}), { status: 401 });
+});
+
+test('opened performances alone can issue, all designs keep the original score and family', () => {
+  const card = makeCard();
+  assert.throws(() => editions({ ...card, opened: false }));
+  assert.throws(() => editions({ ...card, spec: { ...card.spec, sample: true } }));
+  for (const [i] of rules.SERIES.entries()) {
+    const values = editions(makeCard(i));
+    assert.equal(new Set(values.map(s => s.seriesId)).size, 3);
+    for (const s of values) {
+      const j = rules.SERIES.findIndex(d => s.seriesId === d.id);
+      assert.equal(Math.min(3, Math.floor(i/3)), Math.min(3, Math.floor(j/3)));
+      assert.equal(s.grade, 'UR');
+      assert.equal(s.score, 97.4);
+      assert.equal(s.number, 0);
+      assert.equal(s.editionId, 'ST');
+    }
+  }
+});
+
+test('public payload never includes original portrait or profile and rejects missing baked artwork', async () => {
+  const card = makeCard();
+  card.portrait = { name: 'private-name', assetId: 'private-file', signature: '聲嶼' };
+  const store = { get: () => card };
+  const pub = await session(async req => {
+    const raw = await req.text();
+    assert.doesNotMatch(raw, /private|assetId|trackId|eventId/);
+    assert.equal(JSON.parse(raw).cards[0].spec.signature, '聲嶼');
+    return Response.json({ state: 'active', id: 'a'.repeat(40), expires: Date.now() + 900000 });
+  });
+  await assert.rejects(pub.handle('publish', { minutes: 15 }, store), { status: 400 });
+  const materials = Object.fromEntries(editions(card).map(s => [s.seriesId, { print: 'UklGRaaa', depth: 'UklGRbbb', original: 'private' }]));
+  const result = await pub.handle('publish', { minutes: 15, materials }, store);
+  assert.match(result.qr, /^data:image\/png;base64,/);
+  assert.equal(result.url, endpoint + '/?drop=' + 'a'.repeat(40));
+});
+
+function environment(t) {
+  const sql = new sqlite.DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  sql.exec(fs.readFileSync(path.join(__dirname, '../cloudflare/cards-worker/schema.sql'), 'utf8'));
+  const DB = { prepare(query) {
+    const stmt = sql.prepare(query);
+    return { bind(...args) { return { first: () => stmt.get(...args), run: () => stmt.run(...args) }; } };
+  } };
+  return { sql, DB, CARD_SIGNING_KEY: 'unit-test-only-'.repeat(4) };
+}
+
+test('concurrent publication, repeat guest claims, proof, owner isolation and early close', { skip: !sqlite }, async t => {
+  const { createWorker, default: production } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const env = environment(t);
+  const card = makeCard();
+  const worker = createWorker(req => req.headers.get('Authorization') === 'Bearer private-token' ? 'creator' : 'another', () => {}, () => {});
+  const pub = await session(req => worker.fetch(req, env));
+  const invoke = (url, data) => worker.fetch(new Request(endpoint + url, data ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  } : {}), env);
+  const act = action => pub.handle(action, { minutes: 15, id: card.id }, { get: () => card });
+  assert.equal((await production.fetch(new Request(endpoint + '/v1/publish/' + card.id), env)).status, 403);
+  const [first, retry] = await Promise.all([act('publish'), act('publish')]);
+  assert.equal(first.url, retry.url);
+  assert.equal((await act('lookup')).expires, first.expires);
+  const route = '/v1/drops/' + new URL(first.url).searchParams.get('drop');
+  const claim = guest => invoke(route + '/claim', { guest });
+  const meta = await (await invoke(route)).json();
+  assert.equal(meta.song, card.spec.song);
+  assert.equal(meta.cards, undefined);
+  assert.equal((await claim('invalid')).status, 400);
+  const one = await (await claim('1'.repeat(32))).json();
+  assert.deepEqual(await (await claim('1'.repeat(32))).json(), one);
+  assert.notEqual((await (await claim('2'.repeat(32))).json()).payload.spec.mintId, one.payload.spec.mintId);
+  assert.equal(one.payload.spec.source, 'audience');
+  assert.equal(one.payload.spec.number, 0);
+  assert.equal(env.sql.prepare('SELECT COUNT(*) AS n FROM drops').get().n, 1);
+  assert.equal((await (await invoke('/v1/publish/' + card.id + '/close', {})).json()).state, 'new');
+  assert.equal((await invoke(route)).status, 200);
+  assert.equal((await act('close')).state, 'closed');
+  assert.equal((await act('publish')).state, 'closed');
+  assert.equal((await claim('3'.repeat(32))).status, 410);
+  assert.equal((await (await invoke('/v1/verify', one)).json()).valid, true);
+  one.payload.spec.score = 100;
+  assert.equal((await (await invoke('/v1/verify', one)).json()).valid, false);
+});
+
+test('signed links, rate limits and human validation reject before any database access', async () => {
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const { network, eventId, signingKey } = await import('../cloudflare/cards-worker/src/guard.mjs');
+  const worker = createWorker();
+  const budget = { limit: () => ({ success:true }) };
+  const env = { PUBLIC_HOST: 'cards.example', PER_NETWORK:budget, PER_LOCATION:budget, CLAIMS:budget,
+    TURNSTILE_SECRET:'test-only', TURNSTILE_SITEKEY:'test-only', CARD_SIGNING_KEY: 'a'.repeat(40), DB:{prepare:assert.fail} };
+  const id = await eventId(await signingKey(env), 'account', randomUUID());
+  const url = endpoint + '/v1/drops/' + id;
+  const req = ip => new Request(url, { headers: { 'CF-Connecting-IP': ip } });
+  assert.equal(network(req('2001:db8:1:2::3')), network(req('2001:db8:1:2::ac:12')));
+  assert.equal((await worker.fetch(new Request(endpoint + '/v1/drops/' + '0'.repeat(40)),env)).status,404);
+  assert.equal((await worker.fetch(new Request(url + '/claim', {method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({guest:'1'.repeat(32)})}),env)).status,403);
+  assert.equal((await worker.fetch(req('127.0.0.1'),{...env, PER_NETWORK:{limit:()=>({success:false})}})).status,429);
+});
+
+test('concurrent guests share network budget, retries cannot redraw and limits roll back atomically', { skip: !sqlite }, async t => {
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const env = environment(t);
+  const worker = createWorker(()=>'creator',()=>{},()=>{});
+  const pub = await session(req => worker.fetch(req,env));
+  const card = makeCard();
+  const issued = await pub.handle('publish', { minutes:5 }, { get:()=>card });
+  const url = endpoint + '/v1/drops/' + new URL(issued.url).searchParams.get('drop') + '/claim';
+  const claim = (n, peer='192.0.2.1') => worker.fetch(new Request(url, {
+    method:'POST', headers:{'Content-Type':'application/json','CF-Connecting-IP': peer},
+    body:JSON.stringify({guest:String(n).padStart(32,'0')}),
+  }),env);
+  const first = await claim(1);
+  assert.equal(first.status,200);
+  const races = await Promise.all(Array.from({length:9},(_,i)=>claim(i+2)));
+  assert.equal(races.filter(r=>r.status === 200).length,3);
+  assert.equal(races.filter(r=>r.status === 429).length,6);
+  assert.deepEqual(await (await claim(1)).json(), await first.json());
+  assert.equal((await claim(1)).status,200);
+  assert.equal((await claim(1)).status,429);
+  env.sql.exec("UPDATE counters SET n=ceiling WHERE scope LIKE 'event/%'");
+  assert.equal((await claim(88,'192.0.2.2')).status,429);
+  env.sql.exec("UPDATE counters SET n=4 WHERE scope LIKE 'event/%';UPDATE counters SET n=ceiling WHERE scope LIKE 'day/%'");
+  assert.equal((await claim(89,'192.0.2.3')).status,429);
+  assert.equal(env.sql.prepare('SELECT count(*) n FROM redemptions').get().n,4);
+  assert.equal(env.sql.prepare("SELECT n FROM counters WHERE scope LIKE 'event/%'").get().n,4);
+  env.sql.exec("UPDATE counters SET n=ceiling WHERE scope LIKE 'publisher/%'");
+  await assert.rejects(pub.handle('publish', { minutes:5 }, { get:()=> makeCard() }),{status:429});
+});
+
+test('expired drops cannot be reopened and an expired receipt can still be verified', { skip: !sqlite }, async t => {
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const env = environment(t);
+  const worker = createWorker(() => 'creator', () => {}, () => {});
+  const pub = await session(req => worker.fetch(req, env));
+  const card = makeCard();
+  const publish = () => pub.handle('publish', { minutes: 5 }, { get: () => card });
+  const route = endpoint + '/v1/drops/' + new URL((await publish()).url).searchParams.get('drop');
+  const guest = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guest: 'a'.repeat(32) }) };
+  const receipt = await (await worker.fetch(new Request(route + '/claim', guest), env)).json();
+  env.sql.exec('UPDATE drops SET expires=1');
+  await worker.scheduled(null, env);
+  assert.equal((await publish()).state, 'expired');
+  assert.equal((await worker.fetch(new Request(route + '/claim', guest), env)).status, 410);
+  assert.equal((await (await worker.fetch(new Request(endpoint + '/v1/verify', { ...guest, body: JSON.stringify(receipt) }), env)).json()).valid, true);
+});

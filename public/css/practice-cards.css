@@ -969,6 +969,22 @@
 }
 
 /* ── 原生 3D 揭卡／單卡放大檢視舞台（不遮蓋桌面視窗列）── */
+.pc-drop {
+  width: min(360px, 92vw);
+  padding: 16px;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.pc-drop::backdrop { background: #0009; }
+.pc-drop h3 { margin: 0 auto 0 0; font-size: 15px; }
+.pc-drop-content { display: grid; gap: 12px; margin-top: 16px; font-size: 13px; line-height: 1.6; }
+.pc-drop-content img { width: min(100%, 240px); justify-self: center; }
+.pc-drop-content input { width: 100%; }
+.pc-drop-content select { width: auto; }
+.pc-drop-content .pc-controls-row { justify-content: space-between; }
+
 .pc-theatre {
   position: fixed;
   top: var(--desktop-windowbar-h, 0px);
