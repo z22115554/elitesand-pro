@@ -63,7 +63,7 @@ function panelNode() {
   };
 }
 
-function setlistPanel(clientHeight = 180, { initialLayout, rows = {} } = {}) {
+function setlistPanel(clientHeight = 180, { initialLayout, rows = {}, controls = {}, focus = {} } = {}) {
   const listeners = new Map();
   const outputs = [];
   const sent = [];
@@ -92,7 +92,8 @@ function setlistPanel(clientHeight = 180, { initialLayout, rows = {} } = {}) {
   vm.runInNewContext(panelSource, {
     AppShared: { dom: { setlistPanel: panel, btnCopyChapters: button } },
     document: {
-      getElementById: id => ids[id] || null, addEventListener: noop,
+      get activeElement() { return focus.current; },
+      getElementById: id => ids[id] || controls[id] || null, addEventListener: noop,
       querySelectorAll(selector) {
         return selector === '[data-sl-scope],[data-sl-layout],[data-sl-layout-not]' ? Object.values(rows) : [];
       },
@@ -101,6 +102,7 @@ function setlistPanel(clientHeight = 180, { initialLayout, rows = {} } = {}) {
     window: { addEventListener: noop, location: { origin: 'http://localhost' }, SetlistStyleSchema: styleSchema },
     SocketClient: {
       send: (...args) => sent.push(args),
+      sendWithCallback: (...args) => sent.push(args),
       on(event, handler) {
         if (!listeners.has(event)) listeners.set(event, []);
         listeners.get(event).push(handler);
@@ -115,6 +117,45 @@ function setlistPanel(clientHeight = 180, { initialLayout, rows = {} } = {}) {
     send(event, payload) { for (const listener of listeners.get(event) ?? []) listener(payload); },
   };
 }
+
+test('setlist custom font typing keeps spaces and focus across style echoes, then reconciles on blur', () => {
+  const custom = { value: '', addEventListener(event, fn) { this[event] = fn; } };
+  const select = { value: '__custom__', options: [{ value: 'Manrope' }, { value: '__custom__' }], closest: noop, addEventListener: noop };
+  const wrap = { hidden: false };
+  const focus = { current: custom };
+  const fixture = setlistPanel(180, { initialLayout: 'classic', focus, controls: {
+    'sls-accent': { type: 'color', closest: noop, addEventListener: noop },
+    'sls-font-body': select, 'sls-font-body-custom': custom, 'sls-font-body-custom-wrap': wrap,
+  } });
+  const echo = fontBody => fixture.send('setlist:style', { target: 'classic', style: { fontBody } });
+  function enter(text) {
+    custom.value = text;
+    custom.input();
+    const [event, patch] = fixture.sent.at(-1);
+    assert.equal(event, 'setlist:style');
+    assert.equal(patch.target, 'classic');
+    assert.equal(patch.fontBody, text.trim() || 'Manrope');
+  }
+  enter('Yu ');
+  echo('Yu');
+  assert.equal(custom.value, 'Yu ');
+  enter('Yu Gothic UI');
+  echo('Yu G');
+  assert.equal(custom.value, 'Yu Gothic UI');
+  enter('');
+  echo('Manrope');
+  assert.equal(wrap.hidden, false);
+  assert.equal(select.value, '__custom__');
+  enter('New Face');
+  echo('New Face');
+  echo('Peer Face');
+  focus.current = null;
+  custom.blur();
+  assert.equal(custom.value, 'Peer Face');
+  echo('Manrope');
+  assert.equal(select.value, 'Manrope');
+  assert.equal(wrap.hidden, true);
+});
 
 function sessionSongs(count) {
   return Array.from({ length: count }, (_, index) => ({

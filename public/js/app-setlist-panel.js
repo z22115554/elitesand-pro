@@ -843,11 +843,21 @@
       const name = (custom?.value || '').trim();
       return name || schema.FIELD_BY_KEY[key].default;
     }
+    let fontEdit = null;
     function writeFontValue(key, value) {
       const sel = g(FONT_FIELD_IDS[key]);
       const wrap = g(`${FONT_FIELD_IDS[key]}-custom-wrap`);
       const custom = g(`${FONT_FIELD_IDS[key]}-custom`);
       if (!sel) return;
+      // 每次輸入都即時儲存，但回播的字體名稱已去掉前後空白，且可能還是前一個字。
+      // 同一模板的同一欄位先保留游標與原文，離開編輯再採用最後收到的值。
+      if (fontEdit?.key === key) {
+        if (fontEdit.target === setlistTarget() && custom === document.activeElement) {
+          fontEdit.confirmed = value;
+          return;
+        }
+        fontEdit = null;
+      }
       const isPreset = fontPresetValues(key).includes(value);
       sel.value = isPreset ? value : CUSTOM_FONT_VALUE;
       if (wrap) wrap.hidden = isPreset;
@@ -899,7 +909,18 @@
         } else if (wrap) wrap.hidden = true;
         sendStyle({ [key]: readFontValue(key) });
       });
-      if (custom) custom.addEventListener('input', () => sendStyle({ [key]: readFontValue(key) }));
+      if (custom) {
+        custom.addEventListener('input', () => {
+          fontEdit = { key, target: setlistTarget() };
+          sendStyle({ [key]: readFontValue(key) });
+        });
+        custom.addEventListener('blur', () => {
+          if (fontEdit?.key !== key) return;
+          const { target, confirmed } = fontEdit;
+          fontEdit = null;
+          if (target === setlistTarget() && confirmed != null) writeFontValue(key, confirmed);
+        });
+      }
       if (sysSel) sysSel.addEventListener('change', () => {
         if (sysSel.value) { if (custom) custom.value = sysSel.value; sendStyle({ [key]: readFontValue(key) }); }
       });
