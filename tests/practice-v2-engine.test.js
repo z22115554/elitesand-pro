@@ -271,6 +271,41 @@ test('OBS engine only draws what it receives: style, song, frames, seek and clea
   assert.equal(engine.getStats().result, null);
 });
 
+test('OBS 練唱交接到另一首有音高卻無詞的歌，不沿用前一首的當句與次句', () => {
+  const Engine = loadEngine(), root = fakeRoot();
+  const canvas = root.querySelector('[data-ps="canvas"]');
+  canvas.clientWidth = 960; canvas.clientHeight = 320;
+  const now = root.querySelector('[data-ps="lyricNow"]'), next = root.querySelector('[data-ps="lyricNext"]');
+  Object.defineProperty(now, 'innerHTML', { set(html) { this.textContent = html.replace(/<\/?span>/g, ''); } });
+  const lyrics = () => [now.textContent, next.textContent];
+  let paint;
+  globalThis.requestAnimationFrame = fn => { paint = fn; return 1; };
+  const source = Engine.createPracticeEngine({ role: 'source', root });
+  const song = data => source.receive({ type: 'song', song: { ...guide(), ...data } });
+  song({ trackId: 'a', key: 'first' });
+  paint();
+  assert.deepEqual(lyrics(), ['ab', 'c d']);
+  for (const partial of [{ trackId: 'a', key: 'second' }, { key: 'unknown' }, { trackId: 'b' },
+    { trackId: 'b', key: 'not-ready', notes: [] }]) {
+    song({ ...partial, lines: [] });
+    paint();
+    assert.deepEqual(lyrics(), ['ab', 'c d'], '同曲或缺少身分的更新不是清空指令');
+  }
+  song({ trackId: 'b', key: 'next', lines: [] });
+  assert.deepEqual(lyrics(), ['', '']);
+  source.receive({ type: 'lyrics', lines: [{ text: 'late', words: ['late'] }] });
+  source.receive({ type: 'frame', clock: { playing: false, t: 2 }, notes: [[0, [[1, 2]], 1, 1, 1]] });
+  paint();
+  assert.deepEqual(lyrics(), ['', '']);
+  assert.deepEqual(source.getGuide().notes[0].fills, [[1, 2]]);
+  const lines = guide().lines;
+  lines[0].words[0].text = 'new';
+  song({ trackId: 'b', key: 'with-lyrics', lines });
+  paint();
+  assert.deepEqual(lyrics(), ['newb', 'c d']);
+  source.destroy();
+});
+
 test('switching to a song without a practice track clears the previous score, ratings and result', () => {
   const Engine = loadEngine();
   let t = 0;

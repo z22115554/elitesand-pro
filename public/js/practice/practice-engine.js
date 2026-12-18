@@ -88,6 +88,8 @@
     const sync = { lastT: -Infinity, dirty: new Set(), events: [], sentAt: 0 };
     const followClock = createFollowClock();
     let frameHandle = 0;
+    let displayedLyricTrackId = '';
+    const sourceId = value => typeof value === 'string' && value.trim() ? value : '';
     let destroyed = false;
     let renderDirty = true;
     let blankPainted = false;
@@ -134,6 +136,14 @@
       state.baseGuide = guide ? { ...guide, notes: guide.notes.map((n) => ({ ...n })) } : null;
       state.range = null; state.take = null; state.ghost = [];
       if (guide && role === 'source') {
+        // 面板交接時不一定先收到 clear。只撤掉確定屬於別首歌的文字；
+        // 同一首換音高軌或身分不明時，不用空行推斷使用者清除了歌詞。
+        const id = sourceId(guide.trackId);
+        if (displayedLyricTrackId && id && id !== displayedLyricTrackId && sourceId(guide.key)
+            && guide.notes.length && Array.isArray(guide.lines) && !guide.lines.length) {
+          for (const name of ['lyricNow', 'lyricNext']) { const node = el(name); if (node) node.textContent = ''; }
+          displayedLyricTrackId = '';
+        }
         let maxEnd = -Infinity;
         guide.notes.forEach((note, i) => { maxEnd = Math.max(maxEnd, note.end); note.prefixEnd = maxEnd; note.i = i; resetNote(note); });
         const midis = guide.notes.map((n) => n.midi);
@@ -170,6 +180,7 @@
     }
 
     function clearTake() {
+      displayedLyricTrackId = '';
       Object.assign(state, { ratings: [], scoreTarget: null, scoreShown: 0, unscorable: false, result: null, lastLineDone: -1,
         trail: [], tags: [], particles: [], rings: [], user: null, combo: 0, maxCombo: 0, techCount: freshTech(), tagLine: null,
         refTime: 0, voicedTime: 0, playing: false, take: null, finished: false, pitchSample: null, pitchTrace: [], ghost: [] });
@@ -880,6 +891,7 @@
       if (i < 0) i = lines.length - 1;
       if (i !== state.lyricLine) {
         state.lyricLine = i;
+        if (role === 'source') displayedLyricTrackId = sourceId(state.guide.trackId);
         now.innerHTML = lines[i].words.map((w) => `<span>${escapeHtml(w.text)}</span>`).join('');
         if (next) next.textContent = lines[i + 1] ? lines[i + 1].text : '';
       }
