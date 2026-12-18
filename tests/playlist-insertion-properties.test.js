@@ -17,7 +17,7 @@ const { insertTracksIntoPlaylist } = register;
 const { MAX_PLAYLIST_SIZE } = require('../server/utils/track-schema');
 const { ONE_TIME_FIX_NAMES } = require('../server/services/state-migrations');
 const registerSetlist = require('../server/routes/handlers/setlist');
-const { loadState } = require('./helpers/runtime-audit-fixtures');
+const { loadPlaylist, loadState } = require('./helpers/runtime-audit-fixtures');
 
 function randomFrom(seed) {
   return (bound) => {
@@ -233,6 +233,39 @@ test('the same song on separate playlist rows is recorded, and removing history 
       );
     }
   }
+});
+
+test('played filters use actual row progress even when a later track is loaded in standby', () => {
+  const view = loadPlaylist();
+  const { state, dom } = view;
+  dom.playlistCount = {};
+  state.playlist = ['A', 'A', 'B', 'A'].map((id, i) => ({ id, title: id, entryId: 'e' + i, duration: (i + 1) * 10 }));
+  state.currentTrackIndex = 2;
+  const visible = (mode) => {
+    view.filter('', mode);
+    return dom.playlist.children.filter(row => !row.hidden).map(row => Number(row.dataset.index));
+  };
+  const marked = () => dom.playlist.children.filter(row => /\bplayed\b/.test(row.className)).map(row => Number(row.dataset.index));
+
+  assert.deepEqual(visible('played'), [0, 1], 'before a progress snapshot, keep the legacy estimate');
+  state.playedEntryIdsSynced = true;
+  assert.deepEqual(visible('played'), []);
+  assert.deepEqual(marked(), []);
+  assert.deepEqual(visible('upcoming'), [0, 1, 3]);
+  assert.match(dom.playlistCount.textContent, /"time":"70"/, 'do not extend the remaining playback time before the cursor');
+
+  state.playedEntryIds = new Set(['e1', 'e2', 'e3']);
+  assert.deepEqual(visible('upcoming'), [0]);
+  assert.deepEqual(visible('played'), [1, 3]);
+  assert.deepEqual(marked(), [1, 3]);
+  view.setSelectionMode(true);
+  view.toggleVisibleTrackSelection();
+  assert.deepEqual(dom.playlist.children.filter(row => /\bis-selected\b/.test(row.className)).map(row => Number(row.dataset.index)), [1, 3]);
+  assert.match(dom.playlistCount.textContent, /"time":"30"/);
+  state.playedEntryIds.clear();
+  assert.deepEqual(visible('played'), [], 'a fresh session clears both marks');
+  delete state.playlist[0].entryId;
+  assert.deepEqual(visible('played'), [0], 'a row without identity keeps the legacy estimate');
 });
 
 test('explicitly cleared progress survives a restart even when historical tracks share song IDs', () => {

@@ -465,6 +465,9 @@
     if (typeof state.emergencyHide === 'boolean') syncEmergencyButton(state.emergencyHide);
     if (Array.isArray(state.playedEntryIds)) {
       playedEntryIds = new Set(state.playedEntryIds.filter((entryId) => typeof entryId === 'string' && entryId));
+      AppShared.state.playedEntryIdsSynced = true;
+    } else if (Array.isArray(state.playlist)) {
+      AppShared.state.playedEntryIdsSynced = false;
     }
     lastPlayedEntryId = typeof state.lastPlayedEntryId === 'string' && state.lastPlayedEntryId
       ? state.lastPlayedEntryId

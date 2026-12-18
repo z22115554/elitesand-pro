@@ -74,8 +74,10 @@
   let s2tFoldRequested = false;
 
   function isTrackPlayed(track, index, currentTrackIndex = state.currentTrackIndex) {
-    if (track && track.entryId && state.playedEntryIds instanceof Set
-      && state.playedEntryIds.has(track.entryId)) return true;
+    if (track && track.entryId && state.playedEntryIds instanceof Set) {
+      if (state.playedEntryIds.has(track.entryId)) return true;
+      if (state.playedEntryIdsSynced) return false;
+    }
     // 舊伺服器／尚未收到新版 state:sync 時維持原本的索引推算，避免 UI 短暫全部變未唱。
     return currentTrackIndex >= 0 && index < currentTrackIndex;
   }
@@ -517,9 +519,10 @@
     const currentTrackIndex = state.currentTrackIndex;
     const filterQuery = normalizeFilterText(playlistFilterQuery).trim();
     reconcileSelectedTracks();
-    // 剩餘時間：目前歌曲加上所有尚未唱過的歌曲；自然播畢清空目前歌曲後也能正確延續。
+    // 剩餘時間仍從目前列往後估算：跳過的前排雖未唱，連續播放不會往前補播。
     let remainingSec = 0;
     for (let i = 0; i < playlist.length; i++) {
+      if (currentTrackIndex >= 0 && i < currentTrackIndex) continue;
       if (i === currentTrackIndex || !isTrackPlayed(playlist[i], i, currentTrackIndex)) {
         remainingSec += (playlist[i].duration || 0);
       }
