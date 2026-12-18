@@ -175,6 +175,44 @@ test('insertion emits and persists before acknowledgement, then applies file off
   assert.equal(approval.ctx.trackOffsets.get(song.id), 120);
 });
 
+test('只套用仍屬於原歌詞版本的社群偏移，改名、重排或切歌不影響原曲', async (t) => {
+  const sync = require('../server/services/lyric-offset-sync');
+  const song = { id: 'OffsetTest1', title: 'Song', lyricsSource: 'netease', lyricsType: 'lrc', lyrics: '[00:01]一' };
+  let resolve;
+  t.mock.method(sync, 'getSuggestedOffset', (id, key) => {
+    assert.equal(id, song.id);
+    assert.equal(key, 'netease:lrc');
+    return new Promise(done => { resolve = done; });
+  });
+  for (const action of ['upgrade', 'source', 'retime', 'manual', 'removed', 'readded', 'sorted', 'reselected', 'other', 'zero']) {
+    const f = fixture([]);
+    const s = f.ctx.playState;
+    assert.equal(f.socket('playlist:add', [song]).ok, true);
+    const row = s.playlist[0];
+    s.currentTrack = { ...row };
+    s.currentOffset = 0;
+    if (action === 'upgrade') row.lyricsType = 'krc';
+    if (action === 'source') row.lyricsSource = 'qqmusic';
+    if (action === 'retime') s.currentTrack.lyrics = '[00:02]一';
+    if (action === 'removed') s.playlist = [];
+    if (action === 'readded') s.playlist = [{ ...row, entryId: 'another' }];
+    if (action === 'sorted') s.playlist = [{ ...row, title: 'Renamed', parsedLyrics: [] }];
+    if (action === 'manual' || action === 'reselected') {
+      const lyrics = action === 'manual' ? '[00:02]一' : song.lyrics;
+      f.ctx.manualLyricsCache = new Map([[song.id, { source: 'netease', lyricsType: 'lrc', lyrics }]]);
+    }
+    if (action === 'other') s.currentTrack = { id: 'other' };
+    if (action === 'zero') f.ctx.trackOffsets.set(song.id, 0);
+    f.calls.length = 0;
+    resolve({ suggestedOffsetMs: 1300 });
+    await new Promise(setImmediate);
+    const valid = ['sorted', 'reselected', 'other'].includes(action);
+    assert.equal(f.ctx.trackOffsets.get(song.id), valid ? 1300 : action === 'zero' ? 0 : undefined, action);
+    assert.equal(s.currentOffset, valid && action !== 'other' ? 1300 : 0, action);
+    assert.deepEqual(f.calls, valid ? ['offset:update', 'persist'] : [], action);
+  }
+});
+
 test('insertion entry points preserve their specific invalid-input and capacity replies', () => {
   const sample = fixture([]);
   assert.deepEqual(sample.socket('playlist:add', null), { ok: false, error: '播放清單格式無效' });

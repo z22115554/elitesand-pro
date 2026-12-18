@@ -31,13 +31,25 @@ async function applyCommunityOffsetSuggestion(ctx, io, track) {
     ctx.persistState();
     return;
   }
-  const result = await lyricOffsetSync.getSuggestedOffset(track.id, lyricOffsetSync.lyricsKeyFor(track)).catch(() => null);
-  if (!result || typeof result.suggestedOffsetMs !== 'number' || ctx.trackOffsets.has(track.id)) return;
-  ctx.trackOffsets.set(track.id, result.suggestedOffsetMs);
-  if (ctx.playState.currentTrack && ctx.playState.currentTrack.id === track.id) {
-    ctx.playState.currentOffset = result.suggestedOffsetMs;
-  }
-  io.emit('offset:update', { trackId: track.id, offset: result.suggestedOffsetMs });
+  const { id, entryId, lyrics } = track;
+  const key = lyricOffsetSync.lyricsKeyFor(track);
+  const result = await lyricOffsetSync.getSuggestedOffset(id, key).catch(() => null);
+  if (!result || typeof result.suggestedOffsetMs !== 'number' || ctx.trackOffsets.has(id)) return;
+
+  // 查詢期間可能已經升級逐字或手選同一來源的另一版；排序也會複製原列。
+  // 只接受仍在清單、且當下實際歌詞與查詢時相同的建議。不比 parsedLyrics，
+  // 因為羅馬化會更新它，卻不會換掉原詞或唱點。
+  const { playlist, currentTrack } = ctx.playState;
+  const row = playlist.includes(track) ? track : entryId && playlist.find(t => t?.entryId === entryId);
+  const sameLyrics = t => t.lyrics === lyrics && lyricOffsetSync.lyricsKeyFor(t) === key;
+  if (!row || row.id !== id || !sameLyrics(row)) return;
+  if (currentTrack?.id === id && !sameLyrics(currentTrack)) return;
+  const manual = ctx.manualLyricsCache?.get(id);
+  if (manual && !sameLyrics({ lyrics: manual.lyrics, lyricsType: manual.lyricsType, lyricsSource: manual.source })) return;
+
+  ctx.trackOffsets.set(id, result.suggestedOffsetMs);
+  if (currentTrack?.id === id) ctx.playState.currentOffset = result.suggestedOffsetMs;
+  io.emit('offset:update', { trackId: id, offset: result.suggestedOffsetMs });
   ctx.persistState();
 }
 
