@@ -645,7 +645,13 @@
     if (removesCurrent) {
       if (playlist.length > 0) {
         const newIndex = Math.min(index, playlist.length - 1);
-        AppShared.playTrack(newIndex);
+        // 下一首缺檔時 playTrack 只會提示／排補檔，還沒接手音訊。
+        // 先收掉已移除的舊曲，否則清單同步後沒有目前列，連暫停鍵也無法停止它。
+        const missing = playlist[newIndex]?.audioMissing === true;
+        if (AppShared.playTrack(newIndex) === false && missing) {
+          AppShared.stopPlayback();
+          state.currentTrackIndex = -1;
+        }
       } else {
         AppShared.stopPlayback();
         state.currentTrackIndex = -1;

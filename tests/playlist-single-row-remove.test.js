@@ -10,7 +10,7 @@ const appSource=pl.slice(pl.includes('  const pendingPlaylistRowRemovals') ? pl.
 const rows=()=>[{id:'duplicate',entryId:'a',title:'A'},{id:'duplicate',entryId:'b',title:'B'},{id:'other',entryId:'c',title:'C'}];
 const ids=list=>Array.from(list,x=>x.entryId);
 
-function frontend({current=1, playlist=rows(), online=true, confirm=()=>true}={}){
+function frontend({current=1, playlist=rows(), online=true, confirm=()=>true, canLoad=()=>true}={}){
   const sent=[], toasts=[], actions=[], warnings=[];
   const state={playlist,currentTrackIndex:current};
   const ctx=vm.createContext({
@@ -19,7 +19,11 @@ function frontend({current=1, playlist=rows(), online=true, confirm=()=>true}={}
     console:{warn:(...a)=>warnings.push(a)},
     AppShared:{
       showToast:(...a)=>toasts.push(a),
-      playTrack:i=>{state.currentTrackIndex=i;actions.push(['play',i]);},
+      playTrack:i=>{
+        actions.push(['play',i]);
+        if (!canLoad(state.playlist[i])) return false;
+        state.currentTrackIndex=i;
+      },
       stopPlayback:()=>actions.push(['stop']),
     },
     SocketClient:{connected:()=>online,sendWithCallback:(...a)=>{sent.push(a);if(!online)a[2](null,{code:'DISCONNECTED'});}},
@@ -133,6 +137,34 @@ test('existing current-song and legacy entry-less paths stay unchanged',async()=
   const legacy=frontend({playlist:[{id:'a'},rows()[1]],current:1});await legacy.remove(0);
   assert.deepEqual(legacy.actions,[['render']]);
   assert.equal(legacy.sent[0][0],'playlist:update');
+});
+
+test('removing the current song retires its audio if the next or preceding row is missing',async()=>{
+  for(const current of [0,2]) for(const audioRecovery of ['reimport','redownload']){
+    const playlist=rows();
+    Object.assign(playlist[1],{audioMissing:true,audioRecovery});
+    const panel=frontend({playlist,current,canLoad:track=>!track.audioMissing});
+    await panel.remove(current);
+    assert.deepEqual(panel.actions,[['play',current===0?0:1],['stop'],['render']]);
+    assert.equal(panel.state.currentTrackIndex,-1);
+    assert.equal(panel.sent.length,1);
+    const [event,queue,ack]=panel.sent[0];
+    assert.equal(event,'playlist:update');
+    assert.deepEqual(ids(queue),current===0?['b','c']:['a','b']);
+    ack(null,{code:'TIMEOUT'});
+    assert.equal(panel.state.currentTrackIndex,-1);
+    assert.equal(panel.actions.length,3);
+  }
+});
+
+test('a missing row that did load or an unrelated refusal does not add a stop',async()=>{
+  for(const missing of [true,false]){
+    const playlist=rows();
+    playlist[1].audioMissing=missing;
+    const panel=frontend({playlist,current:0,canLoad:()=>missing});
+    await panel.remove(0);
+    assert.deepEqual(panel.actions,[['play',0],['render']]);
+  }
 });
 
 test('older playlist:remove callers keep entry ID and track ID semantics',()=>{
