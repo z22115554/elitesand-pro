@@ -473,7 +473,7 @@
     window.dispatchEvent(new CustomEvent('lyric-template:change', { detail: { template: settings.template } }));
   }
 
-  function applyServerSettings(srv) {
+  function applyServerSettings(srv, fromSync = false) {
     if (!srv || typeof srv !== 'object' || Object.keys(srv).length === 0) return false;
     const clean = cleanSettingSnapshot(srv);
     if (typeof srv.convertTraditional === 'boolean') globalDisplaySettings.convertTraditional = srv.convertTraditional;
@@ -496,6 +496,16 @@
     refreshControls();
     renderLyricPresetUI();
     previewToIframe(settings);
+
+    // 逐行對時和直播準備區共用這個開關。待命時沒有播放進度可觸發重畫。
+    const shared = window.AppShared;
+    if (typeof srv.convertTraditional === 'boolean' && shared?.state && shared.lyricS2T
+        && shared.lyricS2T.enabled() !== srv.convertTraditional) {
+      shared.state.lyricSettings = { ...shared.state.lyricSettings, convertTraditional: srv.convertTraditional };
+      shared.renderHomeLyricNow?.(true);
+      // 一般廣播已由對時工具處理；只有重連補來的設定要另外更新。
+      if (fromSync === true) shared.refreshTimelineText?.();
+    }
     return true;
   }
 
@@ -505,7 +515,7 @@
     if (!state || serverSettingsApplied) return;
     serverSettingsApplied = true;
     const srv = state.lyricSettings;
-    if (!applyServerSettings(srv)) {
+    if (!applyServerSettings(srv, true)) {
       const payload = buildSettingsPayload();
       confirmSettingsSaved(payload);
     } else {

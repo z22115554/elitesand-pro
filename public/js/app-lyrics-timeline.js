@@ -49,8 +49,20 @@
       const el = row.querySelector('.lt-line-text');
       if (el && line) el.textContent = s2tText(line.text) || tr('（空行）');
     });
-    if (ltOpenId >= 0) renderWordArea();
+    // 切換簡繁時，只改逐字標籤，保留正在操作的按鈕、選取和敲擊進度。
+    if (ltOpenId < 0) return;
+    const area = dom.ltRows.querySelector(`.lt-words[data-words-for="${ltOpenId}"]`);
+    const line = lineOf(ltOpenId);
+    if (!area || !line) return;
+    const { units } = ltTap ? ltTap.state.draft : draftFor(ltOpenId);
+    area.querySelectorAll('.lt-chip-t').forEach((label, k) => {
+      if (units[k]) label.textContent = s2tWord(units[k].text, line.text);
+    });
+    const selected = area.querySelector('.lt-wsel b');
+    if (selected) selected.textContent = area.querySelector('.lt-chip.is-sel .lt-chip-t')?.textContent.trim() || '';
   }
+
+  AppShared.refreshTimelineText = updateTimelineText;
 
   function updateTimelineTime(id) {
     const input = dom.ltRows.querySelector(`.lt-row[data-idx="${id}"] .lt-time`);
