@@ -2546,7 +2546,10 @@
     if (searchBtn) searchBtn.addEventListener('click', runPickerSearch);
     ['picker-artist', 'picker-title'].forEach((id) => {
       const el = document.getElementById(id);
-      if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') runPickerSearch(); });
+      if (el) el.addEventListener('keydown', (e) => {
+        // 選字和按住 Enter 不取消仍在查詢的候選；放開後再按才搜尋。
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !e.repeat) runPickerSearch();
+      });
     });
   }
 

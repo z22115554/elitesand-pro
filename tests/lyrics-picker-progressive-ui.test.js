@@ -138,7 +138,7 @@ function page() {
     escapeHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     showToast() {},
   });
-  vm.runInContext(`${pickerSource}\nthis.picker = { open: openPicker, close: closePicker, search: runPickerSearch, cache: pickerSearchCache };`, ctx);
+  vm.runInContext(`${pickerSource}\nthis.picker = { init: initPicker, open: openPicker, close: closePicker, search: runPickerSearch, cache: pickerSearchCache };`, ctx);
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   return {
     doc, modal, body, requests, applied, picker: ctx.picker, tick,
@@ -158,6 +158,34 @@ const candidate = (id, source, sourceLabel, priority, extra = {}) => ({
   durationMatch: false, preview: [{ timeLabel: '00:01.00', text: `${sourceLabel} 第一句` }], lyrics: `[00:01.00]${id}`, ...extra,
 });
 const TRACK = { id: 't1', artist: '晴空樂團', title: '紙船', duration: 200 };
+
+test('歌手與歌名用 Enter 選字不清候選，按完後再按 Enter 才送出搜尋', async () => {
+  for (const name of ['artist', 'title']) {
+    const h = page();
+    h.picker.init();
+    h.picker.open(TRACK);
+    const req = h.requests[0];
+    req.send({ type: 'update', success: true, candidates: [candidate('first', 'kugou', '酷狗音樂', 2)], pending: PENDING_ALL });
+    await h.tick();
+    const card = h.cards()[0];
+    assert.ok(card);
+    const field = h.doc.ids['picker-' + name];
+    const enter = (extra) => field.listeners.keydown.forEach((fn) => fn({ key: 'Enter', ...extra }));
+    field.value = 'ㄑㄧㄥ';
+    enter({ isComposing: true });
+    enter({ keyCode: 229 });
+    field.value = '青';
+    enter({ repeat: true });
+    assert.equal(h.requests.length, 1);
+    assert.equal(req.aborted, false);
+    assert.equal(h.cards()[0], card);
+    enter({});
+    assert.equal(req.aborted, true);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.requests[1].payload[name], '青');
+    h.requests[1].close();
+  }
+});
 
 test('候選依到達順序接在最後、已在畫面上的不動；還在等的來源寫在最下面一行；全部回來前不顯示沒有找到', async () => {
   const h = page();
