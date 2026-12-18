@@ -76,6 +76,7 @@
   let popover = null;
   let seeking = false;
   let audioGeneration = 0;
+  let pauseVersion = 0;
   let seekGesture = null;
 
   // ═══════════════════════ 小工具 ═══════════════════════
@@ -236,13 +237,17 @@
       if (result.code === 'BLOCKED') stopAudio();
       return;
     }
+    const generation = audioGeneration;
+    const beforePause = pauseVersion;
     try {
       if (!ownsOutput() || !state.playback.isPlaying) return;
       mayRecoverOutput = false;
       audio.currentTime = result.currentTime || 0;
       await audio.play();
     } catch (error) {
-      if (key !== loadedKey) return;
+      if (key !== loadedKey || generation !== audioGeneration) return;
+      // 重連定位時 play() 仍可能在等音檔。面板主動暫停而中斷它，不是壞檔。
+      if (error?.name === 'AbortError' && beforePause !== pauseVersion) return;
       // 瀏覽器不讓自動出聲（還沒點過頁面）：不算這首壞掉，停在暫停，等使用者按播放。
       if (error?.name === 'NotAllowedError') send('player:toggle', { playing: false });
       else send('player:failed', { key, reason: t('playerMode.reason.cannotPlay') });
@@ -302,7 +307,10 @@
       if (loadedKey) stopAudio();
       return;
     }
-    if (!state.playback.isPlaying && !audio.paused) audio.pause();
+    if (!state.playback.isPlaying && !audio.paused) {
+      pauseVersion++;
+      audio.pause();
+    }
     if (ownsOutput() && state.playback.isPlaying && current.key === loadedKey && audio.paused && audioReady && !startPending) {
       // Another control panel can pause or resume this renderer; it never produces a second output.
       audio.play().catch((error) => {

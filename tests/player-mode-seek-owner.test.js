@@ -84,10 +84,11 @@ test('播放模式快轉：只定位這次拖曳開始時的歌曲，下一次�
     window.selectSong = (song) => {
       const key = 'lib:' + song;
       const item = { key, title: song, artist: '', status: 'ready', ready: true, audioUrl: '/' + song + '.wav' };
-      handlers.get('player:state')({
+      window.playbackState = (playing, owner = 'seek-panel', wantPlay = playing) => handlers.get('player:state')({
         mode: 'player', playlists: [], queue: { items: [item], currentKey: key },
-        playback: { wantPlay: false, started: true, isPlaying: false, outputSocketId: 'seek-panel' },
+        playback: { wantPlay, started: true, isPlaying: playing, outputSocketId: owner },
       });
+      window.playbackState(false);
       handlers.get('player:now')({ ...item, lyricLevel: 'none', duration: song === 'a' ? 12 : 20 });
     };
   });
@@ -135,5 +136,26 @@ test('播放模式快轉：只定位這次拖曳開始時的歌曲，下一次�
   await page.mouse.up();
   assert.equal((await seekCalls()).filter(x => x.event === 'player:seek').length, 2, '換回同一首也是新一次載入');
   assert.equal(await page.evaluate(() => testAudio.currentTime), 0);
+
+  // 重連後從上次播放的位置繼續。讓真實的 play() 在尚未完成時收到暫停。
+  const reason = await page.evaluate(() => new Promise(resolve => {
+    const play = testAudio.play.bind(testAudio);
+    testAudio.play = () => {
+      const attempt = play();
+      playbackState(false);
+      attempt.then(() => resolve('played'), error => resolve(error.name));
+      return attempt;
+    };
+    SocketClient.sendWithCallback = (event, data, reply) => {
+      seekCalls.push({ event, data });
+      if (event === 'player:start') playbackState(true);
+      reply({ ok: true, currentTime: 5 });
+    };
+    playbackState(false, null, true);
+  }));
+  assert.equal(reason, 'AbortError');
+  assert.equal(await page.evaluate(() => testAudio.paused), true);
+  assert.deepEqual((await seekCalls()).filter(x => ['player:start', 'player:failed'].includes(x.event)).map(x => x.event),
+    ['player:start'], '主動暫停不能把正常的歌曲標為失敗並跳歌');
   assert.deepEqual(errors, []);
 });
