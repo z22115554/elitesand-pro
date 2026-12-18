@@ -115,7 +115,8 @@ function loadDisplayViz(overrides = {}) {
   };
   const context = vm.createContext({
     window: win, document: overrides.document || { getElementById: () => null, createElement: () => ({ getContext: () => null, style: {}, setAttribute() {} }) },
-    performance: { now: () => 0 }, requestAnimationFrame: () => 0, setTimeout, clearTimeout,
+    performance: overrides.performance || { now: () => 0 },
+    requestAnimationFrame: overrides.requestAnimationFrame || (() => 0), setTimeout, clearTimeout,
     URLSearchParams, AbortController, DataView, Uint8Array, Float32Array, Map, Math, String, Number, Object, console,
     fetch: overrides.fetch,
   });
@@ -224,6 +225,52 @@ test('後景頁：明確不存在、整首無頻譜與壞格式不會反覆發�
     assert.equal(f.status('song-missing'), 'none');
     assert.equal(f.requests.length, 1);
   }
+});
+
+test('後景預覽：停穩的真頻譜保留最後一幀，跳轉、調整與續播仍立即反映', async () => {
+  let now = 1, next, restored, draws = 0, position = 0, playing = false;
+  const ctx = {
+    clearRect() { draws++; }, beginPath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {},
+    closePath() {}, fill() {}, stroke() {}, createLinearGradient: () => ({ addColorStop() {} }),
+  };
+  const bytes = spectrum.encode({ bands: 48, rate: 10, frames: 10, data: new Uint8Array(480).fill(120) }, { size: 1, mtimeMs: 2 });
+  const viz = loadDisplayViz({
+    document: {
+      getElementById: id => id === 'karaoke-display' ? { insertBefore() {} } : null,
+      createElement: () => ({ getContext: () => ctx, style: {}, setAttribute() {},
+        addEventListener(type, fn) { if (type === 'contextrestored') restored = fn; } }),
+    },
+    performance: { now: () => now },
+    requestAnimationFrame(fn) { next = fn; return 1; },
+    fetch: async () => ({ ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) }),
+  });
+  function step(count = 1) {
+    const before = draws;
+    while (count-- > 0) { now += 100; const callback = next; next = null; callback(); }
+    return draws - before;
+  }
+  viz.attach({ isPreview: true, isPlaying: () => playing, getTimeMs: () => position });
+  viz.applySettings({ audioViz: { on: true, style: 'wave' } });
+  assert.equal(step(5), 5, '沒有歌曲時繼續示意動畫');
+  viz.setTrack({ id: 'local-song' });
+  await new Promise(setImmediate);
+  assert.ok(step(180) > 0);
+  assert.equal(step(30), 0);
+  restored();
+  assert.equal(step(), 1, '畫布恢復');
+  position = 300;
+  assert.equal(step(), 1, '暫停時改變位置');
+  assert.equal(step(), 0);
+  viz.applySettings({ activeColor: '#ff00ff' });
+  assert.equal(step(), 1);
+  playing = true;
+  assert.equal(step(), 1);
+  assert.ok(viz._state().bass > 0, '下一幀已取樣');
+  playing = false;
+  assert.ok(step(180) > 0, '先讓殘影淡出');
+  assert.equal(step(30), 0);
+  viz.setTrack(null);
+  assert.equal(step(5), 5, '移除歌曲回到示意動畫');
 });
 
 test('顯示端接線：只有後景頁掛上、緊急隱藏會一起藏、時間用音訊時間', () => {

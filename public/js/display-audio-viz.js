@@ -140,6 +140,7 @@
     else root.insertBefore(canvas, root.firstChild);
     ctx = canvas.getContext('2d');
     window.addEventListener('resize', resize);
+    if (host?.isPreview) canvas.addEventListener?.('contextrestored', wake);
     resize();
     return !!ctx;
   }
@@ -380,6 +381,7 @@
   // ─── 每一幀 ───
   const target = new Float32Array(48);
   let idleFrames = 0;
+  let heldPreviewTime = null;
   function frame() {
     rafId = 0;
     if (!settings.on || hidden || !host || !ctx) return;
@@ -420,7 +422,11 @@
     const active = show && (playing || host.isPreview);
     const settled = moving < 0.002 && Math.abs(visibility - visBefore) < 0.0005;
     idleFrames = settled && !active ? idleFrames + 1 : 0;
-    if (idleFrames < 3) draw(timeSec);
+    // 面板已有真頻譜且暫停後完全靜止：保留 RAF 偵測續播或跳轉，不重畫同一幀。
+    // 沒歌或取不到頻譜時仍須播放示意動畫。
+    const still = host.isPreview && !playing && entry?.status === 'ok' && moving < Number.EPSILON && visibility === visBefore;
+    if (idleFrames < 3 && (!still || heldPreviewTime !== timeSec)) draw(timeSec);
+    heldPreviewTime = still ? timeSec : null;
     if (idleFrames < 3 || active) rafId = requestAnimationFrame(frame);
     else timerWake();
   }
@@ -441,6 +447,7 @@
   }
   function wake() {
     idleFrames = 0;
+    heldPreviewTime = null;
     if (!rafId && settings && settings.on && !hidden && host && ensureCanvas()) {
       lastWall = 0;
       rafId = requestAnimationFrame(frame);
