@@ -134,6 +134,8 @@
     if (modalOpen()) return;
     const id = findInApp(combo);
     if (!id) return;
+    // 焦點在緊急隱藏時，Space 要按下這顆原生按鈕，不能誤觸播放／暫停。
+    if (combo === 'Space' && id === 'play-toggle' && event.target === dom.btnEmergency) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat && !['seek-forward', 'seek-back', 'volume-up', 'volume-down', 'offset-plus', 'offset-minus', 'pitch-up', 'pitch-down'].includes(id)) return;

@@ -169,6 +169,49 @@ test('the desktop side only registers known actions with safe accelerators, repo
   }
 });
 
+test('Space on the emergency-hide button keeps the native click instead of intercepting playback', () => {
+  const vm = require('node:vm');
+  function fixture({ play = 'Space', seek = 'Shift+ArrowRight' } = {}) {
+    const handler = {};
+    const click = [];
+    const emergency = { tagName: 'BUTTON', click() { click.push('hide'); } };
+    const elsewhere = { tagName: 'DIV' };
+    const shared = {
+      dom: { btnEmergency: emergency, btnPlay: { click() { click.push('play'); } } },
+      seekBy(seconds) { click.push(seconds); },
+    };
+    vm.runInNewContext(read('public/js/app-hotkeys.js'), {
+      document: {
+        addEventListener: (type, fn) => { handler[type] = fn; },
+        querySelectorAll: () => [],
+        getElementById: () => null,
+      },
+      localStorage: { getItem: () => JSON.stringify({ inApp: { 'play-toggle': play, 'seek-forward': seek } }) },
+      window: { Hotkeys: H, AppShared: shared, addEventListener() {} },
+      console,
+    });
+    return { press(code, { focused = true, repeat = false, ...mods } = {}) {
+      let intercepted = false;
+      handler.keydown({
+        ...key(code, mods), target: focused ? emergency : elsewhere, repeat,
+        preventDefault() { intercepted = true; }, stopPropagation() {},
+      });
+      return intercepted;
+    }, click };
+  }
+  const normal = fixture();
+  assert.equal(normal.press('Space'), false, 'native button can handle the space key');
+  assert.equal(normal.press('Space', { repeat: true }), false, 'leave the native key release semantics intact');
+  assert.equal(normal.press('Enter'), false);
+  assert.deepEqual(normal.click, [], 'no hotkey action from keydown on the emergency button');
+  assert.equal(normal.press('Space', { focused: false }), true);
+  assert.equal(normal.press('KeyH', { ctrl: true }), true);
+  assert.deepEqual(normal.click, ['play', 'hide']);
+  const rebound = fixture({ play: '', seek: 'Space' });
+  assert.equal(rebound.press('Space'), true);
+  assert.deepEqual(rebound.click, [5], 'a specifically rebound action still works while focused');
+});
+
 test('every action has a five-language name, and the panel can run every action', () => {
   const i18n = require('../public/js/i18n');
   for (const id of H.ACTION_IDS) {
