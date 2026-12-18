@@ -1725,16 +1725,19 @@
   // 秒數由伺服器保存（state:sync／playback:outro-finish 帶下來）；0＝關閉
   let outroPauseFinishSec = PlaybackSequence.OUTRO_PAUSE_FINISH_SEC_DEFAULT;
   function cancelOutroPauseFinish() {
-    if (outroPauseTimer) { clearTimeout(outroPauseTimer); outroPauseTimer = null; }
+    if (!outroPauseTimer) return;
+    clearTimeout(outroPauseTimer.id);
+    outroPauseTimer.unsubscribe?.();
+    outroPauseTimer = null;
   }
   function loadedDurationMs() {
     const seconds = stActive() ? SoundTouchEngine.getDuration() : audioPlayer.duration;
     return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
   }
-  function pausedPastLyrics(track) {
+  function pausedPastLyrics(track, positionMs = lastPlayTimeMs) {
     return PlaybackSequence.isPastLyrics({
       lines: track && track.parsedLyrics,
-      positionMs: lastPlayTimeMs,
+      positionMs,
       offsetMs: currentOffsetMs,
       durationMs: loadedDurationMs(),
     });
@@ -1744,12 +1747,32 @@
     if (!outroPauseFinishSec) return; // 主播關掉了
     const track = state.playlist[state.currentTrackIndex];
     if (!track || !pausedPastLyrics(track)) return;
-    const entryId = track.entryId;
-    outroPauseTimer = setTimeout(() => {
-      outroPauseTimer = null;
+    const entryId = track.entryId, trackId = track.id, load = stLoadToken;
+    const pending = {};
+    outroPauseTimer = pending;
+    // 暫停後不再輪詢進度。只在這次倒數記住主軌已生效的定位（隨後升降 Key 會改變 reason）。
+    if (entryId && stActive() && currentLoadedTrack() === track) {
+      const before = SoundTouchEngine.getPlaybackSnapshot?.();
+      if (before?.valid) pending.unsubscribe = SoundTouchEngine.subscribePlayback?.(clock => {
+        if (clock?.valid && clock.playing === false && clock.reason === 'seek' && clock.generation > before.generation
+          && Number.isFinite(clock.sourceTime) && clock.sourceTime >= 0) {
+          pending.seek = { generation: clock.generation, sourceTime: clock.sourceTime };
+        }
+      });
+    }
+    pending.id = setTimeout(() => {
+      if (outroPauseTimer !== pending) return;
+      cancelOutroPauseFinish();
       const current = state.playlist[state.currentTrackIndex];
       // 期間續播、切歌、或拖回歌詞段都不收尾
-      if (isPlaying || !current || current.entryId !== entryId || !pausedPastLyrics(current)) return;
+      if (isPlaying || !current || current.entryId !== entryId || current.id !== trackId
+        || load !== stLoadToken || !pausedPastLyrics(current)) return;
+      if (pending.seek && stActive() && currentLoadedTrack() === current) {
+        const clock = SoundTouchEngine.getPlaybackSnapshot();
+        if (clock?.valid && clock.playing === false && clock.generation === pending.seek.generation
+          && clock.sourceTime === pending.seek.sourceTime
+          && !pausedPastLyrics(current, clock.sourceTime * 1000)) return;
+      }
       if (practiceTakesOverEnd(false)) return; // 跟自然播完一樣先讓練唱結算／接手
       finishCurrentTrack('outro-paused');
       AppShared.showToast(t('playback.outroPauseFinished', { title: current.title || '' }), 'info');

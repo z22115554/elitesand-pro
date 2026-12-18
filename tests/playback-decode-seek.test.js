@@ -94,6 +94,83 @@ function fixture(separated = false) {
   return { context, finish, master, vocal, audioPlayer, emitted };
 }
 
+function pausedOutro() {
+  const row = { id: 'a', entryId: 'second', parsedLyrics: [{ text: 'sing', time: 12000, duration: 6000 }] };
+  const finishes = [], listeners = new Set();
+  let scheduled;
+  const ctx = vm.createContext({
+    state: { playlist: [row], currentTrackIndex: 0 }, isPlaying: false,
+    stLoadToken: 3, loadedTrackEntryId: row.entryId, currentOffsetMs: 0, lastPlayTimeMs: 21000,
+    outroPauseTimer: null, outroPauseFinishSec: 3, PlaybackSequence: require('../public/js/playback-sequence'),
+    SoundTouchEngine: { getDuration: () => 25, getPlaybackSnapshot: () => ctx.clock,
+      subscribePlayback(fn) { listeners.add(fn); return () => listeners.delete(fn); } },
+    stActive: () => true, clock: { valid: true, playing: true, generation: 4, sourceTime: 21 },
+    setTimeout(fn, ms) { assert.equal(ms, 3000); scheduled = fn; return fn; }, clearTimeout() {},
+    practiceTakesOverEnd: () => false, finishCurrentTrack: why => finishes.push(why),
+    AppShared: { showToast() {} }, t: key => key,
+  });
+  vm.runInContext(['currentLoadedTrack', 'cancelOutroPauseFinish', 'loadedDurationMs',
+    'pausedPastLyrics', 'scheduleOutroPauseFinish'].map(pick).join('\n'), ctx);
+  ctx.scheduleOutroPauseFinish();
+  const notify = changes => {
+    ctx.clock = { ...ctx.clock, ...changes };
+    for (const fn of listeners) fn(ctx.clock);
+  };
+  return (values = {}, updates = {}, following = []) => {
+    const original = scheduled;
+    let expire = original;
+    Object.assign(ctx, updates);
+    notify({ valid: true, playing: false, generation: 5, reason: 'seek', sourceTime: 6, ...values });
+    for (const step of following) {
+      if (step === 'cancel') ctx.cancelOutroPauseFinish();
+      else if (step === 'rearm') {
+        ctx.scheduleOutroPauseFinish();
+        original();
+        assert.equal(finishes.length, 0);
+        assert.equal(listeners.size, 1);
+        expire = scheduled;
+      } else notify(step);
+    }
+    expire();
+    assert.equal(listeners.size, 0);
+    assert.equal(ctx.lastPlayTimeMs, 21000);
+    return finishes;
+  };
+}
+
+test('a committed seek into lyrics while paused vetoes outro finish without changing the clock', () => {
+  for (const sourceTime of [0, 6, 13.057, 17.999]) assert.deepEqual(pausedOutro()({ sourceTime }), []);
+  const ended = ['outro-paused'];
+  for (const other of [{ reason: 'pause' }, { generation: 4 }, { valid: false }, { playing: true },
+    { sourceTime: -1 }, { sourceTime: NaN }, { sourceTime: 18 }, { sourceTime: 22 }]) {
+    assert.deepEqual(pausedOutro()(other), ended);
+  }
+  assert.deepEqual(pausedOutro()({}, { loadedTrackEntryId: 'first' }), ended);
+  assert.deepEqual(pausedOutro()({ sourceTime: 17.5 }, { currentOffsetMs: 500 }), ended);
+});
+
+test('only the currently confirmed paused seek survives pitch/tempo and the timer always detaches', () => {
+  const ended = ['outro-paused'];
+  for (const reason of ['pitch', 'tempo']) {
+    assert.deepEqual(pausedOutro()({}, {}, [{ reason }]), []);
+    assert.deepEqual(pausedOutro()({ reason }), ended);
+  }
+  for (const later of [{ generation: 6, sourceTime: 22 }, { valid: false }, { playing: true },
+    { reason: 'pause', generation: 6 }, { reason: 'pitch', sourceTime: 10 }]) {
+    assert.deepEqual(pausedOutro()({}, {}, [later]), ended);
+  }
+  assert.deepEqual(pausedOutro()({ sourceTime: 22 }, {}, ['cancel']), []);
+  assert.deepEqual(pausedOutro()({ sourceTime: 22 }, {}, ['rearm', { generation: 6, sourceTime: 6 }]), []);
+});
+
+test('an old outro timer cannot finish another row, load, or resumed song', () => {
+  const state = { playlist: [{ id: 'a', entryId: 'first' }], currentTrackIndex: 0 };
+  const replaced = { playlist: [{ id: 'b', entryId: 'second' }], currentTrackIndex: 0 };
+  for (const change of [{ state }, { state: replaced }, { stLoadToken: 4 }, { isPlaying: true }]) {
+    assert.deepEqual(pausedOutro()({ sourceTime: 21 }, change), []);
+  }
+});
+
 test('standby decode does not undo a newer seek after native metadata is ready', async () => {
   const f = fixture();
   f.context.playTrack(0, false, { notifyServer: false, startTime: 3 });
