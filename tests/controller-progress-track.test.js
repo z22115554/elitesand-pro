@@ -39,7 +39,11 @@ function fixture() {
     } },
     PlaylistState: require('../public/js/playlist-state'),
   });
+  scope.document = { getElementById: () => null };
+  dom.connectionStatus = handle();
+  dom.connectionText = handle();
   vm.runInContext([
+    section('  // 連線狀態', "  dom.btnPrev.addEventListener('click'"),
     section('  function reconcileCurrentTrackIndex(', '  const { TEMPLATE_IDS, templateDefaults'),
     section("  dom.btnPrev.addEventListener('click'", '  // Phase 5: 時間偏移控制'),
     section('  function updateOffsetDisplay(', '  if (dom.lyricsFileInput)'),
@@ -55,6 +59,46 @@ function fixture() {
     tap: () => dom.progressTrack.fire('click', { clientX: 100 }),
   };
 }
+
+test('暫停時同曲重連只接回第一次的進度，沿用播放器量過的時長', () => {
+  for (const track of [b, { ...b, entryId: undefined }]) {
+    const f = fixture();
+    const sync = currentTime => f.send('state:sync', { currentTrack: track, isPlaying: false, currentTime });
+    f.send('connection-change', true);
+    sync(4);
+    f.send('lyrics:sync', { trackId: track.id, duration: 42, currentTime: 5 });
+    for (const t of [21, 0]) {
+      f.send('connection-change', false);
+      f.send('connection-change', false);
+      f.send('connection-change', true);
+      sync(t);
+      f.send('connection-change', true);
+      sync(4);
+      assert.equal(f.dom.timeCurrent.textContent, String(t));
+      assert.equal(f.dom.timeTotal.textContent, '42');
+      assert.equal(f.dom.progressFill.style.width, t ? '50%' : '0%');
+    }
+    assert.deepEqual(f.seeks, []);
+  }
+});
+
+test('重連缺有效暫停位置、已收到播放器時間或已點跳轉，不用晚到的快照改寫', () => {
+  for (const first of [{}, { currentTime: null }, { currentTime: -1 }, { currentTime: NaN },
+    { currentTime: Infinity }, { currentTime: '12' }, { currentTime: 41 },
+    { currentTime: 12, isPlaying: true }, { currentTime: 12, isPlaying: undefined }, 'update', 'tap']) {
+    const f = fixture();
+    f.send('state:sync', { currentTrack: b, currentTime: 6, isPlaying: false });
+    f.send('connection-change', false);
+    f.send('connection-change', true);
+    if (first === 'tap') f.tap();
+    else if (first === 'update') f.send('lyrics:sync', { trackId: 'b', currentTime: 18, duration: 40 });
+    else f.send('state:sync', { currentTrack: b, isPlaying: false, ...first });
+    f.send('connection-change', true);
+    f.send('state:sync', { currentTrack: b, currentTime: 4, isPlaying: false });
+    assert.equal(f.dom.timeCurrent.textContent, first === 'tap' ? '20' : first === 'update' ? '18' : '6');
+    assert.deepEqual(f.seeks, first === 'tap' ? [{ time: 20, trackId: 'b' }] : []);
+  }
+});
 
 test('switching a paused remote to a shorter track uses the new duration immediately', () => {
   const f = fixture();

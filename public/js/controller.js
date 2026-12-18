@@ -344,7 +344,12 @@
   // 連線狀態
   // ═══════════════════════════════════════════
 
+  let progressWasOffline = false;
+  let awaitingProgressSnapshot = false;
   SocketClient.on('connection-change', (connected) => {
+    if (!connected) awaitingProgressSnapshot = false;
+    else if (progressWasOffline) awaitingProgressSnapshot = true;
+    progressWasOffline = !connected;
     const banner = document.getElementById('connection-banner');
     if (connected) {
       dom.connectionStatus.className = 'status-dot connected';
@@ -379,6 +384,7 @@
   }
 
   function renderProgress(seconds) {
+    awaitingProgressSnapshot = false;
     const time = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
     dom.timeCurrent.textContent = formatTime(time);
     if (dom.progressFill) {
@@ -891,6 +897,9 @@
 
   // 完整狀態同步
   SocketClient.on('state:sync', (state) => {
+    // 暫停時可能不再有時間推播，只補重新連線後的第一包。已播報或點過跳轉的進度優先。
+    const restoreProgress = awaitingProgressSnapshot;
+    awaitingProgressSnapshot = false;
     const hasCurrentTrack = Object.prototype.hasOwnProperty.call(state || {}, 'currentTrack');
     const hasPlaylist = Array.isArray(state?.playlist);
 
@@ -925,6 +934,9 @@
       reconcileCurrentTrackIndex(track);
       if (changed || (!lastDuration && Number.isFinite(track.duration) && track.duration > 0)) {
         updateSeekDuration(track.duration);
+        renderProgress(state.currentTime);
+      } else if (restoreProgress && track.id != null && state.isPlaying === false
+        && Number.isFinite(state.currentTime) && state.currentTime >= 0 && state.currentTime <= lastDuration) {
         renderProgress(state.currentTime);
       }
       announceSongKeyTrack();
