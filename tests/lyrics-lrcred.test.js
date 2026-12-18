@@ -564,3 +564,28 @@ test('candidate credit links stay on the lrc.red song page or homepage and can b
     assert.equal(applied.at(-1), c);
   }
 });
+
+test('逐字 TTML 的 begin＋dur：搜尋結果與同起迄的 end 寫法一致，不遺失長音', async () => {
+  reset();
+  const make = (one, two) => '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:lrc="urn:fixture" lrc:timing="Word"><body><div>'
+    + '<p begin="0s" end="4s"><span begin="0.1s" ' + one + '>藍</span><span begin="1.5s" ' + two + '>海</span></p>'
+    + '<p begin="5s" end="7s"><span begin="5s" end="6s">朝</span><span begin="6s" end="7s">光</span></p>'
+    + '<p begin="8s" end="12s"><span begin="8s" end="10s">流</span><span begin="10s" end="12s">星</span></p></div></body></tt>';
+  const source = make('dur="800ms"', 'dur="1.75s"');
+  route = (url) => new URL(url).pathname === '/search.json'
+    ? response(200, fixture('search-wrong-version-first.json')) : response(200, source);
+  const result = await LyricsEngine.lookupLrcRed(variantsOf(SONG.artist, SONG.title), SONG.duration);
+  assert.equal(result?.type, 'krc');
+  const parse = xml => LyricsEngine.parseKrc(lrcredModule.lrcredTtmlToLyrics(xml).lyrics);
+  const resultLines = LyricsEngine.parseKrc(result.lyrics);
+  assert.deepEqual(resultLines, parse(make('end="0.9s"', 'end="3.25s"')));
+  assert.deepEqual(resultLines[0].words.map(w => [w.start, w.duration]), [[100, 800], [1500, 1750]]);
+  assert.deepEqual(parse(make('data-dur="4s"', 'title=\'dur="1s"\'')).at(0).words.map(w => w.duration), [0, 0]);
+  assert.deepEqual(parse(make('dur="3s" end="0.6s"', 'dur="8s"')).at(0).words.map(w => w.duration), [500, 2500]);
+  assert.deepEqual(parse(make('', 'dur="0ms"'))[0].words.map(w => w.duration), [0, 0]);
+  assert.equal(lrcredModule.lrcredTtmlToLyrics(make('dur="oops"', 'dur="1s"')), null);
+  const shifted = (attrs) => make(...attrs).replace('begin="0s" end="4s"', 'begin="1s" end="5s"')
+    .replace('begin="0.1s"', 'begin="1.1s"').replace('begin="1.5s"', 'begin="2.5s"');
+  assert.deepEqual(parse(shifted(['dur="800ms"', 'dur="1.75s"'])),
+    parse(shifted(['end="1.9s"', 'end="4.25s"'])));
+});

@@ -155,7 +155,7 @@ function parseTTML(ttmlText) {
         spans.push({
           text: spanContent,
           begin: sb ? parseTTMLTime(sb) : -1,
-          end: se ? parseTTMLTime(se) : -1,
+          end: se ? parseTTMLTime(se) : wordEndFromDuration(spanAttrs, sb, pBegin, pEnd),
         });
       }
 
@@ -282,6 +282,21 @@ function parseTTMLTime(timeStr) {
   if (bareMatch) return parseFloat(bareMatch[1]) * 1000;
 
   return NaN;
+}
+
+// Some word-timed feeds give an explicit duration instead of an end. Only infer
+// inside a known line window, from actual timing attributes (not data-* or notes).
+function wordEndFromDuration(attrs, beginValue, lineBegin, lineEnd) {
+  if (!beginValue || !attrs.includes('dur') || lineBegin < 0 || lineEnd <= lineBegin) return -1;
+  const times = new Map();
+  for (const [, name, quoted] of attrs.matchAll(/(?:^|\s)([^\s='"]+)\s*=\s*("[^"]*"|'[^']*')/g)) {
+    if (name === 'begin' || name === 'end' || name === 'dur') times.set(name, quoted.slice(1, -1));
+  }
+  if (times.has('end') || times.get('begin') !== beginValue || !times.get('dur')) return -1;
+  const begin = parseTTMLTime(beginValue);
+  const duration = parseTTMLTime(times.get('dur'));
+  return begin >= lineBegin && begin < lineEnd && Number.isFinite(duration)
+    ? Math.min(lineEnd, begin + duration) : -1;
 }
 
 function getAttr(attrStr, name) {
