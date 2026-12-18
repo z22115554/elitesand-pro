@@ -97,3 +97,31 @@ test('both create notices have translations in all five supported locales', () =
     }
   }
 });
+
+test('收藏歌單行內改名：Enter 或 Escape 選字不會送出、取消或吃掉輸入法按鍵', () => {
+  const rename = source.slice(source.indexOf('  function renamePlaylist('), source.indexOf('  async function deletePlaylist('));
+  for (const key of ['Enter', 'Escape']) {
+    for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+      const handlers = {}, sent = [];
+      let paints = 0;
+      const input = { focus() {}, select() {}, addEventListener(name, fn) { handlers[name] = fn; } };
+      const ctx = {
+        getActivePlaylist: () => ({ id: 'a', name: '原歌單' }),
+        chipsEl: { querySelector: () => ({ replaceWith() {} }) },
+        CSS: { escape: (id) => id }, document: { createElement: () => input },
+        renderPlaylistChips() { paints++; },
+        SocketClient: { sendWithCallback(event, data) { sent.push([event, data.id, data.name]); } },
+      };
+      vm.runInNewContext(rename + '\nrenamePlaylist();', ctx);
+      input.value = '夏夜ㄓㄨ';
+      handlers.keydown({ key, ...ime, preventDefault() { assert.fail('組字鍵應交給輸入法'); } });
+      assert.equal(paints, 0);
+      assert.deepEqual(sent, []);
+      input.value = '夏夜主題';
+      handlers.keydown({ key, preventDefault() {} });
+      handlers.blur();
+      assert.deepEqual(sent, key === 'Enter' ? [['savedPlaylists:rename', 'a', '夏夜主題']] : []);
+      assert.equal(paints, key === 'Escape' ? 1 : 0);
+    }
+  }
+});
