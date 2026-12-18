@@ -73,16 +73,47 @@
 
   // 原唱人聲開關：只有開了 AI 人聲分離的歌才有人聲音量滑桿；跟音量一樣走滑桿的 input，
   // 所以會照常記住音量。關掉前的音量記在這裡，再按一次還原。
+  const vocalsSlider = document.getElementById?.('separation-vocals-volume');
+  const VOCALS_RESTORE_KEY = 'vk-separation-vocals-hotkey-restore-percent';
   let vocalsBeforeOff = null;
+  let restoreStorageUnavailable = false;
+  let vocalsHotkeyInput = null;
+
+  function getVocalsRestore() {
+    if (!restoreStorageUnavailable) {
+      try {
+        const saved = localStorage.getItem(VOCALS_RESTORE_KEY);
+        const percent = /^[1-9]\d{0,2}$/.test(saved) ? Number(saved) : 0;
+        return percent > 0 && percent <= Number(vocalsSlider.max) ? percent : null;
+      } catch (_) { restoreStorageUnavailable = true; }
+    }
+    return vocalsBeforeOff;
+  }
+
+  function setVocalsRestore(value) {
+    vocalsBeforeOff = value;
+    if (restoreStorageUnavailable) return;
+    try {
+      if (value === null) localStorage.removeItem(VOCALS_RESTORE_KEY);
+      else localStorage.setItem(VOCALS_RESTORE_KEY, String(value));
+    } catch (_) { restoreStorageUnavailable = true; }
+  }
+
+  // 手動調整的人聲音量不是上一輪快捷鍵關閉的狀態，不要再套回舊值。
+  vocalsSlider?.addEventListener?.('input', (event) => {
+    if (event !== vocalsHotkeyInput && getVocalsRestore() !== null) setVocalsRestore(null);
+  });
+
   function toggleVocals() {
     const row = document.getElementById('separation-vocals-row');
-    const slider = document.getElementById('separation-vocals-volume');
-    if (!slider || !row || row.hidden) { toast(t('hotkeys.toast.noVocals')); return; }
-    const current = parseInt(slider.value, 10) || 0;
-    const next = current > 0 ? 0 : (vocalsBeforeOff || 100);
-    vocalsBeforeOff = current > 0 ? current : null;
-    slider.value = String(next);
-    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!vocalsSlider || !row || row.hidden) { toast(t('hotkeys.toast.noVocals')); return; }
+    const current = parseInt(vocalsSlider.value, 10) || 0;
+    // 沒有快捷鍵關閉前的音量（例如手動拉到 0）時，重開用滑桿預設值，不跳到 100%。
+    const next = current > 0 ? 0 : (getVocalsRestore() ?? Number(vocalsSlider.defaultValue));
+    setVocalsRestore(current > 0 ? current : null);
+    vocalsSlider.value = String(next);
+    vocalsHotkeyInput = new Event('input', { bubbles: true });
+    try { vocalsSlider.dispatchEvent(vocalsHotkeyInput); } finally { vocalsHotkeyInput = null; }
     toast(t(next > 0 ? 'hotkeys.toast.vocalsOn' : 'hotkeys.toast.vocalsOff'));
   }
 
