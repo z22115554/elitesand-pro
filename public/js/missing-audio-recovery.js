@@ -487,6 +487,14 @@
       + `<button type="button" class="pi-audio-action" data-missing-audio-action="reimport" ${attr} title="${esc(t('missingAudio.reimportHint'))}">${esc(t('missingAudio.reimport'))}</button>`;
   }
 
+  function cancelRecovery(trackId) {
+    const pending = pendingPlay;
+    const cancelled = queue.cancel(trackId);
+    // 即使下載已來不及撤回，取消後也不要再替使用者切歌。
+    if (cancelled && pending?.trackId === String(trackId) && pendingPlay === pending) pendingPlay = null;
+    return cancelled;
+  }
+
   function targetFromNode(node) {
     const id = node.dataset.missingAudioTrack;
     const fromPlaylist = (state.playlist || []).find((row) => row && String(row.id) === String(id));
@@ -503,7 +511,7 @@
     event.stopPropagation();
     const target = targetFromNode(button);
     const action = button.dataset.missingAudioAction;
-    if (action === 'cancel') queue.cancel(target.id);
+    if (action === 'cancel') cancelRecovery(target.id);
     else if (action === 'retry' || action === 'redownload') {
       queue.forget(target.id);
       queue.enqueue(itemFromTrack(target), { reason: 'play' });
@@ -597,7 +605,7 @@
     onPlayMissing,
     onTrackLoaded,
     recover: (track, { reason = 'play' } = {}) => queue.enqueue(itemFromTrack(track), { reason }),
-    cancel: (id) => queue.cancel(id),
+    cancel: cancelRecovery,
     get: (id) => queue.get(id),
     pickFile,
     reattach,

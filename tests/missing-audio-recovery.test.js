@@ -739,6 +739,38 @@ test('補回途中使用者改播別首：補完不搶播；另一首正在唱�
   assert.ok(m2.toasts.some((t) => /readyToLoad/.test(t.message)));
 });
 
+test('取消列的補回後，保留已落盤的音檔但不接播晚到的成功', async () => {
+  const gate = deferred();
+  const track = ytTrack('aaaaaaaaaa1', '雲端', 'e1');
+  const m = loadPanelModule({ playlist: [track], importImpl: () => gate.promise });
+  m.api.onPlayMissing(0, true, {});
+  await tick();
+  assert.equal(m.api.cancel(track.id), true);
+  assert.equal(m.imports[0].options.signal.aborted, true);
+  gate.resolve({ id: track.id, filename: 'restored.mp3' });
+  await tick(); await tick();
+
+  assert.deepEqual(m.played, []);
+  assert.equal(m.state.playlist[0].audioMissing, undefined);
+  assert.equal(m.state.playlist[0].filename, 'restored.mp3');
+});
+
+test('取消其他列的補檔不清除還在等的點播', async () => {
+  const gate = deferred();
+  const requested = ytTrack('aaaaaaaaaa1', '待播', 'first');
+  const other = ytTrack('bbbbbbbbbb2', '只下載', 'second');
+  const m = loadPanelModule({ playlist: [requested, other], importImpl: () => gate.promise });
+  m.api.onPlayMissing(0, true, {});
+  await tick();
+  const background = m.api.recover(other, { reason: 'prefetch' });
+  assert.equal(m.api.cancel(other.id), true);
+  assert.equal((await background).status, 'cancelled');
+  assert.equal(m.imports[0].options.signal.aborted, false);
+  gate.resolve({ filename: 'restored.mp3' });
+  await tick(); await tick();
+  assert.deepEqual(m.played, [{ index: 0, autoplay: true, auto: false }]);
+});
+
 test('直播中自動接歌輪到遺失的歌：不卡住，先跳到下一首可播的，並在背景補回（補好後留在清單）', async () => {
   const gate = deferred();
   const m = loadPanelModule({
