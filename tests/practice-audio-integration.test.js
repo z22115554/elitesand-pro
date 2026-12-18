@@ -128,3 +128,37 @@ test('real SoundTouch flushes the final vocal phrase instead of dropping the inc
   assert.ok(position.contextFrame >= 192000 && position.contextFrame <= 192256);
   assert.ok(output.subarray(192256).every(value => value === 0));
 });
+
+test('the A–B display clock and timer ignore the previous pass still audible after the seek acknowledgement', () => {
+  const app = fs.readFileSync(path.join(__dirname, '../public/js/app-practice.js'), 'utf8').replace(/\r\n/g, '\n');
+  const clock = app.match(/^  function currentClock\([^]*?^  }/m);
+  const poll = app.match(/^    setInterval\(\(\) => \{\n      if \(!feedback.tick[^]*?^    \}, 50\);/m);
+  assert.ok(clock && poll);
+  const timeline = new Timeline({ maxExtrapolationSeconds: 10 });
+  timeline.record({ audioTime: 9.90, sourceTime: 6.20, generation: 6, playing: true });
+  timeline.record({ audioTime: 10, sourceTime: 2.721, generation: 7, playing: true });
+  const snapshot = { valid: true, generation: 7, playbackRate: 1.05, audioContext: { currentTime: 10.015 },
+    outputLatencySeconds: 0.040, dspLatencySeconds: 0.016 };
+  let timer;
+  const ticks = [];
+  const scope = { timeline, snapshot, setInterval: cb => { timer = cb; },
+    feedback: { isLooping: () => true, tick: t => ticks.push(t) } };
+  vm.runInNewContext(clock[0] + '\n' + poll[0], scope);
+  assert.equal(scope.currentClock(), null); // the engine keeps its acknowledged A instead of interpreting B as another seek
+  assert.equal(scope.currentClock(true).t, undefined);
+  assert.equal(scope.currentClock(true).tempo, 1.05);
+  scope.feedback.isLooping = () => false;
+  assert.ok(scope.currentClock().t > 6.23); // non-loop display still follows the audible tail
+  scope.feedback.isLooping = () => true;
+  snapshot.generation = null;
+  assert.ok(scope.currentClock().t > 6.23);
+  snapshot.generation = 7;
+  timer();
+  assert.deepEqual(ticks, []);
+  snapshot.audioContext.currentTime = 10.08;
+  timer();
+  assert.ok(Math.abs(ticks[0] - 2.745) < 1e-6);
+  snapshot.audioContext.currentTime = 13.58;
+  timer();
+  assert.ok(ticks[1] > 6.23); // same generation: natural crossing still reaches the loop
+});

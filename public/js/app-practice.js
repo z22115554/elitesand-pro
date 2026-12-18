@@ -79,7 +79,7 @@
   // ── 引擎 ───────────────────────────────────────────────────────────────
   const engine = PracticeEngine.createPracticeEngine({
     role: 'panel', root: ui.stage, t,
-    clock: currentClock,
+    clock: () => currentClock(true),
     getOptions: () => prefs,
     onSync: sendOverlay,
     onFinish: (take) => { if (feedback) feedback.finish(take); window.UsageFeatures?.report('practice'); reportScore(take); },
@@ -93,11 +93,17 @@
     seek: (seconds, options) => window.AppShared.seekPracticeTo(seconds, options), send: sendOverlay });
 
   /** 畫面用的時鐘：喇叭「現在」播出的原曲秒數（扣掉輸出延遲），跟 OBS 看到的同一條時間。 */
-  function currentClock() {
+  function currentClock(forEngine = false) {
     const ctx = snapshot && snapshot.audioContext;
     if (!timeline || !ctx || !snapshot.valid) return null;
     const mapped = timeline.map(ctx.currentTime, { inputLatencySec: 0, outputLatencySec: snapshot.outputLatencySeconds || 0,
       dspLatencySec: snapshot.dspLatencySeconds || 0, calibrationMs: 0 });
+    // 循環回到 A 的播放確認可能比耳朵早一小段。別讓上一輪 B 的尾音把引擎帶回終點或再結算一次。
+    if (mapped.valid && mapped.generation != null && snapshot.generation != null
+      && mapped.generation !== snapshot.generation && feedback?.isLooping?.()) {
+      // 不給過期秒數，讓引擎停在已確認的位置；OBS 同步仍須保有當前速度。
+      return forEngine ? { tempo: snapshot.playbackRate } : null;
+    }
     return mapped.valid ? { t: mapped.sourceTime, tempo: mapped.tempo, playing: mapped.playing } : null;
   }
 
