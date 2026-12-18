@@ -230,7 +230,7 @@
   }
 
   // ─── 按播放 ───
-  let pendingPlay = null; // { trackId, entryId, autoplay, token }
+  let pendingPlay = null; // { trackId, entryId, autoplay, restoreInStandby, token }
   let playToken = 0;
 
   function indexOfPending(pending) {
@@ -246,18 +246,18 @@
     const index = indexOfPending(pending);
     if (index < 0) return;
     const playing = !!(AppShared.isPlaying && AppShared.isPlaying());
-    // 使用者要的就是這首：明確按播放（autoplay）或現在沒有別首在播 → 直接開始播放。
+    // 明確指定待命時，補檔不會把「載入」變成「開始播放」。
     // 只是點一下載入待命、而且另一首正在唱 → 不打斷現場，提示已經可以播了。
     if (pending.autoplay || !playing) {
-      AppShared.playTrack(index, true);
+      AppShared.playTrack(index, pending.autoplay || !pending.restoreInStandby);
     } else {
       toast(t('missingAudio.readyToLoad', { title: (state.playlist[index] || {}).title || '' }), 'info');
     }
   }
 
-  function startPlayRecovery(track, autoplay) {
+  function startPlayRecovery(track, autoplay, restoreInStandby) {
     const token = ++playToken;
-    pendingPlay = { trackId: String(track.id), entryId: track.entryId || null, autoplay: autoplay !== false, token };
+    pendingPlay = { trackId: String(track.id), entryId: track.entryId || null, autoplay: autoplay !== false, restoreInStandby, token };
     const pending = pendingPlay;
     if (queue.get(track.id) && !queue.isBusy(track.id)) queue.forget(track.id);
     toast(t('missingAudio.redownloadStarted', { title: track.title || '' }), 'info');
@@ -298,7 +298,7 @@
       scheduleRender();
       return false;
     }
-    if (kind === 'redownload') { startPlayRecovery(track, autoplay); return false; }
+    if (kind === 'redownload') { startPlayRecovery(track, autoplay, options.restoreInStandby === true); return false; }
     toast(t(kind === 'reimport' ? 'missingAudio.needsReimportToast' : 'missingAudio.noSourceToast', { title: track.title || '' }), 'warning');
     AppShared.renderPlaylist();
     return false;

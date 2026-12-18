@@ -342,7 +342,7 @@
   els.load?.addEventListener('click', () => {
     const idx = targetIndex();
     if (idx < 0 || idx === state.currentTrackIndex) return;
-    AppShared.playTrack(idx, false);
+    AppShared.playTrack(idx, false, { restoreInStandby: true });
   });
   els.aiMake?.addEventListener('click', async () => {
     const track = targetTrack();

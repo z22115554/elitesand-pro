@@ -251,11 +251,11 @@
             AppShared.showToast(t('playlist.switchConfirm.currentChanged'), 'warning');
             return;
           }
-          AppShared.playTrack(latestIndex, false);
+          AppShared.playTrack(latestIndex, false, { restoreInStandby: true });
         });
         return;
       }
-      AppShared.playTrack(index, false);
+      AppShared.playTrack(index, false, { restoreInStandby: true });
     }
   });
 

@@ -1098,6 +1098,7 @@ test('取消檔案長度確認不重傳，隨後同一首仍可選正確檔案',
   assert.equal((await m.api.reattach(a, 'correct.wav')).filename, 'correct.wav');
 });
 
+<<<<<<< HEAD
 test('分離工作還在跑時掛回另一個長度的音檔，不把舊結果當成新伴奏', async (t) => {
   const { supervisor } = require('../server/services/ai-separation');
   const gpu = require('../server/services/webgpu-separation-jobs');
@@ -1146,5 +1147,24 @@ test('分離工作還在跑時掛回另一個長度的音檔，不把舊結果�
     }
     assert.equal(progress.at(-1).error, 'SOURCE_CHANGED');
     assert.equal(jobs.getActiveJobs().length, 0);
+=======
+
+test('明確載入待命：補回後只載入不開始播放；已有另一首正在唱時也不切歌', async () => {
+  for (const playing of [false, true]) {
+    const gate = deferred();
+    const missing = ytTrack('aaaaaaaaaa1', '雲端', 'e1');
+    const active = { id: 'ok', entryId: 'e2', title: '另一首' };
+    const panel = loadPanelModule({ playlist: [missing, active], currentTrackIndex: 1, importImpl: () => gate.promise });
+    panel.setPlaying(playing);
+    panel.api.onPlayMissing(0, false, { restoreInStandby: true });
+    await tick();
+    assert.equal(panel.imports.length, 1);
+    gate.resolve({ filename: 'restored.mp3' });
+    await tick(); await tick(); await tick();
+    assert.deepEqual(panel.played, playing ? [] : [{ index: 0, autoplay: false, auto: false }]);
+    assert.equal(panel.state.playlist[0].audioMissing, undefined);
+    assert.equal(panel.state.playlist[0].filename, 'restored.mp3');
+    if (playing) assert.ok(panel.toasts.some((toast) => toast.message.includes('readyToLoad')));
+>>>>>>> ce5f1776 (fix: preserve live standby after restoring missing audio [skip ci])
   }
 });
