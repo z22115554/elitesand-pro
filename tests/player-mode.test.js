@@ -605,6 +605,26 @@ test('每首記憶：偏移與手動選的歌詞依影片 id 記住，重開後�
   assert.equal(reopened.setOffset('yt:aaaaaaaa', 'reset').offsetMs, 0, '歸零');
 });
 
+test('每首記憶已滿：沒有偏移的歌歸零不淘汰其他歌，明確設為零仍要記住', () => {
+  const dataDir = freshDir('offset-reset');
+  const old = 'lib:old', key = 'lib:current';
+  const memory = { [old]: { offsetMs: 700, lyrics: { lyrics: LRC, lyricsType: 'lrc', source: 'kugou' } } };
+  for (let i = 1; i < 3000; i++) memory[`lib:remembered-${i}`] = { offsetMs: 100 };
+  const queue = { items: [{ key, title: '目前歌曲' }], currentKey: key };
+  fs.writeFileSync(path.join(dataDir, 'player-mode.json'), JSON.stringify({ schemaVersion: 1, memory, queue }));
+  const { player, io } = makePlayer({ dataDir });
+  assert.deepEqual(player.setOffset(key, 'reset'), { ok: true, offsetMs: 0 });
+  assert.deepEqual(io.last(CONTROL_ROOM, 'player:offset').payload, { key, offsetMs: 0 });
+  assert.equal(player.saveNow(), true);
+  const { player: reopened } = makePlayer({ dataDir });
+  assert.equal(reopened._memory.size, 3000);
+  assert.deepEqual(reopened._memory.get(old), memory[old]);
+  assert.equal(reopened._memory.has(key), false);
+  assert.equal(reopened.setOffset(key, 'set', 0).ok, true);
+  assert.deepEqual(reopened._memory.get(key), { offsetMs: 0 });
+  assert.equal(reopened._memory.has(old), false, '真的新增一筆時才照原規則淘汰最舊的歌');
+});
+
 // ════════════════════════ 加進歌曲庫 ════════════════════════
 
 test('加進歌曲庫：音檔、歌詞、偏移、選的歌詞來源都照直播那邊的格式寫進去；已經在庫裡就說一聲、不重複', async () => {

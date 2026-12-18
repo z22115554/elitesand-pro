@@ -1137,10 +1137,13 @@ function createPlayerMode({
     else if (op === 'set' && Number.isFinite(value)) next = value;
     else if (op === 'reset') next = null;
     else return { ok: false, code: 'INVALID' };
-    const entry = rememberFor(key);
-    if (next === null) delete entry.offsetMs;
-    else entry.offsetMs = Math.max(-MAX_OFFSET_MS, Math.min(MAX_OFFSET_MS, Math.round(next)));
-    if (!Object.keys(entry).length) memory.delete(key);
+    // 歸零只清已有的偏移，不能為空白項目擠掉另一首歌的偏移與手選歌詞。
+    const entry = next === null ? memory.get(key) : rememberFor(key);
+    if (entry) {
+      if (next === null) delete entry.offsetMs;
+      else entry.offsetMs = Math.max(-MAX_OFFSET_MS, Math.min(MAX_OFFSET_MS, Math.round(next)));
+      if (!Object.keys(entry).length) memory.delete(key);
+    }
     const offsetMs = offsetFor(item);
     scheduleSave();
     if (queue.current()?.key === key && playback.started) toReadOnly('offset:update', { trackId: displayIdOf(item), offset: offsetMs });
