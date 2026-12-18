@@ -341,6 +341,7 @@ function overlay({ width = 460, height = 320, OpenCC } = {}) {
   }, { filename: 'setlist.js' });
   return {
     html, root, requests,
+    setViewport(w, h) { window.innerWidth = html.clientWidth = w; window.innerHeight = html.clientHeight = h; },
     receive(event, payload) { for (const handler of handlers.get(event) ?? []) handler(structuredClone(payload)); },
     element: (selector) => root.querySelector(selector),
   };
@@ -1258,6 +1259,7 @@ test('playlist backups restore a deliberately set zero lyric offset without rein
   assert.equal(state.trackOffsets.get('keep-file-offset'), 550);
 });
 
+<<<<<<< HEAD
 test('a successful live playlist replacement unloads previous audio and output exactly once',()=>{
   for (const source of ['playlist:import','playlist:import-saved']) {
     for (const stage of ['playing','paused','standby','empty']) {
@@ -1301,3 +1303,38 @@ test('invalid, oversized or missing replacement never interrupts playback',()=>{
   }
 });
 
+=======
+test('經典 OBS 歌單只變播放狀態時保留捲動軌道；改曲目、目前歌曲列或尺寸會重畫', () => {
+  const client = overlay({ width: 600, height: 340 });
+  const snapshot = {
+    layout: 'classic', active: true, startedAt: 5000,
+    current: { id: 'first', entryId: 'now-row', title: '正播歌曲', playing: true },
+    songs: [{ id: 'past', title: '已唱歌曲', offset: 30000 }],
+    upcoming: [{ id: 'next', title: '下一首' }, { id: 'third', title: '另一首' }],
+  };
+  const queues = () => [client.element('#cl-up').children[0], client.element('#cl-past').children[0]];
+  const emit = (next) => client.receive('setlist:update', next);
+  emit(snapshot);
+  const [up, past] = queues();
+  assert.ok(up && past);
+  const paused = { ...snapshot, current: { ...snapshot.current, playing: false } };
+  emit(paused);
+  assert.equal(client.html.dataset.slPlaying, '0');
+  assert.equal(queues()[0], up);
+  assert.equal(queues()[1], past);
+  emit(snapshot);
+  assert.equal(client.html.dataset.slPlaying, '1');
+  assert.equal(queues()[0], up);
+  assert.equal(queues()[1], past);
+  emit({ ...paused, upcoming: [{ id: 'next', title: '已改名' }, snapshot.upcoming[1]] });
+  assert.notEqual(queues()[0], up);
+  const [afterRename] = queues();
+  emit({ ...snapshot, current: { ...snapshot.current, entryId: 'new-same-song-row' } });
+  assert.notEqual(queues()[0], afterRename);
+  emit(snapshot);
+  const [beforeResize] = queues();
+  client.setViewport(600, 550);
+  emit(paused);
+  assert.notEqual(queues()[0], beforeResize);
+});
+>>>>>>> a384e55e (fix: keep Classic setlist scrolling through a play-state toggle [skip ci])

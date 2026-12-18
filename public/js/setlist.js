@@ -1697,9 +1697,30 @@
   }
 
   let decorFramePending = false;
+  let classicRenderSize = '';
+  const classicSize = () => {
+    const html = document.documentElement;
+    return [html.clientWidth, html.clientHeight, rootEl.clientWidth, rootEl.clientHeight].join(':');
+  };
+
+  function applyPlayingFlag() {
+    document.documentElement.dataset.slPlaying = model.current && model.playing ? '1' : '0';
+  }
+
+  function sameClassicContents(before, after) {
+    const sameRows = (oldRows, newRows) => oldRows.length === newRows.length && oldRows.every((row, i) => {
+      const next = newRows[i];
+      return row.title === next.title && row.artist === next.artist && row.key === next.key && row.offset === next.offset;
+    });
+    return before.active === after.active && before.startedAt === after.startedAt && before.showTime === after.showTime
+      && before.current && after.current && before.current.trackKey === after.current.trackKey
+      && before.current.title === after.current.title && before.current.artist === after.current.artist
+      && sameRows(before.past, after.past) && sameRows(before.upcoming, after.upcoming);
+  }
+
   function renderActive() {
     // 播放／暫停狀態掛在 <html>，任何版型的 CSS 都能直接用（音波、轉盤等跟著狀態動的裝飾）
-    document.documentElement.dataset.slPlaying = model.current && model.playing ? '1' : '0';
+    applyPlayingFlag();
     // 每次重繪都先對齊目前來源尺寸：resize 事件依賴瀏覽器的 rendering lifecycle，
     // 場景被隱藏、視窗最小化等情況可能延後送達；換歌時順手重算就不會停在舊尺寸。
     applyFit();
@@ -1708,6 +1729,7 @@
     applyLabels();
     if (isFillLayout() && !single) fitRows();
     fitNoteSheet();
+    classicRenderSize = layoutId === 'classic' && !single ? classicSize() : '';
     // Multiple renders before paint all leave the same final DOM. Measuring it
     // more than once clones the same scroll track again and restarts its CSS animation.
     if (!decorFramePending) {
@@ -1785,7 +1807,7 @@
   let layoutDemoData = null;
   let layoutController = null;
 
-  function renderSetlist({ refreshStyle = false } = {}) {
+  function renderSetlist({ refreshStyle = false, allowPlayingOnly = false } = {}) {
     let data = layoutDemoData || lastRawData || {};
     let nextLayout = editingLayout || configuredLayout;
     const configuredStyle = effStyleFrom(setlistSnapshot, configuredLayout);
@@ -1858,19 +1880,31 @@
       applyStyle(layoutController ? layoutController.filterIncoming(style) : style, { rerender: false });
     }
     // 曲目模型的調性文字依賴目前版型的 showKey，必須先套用快照中的樣式。
+    const previousModel = model;
     model = normalize(data);
+    // 經典歌單暫停／續播只有狀態旗標變動時，保留兩邊的捲動軌道位置。
+    if (allowPlayingOnly && !refreshStyle && !editingLayout && !layoutDemoData
+        && layoutId === 'classic' && !effectiveSingleMode && !changed && !modeChanged
+        && previousModel.playing !== model.playing && sameClassicContents(previousModel, model)
+        && classicRenderSize === classicSize() && !applyFit()) {
+      applyPlayingFlag();
+      return;
+    }
     renderActive();
   }
 
-  function applySetlistSnapshot(data, refreshStyle = false) {
+  function applySetlistSnapshot(data, refreshStyle = false, checkPlaying = false) {
     if (!data) return;
     const firstSnapshot = !setlistSnapshot;
+    const allowPlayingOnly = checkPlaying && !firstSnapshot
+      && data.layout === setlistSnapshot.layout && data.theme === setlistSnapshot.theme
+      && data.idleLayout === setlistSnapshot.idleLayout;
     setlistSnapshot = data;
     lastRawData = data;
     if (data.current || data.songs?.length || data.upcoming?.length) layoutDemoData = null;
     if (data.layout) configuredLayout = data.layout;
     if (data.theme) applyTheme(data.theme);
-    renderSetlist({ refreshStyle: firstSnapshot || refreshStyle });
+    renderSetlist({ refreshStyle: firstSnapshot || refreshStyle, allowPlayingOnly });
   }
   // 字體別名：同一款字型可能有一個以上「家族名稱」（見 setlist-style-schema.js 的
   // setFontAliases 註解），這裡抓一次 /api/fonts 灌進 schema，讓 fontDisplay/fontBody/
@@ -1884,7 +1918,7 @@
   }).catch(() => { /* 靜默：拿不到別名就照舊只用單一名稱 */ });
   // 面板內嵌的預覽 iframe（?preview=1）註冊成 setlist-preview：資料照餵、不計入連線數（同 display）。
   SocketClient.init(isPreviewClient ? 'setlist-preview' : 'setlist');
-  SocketClient.on('setlist:update', applySetlistSnapshot);
+  SocketClient.on('setlist:update', (data) => applySetlistSnapshot(data, false, !isPreviewClient));
   SocketClient.on('setlist:theme', ({ theme } = {}) => applyTheme(theme));
   // payload = { target, style }（向後相容：直接是 style 物件）；只套用符合目前版型的那一份
   SocketClient.on('setlist:style', (payload) => {
