@@ -156,6 +156,57 @@ test('#23 歌詞選擇器連續換來源：舊來源晚到的羅馬化結果不�
   }
 });
 
+test('播放時補振假名：等待期間手改或清空的諧音優先，未改的空值仍可補齊', async () => {
+  const track = {
+    id: 'song', entryId: 'row', title: '歌', filename: 'test.wav',
+    parsedLyrics: ['君の空', '海の音', '夜の歌'].map((text, i) => ({
+      time: i * 1000, text, xieyin: i < 2 ? '舊諧音' : '', words: [{ text, time: i * 1000 }],
+    })),
+  };
+  let finish, saved, sent;
+  const deps = {
+    '../../services/romanizer': {
+      ...require('../server/services/romanizer'),
+      addRomanization(lines) {
+        const copy = lines.map((line, i) => ({
+          ...line, phonetic: 'romaji', xieyin: 'auto-' + i, furigana: [{ text: line.text, reading: 'かな' }],
+          words: [{ ...line.words[0], xieyin: 'word-' + i }],
+        }));
+        return new Promise(resolve => { finish = () => resolve(copy); });
+      },
+    },
+    '../../services/library-store': {
+      audioExists: () => true, recordPlay() {},
+      updateMeta(id, patch) { saved = structuredClone(patch.parsedLyrics); },
+    },
+  };
+  const events = new Map();
+  const socket = { on: (name, fn) => events.set(name, fn), clientType: 'controller' };
+  const io = { emit(name, data) { if (name === 'lyrics:romanized') sent = structuredClone(data.parsedLyrics); } };
+  const ctx = {
+    playState: { playlist: [track] }, manualLyricsCache: new Map(),
+    trackOffsets: new Map(), trackPitch: new Map(), trackSpeed: new Map(),
+    getEffectiveLyrics: () => null, emitSetlist() {}, persistState() {}, broadcastState() {},
+  };
+  loadAuditModule('server/routes/handlers/lyrics.js', deps)(io, socket, ctx);
+  loadAuditModule('server/routes/handlers/playback.js', deps)(io, socket, ctx);
+  events.get('play:track')({ id: track.id, entryId: track.entryId, title: track.title, autoplay: false });
+  assert.equal(typeof finish, 'function');
+  for (const [lineTime, xieyin] of [[0, '第一次'], [0, '手改'], [1000, '']]) {
+    events.get('xieyin:override')({ trackId: track.id, lineTime, xieyin });
+  }
+  finish();
+  await new Promise(setImmediate);
+  for (const lines of [ctx.playState.currentTrack.parsedLyrics, track.parsedLyrics, saved, sent]) {
+    assert.deepEqual(lines.map(line => line.xieyin), ['手改', '', 'auto-2']);
+    assert.equal(lines[0].xieyinManual, true);
+    assert.equal(lines[1].xieyinManual, true);
+    assert.equal(lines[0].phonetic, 'romaji');
+    assert.equal(lines[0].furigana[0].reading, 'かな');
+    assert.equal(lines[0].words[0].xieyin, 'word-0');
+  }
+});
+
 test('#24 lyrics:romanized 是全體廣播：別首歌的羅馬化結果不可貼到目前歌詞同一時間戳的行', () => {
   const fs = require('fs');
   const path = require('path');

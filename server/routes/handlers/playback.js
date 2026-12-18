@@ -184,7 +184,8 @@ function registerPlaybackHandlers(io, socket, ctx) {
             for (let i = 0; i < pl.length; i++) {
               if (!romanized[i]) continue;
               pl[i].phonetic = romanized[i].phonetic;
-              pl[i].xieyin = romanized[i].xieyin;
+              // 補振假名期間可能有人在提詞器改了這行；手動清空也算，不能被舊結果蓋回。
+              if (pl[i].xieyinManual !== true) pl[i].xieyin = romanized[i].xieyin;
               pl[i].furigana = romanized[i].furigana;
               if (pl[i].words && romanized[i].words) {
                 for (let j = 0; j < pl[i].words.length && j < romanized[i].words.length; j++) {
