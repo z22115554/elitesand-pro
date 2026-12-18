@@ -366,6 +366,41 @@ function motionTemplate(name, extras = {}, inspect = '') {
   return { template, context };
 }
 
+test('paperstrip refits the paused page on resize without replacing its glyphs or keeping a stale listener', () => {
+  for (const orient of ['horizontal', 'vertical']) {
+    const listeners = new Set();
+    const { template, context } = motionTemplate('paperstrip', {
+      addEventListener(type, fn) { if (type === 'resize') listeners.add(fn); },
+      removeEventListener(type, fn) { if (type === 'resize') listeners.delete(fn); },
+    });
+    context.document.body.dataset.paperstripOrient = orient;
+    context.document.createElement = () => ({
+      ...fakeNode(), clientWidth: 900, clientHeight: 900,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 15, height: 15 }),
+    });
+    const holder = fakeNode();
+    template.mount(holder);
+    template.onSeek(2500, { getLyrics: () => [{ time: 0, duration: 4000, text: '同一行歌詞' }] });
+    const group = holder.children[0].children.find(el => el.className === 'ps-group');
+    const row = group.children[0], plate = row.children[0], glyph = plate.children[0].children[0];
+    const scale = () => Number(row.style.getPropertyValue('--ps-font-scale'));
+    const start = scale();
+    const vertical = orient === 'vertical';
+    Object.defineProperty(plate, vertical ? 'scrollHeight' : 'scrollWidth', { get: () => 640 * scale() });
+    const resize = size => {
+      group[vertical ? 'clientHeight' : 'clientWidth'] = size;
+      listeners.forEach(fn => fn());
+    };
+    resize(240);
+    assert.ok(scale() < start && 640 * scale() <= 240);
+    resize(900);
+    assert.equal(scale(), start);
+    assert.equal(group.children[0].children[0].children[0].children[0], glyph);
+    template.destroy();
+    assert.equal(listeners.size, 0);
+  }
+});
+
 test('Facet discards cached word shapes and clocks when same-length lyrics are replaced at the same timestamp', () => {
   const choose = randomFor(0x73b5280f);
   const rendered = [];

@@ -677,12 +677,15 @@
       rootEl.classList.toggle('ps-vertical', isVertical());
       container.appendChild(rootEl);
       safeZoneGuide = LyricMotion.mountStageSafeZoneGuide(rootEl);
+      // 來源尺寸改變時，已上畫的紙帶（含暫停畫面）也要重算可用長度。
+      window.addEventListener('resize', syncStageLayout);
       plansForLines = null;
       lastOrient = isVertical();
       clearPageViews();
     },
 
     destroy() {
+      window.removeEventListener('resize', syncStageLayout);
       if (safeZoneGuide) { safeZoneGuide.destroy(); safeZoneGuide = null; }
       clearPageViews();
       if (rootEl && rootEl.parentNode) rootEl.parentNode.removeChild(rootEl);
