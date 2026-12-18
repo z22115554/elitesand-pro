@@ -80,12 +80,28 @@
     fadeGainNode.gain.linearRampToValueAtTime(target, now + seconds);
   }
 
+  // 重整清單可能換掉同一 id 的音檔。開關只重套目前 <audio> 真正載入的版本。
+  let loadedLufs = null;
   function applyTrackLoudness(track) {
     ensureAudioGraph();
+    loadedLufs = Number.isFinite(track?.loudnessLufs) ? track.loudnessLufs : null;
+    applyNormalization(window.AudioProcessor?.isNormalizationEnabled?.() !== false);
+  }
+
+  function applyNormalization(on, smooth = false) {
     if (!trackGainNode) return;
-    const lufs = typeof track?.loudnessLufs === 'number' ? track.loudnessLufs : null;
-    const db = (window.LoudnessGain && lufs !== null) ? LoudnessGain.computeTrackGainDb(lufs) : 0;
-    trackGainNode.gain.value = window.LoudnessGain ? LoudnessGain.dbToLinear(db) : 1;
+    const gain = trackGainNode.gain;
+    const target = on && window.LoudnessGain
+      ? LoudnessGain.dbToLinear(LoudnessGain.computeTrackGainDb(loadedLufs)) : 1;
+    const now = actx.currentTime;
+    const current = gain.value;
+    gain.cancelScheduledValues(now);
+    if (smooth && localPlaying) {
+      gain.setValueAtTime(current, now);
+      gain.linearRampToValueAtTime(target, now + 0.02);
+    } else {
+      gain.setValueAtTime(target, now);
+    }
   }
 
   function applyVolume() {
@@ -429,6 +445,9 @@
   }
 
   function wireUi() {
+    el('normalization-toggle')?.addEventListener('change', (event) => {
+      applyNormalization(event.target.checked, true);
+    });
     const toggle = el('bgm-enable-toggle');
     if (toggle) {
       toggle.addEventListener('change', () => {

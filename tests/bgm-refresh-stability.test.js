@@ -361,3 +361,40 @@ test('initial BGM gain stays normal with no active show or without ducking', () 
   assert.equal(initialDuckGain({ alertActive: 'gift-3', mode: 'none' })[3], 1);
   assert.equal(initialDuckGain({ alertActive: 'gift-4', mode: 'pause' })[3], 1);
 });
+
+test('BGM follows normalization without restarting, replacing the loaded measurement or changing other gains', () => {
+  const gain = {
+    value: 1, ramps: [],
+    cancelScheduledValues() { this.ramps.length = 0; },
+    setValueAtTime(v) { this.value = v; },
+    linearRampToValueAtTime(v, t) { this.ramps.push([v, t]); this.value = v; },
+  };
+  let toggle;
+  const LoudnessGain = require('../public/js/loudness-gain');
+  const ctx = {
+    LoudnessGain, window: { LoudnessGain, AudioProcessor: { isNormalizationEnabled: () => false } },
+    el: id => id === 'normalization-toggle' ? { addEventListener(name, cb) { toggle = checked => cb({ target: { checked } }); } } : null,
+    ensureAudioGraph() { ctx.trackGainNode = { gain }; },
+    actx: { currentTime: 2 }, trackGainNode: null, localPlaying: true,
+    manualTogglePlay() {}, manualNext() {},
+  };
+  vm.runInNewContext(src.slice(src.indexOf('  let loadedLufs'), src.indexOf('  function applyVolume('))
+    + src.slice(src.indexOf('  function wireUi()'), src.indexOf("  SocketClient.on('bgm:settings:update'")), ctx);
+  ctx.wireUi();
+  toggle(true);
+  assert.equal(ctx.trackGainNode, null, 'no BGM graph created just for toggling');
+  const track = { loudnessLufs: -20 };
+  ctx.applyTrackLoudness(track);
+  assert.equal(gain.value, 1, 'off on first load');
+  track.loudnessLufs = -9;
+  toggle(true);
+  assert.deepEqual(gain.ramps, [[LoudnessGain.dbToLinear(6), 2.02]]);
+  toggle(false);
+  assert.deepEqual(gain.ramps, [[1, 2.02]]);
+  ctx.window.AudioProcessor.isNormalizationEnabled = () => true;
+  ctx.applyTrackLoudness(track);
+  assert.deepEqual(gain.ramps, []);
+  assert.equal(gain.value, LoudnessGain.dbToLinear(-5));
+  ctx.applyTrackLoudness({ loudnessLufs: null });
+  assert.equal(gain.value, 1);
+});
