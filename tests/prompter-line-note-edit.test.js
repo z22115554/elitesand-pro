@@ -136,6 +136,15 @@ test('跟唱視圖：同步同一份歌詞或其他筆記時保留逐句筆記�
   assert.equal(await edit.evaluate(node => node === window.originalEditor && node === document.activeElement), true);
   assert.deepEqual(await edit.evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['My local draft', 3, 5]);
   assert.deepEqual(await page.evaluate(() => window.saves), [], '同步不會替使用者提早存檔');
+  for (const key of ['Enter', 'Escape']) {
+    for (const state of [{ isComposing: true }, { keyCode: 229 }]) {
+      assert.equal(await edit.evaluate((node, init) => {
+        const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+        return node.dispatchEvent(event) && node === document.activeElement && node.value === 'My local draft';
+      }, { key, ...state }), true, '組字選字交給輸入法，不存、不取消、不攔下按鍵');
+    }
+  }
+  assert.deepEqual(await page.evaluate(() => window.saves), []);
   await edit.press('Enter');
   assert.deepEqual(await page.evaluate(() => window.saves), [{
     trackId: 'A', lines: [
@@ -144,6 +153,12 @@ test('跟唱視圖：同步同一份歌詞或其他筆記時保留逐句筆記�
     ],
   }]);
   assert.deepEqual(await page.locator('.pt-line-note').allTextContents(), ['My local draft', 'Remote second']);
+
+  await page.locator('.pt-line-note[data-note-index="0"]').click();
+  await edit.fill('Cancel this draft');
+  await edit.press('Escape');
+  assert.equal(await page.locator('.pt-line-note[data-note-index="0"]').textContent(), 'My local draft');
+  assert.equal(await page.evaluate(() => window.saves.length), 1);
 
   await page.locator('.pt-line-note[data-note-index="0"]').click();
   await edit.fill('Not for song B');
