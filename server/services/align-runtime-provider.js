@@ -26,6 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const { aiDataDir, assertAiStorageWritable } = require('../utils/app-paths');
 const { createLogger } = require('../utils/logger');
+const senseInstaller = require('./sense-voice-installer');
 const { inspectDiskSpace } = require('./disk-space');
 const { safeRemove } = require('../utils/safe-remove');
 const {
@@ -462,23 +463,64 @@ async function downloadMacRuntime({
   }
 }
 
+let packInFlight = null;
+
+function multilingualFiles() {
+  return getInstalled() && senseInstaller.installed(MODEL_ROOT);
+}
+
+function packInfo(platform = process.platform) {
+  const chinese = isAvailable();
+  const multilingual = !!multilingualFiles();
+  const baseDownload = platform === 'darwin' ? MAC_EXPECTED_DOWNLOAD_BYTES : 150000000;
+  const baseFree = platform === 'darwin' ? MAC_REQUIRED_DISK_BYTES : REQUIRED_DISK_BYTES;
+  const extra = multilingual ? 0 : senseInstaller.bytes;
+  return {
+    chinese, multilingual,
+    downloadBytes: (chinese ? 0 : baseDownload) + extra,
+    requiredFreeBytes: (chinese ? 0 : baseFree) + extra,
+  };
+}
+
+// Install the two components in order. A partial success keeps Zipformer usable.
+function installPack({ platform = process.platform, abortSignal, runtime = downloadRuntime,
+  installSense = senseInstaller.install } = {}) {
+  if (packInFlight) return packInFlight;
+  setDownloadStatus({ active: true, stage: 'start', error: null, errorCode: null, totalBytes: null, downloadedBytes: 0 });
+  packInFlight = (async () => {
+    if (!isAvailable()) await runtime({ platform, abortSignal });
+    setDownloadStatus({ active: true, stage: 'sensevoice', totalBytes: senseInstaller.bytes, downloadedBytes: 0 });
+    await installSense(MODEL_ROOT, { abortSignal, onProgress: setDownloadStatus });
+    setDownloadStatus({ active: false, stage: 'done', percent: 100, error: null, errorCode: null });
+  })().catch(err => {
+    // Do not expose a signed redirect URL or an absolute path in the status API.
+    if (downloadStatus.stage !== 'error') {
+      const cancelled = abortSignal?.aborted || err.code === 'CANCELLED';
+      setDownloadStatus({ active: false, stage: cancelled ? 'cancelled' : 'error',
+        error: cancelled ? null : 'SenseVoice', errorCode: err.code || null });
+    }
+    throw err;
+  }).finally(() => { packInFlight = null; });
+  return packInFlight;
+}
+
 let autoInstallAttempted = false;
 
 function isInstalling() {
-  return !!downloadInFlight;
+  return !!(downloadInFlight || packInFlight);
 }
 
 /**
- * 不用使用者按的背景安裝：AI 伴奏元件裝完時、或已經裝好人聲分離的人第一次對中文歌自動對時時。
+ * 不用使用者按的背景安裝：只在 AI 伴奏元件裝完時觸發。既有使用者由前端確認後走 PIN 下載端點。
  * Mac 跟 Windows 同一套時機（都是使用者已經裝了人聲分離之後），只是裝的是 CPU 版。
  * 不在程式啟動時自動下載：最後一步要在顯示卡上編譯約 1 分鐘，直播中可能讓 OBS 掉幀。
  * 每次啟動程式最多自動試一次，失敗就等使用者在設定頁按重試。回傳是否正在安裝。
  */
-function autoInstall(reason, { platform = process.platform, supportImpl = platformSupport, downloadImpl = downloadRuntime } = {}) {
+function autoInstall(reason, { platform = process.platform, supportImpl = platformSupport, downloadImpl = installPack } = {}) {
   // Windows 照舊；Mac 只在 Apple Silicon＋macOS 14 以上才試（Intel、舊版 macOS 一律不下載）
   if (platform !== 'win32' && !(platform === 'darwin' && supportImpl({ platform }).supported)) return false;
-  if (isAvailable()) return false;
-  if (downloadInFlight) return true;
+  if (multilingualFiles()) return false;
+  if (packInFlight) return true;
   if (autoInstallAttempted) return false;
   autoInstallAttempted = true;
   log.info(`背景安裝精準對時元件（${reason}）`);
@@ -517,6 +559,7 @@ function resetForTests() {
 }
 
 module.exports = {
+  installPack, packInfo, multilingualFiles,
   isAvailable,
   getInstalled,
   downloadRuntime,

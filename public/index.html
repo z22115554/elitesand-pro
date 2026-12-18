@@ -3493,10 +3493,10 @@
                 <button id="ai-separation-download-btn" class="btn btn-sm" type="button" hidden data-i18n="aiInstall.downloadComponents">下載完整元件</button>
               </div>
               <div class="switch-row mt-8" data-new-feature="precise-sync">
-                <div><div class="label" data-i18n="alignModel.featureName">精準對時（中文歌）</div><div class="sub" id="align-model-status">尚未安裝</div></div>
+                <div><div class="label" data-i18n="alignModel.featureName">精準對時</div><div class="sub" id="align-model-status">尚未安裝</div></div>
                 <button id="align-model-download-btn" class="btn btn-sm" type="button" hidden data-i18n="alignModel.download">下載元件</button>
               </div>
-              <p id="align-model-hint" class="val mt-8" data-i18n="alignModel.hint">自動對時對不上時，改用語音模型聽歌詞內容再對一次，並逐句校正版本不同的段落。只支援中文歌。安裝 AI 伴奏元件時會一起裝好（約 150MB），用完會自動釋放記憶體。</p>
+              <p id="align-model-hint" class="val mt-8" data-i18n="alignModel.hint">支援中文、日文、韓文和英文。中文使用 Zipformer，其他語言使用 SenseVoice。模型在本機執行，不會上傳音訊。</p>
               <p class="val mt-10" data-i18n="aiInstall.featureHint">程式會自動依序使用 Python GPU、WebGPU、CPU，不需要手動選引擎。第三方模型作者的書面授權確認目前仍在等待中。</p>
             <p id="ytdlp-msg" class="val mt-10 pre-line" hidden></p>
             </div>
@@ -3533,7 +3533,7 @@
                   <button class="btn btn-sm btn-ghost btn-danger" type="button" data-ai-storage="remove" data-ai-group="separation" data-i18n="aiStorage.remove">移除</button>
                 </div>
                 <div class="switch-row" data-ai-group-row="align">
-                  <div><div class="label" data-i18n="alignModel.featureName">精準對時（中文歌）</div><div class="sub" id="ai-storage-size-align">—</div></div>
+                  <div><div class="label" data-i18n="alignModel.featureName">精準對時</div><div class="sub" id="ai-storage-size-align">—</div></div>
                   <button class="btn btn-sm btn-ghost btn-danger" type="button" data-ai-storage="remove" data-ai-group="align" data-i18n="aiStorage.remove">移除</button>
                 </div>
                 <div class="switch-row" data-ai-group-row="section">
@@ -4893,6 +4893,23 @@
     </div>
   </div>
 
+  <dialog id="align-pack-dialog" aria-labelledby="align-pack-title" aria-describedby="align-pack-copy align-pack-note">
+    <form method="dialog">
+      <div class="modal-head">
+        <h3 id="align-pack-title"></h3>
+        <strong id="align-pack-size"></strong>
+      </div>
+      <div class="modal-body">
+        <p id="align-pack-copy" class="ai-install-summary"></p>
+        <p id="align-pack-note" class="sub" data-i18n="alignModel.backgroundCopy">這次先用現有功能對時，安裝完成後再按一次即可使用。略過後不會再跳出提醒，隨時可在「設定」安裝；直播中建議稍後安裝。</p>
+        <div class="ai-install-actions">
+          <button class="btn btn-ghost" value="skip" autofocus data-i18n="alignModel.skip">這次先不裝</button>
+          <button class="btn btn-primary" value="install" data-i18n="alignModel.installNow">背景安裝</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <!-- ═══ Modal：首次啟用 AI 伴奏製作（完整元件一次下載）═══ -->
   <div id="ai-separation-install-modal" class="modal" hidden>
     <div class="modal-card modal-card--small ai-separation-install-card" role="dialog" aria-modal="true" aria-labelledby="ai-separation-install-title" aria-describedby="ai-separation-install-summary">
@@ -4905,6 +4922,7 @@
           <div><span>3</span><strong data-i18n="aiInstall.cpu">CPU 最後備援</strong></div>
         </div>
         <p class="sub" data-i18n="aiInstall.shared">CPU 會共用 Python 元件，不會再下載第三套模型。下載完成前請保持程式開啟。</p>
+        <p class="sub" data-i18n="alignModel.bundled">另會在背景安裝中、日、韓、英精準對時元件，首次約需下載 390 MB。</p>
         <p class="ai-install-summary" data-i18n="aiInstall.liveImpact">下載與解壓會佔用網路及電腦效能，可能造成直播或聲音卡頓。建議在沒開台時安裝。</p>
         <div id="ai-separation-install-progress" class="ai-install-progress" hidden aria-live="polite">
           <div class="ai-install-progress-copy"><span id="ai-separation-install-stage">準備下載…</span><strong id="ai-separation-install-percent">0%</strong></div>

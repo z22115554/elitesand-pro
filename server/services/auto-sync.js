@@ -75,6 +75,70 @@ function decodeMono(file, { ffmpeg = getFfmpegPath(), spawnImpl = spawn, timeout
   });
 }
 
+// Cascaded Butterworth sections. Never mutate the PCM shared with the CTC worker.
+function bandpass(samples) {
+  const out = new Float32Array(samples.length);
+  let input = samples;
+  for (const hz of [150, 4000]) {
+    const w = 2 * Math.PI * hz / SAMPLE_RATE;
+    const c = Math.cos(w), alpha = Math.sin(w) / Math.SQRT2;
+    const sign = hz === 150 ? -1 : 1;
+    const b = (1 - sign * c) / (2 * (1 + alpha));
+    const a1 = -2 * c / (1 + alpha), a2 = (1 - alpha) / (1 + alpha);
+    let z1 = 0, z2 = 0;
+    for (let i = 0; i < input.length; i++) {
+      const x = input[i], y = b * x + z1;
+      z1 = 2 * sign * b * x - a1 * y + z2;
+      z2 = b * x - a2 * y;
+      out[i] = y;
+    }
+    input = out;
+  }
+  return out;
+}
+
+function spectralFlux(samples) {
+  const n = 256, hop = 160;
+  const win = Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));
+  const re = new Float64Array(n), im = new Float64Array(n), prev = new Float64Array(n);
+  const flux = new Float64Array(Math.floor(samples.length / hop));
+  let max = 0;
+  for (let f = 0; f < flux.length; f++) {
+    for (let i = 0; i < n; i++) re[i] = (samples[f * hop + i - 48] || 0) * win[i];
+    im.fill(0);
+    fft(re, im, false);
+    for (let k = Math.ceil(300 * n / SAMPLE_RATE); k <= Math.floor(3500 * n / SAMPLE_RATE); k++) {
+      const mag = Math.sqrt(re[k] ** 2 + im[k] ** 2);
+      if (f) flux[f] += Math.max(0, mag - prev[k]);
+      prev[k] = mag;
+    }
+    max = Math.max(max, flux[f]);
+  }
+  return flux.map(v => v / (max + 1e-9));
+}
+
+function musicStartMs(db) {
+  const threshold = percentile(db, 90) - 18;
+  let run = 0;
+  for (let i = 0; i < db.length; i++) {
+    run = db[i] > Math.max(-90, threshold) ? run + 1 : 0;
+    if (run >= 15) return (i - 14) * 10;
+  }
+  return null;
+}
+
+// A single decoded recording is reused for all candidate lyric sources.
+const features = new WeakMap();
+function analyze(samples) {
+  if (!features.has(samples)) {
+    const filtered = bandpass(samples);
+    const db = energyDb(filtered), flux = spectralFlux(filtered);
+    const onset = onsetStrength(db).map((x, i) => x + 0.2 * flux[i]);
+    features.set(samples, { db, onset, start: musicStartMs(db), activity: vocalActivity(db) });
+  }
+  return features.get(samples);
+}
+
 function energyDb(samples) {
   const hop = Math.round(SAMPLE_RATE * HOP_SEC);
   const frames = Math.floor(samples.length / hop);
@@ -174,23 +238,34 @@ function fft(re, im, inverse) {
   if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
 }
 
+// The vocal FFT is identical for all four segments and all candidate lyric sources.
+const spectra = new WeakMap();
+
 /** 正規化互相關：vals[k] 對應 lag = k - maxLag，意思是 audio(t) ≈ lyric(t - lag)。 */
 function crossCorrelate(audio, lyric, maxLag) {
   const center = (arr) => { let m = 0; for (const v of arr) m += v; m /= arr.length; return Float64Array.from(arr, (v) => v - m); };
-  const a = center(audio), b = center(lyric);
   let n = 1;
-  while (n < a.length + b.length) n <<= 1;
-  const ar = new Float64Array(n), ai = new Float64Array(n), br = new Float64Array(n), bi = new Float64Array(n);
-  ar.set(a); br.set(b);
-  fft(ar, ai, false); fft(br, bi, false);
+  while (n < audio.length + lyric.length) n <<= 1;
+  let cached = spectra.get(audio);
+  if (!cached || cached.re.length !== n) {
+    const a = center(audio);
+    const re = new Float64Array(n), im = new Float64Array(n);
+    re.set(a);
+    fft(re, im, false);
+    cached = { re, im, power: a.reduce((s, v) => s + v * v, 0) };
+    spectra.set(audio, cached);
+  }
+  const b = center(lyric);
+  const ar = new Float64Array(n), ai = new Float64Array(n);
+  ar.set(b);
+  fft(ar, ai, false);
   for (let i = 0; i < n; i++) {
-    // a × conj(b)
-    const r = ar[i] * br[i] + ai[i] * bi[i];
-    const im = ai[i] * br[i] - ar[i] * bi[i];
-    ar[i] = r; ai[i] = im;
+    const r = cached.re[i] * ar[i] + cached.im[i] * ai[i];
+    ai[i] = cached.im[i] * ar[i] - cached.re[i] * ai[i];
+    ar[i] = r;
   }
   fft(ar, ai, true);
-  const norm = Math.sqrt(a.reduce((s, v) => s + v * v, 0) * b.reduce((s, v) => s + v * v, 0)) + 1e-9;
+  const norm = Math.sqrt(cached.power * b.reduce((s, v) => s + v * v, 0)) + 1e-9;
   const vals = new Float64Array(2 * maxLag + 1);
   for (let k = -maxLag; k <= maxLag; k++) vals[k + maxLag] = ar[((k % n) + n) % n] / norm;
   return vals;
@@ -234,27 +309,104 @@ function segmentOffsets(vocalAct, vocalOnset, lyric, maxLag) {
     let sung = 0;
     for (let i = a; i < b; i++) { act[i] = lyric.activity[i]; starts[i] = lyric.starts[i]; sung += act[i]; }
     if (sung < MIN_SEGMENT_FRAMES) { out.push(null); continue; }
-    const { best } = combinedPeak(vocalAct, vocalOnset, act, starts, maxLag);
-    out.push(Math.round(-(best - maxLag) * HOP_SEC * 1000) || 0);
+    const { best, combined } = combinedPeak(vocalAct, vocalOnset, act, starts, maxLag);
+    out.push({ offsetMs: (maxLag - best) * 10 || 0, peakZ: combined[best],
+      peakRatio: peakRatioOf(combined, best), startMs: a * 10, endMs: b * 10 });
   }
   return out;
 }
 
-/** 純運算：人聲樣本＋歌詞行 → 偏移與信心。拆出來方便測試，不碰檔案。 */
-function estimateOffset(samples, lines) {
-  const db = energyDb(samples);
-  const frames = db.length;
-  const lyric = lyricTracks(lines, frames);
-  if (lyric.lineCount < MIN_LINES || lyric.distinctTimes < 2) {
-    return { accepted: false, reason: 'NOT_ENOUGH_LYRICS', lineCount: lyric.lineCount };
-  }
-  const maxLag = Math.round(MAX_LAG_SEC / HOP_SEC);
-  const vocalAct = vocalActivity(db), vocalOnset = onsetStrength(db);
-  const { combined, onsetCorr, best } = combinedPeak(vocalAct, vocalOnset, lyric.activity, lyric.starts, maxLag);
-  // 第二高峰：離最高峰 1.5 秒以外的最大值
-  const exclude = Math.round(1.5 / HOP_SEC);
+function peakRatioOf(combined, best) {
   let second = -Infinity;
-  for (let i = 0; i < combined.length; i++) if (Math.abs(i - best) > exclude && combined[i] > second) second = combined[i];
+  for (let i = 0; i < combined.length; i++) {
+    if (Math.abs(i - best) > 150) second = Math.max(second, combined[i]);
+  }
+  return combined[best] / Math.max(second, 1e-6);
+}
+
+function isStrong(s) {
+  return s && s.peakZ >= SEGMENT_MIN_PEAK_Z && s.peakRatio >= 1.25;
+}
+
+function piecewise(lines, segments, onsetNear, lengthMs) {
+  if (segments.length !== 4 || !segments.every(isStrong)) return null;
+  const [a, b, c, d] = segments.map(s => s.offsetMs);
+  if (Math.abs(a - b) > 180 || Math.abs(c - d) > 180) return null;
+  const left = Math.round((a + b) / 2), right = Math.round((c + d) / 2);
+  const delta = left - right;
+  if (Math.abs(delta) <= VERSION_SPREAD_MS) return null;
+  const sung = lines.filter(l => l && String(l.text || '').trim() && !CREDIT_LINE.test(l.text));
+  const mid = segments[2].startMs;
+  const radius = (segments[2].endMs - mid) / 2;
+  let split = null, longest = 0, runnerUp = 0;
+  for (let i = 1; i < sung.length; i++) {
+    const prev = sung[i - 1], next = sung[i].time;
+    const end = (prev.words || []).reduce((last, w) => Math.max(last, prev.time + (w?.start || 0) + (w?.duration || 0)),
+      Math.max(prev.endTime || 0, prev.time + (prev.duration || 6000)));
+    const gap = next - end;
+    if (next < mid - radius || end > mid + radius || !(gap >= 3000)) continue;
+    if (gap > longest) {
+      runnerUp = longest;
+      longest = gap;
+      split = i;
+    } else runnerUp = Math.max(runnerUp, gap);
+  }
+  if (split == null || longest - runnerUp < 1000 || longest + delta < 1500) return null;
+  // Require independent attacks on both sides, including the two boundary lines.
+  const matches = (line, offset) => {
+    const expected = line.time - offset;
+    const on = onsetNear(expected);
+    return on != null && Math.abs(on - expected) <= 180;
+  };
+  for (const [part, offset] of [[sung.slice(0, split), left], [sung.slice(split), right]]) {
+    if (part.length < 4 || part.filter(l => matches(l, offset)).length < part.length * 0.7) return null;
+  }
+  if (!matches(sung[split - 1], left) || !matches(sung[split], right)) return null;
+  const boundary = sung[split].time;
+  const lineBaseOffsets = lines.map(l => l?.time >= boundary ? right : left);
+  const shifted = lines.map((l, i) => {
+    if (lineBaseOffsets[i] === left) return l;
+    const row = { ...l, time: l.time + delta };
+    if (Number.isFinite(l.endTime) && l.endTime > 0) row.endTime += delta;
+    return row;
+  });
+  let last = -Infinity;
+  for (const l of shifted) {
+    if (!Number.isFinite(l?.time) || l.time < last || l.time < 0 || l.time - left > lengthMs) return null;
+    last = l.time;
+  }
+  return { offsetMs: left, lineBaseOffsets, lines: shifted, moved: shifted.filter((l, i) => l !== lines[i]).length };
+}
+
+// Only a borderline peak with strong independent votes at both ends may use the intro.
+function supportsMusicStart({ peakZ, peakRatio, musicStartMs: start, offsetMs, segments, onsetPeak }, lines, find) {
+  if (!(peakZ >= SEGMENT_MIN_PEAK_Z && peakZ < MIN_PEAK_Z && peakRatio >= MIN_PEAK_RATIO &&
+        start >= 1000 && Math.abs(offsetMs) < MAX_LAG_SEC * 1000)) return false;
+  const sung = lines.filter(l => l && String(l.text || '').trim() && !CREDIT_LINE.test(l.text));
+  if (new Set(sung.map(l => l.time)).size < MIN_LINES || Math.abs(sung[0].time - offsetMs - start) > 200) return false;
+  const strong = segments.filter(isStrong);
+  if (strong.some(s => Math.abs(s.offsetMs - offsetMs) > 150)) return false;
+  const votes = segments.filter(s => s && Math.abs(s.offsetMs - offsetMs) <= 150);
+  if (votes.length < 2) return false;
+  const hits = new Set(), quarters = new Set();
+  for (const [i, l] of sung.entries()) {
+    const t = l.time - offsetMs, on = find(t);
+    if (on == null || Math.abs(on - t) > 200) {
+      if (i === 0) return false;
+      continue;
+    }
+    hits.add(on);
+    quarters.add(Math.floor(4 * i / sung.length));
+  }
+  if (isStrong(segments[0]) && isStrong(segments[3]) && hits.size >= sung.length * 0.8) return true;
+  // Continuous singing leaves few quiet-to-vocal transitions. Require a separate
+  // unambiguous onset-only maximum and distinct attacks spanning the recording.
+  return onsetPeak?.peakZ >= SEGMENT_MIN_PEAK_Z && onsetPeak.peakRatio >= MIN_PEAK_RATIO &&
+    Math.abs(onsetPeak.offsetMs - offsetMs) <= 100 && hits.size >= 10 &&
+    quarters.size >= 3 && quarters.has(3);
+}
+
+function refinePeak({ combined, onsetCorr, best }, maxLag) {
   // 細修：最高峰 ±0.5 秒內取句首相關最大的位置
   const fine = Math.round(0.5 / HOP_SEC);
   let fineIdx = best;
@@ -262,36 +414,88 @@ function estimateOffset(samples, lines) {
     if (onsetCorr[i] > onsetCorr[fineIdx]) fineIdx = i;
   }
   const peakZ = combined[best];
-  const peakRatio = peakZ / Math.max(second, 1e-6);
+  const peakRatio = peakRatioOf(combined, best);
   const offsetMs = Math.round(-(fineIdx - maxLag) * HOP_SEC * 1000) || 0;
-  const base = { offsetMs, peakZ, peakRatio, lineCount: lyric.lineCount };
-  if (peakZ >= MIN_PEAK_Z && peakRatio >= MIN_PEAK_RATIO) return { ...base, accepted: true, reason: null, method: 'global' };
+  return { offsetMs, peakZ, peakRatio };
+}
 
-  // 信心不夠時多驗一道：各段獨立找到的偏移大多一致，才救回來。
+// Keep the full-band envelope out of the primary detector. Only compute this
+// second view for a borderline peak and require both views to pick the same beat.
+function fusedPeak(samples, lyric, maxLag) {
+  const view = analyze(samples);
+  if (!view.fused) {
+    const raw = energyDb(samples);
+    const blend = (wide, band) => wide.map((v, i) => 0.6 * v + 0.4 * band[i]);
+    view.fused = {
+      activity: blend(vocalActivity(raw), view.activity),
+      onset: blend(onsetStrength(raw), view.onset),
+    };
+  }
+  const { activity, onset } = view.fused;
+  return refinePeak(combinedPeak(activity, onset, lyric.activity, lyric.starts, maxLag), maxLag);
+}
+
+function confirmsPeak(base, fused) {
+  return fused.peakZ >= MIN_PEAK_Z && fused.peakRatio >= MIN_PEAK_RATIO &&
+    Math.abs(fused.offsetMs - base.offsetMs) <= 100;
+}
+
+/** 純運算：人聲樣本＋歌詞行 → 偏移與信心。拆出來方便測試，不碰檔案。 */
+function estimateOffset(samples, lines) {
+  const { db, onset, activity, start } = analyze(samples);
+  const frames = db.length;
+  const lyric = lyricTracks(lines, frames);
+  if (lyric.lineCount < MIN_LINES || lyric.distinctTimes < 2) {
+    return { accepted: false, reason: 'NOT_ENOUGH_LYRICS', lineCount: lyric.lineCount };
+  }
+  const maxLag = Math.round(MAX_LAG_SEC / HOP_SEC);
+  const vocalAct = activity, vocalOnset = onset;
+  const { combined, onsetCorr, best } = combinedPeak(vocalAct, vocalOnset, lyric.activity, lyric.starts, maxLag);
+  const { offsetMs, peakZ, peakRatio } = refinePeak({ combined, onsetCorr, best }, maxLag);
   const segments = segmentOffsets(vocalAct, vocalOnset, lyric, maxLag);
-  const agreeing = segments.filter((v) => v != null && Math.abs(v - offsetMs) <= SEGMENT_AGREE_MS).length;
+  const offsets = segments.filter(Boolean).map(s => s.offsetMs);
+  const base = { offsetMs, peakZ, peakRatio, lineCount: lyric.lineCount, musicStartMs: start, segments };
+  const near = offsets.filter(v => Math.abs(v - offsetMs) <= VERSION_NEAR_MS);
+  const strong = segments.filter(isStrong).map(s => s.offsetMs);
+  const spread = xs => xs.length ? Math.max(...xs) - Math.min(...xs) : 0;
+  const spreadMs = Math.max(spread(near), spread(strong));
+  if (spreadMs > VERSION_SPREAD_MS) {
+    const plan = piecewise(lines, segments, vocalOnsetFinder(samples), frames * 10);
+    if (plan) return { ...base, ...plan, accepted: true, reason: null, method: 'piecewise', spreadMs };
+    return { ...base, accepted: false, reason: 'VERSION_MISMATCH', spreadMs };
+  }
+  if (peakZ >= MIN_PEAK_Z && peakRatio >= MIN_PEAK_RATIO) return { ...base, accepted: true, reason: null, method: 'global' };
+  const agreeing = offsets.filter(v => Math.abs(v - offsetMs) <= SEGMENT_AGREE_MS).length;
   if (peakZ >= SEGMENT_MIN_PEAK_Z && agreeing >= SEGMENT_MIN_AGREE) {
-    return { ...base, accepted: true, reason: null, method: 'segments', segments };
+    return { ...base, accepted: true, reason: null, method: 'segments' };
   }
-  // 失敗原因：各段都落在整首偏移附近、但彼此差很多 → 歌詞跟這個音檔的版本不同
-  // （間奏長度不一樣），套單一偏移一定有一段不準；否則就是人聲跟這份歌詞對不起來。
-  const near = segments.filter((v) => v != null && Math.abs(v - offsetMs) <= VERSION_NEAR_MS);
-  const spreadMs = near.length ? Math.max(...near) - Math.min(...near) : 0;
-  if (near.length >= 2 && spreadMs > VERSION_SPREAD_MS) {
-    return { ...base, accepted: false, reason: 'VERSION_MISMATCH', spreadMs, segments };
+  if (peakZ >= SEGMENT_MIN_PEAK_Z && peakZ < MIN_PEAK_Z && peakRatio >= MIN_PEAK_RATIO && start >= 1000) {
+    const zo = zScore(onsetCorr);
+    const idx = zo.indexOf(Math.max(...zo));
+    const onsetPeak = { offsetMs: (maxLag - idx) * 10, peakZ: zo[idx], peakRatio: peakRatioOf(zo, idx) };
+    if (supportsMusicStart({ ...base, onsetPeak }, lines, vocalOnsetFinder(samples))) {
+      return { ...base, accepted: true, reason: null, method: 'music-start' };
+    }
   }
-  return { ...base, accepted: false, reason: 'LOW_CONFIDENCE', segments };
+  if (peakZ >= MIN_PEAK_Z - 0.5 && peakZ < MIN_PEAK_Z && peakRatio >= MIN_PEAK_RATIO) {
+    const fused = fusedPeak(samples, lyric, maxLag);
+    if (confirmsPeak(base, fused)) return { ...base, ...fused, accepted: true, reason: null, method: 'fused' };
+  }
+  return { ...base, accepted: false, reason: 'LOW_CONFIDENCE' };
 }
 
 /**
  * 已經知道大概位置時（精準對時元件給的中心），只在中心 ±windowMs 內用句首互相關找最準的偏移。
  * 模型抓得出「是哪裡」但位置較粗；句首互相關在對的範圍內很準，兩者搭配（2026-11-12 實驗）。
  */
-function refineOffsetNear(samples, lines, centerMs, windowMs = 700) {
-  const db = energyDb(samples);
+function refineOffsetNear(samples, lines, centerMs, windowMs = 700, originalEnvelope = false) {
+  const { db, onset: filteredOnset } = analyze(samples);
+  // Zipformer's bias was measured with the full-band envelope. Preserve that
+  // reference when the new band-limited segments disagree.
+  const onset = originalEnvelope ? onsetStrength(energyDb(samples)) : filteredOnset;
   const lyric = lyricTracks(lines, db.length);
   const maxLag = Math.round(MAX_LAG_SEC / HOP_SEC);
-  const onsetCorr = crossCorrelate(onsetStrength(db), lyric.starts, maxLag);
+  const onsetCorr = crossCorrelate(onset, lyric.starts, maxLag);
   const center = Math.round(-centerMs / 1000 / HOP_SEC) + maxLag;
   const win = Math.round(windowMs / 1000 / HOP_SEC);
   let best = -1;
@@ -308,7 +512,7 @@ function refineOffsetNear(samples, lines, centerMs, windowMs = 700) {
  * （2026-11-12：模型在少數歌上會整首系統性地晚約 0.3 秒，這樣擋得掉，實驗集幾乎不損失）。
  */
 function vocalOnsetFinder(samples) {
-  const db = energyDb(samples);
+  const { db } = analyze(samples);
   const n = db.length;
   const thr = Math.max(percentile(db, 95) - 25, percentile(db, 10) + 10);
   const active = Uint8Array.from(db, (v) => (v > thr ? 1 : 0));
@@ -336,4 +540,4 @@ function isWordLevel(lines) {
   return list.length > 0 && word > list.length * 0.5;
 }
 
-module.exports = { estimateOffset, refineOffsetNear, vocalOnsetFinder, decodeMono, isWordLevel, MIN_PEAK_Z, MIN_PEAK_RATIO, SAMPLE_RATE };
+module.exports = { confirmsPeak, supportsMusicStart, bandpass, spectralFlux, musicStartMs, piecewise, segmentOffsets, estimateOffset, refineOffsetNear, vocalOnsetFinder, decodeMono, isWordLevel, MIN_PEAK_Z, MIN_PEAK_RATIO, SAMPLE_RATE };

@@ -135,12 +135,14 @@
   async function syncTrack(trackId, { withTitle = false, quiet = false, skipConfirmed = false, explicit = false } = {}) {
     if (!trackId || running.has(trackId)) return null;
     applied.delete(trackId);
-    const title = state.playlist.find((t) => t && t.id === trackId)?.title || '';
+    const track = state.playlist.find((t) => t && t.id === trackId) || null;
+    const title = track?.title || '';
     const say = ([msg, type]) => { if (!quiet) toast(withTitle && title ? `${title}：${msg}` : msg, type); };
     const extra = { ...(skipConfirmed ? { skipConfirmed: true } : {}), ...(explicit ? { explicit: true } : {}) };
     let result = null;
     try {
       setStep(trackId, T('autoSync.analyzing'));
+      if (explicit && !quiet && !skipConfirmed) await window.AlignModel?.offerInstall(track);
       result = await requestAnalysis(trackId, extra);
       if (result.code === 'NEEDS_SEPARATION') {
         const separation = await separate(trackId);

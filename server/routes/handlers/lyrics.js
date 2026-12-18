@@ -369,13 +369,13 @@ function registerLyricsHandlers(io, socket, ctx) {
       };
       const hasTimestamps = lines.some((l) => l && l.time > 0);
       const chinese = (list) => model.ready && preciseSync.isChineseLyrics(list);
-      // 已經有人聲分離（才走得到這裡）但還沒有精準對時元件的中文歌：背景補裝，這次照舊對時、下次就用得上
-      const preciseInstalling = !handEdited && !model.ready && preciseSync.isChineseLyrics(lines) && alignRuntime.autoInstall('第一次對中文歌自動對時');
+      // 既有用戶只在手動操作並同意後，才由 PIN 保護的下載 API 啟動安裝。
+      const preciseInstalling = !handEdited && !model.ready && preciseSync.isChineseLyrics(lines) && alignRuntime.isInstalling();
 
       const current = hasTimestamps ? autoSync.estimateOffset(samples, lines) : { accepted: false, reason: 'NO_TIMESTAMPS' };
       // 套用到目前這份歌詞（只改偏移，或連同逐句校正）
       const applyToCurrent = async (plan) => {
-        const retimed = !handEdited && chinese(lines) ? await retimeWithModel(samples, model.cacheKey, lines, plan.offsetMs) : null;
+        const retimed = handEdited ? null : await retimeWithModel(samples, model.cacheKey, lines, plan);
         if (changedMeanwhile()) {
           log.info(`自動對時未套用: ${trackId}: 對時期間歌詞或偏移被改過`);
           return reply({ ok: true, applied: false, reason: 'CHANGED' });
@@ -386,8 +386,11 @@ function registerLyricsHandlers(io, socket, ctx) {
         log.info(`自動對時: ${trackId}: ${previousOffsetMs ?? '無'} → ${offsetMs}ms (${plan.how})${retimed ? `，逐句校正 ${retimed.moved} 句` : ''}`);
         return reply({ ok: true, applied: true, offsetMs, retimedLines: retimed ? retimed.moved : 0, ...(handEdited ? { handEdited: true } : {}) });
       };
+      if (current.method === 'piecewise' && handEdited) {
+        return reply({ ok: true, applied: false, reason: 'VERSION_MISMATCH', handEdited: true });
+      }
       if (current.accepted) {
-        return await applyToCurrent({ offsetMs: current.offsetMs, how: `z=${current.peakZ.toFixed(1)}, k=${current.peakRatio.toFixed(2)}, ${current.method}` });
+        return await applyToCurrent({ ...current, how: `z=${current.peakZ.toFixed(1)}, k=${current.peakRatio.toFixed(2)}, ${current.method}` });
       }
       // 手動對時的歌：目前這份歌詞對不上就停在這裡，不搜其他來源、不用模型換歌詞
       if (handEdited) {
@@ -398,19 +401,30 @@ function registerLyricsHandlers(io, socket, ctx) {
       socket.emit('offset:auto-progress', { trackId, stage: 'sources' });
       const found = await findAlignedSource(samples, track, currentLyrics, model);
       let candidate = found.best;
+      const verifyCurrent = hasTimestamps && ['LOW_CONFIDENCE', 'VERSION_MISMATCH'].includes(current.reason);
+      const refineCurrent = (center, windowMs, original) => autoSync.refineOffsetNear(samples, lines, center, windowMs, original);
+      if (!candidate && verifyCurrent && alignModel.hasSenseVoice()) {
+        const language = preciseSync.detectLanguage(lines);
+        if (language && language !== 'zh') {
+          socket.emit('offset:auto-progress', { trackId, stage: 'precise' });
+          const versions = [{ key: 'current', lines: preciseSync.toWorkerLines(lines, language) }];
+          const scores = await alignModel.analyzeGlobal(samples, model.cacheKey, versions, language);
+          const result = scores?.current;
+          const offsetMs = preciseSync.currentModelOffset(result, current, language, refineCurrent);
+          if (Number.isFinite(offsetMs)) return await applyToCurrent({ offsetMs, how: 'SenseVoice ' + language });
+        }
+      }
       if (!candidate && model.ready) {
         const versions = [];
-        if (hasTimestamps && chinese(lines)) versions.push({ key: 'current', lines: preciseSync.toWorkerLines(lines) });
+        if (verifyCurrent && chinese(lines)) versions.push({ key: 'current', lines: preciseSync.toWorkerLines(lines) });
         found.forModel.forEach((c, i) => versions.push({ key: String(i), lines: preciseSync.toWorkerLines(c.lines) }));
         if (versions.length) {
           socket.emit('offset:auto-progress', { trackId, stage: 'precise' });
           const results = await alignModel.analyzeGlobal(samples, model.cacheKey, versions);
           const r = results && results.current;
-          if (preciseSync.modelPasses(r)) {
-            return await applyToCurrent({
-              offsetMs: autoSync.refineOffsetNear(samples, lines, preciseSync.modelCenterMs(r), preciseSync.REFINE_WINDOW_MS),
-              how: `精準對時 z=${r.peakZ.toFixed(1)}, k=${r.peakRatio.toFixed(2)}`,
-            });
+          const verified = preciseSync.currentModelOffset(r, current, 'zh', refineCurrent);
+          if (Number.isFinite(verified)) {
+            return await applyToCurrent({ offsetMs: verified, how: `精準對時 z=${r.peakZ.toFixed(1)}, k=${r.peakRatio.toFixed(2)}` });
           }
           const passing = [];
           found.forModel.forEach((c, i) => {
@@ -428,7 +442,7 @@ function registerLyricsHandlers(io, socket, ctx) {
         return reply({ ok: true, applied: false, reason: 'CHANGED' });
       }
       if (candidate) {
-        const retimed = chinese(candidate.lines) ? await retimeWithModel(samples, model.cacheKey, candidate.lines, candidate.result.offsetMs) : null;
+        const retimed = await retimeWithModel(samples, model.cacheKey, candidate.lines, candidate.result);
         if (changedMeanwhile()) {
           log.info(`自動對時未套用: ${trackId}: 對時期間歌詞或偏移被改過`);
           return reply({ ok: true, applied: false, reason: 'CHANGED' });
@@ -455,12 +469,27 @@ function registerLyricsHandlers(io, socket, ctx) {
   });
 
   // 整首偏移定了之後，逐句強制對齊；有把握的句子才改時間，都只是小修就回 null（只套偏移）。
-  async function retimeWithModel(samples, cacheKey, lines, offsetMs) {
-    const alignment = await alignModel.alignLines(samples, cacheKey, preciseSync.toWorkerLines(lines), offsetMs);
-    if (!alignment) return null;
-    const result = preciseSync.retimeLines(lines, offsetMs, alignment, { onsetNear: autoSync.vocalOnsetFinder(samples) });
-    if (result.vetoed) log.info('精準對時：逐句結果跟人聲起唱點多數不符，這首只套整首偏移');
-    return result.lines ? result : null;
+  async function retimeWithModel(samples, cacheKey, lines, plan) {
+    const { offsetMs, lineBaseOffsets } = plan;
+    const step = plan.method === 'piecewise' ? plan : null;
+    const baseline = step ? step.lines : lines;
+    try {
+      const language = preciseSync.isChineseLyrics(lines) ? 'zh' : preciseSync.detectLanguage(lines);
+      if (!language || (language === 'zh' ? !alignRuntime.isAvailable() : !alignModel.hasSenseVoice())) return step;
+      const alignment = await alignModel.alignLines(samples, cacheKey, preciseSync.toWorkerLines(lines, language),
+        offsetMs, 8, lineBaseOffsets, language);
+      if (!alignment) return step;
+      // DP uses original timestamps. Vote against the corrected baseline so the step is applied once.
+      const result = preciseSync.retimeLines(baseline, offsetMs, alignment, {
+        onsetNear: autoSync.vocalOnsetFinder(samples), requireOnset: language !== 'zh',
+      });
+      if (!result.lines) return step;
+      const moved = result.lines.filter((l, i) => l?.time !== lines[i]?.time).length;
+      return { ...result, moved };
+    } catch (err) {
+      log.warn('精準對時失敗，保留人聲對時結果：' + err.message);
+      return step;
+    }
   }
 
   // 搜其他來源的歌詞，逐一用同一份人聲對時。可靠對上的候選裡逐字歌詞優先，其次看信心。
@@ -493,7 +522,7 @@ function registerLyricsHandlers(io, socket, ctx) {
       const result = autoSync.estimateOffset(samples, parsed);
       const entry = { ...c, lines: parsed, result, wordLevel: autoSync.isWordLevel(parsed) };
       if (result.accepted) accepted.push({ ...entry, how: `z=${result.peakZ.toFixed(1)}` });
-      else if (model && model.ready && preciseSync.isChineseLyrics(parsed)) forModel.push(entry);
+      else if (result.reason !== 'VERSION_MISMATCH' && model && model.ready && preciseSync.isChineseLyrics(parsed)) forModel.push(entry);
     }
     accepted.sort((x, y) => Number(y.wordLevel) - Number(x.wordLevel) || y.result.peakZ - x.result.peakZ);
     return { best: accepted[0] || null, forModel };

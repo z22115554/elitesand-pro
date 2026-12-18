@@ -1,4 +1,4 @@
-// 設定 › 下載工具卡的「精準對時（中文歌）」元件列：顯示安裝狀態、下載、安裝進度。
+// 設定 › 下載工具卡的「精準對時」元件列：顯示安裝狀態、下載、安裝進度。
 // 下載由伺服器在背景進行（server/services/align-runtime-provider.js），這裡只輪詢狀態。
 (function () {
   'use strict';
@@ -48,7 +48,7 @@
   }
 
   function errorText(s) {
-    if (s.errorCode === 'DISK_FULL') return T('alignModel.diskFull', { required: fmtBytes(s.requiredFreeBytes) });
+    if (s.errorCode === 'DISK_FULL') return T('alignModel.diskFull', { required: fmtBytes(s.pack?.requiredFreeBytes || s.requiredFreeBytes) });
     if (s.errorCode === 'MAC_UNSUPPORTED') return unsupportedText(s.unsupportedReason);
     return T('alignModel.failed', { error: s.error });
   }
@@ -59,15 +59,25 @@
   function stageText(s) {
     const percent = s.totalBytes > 0 && s.downloadedBytes != null
       ? ` ${Math.floor((s.downloadedBytes / s.totalBytes) * 100)}%` : '';
+    if (s.stage === 'sensevoice') return T('alignModel.stageSense') + percent;
     if (s.stage === 'download-model' || s.stage === 'extract-model') return T('alignModel.stageModel') + percent;
     if (s.stage === 'warmup') return T(isMac(s) ? 'alignModel.stageWarmupCpu' : 'alignModel.stageWarmup');
     return T('alignModel.stageRuntime') + percent;
   }
 
+  function ready(s) {
+    return s.pack ? s.pack.multilingual : s.available;
+  }
+
   function render(s) {
-    statusEl.classList.toggle('ok', !!s.available);
+    statusEl.classList.toggle('ok', !!ready(s));
     applyMacHint(s);
-    if (s.available) {
+    if (ready(s) && !s.active) {
+      if (s.pack) {
+        statusEl.textContent = T('alignModel.packReady') + ` · Zipformer (${isMac(s) || s.device !== 'dml' ? 'CPU' : 'GPU'}) · SenseVoice (CPU)`;
+        btn.hidden = true;
+        return;
+      }
       statusEl.textContent = T(isMac(s) ? 'alignModel.installedCpuMac' : (s.device === 'cpu' ? 'alignModel.installedCpu' : 'alignModel.installedGpu'));
       btn.hidden = true;
       return;
@@ -83,10 +93,13 @@
       btn.hidden = true;
       return;
     }
-    statusEl.textContent = s.stage === 'error' && s.error ? errorText(s) : T('alignModel.notInstalled');
+    const partial = !!s.pack?.chinese;
+    const msg = s.stage === 'error' && s.error ? errorText(s) : '';
+    statusEl.textContent = partial ? [T('alignModel.partial'), msg].filter(Boolean).join(' · ') : msg || T('alignModel.notInstalled');
     btn.hidden = false;
     btn.disabled = false;
-    btn.textContent = T(s.stage === 'error' ? 'alignModel.retry' : 'alignModel.download');
+    btn.textContent = T(s.stage === 'error' ? 'alignModel.retry' : partial ? 'alignModel.installMore' : 'alignModel.download');
+    if (s.pack?.downloadBytes) btn.textContent += ' · ' + fmtBytes(s.pack.downloadBytes);
   }
 
   let readingStatus = false;
@@ -106,7 +119,7 @@
       const s = await res.json();
       if (startingDownload || recheckAfterDownload || typeof s?.active !== 'boolean' || typeof s.available !== 'boolean') return;
       render(s);
-      if (wasActive && !s.active && s.available) AppShared.showToast?.(T('alignModel.installedToast'), 'success');
+      if (wasActive && !s.active && ready(s)) AppShared.showToast?.(T('alignModel.installedToast'), 'success');
       wasActive = !!s.active;
       if (s.active && !polling) polling = setInterval(refresh, 1500);
       if (!s.active && polling) { clearInterval(polling); polling = null; }
@@ -120,7 +133,7 @@
     }
   }
 
-  btn.addEventListener('click', async () => {
+  async function startDownload() {
     if (startingDownload) return;
     startingDownload = true;
     btn.disabled = true;
@@ -130,6 +143,7 @@
       if (info?.low) throw new Error(T('aiStorage.insufficient', { path: info.directory, free: fmtBytes(info.freeBytes), required: fmtBytes(info.thresholdBytes) }));
       const res = await PinAuth.fetchWithPin('/api/align-model/runtime/download', { method: 'POST' });
       const body = await res.json().catch(() => ({}));
+      if (res.ok && body.started) AppShared.showToast?.(T('alignModel.started'), 'info');
       if (!res.ok) {
         AppShared.showToast?.(body.reason === 'MAC_UNSUPPORTED'
           ? unsupportedText(body.unsupportedReason)
@@ -142,6 +156,96 @@
       startingDownload = false;
       void refresh(true);
     }
+  }
+  btn.addEventListener('click', startDownload);
+
+  // The explicit per-song button is the only caller. Never interrupt imports,
+  // batch sync or practice jobs, and never let status/network failure block sync.
+  const DISMISS_KEY = 'elitesand:align-pack-dismissed';
+  function readDismissed() {
+    try { return typeof localStorage !== 'undefined' ? localStorage.getItem(DISMISS_KEY) : null; }
+    catch (_) { return null; }
+  }
+  function saveDismissed(scope) {
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(DISMISS_KEY, scope); }
+    catch (_) { /* ignore private storage errors */ }
+  }
+  function clearDismissed() {
+    try { if (typeof localStorage !== 'undefined') localStorage.removeItem(DISMISS_KEY); }
+    catch (_) { /* ignore private storage errors */ }
+  }
+  function detectTrackLanguage(track) {
+    if (!track || typeof track !== 'object') return null;
+    const rawLines = Array.isArray(track.parsedLyrics) && track.parsedLyrics.length
+      ? track.parsedLyrics.map((l) => l?.text || '').join(' ')
+      : (typeof track.lyrics === 'string' && track.lyrics.trim()
+        ? track.lyrics.replace(/\[[^\]]*\]/g, ' ')
+        : '');
+    if (rawLines.trim()) {
+      const text = rawLines.normalize('NFKC');
+      const han = (text.match(/[\u3400-\u4dbf\u4e00-\u9fff]/g) || []).length;
+      const kana = (text.match(/[\u3040-\u30ff]/g) || []).length;
+      const hangul = (text.match(/[\uac00-\ud7af]/g) || []).length;
+      const latin = (text.match(/[a-z]/gi) || []).length;
+      if (han >= 40 && kana <= han * 0.02 && hangul <= han * 0.02) return 'zh';
+      if (!kana && !han && latin >= 40 && latin > hangul * 4) return 'en';
+      if (kana >= 8 && kana > hangul * 3) return 'ja';
+      if (hangul >= 8 && hangul > kana * 3) return 'ko';
+      if (han >= 10 && kana === 0 && hangul === 0 && latin < 20) return 'zh';
+      return null;
+    }
+    if (track.ja === true) return 'ja';
+    const meta = `${track.title || ''} ${track.artist || ''}`.normalize('NFKC');
+    if (/[\u3040-\u30ff]/.test(meta)) return 'ja';
+    if (/[\uac00-\ud7af]/.test(meta)) return 'ko';
+    if (/[\u3400-\u4dbf\u4e00-\u9fff]/.test(meta)) return 'zh';
+    if (/[a-zA-Z]{2,}/.test(meta)) return 'en';
+    return null;
+  }
+
+  let pendingOffer = null;
+  async function offerInstall(track) {
+    const dialog = document.getElementById('align-pack-dialog');
+    if (!dialog?.showModal || startingDownload || polling) return;
+    const dismissed = readDismissed();
+    if (dismissed === 'full') return;
+    const trackLang = track ? detectTrackLanguage(track) : null;
+    const read = async url => {
+      const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(1800) });
+      return res.ok ? res.json() : null;
+    };
+    const [status, ai] = await Promise.all([
+      read('/api/align-model/runtime-status'),
+      read('/api/ai-separation/bundle-status?includeJobs=0'),
+    ]);
+    const pack = status?.pack;
+    if (ai?.available !== true || ai.active || status?.supported !== true || status.active !== false ||
+        pack?.multilingual !== false || !pack.downloadBytes || startingDownload) return;
+    const scope = pack.chinese ? 'multilingual' : 'full';
+    if (dismissed === scope) return;
+    // Already have Chinese Zipformer: only offer SenseVoice when the song is non-Chinese (ja/ko/en).
+    if (pack.chinese && track && !['ja', 'ko', 'en'].includes(trackLang)) return;
+    document.getElementById('align-pack-title').textContent = T(pack.chinese ? 'alignModel.moreTitle' : 'alignModel.promptTitle');
+    document.getElementById('align-pack-copy').textContent = T(pack.chinese ? 'alignModel.moreCopy' : 'alignModel.fullCopy');
+    document.getElementById('align-pack-size').textContent = T('alignModel.promptSize', { size: fmtBytes(pack.downloadBytes) });
+    dialog.returnValue = 'skip';
+    const choice = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+    dialog.showModal();
+    if (await choice === 'install') {
+      clearDismissed();
+      void startDownload();
+    } else {
+      saveDismissed(scope);
+    }
+  }
+
+  window.AlignModel = Object.freeze({
+    offerInstall(track) {
+      if (!pendingOffer) {
+        pendingOffer = offerInstall(track).catch(() => {}).finally(() => { pendingOffer = null; });
+      }
+      return pendingOffer;
+    },
   });
 
   // 狀態文字是程式填的，換語言時要重畫

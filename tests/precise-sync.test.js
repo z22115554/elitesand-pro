@@ -120,7 +120,7 @@ test('人聲分離元件裝完會接著裝精準對時元件', () => {
   const bundle = fs.readFileSync(path.join(__dirname, '..', 'server', 'services', 'ai-separation-bundle.js'), 'utf8');
   assert.ok(bundle.includes("require('./align-runtime-provider').autoInstall("));
   const handler = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'handlers', 'lyrics.js'), 'utf8');
-  assert.ok(handler.includes('alignRuntime.autoInstall('), '已裝好人聲分離的人第一次對中文歌自動對時時補裝');
+  assert.ok(!handler.includes('alignRuntime.autoInstall('), '既有用戶不同意時，對時後端不能自行下載');
 });
 
 test('元件：套件全部釘版本＋雜湊、模型釘雜湊；worker 不自己跑 ffmpeg', () => {

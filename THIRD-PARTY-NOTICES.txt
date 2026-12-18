@@ -182,12 +182,19 @@ Weights: https://huggingface.co/minzwon/MusicFM
 
 Precise sync component (not bundled; downloaded on demand)
 ----------------------------------------------------------
-The optional "Precise sync" component for Chinese songs is downloaded only
-when the user installs it from Settings. Nothing is bundled with the installer.
+The optional "Precise sync" component for Chinese, Japanese, Korean and English
+songs is downloaded on demand when the user installs AI components or from
+Settings. Nothing is bundled with the installer.
 
-Speech model: sherpa-onnx Zipformer CTC small (Chinese), fp16 or int8 build —
+Chinese speech model: sherpa-onnx Zipformer CTC small (Chinese), fp16 or int8 build —
   Apache-2.0, k2-fsa project.
   Source: https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+Multilingual speech model: SenseVoice-Small (Chinese, Japanese, Korean, English),
+  quantized int8 ONNX export by k2-fsa / sherpa-onnx — FunASR Model Open Source
+  License Agreement (MODEL_LICENSE), Copyright Alibaba Group / FunAudioLLM.
+  Model license: https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE
+  ONNX export: https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17
+  Tokenizer: https://huggingface.co/FunAudioLLM/SenseVoiceSmall
 Python packages installed into its own private environment (pinned by SHA-256):
   onnxruntime-directml (MIT, Microsoft), numpy (BSD-3-Clause),
   sentencepiece (Apache-2.0, Google), kaldi-native-fbank (Apache-2.0),

@@ -80,6 +80,7 @@ function ensureProcess(files) {
   buffer = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk) => {
+    if (proc !== child) return;
     buffer += chunk;
     let i;
     while ((i = buffer.indexOf('\n')) >= 0) {
@@ -105,7 +106,9 @@ function ensureProcess(files) {
     for (const { reject, timer } of pending.values()) { clearTimeout(timer); reject(new Error(`WORKER_EXIT_${code}`)); }
     pending.clear();
   });
-  child.on('error', (err) => log.warn(`精準對時 worker 啟動失敗：${err.message}`));
+  const fail = () => { if (proc === child) stop('worker error'); };
+  child.on('error', fail);
+  child.stdin.on('error', fail);
 }
 
 function send(request) {
@@ -170,8 +173,24 @@ function reportDiag(op, files, samples, startedAt, res, err) {
   } catch (_) { /* 診斷不影響對時 */ }
 }
 
+// Explicit opt-in only. No network install or replacement of the verified Zipformer files.
+function senseFiles() {
+  const dir = process.env.ELITESAND_SENSEVOICE_DIR;
+  if (!dir) return provider.multilingualFiles();
+  if (!path.isAbsolute(dir)) return null;
+  const model = path.join(dir, 'model.int8.onnx');
+  const bpe = path.join(dir, 'chn_jpn_yue_eng_ko_spectok.bpe.model');
+  try {
+    if (![provider.PYTHON_EXE, model, bpe].every(f => fs.statSync(f).isFile())) return null;
+    return { model, bpe, device: 'cpu' };
+  } catch (_) { return null; }
+}
+
 async function request(op, payload, samples, cacheKey) {
-  const files = provider.getInstalled();
+  let files;
+  try {
+    files = payload.language && payload.language !== 'zh' ? senseFiles() : provider.getInstalled();
+  } catch (_) { return null; }
   if (!files) return null;
   return enqueue(async () => {
     clearIdle();
@@ -198,16 +217,19 @@ function notePreciseSyncUsed() {
   try { require('./usage-telemetry').recordFeature('precise_sync'); } catch (_) { /* 不影響對時 */ }
 }
 
-async function analyzeGlobal(samples, cacheKey, versions) {
+async function analyzeGlobal(samples, cacheKey, versions, language = 'zh') {
   notePreciseSyncUsed();
-  const res = await request('global', { versions }, samples, cacheKey);
+  const res = await request('global', { versions, language }, samples, cacheKey);
   return res ? res.results : null;
 }
 
 /** 以整首偏移為中心逐句強制對齊。回傳 { onsets: {line: ms}, conf: {line: x} } 或 null。 */
-async function alignLines(samples, cacheKey, lines, offsetMs, bandSec = 8) {
+async function alignLines(samples, cacheKey, lines, offsetMs, bandSec = 8, lineBaseOffsets, language = 'zh') {
   notePreciseSyncUsed();
-  const res = await request('lines', { lines, offsetMs, bandSec }, samples, cacheKey);
+  if (!['zh', 'ja', 'ko', 'en'].includes(language)) return null;
+  if (lineBaseOffsets != null && (!Array.isArray(lineBaseOffsets) || lineBaseOffsets.length !== lines.length ||
+      !lineBaseOffsets.every(Number.isFinite))) return null;
+  const res = await request('lines', { lines, offsetMs, bandSec, lineBaseOffsets, language }, samples, cacheKey);
   return res ? { onsets: res.onsets || {}, conf: res.conf || {} } : null;
 }
 
@@ -215,4 +237,4 @@ function isRunning() {
   return !!proc;
 }
 
-module.exports = { analyzeGlobal, alignLines, stop, isRunning, IDLE_MS, _verdictOf: verdictOf };
+module.exports = { hasSenseVoice: () => !!senseFiles(), analyzeGlobal, alignLines, stop, isRunning, IDLE_MS, _verdictOf: verdictOf };

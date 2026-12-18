@@ -747,6 +747,19 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 #youtube-cookie-advanced .field { margin: 10px 0; }
 .youtube-risk-card { max-width: 560px; }
 .ai-separation-install-card { max-width: 460px !important; }
+#align-pack-dialog {
+  width: min(480px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+  background: var(--bg-surface);
+  color: var(--text);
+}
+#align-pack-dialog::backdrop { background: rgba(0,0,0,.62); }
+#align-pack-dialog .modal-head { gap: 10px; flex-wrap: wrap; }
+#align-pack-size { color: var(--accent-ink); font-size: 12px; font-weight: 600; }
+#align-pack-note { margin: 12px 0 0; line-height: 1.65; }
 .ai-install-summary { margin: 0; color: var(--text); line-height: 1.65; }
 .ai-install-stack { display: grid; gap: 7px; margin: 16px 0 12px; }
 .ai-install-stack > div { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 11px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-raised); }

@@ -48,7 +48,7 @@ router.get('/ai-storage/preflight', require('./ai-storage-preflight').createPref
   inspect: inspectDiskSpace,
   separationPreflight: () => aiSeparationBundle.getStoragePreflight(),
   thresholds: {
-    align: () => (process.platform === 'darwin' ? alignRuntimeProvider.MAC_REQUIRED_DISK_BYTES : 600 * 1024 * 1024),
+    align: () => alignRuntimeProvider.packInfo().requiredFreeBytes,
     section: () => {
       sectionRuntimeProvider.cleanInterruptedRuntime();
       return sectionRuntimeProvider.REQUIRED_DISK_BYTES;
@@ -372,7 +372,7 @@ router.post('/library/:id/separate/cancel', requirePin, (req, res) => {
   res.json({ ok: true, state: result.state });
 });
 
-// ─── 精準對時元件（中文歌，選裝）───
+// ─── 精準對時元件（Zipformer + SenseVoice）───
 // 自動對時在「只看人聲活動對不上」時多一道看歌詞內容的判斷，並逐句校正版本不同的段落。
 // 見 services/align-runtime-provider.js。
 
@@ -385,18 +385,19 @@ router.get('/align-model/runtime-status', (req, res) => {
     // supported／unsupportedReason／platform；Mac 另外帶照實的下載與安裝後大小
     ...alignRuntimeProvider.getStatusInfo(),
     ...alignRuntimeProvider.getDownloadStatus(),
+    pack: alignRuntimeProvider.packInfo(),
   });
 });
 
 // 觸發網路下載（Windows：Python＋套件約 45MB、模型 51–90MB；Mac：Python＋套件約 57MB、int8 模型 51MB）
 // ＋寫入本機檔案，依鐵則 15 手動掛 requirePin。立刻回應，進度由前端輪詢 runtime-status。
 router.post('/align-model/runtime/download', requirePin, (req, res) => {
-  if (alignRuntimeProvider.isAvailable()) return res.json({ ok: true, alreadyAvailable: true });
+  if (alignRuntimeProvider.multilingualFiles()) return res.json({ ok: true, alreadyAvailable: true });
   const support = alignRuntimeProvider.platformSupport();
   if (!support.supported) {
     return res.status(400).json({ ok: false, reason: process.platform === 'darwin' ? 'MAC_UNSUPPORTED' : 'UNSUPPORTED_PLATFORM', unsupportedReason: support.reason });
   }
-  alignRuntimeProvider.downloadRuntime({}).catch((err) => log.error('精準對時元件下載失敗', err));
+  alignRuntimeProvider.installPack().catch((err) => log.error('精準對時元件下載失敗', err));
   res.json({ ok: true, started: true });
 });
 

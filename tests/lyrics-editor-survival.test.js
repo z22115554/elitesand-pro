@@ -210,7 +210,7 @@ test('重開程式：狀態檔存下的手動歌詞（含逐字、改過的字�
 });
 
 // ─── 自動對時：手動對時的歌 ───
-function autoSyncHarness({ accepted, handEdited = true, pause }) {
+function autoSyncHarness({ accepted, handEdited = true, pause, step = false }) {
   let enter;
   let release;
   const paused = new Promise((resolve) => { enter = resolve; });
@@ -231,14 +231,26 @@ function autoSyncHarness({ accepted, handEdited = true, pause }) {
       '../server/services/auto-sync': {
         decodeMono: async () => { await wait("decode"); return new Float32Array(16); },
         isWordLevel: () => false,
-        estimateOffset: (_samples, rows) => ((accepted && (pause !== 'sources' || rows !== lines)) ? { accepted: true, offsetMs: 640, peakZ: 9, peakRatio: 2, method: 'test' } : { accepted: false, reason: 'LOW_CONFIDENCE' }),
+        estimateOffset: (_samples, rows) => {
+          if (!accepted || (pause === 'sources' && rows === lines)) return { accepted: false, reason: 'LOW_CONFIDENCE' };
+          const base = { accepted: true, offsetMs: 640, peakZ: 9, peakRatio: 2, method: 'test' };
+          if (!step) return base;
+          return { ...base, method: 'piecewise', lines: [lines[0], { ...lines[1], time: 16000 }],
+            moved: 1, lineBaseOffsets: [640, -11360] };
+        },
         vocalOnsetFinder: () => () => null,
       },
       '../server/services/audio-processor': { runFfmpegQueued: (fn) => fn() },
       '../server/services/align-runtime-provider': { isAvailable: () => true, autoInstall: () => false },
-      '../server/services/precise-sync': { isChineseLyrics: () => true },
+      '../server/services/precise-sync': { isChineseLyrics: () => true, toWorkerLines: rows => rows },
       '../server/services/align-model-jobs': {
-        alignLines: async () => { calls.align += 1; await wait("alignment"); return { onsets: { 1: 9000 }, conf: { 1: 1 } }; },
+        hasSenseVoice: () => false,
+        alignLines: async (...args) => {
+          if (step) { calls.bases = args[5]; return null; }
+          calls.align += 1;
+          await wait("alignment");
+          return { onsets: { 1: 9000 }, conf: { 1: 1 } };
+        },
         analyzeGlobal: async () => { calls.global += 1; return {}; },
       },
     },
@@ -525,4 +537,22 @@ test('沒再修改歌詞時仍可還原自動對時校正的歌詞及偏移', as
     assert.deepEqual(shape(f.h.manualLyricsCache.get('hand').parsedLyrics), shape(f.lines));
     assert.equal(f.h.ctx.trackOffsets.get('hand'), 130);
   } finally { f.restore(); }
+});
+
+test('piecewise survives unavailable worker, undo restores lines and absent offset, manual edits protected', async () => {
+  for (const handEdited of [true, false]) {
+    const a = autoSyncHarness({ accepted: true, handEdited, step: true });
+    try {
+      const r = await a.run({ explicit: true });
+      assert.equal(r.applied, !handEdited);
+      if (!handEdited) {
+        assert.deepEqual(a.calls.bases, [640, -11360]);
+        assert.equal(a.h.manualLyricsCache.get('hand').parsedLyrics[1].time, 16000);
+        const undo = await new Promise(resolve => a.h.events.get('offset:auto-undo')({ trackId: 'hand' }, resolve));
+        assert.equal(undo.restoredLyrics, true);
+        assert.equal(a.h.ctx.trackOffsets.has('hand'), false);
+      }
+      assert.deepEqual(a.h.manualLyricsCache.get('hand').parsedLyrics, a.lines);
+    } finally { a.restore(); }
+  }
 });
