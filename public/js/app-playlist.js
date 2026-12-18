@@ -886,7 +886,8 @@
   }
   if (dom.playlistExportName) {
     dom.playlistExportName.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') confirmPlaylistExport();
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.repeat) return;
+      confirmPlaylistExport();
     });
   }
 

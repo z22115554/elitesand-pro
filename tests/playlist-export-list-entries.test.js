@@ -66,3 +66,38 @@ test('an inaccessible export does not hide the readable files', (t) => {
   });
   assert.deepEqual(listThroughHandler(), ['新歌單.json', '舊歌單.json']);
 });
+
+test('playlist export leaves candidate selection to the IME and waits for a fresh Enter', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playlist.js'), 'utf8');
+  const start = source.indexOf('  function confirmPlaylistExport(');
+  const end = source.indexOf('  function applyImportedPlaylist(', start);
+  assert.ok(start >= 0 && end > start);
+  const routes = new Map();
+  playlistHandler({}, { on: (name, fn) => routes.set(name, fn) }, {
+    playState: { playlist: [{ id: 'track' }] }, trackOffsets: new Map(), manualLyricsCache: new Map(),
+  });
+  const input = { value: '星夜聲語', addEventListener(type, fn) { this[type] = fn; } };
+  const modal = { hidden: false };
+  const sent = [];
+  require('node:vm').runInNewContext(source.slice(start, end), {
+    dom: { playlistExportName: input, playlistExportModal: modal },
+    AppShared: { showToast() {} },
+    SocketClient: { sendWithCallback(event, name, ack) {
+      sent.push([event, name]);
+      routes.get(event)(name, ack);
+    } },
+  });
+  input.keydown({ key: 'Enter', isComposing: true, keyCode: 13 });
+  input.keydown({ key: 'Enter', isComposing: false, keyCode: 229 });
+  input.keydown({ key: 'Escape', isComposing: true });
+  input.value = '星夜聲嶼';
+  input.keydown({ key: 'Enter', repeat: true });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(listThroughHandler(), []);
+  assert.equal(modal.hidden, false);
+  input.keydown({ key: 'Enter', keyCode: 13 });
+  assert.deepEqual(sent, [['playlist:export-save', '星夜聲嶼']]);
+  assert.deepEqual(listThroughHandler(), ['星夜聲嶼.json']);
+  assert.equal(exportsStore.load('星夜聲嶼.json').playlist[0].id, 'track');
+  assert.equal(modal.hidden, true);
+});
