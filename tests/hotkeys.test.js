@@ -41,6 +41,30 @@ test('key events become stable combo strings by physical key, ignoring bare modi
   assert.equal(H.label(''), '');
 });
 
+test('Space activates focused interactive tour buttons without toggling playback', () => {
+  const vm = require('node:vm');
+  let keydown;
+  const calls = [];
+  const dom = { btnPlay: { click: () => calls.push('play') }, btnNext: { click: () => calls.push('next') } };
+  const document = {
+    getElementById: () => null, querySelectorAll: () => [],
+    addEventListener(name, fn) { if (name === 'keydown') keydown = fn; },
+  };
+  const window = { Hotkeys: H, AppShared: { dom }, addEventListener() {} };
+  vm.runInNewContext(read('public/js/app-hotkeys.js'), { window, document, localStorage: { getItem: () => null } });
+  const button = { tagName: 'BUTTON', closest: (selector) => selector === '#tour-root:not([hidden]) button' ? button : null };
+  const press = (target, event = key('Space')) => keydown({
+    ...event, target, preventDefault() { calls.push('prevent'); }, stopPropagation() { calls.push('stop'); },
+  });
+  press(button);
+  press(button, { ...key('Space'), repeat: true });
+  assert.deepEqual(calls, []);
+  press(button, key('ArrowRight', { ctrl: true }));
+  assert.deepEqual(calls.splice(0), ['prevent', 'stop', 'next']);
+  press({ tagName: 'BUTTON', closest: () => null });
+  assert.deepEqual(calls, ['prevent', 'stop', 'play']);
+});
+
 test('global shortcuts convert to Electron accelerators and must not steal normal typing', () => {
   assert.equal(H.toAccelerator('Ctrl+Alt+KeyP'), 'Ctrl+Alt+P');
   assert.equal(H.toAccelerator('Shift+Meta+Digit1'), 'Shift+Super+1');

@@ -116,6 +116,8 @@
     if (recording || event.defaultPrevented || event.isComposing) return;
     const combo = H.fromEvent(event);
     if (!combo) return;
+    // 導覽會把焦點移到「下一步」或「繼續導覽」等按鈕。空白鍵交給瀏覽器按下它，不切換播放。
+    if (combo === 'Space' && event.target?.closest?.('#tour-root:not([hidden]) button')) return;
     const parsed = H.parse(combo);
     const typing = H.isTypingTarget(event.target);
     // 正在打字時，只有帶 Ctrl/Alt/Win 的組合鍵有效；空白鍵、方括號這類單鍵要留給輸入框。
