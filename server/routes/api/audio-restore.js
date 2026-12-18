@@ -84,6 +84,21 @@ function discard(file) {
   });
 }
 
+// 僅在短 RIFF/WAVE 無時長時確認 data 標頭後連一個位元組也沒有。
+// 不用時長、格式辨識或響度失敗推斷壞檔；串流檔也可能有資料但未回填長度。
+function hasEmptyWaveData(bytes) {
+  if (bytes.toString('latin1', 0, 4) !== 'RIFF') return false;
+  for (let offset = 12; offset + 8 <= bytes.length;) {
+    const tag = bytes.toString('latin1', offset, offset + 4);
+    const length = bytes.readUInt32LE(offset + 4);
+    offset += 8;
+    if (tag === 'data') return offset === bytes.length;
+    if (tag === 'LIST' && bytes.toString('latin1', offset, offset + 4) === 'wavl') return false;
+    offset += length + (length % 2); // RIFF 奇數長度區塊尾端補一位
+  }
+  return false;
+}
+
 router.post('/library/:id/reattach', requirePin, (req, res, next) => {
   upload.single('file')(req, res, (err) => {
     if (err) return res.status(err.status || 400).json({ ok: false, code: 'INVALID_FILE', error: err.message });
@@ -100,13 +115,20 @@ router.post('/library/:id/reattach', requirePin, (req, res, next) => {
       discard(file);
       return res.status(409).json({ ok: false, code: 'AUDIO_NOT_MISSING', error: '這首歌的音檔還在，不需要重新匯入' });
     }
+    function unreadable() {
+      discard(file);
+      log.warn('重新匯入無法讀取的音訊檔案 [UNREADABLE_AUDIO]');
+      return res.status(400).json({ ok: false, code: 'UNREADABLE_AUDIO', error: '無法讀取這個音訊檔案' });
+    }
+    if (file.size === 0) return unreadable();
     let duration = 0;
     try {
       const metadata = await parseMusicFile(file.path);
       duration = Number(metadata?.format?.duration) || 0;
+      if (!duration && metadata?.format?.container === 'WAVE' && file.size <= 64 * 1024
+        && hasEmptyWaveData(await fs.promises.readFile(file.path))) return unreadable();
     } catch (error) {
-      discard(file);
-      return res.status(400).json({ ok: false, code: 'UNREADABLE_AUDIO', error: '無法讀取這個音訊檔案' });
+      return unreadable();
     }
     const check = audioRestore.compareDuration(entry.duration, duration);
     const confirmed = req.body?.confirmDurationMismatch === '1' || req.body?.confirmDurationMismatch === 'true';

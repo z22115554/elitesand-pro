@@ -397,6 +397,61 @@ test('重新匯入本機檔：掛回同一筆；長度不符先回 409 讓使用
   }
 });
 
+test('重新匯入空檔或只剩 data 標頭的 WAV：不能報成功，保留缺檔並可立即重選', async () => {
+  const AudioProcessor = require('../server/services/audio-processor');
+  const measure = AudioProcessor.measureLoudnessQueued;
+  let measured = 0;
+  AudioProcessor.measureLoudnessQueued = async () => { measured++; return null; };
+  const fake = wireFake();
+  const id = 'local-empty', filename = 'local-empty-gone.wav';
+  libraryStore.rememberImport({ id, title: '未完成錄音', source: 'local', filename, duration: 1, lyrics: '[00:00.00]保留' });
+  libraryStore.resetAudioStatusCache();
+  const row = { id, entryId: 'local-row', filename, audioMissing: true };
+  fake.playState.playlist = [row];
+  fake.playState.currentTrack = { ...row };
+  try {
+    await withServer(async (base) => {
+      const send = async (name, bytes) => {
+        const form = new FormData();
+        form.append('file', new Blob([bytes]), name);
+        form.append('confirmDurationMismatch', '1');
+        const res = await fetch(base + '/api/library/' + id + '/reattach', { method: 'POST', body: form });
+        return [res.status, (await res.json()).code];
+      };
+      for (const ext of ['mp3', 'flac', 'wav', 'm4a', 'ogg', 'aac', 'wma']) {
+        assert.deepEqual(await send('empty.' + ext, Buffer.alloc(0)), [400, 'UNREADABLE_AUDIO']);
+      }
+      // 包含額外奇數長度的 JUNK 區塊，data 的位置不是固定 36。
+      const header = wav(0);
+      const junk = Buffer.alloc(10);
+      junk.write('JUNK'); junk.writeUInt32LE(1, 4);
+      const padded = Buffer.concat([header.subarray(0, 36), junk, header.subarray(36)]);
+      padded.writeUInt32LE(padded.length - 8, 4);
+      for (const bytes of [header, padded, wav(1).subarray(0, 44)]) {
+        assert.deepEqual(await send('short.wav', bytes), [400, 'UNREADABLE_AUDIO']);
+      }
+      assert.equal(measured, 0);
+      assert.equal(fake.calls.persist + fake.calls.broadcast, 0);
+      assert.equal(row.filename, filename);
+      assert.equal(fake.playState.currentTrack.filename, filename);
+      assert.equal(libraryStore.getEntry(id).filename, filename);
+      assert.equal(libraryStore.getLibrarySummary().find(item => item.id === id).audioMissing, true);
+
+      // 串流錄音若沒回填 RIFF/data 大小，實際有取樣就不攔。
+      const stream = wav(1);
+      stream.writeUInt32LE(0, 4); stream.writeUInt32LE(0, 40);
+      assert.deepEqual(await send('stream.wav', stream), [200, undefined]);
+      assert.equal(measured, 1);
+      assert.notEqual(row.filename, filename);
+      assert.equal(libraryStore.getEntry(id).lyrics, '[00:00.00]保留');
+      assert.deepEqual(await send('empty.mp3', Buffer.alloc(0)), [409, 'AUDIO_NOT_MISSING']);
+      assert.equal(libraryStore.getEntry(id).filename, row.filename);
+    });
+  } finally {
+    AudioProcessor.measureLoudnessQueued = measure;
+  }
+});
+
 test('重新匯入走 PIN 存取控制：設了 PIN 沒帶就擋', async () => {
   const authStore = require('../server/services/auth-store');
   assert.equal(authStore.setPin('2468', undefined).ok, true);
