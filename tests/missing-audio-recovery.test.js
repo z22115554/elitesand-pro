@@ -590,6 +590,25 @@ test('按播放遺失的 YouTube 歌：自動重新下載（掛回同一筆、�
   assert.equal(m.state.playlist[0].audioMissing, undefined, '本機那幾列先標成可播放');
 });
 
+test('補回同曲的音檔會更新各列，但接播只認原點歌列；舊資料沒列號才按歌曲找', async () => {
+  for (const action of ['remove', 'reorder', 'legacy', 'replace']) {
+    const first = ytTrack('aaaaaaaaaa1', '同曲', 'e1');
+    const selected = ytTrack(first.id, '同曲', action === 'legacy' ? undefined : 'e2');
+    const gate = deferred();
+    const m = loadPanelModule({ playlist: [first, selected], importImpl: () => gate.promise });
+    m.api.onPlayMissing(1, false, {});
+    await tick();
+    if (action === 'reorder') m.state.playlist.reverse();
+    else if (action === 'replace') m.state.playlist[1] = { id: 'other', entryId: 'e2', title: '別首' };
+    else m.state.playlist.pop();
+    gate.resolve({ id: first.id, filename: 'restored.mp3', duration: 30 });
+    await tick(); await tick();
+    assert.equal(first.filename, 'restored.mp3', action);
+    const play = action === 'reorder' || action === 'legacy';
+    assert.deepEqual(m.played, play ? [{ index: 0, autoplay: true, auto: false }] : [], action);
+  }
+});
+
 test('補回途中使用者改播別首：補完不搶播；另一首正在唱、只是點一下載入的：不打斷現場', async () => {
   const gate = deferred();
   const m = loadPanelModule({ playlist: [ytTrack('aaaaaaaaaa1', '雲端', 'e1'), { id: 'ok', entryId: 'e2', title: '好的' }], importImpl: () => gate.promise });

@@ -225,9 +225,9 @@
 
   function indexOfPending(pending) {
     const list = state.playlist || [];
-    let index = pending.entryId ? list.findIndex((row) => row && row.entryId === pending.entryId) : -1;
-    if (index < 0) index = list.findIndex((row) => row && String(row.id) === String(pending.trackId));
-    return index;
+    // 音檔是同曲共用，補完接播卻只屬於原本那一列。已移除就不改播別人的同曲點歌。
+    return list.findIndex((row) => row && String(row.id) === pending.trackId
+      && (!pending.entryId || row.entryId === pending.entryId));
   }
 
   function finishPendingPlay(pending) {
