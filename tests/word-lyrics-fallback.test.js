@@ -16,6 +16,27 @@ test('ESP-040/044: timed words preserve punctuation and milliseconds', () => {
   const parsed = L.parseKrc(`[${msToKrcTime(12345)}]<1000>${escapeTimedWord(text)}<0,1000>`);
   assert.equal(parsed[0].time, 12345); assert.equal(parsed[0].text, text);
 });
+test('KRC XML 與逐字文字：補充平面的數字參照與直接輸入同字同時碼', () => {
+  const { krcTextToKrc } = require('../server/services/krc-decoder');
+  for (const raw of [
+    (s) => '[1200,900]<0,300,0>君と<300,600,0>' + s,
+    (s) => '<line start="1200" duration="900"><text start="0" duration="300" content="君と"/><text start="300" duration="600" content="' + s + '"/></line>',
+  ]) {
+    const encoded = krcTextToKrc(raw('&#134071;野&#x1F469;&#x1f3fd;&#8205;&#127908;&amp;#x1F3B5;'));
+    assert.equal(encoded, krcTextToKrc(raw('𠮷野👩🏽‍🎤🎵')));
+    const [line] = L.parseKrc(encoded);
+    assert.equal(line.time, 1200);
+    assert.deepEqual(line.words.map(w => [w.text, w.start, w.duration]), [['君と', 0, 300], ['𠮷野👩🏽‍🎤🎵', 300, 600]]);
+  }
+});
+
+test('KRC 數字參照：補充平面上下界、BMP 與超出範圍時的既有結果', () => {
+  const { krcTextToKrc } = require('../server/services/krc-decoder');
+  const decode = s => krcTextToKrc('[1200,900]<0,900,0>' + s);
+  assert.equal(decode('&#65536;&#x10FFFF;'), decode('\u{10000}\u{10FFFF}'));
+  assert.equal(decode('&#x4E00;&#65;&#x110041;&#1114112;&#xZZ;'), decode('一AA\0&#xZZ;'));
+});
+
 test('ESP-042: compressed KRC cannot inflate to an unbounded lyric document', () => {
   const compressed = require('zlib').deflateSync('[1000,2000]<0,2000,0>' + 'a'.repeat(4 * 1024 * 1024));
   const key = [0x40,0x47,0x61,0x77,0x5e,0x32,0x74,0x47,0x51,0x36,0x31,0x2d,0xce,0xd2,0x6e,0x69];

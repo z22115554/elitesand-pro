@@ -174,6 +174,12 @@ function parseKrcXml(xmlText) {
   return lines.join('\n');
 }
 
+function krcEntityChar(code) {
+  // 合法補充平面字元要保留完整碼點；其餘沿用原轉換，超出範圍也不拋錯。
+  return code >= 0x10000 && code <= 0x10FFFF
+    ? String.fromCodePoint(code) : String.fromCharCode(code);
+}
+
 /**
  * 解碼 KRC 中的 HTML 實體
  */
@@ -184,8 +190,8 @@ function decodeKrcEntities(text) {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
+    .replace(/&#(\d+);/g, (_, code) => krcEntityChar(parseInt(code, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, code) => krcEntityChar(parseInt(code, 16)));
 }
 
 /**
