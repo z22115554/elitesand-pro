@@ -1140,7 +1140,10 @@
         obj[name] = st; saveCustom(obj); saveName.value = ''; renderCustomList();
         AppShared.showToast(`已儲存風格「${name}」`);
       });
-      saveName.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveBtn.click(); });
+      saveName.addEventListener('keydown', (e) => {
+        // 選字或放開前的連發都不是確認，避免以組字中的名稱覆寫已有的風格。
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !e.repeat) saveBtn.click();
+      });
     }
     renderCustomList();
 

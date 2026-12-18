@@ -269,3 +269,39 @@ test('連動拖動時兩塊都要留在面板框內：用另一塊再夾一次�
   // 面板框上平常不放文字標籤（會蓋到版型內容），只在拖框時顯示座標
   assert.ok(frame.includes("chipEl.textContent = drag && !drag.block ? `X ${r.x} · Y ${r.y} · ${r.w}×${r.h}` : '';"));
 });
+
+test('自訂風格名稱：輸入法選字與按住的 Enter 不覆寫同名風格，新的確認仍可儲存', () => {
+  const source = read('public/js/app-setlist-panel.js');
+  const begin = source.indexOf("    const saveBtn = g('sls-save-btn')");
+  const end = source.indexOf('    // 詳細設定 Modal', begin);
+  assert.ok(begin >= 0 && end > begin);
+  const name = '週五演出';
+  let styles = { [name]: { accent: '#00ff9f' } };
+  let saves = 0;
+  const field = { value: name, addEventListener(type, fn) { this[type] = fn; } };
+  const button = { addEventListener(type, fn) { this[type] = fn; } };
+  vm.runInNewContext(source.slice(begin, end), {
+    g: id => ({ 'sls-save-name': field, 'sls-save-btn': button })[id],
+    loadCustom: () => ({ ...styles }),
+    saveCustom(next) { styles = next; saves++; },
+    collectStyle: () => ({ accent: '#1e1450' }),
+    renderCustomList() {}, AppShared: { showToast() {} },
+  });
+  for (const event of [
+    { key: 'Enter', isComposing: true }, { key: 'Enter', keyCode: 229 },
+    { key: 'Enter', repeat: true }, { key: 'Tab' },
+  ]) {
+    field.keydown(event);
+    assert.equal(field.value, name);
+    assert.equal(saves, 0);
+    assert.equal(styles[name].accent, '#00ff9f');
+  }
+  field.keydown({ key: 'Enter' });
+  assert.equal(saves, 1);
+  assert.equal(styles[name].accent, '#1e1450');
+  assert.equal(field.value, '');
+  field.value = '夜場';
+  button.click();
+  assert.equal(saves, 2);
+  assert.equal(styles['夜場'].accent, '#1e1450');
+});
