@@ -713,9 +713,11 @@
   // ═══════════════════════════════════════════
   const bgmToggle = document.getElementById('ctrl-bgm-toggle');
   const bgmStatus = document.getElementById('ctrl-bgm-status');
+  let lastBgmEnabled = false;
   function renderBgmStatus(settings) {
     if (!settings) return;
-    if (bgmToggle) bgmToggle.checked = settings.enabled === true;
+    lastBgmEnabled = settings.enabled === true;
+    if (bgmToggle) bgmToggle.checked = lastBgmEnabled;
     if (!bgmStatus) return;
     if (!settings.enabled) { bgmStatus.dataset.state = 'off'; bgmStatus.setAttribute('data-i18n', 'bgm.statusDisabled'); }
     else if (settings.playing) { bgmStatus.dataset.state = 'on'; bgmStatus.setAttribute('data-i18n', 'bgm.statusPlaying'); }
@@ -725,9 +727,14 @@
   if (bgmToggle) {
     bgmToggle.addEventListener('change', () => {
       bgmToggle.disabled = true;
-      SocketClient.sendWithCallback(bgmToggle.checked ? 'bgm:enable' : 'bgm:disable', null, (result) => {
+      SocketClient.sendWithCallback(bgmToggle.checked ? 'bgm:enable' : 'bgm:disable', null, (result, transport) => {
         bgmToggle.disabled = false;
         if (result?.settings) renderBgmStatus(result.settings);
+        else if (transport?.code === 'DISCONNECTED') {
+          // 僅送出前已斷線可確定沒送出。逾時或送出後才斷線時，不回滾可能已生效的設定。
+          bgmToggle.checked = lastBgmEnabled;
+          showToast(t('controller.bgmNotSent'), 'warning');
+        }
       });
     });
   }

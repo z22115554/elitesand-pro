@@ -18,6 +18,48 @@ function fixture() {
   return { ctx, calls, track, refresh: (...args) => { ctx.requestPlaylist(); reply(...args); } };
 }
 
+test('remote BGM switch restores the last settings only for a command known not to have left the phone', () => {
+  const remote = fs.readFileSync(path.join(__dirname, '../public/js/controller.js'), 'utf8');
+  const start = remote.indexOf('  const bgmToggle =');
+  const end = remote.indexOf('  // ═══', start);
+  assert.ok(start >= 0 && end > start);
+  let tap, update, reply;
+  const calls = [], notices = [];
+  const toggle = { addEventListener(event, fn) { assert.equal(event, 'change'); tap = fn; } };
+  const status = { dataset: {}, setAttribute() {} };
+  vm.runInNewContext(remote.slice(start, end), {
+    document: { getElementById(id) { return id === 'ctrl-bgm-toggle' ? toggle : status; } },
+    window: {}, t: key => key, showToast: (key, kind) => notices.push([key, kind]),
+    SocketClient: {
+      on(event, fn) { assert.equal(event, 'bgm:settings:update'); update = fn; },
+      sendWithCallback(event, _, cb) { calls.push(event); reply = cb; },
+    },
+  });
+  for (const enabled of [true, false]) {
+    update({ enabled, playing: enabled });
+    toggle.checked = !enabled;
+    tap();
+    assert.equal(toggle.disabled, true);
+    reply(null, { code: 'DISCONNECTED' });
+    assert.equal(toggle.disabled, false);
+    assert.equal(toggle.checked, enabled);
+    assert.equal(status.dataset.state, enabled ? 'on' : 'off');
+    assert.deepEqual(notices.pop(), ['controller.bgmNotSent', 'warning']);
+  }
+  toggle.checked = true;
+  tap();
+  reply({ ok: true, settings: { enabled: true, playing: false } });
+  assert.equal(status.dataset.state, 'muted');
+  toggle.checked = false;
+  tap();
+  update({ enabled: false, playing: false });
+  reply(null, { code: 'TIMEOUT' });
+  assert.equal(toggle.checked, false);
+  assert.equal(toggle.disabled, false);
+  assert.deepEqual(calls, ['bgm:disable', 'bgm:enable', 'bgm:enable', 'bgm:disable']);
+  assert.deepEqual(notices, []);
+});
+
 function withAlertChain() {
   let seq = 0;
   let resumes = 0;

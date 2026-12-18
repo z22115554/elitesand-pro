@@ -3106,6 +3106,7 @@
     'controller.playerModeTitle': ['桌面正在播放模式', 'The desktop app is in Player mode', 'デスクトップはプレイヤーモードです', '데스크톱이 플레이어 모드입니다', '桌面正在播放模式'],
     'controller.playerModeBody': ['播放清單和直播播放先不能從手機操作。桌面切回直播模式後就能用了；緊急隱藏歌詞照常可以按。', 'The playlist and live playback can\'t be controlled from your phone right now. They come back when the desktop switches to Live mode. Emergency hide still works.', '今はスマートフォンからプレイリストと配信の再生を操作できません。デスクトップが配信モードに戻ると使えます。歌詞の緊急非表示はいつでも使えます。', '지금은 휴대폰에서 재생목록과 방송 재생을 조작할 수 없습니다. 데스크톱이 방송 모드로 돌아오면 다시 쓸 수 있습니다. 가사 긴급 숨김은 그대로 쓸 수 있습니다.', '播放列表和直播播放暂时不能从手机操作。桌面切回直播模式后就能用了；紧急隐藏歌词照常可以按。'],
     'controller.emergency': ['緊急隱藏歌詞', 'Emergency hide lyrics', '歌詞を緊急非表示', '가사 긴급 숨김', '紧急隐藏歌词'],
+    'controller.bgmNotSent': ['未連線，待機音樂的開關指令沒有送出。', 'Offline. The BGM switch command was not sent.', '未接続のため、BGM の切り替え操作は送信されませんでした。', '연결이 끊겨 BGM 전환 명령을 보내지 못했습니다.', '未连接，待机音乐的开关指令没有发送。'],
     'controller.offset': ['歌詞時間偏移', 'Lyrics timing offset', '歌詞タイミング調整', '가사 시간 오프셋', '歌词时间偏移'],
     'controller.languageDisplay': ['語言顯示', 'Lyrics language display', '歌詞の言語表示', '가사 언어 표시', '语言显示'],
     'controller.original': ['原文', 'Original', '原文', '원문', '原文'],
