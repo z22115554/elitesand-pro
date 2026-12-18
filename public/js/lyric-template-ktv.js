@@ -128,6 +128,57 @@
     return /\s/u.test(ch);
   }
 
+  // KTV 按可見字素量寬、換行，否則 NFD 韓文的一個音節或 ZWJ 表情會跨到下一排。
+  // 只在排版時處理；不改原詞、碼點順序或真正的逐字時間。
+  let segmenter;
+  let glyphCtx;
+  function measureLine(chars, words, prefix, font, solo) {
+    const text = chars.map((c) => c.char).join('');
+    const original = () => ({ chars, offsets: LyricMotion.measureCharOffsets(text, font) });
+    if (!solo || typeof Intl === 'undefined' || !Intl.Segmenter || /^[\x20-\x7e\p{Unified_Ideograph}\uac00-\ud7a3]+$/u.test(text)) return original();
+    segmenter ||= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    const cells = [...segmenter.segment(text)];
+    if (cells.length === chars.length) return original();
+    // 舊折行會剪掉行首尾空白，空白與記號若黏成一格，就保留原有切法。
+    if (cells.some(({ segment }) => segment.length > 1 && isWhitespace(segment))) return original();
+    glyphCtx ||= document.createElement('canvas').getContext('2d');
+    if (!glyphCtx) return original();
+    glyphCtx.font = font;
+    const starts = new Map();
+    let pos = prefix.length;
+    for (const word of words) {
+      starts.set(pos, word.text);
+      pos += word.text.length;
+    }
+    const offsets = [0];
+    let i = 0;
+    const glyphs = cells.map(({ segment, index }) => {
+      offsets.push(offsets[offsets.length - 1] + glyphCtx.measureText(segment).width);
+      const first = i;
+      i += Array.from(segment).length;
+      if (i === first + 1) return chars[first];
+      const glyph = { char: segment, startMs: chars[first].startMs, endMs: chars[i - 1].endMs };
+      // 完整一個詞才合併 kernel 的等分碼點；跨詞則保留各自掃色的時間點。
+      if (starts.get(index) !== segment) glyph.parts = chars.slice(first, i);
+      return glyph;
+    });
+    return { chars: glyphs, offsets };
+  }
+
+  function scanLayout(seg) {
+    if (!seg.chars.some((c) => c.parts)) return { offsets: seg.offsets, scanTimes: buildScanTimes(seg.chars) };
+    const parts = [];
+    const offsets = [0];
+    seg.chars.forEach((glyph, i) => {
+      const points = glyph.parts || [glyph];
+      for (const point of points) parts.push(point);
+      const from = seg.offsets[i], to = seg.offsets[i + 1];
+      for (let k = 1; k < points.length; k++) offsets.push(from + (to - from) * k / points.length);
+      offsets.push(to);
+    });
+    return { offsets, scanTimes: buildScanTimes(parts) };
+  }
+
   function buildWrapTokens(chars) {
     const tokens = [];
     let i = 0;
@@ -214,16 +265,18 @@
   function buildAllUnits(lines, fontPx, availableWidth) {
     const family = getCssVar('--display-font-family', 'sans-serif');
     const units = [];
+    // 對唱的配對和提前同掃會依前一段的起點、字數與折排推斷；保留多聲部原排版。
+    const solo = new Set(lines.map((line) => line?.singer).filter(Boolean)).size <= 1;
     let prevSinger = null;
     for (let li = 0; li < lines.length; li += 1) {
       const line = lines[li];
       if (!line || !line.text) continue;
       const words = LyricMotion.ensureWordTimings(line, lines, li);
-      const chars = [];
+      const points = [];
       for (const w of words) {
-        for (const g of LyricMotion.buildGraphemeTimings(w)) chars.push(g);
+        for (const g of LyricMotion.buildGraphemeTimings(w)) points.push(g);
       }
-      if (chars.length === 0) continue;
+      if (points.length === 0) continue;
 
       // 合唱聲部標記：只在「該聲部第一次出現」或「換人」時標一次（同聲部連唱不重複標），
       // 且僅在來源明確寫了聲部字（line.singerLabel 有值）時才標。顏色仍每句都套。
@@ -234,14 +287,13 @@
       prevSinger = singer;
       const prefixText = showLabel ? singerPrefixText(singerLabel) : '';
       if (prefixText) {
-        const t0 = chars[0].startMs;
+        const t0 = points[0].startMs;
         for (const ch of Array.from(prefixText).reverse()) {
-          chars.unshift({ char: ch, startMs: t0, endMs: t0 });
+          points.unshift({ char: ch, startMs: t0, endMs: t0 });
         }
       }
 
-      const text = chars.map((c) => c.char).join('');
-      const offsets = LyricMotion.measureCharOffsets(text, `${getCssVar('--display-font-weight', '900')} ${fontPx}px ${family}`);
+      const { chars, offsets } = measureLine(points, words, prefixText, `${getCssVar('--display-font-weight', '900')} ${fontPx}px ${family}`, solo);
       const fullWidth = offsets[offsets.length - 1] || 0;
 
       let segments;
@@ -258,8 +310,7 @@
           singer,
           text: seg.chars.map((c) => c.char).join(''),
           chars: seg.chars,
-          offsets: seg.offsets,
-          scanTimes: buildScanTimes(seg.chars),
+          ...scanLayout(seg),
           width: seg.width,
           fontPx,
           startMs: seg.chars[0].startMs,

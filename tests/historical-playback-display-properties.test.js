@@ -541,6 +541,74 @@ function ktvFixture() {
   };
 }
 
+test('KTV keeps syllables intact across rows without moving a timed part into the next word', () => {
+  const document = {
+    body: fakeNode(), documentElement: fakeNode(),
+    createElement: (tag) => tag === 'canvas' ? { getContext: () => ({ measureText: () => ({ width: 10 }) }) } : fakeNode(),
+  };
+  const { context } = motionTemplate('ktv', { document }, 'window.plan = buildAllUnits; window.sweep = fillPixels;');
+  const plan = (parts, width) => {
+    const words = parts.map((text, i) => ({ text, start: i * 280, duration: 180 }));
+    const lines = [{ time: 100, text: parts.join(''), words }];
+    const units = Array.from(context.plan(lines, 42, width));
+    assert.deepEqual(lines[0].words, parts.map((text, i) => ({ text, start: i * 280, duration: 180 })));
+    return units;
+  };
+  for (const letter of ['밤', '밤'.normalize('NFD'), 'e\u0301', '👏🏾', '👩‍🎤']) {
+    const units = plan(['春', letter, '夏'], 21);
+    assert.deepEqual(units.map((u) => u.text), ['春' + letter, '夏']);
+    assert.deepEqual(Array.from(units[0].scanTimes), [100, 380, 560]);
+    assert.equal(context.sweep(units[0], 470), 15);
+    assert.equal(units[1].startMs, 660);
+  }
+  for (const parts of [['e', '\u0301'], ['ᄇ', 'ᅡ', 'ᆷ'], ['👩', '\u200d', '🎤'], ['👏', '🏾']]) {
+    const [row] = plan([...parts, 'B'], 21);
+    assert.equal(row.text, parts.join('') + 'B');
+    assert.deepEqual(Array.from(row.scanTimes), [...parts.map((_, i) => 100 + i * 280), 100 + parts.length * 280, 280 + parts.length * 280]);
+    for (let i = parts.length; i >= 0; i -= 1) {
+      assert.equal(context.sweep(row, 100 + i * 280), i * 10 / parts.length);
+    }
+    assert.deepEqual(plan([...parts, 'B'], 11).map((u) => u.text), [parts.join(''), 'B']);
+  }
+});
+
+test('KTV wrapping does not make a later singer follow the lead before its own onset', () => {
+  const document = {
+    body: fakeNode(), documentElement: fakeNode(),
+    createElement: (tag) => tag === 'canvas' ? { getContext: () => ({ measureText: () => ({ width: 10 }) }) } : fakeNode(),
+  };
+  const { template } = motionTemplate('ktv', { document });
+  const container = fakeNode();
+  const line = (singer, time, syllables, step) => ({
+    singer, time, duration: step * syllables.length, text: syllables.join(''),
+    words: syllables.map((text, i) => ({ text, start: i * step, duration: step })),
+  });
+  const lines = [
+    line('male', 0, Array.from('밤빛꿈길', (s) => s.normalize('NFD')), 220),
+    line('female', 950, Array.from('春夏秋冬'), 95),
+  ];
+  const ctx = { getLyrics: () => lines, isFastMode: () => false };
+  template.mount(container, ctx);
+  template.onLyricsLoaded(lines, ctx);
+  const row = container.children[0].children[1];
+  for (const ms of [440, 949, 950, 1045, 1140, 440]) {
+    template.onSeek(ms, ctx);
+    assert.equal(row.children[0].textContent, '春夏秋冬');
+    assert.equal(row.children[1].style.transform, 'scaleX(' + Math.max(0, (ms - 950) / 380) + ')');
+  }
+  // 原本 A 橫跨兩排；若排版合併時順帶改了對唱配對，B 在 440 ms 就已開始掃色。
+  container.children[0].clientWidth = 180;
+  lines[0] = line('male', 0, Array(7).fill('밤'.normalize('NFD')), 600);
+  lines[1] = line('female', 4620, Array.from('春夏秋冬'), 95);
+  template.onLyricsLoaded(lines, ctx);
+  for (const ms of [440, 4800, 440]) {
+    template.onSeek(ms, ctx);
+    const singing = container.children[0].children.some((slot) =>
+      slot.children[0].textContent === '春夏秋冬' && slot.children[1].style.transform !== 'scaleX(0)');
+    assert.equal(singing, ms === 4800);
+  }
+});
+
 test('KTV advances each glyph at its source start and sweeps continuously across generated word gaps', () => {
   const choose = randomFor(0x3aa6e87b);
   const f = ktvFixture();
