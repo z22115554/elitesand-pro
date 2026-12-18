@@ -172,13 +172,14 @@ function withPendingMedia() {
     pause() { this.pauses++; },
   };
   const window = {};
+  const button = { addEventListener(name, cb) { actions.set(name, cb); } };
   const ctx = {
     window, SharedUtils: { escapeHtml: String },
     document: {
       readyState: 'complete',
       addEventListener() {},
       getElementById(id) {
-        return id === 'bgm-transport-play' ? { addEventListener(name, cb) { actions.set(name, cb); } } : null;
+        return id === 'bgm-transport-play' ? button : null;
       },
       createElement() { return audio; },
       body: { appendChild() {} },
@@ -196,7 +197,7 @@ function withPendingMedia() {
   const receive = (tracks, ok = true) => events.get('bgm:playlist')({ ok, tracks });
   receive([{ id: 'a', filename: 'a.wav' }]);
   actions.get('click')();
-  return { audio, attempts, receive, statuses, play: actions.get('click') };
+  return { window, button, audio, attempts, receive, statuses, play: actions.get('click') };
 }
 
 test('BGM cancels a pending start when the last playable track is removed', async () => {
@@ -236,6 +237,56 @@ test('BGM keeps a pending start during failed refresh or a reorder that still in
   f.attempts[0].resolve();
   await Promise.resolve();
   assert.deepEqual(f.statuses, [true]);
+});
+
+function liveTransport(f, soundTouch) {
+  const playback = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const listeners = {};
+  const ctx = {
+    window: f.window, dom: { btnPlay: { setAttribute() {} } }, stActive: () => soundTouch,
+    isPlaying: false, pendingAutoplay: false, handlePlaybackEnded() {},
+    audioPlayer: { addEventListener(name, fn) { listeners[name] = fn; } },
+  };
+  const a = playback.indexOf('  function updatePlayButton(');
+  const b = playback.indexOf("  audioPlayer.addEventListener('ended', handlePlaybackEnded);");
+  vm.runInNewContext(playback.slice(a, playback.indexOf('  // 迷你播放器', a)) +
+    playback.slice(b, playback.indexOf('  // Phase 5:', b)), ctx);
+  return { update(playing) { ctx.isPlaying = playing; ctx.updatePlayButton(); }, listeners };
+}
+
+test('direct live start makes BGM yield; standby unlocks without starting BGM or releasing player mode', async () => {
+  const f = withPendingMedia();
+  const live = liveTransport(f, true);
+  f.attempts[0].resolve();
+  await Promise.resolve();
+  live.update(false);
+  assert.deepEqual(f.statuses, [true]);
+  live.update(true);
+  live.update(true);
+  assert.deepEqual(f.statuses, [true, false]);
+  assert.equal(f.button.disabled, true);
+  f.play();
+  assert.equal(f.attempts.length, 1);
+  f.window.PlayerMode = { isActive: () => true };
+  live.update(false);
+  assert.equal(f.button.disabled, true);
+  f.window.PlayerMode = null;
+  live.update(false);
+  assert.equal(f.button.disabled, false);
+  assert.equal(f.attempts.length, 1);
+});
+
+test('native autoplay only holds the pending BGM when the audio is playing', async () => {
+  const f = withPendingMedia();
+  const live = liveTransport(f, false);
+  live.update(true);
+  assert.equal(f.button.disabled, false);
+  live.listeners.playing?.();
+  f.attempts[0].resolve();
+  await Promise.resolve();
+  assert.equal(f.button.disabled, true);
+  assert.equal(f.audio.pauses, 1);
+  assert.deepEqual(f.statuses, []);
 });
 
 function initialDuckGain({ alertActive, mode = 'duck', percent = 25 }) {

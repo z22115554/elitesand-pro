@@ -1391,6 +1391,8 @@
       btn.setAttribute('data-i18n-aria-label', key);
       btn.setAttribute('aria-label', window.I18n ? window.I18n.t(key) : key);
     }
+    // 上一首／下一首不經過播放鍵。原生音訊要等真的出聲，避免損毀檔案也蓋掉待機音樂。
+    if (!isPlaying || stActive()) window.AppBgm?.observeLivePlayback?.(isPlaying);
   }
 
   // 迷你播放器（切到媒體庫/設定/歌單頁時仍可切歌/播放/暫停，不必切回歌詞頁）。
@@ -1753,6 +1755,9 @@
   }
 
   audioPlayer.addEventListener('ended', handlePlaybackEnded);
+  audioPlayer.addEventListener('playing', () => {
+    if (!audioPlayer.paused && !audioPlayer.muted && !stActive()) window.AppBgm?.observeLivePlayback?.(true);
+  });
 
   // Phase 5: 音訊錯誤處理
   audioPlayer.addEventListener('error', () => {

@@ -255,6 +255,15 @@
     }
   }
 
+  // 直接切歌起播也要讓路。停播／切回待命只解除按鈕鎖定，不新排接回；
+  // 使用者暫停、自然唱完和播放模式仍各自決定何時恢復。
+  function observeLivePlayback(playing) {
+    if (songIsPlaying === playing || window.PlayerMode?.isActive()) return;
+    if (playing) return syncWithPlayback(true);
+    songIsPlaying = false;
+    renderTransportState();
+  }
+
   // ─── 手動播放/暫停/下一首（BGM 頁自己的傳輸控制，跟自動跟隨唱歌狀態分開） ───
   function manualTogglePlay() {
     if (songIsPlaying) return; // 唱歌中不可手動搶播，傳輸鍵本來就會被停用
@@ -502,6 +511,7 @@
 
   window.AppBgm = {
     syncWithPlayback,
+    observeLivePlayback,
     holdAfterRendererLoss: holdPlayback,
     isPlaying: () => localPlaying,
     // 只讀：給自動化測試確認「演出時 BGM 讓路」有生效
