@@ -19,6 +19,8 @@
 
   const audioPlayer = document.getElementById('audio-player');
   let audioErrorCount = 0;
+  let audioErrorSkipAllowed = false;
+  let audioErrorSkipTimer = null;
   let pendingAudioMetadataSeek = null;
 
   let lastSyncTime = 0;
@@ -1097,6 +1099,7 @@
     const playlist = state.playlist;
     if (index < 0 || index >= playlist.length) return;
     cancelOutroPauseFinish();
+    setAudioErrorSkipIntent(false);
 
     const notifyServer = options.notifyServer !== false;
     const startTime = Number.isFinite(Number(options.startTime)) ? Math.max(0, Number(options.startTime)) : 0;
@@ -1115,6 +1118,7 @@
 
     christmasVolume?.cancel();
     const loadToken = ++stLoadToken;
+    setAudioErrorSkipIntent(autoplay);
     stDesiredStartTime = startTime;
     lastPlayTimeMs = startTime * 1000;
     state.currentTrackIndex = index;
@@ -1288,6 +1292,7 @@
   }
 
   function stopPlayback() {
+    setAudioErrorSkipIntent(false);
     christmasVolume?.cancel();
     cancelOutroPauseFinish();
     ++stLoadToken;
@@ -1398,6 +1403,7 @@
     if (shouldPlay && window.PlayerMode?.isActive()) return;
     if (state.currentTrackIndex === -1) return;
     if (shouldPlay && desktopRouting && outputFault) return renderOutputIssue();
+    if (!shouldPlay || shouldPlay !== isPlaying) setAudioErrorSkipIntent(shouldPlay);
     if (shouldPlay === isPlaying) return; // 已經是這個狀態了（多半是自己剛送出指令的回音），不重複觸發
     // 立刻同步鎖定狀態，不要等 SoundTouch 非同步 decode 完才設——否則 decode 那幾百毫秒的空窗期，
     // 若又收到一次回音/重複指令，上面的提早 return 擋不住（isPlaying 當下還是舊值），
@@ -1713,21 +1719,31 @@
     }
   });
 
+  function setAudioErrorSkipIntent(allowed) {
+    audioErrorSkipAllowed = allowed;
+    if (audioErrorSkipTimer !== null) clearTimeout(audioErrorSkipTimer);
+    audioErrorSkipTimer = null;
+  }
+
   function handleAudioError(error, source = 'play') {
     endChristmasVolume();
-    const errorLoadToken = stLoadToken;
     if (desktopRouting && dualAudioModeEnabled) reportOutputFault({ code: 'decode' });
     if (separationActive && vocalsSTEngine) { try { vocalsSTEngine.pause(); } catch (e) { /* 靜默 */ } } // 伴奏出錯下線時，避免人聲引擎孤兒繼續播放
     audioErrorCount++;
     const msg = SharedUtils.getAudioErrorMessage(error, source);
     AppShared.showToast(msg, 'error');
 
-    // 超過 3 次錯誤自動跳到下一首
-    if (!outputFault && audioErrorCount >= 3 && state.playlist.length > 1) {
+    // 同一次播放嘗試只保留一個倒數；暫停或離開直播時撤銷。
+    if (audioErrorSkipAllowed && !outputFault && audioErrorCount >= 3
+        && audioErrorSkipTimer === null && state.playlist.length > 1 && currentLoadedTrack()) {
       AppShared.showToast('音訊播放多次失敗，將自動跳到下一首', 'error');
-      const nextIndex = (state.currentTrackIndex + 1) % state.playlist.length;
-      setTimeout(() => {
-        if (errorLoadToken === stLoadToken) playTrack(nextIndex, true, { auto: true });
+      const errorLoadToken = stLoadToken;
+      audioErrorSkipTimer = setTimeout(() => {
+        audioErrorSkipTimer = null;
+        if (!audioErrorSkipAllowed || outputFault || errorLoadToken !== stLoadToken
+            || !currentLoadedTrack() || state.playlist.length < 2) return;
+        // 倒數期間可能重排，依原播放項的最新位置決定下一首。
+        playTrack((state.currentTrackIndex + 1) % state.playlist.length, true, { auto: true });
       }, 1500);
     }
 
@@ -2648,6 +2664,7 @@
     return true;
   };
   AppShared.requestPlayback = requestPlayback;
+  AppShared.cancelAudioErrorSkip = () => setAudioErrorSkipIntent(false);
   AppShared.adjustVolume = adjustVolume;
   AppShared.toggleMute = toggleMute;
   AppShared.restorePlaybackState = restorePlaybackState;

@@ -28,7 +28,8 @@ function fixture(separated = false) {
     lastPlayTimeMs: 0, loadedTrackEntryId: null, singleOutputEntry: null, outputFault: null,
     practiceSourceEntryId: null, currentOffsetMs: 0, currentPitchShift: 0, currentPlaybackRate: 1,
     separationActive: false, dualAudioActive: false, vocalsLoadPromise: null, isPlaying: false,
-    lastSeekBroadcast: 0, audioErrorCount: 0, vocalsSTEngine: separated ? {
+    lastSeekBroadcast: 0, audioErrorCount: 0, audioErrorSkipAllowed: false, audioErrorSkipTimer: null,
+    clearTimeout, vocalsSTEngine: separated ? {
       dispose: noop, setPitch: noop, setTempo: noop, seek: (...args) => vocal.push(['seek', ...args]),
       play: (...args) => vocal.push(['play', ...args]),
     } : null,
@@ -49,7 +50,7 @@ function fixture(separated = false) {
   });
   context.window.dispatchEvent = noop;
   context.stActive = () => context.useSoundTouch && context.stReady;
-  vm.runInContext(['seekLoadedTrack', 'playTrack', 'applySeek'].map(pick).join('\n'), context);
+  vm.runInContext(['seekLoadedTrack', 'setAudioErrorSkipIntent', 'playTrack', 'applySeek'].map(pick).join('\n'), context);
   const finish = async i => {
     context.stReady = true;
     pending[i]('ok');

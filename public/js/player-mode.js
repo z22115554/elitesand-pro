@@ -151,6 +151,7 @@
     const from = info.from || mode;
     mode = next === 'player' ? 'player' : 'live';
     const isPlayer = mode === 'player';
+    if (isPlayer && from !== mode) window.AppShared?.cancelAudioErrorSkip?.();
     // 聲音先處理（立刻），轉場之後才開始
     window.PlayerModeSwitch.modeEffects(from, mode, {
       isLivePlaying: () => !!window.AppShared?.isPlaying?.(),
