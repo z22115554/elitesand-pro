@@ -261,6 +261,7 @@ async function tryStartWebgpu(job) {
     webgpuJobs.startJobForTrack(job.trackId, {
       sourceFilename: job.params.sourceFilename || path.basename(job.params.inputPath || ''),
       audioSeconds: audio.audioSeconds,
+      discardIfReplaced: () => discardIfReplaced(job),
     }, { deferFailure: true, publicJobId: job.publicJobId });
     job.mode = 'webgpu';
     job.webgpuAttempts = (job.webgpuAttempts || 0) + 1;
@@ -272,10 +273,11 @@ async function tryStartWebgpu(job) {
   }
 }
 
-async function dispatch(trackId, params, publicJobId = null) {
+async function dispatch(trackId, params, publicJobId = null, sourceDuration = 0) {
   const job = {
     trackId,
     params,
+    sourceDuration,
     publicJobId: publicJobId || `separation-${trackId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     mode: 'probing',
     attempts: [], // 記錄試過的引擎（'cuda' / 'webgpu' / 'cpu'），供終態遙測用
@@ -337,11 +339,24 @@ async function dispatch(trackId, params, publicJobId = null) {
   return job.publicJobId;
 }
 
+// 與補回舊伴奏同一個時長規則。來源檔名也換了，才確定不能掛回這次的結果。
+function discardIfReplaced(job) {
+  if (!job.sourceDuration) return false;
+  const entry = libraryStore.peekEntry(job.trackId);
+  if (!entry?.filename || entry.filename === job.params.sourceFilename) return false;
+  if (!require('./audio-restore').compareDuration(job.sourceDuration, entry.duration).mismatch) return false;
+  // WebGPU 寫檔中可能已被取消。舊工作的回覆不能替後來那一筆收尾。
+  if (activeJob === job) {
+    finalizeError(job, { code: 'SOURCE_CHANGED', message: '音檔已更換，請重新製作伴奏。' });
+  }
+  return true;
+}
+
 function finishAndAdvance() {
   activeJob = null;
   if (!queue.length) return;
   const next = queue.shift();
-  dispatch(next.trackId, next.params, next.publicJobId).catch((error) => {
+  dispatch(next.trackId, next.params, next.publicJobId, next.sourceDuration).catch((error) => {
     finalizeError(next, { code: 'INTERNAL', message: error.message });
   });
 }
@@ -443,6 +458,7 @@ function wireDependencies({ io, playState, persistState, broadcastState, updateL
     const attempt = pythonAttempts.get(message.id);
     pythonAttempts.delete(message.id);
     if (!attempt || !activeJob || activeJob.publicJobId !== attempt.publicJobId) return;
+    if (discardIfReplaced(activeJob)) return;
     const result = message.result || {};
     const ok = !!(result.vocal || result.instrumental);
     if (!ok) {
@@ -584,17 +600,20 @@ function reconcileOrphanedProcessing() {
 async function startJobForTrack(trackId, params) {
   if (!wired) throw new Error('ai-separation-jobs not wired yet (call wireDependencies first)');
   const publicJobId = `separation-${trackId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  // 先記下排隊時已選定的音檔；輪到這首才讀，可能讀到後來掛回的新版本。
+  const source = params.sourceFilename && libraryStore.peekEntry?.(trackId);
+  const sourceDuration = source && source.filename === params.sourceFilename ? source.duration : 0;
   // separationStatus:'processing' 由這裡「一處」寫入，且同時寫 playState 與 libraryStore
   // （applyResult 兩邊都動，鐵則 #17）。api.js 之前只寫 libraryStore，重開後兩份會不一致。
   applyResult(trackId, { separationStatus: 'processing' });
   if (activeJob !== null) {
-    queue.push({ trackId, params, publicJobId });
+    queue.push({ trackId, params, publicJobId, sourceDuration });
     deps.io.emit('separation:progress', {
       trackId, jobId: publicJobId, stage: 'queued', progress: 0, queuePosition: queue.length,
     });
     return null;
   }
-  return dispatch(trackId, params, publicJobId);
+  return dispatch(trackId, params, publicJobId, sourceDuration);
 }
 
 // section-analysis-jobs.js（歌曲段落分析）在 dispatch 前呼叫這個，避免兩個不同的 GPU

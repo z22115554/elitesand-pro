@@ -913,3 +913,54 @@ test('取消檔案長度確認不重傳，隨後同一首仍可選正確檔案',
   assert.deepEqual(files, ['first.wav']);
   assert.equal((await m.api.reattach(a, 'correct.wav')).filename, 'correct.wav');
 });
+
+test('分離工作還在跑時掛回另一個長度的音檔，不把舊結果當成新伴奏', async (t) => {
+  const { supervisor } = require('../server/services/ai-separation');
+  const gpu = require('../server/services/webgpu-separation-jobs');
+  const runtime = require('../server/services/webgpu-runtime-provider');
+  const admission = require('../server/services/webgpu-audio-admission');
+  t.mock.method(supervisor, 'probe', async () => ({ cudaAvailable: false }));
+  t.mock.method(supervisor, 'separate', () => 'old-python');
+  t.mock.method(admission, 'readAudioSeconds', async () => 8);
+  t.mock.method(admission, 'inspectWebgpuAudio', async () => ({ ok: true, audioSeconds: 8 }));
+  t.mock.method(require('../server/services/usage-telemetry'), 'recordAiSeparation', () => {});
+  let useWebgpu = false;
+  t.mock.method(runtime, 'isAvailable', () => useWebgpu);
+  const jobs = require('../server/services/ai-separation-jobs');
+  const progress = [];
+  const playState = { playlist: [] };
+  const emit = (name, data) => { if (name === 'separation:progress') progress.push(data); };
+  const deps = { io: { emit, to: () => ({ emit }) }, playState,
+    persistState() {}, broadcastState() {}, updateLibraryMeta: libraryStore.updateMeta };
+  jobs.wireDependencies(deps);
+  gpu.wireDependencies(deps);
+  gpu.handleEngineConnected({ id: 'local-test', connected: true, emit() {} });
+  audioRestore.wireDependencies(deps);
+  for (const engine of ['python', 'webgpu']) {
+    useWebgpu = engine === 'webgpu';
+    const id = 'restore-' + engine;
+    const track = { id, title: id, source: 'local', filename: id + '.wav', duration: 8 };
+    libraryStore.rememberImport(track);
+    playState.playlist = [track];
+    playState.currentTrack = { ...track };
+    await jobs.startJobForTrack(id, { inputPath: path.join(DL, track.filename), sourceFilename: track.filename });
+    const filename = 'new-' + track.filename;
+    fs.writeFileSync(path.join(DL, filename), wav(27));
+    audioRestore.applyRestoredAudio(id, { filename, duration: 27 });
+    if (useWebgpu) {
+      const vocalsPath = path.join(DL, 'old-webgpu.wav');
+      fs.writeFileSync(vocalsPath, wav(8));
+      const result = await gpu.finishJobWithResult(gpu.getActiveJobId(), { vocalsPath });
+      assert.equal(result.code, 'SOURCE_CHANGED');
+    } else {
+      supervisor.emitter.emit('result', { id: 'old-python', result: { vocal: 'old-v.wav', instrumental: 'old-i.wav' } });
+    }
+    for (const current of [playState.currentTrack, track, libraryStore.peekEntry(id)]) {
+      assert.equal(current.filename, filename);
+      assert.equal(current.separationStatus, 'failed');
+      assert.ok(!current.vocalsFile && !current.instrumentalFile);
+    }
+    assert.equal(progress.at(-1).error, 'SOURCE_CHANGED');
+    assert.equal(jobs.getActiveJobs().length, 0);
+  }
+});

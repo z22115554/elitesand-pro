@@ -315,6 +315,7 @@ async function finishJobWithResult(jobId, { vocalsPath, instrumentalPath, gpuVen
   const job = activeJob;
   activeJob = null;
   disarmWatchdog();
+  if (job.params?.discardIfReplaced?.()) return { ok: false, code: 'SOURCE_CHANGED' };
   const hw = { gpuVendor, peakBufferMb, realtimeFactor, audioSeconds };
   let written;
   try {
@@ -334,6 +335,8 @@ async function finishJobWithResult(jobId, { vocalsPath, instrumentalPath, gpuVen
     });
     return { ok: false, code: 'WRITE_FAILED' };
   }
+  // 驗證／搬移時仍可能換檔；這裡到 applyResult 之間不可再等待。
+  if (job.params?.discardIfReplaced?.()) return { ok: false, code: 'SOURCE_CHANGED' };
   const ok = !!(written.vocalsFile || written.instrumentalFile);
   if (!ok) {
     if (!job.deferFailure) {
