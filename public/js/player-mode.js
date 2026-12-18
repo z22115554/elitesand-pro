@@ -888,7 +888,8 @@
     const result = await send('player:annotate', { items });
     if (view !== searchView) return;
     viewItems = result.ok ? result.items : [];
-    renderAll();
+    // 漸進搜尋只更新結果列，不重建目前歌詞、歌單與待決定點歌的按鈕。
+    renderList();
   }
 
   // ═══════════════════════ 中間：正在播放＋清單 ═══════════════════════

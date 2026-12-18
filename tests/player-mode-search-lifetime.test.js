@@ -15,13 +15,19 @@ function section(from, until) {
 }
 
 function fixture() {
-  const pending = [], rendered = [], status = [], annotations = [];
+  const pending = [], rendered = [], status = [], annotations = [], fullRenders = [];
   const context = {
     AbortController, searchGeneration: 0, searchController: null,
     view: { kind: 'queue' }, viewItems: [], known: new Map(), t: (key) => key,
     renderSources() {},
-    renderList: (message) => { status.push({ kind: context.view.kind, message }); },
-    renderAll: () => { rendered.push([context.view.kind, ...context.viewItems.map(item => item.title)]); },
+    renderList(message) {
+      if (message) status.push({ kind: context.view.kind, message });
+      else rendered.push([context.view.kind, ...context.viewItems.map(item => item.title)]);
+    },
+    renderAll() {
+      fullRenders.push(context.view.kind);
+      context.renderList();
+    },
     send: (type, payload) => {
       if (type === 'player:annotate') return new Promise(resolve => annotations.push({ payload, resolve }));
       if (type === 'player:library:list') return { ok: true, items: [{ key: 'L', title: 'Library song' }] };
@@ -36,7 +42,7 @@ function fixture() {
   const first = code.includes('  function setListView(') ? '  function setListView(' : '  function openQueue(';
   vm.runInNewContext(section(first, '  // ═══════════════════════ 登入 YouTube Music') +
     section('  async function runSearch(', '  // ═══════════════════════ 中間：'), context);
-  return { ...context, pending, rendered, status, annotations, current: () => context.view.kind,
+  return { ...context, pending, rendered, status, annotations, fullRenders, current: () => context.view.kind,
     controller: () => context.searchController };
 }
 
@@ -95,4 +101,22 @@ test('an annotation that was already outstanding is ignored after changing sourc
   f.annotations[0].resolve({ ok: true, items: [{ key: 'yt:first', title: 'first result' }] });
   await Promise.resolve();
   assert.deepEqual(f.rendered, [['queue']]);
+});
+
+test('progressive search paints only result rows while richer titles arrive or annotation fails', async () => {
+  const f = fixture();
+  const search = f.runSearch('current keyword');
+  const batch = async (title, ok = true) => {
+    f.pending[0].update({ results: [{ videoId: 'one', title }] });
+    const { payload, resolve } = f.annotations.at(-1);
+    resolve(ok ? { ok, items: payload.items } : { ok });
+    await Promise.resolve();
+  };
+  await batch('First title');
+  await batch('Updated title');
+  await batch('Unavailable', false);
+  f.pending[0].resolve();
+  await search;
+  assert.deepEqual(f.rendered, [['search', 'First title'], ['search', 'Updated title'], ['search']]);
+  assert.deepEqual(f.fullRenders, []);
 });
