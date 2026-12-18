@@ -1606,6 +1606,7 @@
     el('twitch-reward-reauthorize')?.addEventListener('click', () => el('twitch-connect')?.click());
   }
 
+  const requestRowSource = new WeakMap();
   function renderRequests() {
     const list = el('twitch-requests-list');
     if (!list) return;
@@ -1614,7 +1615,8 @@
     if (badge) { badge.textContent = String(pending.size); badge.hidden = pending.size === 0; }
     if (el('twitch-reject-all')) el('twitch-reject-all').hidden = pending.size === 0;
     if (!pending.size) { list.innerHTML = `<div class="twitch-request-empty">${escapeHtml(t('twitch.noPending'))}</div>`; return; }
-    list.innerHTML = '';
+    const focused = document.activeElement, locale = currentLocale();
+    let index = 0;
     for (const req of pending.values()) {
       const isBusy = busy.has(req.requestId);
       const imported = req.importResult?.success === true;
@@ -1638,12 +1640,22 @@
         : t('twitch.request.addNext');
       const rejectLabel = t(req.source === 'channel-points' ? 'twitch.request.rejectAndRefund' : 'twitch.request.reject');
       row.innerHTML = `<div class="twitch-req-info">${thumbnail ? `<img class="twitch-req-thumbnail" src="${escapeHtml(thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="twitch-req-thumbnail twitch-req-thumbnail--empty">${escapeHtml(t('twitch.request.missingThumbnail'))}</div>`}<div class="twitch-req-copy"><div class="twitch-req-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div><div class="twitch-req-author">${escapeHtml(author)}</div><div class="twitch-req-user">${escapeHtml(requesterLabel)}</div>${reward}${warning}<a class="twitch-req-url" href="${escapeHtml(req.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(req.url)}</a></div></div><div class="twitch-req-actions"><button class="btn btn-sm btn-primary" data-act="next"${isBusy ? ' disabled' : ''}>${escapeHtml(nextLabel)}</button><button class="btn btn-sm btn-ghost" data-act="end"${isBusy || imported ? ' disabled' : ''}>${escapeHtml(t('twitch.request.addEnd'))}</button><button class="btn btn-sm btn-ghost btn-danger" data-act="reject"${isBusy || imported ? ' disabled' : ''}>${escapeHtml(rejectLabel)}</button><button class="btn btn-sm btn-ghost" data-act="dismiss"${isBusy ? ' disabled' : ''}>${escapeHtml(t('twitch.request.dismissLocal'))}</button></div>`;
+      // 新點歌先送單筆、接著送全量。僅保留原位、同一筆且操作未變的焦點列，
+      // 避免在按下與放開之間拆掉按鈕。舊資料沒有歷史識別碼時照常重建。
+      const prior = list.children[index++];
+      const source = focused && prior?.contains(focused) && requestRowSource.get(prior);
+      if (source && !isBusy && source.locale === locale && source.req.requestId === req.requestId
+          && source.req.historyId === req.historyId && JSON.stringify(source.req) === JSON.stringify(req)
+          && prior.isEqualNode(row)) continue;
+      if (!isBusy && req.historyId) requestRowSource.set(row, { req, locale });
       row.querySelector('[data-act="next"]').addEventListener('click', () => confirmRequest(req.requestId, 'next'));
       row.querySelector('[data-act="end"]').addEventListener('click', () => confirmRequest(req.requestId, 'end'));
       row.querySelector('[data-act="reject"]').addEventListener('click', () => rejectRequest(req.requestId));
       row.querySelector('[data-act="dismiss"]').addEventListener('click', () => dismissRequest(req.requestId));
-      list.appendChild(row);
+      if (prior) prior.replaceWith(row);
+      else list.appendChild(row);
     }
+    while (list.children.length > index) list.lastElementChild.remove();
   }
 
   async function confirmRequest(requestId, placement = 'end') {

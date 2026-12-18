@@ -20,7 +20,7 @@ test('Twitch status keeps the latest refresh on overlapping panel reads', {
   const executablePath = process.env.ELITESAND_TEST_BROWSER;
   const browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ['--no-sandbox'] });
   t.after(() => browser.close());
-  async function panel(t) {
+  async function panel(t, watchRequests = false) {
     const page = await browser.newPage();
     t.after(() => page.close());
     const errors = [];
@@ -42,6 +42,10 @@ test('Twitch status keeps the latest refresh on overlapping panel reads', {
           if (url === '/api/twitch/deauthorize' && options?.method === 'POST') { postCalls++; return Promise.resolve({ ok: true, json: async () => ({}) }); }
           throw new Error('Unexpected request ' + url);
         } };
+        if (${watchRequests}) {
+          window.handlers = Object.create(null);
+          SocketClient.on = (name, fn) => { handlers[name] = fn; };
+        }
       ` });
       if (scripts.has(url.pathname)) return route.fulfill({ contentType: 'application/javascript', body: scripts.get(url.pathname) });
       return route.abort();
@@ -55,7 +59,7 @@ test('Twitch status keeps the latest refresh on overlapping panel reads', {
       }, { i, data, rejected });
     }
     return {
-      resolve, refresh: () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
+      page, resolve, refresh: () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
       count: n => page.waitForFunction(n => statusReads.length === n, n),
       state: () => page.locator('#twitch-status-connection').getAttribute('data-state'),
       status: () => page.locator('#twitch-status').textContent(),
@@ -71,6 +75,39 @@ test('Twitch status keeps the latest refresh on overlapping panel reads', {
     await f.resolve(0, online);
     assert.equal(await f.state(), 'off');
     assert.equal(await f.status(), 'twitch.runtime.notConnectedHint');
+  });
+
+  await t.test('待確認點歌收到新舊快照時，按下中的同一筆操作仍可完成，換筆則不沿用', async t => {
+    const { page } = await panel(t, true);
+    await page.evaluate(() => {
+      document.body.prepend(document.getElementById('twitch-requests-list'));
+      window.a = { requestId: 'a', historyId: 'h1', title: '合成', url: '/a' };
+      window.b = { requestId: 'b', historyId: 'h2', title: '合成', url: '/b' };
+      window.decisions = [];
+      window.PanelConfirm = { request: async () => true };
+      SocketClient.sendWithCallback = (name, payload) => decisions.push([name, payload.requestId]);
+      handlers['twitch:requests']([a]);
+    });
+    const button = page.locator('#twitch-requests-list [data-act="dismiss"]').first();
+    await button.focus();
+    const rect = await button.boundingBox();
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.evaluate(() => {
+      handlers['twitch:song-request'](b);
+      handlers['twitch:requests']([{ ...a }, { ...b }]);
+    });
+    await page.mouse.up();
+    assert.deepEqual(await page.evaluate(() => decisions), [['twitch:song-request:dismiss', 'a']]);
+    assert.ok(await button.isDisabled());
+    const next = page.locator('#twitch-requests-list [data-act="dismiss"]').last();
+    await next.focus();
+    await page.evaluate(() => handlers['twitch:requests']([a, { ...b, historyId: 'new' }]));
+    assert.equal(await next.evaluate(el => el === document.activeElement), false);
+    await next.focus();
+    await page.evaluate(() => handlers['twitch:requests']([a, { ...b, historyId: 'new' }]));
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await page.evaluate(() => decisions.map(([, id]) => id)), ['a', 'b']);
   });
 
   await t.test('older errors cannot erase a working connection; a current error still appears', async t => {
