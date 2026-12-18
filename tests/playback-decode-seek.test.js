@@ -7,11 +7,45 @@ const { join } = require('node:path');
 const vm = require('node:vm');
 
 const source = readFileSync(join(__dirname, '../public/js/app-playback.js'), 'utf8').replace(/\r\n/g, '\n');
-const pick = name => {
-  const code = source.match(new RegExp('^  function ' + name + '\\(.*(?:}\\r?$|\\n[^]*?^  })', 'm'))?.[0];
+const pickFrom = script => name => {
+  const code = script.match(new RegExp('^  function ' + name + '\\(.*(?:}\\r?$|\\n[^]*?^  })', 'm'))?.[0];
   assert.ok(code, name);
   return code;
 };
+
+const pick = pickFrom(source);
+
+test('accepted manual jumps past B leave practice loops, unlike range seeks and rejected jumps', () => {
+  const f = fixture(true), c = f.context, notified = [];
+  let looping = true, exits = 0;
+  Object.assign(c, { stReady: true, separationActive: true, isPlaying: true,
+    getPracticePlaybackSnapshot: () => ({ valid: true, playing: c.isPlaying, durationSeconds: 12 }),
+    engine: { getRange: () => ({ start: 2, end: 6 }) },
+    feedback: { isLooping: () => looping, stopLoop() { looping = false; exits++; } },
+    renderLoopControls() {},
+  });
+  const practice = readFileSync(join(__dirname, '../public/js/app-practice.js'), 'utf8').replace(/\r\n/g, '\n');
+  vm.runInContext([pick('seekPracticeTo'), pickFrom(practice)('onPracticeManualSeek')].join('\n'), c);
+  c.AppShared.onPracticeManualSeek = seconds => { notified.push(seconds); c.onPracticeManualSeek(seconds); };
+  assert.equal(c.seekPracticeTo(2, { resume: true }), true); // loop return
+  c.applySeek(4 / 12, false);
+  assert.deepEqual(notified, [4]);
+  assert.equal(exits, 0);
+  assert.equal(c.seekPracticeTo(9, { resume: true, manual: true }), true);
+  assert.equal(exits, 1);
+  c.applySeek(9 / 12, true);
+  assert.equal(exits, 1);
+  looping = true;
+  c.isPlaying = false;
+  assert.equal(c.seekPracticeTo(9, { resume: true, manual: true }), false);
+  assert.equal(c.seekPracticeTo(13, { manual: true }), false);
+  assert.equal(exits, 1);
+  c.applySeek(8 / 12, true);
+  assert.equal(exits, 2);
+  delete c.AppShared.onPracticeManualSeek;
+  c.applySeek(0.5, false);
+  assert.deepEqual(f.master.at(-1), ['seek', 6, 4096]);
+});
 
 function fixture(separated = false) {
   const master = [], vocal = [], emitted = [];

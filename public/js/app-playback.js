@@ -845,6 +845,7 @@
       SoundTouchEngine.play(undefined, frame);
       if (separationActive && vocalsSTEngine) vocalsSTEngine.play(undefined, frame);
     }
+    if (options.manual === true) AppShared.onPracticeManualSeek?.(seconds);
     return true;
   }
 
@@ -1659,6 +1660,7 @@
           const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05, 'seek') : undefined;
           SoundTouchEngine.seek(target, wf);
           if (separationActive && vocalsSTEngine) vocalsSTEngine.seek(target, wf);
+          AppShared.onPracticeManualSeek?.(target);
         }
       }
       return;
@@ -1840,6 +1842,7 @@
       const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05, 'seek') : undefined;
       SoundTouchEngine.seek(t, wf);
       if (separationActive && vocalsSTEngine) vocalsSTEngine.seek(t, wf);
+      AppShared.onPracticeManualSeek?.(t);
     } else {
       audioPlayer.currentTime = t;
     }

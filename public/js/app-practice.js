@@ -546,6 +546,15 @@
     ui.nextSection.title = t('practice.loop.nextHint');
     ui.nextSection.disabled = !ready;
   }
+  // 手動跳過 B 不是自然唱完。定位已被接受就先解除循環，避免下一筆
+  // 播放時間被當作唱完這段，提前結算並把使用者拉回 A。
+  function onPracticeManualSeek(seconds) {
+    if (feedback.isLooping?.() && seconds > engine.getRange()?.end) {
+      feedback.stopLoop();
+      renderLoopControls();
+    }
+  }
+
   function onLoopClick() {
     if (feedback.isLooping && feedback.isLooping()) { feedback.stopLoop(); loopStart = null; renderLoopControls(); return; }
     const now = playheadSeconds();
@@ -1036,7 +1045,7 @@
       const text = document.createElement('span'); text.className = 'practice-line-text'; text.textContent = line.text;
       const tag = document.createElement('span'); tag.className = 'practice-line-tag mono'; tag.textContent = r ? r.tag : '';
       li.append(text, tag);
-      li.addEventListener('click', () => { if (window.AppShared.seekPracticeTo) window.AppShared.seekPracticeTo(Math.max(0, line.start - 1), { resume: true }); });
+      li.addEventListener('click', () => { if (window.AppShared.seekPracticeTo) window.AppShared.seekPracticeTo(Math.max(0, line.start - 1), { resume: true, manual: true }); });
       ui.lines.appendChild(li);
     });
   }
@@ -1252,6 +1261,7 @@
     }
     if (window.AiSeparation) window.AiSeparation.subscribe(onSeparation, { replay: false });
     if (window.AppShared && window.AppShared.subscribePracticePlayback) {
+      window.AppShared.onPracticeManualSeek = onPracticeManualSeek;
       window.AppShared.subscribePracticePlayback(onPlayback);
       window.AppShared.subscribePracticePlaybackBoundary(onBoundary);
     }
