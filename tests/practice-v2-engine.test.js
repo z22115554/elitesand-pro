@@ -447,6 +447,38 @@ test('settings lists the practice overlay browser source', () => {
   assert.match(app, /\$\('copy-practice-url-general'\)/);
 });
 
+test('practice overlay sends just the result summary; local feedback keeps the full immutable take', () => {
+  const { sanitizeFrame } = require('../server/services/practice-overlay');
+  for (const source of ['mic', 'demo', 'silence']) {
+    let t = 0, saved;
+    const sent = [];
+    const e = loadEngine().createPracticeEngine({ role: 'panel', root: fakeRoot(), clock: () => ({ t, tempo: 1 }),
+      onFinish: take => { saved = take; }, onSync: m => sent.push(m) });
+    try {
+      e.setGuide(guide()); e.setPlaying(true, 0);
+      for (let i = 0; i < 3400; i++) {
+        t = i / 100;
+        const midi = t < 2 ? 60 : t < 31 ? 62 : t < 32 ? 64 : 65;
+        e.pitch({ f0: source === 'silence' ? 0 : hz(midi), clarity: 1, rms: .04 }, { valid: true, t, key: 0 });
+        if (i % 5 === 0) e.syncFrame();
+      }
+      assert.equal(sent.at(-1).score.result, null);
+      sent.length = 0; e.finish(source === 'demo' ? 'demo' : 'mic'); e.setKey(2); e.announce();
+      assert.equal(saved, e.getTake()); assert.equal(saved, e.getStats().result);
+      assert.ok(Object.isFrozen(saved) && saved.pitchTrace.length && saved.lineFeedback.length);
+      assert.equal(saved.score == null, source === 'silence');
+      const frames = sent.filter(m => m.type === 'frame');
+      assert.equal(frames.length, 3);
+      for (const frame of frames) {
+        const result = frame.score.result;
+        assert.deepEqual(Object.keys(result).sort(), ['at', 'excluded', 'lines', 'maxCombo', 'score', 'seconds', 'source', 'tech', 'tiers']);
+        const old = { ...frame, score: { ...frame.score, result: saved } };
+        assert.deepEqual(sanitizeFrame(frame).score, sanitizeFrame(old).score);
+      }
+    } finally { e.destroy(); }
+  }
+});
+
 test('offline guide → Signalsmith playback → mic worklet → clock → strict/folded score → OBS result', async () => {
   const fs = require('node:fs'), vm = require('node:vm');
   const { spawnSync } = require('node:child_process');

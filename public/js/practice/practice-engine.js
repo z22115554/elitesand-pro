@@ -630,6 +630,13 @@
     }
 
     // ── 同步給 OBS（panel）─────────────────────────────────────────────────
+    function overlayResult() {
+      // 與伺服器 sanitizeResult 同一份摘要。音高軌跡、逐句回饋留在完整的 take 給本機紀錄用。
+      if (!state.result) return null;
+      const { score, source, seconds, excluded, lines, maxCombo, at, tiers, tech } = state.result;
+      return { score, source, seconds, excluded, lines, maxCombo, at, tiers, tech };
+    }
+
     function syncFrame() {
       if (role !== 'panel' || !state.guide || !options.onSync) return;
       const now = songTime();
@@ -650,7 +657,7 @@
       const clock = options.clock ? options.clock() : null;
       // key 跟著時鐘送：OBS 端要照目前的 Key 畫方塊（暫停中調 Key 也會跟著送）
       options.onSync({ type: 'frame', clock: { playing: state.playing, t: now, tempo: clock && clock.tempo || 1, key: state.key }, trail: pts, notes,
-        user: state.user, score: { target: state.scoreTarget, unscorable: state.unscorable, result: state.result }, events: sync.events.splice(0) });
+        user: state.user, score: { target: state.scoreTarget, unscorable: state.unscorable, result: overlayResult() }, events: sync.events.splice(0) });
       trimTrail(now);
       emit('score');
     }
