@@ -284,7 +284,8 @@ function cleanLyrics(lines, opts = {}) {
   // 5) 相鄰完全重複行（同文字且時間相近 <1.2s，多為來源重複殘留；不砍正常副歌重複）
   if (o.dedupe) {
     const deduped = [];
-    for (const l of out) {
+    for (let i = 0; i < out.length; i++) {
+      const l = out[i];
       const prev = deduped[deduped.length - 1];
       if (
         prev && l && typeof l.text === 'string' && typeof prev.text === 'string' &&
@@ -292,7 +293,11 @@ function cleanLyrics(lines, opts = {}) {
         typeof l.time === 'number' && typeof prev.time === 'number' &&
         Math.abs(l.time - prev.time) < 1200
       ) {
-        continue;
+        // 不同聲部可能在同一拍唱同一句或緊接著回唱。只放行獨立的一對，
+        // 避免改變連續三句以上的去重基準，反而丟掉原本會保留的下一句。
+        const reply = o.keepSingerReplies && prev.singer && l.singer && prev.singer !== l.singer
+          && out[i - 1] === prev && out[i - 2]?.text !== l.text && out[i + 1]?.text !== l.text;
+        if (!reply) continue;
       }
       deduped.push(l);
     }

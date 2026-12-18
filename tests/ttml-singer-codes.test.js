@@ -33,6 +33,45 @@ test('新存檔：有 \\x01 的走原本路徑', () => {
   assert.deepEqual(LyricsEngine.parseKrc(raw).map((l) => [l.text, l.singer]), [['about', 'a'], ['dance', 'b']]);
 });
 
+test('TTML 同文對唱和合唱回應各保留自己的聲部、時碼和逐字', () => {
+  const { parseTTML } = require('../server/services/ttml-parser');
+  const ttml = '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">'
+    + '<head><metadata><ttm:agent type="person" xml:id="v1"/><ttm:agent type="person" xml:id="v2"/>'
+    + '<ttm:agent type="group" xml:id="v3"/></metadata></head><body><div>'
+    + [[1, 4, '嘿'], [2, 4.72, '嘿'], [2, 7, '來'], [3, 7.65, '來']].map(([part, t, word]) =>
+      '<p begin="' + t + '" end="' + (t + 0.55).toFixed(2) + '" ttm:agent="v' + part + '">'
+      + '<span begin="' + t + '" end="' + (t + 0.25).toFixed(2) + '">' + word + '</span>'
+      + '<span begin="' + (t + 0.25).toFixed(2) + '" end="' + (t + 0.55).toFixed(2) + '">！</span></p>').join('')
+    + '</div></body></tt>';
+  const lines = LyricsEngine.parseKrc(parseTTML(ttml));
+  assert.deepEqual(lines.map(l => [l.time, l.singer, l.text]), [
+    [4000, 'a', '嘿！'], [4720, 'b', '嘿！'], [7000, 'b', '來！'], [7650, 'both', '來！'],
+  ]);
+  for (const l of lines) {
+    assert.equal(l.duration, 550);
+    assert.deepEqual(l.words.map(w => [w.text, w.start, w.duration]), [[l.text[0], 0, 250], ['！', 250, 300]]);
+  }
+});
+
+test('只有明示不同聲部的獨立同文對可以跳過原有的 1.2 秒去重', () => {
+  const mark = code => '\x01' + code + '\x01';
+  const line = (time, part, text = '好啊') => '[00:' + time + ']<300>' + part + text + '<0,300>';
+  const times = (...rows) => LyricsEngine.parseKrc(rows.join('\n')).map(l => l.time);
+  const a = mark('a'), b = mark('b');
+  const pair = (x, y, t = '01.72', text) => times(line('01.00', x, text), line(t, y, text));
+  assert.deepEqual(pair(a, b, '01.00'), [1000, 1000]);
+  assert.deepEqual(pair(b, a, '02.199'), [1000, 2199]);
+  assert.deepEqual(pair(mark('both'), mark('c')), [1000, 1720]);
+  assert.deepEqual(pair(mark('d'), b), [1000, 1720]);
+  assert.deepEqual(pair(a, a, '02.20'), [1000, 2200]);
+  for (const [x, y] of [[a, a], ['', a], [a, ''], ['', ''], ['a', 'b']]) {
+    assert.deepEqual(pair(x, y), [1000]);
+  }
+  assert.deepEqual(pair(a, b, '01.72', '男：好啊'), [1000]);
+  assert.deepEqual(pair(a, b, '01.72', '男\u200b：好啊'), [1000]);
+  assert.deepEqual(times(line('01.00', a), line('01.72', b), line('02.40', '')), [1000, 2400]);
+});
+
 test('TTML timed spaces and XML numeric space entities preserve word separation and singer timings', () => {
   const { parseTTML } = require('../server/services/ttml-parser');
   const ttml = separator => '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:space="preserve">'

@@ -12,7 +12,7 @@ const { krcDecode, krcTextToKrc } = require('./krc-decoder');
 const { decryptQrc } = require('./qrc-decoder');
 const { parseTTML, cleanQuery } = require('./ttml-parser');
 const { parseLrc, parseTimestampToMs, msToLrcTime, autoParseLyrics } = require('./lrc-parser');
-const { cleanLyrics, isCreditLine, NO_LYRICS_RE } = require('./lyrics-cleaner');
+const { cleanLyrics, normalizeText, isCreditLine, NO_LYRICS_RE } = require('./lyrics-cleaner');
 const { annotateSingerParts, parsePrefix: parseSingerPrefix } = require('./singer-parts');
 const { fetchWithTimeout: transportFetch } = require('../utils/helpers');
 const { AsyncLocalStorage } = require('async_hooks');
@@ -210,8 +210,8 @@ function cacheEntryCoversLrcRed(value) {
 // 判定走關鍵字表＋人稱守衛（lyrics-cleaner.js 的 CREDIT_KEYWORDS_RE），不是「有冒號就砍」
 // 的泛用正則——後者會把「今天的天氣：真好」這種正文一起吃掉。
 // 清洗已集中到 lyrics-cleaner.cleanLyrics（製作資訊 + 純音樂提示 + 重複行 + 空白正規化）。
-function stripCreditLines(lines) {
-  return cleanLyrics(lines);
+function stripCreditLines(lines, opts) {
+  return cleanLyrics(lines, opts);
 }
 
 /**
@@ -2266,7 +2266,10 @@ class LyricsEngine {
     for (const pair of pairs) {
       if (!pair.entry.translation) pair.entry.translation = pair.tr.text;
     }
-    return annotateSingerParts(stripCreditLines(parsed));
+    // 只採信 KRC 內的明示聲部。舊裸碼來自推測；若還有文字前綴，保留原本的判讀順序。
+    const keepSingerReplies = !bareSingerCodes && parsed.some((l) => l.singer)
+      && !parsed.some((l) => /[:：]/.test(l.text) && parseSingerPrefix(normalizeText(l.text)));
+    return annotateSingerParts(stripCreditLines(parsed, { keepSingerReplies }));
   }
 
   static clearCache() {
