@@ -34,7 +34,7 @@ function buildPlayableList() {
   return { ok: true, tracks: sanitizePlaylist(ready) || [], needsDownload, missing, trackIds };
 }
 
-function registerBgmHandlers(io, socket, ctx) {
+function registerBgmHandlers(io, socket, ctx, { onMembershipChanged } = {}) {
   const { playState, persistState } = ctx;
 
   function broadcastSettings() {
@@ -85,6 +85,12 @@ function registerBgmHandlers(io, socket, ctx) {
     io.emit('bgm:playlist', buildPlayableList());
   }
 
+  function membershipChanged() {
+    broadcastPlaylist();
+    // 公開點歌排除 BGM 成員；不因排序或播放狀態變動重推目錄。
+    onMembershipChanged?.();
+  }
+
   socket.on('bgm:settings:set', (data, ack) => {
     const clamped = bgmSettingsSchema.clampSettings(data, playState.bgmSettings);
     Object.assign(playState.bgmSettings, clamped);
@@ -98,13 +104,13 @@ function registerBgmHandlers(io, socket, ctx) {
     const trackIds = (Array.isArray(data?.trackIds) ? data.trackIds : [])
       .filter((id) => libraryStore.hasEntry(id));
     const result = bgmPlaylist.addTracks(trackIds);
-    if (result.added) broadcastPlaylist();
+    if (result.added) membershipChanged();
     if (typeof ack === 'function') ack(result);
   });
 
   socket.on('bgm:removeTracks', (data, ack) => {
     const result = bgmPlaylist.removeTracks(data?.trackIds);
-    if (result.removed) broadcastPlaylist();
+    if (result.removed) membershipChanged();
     if (typeof ack === 'function') ack(result);
   });
 

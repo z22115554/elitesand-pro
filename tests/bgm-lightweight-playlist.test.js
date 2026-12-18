@@ -57,3 +57,58 @@ test('BGM keeps ordered membership, missing items and URL retry details', () => 
   assert.equal(out.needsDownload[0].url, 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
   assert.equal(out.missing, 1);
 });
+
+test('public catalog refresh follows BGM membership, not reordering or player settings', () => {
+  const listeners = new Map();
+  const playlist = ['b'];
+  const changed = [];
+  const broadcast = [];
+  const bgmPlaylist = {
+    addTracks(ids) {
+      const add = ids.filter(id => !playlist.includes(id));
+      playlist.push(...add);
+      return { added: add.length };
+    },
+    removeTracks(ids) {
+      const before = playlist.length;
+      for (const id of ids) {
+        const i = playlist.indexOf(id);
+        if (i !== -1) playlist.splice(i, 1);
+      }
+      return { removed: before - playlist.length };
+    },
+    setOrder(ids) {
+      playlist.splice(0, playlist.length, ...ids);
+      return { changed: true };
+    },
+  };
+  const io = { emit: (event, data) => broadcast.push([event, data]) };
+  const socket = { clientType: 'controller', on: (event, callback) => listeners.set(event, callback) };
+  const run = (event, data) => {
+    let reply;
+    listeners.get(event)(data, result => { reply = result; });
+    assert.ok(reply, event + ' should still acknowledge');
+    return reply;
+  };
+  const ctx = {
+    bgmPlaylist,
+    libraryStore: { hasEntry: id => id === 'a' || id === 'b' },
+    buildPlayableList: () => ({ trackIds: playlist.slice() }),
+  };
+  const register = vm.runInNewContext(bgm.slice(bgm.indexOf('function registerBgmHandlers('),
+    bgm.indexOf('module.exports')) + '\nregisterBgmHandlers', ctx);
+  register(io, socket, { playState: { bgmSettings: {} }, persistState() {} }, {
+    onMembershipChanged: () => changed.push(playlist.slice()),
+  });
+  assert.equal(run('bgm:addTracks', { trackIds: ['missing', 'b'] }).added, 0);
+  assert.equal(run('bgm:addTracks', { trackIds: ['a'] }).added, 1);
+  run('bgm:setOrder', { trackIds: ['a', 'b'] });
+  run('bgm:enable', {});
+  run('bgm:disable', {});
+  assert.equal(run('bgm:removeTracks', { trackIds: ['missing'] }).removed, 0);
+  assert.equal(run('bgm:removeTracks', { trackIds: ['a'] }).removed, 1);
+  assert.equal(run('bgm:removeTracks', { trackIds: ['a'] }).removed, 0);
+  assert.deepEqual(changed, [['b', 'a'], ['b']]);
+  assert.deepEqual(broadcast.filter(([name]) => name === 'bgm:playlist').map(([, data]) => data.trackIds),
+    [['b', 'a'], ['a', 'b'], ['b']]);
+});

@@ -913,7 +913,9 @@ module.exports = function socketHandler(io, {
       registerObsLocaleHandlers(io, socket, ctx);
       registerTwitchHandlers(io, socket, ctx, { getTwitchService: () => twitchService });
       registerPublicRequestHandlers(io, socket, ctx, { getRelayService: () => songRequestRelayService });
-      registerBgmHandlers(io, socket, ctx);
+      registerBgmHandlers(io, socket, ctx, {
+        onMembershipChanged: () => songRequestRelayService?.notifyCatalogMayHaveChanged(),
+      });
       registerOverlayShowHandlers(io, socket, { getOverlayShow: () => overlayShow });
       registerMoonEventHandlers(io, socket);
       registerChristmas?.(io, socket);
