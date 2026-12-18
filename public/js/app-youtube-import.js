@@ -552,7 +552,7 @@
   let ytUrlEditRevision = 0;
   dom.ytUrl.addEventListener('input', () => { ytUrlEditRevision++; });
   dom.ytUrl.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') fetchYouTube();
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) fetchYouTube();
   });
 
   function postPlaylist(url, consent) {

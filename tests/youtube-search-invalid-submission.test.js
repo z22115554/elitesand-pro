@@ -100,7 +100,12 @@ function searchKeyboardEntry(source, start, end, inputBinding, actionBinding) {
 }
 
 const libraryEntry = readFileSync(join(__dirname, '..', 'public', 'js', 'library-add.js'), 'utf8');
+const liveSlim = readFileSync(join(__dirname, '..', 'public', 'js', 'live-slim.js'), 'utf8');
 for (const [name, source, start, end, inputBinding, action] of [
+  ['combined live field search routing', liveSlim, "    url.addEventListener('keydown'", '    // 本機檔案：',
+    (input) => ({ url: input }), 'routeToSearch'],
+  ['combined live field import', src, "  dom.ytUrl.addEventListener('keydown'", '  function postPlaylist',
+    (input) => ({ dom: { ytUrl: input } }), 'fetchYouTube'],
   ['live YouTube search', src, "  dom.youtubeSearchQuery?.addEventListener('keydown'", '  dom.ytFetchBtn.addEventListener',
     (input) => ({ dom: { youtubeSearchQuery: input } }), 'searchYouTube'],
   ['song library search', libraryEntry, "  input.addEventListener('keydown'", '  // 本機檔案：',

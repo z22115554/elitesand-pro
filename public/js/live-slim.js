@@ -196,7 +196,10 @@
       url.focus();
     };
     fetchBtn.addEventListener('click', routeToSearch, true);
-    url.addEventListener('keydown', (event) => { if (event.key === 'Enter') routeToSearch(event); }, true);
+    url.addEventListener('keydown', (event) => {
+      // 選字的 Enter 留給輸入法，不能切到搜尋頁並取消前一次查詢。
+      if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) routeToSearch(event);
+    }, true);
 
     // 本機檔案：整個清單欄都能拖檔進來，轉交給原本的拖放區
     const dropZone = byId('drop-zone');
