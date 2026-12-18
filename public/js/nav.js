@@ -846,8 +846,9 @@
     } catch (e) { /* 靜默 */ }
     updateChecklist();
     if (SocketClient.connected()) {
+      // 導覽較晚載入，補註冊會收到 state:sync 和 client:counts，
+      // 不必再用 state:request 取一次相同的完整播放清單。
       SocketClient.send('client:type', 'controller');
-      SocketClient.send('state:request');
     }
     // v3 起首次體驗改由介面高亮導覽負責；舊版完整教學保留為查詢手冊。
     // 若互動導覽模組未載入，才安全退回原本的阻斷式教學。

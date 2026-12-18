@@ -73,3 +73,29 @@ test('optional tasks can go offline and reconnect without changing required prog
   assert.ok(ui.task('twitch').getAttribute('aria-label'));
   assert.equal(ui.elements.get('guide-checklist-progress').textContent, '3 / 3');
 });
+
+test('a late guide reuses the controller registration snapshot without requesting full recovery too', () => {
+  const handlers = new Map();
+  const sent = [];
+  const ui = setup();
+  ui.checklist.song = ui.checklist.obs = false;
+  const SocketClient = {
+    connected: () => true,
+    on(event, callback) { handlers.set(event, callback); },
+    send(...args) { sent.push(args); },
+  };
+  const hooks = source.slice(source.indexOf("    SocketClient.on('state:sync'"), source.indexOf("    const refreshBtn = document.getElementById('guide-check-refresh')"));
+  const late = source.indexOf('    if (SocketClient.connected()) {');
+  const register = source.slice(late, source.indexOf('\n    }', late) + 6);
+  vm.runInNewContext(hooks + register, { SocketClient, checklist: ui.checklist, updateChecklist: ui.update });
+  assert.deepEqual(sent, [['client:type', 'controller']]);
+  handlers.get('state:sync')({ playlist: [{ id: 'a' }] });
+  handlers.get('client:counts')({ displays: 1 });
+  assert.equal(ui.task('song').classes.has('done'), true);
+  assert.equal(ui.task('obs').classes.has('done'), true);
+  handlers.get('state:recovery')({ playlist: [] });
+  assert.equal(ui.task('song').classes.has('done'), false);
+  handlers.get('playlist:update')([{ id: 'b' }]);
+  assert.equal(ui.task('song').classes.has('done'), true);
+  assert.equal(sent.length, 1);
+});
