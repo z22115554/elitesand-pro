@@ -42,11 +42,17 @@ function defaultFlushStores() {
     '../../services/library-store',
     '../../services/saved-playlists',
     '../../services/bgm-playlist',
-    '../../services/song-notes',
   ]) {
     try { require(mod).saveNow?.(); } catch (_) { /* best effort */ }
   }
+  let notesSaved = false;
+  try { notesSaved = require('../../services/song-notes').flushForBackup() === true; } catch (_) { /* 下面統一回報 */ }
   try { require('../../services/player-mode').getActive()?.saveNow?.(); } catch (_) { /* best effort */ }
+  if (!notesSaved) {
+    const err = new Error('無法確認歌曲筆記已儲存，已停止匯出。請檢查磁碟空間和資料夾權限後重試。');
+    err.code = 'BACKUP_EXPORT_NOTES_SAVE_FAILED';
+    throw err;
+  }
 }
 
 function createBackupRouter(options = {}) {
@@ -108,6 +114,11 @@ function createBackupRouter(options = {}) {
       try { require('../../services/usage-telemetry').recordFeature('machine_backup'); } catch (_) { /* 不影響備份匯出 */ }
       log.info(`已匯出換機備份檔：${bundle.filename}（歌曲 ${bundle.manifest.counts.songs}、歌詞 ${bundle.manifest.counts.lyrics}）`);
     } catch (err) {
+      if (err.code === 'BACKUP_EXPORT_NOTES_SAVE_FAILED') {
+        log.warn(err.code + '：' + err.message);
+        res.set('Cache-Control', 'no-store');
+        return res.status(503).json({ ok: false, code: err.code, error: err.message });
+      }
       if (err.code === 'BACKUP_EXPORT_CATEGORY_LIMIT' || err.code === 'BACKUP_EXPORT_ARCHIVE_LIMIT') {
         log.warn(`${err.code}：匯出已中止，沒有產生無法完整還原的備份檔`);
         res.set('Cache-Control', 'no-store');

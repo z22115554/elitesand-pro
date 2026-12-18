@@ -258,3 +258,74 @@ test('跟唱筆記：儲存結果不蓋掉換歌後的狀態，也不把正在�
   assert.equal(states.at(-1), 'prompter.notes.saved');
   assert.equal(ctx.notes.songNote, 'latest on B');
 });
+
+for (const mode of ['立即清空', '延遲儲存失敗後', '無變更唯讀救援']) {
+  test('換機匯出歌曲筆記：' + mode, () => {
+    const { out, tempData } = runIsolated(`
+      const fs = require('fs'), path = require('path'), http = require('http');
+      const express = require('express'), AdmZip = require('adm-zip');
+      const load = name => require(path.join(process.argv[1], 'server', name));
+      load('services/usage-telemetry').recordFeature = () => {};
+      const app = express(), notes = load('services/song-notes');
+      app.use('/api', load('routes/api/backup'));
+      const file = path.join(process.env.ELITESAND_DATA_DIR, 'song-notes.json');
+      const mode = ${JSON.stringify(mode)};
+      notes.set('a', { songNote: '清空前內容' });
+      notes.set('b', { songNote: '其他筆記' });
+      if (!notes.saveNow()) throw new Error('could not seed notes');
+      const write = fs.writeFileSync, replies = [];
+      let writes = 0;
+      fs.writeFileSync = (candidate, ...args) => {
+        if (String(candidate).startsWith(file + '.tmp-')) {
+          writes++;
+          throw Object.assign(new Error('synthetic write failure'), { code: 'ENOSPC' });
+        }
+        return write(candidate, ...args);
+      };
+      const server = http.createServer(app);
+      (async () => {
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        const request = async () => {
+          const res = await fetch('http://127.0.0.1:' + server.address().port + '/api/backup/export', { method: 'POST' });
+          if (!res.ok) return { status: res.status, attachment: res.headers.has('content-disposition'), body: await res.json() };
+          const zip = new AdmZip(Buffer.from(await res.arrayBuffer()));
+          return { status: res.status, notes: JSON.parse(zip.readAsText('data/song-notes.json')).notes };
+        };
+        if (mode !== '無變更唯讀救援') {
+          const firstSave = new Promise(resolve => notes.set('a', { songNote: '' }, ok => {
+            replies.push(ok);
+            resolve();
+          }));
+          if (mode === '延遲儲存失敗後') await firstSave;
+        }
+        const repliesBefore = replies.slice(), first = await request();
+        const disk = JSON.parse(fs.readFileSync(file, 'utf8')).notes;
+        fs.writeFileSync = write;
+        const retry = await request();
+        await new Promise(resolve => server.close(resolve));
+        process.stdout.write('__RESULT__' + JSON.stringify({ repliesBefore, replies, first, disk, retry, writes }));
+      })().catch(err => { console.error(err); process.exit(1); });
+    `);
+    try {
+      assert.equal(out.disk.a.songNote, '清空前內容');
+      assert.equal(out.retry.status, 200);
+      assert.equal(out.retry.notes.b.songNote, '其他筆記');
+      if (mode === '無變更唯讀救援') {
+        assert.equal(out.first.status, 200);
+        assert.equal(out.first.notes.a.songNote, '清空前內容');
+        assert.equal(out.writes, 0);
+        assert.deepEqual(out.first.notes, out.retry.notes);
+      } else {
+        assert.deepEqual(out.repliesBefore, mode === '立即清空' ? [] : [false]);
+        assert.deepEqual(out.replies, [false]);
+        assert.equal(out.first.status, 503);
+        assert.equal(out.first.attachment, false);
+        assert.equal(out.first.body.code, 'BACKUP_EXPORT_NOTES_SAVE_FAILED');
+        assert.ok(!JSON.stringify(out.first.body).includes('清空前內容'));
+        assert.equal(out.retry.notes.a, undefined);
+      }
+    } finally {
+      fs.rmSync(tempData, { recursive: true, force: true });
+    }
+  });
+}

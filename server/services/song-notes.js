@@ -28,6 +28,8 @@ const MAX_LINE_TEXT = 300;
 // （舊版 get('constructor') 直接丟例外，set('__proto__') 會把整個筆記表的 prototype 換掉）。
 let notes = Object.create(null); // trackId -> { songNote, lines, updatedAt }
 let _saveTimer = null;
+// 延遲儲存即使失敗也會清掉計時器；不能用計時器判斷能否備份目前的筆記。
+let _backupDirty = false;
 const pendingSaveReplies = [];
 let _errorReporter = null;
 
@@ -97,6 +99,7 @@ function sanitize(entry) {
 })();
 
 function scheduleSave() {
+  _backupDirty = true;
   // Batch nearby edits without extending the wait for a save acknowledgement.
   if (!_saveTimer) _saveTimer = setTimeout(saveNow, 1000);
 }
@@ -111,10 +114,20 @@ function saveNow() {
     log.warn(`歌曲筆記寫入失敗: ${err.message}`);
     if (_errorReporter) _errorReporter({ area: '歌曲筆記保存', message: err.message });
   }
+  if (saved) _backupDirty = false;
   for (const reply of replies) {
     try { reply(saved); } catch (_) { /* A closed connection cannot block other replies. */ }
   }
   return saved;
+}
+
+function flushForBackup() {
+  if (_backupDirty) return saveNow() && !_backupDirty;
+  // 既有主檔可讀且沒有修改時，讓唯讀資料夾也能救援。缺檔時沿用原來的建檔流程。
+  const { state } = diskStore.peek();
+  if (state === 'ok') return true;
+  if (state !== 'missing' || diskStore.getStatus().writeBlocked) return false;
+  return saveNow() || Object.keys(notes).length === 0;
 }
 
 const EMPTY = Object.freeze({ songNote: '', lines: Object.freeze([]), updatedAt: 0 });
@@ -151,4 +164,4 @@ function set(trackId, partial, onSaved) {
 
 function setErrorReporter(fn) { _errorReporter = typeof fn === 'function' ? fn : null; }
 
-module.exports = { get, set, saveNow, setErrorReporter, MAX_SONG_NOTE, MAX_LINE_NOTE, MAX_LINE_NOTES };
+module.exports = { get, set, saveNow, flushForBackup, setErrorReporter, MAX_SONG_NOTE, MAX_LINE_NOTE, MAX_LINE_NOTES };
