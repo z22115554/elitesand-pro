@@ -11,7 +11,8 @@ const libraryStore = require('../../services/library-store');
 const { addRomanization, needsRomanization, needsFurigana } = require('../../services/romanizer');
 const { sanitizeTrack, sanitizeJsonObject, lrcDefaultOffset } = require('../../utils/track-schema');
 const usageTelemetry = require('../../services/usage-telemetry');
-const { LYRIC_TEMPLATES } = require('./lyrics');
+// 每首記憶與外觀設定共用伺服器當下可選的模板，包含啟動後安裝的客製模板。
+const { TEMPLATE_IDS: LYRIC_TEMPLATES } = require('../../../public/js/lyric-template-defaults');
 // 文字PV「換一組演出」的變化號上限（跟 server/state/app-state.js 的 JIZURA_SALT_MAX 一致；測試會比對）
 const JIZURA_SALT_MAX = 999;
 const PlaybackSequence = require('../../../public/js/playback-sequence');

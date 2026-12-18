@@ -595,6 +595,40 @@ test('記住每首歌的模板：伺服器只存合法模板 ID、清單摘要�
   ok(playback.includes("new CustomEvent('track:loaded', { detail: { track } })"));
 });
 
+test('每首歌的模板：啟動後加入可選清單的模板能直接記住，未註冊的仍不接受', () => {
+  const defaults = require('../public/js/lyric-template-defaults');
+  const handlers = new Map();
+  const trackTemplate = new Map();
+  const messages = [];
+  let saves = 0;
+  require('../server/routes/handlers/playback')(
+    { emit: (event, data) => messages.push({ event, data }) },
+    { id: 'fixture', clientType: 'controller', on: (name, handler) => handlers.set(name, handler) },
+    { playState: { playlist: [] }, trackTemplate, persistState() { saves++; } },
+  );
+  function remember(template) {
+    let result;
+    handlers.get('track-template:set')({ trackId: 'song-a', template }, (reply) => { result = reply; });
+    return result;
+  }
+  const id = 'x-test-memory-late';
+  eq(remember(id).error, 'INVALID_TEMPLATE');
+  ok(!defaults.TEMPLATE_IDS.includes(id));
+  try {
+    // 模擬客製模板安裝完成後，由 store 更新伺服器共用的可選清單。
+    ok(defaults.registerCustomTemplate(id, {}));
+    eq(remember(id).ok, true);
+    eq(remember('x-test-memory-unknown').error, 'INVALID_TEMPLATE');
+    eq(trackTemplate.get('song-a'), id);
+    eq(saves, 1);
+    eq(messages.length, 1);
+    eq(messages[0].event, 'track-template:update');
+    eq(messages[0].data.template, id);
+  } finally {
+    defaults.unregisterCustomTemplate(id);
+  }
+});
+
 test('跟唱視窗置頂：專用 preload 只開放置頂、IPC 只認主程序開的跟唱視窗、偏好記在 userData、瀏覽器開的不顯示按鈕', () => {
   const electronShell = require('../electron/shell.js');
   const files = new Map();
