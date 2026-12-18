@@ -59,3 +59,77 @@ test('影片不可用／逾時不可提早結束下載備援；啟動清理不�
   const { ORPHAN_TEMP_EXTENSIONS } = require('../server/services/import-temp-registry');
   assert.equal(ORPHAN_TEMP_EXTENSIONS.has('.mp3'), false);
 });
+
+
+test('batch imports do not discard new audio or attach it to another upload when an old matching song is missing', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-duplicate-source-'));
+  t.after(() => fs.rmSync(root, { recursive:true, force:true }));
+  const run = async () => {
+    const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
+    const audio = require('./server/services/audio-processor'), lib = require('./server/services/library-store');
+    const { LyricsEngine: lyrics } = require('./server/services/lyrics-engine');
+    const media = process.env.ELITESAND_DOWNLOADS_DIR;
+    fs.mkdirSync(media, {recursive:true});
+    lyrics.search = async () => ({ lyrics:'[00:01.00]new source', type:'lrc' });
+    audio.measureLoudnessQueued = async () => -12;
+    let title = '', downloads = 0;
+    const url = id => 'https://youtu.be/' + id;
+    const input = id => ({id, artist:'River', title, duration:3, url:url(id), source:'youtube'});
+    audio.downloadWithMetadata = url => {
+      downloads++;
+      const id = audio.extractVideoId(url);
+      const filePath = path.join(media,id+'.mp3');
+      fs.writeFileSync(filePath, 'new source '+id);
+      const meta = {...input(id), title:'River - '+title, track:title};
+      return {metadata:Promise.resolve(meta),completed:Promise.resolve({filePath,outputDir:media})};
+    };
+    const seed = (id, name, present) => {
+      lib.rememberImport({...input(id), filename:name, lyrics:'[00:01.00]original '+id, lyricsType:'lrc'});
+      if (present) fs.writeFileSync(path.join(media,name), 'original '+id);
+    };
+    for (const [i, collision] of [false,true].entries()) {
+      title = 'Night '+i;
+      const old = 'AAAAAAAAAA'+i, id = 'BBBBBBBBBB'+i;
+      const name = collision ? 'River - '+title+'.mp3' : 'old'+i+'.mp3';
+      seed(old,name,false);
+      const imported = await audio.processYouTube(url(id), {isBatch:true});
+      assert.equal(imported.id, id);
+      assert.equal(fs.readFileSync(path.join(media,imported.filename),'utf8'), 'new source '+id);
+      assert.equal(lib.getEntry(old).filename,name);
+      assert.equal(lib.getEntry(old).lyrics, '[00:01.00]original '+old);
+      assert.equal(lib.audioExists(name),false);
+      assert.equal(lib.getEntry(id).lyrics,'[00:01.00]new source');
+      const before = downloads;
+      assert.equal((await audio.processYouTube(url(id), {isBatch:true})).cacheHit,true);
+      assert.equal(downloads,before);
+    }
+    title = 'Matching versions';
+    seed('AAAAAAAAAA2','missing.mp3',false);
+    seed('CCCCCCCCCC2','playable.mp3',true);
+    const reused = await audio.processYouTube(url('BBBBBBBBBB2'),{isBatch:true});
+    assert.equal(reused.id,'CCCCCCCCCC2');
+    assert.equal(reused.mergedFromDuplicate,true);
+    assert.equal(fs.readFileSync(path.join(media,reused.filename),'utf8'),'original CCCCCCCCCC2');
+    assert.equal(lib.getEntry('BBBBBBBBBB2'),null);
+    title = 'Reverse insertion';
+    seed('CCCCCCCCCC4','first-playable.mp3',true);
+    seed('AAAAAAAAAA4','BBBBBBBBBB4.mp3',false);
+    const reversed = await audio.processYouTube(url('BBBBBBBBBB4'),{isBatch:true});
+    assert.equal(reversed.id,'CCCCCCCCCC4');
+    assert.equal(lib.audioExists('BBBBBBBBBB4.mp3'),false);
+    assert.equal(fs.readFileSync(path.join(media,'first-playable.mp3'),'utf8'),'original CCCCCCCCCC4');
+    title = 'Manual';
+    seed('AAAAAAAAAA3','River - Manual.mp3',false);
+    const question = await audio.processYouTube(url('BBBBBBBBBB3'), {requestId:'one'});
+    assert.equal(question.duplicate,true);
+    assert.equal(question.existing.id,'AAAAAAAAAA3');
+    assert.equal(lib.audioExists('River - Manual.mp3'),false);
+    assert.equal(lib.getEntry('BBBBBBBBBB3'),null);
+    console.log('SOURCE_IDENTITY_OK');
+  };
+  const output = execFileSync(process.execPath, ['-e','('+run.toString()+')().catch(e=>{console.error(e);process.exitCode=1;})'], {
+    cwd:path.join(__dirname,'..'), encoding:'utf8',
+    env:{...process.env,ELITESAND_DATA_DIR:path.join(root,'data'),ELITESAND_DOWNLOADS_DIR:path.join(root,'media'),ELITESAND_LOGS_DIR:path.join(root,'logs')},
+  });
+  assert.match(output,/SOURCE_IDENTITY_OK/);
+});

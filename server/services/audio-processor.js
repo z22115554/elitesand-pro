@@ -460,6 +460,14 @@ function takePrefetchedInfo(url, scope) {
   return cached.expiresAt > Date.now() ? cached.info : null;
 }
 
+function isUsableAudioFile(filename, outputDir) {
+  if (typeof filename !== 'string' || !filename || path.basename(filename) !== filename) return false;
+  try {
+    const stat = fs.lstatSync(path.join(outputDir, filename));
+    return stat.isFile() && stat.size > 0;
+  } catch (_) { return false; }
+}
+
 class ImportCancelledError extends Error {
   constructor() {
     super('匯入已取消');
@@ -973,10 +981,31 @@ class AudioProcessor {
       throwIfCancelled(options.signal);
     }
     const { artist, title, lyricsResult } = details;
+    // 批次可以沿用別支同名的影片，但要在新音檔改名「之前」確認舊版真的還能播。
+    // 舊曲目可能只剩源網址與歌詞；不可拿新版本冒充它，或刪掉唯一能播的檔案。
+    const libraryStore = options.playerCacheDir ? null : require('./library-store');
+    const knownId = restoreEntry ? String(options.restoreTrackId) : info.id;
+    const previousById = knownId ? libraryStore?.getEntry?.(knownId) : null;
+    let identifiedDuplicate;
+    let reservedMedia;
+    if (libraryStore && !restoreEntry && info.id && !previousById) {
+      const downloadedName = path.basename(downloaded.filePath).toLowerCase();
+      identifiedDuplicate = libraryStore.findByIdentity(artist, title, info.id, (entry) => {
+        const playable = typeof entry.filename === 'string' && entry.filename.toLowerCase() !== downloadedName
+          && isUsableAudioFile(entry.filename, downloaded.outputDir);
+        if (!playable) {
+          if (!reservedMedia) reservedMedia = new Set();
+          for (const file of libraryStore.collectMediaFilenames(entry)) reservedMedia.add(file.toLowerCase());
+        }
+        return !options.isBatch || options.forceReplace || playable;
+      });
+    }
     // 播放暫存以影片 id 當檔名（videoId.副檔名），不改成「歌手 - 歌名」：暫存靠 id 找檔、淘汰。
-    const filename = options.playerCacheDir
-      ? path.basename(downloaded.filePath)
-      : this.renameToReadableFilename(downloaded.filePath, downloaded.outputDir, artist, title);
+    const originalFilename = path.basename(downloaded.filePath);
+    const reuseExisting = identifiedDuplicate && options.isBatch && !options.forceReplace;
+    const filename = options.playerCacheDir || (reuseExisting && !reservedMedia?.has(originalFilename.toLowerCase()))
+      ? originalFilename
+      : this.renameToReadableFilename(downloaded.filePath, downloaded.outputDir, artist, title, reservedMedia);
 
     try {
       this.requireDownloadedAudio(filename, downloaded.outputDir);
@@ -1027,11 +1056,10 @@ class AudioProcessor {
     // 完全擋不住（2026-09-08 實測：「北極雪」被兩個上傳各收一份）。這裡用「歌手+歌名」
     // 當第二層 key。批次匯入（播放清單）沒有人一直盯著，直接沿用既有那份、不重複落地；
     // 單首手動匯入交給呼叫端問使用者要「取代」還是「略過」，見 forceReplace。
-    const libraryStore = require('./library-store');
     // 重新下載（「清理音檔」後再加入清單、或按「重新下載」）：媒體庫已經有這支影片的記錄。
     // rememberImport 是 {...舊, ...新}，不處理的話使用者整理過的歌名／歌手、手動選或貼的歌詞
     // （連同改過的諧音，都在 parsedLyrics 裡）全被這次重新解析、重新搜尋的結果蓋掉。
-    const previous = typeof libraryStore.getEntry === 'function' ? libraryStore.getEntry(track.id) : null;
+    const previous = knownId ? previousById : libraryStore.getEntry?.(track.id);
     if (previous && previous.title) {
       Object.assign(track, {
         title: previous.title,
@@ -1052,7 +1080,7 @@ class AudioProcessor {
       });
     }
     // 重新下載是「補回同一筆」，不是新匯入：另一筆同名歌曲不算重複，不能被它吸走或取代。
-    const duplicate = restoreEntry ? null : libraryStore.findByIdentity(track.artist, track.title, track.id);
+    const duplicate = identifiedDuplicate !== undefined ? identifiedDuplicate : (restoreEntry ? null : libraryStore.findByIdentity(track.artist, track.title, track.id));
     if (duplicate && !options.forceReplace) {
       const referenced = libraryStore.getLibrary().some((entry) => libraryStore.collectMediaFilenames(entry).has(filename));
       if (!referenced && fs.existsSync(path.join(downloaded.outputDir, filename))) {
@@ -1217,14 +1245,7 @@ class AudioProcessor {
   // 這是播放器，不是純歌詞匯入器：沒有音檔不能回傳 success。
   // 否則前端會加入 filename=null 的項目，表面匯入成功卻永遠播不了。
   static requireDownloadedAudio(filename, outputDir = downloadsDir) {
-    let available = false;
-    if (typeof filename === 'string' && filename && path.basename(filename) === filename) {
-      try {
-        const info = fs.lstatSync(path.join(outputDir, filename));
-        available = info.isFile() && info.size > 0;
-      } catch (_) { /* missing/inaccessible output must never become success */ }
-    }
-    if (!available) {
+    if (!isUsableAudioFile(filename, outputDir)) {
       throw new Error('音訊下載失敗，歌曲未加入播放清單；請稍後重試或檢查 yt-dlp／cookies 設定。');
     }
     return filename;
@@ -2211,7 +2232,7 @@ class AudioProcessor {
    * 碰撞時在後面加一段短隨機碼（而非遞增序號），確保跨程序/跨刪檔都不重複。
    * 任何一步失敗（權限/佔用）都退回原始檔名，不讓匯入流程中斷。
    */
-  static renameToReadableFilename(filePath, outputDir, artist, title) {
+  static renameToReadableFilename(filePath, outputDir, artist, title, reservedMedia) {
     const originalFilename = path.basename(filePath);
     if (!title) return originalFilename;
 
@@ -2222,6 +2243,7 @@ class AudioProcessor {
     const ext = path.extname(filePath);
     const desiredBase = buildTrackFilename(artist, title, '');
     const idTaken = (base) => {
+      if (reservedMedia?.has((base + ext).toLowerCase())) return true;
       // 同一首歌重新匯入（原檔名就等於候選）不算碰撞，讓它就地更新同一筆。
       if (`${base}${ext}` === originalFilename) return false;
       if (fs.existsSync(path.join(outputDir, `${base}${ext}`))) return true;

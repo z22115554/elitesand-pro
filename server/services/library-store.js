@@ -695,17 +695,21 @@ function entryIdentityKey(entry) {
   return cached.key;
 }
 
-/** 找出「歌手+歌名」跟給定值相同、但 id 不同的既有記錄；找不到回 null。 */
-function findByIdentity(artist, title, excludeId) {
+/** 找第一筆同歌手、歌名但不同 id 的紀錄。若傳入 inspect，逐筆檢視所有同名版本，
+ * 讓匯入端能避開缺檔版本的檔名，並傳回第一筆被接受的版本。 */
+function findByIdentity(artist, title, excludeId, inspect) {
   const key = identityKey(artist, title);
   if (!key) return null;
   const exclude = excludeId != null ? String(excludeId) : null;
+  let first = null;
   for (const id of Object.keys(library)) {
     if (id === exclude) continue;
     const entry = library[id];
-    if (entryIdentityKey(entry) === key) return entry;
+    if (entryIdentityKey(entry) !== key) continue;
+    if (!inspect) return entry;
+    if (inspect(entry) && !first) first = entry;
   }
-  return null;
+  return first;
 }
 
 /**
