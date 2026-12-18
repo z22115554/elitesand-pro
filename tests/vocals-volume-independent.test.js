@@ -27,3 +27,80 @@ test('靜音的判斷：按過靜音且拉桿在 0；手動拖拉桿就解除', 
   // 手動拖拉桿（非 setVolumeTransient）會清掉靜音狀態
   assert.match(src, /if \(!transientVolumeChange\) volumeBeforeMute = null;/);
 });
+
+
+function muteFixture(initialVolume = 70, stored = null) {
+  const vm = require('node:vm');
+  const source = name => {
+    const start = src.indexOf('function ' + name + '() {');
+    assert.ok(start >= 0, name);
+    return src.slice(start, src.indexOf('\n  }', start) + 4);
+  };
+  const initStart = src.indexOf('  const INTENTIONAL_MUTE_KEY =');
+  const initEnd = src.indexOf('  // 靜音＝', initStart);
+  assert.ok(initStart >= 0 && initEnd > initStart);
+  return vm.runInNewContext(`
+    const desktopRouting = true;
+    const dom = { volumeSlider: { value: String(initialVolume) } };
+    let persisted = stored, vocal = 1;
+    const localStorage = {
+      getItem() { return persisted; },
+      setItem(_key, value) { persisted = value; },
+      removeItem() { persisted = null; },
+    };
+    function setVolumeTransient(value) {
+      dom.volumeSlider.value = String(value);
+      vocal = isVolumeMuted() ? 0 : 1;
+      return value;
+    }
+    ${src.slice(initStart, initEnd)}
+    ${source('isVolumeMuted')}
+    ${source('toggleMute')}
+    ({ read: () => ({ volume: Number(dom.volumeSlider.value), vocal, persisted, muted: isVolumeMuted() }),
+      toggle: toggleMute, selectMutedVolume: value => { volumeBeforeMute = value; },
+    });
+  `, { initialVolume, stored });
+}
+
+test('切到記憶 0% 的歌，在兩次靜音循環中都只恢復人聲', () => {
+  const f = muteFixture();
+  assert.equal(f.toggle(), 0);
+  f.selectMutedVolume(0);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(f.read().vocal, 0);
+    assert.equal(f.toggle(), 0);
+    assert.equal(f.read().vocal, 1);
+    assert.equal(f.read().muted, false);
+    assert.equal(f.read().persisted, null);
+    assert.equal(f.toggle(), 0);
+    assert.equal(f.read().muted, true);
+    assert.equal(f.read().persisted, '0');
+  }
+});
+
+test('非零音量仍原值恢復，重開只認儲存的有效靜音值，包括明確的 0', () => {
+  const normal = muteFixture(47);
+  assert.equal(normal.toggle(), 0);
+  assert.equal(normal.read().persisted, '47');
+  assert.equal(normal.toggle(), 47);
+  assert.equal(normal.read().vocal, 1);
+  const zero = muteFixture(0);
+  assert.equal(zero.read().muted, false);
+  assert.equal(zero.toggle(), 0);
+  assert.equal(zero.read().vocal, 0);
+  assert.equal(zero.read().persisted, '0');
+  for (const [stored, previous] of [['0', 0], ['47', 47]]) {
+    const restarted = muteFixture(70, stored);
+    assert.equal(restarted.read().muted, true);
+    assert.equal(restarted.read().volume, 0);
+    assert.equal(restarted.read().vocal, 0);
+    assert.equal(restarted.toggle(), previous);
+    assert.equal(restarted.read().vocal, 1);
+  }
+  for (const stored of [null, '', ' ', 'invalid', 'Infinity', '-1', '101']) {
+    const restarted = muteFixture(70, stored);
+    assert.equal(restarted.read().muted, false);
+    assert.equal(restarted.read().volume, 70);
+    assert.equal(restarted.read().vocal, 1);
+  }
+});

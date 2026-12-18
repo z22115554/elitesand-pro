@@ -2528,8 +2528,9 @@
   let volumeBeforeMute = null;
   if (desktopRouting) {
     try {
-      const stored = Number(localStorage.getItem(INTENTIONAL_MUTE_KEY));
-      if (stored > 0 && stored <= 100) volumeBeforeMute = stored;
+      const saved = localStorage.getItem(INTENTIONAL_MUTE_KEY);
+      const stored = Number(saved);
+      if (saved?.trim() && stored >= 0 && stored <= 100) volumeBeforeMute = stored;
     } catch (_) {}
   }
   function writeIntentionalMute() {
@@ -2560,15 +2561,16 @@
     if (!dom.volumeSlider) return null;
     const current = parseInt(dom.volumeSlider.value, 10);
     // 靜音／取消靜音不算「調這首歌的音量」，不寫記憶
-    if (current > 0) {
+    if (!isVolumeMuted()) {
       volumeBeforeMute = current;
       writeIntentionalMute();
       return setVolumeTransient(0);
     }
-    const restored = setVolumeTransient(volumeBeforeMute || 70);
+    // 換到記憶 0% 的歌時，解除靜音也只恢復人聲。先清旗標，讓同步 input 正確更新人聲增益。
+    const restored = volumeBeforeMute;
     volumeBeforeMute = null;
     writeIntentionalMute();
-    return restored;
+    return setVolumeTransient(restored);
   }
 
   if (dom.normalizationToggle) {
