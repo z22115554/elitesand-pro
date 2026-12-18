@@ -38,7 +38,8 @@
     scene: '',
     rects: new Map(),   // path -> { x, y, w, h } | null（場景裡找不到）
     rectsAt: 0,
-    format: 'jpg',
+    format: null,
+    retryFormat: null,
   };
 
   function wraps() {
@@ -168,12 +169,27 @@
       imageWidth: Math.max(8, Math.min(4096, Math.round(width))),
       imageCompressionQuality: 60,
     });
+    // 兩種格式都失敗可能只是場景被移除。恢復前每輪只試一種，避免一直打兩次。
+    const retry = state.retryFormat;
+    const format = retry || state.format || 'jpg';
+    if (retry) state.retryFormat = format === 'jpg' ? 'png' : 'jpg';
     try {
-      return (await ask(state.format)).imageData;
+      const image = (await ask(format)).imageData;
+      if (image) {
+        if (format === 'jpg') state.format = 'jpg';
+        state.retryFormat = null;
+      }
+      return image;
     } catch (e) {
-      if (state.format === 'png') throw e;
-      state.format = 'png'; // 有些 OBS 建置不支援 jpg
-      return (await ask('png')).imageData;
+      if (retry || state.format === 'png') throw e;
+      // 曾拿過 JPG 就先重試 JPG；尚未確認支援時，維持下一輪先試 PNG。
+      state.retryFormat = state.format || 'png';
+      const image = (await ask('png')).imageData;
+      if (image) {
+        state.format = 'png'; // 有些 OBS 建置不支援 jpg
+        state.retryFormat = null;
+      }
+      return image;
     }
   }
 

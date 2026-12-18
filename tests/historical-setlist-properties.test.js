@@ -1004,6 +1004,70 @@ test('Twitch real session events clear old queue progress only on a genuinely ne
 });
 
 
+// The preview uses a cached program scene for several frames. If OBS removes it, both
+// formats may fail on the same tick even when the replacement scene supports JPG.
+function obsPreviewFrames() {
+  let next, scene, accept;
+  const calls = [], backdrop = { style: {} };
+  const toggle = { setAttribute: noop };
+  const wrap = {
+    isConnected: true, offsetParent: {}, clientWidth: 640,
+    getBoundingClientRect: () => ({ width: 640, height: 360, top: 0, bottom: 360 }),
+    classList: { add: noop, toggle: noop, contains: () => false },
+    querySelector(sel) { return sel.endsWith('-toggle') ? toggle : sel.endsWith('-backdrop') ? backdrop : null; },
+  };
+  const obs = {
+    on: noop, isConnected: () => true,
+    async request(type, args) {
+      if (type === 'GetCurrentProgramScene') return { currentProgramSceneName: scene };
+      if (type !== 'GetSourceScreenshot') return {};
+      calls.push([args.sourceName, args.imageFormat]);
+      if (args.sourceName !== scene || !accept.includes(args.imageFormat)) throw new Error('Unavailable');
+      return { imageData: scene + '.' + args.imageFormat };
+    },
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../public/js/obs-live-backdrop'), 'utf8'), {
+    window: { ObsWs: obs, innerHeight: 720, addEventListener: noop },
+    document: { visibilityState: 'visible', addEventListener: noop,
+      querySelectorAll: (sel) => sel === '.setlist-preview-wrap' ? [wrap] : [] },
+    localStorage: { getItem: () => null }, Date: { now: () => 100000 }, clearTimeout: noop,
+    setTimeout(fn, ms) { next = { fn, ms }; return 1; },
+  });
+  return async (name, support = ['jpg', 'png']) => {
+    scene = name;
+    accept = support;
+    calls.length = 0;
+    const timer = next;
+    next = null;
+    assert.equal(timer.ms, 500);
+    await timer.fn();
+    return { calls: calls.slice(), image: backdrop.style.backgroundImage };
+  };
+}
+
+test('an OBS scene swap that loses both screenshots does not pin the preview to PNG', async () => {
+  const frame = obsPreviewFrames();
+  assert.equal((await frame('A')).image, 'url("A.jpg")');
+  const missing = await frame('B');
+  assert.deepEqual(missing.calls, [['A', 'jpg'], ['A', 'png']]);
+  assert.equal(missing.image, 'url("A.jpg")');
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(await frame('B'), { calls: [['B', 'jpg']], image: 'url("B.jpg")' });
+  }
+});
+
+test('OBS keeps the working PNG fallback and bounds requests during a prolonged outage', async () => {
+  const png = obsPreviewFrames();
+  assert.equal((await png('A', ['png'])).image, 'url("A.png")');
+  assert.deepEqual((await png('A', ['png'])).calls, [['A', 'png']]);
+  const recovering = obsPreviewFrames();
+  assert.equal((await recovering('A', [])).calls.length, 2);
+  for (let i = 0; i < 6; i++) assert.equal((await recovering('A', [])).calls.length, 1);
+  assert.equal((await recovering('A', ['png'])).image, 'url("A.png")');
+  assert.equal((await recovering('A', ['png'])).image, 'url("A.png")');
+  assert.deepEqual((await recovering('A', ['png'])).calls, [['A', 'png']]);
+});
+
 test('OBS reports unknown without ending the session on failed, reconnecting, or incomplete status replies', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-websocket.js'), 'utf8');
   const watchStart = source.indexOf('  function parseTimecodeMs(');
