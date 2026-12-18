@@ -1000,6 +1000,87 @@ test('KTV and dialogue bubbles preserve overlapping voices after forward play an
   }
 });
 
+test('dialogue bubbles reveal the entire written syllable at its first point without shifting later words', () => {
+  for (const first of ['カ\u3099', 'ก\u0e49', 'a\u0302\u0301', 'e\u0301', '가', '👩🏽‍🎤', '🌊', '花']) {
+    const { template, context } = motionTemplate('typewriter', { requestAnimationFrame: (fn) => fn() });
+    const holder = fakeNode();
+    const lines = [
+      { time: 1000, text: first + '水光', words: [
+        { text: first, start: 0, duration: 700 },
+        { text: '水', start: 700, duration: 360 },
+        { text: '光', start: 1200, duration: 600 },
+      ] },
+      { time: 3500, text: '次' },
+    ];
+    const ctx = { getLyrics: () => lines, kernel: vm.runInContext('LyricMotion', context) };
+    template.mount(holder, ctx);
+    template.onLyricsLoaded();
+    const visible = () => holder.children[0].children[0].children[0].children
+      .filter((n) => n.classList.contains('on')).map((n) => n.textContent);
+    for (const [ms, expected] of [[1000, [first]], [1699, [first]], [1700, [first, '水']], [2199, [first, '水']], [2200, [first, '水', '光']]]) {
+      template.onFrame(ms, ctx);
+      assert.deepEqual(visible(), expected);
+    }
+    template.onSeek(1110, ctx);
+    assert.deepEqual(visible(), [first]);
+    template.onSeek(1900, ctx);
+    assert.deepEqual(visible(), [first, '水']);
+  }
+});
+
+test('dialogue bubbles keep grouped timing when a second voice enters after the first', () => {
+  const { template, context } = motionTemplate('typewriter', { requestAnimationFrame: (fn) => fn() });
+  const holder = fakeNode();
+  const lines = [
+    { time: 1000, singer: 'a', text: 'カ\u3099ラ', words: [
+      { text: 'カ', start: 0, duration: 120 },
+      { text: '\u3099', start: 120, duration: 300 },
+      { text: 'ラ', start: 810, duration: 430 },
+    ] },
+    { time: 1250, singer: 'b', text: 'a\u0302\u0301!', words: [
+      { text: 'a\u0302\u0301', start: 0, duration: 850 }, { text: '!', start: 850, duration: 100 },
+    ] },
+    { time: 3400, text: '次' },
+  ];
+  const ctx = { getLyrics: () => lines, kernel: vm.runInContext('LyricMotion', context) };
+  const visible = () => holder.children[0].children.map((b) => b.children[0].children
+    .filter((n) => n.classList.contains('on')).map((n) => n.textContent).join(''));
+  template.mount(holder, ctx);
+  template.onLyricsLoaded();
+  template.onFrame(1010, ctx);
+  assert.deepEqual(visible(), ['カ\u3099']);
+  template.onFrame(1320, ctx);
+  assert.deepEqual(visible(), ['カ\u3099', 'a\u0302\u0301']);
+  template.onFrame(1810, ctx);
+  assert.deepEqual(visible(), ['カ\u3099ラ', 'a\u0302\u0301']);
+  template.onSeek(1500, ctx);
+  assert.deepEqual(visible(), ['カ\u3099', 'a\u0302\u0301']);
+});
+
+test('dialogue bubbles do not advance an overlapping next word past a grouped point', () => {
+  const { template, context } = motionTemplate('typewriter', { requestAnimationFrame: (fn) => fn() });
+  const holder = fakeNode();
+  const lines = [
+    { time: 1000, text: 'e\u0301B！', words: [
+      { text: 'e\u0301', start: 0, duration: 1000 },
+      { text: 'B', start: 300, duration: 900 },
+      { text: '！', start: 320, duration: 30 },
+    ] },
+    { time: 2800, text: '次' },
+  ];
+  const ctx = { getLyrics: () => lines, kernel: vm.runInContext('LyricMotion', context) };
+  const visible = () => holder.children[0].children[0].children[0].children
+    .filter((n) => n.classList.contains('on')).map((n) => n.textContent);
+  template.mount(holder, ctx);
+  template.onLyricsLoaded();
+  template.onFrame(1300, ctx);
+  assert.deepEqual(visible(), ['e\u0301']);
+  template.onFrame(1500, ctx);
+  assert.deepEqual(visible(), ['e\u0301', 'B', '！']);
+  template.onSeek(1499, ctx);
+  assert.deepEqual(visible(), ['e\u0301']);
+});
+
 test('classic style effects all observe the one selected snapshot during rapid changes', () => {
   const choose = randomFor(0x6d4535a7);
   const source = read('karaoke.js');

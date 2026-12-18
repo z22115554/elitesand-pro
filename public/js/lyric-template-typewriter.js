@@ -159,6 +159,30 @@
     return chars.map((_, i) => start + per * i);
   }
 
+  let bubbleSegmenter;
+  function bubbleTyping(line, lines, idx, kernel, endHint) {
+    const text = String(line.text || '');
+    const starts = charStartsFor(line, lines, idx, kernel, endHint);
+    if (bubbleSegmenter === undefined) {
+      try { bubbleSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' }); }
+      catch (_) { bubbleSegmenter = null; }
+    }
+    const chars = bubbleSegmenter
+      ? Array.from(bubbleSegmenter.segment(text), (part) => part.segment)
+      : Array.from(text);
+    if (chars.length === starts.length) return { chars, starts };
+
+    // paintEntry 遇到未到的碼點就停止。字形在原首碼點可見時補全，
+    // 但其餘碼點的門檻仍限制後字（詞的時間可能重疊）。
+    let point = 0, gate = -Infinity;
+    const grouped = chars.map((glyph) => {
+      const start = Math.max(gate, starts[point]);
+      for (const _ of glyph) gate = Math.max(gate, starts[point++]);
+      return start;
+    });
+    return { chars, starts: grouped };
+  }
+
   function buildBubble(line, lines, idx, kernel, instant, endHint) {
     const side = sideForLine(line, idx);
     const bubble = document.createElement('div');
@@ -166,7 +190,8 @@
     const body = document.createElement('div');
     body.className = 'tw-body';
     const charEls = [];
-    for (const ch of Array.from(String(line.text || ''))) {
+    const typing = bubbleTyping(line, lines, idx, kernel, endHint);
+    for (const ch of typing.chars) {
       const s = document.createElement('span');
       s.className = 'tw-ch';
       s.textContent = ch;
@@ -191,7 +216,7 @@
       side,
       bubble,
       charEls,
-      charStartMs: charStartsFor(line, lines, idx, kernel, endHint),
+      charStartMs: typing.starts,
       shown: -1,
     };
   }
@@ -380,7 +405,7 @@
       if (prevEntry && !prevEntry.isSticker && prevEntry.idx === cur - 1
         && !prevEntry.pairMate && concurrentNext(lines, cur - 1) === cur) {
         const end = pairEndMs(lines, cur);
-        prevEntry.charStartMs = charStartsFor(lines[cur - 1], lines, cur - 1, kernel, end);
+        prevEntry.charStartMs = bubbleTyping(lines[cur - 1], lines, cur - 1, kernel, end).starts;
         prevEntry.shown = -1;
         prevEntry.bubble.classList.remove('tw-done');
         const second = buildBubble(lines[cur], lines, cur, kernel, true, end);
