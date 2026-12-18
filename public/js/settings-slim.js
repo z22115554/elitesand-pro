@@ -197,7 +197,8 @@
         heading.textContent = T('settingsSlim.searchHeading', { q: query.trim() });
         overview.hidden = true;
         cardCat.forEach((cat, card) => {
-          const hit = haystack(card).includes(q);
+          // 裝置不支援的卡片會有 hidden；不要把它算成看不到的搜尋結果。
+          const hit = !card.hidden && haystack(card).includes(q);
           card.classList.toggle('sslim-off', !hit);
           if (hit) { visibleCards += 1; if (card.tagName === 'DETAILS') card.open = true; }
         });

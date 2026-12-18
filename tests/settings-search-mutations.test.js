@@ -85,3 +85,40 @@ test('locale changes still refresh the search index and overview', () => {
   assert.equal(ui.renders(), 1);
   assert.equal(ui.reads(), 2);
 });
+
+test('settings search counts only cards available on this device', () => {
+  function card(text, hidden) {
+    return {
+      text, hidden, classList: {
+        off: true,
+        toggle(name, value) { assert.equal(name, 'sslim-off'); this.off = value; },
+      },
+    };
+  }
+  const desktopOnly = card('AI component location 固定詞', true);
+  const ordinary = card('FFmpeg available 固定詞', false);
+  const cardCat = new Map([[desktopOnly, 'components'], [ordinary, 'components']]);
+  const heading = {}, sub = { classList: { toggle() {} } }, empty = {}, overview = {};
+  const vmSource = source.slice(source.indexOf('    function render()'), source.indexOf('    // 搜尋比對五種語言'));
+  const ui = vm.runInNewContext(`
+    let query, current = 'overview';
+    ${vmSource}
+    ({ search(value) { query = value; render(); } })
+  `, {
+    cardCat, heading, sub, empty, overview, rows: [], catButtons: [],
+    T: (_key, values) => values?.n ?? values?.q ?? '-',
+    haystack: (node) => node.text.toLowerCase(),
+  });
+  function check(q, count, hiddenBySearch) {
+    ui.search(q);
+    assert.equal(sub.textContent, count);
+    assert.equal(empty.hidden, count > 0);
+    assert.deepEqual([desktopOnly.classList.off, ordinary.classList.off], hiddenBySearch);
+  }
+  check('AI component location', 0, [true, true]);
+  check('固定詞', 1, [true, false]);
+  desktopOnly.hidden = false;
+  check('固定詞', 2, [false, false]); // previously filtered CSS must not count as device hidden
+  desktopOnly.hidden = true;
+  check('FFmpeg', 1, [true, false]);
+});
