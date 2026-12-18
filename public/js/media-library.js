@@ -549,20 +549,41 @@
       updateRangeFill(seekEl);
       timeEl.textContent = `${fmtClock(instEl.currentTime)} / ${fmtClock(instEl.duration)}`;
     });
-    instEl.addEventListener('ended', () => {
+    // 一次試聽共用兩軌。已暫停或重試時，上一輪 play() 的遲到失敗不得停掉新一輪。
+    let previewRun = null;
+    function stopPreview() {
+      previewRun = null;
+      instEl.pause();
       vocalsEl.pause();
       playBtn.textContent = '▶';
-    });
+      playBtn.setAttribute('aria-label', tr('播放試聽'));
+    }
+    function failPreview(run, audio, error) {
+      if (!run || run !== previewRun) return;
+      stopPreview();
+      if (!panel.isConnected) return;
+      const code = audio.error?.code;
+      const track = audio === instEl ? '伴奏' : '人聲';
+      console.warn('[LibraryPreview]', track, code || error?.name || 'play');
+      toast(tx(code ? 'library.preview.readFailed' : 'library.preview.playFailed', { track: tr(track) }), 'warning');
+    }
+    instEl.addEventListener('ended', stopPreview);
+    const tracks = [instEl, vocalsEl];
+    for (const audio of tracks) {
+      audio.addEventListener('error', () => failPreview(previewRun, audio));
+    }
 
     playBtn.addEventListener('click', () => {
-      if (instEl.paused) {
-        vocalsEl.currentTime = instEl.currentTime;
-        Promise.all([instEl.play(), vocalsEl.play()]).catch(() => { /* 靜默：可能撞上 autoplay 限制 */ });
-        playBtn.textContent = '⏸';
-      } else {
-        instEl.pause();
-        vocalsEl.pause();
-        playBtn.textContent = '▶';
+      if (previewRun) return stopPreview();
+      const run = {};
+      previewRun = run;
+      const failed = tracks.find(audio => audio.error);
+      if (failed) return failPreview(run, failed);
+      vocalsEl.currentTime = instEl.currentTime;
+      playBtn.textContent = '⏸';
+      playBtn.setAttribute('aria-label', tx('library.preview.pause'));
+      for (const audio of tracks) {
+        audio.play().catch(error => failPreview(run, audio, error));
       }
     });
 

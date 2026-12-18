@@ -16,6 +16,69 @@ function cut(src, start, end) {
 const ingester = cut(read('ai-separation-client.js'), '  function normalizePercent(value, stage)', "  SocketClient.on('separation:progress', ingest)");
 const subscriber = cut(read('media-library.js'), '  window.AiSeparation?.subscribe((data)', '  // 媒體庫列採事件代理：');
 
+function preview() {
+  const source = cut(read('media-library.js'), "    instEl.addEventListener('timeupdate'", "    seekEl.addEventListener('input'");
+  const target = () => ({
+    addEventListener(type, fn) { this[type + 'Event'] = fn; },
+    setAttribute(name, value) { this[name] = value; },
+    paused: true, currentTime: 0,
+    pause() { this.paused = true; },
+    play() { this.paused = false; return Promise.resolve(); },
+  });
+  const instEl = target(), vocalsEl = target(), playBtn = target(), panel = { isConnected: true };
+  const notices = [];
+  vm.runInNewContext(source, {
+    instEl, vocalsEl, playBtn, panel, tr: value => value, tx: (key, vars) => [key, vars?.track],
+    toast: message => notices.push(message), console: { warn() {} },
+  });
+  return { instEl, vocalsEl, playBtn, panel, notices };
+}
+
+test('試聽前伴奏已讀取失敗不單播人聲；播放途中人聲出錯只提示一次並停兩軌', () => {
+  const { instEl, vocalsEl, playBtn, notices } = preview();
+  instEl.error = { code: 4 };
+  playBtn.clickEvent();
+  assert.ok(instEl.paused && vocalsEl.paused);
+  assert.deepEqual(notices, [['library.preview.readFailed', '伴奏']]);
+  instEl.error = null;
+  instEl.currentTime = 4;
+  playBtn.clickEvent();
+  assert.equal(vocalsEl.currentTime, 4);
+  assert.ok(!instEl.paused && !vocalsEl.paused);
+  vocalsEl.error = { code: 3 };
+  vocalsEl.errorEvent();
+  instEl.errorEvent();
+  assert.ok(instEl.paused && vocalsEl.paused);
+  assert.equal(playBtn.textContent, '▶');
+  assert.deepEqual(notices.slice(1), [['library.preview.readFailed', '人聲']]);
+});
+
+test('試聽遭拒可重試，舊輪遲回不影響新輪；自然結束與關閉不誤報', async () => {
+  const { instEl, vocalsEl, playBtn, panel, notices } = preview();
+  const normal = vocalsEl.play;
+  vocalsEl.play = () => Promise.reject(new Error('rejected'));
+  playBtn.clickEvent();
+  await Promise.resolve();
+  assert.ok(instEl.paused && vocalsEl.paused);
+  assert.deepEqual(notices, [['library.preview.playFailed', '人聲']]);
+  let reject;
+  vocalsEl.play = () => new Promise((_, fail) => { reject = fail; });
+  playBtn.clickEvent();
+  playBtn.clickEvent();
+  vocalsEl.play = normal;
+  playBtn.clickEvent();
+  reject(new Error('previous play'));
+  await Promise.resolve();
+  assert.ok(!instEl.paused && !vocalsEl.paused);
+  instEl.endedEvent();
+  assert.ok(instEl.paused && vocalsEl.paused);
+  vocalsEl.play = () => Promise.reject(new Error('closed'));
+  playBtn.clickEvent();
+  panel.isConnected = false;
+  await Promise.resolve();
+  assert.equal(notices.length, 1);
+});
+
 function fixture(viewMode, { visible = true, focusCancel = false } = {}) {
   const item = { id: 'test-song', separationStatus: 'processing' };
   const other = { id: 'other-song', separationStatus: 'processing' };
