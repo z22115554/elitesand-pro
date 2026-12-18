@@ -8,6 +8,33 @@ const path = require('path');
 
 const src = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
 
+test('調整預設音量仍會儲存，但只在未靜音且本首沒有記憶音量時影響當前輸出', () => {
+  const start = src.indexOf("  if (defaultVolumeSlider) {\n    defaultVolumeSlider.addEventListener('input',");
+  const end = src.indexOf('\n  }', start);
+  assert.ok(start >= 0 && end > start, '要有預設音量 input 處理器');
+
+  const defaultVolume = track => {
+    const events = [];
+    let input, muted = true;
+    const slider = { value: '93', addEventListener(name, fn) { assert.equal(name, 'input'); input = fn; } };
+    require('node:vm').runInNewContext(src.slice(start, end + 4), {
+      defaultVolumeSlider: slider, endChristmasVolume() {},
+      AudioProcessor: { setDefaultVolume: value => events.push(['save', value]) },
+      currentLoadedTrack: () => track, isVolumeMuted: () => muted,
+      setVolumeTransient: value => events.push(['apply', value]), renderTrackVolumeMemory() {},
+    });
+    input();
+    assert.deepEqual(events.splice(0), [['save', .93]], '靜音中只儲存');
+    muted = false;
+    slider.value = '0';
+    input(); // 伴奏 0% 本身不是整體靜音，仍是有效的預設設定。
+    const expected = [['save', 0]];
+    if (track?.volume == null) expected.push(['apply', 0]);
+    assert.deepEqual(events, expected);
+  };
+  for (const track of [null, {}, { volume: 0 }, { volume: 42 }]) defaultVolume(track);
+});
+
 test('人聲總增益不跟伴奏音量走，只跟靜音狀態', () => {
   assert.doesNotMatch(src, /vocalsMasterGain\.gain\.value\s*=\s*vol\b/, '不可把伴奏音量套到人聲');
   assert.doesNotMatch(src, /vocalsMasterGain\.gain\.value\s*=\s*stGain/, '建立人聲鏈時也不可沿用伴奏音量');

@@ -2695,9 +2695,9 @@
       endChristmasVolume();
       const pct = Math.max(0, Math.min(100, parseInt(defaultVolumeSlider.value, 10) || 0));
       if (typeof AudioProcessor !== 'undefined' && AudioProcessor.setDefaultVolume) AudioProcessor.setDefaultVolume(pct / 100);
-      // 目前這首沒記憶音量時，跟著預設音量即時變化
+      // 改預設值不等於解除靜音，保留目前這首的靜音與復原音量。
       const track = currentLoadedTrack();
-      if (!(track && typeof track.volume === 'number')) setVolumeTransient(pct);
+      if (!isVolumeMuted() && !(track && typeof track.volume === 'number')) setVolumeTransient(pct);
       renderTrackVolumeMemory();
     });
   }
