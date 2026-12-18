@@ -1193,6 +1193,83 @@ test('columnflow placement has the same geometry and early fades as the pre-opti
   assert.equal(hash, '1902c4c2b9f4d9a136f4d472b6f09b7e9b1736cac9922160523c9ff8d6ccd51e');
 });
 
+test('Aura keeps the same word nodes and animation phase when the mounted stage shrinks', () => {
+  function stage(width, height) {
+    let observer;
+    let now = 0;
+    const { template, context } = motionTemplate('aura', {
+      performance: { now: () => now },
+      ResizeObserver: class {
+        constructor(cb) { observer = this; this.cb = cb; }
+        observe(target) { this.target = target; }
+        disconnect() { this.disconnected = true; }
+      },
+    });
+    let measured = 0;
+    vm.runInContext('LyricMotion', context).measureCharOffsets = (text, font) => {
+      measured++;
+      const px = parseFloat(font.split(' ')[1]);
+      return Array.from({ length: Array.from(text).length + 1 }, (_, i) => i * px);
+    };
+    const text = '遠處的星光映在安靜的湖面';
+    const lines = [{ text, time: 1000, duration: 8400,
+      words: Array.from(text, (text, i) => ({ text, start: i * 700, duration: 700 })) }];
+    const ctx = { getLyrics: () => lines, isFastMode: () => false };
+    const container = fakeNode();
+    template.mount(container, ctx);
+    const root = container.children[0];
+    Object.assign(root, { clientWidth: width, clientHeight: height, isConnected: true });
+    template.onLineChange(-1, 0, ctx);
+    const line = root.children.find(el => el.className === 'aura-line');
+    const words = () => line.children.filter(el => el.className === 'ms-word');
+    return {
+      frame(t) { now += 16; template.onFrame(t, ctx); },
+      measured: () => measured,
+      resize(w, h) {
+        root.clientWidth = w;
+        root.clientHeight = h;
+        observer?.cb([{ target: root }]);
+      },
+      snapshot() {
+        return [line.style.fontSize, line.style.opacity, line.style.transform, ...words().map(el => [
+          el.children[0].textContent, el.style.visibility, el.style.transform, el.children[0].style.opacity,
+          el.children[0].style.color, ...el.children[1].children.map(span => span.style.textShadow),
+        ])];
+      },
+      nodes() { return [root.children.find(el => el.className === 'aura-line'), ...words()]; },
+      close() {
+        assert.equal(observer.target, root);
+        template.destroy();
+        assert.equal(observer.disconnected, true);
+      },
+    };
+  }
+  const resized = stage(1044, 504);
+  const fixed = stage(468, 252);
+  const nodes = resized.nodes();
+  for (let t = 1000; t <= 5450; t += 16) { resized.frame(t); fixed.frame(t); }
+  const before = resized.snapshot();
+  assert.notDeepEqual(before, fixed.snapshot());
+  const initial = resized.measured();
+  resized.resize(0, 0);
+  assert.equal(resized.measured(), initial);
+  assert.deepEqual(resized.snapshot(), before);
+  resized.resize(468, 252);
+  assert.deepEqual(resized.snapshot(), fixed.snapshot()); // no new frame while paused
+  resized.nodes().forEach((node, i) => assert.equal(node, nodes[i]));
+  const after = resized.measured();
+  assert.ok(after > initial);
+  resized.resize(468, 252);
+  assert.equal(resized.measured(), after);
+  resized.frame(5460);
+  fixed.frame(5460);
+  assert.deepEqual(resized.snapshot(), fixed.snapshot());
+  resized.close();
+  resized.resize(920, 550);
+  assert.deepEqual(resized.snapshot(), fixed.snapshot());
+  fixed.close();
+});
+
 test('particle callbacks skip detached glyphs and columnflow fits the measured line inside its planned box', () => {
   const choose = randomFor(0x33e45024);
   const source = read('karaoke.js');

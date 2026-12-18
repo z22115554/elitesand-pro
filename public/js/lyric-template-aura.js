@@ -34,6 +34,7 @@
   let rootEl = null;
   let safeZoneGuide = null; // 中央安全區可視化（左右分散時），見 lyric-motion-kernel.js
   let current = null;       // 目前行的完整狀態 { lineEl, words:[wordState], tempo, layout, lineIndex }
+  let sizeObserver = null;
   let lastFrameNow = null;
   let colorsCache = { base: '#ffffff', active: '#ffd6a5' };
   let intensity = 'normal';
@@ -465,6 +466,54 @@
     });
   }
 
+  function positionWord(w, centerX, focusY) {
+    const { anim: a, pl } = w;
+    // transform：值先量化（x/y 1px、rot 0.5°、scale 0.004）再 diff——
+    // 收斂尾巴/慢速漂移的微小變化不再逐幀觸發大圖層重合成
+    const qx = Math.round(centerX + pl.x + pl.driftX * a.drift);
+    const qy = Math.round(focusY + pl.y + pl.driftY * a.drift + a.lift - pl.height * 0.42);
+    const qr = Math.round(a.rot * 2) / 2;
+    const qs = Math.round(a.scale * 250) / 250;
+    const tf = `translate3d(${qx}px,${qy}px,0) rotate(${qr}deg) scale(${qs})`;
+    if (tf !== w.lastTransform) { w.outer.style.transform = tf; w.lastTransform = tf; }
+  }
+
+  function paintGlow(gs, peakPx) {
+    const v = gs.lastBucket / 12;
+    gs.el.style.textShadow = v <= 0.01 ? 'none'
+      : `0 0 ${Math.round(peakPx * 0.5)}px ${colorAlpha(colorsCache.active, Math.min(0.95, v))}, 0 0 ${peakPx}px ${colorAlpha(colorsCache.active, Math.min(0.85, v * 0.85))}`;
+  }
+
+  function resizeLine(entries) {
+    if (!current || !rootEl || current.lineEl.parentNode !== rootEl
+        || !entries.some(entry => entry.target === rootEl)
+        || !rootEl.isConnected || !rootEl.clientWidth || !rootEl.clientHeight) return;
+    const { width } = LyricMotion.layoutViewport(rootEl, current.lineIndex);
+    const height = rootEl.clientHeight;
+    if (width === current.rootW && height === current.rootH) return;
+
+    // 暫停時也能重新落位；沿用本行的詞序與動畫進度，不走 seek、換行或進場。
+    const { words } = current;
+    const oldFont = current.layout.fontPx;
+    if (width !== current.rootW) {
+      current.layout = buildLayout(current.line, words.map(w => w.pl.dw), width);
+      current.lineEl.style.fontSize = `${current.layout.fontPx}px`;
+    }
+    current.rootW = width;
+    current.rootH = height;
+    const { placements, fontPx } = current.layout;
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      w.pl = placements[i];
+      if (w.anim && !w.hidden) positionWord(w, width / 2, height * 0.42);
+      if (fontPx !== oldFont) {
+        for (const gs of w.glowSpans) {
+          if (gs.lastBucket > 0) paintGlow(gs, Math.round(fontPx * 0.5));
+        }
+      }
+    }
+  }
+
   // ─── 逐幀更新（指數平滑 + diff-write）───
 
   function frame(timeMs, ctx) {
@@ -527,8 +576,8 @@
         : phase === 'live' ? (tempo.snapReveal ? pl.scale : pl.scale * LIVE_SCALE)
           : pl.scale;
       const targetRot = phase === 'done' && !tempo.snapReveal ? pl.doneSpin * driftP : 0;
-      const targetX = centerX + pl.x + (phase === 'done' ? pl.driftX * driftP : 0);
-      const targetY = focusY + pl.y + (phase === 'done' ? pl.driftY * driftP : 0);
+      // 只平滑相對幾何的量，讓視窗改變時能原樣保留外漂與入場的剩餘位移。
+      const targetDrift = phase === 'done' ? driftP : 0;
       const targetAlpha = phase === 'pending' ? 0 : phase === 'live' ? 1 : (tempo.snapReveal ? 0 : DONE_ALPHA);
       const targetMix = inkMix(timeMs, dw, tempo);
       const targetGlow = glowLevel(timeMs, dw, tempo);
@@ -538,8 +587,8 @@
       if (!a || fast) {
         const startAtTarget = fast || (tempo.snapReveal && timeMs >= dw.startMs);
         a = w.anim = {
-          x: startAtTarget ? targetX : centerX + pl.x,
-          y: startAtTarget ? targetY : focusY + pl.y + 10,
+          drift: startAtTarget ? targetDrift : 0,
+          lift: startAtTarget ? 0 : 10,
           rot: startAtTarget ? targetRot : 0,
           scale: startAtTarget ? targetScale : pl.scale * 0.86,
           alpha: startAtTarget ? targetAlpha : 0,
@@ -547,8 +596,8 @@
           glow: startAtTarget ? targetGlow : 0,
         };
       }
-      a.x = mixNum(a.x, targetX, kT);
-      a.y = mixNum(a.y, targetY, kT);
+      a.drift = mixNum(a.drift, targetDrift, kT);
+      a.lift = mixNum(a.lift, 0, kT);
       a.rot = mixNum(a.rot, targetRot, kT);
       a.scale = mixNum(a.scale, targetScale, kT);
       a.alpha = mixNum(a.alpha, targetAlpha, kV);
@@ -563,14 +612,7 @@
       }
       if (w.hidden) { w.outer.style.visibility = 'visible'; w.hidden = false; }
 
-      // transform：值先量化（x/y 1px、rot 0.5°、scale 0.004）再 diff——
-      // 收斂尾巴/慢速漂移的微小變化不再逐幀觸發大圖層重合成
-      const qx = Math.round(a.x);
-      const qy = Math.round(a.y - pl.height * 0.42);
-      const qr = Math.round(a.rot * 2) / 2;
-      const qs = Math.round(a.scale * 250) / 250;
-      const tf = `translate3d(${qx}px,${qy}px,0) rotate(${qr}deg) scale(${qs})`;
-      if (tf !== w.lastTransform) { w.outer.style.transform = tf; w.lastTransform = tf; }
+      positionWord(w, centerX, focusY);
 
       const opacityStr = a.alpha.toFixed(2);
       if (opacityStr !== w.lastOpacity) { w.body.style.opacity = opacityStr; w.lastOpacity = opacityStr; }
@@ -587,9 +629,7 @@
         const bucket = Math.round(clamp(level, 0, 1) * 12);
         if (bucket !== gs.lastBucket) {
           gs.lastBucket = bucket;
-          const v = bucket / 12;
-          gs.el.style.textShadow = v <= 0.01 ? 'none'
-            : `0 0 ${Math.round(peakPx * 0.5)}px ${colorAlpha(colorsCache.active, Math.min(0.95, v))}, 0 0 ${peakPx}px ${colorAlpha(colorsCache.active, Math.min(0.85, v * 0.85))}`;
+          paintGlow(gs, peakPx);
         }
       }
     }
@@ -610,6 +650,10 @@
       current = null;
       lastFrameNow = null;
       safeZoneGuide = LyricMotion.mountStageSafeZoneGuide(rootEl);
+      if (typeof ResizeObserver === 'function') {
+        sizeObserver = new ResizeObserver(resizeLine);
+        sizeObserver.observe(rootEl);
+      }
     },
 
     onSettings(settings, ctx) {
@@ -633,6 +677,7 @@
     },
 
     destroy() {
+      if (sizeObserver) { sizeObserver.disconnect(); sizeObserver = null; }
       if (current && typeof gsap !== 'undefined') gsap.killTweensOf(current.lineEl);
       if (safeZoneGuide) { safeZoneGuide.destroy(); safeZoneGuide = null; }
       if (rootEl && rootEl.parentNode) rootEl.parentNode.removeChild(rootEl);
