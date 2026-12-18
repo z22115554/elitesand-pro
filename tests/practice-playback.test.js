@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const Core = require('./practice-pitch-probe');
 const { loadSignalsmith } = require('./helpers/playback-worklet-harness');
 
-function fixture({ signalsmith = true, audio: source, sampleRate = 48000 } = {}) {
+function fixture({ signalsmith = true, audio: source, sampleRate = 48000, transferLoad } = {}) {
   let Processor;
   const scope = vm.createContext({ Float32Array, Float64Array, Math, Number, sampleRate, currentFrame: 0,
     AudioWorkletProcessor: class { constructor() { this.port = { postMessage() {} }; } },
@@ -29,7 +29,9 @@ function fixture({ signalsmith = true, audio: source, sampleRate = 48000 } = {})
       this.disconnected = false;
       this.processor = new Processor(); this.messages = [];
       this.port = {
-        postMessage: data => this.processor.port.onmessage({ data }),
+        postMessage: (data, transfer) => this.processor.port.onmessage({
+          data: data.type === 'load' && transferLoad ? transferLoad(data, transfer) : data,
+        }),
         closed: false, close() { this.closed = true; }, onmessage: null,
       };
       this.processor.port.postMessage = data => { this.messages.push(data); this.port.onmessage?.({ data }); };
@@ -59,6 +61,37 @@ function fixture({ signalsmith = true, audio: source, sampleRate = 48000 } = {})
   }
   return { create, render, context, nodes };
 }
+
+test('PCM handoff transfers only whole isolated channels and keeps the old copy fallback', async () => {
+  const whole = () => Float32Array.of(.25, -.5, .75);
+  for (const kind of ['mono', 'stereo', 'subarray', 'shared-backing', 'clone-error', 'broken-port']) {
+    const slab = Float32Array.of(99, .25, -.5, .75, 42);
+    const left = kind === 'subarray' ? slab.subarray(1, 4) : whole();
+    const right = kind === 'mono' ? left : kind === 'shared-backing' ? new Float32Array(left.buffer) : whole().reverse();
+    const expected = [Array.from(left), Array.from(right)];
+    let attempts = 0;
+    const f = fixture({ transferLoad(data, transfer) {
+      attempts++;
+      if (kind === 'broken-port') throw new DOMException('closed', 'InvalidStateError');
+      if (kind === 'clone-error' && data.left.buffer === left.buffer) throw new DOMException('unsupported', 'DataCloneError');
+      assert.equal(transfer.length, kind === 'mono' ? 1 : 2);
+      const received = structuredClone(data, { transfer });
+      assert.deepEqual([Array.from(received.left), Array.from(received.right)], expected);
+      return received;
+    } });
+    f.context.decodeAudioData = async () => ({ sampleRate: 48000, duration: 3 / 48000,
+      numberOfChannels: kind === 'mono' ? 1 : 2, getChannelData: i => i ? right : left });
+    const e = f.create();
+    assert.equal(await e.load('/fixture', { backend: 'soundtouch' }), kind !== 'broken-port', kind);
+    assert.equal(e.isReady(), kind !== 'broken-port', kind);
+    const direct = kind === 'mono' || kind === 'stereo';
+    assert.equal(left.byteLength, direct ? 0 : 12, kind);
+    assert.equal(right.byteLength, direct ? 0 : 12, kind);
+    assert.equal(attempts, kind === 'clone-error' ? 2 : 1, kind);
+    assert.deepEqual(Array.from(slab), [99, .25, -.5, .75, 42]);
+    await e.dispose();
+  }
+});
 
 test('Signalsmith playback clock reports rendered output rather than prefetch', async () => {
   const f = fixture(), engine = f.create();

@@ -234,18 +234,29 @@ function createSoundTouchEngine({ preserveFormants = false } = {}) {
       }
       const newNode = node;
 
-      // 複製出可 transfer 的 channel data（直接 transfer getChannelData 會破壞 AudioBuffer）。
-      const left = audioBuf.getChannelData(0).slice();
-      // Worklet 的 ArraySource 只讀來源；單聲道兩側可共用同一份 PCM，輸出仍維持雙聲道。
-      const right = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1).slice() : left;
+      // decodeAudioData 建立的 AudioBuffer 只屬於本次 load；後端選擇及備援已完成，
+      // 送出後不再讀它。直接轉移完整的聲道視圖，避免再配置一首歌的 PCM。
+      const left = audioBuf.getChannelData(0);
+      const right = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : left;
+      const whole = (view) => view.byteOffset === 0 && view.byteLength === view.buffer.byteLength;
+      const send = (l, r) => newNode.port.postMessage(
+        { type: 'load', left: l, right: r, sampleRate, duration: durationSec, pitchSemitones: pitchSemis, tempo: tempoRate, preserveFormants },
+        l === r ? [l.buffer] : [l.buffer, r.buffer]
+      );
 
       newNode.port.onmessage = (e) => { if (node === newNode) _onNodeMessage(e.data); };
       newNode.connect(outNode);
-      // 把整首資料一次送進去（transfer，零複製到 worklet）+ 帶上目前 pitch/tempo
-      newNode.port.postMessage(
-        { type: 'load', left, right, sampleRate, duration: durationSec, pitchSemitones: pitchSemis, tempo: tempoRate, preserveFormants },
-        right === left ? [left.buffer] : [left.buffer, right.buffer]
-      );
+      let sent = false;
+      if (whole(left) && whole(right) && (left === right || left.buffer !== right.buffer)) {
+        try { send(left, right); sent = true; } catch (error) {
+          // 不允許轉移音訊儲存區的實作仍走原本的複製路徑。其他錯誤交給既有播放備援。
+          if (!['DataCloneError', 'TypeError'].includes(error.name) || !left.byteLength || !right.byteLength) throw error;
+        }
+      }
+      if (!sent) {
+        const l = left.slice();
+        send(l, right === left ? l : right.slice());
+      }
       ready = true;
       activeBackend = selectedBackend;
       playing = false;
