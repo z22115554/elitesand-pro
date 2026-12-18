@@ -283,13 +283,14 @@ test('#60 OBS 一鍵建立來源：來源已存在但在別的場景時，要加
 
 test('OBS 一鍵建立：同名來源只在核對是瀏覽器後才能更新或加進目前場景', async () => {
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/js/obs-websocket.js'), 'utf8');
-  const fn = src.slice(src.indexOf('async function ensureBrowserSource('), src.indexOf('async function ensureBackSource('));
+  const fn = src.slice(src.indexOf('async function findGroupedSceneItem('), src.indexOf('async function ensureBackSource('));
   const name = 'Elitesand 歌詞';
   const browser = { inputName: name, inputKind: 'browser_source' };
   const calls = [];
   function run(list, mode = 'other') {
     calls.length = 0;
     const request = async (type, data) => {
+      if (type === 'GetSceneItemList') return { sceneItems: [] };
       calls.push(type);
       if (type === 'CreateInput' && mode !== 'new') throw Object.assign(new Error('exists'), { code: 601 });
       if (type === 'GetInputList') {

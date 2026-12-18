@@ -33,7 +33,7 @@ function harness() {
     clearTimeout() {}, displayFontProbeTimer: null,
     applyLocalFontAssets: async () => ({}), fontAssetApplyVersion: 0,
     applyBackgroundSettings() {}, updateProgressBar() {}, obsProgressBar: null,
-    previewSampleActive: false, audioDuration: 0, metronomeEnabled: true,
+    previewSampleActive: false, missedEmergencyShow: false, audioDuration: 0, metronomeEnabled: true,
     isPreview: false, isControllerPlaying: false, currentPlaybackRate: 1,
     currentTrackData: track, syncTimeMs: 0, lastSyncTimestamp: 0, currentOffsetMs: 0,
     SECTION_TEST_DATA: {},

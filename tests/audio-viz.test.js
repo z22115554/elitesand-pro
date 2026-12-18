@@ -280,8 +280,8 @@ test('顯示端接線：只有後景頁掛上、緊急隱藏會一起藏、時�
   const frontBranch = display.indexOf('} else if (!isPreviewClient) {', backBranch);
   assert.ok(attachAt > backBranch && attachAt < frontBranch, 'attach 只在後景頁的分支裡');
   assert.ok(display.includes('getTimeMs: () => getCurrentTimeMs()'));
-  assert.ok(/function applyEmergencyHide\(\) \{[\s\S]{0,400}DisplayAudioViz\.setHidden\(true\)/.test(display));
-  assert.ok(/function clearEmergencyHide\(\) \{[\s\S]{0,400}DisplayAudioViz\.setHidden\(false\)/.test(display));
+  assert.ok(/function applyEmergencyHide\([^)]*\) \{[\s\S]{0,700}DisplayAudioViz\.setHidden\(true\)/.test(display));
+  assert.ok(/function clearEmergencyHide\(\) \{[\s\S]{0,700}DisplayAudioViz\.setHidden\(false\)/.test(display));
   assert.ok(display.includes("d.type === 'audio-viz:preview'"));
   const html = read('public/display.html');
   assert.ok(html.indexOf('/js/audio-viz-settings.js') < html.indexOf('/js/display-audio-viz.js'));

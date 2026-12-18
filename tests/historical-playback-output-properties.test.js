@@ -96,8 +96,8 @@ test('new vocal routing follows the already-open monitor and keeps an independen
       const manual = choose(3) !== 0;
       if (!manual) {
         toggleMute();
-        if (last > 0) { restore = last; last = 0; }
-        else { last = restore || 70; restore = null; }
+        if (restore === null) { restore = last; last = 0; }
+        else { last = restore; restore = null; }
       } else {
         last = choose(3) === 0 ? 0 : choose(101);
         restore = null;
@@ -321,7 +321,7 @@ test('only local play gestures cross the mini player and hotkey click proxies', 
   runInNewContext(excerpt(read('app-hotkeys.js'), '  let config = H.defaults()', '  // ─── 設定讀寫'), {
     dom, shared, H: require('../public/js/hotkeys'),
     shellApi: { onTrigger(fn) { globalShortcut = fn; } },
-    document: { addEventListener(_, fn) { keydown = fn; }, querySelectorAll: () => [] },
+    document: { addEventListener(_, fn) { keydown = fn; }, querySelectorAll: () => [], getElementById: () => null },
   });
   const key = { code: 'Space', isTrusted: true, preventDefault: noop, stopPropagation: noop };
   dom.btnPlay.press({ isTrusted: true });

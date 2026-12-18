@@ -189,8 +189,8 @@ function deletePendingLyricFiles() {
 }
 
 function forgetLyricsState(id) {
-  _lyricLevels.delete(String(id));
   _japaneseMemo.delete(String(id));
+  _lyricLevels.delete(String(id));
   _hydrated.delete(id);
   _lyricsCheck.delete(id);
   _pendingLyricDeletes.add(id);

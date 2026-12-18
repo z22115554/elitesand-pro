@@ -390,7 +390,7 @@ test('the outro timer finishes only the same still-paused row after the configur
     ], currentTrackIndex: 0 };
     const context = {
       PlaybackSequence: require('../public/js/playback-sequence'),
-      stActive: () => false,
+      stActive: () => false, stLoadToken: 0,
       audioPlayer: { duration: (end + 20000) / 1000 },
       state, lastPlayTimeMs: end + 1, currentOffsetMs: 0, isPlaying: false,
       practiceTakesOverEnd: () => action === 'practice',
@@ -565,6 +565,7 @@ function observedPlaybackStop(playState) {
     '../../utils/track-schema': {},
     '../../services/usage-telemetry': {},
     './lyrics': { LYRIC_TEMPLATES: [] },
+    '../../../public/js/lyric-template-defaults': require('../public/js/lyric-template-defaults'),
     '../../../public/js/playback-sequence': require('../public/js/playback-sequence'),
   };
   runInNewContext(readFileSync(filename, 'utf8'), {

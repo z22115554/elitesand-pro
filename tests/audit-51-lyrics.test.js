@@ -172,7 +172,9 @@ test('#31 增強 LRC 的逐字時間 <mm:ss.xx> 不可原樣出現在歌詞文�
   const fs = require('fs');
   const path = require('path');
   const karaoke = fs.readFileSync(path.join(__dirname, '../public/js/karaoke.js'), 'utf8');
-  assert.ok(karaoke.includes(".replace(/<\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?>/g, '')"), '顯示端備援解析也要拿掉');
+  const sharedUtils = fs.readFileSync(path.join(__dirname, '../public/js/shared-utils.js'), 'utf8');
+  assert.ok(karaoke.includes('SharedUtils.parseLrcLyrics('), '顯示端備援解析委派 SharedUtils.parseLrcLyrics');
+  assert.ok(sharedUtils.includes(".replace(/<\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?>/g, '')"), '顯示端備援解析也要拿掉');
   // [offset:+500] 兩個解析入口要一致
   const { parseOffset, parseLrc } = require('../server/services/lrc-parser');
   assert.equal(parseOffset('[offset:+500]\n[00:01.00]a'), 500);
