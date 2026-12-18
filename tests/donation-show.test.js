@@ -22,6 +22,33 @@ function makeService({ donationCatalog = [], random, saved = null } = {}) {
   return { service, plays };
 }
 
+test('斗內主題標題：輸入法選字或連按 Enter 不模擬離開欄位，正式 Enter 照常儲存', () => {
+  const vm = require('node:vm');
+  const src = fs.readFileSync(path.join(__dirname, '../public/js/app-donation-show.js'), 'utf8');
+  const start = src.indexOf("themeList?.addEventListener('keydown',");
+  const end = src.indexOf("\n  themeList?.addEventListener('change',", start);
+  assert.ok(start >= 0 && end > start, 'actual delegated title keyboard handler exists');
+  let handler;
+  vm.runInNewContext(src.slice(start, end), {
+    themeList: { addEventListener(type, listener) { assert.equal(type, 'keydown'); handler = listener; } },
+  });
+
+  let commits = 0;
+  const title = {
+    closest(selector) { return selector === 'input[data-donation-title]' ? this : null; },
+    blur() { commits++; },
+  };
+  const dispatch = (patch) => handler({ target: title, key: 'Enter', keyCode: 13, ...patch });
+  dispatch({ isComposing: true });
+  dispatch({ keyCode: 229 });
+  dispatch({ repeat: true });
+  dispatch({ key: 'Escape' });
+  assert.equal(commits, 0);
+  dispatch({ target: { closest: () => null, blur: () => assert.fail('not the title input') } });
+  dispatch({ isComposing: false });
+  assert.equal(commits, 1, 'non-composing Enter on the title retains its existing blur/save');
+});
+
 const D4_ONLY = [{ id: 'd4', variants: [{ index: 0, name: '全場起立', dur: 13 }, { index: 1, name: '夜市大獎', dur: 13 }, { index: 2, name: '激熱斗內', dur: 12.5 }] }];
 
 test('主題與畫面：還沒畫面的級數暫用最近有畫面的級數，秒數讀畫面清單，主題照勾選', () => {

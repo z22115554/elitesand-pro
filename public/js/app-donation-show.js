@@ -235,7 +235,8 @@
     });
   });
   themeList?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && event.target.closest('input[data-donation-title]')) event.target.blur();
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.repeat) return;
+    if (event.target.closest('input[data-donation-title]')) event.target.blur();
   });
   themeList?.addEventListener('change', (event) => {
     const box = event.target.closest('input[data-donation-theme]');
