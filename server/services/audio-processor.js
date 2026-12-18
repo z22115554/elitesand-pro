@@ -512,7 +512,8 @@ function drainQueue() {
 }
 function withFfmpegLock(job) {
   const result = ffmpegTail.then(job, job);
-  ffmpegTail = result.catch(() => {});
+  // 佇列只等工作結束；結果（可能是整首 PCM）交還呼叫端，不掛在閒置的尾端。
+  ffmpegTail = result.then(() => undefined, () => undefined);
   return result;
 }
 

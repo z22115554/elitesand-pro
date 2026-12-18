@@ -37,6 +37,30 @@ function encode(samples, offset = 0) {
   return bytes.subarray(offset);
 }
 
+test('FFmpeg serializes jobs without forwarding completed PCM or masking a failed job', async () => {
+  const audio = require('../server/services/audio-processor');
+  const pcm = new Float32Array([0.25, -0.5]);
+  let release;
+  const queued = new Promise(resolve => { release = resolve; });
+  const seen = [];
+  const run = (id, fn) => audio.runFfmpegQueued(prev => {
+    seen.push([id, prev]);
+    return fn();
+  });
+  const first = run(1, () => queued);
+  const second = run(2, () => 'ok');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, [[1, undefined]]);
+  release(pcm);
+  assert.equal(await first, pcm);
+  assert.equal(await second, 'ok');
+  const failure = new Error('decode failed');
+  await assert.rejects(run(3, () => { throw failure; }), err => err === failure);
+  await assert.rejects(run(4, () => Promise.reject(failure)), err => err === failure);
+  assert.equal(await run(5, () => pcm), pcm);
+  assert.deepEqual(seen, [1, 2, 3, 4, 5].map(id => [id, undefined]));
+});
+
 test('native aligned PCM can be analyzed without allocating a second PCM buffer', { skip: endianness() !== 'LE' }, async () => {
   const samples = [-0.75, -0, 0.125, 1, -1];
   const chunk = encode(samples);
