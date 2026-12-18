@@ -375,7 +375,12 @@
   }
 
   function removeElements(entry) {
-    if (entry.script && entry.script.parentNode) entry.script.parentNode.removeChild(entry.script);
+    // 移除節點不保證中止下載。舊程式晚到時，不能再啟動缺少 define 的計時器或把新版判為載入失敗。
+    if (entry.script) {
+      entry.script.onload = null;
+      entry.script.onerror = null;
+      if (entry.script.parentNode) entry.script.parentNode.removeChild(entry.script);
+    }
     if (entry.style && entry.style.parentNode) entry.style.parentNode.removeChild(entry.style);
     clearTimeout(entry.defineTimer);
   }

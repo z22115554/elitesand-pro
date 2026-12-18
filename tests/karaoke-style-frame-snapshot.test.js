@@ -207,3 +207,43 @@ test('unmatched or duplicate phonetics do not replace the current template snaps
   assert.equal(f.snapshot(), updated);
   assert.deepEqual([f.snapshot()[0].phonetic, f.snapshot()[0].xieyin], ['han zi', '漢字']);
 });
+
+test('retired template downloads cannot unregister a newer revision; active load failures still report', () => {
+  for (const late of ['load', 'error', 'pending']) {
+    const scripts = [], timers = new Set(), faults = [], registry = new Map();
+    const id = 'x-local-marker';
+    const document = {
+      createElement: () => ({ dataset: {} }),
+      body: {
+        appendChild(script) { script.parentNode = this; scripts.push(script); },
+        removeChild(script) { script.parentNode = null; },
+      },
+    };
+    const window = { CustomTemplateSchema: require('../public/js/custom-template-schema'), location: { search: '' }, addEventListener() {} };
+    runInNewContext(read('custom-template-host.js'), {
+      window, document, KaraokeEngine: {},
+      LyricTemplates: { has: key => registry.has(key), register: t => registry.set(t.id, t), unregister: key => registry.delete(key) },
+      SocketClient: { on() {}, send(name, data) { faults.push([name, data.phase]); } },
+      setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+    });
+    const apply = rev => window.ElitesandCustomTemplateHost.applyRuntime([{ id, rev, name: 'local', apiVersion: 1, main: rev + '.js' }]);
+    const flush = () => { for (const fn of timers) fn(); timers.clear(); };
+    apply('old');
+    if (late === 'pending') scripts[0].onload();
+    apply('current');
+    if (late === 'load') scripts[0].onload?.();
+    document.currentScript = scripts[1];
+    assert.equal(window.ElitesandTemplates.define({ id, apiVersion: 1 }), true);
+    scripts[1].onload();
+    if (late === 'error') scripts[0].onerror?.();
+    flush();
+    assert.equal(registry.has(id), true, late);
+    assert.deepEqual(faults, []);
+    apply('broken');
+    if (late === 'error') scripts[2].onerror();
+    else scripts[2].onload();
+    flush();
+    assert.equal(registry.has(id), false);
+    assert.deepEqual(faults, [['custom-template:fault', 'load']]);
+  }
+});
