@@ -62,6 +62,7 @@
   // Each row is [繁中, English, 日本語, 한국어, 简中].
   // Keeping all five values together makes missing translations mechanically testable.
   const ROWS = {
+    'backup.libraryLyricsReadFailed': ["無法讀取歌曲庫歌詞，未建立備份檔。請確認資料磁碟可存取後再試。", "Could not read song library lyrics. No backup was created. Check that the data drive is accessible, then try again.", "ライブラリの歌詞を読み込めなかったため、バックアップを作成しませんでした。データドライブにアクセスできることを確認してから、もう一度お試しください。", "곡 보관함의 가사를 읽을 수 없어 백업을 만들지 않았습니다. 데이터 드라이브에 접근할 수 있는지 확인한 뒤 다시 시도하세요.", "无法读取歌曲库歌词，未创建备份文件。请确认数据磁盘可访问后重试。"],
     'backup.exportPrivacy': ["備份 ZIP 未加密，包含你儲存的歌曲筆記。請勿把完整備份當成問題回報附件。", "The backup ZIP is not encrypted and includes saved song notes. Do not attach the full backup to a bug report.", "バックアップ ZIP は暗号化されておらず、保存した曲のメモも含まれます。不具合報告にバックアップ全体を添付しないでください。", "백업 ZIP은 암호화되지 않으며 저장한 곡 메모를 포함합니다. 문제를 신고할 때 전체 백업을 첨부하지 마세요.", "备份 ZIP 未加密，包含你保存的歌曲笔记。请勿把完整备份当作问题反馈附件。"],
     'christmas.cards.title': ["聖誕卡", "Christmas Cards", "クリスマスカード", "크리스마스 카드", "圣诞卡"],
     'christmas.cards.recipient': ["收卡人", "Recipient", "受取人", "받는 사람", "收卡人"],

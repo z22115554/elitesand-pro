@@ -342,24 +342,32 @@ function readJsonSafe(filePath, fsImpl = fs) {
 }
 
 /** 安全遞迴走訪子目錄（不跟隨 symlink、限制總容量）。 */
-function collectDirectoryFiles(rootDir, { fsImpl = fs, maxBytes = MAX_ASSET_DIR_BYTES, filter = null } = {}) {
+function collectDirectoryFiles(rootDir, { fsImpl = fs, maxBytes = MAX_ASSET_DIR_BYTES, filter = null, requireLyricRead = false } = {}) {
   const files = [];
   let totalBytes = 0;
   let skippedBytes = 0;
-  if (!fsImpl.existsSync(rootDir)) return { files, totalBytes, skippedBytes };
+  if (!requireLyricRead && !fsImpl.existsSync(rootDir)) return { files, totalBytes, skippedBytes };
 
   function walk(dir, relPrefix) {
     let entries;
-    try { entries = fsImpl.readdirSync(dir).sort(); } catch (_) { return; }
+    try { entries = fsImpl.readdirSync(dir).sort(); } catch (err) {
+      if (requireLyricRead && err.code !== 'ENOENT') failLyricExport('list');
+      return;
+    }
     for (const name of entries) {
       if (!name || name === '.' || name === '..') continue;
+      // 歌詞分檔只匯出頂層 JSON，不可因無關檔案或子資料夾終止整份備份。
+      if (requireLyricRead && !filter(name, name)) continue;
       const full = path.join(dir, name);
       let stat;
-      try { stat = fsImpl.lstatSync(full); } catch (_) { continue; }
+      try { stat = fsImpl.lstatSync(full); } catch (_) {
+        if (requireLyricRead) failLyricExport('stat');
+        continue;
+      }
       if (stat.isSymbolicLink()) continue;
       const rel = relPrefix ? `${relPrefix}/${name}` : name;
       if (stat.isDirectory()) {
-        walk(full, rel);
+        if (!requireLyricRead) walk(full, rel);
       } else if (stat.isFile()) {
         if (filter && !filter(rel, name, stat)) continue;
         if (totalBytes + stat.size > maxBytes) {
@@ -376,7 +384,7 @@ function collectDirectoryFiles(rootDir, { fsImpl = fs, maxBytes = MAX_ASSET_DIR_
 }
 
 /** 收集目前 dataDir 中所有白名單項目（供預覽統計與實際封裝共用）。 */
-function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs } = {}) {
+function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs, requireLyricRead = false } = {}) {
   if (!dataDir) throw new Error('dataDir is required');
   const resolvedDataDir = path.resolve(dataDir);
   const safeClientPrefs = sanitizeClientPrefs(clientPrefs);
@@ -463,7 +471,7 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs } = {}) {
   // 5. library-lyrics/（所有 .json 歌詞分檔）
   const lyricsDir = path.join(resolvedDataDir, 'library-lyrics');
   const lyricsCollected = collectDirectoryFiles(lyricsDir, {
-    fsImpl,
+    fsImpl, requireLyricRead,
     maxBytes: 128 * 1024 * 1024,
     filter: (rel, name) => !rel.includes('/') && name.toLowerCase().endsWith('.json'),
   });
@@ -578,9 +586,16 @@ function exportArchiveLimit(reason) {
   throw err;
 }
 
+function failLyricExport(stage) {
+  const err = new Error('無法讀取歌曲庫歌詞，未建立備份檔。請確認資料磁碟可存取後再試。');
+  err.code = 'BACKUP_EXPORT_LYRICS_READ_FAILED';
+  err.stage = stage;
+  throw err;
+}
+
 /** 建立換機備份 ZIP Buffer。 */
 function createBackupBuffer({ dataDir, appVersion = '0.0.0', clientPrefs = {}, createdAt = new Date(), fsImpl = fs } = {}) {
-  const plan = collectExportPlan({ dataDir, clientPrefs, fsImpl });
+  const plan = collectExportPlan({ dataDir, clientPrefs, fsImpl, requireLyricRead: true });
   if (plan.overBudgetCategories.length > 0) {
     const err = new Error(`備份超過容量上限（${plan.overBudgetCategories.join('、')}），未產生不完整的備份檔。請保留原始資料，減少這些項目的容量後再試。`);
     err.code = 'BACKUP_EXPORT_CATEGORY_LIMIT';
@@ -597,7 +612,11 @@ function createBackupBuffer({ dataDir, appVersion = '0.0.0', clientPrefs = {}, c
   const fileList = [];
   let actualBytes = 0;
   for (const item of plan.entries) {
-    const data = item.buffer || fsImpl.readFileSync(item.sourcePath);
+    let data;
+    try { data = item.buffer || fsImpl.readFileSync(item.sourcePath); } catch (err) {
+      if (item.zipPath.startsWith('data/library-lyrics/')) failLyricExport('read');
+      throw err;
+    }
     actualBytes += data.length;
     if (actualBytes > MAX_UNCOMPRESSED_BYTES) exportArchiveLimit('解壓後總大小');
     zip.addFile(item.zipPath, data);

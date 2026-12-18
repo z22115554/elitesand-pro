@@ -187,3 +187,74 @@ test('HTTP export surfaces a total-limit error instead of offering an unusable Z
 });
 
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+test('missing lyric storage is optional, but a present unreadable directory or lyric cannot produce a partial ZIP', () => {
+  const dataDir = path.join(root, 'lyric-read');
+  const opts = { dataDir, appVersion: '1.3.4' };
+  write(dataDir, 'playlists.json', '[]');
+  const lyricsDir = path.join(dataDir, 'library-lyrics');
+  assert.equal(createBackupBuffer(opts).manifest.counts.lyrics, 0);
+  const lyric = write(dataDir, 'library-lyrics/song.json', '{"id":"song","lyrics":"test words"}');
+  const ignored = write(dataDir, 'library-lyrics/temporary.tmp');
+  write(dataDir, 'library-lyrics/nested.json/ignored.json');
+  const unreadable = code => Object.assign(new Error('private fixture path ' + lyric), { code });
+  const good = createBackupBuffer({ ...opts, fsImpl: { ...fs, lstatSync(filename, ...args) {
+    assert.notEqual(filename, ignored, 'do not inspect an unrelated non-JSON file');
+    return fs.lstatSync(filename, ...args);
+  } } });
+  assert.equal(good.manifest.counts.lyrics, 1);
+  const stages = [
+    ['list', 'readdirSync', lyricsDir, 'EIO'],
+    ['stat', 'lstatSync', lyric, 'EACCES'],
+    ['stat', 'lstatSync', lyric, 'ENOENT'], // Listed, then disappeared: retry the snapshot.
+    ['read', 'readFileSync', lyric, 'EIO'],
+  ];
+  for (const [stage, api, target, code] of stages) {
+    const fsImpl = { ...fs, [api](filename, ...args) {
+      if (filename === target) throw unreadable(code);
+      return fs[api](filename, ...args);
+    } };
+    assert.throws(() => createBackupBuffer({ ...opts, fsImpl }), error =>
+      error.code === 'BACKUP_EXPORT_LYRICS_READ_FAILED' && error.stage === stage &&
+      !error.message.includes(lyric) && !error.message.includes('song.json'));
+  }
+  assert.match(fs.readFileSync(lyric, 'utf8'), /test words/);
+});
+
+test('the local export never sends a partial attachment on a lyric I/O failure and retries normally', async (t) => {
+  const dataDir = path.join(root, 'lyric-io-retry');
+  const lyric = write(dataDir, 'library-lyrics/private-song.json', '{"id":"a","lyrics":"fixture"}');
+  const directory = path.dirname(lyric);
+  const readDir = fs.readdirSync;
+  let blocked = true;
+  t.mock.method(fs, 'readdirSync', function (filename, ...args) {
+    if (blocked && filename === directory) throw Object.assign(new Error('secret ' + lyric), { code: 'EACCES' });
+    return readDir.call(this, filename, ...args);
+  });
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createBackupRouter({ dataDir, appVersion: '1.3.4', requirePin: (_req, _res, next) => next() }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  try {
+    const send = () => fetch('http://127.0.0.1:' + server.address().port + '/api/backup/export', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const failed = await send();
+    assert.equal(failed.status, 503);
+    assert.equal(failed.headers.get('content-disposition'), null);
+    assert.equal(failed.headers.get('cache-control'), 'no-store');
+    const failure = await failed.json();
+    assert.equal(failure.code, 'BACKUP_EXPORT_LYRICS_READ_FAILED');
+    assert.doesNotMatch(failure.error, /private-song|secret/);
+    blocked = false;
+    const retry = await send();
+    assert.equal(retry.status, 200);
+    const bytes = Buffer.from(await retry.arrayBuffer());
+    assert.equal(inspectBackupBuffer(bytes, { currentAppVersion: '1.3.4' }).counts.lyrics, 1);
+    assert.equal(new (require('adm-zip'))(bytes).getEntry('data/library-lyrics/private-song.json').getData().toString(),
+      fs.readFileSync(lyric, 'utf8'));
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});

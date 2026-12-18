@@ -309,7 +309,9 @@
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || '匯出備份檔失敗，請稍後再試。');
+        const message = err.code === 'BACKUP_EXPORT_LYRICS_READ_FAILED' && typeof window.I18n?.t === 'function'
+          ? window.I18n.t('backup.libraryLyricsReadFailed') : err.error;
+        throw new Error(message || '匯出備份檔失敗，請稍後再試。');
       }
       const blob = await res.blob();
       if (blob.size < 22) throw new Error('產生的備份檔不完整，請再試一次。');
