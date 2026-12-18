@@ -87,8 +87,9 @@
 
   // ─── 設定讀寫 ───
 
-  function send(partial, done) {
+  function send(partial, done, isCurrent) {
     SocketClient.sendWithCallback('overlay-show:settings:update', partial, (result) => {
+      if (isCurrent && !isCurrent()) return;
       // 伺服器的 error 是中文（給 log 看），畫面上一律用翻譯過的說明
       if (!result?.ok) { toast(t('overlayShow.saveFailed'), 'error'); if (settings) render(settings); return; }
       render(result.settings); // 伺服器夾過範圍後的值才是真值
@@ -544,9 +545,16 @@
     renderFace();
     postToStage({ type: 'face', face: faceDraft });
     clearTimeout(faceTimer);
+    // 每次調整都會建立新物件。舊回覆不可清掉下一筆草稿，換圖後也不送舊定位。
+    const face = faceDraft;
+    const ownsFace = () => faceDraft === face;
     faceTimer = setTimeout(() => {
-      const face = faceDraft;
-      send({ alerts: { character: { face } } }, () => { faceDirty = false; faceDraft = null; syncCharacterToStage(); });
+      if (!ownsFace()) return;
+      send({ alerts: { character: { face } } }, () => {
+        faceDirty = false;
+        faceDraft = null;
+        syncCharacterToStage();
+      }, ownsFace);
     }, 300);
   }
 

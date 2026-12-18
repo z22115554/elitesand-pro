@@ -190,3 +190,53 @@ test('the server rejects disabling the last available variant without enabling a
   const ignored = service.updateSettings({ alerts: { variantChange: { tier: 'g1', index: String(g1Count - 1), enabled: false } } });
   assert.deepEqual(ignored.alerts.off, beforeInvalid);
 });
+
+function facePanel() {
+  const requests = [], rendered = [], errors = [];
+  let timer;
+  const code = panel.slice(panel.indexOf('  function send('), panel.indexOf('  function load()'))
+    + panel.slice(panel.indexOf('  function setFace('), panel.indexOf("  ui.faceCanvas.addEventListener('click'"));
+  const actions = vm.runInNewContext(code + `
+    let faceDraft = null, faceDirty = false, faceTimer = 0;
+    const character = () => ({ face: faceDraft || settings.alerts.character.face });
+    ({ setFace, clear() { faceDraft = null; faceDirty = false; } });
+  `, {
+    settings: createOverlayShow({ store: { load: () => null, save() {} } }).getSettings(),
+    renderFace() {}, postToStage() {}, syncCharacterToStage() {},
+    render: (s) => rendered.push(s), toast: (s) => errors.push(s), t: (key) => key,
+    clearTimeout() { timer = null; }, setTimeout(fn) { timer = fn; return 1; },
+    SocketClient: { sendWithCallback(event, data, ack) { requests.push({ data, ack }); } },
+  });
+  return { ...actions, requests, rendered, errors, flush() { const fn = timer; timer = null; fn?.(); } };
+}
+
+test('臉部定位的早一筆回覆不吞掉還在等候送出的下一筆', () => {
+  const service = createOverlayShow({ store: { load: () => null, save() {} } });
+  const update = handlers(service)['overlay-show:settings:update'];
+  const p = facePanel();
+  p.setFace({ x: 0.496 }); p.flush();
+  const first = request(update, p.requests[0].data);
+  p.setFace({ y: 0.18 });
+  p.requests[0].ack(first);
+  p.flush();
+  const last = request(update, p.requests[1].data);
+  p.requests[1].ack(last);
+  assert.deepEqual(service.getSettings().alerts.character.face, { x: 0.496, y: 0.18, s: 0.12 });
+  assert.deepEqual(p.rendered, [last.settings]);
+});
+
+test('定位已更換時不回填舊值，失效草稿的計時器也不再寫入', () => {
+  const p = facePanel();
+  p.setFace({ s: 0.16 }); p.flush();
+  p.setFace({ s: 0.22 });
+  p.requests[0].ack({ ok: false });
+  p.flush(); p.clear();
+  p.requests[1].ack({ ok: true, settings: {} });
+  p.setFace({ x: 0.37 }); p.clear(); p.flush();
+  assert.equal(p.requests.length, 2);
+  assert.deepEqual(p.rendered, []);
+  assert.deepEqual(p.errors, []);
+  p.setFace({ s: 0.15 }); p.flush();
+  p.requests[2].ack({ ok: false });
+  assert.deepEqual(p.errors, ['overlayShow.saveFailed']);
+});
