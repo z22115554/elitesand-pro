@@ -28,6 +28,12 @@
   // ─── 動作 ───
   function click(el) { if (el && !el.disabled) el.click(); }
 
+  // 播放模式的偏移只屬於播放器這首；不要讓快捷鍵按到底下直播準備區的按鈕。
+  function offsetButton(liveButton, playerSelector) {
+    return window.PlayerMode?.isActive()
+      ? document.querySelector(`#player-mode-screen ${playerSelector}`) : liveButton;
+  }
+
   const RUN = {
     'play-toggle': (event) => event && typeof shared.clickPlayFromControl === 'function'
       ? shared.clickPlayFromControl(event) : click(dom.btnPlay),
@@ -43,9 +49,9 @@
     'pitch-reset': () => click(document.getElementById('pitch-reset')),
     'lyrics-hide': () => click(dom.btnEmergency),
     'align-first': () => click(document.getElementById('offset-align')),
-    'offset-plus': () => click(dom.offsetPlus01),
-    'offset-minus': () => click(dom.offsetMinus01),
-    'offset-reset': () => click(dom.offsetReset),
+    'offset-plus': () => click(offsetButton(dom.offsetPlus01, '[data-pm-offset="0.1"]')),
+    'offset-minus': () => click(offsetButton(dom.offsetMinus01, '[data-pm-offset="-0.1"]')),
+    'offset-reset': () => click(offsetButton(dom.offsetReset, '#pm-offset-reset')),
     'restart-track': () => shared.seekBy && shared.seekBy(-1e9),
     'vocals-toggle': () => toggleVocals(),
     'metronome-toggle': () => click(dom.metronomeToggle),

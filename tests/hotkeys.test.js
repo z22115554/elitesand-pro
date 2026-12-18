@@ -223,3 +223,31 @@ test('live-singing extras: align first line, pitch, restart, vocals and the shor
     assert.ok(html.includes(`id="${id}"`), `快捷鍵要按的 #${id} 不見了`);
   }
 });
+
+test('歌詞偏移三個快捷鍵只觸發當前模式的控制，沒有播放器目標時不動直播', async () => {
+  const actions = ['offset-plus', 'offset-minus', 'offset-reset'];
+  const playerSelectors = ['[data-pm-offset="0.1"]', '[data-pm-offset="-0.1"]', '#pm-offset-reset'];
+  const liveIds = ['offsetPlus01', 'offsetMinus01', 'offsetReset'];
+  const fired = [];
+  const button = (label) => ({ click: () => fired.push(label) });
+  const live = Object.fromEntries(liveIds.map((id) => [id, button(id)]));
+  const player = new Map(playerSelectors.map((s) => ['#player-mode-screen ' + s, button(s)]));
+  let active = true;
+  const window = { Hotkeys: H, AppShared: { dom: live }, PlayerMode: { isActive: () => active }, addEventListener() {} };
+  const document = { getElementById: () => null, querySelector: (s) => player.get(s), addEventListener() {} };
+  require('node:vm').runInNewContext(read('public/js/app-hotkeys.js'), { window, document, localStorage: { getItem: () => null }, console });
+  const run = () => actions.forEach((action) => window.AppHotkeys.run(action));
+  run();
+  assert.deepEqual(fired.splice(0), playerSelectors);
+  active = false;
+  run();
+  assert.deepEqual(fired.splice(0), liveIds);
+  active = true;
+  player.get('#player-mode-screen ' + playerSelectors[0]).disabled = true;
+  player.delete('#player-mode-screen ' + playerSelectors[1]);
+  run();
+  assert.deepEqual(fired.splice(0), [playerSelectors[2]]);
+  delete window.PlayerMode;
+  run();
+  assert.deepEqual(fired, liveIds, '沒有播放模式模組時維持原行為');
+});
