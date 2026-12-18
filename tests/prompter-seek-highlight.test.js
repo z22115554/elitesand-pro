@@ -27,17 +27,70 @@ function fixture() {
     activeLineIndex: -1, currentOffsetMs: 0, getCurrentTimeMs: () => now,
     dom: { lyrics: {
       children: rows,
+      scrollTo: ({ top, behavior }) => {
+        assert.equal(top, 0);
+        assert.equal(behavior, 'instant');
+        scroll.push('intro');
+      },
       querySelector: value => rows[Number(value.match(/"(\d+)"/)[1])] || null,
       querySelectorAll: () => rows.filter(x => x.classes.has('pt-line--active') || x.classes.has('pt-line--next')),
     } },
   };
   vm.runInNewContext(src.slice(src.indexOf('  function updateLyricsHighlight('), src.indexOf('  // 點歌詞跳到')), ctx);
+  const handlers = {}, noop = () => {};
+  Object.assign(ctx, {
+    SocketClient: { on(event, callback) { handlers[event] = callback; } },
+    currentTrackId: 'A', currentEntryId: 'one', isPlaying: false, isScrubbing: false, syncTimeMs: 0, s2tEnabled: false,
+    reconcileCurrentTrackIndex(track) { ctx.currentTrackId = track.id; ctx.currentEntryId = track.entryId; },
+    renderLyricsSkeleton() { ctx.activeLineIndex = -1; for (const row of rows) row.classes.clear(); },
+    setProgressDisplay: noop, setPlayIcon: noop, ensureTicking: noop, stopTicking: noop, renderPlaylist: noop,
+    performance: { now: () => 0 },
+  });
+  ctx.dom.npTitle = {};
+  ctx.dom.npArtist = {};
+  vm.runInNewContext(src.slice(src.indexOf("  SocketClient.on('play:track'"), src.indexOf("  window.addEventListener('i18n:change'")), ctx);
   return {
+    receive(event, payload) { now = typeof payload.currentTime === 'number' ? payload.currentTime * 1000 : 0; handlers[event](payload); },
     seek(seconds) { now = seconds * 1000; ctx.updateLyricsHighlight(); },
     get(bit) { return rows.flatMap(({ classes }, i) => classes.has('pt-line--' + bit) ? [i] : []); },
     scroll: () => scroll.slice(),
   };
 }
+
+test('a new track waiting for its first lyric reveals the intro once, without an active line', () => {
+  const f = fixture();
+  const track = { id: 'B', title: 'B', parsedLyrics: [{ time: 8000, text: 'new' }], autoplay: false };
+  f.seek(7);
+  f.receive('play:track', track);
+  f.seek(5);
+  assert.deepEqual(f.get('active'), []);
+  assert.deepEqual(f.scroll(), [6, 'intro']);
+  f.seek(8);
+  assert.deepEqual(f.scroll(), [6, 'intro', 0]);
+  f.receive('play:track', { ...track, parsedLyrics: [] });
+  f.receive('play:track', { ...track, offset: 8000 });
+  assert.deepEqual(f.scroll(), [6, 'intro', 0, 0]);
+});
+
+test('only a confirmed paused switch during the intro resets a manually scrolled snapshot', () => {
+  const snapshot = (id, entryId, state = {}) => {
+    const f = fixture();
+    const currentTrack = { id, entryId, title: 'renamed', parsedLyrics: [{ time: 8000, text: 'edited' }] };
+    const data = { currentTrack, currentTime: 0, isPlaying: false, ...state };
+    if (data.currentTime === undefined) delete data.currentTime;
+    f.receive('state:sync', data);
+    return f.scroll();
+  };
+  assert.deepEqual(snapshot('B', 'two'), ['intro']);
+  assert.deepEqual(snapshot('A', 'two'), ['intro']);
+  assert.deepEqual(snapshot('A', 'one'), []);
+  assert.deepEqual(snapshot('A', undefined), []);
+  for (const currentTime of [undefined, null, -1, NaN, Infinity, '0']) {
+    assert.equal(snapshot('B', 'two', { currentTime }).includes('intro'), false);
+  }
+  assert.deepEqual(snapshot('B', 'two', { currentTime: 9 }), [0]);
+  assert.deepEqual(snapshot('B', 'two', { isPlaying: true, playbackAgeMs: 10000 }), []);
+});
 
 test('rewinding several prompter lyrics clears finished styling on all upcoming lines', () => {
   const f = fixture();
@@ -61,6 +114,7 @@ test('jumping before the first lyric leaves no dimmed future lines or extra acti
   assert.deepEqual(f.get('active'), []);
   assert.deepEqual(f.get('next'), [0]);
   assert.deepEqual(f.get('past'), []);
+  assert.equal(f.scroll().at(-1), 'intro');
   const end = f.scroll();
   f.seek(0.2);
   assert.deepEqual(f.scroll(), end);

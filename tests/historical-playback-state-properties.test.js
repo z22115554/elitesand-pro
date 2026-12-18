@@ -568,7 +568,7 @@ test('half-width and extended kana participate in the same Japanese threshold in
   };
   runInNewContext([
     section(source, '  let s2tEnabled = true;', '  const dom = {'),
-    section(source, '  function renderLyricsSkeleton()', '  function updateLyricsHighlight()'),
+    section(source, '  function renderLyricsSkeleton()', '  function updateLyricsHighlight('),
     section(source, "  SocketClient.on('lyric-settings:update'", "  SocketClient.on('offset:update'"),
     '\nthis.render = renderLyricsSkeleton;',
   ].join('\n'), prompter);
@@ -779,7 +779,7 @@ test('the prompter handles alternate readings and offset-aware lyric seeks indep
   const script = [
     section(source, '  function updateLyricsDisplayOptions(', '  applyAppearance();'),
     section(source, "  dom.setRomaji.addEventListener('change'", "  dom.setReset.addEventListener"),
-    section(source, '  function renderLyricsSkeleton()', '  function updateLyricsHighlight()'),
+    section(source, '  function renderLyricsSkeleton()', '  function updateLyricsHighlight('),
     section(source, "  dom.lyrics.addEventListener('click', (e)", '  // 播放中才需要輪詢'),
   ].join('\n');
   for (let i = 0; i < 92; i += 1) {

@@ -775,10 +775,14 @@
     renderNotesPanel(noteMatch.orphans);
   }
 
-  function updateLyricsHighlight() {
+  function updateLyricsHighlight(followIntro = false) {
     if (!parsedLines.length) return;
     const adjustedMs = getCurrentTimeMs() + currentOffsetMs;
     const idx = window.SharedUtils.findLyricLineIndex(parsedLines, adjustedMs, activeLineIndex);
+    // 回到前奏或剛換曲時，首句還沒唱到也要看得到；同一段前奏的更新保留手動捲讀。
+    if (idx < 0 && (activeLineIndex >= 0 || followIntro)) {
+      dom.lyrics.scrollTo({ top: 0, behavior: 'instant' });
+    }
     if (idx === activeLineIndex) return;
     // 拖曳/跳轉可能一次跨好幾句（不是逐句遞增），舊的 --next 標記可能停在中途某一句沒被清到，
     // 統一整批清掉重貼，比只清「前一個 active」跟「前一個 next」兩個定點更保險。
@@ -1079,7 +1083,7 @@
     lastSyncTimestamp = performance.now();
     setProgressDisplay(0);
     setPlayIcon();
-    updateLyricsHighlight();
+    updateLyricsHighlight(true);
     if (isPlaying) ensureTicking(); else stopTicking();
     renderPlaylist();
   });
@@ -1189,6 +1193,10 @@
     }
     const hasCurrentTrack = Object.prototype.hasOwnProperty.call(state, 'currentTrack');
     const hasPlaylist = Array.isArray(state.playlist);
+    // 斷線時可能錯過 play:track。只採信明確換曲／換列的靜止落點，不用播中的舊取樣猜進度。
+    const followIntro = state.isPlaying === false && Number.isFinite(state.currentTime) && state.currentTime >= 0
+      && currentTrackId && state.currentTrack?.id && (state.currentTrack.id !== currentTrackId
+        || (currentEntryId && state.currentTrack.entryId && state.currentTrack.entryId !== currentEntryId));
     if (hasPlaylist) playlist = state.playlist;
 
     if (typeof state.isPlaying === 'boolean') { isPlaying = state.isPlaying; setPlayIcon(); }
@@ -1215,7 +1223,7 @@
         lastSyncTimestamp = performance.now();
       }
       setProgressDisplay(typeof state.currentTime === 'number' ? state.currentTime : 0);
-      updateLyricsHighlight();
+      updateLyricsHighlight(followIntro);
       if (isPlaying) ensureTicking(); else stopTicking();
     } else if (hasCurrentTrack) {
       resetToEmpty();
