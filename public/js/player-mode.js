@@ -389,15 +389,22 @@
 
   // ═══════════════════════ 伺服器事件 ═══════════════════════
 
-  function absorbState(next) {
+  function absorbState(next, keepPreview = false) {
     state = next;
     for (const item of next.queue.items) known.set(item.key, item);
     switcher.fromServer(next.mode);
-    renderAll();
+    renderAll(keepPreview);
     reconcile();
   }
 
-  SocketClient.on('player:state', absorbState);
+  SocketClient.on('player:state', (next) => {
+    // 順序或循環切換不含新歌詞。重建整首會讓目前唱字縮回去再進場一次。
+    const sameTrack = now?.key && now.key === state?.queue.currentKey && now.key === next.queue.currentKey;
+    const keepPreview = sameTrack && state.mode === 'player' && next.mode === 'player' &&
+      (state.queue.shuffle !== next.queue.shuffle || state.queue.repeat !== next.queue.repeat) &&
+      ['started', 'isPlaying', 'wantPlay', 'outputSocketId'].every(k => state.playback?.[k] === next.playback?.[k]);
+    absorbState(next, keepPreview);
+  });
   SocketClient.on('player:now', (payload) => {
     now = payload || null;
     if (now) known.set(now.key, { ...known.get(now.key), ...now });
@@ -1475,7 +1482,7 @@
     els.align.disabled = !canAlignCurrentLine() || !timedLines().length;
   }
 
-  function renderOutput() {
+  function renderOutput(keepPreview = false) {
     const has = !!now;
     const level = now?.lyricLevel || 'none';
     els.lyricsStatus.textContent = !has ? '' : !now.ready ? t('playerMode.lyrics.waiting')
@@ -1490,8 +1497,10 @@
     renderAlignAvailability();
     els.offsetReset.disabled = !has;
     renderOutSub();
-    lastPreviewKey = '';
-    builtKey = '';
+    if (!keepPreview) {
+      lastPreviewKey = '';
+      builtKey = '';
+    }
   }
 
   screen.querySelectorAll('[data-pm-offset]').forEach((button) => {
@@ -1916,12 +1925,12 @@
 
   // ═══════════════════════ 重畫 ═══════════════════════
 
-  function renderAll() {
+  function renderAll(keepPreview = false) {
     renderRequests();
     renderSources();
     renderList();
     renderNow();
-    renderOutput();
+    renderOutput(keepPreview);
     renderPreview();
     renderTiles();
   }

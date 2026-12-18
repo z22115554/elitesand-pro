@@ -72,6 +72,9 @@ test('播放模式：暫停時換同首歌的歌詞，立刻更新清單與逐�
     window.LyricPicker = {
       open(_track, options) { options.onApply({ lyrics: 'fixture', type: 'krc', source: 'test' }); },
     };
+    window.changeOrder = (shuffle, repeat) => handlers.get('player:state')({
+      ...snapshot, queue: { ...snapshot.queue, shuffle, repeat },
+    });
     window.openPausedPlayer = () => {
       handlers.get('player:state')(snapshot);
       handlers.get('player:now')(now);
@@ -88,6 +91,16 @@ test('播放模式：暫停時換同首歌的歌詞，立刻更新清單與逐�
   });
   await page.evaluate(() => window.openPausedPlayer());
   assert.deepEqual(await snapshot(), { middle: 'Old middle verse', secondWordDelay: '0.6s' });
+  const retained = await page.evaluate(() => {
+    const word = () => document.querySelector('#pm-lines-list .is-cur .pm-w:nth-child(2)');
+    const original = word();
+    window.changeOrder(true, 'off');
+    const shuffle = word() === original && document.getElementById('pm-shuffle').getAttribute('aria-pressed') === 'true';
+    window.changeOrder(true, 'all');
+    const repeat = word() === original && document.getElementById('pm-repeat').dataset.repeat === 'all';
+    return { shuffle, repeat };
+  });
+  assert.deepEqual(retained, { shuffle: true, repeat: true }, '隨機、循環更新按鈕，不重播當前唱字的進場');
   await page.evaluate(() => document.getElementById('pm-lyrics-swap').click());
   // No playback/seek/timeupdate event is injected between the save and this check.
   assert.deepEqual(await snapshot(), { middle: 'Correct middle verse', secondWordDelay: '0.95s' });
