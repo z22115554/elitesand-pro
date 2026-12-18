@@ -57,3 +57,50 @@ test('back layer still mounts and reports ready without scheduling side measurem
   e.def.destroy();
   assert.deepEqual(layer.reported, [true, false]);
 });
+
+function delayedTemplateFonts() {
+  const queue = [], fonts = [], clocks = [];
+  const env = loadJizura({ globals: {
+    window: { requestAnimationFrame: cb => queue.push(cb) },
+    BroadcastChannel: class { postMessage(msg) { clocks.push(msg); } },
+  } });
+  env.J.ensureFonts = () => new Promise(resolve => fonts.push(resolve));
+  return {
+    env, clocks,
+    mount: id => env.mount(structuredClone(lines), { id, title: id }, { jizuraPlacement: 'full', jizuraBackLayer: '1' }),
+    ready: async () => { fonts.shift()(); await Promise.resolve(); },
+    flush: () => env.record(() => queue.splice(0).forEach(cb => cb())),
+  };
+}
+
+test('ready fonts repaint the held text PV frame once without advancing the layer clock', async () => {
+  const { env, clocks, mount, ready, flush } = delayedTemplateFonts();
+  const page = mount('A');
+  page.seek(4790);
+  const before = clocks.length;
+  assert.ok(before);
+  await ready();
+  const canvas = page.container.children[0].children[0];
+  assert.equal(flush().filter(op => op.startsWith(canvas.__id + '.clearRect(')).length, 1);
+  assert.equal(env.def.debugState().t, 4.79);
+  assert.equal(clocks.length, before);
+  assert.deepEqual(flush(), []);
+});
+
+test('ready fonts defer to a normal frame and never repaint a replacement or removed canvas', async () => {
+  const { env, mount, ready, flush } = delayedTemplateFonts();
+  mount('A');
+  env.def.destroy();
+  const page = mount('A');
+  await ready(); // first mount, same song
+  assert.deepEqual(flush(), []);
+  await ready();
+  page.at(2730);
+  assert.deepEqual(flush(), []);
+  assert.equal(env.def.debugState().t, 2.73);
+  env.def.destroy();
+  mount('B');
+  await ready();
+  env.def.destroy();
+  assert.deepEqual(flush(), []);
+});

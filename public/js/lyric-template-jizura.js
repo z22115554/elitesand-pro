@@ -1545,6 +1545,7 @@
   let plan = null;
   let planKey = '';
   let fontsReadyFor = '';
+  let fontVersion = 0;
   let lastStepKey = '';
   let resizeHandler = null;
   let unsubscribeLayer = null;
@@ -2555,6 +2556,7 @@
     const key = currentPlanKey(lines, meta) + '|' + (lines.length ? hashString(lines.map((l) => l.text).join('\n')) : 0);
     if (key === planKey) return plan;
     planKey = key;
+    const version = ++fontVersion;
     lastStepKey = '';
     try {
       plan = lines.length ? buildPlan(lines, meta) : null;
@@ -2570,8 +2572,16 @@
         const forKey = planKey;
         const keys = typeof J.fontsOfPlan === 'function' ? J.fontsOfPlan(plan) : null;
         J.ensureFonts(text, keys).then(() => {
-          if (planKey !== forKey) return;
+          if (planKey !== forKey || version !== fontVersion) return;
           fontsReadyFor = forKey; lastStepKey = '';
+          // 播放中的下一幀或新的定位會填回 lastStepKey。只有畫面停住才補畫一次，
+          // 沿用實際畫出的時間，不再取樣或廣播雙層時鐘。同歌重掛也要淘汰舊回呼。
+          if (typeof window.requestAnimationFrame !== 'function') return;
+          window.requestAnimationFrame(() => {
+            if (!ctx2d || !plan || version !== fontVersion || lastStepKey) return;
+            const back = layerRole() === 'back';
+            if (!back || backLayerOn()) paintFrame(plan, lastDrawnT, back, true);
+          });
         }).catch(() => {});
       }
     }
@@ -2683,6 +2693,10 @@
     const followT = back && backLayerOn() ? followedTime(tctx) : null;
     const t = Math.max(0, followT != null ? followT : timeMs / 1000);
     if (!back && backLayerOn()) broadcastClock(t, tctx);
+    paintFrame(p, t, back, force);
+  }
+
+  function paintFrame(p, t, back, force) {
     const cut = J.cutAt(p, t);
     avatarNow = avatarZone(p.W, p.H);
     // 每個 cut 用自己段落的 fx（動作強度、コマ打ち…）；renderer 從 plan.fx 讀
