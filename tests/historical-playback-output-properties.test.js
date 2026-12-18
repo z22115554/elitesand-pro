@@ -784,3 +784,55 @@ test('fatal server handlers survive a throwing logger and stop it from reenterin
     }
   }
 });
+
+function remoteRelayAudit({ guardedAutoplay = false, outputFault = null } = {}) {
+  const listener = excerpt(playback, "  SocketClient.on('play:track',", "  SocketClient.on('play:stop',");
+  const notify = excerpt(playback, '    AppShared.renderLyricsPreview(track.lyrics);', '    AppShared.renderPlaylist();\n  }\n\n  function stopPlayback(');
+  const attempts = [], sent = [];
+  const state = { playlist: [{id:'a', entryId:'row-0'}, {id:'a', entryId:'row-1'}] };
+  const c = {
+    state, guardedAutoplay, outputFault, attempts,
+    AppShared: { renderLyricsPreview() {} },
+    SocketClient: { on(event, fn) { if (event==='play:track') c.relay=fn; }, getId: ()=>'ours',
+      send(event, value) { sent.push([event, plain(value)]); } },
+  };
+  runInNewContext(`
+    function playTrack(index, autoplay = true, options = {}) {
+      const track = state.playlist[index], notifyServer = options.notifyServer !== false;
+      attempts.push([index, autoplay]);
+      ${notify}
+    }
+    ${listener}
+  `, c);
+  return { c, attempts, sent };
+}
+test('an accepted remote or prompter selection starts the exact local row without selecting it on the server again', () => {
+  for (const source of ['remote','prompter']) {
+    const { c, attempts, sent } = remoteRelayAudit();
+    const track = { id:'a', entryId:'row-1', _originClientType:source, _originSocketId:'other' };
+    c.relay({ ...track, _originClientType:'controller' });
+    c.relay({ ...track, _originSocketId:'ours' });
+    c.relay({ ...track, entryId:'missing' });
+    assert.deepEqual(attempts, []);
+    c.relay(track);
+    c.relay(track); // a genuine replay is still executed, not time-debounced
+    assert.deepEqual(plain(attempts), [[1,true],[1,true]]);
+    assert.deepEqual(sent, []);
+    c.relay({ ...track, autoplay:false });
+    assert.deepEqual(sent, [['play:toggle',false]]);
+  }
+});
+test('local starts, standby and guarded outputs keep their previous acknowledgments', () => {
+  const { c, sent } = remoteRelayAudit();
+  c.playTrack(0, true);
+  c.playTrack(0, false);
+  c.playTrack(0, true, {notifyServer:false});
+  assert.deepEqual(sent.map(([e,v])=>[e,v?.autoplay ?? v]), [
+    ['play:track',true], ['play:track',false], ['play:toggle',false],
+  ]);
+  for (const guard of [{guardedAutoplay:true}, {outputFault:{code:'missing'}}]) {
+    const h = remoteRelayAudit(guard);
+    h.c.relay({ id:'a', entryId:'row-1', _originClientType:'remote', _originSocketId:'other' });
+    assert.deepEqual(h.sent, [['play:track',{id:'a',entryId:'row-1',autoplay:false}]]);
+  }
+});

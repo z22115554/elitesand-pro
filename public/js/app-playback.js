@@ -1285,7 +1285,9 @@
     AppShared.renderLyricsPreview(track.lyrics);
 
     // 帶上 autoplay：伺服器據此決定 isPlaying 與「是否記入已唱歌單」（待命載入不記錄）
-    if (notifyServer) SocketClient.send('play:track', { ...track, autoplay: autoplay && !guardedAutoplay && !outputFault });
+    // 雙路／輸出異常仍要回報待命，不可提前把尚未就緒的輸出視為起播。
+    const alreadyAccepted = options.acceptedRelay && !guardedAutoplay && !outputFault;
+    if (notifyServer && !alreadyAccepted) SocketClient.send('play:track', { ...track, autoplay: autoplay && !guardedAutoplay && !outputFault });
     // 載入待命時明確告知顯示端「暫停」，否則顯示端會以為在播放而讓歌詞自走
     if (notifyServer && !autoplay) SocketClient.send('play:toggle', false);
     AppShared.renderPlaylist();
@@ -1564,7 +1566,10 @@
       ? state.playlist.findIndex((t) => t.entryId === track.entryId)
       : state.playlist.findIndex((t) => t.id === track.id);
     if (idx === -1) return;
-    playTrack(idx, track.autoplay !== false);
+    // 手機／跟唱視圖的選歌已由伺服器受理。普通起播不再把同一列送回去，
+    // 否則會多記一次播放、把剛核准的點歌明信片當作上一首收掉。
+    const acceptedRelay = track._originClientType === 'remote' || track._originClientType === 'prompter';
+    playTrack(idx, track.autoplay !== false, { acceptedRelay });
   });
 
   // 另一個已連線的面板分頁播完清單最後一首：本地也要跟著清空，不能只有原分頁自己知道。
