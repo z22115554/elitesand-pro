@@ -513,9 +513,12 @@ const KaraokeEngine = (() => {
   /**
    * Phase 5: 設定時間偏移
    * @param {number} offsetMs - 偏移毫秒數（正數=提前，負數=延後）
+   * @param {{newTrack?: boolean}} [options] - 只在收到新的播放指令時重設模板時鐘
    */
-  function setOffset(offsetMs) {
+  function setOffset(offsetMs, options) {
     timeOffsetMs = offsetMs || 0;
+    // 新曲待命時不跑更新迴圈；模板重繪、切換都要從新曲零秒（含偏移）開始。
+    if (options?.newTrack) lastAdjustedTimeMs = timeOffsetMs;
   }
 
   /**

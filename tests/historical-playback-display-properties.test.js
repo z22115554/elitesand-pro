@@ -44,7 +44,7 @@ function fakeNode() {
   };
 }
 
-function displayFixture(search = '', fontProbe = null, { width = 1280, height = 720 } = {}) {
+function displayFixture(search = '', fontProbe = null, { width = 1280, height = 720, typewriter = false } = {}) {
   let now = 1;
   let id = 0;
   let renderedTemplate = '';
@@ -96,6 +96,7 @@ function displayFixture(search = '', fontProbe = null, { width = 1280, height = 
   const update = engine.update, setFastMode = engine.setFastMode;
   engine.update = (time) => { frames.push(time); update(time); };
   engine.setFastMode = (on) => { fastModes.push(on); setFastMode(on); };
+  if (typewriter) vm.runInContext(read('lyric-template-typewriter.js'), sandbox);
   display.runInContext(sandbox);
   const tick = (ms, raf = true) => {
     const target = now + ms;
@@ -140,6 +141,34 @@ test('OBS clears prior lyrics under repeated blank-song and playback-end transit
       assert.equal(f.visible(), '');
       assert.equal(f.engine.getLyrics().length, 0);
     }
+  }
+});
+
+test('standby resets the template clock even when the next frame waits for a gesture', () => {
+  for (const keepTemplate of [true, false]) {
+    const f = displayFixture('', null, { typewriter: true });
+    const style = { template: 'typewriter' };
+    const count = () => f.element('lyrics-container').children.find(n => n.id === 'typewriter-root').children.length;
+    const song = id => ({ id, autoplay: false, parsedLyrics: [{ time: 4000, text: id }, { time: 9200, text: id + '2' }] });
+    f.engine.setFastMode(true);
+    if (keepTemplate) f.send('lyric-settings:update', style);
+    f.send('play:track', song('A'));
+    f.send('play:seek', 10.7);
+    if (keepTemplate) assert.equal(count(), 2);
+    f.send('play:track', song('B'));
+    f.send('state:sync', { currentTime: 0, isPlaying: false, lyricSettings: style });
+    assert.equal(count(), 0, 'B is still in its intro');
+    f.send('play:seek', 5);
+    assert.equal(count(), 1);
+    f.send('lyrics:updated', { lyrics: '[00:04.00]revised' });
+    f.send('lyric-settings:update', style);
+    assert.equal(count(), 1, 'replacing the current lyrics is not a new playback');
+    f.send('play:track', { ...song('B'), offset: 4500 });
+    f.send('lyric-settings:update', style);
+    assert.equal(count(), 1, 'replay starts at zero plus its saved offset');
+    f.send('play:track', song('B'));
+    f.send('lyric-settings:update', style);
+    assert.equal(count(), 0, 'even a replay is a new playback');
   }
 });
 

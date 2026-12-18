@@ -535,13 +535,10 @@
     updateProgressBar(0);
 
     // Phase 5: 套用 offset
+    currentOffsetMs = typeof track.offset === 'number' ? track.offset : 0;
+    KaraokeEngine.setOffset(currentOffsetMs, { newTrack: true });
     if (typeof track.offset === 'number') {
-      currentOffsetMs = track.offset;
-      KaraokeEngine.setOffset(currentOffsetMs);
       console.log(`[Display] 套用時間偏移: ${currentOffsetMs}ms`);
-    } else {
-      currentOffsetMs = 0;
-      KaraokeEngine.setOffset(0);
     }
 
     previewSampleActive = false;

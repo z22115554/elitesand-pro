@@ -443,7 +443,8 @@
       stickerPlaced = new Set();
     },
 
-    onLyricsLoaded() {
+    onLyricsLoaded(_lines, ctx) {
+      lastT = ctx?.getCurrentTimeMs?.() ?? 0;
       clearAll();
       runCache = [];
       sideMode = 'split';
