@@ -70,8 +70,8 @@ function createHarness() {
     flushFrames() {
       while (frames.length > 0) frames.shift()();
     },
-    pressEscape() {
-      docListeners.keydown?.({ key: 'Escape', preventDefault() {} });
+    pressEscape(event = {}) {
+      docListeners.keydown?.({ key: 'Escape', preventDefault() {}, ...event });
     },
     node: (id) => document.getElementById(`danger-confirm-${id}`),
   };
@@ -274,4 +274,56 @@ test('enforces MAX_QUEUE = 20 and validates phrase/DOM before enqueuing', async 
     assert.equal(await queued[i], true);
   }
   assert.equal(h.node('modal').hidden, true);
+});
+
+test('a matching preedit or held key does not confirm or cancel a typed action', async () => {
+  for (const key of ['Enter', 'Escape']) {
+    const h = createHarness();
+    const input = h.node('input');
+    const request = h.DangerConfirm.request({ phrase: '清空媒體庫' });
+    h.flushFrames();
+    input.value = '清空媒體庫';
+    input.trigger('input');
+    assert.equal(h.node('submit').disabled, false);
+    const press = (event) => {
+      if (key === 'Enter') input.trigger('keydown', { key, ...event });
+      else h.pressEscape({ target: input, ...event });
+    };
+    for (const state of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+      press({ ...state, preventDefault() { assert.fail('leave composition keys to the input'); } });
+      assert.equal(h.node('modal').hidden, false);
+      assert.equal(h.document.activeElement, input);
+      assert.equal(input.value, '清空媒體庫');
+    }
+    press({});
+    assert.equal(await request, key === 'Enter');
+    assert.equal(h.node('modal').hidden, true);
+  }
+});
+
+test('aborting a typed preedit keeps queued phrases and untyped dialogs independent', async () => {
+  const h = createHarness();
+  const input = h.node('input');
+  const abort = new AbortController();
+  const first = h.DangerConfirm.request({ phrase: '還原', signal: abort.signal });
+  const next = h.DangerConfirm.request({ phrase: '清理音檔' });
+  const simple = h.PanelConfirm.request({ title: '確認' });
+  h.flushFrames();
+  input.value = '還原';
+  input.trigger('keydown', { key: 'Enter', isComposing: true });
+  abort.abort();
+  assert.equal(await first, false);
+  h.flushFrames();
+  assert.equal(input.value, '');
+  input.value = '還原';
+  input.trigger('keydown', { key: 'Enter' });
+  assert.equal(h.node('phrase').textContent, '清理音檔');
+  input.value = '清理音檔';
+  input.trigger('input');
+  h.node('submit').click();
+  assert.equal(await next, true);
+  h.flushFrames();
+  assert.equal(h.document.activeElement, h.node('submit'));
+  h.pressEscape({ target: h.node('submit') });
+  assert.equal(await simple, false);
 });

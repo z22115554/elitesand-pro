@@ -105,6 +105,11 @@
     current.settle(accepted);
   }
 
+  // 確認詞在組字中可能已吻合；選字或取消組字後仍須另按一次。
+  function isPhraseCompositionOrRepeat(event) {
+    return requiresPhrase && event.target === input && (event.isComposing || event.keyCode === 229 || event.repeat);
+  }
+
   function inputMatches() {
     return !requiresPhrase || input.value.trim() === expectedPhrase;
   }
@@ -204,7 +209,7 @@
   });
   if (input) input.addEventListener('input', updateSubmitState);
   if (input) input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && inputMatches()) {
+    if (event.key === 'Enter' && !isPhraseCompositionOrRepeat(event) && inputMatches()) {
       event.preventDefault();
       close(true);
     }
@@ -213,7 +218,7 @@
     if (event.target === modal) close(false);
   });
   document.addEventListener('keydown', (event) => {
-    if (!pending || event.key !== 'Escape') return;
+    if (!pending || event.key !== 'Escape' || isPhraseCompositionOrRepeat(event)) return;
     event.preventDefault();
     close(false);
   });
