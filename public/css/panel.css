@@ -2873,6 +2873,8 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .lslim-queue .playlist-item:hover .pi-edit, .lslim-queue .playlist-item:hover .pi-remove,
 .lslim-queue .playlist-item:focus-within .pi-edit, .lslim-queue .playlist-item:focus-within .pi-remove { visibility: visible; }
 @media (hover: none) { .lslim-queue .playlist-item .pi-edit, .lslim-queue .playlist-item .pi-remove { visibility: visible; } }
+/* 批次只選歌；滑過、鍵盤聚焦或觸控時也不要把列內動作放回 Tab 順序。 */
+.lslim-queue .playlist.is-selecting .playlist-item :is(.pi-edit, .pi-remove) { visibility: hidden; }
 
 /* 準備區 */
 .lslim-prep .live-prep-audio { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

@@ -58,6 +58,30 @@ test('marquee measures the whole batch first and does not restart unchanged rows
   assert.deepEqual(f.calls, ['read', 'read', 'read', 'read']);
 });
 
+test('Tab moves between playlist checkboxes without exposing row actions in selection mode', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30000,
+}, async () => {
+  const browser = await require('playwright').chromium.launch({ executablePath: process.env.ELITESAND_TEST_BROWSER || undefined });
+  try {
+    const page = await browser.newPage();
+    const row = '<div class="playlist-item"><input class="pi-select" type="checkbox"><button class="pi-edit">edit</button><button class="pi-remove">remove</button></div>';
+    await page.setContent(`<main class="lslim-queue"><button id="batch">batch</button><div class="playlist is-selecting">${row}${row}</div></main>`);
+    await page.addStyleTag({ path: path.join(__dirname, '../public/css/panel.css') });
+    const first = page.locator('.playlist-item').first();
+    await first.hover();
+    await page.locator('#batch').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await first.locator('.pi-select').evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator('.pi-select').last().evaluate(el => el === document.activeElement), true);
+    await page.locator('.playlist').evaluate(el => el.classList.remove('is-selecting'));
+    await first.hover();
+    for (const action of ['.pi-edit', '.pi-remove']) assert.equal(await first.locator(action).isVisible(), true);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('marquee responds to width and text changes, clears when it fits, ignores absent titles', () => {
   const { elements: [active, lost, empty], update } = setup([
     { width: 100, text: 205 },
