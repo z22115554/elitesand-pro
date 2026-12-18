@@ -57,6 +57,7 @@
       localCurrentTrack,
     );
     const reconciled = PlaylistState.reconcilePlaylist(hydratedPlaylist, currentTrackId, currentEntryId);
+    AppShared.carryPlaylistSelection?.(playlist, reconciled.playlist, reconciled.currentTrackIndex);
     playlist = reconciled.playlist;
     currentTrackIndex = reconciled.currentTrackIndex;
     scheduleSyncedPlaylistRender();

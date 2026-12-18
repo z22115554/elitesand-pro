@@ -17,8 +17,8 @@
   const t = (key, vars) => window.I18n ? window.I18n.t(key, vars) : key;
 
   // 搜尋／篩選與批次選取只存在目前控制台，絕不寫進 state.json 或廣播給 OBS。
-  // 選取 key 綁在目前記憶體中的歌曲物件，伺服器同步換掉清單物件時會自動清空，
-  // 不會把舊選取誤套到同 id 的另一筆重複歌曲。
+  // 選取 key 綁在記憶體中的歌曲物件。同步換掉物件時，只承接可確認是同首、同一列的勾選；
+  // 不以歌曲 id 將勾選套到另一筆重複歌曲。
   let playlistFilterQuery = '';
   let playlistFilterMode = 'all';
   let selectionMode = false;
@@ -35,6 +35,28 @@
       selectionKeyByTrack.set(track, key);
     }
     return key;
+  }
+
+  // 暫停、繼續和換曲也會送 state:sync。新物件只承接同曲、同一列的勾選；
+  // 舊版沒列 ID、ID 重複或剛成為目前歌曲，都不能把別列帶進批次移除。
+  function carryPlaylistSelection(previous, incoming, currentIndex) {
+    if (!selectionMode || !selectedTrackKeys.size) return;
+    const uniqueRows = (rows) => {
+      const byId = new Map();
+      for (const row of rows) {
+        const id = row?.entryId;
+        if (typeof id === 'string' && id) byId.set(id, byId.has(id) ? null : row);
+      }
+      return byId;
+    };
+    const prior = uniqueRows(previous);
+    for (const [id, row] of uniqueRows(incoming)) {
+      if (!row || row === incoming[currentIndex] || !row.id) continue;
+      const old = prior.get(id);
+      if (!old || old.id !== row.id) continue;
+      const key = selectionKeyByTrack.get(old);
+      if (selectedTrackKeys.has(key)) selectionKeyByTrack.set(row, key);
+    }
   }
 
   function normalizeFilterText(value) {
@@ -919,6 +941,7 @@
   }
 
   // 供其他模組（app.js 目前仍持有的播放邏輯、之後的 app-playback.js）呼叫
+  AppShared.carryPlaylistSelection = carryPlaylistSelection;
   AppShared.renderPlaylist = renderPlaylist;
   AppShared.setMarqueeText = setMarqueeText;
   AppShared.measureMarquee = measureMarquee;

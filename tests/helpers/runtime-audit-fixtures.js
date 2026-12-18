@@ -122,7 +122,14 @@ function loadPlaylist(source = fs.readFileSync(path.join(root, 'public/js/app-pl
     };
   })();`);
   vm.runInNewContext(instrumented, sandbox, { filename: 'app-playlist.js' });
-  return { state, dom, ...sandbox.__playlist };
+  return { state, dom, ...sandbox.__playlist,
+    syncRows(next, current) {
+      sandbox.AppShared.carryPlaylistSelection?.(state.playlist, next, current);
+      state.playlist = next;
+      state.currentTrackIndex = current;
+      sandbox.__playlist.renderPlaylist();
+    },
+  };
 }
 
 module.exports = { loadState, loadDisplay, loadPlaylist };

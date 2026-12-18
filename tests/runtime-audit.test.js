@@ -142,3 +142,54 @@ test('playlist filter and selection counters agree while hidden selections and c
   assert.equal(JSON.parse(ui.dom.playlistSelectionCount.textContent).count, 0);
   assert.equal(ui.dom.btnPlaylistSelectVisible.disabled, true);
 });
+
+test('a fresh playlist preserves only the selected duplicate across pause, reorder and hidden rows', () => {
+  const ui = loadPlaylist();
+  const count = () => JSON.parse(ui.dom.playlistSelectionCount.textContent).count;
+  const rows = [
+    { id: 'playing', entryId: 'p', title: 'Song' },
+    { id: 'dup', entryId: 'first', title: 'Same name' },
+    { id: 'dup', entryId: 'second', title: 'Same name' },
+    { id: 'other', entryId: 'z', title: 'Other' },
+  ];
+  ui.state.playlist = rows;
+  ui.state.currentTrackIndex = 0;
+  ui.setSelectionMode(true);
+  const key = ui.getSelectionKey(rows[2]);
+  ui.toggleTrackSelection(key);
+  ui.toggleTrackSelection(ui.getSelectionKey(rows[3]));
+  ui.filter('Other');
+  ui.syncRows(rows.map(row => ({ ...row })), 0);
+  assert.equal(count(), 2);
+  assert.equal(ui.getSelectionKey(ui.state.playlist[2]), key);
+  assert.notEqual(ui.getSelectionKey(ui.state.playlist[1]), key);
+  ui.syncRows([3, 0, 2, 1].map(i => ({ ...rows[i] })), 1);
+  assert.equal(count(), 2);
+  assert.equal(ui.getSelectionKey(ui.state.playlist[2]), key);
+  ui.syncRows(rows.map(row => ({ ...row })), 2);
+  assert.equal(count(), 1, 'new current row excluded');
+  ui.syncRows(rows.map(row => ({ ...row })), 0);
+  assert.equal(count(), 1, 'leaving that row cannot silently select it again');
+  ui.syncRows([], -1);
+  ui.syncRows(rows.map(row => ({ ...row })), 0);
+  assert.equal(count(), 0);
+});
+
+test('no fresh row inherits a selection from absent, reused or ambiguous entry IDs', () => {
+  const a = { id: 'song', entryId: 'x', title: 'Song' };
+  const other = { ...a, id: 'different' };
+  const legacy = { ...a, entryId: null };
+  for (const [before, after] of [
+    [[legacy], [legacy]], [[a], [other]], [[a], [{ ...a, entryId: 'new' }]],
+    [[a, a], [a]], [[a], [a, a]], [[a], []],
+  ]) {
+    const ui = loadPlaylist();
+    ui.state.playlist = before.map(row => ({ ...row }));
+    ui.setSelectionMode(true);
+    ui.toggleTrackSelection(ui.getSelectionKey(ui.state.playlist[0]));
+    assert.equal(JSON.parse(ui.dom.playlistSelectionCount.textContent).count, 1);
+    ui.syncRows(after.map(row => ({ ...row })), -1);
+    assert.equal(JSON.parse(ui.dom.playlistSelectionCount.textContent).count, 0);
+    assert.equal(ui.dom.btnPlaylistSelectionRemove.disabled, true);
+  }
+});
