@@ -281,6 +281,44 @@ test('#60 OBS 一鍵建立來源：來源已存在但在別的場景時，要加
   assert.match(fn, /CreateSceneItem/);
 });
 
+test('OBS 一鍵建立：同名來源只在核對是瀏覽器後才能更新或加進目前場景', async () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/js/obs-websocket.js'), 'utf8');
+  const fn = src.slice(src.indexOf('async function ensureBrowserSource('), src.indexOf('async function ensureBackSource('));
+  const name = 'Elitesand 歌詞';
+  const browser = { inputName: name, inputKind: 'browser_source' };
+  const calls = [];
+  function run(list, mode = 'other') {
+    calls.length = 0;
+    const request = async (type, data) => {
+      calls.push(type);
+      if (type === 'CreateInput' && mode !== 'new') throw Object.assign(new Error('exists'), { code: 601 });
+      if (type === 'GetInputList') {
+        assert.equal(data.inputKind, 'browser_source');
+        if (list instanceof Error) throw list;
+        return list;
+      }
+      if (type === 'GetSceneItemId' && mode === 'other') throw Object.assign(new Error('missing'), { code: 600 });
+    };
+    const ensure = require('node:vm').runInNewContext(fn + '\nensureBrowserSource', { request });
+    return ensure('目前場景', name, '/display', 1920, 1080);
+  }
+  for (const list of [
+    new Error('offline'), {}, { inputs: [] }, { inputs: [{ inputName: name }] },
+    { inputs: [{ ...browser, inputKind: 'image_source' }] }, { inputs: [{ ...browser, inputName: '另一個來源' }] },
+    { inputs: [browser, browser] },
+  ]) {
+    await assert.rejects(run(list), { unverifiedSource: name });
+    assert.deepEqual(calls, ['CreateInput', 'GetInputList']);
+  }
+  assert.equal(await run(null, 'new'), 'created');
+  assert.deepEqual(calls, ['CreateInput']);
+  const reused = ['CreateInput', 'GetInputList', 'SetInputSettings', 'GetSceneItemId'];
+  assert.equal(await run({ inputs: [browser] }, 'here'), 'updated');
+  assert.deepEqual(calls, reused);
+  assert.equal(await run({ inputs: [browser] }), 'added');
+  assert.deepEqual(calls, [...reused, 'CreateSceneItem']);
+});
+
 test('#65 魔法書模板：左右邊距設成 0 要真的是 0（不可被 `|| 60` 當成沒設定）', () => {
   const fs = require('fs');
   const path = require('path');

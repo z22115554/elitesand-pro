@@ -260,6 +260,12 @@ const ObsWs = (() => {
     } catch (e) {
       // 601 = ResourceAlreadyExists：改用更新既有來源的設定
       if (e.code === 601 || /already/i.test(e.message)) {
+        // OBS 的名稱跨所有來源種類共用。601 不代表那是能沿用的瀏覽器來源。
+        const list = await request('GetInputList', { inputKind: 'browser_source' }).catch(() => null);
+        const matches = Array.isArray(list?.inputs) ? list.inputs.filter((item) => item?.inputName === inputName) : [];
+        if (matches.length !== 1 || matches[0].inputKind !== 'browser_source') {
+          throw Object.assign(new Error('OBS_BROWSER_SOURCE_UNVERIFIED'), { unverifiedSource: inputName });
+        }
         await request('SetInputSettings', { inputName, inputSettings, overlay: true });
         // 來源是在別的場景建的（換了場景再按一次）：只更新設定的話，目前這個場景裡還是沒有它，
         // 按了像沒反應。不在目前場景時把同一個來源加進來（共用同一個來源，不另外複製一份）。
@@ -495,7 +501,14 @@ const ObsWs = (() => {
       }
       AppShared.showToast('OBS 來源已就緒', 'success');
     }).catch((err) => {
-      showMsg(`${tr('建立失敗：')} ${err.message || tr('未知錯誤')}`);
+      if (err.unverifiedSource) {
+        const name = err.unverifiedSource;
+        const key = 'system.obsSourceUnverified';
+        const message = window.I18n?.t?.(key, { name });
+        showMsg(message && message !== key ? message : `無法確認「${name}」是瀏覽器來源，未變更這個來源。請先在 OBS 檢查來源名稱與類型。`);
+      } else {
+        showMsg(`${tr('建立失敗：')} ${err.message || tr('未知錯誤')}`);
+      }
       AppShared.showToast('建立來源失敗', 'warning');
     }).finally(() => { createBtn.disabled = !ObsWs.isConnected(); });
   });
