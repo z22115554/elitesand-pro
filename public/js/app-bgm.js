@@ -246,7 +246,8 @@
         alertResumeTimer = null;
         if (alertActive) return;
         pausedForAlert = false;
-        if (!manualPause && !songIsPlaying) startPlayback();
+        // 唱歌暫停或播完已排好恢復時間，演出收場不能搶先接回、取消該倒數。
+        if (!manualPause && !songIsPlaying && pendingResumeTimer === null) startPlayback();
       }, 700);
     }
   }

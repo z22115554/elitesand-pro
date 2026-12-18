@@ -107,7 +107,7 @@ function entryHasLyrics(id, entry) {
   return lyricsFileExists(id);                                               // 還在分檔裡：看檔案在不在
 }
 
-function readLyricsBlob(id, file) {
+function readLyricsBlob(id, file, retryBusy = false) {
   try {
     const document = JSON.parse(fs.readFileSync(file || lyricsFileFor(id), 'utf8'));
     if (!document || String(document.id) !== id) throw new Error('歌詞檔 id 不符');
@@ -115,17 +115,19 @@ function readLyricsBlob(id, file) {
   } catch (error) {
     _lyricLevels.delete(id);
     if (error.code === 'ENOENT') return undefined;
+    // 局部補寫最多重讀一次。原先讀不到，重讀時連檔案都消失，也不能當作本來沒有歌詞。
+    if (retryBusy && ['EBUSY', 'EAGAIN', 'EINTR'].includes(error.code)) return readLyricsBlob(id, file) ?? null;
     log.warn('媒體庫歌詞檔讀取失敗（保留原檔，不覆寫）id=' + id + ': ' + error.message);
     return null;
   }
 }
 
 /** 寫入前保留既有歌詞與磁碟指紋。 */
-function hydrate(id) {
+function hydrate(id, retryBusy = false) {
   id = String(id);
   const entry = library[id];
   if (!entry || _hydrated.has(id)) return;
-  const blob = readLyricsBlob(id);
+  const blob = readLyricsBlob(id, undefined, retryBusy);
   if (blob === null) return;
   if (blob) library[id] = { ...entry, ...blob };
   _lyricsDigest.set(id, blob ? digestOf(blob) : EMPTY_LYRICS_DIGEST);
@@ -563,7 +565,17 @@ function updateMeta(id, partial) {
   // 存檔時不會碰它的歌詞檔。partial 若帶歌詞欄位（例如羅馬化補 parsedLyrics），
   // 才先 hydrate，讓沒被 partial 蓋到的其他歌詞欄位保持完整。
   const touchesLyrics = LYRIC_FIELDS.some((field) => Object.prototype.hasOwnProperty.call(partial, field));
-  if (touchesLyrics) hydrate(id);
+  if (touchesLyrics) {
+    const parsedOnly = Object.hasOwn(partial, 'parsedLyrics')
+      && !Object.hasOwn(partial, 'lyrics') && !Object.hasOwn(partial, 'manualLyrics');
+    hydrate(id, parsedOnly);
+    // 不能讓單獨補上的諧音、羅馬化或重洗結果被當成整份歌詞，寫掉讀不到的原文。
+    if (parsedOnly && !_hydrated.has(id)) {
+      const message = '無法讀取原歌詞，本次更新未寫入媒體庫。請檢查原歌詞檔是否完整且可讀。';
+      _errorReporter?.({ area: '媒體庫保存', message });
+      throw new Error(message);
+    }
+  }
   library[id] = { ...library[id], ...partial };
   if (touchesLyrics || _hydrated.has(id)) markLyricsTouched(id);
   markDirty(id);

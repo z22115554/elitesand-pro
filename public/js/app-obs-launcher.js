@@ -58,7 +58,10 @@
     if (kind === 'lyrics-back' && forDrag) url.searchParams.set('layer-name', backSourceName());
     return url.toString();
   }
-  window.ObsLauncherUrls = { backUrl: () => targetUrl('lyrics-back'), backSourceName };
+  window.ObsLauncherUrls = {
+    backUrl: () => targetUrl('lyrics-back'), backSourceName,
+    localFile: (kind) => (kind === 'lyrics' || kind === 'setlist') ? paths?.files?.[kind] : undefined,
+  };
 
   // 「OBS 來源網址」清單裡的歌詞後景網址（不在拖放區塊裡，區網裝置開面板也看得到）
   const backUrlEl = document.getElementById('lyrics-back-url-general');

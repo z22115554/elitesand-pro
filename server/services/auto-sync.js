@@ -20,6 +20,7 @@ const { getFfmpegPath } = require('./ffmpeg-provider');
 const SAMPLE_RATE = 16000;
 const HOP_SEC = 0.01;
 const MAX_LAG_SEC = 90;
+const MAX_LAG_FRAMES = Math.round(MAX_LAG_SEC / HOP_SEC);
 const MIN_PEAK_Z = 8;
 const MIN_PEAK_RATIO = 1.3;
 const MIN_LINES = 8;
@@ -241,11 +242,21 @@ function fft(re, im, inverse) {
 // The vocal FFT is identical for all four segments and all candidate lyric sources.
 const spectra = new WeakMap();
 
+// 只有在兩個等長時間軸仍有交集的位移才有意義。把空白格也算進標準差，會高估短片的信心。
+function overlapLag(frames) {
+  return Math.min(MAX_LAG_FRAMES, Math.max(0, frames - 1));
+}
+
+function correlationSize(aLength, bLength) {
+  let n = 1;
+  while (n < aLength + bLength) n <<= 1;
+  return n;
+}
+
 /** 正規化互相關：vals[k] 對應 lag = k - maxLag，意思是 audio(t) ≈ lyric(t - lag)。 */
 function crossCorrelate(audio, lyric, maxLag) {
   const center = (arr) => { let m = 0; for (const v of arr) m += v; m /= arr.length; return Float64Array.from(arr, (v) => v - m); };
-  let n = 1;
-  while (n < audio.length + lyric.length) n <<= 1;
+  const n = correlationSize(audio.length, lyric.length);
   let cached = spectra.get(audio);
   if (!cached || cached.re.length !== n) {
     const a = center(audio);
@@ -267,7 +278,11 @@ function crossCorrelate(audio, lyric, maxLag) {
   fft(ar, ai, true);
   const norm = Math.sqrt(cached.power * b.reduce((s, v) => s + v * v, 0)) + 1e-9;
   const vals = new Float64Array(2 * maxLag + 1);
-  for (let k = -maxLag; k <= maxLag; k++) vals[k + maxLag] = ar[((k % n) + n) % n] / norm;
+  // 只有 1 - 歌詞長度 ≤ lag < 人聲長度時兩段才有交集。短片的搜尋窗可能比
+  // FFT 長；超出的格子維持 0，否則會讀到繞回來的同一個峰（例如錯加 81.92 秒）。
+  const first = Math.max(-maxLag, 1 - lyric.length);
+  const last = Math.min(maxLag, audio.length - 1);
+  for (let k = first; k <= last; k++) vals[k + maxLag] = ar[k < 0 ? k + n : k] / norm;
   return vals;
 }
 
@@ -448,7 +463,7 @@ function estimateOffset(samples, lines) {
   if (lyric.lineCount < MIN_LINES || lyric.distinctTimes < 2) {
     return { accepted: false, reason: 'NOT_ENOUGH_LYRICS', lineCount: lyric.lineCount };
   }
-  const maxLag = Math.round(MAX_LAG_SEC / HOP_SEC);
+  const maxLag = overlapLag(frames);
   const vocalAct = activity, vocalOnset = onset;
   const { combined, onsetCorr, best } = combinedPeak(vocalAct, vocalOnset, lyric.activity, lyric.starts, maxLag);
   const { offsetMs, peakZ, peakRatio } = refinePeak({ combined, onsetCorr, best }, maxLag);
@@ -464,7 +479,8 @@ function estimateOffset(samples, lines) {
     if (plan) return { ...base, ...plan, accepted: true, reason: null, method: 'piecewise', spreadMs };
     return { ...base, accepted: false, reason: 'VERSION_MISMATCH', spreadMs };
   }
-  if (peakZ >= MIN_PEAK_Z && peakRatio >= MIN_PEAK_RATIO) return { ...base, accepted: true, reason: null, method: 'global' };
+  const repeatedPeak = correlationSize(frames, frames) - Math.abs(best - maxLag) <= MAX_LAG_FRAMES;
+  if (!repeatedPeak && peakZ >= MIN_PEAK_Z && peakRatio >= MIN_PEAK_RATIO) return { ...base, accepted: true, reason: null, method: 'global' };
   const agreeing = offsets.filter(v => Math.abs(v - offsetMs) <= SEGMENT_AGREE_MS).length;
   if (peakZ >= SEGMENT_MIN_PEAK_Z && agreeing >= SEGMENT_MIN_AGREE) {
     return { ...base, accepted: true, reason: null, method: 'segments' };
@@ -494,7 +510,8 @@ function refineOffsetNear(samples, lines, centerMs, windowMs = 700, originalEnve
   // reference when the new band-limited segments disagree.
   const onset = originalEnvelope ? onsetStrength(energyDb(samples)) : filteredOnset;
   const lyric = lyricTracks(lines, db.length);
-  const maxLag = Math.round(MAX_LAG_SEC / HOP_SEC);
+  if (!db.length) return Math.round(centerMs);
+  const maxLag = overlapLag(db.length);
   const onsetCorr = crossCorrelate(onset, lyric.starts, maxLag);
   const center = Math.round(-centerMs / 1000 / HOP_SEC) + maxLag;
   const win = Math.round(windowMs / 1000 / HOP_SEC);

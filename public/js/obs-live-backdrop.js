@@ -23,8 +23,8 @@
   const MAX_SHOT_WIDTH = 1280;
   // 每個預覽對應 OBS 裡哪個來源：先找面板一鍵建立的固定名稱，找不到再看瀏覽器來源的網址
   const TARGETS = [
-    { sel: '.obs-preview-wrap', name: obs.DISPLAY_SOURCE, path: '/display' },
-    { sel: '.setlist-preview-wrap', name: obs.SETLIST_SOURCE, path: '/setlist' },
+    { sel: '.obs-preview-wrap', name: obs.DISPLAY_SOURCE, path: '/display', launcher: 'lyrics' },
+    { sel: '.setlist-preview-wrap', name: obs.SETLIST_SOURCE, path: '/setlist', launcher: 'setlist' },
     { sel: '.pc-layout-canvas', name: 'Elitesand 練唱', path: '/practice-overlay' },
   ];
 
@@ -116,6 +116,35 @@
     return { x, y, w, h, sourceW: Number(t.sourceWidth) || w, sourceH: Number(t.sourceHeight) || h };
   }
 
+  function matchesTarget(settings, target) {
+    if (settings?.is_local_file === true) {
+      const expected = target.launcher ? window.ObsLauncherUrls?.localFile?.(target.launcher) : undefined;
+      const actual = settings.local_file;
+      if (typeof expected !== 'string' || !expected || typeof actual !== 'string') return false;
+      // 本機檔案可能用 Windows 的另一種斜線。只認啟動器的完整路徑，不憑檔名猜。
+      if (/^(?:[A-Z]:[\\/]|\\\\)/i.test(expected)) {
+        const windowsPath = (file) => file.replace(/\\/g, '/').replace(/^[a-z]:/i, drive => drive.toUpperCase());
+        return windowsPath(actual) === windowsPath(expected);
+      }
+      return actual === expected;
+    }
+    try {
+      const url = new URL(settings?.url || '', location.href);
+      if (url.pathname !== target.path) return false;
+      // /display?layer=back 只畫角色後方的裝飾；不應用它的位置去對齊前景歌詞。
+      if (target.path === '/display' && url.searchParams.get('layer') === 'back') return false;
+      return true;
+    } catch (_) { return false; }
+  }
+
+  function isBackLyricsSource(settings) {
+    if (!settings || settings.is_local_file === true) return false;
+    try {
+      const url = new URL(String(settings.url || ''), location.href);
+      return url.pathname === '/display' && url.searchParams.get('layer') === 'back';
+    } catch (_) { return false; }
+  }
+
   async function refreshRects() {
     const scene = await obs.request('GetCurrentProgramScene');
     state.scene = scene.currentProgramSceneName || scene.sceneName || '';
@@ -124,29 +153,22 @@
     const list = await obs.request('GetSceneItemList', { sceneName: state.scene });
     const items = (list.sceneItems || []).filter((item) => item.sceneItemEnabled !== false);
     const browserItems = items.filter((item) => item.inputKind === 'browser_source');
-    const urlOf = new Map();
+    const settingsOf = new Map();
     const backLyrics = new Set();
     for (const item of browserItems) {
       try {
         const settings = await obs.request('GetInputSettings', { inputName: item.sourceName });
-        const input = settings.inputSettings || {};
-        // 本機檔模式的 URL 不是在用的來源，不能用上次的 URL 來猜位置。
-        if (input.is_local_file === true) continue;
-        const url = new URL(String(input.url || ''), location.href);
-        urlOf.set(item.sourceName, url);
-        // /display?layer=back 只畫角色後方的裝飾；不應用它的位置去對齊前景歌詞。
-        if (url.pathname === '/display' && url.searchParams.get('layer') === 'back') {
-          backLyrics.add(item.sourceName);
-        }
-      } catch (_) { /* 未能確認 URL，保留固定名比對 */ }
+        const input = settings.inputSettings || null;
+        settingsOf.set(item.sourceName, input);
+        if (isBackLyricsSource(input)) backLyrics.add(item.sourceName);
+      } catch (_) { settingsOf.set(item.sourceName, null); }
     }
     for (const target of TARGETS) {
       const candidates = target.path === '/display'
         ? browserItems.filter((item) => !backLyrics.has(item.sourceName))
         : browserItems;
       const byName = candidates.find((item) => item.sourceName === target.name);
-      const byUrl = candidates.find((item) => urlOf.get(item.sourceName)?.pathname === target.path);
-      const item = byName || byUrl;
+      const item = byName || candidates.find((item) => matchesTarget(settingsOf.get(item.sourceName), target));
       let rect = null;
       if (item) {
         try {

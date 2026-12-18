@@ -344,16 +344,20 @@ def ctc_align(logp10, units, offset_ms, band_s, line_base_offsets=None, native_s
     hi[0:-1:2] = np.maximum(hi[0:-1:2], np.append(hi[1::2], T - 1)[:len(hi[0:-1:2])])
     skip_ok = np.zeros(S, dtype=bool)
     skip_ok[3::2] = ids[3::2] != ids[1:-2:2]
-    em = lp[ids]
-    dp = np.full(S, NEG); dp[0] = em[0, 0]; dp[1] = em[1, 0] if lo[1] <= 0 else NEG
+    dp = np.full(S, NEG); dp[0] = lp[0, 0]; dp[1] = lp[ids[1], 0] if lo[1] <= 0 else NEG
     back = np.zeros((T, S), dtype=np.int8)
     idx = np.arange(S)
+    # Reuse [stay, advance, skip] rows; unassigned transitions stay at NEG.
+    # Gather only this frame, not a second full state-by-time emission matrix.
+    choices = np.full((S, 3), NEG)
+    skip_dst = np.flatnonzero(skip_ok)
+    skip_src = skip_dst - 2
     for t in range(1, T):
-        adv = np.full(S, NEG); adv[1:] = dp[:-1]
-        skp = np.full(S, NEG); skp[2:] = dp[:-2]; skp[~skip_ok] = NEG
-        st = np.stack([dp, adv, skp])
-        ch = np.argmax(st, axis=0)
-        dp = np.maximum(st[ch, idx] + em[:, t], NEG)
+        choices[:, 0] = dp
+        choices[1:, 1] = dp[:-1]
+        choices[skip_dst, 2] = dp[skip_src]
+        ch = np.argmax(choices, axis=1)
+        dp = np.maximum(choices[idx, ch] + lp[ids, t], NEG)
         dp[(t < lo) | (t > hi)] = NEG
         back[t] = ch
     if max(dp[-2:]) <= NEG / 2:
@@ -375,7 +379,7 @@ def ctc_align(logp10, units, offset_ms, band_s, line_base_offsets=None, native_s
         line = owner[k]
         if line not in onset:
             onset[line] = int(enter[si] * 10 * stride)
-        seen.setdefault(line, []).append(float(em[si, enter[si]:enter[si] + 2].max()))
+        seen.setdefault(line, []).append(float(lp[ids[si], enter[si]:enter[si] + 2].max()))
     conf = {line: float(np.mean(v)) for line, v in seen.items()}
     return onset, conf
 
