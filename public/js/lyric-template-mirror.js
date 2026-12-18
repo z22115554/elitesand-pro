@@ -178,6 +178,43 @@
     return lines[index + 1]?.time ?? (line.time + 5000);
   }
 
+  // 每個 DOM 字形由同一組來源碼點與時碼產生。回聲的 NFC／假名轉換只能改字貌，
+  // 不能改下一個字的索引。不同原生逐字事件各自保留，絕不把刻意留白的兩拍併成長音。
+  const simpleCells = /^[\x20-\x7e\p{Unified_Ideograph}\u3041-\u3096\u30a1-\u30fa\uac00-\ud7a3、。・！？]+$/u;
+  let cellSegmenter;
+  function displayCells(points) {
+    if (points.length < 2) return points;
+    const text = points.map((p) => p.char).join('');
+    if (simpleCells.test(text)) return points;
+    if (cellSegmenter === undefined) {
+      try { cellSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' }); }
+      catch (_) { cellSegmenter = null; }
+    }
+    if (!cellSegmenter) return points;
+    const out = [];
+    let index = 0;
+    for (const { segment } of cellSegmenter.segment(text)) {
+      const first = points[index];
+      index += Array.from(segment).length;
+      out.push({ char: segment, startMs: first.startMs, endMs: points[index - 1].endMs });
+    }
+    return out;
+  }
+
+  function timedCells(points, text, nativeWords) {
+    if (simpleCells.test(text)) return points;
+    if (!nativeWords) return displayCells(points);
+    // 核心可能把同一原始 word 拆成多個排版 token（例如「か＋濁點」）。
+    // 只在能逐字對回原始邊界時合併，否則寧可保留各個來源碼點。
+    if (nativeWords.map((w) => w.text).join('') !== text) return points;
+    let i = 0;
+    return nativeWords.flatMap((w) => {
+      const begin = i;
+      i += Array.from(w.text || '').length;
+      return displayCells(points.slice(begin, i));
+    });
+  }
+
   function buildPlan(lines, index) {
     const line = lines[index];
     const text = String(line?.text || '').trim();
@@ -197,7 +234,7 @@
       && line.words.some((word) => Number.isFinite(word?.duration) && word.duration > 0);
     const lineStartMs = Number.isFinite(line.time) ? line.time : 0;
     const lineEnd = lineEndMs(lines, index);
-    const fallbackGlyphs = LyricMotion.buildGraphemeTimings({
+    const timedPoints = timingMatchesText ? sourceGlyphs : LyricMotion.buildGraphemeTimings({
       text,
       startMs: lineStartMs,
       endMs: lineEnd,
@@ -205,10 +242,10 @@
     return {
       index,
       text,
-      mirrorText: mirrorText(text),
       startMs: lineStartMs,
       endMs: lineEnd,
-      glyphTimings: timingMatchesText ? sourceGlyphs : fallbackGlyphs,
+      glyphTimings: timedCells(timedPoints, text,
+        timingMatchesText && hasNativeWordTimings ? line.words : null),
       timingSource: hasNativeWordTimings && timingMatchesText ? 'source' : 'fallback',
     };
   }
@@ -369,8 +406,7 @@
     return -1;
   }
 
-  function pickAccentGlyphIndex(text, plan, side) {
-    const chars = Array.from(text || '');
+  function pickAccentGlyphIndex(chars, plan, side) {
     const japanese = hasKana(plan.text);
     const pureChinese = hasHan(plan.text) && !hasKana(plan.text);
     let candidates = chars.map((char, index) => ({ char, index })).filter(({ char }) => !isPunctuation(char));
@@ -577,9 +613,8 @@
     content.className = 'mirror-line-content';
     line.appendChild(content);
 
-    const text = side === 'echo' ? plan.mirrorText : plan.text;
-    const chars = Array.from(text);
-    const accentIndex = pickAccentGlyphIndex(text, plan, side);
+    const chars = plan.glyphTimings.map(({ char }) => side === 'echo' ? mirrorText(char) : char);
+    const accentIndex = pickAccentGlyphIndex(chars, plan, side);
     const assemblyRanks = buildAssemblyRanks(chars.length, plan);
     const assembly = [];
     chars.forEach((char, glyphIndex) => {

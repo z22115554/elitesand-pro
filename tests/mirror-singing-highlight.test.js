@@ -81,7 +81,7 @@ test('長音仍照整段歌詞時間亮，不會在跳動結束就熄掉', () =>
   assert.equal(singingAt(f, plan, 1800), false);
 });
 
-function mountedMirror() {
+function mountedMirror(customLines, segmenter = true) {
   const computed = () => ({ getPropertyValue: () => '', paddingLeft: '0', paddingRight: '0' });
   function element() {
     const node = glyph();
@@ -99,6 +99,7 @@ function mountedMirror() {
   }
   let view;
   const box = vm.createContext({
+    ...(segmenter ? {} : { Intl: {} }),
     LyricTemplates: { register(template) { view = template; } },
     LyricTemplateSettings: { STAGE_SAFE: [] },
     document: { body: element(), documentElement: element(), createElement: element },
@@ -108,7 +109,7 @@ function mountedMirror() {
   vm.runInContext(read('public/js/lyric-motion-kernel.js') + '\n' + raw, box);
   const mount = element();
   view.mount(mount);
-  const lines = [{ time: 1000, text: '第一句測試歌詞慢慢唱' }, { time: 3000, text: '第二句測試歌詞慢慢唱' }];
+  const lines = customLines || [{ time: 1000, text: '第一句測試歌詞慢慢唱' }, { time: 3000, text: '第二句測試歌詞慢慢唱' }];
   const ctx = { getLyrics: () => lines };
   const panels = mount.children[0].children.slice(0, 2);
   const counts = () => panels.map((panel) => panel.children.length);
@@ -117,8 +118,37 @@ function mountedMirror() {
     frame: (ms) => view.onFrame(ms, ctx),
     counts,
     first: () => panels[0].children[0],
+    cells: () => panels.map((p) => p.children[0].children[0].children),
   };
 }
+
+test('mirror combines source graphemes before converting echoes; later lyrics keep the original windows', () => {
+  const words = (texts) => texts.map((text, i) => ({ text, start: [0, 1500, 3500][i], duration: 600 }));
+  for (const [first, echo] of [['か\u3099', 'ガ'], ['が', 'ガ'], ['e\u0301', 'é'], ['한', '한'], ['👩‍🎤', '👩‍🎤'], ['𠮷', '𠮷']]) {
+    const lyrics = [{ text: first + '光森', time: 1000, duration: 5200, words: words([first, '光', '森']) }];
+    const view = mountedMirror(lyrics);
+    const lit = () => view.cells().map((side) => side.filter((g) => g.classList.contains('is-singing')).map((g) => g.textContent));
+    view.frame(1000);
+    assert.deepEqual(view.cells().map((side) => side.map((g) => g.textContent)), [[first, '光', '森'], [echo, '光', '森']]);
+    assert.deepEqual(lit(), [[first], [echo]]);
+    view.frame(1700); assert.deepEqual(lit(), [[], []], 'no invented light in a source gap');
+    view.frame(2600); assert.deepEqual(lit(), [['光'], ['光']]);
+    view.frame(4550); assert.deepEqual(lit(), [['森'], ['森']]);
+    view.seek(2600); assert.deepEqual(lit(), [['光'], ['光']]);
+  }
+});
+
+test('separately timed marks and old renderers still do not shift the next lyric', () => {
+  const native = ['か', '\u3099', '光'].map((text, i) => ({ text, start: [0, 1100, 3400][i], duration: 300 }));
+  for (const segmenter of [true, false]) {
+    const v = mountedMirror([{ time: 1000, duration: 4500, text: 'か\u3099光', words: native }], segmenter);
+    const lit = () => v.cells().map((side) => side.filter((g) => g.classList.contains('is-singing')).map((g) => g.textContent));
+    v.frame(1040); assert.deepEqual(lit(), [['か'], ['カ']]);
+    v.frame(1600); assert.deepEqual(lit(), [[], []]);
+    v.frame(2200); assert.deepEqual(lit(), [['\u3099'], ['\u3099']]);
+    v.frame(4450); assert.deepEqual(lit(), [['光'], ['光']]);
+  }
+});
 
 test('同頁倒回只留下已開始的歌詞，回到句首前清掉兩側字形', () => {
   const view = mountedMirror();
