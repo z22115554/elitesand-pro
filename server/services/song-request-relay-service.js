@@ -165,7 +165,7 @@ class SongRequestRelayService {
       // 原本會各自呼叫 _register()，各自向中繼要一組全新 slug/secret，兩個房間都建了、
       // 最後存檔的那組贏，另一組變成沒人知道的孤兒房間。让並行呼叫共用同一個
       // 進行中的 _register() promise，只真的註冊一次。
-      this._registerInFlight = this._registerInFlight || this._register().finally(() => { this._registerInFlight = null; });
+      this._registerInFlight = this._registerInFlight || this._register(undefined, { initialEnable: true }).finally(() => { this._registerInFlight = null; });
       const registered = await this._registerInFlight;
       if (!registered.ok) return registered;
     }
@@ -322,7 +322,7 @@ class SongRequestRelayService {
 
   // ─── 內部：註冊 ───
 
-  async _register(preferredSlug) {
+  async _register(preferredSlug, { initialEnable = false } = {}) {
     try {
       // code review 2026-09-15：原本沒有 timeout，Worker／網路卡住（非明確錯誤）時
       // 這個 await 永遠不會解開，enable()／rotateLink() 的 socket ack 就永遠不會回，
@@ -333,6 +333,7 @@ class SongRequestRelayService {
       const timer = this.timers.setTimeout(() => controller.abort(), REGISTER_TIMEOUT_MS);
       if (typeof timer.unref === 'function') timer.unref();
       let response;
+      let data;
       try {
         response = await this.fetchImpl(`${String(this.config.songRequestRelayUrl).replace(/\/+$/, '')}/api/register`, {
           method: 'POST',
@@ -340,6 +341,17 @@ class SongRequestRelayService {
           body: JSON.stringify(preferredSlug ? { preferredSlug } : {}),
           signal: controller.signal,
         });
+        // 首次啟用共用同一筆註冊；收到 200 標頭後，還要在同一期限內讀完 JSON。
+        // 逾時並不表示中繼沒有分配網址；不自動重發，也不動換址的確認流程。
+        if (initialEnable && response.ok) {
+          try { data = await response.json(); } catch (err) {
+            if (!controller.signal.aborted) throw err;
+          }
+          if (controller.signal.aborted) {
+            log.warn('公開點歌頁註冊：讀取回應內容逾時');
+            return { ok: false, error: '讀取公開點歌頁回應逾時，無法確認網址是否已建立' };
+          }
+        }
       } finally {
         this.timers.clearTimeout(timer);
       }
@@ -351,7 +363,7 @@ class SongRequestRelayService {
         if (response.status === 400) return { ok: false, error: '網址只能是英文字母、數字、- 或 _，長度 8～64 個字元' };
         return { ok: false, error: `中繼註冊失敗（HTTP ${response.status}）` };
       }
-      const data = await response.json();
+      if (!initialEnable) data = await response.json();
       if (!data || typeof data.publicSlug !== 'string' || typeof data.secret !== 'string' || !data.publicSlug || !data.secret) {
         return { ok: false, error: '中繼回應格式無效' };
       }

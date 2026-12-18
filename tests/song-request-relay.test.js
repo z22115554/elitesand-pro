@@ -332,6 +332,58 @@ test('enable()：兩個幾乎同時的呼叫在尚未註冊過時只會真的註
   service.stop();
 });
 
+test('首次啟用：兩個面板等同一個 200 回應，讀內文逾時後只在手動再按時送新請求', { timeout: 5000 }, async () => {
+  const timers = new Set();
+  const writes = [];
+  let calls = 0;
+  let signal;
+  let finish;
+  const service = makeService({
+    timers: {
+      setTimeout(fn, ms) { const timer = { fn, ms }; timers.add(timer); return timer; },
+      clearTimeout(timer) { timers.delete(timer); },
+    },
+    store: { load: relayStore.emptyState, save: (state) => writes.push({ ...state }) },
+    createWebSocket: () => class { close() {} },
+    fetchImpl: async (_url, init) => {
+      calls++;
+      if (calls > 1) return { ok: true, json: async () => ({ publicSlug: 'new-room', secret: 'new' }) };
+      signal = init.signal;
+      return { ok: true, json: () => new Promise((resolve, reject) => {
+        finish = resolve;
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }) };
+    },
+  });
+  service.start();
+  try {
+    const first = service.enable();
+    const peer = service.enable();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 1);
+    assert.equal(typeof finish, 'function');
+    assert.equal(timers.size, 1, '收到標頭後仍需保留原本的註冊期限');
+    const [timer] = timers;
+    assert.equal(timer.ms, 10000);
+    timer.fn();
+    for (const result of await Promise.all([first, peer])) {
+      assert.equal(result.ok, false);
+      assert.match(result.error, /逾時.*無法確認/);
+    }
+    finish({ publicSlug: 'late-room', secret: 'late' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(timers.size, 0);
+    assert.equal(writes.length, 0);
+    assert.equal(service.getStatus().enabled, false);
+    assert.equal(service.getStatus().publicSlug, '');
+    assert.equal(calls, 1);
+    const retry = await service.enable();
+    assert.equal(retry.ok, true);
+    assert.equal(retry.publicSlug, 'new-room');
+    assert.equal(calls, 2);
+  } finally { service.stop(); }
+});
+
 test('restorePendingRequest()：最後一步加入播放清單失敗時可把請求放回佇列', () => {
   const entries = { track1: { id: 'track1', title: '測試歌曲', artist: '測試歌手', filename: 'track1.mp3' } };
   const service = makeService({ libraryStore: makeFakeLibraryStore(entries) });
