@@ -31,6 +31,45 @@ function fixture(t, rules) {
   return { service, releases, offered, rejected, submit };
 }
 
+test('local request simulation checks every duplicate source that the real scope includes', t => {
+  const { service, releases, offered, rejected } = fixture(t, {});
+  const url = 'https://youtu.be/aqz-KE-bpKQ';
+  const scopes = {
+    allow: [],
+    pending: ['pending'],
+    playlist: ['pending', 'playlist'],
+    session: ['pending', 'playlist', 'session'],
+    recent: ['pending', 'playlist', 'recent'],
+  };
+  for (const [duplicateScope, included] of Object.entries(scopes)) {
+    service.setRequestSettings({ ...service.requestSettings, duplicateScope });
+    for (const source of ['pending', 'playlist', 'session', 'recent']) {
+      const result = service.simulateSongRequest({ url, streamOnline: true, [source + 'Duplicate']: true });
+      assert.equal(result.replyKey, included.includes(source) ? 'duplicatePending' : 'received',
+        duplicateScope + ' / ' + source);
+    }
+  }
+  assert.equal(service.pendingRequests.size, 0);
+  assert.deepEqual([releases, offered, rejected], [[], [], []]);
+});
+
+test('simulated duplicate exemptions require an eligible role and do not bypass queue capacity', t => {
+  const { service } = fixture(t, { duplicateScope: 'session', maxPending: 2 });
+  const input = { url: 'https://youtu.be/aqz-KE-bpKQ', streamOnline: true, sessionDuplicate: true };
+  for (const viewerRole of ['moderator', 'broadcaster', 'subscriber', 'vip', 'viewer', 'unknown']) {
+    for (const fairnessModeratorExempt of [true, false]) {
+      service.setRequestSettings({ ...service.requestSettings, fairnessModeratorExempt });
+      const result = service.simulateSongRequest({ ...input, viewerRole });
+      const exempt = fairnessModeratorExempt && ['moderator', 'broadcaster'].includes(viewerRole);
+      assert.equal(result.replyKey, exempt ? 'received' : 'duplicatePending', viewerRole);
+      if (exempt) {
+        assert.equal(result.checks.find(c => c.label === '重複歌曲範圍').detail, '管理員豁免');
+        assert.equal(service.simulateSongRequest({ ...input, viewerRole, pendingCount: 2 }).replyKey, 'queueFull');
+      }
+    }
+  }
+});
+
 test('waiting on metadata cannot oversubscribe the global pending queue', async t => {
   const f = fixture(t, { maxPending: 1, perUserPending: 0, duplicateScope: 'allow' });
   const reward = { id: 'reward-redemption', rewardId: 'reward-id', cost: 500 };

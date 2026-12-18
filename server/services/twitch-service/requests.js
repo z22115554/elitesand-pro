@@ -9,6 +9,13 @@ const SONG_NAME_SEARCH_LIMIT = 5;
 const URL_LIKE_REQUEST = /(?:[a-z][a-z\d+.-]*:\/\/|(?:^|\s)(?:https?:|www\.|(?:[\w-]+\.)+[a-z]{2,}(?:[\s/:?#]|$)))/iu;
 const foldSearchTitle = (value) => String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 
+// 模擬與正式點歌共用範圍，不讓模擬讀取實際候選或播放紀錄。
+function duplicateSources(scope) {
+  if (scope === 'allow') return [];
+  if (scope === 'session' || scope === 'recent') return ['pending', 'playlist', scope];
+  return scope === 'playlist' ? ['pending', 'playlist'] : ['pending'];
+}
+
 function currentSongNameRefusal(settings, event) {
   const rules = settings || TwitchRequestSettings.getDefaults();
   const currentCommand = TwitchRequestSettings.getCommand(rules, 'request');
@@ -297,15 +304,16 @@ module.exports = {
 
   duplicateScopeMatch(videoId, route = this.activeRequestRoute()) {
     const rules = this.requestSettings || TwitchRequestSettings.getDefaults();
-    if (rules.duplicateScope === 'allow') return null;
+    const sources = duplicateSources(rules.duplicateScope);
+    if (!sources.length) return null;
     const lane = route ? 'player' : 'live';
     if (this.pendingInLane(lane).some((request) => request.videoId === videoId)) return '待確認區';
     const snapshot = this.playbackSnapshotFor(route);
     const playlist = Array.isArray(snapshot.playlist) ? snapshot.playlist : [];
-    if (['playlist', 'session', 'recent'].includes(rules.duplicateScope) && playlist.some((track) => track?.id === videoId)) return '正式播放清單';
+    if (sources.includes('playlist') && playlist.some((track) => track?.id === videoId)) return '正式播放清單';
     const songs = Array.isArray(snapshot.session?.songs) ? snapshot.session.songs : [];
-    if (rules.duplicateScope === 'session' && songs.some((track) => track?.id === videoId)) return '本場已唱';
-    if (rules.duplicateScope === 'recent') {
+    if (sources.includes('session') && songs.some((track) => track?.id === videoId)) return '本場已唱';
+    if (sources.includes('recent')) {
       const cutoff = Date.now() - rules.recentDuplicateHours * 60 * 60 * 1000;
       if (this.requestSession.recent.some((item) => item.videoId === videoId && item.acceptedAt > cutoff)) return `最近 ${rules.recentDuplicateHours} 小時`;
     }
@@ -839,8 +847,10 @@ module.exports = {
       session: !!input.sessionDuplicate,
       recent: !!input.recentDuplicate,
     };
-    const duplicate = rules.duplicateScope !== 'allow' && duplicateFlags[rules.duplicateScope];
-    check('重複歌曲範圍', !duplicate, rules.duplicateScope === 'allow' ? '規則允許重複' : (duplicate ? '模擬來源已有同一首歌' : '模擬來源沒有同一首歌'));
+    const sources = duplicateSources(rules.duplicateScope);
+    const duplicate = !fairnessExempt && sources.some((source) => duplicateFlags[source]);
+    check('重複歌曲範圍', !duplicate, !sources.length ? '規則允許重複'
+      : fairnessExempt ? '管理員豁免' : (duplicate ? '模擬來源已有同一首歌' : '模擬來源沒有同一首歌'));
     if (duplicate) return withReply(reject('duplicatePending', '同一首歌已在模擬的重複檢查範圍內'));
     const pendingCount = Math.max(0, Number(input.pendingCount) || 0);
     const userPendingCount = Math.max(0, Number(input.userPendingCount) || 0);
