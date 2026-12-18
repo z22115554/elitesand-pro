@@ -7,6 +7,46 @@ const { runInNewContext } = require('node:vm');
 const read = file => readFileSync(join(__dirname, '../public/js', file), 'utf8');
 const src = read('karaoke.js');
 
+test('風息成字：墨跡退完後只畫散開的粒子，倒帶仍能重畫墨跡', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 60000,
+}, async (t) => {
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch({
+    ...(process.env.ELITESAND_TEST_BROWSER ? { executablePath: process.env.ELITESAND_TEST_BROWSER } : {}),
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 }, reducedMotion: 'no-preference' });
+  await page.route('**/*', route => route.abort());
+  await page.setContent('<style>html,body,#stage,#particle-root{margin:0;width:100%;height:100%}</style><div id="stage"></div>');
+  for (const file of ['lyric-motion-kernel.js', 'lyric-template-settings.js', 'lyric-template-registry.js', 'lyric-template-particle.js']) {
+    await page.addScriptTag({ content: read(file) });
+  }
+  const frames = await page.evaluate(async () => {
+    const lines = [{ time: 0, duration: 3000, text: 'Return' }], ctx = { getLyrics: () => lines };
+    const template = LyricTemplates.get('particle');
+    template.mount(document.querySelector('#stage'), ctx);
+    template.onLyricsLoaded(lines, ctx);
+    await document.fonts.ready;
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const canvas = document.querySelector('#particle-root');
+    const proto = CanvasRenderingContext2D.prototype, put = proto.putImageData;
+    let maskWrites = 0;
+    proto.putImageData = function (...args) { maskWrites++; return put.apply(this, args); };
+    try {
+      return [3250, 3550, 3250].map(ms => {
+        maskWrites = 0;
+        template.onFrame(ms, ctx);
+        return { maskWrites, particles: Number(canvas.dataset.particleCount) };
+      });
+    } finally { proto.putImageData = put; template.destroy(); }
+  });
+  assert.ok(frames[0].maskWrites > 0 && frames[0].particles > 0);
+  assert.equal(frames[1].maskWrites, 0);
+  assert.ok(frames[1].particles > 0, '只有墨跡退完，粒子仍在散開');
+  assert.deepEqual(frames[2], frames[0]);
+});
+
 function fixture(wordMode = true) {
   let reads = 0;
   const events = [], chars = [0, 1].map(wordIndex => {

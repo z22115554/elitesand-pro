@@ -309,12 +309,15 @@ function inkLayer(g,L,model,kind){
   const f=flowField({x:(x-24)/160,y:(y-188)/160},model,kind);cells.push({i,alpha:pixels.data[i+3],arrival:f.arrival,rank:f.rank});}
  return model.ink={kind,c,m,pixels,cells,color:null};
 }
+const exitRankSpan=.24,exitTravel=.70,exitInkSpan=.20;
 function revealInk(g,L,model,progress,color,alpha,outgoing=false){
+ // rank 至多為 1；最後一格墨跡退完後，留給下方的粒子繼續退場，不再上傳透明圖層。
+ if(outgoing && progress>=exitRankSpan+exitTravel*exitInkSpan)return;
  if(alpha<.002||(!outgoing&&progress<=.35))return;
  if(!outgoing&&progress>=.99){print(g,color,alpha);return}
  const layer=inkLayer(g,L,model,entryKind(g,L)),data=layer.pixels.data;
  if(layer.color!==color){const n=parseInt(color.slice(1),16);for(const cell of layer.cells){data[cell.i]=n>>16;data[cell.i+1]=(n>>8)&255;data[cell.i+2]=n&255}layer.color=color}
- for(const cell of layer.cells){const coverage=outgoing?1-smooth(clamp((progress-cell.rank*.24)/.70)/.20):inkAmount(progress,cell.arrival);data[cell.i+3]=Math.round(cell.alpha*coverage)}
+ for(const cell of layer.cells){const coverage=outgoing?1-smooth(clamp((progress-cell.rank*exitRankSpan)/exitTravel)/exitInkSpan):inkAmount(progress,cell.arrival);data[cell.i+3]=Math.round(cell.alpha*coverage)}
  layer.m.putImageData(layer.pixels,0,0);
  const dx0=g.x-24/160*g.size,dy0=g.y-188/160*g.size,dw=290/160*g.size,dh=238/160*g.size;
  // 陰影跟著聚攏進度淡入，不是等字完成才「啪」地出現。
