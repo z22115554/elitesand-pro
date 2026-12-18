@@ -225,6 +225,30 @@ const ObsWs = (() => {
     });
   }
 
+  // OBS GetSceneItemId 只搜尋這一層；同場景群組內的來源也應留在原地。
+  async function findGroupedSceneItem(sceneName, sourceName) {
+    const scene = await request('GetSceneItemList', { sceneName }).catch(() => null);
+    const matchSource = (items) => {
+      if (!Array.isArray(items)) return null;
+      const match = items.find((item) => item?.sourceName === sourceName);
+      // OBS 的來源名稱是全域唯一，但仍確認這是預期類型，不把同名非瀏覽器圖層當成已安裝。
+      return match ? (match.inputKind === 'browser_source' ? true : null) : false;
+    };
+    const directMatch = matchSource(scene?.sceneItems);
+    if (directMatch !== false) return directMatch;
+
+    let complete = true;
+    for (const item of scene.sceneItems) {
+      if (item?.isGroup !== true) continue;
+      const group = typeof item.sourceName === 'string' && item.sourceName
+        ? await request('GetGroupSceneItemList', { sceneName: item.sourceName }).catch(() => null) : null;
+      const groupMatch = matchSource(group?.sceneItems);
+      if (groupMatch === true) return true;
+      if (groupMatch === null) complete = false;
+    }
+    return complete ? false : null;
+  }
+
   /** 建立/更新單一瀏覽器來源（已存在則改成更新 URL/尺寸，讓按鈕可重複按不報錯）。 */
   async function ensureBrowserSource(sceneName, inputName, url, width, height) {
     const inputSettings = { url, width, height };
@@ -243,6 +267,12 @@ const ObsWs = (() => {
           await request('GetSceneItemId', { sceneName, sourceName: inputName });
         } catch (lookupError) {
           if (lookupError.code !== 600 && !/not\s*found/i.test(lookupError.message || '')) throw lookupError;
+          const inScene = await findGroupedSceneItem(sceneName, inputName);
+          if (inScene === true) return 'updated';
+          if (inScene === null) {
+            const code = 'OBS_SOURCE_GROUP_MEMBERSHIP_UNCONFIRMED';
+            throw Object.assign(new Error(code), { code, sourceName: inputName });
+          }
           await request('CreateSceneItem', { sceneName, sourceName: inputName, sceneItemEnabled: true });
           return 'added';
         }
@@ -440,7 +470,20 @@ const ObsWs = (() => {
     }
     createBtn.disabled = true;
     showMsg('建立中…');
-    ObsWs.createBrowserSources(urls).then((r) => {
+    const result = ObsWs.createBrowserSources(urls).catch((error) => {
+      if (error?.code !== 'OBS_SOURCE_GROUP_MEMBERSHIP_UNCONFIRMED') throw error;
+      const name = error.sourceName;
+      const key = 'system.obsSourceGroupUnconfirmed';
+      const translated = window.I18n?.t?.(key, { name });
+      const message = translated && translated !== key ? translated
+        : `OBS 已接受「${name}」的來源設定更新，但無法確認目前場景的群組內已有同名瀏覽器來源。未新增該場景項目，請先在 OBS 檢查來源清單。`;
+      showMsg(message + ' (' + error.code + ')');
+      console.warn('[OBS] ' + error.code);
+      AppShared.showToast(message, 'warning');
+      return null;
+    });
+    result.then((r) => {
+      if (!r) return;
       const verb = (v) => (v === 'created' ? '已建立' : (v === 'added' ? '已加入這個場景' : '已更新'));
       showMsg(`場景「${r.scene}」（${r.width}×${r.height}）：\n歌詞來源${verb(r.display)}、歌單來源${verb(r.setlist)}。\n若沒看到，檢查該來源是否被其他來源蓋住。`);
       if (r.back) {

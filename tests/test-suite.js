@@ -91,7 +91,7 @@ const STEPS = [
   ['tests/usage-telemetry.test.js'],
   ['tests/telemetry-daily.test.js'],
   ['--test', 'tests/usage-stats-v2.test.js', 'tests/ai-separation-speed-telemetry.test.js'],
-  ['--test', 'tests/obs-session-missing-clock.test.js'],
+  ['--test', 'tests/obs-session-missing-clock.test.js', 'tests/obs-source-scene-groups.test.js'],
   ['tests/lyric-offset-sync.test.js'],
   ['--test', 'tests/christmas-signature-read-failure.test.js'],
   ['tests/onboarding-tour.test.js'],
