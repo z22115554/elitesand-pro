@@ -74,6 +74,38 @@ test('interleaved failed refreshes never replace confirmed membership across sav
   }
 });
 
+test('dragging a virtualized collection moves the visible song, not its window-relative counterpart', () => {
+  const util = fs.readFileSync(path.join(__dirname, '../public/js/shared-utils.js'), 'utf8');
+  const SharedUtils = vm.runInNewContext(util + '\nwindow.SharedUtils', { window: {} });
+  const start = source.indexOf('  function canReorderCollection(');
+  const end = source.indexOf('  function reorderActivePlaylist(', start);
+  assert.ok(start >= 0 && end > start);
+  const ids = Array.from({ length: 160 }, (_, i) => String(i + 1));
+  for (const [offset, from, target, lower, expected] of [
+    [71, 92, 98, true, 98], [54, 95, 85, false, 85], [54, 86, null, false, 160],
+    [0, 2, 6, true, 6], [71, 92, 93, false, 92],
+  ]) {
+    const handlers = {}, sent = [];
+    const rows = ids.slice(offset, offset + 55).map(id => ({
+      id, classList: { add() {} }, getBoundingClientRect: () => ({ top: 0, height: 40 }),
+    }));
+    const listEl = { querySelectorAll: () => rows, addEventListener: (type, cb) => { handlers[type] = cb; } };
+    vm.runInNewContext(source.slice(start, end), {
+      SharedUtils, listEl, activePlaylistId: 'saved', searchQuery: '', filterMode: 'all',
+      virtualStart: offset, viewCache: ids.map(id => ({ id })), closePlaylistPopover() {},
+      reorderActivePlaylist: next => sent.push(Array.from(next)),
+    });
+    const event = n => ({ target: { closest: () => rows.find(r => r.id === String(n)) },
+      dataTransfer: { setData() {} }, preventDefault() {}, clientY: lower ? 35 : 5 });
+    handlers.pointerdown(event(from));
+    handlers.dragstart(event(from));
+    handlers.drop(event(target));
+    const result = ids.slice();
+    result.splice(expected - 1, 0, result.splice(from - 1, 1)[0]);
+    assert.deepEqual(sent, from === expected ? [] : [result]);
+  }
+});
+
 function deletionFixture() {
   const drawings = [];
   const sent = [];

@@ -1693,7 +1693,10 @@
     handleSelector: '.lib-handle',
     canReorder: canReorderCollection,
     onDragStart: () => closePlaylistPopover(),
-    onDrop: (from, to) => {
+    onDrop: (rowFrom, rowTo, droppedOnBlank) => {
+      // DOM 索引從目前掛載的第一列算起；送往歌單的順序則包含整份可用曲目。
+      const from = virtualStart + rowFrom;
+      const to = droppedOnBlank ? viewCache.length : virtualStart + rowTo;
       const ids = viewCache.map((it) => String(it.id));
       let insertAt = to > from ? to - 1 : to;
       insertAt = Math.max(0, Math.min(ids.length - 1, insertAt));

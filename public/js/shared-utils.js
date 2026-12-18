@@ -75,7 +75,7 @@ window.SharedUtils = (function () {
   // @param {string} options.rowSelector - 每一列的 CSS 選擇器
   // @param {string} options.handleSelector - 拖曳把手的 CSS 選擇器（只有從這裡按下才允許拖曳）
   // @param {() => boolean} options.canReorder - 目前是否允許拖曳排序（例如搜尋中/多選模式時要擋）
-  // @param {(fromIndex: number, toIndexRaw: number) => void} options.onDrop - 放開滑鼠時呼叫，
+  // @param {(fromIndex: number, toIndexRaw: number, droppedOnBlank: boolean) => void} options.onDrop - 放開滑鼠時呼叫，
   //   toIndexRaw 是「移除 fromIndex 那一列之前」的插入位置（跟舊版兩邊各自的語意一致）
   function attachRowDragReorder({ listEl, rowSelector, handleSelector, canReorder, onDrop, onDragStart }) {
     if (!listEl) return;
@@ -118,7 +118,7 @@ window.SharedUtils = (function () {
       } else {
         to = rows.length; // 拖到清單空白處＝移到最後
       }
-      onDrop(from, to);
+      onDrop(from, to, !targetRow);
     });
     listEl.addEventListener('dragend', () => {
       dragFromEl = null;
