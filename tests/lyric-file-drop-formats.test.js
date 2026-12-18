@@ -115,3 +115,41 @@ test('superseded upload errors are quiet but the current failure is shown', asyn
   assert.deepEqual(f.toasts, [['Current failure', 'error']]);
   assert.deepEqual(f.applied, []);
 });
+
+test('desktop picker rejects a changed song before upload, not a reorder or another copy of the same song', () => {
+  const handlers = {}, sent = [], alerts = [];
+  const input = { addEventListener(name, fn) { handlers[name] = fn; } };
+  const state = { playlist: [{ id: 'a' }, { id: 'b' }, { id: 'a' }], currentTrackIndex: 0 };
+  let index = 0;
+  const start = src.indexOf('  if (dom.lyricsFileInput) {');
+  const end = src.indexOf('  let pasteTargetId', start);
+  assert.ok(start >= 0 && end > start);
+  vm.runInNewContext(src.slice(start, end), {
+    dom: { lyricsFileInput: input }, state, AppShared: { prepTargetIndex: () => index, showToast: text => alerts.push(text) },
+    uploadLyricsFile: file => sent.push(file.name), T: key => key, console: { warn() {} },
+  });
+  const finish = (name) => { input.files = [{ name }]; input.value = name; handlers.change(); assert.equal(input.value, ''); };
+  handlers.click?.();
+  index = 1;
+  finish('a.lrc');
+  assert.deepEqual(sent, []);
+  assert.deepEqual(alerts, ['validation.lyricsTargetChanged']);
+  handlers.click?.();
+  handlers.cancel?.();
+  index = 0;
+  handlers.click?.();
+  index = 2;
+  finish('a.lrc');
+  handlers.click?.();
+  state.playlist = [{ id: 'b' }, { id: 'a' }];
+  index = 1;
+  finish('a2.lrc');
+  handlers.click?.();
+  state.playlist = [{ id: 'b' }];
+  index = 0;
+  finish('missing.lrc');
+  handlers.click?.();
+  finish('b.lrc');
+  assert.deepEqual(sent, ['a.lrc', 'a2.lrc', 'b.lrc']);
+  assert.equal(alerts.length, 2);
+});

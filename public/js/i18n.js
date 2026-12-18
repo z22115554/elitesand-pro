@@ -2877,6 +2877,7 @@
     'validation.youtubeInvalid': ['無效的 YouTube 連結格式，請確認連結正確', 'Invalid YouTube link. Check that the link is correct.', 'YouTube リンクの形式が無効です。リンクを確認してください。', 'YouTube 링크 형식이 올바르지 않습니다. 링크를 확인하세요.', '无效的 YouTube 链接格式，请确认链接正确。'],
     'validation.searchLength': ['搜尋文字需為 2–100 個字元', 'Search text must be 2–100 characters', '検索文字は 2～100 文字で入力してください', '검색어는 2~100자여야 합니다', '搜索文字需为 2–100 个字符'],
     'validation.fileMissing': ['未選擇檔案', 'No file selected', 'ファイルが選択されていません', '파일을 선택하지 않았습니다', '未选择文件'],
+    'validation.lyricsTargetChanged': ['選檔期間歌曲已切換，未覆蓋歌詞。請切回原曲再選一次檔案。', 'The song changed while choosing a file. No lyrics were replaced. Switch back to the original song and select the file again.', 'ファイル選択中に曲が変わったため、歌詞は上書きしていません。元の曲に戻ってファイルを選び直してください。', '파일을 선택하는 동안 곡이 바뀌어 가사를 덮어쓰지 않았어요. 원래 곡으로 돌아가 파일을 다시 선택해 주세요.', '选文件时歌曲已切换，未覆盖歌词。请切回原曲再选一次文件。'],
     'validation.lyricsFileMissing': ['未選擇歌詞檔案', 'No lyrics file selected', '歌詞ファイルが選択されていません', '가사 파일을 선택하지 않았습니다', '未选择歌词文件'],
     'validation.unsupportedFormat': ['不支援的格式 {ext}，僅支援：{formats}', 'Unsupported format {ext}. Supported formats: {formats}', '形式 {ext} には対応していません。対応形式：{formats}', '지원하지 않는 형식입니다: {ext}. 지원 형식: {formats}', '不支持的格式 {ext}，仅支持：{formats}'],
     'validation.audioFileTooLarge': ['檔案過大（{size} MB），上限 {limit} MB', 'The file is too large ({size} MB). Maximum: {limit} MB', 'ファイルが大きすぎます（{size} MB）。上限：{limit} MB', '파일이 너무 큽니다({size} MB). 최대: {limit} MB', '文件过大（{size} MB），上限 {limit} MB'],

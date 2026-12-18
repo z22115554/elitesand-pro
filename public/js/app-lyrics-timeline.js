@@ -887,10 +887,22 @@
   }
 
   if (dom.lyricsFileInput) {
+    // 選檔期間其他面板可能換歌。歌詞屬於歌曲而非歌單列；重排或同首安可不算換歌。
+    let pickerTrackId;
+    dom.lyricsFileInput.addEventListener('click', () => { pickerTrackId = prepTargetTrackId(); });
+    dom.lyricsFileInput.addEventListener('cancel', () => { pickerTrackId = undefined; });
     dom.lyricsFileInput.addEventListener('change', () => {
       const file = dom.lyricsFileInput.files[0];
-      if (file) uploadLyricsFile(file);
+      const target = pickerTrackId;
+      pickerTrackId = undefined;
       dom.lyricsFileInput.value = '';
+      if (!file) return;
+      if (target !== undefined && target !== prepTargetTrackId()) {
+        console.warn('[Lyrics] FILE_PICKER_TARGET_CHANGED');
+        AppShared.showToast(T('validation.lyricsTargetChanged'), 'warning');
+        return;
+      }
+      uploadLyricsFile(file);
     });
   }
 
