@@ -42,6 +42,9 @@
   const $ = (id) => document.getElementById(id);
   const card = $('machine-backup-card');
   const summaryEl = $('backup-current-summary');
+  let summaryWasVisible = false;
+  const canObserveSummary = !!card && typeof card.getClientRects === 'function' && typeof ResizeObserver === 'function';
+  const summaryIsVisible = () => !canObserveSummary || card.getClientRects().length > 0;
   const exportBtn = $('backup-export-btn');
   const restorePickBtn = $('backup-restore-pick-btn');
   const restoreInput = $('backup-restore-input');
@@ -178,6 +181,7 @@
     ];
     if (summary.customTemplatesCount > 0) parts.push(`客製模板 ${summary.customTemplatesCount} 個`);
     parts.push(`約 ${formatBytes(summary.estimatedBytes)}`);
+    summaryEl.removeAttribute?.('data-i18n');
     summaryEl.textContent = parts.join(' · ');
   }
 
@@ -292,23 +296,47 @@
     }
   }
 
+  function showSummaryUnavailable(request) {
+    if (request !== statusRequest || !summaryEl || !summaryIsVisible()) return;
+    const key = 'backup.summaryUnavailable';
+    summaryEl.setAttribute?.('data-i18n', key);
+    summaryEl.textContent = window.I18n?.t?.(key) || '無法讀取備份摘要。請重新開啟此區塊重試。';
+  }
+
   async function refreshStatus() {
     // Load/auth and the reply after staging or cancelling can overlap.
     const request = ++statusRequest;
+    const includeSummary = summaryIsVisible();
+    if (includeSummary && !summaryWasVisible && summaryEl) {
+      summaryEl.removeAttribute?.('data-i18n');
+      summaryEl.textContent = window.I18n?.translate?.('讀取中…') || '讀取中…';
+    }
+    summaryWasVisible = includeSummary;
     try {
-      const res = await fetchApi('/api/backup/status', { cache: 'no-store' });
-      if (!res.ok) return;
+      // Still restore client prefs and update pending/last-result when the card is hidden.
+      const url = includeSummary ? '/api/backup/status' : '/api/backup/status?summary=0';
+      const options = { cache: 'no-store' };
+      if (includeSummary && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        options.signal = AbortSignal.timeout(10000);
+      }
+      const res = await fetchApi(url, options);
+      if (!res.ok) throw new Error('BACKUP_STATUS_UNAVAILABLE');
       const data = await res.json();
-      if (request !== statusRequest || !data || !data.ok) return;
+      if (request !== statusRequest) return;
+      if (!data?.ok) throw new Error('BACKUP_STATUS_UNAVAILABLE');
       isLoopbackClient = data.isLoopback !== false;
       if (restorePickBtn) restorePickBtn.disabled = !isLoopbackClient;
-      renderSummary(data.summary);
+      if (data.summary) renderSummary(data.summary);
+      else if (includeSummary) showSummaryUnavailable(request);
       renderPending(data.pendingRestore);
       if (isLoopbackClient && data.pendingClientPrefs) {
         await applyPendingClientPrefsIfAny(data.pendingClientPrefs);
       }
       if (request === statusRequest) renderLastResult(data.lastRestoreResult);
-    } catch (_) { /* 離線或尚未通過 PIN 時保持靜默 */ }
+    } catch (_) {
+      // Keep hidden background reads quiet; only the newest visible request owns the message.
+      if (includeSummary) showSummaryUnavailable(request);
+    }
   }
 
   async function handleExport() {
@@ -516,6 +544,16 @@
     cancelPendingBtn?.addEventListener('click', handleCancelPending);
     restartBtn?.addEventListener('click', handleRestartNow);
     dismissResultBtn?.addEventListener('click', handleDismissLastResult);
+  }
+
+  if (canObserveSummary) {
+    // Settings categories and search both toggle this card's rendered size.
+    // Only a hidden-to-visible edge needs a fresh inventory.
+    new ResizeObserver(() => {
+      const visible = summaryIsVisible();
+      if (!visible) summaryWasVisible = false;
+      else if (!summaryWasVisible) void refreshStatus();
+    }).observe(card);
   }
 
   if (typeof SocketClient !== 'undefined') {

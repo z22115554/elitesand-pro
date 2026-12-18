@@ -85,7 +85,8 @@ function createBackupRouter(options = {}) {
   router.get('/backup/status', requirePin, (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-      const summary = inspectCurrentData({ dataDir });
+      // Automatic refresh still reads restore state and client prefs, without scanning the song library.
+      const summary = req.query?.summary === '0' ? null : inspectCurrentData({ dataDir });
       const restore = getPendingRestoreStatus({ dataDir });
       const isLoopback = isLoopbackAddress(getClientAddress(req));
       res.json({
