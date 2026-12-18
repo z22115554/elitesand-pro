@@ -52,7 +52,7 @@
 
   /**
    * @param {{ code?: string, message?: string, details?: string, online?: boolean }} error
-   * @returns {'cancelled'|'unavailable'|'auth'|'rate-limited'|'disk-full'|'tools-missing'|'offline'|'timeout'|'source-timeout'|'source-disconnected'|'source-failed'|'ytdlp-outdated'|'other'}
+   * @returns {'cancelled'|'unavailable'|'auth'|'rate-limited'|'disk-full'|'tools-missing'|'offline'|'timeout'|'source-timeout'|'source-disconnected'|'source-failed'|'ytdlp-missing'|'ytdlp-unusable'|'ytdlp-outdated'|'other'}
    */
   function classifyFailure(error) {
     if (!error) return 'other';
@@ -64,6 +64,8 @@
     if (code === 'AUDIO_SOURCE_LOOKUP_TIMEOUT') return 'source-timeout';
     if (code === 'AUDIO_SOURCE_LOOKUP_DISCONNECTED') return 'source-disconnected';
     if (code === 'AUDIO_SOURCE_LOOKUP_FAILED') return 'source-failed';
+    if (code === 'YTDLP_MISSING') return 'ytdlp-missing';
+    if (code === 'YTDLP_UNUSABLE') return 'ytdlp-unusable';
     const text = [code, error.message, error.details].filter(Boolean).join(' \n ');
     for (const [category, pattern] of FAILURE_PATTERNS) {
       if (pattern.test(text)) return category;

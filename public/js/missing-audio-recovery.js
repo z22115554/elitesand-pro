@@ -67,7 +67,17 @@
     cancelled: 'missingAudio.failure.cancelled',
     other: 'missingAudio.failure.other',
   };
-  function failureText(category) { return t(FAILURE_KEYS[category] || FAILURE_KEYS.other); }
+  function failureText(category, { includeRecovery = true } = {}) {
+    // 沿用一般 YouTube 匯入既有的五語診斷，不看可能已翻譯的技術文字。
+    const ytDlpStartError = category === 'ytdlp-missing' ? '找不到 yt-dlp，無法開始處理 YouTube 影片。'
+      : category === 'ytdlp-unusable' ? 'yt-dlp 驗證未通過或無法執行，未開始處理 YouTube 影片。' : '';
+    if (ytDlpStartError) {
+      // 格狀媒體庫與準備區的狀態徽章留短原因，通知和詳情才附處理方式。
+      if (!includeRecovery) return tr(category === 'ytdlp-missing' ? '找不到 yt-dlp' : ytDlpStartError);
+      return `${tr(ytDlpStartError)} ${tr('請到「設定 › 元件與更新」更新 yt-dlp。若仍無法修復，請重新安裝聲嶼後再試。')}`;
+    }
+    return t(FAILURE_KEYS[category] || FAILURE_KEYS.other);
+  }
 
   function sourceLookupError(code) {
     return Object.assign(new Error(failureText(Core.classifyFailure({ code }))), { code });
@@ -557,7 +567,7 @@
     if (reattaching.has(String(track.id))) return { key: 'working', text: t('missingAudio.reimporting'), tone: 'busy' };
     const kind = Core.recoveryKind(track);
     if (job && job.status === 'failed' && kind === 'redownload') {
-      return { key: 'failed', text: t('missingAudio.status.failed', { reason: failureText(job.category) }), tone: 'warn', kind, retryable: job.retryable !== false };
+      return { key: 'failed', text: t('missingAudio.status.failed', { reason: failureText(job.category, { includeRecovery: false }) }), tone: 'warn', kind, retryable: job.retryable !== false };
     }
     return {
       key: kind,

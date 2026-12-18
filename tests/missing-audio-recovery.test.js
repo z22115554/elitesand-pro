@@ -924,6 +924,29 @@ test('下載流程：離線、YouTube 限流或工具缺檔時不再跑降級查
   assert.equal(fallback.mock.callCount(), 0);
 });
 
+test('補回缺檔沿用 yt-dlp 缺失或無法啟動的明確診斷和處理方式', async () => {
+  const { classifyImportError } = require('../server/utils/import-error');
+  for (const [code, category] of [['YTDLP_MISSING', 'ytdlp-missing'], ['YTDLP_UNUSABLE', 'ytdlp-unusable']]) {
+    const failure = classifyImportError({ code, message: 'failure without private diagnostics' });
+    const row = ytTrack('aaaaaaaaaa1', '雲端', 'e1');
+    const m = loadPanelModule({
+      playlist: [row],
+      importImpl: () => Promise.reject(Object.assign(new Error('Localized message'), { code: failure.code })),
+    });
+    m.api.onPlayMissing(0, true, {});
+    await tick(); await tick();
+    const status = m.api.get(row.id);
+    assert.equal(status.status, 'failed');
+    assert.equal(status.category, category);
+    assert.equal(status.retryable, true);
+    assert.deepEqual(m.played, []);
+    const badge = m.api.badgeHtml(row, 0);
+    assert.ok(badge.includes(failure.message));
+    assert.ok(badge.includes(failure.recovery));
+    assert.match(badge, /data-missing-audio-action="retry"/);
+  }
+});
+
 test('影片下架這類補不回來的失敗：不給「再試一次」、按播放不再重下一次；網路失敗仍可再試', async () => {
   const fail = (code) => () => { const e = new Error(code); e.code = code; return Promise.reject(e); };
   const m = loadPanelModule({ playlist: [ytTrack('aaaaaaaaaa1', '下架', 'e1')], importImpl: fail('VIDEO_UNAVAILABLE') });
