@@ -38,13 +38,14 @@
     playlist: $('playlist'),
   };
 
-  let pinnedId = null; // 使用者明確選的那首；null＝跟著目前播放
+  let pinned = null; // 歌詞徽章選的是歌單中的某一列；舊呼叫端只傳歌曲 ID。
 
   function targetIndex() {
-    if (pinnedId != null) {
-      const idx = state.playlist.findIndex((t) => t && t.id === pinnedId);
+    if (pinned) {
+      const idx = state.playlist.findIndex((t) => t && t.id === pinned.id
+        && (!pinned.entryId || t.entryId === pinned.entryId));
       if (idx >= 0) return idx;
-      pinnedId = null; // 選的那首被移除了 → 回到跟著目前播放
+      pinned = null; // 選的那首被移除了 → 回到跟著目前播放
     }
     return state.currentTrackIndex;
   }
@@ -86,7 +87,7 @@
     // 載入了別首歌 → 準備區回到目前這首（徽章臨時選的別首只維持到下一次換歌）
     if (state.currentTrackIndex !== lastCurrentIndex) {
       lastCurrentIndex = state.currentTrackIndex;
-      pinnedId = null;
+      pinned = null;
       if (typeof waveDrag !== 'undefined') waveDrag.sec = null;
     }
     const track = targetTrack();
@@ -322,8 +323,8 @@
     renderTimer = setTimeout(() => { renderTimer = 0; render(); }, 30);
   }
 
-  function select(trackId) {
-    pinnedId = trackId;
+  function select(trackId, entryId) {
+    pinned = trackId == null ? null : { id: trackId, entryId };
     render();
     if (typeof AppShared.updateOffsetDisplay === 'function') AppShared.updateOffsetDisplay();
     document.dispatchEvent(new CustomEvent('live-prep:target'));

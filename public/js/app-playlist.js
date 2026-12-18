@@ -219,7 +219,7 @@
       e.stopPropagation();
       const idx = parseInt(lyricsFixBtn.dataset.lyricsFix, 10);
       const track = state.playlist[idx];
-      if (track && window.LivePrep) window.LivePrep.select(track.id);
+      if (track && window.LivePrep) window.LivePrep.select(track.id, track.entryId);
       if (track && window.LyricPicker) window.LyricPicker.open(track);
       return;
     }
