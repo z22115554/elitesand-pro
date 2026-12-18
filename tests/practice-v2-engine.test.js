@@ -214,6 +214,43 @@ test('panel engine applies the current key: singing transposed up still matches 
   assert.equal(engine.getStats().ratings[0].tag, 'PERFECT');
 });
 
+test('練唱來源收到新的暫停定位時，當句、下一句與唱字跟著畫布，原地停留不重做', () => {
+  const E = loadEngine(), root = fakeRoot(), canvas = root.querySelector('[data-ps="canvas"]');
+  canvas.clientWidth = 960; canvas.clientHeight = 320;
+  const now = root.querySelector('[data-ps="lyricNow"]'), next = root.querySelector('[data-ps="lyricNext"]');
+  let draw, writes = 0;
+  globalThis.requestAnimationFrame = fn => { draw = fn; return 1; };
+  const sung = [], sent = [];
+  now.children = [0, 1].map(i => ({ classList: { toggle(name, on) {
+    if (name === 'sung') { sung[i] = on; writes++; }
+  } } }));
+  const engine = E.createPracticeEngine({ role: 'source', root, onSync: m => sent.push(m) });
+  const pause = t => { engine.receive({ type: 'frame', clock: { playing: false, t } }); draw(); };
+  engine.receive({ type: 'song', song: guide() });
+  pause(0);
+  assert.equal(next.textContent, 'c d');
+  pause(31.2);
+  assert.equal(now.innerHTML, '<span>c</span><span>d</span>');
+  assert.equal(next.textContent, '');
+  assert.deepEqual(sung, [true, false]);
+  pause(32.2);
+  assert.deepEqual(sung, [true, true]);
+  const atRest = writes;
+  pause(32.2); draw();
+  engine.receive({ type: 'frame' }); draw();
+  pause(32); // 微小差距：維持原播放延遲，不以原始時碼強制定位
+  assert.equal(engine.songTime(), 32.2);
+  assert.equal(writes, atRest);
+  pause(0);
+  assert.equal(now.innerHTML, '<span>a</span><span>b</span>');
+  assert.equal(next.textContent, 'c d');
+  assert.deepEqual(sung, [false, false]);
+  assert.deepEqual(sent, []);
+  assert.equal(engine.getStats().scoreTarget, null);
+  engine.destroy();
+});
+
+
 test('OBS engine only draws what it receives: style, song, frames, seek and clear', () => {
   const Engine = loadEngine();
   const root = fakeRoot();

@@ -915,6 +915,9 @@
       const faint = styles.getPropertyValue('--text-faint').trim() || '#8C8981';
       const text = styles.getPropertyValue('--text').trim() || '#EDEBE4';
       const playing = role === 'panel' ? state.playing : state.clock.playing;
+      // OBS 暫停中確實收到新位置才更新歌詞。小幅時差沿用跟隨時鐘的停留位置。
+      const sourceMoved = role === 'source' && state.clock.playing === false && Number.isFinite(time)
+        && time >= 0 && time === state.clock.t && time !== lastPaint?.time;
       const settling = !state.unscorable && state.scoreTarget != null && Math.abs(state.scoreTarget - state.scoreShown) > 1e-7;
       // 暫停後讓粒子和滾分自然結束；靜止時保留畫布，尺寸／主題／資料變更立即重畫。
       if (!playing && !renderDirty && !settling && !state.particles.length && !state.rings.length && lastPaint
@@ -931,7 +934,7 @@
         setText(status, exclusion ? t('practice.excludedNow') : '');
       }
       if (role === 'panel' && state.playing) { follow(time); checkLines(time); }
-      if (playing || state.lyricLine < 0) updateLyrics(time);
+      if (playing || state.lyricLine < 0 || sourceMoved) updateLyrics(time);
       tweenScore();
       // 音域整首固定：上下不跟著段落跑，眼睛才記得住「這個高度＝這個音」
       if (!state.view) state.view = songRange(guide);
