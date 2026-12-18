@@ -132,7 +132,7 @@ function createPracticeHistoryService(options = {}) {
       } catch (_) { return false; }
     } });
   let state = { ...challengeStore.load(), ...store.load() };
-  let rangeTakes, personalRange;
+  let personalRange;
   state.settings ||= { viewerRequestsEnabled: false };
   state.challengeRequestIds ||= [];
   // Existing schema-v1 files with a single active challenge are promoted on the
@@ -152,6 +152,8 @@ function createPracticeHistoryService(options = {}) {
     if (!challengeStore.save({ schemaVersion: 1, challenge: next.challenge, challenges: next.challenges, settings: next.settings,
       challengeRequestIds: next.challengeRequestIds })) fail('PRACTICE_HISTORY_READ_ONLY', '無法安全保存練唱挑戰；請檢查資料版本與磁碟。', 503);
     state = next;
+    // 成功換代才讓音域快取失效；不要用整份舊紀錄（含音高軌跡）當快取鍵。
+    personalRange = null;
   }
   const clone = value => JSON.parse(JSON.stringify(value));
   function createChallenge(raw, viewer = false) {
@@ -185,10 +187,7 @@ function createPracticeHistoryService(options = {}) {
   return {
     list(trackId) { if (trackId != null) identifier(trackId, 'trackId'); return { takes: state.takes.filter(t => !trackId || t.trackId === trackId).slice().reverse().map(summary) }; },
     getPersonalRange() {
-      if (rangeTakes !== state.takes) {
-        personalRange = derivePersonalRange(state.takes);
-        rangeTakes = state.takes;
-      }
+      personalRange ||= derivePersonalRange(state.takes);
       return clone(personalRange);
     },
     get(id) { const take = state.takes.find(t => t.id === id); if (!take) fail('TAKE_NOT_FOUND', '找不到練唱紀錄。', 404); return { take: clone(take) }; },

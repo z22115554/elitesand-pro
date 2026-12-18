@@ -92,3 +92,33 @@ test('用第 10 和第 90 百分位估算音域，先加回當時變調並排除
   assert.deepEqual(derivePersonalRange(takes), { range: { low: 54, high: 62, ceiling: 62 } });
   assert.equal(recommendShift(melody(51, 54, 59), derivePersonalRange(takes).range), 3);
 });
+
+test('個人音域只快取結果，成功增刪後依目前紀錄判斷是否滿門檻', t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const file = require.resolve('../server/services/practice-history');
+  const { createPracticeHistoryService } = require(file);
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'song-key-range-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const service = createPracticeHistoryService({ file: path.join(dir, 'takes.json') });
+  const record = i => take('song-' + i, 36, {
+    clientTakeId: 'take-' + i, guideId: 'guide', scoreVersion: 'v1', allowOctave: true,
+    duration: 36, scope: { type: 'full', start: 0, end: 36 }, requiredSeconds: 36,
+    observedSeconds: 36, score: 80, lineFeedback: [],
+  });
+  assert.deepEqual(service.getPersonalRange(), { needMore: { songs: 5, seconds: 180 } });
+  for (let i = 0; i < 4; i++) service.save(record(i));
+  const short = { needMore: { songs: 1, seconds: 36 } };
+  assert.deepEqual(service.getPersonalRange(), short);
+  const last = service.save(record(4)).take;
+  const ready = derivePersonalRange(Array.from({ length: 5 }, (_, i) => record(i)));
+  assert.ok(ready.range);
+  service.getPersonalRange().range.low = 0;
+  assert.deepEqual(service.getPersonalRange(), ready);
+  service.remove(last.id);
+  assert.deepEqual(service.getPersonalRange(), short);
+  assert.equal(service.save(record(4)).duplicate, true);
+  assert.deepEqual(service.getPersonalRange(), short);
+  // 不依賴 GC 時機：避免重新引入長期持有上一版所有軌跡的強參照。
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\brangeTakes\s*=\s*state\.takes\b/);
+});
