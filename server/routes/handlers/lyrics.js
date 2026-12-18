@@ -608,7 +608,8 @@ function registerLyricsHandlers(io, socket, ctx) {
     // 客製模板：模板自己的設定（customOptions，含各模板快照裡的）依它 manifest 的宣告驗證；
     // 不是客製模板就不留。
     customTemplateStore().sanitizeLyricSettings(settings, playState.lyricSettings.template);
-    const lyricPresets = sanitizeLyricPresets(settings.lyricPresets);
+    // 手機只能套用預設，不管理清單。舊版手機會跟著外觀送回先前看到的整份清單。
+    const lyricPresets = socket.clientType === 'remote' ? undefined : sanitizeLyricPresets(settings.lyricPresets);
     if (lyricPresets) settings.lyricPresets = lyricPresets;
     else delete settings.lyricPresets;
     // 動畫強度（folia 系模板用）白名單

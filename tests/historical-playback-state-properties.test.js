@@ -821,6 +821,74 @@ test('the prompter handles alternate readings and offset-aware lyric seeks indep
   }
 });
 
+test('mobile appearance changes preserve desktop preset additions, replacements and deliberate deletions', () => {
+  const source = read('server/routes/handlers/lyrics');
+  const handler = section(source, "  socket.on('lyric-settings:update'", '  // ─── 手動歌詞覆蓋');
+  const presets = section(source, 'function sanitizeLyricPresets(', '/**');
+  const { sanitizeJsonObject } = require('../server/utils/track-schema');
+  const { sanitizeLyricPosition, TEMPLATE_IDS: LYRIC_TEMPLATES } = require('../public/js/lyric-template-defaults');
+  const { isTemplateOff, resolveTemplateId } = require('../server/utils/seasonal-templates');
+  const f = loadState(), updates = [];
+  const write = clientType => {
+    let apply;
+    runInNewContext(presets + handler, {
+      playState: f.state.playState, socket: { clientType, on: (_name, fn) => { apply = fn; } },
+      sanitizeJsonObject, sanitizeLyricPosition, LYRIC_TEMPLATES, isTemplateOff, resolveTemplateId,
+      sanitizeLyricTemplateSettings: noop, sanitizeParticleSettings: noop,
+      customTemplateStore: () => ({ sanitizeLyricSettings: noop, finalizeLyricSettings: noop }),
+      io: { emit: (name, value) => updates.push([name, plain(value)]) }, persistState: f.state.persistState,
+    });
+    return apply;
+  };
+  const desktop = write('controller'), mobile = write('remote');
+  const a = { id: 'a', name: 'A', settings: { template: 'classic', fontSize: 56 } };
+  const b = { id: 'b', name: 'B', settings: { template: 'pulse', fontSize: 65 } };
+  const previous = { ...a, settings: { ...a.settings, fontSize: 46 } };
+  for (const [current, stale] of [[[a, b], [a]], [[a], [previous]], [[a], [a, b]], [[], [a]], [[b], []]]) {
+    desktop({ template: 'classic', lyricPresets: current });
+    const saved = plain(f.persistedSnapshot().lyricSettings.lyricPresets);
+    assert.deepEqual(saved.map(p => [p.id, p.settings.fontSize]), current.map(p => [p.id, p.settings.fontSize]));
+    mobile({ template: 'pulse', lyricPosition: 'left', lyricPresets: stale });
+    const [event, sent] = updates.at(-1);
+    assert.equal(event, 'lyric-settings:update');
+    assert.equal(sent.template, 'pulse');
+    assert.equal(sent.lyricPosition, 'left');
+    assert.deepEqual(sent.lyricPresets, saved);
+    assert.deepEqual(plain(f.persistedSnapshot().lyricSettings.lyricPresets), saved);
+  }
+});
+
+test('mobile selection sends the appearance without writing the preset list back', () => {
+  const controller = section(read('public/js/controller'), '  const { TEMPLATE_IDS, templateDefaults, normalizeAnchor }', '  // ═══');
+  const button = dataset => ({ dataset, classList: { toggle: noop }, addEventListener(event, fn) { this[event] = fn; } });
+  const position = button({ position: 'left' }), template = button({ template: 'pulse' }), apply = button({});
+  const selected = { value: 'a', appendChild: noop };
+  const sent = [];
+  const presets = [{ id: 'a', name: 'First', settings: { template: 'classic', fontSize: 73 } }];
+  const env = {
+    lyricSettings: { template: 'classic', lyricPresets: presets },
+    LyricTemplateDefaults: require('../public/js/lyric-template-defaults'),
+    dom: { lyricPreset: selected, lyricPresetApply: apply },
+    document: {
+      getElementById: () => null, createElement: () => ({}),
+      querySelectorAll: selector => ({ '.ctrl-template-btn': [template], '.ctrl-position-btn': [position] }[selector] || []),
+    },
+    t: key => key, showToast: noop, SocketClient: { send: (event, packet) => sent.push([event, packet]) },
+  };
+  runInNewContext(controller, env);
+  position.click(); template.click(); apply.click();
+  assert.equal(sent.length, 3);
+  assert.equal(sent[0][1].lyricPosition, 'left');
+  assert.equal(sent[1][1].template, 'pulse');
+  assert.equal(sent[2][1].fontSize, 73);
+  for (const [event, packet] of sent) {
+    assert.equal(event, 'lyric-settings:update');
+    assert.equal(Object.hasOwn(packet, 'lyricPresets'), false);
+    assert.ok(packet.lyricTemplateSettings);
+  }
+  assert.deepEqual(plain(env.lyricSettings.lyricPresets), presets);
+});
+
 test('an explicit font clear survives repeated partial settings writes and OBS wire publication', () => {
   const choose = randomFor(0x63296978);
   const { sanitizeJsonObject } = require('../server/utils/track-schema');

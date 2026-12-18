@@ -195,13 +195,20 @@
     }
   }
 
+  function applyAndSendLyricSettings(payload) {
+    applyLyricSettings(payload);
+    // 預設清單只給手機選用，不跟著外觀寫回。
+    const changes = { ...payload };
+    delete changes[PRESET_KEY];
+    SocketClient.send('lyric-settings:update', changes);
+  }
+
   function pushLyricPatch(patch) {
     const currentTemplate = TEMPLATE_IDS.includes(lyricSettings.template) ? lyricSettings.template : 'classic';
     const stores = { ...(lyricSettings[TEMPLATE_SETTING_KEY] || {}) };
     stores[currentTemplate] = { ...settingSnapshot(lyricSettings), ...patch, template: currentTemplate };
     const payload = { ...lyricSettings, ...patch, [TEMPLATE_SETTING_KEY]: stores };
-    applyLyricSettings(payload);
-    SocketClient.send('lyric-settings:update', payload);
+    applyAndSendLyricSettings(payload);
   }
 
   document.querySelectorAll('.ctrl-template-btn').forEach((btn) => {
@@ -226,8 +233,7 @@
       if (nextTemplate === 'columnflow') next.columnflowMaxLines = normalizeColumnflowMaxLines(next.columnflowMaxLines);
       stores[nextTemplate] = { ...next };
       const payload = { ...next, [TEMPLATE_SETTING_KEY]: stores, [PRESET_KEY]: lyricSettings[PRESET_KEY] || [] };
-      applyLyricSettings(payload);
-      SocketClient.send('lyric-settings:update', payload);
+      applyAndSendLyricSettings(payload);
     });
   });
 
@@ -312,8 +318,7 @@
       if ((next.template === 'classic' || next.template === 'ktv') && next.lyricPosition === 'split') next.lyricPosition = 'center';
       const stores = { ...(lyricSettings[TEMPLATE_SETTING_KEY] || {}), [next.template]: { ...next } };
       const payload = { ...next, [TEMPLATE_SETTING_KEY]: stores, [PRESET_KEY]: presets };
-      applyLyricSettings(payload);
-      SocketClient.send('lyric-settings:update', payload);
+      applyAndSendLyricSettings(payload);
       showToast(t('controller.presetApplied'), 'success');
     });
   }
