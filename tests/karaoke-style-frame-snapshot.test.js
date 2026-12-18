@@ -72,6 +72,49 @@ test('word activation only reads style when needed, and still catches skipped ti
   assert.equal(f.reads(), 1);
 });
 
+const convert = require('../public/vendor/opencc-cn2t.js').Converter({ from: 'cn', to: 'tw' });
+function templateConversion(words, text = words.join(''), opts = {}) {
+  const line = { text, time: 123, phonetic: 'romaji', _kWords: ['old'], words:
+    words.map((s, i) => ({ text: s, start: 240 * i, duration: 220, phonetic: 'p' + i, xieyin: 'x' + i })) };
+  const ctx = { OpenCC: { Converter: () => convert }, parsedLyrics: [line, ...(opts.extra || [])] };
+  runInNewContext(src.slice(src.indexOf('  let s2tEnabled ='), src.indexOf('  function setTraditional('))
+    + src.slice(src.indexOf('  let convertedLyricsCache ='), src.indexOf('  /**\n   * 提供給模板')), ctx);
+  if (opts.converter) ctx.s2t = opts.converter;
+  if (opts.noIntl) ctx.Intl = {};
+  const result = ctx.getTemplateLyrics();
+  assert.equal(ctx.getTemplateLyrics(), result);
+  assert.deepEqual(line.words.map(w => w.text), words);
+  assert.deepEqual(result[0].words.map(({ text, ...w }) => ({ ...w })), line.words.map(({ text, ...w }) => w));
+  assert.equal(result[0].phonetic, 'romaji');
+  runInNewContext('s2tEnabled = false', ctx);
+  assert.equal(ctx.getTemplateLyrics(), ctx.parsedLyrics);
+  return result[0];
+}
+
+test('word-timed lyrics use line-wide Chinese conversion without moving the original timing boundaries', () => {
+  const words = ['头', '发乱了', '，', '干', '杯！', ' Cafe\u0301 👩🏽‍💻 ', '团', '𪢮', '皇', '后'];
+  const line = templateConversion(words);
+  const expected = ['頭', '髮亂了', '，', '乾', '杯！', ' Cafe\u0301 👩🏽‍💻 ', '團', '圞', '皇', '后'];
+  assert.deepEqual(line.words.map(w => w.text), expected);
+  assert.equal(line.text, expected.join(''));
+  assert.equal('_kWords' in line, false);
+  assert.equal(templateConversion(['皇', '后']).words[1].text, '后');
+});
+
+test('mismatched, ambiguous or Japanese lyrics retain their existing per-word or original spellings', () => {
+  for (const parts of [['头', '发', ''], ['头', '发', 'e', '\u0301'], ['头', '发', '👩🏽‍', '💻']]) {
+    assert.equal(templateConversion(parts).words[1].text, '發');
+  }
+  assert.equal(templateConversion(['头', '发'], '头发!').words[1].text, '發');
+  for (const output of ['頭', '頭髮了', '頭X']) {
+    const conv = s => s === '头发' ? output : s === '头' ? '頭' : '發';
+    assert.equal(templateConversion(['头', '发'], undefined, { converter: conv }).words[1].text, '發');
+  }
+  assert.equal(templateConversion(['头', '发', '👩🏽‍💻'], undefined, { noIntl: true }).words[1].text, '發');
+  assert.equal(templateConversion(['髪と', '头', '发']).text, '髪と头发');
+  assert.equal(templateConversion(['头', '发'], undefined, { extra: [{ text: 'かな' }] }).text, '头发');
+});
+
 function phoneticsFixture(s2tEnabled) {
   const host = read('custom-template-host.js');
   const part = (code, start, end) => {

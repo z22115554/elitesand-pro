@@ -1125,6 +1125,34 @@ const KaraokeEngine = (() => {
   let convertedLyricsCache = null;
   let convertedLyricsSourceRef = null;
   let convertedLyricsS2tFlag = null;
+  let timingSegmenter;
+  // 跨詞的「頭髮」「乾杯」要跟整句一起轉；只沿用可逐碼點對回原詞的字形替換。
+  function convertedWordTexts(line, text) {
+    if (typeof text !== 'string' || !line.words.every(w => typeof w.text === 'string' && w.text)
+      || line.words.map(w => w.text).join('') !== line.text) return null;
+    // 混合組合字或 emoji 等時，不能讓詞界切開一個可見字。
+    let boundaries;
+    if (/[^\x20-\x7e\p{Script=Han}\p{P}]/u.test(line.text)) {
+      if (typeof Intl === 'undefined' || typeof Intl.Segmenter !== 'function') return null;
+      timingSegmenter ||= new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' });
+      boundaries = new Set(Array.from(timingSegmenter.segment(line.text), s => s.index));
+    }
+    const converted = Array.from(text);
+    const result = [];
+    let start = 0, pos = 0;
+    for (const word of line.words) {
+      if (boundaries && !boundaries.has(start)) return null;
+      let value = '';
+      for (const ch of word.text) {
+        const next = converted[pos++];
+        if (!next || (ch !== next && (!/\p{Script=Han}/u.test(ch) || !/\p{Script=Han}/u.test(next)))) return null;
+        value += next;
+      }
+      result.push(value);
+      start += word.text.length;
+    }
+    return pos === converted.length ? result : null;
+  }
   function getTemplateLyrics() {
     if (convertedLyricsCache && convertedLyricsSourceRef === parsedLyrics && convertedLyricsS2tFlag === s2tEnabled) {
       return convertedLyricsCache;
@@ -1135,7 +1163,8 @@ const KaraokeEngine = (() => {
       // Timed words may already hold the unconverted text from another template.
       delete converted._kWords;
       if (Array.isArray(line.words) && line.words.length > 0) {
-        converted.words = line.words.map((w) => ({ ...w, text: s2t(w.text) }));
+        const texts = convertedWordTexts(line, converted.text);
+        converted.words = line.words.map((w, i) => ({ ...w, text: texts ? texts[i] : s2t(w.text) }));
       }
       return converted;
     });
