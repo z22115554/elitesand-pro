@@ -411,6 +411,8 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
     if (!clean) { if (typeof ack === 'function') ack({ ok: false, error: '播放清單內容無效' }); return; }
     // 匯入整份清單一律視為全新的列（就算是重新匯入自己先前匯出的檔案），
     // 避免不同來源匯入的 entryId 剛好相同造成混淆。
+    const unload = !!playState.currentTrack || !!playState.isPlaying;
+    if (unload) ctx.onChristmasPlaybackChange?.();
     playState.playlist = assignFreshEntryIds(clean);
     if (playState.playedEntryIds instanceof Set) playState.playedEntryIds.clear();
     playState.lastPlayedEntryId = null;
@@ -439,6 +441,17 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
       playState.romanizationMode = data.romanizationMode;
     }
 
+    // The new list takes over only after validation. Live controllers must dispose
+    // their old sources; a separate player-mode output is not the live queue.
+    if (unload) {
+      const stop = { reason: 'playlist-import', playedEntryIds: [], lastPlayedEntryId: null };
+      if (ctx.playerMode?.isActive?.()) emitToControlClients(io, 'play:stop', stop);
+      else {
+        ctx.overlayShow?.onTrackChanged();
+        ctx.overlayShow?.setSongState?.(false, 'end');
+        io.emit('play:stop', stop);
+      }
+    }
     publishPlaylistChange(ctx, io, onPlaylistChanged);
     log.info(`播放清單匯入完成: ${playState.playlist.length} 首`);
     if (typeof ack === 'function') ack({ ok: true, playlist: getPublicPlaylist(), currentTrackIndex: -1 });

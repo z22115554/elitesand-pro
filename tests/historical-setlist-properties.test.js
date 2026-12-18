@@ -1052,3 +1052,47 @@ test('playlist backups restore a deliberately set zero lyric offset without rein
   assert.equal(state.trackOffsets.get('explicit-zero'), 400, 'a legacy zero is ambiguous and must not replace an existing override');
   assert.equal(state.trackOffsets.get('keep-file-offset'), 550);
 });
+
+test('a successful live playlist replacement unloads previous audio and output exactly once',()=>{
+  for (const source of ['playlist:import','playlist:import-saved']) {
+    for (const stage of ['playing','paused','standby','empty']) {
+      for (const incoming of ['different','same','empty']) {
+        const {state}=loadState();
+        const old={title:'First',id:'a',entryId:'r1',duration:21};
+        const next={playlist:incoming==='empty'?[]:[{...old,id:incoming==='same'?'a':'b'}]};
+        Object.assign(state.playState,{playlist:[old],currentTrack:stage==='empty'?null:old,currentTrackStarted:['playing','paused'].includes(stage),isPlaying:stage==='playing',currentTime:stage==='playing'?1:0});
+        const store={load:()=>next};
+        const f=playlistHandlers({state,store});
+        const ack=f.send(source,source==='playlist:import'?next:'fixture.json');
+        assert.equal(ack.ok,true);
+        const stops=f.events.filter(x=>x.event==='play:stop');
+        assert.equal(stops.length,stage==='empty'?0:1);
+        if (stage!=='empty') {
+          assert.equal(stops[0].payload.reason,'playlist-import');
+          assert.equal(stops[0].payload.lastPlayedEntryId,null);
+          assert.equal(stops[0].payload.playedEntryIds.length,0);
+          assert.ok(f.events.indexOf(stops[0])<f.events.findIndex(x=>x.event==='playlist:update'));
+        }
+        assert.equal(state.playState.currentTrack,null);
+        assert.equal(state.playState.currentTrackStarted,false);
+        assert.equal(state.playState.isPlaying,false);
+        assert.equal(state.playState.currentTime,0);
+      }
+    }
+  }
+});
+test('invalid, oversized or missing replacement never interrupts playback',()=>{
+  const {state}=loadState();
+  const old={title:'First',id:'a',entryId:'r1',duration:21};
+  Object.assign(state.playState,{playlist:[old],currentTrack:old,currentTrackStarted:true,isPlaying:true,currentTime:10});
+  const f=playlistHandlers({state,store:{load:()=>null}});
+  for (const [event,arg] of [['playlist:import-saved','absent.json'],['playlist:import',null],['playlist:import',{playlist:Array(9000).fill(old)}]]) {
+    const ack=f.send(event,arg);
+    assert.equal(ack.ok,false);
+    assert.equal(state.playState.currentTrack,old);
+    assert.equal(state.playState.currentTime,10);
+    assert.equal(state.playState.isPlaying,true);
+    assert.ok(!f.events.some(x=>x.event==='play:stop'));
+  }
+});
+
