@@ -117,10 +117,10 @@ function registerPlaybackHandlers(io, socket, ctx) {
     playState.emergencyHide = false;
     playState.lastStateUpdateTimestamp = Date.now();
     if (autoplay && typeof markTrackPlayed === 'function') markTrackPlayed(track);
-    // 互動演出：換歌一律先收掉上一首的明信片；真的開始播放才演這首登記過的明信片。
+    // 收掉舊明信片會立刻接續下一場；先把新歌應暫緩的演出退回等待，再換卡。
+    ctx.overlayShow?.setSongState?.(autoplay, 'end'); // 換到待命（沒自動播）當作唱完
     ctx.overlayShow?.onTrackChanged();
     if (autoplay) ctx.overlayShow?.onTrackPlaying(track);
-    ctx.overlayShow?.setSongState?.(autoplay, 'end'); // 換到待命（沒自動播）當作唱完
 
     log.info(`播放歌曲: ${track.title} (id: ${trackId}, offset: ${offset}ms, pitch: ${savedPitch}, speed: ${savedSpeed}x)`);
 

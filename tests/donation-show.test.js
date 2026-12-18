@@ -150,6 +150,35 @@ test('唱歌時等待中的通知也會讓面板斗內試播略過延長', () =>
   assert.equal(plays()[0].payload.holdSec, 0);
 });
 
+test('唱歌時暫緩：自動播下一首要先暫緩排隊中的斗內，再收掉上一首的明信片', (t) => {
+  const library = require('../server/services/library-store');
+  t.mock.method(library, 'audioExists', () => true);
+  t.mock.method(library, 'recordPlay', () => {});
+  const registerPlayback = require('../server/routes/handlers/playback');
+  for (const [singing, autoplay, wait] of [['wait', true, true], ['wait', false, false], ['now', true, false]]) {
+    const { service, plays } = makeService();
+    service.updateSettings({ donations: { enabled: true }, alerts: { timing: { singing } } });
+    const handlers = {};
+    registerPlayback({ emit() {} }, { on: (event, fn) => { handlers[event] = fn; } }, {
+      playState: {}, overlayShow: service,
+      trackOffsets: new Map(), trackPitch: new Map(), trackSpeed: new Map(), manualLyricsCache: new Map(),
+      getEffectiveLyrics: () => null, persistState() {}, emitSetlist() {}, recordSessionSong() {}, broadcastState() {},
+    });
+    service.armPostcard('row-a', { message: 'hello' });
+    handlers['play:track']({ id: 'a', entryId: 'row-a', title: 'A', filename: 'a.wav', autoplay: true });
+    handlers['play:toggle'](false);
+    const donation = service.handleDonation({ amount: 100 });
+    assert.ok(donation.ok && !donation.waiting);
+    assert.equal(service.snapshot().queued, 1);
+    handlers['play:track']({ id: 'b', entryId: 'row-b', title: 'B', filename: 'b.wav', autoplay });
+    assert.equal(service.snapshot().waiting, wait ? 1 : 0);
+    assert.deepEqual(plays().map(p => p.kind), wait ? ['postcard'] : ['postcard', 'donation']);
+    service.releaseWaiting();
+    assert.deepEqual(plays().map(p => p.kind), ['postcard', 'donation']);
+    assert.equal(plays()[1].id, donation.id);
+  }
+});
+
 test('金額換算：外幣換成約當新台幣分級，金額文字照幣別排', () => {
   assert.equal(tiers.toTwd(100, 'TWD'), 100);
   assert.equal(tiers.toTwd(10, 'usd'), 320);
