@@ -845,6 +845,174 @@ test('加進歌曲庫：暫存是 webm 時才轉成 mp3（走共用 ffmpeg 佇�
   assert.ok(fs.existsSync(path.join(player._cache.filePath('dddddddd'))), '暫存那份還在');
 });
 
+
+async function pauseLibraryConversion() {
+  const audio = lateAudioProcessor();
+  const downloadsDir = freshDir('downloads');
+  const fixture = makePlayer({ audio, downloadsDir });
+  const { player } = fixture;
+  const id = 'dddddddd', key = 'yt:' + id;
+  let enter, unblock;
+  const entered = new Promise((done) => { enter = done; });
+  const held = new Promise((done) => { unblock = done; });
+  const queue = audio.runFfmpegQueued;
+  audio.runFfmpegQueued = (work) => queue(async () => { enter(); await held; return work(); });
+  player.setMode('player');
+  player.playItems([yt(id)], key);
+  await player.fetchToCache(key);
+  player.start(key);
+  return { ...fixture, id, key, downloadsDir, entered, unblock };
+}
+
+test('加進歌曲庫：轉檔期間同一暫存補到的歌名與同步歌詞一起保存', async () => {
+  const { audio, player, library, io, id, key, entered, unblock } = await pauseLibraryConversion();
+  const saving = player.addToLibrary(key);
+  await entered;
+  const fields = { title: '校正後曲名', artist: '校正後歌手', lyrics: LRC, lyricsType: 'lrc',
+    parsedLyrics: [{ time: 1000, text: '第一句' }], lyricsSource: 'lrclib', lrcOffset: 200 };
+  audio.resolveLate(id, fields);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(io.last(CONTROL_ROOM, 'player:now').payload.lyricLevel, 'line');
+  assert.equal(io.last(READ_ONLY_ROOM, 'lyrics:updated').payload.lyrics, LRC);
+  unblock();
+  assert.equal((await saving).title, fields.title);
+  const saved = library.getEntry(id);
+  assert.equal(saved.artist, fields.artist);
+  assert.equal(saved.lyrics, LRC);
+  assert.deepEqual(saved.parsedLyrics, fields.parsedLyrics);
+  assert.equal(saved.lyricsSource, 'lrclib');
+  assert.equal(saved.lrcOffset, 200);
+});
+
+test('加進歌曲庫：切到別首也取原曲較新的手選詞，晚到自動詞不會取代手選或偏移', async () => {
+  const { audio, player, library, ctx, id, key, entered, unblock } = await pauseLibraryConversion();
+  player.setLyrics(key, { lyrics: '[00:02.00]第一次', source: 'old' });
+  player.setOffset(key, 'set', -400);
+  const saving = player.addToLibrary(key);
+  await entered;
+  const manual = '[00:01.00]手選二版';
+  player.setLyrics(key, { lyrics: manual, source: 'user' });
+  player.setOffset(key, 'set', 250);
+  audio.resolveLate(id, { title: '原曲', artist: '歌手', lyrics: LRC, lyricsType: 'lrc', lyricsSource: 'auto' });
+  const other = 'aaaaaaaa';
+  player.playItems([yt(other)], 'yt:' + other);
+  await player.fetchToCache('yt:' + other);
+  player.setLyrics('yt:' + other, { lyrics: '[00:02.00]另一首' });
+  await new Promise((r) => setImmediate(r));
+  unblock();
+  assert.equal((await saving).ok, true);
+  assert.equal(library.getEntry(id).lyrics, manual);
+  assert.equal(ctx.manualLyricsCache.get(id).source, 'user');
+  assert.equal(ctx.trackOffsets.get(id), 250);
+  assert.equal(library.getEntry(other), null);
+});
+
+test('加進歌曲庫：同 id 暫存被清除重抓，不把另一世代的詞或偏移配上已複製的舊音檔', async () => {
+  const { audio, player, library, ctx, id, key, entered, unblock } = await pauseLibraryConversion();
+  const before = '[00:01.00]舊版演出';
+  player.setLyrics(key, { lyrics: before });
+  player.setOffset(key, 'set', -250);
+  const oldEntry = player._cache.get(id);
+  const saving = player.addToLibrary(key);
+  await entered;
+  player.playItems([yt('aaaaaaaa')], 'yt:aaaaaaaa');
+  assert.equal(player.clearCache().ok, true);
+  assert.equal(player._cache.has(id), false);
+  player.playItems([yt(id)], key);
+  await player.fetchToCache(key);
+  assert.notEqual(player._cache.get(id), oldEntry);
+  player.setLyrics(key, { lyrics: '[00:01.00]重新下載的版本' });
+  player.setOffset(key, 'set', 700);
+  audio.resolveLate(id, { title: '另外一版', lyrics: LRC, lyricsType: 'lrc' });
+  await new Promise((r) => setImmediate(r));
+  unblock();
+  assert.equal((await saving).ok, true);
+  assert.equal(library.getEntry(id).lyrics, before);
+  assert.equal(ctx.trackOffsets.get(id), -250);
+});
+
+test('加進歌曲庫：不等尚未完成的補詞，完成後也不追寫已保存的歌曲', async () => {
+  const { audio, player, library, id, key, entered, unblock } = await pauseLibraryConversion();
+  const saving = player.addToLibrary(key);
+  await entered;
+  unblock();
+  assert.equal((await saving).ok, true);
+  audio.resolveLate(id, { title: '稍後', lyrics: LRC, lyricsType: 'lrc' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(library.getEntry(id).lyrics, null);
+});
+
+test('加進歌曲庫：新歌名撞到另一首，或同 id 已另外存進歌曲庫，都不可覆寫或留下多餘音檔', async () => {
+  for (const sameId of [false, true]) {
+    const { audio, player, library, id, key, entered, unblock, downloadsDir } = await pauseLibraryConversion();
+    const other = { id: sameId ? id : 'other', title: sameId ? '庫內版標題' : '潮汐', artist: '原唱', filename: 'existing.mp3', lyrics: '庫內版' };
+    const saving = player.addToLibrary(key);
+    await entered;
+    fs.writeFileSync(path.join(downloadsDir, other.filename), 'unchanged');
+    library.rememberImport(other);
+    audio.resolveLate(id, { title: '潮汐', artist: '原唱', lyrics: LRC, lyricsType: 'lrc' });
+    await new Promise((r) => setImmediate(r));
+    unblock();
+    assert.equal((await saving).code, 'ALREADY_IN_LIBRARY');
+    if (!sameId) assert.equal(library.getEntry(id), null);
+    assert.deepEqual(library.getEntry(other.id), other);
+    assert.deepEqual(fs.readdirSync(downloadsDir), [other.filename]);
+    assert.equal(fs.readFileSync(path.join(downloadsDir, other.filename), 'utf8'), 'unchanged');
+    assert.equal(player._cache.has(id), true);
+  }
+});
+
+test('轉存同 id 的重新下載：前後兩次補詞不論完成順序，只能更新自己的暫存與存檔', async () => {
+  const observed = [];
+  for (const saveFirst of [true, false]) {
+    for (const oldFirst of [true, false]) for (const stale of ['lyrics', 'empty', 'error']) {
+      const audio = lateAudioProcessor();
+      const original = audio.fetchForPlayer;
+      const results = [];
+      audio.fetchForPlayer = async (...args) => ({
+        ...(await original(...args)),
+        lateDetails: new Promise((resolve, reject) => results.push({ resolve, reject })),
+      });
+      const { player, io, library } = makePlayer({ audio, downloadsDir: freshDir('downloads') });
+      const id = 'dddddddd', key = 'yt:' + id;
+      const nextTurn = () => new Promise((r) => setImmediate(r));
+      const restore = async (which) => {
+        if (!which && stale === 'error') results[which].reject(new Error('舊請求終止'));
+        else if (!which && stale === 'empty') results[which].resolve(null);
+        else results[which].resolve({ title: which ? '重抓版' : '舊版', lyrics: which ? '[00:01.00]第二份' : '[00:01.00]第一份', lyricsType: 'lrc', lyricsSource: 'auto' });
+        await nextTurn();
+      };
+      let enter, unblock;
+      const entered = new Promise((r) => { enter = r; });
+      const held = new Promise((r) => { unblock = r; });
+      audio.runFfmpegQueued = async (work) => { enter(); await held; return work(); };
+      player.setMode('player');
+      const get = async () => { player.playItems([yt(id)], key); await player.fetchToCache(key); player.start(key); };
+      await get();
+      let saving;
+      if (saveFirst) { saving = player.addToLibrary(key); await entered; }
+      player.playItems([yt('aaaaaaaa')], 'yt:aaaaaaaa');
+      player.clearCache();
+      await get();
+      // 第二份就緒才按加入，之後舊回覆抵達：若只查 videoId，就會把已確認的第二份換錯。
+      if (!oldFirst) await restore(1);
+      if (!saveFirst) { saving = player.addToLibrary(key); await entered; }
+      await restore(0);
+      const afterOld = io.last(CONTROL_ROOM, 'player:now').payload;
+      if (oldFirst) await restore(1);
+      unblock();
+      assert.equal((await saving).ok, true);
+      const saved = library.getEntry(id);
+      observed.push({ saveFirst, oldFirst, saved, afterOld });
+    }
+  }
+  for (const { saveFirst, oldFirst, saved, afterOld } of observed) {
+    assert.equal(saved.lyrics, saveFirst ? null : '[00:01.00]第二份');
+    if (oldFirst) assert.equal(afterOld.lyricsPending, true);
+    else assert.equal(afterOld.title, '重抓版');
+  }
+});
+
 // ════════════════════════ 不變量（真的 app-state） ════════════════════════
 
 function liveFixture() {

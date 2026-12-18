@@ -139,7 +139,7 @@ function createPlayerMode({
   };
   const chosenFileOffsets = new WeakMap(); // 以這次選用的歌詞物件為準，只讀一次原始標頭，不寫入偏移記憶。
   let parsedCache = new Map(); // key -> parsedLyrics（記憶裡的手動歌詞只存原文，用到才解析）
-  const lyricsPending = new Set(); // 先播、歌詞還在背景找的影片 id（attachLateDetails）
+  const lyricsPending = new WeakSet(); // 找詞屬於某次下載，不屬於可重用的影片 id。
   const accountPlaylistCache = new Map(); // 帳號歌單 id -> { title, entries }（只在記憶體）
   let saveTimer = null;
   // 推薦歌曲（只在記憶體）：種子影片 id -> { at, items, error }；同一個種子同時只抓一次。
@@ -359,7 +359,7 @@ function createPlayerMode({
           : lyricLevelOf(lyricsFor(item));
       }
     }
-    if (ready && item.videoId && lyricsPending.has(item.videoId)) info.lyricsPending = true;
+    if (ready && item.videoId && lyricsPending.has(cache.get(item.videoId))) info.lyricsPending = true;
     return info;
   }
 
@@ -478,7 +478,7 @@ function createPlayerMode({
       ready: isReady(item),
       offsetMs: offsetFor(item, lyrics),
       lyricLevel: lyricLevelOf(lyrics),
-      ...(item.videoId && lyricsPending.has(item.videoId) ? { lyricsPending: true } : {}),
+      ...(item.videoId && lyricsPending.has(cache.get(item.videoId)) ? { lyricsPending: true } : {}),
       manualLyrics: !!lyrics?.manual,
       lyricsSource: lyrics?.lyricsSource || null,
       lyricsType: lyrics?.lyricsType || null,
@@ -1202,11 +1202,13 @@ function createPlayerMode({
 
   // 先播、歌詞晚到：音檔好了就交給面板播，歌名校正與歌詞在背景找（AudioProcessor 的 lateDetails）。
   // 找的期間面板顯示「正在找歌詞」；找到時正在播這首就直接補到 OBS（跟手動換歌詞同一套事件）。
-  function attachLateDetails(videoId, task) {
-    lyricsPending.add(videoId);
+  function attachLateDetails(entry, task) {
+    const { videoId } = entry;
+    lyricsPending.add(entry);
     Promise.resolve(task).then((fields) => {
-      lyricsPending.delete(videoId);
-      if (!fields || !cache.has(videoId)) {
+      lyricsPending.delete(entry);
+      if (cache.get(videoId) !== entry) return;
+      if (!fields) {
         emitState();
         if (queue.current()?.videoId === videoId) emitNow();
         return;
@@ -1245,7 +1247,8 @@ function createPlayerMode({
       emitState();
       if (current?.videoId === videoId) emitNow();
     }).catch((error) => {
-      lyricsPending.delete(videoId);
+      lyricsPending.delete(entry);
+      if (cache.get(videoId) !== entry) return;
       log.warn(`播放模式補歌詞失敗：${error.message}`);
       emitState();
       if (queue.current()?.videoId === videoId) emitNow();
@@ -1277,9 +1280,9 @@ function createPlayerMode({
       }),
       { needsAccount: (error) => typeof processor.isYouTubeAuthRequiredError === 'function' && processor.isYouTubeAuthRequiredError(error) },
     );
-    cache.add(item.videoId, track);
-    if (track.lateDetails) attachLateDetails(item.videoId, track.lateDetails);
-    const meta = cache.get(item.videoId).meta;
+    const added = cache.add(item.videoId, track);
+    if (track.lateDetails) attachLateDetails(added, track.lateDetails);
+    const meta = added.meta;
     queue.updateItem(item.key, {
       title: meta.title || item.title,
       artist: meta.artist || item.artist,
@@ -1626,12 +1629,14 @@ function createPlayerMode({
     if (item.libraryId) return { ok: false, code: 'ALREADY_IN_LIBRARY', title: publicItem(item).title };
     const entry = cache.get(item.videoId);
     if (!entry) return { ok: false, code: 'NOT_READY' };
-    const meta = entry.meta || {};
+    let meta = entry.meta || {};
     const existing = libraryStore.getEntry(item.videoId)
       || libraryStore.findByIdentity?.(meta.artist || '', meta.title || item.title, item.videoId);
     if (existing) return { ok: false, code: 'ALREADY_IN_LIBRARY', title: existing.title || meta.title };
     if (!downloadsDir) return { ok: false, code: 'UNAVAILABLE' };
-    const lyrics = lyricsFor(item) || {};
+    let lyrics = lyricsFor(item) || {};
+    const chosen = memory.get(item.key)?.lyrics;
+    let offsetMs = memory.get(item.key)?.offsetMs;
     const audioProcessor = getAudioProcessor();
     fs.mkdirSync(downloadsDir, { recursive: true });
     // 播放暫存留的是 YouTube 原本的音訊（opus／m4a，播放模式不轉檔）；歌曲庫一律 mp3（人聲分離、波形、練唱都吃它），
@@ -1648,6 +1653,25 @@ function createPlayerMode({
       } catch (error) {
         try { fs.unlinkSync(staged); } catch (_) { /* 已經不在 */ }
         throw error;
+      }
+      // 先播後補詞可能先於轉檔完成。只收同一暫存項目的成果；同 id 重抓也不可把新詞配上舊音檔。
+      const sameEntry = cache.get(item.videoId) === entry;
+      const refreshed = sameEntry && entry.meta !== meta;
+      const nextMeta = refreshed ? entry.meta : meta;
+      const concurrent = libraryStore.getEntry(item.videoId)
+        || (refreshed && (nextMeta.artist !== meta.artist || nextMeta.title !== meta.title)
+          && libraryStore.findByIdentity?.(nextMeta.artist || '', nextMeta.title || item.title, item.videoId));
+      if (concurrent) {
+        if (concurrent.filename !== path.basename(staged)) {
+          try { fs.unlinkSync(staged); } catch (_) { /* 已經不在 */ }
+        }
+        return { ok: false, code: 'ALREADY_IN_LIBRARY', title: concurrent.title || nextMeta.title };
+      }
+      if (sameEntry) {
+        meta = nextMeta;
+        const playbackMemory = memory.get(item.key);
+        if (refreshed || chosen !== playbackMemory?.lyrics) lyrics = lyricsFor(item) || {};
+        offsetMs = playbackMemory?.offsetMs;
       }
     }
     let filename = path.basename(staged);
@@ -1678,7 +1702,6 @@ function createPlayerMode({
     };
     libraryStore.rememberImport(track);
     // 播放模式調好的偏移與手動選的歌詞，照直播那邊的同一套記憶存（之後放進直播清單就是這個設定）。
-    const offsetMs = memory.get(item.key)?.offsetMs;
     if (Number.isFinite(offsetMs) && offsetMs !== lrcDefaultOffset(track)) ctx.trackOffsets?.set(item.videoId, offsetMs);
     if (lyrics.manual && lyrics.lyrics) {
       ctx.manualLyricsCache?.set(item.videoId, {
