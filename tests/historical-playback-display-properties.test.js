@@ -602,6 +602,49 @@ test('KTV completes the interlude text hold, moves to countdown, and leaves the 
   }
 });
 
+test('Lightboard rewinding into the intro clears the old line or interlude once, but keeps the song plate and clock', () => {
+  const parts = {};
+  const node = () => Object.assign(fakeNode(), {
+    clientWidth: 640, getBoundingClientRect: () => ({ left: 0, width: 100 }),
+    querySelector: (key) => parts[key] ??= node(),
+  });
+  const body = node();
+  body.dataset.lbTitle = 'Song';
+  const { template } = motionTemplate('lightboard', { document: { body, documentElement: node(), createElement: node } });
+  const lines = [{ time: 7000, duration: 1000, text: 'AB' }, { time: 22000, duration: 1000, text: 'CD' }];
+  const ctx = { getLyrics: () => lines };
+  template.mount(node(), ctx);
+  const text = parts['.lb-text'], idle = parts['.lb-idle'];
+  let clears = 0;
+  Object.defineProperty(text, 'textContent', { set() { clears++; this.children.length = 0; } });
+  const readLine = () => text.children.map((span) => span.textContent).join('');
+  template.onLyricsLoaded(lines, ctx);
+  template.onFrame(0, ctx);
+  assert.equal(readLine(), '');
+  for (const gap of [false, true]) {
+    template.onFrame(7000, ctx);
+    assert.equal(readLine(), 'AB');
+    if (gap) template.onSeek(13000, ctx);
+    assert.equal(idle.hidden, !gap);
+    const previous = clears;
+    if (gap) template.onSeek(500, ctx);
+    else template.onFrame(500, ctx);
+    assert.equal(readLine(), '');
+    assert.equal(idle.hidden, true);
+    assert.equal(parts['.lb-slide'].style.visibility, '');
+    template.onFrame(1000, ctx);
+    assert.equal(clears, previous + 1);
+    assert.equal(parts['.lb-seg'].textContent, '0:01');
+    assert.equal(parts['.lb-plate .t'].textContent, 'Song');
+  }
+  template.onSeek(22000, ctx);
+  assert.equal(readLine(), 'CD');
+  lines[0].time = 0;
+  template.onLyricsLoaded(lines, ctx);
+  template.onSeek(0, ctx);
+  assert.equal(readLine(), 'AB');
+});
+
 test('Mirror highlights simultaneous and clipped or zero-duration glyphs at their lyric timestamps', () => {
   const choose = randomFor(0x98ea7aae);
   const { context } = motionTemplate('mirror', {},

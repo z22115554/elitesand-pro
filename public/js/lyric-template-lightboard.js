@@ -230,7 +230,17 @@
     if (!state.fitted || force) { applyFontClass(); fit(ctx); }
 
     const idx = lineIndexAt(lines, t);
-    if (idx < 0) { segEl.textContent = timecode(t); return; }
+    if (idx < 0) {
+      // 倒回前奏：只在有殘留時收起上一句與間奏跑馬，保留銘牌和走時。
+      if (state.spans.length || !idleEl.hidden) {
+        textEl.textContent = ''; textEl.style.transform = '';
+        state.spans = []; state.li = -1;
+        idleEl.hidden = true; slideEl.style.visibility = '';
+        idlePhasePx = 0; idleLastNow = 0;
+      }
+      segEl.textContent = timecode(t);
+      return;
+    }
     const L = lines[idx];
     const end = lineEnd(lines, idx);
 
