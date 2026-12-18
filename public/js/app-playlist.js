@@ -245,36 +245,49 @@
   // 只有從左側把手（.pi-handle）按下去才允許拖曳，避免與「點整列載入歌曲」互相干擾。
   // 機制本身跟收藏歌單（media-library.js）共用 SharedUtils.attachRowDragReorder，
   // 這裡只提供「這個模板長怎樣」跟「算出 from/to 之後怎麼套用」。
+  const rowOrderKey = row => row.entryId ? 'e:' + row.entryId : 's:' + row.id;
+  let dragOrder = null;
   SharedUtils.attachRowDragReorder({
     listEl: dom.playlist,
     rowSelector: '.playlist-item',
     handleSelector: '.pi-handle',
     canReorder: () => !selectionMode,
-    onDrop: (from, to) => moveTrack(from, to),
+    onDragStart: () => {
+      // state:sync 會先換資料，DOM 要到下一幀才重畫；不要把舊畫面上的列當成新列。
+      const rows = dom.playlist.children;
+      const tracks = state.playlist;
+      dragOrder = rows.length === tracks.length && tracks.every((track, i) => rows[i].dataset.selectionKey === getSelectionKey(track))
+        ? tracks.map(rowOrderKey) : null;
+    },
+    onDrop: (from, to) => { moveTrack(from, to, dragOrder); dragOrder = null; },
   });
 
+  dom.playlist.addEventListener('dragend', () => { dragOrder = null; });
+
   // 把第 from 首移到「插入點 to」（to 為移除前的插入索引），並同步正在播放的索引與其他端
-  function moveTrack(from, to) {
+  function moveTrack(from, to, order) {
     const playlist = state.playlist;
     if (from < 0 || from >= playlist.length) return;
     let insertAt = to > from ? to - 1 : to; // 先移除再插入，落點在 from 之後要往前補 1
     insertAt = Math.max(0, Math.min(playlist.length - 1, insertAt));
     if (insertAt === from) return;
-    const previousPlaylist = playlist.slice();
-    const previousIndex = state.currentTrackIndex;
-    const [moved] = playlist.splice(from, 1);
-    playlist.splice(insertAt, 0, moved);
-    if (state.currentTrackIndex === from) state.currentTrackIndex = insertAt;
-    else if (from < state.currentTrackIndex && insertAt >= state.currentTrackIndex) state.currentTrackIndex--;
-    else if (from > state.currentTrackIndex && insertAt <= state.currentTrackIndex) state.currentTrackIndex++;
-    renderPlaylist();
-    SocketClient.sendWithCallback('playlist:update', playlist, (result) => {
+    // 送順序意圖，不用整份舊歌單覆寫直播中剛加入、插隊或移除的歌曲。
+    const changed = () => {
+      if (SocketClient.connected()) SocketClient.send('state:request');
+      AppShared.showToast(t('playlist.reorder.changed'), 'warning');
+    };
+    if (!order || order.length !== playlist.length || order.some((id, i) => id !== rowOrderKey(playlist[i]))) {
+      changed(); return;
+    }
+    SocketClient.sendWithCallback('playlist:update', { kind: 'move-row', order, from, to: insertAt }, result => {
       if (result?.ok) return;
-      state.playlist = previousPlaylist;
-      state.currentTrackIndex = previousIndex;
-      renderPlaylist();
-      AppShared.showToast(`排序未儲存：${result?.error || '伺服器沒有回應'}`, 'error');
-    });
+      if (result?.code === 'PLAYLIST_ORDER_CHANGED') { changed(); return; }
+      if (result?.code === 'PLAYLIST_ORDER_AMBIGUOUS') {
+        AppShared.showToast(t('playlist.reorder.ambiguous'), 'warning'); return;
+      }
+      if (SocketClient.connected()) SocketClient.send('state:request');
+      AppShared.showToast(t('playlist.reorder.unconfirmed'), 'warning');
+    }, { reportTransportError: false });
   }
 
   // 手動修改歌名/歌手：自動抓詞偶爾會抓錯（機率不高），提供手動修正入口。

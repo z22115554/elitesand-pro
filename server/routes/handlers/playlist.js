@@ -181,6 +181,7 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
 
   socket.on('playlist:update', (playlist, ack) => {
     const clean = sanitizePlaylist(playlist);
+    if (!clean && playlist?.kind === 'move-row') { applyDragMove(playlist, ack); return; }
     if (!clean) { log.warn('playlist:update 收到非陣列資料'); if (typeof ack === 'function') ack({ ok: false, error: '播放清單格式無效' }); return; }
     const preserved = ensureEntryIds(mergePlaylistSummaryWithExisting(clean, playState.playlist));
     playState.playlist = preserved;
@@ -192,6 +193,29 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
     publishPlaylistChange(ctx, io, onPlaylistChanged);
     if (typeof ack === 'function') ack({ ok: true, playlist: getPublicPlaylist() });
   });
+
+  // 只以位移更新現有列；不接受用戶端提供的歌名、檔案或完整曲目。
+  function applyDragMove(playlist, ack) {
+    const { order, from, to } = playlist;
+    const rows = playState.playlist;
+    if (!Array.isArray(order) || order.length !== rows.length || order.length > MAX_PLAYLIST_SIZE
+        || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= rows.length || to >= rows.length
+        || !order.every((key, i) => rows[i] && key === (rows[i].entryId ? 'e:' + rows[i].entryId : 's:' + rows[i].id))) {
+      if (typeof ack === 'function') ack({ ok: false, code: 'PLAYLIST_ORDER_CHANGED' });
+      return;
+    }
+    // 舊狀態可能有重複的歌曲卻都沒有 entryId；不能靠相同的 key 分辨兩次點歌。
+    if (new Set(order).size !== order.length) {
+      if (typeof ack === 'function') ack({ ok: false, code: 'PLAYLIST_ORDER_AMBIGUOUS' });
+      return;
+    }
+    if (from !== to) {
+      const [moved] = rows.splice(from, 1);
+      rows.splice(to, 0, moved);
+      publishPlaylistChange(ctx, io, onPlaylistChanged);
+    }
+    if (typeof ack === 'function') ack({ ok: true });
+  }
 
   function twitchPlacementInput(payload) {
     if (socket.clientType !== 'controller'

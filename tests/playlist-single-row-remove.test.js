@@ -301,6 +301,92 @@ test('confirm and ACK ordering never removes the wrong duplicate or rewinds a ne
     assert.equal(panel.sent.length, 1);
   }
 });
+function moveUpdate(store, payload) {
+  let result;
+  store.routes.get('playlist:update')(payload, reply => { result = JSON.parse(JSON.stringify(reply)); });
+  return result;
+}
+
+test('a stale desktop drag cannot discard an insertion, revive a removed row, or undo an intentional clear', () => {
+  const order = ['e:a','e:b','e:c'];
+  for (const mutate of [
+    list => list.push({id:'new',entryId:'d'}),
+    list => list.splice(1, 0, {id:'next',entryId:'next'}),
+    list => list.splice(0, 1),
+    list => list.splice(1, 1, {id:'duplicate',entryId:'readded'}),
+    list => list.reverse(),
+    list => list.splice(0),
+  ]) {
+    const f = backend();
+    mutate(f.state.playlist);
+    const expected = f.state.playlist.slice();
+    assert.deepEqual(moveUpdate(f, {kind:'move-row',order,from:2,to:0}), {ok:false,code:'PLAYLIST_ORDER_CHANGED'});
+    assert.deepEqual(f.state.playlist, expected);
+    assert.deepEqual(f.events, []);
+  }
+  for (const legacy of [false,true]) {
+    const f = backend();
+    f.state.playlist = [0,1].map(n => ({id:'same',...(!legacy && {entryId:'collision'}), title:String(n)}));
+    const key = legacy ? 's:same' : 'e:collision';
+    assert.deepEqual(moveUpdate(f, {kind:'move-row',order:[key,key],from:1,to:0}), {ok:false,code:'PLAYLIST_ORDER_AMBIGUOUS'});
+    assert.deepEqual(f.state.playlist.map(x=>x.title), ['0','1']);
+    assert.deepEqual(f.events, []);
+  }
+  const f = backend();
+  assert.equal(moveUpdate(f, []).ok, true); // explicit old-format clear is still a separate operation
+  assert.deepEqual(ids(f.state.playlist), []);
+});
+
+test('successful moves use current server objects, not stale titles, files, loudness, or playback state', () => {
+  const f = backend(), [a,b,c] = f.state.playlist;
+  delete c.entryId; // legacy persisted row
+  Object.assign(b, {title:'renamed', filename:'repaired.wav', loudnessLufs:-16.4});
+  Object.assign(f.state, {isPlaying:true, currentTime:19, playedEntryIds:new Set(['a'])});
+  const intent = {kind:'move-row',order:['e:a','e:b','s:other'],from:1,to:2};
+  for (const bad of [{to:-1},{from:3},{to:1.5},{order:null},{order:['e:a','e:b','s:wrong']}]) {
+    assert.equal(moveUpdate(f, {...intent,...bad}).ok, false);
+  }
+  assert.deepEqual(f.events, []);
+  assert.deepEqual(moveUpdate(f, intent), {ok:true});
+  assert.equal(f.state.playlist[0], a);
+  assert.equal(f.state.playlist[1], c);
+  assert.equal(f.state.playlist[2], b);
+  assert.equal(f.state.currentTrack, b);
+  assert.equal(f.state.currentTrack.title, 'renamed');
+  assert.equal(f.state.currentTrack.filename, 'repaired.wav');
+  assert.equal(f.state.currentTrack.loudnessLufs, -16.4);
+  assert.equal(f.state.isPlaying, true);
+  assert.equal(f.state.currentTime, 19);
+  assert.deepEqual([...f.state.playedEntryIds], ['a']);
+  assert.equal(f.events.filter(([name]) => name === 'persist').length, 1);
+});
+
+test('drag sends a guarded intent only from current rendered rows; no stale bulk retry or rollback on ambiguous ACK', () => {
+  const state = {playlist:rows(), currentTrackIndex:1}, sent = [],toasts = [],requests = [];
+  const key = track => track.entryId;
+  const list = {children:state.playlist.map(track => ({dataset:{selectionKey:key(track)}})),addEventListener(){}};
+  let drag;
+  vm.runInNewContext(pl.slice(pl.indexOf('  // ── 拖曳排序'), pl.indexOf('  // 手動修改歌名/歌手')), {
+    state, dom:{playlist:list}, getSelectionKey:key, selectionMode:false, t:x=>x,
+    renderPlaylist(){}, SharedUtils:{attachRowDragReorder(h){drag=h;}},
+    AppShared:{showToast:(key)=>toasts.push(key)},
+    SocketClient:{connected:()=>true,send:e=>requests.push(e),sendWithCallback:(...args)=>sent.push(args)},
+  });
+  drag.onDragStart?.(); drag.onDrop(2,0);
+  assert.equal(sent.length, 1);
+  const [event, payload, ack] = sent[0];
+  assert.equal(event, 'playlist:update');
+  assert.deepEqual(JSON.parse(JSON.stringify(payload)), {kind:'move-row',order:['e:a','e:b','e:c'],from:2,to:0});
+  assert.deepEqual(ids(state.playlist), ['a','b','c']);
+  drag.onDragStart?.(); state.playlist.unshift({id:'other',entryId:'latest'}); drag.onDrop(2,0);
+  drag.onDragStart?.(); drag.onDrop(2,0); // state changed but the next render has not run yet
+  ack(null, {code:'TIMEOUT'});
+  assert.deepEqual(ids(state.playlist), ['latest','a','b','c']);
+  assert.deepEqual(toasts, ['playlist.reorder.changed','playlist.reorder.changed','playlist.reorder.unconfirmed']);
+  assert.deepEqual(requests, ['state:request','state:request','state:request']);
+  assert.equal(sent.length, 1);
+});
+
 function cueFrontend(playlist, currentTrackIndex) {
   const state = { playlist, currentTrackIndex };
   let click, resolve, prompt, playing = true;
