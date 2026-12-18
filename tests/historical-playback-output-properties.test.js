@@ -663,6 +663,7 @@ test('a stale autoplay awaits either delivery order and cannot trigger SoundTouc
       SoundTouchEngine: engines('master'), vocalsSTEngine: engines('guide'), guardedAutoplay: false,
       currentPitchShift: 1, currentPlaybackRate: 0.9, startTime, stDesiredStartTime: startTime,
       audioPlayer: { muted: true, play: async () => { outputs.push(['native']); } },
+      seekLoadedTrack: (seconds) => { outputs.push(['seek-native', seconds]); },
       audioProcessorReady: false, initAudioProcessorOnce: noop, handleAudioError: assert.fail,
     };
     const outcome = runInNewContext(callback, env);
@@ -680,7 +681,8 @@ test('a stale autoplay awaits either delivery order and cannot trigger SoundTouc
     }
     await outcome;
     const expected = !current ? [] : mode === 4 ? [['warning', null]] : mode === 5 ? [['warning', 'decode']]
-      : stReady ? [['master', startTime, vocals ? 444 : undefined], ...(vocals ? [['guide', startTime, 444]] : [])] : [['native']];
+      : stReady ? [['master', startTime, vocals ? 444 : undefined], ...(vocals ? [['guide', startTime, 444]] : [])]
+      : [...(startTime > 0 ? [['seek-native', startTime]] : []), ['native']];
     assert.deepEqual(outputs, expected);
     assert.equal(env.audioPlayer.muted, !expected.some(([role]) => role === 'native'));
   }

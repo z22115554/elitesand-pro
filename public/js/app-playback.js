@@ -1271,6 +1271,8 @@
               audioPlayer.muted = false;
               initAudioProcessorOnce();
               if (audioProcessorReady) applyPitchAndSpeed();
+              // 重載伴奏或解碼中跳轉時，回退也要沿用這次載入最新的位置。
+              if (stDesiredStartTime > 0) seekLoadedTrack(stDesiredStartTime);
               audioPlayer.play().catch((err) => handleAudioError(err));
               isPlaying = true; updatePlayButton();
             }
