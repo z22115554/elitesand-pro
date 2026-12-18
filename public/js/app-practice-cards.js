@@ -397,7 +397,12 @@
     dialog.append(el('div', 'pc-controls-row', title, back), content);
     document.body.appendChild(dialog);
     let timer;
-    dialog.addEventListener('close', () => { clearTimeout(timer); dialog.remove(); }, { once: true });
+    let authTab, activeCode, requestId = 0;
+    function closeBlankTab() {
+      if (authTab) authTab.close();
+      authTab = null;
+    }
+    dialog.addEventListener('close', () => { clearTimeout(timer); closeBlankTab(); dialog.remove(); }, { once: true });
     if (!id) dialog.addEventListener('close', () => rpc('show-state').then(acceptShows).catch(notify), { once: true });
     dialog.showModal();
     async function call(action, data = {}) {
@@ -453,20 +458,47 @@
     }
     async function draw(action = 'status', args) {
       clearTimeout(timer);
-      content.textContent = t('dropLoading');
+      const ticket = ++requestId;
+      const polling = action === 'poll';
+      if (!polling) content.textContent = t('dropLoading');
+      // Browsers need a user gesture for a new tab. Electron opens the final
+      // Twitch URL in the system browser via the existing shell allowlist.
+      if (action === 'bind' && !window.ElitesandShell) {
+        try {
+          authTab = window.open('', '_blank');
+          if (authTab) authTab.opener = null;
+        } catch { closeBlankTab(); }
+      }
       try {
-        const auth = await call(['status', 'bind', 'unbind'].includes(action) ? action : 'status');
-        if (!dialog.open) return;
+        const auth = polling ? await call('bind', { poll: true })
+          : await call(['status', 'bind', 'unbind'].includes(action) ? action : 'status');
+        if (!dialog.open || ticket !== requestId) return;
         if (!auth.bound) {
           const nodes = [];
           if (auth.code) {
-            nodes.push(el('strong', '', auth.code), el('span', '', 'twitch.tv/activate'));
+            timer = setTimeout(() => draw('poll'), Math.max(1000, auth.pollAfterMs ?? 5000));
+            if (polling && activeCode === auth.code) return;
+            // Only the visible user code goes into Twitch's activation URL.
+            const link = el('a', 'btn btn-sm btn-ghost', 'twitch.tv/activate');
+            link.href = 'https://www.twitch.tv/activate?public=true&device-code=' + encodeURIComponent(auth.code);
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            nodes.push(el('strong', '', auth.code), link);
+            if (action === 'bind') {
+              try {
+                if (authTab && !authTab.closed) authTab.location.replace(link.href);
+                else window.open(link.href, '_blank', 'noopener,noreferrer');
+                authTab = null;
+              } catch { /* Keep the link and code usable when pop-ups are blocked. */ }
+            }
           }
-          nodes.push(makeBtn(t(auth.code ? 'dropPoll' : id ? 'dropBind' : 'shows.link'), () => draw('bind'), 'btn btn-primary'));
+          activeCode = auth.code;
+          nodes.push(makeBtn(t(auth.code ? 'dropPoll' : id ? 'dropBind' : 'shows.link'), () => draw(auth.code ? 'poll' : 'bind'), 'btn btn-primary'));
           if (auth.code) nodes.push(makeBtn(t('cancel'), () => draw('unbind')));
           content.replaceChildren(...nodes);
           return;
         }
+        if (polling) content.textContent = t('dropLoading');
         const identity = el('div', 'pc-controls-row', el('strong', '', 'Twitch · ' + auth.login),
           makeBtn(t('dropUnbind'), () => draw('unbind'), 'btn btn-sm btn-ghost'));
         if (dashboard) {
@@ -516,8 +548,11 @@
           timer = setTimeout(() => { content.textContent = t('dropDone'); }, Math.max(0, data.expires - Date.now()));
         } else content.append(el('span', '', t('dropDone')));
       } catch (err) {
+        if (!dialog.open || ticket !== requestId) return;
         content.textContent = err.message || t('failed');
-        if (dashboard) content.append(makeBtn(t('drops.refresh'), () => draw()));
+        if (dashboard || polling || action === 'bind') content.append(makeBtn(t('drops.refresh'), () => draw()));
+      } finally {
+        if (action === 'bind') closeBlankTab();
       }
     }
     await draw();

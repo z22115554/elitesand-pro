@@ -32,6 +32,7 @@ __export(stdin_exports, {
   PITY_DUPLICATES: () => PITY_DUPLICATES,
   PRACTICE_DETAIL_LABELS: () => PRACTICE_DETAIL_LABELS,
   PRACTICE_DETAIL_SHORT: () => PRACTICE_DETAIL_SHORT,
+  PRACTICE_RATE_HINTS: () => PRACTICE_RATE_HINTS,
   SERIES: () => SERIES,
   VERSION: () => VERSION,
   badgesFromPractice: () => badgesFromPractice,
@@ -228,6 +229,7 @@ function badgesFromStats(stats) {
 }
 var PRACTICE_DETAIL_LABELS = ["完美率", "命中率", "連擊率"];
 var PRACTICE_DETAIL_SHORT = ["PFT", "HIT", "CMB"];
+var PRACTICE_RATE_HINTS = ["單句達 80 分", "單句達 35 分", "連續達 60 分的最長句數"];
 function statsFromPractice(result) {
   const lines = Math.max(0, Math.floor(Number(result && result.lines) || 0));
   const tiers = result && result.tiers || {};
@@ -237,7 +239,8 @@ function statsFromPractice(result) {
 }
 function badgesFromPractice(result) {
   const tech = result && result.tech || {}, tiers = result && result.tiers || {}, out = [];
-  if ((Number(result && result.lines) || 0) > 0 && !(Number(tiers.MISS) > 0)) out.push("fullcombo");
+  const lines = Number(result?.lines);
+  if (lines > 0 && Number(result.maxCombo) === lines && !Number(tiers.MISS) && !Number(tiers.GOOD)) out.push("fullcombo");
   if (tech.VIBRATO > 0) out.push("vibrato");
   if (tech["LONG TONE"] > 0) out.push("longtone");
   if (tech.SLIDE > 0) out.push("slide");
@@ -377,6 +380,7 @@ SERIES.unshift(...SERIES.splice(originals.length));
   PITY_DUPLICATES,
   PRACTICE_DETAIL_LABELS,
   PRACTICE_DETAIL_SHORT,
+  PRACTICE_RATE_HINTS,
   SERIES,
   VERSION,
   badgesFromPractice,

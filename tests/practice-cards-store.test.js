@@ -7,6 +7,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { createPracticeCards, MAX_PORTRAIT_BYTES } = require('../server/services/practice-cards');
 const rules = require('../server/services/practice-cards-data.gen');
+const scoring = require('../public/js/practice/practice-scoring');
 
 function collection(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'practice-cards-'));
@@ -70,6 +71,38 @@ for (const backend of ['default', 'json']) {
     assert.deepEqual(final.state().records.map(r => r.eventId), ['y', 'x']);
   });
 }
+
+test('perfect lines and full combo do not replace the duration-weighted practice score', t => {
+  const { store } = collection(t);
+  store.update({ enabled: true });
+  // Four seconds at 100% and one at 86% score 97.2, still a PERFECT line.
+  const profile = scoring.PROFILES.relaxed;
+  const note = (start, duration, credit) => ({
+    line: 0, start, end: start + duration, grace: 0, seen: duration, voiced: duration,
+    hit: (duration - scoring.RULE.detectLag) * profile.coverage * credit,
+    signedCentsSum: 0, absoluteCentsSum: 0,
+  });
+  const [line] = scoring.lineFeedback({ lines: [{}], notes: [note(0, 4, 1), note(4, 1, 0.86)] }, profile);
+  assert.equal(scoring.tierOf(line.score / 100), 'PERFECT');
+  const input = take('perfect-lines', line.score);
+  Object.assign(input.result, { scoreMode: 'relaxed', lines: 29, maxCombo: 29, tiers: { PERFECT: 29 } });
+  const { spec } = store.issue(input).card;
+  assert.equal(spec.score, 97.2);
+  assert.equal(spec.grade, 'UR');
+  assert.deepEqual(spec.stats, [100, 100, 100]);
+  assert.ok(spec.badges.includes('fullcombo'));
+  const { PERFECT, GOOD, GREAT } = scoring.RULE.tiers;
+  assert.deepEqual(rules.PRACTICE_RATE_HINTS.map(text => Number(text.match(/\d+/)[0])),
+    [PERFECT, GOOD, GREAT].map(n => n * 100));
+});
+
+test('a GOOD or skipped line can break combo without a MISS', () => {
+  for (const tiers of [{ GOOD: 1, PERFECT: 2 }, { PERFECT: 3 }]) {
+    const result = { lines: 3, maxCombo: 2, tiers };
+    assert.equal(rules.statsFromPractice(result)[1], 100);
+    assert.equal(rules.badgesFromPractice(result).includes('fullcombo'), false);
+  }
+});
 
 test('partial, loop, demo, test and invalid results never use a draw', t => {
   const { store } = collection(t);

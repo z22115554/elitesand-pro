@@ -73,6 +73,79 @@ test('publishing is opt-in and binding is independent of local performance and T
   await assert.rejects(linked.handle('publish', {}, {}), { status: 401 });
 });
 
+test('Twitch polling respects provider backoff and cannot restart a cancelled or expired grant', async () => {
+  let ms = 0;
+  const requests = [];
+  const pub = createPublisher({ endpoint, clientId: 'test', now: () => ms, request: async url => {
+    const action = url.split('/').pop();
+    requests.push(action);
+    return Response.json(action === 'device'
+      ? { device_code: 'private', user_code: 'ABCD', expires_in: 30, interval: 7 }
+      : { message: 'slow_down' });
+  } });
+  const poll = () => pub.handle('bind', { poll: true });
+  assert.equal((await pub.handle('bind')).pollAfterMs, 7000);
+  ms = 5000;
+  assert.equal((await poll()).pollAfterMs, 2000);
+  ms = 7000;
+  assert.equal((await poll()).pollAfterMs, 12000);
+  ms = 30000;
+  assert.equal((await poll()).code, undefined);
+  await pub.handle('bind');
+  await pub.handle('unbind');
+  assert.equal((await poll()).code, undefined);
+  assert.deepEqual(requests, ['device', 'token', 'device']);
+});
+
+test('card binding opens Twitch once, keeps a fallback link and polls through PinAuth without publishing', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-practice-cards.js'), 'utf8');
+  const code = source.slice(source.indexOf('async function manageDrop'), source.indexOf('function updateTheatreObsButton'));
+  const url = 'https://www.twitch.tv/activate?public=true&device-code=ABCD';
+  for (const mode of ['desktop', 'browser', 'blocked']) {
+    let content, nextPoll;
+    const opens = [], calls = [];
+    const tab = { location: { replace: href => opens.push(href) } };
+    const dialog = { showModal() { this.open = true; }, append() {}, setAttribute() {}, addEventListener() {} };
+    const manage = require('node:vm').runInNewContext(code + '\nmanageDrop', {
+      document: { body: { appendChild() {} } },
+      el(tag, cls, text) {
+        if (tag === 'dialog') return dialog;
+        if (cls === 'pc-drop-content') {
+          content = { replaceChildren(...items) { this.items = items; }, append() {} };
+          return content;
+        }
+        return { tag, text };
+      },
+      makeBtn: (label, click) => ({ label, click }), t: key => key,
+      setTimeout(fn, ms) { nextPoll = { fn, ms }; }, clearTimeout() { nextPoll = null; },
+      window: { ElitesandShell: mode === 'desktop', open(href) {
+        if (href) opens.push(href);
+        else if (mode === 'browser') return tab;
+        return null;
+      } },
+      PinAuth: { fetchWithPin: async (path, options) => {
+        const action = path.split('/').pop();
+        calls.push(action);
+        if (action === 'bind') return Response.json(JSON.parse(options.body).poll
+          ? { bound: true, login: 'test' }
+          : { code: 'ABCD', pollAfterMs: 7000, verificationUri: 'https://invalid.example' });
+        return Response.json({});
+      } },
+    });
+    await manage('card-id');
+    assert.deepEqual(opens, []);
+    await content.items.find(x => x.label === 'dropBind').click();
+    assert.equal(content.items.find(x => x.tag === 'strong').text, 'ABCD');
+    assert.equal(content.items.find(x => x.tag === 'a').href, url);
+    if (mode === 'browser') assert.equal(tab.opener, null);
+    assert.equal(nextPoll.ms, 7000);
+    await nextPoll.fn();
+    assert.deepEqual(opens, [url]);
+    assert.deepEqual(calls, ['status', 'bind', 'bind', 'lookup']);
+    assert.equal(nextPoll, null);
+  }
+});
+
 test('opened performances alone can issue, all designs keep the original score and family', () => {
   const card = makeCard();
   assert.throws(() => editions({ ...card, opened: false }));

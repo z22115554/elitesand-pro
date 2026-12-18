@@ -38,7 +38,8 @@ function createPublisher({
   function status() {
     if (pending?.until <= now()) pending = null;
     if (session?.until <= now()) session = null;
-    return { configured, bound: !!session, login: session?.login, code: pending?.code };
+    return { configured, bound: !!session, login: session?.login, code: pending?.code,
+      pollAfterMs: pending && Math.max(0, pending.next - now()) };
   }
   async function oauth(action, params) {
     const response = await request('https://id.twitch.tv/oauth2/' + action, {
@@ -47,16 +48,19 @@ function createPublisher({
     });
     return response.json();
   }
-  async function bind() {
+  async function bind(pollOnly) {
     if (!configured) reject(503, '尚未設定觀眾發卡服務。');
     if (status().bound) return status();
     const ticket = revision;
     if (!pending) {
+      // A timer from an expired or cancelled dialog must never start another grant.
+      if (pollOnly) return status();
       const data = await oauth('device', { scopes: 'openid' });
       if (!data.device_code || !data.user_code || !(data.expires_in > 0)) reject(502, 'Twitch 暫時無法綁定。');
+      const interval = Math.max(5, Number(data.interval) || 5) * 1000;
       if (ticket === revision && !pending) pending = {
         secret: data.device_code, code: data.user_code, until: now() + data.expires_in * 1000,
-        interval: Math.max(5, data.interval || 5) * 1000, next: now() + 5000,
+        interval, next: now() + interval,
       };
     } else if (now() >= pending.next) {
       const p = pending;
@@ -65,8 +69,10 @@ function createPublisher({
         scopes: 'openid', device_code: p.secret, grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
       });
       if (pending !== p) return status();
-      if (data.message === 'slow_down') p.interval += 5000;
-      else if (data.access_token) {
+      if (data.message === 'slow_down') {
+        p.interval += 5000;
+        p.next = now() + p.interval;
+      } else if (data.access_token) {
         const resp = await request('https://id.twitch.tv/oauth2/validate', {
           headers: { Authorization: 'Bearer ' + data.access_token }, redirect: 'error', signal: AbortSignal.timeout(8000),
         });
@@ -86,7 +92,7 @@ function createPublisher({
   }
   async function handle(action, input, store) {
     if (action === 'status') return status();
-    if (action === 'bind') return bind();
+    if (action === 'bind') return bind(input?.poll === true);
     if (action === 'unbind') {
       revision++;
       const token = session?.token;
