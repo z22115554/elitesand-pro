@@ -20,6 +20,8 @@ const { createLogger } = require('../utils/logger');
 
 const log = createLogger('PlayerRequests');
 const PLACEMENTS = Object.freeze(['next', 'end', 'auto']);
+// 目前這首不佔新的順位。沿用結算會保存的 queue 字串，重試時不重新猜測目前播放狀態。
+const NO_NEW_SLOT = '未重複加入';
 
 function createPlayerRequests({ getPlayerMode, getTwitchService, emitToControl = () => {} } = {}) {
   const player = () => (typeof getPlayerMode === 'function' ? getPlayerMode() : null);
@@ -99,16 +101,24 @@ function createPlayerRequests({ getPlayerMode, getTwitchService, emitToControl =
           }
           return placed;
         }
-        const row = pm.panelState().queue.items.find((item) => item.key === placed.key);
+        const state = pm.panelState();
+        const row = state.queue.items.find((item) => item.key === placed.key);
         title = row?.title || request.title;
         artist = row?.artist || request.author;
-        position = placement === 'end' ? '歌單尾端' : '下一首';
-        queuePosition = Math.max(1, placed.position || 1);
+        if (placed.position === 0) {
+          position = (state.playback?.isPlaying ? '確認時正在播放' : '確認時是目前這首') + '，已記下點歌人，' + NO_NEW_SLOT;
+          queuePosition = NO_NEW_SLOT;
+        } else {
+          position = placement === 'end' ? '歌單尾端' : '下一首';
+          queuePosition = Math.max(1, placed.position || 1);
+        }
       }
       try {
         const settlement = await service.completeSongRequest({ requestId: id, success: true, title, artist, position, queue: queuePosition });
-        emitToControl('player:request:notice', { kind: auto ? 'auto' : 'placed', placement, title, requester: request.requester, synced: settlement?.synced !== false });
-        return { ok: true, synced: settlement?.synced !== false };
+        const result = { synced: settlement?.synced !== false };
+        if (queuePosition === NO_NEW_SLOT) result.currentOnly = true;
+        emitToControl('player:request:notice', { kind: auto ? 'auto' : 'placed', placement, title, requester: request.requester, ...result });
+        return { ok: true, ...result };
       } catch (err) {
         // 歌已經在佇列裡；Twitch 那邊之後再試（待確認區那筆會留著，按一次就只重試結算）。
         log.warn(`播放模式點歌結算失敗：${err.message}`);

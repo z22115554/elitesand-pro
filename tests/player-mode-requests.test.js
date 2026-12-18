@@ -243,6 +243,49 @@ test('直接插歌：插在目前這首後面、照點歌順序；不先回「�
   assert.deepEqual(notices, ['auto', 'auto', 'auto']);
 });
 
+test('點的是目前這首：只記點歌人、不承諾下一首或尾端；不同影片仍可正常排入', async () => {
+  const f = setup({ requestMode: 'auto' });
+  f.player.setMode('player');
+  startQueue(f, ['aaaaaaaaaa1', 'bbbbbbbbbb2']);
+  const filename = 'aaaaaaaaaa1.mp3';
+  fs.writeFileSync(path.join(f.dataDir, 'player-cache', filename), Buffer.from('fixture'));
+  f.player._cache.add('aaaaaaaaaa1', { filename, title: VIDEOS.aaaaaaaaaa1.title });
+  assert.ok(f.player.start('yt:aaaaaaaaaa1').ok);
+  await chat(f, 'aaaaaaaaaa1');
+  assert.deepEqual(queueKeys(f), ['yt:aaaaaaaaaa1', 'yt:bbbbbbbbbb2']);
+  assert.equal(f.player.panelState().queue.items[0].requestedBy.name, 'viewer1');
+  assert.equal(f.replies.length, 1);
+  assert.equal(f.replies[0].values.position, '確認時正在播放，已記下點歌人，未重複加入');
+  assert.equal(f.replies[0].values.queue, '未重複加入');
+  assert.ok(f.panelEvents.some(({ event, payload }) => event === 'player:request:notice' && payload.kind === 'auto' && payload.currentOnly));
+  await chat(f, 'xxxxxxxxxx1', { user: 'other' });
+  assert.deepEqual(queueKeys(f), ['yt:aaaaaaaaaa1', 'yt:xxxxxxxxxx1', 'yt:bbbbbbbbbb2']);
+  assert.equal(f.replies[1].values.position, '下一首');
+  assert.equal(f.replies[1].values.queue, 1);
+});
+
+test('待命曲點數核准、結算重試：不誤報已起播、未再次加入，回覆與面板確認相符', async () => {
+  const f = setup();
+  f.player.setMode('player');
+  startQueue(f, ['aaaaaaaaaa1', 'bbbbbbbbbb2']);
+  await points(f, 'aaaaaaaaaa1');
+  const [{ requestId }] = f.requests.list();
+  const settle = f.twitch.updateRewardRedemptionStatus;
+  f.twitch.updateRewardRedemptionStatus = async () => { throw new Error('retry on purpose'); };
+  assert.equal((await f.requests.place(requestId, 'end')).code, 'SETTLEMENT_FAILED');
+  f.twitch.updateRewardRedemptionStatus = settle;
+  f.player.playKey('yt:bbbbbbbbbb2');
+  const result = await f.requests.place(requestId, 'next');
+  assert.ok(result.ok && result.currentOnly);
+  assert.equal(f.redemptions.length, 1);
+  assert.equal(f.redemptions[0].status, 'FULFILLED');
+  assert.deepEqual(f.replies.map(r => r.key), ['rewardReceived', 'rewardFulfilled']);
+  assert.equal(f.replies[1].values.position, '確認時是目前這首，已記下點歌人，未重複加入');
+  assert.equal(f.replies[1].values.queue, '未重複加入');
+  assert.deepEqual(queueKeys(f), ['yt:aaaaaaaaaa1', 'yt:bbbbbbbbbb2']);
+  assert.equal(f.player.panelState().queue.currentKey, 'yt:bbbbbbbbbb2');
+});
+
 test('直接插歌：下一首換上來之後，新的點歌接在「現在這首」後面；沒在播時排在最前面', async () => {
   const f = setup({ requestMode: 'auto' });
   f.player.setMode('player');

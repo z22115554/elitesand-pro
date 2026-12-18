@@ -4419,6 +4419,7 @@
     'playerMode.requests.action.blockHint': ['拒絕這首點歌並加入黑名單，之後不再播放這支影片', 'Turn down this request and add the video to the never-play blacklist', 'このリクエストを見送り、今後流さないようブラックリストに追加します', '이 신청곡을 거절하고 앞으로 재생하지 않도록 차단 목록에 추가합니다', '拒绝这首点歌并加入黑名单，之后不再播放这支视频'],
     'playerMode.requests.action.retry': ['再同步一次 Twitch', 'Retry Twitch sync', 'Twitch と再同期', 'Twitch 다시 동기화', '再同步一次 Twitch'],
     'playerMode.requests.toast.new': ['{name} 點了「{title}」', '{name} requested "{title}"', '{name} さんが「{title}」をリクエストしました', '{name} 님이 "{title}"을(를) 신청했습니다', '{name} 点了“{title}”'],
+    'playerMode.requests.toast.current': ['「{title}」已記下點歌人 {name}，未重複加入', 'Credited {name} for “{title}” without adding it again', '「{title}」のリクエスト者を {name} さんに設定しました。重複追加はしていません', '「{title}」 신청자를 {name} 님으로 기록했어요. 중복 추가하지 않았어요', '“{title}”已记录点歌人 {name}，未重复添加'],
     'playerMode.requests.toast.placedNext': ['「{title}」下一首播', '"{title}" plays next', '「{title}」を次に流します', '"{title}"을(를) 다음에 재생합니다', '“{title}”下一首播'],
     'playerMode.requests.toast.placedEnd': ['「{title}」排到最後了', '"{title}" was added to the end', '「{title}」を最後に入れました', '"{title}"을(를) 맨 뒤에 추가했습니다', '“{title}”排到最后了'],
     'playerMode.requests.toast.rejected': ['已略過這首點歌，聊天室會收到回覆', 'Skipped this request; chat gets a reply', 'このリクエストを見送りました。チャットに返信します', '이 신청곡을 건너뛰었습니다. 채팅에 답장합니다', '已略过这首点歌，聊天室会收到回复'],

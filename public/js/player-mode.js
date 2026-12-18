@@ -1807,7 +1807,9 @@
     reqBusy.delete(item.requestId);
     renderRequests();
     if (result.ok) {
-      toast(t(placement === 'next' ? 'playerMode.requests.toast.placedNext' : 'playerMode.requests.toast.placedEnd', { title: item.title }), 'success');
+      const key = result.currentOnly ? 'playerMode.requests.toast.current'
+        : placement === 'next' ? 'playerMode.requests.toast.placedNext' : 'playerMode.requests.toast.placedEnd';
+      toast(t(key, { title: item.title, name: item.requester || t('playerMode.requests.viewer') }), 'success');
       if (result.synced === false) toast(t('playerMode.requests.toast.syncMismatch'), 'warning');
     } else if (result.code === 'SETTLEMENT_FAILED') toast(t('playerMode.requests.toast.syncFailed'), 'error');
     else if (result.code !== 'PLAYER_BLOCKED') toast(t('playerMode.toast.failed', { message: result.code || '' }), 'error');
@@ -1875,7 +1877,7 @@
     if (!payload) return;
     const name = payload.requester || t('playerMode.requests.viewer');
     if (payload.kind === 'new') toast(t('playerMode.requests.toast.new', { name, title: payload.title || '' }), 'info');
-    else if (payload.kind === 'auto') showNotice({ text: t('playerMode.requests.notice.auto', { name, title: payload.title || '' }) }, 'info');
+    else if (payload.kind === 'auto') showNotice({ text: t(payload.currentOnly ? 'playerMode.requests.toast.current' : 'playerMode.requests.notice.auto', { name, title: payload.title || '' }) }, 'info');
     else if (payload.kind === 'blocked') {
       // 影片 id 規則在讀影片資料前就擋下，這時還不知道歌名。
       showNotice({ text: payload.title ? t('playerMode.requests.notice.blocked', { name, title: payload.title }) : t('playerMode.requests.notice.blockedNoTitle', { name }) });
