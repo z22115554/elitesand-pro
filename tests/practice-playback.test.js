@@ -540,3 +540,35 @@ test('a failed worklet load can recover once on the next attempt without reloadi
     '/vendor/soundtouch-worklet.js?recovery=1',
   ]);
 });
+
+test('a later seek wins on the first scheduled quantum, including a late vocal join', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8').replace(/\r\n/g, '\n');
+  const from = source.indexOf('  function sepSharedFrame('), until = source.indexOf('  // SoundTouch 播放時', from);
+  assert.ok(from >= 0 && until > from);
+  const rate = 48000, target = 3.25;
+  const audio = Float32Array.from({ length: 6 * rate }, (_, i) => i < rate * 2 ? 0 : .15 * Math.sin(2 * Math.PI * 440 * i / rate));
+  for (const signalsmith of [true, false]) for (const late of [false, true]) {
+    const f = fixture({ signalsmith, audio }), m = f.create(), v = f.create({ preserveFormants: true });
+    await Promise.all([m.load('/instrumental'), v.load('/vocals')]);
+    const frame = vm.runInNewContext(source.slice(from, until) + '\nsepSharedFrame', {
+      SoundTouchEngine: m, vocalsSTEngine: v, stLoadToken: 1,
+    });
+    if (late) { m.play(0); f.render(75); }
+    const play = frame(late ? .06 : .09, 'play'), start = Math.ceil(play / 128) * 128, now = m.frameNow();
+    if (!late) m.play(0, play);
+    v.play(late ? m.projectedTimeAt(.06) : 0, play);
+    for (const pos of [1, target]) {
+      const at = frame(.05, 'seek');
+      m.seek(pos, at);
+      v.seek(pos, at);
+    }
+    const rendered = f.render(73);
+    for (const [i, engine] of [m, v].entries()) {
+      const snapshot = engine.getPlaybackSnapshot();
+      assert.ok(snapshot.playing);
+      assert.ok(Math.abs(snapshot.sourceTime - target - (snapshot.effectiveContextTime - start / rate)) < 1 / rate);
+      assert.ok(rendered[i].subarray(0, start - now).every(n => Math.abs(n) < .001), 'no premature audio');
+      assert.ok(rendered[i].subarray(start - now, start - now + 128).some(n => Math.abs(n) > .01), 'new section on first quantum');
+    }
+  }
+});

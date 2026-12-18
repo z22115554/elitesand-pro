@@ -971,11 +971,20 @@
   // play/seek/pitch/tempo 在同一個 render quantum 生效。非分離（單引擎）時回 undefined，
   // 各引擎維持「立即套用」的既有行為，完全不變。lookaheadSec 要大於主執行緒→worklet 的
   // 訊息延遲（含 OBS 編碼把音訊執行緒餓到時的尖峰），取 50–80ms。
-  function sepSharedFrame(lookaheadSec) {
+  function sepSharedFrame(lookaheadSec, command, sharedFrame) {
     if (typeof SoundTouchEngine === 'undefined' || !SoundTouchEngine.scheduleFrame) return undefined;
-    const f = SoundTouchEngine.scheduleFrame(lookaheadSec == null ? 0.06 : lookaheadSec);
-    return Number.isFinite(f) ? f : undefined;
+    const f = Number.isFinite(sharedFrame) ? sharedFrame
+      : SoundTouchEngine.scheduleFrame(lookaheadSec == null ? 0.06 : lookaheadSec);
+    if (!Number.isFinite(f)) return undefined;
+    // 起播留 90ms（晚補人聲 60ms），跳轉只留 50ms。兩軌已排了 play 時，
+    // 後送的 seek 不能搶在它前面，否則較舊的 play 會把剛選的位置蓋回去。
+    // 同一個 frame 依送出順序套用；暫停、停止或換曲後不沿用這個下限。
+    if (command === 'play') scheduledStemStart = { token: stLoadToken, frame: f };
+    else if (command === 'seek' && scheduledStemStart?.frame > f && scheduledStemStart.token === stLoadToken
+      && SoundTouchEngine.isPlaying?.() && vocalsSTEngine?.isPlaying?.()) return scheduledStemStart.frame;
+    return f;
   }
+  let scheduledStemStart = null;
 
   // SoundTouch 播放時的時間回呼：更新進度條 + 廣播 lyrics:sync（取代 audioPlayer 的 timeupdate）
   function stOnTime(t) {
@@ -1212,7 +1221,7 @@
             if (desktopRouting && wantDualAudio && (!outputsReady || !currentSinksMatch())) return reportOutputFault();
             if (stReady) {
               // A4：伴奏與人聲用同一個排程 frame 一起起播（wf；非分離時 undefined → 立即，行為不變）
-              const wf = (wantSeparation && vocalsOk) ? sepSharedFrame(0.09) : undefined;
+              const wf = (wantSeparation && vocalsOk) ? sepSharedFrame(0.09, 'play') : undefined;
               SoundTouchEngine.setPitch(currentPitchShift);
               SoundTouchEngine.setTempo(currentPlaybackRate);
               const startAt = stDesiredStartTime;
@@ -1453,7 +1462,7 @@
           // 起點才不會落在伴奏後面（舊碼用原始 getTime() 會落後約 20–40ms）。
           const now = SoundTouchEngine.frameNow ? SoundTouchEngine.frameNow() : NaN;
           const canReuse = Number.isFinite(sharedWf) && Number.isFinite(now) && sharedWf > now + 128;
-          const wf = canReuse ? sharedWf : sepSharedFrame(0.06);
+          const wf = sepSharedFrame(0.06, 'play', canReuse ? sharedWf : undefined);
           const pos = canReuse
             ? sharedPos
             : (SoundTouchEngine.projectedTimeAt ? SoundTouchEngine.projectedTimeAt(0.06) : SoundTouchEngine.getTime());
@@ -1622,7 +1631,7 @@
       if (dur) {
         const target = Math.max(0, Math.min(dur, time));
         {
-          const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05) : undefined;
+          const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05, 'seek') : undefined;
           SoundTouchEngine.seek(target, wf);
           if (separationActive && vocalsSTEngine) vocalsSTEngine.seek(target, wf);
         }
@@ -1800,7 +1809,7 @@
     const t = ratio * dur;
     stDesiredStartTime = t;
     if (stActive()) {
-      const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05) : undefined;
+      const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05, 'seek') : undefined;
       SoundTouchEngine.seek(t, wf);
       if (separationActive && vocalsSTEngine) vocalsSTEngine.seek(t, wf);
     } else {

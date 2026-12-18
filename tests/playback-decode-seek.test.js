@@ -132,6 +132,33 @@ test('a requested zero is respected and remains on the same frame in dual-stem a
   assert.deepEqual(f.vocal, [['play', 0, 4096]]);
 });
 
+test('dual autoplay only holds early panel and remote seeks until the shared play frame', async () => {
+  const f = fixture(true);
+  let now = 0, remote;
+  f.context.SoundTouchEngine.scheduleFrame = delay => now + Math.round(delay * 48000);
+  f.context.SoundTouchEngine.isPlaying = f.context.vocalsSTEngine.isPlaying = () => f.context.isPlaying;
+  f.context.SocketClient.on = (name, fn) => { assert.equal(name, 'play:seek'); remote = fn; };
+  const frame = source.indexOf('  function sepSharedFrame(');
+  const seek = source.indexOf("  SocketClient.on('play:seek',");
+  assert.ok(frame > 0 && seek > frame);
+  vm.runInContext(source.slice(frame, source.indexOf('  // SoundTouch 播放時', frame))
+    + source.slice(seek, source.indexOf('\n  });', seek) + 6), f.context);
+
+  f.context.playTrack(0, true, { notifyServer: false, startTime: 1 });
+  await f.finish(0);
+  f.context.applySeek(.25, false);
+  remote(5);
+  now = 5000;
+  f.context.applySeek(.75, true);
+  remote(8);
+  for (const stem of [f.master, f.vocal]) {
+    assert.deepEqual(stem, [
+      ['play', 1, 4320], ['seek', 3, 4320], ['seek', 5, 4320],
+      ['seek', 9, 7400], ['seek', 8, 7400],
+    ]);
+  }
+});
+
 test('new playback occurrence keeps its own start even if the older decode returns last', async () => {
   const f = fixture();
   f.context.playTrack(0, false, { notifyServer: false, startTime: 3 });
