@@ -16,6 +16,7 @@
   const { RULE, credit, centsOff, foldToTarget, resetNote, noteScore, tierOf, activeNote } = Scoring;
   const RENDER_DELAY = 0.08;   // OBS 晚 80ms 畫：等面板的資料先到，畫面才不會一頓一頓
   const SYNC_INTERVAL_MS = 50;
+  const MAX_FRAME_NOTES = 64;
   const DIAG_MAX_ROWS = 12000; // 25 格／秒，約 8 分鐘
   const CLOCK_SNAP_SEC = 0.3;
   const CLOCK_CORRECTION_PER_FRAME = 0.06; // 60fps 一幀校正的比例，跟 /display 的歌詞時鐘同一套
@@ -85,7 +86,7 @@
       pitchSample: null, pitchTrace: [], traceStep: 0.025, ghost: [], silence: 0,
       passStart: 0, passEnd: 0, discontinuous: false, context: null, mixedContext: false, diag: [], diagTick: 0,
     };
-    const sync = { lastT: -Infinity, dirty: new Set(), events: [], sentAt: 0 };
+    const sync = { lastT: -Infinity, dirty: new Set(), replay: new Set(), events: [], sentAt: 0 };
     const followClock = createFollowClock();
     let frameHandle = 0;
     let displayedLyricTrackId = '';
@@ -164,7 +165,9 @@
       options.onSync({ type: 'song', song: { key: guide.guideId || '', trackId: guide.trackId || '', title: guide.title || '', duration: guide.duration,
         lines: guide.lines, notes: guide.notes.map((n) => ({ start: n.start, end: n.end, midi: n.midi, line: n.line, word: n.word, excluded: n.excluded })) } });
       sync.lastT = -Infinity;
-      for (const n of guide.notes) if (n.fills.length || n.seen) sync.dirty.add(n.i);
+      // 重連的歷史補送獨立排隊；不能和下一首或同首的新一輪共用音符索引。
+      sync.replay.clear();
+      for (const n of guide.notes) if (n.fills.length || n.seen) sync.replay.add(n);
       syncFrame();
     }
 
@@ -191,6 +194,7 @@
 
     /** 從頭（或第一次載入）：所有音符與統計歸零。 */
     function restart(notify = true) {
+      sync.replay.clear();
       if (!state.guide) return;
       for (const n of state.guide.notes) resetNote(n);
       state.ratings = []; state.scoreTarget = null; state.scoreShown = 0; state.lastLineDone = -1;
@@ -673,14 +677,32 @@
       const pts = state.trail.filter((p) => p.t > sync.lastT);
       if (pts.length) sync.lastT = pts[pts.length - 1].t;
       if (state.playing) settleHidden(now);
-      // OBS 端每一幀只收 MAX_FRAME_NOTES（64）個音符；一次塞太多（例如重新連線後 announce 全部）
-      // 超過的會被丟掉。這裡每幀最多送 64 個，其餘留在 dirty 等下一幀。
+      // OBS 每幀只收 64 格：先送當下的新進度，再補重連前累積的填色。
       const notes = [];
       for (const i of sync.dirty) {
-        if (notes.length >= 64) break;
+        if (notes.length >= MAX_FRAME_NOTES) break;
         const n = state.guide.notes[i];
         notes.push([i, n.fills, n.hit, n.seen, n.voiced]);
         sync.dirty.delete(i);
+        sync.replay.delete(n);
+      }
+      if (sync.replay.size) {
+        const take = n => {
+          // 倒回重唱時 resetFrom 會清掉定位點以後的音符。
+          if (sync.replay.delete(n) && (n.fills.length || n.seen)) notes.push([n.i, n.fills, n.hit, n.seen, n.voiced]);
+        };
+        if (sync.replay.size + notes.length > MAX_FRAME_NOTES) {
+          // 暫停中可能沒有下一幀。先補與畫布相同的視窗，長音可跨越左界。
+          const all = state.guide.notes, from = now - RULE.window * RULE.playhead - 0.2;
+          for (let i = firstAtOrAfter(all, 'prefixEnd', from); i < all.length && notes.length < MAX_FRAME_NOTES; i++) {
+            if (all[i].start > now + RULE.window) break;
+            if (all[i].end >= from) take(all[i]);
+          }
+        }
+        for (const n of sync.replay) {
+          if (notes.length >= MAX_FRAME_NOTES) break;
+          take(n);
+        }
       }
       const clock = options.clock ? options.clock() : null;
       // key 跟著時鐘送：OBS 端要照目前的 Key 畫方塊（暫停中調 Key 也會跟著送）

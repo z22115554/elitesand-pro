@@ -515,6 +515,60 @@ test('a lower gate still ignores room noise and accompaniment bleed when nobody 
   assert.ok(stats.unscorable || stats.result.score < 10, `noise alone must not score (got ${stats.result && stats.result.score})`);
 });
 
+test('paused panel reconnect sends visible fills first, then resumes the rest without changing the take', () => {
+  for (const count of [12, 64, 65, 96, 160]) {
+    const sent = [];
+    let t = 0;
+    const e = loadEngine().createPracticeEngine({ role: 'panel', root: fakeRoot(), clock: () => ({ t, tempo: 1 }), onSync: m => sent.push(m) });
+    try {
+      e.setGuide(Scoring.prepareGuide({ duration: count / 4 + 1, lines: [{ start: 0, end: count / 4, text: 'test' }],
+        notes: Array.from({ length: count }, (_, i) => ({ start: i / 4, end: (i + 1) / 4, midi: 69, line: 0, word: 0 })) }));
+      e.setPlaying(true, 0);
+      for (let i = 0; i < count * 25; i++) {
+        t = i / 100;
+        e.pitch({ f0: 440, clarity: 1, rms: .05 }, { valid: true, playing: true, t, key: 0 });
+        if (i % 5 === 0) e.syncFrame();
+      }
+      e.setPlaying(false, t);
+      const score = e.getStats().scoreTarget;
+      const sung = e.getGuide().notes.filter(n => n.fills.length);
+      assert.equal(sung.length, count);
+      const ids = m => m.notes.map(row => row[0]);
+      for (let reconnect = 0; reconnect < 2; reconnect++) {
+        sent.length = 0; e.announce();
+        assert.deepEqual(sent.map(m => m.type), ['song', 'frame']);
+        const frame = sent[1];
+        assert.equal(frame.clock.playing, false);
+        assert.equal(frame.score.target, score);
+        assert.equal(frame.notes.length, Math.min(count, 64));
+        for (const n of sung.filter(n => n.end > t - Scoring.RULE.window * Scoring.RULE.playhead)) {
+          assert.deepEqual(frame.notes.find(row => row[0] === n.i)?.[1], n.fills, 'visible fill ' + n.i);
+        }
+      }
+      e.setPlaying(true, t); e.syncFrame(); e.syncFrame();
+      const frames = sent.filter(m => m.type === 'frame');
+      assert.ok(frames.every(m => m.notes.length <= 64));
+      assert.deepEqual(frames.flatMap(ids).sort((a, b) => a - b), sung.map(n => n.i));
+      assert.equal(e.getStats().scoreTarget, score);
+      e.setPlaying(false, t);
+      if (count < 65) continue;
+      sent.length = 0; e.announce();
+      if (count === 160) {
+        const delivered = new Set(ids(sent.at(-1)).filter(i => i < 60));
+        sent.length = 0; t = 15; e.seek(t);
+        for (const i of ids(sent.at(-1))) delivered.add(i);
+        assert.deepEqual([...delivered].sort((a, b) => a - b), sung.slice(0, 60).map(n => n.i), 'keep only fills before the seek');
+      } else {
+        sent.length = 0;
+        if (count === 65) { e.setGuide(null); e.setGuide(guide()); }
+        else e.startNewPass();
+        e.syncFrame();
+        assert.ok(sent.filter(m => m.type === 'frame').every(m => !m.notes.length), 'no old replay after a reset');
+      }
+    } finally { e.destroy(); }
+  }
+});
+
 test('OBS follow clock never moves backwards when frames arrive late', () => {
   const clock = loadEngine().createFollowClock(0.08);
   const frames = [];
