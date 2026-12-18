@@ -400,6 +400,25 @@ function isLyricsLocked(entry) {
   try { return !!(_lyricsLockedProvider && _lyricsLockedProvider(String(entry.id))); } catch { return false; }
 }
 
+// 手動歌詞的歷史快取會汰舊，屆時曲庫是批次對時判斷是否手編過的依據。
+// 逐句微調可能只改 parsedLyrics，不改原文；拼音、諧音等顯示資料不作對時版本依據。
+function keepsEditedLyrics(prev, next) {
+  if (prev?.lyricsEdited !== true || !prev.lyrics || prev.lyrics !== next.lyrics
+      || prev.lyricsType !== next.lyricsType || prev.lyricsSource !== next.lyricsSource) return false;
+  const before = prev.parsedLyrics, after = next.parsedLyrics;
+  if (!Array.isArray(before) || !before.length || !Array.isArray(after) || before.length !== after.length) return false;
+  return before === after || after.every((line, i) => {
+    const old = before[i];
+    if (!old || !line || old.text !== line.text || old.time !== line.time
+        || old.endTime !== line.endTime || old.duration !== line.duration) return false;
+    const words = line.words || [], prior = old.words || [];
+    return prior.length === words.length && words.every((word, j) => {
+      const original = prior[j];
+      return original && original.text === word.text && original.start === word.start && original.duration === word.duration;
+    });
+  });
+}
+
 /** 記錄一次播放（被選為當前歌曲時呼叫）。連同歌詞/拼音/諧音/檔名/變調變速一起記住，
  *  之後從媒體庫拉回來可即時還原，不必重抓歌詞、重新羅馬化、重設 key。 */
 function recordPlay(track) {
@@ -474,6 +493,7 @@ function recordPlay(track) {
     playCount: (prev ? prev.playCount : 0) + 1,
     lastPlayed: Date.now(),
   };
+  if (keepsEditedLyrics(prev, library[id])) library[id].lyricsEdited = true;
   markLyricsTouched(id);
   markDirty(id);
   scheduleSave();

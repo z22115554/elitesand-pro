@@ -320,6 +320,59 @@ test('歌曲庫逐字升級：歌曲庫記成手動編輯過的歌（不在手�
   } finally { h.restore(); libraryStore.getEntry = realGet; LyricsEngine.search = realSearch; }
 });
 
+test('待命重載同一版手編歌詞：歷史快取汰舊後，批次仍依曲庫旗標略過自動對時', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const store = require('../server/services/library-store');
+  const id = 'replay-edited';
+  const track = { id, title: '重播', lyrics: '[00:01.000]原文', lyricsType: 'lrc', lyricsSource: 'manual',
+    parsedLyrics: sanitizeParsedLyrics([{ time: 1100, endTime: 3500, duration: 2400, text: '原文' }]) };
+  store.rememberImport(track);
+  store.updateMeta(id, { lyricsEdited: true });
+  t.mock.timers.tick(2100);
+  store.recordPlay({ ...track, parsedLyrics: [{ ...track.parsedLyrics[0], phonetic: 'new' }] });
+  t.mock.timers.tick(2100);
+  const h = lyricsHarness({ track });
+  try {
+    assert.equal(h.manualLyricsCache.size, 0);
+    const reply = await new Promise(resolve => h.events.get('offset:auto')({ trackId: id, skipConfirmed: true }, resolve));
+    assert.equal(reply.reason, 'HAND_EDITED');
+    assert.equal(store.getEntry(id).playCount, 1);
+    assert.equal(store.getEntry(id).parsedLyrics[0].time, 1100);
+    const disk = JSON.parse(fs.readFileSync(path.join(process.env.ELITESAND_DATA_DIR, 'library.json'), 'utf8'));
+    assert.equal(disk.entries[id].lyricsEdited, true);
+  } finally { h.restore(); }
+});
+
+test('重播不把舊標記轉給不同來源、原文或同文不同時碼，也不相信傳入的旗標', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const store = require('../server/services/library-store');
+  const id = 'replay-word-timing', parsedLyrics = sanitizeParsedLyrics(krcLines());
+  const track = { id, title: '逐字', lyrics: '[00:01.000]原文', lyricsType: 'krc', lyricsSource: 'kugou', parsedLyrics };
+  store.rememberImport(track);
+  store.recordPlay({ ...track, lyricsEdited: true });
+  assert.notEqual(store.getEntry(id).lyricsEdited, true);
+  store.updateMeta(id, { lyricsEdited: true });
+  store.recordPlay(track);
+  assert.equal(store.getEntry(id).lyricsEdited, true);
+  store.recordPlay({ id, title: '只帶摘要' });
+  assert.equal(store.getEntry(id).lyricsEdited, true);
+  for (const mutate of [
+    next => { next.lyricsSource = 'manual'; }, next => { next.lyricsType = 'lrc'; }, next => { next.lyrics += '!'; },
+    next => { next.parsedLyrics.pop(); }, next => { next.parsedLyrics[0].text += '!'; },
+    next => { next.parsedLyrics[0].time++; }, next => { next.parsedLyrics[0].duration++; },
+    next => { next.parsedLyrics[0].endTime++; }, next => { next.parsedLyrics[0].words.pop(); },
+    next => { next.parsedLyrics[0].words[0].text += '!'; }, next => { next.parsedLyrics[0].words[0].start++; },
+    next => { next.parsedLyrics[0].words[0].duration++; },
+  ]) {
+    store.updateMeta(id, { ...track, lyricsEdited: true });
+    const next = structuredClone(track);
+    mutate(next);
+    store.recordPlay(next);
+    assert.notEqual(store.getEntry(id).lyricsEdited, true, String(mutate));
+  }
+  t.mock.timers.tick(2100);
+});
+
 // ─── 整行新增／刪除後套用：存下、重開、重新解析都是同一份 ───
 function roundTripThroughStore(entry) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-editor-rows-'));
