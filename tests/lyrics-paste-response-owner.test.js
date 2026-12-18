@@ -16,7 +16,7 @@ function panel() {
   const target = { selected: 0 };
   const button = () => ({ addEventListener(_type, callback) { this.click = callback; } });
   const modal = { hidden: true, classList: { add() {}, remove() {} } };
-  const textarea = { value: '', focus() {} };
+  const textarea = { value: '', focus() {}, addEventListener(type, fn) { this[type] = fn; } };
   const dom = { lyricsPasteModal: modal, lyricsPasteTextarea: textarea, btnPasteLyrics: button(),
     lyricsPasteConfirm: button(), lyricsPasteCancel: button() };
   vm.runInNewContext(src.slice(start, end), {
@@ -40,6 +40,7 @@ function panel() {
     textarea.value = content;
   };
   return { requests, applied, toasts, modal, textarea, open,
+    edit(value) { textarea.value = value; textarea.input?.(); },
     submit: () => dom.lyricsPasteConfirm.click(), close: () => dom.lyricsPasteCancel.click() };
 }
 
@@ -94,4 +95,36 @@ test('a failed parse for the current request still shows its error', async () =>
   assert.deepEqual(f.applied, []);
   assert.deepEqual(f.toasts, [['parse error', 'error']]);
   assert.equal(f.modal.hidden, true);
+});
+
+test('typing after submit retires the parse, even if the original text is restored', async () => {
+  for (const reply of ['success', 'failure', 'rejected']) {
+    const f = panel();
+    f.open(0, 'submitted'); const pending = f.submit();
+    f.edit('next draft');
+    if (reply === 'success') f.edit('submitted');
+    if (reply === 'rejected') f.requests[0].reject(new Error('late error'));
+    else f.requests[0].resolve(reply === 'success' ? parsed('submitted') : { error: 'bad format' });
+    await pending;
+    assert.equal(f.modal.hidden, false);
+    assert.equal(f.textarea.value, reply === 'success' ? 'submitted' : 'next draft');
+    assert.deepEqual(f.applied, []);
+    assert.deepEqual(f.toasts, []);
+    assert.equal(f.requests.length, 1);
+  }
+});
+
+test('a fresh submit after typing owns the dialog and applies once', async () => {
+  const f = panel();
+  f.open(0, 'first'); const first = f.submit();
+  f.edit('corrected'); const current = f.submit();
+  f.requests[0].resolve(parsed('first'));
+  await first;
+  assert.equal(f.modal.hidden, false);
+  assert.deepEqual(f.applied, []);
+  f.requests[1].resolve(parsed('corrected'));
+  await current;
+  assert.equal(f.modal.hidden, true);
+  assert.deepEqual(f.applied, [['A', 'corrected']]);
+  assert.deepEqual(f.toasts.map(t => t[1]), ['success']);
 });

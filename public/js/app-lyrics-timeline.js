@@ -955,6 +955,8 @@
 
   // 貼上歌詞按鈕
   let pasteRequest = null;
+  // 等解析期間仍能修改。即使後來改回相同文字，也要等使用者再按套用。
+  dom.lyricsPasteTextarea?.addEventListener('input', () => { pasteRequest = null; });
   function closeLyricsPasteModal() {
     pasteRequest = null;
     if (!dom.lyricsPasteModal) return;
