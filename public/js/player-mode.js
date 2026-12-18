@@ -415,7 +415,11 @@
   });
   SocketClient.on('player:now', (payload) => {
     now = payload || null;
-    if (now) known.set(now.key, { ...known.get(now.key), ...now });
+    if (now) {
+      // 全文只由 now 負責：換歌單後，已離開佇列的列不會再用摘要覆蓋。
+      const { parsedLyrics: _activeLyrics, ...rowSummary } = now;
+      known.set(now.key, { ...known.get(now.key), ...rowSummary });
+    }
     renderNow();
     // Invalidate the preview before painting this snapshot, even if playback is paused.
     renderOutput();

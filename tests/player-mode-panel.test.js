@@ -385,3 +385,39 @@ test('播放模式觀眾點歌 UI：未連 Twitch 可直接跳往設定頁、已
   const handlers = read('server/routes/handlers/player-mode.js');
   assert.match(handlers, /on\('player:request:block'/);
 });
+
+test('player now keeps timed lyrics only for the active view, not the row status cache', () => {
+  const script = read('public/js/player-mode.js');
+  const start = script.indexOf("  SocketClient.on('player:now',");
+  const end = script.indexOf("  SocketClient.on('player:mode',", start);
+  assert.ok(start >= 0 && end > start);
+  const events = new Map();
+  const context = {
+    now: null,
+    view: {},
+    known: new Map([['yt:first', { key: 'yt:first', reason: 'previous-label', lyricsPending: true }]]),
+    SocketClient: { on: (event, fn) => events.set(event, fn) },
+    renderNow() {},
+    renderOutput() {},
+    renderPreview() {},
+    reconcile() {},
+  };
+  vm.runInNewContext(script.slice(start, end), context);
+  const receive = events.get('player:now');
+  const firstLyrics = [{ time: 100, text: '春天', words: [{ start: 0, duration: 200, text: '春' }] }];
+  receive({ key: 'yt:first', title: 'First', status: 'ready', lyricLevel: 'word', lyricsPending: false, parsedLyrics: firstLyrics });
+  assert.equal(context.now.parsedLyrics, firstLyrics, 'current lyrics stay available to the viewer and editing tools');
+  const status = context.known.get('yt:first');
+  assert.equal(status.status, 'ready');
+  assert.equal(status.lyricLevel, 'word');
+  assert.equal(status.lyricsPending, false);
+  assert.equal(status.reason, 'previous-label', 'unmentioned row metadata keeps the normal merge behavior');
+  const nextLyrics = [{ time: 200, text: '第二首' }];
+  receive({ key: 'yt:next', status: 'ready', lyricLevel: 'line', parsedLyrics: nextLyrics });
+  assert.equal(context.now.parsedLyrics, nextLyrics);
+  assert.equal(context.known.get('yt:first'), status, 'replaced list can keep its existing status');
+  assert.equal(Object.hasOwn(status, 'parsedLyrics'), false, 'retired word timings are not pinned by the row cache');
+  receive(null);
+  assert.equal(context.now, null);
+  assert.equal(Object.hasOwn(context.known.get('yt:next'), 'parsedLyrics'), false);
+});
