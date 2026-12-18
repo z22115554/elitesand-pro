@@ -36,6 +36,51 @@ test('行首行尾的空白格照舊丟掉；詞尾已有空白不重複；中�
   assert.deepEqual(qq.words.map((w) => w.text), ["I'll ", 'wish ', 'to']);
 });
 
+test('合唱聲部和正文共用一個詞時，只去掉前綴，保留逐字時間與詞間空白', () => {
+  const text = [
+    '[00:01.00]<00:01.00>男：我<00:01.84>聽<00:02.43>見<00:03.70>',
+    '[00:01.00]<00:01.00>女<00:01.10>: Hello, <00:01.85>world!<00:02.56>',
+    '[00:04.00]<00:04.00>合：<00:04.21>下<00:04.77>雨<00:05.51>',
+    '[00:07.00]<00:07.00>男女<00:07.90>合唱<00:08.50>',
+  ].join('\r\n');
+  const lines = LyricsEngine.parseKrc(LyricsEngine.enhancedLrcToKrc(text));
+  assert.deepEqual(lines.map((l) => [l.time, l.text, l.singer, l.words.map((w) => [w.text, w.start, w.duration])]), [
+    [1000, '我聽見', 'a', [['我', 0, 840], ['聽', 840, 590], ['見', 1430, 1270]]],
+    [1000, 'Hello, world!', 'b', [['Hello, ', 100, 750], ['world!', 850, 710]]],
+    [4000, '下雨', 'both', [['下', 210, 560], ['雨', 770, 740]]],
+    [7000, '男女合唱', 'both', [['男女', 0, 900], ['合唱', 900, 600]]],
+  ]);
+});
+
+test('共用詞無法完整對上原文不猜時間，也不改來源詞', () => {
+  const { annotateSingerParts, stripPrefixWords } = require('../server/services/singer-parts');
+  const first = Object.freeze({ text: '女：飛', start: 110, duration: 480, phonetic: 'keep' });
+  const words = [first, { text: '行', start: 590, duration: 410 }];
+  const lines = ['女：飛行', '女：飛去', '女：走行', '男：早安'].map((text) => ({ text, words }));
+  const out = annotateSingerParts(lines);
+  assert.deepEqual(out[0].words, [{ ...first, text: '飛' }, words[1]]);
+  assert.deepEqual(out.slice(1).map((l) => l.words), [[], [], []]);
+  assert.equal(first.text, '女：飛');
+  assert.equal(stripPrefixWords(words, '女：'), null);
+});
+
+test('只容許前綴旁的分隔空白被清洗，保留英文詞尾空白與完整字形', () => {
+  for (const lead of ['女: ', '女：　', '女　：  ']) {
+    const raw = [
+      '[00:01.00]<1500>' + lead + '👩🏽‍🎤 <11,300>Hello, <340,650>world!<1030,412>',
+      '[00:04.00]<1400>男：飛<0,500>行<580,820>',
+      '[00:06.00]<1400>合：回家<35,745>',
+      '[00:08.00]<1300>女：Hi,  <0,560>dear!<638,639>',
+      '[00:10.00]<1300>男：Hi, <0,560>dear! <638,639>',
+    ].join('\n');
+    const lines = LyricsEngine.parseKrc(raw);
+    assert.deepEqual(lines[0].words.map((w) => [w.text, w.start, w.duration]), [
+      ['👩🏽‍🎤 ', 11, 300], ['Hello, ', 340, 650], ['world!', 1030, 412],
+    ]);
+    assert.deepEqual(lines.slice(-2).map((line) => line.words), [[], []]);
+  }
+});
+
 test('舊快取只淘汰含空白格的 KRC，其他 v10 結果換成新鍵沿用', () => {
   const keep = ['v10-translations:a - b:0:true', { result: { type: 'krc', lyrics: "[00:01.00]<100>I'll <0,50>go<50,50>" } }];
   const drop = ['v10-translations:c - d:0:true', { result: { type: 'krc', lyrics: KUGOU } }];

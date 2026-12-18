@@ -79,16 +79,29 @@ function isGroupTag(tag) {
   return KNOWN_TAGS.get(tag) === 'both' || (tag.length <= 6 && /^.+合(唱)?$/.test(tag));
 }
 
-// 丟掉開頭「累積文字 === 前綴」的 word 單位；對不上就回 null（呼叫端改為整行不附 words）。
-function stripPrefixWords(words, prefix) {
+// 剝掉開頭的聲部前綴；對不上就回 null（呼叫端改為整行不附 words）。
+function stripPrefixWords(words, prefix, rest = '') {
   if (!Array.isArray(words) || !words.length) return [];
   const target = String(prefix).replace(/\s+/g, '');
   if (!target) return words.slice();
   let acc = '';
+  let consumed = 0;
   for (let i = 0; i < words.length; i += 1) {
-    acc += String(words[i] && words[i].text || '').replace(/\s+/g, '');
+    const text = String(words[i] && words[i].text || '');
+    acc += text.replace(/\s+/g, '');
     if (acc === target) return words.slice(i + 1);
-    if (!target.startsWith(acc)) return null;
+    if (!target.startsWith(acc)) {
+      // 「女：　Hello 」的聲部和正文共用一個時碼。清洗器會先整理行文字的空白，
+      // 所以從原詞找切點；只有前綴分隔空白可不同，正文和詞的起迄均原樣保留。
+      if (!rest || !acc.startsWith(target) || !words.every((w) => typeof w?.text === 'string')) return null;
+      const raw = words.map((w) => w.text).join('');
+      const source = parsePrefix(raw);
+      if (!source || source.prefix.replace(/\s+/g, '') !== target || raw.slice(source.prefix.length) !== rest) return null;
+      const cut = source.prefix.length - consumed;
+      if (cut <= 0 || cut >= text.length) return null;
+      return [{ ...words[i], text: text.slice(cut) }, ...words.slice(i + 1)];
+    }
+    consumed += text.length;
   }
   return null;
 }
@@ -150,7 +163,7 @@ function annotateSingerParts(lines, opts = {}) {
       if (pfx.rest === '') continue; // 獨占標記行：設定當前聲部，本行不輸出
       const next = { ...line, text: pfx.rest, singer: canon, singerLabel: pfx.tag };
       if (Array.isArray(line.words) && line.words.length) {
-        const trimmed = stripPrefixWords(line.words, pfx.prefix);
+        const trimmed = stripPrefixWords(line.words, pfx.prefix, pfx.rest);
         next.words = trimmed == null ? [] : trimmed;
       }
       out.push(next);
