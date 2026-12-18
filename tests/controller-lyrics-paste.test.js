@@ -11,7 +11,7 @@ assert.ok(start >= 0 && end > start);
 const ownerStart = source.indexOf('  let lyricsPasteSession = ');
 const ownerCode = ownerStart < 0 ? '' : source.slice(ownerStart, start);
 
-function fixture() {
+function fixture({ connected = true } = {}) {
   const listeners = {};
   const classes = new Set();
   const requests = [];
@@ -41,12 +41,17 @@ function fixture() {
         requests.push({ url, body: JSON.parse(options.body), resolve, reject });
       }),
     },
-    SocketClient: { send: (event, message) => sent.push({ event, ...message }) },
+    SocketClient: { send(event, message) {
+      if (!connected) return false;
+      sent.push({ event, ...message });
+      return true;
+    } },
   };
   vm.runInNewContext(ownerCode + source.slice(start, end), context);
   const click = (id) => listeners[id + ':click']();
   return {
     a, b, dom, requests, sent, toasts,
+    reconnect() { connected = true; },
     open: () => click('open'), apply: () => click('apply'), cancel: () => click('cancel'),
     switchSong: () => { context.currentTrackIndex = 1; },
     get visible() { return classes.has('active'); },
@@ -126,4 +131,42 @@ test('a parse failure from a cancelled dialog does not replace the current feedb
   assert.deepEqual(ui.toasts, []);
   assert.equal(ui.visible, true);
   assert.equal(ui.dom.lyricsPasteConfirm.disabled, false);
+});
+
+test('mobile paste keeps the original draft on a failed send and retries only on explicit apply', async () => {
+  const ui = fixture({ connected: false });
+  ui.a.lyrics = 'previous';
+  ui.open();
+  const raw = '  line one\nline two  ';
+  ui.dom.lyricsPasteTextarea.value = raw;
+  const pending = ui.apply();
+  ui.switchSong();
+  succeed(ui.requests[0], 'parsed text');
+  await pending;
+  assert.deepEqual(ui.toasts, [{ key: 'controller.lyricsPasteNotSent', kind: 'warning' }]);
+  assert.equal(ui.visible, true);
+  assert.equal(ui.dom.lyricsPasteTextarea.value, raw);
+  assert.equal(ui.dom.lyricsPasteTextarea.disabled, false);
+  assert.equal(ui.dom.lyricsPasteConfirm.disabled, false);
+  assert.equal(ui.a.lyrics, 'previous');
+  assert.equal(ui.a.manualLyrics, undefined);
+  ui.reconnect();
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.sent.length, 0);
+  ui.dom.lyricsPasteTextarea.value = 'revised';
+  const retry = ui.apply();
+  assert.equal(ui.requests[1].body.content, 'revised');
+  succeed(ui.requests[1], 'revised');
+  await retry;
+  assert.deepEqual(ui.sent.map(({ trackId, lyrics }) => [trackId, lyrics]), [['A', 'revised']]);
+  assert.equal(ui.b.lyrics, undefined);
+  assert.equal(ui.visible, false);
+});
+
+test('mobile paste reconnect guidance is available in all interface languages', () => {
+  const i18n = require('../public/js/i18n');
+  for (const locale of i18n.LOCALES) {
+    const catalog = i18n.catalogs[locale];
+    assert.ok(catalog['controller.lyricsPasteNotSent']?.includes(catalog['controller.applyLyrics']), locale);
+  }
 });

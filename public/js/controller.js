@@ -578,12 +578,16 @@
         if (lyricsPasteSession !== session) return;
 
         if (data.success) {
-          SocketClient.send('lyrics:manual', {
+          const sent = SocketClient.send('lyrics:manual', {
             trackId,
             lyrics: data.lyrics,
             lyricsType: data.lyricsType,
             parsedLyrics: data.parsedLyrics,
           });
+          if (!sent) {
+            showToast(t('controller.lyricsPasteNotSent'), 'warning');
+            return;
+          }
           showToast(t('controller.lyricsLoaded', { count: data.lineCount }), 'success');
 
           const track = playlist.find(t => t.id === trackId);

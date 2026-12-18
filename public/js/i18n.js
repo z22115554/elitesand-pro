@@ -3175,6 +3175,7 @@
     'controller.uploading': ['上傳中…', 'Uploading…', 'アップロード中…', '업로드 중…', '上传中…'],
     'controller.lyricsFileNotSent': ['歌詞檔未送出。請重新連線，選回原歌曲，再選一次歌詞檔。', 'Lyrics file not sent. Reconnect, select the original song, and pick the file again.', '歌詞ファイルを送信できませんでした。再接続し、元の曲とファイルを選び直してください。', '가사 파일을 보내지 못했습니다. 다시 연결한 후 원래 곡과 파일을 다시 선택하세요.', '歌词文件未发送。请重新连接，选回原歌曲，再选一次歌词文件。'],
     'controller.lyricsFileSent': ['已送出歌詞（{count} 行），尚未確認儲存。', 'Lyrics sent ({count} lines). Saving is not confirmed.', '歌詞を送信しました（{count} 行）。保存は未確認です。', '가사를 보냈습니다({count}줄). 저장 여부는 확인되지 않았습니다.', '已发送歌词（{count} 行），尚未确认保存。'],
+    'controller.lyricsPasteNotSent': ['歌詞未送出，貼上的文字還在。重新連線後請再按「套用歌詞」。', 'Lyrics not sent. Your text is still here. Reconnect and tap “Apply lyrics” again.', '歌詞を送信できませんでした。貼り付けた内容は残っています。再接続後にもう一度「歌詞を適用」を押してください。', '가사를 보내지 못했습니다. 붙여 넣은 내용은 그대로입니다. 다시 연결한 후 ‘가사 적용’을 다시 누르세요.', '歌词未发送，粘贴的文字还在。重新连接后请再按“应用歌词”。'],
     'controller.lyricsLoaded': ['歌詞已載入（{count} 行）', 'Lyrics loaded ({count} lines)', '歌詞を読み込みました（{count} 行）', '가사를 불러왔습니다({count}줄)', '歌词已加载（{count} 行）'],
     'controller.lyricsParseFailed': ['歌詞解析失敗', 'Could not parse lyrics', '歌詞の解析に失敗しました', '가사 분석에 실패했습니다', '歌词解析失败'],
     'controller.uploadFailed': ['上傳失敗：{message}', 'Upload failed: {message}', 'アップロードに失敗しました：{message}', '업로드 실패: {message}', '上传失败：{message}'],
