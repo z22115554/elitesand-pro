@@ -49,6 +49,37 @@ function fixture() {
     authoritative: (...payload) => subscriptions['offset:update'](...payload) };
 }
 
+test('mobile offset updates every occurrence of the song in one playlist render', () => {
+  const code = fs.readFileSync(path.join(root, 'public/js/controller.js'), 'utf8');
+  const playlist = [
+    { id: 'same', entryId: 'a', offset: 300 },
+    { id: 'other', entryId: 'b', offset: -400 },
+    { id: 'same', entryId: 'c', offset: 300 },
+  ];
+  let receive, paints = 0, updates = 0;
+  const ctx = vm.createContext({
+    playlist, currentTrackIndex: 2, currentOffsetMs: 300,
+    renderPlaylist() { paints++; },
+    updateOffsetDisplay() { updates++; },
+    SocketClient: { on(event, fn) { assert.equal(event, 'offset:update'); receive = fn; } },
+  });
+  vm.runInContext(excerpt(code, "  SocketClient.on('offset:update'", '  // ═'), ctx);
+  for (const offset of [800, 0, -200, 300]) {
+    receive({ trackId: 'same', offset });
+    assert.deepEqual(playlist.map(t => t.offset), [offset, -400, offset]);
+    assert.equal(ctx.currentOffsetMs, offset);
+  }
+  assert.deepEqual([paints, updates], [4, 4]);
+  playlist.reverse();
+  ctx.currentTrackIndex = 1;
+  ctx.currentOffsetMs = -400;
+  receive({ trackId: 'same', offset: 0 });
+  receive({ trackId: 'gone', offset: 500 });
+  assert.deepEqual(playlist.map(t => [t.entryId, t.offset]), [['c', 0], ['b', -400], ['a', 0]]);
+  assert.equal(ctx.currentOffsetMs, -400);
+  assert.deepEqual([paints, updates], [5, 4]);
+});
+
 test('disconnected offset adjustment, reset and alignment leave the current track and next track unchanged', () => {
   const f = fixture();
   const before = f.paints();

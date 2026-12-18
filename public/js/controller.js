@@ -452,11 +452,14 @@
       currentOffsetMs = data.offset || 0;
       updateOffsetDisplay();
     }
-    const track = playlist.find(t => t.id === data.trackId);
-    if (track) {
+    // 偏移跟歌曲走；同一首在播放清單中可能有多列。
+    let matched = false;
+    for (const track of playlist) {
+      if (!track || track.id !== data.trackId) continue;
       track.offset = data.offset || 0;
-      renderPlaylist();
+      matched = true;
     }
+    if (matched) renderPlaylist();
   });
 
   // ═══════════════════════════════════════════
