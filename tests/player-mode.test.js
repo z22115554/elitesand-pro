@@ -312,6 +312,35 @@ test('絕對不播：黑名單的歌不會被下載、不會開始播，清單�
   assert.equal(io.sent.some((m) => m.room === READ_ONLY_ROOM && m.event === 'play:track' && m.payload.id === 'bbbbbbbbbbb'), false);
 });
 
+test('絕對不播：封鎖目前這首會換歌，只有原先要播放才接著播', async () => {
+  for (const action of ['standby', 'pause', 'playing']) {
+    const { player, io } = makePlayer();
+    const first = yt('aaaaaaaaaaa'), next = yt('bbbbbbbbbbb');
+    player.setMode('player');
+    player.playItems([first, next], first.key);
+    if (action !== 'standby') {
+      await player.fetchToCache(first.key);
+      assert.equal(player.start(first.key, 'panel').ok, true);
+    }
+    if (action !== 'playing') player.toggle(false);
+    const before = io.count(READ_ONLY_ROOM, 'play:track');
+    assert.equal((await player.addToBlacklist(first.key)).ok, true);
+    const { queue, playback } = player.panelState();
+    assert.equal(queue.items[0].status, 'blocked');
+    assert.equal(queue.currentKey, next.key);
+    assert.equal(io.last(CONTROL_ROOM, 'player:halt').payload.key, first.key);
+    assert.equal(playback.wantPlay, action === 'playing', action);
+    await player.fetchToCache(next.key);
+    if (action !== 'playing') {
+      assert.equal(player.start(next.key, 'panel').code, 'STALE');
+      assert.equal(io.count(READ_ONLY_ROOM, 'play:track'), before);
+      player.toggle(true);
+    }
+    assert.equal(player.start(next.key, 'panel').ok, true);
+    assert.equal(io.count(READ_ONLY_ROOM, 'play:track'), before + 1);
+  }
+});
+
 test('絕對不播：下載後才知道的頻道命中也擋；播放中被加進黑名單會立刻停並換下一首', async () => {
   const ctx = fakeCtx();
   const audio = fakeAudioProcessor({ meta: { aaaaaaaaaaa: { uploader: '後來才知道的頻道' } } });

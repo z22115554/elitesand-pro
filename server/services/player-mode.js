@@ -1519,9 +1519,11 @@ function createPlayerMode({
       const reason = queue.mark(current.key).reason;
       toControl('player:halt', { key: current.key });
       notice('blocked', current, reason);
+      // 黑名單立即生效；待命或暫停時下一首仍等使用者按播放。
+      const wantPlay = playback.wantPlay;
       stopPlayback('blocked');
       const nextItem = queue.next({ auto: true, afterFailure: true });
-      if (nextItem) landOn(nextItem, { auto: true });
+      if (nextItem) landOn(nextItem, { auto: true, wantPlay });
       else { queue.stop(); scheduleSave(); emitState(); emitNow(); }
       return;
     }
