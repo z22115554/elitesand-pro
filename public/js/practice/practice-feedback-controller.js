@@ -80,6 +80,14 @@
       }
       ui['loop-status'].textContent = loop ? t('practice.review.loop', { text: loop.text }) : t('practice.review.noLoop');
       ui['loop-stop'].disabled = !loop;
+      const current = context();
+      const matches = history.filter(take => sameContext(take, current));
+      // 自動回顧才跟隨目前設定；手選紀錄和本次結算仍屬於原來那一輪。
+      if (!latest && comparison) {
+        comparison.comparable = matches.length > 0;
+        comparison.previous = matches[0];
+        comparison.best = matches.reduce((best, take) => !best || take.score > best.score ? take : best, null);
+      }
       ui.comparison.textContent = comparison && comparison.comparable ? t('practice.review.comparison', {
         previous: rounded(comparison.previous && comparison.previous.score), best: rounded(Math.max(latest && latest.score || 0, comparison.best && comparison.best.score || 0)),
         delta: comparison.delta == null ? '—' : `${comparison.delta >= 0 ? '+' : ''}${rounded(comparison.delta)}`, key: comparison.usualKey,
@@ -103,8 +111,7 @@
       ui['challenge-clear'].disabled = !challenge || clearingChallenges.has(challenge.id);
       ui['challenge-status'].textContent = challenge ? t('practice.challenge.active', { title: challenge.title, score: rounded(challenge.targetScore), name: challenge.requester || '—' }) : t('practice.challenge.empty');
       ui['challenge-ranking'].textContent = '';
-      const current = context();
-      const matching = new Set(history.filter(take => sameContext(take, current)).map(take => take.contextFingerprint));
+      const matching = new Set(matches.map(take => take.contextFingerprint));
       const entries = (challenge && challenge.trackId === trackId ? challenge.entries : [])
         .filter(entry => matching.has(entry.contextFingerprint))
         .slice().sort((a, b) => b.score - a.score || a.createdAt.localeCompare(b.createdAt));
@@ -121,12 +128,13 @@
         if (id !== trackId || token !== refreshSerial) return;
         history = takes.takes; challenge = active.challenge; ui['viewer-challenges'].checked = settings.viewerRequestsEnabled;
         if (selected && !history.some(take => take.id === selected.id)) { ghostCache.delete(selected.id); selected = null; clearGhost(); }
-        const matches = history.filter(take => sameContext(take, context()));
-        if (!selected) selected = matches[0] || null;
-        if (!latest && matches.length) {
+        if (!selected) selected = history.find(take => sameContext(take, context())) || null;
+        if (!latest) {
+          // 常用 Key 仍取同曲全部紀錄；上次／最佳由 render 依當下條件挑選。
           const keys = new Map(); history.forEach(take => keys.set(take.key, (keys.get(take.key) || 0) + 1));
-          comparison = { comparable: true, previous: matches[0], best: matches.reduce((best, take) => take.score > best.score ? take : best),
-            delta: null, usualKey: [...keys.entries()].sort((a, b) => b[1] - a[1])[0][0], improvedLines: [] };
+          comparison = history.length ? {
+            usualKey: [...keys.entries()].sort((a, b) => b[1] - a[1])[0][0], improvedLines: [],
+          } : null;
         }
         render(); updateGhost();
       } catch (_) { /* Current feedback remains usable while the server is unavailable. */ }

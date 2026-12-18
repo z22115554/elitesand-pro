@@ -227,6 +227,73 @@ test('balanced sharp and flat errors are described as variable pitch rather than
   assert.match(Feedback.diagnosis({ signedCents: 120, absoluteCents: 120, onsetMs: null }, translate), /sharp/);
 });
 
+test('automatic comparison follows active settings without replacing the history selection', async () => {
+  const row = (id, score, change = {}) => take({ trackId: 'track-a', id, score, ...change });
+  const takes = [row('new', 70), row('high', 90), row('hard', 55, { scoreMode: 'strict' }),
+    ...[1, 2, 3, 4].map(i => row('key-' + i, 95, { key: 2 }))];
+  const f = fixture(url => url.startsWith('/takes?') ? { takes } : undefined);
+  const normal = translate('practice.review.comparison', { previous: '70.0', best: '90.0', delta: '—', key: 2 });
+  const show = () => f.el('comparison').textContent;
+  await f.controller.refresh();
+  assert.equal(show(), normal);
+  const count = f.requests.length;
+  f.setOptions({ allowOctave: false, scoreMode: 'strict' }); f.controller.contextChanged();
+  assert.equal(show(), translate('practice.review.comparison', { previous: '55.0', best: '55.0', delta: '—', key: 2 }));
+  f.setOptions({ allowOctave: true }); f.controller.contextChanged();
+  assert.equal(show(), 'practice.review.noComparison');
+  assert.equal(f.el('ghost').disabled, true);
+  f.setOptions({ allowOctave: false }); f.setSnapshot({ pitchShift: 1 }); f.controller.contextChanged();
+  assert.equal(show(), 'practice.review.noComparison');
+  f.setSnapshot({ pitchShift: 0, playbackRate: .9 }); f.controller.contextChanged();
+  assert.equal(show(), 'practice.review.noComparison');
+  f.setSnapshot({ playbackRate: 1 }); f.controller.contextChanged();
+  assert.equal(show(), normal);
+  assert.equal(f.el('history').value, 'new');
+  assert.equal(f.el('ghost').disabled, false);
+  assert.equal(f.requests.length, count);
+  assert.equal(f.controller.loopRange(1, 3), true);
+  assert.equal(show(), 'practice.review.noComparison');
+  f.controller.cancel();
+  assert.equal(show(), normal);
+});
+
+test('automatic comparison uses current context on late history and clears on an empty refresh', async () => {
+  const late = deferred();
+  const row = take({ trackId: 'track-a', id: 'first' });
+  let result = { takes: [row] };
+  const f = fixture(url => url.startsWith('/takes?') ? result : undefined);
+  await f.controller.refresh();
+  result = late.promise;
+  const pending = f.controller.refresh();
+  f.setSnapshot({ pitchShift: 1 }); f.controller.contextChanged();
+  late.resolve({ takes: [row] }); await pending;
+  assert.equal(f.el('comparison').textContent, 'practice.review.noComparison');
+  result = { takes: [{ ...row, id: 'another', key: 1, score: 79 }, row] };
+  await f.controller.refresh();
+  assert.match(f.el('comparison').textContent, /"previous":"79.0"/);
+  result = { takes: [] };
+  await f.controller.refresh();
+  assert.equal(f.el('comparison').textContent, 'practice.review.noComparison');
+});
+
+test('settings cannot repurpose a completed comparison or a manually opened review', async () => {
+  const row = take({ trackId: 'track-a', id: 'previous', score: 63 });
+  const f = fixture((url, opts) => {
+    if (url.startsWith('/takes?')) return { takes: [row] };
+    if (url === '/takes/previous') return { take: row };
+    if (url === '/takes' && opts.method === 'POST') return { ...saved(take()), comparison: comparison({ previous: row, best: row, delta: 18 }) };
+  });
+  await f.controller.refresh();
+  f.el('history').value = row.id; await f.el('history').fire('change');
+  f.controller.contextChanged(); await f.controller.refresh();
+  assert.equal(f.el('comparison').textContent, 'practice.review.noComparison');
+  await f.controller.finish(take());
+  const result = f.el('comparison').textContent;
+  assert.match(result, /"delta":"\+18.0"/);
+  f.setSnapshot({ pitchShift: 1 }); f.controller.contextChanged(); await f.controller.refresh();
+  assert.equal(f.el('comparison').textContent, result);
+});
+
 test('comparison context follows the server three-decimal normalization without merging distinct conditions', () => {
   const a = { ...take(), trackId: 'track-a' };
   const roundedMatch = { ...a, key: 0.00049, tempo: 1.00049, scope: { type: 'full', start: 0.00049, end: 10.00049 } };
