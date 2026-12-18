@@ -53,6 +53,9 @@ test('播放模式：暫停時換同首歌的歌詞，立刻更新清單與逐�
       pause() { this.paused = true; }
       removeAttribute() {}
     }
+    window.showPreviewWindow = (lines, offsetMs) => {
+      handlers.get('player:now')({ ...now, parsedLyrics: lines, offsetMs });
+    };
     window.Audio = PausedAudio;
     window.SocketClient = {
       connected: () => false,
@@ -104,4 +107,32 @@ test('播放模式：暫停時換同首歌的歌詞，立刻更新清單與逐�
   await page.evaluate(() => document.getElementById('pm-lyrics-swap').click());
   // No playback/seek/timeupdate event is injected between the save and this check.
   assert.deepEqual(await snapshot(), { middle: 'Correct middle verse', secondWordDelay: '0.95s' });
+
+  await t.test('末詞使用明確收音；中間空拍保留、資料不足照原本時窗', async () => {
+    const inspect = (line, at, next = null) => page.evaluate(({ line, at, next }) => {
+      window.showPreviewWindow(next ? [line, next] : [line], at);
+      return [...document.querySelectorAll('#pm-lines-list .is-cur .pm-w')].map(w =>
+        [w.textContent, w.classList.contains('is-done') ? 'done' : w.style.getPropertyValue('--pm-d'), w.style.getPropertyValue('--pm-s')]);
+    }, { line, at, next });
+    const next = { time: 4000, text: '下一句' };
+    const w = (text, start, duration) => ({ text, start, duration });
+    const row = (...words) => ({ time: 0, text: words.map(x => x.text).join(''), words });
+    const pair = row(w('春', 0, 400), w('天', 1200, 350));
+    assert.deepEqual(await inspect(pair, 800, next), [['春', '1.2s', '-0.8s'], ['天', '0.35s', '0.4s']]);
+    assert.equal((await inspect(pair, 1600, next))[1][1], 'done');
+    const single = row(w('等', 700, 350));
+    assert.deepEqual(await inspect(single, 400, next), [['等', '0.35s', '0.3s']]);
+    assert.deepEqual(await inspect(single, 1100, next), [['等', 'done', '']]);
+    assert.deepEqual(await inspect(single, 875, next), [['等', '0.35s', '-0.175s']]); // 回到詞中
+    for (const duration of [undefined, null, 0, -100, Infinity, NaN, '350']) {
+      assert.deepEqual(await inspect(row(w('等', 700, duration)), 400, next), [['等', '4s', '-0.4s']]);
+      assert.equal((await inspect(row(w('春', 0, 400), w('天', 1200, duration)), 1500, next))[1][1], '2.8s');
+    }
+    assert.deepEqual(await inspect({ ...single, text: '完整歌詞' }, 400, next), [['完整歌詞', '4s', '-0.4s']]);
+    assert.deepEqual(await inspect(row(w('長', 700, 6000)), 5000), [['長', '6s', '-4.3s']]);
+    assert.deepEqual(await inspect(row(w('長', 700, 6000)), 3500, next), [['長', '3.3s', '-2.8s']]);
+    // 同時起唱維持既有的前一詞切換，不改目前行的選擇規則。
+    assert.deepEqual(await inspect(row(w('同', 500, 250), w('時', 500, 600)), 750, next),
+      [['同', 'done', ''], ['時', '0.6s', '-0.25s']]);
+  });
 });

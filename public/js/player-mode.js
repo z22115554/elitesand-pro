@@ -1404,10 +1404,22 @@
     const span = li.firstChild;
     const end = next ? next.time : line.time + 4000;
     const words = Array.isArray(line.words) ? line.words : [];
+    // 中間詞延續到下一個起點（同 KTV 的連續掃色）；尾詞才用來源的實際收音時間。
+    const last = words[words.length - 1];
+    const lastStart = last && wordStart(line, last);
+    const lastEnd = Number.isFinite(lastStart) && lastStart >= line.time && Number.isFinite(last.duration) && last.duration > 0
+      ? lastStart + last.duration : null;
+    const hasLastEnd = Number.isFinite(lastEnd);
+    const finalEnd = hasLastEnd ? Math.min(lastEnd, next ? next.time : Infinity) : end;
+    const singleWindow = words.length === 1 && hasLastEnd && last.text === line.text;
     const timed = words.length > 1 && words.every((word) => wordStart(line, word) !== null);
     const parts = timed
-      ? words.map((word, i) => ({ text: showWord(word.text, line, lines), start: wordStart(line, word), end: i + 1 < words.length ? wordStart(line, words[i + 1]) : end }))
-      : [{ text: showLine(line, lines), start: line.time, end }];
+      ? words.map((word, i) => ({
+        text: showWord(word.text, line, lines),
+        start: wordStart(line, word),
+        end: i + 1 < words.length ? wordStart(line, words[i + 1]) : finalEnd,
+      }))
+      : [{ text: showLine(line, lines), start: singleWindow ? lastStart : line.time, end: singleWindow ? finalEnd : end }];
     span.replaceChildren(...parts.map((part) => {
       const w = el('span', 'pm-w', part.text);
       if (adjusted >= part.end) w.classList.add('is-done');
