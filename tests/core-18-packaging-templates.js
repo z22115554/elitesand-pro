@@ -102,7 +102,7 @@ test('server 端 require 的 public/js 檔案，必須全部在打包白名單�
   // 裝起來的版本一啟動就 Cannot find module，整個 server 起不來。
   // 那次是 build-portable 的 smoke 才攔到（跑一輪好幾分鐘），這裡用秒級的掃描守住。
   const { SERVER_REQUIRED_PUBLIC_JS } = require('../tools/build-production-bundles');
-  const serverRoot = path.join(__dirname, '..', 'server');
+  const roots = ['server', 'electron'].map((dir) => path.join(__dirname, '..', dir));
   const walkJs = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const full = path.join(dir, e.name);
     if (e.isDirectory()) return walkJs(full);
@@ -112,7 +112,7 @@ test('server 端 require 的 public/js 檔案，必須全部在打包白名單�
   // 說明「為什麼不 require 面板的翻譯表」），掃到註解會變成假警報。
   const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   const required = new Map();
-  walkJs(serverRoot).forEach((file) => {
+  roots.flatMap(walkJs).forEach((file) => {
     const src = stripComments(fs.readFileSync(file, 'utf8'));
     for (const m of src.matchAll(/require\(\s*['"](?:\.\.\/)+public\/js\/([\w./-]+)['"]\s*\)/g)) {
       const name = m[1].endsWith('.js') ? m[1] : `${m[1]}.js`;

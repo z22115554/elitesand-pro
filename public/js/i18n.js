@@ -3035,6 +3035,8 @@
     'crash.prefillActual': ['程式上次未正常關閉，可能是意外結束、系統重啟或手動關閉。', 'The app did not shut down cleanly. It may have closed unexpectedly, been restarted by the system, or been closed manually.', 'アプリが正常に終了しませんでした。予期しない終了、システムの再起動、または手動での終了の可能性があります。', '앱이 정상적으로 종료되지 않았습니다. 예기치 않은 종료, 시스템 재시작 또는 수동 종료일 수 있습니다.', '程序上次未正常关闭，可能是意外结束、系统重启或手动关闭。'],
 
     'feedback.title': ['回報問題給開發者', 'Report a problem', '開発者に問題を報告', '개발자에게 문제 신고', '回报问题给开发者'],
+    'officialLinks.title': ['官方連結', 'Official links', '公式リンク', '공식 링크', '官方链接'],
+    'officialLinks.download': ['官方下載', 'Official downloads', '公式ダウンロード', '공식 다운로드', '官方下载'],
     'feedback.launchBtn': ['回報問題', 'Report a problem', '問題を報告', '문제 신고', '报告问题'],
     'feedback.openBtn': ['填寫問題回報', 'Open the report form', '報告フォームを開く', '신고 양식 열기', '填写问题回报'],
     'feedback.intro': ['遇到問題可以直接在這裡回報，不需要 GitHub 帳號。送出前會把「實際要送出的完整內容」顯示給你確認，你可以先取消附加診斷資訊再送。', 'Report problems here directly — no GitHub account needed. Before sending, the exact content that will be submitted is shown for you to review, and you can turn off the diagnostic details first.', 'GitHub アカウントなしで、ここから直接問題を報告できます。送信前に実際に送られる内容がすべて表示され、診断情報を外してから送ることもできます。', 'GitHub 계정 없이 여기서 바로 문제를 신고할 수 있습니다. 보내기 전에 실제로 전송될 전체 내용을 확인할 수 있으며, 진단 정보를 빼고 보낼 수도 있습니다.', '遇到问题可以直接在这里回报，不需要 GitHub 账号。送出前会把“实际要送出的完整内容”显示给你确认，你可以先取消附加诊断信息再送。'],

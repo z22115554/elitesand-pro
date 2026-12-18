@@ -3279,6 +3279,10 @@
         <div class="view content-col" data-view="general">
           <div class="general-settings-columns">
           <div class="general-settings-col">
+          <section id="settings-official-links" class="card" aria-labelledby="settings-official-links-title">
+            <h3 id="settings-official-links-title" class="m-0" data-i18n="officialLinks.title">官方連結</h3>
+            <div class="inline-row inline-row--wrap mt-10" data-official-links></div>
+          </section>
           <section class="card" id="obs-url-card">
             <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span data-i18n="system.obsUrls">OBS 來源網址</span></p>
             <!-- 持續顯示，不用 sessionStorage 蓋掉；只要 /api/health 回報仍在備援 port 就一直在，
@@ -4995,6 +4999,10 @@
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
       <div class="modal-head"><h3 id="help-modal-title">新手教學</h3><button id="help-whats-new" class="btn btn-sm help-whats-new" type="button" data-i18n="whatsNew.title">這版更新了什麼</button><button id="help-clear-new" class="btn btn-sm help-clear-new" type="button" data-i18n="newBadges.clearAll">清除所有 NEW</button><button id="help-close" class="btn btn-sm btn-ghost" type="button" data-modal-initial-focus>關閉</button></div>
       <div class="modal-body help-body">
+        <section id="help-official-links" class="card" aria-labelledby="help-official-links-title">
+          <h3 id="help-official-links-title" class="m-0" data-i18n="officialLinks.title">官方連結</h3>
+          <div class="inline-row inline-row--wrap mt-10" data-official-links></div>
+        </section>
 
         <section class="onboard-readiness" aria-label="啟動環境檢查">
           <div>
@@ -5467,6 +5475,7 @@
   <script src="/js/app-audio-viz.js"></script>
   <script src="/js/app-diagnostics.js"></script>
   <script src="/js/app-settings-backup.js"></script>
+  <script src="/js/official-links.js"></script>
   <script src="/js/app-feedback.js"></script>
   <script src="/js/usage-telemetry-settings.js"></script>
   <script src="/js/lyric-offset-sync-settings.js"></script>

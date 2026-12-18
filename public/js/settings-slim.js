@@ -29,7 +29,7 @@
   }
 
   const CATEGORIES = [
-    { key: 'overview' },
+    { key: 'overview', cards: ['settings-official-links'] },
     { key: 'connect', cards: ['obs-url-card', 'obs-ws-card', 'lan-info-card', 'twitch-card'] },
     { key: 'audio', cards: ['dual-audio-card'] },
     { key: 'hotkeys', cards: ['hotkeys-card'] },
@@ -86,7 +86,7 @@
     const cardsBox = el('div', 'sslim-cards');
     const empty = el('p', 'sslim-empty');
     i18nText(empty, 'settingsSlim.noResult');
-    main.append(heading, sub, overview, cardsBox, empty);
+    main.append(heading, sub, cardsBox, overview, empty);
     shell.append(rail, main);
 
     // 卡片搬進單欄容器；原本的三欄外框退休
@@ -215,7 +215,7 @@
         });
         // 用 toggle(…, true)：已經有這個 class 時不會改寫屬性。classList.add 每次都會寫，
         // 觸發下面盯著 class 的 MutationObserver → 60ms 後又 render → 無限循環（面板閒置時也一直跑）。
-        cardCat.forEach((_cat, card) => card.classList.toggle('sslim-off', true));
+        cardCat.forEach((cat, card) => card.classList.toggle('sslim-off', cat !== 'overview'));
       } else {
         heading.textContent = T(`settingsSlim.cat.${current}`);
         sub.textContent = '';

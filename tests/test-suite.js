@@ -61,7 +61,7 @@ const STEPS = [
   ['--test', 'tests/settings-overview-row-order.test.js'],
   ['--test', 'tests/guide-checklist-accessible-status.test.js'],
   ['--test', 'tests/settings-search-mutations.test.js'],
-  ['--test', 'tests/help-search.test.js'],
+  ['--test', 'tests/help-search.test.js', 'tests/official-links.test.js'],
   ['--test', 'tests/missing-audio-batch-cancel-owner.test.js'],
   ['--test', 'tests/library-import-retry.test.js'],
   ['--test', 'tests/announcement-locale-refresh.test.js'],

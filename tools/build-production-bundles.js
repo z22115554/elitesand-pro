@@ -23,10 +23,11 @@ const path = require('path');
 const esbuild = require('esbuild');
 
 // 這些 public/js/*.js 檔案是「同構模組」：瀏覽器端用 <script src> 載入，
-// server 端也直接 require() 同一份檔案（設定驗證邏輯共用一份，避免前後端分岔）。
+// server 或 Electron 殼直接 require() 同一份檔案（共用設定驗證與連結）。
 // 合併進頁面 bundle 之後絕對不能刪除原始檔，否則 server 啟動時 require 會直接炸掉。
-// 找到方式：grep server/ 底下 require('../../public/js/...') 的完整清單。
+// 找到方式：掃描 server/ 與 electron/ 底下對 public/js 的 require。
 const SERVER_REQUIRED_PUBLIC_JS = [
+  'official-links.js', // Electron 與面板共用固定的官方連結名單
   'practice/practice-fx.js', // server/services/practice-overlay.js 共用演出風格與 OBS 外觀預設
   'lyric-template-defaults.js',
   'christmas-card-lyrics.js',

@@ -16,6 +16,7 @@
   const dom = {
     card: document.getElementById('feedback-card'),
     modal: document.getElementById('feedback-modal'),
+    helpModal: document.getElementById('help-modal'),
     modalClose: document.getElementById('feedback-modal-close'),
     openBtn: document.getElementById('feedback-open-btn'),
     launchBtn: document.getElementById('feedback-launch-btn'),
@@ -409,15 +410,36 @@
     dom.title.focus();
   });
 
-  // ─── Modal 開關：首頁臨時按鈕與設定頁入口共用同一個 modal，同一份表單狀態 ───
+  // ─── Modal 開關：各入口共用同一份表單狀態 ───
+  let helpTrigger = null;
   function openModal() {
     if (!dom.modal) return;
     dom.modal.hidden = false;
     dom.title.focus();
   }
   function closeModal() {
-    if (dom.modal) dom.modal.hidden = true;
+    if (!dom.modal) return;
+    dom.modal.hidden = true;
+    if (helpTrigger) {
+      const trigger = helpTrigger;
+      helpTrigger = null;
+      // 下一個任務再還原說明，避免同一次 Escape 也把說明一起關掉。
+      setTimeout(() => {
+        if (!dom.modal.hidden) return;
+        dom.helpModal.hidden = false;
+        trigger.focus();
+      }, 0);
+    }
   }
+  document.querySelectorAll('[data-official-feedback]').forEach((trigger) => {
+    trigger.addEventListener('click', () => {
+      if (dom.helpModal?.contains(trigger)) {
+        helpTrigger = trigger;
+        dom.helpModal.hidden = true;
+      }
+      openModal();
+    });
+  });
   if (dom.openBtn) dom.openBtn.addEventListener('click', openModal);
   if (dom.launchBtn) dom.launchBtn.addEventListener('click', openModal);
   if (dom.modalClose) dom.modalClose.addEventListener('click', closeModal);

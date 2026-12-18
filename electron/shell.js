@@ -16,6 +16,7 @@ const { SHELL_HEALTH_KEY_ENV, SHELL_SERVER_LISTENING, verifyShellHealthProof } =
 const { execFileSync } = require('child_process');
 const { validateUpdatePlanShape, OFFICIAL_GITHUB_OWNER, OFFICIAL_GITHUB_REPOSITORY } = require('../server/services/update-policy');
 const { preparePackagedMediaStorage } = require('./packaged-media-storage');
+const { isOfficialLink } = require('../public/js/official-links');
 const { fallbackPortsFor } = require('../server/utils/port-candidates');
 const { packagedYtdlpName, bundledNodeName } = require('../server/utils/platform-binaries');
 const {
@@ -1871,7 +1872,7 @@ function createElectronShell({
       if (mainWindow === window) mainWindow = null;
     });
     window.webContents.setWindowOpenHandler(({ url }) => {
-      if (isProjectReleaseUrl(url) || isLrcRedCreditUrl(url)) {
+      if (isOfficialLink(url) || isProjectReleaseUrl(url) || isLrcRedCreditUrl(url)) {
         void liveSafetyControl.confirmOffline().then((status) => {
           if (!status.locked) return shell.openExternal(url);
         }).catch(() => {});
