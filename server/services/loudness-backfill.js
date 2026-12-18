@@ -43,6 +43,7 @@ function createLoudnessBackfill({
     let measured = 0;
     let skipped = 0;
     try {
+      const originalPlaylist = playState.playlist;
       for (const track of pendingTracks()) {
         const filename = track.filename;
         let lufs = null;
@@ -51,6 +52,13 @@ function createLoudnessBackfill({
         // 補回音檔可能在量測期間就地換掉這一列；舊檔值不屬於新檔。
         if (track.filename !== filename) { skipped++; continue; }
         track.loudnessLufs = lufs;
+        // 拖曳排序會複製列；量測落在舊參照時，只補同一列、同一檔案且還沒量到的現值。
+        if (track.entryId && playState.playlist !== originalPlaylist) {
+          const row = playState.playlist?.find(item => item?.entryId === track.entryId);
+          if (row && row.id === track.id && row.filename === filename && typeof row.loudnessLufs !== 'number') {
+            row.loudnessLufs = lufs;
+          }
+        }
         const current = playState.currentTrack;
         // 同曲快照仍一起補；若同一 ID 已指向明確不同的檔案就保留新值。
         if (current && current.id === track.id && (!current.filename || current.filename === filename)) {

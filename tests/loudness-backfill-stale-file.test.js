@@ -45,6 +45,37 @@ function fixture({ currentFilename = 'old.m4a', libraryFilename = 'old.m4a' } = 
   return { track, library, playState, saved, events, service, restore, finish: () => finish(-24) };
 }
 
+test('歌曲列在量測期間被重排複製時，量測跟著同一列；不碰換檔、重加或已有數值的列', async () => {
+  for (const [changes, expected] of [
+    [{ title: '改名' }, -24],
+    [{ filename: 'other.m4a' }, undefined],
+    [{ filename: null }, undefined],
+    [{ id: 'other' }, undefined],
+    [{ entryId: 're-added' }, undefined],
+    [{ entryId: null }, undefined],
+    [{ loudnessLufs: -11 }, -11],
+  ]) {
+    const f = fixture();
+    f.track.entryId = 'first-row';
+    const pending = f.service.runOnce();
+    const other = { ...f.track, entryId: 'encore', loudnessLufs: -17 };
+    const updated = { ...f.track, ...changes };
+    f.playState.playlist = [other, updated];
+    f.finish();
+    await pending;
+    assert.equal(updated.loudnessLufs, expected);
+    assert.equal(other.loudnessLufs, -17);
+    assert.equal(f.playState.currentTrack.loudnessLufs, -24, '目前曲快照仍依原有規則更新');
+  }
+  const f = fixture();
+  f.track.entryId = 'removed';
+  const pending = f.service.runOnce();
+  f.playState.playlist = [];
+  f.finish();
+  await pending;
+  assert.deepEqual(f.playState.playlist, [], '明確移除不會被量測重新加入');
+});
+
 test('真補回音檔處理在舊響度尚未回來時換檔，新值不被覆蓋', async () => {
   const f = fixture();
   const pending = f.service.runOnce();
