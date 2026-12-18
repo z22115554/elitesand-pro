@@ -89,11 +89,22 @@ function analyzePcm(mono, sr) {
   // 長歌：拍長差 0.4% 排到 4 分鐘就差一拍多，先用「多拍距離」的自相關把拍長找準（第 k 拍的 lag＝k×拍長，
   // 用線性內插取分數 lag，k 取到 16 拍讓誤差除以 16），再求相位。
   {
-    const at = (x) => { const i = Math.floor(x), fr = x - i; return i + 1 < n ? onset[i] * (1 - fr) + onset[i + 1] * fr : 0; };
+    // 只走有起音的格子：左側乘數是 0 時不必內插。維持逐格由早到晚的加總順序。
+    const active = new Uint32Array(n);
+    let count = 0;
+    for (let f = 0; f < n; f++) if (onset[f] !== 0) active[count++] = f;
     let bestP = lagF, bestS = -1;
     for (let cand = lagF * 0.985; cand <= lagF * 1.015; cand += lagF * 0.0005) {
       let s = 0;
-      for (const k of [4, 8, 16]) { const L = cand * k; for (let f = Math.ceil(L); f < n; f++) s += onset[f] * at(f - L); }
+      for (const k of [4, 8, 16]) {
+        const L = cand * k;
+        for (let j = 0; j < count; j++) {
+          const f = active[j], x = f - L;
+          if (x < 0) continue;
+          const i = Math.floor(x), fr = x - i;
+          if (i + 1 < n) s += onset[f] * (onset[i] * (1 - fr) + onset[i + 1] * fr);
+        }
+      }
       if (s > bestS) { bestS = s; bestP = cand; }
     }
     if (Math.abs(bestP - lagF) > 1e-6) { lagF = bestP; ph = phaseOf(lagF); }
@@ -121,7 +132,7 @@ function analyzePcm(mono, sr) {
   }
   const beats = [];
   for (let t = phase0; t < duration; t += period) beats.push(+t.toFixed(4));
-  const sorted = Array.from(energy).sort((a, b) => a - b);
+  const sorted = energy.slice().sort();
   const p95 = sorted[Math.floor(sorted.length * 0.95)] || 1;
   const e8 = new Array(n);
   for (let f = 0; f < n; f++) e8[f] = Math.round(Math.min(1, energy[f] / p95) * 255);

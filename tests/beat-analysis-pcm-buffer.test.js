@@ -90,3 +90,26 @@ test('unaligned bytes and big-endian hosts use explicit little-endian decoding',
   assert.notEqual(b.buffer, aligned.buffer);
   assert.deepEqual([...b], samples);
 });
+
+test('sparse fractional beats preserve timing and the chronological 95th-percentile envelope', () => {
+  const { analyzePcm, SAMPLE_RATE, RATE } = require('../server/services/beat-analysis');
+  const hop = SAMPLE_RATE / RATE;
+  // Alternate 24- and 23-frame gaps. The final 73 samples are not a complete frame.
+  const pcm = new Float32Array(7 * SAMPLE_RATE + 73);
+  const energy = new Array(350).fill(0);
+  for (const f of [5, 29, 52, 76, 99, 123, 146, 170, 193, 217, 240, 264, 287, 311, 334]) {
+    pcm.fill(1, f * hop, (f + 1) * hop);
+    pcm.fill(0.5, (f + 1) * hop, (f + 2) * hop);
+    pcm.fill(0.25, (f + 2) * hop, (f + 3) * hop);
+    // p95 is 0.5; higher values clip, 0.25 maps to 128.
+    energy[f] = energy[f + 1] = 255;
+    energy[f + 2] = 128;
+  }
+  assert.deepEqual(analyzePcm(pcm, SAMPLE_RATE), {
+    bpm: 127.7, duration: 7.003, energyRate: 50, energy,
+    beats: [0.1207, 0.5907, 1.0607, 1.5307, 2.0007, 2.4707, 2.9407, 3.4107,
+      3.8807, 4.3507, 4.8207, 5.2907, 5.7607, 6.2307, 6.7007],
+  });
+  assert.equal(analyzePcm(new Float32Array(0), SAMPLE_RATE), null);
+  assert.equal(analyzePcm(new Float32Array(7 * SAMPLE_RATE), SAMPLE_RATE), null);
+});
