@@ -37,6 +37,7 @@ lrcredModule.createLrcRedClient = (deps) => realCreate({
   sleep: async (ms) => { slept.push(ms); const target = clock.now + ms; await Promise.resolve(); clock.now = Math.max(clock.now, target); },
 });
 const { LyricsEngine, lrcredClient, LYRICS_SOURCE_PRIORITY } = require('../server/services/lyrics-engine');
+const realSearchKugou = LyricsEngine.searchKugou;
 const { appUserAgent } = require('../server/utils/app-version');
 const { APP_VERSION } = require('../server/utils/app-version');
 
@@ -314,6 +315,100 @@ test('自動抓取：前面只有逐句時問 lrc.red；它有逐字就取代，
   assert.equal(cooled.source, 'lrclib', 'lrc.red 冷卻中：照舊用逐句，不等它');
   assert.equal(calls.length, 0);
   assert.ok(order.includes('lrclib'));
+});
+
+function versionTimingFixture({ wordDuration, lineDuration, wordTimes, lineTimes = [12, 81, 157, 225], lineOffset = 0 }) {
+  const title = 'Paper Boats';
+  const artist = 'Fixture Band';
+  const phrases = ['Paper boats', 'Neon puddles', 'Tiny lanterns', 'Evening echoes'];
+  const stamp = (seconds) => String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+  const lrc = (lineOffset ? `[offset:${lineOffset}]\n` : '')
+    + lineTimes.map((t, i) => `[${stamp(t)}.00]${phrases[i]}`).join('\n');
+  const ttml = '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:lrc="http://lrc.red/lyric-ttml-internal" lrc:timing="Word"><body><div>'
+    + wordTimes.map((t, i) => {
+      const [first, second] = phrases[i].split(' ');
+      return `<p begin="${t}.0s" end="${t + 2}.0s"><span begin="${t}.0s" end="${t + 1}.0s">${first}</span> <span begin="${t + 1}.0s" end="${t + 2}.0s">${second}</span></p>`;
+    }).join('') + '</div></body></tt>';
+  const isrc = 'ZZX012600010';
+  route = (url) => {
+    const u = new URL(url);
+    if (u.hostname === 'mobileservice.kugou.com') return response(200, { data: { info: [] } });
+    if (u.hostname === 'lyrics.kugou.com' && u.pathname === '/search') {
+      return response(200, { candidates: lineDuration === null ? [] : [{ id: 'fixture', accesskey: 'fixture', singer: artist, song: title, duration: lineDuration * 1000 }] });
+    }
+    if (u.hostname === 'lyrics.kugou.com' && u.pathname === '/download') {
+      return response(200, { content: 'AA==', lrccontent: Buffer.from(lrc).toString('base64') });
+    }
+    if (u.hostname === 'lrc.red' && u.pathname === '/search.json') return response(200, { hits: [{ isrc, title, artist, ...(wordDuration === null ? {} : { duration: wordDuration }) }] });
+    if (u.hostname === 'lrc.red' && u.pathname === `/s/${isrc}.ttml`) return response(200, ttml);
+    throw new Error('unexpected fixture route');
+  };
+}
+
+test('自動抓取保留時長吻合的逐句版，較短剪輯的逐字版仍可手動預覽', async (t) => {
+  reset();
+  stubWaterfall({});
+  t.mock.method(LyricsEngine, 'searchKugou', realSearchKugou);
+  versionTimingFixture({ wordDuration: 192, lineDuration: 240, wordTimes: [12, 75, 134, 177] });
+  const { artist, title } = SONG;
+  const selected = await LyricsEngine.search(artist, title, 240, false);
+  assert.deepEqual([selected.source, selected.type, selected.durationVerified], ['kugou', 'lrc', true]);
+  assert.deepEqual(selected.parsedLyrics.map(line => line.time), [12000, 81000, 157000, 225000]);
+
+  const requestCount = calls.length;
+  assert.equal((await LyricsEngine.search(artist, title, 240, false)).source, 'kugou');
+  assert.equal(calls.length, requestCount, '快取應保存自動選到的版本');
+
+  const candidates = await LyricsEngine.searchAllSources(artist, title, 240);
+  assert.equal(candidates.find(x => x.source === 'kugou').preview[1].time, 81000);
+  const word = candidates.find(x => x.source === 'lrcred');
+  assert.equal(word.preview[1].time, 75000);
+  assert.equal(word.type, 'krc');
+  assert.equal(word.sourceUrl, 'https://lrc.red/s/ZZX012600010');
+});
+
+test('時長吻合、未知、沒有可靠逐句版時仍可自動升級；同錄音加長尾且句首吻合時仍用逐字版', async (t) => {
+  const { artist, title } = SONG;
+  const sungTimes = [12, 81, 137, 179];
+  for (const [wordDuration, lineDuration, want, durationVerified] of [
+    [235, 240, 'lrcred', true],    // 仍在 ±5 秒內
+    [null, 240, 'lrcred', undefined], // 未知不是不吻合
+    [192, null, 'lrcred', false], // 沒有逐句備援
+    [192, 230, 'lrcred', false],  // 逐句版也沒有吻合時長
+    [192, 240, 'lrcred', false],  // 同一個演唱，影片加了 48 秒片尾
+  ]) {
+    reset();
+    stubWaterfall({});
+    const mock = t.mock.method(LyricsEngine, 'searchKugou', realSearchKugou);
+    versionTimingFixture({ wordDuration, lineDuration, wordTimes: sungTimes, lineTimes: sungTimes });
+    try {
+      const selected = await LyricsEngine.search(artist, title, 240, false);
+      assert.deepEqual([selected.source, selected.durationVerified], [want, durationVerified], `${wordDuration}/${lineDuration}`);
+      assert.deepEqual(selected.parsedLyrics.map(line => line.time), sungTimes.map(x => x * 1000));
+    } finally {
+      mock.mock.restore();
+    }
+  }
+});
+
+test('同錄音的逐句偏移按播放端語意比較；偏移沒有套用時不會誤判一致', async (t) => {
+  reset();
+  stubWaterfall({});
+  t.mock.method(LyricsEngine, 'searchKugou', realSearchKugou);
+  const wordTimes = [12, 81, 137, 179];
+  versionTimingFixture({ wordDuration: 192, lineDuration: 240, wordTimes, lineTimes: wordTimes.map(x => x + 2), lineOffset: 2000 });
+  const result = await LyricsEngine.search(SONG.artist, SONG.title, 240, false);
+  assert.equal(result.source, 'lrcred');
+  assert.deepEqual(result.parsedLyrics.map(x => x.time), wordTimes.map(x => x * 1000));
+});
+
+test('只標示時長吻合但沒有可用時間軸的逐句版不會擋掉逐字備援', async () => {
+  reset();
+  stubWaterfall({ lrclib: { lyrics: '[ar:Fixture Band]\n[timestamp missing] Paper boats', source: 'lrclib', type: 'lrc', durationVerified: true } });
+  versionTimingFixture({ wordDuration: 192, lineDuration: null, wordTimes: [12, 81, 137, 179] });
+  const result = await LyricsEngine.search(SONG.artist, SONG.title, 240, false);
+  assert.equal(result.source, 'lrcred');
+  assert.equal(result.parsedLyrics.length, 4);
 });
 
 test('lrc.red 冷卻時存下的逐句結果，冷卻結束後會重新查一次；問過的就照常快取', async () => {

@@ -45,9 +45,10 @@ const traditionalToSimplified = OpenCC.Converter({ from: 'tw', to: 'cn' });
 
 // ─── 時長驗證閾值（±5 秒）───
 const DURATION_TOLERANCE = 5;
+const LRCRED_LINE_AGREEMENT_MS = 500;
 // 自動抓取與候選列表共用的來源順位。網易保留為最後備援，不搶使用者指定的五個來源。
 // lrcred（lrc.red）排最後：自動抓取時只在前面的來源都沒有逐字歌詞時才問它（見 _searchUncached），
-// 已經拿得到逐字歌詞的歌結果完全不變；它找到逐字版就取代逐句／純文字，找不到就照舊用原本的結果。
+// 已經拿得到逐字歌詞的歌結果完全不變；逐字版可升級逐句／純文字；已確認時長的逐句版不被對時不符的結果蓋過。
 const LYRICS_SOURCE_PRIORITY = Object.freeze([
   'betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'lrclib', 'netease', 'lrcred',
 ]);
@@ -497,6 +498,11 @@ class LyricsEngine {
       lrcredResult = null;
     }
     if (lrcredResult && lrcredResult.type === 'krc') {
+      // MV 片尾較長不等於剪輯不同；但逐字精度本身也不是錄音版本相同的證據。
+      if (heldLineResult?.durationVerified === true && lrcredResult.durationVerified === false
+          && this.shouldKeepVerifiedLineTiming(heldLineResult, lrcredResult)) {
+        return finish(heldLineResult);
+      }
       log.info(`✓ 找到歌詞 (來源: lrcred, 類型: krc)${heldLineResult ? `，取代 ${heldLineResult.source || '前面來源'} 的逐句版` : ''}`);
       log.perf('lyrics-lrcred', lrcredOutcome.durationMs, { query });
       return finish(lrcredResult);
@@ -519,6 +525,21 @@ class LyricsEngine {
     // 不會反映在任何統計裡。
     usageTelemetry.recordOutcome('lyrics', false, 'no_match');
     return null;
+  }
+
+  static shouldKeepVerifiedLineTiming(lineResult, wordResult) {
+    const lineParsed = this.parseByType(lineResult.lyrics, lineResult.type);
+    const text = (line) => (line.text || '').trim().replace(/\s+/g, ' ');
+    const lineLyrics = lineParsed.filter(line => text(line) && Number.isFinite(line.time));
+    if (lineLyrics.length < 3) return false;
+    const wordParsed = this.parseKrc(wordResult.lyrics);
+    const wordLyrics = wordParsed.filter(line => text(line) && Number.isFinite(line.time));
+    const lineOffset = lineParsed._lrcOffset ?? lineResult.lrcOffset ?? 0;
+    const wordOffset = wordParsed._lrcOffset ?? wordResult.lrcOffset ?? 0;
+    // 整份文字及句首均吻合才放行；只吻合前幾句可能是另一個剪輯。
+    return wordLyrics.length !== lineLyrics.length || lineLyrics.some((line, i) =>
+      text(line) !== text(wordLyrics[i])
+      || Math.abs((line.time - lineOffset) - (wordLyrics[i].time - wordOffset)) > LRCRED_LINE_AGREEMENT_MS);
   }
 
   /**
