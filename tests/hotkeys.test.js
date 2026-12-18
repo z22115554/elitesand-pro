@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const vm = require('node:vm');
 const H = require('../public/js/hotkeys');
 const desktop = require('../electron/global-hotkeys');
 const root = path.join(__dirname, '..');
@@ -77,6 +78,35 @@ test('single-key shortcuts never fire while typing in a field', () => {
   assert.equal(H.isTypingTarget({ tagName: 'DIV', isContentEditable: true }), true);
   assert.equal(H.isTypingTarget({ tagName: 'INPUT', type: 'range' }), false);
   assert.equal(H.isTypingTarget({ tagName: 'BUTTON' }), false);
+});
+
+test('Space leaves a focused playlist selection checkbox to the browser instead of toggling playback', () => {
+  let keydown;
+  const calls = [];
+  const row = { tagName: 'INPUT', type: 'checkbox', classList: { contains: (name) => name === 'pi-select' } };
+  const dom = {
+    playlist: { contains: (el) => el === row },
+    btnPlay: { click: () => calls.push('play') },
+    btnNext: { click: () => calls.push('next') },
+  };
+  const document = {
+    getElementById: () => null, querySelectorAll: () => [],
+    addEventListener(name, fn) { if (name === 'keydown') keydown = fn; },
+  };
+  const window = { Hotkeys: H, AppShared: { dom }, addEventListener() {} };
+  vm.runInNewContext(read('public/js/app-hotkeys.js'), { window, document, localStorage: { getItem: () => null } });
+  const press = (target, event = key('Space')) => keydown({
+    ...event, target, preventDefault() { calls.push('prevent'); }, stopPropagation() { calls.push('stop'); },
+  });
+  press(row);
+  press(row, { ...key('Space'), repeat: true });
+  assert.deepEqual(calls, []);
+  press(row, key('ArrowRight', { ctrl: true }));
+  assert.deepEqual(calls.splice(0), ['prevent', 'stop', 'next']);
+  for (const target of [{ tagName: 'BODY' }, { tagName: 'BUTTON' }, { ...row }]) {
+    press(target);
+    assert.deepEqual(calls.splice(0), ['prevent', 'stop', 'play']);
+  }
 });
 
 test('the desktop side only registers known actions with safe accelerators, reports keys taken by other apps, and persists', () => {

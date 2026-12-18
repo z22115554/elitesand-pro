@@ -120,6 +120,9 @@
     const typing = H.isTypingTarget(event.target);
     // 正在打字時，只有帶 Ctrl/Alt/Win 的組合鍵有效；空白鍵、方括號這類單鍵要留給輸入框。
     if (typing && !(parsed.mods.has('Ctrl') || parsed.mods.has('Alt') || parsed.mods.has('Meta'))) return;
+    // 在批次選取的勾選框上，空白鍵交給瀏覽器勾選，不要讓直播意外起播或暫停。
+    if (combo === 'Space' && event.target?.type === 'checkbox'
+        && event.target.classList?.contains('pi-select') && dom.playlist?.contains(event.target)) return;
     if (modalOpen()) return;
     const id = findInApp(combo);
     if (!id) return;
