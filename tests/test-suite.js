@@ -113,6 +113,7 @@ const STEPS = [
   ['--test', 'tests/moon-lanterns.test.js'],
   ['--test', 'tests/moon-event-cutoff.test.js'],
   ['--test', 'tests/hotkeys.test.js', 'tests/preview-layout.test.js', 'tests/setlist-layout-panel.test.js'],
+  ['--test', 'tests/obs-live-backdrop-role.test.js'],
   ['--test', 'tests/halloween-event.test.js'],
   ['--test', 'tests/halloween-interactions.test.js'],
   ['--test', 'tests/halloween-cauldron.test.js'],

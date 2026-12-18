@@ -124,17 +124,27 @@
     const items = (list.sceneItems || []).filter((item) => item.sceneItemEnabled !== false);
     const browserItems = items.filter((item) => item.inputKind === 'browser_source');
     const urlOf = new Map();
+    const backLyrics = new Set();
     for (const item of browserItems) {
       try {
         const settings = await obs.request('GetInputSettings', { inputName: item.sourceName });
-        urlOf.set(item.sourceName, String((settings.inputSettings || {}).url || ''));
-      } catch (_) { urlOf.set(item.sourceName, ''); }
+        const input = settings.inputSettings || {};
+        // 本機檔模式的 URL 不是在用的來源，不能用上次的 URL 來猜位置。
+        if (input.is_local_file === true) continue;
+        const url = new URL(String(input.url || ''), location.href);
+        urlOf.set(item.sourceName, url);
+        // /display?layer=back 只畫角色後方的裝飾；不應用它的位置去對齊前景歌詞。
+        if (url.pathname === '/display' && url.searchParams.get('layer') === 'back') {
+          backLyrics.add(item.sourceName);
+        }
+      } catch (_) { /* 未能確認 URL，保留固定名比對 */ }
     }
     for (const target of TARGETS) {
-      const byName = browserItems.find((item) => item.sourceName === target.name);
-      const byUrl = browserItems.find((item) => {
-        try { return new URL(urlOf.get(item.sourceName), location.href).pathname === target.path; } catch (_) { return false; }
-      });
+      const candidates = target.path === '/display'
+        ? browserItems.filter((item) => !backLyrics.has(item.sourceName))
+        : browserItems;
+      const byName = candidates.find((item) => item.sourceName === target.name);
+      const byUrl = candidates.find((item) => urlOf.get(item.sourceName)?.pathname === target.path);
       const item = byName || byUrl;
       let rect = null;
       if (item) {
