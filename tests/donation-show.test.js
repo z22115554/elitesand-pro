@@ -362,3 +362,54 @@ test("斗內演出上線：斗內分頁與觀眾演出卡片的開關都看得�
   const allItems = [...WhatsNew.UNRELEASED, ...WhatsNew.RELEASES.flatMap((r) => r.items)];
   assert.ok(allItems.some((item) => item.feature === "donation-show"), "更新說明要列斗內演出");
 });
+
+test('同一份斗內主題設定推播保留正在編輯的輸入節點，仍更新其他欄位與語言', () => {
+  const vm = require('node:vm');
+  const code = fs.readFileSync(path.join(__dirname, '../public/js/app-donation-show.js'), 'utf8');
+  const first = code.indexOf('  function label(key, fallback)');
+  const end = code.indexOf('  // 自訂標題：', first);
+  assert.ok(first >= 0 && end > first);
+  let locale = 'zh-TW';
+  const doc = { activeElement: null };
+  const tree = (tag) => ({
+    tag, children: [], dataset: {}, attrs: {},
+    classList: { add() {} },
+    append(...nodes) { this.children.push(...nodes); },
+    setAttribute(name, value) { this.attrs[name] = value; },
+    focus() { doc.activeElement = this; },
+    setSelectionRange() {},
+    findAll() { return [this, ...this.children.flatMap(child => child.findAll())]; },
+  });
+  doc.createElement = tree;
+  const list = tree('ul');
+  list.contains = (target) => list.findAll().includes(target);
+  list.replaceChildren = (...next) => { list.children = next; };
+  list.querySelectorAll = (selector) => list.findAll().filter(n => n.tag === 'input' &&
+    (selector.includes('donation-title') ? Object.hasOwn(n.dataset, 'donationTitle') : Object.hasOwn(n.dataset, 'donationTheme')));
+  list.querySelector = (selector) => list.findAll().find(n => selector === `[data-focus-key="${n.dataset.focusKey}"]`);
+  const scope = {
+    document: doc, window: { I18n: { current: () => locale } },
+    themeList: list, themes: [{ index: 8, tier: 'd4', name: 'A' }, { index: 9, tier: 'd4', name: 'B' }],
+    donations: { themeTitles: { '8': '原有標題', '9': '另一筆' } }, TITLE_MAX: 16, TITLE_THEMES: ['8', '9', '10'],
+    t: key => locale + ':' + key,
+  };
+  vm.runInNewContext(code.slice(first, end), scope);
+  scope.renderThemes();
+  const [current, peer] = list.querySelectorAll('input[data-donation-title]');
+  current.focus(); current.value = '草稿ㄕㄥ';
+  scope.donations = { themeTitles: { '8': '伺服器內容', '9': '更新的另一筆' }, themesOff: [9] };
+  scope.renderThemes();
+  const [stillCurrent, stillPeer] = list.querySelectorAll('input[data-donation-title]');
+  assert.equal(stillCurrent, current, 'replacing a focused native IME input ends composition');
+  assert.equal(doc.activeElement, current);
+  assert.equal(current.value, '草稿ㄕㄥ');
+  assert.equal(stillPeer, peer);
+  assert.equal(peer.value, '更新的另一筆');
+  assert.equal(list.querySelectorAll('input[data-donation-theme]')[1].checked, false);
+  doc.activeElement = null;
+  scope.renderThemes();
+  assert.equal(current.value, '伺服器內容');
+  locale = 'en';
+  scope.renderThemes();
+  assert.match(list.querySelectorAll('input[data-donation-title]')[0].attrs['aria-label'], /^en:/);
+});

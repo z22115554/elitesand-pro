@@ -156,10 +156,26 @@
     return text && text !== key ? text : fallback;
   }
 
+  let renderedThemes = null;
+  let renderedThemeLocale;
   function renderThemes() {
     if (!themeList || !themes) return;
     const off = new Set(Array.isArray(donations?.themesOff) ? donations.themesOff : []);
     const active = document.activeElement;
+    const locale = window.I18n?.current?.();
+    // 同一份選項的設定推播只更新欄位。換掉正在輸入的 DOM 會使輸入法結束組字並觸發 change。
+    if (renderedThemes === themes && renderedThemeLocale === locale) {
+      themeList.querySelectorAll('input[data-donation-theme]').forEach((box) => {
+        const checked = !off.has(Number(box.dataset.donationTheme));
+        if (box.checked !== checked) box.checked = checked;
+      });
+      themeList.querySelectorAll('input[data-donation-title]').forEach((input) => {
+        if (input === active) return;
+        const title = String(donations?.themeTitles?.[input.dataset.donationTitle] || '');
+        if (input.value !== title) input.value = title;
+      });
+      return;
+    }
     const focused = active?.dataset?.focusKey || '';
     // 正在打字的標題欄不要被廣播蓋掉：保留打到一半的字與游標位置
     const typing = active?.dataset?.donationTitle != null && themeList.contains(active)
@@ -215,6 +231,8 @@
       }
       return item;
     }));
+    renderedThemes = themes;
+    renderedThemeLocale = locale;
     if (focused) {
       const target = themeList.querySelector(`[data-focus-key="${focused}"]`);
       target?.focus();
