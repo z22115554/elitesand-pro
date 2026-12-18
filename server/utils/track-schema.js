@@ -123,6 +123,8 @@ function sanitizeManualLyrics(value) {
     parsedLyrics: sanitizeParsedLyrics(value.parsedLyrics),
     source: text(value.source, 40, 'manual'),
     timestamp: finite(value.timestamp, Date.now(), 0, Number.MAX_SAFE_INTEGER),
+    // 匯回時間軸編輯過的歌單時，保留自動對時／重洗要略過的標記。
+    ...(value.edited === true ? { edited: true } : {}),
   };
 }
 

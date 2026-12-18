@@ -1097,6 +1097,33 @@ test('shared drag reorder uses rows’ current positions, and input outside a ha
   }
 });
 
+test('playlist backup round-trip preserves only an explicit manual timeline edit flag', () => {
+  const { state } = loadState();
+  state.playState.playlist = [{ id: 'timed', entryId: 'first', title: 'Timed' }];
+  state.manualLyricsCache.set('timed', {
+    lyrics: '[00:05.53]First', lyricsType: 'lrc', source: 'manual', edited: true,
+    parsedLyrics: [{ time: 5630, text: 'First' }],
+  });
+  let saved;
+  const f = playlistHandlers({ state, store: {
+    save(_name, data) { saved = JSON.stringify(data); return 'timeline.json'; },
+    load() { return JSON.parse(saved); },
+  } });
+  assert.equal(f.send('playlist:export-save', 'Timeline').ok, true);
+  state.manualLyricsCache.clear();
+  assert.equal(f.send('playlist:import-saved', 'timeline.json').ok, true);
+  const restored = state.manualLyricsCache.get('timed');
+  assert.equal(restored.edited, true);
+  assert.equal(restored.parsedLyrics[0].time, 5630);
+  for (const edited of [undefined, false, 'true', 1, {}]) {
+    const data = JSON.parse(saved);
+    if (edited === undefined) delete data.playlist[0].manualLyrics.edited;
+    else data.playlist[0].manualLyrics.edited = edited;
+    assert.equal(f.send('playlist:import', data).ok, true);
+    assert.equal(state.manualLyricsCache.get('timed').edited, undefined);
+  }
+});
+
 test('playlist backups restore a deliberately set zero lyric offset without reinterpreting legacy zeroes', () => {
   const { state } = loadState();
   state.playState.playlist = [
