@@ -247,6 +247,7 @@ module.exports = function socketHandler(io, {
   // ─── 音檔遺失後掛回同一筆紀錄（YouTube 重新下載／本機重新匯入），同樣寫回 playState（鐵則 17）───
   require('../services/audio-restore').wireDependencies({
     io,
+    onLocalAudioRestored: (restore) => songRequestRelayService?.notifyLocalAudioRestored?.(restore),
     playState: ctx.playState,
     persistState: ctx.persistState,
     broadcastState: ctx.broadcastState,

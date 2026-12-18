@@ -470,6 +470,61 @@ test('重新匯入走 PIN 存取控制：設了 PIN 沒帶就擋', async () => {
   assert.match(source, /router\.post\('\/library\/:id\/reattach', requirePin/);
 });
 
+test('重新匯入已公開收藏裡的缺檔：成功才合併刷新；推送時以當下可公開的歌曲為準', async () => {
+  const { SongRequestRelayService } = require('../server/services/song-request-relay-service');
+  const ids = ['revive-a', 'revive-b', 'revive-c'];
+  const jobs = [], sent = [];
+  const relay = new SongRequestRelayService({
+    store: { load: () => ({ enabled: true, publishedPlaylistId: 'chosen' }) },
+    savedPlaylists: { get: (id) => id === 'chosen' ? { trackIds: ids.slice(0, 2) } : null },
+    bgmPlaylist: { list: () => [ids[1]] },
+    timers: { setTimeout(fn, ms) { assert.equal(ms, 2000); jobs.push(fn); return {}; } },
+  });
+  relay.connected = true;
+  relay.ws = { send: (raw) => sent.push(JSON.parse(raw)) };
+  audioRestore.wireDependencies({ onLocalAudioRestored: (event) => relay.notifyLocalAudioRestored(event) });
+  const AudioProcessor = require('../server/services/audio-processor');
+  const measure = AudioProcessor.measureLoudnessQueued;
+  AudioProcessor.measureLoudnessQueued = async () => -15;
+  try {
+    for (const id of ids) libraryStore.rememberImport({ id, title: id, source: 'local', filename: id + '.wav', duration: 3 });
+    await withServer(async (base) => {
+      assert.equal((await postFile(base, ids[0], 10)).body.code, 'DURATION_MISMATCH');
+      assert.equal((await postFile(base, ids[2], 3)).status, 200);
+      assert.equal(jobs.length, 0, '未確認或不在已公開收藏不排程');
+      assert.equal((await postFile(base, ids[1], 3)).status, 200);
+      assert.equal((await postFile(base, ids[0], 3)).status, 200);
+      assert.equal(jobs.length, 1);
+      jobs.shift()();
+      assert.equal(sent.length, 1);
+      assert.deepEqual(sent[0].tracks, [{ id: ids[0], title: ids[0], artist: '', duration: 3 }]);
+      assert.equal((await postFile(base, ids[0], 3)).body.code, 'AUDIO_NOT_MISSING');
+      assert.equal(jobs.length, 0);
+      remove(libraryStore.peekEntry(ids[0]).filename);
+      assert.equal((await postFile(base, ids[0], 3)).status, 200);
+      remove(libraryStore.peekEntry(ids[0]).filename);
+      jobs.shift()();
+      assert.equal(sent.length, 1, '送出前又遺失，不多送');
+      remove(libraryStore.peekEntry(ids[1]).filename);
+      assert.equal((await postFile(base, ids[1], 3)).status, 200);
+      jobs.shift()();
+      assert.equal(sent.length, 1, '只補回待機音樂不重送');
+      for (const first of [true, false]) {
+        remove(libraryStore.peekEntry(ids[1]).filename);
+        if (first) relay.notifyCatalogMayHaveChanged();
+        assert.equal((await postFile(base, ids[1], 3)).status, 200);
+        if (!first) relay.notifyCatalogMayHaveChanged();
+        assert.equal(jobs.length, 1);
+        jobs.shift()();
+      }
+      assert.deepEqual(sent.slice(1).map((event) => event.tracks), [[], []], '真正的歌單更新不被補檔條件吞掉');
+    });
+  } finally {
+    AudioProcessor.measureLoudnessQueued = measure;
+    audioRestore.wireDependencies(null);
+  }
+});
+
 // ═══ 5. 失敗分類 ═══
 
 test('失敗原因分開處理：影片下架／私人／地區、沒有網路、yt-dlp 要更新、工具沒裝、登入、限流、取消', () => {

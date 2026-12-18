@@ -118,6 +118,7 @@ class SongRequestRelayService {
     this.reconnectTimer = null;
     this.connectWatchdog = null;
     this.catalogPushTimer = null;
+    this.catalogRestores = null;
     this.started = false;
     this.stopped = true;
     this._qrDataUrl = '';
@@ -247,6 +248,15 @@ class SongRequestRelayService {
     this._scheduleCatalogPush();
     this._emitStatus();
     return { ok: true, ...this.getStatus() };
+  }
+
+  // 僅補回已公開收藏內真正缺失的音檔；既有整庫、重掛與重新下載流程不在此列。
+  notifyLocalAudioRestored({ trackId, filename, previousFilename }) {
+    const id = this.state.publishedPlaylistId;
+    if (!this.connected || !this.ws || !this.state.enabled || !id || id === ALL_CATALOG_PLAYLIST_ID) return;
+    if (!this.savedPlaylists.get(id)?.trackIds?.includes(trackId)) return;
+    if (previousFilename && this.libraryStore.audioExists(previousFilename)) return;
+    this._scheduleCatalogPush({ trackId, filename });
   }
 
   /** 歌單／媒體庫內容變動時呼叫，debounce 後重推快照。 */
@@ -603,18 +613,31 @@ class SongRequestRelayService {
     return tracks;
   }
 
-  _scheduleCatalogPush() {
+  _scheduleCatalogPush(restore = null) {
+    // 一般更新（含改選歌單）仍優先。只因補檔排程時，合併同一批，送出前再核對可公開項目。
+    if (!restore) this.catalogRestores = null;
+    else {
+      if (!this.catalogPushTimer) this.catalogRestores = new Map();
+      this.catalogRestores?.set(restore.trackId, { filename: restore.filename, ws: this.ws });
+    }
     if (this.catalogPushTimer) return;
     this.catalogPushTimer = this.timers.setTimeout(() => {
       this.catalogPushTimer = null;
-      this._pushCatalogNow();
+      const restores = this.catalogRestores;
+      this.catalogRestores = null;
+      this._pushCatalogNow(restores);
     }, CATALOG_PUSH_DEBOUNCE_MS);
     if (typeof this.catalogPushTimer.unref === 'function') this.catalogPushTimer.unref();
   }
 
-  _pushCatalogNow() {
+  _pushCatalogNow(restores = null) {
     if (!this.connected || !this.ws) return;
     const tracks = this._buildCatalog();
+    if (restores && !tracks.some(({ id }) => {
+      const restored = restores.get(id);
+      return restored && restored.ws === this.ws && this._peekEntry(id)?.filename === restored.filename
+        && this.libraryStore.audioExists(restored.filename);
+    })) return;
     try {
       this.ws.send(JSON.stringify({ type: 'catalog', tracks, updatedAt: Date.now() }));
     } catch (err) {

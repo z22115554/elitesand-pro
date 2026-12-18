@@ -187,6 +187,10 @@ function applyRestoredAudio(trackId, { filename, duration = 0, loudnessLufs, pre
       emitToControlClients(deps.io, 'library:list', libraryStore.getLibrarySummary());
       emitToControlClients(deps.io, 'audio:restored', result);
     }
+    if (via === 'reimport' && Number.isFinite(duration) && duration > 0) {
+      try { deps.onLocalAudioRestored?.({ trackId: id, filename, previousFilename: prev.filename }); }
+      catch (_) { log.warn('補回音檔後無法通知公開歌單更新'); }
+    }
   }
   log.info(`已掛回音檔 id=${id} via=${via}${durationCheck.mismatch ? `（長度不同：${durationCheck.previous}s → ${durationCheck.current}s）` : ''}`);
   return result;
