@@ -196,3 +196,88 @@ test('舊查詢在等轉繁字典時也不能蓋掉新的音高', async () => {
   assert.equal(f.ctx.guideState.algorithm, 'new');
   assert.deepEqual(f.actions, [['setGuide', 'song']]);
 });
+
+function editedGuide() {
+  const f = fixture({ status: 'ready', progress: 100, algorithm: 'yin' });
+  const guide = { trackId: 'song', guideId: 'g1', notes: [{ midi: 63 }] };
+  f.ctx.visible = true;
+  f.ctx.snapshot = { valid: true, track: { id: 'song' }, playing: false };
+  f.ctx.engine.getGuide = () => guide;
+  f.ctx.feedback.reset = () => f.actions.push('reset');
+  f.ctx.renderGuideState();
+  return f;
+}
+
+const edited = { ok: true, status: 'stale', reason: 'lyrics-changed' };
+const sameGuide = { ok: true, status: 'ready', guide: { trackId: 'song', guideId: 'g1' } };
+
+test('returning idle after edits checks one local guide, shows rebuild, and recognizes undo without resetting the take', async () => {
+  const f = editedGuide(), c = f.ctx;
+  c.noteGuideEdit({ trackId: 'other' });
+  await c.checkEditedGuide();
+  assert.deepEqual(f.calls, []);
+  c.noteGuideEdit({ trackId: 'song', offset: 500 });
+  c.noteGuideEdit({ trackId: 'song', lyrics: 'new' });
+  assert.deepEqual(f.calls, []);
+  f.reply(200, edited);
+  await c.checkEditedGuide();
+  assert.equal(f.ui.status.textContent, 'practice.guideStale');
+  assert.equal(f.ui.build.hidden, false);
+  await c.checkEditedGuide();
+  assert.deepEqual(f.calls, [['/api/practice/guides/song', 'GET']]);
+  c.noteGuideEdit({ trackId: 'song' });
+  f.reply(200, sameGuide);
+  await c.checkEditedGuide();
+  assert.equal(f.ui.build.hidden, true);
+  assert.equal(c.guideState.status, 'ready');
+  assert.deepEqual(f.actions, []);
+});
+
+test('a playing, active-input or hidden page does not inspect or replace a guide', async () => {
+  const f = editedGuide(), c = f.ctx;
+  c.noteGuideEdit({ trackId: 'song' });
+  c.snapshot.playing = true;
+  await c.checkEditedGuide();
+  c.snapshot.playing = false;
+  c.detector.mode = 'demo';
+  await c.checkEditedGuide();
+  c.detector.mode = 'off';
+  c.visible = false;
+  await c.checkEditedGuide();
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.actions, []);
+});
+
+test('a late edit check cannot replace the current playback, source, song, view, or a newer edit', async () => {
+  for (const interrupt of [
+    c => { c.snapshot = { ...c.snapshot, playing: true }; },
+    c => { c.detector.sourceRevision = 2; },
+    c => { c.trackId = 'b'; c.guideState = { status: 'ready' }; },
+    c => { c.visible = false; },
+    c => { c.noteGuideEdit({ trackId: 'song', offset: 0 }); },
+  ]) {
+    const f = editedGuide(), c = f.ctx;
+    c.noteGuideEdit({ trackId: 'song' });
+    const reply = f.defer(), pending = c.checkEditedGuide();
+    assert.equal(f.calls.length, 1);
+    interrupt(c);
+    reply(edited);
+    await pending;
+    assert.equal(c.guideState.status, 'ready');
+    assert.equal(f.ui.build.hidden, true);
+    assert.deepEqual(f.actions, []);
+  }
+});
+
+test('only a confirmed lyrics change prompts a rebuild; failed checks keep the old guide and allow another check', async () => {
+  const f = editedGuide(), c = f.ctx;
+  c.noteGuideEdit({ trackId: 'song' });
+  for (const [status, body] of [[500, {}], [200, { ...edited, ok: false }], [200, { ...edited, reason: 'other' }], [200, sameGuide]]) {
+    f.reply(status, body);
+    await c.checkEditedGuide();
+    assert.equal(f.ui.build.hidden, true);
+  }
+  await c.checkEditedGuide();
+  assert.equal(f.calls.length, 4);
+  assert.deepEqual(f.actions, []);
+});

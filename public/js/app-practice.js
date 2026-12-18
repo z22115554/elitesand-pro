@@ -222,6 +222,36 @@
 
   let guideLookupRevision = 0;
 
+  // 只記下已收到的異動。重返練唱時才問伺服器；不在演唱中重載音軌或清除成績。
+  let guideViewRevision = 0;
+  function noteGuideEdit(update) {
+    if (!trackId || String(update?.trackId) !== trackId || guideState.lookup) return;
+    if (guideState.status === 'ready' || guideState.staleLyrics) {
+      guideState = { ...guideState, checkLyrics: true };
+    }
+  }
+
+  async function checkEditedGuide() {
+    if (!guideState.checkLyrics || !visible || !snapshot?.valid || snapshot.playing !== false
+        || String(snapshot.track?.id) !== trackId || detector.mode !== 'off' || feedback.isLooping?.()) return;
+    const guide = engine.getGuide();
+    if (!guide || guide.trackId !== trackId) return;
+    const state = guideState, playback = snapshot, source = detector.sourceRevision;
+    const view = guideViewRevision, lookup = guideLookupRevision;
+    let result;
+    try {
+      result = await request(`/guides/${encodeURIComponent(trackId)}`);
+    } catch (_) { return; } // 沒有確認：沿用原音軌，等下一次進入再查。
+    if (state !== guideState || view !== guideViewRevision || lookup !== guideLookupRevision
+        || playback !== snapshot || source !== detector.sourceRevision || guide !== engine.getGuide()
+        || !visible || detector.mode !== 'off' || feedback.isLooping?.() || result?.ok !== true) return;
+    const stale = result.status === 'stale' && result.reason === 'lyrics-changed';
+    if (!stale && !(result.status === 'ready' && guide.guideId && result.guide?.guideId === guide.guideId
+        && result.guide.trackId === trackId)) return;
+    guideState = { ...state, checkLyrics: false, staleLyrics: stale, status: stale ? 'stale' : 'ready' };
+    if (state.status !== guideState.status) renderGuideState();
+  }
+
   async function loadGuide(id, token) {
     if (token !== guideToken) return;
     // Navigating back can start a new lookup for the same song without changing the track token.
@@ -1244,17 +1274,22 @@
     });
 
     document.addEventListener('view:change', (e) => {
+      const wasVisible = visible;
       visible = e.detail && e.detail.view === 'practice';
+      if (visible !== wasVisible) guideViewRevision++;
       renderObsUrls(); // 設定頁也有這個網址
       if (!visible) return;
       renderKey();
       feedback.refresh();
       checkModel();
       if (trackId && ['loading', 'none'].includes(guideState.status)) loadGuide(trackId, guideToken);
+      else if (!wasVisible) checkEditedGuide();
     });
     window.addEventListener('i18n:change', translate);
 
     if (typeof SocketClient !== 'undefined') {
+      SocketClient.on('lyrics:updated', noteGuideEdit);
+      SocketClient.on('offset:update', noteGuideEdit);
       SocketClient.on('practice:style', (style) => applyStyle(style));
       SocketClient.on('connection-change', (connected) => {
         if (!connected) return;
