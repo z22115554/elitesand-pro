@@ -440,6 +440,7 @@
     panel: document.getElementById('pt-notes'),
     close: document.getElementById('pt-notes-close'),
     song: document.getElementById('pt-notes-song'),
+    retry: document.getElementById('pt-notes-retry'),
     status: document.getElementById('pt-notes-status'),
     orphans: document.getElementById('pt-notes-orphans'),
     orphanList: document.getElementById('pt-notes-orphan-list'),
@@ -449,6 +450,7 @@
   let notesRequestSeq = 0;
   let notesSongVisit = 0;
   let notesWriteSeq = 0;
+  let songNoteRead = '';
   let songNoteTimer = null;
   let songNoteDirty = false;
   let lineNoteEditor = null;
@@ -512,7 +514,7 @@
     if (item) {
       return `<div class="pt-line-note" data-note-index="${i}" title="${escapeHtml(t('prompter.notes.editTitle'))}">${escapeHtml(item.note)}</div>`;
     }
-    if (currentTrackId == null) return '';
+    if (currentTrackId == null || songNoteRead) return '';
     return `<button type="button" class="pt-line-note-add" data-note-index="${i}" title="${escapeHtml(t('prompter.notes.addTitle'))}">${escapeHtml(t('prompter.notes.add'))}</button>`;
   }
 
@@ -524,7 +526,9 @@
     const hasTrack = currentTrackId != null;
     if (notesDom.song) {
       notesDom.song.disabled = !hasTrack;
-      notesDom.song.placeholder = t(hasTrack ? 'prompter.notes.songPlaceholder' : 'prompter.notes.noTrack');
+      notesDom.song.readOnly = !!songNoteRead;
+      notesDom.song.placeholder = t(songNoteRead || (hasTrack ? 'prompter.notes.songPlaceholder' : 'prompter.notes.noTrack'));
+      if (notesDom.retry) notesDom.retry.hidden = songNoteRead !== 'prompter.notes.readFailed';
       if (!songNoteDirty && document.activeElement !== notesDom.song) notesDom.song.value = notes.songNote || '';
     }
     const list = orphans || matchLineNotes().orphans;
@@ -567,6 +571,7 @@
     renderNotesPanel();
   }
   notesDom.song?.addEventListener('input', () => {
+    if (songNoteRead) return;
     songNoteDirty = true;
     setNotesStatus('prompter.notes.saving');
     if (songNoteTimer) clearTimeout(songNoteTimer);
@@ -596,39 +601,56 @@
     songNoteDirty = false;
     setNotesStatus('');
     if (notesDom.song) notesDom.song.value = '';
-    renderNotesPanel([]);
-    if (next == null) return;
-    const seq = ++notesRequestSeq;
-    SocketClient.sendWithCallback('song-notes:get', { trackId: next }, (res) => {
-      if (seq !== notesRequestSeq || !res || !res.ok) return;
-      notes = { songNote: res.notes.songNote || '', lines: Array.isArray(res.notes.lines) ? res.notes.lines : [] };
-      renderLyricsSkeleton();
-      updateLyricsHighlight();
-    });
+    songNoteRead = next == null ? '' : 'prompter.notes.reading';
+    if (next == null) renderNotesPanel([]);
+    else refreshNotes();
   }
-
-  // 斷線重連後重抓一次：斷線期間的請求可能沒回來，或別台裝置在這段時間改過筆記。
+  function completeNoteSnapshot(value) {
+    return typeof value?.songNote === 'string' && Array.isArray(value.lines);
+  }
+  function applyNotes(value) {
+    notes.lines = Array.isArray(value.lines) ? value.lines : [];
+    if (songNoteRead) {
+      // 焦點可能還留在上一首的輸入框。第一次載入必須顯示新歌原文，之後的同步才保護正在編輯的內容。
+      songNoteRead = '';
+      notes.songNote = value.songNote;
+      if (notesDom.song) notesDom.song.value = notes.songNote;
+    } else if (!songNoteDirty && document.activeElement !== notesDom.song) notes.songNote = value.songNote || '';
+    renderLyricsSkeleton();
+    updateLyricsHighlight();
+  }
   function refreshNotes() {
     if (notesTrackId == null) return;
     const trackId = notesTrackId;
     const seq = ++notesRequestSeq;
+    if (songNoteRead) {
+      songNoteRead = 'prompter.notes.reading';
+      renderNotesPanel([]);
+    }
     SocketClient.sendWithCallback('song-notes:get', { trackId }, (res) => {
-      if (seq !== notesRequestSeq || trackId !== notesTrackId || !res || !res.ok) return;
-      notes.lines = Array.isArray(res.notes.lines) ? res.notes.lines : [];
-      if (!songNoteDirty && document.activeElement !== notesDom.song) notes.songNote = res.notes.songNote || '';
-      renderLyricsSkeleton();
-      updateLyricsHighlight();
+      if (seq !== notesRequestSeq || trackId !== notesTrackId) return;
+      if (!res?.ok || res.trackId == null || String(res.trackId) !== trackId || !completeNoteSnapshot(res.notes)) {
+        if (songNoteRead) {
+          songNoteRead = 'prompter.notes.readFailed';
+          renderNotesPanel([]);
+        }
+        return;
+      }
+      applyNotes(res.notes);
     });
   }
+  notesDom.retry?.addEventListener('click', () => {
+    if (songNoteRead === 'prompter.notes.readFailed') refreshNotes();
+  });
   SocketClient.on('connection-change', (connected) => { if (connected) refreshNotes(); });
 
-  // 別台裝置（或面板）改了同一首的筆記：直接換；正在打字的整首筆記不被蓋掉。
   SocketClient.on('song-notes:updated', (data) => {
     if (!data || String(data.trackId) !== notesTrackId || !data.notes) return;
-    notes.lines = Array.isArray(data.notes.lines) ? data.notes.lines : [];
-    if (!songNoteDirty && document.activeElement !== notesDom.song) notes.songNote = data.notes.songNote || '';
-    renderLyricsSkeleton();
-    updateLyricsHighlight();
+    if (songNoteRead) {
+      if (!completeNoteSnapshot(data.notes)) return;
+      notesRequestSeq++;
+    }
+    applyNotes(data.notes);
   });
 
   // 點「＋ 筆記」或既有的逐句筆記：原地改，Enter 存、Esc 取消、清空＝刪除。

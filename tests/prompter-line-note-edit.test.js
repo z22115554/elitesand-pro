@@ -5,9 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-test('跟唱視圖：同步同一份歌詞或其他筆記時保留逐句筆記輸入，不覆蓋別句', {
+const browserOptions = {
   skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 60000,
-}, async (t) => {
+};
+
+async function openPrompter(t) {
   const { chromium } = require('playwright');
   const executablePath = process.env.ELITESAND_TEST_BROWSER;
   const browser = await chromium.launch({
@@ -33,18 +35,25 @@ test('跟唱視圖：同步同一份歌詞或其他筆記時保留逐句筆記�
     const listeners = new Map();
     const byId = {
       A: { songNote: '', lines: [{ time: 1000, text: 'First line', note: 'Initial' }] },
-      B: { songNote: '', lines: [] },
+      B: { songNote: 'B: keep this', lines: [{ time: 1000, text: 'First line', note: 'B first' }] },
     };
     window.saves = [];
+    window.pendingReads = [];
     window.SocketClient = {
       init() {},
       on(event, handler) { listeners.set(event, handler); },
       send() {},
       sendWithCallback(event, data, callback) {
-        if (event === 'song-notes:get') return callback({ ok: true, trackId: data.trackId, notes: structuredClone(byId[data.trackId]) });
+        if (event === 'song-notes:get') {
+          const reply = { ok: true, trackId: data.trackId, notes: structuredClone(byId[data.trackId]) };
+          if (window.deferReads) window.pendingReads.push((ok = true) => callback(ok ? reply : null));
+          else callback(reply);
+          return;
+        }
         if (event !== 'song-notes:set') return;
         window.saves.push(structuredClone(data));
-        byId[data.trackId] = { ...byId[data.trackId], lines: structuredClone(data.lines) };
+        if ('lines' in data) byId[data.trackId].lines = structuredClone(data.lines);
+        if ('songNote' in data) byId[data.trackId].songNote = data.songNote;
         listeners.get('song-notes:updated')({ trackId: data.trackId, notes: structuredClone(byId[data.trackId]) });
         callback({ ok: true, trackId: data.trackId, notes: structuredClone(byId[data.trackId]) });
       },
@@ -65,6 +74,55 @@ test('跟唱視圖：同步同一份歌詞或其他筆記時保留逐句筆記�
     };
   });
   await page.goto(origin + '/prompter.html');
+  return { page, errors };
+}
+
+test('跟唱視圖：筆記框保持焦點換歌，先讀新歌原文再開放編輯，讀失敗可重試', browserOptions, async (t) => {
+  const { page, errors } = await openPrompter(t);
+  const note = page.locator('#pt-notes-song');
+  const retry = page.locator('#pt-notes-retry');
+  await page.evaluate(() => window.syncTrack('A'));
+  await note.fill('A draft');
+  await page.evaluate(() => { window.deferReads = true; window.syncTrack('B'); });
+  assert.equal(await note.isEditable(), false);
+  assert.equal(await page.locator('.pt-line-note-add').count(), 0);
+  await note.press('x');
+  assert.equal(await note.inputValue(), '');
+  await page.evaluate(() => window.pendingReads.shift()());
+  assert.equal(await note.evaluate(el => el === document.activeElement), true);
+  assert.equal(await note.inputValue(), 'B: keep this');
+  await note.press('End');
+  await page.keyboard.insertText(' + add');
+  await note.blur();
+  assert.deepEqual(await page.evaluate(() => window.saves), [
+    { trackId: 'A', songNote: 'A draft' }, { trackId: 'B', songNote: 'B: keep this + add' },
+  ]);
+
+  await page.evaluate(() => {
+    window.syncTrack('A');
+    window.syncTrack('B');
+    window.pendingReads[1](false);
+    window.pendingReads[0]();
+  });
+  assert.equal(await note.isEditable(), false);
+  assert.equal(await retry.isVisible(), true);
+  assert.equal(await page.locator('.pt-line-note-add').count(), 0);
+  await retry.click();
+  await page.evaluate(() => window.pendingReads[2]());
+  assert.equal(await note.isEditable(), true);
+  assert.equal(await note.inputValue(), 'B: keep this + add');
+  assert.equal(await page.evaluate(() => window.saves.length), 2);
+  assert.deepEqual(await page.locator('.pt-line-note').allTextContents(), ['B first']);
+  await page.locator('.pt-line-note-add[data-note-index="1"]').click();
+  const added = page.locator('.pt-line-note-input');
+  await added.fill('B second');
+  await added.press('Enter');
+  assert.deepEqual(await page.evaluate(() => window.saves.at(-1)?.lines.map(x => x.note)), ['B first', 'B second']);
+  assert.deepEqual(errors, []);
+});
+
+test('跟唱視圖：同步同一份歌詞或其他筆記時保留逐句筆記輸入，不覆蓋別句', browserOptions, async (t) => {
+  const { page, errors } = await openPrompter(t);
   assert.deepEqual(errors, []);
   await page.evaluate(() => window.syncTrack('A'));
 
