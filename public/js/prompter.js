@@ -452,6 +452,7 @@
   let songNoteTimer = null;
   let songNoteDirty = false;
   let lineNoteEditor = null;
+  let xieyinEditor = null;
 
   // 側欄開關：寬視窗記在這台裝置（預設開）；窄視窗（例如置頂縮小）預設收起，只在這次開著。
   const NOTES_OPEN_KEY = 'elitesand.prompter.notesOpen';
@@ -677,7 +678,24 @@
     input.addEventListener('click', (ev) => ev.stopPropagation());
   }
 
+  function ownsXieyinInput(editor) {
+    const { trackId, entryId, index, time, source, original, input } = editor;
+    const line = parsedLines[index];
+    return trackId != null && trackId === currentTrackId && entryId === currentEntryId &&
+      appearance.showXieyin && input.isConnected && line && line.time === time &&
+      line.text === source && line.xieyin === original;
+  }
+
   function renderLyricsSkeleton() {
+    if (xieyinEditor) {
+      // 無關的歌單和筆記推播不能讓輸入框失焦。真換歌／換句時先撤銷舊輸入，
+      // 避免 innerHTML 移除焦點後的 blur 把打到一半的字存到新歌曲。
+      if (ownsXieyinInput(xieyinEditor)) {
+        renderNotesPanel();
+        return;
+      }
+      xieyinEditor = null;
+    }
     if (lineNoteEditor) {
       const { trackId, lines, input } = lineNoteEditor;
       // 同一份歌詞的推播可更新資料，但不能重建正在輸入的 DOM（焦點、選取與輸入法）。
@@ -774,6 +792,9 @@
     const lineTime = Number(xieyinEl.dataset.lineTime);
     if (!Number.isFinite(lineTime)) return;
     const originalText = xieyinEl.textContent;
+    const index = Number(xieyinEl.closest('.pt-line')?.dataset.index);
+    const owner = parsedLines[index];
+    if (!owner || owner.time !== lineTime || currentTrackId == null) return;
     xieyinEl.classList.add('pt-line-xieyin-editing');
     xieyinEl.textContent = '';
     const input = document.createElement('input');
@@ -783,6 +804,9 @@
     input.placeholder = t('prompter.xieyinEditPlaceholder');
     input.maxLength = 500;
     xieyinEl.appendChild(input);
+    const editor = { trackId: currentTrackId, entryId: currentEntryId, index, time: lineTime,
+      source: owner.text, original: originalText, input };
+    xieyinEditor = editor;
     input.focus();
     input.select();
 
@@ -790,16 +814,19 @@
     const finish = (save) => {
       if (settled) return;
       settled = true;
-      if (save) {
+      if (xieyinEditor !== editor) return;
+      xieyinEditor = null;
+      if (save && ownsXieyinInput(editor)) {
         const newValue = input.value.trim();
-        if (newValue !== originalText && currentTrackId != null) {
-          SocketClient.send('xieyin:override', { trackId: currentTrackId, lineTime, xieyin: newValue });
+        if (newValue !== originalText) {
+          SocketClient.send('xieyin:override', { trackId: editor.trackId, lineTime, xieyin: newValue });
           // 樂觀更新：伺服器稍後回來的 xieyin:overridden 會是同一個值，不會抖動。
           const line = parsedLines.find((l) => l.time === lineTime);
           if (line) line.xieyin = newValue;
         }
       }
       renderLyricsSkeleton();
+      updateLyricsHighlight();
     };
     input.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }

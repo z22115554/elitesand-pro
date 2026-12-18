@@ -95,3 +95,99 @@ test('跟唱視圖：同步同一份歌詞或其他筆記時保留逐句筆記�
   assert.equal(await page.evaluate(() => window.saves.length), 1, '換歌不會把未確認內容送給 B');
   assert.deepEqual(errors, []);
 });
+
+for (const trigger of ['track','rerender','new-text','remote','escape','blur','stop']) {
+test(`跟唱視圖：未送出的諧音草稿 ${trigger}`, {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 60000,
+}, async (t) => {
+  const { chromium } = require('playwright');
+  const executablePath = process.env.ELITESAND_TEST_BROWSER;
+  const browser = await chromium.launch({
+    ...(executablePath ? { executablePath } : {}),
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1250, height: 860 }, reducedMotion: 'reduce' });
+  const origin = 'http://prompter-note.test';
+  const files = new Set(['/prompter.html', '/js/shared-utils.js', '/js/playlist-state.js', '/js/i18n.js',
+    '/js/prompter.js', '/css/base.css', '/css/prompter.css']);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (!files.has(url.pathname)) return route.fulfill({ status: 204 });
+    const contentType = url.pathname.endsWith('.js') ? 'application/javascript' :
+      url.pathname.endsWith('.css') ? 'text/css' : 'text/html';
+    return route.fulfill({ body: fs.readFileSync(path.join(__dirname, '../public', url.pathname)), contentType });
+  });
+  await page.addInitScript(() => {
+    const listeners = new Map();
+    const byId = {
+      A: { songNote: '', lines: [{ time: 1000, text: 'First line', note: 'Initial' }] },
+      B: { songNote: '', lines: [] },
+    };
+    window.saves = [];
+    window.fire = (name,payload) => listeners.get(name)(payload);
+    window.SocketClient = {
+      init() {},
+      on(event, handler) { listeners.set(event, handler); },
+      send(event,data) { if (event==='xieyin:override') window.saves.push(structuredClone(data)); },
+      sendWithCallback(event, data, callback) {
+        if (event === 'song-notes:get') return callback({ ok: true, trackId: data.trackId, notes: structuredClone(byId[data.trackId]) });
+        if (event !== 'song-notes:set') return;
+        window.saves.push(structuredClone(data));
+        byId[data.trackId] = { ...byId[data.trackId], lines: structuredClone(data.lines) };
+        listeners.get('song-notes:updated')({ trackId: data.trackId, notes: structuredClone(byId[data.trackId]) });
+        callback({ ok: true, trackId: data.trackId, notes: structuredClone(byId[data.trackId]) });
+      },
+    };
+    window.syncTrack = (id, secondText = 'Second line') => {
+      const track = {
+        id, entryId: 'entry-' + id, title: id,
+        parsedLyrics: [{ time: 1000, text: 'First line', xieyin:'First reading' }, { time: 4000, text: secondText, xieyin:'Second reading' }],
+      };
+      listeners.get('state:sync')({ playlist: [track], currentTrack: track, isPlaying: false, currentTime: 1.2 });
+    };
+    window.updateNoteFromOtherPanel = () => {
+      byId.A.lines = [
+        { time: 1000, text: 'First line', note: 'Remote first' },
+        { time: 4000, text: 'Second line', note: 'Remote second' },
+      ];
+      listeners.get('song-notes:updated')({ trackId: 'A', notes: structuredClone(byId.A) });
+    };
+  });
+  await page.goto(origin + '/prompter.html');
+  assert.deepEqual(errors, []);
+  await page.evaluate(() => window.syncTrack('A'));
+
+
+  await page.locator('#pt-settings-btn').click();
+  if (!await page.locator('#pt-set-xieyin').isChecked()) await page.locator('label.switch:has(#pt-set-xieyin)').click();
+  await page.locator('#pt-settings-close').click();
+  await page.locator('.pt-line-xieyin').nth(1).click();
+  const edit=page.locator('.pt-line-xieyin-input');
+  await edit.fill('My reading');
+  await edit.evaluate(node => { window.editNode=node; node.setSelectionRange(2,5); });
+  if (trigger==='track') await page.evaluate(() => window.fire('play:track',{
+    id:'B',entryId:'entry-B',title:'B',autoplay:false,
+    parsedLyrics:[{ time:4000,text:'Different song',xieyin:'New reading' }]
+  }));
+  if (trigger==='stop') await page.evaluate(() => window.fire('play:stop'));
+  if (trigger==='remote') await page.evaluate(() => window.fire('xieyin:overridden',{trackId:'A',lineTime:4000,xieyin:'New reading'}));
+  if (trigger==='new-text') await page.evaluate(() => window.syncTrack('A','New text'));
+  if (trigger==='rerender'||trigger==='escape') {
+    await page.evaluate(() => {window.updateNoteFromOtherPanel();window.syncTrack('A')});
+    assert.deepEqual(await page.evaluate(() => [editNode.isConnected,document.activeElement===editNode,editNode.value,editNode.selectionStart,editNode.selectionEnd]),[true,true,'My reading',2,5]);
+    assert.deepEqual(await page.evaluate(() => window.saves),[]);
+    await page.keyboard.press(trigger==='rerender'?'Enter':'Escape');
+  }
+  if (trigger==='blur') await page.locator('#pt-settings-btn').click();
+  assert.equal(await edit.count(),0);
+  const saved=await page.evaluate(() => window.saves.map(({trackId,lineTime,xieyin})=>({trackId,lineTime,xieyin})));
+  assert.deepEqual(saved,['rerender','blur'].includes(trigger)?[{trackId:'A',lineTime:4000,xieyin:'My reading'}]:[]);
+  if (trigger==='track'||trigger==='remote') assert.equal(await page.locator('.pt-line-xieyin').last().textContent(),'New reading');
+  assert.deepEqual(errors,[]);
+});
+}
+
