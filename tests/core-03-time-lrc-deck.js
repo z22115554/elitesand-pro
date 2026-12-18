@@ -45,6 +45,21 @@ test('LRC offset 標籤（含 + 號寫法）', () => {
   eq(lrcParser.parseLrc('[offset:200]\n[00:10.00]歌詞').offset, 200);
 });
 
+test('歌詞上傳：原文已有 U+FFFD 的合法 UTF-8 不誤判成舊編碼', () => {
+  const { decodeUploadedText } = require('../server/utils/decode-text');
+  const iconv = require('iconv-lite');
+  const lyrics = '[00:01.00]等你回家\r\n[00:02.00]我\uFFFD愛你\r\n[00:03.00]明天見';
+  eq(decodeUploadedText(Buffer.from(lyrics), 'zh-TW'), lyrics);
+  const text = '\uFFFD明日も歌う\n서울の夜\uFFFD\uFFFD';
+  eq(decodeUploadedText(Buffer.from(text), 'ja'), text);
+
+  // Big5 的「嚙翩」恰好從 EF BF BD 開始；局部符合不能當成整檔有效。
+  const big5 = '[00:01.00]嚙翩臺灣繁體歌詞 測試資料';
+  const bytes = iconv.encode(big5, 'big5');
+  ok(bytes.includes(Buffer.from('\uFFFD')));
+  eq(decodeUploadedText(bytes, 'zh-TW'), big5);
+});
+
 test('歌詞上傳猜編碼：五語常見編碼都要正確還原（issue #9 回歸測試）', () => {
   const { decodeUploadedText } = require('../server/utils/decode-text');
   const iconv = require('iconv-lite');

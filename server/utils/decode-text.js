@@ -1,5 +1,7 @@
 'use strict';
 
+const { isUtf8 } = require('node:buffer');
+
 /**
  * 猜編碼讀取使用者上傳的文字檔（主要給 /api/lyrics/upload 用）。
  *
@@ -234,7 +236,8 @@ function decodeUploadedText(rawBuffer, localeHint = '') {
     if (bomlessUtf16) return iconv.decode(rawBuffer, bomlessUtf16);
 
     const utf8Decoded = iconv.decode(rawBuffer, 'utf8');
-    if (!utf8Decoded.includes('�')) return utf8Decoded;
+    // 原文可能已有 U+FFFD；僅在解出這個字元時檢查整份位元組，確定 UTF-8 無效才退回舊編碼。
+    if (!utf8Decoded.includes('�') || isUtf8(rawBuffer)) return utf8Decoded;
 
     const candidates = ['gbk', 'big5', 'shift_jis', 'euc-kr']
       .map((encoding) => legacyDecodeScore(rawBuffer, encoding, iconv))
