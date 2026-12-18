@@ -35,7 +35,8 @@ test('清除播放暫存：等待時不重送，依收到的結果回報，未�
       if (mode === 'hold') await new Promise(resolve => { reply = resolve; });
       if (mode === 'abort') return route.abort();
       const body = mode === 'bad-json' ? '<private server detail>' : JSON.stringify(
-        status === 200 ? { success: true, removed: 2 } : { success: false, error: 'private server detail' },
+        status === 500 ? { success: false, code: 'PLAYER_CACHE_CLEAR_INCOMPLETE', error: 'private server detail' }
+          : status === 200 ? { success: true, removed: 2 } : { success: false, error: 'private server detail' },
       );
       return route.fulfill({ status, body, contentType: 'application/json' });
     }
@@ -102,14 +103,17 @@ test('清除播放暫存：等待時不重送，依收到的結果回報，未�
   await page.evaluate(() => { window.setTimeout = window.originalCacheTimer; });
   await click();
   assert.deepEqual(await nextToast(5), { text: '已清除播放暫存', type: 'success' });
-  assert.deepEqual(requests, Array(6).fill('POST'), '沒有自動重試');
+  status = 500;
+  await click();
+  assert.deepEqual(await nextToast(6), { text: '播放暫存未完全清除。請關閉占用檔案的程式，確認資料夾可寫入後再試。', type: 'error' });
+  assert.deepEqual(requests, Array(7).fill('POST'), '沒有自動重試');
   assert.equal(await button.getAttribute('aria-disabled'), null);
   assert.deepEqual(errors, []);
-  for (const code of ['CACHE_CLEAR_ACCESS', 'CACHE_CLEAR_REJECTED', 'CACHE_CLEAR_INVALID_REPLY', 'CACHE_CLEAR_NO_RESPONSE']) {
+  for (const code of ['CACHE_CLEAR_ACCESS', 'CACHE_CLEAR_REJECTED', 'CACHE_CLEAR_INVALID_REPLY', 'CACHE_CLEAR_NO_RESPONSE', 'PLAYER_CACHE_CLEAR_INCOMPLETE']) {
     assert.ok(warnings.includes('[PlayerMode] ' + code), code);
   }
   assert.ok(!warnings.some(s => s.includes('private server detail')));
   const i18n = await page.evaluate(() => Object.values(window.I18n.catalogs)
-    .map(c => ['playerMode.toast.cacheClearAccess', 'playerMode.toast.cacheClearUnconfirmed'].every(k => c[k])));
+    .map(c => ['playerMode.toast.cacheClearAccess', 'playerMode.toast.cacheClearUnconfirmed', 'playerMode.toast.cacheClearIncomplete'].every(k => c[k])));
   assert.deepEqual(i18n, Array(5).fill(true));
 });

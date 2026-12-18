@@ -77,17 +77,26 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
   }
 
   function save() {
-    diskStore().save(Object.fromEntries(entries));
+    return diskStore().save(Object.fromEntries(entries));
   }
 
   function thumbFile(entry) {
     return entry && entry.thumb ? path.join(dir, path.basename(entry.thumb)) : null;
   }
 
+  function unlink(file, label) {
+    try { fs.unlinkSync(file); } catch (error) {
+      if (error.code === 'ENOENT') return true;
+      if (label) log.warn(`刪除${label}失敗 [${error.code || 'UNKNOWN'}]`);
+      else log.warn(`刪除暫存檔失敗：${error.message}`);
+      return false;
+    }
+    return true;
+  }
+
   function removeFiles(videoId, entry) {
     for (const file of [entry ? audioPath(entry) : null, lyricsPath(videoId), thumbFile(entry)]) {
-      if (!file) continue;
-      try { fs.unlinkSync(file); } catch (error) { if (error.code !== 'ENOENT') log.warn(`刪除暫存檔失敗：${error.message}`); }
+      if (file) unlink(file);
     }
   }
 
@@ -279,14 +288,29 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     return evicted;
   }
 
-  function clear({ protect = new Set() } = {}) {
+  function clear({ protect = new Set(), onError } = {}) {
     const removed = [];
-    for (const videoId of [...entries.keys()]) {
+    for (const [videoId, entry] of entries) {
       if (protect.has(videoId)) continue;
-      remove(videoId);
+      // 音檔最後刪，避免只剩清除按鈕無法再找到的孤兒；能清的其他首繼續清。
+      const thumb = thumbFile(entry);
+      if (thumb && !unlink(thumb, '播放暫存封面')) { onError?.(); continue; }
+      delete entry.thumb;
+      delete entry.thumbBytes;
+      if (!unlink(lyricsPath(videoId), '播放暫存歌詞')) { onError?.(); continue; }
+      if (!unlink(audioPath(entry), '播放暫存音檔')) {
+        lyricLevels.delete(entry);
+        delete entry.meta.lyricsType;
+        delete entry.meta.lyricsSource;
+        delete entry.meta.lrcOffset;
+        entry.meta.hasLyrics = false;
+        onError?.();
+        continue;
+      }
+      entries.delete(videoId);
       removed.push(videoId);
     }
-    save();
+    if (!save()) onError?.();
     return removed;
   }
 

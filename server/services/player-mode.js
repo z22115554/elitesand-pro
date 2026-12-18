@@ -1306,9 +1306,11 @@ function createPlayerMode({
   }
 
   function clearCache() {
-    const removed = cache.clear({ protect: playback.started ? protectedVideoIds() : new Set([queue.current()?.videoId].filter(Boolean)) });
+    const protect = playback.started ? protectedVideoIds() : new Set([queue.current()?.videoId].filter(Boolean));
+    let ok = true;
+    const removed = cache.clear({ protect, onError() { ok = false; } });
     emitState();
-    return { ok: true, removed: removed.length, usage: cache.usage() };
+    return { ok, removed: removed.length, usage: cache.usage() };
   }
 
   /** HTTP 音檔路由用：key 對應的實體檔案（暫存或歌曲庫）。 */

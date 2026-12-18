@@ -109,6 +109,7 @@ router.post('/player/cache/clear', requirePin, (req, res) => {
   const player = service();
   if (!player) return unavailable(res);
   const result = player.clearCache();
+  if (!result.ok) return res.status(500).json({ success: false, code: 'PLAYER_CACHE_CLEAR_INCOMPLETE', removed: result.removed, usage: result.usage });
   res.json({ success: true, removed: result.removed, usage: result.usage });
 });
 

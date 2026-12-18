@@ -774,14 +774,14 @@
     try {
       const res = await PinAuth.fetchWithPin('/api/player/cache/clear', { method: 'POST', signal: controller.signal });
       if (res.status === 401 || res.status === 403) code = 'CACHE_CLEAR_ACCESS';
-      else if (!res.ok) code = 'CACHE_CLEAR_REJECTED';
       else {
         const data = await res.json().catch(() => null);
-        if (data?.success === true) {
+        if (res.ok && data?.success === true) {
           toast(t('playerMode.toast.cacheCleared'), 'success');
           return;
         }
-        code = 'CACHE_CLEAR_INVALID_REPLY';
+        code = data?.code === 'PLAYER_CACHE_CLEAR_INCOMPLETE' ? data.code
+          : res.ok ? 'CACHE_CLEAR_INVALID_REPLY' : 'CACHE_CLEAR_REJECTED';
       }
     } catch (_) {
       code = 'CACHE_CLEAR_NO_RESPONSE';
@@ -792,7 +792,10 @@
       els.cacheClear.removeAttribute('aria-disabled');
     }
     console.warn('[PlayerMode] ' + code);
-    toast(t(code === 'CACHE_CLEAR_ACCESS' ? 'playerMode.toast.cacheClearAccess' : 'playerMode.toast.cacheClearUnconfirmed'), 'error');
+    const message = code === 'CACHE_CLEAR_ACCESS' ? t('playerMode.toast.cacheClearAccess')
+      : code === 'PLAYER_CACHE_CLEAR_INCOMPLETE' ? t('playerMode.toast.cacheClearIncomplete')
+        : t('playerMode.toast.cacheClearUnconfirmed');
+    toast(message, 'error');
   });
 
   // ─── 佇列搜尋框：打字就篩；Esc 先清字，再按一次離開輸入框 ───

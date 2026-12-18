@@ -430,6 +430,66 @@ test('清除暫存：正在播的那首保留，其他刪掉', async () => {
   assert.ok(result.removed >= 1);
 });
 
+for (const ext of ['mp3', 'thumb.jpg', 'lyrics.json']) {
+  test('清除暫存：' + ext + ' 被占用要保留重試機會，並繼續清掉其他歌', t => {
+    const { player } = makePlayer();
+    const cache = player._cache;
+    const ids = ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd'];
+    for (const id of ids) {
+      fs.writeFileSync(path.join(cache.dir, id + '.mp3'), Buffer.alloc(100));
+      fs.writeFileSync(path.join(cache.dir, id + '.thumb.jpg'), Buffer.alloc(10));
+      cache.add(id, { filename: id + '.mp3', thumbnailFile: id + '.thumb.jpg', lyrics: LRC, lyricsType: 'lrc' });
+    }
+    player.setMode('player');
+    player.playItems(ids.map(id => yt(id)), 'yt:aaaaaaaa');
+    assert.equal(player.start('yt:aaaaaaaa').ok, true);
+    const locked = path.join(cache.dir, 'cccccccc.' + ext);
+    let busy = true;
+    const unlink = fs.unlinkSync;
+    t.mock.method(fs, 'unlinkSync', file => {
+      if (busy && file === locked) throw Object.assign(new Error('fixture'), { code: 'EBUSY' });
+      return unlink(file);
+    });
+    const result = player.clearCache();
+    assert.equal(result.ok, false);
+    assert.equal(result.removed, 1);
+    assert.equal(fs.existsSync(locked), true);
+    assert.equal(result.usage.bytes, ext === 'thumb.jpg' ? 330 : 320);
+    assert.deepEqual(cache.ids(), ids.slice(0, 3));
+    for (const id of ids.slice(0, 2)) assert.equal(cache.readLyrics(id).lyrics, LRC);
+    assert.equal(fs.existsSync(path.join(cache.dir, 'dddddddd.mp3')), false);
+    busy = false;
+    const retry = player.clearCache();
+    assert.equal(retry.ok, true);
+    assert.equal(retry.removed, 1);
+    assert.equal(retry.usage.bytes, 220);
+    assert.equal(fs.existsSync(locked), false);
+    const again = createPlayerCache({ dir: cache.dir });
+    assert.equal(again.load(), 2);
+    assert.deepEqual(again.ids(), ids.slice(0, 2));
+    player.setMode('live');
+  });
+}
+
+test('清除暫存：音檔原已不在不是失敗；索引存不了要能重試', t => {
+  const { player } = makePlayer();
+  const cache = player._cache;
+  addFake(cache, cache.dir, 'aaaaaaaa', 123);
+  fs.unlinkSync(path.join(cache.dir, 'aaaaaaaa.mp3'));
+  assert.equal(player.clearCache().ok, true);
+  addFake(cache, cache.dir, 'bbbbbbbb', 123);
+  const rename = fs.renameSync;
+  let denied = true;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (denied && to === path.join(cache.dir, 'index.json')) throw Object.assign(new Error('fixture'), { code: 'EACCES' });
+    return rename(from, to);
+  });
+  assert.equal(player.clearCache().ok, false);
+  denied = false;
+  assert.equal(player.clearCache().ok, true);
+  assert.equal(createPlayerCache({ dir: cache.dir }).load(), 0);
+});
+
 test('移除佇列：正在播的那首不能移除；其他照移；不存在的回報找不到', () => {
   const { player } = makePlayer();
   player.setMode('player');
