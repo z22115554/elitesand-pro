@@ -136,3 +136,38 @@ test('雙路音訊接線、setSinkId、播放／暫停與裝置中斷監聽完�
   assert.deepEqual(faults.map((f) => ({ ...f })), [{ code: 'connect', role: 'program' }]);
   assert.deepEqual(recordedErrors, [{ role: 'program', stage: 'event', name: 'MediaError_3' }]);
 });
+
+test('重新選裝置要先在設定頁顯示雙路卡片，再捲動並聚焦，不自動列舉裝置', () => {
+  const start = source.indexOf("  issueSelect?.addEventListener('click'");
+  const end = source.indexOf("  issueContinue?.addEventListener('click'", start);
+  assert.ok(start >= 0 && end > start);
+  let click, frame;
+  const steps = [];
+  const card = { open: false, scrollIntoView() { assert.equal(this.open, true); steps.push('scroll'); } };
+  const refresh = {
+    focus() { steps.push('focus'); doc.activeElement = this; },
+    getClientRects() { return this.hidden ? [] : [{}]; },
+    scrollIntoView() { steps.push('keep-visible'); },
+  };
+  const doc = {
+    querySelector: selector => selector === '.nav-item[data-nav="general"]' ? { click() { steps.push('general'); } } : null,
+    getElementById: id => ({ 'dual-audio-card': card, 'dual-audio-refresh-devices': refresh })[id],
+    dispatchEvent(event) { assert.equal(event.detail.target, card); steps.push(event.type); },
+  };
+  vm.runInNewContext(source.slice(start, end), {
+    issueSelect: { addEventListener(name, fn) { if (name === 'click') click = fn; } },
+    CustomEvent, document: doc, requestAnimationFrame(fn) { frame = fn; },
+  });
+  click();
+  assert.deepEqual(steps, ['general', 'ui:reveal', 'scroll', 'focus']);
+  frame();
+  assert.equal(steps.at(-1), 'keep-visible');
+  click();
+  doc.activeElement = {};
+  frame();
+  assert.equal(steps.at(-1), 'focus', '焦點已移走就不再捲回音訊卡片');
+  click();
+  refresh.hidden = true;
+  frame();
+  assert.equal(steps.at(-1), 'focus', '已切到其他頁面時不再捲動');
+});

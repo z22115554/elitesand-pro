@@ -352,9 +352,20 @@
   issueSelect?.addEventListener('click', () => {
     document.querySelector('.nav-item[data-nav="general"]')?.click();
     const card = document.getElementById('dual-audio-card');
-    if (card) card.open = true;
+    if (card) {
+      // 設定總覽、其他分類和搜尋結果都可能隱藏這張卡；先切到正確分類再捲動。
+      document.dispatchEvent(new CustomEvent('ui:reveal', { detail: { target: card } }));
+      card.open = true;
+    }
     card?.scrollIntoView({ block: 'center' });
-    document.getElementById('dual-audio-refresh-devices')?.focus();
+    const refresh = document.getElementById('dual-audio-refresh-devices');
+    refresh?.focus();
+    // 導覽會在下一幀還原舊捲動位置；若使用者已移走焦點就不要干擾。
+    requestAnimationFrame(() => {
+      if (refresh && document.activeElement === refresh && refresh.getClientRects().length) {
+        refresh.scrollIntoView({ block: 'nearest' });
+      }
+    });
   });
   issueContinue?.addEventListener('click', () => {
     if (!outputFault || outputFault.code === 'decode' || state.currentTrackIndex < 0) return;
