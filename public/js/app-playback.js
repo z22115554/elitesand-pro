@@ -1168,6 +1168,9 @@
     const notifyPlay = notifyServer || options.resumeAfterIssue === true;
     if (autoplay && !guardedAutoplay && !outputFault) markLocalTrackPlayed(track);
 
+    // 只有空白播放器使用語系佔位字；切換語言時不可把已載入的歌名和跑馬燈換掉。
+    dom.trackTitle?.removeAttribute('data-i18n');
+    dom.miniPlayerTitle?.removeAttribute('data-i18n');
     AppShared.setMarqueeText(dom.trackTitle, track.title);
     AppShared.setMarqueeText(dom.trackArtist, track.artist || '');
     updateMiniPlayerInfo(track.title, track.artist || '', track.cover);
@@ -1357,9 +1360,11 @@
     updateSeparationUiForTrack();
     isPlaying = false;
     updatePlayButton();
+    dom.trackTitle?.setAttribute('data-i18n', 'player.noTrack');
+    dom.miniPlayerTitle?.setAttribute('data-i18n', 'player.noTrack');
     AppShared.setMarqueeText(dom.trackTitle, t('player.noTrack'));
     AppShared.setMarqueeText(dom.trackArtist, '');
-    updateMiniPlayerInfo('尚未播放', '', null);
+    updateMiniPlayerInfo(t('player.noTrack'), '', null);
     dom.albumArt.style.backgroundImage = '';
     dom.albumArt.classList.add('empty');
     AppShared.renderLyricsPreview(null);

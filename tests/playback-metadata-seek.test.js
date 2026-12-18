@@ -38,6 +38,7 @@ test('native fallback uses only the current song’s pending seek', {
   fs.writeFileSync(wav, silentWave());
   const app = express();
   app.get('/', (_, res) => res.type('html').send(html));
+  app.get('/js/i18n.js', (_, res) => res.sendFile(path.join(publicDir, 'js/i18n.js')));
   app.get('/audio/:name.wav', (_, res) => res.sendFile(wav));
   for (const url of liveScripts) app.get(url, (_, res) => res.sendFile(path.join(publicDir, url.slice(1))));
   const server = app.listen(0, '127.0.0.1');
@@ -101,6 +102,23 @@ test('native fallback uses only the current song’s pending seek', {
           assert.equal(new URL(loaded[0]).pathname, `/audio/${filename}.wav`);
           assert.ok(Math.abs(loaded[1] - position) < .5, `expected ${position}s, got ${loaded[1]}s`);
           if (mode !== 'same-song') await page.waitForFunction(() => !document.getElementById('audio-player').paused, null, { timeout: 5000 });
+          if (mode === 'same-song') {
+            // The translation layer may initialize after restore; only a stopped title is a placeholder.
+            await page.addScriptTag({ url: origin + '/js/i18n.js' });
+            const labels = await page.evaluate(() => {
+              const read = () => ['track-title', 'mini-player-title'].map(id => document.getElementById(id).textContent);
+              const restored = read();
+              I18n.setLocale('en');
+              const switched = read();
+              AppShared.stopPlayback();
+              const stopped = read();
+              I18n.setLocale('ja');
+              return [restored, switched, stopped, read()];
+            });
+            assert.deepEqual(labels, [
+              ['A', 'A'], ['A', 'A'], ['Nothing playing', 'Nothing playing'], ['再生していません', '再生していません'],
+            ]);
+          }
           assert.deepEqual(errors, []);
         } finally {
           await page.close();
