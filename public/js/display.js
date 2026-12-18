@@ -1074,6 +1074,11 @@
     console.log('[Display] 收到歌詞更新:', data.source);
     if (data && data.lyrics) {
       KaraokeEngine.loadLyrics(data.lyrics, data.lyricsType || 'lrc', data.parsedLyrics);
+      // Loading lyrics clears their frame. At the frozen position there is no next playing frame.
+      if (!isControllerPlaying && syncTimeMs > 0 && !previewSampleActive
+          && !isBackLayer && !isSpoutBack && data.trackId && data.trackId === currentTrackData?.id) {
+        KaraokeEngine.drawPausedLyricsEdit?.(syncTimeMs);
+      }
     }
   });
 

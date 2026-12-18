@@ -150,3 +150,62 @@ test('paused seeking updates the section template in both directions without a f
   f.seek(1.5);
   assert.deepEqual(f.calls, [], 'no overrides when section routing is disabled');
 });
+
+test('same-track lyric edits repaint the frozen positive position, not playing or standby clocks', () => {
+  const updateHandler = slice("  SocketClient.on('lyrics:updated'", '  // ══');
+  for (const [overrides, trackId, shouldDraw] of [
+    [{}, 'song', true],
+    [{ isControllerPlaying: true }, 'song', false],
+    [{ syncTimeMs: 0 }, 'song', false],
+    [{ syncTimeMs: -1 }, 'song', false],
+    [{ isBackLayer: true }, 'song', false],
+    [{ isSpoutBack: true }, 'song', false],
+    [{ previewSampleActive: true }, 'song', false],
+    [{}, 'previous-song', false],
+    [{}, undefined, false],
+  ]) {
+    let update;
+    const seen = [];
+    const context = vm.createContext({
+      console: { log() {} },
+      currentTrackData: { id: 'song', entryId: 'encore-2' },
+      syncTimeMs: 1390, isControllerPlaying: false, previewSampleActive: false,
+      isBackLayer: false, isSpoutBack: false, ...overrides,
+      SocketClient: { on: (_, fn) => { update = fn; } },
+      KaraokeEngine: {
+        loadLyrics: (raw) => seen.push(['lyrics', raw]),
+        drawPausedLyricsEdit: (at) => seen.push(['frame', at]),
+      },
+    });
+    vm.runInContext(updateHandler, context);
+    update({ trackId, lyrics: '已修正', parsedLyrics: [{ time: 1200, text: '已修正' }] });
+    assert.deepEqual(seen, shouldDraw ? [['lyrics', '已修正'], ['frame', 1390]] : [['lyrics', '已修正']]);
+    assert.equal(context.syncTimeMs, overrides.syncTimeMs ?? 1390);
+  }
+});
+
+test('Classic repaint skips entrance effects, restores existing fast mode and never paints another template fallback', () => {
+  const karaoke = readFileSync(join(__dirname, '../public/js/karaoke.js'), 'utf8');
+  const start = karaoke.indexOf('  function drawPausedLyricsEdit(');
+  const end = karaoke.indexOf('\n  }', start) + 4;
+  assert.ok(start >= 0 && end > start);
+  for (const [templateId, requestedTemplateId, priorFast, throws, rendered] of [
+    ['classic', 'classic', false, false, true],
+    ['classic', 'classic', true, false, true],
+    ['classic', 'classic', false, true, true],
+    ['classic', 'ktv', false, false, false],
+    ['ktv', 'ktv', false, false, false],
+    ['classic', 'jizura', false, false, false],
+  ]) {
+    const calls = [];
+    const context = vm.createContext({
+      templateId, requestedTemplateId, fastMode: priorFast,
+      update(time) { calls.push([time, context.fastMode]); if (throws) throw new Error('render failure'); },
+    });
+    vm.runInContext(karaoke.slice(start, end), context);
+    if (throws) assert.throws(() => context.drawPausedLyricsEdit(1390), /render failure/);
+    else context.drawPausedLyricsEdit(1390);
+    assert.deepEqual(calls, rendered ? [[1390, true]] : []);
+    assert.equal(context.fastMode, priorFast);
+  }
+});

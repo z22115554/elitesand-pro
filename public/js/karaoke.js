@@ -1288,6 +1288,19 @@ const KaraokeEngine = (() => {
 
   function getRequestedTemplate() { return requestedTemplateId; }
 
+  // loadLyrics reset the active line; repaint it without replaying Classic's entrance effects.
+  // Other templates own their redraw lifecycle; never paint a temporary Classic fallback.
+  function drawPausedLyricsEdit(timeMs) {
+    if (templateId !== requestedTemplateId || templateId !== 'classic') return;
+    const previousFastMode = fastMode;
+    fastMode = true;
+    try {
+      update(timeMs);
+    } finally {
+      fastMode = previousFastMode;
+    }
+  }
+
   if (typeof LyricTemplates !== 'undefined') {
     // 純標記用：classic 走內建管線、不透過 registry 分派，這裡註冊只是讓它出現在 list() 裡。
     LyricTemplates.register({ id: 'classic', label: '經典疊層' });
@@ -1310,6 +1323,7 @@ const KaraokeEngine = (() => {
     setTemplate,
     refreshTemplate,
     getRequestedTemplate,
+    drawPausedLyricsEdit,
     notifyTemplateSettings,
     setTrackMeta,
   };
