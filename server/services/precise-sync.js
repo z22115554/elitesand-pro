@@ -157,18 +157,19 @@ function retimeLines(lines, offsetMs, alignment, { onsetNear = null, requireOnse
     if (Math.abs(next - target[i]) > LINE_REWRITE_MIN_MS) proposed[i] = next;
   }
   const textIdx = lines.map((l, i) => (l && String(l.text || '').trim() && target[i] != null ? i : -1)).filter((i) => i >= 0);
-  for (let pass = 0; pass < 10; pass++) {
-    let changed = false;
-    for (let k = 1; k < textIdx.length; k++) {
-      const a = textIdx[k - 1], b = textIdx[k];
-      if (proposed[b] > proposed[a]) continue;
-      // 順序顛倒：把有被移動的那句還原（兩句都動過就還原後面那句）
-      const revert = proposed[b] !== target[b] ? b : a;
-      if (proposed[revert] === target[revert]) continue;
-      proposed[revert] = target[revert];
-      changed = true;
+  // 還原後句時留在原地重查；還原前句時再向前一組檢查，避免長串倒序漏掉開頭。
+  // 被還原的句子不會再移動，所以回頭次數最多就是句數。
+  for (let k = 1; k < textIdx.length;) {
+    const a = textIdx[k - 1], b = textIdx[k];
+    if (proposed[b] > proposed[a]) { k++; continue; }
+    if (proposed[b] !== target[b]) {
+      proposed[b] = target[b]; // 兩句都動過時，照原規則先還原後句
+    } else if (proposed[a] !== target[a]) {
+      proposed[a] = target[a];
+      k = Math.max(1, k - 1);
+    } else {
+      k++; // 原稿就有的相同時間（例如對唱）不重排
     }
-    if (!changed) break;
   }
   let moved = 0;
   let maxShiftMs = 0;

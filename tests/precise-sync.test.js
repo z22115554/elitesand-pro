@@ -75,6 +75,33 @@ test('逐句：改完順序顛倒的那句還原，不可讓歌詞倒著跳', ()
   for (let i = 1; i < r.lines.length; i++) assert.ok(r.lines[i].time > r.lines[i - 1].time);
 });
 
+test('逐句：連續十二句向後移撞上低信心句時，逐一還原到開頭，保留後段正常校正', () => {
+  for (const offset of [-420, 0, 680]) {
+    const lines = Array.from({ length: 14 }, (_, i) => ({
+      text: '天空', time: 4000 + i * 1800, endTime: 5000 + i * 1800,
+      words: [{ text: '天', start: 0, duration: 500 }, { text: '空', start: 500, duration: 500 }],
+    }));
+    const onsets = {}, conf = {};
+    lines.forEach((line, i) => {
+      onsets[i] = line.time - offset + 2000;
+      conf[i] = i === 12 ? -2.85 : -0.1;
+    });
+    const r = ps.retimeLines(lines, offset, { onsets, conf });
+    assert.equal(r.moved, 1);
+    assert.equal(r.maxShiftMs, 2050);
+    assert.deepEqual(r.lines.slice(0, 13), lines.slice(0, 13));
+    assert.deepEqual(r.lines[13], { ...lines[13], time: lines[13].time + 2050, endTime: lines[13].endTime + 2050 });
+  }
+});
+
+test('逐句：保留原本同時碼與空行，不將後一句提前壓到對唱行', () => {
+  const lines = [{ text: '甲', time: 1000 }, { text: '', time: 1000 },
+    { text: '乙', time: 1000 }, { text: '丙', time: 3100 }, { text: '丁', time: 5500 }];
+  const r = ps.retimeLines(lines, 0, { onsets: { 0: 1550, 3: 950, 4: 6000 }, conf: { 0: -1, 3: -1, 4: -1 } });
+  assert.equal(r.moved, 1);
+  assert.deepEqual(r.lines, [...lines.slice(0, 4), { text: '丁', time: 6050 }]);
+});
+
 test('逐句：多數句子的原時間比較接近人聲起唱點時，整首不校正', () => {
   const lines = zhLines(6);
   const onsets = { 1: lines[1].time + 400 + ps.LINE_BIAS_MS, 2: lines[2].time + 400 + ps.LINE_BIAS_MS, 3: lines[3].time + 400 + ps.LINE_BIAS_MS };
