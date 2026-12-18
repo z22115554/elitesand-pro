@@ -40,6 +40,19 @@ test('伺服器回給面板的常見錯誤訊息五種語言都有翻譯', () =>
   ]) assertTranslates(text);
 });
 
+test('OBS 背景圖：翻譯上傳文字時，不能用 textContent 取代包含選檔控制項的標籤', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const label = html.match(/<label\b[^>]*>[\s\S]*?<\/label>/g)
+    .find(part => part.includes('id="display-bg-upload"'));
+  assert.ok(label, '上傳背景圖必須連到選檔控制項');
+  assert.doesNotMatch(label, /^<label\b[^>]*\sdata-i18n=/);
+  assert.match(label, /<span\b[^>]*\sdata-i18n="display\.uploadBgImage"[^>]*>[^<]+<\/span>/);
+  assert.match(label, /<input\b[^>]*id="display-bg-upload"[^>]*type="file"/);
+  for (const locale of i18n.LOCALES) {
+    assert.ok(i18n.catalogs[locale]['display.uploadBgImage'], locale);
+  }
+});
+
 test('控制面板動態訊息（含變數）五種語言都有翻譯', () => {
   for (const text of [
     '「Lemon」分離完成，已改用伴奏軌播放',
