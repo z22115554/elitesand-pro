@@ -494,3 +494,47 @@ test('不再播放（block）：找不到、非播放模式、已放進佇列、
   assert.deepEqual(await f.requests.block(req.requestId), { ok: false, code: 'NO_VIDEO_ID' });
   assert.equal(f.ctx.playState.twitchRequestSettings.blacklist.length, 0);
 });
+
+test('!下一首：播放模式指定末首等待起播，不把清單第一首當下一首', async () => {
+  const f = setup();
+  const ids = ['aaaaaaaaaa1', 'bbbbbbbbbb2', 'ccccccccccc'];
+  f.player.setMode('player');
+  f.player.setAutoplay(false);
+  startQueue(f, ids);
+  f.player.playKey('yt:' + ids[2]);
+  const snapshot = f.player.requestSnapshot();
+  assert.equal(snapshot.currentTrack, null);
+  assert.deepEqual(snapshot.playlist.map(row => row.id), ids);
+  await f.twitch.handleChatMessage({ message_id: 'ask-last', chatter_user_id: 'viewer1', chatter_user_name: 'viewer1', message: { text: '!下一首' } });
+  assert.deepEqual(f.replies.map(r => [r.key, r.values.nextTitle]), [['nextSong', VIDEOS[ids[2]].title]]);
+  f.player.toggle(false);
+  assert.equal(f.twitch.playbackSummary().next, null, '起播已取消，不能再把保留的末首當待播');
+  assert.equal(f.player.next().code, 'END');
+  f.player.playKey('yt:' + ids[1]);
+  f.player.toggle(false);
+  assert.equal(f.twitch.playbackSummary().next.id, ids[2]);
+  assert.ok(f.player.next().ok);
+  assert.equal(f.player.panelState().queue.currentKey, 'yt:' + ids[2]);
+});
+
+test('!下一首：隨機播放走完，不把後面的實體列當成還沒播的歌', async () => {
+  const f = setup();
+  const ids = ['aaaaaaaaaa1', 'bbbbbbbbbb2', 'ccccccccccc'];
+  f.player.setMode('player');
+  f.player.setAutoplay(false);
+  startQueue(f, ids);
+  // 從實體末首打亂，走兩步必定回到前兩列之一，此時播放順序已到尾。
+  f.player.playKey('yt:' + ids[2]);
+  f.player.setShuffle(true);
+  assert.ok(f.player.next().ok);
+  assert.ok(f.player.next().ok);
+  const key = f.player.panelState().queue.currentKey;
+  assert.notEqual(key, 'yt:' + ids[2]);
+  const id = key.slice(3), filename = id + '.mp3';
+  fs.writeFileSync(path.join(f.dataDir, 'player-cache', filename), Buffer.alloc(40, 1));
+  f.player._cache.add(id, { filename, title: VIDEOS[id].title });
+  assert.ok(f.player.start(key).ok);
+  await f.twitch.handleChatMessage({ message_id: 'ask-end', chatter_user_id: 'viewer1', chatter_user_name: 'viewer1', message: { text: '!下一首' } });
+  assert.deepEqual(f.replies.map(r => r.key), ['noNextSong']);
+  assert.equal(f.player.next().code, 'END');
+});

@@ -1534,13 +1534,24 @@ function createPlayerMode({
     const ordered = current && upNext && upNext.key !== current.key
       ? [current, upNext, ...items.filter((it) => it.key !== current.key && it.key !== upNext.key)]
       : items;
-    return {
+    const snapshot = {
       currentTrack: current && playback.started
         ? { ...row(current), ...(current.libraryId ? { libraryId: current.libraryId } : {}) }
         : null,
       playlist: ordered.map(row),
       session: { songs: [] },
     };
+    // 待載入的指定曲才是下一首；走到播放順序的尾端也不能再按清單實體位置猜。
+    // 明確 null 表示目前清單沒有下一首（含等待推薦），不把上一首算成待播。
+    if (current && !playback.started && playback.wantPlay) {
+      snapshot.playerNext = snapshot.playlist[ordered.findIndex((it) => it.key === current.key)];
+    } else if (current && !upNext) {
+      snapshot.playerNext = null;
+    } else if (current && !playback.started && upNext.key !== current.key) {
+      // 起播已取消，保留這一列不等於即將播放；ordered 第二列才是下一首。
+      snapshot.playerNext = snapshot.playlist[1];
+    }
+    return snapshot;
   }
 
   /** 點歌進來時的「絕對不播」比對：同一份黑名單、同一支比對（沒有點歌人＝管理員也不豁免）。 */

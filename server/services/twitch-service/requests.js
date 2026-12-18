@@ -520,7 +520,8 @@ module.exports = {
   },
 
   playbackSummary() {
-    const snapshot = this.playbackSnapshotFor();
+    const route = this.activeRequestRoute();
+    const snapshot = this.playbackSnapshotFor(route);
     const playlist = Array.isArray(snapshot.playlist) ? snapshot.playlist.filter(Boolean) : [];
     const current = snapshot.currentTrack || null;
     // 用清單那一列的 entryId 找位置：同一首歌在清單裡出現兩次（觀眾重複點）時，用歌曲 id 只會
@@ -530,7 +531,9 @@ module.exports = {
     let currentIndex = current ? indexOfEntry(current.entryId) : -1;
     if (currentIndex < 0 && current?.id) currentIndex = playlist.findIndex((track) => track?.id === current.id);
     const cursor = currentIndex >= 0 ? currentIndex : (current ? -1 : indexOfEntry(snapshot.lastPlayedEntryId));
-    const next = cursor >= 0 ? (playlist[cursor + 1] || null) : (playlist[0] || null);
+    const next = route && snapshot.playerNext !== undefined
+      ? snapshot.playerNext
+      : (cursor >= 0 ? (playlist[cursor + 1] || null) : (playlist[0] || null));
     const queuedCount = cursor >= 0 ? Math.max(0, playlist.length - cursor - 1) : playlist.length;
     return { current, next, playlist, queuedCount };
   },
