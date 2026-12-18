@@ -290,6 +290,11 @@
             clearCanvas();
             var done = current;
             current = null;
+            // 畫面已謝幕、音效卻連中繼資料都還沒收到：取消這次待播，避免遲到的聲音闖入下一場。
+            // 已起播的尾音保留，不調整 Web Audio 的三段排程。
+            if (audio && audio.readyState === 0 && audio.currentTime === 0 && audio.played.length === 0) {
+              try { audio.pause(); } catch (_) { /* 已經停了 */ }
+            }
             audio = null;
             stopHoldAudio();
             setTitle('');   // 演完清掉自訂標題，不帶到下一場

@@ -42,6 +42,45 @@ test('真試播佇列分開已排隊與已開始派發，但不宣稱 OBS 播放
   assert.equal(request(handlers(null)['overlay-show:test']).code, 'OVERLAY_TEST_UNAVAILABLE');
 });
 
+test('舞台自然謝幕只取消尚無中繼資料的待播音效，不截短已出聲的尾音', async () => {
+  const noop = () => {};
+  let frame;
+  let audio;
+  const ctx = { setTransform: noop, clearRect: noop };
+  const win = {
+    document: { getElementById: () => ({ getContext: () => ctx }), fonts: { load: noop } },
+    location: { origin: 'http://localhost', search: '' }, addEventListener: noop, URLSearchParams,
+    P: {}, VARS: { sub: [{}] }, DUR: 3.2, ready: Promise.resolve(),
+    setTier: noop, setLang: noop, setName: noop, draw: noop, setTimeout: noop,
+    performance: { now: () => 0 }, requestAnimationFrame(cb) { frame = cb; return 1; }, cancelAnimationFrame: noop,
+    Audio: class {
+      constructor() { audio = this; this.currentTime = 0; this.readyState = 0; this.played = { length: 0 }; }
+      play() { this.paused = false; }
+      pause() { this.paused = true; }
+    },
+  };
+  win.window = win.parent = win;
+  vm.runInNewContext(raw('public/alert-show/stage.js'), win);
+  const start = async (id) => {
+    win.__alertStage.play({ id, tier: 'sub', volume: 0.7 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(audio.paused, false);
+    return audio;
+  };
+  const pending = await start('late');
+  const finish = frame;
+  finish(3200);
+  assert.equal(pending.paused, true);
+  const tail = await start('next');
+  tail.readyState = 4; tail.currentTime = 1; tail.played.length = 1;
+  finish(3400); // 上一場晚到的回呼不得停掉下一場
+  frame(3200);
+  assert.equal(tail.paused, false);
+  const skipped = await start('skip');
+  win.__alertStage.stop();
+  assert.equal(skipped.paused, true);
+});
+
 function client() {
   const start = panel.indexOf('  let obsTestPending =');
   const fallbackStart = panel.indexOf('  function testOnObs()');
