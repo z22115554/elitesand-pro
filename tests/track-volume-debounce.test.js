@@ -99,3 +99,76 @@ test('encore entries share one pending save, and resetting either removes it', (
   assert.deepEqual(f.sends, [save('one', 66), save('one', null)]);
   assert.deepEqual([f.state.playlist[0].volume, f.state.playlist[2].volume], [null, null]);
 });
+
+const processorSource = readFileSync(path.join(__dirname, '../public/js/audio-processor.js'), 'utf8');
+const initSource = source.slice(source.indexOf('  function initAudioProcessorOnce()'), source.indexOf('  function applyPitchAndSpeed()'));
+
+function graphFixture({ tone = true, unavailable = false, fail = false } = {}) {
+  const gains = [];
+  let sources = 0;
+  const param = () => ({ value: 1, setValueAtTime(v) { this.value = v; }, setTargetAtTime(v) { this.value = v; } });
+  class Context {
+    createGain() {
+      const node = { gain: param(), connect() {} };
+      gains.push(node);
+      return node;
+    }
+    createDynamicsCompressor() {
+      if (fail) throw new Error('no compressor');
+      return { threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), connect() {} };
+    }
+    createMediaElementSource() { sources++; return { connect() {} }; }
+  }
+  const window = {};
+  if (!unavailable) window.AudioContext = Context;
+  const Tone = tone ? { context: new Context(), PitchShift: class { connect() {} } } : undefined;
+  const audioPlayer = { volume: 0.7 };
+  const sandbox = { window, Tone, audioPlayer, audioProcessorReady: false };
+  vm.runInNewContext(processorSource + '\n' + initSource, sandbox);
+  return {
+    audioPlayer,
+    attach() { sandbox.initAudioProcessorOnce(); return sandbox.audioProcessorReady; },
+    enable() { window.AudioContext = Context; },
+    set(v) {
+      window.AudioProcessor.setVolume(v);
+      if (!sandbox.audioProcessorReady) audioPlayer.volume = v;
+    },
+    output() { return audioPlayer.volume * (sandbox.audioProcessorReady ? gains[0].gain.value : 1); },
+    sourceCount() { return sources; },
+  };
+}
+
+test('fallback takes volume ownership once even when first attached at zero, with or without Tone', () => {
+  for (const tone of [true, false]) {
+    for (const first of [0, 0.7, 1]) {
+      const f = graphFixture({ tone });
+      f.set(first);
+      assert.equal(f.output(), first);
+      assert.equal(f.attach(), true);
+      assert.equal(f.output(), first);
+      for (const v of [0.7, 0, 0.7]) {
+        f.set(v);
+        assert.equal(f.audioPlayer.volume, 1);
+        assert.equal(f.output(), v);
+      }
+      assert.equal(f.attach(), true);
+      assert.equal(f.sourceCount(), 1);
+    }
+  }
+});
+
+test('unavailable or failed graph keeps direct element volume; later Web Audio takes the current value', () => {
+  const failed = graphFixture({ fail: true });
+  assert.equal(failed.attach(), false);
+  failed.set(0.4);
+  assert.equal(failed.audioPlayer.volume, 0.4);
+  assert.equal(failed.sourceCount(), 0);
+  const late = graphFixture({ tone: false, unavailable: true });
+  assert.equal(late.attach(), false);
+  late.set(0.33);
+  assert.equal(late.audioPlayer.volume, 0.33);
+  late.enable();
+  assert.equal(late.attach(), true);
+  assert.equal(late.audioPlayer.volume, 1);
+  assert.equal(late.output(), 0.33);
+});

@@ -23,6 +23,7 @@ const AudioProcessor = (() => {
   let dryGain = null;         // 乾訊號（原調）增益：變調時設 0，杜絕原調洩漏
   let wetGain = null;         // 濕訊號（變調後）增益：不變調時設 0，避免 granular 拖影
   let initialized = false;
+  let managesVolume = false; // 音量交給 GainNode 與「能否使用 Tone 變調」是兩回事。
   let toneAvailable = false;
 
   // 使用者設定的音高偏移（半音），-12 ~ +12
@@ -94,10 +95,10 @@ const AudioProcessor = (() => {
    * 初始化音訊處理管線
    * 訊號鏈：source → trackGain（統一音量）→ gain（音量）→ compressor（響度標準化）→ makeupGain → [PitchShift] → destination
    * @param {HTMLAudioElement} audioElement - 要處理的 audio 元素
-   * @returns {boolean} 是否成功初始化 Tone.js 管線
+   * @returns {boolean} 是否已由 Web Audio 接管音量（變調能力另見 isToneAvailable）
    */
   function init(audioElement) {
-    if (initialized) return toneAvailable;
+    if (initialized) return managesVolume;
 
     // 檢查 Tone.js 是否可用
     toneAvailable = typeof Tone !== 'undefined' && Tone.PitchShift;
@@ -114,10 +115,7 @@ const AudioProcessor = (() => {
         // 變調功能停用，但音量控制與響度標準化仍然有效
         console.warn('[AudioProcessor] Tone.js 不可用，變調停用（保留變速 + 響度標準化）');
         const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) {
-          initialized = true;
-          return false;
-        }
+        if (!Ctx) return false; // 尚未接管，保留元素音量；環境稍後就緒可再試。
         audioContext = new Ctx();
         if (audioContext.state === 'suspended') {
           audioContext.resume().catch(() => {});
@@ -136,11 +134,7 @@ const AudioProcessor = (() => {
         audioElement.webkitPreservesPitch = true;
       } catch (e) { /* 部分瀏覽器無此屬性，忽略 */ }
 
-      // 從 audio 元素建立 MediaElementAudioSourceNode
-      // 注意：每個 audio 元素只能呼叫一次
-      mediaSource = audioContext.createMediaElementSource(audioElement);
-
-      // 建立 GainNode 控制音量（使用 createMediaElementSource 後，audio.volume 會失效）
+      // 先建好直到 destination 的乾訊號鏈，失敗時仍能走原生元素。
       gainNode = audioContext.createGain();
       gainNode.gain.value = volume;
 
@@ -154,7 +148,6 @@ const AudioProcessor = (() => {
       applyTrackGain();
 
       // 基礎鏈：source → trackGain（統一音量）→ gain → compressor → makeup
-      mediaSource.connect(trackGainNode);
       trackGainNode.connect(gainNode);
       gainNode.connect(compressorNode);
       compressorNode.connect(makeupGain);
@@ -166,6 +159,13 @@ const AudioProcessor = (() => {
       wetGain = audioContext.createGain();
       makeupGain.connect(dryGain);
       dryGain.connect(audioContext.destination);
+
+      // Chromium 會先套用元素音量，再送進 MediaElementSource。若保留接管前的值，
+      // 會重複衰減，甚至在 0% 接管後怎麼拉滑桿都無聲。只在完整接線後復位一次。
+      mediaSource = audioContext.createMediaElementSource(audioElement);
+      mediaSource.connect(trackGainNode);
+      audioElement.volume = 1;
+      managesVolume = true;
 
       if (toneAvailable) {
         pitchShift = new Tone.PitchShift({
@@ -193,12 +193,12 @@ const AudioProcessor = (() => {
 
       initialized = true;
       console.log(`[AudioProcessor] 初始化完成（${toneAvailable ? 'Tone.js 管線' : '原生降級管線'}，響度標準化: ${normalizationEnabled ? '開' : '關'}）`);
-      return toneAvailable;
+      return managesVolume;
     } catch (err) {
       console.error('[AudioProcessor] 初始化失敗，降級為純 playbackRate 模式:', err.message);
       toneAvailable = false;
       initialized = true;
-      return false;
+      return managesVolume;
     }
   }
 
