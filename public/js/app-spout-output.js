@@ -77,7 +77,7 @@
           statusPollTimer = window.setTimeout(poll, state === 'starting' ? 200 : 1000);
         }
       } catch (error) {
-        render({ ...(latest || {}), output: { state: 'error', lastError: error } });
+        renderFailure(error);
       }
     };
     void poll();
@@ -103,6 +103,10 @@
     if (document.activeElement !== gpuSelect) gpuSelect.value = gpu.saved || 'system';
     gpuSelect.disabled = !!gpu.forcedByEnvironment || !gpu.adapters.length;
   };
+  // 本機操作失敗時沿用的舊狀態不代表後景仍在輸出。
+  const renderFailure = (error, failedAction = 'request') => {
+    render({ ...(latest || {}), failedAction, output: { state: 'error', lastError: error } });
+  };
   const render = (snapshot) => {
     if (!snapshot) return;
     latest = snapshot;
@@ -113,6 +117,9 @@
     const output = snapshot.output || { state: 'idle' };
     const running = output.state === 'running';
     const active = running || output.state === 'starting';
+    // 前景視窗可獨立退出；只要後景仍在，就需要保留同一顆停止按鈕。
+    const backOnly = backRunning && !snapshot.failedAction
+      && (snapshot.output?.state === 'idle' || snapshot.output?.state === 'error');
     if (status) {
       status.classList.toggle('saved', running);
       status.classList.toggle('error', output.state === 'error');
@@ -122,7 +129,7 @@
           ? t('spout.starting', '正在更新輸出…')
         : output.state === 'error'
           ? t('spout.error', '輸出發生錯誤')
-          : t('spout.idle', '尚未啟動');
+          : backOnly ? t('spout.backOnly', '僅後景啟用') : t('spout.idle', '尚未啟動');
     }
     if (message) {
       const native = output.native || {};
@@ -152,7 +159,14 @@
       const backText = backOutput.state === 'error'
         ? ' ' + t('spout.backError', '後景輸出沒有啟動：{message}', { message: backOutput.lastError?.message || '' })
         : '';
-      message.textContent = mainText + backText;
+      if (backOnly) {
+        const hint = t('spout.backOnlyHint', '歌詞前景已停止，後景「{name}」仍啟用。按「停止輸出」可關閉後景。', { name: backOutput.senderName });
+        message.textContent = output.lastError?.message ? hint + ' ' + output.lastError.message : hint;
+      } else if (snapshot.failedAction === 'stop') {
+        message.textContent = t('spout.stopUnknown', '無法確認輸出是否已停止。請在接收軟體確認。{message}', { message: output.lastError?.message || '' });
+      } else {
+        message.textContent = mainText + backText;
+      }
     }
     if (metrics) {
       const native = output.native || {};
@@ -183,10 +197,11 @@
     if (!pending) {
       // Changing size or sender while frames are live would silently produce a
       // second sender. Stop first, edit, then start the selected output again.
-      Object.values(fields).forEach((field) => { if (field) field.disabled = active; });
-      Object.values(backFields).forEach((field) => { if (field) field.disabled = active; });
-      if (start) start.disabled = active;
-      if (stop) stop.disabled = !active;
+      const inUse = active || backOnly;
+      Object.values(fields).forEach((field) => { if (field) field.disabled = inUse; });
+      Object.values(backFields).forEach((field) => { if (field) field.disabled = inUse; });
+      if (start) start.disabled = inUse;
+      if (stop) stop.disabled = !inUse;
     }
     if (!active) {
       lastPerfSample = null;
@@ -196,14 +211,14 @@
   const save = async () => {
     setPending(true);
     try { render(await api.saveSettings(readOptions())); }
-    catch (error) { render({ ...(latest || {}), output: { state: 'error', lastError: error } }); }
+    catch (error) { renderFailure(error); }
     finally { setPending(false); render(latest); }
   };
 
   if (gpuSelect) {
     gpuSelect.addEventListener('change', async () => {
       try { render(await api.saveGpuPreference(gpuSelect.value)); }
-      catch (error) { render({ ...(latest || {}), output: { state: 'error', lastError: error } }); }
+      catch (error) { renderFailure(error); }
     });
   }
   card.hidden = false;
@@ -224,7 +239,7 @@
       render(snapshot);
       if (snapshot?.output?.state === 'starting') pollStatusUntilSettled();
     }
-    catch (error) { render({ ...(latest || {}), output: { state: 'error', lastError: error } }); }
+    catch (error) { renderFailure(error); }
     finally { setPending(false); render(latest); }
   });
   stop?.addEventListener('click', async () => {
@@ -233,7 +248,7 @@
       stopStatusPolling();
       render(await api.stop());
     }
-    catch (error) { render({ ...(latest || {}), output: { state: 'error', lastError: error } }); }
+    catch (error) { renderFailure(error, 'stop'); }
     finally { setPending(false); render(latest); }
   });
   window.addEventListener('i18n:change', () => render(latest));

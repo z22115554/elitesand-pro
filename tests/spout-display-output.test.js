@@ -51,6 +51,46 @@ function sharedTexture(width = 1920, height = 1080) {
 }
 
 function register({ test, testAsync, eq, ok }) {
+
+  testAsync('Spout: keep the Stop button for the surviving back layer only on a confirmed snapshot', async () => {
+    const source = require('fs').readFileSync(require.resolve('../public/js/app-spout-output.js'), 'utf8');
+    const options = { senderName: 'Lyrics', width: 1920, height: 1080, fps: 30 };
+    const bothOff = { options, output: { state: 'idle' }, back: { output: { state: 'idle' } } };
+    for (const front of ['error', 'idle']) {
+      const ids = {};
+      const document = { getElementById(id) {
+        return ids[id] ||= { classList: { toggle() {} }, addEventListener(type, listener) { this[type] = listener; } };
+      } };
+      const back = { options: { enabled: true }, output: { state: front === 'error' ? 'running' : 'starting', senderName: 'Scene' } };
+      let stops = 0;
+      const spout = {
+        async getStatus() { return { options, back, output: { state: front, lastError: front === 'error' ? { message: 'front failed' } : null } }; },
+        async stop() { stops++; if (front === 'error') throw new Error('stop failed'); return bothOff; },
+      };
+      const t = require('../public/js/i18n').t;
+      require('vm').runInNewContext(source, { document, performance, window: { ElitesandShell: { spout }, I18n: { t }, addEventListener() {} } });
+      await new Promise(resolve => setImmediate(resolve));
+      const start = ids['spout-output-start'], stop = ids['spout-output-stop'], message = ids['spout-output-message'];
+      eq(start.disabled, true);
+      eq(stop.disabled, false);
+      eq(ids['spout-width'].disabled, true);
+      eq(ids['spout-back-enabled'].disabled, true);
+      eq(ids['spout-output-metrics'].hidden, true);
+      ok(message.textContent.includes('Scene'));
+      if (front === 'error') ok(message.textContent.includes('front failed'));
+      await stop.click();
+      eq(stops, 1);
+      eq(stop.disabled, true);
+      if (front === 'error') {
+        eq(message.textContent, t('spout.stopUnknown', { message: 'stop failed' }));
+      } else {
+        eq(start.disabled, false);
+        eq(ids['spout-back-enabled'].disabled, false);
+        eq(ids['spout-output-status'].textContent, t('spout.idle'));
+      }
+    }
+  });
+
   testAsync('ESP-048: renderer crash stops the sender and preserves its error',async()=>{
     const BrowserWindow=createFakeBrowserWindowFactory();let stops=0;
     const addon={create(){},send(){return{accepted:true};},stop(){stops++;}};
