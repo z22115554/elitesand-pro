@@ -68,3 +68,31 @@ test('mobile collection summaries independently account for ready, missing, and 
     }
   }
 });
+
+test('unavailable sources remain distinct from downloadable audio, empty collections and queue overflow', () => {
+  for (const added of [0, 1, 13]) {
+    for (const missing of [1, 17]) {
+      for (const pending of [0, 5]) {
+        for (const overflow of [0, 19]) {
+          const expected = [pending
+            ? ['controller.collectionMixedSources', { added, pending, missing }, 'warning']
+            : ['controller.collectionMissingSource', { added, missing }, 'warning']];
+          if (overflow) expected.push(['controller.collectionOverflow', { overflow }, 'warning']);
+          assert.deepEqual(load({ added, missing, overflow, needsDownload: Array(pending).fill({}) }), expected);
+        }
+      }
+    }
+  }
+});
+
+test('all five locales account for missing sources without telling the user to redownload local-only files', () => {
+  const { LOCALES, catalogs } = require('../public/js/i18n.js');
+  assert.equal(LOCALES.length, 5);
+  for (const locale of LOCALES) {
+    const simple = catalogs[locale]['controller.collectionMissingSource'];
+    const mixed = catalogs[locale]['controller.collectionMixedSources'];
+    assert.deepEqual(simple.match(/\{\w+\}/g).sort(), ['{added}', '{missing}']);
+    assert.deepEqual(mixed.match(/\{\w+\}/g).sort(), ['{added}', '{missing}', '{pending}']);
+    assert.doesNotMatch(simple, /下載|下载|ダウンロード|다운로드|download/i);
+  }
+});

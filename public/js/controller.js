@@ -1188,11 +1188,17 @@
       renderCollections();
       if (!res?.ok) { showToast(res?.error || t('library.playlists.serverNoAck'), 'error'); return; }
       const pending = (res.needsDownload || []).length;
-      if (!res.added && !pending && !res.overflow) {
+      const missing = Number.isSafeInteger(res.missing) && res.missing > 0 ? res.missing : 0;
+      if (!res.added && !pending && !res.overflow && !missing) {
         showToast(t('controller.collectionNothing'), 'info');
         return;
       }
-      if (res.added || pending) {
+      // 找不到曲目或本機檔案且沒有來源網址，不能混進可重新下載的數量。
+      if (missing) {
+        showToast(pending
+          ? t('controller.collectionMixedSources', { added: res.added, pending, missing })
+          : t('controller.collectionMissingSource', { added: res.added, missing }), 'warning');
+      } else if (res.added || pending) {
         showToast(pending
           ? t('controller.collectionLoadedPartial', { added: res.added, pending })
           : t('controller.collectionLoaded', { added: res.added }), pending ? 'warning' : 'success');
