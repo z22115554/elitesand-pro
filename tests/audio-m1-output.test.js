@@ -77,7 +77,7 @@ test('one available output keeps the dual route visible and lets the user turn i
   const nodes = new Map();
   const element = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
-      value: '', disabled: false, checked: false, events: {},
+      value: '', disabled: false, checked: false, events: {}, dataset: {},
       addEventListener(name, callback) { (this.events[name] ||= []).push(callback); },
       replaceChildren() {}, appendChild() {},
     });
@@ -85,14 +85,19 @@ test('one available output keeps the dual route visible and lets the user turn i
   };
   const output = (deviceId) => ({ kind: 'audiooutput', deviceId });
   let devices = [output('monitor')];
+  let running = false;
+  const listeners = {};
   const mode = { enabled: true, headphoneDeviceId: 'monitor', streamDeviceId: 'program', syncOffsetMs: 0 };
   const changes = [];
   vm.runInNewContext(nav.slice(start, end + 5), {
     document: { getElementById: element, addEventListener() {}, createElement: () => ({}) },
-    window: { I18n: { t: (key) => key } },
+    window: { I18n: { t: (key) => key }, addEventListener(name, fn) { listeners[name] = fn; } },
     navigator: { mediaDevices: { enumerateDevices: async () => devices } },
     AppShared: {
       getDualAudioState: () => ({ ...mode }),
+      isDualAudioClickTestRunning: () => running,
+      startDualAudioClickTest() { running = true; return true; },
+      stopDualAudioClickTest() { running = false; },
       setDualAudioMode: async (enabled) => { changes.push(enabled); mode.enabled = enabled; },
       showToast() {},
     },
@@ -110,6 +115,38 @@ test('one available output keeps the dual route visible and lets the user turn i
   assert.equal(clickTest.disabled, true);
   assert.equal(element('dual-audio-stream-device').disabled, true);
   assert.deepEqual(changes, []);
+
+  // Losing a device must not force us to turn off the entire route to stop the metronome.
+  devices = [output('monitor'), output('program')];
+  await refresh();
+  assert.equal(clickTest.disabled, false);
+  clickTest.events.click[0]();
+  assert.equal(running, true);
+  devices = [output('monitor')];
+  await refresh();
+  assert.equal(clickTest.disabled, false, 'stop remains available');
+  assert.equal(clickTest.dataset.i18n, 'dualAudio.clickTestStop', 'switching language must not advertise start');
+  clickTest.events.click[0]();
+  assert.equal(running, false);
+  assert.equal(clickTest.disabled, true);
+  assert.equal(clickTest.dataset.i18n, 'dualAudio.clickTestStart');
+  assert.equal(toggle.checked, true);
+  assert.deepEqual(changes, []);
+
+  // Playback can stop the clicks without a button press. Re-translate the actual action, not the old one.
+  devices = [output('monitor'), output('program')];
+  await refresh();
+  clickTest.events.click[0]();
+  assert.equal(running, true);
+  devices = [];
+  await refresh();
+  assert.equal(clickTest.disabled, false);
+  running = false;
+  listeners['dual-audio:click-test-stopped']();
+  assert.equal(clickTest.disabled, true);
+  assert.equal(clickTest.dataset.i18n, 'dualAudio.clickTestStart');
+  devices = [output('monitor')];
+  await refresh();
 
   toggle.checked = false;
   await Promise.all(toggle.events.change.map((callback) => callback()));

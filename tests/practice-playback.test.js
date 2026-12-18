@@ -440,7 +440,7 @@ test('two-output calibration shares a graph pulse and stops scheduling after the
     return Math.floor(seed / 0x100000000 * limit);
   };
   for (let run = 0; run < 48; run += 1) {
-    const timers = new Map(), offsets = [], events = [];
+    const timers = new Map(), offsets = [], events = [], notifications = [];
     const nodes = [];
     const mkNode = (name) => {
       const node = {
@@ -459,6 +459,7 @@ test('two-output calibration shares a graph pulse and stops scheduling after the
       createGain: () => mkNode('gain'), createOscillator: () => mkNode('osc'),
     };
     const sandbox = {
+      Event, window: { dispatchEvent(event) { notifications.push(event.type); } },
       stCtx: ctx, stGain: gain, stInitChain() {},
       dualRoutingWired: false, dualSyncOffsetMs: 0, dualStreamDelay: delay('program'), dualHeadphoneDelay: delay('headphones'),
       setInterval(fn, time) { assert.equal(time, 1000); const id = Symbol(); timers.set(id, fn); return id; },
@@ -494,12 +495,15 @@ test('two-output calibration shares a graph pulse and stops scheduling after the
     }
     assert.equal(events.length, (ticks + 1) * 2);
     click.stop();
+    click.stop();
+    assert.deepEqual(notifications, ['dual-audio:click-test-stopped']);
     assert.equal(click.playing(), false);
     assert.equal(timers.size, 0);
     assert.equal(reference.links.size, 0);
     assert.equal(click.start(), true);
     assert.ok(reference.links.has(gain));
     click.stop();
+    assert.equal(notifications.length, 2);
   }
 });
 

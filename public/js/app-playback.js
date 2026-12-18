@@ -639,8 +639,11 @@
     return true;
   }
   function stopDualAudioClickTest() {
+    const wasRunning = isDualAudioClickTestRunning();
     if (dualClickTimer) { clearInterval(dualClickTimer); dualClickTimer = null; }
     if (dualClickGain) { try { dualClickGain.disconnect(); } catch (e) { /* 靜默 */ } }
+    // 播完、遠端停播或輸出異常也可能終止測試，讓設定頁同步按鈕狀態。
+    if (wasRunning) window.dispatchEvent(new Event('dual-audio:click-test-stopped'));
   }
 
   // 對外入口（UI 接線在 public/js/nav.js，「連線與系統」頁的裝置選擇/校正卡片，不在這裡

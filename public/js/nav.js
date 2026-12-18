@@ -796,11 +796,13 @@
         if (!clickTestBtn) return;
         const running = typeof AppShared.isDualAudioClickTestRunning === 'function' && AppShared.isDualAudioClickTestRunning();
         const key = running ? 'dualAudio.clickTestStop' : 'dualAudio.clickTestStart';
+        clickTestBtn.dataset.i18n = key;
         clickTestBtn.textContent = window.I18n ? window.I18n.t(key) : (running ? '停止對時測試' : '開始對時測試');
-        // 只有雙路路由真的開著才有意義（toggle 打勾 + 至少兩個輸出裝置）
-        clickTestBtn.disabled = !toggle.checked || enoughOutputs === false;
+        // 只有開始測試需要雙路；測試中即使裝置變少，也要能單獨停止嗒聲。
+        clickTestBtn.disabled = !running && (!toggle.checked || enoughOutputs === false);
       }
       if (clickTestBtn) {
+        window.addEventListener('dual-audio:click-test-stopped', syncClickTestBtn);
         clickTestBtn.addEventListener('click', () => {
           const running = typeof AppShared.isDualAudioClickTestRunning === 'function' && AppShared.isDualAudioClickTestRunning();
           if (running) {
