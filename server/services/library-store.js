@@ -471,6 +471,8 @@ function recordPlay(track) {
     // 一律優先保留 prev 已經記錄的分離結果。
     vocalsFile: pick(track.vocalsFile, prev && prev.vocalsFile) || null,
     instrumentalFile: pick(track.instrumentalFile, prev && prev.instrumentalFile) || null,
+    // 伴奏響度只信任伺服器量測的快取；讀取時另核對檔名與檔案指紋。
+    ...(prev?.instrumentalLoudness ? { instrumentalLoudness: prev.instrumentalLoudness } : {}),
     separationStatus: (track.separationStatus && track.separationStatus !== 'none')
       ? track.separationStatus : (prev && prev.separationStatus) || 'none',
     // 歌曲段落分析：同一個坑，同一個修法——面板送來的 play:track payload 通常沒有這兩個

@@ -948,6 +948,8 @@
   function stActive() { return useSoundTouch && stReady; }
   let stLoadToken = 0; // 防止快速切歌時，較舊的載入結果覆蓋較新的 stReady
   let stPendingLoad = null, stPendingFilename = null, stPendingToken = null;
+  let loadedMasterFilename = null;
+  let instrumentalReady = null;
   let stDesiredStartTime = 0;
   let stStandbySeekToken = null;
   // 回傳 'stale' 代表這次載入已被更新的載入取代——呼叫端必須直接放棄，什麼都不做。
@@ -973,11 +975,16 @@
   async function stLoadFresh(filename, myToken) {
     stReady = false;
     if (!useSoundTouch || !filename) return 'skip';
-    if (!stInitChain()) return 'skip';
+    const gainReady = instrumentalReady;
+    if (!stInitChain()) {
+      if (gainReady) await gainReady;
+      return myToken === stLoadToken ? 'skip' : 'stale';
+    }
     applyStLoudnessGain(); // 首次載歌才建鏈：建好後補套當前歌曲的響度校正
     try { if (stCtx.state === 'suspended') await stCtx.resume(); } catch (e) { /* 靜默 */ }
     if (myToken !== stLoadToken) return 'stale';
     const ok = await SoundTouchEngine.load('/audio/' + encodeURIComponent(filename));
+    if (gainReady) await gainReady; // 與解碼並行，只查快取，不等 ffmpeg
     if (myToken !== stLoadToken) return 'stale'; // 已有更新的載入發生 → 丟棄這次結果
     if (ok && stDesiredStartTime > 0) SoundTouchEngine.seek(stDesiredStartTime);
     stReady = ok;
@@ -1100,23 +1107,49 @@
     stTrackGain.gain.value = LoudnessGain.dbToLinear(db);
   }
 
-  /**
-   * 統一音量：套用這首歌的響度校正（track.loudnessLufs 由伺服器量測）。
-   * SoundTouch 與 <audio>+Tone 兩條播放鏈都要套；沒量測值或標準化關閉＝增益 1（原音量）。
-   */
+  // 只在載歌時決定本次主音軌與響度。備援單裝置雖然不播導唱，仍然播放伴奏。
   function applyTrackLoudness(track) {
-    currentTrackLufs = (track && typeof track.loudnessLufs === 'number') ? track.loudnessLufs : null;
-    // <audio>+Tone 降級鏈：AudioProcessor 內部自行處理開關與換算
+    const hasStems = trackSupportsSeparation(track);
+    const masterFilename = hasStems ? track.instrumentalFile : track.filename;
+    loadedMasterFilename = masterFilename;
+    currentTrackLufs = !hasStems && Number.isFinite(track.loudnessLufs) ? track.loudnessLufs : null;
+    reapplyTrackLoudness();
+    instrumentalReady = null;
+    if (hasStems) {
+      const token = stLoadToken;
+      instrumentalReady = new Promise((resolve) => {
+        SocketClient.sendWithCallback('play:instrumental-loudness', track.id, (result) => {
+          if (token === stLoadToken && result?.file === masterFilename && Number.isFinite(result.lufs)) {
+            currentTrackLufs = result.lufs;
+            reapplyTrackLoudness();
+          }
+          resolve();
+        }, { timeoutMs: 150, reportTransportError: false, notifyIfDisconnectedAfterSend: true });
+      });
+    }
+    return { hasStems, masterFilename };
+  }
+
+  // 單裝置備援不經 stLoadFresh。待命後立刻按播放或快速暫停／續播，
+  // 同一次載入共用尚未起播的請求；等快取時換歌或暫停就不可再出聲。
+  let nativeStart = null;
+  function playNativeAfterGain() {
+    if (!instrumentalReady) return audioPlayer.play();
+    const token = stLoadToken;
+    if (nativeStart === token) return null; // 已有起播者，不能再發一次 play:toggle
+    nativeStart = token;
+    return instrumentalReady.then(() => {
+      if (nativeStart === token) nativeStart = null;
+      if (token === stLoadToken && isPlaying) return audioPlayer.play();
+    });
+  }
+
+  // 開關只重套已載入的快照，不用後來同步的另一份音檔資料改掉直播中的音量。
+  function reapplyTrackLoudness() {
     if (typeof AudioProcessor !== 'undefined' && AudioProcessor.setTrackLoudness) {
       AudioProcessor.setTrackLoudness(currentTrackLufs);
     }
     applyStLoudnessGain();
-  }
-
-  // 統一音量開關即時重套目前歌曲，不能只更新 <audio>+Tone 降級鏈。
-  function reapplyTrackLoudness() {
-    const track = state.playlist[state.currentTrackIndex] || null;
-    applyTrackLoudness(track);
     // 對外入口同時回傳 SoundTouch 實際節點值，供開關切換後的診斷確認。
     return stTrackGain ? stTrackGain.gain.value : null;
   }
@@ -1197,7 +1230,7 @@
     // 必須在下方啟動 SoundTouch 播放「之前」設好，否則會用到上一首的 key。
     applyTrackPitchSpeed(track);
     // 統一音量：同樣要在啟動播放前套好這首的響度校正
-    applyTrackLoudness(track);
+    const { hasStems, masterFilename } = applyTrackLoudness(track);
     // 每首記憶的音量：調過的歌回到上次的音量，沒調過的回預設音量
     applyTrackVolume(track);
     // 每首記憶的歌詞模板等其他「切歌時要跟著換」的功能，聽這個事件（quick-templates.js）
@@ -1206,7 +1239,6 @@
     // 已完成分離且兩個 stem 都存在時，自動使用伴奏＋人聲雙軌；其餘歌曲維持原始音軌。
     // 雙路路由（兩個裝置＋各自音量）是獨立功能：開關只決定輸出路由，不決定要不要用 stem。
     const wantDualAudio = dualAudioModeEnabled && !playSingle;
-    const hasStems = trackSupportsSeparation(track);
     const wantSeparation = hasStems && !playSingle;
     separationActive = wantSeparation;
     dualAudioActive = wantDualAudio;
@@ -1222,7 +1254,6 @@
       AppShared.showToast(`「${track.title}」的人聲分離還在處理中，先播放原始音軌`, 'info');
     }
 
-    const masterFilename = hasStems ? track.instrumentalFile : track.filename;
     if (masterFilename) {
       audioErrorCount = 0;
       audioPlayer.src = `/audio/${encodeURIComponent(masterFilename)}`;
@@ -1290,7 +1321,7 @@
           // 先建管線再播放，避免「原調＋變調」雙重聲音（見播放鍵說明）
           initAudioProcessorOnce();
           if (audioProcessorReady) applyPitchAndSpeed();
-          audioPlayer.play().then(() => {
+          playNativeAfterGain()?.then(() => {
             if (loadToken !== stLoadToken || (playSingle && !isPlaying)) return;
             isPlaying = true;
             updatePlayButton();
@@ -1345,6 +1376,8 @@
     cancelPendingAudioMetadataSeek();
     audioPlayer.src = '';
     loadedTrackEntryId = null;
+    loadedMasterFilename = null;
+    instrumentalReady = null;
     singleOutputEntry = null;
     clearOutputIssue();
     practiceSourceEntryId = null;
@@ -1537,12 +1570,8 @@
       };
       if (stReady) startST();
       else {
-        const curTrack = state.playlist[state.currentTrackIndex];
-        // 分離雙軌下伴奏軌是 instrumentalFile，不是原始 filename——這裡跟 playTrack()
-        // 的 masterFilename 算法保持一致，否則重新載入時會播回帶人聲的原始混音，
-        // 疊在獨立播放的人聲軌上面變成雙重人聲。
-        const reloadFilename = curTrack && (separationActive ? curTrack.instrumentalFile : curTrack.filename);
-        stLoadCurrent(reloadFilename, undefined, { localPlay }).then((result) => {
+        // 同一列可能已經同步新分離結果。續播沿用本次載入的主檔，不能換掉音源卻套用舊增益。
+        stLoadCurrent(loadedMasterFilename, undefined, { localPlay }).then((result) => {
           if (result === 'stale') return; // 已被更新的載入取代（多半是又切了歌），放棄這次播放
           if (!isPlaying) return; // decode 完成前又被暫停了（本地或遠端），放棄這次播放
           if (stReady) startST();
@@ -1558,6 +1587,16 @@
     // 形成「原調＋變調」雙重聲音。先建管線可確保只有一條輸出。
     initAudioProcessorOnce();
     if (audioProcessorReady) applyPitchAndSpeed();
+    if (playSingle && instrumentalReady) {
+      const token = stLoadToken;
+      playNativeAfterGain()?.then(() => {
+        if (token !== stLoadToken || !isPlaying) return;
+        markLocalTrackPlayed(state.playlist[state.currentTrackIndex]);
+        SocketClient.send('play:toggle', true);
+      }).catch((err) => { if (token === stLoadToken && isPlaying) handleAudioError(err); });
+      updatePlayButton();
+      return;
+    }
     audioPlayer.play().catch((err) => { handleAudioError(err); });
     updatePlayButton();
     SocketClient.send('play:toggle', isPlaying);

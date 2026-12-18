@@ -20,7 +20,7 @@ const { createLogger } = require('../utils/logger');
 const { createAppState } = require('../state/app-state');
 const path = require('path');
 const { projectRoot, dataDir, downloadsDir } = require('../utils/app-paths');
-const { createLoudnessBackfill } = require('../services/loudness-backfill');
+const { createLoudnessBackfill, createInstrumentalLoudness } = require('../services/loudness-backfill');
 const { getDisplayRuntimeBuild } = require('../services/display-runtime-build');
 const { createDeckCommands } = require('./deck-commands');
 const registerPlaybackHandlers = require('./handlers/playback');
@@ -225,11 +225,19 @@ module.exports = function socketHandler(io, {
   // ─── 統一音量：啟動後回填既有歌曲的響度（測試的隔離 downloads 為空 → 自動 no-op）───
   const libraryStore = require('../services/library-store');
   const AudioProcessorService = require('../services/audio-processor');
+  const measure = (filename) => AudioProcessorService.measureLoudnessQueued(path.join(downloadsDir, filename));
+  const instrumentals = createInstrumentalLoudness({
+    downloadsDir, measure, peekEntry: libraryStore.peekEntry, updateMeta: libraryStore.updateMeta,
+  });
+  function saveSeparation(id, patch) {
+    libraryStore.updateMeta(id, patch);
+    if (patch.separationStatus === 'done') void instrumentals.lookup(id);
+  }
   createLoudnessBackfill({
     playState: ctx.playState,
     persistState: ctx.persistState,
     broadcastState: ctx.broadcastState,
-    measure: (filename) => AudioProcessorService.measureLoudnessQueued(path.join(downloadsDir, filename)),
+    measure, instrumentals,
     audioExists: libraryStore.audioExists,
     readLibraryFilename: (id) => libraryStore.peekEntry(id)?.filename,
     updateLibraryMeta: libraryStore.updateMeta,
@@ -241,7 +249,7 @@ module.exports = function socketHandler(io, {
     playState: ctx.playState,
     persistState: ctx.persistState,
     broadcastState: ctx.broadcastState,
-    updateLibraryMeta: libraryStore.updateMeta,
+    updateLibraryMeta: saveSeparation,
   });
 
   // ─── 音檔遺失後掛回同一筆紀錄（YouTube 重新下載／本機重新匯入），同樣寫回 playState（鐵則 17）───
@@ -274,7 +282,7 @@ module.exports = function socketHandler(io, {
     playState: ctx.playState,
     persistState: ctx.persistState,
     broadcastState: ctx.broadcastState,
-    updateLibraryMeta: libraryStore.updateMeta,
+    updateLibraryMeta: saveSeparation,
   });
 
   // ─── 讓 LyricsEngine 能主動推播（羅馬化完成等後台事件）───
@@ -898,6 +906,11 @@ module.exports = function socketHandler(io, {
     }
     if (!socket.readOnly) {
       registerPlaybackHandlers(io, socket, ctx);
+      socket.on('play:instrumental-loudness', async (id, ack) => {
+        if (typeof ack !== 'function') return;
+        if (socket.clientType !== 'controller' || typeof id !== 'string') return ack(null);
+        ack(await instrumentals.lookup(id));
+      });
       // 播放模式的事件，以及它的 socket.use 守門（中介層在任何事件處理之前跑，跟註冊順序無關）。
       registerPlayerModeHandlers(io, socket, { getPlayerMode: () => playerMode, getPlayerRequests: () => playerRequests });
       registerLyricsHandlers(io, socket, ctx);
