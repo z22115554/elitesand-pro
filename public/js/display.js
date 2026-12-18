@@ -329,6 +329,7 @@
   let currentPlaybackRate = 1.0; // 播放速率，0.5 ~ 1.5
   let metronomeEnabled = false;  // 前奏倒數提示開關（預設關；面板的狀態送到後照它的）
   let emergencyOverlayHidden = false;
+  let missedEmergencyShow = false;
   let audioDuration = 0;         // 當前歌曲總時長（秒），由面板 lyrics:sync 的 duration 驅動
 
   /**
@@ -1026,8 +1027,9 @@
 
   // 緊急隱藏＝只隱藏「自家的」疊加元素（歌詞/節拍器/進度條）。
   // 絕對不能用全黑遮罩蓋畫面——OBS 疊加層是透明的，黑幕會把使用者的整個場景蓋掉（實機回報）。
-  function applyEmergencyHide() {
+  function applyEmergencyHide(confirmed = true) {
     emergencyOverlayHidden = true;
+    if (confirmed) missedEmergencyShow = false;
     lyricsContainer.style.opacity = '0';
     lyricsContainer.style.pointerEvents = 'none';
     hideMetronome();
@@ -1037,6 +1039,7 @@
   }
   function clearEmergencyHide() {
     emergencyOverlayHidden = false;
+    missedEmergencyShow = false;
     lyricsContainer.style.opacity = '1';
     lyricsContainer.style.pointerEvents = '';
     if (obsProgressFill) obsProgressFill.style.opacity = '';
@@ -1237,7 +1240,10 @@
 
     // 緊急隱藏
     if (state.emergencyHide && !isPreview) {
-      applyEmergencyHide();
+      applyEmergencyHide(state.emergencyHide === true);
+    } else if (!isPreview && missedEmergencyShow && state.emergencyHide === false) {
+      // OBS 斷線時可能漏收「顯示」。只有舊連線留下的隱藏才依復原解除；新 hide 仍優先。
+      clearEmergencyHide();
     }
 
     // Offset
@@ -1305,6 +1311,7 @@
   // ═══════════════════════════════════════════
 
   SocketClient.on('connection-change', (connected) => {
+    if (!connected && emergencyOverlayHidden) missedEmergencyShow = true;
     const banner = document.getElementById('connection-banner');
     if (!connected && banner) {
       banner.classList.add('visible');

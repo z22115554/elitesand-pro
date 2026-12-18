@@ -358,6 +358,36 @@ test('normal lyrics sync lets rAF drive rendering, scrubbing takes over briefly,
 
 const idle = () => new Promise(setImmediate);
 
+test('OBS recovers an emergency show missed offline without reopening a newly hidden source', () => {
+  const f = displayFixture();
+  const reconnect = () => { f.send('connection-change', false); f.send('connection-change', true); };
+  const recover = state => f.send('state:recovery', state);
+  const opacity = () => f.element('lyrics-container').style.opacity;
+  f.send('lyric-settings:update', { displayBgOpacity: 0.65 });
+  f.send('emergency:hide');
+  recover({ emergencyHide: false });
+  assert.equal(opacity(), '0', 'same-connection recovery does not trump the latest hide');
+  reconnect();
+  for (const state of [{}, { emergencyHide: null }, { emergencyHide: 0 }, { emergencyHide: 'false' }]) {
+    recover(state);
+    assert.equal(opacity(), '0', 'ambiguous state must not reveal the overlay');
+  }
+  recover({ emergencyHide: false });
+  assert.equal(opacity(), '1');
+  assert.equal(f.element('display-background').style.opacity, '0.65');
+  assert.equal(f.audioHide.at(-1), false);
+  for (const confirm of [() => f.send('emergency:hide'), () => recover({ emergencyHide: true })]) {
+    f.send('emergency:hide'); reconnect(); confirm(); recover({ emergencyHide: false });
+    assert.equal(opacity(), '0', 'a hide on the new connection still wins');
+    f.send('emergency:show'); assert.equal(opacity(), '1');
+  }
+  const preview = displayFixture('?preview=1');
+  preview.send('emergency:hide'); preview.send('connection-change', false); preview.send('connection-change', true);
+  preview.send('state:recovery', { emergencyHide: false });
+  assert.notEqual(preview.element('lyrics-container').style.opacity, '0');
+  assert.equal(preview.body.classList.contains('emergency-active'), true);
+});
+
 test('font diagnostics discard superseded probes and only foreground OBS forwards a warning', async () => {
   const choose = randomFor(0xffcbb143);
   const path = require.resolve('../server/routes/socket-handler');
