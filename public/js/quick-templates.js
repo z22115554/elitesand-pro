@@ -147,6 +147,15 @@
     renderMemory();
   });
 
+  // 只解除目前歌曲的綁定；已記住的模板與它尚在途中的存檔都保留。
+  function releaseUnloadedTrack() {
+    if (!loadedTrackId || window.AppShared?.state?.currentTrackIndex !== -1) return;
+    loadedTrackId = null;
+    loadedTemplate = null;
+    renderMemory();
+  }
+  window.addEventListener('track:unloaded', releaseUnloadedTrack);
+
   // 使用者自己切了模板（快捷槽位、模板畫廊都算）：有載入歌曲就記給這首，沒有就當成新的預設模板
   window.addEventListener('lyric-template:selected', (event) => {
     if (!memory.enabled) return;
@@ -165,6 +174,14 @@
   });
 
   if (typeof SocketClient !== 'undefined') {
+    // 清空或刪除最後一列不發 track:unloaded；只採用已在本機同步成空清單的通知。
+    const releaseIfEmpty = (rows) => {
+      if (Array.isArray(rows) && !rows.length && !sharedPlaylist().length) releaseUnloadedTrack();
+    };
+    SocketClient.on('playlist:update', releaseIfEmpty);
+    SocketClient.on('state:sync', (state) => {
+      if (state?.currentTrack === null) releaseIfEmpty(state.playlist);
+    });
     SocketClient.on('track-template:update', (data) => {
       if (!data || typeof data.trackId !== 'string') return;
       setLocalMemory(data.trackId, typeof data.template === 'string' ? data.template : null);

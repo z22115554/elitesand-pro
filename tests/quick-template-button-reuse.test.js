@@ -110,6 +110,7 @@ test('forty template changes with twenty slots allocate no replacement buttons',
 
 function memoryFixture() {
   const events = new Map(), actions = new Map(), socketEvents = new Map(), sends = [];
+  const memory = { enabled: true, base: '' }, song = {};
   const track = { id: 'song', lyricTemplate: 'classic' };
   const other = { id: 'other', lyricTemplate: 'pulse' };
   const window = {
@@ -118,10 +119,13 @@ function memoryFixture() {
   };
   vm.runInNewContext(source, {
     document: {
-      getElementById: id => id === 'template-memory-clear' ? { addEventListener: (event, cb) => actions.set(event, cb) } : null,
+      getElementById: id => id === 'template-memory-song' ? song : id === 'template-memory-clear' ? { addEventListener: (event, cb) => actions.set(event, cb) } : null,
     },
     window,
-    localStorage: { getItem: key => key.includes('templateMemory') ? JSON.stringify({ enabled: true, base: '' }) : null },
+    localStorage: {
+      getItem: key => key.includes('templateMemory') ? JSON.stringify(memory) : null,
+      setItem(key, value) { if (key.includes('templateMemory')) Object.assign(memory, JSON.parse(value)); },
+    },
     SocketClient: {
       on(event, cb) { socketEvents.set(event, cb); },
       sendWithCallback(event, data, cb) { assert.equal(event, 'track-template:set'); sends.push({ ...data, cb }); },
@@ -130,7 +134,8 @@ function memoryFixture() {
   const load = (track) => events.get('track:loaded')({ detail: { track } });
   load(track);
   return {
-    track, other, load,
+    track, other, load, memory, song, state: window.AppShared.state,
+    notify: (name, data) => (events.get(name) || socketEvents.get(name))?.(data),
     calls: () => sends.map(({ trackId, template }) => [trackId, template]),
     select: template => events.get('lyric-template:selected')({ detail: { template } }),
     reply(index, ok = true) {
@@ -177,4 +182,53 @@ test('clearing and immediately selecting a template ignores an older confirmatio
   f.reply(1);
   f.reply(0);
   assert.equal(f.track.lyricTemplate, 'classic');
+});
+
+test('播畢卸載後改的是裝置預設，不回寫上一首；先前確認仍屬於原曲', () => {
+  const f = memoryFixture();
+  f.select('pulse');
+  f.state.currentTrackIndex = -1;
+  f.notify('track:unloaded');
+  f.notify('track:unloaded');
+  f.reply(0);
+  assert.equal(f.track.lyricTemplate, 'pulse');
+  assert.equal(f.song.hidden, true);
+  f.select('facet');
+  f.clear();
+  assert.equal(f.memory.base, 'facet');
+  assert.deepEqual(f.calls(), [['song', 'pulse']]);
+});
+
+test('清空時解除綁定，延後的清單更新或卸載通知不清掉新曲', () => {
+  const f = memoryFixture();
+  f.state.currentTrackIndex = -1;
+  f.state.playlist = [];
+  f.notify('playlist:update', []);
+  f.select('drift');
+  assert.deepEqual(f.calls(), []);
+  assert.equal(f.memory.base, 'drift');
+
+  f.state.playlist = [f.other];
+  f.state.currentTrackIndex = 0;
+  f.load(f.other);
+  f.notify('playlist:update', []);
+  f.notify('state:sync', { playlist: [], currentTrack: null });
+  f.notify('track:unloaded');
+  f.select('facet');
+  assert.equal(f.song.hidden, false);
+  assert.deepEqual(f.calls(), [['other', 'facet']]);
+});
+
+test('重連時只有確定同步為空清單才解除綁定，略過省略或矛盾的資料', () => {
+  const f = memoryFixture();
+  f.state.currentTrackIndex = -1;
+  f.notify('state:sync', { playlist: [], currentTrack: null });
+  assert.equal(f.song.hidden, false);
+  f.state.playlist = [];
+  f.notify('state:sync', {});
+  f.notify('state:sync', { playlist: [] });
+  f.notify('state:sync', { playlist: [], currentTrack: f.other });
+  assert.equal(f.song.hidden, false);
+  f.notify('state:sync', { playlist: [], currentTrack: null });
+  assert.equal(f.song.hidden, true);
 });
