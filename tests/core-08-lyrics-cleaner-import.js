@@ -111,6 +111,30 @@ test('合唱聲部：多人前綴（李秉成+卢昶宇：）算合唱，「素�
   ok(out.every((l) => !/[：:]/.test(l.text)), '所有前綴都剝掉了');
 });
 
+test('合唱聲部：人名與固定聲部混排，姓名不能把另一位擠成同一個聲部', () => {
+  const roles = (tags) => annotateSingerParts(tags.map((tag, i) => ({ time: 1000 + i * 250, text: tag + '：一聲回應' })));
+  for (const [tags, expected] of [
+    [['小葵', '男', '小葵', '合'], ['b', 'a', 'b', 'both']],
+    [['男', '小葵', '男', '合'], ['a', 'b', 'a', 'both']],
+    [['小葵', '小雨', '女', '小雨'], ['a', 'c', 'b', 'c']],
+    [['小葵', '男聲', '小雨', 'f', '小葵+小雨'], ['c', 'a', 'd', 'b', 'both']],
+  ]) {
+    const rows = roles(tags);
+    eq(rows.map((row) => row.singer).join(','), expected.join(','));
+    eq(rows.map((row) => row.singerLabel).join(','), tags.join(','));
+    ok(rows.every((row) => row.text === '一聲回應'));
+  }
+});
+
+test('合唱聲部：只保留獨唱實際用到的固定代號，不改全人名或超額分配', () => {
+  const roles = (tags) => annotateSingerParts(tags.map((tag, i) => ({ time: 1000 + i * 250, text: tag + '：一起唱' }))).map((l) => l.singer).join(',');
+  eq(roles(['小葵', '小雨', '男+小葵', '合']), 'a,b,both,both');
+  eq(roles(['男', 'F', '女聲', '合唱']), 'a,b,b,both');
+  eq(roles(['小葵', '小雨', '小晴', '星', '男']), 'a,b,c,d,a');
+  const explicit = ['[A] 早安', '[B] 日安', '[A] 午安', '[B] 晚安'].map((text, i) => ({ time: i * 500, text }));
+  eq(annotateSingerParts(explicit), explicit, '沒有冒號的字面標記仍是正文');
+});
+
 test('合唱聲部：時間碼、軌號、對白前綴仍不算演唱者', () => {
   const { parsePrefix } = require('../server/services/singer-parts');
   for (const text of ['00：12', '1：開始', '3a：x', '我說：好', '我+你说：x', 'Chorus：x']) eq(parsePrefix(text), null, text);

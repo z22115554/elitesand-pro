@@ -140,14 +140,24 @@ function annotateSingerParts(lines, opts = {}) {
   if (distinct.size < 2 && !hasStrong) return lines;
 
   const codeByName = new Map();
-  const codePool = ['a', 'b', 'c', 'd'];
+  const allCodes = ['a', 'b', 'c', 'd'];
+  const reserved = new Set(), named = new Set();
+  const fixedCode = (tag) => KNOWN_TAGS.get(tag) || KNOWN_TAGS.get(tag.toUpperCase());
+  for (const { pfx } of markers) {
+    if (pfx.parts || isGroupTag(pfx.tag)) continue;
+    const code = fixedCode(pfx.tag);
+    if (code) reserved.add(code);
+    else named.add(pfx.tag);
+  }
+  // 人名不能佔走同曲男／女標記的固定代號；超過四個可表示的獨唱聲部仍沿用既有分配。
+  const codePool = reserved.size + named.size <= allCodes.length
+    ? allCodes.filter((code) => !reserved.has(code)) : allCodes;
   let poolIndex = 0;
   const canonOf = (tag, pfx) => {
     if (pfx && pfx.parts) return 'both';
-    if (KNOWN_TAGS.has(tag)) return KNOWN_TAGS.get(tag);
+    const fixed = fixedCode(tag);
+    if (fixed) return fixed;
     if (isGroupTag(tag)) return 'both';
-    const upper = tag.toUpperCase();
-    if (KNOWN_TAGS.has(upper)) return KNOWN_TAGS.get(upper);
     if (!codeByName.has(tag)) codeByName.set(tag, codePool[poolIndex++] || 'x');
     return codeByName.get(tag);
   };
