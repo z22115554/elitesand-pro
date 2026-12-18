@@ -601,6 +601,41 @@ function loadServerModule(relative, modules, globals = {}) {
   return instance.exports;
 }
 
+test('live playback publishes one final setlist per command, including first start and encore rows', () => {
+  const { state, emitted, persistedSnapshot } = loadState();
+  const playback = loadServerModule('server/routes/handlers/playback.js', {
+    '../../utils/logger': { createLogger: () => ({ info: noop }) },
+    '../../services/library-store': { audioExists: () => true, recordPlay: noop },
+  });
+  const handlers = {};
+  playback({ emit: noop }, { on: (event, fn) => { handlers[event] = fn; } }, state);
+  const first = { id: 'song', title: 'A', entryId: 'first', filename: 'song.wav' };
+  const encore = { ...first, entryId: 'encore', requestedBy: { name: 'Viewer' } };
+  state.playState.playlist = [first, encore];
+  function step(event, value, current, playing, history, remaining) {
+    emitted.length = 0;
+    handlers[event](value);
+    const updates = emitted.filter(row => row.event === 'setlist:update');
+    assert.equal(updates.length, 1);
+    const { songs, current: now, upcoming, styles } = updates[0].payload;
+    assert.equal(now.entryId, current);
+    assert.equal(now.playing, playing);
+    assert.equal(upcoming.length, remaining);
+    assert.ok(styles.classic);
+    assert.deepEqual(Array.from(songs, song => song.playlistEntryId), history);
+    assert.ok(songs.every(song => !Object.hasOwn(song, 'requestedBy')));
+    const saved = persistedSnapshot();
+    assert.equal(saved.playback.currentEntryId, current);
+    assert.deepEqual(Array.from(saved.session.songs, song => song.playlistEntryId), history);
+  }
+  step('play:track', { ...first, autoplay: true }, 'first', true, ['first'], 1);
+  step('play:track', { ...encore, autoplay: false }, 'encore', false, ['first'], 1);
+  step('play:toggle', true, 'encore', true, ['first', 'encore'], 0);
+  step('play:toggle', false, 'encore', false, ['first', 'encore'], 0);
+  step('play:toggle', true, 'encore', true, ['first', 'encore'], 0);
+  step('play:track', { ...encore, autoplay: true }, 'encore', true, ['first', 'encore'], 0);
+});
+
 function playlistHandlers({ state, library, collections, store, requestOffset } = {}) {
   const log = { createLogger: () => ({ info: noop, warn: noop, error: noop }) };
   const playlist = loadServerModule('server/routes/handlers/playlist.js', {

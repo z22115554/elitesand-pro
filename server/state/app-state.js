@@ -713,7 +713,7 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
    * 用最後一首的 id 去重：同一首連續觸發（播放→暫停→續播、或重複點同一首）不會重覆記錄。
    * 未開台也記錄（offset=0＝沒有時間戳，前端時間全 0 時不顯示時間欄）。
    */
-  function recordSessionSong() {
+  function recordSessionSong({ deferSync = false } = {}) {
     const t = playState.currentTrack;
     if (!t || !t.id) return;
     const last = session.songs[session.songs.length - 1];
@@ -733,6 +733,7 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
       startedAt: Date.now(),
       offset: counting ? Date.now() - session.startedAt : 0,
     });
+    if (deferSync) return; // 播放處理器也要同步待命與續播，統一由外層廣播並排程儲存。
     emitSetlist();
     persistState();
   }

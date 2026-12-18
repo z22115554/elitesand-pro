@@ -153,11 +153,9 @@ function registerPlaybackHandlers(io, socket, ctx) {
     io.emit('speed:update', savedSpeed);
     broadcastState();
 
-    // Setlist：先廣播一次（更新「現在/未唱」）；只有「真的開始播」才記入已唱歌單。
-    // 載入待命（autoplay=false，例如自動切到下一首）不記錄 → 等使用者按播放才算唱。
+    // 切歌只發一次完整歌單：先記入已唱，再一起同步「現在／未唱」。待命時先不記。
+    if (autoplay) recordSessionSong({ deferSync: true });
     emitSetlist();
-    if (autoplay) recordSessionSong();
-
     persistState();
 
     // ─── 嚴重 bug 修正：播放時補做羅馬化 ───
@@ -228,7 +226,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
       _originClientType: socket.clientType,
     });
     // 從待命「開始播放」這一刻才算唱這首 → 記入已唱歌單（去重避免暫停/續播重覆記錄）。
-    if (playState.isPlaying) recordSessionSong();
+    if (playState.isPlaying) recordSessionSong({ deferSync: true });
     if (playState.isPlaying && playState.currentTrack) ctx.overlayShow?.onTrackPlaying(playState.currentTrack);
     ctx.overlayShow?.setSongState?.(playState.isPlaying && !!playState.currentTrack, 'pause');
     emitSetlist(); // 現在/未唱狀態（playing 旗標）同步
