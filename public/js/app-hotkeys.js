@@ -29,7 +29,8 @@
   function click(el) { if (el && !el.disabled) el.click(); }
 
   const RUN = {
-    'play-toggle': () => click(dom.btnPlay),
+    'play-toggle': (event) => event && typeof shared.clickPlayFromControl === 'function'
+      ? shared.clickPlayFromControl(event) : click(dom.btnPlay),
     next: () => click(dom.btnNext),
     prev: () => click(dom.btnPrev),
     'seek-forward': () => shared.seekBy && shared.seekBy(5),
@@ -89,10 +90,10 @@
     if (typeof value === 'number') toast(t('hotkeys.toast.volume', { value }));
   }
 
-  function run(id) {
+  function run(id, event) {
     const fn = RUN[id];
     if (!fn) return false;
-    try { fn(); } catch (error) { console.warn('[Hotkeys] action failed:', id, error); }
+    try { fn(event); } catch (error) { console.warn('[Hotkeys] action failed:', id, error); }
     return true;
   }
 
@@ -125,7 +126,7 @@
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat && !['seek-forward', 'seek-back', 'volume-up', 'volume-down', 'offset-plus', 'offset-minus', 'pitch-up', 'pitch-down'].includes(id)) return;
-    run(id);
+    run(id, event);
   }, true);
 
   // ─── 全域：主程序送來的動作 ───

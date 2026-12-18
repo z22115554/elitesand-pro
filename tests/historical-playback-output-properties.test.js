@@ -270,6 +270,74 @@ test('dual output readiness shares warm work, never starts an unavailable route,
 
 const flushPromises = () => new Promise(setImmediate);
 
+test('a locally activated play wakes a pending standby load without starting another decode', async () => {
+  const source = excerpt(playback, '  let stLoadToken =', '  // 快速切歌時，拖曳/timeupdate');
+  const files = [], activations = [], warnings = [];
+  let wake;
+  const suspended = new Promise(resolve => { wake = resolve; });
+  const userActivation = { isActive: false };
+  const scope = {
+    useSoundTouch: true, stReady: false, loadedTrackEntryId: 'row-A', practiceSourceEntryId: null,
+    stInitChain: () => true, applyStLoudnessGain: noop, notifyPracticePlayback: noop,
+    navigator: { userActivation }, console: { warn: (...args) => warnings.push(args) },
+    SoundTouchEngine: { async load(url) { files.push(url); return true; } },
+    stCtx: { state: 'suspended', resume() {
+      activations.push(userActivation.isActive);
+      if (activations.length === 1) return suspended;
+      this.state = 'running';
+      wake();
+      return Promise.resolve();
+    } },
+  };
+  const load = runInNewContext(source + '\nstLoadCurrent', scope);
+  const opening = load('restored song.wav', 0);
+  const noGesture = load('restored song.wav', undefined, { localPlay: true });
+  userActivation.isActive = true;
+  const remote = load('restored song.wav', undefined, { localPlay: false });
+  assert.deepEqual(activations, [false]);
+  assert.deepEqual(files, []);
+  const click = load('restored song.wav', undefined, { localPlay: true });
+  assert.deepEqual(activations, [false, true]);
+  assert.deepEqual(await Promise.all([opening, noGesture, remote, click]), ['ok', 'ok', 'ok', 'ok']);
+  assert.deepEqual(files, ['/audio/restored%20song.wav']);
+  assert.equal(scope.practiceSourceEntryId, 'row-A');
+  assert.equal(scope.stReady, true);
+  assert.deepEqual(warnings, []);
+});
+
+test('only local play gestures cross the mini player and hotkey click proxies', () => {
+  const targets = [], shared = {};
+  const button = () => ({
+    addEventListener(_, listener) { this.press = listener; },
+    click() { if (!this.disabled) this.press({ isTrusted: false }); },
+  });
+  const dom = { btnPlay: button(), miniBtnPlay: button() };
+  const setup = excerpt(playback, '  if (dom.miniBtnPlay) dom.miniBtnPlay.addEventListener', '  // 遙控器/Stream Deck');
+  runInNewContext(setup + '\nrequestPlayback = record;', {
+    dom, AppShared: shared, isPlaying: false, pendingAutoplay: false,
+    record: (play, { localPlay = false } = {}) => targets.push([play, localPlay]),
+  });
+  let keydown, globalShortcut;
+  runInNewContext(excerpt(read('app-hotkeys.js'), '  let config = H.defaults()', '  // ─── 設定讀寫'), {
+    dom, shared, H: require('../public/js/hotkeys'),
+    shellApi: { onTrigger(fn) { globalShortcut = fn; } },
+    document: { addEventListener(_, fn) { keydown = fn; }, querySelectorAll: () => [] },
+  });
+  const key = { code: 'Space', isTrusted: true, preventDefault: noop, stopPropagation: noop };
+  dom.btnPlay.press({ isTrusted: true });
+  dom.miniBtnPlay.press({ isTrusted: true });
+  keydown(key);
+  keydown({ ...key, target: { tagName: 'INPUT' } });
+  keydown({ ...key, repeat: true });
+  keydown({ ...key, isTrusted: false });
+  globalShortcut('play-toggle');
+  dom.btnPlay.disabled = true;
+  dom.miniBtnPlay.press({ isTrusted: true });
+  dom.btnPlay.disabled = false;
+  dom.btnPlay.click();
+  assert.deepEqual(targets, [[true, true], [true, true], [true, true], [true, false], [true, false], [true, false]]);
+});
+
 test('a stale decoder completion cannot change the newer SoundTouch clock, readiness or seek', async () => {
   const choose = randomFor(0x032beb14);
   const source = excerpt(playback, '  let stLoadToken =', '  // 快速切歌時，拖曳/timeupdate');

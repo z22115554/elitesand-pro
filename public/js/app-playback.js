@@ -937,9 +937,17 @@
   // 少了這個回報，舊的 .then() 會拿「當下的 stReady」（還在 decode 新歌時是 false）誤判成
   // 「SoundTouch 解碼失敗」而降級去 audioPlayer.play()，於是 <audio> 與 SoundTouch 兩條鏈
   // 同時出聲、進度各走各的（實測：連點下一首會聽到兩個不同進度的音訊，且暫停後進度條照跑）。
-  async function stLoadCurrent(filename, myToken) {
+  async function stLoadCurrent(filename, myToken, { localPlay = false } = {}) {
     if (stPendingLoad && stPendingFilename === filename && stPendingToken === stLoadToken
-      && (myToken === undefined || myToken === stPendingToken)) return stPendingLoad;
+      && (myToken === undefined || myToken === stPendingToken)) {
+      // 首次開頁還原待命曲，瀏覽器可能讓上一個 resume 一直等到手勢。
+      // 播放按下時只重喚同一個 context；仍沿用原本載入，不重解碼或自行起播。
+      if (localPlay && stCtx?.state === 'suspended' && globalThis.navigator?.userActivation?.isActive) {
+        const failed = error => console.warn('[SoundTouch] 使用者播放時無法恢復音訊', error?.name);
+        try { stCtx.resume().catch(failed); } catch (error) { failed(error); }
+      }
+      return stPendingLoad;
+    }
     if (myToken === undefined) myToken = ++stLoadToken;
     stPendingFilename = filename; stPendingToken = myToken;
     const pending = stLoadFresh(filename, myToken); stPendingLoad = pending;
@@ -1400,7 +1408,7 @@
     }
   }
   if (dom.miniBtnPrev) dom.miniBtnPrev.addEventListener('click', () => dom.btnPrev.click());
-  if (dom.miniBtnPlay) dom.miniBtnPlay.addEventListener('click', () => dom.btnPlay.click());
+  if (dom.miniBtnPlay) dom.miniBtnPlay.addEventListener('click', clickPlayFromControl);
   if (dom.miniBtnNext) dom.miniBtnNext.addEventListener('click', () => dom.btnNext.click());
   // 只在非歌詞頁顯示（歌詞頁本身就有大張的「正在播放」卡，兩個一起顯示是重複視覺）
   if (dom.miniPlayer) {
@@ -1412,7 +1420,7 @@
   // 面板是唯一擁有音訊的客戶端：播放/暫停/上一首/下一首一律經過這裡才會真的動到 <audio>。
   // 不管指令來自面板自己的按鍵、手機遙控器、還是 Stream Deck，最終都走同一條路徑——
   // 修正舊版「面板只送指令、從不聽指令」的漏洞（遙控器按了 cmd 有記錄，面板卻沒反應/沒聲音）。
-  function requestPlayback(shouldPlay) {
+  function requestPlayback(shouldPlay, { localPlay = false } = {}) {
     if (shouldPlay && AppShared.rendererRecoveryPending) return;
     // 播放模式開著時直播不出聲；暫停永遠可以（切到播放模式時就是靠這個停下直播）。
     if (shouldPlay && window.PlayerMode?.isActive()) return;
@@ -1507,7 +1515,7 @@
         // 的 masterFilename 算法保持一致，否則重新載入時會播回帶人聲的原始混音，
         // 疊在獨立播放的人聲軌上面變成雙重人聲。
         const reloadFilename = curTrack && (separationActive ? curTrack.instrumentalFile : curTrack.filename);
-        stLoadCurrent(reloadFilename).then((result) => {
+        stLoadCurrent(reloadFilename, undefined, { localPlay }).then((result) => {
           if (result === 'stale') return; // 已被更新的載入取代（多半是又切了歌），放棄這次播放
           if (!isPlaying) return; // decode 完成前又被暫停了（本地或遠端），放棄這次播放
           if (stReady) startST();
@@ -1528,7 +1536,19 @@
     SocketClient.send('play:toggle', isPlaying);
   }
 
-  dom.btnPlay.addEventListener('click', () => requestPlayback(!isPlaying));
+  // 迷你播放器和面板快捷鍵仍透過主按鈕通知其他模組；只在同步轉送時保留手勢。
+  let forwardedPlayGesture = false;
+  function clickPlayFromControl(event) {
+    forwardedPlayGesture = event?.isTrusted === true;
+    try { dom.btnPlay.click(); } finally { forwardedPlayGesture = false; }
+  }
+
+  dom.btnPlay.addEventListener('click', (event) => {
+    const localPlay = event.isTrusted || forwardedPlayGesture;
+    forwardedPlayGesture = false;
+    requestPlayback(!isPlaying, { localPlay });
+  });
+  AppShared.clickPlayFromControl = clickPlayFromControl;
 
   // 遙控器/Stream Deck 送來的播放/暫停：伺服器 io.emit 會連寄件者自己也收到一份回音，
   // 靠上面「已經是這個狀態」的提早 return 擋掉重複動作，兩種來源共用同一段真正執行播放的邏輯。
