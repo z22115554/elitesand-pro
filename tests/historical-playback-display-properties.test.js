@@ -264,6 +264,67 @@ test('passive OBS snapshots preserve the active section template and explicit ch
   }
 });
 
+test('OBS recovery accepts parsed-only songs and clears only confirmed missing lyrics', () => {
+  const f = displayFixture();
+  f.engine.setFastMode(true);
+  const load = currentTrack => f.send('state:recovery', { currentTrack, currentTime: 0, isPlaying: false });
+  const empty = { id: 'B', hasLyrics: false, lyrics: null, parsedLyrics: [] };
+  f.send('play:track', { id: 'A', autoplay: false, lyrics: 'one', lyricsType: 'txt' });
+  f.send('lyrics:updated', { lyrics: 'manual', lyricsType: 'txt' });
+  const parsed = { id: 'B', lyrics: null, hasLyrics: true, parsedLyrics: [{ time: 500, text: 'parsed' }] };
+  for (const partial of [{ id: 'A', hasLyrics: false }, { ...empty, id: undefined },
+    { ...parsed, id: 'A', lyrics: undefined }, { ...parsed, id: 'A', hasLyrics: undefined },
+    { ...parsed, parsedLyrics: [{}] },
+    { ...empty, parsedLyrics: undefined }, { ...empty, lyrics: undefined }, { ...empty, hasLyrics: true }]) {
+    load(partial);
+    assert.equal(f.engine.getLyrics()[0].text, 'manual');
+  }
+  load(parsed);
+  f.send('play:seek', 1);
+  assert.equal(f.visible(), 'parsed');
+  load({ ...empty, id: 'C' });
+  f.send('play:seek', 1);
+  assert.equal(f.visible(), '');
+  assert.equal(f.engine.getLyrics().length, 0);
+  f.send('lyrics:updated', { lyrics: 'later', lyricsType: 'txt' });
+  f.send('play:seek', 1);
+  assert.equal(f.visible(), 'later');
+});
+
+test('only a complete stopped snapshot removes the visible song when play:stop was missed', () => {
+  for (const event of ['state:sync', 'state:recovery']) {
+    const f = displayFixture();
+    f.engine.setFastMode(true);
+    let hardClears = 0;
+    const clear = f.engine.clearDisplay;
+    f.engine.clearDisplay = opts => { if (opts?.hard) hardClears++; clear(opts); };
+    const stopped = { currentTrack: null, currentTrackStarted: false, currentTime: 0, isPlaying: false };
+    f.send('play:track', { id: 'A', title: 'A', autoplay: false, lyrics: 'manual', lyricsType: 'txt' });
+    f.send('play:seek', 1);
+    for (const update of [{ currentTrack: null }, { ...stopped, currentTrack: undefined },
+      { ...stopped, currentTrackStarted: true }, { ...stopped, currentTrackStarted: undefined },
+      { ...stopped, isPlaying: true }, { ...stopped, currentTime: 3 },
+      { ...stopped, currentTrack: { id: 'A', title: 'A' } }]) {
+      f.send(event, update);
+      assert.equal(f.visible(), 'manual');
+    }
+    assert.equal(f.body.dataset.lbTitle, 'A');
+    f.send(event, stopped);
+    f.send(event, stopped);
+    assert.equal(hardClears, 1);
+    assert.equal(f.body.dataset.lbTitle, undefined);
+    f.send('play:seek', 1);
+    assert.equal(f.visible(), '');
+    assert.equal(f.engine.getLyrics().length, 0);
+    f.send('play:track', { id: 'B', autoplay: false, lyrics: 'new', lyricsType: 'txt' });
+    f.send('play:seek', 1);
+    assert.equal(f.visible(), 'new');
+    f.send('play:stop', { reason: 'ended' });
+    f.send(event, stopped);
+    assert.equal(hardClears, 2, 'the usual play:stop already cleared the lyrics');
+  }
+});
+
 test('normal lyrics sync lets rAF drive rendering, scrubbing takes over briefly, and dormant frames catch up', () => {
   const choose = randomFor(0xb6061ccb);
   const f = displayFixture();

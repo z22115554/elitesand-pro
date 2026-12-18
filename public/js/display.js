@@ -1141,6 +1141,20 @@
     lastSyncTimestamp = performance.now();
   }
 
+  // 清除全部可能只送狀態快照，未另送 play:stop。缺欄、待命或示範預覽都不是停播。
+  function clearStoppedTrackSnapshot(state) {
+    if (!currentTrackData || previewSampleActive || state.currentTrack !== null
+      || state.currentTrackStarted !== false || state.isPlaying !== false || state.currentTime !== 0
+      || !KaraokeEngine.getLyrics()?.length) return;
+    currentTrackData = null;
+    sectionAwareLastApplied = null;
+    syncTrackMetaDataset(null);
+    KaraokeEngine.clearDisplay({ hard: true });
+    hideMetronome();
+    audioDuration = 0;
+    updateProgressBar(0);
+  }
+
   function isUnchangedSectionSnapshot(state) {
     const current = currentTrackData;
     const next = state.currentTrack;
@@ -1153,6 +1167,7 @@
   }
 
   SocketClient.on('state:sync', (state) => {
+    clearStoppedTrackSnapshot(state);
     // 基本狀態同步（不含歌詞恢復）
     if (state.style) StylePresets.setStyle(state.style);
     if (state.styleOverrides) StylePresets.setOverrides(state.styleOverrides);
@@ -1211,6 +1226,7 @@
    */
   function applyRecoveryState(state) {
     if (!state) return;
+    clearStoppedTrackSnapshot(state);
 
     // 風格
     if (state.style) StylePresets.setStyle(state.style);
@@ -1253,14 +1269,19 @@
         KaraokeEngine.setOffset(currentOffsetMs);
       }
 
-      // 載入歌詞
-      if (state.currentTrack.lyrics) {
+      // 斷線中可能漏收 play:track。完整恢復也接住只有解析資料的歌；
+      // 省略歌詞欄位的摘要不表示已清空，不能據此丟掉剛套用的手動歌詞。
+      const { id, lyrics, lyricsType, parsedLyrics, hasLyrics } = state.currentTrack;
+      const noRaw = typeof id === 'string' && id.length > 0 && (lyrics === null || lyrics === '');
+      const parsedOnly = noRaw && hasLyrics === true && Array.isArray(parsedLyrics)
+        && parsedLyrics.some(line => Number.isFinite(line?.time) && typeof line.text === 'string');
+      if (lyrics || parsedOnly) {
         previewSampleActive = false;
-        KaraokeEngine.loadLyrics(
-          state.currentTrack.lyrics,
-          state.currentTrack.lyricsType || 'lrc',
-          state.currentTrack.parsedLyrics
-        );
+        KaraokeEngine.loadLyrics(lyrics, lyricsType || 'lrc', parsedLyrics);
+      } else if (noRaw && !previewSampleActive && hasLyrics === false
+        && (parsedLyrics === null || (Array.isArray(parsedLyrics) && parsedLyrics.length === 0))
+        && KaraokeEngine.getLyrics()?.length) {
+        KaraokeEngine.clearDisplay({ hard: true });
       }
 
     }
