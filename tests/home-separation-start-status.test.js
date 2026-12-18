@@ -174,3 +174,75 @@ test('declining the batch readiness prompt remains silent and sends nothing', as
   assert.deepEqual(h.toasts, []);
   assert.deepEqual(h.logs, []);
 });
+
+function livePrep(h) {
+  const state = { playlist: [{ id: 'a' }, { id: 'b' }], currentTrackIndex: 0 };
+  const nodes = {};
+  for (const id of ['live-prep', 'live-prep-title', 'live-prep-sub', 'live-prep-load', 'live-prep-ready', 'live-prep-ai-make']) {
+    nodes[id] = { classList: { toggle() {} }, dataset: {}, querySelector: () => null,
+      addEventListener(k, fn) { this[k] = fn; } };
+  }
+  const document = { getElementById: (id) => nodes[id], addEventListener() {}, dispatchEvent() {} };
+  const AppShared = { state };
+  const window = { AppShared, addEventListener() {}, HomeAiSeparation: {
+    statusOf: (track) => ({ key: track.stage || 'none' }),
+    make: (track, btn) => h.ctx.makeOne(track, state.playlist.indexOf(track), btn),
+  } };
+  const script = fs.readFileSync(path.join(__dirname, '../public/js/live-prep.js'), 'utf8');
+  vm.runInNewContext(script, { document, window, AppShared, CustomEvent: class {}, setInterval() {} });
+  return { state, btn: nodes['live-prep-ai-make'], select: window.LivePrep.select };
+}
+
+test('live preparation tracks pending starts per song across target changes and playlist rebuilds', async () => {
+  const replies = [];
+  const h = panel(() => new Promise(resolve => replies.push(resolve)));
+  const { state, btn, select } = livePrep(h);
+  btn.click();
+  state.playlist = state.playlist.map(t => ({ ...t }));
+  select('b');
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.textContent, 'livePrep.makeAi');
+  btn.click();
+  select('a');
+  assert.equal(btn.disabled, true);
+  assert.equal(btn.textContent, 'aiJob.preparing');
+  btn.click(); // even a second delivery of the event must not start A twice
+  select('b');
+  await new Promise(setImmediate);
+  assert.deepEqual(h.requests.map(([url]) => url), ['/api/library/a/separate', '/api/library/b/separate']);
+  replies[0](response(409, { error: 'AI_RUNTIME_NOT_READY' }));
+  await new Promise(setImmediate);
+  assert.equal(btn.disabled, true);
+  assert.equal(btn.textContent, 'aiJob.preparing');
+  assert.deepEqual(h.toasts, [['home.ai.startRuntimeNotReady', 'error']]);
+  state.playlist[1].stage = 'working';
+  replies[1](response(200, { ok: true }));
+  await new Promise(setImmediate);
+  assert.equal(btn.hidden, true);
+  select('a');
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.textContent, 'livePrep.makeAi');
+});
+
+test('live preparation restores its label on decline or unknown result, and allows a new start after cancellation', async () => {
+  let checks = 0;
+  const h = panel(async () => checks === 2 ? response(200, null) : response(200, { ok: true }),
+    { ready: async () => ++checks > 1 });
+  const { state, btn, select } = livePrep(h);
+  await btn.click();
+  assert.equal(h.requests.length, 0);
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.textContent, 'livePrep.makeAi');
+  await btn.click();
+  assert.deepEqual(h.toasts, [['home.ai.startUnconfirmed', 'warning']]);
+  assert.equal(btn.disabled, false);
+  await btn.click();
+  for (const stage of ['working', 'done', 'none']) {
+    state.playlist[0].stage = stage;
+    select('a');
+    assert.equal(btn.hidden, stage !== 'none');
+  }
+  assert.equal(btn.disabled, false);
+  await btn.click();
+  assert.equal(h.requests.length, 3);
+});

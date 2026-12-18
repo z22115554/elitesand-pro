@@ -68,6 +68,19 @@
     el.dataset.tone = tone || '';
   }
 
+  // 各曲共用同一顆按鈕，等待確認與啟動回覆的狀態要跟著歌曲，不跟著 DOM。
+  const starting = new Set();
+  const startKey = (track) => String(track.id ?? state.playlist.indexOf(track));
+  function renderMakeButton(track, ai) {
+    const btn = els.aiMake;
+    if (!btn) return;
+    btn.hidden = !(ai.key === 'none' || ai.key === 'failed') || !!track.audioMissing;
+    const pending = starting.has(startKey(track));
+    if (btn.disabled !== pending) btn.disabled = pending;
+    const label = T(pending ? 'aiJob.preparing' : 'livePrep.makeAi');
+    if (btn.textContent !== label) btn.textContent = label;
+  }
+
   let lastCurrentIndex = state.currentTrackIndex;
   function render() {
     // 載入了別首歌 → 準備區回到目前這首（徽章臨時選的別首只維持到下一次換歌）
@@ -127,7 +140,7 @@
     } else if (ai.key === 'failed') { aiText = T('livePrep.aiFailed'); aiTone = 'warn'; }
     else { aiText = T('livePrep.aiNone'); aiTone = ''; }
     setPill(els.aiState, aiText, aiTone);
-    if (els.aiMake) els.aiMake.hidden = !(ai.key === 'none' || ai.key === 'failed') || !!track.audioMissing;
+    renderMakeButton(track, ai);
     if (els.audioNote) els.audioNote.textContent = ai.key === 'working' ? T('livePrep.aiWorkingNote') : '';
 
     // 02 歌詞
@@ -327,9 +340,22 @@
     if (idx < 0 || idx === state.currentTrackIndex) return;
     AppShared.playTrack(idx, false);
   });
-  els.aiMake?.addEventListener('click', () => {
+  els.aiMake?.addEventListener('click', async () => {
     const track = targetTrack();
-    if (track && window.HomeAiSeparation) window.HomeAiSeparation.make(track, els.aiMake);
+    const home = window.HomeAiSeparation;
+    if (!track || !home) return;
+    const key = startKey(track);
+    if (starting.has(key)) return;
+    starting.add(key);
+    renderMakeButton(track, home.statusOf(track));
+    try {
+      // 不把共用的按鈕交給單列流程；它在回覆時可能已屬於另一首。
+      if (!els.aiMake.hidden) await home.make(track);
+    } finally {
+      starting.delete(key);
+      const current = targetTrack();
+      if (current && startKey(current) === key) renderMakeButton(current, home.statusOf(current));
+    }
   });
 
   // 切回直播頁、視窗縮放時 canvas 尺寸會變：重畫波形（換語言、狀態更新可能發生在別的頁面）
