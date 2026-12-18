@@ -52,3 +52,52 @@ test('TTML timed spaces and XML numeric space entities preserve word separation 
   const [background] = LyricsEngine.parseKrc(parseTTML(ttml('<span ttm:role="x-bg"><span begin="1.4" end="1.5"> echo </span></span>')));
   assert.equal(background.text, 'Skyblue');
 });
+
+test('裸 <p> 從明確的逐字時碼取回整句，混合原有段落保留聲部和同時碼', () => {
+  const { parseTTML } = require('../server/services/ttml-parser');
+  const doc = lines => '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body>'
+    + '<div ttm:agent="v1">' + lines + '</div></body></tt>';
+  const words = '<span begin="1.5s" end="2100ms">星</span><span begin="2.1s" end="00:00:03.500">海</span>';
+  const bare = '<p>' + words + '<span ttm:role="x-bg">和聲</span></p>';
+  const normal = '<p begin="1.5s" end="3.5s" ttm:agent="v2"><span begin="1.5s" end="3.5s">月光</span></p>';
+  const parsed = LyricsEngine.parseKrc(parseTTML(doc(bare + normal)));
+  assert.deepEqual(parsed.map(l => [l.time, l.duration, l.text, l.singer]),
+    [[1500, 2000, '星海', 'a'], [1500, 2000, '月光', 'b']]);
+  assert.deepEqual(parsed[0].words.map(w => [w.start, w.duration]), [[0, 600], [600, 1400]]);
+  assert.equal(parseTTML(doc(bare)), parseTTML(doc('<p begin="1.5s" end="3.5s">' + words + '</p>')));
+  assert.equal(parseTTML(doc(bare.replace('</span>', '</span><!--注--><metadata>歌手</metadata>'))), parseTTML(doc(bare)));
+  assert.equal(parseTTML(doc(bare.replace(/(begin|end)="([^"]*)"/g, "$1='$2'"))), parseTTML(doc(bare)));
+  const legacy = '<p itunes:key="L1"><span begin="1s" end="2s">Paper</span><!-- <p> --><span begin="2s" end="3s">boats</span></p>';
+  const hidden = '<metadata>' + bare + '</metadata><!--' + bare + '-->';
+  const duet = doc(legacy + hidden + '</div><div ttm:agent="v2">' + hidden + bare);
+  assert.deepEqual(LyricsEngine.parseKrc(parseTTML(duet)).map(l => [l.text, l.singer, l.time]),
+    [['Paper boats', 'a', 1000], ['星海', 'b', 1500]]);
+  const annotated = '<p><!--註解-->' + words + '<span ttm:role="x-translation">譯文</span></p>';
+  assert.equal(LyricsEngine.parseKrc(parseTTML(doc(annotated)))[0].translation, '譯文');
+  assert.equal(parseTTML(doc('<p/> <p />' + bare)), parseTTML(doc(bare)));
+  for (const omitted of ['<p></p><p>無時碼</p>', '<p><span ttm:role="x-bg">' + words + '</span></p>',
+    '<p>前奏' + words + '</p>', '<p>' + words + '<span>旁白</span></p>', '<p>' + words + '後記</p>',
+    '<p>' + words + '<span style="s">未標時間</span></p>', '<!--' + bare + '-->', '<metadata>' + bare + '</metadata>',
+    '<p><span ttm:role=\'x-bg\' begin="1s" end="2s">和聲</span></p>',
+    '<p><span begin="1s">未標結尾</span></p>', '<p><span data-begin="1s" end="2s">不是時碼</span></p>',
+    '<p><span title=\'begin="1s" end="2s"\'>註解</span></p>', '<prefix>' + words + '</prefix>']) {
+    assert.equal(parseTTML(doc(omitted)), null, omitted);
+  }
+});
+test('裸行與既有段落在 KRC 成為同時碼時，不讓譯文跑到另一聲部', () => {
+  const { parseTTML } = require('../server/services/ttml-parser');
+  const doc = (rows, head = '', offset = 0) => '<tt lyricOffset="' + offset + '"><head>' + head + '</head><body>'
+    + rows + '</body></tt>';
+  const head = '<translations><translation xml:lang="zh-Hant"><text for="L2">月亮</text></translation></translations>';
+  const old = '<div ttm:agent="v2"><p itunes:key="L2" begin="1s" end="2s">Moon</p></div>';
+  const bare = '<div ttm:agent="v1"><p><span begin="1.0004s" end="2s">Star</span></p></div>';
+  const translated = bare.replace('</p>', '<span ttm:role="x-translation">星星</span></p>');
+  for (const [row, metadata] of [[bare, head], [translated, ''], [translated, head]]) {
+    for (const pair of [row + old, old + row]) assert.equal(parseTTML(doc(pair, metadata)), parseTTML(doc(old, metadata)));
+  }
+  const next = translated.replace('1.0004s', '1.001s');
+  assert.deepEqual(LyricsEngine.parseKrc(parseTTML(doc(old + next, head))).map(l => [l.time, l.text, l.translation]),
+    [[1000, 'Moon', '月亮'], [1001, 'Star', '星星']]);
+  assert.equal(parseTTML(doc(next + old, head, -2000)), parseTTML(doc(old, head, -2000)));
+  assert.deepEqual(LyricsEngine.parseKrc(parseTTML(doc(old + bare))).map(l => l.text), ['Moon', 'Star']);
+});

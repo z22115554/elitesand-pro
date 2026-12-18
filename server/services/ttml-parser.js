@@ -24,7 +24,7 @@ function parseTTML(ttmlText) {
       if (!Number.isFinite(parseTTMLTime(match[1]))) return null;
     }
 
-    const lines = [];
+    let lines = [];
 
     // 解析 global offset
     let globalOffsetMs = 0;
@@ -77,18 +77,28 @@ function parseTTML(ttmlText) {
 
     // 找出所有 <p> 段落
     const pRegex = /<p\s+([^>]*)>([\s\S]*?)<\/p>/g;
-    let pMatch;
-
-    while ((pMatch = pRegex.exec(ttmlText)) !== null) {
+    let paragraphs = ttmlText.matchAll(pRegex);
+    if (ttmlText.includes('<p>')) {
+      // 既有帶屬性的段落仍讀原文。只在尋找裸 <p> 時遮掉註解、metadata 和已處理的範圍；
+      // 遮罩等長以保留 divAgentAt 的聲部位置，移除時也不在相鄰詞之間製造空格。
+      const mask = s => '\0'.repeat(s.length);
+      const rest = ttmlText.replace(/<!--[\s\S]*?-->|<(head|metadata)(?=\s|>)[^>]*(?<!\/)>[\s\S]*?<\/\1>/g, mask)
+        .replace(pRegex, mask);
+      const bare = rest.matchAll(/<p(\s*)>([\s\S]*?)<\/p>/g);
+      paragraphs = [...paragraphs, ...bare].sort((a, b) => a.index - b.index);
+    }
+    for (const pMatch of paragraphs) {
       const attrs = pMatch[1];
+      const bare = pMatch[0].startsWith('<p>');
+      const inner = bare ? pMatch[2].replace(/\0/g, '') : pMatch[2];
       // 背景和聲 / 翻譯 / 羅馬拼音的整行 <p>：跳過，不混進主歌詞。
       if (/\bttm:role="x-(?:bg|translation|roman|anti)"/i.test(attrs)) continue;
       // span 級的背景和聲 / 翻譯 / 羅馬拼音：整段剝掉再解析（含一層巢狀逐字 <span>）。
       // 行內的翻譯（AMLL／Apple 的 <span ttm:role="x-translation">）：剝掉前先記下來當這一行的譯文。
       const itunesKey = getAttr(attrs, 'itunes:key');
-      const translationText = extractRoleText(pMatch[2], 'x-translation')
+      const translationText = extractRoleText(inner, 'x-translation')
         || (itunesKey && headTranslations[itunesKey]) || '';
-      const content = stripRoleSpans(pMatch[2], 'x-bg|x-translation|x-roman|x-anti');
+      const content = stripRoleSpans(inner, 'x-bg|x-translation|x-roman|x-anti');
 
       // 注意：Apple/boidu 的 TTML 有些 <p> 只在子 <span> 上有 begin/end、行級不帶時間。
       // 若硬用 <p> 的 begin/end，這些行會算出 pDuration<=0 而被整行丟掉（實測 アイドル 74→49 行）。
@@ -130,8 +140,18 @@ function parseTTML(ttmlText) {
         }
         if (pendingSpace) spans[spans.length - 1].text += ' ';
         pendingSpace = false;
-        const sb = getAttr(spanAttrs, 'begin');
-        const se = getAttr(spanAttrs, 'end');
+        let sb, se;
+        if (!bare) {
+          sb = getAttr(spanAttrs, 'begin');
+          se = getAttr(spanAttrs, 'end');
+        } else {
+          // 裸 <p> 完全依靠子詞定時，只認獨立的 begin/end，不拿註記裡的字串或 data-begin 當時碼。
+          for (const [, name, quoted] of spanAttrs.matchAll(/(?:^|\s)([^\s='"]+)\s*=\s*("[^"]*"|'[^']*')/g)) {
+            if (name === 'ttm:role') { sb = se = ''; break; } // 未辨識的角色不當作主歌詞
+            if (name === 'begin') sb = quoted.slice(1, -1);
+            if (name === 'end') se = quoted.slice(1, -1);
+          }
+        }
         spans.push({
           text: spanContent,
           begin: sb ? parseTTMLTime(sb) : -1,
@@ -139,6 +159,11 @@ function parseTTML(ttmlText) {
         });
       }
 
+      if (bare) {
+        // 不用第一個詞的時間代填未定時旁白，也不能只收有標時間的半句。
+        const outside = content.replace(/<span\s+[^>]*>[^<]*<\/span>/g, '');
+        if (he.decode(outside).trim() || spans.some(s => s.begin < 0 || s.end <= s.begin)) continue;
+      }
       // <p> 缺行級時間時，從 span 推導
       const spanBegins = spans.filter(s => s.begin >= 0).map(s => s.begin);
       const spanEnds = spans.filter(s => s.end >= 0).map(s => s.end);
@@ -185,13 +210,25 @@ function parseTTML(ttmlText) {
           krcLine += `${escapeTimedWord(he.decode(word.text))}<${word.start},${word.duration}>`;
         }
         const agentId = getAttr(attrs, 'ttm:agent') || getAttr(attrs, 'agent') || divAgentAt(pMatch.index);
-        lines.push({ krc: krcLine, singer: singerCodeForAgent(agentId), time: timeTag,
+        lines.push({ krc: krcLine, agentId, bare, time: timeTag,
           // 譯文跟原文一樣（中文歌常見）就不收，免得同一句顯示兩次。
           translation: translationText && translationText !== fullText.trim() ? translationText : '' });
       }
     }
 
+    // KRC 的譯文只綁輸出時碼。同時碼若有譯文，先保留舊段落，避免把譯文配給另一個聲部。
+    if (lines.some(l => l.bare) && lines.some(l => l.translation)) {
+      const occupied = new Map();
+      for (const l of lines) if (!l.bare) occupied.set(l.time, occupied.get(l.time) || !!l.translation);
+      lines = lines.filter(l => {
+        if (!l.bare) return true;
+        if (occupied.get(l.time) || (l.translation && occupied.has(l.time))) return false;
+        occupied.set(l.time, !!l.translation);
+        return true;
+      });
+    }
     if (lines.length === 0) return null;
+    for (const l of lines) l.singer = singerCodeForAgent(l.agentId);
     // 只有整首出現 ≥2 種聲部代號時才輸出標記（solo 歌每行都掛同一個 agent，不算對唱）。
     const distinctSingers = new Set(lines.map((l) => l.singer).filter(Boolean));
     const emitSingers = distinctSingers.size >= 2;
