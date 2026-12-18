@@ -33,6 +33,7 @@ const { dataDir } = require('../utils/app-paths');
 const usageTelemetry = require('./usage-telemetry');
 const { appUserAgent } = require('../utils/app-version');
 const { LRC_TIMESTAMP_SOURCE } = require('../utils/time-utils');
+const { MAX_LYRICS_LENGTH } = require('../utils/track-schema');
 const log = createLogger('Lyrics');
 const APP_USER_AGENT = appUserAgent('lyrics');
 const simplifiedToTraditional = OpenCC.Converter({ from: 'cn', to: 'tw' });
@@ -1885,6 +1886,8 @@ class LyricsEngine {
     const TAG = /<(\d{1,3}:\d{2}(?:[.:]\d{1,3})?)>/g;
     const rows = [];
     let hasWords = false;
+    let expanded = false;
+    let remaining = MAX_LYRICS_LENGTH;
     for (const raw of String(text || '').split(/\r?\n/)) {
       const head = raw.match(/^\s*\[(\d{1,3}:\d{2}(?:[.:]\d{1,3})?)\]/);
       if (!head) continue;
@@ -1895,6 +1898,25 @@ class LyricsEngine {
       let m;
       TAG.lastIndex = 0;
       while ((m = TAG.exec(body)) !== null) marks.push({ at: m.index, end: TAG.lastIndex, ms: parseTimestampToMs(m[1]) });
+      // 混合檔裡的逐句副歌可用 [時間一][時間二]正文 共用一行。只展開沒有逐字標記的行，
+      // 不猜有絕對字點的重唱時序；空行也是結束標記。額外複製的正文不超過歌詞長度上限。
+      if (!marks.length && raw[head[0].length] === '[') {
+        const stamp = /\[(\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?)\]/y;
+        const starts = new Set([lineStart]);
+        let end = 0;
+        while ((m = stamp.exec(body))) {
+          starts.add(parseTimestampToMs(m[1]));
+          end = stamp.lastIndex;
+        }
+        const text = body.slice(end).replace(/^\s*v\d+:\s*/i, '').trim();
+        const extra = (starts.size - 1) * text.length;
+        if (end && extra <= remaining) {
+          remaining -= extra;
+          for (const ms of starts) rows.push({ lineStart: ms, words: text ? [{ text, ms }] : [] });
+          expanded = true;
+          continue;
+        }
+      }
       const words = [];
       if (marks.length) {
         const lead = body.slice(0, marks[0].at);
@@ -1920,6 +1942,7 @@ class LyricsEngine {
       rows.push({ lineStart, words });
     }
     if (!hasWords) return null;
+    if (expanded) rows.sort((a, b) => a.lineStart - b.lineStart);
     const out = [];
     rows.forEach((row, index) => {
       if (!row.words.length) return;

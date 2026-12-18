@@ -429,6 +429,33 @@ test('#86b elrc 轉不成逐字（每句只有一個時間標記）退回一般 
   assert.match(src, /return \{ lyrics: this\.stripElrcVoiceTags\(elrc\), type: 'lrc', source: 'paxsenix'/, 'paxsenix 退回 LRC 時要先清掉聲部標記');
 });
 
+test('#86c 混合增強 LRC 的逐句副歌依各個時碼出現，不把另一個時間或聲部前綴唱出來', () => {
+  const { LyricsEngine } = require('../server/services/lyrics-engine');
+  const imported = LyricsEngine.normalizeImportedLyrics([
+    '[offset:-250]',
+    '[00:15.00][00:01.00][00:15.00]v2: Once more',
+    '[00:04.00]<00:04.00>Keep <00:04.55>moving<00:05.00>',
+    '[00:03.00][00:18.00]',
+    '[00:20.00]Last line',
+  ].join('\n'));
+  assert.equal(imported.offset, -250);
+  assert.deepEqual(imported.lines.map(l => [l.time, l.text, l.duration]), [
+    [1000, 'Once more', 2000], [4000, 'Keep moving', 1000], [15000, 'Once more', 3000], [20000, 'Last line', 500],
+  ]);
+  assert.deepEqual(imported.lines[1].words.map(w => [w.start, w.duration]), [[0, 550], [550, 450]]);
+  assert.equal(LyricsEngine.enhancedLrcToKrc('[00:01.00][00:15.00]Once more'), null);
+});
+
+test('#86d 重唱落在已有的延音中，不截短那句的明確尾點或把副歌拆成假字點', () => {
+  const { LyricsEngine } = require('../server/services/lyrics-engine');
+  const verse = '[00:04.00]<00:04.00>Keep <00:04.55>moving<00:07.00>';
+  const mixed = LyricsEngine.normalizeImportedLyrics('[00:01.00][00:06.00]Once more\n' + verse);
+  const expanded = LyricsEngine.normalizeImportedLyrics('[00:01.00]Once more\n' + verse + '\n[00:06.00]Once more');
+  assert.deepEqual(mixed, expanded);
+  assert.equal(mixed.lines[1].duration, 3000);
+  assert.equal(mixed.lines[2].words.length, 1);
+});
+
 test('#87 歌詞裡的對白「我說：」「你說：」不是合唱聲部，不能被剝掉', () => {
   const { annotateSingerParts } = require('../server/services/singer-parts');
   const lines = ['我說：別走', '你說：再見', '他說：沒關係', '我們都哭了', '最後一句', '還有一句'].map((text, i) => ({ time: i * 1000, text }));
