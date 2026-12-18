@@ -22,14 +22,14 @@ function node(){
  const set=new Set();
  return {set,style:{},textContent:'',classList:{add(...v){v.forEach(x=>set.add(x));},remove(...v){v.forEach(x=>set.delete(x));}}};
 }
-function fixture({isPreview=false,withBackground=true}={}){
+function fixture({isPreview=false,withBackground=true,currentOffsetMs=0,firstLine=10000}={}){
  const events=new Map(),body=node(),metronomeEl=node(),lyricsContainer=node(),obsProgressFill=node(),metronomeCountdown=node();
  const backgroundEl=withBackground?node():null;
  const counts={karaoke:0,section:0,raf:0};
- let firstLine=10000,time=9000;
+ let time=9000;
  const box={isPreview,window:{},document:{body},SocketClient:{on:(event,handler)=>events.set(event,handler)},
   metronomeEl,metronomeCountdown,lyricsContainer,obsProgressFill,backgroundEl,
-  lastDisplayBgOpacity:0.4,currentTrackData:{id:'a'},isControllerPlaying:true,seekDriving:false,
+  lastDisplayBgOpacity:0.4,currentTrackData:{id:'a'},currentOffsetMs,isControllerPlaying:true,seekDriving:false,
   audioDuration:20,lastRafWall:0,performance:{now:()=>300},getSmoothTimeMs:()=>time,
   KaraokeEngine:{getFirstLineTime:()=>firstLine,getLyricsEndTime:()=>20000,update(){counts.karaoke++;}},
   applySectionAwareTemplate(){counts.section++;},requestAnimationFrame(){counts.raf++;},
@@ -37,7 +37,7 @@ function fixture({isPreview=false,withBackground=true}={}){
  };
  vm.runInNewContext(source,box);
  return {emit:(event)=>events.get(event)(),frame:(ms=9000)=>{time=ms;box.animationLoop();},
-  snapshot:box.snapshot,background:box.applyBackgroundSettings,body,metronomeEl,lyricsContainer,obsProgressFill,
+  snapshot:box.snapshot,background:box.applyBackgroundSettings,body,metronomeEl,metronomeCountdown,lyricsContainer,obsProgressFill,
   backgroundEl,counts,shown:()=>metronomeEl.set.has('metronome-visible')};
 }
 test('while emergency-hidden, a real animation frame cannot restore the metronome; unrelated frame work continues',()=>{
@@ -83,4 +83,18 @@ test('hide and show keep working if the optional background is absent',()=>{
  f.emit('emergency:hide');f.background({displayBgOpacity:0.8});
  assert.equal(f.lyricsContainer.style.opacity,'0');
  f.emit('emergency:show');assert.equal(f.lyricsContainer.style.opacity,'1');
+});
+
+test('intro countdown follows the visible first line, not the unadjusted timestamp',()=>{
+ for(const currentOffsetMs of [2500,-2500,0]){
+  const f=fixture({currentOffsetMs});
+  const onset=10000-currentOffsetMs;
+  f.frame(onset-5001);assert.equal(f.shown(),false);
+  f.frame(onset-5000);assert.equal(f.shown(),true);
+  assert.equal(f.metronomeCountdown.textContent,'5');
+  f.frame(onset-1);assert.equal(f.metronomeCountdown.textContent,'1');
+  f.frame(onset);assert.equal(f.shown(),false);
+ }
+ const empty=fixture({currentOffsetMs:-2500,firstLine:-1});
+ empty.frame(500);assert.equal(empty.shown(),false);
 });

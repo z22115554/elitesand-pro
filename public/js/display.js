@@ -416,8 +416,8 @@
       return;
     }
 
-    // 計算距離第一句歌詞的剩餘時間（毫秒）
-    const timeToFirstLine = firstLineTime - timeMs;
+    // 和歌詞引擎使用相同的時間軸：正偏移提前開唱，負偏移延後。
+    const timeToFirstLine = firstLineTime - (timeMs + currentOffsetMs);
 
     // 5 秒內顯示倒數
     if (timeToFirstLine > 0 && timeToFirstLine <= 5000) {
