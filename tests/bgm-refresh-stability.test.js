@@ -65,7 +65,7 @@ function withAlertChain() {
   let resumes = 0;
   const timers = new Map();
   const ctx = {
-    alertActive: '', pausedForAlert: false, alertSafetyTimer: null, alertResumeTimer: null,
+    alertActive: '', pausedForAlert: false, pendingResumeTimer: null, alertSafetyTimer: null, alertResumeTimer: null,
     localPlaying: true, manualPause: false, songIsPlaying: false,
     alertTiming: { bgm: 'pause', bgmDuck: 25 },
     rampDuck() {},
