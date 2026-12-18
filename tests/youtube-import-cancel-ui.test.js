@@ -245,7 +245,7 @@ test('Twitch requests cannot be retried outside their request panel; ordinary im
   const i18n = require('../public/js/i18n');
   const button = { dataset: { workAction: 'retry' }, closest: () => ({ dataset: { jobId: job.id } }) };
   const context = {
-    workCenterList, workCenter: {}, ytImportJobs: [job], ytImportQueue: [],
+    workCenterList, workCenter: {}, ytImportJobs: [job], ytImportQueue: [], activeImportJob: null,
     document: { createElement: el }, queueYouTubeImport: (...args) => { attempts.push(args); return Promise.resolve(); },
     t: (...args) => i18n.t(...args), formatImportVars: v => v, displayJobLabel: () => 'Fixture title', localizedStage: s => s,
   };
@@ -466,4 +466,48 @@ test('unconfirmed separation keeps the song in the playlist and advances the nex
   assert.deepEqual(notes,['import.separation.reconnectUnconfirmed']);
   assert.equal(syncCalls,0);assert.equal(practiceCalls,0);
   assert.equal(placements.length,2);assert.equal(listeners.size,0);
+});
+
+
+test('the import work center keeps the actual running job visible without expanding the latest-row limit', () => {
+  const makeNode = () => ({
+    dataset: {}, children: [], style: { setProperty() {} },
+    set textContent(text) { this.text = text; this.children.length = 0; },
+    append(...nodes) { this.children.push(...nodes); },
+    appendChild(node) { this.children.push(node); },
+  });
+  const newestFirst = Array.from({ length: 25 }, (_, i) => ({ id: String(24 - i), status: 'queued' }));
+  const active = newestFirst.at(-1);
+  const view = makeNode();
+  const context = {
+    workCenter: {}, workCenterList: view, ytImportJobs: newestFirst,
+    ytImportQueue: newestFirst.slice().reverse(), activeImportJob: active,
+    displayJobLabel: job => job.id, displayJobState: job => job.status,
+    document: { createElement: makeNode }, t: key => key,
+  };
+  const start = source.indexOf('  function renderWorkCenter()');
+  const end = source.indexOf('\n  function updateJob(', start);
+  assert.ok(start >= 0 && end > start);
+  vm.runInNewContext(source.slice(start, end), context);
+  const readIds = () => view.children.map(row => row.dataset.jobId);
+  const newestIds = newestFirst.slice(0, 20).map(job => job.id);
+  const action = row => row.children[2].children[0]?.dataset.workAction;
+  for (const [status, expectedAction] of [['active', 'cancel'], ['cancelling', 'cancel'], ['separating', 'cancel-separation'], ['placing', undefined]]) {
+    active.status = status;
+    active.separationTrackId = 'track';
+    context.renderWorkCenter();
+    assert.deepEqual(readIds(), ['0', ...newestIds.slice(0, 19)]);
+    assert.equal(action(view.children[0]), expectedAction);
+    assert.equal(view.children[0].children[2].children[0]?.disabled ?? false, status === 'cancelling');
+  }
+  for (const status of ['queued', 'completed', 'failed', 'cancelled']) {
+    active.status = status;
+    context.renderWorkCenter();
+    assert.deepEqual(readIds(), newestIds, 'not running: use normal recent order without promoting this row');
+  }
+  context.ytImportJobs = newestFirst.slice(-19);
+  active.status = 'active';
+  context.renderWorkCenter();
+  assert.deepEqual(readIds(), newestFirst.slice(-19).map(job => job.id), 'do not reorder under the visible limit');
+  assert.equal(context.ytImportQueue[0], active, 'selection does not mutate the queue');
 });

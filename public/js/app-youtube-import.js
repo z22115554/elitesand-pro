@@ -694,7 +694,7 @@
   // ═══════════════════════════════════════════
   const ytImportQueue = [];   // work job objects waiting to start
   const ytImportJobs = [];    // recent queue/active/completed/failed history
-  // 面板只呈現最新 20 筆；保留有限的終態歷史供重試/查錯即可，不能讓千首匯入把錯誤、
+  // 面板最多呈現 20 筆，保留目前進行中的工作；保留有限的終態歷史供重試/查錯即可，不能讓千首匯入把錯誤、
   // assessment 與 Promise callback 無限留在 renderer 記憶體。
   const MAX_RETAINED_TERMINAL_IMPORT_JOBS = 120;
   let ytImportActive = false;
@@ -1054,7 +1054,14 @@
     workCenter.hidden = !ytImportJobs.some((job) => job.status !== 'completed');
     workCenterList.textContent = '';
     const pending = ytImportQueue.filter((job) => job.status === 'queued');
-    for (const job of ytImportJobs.slice(0, 20)) {
+    const visible = ytImportJobs.slice(0, 20);
+    // 大歌單是逐首處理：更新的排隊項目不能把正在進行的工作和取消鍵擠出清單。
+    if (activeImportJob && ['active', 'cancelling', 'placing', 'separating'].includes(activeImportJob.status)
+        && !visible.includes(activeImportJob) && ytImportJobs.includes(activeImportJob)) {
+      visible.pop();
+      visible.unshift(activeImportJob);
+    }
+    for (const job of visible) {
       const row = document.createElement('div');
       row.className = 'work-item';
       row.dataset.jobId = job.id;
