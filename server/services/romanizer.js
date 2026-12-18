@@ -957,7 +957,7 @@ async function addRomanization(lyricsLines) {
   const japaneseLines = results.filter((line) => resultLang.get(line) === 'ja');
   if (japaneseLines.length) await upgradeJapaneseXieyinWithV2(japaneseLines);
 
-  return results;
+  return withJamoReadings(lyricsLines, results);
 }
 
 // 跟 ai-separation 的 supervisor 同一個道理：process 內只維持一個常駐
@@ -1033,6 +1033,46 @@ async function upgradeJapaneseXieyinWithV2(results) {
  */
 function addRomanizationSync(lyricsLines) {
   if (!lyricsLines || !Array.isArray(lyricsLines)) return [];
+  return withJamoReadings(lyricsLines, romanizeSyncRows(lyricsLines));
+}
+
+// 只合成諺文區段；例如同一句的 e + 重音與相容字母（ㄱ、ㅏ）不做正規化。
+function hangulForReading(text) {
+  return String(text || '').replace(/[\u1100-\u11FF\uAC00-\uD7A3]+/g, (run) => run.normalize('NFC'));
+}
+
+function hasReadingJamo(line) {
+  const text = line.text;
+  if (!/[\u1100-\u11FF]/.test(text) || hasKana(text) || hasKanji(text)) return false;
+  // 補充漢字、相容符號與半形假名沿用舊流程；韓文也常用的共通標點（。、）除外。
+  const mixedScript = /(?!\p{Script_Extensions=Hangul})[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}]/u;
+  if (mixedScript.test(text)) return false;
+  return hangulForReading(text) !== text;
+}
+
+// 分解的韓文只補該行，不能算進整首的語言票，否則可能把別行原有的中文拼音改掉。
+// 含假名或漢字的同一句保留原判定。每詞各自合成，不把跨時碼的字母併成一個字。
+function withJamoReadings(lines, results) {
+  if (!lines.some(hasReadingJamo)) return results;
+  const hadReadings = lines.some((line) => isJapanese(line.text) || isKorean(line.text));
+  return lines.map((line, index) => {
+    if (!hasReadingJamo(line)) {
+      if (hadReadings) return results[index];
+      // 原本完全不走拼音流程的歌，不能把英文等其他行再複製成一排讀音。
+      return Array.isArray(line.words) ? { ...line, words: line.words.map((word) => ({ ...word })) } : { ...line };
+    }
+    const input = { ...line, text: hangulForReading(line.text) };
+    if (Array.isArray(line.words)) {
+      input.words = line.words.map((word) => ({ ...word, text: hangulForReading(word.text) }));
+    }
+    const [spoken] = romanizeSyncRows([input]);
+    spoken.text = line.text;
+    if (Array.isArray(spoken.words)) spoken.words.forEach((word, i) => { word.text = line.words[i].text; });
+    return spoken;
+  });
+}
+
+function romanizeSyncRows(lyricsLines) {
 
   const lang = detectSongLang(lyricsLines);
   const calculate = (text) => {
@@ -1077,7 +1117,7 @@ function addRomanizationSync(lyricsLines) {
  */
 function needsRomanization(lyricsLines) {
   if (!lyricsLines || !Array.isArray(lyricsLines)) return false;
-  return lyricsLines.some(line => isJapanese(line.text) || isKorean(line.text));
+  return lyricsLines.some(line => isJapanese(line.text) || isKorean(line.text) || hasReadingJamo(line));
 }
 
 /**

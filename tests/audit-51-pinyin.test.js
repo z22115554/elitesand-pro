@@ -125,6 +125,65 @@ test('#16 韓文拼音／諧音要依實際唸法（連音、鼻音化、ㅎ 脫
   assert.equal(line.phonetic, 'hangugeo');
 });
 
+test('韓文分解字母與預組字的唱讀相同，原文、詞界和手動諧音不變', async () => {
+  const R = require('../server/services/romanizer');
+  const nfd = text => text.normalize('NFD');
+  assert.equal(R.needsRomanization([{ text: nfd('한국어') }]), true);
+  assert.equal(R.needsRomanization([{ text: 'ㅎㅏㄴㄱㅡㄹ ᄂ' }]), false);
+  const [molla, joa] = R.addRomanizationSync([{ text: nfd('몰라') }, { text: nfd('좋아') }]);
+  assert.equal(molla.phonetic, 'molla');
+  assert.equal(joa.xieyin, '左阿');
+  const make = convert => [
+    { time: 700, text: convert('한국어'), words: ['한', '국', '어'].map((s, i) => ({
+      text: convert(s), start: 330 * i, duration: 220, ...(i === 1 ? { xieyin: '自訂', xieyinManual: true } : {}),
+    })) },
+    { time: 2100, text: 'e\u0301 ' + convert('친구'), xieyin: '', xieyinManual: true },
+  ];
+  const readings = rows => rows.map(l => [l.phonetic, l.xieyin, l.words?.map(w => [w.phonetic, w.xieyin])]);
+  for (const run of [R.addRomanization, R.addRomanizationSync]) {
+    const input = make(nfd), result = await run(input);
+    assert.deepEqual(input, make(nfd));
+    assert.deepEqual(readings(result), readings(await run(make(s => s))));
+    assert.deepEqual(result.map(l => [l.time, l.text]), input.map(l => [l.time, l.text]));
+    assert.deepEqual(result[0].words.map(w => [w.text, w.start, w.duration]), input[0].words.map(w => [w.text, w.start, w.duration]));
+    assert.deepEqual(result[0].words.map(w => w.phonetic), ['han', 'gu', 'geo']);
+    assert.equal(result[0].words[1].xieyin, '自訂');
+    assert.equal(result[1].xieyin, '');
+    assert.ok(result[1].phonetic.startsWith('e\u0301 '));
+    const [split] = await run([{ time: 0, text: '가', words: [{ text: 'ᄀ' }, { text: 'ᅡ' }] }]);
+    assert.equal(split.phonetic, 'ga');
+    assert.deepEqual(split.words.map(w => w.phonetic), ['ᄀ', 'ᅡ']);
+  }
+});
+
+test('韓文分解讀音只補韓文行，不改混合語言投票及未注音的英文', async () => {
+  const R = require('../server/services/romanizer');
+  const row = text => ({ text, time: 1000 });
+  const nfd = text => text.normalize('NFD');
+  const lines = [nfd('나는 몰라'), '한국어 발음', 'かな ひかり', nfd('우리 함께 가자!'), '海と空', 'LOVE 친구와 같이', '你好世界'];
+  const result = await R.addRomanization(lines.map(row));
+  assert.equal(result[0].phonetic, 'naneun molla');
+  assert.equal(result[2].phonetic, 'kana hikari');
+  assert.equal(result[6].phonetic, 'nǐ hǎo shì jiè');
+  assert.ok(!result[6].xieyin);
+  const kana = row('あい ' + nfd('한글') + ' また');
+  const before = await R.addRomanization([kana]);
+  const after = await R.addRomanization([kana, row(nfd('한국어'))]);
+  assert.deepEqual(after[0], before[0]);
+  const mixedScript = ['㐀', '々', '𠀀', '豈', 'ｶﾅ', '𛀁', '㊥'].map(prefix => row(prefix + ' ' + nfd('한글')));
+  assert.equal(R.needsRomanization(mixedScript), false);
+  assert.equal(R.needsRomanization([row(nfd('한글') + '。、')]), true);
+  for (const run of [R.addRomanization, R.addRomanizationSync]) {
+    const batch = await run([...mixedScript, row('你好世界'), row(nfd('한국어'))]);
+    for (const line of batch.slice(0, mixedScript.length)) assert.ok(line.phonetic.endsWith(nfd('한글')));
+  }
+  const other = [row('ㅎㅏㄴㄱㅡㄹ ᄋ'), row('ᄀ / ᅡ / ᆨ'), row('e\u0301 ① English')];
+  assert.equal(R.needsRomanization(other), false);
+  for (const run of [R.addRomanization, R.addRomanizationSync]) {
+    assert.deepEqual((await run([row(nfd('한국어')), ...other])).slice(1), other);
+  }
+});
+
 test('#18 撥音ん接母音／や行要寫成 n\'，諧音才不會把 こんや 唸成「摳妮呀」', async () => {
   const romanizer = require('../server/services/romanizer');
   const { romajiToXieyin } = require('../server/services/xieyin');
