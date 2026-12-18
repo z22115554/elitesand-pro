@@ -642,6 +642,21 @@
       restart(); announce();
     }
 
+    // Navigation follows the whole loaded song. setRange deliberately clips scoring notes to A–B.
+    function nextSectionStart(at) {
+      const guide = state.baseGuide;
+      if (!guide) return null;
+      const spans = guide.lines && guide.lines.length
+        ? { items: guide.lines.slice().sort((x, y) => x.start - y.start), gap: 1 }
+        : { items: guide.notes.filter((n) => !n.excluded && n.midi > 0).sort((x, y) => x.start - y.start), gap: 3 };
+      let prevEnd = -Infinity;
+      for (const item of spans.items) {
+        if (item.start - prevEnd >= spans.gap && item.start > at + 2.5) return item.start;
+        prevEnd = Math.max(prevEnd, item.end);
+      }
+      return null;
+    }
+
     function setGhost(trace) {
       renderDirty = true;
       state.ghost = (Array.isArray(trace) ? trace : []).slice(0, 12000).filter((p) => p && Number.isFinite(p.t)
@@ -1214,7 +1229,7 @@
       getRange: () => state.range ? { ...state.range } : null, getTake: () => state.take, refreshLyrics, diagnosticSnapshot, setPlaying, seek, restart, pitch, finish, receive, syncFrame, destroy,
       songTime, refreshScore, resetInput, voiceGate,
       getStyle: () => ({ ...state.style }),
-      getGuide: () => state.guide,
+      getGuide: () => state.guide, nextSectionStart,
       getStats: () => ({ ratings: state.ratings.slice(), techCount: { ...state.techCount }, scoreTarget: state.scoreTarget,
         unscorable: state.unscorable, result: state.result, maxCombo: state.maxCombo, combo: state.combo,
         tiers: Object.fromEntries(Scoring.TIERS.map((k) => [k, state.ratings.filter((x) => x.tag === k).length])) }),

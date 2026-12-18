@@ -604,17 +604,8 @@
   // 下一段：歌詞句之間空 1 秒以上就算換段（主歌／副歌交界、前奏、間奏）；沒有歌詞時看音符空 3 秒以上。
   // 跳到下一段開頭前 2 秒
   function onNextSection() {
-    const guide = engine.getGuide();
-    if (!guide) return;
-    const at = playheadSeconds();
-    const spans = guide.lines && guide.lines.length
-      ? { items: guide.lines.slice().sort((x, y) => x.start - y.start), gap: 1 }
-      : { items: guide.notes.filter((n) => !n.excluded && n.midi > 0).sort((x, y) => x.start - y.start), gap: 3 };
-    let prevEnd = -Infinity, target = null;
-    for (const item of spans.items) {
-      if (item.start - prevEnd >= spans.gap && item.start > at + 2.5) { target = item.start; break; }
-      prevEnd = Math.max(prevEnd, item.end);
-    }
+    if (!engine.getGuide()) return;
+    const target = engine.nextSectionStart(playheadSeconds());
     if (target == null) { toast(t('practice.loop.noNext'), 'info'); return; }
     if (feedback.isLooping && feedback.isLooping()) feedback.stopLoop();
     loopStart = null;

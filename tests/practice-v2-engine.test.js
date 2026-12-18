@@ -26,6 +26,36 @@ const guide = () => Scoring.prepareGuide({
 });
 const hz = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
 
+test('next-section navigation reads the current whole song, not a clipped A–B scoring guide', () => {
+  const E = loadEngine(), e = E.createPracticeEngine({ role: 'panel', root: fakeRoot(), clock: () => ({ t: 1, playing: false, tempo: 1 }) });
+  const note = (start, end, midi = 60, excluded = null) => ({ start, end, midi, line: 0, word: 0, excluded });
+  const makeGuide = (notes, lines = []) => Scoring.prepareGuide({ duration: 40, tuning: 0, notes, lines });
+  try {
+    e.setGuide(makeGuide([note(1, 3), note(4.5, 5, 60, 'humming'), note(7.99, 10.3), note(21, 22)]));
+    // Exercise the real button handler first: using the clipped scoring guide used to produce noNext.
+    const app = fs.readFileSync(path.join(__dirname, '../public/js/app-practice.js'), 'utf8');
+    const handler = app.slice(app.indexOf('  function onNextSection()'), app.indexOf('  function renderGuideState()'));
+    const seeks = [], notices = [];
+    const next = require('node:vm').runInNewContext(handler + '\nonNextSection', { engine: e, loopStart: null,
+      playheadSeconds: () => 1, t: x => x, toast: x => notices.push(x), snapshot: { playing: false },
+      feedback: { isLooping: () => !!e.getRange(), stopLoop: () => e.setRange(null) }, renderLoopControls() {},
+      window: { AppShared: { seekPracticeTo(at, options) { seeks.push([at, options.resume]); return true; } } } });
+    e.setRange({ start: .8, end: 2.8 }); next();
+    assert.deepEqual(seeks, [[5.99, false]]); assert.deepEqual(notices, []); assert.equal(e.getRange(), null);
+    e.setRange({ start: .8, end: 2.8 }); const scoringGuide = e.getGuide();
+    assert.deepEqual(scoringGuide.notes.map(n => [n.start, n.end]), [[1, 2.8]]);
+    assert.equal(e.nextSectionStart(1), 7.99); assert.equal(e.nextSectionStart(7.99), 21);
+    assert.equal(e.nextSectionStart(21), null); assert.strictEqual(e.getGuide(), scoringGuide);
+    assert.deepEqual(e.getRange(), { start: .8, end: 2.8 }, 'lookup alone must not reset a scoring pass');
+    // A newly loaded song replaces the navigation source; lyric windows retain their one-second gap rule.
+    e.setGuide(makeGuide([note(1, 2), note(5, 6)], [
+      { start: 1, end: 3, text: 'A', words: [] }, { start: 4, end: 6, text: 'B', words: [] }]));
+    e.setRange({ start: 1, end: 2 }); assert.equal(e.nextSectionStart(1), 4);
+    assert.equal(e.nextSectionStart(1.5), null, 'the original >2.5-second lookahead stays strict');
+    e.setGuide(null); assert.equal(e.nextSectionStart(0), null);
+  } finally { e.destroy(); }
+});
+
 test('a confirmed local weak voice survives a stale noise floor without inventing a pitch', () => {
   for (const localClarity of [.98, .3, undefined]) {
     const E = loadEngine(); let t = .1;
