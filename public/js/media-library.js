@@ -680,7 +680,15 @@
     const row = listEl.querySelector(`.lib-row[data-id="${CSS.escape(String(data.trackId))}"]`);
     const btn = row && row.querySelector('.lib-separate');
     const cached = cache.find((x) => String(x.id) === String(data.trackId));
-    if (viewMode === 'grid' && row && !['done', 'error', 'cancelled'].includes(data.stage)) {
+    const working = !['done', 'error', 'cancelled'].includes(data.stage);
+    if (working && viewMode === 'list' && cached?.separationStatus === 'processing'
+        && btn && !btn.disabled && !row.querySelector('.lib-separate-cancel')) {
+      // 重試的清單先到時，舊的失敗狀態會先畫出重試鈕。收到新進度才補回這一組控制。
+      const slot = btn.closest('.lib-separate-wrap') || btn;
+      slot.outerHTML = separationButtonHtml(cached);
+      return;
+    }
+    if (viewMode === 'grid' && row && working) {
       const cover = row.querySelector('.lib-cover-progress');
       if (!cover) { if (cached) cached.separationStatus = 'processing'; applyView(); return; }
       const pct = typeof data.percent === 'number' ? data.percent : 0;

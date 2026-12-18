@@ -110,6 +110,54 @@ test('列表：伴奏失敗就收掉進度與取消鍵，不搶別處焦點', ()
   assert.equal(f.document.activeElement, previous);
 });
 
+test('列表：伴奏重試的新工作補回取消與進度，不重建其他列', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30_000,
+}, async t => {
+  const { chromium } = require('playwright');
+  const executablePath = process.env.ELITESAND_TEST_BROWSER;
+  const browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', route => route.abort());
+  await page.setContent('<div id="lib-view-toggle"><button data-view-mode="list">List</button></div><div id="library-list"></div>');
+  await page.addScriptTag({ content: read('shared-utils.js') });
+  await page.evaluate(() => {
+    let live, listener;
+    window.SocketClient = { on(name, fn) { if (name === 'library:list') window.renderList = fn; } };
+    window.AiSeparation = {
+      get: id => id === 'song' ? live : null, label: job => job.stage,
+      subscribe(fn) { listener = fn; },
+      async cancel(id) { window.cancelled.push(id); return true; },
+    };
+    window.cancelled = [];
+    window.progress = (stage, percent) => {
+      live = { trackId: 'song', stage, percent };
+      listener(live);
+    };
+  });
+  await page.addScriptTag({ content: read('media-library.js') });
+  await page.locator('[data-view-mode=list]').click();
+  for (const stage of ['queued', 'preparing']) {
+    await page.evaluate(stage => {
+      window.progress('error', 0);
+      // 新的清單先到，進度快取還停在前次失敗。
+      window.renderList([{ id: 'song', separationStatus: 'processing' }, { id: 'other' }]);
+      window.peer = document.querySelector('[data-id="other"] .lib-select');
+      window.peer.focus();
+      window.progress(stage, 0);
+    }, stage);
+    const row = page.locator('[data-id="song"]');
+    assert.equal(await row.locator('.lib-separate').isDisabled(), true);
+    assert.equal(await row.locator('.lib-separate-progress').count(), 1);
+    assert.equal(await row.locator('.lib-separate-cancel').count(), 1);
+    assert.ok(await page.evaluate(() => window.peer === document.activeElement));
+    await page.evaluate(() => window.progress('separating', 76));
+    await row.locator('.lib-separate-cancel').click();
+  }
+  assert.deepEqual(await page.evaluate(() => window.cancelled), ['song', 'song']);
+});
+
+
 test('捲動範圍外的工作失敗只更新歌曲狀態及提示', () => {
   const f = fixture('grid', { visible: false });
   f.fail();
