@@ -71,6 +71,29 @@ test('歌曲卡：伴奏失敗就收掉封面進度與取消鍵，恢復重試�
   assert.match(f.events[0][0], /工作失敗/);
 });
 
+test('切回直播收起媒體庫所有試聽、暫停兩軌，不改其他頁的行為', () => {
+  const src = read('media-library.js');
+  const pause = cut(src, '  function pausePreviewPanels(', '  function virtualSpacer(');
+  const navigation = cut(src, "  document.addEventListener('view:change'", "  SocketClient.on('library:list'");
+  const panels = [0, 1].map(() => ({
+    tracks: [0, 1].map(() => ({ pause() { this.paused = true; } })),
+    remove() { this.removed = true; },
+  }));
+  let change;
+  vm.runInNewContext(pause + navigation, {
+    document: { addEventListener(type, handler) { assert.equal(type, 'view:change'); change = handler; } },
+    listEl: { querySelectorAll(selector) {
+      if (selector === '.lib-separate-preview-panel audio') return panels.flatMap(p => p.tracks);
+      assert.equal(selector, '.lib-separate-preview-panel');
+      return panels;
+    } },
+  });
+  change({ detail: { view: 'settings' } });
+  assert.ok(panels.every(p => !p.removed && p.tracks.every(a => !a.paused)));
+  change({ detail: { view: 'karaoke' } });
+  assert.ok(panels.every(p => p.removed && p.tracks.every(a => a.paused)));
+});
+
 test('列表：伴奏失敗就收掉進度與取消鍵，不搶別處焦點', () => {
   const f = fixture('list');
   const previous = f.document.activeElement;

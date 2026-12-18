@@ -1844,6 +1844,10 @@
       refreshStorage();
       refreshSavedPlaylists();
       refreshBgmMembership();
+    } else if (e.detail?.view === 'karaoke') {
+      // 回到直播後沒有試聽控制列，別讓人聲和伴奏在背景跟著直播一起播。
+      pausePreviewPanels();
+      listEl.querySelectorAll('.lib-separate-preview-panel').forEach((panel) => panel.remove());
     }
   });
   SocketClient.on('library:list', (list) => { render(list || []); renderPlaylistChips(); renderMissingBatch(); });
