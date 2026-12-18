@@ -258,7 +258,7 @@ test('#57 BGM 淡出後才暫停的計時器：淡出期間又開始播放時要
   const fs = require('fs');
   const path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '../public/js/app-bgm.js'), 'utf8');
-  const start = src.slice(src.indexOf('function startPlayback()'), src.indexOf('function pausePlayback()'));
+  const start = src.slice(src.indexOf('function startPlayback('), src.indexOf('function pausePlayback()'));
   const pause = src.slice(src.indexOf('function pausePlayback()'), src.indexOf('function scheduleResume('));
   assert.match(start, /clearTimeout\(pauseAfterFadeTimer\)/, 'startPlayback 要取消尚未執行的淡出暫停');
   assert.match(pause, /pauseAfterFadeTimer = setTimeout\(/, 'pausePlayback 要記下計時器才取消得掉');

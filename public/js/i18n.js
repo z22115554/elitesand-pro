@@ -4441,6 +4441,13 @@
     'bgm.statusPlaying': ['播放中', 'Playing', '再生中', '재생 중', '播放中'],
     'bgm.statusPaused': ['已暫停', 'Paused', '一時停止中', '일시정지됨', '已暂停'],
     'bgm.statusWaiting': ['即將恢復…', 'Resuming soon…', 'まもなく再開します…', '곧 다시 시작됩니다…', '即将恢复…'],
+    'bgm.trackStopped': [
+      'BGM 已停止：{reason}。請檢查這首音檔，或按「下一首」。',
+      'BGM stopped: {reason}. Check the audio file or select Next.',
+      'BGM が停止しました：{reason}。音声ファイルを確認するか、「次へ」を押してください。',
+      'BGM이 멈췄습니다: {reason}. 오디오 파일을 확인하거나 다음 곡을 선택하세요.',
+      'BGM 已停止：{reason}。请检查音频文件，或按“下一首”。',
+    ],
     'bgm.nowPlayingEmpty': ['尚未播放', 'Nothing playing', '再生していません', '재생 중인 곡 없음', '尚未播放'],
     'bgm.transportPlay': ['播放', 'Play', '再生', '재생', '播放'],
     'bgm.transportPause': ['暫停', 'Pause', '一時停止', '일시정지', '暂停'],

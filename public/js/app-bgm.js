@@ -111,7 +111,7 @@
     applyTrackLoudness(track);
     audioEl.src = `/audio/${encodeURIComponent(track.filename)}`;
     renderTrackList();
-    if (autoplay) startPlayback();
+    if (autoplay) startPlayback({ automaticSwitch: localPlaying });
     return true;
   }
 
@@ -124,7 +124,7 @@
     return window.ElitesandShell?.confirmRendererRecovery && window.AppShared?.rendererRecoveryPending !== false;
   }
 
-  function startPlayback() {
+  function startPlayback({ automaticSwitch = false } = {}) {
     clearPendingResume();
     clearTimeout(pauseAfterFadeTimer);
     pauseAfterFadeTimer = null;
@@ -132,6 +132,7 @@
     if (alertActive && alertTiming.bgm === 'pause') { pausedForAlert = true; return; } // 演出結束後再接回來
     ensureAudioGraph();
     if (currentIndex === -1 || !audioEl.src) loadTrack(0, false);
+    const automaticSource = automaticSwitch ? audioEl.src : '';
     const attempt = audioEl.play();
     pendingPlay = attempt;
     attempt.then(() => {
@@ -147,8 +148,15 @@
       fadeTo(1);
       reportStatus(true);
     }).catch(() => {
-      if (pendingPlay === attempt) pendingPlay = null;
-      // 需要使用者互動過才能自動播放；下次手動操作時會再重試。
+      if (pendingPlay !== attempt) return;
+      pendingPlay = null;
+      // 自動接續保留上首的播放中狀態。只有本次來源確定失敗才撤掉，不處理手動操作或載入中斷。
+      if (!automaticSource || !localPlaying || !audioEl.paused
+        || audioEl.src !== automaticSource || audioEl.currentSrc !== automaticSource
+        || ![2, 3, 4].includes(audioEl.error?.code)) return;
+      reportStatus(false);
+      const reason = SharedUtils.getAudioErrorMessage(audioEl.error, 'media');
+      AppShared.showToast?.(t('bgm.trackStopped', { reason }), 'error');
     });
   }
 
@@ -280,7 +288,8 @@
   function manualNext() {
     if (!tracks.length) return;
     const next = (currentIndex + 1) % tracks.length;
-    loadTrack(next, localPlaying || (!songIsPlaying && !manualPause && enabled));
+    const shouldPlay = localPlaying || (!songIsPlaying && !manualPause && enabled);
+    if (loadTrack(next, false) && shouldPlay) startPlayback();
   }
 
   // ─── UI ───

@@ -161,13 +161,13 @@ test('library-only placement stays pending until confirmed and keeps downloaded 
   assert.equal(resolved, track);
 });
 
-function withPendingMedia() {
+function withPendingMedia(controls) {
   const events = new Map(), actions = new Map(), statuses = [], attempts = [];
   const audio = {
     src: '', style: {}, pauses: 0,
-    addEventListener() {},
+    addEventListener(name, callback) { if (name === 'ended') this.end = callback; },
     play() {
-      return new Promise((resolve) => attempts.push({ src: this.src, resolve }));
+      return new Promise((resolve, reject) => attempts.push({ src: this.src, resolve, reject }));
     },
     pause() { this.pauses++; },
   };
@@ -192,6 +192,14 @@ function withPendingMedia() {
     clearTimeout, setTimeout,
   };
   window.addEventListener = () => {};
+  if (controls) {
+    window.I18n = require('../public/js/i18n');
+    ctx.SharedUtils = vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/shared-utils.js'), 'utf8'), { window });
+    ctx.AppShared = { showToast: (message, type) => controls.notices.push({ message, type }) };
+    const get = ctx.document.getElementById;
+    const next = { addEventListener(_, cb) { controls.next = cb; } };
+    ctx.document.getElementById = id => id === 'bgm-transport-next' ? next : get(id);
+  }
   vm.runInNewContext(src, ctx);
   events.get('bgm:settings:update')({ enabled: true });
   const receive = (tracks, ok = true) => events.get('bgm:playlist')({ ok, tracks });
@@ -214,6 +222,38 @@ test('BGM cancels a pending start when the last playable track is removed', asyn
   f.attempts[1].resolve();
   await Promise.resolve();
   assert.deepEqual(f.statuses, [true]);
+});
+
+test('only a failed automatic BGM handoff clears its own status and logs a safe error', async () => {
+  for (const scenario of ['current', 'removed', 'manual', 'paused', 'superseded', 'stale', 'aborted']) {
+    const controls = { notices: [] }, f = withPendingMedia(controls);
+    const { notices } = controls;
+    f.receive([{ id: 'a', filename: 'a.wav' }, { id: 'b', filename: 'b.wav' }]);
+    f.attempts[0].resolve();
+    await Promise.resolve();
+    if (scenario === 'manual') controls.next();
+    else if (scenario === 'removed') f.receive([{ id: 'b', filename: 'b.wav' }]);
+    else f.audio.end();
+    assert.equal(f.attempts[1].src, '/audio/b.wav');
+    assert.deepEqual(f.statuses, [true], 'no status flicker between tracks');
+    if (scenario === 'paused') f.play();
+    if (scenario === 'superseded') f.receive([{ id: 'a', filename: 'a.wav' }]);
+    f.audio.paused = true;
+    f.audio.currentSrc = scenario === 'stale' ? '/audio/a.wav' : f.audio.src;
+    f.audio.error = { code: scenario === 'aborted' ? 1 : 4, message: 'private filename' };
+    f.attempts[1].reject(new Error('private URL'));
+    await new Promise(resolve => setImmediate(resolve));
+    const automaticFailure = scenario === 'current' || scenario === 'removed';
+    assert.deepEqual(f.statuses, automaticFailure || scenario === 'paused' ? [true, false] : [true], scenario);
+    if (!automaticFailure) {
+      assert.deepEqual(notices, [], scenario);
+      continue;
+    }
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].type, 'error');
+    assert.match(notices[0].message, /BGM.*AUDIO_SOURCE_UNUSABLE.*下一首/);
+    assert.doesNotMatch(notices[0].message, /private/);
+  }
 });
 
 test('BGM replaces a removed pending track and never lets the old result affect its replacement', async () => {
