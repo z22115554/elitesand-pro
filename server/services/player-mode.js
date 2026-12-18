@@ -339,9 +339,15 @@ function createPlayerMode({
     const ready = isReady(item);
     const info = { status: ready ? 'ready' : 'waiting' };
     if (ready) {
-      info.lyricLevel = item.videoId && !item.libraryId && !memory.get(item.key)?.lyrics
-        ? cache.readLyricLevel(item.videoId)
-        : lyricLevelOf(lyricsFor(item));
+      const chosen = memory.get(item.key)?.lyrics;
+      if (!chosen && item.libraryId && typeof libraryStore.readLyricLevel === 'function') {
+        const manual = ctx.manualLyricsCache?.get?.(item.libraryId);
+        info.lyricLevel = manual ? lyricLevelOf(manual) : libraryStore.readLyricLevel(item.libraryId, lyricLevelOf);
+      } else {
+        info.lyricLevel = item.videoId && !item.libraryId && !chosen
+          ? cache.readLyricLevel(item.videoId)
+          : lyricLevelOf(lyricsFor(item));
+      }
     }
     if (ready && item.videoId && lyricsPending.has(item.videoId)) info.lyricsPending = true;
     return info;
