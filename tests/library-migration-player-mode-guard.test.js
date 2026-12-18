@@ -88,7 +88,7 @@ function fakeControllerSocket(id = 'ctrl-1') {
   return socket;
 }
 
-function makePlayer(io, dataDir) {
+function makePlayer(io, dataDir, getAudioProcessor) {
   const ctx = {
     playState: {
       isPlaying: false,
@@ -107,6 +107,7 @@ function makePlayer(io, dataDir) {
     ctx,
     dataDir,
     downloadsDir: DOWNLOADS_DIR,
+    getAudioProcessor,
     libraryStore,
   });
   return { ctx, player };
@@ -116,6 +117,41 @@ test.after(() => {
   audioRestore.stopPresenceWatch();
   try { libraryStore.saveNow(); } catch (_) { /* ignore */ }
   safeRemove(ROOT);
+});
+
+test('清理預覽後切到播放模式，保留當前曲目，其他已確認檔案仍可清理', async t => {
+  const io = fakeIo();
+  const socket = fakeControllerSocket('ctrl-cleanup');
+  const playerDir = path.join(ROOT, 'player-cleanup');
+  fs.mkdirSync(playerDir, { recursive: true });
+  const { ctx, player } = makePlayer(io, playerDir, () => ({ getPlaylistDetails: async () => ({ entries: [] }) }));
+  ctx.playerMode = player;
+  registerLibraryHandlers(io, socket, ctx);
+  const ids = ['AAAAAAAAAAA', 'BBBBBBBBBBB'];
+  const file = id => path.join(DOWNLOADS_DIR, id + '.mp3');
+  t.after(() => {
+    for (const id of ids) { libraryStore.remove(id); fs.rmSync(file(id), { force: true }); }
+  });
+  for (const id of ids) {
+    libraryStore.rememberImport({ id, title: id, filename: id + '.mp3', url: 'https://youtu.be/' + id });
+    fs.writeFileSync(file(id), 'fixture');
+  }
+
+  const before = await socket.call('library:cleanupAudioPreview');
+  assert.equal(before.deleted, 2);
+  player.setMode('player');
+  const items = ids.map(id => ({ key: 'lib:' + id, title: id }));
+  assert.equal(player.playItems(items).ok, true);
+  assert.equal(player.start(items[0].key).ok, true);
+  player.toggle(false);
+  const result = await socket.call('library:cleanupAudio', { previewId: before.previewId });
+  assert.equal(result.deleted, 1);
+  assert.equal(result.freedBytes, 7);
+  assert.equal(fs.existsSync(file(ids[0])), true, '暫停中的歌仍要能繼續播');
+  assert.equal(fs.existsSync(file(ids[1])), false);
+  assert.equal((await socket.call('library:cleanupAudioPreview')).deleted, 0);
+  player.setMode('live');
+  assert.equal((await socket.call('library:cleanupAudioPreview')).deleted, 1);
 });
 
 test('live mode playing blocks library:storage:migrate with stop_playback_first', async () => {

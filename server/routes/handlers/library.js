@@ -235,6 +235,9 @@ function registerLibraryHandlers(io, socket, ctx, {
     const keep = libraryStore.getProcessingMediaFilenames();
     for (const track of playState.playlist) libraryStore.collectMediaFilenames(track, keep);
     libraryStore.collectMediaFilenames(playState.currentTrack, keep);
+    // 預覽後別的面板可能已換到播放模式。只保護當前這首的實體檔，不鎖整張佇列。
+    const currentId = ctx.playerMode?.currentLibraryId?.();
+    if (currentId) libraryStore.collectMediaFilenames(libraryStore.peekEntry(currentId), keep);
     const result = libraryStore.cleanupAudio(keep, { dryRun, previewFiles: preview.files });
     if (dryRun) { ack({ ok: true, ...result, previewId: preview.id }); return; }
     emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
