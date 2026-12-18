@@ -130,6 +130,26 @@ test('decoration requests share one frame and measure only the last list across 
   }
 });
 
+test('marquees finish preparing all titles before measuring and apply each overflow after the last read', () => {
+  const phases = [];
+  const titles = [430, 104, 105, 610].map((width, i) => {
+    const span = { get scrollWidth() { phases.push('read'); return width; } };
+    return {
+      querySelector: () => span, clientWidth: 100, dataset: i === 3 ? { mqSpeed: 30 } : {},
+      classList: { remove() { phases.push('reset'); }, add() { phases.push('write'); } },
+      style: { setProperty(key, value) { this[key] = value; }, removeProperty(key) { delete this[key]; } },
+    };
+  });
+  const sandbox = { rootEl: { querySelectorAll: () => titles } };
+  vm.runInNewContext(excerpt('  const MARQUEE_SEL', '  // 初始 layout/theme'), sandbox);
+  sandbox.applyMarquees();
+  assert.equal(phases.filter(p => p === 'read').length, titles.length);
+  assert.ok(phases.lastIndexOf('reset') < phases.indexOf('read'));
+  assert.ok(phases.lastIndexOf('read') < phases.indexOf('write'));
+  assert.deepEqual(titles.map(el => el.style['--sl-mq-dist']), ['-330px', undefined, '-5px', '-510px']);
+  assert.deepEqual(titles.map(el => el.style['--sl-mq-dur']), ['18s', undefined, '6s', '17s']);
+});
+
 function setlistKeyFixture() {
   let artist;
   let title;

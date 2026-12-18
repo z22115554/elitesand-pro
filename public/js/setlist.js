@@ -1717,7 +1717,8 @@
   // ── 長歌名跑馬燈：文字超出容器時來回滾動（不超出就維持靜態，不加動畫）──
   const MARQUEE_SEL = '.ns-title, .setlist-title, .bb-name, .card-title, .t-line, .sk-title, .flap-lb, .np-title';
   function applyMarquees() {
-    rootEl.querySelectorAll(MARQUEE_SEL).forEach((el) => {
+    // 先完成整列的文字包裝與樣式重置，再集中量寬，避免每首歌都觸發一次版面重算。
+    const rows = Array.from(rootEl.querySelectorAll(MARQUEE_SEL), (el) => {
       let span = el.querySelector(':scope > .sl-mq');
       if (!span) {
         span = document.createElement('span');
@@ -1727,7 +1728,11 @@
       }
       el.classList.remove('sl-marquee');
       el.style.removeProperty('--sl-mq-dist');
-      const overflow = span.scrollWidth - el.clientWidth;
+      return { el, span };
+    });
+    const widths = rows.map(({ el, span }) => span.scrollWidth - el.clientWidth);
+    rows.forEach(({ el }, index) => {
+      const overflow = widths[index];
       if (overflow > 4) {
         el.classList.add('sl-marquee');
         el.style.setProperty('--sl-mq-dist', `${-overflow}px`);
