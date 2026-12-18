@@ -932,6 +932,7 @@
   let stLoadToken = 0; // 防止快速切歌時，較舊的載入結果覆蓋較新的 stReady
   let stPendingLoad = null, stPendingFilename = null, stPendingToken = null;
   let stDesiredStartTime = 0;
+  let stStandbySeekToken = null;
   // 回傳 'stale' 代表這次載入已被更新的載入取代——呼叫端必須直接放棄，什麼都不做。
   // 少了這個回報，舊的 .then() 會拿「當下的 stReady」（還在 decode 新歌時是 false）誤判成
   // 「SoundTouch 解碼失敗」而降級去 audioPlayer.play()，於是 <audio> 與 SoundTouch 兩條鏈
@@ -1270,8 +1271,11 @@
         if (useSoundTouch && !playSingle) {
           const masterLoadPromise = stLoadCurrent(masterFilename, loadToken);
           const vocalsPromise = wantSeparation ? loadVocalsFor(track, masterLoadPromise) : Promise.resolve(false);
+          if (wantSeparation) stStandbySeekToken = loadToken;
           Promise.all([masterLoadPromise, vocalsPromise, dualReadyPromise]).then(([result]) => {
             if (result === 'stale' || loadToken !== stLoadToken) return;
+            if (wantSeparation && stStandbySeekToken !== loadToken) return;
+            stStandbySeekToken = null;
             seekLoadedTrack(stDesiredStartTime);
           });
         }
@@ -1472,7 +1476,11 @@
           // 同一個排程 frame」給伴奏/人聲兩軌，起點才 sample 對齊。非分離時 pos/wf 皆 undefined
           // → 等同舊的 SoundTouchEngine.play()（從自己凍結位置立即續播），行為不變。
           const wf = sep ? sepSharedFrame(0.09) : undefined;
-          const pos = (sep && SoundTouchEngine.getProjectedTime) ? SoundTouchEngine.getProjectedTime() : undefined;
+          // 伴奏先就緒時，起播在這裡用掉這次待命定位；人聲晚到只補播，不再拉回伴奏。
+          const fromStandby = sep && stStandbySeekToken === stLoadToken;
+          const pos = fromStandby ? stDesiredStartTime
+            : (sep && SoundTouchEngine.getProjectedTime) ? SoundTouchEngine.getProjectedTime() : undefined;
+          if (fromStandby) stStandbySeekToken = null;
           SoundTouchEngine.setPitch(currentPitchShift);
           SoundTouchEngine.setTempo(currentPlaybackRate);
           SoundTouchEngine.play(pos, wf);

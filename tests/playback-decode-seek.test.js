@@ -56,6 +56,7 @@ function fixture(separated = false) {
     pending[i]('ok');
     await new Promise(resolve => setImmediate(resolve));
   };
+  context.stStandbySeekToken = null;
   return { context, finish, master, vocal, audioPlayer, emitted };
 }
 
@@ -68,6 +69,57 @@ test('standby decode does not undo a newer seek after native metadata is ready',
   assert.equal(f.context.lastPlayTimeMs, 7000);
   assert.deepEqual(f.master, [['seek', 7, undefined]]);
   assert.equal(f.emitted.find(([event]) => event === 'play:seek')[1].time, 7);
+});
+
+function lateVocal() {
+  const f = fixture(true);
+  const c = f.context;
+  let finish, ready = false;
+  c.loadVocalsFor = () => (c.vocalsLoadPromise = new Promise(resolve => { finish = resolve; }));
+  c.vocalsSTEngine.isReady = () => ready;
+  c.SoundTouchEngine.getProjectedTime = () => 0;
+  c.SoundTouchEngine.frameNow = () => 48000;
+  c.SoundTouchEngine.projectedTimeAt = () => 4.25;
+  c.scheduleOutroPauseFinish = () => {};
+  if (!c.requestPlayback) vm.runInContext(pick('requestPlayback'), c);
+  f.join = async () => {
+    ready = true;
+    finish(true);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  return f;
+}
+
+test('standby starts from its latest seek and late vocals join without rewinding the playing master', async () => {
+  const f = lateVocal();
+  f.context.playTrack(0, false, { notifyServer: false, startTime: 1 });
+  f.context.applySeek(3 / 12, true);
+  await f.finish(0);
+  f.context.requestPlayback(true);
+  await f.join();
+  assert.deepEqual(f.master, [['play', 3, 4096]]);
+  assert.deepEqual(f.vocal, [['play', 4.25, 4096]]);
+});
+
+test('a pause before vocals finish cannot turn into a rewind or unsolicited start', async () => {
+  const f = lateVocal();
+  f.context.playTrack(0, false, { notifyServer: false });
+  await f.finish(0);
+  f.context.requestPlayback(true);
+  f.context.requestPlayback(false);
+  await f.join();
+  assert.deepEqual(f.master, [['play', 0, 4096]]);
+  assert.deepEqual(f.vocal, []);
+  assert.equal(f.context.isPlaying, false);
+});
+
+test('still in standby, both stems honor the requested position without starting', async () => {
+  const f = lateVocal();
+  f.context.playTrack(0, false, { notifyServer: false, startTime: 2 });
+  await f.finish(0);
+  await f.join();
+  assert.deepEqual(f.master, [['seek', 2, 4096]]);
+  assert.deepEqual(f.vocal, [['seek', 2, 4096]]);
 });
 
 test('a requested zero is respected and remains on the same frame in dual-stem autoplay', async () => {
