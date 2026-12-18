@@ -302,3 +302,57 @@ test('a current challenge still clears on success and keeps its retry on failure
     assert.equal(f.el('challenge-clear').disabled, !failure);
   }
 });
+
+test('one read per history selection supplies both the ghost and the latest weak lines', async () => {
+  const rows = ['a', 'b'].map(id => ({ ...take(), id, trackId: 'track-a', createdAt: '2026-11-01T00:00:00Z' }));
+  const pending = [deferred(), deferred(), deferred()];
+  let index = 0;
+  const f = fixture(url => url.startsWith('/takes?') ? { takes: rows }
+    : url.startsWith('/takes/') ? pending[index].promise : undefined);
+  await f.controller.refresh();
+  f.el('ghost').checked = true;
+  const choose = i => {
+    index = i; f.el('history').value = rows[i % 2].id;
+    return f.el('history').fire('change');
+  };
+  const actions = [choose(0), choose(1), choose(2)];
+  for (const i of [2, 1, 0]) {
+    pending[i].resolve({ take: { ...rows[i % 2], pitchTrace: [{ t: 1, midi: 60 + i }],
+      weakLines: [{ ...weakLine, text: 'read-' + i }] } });
+    await actions[i];
+  }
+  assert.deepEqual(f.requests.map(([url]) => url).filter(url => url.startsWith('/takes/')), ['/takes/a', '/takes/b', '/takes/a']);
+  assert.deepEqual(f.calls.filter(([name, value]) => name === 'ghost' && value), [['ghost', [{ t: 1, midi: 62 }]]]);
+  assert.match(f.el('weak-lines').children[0].children[0].textContent, /^read-2 ·/);
+});
+
+test('a different take or track cannot supply the selected recording or its ghost', async () => {
+  const row = { ...take(), id: 'a', trackId: 'track-a', createdAt: '2026-11-01T00:00:00Z' };
+  for (const mismatch of [{ id: 'b' }, { trackId: 'track-b' }]) {
+    const wrong = { ...row, ...mismatch, weakLines: [weakLine], pitchTrace: [{ t: 1, midi: 61 }] };
+    const f = fixture(url => url.startsWith('/takes?') ? { takes: [row] } : url === '/takes/a' ? { take: wrong } : undefined);
+    await f.controller.refresh();
+    f.el('history').value = row.id; f.el('ghost').checked = true;
+    await f.el('history').fire('change');
+    assert.equal(f.el('weak-lines').children.length, 0);
+    assert.ok(f.calls.filter(([name]) => name === 'ghost').every(([, value]) => value === null));
+  }
+});
+
+test('a failed shared read does not prevent retrying the ghost on its own', async () => {
+  const row = { ...take(), id: 'a', trackId: 'track-a', createdAt: '2026-11-01T00:00:00Z' };
+  let reads = 0;
+  const f = fixture(url => {
+    if (url.startsWith('/takes?')) return { takes: [row] };
+    if (url !== '/takes/a') return;
+    if (++reads === 1) throw new Error('temporary failure');
+    return { take: { ...row, pitchTrace: [{ t: 2, midi: 64 }] } };
+  });
+  await f.controller.refresh();
+  f.el('history').value = 'a'; f.el('ghost').checked = true;
+  await f.el('history').fire('change');
+  assert.equal(reads, 1);
+  await f.el('ghost').fire('change');
+  assert.equal(reads, 2);
+  assert.deepEqual(f.calls.at(-1), ['ghost', [{ t: 2, midi: 64 }]]);
+});

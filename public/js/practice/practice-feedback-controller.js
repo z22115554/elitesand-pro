@@ -31,7 +31,7 @@
     const clearingChallenges = new Set();
     let trackId = '', epoch = 0, revision = 0, history = [], selected = null, latest = null, comparison = null;
     let challenge = null, loop = null, pending = null, recap = null, source = '', statusKey = 'empty', saveQueue = Promise.resolve();
-    let refreshSerial = 0, ghostSerial = 0, retrySave = null;
+    let refreshSerial = 0, ghostSerial = 0, selectionSerial = 0, retrySave = null;
     const json = (method, value) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
     function clearRecap() {
       recap = null;
@@ -45,18 +45,22 @@
         tempo: s && s.playbackRate || 1, allowOctave: getOptions().allowOctave !== false, scoreMode: getOptions().scoreMode === 'strict' ? 'strict' : 'relaxed', mixedContext: false,
         scope: range ? { type: 'range', ...range } : { type: 'full', start: 0, end: guide && guide.duration || 0 } };
     }
-    async function updateGhost() {
+    async function readTake(take) {
+      const { take: detail } = await request(`/takes/${encodeURIComponent(take.id)}`);
+      return detail?.id === take.id && detail.trackId === take.trackId ? detail : null;
+    }
+    async function updateGhost(detailRequest) {
       clearGhost();
       if (!ui.ghost.checked || !selected || !sameContext(selected, context())) return;
       const token = ghostSerial, id = trackId, takeId = selected.id;
       const cached = ghostCache.get(takeId);
       if (cached) { engine.setGhost(cached); return; }
       try {
-        const result = await request(`/takes/${encodeURIComponent(takeId)}`);
-        if (token === ghostSerial && id === trackId && sameContext(result.take, context())) {
-          ghostCache.set(takeId, result.take.pitchTrace);
+        const detail = await (detailRequest || readTake(selected));
+        if (token === ghostSerial && id === trackId && sameContext(detail, context())) {
+          ghostCache.set(takeId, detail.pitchTrace);
           while (ghostCache.size > 3) ghostCache.delete(ghostCache.keys().next().value);
-          engine.setGhost(result.take.pitchTrace);
+          engine.setGhost(detail.pitchTrace);
         }
       } catch (_) { /* Deleted/evicted takes cannot supply a ghost. */ }
     }
@@ -209,14 +213,19 @@
       return saveQueue;
     }
     ui['loop-stop'].addEventListener('click', stopLoop);
-    ui.ghost.addEventListener('change', updateGhost);
+    ui.ghost.addEventListener('change', () => updateGhost());
     ui.history.addEventListener('change', async () => {
       selected = history.find(take => take.id === ui.history.value) || null;
-      const take = selected, token = epoch;
-      updateGhost(); render();
+      const take = selected, token = epoch, serial = ++selectionSerial;
+      // 同一次選取的弱句和音高軌跡共用一份明細；重選同一筆也只接受最新一次。
+      const detail = take && readTake(take);
+      updateGhost(detail); render();
       if (!take) return;
-      try { const result = await request(`/takes/${encodeURIComponent(take.id)}`);
-        if (token === epoch && selected && selected.id === take.id) { latest = result.take; comparison = null; statusKey = 'saved'; render(); }
+      try {
+        const result = await detail;
+        if (result && token === epoch && serial === selectionSerial && selected?.id === take.id) {
+          latest = result; comparison = null; statusKey = 'saved'; render();
+        }
       } catch (_) { /* A concurrent deletion is handled by the next refresh. */ }
     });
     ui['history-delete'].addEventListener('click', async () => {
