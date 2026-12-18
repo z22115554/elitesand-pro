@@ -978,6 +978,8 @@ function createPlayerMode({
       emitState();
       return { ok: true, current: false };
     }
+    // 壞檔仍跳過，但待命、暫停或已取消時不替使用者按下播放。
+    const wantPlay = playback.wantPlay;
     stopPlayback('failed');
     const result = queue.markFailed(key, reason);
     notice('failed', current, reason);
@@ -991,7 +993,7 @@ function createPlayerMode({
     }
     const nextItem = queue.next({ auto: true, afterFailure: true });
     if (!nextItem) { queue.stop(); scheduleSave(); emitState(); emitNow(); return { ok: true, stopped: true }; }
-    landOn(nextItem, { auto: true });
+    landOn(nextItem, { auto: true, wantPlay });
     return { ok: true };
   }
 

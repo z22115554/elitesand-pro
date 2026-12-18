@@ -225,6 +225,36 @@ test('佇列：黑名單跳過不算失敗；連續三次失敗就停', () => {
   assert.equal(q.failures(), 0, '預先下載失敗只做記號，不算進連續失敗');
 });
 
+test('播放服務：壞檔跳到下一首時保留待命、取消、暫停或播放意圖', () => {
+  const library = fakeLibraryStore([{ id: 'a', filename: 'a.wav' }, { id: 'b', filename: 'b.wav' }]);
+  library.audioExists = () => true;
+  for (const action of ['restore', 'cancel', 'pause', 'play', 'resume']) {
+    const initial = makePlayer({ library });
+    initial.player.setMode('player');
+    initial.player.playItems([{ key: 'lib:a' }, { key: 'lib:b' }], 'lib:a');
+    initial.player.saveNow();
+    const { player, io } = makePlayer({ dataDir: initial.dataDir, library });
+    if (action !== 'restore') player.toggle(true);
+    if (action === 'pause' || action === 'resume') assert.equal(player.start('lib:a', 'panel').ok, true);
+    if (action === 'cancel' || action === 'pause' || action === 'resume') player.toggle(false);
+    if (action === 'resume') player.toggle(true);
+    const count = () => io.count(READ_ONLY_ROOM, 'play:track');
+    const before = count();
+    player.failed('lib:a', '無法解碼');
+    const { queue, playback } = player.panelState();
+    assert.equal(queue.currentKey, 'lib:b', action);
+    assert.equal(queue.items[0].status, 'failed');
+    assert.equal(playback.wantPlay, action === 'play' || action === 'resume', action);
+    if (!playback.wantPlay) {
+      assert.equal(player.start('lib:b', 'panel').code, 'STALE');
+      assert.equal(count(), before);
+      player.toggle(true);
+    }
+    assert.equal(player.start('lib:b', 'panel').ok, true);
+    assert.equal(count(), before + 1);
+  }
+});
+
 test('播放服務：自動接歌碰到失敗的歌會跳過並計次，第三次停下，不會一路試到底', async () => {
   const audio = fakeAudioProcessor({ failIds: new Set(['bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee']) });
   const { player, io } = makePlayer({ audio });
