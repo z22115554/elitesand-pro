@@ -1092,7 +1092,9 @@ class AudioProcessor {
       }
       if (options.isBatch) {
         log.info(`批次匯入命中重複（歌手+歌名相符，videoId 不同）：沿用既有版本 "${duplicate.artist} - ${duplicate.title}"，不重複落地`);
-        return { ...duplicate, id: duplicate.id, cacheHit: true, mergedFromDuplicate: true };
+        // 去重掃描只讀中繼資料；確認要播放這一筆後，才載入它自己的歌詞分檔。
+        const reusable = libraryStore.getEntry(duplicate.id) || duplicate;
+        return { ...reusable, id: duplicate.id, cacheHit: true, mergedFromDuplicate: true };
       }
       return {
         duplicate: true,

@@ -510,3 +510,51 @@ test('parallel background import romanizations update only their own lyrics with
     }
   }
 });
+
+test('批次沿用同名舊錄音時帶回它已存的逐字歌詞，不套用新上傳的詞', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-duplicate-lyrics-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const run = async () => {
+    const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+    const library = require('./server/services/library-store');
+    const audio = require('./server/services/audio-processor');
+    const { LyricsEngine } = require('./server/services/lyrics-engine');
+    const media = process.env.ELITESAND_DOWNLOADS_DIR;
+    fs.mkdirSync(media, { recursive: true });
+    const first = 'AAAAAAAAAAA', next = 'BBBBBBBBBBB', artist = '歌手', title = '曲名';
+    const raw = '[00:01.00]舊詞';
+    const words = [{ time:1000, text:'舊詞', words:[{text:'舊',start:0,duration:250,xieyin:'手改音',xieyinManual:true}, {text:'詞',start:250,duration:350}] }];
+    const old = { id:first, artist, title, filename:'old.mp3', url:'https://youtu.be/'+first,
+      source:'youtube', lyrics:raw, lyricsType:'lrc', parsedLyrics:words, lyricsSource:'manual', lrcOffset:-180 };
+    fs.writeFileSync(path.join(media,old.filename), 'kept');
+    library.rememberImport(old);
+    library.saveNow();
+    assert.equal(library.peekEntry(first).lyrics, undefined, '歌詞已從中繼資料移出');
+    assert.equal(library.getEntry(first).lyrics, raw, '原來的分檔可以單獨讀回');
+    let searches = 0;
+    LyricsEngine.search = async () => { searches++; return { lyrics:'[00:01.00]新上傳', type:'lrc' }; };
+    audio.measureLoudnessQueued = async () => -12;
+    audio.downloadWithMetadata = () => {
+      const filePath = path.join(media, next+'.mp3');
+      fs.writeFileSync(filePath, 'other audio');
+      return { metadata:Promise.resolve({ id:next, artist, track:title, title:artist+' - '+title, duration:3 }),
+        completed:Promise.resolve({ filePath, outputDir:media }) };
+    };
+    const result = await audio.processYouTube('https://youtu.be/'+next, { isBatch:true });
+    assert.equal(result.id, first);
+    assert.equal(result.filename, old.filename);
+    assert.equal(result.lyrics, raw);
+    assert.deepEqual(result.parsedLyrics, library.getEntry(first).parsedLyrics);
+    assert.equal(result.parsedLyrics[0].words[0].xieyin, '手改音');
+    assert.equal(result.parsedLyrics[0].words[0].xieyinManual, true);
+    assert.equal(result.parsedLyrics[0].words[1].duration, 350);
+    assert.equal(result.lyricsSource, 'manual');
+    assert.equal(result.lrcOffset, -180);
+    assert.equal(searches, 1, '不為既有音檔重查遠端歌詞');
+    assert.equal(library.getEntry(next), null);
+  };
+  require('node:child_process').execFileSync(process.execPath, ['-e', '('+run.toString()+')().catch(error=>{console.error(error);process.exitCode=1;})'], {
+    cwd:path.join(__dirname,'..'), env:{ ...process.env, ELITESAND_DATA_DIR:path.join(root,'data'),
+      ELITESAND_DOWNLOADS_DIR:path.join(root,'media'), ELITESAND_LOGS_DIR:path.join(root,'logs') },
+  });
+});
