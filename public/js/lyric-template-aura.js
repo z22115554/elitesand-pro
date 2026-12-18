@@ -442,6 +442,7 @@
 
     current = {
       lineEl, words: wordStates, tempo, layout, line, lineIndex,
+      settledThrough: -Infinity,
       envCache: { opacity: -1, scale: -1, lift: -1 },
       rootH: rootEl.clientHeight || 0,
       rootW: vp.width, // 有效排版寬（split 模式為容器的 48%），frame 的 centerX 以此為準
@@ -471,7 +472,9 @@
     const now = performance.now();
     const dt = lastFrameNow === null ? 1 / 60 : clamp((now - lastFrameNow) / 1000, 1 / 240, 0.05);
     lastFrameNow = now;
-    const fast = ctx.isFastMode();
+    // 同句倒回不會觸發 onSeek。若跨回已凍結詞的唱點，依本幀時碼重新落位。
+    const fast = ctx.isFastMode() || timeMs <= current.settledThrough;
+    if (fast) current.settledThrough = -Infinity;
 
     const { tempo, line, words } = current;
     const timeSec = timeMs / 1000;
@@ -510,10 +513,13 @@
       const driftP = tempo.snapReveal ? 0 : driftProgress(timeMs, dw);
 
       // 已唱完且外漂走完的詞徹底凍結（光暈尾巴 0.7s < 外漂 2.4s，此時必已歸零）。
-      // 拖曳進度條（fast）時解凍讓詞重新落位；換行/seek 則直接重建整行。
+      // 拖曳或倒回已凍結詞時解凍；換行時直接重建整行。
       if (fast) w.settled = false;
       if (w.settled) continue;
-      if (phase === 'done' && driftP >= 1 && w.anim) w.settled = true;
+      if (phase === 'done' && driftP >= 1 && w.anim) {
+        w.settled = true;
+        current.settledThrough = Math.max(current.settledThrough, dw.endMs);
+      }
 
       // 唱到的詞放大後定住（不做持續脈衝——scale 每變一次就要重點陣化發光圖層，
       // OBS 軟體渲染扛不住；與墨字引擎的到位即停同一原則）

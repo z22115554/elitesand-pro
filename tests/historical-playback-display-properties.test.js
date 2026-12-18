@@ -520,6 +520,35 @@ test('Facet discards cached word shapes and clocks when same-length lyrics are r
   }
 });
 
+test('Aura repositions a frozen lyric on same-line rewind without showing future words', () => {
+  let wall = 0;
+  const { template, context } = motionTemplate('aura', { performance: { now: () => wall } });
+  vm.runInContext('LyricMotion.measureCharOffsets = text => Array.from({length: Array.from(text).length + 1}, (_, i) => i * 12)', context);
+  const container = fakeNode();
+  const text = '放開一片兩片三片光芒';
+  const lines = [{ text, time: 4000, duration: 11000,
+    words: Array.from(text, (text, i) => ({ text, start: 1100 * i, duration: 1100 })) },
+  { text: '下一句', time: 17000, duration: 2500 }];
+  const ctx = { getLyrics: () => lines, isFastMode: () => false, getLineIndex: () => 0 };
+  template.mount(container, ctx);
+  template.onLineChange(-1, 0, ctx);
+  const root = container.children[0];
+  const line = root.children.find(n => n.className === 'aura-line');
+  const visible = () => line.children.filter(n => n.className === 'ms-word' && n.style.visibility !== 'hidden')
+    .map(n => n.children[0].textContent).join('');
+  const frame = t => { wall += 16; template.onFrame(t, ctx); };
+  frame(4400);
+  const fresh = visible();
+  assert.ok(fresh && text.startsWith(fresh) && fresh !== text);
+  for (let t = 4416; t <= 11900; t += 16) frame(t);
+  assert.ok(visible().length > fresh.length);
+  frame(4400);
+  assert.equal(visible(), fresh);
+  assert.ok(root.children.includes(line));
+  for (let t = 4416; t <= 8200; t += 16) frame(t);
+  assert.ok(visible().length > fresh.length);
+});
+
 function ktvFixture() {
   const { template } = motionTemplate('ktv');
   const container = fakeNode();
