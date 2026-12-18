@@ -733,6 +733,15 @@ function registerLyricsHandlers(io, socket, ctx) {
       }
     }
 
+    // 手機匯入增強 LRC：標頭只作為預設。換來源前先辨認會還原的偏移桶；
+    // 同來源沿用下方的舊預設判斷，保留與它不同的調整（包括手動調到 0）。
+    const imported = lyricsType === 'krc' && newSource === 'manual' && !Number.isFinite(data.lrcOffset)
+      && Number.isFinite(data.importedLrcOffset) ? lrcDefaultOffset({ lrcOffset: data.importedLrcOffset }) : 0;
+    const prior = imported ? tracksById(trackId)[0] : null;
+    const keepAdjustment = !!imported && (prior?.lyricsSource && prior.lyricsSource !== newSource
+      ? Number.isFinite(prior.lyricsOffsetsBySource?.[newSource])
+      : trackOffsets.has(trackId) && trackOffsets.get(trackId) !== lrcDefaultOffset(prior));
+
     applyManualLyrics(trackId, lyrics, lyricsType, parsedLyrics, newSource, { edited: data.edited === true });
 
     // 歌詞時間軸編輯器：同一份歌詞改時間／改字，原始文字是面板依編輯結果重新產生的（[offset:] 照原樣保留）。
@@ -745,10 +754,10 @@ function registerLyricsHandlers(io, socket, ctx) {
 
     // 貼上／上傳的 LRC 自帶 [offset:]：面板會立刻套用，伺服器（OBS 歌詞）也要一起套，
     // 不然兩邊差一個 offset，下一次狀態同步面板還會被拉回舊值。也記成這首的預設（重置回到它）。
-    // 面板（時間軸編輯器）有送解析好的 lrcOffset 就用它；沒送（舊面板、手機）就從歌詞自己解析。
+    // 面板（時間軸編輯器）有送解析好的 lrcOffset 就用它；沒送（舊面板、手機）就從逐行歌詞自己解析；轉成 KRC 的標頭另作預設。
     // 換了一份沒有 [offset:] 的歌詞時，舊歌詞留下的 lrcOffset 也要清掉：不然重置偏移、下次加入清單
     // 都會套回上一份歌詞的偏移。
-    const fileOffset = Number.isFinite(data.lrcOffset) ? data.lrcOffset : (lyricsType === 'krc' ? 0 : parseOffset(lyrics));
+    const fileOffset = Number.isFinite(data.lrcOffset) ? data.lrcOffset : (lyricsType === 'krc' ? imported : parseOffset(lyrics));
     const previousFileOffset = lrcDefaultOffset(tracksById(trackId)[0]);
     for (const t of tracksById(trackId)) {
       if (fileOffset) t.lrcOffset = fileOffset;
@@ -757,7 +766,9 @@ function registerLyricsHandlers(io, socket, ctx) {
     try {
       libraryStore.updateMeta(trackId, { lrcOffset: fileOffset });
     } catch (e) { log.warn(`歌詞偏移寫回歌曲庫失敗: ${e.message}`); }
-    if (fileOffset) setTrackOffset(trackId, fileOffset);
+    if (fileOffset) {
+      if (!keepAdjustment) setTrackOffset(trackId, fileOffset);
+    }
     // 現在的偏移剛好就是舊歌詞自帶的那個值＝當初是自動套上的、使用者沒調過：新歌詞不沿用。
     else if (previousFileOffset && (trackOffsets.get(trackId) ?? previousFileOffset) === previousFileOffset) setTrackOffset(trackId, 0);
     persistState();

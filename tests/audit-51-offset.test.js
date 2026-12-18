@@ -149,3 +149,28 @@ test('#95 手動貼上的 LRC 自帶 [offset:]：伺服器（OBS）也要套用'
     libraryStore.updateMeta = realUpdate;
   }
 });
+
+test('手機增強 LRC：套用新預設，保留同來源手調或切回的來源桶，重設才使用新預設', (t) => {
+  const libraryStore = require('../server/services/library-store');
+  t.mock.method(libraryStore, 'updateMeta', () => {});
+  const register = require('../server/routes/handlers/lyrics');
+  for (const [source, adjusted, remembered, expected] of [
+    ['manual', 500, null, -300], ['manual', 600, null, 600], ['manual', 0, null, 0],
+    ['qqmusic', 900, null, -300], ['qqmusic', 900, 250, 250], ['qqmusic', 900, 0, 0],
+  ]) {
+    const song = { id: 'offset-a', lrcOffset: 500, lyricsSource: source, lyricsOffsetsBySource: { manual: remembered } };
+    const playState = { playlist: [song], currentTrack: song, currentOffset: adjusted };
+    const trackOffsets = new Map([[song.id, adjusted]]);
+    const events = new Map();
+    register({ emit() {}, to() { return { emit() {} }; } }, { on: (event, fn) => events.set(event, fn) }, {
+      playState, trackOffsets, manualLyricsCache: new Map(), lyricOffsetSyncTimers: new Map(), persistState() {}, broadcastState() {},
+    });
+    events.get('lyrics:manual')({ trackId: song.id, lyrics: '[00:01.00]<500>blue<0,500>', lyricsType: 'krc', importedLrcOffset: -300 });
+    assert.equal(playState.currentOffset, expected);
+    assert.equal(trackOffsets.get(song.id), expected);
+    assert.equal(song.lrcOffset, -300);
+    if (source !== 'manual') assert.equal(song.lyricsOffsetsBySource[source], adjusted);
+    events.get('offset:reset')(song.id);
+    assert.equal(playState.currentOffset, -300);
+  }
+});

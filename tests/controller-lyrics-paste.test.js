@@ -78,6 +78,22 @@ test('the paste dialog names and updates the song it opened for even after remot
   assert.equal(ui.visible, false);
 });
 
+test('mobile paste keeps the converted word-lyric default on the original song only', async () => {
+  for (const [lyricsType, offset, expected] of [['krc', 700, 700], ['krc', 0], ['krc', undefined], ['lrc', 500]]) {
+    const ui = fixture();
+    ui.open();
+    ui.dom.lyricsPasteTextarea.value = 'words for A';
+    const applying = ui.apply();
+    ui.switchSong();
+    ui.requests[0].resolve({ json: async () => ({ success: true, lyrics: 'converted', lyricsType, offset, lineCount: 1 }) });
+    await applying;
+    assert.equal(ui.sent.length, 1);
+    assert.equal(ui.sent[0].trackId, 'A');
+    assert.equal(ui.sent[0].importedLrcOffset, expected);
+    assert.equal(ui.sent[0].lrcOffset, undefined);
+  }
+});
+
 test('cancelling during parsing never publishes or changes the newly opened dialog', async () => {
   const ui = fixture();
   ui.open();

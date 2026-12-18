@@ -498,6 +498,7 @@
         const sent = SocketClient.send('lyrics:manual', {
           trackId,
           lyrics: data.lyrics,
+          ...importedOffset(data),
           lyricsType: data.lyricsType,
           parsedLyrics: data.parsedLyrics,
         });
@@ -525,6 +526,12 @@
   }
 
   let lyricsPasteSession = null;
+
+  // 增強 LRC 正規化成 KRC 後已沒有 [offset:]。只補傳這個預設，不是要求覆蓋手調偏移。
+  function importedOffset(data) {
+    return data.lyricsType === 'krc' && Number.isFinite(data.offset) && data.offset !== 0
+      ? { importedLrcOffset: data.offset } : {};
+  }
 
   function closeLyricsPaste() {
     lyricsPasteSession = null;
@@ -581,6 +588,7 @@
           const sent = SocketClient.send('lyrics:manual', {
             trackId,
             lyrics: data.lyrics,
+            ...importedOffset(data),
             lyricsType: data.lyricsType,
             parsedLyrics: data.parsedLyrics,
           });

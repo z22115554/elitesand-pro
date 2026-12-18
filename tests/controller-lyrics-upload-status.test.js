@@ -12,7 +12,7 @@ assert.ok(begin >= 0 && end > begin);
 
 function setup(sent, response = { success: true, lyrics: 'new', lyricsType: 'txt', lineCount: 1 }) {
   const song = { id: 'a', lyrics: 'original', lyricsType: 'lrc' };
-  const toasts = [], writes = [];
+  const toasts = [], writes = [], messages = [];
   const ui = {
     button: {}, input: { files: [{}], click() {} },
     listeners: {},
@@ -27,9 +27,9 @@ function setup(sent, response = { success: true, lyrics: 'new', lyricsType: 'txt
     renderPlaylist() { renders++; },
     FormData: class { append() {} },
     PinAuth: { async fetchWithPin() { return { json: async () => response }; } },
-    SocketClient: { send(event, data) { writes.push([event, data.trackId]); return sent; } },
+    SocketClient: { send(event, data) { writes.push([event, data.trackId]); messages.push(data); return sent; } },
   });
-  return { song, toasts, writes, get renders() { return renders; }, async select() {
+  return { song, toasts, writes, messages, get renders() { return renders; }, async select() {
     ui.listeners.click();
     ui.listeners.change();
     await new Promise(resolve => setImmediate(resolve));
@@ -70,4 +70,12 @@ test('mobile upload has five-language sent and reconnect instructions', () => {
       assert.ok(i18n.catalogs[locale][key], locale + ': ' + key);
     }
   }
+});
+
+test('mobile upload passes a converted LRC offset as a default, not an adjustment', async () => {
+  const f = setup(true, { success: true, lyricsType: 'krc', lyrics: 'converted', offset: -300, lineCount: 1 });
+  await f.select();
+  assert.deepEqual(f.writes, [['lyrics:manual', 'a']]);
+  assert.equal(f.messages[0].importedLrcOffset, -300);
+  assert.equal(f.messages[0].lrcOffset, undefined);
 });
