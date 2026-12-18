@@ -728,8 +728,8 @@
       const pct = typeof data.percent === 'number' ? data.percent : null;
       const label = window.AiSeparation.label(data);
       btn.textContent = pct !== null ? `${label} ${pct}%` : label;
-      const progressBar = row && row.querySelector('.lib-separate-progress');
-      if (progressBar && pct !== null) progressBar.style.setProperty('--work-progress', `${pct}%`);
+      const fill = row && row.querySelector('.lib-separate-progress > span');
+      if (fill && pct !== null) fill.style.setProperty('--work-progress', `${pct}%`);
     }
   });
 

@@ -13,7 +13,7 @@ function cut(src, start, end) {
   assert.ok(i >= 0 && j > i);
   return src.slice(i, j);
 }
-const ingester = cut(read('ai-separation-client.js'), '  function ingest(payload)', "  SocketClient.on('separation:progress', ingest)");
+const ingester = cut(read('ai-separation-client.js'), '  function normalizePercent(value, stage)', "  SocketClient.on('separation:progress', ingest)");
 const subscriber = cut(read('media-library.js'), '  window.AiSeparation?.subscribe((data)', '  // 媒體庫列採事件代理：');
 
 function fixture(viewMode, { visible = true, focusCancel = false } = {}) {
@@ -29,16 +29,20 @@ function fixture(viewMode, { visible = true, focusCancel = false } = {}) {
   };
   const cover = { remove: () => { elements.delete('.lib-cover-progress'); } };
   const cancel = { remove: () => { elements.delete('.lib-separate-cancel'); } };
-  const progress = { remove: () => { elements.delete('.lib-separate-progress'); } };
+  const style = () => ({ setProperty(name, value) { this[name] = value; } });
+  const progress = { style: style(), remove: () => { elements.delete('.lib-separate-progress'); } };
   const elements = new Map([
     ['.lib-separate', btn], ['.lib-separate-cancel', cancel],
     viewMode === 'grid' ? ['.lib-cover-progress', cover] : ['.lib-separate-progress', progress],
   ]);
+  if (viewMode === 'list') {
+    elements.set('.lib-separate-progress > span', { style: { ...style(), '--work-progress': '0%' } });
+  }
   const row = { querySelector: (selector) => elements.get(selector) || null };
   if (focusCancel) document.activeElement = cancel;
   const context = vm.createContext({
     cache: [item, other], viewMode, document,
-    states: new Map(), subscribers: [], normalizePercent: (progress) => progress, labelKey: () => 'error',
+    states: new Map(), subscribers: [],
     CSS: { escape: String }, listEl: {
       querySelector: (selector) => {
         assert.equal(selector, '.lib-row[data-id="test-song"]');
@@ -49,9 +53,10 @@ function fixture(viewMode, { visible = true, focusCancel = false } = {}) {
     toast: (...args) => { events.push(args); },
     applyView: () => { throw new Error('一首失敗不能重畫整個媒體庫'); },
   });
-  vm.runInContext(ingester + '\nwindow = { AiSeparation: { subscribe: (cb) => subscribers.push(cb) } };\n' + subscriber, context);
+  vm.runInContext(ingester + '\nwindow = { AiSeparation: { label: data => data.labelKey, subscribe: (cb) => subscribers.push(cb) } };\n' + subscriber, context);
   return {
     item, other, document, elements, btn, classes, events,
+    update: progress => context.ingest({ trackId: 'test-song', stage: 'separating', progress }),
     fail: () => vm.runInContext("ingest({ trackId: 'test-song', stage: 'error', errorMessage: '工作失敗' })", context),
   };
 }
@@ -111,4 +116,16 @@ test('捲動範圍外的工作失敗只更新歌曲狀態及提示', () => {
   assert.equal(f.item.separationStatus, 'failed');
   assert.equal(f.other.separationStatus, 'processing');
   assert.equal(f.events.length, 1);
+});
+
+test('列表：新進度更新有初值的填色元素，文字同步且不搶取消焦點', () => {
+  const f = fixture('list', { focusCancel: true });
+  const cancel = f.document.activeElement;
+  const fill = f.elements.get('.lib-separate-progress > span');
+  for (const percent of [37, 82]) {
+    f.update(percent / 100);
+    assert.equal(f.btn.textContent, `aiJob.separating ${percent}%`);
+    assert.equal(fill.style['--work-progress'], `${percent}%`);
+    assert.equal(f.document.activeElement, cancel);
+  }
 });
