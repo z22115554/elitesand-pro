@@ -1231,14 +1231,15 @@
   function renderProgress() {
     const duration = loadedKey && Number.isFinite(audio.duration) ? audio.duration : (now?.duration || 0);
     const current = ownsOutput() ? audio.currentTime : (state?.playback?.currentTime || 0);
-    els.timeCur.textContent = fmtTime(current);
     els.timeTotal.textContent = fmtTime(duration);
     els.seek.disabled = !ownsOutput();
     if (!seeking) {
+      // 拖曳時由 input 一起顯示滑頭、時間與填色，不用尚未跳轉的音訊位置蓋回。
+      els.timeCur.textContent = fmtTime(current);
       els.seek.max = String(Math.max(1, Math.round(duration * 10)));
       els.seek.value = String(Math.round(current * 10));
+      els.seek.style.setProperty('--pm-fill', `${duration ? Math.min(100, (current / duration) * 100) : 0}%`);
     }
-    els.seek.style.setProperty('--pm-fill', `${duration ? Math.min(100, (current / duration) * 100) : 0}%`);
   }
 
   // 一次拖曳只屬於按下時載入的音檔；換歌又換回同曲也算不同次載入。

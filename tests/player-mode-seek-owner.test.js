@@ -110,6 +110,17 @@ test('播放模式快轉：只定位這次拖曳開始時的歌曲，下一次�
   const seekCalls = () => page.evaluate(() => window.seekCalls);
   await start(0.2, 0.62);
   assert(Number(await seek.inputValue()) > 40, '真滑鼠已在 A 的滑桿移動');
+  const preview = () => seek.evaluate((el) => ({
+    time: document.getElementById('pm-time-cur').textContent,
+    fill: parseFloat(el.style.getPropertyValue('--pm-fill')),
+    value: Number(el.value), max: Number(el.max),
+  }));
+  const held = await preview();
+  assert.equal(held.time, '0:' + String(Math.floor(held.value / 10)).padStart(2, '0'));
+  assert.ok(Math.abs(held.fill - held.value / held.max * 100) < 0.01);
+  await page.evaluate(() => window.testAudio.dispatchEvent(new Event('timeupdate')));
+  assert.deepEqual(await preview(), held, '鬆手前播放進度不能蓋掉拖曳時間或填色');
+  assert.deepEqual(await seekCalls(), [], '拖曳途中只預覽，不送跳轉');
   await load('b');
   await page.mouse.up();
   assert.deepEqual(await seekCalls(), [], 'A 放開滑鼠不能定位剛載好的 B');
