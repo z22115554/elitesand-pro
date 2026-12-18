@@ -11,20 +11,28 @@ const source = fs.readFileSync(path.join(__dirname, '../public/js/app-song-key.j
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const ready = { status: 'ready', result: { tonicPc: 0, mode: 'major', confidence: 'high' } };
 
-function panel({ mobile = false, response, locale = 'zh-TW' } = {}) {
+function panel({ mobile = false, response, locale = 'zh-TW', withShift = false } = {}) {
+  const state = { playlist: [], currentTrackIndex: -1 }, pending = [], inputs = [];
+  const male = { dataset: { songKeyShift: 'male' }, addEventListener(name, fn) { this[name] = fn; } };
+  const slider = { addEventListener() {}, dispatchEvent() { inputs.push(this.value); } };
   const value = {}, note = {}, calls = [], listeners = new Map(), sockets = new Map(), timers = new Set();
   const root = {
     classList: { add() {}, remove() {} }, setAttribute() {}, removeAttribute() {},
+    closest: () => null, querySelectorAll: () => [male],
     querySelector: key => key.includes('"value"') ? value : note,
   };
   const window = {
-    SongKeyFormat: format, I18n: { t: key => i18n.catalogs[locale][key] ?? key },
+    AppShared: { state }, SongKeyFormat: format, I18n: { t: key => i18n.catalogs[locale][key] ?? key },
     addEventListener: (name, fn) => listeners.set(name, fn),
   };
   vm.runInNewContext(source, {
-    window,
-    document: { getElementById: id => id === (mobile ? 'ctrl-song-key' : 'song-key') ? root : null },
-    SocketClient: { on: (name, fn) => sockets.set(name, fn) },
+    window, Event, AbortController, queueMicrotask,
+    document: { getElementById: id => id === (mobile ? 'ctrl-song-key' : 'song-key') ? root
+      : withShift && id === 'pitch-slider' ? slider : null },
+    PinAuth: { fetchWithPin: (url, opts) => new Promise(resolve => pending.push({
+      signal: opts.signal, finish: () => resolve({ ok: true, json: async () => ({ male: { status: 'ready', shift: 4 } }) }),
+    })) },
+    SocketClient: { connected: () => true, on: (name, fn) => sockets.set(name, fn) },
     fetch: async (url, opts) => {
       calls.push([url, opts.method || 'GET']);
       return { ok: response?.http !== 404, json: async () => response?.body || { status: 'processing' } };
@@ -36,7 +44,7 @@ function panel({ mobile = false, response, locale = 'zh-TW' } = {}) {
     detail: mobile ? { id } : { track: { id } },
   });
   const push = (id, state) => sockets.get('song-key:update')({ trackId: id, ...state });
-  return { value, note, load, push, calls, timers };
+  return { value, note, load, push, calls, timers, sockets, root, state, male, pending, inputs };
 }
 
 test('a current-song FFmpeg failure from the socket says how to fix it; another song does not', async () => {
@@ -162,4 +170,41 @@ test('unrecognized failures do not expose internal error text, and don’t inven
   p.push('a', { ...ready, result: { ...ready.result, confidence: 'none' } });
   assert.equal(p.value.textContent, '無法判定');
   assert.equal(p.note.hidden, true);
+});
+
+test('桌面確認清空後停止原曲輪詢，遲到的變調建議不得套在無曲狀態', async () => {
+  for (const event of ['playlist:update', 'state:sync']) {
+    const p = panel({ withShift: true });
+    const empty = () => p.sockets.get(event)?.(event === 'playlist:update' ? [] : { currentTrack: null, playlist: [] });
+    p.state.playlist = [{ id: 'a' }];
+    p.state.currentTrackIndex = 0;
+    p.load('a');
+    await flush();
+    p.male.click();
+    assert.equal(p.timers.size, 1);
+    empty(); // app-song-key 先收到，稍後才由 app.js 在同一輪套用清單。
+    p.state.playlist = [];
+    p.state.currentTrackIndex = -1;
+    await flush();
+    assert.equal(p.root.hidden, true);
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.pending[0].signal.aborted, true);
+    p.pending[0].finish();
+    p.male.click();
+    await flush();
+    assert.deepEqual(p.inputs, []);
+    assert.equal(p.pending.length, 1);
+
+    p.state.playlist = [{ id: 'b' }];
+    p.state.currentTrackIndex = 0;
+    p.load('b');
+    p.male.click();
+    empty();
+    await flush();
+    assert(!p.pending[1].signal.aborted);
+    p.pending[1].finish();
+    await flush();
+    assert.equal(p.root.hidden, false);
+    assert.deepEqual(p.inputs, ['4']);
+  }
 });

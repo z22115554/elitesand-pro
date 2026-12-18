@@ -332,6 +332,22 @@
         live.setTrack(track?.id, track?.entryId, true);
       });
       window.addEventListener('track:unloaded', () => live.setTrack(null));
+      // 清空清單、移除最後一列可能沒有 track:unloaded。只結束已卸載歌曲的調性查詢與建議，
+      // 不碰變調滑桿，也不讓遲到的空清單通知取消下一首。
+      if (typeof SocketClient !== 'undefined' && SocketClient.on) {
+        const clearIfEmpty = (rows) => {
+          if (!Array.isArray(rows) || rows.length) return;
+          // 本檔先於 app.js 註冊；重連可能只收到一份 state:sync，等它同步完再判斷。
+          queueMicrotask(() => {
+            const state = window.AppShared?.state;
+            if (state?.currentTrackIndex === -1 && state.playlist?.length === 0) live.setTrack(null);
+          });
+        };
+        SocketClient.on('playlist:update', clearIfEmpty);
+        SocketClient.on('state:sync', (data) => {
+          if (data?.currentTrack === null) clearIfEmpty(data.playlist);
+        });
+      }
     }
   }
 
