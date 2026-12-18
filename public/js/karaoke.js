@@ -428,7 +428,7 @@ const KaraokeEngine = (() => {
     } else if (type === 'krc') {
       parsedLyrics = parseKrcLyrics(lyricsText);
     } else if (type === 'lrc') {
-      parsedLyrics = parseLrcLyrics(lyricsText);
+      parsedLyrics = window.SharedUtils.parseLrcLyrics(lyricsText);
     } else {
       const lines = lyricsText.split('\n').filter(l => l.trim());
       parsedLyrics = lines.map((text, i) => ({ time: i * 5000, text, phonetic: '', words: [] }));
@@ -962,29 +962,6 @@ const KaraokeEngine = (() => {
   // 歌詞解析
   // ═══════════════════════════════════════════
 
-  function parseLrcLyrics(lrcText) {
-    const lines = lrcText.split('\n');
-    const parsed = [];
-
-    for (const line of lines) {
-      // 與 server/services/lrc-parser.js 同一套時間標籤規則（含 [mm:ss]、一位小數、冒號小數）。
-      const regex = /\[(\d{1,3}:\d{2}(?:[.:]\d{1,3})?)\]/g;
-      const timestamps = [];
-      let match;
-      while ((match = regex.exec(line)) !== null) timestamps.push(parseLrcTimestamp(match[1]));
-
-      // 增強 LRC 的逐字時間 <mm:ss.xx> 一併拿掉（同 server/services/lrc-parser.js）
-      const text = line.replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '')
-        .replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '').replace(/[ \t]{2,}/g, ' ').trim();
-      if (timestamps.length > 0 && text) {
-        for (const time of timestamps) parsed.push({ time, text, phonetic: '', words: [] });
-      }
-    }
-
-    parsed.sort((a, b) => a.time - b.time);
-    return parsed;
-  }
-
   function parseKrcLyrics(krcText) {
     const lines = krcText.split('\n');
     const parsed = [];
@@ -998,7 +975,7 @@ const KaraokeEngine = (() => {
       const lineMatch = line.match(/^\[(\d{2}:\d{2}\.\d{2,3})\]<(\d+)>(.*)/);
       if (!lineMatch) continue;
 
-      const lineTime = parseLrcTimestamp(lineMatch[1]);
+      const lineTime = window.SharedUtils.parseLrcTimestamp(lineMatch[1]);
       const lineDuration = parseInt(lineMatch[2], 10);
       const content = lineMatch[3];
 
@@ -1042,15 +1019,6 @@ const KaraokeEngine = (() => {
 
     parsed.sort((a, b) => a.time - b.time);
     return parsed;
-  }
-
-  function parseLrcTimestamp(tag) {
-    // 與 server/utils/time-utils.js parseTimestampToMs 相同：小數可省略、可用冒號，
-    // 小數部分當十進位小數（.4 → 400ms），不再把 [01:23] 解析成 0 秒。
-    const match = String(tag).match(/(\d+):(\d+)(?:[.:](\d+))?/);
-    if (!match) return 0;
-    const fractionMs = match[3] ? Math.round(Number(`0.${match[3]}`) * 1000) : 0;
-    return (parseInt(match[1], 10) * 60 + parseInt(match[2], 10)) * 1000 + fractionMs;
   }
 
   // ═══════════════════════════════════════════

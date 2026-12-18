@@ -33,6 +33,8 @@ function fixture() {
     AppShared: { state, prepTargetIndex: () => target, showToast: (...args) => toasts.push(args), renderPlaylist() {} },
   };
   const ctx = vm.createContext(env);
+  env.window = env;
+  vm.runInContext(fs.readFileSync(path.join(root, 'public/js/shared-utils.js'), 'utf8'), ctx);
   env.SocketClient = {
     send: vm.runInContext(excerpt(socketSource, '  function send(event, data)', '  /**') + '\nsend;', ctx),
     on: (name, callback) => { subscriptions[name] = callback; },
@@ -86,4 +88,31 @@ test('first-line preview is clearly pending, and the server still corrects the f
   assert.equal(f.env.currentOffsetMs, 1500);
   assert.equal(f.dom.offsetDisplay.textContent, '+1.5s');
   assert.equal(f.calls.length, 1);
+});
+
+
+test('first-line alignment uses the first visible lyric in a restored raw-only LRC', () => {
+  for (const [raw, expected] of [
+    ['[00:02.00]\n[00:08.00]燈亮了', 8000],
+    ['[00:09.50]雨停了\n[00:08.00]燈亮了', 8000],
+    ['[00:08:4][00:06]<00:06.00>燈亮了', 6000],
+    ['[123:08.4]燈亮了', 7388400],
+    ['[00:08.00]燈亮了\n[00:09.50]雨停了', 8000],
+  ]) {
+    const f = fixture(); f.connect();
+    f.playlist[0] = { id: 'first', lyricsType: 'lrc', lyrics: raw, parsedLyrics: null };
+    f.env.lastPlayTimeMs = expected;
+    f.env.AppShared.getPlaybackPositionMs = () => expected;
+    f.act('offsetAlign');
+    assert.deepEqual(f.calls, [['offset:adjust', { trackId: 'first', delta: -1000 }]], raw);
+  }
+});
+
+test('an LRC with only timed blank markers cannot move the song offset', () => {
+  const f = fixture(); f.connect();
+  f.playlist[0] = { id: 'first', lyricsType: 'lrc', lyrics: '[00:02.00]\n[00:08.00] <00:08.00>', parsedLyrics: null };
+  f.env.AppShared.getPlaybackPositionMs = () => 8000;
+  f.act('offsetAlign');
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.env.currentOffsetMs, 1000);
 });

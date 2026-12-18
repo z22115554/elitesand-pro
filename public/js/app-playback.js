@@ -1954,13 +1954,16 @@
     updateOffsetDisplay();
   }
 
-  // 取「第一句歌詞」的原始時間戳（ms）：優先用已解析的 parsedLyrics，退而解析原始 LRC 第一個時間標籤
+  // 取「第一句歌詞」的原始時間戳（ms）：優先用已解析的 parsedLyrics；原始 LRC 改取顯示端會畫出的第一句
   function firstLineTimeMs() {
     const tr = state.playlist[state.currentTrackIndex];
     if (!tr) return null;
     if (Array.isArray(tr.parsedLyrics) && tr.parsedLyrics.length) {
       const l = tr.parsedLyrics.find((x) => x && typeof x.time === 'number');
       if (l) return l.time;
+    }
+    if (typeof tr.lyrics === 'string' && (!tr.lyricsType || tr.lyricsType === 'lrc')) {
+      return SharedUtils.parseLrcLyrics(tr.lyrics)[0]?.time ?? null;
     }
     if (typeof tr.lyrics === 'string') {
       const m = tr.lyrics.match(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/);
