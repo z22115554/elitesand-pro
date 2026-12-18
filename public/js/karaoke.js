@@ -601,6 +601,18 @@ const KaraokeEngine = (() => {
   // 渲染管線
   // ═══════════════════════════════════════════
 
+  // 經典疊層用 inline-block 做動畫；分開基字和附標會讓字形散開。只分顯示單位，不改原詞或時碼。
+  let classicSegmenter;
+  function classicGlyphs(text) {
+    if (classicSegmenter === undefined) {
+      try { classicSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' }); }
+      catch (_) { classicSegmenter = null; }
+    }
+    return classicSegmenter && typeof text === 'string'
+      ? Array.from(classicSegmenter.segment(text), (part) => part.segment)
+      : Array.from(text);
+  }
+
   /**
    * 渲染一行歌詞（雙語模式支援）
    */
@@ -636,7 +648,7 @@ const KaraokeEngine = (() => {
       });
     } else {
       // \u9010\u53E5\uFF1A\u6574\u884C\u8F49\u63DB\uFF08\u8A5E\u7D44\u7D1A\u6700\u6E96\uFF09\uFF0C\u518D\u5207\u5B57
-      Array.from(s2tLine(line.text, line.text)).forEach((char, i) => {
+      classicGlyphs(s2tLine(line.text, line.text)).forEach((char, i) => {
         const span = document.createElement('span');
         span.className = 'char';
         span.textContent = char === ' ' ? '\u00A0' : char;
@@ -711,7 +723,7 @@ const KaraokeEngine = (() => {
       });
     } else {
       // LRC: 整行
-      Array.from(line[kind] || '').forEach((char, i) => {
+      classicGlyphs(line[kind] || '').forEach((char, i) => {
         const span = document.createElement('span');
         span.className = 'phonetic-char';
         span.textContent = char === ' ' ? '\u00A0' : char;
@@ -750,7 +762,7 @@ const KaraokeEngine = (() => {
         }
       });
     } else {
-      Array.from(line[kind] || '').forEach((char, i) => {
+      classicGlyphs(line[kind] || '').forEach((char, i) => {
         const span = document.createElement('span');
         span.className = 'phonetic-char';
         span.textContent = char === ' ' ? '\u00A0' : char;

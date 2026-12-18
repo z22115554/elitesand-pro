@@ -195,6 +195,36 @@ test('the OBS text renderer retains whole Unicode code points and draws an in-ra
   }
 });
 
+test('classic active text and readings keep each grapheme together without rewriting source timing', () => {
+  const f = displayFixture();
+  f.engine.setFastMode(true);
+  f.engine.setRomanizationMode('full');
+  const parts = ['か\u3099', '한'.normalize('NFD'), ' ', 'e\u0301', '👩🏽‍💻', '🇹🇼', '！'];
+  const text = parts.join('');
+  // A supplied word boundary is not necessarily a glyph boundary.
+  const words = [
+    { start: 0, duration: 40, text: 'か' },
+    { start: 40, duration: 760, text: text.slice(1) },
+  ];
+  const line = { time: 1000, text, words, phonetic: 'ga\u0304', xieyin: 'か\u3099' };
+  f.send('play:track', { id: 'mixed', lyricsType: 'krc', parsedLyrics: [line] });
+  f.send('play:seek', 1.35);
+  const [active] = f.element('lyrics-active').children;
+  const [original, romaji, reading] = active.children;
+  const cells = (node) => node.children.map((c) => c.textContent);
+  assert.deepEqual(cells(original), parts.map((s) => s === ' ' ? '\u00a0' : s));
+  assert.deepEqual(cells(romaji), ['g', 'a\u0304']);
+  assert.deepEqual(cells(reading), ['か\u3099']);
+  active.querySelector = (selector) => selector === '.xieyin-line' ? reading : romaji;
+  f.send('lyrics:romanized', { parsedLyrics: [{ time: 1000, text, phonetic: 'o\u0308!', xieyin: 'き\u3099' }] });
+  assert.deepEqual(cells(romaji), ['o\u0308', '!']);
+  assert.deepEqual(cells(reading), ['き\u3099']);
+  const [source] = f.engine.getLyrics();
+  assert.equal(source.time, 1000);
+  assert.equal(source.text, text);
+  assert.deepEqual(JSON.parse(JSON.stringify(source.words)), words);
+});
+
 test('emergency hide stays scoped to the emitted OBS layers through arbitrary settings, snapshots and frames', () => {
   const choose = randomFor(0x6edff348);
   const f = displayFixture();
