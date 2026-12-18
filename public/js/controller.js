@@ -1058,7 +1058,7 @@
         showToast(t('controller.playlistTapChanged'), 'info');
         return;
       }
-      currentTrackIndex = index;
+      // 點歌可能缺檔或未送達；調時與歌詞編輯仍跟著 play:track / state:sync 確認的歌曲。
       SocketClient.send('play:track', track);
     });
   }
