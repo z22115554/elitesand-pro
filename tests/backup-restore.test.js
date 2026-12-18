@@ -749,12 +749,22 @@ test('換機備份確認屬於當時預覽；切檔須重新確認', async () =>
   assert.deepEqual(ui.submissions, ['new']);
 });
 
-function createBackupStatusPanel() {
+function createBackupStatusPanel({ writes = new Map(), quickTemplates = false, blockedKeys = new Set() } = {}) {
   const vm = require('node:vm');
   const nodes = new Map();
   const pending = [];
   const toasts = [];
-  const writes = new Map();
+  const bus = new EventTarget();
+  bus.AppShared = { showToast(message) { toasts.push(message); } };
+  bus.LyricTemplates = { available: () => ['classic', 'pulse', 'facet'], current: () => null };
+  const localStorage = {
+    setItem(key, value) {
+      if (blockedKeys.has(key)) throw new Error('storage disabled');
+      writes.set(key, value);
+    },
+    getItem: (key) => writes.get(key),
+    removeItem: (key) => writes.delete(key),
+  };
   let onAuth;
   const mockNode = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
@@ -765,24 +775,33 @@ function createBackupStatusPanel() {
     return nodes.get(id);
   };
   const ui = fs.readFileSync(path.join(__dirname, '../public/js/app-settings-backup.js'), 'utf8');
-  vm.runInNewContext(ui, {
+  const ctx = vm.createContext({
     document: { readyState: 'complete', getElementById: mockNode },
-    window: { AppShared: { showToast(message) { toasts.push(message); } } },
+    window: bus,
     SocketClient: { on(name, callback) { if (name === 'auth:ok') onAuth = callback; } },
-    localStorage: { setItem: (key, value) => writes.set(key, value), getItem: (key) => writes.get(key) },
-    fetch(route) {
+    CustomEvent,
+    localStorage,
+    fetch(route, options) {
       return new Promise((resolve) => pending.push({
-        route, respond: (body) => resolve({ ok: true, json: async () => ({ ok: true, ...body }) }),
+        route, options, respond: (body) => resolve({ ok: true, json: async () => ({ ok: true, ...body }) }),
       }));
     },
   });
+  vm.runInContext(ui, ctx);
+  if (quickTemplates) {
+    ctx.document = {
+      ...ctx.document,
+      getElementById: (id) => id === 'template-memory-toggle' ? mockNode(id) : null,
+    };
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js/quick-templates.js'), 'utf8'), ctx);
+  }
   function respond(route, body) {
     const i = pending.findIndex((req) => req.route === '/api/backup/' + route);
     assert.notEqual(i, -1, route);
     pending.splice(i, 1)[0].respond(body);
   }
   const tick = () => new Promise(setImmediate);
-  return { node: mockNode, pending, reauth: onAuth, respond, tick, toasts, writes };
+  return { node: mockNode, pending, reauth: onAuth, respond, tick, toasts, writes, templates: bus.QuickTemplates };
 }
 
 test('a delayed backup status does not bring back a restore plan that was just cancelled', async () => {
@@ -824,3 +843,156 @@ test('backup status resumed after the preference acknowledge cannot restore an o
   assert.equal(f.node('backup-last-result-box').hidden, true);
   assert.equal(f.toasts.length, 0);
 });
+
+
+const QUICK_SLOTS = 'elitesand.quickTemplates.v1';
+const TEMPLATE_MEMORY = 'elitesand.templateMemory.v1';
+const restoredTemplates = {
+  appliedAt: '2026-01-01T00:00:00Z',
+  prefs: {
+    [QUICK_SLOTS]: JSON.stringify({ version: 1, slots: ['classic', 'pulse'] }),
+    [TEMPLATE_MEMORY]: JSON.stringify({ enabled: true, base: 'pulse' }),
+  },
+};
+
+test('換機還原後快捷模板即時可用，先編輯第一槽也保留第二槽；舊 ACK 重試不覆蓋', async () => {
+  const f = createBackupStatusPanel({ quickTemplates: true });
+  assert.deepEqual(Array.from(f.templates.slots()), ['', '', '', '', '']);
+  f.respond('status', { pendingClientPrefs: restoredTemplates });
+  await f.tick();
+  assert.deepEqual(Array.from(f.templates.slots()), ['classic', 'pulse']);
+  assert.equal(f.node('template-memory-toggle').checked, true);
+  f.templates.setSlot(0, 'facet');
+  assert.deepEqual(JSON.parse(f.writes.get(QUICK_SLOTS)).slots, ['facet', 'pulse']);
+
+  // 第一個 ACK 尚未完成，另一個面板已取到同一份待套用設定。
+  const sibling = createBackupStatusPanel({ quickTemplates: true, writes: f.writes });
+  sibling.respond('status', { pendingClientPrefs: restoredTemplates });
+  await sibling.tick();
+  assert.deepEqual(Array.from(sibling.templates.slots()), ['facet', 'pulse']);
+  assert.deepEqual(JSON.parse(sibling.writes.get(QUICK_SLOTS)).slots, ['facet', 'pulse']);
+  f.respond('ack-client-prefs', {});
+  sibling.respond('ack-client-prefs', {});
+});
+
+test('換機還原備份沒有快捷模板鍵時保留目標面板的槽位與記憶設定', async () => {
+  const initial = new Map([
+    [QUICK_SLOTS, JSON.stringify({ version: 1, slots: ['facet', 'pulse'] })],
+    [TEMPLATE_MEMORY, JSON.stringify({ enabled: true, base: 'facet' })],
+  ]);
+  const f = createBackupStatusPanel({ quickTemplates: true, writes: initial });
+  f.respond('status', { pendingClientPrefs: { appliedAt: restoredTemplates.appliedAt, prefs: { 'vk-volume': '0.4' } } });
+  await f.tick();
+  f.respond('ack-client-prefs', {});
+  assert.deepEqual(Array.from(f.templates.slots()), ['facet', 'pulse']);
+  assert.deepEqual(JSON.parse(f.writes.get(TEMPLATE_MEMORY)), { enabled: true, base: 'facet' });
+});
+
+test('快捷模板存入失敗不送 ACK，下一次能補套用且不重套已成功的設定', async () => {
+  const blockedKeys = new Set([QUICK_SLOTS]);
+  const f = createBackupStatusPanel({ quickTemplates: true, blockedKeys });
+  f.respond('status', { pendingClientPrefs: restoredTemplates });
+  await f.tick();
+  assert.equal(f.pending.some(x => x.route.endsWith('/ack-client-prefs')), false);
+  assert.deepEqual(Array.from(f.templates.slots()), ['', '', '', '', '']);
+  assert.equal(f.node('template-memory-toggle').checked, true);
+
+  // 本機在下次重試前改了已成功匯入的模板記憶設定；不要覆蓋。
+  const toggle = f.node('template-memory-toggle');
+  toggle.checked = false;
+  toggle.change();
+  blockedKeys.clear();
+  const retry = f.reauth();
+  f.respond('status', { pendingClientPrefs: restoredTemplates });
+  await f.tick();
+  f.respond('ack-client-prefs', {});
+  await retry;
+  assert.deepEqual(Array.from(f.templates.slots()), ['classic', 'pulse']);
+  assert.equal(toggle.checked, false);
+});
+
+// #814: 關閉還原通知與 ACK 偏好是兩個動作。
+test('換機還原：模板寫入失敗時按知道了只收通知，重連後收到重試才 ACK，使用者已改的記憶不被蓋回', async () => {
+  const blockedKeys = new Set([QUICK_SLOTS]);
+  const f = createBackupStatusPanel({ quickTemplates: true, blockedKeys });
+  f.respond('status', { pendingClientPrefs: restoredTemplates, lastRestoreResult: { ok: true, counts: { songs: 17 } } });
+  await f.tick();
+  assert.equal(f.pending.length, 0);
+  assert.equal(f.node('backup-last-result-box').hidden, false);
+  const dismiss = f.node('backup-dismiss-result-btn').click();
+  assert.equal(f.pending[0].route, '/api/backup/ack-client-prefs');
+  assert.deepEqual(JSON.parse(f.pending[0].options.body), { dismissLastResult: true, preservePending: true });
+  f.respond('ack-client-prefs', {});
+  await dismiss;
+  assert.equal(f.node('backup-last-result-box').hidden, true);
+  const toggle = f.node('template-memory-toggle');
+  toggle.checked = false;
+  toggle.change();
+  blockedKeys.clear();
+  const retry = f.reauth();
+  f.respond('status', { pendingClientPrefs: restoredTemplates });
+  await f.tick();
+  assert.equal(f.pending.length, 1);
+  assert.deepEqual(JSON.parse(f.pending[0].options.body), {});
+  f.respond('ack-client-prefs', {});
+  await retry;
+  assert.deepEqual(Array.from(f.templates.slots()), ['classic', 'pulse']);
+  assert.equal(toggle.checked, false);
+  assert.equal(f.node('backup-last-result-box').hidden, true);
+  assert.equal(f.pending.length, 0);
+});
+
+test('換機 ACK：只有明確關通知並保留偏好時才延後，舊呼叫、一般 ACK 與有意清除不變', async () => {
+  const dataDir = makeTempDir('backup-preserve-pending-');
+  const app = express();
+  app.use(express.json());
+  let permit = false;
+  app.use('/api', createBackupRouter({ dataDir, requirePin: (_req, res, next) => permit ? next() : res.status(401).end() }));
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  function seed() {
+    writeJson(path.join(dataDir, 'pending-client-prefs.json'), restoredTemplates);
+    writeJson(path.join(dataDir, 'last-restore-result.json'), { ok: true, counts: { songs: 17 } });
+  }
+  const read = () => getPendingRestoreStatus({ dataDir });
+  const post = body => fetch(base + '/api/backup/ack-client-prefs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  try {
+    seed();
+    const dismiss = { dismissLastResult: true, preservePending: true };
+    assert.equal((await post(dismiss)).status, 401);
+    assert.deepEqual(read().pendingClientPrefs, restoredTemplates);
+    assert.equal(read().lastResult.ok, true);
+    permit = true;
+    for (const [body, keepPending, keepNotice] of [
+      [{}, false, true],
+      [{ dismissLastResult: true }, false, false],
+      [{ dismissLastResult: false, preservePending: true }, false, true],
+      [{ preservePending: true }, false, true],
+      [{ dismissLastResult: true, preservePending: 'true' }, false, false],
+      [{ dismissLastResult: true, preservePending: false }, false, false],
+      [{ dismissLastResult: true, preservePending: 1 }, false, false],
+      [dismiss, true, false],
+    ]) {
+      seed();
+      const res = await post(body);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(read().pendingClientPrefs, keepPending ? restoredTemplates : null, JSON.stringify(body));
+      assert.equal(Boolean(read().lastResult), keepNotice, JSON.stringify(body));
+    }
+    assert.equal((await post(dismiss)).status, 200);
+    assert.deepEqual(read().pendingClientPrefs, restoredTemplates);
+    assert.equal((await post({})).status, 200);
+    assert.equal(read().pendingClientPrefs, null);
+    assert.equal(read().lastResult, null);
+    assert.equal((await post(dismiss)).status, 200);
+    assert.equal(read().pendingClientPrefs, null);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    safeRemove(dataDir);
+  }
+});
+

@@ -185,7 +185,8 @@ function createBackupRouter(options = {}) {
     res.set('Cache-Control', 'no-store');
     try {
       const dismissLastResult = req.body?.dismissLastResult === true;
-      res.json(ackPendingClientPrefs({ dataDir, dismissLastResult }));
+      const preservePending = dismissLastResult && req.body?.preservePending === true;
+      res.json(ackPendingClientPrefs({ dataDir, dismissLastResult, preservePending }));
     } catch (err) {
       log.warn(`清除待套用前端偏好失敗：${err.message}`);
       res.status(500).json({ ok: false, code: 'BACKUP_ACK_FAILED', error: '無法更新還原狀態。' });

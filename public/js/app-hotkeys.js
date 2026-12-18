@@ -442,6 +442,7 @@
       return;
     }
     if (detail.added) { render(); return; }
+    if (detail.slotCountChanged) { if (!recording) render(); return; }
     const current = window.QuickTemplates.slots();
     table.querySelectorAll('.hotkey-template-select').forEach((select) => {
       const value = current[Number(select.dataset.slot)] || '';

@@ -36,6 +36,8 @@
     'elitesand-season-theme',
   ];
   const CLIENT_PREFS_SET = new Set(CLIENT_PREFS_WHITELIST);
+  const TEMPLATE_PREFS = new Set(['elitesand.quickTemplates.v1', 'elitesand.templateMemory.v1']);
+  const TEMPLATE_RESTORE_MARKER_PREFIX = 'elitesand.backupAppliedTemplatePrefs.';
 
   const $ = (id) => document.getElementById(id);
   const card = $('machine-backup-card');
@@ -120,20 +122,39 @@
   async function applyPendingClientPrefsIfAny(pending) {
     if (!pending || !pending.prefs || typeof pending.prefs !== 'object') return false;
     let appliedCount = 0;
+    let templateWriteFailed = false;
+    const templateKeys = [];
     for (const [key, val] of Object.entries(pending.prefs)) {
       if (!CLIENT_PREFS_SET.has(key) || typeof val !== 'string') continue;
+      const isTemplate = TEMPLATE_PREFS.has(key);
+      const marker = isTemplate && typeof pending.appliedAt === 'string' && pending.appliedAt
+        ? TEMPLATE_RESTORE_MARKER_PREFIX + key : null;
       try {
-        localStorage.setItem(key, val);
-        appliedCount++;
-      } catch (_) { /* 略過單一寫入失敗 */ }
+        // ACK 逾時或另一個面板收到同一次還原，不可把這之後的槽位編輯蓋掉。
+        if (!marker || localStorage.getItem(marker) !== pending.appliedAt) {
+          if (marker) localStorage.setItem(marker, pending.appliedAt);
+          try { localStorage.setItem(key, val); } catch (error) {
+            if (marker) localStorage.removeItem(marker);
+            throw error;
+          }
+          appliedCount++;
+        }
+        if (isTemplate) templateKeys.push(key);
+      } catch (_) {
+        if (isTemplate) templateWriteFailed = true;
+      }
     }
-    try {
-      await fetchApi('/api/backup/ack-client-prefs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-    } catch (_) { /* 下次載入再試 */ }
+    // storage 事件不會送回寫入它的面板，先更新同頁的模組，再通知伺服器。
+    if (templateKeys.length) window.dispatchEvent(new CustomEvent('backup:client-prefs-applied', { detail: { keys: templateKeys } }));
+    if (!templateWriteFailed) {
+      try {
+        await fetchApi('/api/backup/ack-client-prefs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+      } catch (_) { /* 下次載入再試 */ }
+    }
     if (appliedCount > 0) {
       // 若主題或語言在還原中變更，即時同步介面主題
       try {
@@ -428,7 +449,7 @@
       await fetchApi('/api/backup/ack-client-prefs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dismissLastResult: true }),
+        body: JSON.stringify({ dismissLastResult: true, preservePending: true }),
       });
     } catch (_) { /* ignore */ }
     if (lastResultBox) lastResultBox.hidden = true;

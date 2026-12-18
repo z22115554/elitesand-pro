@@ -291,6 +291,21 @@
   }
   document.getElementById('quick-template-settings')?.addEventListener('click', openSettings);
 
+  function refreshStoredPreferences(keys) {
+    if (keys.includes(MEMORY_KEY)) memory = readMemory();
+    if (keys.includes(STORAGE_KEY)) {
+      const count = slots.length;
+      slots = readSlots();
+      changed({ slotCountChanged: slots.length !== count });
+    }
+    if (keys.includes(MEMORY_KEY) && (!keys.includes(STORAGE_KEY) || !liveList)) renderMemory();
+  }
+
+  window.addEventListener('backup:client-prefs-applied', (event) => refreshStoredPreferences(event.detail?.keys || []));
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea === localStorage) refreshStoredPreferences([event.key]);
+  });
+
   window.addEventListener('lyric-template:change', renderLive);
   window.addEventListener('lyric-templates:ready', renderLive);
   window.addEventListener('i18n:change', renderLive);

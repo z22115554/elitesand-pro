@@ -254,9 +254,10 @@ function cancelPendingRestore({ dataDir, fsImpl = fs } = {}) {
 }
 
 /** 面板套用完待套用瀏覽器偏好後清除旗標（可一併收起上次還原通知）。 */
-function ackPendingClientPrefs({ dataDir, dismissLastResult = false, fsImpl = fs } = {}) {
+function ackPendingClientPrefs({ dataDir, dismissLastResult = false, preservePending = false, fsImpl = fs } = {}) {
   const { pendingClientPrefsFile, lastRestoreResultFile } = pathsFor(dataDir);
-  safeRemove(pendingClientPrefsFile, { fsImpl });
+  // Acknowledging the notice is not proof that browser preferences were written.
+  if (!dismissLastResult || !preservePending) safeRemove(pendingClientPrefsFile, { fsImpl });
   if (dismissLastResult) safeRemove(lastRestoreResultFile, { fsImpl });
   return { ok: true };
 }
