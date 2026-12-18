@@ -216,7 +216,11 @@
       if (!Number.isFinite(offset) || !state.guide) return;
       if (state.finished) { restart(false); state.passStart = offset; }
       else if (!state.pitchTrace.length && !state.guide.notes.some((n) => n.seen > 0)) state.passStart = offset;
-      else if (Math.abs(offset - state.passEnd) > 0.08) state.discontinuous = true;
+      else if (offset < state.passStart) {
+        // 回頭唱較早的段落時，保留後續真實軌跡；有跳轉，仍非全曲。
+        state.discontinuous = true;
+        state.passStart = Math.max(state.range?.start ?? 0, offset);
+      } else if (Math.abs(offset - state.passEnd) > 0.08) state.discontinuous = true;
       state.pitchTrace = state.pitchTrace.filter((p) => p.t < offset);
       state.passEnd = offset;
       resetFrom(offset);
@@ -571,7 +575,14 @@
         ? Math.min(100, 100 * notes.reduce((sum, n) => sum + noteScore(n, profile()) * Math.max(0, n.end - n.start - n.grace), 0) / seconds) : null;
       state.scoreTarget = finalScore;
       const context = state.context || { key: state.key, tempo: 1, allowOctave: allowOctave(), scoreMode: scoreMode() };
-      const partial = state.discontinuous || state.passStart > bounds.start + 0.05 || end < bounds.end - 0.1;
+      const partial = state.discontinuous || state.passStart > bounds.start + (state.range ? 0.05 : 0.01) || end < bounds.end - 0.1;
+      // 播放中開麥時，延遲補償後的第一筆資料可能早於起唱。只提交本輪內的實測點；
+      // 歷史服務先把起訖取到毫秒再驗證軌跡，兩組界線都要符合。
+      const traceFrom = Math.max(state.passStart, Math.round(state.passStart * 1000) / 1000);
+      const traceTo = Math.min(end, Math.round(end * 1000) / 1000);
+      const trace = state.pitchTrace;
+      const pitchTrace = trace.length && (trace[0].t < traceFrom || trace[trace.length - 1].t > traceTo)
+        ? trace.filter(p => p.t >= traceFrom && p.t <= traceTo) : trace;
       state.take = Scoring.snapshot({ score: finalScore, source: source === 'demo' ? 'demo' : 'mic',
         seconds, excluded, lines: state.ratings.length, tech: { ...state.techCount }, maxCombo: state.maxCombo, at: Date.now(),
         tiers: Object.fromEntries(Scoring.TIERS.map((k) => [k, state.ratings.filter((x) => x.tag === k).length])),
@@ -579,7 +590,7 @@
         scope: { type: partial ? 'partial' : state.range ? 'range' : 'full', start: state.passStart, end },
         key: context.key, tempo: context.tempo, allowOctave: context.allowOctave, scoreMode: context.scoreMode, mixedContext: state.mixedContext,
         requiredSeconds: seconds, observedSeconds, voicedSeconds,
-        lineFeedback, weakLines: Scoring.weakestLines(lineFeedback), pitchTrace: state.pitchTrace });
+        lineFeedback, weakLines: Scoring.weakestLines(lineFeedback), pitchTrace });
       state.result = state.take;
       renderResult(); syncFrame(); emit('all');
       if (options.onFinish) options.onFinish(state.take);

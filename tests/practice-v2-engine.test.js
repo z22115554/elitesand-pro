@@ -657,3 +657,86 @@ test('voice without a lyric is drawn but never scored', () => {
   assert.ok(take.score > 90, 'silence during a hum costs nothing: ' + take.score);
   assert.ok(Math.abs(take.seconds - 3.85) < 0.2, 'only the lyric counts: ' + take.seconds);
 });
+
+function calibratedTake({ start=.6201458333, first=.581083333, end=8, last=0, jump=null, playbackAlready=false, pendingFrame=false, pause=false, explicit=false }={}) {
+  const history = require('../server/services/practice-history');
+  const E = loadEngine();
+  let t = start;
+  const onSync = playbackAlready ? () => {} : undefined;
+  const engine = E.createPracticeEngine({ role:'panel', root:fakeRoot(), clock:()=>({ t, playing:true, tempo:1 }), onSync });
+  const notes = [[1,1.74],[2.8,5.84],[6.5,7.02]].map(([a,b],line)=>({start:a,end:b,midi:60,line,word:0}));
+  const lines = notes.map(n=>({start:n.start,end:n.end,words:[],text:'test'}));
+  engine.setGuide(Scoring.prepareGuide({ duration:8, tuning:0, guideId:'guide', lines, notes }));
+  if (explicit) engine.seek(start);
+  if (playbackAlready) {
+    engine.setPlaying(true, start);
+    if (pause) engine.setPlaying(false, start);
+    engine.setRange(null);
+    engine.startNewPass();
+    if (pendingFrame) { engine.setKey(1); engine.setKey(0); }
+  }
+  const pitch = (at, gen) => {
+    t = at;
+    engine.pitch({ f0:hz(60), rms:.1, clarity:.99 }, {valid:true,t:at,audioTime:at+gen*10,key:0,tempo:1,playing:true,generation:gen});
+  };
+  engine.setPlaying(!pause,start,playbackAlready);
+  if (pause) engine.setPlaying(true,start);
+  if (jump != null) {
+    pitch(start + .04, 1);
+    t = jump;
+    engine.seek(jump);
+  }
+  const begin = jump == null ? first : jump + .002;
+  for (let i=0;begin+i*.01<(last||end)-.12;i++) pitch(begin+i*.01,jump == null?1:2);
+  if (last) pitch(last,jump == null?1:2);
+  t=end; engine.setPlaying(false,end);
+  const take=engine.finish('mic',{end});
+  assert.strictEqual(take, engine.finish('mic',{end}));
+  const trace = engine._state.pitchTrace;
+  const raw = { ...take, trackId:'song', clientTakeId:'trial', duration:8, valid:true, completed:true };
+  engine.destroy();
+  return { take, trace, raw, validate: () => history.sanitizeTake(raw) };
+}
+
+test('late microphone: compensated trace starts inside the pass and a valid result survives history validation', () => {
+  const {take, trace, validate} = calibratedTake();
+  assert.ok(trace[0].t < take.scope.start);
+  assert.equal(take.scope.type,'partial');
+  assert.equal(take.score,100);
+  assert.deepEqual(take.pitchTrace, trace.filter(p=>p.t>=take.scope.start));
+  assert.equal(validate().comparable,false);
+});
+
+test('trace submission respects both exact and millisecond-rounded history bounds', () => {
+  for (const cfg of [{start:.62075,first:.62081},{start:0,first:.012,end:7.3312,last:7.3311}]) {
+    const {take,trace,validate} = calibratedTake(cfg);
+    const a = Math.max(take.scope.start, Math.round(take.scope.start*1000)/1000);
+    const b = Math.min(take.scope.end, Math.round(take.scope.end*1000)/1000);
+    const expected = trace.filter(p=>p.t>=a&&p.t<=b);
+    assert.ok(expected.length<trace.length);
+    assert.deepEqual(take.pitchTrace,expected);
+    assert.equal(validate().pitchTrace.length,expected.length);
+  }
+});
+
+test('a real backward seek retains the earlier replay without promoting the pass to full', () => {
+  const {take,validate} = calibratedTake({ start:3.8, jump:.4 });
+  assert.equal(take.scope.type,'partial');
+  assert.equal(take.scope.start,.4);
+  assert.ok(take.pitchTrace.some(p=>p.t<1.5&&p.midi));
+  assert.equal(validate().comparable,false);
+});
+
+test('a short positive seek outside full-song tolerance remains a valid partial take', () => {
+  const {take,validate} = calibratedTake({ start:.025, first:.03, explicit:true });
+  assert.equal(take.scope.type,'partial');
+  assert.equal(validate().scope.start,.025);
+});
+
+test('a normal start keeps the complete trace and server validation remains strict', () => {
+  const { take,trace,validate,raw } = calibratedTake({start:0,first:.005});
+  assert.deepEqual(take.pitchTrace, trace);
+  assert.equal(validate().comparable,true);
+  assert.throws(()=>require('../server/services/practice-history').sanitizeTake({...raw,pitchTrace:[{t:-.05,gap:true}]}),e=>e.code==='INVALID_TAKE');
+});
+
