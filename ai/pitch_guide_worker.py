@@ -139,7 +139,12 @@ def _yin_differences(frames, window, comparison, fft_size, lags, batch_size):
             active = batch if len(selected) == len(batch) else batch[selected]
             prefix = np.zeros((len(active), window), dtype=np.float64)
             prefix[:, :comparison] = active[:, :comparison]
-            correlation = np.fft.irfft(np.fft.rfft(active, fft_size) * np.conj(np.fft.rfft(prefix, fft_size)), fft_size)
+            n_fft = fft_size
+            # A flat prefix can make the lag-1 difference exactly zero. Keep
+            # the old FFT rounding for those batches (e.g. a single click).
+            if np.any(np.ptp(active[:, :comparison + 1], axis=1) == 0):
+                n_fft = 1 << (2 * window - 1).bit_length()
+            correlation = np.fft.irfft(np.fft.rfft(active, n_fft) * np.conj(np.fft.rfft(prefix, n_fft)), n_fft)
             energy = np.concatenate((np.zeros((len(active), 1)), np.cumsum(active * active, axis=1)), axis=1)
             difference = np.maximum(0.0, energy[:, comparison, None] + energy[:, lags + comparison] - energy[:, lags] - 2.0 * correlation[:, lags])
             cumulative = np.cumsum(difference, axis=1)
@@ -169,7 +174,9 @@ def yin_track(audio, progress=True):
     count = int(math.ceil(len(audio) / HOP))
     f0 = np.zeros(count, dtype=np.float64)
     confidence = np.zeros(count, dtype=np.float64)
-    fft_size = 1 << (2 * window - 1).bit_length()
+    # The prefix has only comparison nonzero samples. For every lag we use,
+    # (comparison - 1) + max_tau == window - 1, so no pair wraps.
+    fft_size = 1 << (window - 1).bit_length()
     lags = np.arange(1, max_tau + 1)
     last_progress = -1
     frames = np.lib.stride_tricks.sliding_window_view(padded, window)[::HOP][:count]

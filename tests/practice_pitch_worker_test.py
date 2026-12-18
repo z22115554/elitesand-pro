@@ -33,6 +33,36 @@ def word_lyrics(spans, offset=0):
 
 
 class PitchGuideWorkerTests(unittest.TestCase):
+    def test_yin_only_transforms_the_window_and_matches_direct_non_wrapping_differences(self):
+        # Include boundary impulses and a partial final hop; don't use another
+        # FFT as the oracle for the circular-versus-linear correlation bound.
+        audio = tone(65.41, .105)
+        audio[[0, 245, 777, 1023, -1]] = [.8, -.9, .65, .9, -.75]
+        with patch.object(worker, "_yin_differences", wraps=worker._yin_differences) as batches:
+            worker.yin_track(audio, progress=False)
+        frames, window, comparison, fft_size, lags, batch_size = batches.call_args.args
+        self.assertEqual(comparison + int(lags.max()), window)
+        self.assertEqual(fft_size, 1 << (window - 1).bit_length())
+        for frame, actual in zip(frames, worker._yin_differences(frames, window, comparison, fft_size, lags, batch_size)):
+            x = frame.astype(np.float64)
+            diff = np.array([np.sum((x[:comparison] - x[lag:lag + comparison]) ** 2) for lag in lags])
+            np.testing.assert_allclose(actual[1:], diff * lags / np.maximum(np.cumsum(diff), 1e-15),
+                                       rtol=1e-10, atol=1e-10)
+
+    def test_yin_flat_prefix_preserves_old_rounding_for_impulse_and_dc_edges(self):
+        window = 1024
+        lags = np.arange(1, 1 + int(worker.SAMPLE_RATE / worker.MIN_HZ))
+        comparison = window - int(lags.max())
+        frames = np.zeros((2, window), dtype=np.float32)
+        frames[0, -1] = .9
+        frames[1] = .8
+        frames[1, -100:] = 0
+        run = lambda n: list(worker._yin_differences(frames, window, comparison, n, lags, 32))
+        with patch.object(np.fft, "rfft", wraps=np.fft.rfft) as transform:
+            compact = run(window)
+        self.assertEqual([call.args[1] for call in transform.call_args_list], [2048, 2048])
+        np.testing.assert_array_equal(compact, run(2048))
+
     def test_yin_fft_batches_match_scalar_frames_with_silence_and_a_partial_tail(self):
         window, comparison, fft_size = 1024, 778, 2048
         lags = np.arange(1, window - comparison + 1)
