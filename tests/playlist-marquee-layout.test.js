@@ -118,3 +118,50 @@ test('marquee batches near-threshold and long rows without writing unchanged ani
     assert.ok(fixture.calls.every((call) => call === 'read'));
   }
 });
+
+test('unrelated redraws keep translated lyric controls; badge changes still update the row', () => {
+  const { loadPlaylist } = require('./helpers/runtime-audit-fixtures');
+  const ui = loadPlaylist();
+  const row = { id: 'song', entryId: 'a', title: 'Song', hasLyrics: true, lyricsType: 'lrc' };
+  ui.state.playlist = [row];
+  ui.renderPlaylist();
+  const el = ui.dom.playlist.children[0];
+  const changes = [];
+  const translated = {
+    get innerHTML() { return '<button>Line-by-line</button>'; },
+    set innerHTML(value) { changes.push(value); },
+  };
+  el.querySelector = selector => selector === '.pi-extras' ? translated : null;
+  ui.state.playlist = [{ ...row, title: 'Renamed' }];
+  ui.renderPlaylist();
+  assert.equal(changes.length, 0);
+  ui.state.playlist[0].offset = 1500;
+  ui.renderPlaylist();
+  assert.equal(changes.length, 1);
+  assert.match(changes[0], /\+1\.5s/);
+  ui.renderPlaylist();
+  assert.equal(changes.length, 1);
+  Object.assign(ui.state.playlist[0], { offset: 0, lyricsType: 'krc', manualLyrics: true });
+  ui.renderPlaylist();
+  assert.equal(changes.length, 2);
+  assert.match(changes[1], /pi-lyrics-status--word/);
+  assert.match(changes[1], /已選歌詞/);
+  assert.doesNotMatch(changes[1], /\+1\.5s/);
+});
+
+test('missing audio progress may update separately, then source recovery removes the warning', () => {
+  const { loadPlaylist } = require('./helpers/runtime-audit-fixtures');
+  const ui = loadPlaylist();
+  ui.state.playlist = [{ id: 'x', title: 'Track', audioMissing: true }];
+  ui.renderPlaylist();
+  const el = ui.dom.playlist.children[0], changes = [];
+  const progress = { get innerHTML() { return '<span>50%</span>'; }, set innerHTML(value) { changes.push(value); } };
+  el.querySelector = selector => selector === '.pi-extras' ? progress : null;
+  ui.renderPlaylist();
+  assert.equal(changes.length, 1);
+  assert.match(changes[0], /音檔遺失/);
+  ui.state.playlist[0].audioMissing = false;
+  ui.renderPlaylist();
+  assert.equal(changes.length, 2);
+  assert.doesNotMatch(changes[1], /音檔遺失/);
+});

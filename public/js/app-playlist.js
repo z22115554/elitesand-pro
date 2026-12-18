@@ -428,7 +428,11 @@
     return `${audioBadge}<button class="pi-lyrics-status pi-lyrics-status--${readiness.level}" data-lyrics-fix="${i}" title="${escapeHtml(readiness.label)}" aria-label="${escapeHtml(readiness.label)}">${readiness.text}</button>${manualBadge}${offsetBadge}${durationWarningBadge}${separatedBadge}${syncBadge}`;
   }
 
-  function playlistItemMarkup(track, i, selectionKey, isActive, isSelected) {
+  // 自動翻譯會改寫歌詞按鈕的文字與提示；比較翻譯前的來源，避免每次同步
+  // 都把相同的按鈕拆掉，讓已停在上面的鍵盤焦點消失。
+  const extrasSourceByRow = new WeakMap();
+
+  function playlistItemMarkup(track, i, selectionKey, isActive, isSelected, extrasMarkup) {
     const coverUrl = safeHttpUrl(track.cover);
     const coverImg = coverUrl
       ? `<img class="pi-cover" src="${escapeHtml(coverUrl)}" alt="" loading="lazy" decoding="async">`
@@ -442,7 +446,7 @@
           <div class="pi-title marquee-text"><span>${escapeHtml(track.title)}</span></div>
           <div class="pi-artist marquee-text"><span>${escapeHtml(track.artist || (track.needsArtistConfirmation ? '原唱待確認' : '未知歌手'))}${track.performer ? ` · 翻唱：${escapeHtml(track.performer)}` : ''}</span></div>
         </div>
-        <span class="pi-extras">${playlistExtrasMarkup(track, i)}</span>
+        <span class="pi-extras">${extrasMarkup}</span>
         <button class="pi-edit" data-edit="${i}" title="${escapeHtml(t('playlist.editRow', { title: track.title || '' }))}" aria-label="${escapeHtml(t('playlist.editRow', { title: track.title || '' }))}">✎</button>
         <button class="pi-remove" data-remove="${i}" title="${escapeHtml(t('playlist.removeRow', { title: track.title || '' }))}" aria-label="${escapeHtml(t('playlist.removeRow', { title: track.title || '' }))}">×</button>`;
   }
@@ -559,6 +563,7 @@
       }
       const key = track.id != null ? String(track.id) : `${track.title}|${track.artist}|${i}`;
       const node = existing[i];
+      const extrasMarkup = playlistExtrasMarkup(track, i);
       if (node && node.dataset.trackKey === key) {
         node.className = `playlist-item ${isActive ? 'active' : ''} ${isPlayed ? 'played' : ''} ${isSelected ? 'is-selected' : ''} ${track.audioMissing ? 'audio-missing' : ''}`;
         node.dataset.index = String(i);
@@ -588,11 +593,12 @@
         const artistSpan = node.querySelector('.pi-artist span');
         const artistText = `${track.artist || (track.needsArtistConfirmation ? '原唱待確認' : '未知歌手')}${track.performer ? ` · 翻唱：${track.performer}` : ''}`;
         if (artistSpan && artistSpan.textContent !== artistText) { artistSpan.textContent = artistText; }
-        // 歌詞狀態 dot / 已選歌詞 / offset 徽章：文字內容小、整段重繪比逐一比對划算，
-        // 也順便修掉「offset/歌詞狀態變了但清單顯示沒跟著變」的問題。
-        const extras = node.querySelector('.pi-extras');
-        const extrasMarkup = playlistExtrasMarkup(track, i);
-        if (extras && extras.innerHTML !== extrasMarkup) extras.innerHTML = extrasMarkup;
+        // 補檔進度會直接更新 DOM，缺檔列仍照原本方式核對。
+        if (track.audioMissing || extrasSourceByRow.get(node) !== extrasMarkup) {
+          const extras = node.querySelector('.pi-extras');
+          if (extras && extras.innerHTML !== extrasMarkup) extras.innerHTML = extrasMarkup;
+          extrasSourceByRow.set(node, extrasMarkup);
+        }
       } else {
         const fresh = document.createElement('div');
         fresh.className = `playlist-item ${isActive ? 'active' : ''} ${isPlayed ? 'played' : ''} ${isSelected ? 'is-selected' : ''} ${track.audioMissing ? 'audio-missing' : ''}`;
@@ -601,7 +607,8 @@
         fresh.dataset.selectionKey = selectionKey;
         fresh.draggable = !selectionMode;
         fresh.hidden = !isVisible;
-        fresh.innerHTML = playlistItemMarkup(track, i, selectionKey, isActive, isSelected);
+        fresh.innerHTML = playlistItemMarkup(track, i, selectionKey, isActive, isSelected, extrasMarkup);
+        extrasSourceByRow.set(fresh, extrasMarkup);
         if (node) dom.playlist.replaceChild(fresh, node); else dom.playlist.appendChild(fresh);
       }
     });
