@@ -106,7 +106,7 @@
   // ─── 面板內：鍵盤監聽 ───
   // 面板的對話框是靠 hidden 屬性開關（modal-focus.js 也是這樣判斷）。
   function modalOpen() {
-    return [...document.querySelectorAll('.modal, .tour-welcome-layer, dialog[open]')]
+    return [...document.querySelectorAll('.modal, .tour-welcome-layer, .eula-gate, dialog[open]')]
       .some((el) => !el.hidden && el.getClientRects().length > 0);
   }
 

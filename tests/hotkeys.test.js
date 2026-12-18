@@ -13,6 +13,32 @@ const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const key = (code, mods = {}) => ({ code, key: '', ctrlKey: !!mods.ctrl, altKey: !!mods.alt, shiftKey: !!mods.shift, metaKey: !!mods.meta });
 
+test('a visible EULA dialog blocks in-app hotkeys but hidden or absent gates do not', () => {
+  const source = read('public/js/app-hotkeys.js');
+  const start = source.indexOf('  function modalOpen() {');
+  const end = source.indexOf('  function findInApp(', start);
+  assert.ok(start >= 0 && end > start);
+  let nodes = [];
+  const document = {
+    querySelectorAll(selector) {
+      const rules = selector.split(',').map(rule => rule.trim());
+      return nodes.filter(node => rules.includes(node.rule));
+    },
+  };
+  const open = require('node:vm').runInNewContext(source.slice(start, end) + 'modalOpen;', { document });
+  assert.equal(open(), false);
+  const gate = { rule: '.eula-gate', hidden: false, getClientRects: () => [{}] };
+  nodes = [gate];
+  assert.equal(open(), true);
+  gate.hidden = true;
+  assert.equal(open(), false);
+  gate.hidden = false;
+  gate.getClientRects = () => [];
+  assert.equal(open(), false);
+  nodes = [{ rule: 'dialog[open]', hidden: false, getClientRects: () => [{}] }];
+  assert.equal(open(), true);
+});
+
 test('defaults follow Spotify: space plays, Ctrl+arrows skip and change volume, Shift+arrows seek, media keys work globally', () => {
   const d = H.defaults();
   assert.equal(d.inApp['play-toggle'], 'Space');
