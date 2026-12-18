@@ -1163,9 +1163,26 @@
     renderPlaylist();
   });
 
+  // 清單重排也會同步整份狀態。暫停看後面的歌詞時，只有同一列、同一落點和相同的顯示內容才沿用 DOM。
+  let previousPausedTime = null;
+  function samePrompterRows(next) {
+    return next.length > 0 && next.length === parsedLines.length && next.every((line, i) => {
+      const old = parsedLines[i];
+      return line.time === old.time && line.text === old.text && line.translation === old.translation
+        && line.phonetic === old.phonetic && line.xieyin === old.xieyin
+        && (line.furigana === old.furigana || JSON.stringify(line.furigana) === JSON.stringify(old.furigana));
+    });
+  }
+
   // 完整狀態同步（連線/重連時）
   SocketClient.on('state:sync', (state) => {
     if (!state) return;
+    const pausedTime = state.isPlaying === false && state.currentTrack && Number.isFinite(state.currentTime)
+      ? state.currentTime : null;
+    const stillPaused = pausedTime !== null && previousPausedTime === pausedTime && !isPlaying
+      && !isScrubbing && syncTimeMs === pausedTime * 1000;
+    previousPausedTime = pausedTime;
+    const previousS2T = s2tEnabled;
     if (state.lyricSettings && typeof state.lyricSettings.convertTraditional === 'boolean') {
       s2tEnabled = state.lyricSettings.convertTraditional;
     }
@@ -1178,12 +1195,18 @@
 
     if (state.currentTrack) {
       const track = state.currentTrack;
+      const sameEntry = track.id != null && track.id === currentTrackId
+        && track.entryId != null && track.entryId === currentEntryId;
+      const previousOffset = currentOffsetMs;
       reconcileCurrentTrackIndex(track);
       dom.npTitle.textContent = track.title || t('player.noTrack');
       dom.npArtist.textContent = track.artist || '';
       currentOffsetMs = typeof state.currentOffset === 'number' ? state.currentOffset : (track.offset || 0);
-      parsedLines = window.SharedUtils.orderedLyricLines(track.parsedLyrics);
-      renderLyricsSkeleton();
+      const nextLines = window.SharedUtils.orderedLyricLines(track.parsedLyrics);
+      const reuse = stillPaused && sameEntry && previousOffset === currentOffsetMs && previousS2T === s2tEnabled
+        && samePrompterRows(nextLines);
+      parsedLines = nextLines;
+      if (!reuse) renderLyricsSkeleton();
       if (typeof state.duration === 'number' && state.duration > 0) lastDuration = state.duration;
       else if (typeof track.duration === 'number' && track.duration > 0) lastDuration = track.duration;
       if (typeof state.currentTime === 'number') {

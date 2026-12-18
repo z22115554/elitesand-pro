@@ -68,3 +68,42 @@ test('jumping before the first lyric leaves no dimmed future lines or extra acti
   assert.deepEqual(f.get('active'), [7]);
   assert.deepEqual(f.get('next'), []);
 });
+
+test('a paused playlist reorder keeps the lyric rows but a changed view or playback position still redraws', () => {
+  const handlers = {}, noop = () => {};
+  let draws = 0, highlights = 0, lists = 0;
+  const shared = { window: {}, document: {} };
+  vm.runInNewContext(sharedSrc, shared);
+  const ctx = {
+    window: shared.window, SocketClient: { on(event, fn) { handlers[event] = fn; } },
+    playlist: [], currentTrackId: null, currentEntryId: null, parsedLines: [], s2tEnabled: true,
+    isPlaying: false, isScrubbing: false, syncTimeMs: 0, currentOffsetMs: 0, performance: { now: () => 42 },
+    dom: { npTitle: {}, npArtist: {} }, setPlayIcon: noop, setProgressDisplay: noop, ensureTicking: noop, stopTicking: noop,
+    reconcileCurrentTrackIndex(t) { ctx.currentTrackId = t.id; ctx.currentEntryId = t.entryId; },
+    renderLyricsSkeleton() { draws++; }, updateLyricsHighlight() { highlights++; }, renderPlaylist() { lists++; },
+  };
+  vm.runInNewContext(src.slice(src.indexOf("  SocketClient.on('playlist:update'"), src.indexOf("  window.addEventListener('i18n:change'")), ctx);
+  const line = { time: 1000, text: '歌', translation: 'song', phonetic: 'uta', xieyin: '烏塔', furigana: [{ text: '歌', reading: 'うた' }] };
+  const track = { id: 'a', entryId: 'one', title: 'A', parsedLyrics: [line] };
+  const state = { currentTrack: track, currentTime: 2, currentOffset: 0, isPlaying: false, playlist: [track] };
+  const sync = () => handlers['state:sync'](structuredClone(state));
+  sync();
+  state.playlist.unshift({ id: 'b' });
+  handlers['playlist:update'](state.playlist);
+  track.title = 'renamed';
+  sync();
+  assert.equal(draws, 1, 'a new array with identical lyrics must not reset scrolling or keyboard focus');
+  assert.equal(ctx.dom.npTitle.textContent, 'renamed');
+  assert.deepEqual([lists, highlights], [3, 2]);
+  const redraw = () => { const before = draws; sync(); assert.equal(draws, before + 1); };
+  for (const field of ['text', 'translation', 'phonetic', 'xieyin']) { line[field] += '!'; redraw(); }
+  line.furigana[0].reading = 'うたう'; redraw();
+  line.time = 1300; redraw();
+  state.lyricSettings = { convertTraditional: false }; redraw();
+  state.currentTime = 4; redraw();
+  state.currentOffset = 500; redraw();
+  track.entryId = 'encore'; redraw();
+  state.isPlaying = true; redraw(); redraw();
+  state.isPlaying = false; redraw();
+  delete track.entryId; redraw(); redraw();
+});
