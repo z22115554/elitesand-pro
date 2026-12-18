@@ -200,6 +200,38 @@ test('hidden practice retains a bounded display trail, sends every new sample an
   engine.destroy();
 });
 
+test('visible practice judges a long tone from the same samples as a hidden canvas', () => {
+  for (const visible of [false, true]) {
+    const Engine = loadEngine(), root = fakeRoot(), tags = [];
+    let t = 0, draw, delivered = 0;
+    if (visible) Object.assign(root.querySelector('[data-ps="canvas"]'), { clientWidth: 860, clientHeight: 240 });
+    globalThis.requestAnimationFrame = fn => { draw ??= fn; return 1; };
+    const engine = Engine.createPracticeEngine({ role: 'panel', root, clock: () => ({ t, tempo: 1 }),
+      onSync(m) {
+        if (m.type !== 'frame') return;
+        delivered += m.trail.length;
+        for (const e of m.events) if (e.k === 'tag') tags.push(e.g.tag);
+      },
+    });
+    engine.setGuide(Scoring.prepareGuide({ duration: 9, lines: [], notes: [{ start: 1, end: 6, midi: 69, line: -1 }] }));
+    engine.setPlaying(true, 0);
+    for (let i = 0; i < 900; i++) {
+      t = i * .01;
+      engine.pitch({ f0: 440, clarity: .99, rms: .05 },
+        { valid: true, t, audioTime: t, generation: 1, playing: true, key: 0, tempo: 1 });
+      if (i % 5 === 0) engine.syncFrame();
+      if (i % 2 === 0) draw();
+    }
+    engine.syncFrame();
+    engine.finish('mic');
+    assert.deepEqual(tags, ['LONG TONE']);
+    assert.equal(engine.getTake().tech['LONG TONE'], 1);
+    assert.equal(delivered, 900);
+    assert.ok(engine._state.trail.length < 250, 'release the note after it is judged');
+    engine.destroy();
+  }
+});
+
 test('attempt marking survives mixed grace periods, small clock reversals and a backward seek without detector data', () => {
   const Engine = loadEngine(); let t = 0;
   const engine = Engine.createPracticeEngine({ role: 'panel', root: fakeRoot(), clock: () => ({ t }), onSync() {} });

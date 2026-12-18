@@ -1088,8 +1088,11 @@
     // 你的聲音：三種畫法。只畫播放頭左邊已唱過的部分，越舊越淡
     function drawTrail(time, X, Y, rowH, blockH, left, obs) {
       const behind = RULE.window * RULE.playhead;
-      state.trail = state.trail.filter((p) => p.t > time - behind - 0.2);
-      const mode = C().trailMode, pts = state.trail, fx = FX();
+      // 面板由 syncFrame 送完再修剪：畫面看不到的長音音頭，技巧判定還要用。
+      const pts = state.trail.filter((p) => p.t > time - behind - 0.2);
+      if (role === 'source') state.trail = pts;
+      else if (!options.onSync) trimTrail(time);
+      const mode = C().trailMode, fx = FX();
       const fade = (pt) => Math.max(0, Math.min(1, (pt.t - (time - behind)) / (behind * 0.6)));
       const colorOf = (p) => (p.ok ? C().voice : p.near ? 'rgba(237,235,228,.85)' : C().off);
       if (mode === 'bars') {
