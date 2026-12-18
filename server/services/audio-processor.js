@@ -1376,23 +1376,24 @@ class AudioProcessor {
       if (cached) options.onUpdate(cached);
       const result = await runQueued(async () => {
         const rows = new Map((cached?.results || []).map(row => [row.videoId, row])), generalIds = new Map();
+        let generalEntriesSeen = 0, generalFrontier = 0;
         const musicRows = new Set((cached?.results || []).filter(row => row.source === 'youtube-music').map(row => row.videoId));
         let generalDone = false, generalError = null, musicError = null, musicDiscoveryDone = !includeMusic;
         let nextOffset = cached?.nextOffset ?? offset;
         const snapshot = () => ({
           results: [...rows.values()].sort((a, b) => Number(b.source === 'youtube-music') - Number(a.source === 'youtube-music')).map(row => ({ ...row })), nextOffset,
           musicPending: !musicDiscoveryDone && !timedOut,
-          hasMore: nextOffset < YOUTUBE_SEARCH_FETCH_MAX && (!generalDone || !!generalError || generalIds.size >= fetchCount),
+          hasMore: nextOffset < YOUTUBE_SEARCH_FETCH_MAX && (!generalDone || !!generalError || generalFrontier >= fetchCount),
           timedOut,
           partial: timedOut || !!generalError || !!musicError,
         });
-        const accept = (raw, general, metadataPending = false) => {
+        const accept = (raw, generalRank = 0, metadataPending = false) => {
           if (closed || signal.aborted) return;
           const row = sanitizeYouTubeSearchPayload({ entries: [raw] }, 1)[0];
           if (!row) return;
+          const general = generalRank > 0;
           if (general) {
-            if (!generalIds.has(row.videoId)) generalIds.set(row.videoId, generalIds.size + 1);
-            nextOffset = Math.max(cached?.nextOffset || offset, Math.min(fetchCount, generalIds.size));
+            if (!generalIds.has(row.videoId)) generalIds.set(row.videoId, generalRank);
             const rank = generalIds.get(row.videoId);
             if (rank <= offset || rank > fetchCount) return;
           }
@@ -1411,6 +1412,19 @@ class AudioProcessor {
           rows.set(row.videoId, row);
           options.onUpdate(snapshot());
         };
+        const acceptGeneral = (entry) => {
+          if (closed || signal.aborted) return;
+          generalEntriesSeen += 1;
+          // The window is in source positions, not usable unique rows. An
+          // omitted/stale index cannot rewind the cursor after an indexed gap.
+          const nextRank = generalFrontier + 1;
+          if (nextRank > fetchCount) return;
+          const index = entry?.playlist_index;
+          const rank = Number.isInteger(index) && index >= nextRank && index <= fetchCount ? index : nextRank;
+          generalFrontier = rank;
+          nextOffset = Math.max(nextOffset, generalFrontier);
+          accept(entry, rank);
+        };
         let onAbort;
         const aborted = new Promise(resolve => {
           onAbort = resolve;
@@ -1419,8 +1433,9 @@ class AudioProcessor {
         });
         const generalTask = (async () => {
           try {
-            const entries = await this._runYoutubeSearchStream(normalizedQuery, fetchCount, signal, entry => accept(entry, true));
-            for (const entry of entries) accept(entry, true);
+            const entries = await this._runYoutubeSearchStream(normalizedQuery, fetchCount, signal, acceptGeneral);
+            // The streaming decoder returns the same entries it already emitted.
+            for (const entry of entries.slice(generalEntriesSeen)) acceptGeneral(entry);
           } catch (error) { generalError = error; }
           finally { generalDone = true; }
         })();
@@ -1429,13 +1444,13 @@ class AudioProcessor {
             const ids = await this._runYouTubeMusicSearchIds(normalizedQuery, pageSize, signal, (entries) => {
               if (closed || signal.aborted) return;
               musicDiscoveryDone = true;
-              for (const entry of entries.slice(0, pageSize)) accept(entry, false, true);
+              for (const entry of entries.slice(0, pageSize)) accept(entry, 0, true);
             });
             throwIfCancelled(signal);
             musicDiscoveryDone = true;
             if (rows.size || !ids.length) options.onUpdate(snapshot());
-            const entries = await this._enrichYouTubeIdsStream(ids.slice(0, pageSize), signal, entry => accept(entry, false));
-            for (const entry of entries) accept(entry, false);
+            const entries = await this._enrichYouTubeIdsStream(ids.slice(0, pageSize), signal, entry => accept(entry));
+            for (const entry of entries) accept(entry);
           } catch (error) { musicError = error; }
           finally {
             musicDiscoveryDone = true;

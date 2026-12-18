@@ -315,3 +315,82 @@ test('the requested Music page size still limits discovery and metadata work', a
   const final = await Audio.searchYouTube('small page', { limit: 2, onUpdate() {} });
   assert.equal(final.results.length, 2);
 });
+
+test('unusable flat records, duplicate IDs and missing emitted indices do not hide the rest of YouTube search', async (t) => {
+  const entries = Array.from({ length: 22 }, (_, i) => ({
+    id: `p${String(i + 1).padStart(10, '0')}`, title: `Song ${i + 1}`, playlist_index: i + 1,
+  }));
+  entries[5].title = null;
+  entries[7].id = entries[2].id;
+  const fakeStream = t.mock.method(Audio, '_runYoutubeSearchStream', async (_q, count, _signal, onEntry) => {
+    const page = entries.slice(0, count).filter(entry => entry.playlist_index !== 4);
+    page.forEach(onEntry);
+    return page;
+  });
+  const search = offset => Audio.searchYouTube('mixed YouTube records', { offset, includeMusic: false, onUpdate() {} });
+
+  const first = await search(0);
+  assert.equal(first.results.length, 7);
+  assert.equal(first.nextOffset, 10);
+  assert.equal(first.hasMore, true);
+  const second = await search(first.nextOffset);
+  assert.deepEqual(second.results.map(row => row.videoId), entries.slice(10, 20).map(entry => entry.id));
+  assert.equal(second.nextOffset, 20);
+  assert.equal(second.hasMore, true);
+  const final = await search(second.nextOffset);
+  assert.deepEqual(final.results.map(row => row.videoId), entries.slice(20).map(entry => entry.id));
+  assert.equal(final.nextOffset, 22);
+  assert.equal(final.hasMore, false, 'a genuinely short upstream result is exhausted');
+  assert.deepEqual(fakeStream.mock.calls.map(call => call.arguments[1]), [10, 20, 30]);
+});
+
+test('full pages without usable rows advance exactly once, with or without optional playlist indices', async (t) => {
+  const entries = Array.from({ length: 50 }, (_, i) => ({
+    id: `s${String(i + 1).padStart(10, '0')}`, title: i >= 10 && i < 30 ? null : `Song ${i + 1}`,
+  }));
+  const runner = t.mock.method(Audio, '_runYoutubeSearchStream', async (_q, count, _signal, onEntry) => {
+    const selected = entries.slice(0, count);
+    selected.forEach(onEntry);
+    return selected;
+  });
+  const search = offset => Audio.searchYouTube('blank intervening pages', { offset, includeMusic: false, onUpdate() {} });
+
+  let offset = 0;
+  const pages = [];
+  for (let page = 0; page < 5; page++) {
+    const result = await search(offset);
+    assert.equal(result.nextOffset, offset + 10);
+    assert.equal(result.hasMore, page < 4);
+    offset = result.nextOffset;
+    pages.push(result.results.length);
+  }
+  assert.deepEqual(pages, [10, 0, 0, 10, 10]);
+  assert.deepEqual(runner.mock.calls.map(call => call.arguments[1]), [10, 20, 30, 40, 50]);
+});
+
+test('missing or conflicting indices after a source gap cannot drop subsequent rows at the next page boundary', async (t) => {
+  const entries = Array.from({ length: 23 }, (_, i) => ({
+    id: `m${String(i + 1).padStart(10, '0')}`, title: `Song ${i + 1}`, playlist_index: i + 1,
+  }));
+  delete entries[10].playlist_index;
+  entries[11].playlist_index = 10;
+  entries[13].playlist_index = 400;
+
+  t.mock.method(Audio, '_runYoutubeSearchStream', async (_q, count, _signal, onEntry) => {
+    const rows = entries.slice(0, count).filter(entry => entry.playlist_index !== 4);
+    rows.forEach(onEntry);
+    return rows;
+  });
+  const search = offset => Audio.searchYouTube('mixed optional indices', { offset, includeMusic: false, onUpdate() {} });
+  const first = await search(0);
+  assert.equal(first.results.length, 9);
+  assert.equal(first.nextOffset, 10);
+  const second = await search(first.nextOffset);
+  assert.deepEqual(second.results.map(row => row.videoId), entries.slice(10, 20).map(row => row.id));
+  assert.equal(second.nextOffset, 20);
+  assert.equal(second.hasMore, true);
+  const final = await search(second.nextOffset);
+  assert.deepEqual(final.results.map(row => row.videoId), entries.slice(20).map(row => row.id));
+  assert.equal(final.nextOffset, 23);
+  assert.equal(final.hasMore, false);
+});
