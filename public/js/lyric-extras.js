@@ -732,6 +732,14 @@
   let fontAliases = {};
   let fontAssets = {};
   let fontSelectionVersion = 0;
+  let latinEdit = null;
+  function syncLatinInput(input) {
+    if (!input) return;
+    // 字型檔驗證完成前仍是舊設定；驗證後保留同模板正在輸入的原文。
+    if (latinEdit && latinEdit.template === settings.template && (latinEdit.pending || document.activeElement === input)) return;
+    latinEdit = null;
+    input.value = settings.fontFamilyLatin || '';
+  }
 
   function extractPrimaryFont(family) {
     if (!family) return '';
@@ -822,6 +830,7 @@
     }
     fontPickers.get('ls-font-system')?.sync(isPreset ? '' : extractPrimaryFont(settings.fontFamily));
     fontPickers.get('ls-font-latin')?.sync(settings.fontFamilyLatin || '');
+    syncLatinInput(document.getElementById('ls-font-latin-custom'));
   }
 
   // Cache the catalogue (including aliases/asset IDs), never the authoritative lyric settings.
@@ -926,13 +935,23 @@
       pushSettings();
       if (assetId) showToast(`已驗證並套用「${trimmed}」英文字型`);
     };
+    const editLatin = async (name) => {
+      const edit = { template: settings.template, pending: true };
+      latinEdit = edit;
+      try {
+        await setLatin(name);
+      } finally {
+        edit.pending = false;
+        if (latinEdit === edit) syncLatinInput(latinInput);
+      }
+    };
     if (latinInput) {
-      latinInput.value = settings.fontFamilyLatin || '';
-      latinInput.addEventListener('input', () => setLatin(latinInput.value));
+      latinInput.addEventListener('input', () => editLatin(latinInput.value));
+      latinInput.addEventListener('blur', () => syncLatinInput(latinInput));
     }
     if (latinSel) latinSel.addEventListener('change', () => {
       if (latinInput) latinInput.value = latinSel.value;
-      setLatin(latinSel.value);
+      editLatin(latinSel.value);
     });
     if (latinLoad) latinLoad.addEventListener('click', loadSystemFonts);
   }

@@ -101,6 +101,61 @@ test('delayed font notifies canvas after CSS changes and loaded binary skips OS-
   await cached;
 });
 
+test('切換歌詞模板或更新另一面板時同步英數字體，保留同模板輸入中的空白', async () => {
+  const src = read('lyric-extras.js');
+  const input = { value: '', addEventListener(event, fn) { this[event] = fn; } };
+  const select = { options: [], addEventListener() {} };
+  const picker = { addEventListener(event, fn) { this[event] = fn; } };
+  const nodes = { 'ls-font-latin-custom': input, 'ls-fontfamily': select, 'ls-font-latin': picker };
+  const document = { getElementById: id => nodes[id], activeElement: null };
+  const settings = { template: 'classic', fontFamilyLatin: 'Desk One' };
+  const saved = [];
+  const ctx = { window: {}, document, settings, showToast() {}, pushSettings() { saved.push(settings.fontFamilyLatin); ctx.sync(); } };
+  vm.runInNewContext(src.slice(src.indexOf('  const CUSTOM_FONT_VALUE'), src.indexOf('  function syncPosGrid')) +
+    '\ninitCustomFont(); globalThis.sync = syncCustomFontUI; globalThis.catalog = adoptFontCatalog;', ctx);
+  assert.equal(input.value, 'Desk One');
+  settings.template = 'pulse'; settings.fontFamilyLatin = ''; ctx.sync();
+  assert.equal(input.value, '');
+  document.activeElement = input;
+  settings.fontFamilyLatin = 'Peer Face'; ctx.sync();
+  assert.equal(input.value, 'Peer Face');
+
+  const type = async value => {
+    input.value = value; input.input();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await type('Pulse ');
+  assert.equal(input.value, 'Pulse ');
+  settings.fontFamilyLatin = 'Other Face'; ctx.sync();
+  assert.equal(input.value, 'Pulse ');
+  document.activeElement = null; input.blur();
+  assert.equal(input.value, 'Other Face');
+  document.activeElement = input;
+  await type('Pulse Face ');
+  settings.template = 'classic'; settings.fontFamilyLatin = 'Desk One'; ctx.sync();
+  await type(input.value + ' Bold');
+  assert.deepEqual(saved, ['Pulse', 'Pulse Face', 'Desk One Bold']);
+  let release;
+  ctx.window.ElitesandFontAssets = { isAssetId: () => true, load: () => new Promise(resolve => { release = resolve; }) };
+  ctx.catalog({ fonts: [], aliases: {}, assets: { 'Lazy Font': { id: 'local_asset_audit_1' } } });
+  await type('Lazy Font');
+  document.activeElement = null; input.blur(); ctx.sync();
+  assert.equal(input.value, 'Lazy Font');
+  document.activeElement = input;
+  await type(input.value + ' Bold');
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(saved.at(-1), 'Lazy Font Bold');
+  assert.equal(saved.length, 4);
+  document.activeElement = null; input.blur();
+  picker.value = 'Lazy Font'; picker.change();
+  ctx.sync();
+  assert.equal(input.value, 'Lazy Font');
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(saved.at(-1), 'Lazy Font');
+});
+
 test('old font completion cannot overwrite newer font or cleared preset', async () => {
   const job = defer(); const env = display(() => job.promise);
   const old = env.apply({ fontAssetId: 'old', fontFamily: 'Old' }, 'serif');
