@@ -23,6 +23,66 @@ function display(load, check = async () => ({ resolved: false })) {
   return { ...context, css, notifications, reports, timers };
 }
 
+test('typed lyric fonts keep their live draft until leaving the custom section or changing template', async () => {
+  const src = read('lyric-extras.js');
+  const field = () => ({ value: '', addEventListener(event, fn) { this[event] = fn; } });
+  const input = field(), select = field(), wrap = field(), picker = field();
+  wrap.contains = el => el === input || el === picker;
+  select.options = [{ value: 'default' }, { value: '__custom__' }];
+  const nodes = { 'ls-fontfamily-custom': input, 'ls-fontfamily': select, 'ls-font-custom-wrap': wrap };
+  const document = { getElementById: id => nodes[id], activeElement: null };
+  const settings = { template: 'classic', fontFamily: 'default' };
+  const saved = [];
+  const ctx = { window: {}, document, settings, DEFAULT_SETTINGS: { fontFamily: 'default' },
+    pushSettings() { saved.push(settings.fontFamily); ctx.sync(); } };
+  vm.runInNewContext(src.slice(src.indexOf('  const CUSTOM_FONT_VALUE'), src.indexOf('  function syncPosGrid')) +
+    '\ninitCustomFont(); globalThis.sync = syncCustomFontUI; globalThis.catalog = adoptFontCatalog;', ctx);
+  select.value = '__custom__'; select.change();
+  document.activeElement = input;
+  const type = async value => {
+    input.value = value; input.input();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+
+  await type('Yu ');
+  assert.equal(input.value, 'Yu ');
+  await type(input.value + 'Gothic UI');
+  assert.match(saved[1], /^'Yu Gothic UI', /);
+  await type('');
+  assert.equal(wrap.hidden, false);
+  assert.equal(saved[2], 'default');
+  document.activeElement = picker; wrap.focusout({ relatedTarget: picker }); ctx.sync();
+  assert.equal(wrap.hidden, false);
+  settings.fontFamily = "'Other Panel', serif"; ctx.sync();
+  assert.equal(input.value, '');
+  document.activeElement = null; wrap.focusout({ relatedTarget: null });
+  assert.equal(input.value, 'Other Panel');
+  assert.equal(saved.length, 3);
+
+  document.activeElement = input;
+  await type('Draft ');
+  settings.template = 'pulse'; settings.fontFamily = "'Pulse Face', serif"; ctx.sync();
+  assert.equal(input.value, 'Pulse Face');
+  settings.template = 'classic'; settings.fontFamily = 'default'; ctx.sync();
+  assert.equal(wrap.hidden, true);
+  assert.equal(saved.length, 4);
+
+  let release;
+  ctx.window.ElitesandFontAssets = { isAssetId: () => true, load: () => new Promise(resolve => { release = resolve; }) };
+  ctx.catalog({ fonts: [], aliases: {}, assets: { 'Lazy Font': { id: 'local_asset_audit_1' } } });
+  settings.fontFamily = "'Desk One', serif"; ctx.sync();
+  document.activeElement = input;
+  await type('Lazy Font');
+  document.activeElement = null; wrap.focusout({ relatedTarget: null }); ctx.sync();
+  assert.equal(input.value, 'Lazy Font');
+  document.activeElement = input;
+  await type(input.value + ' Bold');
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(saved[4], /^'Lazy Font Bold', /);
+  assert.equal(saved.length, 5);
+});
+
 test('delayed font notifies canvas after CSS changes and loaded binary skips OS-name warning', async () => {
   const job = defer(); let probes = 0;
   const env = display(() => job.promise, async () => { probes++; return { resolved: false }; });

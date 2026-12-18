@@ -805,6 +805,7 @@
   }
 
   // 依目前 settings.fontFamily 還原字體下拉與自訂區塊的顯示狀態
+  let fontEdit = null;
   function syncCustomFontUI() {
     const sel = document.getElementById('ls-fontfamily');
     const wrap = document.getElementById('ls-font-custom-wrap');
@@ -812,9 +813,13 @@
     if (!sel) return;
     const presets = Array.from(sel.options).map((o) => o.value).filter((v) => v !== CUSTOM_FONT_VALUE);
     const isPreset = presets.includes(settings.fontFamily);
-    sel.value = isPreset ? settings.fontFamily : CUSTOM_FONT_VALUE;
-    if (wrap) wrap.hidden = isPreset;
-    if (!isPreset && customInput) customInput.value = extractPrimaryFont(settings.fontFamily);
+    // 回播的字型名稱會去除首尾空白，也可能是上一個字。在同一模板的自訂區保留輸入原文。
+    if (!fontEdit || fontEdit.template !== settings.template || (!fontEdit.pending && !wrap?.contains(document.activeElement))) {
+      fontEdit = null;
+      sel.value = isPreset ? settings.fontFamily : CUSTOM_FONT_VALUE;
+      if (wrap) wrap.hidden = isPreset;
+      if (!isPreset && customInput) customInput.value = extractPrimaryFont(settings.fontFamily);
+    }
     fontPickers.get('ls-font-system')?.sync(isPreset ? '' : extractPrimaryFont(settings.fontFamily));
     fontPickers.get('ls-font-latin')?.sync(settings.fontFamilyLatin || '');
   }
@@ -858,6 +863,7 @@
     }
 
     sel.addEventListener('change', () => {
+      fontEdit = null;
       if (sel.value === CUSTOM_FONT_VALUE) {
         if (wrap) wrap.hidden = false;
         if (customInput && customInput.value.trim()) applyCustomFont(customInput.value);
@@ -870,9 +876,28 @@
       }
     });
 
-    if (customInput) customInput.addEventListener('input', () => applyCustomFont(customInput.value));
+    if (customInput) {
+      customInput.addEventListener('input', async () => {
+        // 讀取字型檔期間即使先離開，設定仍是上一個名稱；別拿它蓋掉待驗證的輸入。
+        const edit = { template: settings.template, pending: true };
+        fontEdit = edit;
+        try {
+          await applyCustomFont(customInput.value);
+        } finally {
+          edit.pending = false;
+          if (fontEdit === edit && !wrap?.contains(document.activeElement)) syncCustomFontUI();
+        }
+      });
+      // 清空後仍可直接移到同區的系統字型選擇器，離開整區才採用最新設定。
+      wrap?.addEventListener('focusout', (event) => {
+        if (!fontEdit || fontEdit.pending || wrap.contains(event.relatedTarget)) return;
+        fontEdit = null;
+        syncCustomFontUI();
+      });
+    }
     if (sysSel) sysSel.addEventListener('change', () => {
       if (sysSel.value) {
+        fontEdit = null;
         if (customInput) customInput.value = sysSel.value;
         applyCustomFont(sysSel.value);
       }
