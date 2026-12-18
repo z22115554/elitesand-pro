@@ -234,9 +234,11 @@
    * 所以整個字看起來偏右；這裡依實際字型量出要往回推多少（字型不同，量出來的值也不同）。
    */
   let latinShiftKey = '';
-  let plansHaveSideways = false;
+  // 只保留這份排版用過的橫字與量出的原始字寬；不為測試字型重掃整首。
+  const sidewaysWidths = new Map();
   let plansFontPx = 0;
   let plansLatinWidth = 0;
+  let plansFont = '';
   let plansMetrics = null;
   const LATIN_PROBE = 'Hamburgefonstiv 0123456789';
   function latinProbeWidth(fontPx) {
@@ -252,12 +254,27 @@
   // 中文字的格子大小通常跟字型無關，但還是量一次確認：真的變了（例如換到直排間距不同的字型）也要重排。
   function onFontsChanged() {
     if (!plansFontPx) return;
-    const latinMoved = plansHaveSideways && latinProbeWidth(plansFontPx) !== plansLatinWidth;
-    const now = measureColumnMetrics(plansFontPx);
-    const cellMoved = !!plansMetrics && ['cellPx', 'subPx', 'subLatinPx'].some((name) => Math.abs(now[name] - plansMetrics[name]) > 0.2);
-    if (!latinMoved && !cellMoved) return;
+    const latinMoved = sidewaysWidths.size && latinProbeWidth(plansFontPx) !== plansLatinWidth;
+    if (!columnMetricsMoved() && !latinMoved) return;
     latinShiftKey = '';
     plansKey = '';
+  }
+  function columnMetricsMoved() {
+    const now = measureColumnMetrics(plansFontPx);
+    return !!plansMetrics && ['cellPx', 'subPx', 'subLatinPx'].some((name) => Math.abs(now[name] - plansMetrics[name]) > 0.2);
+  }
+
+  // 已安裝的字型切換不一定觸發 loadingdone。設定更新時核對字族、字重，
+  // 再比實際用字（抽樣總寬相同，不代表每個字一樣寬）。逐鍵輸入尚未命中時不拆欄。
+  function installedFontMoved() {
+    if (!sidewaysWidths.size || !measureContext(plansFontPx) || measureFont === plansFont) return false;
+    for (const [char, width] of sidewaysWidths) {
+      if (sidewaysAdvanceEm(char, plansFontPx) !== width) return true;
+    }
+    syncLatinShift(plansFontPx); // 同寬仍可能需要更新橫字基線
+    plansLatinWidth = latinProbeWidth(plansFontPx);
+    plansFont = measureFont;
+    return columnMetricsMoved();
   }
   function syncLatinShift(fontPx) {
     if (!rootEl) return;
@@ -316,6 +333,7 @@
           run[k].sideways = true;
           run[k].wordId = wordId;
           run[k].em = sidewaysAdvanceEm(run[k].char, fontPx);
+          sidewaysWidths.set(run[k].char, run[k].em);
           if (startsWord && tagPerWord) run[k].em += FUDA_WORD_TAG_EM;
         }
         run[0].sidewaysRunStart = i > 0;
@@ -566,6 +584,7 @@
   }
 
   function buildPlans(lines, fontPx, maxLines) {
+    sidewaysWidths.clear();
     const out = [];
     const metrics = measureColumnMetrics(fontPx);
     plansMetrics = metrics;
@@ -795,22 +814,24 @@
     }
   }
 
-  function ensurePlans(lines) {
+  function ensurePlans(lines, checkFont) {
     const fontPx = fontPxFromSettings();
     const maxLines = currentMaxLines();
     const safeMargin = currentSafeMargin();
     syncSafeZoneGuide(safeMargin);
     // 落點是照畫面的寬高算的，所以寬度變了也要重排
     const key = `${latinMode()}|${currentVariant()}|${currentEntrance()}|${currentPlacement()}|${maxLines}|${fontPx.toFixed(1)}|${Math.round(availableColumnHeight())}|${rootEl ? rootEl.clientWidth : 0}|${safeMargin}`;
-    if (plansForLines === lines && plansKey === key) return plans;
+    const sameLayout = plansForLines === lines && plansKey === key;
+    if (sameLayout && !(checkFont && installedFontMoved())) return null;
+    const previous = sameLayout ? new Map(cols) : null;
     plans = buildPlans(lines, fontPx, maxLines);
-    plansHaveSideways = plans.some((plan) => plan.segments.some((segment) => segment.some((g) => g.sideways)));
     plansFontPx = fontPx;
-    plansLatinWidth = plansHaveSideways ? latinProbeWidth(fontPx) : 0;
+    plansLatinWidth = sidewaysWidths.size ? latinProbeWidth(fontPx) : 0;
+    plansFont = measureFont;
     plansForLines = lines;
     plansKey = key;
     clearAllColumns(true);
-    return plans;
+    return previous;
   }
 
   function findPlanAtOrBefore(timeMs) {
@@ -839,7 +860,7 @@
     }
   }
 
-  function createColumn(plan, fontPx) {
+  function createColumn(plan, fontPx, previous) {
     const el = document.createElement('div');
     el.className = 'cf-col';
     el.style.left = '0px';
@@ -909,9 +930,18 @@
       el.appendChild(sub);
     });
 
+    const item = { el, glyphs: glyphEls, words: wordEls, age: -1, onCount: 0, currentGlyph: -1 };
+    if (previous && previous.glyphs.length === glyphEls.length) {
+      // 同句只換字型：第一次量 DOM 前就還原已亮字，不把它們當成剛唱到而重新進場。
+      applyAge(item, previous.age);
+      setGlyphStates(item, previous.onCount, previous.currentGlyph);
+      if (isDrift) {
+        for (let i = 0; i < previous.onCount; i += 1) glyphEls[i].el.style.animationName = 'none';
+      }
+    }
     rootEl.appendChild(el);
     placeColumn(el, plan);
-    return { el, glyphs: glyphEls, words: wordEls, age: -1, onCount: 0, currentGlyph: -1 };
+    return item;
   }
 
   function fadeRemoveColumn(item) {
@@ -948,16 +978,23 @@
       on = 0;
       while (on < item.glyphs.length && item.glyphs[on].startMs <= timeMs) on += 1;
     }
+    setGlyphStates(item, on, isActive ? on - 1 : -1);
+  }
+
+  function setGlyphStates(item, on, current) {
     if (on !== item.onCount) {
       const from = Math.min(on, item.onCount);
       const to = Math.max(on, item.onCount);
-      for (let i = from; i < to; i += 1) item.glyphs[i].el.classList.toggle('cf-on', i < on);
+      for (let i = from; i < to; i += 1) {
+        const el = item.glyphs[i].el;
+        el.classList.toggle('cf-on', i < on);
+        if (i >= on && el.style?.animationName === 'none') el.style.animationName = ''; // 倒帶後仍可再進場
+      }
       (item.words || []).forEach((w) => {
         if (w.firstGlyph >= from && w.firstGlyph < to) w.el.classList.toggle('cf-on', w.firstGlyph < on);
       });
       item.onCount = on;
     }
-    const current = isActive ? on - 1 : -1;
     if (current !== item.currentGlyph) {
       if (item.currentGlyph >= 0) item.glyphs[item.currentGlyph].el.classList.remove('cf-cur');
       if (current >= 0) item.glyphs[current].el.classList.add('cf-cur');
@@ -986,12 +1023,12 @@
 
   // ─── 逐幀主邏輯 ───
 
-  function computeAndRender(timeMs, lines) {
+  function computeAndRender(timeMs, lines, checkFont) {
     if (!rootEl) return;
     syncVariant();
     syncEntrance();
     syncIntensity();
-    ensurePlans(lines);
+    const previous = ensurePlans(lines, checkFont);
     if (plans.length === 0) { clearAllColumns(true); return; }
 
     const idx = findPlanAtOrBefore(timeMs);
@@ -1023,7 +1060,7 @@
       if (plan.hideAt <= idx) continue;
       let item = cols.get(ord);
       if (!item) {
-        item = createColumn(plan, fontPx);
+        item = createColumn(plan, fontPx, previous && previous.get(ord));
         cols.set(ord, item);
       }
       applyAge(item, Math.min(idx - ord, GHOST_BLUR.length - 1));
@@ -1078,7 +1115,7 @@
       syncSafeZoneGuide(currentSafeMargin());
       // 外觀／強度切換時，暫停中也要立刻在預覽重排
       if (ctx && typeof ctx.getCurrentTimeMs === 'function' && typeof ctx.getLyrics === 'function') {
-        computeAndRender(ctx.getCurrentTimeMs(), ctx.getLyrics());
+        computeAndRender(ctx.getCurrentTimeMs(), ctx.getLyrics(), true);
       }
     },
 
@@ -1091,10 +1128,12 @@
       cols = new Map();
       plans = [];
       plansForLines = null;
+      sidewaysWidths.clear();
     },
 
     onLyricsLoaded(lines, ctx) {
       plansForLines = null; // 新歌強制重建佈局
+      sidewaysWidths.clear();
       clearAllColumns(true);
     },
 

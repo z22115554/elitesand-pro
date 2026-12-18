@@ -27,7 +27,7 @@ function fixture({height=720,variant='sen'}={}){
  const k=vm.runInContext('KaraokeEngine',box), m=vm.runInContext('LyricMotion',box);
  k.init({container,active,history});k.setFastMode(true);
  if(!container.children.some(n=>n.id==='columnflow-root'))registry.get('columnflow').mount(container);
- return {k,m,f:box.window.f,body};
+ return {k,m,f:box.window.f,body,box,template:registry.get('columnflow')};
 }
 const flat=p=>p.segments.flat();
 const sample='[00:20.00]<600>Sky<0,200> <200,100>blue<300,300>';
@@ -274,4 +274,63 @@ test('exactly two digits among CJK text share one cell and light up with the fir
  f.f.applyGlyphStates(x,pair.startMs-1,true);assert.equal(x.glyphs[4].el.classList.contains('cf-on'),false);
  f.f.applyGlyphStates(x,pair.startMs,true);assert.equal(x.glyphs[4].el.classList.contains('cf-cur'),true);
  assert.match(read('public/css/display.css'),/\.cf-g\.cf-tcy\s*\{[^}]*text-combine-upright:\s*all/);
+});
+
+function changeFaceFixture(text,entrance='native'){
+ const f=fixture({height:280});
+ const face={fontFamily:'Narrow',fontWeight:'400',getPropertyValue:()=>''};
+ f.body.dataset.columnflowEntrance=entrance;
+ f.box.getComputedStyle=()=>face;
+ const canvas={measureText(s){
+  // 兩字型的既有英文抽樣同寬，只有歌詞裡的單字母與橫躺置中不同。
+  const wide=face.fontFamily==='Wide'||face.fontWeight==='700';
+  return {width:s.length>1?120:wide?30:7,actualBoundingBoxAscent:wide||face.fontFamily==='Raised'?20:12};
+ }};
+ const create=f.box.document.createElement;
+ f.box.document.createElement=tag=>tag==='canvas'?{getContext:()=>canvas}:create(tag);
+ f.k.loadLyrics(lrc([text,'後一句']),'lrc');
+ const ctx={getLyrics:()=>f.k.getLyrics(),getCurrentTimeMs:()=>2500};
+ f.template.onSeek(2500,ctx);
+ return {...f,face,ctx,apply:()=>f.template.onSettings({},ctx)};
+}
+test('an installed Latin font change rewraps the paused column without replaying already lit glyphs',()=>{
+ for(const entrance of ['native','drift']){
+  const q=changeFaceFixture('Well well well well well',entrance);
+  const before=q.f.col(0);assert.ok(before.onCount>0&&before.onCount<before.glyphs.length);
+  q.apply();assert.equal(q.f.col(0),before);
+  q.face.fontFamily='Wide';q.apply();
+  const after=q.f.col(0);
+  assert.notEqual(after,before);
+  assert.ok(after.el.children.length>before.el.children.length);
+  assert.equal(after.onCount,before.onCount);assert.equal(after.currentGlyph,before.currentGlyph);
+  assert.deepEqual(Array.from(after.glyphs,g=>[g.el.textContent,g.startMs]),Array.from(before.glyphs,g=>[g.el.textContent,g.startMs]));
+  for(const [i,{el}] of after.glyphs.entries()){
+   assert.equal(el.classList.contains('cf-on'),i<before.onCount);
+   assert.equal(el.style.animationName==='none',i<before.onCount&&entrance==='drift');
+  }
+  q.apply();assert.equal(q.f.col(0),after);
+  q.template.onSeek(1000,q.ctx);q.template.onFrame(2600,q.ctx);
+  assert.equal(q.f.col(0),after);assert.ok(after.onCount>=before.onCount);
+  assert.notEqual(after.glyphs[before.onCount-1].el.style.animationName,'none');
+ }
+});
+test('weight changes use the installed font; unrelated changes and upright lines retain their nodes',()=>{
+ for(const text of ['Well well well well well','今日は空が明るい','今天的天空很藍']){
+  const q=changeFaceFixture(text),before=q.f.col(0);
+  q.face.color='red';q.apply();assert.equal(q.f.col(0),before);
+  q.face.fontWeight='700';q.apply();
+  if(text.startsWith('Well'))assert.ok(q.f.col(0).el.children.length>before.el.children.length);
+  else assert.equal(q.f.col(0),before);
+ }
+});
+test('typing an unresolved family does not replay the column; equal widths still update the Latin baseline',()=>{
+ const q=changeFaceFixture('Well well well well well','drift');
+ const item=q.f.col(0),style=item.el.parentNode.style;
+ const before=style['--cf-lat-nudge'];
+ for(const name of ['R','Ra','Rai','Raised']){
+  q.face.fontFamily=name;q.apply();assert.equal(q.f.col(0),item);
+  if(name!=='Raised')assert.equal(style['--cf-lat-nudge'],before);
+ }
+ assert.notEqual(style['--cf-lat-nudge'],before);
+ q.template.onLyricsLoaded([],q.ctx);q.template.destroy();
 });
