@@ -63,3 +63,39 @@ test('a filtered row near the start does not read the rest of the queue', () => 
   h.render();
   assert.equal(h.nodes[0].status.text, 'playerMode.status.ready');
 });
+
+test('download updates leave identical cells untouched, but paint each new node and each visible field', () => {
+  const el = (tag, cls, text) => ({
+    cls, text, setAttribute(key, value) { this[key] = value; },
+    style: { setProperty(key, value) { this[key] = value; } },
+  });
+  const paint = vm.runInNewContext(slice('  function renderIndexCell(', '  function renderRow(')
+    + '\nfillStatus;', { el });
+  const cell = () => ({
+    writes: 0, replaceChildren() { this.writes++; this.children = []; },
+    append(child) { this.children.push(child); }, removeAttribute(key) { delete this[key]; },
+  });
+  const a = cell(), b = cell();
+  const busy = { text: '41%', cls: 'is-busy', ring: 41 };
+  paint(a, busy);
+  const ring = a.children[0];
+  paint(a, { ...busy });
+  paint(b, { ...busy });
+  assert.equal(a.writes, 1);
+  assert.equal(a.children[0], ring);
+  assert.notEqual(b.children[0], ring);
+  assert.equal(b.children[0]['aria-hidden'], 'true');
+  paint(a, { ...busy, ring: 42 });
+  assert.equal(a.children[0].style['--pm-p'], '42%');
+  paint(a, { ...busy, ring: 42, text: '下載中' });
+  assert.equal(a.children[1].text, '下載中');
+  paint(a, { ...busy, ring: 42, text: '下載中', cls: 'is-wait' });
+  assert.equal(a.className, 'pm-row-s is-wait');
+  const blocked = { text: 'Blocked', cls: 'is-blocked', title: 'first reason' };
+  paint(a, blocked);
+  paint(a, { ...blocked, title: 'new reason' });
+  assert.equal(a.title, 'new reason');
+  paint(a, { text: '', cls: '' });
+  assert.equal(a.title, undefined);
+  assert.equal(a.children.length, 0);
+});

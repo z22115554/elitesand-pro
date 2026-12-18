@@ -1011,7 +1011,12 @@
     }
   }
 
+  // 進度仍逐列比對；狀態未變就保留原本的文字與進度環。換清單後舊節點可一併回收。
+  const statusPaints = new WeakMap();
   function fillStatus(node, status) {
+    const old = statusPaints.get(node);
+    if (old && old.cls === status.cls && old.title === status.title &&
+        old.text === status.text && old.ring === status.ring) return;
     node.replaceChildren();
     node.className = `pm-row-s ${status.cls}`;
     if (status.ring !== undefined) {
@@ -1022,6 +1027,7 @@
     }
     if (status.text) node.append(el('span', '', status.text));
     if (status.title) node.title = status.title; else node.removeAttribute('title');
+    statusPaints.set(node, status);
   }
 
   /** source='rec'：佇列底部的推薦歌曲（點了＝立刻播放，像搜尋結果；沒有佇列號碼）。 */
