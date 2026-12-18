@@ -518,6 +518,53 @@ test('套用中途失敗時自動回滾原資料且不阻塞下次啟動', () =>
   }
 });
 
+test('取消還原遇到占用或讀取受阻，不誤報已取消；解除後可重試且不再套用', () => {
+  const dataDir = makeTempDir('backup-cancel-');
+  try {
+    const file = path.join(dataDir, 'state.json');
+    writeJson(file, { schemaVersion: 3, playlist: [], style: 'source' });
+    const { buffer } = createBackupBuffer({ dataDir, appVersion: '1.3.3' });
+    writeJson(file, { schemaVersion: 3, playlist: [], style: 'target' });
+    const before = fs.readFileSync(file);
+    assert.equal(stageRestore({ dataDir, buffer, currentAppVersion: '1.3.3' }).ok, true);
+    const denied = () => { throw Object.assign(new Error('access denied'), { code: 'EACCES' }); };
+    const locked = { ...fs, unlinkSync: denied };
+    const unreadable = { ...fs, lstatSync: denied, existsSync: () => false };
+    for (const fsImpl of [locked, unreadable]) {
+      assert.throws(() => cancelPendingRestore({ dataDir, fsImpl }), /無法確認已移除換機還原排程/);
+      assert.equal(getPendingRestoreStatus({ dataDir }).pending, true);
+    }
+    assert.deepEqual(cancelPendingRestore({ dataDir }), { ok: true, cancelled: true });
+    assert.deepEqual(cancelPendingRestore({ dataDir }), { ok: true, cancelled: false });
+    assert.equal(applyPendingRestoreIfNeeded({ dataDir, appVersion: '1.3.3' }).applied, false);
+    assert.deepEqual(fs.readFileSync(file), before);
+  } finally {
+    safeRemove(dataDir);
+  }
+});
+
+test('取消排程後只剩計畫檔或備份檔，確認缺少另一項即可，不會套用', () => {
+  const dataDir = makeTempDir('backup-partial-');
+  try {
+    writeJson(path.join(dataDir, 'state.json'), { schemaVersion: 3, playlist: [] });
+    const { buffer } = createBackupBuffer({ dataDir, appVersion: '1.3.3' });
+    for (const held of ['plan.json', 'archive.zip']) {
+      assert.equal(stageRestore({ dataDir, buffer, currentAppVersion: '1.3.3' }).ok, true);
+      const fsImpl = { ...fs, unlinkSync(file) {
+        if (path.basename(file) === held) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+        fs.unlinkSync(file);
+      } };
+      assert.equal(cancelPendingRestore({ dataDir, fsImpl }).ok, true);
+      assert.equal(getPendingRestoreStatus({ dataDir }).pending, false);
+      assert.equal(applyPendingRestoreIfNeeded({ dataDir, appVersion: '1.3.3' }).applied, false);
+      assert.equal(cancelPendingRestore({ dataDir }).cancelled, true);
+      assert.equal(cancelPendingRestore({ dataDir }).cancelled, false);
+    }
+  } finally {
+    safeRemove(dataDir);
+  }
+});
+
 test('HTTP API：播放中封鎖 stage-restore (409 stop_playback_first)、停止後允許排程與取消', async () => {
   const dataDir = makeTempDir('elitesand-backup-api-');
   let playing = true;
@@ -803,6 +850,55 @@ function createBackupStatusPanel({ writes = new Map(), quickTemplates = false, b
   const tick = () => new Promise(setImmediate);
   return { node: mockNode, pending, reauth: onAuth, respond, tick, toasts, writes, templates: bus.QuickTemplates };
 }
+
+test('取消未確認時保留同頁重試：晚到的舊排程或無權讀取時的空快照都不提示重啟', async () => {
+  const f = createBackupStatusPanel();
+  const plan = { sourceAppVersion: '1.3.3' };
+  const warning = '目前無法確認已取消。重新啟動前，請先排除檔案占用或權限問題，再按一次取消。';
+  const catalogs = require('../public/js/i18n').catalogs;
+  const texts = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map((locale) => catalogs[locale]['backup.cancelUnconfirmed']);
+  assert.equal(texts[0], warning);
+  assert.equal(new Set(texts).size, 5);
+  assert.ok(texts.every((text) => typeof text === 'string' && text.trim()));
+  const restart = f.node('backup-restart-btn');
+  const cancel = f.node('backup-cancel-pending-btn');
+  f.respond('status', { pendingRestore: plan });
+  await f.tick();
+  restart.hidden = false;
+  const stale = f.reauth();
+  const first = cancel.click();
+  f.respond('cancel-restore', { ok: false, code: 'BACKUP_CANCEL_FAILED', error: '舊版錯誤' });
+  await first;
+  assert.equal(f.toasts.at(-1), warning);
+  f.respond('status', { pendingRestore: plan });
+  await stale;
+  assert.equal(f.node('backup-pending-text').textContent, warning);
+  const check = f.reauth();
+  f.respond('status', { pendingRestore: null });
+  await check;
+  assert.equal(f.node('backup-pending-box').hidden, false);
+  assert.equal(f.node('backup-pending-text').textContent, warning);
+  assert.equal(restart.hidden, true);
+  assert.equal(cancel.disabled, false);
+  const retry = cancel.click();
+  f.respond('cancel-restore', { cancelled: true });
+  await f.tick();
+  f.respond('status', { pendingRestore: null });
+  await retry;
+  assert.equal(f.node('backup-pending-box').hidden, true);
+});
+
+test('其他拒絕取消原因保留原提示，不誤導為檔案占用', async () => {
+  const f = createBackupStatusPanel();
+  f.respond('status', { pendingRestore: { sourceAppVersion: '1.3.3' } });
+  await f.tick();
+  const before = f.node('backup-pending-text').textContent;
+  const cancel = f.node('backup-cancel-pending-btn').click();
+  f.respond('cancel-restore', { ok: false, code: 'LOCAL_DESKTOP_REQUIRED', error: '只能在本機操作' });
+  await cancel;
+  assert.equal(f.toasts.at(-1), '只能在本機操作');
+  assert.equal(f.node('backup-pending-text').textContent, before);
+});
 
 test('a delayed backup status does not bring back a restore plan that was just cancelled', async () => {
   const f = createBackupStatusPanel();

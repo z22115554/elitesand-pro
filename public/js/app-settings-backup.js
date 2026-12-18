@@ -69,6 +69,7 @@
   let lastRestoreToastedAt = null;
   let isLoopbackClient = true;
   let statusRequest = 0;
+  let cancelWarning = null;
 
   function fetchApi(url, opts) {
     return typeof PinAuth !== 'undefined' ? PinAuth.fetchWithPin(url, opts) : fetch(url, opts);
@@ -221,8 +222,21 @@
     return !!(window.ElitesandShell && typeof window.ElitesandShell.restartAfterMediaMigration === 'function');
   }
 
+  function cancelWarningText() {
+    const key = 'backup.cancelUnconfirmed';
+    const text = window.I18n?.t?.(key);
+    return text && text !== key ? text : '目前無法確認已取消。重新啟動前，請先排除檔案占用或權限問題，再按一次取消。';
+  }
+
   function renderPending(pendingRestore) {
     if (!pendingBox) return;
+    // 權限不足也可能讓 status 回傳空排程；等本頁確認取消，或重新排程成功才解除警示。
+    if (cancelWarning) {
+      if (pendingText) pendingText.textContent = cancelWarningText();
+      if (restartBtn) restartBtn.hidden = true;
+      pendingBox.hidden = false;
+      return;
+    }
     if (!pendingRestore) {
       pendingBox.hidden = true;
       return;
@@ -384,6 +398,7 @@
       : false;
     if (!accepted || generation !== previewGeneration || previewStageBtn?.disabled) return;
 
+    const warningAtSubmit = cancelWarning;
     if (previewStageBtn) previewStageBtn.disabled = true;
     setStatus('正在驗證並暫存備份檔…', false);
     try {
@@ -405,6 +420,7 @@
         clearPreview();
         setStatus('', false);
       }
+      if (cancelWarning === warningAtSubmit) cancelWarning = null;
       showToast('已排程換機還原，重新啟動後生效', 'success');
       await refreshStatus();
     } catch (err) {
@@ -421,7 +437,16 @@
     try {
       const res = await fetchApi('/api/backup/cancel-restore', { method: 'POST' });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || '無法取消排程。');
+      if (!res.ok || !data.ok) {
+        if (data.code === 'BACKUP_CANCEL_FAILED') {
+          cancelWarning = data;
+          renderPending();
+          throw new Error(cancelWarningText());
+        }
+        throw new Error(data.error || '無法取消排程。');
+      }
+      cancelWarning = null;
+      renderPending(null);
       showToast('已取消排程中的換機還原', 'info');
       await refreshStatus();
     } catch (err) {
@@ -456,6 +481,8 @@
     } catch (_) { /* ignore */ }
     if (lastResultBox) lastResultBox.hidden = true;
   }
+
+  window.addEventListener?.('i18n:change', () => { if (cancelWarning) renderPending(); });
 
   if (card) {
     exportBtn?.addEventListener('click', handleExport);

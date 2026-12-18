@@ -64,6 +64,7 @@
   const ROWS = {
     'backup.libraryLyricsReadFailed': ["無法讀取歌曲庫歌詞，未建立備份檔。請確認資料磁碟可存取後再試。", "Could not read song library lyrics. No backup was created. Check that the data drive is accessible, then try again.", "ライブラリの歌詞を読み込めなかったため、バックアップを作成しませんでした。データドライブにアクセスできることを確認してから、もう一度お試しください。", "곡 보관함의 가사를 읽을 수 없어 백업을 만들지 않았습니다. 데이터 드라이브에 접근할 수 있는지 확인한 뒤 다시 시도하세요.", "无法读取歌曲库歌词，未创建备份文件。请确认数据磁盘可访问后重试。"],
     'backup.exportPrivacy': ["備份 ZIP 未加密，包含你儲存的歌曲筆記。請勿把完整備份當成問題回報附件。", "The backup ZIP is not encrypted and includes saved song notes. Do not attach the full backup to a bug report.", "バックアップ ZIP は暗号化されておらず、保存した曲のメモも含まれます。不具合報告にバックアップ全体を添付しないでください。", "백업 ZIP은 암호화되지 않으며 저장한 곡 메모를 포함합니다. 문제를 신고할 때 전체 백업을 첨부하지 마세요.", "备份 ZIP 未加密，包含你保存的歌曲笔记。请勿把完整备份当作问题反馈附件。"],
+    'backup.cancelUnconfirmed': ["目前無法確認已取消。重新啟動前，請先排除檔案占用或權限問題，再按一次取消。", "Could not confirm cancellation of the scheduled restore. Before restarting, resolve any file locks or permission issues and try the cancel button below again.", "復元予約を取り消せたか確認できません。再起動する前に、ファイルの使用状況とアクセス権を確認し、下の取り消しボタンをもう一度押してください。", "복원 예약이 취소되었는지 확인할 수 없습니다. 다시 시작하기 전에 파일 사용 또는 권한 문제를 해결하고 아래 취소 버튼을 다시 누르세요.", "目前无法确认是否已取消。请在重启前解决文件占用或权限问题，再点一次取消。"],
     'christmas.cards.title': ["聖誕卡", "Christmas Cards", "クリスマスカード", "크리스마스 카드", "圣诞卡"],
     'christmas.cards.recipient': ["收卡人", "Recipient", "受取人", "받는 사람", "收卡人"],
     'christmas.cards.recipientPlaceholder': ["選擇或輸入名字", "Choose or enter a name", "名前を選ぶか入力", "이름을 선택하거나 입력", "选择或输入名字"],

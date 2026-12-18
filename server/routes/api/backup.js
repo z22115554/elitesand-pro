@@ -192,7 +192,7 @@ function createBackupRouter(options = {}) {
       res.json(result);
     } catch (err) {
       log.error('取消排程還原失敗', err);
-      res.status(500).json({ ok: false, code: 'BACKUP_CANCEL_FAILED', error: '無法取消還原排程。' });
+      res.status(500).json({ ok: false, code: 'BACKUP_CANCEL_FAILED', error: '目前無法確認已取消。重新啟動前，請先排除檔案占用或權限問題，再按一次取消。' });
     }
   });
 

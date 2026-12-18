@@ -247,9 +247,17 @@ function getPendingRestoreStatus({ dataDir, fsImpl = fs } = {}) {
 
 /** 取消已排程的還原。 */
 function cancelPendingRestore({ dataDir, fsImpl = fs } = {}) {
-  const { pendingDir } = pathsFor(dataDir);
+  const { pendingDir, planFile, archiveFile } = pathsFor(dataDir);
   const existed = fsImpl.existsSync(pendingDir);
   safeRemove(pendingDir, { fsImpl });
+  // 啟動時兩檔都在才會套用。刪除可能只完成一半；existsSync 的 false 也可能只是無權讀取。
+  const missing = (file) => {
+    try { fsImpl.lstatSync(file); return false; }
+    catch (err) { return err?.code === 'ENOENT'; }
+  };
+  if (!missing(planFile) && !missing(archiveFile)) {
+    throw new Error('無法確認已移除換機還原排程');
+  }
   return { ok: true, cancelled: existed };
 }
 
