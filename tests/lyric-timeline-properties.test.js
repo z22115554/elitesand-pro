@@ -181,6 +181,57 @@ test('late romanization attaches by original text and timestamp after a song cha
   }
 });
 
+test('Drift rewinds only future segments in the same line, tolerating clock jitter outside fast mode', () => {
+  let drift;
+  const killed = new Set();
+  const node = () => ({
+    style: {}, children: [], setAttribute() {},
+    appendChild(el) { this.children.push(el); },
+    querySelectorAll(s) { return this.children.filter(el => s === '*' || s === '.' + el.className); },
+  });
+  const each = (els, fn) => (Array.isArray(els) ? els : [els]).forEach(fn);
+  const set = (els, pose) => each(els, el => Object.assign(el.style, pose));
+  vm.runInNewContext(source('lyric-template-drift.js'), {
+    document: { createElement: node }, LyricTemplateSettings: { STAGE_SAFE: [] },
+    LyricTemplates: { register(t) { drift = t; } },
+    LyricMotion: {
+      clamp: (x, min, max) => Math.min(max, Math.max(min, x)),
+      layoutViewport: () => ({ width: 640 }), measureCharOffsets: s => [0, s.length * 120],
+      splitSentenceSegments: () => ['AB', 'CD'], ensureWordTimings: () => [],
+    },
+    gsap: { set, to: set, killTweensOf: els => each(els, el => killed.add(el)) },
+  });
+  const root = node();
+  const ctx = { getLyrics: () => [{ text: 'ABCD', time: 1000 }, { text: 'E', time: 5000 }], isFastMode: () => false };
+  drift.mount(root, ctx);
+  drift.onLineChange(-1, 0, ctx);
+  const stack = root.children[0].children[0];
+  const [a, b] = stack.children;
+  const frame = (ms, fast = false) => drift.onFrame(ms, { ...ctx, isFastMode: () => fast });
+  frame(2749);
+  assert.equal(b.style.opacity, 0);
+  frame(2750); // second half starts at 3000, with the original 250 ms lead
+  assert.equal(b.style.opacity, 1);
+  frame(2251);
+  assert.equal(b.style.opacity, 1);
+  frame(2750);
+  frame(2250);
+  assert.equal(b.style.opacity, 0);
+  assert.ok(killed.has(b) && b.children.every(el => killed.has(el) && el.style.opacity === 0));
+  assert.ok(!killed.has(a) && a.children.every(el => !killed.has(el)));
+  assert.equal(a.style.opacity, 1);
+  frame(2750);
+  assert.equal(b.style.duration, 0.55);
+  assert.equal(b.style.opacity, 1);
+  frame(2749, true);
+  assert.equal(b.style.opacity, 0);
+  frame(2750, true);
+  assert.equal(b.style.opacity, 1);
+  assert.equal(b.style.duration, 0);
+  assert.equal(stack.children[0], a);
+  assert.equal(stack.children[1], b);
+});
+
 function prompterFixture({ loadFont = async () => ({ family: 'LocalInternal' }) } = {}) {
   const styles = new Map();
   const stored = new Map([['es-prompter-appearance', '{"showRomaji":true}']]);

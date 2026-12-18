@@ -270,10 +270,30 @@
     }
   }
 
+  function hideFutureSegment(seg) {
+    // 只退回這段的初始姿態；尚未跑到的延遲 tween 也不能讓它自行浮現。
+    gsap.killTweensOf(seg.el);
+    gsap.killTweensOf(seg.el.querySelectorAll('*'));
+    gsap.set(seg.el, { opacity: 0, y: seg.isAccent ? 22 : 18 });
+    gsap.set(seg.allSpans, { opacity: 0 });
+    for (const c of seg.charEls) {
+      gsap.set(c.el, { y: c.baseY + 10, scale: 1 });
+      c.lastBucket = -1;
+    }
+    if (seg.beatLine) gsap.set(seg.beatLine, { opacity: 0, scaleX: 0 });
+    seg.visible = false;
+  }
+
   function updateSegments(timeMs, snap) {
     for (const seg of currentSegments) {
-      if (!seg.visible && timeMs >= seg.startMs - 250) revealSegment(seg, snap);
+      const enterAt = seg.startMs - 250;
+      // 同句回跳不經 onSeek。快拖直接對齊，其餘沿用 karaoke.js 的 500ms 回擺容忍。
+      if (seg.visible && timeMs < enterAt && (snap || seg.lastMs - timeMs >= 500)) {
+        hideFutureSegment(seg);
+      }
+      if (!seg.visible && timeMs >= enterAt) revealSegment(seg, snap);
       if (!seg.visible) continue;
+      seg.lastMs = timeMs;
 
       // 逐字脈衝：只掃時間窗附近的字（遠離窗口的凍結在基線，不逐幀重寫）
       for (const c of seg.charEls) {
