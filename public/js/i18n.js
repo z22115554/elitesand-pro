@@ -2001,6 +2001,8 @@
     'home.songKeyUnknown': ['無法判定', 'Unknown', '判定できません', '판별 불가', '无法判定'],
     'home.songKeyFfmpegMissing': ['FFmpeg 無法使用', 'FFmpeg unavailable', 'FFmpeg が使えません', 'FFmpeg 사용 불가', 'FFmpeg 无法使用'],
     'home.songKeyFfmpegHint': ['請到設定 › 總覽檢查或補裝 FFmpeg', 'Check or install FFmpeg in Settings › Overview', '設定 › 概要で FFmpeg を確認またはインストール', '설정 › 개요에서 FFmpeg 확인 또는 설치', '请到设置 › 总览检查或安装 FFmpeg'],
+    'home.songKeyRetry': ['重新分析', 'Analyze again', '再分析', '다시 분석', '重新分析'],
+    'home.songKeyRetryFailed': ['未能重新啟動調性分析，請再試一次。', 'Could not restart key analysis. Try again.', 'キーの分析を再開できませんでした。もう一度お試しください。', '키 분석을 다시 시작하지 못했습니다. 다시 시도해 주세요.', '未能重新启动调性分析，请再试一次。'],
     'home.songKeyAudioMissing': ['音檔遺失', 'Audio file missing', '音声ファイルがありません', '오디오 파일 없음', '音频文件丢失'],
     'home.songKeyAudioHint': ['請先在歌曲庫補回原音檔', 'Restore the audio file from the song library first', '先に曲ライブラリで音声ファイルを復元', '곡 라이브러리에서 오디오 파일을 먼저 복구하세요', '请先在歌曲库补回原音频文件'],
     'home.songKeyOriginal': ['原調 {key}', 'Original {key}', '原曲キー {key}', '원키 {key}', '原调 {key}'],

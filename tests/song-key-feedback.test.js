@@ -65,6 +65,73 @@ test('a cached missing-audio HTTP reply is actionable on mobile, without startin
   assert.equal(p.timers.size, 0);
 });
 
+function retryFixture() {
+  const key = {}, note = {}, calls = [], requests = [], events = new Map(), socket = new Map();
+  const button = { addEventListener(event, fn) { this[event] = fn; } };
+  const root = {
+    classList: { add() {}, remove() {} }, setAttribute() {}, removeAttribute() {}, closest: () => null,
+    querySelector: (selector) => selector.includes('"value"') ? key : note,
+  };
+  vm.runInNewContext(source, {
+    window: {
+      SongKeyFormat: format, I18n: { t: (id) => i18n.catalogs['zh-TW'][id] ?? id },
+      addEventListener: (id, listener) => events.set(id, listener),
+    },
+    document: { getElementById: (id) => ({ 'song-key': root, 'song-key-retry': button })[id] || null },
+    SocketClient: { on: (id, listener) => socket.set(id, listener) },
+    fetch: async (url, options) => {
+      calls.push([url, options.method || 'GET']);
+      return { json: async () => ({ status: 'failed', code: 'FFMPEG_MISSING' }) };
+    },
+    PinAuth: { fetchWithPin: (url, options) => new Promise((resolve) => requests.push({
+      url, options, answer: (data) => resolve({ json: async () => data }),
+    })) },
+    AbortController, AbortSignal, setTimeout: () => 1, clearTimeout() {},
+  });
+  const load = (id) => events.get('track:loaded')({ detail: { track: { id } } });
+  const update = (id, info) => socket.get('song-key:update')({ trackId: id, ...info });
+  return { key, note, button, calls, requests, load, update };
+}
+
+test('修好 FFmpeg 可以對同首明確再分析；第二次點擊與晚到的佇列回覆不覆蓋原調', async () => {
+  const p = retryFixture();
+  p.load('a');
+  await flush();
+  assert.equal(p.button.hidden, false);
+  assert.deepEqual(p.calls, [['/api/song-keys/a', 'GET']]);
+  const first = p.button.click();
+  assert.equal(p.button.disabled, true);
+  await p.button.click();
+  assert.equal(p.requests.length, 1);
+  assert.equal(p.requests[0].url, '/api/song-keys/a/analyze');
+  assert.equal(p.requests[0].options.method, 'POST');
+  p.update('a', ready);
+  p.requests[0].answer({ status: 'queued' });
+  await first;
+  assert.equal(p.key.textContent, 'C');
+  assert.equal(p.button.hidden, true);
+});
+
+test('換歌取消舊調性重試；目前元件仍失敗時可再按，不會自動重試', async () => {
+  const p = retryFixture();
+  p.load('a');
+  await flush();
+  const first = p.button.click();
+  p.load('b');
+  await flush();
+  assert.equal(p.requests[0].options.signal.aborted, true);
+  p.requests[0].answer(ready);
+  await first;
+  assert.match(p.key.textContent, /FFmpeg/);
+  const second = p.button.click();
+  p.requests[1].answer({ status: 'failed', code: 'FFMPEG_MISSING' });
+  await second;
+  assert.equal(p.requests.length, 2);
+  assert.equal(p.requests[1].url, '/api/song-keys/b/analyze');
+  assert.equal(p.button.hidden, false);
+  assert.equal(p.button.disabled, false);
+});
+
 test('the five locales distinguish missing FFmpeg and audio from an inconclusive result', async () => {
   const messages = new Set();
   for (const locale of i18n.LOCALES) {

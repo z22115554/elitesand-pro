@@ -31,7 +31,7 @@
     return fallback;
   }
 
-  function attach({ root, valueEl, pitchSlider, pitchReset, showOriginal = true }) {
+  function attach({ root, valueEl, pitchSlider, pitchReset, retryEl, showOriginal = true }) {
     const Format = window.SongKeyFormat;
     if (!root || !Format) return null;
     const keyEl = root.querySelector('[data-song-key="value"]');
@@ -46,6 +46,8 @@
     let pollTimer = 0;
     let polls = 0;
     let requested = false;
+    let retry = null;
+    let retryFailed = false;
 
     const shift = () => {
       if (!valueEl) return 0;
@@ -56,6 +58,10 @@
     function render() {
       root.hidden = !trackId;
       if (!trackId) return;
+      if (retryEl) {
+        retryEl.hidden = !canRetryKey();
+        retryEl.disabled = !!retry;
+      }
       root.classList.remove('is-pending', 'is-unknown', 'is-ambiguous');
       let text = '';
       let note = '';
@@ -93,6 +99,7 @@
       }
       if (shiftNote?.appliedShift != null && shiftNote.appliedShift !== shift()) shiftNote = null;
       if (shiftNote) note = tr(shiftNote.key, shiftNote.getVars?.(), '');
+      if (retryFailed && canRetryKey()) note = tr('home.songKeyRetryFailed', null, '未能重新啟動調性分析，請再試一次。');
       if (keyEl) keyEl.textContent = text;
       if (noteEl) { noteEl.textContent = note; noteEl.hidden = !note; }
       if (tips.length) root.title = tips.join('、'); else root.removeAttribute('title');
@@ -227,6 +234,38 @@
       schedulePoll();
     }
 
+    function canRetryKey() {
+      return !!retryEl && state?.status === 'failed' && state.code === 'FFMPEG_MISSING';
+    }
+
+    retryEl?.addEventListener('click', async () => {
+      if (!canRetryKey() || !trackId || retry || typeof PinAuth === 'undefined'
+        || root.closest('[inert]') || window.PlayerMode?.isActive?.()) return;
+      const request = { token: ++token, controller: new AbortController() };
+      retry = request;
+      retryFailed = false;
+      clearTimeout(pollTimer);
+      polls = 0;
+      render();
+      try {
+        const res = await PinAuth.fetchWithPin('/api/song-keys/' + encodeURIComponent(trackId) + '/analyze', {
+          method: 'POST',
+          cache: 'no-store',
+          signal: AbortSignal.any([request.controller.signal, AbortSignal.timeout(8000)]),
+        });
+        const result = await res.json().catch(() => null);
+        if (request.token !== token) return;
+        if (!['queued', 'processing', 'ready', 'failed'].includes(result?.status)) { retryFailed = true; return; }
+        requested = true;
+        state = result;
+        schedulePoll();
+      } catch (_) {
+        if (request.token === token) retryFailed = true;
+      } finally {
+        if (retry === request) { retry = null; render(); }
+      }
+    });
+
     function setTrack(id, itemId, reloaded = false) {
       const next = id != null && id !== '' ? String(id) : null;
       const nextEntry = itemId != null && itemId !== '' ? String(itemId) : null;
@@ -236,6 +275,9 @@
       clearShift();
       if (!songChanged) { render(); return; }
       token += 1;
+      retry?.controller.abort();
+      retry = null;
+      retryFailed = false;
       trackId = next;
       state = null;
       polls = 0;
@@ -260,7 +302,7 @@
       SocketClient.on('song-key:update', (update) => {
         if (!update || update.trackId !== trackId) return;
         // 已完成的推播比先前送出的查詢新，舊回覆不能把畫面倒回等待或失敗。
-        if (update.status === 'ready') token += 1;
+        if (update.status === 'ready' || (retry && update.status === 'failed')) token += 1;
         state = { status: update.status, result: update.result || null, code: update.code };
         clearTimeout(pollTimer);
         render();
@@ -281,6 +323,7 @@
   if (liveRoot) {
     const live = attach({
       root: liveRoot, valueEl: document.getElementById('pitch-value'),
+      retryEl: document.getElementById('song-key-retry'),
       pitchSlider: document.getElementById('pitch-slider'), pitchReset: document.getElementById('pitch-reset'),
     });
     if (live) {
