@@ -364,6 +364,33 @@ function songNameFixture() {
   return { ...f, accepted, searched, metadata, reasons, send };
 }
 
+for (const status of ['CANCELED', 'FULFILLED']) {
+  test(`new chat requests respect the scheduled ${status} retry after the original TTL`, async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+    const f = songNameFixture();
+    const request = f.service.pendingRequests.get(f.id);
+    request.createdAt -= 30 * 60 * 1000;
+    if (status === 'FULFILLED') request.importResult = { success: true, title: request.title };
+    f.service.helix = async (_endpoint, options) => {
+      f.calls.push(options.body.status);
+      return f.calls.length === 1 ? response(429, { message: 'rate limited' }) : response(200);
+    };
+    await assert.rejects(f.service.expireRequest(f.id), /rate limited/);
+    t.mock.timers.tick(1000);
+    await f.send('!點歌 稻香');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.accepted.length, 1);
+    assert.deepEqual(f.calls, [status]);
+    assert.equal(f.service.pendingRequests.has(f.id), true);
+
+    t.mock.timers.tick(59000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(f.calls, [status, status]);
+    assert.equal(f.service.pendingRequests.has(f.id), false);
+    assert.equal(f.service.pendingRequests.has(f.accepted[0].requestId), true);
+  });
+}
+
 test('chat accepts a Unicode song name as the same cancellable pending request as a URL', async () => {
   const f = songNameFixture();
   await f.send('！點歌  稻香');

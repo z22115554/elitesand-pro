@@ -484,6 +484,8 @@ module.exports = {
     const now = Date.now();
     const cutoff = now - REQUEST_TTL_MS;
     for (const [id, request] of this.pendingRequests) {
+      // 逾時或結算失敗已另排重試，別讓其他觀眾的新點歌提早觸發。
+      if (Number.isFinite(request.expiresAt) && request.expiresAt > now) continue;
       if (request.createdAt < cutoff) {
         this.expireRequest(id, request)
           .catch((err) => log.warn(`Twitch 點歌逾時處理失敗：${err.message}`));
