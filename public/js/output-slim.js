@@ -186,15 +186,17 @@
       });
       tabs.forEach((tab) => { tab.sec.classList.toggle('oslim-tab-off', tab.key !== key); });
     }
-    // 搜尋單位：樣式縮圖一張一張比，其他是每個欄位／開關列，「哪裡不對？」分組裡也逐欄比
+    // 縮圖逐一比對；縮圖同頁的預設與工具也要搜，不能把整個縮圖容器當成單一結果。
     function units(sec) {
-      const cards = sec.querySelectorAll('.lyric-template-card, .setlist-layout-card');
-      if (cards.length) return Array.from(cards);
-      const list = [];
+      const cards = Array.from(sec.querySelectorAll('.lyric-template-card, .setlist-layout-card'));
+      const list = [...cards];
       Array.from(sec.children).forEach((child) => {
-        if (child.classList.contains('oslim-section-head')) return;
+        if (child.classList.contains('oslim-section-head') || cards.some((card) => child === card || child.contains(card))) return;
         if (child.classList.contains('oslim-intent')) {
-          Array.from(child.querySelector('.oslim-intent-body').children).forEach((n) => list.push(n));
+          list.push(...child.querySelector('.oslim-intent-body').children);
+        } else if (child.classList.contains('oslim-section-foot')) {
+          // 檢查預設卡片本身的 hidden，不把空的外框算作命中。
+          list.push(...child.children);
         } else list.push(child);
       });
       return list;
