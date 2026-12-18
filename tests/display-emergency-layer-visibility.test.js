@@ -40,6 +40,51 @@ function fixture({isPreview=false,withBackground=true,currentOffsetMs=0,firstLin
   snapshot:box.snapshot,background:box.applyBackgroundSettings,body,metronomeEl,metronomeCountdown,lyricsContainer,obsProgressFill,
   backgroundEl,counts,shown:()=>metronomeEl.set.has('metronome-visible')};
 }
+function emergencyControl(file) {
+ const code=fs.readFileSync(path.join(__dirname,'../public/js',file),'utf8');
+ const start=code.indexOf('  function renderEmergencyButton()');
+ const click=code.indexOf("dom.btnEmergency.addEventListener('click'",start);
+ const end=code.indexOf('\n  });',click);
+ assert.ok(start>=0 && click>start && end>click);
+ const events=new Map(),button=node(),sent=[];
+ let online=true;
+ button.classList.toggle=(key,on)=>on?button.set.add(key):button.set.delete(key);
+ button.setAttribute=(key,value)=>{button[key]=value;};
+ button.addEventListener=(key,handler)=>{button[key]=handler;};
+ const SocketClient={
+  on:(key,handler)=>events.set(key,handler),
+  send(event){ if(!online)return false; sent.push(event); return true; },
+ };
+ vm.runInNewContext('let isEmergencyHidden=false;\n'+code.slice(start,end+'\n  });'.length),
+  {dom:{btnEmergency:button},window:{I18n:{t:key=>key}},SocketClient});
+ return {button,sent,emit:event=>events.get(event)(),connect:value=>{online=value;}};
+}
+test('desktop follows emergency broadcasts without echoing them, then asks for the opposite action',()=>{
+ const {button,sent,emit}=emergencyControl('app.js');
+ emit('emergency:hide');
+ assert.equal(button['aria-pressed'],'true');
+ assert.equal(button.textContent,'home.emergencyActive');
+ assert.deepEqual(sent,[]);
+ button.click();
+ assert.deepEqual(sent,['emergency:show']);
+ emit('emergency:show');
+ assert.equal(button['aria-pressed'],'false');
+ assert.equal(button.textContent,'home.emergency');
+ button.click();
+ assert.deepEqual(sent,['emergency:show','emergency:hide']);
+});
+for(const name of ['app.js','controller.js'])test(name+': known unsent hide or restore does not flip the next action',()=>{
+ const {button,sent,connect}=emergencyControl(name);
+ connect(false);button.click();
+ assert.equal(button.set.has('active'),false);
+ connect(true);button.click();
+ assert.equal(button.set.has('active'),true);
+ connect(false);button.click();
+ assert.equal(button['aria-pressed'],'true');
+ connect(true);button.click();
+ assert.equal(button['aria-pressed'],'false');
+ assert.deepEqual(sent,['emergency:hide','emergency:show']);
+});
 test('while emergency-hidden, a real animation frame cannot restore the metronome; unrelated frame work continues',()=>{
  const f=fixture();
  f.frame();assert.equal(f.shown(),true);

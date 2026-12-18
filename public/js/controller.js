@@ -773,14 +773,10 @@
   }
 
   dom.btnEmergency.addEventListener('click', () => {
-    isEmergencyHidden = !isEmergencyHidden;
+    const hidden = !isEmergencyHidden;
+    if (SocketClient.send(hidden ? 'emergency:hide' : 'emergency:show') === false) return;
+    isEmergencyHidden = hidden;
     renderEmergencyButton();
-
-    if (isEmergencyHidden) {
-      SocketClient.send('emergency:hide');
-    } else {
-      SocketClient.send('emergency:show');
-    }
   });
 
   // ═══════════════════════════════════════════

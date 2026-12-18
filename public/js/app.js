@@ -353,15 +353,20 @@
     btn.textContent = window.I18n ? window.I18n.t(key) : btn.textContent;
   }
 
-  dom.btnEmergency.addEventListener('click', () => {
-    isEmergencyHidden = !isEmergencyHidden;
+  // 手機或另一個面板按下時，伺服器會直接廣播，不一定另發 state:sync。
+  function syncEmergencyButton(hidden) {
+    if (hidden === isEmergencyHidden) return;
+    isEmergencyHidden = hidden;
     renderEmergencyButton();
+  }
 
-    if (isEmergencyHidden) {
-      SocketClient.send('emergency:hide');
-    } else {
-      SocketClient.send('emergency:show');
-    }
+  SocketClient.on('emergency:hide', () => syncEmergencyButton(true));
+  SocketClient.on('emergency:show', () => syncEmergencyButton(false));
+
+  dom.btnEmergency.addEventListener('click', () => {
+    const hidden = !isEmergencyHidden;
+    if (SocketClient.send(hidden ? 'emergency:hide' : 'emergency:show') === false) return;
+    syncEmergencyButton(hidden);
   });
 
   // 「已對時」標記（清單「對」格、準備區按鈕）。伺服器只發給控制端。
@@ -457,10 +462,7 @@
       }
       dom.romanizationMode.value = mode;
     }
-    if (state.emergencyHide !== isEmergencyHidden) {
-      isEmergencyHidden = state.emergencyHide;
-      renderEmergencyButton();
-    }
+    if (typeof state.emergencyHide === 'boolean') syncEmergencyButton(state.emergencyHide);
     if (Array.isArray(state.playedEntryIds)) {
       playedEntryIds = new Set(state.playedEntryIds.filter((entryId) => typeof entryId === 'string' && entryId));
     }
