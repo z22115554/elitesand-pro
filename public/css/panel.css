@@ -2227,11 +2227,11 @@ a.candidate-source { color: var(--text); }
 .library-list.is-grid .lib-actions .lib-separate,
 .library-list.is-grid .lib-actions .lib-separate-preview { flex: 1 1 0; max-width: none; text-align: center; }
 .library-list.is-grid .lib-actions .lib-separate.is-making { color: var(--accent-ink); opacity: 1; }
-/* 伴奏製作中：封面變成進度條（由左往右填滿），右上角可取消 */
-.lib-cover-progress { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(11, 11, 10, 0.72); }
+/* 伴奏製作中：封面變成進度條（由左往右填滿），取消鈕放在勾選框下方，讓開手把和右上角的移除鈕 */
+.lib-cover-progress { position: absolute; inset: 0; padding: 0 6px 0 36px; display: flex; align-items: center; justify-content: center; background: rgba(11, 11, 10, 0.72); }
 .lib-cover-progress-fill { position: absolute; left: 0; top: 0; bottom: 0; width: var(--p, 0%); background: color-mix(in srgb, var(--accent) 38%, transparent); transition: width 0.3s linear; }
 .lib-cover-progress-text { position: relative; font-family: var(--font-mono); font-size: 18px; font-weight: 600; color: #fff; text-shadow: 0 1px 2px #000; }
-.lib-cover-cancel { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 2px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 12px; cursor: pointer; }
+.lib-cover-cancel { position: absolute; top: 30px; left: 6px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 2px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 12px; cursor: pointer; }
 .lib-cover-cancel:hover { background: var(--danger); }
 .library-list.is-grid .lib-actions .lib-remove,
 .library-list.is-grid .lib-actions .lib-playlist-add,

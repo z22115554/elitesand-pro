@@ -69,3 +69,38 @@ test('different songs still submit independently, and manual retry after a faile
   await f.click(1,a);
   assert.equal(f.paths.length,3);
 });
+
+test('media grid pointer can cancel separation without opening remove, and remove stays accessible', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30_000,
+}, async t => {
+  const { chromium } = require('playwright');
+  const executablePath = process.env.ELITESAND_TEST_BROWSER;
+  const browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', route => route.abort());
+  await page.setContent('<div class="lib-panel" style="width:392px"><div id="library-list" class="library-list"></div></div>');
+  const root = join(__dirname, '../public');
+  for (const name of ['base.css', 'panel.css']) await page.addStyleTag({ path: join(root, 'css', name) });
+  await page.addScriptTag({ path: join(root, 'js/shared-utils.js') });
+  await page.evaluate(() => {
+    window.actions = [];
+    window.SocketClient = { on(name, fn) { if (name === 'library:list') window.renderList = fn; } };
+    window.AiSeparation = {
+      subscribe() {}, get: id => id === 'queued' ? { stage: 'queued', queuePosition: 1 } : null,
+      async cancel(id) { window.actions.push('cancel:' + id); return true; },
+    };
+    window.PanelConfirm = { async request() { window.actions.push('remove'); return false; } };
+  });
+  await page.addScriptTag({ content: s });
+  await page.evaluate(() => window.renderList([
+    { id: 'demo', title: 'Demo', separationStatus: 'processing' },
+    { id: 'queued', title: 'Queue' },
+  ]));
+  for (const selector of ['[data-id="demo"] .lib-cover-cancel', '[data-id="queued"] .lib-cover-cancel', '[data-id="demo"] .lib-cover-tools .lib-remove']) {
+    const box = await page.locator(selector).boundingBox();
+    assert.ok(box);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  }
+  assert.deepEqual(await page.evaluate(() => window.actions), ['cancel:demo', 'cancel:queued', 'remove']);
+});
