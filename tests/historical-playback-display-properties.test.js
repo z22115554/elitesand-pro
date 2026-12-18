@@ -881,6 +881,36 @@ test('the registered template settings clear old data while preserving freshly s
   }
 });
 
+test('forward dialogue jumps only build the retained solo bubbles and keep the live entrance', () => {
+  const { template, context } = motionTemplate('typewriter', { requestAnimationFrame: (fn) => fn() });
+  const holder = fakeNode();
+  const lines = Array.from({ length: 160 }, (_, i) => ({ time: i * 2000, text: '歌詞' + i }));
+  const ctx = { getLyrics: () => lines, kernel: context.LyricMotion };
+  template.mount(holder, ctx);
+  template.onLyricsLoaded();
+  const root = holder.children[0];
+  const append = root.appendChild;
+  let added = 0;
+  root.appendChild = function (node) { added++; append.call(this, node); };
+  const labels = () => root.children.map((bubble) => bubble.children[0].children.map((c) => c.textContent).join(''));
+
+  template.onFrame(0, ctx);
+  added = 0;
+  template.onFrame(lines[145].time + 10, ctx);
+  assert.equal(added, 16);
+  assert.deepEqual(labels(), lines.slice(130, 146).map((line) => line.text));
+  assert.doesNotMatch(root.children.at(-1).className, /tw-in/);
+  const sides = root.children.map((node) => node.className.split(' ')[1]);
+  template.onSeek(lines[145].time + 10, ctx);
+  assert.deepEqual(root.children.map((node) => node.className.split(' ')[1]), sides);
+  template.onFrame(lines[2].time, ctx);
+  assert.deepEqual(labels(), lines.slice(0, 3).map((line) => line.text));
+  added = 0;
+  template.onFrame(lines[3].time, ctx);
+  assert.equal(added, 1);
+  assert.deepEqual(labels(), lines.slice(0, 4).map((line) => line.text));
+});
+
 test('KTV and dialogue bubbles preserve overlapping voices after forward play and backwards seeking', () => {
   const choose = randomFor(0x2a679788);
   const ktv = ktvFixture();

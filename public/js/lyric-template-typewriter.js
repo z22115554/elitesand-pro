@@ -368,6 +368,8 @@
     if (force || idx < topIdx()) { rebuild(lines, idx, kernel, t); maybePlaceStickers(lines, t); return; }
 
     let cur = topIdx();
+    // 單聲部往後跳時，更早的泡泡同幀就會被 prune；保留末句彈入和合唱原本的配對順序。
+    if (mode !== 'duet' && idx - cur > KEEP) cur = idx - KEEP;
     while (cur < idx) {
       cur += 1;
       // 補配：上一顆泡泡（cur-1）跟這句其實是「同時雙聲部」，只是補上一顆時這句還沒到
