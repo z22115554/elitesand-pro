@@ -4,7 +4,7 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
 const source = readFileSync(join(__dirname, '../public/js/media-library.js'), 'utf8');
-const action = source.indexOf("  document.getElementById('lib-batch-practice')?.addEventListener");
+const action = source.indexOf("  document.getElementById('lib-batch-backing')?.addEventListener");
 const after = source.indexOf('  if (btnRefresh)', action);
 const bar = source.indexOf('  function renderBatchBar()');
 const afterBar = source.indexOf('  // 套用搜尋過濾', bar);
@@ -16,7 +16,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function fixture(backing) {
+function fixture(backing, target = 'lib-batch-practice') {
   const ready = deferred();
   const guide = deferred();
   const items = ['one', 'two'].map(id => ({ id }));
@@ -27,19 +27,20 @@ function fixture(backing) {
   const barEl = { classList: { toggle() {} } };
   const ctx = createContext({
     cache: items, viewCache: items, selectedIds, practiceBatch: null, wordBatch: null,
-    document: { getElementById: id => id === 'lib-batch-practice' ? button : id === 'lib-batch' ? barEl : null },
+    document: { getElementById: id => id === target ? button : id === 'lib-batch' ? barEl : null },
     window: {
       AiSeparation: { ensureReady: () => { calls.push('ready'); return ready.promise; } },
       AutoSync: { syncTrack: async id => { calls.push('sync:' + id); return { ok: false }; } },
       PracticePrep: { prepare: async id => { calls.push('prepare:' + id); return guide.promise; } },
     },
+    PinAuth: { fetchWithPin: url => { calls.push(url); return guide.promise; } },
     hasBacking: () => backing,
     selectedItems: () => items.filter(x => selectedIds.has(x.id)),
     clearSelection: () => { selectedIds.clear(); ctx.renderBatchBar(); },
     tx: key => key, tr: key => key, toast: (key, type) => calls.push('toast:' + type), applyView() {},
   });
   // Run the real action and toolbar without any AI, sockets or song data.
-  const state = source.match(/^  let practiceBatchPreparing = .*$/m)?.[0] || '';
+  const state = source.match(/^  let (?:practiceBatchPreparing|backingBatchSubmitting) = .*$/gm)?.join('\n') || '';
   const toolbar = (source.match(/^  const librarySelectionIds = .*$/m)?.[0] || '') + '\n' + source.slice(bar, afterBar);
   runInContext(state + '\n' + toolbar + source.slice(action, after), ctx);
   return { ready, guide, calls, button, selectedIds, click: () => click({ currentTarget: button }), refresh: () => ctx.renderBatchBar() };
@@ -80,4 +81,39 @@ test('after processing starts, Stop still finishes only the current song', async
   f.guide.resolve(true);
   await a;
   assert.deepEqual(f.calls, ['sync:one','prepare:one','toast:success']);
+});
+
+test('backing batch retains one owner through readiness, toolbar refresh and pending requests', async () => {
+  const f = fixture(false, 'lib-batch-backing');
+  const first = f.click();
+  f.refresh();
+  const checking = f.button.disabled;
+  const second = f.click();
+  f.ready.resolve(true);
+  await new Promise(setImmediate);
+  f.refresh();
+  const sending = f.button.disabled;
+  const third = f.click();
+  f.guide.resolve({ ok: true, json: async () => ({ ok: true }) });
+  await Promise.all([first, second, third]);
+  assert.deepEqual(f.calls, ['ready', '/api/library/one/separate', '/api/library/two/separate', 'toast:success']);
+  assert.ok(checking && sending);
+  assert.equal(f.selectedIds.size, 0);
+  assert.equal(f.button.disabled, true);
+});
+
+test('backing batch releases the control on declined or failed checks and permits a fresh try', async () => {
+  for (const reject of [false, true]) {
+    const f = fixture(false, 'lib-batch-backing');
+    const run = f.click();
+    if (reject) f.ready.reject(new Error('unavailable')); else f.ready.resolve(false);
+    await run;
+    assert.equal(f.button.disabled, false);
+    assert.deepEqual([...f.selectedIds], ['one', 'two']);
+    assert.deepEqual(f.calls, reject ? ['ready', 'toast:error'] : ['ready']);
+    f.ready.promise = Promise.resolve(true);
+    f.guide.resolve({ ok: true, json: async () => ({ ok: true }) });
+    await f.click();
+    assert.deepEqual(f.calls.slice(-4), ['ready', '/api/library/one/separate', '/api/library/two/separate', 'toast:success']);
+  }
 });

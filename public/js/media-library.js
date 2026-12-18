@@ -53,6 +53,7 @@
   // 歌曲庫篩選（2026-09-27 改版 P4）：all／no-lyrics／backing／no-backing
   let filterMode = 'all';
   const selectedIds = new Set(); // 多選批次：媒體庫 id（字串）
+  let backingBatchSubmitting = false;
   let practiceBatchPreparing = false;
   let practiceBatch = null;       // 批次建練唱音軌進行中：{ stop }
   let wordBatch = null;           // 批次升級逐字歌詞進行中：{ stop }
@@ -340,7 +341,7 @@
     if (countEl) countEl.textContent = n ? tx('library.batch.selected', { count: n }) : '';
     ['lib-batch-queue', 'lib-batch-backing', 'lib-batch-clear'].forEach((id) => {
       const btn = document.getElementById(id);
-      if (btn) btn.disabled = n === 0;
+      if (btn) btn.disabled = n === 0 || (id === 'lib-batch-backing' && backingBatchSubmitting);
     });
     // 練唱音軌批次跑的時候選取已清掉，按鈕要留著讓人按「停止」
     const practiceBtn = document.getElementById('lib-batch-practice');
@@ -1264,15 +1265,27 @@
   // 製作伴奏：先確認 AI 元件就緒（安裝流程在 AiSeparation 內），再逐首送出；伺服器一次只跑一首，其餘排隊
   document.getElementById('lib-batch-backing')?.addEventListener('click', async (event) => {
     const btn = event.currentTarget;
+    if (backingBatchSubmitting) return;
     const items = selectedItems().filter((it) => !hasBacking(it) && it.separationStatus !== 'processing');
     if (!items.length) { toast(tx('library.batch.nothingToBack'), 'info'); return; }
+    // 元件檢查可能共用同一個 Promise；送出期間佇列通知也會重畫工具列。
+    backingBatchSubmitting = true;
+    btn.disabled = true;
+    try {
+      await submitBackingBatch(items);
+    } finally {
+      backingBatchSubmitting = false;
+      btn.disabled = selectedIds.size === 0;
+    }
+  });
+
+  async function submitBackingBatch(items) {
     try {
       if (!await window.AiSeparation.ensureReady()) return;
     } catch (error) {
       toast(tr(`無法準備 AI 伴奏元件：${error.message}`), 'error');
       return;
     }
-    btn.disabled = true;
     let started = 0;
     let failed = 0;
     for (const item of items) {
@@ -1293,7 +1306,7 @@
     toast(tx(failed ? 'library.batch.backingPartial' : 'library.batch.backingStarted', { count: started, failed }), failed ? 'error' : 'success');
     clearSelection();
     applyView();
-  });
+  }
 
   // 升級成逐字歌詞：一次一首請伺服器重新搜尋，線上有同一首的逐字版才換（伺服器端會跳過手動歌詞、
   // 本來就是逐字的歌、以及內容對不上的結果）。跑的時候再按一次＝做完這首就停。
