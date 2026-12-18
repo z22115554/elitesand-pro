@@ -6,7 +6,7 @@
  *
  * 安全原則：
  * - 每條路由一律掛 requirePin（鐵則 15）。
- * - stage-restore 與 cancel-restore 額外限本機桌面 loopback（手機遙控器不可覆寫桌面資料）。
+ * - 還原排程、取消和接手套用桌面瀏覽器偏好只允許本機 loopback（手機遙控不會消耗桌面還原資料）。
  * - 播放中（直播模式或播放模式）禁止 stage-restore，回 409 stop_playback_first。
  * - 還原不會在執行中覆寫任何檔案，而是暫存至 pending-backup-restore/，等下次啟動前套用。
  */
@@ -87,13 +87,14 @@ function createBackupRouter(options = {}) {
     try {
       const summary = inspectCurrentData({ dataDir });
       const restore = getPendingRestoreStatus({ dataDir });
+      const isLoopback = isLoopbackAddress(getClientAddress(req));
       res.json({
         ok: true,
         summary,
         pendingRestore: restore.pending ? restore.plan : null,
         lastRestoreResult: restore.lastResult,
-        pendingClientPrefs: restore.pendingClientPrefs,
-        isLoopback: isLoopbackAddress(getClientAddress(req)),
+        pendingClientPrefs: isLoopback ? restore.pendingClientPrefs : null,
+        isLoopback,
       });
     } catch (err) {
       log.error('讀取備份狀態失敗', err);
@@ -197,7 +198,7 @@ function createBackupRouter(options = {}) {
   });
 
   // ─── 面板套用完待套用瀏覽器偏好後清除旗標 ───
-  router.post('/backup/ack-client-prefs', requirePin, (req, res) => {
+  router.post('/backup/ack-client-prefs', requirePin, requireLoopback, (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
       const dismissLastResult = req.body?.dismissLastResult === true;

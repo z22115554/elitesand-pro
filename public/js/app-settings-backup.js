@@ -67,6 +67,7 @@
   let stagedCandidateBuffer = null;
   let stagedCandidatePreview = null;
   let lastRestoreToastedAt = null;
+  let dismissedRemoteRestoreAt = null;
   let isLoopbackClient = true;
   let statusRequest = 0;
   let cancelWarning = null;
@@ -259,6 +260,10 @@
       return;
     }
     const key = result.appliedAt || 'shown';
+    if (!isLoopbackClient && key === dismissedRemoteRestoreAt) {
+      lastResultBox.hidden = true;
+      return;
+    }
     if (result.ok) {
       const c = result.counts || {};
       const parts = [`上次換機還原已完成（${formatTime(result.appliedAt)}）：歌曲 ${c.songs || 0} 首、歌詞 ${c.lyrics || 0} 份。`];
@@ -299,7 +304,7 @@
       if (restorePickBtn) restorePickBtn.disabled = !isLoopbackClient;
       renderSummary(data.summary);
       renderPending(data.pendingRestore);
-      if (data.pendingClientPrefs) {
+      if (isLoopbackClient && data.pendingClientPrefs) {
         await applyPendingClientPrefsIfAny(data.pendingClientPrefs);
       }
       if (request === statusRequest) renderLastResult(data.lastRestoreResult);
@@ -472,6 +477,12 @@
   }
 
   async function handleDismissLastResult() {
+    if (!isLoopbackClient) {
+      // 區網面板只收起自己的提示，不移除本機面板尚未看過的還原結果。
+      dismissedRemoteRestoreAt = lastRestoreToastedAt;
+      if (lastResultBox) lastResultBox.hidden = true;
+      return;
+    }
     try {
       await fetchApi('/api/backup/ack-client-prefs', {
         method: 'POST',

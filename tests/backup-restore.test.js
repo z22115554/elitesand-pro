@@ -940,6 +940,7 @@ test('backup status resumed after the preference acknowledge cannot restore an o
   assert.equal(f.toasts.length, 0);
 });
 
+<<<<<<< HEAD
 
 const QUICK_SLOTS = 'elitesand.quickTemplates.v1';
 const TEMPLATE_MEMORY = 'elitesand.templateMemory.v1';
@@ -1092,3 +1093,80 @@ test('換機 ACK：只有明確關通知並保留偏好時才延後，舊呼叫�
   }
 });
 
+=======
+test('desktop-owned restore preferences remain pending until the desktop panel confirms them', t => {
+  const srcDir = makeTempDir('elitesand-backup-preferences-src-');
+  const dstDir = makeTempDir('elitesand-backup-preferences-dst-');
+  t.after(() => { safeRemove(srcDir); safeRemove(dstDir); });
+  seedSampleSourceData(srcDir);
+  const { buffer } = createBackupBuffer({
+    dataDir: srcDir, appVersion: '1.3.4', clientPrefs: { 'vk-theme': 'light' },
+  });
+  assert.equal(stageRestore({ dataDir: dstDir, buffer, currentAppVersion: '1.3.4' }).ok, true);
+  assert.equal(applyPendingRestoreIfNeeded({ dataDir: dstDir, appVersion: '1.3.4' }).ok, true);
+
+  const router = createBackupRouter({ dataDir: dstDir, requirePin: (_req, _res, next) => next() });
+  // Unit-test the authorization decision directly; there is no socket or LAN traffic in this test.
+  function evaluatePolicy(method, pathname, client) {
+    const action = router.stack.find(layer => layer.route?.path === pathname && layer.route.methods[method]).route;
+    let code = 200, payload;
+    const req = { method: method.toUpperCase(), socket: { remoteAddress: client }, body: {} };
+    const res = {
+      set() { return this; }, status(value) { code = value; return this; },
+      json(value) { payload = value; return this; },
+    };
+    let i = 0;
+    const next = () => action.stack[i++].handle(req, res, next);
+    next();
+    return { code, payload };
+  }
+  const remote = evaluatePolicy('get', '/backup/status', '203.0.113.5');
+  assert.equal(remote.code, 200);
+  assert.equal(remote.payload.isLoopback, false);
+  assert.equal(remote.payload.summary.songCount, 2, 'read-only backup summary still works');
+  assert.equal(remote.payload.pendingClientPrefs, null);
+  assert.equal(evaluatePolicy('post', '/backup/ack-client-prefs', '203.0.113.5').code, 403);
+  assert.equal(getPendingRestoreStatus({ dataDir: dstDir }).pendingClientPrefs.prefs['vk-theme'], 'light');
+
+  for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+    const desk = evaluatePolicy('get', '/backup/status', address);
+    assert.equal(desk.code, 200);
+    assert.equal(desk.payload.isLoopback, true);
+    assert.equal(desk.payload.pendingClientPrefs.prefs['vk-theme'], 'light');
+  }
+  assert.equal(evaluatePolicy('post', '/backup/ack-client-prefs', '::ffff:127.0.0.1').payload.ok, true);
+  assert.equal(getPendingRestoreStatus({ dataDir: dstDir }).pendingClientPrefs, null);
+});
+
+test('a remote panel hides its restore notice locally without changing desktop preferences', async () => {
+  const f = createBackupStatusPanel();
+  f.respond('status', {
+    isLoopback: false, summary: { songCount: 2 },
+    lastRestoreResult: { ok: true, appliedAt: '2026-01-01T00:00:00Z', counts: { songs: 2 } },
+  });
+  await f.tick();
+  assert.equal(f.node('backup-restore-pick-btn').disabled, true);
+  assert.equal(f.node('backup-last-result-box').hidden, false);
+  assert.match(f.node('backup-current-summary').textContent, /歌曲 2 首/);
+  await f.node('backup-dismiss-result-btn').click();
+  assert.equal(f.node('backup-last-result-box').hidden, true);
+  assert.equal(f.pending.some(({ route }) => route.endsWith('/ack-client-prefs')), false);
+  assert.equal(f.writes.size, 0);
+
+  const reconnect = f.reauth();
+  f.respond('status', {
+    isLoopback: false, lastRestoreResult: { ok: true, appliedAt: '2026-01-01T00:00:00Z', counts: { songs: 2 } },
+  });
+  await reconnect;
+  assert.equal(f.node('backup-last-result-box').hidden, true, 'reauth does not reopen a previously dismissed notice');
+  assert.equal(f.toasts.length, 1);
+
+  const nextRestore = f.reauth();
+  f.respond('status', {
+    isLoopback: false, lastRestoreResult: { ok: true, appliedAt: '2026-01-01T00:01:00Z', counts: { songs: 3 } },
+  });
+  await nextRestore;
+  assert.equal(f.node('backup-last-result-box').hidden, false, 'a different restore is still visible');
+  assert.equal(f.toasts.length, 2);
+});
+>>>>>>> 2709e82d (fix: 換機還原僅由本機面板套用瀏覽器偏好 [skip ci])
