@@ -807,6 +807,49 @@ test('Mirror highlights simultaneous and clipped or zero-duration glyphs at thei
   }
 });
 
+test('OBS preview offsets axes with no spare background size and clears them after transforms change', async () => {
+  const backdrop = fakeNode(), wrap = fakeNode(), toggle = fakeNode();
+  Object.assign(wrap, {
+    isConnected: true, offsetParent: {}, clientWidth: 640,
+    getBoundingClientRect: () => ({ width: 640, height: 360, top: 0, bottom: 360 }),
+    querySelector: (sel) => sel === '.obs-live-backdrop' ? backdrop : sel === '.obs-live-toggle' ? toggle : null,
+  });
+  let transform, next, now = 0;
+  const obs = {
+    on: noop, isConnected: () => true, DISPLAY_SOURCE: 'lyrics',
+    async request(type) {
+      if (type === 'GetCurrentProgramScene') return { currentProgramSceneName: 'Studio' };
+      if (type === 'GetVideoSettings') return { baseWidth: 1920, baseHeight: 1080 };
+      if (type === 'GetSceneItemList') return { sceneItems: [{ sourceName: 'lyrics', inputKind: 'browser_source' }] };
+      if (type === 'GetSceneItemTransform') return { sceneItemTransform: transform };
+      if (type === 'GetSourceScreenshot') return { imageData: 'frame' };
+      return {};
+    },
+  };
+  vm.runInNewContext(read('obs-live-backdrop.js'), {
+    window: { ObsWs: obs, innerHeight: 720, addEventListener: noop },
+    document: { visibilityState: 'visible', addEventListener: noop,
+      querySelectorAll: (sel) => sel === '.obs-preview-wrap' ? [wrap] : [] },
+    localStorage: { getItem: () => null }, Date: { now: () => now },
+    setTimeout(fn) { next = fn; return 1; }, clearTimeout: noop,
+  });
+  const place = async (positionX, positionY, width, height, rotation = 0) => {
+    transform = { alignment: 5, positionX, positionY, width, height, rotation, sourceWidth: 960, sourceHeight: 540 };
+    now += 4000;
+    await next();
+    const { backgroundSize, backgroundPosition, transform: shift } = backdrop.style;
+    return [backgroundSize, backgroundPosition, shift];
+  };
+  assert.deepEqual(await place(480, -270, 1920, 1080), ['100% 100%', '0% 0%', 'translate(-25%, 25%)']);
+  assert.deepEqual(await place(-240, 270, 1920, 540), ['100% 200%', '0% 50%', 'translate(12.5%, 0%)']);
+  assert.deepEqual(await place(240, 270, 960, 1080), ['200% 100%', '25% 0%', 'translate(0%, -25%)']);
+  assert.deepEqual(await place(480, 270, 960, 540), ['200% 200%', '50% 50%', '']);
+  await place(-240, 270, 1920, 1080);
+  assert.deepEqual(await place(0, 0, 1920, 1080), ['100% 100%', '0% 0%', '']);
+  await place(480, -270, 1920, 1080);
+  assert.deepEqual(await place(480, -270, 1920, 1080, 30), ['100% 100%', '0 0', '']);
+});
+
 test('OBS passes signed offsets and bubble appearance through unchanged at different source sizes', () => {
   const choose = randomFor(0xa31ce043);
   const { sanitizeLyricPosition, templateDefaults } = require('../public/js/lyric-template-defaults');

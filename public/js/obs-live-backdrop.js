@@ -199,6 +199,10 @@
     if (!backdrop) return;
     const rect = state.rects.get(target.path);
     const { w: cw, h: ch } = state.canvas;
+    // 與畫布同寬／高的軸沒有 background-position 的百分比餘量，改平移底圖本身。
+    const tx = rect && rect.w === cw ? -rect.x / cw * 100 : 0;
+    const ty = rect && rect.h === ch ? -rect.y / ch * 100 : 0;
+    backdrop.style.transform = tx || ty ? `translate(${tx}%, ${ty}%)` : '';
     backdrop.style.backgroundImage = `url("${imageData}")`;
     if (rect) {
       // 把整張截圖放大到「我們的來源剛好填滿預覽」，再移到來源的位置
