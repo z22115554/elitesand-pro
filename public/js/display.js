@@ -572,9 +572,11 @@
     isControllerPlaying = false;
     audioDuration = 0;
     updateProgressBar(0);
+    currentTrackData = null;
+    sectionAwareLastApplied = null;
+    syncTrackMetaDataset(null);
     // hard：整首播完，連歌詞來源一起清掉並停時鐘，殘留的一幀 onFrame 也不會把最後一句畫回來
     KaraokeEngine.clearDisplay({ hard: true });
-    if (window.DisplayAudioViz) window.DisplayAudioViz.setTrack(null); // 音波背景跟著淡出
     hideMetronome();
   });
 

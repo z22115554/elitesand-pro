@@ -41,7 +41,8 @@ function setup() {
     currentTrackData: null, sectionAwareLastApplied: null, obsProgressFill,
     previewSampleActive: false, isControllerPlaying: false, audioDuration: 0,
     currentOffsetMs: 0, syncTimeMs: 0, lastSyncTimestamp: 0,
-    syncTrackMetaDataset() {}, hideMetronome() {}, applySectionAwareTemplate() {},
+    displayPositionKnown: false, savedMetadata: null,
+    syncTrackMetaDataset(meta) { context.savedMetadata=meta; }, hideMetronome() {}, applySectionAwareTemplate() {},
   });
   context.window = context;
   vm.runInContext(read('shared-utils.js'), context);
@@ -51,12 +52,13 @@ function setup() {
   vm.runInContext([
     grab("  function updateProgressBar", "  // ─── Socket 事件處理"),
     grab("  SocketClient.on('play:track'", '  // 歌詞時間同步'),
-    grab("  SocketClient.on('lyrics:romanized'", "  SocketClient.on('offset:update'"),
+    grab("  SocketClient.on('lyrics:romanized'", "  // Phase 7: 變速更新"),
   ].join('\n'), context);
   const visible = (el = active) => el.textContent + el.children.map(visible).join('');
   return {
     send: (event, data) => handlers.get(event)(data),
     frame: (ms) => k.update(ms),
+    metadata: () => context.savedMetadata,
     playing: () => context.isControllerPlaying,
     length: () => k.getLyrics().length,
     visible,
@@ -122,4 +124,18 @@ test('paused OBS progress follows the seek and clears when selecting or stopping
   assert.equal(f.progress(), 'scaleX(0.25)');
   f.send('play:stop');
   assert.equal(f.progress(), 'scaleX(0)');
+});
+
+const trio = {
+  id:'A', title:'A song', artist:'A performer', autoplay:false,
+  parsedLyrics: [{time:0,text:'opening'},{time:2500,text:'first'},{time:5000,text:'second'},{time:7500,text:'third'}],
+};
+test('an explicit stop retires metadata before closing the current template',()=>{
+  const f=setup();
+  f.send('play:track',trio);
+  assert.equal(f.metadata().id,'A');
+  f.send('play:stop');
+  assert.equal(f.metadata(),null);
+  f.send('play:track',{...trio,id:'B'});
+  assert.equal(f.metadata().id,'B');
 });
