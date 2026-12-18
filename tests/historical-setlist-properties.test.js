@@ -346,6 +346,44 @@ function overlay({ width = 460, height = 320, OpenCC } = {}) {
   };
 }
 
+test('the Now Playing board updates same-song title glyphs in place before and after marquee setup', () => {
+  const converter = { Converter: () => text => text.replace(/远/g, '遠') };
+  for (const wrapped of [false, true]) {
+    const client = overlay({ OpenCC: converter });
+    const current = { id: 'same-song', entryId: 'same-row', title: '远方', artist: '', playing: false };
+    const snapshot = { layout: 'now-playing', current, currentTrackStarted: true };
+    client.receive('setlist:update', snapshot);
+    const slot = client.element('#np-slot');
+    const card = slot.children[0];
+    const title = card.children.find(node => node.className === 'np-strip').children.find(node => node.className === 'np-title');
+    assert.equal(title.textContent, '遠方');
+
+    // Wire up the real nodes for the selectors this fixture otherwise lazily stubs.
+    function useNode(parent, selector, node) {
+      const previous = parent.querySelector;
+      parent.querySelector = query => query === selector ? node : previous.call(parent, query);
+    }
+    useNode(slot, '.np-card:not(.is-leaving)', card);
+    useNode(card, '.np-title', title);
+    let titleText = title;
+    if (wrapped) {
+      titleText = { className: 'sl-mq', textContent: title.textContent };
+      title.textContent = '';
+      title.appendChild(titleText);
+    }
+    useNode(title, ':scope > .sl-mq', wrapped ? titleText : null);
+
+    client.receive('lyric-settings:update', { convertTraditional: false });
+    assert.equal(titleText.textContent, '远方');
+    client.receive('state:sync', { lyricSettings: { convertTraditional: true } });
+    assert.equal(titleText.textContent, '遠方');
+    client.receive('setlist:update', { ...snapshot, current: { ...current, ja: true } });
+    assert.equal(titleText.textContent, '远方');
+    assert.deepEqual(slot.children, [card], 'same row must not replay a card transition');
+    if (wrapped) assert.deepEqual(title.children, [titleText], 'keep the mounted marquee wrapper');
+  }
+});
+
 test('setlist restore merges shared, scene, and per-template layers with field validation and a stable save round trip', () => {
   const { ONE_TIME_FIX_NAMES } = require('../server/services/state-migrations');
   const random = randomFrom(0x850511dc);

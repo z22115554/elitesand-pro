@@ -1576,6 +1576,12 @@
       if (eyeText) eyeText.textContent = lastLabels.nowPlaying.replace(/^[▶►]\s*/, '');
       const idle = live.querySelector('.np-idle');
       if (idle) idle.textContent = npIdleText();
+      // 同一首的歌名會因簡轉繁／日文判定而改字，沿用跑馬燈的包裝元素，不重播卡片轉場。
+      if (cur) {
+        const title = live.querySelector('.np-title');
+        const titleText = title?.querySelector(':scope > .sl-mq') || title;
+        if (titleText && titleText.textContent !== cur.title) titleText.textContent = cur.title;
+      }
       // 歌手那一行可能後來才多出調性（分析完成、變調），同一首歌不重建卡片，就地換字
       const artist = live.querySelector('.np-artist');
       if (artist && cur) { artist.textContent = cur.artist || ''; artist.hidden = !cur.artist; }
