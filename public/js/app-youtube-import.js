@@ -165,8 +165,11 @@
         if (result.added < data.tracks.length) warnings.unshift(t('import.localPlaylistPartlyAdded', { added: result.added, total: data.tracks.length }));
         // The server's playlist broadcast gives these entries their real IDs.
         const addedEntryId = result.tracks?.[0]?.entryId;
-        if (state.currentTrackIndex === -1 && addedEntryId
-          && state.playlist.some(track => track.entryId === addedEntryId)) AppShared.playTrack(0, false);
+        if (state.currentTrackIndex === -1 && addedEntryId) {
+          // 單曲播完也可能沒有目前曲；只待命本批首個已確認的列，不重播清單開頭。
+          const index = state.playlist.findIndex(track => track.entryId === addedEntryId);
+          if (index >= 0) AppShared.playTrack(index, false);
+        }
       } else {
         warnings.unshift(t('import.localPlaylistUnconfirmed'));
       }

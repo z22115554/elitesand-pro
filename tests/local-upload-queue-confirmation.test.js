@@ -16,7 +16,7 @@ function part(s, from, to) {
 }
 
 const file = { name: 'synthetic.mp3', size: 7, lastModified: 1 };
-function fixture({ upload, dropAck = null, limit = 2, starting = [] } = {}) {
+function fixture({ upload, dropAck = null, limit = 2, starting = [], beforeAck } = {}) {
   const sent = [], plays = [], notices = [], progress = [];
   const state = { playlist: [...starting], currentTrackIndex: starting.length ? 0 : -1 };
   const playState = { playlist: [...starting] };
@@ -57,6 +57,7 @@ function fixture({ upload, dropAck = null, limit = 2, starting = [] } = {}) {
     sent.push(type);
     if (dropAck === 'DISCONNECTED') { cb?.(null, { code: dropAck }); return; }
     handlers.get(type)(tracks, (ack) => {
+      beforeAck?.(state, ack);
       if (dropAck) cb?.(null, { code: dropAck });
       else cb?.(ack);
     });
@@ -114,6 +115,29 @@ test('lost acknowledgement never retries even when the queue was updated; full s
   assert.deepEqual(confirmed.plays, [[0, false]]);
   assert.equal(confirmed.localMarkupRenders(), 0);
   assert.deepEqual(confirmed.notices, []);
+});
+
+test('local upload after playback ended cues the first accepted new row, not an earlier copy of that song', async () => {
+  const past = { id: 'file-fixture', entryId: 'past' };
+  const f = fixture({ starting: [past], limit: 2 });
+  f.state.currentTrackIndex = -1;
+  await f.run();
+  assert.deepEqual(f.state.playlist.map(row => row.entryId), ['past', 'assigned-0']);
+  assert.deepEqual(f.plays, [[1, false]]);
+  assert.deepEqual(f.notices, [['import.localPlaylistPartlyAdded:1/2', 'warning']]);
+});
+
+test('standby follows the acknowledged local row if moved, without replacing a selection or falling back', async () => {
+  async function run(beforeAck) {
+    const f = fixture({ starting: [{ id: 'old', entryId: 'past' }], limit: 3, beforeAck });
+    f.state.currentTrackIndex = -1;
+    await f.run();
+    return f.plays;
+  }
+  assert.deepEqual(await run(state => { state.playlist.push(...state.playlist.splice(1, 1)); }), [[2, false]]);
+  assert.deepEqual(await run(state => { state.playlist.splice(1, 1); }), []);
+  assert.deepEqual(await run(state => { state.currentTrackIndex = 0; }), []);
+  assert.deepEqual(await run((_state, ack) => { delete ack.tracks; }), []);
 });
 
 test('unknown upload result and explicit per-file rejection are separated without exposing raw details', async () => {
