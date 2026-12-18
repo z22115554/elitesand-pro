@@ -248,3 +248,52 @@ test('換一組演出：面板選項列（文字PV 才顯示、五種語言、�
   assert.match(extras, /jizuraVariationField\.hidden = settings\.template !== 'jizura'/);
   assert(fs.readFileSync(path.join(ROOT, 'public/js/output-slim.js'), 'utf8').includes("'jizura-variation-field'"));
 });
+
+test('換一組演出：無曲不能改上一首，舊回覆仍屬於原曲，換到新曲照常可用', () => {
+  const handlers = {}, controls = {}, requests = [];
+  for (const name of ['field', 'current', 'next', 'reset']) {
+    controls['jizura-variation-' + name] = { addEventListener(type, fn) { this[type] = fn; } };
+  }
+  const a = { id: 'a', jizuraSalt: 17 }, b = { id: 'b', jizuraSalt: 8 };
+  let live = a;
+  const next = controls['jizura-variation-next'], reset = controls['jizura-variation-reset'];
+  const window = {
+    VKState: { getCurrentTrack: () => live },
+    AppShared: { state: { playlist: [a, b] } },
+    addEventListener(type, fn) { handlers[type] = fn; },
+  };
+  const SocketClient = {
+    on(type, fn) { handlers[type] = fn; },
+    sendWithCallback(type, data, ack) {
+      assert.equal(type, 'track-jizura-salt:set');
+      requests.push({ ...data, ack });
+    },
+  };
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'public/js/jizura-variation.js'), 'utf8'), {
+    document: { getElementById: (id) => controls[id] }, window, SocketClient,
+  });
+  const load = (track) => handlers['track:loaded']({ detail: { track } });
+  load(a);
+  next.click();
+  live = null;
+  handlers['track:unloaded']();
+  assert.equal(controls['jizura-variation-current'].textContent, 'jizura.variationNoTrack');
+  assert.equal(reset.hidden, true);
+  live = b;
+  load(b);
+  requests[0].ack({ ok: true, trackId: 'a', salt: 18 });
+  handlers['track:unloaded'](); // 延遲的通知不可解除新歌的控制
+  assert.equal(a.jizuraSalt, 18);
+  assert.equal(b.jizuraSalt, 8);
+  assert.equal(next.disabled, false);
+  next.click();
+  requests[1].ack({ ok: true, trackId: 'b', salt: 9 });
+  live = null;
+  reset.click(); // 畫面還沒更新也不能送
+  window.AppShared.state.playlist = [];
+  handlers['playlist:update']?.([]);
+  handlers['state:sync']?.({ playlist: [], currentTrack: null });
+  assert.equal(next.disabled, true);
+  assert.equal(reset.hidden, true);
+  assert.deepEqual(requests.map(r => [r.trackId, r.salt]), [['a', 18], ['b', 9]]);
+});

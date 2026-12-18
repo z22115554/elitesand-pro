@@ -25,12 +25,23 @@
     return state && Array.isArray(state.playlist) ? state.playlist : [];
   }
 
+  // 變化號屬於歌曲，不是單一清單列。以面板真正載入的歌曲為準，舊通知不可改到別首。
+  let active = false;
+  function isCurrentSong() {
+    const id = window.VKState?.getCurrentTrack?.()?.id;
+    return !!trackId && id != null && String(id) === trackId;
+  }
+  function syncAvailability() {
+    if (active !== isCurrentSong()) render();
+  }
+
   function render() {
-    current.textContent = !trackId ? t('jizura.variationNoTrack')
+    active = isCurrentSong();
+    current.textContent = !active ? t('jizura.variationNoTrack')
       : salt ? t('jizura.variationNth', { n: salt + 1 }) : t('jizura.variationOriginal');
-    nextButton.disabled = !trackId || pending;
-    resetButton.hidden = !salt;
-    resetButton.disabled = !trackId || pending;
+    nextButton.disabled = !active || pending;
+    resetButton.hidden = !active || !salt;
+    resetButton.disabled = !active || pending;
   }
 
   function apply(id, value) {
@@ -41,7 +52,7 @@
   }
 
   function send(value) {
-    if (!trackId || pending || typeof SocketClient === 'undefined') return;
+    if (!isCurrentSong() || pending || typeof SocketClient === 'undefined') return;
     const id = trackId;
     pending = true;
     render();
@@ -61,7 +72,11 @@
     salt = track && Number.isInteger(track.jizuraSalt) && track.jizuraSalt > 0 ? track.jizuraSalt : 0;
     render();
   });
+  window.addEventListener('track:unloaded', syncAvailability);
   if (typeof SocketClient !== 'undefined') {
+    // 清空清單、移除最後一首不一定有 track:unloaded。
+    SocketClient.on('playlist:update', syncAvailability);
+    SocketClient.on('state:sync', syncAvailability);
     SocketClient.on('track-jizura-salt:update', (data) => {
       if (!data || typeof data.trackId !== 'string') return;
       apply(data.trackId, data.salt);
