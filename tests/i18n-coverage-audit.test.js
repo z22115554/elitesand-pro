@@ -19,6 +19,17 @@ function assertTranslates(text) {
   i18n.setLocale('zh-TW', { persist: false, updateQuery: false });
 }
 
+test('遙控器與提詞器只翻譯歌名的空白提示，不覆寫已載入的曲名', () => {
+  for (const [file, id] of [['controller.html', 'track-title'], ['prompter.html', 'pt-np-title']]) {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+    const title = html.match(new RegExp('<div([^>]* id="' + id + '"[^>]*)>([^]*?)</div>'));
+    assert.ok(title, file + ' 找不到曲名');
+    // 播放器設 textContent 後子節點會移除；下一次 I18n.apply 不應再翻譯容器本身。
+    assert.doesNotMatch(title[1], /\sdata-i18n=/);
+    assert.match(title[2], /data-i18n="player\.noTrack"/);
+  }
+});
+
 test('歌詞拖放提示改字後，翻譯要跟著對得上', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const hint = html.match(/<div class="sub m-0">(拖放 [^<]+覆蓋目前歌詞)<\/div>/);
