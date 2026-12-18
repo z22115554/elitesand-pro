@@ -1260,6 +1260,7 @@ test('playlist backups restore a deliberately set zero lyric offset without rein
 });
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 test('a successful live playlist replacement unloads previous audio and output exactly once',()=>{
   for (const source of ['playlist:import','playlist:import-saved']) {
     for (const stage of ['playing','paused','standby','empty']) {
@@ -1338,3 +1339,34 @@ test('經典 OBS 歌單只變播放狀態時保留捲動軌道；改曲目、目
   assert.notEqual(queues()[0], beforeResize);
 });
 >>>>>>> a384e55e (fix: keep Classic setlist scrolling through a play-state toggle [skip ci])
+=======
+test('the dedicated OBS Now Playing board keeps a song in standby until its first real start', () => {
+  const title = 'Standby title';
+  const current = { id: 'standby-song', entryId: 'standby-row', title, playing: false };
+  const base = { layout: 'now-playing', current, songs: [], upcoming: [{ title }] };
+  function read(snapshot) {
+    const client = overlay();
+    client.receive('setlist:update', snapshot);
+    return { client, cards: client.element('#np-slot').children };
+  }
+  for (const idleLayout of [undefined, null, 'same']) {
+    const standby = read({ ...base, idleLayout, currentTrackStarted: false });
+    assert.equal(standby.client.html.dataset.layout, 'now-playing');
+    assert.equal(standby.cards.length, 1);
+    assert.equal(standby.cards[0].className, 'np-card is-idle');
+    const blank = read({
+      ...base, idleLayout, currentTrackStarted: false,
+      styles: { 'now-playing': { nowIdleShow: false } },
+    });
+    assert.equal(blank.cards.length, 0, 'do not replace an intentionally empty board with a pending title');
+  }
+  for (const currentTrackStarted of [true, undefined]) {
+    const pausedOrLegacy = read({ ...base, currentTrackStarted });
+    assert.equal(pausedOrLegacy.cards.length, 1);
+    assert.equal(pausedOrLegacy.cards[0].className, 'np-card', 'a started pause and legacy snapshots keep the song');
+  }
+  const alternate = read({ ...base, idleLayout: 'classic', currentTrackStarted: false });
+  assert.equal(alternate.client.html.dataset.layout, 'classic');
+  assert.equal(alternate.client.element('#cl-now').hidden, true);
+});
+>>>>>>> 39652dc3 (fix: keep the live Now Playing board idle until playback starts [skip ci])

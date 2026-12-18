@@ -1824,7 +1824,7 @@
         if (!trackStarted) {
           data = { ...data, current: { id: 'preview-song', entryId: 'preview-song', title: t('settings.setlist.previewSampleSong', { n: 1 }), playing: true }, currentTrackStarted: true };
         }
-      } else if (activity === 'idle' || (!trackStarted && idleLayout)) {
+      } else if (activity === 'idle' || !trackStarted) {
         // 待命的曲目已經由伺服器排進 upcoming，避免同時顯示為「正在播放」。
         data = { ...data, current: null };
         if (idleLayout && Object.hasOwn(LAYOUTS, idleLayout)) {
