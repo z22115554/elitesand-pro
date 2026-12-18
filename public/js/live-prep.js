@@ -260,11 +260,14 @@
       }
     }
     if (isCurrent) {
-      // 拖曳中（或暫停時剛點過）用指標位置畫播放線，播放中則跟著實際播放時間
+      // 只有拖曳預覽跟著指標；放開後，進度條或快捷鍵也可能已改變暫停位置。
       const playing = !!(AppShared.isPlaying && AppShared.isPlaying());
-      const sec = waveDrag.active || (!playing && waveDrag.sec != null)
-        ? waveDrag.sec
-        : (typeof state.lastPlayTimeMs === 'number' ? state.lastPlayTimeMs / 1000 : null);
+      let sec = typeof state.lastPlayTimeMs === 'number' ? state.lastPlayTimeMs / 1000 : null;
+      if (waveDrag.active) sec = waveDrag.sec;
+      else if (!playing) {
+        const paused = AppShared.getPausedWaveSeconds ? AppShared.getPausedWaveSeconds() : waveDrag.sec;
+        if (Number.isFinite(paused)) sec = paused;
+      }
       if (sec != null) {
         ctx.fillStyle = text;
         ctx.fillRect(Math.round(secToX(sec)), 0, Math.max(1, Math.round(2 * dpr)), h);
@@ -399,6 +402,10 @@
     select,
     targetId: () => { const t = targetTrack(); return t ? t.id : null; },
     render: scheduleRender,
+    refreshPausedSeek(track) {
+      if (!track || waveDrag.active || track !== targetTrack() || waveCache.get(track.id)?.status !== 'ok') return;
+      drawWave();
+    },
   };
 
   render();

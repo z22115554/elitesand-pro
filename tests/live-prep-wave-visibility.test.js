@@ -6,6 +6,62 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/js/live-prep.js'), 'utf8');
 
+test('暫停後從主條或快捷鍵定位只重畫一次，先前的波形落點不會黏住', () => {
+  const playback = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const wave = source.slice(source.indexOf('  function drawWave()'), source.indexOf('  // 波形可以點'));
+  const api = source.slice(source.indexOf('  window.LivePrep = {'), source.lastIndexOf('  render();'));
+  const get = name => playback.match(new RegExp('  function ' + name + '\\([^]*?\\n  }'))[0];
+  const position = playback.match(/  AppShared\.getPausedWaveSeconds = [^]*?\n  }/)?.[0] || '';
+  const track = { id: 'A', entryId: 'a' }, other = { id: 'A', entryId: 'b' };
+  const state = { currentTrackIndex: 0, playlist: [track, other], lastPlayTimeMs: 800 };
+  const calls = [], packets = [], cursors = [], waveDrag = { active: false, sec: 5 };
+  const waveCache = new Map([['A', { status: 'ok', data: { peaks: [80], duration: 25 } }]]);
+  const canvas = { clientWidth: 100, clientHeight: 30, getContext: () => ({
+    clearRect() {},
+    fillRect(x, y, width, h) { if (width === 2 && h === 30) cursors.push(x); },
+  }) };
+  let current = 5;
+  const env = {
+    window: {}, state, isPlaying: false, loadedTrackEntryId: 'a', lastSeekBroadcast: 0, stLoadToken: 4, pausedWaveSeek: null, dom: {},
+    stActive: () => true, stDesiredStartTime: 0, separationActive: false,
+    SoundTouchEngine: { getDuration: () => 25, seek(s) { calls.push(s); current = s; } },
+    SocketClient: { send: k => packets.push(k) }, currentTrackId: () => track.id,
+    AppShared: { isPlaying: () => env.isPlaying, getPlaybackPositionMs: () => current * 1000 },
+    waveCache, waveDrag, waveEls: { canvas, wrap: {} },
+    targetIndex: () => env.target, targetTrack: () => state.playlist[env.target], target: 0,
+    cssVar: (name, fallback) => fallback, requestWave() {}, select() {}, scheduleRender() {},
+  };
+  vm.runInNewContext([get('currentLoadedTrack'), get('applySeek'), get('setCurrentTime'), position, wave, api].join('\n'), env);
+  env.applySeek(.72, false);
+  assert.deepEqual(cursors, []);
+  env.applySeek(.72, true);
+  assert.deepEqual(cursors, [72]);
+  assert.equal(state.lastPlayTimeMs, 800);
+  assert.deepEqual(calls, [18, 18]);
+  assert.deepEqual(packets, ['play:seek', 'lyrics:sync', 'play:seek', 'lyrics:sync']);
+  current = 5; // 舊的音訊回報晚到，不能蓋掉已確認的落點
+  env.drawWave();
+  env.applySeek(.52, true);
+  assert.deepEqual(cursors, [72, 72, 52]);
+  waveDrag.active = true;
+  env.applySeek(.6, true);
+  assert.equal(cursors.length, 3);
+  env.drawWave();
+  assert.equal(cursors.at(-1), 20);
+  waveDrag.active = false;
+  env.target = 1; env.applySeek(.8, true); // 同曲的另一列
+  env.target = 0; env.isPlaying = true; env.applySeek(.4, true);
+  env.isPlaying = false; env.loadedTrackEntryId = 'b'; env.applySeek(.9, true);
+  env.loadedTrackEntryId = 'a'; waveCache.clear(); env.applySeek(.1, true);
+  assert.equal(cursors.length, 4);
+  env.stLoadToken++; // 重載同一列，舊落點失效
+  assert.equal(env.AppShared.getPausedWaveSeconds(), null);
+  env.applySeek(0, true);
+  assert.equal(env.AppShared.getPausedWaveSeconds(), 0);
+  env.setCurrentTime('0:07'); // 播放器已復原到其他位置
+  assert.equal(env.AppShared.getPausedWaveSeconds(), null);
+});
+
 test('preparing a hidden live view does not queue a waveform until the canvas can draw', () => {
   const start = source.indexOf('  function drawWave()');
   const end = source.indexOf('  // 波形可以點', start);

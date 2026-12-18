@@ -782,6 +782,8 @@
 
   let currentOffsetMs = 0; // Phase 5: 當前歌曲 offset
   let lastPlayTimeMs = 0;  // 最新播放位置（ms）；timeupdate 與 SoundTouch 回呼都更新，給「對齊第一句」用
+  // 只給準備區重畫：暫停時工作執行緒不再定時回報，剛下達的跳轉也可能還沒生效。
+  let pausedWaveSeek = null;
   let loadedTrackEntryId = null;
   let practiceSourceEntryId = null;
   let lastRecoverySignature = null;
@@ -1396,6 +1398,7 @@
   }
 
   function updatePlayButton() {
+    if (isPlaying) pausedWaveSeek = null;
     // 以 SVG 切換播放/暫停圖示
     const playIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     const pauseIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
@@ -1672,6 +1675,7 @@
       const dur = SoundTouchEngine.getDuration();
       if (dur) {
         const target = Math.max(0, Math.min(dur, time));
+        if (!isPlaying && pausedWaveSeek?.token === stLoadToken) pausedWaveSeek.seconds = target;
         {
           const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05, 'seek') : undefined;
           SoundTouchEngine.seek(target, wf);
@@ -1852,6 +1856,7 @@
     if (dom.miniProgressThumb) dom.miniProgressThumb.style.left = `${pct}%`;
   }
   function setCurrentTime(text) {
+    pausedWaveSeek = null; // 實際進度、切歌／復原定位或下一次拖曳已接手。
     if (dom.timeCurrent) dom.timeCurrent.textContent = text;
     if (dom.miniTimeCurrent) dom.miniTimeCurrent.textContent = text;
   }
@@ -1892,6 +1897,10 @@
       // 同步推播位置：讓 OBS 顯示端即時跟著移動（暫停時也是）
       SocketClient.send('lyrics:sync', { currentTime: t, duration: dur || 0, seeking: !finalize, trackId: currentTrackId() });
     }
+    if (finalize && !isPlaying && window.LivePrep?.refreshPausedSeek) {
+      pausedWaveSeek = { token: stLoadToken, seconds: t };
+      window.LivePrep.refreshPausedSeek(currentLoadedTrack());
+    }
   }
   // 把一條 track 綁上拖曳跳轉（主/迷你共用；isSeeking 是共享旗標，同時只會有一條在拖）
   function bindSeekTrack(trackEl) {
@@ -1922,6 +1931,10 @@
   bindSeekTrack(dom.miniProgressTrack);
   // 直播頁準備區的波形也當成一條進度條用（live-prep.js）：同一套拖曳跳轉、播放中接著播、同步 OBS
   AppShared.bindSeekTrack = bindSeekTrack;
+  AppShared.getPausedWaveSeconds = () => {
+    if (!pausedWaveSeek || isPlaying || pausedWaveSeek.token !== stLoadToken || !currentLoadedTrack()) return null;
+    return pausedWaveSeek.seconds;
+  };
 
   // 快捷鍵用的相對跳轉：走跟拖進度條同一條路（applySeek），OBS/遙控會一起跟上。
   function seekBy(deltaSeconds) {
