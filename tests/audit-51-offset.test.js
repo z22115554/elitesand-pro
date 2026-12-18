@@ -26,7 +26,7 @@ function loadBrowserScript(file, extraGlobals = {}) {
   return context;
 }
 
-function loadAuditModule(relative, overrides = {}) {
+function loadAuditModule(relative, overrides = {}, clock = {}) {
   const fs = require('fs');
   const path = require('path');
   const vm = require('vm');
@@ -39,7 +39,7 @@ function loadAuditModule(relative, overrides = {}) {
     require: (id) => (Object.hasOwn(overrides, id) ? overrides[id] : realRequire(id)),
     __dirname: path.dirname(filename), __filename: filename,
     Buffer, URL, URLSearchParams, AbortController, console,
-    setTimeout: (fn, ms) => setTimeout(fn, ms).unref(), clearTimeout,
+    setTimeout: clock.setTimeout || ((fn, ms) => setTimeout(fn, ms).unref()), clearTimeout: clock.clearTimeout || clearTimeout,
     process: { env: process.env, platform: process.platform, cwd: () => process.cwd(), on() {} },
   }, { filename });
   return module.exports;
@@ -114,6 +114,44 @@ test('#89 歌詞檔自帶 [offset:] 時，OBS（伺服器）也要套用，重�
   } finally {
     libraryStore.audioExists = realExists;
   }
+});
+
+test('Stream Deck 重置只取消同曲未送的偏移回饋，其他曲與之後的新調整仍可送出', () => {
+  const timers = new Set();
+  const clock = {
+    setTimeout(fn) { timers.add(fn); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+  };
+  const sent = [];
+  const register = loadAuditModule('server/routes/handlers/lyrics.js', {
+    '../../services/lyric-offset-sync': {
+      lyricsKeyFor: () => 'lrclib:lrc',
+      async submitOffset({ videoId, offsetMs }) { sent.push([videoId, offsetMs]); },
+    },
+  }, clock);
+  const { createDeckCommands } = loadAuditModule('server/routes/deck-commands.js', {}, clock);
+  const a = { id: 'a', entryId: 'row-a', lrcOffset: -700 };
+  const ctx = {
+    playState: { currentTrack: a, playlist: [{ ...a, entryId: 'other-a' }, a, { id: 'b' }] },
+    trackOffsets: new Map(), lyricOffsetSyncTimers: new Map(),
+    persistState() {}, broadcastState() {},
+  };
+  const io = { emit() {} };
+  const events = new Map();
+  register(io, { on(name, fn) { events.set(name, fn); } }, ctx);
+  const deck = createDeckCommands(io, ctx);
+  events.get('offset:adjust')({ trackId: 'a', delta: 500 });
+  events.get('offset:set')({ trackId: 'b', offset: 300 });
+  assert.equal(timers.size, 2);
+  assert.equal(deck('offset-reset').ok, true);
+  assert.equal(ctx.playState.currentOffset, -700);
+  assert.deepEqual([...ctx.lyricOffsetSyncTimers.keys()], ['b']);
+  assert.equal(timers.size, 1);
+  assert.equal(deck('offset-reset').ok, true);
+  events.get('offset:adjust')({ trackId: 'a', delta: -100 });
+  for (const fire of timers) fire();
+  assert.deepEqual(sent, [['b', 300], ['a', -800]]);
+  assert.equal(ctx.lyricOffsetSyncTimers.size, 0);
 });
 
 test('#95 手動貼上的 LRC 自帶 [offset:]：伺服器（OBS）也要套用', () => {

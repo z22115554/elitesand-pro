@@ -111,6 +111,12 @@ function createDeckCommands(io, ctx) {
         }
         const trackId = playState.currentTrack.id;
         trackOffsets.delete(trackId);
+        // 與面板 offset:reset 相同：只取消這首尚未送出的社群偏移回饋。
+        const pending = ctx.lyricOffsetSyncTimers?.get(trackId);
+        if (pending) {
+          clearTimeout(pending);
+          ctx.lyricOffsetSyncTimers.delete(trackId);
+        }
         const fileOffset = lrcDefaultOffset(playState.currentTrack);
         if (fileOffset) trackOffsets.set(trackId, fileOffset);
         playState.currentOffset = fileOffset;
