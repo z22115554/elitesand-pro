@@ -76,3 +76,88 @@ test('isRunning() 在從未啟動時回傳 false', () => {
   const provider = new JapaneseG2PProvider();
   assert.equal(provider.isRunning(), false);
 });
+
+function delayedProvider(t) {
+  const { EventEmitter } = require('node:events');
+  const { PassThrough } = require('node:stream');
+  const spawn = t.mock.method(require('node:child_process'), 'spawn', () => Object.assign(new EventEmitter(), {
+    exitCode: null, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+  }));
+  const file = require.resolve('../server/services/japanese-g2p-provider');
+  const original = require.cache[file];
+  delete require.cache[file];
+  try {
+    return new (require(file).JapaneseG2PProvider)();
+  } finally {
+    require.cache[file] = original;
+    spawn.mock.restore();
+  }
+}
+
+test('啟動逾時後真正到達的 ready 只恢復新歌，不補送舊歌', async (t) => {
+  const provider = delayedProvider(t);
+  let expire;
+  const timer = t.mock.method(global, 'setTimeout', fn => { expire = fn; });
+  const first = provider.g2pBatch(['先']);
+  timer.mock.restore();
+  const child = provider.proc;
+  expire();
+  await assert.rejects(first, { code: 'ENGINE_TIMEOUT' });
+  await assert.rejects(provider.g2pBatch(['途中']), { code: 'ENGINE_TIMEOUT' });
+  assert.equal(child.stdin.read(), null);
+  child.stdout.write('{"ready":true,"version":"probe"}\n');
+  assert.equal((await provider.start()).version, 'probe');
+  assert.equal(provider.proc, child);
+  const next = provider.g2pBatch(['後']);
+  await new Promise(resolve => setImmediate(resolve));
+  const sent = JSON.parse(child.stdin.read().toString());
+  assert.deepEqual(sent.texts, ['後']);
+  child.stdout.write(JSON.stringify({ id: sent.id, results: ['later'] }) + '\n');
+  assert.deepEqual(await next, ['later']);
+  assert.equal(child.stdin.read(), null);
+  child.emit('exit', 0);
+});
+
+test('停止後的舊 ready、exit 不能把新程序變成就緒或中止新啟動', async (t) => {
+  const provider = delayedProvider(t);
+  const first = provider.start().then(() => 'ready', err => err.code);
+  const old = provider.proc;
+  const stopped = provider.stop();
+  const next = provider.start();
+  const current = provider.proc;
+  old.stdout.write('{"ready":true,"version":"old"}\n');
+  old.emit('exit', 0);
+  current.stdout.write('{"ready":true,"version":"current"}\n');
+  assert.equal((await next).version, 'current');
+  assert.equal(provider.proc, current);
+  await stopped;
+  assert.equal(await first, 'ENGINE_CRASHED');
+  current.emit('exit', 0);
+});
+
+test('已就緒的舊程序在送出前被停止，舊歌不得寫到新程序', async (t) => {
+  const provider = delayedProvider(t);
+  const ready = provider.start();
+  const old = provider.proc;
+  old.stdout.write('{"ready":true}\n');
+  await ready;
+  const pending = provider.g2pBatch(['old']).then(() => 'answered', err => err.code);
+  const stopped = provider.stop();
+  const next = provider.start();
+  const current = provider.proc;
+  const seen = [];
+  current.stdin.on('data', chunk => {
+    const { id, texts } = JSON.parse(chunk.toString());
+    seen.push(...texts);
+    current.stdout.write(JSON.stringify({ id, results: texts }) + '\n');
+  });
+  current.stdout.write('{"ready":true}\n');
+  await next;
+  const result = await provider.g2pBatch(['current']);
+  old.emit('exit', 0);
+  await stopped;
+  current.emit('exit', 0);
+  assert.equal(await pending, 'ENGINE_CRASHED');
+  assert.deepEqual(result, ['current']);
+  assert.deepEqual(seen, ['current']);
+});

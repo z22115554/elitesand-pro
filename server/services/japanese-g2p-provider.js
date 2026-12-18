@@ -69,13 +69,18 @@ class JapaneseG2PProvider {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
-    this.proc.stdout.setEncoding('utf8');
-    this.proc.stdout.on('data', (chunk) => this._onStdoutData(chunk));
+    const proc = this.proc;
+    this.stdoutBuffer = '';
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (chunk) => {
+      if (this.proc === proc) this._onStdoutData(chunk);
+    });
     this.proc.stderr.setEncoding('utf8');
     this.proc.stderr.on('data', (chunk) => log.warn('sidecar stderr', chunk.trim()));
 
     this.proc.on('exit', (code, signal) => {
       log.info(`G2P sidecar exited (code=${code}, signal=${signal})`);
+      if (this.proc !== proc) return;
       this._rejectAllPending(Object.assign(new Error(`G2P sidecar exited before responding (code=${code})`), { code: 'ENGINE_CRASHED' }));
       this._failReadyIfPending(Object.assign(new Error(`G2P sidecar exited before ready (code=${code})`), { code: 'ENGINE_CRASHED' }));
       this.proc = null;
@@ -83,6 +88,7 @@ class JapaneseG2PProvider {
     });
     this.proc.on('error', (err) => {
       log.error('failed to spawn G2P sidecar', err);
+      if (this.proc !== proc) return;
       this._rejectAllPending(err);
       this._failReadyIfPending(Object.assign(err, { code: err.code || 'ENGINE_UNAVAILABLE' }));
       this.proc = null;
@@ -90,9 +96,15 @@ class JapaneseG2PProvider {
     });
 
     this.readyPromise = new Promise((resolve, reject) => {
-      this._resolveReady = resolve;
+      let timedOut = false;
+      this._resolveReady = (info) => {
+        // 保留舊請求的逾時結果；同一個程序稍後真的就緒，只恢復後續請求。
+        if (timedOut) this.readyPromise = Promise.resolve(info);
+        else resolve(info);
+      };
       this._rejectReady = reject;
       this._readyTimeoutHandle = setTimeout(() => {
+        timedOut = true;
         reject(Object.assign(new Error('G2P sidecar 啟動逾時（沒有收到 ready）'), { code: 'ENGINE_TIMEOUT' }));
       }, READY_TIMEOUT_MS);
     });
@@ -102,6 +114,9 @@ class JapaneseG2PProvider {
   async stop() {
     if (!this.isRunning()) return;
     const proc = this.proc;
+    const stopped = Object.assign(new Error('G2P sidecar stopped'), { code: 'ENGINE_CRASHED' });
+    this._rejectAllPending(stopped);
+    this._failReadyIfPending(stopped);
     this.proc = null;
     this.readyPromise = null;
     proc.stdin.end();
@@ -197,8 +212,12 @@ class JapaneseG2PProvider {
    */
   async g2pBatch(texts, { timeoutMs = REQUEST_TIMEOUT_MS, wordLengths } = {}) {
     if (!Array.isArray(texts) || texts.length === 0) return [];
-    if (!this.isRunning()) await this.start();
-    await this.readyPromise;
+    const ready = this.isRunning() ? this.readyPromise : this.start();
+    const proc = this.proc;
+    await ready;
+    if (!this.isRunning() || this.proc !== proc) {
+      throw Object.assign(new Error('G2P sidecar stopped before request'), { code: 'ENGINE_CRASHED' });
+    }
 
     const id = String(this.nextRequestId++);
     return new Promise((resolve, reject) => {
@@ -209,7 +228,7 @@ class JapaneseG2PProvider {
       this.pendingRequests.set(id, { resolve, reject, timeoutHandle });
       const request = { id, texts };
       if (Array.isArray(wordLengths)) request.wordLengths = wordLengths;
-      this.proc.stdin.write(JSON.stringify(request) + '\n');
+      proc.stdin.write(JSON.stringify(request) + '\n');
     });
   }
 }
