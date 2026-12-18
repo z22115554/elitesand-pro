@@ -68,6 +68,57 @@ test('comparison context requires the same key, tempo, octave rule and exact ful
   assert.equal(Feedback.sameContext(null, a), false);
 });
 
+test('reviewed phrases use source seconds from a rebuilt guide only for a complete ordered unique match', async () => {
+  const original = ['Verse', 'Target', 'Coda'];
+  const old = original.map((text, line) => ({ ...weakLine, line, text, start: line * 2, end: line * 2 + 1, score: line === 1 ? 40 : 80 }));
+  const now = original.map((text, i) => ({ text, start: [0, 6, 8][i], end: [6, 8, 10][i] }));
+  const record = { ...take(), trackId: 'track-a', id: 'review', guideId: 'earlier', createdAt: '2026-01-01T00:00:00Z', lineFeedback: old };
+  delete record.weakLines; // Durable takes contain lineFeedback, not the ephemeral weakLines array.
+  async function choose(opts = {}) {
+    const entry = { ...record, ...(opts.entry || {}) };
+    const f = fixture(url => url.startsWith('/takes?') ? { takes: [entry] } : url === '/takes/review' ? { take: entry } : undefined);
+    Object.assign(f.engine.getGuide(), { lines: now }, opts.guide);
+    f.setSnapshot({ playing: false, durationSeconds: 10, ...opts.snapshot }); await f.controller.refresh();
+    f.el('history').value = entry.id; await f.el('history').fire('change');
+    return f;
+  }
+  const f = await choose();
+  const button = f.el('weak-lines').children[0].children[0];
+  assert.match(button.textContent, /Target.*40/); assert.equal(button.disabled, false);
+  await button.fire('click'); assert.deepEqual(f.seeks, [[5.4, { resume: false }]]); assert.deepEqual(f.engine.getRange(), { start: 5.4, end: 8.3 });
+  assert.equal(record.lineFeedback[1].start, 2); assert.equal(f.requests.filter(([, opts]) => opts && opts.method).length, 0);
+  // A saved button reference from the old panel cannot replace a newly started loop.
+  f.controller.reset('track-b'); const prior = f.seeks.length; await button.fire('click'); assert.equal(f.seeks.length, prior);
+  // Matching guide IDs use the originally observed note times, even when score settings change or a word repeats.
+  const same = await choose({ entry: { guideId: 'guide-a' }, snapshot: { pitchShift: 3, playbackRate: .8 } });
+  await clickWeak(same); assert.deepEqual(same.seeks, [[1.4, { resume: false }]]);
+  // Validate again when clicked, not just at render: playback may already belong to another song.
+  const switched = await choose(); const stale = switched.el('weak-lines').children[0].children[0];
+  switched.setSnapshot({ track: { id: 'track-b' } }); await stale.fire('click'); assert.deepEqual(switched.seeks, []);
+  for (const opts of [
+    { guide: { lines: [now[0], { ...now[1], text: 'Rewritten' }, now[2]] } },
+    { entry: { lineFeedback: [old[1]] } },
+    { entry: { lineFeedback: [old[0], { ...old[1], line: 2 }, old[2]] } },
+    { entry: { scope: { type: 'partial', start: 2, end: 4 } } },
+    { entry: { lineFeedback: [old[0], old[1], { ...old[2], text: 'Target' }] }, guide: { lines: [now[0], now[1], { ...now[2], text: 'Target' }] } },
+    { guide: { lines: [now[0], { ...now[1], start: -1 }, now[2]] } },
+    { guide: { lines: [now[0], { ...now[1], end: 12 }, now[2]] } },
+    { guide: { lines: [now[0], { ...now[1], end: NaN }, now[2]] } },
+    { snapshot: { durationSeconds: 7 } }, { snapshot: { valid: false } }, { guide: { guideId: '' } },
+  ]) {
+    const x = await choose(opts); const b = x.el('weak-lines').children[0].children[0];
+    // Operator's existing A–B selection, history row and score remain; no replacement seek, writes, or auto-resume.
+    x.controller.loopRange(.5, 1.5, 'Manual'); const prior = x.seeks.length, priorRange = x.engine.getRange();
+    if (opts.snapshot?.valid !== false) assert.deepEqual(priorRange, { start: .5, end: 1.5 });
+    assert.equal(b.disabled, true, JSON.stringify(opts)); await b.fire('click');
+    assert.equal(x.seeks.length, prior); assert.deepEqual(x.engine.getRange(), priorRange);
+    assert.equal(x.el('history').value, 'review'); assert.match(b.textContent, /40/);
+    assert.ok(x.el('weak-lines').children.some(li => li.textContent === 'practice.review.repeatUnavailable'));
+    assert.equal(x.requests.filter(([, o]) => o && o.method).length, 0);
+  }
+});
+
+
 test('diagnosis distinguishes signed pitch direction and observed early/late or unavailable onset', () => {
   assert.match(Feedback.diagnosis({ signedCents: 123, onsetMs: 125 }, translate), /sharp.*123.*late.*125/);
   assert.match(Feedback.diagnosis({ signedCents: -102, onsetMs: -111 }, translate), /flat.*102.*early.*111/);

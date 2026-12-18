@@ -72,11 +72,19 @@
       }
       ui['weak-lines'].textContent = '';
       const weak = latest && (latest.weakLines || latest.lineFeedback.filter(l => l.score != null && l.observedSeconds >= Math.max(.3, l.requiredSeconds * .35)).sort((a, b) => a.score - b.score).slice(0, 3)) || [];
+      const reviewed = latest;
+      let unavailable = false;
       for (const line of weak) {
         const li = doc.createElement('li'), button = doc.createElement('button');
         button.type = 'button'; button.className = 'practice-feedback-line';
         button.textContent = `${line.text} · ${rounded(line.score)} — ${diagnosis(line, t)}`;
-        button.addEventListener('click', () => repeatLine(line)); li.appendChild(button); ui['weak-lines'].appendChild(li);
+        button.disabled = !repeatTarget(reviewed, line);
+        if (button.disabled) unavailable = true;
+        button.addEventListener('click', () => repeatLine(reviewed, line)); li.appendChild(button); ui['weak-lines'].appendChild(li);
+      }
+      if (unavailable) {
+        const hint = doc.createElement('li'); hint.className = 'practice-note';
+        hint.textContent = t('practice.review.repeatUnavailable'); ui['weak-lines'].appendChild(hint);
       }
       ui['loop-status'].textContent = loop ? t('practice.review.loop', { text: loop.text }) : t('practice.review.noLoop');
       ui['loop-stop'].disabled = !loop;
@@ -152,9 +160,32 @@
       revision++; clearRecap(); engine.setPlaying(false, loop.start);
       return true;
     }
-    function repeatLine(line) {
-      const guide = engine.getGuide(); if (!guide) return;
-      loop = { start: Math.max(0, line.start - .6), end: Math.min(guide.duration, line.end + .3), text: line.text };
+    // History is kept per song, but a rebuilt guide can place the same phrase at a different time.
+    function repeatTarget(take, line) {
+      const guide = engine.getGuide(), s = getSnapshot();
+      if (!guide?.guideId || !take?.guideId || !s?.valid || String(s.track?.id) !== trackId
+        || String(guide.trackId) !== trackId || (take.trackId && String(take.trackId) !== trackId)) return null;
+      let target = line;
+      if (guide.guideId !== take.guideId) {
+        // Feedback may omit unattempted lines. Only match a complete, identical ordered lyric
+        // sequence and a unique target; a repeated chorus or a guessed offset is not evidence.
+        const rows = take.lineFeedback, lines = guide.lines;
+        if (take.scope?.type !== 'full' || !line.text?.trim() || !Array.isArray(rows) || !Array.isArray(lines)
+          || rows.length !== lines.length || !rows.every((row, i) => row.line === i && row.text === lines[i]?.text)
+          || lines.filter(row => row.text === line.text).length !== 1 || lines[line.line]?.text !== line.text) return null;
+        target = lines[line.line];
+      }
+      const duration = Number.isFinite(s.durationSeconds) ? Math.min(guide.duration, s.durationSeconds) : guide.duration;
+      if (!Number.isFinite(target.start) || !Number.isFinite(target.end) || !Number.isFinite(duration)
+        || target.start < 0 || target.start >= duration || target.end <= target.start
+        || (target !== line && target.end > duration + .001)) return null;
+      return { start: Math.max(0, target.start - .6), end: Math.min(duration, target.end + .3), text: line.text };
+    }
+    function repeatLine(take, line) {
+      if (latest !== take) return;
+      const target = repeatTarget(take, line);
+      if (!target) { render(); return; }
+      loop = target;
       engine.setRange(loop); clearGhost(); seekLoop(); render();
     }
     function stopLoop() {

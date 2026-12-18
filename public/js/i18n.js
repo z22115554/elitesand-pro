@@ -608,6 +608,7 @@
     "practice.review.onTime": ["進拍準時", "On time", "入りは正確", "진입 타이밍 정확", "进拍准时"],
     "practice.review.onsetUnknown": ["進拍資料不足", "Not enough onset data", "入りの判定データが不足", "진입 타이밍 데이터 부족", "进拍数据不足"],
     "practice.review.loop": ["正在循環練習：{text}", "Looping: {text}", "繰り返し練習中：{text}", "반복 연습 중: {text}", "正在循环练习：{text}"],
+    "practice.review.repeatUnavailable": ["無法確認這句在目前音軌的位置。你可以在練唱頁手動設定 A–B 循環。", "This phrase could not be located in the current guide. Set an A–B loop manually in Practice.", "現在のガイドではこの歌詞の位置を確認できません。練習画面で A–B リピートを手動で設定してください。", "현재 가이드에서 이 구절의 위치를 확인할 수 없습니다. 연습 화면에서 A–B 반복 구간을 직접 설정하세요.", "无法确认这句在当前音轨的位置。你可以在练唱页手动设置 A–B 循环。"],
     "practice.review.noLoop": ["尚未啟用弱句循環。", "No line loop is active.", "区間の繰り返しはオフです。", "구절 반복이 꺼져 있습니다.", "尚未启用弱句循环。"],
     "practice.review.comparison": ["上次 {previous} · 最佳 {best} · 差分 {delta} · 常用 Key {key}", "Previous {previous} · Best {best} · Change {delta} · Usual key {key}", "前回 {previous} · ベスト {best} · 差分 {delta} · よく使うキー {key}", "이전 {previous} · 최고 {best} · 변화 {delta} · 자주 쓰는 키 {key}", "上次 {previous} · 最佳 {best} · 差分 {delta} · 常用 Key {key}"],
     "practice.review.noComparison": ["還沒有相同條件的紀錄可比較。", "No take with the same settings to compare yet.", "同じ条件で比較できる記録はまだありません。", "같은 조건으로 비교할 기록이 아직 없습니다.", "还没有相同条件的记录可比较。"],
