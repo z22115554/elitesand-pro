@@ -156,6 +156,48 @@ function vttTimeToMs(str) {
   return ((parseInt(m[1] || '0', 10) * 3600) + parseInt(m[2], 10) * 60 + parseInt(m[3], 10)) * 1000 + parseInt(m[4], 10);
 }
 
+// WebVTT 把 ruby 的讀音放在 rt 內。只去掉能確定有對應正文的註音，
+// 不把「星（ほし）」當兩份歌詞。結構不清楚就沿用原本的文字，避免吞字。
+function stripVttRubyReadings(text) {
+  if (!text.includes('<ruby') || !text.includes('<rt')) return text;
+  const parts = [], tags = [];
+  let from = 0, span = -1, reading = false;
+  for (const { 0: tag, index } of text.matchAll(/<[^<>]*>/g)) {
+    const end = index + tag.length;
+    if (/^<ruby(?:\.[^\s.<>]+)*>$/.test(tag)) {
+      if (span !== -1) return text;
+      span = end;
+      continue;
+    }
+    if (span === -1) {
+      if (/^<\/?(?:ruby|rt)\b/.test(tag)) return text;
+      continue;
+    }
+    const style = tag.match(/^<(b|i|u|c)(?:\.[^\s.<>]+)*>$/);
+    if (style) { tags.push(style[1]); continue; }
+    if (tags.length) {
+      if (tag !== '</' + tags.pop() + '>') return text;
+      continue;
+    }
+    const body = text.slice(span, index).replace(/<[^<>]+>|&nbsp;/g, '').trim();
+    if (/[<>]/.test(body)) return text;
+    if (reading) {
+      // 最後一個 rt 可直接由 </ruby> 結束。
+      if (!body || (tag !== '</rt>' && tag !== '</ruby>')) return text;
+      from = end;
+      reading = false;
+    } else if (tag === '</ruby>') {
+      if (body) return text;
+    } else {
+      if (!body || !/^<rt(?:\.[^\s.<>]+)*>$/.test(tag)) return text;
+      parts.push(text.slice(from, index));
+      reading = true;
+    }
+    span = tag === '</ruby>' ? -1 : end;
+  }
+  return span === -1 && parts.length ? parts.join('') + text.slice(from) : text;
+}
+
 /**
  * 解析 WebVTT (.vtt) 字幕
  * 跳過 WEBVTT 標頭、NOTE / STYLE / REGION 區塊；忽略 cue identifier 與 cue settings；
@@ -187,7 +229,7 @@ function parseVtt(vttText) {
     const endTime = vttTimeToMs(timeMatch[2]);
     if (startTime === null || endTime === null) continue;
 
-    const text = blockLines.slice(timingIdx + 1).join(' ')
+    const text = stripVttRubyReadings(blockLines.slice(timingIdx + 1).join(' '))
       .replace(/<\/?[^>]+>/g, '') // 移除 <v Singer>、<c.x>、</c>、<00:00:01.000> 等標籤
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')

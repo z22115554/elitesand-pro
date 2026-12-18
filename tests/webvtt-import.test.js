@@ -115,3 +115,32 @@ test('an existing SRT sample still returns type srt', () => {
   assert.equal(result.type, 'srt');
   assert.deepEqual(result.lines.map(l => l.text), ['Sample first', 'Sample second']);
 });
+
+test('VTT ruby: sing the base once, including multiple pairs and an optional final rt end tag', () => {
+  const vtt = [
+    'WEBVTT', '',
+    'line-A', '00:01.250 --> 00:04.500 align:center',
+    '<v Aya>今は<ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby>で会える</v>', '',
+    '00:04.500 --> 00:07.500',
+    '<c.x><ruby.y><i>海</i><rt><c.a>うみ</c></rt></ruby> &amp; <ruby>空<rt>そら</ruby>へ</c>',
+  ].join('\r\n');
+  const parsed = autoParseLyrics(vtt);
+  assert.equal(parsed.type, 'vtt');
+  assert.deepEqual(parsed.lines.map(l => [l.time, l.duration, l.text, l.words]), [
+    [1250, 3250, '今は東京で会える', []],
+    [4500, 3000, '海 & 空へ', []],
+  ]);
+});
+
+test('VTT ruby: preserve literal text, timestamps and ambiguous or broken annotations', () => {
+  const text = cue => parseVtt('WEBVTT\n\n00:01.000 --> 00:03.000\n' + cue).lines[0].text;
+  assert.equal(text('&lt;rt&gt;字&lt;/rt&gt; <ruby>花<rt>はな</ruby><00:02.000>が咲く'), '<rt>字</rt> 花が咲く');
+  for (const cue of [
+    '外の<rt>声</rt>', '<ruby>夢<rt>ゆめ</rt>のつづき', '<ruby><rt>残す</rt></ruby>',
+    '<ruby>歌<rt>うた<rt>声</rt></ruby>', '<ruby>冬<rt>ふゆ</rt>空</ruby>',
+    '<ruby>春<rt>はる<ruby>風<rt>かぜ</rt></ruby></rt></ruby>',
+    '<ruby>秋<rt><i>あき</rt></i></ruby>', '<ruby>朝<rt meaning="x">あさ</rt></ruby>',
+  ]) {
+    assert.equal(text(cue), cue.replace(/<[^>]+>/g, ''), cue);
+  }
+});
