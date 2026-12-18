@@ -117,19 +117,51 @@
     });
   }
 
+  async function copyPanelUrl(url, button, displayed) {
+    try {
+      if (typeof navigator.clipboard?.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+        markObsCopied(button);
+        return;
+      }
+    } catch (_) { /* 區網 HTTP 或拒絕剪貼簿時，走同一個備援。 */ }
+
+    const focused = document.activeElement;
+    let temporary;
+    let copied = false;
+    try {
+      temporary = document.createElement('textarea');
+      temporary.value = url;
+      temporary.readOnly = true;
+      document.body.appendChild(temporary);
+      temporary.select();
+      copied = document.execCommand?.('copy') === true;
+    } catch (_) { /* 失敗不能顯示已複製。 */ }
+    finally {
+      temporary?.remove();
+      if (temporary && focused?.isConnected) focused.focus?.({ preventScroll: true });
+    }
+    if (copied) { markObsCopied(button); return; }
+
+    const visible = displayed.find((el) => el?.textContent === url && el.getClientRects().length);
+    if (visible) {
+      try {
+        const selection = window.getSelection?.();
+        if (selection) {
+          const range = document.createRange();
+          range.selectNodeContents(visible);
+          selection.removeAllRanges();
+          selection.addRange(range);
+          AppShared.showToast(t('system.obsLauncherCopySelected'), 'warning');
+          return;
+        }
+      } catch (_) { /* 不宣稱已選取，仍可手動複製。 */ }
+    }
+    AppShared.showToast(t('system.obsLauncherCopyFailed'), 'warning');
+  }
+
   function copyObsUrl(button) {
-    const url = buildObsUrl();
-    navigator.clipboard.writeText(url).then(() => {
-      markObsCopied(button);
-    }).catch(() => {
-      const textarea = document.createElement('textarea');
-      textarea.value = url;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      markObsCopied(button);
-    });
+    return copyPanelUrl(buildObsUrl(), button, [dom.obsUrl, dom.settingsPreviewObsUrl]);
   }
 
   function refreshAccessStatus() {
@@ -199,18 +231,7 @@
   // ═══════════════════════════════════════════
 
   function copyLanUrl(button) {
-    const url = dom.lanInfoUrl.textContent;
-    navigator.clipboard.writeText(url).then(() => {
-      markObsCopied(button);
-    }).catch(() => {
-      const textarea = document.createElement('textarea');
-      textarea.value = url;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      markObsCopied(button);
-    });
+    return copyPanelUrl(dom.lanInfoUrl.textContent, button, [dom.lanInfoUrl]);
   }
 
   if (dom.lanInfoLoading) {
