@@ -72,6 +72,21 @@ test('the real worker reuses song buffers and preserves stereo residual semantic
   assert.ok(Math.abs(output.instrumental.readInt16LE(46)/32768-(-0.9))<0.0001);
 });
 
+test('masked inverse FFT reads both interleaved channels without a second pair of spectra', async () => {
+  // A partial final chunk still uses the model's full shape. Left mask is 1/4, right mask is 1/2.
+  const f = loadDspWorker({ seconds: 1, realFft: true });
+  const { vocals, instrumental } = await f.run();
+  for (const i of [0, 1, 441, f.samples >> 1, f.samples - 2, f.samples - 1]) {
+    const at = 44 + i * 4;
+    for (const [wav, left, right] of [[vocals, .125, .15], [instrumental, .375, .15]]) {
+      assert.ok(Math.abs(wav.readInt16LE(at) / 32768 - left) < .0001, 'left channel at ' + i);
+      assert.ok(Math.abs(wav.readInt16LE(at + 2) / 32768 - right) < .0001, 'right channel at ' + i);
+    }
+  }
+  // The two forward spectra remain; no full-size per-channel copy is needed by the inverse stage.
+  assert.equal(f.allocations.filter(a => a.length === 1025 * 1101 * 2).length, 2);
+});
+
 test('decoded duration or format mismatches fail before planar allocation', async () => {
   const f=loadDspWorker({seconds:601});
   await assert.rejects(f.decodeToStereo44100(new ArrayBuffer(16)),{code:'input_too_large'});

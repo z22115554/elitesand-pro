@@ -65,14 +65,15 @@ function stftChannel(channelSamples) {
   return out;
 }
 
-function istftChannel(packedSpectrum, chunkSamples) {
+function istftChannel(packedSpectrum, channel, chunkSamples) {
   const framesTime = new Float64Array(FRAMES * N_FFT);
   const complexIn = fft.createComplexArray();
   const complexOut = fft.createComplexArray();
   for (let frame = 0; frame < FRAMES; frame++) {
     complexIn.fill(0);
     for (let freq = 0; freq <= N_FFT / 2; freq++) {
-      const src = (freq * FRAMES + frame) * 2;
+      // 模型遮罩後仍是 [頻帶 × 左右聲道, 幀, 實虛部]；直接取本聲道，不另外展開整份頻譜。
+      const src = ((freq * 2 + channel) * FRAMES + frame) * 2;
       complexIn[freq * 2] = packedSpectrum[src];
       complexIn[freq * 2 + 1] = packedSpectrum[src + 1];
     }
@@ -111,20 +112,6 @@ function packStereo(specL, specR) {
         out[dst] = spec[src];
         out[dst + 1] = spec[src + 1];
       }
-    }
-  }
-  return out;
-}
-
-function unpackChannel(packed2050, channel) {
-  const out = new Float32Array(1025 * FRAMES * 2);
-  for (let freq = 0; freq < 1025; freq++) {
-    const packedIdx = freq * 2 + channel;
-    for (let frame = 0; frame < FRAMES; frame++) {
-      const src = (packedIdx * FRAMES + frame) * 2;
-      const dst = (freq * FRAMES + frame) * 2;
-      out[dst] = packed2050[src];
-      out[dst + 1] = packed2050[src + 1];
     }
   }
   return out;
@@ -430,8 +417,8 @@ async function runJob({ jobId, trackId, audioUrl, audioSeconds }) {
       // 不會只有零星一格；每個 chunk 全掃 450 萬個 float × 33 次太貴。
       assertFinite(masksPacked, '模型輸出遮罩', 101);
       const maskedPacked = applyMasks(stftPacked, masksPacked);
-      const outL = istftChannel(unpackChannel(maskedPacked, 0), CHUNK_SAMPLES);
-      const outR = istftChannel(unpackChannel(maskedPacked, 1), CHUNK_SAMPLES);
+      const outL = istftChannel(maskedPacked, 0, CHUNK_SAMPLES);
+      const outR = istftChannel(maskedPacked, 1, CHUNK_SAMPLES);
       const separated = new Float32Array(2 * CHUNK_SAMPLES);
       separated.set(outL, 0); separated.set(outR, CHUNK_SAMPLES);
       overlapAddChunk(target, counter, separated, source.samples, win.start, win.length, hammingWindow);

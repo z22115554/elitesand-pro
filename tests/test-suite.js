@@ -74,6 +74,7 @@ const STEPS = [
   ['tests/pin-first-setup.test.js'],
   ['tests/device-access.test.js'],
   ['tests/webgpu-separation-upload.test.js'],
+  ['--test', 'tests/webgpu-audio-budget.test.js'],
   ['tests/app-updater-v2.test.js'],
   ['--test', 'tests/app-updater-recovery.test.js'],
   ['--test', 'tests/issues-15-18-recovery.test.js'],

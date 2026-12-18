@@ -4,9 +4,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 // Production orchestration, overlap-add, normalization and WAV encoding run
-// unchanged. Decoder and fixed-shape FFT/model outputs are fixtures. This is
+// unchanged. Decoder and model are fixtures; FFT uses fixed output unless realFft is requested. This is
 // a CPU allocation probe, not a browser/GPU peak-memory benchmark.
-function loadDspWorker({ root = path.resolve(__dirname, '../..'), seconds = 1 } = {}) {
+function loadDspWorker({ root = path.resolve(__dirname, '../..'), seconds = 1, realFft = false } = {}) {
   const samples = Math.round(44100 * seconds), allocations = [], sent = [], uploads = [];
   let decodedRate = 44100, channels = 2;
   function TrackedFloat32Array(...args) {
@@ -20,7 +20,7 @@ function loadDspWorker({ root = path.resolve(__dirname, '../..'), seconds = 1 } 
     numberOfChannels: channels, getChannelData: c => new Float32Array(samples).fill(c ? 0.3 : 0.5) });
   const api = {};
   const context = {
-    FFT: class {}, ort: { env: { wasm: {} }, Tensor: class { constructor(_type, data) { this.data = data; } dispose() {} } },
+    realFft, FFT: realFft ? require('fft.js') : class {}, ort: { env: { wasm: {} }, Tensor: class { constructor(_type, data) { this.data = data; } dispose() {} } },
     Float32Array: TrackedFloat32Array, Float64Array, Uint8Array, ArrayBuffer, DataView,
     Blob, FormData, AbortController, performance: { now: () => 1000 }, console: { log() {} },
     document: { getElementById: () => null },
@@ -48,13 +48,20 @@ function loadDspWorker({ root = path.resolve(__dirname, '../..'), seconds = 1 } 
   vm.runInNewContext(utilities + '\n' + worker + `
     getAdapterInfo = async () => ({ok:true,shaderF16:true,vendor:'unknown'});
     runCanary = async () => true;
-    ensureSession = async () => ({ inputNames:['input'],outputNames:['output'],
-      run:async () => ({output:{data:new Float32Array(4),dispose(){}}}) });
-    stftChannel = () => new Float32Array(4);
-    packStereo = () => new Float32Array(4);
-    applyMasks = () => new Float32Array(4);
-    unpackChannel = () => new Float32Array(4);
-    istftChannel = () => new Float32Array(CHUNK_SAMPLES).fill(2);
+    ensureSession = async () => ({inputNames:['input'],outputNames:['output'],run:async ({input}) => {
+      const data = new Float32Array(realFft ? input.data.length : 4);
+      if (realFft) for (let band = 0; band < PACKED_BINS; band++) {
+        const gain = band % 2 ? 0.5 : 0.25;
+        for (let frame = 0; frame < FRAMES; frame++) data[(band * FRAMES + frame) * 2] = gain;
+      }
+      return {output:{data,dispose(){}}};
+    }});
+    if (!realFft) {
+      stftChannel = () => new Float32Array(4);
+      packStereo = () => new Float32Array(4);
+      applyMasks = () => new Float32Array(4);
+      istftChannel = () => new Float32Array(CHUNK_SAMPLES).fill(2);
+    }
     globalThis.workerApi = {runJob,decodeToStereo44100};
   `, context, { filename: 'webgpu-separation-worker.mjs' });
   return { ...context.workerApi, samples, allocations, uploads, sent, api,
