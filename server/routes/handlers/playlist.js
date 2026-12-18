@@ -159,10 +159,18 @@ function mergePlaylistSummaryWithExisting(cleanPlaylist, previousPlaylist) {
     if (track.entryId) previousByEntryId.set(track.entryId, track);
     if (track.id && !previousById.has(track.id)) previousById.set(track.id, track);
   }
-  return cleanPlaylist.map((track) => {
-    const previous = (track.entryId && previousByEntryId.get(track.entryId)) || previousById.get(track.id);
+  // 同曲多列可以各有別名。純排序／移除沒有改名意圖，不能用最後一列覆蓋曲庫和已唱紀錄。
+  // 只有新舊列身分都明確且一對一、名稱完全未改才略過；舊面板缺 entryId 仍走原本同步。
+  let needsNameSync = previousByEntryId.size !== previousPlaylist.length;
+  const seen = new Set();
+  const tracks = cleanPlaylist.map((track) => {
+    const exact = track.entryId && previousByEntryId.get(track.entryId);
+    const previous = exact || previousById.get(track.id);
+    if (!exact || exact.id !== track.id || seen.has(track.entryId)) needsNameSync = true;
+    seen.add(track.entryId);
     if (!previous) return track;
     const artistChanged = (track.artist || '') !== (previous.artist || '');
+    if (track.title !== previous.title || artistChanged || (track.performer || '') !== (previous.performer || '')) needsNameSync = true;
     // Preserve deferred word lyrics while reordering summaries. Spreading the
     // track would invoke its getter for every song in a large restored playlist.
     const merged = Object.defineProperties({}, Object.getOwnPropertyDescriptors(previous));
@@ -178,6 +186,7 @@ function mergePlaylistSummaryWithExisting(cleanPlaylist, previousPlaylist) {
       artistConfidence: artistChanged ? (track.artist ? 1 : 0) : previous.artistConfidence,
     });
   });
+  return { tracks, needsNameSync };
 }
 
 /**
@@ -195,13 +204,14 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
     const clean = sanitizePlaylist(playlist);
     if (!clean && playlist?.kind === 'move-row') { applyDragMove(playlist, ack); return; }
     if (!clean) { log.warn('playlist:update 收到非陣列資料'); if (typeof ack === 'function') ack({ ok: false, error: '播放清單格式無效' }); return; }
-    const preserved = ensureEntryIds(mergePlaylistSummaryWithExisting(clean, playState.playlist));
+    const { tracks, needsNameSync } = mergePlaylistSummaryWithExisting(clean, playState.playlist);
+    const preserved = ensureEntryIds(tracks);
     playState.playlist = preserved;
     if (typeof reconcilePlaybackProgress === 'function') reconcilePlaybackProgress();
-    // 在播放清單改了名字：歌曲庫頁也要馬上看到新名字
-    if (syncNamesToLibrary(preserved)) emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
-    // 這場已唱的那幾筆也跟著改（同歌曲庫改名）；下面的 emitSetlist／persistState 會一起送出、存檔。
-    syncNamesToSession(ctx.session, preserved);
+    if (needsNameSync || clean.length !== playlist.length) {
+      if (syncNamesToLibrary(preserved)) emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
+      syncNamesToSession(ctx.session, preserved);
+    }
     publishPlaylistChange(ctx, io, onPlaylistChanged);
     if (typeof ack === 'function') ack({ ok: true, playlist: getPublicPlaylist() });
   });

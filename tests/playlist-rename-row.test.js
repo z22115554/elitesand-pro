@@ -32,10 +32,16 @@ function server(currentEntry = 'a') {
     if (name.includes('/services/')) return {};
     return real(name);
   } });
-  const ctx = { playState: state, session, getPublicPlaylist: () => playlist.map(row => row.entryId),
+  const ctx = { playState: state, session, getPublicPlaylist: () => state.playlist.map(row => row.entryId),
     emitSetlist() { events.push('setlist'); }, broadcastState() { events.push('state'); }, persistState() { events.push('persist'); } };
   mod.exports({ to: room => ({ emit: name => events.push(room + ':' + name) }) }, { on: (name, fn) => routes.set(name, fn) }, ctx);
-  return { state, a, b, extra, current, session, events, writes, playlist, get lyricReads() { return lyricReads; }, call(body) {
+  function update(rows) {
+    let result;
+    routes.get('playlist:update')(rows, value => { result = value; });
+    assert.equal(result?.ok, true);
+    assert.deepEqual(Array.from(result.playlist), Array.from(state.playlist, row => row.entryId));
+  }
+  return { state, a, b, extra, current, session, events, writes, playlist, update, get lyricReads() { return lyricReads; }, call(body) {
     let result;
     assert.ok(routes.has('playlist:rename-row'), 'scoped server rename route');
     routes.get('playlist:rename-row')(body, value => { result = JSON.parse(JSON.stringify(value)); });
@@ -72,6 +78,48 @@ test('a different playing occurrence is not renamed; missing rows and invalid in
   assert.equal(f.current.title, 'Encore');
   assert.equal(f.a.artistConfidence, 0);
   assert.equal(f.a.needsArtistConfirmation, true);
+});
+
+const summary = ({ id, entryId, title, artist, performer }) => ({ id, entryId, title, artist, performer });
+
+test('sorting or removing unchanged entries cannot undo a scoped rename through a different occurrence', () => {
+  for (const entryId of ['a', 'b']) {
+    const f = server('b');
+    assert.deepEqual(f.call({ entryId, title: 'Correct', artist: 'Revised' }), { ok: true });
+    const chosen = entryId === 'a' ? f.a : f.b, other = entryId === 'a' ? f.b : f.a;
+    f.events.length = f.writes.length = 0;
+    for (const rows of [[f.extra, f.a, f.b], [other, f.extra], [other], []]) {
+      f.update(rows.map(summary));
+      assert.deepEqual(Array.from(f.state.playlist, row => row.entryId), rows.map(row => row.entryId));
+      assert.equal(f.session.songs[0].title, 'Correct');
+      assert.equal(f.session.songs[0].artist, 'Revised');
+    }
+    assert.equal(chosen.title, 'Correct');
+    assert.equal(other.title, entryId === 'a' ? 'Encore' : 'A');
+    assert.deepEqual(f.writes, []);
+    assert.equal(f.events.includes('access:control:library:list'), false);
+    assert.equal(f.events.filter(e => e === 'persist').length, 4);
+    assert.equal(f.lyricReads, 0);
+  }
+});
+
+test('explicit name edits, legacy rows and ambiguous entry identities keep full-update name propagation', () => {
+  for (const change of [{ title: 'Batch' }, { artist: 'New artist' }, { performer: 'New performer' },
+    { entryId: undefined }, { entryId: 'added' }, { id: 'replacement' }]) {
+    const f = server();
+    f.update([{ ...summary(f.b), ...change }]);
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.session.songs[0].title, change.title || 'Encore');
+    assert.equal(f.session.songs[0].artist, change.artist || 'Picker');
+    assert.equal(f.state.playlist[0].performer, change.performer || '');
+  }
+  for (const duplicatePrevious of [false, true]) {
+    const f = server();
+    if (duplicatePrevious) f.a.entryId = f.b.entryId;
+    f.update((duplicatePrevious ? [f.b] : [f.b, f.b]).map(summary));
+    assert.equal(f.session.songs[0].title, 'Encore');
+    assert.ok(f.writes.length);
+  }
 });
 
 test('desktop sends only precise entry and names; disconnect does not change client state or discard the draft', () => {
