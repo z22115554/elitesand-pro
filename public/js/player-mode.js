@@ -349,16 +349,30 @@
         }
       },
     }).then(() => {
-      if (jobs.get(item.key) !== job) return;
-      jobs.delete(item.key);
-      renderStatuses();
+      finishDownload(item.key, job, true);
     }).catch((error) => {
-      if (jobs.get(item.key) !== job) return;
-      jobs.delete(item.key);
-      renderStatuses();
+      if (!finishDownload(item.key, job, error?.code === 'IMPORT_CANCELLED')) return;
       if (controller.signal.aborted || error?.code === 'IMPORT_CANCELLED' || error?.playerServerHandled) return;
       send('player:failed', { key: item.key, reason: error?.message || t('playerMode.reason.unknown') });
     });
+  }
+
+  // 單曲循環等操作可能只取消預抓，不會再送清單。同一首可能又排又取消，要等這些工作都結束。
+  const retiringDownloads = new Map();
+  function finishDownload(key, job, confirmed) {
+    if (jobs.get(key) === job) {
+      jobs.delete(key);
+      renderStatuses();
+      return true;
+    }
+    const group = retiringDownloads.get(key);
+    if (!group?.pending.delete(job)) return false;
+    if (!confirmed) group.uncertain = true;
+    if (!group.pending.size) {
+      retiringDownloads.delete(key);
+      if (!group.uncertain && !jobs.has(key) && mode === 'player') renderStatuses(key);
+    }
+    return false;
   }
 
   function cancelJobs(keep) {
@@ -366,6 +380,9 @@
       if (keep.has(key)) continue;
       // Drop ownership before abort handlers or a later completion can fire.
       jobs.delete(key);
+      const group = retiringDownloads.get(key) || { pending: new Set() };
+      group.pending.add(job);
+      retiringDownloads.set(key, group);
       job.controller.abort();
     }
   }
@@ -1070,8 +1087,11 @@
   }
 
   /** 只更新狀態欄（下載進度每秒變好幾次，不必整份清單重畫）。 */
-  function renderStatuses() {
-    const nodes = els.list.querySelectorAll('[data-status-key]');
+  function renderStatuses(retiredKey) {
+    const nodes = retiredKey
+      ? Array.from(els.list.querySelectorAll('.pm-row-s.is-busy, .pm-row-s.is-wait'))
+        .filter((node) => node.dataset.statusKey === retiredKey)
+      : els.list.querySelectorAll('[data-status-key]');
     if (nodes.length) {
       // 下載進度一秒可能更新多次。同一輪只整理一次，重複 key 保留原 find() 的第一筆。
       const byKey = new Map();
@@ -1086,7 +1106,7 @@
         fillStatus(node, statusFor(byKey.get(key) || { key }));
       });
     }
-    renderNowState();
+    if (!retiredKey) renderNowState();
   }
 
   async function playFromView(item) {
