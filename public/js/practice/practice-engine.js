@@ -93,6 +93,7 @@
     let blankPainted = false;
     let lastPaint = null;
     let attemptedThrough = -Infinity;
+    let traceGeneration = null;
 
     const FX = () => Fx.resolveFx(state.style.fx);
     const C = () => state.style;
@@ -183,6 +184,7 @@
       for (const n of state.guide.notes) resetNote(n);
       state.ratings = []; state.scoreTarget = null; state.scoreShown = 0; state.lastLineDone = -1;
       state.refTime = 0; state.voicedTime = 0; state.unscorable = false; state.lyricLine = -1;
+      traceGeneration = null;
       state.finished = false; state.pitchTrace = []; state.traceStep = 0.025; state.pitchSample = null;
       state.context = null; state.mixedContext = false; state.discontinuous = false; state.diag = []; state.diagTick = 0;
       state.passStart = state.range ? state.range.start : 0; state.passEnd = state.passStart;
@@ -333,11 +335,7 @@
       const bounds = state.range || { start: 0, end: state.guide.duration };
       if (time >= bounds.start && time <= bounds.end) {
         state.passEnd = Math.max(state.passEnd, time);
-        const tail = state.pitchTrace[state.pitchTrace.length - 1];
-        if (!tail || time - tail.t >= state.traceStep || (!!midi !== !tail.gap)) {
-          state.pitchTrace.push(midi ? { t: time, midi } : { t: time, gap: true });
-          if (state.pitchTrace.length > 12000) { state.pitchTrace = state.pitchTrace.filter((_, i) => i % 2 === 0); state.traceStep *= 2; }
-        }
+        recordTrace(time, midi, mapped.generation);
       }
       pushTrail(time, midi, d.rms);
       recordDiagnostic(time, d, midi);
@@ -429,6 +427,25 @@
       const nx = f.x + alpha(minCutoff + beta * Math.abs(edx), dt) * (x - f.x);
       state.euro = { t: time, x: nx, dx: edx };
       return nx;
+    }
+
+    function recordTrace(time, midi, generation) {
+      const trace = state.pitchTrace;
+      // 回唱的第一格可能比畫面偵測到的跳點更早，也可能先於 seek() 到達。
+      // 只在音訊確實換代時，用這一格起的實測軌跡取代重疊的舊尾段。
+      if (Number.isFinite(traceGeneration) && Number.isFinite(generation)) {
+        if (generation < traceGeneration) return;
+        if (generation > traceGeneration) {
+          while (trace.length && trace[trace.length - 1].t >= time) trace.pop();
+        }
+      }
+      traceGeneration = generation;
+      const tail = trace[trace.length - 1];
+      if (tail && time < tail.t) return;
+      if (!tail || time - tail.t >= state.traceStep || (!!midi !== !tail.gap)) {
+        trace.push(midi ? { t: time, midi } : { t: time, gap: true });
+        if (trace.length > 12000) { state.pitchTrace = trace.filter((_, i) => i % 2 === 0); state.traceStep *= 2; }
+      }
     }
 
     // 問題回報用：每 40ms 留一格偵測中間值，只在本機；使用者送出回報才會帶上其中幾句。沒有聲音本身。

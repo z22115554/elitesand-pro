@@ -296,6 +296,51 @@ test('strict octave scoring follows sustained octave leaps and suppresses isolat
   assert.equal(glitch.getStats().result.score, 100, 'three-frame median still removes isolated detector errors');
 });
 
+for (const clockFirst of [false, true]) {
+  test(`backward seek only replaces the resung trace (${clockFirst ? 'clock' : 'pitch'} first)`, () => {
+    const { sanitizeTake } = require('../server/services/practice-history');
+    const Engine = loadEngine();
+    let t = 0, audioTime = 0;
+    const e = Engine.createPracticeEngine({ role: 'panel', root: fakeRoot(), clock: () => ({ t, tempo: 1 }), onSync() {} });
+    e.setGuide(Scoring.prepareGuide({ duration: 11, tuning: 0,
+      lines: [{ start: .3, end: 10, text: 'song', words: [{ start: .3, end: 10, text: 'song' }] }],
+      notes: [{ start: .3, end: 10, midi: 60, line: 0, word: 0 }] }));
+    e.setPlaying(true, 0);
+    function send(position, generation, note = 60) {
+      audioTime += .01;
+      e.pitch({ f0: hz(note), clarity: .99, rms: .1 },
+        { valid: true, t: position, audioTime, generation, playing: true, key: 0, tempo: 1 });
+    }
+    for (let i = 0; i < 400; i++) { t = i / 100; send(t, 1); if (i % 5 === 0) e.syncFrame(); }
+    const prefix = e._state.pitchTrace.filter(p => p.t < .055);
+    assert.ok(prefix.some(p => p.midi));
+    t = .124;
+    if (clockFirst) e.syncFrame();
+    send(.055, 2, 64); // the microphone maps to a time earlier than the display clock
+    e.syncFrame();
+    for (let i = 1; i < 995; i++) {
+      const position = .055 + i / 100;
+      t = position + .069;
+      send(position, 2, i < 20 ? 64 : 60);
+      if (i % 5 === 0) e.syncFrame();
+      if (i === 10) {
+        const before = e._state.pitchTrace.slice();
+        send(.01, 2); send(3.1, 1);
+        assert.deepEqual(e._state.pitchTrace, before, 'ignore late frames, not another seek');
+      }
+    }
+    e.finish('mic', { end: 11 });
+    const take = e.getTake();
+    const saved = sanitizeTake({ ...take, clientTakeId: 'retry', trackId: 'song', guideId: 'guide', duration: 11,
+      completed: true, valid: true });
+    assert.equal(saved.scope.type, 'partial');
+    assert.deepEqual(take.pitchTrace.filter(p => p.t < .055), prefix);
+    const overlap = take.pitchTrace.filter(p => p.t >= .055 && p.t < .124 && p.midi);
+    assert.ok(overlap.length && overlap.every(p => Math.abs(p.midi - 64) < .01));
+    e.destroy();
+  });
+}
+
 test('duplicate, stale, paused and missing detector frames cannot earn extra singing time', () => {
   const engine = longTake();
   engine.restart(); engine.setPlaying(true, 0);
