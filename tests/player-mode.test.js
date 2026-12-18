@@ -581,6 +581,78 @@ test('網址判斷：單曲（含清單裡的一首、自動合輯）＝播放�
   assert.equal(player.classifyUrl('隨便打的字').kind, 'none');
 });
 
+test('手選 LRC 的正負與明確零偏移按原檔生效，保留手調與未標頭的既有優先序', () => {
+  const dataDir = freshDir('picked-offset');
+  const id = 'offset-live', key = 'lib:' + id, filename = 'picked-offset.wav';
+  fs.writeFileSync(path.join(process.env.ELITESAND_DOWNLOADS_DIR, filename), Buffer.alloc(80));
+  const library = fakeLibraryStore([{
+    id, title: '原歌', filename, duration: 12, lrcOffset: -120, lyrics: LRC, lyricsType: 'lrc',
+  }]);
+  const ctx = fakeCtx();
+  ctx.trackOffsets.set(id, -300);
+  function open() {
+    const { player } = makePlayer({ ctx, library, dataDir });
+    player.setMode('player');
+    player.playNow({ key, title: '原歌' });
+    player.start(key);
+    return player;
+  }
+
+  let player = open();
+  function apply(lyrics, lyricsType = 'lrc') {
+    assert.ok(player.setLyrics(key, { lyrics, lyricsType, source: 'lrclib' }).ok);
+  }
+  const tagged = value => '[offset:' + value + ']\r\n[00:02.00]潮汐';
+  assert.equal(player.nowPayload().offsetMs, -300);
+  for (const tag of ['+900', '-900', '0']) {
+    apply(tagged(tag));
+    assert.equal(player.nowPayload().offsetMs, Number(tag));
+    player.setOffset(key, 'set', 0);
+    assert.equal(player.nowPayload().offsetMs, 0);
+    player.saveNow();
+    player = open();
+    assert.equal(player.nowPayload().offsetMs, 0);
+    assert.equal(player.setOffset(key, 'reset').offsetMs, Number(tag));
+    player.setOffset(key, 'adjust', 210);
+    apply(tagged(tag));
+    assert.equal(player.nowPayload().offsetMs, Number(tag), '重新套用保留既有重設語意');
+  }
+  for (const [lyrics, type] of [
+    ['[00:02.00]未標頭', 'lrc'],
+    ['[offset:nope]\n[00:02.00]壞標頭', 'lrc'],
+    [tagged(900), 'krc'],
+  ]) {
+    apply(lyrics, type);
+    assert.equal(player.nowPayload().offsetMs, -300);
+  }
+  assert.equal(ctx.trackOffsets.get(id), -300);
+  assert.equal(library.getEntry(id).lrcOffset, -120);
+});
+
+test('從播放暫存加入歌曲庫時，帶入手選歌詞標頭，而不是原快取歌詞的偏移', async () => {
+  const audio = fakeAudioProcessor();
+  const fetch = audio.fetchForPlayer.bind(audio);
+  audio.fetchForPlayer = async (...args) => ({ ...await fetch(...args), lrcOffset: 420 });
+  const { player, library } = makePlayer({ audio });
+  const id = 'pickoffset1', key = 'yt:' + id;
+  player.setMode('player');
+  player.playItems([yt(id)], key);
+  await player.fetchToCache(key);
+  player.start(key);
+  assert.equal(player.nowPayload().offsetMs, 420);
+  const original = JSON.stringify(player._cache.readLyrics(id));
+
+  player.setLyrics(key, { lyrics: '[offset:-650]\n[00:02.00]潮汐', lyricsType: 'lrc', source: 'lrclib' });
+  assert.equal(player.nowPayload().offsetMs, -650);
+  assert.ok((await player.addToLibrary(key)).ok);
+  const saved = library.getEntry(id);
+  assert.equal(saved.lrcOffset, -650);
+  assert.match(saved.lyrics, /潮汐/);
+  assert.equal(player._cache.get(id).meta.lrcOffset, 420);
+  assert.equal(JSON.stringify(player._cache.readLyrics(id)), original);
+  assert.deepEqual(audio.calls.fetch, [id]);
+});
+
 test('每首記憶：偏移與手動選的歌詞依影片 id 記住，重開後還在', async () => {
   const dataDir = freshDir('data');
   const { player } = makePlayer({ dataDir });

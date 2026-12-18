@@ -24,6 +24,7 @@ const crypto = require('crypto');
 const { createJsonStore } = require('./json-store');
 const { createPlayerQueue } = require('./player-mode-queue');
 const { createPlayerCache, lyricLevelOf } = require('./player-mode-cache');
+const { parseOffset } = require('./lrc-parser');
 const { findNeverPlayMatch, withVideoRule } = require('./player-mode-blacklist');
 const sources = require('./player-mode-sources');
 const { createLogger } = require('../utils/logger');
@@ -136,6 +137,7 @@ function createPlayerMode({
     duration: 0,
     lastUpdateAt: now(),
   };
+  const chosenFileOffsets = new WeakMap(); // 以這次選用的歌詞物件為準，只讀一次原始標頭，不寫入偏移記憶。
   let parsedCache = new Map(); // key -> parsedLyrics（記憶裡的手動歌詞只存原文，用到才解析）
   const lyricsPending = new Set(); // 先播、歌詞還在背景找的影片 id（attachLateDetails）
   const accountPlaylistCache = new Map(); // 帳號歌單 id -> { title, entries }（只在記憶體）
@@ -268,7 +270,13 @@ function createPlayerMode({
     const chosen = memory.get(item.key)?.lyrics;
     if (chosen) {
       if (!parsedCache.has(item.key)) parsedCache.set(item.key, parseLyrics(chosen.lyrics, chosen.lyricsType));
-      return { lyrics: chosen.lyrics, lyricsType: chosen.lyricsType, parsedLyrics: parsedCache.get(item.key), lyricsSource: chosen.source, manual: true };
+      if (!chosenFileOffsets.has(chosen)) {
+        chosenFileOffsets.set(chosen, chosen.lyricsType === 'lrc' ? parseOffset(chosen.lyrics, null) : null);
+      }
+      return {
+        lyrics: chosen.lyrics, lyricsType: chosen.lyricsType, parsedLyrics: parsedCache.get(item.key),
+        lyricsSource: chosen.source, lrcOffset: chosenFileOffsets.get(chosen), manual: true,
+      };
     }
     if (item.videoId && cache.has(item.videoId) && !item.libraryId) {
       const stored = cache.readLyrics(item.videoId) || {};
@@ -288,6 +296,8 @@ function createPlayerMode({
   function offsetFor(item, lyrics = lyricsFor(item)) {
     const remembered = memory.get(item.key)?.offsetMs;
     if (Number.isFinite(remembered)) return remembered;
+    // 新選歌詞有明確標頭時（含 0）用它自己的時鐘，沒有標頭才沿用原本的預設。
+    if (lyrics?.manual && Number.isFinite(lyrics.lrcOffset)) return lrcDefaultOffset(lyrics);
     // 歌曲庫的歌：沿用直播那邊調好的偏移當起點（只讀）。
     if (item.libraryId && ctx.trackOffsets?.has?.(item.libraryId)) return ctx.trackOffsets.get(item.libraryId);
     return lrcDefaultOffset(lyrics || {});

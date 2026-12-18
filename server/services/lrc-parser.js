@@ -86,14 +86,15 @@ function parseLrc(lrcText) {
 }
 
 /**
- * 僅解析 offset 標籤（不需要完整解析歌詞時使用）
+ * 僅解析 offset 標籤。預設回傳 0；需區分沒有標頭和明確零值可另外指定 fallback。
  * @param {string} lrcText - LRC 格式歌詞
- * @returns {number} offset 毫秒數
+ * @param {number|null} [fallback=0] - 找不到有效標頭時回傳的值
+ * @returns {number|null} offset 毫秒數或 fallback
  */
-function parseOffset(lrcText) {
-  if (!lrcText) return 0;
+function parseOffset(lrcText, fallback = 0) {
+  if (!lrcText) return fallback;
   const match = lrcText.match(/^\[offset:\s*([+-]?\d+)\s*\]/mi);
-  return match ? parseInt(match[1], 10) : 0;
+  return match ? parseInt(match[1], 10) : fallback;
 }
 
 /**
