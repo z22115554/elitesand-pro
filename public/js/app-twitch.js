@@ -1615,7 +1615,7 @@
     if (badge) { badge.textContent = String(pending.size); badge.hidden = pending.size === 0; }
     if (el('twitch-reject-all')) el('twitch-reject-all').hidden = pending.size === 0;
     if (!pending.size) { list.innerHTML = `<div class="twitch-request-empty">${escapeHtml(t('twitch.noPending'))}</div>`; return; }
-    const focused = document.activeElement, locale = currentLocale();
+    const focused = document.activeElement, locale = typeof currentLocale === 'function' ? currentLocale() : (window.I18n?.current?.() || 'zh-TW');
     let index = 0;
     for (const req of pending.values()) {
       const isBusy = busy.has(req.requestId);

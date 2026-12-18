@@ -781,7 +781,8 @@
     const idx = window.SharedUtils.findLyricLineIndex(parsedLines, adjustedMs, activeLineIndex);
     // 回到前奏或剛換曲時，首句還沒唱到也要看得到；同一段前奏的更新保留手動捲讀。
     if (idx < 0 && (activeLineIndex >= 0 || followIntro)) {
-      dom.lyrics.scrollTo({ top: 0, behavior: 'instant' });
+      if (typeof dom.lyrics.scrollTo === 'function') dom.lyrics.scrollTo({ top: 0, behavior: 'instant' });
+      else dom.lyrics.scrollTop = 0;
     }
     if (idx === activeLineIndex) return;
     // 拖曳/跳轉可能一次跨好幾句（不是逐句遞增），舊的 --next 標記可能停在中途某一句沒被清到，
