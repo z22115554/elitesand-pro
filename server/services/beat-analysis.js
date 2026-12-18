@@ -182,6 +182,32 @@ function decodeMono(sourcePath, ffmpegPath, { reportSpawnError = false } = {}) {
   });
 }
 
+// 節拍與後景頻譜都唯讀同一規格的 PCM。只合併同一條工作佇列中、同一版檔案尚未結束的解碼，
+// 不保留整首 PCM 跨請求使用。調性分析另外有錯誤回報/取消規則，不走這裡。
+const pendingVisualDecodes = new WeakMap();
+function pcmRevision(sourcePath, stamp) {
+  try {
+    const st = fs.statSync(sourcePath, { bigint: true });
+    if (!st.isFile() || Number(st.size) !== stamp.size || Math.round(Number(st.mtimeNs) / 1e6) !== stamp.mtimeMs) return null;
+    return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':');
+  } catch (_) { return null; }
+}
+function queueVisualPcm(sourcePath, bin, runQueued, stamp, decode) {
+  if (!runQueued) return decode();
+  const own = () => runQueued(decode);
+  const rev = pcmRevision(sourcePath, stamp);
+  if (!rev) return own();
+  let jobs = pendingVisualDecodes.get(runQueued);
+  if (!jobs) { jobs = new Map(); pendingVisualDecodes.set(runQueued, jobs); }
+  const key = JSON.stringify([path.resolve(sourcePath), bin, rev]);
+  const prev = jobs.get(key);
+  // 原本各有一次獨立解碼。前一工作失敗或音檔已被替換，排入自己的工作，不借用錯版／空資料。
+  if (prev) return prev.then((pcm) => pcm?.length > 0 && pcmRevision(sourcePath, stamp) === rev ? pcm : own(), own);
+  const task = Promise.resolve(own()).finally(() => jobs.delete(key));
+  jobs.set(key, task);
+  return task;
+}
+
 /** 取得某個音檔的節拍與音量。runQueued 由呼叫端注入（AudioProcessor.runFfmpegQueued）。 */
 async function getBeatmap(sourcePath, { cacheDir, runQueued, ffmpegPath, log } = {}) {
   if (!sourcePath || !fs.existsSync(sourcePath)) return null;
@@ -193,7 +219,7 @@ async function getBeatmap(sourcePath, { cacheDir, runQueued, ffmpegPath, log } =
   const job = (async () => {
     const started = Date.now();
     const bin = ffmpegPath || require('./ffmpeg-provider').getFfmpegPath();
-    const mono = await (runQueued ? runQueued(() => decodeMono(sourcePath, bin)) : decodeMono(sourcePath, bin));
+    const mono = await queueVisualPcm(sourcePath, bin, runQueued, stamp, () => decodeMono(sourcePath, bin));
     const decodedMs = Date.now() - started;
     const res = mono ? analyzePcm(mono, SAMPLE_RATE) : null;
     if (!res) { if (log) log.warn(`節拍分析失敗（不影響播放）: ${path.basename(sourcePath)}`); return null; }
@@ -209,4 +235,4 @@ async function getBeatmap(sourcePath, { cacheDir, runQueued, ffmpegPath, log } =
   return job;
 }
 
-module.exports = { analyzePcm, getBeatmap, cachePathFor, decodeMono, SAMPLE_RATE, MAX_SECONDS, RATE };
+module.exports = { queueVisualPcm, analyzePcm, getBeatmap, cachePathFor, decodeMono, SAMPLE_RATE, MAX_SECONDS, RATE };

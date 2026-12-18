@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const FFT = require('fft.js');
-const { decodeMono, SAMPLE_RATE } = require('./beat-analysis');
+const { queueVisualPcm, decodeMono, SAMPLE_RATE } = require('./beat-analysis');
 
 const MAGIC = 'ESP1';
 const HEADER_BYTES = 32;
@@ -164,7 +164,7 @@ async function getSpectrum(sourcePath, { cacheDir, runQueued, ffmpegPath, log } 
   const job = spectrumJobTail.then(async () => {
     const started = Date.now();
     const bin = ffmpegPath || require('./ffmpeg-provider').getFfmpegPath();
-    const mono = await (runQueued ? runQueued(() => decodeMono(sourcePath, bin)) : decodeMono(sourcePath, bin));
+    const mono = await queueVisualPcm(sourcePath, bin, runQueued, stamp, () => decodeMono(sourcePath, bin));
     const result = mono ? await analyzeSpectrumCooperatively(mono, SAMPLE_RATE) : null;
     if (!result) { if (log) log.warn(`頻譜分析失敗（不影響播放）: ${path.basename(sourcePath)}`); return null; }
     const buf = encode(result, stamp);

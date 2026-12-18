@@ -518,7 +518,7 @@ app.get('/beatmap/:id', async (req, res) => {
   try {
     const data = await require('./services/beat-analysis').getBeatmap(path.join(downloadsDir, path.basename(entry.filename)), {
       cacheDir: path.join(dataDir, 'beatmaps'),
-      runQueued: (job) => require('./services/audio-processor').runFfmpegQueued(job),
+      runQueued: require('./services/audio-processor').runFfmpegQueued,
       log,
     });
     if (!data) return res.status(422).json({ ok: false, error: 'BEATMAP_FAILED' });
@@ -542,7 +542,7 @@ app.get('/spectrum/:id', async (req, res) => {
       ? inDownloads(entry.instrumentalFile) : inDownloads(entry.filename);
     const data = await require('./services/spectrum-analysis').getSpectrum(source, {
       cacheDir: path.join(dataDir, 'spectrums'),
-      runQueued: (job) => require('./services/audio-processor').runFfmpegQueued(job),
+      runQueued: require('./services/audio-processor').runFfmpegQueued,
       log,
     });
     if (!data) return res.status(422).json({ ok: false, error: 'SPECTRUM_FAILED' });

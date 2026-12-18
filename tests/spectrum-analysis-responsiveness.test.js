@@ -10,13 +10,13 @@ const vm = require('node:vm');
 const spectrumPath = require.resolve('../server/services/spectrum-analysis');
 const requireFromSpectrum = require('node:module').createRequire(spectrumPath);
 const source = fs.readFileSync(spectrumPath, 'utf8');
-const { SAMPLE_RATE } = require('../server/services/beat-analysis');
+const { SAMPLE_RATE, queueVisualPcm } = require('../server/services/beat-analysis');
 
 function createFixture(t, decode) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'es-spectrum-slices-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const context = {
-    require(name) { return name === './beat-analysis' ? { SAMPLE_RATE, decodeMono: decode } : requireFromSpectrum(name); },
+    require(name) { return name === './beat-analysis' ? { SAMPLE_RATE, decodeMono: decode, queueVisualPcm } : requireFromSpectrum(name); },
     module: { exports: {} }, Buffer, setImmediate,
   };
   vm.runInNewContext(source, context);
@@ -108,5 +108,76 @@ test('audio visualization keeps the existing 48-band byte stream at multiple sam
     const result = analyzeSpectrum(pcm, sampleRate);
     assert.deepEqual([result.rate, result.bands, result.frames, result.data.length], [40, 48, frames, frames * 48]);
     assert.equal(createHash('sha256').update(result.data).digest('hex'), digest);
+  }
+});
+
+test('cold beatmap + spectrum share one in-flight read-only PCM, not the decoded data after completion', async (t) => {
+  const { getBeatmap, analyzePcm } = require('../server/services/beat-analysis');
+  const { getSpectrum, analyzeSpectrum, encode, cachePathFor } = require('../server/services/spectrum-analysis');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'es-visual-pcm-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const src = path.join(dir, 'song.wav');
+  fs.writeFileSync(src, 'fixture');
+  const pcm = Float32Array.from({ length: SAMPLE_RATE * 12 }, (_, i) => 0.35 * Math.sin(i * .08));
+  const stamp = { size: 7, mtimeMs: Math.round(fs.statSync(src).mtimeMs) };
+  const expectedBeat = analyzePcm(pcm, SAMPLE_RATE);
+  const expectedSpectrum = encode(analyzeSpectrum(pcm, SAMPLE_RATE), stamp);
+  const digest = () => createHash('sha256').update(Buffer.from(pcm.buffer)).digest('hex');
+  const original = digest();
+  let calls = 0, done;
+  const firstRead = new Promise((resolve) => { done = resolve; });
+  const opts = { cacheDir: dir, ffmpegPath: 'test', runQueued: () => (++calls === 1 ? firstRead : Promise.resolve(pcm)) };
+  const beat = getBeatmap(src, opts);
+  const spectrum = getSpectrum(src, opts);
+  await new Promise((r) => setImmediate(r));
+  done(pcm);
+  const [b, s] = await Promise.all([beat, spectrum]);
+  assert.equal(calls, 1);
+  assert.deepEqual(b.beats, expectedBeat.beats);
+  assert.deepEqual(b.energy, expectedBeat.energy);
+  assert.deepEqual(s, expectedSpectrum);
+  assert.equal(digest(), original, 'neither analysis may mutate shared samples');
+  await Promise.all([getBeatmap(src, opts), getSpectrum(src, opts)]);
+  assert.equal(calls, 1, 'warm result caches need no decode');
+  fs.unlinkSync(cachePathFor(dir, src));
+  await getSpectrum(src, opts);
+  assert.equal(calls, 2, 'a future cache miss starts a new decode');
+});
+
+test('visual PCM never joins a different decoder, scheduler or file version, and a failed leader does not poison the other request', async (t) => {
+  const { queueVisualPcm } = require('../server/services/beat-analysis');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'es-visual-revision-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const src = path.join(dir, 'song.wav'), stamp = { size: 1, mtimeMs: 1700000000000 };
+  const replace = () => {
+    const temp = path.join(dir, 'next.wav');
+    fs.writeFileSync(temp, 'x');
+    fs.utimesSync(temp, stamp.mtimeMs / 1000, stamp.mtimeMs / 1000);
+    fs.renameSync(temp, src);
+  };
+  replace();
+  const gates = [];
+  const queue = () => new Promise((resolve, reject) => gates.push({ resolve, reject }));
+  const read = (bin = 'ffmpeg', runner = queue) => queueVisualPcm(src, bin, runner, stamp, () => assert.fail('the test scheduler supplies samples'));
+  const pcm = (n) => Float32Array.of(n);
+  const old = read(), waiter = read(), otherBin = read('ffmpeg-other'), otherQueue = read('ffmpeg', () => queue());
+  assert.equal(gates.length, 3);
+  replace(); // 同檔名、大小和 mtime，但不是原本的檔案。
+  const fresh = read();
+  assert.equal(gates.length, 4);
+  for (let i = 0; i < 4; i++) gates[i].resolve(pcm(i));
+  assert.deepEqual(await Promise.all([old, otherBin, otherQueue, fresh]), [0, 1, 2, 3].map(pcm));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(gates.length, 5, 'the waiting reader must not take samples from the retired file');
+  gates[4].resolve(pcm(4)); assert.deepEqual(await waiter, pcm(4));
+  for (const failed of ['empty', 'zero', 'error']) {
+    const start = gates.length;
+    const first = read(), second = read();
+    assert.equal(gates.length, start + 1);
+    if (failed !== 'error') { const blank = failed === 'zero' ? new Float32Array() : null; gates[start].resolve(blank); assert.equal(await first, blank); }
+    else { gates[start].reject(new Error('decode failed')); await assert.rejects(first, /decode failed/); }
+    await new Promise((r) => setImmediate(r));
+    assert.equal(gates.length, start + 2);
+    gates[start + 1].resolve(pcm(8)); assert.deepEqual(await second, pcm(8));
   }
 });
