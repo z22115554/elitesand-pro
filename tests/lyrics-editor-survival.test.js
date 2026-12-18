@@ -127,6 +127,49 @@ function lyricsHarness({ track, offsets = new Map(), romanize = null, stubs = {}
   return { events, emitted, manualLyricsCache, libraryWrites, ctx, restore };
 }
 
+test('已對時的目前歌曲，完全相同的時間軸套用不取消準備標記或重寫手改資料', () => {
+  const lyrics = '[offset:-130]\n[00:01.000]<1200>等　<0,600> 風？<600,600>';
+  const parsedLyrics = [{ time: 1000, duration: 1200, text: '等　  風？', xieyin: '手調　？', xieyinManual: true,
+    words: [{ start: 0, duration: 600, text: '等　', xieyin: '字', xieyinManual: true }, { start: 600, duration: 600, text: ' 風？' }] }];
+  const base = { trackId: 'verified', lyrics, lyricsType: 'krc', parsedLyrics, source: 'qqmusic', keepOffset: true };
+  const variants = [
+    { label: '相同', patch: {}, same: true },
+    { label: '標點', patch: { lyrics: lyrics.replace('風？', '風！') } },
+    { label: '空格', patch: { parsedLyrics: [{ ...parsedLyrics[0], text: '等　 風？' }] } },
+    { label: '逐字長度', patch: { parsedLyrics: [{ ...parsedLyrics[0], words: [
+      { ...parsedLyrics[0].words[0], duration: 550 }, parsedLyrics[0].words[1],
+    ] }] } },
+    { label: '行首時間', patch: { parsedLyrics: [{ ...parsedLyrics[0], time: 1100 }] } },
+    { label: '手改諧音', patch: { parsedLyrics: [{ ...parsedLyrics[0], xieyin: '' }] } },
+    { label: '原檔 offset', patch: { lyrics: lyrics.replace('-130', '130') } },
+    { label: '不同來源', patch: { source: 'kugou' } },
+    { label: '無法比對', patch: { parsedLyrics: null } },
+    { label: '確認時只送了部分合法行', patch: { parsedLyrics: [parsedLyrics[0], null] } },
+    { label: '明確改過', patch: { edited: true } },
+    { label: '手動換詞', patch: { keepOffset: false } },
+  ];
+  for (const { label, patch, same } of variants) {
+    const track = { id: base.trackId, lyrics, lyricsType: 'krc', parsedLyrics, lyricsSource: 'qqmusic', lrcOffset: -130 };
+    const h = lyricsHarness({ track, offsets: new Map([[track.id, -220]]), romanize: { needsRomanization: () => false } });
+    try {
+      const previous = { lyrics, lyricsType: 'krc', parsedLyrics, source: 'qqmusic', edited: true };
+      h.manualLyricsCache.set(track.id, previous);
+      h.ctx.trackSyncConfirmed.add(track.id);
+      h.events.get('lyrics:manual')({ ...base, ...patch });
+      assert.equal(h.ctx.trackSyncConfirmed.has(track.id), !!same, label);
+      if (same) {
+        assert.equal(h.manualLyricsCache.get(track.id), previous, '保留原手改旗標與內容');
+        assert.equal(h.libraryWrites.length, 0);
+        assert.equal(h.emitted.some(([event]) => event === 'lyrics:updated'), false);
+        assert.equal(h.ctx.trackOffsets.get(track.id), -220);
+        assert.equal(track.lrcOffset, -130);
+      } else {
+        assert.ok(h.libraryWrites.length > 0, label);
+      }
+    } finally { h.restore(); }
+  }
+});
+
 test('套用時間軸編輯：伺服器存下改過的字、逐字時間與「編輯過」標記，並廣播給 OBS', () => {
   const lines = editedDocument();
   const raw = W.buildRawLyrics(lines, { originalType: 'krc' });

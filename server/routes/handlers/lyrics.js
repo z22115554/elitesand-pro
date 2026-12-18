@@ -4,6 +4,7 @@
  * 涵蓋：每首歌的時間偏移（offset）、歌詞外觀/位置設定、手動歌詞覆蓋（貼上/上傳）。
  */
 
+const { isDeepStrictEqual } = require('node:util');
 const OpenCC = require('opencc-js');
 const { createLogger } = require('../../utils/logger');
 const { LyricsEngine } = require('../../services/lyrics-engine');
@@ -721,6 +722,24 @@ function registerLyricsHandlers(io, socket, ctx) {
     }
 
     if (Array.isArray(parsedLyrics)) parsedLyrics = sanitizeParsedLyrics(parsedLyrics);
+    const completeTimeline = Array.isArray(parsedLyrics) && parsedLyrics.length > 0
+      && parsedLyrics.length === data.parsedLyrics.length;
+
+    // 已對時的目前歌曲：只在完整版本確定相同才略過時間軸的空套用。
+    // 不重跑羅馬化、不改「已編輯」旗標；回送權威狀態覆蓋面板的樂觀更新。
+    if (data.keepOffset === true && data.edited !== true && ctx.trackSyncConfirmed?.has(trackId)
+      && completeTimeline) {
+      const track = playState.currentTrack;
+      const manual = manualLyricsCache.get(trackId);
+      const effective = manual || track;
+      if (track?.id === trackId && track.lyricsSource === newSource && (!manual || manual.source === newSource)
+        && effective.lyrics === lyrics && effective.lyricsType === lyricsType
+        && effective.parsedLyrics?.length === parsedLyrics.length
+        && isDeepStrictEqual(sanitizeParsedLyrics(effective.parsedLyrics), parsedLyrics)) {
+        broadcastState();
+        return;
+      }
+    }
 
     // 若前端沒帶 parsedLyrics（例如從「歌詞選擇器」套用，parsedLyrics 為 null），
     // 伺服器自行解析，否則後面的羅馬化 / 諧音判斷拿到 null 會直接跳過 → 拼音諧音永遠不出現。
