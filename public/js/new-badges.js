@@ -18,7 +18,9 @@
   'use strict';
 
   const FEATURES = {
+    'mini-player-volume': '2026-12-17',
     'practice-cards': '2026-12-16',
+    'practice-card-pool': '2026-12-20',
     'practice-card-autograph': '2026-12-17',
     'practice-card-shows': '2026-12-16',
     'practice-drop-manager': '2026-12-16',

@@ -221,6 +221,10 @@ app.use((req, res, next) => {
 
 // Validate the browser's origin before reading or parsing any request body.
 // Multipart uploads have their own limits and authorization at the route.
+// Up to six portraits x three baked designs. Authenticate before parsing this
+// larger envelope. The drop handler still checks the PIN and individual images.
+const requirePin = require('./middleware/require-pin');
+app.post('/api/practice-cards/drop/publish', requirePin, express.json({ limit: '12mb', inflate: false }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb', parameterLimit: 200 }));
 
@@ -556,7 +560,6 @@ app.get('/spectrum/:id', async (req, res) => {
 // ─── 歌曲調性：原曲分析（唯讀查詢沿用頻譜的媒體授權）───
 const { createSongKeyService, validTrackId: validSongKeyTrackId } = require('./services/song-key-service');
 const { requireMediaAccess } = require('./middleware/require-media-access');
-const requirePin = require('./middleware/require-pin');
 const songKeys = createSongKeyService({
   dataDir,
   downloadsDir,

@@ -288,6 +288,10 @@ test('concurrent publication, repeat guest claims, proof, owner isolation and ea
   } : {}), env);
   const act = action => pub.handle(action, { minutes: 15, id: card.id }, { get: () => card });
   assert.equal((await production.fetch(new Request(endpoint + '/v1/publish/' + card.id), env)).status, 403);
+  const capabilities = await worker.fetch(new Request(endpoint + '/v1/publish/' + card.id, {
+    headers: { Authorization: 'Bearer private-token' },
+  }), env);
+  assert.deepEqual(await capabilities.json(), { state: 'new', artPools: true });
   const [first, retry] = await Promise.all([act('publish'), act('publish')]);
   assert.equal(first.url, retry.url);
   assert.equal((await act('lookup')).expires, first.expires);
@@ -446,4 +450,159 @@ test('emergency stop blocks in-flight and new uploads, preserves collections, an
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({guest:'1'.repeat(32)})}),env);
   assert.equal(refused.status,429);
   assert.equal((await manage('history')).history.find(x=>x.id===item.id).claimed,1);
+});
+
+function poolCards() {
+  const base = editions(makeCard());
+  return [0, 1].flatMap(i => base.map((spec, frame) => ({
+    spec: { ...spec, signature: i ? 'hidden' : 'base' },
+    variant: { pool: 'b'.repeat(32), slot: String(i).repeat(32), weight: i ? 5 : 95, limit: i ? 2 : 0, hidden: !!i },
+    art: { print: webpFrame(950,1330,30 + frame*2), depth: webpFrame(144,208),
+      ...(i ? { stamp: webpFrame(400,120) } : {}) },
+  })));
+}
+
+async function poolFixture(t) {
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const worker = createWorker(req => req.headers.get('Authorization') || 'twitch:21', () => {}, () => {});
+  const env = environment(t);
+  const objects = new Map();
+  env.ART = {
+    head: name => objects.has(name),
+    put: (name, bytes) => objects.set(name, bytes),
+    get: name => objects.has(name) ? new Response(objects.get(name)) : null,
+  };
+  const post = (route, body, owner = 'twitch:21', ip = '192.0.2.1') => worker.fetch(new Request(endpoint + route, {
+    method: 'POST', headers: { Authorization: owner, 'CF-Connecting-IP': ip, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }),env);
+  const publish = (cards, issuer) => post('/v1/publish/' + randomUUID(), { minutes: 5, cards }, issuer);
+  const claim = (id, guest, ip) => post('/v1/drops/' + id + '/claim', { guest }, undefined, ip);
+  // Pick known HMAC intervals, without depending on lucky random test runs.
+  const { signingKey, sign } = await import('../cloudflare/cards-worker/src/guard.mjs');
+  const key = await signingKey(env);
+  let sequence = 0;
+  async function guestFor(id, rare, frame = null) {
+    for (let i = 0; i < 5000; i++) {
+      const guest = (++sequence).toString(16).padStart(32,'0');
+      const mint = await sign(key, 'guest/' + id + '/' + guest);
+      if ((parseInt(mint.slice(0,8),16) / 4294967296 >= 0.95) === rare &&
+          (frame === null || parseInt(mint.slice(8,16),16)%3 === frame)) return guest;
+    }
+    assert.fail('Test guest not found');
+  }
+  return { env, worker, objects, post, publish, claim, guestFor };
+}
+
+test('art pool rejects invalid sets before storing prints and never changes an active slot cap', { skip: !sqlite }, async t => {
+  const { env, objects, publish } = await poolFixture(t);
+  for (const mutate of [
+    c => c.pop(), c => c.push(...c,...c,...c),
+    c => delete c[1].variant, c => delete c[4].art,
+    c => c[4].spec.seriesId = c[3].spec.seriesId, c => c[3].spec.grade = 'LR',
+    c => c[4].variant.weight++, c => c[2].art.stamp = webpFrame(400,120),
+    c => c.forEach(x => x.variant.slot = '0'.repeat(32)),
+    c => c.slice(3).forEach(x => x.variant.pool = 'a'.repeat(32)),
+    c => c.forEach(x => x.variant.hidden = true), c => c.forEach(x => x.variant.hidden = 0),
+    c => c.forEach(x => x.variant.limit = 2), c => c.forEach(x => x.variant.limit = -1),
+    c => c.forEach(x => x.variant.weight = 0), c => c.forEach(x => x.variant.weight = 1001),
+    c => c.forEach(x => x.variant.pool = 'profile/private'), c => c[0].art.depth = c[0].art.print,
+  ]) {
+    const cards = poolCards();
+    mutate(cards);
+    assert.equal((await publish(cards)).status,400);
+  }
+  assert.equal(objects.size,0);
+  assert.equal(env.sql.prepare('SELECT count(*) n FROM counters').get().n,0);
+  assert.equal((await publish(poolCards())).status,200);
+  const changed = poolCards();
+  for (const c of changed.slice(3)) c.variant.limit = 4;
+  assert.equal((await publish(changed)).status,400);
+  assert.equal(env.sql.prepare('SELECT count(*) n FROM drops').get().n,1);
+  assert.equal((await publish(changed,'twitch:55')).status,200);
+});
+
+test('one portrait per guest, independent frame and shared numbered stock across drops', { skip: !sqlite }, async t => {
+  const { env, worker, objects, post, publish, claim, guestFor } = await poolFixture(t);
+  const cards = poolCards();
+  const ids = [];
+  for (const issuer of ['twitch:21','twitch:21','twitch:55']) {
+    const res = await publish(cards,issuer);
+    assert.equal(res.status,200);
+    ids.push((await res.json()).id);
+  }
+  assert.equal(objects.size,6);
+  const meta = await worker.fetch(new Request(endpoint + '/v1/drops/' + ids[0]),env);
+  assert.doesNotMatch(await meta.text(),/hidden|variant|weight|slot|stamp/);
+  const guests = await Promise.all([0,1,0,1,0,1].map(i => guestFor(ids[i],true)));
+  const draws = await Promise.all(guests.map(async (guest,i) => {
+    const res = await claim(ids[i%2],guest,'192.0.2.'+(10+i));
+    assert.equal(res.status,200);
+    return res.json();
+  }));
+  const serials = draws.map(r => r.payload.spec.variant.number).sort();
+  assert.deepEqual(serials,[0,0,0,0,1,2]);
+  for (const [i, card] of draws.entries()) {
+    const v = card.payload.spec.variant;
+    assert.deepEqual(Object.keys(v).sort(),['hidden','limit','number','pool','slot']);
+    assert.equal(v.hidden,!!v.number);
+    assert.equal(card.payload.spec.signature,v.hidden ? 'hidden' : 'base');
+    assert.equal(!!card.materials.stamp,v.hidden);
+    assert.doesNotMatch(JSON.stringify(card),/weight|assetId|profileId|claimLimit/);
+    assert.deepEqual(await (await claim(ids[i%2],guests[i])).json(),card);
+  }
+  // Independent streams can reuse a pool name and slot without sharing stock.
+  const guest = await guestFor(ids[2],true,2);
+  const result = await (await claim(ids[2],guest)).json();
+  assert.equal(result.payload.spec.variant.number,1);
+  assert.equal(result.payload.spec.seriesId,cards[2].spec.seriesId);
+  assert.deepEqual(result.materials,cards[5].art);
+  const { payload, signature } = result;
+  assert.equal((await (await post('/v1/verify',{ payload,signature })).json()).valid,true);
+  const code = await (await post('/v1/show/code',{ payload,signature })).json();
+  const show = await (await post('/v1/show/redeem',code,'twitch:55')).json();
+  assert.deepEqual(show.spec.variant,payload.spec.variant);
+  payload.spec.variant.number++;
+  assert.equal((await (await post('/v1/verify',{ payload,signature })).json()).valid,false);
+  // An ordinary 95% result leaves the second limited copy untouched.
+  const regular = await (await claim(ids[2],await guestFor(ids[2],false,1))).json();
+  assert.equal(regular.payload.spec.variant.number,0);
+  assert.deepEqual(regular.materials,cards[1].art);
+  env.sql.exec('UPDATE redemptions SET created=1; UPDATE drops SET expires=1');
+  await worker.scheduled(null,env);
+  assert.equal(env.sql.prepare('SELECT count(*) n FROM art_draws').get().n,0);
+  assert.equal(env.sql.prepare('SELECT sum(issued) n FROM art_stock').get().n,3);
+});
+
+test('art draw rolls back with budget and an R2 retry cannot reroll the last copy', { skip: !sqlite }, async t => {
+  const { env, publish, claim, guestFor } = await poolFixture(t);
+  const { id } = await (await publish(poolCards())).json();
+  const guest = await guestFor(id,true);
+  env.sql.exec("INSERT INTO counters VALUES('event/'||(SELECT id FROM drops),500,500,1)");
+  assert.equal((await claim(id,guest)).status,429);
+  assert.equal(env.sql.prepare('SELECT count(*) n FROM art_draws').get().n,0);
+  assert.equal(env.sql.prepare('SELECT sum(issued) n FROM art_stock').get().n,0);
+  env.sql.exec("DELETE FROM counters WHERE scope LIKE 'event/%'");
+  const fetchPrint = env.ART.get;
+  env.ART.get = () => null;
+  assert.equal((await claim(id,guest)).status,503);
+  env.ART.get = fetchPrint;
+  assert.equal((await (await claim(id,guest)).json()).payload.spec.variant.number,1);
+  assert.equal((await claim(id,guest)).status,200);
+  assert.equal((await claim(id,guest)).status,429);
+  assert.equal(env.sql.prepare('SELECT sum(issued) n FROM art_stock').get().n,1);
+});
+
+test('art pool deadline only shortens new links and expired campaigns cost no upload', { skip: !sqlite }, async t => {
+  const { objects, post } = await poolFixture(t);
+  const send = poolEndsAt => post('/v1/publish/' + randomUUID(), {
+    minutes: 5, cards: poolCards(), poolEndsAt,
+  });
+  const now = Date.now();
+  assert.equal((await send(now-1)).status,410);
+  assert.equal((await send('later')).status,400);
+  assert.equal(objects.size,0);
+  assert.equal((await (await send(now+60000)).json()).expires,now+60000);
+  const full = await (await send(now+3600000)).json();
+  assert.ok(full.expires >= now+300000 && full.expires <= Date.now()+300000);
 });

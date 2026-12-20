@@ -53,6 +53,7 @@ function fixture() {
   let issued = false;
   const store = {
     get: id => id === card.id ? card : null,
+    open: id => id === card.id ? card : null,
     summary: () => ({ settings }),
     update: patch => Object.assign(settings, patch),
     issue: () => {
@@ -90,6 +91,22 @@ test('newly issued pack stays sealed and duplicate receipt is silent', () => {
   assert.equal(rpc(socket, 'issue').data.reused, true);
   assert.deepEqual(out, [{ room: CONTROL_ROOM, event: 'practice-card:changed', data: { action: 'issue' } }]);
   assert.deepEqual(rpc(socket, 'prepare', { id: card.id }).data, card);
+});
+
+test('presentation and opening never broadcast the other local pool portraits', () => {
+  const { connect, card, out } = fixture();
+  card.artPool = { entries: [{ portrait: { assetId: 'private' } }] };
+  card.portrait = { assetId: 'visible' };
+  const socket = connect('panel');
+  for (const action of ['prepare', 'open']) {
+    const { data } = rpc(socket, action, { id: card.id });
+    assert.equal(data.portrait.assetId, 'visible');
+    assert.equal('artPool' in data, false);
+  }
+  relay(socket, { kind: 'start', id: card.id });
+  assert.doesNotMatch(JSON.stringify(out), /private|artPool/);
+  assert.equal(out.at(-1).data.message.card.portrait.assetId, 'visible');
+  assert.equal(card.artPool.entries[0].portrait.assetId, 'private');
 });
 
 test('OBS resolves official card and follows only the current presentation owner', () => {

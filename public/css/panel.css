@@ -407,7 +407,8 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 .live-bar .btn-play { width: 46px; height: 46px; border-radius: var(--r-sm); }
 .live-bar .btn-step { width: 36px; height: 36px; border-radius: var(--r-sm); border: 1px solid var(--border-strong); }
 .live-bar .np-volume-group { flex: 0 0 auto; }
-.live-bar .np-volume input[type="range"] { flex-basis: 100px; max-width: 100px; }
+.live-bar .np-volume input[type="range"],
+.mini-volume-slot .np-volume input[type="range"] { flex-basis: 100px; max-width: 100px; }
 .np-pitch .stepper-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
 .np-pitch .sl-label { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; color: var(--text-faint); }
 .np-pitch #pitch-reset { display: none; }
@@ -1911,6 +1912,18 @@ dialog.electron-close-modal {
 .mini-player { display: flex; flex-direction: column; gap: 6px; padding: 8px 20px; background: var(--bg-raised); border-bottom: 1px solid var(--border); }
 .mini-player[hidden] { display: none; }
 .mini-player-main { display: flex; align-items: center; gap: 12px; }
+.mini-volume-slot { position: relative; flex: none; }
+.mini-volume-slot > .new-badge { position: absolute; top: -3px; left: -6px; margin: 0; }
+.mini-volume-slot .np-volume-group { gap: 2px; }
+.mini-volume-slot .np-volume { gap: 8px; }
+.mini-volume-slot .track-volume-chip { padding: 1px 5px; }
+.mini-volume-slot input[type="range"]:focus-visible { outline: 1px solid var(--accent); outline-offset: 7px; }
+@media (max-width: 600px) {
+  .mini-player-main { flex-wrap: wrap; row-gap: 6px; }
+  .mini-volume-slot { flex-basis: 100%; }
+  .mini-volume-slot .np-volume input[type="range"] { flex: 1; min-width: 0; max-width: none; }
+  .mini-volume-slot .np-vol-label { width: 5em; white-space: nowrap; }
+}
 .mini-player-progress { display: flex; align-items: center; gap: 8px; }
 .mini-player-progress .mini-time { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; flex-shrink: 0; min-width: 30px; }
 .mini-player-progress .mini-time:last-child { text-align: right; }

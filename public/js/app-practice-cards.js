@@ -16,7 +16,12 @@
 
   let settings = null;
   let fullState = null;
+  const pages = ['packs', 'collection', 'catalog', 'history', 'profiles', 'artpool', 'demo', 'layout', 'shows'];
   let activePage = 'collection';
+  let firstAlbumVisit = true;
+  let returnFocus = null;
+  let listChanged = false;
+  let nextPack = null;
   let viewActive = false;
   let theatreOpen = false;
   let theatreRecord = null;
@@ -33,6 +38,8 @@
     search: '', song: '', order: 'time',
   };
   let editingProfileId = null;
+  let editingPoolPortrait = false;
+  let profileEditor = null;
   let profilePreviewDesign = 4;
 
   // 試抽表單狀態（完整調整表單，保留切頁不遺失）
@@ -276,10 +283,17 @@
     if (!SocketClient.connected()) return null;
     const data = await rpc('state');
     if (id !== stateId) return null;
+    // Cards are immutable once opened. A settings broadcast must not reset the
+    // user's search, loaded batches, or focus just to refresh the top bar.
+    listChanged ||= !fullState || fullState.records.length !== data.records.length ||
+      fullState.pending !== data.pending || fullState.canPublish !== data.canPublish ||
+      fullState.settings.singer !== data.settings.singer ||
+      (activePage === 'packs' && fullState.settings.enabled !== data.settings.enabled);
     fullState = data;
     updateSummaryUI(data);
+    if (theatreOpen && nextPack) updateNextPack();
     if (rerender && viewActive && !theatreOpen) {
-      if (activePage !== 'profiles' && activePage !== 'demo' && activePage !== 'layout' && activePage !== 'shows') renderActivePage();
+      if (listChanged && ['collection', 'packs', 'catalog', 'history'].includes(activePage)) renderActivePage();
     }
     return data;
   }
@@ -324,27 +338,37 @@
   function setTabHighlight(page) {
     const tabs = ui('view-tabs');
     if (!tabs) return;
+    tabs.toggleAttribute('data-pool-edit', page === 'profiles' && editingPoolPortrait);
     for (const btn of tabs.querySelectorAll('[data-pc-page]')) {
       const on = btn.dataset.pcPage === page;
+      btn.tabIndex = on ? 0 : -1;
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     }
   }
 
   async function selectPage(page, { forceState = false } = {}) {
-    const valid = ['packs', 'collection', 'catalog', 'history', 'profiles', 'demo', 'layout', 'shows'];
-    activePage = valid.includes(page) ? page : 'collection';
+    firstAlbumVisit = false;
+    const target = pages.includes(page) ? page : 'collection';
+    if (viewActive) {
+      const scroller = ui('view-body')?.closest('.content');
+      if (scroller) scroller.scrollTop = 0;
+    }
+    if (target === activePage && !forceState && fullState) return;
+    if (target !== 'profiles') editingPoolPortrait = false;
+    activePage = target;
     setTabHighlight(activePage);
     if (!viewActive) return;
     await renderActivePage({ forceState });
   }
 
   function openView(page = 'collection') {
-    activePage = ['packs', 'collection', 'catalog', 'history', 'profiles', 'demo', 'layout', 'shows'].includes(page) ? page : 'collection';
+    firstAlbumVisit = false;
+    if (viewActive) return selectPage(page).catch(notify);
+    activePage = pages.includes(page) ? page : 'collection';
     setTabHighlight(activePage);
     const navBtn = document.querySelector?.('.nav-item[data-nav="practice-cards"]');
-    if (navBtn && !viewActive) navBtn.click();
-    else if (viewActive) renderActivePage({ forceState: true }).catch(notify);
+    navBtn?.click();
   }
 
   for (const page of ['packs', 'collection', 'profiles', 'demo', 'layout']) {
@@ -356,6 +380,19 @@
     const btn = e.target.closest('[data-pc-page]');
     if (!btn) return;
     selectPage(btn.dataset.pcPage).catch(notify);
+  });
+
+  ui('view-tabs')?.addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll('[data-pc-page]'));
+    const current = buttons.indexOf(e.target);
+    if (current < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const idx = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
+      : (current + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[idx].focus({ preventScroll: true });
+    buttons[idx].click();
   });
 
   // ─── 原生 3D 揭卡／單卡放大檢視舞台 ───
@@ -524,11 +561,19 @@
             if (!limit.reportValidity()) return;
             b.textContent = t('dropLoading');
             try {
-              const materials = await window.PracticeCardEngine.audienceMaterials(card, data.variants, asset);
+              const renderer = window.PracticeCardEngine;
+              const materials = data.artPool
+                ? await window.PracticeArtPool.compose(renderer, data, asset, (n, total) => {
+                  if (!dialog.open) return false;
+                  b.textContent = t('art.composing', { n, total });
+                  return true;
+                })
+                : await renderer.audienceMaterials(card, data.variants, asset);
               if (dialog.open) await draw('publish', { materials, minutes: Number(select.value), claimLimit: limit.valueAsNumber });
             } finally { b.textContent = t('dropStart'); }
           }, 'btn btn-primary');
           content.append(el('strong', '', card.song + ' · ' + card.grade),
+            data.artPool && el('span', 'pc-card-sub', t('art.publishing', { name: data.artPool.name, n: data.artPool.entries.length })),
             el('span', '', t('dropConsent')), el('label', 'pc-controls-row', t('dropLength'), select),
             el('label','pc-controls-row', t('drops.limit'), limit), publish);
         } else if (data.state === 'active') {
@@ -588,12 +633,22 @@
     theatreDrawFn = null;
     window.PracticeCardEngine?.unmountTheatre();
     if (root) root.hidden = true;
-    // 若使用者正停在卡冊子分頁（特別是試抽頁），重新掛回 3D 預覽
-    if (viewActive) renderActivePage({ forceState: false }).catch(notify);
+    nextPack = null;
+    // Keep existing canvases, pagination and scroll position when inspecting a card.
+    // Only the demo shares its live preview renderer with the reveal stage.
+    const focus = returnFocus;
+    returnFocus = null;
+    if (viewActive && (activePage === 'demo' ||
+        (listChanged && ['packs', 'collection', 'catalog', 'history'].includes(activePage)))) {
+      renderActivePage().then(() => {
+        if (!theatreOpen && viewActive) ui('view-tabs')?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+      }).catch(notify);
+    } else if (focus?.isConnected) focus.focus({ preventScroll: true });
   }
 
   async function openTheatreRecord(record, options = {}) {
     const request = ++theatreRequest;
+    if (!theatreOpen) returnFocus = document.activeElement;
     clearTimeout(holdTimer);
     setHostBusy(!!options.play);
     try {
@@ -616,11 +671,15 @@
 
     const root = ui('theatre');
     if (!root) return closeTheatre();
+    nextPack = null;
+    updateNextPack();
     theatreRecord = record;
     theatreDrawFn = drawAgain;
     theatreOpen = true;
     root.hidden = false;
 
+    const hint = ui('theatre-hint');
+    if (hint) hint.textContent = t('zoomHint');
     const rollBtn = ui('theatre-roll');
     if (rollBtn) rollBtn.hidden = !drawAgain;
     updateSoundButton(engine);
@@ -657,10 +716,15 @@
           setHostBusy(false);
           updateTheatreObsButton();
         }, holdSec * 1000);
-        if (rec?.official) {
-          rpc('open', { id: rec.official })
-            .then(() => refreshFullState(false))
-            .catch((e) => notify(e, 'error'));
+        if (rec?.official && !fullState?.records.find(c => c.id === rec.official)?.opened) {
+          const request = theatreRequest;
+          rpc('open', { id: rec.official }).then(async () => {
+            // The server also broadcasts the change to all connected panels.
+            if (!fullState?.records.find(c => c.id === rec.official)?.opened) await refreshFullState(true);
+            if (request !== theatreRequest || !theatreOpen || activePage !== 'packs' || !viewActive) return;
+            nextPack = { auto, current: rec.official };
+            updateNextPack();
+          }).catch((e) => notify(e, 'error'));
         }
       },
     });
@@ -681,6 +745,26 @@
       return engine.unpackCard(card, asset);
     }, { play, auto });
   }
+
+  function updateNextPack() {
+    const btn = ui('theatre-next');
+    if (!btn) return;
+    const waiting = nextPack ? fullState.records.filter(c => !c.opened && c.id !== nextPack.current) : [];
+    btn.hidden = !waiting.length;
+    ui('theatre-again')?.classList.toggle('btn-primary', btn.hidden);
+    if (!btn.hidden) {
+      nextPack.id = waiting[waiting.length - 1].id;
+      btn.textContent = t('nextPack', { n: waiting.length });
+    } else nextPack = null;
+  }
+  ui('theatre-next')?.addEventListener('click', async (event) => {
+    if (!nextPack || !theatreOpen) return;
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try { await playCardById(nextPack.id, true, nextPack.auto); }
+    catch (e) { notify(e); }
+    finally { btn.disabled = false; }
+  });
 
   // 舞台按鈕綁定
   ui('theatre-back')?.addEventListener('click', closeTheatre);
@@ -713,7 +797,7 @@
   });
 
   document.addEventListener?.('keydown', (e) => {
-    if (!theatreOpen) return;
+    if (!theatreOpen || document.querySelector?.('dialog[open]')) return;
     const engine = window.PracticeCardEngine;
     if (!engine) return;
     if (e.key === 'Escape') {
@@ -934,16 +1018,21 @@
     appendBatch();
   }
 
+  function bestByDesign(cards) {
+    const best = new Map();
+    for (const c of cards) {
+      const key = c.spec.seriesId;
+      if (c.score > (best.get(key)?.score ?? -1)) best.set(key, c);
+    }
+    return best;
+  }
+
   function buildHelpers(engine, state) {
     const meta = engine.getMeta();
     const designs = new Map(meta.catalogue.map((d) => [d.code, d]));
     const opened = state.records.filter((c) => c.opened && c.spec);
     const pending = state.records.filter((c) => !c.opened);
-    const topByDesign = new Map();
-    for (const c of opened) {
-      const key = c.spec.seriesId;
-      if (c.score > (topByDesign.get(key)?.score ?? -1)) topByDesign.set(key, c);
-    }
+    const topByDesign = bestByDesign(opened);
     const findDesign = (c) => designs.get(c.spec?.seriesId);
     const findTitle = (c) => findDesign(c)?.title || t('cardFallback');
     return { meta, designs, opened, pending, topByDesign, findDesign, findTitle };
@@ -1035,7 +1124,7 @@
           owned: h.opened.length, unique: h.topByDesign.size, total: h.meta.catalogue.length,
         })),
       ),
-      el('div', 'pc-controls-row', search, gradeSel, sortSel, bestBtn, manager),
+      el('div', 'pc-controls-row', ...(h.opened.length ? [search, gradeSel, sortSel, bestBtn] : []), manager),
     ));
     window.NewBadges?.scan?.();
 
@@ -1053,37 +1142,66 @@
     }
 
     const listHost = el('div', 'pc-body');
-    root.append(renderSeriesFilterBar(engine, 'collection', paintList), listHost);
-    search.addEventListener('input', () => { filters.search = search.value; paintList(); });
+    const series = renderSeriesFilterBar(engine, 'collection', paintList);
+    const count = el('span', 'pc-summary-stat');
+    count.setAttribute('role', 'status');
+    const clear = makeBtn(t('clearFilters'), () => {
+      Object.assign(filters, { search: '', grade: '', best: false, collection: 'all' });
+      search.value = gradeSel.value = '';
+      bestBtn.setAttribute('aria-pressed', 'false');
+      bestBtn.classList.remove('pc-filter-active');
+      series.querySelector('button').click();
+      search.focus({ preventScroll: true });
+    }, 'btn btn-sm btn-ghost');
+    root.append(el('div', 'pc-collection-tools', series, count, clear), listHost);
+
+    // Retain a small set of finished thumbnails only while this page is mounted.
+    // Re-sorting or narrowing a search should not recompose the full 3D artwork.
+    const thumbs = new Map();
+    let searchTimer;
+    search.addEventListener('input', (event) => {
+      clearTimeout(searchTimer);
+      if (event.isComposing) return;
+      filters.search = search.value;
+      searchTimer = setTimeout(() => { if (search.isConnected) paintList(); }, 130);
+    });
 
     function paintList() {
+      clearTimeout(searchTimer);
       stopThumbs();
       listHost.replaceChildren();
       const q = filters.search.trim().toLowerCase();
-      const list = h.opened.filter((c) =>
+      let list = h.opened.filter((c) =>
         (!filters.grade || filters.grade === c.grade) &&
         (filters.collection === 'all' || String(h.findDesign(c)?.b) === filters.collection) &&
-        (!filters.best || h.topByDesign.get(c.spec.seriesId) === c) &&
         (c.song + ' ' + h.findTitle(c)).toLowerCase().includes(q)
       );
+      if (filters.best) {
+        // Pick the best matching performance, not the best outside this search.
+        const best = bestByDesign(list);
+        list = list.filter(c => best.get(c.spec.seriesId) === c);
+      }
+      const filtered = !!(q || filters.grade || filters.best || filters.collection !== 'all');
+      count.hidden = clear.hidden = !filtered;
+      count.textContent = filtered ? t('results', { n: list.length }) : '';
       if (filters.order === 'score') list.sort((a, b) => b.score - a.score);
 
       if (!list.length) {
         listHost.appendChild(el('div', 'pc-empty',
           el('h3', '', t('noMatchTitle')),
           el('p', '', t('noMatchHint')),
-          makeBtn(t('clearFilters'), () => {
-            Object.assign(filters, { search: '', grade: '', best: false, collection: 'all' });
-            renderActivePage({ forceState: false });
-          }, 'btn btn-sm'),
         ));
         return;
       }
 
       renderPaginatedGrid(listHost, list, (c) => {
-        const canvas = makeThumbCanvas(async (cv) => {
+        const canvas = thumbs.get(c.id) || makeThumbCanvas(async (cv) => {
           const rec = await engine.unpackCard(c, asset);
+          if (!cv.isConnected) return;
           await engine.renderThumb(cv, rec);
+          if (!cv.isConnected) return;
+          if (thumbs.size >= 24) thumbs.delete(thumbs.keys().next().value);
+          thumbs.set(c.id, cv);
         });
         const trigger = el('button', 'pc-card-trigger',
           el('div', 'pc-card-media', canvas),
@@ -1097,7 +1215,9 @@
         trigger.addEventListener('click', () => playCardById(c.id, false, false).catch(notify));
 
         const foot = el('div', 'pc-card-foot',
-          makeBtn(t('inspect'), () => playCardById(c.id, false, false), 'btn btn-sm btn-ghost'),
+          state.canPublish
+            ? makeBtn(t('drop'), () => manageDrop(c.id), 'btn btn-sm')
+            : makeBtn(t('inspect'), () => playCardById(c.id, false, false), 'btn btn-sm btn-ghost'),
           makeBtn(t('replay'), () => playCardById(c.id, true, true), 'btn btn-sm btn-ghost'),
         );
         return el('article', 'pc-card-cell', trigger, foot);
@@ -1368,7 +1488,30 @@
   function renderProfilesPage(root, engine, state, h) {
     const list = state.profiles || [];
     const activeId = state.settings.profileId;
-    if (editingProfileId === null) editingProfileId = activeId || list[0]?.id || '';
+    const fromPool = editingPoolPortrait && list.some(p => p.id === editingProfileId);
+    const backToPool = async () => {
+      if (activePage !== 'profiles') return;
+      const id = editingProfileId;
+      await selectPage('artpool');
+      const target = Array.from(root.querySelectorAll('.pc-art-person button')).find(b => b.dataset.profileId === id);
+      target?.scrollIntoView({ block: 'center' });
+      target?.focus({ preventScroll: true });
+    };
+    // Keep one in-memory editor across tabs, including the canvas strokes and
+    // unsaved crop. Rebuild if another panel changed the underlying profile.
+    const version = () => {
+      const { profileId, singer, pool, startAt, endAt } = state.settings;
+      return JSON.stringify([list, profileId, singer, pool, startAt, endAt]);
+    };
+    if (profileEditor && profileEditor.fromPool === fromPool && profileEditor.id === editingProfileId && profileEditor.version === version()) {
+      root.append(...profileEditor.nodes);
+      profileEditor.resume();
+      return;
+    }
+    profileEditor = null;
+    if (editingProfileId === null || (editingProfileId && !list.some(p => p.id === editingProfileId))) {
+      editingProfileId = activeId || list[0]?.id || '';
+    }
     const existing = list.find((p) => p.id === editingProfileId);
     const baseCrop = { zoom: 1, x: 0, y: 0 };
     const draft = {
@@ -1386,7 +1529,7 @@
       renderActivePage({ forceState: false });
     });
 
-    const headBtns = [
+    const headBtns = fromPool ? [makeBtn(t('art.backToPool'), backToPool, 'btn btn-sm btn-ghost')] : [
       currentProfile ? makeBtn(t('useBuiltIn'), async () => {
         await rpc('update', { profileId: '' });
         editingProfileId = null;
@@ -1402,7 +1545,7 @@
 
     root.appendChild(el('div', 'pc-section-head',
       el('div', 'pc-section-title-group',
-        el('h3', 'pc-section-title', t('navProfiles')),
+        el('h3', 'pc-section-title', fromPool ? t('art.edit') + ' · ' + existing.name : t('navProfiles')),
         el('p', 'pc-section-sub', t('currentProfile', { name: currentProfile?.name || t('default') })),
       ),
       el('div', 'pc-controls-row', ...headBtns),
@@ -1564,7 +1707,7 @@
       handleFile(e.dataTransfer.files[0]);
     });
 
-    const saveBtn = makeBtn(t('saveAndUse'), async () => {
+    const saveProfile = async (activate) => {
       if (!draft.assetId) throw new Error(t('needArt'));
       if (!nameInput.value.trim()) { nameInput.focus(); throw new Error(t('needProfileName')); }
       formCard.inert = true;
@@ -1576,12 +1719,18 @@
         });
       } finally { formCard.inert = false; }
       if (demoState.customArt?.assetId) demoState.customArt = null;
+      profileEditor = null;
       editingProfileId = saved.id;
-      await rpc('update', { profileId: saved.id });
+      if (activate) await rpc('update', { profileId: saved.id });
       await refreshFullState(false);
-      notify(t('profileSaved'), 'success');
-      renderActivePage({ forceState: false });
-    }, 'btn btn-sm btn-primary');
+      notify(t(activate ? 'profileSaved' : 'art.profileSaved'), 'success');
+      if (fromPool && editingPoolPortrait && editingProfileId === saved.id) return backToPool();
+      await renderActivePage({ forceState: false });
+    };
+    const saveBtn = makeBtn(t(fromPool ? 'art.saveBack' : 'saveAndUse'),
+      () => saveProfile(!fromPool), 'btn btn-sm btn-primary');
+    const saveOnly = !fromPool && existing?.id !== activeId
+      ? makeBtn(t('art.saveOnly'), () => saveProfile(false), 'btn btn-sm') : null;
 
     const confirmBox = el('div', 'pc-confirm-inline',
       el('span', '', t('removeProfileHint')),
@@ -1618,7 +1767,7 @@
         resetBtn,
       ),
       ...sliders.map((s) => s.row),
-      el('div', 'pc-controls-row', saveBtn, removeBtn),
+      el('div', 'pc-controls-row', saveBtn, saveOnly, !fromPool && removeBtn),
       confirmBox,
     );
 
@@ -1664,6 +1813,7 @@
       const patch = { pool: poolSel.value, startAt, endAt };
       await rpc('update', patch);
       Object.assign(cfg, patch);
+      if (profileEditor?.nodes.includes(poolPanel)) profileEditor.version = version();
       describePool(patch);
       startInput.value = localTimeInput(startAt);
       endInput.value = localTimeInput(endAt);
@@ -1673,7 +1823,7 @@
     updatePoolUI();
     describePool(cfg);
 
-    root.appendChild(el('div', 'pc-pool-card',
+    const poolPanel = el('div', 'pc-pool-card',
       el('div', 'pc-controls-row',
         el('h3', 'pc-section-title', t('poolTitle')),
         poolStatus,
@@ -1685,7 +1835,17 @@
         applyPoolBtn,
       ),
       poolHint,
-    ));
+    );
+    if (!fromPool) root.appendChild(poolPanel);
+    profileEditor = {
+      fromPool,
+      id: editingProfileId, version: version(), nodes: Array.from(root.children),
+      resume() {
+        confirmBox.hidden = true;
+        describePool(cfg);
+        schedulePreview();
+      },
+    };
 
     syncSliders();
     schedulePreview();
@@ -2468,11 +2628,22 @@
       }
       body.replaceChildren();
       const h = buildHelpers(engine, state);
+      if (firstAlbumVisit) {
+        firstAlbumVisit = false;
+        if (h.pending.length) activePage = 'packs';
+      }
+      setTabHighlight(activePage);
+      listChanged = false;
       if (activePage === 'packs') renderPacksPage(body, engine, state, h);
       else if (activePage === 'collection') renderCollectionPage(body, engine, state, h);
       else if (activePage === 'catalog') renderCatalogPage(body, engine, state, h);
       else if (activePage === 'history') renderHistoryPage(body, engine, state, h);
       else if (activePage === 'profiles') renderProfilesPage(body, engine, state, h);
+      else if (activePage === 'artpool') window.PracticeArtPool.render(body, engine, state, {
+        el, t, makeBtn, makeSelect, localTimeInput, notify, asset, rpc, upload, openTheatreRecord,
+        reload: () => renderActivePage({ forceState: true }),
+        edit(id) { editingPoolPortrait = true; editingProfileId = id; selectPage('profiles').catch(notify); },
+      });
       else if (activePage === 'demo') await renderDemoPage(body, engine, state, h);
       else if (activePage === 'layout') renderLayoutPage(body, engine, state, h);
       else if (activePage === 'shows') await renderShowsPage(body, engine, token);
@@ -2560,6 +2731,7 @@
   });
 
   window.addEventListener('i18n:change', () => {
+    profileEditor = null;
     refreshSummary().catch(notify);
     if (viewActive) renderActivePage({ forceState: false }).catch(notify);
   });

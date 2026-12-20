@@ -7,7 +7,7 @@ const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
 const read = (name) => readFileSync(join(__dirname, '../public/js', name), 'utf8');
-const playback = read('app-playback.js');
+const playback = read('app-playback.js').replace(/\r\n/g, '\n');
 const noop = () => {};
 const plain = (value) => JSON.parse(JSON.stringify(value));
 

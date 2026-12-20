@@ -544,6 +544,7 @@
               <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM4 6l9 6-9 6z"/></svg>
             </button>
           </div>
+          <div id="mini-volume-slot" class="mini-volume-slot" data-new-feature="mini-player-volume"></div>
         </div>
         <div class="mini-player-progress">
           <span id="mini-time-current" class="mini-time">0:00</span>
@@ -1315,16 +1316,18 @@
                 <button type="button" role="tab" class="active" data-pc-page="collection" aria-selected="true" data-i18n="practice.cards.navCollection">我的收藏</button>
                 <button type="button" role="tab" data-pc-page="catalog" aria-selected="false" data-i18n="practice.cards.navCatalog">系列圖鑑</button>
                 <button type="button" role="tab" data-pc-page="history" aria-selected="false" data-i18n="practice.cards.navHistory">演唱紀錄</button>
-                <button type="button" role="tab" data-pc-page="profiles" aria-selected="false" data-i18n="practice.cards.navProfiles">形象與卡池</button>
+                <button type="button" role="tab" data-pc-page="profiles" aria-selected="false" data-i18n="practice.cards.navProfiles">形象與系列</button>
+                <button type="button" role="tab" data-pc-page="artpool" aria-selected="false" data-new-feature="practice-card-pool" data-i18n="practice.cards.art.title">立繪卡池</button>
                 <button type="button" role="tab" data-pc-page="demo" aria-selected="false" data-i18n="practice.cards.navDemo">試抽</button>
                 <button type="button" role="tab" data-pc-page="layout" aria-selected="false" data-i18n="practice.cards.navLayout">OBS 排版</button>
               </div>
             </div>
             <div class="pc-topbar-meta">
+              <button type="button" class="btn btn-sm btn-ghost" id="pc-start-tour" data-i18n="practice.tour.replay" disabled>教學</button>
               <span id="pc-topbar-summary" class="pc-summary-stat" data-i18n-skip></span>
               <label class="pc-enable-toggle">
-                <span data-i18n="practice.cards.enableIssue">唱完發卡</span>
-                <span class="switch"><input type="checkbox" id="pc-view-enabled" aria-label="啟用演唱收藏卡" data-i18n-aria-label="practice.cards.title" disabled><span class="track"></span></span>
+                <span data-i18n="practice.cards.enableIssue">唱完收卡</span>
+                <span class="switch"><input type="checkbox" id="pc-view-enabled" aria-label="唱完收卡" data-i18n-aria-label="practice.cards.enableIssue" disabled><span class="track"></span></span>
               </label>
             </div>
           </div>
@@ -1336,6 +1339,7 @@
           <div class="pc-theatre-topbar">
             <div>
               <button id="pc-theatre-back" class="btn btn-sm btn-ghost" type="button" data-i18n="practice.cards.back">返回</button>
+              <span id="pc-theatre-hint" class="pc-theatre-hint"></span>
             </div>
             <div>
               <button id="pc-theatre-sound" class="btn btn-sm btn-ghost" type="button" aria-pressed="true" data-i18n="practice.cards.soundOn">音效開啟</button>
@@ -1366,6 +1370,7 @@
               <button id="pc-theatre-flip" class="btn btn-sm" type="button" data-i18n="practice.cards.flip">翻面</button>
               <button id="pc-theatre-obs" class="btn btn-sm btn-ghost" type="button" aria-pressed="false" hidden data-i18n="practice.cards.showOnObs">秀到 OBS</button>
               <button id="pc-theatre-again" class="btn btn-sm btn-primary" type="button" data-i18n="practice.cards.replay">重播揭卡</button>
+              <button id="pc-theatre-next" type="button" class="btn btn-sm btn-primary" hidden></button>
               <button id="pc-theatre-roll" class="btn btn-sm" type="button" data-i18n="practice.cards.drawAgain">再抽一張</button>
             </div>
           </div>
@@ -5535,6 +5540,7 @@
   <script src="/js/practice/practice-engine.js"></script>
   <script src="/js/practice/practice-showcase.js"></script>
   <script src="/js/practice/practice-feedback-controller.js"></script>
+  <script src="/js/practice/card-pool.js"></script>
   <script src="/js/app-practice-cards.js"></script>
   <script src="/js/app-practice.js"></script>
   <script src="/js/mac-beta-diag.js"></script>

@@ -11,7 +11,7 @@ const rules = require('./practice-cards-data.gen');
 
 const SETTINGS_DEFAULT = Object.freeze({
   enabled: false, singer: '', mode: 'queue', obs: false, profileId: '', holdSeconds: 9,
-  depth: 100, pool: 'all', startAt: '', endAt: '',
+  depth: 100, pool: 'all', startAt: '', endAt: '', artPool: null,
   obsX: 0, obsY: 0, obsScale: 100,
 });
 const MAX_PORTRAIT_BYTES = 15 * 1024 * 1024;
@@ -32,6 +32,65 @@ function when(value) {
   if (value === '') return '';
   if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) fail('請確認限定期間的日期。');
   return new Date(value).toISOString();
+}
+
+const families = ['all', '0', '1', '2', '3'];
+const familyAt = index => String(Math.min(3, Math.floor(index / 3)));
+const inWindow = (cfg, at) => (!cfg.startAt || cfg.startAt <= at) && (!cfg.endAt || at < cfg.endAt);
+const slotOf = profileId => createHash('sha256').update(profileId).digest('hex').slice(0, 32);
+
+// Old collections only recorded limits for removed portraits. Keep one last
+// configuration per existing profile, never a log of edits or deleted profiles.
+function restoreArtPool(pool, profiles, limits = {}) {
+  if (!pool) return null;
+  const active = new Set(pool.entries.map(e => e.profileId));
+  const previous = new Map((pool.removed || []).map(e => [e.profileId, e]));
+  const removed = [];
+  for (const { id: profileId } of profiles) {
+    if (active.has(profileId)) continue;
+    const entry = previous.get(profileId);
+    if (entry) removed.push(entry);
+    else if (Object.hasOwn(limits, profileId)) {
+      removed.push({ profileId, weight: 10, minGrade: 'N', series: 'all', hidden: false, limit: limits[profileId] });
+    }
+  }
+  return { ...pool, paused: pool.paused === true, removed };
+}
+
+function validateArtPool(input, current, profiles) {
+  if (input === null) return null;
+  if (!Array.isArray(input?.entries) || input.entries.length < 1 || input.entries.length > 6) {
+    fail('立繪卡池須選擇 1 至 6 套形象。');
+  }
+  if (input.id !== '' && (!current || input.id !== current.id)) fail('立繪卡池已變更，請重新整理。');
+  const id = input.id || randomUUID().replaceAll('-', '');
+  const name = text(input.name, 32);
+  if (!name) fail('請填寫立繪卡池名稱。');
+  const startAt = when(input.startAt ?? ''), endAt = when(input.endAt ?? '');
+  if (startAt && endAt && startAt >= endAt) fail('結束時間必須晚於開始時間。');
+  // Remember limits even for removed slots. Changing the odds never starts a
+  // second print run for the same portrait under an existing campaign ID.
+  const previous = new Map(input.id ? [...current.entries, ...current.removed].map(e => [e.profileId, e]) : []);
+  const seen = new Set();
+  const entries = input.entries.map(entry => {
+    const { profileId, weight, minGrade, series, hidden, limit } = entry ?? {};
+    if (!profiles.some(p => p.id === profileId)) fail('找不到卡池中的形象。');
+    if (seen.has(profileId)) fail('卡池不可重複加入同一套形象。');
+    seen.add(profileId);
+    if (!Number.isInteger(weight) || weight < 1 || weight > 1000) fail('權重須為 1 至 1000 的整數。');
+    if (!rules.GRADES.some(g => g.id === minGrade) || !families.includes(series) ||
+        typeof hidden !== 'boolean') fail('請確認卡池的等級、系列及隱藏設定。');
+    if (!Number.isInteger(limit) || limit < 0 || limit > 500) fail('觀眾限量須為 0 至 500 的整數。');
+    if (previous.has(profileId) && limit !== previous.get(profileId).limit) {
+      fail('同一活動的形象限量不可變更，請另建活動。');
+    }
+    return { profileId, weight, minGrade, series, hidden, limit };
+  });
+  if (!entries.some(e => e.minGrade === 'N' && e.series === 'all' && !e.hidden && !e.limit)) {
+    fail('至少保留一套全系列、N 起、不隱藏且不限量的形象。');
+  }
+  const removed = [...previous.values()].filter(e => !seen.has(e.profileId));
+  return { id, name, startAt, endAt, entries, paused: input.id ? current.paused : false, removed };
 }
 
 // Node 20 has no built-in SQLite. Keep using a fallback library if it already
@@ -94,12 +153,15 @@ function createPracticeCards({
   try { loaded = storage.load(); } catch (error) { storage.close(); throw error; }
   let settings = { ...SETTINGS_DEFAULT, ...loaded.meta?.settings };
   let profiles = loaded.meta?.profiles || [];
+  settings.artPool = restoreArtPool(settings.artPool, profiles, loaded.meta?.artLimits);
+  const poolPrints = new Map();
   const byId = new Map(), byEvent = new Map(), best = new Map(), stock = new Map(), bestSong = new Map();
   let pending = 0, dry = 0;
 
   function remember(card) {
     const { spec } = card;
     byId.set(card.id, card);
+    if (card.artPool) poolPrints.set(spec.createdAt + '/' + spec.seed, card);
     byEvent.set(card.eventId, card.id);
     if (!card.opened) pending++;
     const { status } = rules.collectOutcome(best, spec.seriesId, card.grade);
@@ -115,16 +177,26 @@ function createPracticeCards({
 
   // Publish changes to callers only after a successful, atomic durable write.
   function persist(next, list = profiles) {
-    storage.saveMeta({ settings: next, profiles: list });
+    // Retain the old limit index for versions that don't understand removed entries.
+    const pool = next.artPool;
+    const artLimits = pool ? Object.fromEntries([...pool.entries, ...pool.removed].map(e => [e.profileId, e.limit])) : {};
+    storage.saveMeta({ settings: next, profiles: list, artLimits });
     settings = next;
     profiles = list;
   }
   function update(patch = {}) {
     const next = { ...settings };
+    if (patch.artPoolPaused !== undefined) {
+      if (!next.artPool || typeof patch.artPoolPaused !== 'boolean') fail('請確認立繪卡池的暫停設定。');
+      if (patch.artPoolId !== undefined && patch.artPoolId !== next.artPool.id) fail('立繪卡池已變更，請重新整理。');
+      next.artPool = { ...next.artPool, paused: patch.artPoolPaused };
+      persist(next);
+      return structuredClone(settings);
+    }
     for (const k of ['enabled', 'obs']) if (typeof patch[k] === 'boolean') next[k] = patch[k];
     if (typeof patch.singer === 'string') next.singer = text(patch.singer, 32);
     if (['queue', 'manual', 'auto'].includes(patch.mode)) next.mode = patch.mode;
-    if (['all', '0', '1', '2', '3'].includes(patch.pool)) next.pool = patch.pool;
+    if (families.includes(patch.pool)) next.pool = patch.pool;
     for (const k of ['startAt', 'endAt']) if (patch[k] !== undefined) next[k] = when(patch[k]);
     if (next.startAt && next.endAt && next.startAt >= next.endAt) fail('結束時間必須晚於開始時間。');
     if (patch.profileId !== undefined) {
@@ -136,8 +208,11 @@ function createPracticeCards({
     next.obsX = Math.round(bounded(patch.obsX, -50, 50, next.obsX) * 10) / 10;
     next.obsY = Math.round(bounded(patch.obsY, -50, 50, next.obsY) * 10) / 10;
     next.obsScale = Math.round(bounded(patch.obsScale, 40, 140, next.obsScale));
+    if (patch.artPool !== undefined) {
+      next.artPool = validateArtPool(patch.artPool, settings.artPool, profiles);
+    }
     persist(next);
-    return { ...settings };
+    return structuredClone(settings);
   }
 
   function assetPath(assetId) {
@@ -182,15 +257,18 @@ function createPracticeCards({
   }
   function removeProfile(id) {
     if (!profiles.some(p => p.id === id)) fail('找不到這套形象。');
+    if (settings.artPool?.entries.some(e => e.profileId === id)) fail('請先從立繪卡池移除這套形象。');
     // Historical prints reference immutable assets, never this editable profile.
-    persist(settings.profileId === id ? { ...settings, profileId: '' } : settings, profiles.filter(p => p.id !== id));
+    const next = { ...settings };
+    if (next.profileId === id) next.profileId = '';
+    if (next.artPool) next.artPool = { ...next.artPool, removed: next.artPool.removed.filter(e => e.profileId !== id) };
+    persist(next, profiles.filter(p => p.id !== id));
     return true;
   }
 
   function roll(song, score, createdAt) {
-    const pool = (!settings.startAt || settings.startAt <= createdAt) && (!settings.endAt || createdAt < settings.endAt)
-      ? settings.pool : 'all';
-    const allowed = rules.SERIES.filter((s, i) => pool === 'all' || +pool === Math.min(3, Math.floor(i / 3)));
+    const pool = inWindow(settings, createdAt) ? settings.pool : 'all';
+    const allowed = rules.SERIES.filter((s, i) => pool === 'all' || pool === familyAt(i));
     const counts = new Map();
     let hasStock = false;
     for (const series of rules.SERIES) {
@@ -204,6 +282,27 @@ function createPracticeCards({
     if (hasStock) return rules.chooseReward(score, song, counts, random, { owned: best, pity: dry >= rules.PITY_DUPLICATES });
     // Closed print runs never recycle numbers. An exhausted base becomes an unnumbered artist proof.
     return { series: allowed[Math.floor(random() * allowed.length)], edition: rules.EDITIONS[0], number: 0 };
+  }
+
+  // Freeze all eligible portraits for later local baking. Only the host picks
+  // here. Per-campaign edition numbers are reserved for viewers at redemption.
+  function drawArt(series, score, createdAt) {
+    const pool = settings.artPool;
+    if (!pool || pool.paused || !inWindow(pool, createdAt)) return { profile: profiles.find(p => p.id === settings.profileId) };
+    const family = familyAt(rules.SERIES.indexOf(series));
+    const entries = pool.entries.filter(e =>
+      (e.series === 'all' || e.series === family) && rules.GRADES.some(g => g.id === e.minGrade && score >= g.min)
+    ).map(e => {
+      const { id, ...portrait } = profiles.find(p => p.id === e.profileId);
+      return { ...e, slot: slotOf(id), portrait };
+    });
+    let roll = random() * entries.reduce((sum, e) => sum + e.weight, 0);
+    const selected = entries.find(e => (roll -= e.weight) < 0) || entries.at(-1);
+    return {
+      profile: selected.portrait,
+      artPool: { id: pool.id, name: pool.name, startAt: pool.startAt, endAt: pool.endAt, entries },
+      variant: { pool: pool.id, slot: selected.slot, hidden: selected.hidden, limit: selected.limit, number: 0 },
+    };
   }
 
   function issue(input = {}) {
@@ -220,7 +319,7 @@ function createPracticeCards({
     const createdAt = new Date(now()).toISOString();
     const { series, edition, number } = roll(song, score, createdAt);
     const grade = rules.gradeFor(score).id;
-    const profile = profiles.find(p => p.id === settings.profileId);
+    const { profile, artPool, variant } = drawArt(series, score, createdAt);
     const portrait = profile ? {
       ...(profile.autographId ? { autographId: profile.autographId } : {}),
       assetId: profile.assetId, name: profile.name, signature: profile.signature, ...crop(profile.overrides[series.id], profile),
@@ -241,10 +340,17 @@ function createPracticeCards({
       lines: count(result.lines), tiers: counts(result.tiers, ['PERFECT', 'GREAT', 'GOOD', 'MISS']),
       seconds: bounded(result.seconds, 0, 86400, 0), mixedContext: result.mixedContext === true,
     };
+    let seed = Math.floor(random() * 0x100000000);
+    if (artPool) {
+      card.artPool = artPool;
+      // The signed viewer receipt carries this pair, not the local event ID.
+      while (poolPrints.has(createdAt + '/' + seed)) seed = (seed + 1) >>> 0;
+    }
     card.spec = {
+      ...(variant ? { variant } : {}),
       ...rules.makeSpec({
         song, singer: settings.singer || '演唱者', key: card.key, score, stats: rules.statsFromPractice(card),
-        seriesId: series.id, editionId: edition.id, number, seed: Math.floor(random() * 0x100000000),
+        seriesId: series.id, editionId: edition.id, number, seed,
         mintId: card.id, achievements, createdAt, sample: false, badges: rules.badgesFromPractice(card),
         detailLabels: rules.PRACTICE_DETAIL_LABELS, detailShort: rules.PRACTICE_DETAIL_SHORT, source: 'practice',
       }),
@@ -271,10 +377,10 @@ function createPracticeCards({
     return structuredClone(card);
   }
   function summary() {
-    return { settings: { ...settings }, profiles: structuredClone(profiles), pending, owned: byId.size - pending, dry };
+    return { settings: structuredClone(settings), profiles: structuredClone(profiles), pending, owned: byId.size - pending, dry };
   }
   function state() {
-    const records = Array.from(byId.values(), ({ spec, portrait, ...card }) =>
+    const records = Array.from(byId.values(), ({ spec, portrait, artPool, ...card }) =>
       card.opened ? { ...card, spec, portrait } : card).reverse();
     return { ...summary(), records: structuredClone(records) };
   }
@@ -282,9 +388,24 @@ function createPracticeCards({
   // the current avatar. Nothing in a viewer payload selects a file or asset ID.
   function showCard({ spec, art }) {
     if (spec?.source !== 'audience' || spec.sample !== false || !Array.isArray(spec.stats)) fail('非觀眾卡。');
+    if (spec.variant) {
+      const card = poolPrints.get(spec.createdAt + '/' + spec.seed);
+      const { pool, slot, limit, hidden, number } = spec.variant;
+      const index = rules.SERIES.findIndex(s => s.id === spec.seriesId);
+      const entry = card?.artPool.entries.find(e => e.slot === slot);
+      if (!art || !card?.opened || card.artPool.id !== pool || !entry || card.score !== spec.score ||
+          card.song !== spec.song || card.grade !== spec.grade || index < 0 ||
+          familyAt(index) !== familyAt(rules.SERIES.findIndex(s => s.id === card.spec.seriesId)) ||
+          limit !== entry.limit || hidden !== entry.hidden || !Number.isInteger(number) ||
+          (limit ? number < 1 || number > limit : number !== 0)) fail('找不到對應的活動卡。');
+      const p = entry.portrait;
+      if (!assetPath(p.assetId) || (p.autographId && !assetPath(p.autographId))) fail('本機缺少原卡立繪或手簽。');
+      return { spec, portrait: { assetId: p.assetId, ...crop(p.overrides[spec.seriesId], p),
+        ...(p.autographId ? { autographId: p.autographId } : {}) } };
+    }
     if (!art) return { spec };
     for (const card of byId.values()) {
-      if (card.opened && card.portrait && card.spec.createdAt === spec.createdAt &&
+      if (!card.artPool && card.opened && card.portrait && card.spec.createdAt === spec.createdAt &&
           card.spec.seed === spec.seed && card.score === spec.score && card.song === spec.song &&
           assetPath(card.portrait.assetId)) {
         const { assetId, zoom, x, y, overrides, autographId } = card.portrait;

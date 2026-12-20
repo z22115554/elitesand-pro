@@ -144,6 +144,11 @@ test('all advanced copy resolves in all five locales', () => {
     ...tour.HALLOWEEN_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
     'halloween.tour.complete.kicker', 'halloween.tour.complete.title', 'halloween.tour.complete.body',
     'halloween.tour.replay',
+    ...tour.CARDS_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
+    ...tour.CARD_POOL_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
+    'cardPool.tour.restart', 'cardPool.tour.complete.kicker', 'cardPool.tour.complete.title', 'cardPool.tour.complete.body',
+    'cards.tour.complete.kicker', 'cards.tour.complete.title', 'cards.tour.complete.body',
+    'practice.tour.replay', 'practice.cards.nextPack', 'practice.cards.zoomHint', 'practice.cards.results',
     ...tour.CHRISTMAS_STEPS.flatMap((step) => [step.title, step.body, step.hint]),
     'christmas.tour.complete.kicker', 'christmas.tour.complete.title', 'christmas.tour.complete.body',
     'christmas.tour.replay',
@@ -173,6 +178,65 @@ test('viewer requests page tour: first visit starts it, every target exists, rep
   ok(/id="public-request-start-tour"[^>]*data-i18n="publicRequest.tour.replay"/.test(page), 'Replay button missing');
   ok(/publicRequest: \{ view: 'public-request', replayButton: 'public-request-start-tour'/.test(source), 'Page tour not registered');
   ok(source.includes("else if (tourKind === 'publicRequest') publicRequestState = state;"), 'Progress must be saved separately');
+});
+
+test('art pool tour covers setup to sharing without changing the draft or issuing cards', () => {
+  const steps = tour.CARD_POOL_STEPS;
+  const pool = readNormalized(path.join(root, 'public/js/practice/card-pool.js'));
+  ok(steps.map(s => s.id).join() === 'card-pool-event,card-pool-portraits,card-pool-odds,card-pool-stock,card-pool-test,card-pool-save,card-pool-share', 'Missing step');
+  for (const step of steps) {
+    ok(step.view === 'practice-cards' && !step.action, 'Must keep the draft in place');
+    for (const target of [step.target, step.fallbackTarget].filter(Boolean)) {
+      for (const cls of target.match(/pc-art-[a-z-]+/g) || []) ok(pool.includes(cls), 'Missing ' + cls);
+    }
+  }
+  for (const step of steps.slice(2, 4)) ok((step.fallbackTarget || step.target).includes('.pc-art-empty'), 'Empty pool needs a visible target');
+  ok(source.includes('steps: CARD_POOL_STEPS, storageKey: CARD_POOL_STORAGE_KEY'), 'Must track separately');
+  ok(source.includes('contextKind(kind)') && pool.includes('practice-cards:pool-ready'), 'Missing contextual replay or first visit');
+});
+
+test('pool tour opens every row for editing, then targets the secret or last portrait', () => {
+  const [, , odds, stock] = tour.CARD_POOL_STEPS;
+  eq(odds.target, '.pc-art-rows:has(.pc-art-row)');
+  eq(stock.target, '.pc-art-row:has(input[type="checkbox"]:checked) .pc-art-limit');
+  eq(stock.fallbackTarget, '.pc-art-row:last-child .pc-art-limit, .pc-art-empty');
+  ok(/target !== activeTarget[\s\S]*?renderStep\(\{ skipNavigation: true \}\)/.test(source), 'Must follow replaced rows');
+  ok(source.includes('activeTarget?.contains(element)'), 'Tab must scroll the real control into view');
+  ok(/\.tour-pool-odds[^}]+\.pc-art-rows[^}]+overflow-y: auto/.test(css), 'Rows must scroll independently of the guide');
+  ok(/margin-bottom: calc\(var\(--pool-guide-height\)/.test(css), 'Reserve space below the editor');
+  ok(!css.includes('.tour-confirm::before'), 'Backdrop must not darken the confirmation itself');
+});
+
+test('pool tour resumes paused progress, replays after completion and preserves other pages', () => {
+  const replay = source.match(/replay\?\.addEventListener\('click', \(\) => \{([\s\S]*?)\n      \}\);/);
+  ok(replay, 'Missing contextual replay listener');
+  for (const [kind, status, expected] of [
+    ['cardPool', 'in_progress', true], ['cardPool', 'completed', false],
+    ['cardPool', 'not_started', false], ['cards', 'in_progress', false],
+  ]) {
+    const result = vm.runInNewContext(replay[1], {
+      kind: 'cards', contextKind: () => kind, cardPoolState: { status }, start: options => options,
+    });
+    eq(result.kind, kind);
+    eq(result.resume, expected);
+  }
+  ok(source.includes("start({ kind: 'cardPool', force: true })"), 'Restart should reset only pool progress');
+});
+
+test('card album tour uses its own progress, replay and non-destructive spotlights', () => {
+  const steps = tour.CARDS_STEPS;
+  const cards = readNormalized(path.join(root, 'public/js/app-practice-cards.js'));
+  ok(new Set(steps.map(step => step.target)).size === 8 && steps.some(step => step.id === 'cards-artpool'), 'Expected eight controls including the pool tab');
+  for (const step of steps) {
+    ok(step.view === 'practice-cards' && !step.action, 'Tour must not open a pack or change a setting');
+    const tab = step.target.match(/data-pc-page="([^"]+)"/)?.[1];
+    if (tab === 'shows') ok(cards.includes("tab.dataset.pcPage = 'shows'"), 'Dynamic shows tab missing');
+    else if (tab) ok(page.includes(`data-pc-page="${tab}"`), `Missing ${tab} tab`);
+    else ok(step.target.endsWith('.pc-enable-toggle') && page.includes('pc-enable-toggle'), 'Missing toggle');
+  }
+  ok(page.includes('id="pc-start-tour" data-i18n="practice.tour.replay"'), 'Replay button missing');
+  ok(source.includes("cards: { view: 'practice-cards', replayButton: 'pc-start-tour'"), 'Missing page tour');
+  ok(source.includes('steps: CARDS_STEPS, storageKey: CARDS_STORAGE_KEY'), 'Progress must be independent');
 });
 
 test('christmas event page tour: first visit starts it, every target exists, replay button is on the page', () => {

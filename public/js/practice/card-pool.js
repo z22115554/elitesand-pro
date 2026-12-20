@@ -1,0 +1,303 @@
+// The editor only simulates odds. Issuing and viewer inventory live on the server.
+(() => {
+  'use strict';
+  const max = 6;
+  const blank = () => ({ id: '', name: '', startAt: '', endAt: '', entries: [] });
+  // Keep a draft independent of pause/resume and never send the server's
+  // historical cap records back as user-editable settings.
+  const editable = pool => pool && ({
+    id: pool.id, name: pool.name, startAt: pool.startAt, endAt: pool.endAt, entries: pool.entries,
+  });
+  const removed = new Map();
+  const savedRow = (pool, id) => pool?.entries.find(e => e.profileId === id)
+    || pool?.removed?.find(e => e.profileId === id);
+  const member = profileId => ({ profileId, weight: 10, minGrade: 'N', series: 'all', limit: 0, hidden: false });
+  let draft, baseline, trialGrade = 'LR', trialSeries = '0';
+
+  function eligible(rows, grades, grade, family) {
+    return rows.filter(row => (row.series === 'all' || row.series === family) &&
+      grades.indexOf(grade) >= grades.indexOf(row.minGrade));
+  }
+
+  function simulate(rows, n, random = Math.random) {
+    const counts = new Map(rows.map(row => [row.profileId, 0]));
+    for (let i = 0; i < n; i++) {
+      const available = rows.filter(row => !row.limit || counts.get(row.profileId) < row.limit);
+      if (!available.length) break;
+      let roll = random() * available.reduce((sum, row) => sum + row.weight, 0);
+      const id = (available.find(row => (roll -= row.weight) < 0) || available.at(-1)).profileId;
+      counts.set(id, counts.get(id) + 1);
+    }
+    return counts;
+  }
+
+  // Bake serially to keep peak GPU memory low. Never submit a raw image or an
+  // asset identifier. Only the scoped material keys go back to the local panel.
+  async function compose(engine, data, asset, progress) {
+    const out = {};
+    const { entries } = data.artPool;
+    let n = 0;
+    for (const { portrait, slot } of entries) {
+      if (!progress(++n, entries.length)) return null;
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const variants = data.variants.map(v => ({ ...v, signature: portrait.signature || '' }));
+      const prints = await engine.audienceMaterials({ portrait }, variants, asset);
+      for (const v of variants) out[slot + ':' + v.seriesId] = prints[v.seriesId];
+    }
+    return out;
+  }
+
+  function render(root, engine, state, helpers) {
+    const { el, t, makeBtn, makeSelect, localTimeInput, notify, asset, rpc, upload, reload, edit, openTheatreRecord } = helpers;
+    const tr = (k, args) => t('art.' + k, args);
+    const profiles = state.profiles || [];
+    const saved = state.settings.artPool || null;
+    const version = JSON.stringify(editable(saved));
+    if (!draft || baseline !== version) {
+      baseline = version;
+      removed.clear();
+      draft = saved ? structuredClone(editable(saved)) : blank();
+    }
+    const meta = engine.getMeta();
+    const grades = meta.grades.map(g => g.id);
+    const families = meta.series.map(f => [String(f.index), f.title]);
+    const field = (label, control) => el('label', 'pc-field', el('span', '', label), control);
+    const primary = 'btn btn-sm btn-primary';
+    const ghost = 'btn btn-sm btn-ghost';
+    const profile = row => profiles.find(p => p.id === row.profileId);
+    const input = (type, value, props = {}) => Object.assign(el('input', type === 'checkbox' || type === 'file' ? '' : 'input'), { type, value, ...props });
+    const name = input('text', draft.name, { maxLength: 32, required: true, placeholder: tr('placeholder') });
+    const start = input('datetime-local', localTimeInput(draft.startAt));
+    const end = input('datetime-local', localTimeInput(draft.endAt));
+    const iso = node => node.value ? new Date(node.value).toISOString() : '';
+    name.oninput = () => { draft.name = name.value; };
+    start.oninput = () => { draft.startAt = iso(start); };
+    end.oninput = () => { draft.endAt = iso(end); };
+
+    const now = Date.now();
+    const fallback = profiles.find(p => p.id === state.settings.profileId)?.name || t('default');
+    const status = !saved ? tr('inactive') : saved.name + ' · ' +
+      (saved.paused ? tr('paused', { name: fallback }) :
+        Date.parse(saved.startAt) > now ? t('periodUpcoming') : Date.parse(saved.endAt) <= now ? t('periodEnded') : tr('active'));
+    const rows = el('div', 'pc-art-rows');
+    const actions = el('div','pc-controls-row');
+    const group = el('div', 'pc-pool-card pc-art-editor');
+    const choices = el('div', 'pc-controls-row pc-art-tools');
+    const notes = el('span', 'pc-card-sub');
+    notes.setAttribute('role', 'status');
+    const rates = new Map();
+    const trial = el('div', 'pc-art-trial pc-controls-row');
+    const matches = () => eligible(draft.entries, grades, trialGrade, trialSeries);
+    const total = list => list.reduce((s, r) => s + r.weight, 0);
+    const fmt = value => Number(value.toFixed(2)) + '%';
+    function refresh(n = 0) {
+      const list = matches();
+      const sum = total(list);
+      const simulated = n ? simulate(list, n) : null;
+      for (const row of draft.entries) {
+        const rate = list.includes(row) && sum ? row.weight / sum : 0;
+        const { percent, bar, result } = rates.get(row);
+        percent.textContent = rate ? fmt(rate * 100) : '—';
+        bar.style.width = rate * 100 + '%';
+        result.textContent = n ? String(simulated.get(row.profileId) || 0) + ' / ' + n : '';
+      }
+      notes.textContent = n ? tr('simulated', { n }) : tr('oddsHint');
+    }
+
+    function valid() {
+      if (!draft.entries.length || !draft.entries.some(e => !e.hidden && !e.limit && e.series === 'all' && e.minGrade === 'N')) {
+        throw Error(tr('base'));
+      }
+      for (const f of rows.querySelectorAll('input[type=number]')) if (!f.reportValidity()) return false;
+      if (draft.entries.some(e => !profile(e))) throw Error(tr('missing'));
+      return true;
+    }
+    async function tryOne() {
+      if (!valid()) return;
+      const list = matches();
+      const counts = simulate(list, 1);
+      const row = list.find(e => counts.get(e.profileId));
+      const p = profile(row);
+      const designs = meta.catalogue.filter(d => String(d.b) === trialSeries);
+      const d = designs[Math.floor(Math.random() * designs.length)];
+      const score = meta.grades.find(g => g.id === trialGrade).min;
+      const portrait = await engine.resolvePortrait(p, d.code, asset);
+      if (!group.isConnected) return;
+      const rec = engine.buildPreviewRecord({
+        designIdx: d.idx, song: d.song || draft.name, singer: state.settings.singer || p.name, score: Math.max(score, 55),
+        sample: true, portrait, signature: p.signature,
+      });
+      if (row.hidden) rec.spec.variant = { hidden: true };
+      notes.textContent = tr('picked', { name: p.name });
+      await openTheatreRecord(rec, { play: true, auto: false, drawAgain: () => tryOne().catch(notify) });
+    }
+
+    function add(p) {
+      if (!p || draft.entries.length >= max || draft.entries.some(r => r.profileId === p.id)) return;
+      const prior = removed.get(p.id);
+      const original = prior?.row || (draft.id && savedRow(saved, p.id));
+      draft.entries.splice(prior?.index ?? draft.entries.length, 0, original ? { ...original } : member(p.id));
+      removed.delete(p.id);
+    }
+    const files = input('file', '', { multiple: true, hidden: true, accept: 'image/png,image/jpeg,image/webp' });
+    const importButton = makeBtn(tr('import'), () => files.click());
+    files.addEventListener('change', async () => {
+      const selected = Array.from(files.files);
+      files.value = '';
+      if (selected.length > max - draft.entries.length) return notify(tr('max'));
+      const current = draft;
+      group.inert = true;
+      try {
+        for (const [i, file] of selected.entries()) {
+          if (draft !== current || !group.isConnected) break;
+          if (file.size > 15 * 1024 * 1024) throw Error(t('artTooLarge'));
+          importButton.textContent = tr('importing', { n: i + 1, total: selected.length });
+          await engine.decodePortrait(file);
+          const { assetId } = await upload(file);
+          const p = await rpc('save-profile', { name: file.name.replace(/\.[^.]+$/, '').trim().slice(0,32) || tr('image'), assetId });
+          if (draft === current) add(p);
+        }
+      } catch (err) { notify(err); }
+      finally {
+        group.inert = false;
+        if (group.isConnected) await reload().catch(notify);
+      }
+    });
+
+    function renderRows() {
+      confirm.hidden = true;
+      rows.replaceChildren();
+      rates.clear();
+      const unused = profiles.filter(p => !draft.entries.some(e => p.id === e.profileId));
+      const picker = makeSelect(tr('add'), [['', tr('add')], ...unused.map(p => [p.id, p.name])], '', id => {
+        if (!id) return;
+        add(profiles.find(p => p.id === id));
+        renderRows();
+      });
+      picker.disabled = !unused.length || draft.entries.length >= max;
+      importButton.disabled = draft.entries.length >= max;
+      choices.replaceChildren(picker, importButton, files, el('span', 'pc-card-sub', draft.entries.length + ' / ' + max));
+      if (draft.entries.length < max && removed.size) {
+        const last = Array.from(removed.keys()).reverse().map(id => profiles.find(p => p.id === id)).find(Boolean);
+        if (last) choices.append(makeBtn(tr('undo') + ' · ' + last.name, () => { add(last); renderRows(); }, ghost));
+      }
+      if (!draft.entries.length) rows.append(el('div','pc-art-empty',tr('empty')));
+      for (const row of draft.entries) {
+        const p = profile(row);
+        const pic = el('canvas','pc-art-picture');
+        pic.width = 100;
+        pic.height = 120;
+        if (p) asset(p.assetId).then(blob => createImageBitmap(blob)).then(bitmap => {
+          const scale = Math.max(pic.width / bitmap.width, pic.height / bitmap.height);
+          const w = bitmap.width * scale;
+          pic.getContext('2d').drawImage(bitmap, (pic.width - w) / 2, 0, w, bitmap.height * scale);
+          bitmap.close();
+        }).catch(() => { pic.title = t('loadArtFailed'); });
+        const weight = input('number', row.weight, { min:1, max:1000, required:true });
+        const limit = input('number', row.limit, { min:0, max:500, required:true });
+        limit.disabled = !!draft.id && !!savedRow(saved, row.profileId);
+        if (limit.disabled) limit.title = tr('locked');
+        const hidden = input('checkbox', 'yes', { checked:row.hidden });
+        weight.oninput = () => { row.weight = weight.valueAsNumber || 0; refresh(); };
+        limit.oninput = () => { row.limit = limit.valueAsNumber || 0; refresh(); };
+        hidden.onchange = () => { row.hidden = hidden.checked; refresh(); };
+        const grade = makeSelect(tr('minGrade'), grades.map(id => [id, id + '+']), row.minGrade,
+          value => { row.minGrade = value; refresh(); });
+        const family = makeSelect(t('poolSeries'), [['all', t('allSeries')], ...families], row.series,
+          value => { row.series = value; refresh(); });
+        const percent = el('strong','');
+        const bar = el('span','');
+        const result = el('small','pc-card-sub');
+        rates.set(row, { percent, bar, result });
+        const remove = makeBtn(tr('remove'), () => {
+          const index = draft.entries.indexOf(row);
+          removed.set(row.profileId, { row, index });
+          draft.entries.splice(index, 1);
+          renderRows();
+        }, ghost);
+        const title = el('strong','pc-art-name',p?.name || tr('missing'));
+        title.title = title.textContent;
+        const editButton = p && makeBtn(tr('edit'), () => edit(p.id), ghost);
+        if (editButton) editButton.dataset.profileId = p.id;
+        const stock = field(tr('limit'), limit);
+        stock.classList.add('pc-art-limit');
+        rows.append(el('div','pc-art-row',
+          el('div','pc-art-person', pic, el('div','', title, editButton)),
+          field(tr('weight'), weight), field(tr('minGrade'), grade), field(t('poolSeries'), family),
+          stock, el('label', 'practice-check', hidden, el('span', '', tr('hidden'))),
+          el('div','pc-art-rate', percent, el('div','pc-art-meter',bar), result), remove));
+      }
+      refresh();
+      markChanges();
+    }
+    const saving = async patch => {
+      group.inert = header.inert = true;
+      try {
+        await rpc('update', patch);
+        if (patch.artPool) draft = null;
+        notify(tr(patch.artPool ? 'saved' : patch.artPoolPaused ? 'off' : 'resumed'), 'success');
+        if (group.isConnected) await reload();
+      } finally { group.inert = header.inert = false; }
+    };
+    const confirm = el('div','pc-confirm-inline');
+    confirm.hidden = true;
+    function ask(key, action) {
+      confirm.hidden = false;
+      confirm.replaceChildren(el('span','',tr(key, { name: fallback })), makeBtn(t('cancel'), () => { confirm.hidden = true; }, ghost),
+        makeBtn(window.I18n.t('common.confirm'), action));
+      confirm.scrollIntoView({ block: 'nearest' });
+    }
+    group.addEventListener('input', () => { confirm.hidden = true; });
+    const changes = el('span', 'pc-card-sub', tr('draft'));
+    function markChanges() {
+      changes.hidden = !draft.id || JSON.stringify(draft) === baseline;
+    }
+    group.addEventListener('input', markChanges);
+    group.addEventListener('change', markChanges);
+    const reset = () => {
+      removed.clear();
+      draft = blank();
+      const scroller = root.closest('.content');
+      if (scroller) scroller.scrollTop = 0;
+      reload().catch(notify);
+    };
+    actions.append(makeBtn(saved && draft.id ? tr('apply') : tr('activate'), async () => {
+      for (const f of [name,start,end]) if (!f.reportValidity()) return;
+      if (draft.startAt && draft.endAt && draft.startAt >= draft.endAt) throw Error(t('invalidPeriod'));
+      if (!valid()) return;
+      const snapshot = { artPool: structuredClone(draft) };
+      if (saved && !draft.id) return ask('replace', () => saving(snapshot));
+      return saving(snapshot);
+    }, primary));
+    if (saved && draft.id) {
+      actions.append(makeBtn(tr(saved.paused ? 'resume' : 'stop'),
+        () => ask(saved.paused ? 'resumeCheck' : 'stopCheck',
+          () => saving({ artPoolPaused: !saved.paused, artPoolId: saved.id })), ghost));
+    }
+    actions.append(changes);
+    const newPool = makeBtn(tr('new'), () => ask('reset', reset), ghost);
+    const duplicate = saved && draft.id ? makeBtn(tr('duplicate'), () => {
+      draft = { ...structuredClone(draft), id: '', name: '', startAt: '', endAt: '' };
+      return reload();
+    }) : null;
+    const revert = saved && !draft.id ? makeBtn(tr('discard'),
+      () => ask('discardCheck', () => { draft = null; return reload(); }), ghost) : null;
+    const sim = n => { if (valid()) refresh(n); };
+    trial.append(el('strong','pc-section-title',tr('simulate')),
+      makeSelect(t('rarityFilter'), grades.map(g => [g, g]), trialGrade, v => { trialGrade = v; refresh(); }),
+      makeSelect(t('poolSeries'), families, trialSeries, v => { trialSeries = v; refresh(); }),
+      makeBtn(tr('run', { n: 100 }), () => sim(100)),
+      makeBtn(tr('run', { n: 1000 }), () => sim(1000)),
+      makeBtn(tr('try'), tryOne));
+    group.append(el('div','pc-art-info',field(tr('name'), name),field(t('periodStart'), start),field(t('periodEnd'), end)),
+      el('div','pc-card-sub',tr('window')), choices, rows, el('div','pc-card-sub',tr('capHint')),
+      trial, notes, el('div', 'pc-art-actions', actions, confirm));
+    const header = el('div','pc-section-head', el('div','pc-section-title-group',el('h3','pc-section-title',tr('title')),
+      el('p','pc-section-sub',saved && !draft.id ? tr('draft') + ' · ' + status : status)),
+      el('div','pc-controls-row',revert, duplicate, newPool));
+    root.append(header, group);
+    renderRows();
+    document.dispatchEvent(new CustomEvent('practice-cards:pool-ready'));
+  }
+  window.PracticeArtPool = { render, compose, simulate, eligible };
+})();

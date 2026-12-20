@@ -47,7 +47,7 @@ function fixture() {
   };
   vm.runInNewContext(source.slice(start, end), sandbox);
   return {
-    sends, state,
+    sends, state, sandbox,
     choose(index) {
       state.currentTrackIndex = index;
       sandbox.loadedTrackEntryId = state.playlist[index].entryId;
@@ -59,6 +59,73 @@ function fixture() {
 }
 
 const save = (trackId, volume) => ['track-volume:set', { trackId, volume }];
+
+test('mini player shares the live controls, separation visibility and per-song volume across views', () => {
+  const f = fixture();
+  const { dom } = f.sandbox;
+  const moves = [];
+  const slot = name => ({
+    insertBefore(node, next) {
+      assert.equal(node, group);
+      moves.push([name, next]);
+      node.parentElement = this;
+    },
+  });
+  const home = slot('home'), mini = slot('mini');
+  const group = { parentElement: home, nextSibling: 'pitch' };
+  const vocals = element();
+  Object.assign(dom, {
+    miniPlayer: { hidden: true }, volumeRow: { closest: selector => selector === '.np-volume-group' && group },
+    separationVocalsRow: { hidden: true }, separationVocalsVolume: vocals, separationVocalsVolumeVal: {},
+  });
+  const events = {};
+  Object.assign(f.sandbox, {
+    document: {
+      getElementById: id => id === 'mini-volume-slot' ? mini : null,
+      addEventListener: (name, fn) => { events[name] = fn; },
+    },
+    vocalsVolume: 0.2, vocalsGain: { gain: {} }, separationActive: false,
+  });
+  function block(first) {
+    const start = source.indexOf(first), end = source.indexOf('\n  }', start);
+    assert.ok(start >= 0 && end > start);
+    return source.slice(start, end + 4);
+  }
+  const refresh = vm.runInNewContext([
+    block('  function updateSeparationUiForTrack()'),
+    block('  if (dom.separationVocalsVolume) {'),
+    block('  if (dom.miniPlayer) {'),
+    'updateSeparationUiForTrack',
+  ].join('\n'), f.sandbox);
+  const visit = view => events['view:change']({ detail: { view } });
+
+  visit('karaoke');
+  visit('practice-cards');
+  assert.equal(dom.miniPlayer.hidden, false);
+  assert.equal(group.parentElement, mini);
+  assert.equal(dom.separationVocalsRow.hidden, true);
+  f.adjust(48);
+  f.sandbox.separationActive = true;
+  refresh();
+  assert.equal(dom.separationVocalsRow.hidden, false);
+  vocals.value = '150';
+  vocals.dispatchEvent({ type: 'input' });
+  assert.equal(f.sandbox.vocalsGain.gain.value, 1.5);
+  assert.equal(dom.separationVocalsVolumeVal.textContent, '150%');
+  visit('general');
+  visit('karaoke');
+  assert.equal(dom.miniPlayer.hidden, true);
+  assert.equal(group.parentElement, home);
+  assert.equal(dom.volumeSlider.value, '48');
+  assert.equal(vocals.value, '150');
+  assert.deepEqual(moves, [['mini', null], ['home', 'pitch']]);
+  f.flush();
+  assert.deepEqual(f.sends, [save('one', 48)]);
+  visit('practice-cards');
+  f.sandbox.separationActive = false;
+  refresh();
+  assert.equal(dom.separationVocalsRow.hidden, true);
+});
 
 test('changing the next track before debounce expires keeps both volume preferences', () => {
   const f = fixture();

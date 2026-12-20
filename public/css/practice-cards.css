@@ -15,6 +15,9 @@
 
 /* ── 頂部控台工具列 ── */
 .pc-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -26,7 +29,19 @@
   border-radius: var(--r-lg);
 }
 
+.pc-topbar::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  right: -1px;
+  height: calc(var(--gap) + 1px);
+  background: var(--bg-base);
+  pointer-events: none;
+}
+
 .pc-topbar-tabs {
+  min-width: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -192,6 +207,14 @@
 }
 
 /* 系列過濾列 */
+.pc-collection-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.pc-collection-tools .pc-summary-stat { margin-inline-start: auto; }
+.pc-collection-tools [hidden], .pc-more-wrap[hidden] { display: none; }
 .pc-series-bar {
   display: flex;
   align-items: center;
@@ -450,6 +473,7 @@
 
 .pc-card-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -459,9 +483,9 @@
 }
 
 .pc-card-foot .btn {
-  height: 24px;
-  padding: 0 8px;
-  font-size: 11px;
+  height: 28px;
+  padding: 0 7px;
+  font-size: 12px;
 }
 
 .pc-more-wrap {
@@ -1258,8 +1282,21 @@ html.electron-shell .pc-theatre {
 .pc-theatre:not([data-mode="opening"]) :is(.pc-theatre-case, .pc-theatre-score, #pc-theatre-skip) {
   display: none;
 }
+.pc-theatre-hint {
+  font-size: 12px;
+  color: #edebe4;
+  text-shadow: 0 1px 3px #000;
+}
+.pc-theatre:not([data-mode="focus"]) .pc-theatre-hint,
+.pc-theatre-focus-actions [hidden] { display: none; }
+@media (pointer: coarse), (max-width: 650px) {
+  .pc-theatre-hint { display: none; }
+}
 .pc-theatre-focus-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 32px);
   align-items: center;
   gap: 8px;
 }
@@ -1506,6 +1543,12 @@ html.electron-shell .pc-theatre {
   .pc-pool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+@media (max-width: 960px), (max-height: 580px) {
+  .pc-topbar::before { display: none; }
+  .pc-topbar { position: static; gap: 6px; padding: 8px; }
+  .pc-topbar-tabs .segmented button { padding-inline: 8px; }
+  .pc-topbar-meta { gap: 10px; }
+}
 @media (max-width: 760px) {
   .pc-profiles-layout { grid-template-columns: minmax(0, 1fr); }
   .pc-profile-preview-card { width: 100%; max-width: 300px; justify-self: center; }
@@ -1555,4 +1598,48 @@ html.electron-shell .pc-theatre {
   .pc-shows-item { flex-wrap: wrap; }
   .pc-shows-item .pc-history-title { min-width: 120px; }
   .pc-shows-item .pc-controls-row { margin-left: auto; }
+}
+
+/* 立繪卡池 */
+.pc-art-info, .pc-art-row {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.pc-art-info { grid-template-columns: minmax(160px, 1.5fr) repeat(2, minmax(188px, 1fr)); }
+.pc-art-editor .pc-controls-row { flex-wrap: wrap; }
+.pc-art-actions { display: grid; gap: 8px; }
+.pc-art-actions .pc-confirm-inline { flex-wrap: wrap; }
+.pc-art-tools .btn { overflow-wrap: anywhere; white-space: normal; }
+.pc-art-tools select.input { min-width: 170px; max-width: min(300px, 100%); }
+.pc-art-rows { border-block: 1px solid var(--border); }
+.pc-art-row {
+  grid-template-columns: minmax(150px, 1fr) 80px 94px minmax(112px, .8fr) 94px minmax(78px, auto) minmax(82px, .6fr) auto;
+  padding-block: 10px;
+}
+.pc-art-row .practice-check { white-space: nowrap; }
+.pc-art-row .practice-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.pc-art-row + .pc-art-row { border-top: 1px solid var(--border); }
+.pc-art-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pc-art-person > div { min-width: 0; }
+.pc-art-person .btn { padding: 0; border: 0; height: 24px; font-size: 11px; }
+.pc-art-picture { width: 50px; height: 60px; border-radius: var(--r-md); background: var(--bg-raised); border: 1px solid var(--border); }
+.pc-art-name { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-art-rate { display: grid; gap: 5px; font: 13px var(--font-mono); color: var(--accent); }
+.pc-art-rate small:empty { display: none; }
+.pc-art-meter { height: 4px; background: var(--border-strong); border-radius: 2px; overflow: hidden; }
+.pc-art-meter span { display: block; height: 100%; background: var(--accent); }
+.pc-art-empty { padding: 28px 12px; text-align: center; font-size: 13px; color: var(--text-dim); }
+.pc-art-trial { padding-top: 12px; border-top: 1px solid var(--border); }
+.pc-art-editor select.input { width: auto; }
+.pc-art-editor .pc-field select.input { width: 100%; }
+@media (max-width: 1020px) {
+  .pc-art-row { grid-template-columns: minmax(144px,1fr) .6fr .7fr 1fr; }
+  .pc-art-rate { align-self: center; }
+}
+@media (max-width: 720px) {
+  .pc-art-info { grid-template-columns: 1fr; }
+  .pc-art-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .pc-art-tools select.input { min-width: 0; }
 }

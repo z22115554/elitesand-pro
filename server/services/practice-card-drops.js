@@ -27,6 +27,76 @@ function editions(card) {
   });
 }
 
+// A pool can include a hidden portrait. Reject transparent images, wrong
+// sizes or metadata before they leave this device. Chromium may add an ICC
+// profile, so keep just its single opaque VP8 frame. The Worker also checks it.
+function opaquePrint(encoded, field) {
+  const file = Buffer.from(encoded, 'base64');
+  const tag = i => file.toString('latin1', i, i + 4);
+  const invalid = () => reject(400, '請重新合成不透明的卡面。');
+  if (file.length < 30 || tag(0) !== 'RIFF' || file.readUInt32LE(4) !== file.length - 8 || tag(8) !== 'WEBP') invalid();
+  let offset = 12;
+  if (tag(offset) === 'VP8X') {
+    if (file.length < 38 || file.readUInt32LE(16) !== 10 || file.readUInt32LE(20) !== 32 || tag(30) !== 'ICCP') invalid();
+    const size = file.readUInt32LE(34);
+    if (!size || size > 8192) invalid();
+    offset = 38 + size + (size % 2);
+  }
+  if (file.length < offset + 18 || tag(offset) !== 'VP8 ') invalid();
+  const n = file.readUInt32LE(offset + 4);
+  const frame = offset + 8;
+  if (n < 10 || frame + n + (n % 2) !== file.length || (file[frame] & 1) ||
+      file.readUIntLE(frame + 3, 3) !== 0x2a019d) invalid();
+  const w = file.readUInt16LE(frame + 6), h = file.readUInt16LE(frame + 8);
+  if (field === 'stamp' ? w !== 400 || h !== 120 : field === 'depth' ? w !== 144 || h !== 208 :
+      !((w === 950 && h === 1330) || (w === 720 && h === 1040))) invalid();
+  if (offset === 12) return encoded;
+  if (file.readUIntLE(24, 3) !== w - 1 || file.readUIntLE(27, 3) !== h - 1) invalid();
+  const stripped = Buffer.concat([file.subarray(0, 12), file.subarray(offset)]);
+  stripped.writeUInt32LE(stripped.length - 8, 4);
+  return stripped.toString('base64');
+}
+
+function printMaterials(input, portrait, pooled) {
+  const fields = portrait.autographId ? ['print', 'depth', 'stamp'] : ['print', 'depth'];
+  const art = {};
+  for (const field of fields) {
+    const value = input?.[field];
+    if (typeof value !== 'string' || !/^UklGR[a-z0-9+/]+=*$/i.test(value)) reject(400, '請先在本機合成卡面。');
+    if (value.length > { print: 625000, depth: 48000, stamp: 40000 }[field]) reject(413, '合成卡面過大，請重新合成。');
+    art[field] = pooled ? opaquePrint(value, field) : value;
+  }
+  return art;
+}
+
+function requireActivePool(pool, now) {
+  if (pool?.endAt && !(Date.parse(pool.endAt) > now)) reject(410, '立繪卡池活動已結束，無法開始新的發放。');
+}
+
+function publicCards(card, variants, materials) {
+  const pool = card.artPool;
+  if (!pool) return variants.map(spec => card.portrait
+    ? { spec, art: printMaterials(materials?.[spec.seriesId], card.portrait, false) }
+    : { spec });
+  // Bind every candidate to the original performance snapshot. Neither the
+  // current profile nor client-supplied odds, IDs or signatures are trusted.
+  const validId = value => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+  if (!validId(pool.id) || !Array.isArray(pool.entries) || !pool.entries.length || pool.entries.length > 6) {
+    reject(400, '立繪卡池資料不完整。');
+  }
+  return pool.entries.flatMap(({ slot, weight, hidden, limit, portrait }) => {
+    if (!portrait || !validId(slot) || !Number.isInteger(weight) || weight < 1 || weight > 1000 ||
+        typeof hidden !== 'boolean' || !Number.isInteger(limit) || limit < 0 || limit > 500) {
+      reject(400, '立繪卡池資料不完整。');
+    }
+    return variants.map(spec => ({
+      spec: { ...spec, signature: portrait.signature || '' },
+      art: printMaterials(materials?.[slot + ':' + spec.seriesId], portrait, true),
+      variant: { pool: pool.id, slot, weight, hidden, limit },
+    }));
+  });
+}
+
 // A dedicated, session-only Device Code grant. The livestream bot token is never reused.
 function createPublisher({
   endpoint = process.env.ELITESAND_CARDS_URL ?? 'https://elitesand-cards.elitesand.workers.dev',
@@ -117,24 +187,22 @@ function createPublisher({
     let body;
     if (action === 'publish') {
       if (!durations.includes(input.minutes)) reject(400, '請選擇發放時間。');
-      const cards = variants.map(spec => {
-        if (!card.portrait) return { spec };
-        const art = input.materials?.[spec.seriesId];
-        const fields = card.portrait.autographId ? ['print', 'depth', 'stamp'] : ['print', 'depth'];
-        if (!fields.every(k => typeof art?.[k] === 'string' && /^UklGR[a-z0-9+/]+=*$/i.test(art[k]))) {
-          reject(400, '請先在本機合成卡面。');
-        }
-        if (card.portrait.autographId && art.stamp.length > 40000) reject(413, '手簽卡面過大，請重新合成。');
-        return { spec, art: Object.fromEntries(fields.map(k => [k, art[k]])) };
-      });
+      requireActivePool(card.artPool, now());
+      const cards = publicCards(card, variants, input.materials);
       const claimLimit = input.claimLimit ?? 500;
       if (!Number.isInteger(claimLimit) || claimLimit < 1 || claimLimit > 500) reject(400, '領取上限須為 1 至 500。');
-      body = JSON.stringify({ cards, minutes: input.minutes, claimLimit });
-      if (Buffer.byteLength(body) > 2097152) reject(413, '合成卡面過大，請先縮小立繪。');
+      body = JSON.stringify({ cards, minutes: input.minutes, claimLimit,
+        ...(card.artPool?.endAt ? { poolEndsAt: Date.parse(card.artPool.endAt) } : {}),
+      });
+      if (Buffer.byteLength(body) > (card.artPool ? 12 : 2) * 1024 * 1024) reject(413, '合成卡面過大，請先縮小立繪。');
     }
     const data = await remote(current, '/v1/publish/' + card.id + (action === 'close' ? '/close' : ''),
       action !== 'lookup', body);
-    if (data.state === 'new') return { state: 'new', variants };
+    if (data.state === 'new') {
+      requireActivePool(card.artPool, now());
+      if (card.artPool && data.artPools !== true) reject(503, '觀眾端尚未支援立繪卡池，請稍後再發放。');
+      return card.artPool ? { state: 'new', variants, artPool: card.artPool } : { state: 'new', variants };
+    }
     if (!/^[0-9a-f]{40}$/.test(data.id) || !Number.isSafeInteger(data.expires) ||
         !['active', 'closed', 'expired'].includes(data.state)) reject(502, '發卡服務回應異常。');
     const result = { state: data.state, expires: data.expires };

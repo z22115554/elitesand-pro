@@ -13,6 +13,8 @@
   const ADVANCED_LIVE_STORAGE_KEY = 'elite-advanced-live-tour-v1';
   const HALLOWEEN_STORAGE_KEY = 'elite-halloween-tour-2026-v1';
   const CHRISTMAS_STORAGE_KEY = 'elite-christmas-tour-2026-v1';
+  const CARDS_STORAGE_KEY = 'elite-practice-cards-tour-v1';
+  const CARD_POOL_STORAGE_KEY = 'elite-practice-card-pool-tour-v1';
   const PRACTICE_STORAGE_KEY = 'elite-practice-tour-v1';
   const PUBLIC_REQUEST_STORAGE_KEY = 'elite-public-request-tour-v1';
   // 舊版導覽的完成／延後紀錄：刻意不再讀取，留著是為了標明「這些 key 已經不會擋住新使用者」
@@ -321,6 +323,28 @@
     cardInside: id === 'stage',
     title: `practice.tour.${id}.title`, body: `practice.tour.${id}.body`, hint: 'practice.tour.hint',
   }));
+  // 只聚光卡冊的固定入口，避免導覽切頁丟掉未儲存的立繪或中斷 OBS 排版測試。
+  const CARDS_STEPS = ['demo', 'profiles', 'artpool', 'enable', 'packs', 'collection', 'layout', 'shows'].map(id => ({
+    id: 'cards-' + id, view: 'practice-cards',
+    target: id === 'enable' ? '#view-practice-cards .pc-enable-toggle' : '#pc-view-tabs [data-pc-page="' + id + '"]',
+    title: 'cards.tour.' + id + '.title', body: 'cards.tour.' + id + '.body', hint: 'practice.tour.hint',
+  }));
+
+  // 只指向當前編輯器中的欄位。空卡池也能看完整教學，不建立示範資料。
+  const CARD_POOL_STEPS = [
+    ['event', '.pc-art-info'],
+    ['portraits', '.pc-art-tools'],
+    ['odds', '.pc-art-rows:has(.pc-art-row)', '.pc-art-empty'],
+    ['stock', '.pc-art-row:has(input[type="checkbox"]:checked) .pc-art-limit', '.pc-art-row:last-child .pc-art-limit, .pc-art-empty'],
+    ['test', '.pc-art-trial'],
+    ['save', '.pc-art-actions'],
+    ['share', '#pc-view-tabs [data-pc-page="collection"]'],
+  ].map(([id, target, fallbackTarget]) => ({
+    id: 'card-pool-' + id, view: 'practice-cards', target,
+    ...(fallbackTarget ? { fallbackTarget } : {}),
+    title: 'cardPool.tour.' + id + '.title', body: 'cardPool.tour.' + id + '.body', hint: 'practice.tour.hint',
+  }));
+
   // 觀眾點歌分頁：先介紹點歌頁（開關、連結、自訂網址），再介紹觀眾演出（明信片、揪團、訂閱與贈訂演出）。
   // 連結那一區要開啟點歌頁後才會出現：還沒開的人退回整張點歌頁卡片，文字裡也有說明。
   const PUBLIC_REQUEST_STEPS = [
@@ -351,6 +375,8 @@
   let advancedLiveState = loadAdvancedLiveState();
   let halloweenState = loadStoredState(HALLOWEEN_STORAGE_KEY, 1, HALLOWEEN_STEPS);
   let christmasState = loadStoredState(CHRISTMAS_STORAGE_KEY, 1, CHRISTMAS_STEPS);
+  let cardsState = loadStoredState(CARDS_STORAGE_KEY, 1, CARDS_STEPS);
+  let cardPoolState = loadStoredState(CARD_POOL_STORAGE_KEY, 1, CARD_POOL_STEPS);
   let practiceState = loadStoredState(PRACTICE_STORAGE_KEY, 1, PRACTICE_STEPS);
   let publicRequestState = loadStoredState(PUBLIC_REQUEST_STORAGE_KEY, 1, PUBLIC_REQUEST_STEPS);
   let state = basicState;
@@ -427,6 +453,8 @@
     live: { steps: ADVANCED_LIVE_STEPS, storageKey: ADVANCED_LIVE_STORAGE_KEY },
     halloween: { steps: HALLOWEEN_STEPS, storageKey: HALLOWEEN_STORAGE_KEY, version: 1 },
     christmas: { steps: CHRISTMAS_STEPS, storageKey: CHRISTMAS_STORAGE_KEY, version: 1 },
+    cards: { steps: CARDS_STEPS, storageKey: CARDS_STORAGE_KEY, version: 1 },
+    cardPool: { steps: CARD_POOL_STEPS, storageKey: CARD_POOL_STORAGE_KEY, version: 1 },
     practice: { steps: PRACTICE_STEPS, storageKey: PRACTICE_STORAGE_KEY, version: 1 },
     publicRequest: { steps: PUBLIC_REQUEST_STEPS, storageKey: PUBLIC_REQUEST_STORAGE_KEY, version: 1 },
   };
@@ -435,6 +463,8 @@
   const PAGE_TOURS = {
     halloween: { view: 'halloween', replayButton: 'halloween-start-tour', getState: () => halloweenState },
     christmas: { view: 'christmas', replayButton: 'christmas-start-tour', getState: () => christmasState },
+    cards: { view: 'practice-cards', replayButton: 'pc-start-tour', getState: () => cardsState },
+    cardPool: { view: 'practice-cards', getState: () => cardPoolState },
     practice: { view: 'practice', replayButton: 'practice-start-tour', getState: () => practiceState },
     publicRequest: { view: 'public-request', replayButton: 'public-request-start-tour', getState: () => publicRequestState },
   };
@@ -446,6 +476,8 @@
     else if (tourKind === 'live') advancedLiveState = state;
     else if (tourKind === 'halloween') halloweenState = state;
     else if (tourKind === 'christmas') christmasState = state;
+    else if (tourKind === 'cards') cardsState = state;
+    else if (tourKind === 'cardPool') cardPoolState = state;
     else if (tourKind === 'practice') practiceState = state;
     else if (tourKind === 'publicRequest') publicRequestState = state;
     else basicState = state;
@@ -510,6 +542,12 @@
     dom.welcomeHelp?.addEventListener('click', () => openFullGuide(dom.welcome));
     dom.welcomeLater?.addEventListener('click', postponeWelcome);
     dom.back?.addEventListener('click', previous);
+    dom.restart = document.createElement('button');
+    dom.restart.type = 'button';
+    dom.restart.className = 'btn btn-ghost';
+    dom.restart.hidden = true;
+    dom.restart.addEventListener('click', () => start({ kind: 'cardPool', force: true }));
+    dom.back.before(dom.restart);
     dom.next?.addEventListener('click', next);
     dom.close?.addEventListener('click', requestLeave);
     dom.leaveResume?.addEventListener('click', resumeAfterLeavePrompt);
@@ -519,8 +557,12 @@
     dom.action?.addEventListener('click', runStepAction);
     dom.completeUse?.addEventListener('click', closeCompletion);
     for (const [kind, page] of Object.entries(PAGE_TOURS)) {
+      if (!page.replayButton) continue;
       const replay = document.getElementById(page.replayButton);
-      replay?.addEventListener('click', () => start({ kind, force: true }));
+      replay?.addEventListener('click', () => {
+        const selected = contextKind(kind);
+        start({ kind: selected, resume: selected === 'cardPool' && cardPoolState.status === 'in_progress' });
+      });
       if (replay) replay.disabled = false;
     }
     dom.completeAdvanced?.addEventListener('click', () => {
@@ -541,6 +583,7 @@
     document.addEventListener('scroll', schedulePlacement, true);
     document.addEventListener('keydown', onKeyDown, true);
     root.addEventListener('i18n:change', refreshTranslation);
+    document.addEventListener('practice-cards:pool-ready', maybeStartPageTour);
     document.addEventListener('view:change', () => {
       if (active) root.setTimeout(() => renderStep({ skipNavigation: true }), 0);
       else root.setTimeout(maybeStartPageTour, 0);
@@ -638,6 +681,8 @@
     dom.welcome.hidden = true;
     dom.complete.hidden = true;
     dom.root.hidden = false;
+    dom.root.classList.toggle('tour-pool', tourKind === 'cardPool');
+    dom.restart.hidden = tourKind !== 'cardPool' || !resume || !state.currentStep;
     dom.leaveConfirm.hidden = true;
     active = true;
     suspendedByModal = false;
@@ -655,10 +700,18 @@
     return start({ ...options, kind });
   }
 
+  function contextKind(kind) {
+    return kind === 'cards' && document.querySelector('#pc-view-tabs [data-pc-page="artpool"][aria-selected="true"]')
+      ? 'cardPool' : kind;
+  }
+
   function maybeStartPageTour() {
     if (!initialized || active) return;
     const view = document.querySelector('.view.is-active[data-view]')?.dataset.view;
-    const kind = Object.keys(PAGE_TOURS).find((key) => PAGE_TOURS[key].view === view);
+    const kind = contextKind(Object.keys(PAGE_TOURS).find((key) => PAGE_TOURS[key].view === view));
+    if (kind === 'cardPool' && !document.querySelector('.pc-art-editor')) return;
+    // Opening a portrait from the pool is still part of the same editing task.
+    if (kind === 'cards' && document.querySelector('#pc-view-tabs[data-pool-edit]')) return;
     if (!kind || PAGE_TOURS[kind].getState().status !== 'not_started') return;
     if (kind === 'christmas' && document.querySelector('.view[data-view="christmas"]')?.dataset.christmasEnded === 'true') return;
     if (root.EulaGate?.cleared === false || !dom.welcome.hidden || !dom.complete.hidden || findBlockingModal()) return;
@@ -681,6 +734,7 @@
     dom.next.disabled = true;
     const steps = currentSteps();
     const step = steps[clampStep(state.currentStep, steps)];
+    dom.root.classList.toggle('tour-pool-odds', step.id === 'card-pool-odds');
     state.currentStep = steps.indexOf(step);
     saveState();
 
@@ -704,7 +758,7 @@
     }
     renderPending = false;
     updateRequirementState();
-    focusPrimary(step);
+    if (dom.leaveConfirm.hidden) focusPrimary(step);
     document.dispatchEvent(new CustomEvent('onboarding:step', { detail: { kind: tourKind, id: step.id, index: state.currentStep } }));
   }
 
@@ -719,12 +773,16 @@
     for (let attempt = 0; attempt < 10; attempt++) {
       // 主目標可能還沒顯示（例如 #obs-launcher 要等 /api/obs-launcher 回來）：前幾次等主目標，
       // 之後退回 fallbackTarget（通常是包住它的整張卡），不要讓導覽卡在「找不到目標」。
-      const selector = step.fallbackTarget && attempt >= 5 && !document.querySelector(primary)?.getClientRects().length
+      const selector = step.fallbackTarget && (tourKind === 'cardPool' || attempt >= 5) && !document.querySelector(primary)?.getClientRects().length
         ? step.fallbackTarget
         : primary;
       const target = document.querySelector(selector);
       if (target) openAncestors(target);
       if (target && !target.hidden && target.getClientRects().length) {
+        if (tourKind === 'cardPool') {
+          target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+          return target;
+        }
         const compact = root.innerWidth <= 760;
         const reduceMotion = !!root.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         // 目標左右都放不下導覽卡（很寬的卡片、設定頁的整列）時，置中會讓上下都只剩一半空間，
@@ -758,6 +816,8 @@
 
   function updateCard(step) {
     const steps = currentSteps();
+    if (!dom.restart.hidden) dom.restart.textContent = t('cardPool.tour.restart');
+    dom.body.scrollTop = 0;
     dom.progress.textContent = t('tour.progress', { current: state.currentStep + 1, total: steps.length });
     dom.title.textContent = t(step.title);
     dom.body.textContent = t(root.innerWidth <= 760 && step.mobileBody ? step.mobileBody : step.body);
@@ -1001,7 +1061,7 @@
     dom.card.hidden = false;
     dom.highlight.hidden = false;
     document.body.classList.remove('tour-active');
-    document.getElementById('btn-open-help')?.focus();
+    document.getElementById(tourKind === 'cardPool' ? 'pc-start-tour' : 'btn-open-help')?.focus();
     document.dispatchEvent(new CustomEvent('onboarding:paused', { detail: { kind: tourKind, step: state.currentStep } }));
   }
 
@@ -1037,6 +1097,17 @@
     if (!active || suspendedByModal || renderPending || viewportBlocked) return;
     root.cancelAnimationFrame(placementFrame);
     placementFrame = root.requestAnimationFrame(() => {
+      if (!active || suspendedByModal || renderPending || viewportBlocked) return;
+      if (tourKind === 'cardPool' && activeTarget) {
+        // 批次上傳、移除或重建編輯器後，避免沿用已離開 DOM 的欄位。
+        const step = currentSteps()[state.currentStep];
+        const target = document.querySelector(step.target) || (step.fallbackTarget && document.querySelector(step.fallbackTarget));
+        if (target !== activeTarget) {
+          renderStep({ skipNavigation: true });
+          return;
+        }
+        activeTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      }
       if (activeTarget && (!activeTarget.isConnected || !activeTarget.getClientRects().length)) {
         activeTarget = null;
         showStatus(t('tour.targetUnavailable'), 'error');
@@ -1056,6 +1127,14 @@
       return;
     }
     const nextCompactViewport = root.innerWidth <= 760;
+    if (active && !suspendedByModal && tourKind === 'cardPool') {
+      compactViewport = nextCompactViewport;
+      if (activeTarget?.contains(document.activeElement)) {
+        document.activeElement.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      }
+      schedulePlacement();
+      return;
+    }
     if (nextCompactViewport !== compactViewport) {
       compactViewport = nextCompactViewport;
       if (active && !suspendedByModal) renderStep({ skipNavigation: true });
@@ -1167,6 +1246,10 @@
     setMask(dom.masks.left, 0, 0, 0, 0);
     setMask(dom.masks.right, 0, 0, 0, 0);
     setBox(dom.highlight, hole.left, hole.top, hole.width, hole.height);
+    if (tourKind === 'cardPool') {
+      dom.connector.hidden = true;
+      return true;
+    }
     return placeCard(hole, viewportWidth, viewportHeight);
   }
 
@@ -1370,6 +1453,10 @@
 
   function trapFocus(event) {
     const cardFocusables = Array.from(dom.card.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])'));
+    if (tourKind === 'cardPool' && dom.body.scrollHeight > dom.body.clientHeight) {
+      dom.body.tabIndex = -1;
+      cardFocusables.splice(1, 0, dom.body);
+    }
     const targetFocusables = activeTarget
       ? Array.from(activeTarget.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])'))
       : [];
@@ -1399,7 +1486,9 @@
   function focusTourElement(element) {
     if (!element) return;
     element.focus({ preventScroll: true });
-    if (element.closest('#tour-card')) element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+    if (element.closest('#tour-card') || (tourKind === 'cardPool' && activeTarget?.contains(element))) {
+      element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+    }
   }
 
   function findBlockingModal() {
@@ -1413,7 +1502,14 @@
   function handleBlockingModalChange() {
     maybeStartPageTour();
     if (!active) return;
-    const blocker = findBlockingModal();
+    const editingPortrait = tourKind === 'cardPool' && document.querySelector('#pc-view-tabs[data-pool-edit]');
+    // The editor can be opened directly from step three. Resume when the
+    // pool comes back, or keep the step for later if a different tab opens.
+    if (tourKind === 'cardPool' && !editingPortrait && contextKind('cards') !== 'cardPool') {
+      leave();
+      return;
+    }
+    const blocker = editingPortrait || findBlockingModal();
     if (blocker && !suspendedByModal) {
       suspendedByModal = true;
       renderPending = false;
@@ -1433,8 +1529,12 @@
   function observeActiveTarget(target) {
     targetObserver?.disconnect();
     if (!target || !document.body || typeof MutationObserver === 'undefined') return;
-    targetObserver = new MutationObserver(() => {
+    targetObserver = new MutationObserver((records) => {
       if (!active || suspendedByModal || renderPending || !activeTarget) return;
+      if (tourKind === 'cardPool' && records.some(record => record.target.closest?.('#view-practice-cards'))) {
+        schedulePlacement();
+        return;
+      }
       if (!activeTarget.isConnected || activeTarget.hidden || activeTarget.getAttribute('aria-hidden') === 'true' || !activeTarget.getClientRects().length) {
         renderStep({ skipNavigation: true });
       }
@@ -1559,6 +1659,8 @@
       ADVANCED_LIVE_STEPS: ADVANCED_LIVE_STEPS.map((step) => ({ ...step })),
       ADVANCED_STEPS: ADVANCED_STEPS.map((step) => ({ ...step })),
       HALLOWEEN_STEPS: HALLOWEEN_STEPS.map((step) => ({ ...step })),
+      CARDS_STEPS: CARDS_STEPS.map((step) => ({ ...step })),
+      CARD_POOL_STEPS: CARD_POOL_STEPS.map((step) => ({ ...step })),
       CHRISTMAS_STEPS: CHRISTMAS_STEPS.map((step) => ({ ...step })),
       PUBLIC_REQUEST_STEPS: PUBLIC_REQUEST_STEPS.map((step) => ({ ...step })),
       clamp,

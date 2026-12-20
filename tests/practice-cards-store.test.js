@@ -210,3 +210,250 @@ test('OBS layout offset and scale clamp safely and persist across restarts', t =
   assert.equal(reopened.summary().settings.obsX, -50);
   assert.equal(reopened.summary().settings.obsScale, 40);
 });
+
+function artworkFixture(s) {
+  const assetId = s.putAsset(png, 'image/png').assetId;
+  const other = s.putAsset(Buffer.concat([png, Buffer.from('alt')]), 'image/png').assetId;
+  const ink = Buffer.from(png);
+  ink.writeUInt32BE(600, 16);
+  ink.writeUInt32BE(180, 20);
+  const autographId = s.putAsset(ink, 'image/png').assetId;
+  const base = s.saveProfile({ name: '常服', assetId, signature: 'A', x: 5 });
+  const secret = s.saveProfile({ name: '雪夜', assetId: other, signature: 'B', autographId, x: 9,
+    overrides: { [rules.SERIES[0].id]: { x: 15 }, [rules.SERIES[1].id]: { zoom: 2, y: 42 } } });
+  const normal = { profileId: base.id, weight: 95, minGrade: 'N', series: 'all', hidden: false, limit: 0 };
+  const rare = { profileId: secret.id, weight: 5, minGrade: 'SSR', series: '0', hidden: true, limit: 2 };
+  const pool = { id: '', name: '冬夜', startAt: '', endAt: '', entries: [normal, rare] };
+  return { base, secret, normal, rare, pool };
+}
+
+test('art pool validates the whole patch and keeps audience limits fixed across edits and restarts', t => {
+  const c = collection(t), s = c.store;
+  const { base, secret, normal, rare, pool } = artworkFixture(s);
+  const before = s.summary();
+  assert.equal(before.settings.artPool, null);
+  const invalid = [
+    { name: ' ' }, { id: 'a'.repeat(32) }, { startAt: 'not-a-date' },
+    { startAt: '2027-01-01', endAt: '2026-12-01' }, { entries: [] }, { entries: [rare] },
+    { entries: Array(7).fill(normal) }, { entries: [normal, normal] },
+    ...[{ weight: 0 }, { weight: 0.1 }, { weight: 1001 }, { limit: -1 }, { limit: 501 }, { limit: 2.1 },
+      { series: '4' }, { minGrade: 'XX' }, { hidden: 1 }, { profileId: 'unknown' }]
+      .map(patch => ({ entries: [normal, { ...rare, ...patch }] })),
+    ...[{ series: '0' }, { hidden: true }, { limit: 1 }, { minGrade: 'R' }]
+      .map(patch => ({ entries: [{ ...normal, ...patch }] })),
+  ];
+  for (const patch of invalid) {
+    assert.throws(() => s.update({ enabled: true, artPool: { ...pool, ...patch } }), { code: 'INVALID' });
+  }
+  assert.deepEqual(s.summary(), before);
+  const saved = s.update({ artPool: pool }).artPool;
+  assert.match(saved.id, /^[0-9a-f]{32}$/);
+  assert.throws(() => s.removeProfile(base.id), /卡池/);
+  assert.throws(() => s.removeProfile(secret.id), /卡池/);
+  saved.entries[0].weight = 1;
+  s.summary().settings.artPool.entries[1].weight = 1;
+  assert.deepEqual(s.state().settings.artPool.entries, pool.entries);
+  const revised = s.update({ artPool: saved }).artPool;
+  assert.equal(revised.id, saved.id);
+  assert.equal(revised.entries[0].weight, 1);
+  s.update({ artPool: { ...saved, entries: [normal] } });
+  const restored = c.reopen();
+  assert.throws(() => restored.update({ artPool: { ...saved, entries: [normal, { ...rare, limit: 0 }] } }), /限量/);
+  assert.throws(() => restored.update({ artPool: { ...saved, entries: [normal, { ...rare, limit: 5 }] } }), /限量/);
+  const fresh = restored.update({ artPool: { ...pool, entries: [normal, { ...rare, limit: 5 }] } }).artPool;
+  assert.notEqual(fresh.id, saved.id);
+  assert.throws(() => restored.update({ artPool: saved }), /已變更/);
+});
+
+test('three regular outfits and one hidden limited portrait get independent weighted host draws', t => {
+  const draws = [];
+  const { store } = collection(t, { random: () => draws.shift() ?? 0 });
+  const { base, normal, rare, pool } = artworkFixture(store);
+  const outfits = ['禮服', '毛衣', '睡衣'].map((name, i) => {
+    const profile = store.saveProfile({ name, assetId: base.assetId, x: i });
+    return { ...normal, profileId: profile.id, weight: [35, 30, 30][i] };
+  });
+  store.update({ enabled: true, pool: '0', artPool: { ...pool, entries: [...outfits, rare] } });
+  const choices = [[.349, '禮服'], [.35, '毛衣'], [.65, '睡衣'], [.95, '雪夜'], [.96, '雪夜'], [.99, '雪夜']];
+  for (const [chance, name] of choices) {
+    draws.push(0, 0, chance, 0);
+    const { card } = store.issue(take(String(chance), 99));
+    assert.equal(card.portrait.name, name);
+    assert.equal(card.spec.variant.number, 0, 'The host does not consume limited viewer stock');
+    assert.equal(card.artPool.entries.length, 4);
+    assert.equal(card.spec.grade, 'LR');
+  }
+});
+
+test('art selection uses eligible weights and the existing grade and design windows independently', t => {
+  const startAt = '2027-01-01T00:00:00.000Z', endAt = '2027-02-01T00:00:00.000Z';
+  let now = Date.parse(startAt) - 1;
+  const draws = [];
+  const { store } = collection(t, { now: () => now, random: () => draws.shift() ?? 0 });
+  const { base, secret, pool } = artworkFixture(store);
+  store.update({ enabled: true, profileId: base.id, pool: '0', artPool: { ...pool, startAt, endAt } });
+  const before = store.issue(take('before')).card;
+  assert.equal(before.portrait.name, base.name);
+  assert.equal(before.artPool, undefined);
+  now++;
+  const at = (id, probability, score = 85) => {
+    draws.push(0, 0, probability, 0);
+    return store.issue(take(id, score)).card;
+  };
+  assert.equal(at('base', .9499).portrait.name, base.name);
+  const hidden = at('rare', .95);
+  assert.equal(hidden.portrait.name, secret.name);
+  assert.equal(hidden.portrait.x, 15);
+  assert.equal(hidden.spec.variant.number, 0);
+  assert.equal(hidden.spec.variant.hidden, true);
+  assert.equal(hidden.spec.variant.limit, 2);
+  assert.equal(hidden.artPool.entries.length, 2);
+  assert.equal(hidden.artPool.entries[1].slot, hidden.spec.variant.slot);
+  const low = at('low', .9999, 84.9);
+  assert.equal(low.grade, 'SR');
+  assert.equal(low.artPool.entries.length, 1);
+  assert.equal(low.portrait.name, base.name);
+  store.update({ pool: '3' });
+  const classic = at('classic', .9999);
+  assert.equal(classic.spec.seriesId, rules.SERIES[9].id);
+  assert.equal(classic.artPool.entries.length, 1);
+  now = Date.parse(endAt);
+  const after = store.issue(take('after')).card;
+  assert.equal(after.spec.variant, undefined);
+  assert.equal(after.spec.seriesId, rules.SERIES[9].id);
+  assert.equal(after.portrait.name, base.name);
+  assert.deepEqual(store.issue(take('rare', 30)), { card: hidden, reused: true });
+});
+
+for (const backend of ['default', 'json']) {
+  test(backend + ': pause only affects future draws and never saves the current draft', t => {
+    const c = collection(t, backend === 'json' ? { sqlite: null } : {});
+    const s = c.store;
+    const { base, pool, normal, rare } = artworkFixture(s);
+    assert.throws(() => s.update({ artPoolPaused: true }), { code: 'INVALID' });
+    const initial = s.update({ enabled: true, profileId: base.id, artPool: { ...pool, paused: true } });
+    assert.equal(initial.artPool.paused, false);
+    const sealed = s.issue(take('sealed')).card;
+    assert.throws(() => s.update({ artPoolPaused: 'false' }), { code: 'INVALID' });
+    assert.throws(() => s.update({ artPoolPaused: true, artPoolId: 'stale' }), { code: 'INVALID' });
+    const paused = s.update({ artPoolPaused: true, artPool: null, enabled: false, singer: '草稿' });
+    assert.deepEqual(paused, { ...initial, artPool: { ...initial.artPool, paused: true } });
+    const restored = c.reopen();
+    assert.deepEqual(restored.summary().settings, paused);
+    const plain = restored.issue(take('paused')).card;
+    assert.equal(plain.portrait.name, base.name);
+    assert.equal(plain.spec.variant, undefined);
+    assert.equal(plain.artPool, undefined);
+    assert.deepEqual(restored.issue(take('sealed')), { card: sealed, reused: true });
+    const revised = restored.update({ artPool: { ...initial.artPool, name: '修訂' } }).artPool;
+    assert.equal(revised.paused, true);
+    assert.throws(() => restored.update({ artPool: { ...revised, entries: [normal, { ...rare, limit: 3 }] } }), /限量/);
+    assert.deepEqual(restored.update({ artPoolPaused: false }).artPool, { ...revised, paused: false });
+    const active = c.reopen();
+    const resumed = active.issue(take('resumed')).card;
+    assert.equal(resumed.artPool.id, sealed.artPool.id);
+    assert.deepEqual(resumed.artPool.entries, sealed.artPool.entries);
+    assert.deepEqual(active.open(sealed.id), { ...sealed, opened: true });
+    assert.deepEqual(active.get(plain.id), plain);
+    active.update({ artPoolPaused: true });
+    const fresh = active.update({ artPool: { ...revised, id: '' } }).artPool;
+    assert.notEqual(fresh.id, revised.id);
+    assert.equal(fresh.paused, false);
+  });
+
+  test(backend + ': removed settings come from saved entries and stay out of frozen packs', t => {
+    const c = collection(t, backend === 'json' ? { sqlite: null } : {});
+    const s = c.store;
+    const { pool, rare, normal, secret } = artworkFixture(s);
+    const saved = s.update({ enabled: true, artPool: { ...pool, removed: [rare] } }).artPool;
+    assert.deepEqual(saved.removed, []);
+    const draft = { ...saved, entries: [normal], removed: [{ ...rare, limit: 0, hidden: false }] };
+    s.update({ artPool: draft });
+    const restored = c.reopen();
+    assert.deepEqual(restored.summary().settings.artPool.removed, [rare]);
+    const removed = restored.update({ artPool: draft }).artPool.removed;
+    assert.deepEqual(removed, [rare]);
+    const card = restored.issue(take('removed')).card;
+    assert.equal(Object.hasOwn(card.artPool, 'removed'), false);
+    assert.equal(Object.hasOwn(card.artPool, 'paused'), false);
+    assert.equal(JSON.stringify(card).includes(secret.id), false);
+    assert.throws(() => restored.update({ artPool: { ...draft, entries: [normal, draft.removed[0]] } }), /限量/);
+    const changed = { ...removed[0], weight: 8 };
+    const back = restored.update({ artPool: { ...draft, entries: [normal, changed] } }).artPool;
+    assert.deepEqual(back.removed, []);
+    assert.deepEqual(restored.update({ artPool: draft }).artPool.removed, [changed]);
+    restored.removeProfile(secret.id);
+    assert.deepEqual(c.reopen().summary().settings.artPool.removed, []);
+  });
+
+  test(backend + ': old limit-only metadata restores editable defaults and locks the original limit', t => {
+    const c = collection(t, backend === 'json' ? { sqlite: null } : {});
+    const { pool, normal, rare } = artworkFixture(c.store);
+    const saved = c.store.update({ artPool: pool }).artPool;
+    c.store.update({ artPool: { ...saved, entries: [normal] } });
+    function legacy(meta) {
+      delete meta.settings.artPool.paused;
+      delete meta.settings.artPool.removed;
+      return meta;
+    }
+    const dbFile = path.join(c.dir, 'collection.db');
+    if (fs.existsSync(dbFile)) {
+      const db = new (process.getBuiltinModule('node:sqlite').DatabaseSync)(dbFile);
+      try {
+        const meta = JSON.parse(db.prepare('SELECT data FROM settings WHERE id=1').get().data);
+        db.prepare('UPDATE settings SET data=? WHERE id=1').run(JSON.stringify(legacy(meta)));
+      } finally { db.close(); }
+    } else {
+      const file = path.join(c.dir, 'collection.json');
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      legacy(data.meta);
+      fs.writeFileSync(file, JSON.stringify(data));
+    }
+    const restored = c.reopen();
+    const current = restored.summary().settings.artPool;
+    assert.equal(current.paused, false);
+    assert.deepEqual(current.removed, [{ ...normal, profileId: rare.profileId, weight: 10, limit: rare.limit }]);
+    assert.throws(() => restored.update({ artPool: { ...current, entries: [normal, { ...rare, limit: 0 }] } }), /限量/);
+    assert.deepEqual(restored.update({ artPool: { ...current, entries: [normal, ...current.removed] } }).artPool.removed, []);
+  });
+
+  test(backend + ': show a different signed audience portrait after profile changes, no reroll or pool leaks', t => {
+    const c = collection(t, { now: () => Date.UTC(2027, 0, 1), ...(backend === 'json' ? { sqlite: null } : {}) });
+    const s = c.store;
+    const { base, secret, pool } = artworkFixture(s);
+    s.update({ enabled: true, artPool: pool });
+    const host = s.issue(take('host')).card;
+    assert.equal(host.portrait.assetId, base.assetId);
+    const slot = host.artPool.entries[1].slot;
+    assert.match(slot, /^[0-9a-f]{32}$/);
+    const variant = { pool: host.artPool.id, slot, hidden: true, limit: 2, number: 1 };
+    const spec = { ...host.spec, source: 'audience', seriesId: rules.SERIES[1].id, variant, signature: 'B' };
+    assert.throws(() => s.showCard({ spec, art: true }));
+    assert.equal(s.state().records[0].artPool, undefined);
+    s.open(host.id);
+    assert.equal(s.state().records[0].artPool, undefined);
+    const stored = s.get(host.id);
+    stored.artPool.entries[1].portrait.assetId = 'edited';
+    s.saveProfile({ id: secret.id, assetId: base.assetId, autographId: null, signature: 'changed', overrides: {} });
+    const next = s.issue(take('same-song-same-millisecond')).card;
+    assert.equal(next.artPool.entries[1].slot, slot);
+    assert.notEqual(next.spec.seed, host.spec.seed);
+    s.open(next.id);
+    s.update({ artPool: null });
+    s.removeProfile(secret.id);
+    s.removeProfile(base.id);
+    const restored = c.reopen();
+    assert.deepEqual(restored.get(host.id).artPool, host.artPool);
+    const shown = restored.showCard({ spec, art: true });
+    assert.deepEqual(shown.portrait, { assetId: secret.assetId, zoom: 2, x: 9, y: 42, autographId: secret.autographId });
+    assert.equal(shown.spec.signature, 'B');
+    assert.equal(shown.artPool, undefined);
+    assert.equal(restored.showCard({ spec: { ...spec, seed: next.spec.seed }, art: true }).portrait.assetId, base.assetId);
+    for (const patch of [{ pool: 'fake' }, { slot: 'fake' }, { limit: 99 }, { hidden: false }, { number: 3 }, { number: 0 }]) {
+      assert.throws(() => restored.showCard({ spec: { ...spec, variant: { ...variant, ...patch } }, art: true }));
+    }
+    for (const patch of [{ variant: undefined }, { seriesId: rules.SERIES[4].id }, { score: 0 }, { seed: -1 }]) {
+      assert.throws(() => restored.showCard({ spec: { ...spec, ...patch }, art: true }));
+    }
+  });
+}

@@ -1472,8 +1472,18 @@
   if (dom.miniBtnNext) dom.miniBtnNext.addEventListener('click', () => dom.btnNext.click());
   // 只在非歌詞頁顯示（歌詞頁本身就有大張的「正在播放」卡，兩個一起顯示是重複視覺）
   if (dom.miniPlayer) {
+    // 共用首頁的音量列，分離狀態、靜音、每首音量與快捷鍵都沿用同一組控制項。
+    const volumeGroup = dom.volumeRow?.closest('.np-volume-group');
+    const home = volumeGroup?.parentElement;
+    const next = volumeGroup?.nextSibling;
+    const mini = document.getElementById('mini-volume-slot');
     document.addEventListener('view:change', (e) => {
       dom.miniPlayer.hidden = !e.detail || e.detail.view === 'karaoke';
+      if (!volumeGroup || !home || !mini) return;
+      const target = dom.miniPlayer.hidden ? home : mini;
+      if (volumeGroup.parentElement !== target) {
+        target.insertBefore(volumeGroup, target === home ? next : null);
+      }
     });
   }
 

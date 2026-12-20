@@ -306,12 +306,14 @@
   pointer-events: auto;
 }
 
-.tour-confirm::before {
+/* 遮罩必須在對話框外面。transform 會把內部的 fixed 偽元素限制在框內。 */
+.tour-root:has(.tour-confirm:not([hidden]))::before {
   content: '';
   position: fixed;
   inset: 0;
-  z-index: -1;
-  background: rgba(4, 6, 11, .72);
+  z-index: 20005;
+  background: rgba(4, 6, 11, .48);
+  pointer-events: auto;
 }
 
 .tour-confirm h2 {
@@ -383,4 +385,48 @@
   .tour-mask,
   .tour-highlight { transition: none; }
   .tour-highlight { animation: none; }
+}
+
+/* 卡池教學需要同時編輯多列。將指引固定在編輯區下方，窄視窗也留出實際捲動空間。 */
+body:has(.tour-pool:not([hidden])) {
+  --pool-guide-height: clamp(112px, 21vh, 148px);
+}
+body:has(.tour-pool:not([hidden])) .content:has(> #view-practice-cards.is-active) {
+  margin-bottom: calc(var(--pool-guide-height) + 22px);
+  container-type: size;
+  overflow: hidden;
+}
+body:has(.tour-pool:not([hidden])) #view-practice-cards .pc-topbar { position: static; }
+body:has(.tour-pool-odds:not([hidden])) .pc-art-rows,
+body:has(.tour-pool:not([hidden])) :is(.pc-art-info, .pc-art-tools, .pc-art-trial, .pc-art-actions) {
+  max-height: 100cqh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tour-pool .tour-card {
+  inset: auto 0 10px !important;
+  margin-inline: auto;
+  width: min(1000px, calc(100vw - 24px));
+  height: var(--pool-guide-height);
+  max-height: none;
+  padding: 10px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 4px 16px;
+}
+.tour-pool .tour-card-head { grid-area: 1 / 2; }
+.tour-pool .tour-card h2 { grid-area: 1 / 1; align-self: center; margin: 0; font-size: 16px; }
+.tour-pool #tour-body { grid-area: 2 / 1; overflow-y: auto; line-height: 1.5; }
+.tour-pool .tour-controls { grid-area: 2 / 2; margin: 0; align-self: center; }
+.tour-pool .tour-controls .btn { min-width: 0; padding-inline: 10px; }
+.tour-pool .tour-hint { display: none; }
+.tour-pool .tour-mask, .tour-pool .tour-highlight { transition: none; }
+@media (max-height: 620px) {
+  body:has(.tour-pool:not([hidden])) .content:has(> #view-practice-cards.is-active) {
+    position: fixed;
+    inset: var(--desktop-windowbar-height, 38px) 0 0;
+    z-index: 10;
+    background: var(--bg-base);
+  }
 }

@@ -68,12 +68,19 @@ function stopCurrent(io) {
   emitShow(io, { kind: 'stop', session: last.session });
 }
 
+// Only the PIN-protected publisher lookup needs the other candidate portraits.
+function displayCard(card) {
+  if (!card?.artPool) return card;
+  const { artPool, ...shown } = card;
+  return shown;
+}
+
 function startShow(io, socket, store, msg, shows) {
   const { settings } = store.summary();
   if (!settings.obs) return;
   let card;
   if (typeof msg.id === 'string' && msg.id) {
-    card = store.get(msg.id);
+    card = displayCard(store.get(msg.id));
     if (!card) return;
   } else {
     const sample = msg.card;
@@ -122,7 +129,7 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
     stream: () => ctx.session?.active ? ctx.session.startedAt : null,
     changed: state => io.to?.(CONTROL_ROOM).emit('practice-card:shows', state),
     present({ session, card, settings: s, displayName, duration }, ready) {
-      const message = { kind: 'start', session, card, play: false, holdSeconds: duration/1000,
+      const message = { kind: 'start', session, card: displayCard(card), play: false, holdSeconds: duration/1000,
         // Resolve when dequeued so even requests held through a song use the latest OBS layout.
         layout: layoutOf(store().summary().settings), audience: { displayName, mode: s.mode, sound: s.sound, duration } };
       rendering = { session, loaded: new Set(), visible: false };
@@ -203,8 +210,8 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
     const { card, reused } = s.issue(data);
     return { card: { id: card.id }, reused };
   }, true);
-  add('prepare', (s, { id }) => s.get(id));
-  add('open', (s, { id }) => s.open(id), true);
+  add('prepare', (s, { id }) => displayCard(s.get(id)));
+  add('open', (s, { id }) => displayCard(s.open(id)), true);
   add('save-profile', (s, profile) => s.saveProfile(profile), true);
   add('remove-profile', (s, { id }) => s.removeProfile(id), true);
 
