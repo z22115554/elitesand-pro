@@ -401,6 +401,7 @@ body.pm-instant .pm-wash-tone, body.pm-instant .pm-cover-layer { transition: non
 .pm-screen:not(.pm-has-now) .pm-now-title { font-size: 24px; color: var(--pm-dim); }
 .pm-now-state { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--pm-accent-ink); background: var(--pm-accent-soft); white-space: nowrap; }
 .pm-now-state:empty { display: none; }
+.pm-now-state.is-local-audio-unavailable { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .pm-prog { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; gap: 10px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--pm-faint); }
 .pm-prog span:last-child { text-align: right; }
 

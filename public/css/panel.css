@@ -480,6 +480,7 @@ html.electron-shell .toast-container { top: calc(var(--desktop-windowbar-height)
 .prep-picker { border: 1px solid var(--border); background: var(--bg-base); }
 .prep-picker-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--border); }
 .prep-picker-title { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; color: var(--text-faint); }
+.prep-picker-apply-target { margin: 0; padding: 6px 12px 0; color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
 .prep-picker .picker-search { padding: 10px 12px; }
 .prep-picker-body { max-height: 340px; overflow-y: auto; padding: 10px 12px; }
 .prep-picker-body .candidate { padding: 10px 12px; margin-bottom: 6px; }
@@ -1285,6 +1286,7 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
 /* 歌詞預覽 */
 .lyric-preview-box { background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--r-md); padding: 14px; max-height: 200px; overflow-y: auto; font-size: 12px; color: var(--text-dim); line-height: 1.7; white-space: pre-wrap; }
 .lyric-preview-empty { color: var(--text-faint); text-align: center; padding: 20px 0; }
+#lyrics-upload-target { overflow-wrap: anywhere; }
 
 /* OBS */
 .url-field { display: flex; gap: 8px; align-items: center; }
@@ -2639,6 +2641,14 @@ select.seasonal-preview-mode { width: auto; height: 32px; flex: none; }
 .oslim-tab.is-active { color: var(--text); border-bottom-color: var(--accent); }
 .oslim-panel .oslim-tab-off, .oslim-panel .oslim-search-off { display: none !important; }
 .oslim-panel:has(> .oslim-toolbar) .oslim-section-head { display: none; }
+/* 樣式分頁不用重複的段標，但圖庫的預覽開關也在這一列。 */
+.oslim-panel:not(.is-searching):has(> .oslim-toolbar) .oslim-section-head:has(> .tpl-preview-toggle) {
+  display: flex;
+  justify-content: flex-end;
+}
+.oslim-panel:not(.is-searching):has(> .oslim-toolbar) .oslim-section-head:has(> .tpl-preview-toggle) > :not(.tpl-preview-toggle) {
+  display: none;
+}
 .oslim-panel.is-searching .oslim-section-head { display: flex; }
 .oslim-panel.is-searching .oslim-section { border-bottom: 1px solid var(--border); }
 .oslim-search-empty { margin: 0; padding: 18px; color: var(--text-faint); font-size: 13px; }

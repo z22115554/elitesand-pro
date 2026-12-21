@@ -924,7 +924,19 @@
       return { text: t('playerMode.status.failed', { reason }), cls: 'is-failed', title: reason };
     }
     if (info.status === 'ready') return { text: t('playerMode.status.ready'), cls: 'is-ready' };
+    if (isLocalAudioUnavailable(info)) {
+      return { text: t('playerMode.status.localAudioUnavailable'), cls: 'is-failed',
+        title: t('playerMode.status.checkLocalAudio'), localAudioUnavailable: true };
+    }
     return { text: '', cls: '' };
+  }
+
+  function isLocalAudioUnavailable(item) {
+    // For normalized library rows, waiting means the service cannot resolve local audio.
+    // A healthy file is already ready in the snapshot, even while the media element loads.
+    return item?.source === 'library' && typeof item.key === 'string' &&
+      item.key.length > 4 && item.key.startsWith('lib:') &&
+      item.status === 'waiting' && item.ready !== true && item.audioUrl == null;
   }
 
   function lyricTag(item) {
@@ -1185,9 +1197,12 @@
 
   function renderNowState() {
     if (!els.state) return;
-    if (!now) { els.state.textContent = ''; return; }
-    const status = statusFor(now);
-    els.state.textContent = now.ready && loadedKey === now.key ? '' : status.text;
+    const status = now ? statusFor(now) : null;
+    const localUnavailable = status?.localAudioUnavailable === true;
+    els.state.classList.toggle('is-local-audio-unavailable', localUnavailable);
+    const text = !now || (now.ready && loadedKey === now.key) ? ''
+      : localUnavailable ? status.title : status.text;
+    if (!localUnavailable || els.state.textContent !== text) els.state.textContent = text;
   }
 
   let shownTrackKey;
@@ -1510,7 +1525,8 @@
   function renderOutput(keepPreview = false) {
     const has = !!now;
     const level = now?.lyricLevel || 'none';
-    els.lyricsStatus.textContent = !has ? '' : !now.ready ? t('playerMode.lyrics.waiting')
+    els.lyricsStatus.textContent = !has ? '' : !now.ready
+      ? t(isLocalAudioUnavailable(now) ? 'playerMode.status.localAudioUnavailable' : 'playerMode.lyrics.waiting')
       : level === 'word' ? t('playerMode.lyrics.word') : level === 'line' ? t('playerMode.lyrics.line')
       : now.lyricsPending ? t('playerMode.lyrics.searching') : t('playerMode.lyrics.none');
     // 先播、歌詞還在背景找：不標成「沒有歌詞」

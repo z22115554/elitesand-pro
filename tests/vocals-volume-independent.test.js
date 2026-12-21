@@ -283,3 +283,31 @@ test('非零音量仍原值恢復，重開只認儲存的有效靜音值，包�
     assert.equal(restarted.read().vocal, 1);
   }
 });
+
+test('clearing this song’s volume memory never unmutes current playback', () => {
+  const vm = require('node:vm');
+  const start = src.indexOf("  if (trackVolumeReset) {\n    trackVolumeReset.addEventListener('click'");
+  const end = src.indexOf('  if (perSongVolumeToggle)', start);
+  assert.ok(start >= 0 && end > start);
+  const handler = src.slice(start, end);
+  for (const muted of [false, true]) for (const defaultVolume of [0, 70]) {
+    let onClick;
+    const events = [];
+    vm.runInNewContext(handler, {
+      trackVolumeReset: { addEventListener: (type, fn) => { assert.equal(type, 'click'); onClick = fn; } },
+      currentLoadedTrack: () => ({ id: 'song' }),
+      cancelTrackVolumeSave: (id) => events.push(['cancel', id]),
+      setTrackVolumeMemory: (id, volume) => events.push(['memory', id, volume]),
+      SocketClient: { sendWithCallback: (type, data) => events.push([type, data.trackId, data.volume]) },
+      isVolumeMuted: () => muted,
+      defaultVolumePercent: () => defaultVolume,
+      setVolumeTransient: (percent) => events.push(['output', percent]),
+      renderTrackVolumeMemory() {},
+    });
+    onClick();
+    assert.deepEqual(events, [
+      ['cancel', 'song'], ['memory', 'song', null], ['track-volume:set', 'song', null],
+      ...(muted ? [] : [['output', defaultVolume]]),
+    ], JSON.stringify({ muted, defaultVolume }));
+  }
+});

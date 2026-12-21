@@ -794,6 +794,7 @@
 
       // ─── 點擊對時測試（test7）───
       const clickTestBtn = document.getElementById('dual-audio-click-test');
+      const clickTestStatus = document.getElementById('dual-audio-click-status');
       function syncClickTestBtn() {
         if (!clickTestBtn) return;
         const running = typeof AppShared.isDualAudioClickTestRunning === 'function' && AppShared.isDualAudioClickTestRunning();
@@ -811,7 +812,26 @@
             if (typeof AppShared.stopDualAudioClickTest === 'function') AppShared.stopDualAudioClickTest();
           } else if (typeof AppShared.startDualAudioClickTest === 'function') {
             const ok = AppShared.startDualAudioClickTest();
-            if (!ok) AppShared.showToast('請先開啟「雙路音訊路由」並播放一首歌，讓路由生效後再測試', 'info');
+            if (!ok) {
+              if (!window.ElitesandShell) {
+                AppShared.showToast('請先開啟「雙路音訊路由」並播放一首歌，讓路由生效後再測試', 'info');
+              } else {
+                const selected = AppShared.getDualAudioState?.() || {};
+                const physical = (id) => Boolean(id && id !== 'default' && id !== 'communications');
+                const hasTwo = physical(selected.headphoneDeviceId) && physical(selected.streamDeviceId)
+                  && selected.headphoneDeviceId !== selected.streamDeviceId;
+                const key = hasTwo ? 'dualAudio.clickTestWaitForOutputs' : 'dualAudio.clickTestChooseOutputs';
+                const message = window.I18n.t(key);
+                // Keep the reason visible beside the button and announce it without moving focus.
+                if (clickTestStatus) {
+                  clickTestStatus.dataset.i18n = key;
+                  clickTestStatus.textContent = message;
+                } else AppShared.showToast(message, 'info');
+              }
+            } else if (clickTestStatus) {
+              delete clickTestStatus.dataset.i18n;
+              clickTestStatus.textContent = '';
+            }
           }
           syncClickTestBtn();
         });

@@ -134,3 +134,57 @@ test('moving a card outside the picker then restoring it observes once and reuse
   assert.equal(card.children.length, 2);
   assert.equal(card.handlers.pointerenter.length, 1);
 });
+
+test('tabbed styles expose both preview switches and give native Space priority over playback', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30000,
+}, async (t) => {
+  const { chromium } = require('playwright');
+  const executablePath = process.env.ELITESAND_TEST_BROWSER;
+  const browser = await chromium.launch({
+    ...(executablePath ? { executablePath } : {}),
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking',
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', (request) => request.abort());
+  const ids = ['tpl-preview-toggle', 'sl-tpl-preview-toggle'];
+  await page.setContent(`
+    <button id="test-play">Play</button><div tabindex="0" id="background"></div>
+    <aside class="oslim-panel">
+      <div class="oslim-toolbar"></div>
+      ${ids.map((id) => `<section class="oslim-section"><div class="oslim-section-head">
+        <span class="oslim-section-title">Duplicated heading</span>
+        <label class="tpl-preview-toggle">Preview <input id="${id}" type="checkbox" checked></label>
+      </div></section>`).join('')}
+      <section class="oslim-section"><div class="oslim-section-head" id="plain-heading">Other heading</div></section>
+    </aside>
+  `);
+  const publicFile = (rel) => path.resolve(__dirname, '../public', rel);
+  await page.addStyleTag({ path: publicFile('css/panel.css') });
+  await page.addScriptTag({ path: publicFile('js/hotkeys.js') });
+  await page.evaluate(() => {
+    window.hotkeyCalls = 0;
+    const btnPlay = document.getElementById('test-play');
+    btnPlay.addEventListener('click', () => { window.hotkeyCalls++; });
+    window.AppShared = { dom: { btnPlay } };
+  });
+  await page.addScriptTag({ path: publicFile('js/app-hotkeys.js') });
+  for (const id of ids) {
+    const input = page.locator('#' + id);
+    const head = input.locator('xpath=../..');
+    assert(await input.isVisible(), id + ' must be visible on the tab');
+    assert(!await head.locator('.oslim-section-title').isVisible(), 'do not repeat tab headings');
+    await input.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await input.isChecked(), false, 'Space uses the native control');
+  }
+  assert.equal(await page.evaluate(() => window.hotkeyCalls), 0);
+  assert(!await page.locator('#plain-heading').isVisible());
+  await page.locator('#background').focus();
+  await page.keyboard.press('Space');
+  assert.equal(await page.evaluate(() => window.hotkeyCalls), 1, 'background playback shortcut is unaffected');
+  await page.locator('.oslim-panel').evaluate(el => el.classList.add('is-searching'));
+  assert(await page.locator('#plain-heading').isVisible());
+  assert(await page.locator('.oslim-section-title').first().isVisible(), 'keep search result headings');
+});

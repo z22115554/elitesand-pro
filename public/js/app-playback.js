@@ -2737,7 +2737,8 @@
       cancelTrackVolumeSave(track.id);
       setTrackVolumeMemory(track.id, null);
       SocketClient.sendWithCallback('track-volume:set', { trackId: track.id, volume: null }, () => {});
-      setVolumeTransient(defaultVolumePercent());
+      // Forgetting the per-song setting is not an explicit unmute.
+      if (!isVolumeMuted()) setVolumeTransient(defaultVolumePercent());
       renderTrackVolumeMemory();
     });
   }
@@ -3002,7 +3003,14 @@
   AppShared.setDualAudioStreamVolume = setDualAudioStreamVolume;
   AppShared.getDualAudioState = getDualAudioState;
   AppShared.getAudioDiagnosticsSnapshot = getAudioDiagnosticsSnapshot;
-  AppShared.startDualAudioClickTest = startDualAudioClickTest;   // test7：點擊對時
+  AppShared.startDualAudioClickTest = () => {
+    // A wired graph doesn't prove both selected desktop outputs accepted it.
+    // Only gate a new request; preparing devices must never auto-start calibration.
+    if (desktopRouting && !isDualAudioClickTestRunning()
+      && (!dualAudioModeEnabled || dualSinkReadyPromise || routeFailure
+        || dualSinkAppliedKey !== dualSinkKey() || !currentSinksMatch() || dualStreamAudioEl?.paused !== false)) return false;
+    return startDualAudioClickTest();
+  };
   AppShared.stopDualAudioClickTest = stopDualAudioClickTest;
   AppShared.isDualAudioClickTestRunning = isDualAudioClickTestRunning;
 })();

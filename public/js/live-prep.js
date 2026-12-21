@@ -30,6 +30,7 @@
     audioNote: $('live-prep-audio-note'),
     lyricsNote: $('live-prep-lyrics-note'),
     lyricsCredit: $('live-prep-lyrics-credit'),
+    lyricsUploadTarget: $('lyrics-upload-target'),
     syncNote: $('live-prep-sync-note'),
     syncHint: $('live-prep-sync-hint'),
     align: $('offset-align'),
@@ -95,6 +96,12 @@
     const isCurrent = idx >= 0 && idx === state.currentTrackIndex;
     root.classList.toggle('is-empty', !track);
     root.classList.toggle('is-other', !!track && !isCurrent);
+
+    if (els.lyricsUploadTarget) {
+      const song = track?.id && [track.title || T('home.ai.untitled'), track.artist].filter(Boolean).join(' · ');
+      const label = song ? T('livePrep.lyricUploadTarget', { song }) : T('livePrep.lyricUploadNoTarget');
+      if (els.lyricsUploadTarget.textContent !== label) els.lyricsUploadTarget.textContent = label;
+    }
 
     if (!track) {
       els.title.textContent = T('livePrep.noTrack');

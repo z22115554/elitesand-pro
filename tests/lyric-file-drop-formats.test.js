@@ -153,3 +153,181 @@ test('desktop picker rejects a changed song before upload, not a reorder or anot
   assert.deepEqual(sent, ['a.lrc', 'a2.lrc', 'b.lrc']);
   assert.equal(alerts.length, 2);
 });
+
+const prepSrc = fs.readFileSync(require.resolve('../public/js/live-prep.js'), 'utf8');
+const appSrc = fs.readFileSync(require.resolve('../public/js/app.js'), 'utf8');
+const panelCss = fs.readFileSync(require.resolve('../public/css/panel.css'), 'utf8');
+const uploadGroup = html.slice(html.indexOf('<summary>歌詞純文字 / 上傳覆蓋</summary>'), html.indexOf('</details>', html.indexOf('<summary>歌詞純文字 / 上傳覆蓋</summary>')));
+const localeOptions = { persist:false, updateQuery:false };
+
+function part(source, a, b) {
+  const start = source.indexOf(a);
+  const end = source.indexOf(b, start + a.length);
+  assert.ok(start >= 0 && end > start, a);
+  return source.slice(start, end);
+}
+
+function ownerFixture() {
+  const events = new Map(), nodes = new Map(), packets = [], parses = [], toasts = [];
+  const controls = { accept };
+  const loaded = { id:'loaded-a', entryId:'live-a', title:'同名曲', artist:'演唱者甲', lyrics:'[00:01.00]A-only synthetic text', lyricsType:'lrc' };
+  const prepared = { id:'prep-b', entryId:'queue-b', title:'同名曲', artist:'準備者乙', lyrics:'[00:01.00]B-only synthetic text', lyricsType:'lrc' };
+  const state = { playlist: [loaded, prepared], currentTrackIndex: 0 };
+  let pendingRender;
+  function node(id) {
+    if (!nodes.has(id)) {
+      const handlers = new Map();
+      nodes.set(id, {
+        handlers, dataset: {}, textContent: '', innerHTML: '',
+        classList: { toggle() {}, add() {}, remove() {} },
+        addEventListener: (type, listen) => handlers.set(type, listen),
+        querySelector() { return null; }, setAttribute() {},
+      });
+    }
+    return nodes.get(id);
+  }
+  const dom = { lyricsFileInput: Object.assign(node('lyrics-file-input'), controls),
+    lyricsDropZone: node('lyrics-drop-zone'), lyricsPreview: node('lyrics-preview') };
+  dom.lyricsFileInput.click = () => dom.lyricsFileInput.handlers.get('click')();
+  const AppShared = {
+    state, isPlaying: () => true, showToast: (...args) => toasts.push(args), renderPlaylist() {},
+  };
+  function getElementById(id) {
+    if (id === 'lyrics-picker-modal') return null;
+    if (id === 'lyrics-upload-target' && !uploadGroup.includes('id="lyrics-upload-target"')) return null;
+    return node(id);
+  }
+  const env = vm.createContext({
+    state, playlist: state.playlist, currentTrackIndex: state.currentTrackIndex, dom, AppShared, T: I18n.t, t: I18n.t, I18n, tr: v => v, escapeHtml: v => v,
+    root: node('live-prep'), getElementById, $: getElementById,
+    window: { I18n, addEventListener: (type, fn) => events.set(type,fn) },
+    document: { dispatchEvent() {} }, CustomEvent: class {}, console:{ warn() {} },
+    drawWave() {}, markRows() {}, setTimeout(fn) { pendingRender = fn; return 1; },
+    FormData: class { append() {} },
+    PinAuth: { fetchWithPin: async (endpoint, options) => {
+      assert.equal(endpoint, '/api/lyrics/upload');
+      assert.equal(options.method, 'POST');
+      parses.push(endpoint);
+      return { json: async () => ({
+        success:true, lyrics:'[00:01.00]New synthetic lyric', lyricsType:'lrc', parsedLyrics:[], lineCount:1,
+      }) };
+    }},
+    SocketClient: { send(event,payload) { packets.push([event,payload.trackId,payload.lyrics]); return true; } },
+  });
+  vm.runInContext([
+    part(prepSrc, '  const els = {', '  // ─── 波形'),
+    part(prepSrc, '  let renderTimer = 0;', '  els.load?.addEventListener'),
+    prepSrc.split('\n').find(line => line.includes("window.addEventListener('i18n:change', scheduleRender)")),
+    part(appSrc, '  let lastLyricsPreviewText;', "  window.addEventListener('i18n:change'"),
+    part(src, '  // 歌詞檔案拖曳上傳', '  // 貼上歌詞按鈕'),
+    part(src, '  function applyManualLyrics(', '  // 供 window.VKState.applyManualLyrics'),
+    'AppShared.renderLyricsPreview = renderLyricsPreview; render();',
+  ].join('\n'), env);
+  function render() {
+    // The canonical app.js snapshot handler feeds the loaded current row, not LivePrep's pin.
+    assert.ok(appSrc.includes('if (nowCurrent) renderLyricsPreview(nowCurrent.lyrics);'));
+    env.currentTrackIndex = state.currentTrackIndex;
+    AppShared.renderLyricsPreview(state.playlist[state.currentTrackIndex]?.lyrics);
+    vm.runInContext('render()', env);
+  }
+  render();
+  function clickInput() { dom.lyricsDropZone.handlers.get('click')(); }
+  function changedInput(name) {
+    dom.lyricsFileInput.files = [{ name }];
+    dom.lyricsFileInput.handlers.get('change')();
+  }
+  return { state, loaded, prepared, packets, parses, toasts, clickInput, changedInput, render,
+    title: () => node('live-prep-title').textContent,
+    preview: () => dom.lyricsPreview.innerHTML,
+    label: () => getElementById('lyrics-upload-target')?.textContent,
+    rawLabelHTML: () => getElementById('lyrics-upload-target')?.innerHTML,
+    select(song) { env.selected = song; vm.runInContext('select(selected.id, selected.entryId)', env); },
+    language(locale) { I18n.setLocale(locale, localeOptions); events.get('i18n:change')(); pendingRender(); },
+    drop() { dom.lyricsDropZone.handlers.get('drop')({
+      preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name:'synthetic.lrc' }] },
+    }); },
+  };
+}
+
+const eventually = () => new Promise(setImmediate);
+
+test('after opening the shared Live tools, loaded A preview stays A while a file dropped for prep B declares and writes B', async () => {
+  I18n.setLocale('zh-TW', localeOptions);
+  const ui = ownerFixture();
+  ui.select(ui.prepared);
+  assert.equal(ui.title(), ui.prepared.title);
+  assert.match(ui.preview(), /A-only synthetic text/);
+  assert.doesNotMatch(ui.preview(), /B-only/);
+  ui.drop(); await eventually();
+  assert.deepEqual(ui.packets, [['lyrics:manual','prep-b','[00:01.00]New synthetic lyric']]);
+  assert.match(ui.preview(), /A-only synthetic text/);
+  assert.match(uploadGroup, /data-i18n="livePrep\.loadedLyricsPreview"[^>]*>目前載入歌曲的歌詞預覽[^]*id="lyrics-preview"[^]*id="lyrics-drop-zone"/);
+  assert.doesNotMatch(uploadGroup, /覆蓋目前歌詞/);
+  assert.equal(ui.label(), '上傳會覆蓋：同名曲 · 準備者乙');
+});
+
+test('normal file chooser keeps the program-selected song, and a stale chooser still does not send', async () => {
+  I18n.setLocale('en', localeOptions);
+  const ui = ownerFixture();
+  ui.select(ui.prepared);
+  ui.clickInput(); ui.changedInput('first.lrc'); await eventually();
+  assert.deepEqual(ui.packets.map(x => x[1]), ['prep-b']);
+  ui.clickInput();
+  ui.state.playlist = [ui.loaded];
+  ui.render();
+  ui.changedInput('stale.lrc'); await eventually();
+  assert.equal(ui.parses.length, 1);
+  assert.equal(ui.packets.length, 1);
+  assert.equal(ui.label(), 'Upload replaces lyrics for: 同名曲 · 演唱者甲');
+});
+
+test('loaded and preparation owner coincide, and a missing audio track keeps its existing upload eligibility', async () => {
+  I18n.setLocale('zh-TW', localeOptions);
+  const ui = ownerFixture();
+  const followLabel = ui.label();
+  ui.prepared.audioMissing = true;
+  ui.select(ui.prepared);
+  const missingAudioLabel = ui.label();
+  ui.drop(); await eventually();
+  assert.deepEqual(ui.packets.map(x => x[1]), ['prep-b']);
+  ui.state.playlist.push({ id:'untitled-song', entryId:'untitled-row', title:'', artist:'' });
+  ui.state.currentTrackIndex = 2;
+  ui.render();
+  const advancedLabel = ui.label();
+  ui.state.playlist[2] = { title:'Corrupt row without song ID' };
+  ui.render();
+  const invalidRowLabel = ui.label();
+  ui.state.playlist = [];
+  ui.state.currentTrackIndex = -1;
+  ui.render();
+  const noTrackLabel = ui.label();
+  ui.drop(); await eventually();
+  assert.equal(ui.packets.length, 1);
+  assert.deepEqual([followLabel, missingAudioLabel, advancedLabel, invalidRowLabel, noTrackLabel], [
+    '上傳會覆蓋：同名曲 · 演唱者甲', '上傳會覆蓋：同名曲 · 準備者乙',
+    '上傳會覆蓋：' + I18n.t('home.ai.untitled'), '請先選要覆蓋歌詞的歌曲', '請先選要覆蓋歌詞的歌曲',
+  ]);
+});
+
+test('visible ownership is plain and unabridged through existing language updates; no new interactive element', () => {
+  I18n.setLocale('zh-TW', localeOptions);
+  const ui = ownerFixture();
+  ui.prepared.title = '很長的〈' + '歌名'.repeat(28) + '〉';
+  ui.select(ui.prepared);
+  const names = { 'zh-TW':'上傳會覆蓋：', en:'Upload replaces lyrics for: ', ja:'歌詞ファイルで上書きする曲：',
+    ko:'가사를 덮어쓸 곡: ', 'zh-CN':'上传会覆盖：' };
+  const fixed = new Set();
+  for (const [locale, prefix] of Object.entries(names)) {
+    ui.language(locale);
+    assert.equal(ui.label(), prefix + ui.prepared.title + ' · 準備者乙');
+    assert.equal(ui.rawLabelHTML(), '');
+    const preview = I18n.t('livePrep.loadedLyricsPreview');
+    assert.notEqual(preview, 'livePrep.loadedLyricsPreview');
+    fixed.add(preview);
+  }
+  assert.equal(fixed.size, 5);
+  assert.match(uploadGroup, /<div id="lyrics-upload-target" class="sub m-0">[^<>]+<\/div>\s*<div id="lyrics-drop-zone"/);
+  assert.match(uploadGroup, /aria-describedby="lyrics-upload-target"/);
+  assert.match(panelCss, /#lyrics-upload-target\s*\{\s*overflow-wrap:\s*anywhere;\s*}/);
+  assert.equal(ui.packets.length, 0);
+});

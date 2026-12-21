@@ -22,6 +22,7 @@ class El {
     this.children = [];
     this.parentNode = null;
     this.attrs = {};
+    this.dataset = {};
     this.listeners = {};
     this.className = '';
     this._html = '';
@@ -32,6 +33,7 @@ class El {
       add: (...names) => { const set = new Set(self.className.split(/\s+/).filter(Boolean)); names.forEach((n) => set.add(n)); self.className = [...set].join(' '); },
       remove: (...names) => { self.className = self.className.split(/\s+/).filter((n) => n && !names.includes(n)).join(' '); },
       contains: (name) => self.className.split(/\s+/).includes(name),
+      toggle: (name, force) => { self.classList[force ? 'add' : 'remove'](name); return !!force; },
     };
   }
   set id(value) { this.attrs.id = value; this.doc.ids[value] = this; }
@@ -91,17 +93,25 @@ class El {
   }
 }
 
-function page() {
+function page(liveState) {
   const doc = { ids: {}, focusCalls: [], listeners: {} };
   doc.createElement = (tag) => new El(tag, doc);
   doc.getElementById = (id) => doc.ids[id] || null;
-  doc.addEventListener = () => {};
-  doc.dispatchEvent = () => {};
+  doc.addEventListener = (type, fn) => (doc.listeners[type] ||= []).push(fn);
+  doc.dispatchEvent = (ev) => (doc.listeners[ev.type] || []).forEach(fn => fn(ev));
   doc.body = new El('body', doc);
   const host = new El('div', doc);
   doc.body.appendChild(host);
   const modal = new El('div', doc); modal.id = 'lyrics-picker-modal'; modal.hidden = true;
   host.appendChild(modal);
+  if (liveState) {
+    modal.setAttribute('data-inline-picker', '');
+    const label = new El('p', doc); label.id = 'lyrics-picker-apply-target'; label.hidden = true;
+    modal.appendChild(label);
+    for (const id of ['live-prep', 'live-prep-title', 'live-prep-sub', 'live-prep-ready', 'live-prep-load', 'playlist', 'btn-lyrics-picker', 'lyrics-picker-close']) {
+      const el = new El('div', doc); el.id = id; host.appendChild(el);
+    }
+  }
   for (const id of ['picker-artist', 'picker-title']) { const el = new El('input', doc); el.id = id; modal.appendChild(el); }
   const body = new El('div', doc); body.id = 'lyrics-picker-body';
   modal.appendChild(body);
@@ -126,9 +136,16 @@ function page() {
   };
 
   const applied = [];
+  const AppShared = liveState && { state: liveState, isPlaying: () => true };
+  const events = new Map();
+  const i18n = liveState ? require('../public/js/i18n') : null;
+  i18n?.setLocale('zh-TW', { persist: false, updateQuery: false });
   const ctx = vm.createContext({
     document: doc,
-    window: { VKState: { applyManualLyrics: (...args) => applied.push(args) } },
+    AppShared, state: liveState, dom: { playlist: doc.ids.playlist }, selectionMode: false,
+    window: { AppShared, I18n: i18n, VKState: { applyManualLyrics: (...args) => applied.push(args) },
+      addEventListener: (type, fn) => { if (!events.has(type)) events.set(type, []); events.get(type).push(fn); } },
+    setInterval() {},
     PinAuth: { fetchWithPin },
     SocketClient: { send() {} },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
@@ -139,9 +156,33 @@ function page() {
     showToast() {},
   });
   vm.runInContext(`${pickerSource}\nthis.picker = { init: initPicker, open: openPicker, close: closePicker, search: runPickerSearch, cache: pickerSearchCache };`, ctx);
+  if (liveState) {
+    const apiStart = src.indexOf('  window.LyricPicker =');
+    const apiEnd = src.indexOf('  // ─── 啟動', apiStart);
+    assert.ok(apiStart > 0 && apiEnd > apiStart);
+    vm.runInContext(src.slice(apiStart, apiEnd) + '\ninitPicker();', ctx);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js/live-prep.js'), 'utf8'), ctx);
+    const list = fs.readFileSync(path.join(__dirname, '../public/js/app-playlist.js'), 'utf8');
+    const start = list.indexOf("  dom.playlist.addEventListener('click',");
+    const end = list.indexOf("  dom.playlist.addEventListener('change',", start);
+    assert.ok(start > 0 && end > start);
+    vm.runInContext(list.slice(start, end), ctx);
+  }
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   return {
-    doc, modal, body, requests, applied, picker: ctx.picker, tick,
+    doc, modal, body, requests, applied, picker: ctx.picker, tick, AppShared,
+    locale(locale) {
+      i18n.setLocale(locale, { persist: false, updateQuery: false });
+      (events.get('i18n:change') || []).forEach(fn => fn());
+    },
+    badge(index) {
+      const target = { closest: sel => sel === '[data-lyrics-fix]' ? { dataset: { lyricsFix: String(index) } } : null };
+      doc.ids.playlist.listeners.click.forEach(fn => fn({ target, stopPropagation() {} }));
+    },
+    playbackLoaded(index) {
+      liveState.currentTrackIndex = index;
+      doc.dispatchEvent({ type: 'playlist:rendered' });
+    },
     cards: () => body.children.filter((c) => c.classList.contains('candidate')),
     sources: () => body.children.filter((c) => c.classList.contains('candidate')).map((c) => /candidate-source[^>]*>([^<]+)</.exec(c.innerHTML)[1]),
     status: () => body.children.find((c) => c.classList.contains('picker-pending')) || null,
@@ -424,4 +465,114 @@ test('歌詞外觀預設的名稱：選字時 Enter/Escape 不會儲存或關閉
   key('Escape');
   assert.equal(await cancelled, '');
   assert.equal(modal.hidden, true);
+});
+
+test('inline destination stays visible and distinct from a new live song and edited keyboard search', async () => {
+  const prefix = 'LongUnbrokenTitle'.repeat(12);
+  const tracks = [
+    { id: 'live', title: 'Initial live' },
+    { id: 'A', title: prefix + '-A <mix>', artist: 'Destination & artist' },
+    { id: 'B', title: 'Prepare B' },
+    { id: 'D', title: prefix + '-D', artist: 'New live artist' },
+  ];
+  const state = { playlist: tracks, currentTrackIndex: 0 };
+  const h = page(state);
+  const label = h.doc.ids['lyrics-picker-apply-target'];
+  assert.equal(label.hidden, true);
+  for (const idx of [1, 2, 1]) h.badge(idx);
+  const owner = '歌詞會套用到：' + tracks[1].title + ' · ' + tracks[1].artist;
+  assert.equal(h.AppShared.prepTargetIndex(), 1);
+  assert.equal(state.currentTrackIndex, 0);
+  assert.equal(label.hidden, false);
+  assert.equal(label.textContent, owner);
+  assert.match(label.innerHTML, /&lt;mix>/, 'song title stays plain text');
+  assert.equal(label.children.length, 0);
+  assert.deepEqual(h.requests.map(r => r.payload.title), [tracks[1].title, 'Prepare B', tracks[1].title]);
+  assert.equal(h.requests[0].aborted, true);
+  assert.equal(h.requests[1].aborted, true);
+
+  h.playbackLoaded(3);
+  await new Promise(resolve => setTimeout(resolve, 45));
+  assert.equal(h.doc.ids['live-prep-title'].textContent, tracks[3].title);
+  assert.equal(h.AppShared.prepTargetIndex(), 3);
+  assert.equal(h.modal.hidden, false, 'a new live song must not discard uncommitted search');
+  assert.equal(h.requests.length, 3, 'a target label must not query more lyrics');
+
+  const query = h.doc.ids['picker-title'];
+  query.value = tracks[3].title;
+  h.doc.ids['picker-artist'].value = tracks[3].artist;
+  for (const fn of query.listeners.keydown) fn({ key: 'Enter' });
+  assert.equal(h.requests[3].payload.title, tracks[3].title);
+  assert.equal(h.requests[3].payload.artist, tracks[3].artist);
+  assert.equal(label.textContent, owner);
+  assert.equal(h.doc.focusCalls.length, 0, 'an inline label does not focus another control');
+  h.requests[3].send({ type: 'done', success: true,
+    candidates: [candidate('D-title', 'kugou', 'Independent query result', 2)] });
+  h.requests[3].close();
+  await h.tick();
+  h.cards()[0].click();
+  assert.equal(h.applied[0][0], 'A', 'unchanged original application owner');
+  assert.equal(h.applied[0][1], '[00:01.00]D-title');
+  assert.equal(state.currentTrackIndex, 3);
+});
+
+test('explicit close clears the label and reopen picks a new owner without affecting floating pickers', async () => {
+  const a = { id: 'A', title: 'Prepare A', artist: 'Artist A' }, b = { id: 'B', title: 'Prepare B' };
+  const h = page({ playlist: [a,b], currentTrackIndex: 0 });
+  const label = h.doc.ids['lyrics-picker-apply-target'];
+  h.badge(0);
+  assert.equal(label.textContent, '歌詞會套用到：Prepare A · Artist A');
+  h.doc.ids['lyrics-picker-close'].click();
+  assert.equal(h.modal.hidden, true);
+  assert.equal(label.hidden, true);
+  assert.equal(label.textContent, '');
+  h.badge(1);
+  assert.equal(label.textContent, '歌詞會套用到：Prepare B');
+  assert.equal(label.hidden, false);
+  h.doc.ids['lyrics-picker-close'].click();
+
+  const floating = [];
+  h.picker.open({id:'P',title:'Playback P'}, {float:true,onApply:c=>floating.push(c.lyrics)});
+  assert.equal(h.modal.hidden, false);
+  assert.equal(h.modal.classList.contains('is-floating'), true);
+  assert.equal(label.textContent, '');
+  assert.equal(label.hidden, true);
+  h.requests.at(-1).send({type:'done',success:true,candidates:[candidate('p','kugou','Playback result',2)]});
+  h.requests.at(-1).close();
+  await h.tick();
+  h.cards()[0].click();
+  assert.deepEqual(floating,['[00:01.00]p']);
+  assert.deepEqual(h.applied,[]);
+});
+
+test('inline destination description is localized, statically associated and allowed to wrap', () => {
+  const root = path.join(__dirname, '../public');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'css/panel.css'), 'utf8');
+  assert.match(html, /role="group" aria-labelledby="lyrics-picker-title" aria-describedby="lyrics-picker-apply-target"/);
+  assert.match(html, /id="lyrics-picker-apply-target" class="prep-picker-apply-target" data-i18n-skip hidden/);
+  const rule = css.match(/\.prep-picker-apply-target\s*\{([^}]+)\}/)?.[1];
+  assert.match(rule, /overflow-wrap:\s*anywhere/);
+  assert.doesNotMatch(rule, /ellipsis|nowrap|line-clamp/);
+
+  const i18n = require('../public/js/i18n');
+  const song = 'Full title · Artist';
+  const h = page({ playlist: [{ id: 'A', title: 'Full title', artist: 'Artist' }], currentTrackIndex: 0 });
+  const label = h.doc.ids['lyrics-picker-apply-target'];
+  h.badge(0);
+  const renderings = new Set();
+  for (const locale of i18n.LOCALES) {
+    h.locale(locale);
+    const expected = i18n.catalogs[locale]['livePrep.pickerApplyTarget'];
+    assert.ok(expected?.includes('{song}'));
+    assert.equal(label.textContent, expected.replace('{song}', song));
+    assert.equal(h.doc.ids['picker-title'].value, 'Full title');
+    assert.equal(h.requests.length, 1);
+    renderings.add(label.textContent);
+  }
+  assert.equal(renderings.size, 5);
+  h.doc.ids['lyrics-picker-close'].click();
+  h.locale('en');
+  assert.equal(label.hidden, true);
+  assert.equal(label.textContent, '');
 });

@@ -32,9 +32,11 @@ test('遙控器與提詞器只翻譯歌名的空白提示，不覆寫已載入�
 
 test('歌詞拖放提示改字後，翻譯要跟著對得上', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const hint = html.match(/<div class="sub m-0">(拖放 [^<]+覆蓋目前歌詞)<\/div>/);
+  const hint = html.match(/<span data-i18n="livePrep\.lyricUploadHint">([^<]+)<\/span>\s*\(\.lrc \/ \.srt \/ \.vtt \/ \.krc\)/);
   assert.ok(hint, 'index.html 找不到歌詞拖放提示');
-  assertTranslates(hint[1]);
+  for (const locale of i18n.LOCALES) {
+    assert.ok(i18n.catalogs[locale]['livePrep.lyricUploadHint'], `${locale} 缺少 livePrep.lyricUploadHint`);
+  }
 });
 
 test('伺服器回給面板的常見錯誤訊息五種語言都有翻譯', () => {

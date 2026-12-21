@@ -184,15 +184,12 @@
         dom.dropZone.innerHTML = `
         <div class="hint">${t('source.dropFiles')}</div>
         <div class="sub">${t('source.supportedFormats')}</div>
-        <button id="browse-btn" class="btn btn-sm" type="button">${t('source.chooseFiles')}</button>
-        <input type="file" id="file-input" multiple accept=".mp3,.flac,.wav,.m4a,.ogg,.aac,.wma" hidden>`;
-        dom.fileInput = document.getElementById('file-input');
+        <button id="browse-btn" class="btn btn-sm" type="button">${t('source.chooseFiles')}</button>`;
+        // The live toolbar can open this picker while another batch waits for its ACK.
+        // Keep the input and its change listener even when restoring the drop-zone hint.
+        const picker = document.getElementById('file-input');
+        if (picker) picker.accept = '.mp3,.flac,.wav,.m4a,.ogg,.aac,.wma';
         dom.browseBtn = document.getElementById('browse-btn');
-        dom.fileInput.addEventListener('change', () => {
-          const files = Array.from(dom.fileInput.files);
-          if (files.length > 0) uploadFiles(files);
-          dom.fileInput.value = '';
-        });
         dom.browseBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           dom.fileInput.click();

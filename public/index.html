@@ -635,7 +635,7 @@
                   <span class="sl-label np-vol-label" data-i18n="home.volume">音量</span>
                   <input id="volume-slider" type="range" min="0" max="100" value="70" aria-label="音量" data-i18n-aria-label="home.volume">
                   <span id="volume-val" class="val">70%</span>
-                  <button id="track-volume-reset" type="button" title="這首歌記住了音量，點一下改回預設音量" data-i18n="home.trackVolumeChip" data-i18n-title="home.trackVolumeReset" class="track-volume-chip is-off" tabindex="-1" aria-hidden="true">本首</button>
+                  <button id="track-volume-reset" type="button" title="清除這首歌記住的音量。若目前已靜音，會保持靜音，下次載入這首歌才套用預設音量。" data-i18n="home.trackVolumeChip" data-i18n-title="home.trackVolumeReset" class="track-volume-chip is-off" tabindex="-1" aria-hidden="true">本首</button>
                 </div>
                 <!-- 已分離歌曲會自動用伴奏＋人聲雙軌播放；這列只在雙軌實際生效時顯示。
                      新使用者的人聲預設 20%，可在這裡隨時調高、調低或拉到 0。 -->
@@ -726,8 +726,8 @@
                 <div class="hint" data-i18n="source.dropFiles">拖放音訊檔案到這裡</div>
                 <div class="sub" data-i18n="source.supportedFormats">支援 MP3 / FLAC / WAV / M4A / OGG</div>
                 <button id="browse-btn" class="btn btn-sm" type="button" data-i18n="source.chooseFiles">選擇檔案</button>
-                <input id="file-input" type="file" accept="audio/*" multiple hidden>
               </div>
+              <input id="file-input" type="file" accept="audio/*" multiple hidden>
             </div>
           </section>
           <section class="card playlist-card">
@@ -819,8 +819,9 @@
               <button id="btn-preview-sample-lyrics" class="btn btn-sm btn-ghost btn-preview-sample-lyrics" type="button" data-i18n="preview.sampleLyrics">示範歌詞</button>
             </div>
             <div id="lyrics-picker-modal" class="prep-picker" data-inline-picker hidden>
-              <div class="prep-picker-inner" role="group" aria-labelledby="lyrics-picker-title">
+              <div class="prep-picker-inner" role="group" aria-labelledby="lyrics-picker-title" aria-describedby="lyrics-picker-apply-target">
                 <div class="prep-picker-head"><span id="lyrics-picker-title" class="prep-picker-title" data-i18n="livePrep.candidates">歌詞候選</span><button id="lyrics-picker-close" class="btn btn-sm btn-ghost" type="button" data-i18n="livePrep.collapse">收起</button></div>
+                <p id="lyrics-picker-apply-target" class="prep-picker-apply-target" data-i18n-skip hidden></p>
                 <div class="picker-search">
                   <input id="picker-artist" class="input" type="text" placeholder="歌手（可留空，例如：周杰倫）">
                   <input id="picker-title" class="input" type="text" placeholder="歌名（例如：聽媽媽的話）">
@@ -872,12 +873,14 @@
             <details class="collapse mt-10">
               <summary>歌詞純文字 / 上傳覆蓋</summary>
               <div class="collapse-body">
+                <p class="sub m-0" data-i18n="livePrep.loadedLyricsPreview">目前載入歌曲的歌詞預覽</p>
                 <div id="lyrics-preview" class="lyric-preview-box">
                   <div class="lyric-preview-empty">尚無歌詞</div>
                 </div>
+                <div id="lyrics-upload-target" class="sub m-0">請先選要覆蓋歌詞的歌曲</div>
                 <div id="lyrics-drop-zone" class="dropzone dropzone--compact">
-                  <div class="sub m-0">拖放 .lrc / .srt / .vtt / .krc 覆蓋目前歌詞</div>
-                  <input id="lyrics-file-input" type="file" accept=".lrc,.srt,.vtt,.txt,.krc" hidden>
+                  <div class="sub m-0"><span data-i18n="livePrep.lyricUploadHint">拖放或選擇歌詞檔</span> (.lrc / .srt / .vtt / .krc)</div>
+                  <input id="lyrics-file-input" type="file" accept=".lrc,.srt,.vtt,.txt,.krc" aria-describedby="lyrics-upload-target" hidden>
                 </div>
               </div>
             </details>
@@ -3428,6 +3431,7 @@
                 <label data-i18n="dualAudio.clickTest">點擊對時測試</label>
                 <button id="dual-audio-click-test" class="btn btn-sm" type="button" disabled data-i18n="dualAudio.clickTestStart">開始對時測試</button>
               </div>
+              <div id="dual-audio-click-status" class="field-hint" role="status" aria-atomic="true"></div>
               <p class="field-hint" data-i18n="dualAudio.clickTestHint">按下後會對「主播耳機」和「觀眾／OBS」兩路同時送出每秒一下的「嗒」聲。把兩路都放到聽得到的地方（例如 OBS 開「監聽並輸出」），邊聽邊調上面的「同步偏移」，直到兩下「嗒」完全重疊成一下。讓它一直跑，過十幾二十分鐘再聽一次，就知道有沒有漂移、往哪個方向漂。測完記得按「停止」。</p>
             </div>
           </details>
@@ -3469,7 +3473,13 @@
                 <p class="val mt-8" data-i18n="system.remoteUrlHint">手機瀏覽器打開這個網址（不是 localhost），會自動轉到遙控器頁面。</p>
               </div>
             </div>
-            <p id="lan-info-error" class="val val--danger" hidden>找不到區網 IP（可能沒接網路，或只有虛擬網卡）。可在電腦命令提示字元打 <code>ipconfig</code> 手動查詢 IPv4 位址。</p>
+            <div id="lan-info-error" hidden>
+              <div role="status">
+                <p id="lan-info-no-address" class="val val--danger" hidden>找不到區網 IP（可能沒接網路，或只有虛擬網卡）。可在電腦命令提示字元打 <code>ipconfig</code> 手動查詢 IPv4 位址。</p>
+                <p id="lan-info-lookup-error" class="val val--danger" data-i18n="system.lanLookupFailed" hidden>目前無法讀取區網位址，請重試。</p>
+              </div>
+              <button id="lan-info-retry" class="btn btn-sm mt-8" type="button" data-i18n="system.lanRetry">重新偵測區網位址</button>
+            </div>
           </section>
 
           <details class="card card-collapse" id="twitch-card" open>
@@ -5257,9 +5267,9 @@
       <div class="modal-body">
         <div class="field">
           <label for="lyric-preset-name-input">預設名稱</label>
-          <input id="lyric-preset-name-input" class="input" type="text" maxlength="40" placeholder="例如：KTV 藍字" data-modal-initial-focus>
+          <input id="lyric-preset-name-input" class="input" type="text" maxlength="40" placeholder="例如：KTV 藍字" aria-describedby="lyric-preset-name-error" data-modal-initial-focus>
         </div>
-        <div id="lyric-preset-name-error" class="modal-error"></div>
+        <div id="lyric-preset-name-error" class="modal-error" role="alert"></div>
         <button id="lyric-preset-name-confirm" class="btn btn-primary modal-submit" type="button">保存</button>
       </div>
     </div>

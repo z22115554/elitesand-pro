@@ -235,19 +235,53 @@
   }
 
   if (dom.lanInfoLoading) {
-    fetch('/api/lan-info').then((res) => res.json()).then((data) => {
-      dom.lanInfoLoading.hidden = true;
-      if (!data || !data.controllerUrl) {
+    const retry = document.getElementById('lan-info-retry');
+    const noAddress = document.getElementById('lan-info-no-address');
+    const lookupError = document.getElementById('lan-info-lookup-error');
+    let loading = false;
+
+    async function refreshLanInfo(retrying = false) {
+      if (loading || !dom.lanInfoBody.hidden) return;
+      loading = true;
+      dom.lanInfoLoading.hidden = false;
+      retry?.setAttribute('aria-disabled', 'true');
+      if (noAddress) noAddress.hidden = true;
+      if (lookupError) lookupError.hidden = true;
+      // null identifies an authoritative no-address result; undefined is an unread response.
+      let address;
+      try {
+        const res = await fetch('/api/lan-info', retrying ? { cache: 'no-store' } : undefined);
+        if (res.ok) {
+          const data = await res.json();
+          const url = data?.controllerUrl;
+          if (url === null || (typeof url === 'string' && url)) address = url;
+        }
+      } catch (_) { /* A failed read doesn't tell us whether a LAN address exists. */ }
+      finally {
+        loading = false;
+        dom.lanInfoLoading.hidden = true;
+        retry?.removeAttribute('aria-disabled');
+      }
+      if (!address) {
+        if (noAddress) noAddress.hidden = address !== null;
+        if (lookupError) lookupError.hidden = address === null;
         dom.lanInfoError.hidden = false;
         return;
       }
-      dom.lanInfoUrl.textContent = data.controllerUrl;
+      const retryFocused = retry && document.activeElement === retry;
+      dom.lanInfoUrl.textContent = address;
       dom.lanInfoBody.hidden = false;
-      if (dom.copyLanUrl) dom.copyLanUrl.addEventListener('click', () => copyLanUrl(dom.copyLanUrl));
-    }).catch(() => {
-      dom.lanInfoLoading.hidden = true;
-      dom.lanInfoError.hidden = false;
+      dom.lanInfoError.hidden = true;
+      if (dom.copyLanUrl) {
+        dom.copyLanUrl.addEventListener('click', () => copyLanUrl(dom.copyLanUrl));
+        if (retryFocused) dom.copyLanUrl.focus({ preventScroll: true });
+      }
+    }
+
+    retry?.addEventListener('click', () => {
+      if (!dom.lanInfoError.hidden) void refreshLanInfo(true);
     });
+    void refreshLanInfo();
   }
 
   const pairingButton = document.getElementById('start-controller-pairing');

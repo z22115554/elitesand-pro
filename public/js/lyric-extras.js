@@ -90,6 +90,7 @@
   const STAGE_MAX_SAFE_MARGIN = 25;
   const TEMPLATE_SETTING_KEY = 'lyricTemplateSettings';
   const PRESET_KEY = 'lyricPresets';
+  const MAX_LYRIC_PRESETS = 24; // Same limit as the server's sanitizeLyricPresets.
   let templateSettings = {};
   let lyricPresets = [];
   // 「歌詞顯示模式」的通用設定：簡轉繁／底部進度條。跟 romanizationMode／metronomeEnabled 一樣
@@ -225,7 +226,7 @@
     if (!Array.isArray(src)) return [];
     return src
       .filter((p) => p && typeof p.name === 'string' && p.settings && typeof p.settings === 'object')
-      .slice(0, 24)
+      .slice(0, MAX_LYRIC_PRESETS)
       .map((p, i) => ({ id: String(p.id || Date.now() + '-' + i), name: p.name.slice(0, 40), settings: cleanSettingSnapshot(p.settings) }));
   }
 
@@ -243,6 +244,7 @@
   // 是否已採用「伺服器端持久化設定」。每次（重）連線後採用一次，避免拖滑桿時被回推迴圈。
 
   let serverSettingsApplied = false;
+  let serverPresetsAtCapacity = false;
   // 排版模式拖動中由 preview-layout-panel.js 設定：回傳 {x, y, template} 時，伺服器回彈的位移讓位給它。
   let offsetHold = null;
   let latestSaveRequest = 0;
@@ -480,6 +482,7 @@
     if (typeof srv.showProgressBar === 'boolean') globalDisplaySettings.showProgressBar = srv.showProgressBar;
     templateSettings = normalizeTemplateSettings(srv[TEMPLATE_SETTING_KEY], clean);
     lyricPresets = normalizePresets(srv[PRESET_KEY]);
+    serverPresetsAtCapacity = lyricPresets.length >= MAX_LYRIC_PRESETS;
     const tpl = TEMPLATE_IDS.includes(clean.template) ? clean.template : 'classic';
     settings = normalizeAnchor({ ...templateDefaults(tpl), ...(templateSettings[tpl] || {}), ...clean, template: tpl }, tpl);
     // 排版模式拖動中，伺服器回彈的是拖動途中較舊的位移；以拖動中的位置為準，滑桿與預覽才不會來回跳。
@@ -1841,7 +1844,16 @@
     if (delBtn) delBtn.disabled = disabled;
   }
 
-  function askLyricPresetName(defaultName) {
+  function validateLyricPresetCapacity(name) {
+    // Validate the live list at confirmation, not when the naming dialog opened.
+    // A local or optimistic list is not proof that the server is full.
+    if (!serverPresetsAtCapacity || !SocketClient.connected() || lyricPresets.length < MAX_LYRIC_PRESETS
+        || lyricPresets.some((preset) => preset.name === name)) return '';
+    return workspaceText('lyricStyle.presetLimit', `最多保存 ${MAX_LYRIC_PRESETS} 組預設。請輸入既有名稱覆寫，或刪除一組再試。`,
+      { max: MAX_LYRIC_PRESETS });
+  }
+
+  function askLyricPresetName(defaultName, validateName) {
     const modal = document.getElementById('lyric-preset-name-modal');
     const input = document.getElementById('lyric-preset-name-input');
     const confirmBtn = document.getElementById('lyric-preset-name-confirm');
@@ -1870,6 +1882,12 @@
         const name = input.value.trim();
         if (!name) {
           showError('請輸入預設名稱');
+          input.focus();
+          return;
+        }
+        const message = validateName?.(name);
+        if (message) {
+          showError(message);
           input.focus();
           return;
         }
@@ -1903,7 +1921,7 @@
     if (saveBtn) {
       saveBtn.addEventListener('click', async () => {
         const defaultName = (settings.template || 'classic') + ' ' + new Date().toLocaleString('zh-TW', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-        const name = await askLyricPresetName(defaultName);
+        const name = await askLyricPresetName(defaultName, validateLyricPresetCapacity);
         if (!name) return;
         saveCurrentTemplateSnapshot();
         const existing = lyricPresets.find((p) => p.name === name);
@@ -2116,7 +2134,10 @@
     // 這裡只採用並刷新 UI，不回送 socket，避免自己的事件形成迴圈。
     SocketClient.on('lyric-settings:update', applyServerSettings);
     SocketClient.on('connection-change', (connected) => {
-      if (!connected) serverSettingsApplied = false;
+      if (!connected) {
+        serverSettingsApplied = false;
+        serverPresetsAtCapacity = false;
+      }
     });
   }
 
@@ -2176,6 +2197,18 @@
     if (e.key === 'Escape' && pickerHome) closePicker();
   });
 
+  function renderPickerApplyTarget() {
+    const modal = document.getElementById('lyrics-picker-modal');
+    const label = document.getElementById('lyrics-picker-apply-target');
+    if (!label) return;
+    const title = pickerCurrentTrack?.title || pickerCurrentTrack?.name;
+    const inline = !!(title && modal && !modal.hidden && modal.hasAttribute('data-inline-picker') && !pickerHome && !pickerOnApply);
+    // The editable search fields and current live song do not own this picker.
+    const song = inline ? [title, pickerCurrentTrack.artist].filter(Boolean).join(' · ') : '';
+    label.textContent = inline ? pickerT('livePrep.pickerApplyTarget', { song }, '歌詞會套用到：' + song) : '';
+    label.hidden = !inline;
+  }
+
   function openPicker(track, options = {}) {
     if (!track) {
       showToast('請先選擇一首歌曲');
@@ -2196,6 +2229,8 @@
         requestAnimationFrame(() => modal.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
       }
     }
+
+    renderPickerApplyTarget();
 
     // 預填搜尋欄（使用者可改成正確的歌手/歌名再搜尋）
     const artistEl = document.getElementById('picker-artist');
@@ -2529,6 +2564,7 @@
     if (!modal) return;
     modal.hidden = true;
     dockPicker(modal);
+    renderPickerApplyTarget();
   }
 
   function initPicker() {
@@ -2546,6 +2582,7 @@
       });
     }
     if (closeBtn) closeBtn.addEventListener('click', closePicker);
+    window.addEventListener('i18n:change', renderPickerApplyTarget);
     if (modal && !modal.hasAttribute('data-inline-picker')) {
       modal.addEventListener('click', (e) => { if (e.target === modal) closePicker(); });
     }

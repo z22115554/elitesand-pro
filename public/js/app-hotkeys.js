@@ -15,13 +15,6 @@
   if (!H || !shared) return;
 
   const shellApi = window.ElitesandShell && window.ElitesandShell.hotkeys;
-  // 人聲混音只在 Windows 桌面版可用。VocalDesk 比快捷鍵晚載入，先看 preload 的能力。
-  const platform = window.navigator?.userAgentData?.platform || window.navigator?.platform;
-  const vocalAvailable = typeof window.electronVocal?.invoke === 'function' && (!platform || /^Win/i.test(platform));
-  const isVocalAction = (id) => id.startsWith('vocal-');
-  // Role selectors keep focus after a change. Allow a bound role shortcut
-  // there, without stealing typing or unmodified native select navigation.
-  const roleSelector = el => el?.id === 'vx-role' || el?.id === 'vx-quick-role';
   // 桌面版但主程序沒有啟用全域快捷鍵（測試用無頭模式、Spout 實驗版）時，全域欄要跟瀏覽器一樣停用。
   let globalAvailable = !!shellApi;
   const t = (key, vars) => (window.I18n && typeof window.I18n.t === 'function' ? window.I18n.t(key, vars) : key);
@@ -64,9 +57,6 @@
     'vocals-toggle': () => toggleVocals(),
     'metronome-toggle': () => click(dom.metronomeToggle),
     'christmas-card': () => click(document.getElementById('christmas-card-send')),
-    'vocal-talk': () => window.VocalDesk?.switchRole('talk'),
-    'vocal-sing': () => window.VocalDesk?.switchRole('sing'),
-    'vocal-auto': () => window.VocalDesk?.switchRole('auto'),
     'show-help': () => openHelp(),
   };
   for (let i = 0; i < 20; i += 1) RUN[`template-${i + 1}`] = () => applyTemplateSlot(i);
@@ -141,17 +131,15 @@
   function run(id, event) {
     const fn = RUN[id];
     if (!fn) return false;
-    if (isVocalAction(id) && (!vocalAvailable || typeof window.VocalDesk?.switchRole !== 'function')) return false;
     try { fn(event); } catch (error) { console.warn('[Hotkeys] action failed:', id, error); }
     return true;
   }
 
   // ─── 面板內：鍵盤監聽 ───
   // 面板的對話框是靠 hidden 屬性開關（modal-focus.js 也是這樣判斷）。
-  function modalOpen(id) {
-    const allowDesk = isVocalAction(id);
+  function modalOpen() {
     return [...document.querySelectorAll('.modal, .tour-welcome-layer, .eula-gate, dialog[open]')]
-      .some((el) => !(allowDesk && el.id === 'vocal-desk') && !el.hidden && el.getClientRects().length > 0);
+      .some((el) => !el.hidden && el.getClientRects().length > 0);
   }
 
   function findInApp(combo) {
@@ -177,9 +165,11 @@
     // 在批次選取的勾選框上，空白鍵交給瀏覽器勾選，不要讓直播意外起播或暫停。
     if (combo === 'Space' && event.target?.type === 'checkbox'
         && event.target.classList?.contains('pi-select') && dom.playlist?.contains(event.target)) return;
+    // 預覽開關是原生 checkbox，空白鍵應切換預覽，不是播放／暫停歌曲。
+    if (combo === 'Space' && event.target?.matches?.('#tpl-preview-toggle, #sl-tpl-preview-toggle')) return;
+    if (modalOpen()) return;
     const id = findInApp(combo);
-    if (!id || modalOpen(id)) return;
-    if (isVocalAction(id) && (!vocalAvailable || (typing && !roleSelector(event.target)))) return;
+    if (!id) return;
     // 焦點在緊急隱藏時，Space 要按下這顆原生按鈕，不能誤觸播放／暫停。
     if (combo === 'Space' && id === 'play-toggle' && dom.btnEmergency && event.target === dom.btnEmergency) return;
     event.preventDefault();
@@ -195,16 +185,7 @@
 
   // ─── 全域：主程序送來的動作 ───
   if (shellApi && typeof shellApi.onTrigger === 'function') {
-    shellApi.onTrigger((id) => {
-      if (!H.ACTION_IDS.includes(id) || !templateSlotExists(id)) return;
-      if (isVocalAction(id)) {
-        if (recording) return;
-        // 切到 OBS 後 activeElement 仍可能是上一次輸入的欄位。
-        const focused = document.activeElement;
-        if (document.hasFocus() && ((H.isTypingTarget(focused) && !roleSelector(focused)) || modalOpen(id))) return;
-      }
-      run(id);
-    });
+    shellApi.onTrigger((id) => { if (H.ACTION_IDS.includes(id) && templateSlotExists(id)) run(id); });
   }
 
   // ─── 設定讀寫 ───
@@ -284,7 +265,6 @@
     body.textContent = '';
     const qt = window.QuickTemplates;
     for (const id of H.ACTION_IDS) {
-      if (!vocalAvailable && isVocalAction(id)) continue;
       const slotNumber = templateSlotNumber(id);
       if (slotNumber && !templateSlotExists(id)) continue;
       const row = body.insertRow();
@@ -477,7 +457,6 @@
     const list = help.querySelector('.hotkeys-help-list');
     list.textContent = '';
     for (const id of H.ACTION_IDS) {
-      if (!vocalAvailable && isVocalAction(id)) continue;
       const keys = [config.inApp[id], config.global[id]].filter(Boolean).map(H.label);
       if (!keys.length) continue;
       const dt = document.createElement('dt');
@@ -528,14 +507,6 @@
     });
   });
 
-  // 面板提示只顯示能用的按鍵，設定卡片仍保留被其他程式佔用的全域鍵供修改。
-  function getBindingLabel(id) {
-    if (!H.ACTION_IDS.includes(id) || !templateSlotExists(id)) return '';
-    if (isVocalAction(id) && !vocalAvailable) return '';
-    const global = globalAvailable && results[id] === 'ok' ? config.global[id] : '';
-    return H.label(config.inApp[id] || global);
-  }
-
-  window.AppHotkeys = Object.freeze({ run, getConfig: () => H.normalize(config), getBindingLabel });
+  window.AppHotkeys = Object.freeze({ run, getConfig: () => H.normalize(config) });
   void load();
 })();
