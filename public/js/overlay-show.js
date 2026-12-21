@@ -184,7 +184,8 @@
     frame.setAttribute('aria-hidden', 'true');
     frame.setAttribute('tabindex', '-1');
     frame.setAttribute('allow', 'autoplay');
-    frame.src = STAGE_URL;
+    // A silent visual output never uses the stage's decoded audio cache.
+    frame.src = stageMuted ? STAGE_URL + '?mute=1' : STAGE_URL;
     ensureRoot().appendChild(frame);
     stage = { frame, ready: false, pending: null };
     return stage;

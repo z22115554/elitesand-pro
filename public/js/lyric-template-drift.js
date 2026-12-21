@@ -156,9 +156,12 @@
       });
     }
 
-    // 段落時間窗：按字素占比分配行時長
+    // 段落時間窗：按字素占比分配行時長。只有行級字幕有明確尾點時，不把後面的間奏算進去。
     const next = lines[lineIndex + 1];
-    const lineEndMs = next ? next.time : line.time + 5000;
+    const cueEnd = line.time + line.duration;
+    const hasSeparateCueEnd = !line.words?.length && Number.isFinite(line.duration) && line.duration > 0
+      && Number.isFinite(cueEnd) && (!next || cueEnd <= next.time);
+    const lineEndMs = hasSeparateCueEnd ? cueEnd : (next ? next.time : line.time + 5000);
     const totalChars = Math.max(chars.length, 1);
     let acc = line.time;
     const segTimings = segments.map((seg) => {

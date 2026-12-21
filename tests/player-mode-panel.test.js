@@ -73,6 +73,79 @@ test('播放模式選模板不觸發「記住每首歌的模板」（那會寫�
   assert.deepEqual(sent.filter((event) => !event.startsWith('player:')), [], '播放模式面板只送 player:* 事件，不送直播事件');
 });
 
+function sideWidthFixture({ viewport = 1920, saved = null } = {}) {
+  const panel = read('public/js/player-mode.js');
+  const start = panel.indexOf('  const SIDE_KEY = ');
+  const finish = panel.indexOf("  window.addEventListener('lyric-templates:ready'", start);
+  assert.ok(start >= 0 && finish > start);
+  const screen = { style: { setProperty(key, value) { if (key === '--pm-side-w') widths.push(Number.parseInt(value, 10)); } } };
+  const widths = [], writes = [], windowEvents = new Map(), pointerEvents = new Map(), attrs = new Map();
+  const rendered = () => widths.at(-1) ?? 400;
+  let measurements = 0;
+  const window = { innerWidth: viewport, addEventListener: (name, on) => windowEvents.set(name, on) };
+  const sheetResize = {
+    parentElement: { getBoundingClientRect() {
+      measurements++;
+      return { right: window.innerWidth - 22, width: rendered() };
+    } },
+    classList: { add() {}, remove() {} }, setPointerCapture() {},
+    addEventListener: (event, handler) => pointerEvents.set(event, handler),
+    removeEventListener: (event) => pointerEvents.delete(event),
+    setAttribute: (key, value) => attrs.set(key, value),
+  };
+  vm.runInNewContext(panel.slice(start, finish), { window, screen, els: { sheetResize },
+    localStorage: { getItem: () => saved, setItem: (key, value) => writes.push([key, value]) },
+  });
+  return { widths, writes, rendered, measurements: () => measurements, ariaWidth: () => Number(attrs.get('aria-valuenow')),
+    resize(value) { window.innerWidth = value; windowEvents.get('resize')?.(); },
+    drag(px) {
+      const clientX = window.innerWidth - 22 - px;
+      pointerEvents.get('pointerdown')({ button: 0, pointerId: 1, preventDefault() {} });
+      pointerEvents.get('pointermove')({ clientX });
+      pointerEvents.get('pointerup')({ clientX });
+    },
+    step(key) { pointerEvents.get('keydown')({ key, preventDefault() {} }); } };
+}
+
+test('right lyrics width follows the viewport without replacing a saved wide preference', () => {
+  const app = sideWidthFixture({ saved: '720' });
+  assert.equal(app.rendered(), 720);
+  app.resize(1120);
+  assert.equal(app.rendered(), 560, 'a shrunk three-column layout cannot keep the old 720px width');
+  assert.equal(app.ariaWidth(), 560);
+  const updates = app.widths.length;
+  app.resize(1120);
+  assert.equal(app.widths.length, updates);
+  app.resize(1020); // CSS uses the existing stacked layout below 1100px; the inline preference is not written back.
+  app.resize(1920);
+  assert.equal(app.rendered(), 720);
+  assert.deepEqual(app.writes, []);
+  assert.equal(app.measurements(), 0, 'resizing needs no element geometry measurement');
+  const reopened = sideWidthFixture({ viewport: 1120, saved: '720' });
+  assert.equal(reopened.rendered(), 560);
+  reopened.resize(1920);
+  assert.equal(reopened.rendered(), 720, 'opening at a small width does not overwrite the preferred width');
+  assert.deepEqual(reopened.writes, []);
+});
+
+test('right lyrics width retains the default and saves only explicit drags or arrow steps', () => {
+  const app = sideWidthFixture();
+  app.resize(1120);
+  app.resize(1920);
+  assert.equal(app.rendered(), 400);
+  assert.deepEqual(app.widths, [], 'no preference leaves the CSS default in charge');
+  assert.deepEqual(app.writes, []);
+  app.drag(630);
+  assert.equal(app.rendered(), 630);
+  app.resize(1120);
+  assert.equal(app.rendered(), 560);
+  app.resize(1920);
+  assert.equal(app.rendered(), 630);
+  app.step('ArrowLeft');
+  assert.equal(app.rendered(), 654);
+  assert.deepEqual(app.writes.map((entry) => entry[1]), ['630', '654']);
+});
+
 test('連點切換（面板）：畫面立刻照最後一下走；中間的回覆與伺服器廣播不會讓畫面來回跳；最後用伺服器的結果收尾', async () => {
   const { createModeSwitch } = require('../public/js/player-mode-switch.js');
   const pending = [];

@@ -438,6 +438,32 @@ function createYouTubeMusicPremiumError() {
   return error;
 }
 
+function videoInfo(data) {
+  return {
+    id: data.id,
+    title: data.title,
+    duration: data.duration,
+    thumbnail: data.thumbnail,
+    album: data.album,
+    track: data.track || '',
+    artist: data.artist || '',
+    artists: Array.isArray(data.artists) ? data.artists : [],
+    albumArtist: data.album_artist || '',
+    channel: data.channel || '',
+    channelId: data.channel_id || data.uploader_id || '',
+    uploader: data.uploader || '',
+    description: data.description || '',
+    categories: Array.isArray(data.categories) ? data.categories : [],
+  };
+}
+
+// Only reuse complete anonymous records. Flat search results lack the channel
+// identity and categories needed by blocklists and the import risk assessment.
+function completeRequestInfo(info) {
+  return info?.title && info.channelId && (info.channel || info.uploader)
+    && Number(info.duration) > 0 && info.categories?.length;
+}
+
 function importCacheKey(id, scope) {
   return id && scope ? id + ':' + scope : id;
 }
@@ -495,7 +521,9 @@ function clearRequestController(requestId, controller) {
 function runQueued(job, priority, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new ImportCancelledError());
-    const item = { job, priority: priority === 'batch' ? 0 : 1, resolve, reject, signal, started: false };
+    // 主播下載與面板操作永遠優先於觀眾點歌查詢（一般下載 3 > 批次下載 2 > 點歌影片檢查 1 > 點歌歌名搜尋 0）。
+    const rank = priority === 'request-search' ? 0 : priority === 'request-info' ? 1 : priority === 'batch' ? 2 : 3;
+    const item = { job, priority: rank, resolve, reject, signal, started: false };
     item.onAbort = () => {
       if (item.started) return;
       const index = importQueue.indexOf(item);
@@ -566,7 +594,7 @@ function buildTrackFilename(artist, title, ext) {
 }
 
 const {
-  NOISE_PATTERNS,
+  stripVideoTitleNoise,
   stripNoiseBracketGroups,
   repairBrackets,
   PROMO_TAIL,
@@ -1183,12 +1211,11 @@ class AudioProcessor {
     return kept.join(' & ');
   }
 
-  static cleanTrackTitle(title) {
+  static cleanTrackTitle(title, { structuredTrack = false } = {}) {
     if (!title || typeof title !== 'string') return '';
-    let cleaned = stripNoiseBracketGroups(normalizeVideoText(title));
-    // 換成空白而不是直接刪掉：噪音字夾在中間時（「晴天 伴奏 周杰倫」），規則連兩側空白一起吃，
-    // 刪掉會把前後黏成「晴天周杰倫」、認不出後面的歌手。多出來的空白下面會壓回一個。
-    for (const pattern of NOISE_PATTERNS) cleaned = cleaned.replace(pattern, ' ');
+    const prepared = stripNoiseBracketGroups(normalizeVideoText(title));
+    // A structured track field containing the whole song title is not a caption tag.
+    const cleaned = stripVideoTitleNoise(prepared, structuredTrack && /^Subtitle$/i.test(prepared.trim()));
     return cleanIdentityPart(repairBrackets(cleaned).replace(/\s+/g, ' ').trim(), 'title');
   }
 
@@ -1199,7 +1226,7 @@ class AudioProcessor {
   static resolveTrackIdentity(info = {}) {
     const parsed = this.parseVideoTitle(info.title || '');
     const metadataArtist = this.getMetadataArtist(info);
-    const metadataTitle = this.cleanTrackTitle(info.track);
+    const metadataTitle = this.cleanTrackTitle(info.track, { structuredTrack: true });
     let artist = metadataArtist || parsed.artist || '';
     let title = metadataTitle || parsed.title || this.cleanTrackTitle(info.title) || info.title || '';
 
@@ -1362,11 +1389,14 @@ class AudioProcessor {
     const userSignal = userSignals.length ? AbortSignal.any(userSignals) : null;
     const deadline = new AbortController();
     const signal = AbortSignal.any([deadline.signal, ...userSignals]);
-    // This also bounds time spent waiting in the shared import/search queue.
+    // Panel searches include queueing in their budget. Twitch has a separate
+    // end-to-end deadline, so a busy queue must not consume its search budget.
+    const requestSearch = options.priority === 'request-search' && !!options.signal;
     const searchBudget = includeMusic ? YOUTUBE_MUSIC_SEARCH_TIMEOUT : YTDLP_SEARCH_TIMEOUT;
     const timeoutMs = Math.max(1, Math.min(searchBudget, Number(options.timeoutMs) || searchBudget));
     let timedOut = false, closed = false, cached = null;
-    const timer = setTimeout(() => { timedOut = true; deadline.abort(); }, timeoutMs);
+    const startTimer = () => setTimeout(() => { timedOut = true; deadline.abort(); }, timeoutMs);
+    let timer = requestSearch ? null : startTimer();
     const timeoutError = () => Object.assign(new Error('YouTube 搜尋逾時'), { code: 'YOUTUBE_SEARCH_TIMEOUT' });
     try {
       throwIfCancelled(userSignal);
@@ -1375,6 +1405,8 @@ class AudioProcessor {
       if (cached && !cached.partial) return cached;
       if (cached) options.onUpdate(cached);
       const result = await runQueued(async () => {
+        if (requestSearch) timer = startTimer();
+        options.onStarted?.();
         const rows = new Map((cached?.results || []).map(row => [row.videoId, row])), generalIds = new Map();
         let generalEntriesSeen = 0, generalFrontier = 0;
         const musicRows = new Set((cached?.results || []).filter(row => row.source === 'youtube-music').map(row => row.videoId));
@@ -1398,10 +1430,16 @@ class AudioProcessor {
             if (rank <= offset || rank > fetchCount) return;
           }
           if (!rows.has(row.videoId) && rows.size >= YOUTUBE_SEARCH_FETCH_MAX) return;
-          if (general && musicRows.has(row.videoId)) return;
+          // Music can publish a placeholder before general search finds the
+          // same video. Upgrade it in either arrival order without losing rank.
+          if (general && musicRows.has(row.videoId) && !rows.get(row.videoId)?.metadataPending) return;
           if (!general) musicRows.add(row.videoId);
           const previous = rows.get(row.videoId);
-          row.source = general ? 'youtube' : 'youtube-music';
+          row.source = musicRows.has(row.videoId) ? 'youtube-music' : 'youtube';
+          if (requestSearch && !general && !metadataPending) {
+            const info = videoInfo(raw);
+            if (completeRequestInfo(info)) rememberPrefetchedInfo(row.url, info, '');
+          }
           row.metadataPending = metadataPending;
           // Discover Music titles before the slower per-video extraction. If
           // the same video already has full metadata, keep that richer record.
@@ -1467,7 +1505,7 @@ class AudioProcessor {
           }
           return final;
         } finally { signal.removeEventListener('abort', onAbort); closed = true; }
-      }, 'batch', signal);
+      }, requestSearch ? 'request-search' : 'batch', signal);
       throwIfCancelled(userSignal);
       // Partial cache entries seed the next display immediately, but never
       // suppress a fresh attempt to finish their missing sources.
@@ -1732,29 +1770,13 @@ class AudioProcessor {
     if (!parsed?.videoId) throw new Error('Invalid YouTube video URL');
     url = parsed.url;
     await ytdlpCaps.ensure();
+    throwIfCancelled(signal);
     const cookieBrowser = normalizeCookieBrowser(options.cookieBrowser);
     const sessionArgs = sessionCookieArgs(options.sessionCookieArgs);
     const infoTail = ['--dump-json', '--no-download', '--no-playlist'];
     let lastError = null;
     const attemptErrors = [];
     let sawAuthRequired = false;
-
-    const toInfo = (data) => ({
-      id: data.id,
-      title: data.title,
-      duration: data.duration,
-      thumbnail: data.thumbnail,
-      album: data.album,
-      track: data.track || '',
-      artist: data.artist || '',
-      artists: Array.isArray(data.artists) ? data.artists : [],
-      albumArtist: data.album_artist || '',
-      channel: data.channel || '',
-      channelId: data.channel_id || data.uploader_id || '',
-      uploader: data.uploader || '',
-      description: data.description || '',
-      categories: Array.isArray(data.categories) ? data.categories : [],
-    });
 
     const attempt = async (id, extraArgs = [], extractorArgs = [], cookieArgs = []) => {
       if (id === 'ejs-github' && !ytdlpCaps.current().remoteComponents) return null;
@@ -1769,7 +1791,7 @@ class AudioProcessor {
         const strategyDuration = Date.now() - strategyStart;
         log.info(`yt-dlp 取得影片資訊成功 (${id}, ${strategyDuration}ms)`);
         log.perf('ytdlp-info', strategyDuration, { strategy: id });
-        return toInfo(data);
+        return videoInfo(data);
       } catch (err) {
         if (signal?.aborted) throw new ImportCancelledError();
         if (isYouTubeMusicPremiumError(err)) throw createYouTubeMusicPremiumError();
@@ -1899,12 +1921,25 @@ class AudioProcessor {
       // queueYouTubeImport()，若直接查 metadata 便會繞過全域 yt-dlp 併發上限。
       // runQueued 也會在尚未開始時正確移除已取消的 /youtube/inspect 工作。
       const scope = liveImportScope(options);
-      const info = await runLiveYouTube({ ...options, signal }, scope, (session) => this.getVideoInfo(url, signal, {
-        cookieBrowser: options.cookieBrowser, allowNightly: !options.cookieBrowser && !session.length,
-        ...(session.length ? { sessionCookieArgs: session } : {}),
-      }));
+      const request = options.priority === 'request-info' && !scope && options.accountRetry === false;
+      const cached = request && prefetchedInfo.get(extractVideoId(url));
+      const reuse = cached && cached.expiresAt > Date.now() && completeRequestInfo(cached.info);
+      throwIfCancelled(signal);
+      const info = reuse ? cached.info : await runLiveYouTube({ ...options, signal }, scope, async (session) => {
+        options.onStarted?.();
+        // Limit all attempts together. Viewer requests must not trigger an
+        // updater or start an authenticated retry.
+        const inspectSignal = request ? AbortSignal.any([signal, AbortSignal.timeout(6000)].filter(Boolean)) : signal;
+        const inspected = await this.getVideoInfo(url, inspectSignal, {
+          cookieBrowser: options.cookieBrowser, allowNightly: !request && !options.cookieBrowser && !session.length,
+          ...(session.length ? { sessionCookieArgs: session } : {}),
+        });
+        throwIfCancelled(inspectSignal);
+        return inspected;
+      });
+      throwIfCancelled(signal);
       if (!info) throw new Error('無法取得影片資訊');
-      rememberPrefetchedInfo(url, info, scope);
+      if (!reuse) rememberPrefetchedInfo(url, info, scope);
       const assessment = assessYouTubeImport(info);
       const outputDir = downloadsDir;
       return appendDiskSpaceWarning(assessment, inspectDiskSpace(outputDir));
@@ -2304,9 +2339,11 @@ class AudioProcessor {
     if (!rawTitle) return { artist: '', title: '', confidence: 0, reason: 'empty' };
 
     const isLyricRepost = /動態歌詞|动态歌词|歌詞Lyrics|歌词Lyrics|歌詞拼音|歌词拼音|歌回剪輯|歌回剪辑/i.test(rawTitle);
-    let cleaned = stripNoiseBracketGroups(stripLeadingNoiseTags(normalizeVideoText(rawTitle)));
-    // 換成空白而不是直接刪掉（同 cleanTrackTitle）：「晴天 伴奏 周杰倫」才不會黏成「晴天周杰倫」。
-    for (const pattern of NOISE_PATTERNS) cleaned = cleaned.replace(pattern, ' ');
+    const prepared = stripNoiseBracketGroups(stripLeadingNoiseTags(normalizeVideoText(rawTitle)));
+    // Keep a literal title only when a recognized artist and explicit separator identify
+    // the entire field. An appended Subtitle/CC annotation is still noise.
+    const subtitleTitle = prepared.match(/^(.+?)\s+-\s+Subtitle\s*$/i);
+    let cleaned = stripVideoTitleNoise(prepared, !!subtitleTitle && isKnownArtist(subtitleTitle[1].trim()));
     cleaned = compactSpaces(repairBrackets(cleaned).replace(PUBLISHER_TAIL, '').replace(PROMO_TAIL, ''));
     // 廠牌那段剝掉之後如果什麼都不剩，代表整串就是廠牌名，那就別剝——寧可讓後面的規則
     // 照常處理，也不要把標題清成空字串。

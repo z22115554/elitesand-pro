@@ -1878,6 +1878,8 @@
       const onCancel = () => finish('');
       const onBackdrop = (e) => { if (e.target === modal) finish(''); };
       const onKeydown = (e) => {
+        // Enter/Escape belong to the input method while choosing characters.
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') onConfirm();
         if (e.key === 'Escape') finish('');
       };
@@ -1929,8 +1931,15 @@
       loadBtn.addEventListener('click', () => {
         const item = lyricPresets.find((p) => p.id === (sel && sel.value));
         if (!item) return;
+        const template = item.settings.template;
+        // A saved preset can outlive its custom template, or be shown before its
+        // catalog is ready. Do not write that template's appearance into Classic.
+        if (window.CustomTemplateSchema?.isCustomTemplateId(template) && !TEMPLATE_IDS.includes(template)) {
+          showToast(workspaceText('lyricStyle.presetTemplateUnavailable', '這個預設使用的客製模板目前無法使用，現有外觀未變更。'));
+          return;
+        }
         saveCurrentTemplateSnapshot();
-        settings = { ...templateDefaults(item.settings.template), ...cleanSettingSnapshot(item.settings) };
+        settings = { ...templateDefaults(template), ...cleanSettingSnapshot(item.settings) };
         if (!TEMPLATE_IDS.includes(settings.template)) settings.template = 'classic';
         if ((settings.template === 'classic' || settings.template === 'ktv') && settings.lyricPosition === 'split') settings.lyricPosition = 'center';
         if (settings.template === 'typewriter' && settings.lyricPosition === 'center') settings.lyricPosition = 'split';

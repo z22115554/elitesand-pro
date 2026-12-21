@@ -159,6 +159,147 @@ test('one available output keeps the dual route visible and lets the user turn i
   assert.deepEqual(changes, [false], 'reconnecting does not enable the route automatically');
 });
 
+
+function initialDualToggleFixture(initial) {
+  const nav = fs.readFileSync(path.join(__dirname, '../public/js/nav.js'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const start = nav.indexOf('(function wireDualAudioRouting()');
+  const end = nav.indexOf('})();', start);
+  assert.ok(start >= 0 && end > start);
+  const nodes = new Map();
+  const outputs = [];
+  const recordedModes = [];
+  let queried = 0;
+  let deviceWrites = 0;
+  let microphoneRequests = 0;
+  let mode = initial && { enabled: initial.enabled, headphoneDeviceId: 'monitor', streamDeviceId: 'program', syncOffsetMs: 0 };
+  const el = id => {
+    if (!nodes.has(id)) {
+      const attributes = html.match(new RegExp('<(?:input|button|select)\\b[^>]*id="' + id + '"[^>]*>'))?.[0] || '';
+      nodes.set(id, {
+        value: '', checked: /\bchecked(?=[\s>])/.test(attributes),
+        disabled: /\bdisabled(?=[\s>])/.test(attributes),
+        events: {}, dataset: {},
+        addEventListener(name, fn) { (this.events[name] ||= []).push(fn); },
+        replaceChildren() {}, appendChild() {},
+      });
+    }
+    return nodes.get(id);
+  };
+  vm.runInNewContext(nav.slice(start, end + 5), {
+    document: { getElementById: el, addEventListener() {}, createElement: () => ({}) },
+    window: { I18n: { t: key => key }, addEventListener() {} },
+    navigator: { mediaDevices: {
+      async getUserMedia() { microphoneRequests++; return { getTracks: () => [] }; },
+      enumerateDevices() {
+        queried++;
+        return new Promise((resolve, reject) => outputs.push({ resolve, reject }));
+      },
+    } },
+    AppShared: {
+      getDualAudioState: () => mode ? { ...mode } : null,
+      async setDualAudioMode(enabled) {
+        recordedModes.push(enabled);
+        mode = { ...mode, enabled }; // the existing playback setter changes the flag synchronously
+      },
+      setDualAudioDevices() { deviceWrites++; },
+      showToast() {},
+    },
+  });
+  const toggle = el('dual-audio-mode-toggle');
+  const refresh = el('dual-audio-refresh-devices');
+  return {
+    toggle, refresh, outputs, recordedModes,
+    counts: () => [queried, deviceWrites, microphoneRequests],
+    state() { return mode; },
+    supply(enabled) {
+      mode = { enabled, headphoneDeviceId: 'monitor', streamDeviceId: 'program', syncOffsetMs: 0 };
+    },
+    async clickToggle() {
+      if (toggle.disabled) return;
+      toggle.checked = !toggle.checked;
+      for (const fn of toggle.events.change) await fn();
+    },
+    startRefresh() { return Promise.all(refresh.events.click.map(fn => fn())); },
+  };
+}
+
+test('saved dual audio mode can be turned off before an output list is read', async (t) => {
+  const f = initialDualToggleFixture({ enabled: true });
+  assert.equal(f.toggle.checked, true);
+  assert.deepEqual(f.counts(), [0, 0, 0]);
+  t.diagnostic('persisted ON, before any device query: toggle disabled=' + f.toggle.disabled);
+  assert.equal(f.toggle.disabled, false);
+  await f.clickToggle();
+  assert.equal(f.state().enabled, false);
+  assert.equal(f.toggle.checked, false);
+  assert.equal(f.toggle.disabled, true, 'still cannot turn ON without a list');
+  await f.clickToggle();
+  assert.deepEqual(f.recordedModes, [false]);
+  assert.deepEqual(f.counts(), [0, 0, 0]);
+});
+
+test('saved dual audio mode stays switchable off after an unsuccessful manual device refresh', async () => {
+  const f = initialDualToggleFixture({ enabled: true });
+  const refreshing = f.startRefresh();
+  await new Promise(setImmediate);
+  assert.deepEqual(f.counts(), [1, 0, 1]);
+  f.outputs[0].reject(new Error('Synthetic output enumeration failure'));
+  await refreshing;
+  assert.equal(f.refresh.disabled, false);
+  assert.equal(f.toggle.checked, true);
+  assert.equal(f.toggle.disabled, false);
+  await f.clickToggle();
+  assert.deepEqual(f.recordedModes, [false]);
+  assert.equal(f.toggle.checked, false);
+  assert.equal(f.toggle.disabled, true);
+  assert.deepEqual(f.counts(), [1, 0, 1]);
+});
+
+test('unconfirmed or already-off dual audio mode cannot turn ON until normal output eligibility is known', async () => {
+  for (const state of [null, { enabled: false }]) {
+    const f = initialDualToggleFixture(state);
+    assert.equal(f.toggle.checked, false);
+    assert.equal(f.toggle.disabled, true);
+    await f.clickToggle();
+    assert.deepEqual(f.recordedModes, []);
+    f.supply(false);
+    const refreshing = f.startRefresh();
+    await new Promise(setImmediate);
+    f.outputs[0].resolve([
+      { kind: 'audiooutput', deviceId: 'default' },
+      { kind: 'audiooutput', deviceId: 'monitor' },
+      { kind: 'audiooutput', deviceId: 'program' },
+    ]);
+    await refreshing;
+    assert.equal(f.toggle.checked, false);
+    assert.equal(f.toggle.disabled, false);
+    assert.deepEqual(f.recordedModes, []);
+    await f.clickToggle();
+    assert.deepEqual(f.recordedModes, [true]);
+    assert.equal(f.toggle.checked, true);
+    assert.deepEqual(f.counts(), [1, 0, 1]);
+  }
+});
+
+test('late dual audio device list only updates eligibility after the saved route was turned off', async () => {
+  for (const ids of [['monitor'], ['monitor', 'program']]) {
+    const f = initialDualToggleFixture({ enabled: true });
+    const refreshing = f.startRefresh();
+    await new Promise(setImmediate);
+    assert.equal(f.refresh.disabled, true);
+    await f.clickToggle();
+    assert.equal(f.toggle.checked, false);
+    f.outputs[0].resolve(ids.map(deviceId => ({ kind: 'audiooutput', deviceId })));
+    await refreshing;
+    assert.equal(f.toggle.checked, false);
+    assert.equal(f.state().enabled, false);
+    assert.equal(f.toggle.disabled, ids.length < 2);
+    assert.deepEqual(f.recordedModes, [false]);
+    assert.deepEqual(f.counts(), [1, 0, 1]);
+  }
+});
+
 function hotplugFixture() {
   const start = source.indexOf("  navigator.mediaDevices?.addEventListener?.('devicechange'");
   const end = source.indexOf('\n\n  /**', start);

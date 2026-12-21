@@ -32,10 +32,15 @@
   let latest = null;
   let statusPollTimer = null;
   let lastPerfSample = null;
+  let gpuSaveAttempt = 0;
+  let gpuSaveUnconfirmed = false;
 
   const t = (key, fallback, values) => {
     const translated = window.I18n?.t?.(key, values);
     return translated && translated !== key ? translated : fallback;
+  };
+  const renderGpuSaveWarning = () => {
+    if (gpuNote) gpuNote.textContent = t('spout.gpuSaveUnconfirmed', '無法確認顯示卡偏好是否已儲存，請再選一次。');
   };
   const readOptions = () => ({
     senderName: fields.senderName.value.trim(),
@@ -183,7 +188,9 @@
     }
     const gpu = snapshot.gpu;
     if (gpuSelect && gpu) renderGpuOptions(gpu);
-    if (gpuNote && gpu) {
+    if (gpuSaveUnconfirmed) {
+      renderGpuSaveWarning();
+    } else if (gpuNote && gpu) {
       // 改了要重開才生效；輸出中時寫出實際在用的那張，方便跟接收端對照。
       const current = gpu.adapters.find((x) => x.luid === String((output.native || {}).adapterLuid || ''));
       gpuNote.textContent = gpu.saved !== gpu.applied && !gpu.forcedByEnvironment
@@ -217,8 +224,19 @@
 
   if (gpuSelect) {
     gpuSelect.addEventListener('change', async () => {
-      try { render(await api.saveGpuPreference(gpuSelect.value)); }
-      catch (error) { renderFailure(error); }
+      const attempt = ++gpuSaveAttempt;
+      try {
+        const snapshot = await api.saveGpuPreference(gpuSelect.value);
+        if (attempt !== gpuSaveAttempt) return;
+        if (snapshot?.gpu) gpuSaveUnconfirmed = false;
+        render(snapshot);
+      } catch (_) {
+        if (attempt !== gpuSaveAttempt) return;
+        // GPU 偏好在下次啟動才生效；存檔未確認不代表目前的輸出已失效。
+        gpuSaveUnconfirmed = true;
+        if (latest?.gpu) gpuSelect.value = latest.gpu.saved || 'system';
+        renderGpuSaveWarning();
+      }
     });
   }
   card.hidden = false;

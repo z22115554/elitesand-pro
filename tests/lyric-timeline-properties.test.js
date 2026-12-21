@@ -48,6 +48,78 @@ function fixture() {
   };
 }
 
+function driftCueFixture(lines) {
+  let template;
+  const node = () => ({
+    clientWidth: 640, style: {}, children: [], setAttribute() {}, classList: { add() {} },
+    appendChild(el) { this.children.push(el); el.parentNode = this; },
+    removeChild(el) { this.children.splice(this.children.indexOf(el), 1); },
+    querySelectorAll(sel) { return this.children.flatMap(el => [
+      ...(sel === '*' || el.className?.split(' ').includes(sel.slice(1)) ? [el] : []),
+      ...el.querySelectorAll(sel),
+    ]); },
+    getContext() { return { measureText(char) { return { width: /\s/.test(char) ? 34 : 55 }; } }; },
+  });
+  const apply = (target, props) => (Array.isArray(target) ? target : [target]).forEach(el => Object.assign(el.style, props));
+  const sandbox = vm.createContext({
+    document: { createElement: node, documentElement: node(), body: { dataset: {} } },
+    window: { innerWidth: 640 },
+    LyricTemplates: { register(value) { template = value; } },
+    gsap: { set: apply, to: apply, killTweensOf() {} },
+  });
+  for (const name of ['lyric-motion-kernel.js', 'lyric-template-settings.js', 'lyric-template-drift.js']) {
+    vm.runInContext(source(name), sandbox);
+  }
+  const root = node();
+  const ctx = { getLyrics: () => lines, getLineIndex: () => 0, isFastMode: () => false };
+  template.mount(root, ctx);
+  template.onLineChange(-1, 0, ctx);
+  const views = () => root.querySelectorAll('.drift-seg')
+    .map(el => ({ text: el.children.map(char => char.textContent || '').join(''), shown: el.style.opacity === 1 }));
+  return { frame(ms) { template.onFrame(ms, ctx); return views(); }, seek(ms) { template.onSeek(ms, ctx); return views(); } };
+}
+const driftCueText = '風停以後仍有微光　我們在這裡慢慢唱';
+const driftNext = { time: 18000, text: '接下來的第二行' };
+
+test('Drift finishes revealing an explicit SRT or WebVTT cue before the instrumental gap', () => {
+  const { autoParseLyrics } = require('../server/services/lrc-parser');
+  const formats = [
+    '1\n00:00:05,000 --> 00:00:08,000\n' + driftCueText + '\n\n2\n00:00:18,000 --> 00:00:21,000\n接下來的第二行',
+    'WEBVTT\n\n00:00:05.000 --> 00:00:08.000\n' + driftCueText + '\n\n00:00:18.000 --> 00:00:21.000\n接下來的第二行',
+  ];
+  for (const raw of formats) {
+    const { lines } = autoParseLyrics(raw);
+    assert.deepEqual(lines.map(({ time, duration }) => [time, duration]), [[5000, 3000], [18000, 3000]]);
+    const { frame, seek } = driftCueFixture(lines);
+    assert.deepEqual(frame(5000).map(view => view.shown), [true, false, false]);
+    assert.deepEqual(frame(6700).map(view => view.shown), [true, true, true]);
+    assert.deepEqual(seek(5100).map(view => view.shown), [true, false, false]);
+    assert.deepEqual(seek(7999).map(view => view.shown), [true, true, true]);
+  }
+});
+
+test('Drift keeps plain, malformed, overlapping, and word-timed rows on the existing reveal clock', () => {
+  const line = { time: 5000, text: driftCueText };
+  const cases = [
+    line, { ...line, duration: 0 }, { ...line, duration: NaN }, { ...line, duration: Infinity },
+    { ...line, duration: -100 }, { ...line, duration: 14000 },
+    { ...line, duration: 3000, words: [{ text: driftCueText, start: 0, duration: 3000 }] },
+  ];
+  for (const first of cases) {
+    const { seek } = driftCueFixture([first, { ...driftNext }]);
+    assert.deepEqual(seek(6700).map(view => view.shown), [true, false, false]);
+    assert.deepEqual(seek(7999).map(view => view.shown), [true, true, false]);
+    assert.deepEqual(seek(12300).map(view => view.shown), [true, true, true]);
+  }
+});
+
+test('Drift uses a valid explicit end for the final split cue and for a short split cue', () => {
+  const line = { time: 5000, text: driftCueText, duration: 3000 };
+  assert.deepEqual(driftCueFixture([line]).seek(6700).map(view => view.shown), [true, true, true]);
+  assert.deepEqual(driftCueFixture([{ ...line, duration: 700 }, { ...driftNext }])
+    .seek(5500).map(view => view.shown), [true, true, true]);
+});
+
 function seededRandom() {
   let state = 0x5e41206;
   return (limit) => {

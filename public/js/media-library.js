@@ -742,7 +742,10 @@
         btn.textContent = tx(viewMode === 'grid' ? 'library.grid.retryBacking' : 'aiJob.retryAction');
         if (restoreFocus) btn.focus({ preventScroll: true });
       }
-      toast(tr(`人聲分離失敗：${data.errorMessage || data.error || ''}`), 'error');
+      const message = data.error === 'ENGINE_INTERRUPTED'
+        ? tx('aiJob.engineInterrupted')
+        : tr(`人聲分離失敗：${data.errorMessage || data.error || ''}`);
+      toast(message, 'error');
     } else if (data.stage === 'cancelled') {
       // 取消：狀態回到可再點的 none，重畫整列（按鈕從「✕/進度條」翻回「製作 AI 伴奏」）。
       if (cached) cached.separationStatus = 'none';
@@ -1161,6 +1164,8 @@
   if (filterEl) filterEl.addEventListener('click', (event) => {
     const tab = event.target.closest('[data-filter]');
     if (!tab) return;
+    // The active filter is already applied; rebuilding its rows would stop audio previews.
+    if (tab.dataset.filter === filterMode && tab.classList.contains('is-active')) return;
     filterMode = tab.dataset.filter;
     filterEl.querySelectorAll('[data-filter]').forEach((b) => {
       const on = b === tab;
@@ -1257,23 +1262,34 @@
     row.classList.toggle('is-selected', box.checked);
     renderBatchBar();
   });
+  // Selection-only gestures do not change row contents. Keep the visible
+  // rows and any open two-track preview mounted while updating their checks.
+  function syncVisibleSelection() {
+    listEl.querySelectorAll('.lib-row[data-id]').forEach((row) => {
+      const selected = selectedIds.has(row.dataset.id);
+      const box = row.querySelector('.lib-select');
+      if (box && box.checked !== selected) box.checked = selected;
+      row.classList.toggle('is-selected', selected);
+    });
+  }
   document.getElementById('lib-select-all')?.addEventListener('change', (event) => {
     viewCache.forEach((it) => {
       if (event.target.checked) selectedIds.add(String(it.id)); else selectedIds.delete(String(it.id));
     });
-    renderVirtualWindow(true);
+    syncVisibleSelection();
     renderBatchBar();
   });
   function selectedItems() {
     return viewCache.filter((it) => selectedIds.has(String(it.id)))
       .concat(cache.filter((it) => selectedIds.has(String(it.id)) && !viewCache.includes(it)));
   }
-  function clearSelection() {
+  function clearSelection({ selectionOnly = false } = {}) {
     selectedIds.clear();
-    renderVirtualWindow(true);
+    if (selectionOnly) syncVisibleSelection();
+    else renderVirtualWindow(true);
     renderBatchBar();
   }
-  document.getElementById('lib-batch-clear')?.addEventListener('click', clearSelection);
+  document.getElementById('lib-batch-clear')?.addEventListener('click', () => clearSelection({ selectionOnly: true }));
   // 排進播放清單：走既有的還原佇列（逐首等 ack；缺音檔的會排進 YouTube 下載佇列，鐵則 12）
   document.getElementById('lib-batch-queue')?.addEventListener('click', () => {
     if (!window.VKState) { toast(tr('匯入功能未就緒'), 'error'); return; }

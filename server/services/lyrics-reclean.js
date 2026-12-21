@@ -123,7 +123,8 @@ async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile,
     const id = ids[n];
     try {
       const entry = libraryStore.getEntry(id);
-      if (!entry || entry.manualLyrics || entry.lyricsEdited) continue;
+      // 舊手動歌詞可能已不在 state 的近期快取；媒體庫仍保有使用者貼／上傳的來源。
+      if (!entry || entry.lyricsSource === 'manual' || entry.manualLyrics || entry.lyricsEdited) continue;
       if (!lockedIds.has(String(id)) && shouldClearPlaceholder(entry, isPlaceholder)
         && !libraryStore.isLyricsLocked?.(entry)) {
         libraryStore.updateMeta(id, { lyrics: '', parsedLyrics: [] });

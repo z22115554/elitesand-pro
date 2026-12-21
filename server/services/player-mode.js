@@ -1161,6 +1161,13 @@ function createPlayerMode({
     return { ok: true, offsetMs };
   }
 
+  function onLibraryWordLyricsUpdated(update) {
+    const item = queue.current();
+    if (mode !== 'player' || !playback.started || !item?.libraryId || item.libraryId !== update.trackId
+      || memory.get(item.key)?.lyrics) return;
+    toReadOnly('lyrics:updated', { ...update, trackId: displayIdOf(item) });
+  }
+
   function setLyrics(key, data = {}) {
     const item = queue.items().find((it) => it.key === key);
     if (!item) return { ok: false, code: 'NOT_FOUND' };
@@ -1771,6 +1778,7 @@ function createPlayerMode({
     // 歌詞輸出
     setOffset,
     setLyrics,
+    onLibraryWordLyricsUpdated,
     // 來源
     classifyUrl,
     addPlaylist,

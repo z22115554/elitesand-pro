@@ -349,3 +349,94 @@ test('HTTP 與 Socket 整合：手動排程、直播載入即分析、播放模�
   await command('player:start', { key: 'lib:player' });
   await expectReady('player', 2);
 });
+
+function queuedSources(t, ids) {
+  const order = [];
+  const gates = new Map(ids.map(id => [id, deferred()]));
+  const f = fixture(t, {
+    decode: async filename => {
+      const id = path.basename(filename, '.wav');
+      order.push(id);
+      await gates.get(id).promise;
+      return new Float32Array(2);
+    },
+  });
+  for (const id of ids) {
+    const filename = id + '.wav';
+    fs.writeFileSync(path.join(path.dirname(f.audio), filename), id + ':fixture audio');
+    f.tracks.set(id, { filename });
+  }
+  const expectOrder = async expected => {
+    await waitFor(() => order.length >= expected.length);
+    assert.deepEqual(order, expected);
+  };
+  return { ...f, order, finish: id => gates.get(id).resolve(), expectOrder };
+}
+
+test('an unstarted live selection can pass automatic work once before yielding to the oldest', async t => {
+  const f = queuedSources(t, ['running', 'old-one', 'old-two', 'live-one', 'live-two']);
+  let focused = 'live-one';
+  const automatic = id => f.service.ensure(id, { notifyFailure: false });
+  const live = id => f.service.ensure(id, { notifyFailure: false, stillCurrent: () => focused === id });
+  automatic('running');
+  await f.expectOrder(['running']);
+  automatic('old-one');
+  automatic('old-two');
+  assert.equal(live('live-one').status, 'queued');
+  // A second library record referring to the exact same file joins the existing job.
+  f.tracks.set('same-file', f.tracks.get('live-one'));
+  assert.equal(automatic('same-file').status, 'queued');
+  assert.equal(f.decodes(), 1, 'never start a second analysis before the ongoing one finishes');
+
+  f.finish('running');
+  await f.expectOrder(['running', 'live-one']);
+  assert.equal(f.service.getCached('old-one').status, 'queued');
+
+  focused = 'live-two';
+  live('live-two');
+  f.finish('live-one');
+  await f.expectOrder(['running', 'live-one', 'old-one']);
+  f.finish('old-one');
+  await f.expectOrder(['running', 'live-one', 'old-one', 'live-two']);
+  f.finish('live-two');
+  await f.expectOrder(['running', 'live-one', 'old-one', 'live-two', 'old-two']);
+  f.finish('old-two');
+
+  await waitFor(() => f.updates.length === 6);
+  assert.equal(f.decodes(), 5);
+  assert.deepEqual(f.updates.map(update => update.trackId), [
+    'running', 'live-one', 'same-file', 'old-one', 'live-two', 'old-two',
+  ]);
+  assert.ok(f.updates.every(update => update.status === 'ready' && update.result.tonicPc === result.tonicPc));
+});
+
+test('older explicit analysis and departed live selections retain normal FIFO order', async t => {
+  for (const scenario of ['explicit', 'departed']) {
+    await t.test(scenario, async t => {
+      const f = queuedSources(t, ['running', 'background-one', 'barrier', 'live-focus']);
+      let focused = true;
+      const automatic = id => f.service.ensure(id, { notifyFailure: false });
+      automatic('running');
+      await f.expectOrder(['running']);
+      automatic('background-one');
+      automatic('barrier');
+      if (scenario === 'explicit') {
+        f.tracks.set('different-record', f.tracks.get('barrier'));
+        // A higher-importance observer joins an already queued automatic
+        // source. The live request must not jump its position in the queue.
+        assert.equal(f.service.ensure('different-record').status, 'queued');
+      }
+      f.service.ensure('live-focus', { notifyFailure: false, stillCurrent: () => focused });
+      if (scenario === 'departed') focused = false;
+      f.finish('running');
+      await f.expectOrder(['running', 'background-one']);
+      f.finish('background-one');
+      await f.expectOrder(['running', 'background-one', 'barrier']);
+      f.finish('barrier');
+      await f.expectOrder(['running', 'background-one', 'barrier', 'live-focus']);
+      f.finish('live-focus');
+      await waitFor(() => f.updates.length === (scenario === 'explicit' ? 5 : 4));
+      assert.ok(f.updates.every(update => update.status === 'ready'));
+    });
+  }
+});

@@ -356,8 +356,10 @@
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        const message = err.code === 'BACKUP_EXPORT_LYRICS_READ_FAILED' && typeof window.I18n?.t === 'function'
-          ? window.I18n.t('backup.libraryLyricsReadFailed') : err.error;
+        const readFailureKey = err.code === 'BACKUP_EXPORT_LIBRARY_READ_FAILED' ? 'backup.libraryReadFailed'
+          : err.code === 'BACKUP_EXPORT_LYRICS_READ_FAILED' ? 'backup.libraryLyricsReadFailed' : '';
+        const message = readFailureKey && typeof window.I18n?.t === 'function'
+          ? window.I18n.t(readFailureKey) : err.error;
         throw new Error(message || '匯出備份檔失敗，請稍後再試。');
       }
       const blob = await res.blob();

@@ -663,7 +663,9 @@
       // 選項後才套得上，見下面 fillSelect 的 savedId 參數）。
       const initialState = (typeof AppShared.getDualAudioState === 'function') ? AppShared.getDualAudioState() : null;
       if (initialState) {
-        toggle.checked = initialState.enabled;
+        toggle.checked = initialState.enabled === true;
+        // An already-enabled route can be turned off without first listing devices.
+        toggle.disabled = !toggle.checked;
         offsetSlider.value = initialState.syncOffsetMs;
         offsetVal.textContent = `${initialState.syncOffsetMs}ms`;
         const hpPct = Math.round((initialState.headphoneVolume ?? 1) * 100);
@@ -701,7 +703,7 @@
       function syncOutputToggle(enabled) {
         toggle.checked = enabled;
         // 拔掉任一路時，仍顯示實際狀態並讓使用者關閉；只有開啟需要兩個裝置。
-        toggle.disabled = enoughOutputs === false && !enabled;
+        toggle.disabled = enoughOutputs !== true && enabled !== true;
         syncClickTestBtn();
       }
 

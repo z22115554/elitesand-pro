@@ -17,6 +17,104 @@ const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const FRAME = { width: 1920, height: 1080 };
 
+function previewSizeFixture() {
+  const source = read('public/js/app-setlist-panel.js');
+  const sizing = source.slice(source.indexOf('  const SETLIST_PREVIEW_SIZES = {'), source.indexOf('  function refreshSetlistUrl()'));
+  const keyboardStart = source.indexOf('  setlistPreviewButtons.forEach((button, index)');
+  const keyboard = source.slice(keyboardStart, source.indexOf('\n  });', keyboardStart) + 6);
+  const attrs = new WeakMap();
+  function element(key) {
+    const el = {
+      dataset: { setlistPreviewSize: key }, disabled: false, handlers: {},
+      classList: { toggle() {} },
+      setAttribute(k, v) { attrs.get(this)[k] = v; },
+      addEventListener(k, fn) { this.handlers[k] = fn; },
+      focus() { focused = key; },
+      remove() { this.parentElement.children.splice(this.parentElement.children.indexOf(this), 1); },
+    };
+    attrs.set(el, {});
+    return el;
+  }
+  let focused;
+  const keys = ['16x9', 'portrait', 'strip', 'small'];
+  const groups = keys.slice(0, 2).map(() => ({
+    children: keys.map(element),
+    prepend(button) { button.parentElement = this; this.children.unshift(button); },
+    querySelector() { return this.children.find((b) => b.dataset.setlistPreviewSize === 'obs'); },
+  }));
+  for (const group of groups) for (const button of group.children) button.parentElement = group;
+  const properties = new Map();
+  const frame = { contentWindow: { dispatchEvent() {} } };
+  const nodesBySelector = {
+    '[data-setlist-preview-size]': groups.flatMap((g) => g.children),
+    '.setlist-preview-wrap': [{ style: { setProperty: (k, v) => properties.set(k, v), getPropertyValue: (k) => properties.get(k) } }],
+    '.setlist-preview': [frame],
+    '.setlist-preview[src]': [frame],
+    '.setlist-preview-tag': [{ textContent: '' }],
+  };
+  const global = {
+    window: {}, Event, workspaceText: (_key, fallback) => fallback,
+    document: {
+      querySelectorAll: (s) => nodesBySelector[s] || [],
+      createElement: () => element(),
+    },
+  };
+  const api = vm.runInNewContext(sizing + keyboard + '\n({ setSetlistPreviewEditing, setObsPreviewSize })', global);
+  const edit = api.setSetlistPreviewEditing;
+  const size = () => ['--preview-w', '--preview-h'].map((k) => properties.get(k)).join('×');
+  const radio = (key, host = 0) => groups[host].children.find((b) => b.dataset.setlistPreviewSize === key);
+  const arrow = (key) => radio('16x9').handlers.keydown({ key, preventDefault() {} });
+  return {
+    size, edit, arrow, setObs: api.setObsPreviewSize, radio, focused: () => focused,
+    click: (key) => radio(key).handlers.click(),
+    selected: (key, host = 0) => attrs.get(radio(key, host))['aria-checked'] === 'true',
+  };
+}
+
+test('排版期間方向鍵不能切走固定畫布，退出後仍保留使用者原本的小框尺寸', () => {
+  const ui = previewSizeFixture();
+  ui.click('small');
+  assert.equal(ui.size(), '640px×480px');
+  ui.edit(true);
+  for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) ui.arrow(key);
+  assert.equal(ui.focused(), undefined);
+  assert.equal(ui.size(), '1920px×1080px');
+  assert.equal(ui.selected('16x9'), true);
+  assert.equal(ui.radio('portrait').disabled, true);
+  ui.edit(false);
+  assert.equal(ui.size(), '640px×480px');
+  assert.equal(ui.selected('small'), true);
+  assert.equal(ui.radio('portrait').disabled, false);
+  ui.arrow('ArrowRight');
+  assert.equal(ui.size(), '600px×1080px', '退出後尺寸切換鍵照常');
+});
+
+test('排版期間晚到的 OBS 尺寸只更新資料，兩個預覽都在退出後才可套用', () => {
+  const ui = previewSizeFixture();
+  ui.edit(true);
+  ui.setObs({ w: 600, h: 1080 });
+  for (let host = 0; host < 2; host++) {
+    assert.equal(ui.radio('obs', host).disabled, true);
+    assert.equal(ui.selected('obs', host), false);
+  }
+  ui.click('obs'); // Push through the handler as well as checking the native disabled control.
+  assert.equal(ui.size(), '1920px×1080px');
+  ui.setObs(null);
+  assert.equal(ui.radio('obs'), undefined);
+  ui.setObs({ w: 1280, h: 720 });
+  ui.edit(false);
+  assert.equal(ui.size(), '1280px×720px');
+  assert.equal(ui.radio('obs', 0).disabled, false);
+  assert.equal(ui.selected('obs', 1), true);
+
+  ui.click('strip');
+  ui.edit(true);
+  ui.setObs({ w: 800, h: 600 });
+  assert.equal(ui.size(), '1920px×1080px');
+  ui.edit(false);
+  assert.equal(ui.size(), '1920px×320px', '已有明確選擇時，照原規則不讓 OBS 猜測覆蓋');
+});
+
 test('schema：面板框四個欄位預設 0＝填滿來源，伺服器驗證會夾在合法範圍、壞值忽略', () => {
   const d = schema.getDefaultStyle();
   assert.deepEqual([d.panelX, d.panelY, d.panelW, d.panelH], [0, 0, 0, 0]);

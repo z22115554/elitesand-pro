@@ -269,7 +269,7 @@ test('#58 BGM 正在播的那首被移出清單：要接著播下一首，不可
   const path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '../public/js/app-bgm.js'), 'utf8');
   const apply = src.slice(src.indexOf('function applyPlaylist('), src.indexOf('function requestPlaylist('));
-  assert.match(apply, /localPlaying\) loadTrack\(0, true\)/);
+  assert.match(apply, /loadTrack\((?:0|successor), true\)/);
 });
 
 test('#60 OBS 一鍵建立來源：來源已存在但在別的場景時，要加進目前場景（不是只更新設定）', () => {

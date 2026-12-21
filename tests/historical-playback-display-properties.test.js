@@ -36,6 +36,7 @@ function fakeNode() {
       toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name),
     },
     set innerHTML(_value) { this.children.length = 0; },
+    getBoundingClientRect: () => ({ top: 0, width: 1280, height: 720 }),
     addEventListener: noop, setAttribute: noop,
     querySelectorAll: () => [], querySelector: () => null,
     appendChild(child) { this.children.push(child); child.parentElement = this; child.parentNode = this; },
@@ -57,6 +58,7 @@ function displayFixture(search = '', fontProbe = null, { width = 1280, height = 
   };
   const sandbox = vm.createContext({
     innerWidth: width, innerHeight: height, performance: { now: () => now },
+    getComputedStyle: () => ({ fontSize: '60px' }),
     document: { body: fakeNode(), documentElement: fakeNode(), getElementById: element, createElement: fakeNode,
       querySelector: () => null, querySelectorAll: () => [], addEventListener: noop },
     URLSearchParams, location: { search }, console: { log: noop, warn: assert.fail },
@@ -94,7 +96,7 @@ function displayFixture(search = '', fontProbe = null, { width = 1280, height = 
     });
   }
   const update = engine.update, setFastMode = engine.setFastMode;
-  engine.update = (time) => { frames.push(time); update(time); };
+  engine.update = (time, source) => { frames.push(time); update(time, source); };
   engine.setFastMode = (on) => { fastModes.push(on); setFastMode(on); };
   if (typewriter) vm.runInContext(read('lyric-template-typewriter.js'), sandbox);
   display.runInContext(sandbox);
@@ -384,6 +386,73 @@ test('normal lyrics sync lets rAF drive rendering, scrubbing takes over briefly,
       assert.equal(f.frames.length, beforeDormantSync + 1, 'normal sync catches up while OBS throttles frames');
     }
   }
+});
+
+
+test('paused Classic honors a confirmed large seek across one nearby lyric boundary', () => {
+  for (const offset of [0, 230, -260]) {
+    const f = displayFixture();
+    const t = seconds => seconds - offset / 1000;
+    const title = 'Synthetic';
+    const lyrics = '[00:03.00]Alpha\n[00:08.30]Beta\n[00:22.00]Gamma';
+    f.send('play:track', { id: 'song', entryId: 'row-one', title, autoplay: false, offset, lyrics, lyricsType: 'lrc' });
+    f.send('play:seek', t(12));
+    assert.equal(f.visible(), 'Beta');
+    const target = t(8.2);
+    // The desktop progress control sends the validated seek before its sync sample.
+    f.send('play:seek', target);
+    assert.equal(f.visible(), 'Alpha');
+    f.send('lyrics:sync', { currentTime: target, seeking: true });
+    f.send('play:seek', target);
+    f.send('lyrics:sync', { currentTime: target, seeking: false });
+    f.tick(1000);
+    assert.equal(f.visible(), 'Alpha', 'a frozen cursor and the old drag tail must not restore Beta');
+    f.send('play:seek', t(12));
+    assert.equal(f.visible(), 'Beta');
+    f.send('play:track', { id: 'song', entryId: 'row-two', title, autoplay: false, offset, lyrics, lyricsType: 'lrc' });
+    f.send('play:seek', t(8.2));
+    assert.equal(f.visible(), 'Alpha', 'replaying another row must not retain the old lyric cursor');
+  }
+
+  const f = displayFixture();
+  f.send('play:track', { id: 'zero', title: 'Zero', autoplay: false, lyrics: '[00:00.20]First', lyricsType: 'lrc' });
+  f.send('play:seek', 2);
+  assert.equal(f.visible(), 'First');
+  f.send('play:seek', 0);
+  assert.equal(f.visible(), '', 'a deliberate reset to zero may be shortly before the first lyric');
+});
+
+test('paused Classic does not reinterpret an already observed sync or a small seek as a discontinuity', () => {
+  function at(second, template = 'classic', autoplay = false) {
+    const f = displayFixture();
+    if (template !== 'classic') f.send('lyric-settings:update', { template });
+    f.send('play:track', { id: 'song', title: 'Synthetic', autoplay,
+      lyrics: '[00:03.00]Alpha\n[00:08.30]Beta', lyricsType: 'lrc' });
+    f.send('play:seek', second);
+    assert.equal(f.visible(), 'Beta');
+    return f;
+  }
+
+  // Native remote seek ignores echoes under 400ms. A numeric broadcast alone
+  // does not prove such a small movement was applied by the media owner.
+  const small = at(8.45);
+  small.send('play:seek', 8.2);
+  assert.equal(small.visible(), 'Beta');
+
+  const priorSync = at(12);
+  priorSync.tick(430, false);
+  priorSync.send('lyrics:sync', { currentTime: 8.2 });
+  assert.equal(priorSync.visible(), 'Beta', 'passive sync remains subject to existing jitter policy');
+  priorSync.send('play:seek', 8.2);
+  assert.equal(priorSync.visible(), 'Beta', 'no independently observed backward timestamp delta');
+
+  const otherTemplate = at(12, 'columnflow');
+  otherTemplate.send('play:seek', 8.2);
+  assert.equal(otherTemplate.visible(), 'Beta', 'registry template cursor policy remains unchanged');
+
+  const playing = at(12, 'classic', true);
+  playing.send('play:seek', 8.2);
+  assert.equal(playing.visible(), 'Beta', 'this only fixes paused Classic, not the running display clock');
 });
 
 const idle = () => new Promise(setImmediate);
@@ -1329,13 +1398,53 @@ test('particle callbacks skip detached glyphs and columnflow fits the measured l
   }
 });
 
+test('dialogue sticker reattachment ignores an in-flight catalogue from its previous mount', async () => {
+  const requests = [];
+  const events = new Map();
+  const { template, context } = motionTemplate('typewriter', {
+    requestAnimationFrame: (fn) => fn(),
+    SocketClient: {
+      on(event, fn) { assert.equal(events.has(event), false); events.set(event, fn); },
+      off(event, fn) { assert.equal(events.get(event), fn); events.delete(event); },
+    },
+    fetch: () => new Promise((resolve) => requests.push((json) => resolve({ ok: true, json: async () => json }))),
+  });
+  const holder = fakeNode();
+  const lines = [{ time: 1000, text: '合成前句' }, { time: 18000, text: '合成後句' }];
+  const ctx = { getLyrics: () => lines };
+  template.mount(holder, ctx);
+  events.get('connection-change')(true);
+  assert.equal(requests.length, 2, 'a disconnected output rediscovers the current gallery');
+  template.destroy();
+  assert.equal(events.size, 0, 'an unmounted template does not receive gallery events');
+  template.mount(holder, ctx);
+  assert.equal(requests.length, 3);
+  requests[2]({ custom: [{ url: '/fresh' }] });
+  await new Promise((resolve) => setImmediate(resolve));
+  requests[1]({ custom: [{ url: '/stale-previous-mount' }] });
+  await new Promise((resolve) => setImmediate(resolve));
+  Object.assign(context.document.body.dataset, { twStickerEnabled: '1', twStickerGapMs: '6000' });
+  template.onLyricsLoaded();
+  template.onSeek(4500, ctx);
+  const rendered = holder.children[0].children.filter((bubble) => bubble.className.split(' ').includes('tw-sticker')).map((bubble) => bubble.children[0].src);
+  assert.deepEqual(rendered, ['/fresh']);
+  template.destroy();
+  assert.equal(events.size, 0);
+});
+
 test('dialogue stickers respect interlude size, source order, and the enabled setting through real template frames', async () => {
   const choose = randomFor(0xf46951f0);
   const requests = [];
+  const events = new Map();
   const { template, context } = motionTemplate('typewriter', {
     requestAnimationFrame: (fn) => fn(),
-    fetch: (url) => {
+    SocketClient: {
+      on(event, fn) { assert.equal(events.has(event), false); events.set(event, fn); },
+      off(event, fn) { assert.equal(events.get(event), fn); events.delete(event); },
+    },
+    fetch: (url, options) => {
       assert.equal(url, '/api/typewriter-stickers');
+      assert.equal(options.cache, 'no-store');
       return new Promise((resolve) => requests.push((json) => resolve({ ok: true, json: async () => json })));
     },
   });
@@ -1346,7 +1455,11 @@ test('dialogue stickers respect interlude size, source order, and the enabled se
     .filter((bubble) => bubble.className.split(' ').includes('tw-sticker'))
     .map((bubble) => bubble.children[0].src);
   template.mount(holder, ctx);
-  template.onSettings({}, ctx);
+  for (let i = 0; i < 12; i++) template.onSettings({ fontSize: 30 + i }, ctx);
+  assert.equal(requests.length, 1, 'plain visual edits never reread the gallery');
+  events.get('connection-change')(false);
+  assert.equal(requests.length, 1);
+  events.get('typewriter-stickers:changed')();
   assert.equal(requests.length, 2);
   requests[1]({ builtin: [{ id: 'new', url: '/new-1' }], custom: [{ url: '/new-2' }, { url: '/new-3' }] });
   await new Promise((resolve) => setImmediate(resolve));
@@ -1388,4 +1501,102 @@ test('dialogue stickers respect interlude size, source order, and the enabled se
     template.onSeek(nextAt - 100, ctx);
     assert.deepEqual(stickers(), []);
   }
+});
+
+async function dialogueStickerFixture(raw, { duet = false, enabled = true } = {}) {
+  const { template, context } = motionTemplate('typewriter', {
+    requestAnimationFrame: (fn) => fn(),
+    fetch: async (url) => {
+      assert.equal(url, '/api/typewriter-stickers');
+      return { ok: true, json: async () => ({ builtin: ['/test-sticker-1', '/test-sticker-2'] }) };
+    },
+  });
+  shared.runInContext(context);
+  const lines = context.SharedUtils.parseLrcLyrics(raw);
+  assert.ok(lines.every((line) => line.duration === undefined && line.words.length === 0));
+  if (duet) { lines[0].singer = 'a'; lines[1].singer = 'b'; }
+  context.document.body.dataset.twStickerEnabled = enabled ? '1' : '0';
+  const holder = fakeNode();
+  const ctx = { getLyrics: () => lines, kernel: vm.runInContext('LyricMotion', context) };
+  template.mount(holder, ctx);
+  await new Promise((resolve) => setImmediate(resolve));
+  template.onLyricsLoaded(lines, ctx);
+  const bubbles = () => holder.children[0].children;
+  const isSticker = (node) => node.className.split(' ').includes('tw-sticker');
+  return {
+    frame: (time) => template.onFrame(time, ctx),
+    seek: (time) => template.onSeek(time, ctx),
+    lyrics: () => bubbles().filter((node) => !isSticker(node)),
+    stickers: () => bubbles().filter(isSticker).map((node) => node.children[0].src),
+  };
+}
+
+const dialogueVisible = (bubble) => bubble.children[0].children
+  .filter((glyph) => glyph.classList.contains('on')).map((glyph) => glyph.textContent).join('');
+const dialoguePlain = '[00:01.00]春風吹過河邊小路\n[00:21.00]新的章節';
+
+test('dialogue stickers do not freeze plain LRC between frames or reorder the lyrics', async () => {
+  const on = await dialogueStickerFixture(dialoguePlain);
+  const off = await dialogueStickerFixture(dialoguePlain, { enabled: false });
+  for (const [time, expected, stickerCount] of [
+    [4439, ['春風'], 0], [4440, ['春風'], 1],
+    [11439, ['春風吹過河'], 1], [11440, ['春風吹過河'], 2],
+    [13000, ['春風吹過河'], 2], [18750, ['春風吹過河邊小路'], 2],
+    [21000, ['春風吹過河邊小路', '新'], 2],
+  ]) {
+    on.frame(time);
+    off.frame(time);
+    assert.equal(on.stickers().length, stickerCount, 'sticker threshold at ' + time);
+    assert.deepEqual(off.stickers(), []);
+    assert.deepEqual(off.lyrics().map(dialogueVisible), expected, 'no-sticker control at ' + time);
+    assert.deepEqual(on.lyrics().map(dialogueVisible), expected, 'lyrics at ' + time);
+  }
+  assert.deepEqual(on.stickers(), ['/test-sticker-1', '/test-sticker-2']);
+});
+
+test('dialogue stickers do not intercept sealing a skipped-ahead plain LRC bubble or a rewind', async () => {
+  const f = await dialogueStickerFixture(dialoguePlain);
+  f.frame(4440);
+  const [old] = f.lyrics();
+  assert.equal(dialogueVisible(old), '春風');
+  assert.equal(f.stickers().length, 1);
+  f.frame(21000);
+  assert.equal(f.lyrics()[0], old);
+  assert.deepEqual(f.lyrics().map(dialogueVisible), ['春風吹過河邊小路', '新']);
+  assert.equal(old.classList.contains('tw-done'), true);
+  assert.equal(old.children[0].children.some((glyph) => glyph.classList.contains('tw-current')), false);
+  f.seek(3500);
+  assert.notEqual(f.lyrics()[0], old);
+  assert.deepEqual(f.lyrics().map(dialogueVisible), ['春風']);
+  assert.deepEqual(f.stickers(), []);
+  f.frame(4440);
+  f.frame(13000);
+  assert.deepEqual(f.lyrics().map(dialogueVisible), ['春風吹過河']);
+  f.seek(21000);
+  assert.deepEqual(f.lyrics().map(dialogueVisible), ['春風吹過河邊小路', '新']);
+  assert.equal(dialogueVisible(old), '春風吹過河邊小路');
+});
+
+test('dialogue stickers preserve both singer sides and finish the duet in source order', async () => {
+  const raw = '[00:01.00]春風吹過河邊小路\n[00:01.10]秋雨落在屋頂邊緣\n[00:21.00]新的章節';
+  const f = await dialogueStickerFixture(raw, { duet: true });
+  f.frame(1000);
+  f.frame(1100);
+  const [a, b] = f.lyrics();
+  assert.match(a.className, /tw-right/);
+  assert.match(b.className, /tw-left/);
+  f.frame(4539);
+  assert.equal(f.stickers().length, 0);
+  f.frame(4540);
+  assert.equal(f.stickers().length, 1);
+  assert.equal(dialogueVisible(b), '秋雨');
+  f.frame(13000);
+  assert.deepEqual(f.stickers(), ['/test-sticker-1', '/test-sticker-2']);
+  assert.equal(dialogueVisible(b), '秋雨落在屋');
+  f.frame(21000);
+  assert.equal(f.lyrics()[0], a);
+  assert.equal(f.lyrics()[1], b);
+  assert.deepEqual(f.lyrics().map(dialogueVisible), ['春風吹過河邊小路', '秋雨落在屋頂邊緣', '新']);
+  assert.equal(a.classList.contains('tw-done'), true);
+  assert.equal(b.classList.contains('tw-done'), true);
 });

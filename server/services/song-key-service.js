@@ -92,7 +92,9 @@ function createSongKeyService({
   const hashMemo = new Map();
   const failures = new Map();
   const inflight = new Map();
-  let tail = Promise.resolve();
+  let draining = false;
+  let upcomingPlayback = null;
+  let takeOldestNext = false;
 
   function sourceFor(trackId) {
     if (!validTrackId(trackId)) return failed('INVALID_TRACK_ID');
@@ -220,20 +222,59 @@ function createSongKeyService({
     }
   }
 
-  function ensure(trackId, { notifyFailure = true } = {}) {
+  function selectQueuedJob() {
+    const oldest = inflight.values().next().value;
+    if (!oldest) { takeOldestNext = false; return null; }
+    if (takeOldestNext) { takeOldestNext = false; return oldest; }
+    if (upcomingPlayback && !upcomingPlayback.stillCurrent()) upcomingPlayback = null;
+    const preferred = upcomingPlayback && inflight.get(upcomingPlayback.key);
+    if (!preferred || preferred === oldest) return oldest;
+    // 只可超過自動背景工作；前方有明確分析（需要失敗通知）的工作就維持 FIFO。
+    for (const job of inflight.values()) {
+      if (job === preferred) {
+        takeOldestNext = true; // 不讓持續換歌一直擋住較早的工作。
+        return preferred;
+      }
+      if (job.wantsFailureNotice) break;
+    }
+    return oldest;
+  }
+
+  function startDrain() {
+    if (draining) return;
+    draining = true;
+    const resume = () => {
+      const job = selectQueuedJob();
+      if (!job) { draining = false; return; }
+      if (upcomingPlayback?.key === job.key) upcomingPlayback = null;
+      processJob(job, job.source, job.key).then(resume, (error) => {
+        if (inflight.get(job.key) === job) inflight.delete(job.key);
+        log?.warn(`歌曲調性工作未能完成：${error.message}`);
+        resume();
+      });
+    };
+    queueMicrotask(resume);
+  }
+
+  function ensure(trackId, { notifyFailure = true, stillCurrent } = {}) {
     const source = sourceFor(trackId);
     if (source.status) return source;
     const key = jobKey(source);
     const current = inflight.get(key);
+    const prefer = typeof stillCurrent === 'function' && stillCurrent();
+    if (prefer) upcomingPlayback = null;
     if (current) {
+      if (prefer && current.status === 'queued') upcomingPlayback = { key, stillCurrent };
       current.tracks.set(trackId, notifyFailure || current.tracks.get(trackId));
+      current.wantsFailureNotice ||= notifyFailure;
       return { status: current.status };
     }
     const result = cachedResult(source);
     if (result) return { status: 'ready', result };
-    const job = { status: 'queued', tracks: new Map([[trackId, notifyFailure]]) };
+    const job = { status: 'queued', key, source, wantsFailureNotice: notifyFailure, tracks: new Map([[trackId, notifyFailure]]) };
     inflight.set(key, job);
-    tail = tail.then(() => processJob(job, source, key));
+    if (prefer) upcomingPlayback = { key, stillCurrent };
+    startDrain();
     return { status: 'queued' };
   }
 

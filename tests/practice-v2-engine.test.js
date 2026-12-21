@@ -973,3 +973,89 @@ test('a normal start keeps the complete trace and server validation remains stri
   assert.throws(()=>require('../server/services/practice-history').sanitizeTake({...raw,pitchTrace:[{t:-.05,gap:true}]}),e=>e.code==='INVALID_TAKE');
 });
 
+test('practice lyric rendering and overlay keep Japanese word blocks consistent with their source line and song', async () => {
+  const { runInNewContext } = require('node:vm');
+  const repoFile = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const app = repoFile('public/js/app-practice.js');
+  const converter = { window: {}, document: { getElementById: () => null, querySelector: () => null }, OpenCC: require('../public/vendor/opencc-cn2t.js') };
+  runInNewContext(repoFile('public/js/app-shared.js'), converter);
+  const shared = converter.window.AppShared;
+  const engine = loadEngine();
+  const outbound = [];
+  const panel = engine.createPracticeEngine({ role: 'panel', root: fakeRoot(),
+    onSync: (m) => outbound.push(structuredClone(m)) });
+  const source = engine.createPracticeEngine({ role: 'source', root: fakeRoot() });
+  const fixture = {
+    AppShared: shared, PracticeScoring: Scoring, engine: panel, guideToken: 1, snapshot: null,
+    guideState: {}, ui: { heading: { textContent: 'Synthetic practice guide' } },
+    feedback: { reset() {}, refresh() {} }, renderGuideState() {},
+  };
+  const start = app.indexOf('  const lyricText =');
+  const end = app.indexOf('  /** 開始建立練唱音軌', start);
+  assert.ok(start >= 0 && end > start);
+  runInNewContext(app.slice(start, end), fixture);
+  const makeGuide = (texts) => ({
+    duration: 24, notes: texts.map((_, i) => ({ line: i, word: 0, start: i * 3 + 1, end: i * 3 + 1.4, midi: 60 + i })),
+    lines: texts.map((text, i) => ({
+      text, start: i * 3 + 1, end: i * 3 + 2.5,
+      words: [...text].map((word, j) => ({ text: word, start: i * 3 + 1 + j * .15, end: i * 3 + 1.15 + j * .15 })),
+    })),
+  });
+  const shown = (guide) => guide.lines.map((line) => [line.text, line.words.map((w) => w.text).join('')]);
+  const timing = (guide) => ({
+    lines: guide.lines.map((line) => [line.start, line.end, line.words.map(w => [w.start, w.end])]),
+    notes: guide.notes.map(n => [n.start, n.end, n.line, n.word, n.midi]),
+  });
+  const open = async (texts) => {
+    const guide = makeGuide(texts), before = timing(guide);
+    outbound.length = 0;
+    await fixture.applyGuideResult('fixture', 1, { status: 'ready', guide });
+    const message = outbound.find((m) => m.type === 'song');
+    assert.ok(message);
+    source.receive(message);
+    assert.deepEqual(timing(panel.getGuide()), before);
+    assert.deepEqual(timing(source.getGuide()), before);
+  };
+
+  try {
+    // The word fragments themselves have no kana; both a Japanese line and an
+    // all-Han line in a Japanese song should still match what the singer reads.
+    const japanese = ['学校で会った', '会社案内', '会議が始まる'];
+    await open(japanese);
+    assert.deepEqual(shown(panel.getGuide()), japanese.map(x => [x, x]));
+    assert.deepEqual(shown(source.getGuide()), japanese.map(x => [x, x]));
+
+    const mixed = ['学校で会った', '后来', '时间到了', '这里没有人'];
+    await open(mixed);
+    const mixedExpected = ['学校で会った', '後來', '時間到了', '這裡沒有人'];
+    assert.deepEqual(shown(panel.getGuide()), mixedExpected.map(x => [x, x]));
+    assert.deepEqual(shown(source.getGuide()), mixedExpected.map(x => [x, x]));
+
+    // Drive the established converter setting directly, not the desktop UI
+    // toggle. Refresh must retain note identity and send display text only.
+    const loaded = panel.getGuide(), note = loaded.notes[0], before = timing(loaded);
+    const expectRefresh = async (enabled, expected) => {
+      shared.state.lyricSettings = { convertTraditional: enabled };
+      outbound.length = 0;
+      fixture.refreshLyricText();
+      await shared.lyricS2T.ensure();
+      assert.deepEqual(outbound.map(m => m.type), ['lyrics']);
+      source.receive(outbound[0]);
+      assert.deepEqual(shown(panel.getGuide()), expected.map(x => [x, x]));
+      assert.deepEqual(shown(source.getGuide()), expected.map(x => [x, x]));
+      assert.equal(panel.getGuide(), loaded);
+      assert.equal(loaded.notes[0], note);
+      assert.deepEqual(timing(loaded), before);
+    };
+    await expectRefresh(false, mixed);
+    await expectRefresh(true, mixedExpected);
+    outbound.length = 0;
+    fixture.refreshLyricText();
+    await shared.lyricS2T.ensure();
+    assert.deepEqual(outbound, []);
+  } finally {
+    panel.destroy();
+    source.destroy();
+  }
+});
+

@@ -690,11 +690,11 @@ const desktopLiveSafety = process.env.ELITESAND_SHELL === '1' && !!process.paren
 const socketApi = socketHandler(io, {
   christmasEvent: CHRISTMAS_HELD ? null : christmasEvent,
   songKeys,
-  onTrackPlayback: (trackId) => {
+  onTrackPlayback: (trackId, stillCurrent) => {
     // 先完成播放事件，下一輪才查曲庫與快取。
     setImmediate(() => {
       try {
-        const state = songKeys.ensure(trackId, { notifyFailure: false });
+        const state = songKeys.ensure(trackId, { notifyFailure: false, stillCurrent });
         if (state.status === 'failed') log.warn(`播放時無法排入歌曲調性分析 (${state.code})`);
       } catch (err) {
         log.warn(`播放時無法排入歌曲調性分析: ${err.message}`);
@@ -712,6 +712,9 @@ const { setLiveSafetyLock, finishProtectedShutdown } = require('./services/live-
 setLiveSafetyLock(socketApi.liveSafety);
 app.locals.cardVaultChanged = () => require('./utils/socket-broadcast').emitToControlClients(io, 'practice-card:changed', { action: 'restore' });
 app.locals.isPlaybackActive = () => socketApi.isPlaybackActive();
+app.locals.notifyTypewriterStickersChanged = () => {
+  require('./utils/socket-broadcast').emitToAccessRooms(io, 'typewriter-stickers:changed', null, null);
+};
 
 // ─── Twitch：本機 Device Code Flow + EventSub WebSocket ───
 // 未填 twitchClientId 時 service 保持閒置，零外連；設定後才會在登入成功後建立 EventSub。
@@ -819,6 +822,10 @@ const songRequestRelay = new SongRequestRelayService({
   // code review 2026-09-15：待處理清單滿了會無聲丟棄觀眾的請求（觀眾端已經看到
   // 「已送出」），至少讓主播在面板上看到一次警告，知道要去清一下待處理清單。
   onQueueFull: () => reportStorageError({ area: '公開點歌', message: '待處理清單已滿，新的點歌請求已被忽略，請先處理現有請求' }),
+  onPendingStorageFailure: () => require('./utils/socket-broadcast').emitToControlClients(io, 'server:alert', {
+    type: 'warning', code: 'PUBLIC_REQUEST_PENDING_SAVE_FAILED',
+    area: '公開點歌', message: '待處理清單變更未儲存，請檢查磁碟空間與資料夾寫入權限',
+  }),
 });
 socketApi.setSongRequestRelayService(songRequestRelay);
 songRequestRelay.start();

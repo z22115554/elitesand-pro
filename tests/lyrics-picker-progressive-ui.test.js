@@ -387,3 +387,41 @@ test('reopening for a corrected duration replaces an in-flight query with otherw
   h.requests[1].close(); await h.tick();
   assert.deepEqual(h.sources(), ['新時長']);
 });
+
+test('歌詞外觀預設的名稱：選字時 Enter/Escape 不會儲存或關閉；一般按鍵照舊', async () => {
+  const elements = new Map();
+  const id = (name) => {
+    if (!elements.has(name)) {
+      elements.set(name, Object.assign(new EventTarget(), {
+        value: '', hidden: true, focus() {}, select() {}, classList: { toggle() {} },
+      }));
+    }
+    return elements.get(name);
+  };
+  const modal = id('lyric-preset-name-modal');
+  const input = id('lyric-preset-name-input');
+  const start = src.indexOf('  function askLyricPresetName(');
+  const end = src.indexOf('  function initLyricPresetControls(', start);
+  assert.ok(start >= 0 && end > start);
+  const panel = { document: { getElementById: id }, setTimeout: (fn) => fn() };
+  vm.runInNewContext(src.slice(start, end), panel);
+  const key = (name, opts = {}) => input.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: name, ...opts }));
+
+  const saving = panel.askLyricPresetName('初始名稱');
+  input.value = '聲ㄩ';
+  assert.equal(key('Enter', { isComposing: true, keyCode: 13 }), true);
+  assert.equal(modal.hidden, false);
+  assert.equal(key('Escape', { isComposing: true, keyCode: 27 }), true);
+  assert.equal(modal.hidden, false);
+  assert.equal(key('Enter', { isComposing: false, keyCode: 229 }), true);
+  assert.equal(modal.hidden, false);
+  input.value = '聲嶼藍光';
+  key('Enter');
+  assert.equal(await saving, '聲嶼藍光');
+  assert.equal(modal.hidden, true);
+
+  const cancelled = panel.askLyricPresetName('不儲存');
+  key('Escape');
+  assert.equal(await cancelled, '');
+  assert.equal(modal.hidden, true);
+});

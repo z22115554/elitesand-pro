@@ -128,8 +128,8 @@ function registerPlaybackHandlers(io, socket, ctx) {
     // 媒體庫：記錄一次播放 + 累加播放次數（連同歌詞/檔名/變調一起存）
     try { libraryStore.recordPlay(track); } catch (e) { /* 不影響播放 */ }
 
-    // 調性在背景分析：載入就排（不必等開始播放），主播唱之前就看得到調。
-    ctx.onTrackPlayback?.(trackId);
+    // 調性在背景分析：載入就排，僅仍在直播準備／播放的歌曲可優先，切走不取消舊分析。
+    ctx.onTrackPlayback?.(trackId, () => !ctx.playerMode?.isActive?.() && playState.currentTrack?.id === trackId);
 
     const playTrackPayload = {
       ...track,
@@ -407,7 +407,13 @@ function registerPlaybackHandlers(io, socket, ctx) {
   }
 
   socket.on('pitch:change', (command) => {
-    const semitones = transformValue(command);
+    let semitones = transformValue(command);
+    // undefined 表示既有的曲目與列身分檢查已通過，但未送絕對值。
+    if (semitones === undefined && socket.clientType === 'remote'
+      && playState.currentTrack?.id && playState.currentTrack.entryId
+      && (command.step === 1 || command.step === -1) && Number.isFinite(playState.pitchShift)) {
+      semitones = Math.max(-12, Math.min(12, playState.pitchShift + command.step));
+    }
     // 驗證 semitones 為數字且在 -12 到 12 之間
     if (typeof semitones !== 'number' || !isFinite(semitones)) {
       log.warn(`pitch:change 收到無效的 semitones: ${semitones}`);

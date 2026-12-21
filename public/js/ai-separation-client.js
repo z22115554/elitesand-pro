@@ -49,7 +49,10 @@
     if (stage === 'done') return 'aiJob.done';
     // 引擎根本起不來（例如打包版缺了 Python sidecar）跟「這首歌分離失敗」是兩件事，
     // 使用者要能分辨「重試沒有意義、該重裝」。
-    if (stage === 'error') return error === 'ENGINE_UNAVAILABLE' ? 'aiJob.engineUnavailable' : 'aiJob.error';
+    if (stage === 'error') {
+      if (error === 'ENGINE_INTERRUPTED') return 'aiJob.engineInterrupted';
+      return error === 'ENGINE_UNAVAILABLE' ? 'aiJob.engineUnavailable' : 'aiJob.error';
+    }
     if (stage === 'cancelled') return 'aiJob.cancelled';
     return 'aiJob.separating';
   }

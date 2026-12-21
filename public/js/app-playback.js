@@ -2746,9 +2746,9 @@
     perSongVolumeToggle.addEventListener('change', () => {
       perSongVolume = perSongVolumeToggle.checked;
       try { localStorage.setItem(PER_SONG_VOLUME_KEY, perSongVolume ? '1' : '0'); } catch (e) { /* 只在這次有效 */ }
-      // 切換後立刻用新規則套用目前這首；關閉時回到預設音量
+      // 切換記憶規則不能解除明確靜音；有聲時關閉才立刻回到預設音量。
       if (perSongVolume) applyTrackVolume(currentLoadedTrack());
-      else setVolumeTransient(defaultVolumePercent());
+      else if (!isVolumeMuted()) setVolumeTransient(defaultVolumePercent());
       renderTrackVolumeMemory();
     });
   }

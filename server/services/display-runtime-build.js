@@ -11,7 +11,8 @@ const fs = require('fs');
 const path = require('path');
 const templateDelivery = require('./template-delivery');
 
-const LOCAL_ASSET_RE = /(?:src|href)="(\/(?:js|css)\/[^"?#]+)"/g;
+// The vendored JIZURA engine can change without any of the display JS/CSS changing.
+const LOCAL_ASSET_RE = /((?:src|href)=")(\/(?:js|css)\/[^"?#]+|\/vendor\/jizura\/jizura-engine\.js)(")/g;
 // 批次 C-1：/js/t/<id> 是動態遞送的加密模板，不是 public/ 底下的實體檔案，
 // 指紋要改問 template-delivery 拿內容雜湊，不能直接找檔案（會一律變成 MISSING，
 // 導致模板換版後 OBS 快取指紋沒變、疊層還是舊碼）。
@@ -20,7 +21,7 @@ const TEMPLATE_ROUTE_RE = /^\/js\/t\/([a-z0-9-]+)$/;
 function getLocalAssets(html) {
   const assets = new Set();
   let match;
-  while ((match = LOCAL_ASSET_RE.exec(html))) assets.add(match[1]);
+  while ((match = LOCAL_ASSET_RE.exec(html))) assets.add(match[2]);
   return [...assets].sort();
 }
 
@@ -101,7 +102,7 @@ function renderDisplayRuntimePage(publicDir) {
     `<html$1 data-elitesand-display-build="${runtime.build}">`
   );
   const html = withBuildAttribute.replace(
-    /((?:src|href)=")(\/(?:js|css)\/[^"?#]+)(")/g,
+    LOCAL_ASSET_RE,
     `$1$2?v=${runtime.build}$3`
   );
   return { ...runtime, html };

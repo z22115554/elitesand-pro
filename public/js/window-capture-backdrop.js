@@ -81,13 +81,26 @@
     sampler.width = w; sampler.height = h;
     const ctx = sampler.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(video, 0, 0, w, h);
-    const next = contentRect(ctx.getImageData(0, 0, w, h).data, w, h);
+    const pixels = ctx.getImageData(0, 0, w, h).data;
+    // A completely black frame contains no evidence of where the borders are.
+    // Keep the last crop for this capture until a real frame is available again.
+    let hasContent = false;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] || pixels[i + 1] || pixels[i + 2]) { hasContent = true; break; }
+    }
+    if (!hasContent) return;
+    const next = contentRect(pixels, w, h);
     if (!crop || ['x', 'y', 'w', 'h'].some((k) => Math.abs(crop[k] - next[k]) > 0.004)) { crop = next; layoutAll(); }
   }
 
   function layout(wrap) {
     const video = wrap.querySelector('.capture-backdrop video');
-    if (!video || !crop) return;
+    if (!video) return;
+    if (!crop) {
+      // Stop/new capture clears the previous source's inline geometry.
+      for (const key of ['width', 'height', 'left', 'top']) { if (video.style[key]) video.style.removeProperty(key); }
+      return;
+    }
     // 讓「裁切後的那一塊」剛好填滿預覽
     video.style.width = `${100 / crop.w}%`;
     video.style.height = `${100 / crop.h}%`;

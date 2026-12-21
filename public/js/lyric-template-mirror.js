@@ -825,13 +825,16 @@
       clearPanels();
     },
 
-    onSettings() {
-      if (syncMotionIntensity()) {
+    onSettings(_settings, ctx) {
+      const intensityChanged = syncMotionIntensity();
+      if (intensityChanged) {
         plansForLines = null;
         renderedBatchStart = -999;
         clearPanels();
       }
       syncLayout();
+      // Paused displays have no next frame to rebuild the visible split lyric.
+      if (intensityChanged && ctx) computeAndRender(ctx.getCurrentTimeMs(), ctx.getLyrics());
     },
 
     onSeek(timeMs, ctx) {

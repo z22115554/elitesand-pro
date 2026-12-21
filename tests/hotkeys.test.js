@@ -294,6 +294,72 @@ test('browsers, missing vocal bridges and unsupported desktops hide and ignore s
   }
 });
 
+test('repeats of the key that just recorded a shortcut do not execute it until a fresh press', () => {
+  const vm = require('node:vm');
+  const levels = [];
+  const keys = new Set();
+  const keyUps = new Set();
+  const handlers = {};
+  const buttons = new Map();
+  const body = { insertRow: () => ({
+    insertCell: () => ({ appendChild: (button) => {
+      buttons.set(button.dataset.action + ':' + button.dataset.scope, button);
+    } }),
+  }) };
+  const table = {
+    tBodies: [body],
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    querySelector: (sel) => {
+      const [, id, scope] = sel.match(/data-action="([^"]+)"\]\[data-scope="([^"]+)"/);
+      return buttons.get(id + ':' + scope);
+    },
+  };
+  const document = {
+    getElementById: (id) => id === 'hotkeys-table' ? table : null,
+    createElement: () => ({
+      dataset: {}, classList: { toggle() {}, add() {}, remove() {} },
+      closest(sel) { return sel === '.hotkey-key' ? this : null; },
+    }),
+    addEventListener: (name, fn) => { if (name === 'keydown') keys.add(fn); else if (name === 'keyup') keyUps.add(fn); },
+    removeEventListener: (name, fn) => { if (name === 'keydown') keys.delete(fn); },
+    querySelectorAll: () => [],
+  };
+  const window = { Hotkeys: H, AppShared: { adjustVolume: (delta) => levels.push(delta) }, addEventListener() {} };
+  const context = { window, document, localStorage: { getItem: () => null, setItem() {} } };
+  vm.runInNewContext(read('public/js/app-hotkeys.js'), context);
+  const emit = (code, mods, repeat = false) => {
+    const event = { ...key(code, mods), target: { tagName: 'BODY' }, repeat,
+      preventDefault() { this.defaultPrevented = true; }, stopPropagation() {},
+    };
+    for (const fn of [...keys]) fn(event);
+    return event.defaultPrevented;
+  };
+  handlers.click({ target: buttons.get('volume-down:inApp') });
+  emit('KeyJ', { alt: true });
+  assert.equal(window.AppHotkeys.getConfig().inApp['volume-down'], 'Alt+KeyJ');
+  assert.deepEqual(levels, []);
+  assert.equal(emit('KeyJ', { alt: true }, true), true);
+  emit('KeyJ', { alt: true }, true);
+  assert.deepEqual(levels, [], 'the press that recorded the chord must not change volume');
+  emit('ArrowUp', { ctrl: true }, true);
+  assert.deepEqual(levels, [10], 'a different existing binding still repeats');
+  handlers.click({ target: buttons.get('volume-up:inApp') });
+  emit('KeyJ', { alt: true }, true);
+  assert.equal(window.AppHotkeys.getConfig().inApp['volume-up'], 'Ctrl+ArrowUp');
+  emit('KeyK', { alt: true });
+  assert.equal(window.AppHotkeys.getConfig().inApp['volume-up'], 'Alt+KeyK');
+  emit('KeyJ', { alt: true }, true);
+  emit('KeyK', { alt: true }, true);
+  assert.deepEqual(levels, [10], 'two held recording presses stay separate');
+  for (const fn of keyUps) fn({ code: 'KeyJ' });
+  emit('KeyJ', { alt: true });
+  emit('KeyJ', { alt: true }, true);
+  // If keyup was missed (e.g. the window lost focus), fresh keydown still resets the hold.
+  emit('KeyK', { alt: true });
+  emit('KeyK', { alt: true }, true);
+  assert.deepEqual(levels, [10, -10, -10, 10, 10], 'a fresh press and its repeats behave normally');
+});
+
 test('the desktop side only registers known actions with safe accelerators, reports keys taken by other apps, and persists', () => {
   assert.deepEqual([...desktop.ACTION_IDS], [...H.ACTION_IDS], '主程序的動作清單必須跟面板一致');
   for (const accelerator of Object.values(H.globalAccelerators(H.defaults()))) assert.equal(desktop.isSafeAccelerator(accelerator), true);

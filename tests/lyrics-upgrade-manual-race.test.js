@@ -4,13 +4,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const os = require('node:os');
+const path = require('node:path');
 
 const handlerPath = require.resolve('../server/routes/handlers/lyrics');
 const source = fs.readFileSync(handlerPath, 'utf8');
 const oldLine = { time: 0, text: '歌う' };
 const providerLyrics = '[0,500](0,500,0)歌う';
 
-function fixture({ pauseSearch = false, initiallySuspect = false, resultType = 'krc' } = {}) {
+function fixture({ pauseSearch = false, initiallySuspect = false, resultType = 'krc', captureRooms = false } = {}) {
   const events = [];
   const writes = [];
   const entries = new Map(['song', 'other'].map((id) => [id, {
@@ -67,13 +69,16 @@ function fixture({ pauseSearch = false, initiallySuspect = false, resultType = '
   }, { filename: handlerPath });
   const handlers = new Map();
   const io = { emit: (...args) => events.push(args) };
+  const packets = [];
+  if (captureRooms) {
+    io.emit = (event, payload) => packets.push({ room: null, event, payload });
+    io.to = room => ({ emit: (event, payload) => packets.push({ room, event, payload }) });
+  }
   const manualLyricsCache = new Map();
-  module.exports(io, { on: (evt, fn) => handlers.set(evt, fn) }, {
-    playState, manualLyricsCache, trackOffsets: new Map(),
-    persistState() {}, broadcastState() {},
-  });
+  const ctx = { playState, manualLyricsCache, trackOffsets: new Map(), persistState() {}, broadcastState() {} };
+  module.exports(io, { on: (evt, fn) => handlers.set(evt, fn) }, ctx);
   return {
-    events, entries, playState, writes, manualLyricsCache, romanizing, release, searching, releaseSearch,
+    io, ctx, packets, events, entries, playState, writes, manualLyricsCache, romanizing, release, searching, releaseSearch,
     upgrade: () => new Promise((resolve) => handlers.get('library:upgrade-word-lyrics')({ id: 'song' }, resolve)),
     manual: (trackId, text = '主播手動選擇') => handlers.get('lyrics:manual')({
       trackId, lyrics: '[00:00.00]' + text, lyricsType: 'lrc',
@@ -161,3 +166,57 @@ test('generated plain-text upgrade responses neither update timed tracks nor fla
     }
   }
 });
+
+
+for (const state of ['live', 'empty player', 'other song', 'shared library lyrics', 'player manual lyrics']) {
+  test(`late word upgrade keeps the projected lyric source correct: ${state}`, async () => {
+    const { createPlayerMode } = require('../server/services/player-mode');
+    const { CONTROL_ROOM, READ_ONLY_ROOM } = require('../server/utils/socket-broadcast');
+    const f = fixture({ pauseSearch: true, captureRooms: true });
+    for (const entry of f.entries.values()) Object.assign(entry, { filename: entry.id + '.wav', lyrics: '[00:00.00]歌う' });
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'word-upgrade-projection-'));
+    const player = createPlayerMode({
+      io: f.io, ctx: f.ctx, dataDir, downloadsDir: dataDir,
+      libraryStore: { getEntry: id => f.entries.get(id), audioExists: () => true },
+      getLyricsEngine: () => ({ parseByType: () => [] }),
+      getRomanizer: () => ({ needsRomanization: () => false }),
+    });
+    f.ctx.playerMode = player;
+    let projected = false;
+    f.ctx.setReadOnlyProjection = projection => { projected = !!projection; };
+    f.ctx.isReadOnlyProjected = () => projected;
+    try {
+      const upgrading = f.upgrade();
+      await f.searching;
+      if (state !== 'live') assert.equal(player.setMode('player').ok, true);
+      if (state !== 'live' && state !== 'empty player') {
+        const key = state === 'other song' ? 'lib:other' : 'lib:song';
+        assert.equal(player.playNow({ key }).ok, true);
+        assert.equal(player.start(key).ok, true);
+        if (state === 'player manual lyrics') {
+          assert.equal(player.setLyrics(key, { lyrics: '[00:00.00]別の歌詞', source: 'manual' }).ok, true);
+        }
+      }
+      f.packets.length = 0;
+      f.releaseSearch();
+      await f.romanizing;
+      f.release(false);
+      assert.equal((await upgrading).status, 'upgraded');
+      assert.equal(f.entries.get('song').lyrics, providerLyrics);
+      assert.equal(f.playState.currentTrack.lyrics, providerLyrics);
+      const updates = f.packets.filter(message => message.event === 'lyrics:updated');
+      assert.equal(updates.filter(message => message.room == null || message.room === CONTROL_ROOM).length, 1);
+      const readOnly = updates.filter(message => message.room == null || message.room === READ_ONLY_ROOM);
+      assert.equal(readOnly.length, state === 'live' || state === 'shared library lyrics' ? 1 : 0);
+      if (readOnly.length) {
+        assert.equal(readOnly[0].payload.trackId, 'song');
+        assert.equal(readOnly[0].payload.lyrics, providerLyrics);
+      }
+    } finally {
+      f.releaseSearch();
+      f.release(false);
+      player.saveNow();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+}

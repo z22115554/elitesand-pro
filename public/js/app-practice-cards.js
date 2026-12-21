@@ -1006,9 +1006,10 @@
       btn.type = 'button';
       btn.setAttribute('aria-pressed', filters[filterKey] === key ? 'true' : 'false');
       btn.addEventListener('click', () => {
+        const changed = filters[filterKey] !== key;
         filters[filterKey] = key;
         for (const item of bar.children) item.setAttribute('aria-pressed', item === btn ? 'true' : 'false');
-        onSelect();
+        onSelect(changed);
       });
       bar.appendChild(btn);
     }
@@ -1154,15 +1155,19 @@
     }
 
     const listHost = el('div', 'pc-body');
-    const series = renderSeriesFilterBar(engine, 'collection', paintList);
+    // Reselecting the current series should keep any pages already loaded by the user.
+    const series = renderSeriesFilterBar(engine, 'collection', (changed) => {
+      if (changed) paintList();
+    });
     const count = el('span', 'pc-summary-stat');
     count.setAttribute('role', 'status');
     const clear = makeBtn(t('clearFilters'), () => {
-      Object.assign(filters, { search: '', grade: '', best: false, collection: 'all' });
+      Object.assign(filters, { search: '', grade: '', best: false });
       search.value = gradeSel.value = '';
       bestBtn.setAttribute('aria-pressed', 'false');
       bestBtn.classList.remove('pc-filter-active');
-      series.querySelector('button').click();
+      if (filters.collection === 'all') paintList();
+      else series.querySelector('button').click();
       search.focus({ preventScroll: true });
     }, 'btn btn-sm btn-ghost');
     root.append(el('div', 'pc-collection-tools', series, count, clear), listHost);
@@ -1864,7 +1869,7 @@
   }
 
   // ⑥ 試抽（完整調整表單＋3D 互動預覽）
-  async function renderDemoPage(root, engine, state, h) {
+  async function renderDemoPage(root, engine, state, h, isCurrent) {
     if (!demoState.stats) demoState.stats = engine.detailsFromTotal(demoState.score, demoState.song);
     const activeProfile = (state.profiles || []).find((p) => p.id === state.settings.profileId);
     if (!demoState.initializedSinger) {
@@ -1872,10 +1877,13 @@
       demoState.initializedSinger = true;
     }
     if (!demoState.customArt && activeProfile?.assetId) {
+      let resolved;
       try {
-        const resolved = await engine.resolvePortrait(activeProfile, h.meta.catalogue[demoState.designIdx].code, asset);
-        if (resolved) demoState.customArt = { ...resolved, overrides: activeProfile.overrides, signature: activeProfile.signature, name: activeProfile.name };
+        resolved = await engine.resolvePortrait(activeProfile, h.meta.catalogue[demoState.designIdx].code, asset);
       } catch (_) { /* 退回內建立繪 */ }
+      // The local portrait can finish after the page that requested it was replaced.
+      if (!isCurrent()) return;
+      if (resolved) demoState.customArt = { ...resolved, overrides: activeProfile.overrides, signature: activeProfile.signature, name: activeProfile.name };
     }
 
     // 左欄表單元件
@@ -2238,12 +2246,15 @@
       layoutHistory = window.PreviewLayout?.createHistory
         ? window.PreviewLayout.createHistory(50)
         : {
-            _s: [], _i: -1,
-            push(v) { this._s = this._s.slice(0, this._i + 1); this._s.push(v); this._i = this._s.length - 1; },
-            canUndo() { return this._i > 0; },
-            canRedo() { return this._i >= 0 && this._i < this._s.length - 1; },
-            undo() { return this.canUndo() ? this._s[--this._i] : null; },
-            redo() { return this.canRedo() ? this._s[++this._i] : null; },
+            entries: [], cursor: 0,
+            push(entry) {
+              this.entries = [...this.entries.slice(0, this.cursor), entry].slice(-50);
+              this.cursor = this.entries.length;
+            },
+            canUndo() { return this.cursor > 0; },
+            canRedo() { return this.cursor < this.entries.length; },
+            undo() { return this.canUndo() ? { value: this.entries[--this.cursor].before } : null; },
+            redo() { return this.canRedo() ? { value: this.entries[this.cursor++].after } : null; },
           };
     }
 
@@ -2273,28 +2284,30 @@
 
     const readoutEl = el('p', 'pc-section-sub', '');
 
-    const undoBtn = makeBtn(t('layoutUndo'), () => {
-      const prev = layoutHistory.undo();
-      if (!prev) return;
-      Object.assign(cur, prev);
-      syncVisuals();
-      commitToServer(cur, true);
-    }, 'btn btn-sm btn-ghost');
+    function historyButton(label, step) {
+      const button = el('button', 'btn btn-sm btn-ghost', t(label));
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        const change = layoutHistory[step]();
+        if (!change) return;
+        Object.assign(cur, change.value);
+        syncVisuals();
+        commitToServer(cur, true);
+      });
+      return button;
+    }
+    const undoBtn = historyButton('layoutUndo', 'undo');
+    const redoBtn = historyButton('layoutRedo', 'redo');
 
-    const redoBtn = makeBtn(t('layoutRedo'), () => {
-      const next = layoutHistory.redo();
-      if (!next) return;
-      Object.assign(cur, next);
-      syncVisuals();
-      commitToServer(cur, true);
-    }, 'btn btn-sm btn-ghost');
+    function rememberPosition(before) {
+      layoutHistory.push({ scope: 'practice-card-layout', before, after: { ...cur } });
+    }
 
     const applyPreset = (x, y, scale) => {
       const before = { ...cur };
       cur.x = x; cur.y = y; cur.scale = scale;
       if (!samePos(before, cur)) {
-        if (!layoutHistory.canUndo()) layoutHistory.push(before);
-        layoutHistory.push({ ...cur });
+        rememberPosition(before);
       }
       syncVisuals();
       commitToServer(cur, true);
@@ -2417,8 +2430,7 @@
       });
       range.addEventListener('change', () => {
         if (dragStart && !samePos(dragStart, cur)) {
-          if (!layoutHistory.canUndo()) layoutHistory.push(dragStart);
-          layoutHistory.push({ ...cur });
+          rememberPosition(dragStart);
         }
         dragStart = null;
         syncVisuals();
@@ -2563,8 +2575,7 @@
       gesture = null;
       clearGuides();
       if (!samePos(orig, cur)) {
-        if (!layoutHistory.canUndo()) layoutHistory.push(orig);
-        layoutHistory.push({ ...cur });
+        rememberPosition(orig);
         commitToServer(cur, true);
       }
       syncVisuals();
@@ -2596,8 +2607,7 @@
       cur.x = round1(clampVal(cur.x + dx, -50, 50));
       cur.y = round1(clampVal(cur.y + dy, -50, 50));
       if (!samePos(orig, cur)) {
-        if (!layoutHistory.canUndo()) layoutHistory.push(orig);
-        layoutHistory.push({ ...cur });
+        rememberPosition(orig);
         syncVisuals();
         commitToServer(cur, true);
       }
@@ -2661,7 +2671,7 @@
         reload: () => renderActivePage({ forceState: true }),
         edit(id) { editingPoolPortrait = true; editingProfileId = id; selectPage('profiles').catch(notify); },
       });
-      else if (activePage === 'demo') await renderDemoPage(body, engine, state, h);
+      else if (activePage === 'demo') await renderDemoPage(body, engine, state, h, () => token === renderToken && viewActive);
       else if (activePage === 'layout') renderLayoutPage(body, engine, state, h);
       else if (activePage === 'shows') await renderShowsPage(body, engine, token);
     } catch (err) {

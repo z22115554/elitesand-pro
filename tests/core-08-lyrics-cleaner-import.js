@@ -746,6 +746,30 @@ test('本地音檔上傳：檔名先還原 UTF-8 再自動拆歌手/歌名，不
   eq(parsed.title, '稻香');
 });
 
+test('明確的 Subtitle 歌名不被當成字幕標記；真正的標記照舊清理', () => {
+  const processor = require('../server/services/audio-processor');
+  const artist = 'Official髭男dism';
+  for (const title of ['Subtitle', 'Subtitle [Official Audio]']) {
+    const id = processor.parseFilename(artist + ' - ' + title + '.wav');
+    eq(id.title, 'Subtitle');
+    eq(id.artist, artist);
+  }
+  const structured = processor.resolveTrackIdentity({
+    title: 'Uninformative upload', track: 'Subtitle', artist,
+  });
+  eq(structured.title, 'Subtitle');
+  eq(structured.artist, artist);
+  eq(processor.resolveTrackIdentity({ title: 'Subtitle', channel: artist + ' - Topic' }).title, 'Subtitle');
+  for (const suffix of [' (Subtitle)', ' (Subtitles)', ' Subtitle', ' Subtitles', ' CC', ' (中文字幕)']) {
+    const id = processor.parseVideoTitle(artist + ' - Pretender' + suffix);
+    eq(id.title, 'Pretender');
+    eq(id.artist, artist);
+  }
+  eq(processor.parseVideoTitle('Unrecognized posting - Subtitle').title, 'Unrecognized posting');
+  eq(processor.parseVideoTitle('Aimer - Accept').title, 'Accept');
+  eq(processor.parseVideoTitle('Aimer - Success').title, 'Success');
+});
+
 test('真實／伴奏標題基準：歌名與歌手正確率皆至少 95%', () => {
   const cases = require('./title-parser-cases');
   const normalizeIdentity = (value) => String(value || '')

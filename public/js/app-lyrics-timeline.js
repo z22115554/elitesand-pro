@@ -183,6 +183,7 @@
     if (delta && ltDrafts.has(id)) ltDrafts.set(id, LWT().shiftDraft(ltDrafts.get(id), delta));
     updateTimelineTime(id);
     if (id === ltOpenId) renderWordArea();
+    else syncOpenWordScale();
   }
 
   // ─── 播放器 ───
@@ -302,19 +303,44 @@
     }
     area.innerHTML = `
       <div class="lt-wbar" aria-hidden="true"></div>
-      <div class="lt-wscale"><span>${escapeHtml(T('lyricsTimeline.scaleStart'))}</span><span>${escapeHtml(T('lyricsTimeline.seconds', { s: ((end - start) / 1000).toFixed(2) }))}</span></div>
+      <div class="lt-wscale"><span>${escapeHtml(T('lyricsTimeline.scaleStart'))}</span><span></span></div>
       <div class="lt-chips">${chips}</div>
       ${tools}`;
 
-    // 比例條：寬度用 JS 設（面板 HTML 不寫 inline style）
+    renderWordScale(area, draft, end);
+    if (typeof window !== 'undefined' && window.NewBadges && typeof window.NewBadges.scan === 'function') window.NewBadges.scan(area);
+    tickWordArea();
+  }
+
+  function syncOpenWordScale() {
+    if (ltOpenId < 0 || !rowById(ltOpenId)) return;
+    const area = dom.ltRows.querySelector('.lt-words');
+    if (!area) return;
+    const draft = ltTap ? ltTap.state.draft : draftFor(ltOpenId);
+    const end = displayEnd(ltOpenId, draft);
+    if (Number(area.dataset.scaleEnd) === end) return;
+    // An adjacent row changed the inferred end. Keep the word tools and chips
+    // intact so a click following text-input blur still reaches its button.
+    renderWordScale(area, draft, end);
+    tickWordArea();
+  }
+
+  // 比例條：寬度用 JS 設（面板 HTML 不寫 inline style）
+  function renderWordScale(area, draft, end) {
+    area.dataset.scaleEnd = String(end);
+    const start = draft.lineTime;
+    const units = draft.units;
+    const tapNext = ltTap ? ltTap.state.next : -1;
+    area.querySelector('.lt-wscale span:last-child').textContent = T('lyricsTimeline.seconds', { s: ((end - start) / 1000).toFixed(2) });
     const bar = area.querySelector('.lt-wbar');
+    const segments = document.createDocumentFragment();
     const span = Math.max(1, end - start);
     const segClass = (k) => (ltTap ? (k < tapNext ? 'is-done' : '') : (k === ltSelWord ? 'is-sel' : ''));
     const addSeg = (from, to, cls) => {
       const seg = document.createElement('div');
       seg.className = `lt-wseg ${cls || ''}`.trim();
       seg.style.width = `${Math.max(0, (to - from) / span * 100)}%`;
-      bar.appendChild(seg);
+      segments.appendChild(seg);
     };
     let lastSet = -1;
     units.forEach((u, k) => { if (Number.isFinite(u.start)) lastSet = k; });
@@ -333,12 +359,10 @@
       addSeg(units[lastSet].start, units[lastSet].start + step, segClass(lastSet));
       for (let k = lastSet + 1; k < units.length; k++) addSeg(0, step, 'is-gap');
     }
-    const head = document.createElement('div');
+    const head = bar.querySelector('.lt-whead') || document.createElement('div');
     head.className = 'lt-whead';
     head.hidden = true;
-    bar.appendChild(head);
-    if (typeof window !== 'undefined' && window.NewBadges && typeof window.NewBadges.scan === 'function') window.NewBadges.scan(area);
-    tickWordArea();
+    bar.replaceChildren(segments, head);
   }
 
   // 重畫之後把焦點放回選中的字（拆開／合併會整塊重畫，按鈕本身已經不在了）
@@ -418,7 +442,12 @@
     const id = ltTap.id;
     const res = LWT().tapStamp(ltTap.state, stampTime(event));
     if (!res.accepted) return;
-    if (res.first) setLineTime(id, Math.max(0, Math.round(ltTap.state.draft.lineTime)));
+    if (res.first) {
+      // Show the first tap without shifting the pre-tap draft. If all taps
+      // are undone, that draft must still be usable when tap-along exits.
+      lineOf(id).time = Math.max(0, Math.round(ltTap.state.draft.lineTime));
+      updateTimelineTime(id);
+    }
     if (res.finished) { exitTap(true); return; }
     renderWordArea();
   }
@@ -607,6 +636,7 @@
         replaceRow(id);
         rowEl(id)?.querySelector('[data-lt-undel]')?.focus();
       } else rowEl(id)?.remove();
+      syncOpenWordScale();
       return;
     }
     const { rows, row } = LWT().insertRow(ltRowsData, id, action === 'above' ? 'above' : 'below', ltNextId++);
@@ -621,6 +651,7 @@
       const after = ref.nextElementSibling && ref.nextElementSibling.classList.contains('lt-words') ? ref.nextElementSibling : ref;
       after.after(el);
     }
+    syncOpenWordScale();
     el.scrollIntoView({ block: 'nearest' });
     startTextEdit(row.id);
   }
@@ -630,10 +661,12 @@
     ltDrafts.delete(id);
     ltStale.delete(id);
     rowEl(id)?.remove();
+    syncOpenWordScale();
   }
   function undoDelete(id) {
     ltRowsData = LWT().restoreRow(ltRowsData, id);
     replaceRow(id);
+    syncOpenWordScale();
     rowEl(id)?.querySelector('[data-lt-more]')?.focus();
   }
 
@@ -698,7 +731,41 @@
   if (dom.btnLyricsTimeline) dom.btnLyricsTimeline.addEventListener('click', openLyricsTimeline);
   if (dom.ltCancel) dom.ltCancel.addEventListener('click', closeLyricsTimeline);
   if (dom.ltClose) dom.ltClose.addEventListener('click', closeLyricsTimeline);
-  if (dom.ltModal) dom.ltModal.addEventListener('click', (e) => { if (e.target === dom.ltModal) closeLyricsTimeline(); });
+  function hasUncommittedTimelineInput() {
+    const input = document.activeElement;
+    if (!input || !dom.ltRows?.contains(input)) return false;
+    const row = input.closest('.lt-row');
+    const line = row && lineOf(Number(row.dataset.idx));
+    if (!line) return false;
+    if (input.classList.contains('lt-text-input')) return input.value !== line.text;
+    return input.classList.contains('lt-time')
+      && input.value !== msToClock(line.time) && clockToMs(input.value) !== line.time;
+  }
+
+  function hasTimelineDraft() {
+    if (!ltRowsData) return false;
+    if (hasUncommittedTimelineInput() || ltTap?.state.history.length) return true;
+    const lib = LWT();
+    if (!lib) return ltRowsData.some((row) => row.line.time !== row.orig?.time);
+    if (lib.rowsChanged(ltRowsData)) return true;
+    // An incomplete word draft may not yet have changed the serialized line.
+    for (const [id, draft] of ltDrafts) {
+      const line = lineOf(id);
+      if (line && !lib.draftComplete(draft)
+          && JSON.stringify(draft) !== JSON.stringify(lib.makeDraft(line))) return true;
+    }
+    return false;
+  }
+
+  if (dom.ltModal) {
+    dom.ltModal.addEventListener('pointerdown', (e) => {
+      // Preserve an in-progress edit before the backdrop can blur the field.
+      if (e.target === dom.ltModal && hasUncommittedTimelineInput()) e.preventDefault();
+    });
+    dom.ltModal.addEventListener('click', (e) => {
+      if (e.target === dom.ltModal && !hasTimelineDraft()) closeLyricsTimeline();
+    });
+  }
 
   if (dom.ltRows) {
     // 事件委派：手動輸入時間、±0.1s 微調、「設為目前時間」（用目前播放位置，扣掉目前 offset 換算回原始時間軸）

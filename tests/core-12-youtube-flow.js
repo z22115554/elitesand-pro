@@ -282,6 +282,29 @@ testAsync('多來源一致：至少兩票才確認原唱', async () => {
   const result = await LyricsEngine.resolveOriginalArtist('Test', 0, [async () => 'Aimer', async () => 'Aimer', async () => 'Other'], 100);
   eq(result.artist, 'Aimer'); ok(result.confidence >= 0.8);
 });
+
+testAsync('原唱反查逾時仍保留已取得的兩票共識，不等遲到的第三票', async () => {
+  let lateReply;
+  const late = new Promise((resolve) => { lateReply = resolve; });
+  const result = await LyricsEngine.resolveOriginalArtist('測試曲', 100,
+    [async () => '虛構樂團', async () => '虚构乐团', () => late], 30);
+  ok(result);
+  eq(result.artist, '虛構樂團');
+  eq(result.confidence, 0.82);
+  eq(result.candidates.length, 1);
+  lateReply('遲到的另一位歌手');
+  await Promise.resolve();
+  eq(result.candidates.length, 1);
+});
+
+testAsync('原唱反查逾時時，只有一票或兩票不同仍不自動填入', async () => {
+  const stayPending = () => new Promise(() => {});
+  eq(await LyricsEngine.resolveOriginalArtist('測試曲', 100,
+    [async () => '甲', stayPending, stayPending], 30), null);
+  eq(await LyricsEngine.resolveOriginalArtist('測試曲', 100,
+    [async () => '甲', async () => '乙', stayPending], 30), null);
+});
+
 testAsync('同一 video ID 同時請求只執行一次', async () => {
   const original = AudioProcessor._processYouTube; let calls = 0;
   AudioProcessor._processYouTube = async () => { calls++; await new Promise(r => setTimeout(r, 30)); return { id: 'zzTEST00001', title: 'x' }; };

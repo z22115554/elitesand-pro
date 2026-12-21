@@ -772,11 +772,15 @@ class LyricsEngine {
         return rows?.[0]?.singer?.[0]?.name || '';
       },
     ];
-    const tasks = (resolvers || defaults).slice(0, 3).map(fn => Promise.resolve().then(fn).catch(() => ''));
+    const lookups = (resolvers || defaults).slice(0, 3);
+    // Preserve votes recorded before the existing deadline in their original source order.
+    const values = lookups.map(() => '');
+    const tasks = lookups.map((fn, index) => Promise.resolve().then(fn).catch(() => '').then(value => {
+      values[index] = value;
+    }));
     let timer;
-    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), timeoutMs); });
-    const values = await Promise.race([Promise.all(tasks), timeout]).finally(() => clearTimeout(timer));
-    if (!values) return null;
+    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); });
+    const complete = await Promise.race([Promise.all(tasks).then(() => true), timeout]).finally(() => clearTimeout(timer));
     // 投票前把繁簡當成同一個名字：LRCLIB 常回繁體（周杰倫）、網易雲／QQ 回簡體（周杰伦），
     // 不合併的話三個來源明明都說是同一個人，也湊不到兩票。名字有繁體寫法就用繁體那個。
     const normalize = v => simplifiedToTraditional(String(v || "").normalize("NFKC")).toLowerCase().replace(/[\s._-]+/g, "");
@@ -790,7 +794,7 @@ class LyricsEngine {
     }
     const candidates = [...groups.values()].sort((a, b) => b.count - a.count);
     if (candidates[0]?.count >= 2) return { artist: candidates[0].artist, confidence: candidates[0].count === 3 ? 0.95 : 0.82, candidates: candidates.map(x => x.artist) };
-    return { artist: '', confidence: 0, candidates: candidates.map(x => x.artist) };
+    return complete ? { artist: '', confidence: 0, candidates: candidates.map(x => x.artist) } : null;
   }
 
   /**

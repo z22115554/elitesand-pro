@@ -6,6 +6,8 @@
  * 要新增干擾詞或歌手，改這個檔案就好。
  */
 
+const CAPTION_NOISE = /\(?\s*(中文字幕|中文歌詞|日文字幕|英文字幕|繁體中文|简体中文|\bCC\b|\bSubtitles?\b)\s*\)?/gi;
+
 // ─── 標題解析干擾詞過濾表 ───
 const NOISE_PATTERNS = [
   // 結尾的 hashtag（「晴天 - 周杰倫 #shorts #jaychou」）：要帶字母才算，「We Are #1」的 #1 不動。
@@ -43,7 +45,7 @@ const NOISE_PATTERNS = [
   /\(?\s*Music\s*Video\s*\)?/gi,
   // 語言/字幕相關
   // CC／Subtitle 必須是完整單字：舊版 Accept 會被砍成 Aept、Success 變 Suess。
-  /\(?\s*(中文字幕|中文歌詞|日文字幕|英文字幕|繁體中文|简体中文|\bCC\b|\bSubtitles?\b)\s*\)?/gi,
+  CAPTION_NOISE,
   // 發行相關
   /\(?\s*(新曲|\bNew\s*Release\b|\bLatest\b)\s*\)?/gi,
   // 音質/格式行銷字樣：轉貼/合輯頻道常見（例：「張宇 傘下 無損音樂FLAC 純享」），不屬於正式
@@ -86,6 +88,16 @@ const NOISE_PATTERNS = [
   // 清理殘留的空括號
   /\(\s*\)/g,
 ];
+
+function stripVideoTitleNoise(value, keepLiteralSubtitle = false) {
+  let cleaned = value;
+  for (const pattern of NOISE_PATTERNS) {
+    if (keepLiteralSubtitle && pattern === CAPTION_NOISE) continue;
+    // Preserve the word boundary when a noise token was between two words.
+    cleaned = cleaned.replace(pattern, ' ');
+  }
+  return cleaned;
+}
 
 // 括號組整組清除／修復：NOISE_PATTERNS 是「逐個詞」比對，一個括號裡塞兩個以上宣傳詞時
 // 只會咬掉其中一個，剩下半組括號就變成尾綴垃圾（'I miss you more 版)'、'(Eng/Rom/Han'
@@ -411,6 +423,7 @@ function looksLikeArtist(value, { strict = false } = {}) {
 
 module.exports = {
   NOISE_PATTERNS,
+  stripVideoTitleNoise,
   stripNoiseBracketGroups,
   repairBrackets,
   PROMO_TAIL,

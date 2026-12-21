@@ -556,11 +556,15 @@
   /** 一個單位實際唱到哪裡（絕對毫秒）：跟 commitDraft 算結尾的規則一樣 */
   function unitEffectiveEnd(draft, i, ctx) {
     const u = draft.units[i];
-    const hasNext = i + 1 < draft.units.length;
-    if (hasNext && finite(u.endAbs) && u.endAbs > u.start) return { end: u.endAbs, fallback: false };
+    const fixedEnd = i + 1 < draft.units.length && finite(u.endAbs) && u.endAbs > u.start ? u.endAbs : null;
     for (let k = i + 1; k < draft.units.length; k++) {
-      if (finite(draft.units[k].start)) return { end: Math.max(u.start, draft.units[k].start - (finite(u.tailGap) ? u.tailGap : 0)), fallback: false };
+      const nextStart = draft.units[k].start;
+      if (!finite(nextStart)) continue;
+      // Match commitDraft: a fixed word end cannot extend past the next known start.
+      const end = fixedEnd == null ? nextStart - (finite(u.tailGap) ? u.tailGap : 0) : Math.min(fixedEnd, nextStart);
+      return { end: Math.max(u.start, end), fallback: false };
     }
+    if (fixedEnd != null) return { end: fixedEnd, fallback: false };
     if (finite(draft.end) && draft.end >= u.start) return { end: draft.end, fallback: false };
     return { end: fallbackEnd(u.start, ctx && ctx.nextLineTime, ctx && ctx.line), fallback: true };
   }

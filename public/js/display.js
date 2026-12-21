@@ -581,9 +581,11 @@
   // 跳轉
   SocketClient.on('play:seek', (time) => {
     if (typeof time !== 'number' || !isFinite(time)) return;
+    // Capture the previous authoritative clock before applying an explicit seek.
+    const pausedFromMs = isControllerPlaying === false && !previewSampleActive ? syncTimeMs : undefined;
     syncTimeMs = Math.max(0, time) * 1000;
     lastSyncTimestamp = performance.now();
-    KaraokeEngine.update(syncTimeMs); // 立即重繪到新位置（含暫停時）
+    KaraokeEngine.update(syncTimeMs, { pausedSeekFromMs: pausedFromMs });
     updateProgressBar(syncTimeMs);
     hideMetronome();
     // 暫停時不執行播放動畫幀，仍要採用跳轉落點所在段落。
@@ -763,12 +765,17 @@
 
   // 曲名／演出者給模板用（燈牌的下緣銘牌、間奏跑馬）。走 body.dataset 沿用既有慣例，
   // 模板不必自己去接 socket；沒有曲目時清掉，銘牌會整條隱藏。
-  function syncTrackMetaDataset(track) {
+  function syncTrackLabelDataset(track) {
     const title = track && typeof track.title === 'string' ? track.title.slice(0, 80) : '';
     const artist = track && typeof track.artist === 'string' ? track.artist.slice(0, 60) : '';
-    if (window.DisplayAudioViz) window.DisplayAudioViz.setTrack(track);
     if (title) document.body.dataset.lbTitle = title; else delete document.body.dataset.lbTitle;
     if (artist) document.body.dataset.lbArtist = artist; else delete document.body.dataset.lbArtist;
+    return { title, artist };
+  }
+
+  function syncTrackMetaDataset(track, label) {
+    if (window.DisplayAudioViz) window.DisplayAudioViz.setTrack(track);
+    const { title, artist } = label || syncTrackLabelDataset(track);
     if (KaraokeEngine.setTrackMeta) {
       KaraokeEngine.setTrackMeta(track ? {
         id: track.id != null ? String(track.id) : '',
@@ -1199,6 +1206,9 @@
     if (typeof state.metronomeEnabled === 'boolean') {
       metronomeEnabled = state.metronomeEnabled;
     }
+    // The Lightboard plate reads these names in the existing settings render.
+    // Keep the playback metadata/lyric handling below in its original order.
+    const trackLabel = state.currentTrack && syncTrackLabelDataset(state.currentTrack);
     // An unrelated playlist/transport snapshot also carries settings. Don't
     // remount the base template while an unchanged section override is showing,
     // especially when paused and there will be no animation frame to restore it.
@@ -1209,7 +1219,7 @@
     // 同步當前歌曲（僅在沒有歌詞時恢復）
     if (state.currentTrack) {
       currentTrackData = state.currentTrack;
-      syncTrackMetaDataset(currentTrackData);
+      syncTrackMetaDataset(currentTrackData, trackLabel);
 
       if (typeof state.currentTrack.offset === 'number') {
         currentOffsetMs = state.currentTrack.offset;
@@ -1265,6 +1275,7 @@
       metronomeEnabled = state.metronomeEnabled;
     }
 
+    const trackLabel = state.currentTrack && syncTrackLabelDataset(state.currentTrack);
     // 套用持久化的歌詞外觀/位置設定（OBS 重載 / 重開程式時還原，否則會退回預設）
     if (state.lyricSettings && typeof state.lyricSettings === 'object') {
       applyLyricSettings(state.lyricSettings);
@@ -1273,7 +1284,7 @@
     // 當前歌曲 + 歌詞
     if (state.currentTrack) {
       currentTrackData = state.currentTrack;
-      syncTrackMetaDataset(currentTrackData);
+      syncTrackMetaDataset(currentTrackData, trackLabel);
 
       if (typeof state.currentTrack.offset === 'number') {
         currentOffsetMs = state.currentTrack.offset;

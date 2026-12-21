@@ -44,6 +44,7 @@ const TwitchReplySettings = (() => {
   ]);
 
   const REPLY_DEFINITIONS = Object.freeze([
+    { key: 'requestProcessing', group: 'received', label: '點歌查詢中', defaultEnabled: false, defaultTemplate: '正在查詢你的點歌，請稍候，不用重複送出。' },
     { key: 'received', group: 'received', label: '收到點歌、等待確認', defaultEnabled: true, defaultTemplate: '已收到你的點歌（編號 #{requestId}），等待主播確認：{title}' },
     { key: 'importSuccess', group: 'received', label: '成功匯入', defaultEnabled: true, defaultTemplate: '點歌成功：{title}（{position}）' },
     { key: 'currentSong', group: 'received', label: '目前歌曲', defaultEnabled: true, defaultTemplate: '目前播放：{currentTitle} — {currentArtist}' },

@@ -7,6 +7,7 @@ const vm = require('vm');
 const Calibration = require('../public/js/practice/practice-calibration');
 const Fx = require('../public/js/practice/practice-fx');
 const Scoring = require('../public/js/practice/practice-scoring');
+const PracticeClock = require('../public/js/practice-clock');
 const env = (overrides) => ({ micId: 'mic-a', outputId: 'speakers-a', sampleRate: 48000, contextSampleRate: 48000, ...overrides });
 
 test('profiles isolate actual input, output route and both sample rates; legacy global values are not migrated', () => {
@@ -187,14 +188,14 @@ function panel(options = {}) {
   let onPlayback, engineOptions;
   const sent = [], revealed = [], take = { restarts: 0 };
   const engine = { style: { ...Fx.STYLE_DEFAULT }, getStyle() { return this.style; }, setStyle(s) { Object.assign(this.style, s); },
-    getStats: () => ({ unscorable: false, scoreTarget: null, tiers: {}, techCount: {}, ratings: [] }), getGuide: () => null,
+    getStats: () => ({ unscorable: false, scoreTarget: null, tiers: {}, techCount: {}, ratings: [] }), getGuide: () => null, setGuide() {}, setKey() {},
     setPlaying() {}, resetInput() {}, startNewPass() { take.restarts++; }, pitch() {}, songTime: () => 0 };
   Object.assign(win, { PracticeCalibration: Calibration, PracticeFx: Fx, location: { origin: 'https://example.invalid' },
     I18n: { t: (key) => key }, AppShared: { subscribePracticePlayback(fn) { onPlayback = fn; fn(playback); }, subscribePracticePlaybackBoundary() {} } });
   const scope = { window: win, navigator: { mediaDevices: media }, document: { getElementById: get, createElement: element, addEventListener() {}, dispatchEvent: (e) => { revealed.push(e); return true; } },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
     localStorage: { getItem: (key) => store.get(key) || null, setItem: (key, value) => store.set(key, value) },
-    PracticeScoring: Scoring, PracticeEngine: { createPracticeEngine: (opts) => { engineOptions = opts; return engine; } }, URL,
+    PracticeClock, PracticeScoring: Scoring, PracticeEngine: { createPracticeEngine: (opts) => { engineOptions = opts; return engine; } }, URL,
     SocketClient: { connected: () => true, on() {}, sendWithCallback() {}, send: (event, data) => sent.push({ event, data }) },
     PracticeFeedback: { create: () => ({ finish() {}, cancel() {}, render() {}, playback() {}, reset() {}, refresh() {}, contextChanged() {} }) },
     AudioWorkletNode: class { constructor() { this.port = {}; nodes.push(this); } connect(next) { return next; } disconnect() {} },
@@ -476,4 +477,64 @@ test('only a finished full mic take asks whether the judging was accurate, and o
   assert.equal(p.sent.length, count, 'one answer per take');
   const panelSource = fs.readFileSync(path.join(__dirname, '../public/js/app-practice.js'), 'utf8');
   assert.ok(panelSource.includes('if (s.playing) hideVerdict()'), 'singing again clears the question');
+});
+
+test('keeps A’s finished verdict during stop or unavailable audio, then retires it when B is ready at standby', async () => {
+  const p = panel();
+  const question = p.get('practice-verdict');
+  const a = { id: 'a', entryId: 'a-1', title: 'Synthetic A' };
+  const b = { id: 'b', entryId: 'b-1', title: 'Synthetic B' };
+  const track = (value, valid = true) => p.playback({
+    valid, track: value, playing: false, sourceTime: 0, durationSeconds: 60,
+  });
+  const take = { source: 'mic', score: 90, seconds: 60, scoreMode: 'strict', scope: { type: 'full' } };
+  const verdicts = () => p.sent.filter(item => item.event === 'practice:verdict');
+
+  question.hidden = true;
+  track(a);
+  p.finish(take);
+  assert.equal(question.hidden, false);
+  track(null, false);
+  assert.equal(question.hidden, false, 'natural end or explicit stop may temporarily unload the audio');
+  track(b, false);
+  assert.equal(question.hidden, false, 'a pending or unavailable source is not confirmation of a different loaded song');
+  assert.equal(p.get('practice-heading').textContent, 'Synthetic A');
+  track({ ...a, entryId: 'a-2' });
+  assert.equal(question.hidden, false, 'the same song in another row remains the same practice identity');
+
+  track(b);
+  await flush();
+  assert.equal(p.get('practice-heading').textContent, 'Synthetic B');
+  assert.equal(question.hidden, true, 'A’s verdict is not still offered while B is standing by');
+  question.closest = () => ({ dataset: { verdict: 'accurate' } });
+  await question.fire('click');
+  assert.equal(verdicts().length, 0, 'a late action for A must not be sent under B');
+
+  track(a);
+  assert.equal(question.hidden, true, 'going back does not revive A’s retired verdict');
+  track(b);
+  p.finish({ ...take, score: 82, scoreMode: 'relaxed' });
+  assert.equal(question.hidden, false);
+  await question.fire('click');
+  assert.equal(verdicts().length, 1);
+  assert.equal(verdicts()[0].data.scoreMode, 'relaxed', 'B can submit its own fresh verdict as before');
+});
+
+test('a report click queued for the previous practice result cannot open from the hidden prompt', async () => {
+  const p = panel();
+  const opened = [];
+  p.win.AppFeedback = { openPracticeReport: () => opened.push('open') };
+  const question = p.get('practice-verdict');
+  const report = p.get('practice-verdict-report');
+  p.playback({ valid: true, track: { id: 'a', title: 'Synthetic A' }, durationSeconds: 60, playing: false });
+  p.finish({ source: 'mic', score: 74, seconds: 60, scoreMode: 'strict', scope: { type: 'full' } });
+  question.closest = () => ({ dataset: { verdict: 'inaccurate' } });
+  await question.fire('click');
+  assert.equal(report.hidden, false);
+
+  await report.fire('click');
+  assert.deepEqual(opened, ['open'], 'report is still available for the finished A take');
+  p.playback({ valid: true, track: { id: 'b', title: 'Synthetic B' }, playing: false });
+  await report.fire('click');
+  assert.deepEqual(opened, ['open']);
 });

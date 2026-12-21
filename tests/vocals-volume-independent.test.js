@@ -43,6 +43,158 @@ test('人聲總增益不跟伴奏音量走，只跟靜音狀態', () => {
   for (const a of assignments) assert.match(a, /isVolumeMuted\(\) \? 0 : 1/, a);
 });
 
+
+function playbackVolumeFixture({ desktop = true, native = false, store = new Map(), defaultGain = 0.7 } = {}) {
+  const slice = (from, to) => {
+    const start = src.indexOf(from);
+    const end = src.indexOf(to, start);
+    assert.ok(start >= 0 && end > start);
+    return src.slice(start, end);
+  };
+  const volumeCode = slice('  function updateRangeFill', '  if (dom.normalizationToggle)');
+  const memoryControls = slice("  SocketClient.on('track-volume:update'", '  if (defaultVolumeSlider) {\n    defaultVolumeSlider.addEventListener');
+  const nodes = new Map();
+  const timers = new Map();
+  let nextTimer = 0;
+  function el(id) {
+    if (!nodes.has(id)) {
+      const listeners = new Map();
+      nodes.set(id, {
+        value: '0', style: { setProperty() {} }, classList: { toggle() {} }, dataset: {}, setAttribute() {},
+        addEventListener: (name, cb) => listeners.set(name, cb),
+        dispatchEvent: (event) => listeners.get(event.type)?.(event),
+      });
+    }
+    return nodes.get(id);
+  }
+  const slider = el('volume-slider');
+  const setting = el('per-song-volume-toggle');
+  const state = { playlist: [{ id: 'A', entryId: 'r1', volume: 35 }], currentTrackIndex: 0 };
+  let globalDefault = Number(store.get('vk-volume') ?? defaultGain);
+  const audioPlayer = { volume: globalDefault };
+  const stGain = { gain: { value: globalDefault } };
+  const vocalsMasterGain = { gain: { value: 1 } };
+  const outputs = [], remoteWrites = [];
+  const vm = require('node:vm');
+  const context = vm.createContext({
+    window: {}, document: { getElementById: el }, dom: { volumeSlider: slider }, state,
+    loadedTrackEntryId: 'r1', desktopRouting: desktop, audioPlayer, stGain, vocalsMasterGain, Event,
+    audioProcessorReady: !native,
+    AudioProcessor: {
+      getVolume: () => globalDefault,
+      getDefaultVolume: () => globalDefault,
+      setVolume(value, options) {
+        outputs.push([value, options.remember]);
+        if (options.remember !== false) { globalDefault = value; store.set('vk-volume', String(value)); }
+      },
+    },
+    localStorage: {
+      getItem: (key) => store.get(key), setItem: (key, value) => store.set(key, value),
+      removeItem: (key) => store.delete(key),
+    },
+    SocketClient: {
+      on() {}, send() {},
+      sendWithCallback(name, data) { remoteWrites.push([name, data]); },
+    },
+    setTimeout(fn) { const id = ++nextTimer; timers.set(id, fn); return id; },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  const hooks = vm.runInContext(volumeCode + '\n' + memoryControls
+    + '\n;({ toggleMute, isVolumeMuted, applyTrackVolume });', context);
+  return {
+    store, outputs, remoteWrites,
+    setMode(checked) { setting.checked = checked; setting.dispatchEvent(new Event('change')); },
+    setSlider(value) { slider.value = String(value); slider.dispatchEvent(new Event('input')); },
+    select(id, entryId, remembered) {
+      context.loadedTrackEntryId = entryId;
+      state.playlist = [{ id, entryId, volume: remembered }];
+      hooks.applyTrackVolume(state.playlist[0]);
+    },
+    muted: () => hooks.isVolumeMuted(),
+    toggleMute: () => hooks.toggleMute(),
+    gain: () => ({ slider: Number(slider.value), native: audioPlayer.volume, worklet: stGain.gain.value, vocals: vocalsMasterGain.gain.value }),
+  };
+}
+
+for (const native of [true, false]) {
+  test(`switching off per-song memory preserves explicit mute (${native ? 'native fallback' : 'Web Audio'})`, () => {
+    const f = playbackVolumeFixture({ native });
+    f.select('A', 'r1', 35);
+    f.toggleMute();
+    const oldOutputs = f.outputs.length;
+    assert.equal(f.muted(), true);
+    f.setMode(false);
+    assert.equal(f.muted(), true);
+    assert.equal(f.outputs.length, oldOutputs, 'the settings switch must not write to audio while muted');
+    assert.equal(f.gain().slider, 0);
+    if (native) assert.equal(f.gain().native, 0);
+    assert.equal(f.gain().worklet, 0);
+    assert.equal(f.gain().vocals, 0);
+    assert.equal(f.store.get('vk-per-song-volume'), '0');
+    assert.equal(f.toggleMute(), 35, 'unmuting the same song restores the pre-mute value');
+    assert.equal(f.gain().vocals, 1);
+    f.toggleMute();
+    f.select('B', 'r2', 55);
+    assert.equal(f.muted(), true, 'loading another track while the preference is off cannot unmute');
+    assert.equal(f.toggleMute(), 35, 'the explicit unmute on this play restores the pre-mute value');
+    assert.equal(f.gain().vocals, 1);
+    assert.equal(f.remoteWrites.length, 0, 'the preference switch must not create a per-track volume or overwrite its memory');
+    assert.equal(f.store.has('vk-volume'), false, 'the mute/restore does not change the saved global level');
+    f.setSlider(64);
+    f.select('C', 'r3', 85);
+    assert.equal(f.gain().slider, 64, 'the next track follows the explicit global level while per-song mode is off');
+    f.setMode(true);
+    assert.equal(f.gain().slider, 85, 're-enabling the preference still restores the remembered level');
+  });
+}
+
+test('turning memory on while muted and normal unmuted toggles retain their existing targets', () => {
+  const f = playbackVolumeFixture({ native: true });
+  f.select('A', 'r1', 35);
+  f.setMode(false);
+  assert.equal(f.gain().slider, 70);
+  f.toggleMute();
+  f.setMode(true);
+  assert.equal(f.muted(), true);
+  assert.equal(f.gain().native, 0);
+  assert.equal(f.gain().vocals, 0);
+  assert.equal(f.toggleMute(), 35, 'enabling memory still uses the chosen current track');
+  f.select('B', 'r2', 55);
+  assert.equal(f.gain().slider, 55);
+  f.select('C', 'r3', null);
+  assert.equal(f.gain().slider, 70, 'an unremembered next track still uses the global default');
+  f.setMode(false);
+  f.setSlider(0);
+  assert.equal(f.muted(), false);
+  assert.equal(f.gain().vocals, 1, 'the manual zero slider is not whole-output mute');
+  f.setMode(true);
+  assert.equal(f.muted(), false);
+  assert.equal(f.gain().slider, 0, 'the manual global zero remains the default for the unremembered track');
+  assert.equal(f.gain().vocals, 1);
+  const manualZero = playbackVolumeFixture({ native: true });
+  manualZero.select('A', 'r1', 35);
+  manualZero.setSlider(0);
+  assert.equal(manualZero.muted(), false);
+  assert.equal(manualZero.gain().vocals, 1);
+  manualZero.setMode(false);
+  assert.equal(manualZero.gain().slider, 70, 'a preexisting manual zero does not block the normal unmuted mode switch');
+  assert.equal(manualZero.gain().vocals, 1);
+});
+
+test('the desktop restart keeps the already stored mute intent and its original resume value', () => {
+  const store = new Map();
+  const f = playbackVolumeFixture({ store });
+  f.select('A', 'r1', 35);
+  f.toggleMute();
+  f.setMode(false);
+  assert.equal(f.muted(), true);
+  const restarted = playbackVolumeFixture({ store });
+  assert.equal(restarted.muted(), true);
+  assert.equal(restarted.gain().worklet, 0);
+  assert.equal(restarted.gain().vocals, 0);
+  assert.equal(restarted.toggleMute(), 35);
+});
+
 test('靜音的判斷：按過靜音且拉桿在 0；手動拖拉桿就解除', () => {
   const fn = src.match(/function isVolumeMuted\(\) \{[\s\S]*?\n  \}/);
   assert.ok(fn, '要有 isVolumeMuted()');

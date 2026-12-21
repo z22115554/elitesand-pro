@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
 const { compareVersions } = require('../utils/version-compare');
+const { KNOWN_LYRIC_SOURCES, sanitizeOffsetsBySource } = require('../utils/track-schema');
 const { CURRENT_STATE_SCHEMA_VERSION } = require('./state-migrations');
 
 const BACKUP_FORMAT_VERSION = 1;
@@ -202,6 +203,18 @@ function sanitizeTrackForBackup(raw) {
     }
     clean[field] = stripSecretKeysDeep(val);
   }
+  // 每個既有歌詞來源的使用者偏移是可移轉的設定；不匯出任意來源名稱或非數字值。
+  const sourceOffsets = raw.lyricsOffsetsBySource;
+  if (isPlainObject(sourceOffsets)) {
+    const knownOffsets = {};
+    for (const source of KNOWN_LYRIC_SOURCES) {
+      if (Object.hasOwn(sourceOffsets, source) && Number.isFinite(sourceOffsets[source])) {
+        knownOffsets[source] = sourceOffsets[source];
+      }
+    }
+    const offsets = sanitizeOffsetsBySource(knownOffsets);
+    if (offsets) clean.lyricsOffsetsBySource = stripSecretKeysDeep(offsets);
+  }
   // 明確重置本機分離軌狀態（分離軌屬於本機衍生快取，不進備份包）
   if (Object.prototype.hasOwnProperty.call(raw, 'separationStatus') || raw.vocalsFile || raw.instrumentalFile) {
     clean.vocalsFile = null;
@@ -330,15 +343,20 @@ function extractReferencedFonts(state, clientPrefs) {
   return [...found].sort();
 }
 
-function readJsonSafe(filePath, fsImpl = fs) {
+function readJsonSafe(filePath, fsImpl = fs, onFileReadFailed) {
+  let verifiedFile = false;
+  let text;
   try {
     if (!fsImpl.existsSync(filePath)) return null;
     const stat = fsImpl.lstatSync(filePath);
     if (!stat.isFile() || stat.isSymbolicLink()) return null;
-    return JSON.parse(fsImpl.readFileSync(filePath, 'utf8'));
+    verifiedFile = true;
+    text = fsImpl.readFileSync(filePath, 'utf8');
   } catch (_) {
+    if (verifiedFile) onFileReadFailed?.();
     return null;
   }
+  try { return JSON.parse(text); } catch (_) { return null; }
 }
 
 /** 安全遞迴走訪子目錄（不跟隨 symlink、限制總容量）。 */
@@ -384,7 +402,7 @@ function collectDirectoryFiles(rootDir, { fsImpl = fs, maxBytes = MAX_ASSET_DIR_
 }
 
 /** 收集目前 dataDir 中所有白名單項目（供預覽統計與實際封裝共用）。 */
-function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs, requireLyricRead = false } = {}) {
+function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs, requireLyricRead = false, requireLibraryRead = false } = {}) {
   if (!dataDir) throw new Error('dataDir is required');
   const resolvedDataDir = path.resolve(dataDir);
   const safeClientPrefs = sanitizeClientPrefs(clientPrefs);
@@ -414,7 +432,8 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs, requireLyri
   }
 
   // 2. library.json（剝除分離軌與本機路徑）
-  const rawLibrary = readJsonSafe(path.join(resolvedDataDir, 'library.json'), fsImpl);
+  const rawLibrary = readJsonSafe(path.join(resolvedDataDir, 'library.json'), fsImpl,
+    requireLibraryRead ? failLibraryExport : undefined);
   if (rawLibrary) {
     const sanitized = sanitizeLibraryForBackup(rawLibrary);
     if (sanitized) {
@@ -593,9 +612,15 @@ function failLyricExport(stage) {
   throw err;
 }
 
+function failLibraryExport() {
+  const err = new Error('無法讀取歌曲庫資料，未建立備份檔。請確認資料磁碟可存取後再試。');
+  err.code = 'BACKUP_EXPORT_LIBRARY_READ_FAILED';
+  throw err;
+}
+
 /** 建立換機備份 ZIP Buffer。 */
 function createBackupBuffer({ dataDir, appVersion = '0.0.0', clientPrefs = {}, createdAt = new Date(), fsImpl = fs } = {}) {
-  const plan = collectExportPlan({ dataDir, clientPrefs, fsImpl, requireLyricRead: true });
+  const plan = collectExportPlan({ dataDir, clientPrefs, fsImpl, requireLyricRead: true, requireLibraryRead: true });
   if (plan.overBudgetCategories.length > 0) {
     const err = new Error(`備份超過容量上限（${plan.overBudgetCategories.join('、')}），未產生不完整的備份檔。請保留原始資料，減少這些項目的容量後再試。`);
     err.code = 'BACKUP_EXPORT_CATEGORY_LIMIT';

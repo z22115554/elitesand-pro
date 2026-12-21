@@ -114,3 +114,28 @@ test('preview tells the user the minimum for short title/description, but not fo
   assert.ok(good.data.previewId);
   assert.equal(a.sent.length, 0, 'validation and preview never submit a report');
 });
+
+test('opt-in diagnostics report the classic-script socket status without relying on a window property', async () => {
+  const src = source('public/js/app-feedback.js').replace(/\r/g, '');
+  const start = src.indexOf('  async function collectClientDiagnostics()');
+  const end = src.indexOf('  function ', src.indexOf('  async function attachSpoutDiagnostics(', start) + 4);
+  assert.ok(start >= 0 && end > start);
+  const diagnostics = src.slice(start, end);
+  let connected = true;
+  const fixture = prefix => {
+    const ctx = {
+      navigator: {}, document: { querySelector: () => null }, window: { location: { port: '3000', protocol: 'http:' } },
+      actualStatus: () => connected,
+    };
+    vm.runInNewContext(prefix + diagnostics, ctx);
+    return ctx;
+  };
+  const normal = fixture('const SocketClient = { connected: actualStatus };\n');
+  assert.equal(Object.hasOwn(normal.window, 'SocketClient'), false);
+  assert.equal((await normal.attachSpoutDiagnostics({ type: 'app-error', includeDiagnostics: true })).clientDiagnostics.socketConnected, true);
+  connected = false;
+  assert.equal((await normal.attachSpoutDiagnostics({ type: 'app-error', includeDiagnostics: true })).clientDiagnostics.socketConnected, false);
+  const missing = fixture('');
+  assert.equal((await missing.attachSpoutDiagnostics({ type: 'app-error', includeDiagnostics: true })).clientDiagnostics.socketConnected, null);
+  assert.equal(Object.hasOwn(await normal.attachSpoutDiagnostics({ type: 'app-error', includeDiagnostics: false }), 'clientDiagnostics'), false);
+});

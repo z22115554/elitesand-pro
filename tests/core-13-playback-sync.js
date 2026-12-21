@@ -66,6 +66,39 @@ test('尾奏中暫停才視為唱完：最後一句唱完或接近音訊結尾�
     '暫停時排程收尾、續播時取消：');
 });
 
+test('接近音訊結尾時不能收掉音檔範圍內還未開始或仍在唱的末句', () => {
+  const { isPastLyrics } = require('../public/js/playback-sequence');
+  const lrc = [{ time: 10000, text: '最後一句' }];
+  const cue = [{ ...lrc[0], duration: 1250 }];
+  const krc = [{ ...lrc[0], words: [{ start: 0, duration: 450 }, { start: 750, duration: 500 }] }];
+  const after = (lines, positionMs, offsetMs = 0) => isPastLyrics({ lines, positionMs, offsetMs, durationMs: 12000 });
+  for (const lines of [lrc, cue, krc]) {
+    eq(after(lines, 9000), false, '已到最後五秒，但末句未開始：');
+    eq(after(lines, 10000), false, '剛到明確句首：');
+  }
+  for (const lines of [cue, krc]) {
+    eq(after(lines, 10500), false, '尚未到明確尾點：');
+    eq(after(lines, 11250), true, '剛唱完可收尾：');
+    eq(after(lines, 10500, 900), true, '正偏移時已唱完：');
+    eq(after(lines, 11500, -700), false, '負偏移時仍在唱：');
+    eq(after(lines, 11500, -900), true, '偏移後尾點超出音檔，仍可用原備援：');
+  }
+  eq(after(lrc, 10500), true, '缺句長仍保留尾奏猜測：');
+});
+
+test('只在可播放範圍有明確歌詞時擋近結尾備援，沒詞與錯時碼不擴大', () => {
+  const { isPastLyrics } = require('../public/js/playback-sequence');
+  const at = (lines, positionMs = 9500, offsetMs = 0) => isPastLyrics({ lines, positionMs, offsetMs, durationMs: 12000 });
+  eq(at([]), true);
+  eq(at([{ time: 9500, text: ' ' }, { time: 12000, duration: 80, text: '恰好音檔終點' }]), true);
+  eq(at([{ time: 14000, duration: 1000, text: '超出音檔' }]), true);
+  eq(at([{ time: 8200, duration: 9000, text: '尾點超出音檔' }]), true);
+  eq(at([{ time: 11800, duration: 600, text: '負 offset 使整句超出音檔' }], 10000, -850), true);
+  eq(at([{ time: 12300, text: '正 offset 仍有少許音訊' }], 10500, 700), false);
+  eq(at([{ time: 8200, words: [{ start: -1000, duration: 3000 }], text: '失效的字詞資料' }]), true);
+  eq(at([{ time: 10000, words: [{ start: 1000, duration: 900 }], duration: 450, text: '仍依明確句長' }], 11000), true);
+});
+
 test('尾奏收尾秒數可調：0＝關閉、3～30 秒、預設 8 秒，存伺服器並廣播', () => {
   const sequence = require('../public/js/playback-sequence');
   eq(sequence.OUTRO_PAUSE_FINISH_SEC_DEFAULT, 8);

@@ -20,27 +20,47 @@ export function assertEncodedAudioBytes(bytes) {
 
 export async function readBoundedAudio(response) {
   const advertised = response.headers?.get('content-length');
-  if (advertised !== null && advertised !== undefined) {
-    try { assertEncodedAudioBytes(Number(advertised)); }
+  const advertisedSize = advertised == null ? 0 : Number(advertised);
+  if (advertised != null) {
+    try { assertEncodedAudioBytes(advertisedSize); }
     catch (error) { try { await response.body?.cancel?.(); } catch (_) {} throw error; }
   }
   // An arrayBuffer() fallback would remove the body-size boundary.
   const reader = response.body?.getReader?.();
   if (!reader) throw audioError('invalid_audio', '無法安全讀取音檔，改用 CPU 處理');
   const chunks = [];
+  const coding = response.headers?.get('content-encoding');
+  const hasKnownBodySize = advertisedSize > 0 && (!coding || coding.toLowerCase() === 'identity');
+  let direct = null;
   let size = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      size += value.byteLength;
-      assertEncodedAudioBytes(size);
-      chunks.push(value);
+      const nextSize = size + value.byteLength;
+      assertEncodedAudioBytes(nextSize);
+      // Local audio responses normally know their exact size. Write directly into
+      // the output instead of retaining a song's worth of chunks for a second copy.
+      if (!size && hasKnownBodySize && nextSize > 0 && nextSize <= advertisedSize) {
+        direct = new Uint8Array(advertisedSize);
+      }
+      if (direct && nextSize <= direct.length) {
+        direct.set(value, size);
+      } else {
+        // A length hint never decides how much to read or how many bytes to return.
+        if (direct) {
+          chunks.push(direct.subarray(0, size));
+          direct = null;
+        }
+        chunks.push(value);
+      }
+      size = nextSize;
     }
   } catch (error) {
     try { await reader.cancel(); } catch (_) {}
     throw error;
   } finally { reader.releaseLock(); }
+  if (direct) return size === direct.length ? direct.buffer : direct.slice(0, size).buffer;
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }

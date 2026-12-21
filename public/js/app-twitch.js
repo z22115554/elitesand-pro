@@ -33,7 +33,7 @@
   };
   const formatPoints = (value) => t('twitch.points', { count: formatNumber(value) });
   const serverMessage = (value) => String(value || t('twitch.error.noResponse'));
-  const pending = new Map();
+  let pending = new Map();
   const busy = new Map();
   const dirty = { commands: false, rules: false, blacklist: false, reward: false, replies: false, custom: false };
   let requestSaved = TwitchRequestSettings.getDefaults();
@@ -1803,11 +1803,21 @@
     pending.set(request.requestId, request); renderRequests();
     AppShared.showToast(t('twitch.request.newRequest', { name: request.requester || t('twitch.history.unknownRequester') }), 'info');
   });
-  SocketClient.on('twitch:requests', (requests) => {
-    pending.clear();
-    if (Array.isArray(requests)) requests.forEach((request) => { if (request?.requestId && request.url) pending.set(request.requestId, request); });
+  function applyPendingRequests(requests) {
+    const previous = pending;
+    pending = new Map();
+    if (Array.isArray(requests)) for (const request of requests) {
+      if (!request?.requestId || !request.url) continue;
+      const prior = previous.get(request.requestId);
+      // 入列已完成但結算尚未送達時，重連快照還沒有這個結果；同一筆只重試結算。
+      const sameRequest = prior?.url === request.url && prior.source === request.source
+        && Number.isFinite(request.createdAt) && prior.createdAt === request.createdAt;
+      const retained = sameRequest && request.importResult == null && prior.importResult?.success === true;
+      pending.set(request.requestId, retained ? { ...request, importResult: prior.importResult } : request);
+    }
     renderRequests();
-  });
+  }
+  SocketClient.on('twitch:requests', applyPendingRequests);
   SocketClient.on('twitch:song-request:expired', ({ requestId } = {}) => {
     if (!requestId || !pending.delete(requestId)) return;
     busy.delete(requestId); renderRequests(); AppShared.showToast('有一筆 Twitch 點歌等待過久，已自動取消', 'info');

@@ -732,3 +732,80 @@ test('入口防刷：本機測試沒有 CF-Connecting-IP 時不誤擋，仍交�
   assert.deepEqual(await checkEdgeRateLimit(env, request, 'room1234'), { ok: true });
   assert.equal(calls, 0);
 });
+
+
+test('the live public queue reports a pending save failure once, and a confirmed save resets the notice', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const entries = Object.fromEntries(ids.map(id => [id, { id, title: id, filename: id + '.wav' }]));
+  const history = [], notices = [], normalUpdates = [];
+  let mode = true;
+  const service = makeService({
+    savedPlaylists: makeFakeSavedPlaylists([{ id: 'catalog', trackIds: ids }]),
+    libraryStore: makeFakeLibraryStore(entries),
+    store: {
+      load: () => ({ ...relayStore.emptyState(), publishedPlaylistId: 'catalog' }),
+      save: () => true,
+      savePending(pending) {
+        if (mode === 'throws') throw new Error('synthetic I/O error');
+        if (mode === true) history.push(pending.map(request => request.catalogTrackId));
+        return mode;
+      },
+    },
+    onPendingRequestsChanged: () => normalUpdates.push(true),
+    onSongRequest: request => normalUpdates.push(request.catalogTrackId),
+    extra: { onPendingStorageFailure: () => notices.push('warning') },
+  });
+  const accept = catalogTrackId => service._handleMessage({ type: 'song-request', request: { catalogTrackId } });
+  accept('a');
+  assert.deepEqual(history, [['a']]);
+  mode = false;
+  accept('b');
+  assert.equal(service.reject(service.getPendingRequests()[0].requestId).ok, true);
+  assert.deepEqual(service.getPendingRequests().map(request => request.catalogTrackId), ['b']);
+  assert.deepEqual(history, [['a']]);
+  assert.deepEqual(notices, ['warning']);
+  mode = undefined;
+  accept('c');
+  mode = 'throws';
+  accept('d');
+  assert.deepEqual(notices, ['warning'], 'an unconfirmed write does not retire the warning episode');
+  mode = true;
+  assert.equal(service.reject(service.getPendingRequests().find(request => request.catalogTrackId === 'c').requestId).ok, true);
+  assert.deepEqual(history[1], ['b', 'd']);
+  mode = 'throws';
+  const accepted = service.approve(service.getPendingRequests().find(request => request.catalogTrackId === 'd').requestId);
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.track.id, 'd');
+  assert.equal(service.restorePendingRequest(accepted.request), true);
+  accept('e');
+  assert.deepEqual(service.getPendingRequests().map(request => request.catalogTrackId), ['b', 'd', 'e']);
+  assert.deepEqual(notices, ['warning', 'warning']);
+  assert.deepEqual(normalUpdates.filter(x => typeof x === 'string'), ids);
+});
+
+test('the public pending-save warning uses the existing desktop toast and five locales', () => {
+  const vm = require('node:vm');
+  const i18n = require('../public/js/i18n');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-toast-utils.js'), 'utf8');
+  const callbacks = new Map();
+  const toasts = [];
+  vm.runInNewContext(source, {
+    AppShared: { dom: {} },
+    SocketClient: { on: (event, fn) => callbacks.set(event, fn) },
+    window: { I18n: i18n, addEventListener() {} },
+    ErrorHandler: { showToast: (...args) => toasts.push(args) },
+  });
+  const key = 'publicRequest.pendingSaveFailed';
+  const translated = new Set();
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale, { persist: false });
+    const text = i18n.t(key);
+    assert.notEqual(text, key);
+    translated.add(text);
+    callbacks.get('server:alert')({ code: 'PUBLIC_REQUEST_PENDING_SAVE_FAILED' });
+    assert.deepEqual(toasts.at(-1), [text, 'warning']);
+  }
+  assert.equal(translated.size, 5);
+  callbacks.get('server:alert')({ area: 'existing area', message: 'existing message' });
+  assert.deepEqual(toasts.at(-1), ['existing area失敗：existing message', 'error']);
+});

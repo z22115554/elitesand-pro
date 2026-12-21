@@ -75,6 +75,25 @@
     return end;
   }
 
+  function hasPendingTimedLyric(lines, currentMs, audioEndMs) {
+    if (!Array.isArray(lines)) return false;
+    return lines.some((line) => {
+      if (!Number.isFinite(line?.time) || line.time >= audioEndMs || !String(line.text || '').trim()) return false;
+      // 只相信音檔範圍內的明確句首／尾點；估算句長與超出音檔的錯時碼不擋備援。
+      if (line.time >= currentMs) return true;
+      let end = null;
+      if (Number.isFinite(line.duration) && line.duration > 0) {
+        end = line.time + line.duration;
+      } else if (Array.isArray(line.words) && line.words.length) {
+        const last = line.words[line.words.length - 1];
+        if (Number.isFinite(last?.start) && last.start >= 0 && Number.isFinite(last.duration) && last.duration > 0) {
+          end = line.time + last.start + last.duration;
+        }
+      }
+      return end !== null && end > currentMs && end <= audioEndMs;
+    });
+  }
+
   /**
    * 暫停當下是否已在尾奏／結尾空白（可視為唱完）。
    * positionMs：音訊位置；offsetMs：歌詞偏移（顯示端 adjusted = 音訊時間 + offset）；durationMs：音訊長度，未知給 0。
@@ -83,10 +102,14 @@
     const position = Number(positionMs);
     if (!Number.isFinite(position) || position <= 0) return false;
     const duration = Number(durationMs);
-    if (Number.isFinite(duration) && duration > 0 && duration - position <= NEAR_AUDIO_END_MS) return true;
+    const offset = Number(offsetMs) || 0;
+    const adjusted = position + offset;
+    if (Number.isFinite(duration) && duration > 0 && duration - position <= NEAR_AUDIO_END_MS) {
+      return !hasPendingTimedLyric(lines, adjusted, duration + offset);
+    }
     const end = lyricsEndMs(lines);
     if (end === null) return false; // 沒有時間軸歌詞就無從判斷尾奏，只靠「接近音訊結尾」
-    return position + (Number(offsetMs) || 0) >= end;
+    return adjusted >= end;
   }
 
   return { nextAfterEnded, manualAdvance, lyricsEndMs, isPastLyrics, OUTRO_PAUSE_FINISH_MS, NEAR_AUDIO_END_MS,

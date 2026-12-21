@@ -401,32 +401,48 @@
 
   let lastLyricsPreviewText;
   let lastLyricsPreviewLocale;
-  function renderLyricsPreview(lrcText) {
+  let lastSubtitlePreviewLines = null;
+  let lastSubtitlePreviewHtml = null;
+  function renderLyricsPreview(lrcText, track = playlist[currentTrackIndex]) {
     const textValue = lrcText || '';
     const locale = window.I18n?.current?.();
-    if (textValue === lastLyricsPreviewText && locale === lastLyricsPreviewLocale) return;
+    const subtitleLines = textValue && track?.lyrics === textValue
+      && (track.lyricsType === 'srt' || track.lyricsType === 'vtt')
+      && Array.isArray(track.parsedLyrics) && track.parsedLyrics.length
+      ? track.parsedLyrics : null;
+    if (textValue === lastLyricsPreviewText && locale === lastLyricsPreviewLocale
+        && subtitleLines === lastSubtitlePreviewLines) return;
     lastLyricsPreviewText = textValue;
     lastLyricsPreviewLocale = locale;
+    lastSubtitlePreviewLines = subtitleLines;
     if (!lrcText) {
+      lastSubtitlePreviewHtml = null;
       dom.lyricsPreview.innerHTML = `<div class="lyric-preview-empty">${escapeHtml(t('prompter.noLyrics'))}</div>`;
       return;
     }
 
-    const lines = lrcText.split('\n');
     let html = '';
-
-    for (const line of lines) {
-      const text = line
-        .replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '')
-        .replace(/\[offset:\s*[+-]?\d+\s*\]/gi, '')
-        .replace(/<\d+(?:,\d+)?>/g, '')
-        .trim();
-      if (text) {
-        html += `<div class="lyrics-line">${escapeHtml(text)}</div>`;
+    if (subtitleLines) {
+      // The playback parser has already separated cue metadata from lyric text.
+      for (const line of subtitleLines) {
+        if (typeof line?.text === 'string' && line.text.trim()) html += `<div class="lyrics-line">${escapeHtml(line.text.trim())}</div>`;
+        if (typeof line?.translation === 'string' && line.translation.trim()) html += `<div class="lyrics-line">${escapeHtml(line.translation.trim())}</div>`;
+      }
+    } else {
+      for (const line of lrcText.split('\n')) {
+        const text = line
+          .replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '')
+          .replace(/\[offset:\s*[+-]?\d+\s*\]/gi, '')
+          .replace(/<\d+(?:,\d+)?>/g, '')
+          .trim();
+        if (text) html += `<div class="lyrics-line">${escapeHtml(text)}</div>`;
       }
     }
 
-    dom.lyricsPreview.innerHTML = html || '<div class="lyric-preview-empty">無法解析歌詞</div>';
+    html ||= '<div class="lyric-preview-empty">無法解析歌詞</div>';
+    // An unchanged socket snapshot may contain a newly deserialized array.
+    if (!subtitleLines || html !== lastSubtitlePreviewHtml) dom.lyricsPreview.innerHTML = html;
+    lastSubtitlePreviewHtml = subtitleLines ? html : null;
   }
 
 
@@ -529,7 +545,7 @@
       track.manualLyrics = true;
       if (typeof data.source === 'string' && data.source) track.lyricsSource = data.source;
       if (playlist[currentTrackIndex] && playlist[currentTrackIndex].id === data.trackId) {
-        renderLyricsPreview(data.lyrics);
+        renderLyricsPreview(data.lyrics, data);
         if (typeof AppShared.renderHomeLyricNow === 'function') AppShared.renderHomeLyricNow(true);
       }
       AppShared.renderPlaylist();

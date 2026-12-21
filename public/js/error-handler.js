@@ -318,20 +318,39 @@ const ErrorHandler = (() => {
   /**
    * 驗證音訊檔案
    */
-  function validateAudioFile(file) {
+  function validateAudioFile(file, { sizeOnly = false } = {}) {
     if (!file) {
       return { valid: false, message: t('validation.fileMissing') };
     }
-    const allowed = ['.mp3', '.flac', '.wav', '.m4a', '.ogg', '.aac', '.wma'];
-    const ext = '.' + (file.name || '').split('.').pop().toLowerCase();
-    if (!allowed.includes(ext)) {
-      return { valid: false, message: t('validation.unsupportedFormat', { ext, formats: allowed.join(', ') }) };
+    if (!sizeOnly) {
+      const allowed = ['.mp3', '.flac', '.wav', '.m4a', '.ogg', '.aac', '.wma'];
+      const ext = '.' + (file.name || '').split('.').pop().toLowerCase();
+      if (!allowed.includes(ext)) {
+        return { valid: false, message: t('validation.unsupportedFormat', { ext, formats: allowed.join(', ') }) };
+      }
     }
-    const maxSize = 200 * 1024 * 1024; // 200MB
-    if (file.size > maxSize) {
-      return { valid: false, message: t('validation.audioFileTooLarge', { size: formatMegabytes(file.size), limit: formatNumber(200) }) };
+    const limit = 200; // MiB, same limit as the local audio import endpoint.
+    if (file.size > limit * 1024 * 1024) {
+      if (sizeOnly) return { valid: false, limit };
+      return { valid: false, message: t('validation.audioFileTooLarge', { size: formatMegabytes(file.size), limit: formatNumber(limit) }) };
     }
     return { valid: true };
+  }
+
+  // Other pickers only apply the size preflight; leave their format rules to the server.
+  function filterOversizeAudioUploads(files) {
+    const accepted = [], skippedNames = [];
+    let limit = 0;
+    for (const file of Array.from(files)) {
+      const size = validateAudioFile(file, { sizeOnly: true });
+      if (!size.limit) accepted.push(file);
+      else { skippedNames.push(file.name); limit = size.limit; }
+    }
+    const warning = skippedNames.length ? [
+      t('import.failedAudioFiles', { files: skippedNames.join(', ') }),
+      t('import.audioUploadTooLarge', { limit }),
+    ].join(' ') : '';
+    return { files: accepted, warning };
   }
 
   /**
@@ -441,6 +460,7 @@ const ErrorHandler = (() => {
     logError,
     validateYouTubeUrl,
     validateAudioFile,
+    filterOversizeAudioUploads,
     validateLyricsFile,
     validateLyricsContent,
     clamp,

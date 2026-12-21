@@ -369,15 +369,27 @@
   function applyPlaylist(payload) {
     // A failed read is not an empty playlist and must not stop standby audio.
     if (payload?.ok === false || !Array.isArray(payload?.tracks)) return;
-    const previousId = tracks[currentIndex]?.id || null;
+    const previousTracks = tracks;
+    const previousIndex = currentIndex;
+    const previousId = previousTracks[previousIndex]?.id || null;
     tracks = payload.tracks;
     currentIndex = previousId ? tracks.findIndex((track) => track.id === previousId) : -1;
     const removedPendingTrack = currentIndex === -1 && pendingPlay !== null;
     if (removedPendingTrack) pendingPlay = null; // 舊 play() 即使晚到，也不再回報或控制新的一首。
     // 正在播的那首被移出 BGM 清單（或音檔被清掉）：換 src 會讓音樂停掉，要接著播下一首，
     // 不然畫面還顯示播放中、其實已經沒有聲音（'ended' 也不會再觸發）。
-    if (currentIndex === -1 && tracks.length && localPlaying) loadTrack(0, true);
-    else if (!tracks.length && localPlaying) pausePlayback();
+    if (currentIndex === -1 && tracks.length && localPlaying) {
+      let successor = 0;
+      if (previousIndex >= 0 && previousIndex < previousTracks.length - 1) {
+        const byId = new Map(tracks.map((track, index) => [track.id, index]));
+        // Continue after the removed song, skipping any other removed rows.
+        for (let i = previousIndex + 1; i < previousTracks.length; i++) {
+          const index = byId.get(previousTracks[i].id);
+          if (index !== undefined) { successor = index; break; }
+        }
+      }
+      loadTrack(successor, true);
+    } else if (!tracks.length && localPlaying) pausePlayback();
     else if (removedPendingTrack) {
       // play() 還在載入時 localPlaying 仍是 false，需要自己取消已被移除的來源。
       audioEl.pause();
@@ -427,8 +439,16 @@
 
   async function uploadLocalFiles(files) {
     if (!files || !files.length) return;
+    const ready = typeof ErrorHandler !== 'undefined' ? ErrorHandler.filterOversizeAudioUploads?.(files) : null;
+    if (ready?.warning) {
+      if (!ready.files.length) {
+        AppShared.showToast?.(t('bgm.uploadFailed', { message: ready.warning }), 'error');
+        return;
+      }
+      AppShared.showToast?.(ready.warning, 'warning');
+    }
     const formData = new FormData();
-    Array.from(files).forEach((file) => formData.append('files', file));
+    Array.from(ready?.files || files).forEach((file) => formData.append('files', file));
     try {
       const res = await PinAuth.fetchWithPin('/api/upload', { method: 'POST', body: formData });
       const data = await res.json();

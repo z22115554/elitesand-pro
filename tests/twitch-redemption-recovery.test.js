@@ -450,18 +450,23 @@ test('busy, not found and failed name lookups use configurable replies and relea
     // Use the real reply path and start each attempt outside its flood limits.
     let finish;
     f.service.lookupSongRequestName = () => new Promise(resolve => { finish = resolve; });
-    const running = f.send('!點歌 稻香');
+    const running = f.send('!點歌 稻香', 'three');
     await new Promise(setImmediate);
+    let failSecond;
+    f.service.lookupSongRequestName = () => new Promise((_, reject) => { failSecond = reject; });
+    const queued = f.send('!點歌 晴天', 'three');
+    await new Promise(setImmediate);
+    assert.equal(f.service.requestLookups.size, 2);
     await f.send('!點歌 七里香', 'three');
     resetReplyCooldown();
     finish(null);
     await running;
     resetReplyCooldown();
-    f.service.lookupSongRequestName = async () => { throw new Error('offline'); };
-    await f.send('!點歌 稻香');
+    failSecond(new Error('offline'));
+    await queued;
     resetReplyCooldown();
     assert.equal(f.accepted.length, 0);
-    assert.equal(f.service.songNameLookupPending, false);
+    assert.equal(f.service.requestLookups.size, 0);
   }
 
   await exercise();
@@ -555,7 +560,7 @@ test('while a title match loads its video details, pausing chat requests stops a
   await task;
   assert.equal(f.accepted.length, 0);
   assert.equal(f.reasons.at(-1)?.[0], 'requestDisabled');
-  assert.equal(f.service.songNameLookupPending, false);
+  assert.equal(f.service.requestLookups.size, 0);
 });
 
 test('while a title match loads its video details, restricting chat requests stops admission', async () => {
@@ -591,7 +596,7 @@ test('a name request cannot arrive after stream end with live-only requests enab
   assert.equal(f.service.requestSession.session.acceptedCount, 0);
   assert.equal(f.replies.at(-1), 'streamOffline');
   assert.equal(f.service.getRequestHistory(1)[0].result, 'rejected');
-  assert.equal(f.service.songNameLookupPending, false);
+  assert.equal(f.service.requestLookups.size, 0);
 });
 
 test('after stream end a name request still follows the current live-only and moderator settings', async () => {

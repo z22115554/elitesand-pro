@@ -1213,6 +1213,7 @@
         skipPlaylistInsert: job.skipPlaylistInsert,
         onLibraryImported: job.onLibraryImported,
         libraryImportedTrack: job.libraryImportedTrack,
+        retryOf: !job.skipPlaylistInsert && job.target !== 'player' ? job : null,
       }).catch(() => {});
     }
   });
@@ -1275,7 +1276,10 @@
       }
       if (data.stage === 'error') {
         finished = true;
-        rejectCompletion(new Error(data.errorMessage || data.error || t('import.separation.unknownFailure')));
+        const message = data.error === 'ENGINE_INTERRUPTED'
+          ? t('aiJob.engineInterrupted')
+          : data.errorMessage || data.error || t('import.separation.unknownFailure');
+        rejectCompletion(new Error(message));
         return;
       }
       if (data.stage === 'cancelled') {
@@ -1409,6 +1413,13 @@
       }
       ytImportQueue.push(job);
       ytImportJobs.unshift(job);
+      // Generic Retry replaces only the explicitly selected attempt, not a
+      // separate import of the same URL or a different destination.
+      const retryOf = options.retryOf;
+      if (retryOf && (retryOf.status === 'failed' || retryOf.status === 'cancelled')) {
+        const previous = ytImportJobs.indexOf(retryOf);
+        if (previous >= 0) ytImportJobs.splice(previous, 1);
+      }
       // 呼叫端（音檔遺失補回）可以用 AbortSignal 取消：排隊中直接移除，進行中走跟按鈕一樣的取消。
       if (options.signal) {
         if (options.signal.aborted) { setTimeout(() => cancelImportJob(job), 0); }

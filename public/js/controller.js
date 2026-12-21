@@ -695,8 +695,14 @@
     slider.value = v;
     slider.dispatchEvent(new Event('input'));
   }
-  if (dom.pitchUp) dom.pitchUp.addEventListener('click', () => ctrlStep(dom.pitchSlider, +1));
-  if (dom.pitchDown) dom.pitchDown.addEventListener('click', () => ctrlStep(dom.pitchSlider, -1));
+  function ctrlPitchStep(step) {
+    if (!dom.pitchSlider) return;
+    if (!currentTrackId || !currentEntryId) return ctrlStep(dom.pitchSlider, step);
+    // 舊的變調回音可能還在路上；按鍵的加減量不應取決於滑桿此刻顯示的絕對值。
+    SocketClient.send('pitch:change', { step, trackId: currentTrackId, entryId: currentEntryId });
+  }
+  if (dom.pitchUp) dom.pitchUp.addEventListener('click', () => ctrlPitchStep(+1));
+  if (dom.pitchDown) dom.pitchDown.addEventListener('click', () => ctrlPitchStep(-1));
   if (dom.speedUp) dom.speedUp.addEventListener('click', () => ctrlStep(dom.speedSlider, +1));
   if (dom.speedDown) dom.speedDown.addEventListener('click', () => ctrlStep(dom.speedSlider, -1));
 

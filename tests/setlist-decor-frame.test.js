@@ -172,6 +172,7 @@ function setlistKeyFixture() {
     excerpt('  function normalize(data)', '  // 沒在唱歌時'),
     excerpt('  const SETLIST_LAYOUTS', '  // 字體別名'),
     'function renderActive() { publish(model.current); }',
+    'function setEditingLayout(layout) { editingLayout = layout; renderSetlist(); }',
   ].join('\n'), Object.assign(sandbox, { publish(song) { renders++; title = song?.title; artist = song?.artist; } }));
   const current = { id: 'a', title: 'Song A', artist: 'Singer', songKey: { label: 'Db' }, playing: true };
   const styles = { classic: { showKey: true }, simple: { showKey: false }, 'now-playing': { showKey: true } };
@@ -179,6 +180,11 @@ function setlistKeyFixture() {
     show(layout, data = {}, refresh = false) {
       sandbox.applySetlistSnapshot({ layout, current, styles, ...data }, refresh);
     },
+    preview: (phase) => { sandbox.previewActivity = phase; },
+    edit: (layout) => sandbox.setEditingLayout(layout),
+    view: () => ({ layout: sandbox.layoutId, single: sandbox.effectiveSingleMode, title,
+      past: Array.from(sandbox.model.past || [], (row) => row.title),
+      upcoming: Array.from(sandbox.model.upcoming || [], (row) => row.title) }),
     artist: () => artist,
     title: () => title,
     renders: () => renders,
@@ -214,4 +220,44 @@ test('single-song layout clears a missing key and keeps unstaged songs out of it
     currentTrackStarted: false, idleLayout: 'simple',
   });
   assert.equal(f.title(), undefined);
+});
+
+const layoutFixture = {
+  idleLayout: 'same', current: null, currentTrackStarted: false,
+  songs: [{ id: 'A', title: 'Previous daylight', offset: 12000 }],
+  upcoming: [{ id: 'B', title: 'Next lantern' }],
+  styles: { classic: { displayMode: 'single' }, simple: { displayMode: 'single' } },
+};
+
+test('layout editing keeps the explicit Chatting preview on the same template full list', () => {
+  const f = setlistKeyFixture();
+  f.preview('idle');
+  f.show('classic', layoutFixture);
+  const fullList = { layout: 'classic', single: false, title: undefined,
+    past: ['Previous daylight'], upcoming: ['Next lantern'] };
+  assert.deepEqual(f.view(), fullList);
+  f.edit('classic');
+  assert.deepEqual(f.view(), fullList);
+  f.show('classic', { ...layoutFixture, current: { id: 'C', title: 'Current harbor', playing: true }, currentTrackStarted: true });
+  assert.deepEqual(f.view(), fullList);
+  f.edit(null);
+  assert.deepEqual(f.view(), fullList);
+});
+
+test('layout editing preserves existing Singing, automatic, and distinct idle template behavior', () => {
+  for (const phase of ['singing', null]) {
+    const f = setlistKeyFixture();
+    f.preview(phase);
+    f.show('classic', { ...layoutFixture, current: { id: 'C', title: 'Current harbor', playing: false }, currentTrackStarted: true });
+    f.edit('classic');
+    assert.equal(f.view().layout, 'classic');
+    assert.equal(f.view().single, true);
+    assert.equal(f.title(), 'Current harbor');
+  }
+  const other = setlistKeyFixture();
+  other.preview('idle');
+  other.show('classic', { ...layoutFixture, idleLayout: 'simple' });
+  other.edit('simple');
+  assert.deepEqual(other.view(), { layout: 'simple', single: false, title: undefined,
+    past: ['Previous daylight'], upcoming: ['Next lantern'] });
 });

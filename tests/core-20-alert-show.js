@@ -959,6 +959,25 @@ testAsync('斗內演出：舞台閒置時先解碼延長用的配樂（一次一
   eq(fetched.join(','), 'sfx/d4_1.ogg,sfx/d4_1_loop.ogg,sfx/d4_3.ogg,sfx/d4_3_loop.ogg');
   eq(FakeCtx.made, 1, '只開一個 AudioContext，演出時重用同一個（已解碼的直接用）');
   eq(S.holdAudioBytes(), 4 * 48000 * 2 * 4);
+
+  const silentTimers = [];
+  let silentVisualWarmups = 0;
+  const silent = {
+    ...win, P: {}, location: { origin: 'http://x', search: '?mute=1' },
+    ready: Promise.resolve(),
+    setTimeout: (fn, ms) => { silentTimers.push({ fn, ms }); },
+    warmDonation: () => { silentVisualWarmups += 1; },
+  };
+  silent.window = silent; silent.parent = silent;
+  vm.runInNewContext(read('public/alert-show/stage.js'), silent);
+  await flush();
+  eq(silentTimers.length, 1, '靜音輸出不排音訊預熱，只保留視覺預熱');
+  eq(silentTimers[0].ms, 1000);
+  silentTimers[0].fn();
+  eq(silentVisualWarmups, 1);
+  eq(silent.__alertStage.holdAudioBytes(), 0);
+  eq(FakeCtx.made, 1, '純畫面舞台不為閒置快取另外開 AudioContext');
+  eq(fetched.length, 4, '純畫面舞台不抓配樂');
 });
 
 test('斗內演出：/display 把 kind donation 交給舞台、舞台只用 canvas 畫留言，第一場之前先預熱', () => {

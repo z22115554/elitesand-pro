@@ -951,6 +951,40 @@ test('real library language tagging preserves Japanese setlist titles through tr
   }
 });
 
+test('live backdrop-only snapshots update CSS without replacing the current queue runway', () => {
+  const fixture = server();
+  const view = overlay();
+  fixture.state.playState.playlist = Array.from({ length: 12 }, (_, i) => ({ id: String(i), entryId: `row-${i}`, title: `Song ${i}` }));
+  view.receive('setlist:update', fixture.state.setlistPayload());
+  const runway = () => view.element('#cl-up').children[0];
+  const original = runway();
+  assert.ok(original);
+  const emit = (patch) => {
+    fixture.outputs.length = 0;
+    fixture.send('setlist:style', { ...patch, target: 'classic' });
+    for (const publication of fixture.outputs) view.receive(publication.event, publication.value);
+  };
+  emit({ bgOpacity: 75 });
+  assert.equal(view.html.css.get('--sl-user-bg'), 'rgba(0,0,0,0.75)');
+  assert.equal(runway(), original);
+  emit({ bgColor: '#203040', bgOpacity: 20 });
+  assert.equal(view.html.css.get('--sl-user-bg'), 'rgba(32,48,64,0.2)');
+  assert.equal(view.html.css.get('--sl-stage-bg'), 'rgba(32,48,64,0.2)');
+  assert.equal(runway(), original);
+  emit({ bgOpacity: 0 });
+  assert.equal(view.html.css.get('--sl-user-bg'), 'transparent');
+  assert.equal(runway(), original);
+
+  emit({ bgOpacity: 10, queueScrollSpeed: 45 });
+  assert.notEqual(runway(), original, 'real scroll-speed change must still rebuild geometry');
+  const afterSpeed = runway();
+  emit({ bgOpacity: 12, sizeNow: 28 });
+  assert.notEqual(runway(), afterSpeed, 'body and geometry fields remain on their existing path');
+  const afterSize = runway();
+  view.receive('setlist:update', fixture.state.setlistPayload());
+  assert.notEqual(runway(), afterSize, 'authoritative renders/reconnects are not skipped');
+});
+
 test('playlist matching loads the dictionary once and yields equivalent simplified and traditional searches', async () => {
   const OpenCC = require('opencc-js');
   const convert = OpenCC.Converter({ from: 'cn', to: 'tw' });

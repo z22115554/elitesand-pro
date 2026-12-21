@@ -165,7 +165,7 @@ test('貼上的歌單：私人歌單匿名讀不到 → 用帳號重讀；沒要
 test('原始碼：播放模式讀帳號歌單把 PLAYLIST_NEEDS_ACCOUNT 當成要用帳號；觀眾點歌的檢查不用帳號', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('server/services/player-mode.js'), /error\?\.code === 'PLAYLIST_NEEDS_ACCOUNT'/);
-  assert.match(read('server/services/twitch-service/requests.js'), /inspectYouTube\(url, \{ accountRetry: false \}\)/);
+  assert.match(read('server/services/twitch-service/requests.js'), /inspectYouTube\(url, \{[\s\S]*?accountRetry: false\b/);
   const processor = read('server/services/audio-processor.js');
   assert.match(processor, /error\.code = 'PLAYLIST_NEEDS_ACCOUNT'/);
 });

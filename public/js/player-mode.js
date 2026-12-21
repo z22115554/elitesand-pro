@@ -1702,18 +1702,34 @@
   // 右欄寬度：拖左邊緣，或用方向鍵；記在這台電腦
   const SIDE_KEY = 'elitesand-pm-side-width';
   const SIDE_MIN = 320;
-  const sideMax = () => Math.max(SIDE_MIN, Math.min(720, Math.round(window.innerWidth * 0.5)));
+  const SIDE_MAX = 720;
+  const sideMax = () => Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.round(window.innerWidth * 0.5)));
+  let preferredSideWidth = null;
+  let effectiveSideWidth = 0;
   function setSideWidth(px, save) {
     const w = Math.round(Math.max(SIDE_MIN, Math.min(sideMax(), px)));
-    screen.style.setProperty('--pm-side-w', `${w}px`);
-    els.sheetResize?.setAttribute('aria-valuenow', String(w));
-    if (save) { try { localStorage.setItem(SIDE_KEY, String(w)); } catch (_) { /* 無痕模式 */ } }
+    if (w !== effectiveSideWidth) {
+      effectiveSideWidth = w;
+      screen.style.setProperty('--pm-side-w', `${w}px`);
+      els.sheetResize?.setAttribute('aria-valuenow', String(w));
+    }
+    if (save) {
+      preferredSideWidth = w;
+      try { localStorage.setItem(SIDE_KEY, String(w)); } catch (_) { /* 無痕模式 */ }
+    }
   }
-  try { const saved = Number(localStorage.getItem(SIDE_KEY)); if (saved) setSideWidth(saved, false); } catch (_) { /* 無痕模式 */ }
+  try {
+    const saved = Number(localStorage.getItem(SIDE_KEY));
+    if (Number.isFinite(saved) && saved > 0) preferredSideWidth = Math.max(SIDE_MIN, Math.min(SIDE_MAX, saved));
+  } catch (_) { /* 無痕模式 */ }
+  // A narrow viewport constrains the visible width, not the user's preference.
+  const applyPreferredSideWidth = () => { if (preferredSideWidth !== null) setSideWidth(preferredSideWidth, false); };
+  applyPreferredSideWidth();
+  window.addEventListener('resize', applyPreferredSideWidth);
   if (els.sheetResize) {
     const resizer = els.sheetResize;
     resizer.setAttribute('aria-valuemin', String(SIDE_MIN));
-    resizer.setAttribute('aria-valuemax', '720');
+    resizer.setAttribute('aria-valuemax', String(SIDE_MAX));
     resizer.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
       event.preventDefault();

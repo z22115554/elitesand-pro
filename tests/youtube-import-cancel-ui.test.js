@@ -300,6 +300,49 @@ test('Twitch retry replaces its old work card, not another request for the same 
   assert.equal(manualImport, ordinary);
 });
 
+test('Work Center replaces just the manually retried row after queuing its replacement', () => {
+  const cut = (first, last) => {
+    const from = source.indexOf(first), to = source.indexOf(last, from + first.length);
+    assert.ok(from >= 0 && to > from);
+    return source.slice(from, to);
+  };
+  const setup = cut("  workCenterList?.addEventListener('click'", "  workCenterClear?.addEventListener")
+    + cut('  function queueYouTubeImport(', '  function updateYtQueueProgress(');
+  const url = 'https://www.youtube.com/watch?v=12345678901';
+  for (const status of ['failed', 'cancelled']) {
+    const retried = { id: 'old', url, status, placement: 'next', autoSeparate: true, autoSync: true, practice: true };
+    const otherFailure = { id: 'other', url, status: 'failed', skipPlaylistInsert: true };
+    let click;
+    const context = {
+      workCenterList: { addEventListener(_, callback) { click = callback; } },
+      ytImportJobs: [retried, otherFailure], ytImportQueue: [], ytImportActive: true,
+      renderWorkCenter() {}, updateYtQueueProgress() {},
+    };
+    vm.runInNewContext(setup, context);
+    const retry = id => click({ target: { closest: () => ({
+      dataset: { workAction: 'retry' }, closest: () => ({ dataset: { jobId: id } }),
+    }) } });
+    retry(retried.id);
+    retry(retried.id); // A stale delegated event cannot queue a second replacement.
+    assert.equal(context.ytImportQueue.length, 1);
+    const [newJob, remainingFailure] = context.ytImportJobs;
+    assert.equal(newJob, context.ytImportQueue[0]);
+    assert.equal(newJob.placement, 'next');
+    assert.deepEqual([newJob.autoSeparate, newJob.autoSync, newJob.practice], [true, true, true]);
+    assert.equal(newJob.status, 'queued');
+    assert.equal(remainingFailure, otherFailure);
+    assert.equal(context.ytImportJobs.length, 2);
+    assert.equal(context.ytImportQueue.shift(), newJob);
+    newJob.status = 'failed';
+    retry(newJob.id);
+    assert.equal(context.ytImportQueue.length, 1); // A later failure is still actionable.
+    assert.equal(context.ytImportJobs.length, 2);
+    assert.equal(context.ytImportJobs[1], otherFailure);
+    context.queueYouTubeImport(url);
+    assert.equal(context.ytImportQueue.length, 2); // A deliberate new import remains possible.
+  }
+});
+
 function separationReconnectHarness({ initiallyConnected = true, deferStart = false, jobId = 'job-accepted' } = {}) {
   const socketCallbacks = new Map();
   const progressListeners = new Set();

@@ -62,6 +62,7 @@
   // Each row is [繁中, English, 日本語, 한국어, 简中].
   // Keeping all five values together makes missing translations mechanically testable.
   const ROWS = {
+    'backup.libraryReadFailed': ["無法讀取歌曲庫資料，未建立備份檔。請確認資料磁碟可存取後再試。","Could not read the song library. No backup was created. Check that the data drive is accessible, then try again.","曲ライブラリのデータを読み込めなかったため、バックアップを作成しませんでした。データドライブにアクセスできることを確認してから、もう一度お試しください。","곡 보관함 데이터를 읽을 수 없어 백업을 만들지 않았습니다. 데이터 드라이브에 접근할 수 있는지 확인한 뒤 다시 시도하세요.","无法读取歌曲库数据，未创建备份文件。请确认数据磁盘可访问后重试。"],
     'backup.exportPrivacy': ["備份 ZIP 未加密，包含你儲存的歌曲筆記。請勿把完整備份當成問題回報附件。", "The backup ZIP is not encrypted and includes saved song notes. Do not attach the full backup to a bug report.", "バックアップ ZIP は暗号化されておらず、保存した曲のメモも含まれます。不具合報告にバックアップ全体を添付しないでください。", "백업 ZIP은 암호화되지 않으며 저장한 곡 메모를 포함합니다. 문제를 신고할 때 전체 백업을 첨부하지 마세요.", "备份 ZIP 未加密，包含你保存的歌曲笔记。请勿把完整备份当作问题反馈附件。"],
     'backup.cancelUnconfirmed': ["目前無法確認已取消。重新啟動前，請先排除檔案占用或權限問題，再按一次取消。", "Could not confirm cancellation of the scheduled restore. Before restarting, resolve any file locks or permission issues and try the cancel button below again.", "復元予約を取り消せたか確認できません。再起動する前に、ファイルの使用状況とアクセス権を確認し、下の取り消しボタンをもう一度押してください。", "복원 예약이 취소되었는지 확인할 수 없습니다. 다시 시작하기 전에 파일 사용 또는 권한 문제를 해결하고 아래 취소 버튼을 다시 누르세요.", "目前无法确认是否已取消。请在重启前解决文件占用或权限问题，再点一次取消。"],
     'christmas.cards.title': ["聖誕卡", "Christmas Cards", "クリスマスカード", "크리스마스 카드", "圣诞卡"],
@@ -170,6 +171,7 @@
     'spout.gpuRecommended': ['{name}（建議）', '{name} (recommended)', '{name}（推奨）', '{name} (권장)', '{name}（推荐）'],
     'spout.gpuSystem': ['跟隨 Windows 設定', 'Follow Windows settings', 'Windows の設定に従う', 'Windows 설정 따르기', '跟随 Windows 设置'],
     'spout.gpuRestart': ['重新開啟聲嶼後才會換顯示卡。', 'The graphics card changes after you restart Elitesand Pro.', 'Elitesand Pro を再起動すると GPU が切り替わります。', 'Elitesand Pro를 다시 시작하면 그래픽 카드가 바뀝니다.', '重新打开声屿后才会换显卡。'],
+    'spout.gpuSaveUnconfirmed': ['無法確認顯示卡偏好是否已儲存，請再選一次。', 'Could not confirm that the graphics card preference was saved. Select it again to retry.', 'GPU の設定が保存されたか確認できません。もう一度選択してください。', '그래픽 카드 설정이 저장되었는지 확인할 수 없습니다. 다시 선택해 주세요.', '无法确认显卡偏好是否已保存，请再选择一次。'],
     'spout.gpuInUse': ['目前用「{name}」輸出；接收軟體要用同一張顯示卡才看得到畫面。', 'Output is on "{name}". The receiving app must use the same graphics card to see the picture.', '「{name}」で出力中です。受信アプリも同じ GPU を使わないと映像が見えません。', '"{name}"로 출력 중입니다. 수신 앱도 같은 그래픽 카드를 써야 화면이 보입니다.', '目前用“{name}”输出；接收软件要用同一张显卡才看得到画面。'],
     'spout.gpuHint': ['接收軟體（Shoost、OBS）要跟聲嶼用同一張顯示卡，否則會收到空白畫面。', 'The receiving app (Shoost, OBS) must use the same graphics card as Elitesand Pro, or it receives a blank picture.', '受信アプリ（Shoost、OBS）は Elitesand Pro と同じ GPU を使う必要があります。違うと空白になります。', '수신 앱(Shoost, OBS)은 Elitesand Pro와 같은 그래픽 카드를 써야 합니다. 다르면 빈 화면이 됩니다.', '接收软件（Shoost、OBS）要跟声屿用同一张显卡，否则会收到空白画面。'],
     'spout.playNote': ['目前沒有播放，接收端會是空白畫面；播放歌曲後才會出現歌詞。', 'Nothing is playing, so the receiver shows a blank frame. Lyrics appear once a song plays.', '再生していないため、受信側は空白になります。曲を再生すると歌詞が表示されます。', '재생 중이 아니어서 수신 측에는 빈 화면이 보입니다. 곡을 재생하면 가사가 나타납니다.', '目前没有播放，接收端会是空白画面；播放歌曲后才会出现歌词。'],
@@ -1092,6 +1094,7 @@
     'missingAudio.retry': ["再試一次", "Try again", "再試行", "다시 시도", "再试一次"],
     'missingAudio.reimport': ["重新匯入", "Re-import", "再インポート", "다시 가져오기", "重新导入"],
     'missingAudio.reimportHint': ["選擇原本的音訊檔，掛回這首歌（歌詞、偏移、播放次數都保留）", "Choose the original audio file to attach it back to this song (lyrics, offset and play count are kept)", "元の音声ファイルを選んでこの曲に戻します（歌詞・オフセット・再生回数はそのまま）", "원래 오디오 파일을 골라 이 곡에 다시 연결합니다(가사, 오프셋, 재생 횟수 유지)", "选择原来的音频文件，挂回这首歌（歌词、偏移、播放次数都保留）"],
+    'missingAudio.dropOneFile': ["未補回音檔。請一次只拖曳一個音檔到這首歌。","No audio was restored. Drop just one audio file onto this song.","音声は復元されていません。この曲にドラッグする音声ファイルは1つだけにしてください。","오디오를 복구하지 않았습니다. 이 곡에 오디오 파일 하나만 끌어다 놓으세요.","未补回音频。请一次只拖放一个音频文件到这首歌。"],
     'missingAudio.reimporting': ["重新匯入中…", "Re-importing…", "再インポート中…", "다시 가져오는 중…", "重新导入中…"],
     'missingAudio.redownloadNow': ["重新下載", "Re-download", "再ダウンロード", "다시 다운로드", "重新下载"],
     'missingAudio.noSourceShort': ["沒有可重新下載的來源", "No source to download from", "再ダウンロードできる取得元がありません", "다시 내려받을 출처가 없습니다", "没有可重新下载的来源"],
@@ -2640,6 +2643,7 @@
     'import.localPlaylistNotAdded': ['音檔已匯入歌曲庫，但沒有加入播放清單。請從歌曲庫重新加入，無需再上傳。', 'Files were imported into the library but not added to the playlist. Add them from the library without uploading again.', '音声はライブラリに取り込まれましたが、プレイリストには追加されませんでした。再アップロードせず、ライブラリから追加してください。', '파일은 라이브러리에 저장됐지만 재생 목록에는 추가되지 않았습니다. 다시 업로드하지 말고 라이브러리에서 추가하세요.', '音频已导入歌曲库，但没有加入播放列表。请从歌曲库重新加入，无需再上传。'],
     'import.localPlaylistUnconfirmed': ['音檔已匯入歌曲庫，但無法確認是否加入播放清單。請先看清單，不用重新上傳。', 'Files were imported into the library, but playlist addition could not be confirmed. Check the playlist; there is no need to upload again.', '音声はライブラリに取り込まれましたが、プレイリストへの追加を確認できません。再アップロードせず、プレイリストを確認してください。', '파일은 라이브러리에 저장됐지만 재생 목록에 추가됐는지 확인할 수 없습니다. 다시 업로드하지 말고 재생 목록을 확인하세요.', '音频已导入歌曲库，但无法确认是否加入播放列表。请先查看列表，不用重新上传。'],
     'import.localPlaylistPartlyAdded': ['歌曲庫已收錄 {total} 首，其中 {added} 首已加入播放清單，其餘可從歌曲庫加入。', 'The library received {total} tracks; {added} were added to the playlist. Add the rest from the library.', 'ライブラリに {total} 曲が取り込まれ、{added} 曲がプレイリストに追加されました。残りはライブラリから追加できます。', '라이브러리에 {total}곡을 가져왔으며, 그중 {added}곡이 재생 목록에 추가됐습니다. 나머지는 라이브러리에서 추가하세요.', '歌曲库已收录 {total} 首，其中 {added} 首已加入播放列表，其余可从歌曲库加入。'],
+    'import.audioDropUnsupported': ['略過 {count} 個不支援的檔案。支援的音訊格式：{formats}。', 'Unsupported files skipped: {count}. Supported audio formats: {formats}.', '未対応のファイル {count} 件をスキップしました。対応する音声形式：{formats}。', '지원하지 않는 파일 {count}개를 건너뛰었습니다. 지원 오디오 형식: {formats}.', '已跳过 {count} 个不支持的文件。支持的音频格式：{formats}。'],
     'import.failedAudioFiles': ['無法匯入這些音訊檔案：{files}', 'Could not import these audio files: {files}', '次の音声ファイルを取り込めませんでした：{files}', '다음 오디오 파일을 가져오지 못했습니다: {files}', '无法导入这些音频文件：{files}'],
     'import.audioFailure.LOCAL_AUDIO_READ_FAILED': ["讀不到音訊資訊：{files}。先確認檔案能在播放器開啟；能播但仍無法匯入，可另存為 MP3 或 WAV 再試。","Could not read audio information: {files}. Check that the file plays locally. If it does, try exporting a copy as MP3 or WAV.","音声情報を読み取れませんでした：{files}。まず再生できるか確認し、再生できる場合は MP3 または WAV に書き出してお試しください。","오디오 정보를 읽지 못했습니다: {files}. 먼저 재생되는지 확인하고, 재생된다면 MP3 또는 WAV로 내보낸 뒤 다시 시도하세요.","读不到音频信息：{files}。先确认文件能在播放器打开；能播放但仍无法导入时，可另存为 MP3 或 WAV 再试。"],
     'import.audioFailure.LOCAL_AUDIO_PROCESS_FAILED': ["處理音訊檔時失敗：{files}。回報時請附上錯誤碼。","Audio file processing failed: {files}. Include the error code when reporting the problem.","音声ファイルの処理に失敗しました：{files}。報告の際はエラーコードを添えてください。","오디오 파일을 처리하지 못했습니다: {files}. 문제를 신고할 때 오류 코드를 포함해 주세요.","处理音频文件时失败：{files}。反馈时请附上错误码。"],
@@ -2983,6 +2987,7 @@
     'aiJob.separating': ['製作伴奏中', 'Creating instrumental', '伴奏を作成中', '반주 제작 중', '正在制作伴奏'],
     'aiJob.done': ['伴奏製作完成', 'Instrumental complete', '伴奏の作成が完了しました', '반주 제작 완료', '伴奏制作完成'],
     'aiJob.error': ['伴奏製作失敗', 'Instrumental creation failed', '伴奏を作成できませんでした', '반주 제작 실패', '伴奏制作失败'],
+    'aiJob.engineInterrupted': ['伴奏製作中斷，請重試', 'Instrumental creation was interrupted. Try again.', '伴奏の作成が中断されました。もう一度お試しください。', '반주 제작이 중단됐습니다. 다시 시도하세요.', '伴奏制作中断，请重试'],
     'aiJob.engineUnavailable': ['AI 引擎無法啟動，請重新安裝或回報問題', 'The AI engine could not start; reinstall or report the problem', 'AI エンジンを起動できません。再インストールするか問題を報告してください', 'AI 엔진을 시작할 수 없습니다. 다시 설치하거나 문제를 신고해 주세요', 'AI 引擎无法启动，请重新安装或回报问题'],
     'aiJob.action': ['製作 AI 伴奏', 'Create AI instrumental', 'AI 伴奏を作成', 'AI 반주 제작', '制作 AI 伴奏'],
     'aiJob.retryAction': ['重試製作 AI 伴奏', 'Retry AI instrumental', 'AI 伴奏作成を再試行', 'AI 반주 제작 다시 시도', '重试制作 AI 伴奏'],
@@ -4403,6 +4408,7 @@
     'publicRequest.linkCopied': ['已複製連結', 'Link copied', 'リンクをコピーしました', '링크를 복사했습니다', '已复制链接'],
     'publicRequest.catalogFailed': ['更新公開歌單失敗', 'Could not update the public playlist', '公開用プレイリストを更新できませんでした', '공개 재생목록을 업데이트하지 못했습니다', '更新公开歌单失败'],
     'publicRequest.newRequest': ['收到新的點歌：{title}', 'New request: {title}', '新しいリクエスト：{title}', '새 신청곡: {title}', '收到新的点歌：{title}'],
+    'publicRequest.pendingSaveFailed': ['公開點歌清單已在這次執行中更新，但未寫入磁碟。重開後可能遺失變更，請檢查磁碟空間與資料夾寫入權限。', 'The public request queue was updated for this session, but could not be saved. Changes may be lost after restarting. Check disk space and folder write permissions.', '公開リクエスト一覧は今回の起動中には更新されましたが、保存できませんでした。再起動すると変更が失われることがあります。空き容量とフォルダーの書き込み権限を確認してください。', '공개 신청곡 목록이 이번 실행 중에는 변경되었지만 저장되지 않았습니다. 다시 시작하면 변경 사항이 사라질 수 있습니다. 디스크 여유 공간과 폴더 쓰기 권한을 확인하세요.', '公开点歌列表已在本次运行中更新，但未写入磁盘。重启后可能丢失变更，请检查磁盘空间与文件夹写入权限。'],
 
     // ─── 播放模式（2026-12-04 新增，player-mode.js）───
     'playerMode.mode.label': ['模式', 'Mode', 'モード', '모드', '模式'],
@@ -4713,6 +4719,7 @@
     'lyricStyle.presetAriaLabel': ["歌詞外觀預設","Lyrics appearance preset","歌詞表示プリセット","가사 모양 프리셋","歌词外观预设"],
     'lyricStyle.presetNone': ["尚未保存預設","No saved presets","保存済みプリセットなし","저장된 프리셋 없음","尚未保存预设"],
     'lyricStyle.presetSave': ["保存預設","Save preset","プリセットを保存","프리셋 저장","保存预设"],
+    'lyricStyle.presetTemplateUnavailable': ['這個預設使用的客製模板目前無法使用，現有外觀未變更。', 'This preset’s custom template is currently unavailable. The current appearance was not changed.', 'このプリセットのカスタムテンプレートは現在利用できません。現在の外観は変更されていません。', '이 프리셋의 사용자 지정 템플릿을 현재 사용할 수 없습니다. 현재 모양은 변경되지 않았습니다.', '此预设使用的自定义模板暂不可用，现有外观未更改。'],
     'common.delete': ["刪除","Delete","削除","삭제","删除"],
     'lyricStyle.styleCuteTitle': ["Q 彈：字像果凍一樣跳進來，粉紅光暈＋粒子","Bouncy: words pop in like jelly, with a pink halo and particles","バウンシー：文字がゼリーのように弾んで現れ、ピンクの光輪と粒子を伴います。","탱글탱글: 글자가 젤리처럼 튀어 들어오고, 분홍 후광과 입자가 함께합니다.","Q 弹：字像果冻一样跳进来，粉红光晕＋粒子"],
     'lyricStyle.styleRockTitle': ["砸落：整行猛力砸進畫面，紅色烈焰光","Smash: The whole row slams into the screen with red flames.","打ち付け：行全体が勢いよく画面に叩きつけられ、赤い炎が走ります","스매시(Smash): 전체 행이 붉은 불꽃과 함께 화면에 부딪칩니다.","砸落：整行猛力砸进画面，红色烈焰光"],

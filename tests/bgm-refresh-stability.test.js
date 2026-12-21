@@ -136,6 +136,57 @@ test('BGM keeps playing the current track when a playlist query times out or ret
   assert.deepEqual(f.calls, []);
 });
 
+function updateOrderedBgm(oldIds, index, newIds, { paused = false, singing = false, pendingPlay = null } = {}) {
+  const f = fixture();
+  f.ctx.tracks = oldIds.map(id => ({ id }));
+  f.ctx.currentIndex = index;
+  if (paused || singing || pendingPlay) f.ctx.localPlaying = false;
+  if (pendingPlay) {
+    f.ctx.pendingPlay = pendingPlay;
+    f.ctx.enabled = true;
+    f.ctx.manualPause = false;
+    f.ctx.songIsPlaying = false;
+    f.ctx.audioEl = { pause() { f.calls.push('pending-pause'); } };
+  }
+  f.refresh({ ok: true, tracks: newIds.map(id => ({ id })) });
+  return f;
+}
+
+test('removing the playing BGM song continues with the first surviving successor', () => {
+  const old = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual(updateOrderedBgm(old, 1, ['a', 'c', 'd', 'e']).calls, [[1, true]]);
+  assert.deepEqual(updateOrderedBgm(old, 1, ['a', 'd', 'e']).calls, [[1, true]]);
+  assert.deepEqual(updateOrderedBgm(old, 1, ['e', 'a', 'd', 'c']).calls, [[3, true]]);
+});
+
+test('BGM removal wraps to the current first song only when no previous successor remains', () => {
+  const old = ['a', 'b', 'c', 'd'];
+  assert.deepEqual(updateOrderedBgm(old, 3, ['a', 'b', 'c']).calls, [[0, true]]);
+  assert.deepEqual(updateOrderedBgm(old, 1, ['e', 'a']).calls, [[0, true]]);
+  assert.deepEqual(updateOrderedBgm(old, 1, ['d']).calls, [[0, true]]);
+  assert.deepEqual(updateOrderedBgm(old, 0, []).calls, ['pause']);
+});
+
+test('reordering or removing a different BGM row does not touch playback', () => {
+  const f = updateOrderedBgm(['a', 'b', 'c', 'd'], 1, ['d', 'a', 'b']);
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.ctx.currentIndex, 2);
+});
+
+test('removing the selected BGM row while paused or yielding to a song does not start audio', () => {
+  for (const options of [{ paused: true }, { singing: true }]) {
+    const f = updateOrderedBgm(['a', 'b', 'c'], 1, ['a', 'c'], options);
+    assert.equal(f.ctx.currentIndex, -1);
+    assert.deepEqual(f.calls, []);
+  }
+});
+
+test('removing a BGM song still loading keeps the existing cancel-and-resume path', () => {
+  const f = updateOrderedBgm(['a', 'b', 'c'], 1, ['a', 'c'], { pendingPlay: {} });
+  assert.equal(f.ctx.pendingPlay, null);
+  assert.deepEqual(f.calls, ['pending-pause', [0, true]]);
+});
+
 test('BGM still pauses for an authoritative empty list and switches when a song is removed', () => {
   const empty = fixture();
   empty.refresh({ ok: true, tracks: [] });

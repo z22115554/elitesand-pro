@@ -120,7 +120,8 @@
       activeMode: window.PlayerMode && window.PlayerMode.isActive?.() ? 'player' : 'live',
       activeView: activeViewEl?.dataset?.view || 'unknown',
       electronShell: Boolean(window.ElitesandShell),
-      socketConnected: Boolean(window.SocketClient && window.SocketClient.connected?.()),
+      socketConnected: typeof SocketClient !== 'undefined' && typeof SocketClient.connected === 'function'
+        ? SocketClient.connected() : null,
       visibilityState: document.visibilityState || 'unknown',
       audio: playbackSnap.audio ? { ...playbackSnap.audio, ...(playerDiag || {}) } : (playerDiag || null),
       dualAudio: {

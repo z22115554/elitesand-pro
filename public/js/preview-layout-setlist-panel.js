@@ -23,7 +23,6 @@
   const mainWrap = mainFrame && mainFrame.closest('.setlist-preview-wrap');
   if (!L || !bridge || !schema || !mainToggle || !mainTools || !mainWrap) return;
 
-  const sizeButtons = Array.from(document.querySelectorAll('[data-setlist-preview-size]'));
   const IS_MAC = /Mac|iPhone|iPad/.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
   const MIN = { w: schema.PANEL.MIN_W, h: schema.PANEL.MIN_H };
   const FULL = { x: 0, y: 0, w: L.OUTPUT_W, h: L.OUTPUT_H };
@@ -151,8 +150,6 @@
 
   function render() {
     const s = drag && drag.latest ? drag.latest : current();
-    // 排版只在 1920×1080 的畫布上做；開著時其他模擬尺寸先停用，避免看到的位置跟 OBS 對不上。
-    sizeButtons.forEach((b) => { b.disabled = !!active && b.dataset.setlistPreviewSize !== '16x9'; });
     hosts.forEach((host) => renderHost(host, s));
   }
 
@@ -165,6 +162,7 @@
     hold = null;
     selected = 'panel';
     L.exclusive.release('setlist');
+    bridge.setPreviewEditing(false);
     render();
     syncFrame(host);
   }
@@ -178,7 +176,7 @@
     L.exclusive.claim('setlist', turnOff);
     active = host;
     editTarget = nextTarget;
-    bridge.useFullCanvas();
+    bridge.setPreviewEditing(true);
     render();
     // 切尺寸後 preview-scale 要先算好新的縮放，再告訴 iframe。
     setTimeout(() => syncFrame(host), 0);

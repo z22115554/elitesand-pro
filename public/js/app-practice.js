@@ -193,6 +193,7 @@
 
   function changeTrack(id, s) {
     cardMicStart = false;
+    hideVerdict();
     trackId = id;
     loopStart = null;
     timeline = null; lastPlaying = false;
@@ -295,7 +296,7 @@
   }
 
   // 歌詞跟著歌詞設定的「簡轉繁」。字典 1MB 是動態載入，要等它好才交給引擎，OBS 第一次拿到的就是對的字。
-  const lyricText = (text) => AppShared.lyricS2T.convert(text);
+  const lyricText = (text, lineText, songLines) => AppShared.lyricS2T.convert(text, lineText, songLines);
   function refreshLyricText() {
     const guide = engine.getGuide();
     if (!guide || !AppShared.lyricS2T) return;
@@ -518,7 +519,16 @@
     } catch (error) {
       throw prepFailure(error?.code, 'PRACTICE_PREP_START_UNCONFIRMED');
     }
-    if (id === trackId) loadGuide(id, guideToken);   // 練唱頁正開著這首：一起顯示進度
+    if (id === trackId) {
+      // A background cache hit must not reinstall the exact guide already in use:
+      // setGuide() starts a new take. A rebuild with the same inputs has a new createdAt.
+      const cached = result?.status === 'ready' && result.cacheHit === true ? result.guide : null;
+      const loaded = cached && guideState.status === 'ready' && !guideState.lookup ? engine.getGuide() : null;
+      const sameGuide = loaded && loaded.trackId === id && cached.trackId === id
+        && typeof cached.guideId === 'string' && cached.guideId && cached.guideId === loaded.guideId
+        && typeof cached.createdAt === 'string' && cached.createdAt && cached.createdAt === loaded.createdAt;
+      if (!sameGuide) loadGuide(id, guideToken);
+    }
     while (GUIDE_ACTIVE.includes(result?.status)) {
       await sleep(1500);
       try {
@@ -567,6 +577,9 @@
   let loopStart = null;
   const playheadSeconds = () => { const c = currentClock(); return c ? c.t : (snapshot && snapshot.sourceTime) || 0; };
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  function loopEndUnavailable() {
+    return loopStart != null && snapshot?.valid === false;
+  }
   function renderLoopControls() {
     const ready = guideState.status === 'ready';
     if (!ui.loop || !ui.nextSection) return;
@@ -576,7 +589,7 @@
     label.textContent = looping ? t('practice.loop.stop') : loopStart != null ? t('practice.loop.setB', { a: mmss(loopStart) }) : t('practice.loop.start');
     ui.loop.title = t('practice.loop.hint');
     ui.loop.classList.toggle('is-active', looping || loopStart != null);
-    ui.loop.disabled = !ready && !looping;
+    ui.loop.disabled = !looping && (!ready || loopEndUnavailable());
     if (ui.loopCancel) ui.loopCancel.hidden = loopStart == null;   // 記了 A 還沒記 B：可以反悔
     ui.nextSection.textContent = t('practice.loop.next');
     ui.nextSection.title = t('practice.loop.nextHint');
@@ -593,6 +606,8 @@
 
   function onLoopClick() {
     if (feedback.isLooping && feedback.isLooping()) { feedback.stopLoop(); loopStart = null; renderLoopControls(); return; }
+    // 歌曲剛卸載時，按鈕可能還沒重畫；不要用失效位置結束 A–B 或重置結算。
+    if (loopEndUnavailable()) return;
     const now = playheadSeconds();
     if (loopStart == null) { loopStart = now; renderLoopControls(); return; }
     const a = Math.min(loopStart, now), b = Math.max(loopStart, now);
@@ -1212,7 +1227,10 @@
       ui.verdictAsk.hidden = true;
       ui.verdictReport.hidden = verdict !== 'inaccurate';
     });
-    ui.verdictReport.addEventListener('click', () => { if (window.AppFeedback) window.AppFeedback.openPracticeReport(); });
+    ui.verdictReport.addEventListener('click', () => {
+      if (ui.verdict.hidden || ui.verdictReport.hidden) return;
+      if (window.AppFeedback) window.AppFeedback.openPracticeReport();
+    });
     window.PracticeDiagnostics = Object.freeze({ snapshot: diagnosticSnapshot });
     // 設定是全域狀態，等其他監聽者更新完再讀。
     // 沒有 socket（單獨載入的測試頁）時跳過；直接呼叫會拋錯，讓後面的初始化整段停掉

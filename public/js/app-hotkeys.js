@@ -31,6 +31,7 @@
   let config = H.defaults();
   let results = {};
   let recording = null; // { id, scope, button }
+  const recordedPresses = new Set();
 
   // ─── 動作 ───
   function click(el) { if (el && !el.disabled) el.click(); }
@@ -168,6 +169,8 @@
     // 導覽會把焦點移到「下一步」或「繼續導覽」等按鈕。空白鍵交給瀏覽器按下它，不切換播放。
     if (combo === 'Space' && event.target?.closest?.('#tour-root:not([hidden]) button')) return;
     const parsed = H.parse(combo);
+    // 錄製時一直按著同一個鍵不等於要執行；新的 keydown（甚至遺失 keyup 時）才解開。
+    if (!event.repeat) recordedPresses.delete(parsed.code);
     const typing = H.isTypingTarget(event.target);
     // 正在打字時，只有帶 Ctrl/Alt/Win 的組合鍵有效；空白鍵、方括號這類單鍵要留給輸入框。
     if (typing && !(parsed.mods.has('Ctrl') || parsed.mods.has('Alt') || parsed.mods.has('Meta'))) return;
@@ -181,8 +184,13 @@
     if (combo === 'Space' && id === 'play-toggle' && dom.btnEmergency && event.target === dom.btnEmergency) return;
     event.preventDefault();
     event.stopPropagation();
+    if (event.repeat && recordedPresses.has(parsed.code)) return;
     if (event.repeat && !['seek-forward', 'seek-back', 'volume-up', 'volume-down', 'offset-plus', 'offset-minus', 'pitch-up', 'pitch-down'].includes(id)) return;
     run(id, event);
+  }, true);
+
+  document.addEventListener('keyup', (event) => {
+    recordedPresses.delete(event.code || event.key);
   }, true);
 
   // ─── 全域：主程序送來的動作 ───
@@ -378,11 +386,13 @@
     }
     const combo = H.fromEvent(event);
     if (!combo) return; // 只按了修飾鍵：繼續等
+    if (scope === 'inApp' && event.repeat && recordedPresses.has(H.parse(combo)?.code)) return;
     const problem = H.validate(combo, scope);
     if (problem) { setError(t(`hotkeys.error.${problem}`)); return; }
     const other = H.conflict(config, scope, combo, id);
     if (other) { setError(t('hotkeys.error.conflict', { action: t(`hotkeys.action.${other}`) })); return; }
     config[scope][id] = combo;
+    if (scope === 'inApp') recordedPresses.add(H.parse(combo).code);
     setError('');
     stopRecording();
     void save().then(render);

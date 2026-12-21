@@ -384,10 +384,13 @@
     'small': { w: 640, h: 480, labelKey: 'settings.setlist.sizeSmall', fallback: '小框 640×480' },
   };
   let setlistPreviewSize = '16x9';
+  let setlistPreviewEditing = false;
   const setlistPreviewButtons = Array.from(document.querySelectorAll('[data-setlist-preview-size]'));
 
   function applySetlistPreviewSize() {
-    const size = SETLIST_PREVIEW_SIZES[setlistPreviewSize] || SETLIST_PREVIEW_SIZES['16x9'];
+    // 編輯固定使用 1920×1080；保留使用者選擇與期間發現的 OBS 尺寸，退出後才套用。
+    const effectiveSize = setlistPreviewEditing ? '16x9' : setlistPreviewSize;
+    const size = SETLIST_PREVIEW_SIZES[effectiveSize] || SETLIST_PREVIEW_SIZES['16x9'];
     document.querySelectorAll('.setlist-preview-wrap').forEach((wrap) => {
       wrap.style.aspectRatio = `${size.w} / ${size.h}`;
       wrap.style.setProperty('--preview-w', `${size.w}px`);
@@ -403,15 +406,23 @@
     const sizeLabel = workspaceText(size.labelKey, size.fallback, size.vars);
     document.querySelectorAll('.setlist-preview-tag').forEach((tag) => { tag.textContent = sizeLabel; });
     setlistPreviewButtons.forEach((button) => {
-      const selected = button.dataset.setlistPreviewSize === setlistPreviewSize;
+      const selected = button.dataset.setlistPreviewSize === effectiveSize;
+      button.disabled = setlistPreviewEditing && button.dataset.setlistPreviewSize !== '16x9';
       button.setAttribute('aria-checked', String(selected));
       button.tabIndex = selected ? 0 : -1;
       button.classList.toggle('is-selected', selected);
     });
   }
-  function chooseSetlistPreviewSize(key) {
-    if (!SETLIST_PREVIEW_SIZES[key]) return;
+  function chooseSetlistPreviewSize(key, { picked = false } = {}) {
+    if (setlistPreviewEditing || !SETLIST_PREVIEW_SIZES[key]) return;
+    if (picked) setlistPreviewPicked = true;
     setlistPreviewSize = key;
+    applySetlistPreviewSize();
+  }
+
+  function setSetlistPreviewEditing(on) {
+    if (setlistPreviewEditing === on) return;
+    setlistPreviewEditing = on;
     applySetlistPreviewSize();
   }
 
@@ -446,7 +457,7 @@
         button.type = 'button';
         button.dataset.setlistPreviewSize = 'obs';
         button.setAttribute('role', 'radio');
-        button.addEventListener('click', () => { setlistPreviewPicked = true; chooseSetlistPreviewSize('obs'); });
+        button.addEventListener('click', () => chooseSetlistPreviewSize('obs', { picked: true }));
         group.prepend(button);
         setlistPreviewButtons.unshift(button);
       }
@@ -596,7 +607,7 @@
     });
   });
   setlistPreviewButtons.forEach((button, index) => {
-    button.addEventListener('click', () => { setlistPreviewPicked = true; chooseSetlistPreviewSize(button.dataset.setlistPreviewSize); });
+    button.addEventListener('click', () => chooseSetlistPreviewSize(button.dataset.setlistPreviewSize, { picked: true }));
     button.addEventListener('keydown', (event) => {
       const lastIndex = setlistPreviewButtons.length - 1;
       let nextIndex = null;
@@ -606,6 +617,7 @@
       if (event.key === 'End') nextIndex = lastIndex;
       if (nextIndex === null) return;
       event.preventDefault();
+      if (setlistPreviewEditing) return;
       const next = setlistPreviewButtons[nextIndex];
       chooseSetlistPreviewSize(next.dataset.setlistPreviewSize);
       next.focus();
@@ -1028,7 +1040,7 @@
       },
       demoPayload: demoSetlistPayload,
       // 排版模式要在 1920×1080 的畫布上排，跟 OBS 建議的來源尺寸一致。
-      useFullCanvas: () => chooseSetlistPreviewSize('16x9'),
+      setPreviewEditing: setSetlistPreviewEditing,
     });
     renderStyleSaveStatus();
     window.addEventListener('i18n:change', renderStyleSaveStatus);

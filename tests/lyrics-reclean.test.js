@@ -75,6 +75,35 @@ test('整個歌曲庫跑一次：只改純刪行的歌、同步播放清單、�
   assert.equal(writes.length, 0, '有標記就不再跑');
 });
 
+test('媒體庫來源是手動貼或上傳時，即使近期快取早已移除，也不重洗使用者的歌詞', async () => {
+  const text = raw('作曲：合成開場詞', '第一句', '第二句', '第三句');
+  const stored = text.split('\n').map((word, i) => line(i * 1000, word));
+  const record = (id, lyricsSource, extra = {}) => ({ id, lyricsSource, lyricsType: 'lrc', lyrics: text,
+    parsedLyrics: stored.map(value => ({ ...value })), ...extra });
+  const entries = new Map([
+    ['old-pasted', record('old-pasted', 'manual')],
+    ['still-cached', record('still-cached', 'manual')],
+    ['provider', record('provider', 'qqmusic')],
+    ['provider-picked', record('provider-picked', 'kugou')],
+    ['edited', record('edited', 'lrclib', { lyricsEdited: true })],
+  ]);
+  const cached = { id: 'still-cached', source: 'manual', lyrics: text, lyricsType: 'lrc', parsedLyrics: stored };
+  const picked = { id: 'provider-picked', source: 'kugou', lyrics: text, lyricsType: 'lrc', parsedLyrics: stored };
+  const updates = [], rewrites = [];
+  const result = await recleanLibrary({
+    libraryStore: {
+      getLibrary: () => [...entries.values()], getEntry: id => entries.get(id),
+      updateMeta: (id, partial) => { entries.set(id, { ...entries.get(id), ...partial }); updates.push(id); },
+      isLyricsLocked: entry => entry.id === 'still-cached' || entry.id === 'provider-picked' || entry.lyricsSource === 'manual',
+    },
+    parse, manual: { list: () => [cached, picked], replace: id => { rewrites.push(id); return true; } },
+  });
+  assert.deepEqual(result, ['provider', 'provider-picked']);
+  assert.deepEqual(updates, result); assert.deepEqual(rewrites, ['provider-picked']);
+  for (const id of ['old-pasted', 'still-cached', 'edited']) assert.deepEqual(entries.get(id).parsedLyrics, stored);
+  assert.equal(entries.get('provider').parsedLyrics.length, 3);
+});
+
 test('啟動流程有接上重洗，播放清單副本也會同步', () => {
   const index = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8');
   assert.match(index, /lyrics-reclean'\)\.recleanLibrary\(/);

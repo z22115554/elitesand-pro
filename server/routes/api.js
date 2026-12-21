@@ -148,6 +148,7 @@ router.post('/upload', requirePin, receiveAudioUpload, async (req, res) => {
       const nameWithoutExt = path.basename(decodedName, path.extname(decodedName));
       // 沒有內嵌 ID3 標籤時，比照 YouTube 匯入從檔名自動拆歌手/歌名（如「周杰倫 - 稻香」）。
       const parsedName = AudioProcessor.parseVideoTitle(nameWithoutExt);
+      const { title: embeddedTitle, artist: embeddedArtist } = metadata.common;
 
       const track = {
         id: path.basename(filePath, path.extname(filePath)),
@@ -155,8 +156,8 @@ router.post('/upload', requirePin, receiveAudioUpload, async (req, res) => {
         originalName: decodedName,
         // 明確標成本機匯入：音檔遺失時面板據此顯示「重新匯入」而不是「重新下載」。
         source: 'local',
-        title: metadata.common.title || parsedName.title || nameWithoutExt,
-        artist: metadata.common.artist || parsedName.artist || '',
+        title: embeddedTitle || parsedName.title || nameWithoutExt,
+        artist: embeddedArtist || parsedName.artist || '',
         album: metadata.common.album || '',
         duration: metadata.format.duration || 0,
         cover: null,
@@ -167,9 +168,10 @@ router.post('/upload', requirePin, receiveAudioUpload, async (req, res) => {
 
       // 檔案內嵌 ID3 標籤本身可能把歌手/歌名寫反（常見於歌詞網站下載的盜版聚合檔，
       // ID3 是來源端寫錯，不是我們解析錯）。跟 YouTube 匯入一樣，用已知歌手名單做
-      // 一次校正：歌名欄位命中已知歌手、歌手欄位卻沒命中，代表兩欄位互換了。
-      if (track.title && track.artist &&
-          AudioProcessor.isKnownArtistName(track.title) && !AudioProcessor.isKnownArtistName(track.artist)) {
+      // 一次校正。只比較兩個實際內嵌的欄位，不能把從檔名補出的另一欄一起對調。
+      if (typeof embeddedTitle === 'string' && embeddedTitle.trim() &&
+          typeof embeddedArtist === 'string' && embeddedArtist.trim() &&
+          AudioProcessor.isKnownArtistName(embeddedTitle) && !AudioProcessor.isKnownArtistName(embeddedArtist)) {
         const swapped = track.artist; track.artist = track.title; track.title = swapped;
       }
 

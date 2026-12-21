@@ -381,7 +381,15 @@
     });
   }
 
-  function applyStyle(s, { rerender = true } = {}) {
+  function backdropOnlyChanged(before, next) {
+    if (before.bgColor === next.bgColor && before.bgOpacity === next.bgOpacity) return false;
+    const keys = Object.keys(next);
+    return keys.length === Object.keys(before).length && keys.every((key) => (
+      Object.hasOwn(before, key) && (key === 'bgColor' || key === 'bgOpacity' || before[key] === next[key])
+    ));
+  }
+
+  function applyStyle(s, { rerender = true, keepBackdropMotion = false } = {}) {
     if (!s || typeof s !== 'object') return;
     const root = document.documentElement;
     const r = root.style;
@@ -390,11 +398,12 @@
 
     // 先更新 curStyle，讓 measuredFit() 讀得到這次的「整體縮放」，再套用會被 fit 帶動的欄位。
     const showKeyChanged = (curStyle.showKey === true) !== (s.showKey === true);
+    const backdropOnly = keepBackdropMotion && backdropOnlyChanged(curStyle, s);
     curStyle = s;
     if (typeof s.timeFormat === 'string') curTimeFormat = s.timeFormat;
     applyPanelRect();
     applyBlockOffsets();
-    applyFit({ reapply: false });
+    const fitChanged = applyFit({ reapply: false });
     applyGenericFields(s, root, r);
     // 填滿模式的縮放已折進 --sl-fit（原生字級），不再疊 transform 放大點陣。
     if (isFillLayout()) r.setProperty('--sl-scale', '1');
@@ -513,7 +522,7 @@
     // 才變──這裡改動時主動觸發一次重繪，避免「設定改了沒反應」。
     const schema = window.SetlistStyleSchema;
     const needsRerender = schema && schema.FIELDS.some((f) => f.needsRerender && has(f.key));
-    if (rerender && needsRerender) renderActive();
+    if (rerender && needsRerender && (!backdropOnly || fitChanged)) renderActive();
     // 調性開關是在 normalize() 寫進 model 的，切換時要用原始資料重新整理一次。
     if (rerender && showKeyChanged && rerenderFromRaw) rerenderFromRaw();
 
@@ -1838,7 +1847,12 @@
     } else if (configuredSingle) {
       const rawIdle = editingLayout && editingLayout !== configuredLayout ? editingLayout : setlistSnapshot?.idleLayout;
       const idleLayout = rawIdle === 'same' ? configuredLayout : rawIdle;
-      const activity = editingLayout ? (editingLayout === configuredLayout ? 'singing' : 'idle') : previewActivity;
+      let activity = previewActivity;
+      if (editingLayout) {
+        // 「閒聊中」的同模板完整清單與單曲共用版型 ID，不能只用 ID 推斷是唱歌。
+        const editsIdle = editingLayout !== configuredLayout || (rawIdle === 'same' && previewActivity === 'idle');
+        activity = editsIdle ? 'idle' : 'singing';
+      }
       const trackStarted = !!data.current && data.currentTrackStarted !== false;
       if (activity === 'singing') {
         nextSingle = true;
@@ -1937,7 +1951,10 @@
     }
     if (target !== effTarget(layoutId) && target !== 'shared') return;
     // 排版模式拖動中，伺服器回彈的是拖動途中較舊的框；以預覽本地的框為準（見 preview-layout-setlist.js）。
-    applyStyle(layoutController ? layoutController.filterIncoming(style) : style);
+    // 伺服器送整份樣式。若只調整背板色或透明度，CSS 已即時套用，不必讓清單動畫回到開頭。
+    applyStyle(layoutController ? layoutController.filterIncoming(style) : style, {
+      keepBackdropMotion: !!templateStyles && payload?.style === style && !layoutController,
+    });
   });
 
   // ─── 排版模式（只有面板內嵌的預覽 iframe 會用到）───

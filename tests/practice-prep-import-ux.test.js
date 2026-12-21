@@ -137,3 +137,152 @@ test('manual guide cancellation disarms a pending retry without blocking a fresh
   assert.deepEqual(requests, ['/guides/song', '/guides/song/cancel', '/guides/song', '/guides/song']);
   assert.equal(ctx.guideState.status, 'queued');
 });
+
+async function practiceBatchFixture(initial) {
+  const { loadEngine, fakeRoot } = require('./helpers/practice-engine-harness');
+  const PracticeScoring = require('../public/js/practice/practice-scoring');
+  let at = 0, cached = initial, announcements = 0;
+  const engine = loadEngine().createPracticeEngine({
+    role: 'panel', root: fakeRoot(), clock: () => ({ t: at, tempo: 1, playing: true }),
+    onSync: message => { if (message.type === 'song') announcements++; },
+  });
+  const events = new Map(), requests = [], clockUpdates = [];
+  const snapshot = { playing: false, pitchShift: 0 };
+  const ctx = {
+    window: {}, engine, PracticeScoring, AppShared: {}, trackId: 'song', guideToken: 4,
+    guideState: { status: 'loading' }, visible: true, pollTimer: null, snapshot,
+    detector: { mode: 'mic', ctx: null }, ui: { heading: { textContent: '測試歌曲' } },
+    lastPlaying: true, timeline: { record: value => clockUpdates.push(value) },
+    syncLatencyProfile() {}, renderLoopControls() {},
+    feedback: { reset() {}, refresh() {}, contextChanged() {}, playback: () => false },
+    renderGuideState() {}, renderObsUrls() {}, renderKey() {}, checkModel() {},
+    currentClock: () => ({ t: at }), t: key => key, console,
+    clearTimeout, setTimeout,
+    document: { addEventListener: (event, listener) => events.set(event, listener) },
+    PinAuth: { fetchWithPin: async (path, options) => {
+      requests.push([path, options.method || 'GET']);
+      const result = { status: 'ready', guide: structuredClone(cached) };
+      if (options.method === 'POST') result.cacheHit = true;
+      return { ok: true, json: async () => result };
+    } },
+  };
+  function chunk(start, end) {
+    const a = source.indexOf(start), b = source.indexOf(end, a);
+    assert.ok(a >= 0 && b > a);
+    return source.slice(a, b);
+  }
+  runInNewContext([
+    chunk('  async function request(path, options)', '  // 音符是照歌詞時間切的'),
+    chunk('  const PREP_FAILURE_KEYS', '  function guideMessage('),
+    chunk("    document.addEventListener('view:change'", "    window.addEventListener('i18n:change'"),
+    chunk('  function onPlayback(s)', '  // 整首唱完'),
+    'this.loadGuide = loadGuide; this.playback = onPlayback;',
+  ].join('\n'), ctx);
+  await ctx.loadGuide('song', ctx.guideToken);
+  assert.equal(ctx.guideState.status, 'ready');
+
+  let click;
+  const media = read('media-library.js');
+  const start = media.indexOf("  document.getElementById('lib-batch-practice')?.addEventListener(");
+  const end = media.indexOf('  if (btnRefresh)', start);
+  assert.ok(start >= 0 && end > start);
+  const batchWindow = {
+    PracticePrep: ctx.window.PracticePrep, AiSeparation: {},
+    AutoSync: { syncTrack: async (id, options) => {
+      assert.equal(id, 'song');
+      assert.equal(options.skipConfirmed, true);
+      return { reason: 'HAND_EDITED' }; // preserve the real test guide's lyric revision
+    } },
+  };
+  const toasts = [];
+  runInNewContext(media.slice(start, end), {
+    document: { getElementById: () => ({ addEventListener: (_kind, handler) => { click = handler; } }) },
+    window: batchWindow, practiceBatchPreparing: false, practiceBatch: null,
+    selectedItems: () => [{ id: 'song' }], hasBacking: () => true,
+    clearSelection() {}, renderBatchBar() {}, applyView() {},
+    toast: (message, kind) => toasts.push([message, kind]), tx: key => key,
+  });
+  const button = { querySelector() { return this; }, textContent: '' };
+  return {
+    engine, requests,
+    replaceCache: value => { cached = value; },
+    switchView(view) { events.get('view:change')({ detail: { view } }); },
+    sing() {
+      at = 1;
+      engine.setRange({ start: 1, end: 4 });
+      engine.setPlaying(true, at);
+      ctx.snapshot = { valid: true, playing: true, track: { id: 'song' }, sourceTime: at,
+        pitchShift: 0, playbackRate: 1, generation: 1, audioContext: null };
+      for (let i = 0; i < 225; i++, at += 0.01) {
+        engine.pitch({ f0: 261.6256, clarity: .98, localClarity: .98, rms: .05 },
+          { valid: true, t: at, audioTime: at, playing: true, generation: 1, key: 0, tempo: 1 });
+        if (i % 5 === 0) engine.syncFrame();
+      }
+    },
+    updateTransport(pitchShift, playbackRate) {
+      ctx.playback({ ...ctx.snapshot, contextTime: at, sourceTime: at, pitchShift, playbackRate });
+      assert.equal(clockUpdates.at(-1).tempo, playbackRate);
+      assert.equal(engine._state.key, pitchShift);
+    },
+    async clickBatch() {
+      await click({ currentTarget: button });
+      // The production prep call may schedule the panel lookup without awaiting it.
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(toasts, [['library.batch.practiceDonelibrary.batch.practiceHandEdited', 'success']]);
+    },
+    take() { return { frames: engine._state.pitchTrace.length, voiced: engine._state.voicedTime, score: engine._state.scoreTarget, key: engine._state.key, announcements, range: JSON.stringify(engine.getRange()) }; },
+  };
+}
+
+function cachedGuide(overrides = {}) {
+  return {
+    trackId: 'song', guideId: 'a'.repeat(64), createdAt: '2026-01-02T03:04:05.000Z',
+    algorithm: 'yin-cpu', requestedAlgorithm: 'auto', sourceFingerprint: 'c'.repeat(64),
+    lyricsKey: 'd'.repeat(64), lyricOffsetMs: 0,
+    duration: 12, tuning: 0,
+    lines: [{ text: '同一首', start: 1, end: 3.7, words: [{ text: '歌', start: 1, end: 3.7 }] }],
+    notes: [{ start: 1, end: 3.7, midi: 60, line: 0, word: 0 }],
+    ...overrides,
+  };
+}
+
+test('bulk practice prep of the same cached guide preserves an active take after changing views', async (t) => {
+  const f = await practiceBatchFixture(cachedGuide());
+  t.after(() => f.engine.destroy());
+  f.sing();
+  f.updateTransport(2, .9); // Current playback changes without changing the persisted guide.
+  const before = f.take();
+  assert.ok(before.frames >= 20 && before.voiced > 0.5 && before.score > 0, JSON.stringify(before));
+  assert.ok(f.engine.getRange());
+  f.switchView('library');
+  assert.deepEqual(f.take(), before, 'changing views itself leaves the take intact');
+  await f.clickBatch();
+  f.switchView('practice');
+  assert.deepEqual(f.take(), before);
+  assert.deepEqual(f.requests, [['/api/practice/guides/song', 'GET'], ['/api/practice/guides/song', 'POST']]);
+  f.engine.startNewPass();
+  assert.equal(f.take().frames, 0, 'an explicit restart still clears the old take');
+});
+
+test('a real new guide or one without a reliable identity still reloads normally', async (t) => {
+  for (const changed of [
+    { guideId: 'b'.repeat(64), lyricOffsetMs: 350, lyricsKey: 'e'.repeat(64) }, // new offset revision
+    { createdAt: '2026-01-02T03:05:06.000Z' },    // rebuilt with the same settings
+    { createdAt: undefined },                   // no reliable generation check
+    { trackId: undefined },                     // old guide payload without track identity
+  ]) {
+    const f = await practiceBatchFixture(cachedGuide());
+    t.after(() => f.engine.destroy());
+    f.sing();
+    assert.ok(f.take().frames > 0);
+    f.switchView('library');
+    f.replaceCache(cachedGuide(changed));
+    await f.clickBatch();
+    f.switchView('practice');
+    assert.deepEqual(f.requests, [['/api/practice/guides/song', 'GET'],
+      ['/api/practice/guides/song', 'POST'], ['/api/practice/guides/song', 'GET']]);
+    assert.equal(f.take().frames, 0);
+    assert.equal(f.engine.getGuide().guideId, changed.guideId || 'a'.repeat(64));
+    assert.equal(f.engine.getGuide().lyricOffsetMs, changed.lyricOffsetMs || 0);
+  }
+});

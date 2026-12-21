@@ -43,13 +43,19 @@ function supervisorEnv() {
 }
 const REQUEST_TIMEOUT_MS = 15000; // hello/probe/cancel 這類短命令的逾時；separate 不套用（有自己的 progress 心跳）
 
+class SupervisorClosedError extends Error {
+  constructor(started) {
+    super('AI separation supervisor closed before replying');
+    this.code = started ? 'ENGINE_INTERRUPTED' : 'ENGINE_UNAVAILABLE';
+  }
+}
+
 class AISeparationSupervisor {
   constructor(pythonExecutable = process.env.ELITESAND_AI_PYTHON || 'python') {
     this.pythonExecutable = pythonExecutable;
     this.proc = null;
     this.emitter = new EventEmitter();
-    this.pendingRequests = new Map(); // id -> { resolve, reject, timeoutHandle }
-    this.stdoutBuffer = '';
+    this.pendingRequests = new Map(); // id -> { proc, resolve, reject, timeoutHandle }
   }
 
   isRunning() {
@@ -66,33 +72,30 @@ class AISeparationSupervisor {
       throw Object.assign(new Error(`AI 分離的 Python sidecar 不存在：${supervisorPath}`), { code: 'ENGINE_UNAVAILABLE' });
     }
 
-    this.proc = spawn(this.pythonExecutable, [supervisorPath], {
+    const proc = spawn(this.pythonExecutable, [supervisorPath], {
       env: supervisorEnv(),
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
-    this.proc.stdout.setEncoding('utf8');
-    this.proc.stdout.on('data', (chunk) => this._onStdoutData(chunk));
-
-    this.proc.stderr.setEncoding('utf8');
-    this.proc.stderr.on('data', (chunk) => {
+    this.proc = proc;
+    const channel = { proc, stdoutBuffer: '' };
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (chunk) => this._onStdoutData(channel, chunk));
+    proc.stderr.setEncoding('utf8');
+    proc.stderr.on('data', (chunk) => {
       log.warn('supervisor stderr', chunk.trim());
     });
 
-    this.proc.on('exit', (code, signal) => {
-      log.info(`supervisor exited (code=${code}, signal=${signal})`);
-      this._rejectAllPending(new Error(`supervisor exited before responding (code=${code})`));
-      this.proc = null;
+    proc.on('error', (err) => log.error('failed to spawn supervisor', err));
+    // close 發生在 stdout 排空之後：正常退出前送的最後一筆完整結果仍優先。
+    proc.once('close', (code, signal) => {
+      log.info('supervisor closed (code=' + code + ', signal=' + signal + ')');
+      if (this.proc === proc) this.proc = null;
+      this._rejectAllPending(new SupervisorClosedError(proc.pid !== undefined), proc);
     });
 
-    this.proc.on('error', (err) => {
-      log.error('failed to spawn supervisor', err);
-      this._rejectAllPending(err);
-      this.proc = null;
-    });
-
-    log.info(`supervisor started (pid=${this.proc.pid})`);
+    log.info('supervisor started (pid=' + proc.pid + ')');
   }
 
   // 只收 logger 自身資源的收尾模式一致：這裡只管把子行程關掉，
@@ -111,19 +114,19 @@ class AISeparationSupervisor {
     });
   }
 
-  _onStdoutData(chunk) {
-    this.stdoutBuffer += chunk;
+  _onStdoutData(channel, chunk) {
+    channel.stdoutBuffer += chunk;
     let newlineIndex;
     // eslint-disable-next-line no-cond-assign
-    while ((newlineIndex = this.stdoutBuffer.indexOf('\n')) !== -1) {
-      const line = this.stdoutBuffer.slice(0, newlineIndex).trim();
-      this.stdoutBuffer = this.stdoutBuffer.slice(newlineIndex + 1);
+    while ((newlineIndex = channel.stdoutBuffer.indexOf('\n')) !== -1) {
+      const line = channel.stdoutBuffer.slice(0, newlineIndex).trim();
+      channel.stdoutBuffer = channel.stdoutBuffer.slice(newlineIndex + 1);
       if (!line) continue;
-      this._onLine(line);
+      this._onLine(channel.proc, line);
     }
   }
 
-  _onLine(line) {
+  _onLine(proc, line) {
     let msg;
     try {
       msg = JSON.parse(line);
@@ -132,12 +135,13 @@ class AISeparationSupervisor {
       return;
     }
 
+    const pending = this.pendingRequests.get(msg.id);
+    if (pending && pending.proc !== proc) return;
     if (msg.event === 'progress') {
       this.emitter.emit('progress', msg);
       return;
     }
 
-    const pending = this.pendingRequests.get(msg.id);
     if ('result' in msg) {
       if (pending) {
         clearTimeout(pending.timeoutHandle);
@@ -163,16 +167,18 @@ class AISeparationSupervisor {
     }
   }
 
-  _rejectAllPending(err) {
-    for (const [, pending] of this.pendingRequests) {
+  _rejectAllPending(err, proc) {
+    for (const [id, pending] of this.pendingRequests) {
+      if (pending.proc !== proc) continue;
+      this.pendingRequests.delete(id);
       clearTimeout(pending.timeoutHandle);
       pending.reject(err);
     }
-    this.pendingRequests.clear();
   }
 
   _send(method, params, { id, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
     if (!this.isRunning()) this.start();
+    const proc = this.proc;
     const requestId = id || `${method}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const request = { id: requestId, method, params };
     if (method === 'separate') {
@@ -189,8 +195,8 @@ class AISeparationSupervisor {
           reject(Object.assign(new Error('supervisor request timed out'), { code: 'TIMEOUT', retryable: true }));
         }, timeoutMs)
         : null;
-      this.pendingRequests.set(requestId, { resolve, reject, timeoutHandle });
-      this.proc.stdin.write(JSON.stringify(request) + '\n');
+      this.pendingRequests.set(requestId, { proc, resolve, reject, timeoutHandle });
+      proc.stdin.write(JSON.stringify(request) + '\n');
     });
   }
 
@@ -207,9 +213,11 @@ class AISeparationSupervisor {
   // 用回傳的 jobId 篩出屬於自己這個 job 的訊息。
   separate(params) {
     const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    this._send('separate', params, { id: jobId, timeoutMs: null }).catch(() => {
-      /* 終局事件（result/error）一律走 'result'/'error' event，這裡吞掉是避免
-         unhandled rejection——呼叫端該監聽 event，不是等這個 promise。 */
+    this._send('separate', params, { id: jobId, timeoutMs: null }).catch((error) => {
+      // 協定內的錯誤已由 _onLine 發事件；行程提前關閉時才需要補發終態。
+      if (error instanceof SupervisorClosedError && this.emitter.listenerCount('error')) {
+        this.emitter.emit('error', { id: jobId, error: { code: error.code } });
+      }
     });
     return jobId;
   }

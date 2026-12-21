@@ -94,10 +94,13 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     return true;
   }
 
-  function removeFiles(videoId, entry) {
-    for (const file of [entry ? audioPath(entry) : null, lyricsPath(videoId), thumbFile(entry)]) {
+  function removeFiles(videoId, entry, { requireAudioRemoval = false } = {}) {
+    const audio = entry ? audioPath(entry) : null;
+    if (audio && !unlink(audio) && requireAudioRemoval) return false;
+    for (const file of [lyricsPath(videoId), thumbFile(entry)]) {
       if (file) unlink(file);
     }
+    return true;
   }
 
   function load() {
@@ -262,10 +265,9 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     return total;
   }
 
-  function remove(videoId) {
+  function remove(videoId, options) {
     const entry = entries.get(videoId);
-    if (!entry) return false;
-    removeFiles(videoId, entry);
+    if (!entry || !removeFiles(videoId, entry, options)) return false;
     entries.delete(videoId);
     return true;
   }
@@ -280,8 +282,9 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
       .sort((a, b) => (a.lastPlayedAt || a.addedAt) - (b.lastPlayedAt || b.addedAt));
     for (const entry of candidates) {
       if (total <= cap) break;
+      // Keep a busy audio file indexed with its metadata so a later eviction or manual clear can retry.
+      if (!remove(entry.videoId, { requireAudioRemoval: true })) continue;
       total -= (entry.bytes || 0) + (entry.thumbBytes || 0);
-      remove(entry.videoId);
       evicted.push(entry.videoId);
     }
     if (evicted.length) save();

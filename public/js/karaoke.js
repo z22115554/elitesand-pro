@@ -533,7 +533,7 @@ const KaraokeEngine = (() => {
   // 會造成「前進→倒退→再前進」的雙重跳動（歌詞切換越快越明顯）。在此容忍範圍內忽略倒退。
   const BACKWARD_JITTER_MS = 500;
 
-  function update(currentTimeMs) {
+  function update(currentTimeMs, source) {
     if (!isRunning || parsedLyrics.length === 0) return;
 
     // Phase 5: 套用時間偏移
@@ -550,7 +550,12 @@ const KaraokeEngine = (() => {
         // 抖動＝只退一行、且時間僅略低於目前行起點 → 忽略，避免雙重跳動。
         const curLine = parsedLyrics[currentLineIndex];
         const curStart = curLine ? curLine.time : 0;
-        const isJitter = newLineIndex === currentLineIndex - 1
+        // The previous paused transport sample is distinct from this render's cue boundary.
+        // Only a confirmed large rewind bypasses Classic's ordinary one-line jitter guard.
+        const pausedSeekFromMs = source?.pausedSeekFromMs;
+        const pausedRewind = isClassic && Number.isFinite(pausedSeekFromMs)
+          && pausedSeekFromMs - currentTimeMs >= BACKWARD_JITTER_MS;
+        const isJitter = !pausedRewind && newLineIndex === currentLineIndex - 1
           && (curStart - adjustedTimeMs) < BACKWARD_JITTER_MS;
         if (!isJitter) {
           const prevIndex = currentLineIndex;

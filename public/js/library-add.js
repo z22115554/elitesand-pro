@@ -38,7 +38,8 @@
   const go = el('button', 'btn btn-primary lib-add-go', { type: 'button' });
   const folder = el('button', 'btn lib-add-file', { type: 'button' });
   i18n(folder, 'library.add.file');
-  const file = el('input', '', { type: 'file', multiple: '', accept: '.mp3,.flac,.wav,.m4a,.ogg,.aac,.wma', hidden: '' });
+  const audioFormats = ['.mp3', '.flac', '.wav', '.m4a', '.ogg', '.aac', '.wma'];
+  const file = el('input', '', { type: 'file', multiple: '', accept: audioFormats.join(','), hidden: '' });
   const status = el('p', 'lib-add-status', { role: 'status', 'aria-live': 'polite' });
   status.hidden = true;
   const results = el('div', 'lib-add-results youtube-search-results');
@@ -183,16 +184,32 @@
   });
 
   // 本機檔案：上傳中同一批不重送（上傳要幾秒，使用者容易以為沒反應再按一次）
+  // Match the /api/upload multipart count limit; the server remains authoritative.
+  const MAX_LOCAL_AUDIO_UPLOAD_FILES = 20;
   let uploading = false;
   async function upload(files) {
     if (!files.length) return;
     if (uploading) { say('import.alreadyUploading', {}, 'info'); return; }
+    if (files.length > MAX_LOCAL_AUDIO_UPLOAD_FILES) {
+      const message = AppShared.getAudioUploadFailure({
+        code: 'LOCAL_AUDIO_UPLOAD_TOO_MANY', limit: MAX_LOCAL_AUDIO_UPLOAD_FILES,
+      });
+      say('import.uploadFailed', { message }, 'error');
+      return;
+    }
     uploading = true;
     folder.disabled = true;
     say('liveSlim.uploading', { count: files.length, name: files[0].name });
-    const form = new FormData();
-    files.forEach((f) => form.append('files', f));
     try {
+      const ready = typeof ErrorHandler !== 'undefined' ? ErrorHandler.filterOversizeAudioUploads?.(files) : null;
+      if (ready?.warning) {
+        files = ready.files;
+        if (!files.length) { say('import.uploadFailed', { message: ready.warning }, 'error'); return; }
+        AppShared.showToast(ready.warning, 'warning');
+        say('liveSlim.uploading', { count: files.length, name: files[0].name });
+      }
+      const form = new FormData();
+      files.forEach((f) => form.append('files', f));
       const res = await PinAuth.fetchWithPin('/api/upload', { method: 'POST', body: form });
       const data = await res.json();
       const failedFiles = AppShared.getAudioUploadFailure(data);
@@ -218,6 +235,15 @@
     panel.classList.remove('lib-drop');
     if (!hasFiles(e)) return;
     e.preventDefault();
-    upload(Array.from(e.dataTransfer.files).filter((f) => /\.(mp3|flac|wav|m4a|ogg|aac|wma)$/i.test(f.name)));
+    const files = Array.from(e.dataTransfer.files);
+    const supported = files.filter((f) => audioFormats.includes(f.name.match(/\.[a-z0-9]+$/i)?.[0].toLowerCase()));
+    const skipped = files.length - supported.length;
+    if (skipped && (!uploading || !supported.length)) {
+      const key = 'import.audioDropUnsupported';
+      const details = { count: skipped, formats: audioFormats.join(', ') };
+      if (!supported.length && !uploading) say(key, details, 'error');
+      else AppShared.showToast(T(key, details), 'warning');
+    }
+    upload(supported);
   });
 })();

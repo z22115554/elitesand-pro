@@ -213,6 +213,28 @@ function cancelJobForTrack(trackId) {
   return { ok: false, state: 'not-found' };
 }
 
+// A confirmed audio restore owns the metadata update. Retire only analyses
+// of the displaced input; keep the worker drain and any newer job unchanged.
+function retireReplacedInput(trackId, inputPath) {
+  const key = String(trackId);
+  const sameTrack = (job) => job && String(job.trackId) === key;
+  const matchesOld = (job) => sameTrack(job) && job.params?.inputPath === inputPath;
+  const active = activeJob && !activeJob.retired && matchesOld(activeJob) ? activeJob : null;
+  const other = (activeJob && !activeJob.retired && sameTrack(activeJob) && !matchesOld(activeJob))
+    || queue.some((job) => sameTrack(job) && !matchesOld(job));
+  const removed = [];
+  for (let index = queue.length - 1; index >= 0; index -= 1) {
+    if (matchesOld(queue[index])) removed.push(queue.splice(index, 1)[0]);
+  }
+  if (!other) removed.forEach((job) => emitProgress(job, 'cancelled', 0));
+  if (active) {
+    if (!other) emitProgress(active, 'cancelled', 0);
+    retire(active);
+  }
+  // The restore should reset the analysis status only when no other job owns it.
+  return !!(active || removed.length) && !other;
+}
+
 function wireDependencies({ io, playState, persistState, broadcastState, updateLibraryMeta = () => {} }) {
   if (wired) return;
   deps = { io, playState, persistState, broadcastState, updateLibraryMeta };
@@ -323,6 +345,6 @@ function _resetForTests() {
 }
 
 module.exports = {
-  wireDependencies, startJobForTrack, cancelJobForTrack, getActiveJobs, isGpuBusy, whenGpuIdle, _resetForTests,
+  wireDependencies, startJobForTrack, cancelJobForTrack, retireReplacedInput, getActiveJobs, isGpuBusy, whenGpuIdle, _resetForTests,
   ANALYZE_WATCHDOG_MS, DRAIN_TIMEOUT_MS,
 };

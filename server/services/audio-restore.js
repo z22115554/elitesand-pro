@@ -132,15 +132,22 @@ function removeStaleStems(names, trackId) {
  */
 function applyRestoredAudio(trackId, { filename, duration = 0, loudnessLufs, previous = null, via = 'redownload' } = {}) {
   const id = String(trackId || '');
-  if (!id || !libraryStore.peekEntry(id)) throw new Error('找不到媒體庫紀錄');
+  const current = id && libraryStore.peekEntry(id);
+  if (!current) throw new Error('找不到媒體庫紀錄');
   if (typeof filename !== 'string' || !filename || path.basename(filename) !== filename) throw new Error('音檔名稱無效');
   const prev = previous || snapshotEntry(id) || {};
   const durationCheck = compareDuration(prev.duration, duration);
-  const { patch: derived, effects } = restoreDerivedPatch(prev, durationCheck);
+  const retiredSections = current.sectionsStatus === 'processing' && current.filename && current.filename !== filename
+    && libraryStore.audioExists(filename)
+    && require('./section-analysis-jobs').retireReplacedInput(id, path.join(downloadsDir, current.filename));
+  const sectionStatus = Array.isArray(current.sections) && current.sections.length ? 'done' : 'none';
+  const deriveFrom = retiredSections ? { ...prev, sections: current.sections, sectionsStatus: sectionStatus } : prev;
+  const { patch: derived, effects } = restoreDerivedPatch(deriveFrom, durationCheck);
   const patch = {
     filename,
     duration: durationCheck.current > 0 ? durationCheck.current : (prev.duration || 0),
     ...(typeof loudnessLufs === 'number' && Number.isFinite(loudnessLufs) ? { loudnessLufs } : {}),
+    ...(retiredSections ? { sectionsStatus: sectionStatus } : {}),
     ...derived,
   };
   libraryStore.updateMeta(id, patch);

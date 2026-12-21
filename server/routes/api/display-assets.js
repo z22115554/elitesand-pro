@@ -90,11 +90,8 @@ function readHiddenBuiltinStickers() {
 function writeHiddenBuiltinStickers(list) {
   const valid = builtinStickerFilenames();
   const clean = [...new Set((list || []).filter((n) => valid.includes(n)))];
-  try {
-    if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
-    fs.writeFileSync(STICKERS_HIDDEN_FILE, JSON.stringify(clean), 'utf8');
-  } catch (err) { log.error('隱藏內建貼圖清單寫入失敗', err); }
-  return clean;
+  if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(STICKERS_HIDDEN_FILE, JSON.stringify(clean), 'utf8');
 }
 function listBuiltinStickers() {
   const hidden = new Set(readHiddenBuiltinStickers());
@@ -143,6 +140,12 @@ router.post('/background', requirePin, bgUpload.single('background'), (req, res)
 });
 
 // ─── 對話氣泡間奏貼圖 ───
+function respondToStickerChange(req, res) {
+  const payload = stickerListPayload();
+  req.app.locals.notifyTypewriterStickersChanged?.();
+  return res.json(payload);
+}
+
 router.get('/typewriter-stickers', (req, res) => {
   res.json(stickerListPayload());
 });
@@ -160,7 +163,7 @@ router.post('/typewriter-stickers', requirePin, stickerUpload.array('stickers', 
       const drop = files.shift();
       try { fs.unlinkSync(path.join(STICKERS_DIR, drop)); } catch (e) { /* 靜默 */ }
     }
-    res.json(stickerListPayload());
+    respondToStickerChange(req, res);
   } catch (err) {
     log.error('間奏貼圖處理失敗', err);
     res.status(500).json({ error: '貼圖處理失敗' });
@@ -171,7 +174,7 @@ router.post('/typewriter-stickers', requirePin, stickerUpload.array('stickers', 
 router.post('/typewriter-stickers/reset-builtin', requirePin, (req, res) => {
   try {
     writeHiddenBuiltinStickers([]);
-    res.json(stickerListPayload());
+    respondToStickerChange(req, res);
   } catch (err) {
     log.error('內建貼圖 reset 失敗', err);
     res.status(500).json({ error: '內建貼圖 reset 失敗' });
@@ -186,7 +189,7 @@ router.delete('/typewriter-stickers/:id', requirePin, (req, res) => {
   if (builtinStickerFilenames().includes(safeName)) {
     try {
       writeHiddenBuiltinStickers([...readHiddenBuiltinStickers(), safeName]);
-      return res.json(stickerListPayload());
+      return respondToStickerChange(req, res);
     } catch (err) {
       log.error('內建貼圖隱藏失敗', err);
       return res.status(500).json({ error: '內建貼圖隱藏失敗' });
@@ -198,8 +201,9 @@ router.delete('/typewriter-stickers/:id', requirePin, (req, res) => {
     return res.status(400).json({ error: '無效的貼圖名稱' });
   }
   try {
-    if (fs.existsSync(target)) fs.unlinkSync(target);
-    res.json(stickerListPayload());
+    if (!fs.existsSync(target)) return res.json(stickerListPayload());
+    fs.unlinkSync(target);
+    return respondToStickerChange(req, res);
   } catch (err) {
     log.error('間奏貼圖刪除失敗', err);
     res.status(500).json({ error: '貼圖刪除失敗' });

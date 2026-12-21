@@ -126,6 +126,13 @@ function createBackupRouter(options = {}) {
         res.set('Cache-Control', 'no-store');
         return res.status(422).json({ ok: false, code: err.code, error: err.message });
       }
+      if (err.code === 'BACKUP_EXPORT_LIBRARY_READ_FAILED') {
+        log.warn('BACKUP_EXPORT_LIBRARY_READ_FAILED');
+        res.set('Cache-Control', 'no-store');
+        return res.status(503).json({
+          ok: false, code: err.code, error: '無法讀取歌曲庫資料，未建立備份檔。請確認資料磁碟可存取後再試。',
+        });
+      }
       if (err.code === 'BACKUP_EXPORT_LYRICS_READ_FAILED') {
         log.warn(`BACKUP_EXPORT_LYRICS_READ_FAILED：歌詞分檔讀取階段 ${err.stage}，已停止匯出`);
         res.set('Cache-Control', 'no-store');

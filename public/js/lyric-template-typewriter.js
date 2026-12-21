@@ -43,12 +43,24 @@
     return Number.isFinite(v) ? Math.max(3000, v) : 6000;
   }
   let stickerRequest = 0;
+  let stopStickerUpdates = null;
   let lastStickerSettings = '';
+  function watchStickerPool(ctx) {
+    if (typeof SocketClient === 'undefined') return;
+    const refresh = () => refreshStickerPool(ctx);
+    const reconnect = (connected) => { if (connected) refresh(); };
+    SocketClient.on('typewriter-stickers:changed', refresh);
+    SocketClient.on('connection-change', reconnect);
+    stopStickerUpdates = () => {
+      SocketClient.off('typewriter-stickers:changed', refresh);
+      SocketClient.off('connection-change', reconnect);
+    };
+  }
   function refreshStickerPool(ctx) {
     const request = ++stickerRequest;
     const root = rootEl;
     try {
-      fetch('/api/typewriter-stickers').then((r) => (r.ok ? r.json() : null)).then((d) => {
+      fetch('/api/typewriter-stickers', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
         if (!d || root !== rootEl || request !== stickerRequest) return;
         // builtin 從「URL 字串陣列」改成「{id,url} 陣列」（內建貼圖現在可個別隱藏／reset）
         const builtinUrls = (d.builtin || []).map((b) => (typeof b === 'string' ? b : (b && b.url)));
@@ -256,8 +268,8 @@
 
   // 收尾最新那顆泡泡；若它是「同時雙聲部」的一員，另一半也一起收尾
   function sealTail() {
-    if (!entries.length) return;
-    const last = entries[entries.length - 1];
+    const last = topLineEntry();
+    if (!last) return;
     finishEntry(last);
     if (last.pairMate && entries.includes(last.pairMate)) finishEntry(last.pairMate);
   }
@@ -299,11 +311,13 @@
     stickerPlaced = new Set();
   }
 
-  // 目前 DOM 裡最新的「真句」索引（略過貼圖）
-  function topIdx() {
-    for (let i = entries.length - 1; i >= 0; i -= 1) if (!entries[i].isSticker) return entries[i].idx;
-    return -1;
+  // 目前 DOM 裡最新的「真句」（略過貼圖）
+  function topLineEntry() {
+    for (let i = entries.length - 1; i >= 0; i -= 1) if (!entries[i].isSticker) return entries[i];
+    return null;
   }
+
+  function topIdx() { return topLineEntry()?.idx ?? -1; }
 
   // 一張間奏貼圖：無底框、沿用 tw-in 彈入與 tw-left／tw-right 靠邊
   function buildSticker(lines, li, url, key) {
@@ -429,9 +443,9 @@
       }
     }
     prune();
-    // 收尾那顆＋（若成組）它的夥伴，一起逐幀逐字
-    if (entries.length) {
-      const last = entries[entries.length - 1];
+    // 最新的歌詞泡泡＋（若成組）它的夥伴，一起逐幀逐字
+    const last = topLineEntry();
+    if (last) {
       if (last.pairMate && entries.includes(last.pairMate)) paintEntry(last.pairMate, t);
       paintEntry(last, t);
     }
@@ -457,10 +471,13 @@
       sideMode = 'split';
       duetMap = null;
       lastStickerSettings = `${stickerEnabled()}|${stickerGapMs()}`;
+      watchStickerPool(ctx);
       refreshStickerPool(ctx);
     },
 
     destroy() {
+      stopStickerUpdates?.();
+      stopStickerUpdates = null;
       if (rootEl && rootEl.parentNode) rootEl.parentNode.removeChild(rootEl);
       rootEl = null;
       entries = [];
@@ -482,7 +499,7 @@
       const stickerSettings = `${stickerEnabled()}|${stickerGapMs()}`;
       const stickerSettingsChanged = stickerSettings !== lastStickerSettings;
       lastStickerSettings = stickerSettings;
-      refreshStickerPool(ctx); // 圖庫的上傳／刪除沿用相同的設定事件。
+      // 貼圖清單只在圖庫變動或重連時重新讀；其他外觀調整不打 HTTP。
       // CSS 外觀與位移會直接套到現有泡泡。render 會自行處理靠邊方式的變更。
       if (ctx) render(ctx, lastT, stickerSettingsChanged);
     },

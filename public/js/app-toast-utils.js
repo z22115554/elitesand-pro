@@ -79,7 +79,13 @@
     }
   });
   SocketClient.on('operation:error', (data = {}) => showToast(data.message || '操作失敗', 'error'));
-  SocketClient.on('server:alert', (data = {}) => showToast(`${data.area || '伺服器'}失敗：${data.message || '請檢查 logs'}`, 'error'));
+  SocketClient.on('server:alert', (data = {}) => {
+    if (data.code === 'PUBLIC_REQUEST_PENDING_SAVE_FAILED') {
+      showToast(t('publicRequest.pendingSaveFailed'), 'warning');
+      return;
+    }
+    showToast(`${data.area || '伺服器'}失敗：${data.message || '請檢查 logs'}`, 'error');
+  });
 
   function setSourceStatus(el, connected, source) {
     if (!el) return;

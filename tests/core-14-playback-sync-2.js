@@ -104,7 +104,7 @@ test('打字機模板：registry 時間驅動、完整接入設定／伺服器�
 
   // ── 對話氣泡：長間奏跳貼圖（支援透明 PNG／GIF；內建三張；可上傳／刪除）──
   ok(templateJs.includes('function maybePlaceStickers') && templateJs.includes('function buildSticker')
-    && templateJs.includes('function refreshStickerPool') && templateJs.includes("fetch('/api/typewriter-stickers')"),
+    && templateJs.includes('function refreshStickerPool') && templateJs.includes("fetch('/api/typewriter-stickers', { cache: 'no-store' })"),
     '對話氣泡必須有長間奏貼圖：偵測冷場、抓圖庫、塞無底框貼圖: ');
   ok(templateJs.includes('stickerGapMs()') && templateJs.includes('lineEndEstMs(lines, li)')
     && templateJs.includes("gap >= Math.max(12000, gapMs * 2) ? 2 : 1"),

@@ -110,12 +110,17 @@ function mountedMirror(customLines, segmenter = true) {
   const mount = element();
   view.mount(mount);
   const lines = customLines || [{ time: 1000, text: '第一句測試歌詞慢慢唱' }, { time: 3000, text: '第二句測試歌詞慢慢唱' }];
-  const ctx = { getLyrics: () => lines };
+  let timeMs = 0;
+  const ctx = { getLyrics: () => lines, getCurrentTimeMs: () => timeMs };
   const panels = mount.children[0].children.slice(0, 2);
   const counts = () => panels.map((panel) => panel.children.length);
   return {
-    seek: (ms) => view.onSeek(ms, ctx),
-    frame: (ms) => view.onFrame(ms, ctx),
+    seek: (ms) => { timeMs = ms; view.onSeek(ms, ctx); },
+    frame: (ms) => { timeMs = ms; view.onFrame(ms, ctx); },
+    setIntensity: (intensity) => {
+      box.document.body.dataset.lyricIntensity = intensity;
+      view.onSettings({ animationIntensity: intensity }, ctx);
+    },
     counts,
     first: () => panels[0].children[0],
     cells: () => panels.map((p) => p.children[0].children[0].children),
@@ -175,4 +180,50 @@ test('播放時鐘往回修正也不殘留稍後的字，正常前進不用重�
   view.seek(1900);
   assert.equal(view.first(), first);
   assert.deepEqual(view.counts(), [1, 1]);
+});
+
+
+test('paused animation intensity restores the current two-sided lyrics and exact singing highlight', () => {
+  const lyrics = [{ text: 'か\u3099光森', time: 1000, duration: 5200, words: [
+    { text: 'か\u3099', start: 0, duration: 600 },
+    { text: '光', start: 1500, duration: 600 },
+    { text: '森', start: 3500, duration: 600 },
+  ] }];
+  const view = mountedMirror(lyrics);
+  const text = () => view.cells().map((side) => side.map((g) => g.textContent));
+  const lit = () => view.cells().map((side) => side.filter((g) => g.classList.contains('is-singing')).map((g) => g.textContent));
+  view.seek(2600);
+  const visible = text();
+  assert.deepEqual(lit(), [['光'], ['光']]);
+  for (const intensity of ['calm', 'chaotic', 'normal']) {
+    view.setIntensity(intensity);
+    assert.deepEqual(view.counts(), [1, 1], 'the user must not need to resume playback to see the lyric');
+    assert.deepEqual(text(), visible);
+    assert.deepEqual(lit(), [['光'], ['光']]);
+  }
+  const first = view.first();
+  view.setIntensity('normal');
+  assert.equal(view.first(), first, 'unchanged intensity must not remount the lyric');
+});
+
+test('an intensity choice respects the running cue boundary, rewind, and empty/prelude output', () => {
+  const view = mountedMirror();
+  view.frame(2999);
+  view.setIntensity('chaotic');
+  assert.deepEqual(view.counts(), [1, 1], 'do not mount the unstarted second line');
+  const first = view.first();
+  view.frame(3000);
+  view.frame(3010);
+  assert.equal(view.first(), first, 'the following frames must not remount the established line');
+  assert.deepEqual(view.counts(), [2, 2]);
+  view.seek(1500);
+  view.setIntensity('calm');
+  assert.deepEqual(view.counts(), [1, 1], 'a paused backward seek must not bring its future line back');
+  view.seek(850);
+  view.setIntensity('normal');
+  assert.deepEqual(view.counts(), [0, 0]);
+  const empty = mountedMirror([]);
+  empty.frame(4500);
+  empty.setIntensity('chaotic');
+  assert.deepEqual(empty.counts(), [0, 0]);
 });

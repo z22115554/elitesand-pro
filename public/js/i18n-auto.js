@@ -643,6 +643,7 @@
     "正式清單已有同一首": ["正式清單已有同一首","Already in the main playlist","公式リストにはすでに同じ曲が含まれています","공식 목록에는 이미 같은 노래가 있습니다","正式列表已有同一首"],
     "正式播放清單": ["正式播放清單","Main playlist","公式プレイリスト","공식 재생목록","正式播放列表"],
     "歌名搜尋找不到": ["歌名搜尋找不到","No song found by name","曲名検索で見つからない","곡 제목 검색 결과 없음","歌名搜索找不到"],
+    "點歌查詢中": ["點歌查詢中","Looking up song request","リクエスト曲を検索中","신청곡 검색 중","点歌查询中"],
     "正在搜尋另一首點歌": ["正在搜尋另一首點歌","Another song search is in progress","別のリクエスト曲を検索中","다른 신청곡 검색 중","正在搜索另一首点歌"],
     "歌名搜尋暫時失敗": ["歌名搜尋暫時失敗","Song name search temporarily failed","曲名検索の一時的な失敗","곡 제목 검색 일시 실패","歌名搜索暂时失败"],
     "輸入歌名（可加歌手）或貼 YouTube 單曲連結，等待主播確認。": ["輸入歌名（可加歌手）或貼 YouTube 單曲連結，等待主播確認。","Enter a song name (optionally with the artist) or paste a single-video YouTube link, then wait for the streamer to review it.","曲名（アーティスト名も可）を入力するか YouTube の単曲リンクを貼り付け、配信者の確認を待ちます。","곡 제목(아티스트 이름 추가 가능)을 입력하거나 YouTube 단일 동영상 링크를 붙여넣고 스트리머의 확인을 기다립니다.","输入歌名（可加歌手）或粘贴 YouTube 单曲链接，等待主播确认。"],

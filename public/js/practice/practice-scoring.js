@@ -87,12 +87,19 @@
   /** 歌詞顯示文字（簡轉繁）：原文留著，開關切回來才還原得了；時間與音符不動。回傳有沒有變。 */
   function applyLyricText(guide, convert) {
     let changed = false;
-    const apply = (item) => {
+    const lines = guide.lines || [];
+    const apply = (item, lineText) => {
       if (item.sourceText === undefined) item.sourceText = item.text;
-      const next = convert(item.sourceText);
+      const next = convert(item.sourceText, lineText, lines);
       if (next !== item.text) { item.text = next; changed = true; }
     };
-    for (const line of guide.lines || []) { apply(line); (line.words || []).forEach(apply); }
+    for (const line of lines) {
+      // A word block can have no kana even when its line is Japanese. Always
+      // use the source line, not already-converted display text, for context.
+      const lineText = line.sourceText === undefined ? line.text : line.sourceText;
+      apply(line, lineText);
+      for (const word of line.words || []) apply(word, lineText);
+    }
     return changed;
   }
 

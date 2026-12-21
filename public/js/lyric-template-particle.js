@@ -428,7 +428,7 @@ function color(value,fallback){
  colorCtx.fillRect(0,0,1,1);const p=colorCtx.getImageData(0,0,1,1).data;
  return {hex:'#'+Array.from(p).slice(0,3).map(n=>n.toString(16).padStart(2,'0')).join(''),alpha:p[3]/255};
 }
-function settings(){
+function settings({ redraw = true } = {}){
  const data=document.body.dataset;
  const css=getComputedStyle(document.documentElement),cv=n=>css.getPropertyValue(n).trim();
  // Snapshot the geometry-affecting knobs so we only rebuild cached layouts when one changed.
@@ -468,7 +468,7 @@ function settings(){
  const ink=color(cv('--lyric-color'),'#f6f0e5'),accent=color(cv('--lyric-color-active'),'#e97855');
  palette={ink:ink.hex,a:accent.hex,inkOpacity:ink.alpha,aOpacity:accent.alpha};
  if(prev!==JSON.stringify([typo.family,typo.weight,typo.sizeScale,typo.letterSpacing,typo.hpos,typo.vjustify,typo.orient,typo.padX,typo.padY,typo.maxWidth,typo.safeMargin])){maskCache.clear();build()}
- draw(t);
+ if(redraw)draw(t);
 }
 return {
  resize,settings,draw,
@@ -535,7 +535,13 @@ LyricTemplates.register({
  onLyricsLoaded(lyrics,context){source=null;refresh(context)},
  onFrame(timeMs,context){refresh(context);renderer?.draw(timeMs/1000)},
  onSeek(timeMs,context){refresh(context);renderer?.draw(timeMs/1000)},
- onSettings(settings,context){refresh(context);renderer?.settings();if(safeZoneGuide)safeZoneGuide.sync();renderer?.draw((context?.getCurrentTimeMs?.()||0)/1000)},
+ onSettings(settings,context){
+  refresh(context);
+  // The authoritative paint below already uses the new settings; avoid drawing the previous time first.
+  renderer?.settings({redraw:false});
+  if(safeZoneGuide)safeZoneGuide.sync();
+  renderer?.draw((context?.getCurrentTimeMs?.()||0)/1000);
+ },
  destroy(){observer?.disconnect();document.fonts?.removeEventListener('loadingdone',fontHandler);mediaQuery?.removeEventListener('change',updateSettings);if(safeZoneGuide){safeZoneGuide.destroy();safeZoneGuide=null}renderer?.destroy();canvas?.remove();renderer=canvas=observer=source=mediaQuery=fontHandler=null}
 });
 function updateSettings(){renderer?.settings()}

@@ -4,11 +4,8 @@
 const { crypto, parseYouTubeUrl, isSingleVideoInMix, AudioProcessor, TwitchReplySettings, TwitchRequestSettings, log, REQUEST_TTL_MS, ADMIN_ACTION_TIMEOUT_MS, CHAT_REPLY_USER_COOLDOWN_MS, CHAT_REPLY_GLOBAL_COOLDOWN_MS, HISTORY_MAX_ENTRIES, HISTORY_MAX_AGE_MS, normalizeShortRequestId, safeHistoryText, safeHistoryUrl, wait, toTimestamp, formatDuration, requesterKey, normalizeRequestSessionState } = require('./shared');
 const { describe, keyName } = require('../../../public/js/song-key-format');
 
-const SONG_NAME_SEARCH_TIMEOUT_MS = 8000;
-const SONG_NAME_SEARCH_LIMIT = 5;
+const { beginLookup, lookupName } = require('./request-lookups');
 const URL_LIKE_REQUEST = /(?:[a-z][a-z\d+.-]*:\/\/|(?:^|\s)(?:https?:|www\.|(?:[\w-]+\.)+[a-z]{2,}(?:[\s/:?#]|$)))/iu;
-const foldSearchTitle = (value) => String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-
 // 模擬與正式點歌共用範圍，不讓模擬讀取實際候選或播放紀錄。
 function duplicateSources(scope) {
   if (scope === 'allow') return [];
@@ -16,7 +13,7 @@ function duplicateSources(scope) {
   return scope === 'playlist' ? ['pending', 'playlist'] : ['pending'];
 }
 
-function currentSongNameRefusal(settings, event) {
+function currentRequestRefusal(settings, event) {
   const rules = settings || TwitchRequestSettings.getDefaults();
   const currentCommand = TwitchRequestSettings.getCommand(rules, 'request');
   if (!rules.enabled || !currentCommand?.enabled) return 'requestDisabled';
@@ -25,22 +22,7 @@ function currentSongNameRefusal(settings, event) {
 }
 
 module.exports = {
-  async lookupSongRequestName(query) {
-    const { results, partial } = await AudioProcessor.searchYouTube(query, {
-      limit: SONG_NAME_SEARCH_LIMIT,
-      includeMusic: true,
-      timeoutMs: SONG_NAME_SEARCH_TIMEOUT_MS,
-      onUpdate: () => {},
-    });
-    const candidates = results.filter((row) => row?.title && /^[A-Za-z0-9_-]{6,18}$/.test(row.videoId || '')
-      && !row.metadataPending && !row.unavailable && !row.isShort && !row.isCompilation);
-    const needle = foldSearchTitle(query);
-    const titleMatches = (row) => foldSearchTitle(row.title).includes(needle);
-    const music = candidates.filter((row) => row.source === 'youtube-music');
-    const candidate = music.find(titleMatches) || music[0] || candidates.find(titleMatches) || candidates[0];
-    if (!candidate && partial) throw new Error('YouTube 搜尋未完成');
-    return candidate || null;
-  },
+  lookupSongRequestName: lookupName,
 
   setReplySettings(settings) {
     this.replySettings = TwitchReplySettings.normalizeSettings(settings);
@@ -469,29 +451,22 @@ module.exports = {
     if (this.pendingRequests.size) log.info(`已還原 ${this.pendingRequests.size} 筆 Twitch 待確認點歌`);
   },
 
-  async fetchYouTubeMetadata(url) {
-    const fallback = {
-      title: '無法取得影片標題',
-      author: '',
-      thumbnail: '',
-      metadataAvailable: false,
+  async fetchYouTubeMetadata(url, work) {
+    // Never use broadcaster cookies or account credentials for viewer input.
+    const assessment = await AudioProcessor.inspectYouTube(url, {
+      accountRetry: false, priority: 'request-info', signal: work?.signal,
+      onStarted: () => work?.started('inspect'),
+    });
+    if (!assessment.title) throw new Error('影片資料不完整');
+    return {
+      title: String(assessment.title).slice(0, 300),
+      author: String(assessment.author || '').slice(0, 200),
+      channelId: String(assessment.channelId || '').slice(0, 120),
+      thumbnail: assessment.thumbnail || '',
+      duration: Number(assessment.duration) || 0,
+      metadataAvailable: true,
+      assessment,
     };
-    try {
-      // 觀眾點的歌只用匿名讀資訊：不拿主播的帳號替觀眾看只有帳號看得到的影片。
-      const assessment = await AudioProcessor.inspectYouTube(url, { accountRetry: false });
-      return {
-        title: String(assessment.title || fallback.title).slice(0, 300),
-        author: String(assessment.author || '').slice(0, 200),
-        channelId: String(assessment.channelId || '').slice(0, 120),
-        thumbnail: assessment.thumbnail || '',
-        duration: Number(assessment.duration) || 0,
-        metadataAvailable: !!assessment.title,
-        assessment,
-      };
-    } catch (err) {
-      log.warn(`YouTube 點歌資訊讀取失敗：${err.message}`);
-      return fallback;
-    }
   },
 
   commandCooldown(commandKey, commandSettings, event) {
@@ -513,12 +488,16 @@ module.exports = {
     if (userKey && commandSettings.userCooldownSeconds > 0) this.commandUserCooldowns.set(`${commandKey}:${userKey}`, now);
   },
 
-  async sendCommandReply(event, replyKey, values = {}) {
+  async sendCommandReply(event, replyKey, values = {}, completedLookup = false) {
     const now = Date.now();
     const userKey = requesterKey(event);
-    if (!userKey) return this.sendConfiguredReply(event, replyKey, values);
+    // Completed lookups already passed bounded admission. One viewer's
+    // failure must not suppress a different viewer's result.
+    if (!userKey || completedLookup) {
+      return this.sendConfiguredReply(event, replyKey, values);
+    }
     const lastForUser = userKey ? this.chatReplyUserCooldowns.get(userKey) || 0 : 0;
-    if (now - this.lastChatReplyAt < CHAT_REPLY_GLOBAL_COOLDOWN_MS
+    if ((replyKey !== 'songNameSearchBusy' && now - this.lastChatReplyAt < CHAT_REPLY_GLOBAL_COOLDOWN_MS)
       || (userKey && now - lastForUser < CHAT_REPLY_USER_COOLDOWN_MS)) {
       return { sent: false, skipped: true, throttled: true };
     }
@@ -957,11 +936,16 @@ module.exports = {
       url = argument[2];
       challenge = { targetScore };
     }
-    await this.handleSongRequestInput({ event, requestId, url, command, source: 'chat', challenge });
+    // Reserve the configured cooldown before the first network await.
     if (!fairnessExempt) this.recordCommandCooldown(match.key, commandSettings, event);
+    await this.handleSongRequestInput({ event, requestId, url, command, source: 'chat', challenge });
   },
 
-  async handleSongRequestInput({ event, requestId, url, command, source, redemption = null, challenge = null, resolvedFromName = false }) {
+  async handleSongRequestInput(input, work = null, metadata = null) {
+    const { event, requestId, command, source, redemption = null, challenge = null } = input;
+    let { url } = input;
+    if (this.closed || (work && !work.current())) return false;
+    if (!work && (this.requestLookups.has(requestId) || this.pendingRequests.has(requestId))) return false;
     const rules = this.requestSettings || TwitchRequestSettings.getDefaults();
     const history = this.historyContext({ event, source, url, redemption });
     const parsedUrl = parseYouTubeUrl(url);
@@ -970,13 +954,27 @@ module.exports = {
       && name.length >= 2 && name.length <= 100 && !name.startsWith('-')
       && !/[\u0000-\u001f\u007f]/u.test(name) && !URL_LIKE_REQUEST.test(name.normalize('NFKC'));
     history.videoId = parsedUrl?.videoId || '';
+    if (metadata) history.metadata = metadata;
+    if (work) {
+      const refusal = source === 'chat' ? currentRequestRefusal(rules, event) : (!rules.enabled && 'requestDisabled');
+      if (refusal) {
+        work.finish(refusal);
+        if (redemption) await this.rejectSongRequest({ event, key: refusal, values: { command }, redemption, reason: '點歌設定已變更', history });
+        else await this.sendCommandReply(event, refusal, { command }, true);
+        return false;
+      }
+    }
+    const reject = details => {
+      work?.finish(details.key);
+      return this.rejectSongRequest(details);
+    };
     if (!parsedUrl?.videoId && !searchByName) {
-      await this.rejectSongRequest({ event, key: 'invalidLink', values: { command, linkOnly: !!challenge }, redemption,
+      await reject({ event, key: 'invalidLink', values: { command, linkOnly: !!challenge }, redemption,
         reason: '沒有提供有效的 YouTube 單曲連結', history });
       return false;
     }
     if (parsedUrl?.playlistId && !isSingleVideoInMix(parsedUrl)) {
-      await this.rejectSongRequest({ event, key: 'playlistNotAllowed', values: { url }, redemption, reason: '播放清單連結不屬於單曲點歌', history });
+      await reject({ event, key: 'playlistNotAllowed', values: { url }, redemption, reason: '播放清單連結不屬於單曲點歌', history });
       return false;
     }
     // 觀眾從 YouTube 自動合輯（list=RD…&start_radio=1）複製的單曲網址：只留影片本身，
@@ -988,21 +986,21 @@ module.exports = {
     if (preMetadataBlock) {
       const reason = preMetadataBlock.reason || '這位使用者或影片已被點歌規則封鎖';
       this.notifyRouteBlocked(this.activeRequestRoute(), { videoId: parsedUrl?.videoId, event, reason });
-      await this.rejectSongRequest({ event, key: 'blockedRequest', values: { url, reason }, redemption, reason, history });
+      await reject({ event, key: 'blockedRequest', values: { url, reason }, redemption, reason, history });
       return false;
     }
     // 播放模式：先看「絕對不播」（不管誰點、不管哪種收歌方式，管理員也不例外），再看收不收點歌。
-    let route = this.activeRequestRoute();
+    const route = this.activeRequestRoute();
     if (route) {
       const neverPlay = parsedUrl?.videoId && this.routeBlockMatch(route, { videoId: parsedUrl.videoId });
       if (neverPlay) {
         const reason = neverPlay.reason || '這首歌在黑名單裡';
         this.notifyRouteBlocked(route, { title: '', videoId: parsedUrl.videoId, event, reason });
-        await this.rejectSongRequest({ event, key: 'blockedRequest', values: { url, reason }, redemption, reason, history });
+        await reject({ event, key: 'blockedRequest', values: { url, reason }, redemption, reason, history });
         return false;
       }
       if (route.mode !== 'review' && route.mode !== 'auto') {
-        await this.rejectSongRequest({ event, key: 'requestDisabled', values: { command, url }, redemption, reason: '播放模式目前不收點歌', history });
+        await reject({ event, key: 'requestDisabled', values: { command, url }, redemption, reason: '播放模式目前不收點歌', history });
         return false;
       }
     }
@@ -1010,100 +1008,84 @@ module.exports = {
     const lanePending = this.pendingInLane(lane);
     const fairnessExempt = this.requestFairnessExempt(event);
     if (!fairnessExempt && rules.liveOnly && !this.streamOnline) {
-      await this.rejectSongRequest({ event, key: 'streamOffline', values: { url }, redemption, reason: '目前只在直播期間接受點歌', history });
+      await reject({ event, key: 'streamOffline', values: { url }, redemption, reason: '目前只在直播期間接受點歌', history });
       return false;
     }
     const userKey = requesterKey(event);
     if (!fairnessExempt && rules.perUserSessionLimit > 0 && (this.requestSession.session.byUser[userKey] || 0) >= rules.perUserSessionLimit) {
-      await this.rejectSongRequest({ event, key: 'sessionUserLimit', values: { url, limit: rules.perUserSessionLimit }, redemption, reason: '本場個人點歌已達上限', history });
+      await reject({ event, key: 'sessionUserLimit', values: { url, limit: rules.perUserSessionLimit }, redemption, reason: '本場個人點歌已達上限', history });
       return false;
     }
     if (!fairnessExempt && rules.sessionRequestLimit > 0 && this.requestSession.session.acceptedCount >= rules.sessionRequestLimit) {
-      await this.rejectSongRequest({ event, key: 'sessionLimit', values: { url, limit: rules.sessionRequestLimit }, redemption, reason: '本場點歌已達總上限', history });
+      await reject({ event, key: 'sessionLimit', values: { url, limit: rules.sessionRequestLimit }, redemption, reason: '本場點歌已達總上限', history });
       return false;
     }
     if (!fairnessExempt && parsedUrl?.videoId) {
       const duplicateAt = this.duplicateScopeMatch(parsedUrl.videoId, route);
       if (duplicateAt) {
-        await this.rejectSongRequest({ event, key: 'duplicatePending', values: { url, reason: duplicateAt }, redemption, reason: `同一首歌已在${duplicateAt}`, history });
+        await reject({ event, key: 'duplicatePending', values: { url, reason: duplicateAt }, redemption, reason: `同一首歌已在${duplicateAt}`, history });
         return false;
       }
     }
     if (lanePending.length >= rules.maxPending) {
-      await this.rejectSongRequest({ event, key: 'queueFull', values: { url, limit: rules.maxPending }, redemption, reason: '待確認點歌已達總上限', history });
+      await reject({ event, key: 'queueFull', values: { url, limit: rules.maxPending }, redemption, reason: '待確認點歌已達總上限', history });
       return false;
     }
     if (userKey && rules.perUserPending > 0) {
       const userPending = lanePending.filter((request) => request.requesterId === userKey).length;
       if (userPending >= rules.perUserPending) {
-        await this.rejectSongRequest({ event, key: 'userLimitReached', values: { url, limit: rules.perUserPending }, redemption, reason: '你目前的待確認點歌已達上限', history });
+        await reject({ event, key: 'userLimitReached', values: { url, limit: rules.perUserPending }, redemption, reason: '你目前的待確認點歌已達上限', history });
         return false;
       }
     }
-    if (searchByName) {
-      // A channel can resolve one typed name at a time. URL requests do not
-      // acquire this slot, so the existing direct-link path stays available.
-      if (this.songNameLookupPending) {
-        await this.sendCommandReply(event, 'songNameSearchBusy', { command });
+    if (!metadata) {
+      const job = work || beginLookup(this, { requestId, event, source, byName: searchByName });
+      if (!job) {
+        if (searchByName) await this.sendCommandReply(event, 'songNameSearchBusy', { command });
+        else await this.rejectSongRequest({ event, key: 'queueFull', values: { url }, redemption, reason: '點歌查詢已滿', history });
         return false;
       }
-      this.songNameLookupPending = true;
       try {
-        let candidate;
+        if (searchByName) {
+          let candidate;
+          try {
+            candidate = await this.lookupSongRequestName(name, job);
+            job.signal.throwIfAborted();
+          } catch (error) {
+            job.finish('searchFailed');
+            if (job.current()) await this.sendCommandReply(event, 'songNameSearchFailed', { command }, true);
+            return false;
+          }
+          job.metrics.searchMs = Date.now() - job.start;
+          if (!candidate) {
+            job.finish('noMatch');
+            if (job.current()) await this.sendCommandReply(event, 'songNameNotFound', { command }, true);
+            return false;
+          }
+          // Run video-ID checks before inspection, even for a cached match.
+          return await this.handleSongRequestInput({ ...input, url: `https://www.youtube.com/watch?v=${candidate.videoId}` }, job);
+        }
         try {
-          candidate = await this.lookupSongRequestName(name);
+          metadata = await this.fetchYouTubeMetadata(url, job);
+          job.signal.throwIfAborted();
+          if (!metadata?.title) throw new Error('影片資料不完整');
         } catch (error) {
-          log.warn(`Twitch 歌名點歌搜尋失敗：${error.message}`);
-          await this.sendCommandReply(event, 'songNameSearchFailed', { command });
+          job.finish(error?.code === 'IMPORT_CANCELLED' ? 'inspectTimeout' : 'inspectFailed');
+          if (!job.current()) return false;
+          await this.rejectSongRequest({
+            event, key: 'importFailure', redemption, history, historyResult: 'failed',
+            reason: '無法讀取這個 YouTube 連結的影片資料，請稍後再試',
+            values: { url, reason: '無法讀取影片資料，請稍後再試' },
+          });
           return false;
         }
-        if (!candidate) {
-          await this.sendCommandReply(event, 'songNameNotFound', { command });
-          return false;
-        }
-        // Recheck current settings and queue limits after the asynchronous
-        // lookup, then use the original metadata and streamer approval path.
-        const refusal = currentSongNameRefusal(this.requestSettings, event);
-        if (refusal) {
-          await this.sendCommandReply(event, refusal, { command });
-          return false;
-        }
-        return await this.handleSongRequestInput({ event, requestId, command, source, resolvedFromName: true,
-          url: `https://www.youtube.com/watch?v=${candidate.videoId}` });
+        job.metrics.inspectMs = Date.now() - job.start - (job.metrics.searchMs || 0);
+        job.finish('resolved');
+        // Re-evaluate current limits, duplicates, role, lane and blocklists
+        // atomically with admission. No Helix reply holds a lookup slot.
+        return this.handleSongRequestInput({ ...input, url }, job, metadata);
       } finally {
-        this.songNameLookupPending = false;
-      }
-    }
-
-    let metadata;
-    try {
-      metadata = await this.fetchYouTubeMetadata(url);
-    } catch (err) {
-      log.warn('Twitch 點歌影片資料讀取失敗：' + err.message);
-      await this.rejectSongRequest({
-        event,
-        key: 'importFailure',
-        redemption,
-        reason: '無法讀取這個 YouTube 連結的影片資料',
-        values: { url },
-        history,
-        historyResult: 'failed',
-      });
-      return false;
-    }
-    history.metadata = metadata;
-    // 歌名點歌要等搜尋與影片資料兩次，讀完時可能已經下播或改了設定。
-    if (resolvedFromName) {
-      const currentRules = this.requestSettings || TwitchRequestSettings.getDefaults();
-      const refusal = currentSongNameRefusal(currentRules, event);
-      if (refusal) {
-        await this.sendCommandReply(event, refusal, { command });
-        return false;
-      }
-      if (currentRules.liveOnly && !this.streamOnline && !this.requestFairnessExempt(event)) {
-        await this.rejectSongRequest({ event, key: 'streamOffline', values: { url },
-          reason: '目前只在直播期間接受點歌', history });
-        return false;
+        job.finish();
       }
     }
     const postMetadataBlock = TwitchRequestSettings.findBlacklistMatch(rules, {
@@ -1118,8 +1100,7 @@ module.exports = {
       });
       return false;
     }
-    // 讀影片資料要一點時間，這段期間可能切了模式：以現在的模式為準（直播→播放也要擋得住不播的歌）。
-    route = this.activeRequestRoute();
+
     if (route) {
       const neverPlay = this.routeBlockMatch(route, {
         videoId: parsedUrl.videoId, title: metadata.title, channel: metadata.author, channelId: metadata.channelId,
@@ -1133,13 +1114,17 @@ module.exports = {
         });
         return false;
       }
-      if (route.mode !== 'review' && route.mode !== 'auto') {
-        await this.rejectSongRequest({
-          event, key: 'requestDisabled', redemption, reason: '播放模式目前不收點歌',
-          values: { command, title: metadata.title, artist: metadata.author, url }, history,
-        });
-        return false;
-      }
+    }
+    if (!metadata.channelId && !metadata.assessment?.channelId && rules.blacklist.some(rule => rule.enabled && rule.type === 'channel'
+      && (!rule.expiresAt || rule.expiresAt > Date.now()) && !(rule.moderatorExempt && TwitchRequestSettings.rolesForEvent(event).moderator))) {
+      const reason = '無法確認影片頻道，請稍後再試';
+      await this.rejectSongRequest({ event, key: 'importFailure', redemption, reason, values: { reason, url }, history });
+      return false;
+    }
+    if (rules.maxDurationMinutes > 0 && !(metadata.duration > 0)) {
+      const reason = '無法確認歌曲長度，請稍後再試';
+      await this.rejectSongRequest({ event, key: 'importFailure', redemption, reason, values: { reason, url }, history });
+      return false;
     }
     if (rules.maxDurationMinutes > 0 && metadata.duration > rules.maxDurationMinutes * 60) {
       await this.rejectSongRequest({
@@ -1147,26 +1132,6 @@ module.exports = {
         values: { title: metadata.title, artist: metadata.author, url, duration: formatDuration(metadata.duration), limit: rules.maxDurationMinutes }, history,
       });
       return false;
-    }
-    // Metadata awaits the network. Keep the cheap checks above to avoid
-    // unnecessary lookups, and recheck live capacity before synchronous admission.
-    // 直播與播放模式各算各的待確認區（讀影片資料期間可能切了模式，以現在的模式為準）。
-    const pendingLimits = this.requestSettings || TwitchRequestSettings.getDefaults();
-    const pendingNow = this.pendingInLane(route ? 'player' : 'live');
-    if (pendingNow.length >= pendingLimits.maxPending) {
-      await this.rejectSongRequest({ event, key: 'queueFull', values: { url, limit: pendingLimits.maxPending },
-        redemption, reason: '待確認點歌已達總上限', history });
-      return false;
-    }
-    if (userKey && pendingLimits.perUserPending > 0) {
-      let userPending = 0;
-      for (const pending of pendingNow) {
-        if (pending.requesterId === userKey && ++userPending >= pendingLimits.perUserPending) {
-          await this.rejectSongRequest({ event, key: 'userLimitReached', values: { url, limit: pendingLimits.perUserPending },
-            redemption, reason: '你目前的待確認點歌已達上限', history });
-          return false;
-        }
-      }
     }
     const request = {
       requestId,
@@ -1206,6 +1171,7 @@ module.exports = {
     } else {
       accepted = typeof this.onSongRequest === 'function' && this.onSongRequest(this.serializePendingRequest(pendingRequest));
     }
+    if (work) log.perf('twitch-request-panel', Date.now() - work.start, { trace: work.trace, accepted: !!accepted });
     if (!accepted) {
       await this.rejectSongRequest({
         event, key: 'panelUnavailable', redemption, reason: '控制面板目前無法接收點歌',
@@ -1226,9 +1192,11 @@ module.exports = {
       try { await route.autoPlace(requestId); } catch (err) { log.warn(`播放模式自動插歌失敗：${err.message}`); }
     } else {
       // 確認制：不自動下載，先送到主播面板等待確認。
+      const replyStarted = Date.now();
       await this.sendConfiguredReply(event, source === 'channel-points' ? 'rewardReceived' : 'received', {
         title: request.title, artist: request.author, url, cost: redemption?.cost || '', requestId: pendingRequest.shortId,
       });
+      if (work) log.perf('twitch-request-reply', Date.now() - replyStarted, { trace: work.trace, totalMs: Date.now() - work.start });
     }
     if (consecutiveRequester && rules.warnConsecutiveRequests) {
       await this.sendConfiguredReply(event, 'consecutiveRequesterWarning', {
@@ -1255,7 +1223,7 @@ module.exports = {
     } catch (err) { log.warn(`播放模式黑名單提示失敗：${err.message}`); }
   },
 
-  async sendConfiguredReply(event, replyKey, values = {}) {
+  async sendConfiguredReply(event, replyKey, values = {}, stillPending = null) {
     const settings = this.replySettings || TwitchReplySettings.getDefaults();
     const reply = settings.replies && settings.replies[replyKey];
     if (!settings.enabled || !reply || !reply.enabled) return { sent: false, skipped: true };
@@ -1272,9 +1240,10 @@ module.exports = {
       ...values,
     });
     if (!text) return { sent: false, skipped: true };
-    try { await this.sendChatReply(event, text, { mode: settings.replyMode }); }
+    const progress = replyKey === 'requestProcessing';
+    try { await this.sendChatReply(event, text, { mode: settings.replyMode, progress, stillPending }); }
     catch (error) {
-      if (settings.replyMode !== 'reply' || !event?.message_id) throw error;
+      if (progress || settings.replyMode !== 'reply' || !event?.message_id) throw error;
       await this.sendChatReply(event, text, { mode: 'mention' });
     }
     return { sent: true, skipped: false };
@@ -1295,8 +1264,9 @@ module.exports = {
     return { replyKey, text: message };
   },
 
-  async sendChatReply(event, text, { mode = 'mention' } = {}) {
+  async sendChatReply(event, text, { mode = 'mention', progress = false, stillPending = null } = {}) {
     if (!await this.ensureToken()) throw new Error('Twitch 授權已失效');
+    if (stillPending && !stillPending()) return;
     const userName = event.chatter_user_name || event.chatter_user_login || '觀眾';
     const messageId = String(event.message_id || '');
     const useThreadReply = mode === 'reply' && !!messageId;
@@ -1318,6 +1288,8 @@ module.exports = {
         if (!result || result.is_sent === true) return;
         throw new Error(result.drop_reason?.message || 'Twitch 未送出聊天室回覆');
       }
+      // A late progress retry could arrive after the final reply.
+      if (progress) throw new Error('Twitch 查詢提示未送出');
       if (response.status === 401 && attempt === 0) {
         await this.refreshToken();
         continue;

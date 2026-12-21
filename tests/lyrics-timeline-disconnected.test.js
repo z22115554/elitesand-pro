@@ -42,6 +42,7 @@ class FakeEl {
   setAttribute() {}
   getAttribute() { return null; }
   appendChild(child) { return child; }
+  replaceChildren() {}
   replaceWith() {}
   remove() {}
   before() {}
@@ -86,6 +87,7 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
   const chipFocus = [];
   const baseQuery = dom.ltRows.querySelector.bind(dom.ltRows);
   dom.ltRows.querySelector = (sel) => {
+    if (sel === '.lt-words') return created.filter((el) => el.className === 'lt-words').at(-1) || null;
     if (sel !== '.lt-chip.is-sel') return baseQuery(sel);
     const chip = new FakeEl('button');
     chip.focus = () => chipFocus.push('chip');
@@ -94,12 +96,23 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
   const body = new FakeEl('body');
   const document = {
     body, activeElement: body,
-    createElement: (tag) => { const el = new FakeEl(tag); created.push(el); return el; },
+    createElement: (tag) => {
+      const el = new FakeEl(tag);
+      const descendants = new Map();
+      el.querySelector = (sel) => {
+        if (!['.lt-wscale span:last-child', '.lt-wbar'].includes(sel)) return new FakeEl();
+        if (!descendants.has(sel)) descendants.set(sel, new FakeEl());
+        return descendants.get(sel);
+      };
+      created.push(el);
+      return el;
+    },
+    createDocumentFragment: () => new FakeEl(),
     addEventListener() {},
   };
   const ctx = vm.createContext({
     document,
-    window: { I18n: { t: (key) => key, translate: (text) => text }, addEventListener(name, fn) { keys[name] = fn; windowEvents.addEventListener(name, fn); }, innerWidth: 1280, innerHeight: 800 },
+    window: { I18n: { t: (key, vars) => key === 'lyricsTimeline.seconds' ? vars.s : key, translate: (text) => text }, addEventListener(name, fn) { keys[name] = fn; windowEvents.addEventListener(name, fn); }, innerWidth: 1280, innerHeight: 800 },
     console: { warn() {}, log() {}, error() {} },
     SharedUtils: { escapeHtml: (s) => String(s) },
     AppShared: {
@@ -142,6 +155,17 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
     open: () => dom.btnLyricsTimeline.fire('click'),
     apply: () => dom.ltApply.fire('click'),
     cancel: () => dom.ltCancel.fire('click'),
+    close: () => dom.ltClose.fire('click'),
+    focusInput: (id, klass, value) => {
+      if (klass === 'lt-text-input') click(target('[data-lt-edit]', { ltEdit: String(id) }));
+      const input = klass === 'lt-text-input' ? lastInput() : new FakeEl('input');
+      input.value = value;
+      input.classList.contains = (name) => name === klass;
+      input.closest = (name) => name === '.lt-row' ? { dataset: { idx: String(id) } } : null;
+      dom.ltRows.contains = (element) => element === input;
+      document.activeElement = input;
+      return input;
+    },
     connect: () => events.connect(),
     typeText, menu,
     nudgeLine: (id, ms) => click(target('[data-lt-nudge]', { idx: String(id), ltNudge: String(ms) })),
@@ -152,9 +176,89 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
     created, chipFocus, key: (key) => keys.keydown({ key, preventDefault() {}, stopImmediatePropagation() {} }),
     // 最後一次畫出來的逐字區 HTML（看按鈕有沒有 disabled）
     area: () => created.filter((el) => el.className === 'lt-words').pop().innerHTML,
+    scaleEnd: () => {
+      const current = created.filter((el) => el.className === 'lt-words').at(-1);
+      return current?.querySelector('.lt-wscale span:last-child')?.textContent ||
+        /lt-wscale[^>]*><span>[^<]*<\/span><span>([^<]*)/.exec(current?.innerHTML || '')?.[1];
+    },
     stamp: (ms) => { state.lastPlayTimeMs = ms; dom.ltRows.fire('pointerdown', { target: target('[data-lt-act="stamp"]', { ltAct: 'stamp' }) }); },
   };
 }
+
+test('accidental timeline backdrop clicks preserve changes without stopping normal dismiss and Apply', () => {
+  const h = editor({ connected: true });
+  const backdrop = () => h.modal.fire('click', { target: h.modal });
+  h.open();
+  h.modal.fire('click', { target: new FakeEl() });
+  assert.equal(h.modal.hidden, false);
+  h.expand(1);
+  backdrop();
+  assert.equal(h.modal.hidden, true, 'just opening word controls does not mark the timeline changed');
+  h.open();
+  h.nudgeLine(0, 100);
+  h.typeText(1, '甲七丙');
+  backdrop();
+  assert.equal(h.modal.hidden, false, 'outside click cannot discard a changed timeline');
+  assert.equal(h.sent.length, 0);
+  h.apply();
+  assert.equal(h.modal.hidden, true);
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.sent[0].parsedLyrics.map((line) => [line.time, line.text]),
+    [[1200, '甲七丙'], [2500, 'Hold on'], [4000, '丁戊']]);
+  for (const discard of [h.cancel, h.close]) {
+    h.open();
+    h.nudgeLine(0, 100);
+    discard();
+    assert.equal(h.modal.hidden, true, 'explicit discard still works');
+  }
+  assert.equal(h.sent.length, 1, 'outside clicks or discards did not send any lyric change');
+});
+
+test('accidental timeline backdrop clicks preserve active, uncommitted text and time inputs', () => {
+  for (const [klass, original, revised] of [
+    ['lt-time', '0:02.40', '0:02.'],
+    ['lt-text-input', 'Hold on', 'Hold my hand'],
+  ]) {
+    const h = editor({ connected: true });
+    h.open();
+    const input = h.focusInput(0, klass, original);
+    let prevented = false;
+    const press = () => h.modal.fire('pointerdown', { target: h.modal, preventDefault() { prevented = true; } });
+    press();
+    assert.equal(prevented, false, 'unchanged input does not block the backdrop');
+    input.value = revised;
+    press();
+    assert.equal(prevented, true, 'keep the current field from blurring before click');
+    h.modal.fire('click', { target: h.modal });
+    assert.equal(h.modal.hidden, false);
+    assert.equal(input.value, revised);
+    assert.equal(h.sent.length, 0, 'guard does not automatically save the active input');
+  }
+});
+
+test('accidental timeline backdrop clicks distinguish no stamps, partial stamping, and restored state', () => {
+  const h = editor({ lines: [{ time: 2400, text: '甲乙' }, { time: 7300, text: '丙' }] });
+  const tap = () => { h.open(); h.expand(0); h.wordAction('tap'); };
+  const backdrop = () => h.modal.fire('click', { target: h.modal });
+  tap();
+  backdrop();
+  assert.equal(h.modal.hidden, true, 'entering word timing mode without stamps is harmless');
+  tap();
+  h.stamp(2400);
+  backdrop();
+  assert.equal(h.modal.hidden, false, 'a same-start first stamp is still a live draft');
+  h.key('Backspace');
+  backdrop();
+  assert.equal(h.modal.hidden, true, 'undo of the only stamp restores clean dismissal');
+  tap();
+  h.stamp(2400);
+  h.key('Escape');
+  backdrop();
+  assert.equal(h.modal.hidden, false, 'a partial word draft survives leaving stamp mode');
+  h.wordAction('restore');
+  backdrop();
+  assert.equal(h.modal.hidden, true, 'restoring the line also clears the partial draft');
+});
 
 const wordsOf = (line) => line.words.map((w) => [w.text, w.start, w.duration]);
 
@@ -280,6 +384,54 @@ test('split and merge buttons: one chip holding two characters becomes two timed
   assert.equal(first.text, '我們一起唱');
   assert.equal(h.sent[0].edited, true, '走跟改字一樣的「編輯過」路徑');
   assert.match(h.sent[0].lyrics, /我<0,400>們<400,400>一起<1000,600>唱<1620,380>/, '原始文字照新分法重建');
+});
+
+test('splitting a word after moving the following word earlier leaves that confirmed time in place', () => {
+  const lines = pairLines();
+  lines[0].translation = 'We sing together';
+  const h = editor({ connected: true, lines });
+  h.open(); h.expand(0);
+  h.selectWord(1); h.state.lastPlayTimeMs = 1250; h.wordAction('wnow');
+  h.selectWord(0); h.wordAction('wsplit');
+  assert.equal(h.sent.length, 0);
+  assert.deepEqual(h.chipFocus, ['chip']);
+  h.apply();
+  assert.equal(h.sent.length, 1);
+  const payload = h.sent[0];
+  const [first, second] = payload.parsedLyrics;
+  assert.deepEqual(wordsOf(first), [['我', 0, 125], ['們', 125, 125], ['一起', 250, 1350], ['唱', 1620, 380]]);
+  assert.equal(first.text, lines[0].text);
+  assert.equal(first.translation, lines[0].translation);
+  assert.deepEqual(first.words.map(w => w.phonetic), ['', '', 'p-一起', 'p-唱']);
+  assert.deepEqual(second, lines[1]);
+  assert.match(payload.lyrics, /我<0,125>們<125,125>一起<250,1350>唱<1620,380>/);
+  assert.equal(payload.edited, true);
+});
+
+test('splitting honors an explicitly aligned zero for the following word', () => {
+  const h = editor({ connected: true, lines: pairLines() });
+  h.open(); h.expand(0);
+  h.selectWord(1); h.state.lastPlayTimeMs = 1000; h.wordAction('wnow');
+  h.selectWord(0); h.wordAction('wsplit');
+  h.apply();
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(wordsOf(h.sent[0].parsedLyrics[0]), [['我', 0, 0], ['們', 0, 0], ['一起', 0, 1600], ['唱', 1620, 380]]);
+});
+
+test('splitting preserves a legal pause and restoring a line still restores all original timings', () => {
+  const h = editor({ connected: true, lines: pairLines() });
+  h.open(); h.expand(0);
+  h.selectWord(1); h.state.lastPlayTimeMs = 1900; h.wordAction('wnow');
+  h.selectWord(0); h.wordAction('wsplit');
+  h.apply();
+  assert.deepEqual(wordsOf(h.sent[0].parsedLyrics[0]), [['我', 0, 400], ['們', 400, 400], ['一起', 900, 700], ['唱', 1620, 380]]);
+  const restore = editor({ connected: true, lines: pairLines() });
+  restore.open(); restore.expand(0);
+  restore.selectWord(1); restore.state.lastPlayTimeMs = 1250; restore.wordAction('wnow');
+  restore.selectWord(0); restore.wordAction('wsplit'); restore.wordAction('restore');
+  assert.equal(restore.sent.length, 0);
+  restore.apply();
+  assert.deepEqual(restore.sent[0].parsedLyrics, pairLines());
 });
 
 test('merge button: joins with the next chip, is disabled on the last chip, and the merged chip stays selected', () => {
@@ -431,6 +583,82 @@ test('timeline controls and dynamic notices translate after every locale switch'
   }
 });
 
+test('undoing the first tap before leaving tap-along does not move the line on a later word nudge', () => {
+  const h = editor({ connected: true });
+  h.open();
+  h.expand(1);
+  h.wordAction('tap');
+  h.stamp(1700);
+  h.key('Backspace');
+  h.key('Escape');
+  h.selectWord(1);
+  h.wordAction('wplus');
+  h.apply();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].trackId, 'song');
+  assert.equal(h.sent[0].keepOffset, true);
+  const line = h.sent[0].parsedLyrics.find((entry) => entry.text === '甲乙丙');
+  assert.equal(line.time, 1200);
+  assert.deepEqual(wordsOf(line), [['甲', 0, 350], ['乙', 350, 250], ['丙', 600, 300]]);
+});
+
+test('a retap undone completely keeps the earlier partial draft and its absolute word starts', () => {
+  const h = editor({ connected: true, lines: [{ time: 1200, text: '甲乙丙', phonetic: '' }] });
+  h.open(); h.expand(0); h.wordAction('tap');
+  h.stamp(1300); h.stamp(1500); h.key('Escape');
+
+  h.wordAction('tap');
+  h.stamp(1700);
+  h.key('Backspace'); h.key('Escape');
+  h.selectWord(2);
+  h.state.lastPlayTimeMs = 1800;
+  h.wordAction('wnow');
+  h.apply();
+
+  assert.equal(h.sent.length, 1);
+  const [line] = h.sent[0].parsedLyrics;
+  assert.equal(line.time, 1300);
+  assert.deepEqual(line.words.map((w) => w.start), [0, 200, 500]);
+});
+
+test('undoing one of two taps still keeps the accepted first tap on Escape', () => {
+  const h = editor({ connected: true });
+  h.open(); h.expand(1); h.wordAction('tap');
+  h.stamp(1300); h.stamp(1600);
+  h.key('Backspace'); h.key('Escape');
+  assert.equal(h.sent.length, 0);
+  h.apply();
+
+  const line = h.sent[0].parsedLyrics.find((entry) => entry.text === '甲乙丙');
+  assert.equal(line.time, 1300);
+  assert.deepEqual(wordsOf(line), [['甲', 0, 200], ['乙', 200, 300], ['丙', 500, 300]]);
+});
+
+test('Apply during tap-along keeps an accepted zero start and equal-time row order', () => {
+  const h = editor({
+    connected: true,
+    lines: [
+      { time: 1200, text: '甲乙', words: [{ text: '甲', start: 0, duration: 300 }, { text: '乙', start: 300, duration: 300 }] },
+      { time: 0, text: '同時間', phonetic: '' },
+      { time: 4000, text: '另一列', phonetic: '' },
+    ],
+  });
+  h.open();
+  h.nudgeLine(2, 100);
+  h.expand(0);
+  h.wordAction('tap');
+  // The same signed offset is still used by the real event path.
+  h.state.currentOffsetMs = -200;
+  h.stamp(200);
+  h.apply();
+
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].keepOffset, true);
+  const lines = h.sent[0].parsedLyrics;
+  assert.deepEqual(lines.map(({ time, text }) => [time, text]), [[0, '甲乙'], [0, '同時間'], [4100, '另一列']]);
+  assert.deepEqual(wordsOf(lines[0]), [['甲', 0, 1500], ['乙', 1500, 300]]);
+});
+
 test('tap-along ends on a new playlist entry, preserving earlier edits and never applying automatically', () => {
   const h = editor({ connected: true, lines: pairLines() });
   h.track.entryId = 'first';
@@ -484,4 +712,39 @@ test('unloading the track during tap-along exits without writing or moving playb
   assert.equal(h.modal.hidden, false);
   assert.equal(h.seeks.length, 1);
   assert.deepEqual(h.sent, []);
+});
+
+test('an inferred word scale follows a neighboring cue without reopening the word controls', () => {
+  const h = editor({ connected: true, lines: [
+    { time: 4000, text: '甲乙丙丁' },
+    { time: 7000, text: '下一句' },
+    { time: 10000, text: '最後一句' },
+  ] });
+  h.open();
+  h.expand(0);
+  const area = h.created.filter((el) => el.className === 'lt-words').at(-1);
+  assert.equal(h.scaleEnd(), '3.00');
+  h.nudgeLine(1, 100);
+  assert.equal(h.scaleEnd(), '3.10');
+  h.menu(1, 'delete');
+  assert.equal(h.scaleEnd(), '6.00');
+  h.undoDelete(1);
+  assert.equal(h.scaleEnd(), '3.10');
+  assert.equal(h.created.filter((el) => el.className === 'lt-words').at(-1), area);
+  assert.equal(h.sent.length, 0, 'preview changes do not send lyrics');
+  h.wordAction('even');
+  h.apply();
+  assert.deepEqual(wordsOf(h.sent[0].parsedLyrics[0]).map(([, start]) => start), [0, 775, 1550, 2325]);
+});
+
+test('a word-timed line retains its explicit end when a later cue is moved', () => {
+  const h = editor({ lines: [
+    { time: 4000, duration: 1000, text: '甲乙', words: [{ text: '甲', start: 0, duration: 500 }, { text: '乙', start: 500, duration: 500 }] },
+    { time: 7000, text: '下一句' },
+  ] });
+  h.open();
+  h.expand(0);
+  assert.equal(h.scaleEnd(), '1.00');
+  h.nudgeLine(1, -2000);
+  assert.equal(h.scaleEnd(), '1.00');
 });

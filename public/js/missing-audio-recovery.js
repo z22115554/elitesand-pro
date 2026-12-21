@@ -551,7 +551,12 @@
     if (!row) return;
     event.preventDefault();
     event.stopPropagation();
-    const file = event.dataTransfer.files && event.dataTransfer.files[0];
+    const files = event.dataTransfer.files;
+    if (files?.length > 1) {
+      toast(t('missingAudio.dropOneFile'), 'warning');
+      return;
+    }
+    const file = files?.[0];
     const node = row.querySelector('[data-missing-audio-track]');
     let target = node ? targetFromNode(node) : null;
     if (!target && row.dataset.index) target = state.playlist[parseInt(row.dataset.index, 10)];

@@ -118,3 +118,89 @@ test('legacy, unknown, and mismatched responses keep generic messages without re
   assert.equal(format({ failedFiles, fileFailures: [{ name: 'other.wav', code: codes[0] }] }), fallback);
   assert.equal(format({ failedFiles: [] }), '');
 });
+
+function localTitleParser() {
+  const source = read('server/services/audio-processor.js');
+  const start = source.indexOf('  static parseVideoTitle(');
+  const end = source.indexOf('  static parseFilename(', start);
+  const known = source.split('\n').find((line) => line.includes('  static isKnownArtistName('));
+  assert.ok(start >= 0 && end > start && known);
+  return vm.runInNewContext('(class AudioProcessor {\n' + known + '\n' + source.slice(start, end) + '})',
+    { ...require('../server/services/video-title-rules') });
+}
+
+function fixtureWithTags(cases) {
+  const AudioProcessor = localTitleParser();
+  const embedded = new Map(cases);
+  const dir = path.resolve(os.tmpdir(), 'synthetic-local-tag-fields');
+  const files = [...embedded.keys()].map((name) => ({
+    path: path.join(dir, name + '.wav'),
+    originalname: Buffer.from(name + '.wav').toString('latin1'),
+  }));
+  const searches = [], data = new Map(), deleted = [];
+  const source = read('server/routes/api.js');
+  const start = source.indexOf("router.post('/upload',");
+  const end = source.indexOf('\n// ─── YouTube 連結處理', start);
+  const route = source.slice(start, end).match(/async \(req, res\) => ([\s\S]*)\);\s*$/);
+  assert.ok(route);
+  const ctx = {
+    Buffer, path, mapConcurrent, sanitizeTrack, downloadsDir: dir,
+    log: new Proxy({}, { get: () => () => {} }),
+    fs: { promises: { async unlink(file) { deleted.push(file); } } },
+    parseMusicFile: async (file) => ({ common: embedded.get(path.basename(file, '.wav')), format: { duration: 0.25 } }),
+    AudioProcessor: { parseVideoTitle: AudioProcessor.parseVideoTitle, isKnownArtistName: AudioProcessor.isKnownArtistName,
+      measureLoudnessQueued: async () => null },
+    LyricsEngine: { search: async (artist, title) => { searches.push([artist, title]); return null; } },
+    libraryStore: { rememberImport(track) { data.set(track.id, track); }, peekEntry: (id) => data.get(id) },
+    macBetaDiagnostics: { milestone() {} },
+  };
+  const handler = vm.runInNewContext('(async (req, res) => ' + route[1] + ')', ctx);
+  const response = { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
+  const run = () => handler({ files, releaseLocalAudioUpload() {} }, response);
+  return { run, response, data, searches, deleted };
+}
+
+test('a single embedded tag stays in its own field when the other field falls back to the filename', async () => {
+  const f = fixtureWithTags([
+    ['濁岸合唱團 - 檔案名稱', { title: '王菲' }],
+    ['王菲', { title: '', artist: '合成錄音小組' }],
+  ]);
+  await f.run();
+  const expected = [['濁岸合唱團', '王菲'], ['合成錄音小組', '王菲']];
+  assert.equal(f.response.code, 200);
+  assert.deepEqual(Array.from(f.response.body.tracks, ({ artist, title }) => [artist, title]), expected);
+  assert.deepEqual(Array.from(f.data.values(), ({ artist, title }) => [artist, title]), expected);
+  assert.deepEqual(f.searches, expected);
+});
+
+test('paired embedded metadata retains the existing reversal and tagless filename parsing', async () => {
+  const f = fixtureWithTags([
+    ['兩欄對調', { title: '王菲', artist: '測試曲目' }],
+    ['兩欄正確', { title: '正常曲名', artist: '王菲' }],
+    ['Synthetic Ensemble - Live Take', {}],
+  ]);
+  await f.run();
+  assert.equal(f.response.code, 200);
+  assert.deepEqual(Array.from(f.response.body.tracks, ({ artist, title }) => [artist, title]), [
+    ['王菲', '測試曲目'],
+    ['王菲', '正常曲名'],
+    ['Synthetic Ensemble', 'Live Take'],
+  ]);
+});
+
+test('blank or non-string metadata cannot be used as evidence for reversing the embedded pair', async () => {
+  const f = fixtureWithTags([
+    ['空白藝人 - 草稿曲名', { title: '王菲', artist: '  ' }],
+    ['不合格式藝人 - 草稿曲名', { title: '王菲', artist: 123 }],
+    ['空白曲名 - 草稿曲名', { title: '  ', artist: '王菲' }],
+  ]);
+  await f.run();
+  assert.equal(f.response.code, 200);
+  assert.deepEqual(Array.from(f.response.body.tracks, ({ artist, title }) => [artist, title]), [
+    ['  ', '王菲'],
+    ['123', '王菲'],
+  ]);
+  assert.deepEqual(Array.from(f.response.body.failedFiles), ['空白曲名 - 草稿曲名.wav']);
+  assert.equal(f.response.body.fileFailures[0].code, 'LOCAL_AUDIO_PROCESS_FAILED');
+  assert.deepEqual(f.deleted.map((file) => path.basename(file)), ['空白曲名 - 草稿曲名.wav']);
+});

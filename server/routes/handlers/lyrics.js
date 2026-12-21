@@ -11,7 +11,7 @@ const { LyricsEngine } = require('../../services/lyrics-engine');
 const { parseOffset } = require('../../services/lrc-parser');
 const AudioProcessor = require('../../services/audio-processor');
 const { addRomanization, needsRomanization } = require('../../services/romanizer');
-const { sanitizeParsedLyrics, sanitizeJsonObject, MAX_LYRICS_LENGTH, MAX_OFFSET_MS, lrcDefaultOffset } = require('../../utils/track-schema');
+const { sanitizeParsedLyrics, sanitizeJsonObject, MAX_LYRICS_LENGTH, MAX_OFFSET_MS, lrcDefaultOffset, KNOWN_LYRIC_SOURCES } = require('../../utils/track-schema');
 const path = require('path');
 const fs = require('fs');
 const lyricOffsetSync = require('../../services/lyric-offset-sync');
@@ -199,7 +199,6 @@ function sanitizeLyricPresets(value) {
  * @param {import('socket.io').Socket} socket
  * @param {ReturnType<import('../../state/app-state').createAppState>} ctx
  */
-const KNOWN_LYRIC_SOURCES = ['betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'lrclib', 'netease', 'lrcred', 'manual'];
 const normLyricSource = (value) => (KNOWN_LYRIC_SOURCES.includes(value) ? value : 'manual');
 
 function registerLyricsHandlers(io, socket, ctx) {
@@ -1012,7 +1011,14 @@ function registerLyricsHandlers(io, socket, ctx) {
       t.lyricsSource = lyricsSource;
     }
     if (playState.currentTrack && playState.currentTrack.id === trackId) {
-      io.emit('lyrics:updated', { trackId, lyrics: result.lyrics, lyricsType: 'krc', parsedLyrics: parsed, source: lyricsSource });
+      const update = { trackId, lyrics: result.lyrics, lyricsType: 'krc', parsedLyrics: parsed, source: lyricsSource };
+      if (ctx.isReadOnlyProjected?.()) {
+        // A background live-library upgrade must not replace the player's lyrics.
+        emitToControlClients(io, 'lyrics:updated', update);
+        ctx.playerMode?.onLibraryWordLyricsUpdated?.(update);
+      } else {
+        io.emit('lyrics:updated', update);
+      }
     }
     if (live.length) {
       broadcastState();

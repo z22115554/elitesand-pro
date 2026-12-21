@@ -32,6 +32,7 @@
 
   const liveByTrack = new Map(); // trackId -> {stage, percent, queuePosition}
   let installed = null;          // null=未知, true/false
+  let engineReadFailed = false;
   let webgpuReady = false;
   let queueingAll = false;
   let renderTimer = 0;
@@ -53,20 +54,23 @@
   function renderEngine() {
     const installing = window.AiSeparation.installingText?.();
     if (installing) {
+      delete els.engine.dataset.i18n;
       els.engine.textContent = installing;
       els.install.hidden = false;
+      els.install.dataset.i18n = 'aiInstall.viewProgress';
       els.install.textContent = T('aiInstall.viewProgress');
       return;
     }
-    els.install.textContent = T('aiInstall.downloadComponents');
-    if (installed === null) { els.engine.textContent = T('home.ai.engineChecking'); return; }
-    if (!installed) {
-      els.engine.textContent = T('home.ai.engineMissing');
-      els.install.hidden = false;
-      return;
-    }
-    els.install.hidden = true;
-    els.engine.textContent = webgpuReady ? T('home.ai.engineReadyWebgpu') : T('home.ai.engineReady');
+    const canRecheck = installed === null && engineReadFailed;
+    const engineKey = installed === null
+      ? (canRecheck ? 'aiInstall.statusFailed' : 'home.ai.engineChecking')
+      : (!installed ? 'home.ai.engineMissing' : webgpuReady ? 'home.ai.engineReadyWebgpu' : 'home.ai.engineReady');
+    const actionKey = canRecheck ? 'guide.ffmpegRecheck' : 'aiInstall.downloadComponents';
+    els.engine.dataset.i18n = engineKey;
+    els.engine.textContent = T(engineKey);
+    els.install.dataset.i18n = actionKey;
+    els.install.textContent = T(actionKey);
+    els.install.hidden = installed !== false && !canRecheck;
   }
 
   function render() {
@@ -86,9 +90,10 @@
     const frag = document.createDocumentFragment();
     list.forEach((track, index) => {
       const st = statusOf(track, index);
+      const missing = track.audioMissing === true;
       if (st.key === 'done') done += 1;
-      else if (st.key === 'failed') { failed += 1; pending += 1; }
-      else if (st.key === 'none') pending += 1;
+      else if (!missing && st.key === 'failed') { failed += 1; pending += 1; }
+      else if (!missing && st.key === 'none') pending += 1;
 
       const row = document.createElement('div');
       row.className = 'home-ai-row';
@@ -100,15 +105,19 @@
       title.title = track.title || '';
 
       const chip = document.createElement('span');
-      const chipClass = { done: 'is-done', working: 'is-working', failed: 'is-failed', none: 'is-none' }[st.key];
+      const needsSource = missing && (st.key === 'none' || st.key === 'failed');
+      const chipClass = needsSource ? 'is-failed'
+        : { done: 'is-done', working: 'is-working', failed: 'is-failed', none: 'is-none' }[st.key];
       chip.className = `home-ai-chip ${chipClass}`;
-      chip.textContent = (st.key === 'working' && st.live)
-        ? window.AiSeparation.label(st.live) + (typeof st.live.percent === 'number' ? ` ${st.live.percent}%` : '')
-        : T(`home.ai.status.${st.key}`);
+      chip.textContent = needsSource
+        ? (window.MissingAudio?.statusOf?.(track)?.text || T('home.ai.startSourceMissing'))
+        : (st.key === 'working' && st.live)
+          ? window.AiSeparation.label(st.live) + (typeof st.live.percent === 'number' ? ` ${st.live.percent}%` : '')
+          : T(`home.ai.status.${st.key}`);
 
       const actions = document.createElement('div');
       actions.className = 'home-ai-row-actions';
-      if (st.key === 'none' || st.key === 'failed') {
+      if (!missing && (st.key === 'none' || st.key === 'failed')) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'btn btn-sm' + (st.key === 'none' ? ' btn-primary' : '');
@@ -142,15 +151,18 @@
     renderTimer = setTimeout(render, 60);
   }
 
-  async function refreshEngine() {
-    try {
-      const status = await window.AiSeparation.getBundleStatus();
-      installed = !!status.available;
-      webgpuReady = !!status.webgpuEngineConnected;
-    } catch (_) {
-      // 讀不到就當未知，不擋操作——makeOne 會再走 ensureReady()
-      installed = installed === null ? false : installed;
-    }
+  function acceptEngineStatus(status) {
+    if (typeof status?.available !== 'boolean') return false;
+    installed = status.available;
+    webgpuReady = !!status.webgpuEngineConnected;
+    engineReadFailed = false;
+    return true;
+  }
+
+  async function refreshEngine(options) {
+    let status;
+    try { status = await window.AiSeparation.getBundleStatus(options); } catch (_) { /* 讀不到不是沒安裝。 */ }
+    if (!acceptEngineStatus(status) && installed === null) engineReadFailed = true;
     render();
   }
 
@@ -171,10 +183,14 @@
   }
 
   async function makeOne(track, index, btn) {
+    if (btn && track.audioMissing === true) { render(); return; }
     if (btn) { btn.disabled = true; btn.textContent = T('aiJob.preparing'); }
     let requestStarted = false;
     try {
-      if (!await window.AiSeparation.ensureReady()) { if (btn) { btn.disabled = false; render(); } return; }
+      if (!await window.AiSeparation.ensureReady() || (btn && track.audioMissing === true)) {
+        if (btn) { btn.disabled = false; render(); }
+        return;
+      }
       requestStarted = true;
       await startSeparateRequest(track.id ?? trackId(track, index));
       installed = true;
@@ -212,6 +228,7 @@
     const list = Array.isArray(state.playlist) ? state.playlist : [];
     const seen = new Set();
     const targets = list.filter((track, index) => {
+      if (track.audioMissing === true) return false;
       const key = statusOf(track, index).key;
       if (onlyFailed ? key !== 'failed' : (key !== 'none' && key !== 'failed')) return false;
       if (track.id == null) return true;
@@ -235,6 +252,7 @@
       installed = true;
       let failures = 0;
       for (const track of targets) {
+        if (track.audioMissing === true) continue;
         try {
           await startSeparateRequest(track.id);
         } catch (err) {
@@ -259,15 +277,22 @@
   });
 
   window.AiSeparation.subscribeInstall?.((status) => {
-    installed = !!status.available;
-    webgpuReady = !!status.webgpuEngineConnected;
+    acceptEngineStatus(status);
     if (!panel.hidden && (panel.tagName !== 'DETAILS' || panel.open)) renderEngine();
   });
   els.install.addEventListener('click', () => makeAllOrInstall());
   async function makeAllOrInstall() {
+    if (els.install.disabled) return;
     els.install.disabled = true;
-    try { await window.AiSeparation.openProgress(); } catch (_) { /* modal 內處理 */ }
-    els.install.disabled = false;
+    try {
+      if (installed === null && engineReadFailed && !window.AiSeparation.installingText?.()) {
+        // 只重查狀態；確定缺元件才會顯示另一個明確的下載動作。
+        await refreshEngine({ includeJobs: false });
+        return;
+      }
+      await window.AiSeparation.openProgress();
+    } catch (_) { /* modal 內處理 */ }
+    finally { els.install.disabled = false; }
     refreshEngine();
   }
   els.makeAll.addEventListener('click', () => queueAll(false));

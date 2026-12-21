@@ -247,19 +247,35 @@
     handle.title = T('outputSlim.resizeHint');
     handle.setAttribute('aria-label', T('outputSlim.resizeHint'));
     stage.after(handle);
-    const clamp = (px) => Math.max(STAGE_MIN, Math.min(px, shell.clientWidth - PANEL_MIN));
-    function apply(px) {
-      if (!px) { shell.style.removeProperty('--oslim-stage-w'); return; }
-      shell.style.setProperty('--oslim-stage-w', `${Math.round(clamp(px))}px`);
+    function apply(px, availableWidth) {
+      if (!px) { shell.style.removeProperty('--oslim-stage-w'); return false; }
+      const width = Math.max(STAGE_MIN, Math.min(px, (availableWidth ?? shell.clientWidth) - PANEL_MIN));
+      const value = `${Math.round(width)}px`;
+      if (shell.style.getPropertyValue('--oslim-stage-w') === value) return false;
+      shell.style.setProperty('--oslim-stage-w', value);
+      return true;
     }
+    let preferredWidth = 0;
+    try { preferredWidth = Number(localStorage.getItem(WIDTH_STORE_KEY + scope)) || 0; } catch (_) { /* 使用預設寬度 */ }
     function save(px) {
-      try { if (px) localStorage.setItem(WIDTH_STORE_KEY + scope, String(Math.round(px))); else localStorage.removeItem(WIDTH_STORE_KEY + scope); } catch (_) { /* 記不住就算了 */ }
+      preferredWidth = Math.round(px);
+      try { if (preferredWidth) localStorage.setItem(WIDTH_STORE_KEY + scope, String(preferredWidth)); else localStorage.removeItem(WIDTH_STORE_KEY + scope); } catch (_) { /* 只在這次有效 */ }
     }
-    let saved = 0;
-    try { saved = Number(localStorage.getItem(WIDTH_STORE_KEY + scope)) || 0; } catch (_) { saved = 0; }
-    if (saved) apply(saved);
-    // 視窗變窄時把記住的寬度重新夾一次，設定欄不會被擠到看不見
-    window.addEventListener('resize', () => { if (shell.style.getPropertyValue('--oslim-stage-w')) apply(stage.getBoundingClientRect().width); });
+    function resize(event) {
+      if (shell.classList.contains('is-resizing')) {
+        if (event?.type === 'resize' && shell.style.getPropertyValue('--oslim-stage-w')) apply(stage.getBoundingClientRect().width);
+        return;
+      }
+      // Recompute from the operator's choice, not the temporary width of a clamped or stacked layout.
+      if (!preferredWidth) return;
+      const availableWidth = shell.clientWidth;
+      if (availableWidth && apply(preferredWidth, availableWidth) && event?.type === 'resize') {
+        window.PreviewScale?.apply?.();
+      }
+    }
+    resize();
+    window.addEventListener('resize', resize);
+    document.addEventListener('view:change', resize);
 
     handle.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;

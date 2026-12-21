@@ -388,10 +388,12 @@
     post('ready', {});
     // 斗內演出的快取先建好（載好一秒後、而且沒有在演才做；馬上要演的時候不搶第一場的時間）
     setTimeout(function () { if (!current && typeof window.warmDonation === 'function') window.warmDonation(function () { return !!current; }); }, 1000);
-    // 延長用的配樂也趁閒置先解碼（解碼在背景執行緒，不搶畫面；有演出就暫停）
-    setTimeout(function () { prefetchHoldAudio(function () { return !!current; }); }, 1500);
-    // 開發用：stage.html?autoplay=g50:1&n=50&name=xxx 直接演一次（沒有外層頁面時）。
     var query = new URLSearchParams(location.search);
+    // 有聲輸出才趁閒置預解碼延長用配樂；純預覽／Spout 不建這份音訊快取。
+    if (query.get('mute') !== '1') {
+      setTimeout(function () { prefetchHoldAudio(function () { return !!current; }); }, 1500);
+    }
+    // 開發用：stage.html?autoplay=g50:1&n=50&name=xxx 直接演一次（沒有外層頁面時）。
     var auto = query.get('autoplay');
     if (auto && window.parent === window) {
       var parts = auto.split(':');

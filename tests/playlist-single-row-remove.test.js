@@ -393,7 +393,8 @@ function cueFrontend(playlist, currentTrackIndex) {
   const cues = [], warnings = [];
   const start = pl.indexOf("  dom.playlist.addEventListener('click',");
   const end = pl.indexOf("  dom.playlist.addEventListener('change',", start);
-  vm.runInNewContext(pl.slice(start, end), {
+  const owner = pl.indexOf('  function indexOfRenderedPlayTarget(');
+  vm.runInNewContext(pl.slice(owner, end), {
     dom: { playlist: { addEventListener(_event, handler) { click = handler; } } },
     state, selectionMode: false, t: (key, vars) => vars ? `${key}:${vars.title}` : key,
     window: { PanelConfirm: { request(options) {
@@ -409,7 +410,9 @@ function cueFrontend(playlist, currentTrackIndex) {
   return {
     cues, warnings, get prompt() { return prompt; },
     begin(index) {
-      click({ target: { closest: selector => selector === '.playlist-item' ? { dataset: { index } } : null } });
+      const track = state.playlist[index];
+      const dataset = { index, playEntryId: track.entryId, trackKey: String(track.id) };
+      click({ target: { closest: selector => selector === '.playlist-item' ? { dataset } : null } });
     },
     async answer(value, updated, current, isPlaying = true) {
       state.playlist = updated;
@@ -461,4 +464,33 @@ test('cancelling never changes songs; a finished song does not block the request
   f.begin(1);
   await f.answer(true, [a,c,b], 1, false);
   assert.deepEqual(f.cues, [['b', false]]);
+});
+
+test('the empty playlist still notifies preparation tools after rendering the placeholder',()=>{
+  const start=pl.indexOf('  function notifyPlaylistRendered()');
+  const renderAt=pl.indexOf('  function renderPlaylist()');
+  assert.ok(renderAt>=0);
+  const end=pl.indexOf('  const pendingPlaylistRowRemovals',renderAt);
+  assert.ok(end>renderAt);
+  const captures=[], selectedTrackKeys=new Set(['previous-row']);
+  const dom={playlist:{innerHTML:'<div>previous row</div>'},playlistCount:{textContent:'previous count'}};
+  const state={playlist:[],currentTrackIndex:-1};
+  const context=vm.createContext({
+    state,dom,selectedTrackKeys,selectionMode:true,playlistFilterQuery:'',
+    normalizeFilterText:String,reconcileSelectedTracks:()=>{},escapeHtml:String,
+    t:(key,opts)=>opts?key+':'+opts.count:key,
+    syncPlaylistTools:count=>captures.push(['tools',count]),
+    CustomEvent:class {constructor(type){this.type=type;}},
+    document:{dispatchEvent:event=>captures.push([event.type,dom.playlist.innerHTML,
+      dom.playlistCount.textContent,selectedTrackKeys.size,context.selectionMode])},
+  });
+  const remainingAt=pl.indexOf('  let remainingEstimate =');
+  const remainingEnd=remainingAt<0 ? -1 : pl.indexOf('  // 搜尋／篩選與批次選取',remainingAt);
+  if (remainingAt>=0) assert.ok(remainingEnd>remainingAt);
+  const remainingHelpers=remainingAt<0 ? '' : pl.slice(remainingAt,remainingEnd);
+  vm.runInContext(remainingHelpers+pl.slice(start>=0?start:renderAt,end)+'\nrenderPlaylist()', context);
+  assert.deepEqual(captures,[
+    ['tools',0],
+    ['playlist:rendered','\n        <div class="playlist-empty">playlist.empty</div>','playlist.count:0',0,false],
+  ]);
 });

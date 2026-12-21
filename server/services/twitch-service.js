@@ -57,6 +57,7 @@ class TwitchService {
     this.sessionStore = sessionStore;
     this.historyStore = historyStore;
     this.pendingRequests = new Map();
+    this.requestLookups = new Map();
     this.requestExpiryTimers = new Map();
     // 排除面板重送、逾時與退款事件同時結算同一筆兌換。
     this.settlingRequests = new Set();
@@ -212,6 +213,10 @@ class TwitchService {
 
   stop() {
     this.closed = true;
+    for (const job of this.requestLookups.values()) {
+      job.controller.abort();
+      job.finish();
+    }
     if (this.stopWatchingSavedLogin) { this.stopWatchingSavedLogin(); this.stopWatchingSavedLogin = null; }
     this.cancelEventSubHandoff();
     if (this.refundRetryTimer) this.timers.clearTimeout(this.refundRetryTimer);

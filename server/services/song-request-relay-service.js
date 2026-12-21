@@ -85,6 +85,7 @@ class SongRequestRelayService {
     onStatusChange = () => {},
     onPendingRequestsChanged = () => {},
     onQueueFull = () => {},
+    onPendingStorageFailure = () => {},
     timers = globalThis,
     random = Math.random,
     createWebSocket = websocketCtor,
@@ -100,6 +101,8 @@ class SongRequestRelayService {
     this.onStatusChange = onStatusChange;
     this.onPendingRequestsChanged = onPendingRequestsChanged;
     this.onQueueFull = onQueueFull;
+    this.onPendingStorageFailure = onPendingStorageFailure;
+    this.pendingStorageFailureReported = false;
     this.timers = timers;
     this.random = random;
     this.createWebSocket = createWebSocket;
@@ -399,7 +402,14 @@ class SongRequestRelayService {
 
   _persistPending() {
     if (typeof this.store.savePending !== 'function') return;
-    try { this.store.savePending(this.pendingRequests); } catch (err) { log.warn(`待處理點歌請求寫入失敗：${err.message}`); }
+    let saved;
+    try { saved = this.store.savePending(this.pendingRequests); }
+    catch (_) { saved = false; }
+    if (saved === true) this.pendingStorageFailureReported = false;
+    if (saved !== false || this.pendingStorageFailureReported) return;
+    this.pendingStorageFailureReported = true;
+    log.warn('[PUBLIC_REQUEST_PENDING_SAVE_FAILED] 待處理點歌變更尚未寫入磁碟');
+    try { this.onPendingStorageFailure(); } catch (_) { /* A notice must not interrupt the live queue. */ }
   }
 
   // ─── 內部：連線 ───

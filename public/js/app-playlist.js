@@ -182,6 +182,24 @@
     renderPlaylist();
   }
 
+  // state:sync can replace the array before the next frame has repainted these rows.
+  function indexOfRenderedPlayTarget(entryId, trackKey, selectionKey, renderedIndex) {
+    const tracks = state.playlist;
+    if (!entryId) {
+      const track = tracks[renderedIndex];
+      // Legacy rows have no durable occurrence ID: only accept the same rendered object.
+      return track && selectionKey === getSelectionKey(track) ? renderedIndex : -1;
+    }
+    let found = -1;
+    for (let i = 0; i < tracks.length; i++) {
+      const track = tracks[i];
+      if (track?.entryId !== entryId) continue;
+      if (found >= 0 || String(track.id) !== trackKey) return -1;
+      found = i;
+    }
+    return found;
+  }
+
   // ═══════════════════════════════════════════
   // 播放列表渲染
   // ═══════════════════════════════════════════
@@ -229,7 +247,9 @@
     if (item) {
       // 2026-09-28 使用者決定：維持單擊＝載入待命（不自動播放）；直播頁準備區跟著目前載入的歌。
       // 2026-11-02：正在播放時點到別首會把現在唱的歌切掉，先確認（直播中誤觸）
-      const index = parseInt(item.dataset.index, 10);
+      const { playEntryId, trackKey, selectionKey } = item.dataset;
+      const index = indexOfRenderedPlayTarget(playEntryId, trackKey, selectionKey, parseInt(item.dataset.index, 10));
+      if (index < 0) return;
       if (AppShared.isPlaying && AppShared.isPlaying() && index !== state.currentTrackIndex && window.PanelConfirm) {
         const next = state.playlist[index];
         const playing = state.playlist[state.currentTrackIndex];
@@ -241,7 +261,9 @@
           tone: 'neutral',
         }).then((ok) => {
           if (!ok) return;
-          const latestIndex = next ? state.playlist.findIndex(track => sameEntry(track, next)) : -1;
+          const latestIndex = playEntryId
+            ? indexOfRenderedPlayTarget(playEntryId, trackKey)
+            : next ? state.playlist.findIndex(track => sameEntry(track, next)) : -1;
           if (latestIndex < 0) {
             AppShared.showToast(t('playlist.removeRow.missing'), 'warning');
             return;
@@ -514,6 +536,11 @@
     requestAnimationFrame(() => measureMarquee(el));
   }
 
+  function notifyPlaylistRendered() {
+    // 直播頁準備區等清單的使用者也要接到清空事件。
+    if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('playlist:rendered'));
+  }
+
   function renderPlaylist() {
     const playlist = state.playlist;
     const currentTrackIndex = state.currentTrackIndex;
@@ -537,6 +564,7 @@
       dom.playlist.innerHTML = `
         <div class="playlist-empty">${escapeHtml(t('playlist.empty'))}</div>`;
       syncPlaylistTools(0);
+      notifyPlaylistRendered();
       return;
     }
     if (dom.playlist.querySelector('.playlist-empty')) dom.playlist.innerHTML = '';
@@ -566,11 +594,13 @@
       }
       const key = track.id != null ? String(track.id) : `${track.title}|${track.artist}|${i}`;
       const node = existing[i];
+      const playEntryId = typeof track.entryId === 'string' ? track.entryId : '';
       const extrasMarkup = playlistExtrasMarkup(track, i);
       if (node && node.dataset.trackKey === key) {
         node.className = `playlist-item ${isActive ? 'active' : ''} ${isPlayed ? 'played' : ''} ${isSelected ? 'is-selected' : ''} ${track.audioMissing ? 'audio-missing' : ''}`;
         node.dataset.index = String(i);
         node.dataset.selectionKey = selectionKey;
+        if (node.dataset.playEntryId !== playEntryId) node.dataset.playEntryId = playEntryId;
         node.draggable = !selectionMode;
         node.hidden = !isVisible;
         const removeBtn = node.querySelector('.pi-remove');
@@ -608,6 +638,7 @@
         fresh.dataset.index = String(i);
         fresh.dataset.trackKey = key;
         fresh.dataset.selectionKey = selectionKey;
+        fresh.dataset.playEntryId = playEntryId;
         fresh.draggable = !selectionMode;
         fresh.hidden = !isVisible;
         fresh.innerHTML = playlistItemMarkup(track, i, selectionKey, isActive, isSelected, extrasMarkup);
@@ -622,9 +653,7 @@
     syncPlaylistTools(visibleCount, selectedCount, selectableVisibleCount,
       selectableVisibleCount > 0 && allVisibleSelected);
     schedulePlaylistMarqueeUpdate();
-    // 直播頁準備區（live-prep.js）要跟著清單的歌詞／偏移／伴奏狀態重畫
-    // 測試環境（tests/runtime-audit.test.js）沒有 CustomEvent
-    if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('playlist:rendered'));
+    notifyPlaylistRendered();
   }
 
   const pendingPlaylistRowRemovals = new Set();
