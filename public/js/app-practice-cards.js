@@ -355,6 +355,7 @@
       if (scroller) scroller.scrollTop = 0;
     }
     if (target === activePage && !forceState && fullState) return;
+    if (target !== 'layout') stopLayoutTestObs();
     if (target !== 'profiles') editingPoolPortrait = false;
     activePage = target;
     setTabHighlight(activePage);
@@ -578,7 +579,7 @@
             } finally { b.textContent = t('dropStart'); }
           }, 'btn btn-primary');
           content.append(el('strong', '', card.song + ' · ' + card.grade),
-            data.artPool && el('span', 'pc-card-sub', t('art.publishing', { name: data.artPool.name, n: data.artPool.entries.length })),
+            data.artPool && el('span', 'pc-drop-materials', t('art.publishing', { name: data.artPool.name, n: data.artPool.entries.length })),
             el('span', '', t('dropConsent')), el('label', 'pc-controls-row', t('dropLength'), select),
             el('label','pc-controls-row', t('drops.limit'), limit), publish);
         } else if (data.full) {
@@ -674,7 +675,7 @@
     }
   }
 
-  async function mountRecord(engine, record, { play = false, auto = false, drawAgain = null }) {
+  async function mountRecord(engine, record, { play = false, auto = false, drawAgain = null, initialBack = false }) {
     clearTimeout(holdTimer);
     holdTimer = 0;
     engine.unmountPreview();
@@ -742,6 +743,7 @@
     const depth = settings?.depth ?? 100;
     await engine.openInTheatre(record, {
       play,
+      initialBack,
       auto: play ? (auto ?? settings?.mode === 'auto') : false,
       relayObs: !!(play && settings?.obs),
       depth,
@@ -2000,7 +2002,9 @@
 
     const uploadTempBtn = makeBtn(demoState.customArt ? t('replaceArt') : t('uploadArt'), () => artFileInput.click(), 'btn btn-sm btn-ghost');
     const flipBtn = makeBtn(t('viewBack'), () => engine.flip(), 'btn btn-sm btn-ghost');
-    const zoomBtn = makeBtn(t('zoomInspect'), () => openTheatreRecord(buildDemoRecord(false), { play: false, drawAgain: runSimulatedDraw }), 'btn btn-sm btn-ghost');
+    const zoomBtn = makeBtn(t('zoomInspect'), () => openTheatreRecord(buildDemoRecord(false), {
+      play: false, initialBack: demoState.backSide, drawAgain: runSimulatedDraw,
+    }), 'btn btn-sm btn-ghost');
 
     // 臨時立繪裁切面板
     const tempFileLabel = el('span', '', demoState.customArt?.name || '');
@@ -2221,10 +2225,12 @@
   let layoutPreviewMode = 'card'; // 'card' | 'pack'
   let layoutTestSession = '';
 
-  function stopLayoutTestObs() {
+  function stopLayoutTestObs(send = true) {
     if (!layoutTestSession) return;
-    SocketClient.send('practice-card:relay', { kind: 'stop', session: layoutTestSession });
+    if (send) SocketClient.send('practice-card:relay', { kind: 'stop', session: layoutTestSession });
     layoutTestSession = '';
+    const button = ui('layout-test');
+    if (button) button.textContent = t('layoutTestObs');
   }
 
   function renderLayoutPage(root, engine, state, h) {
@@ -2311,14 +2317,6 @@
         testObsBtn.textContent = t('layoutTestObs');
         return;
       }
-      if (!state.settings.obs) {
-        await rpc('update', { obs: true });
-        state.settings.obs = true;
-        if (settings) settings.obs = true;
-        obsCheck.checked = true;
-        if (ui('obs')) ui('obs').checked = true;
-        if (ui('duration')) ui('duration').hidden = false;
-      }
       const sampleRec = engine.buildPreviewRecord({
         designIdx: demoState.designIdx ?? 4,
         song: demoState.song || '夜行頻率',
@@ -2327,18 +2325,27 @@
         score: 98.4,
         sample: true,
       });
-      layoutTestSession = (crypto.randomUUID?.() || (Date.now() + '-' + Math.random()));
-      SocketClient.send('practice-card:relay', {
-        kind: 'start',
-        session: layoutTestSession,
-        play: false,
-        depth: state.settings.depth ?? 100,
-        card: { spec: sampleRec.spec, portrait: null },
-        layout: { ...cur },
-      });
+      const session = crypto.randomUUID?.() || (Date.now() + '-' + Math.random());
+      layoutTestSession = session;
+      let result;
+      try {
+        result = await rpc('layout-test', { session, spec: sampleRec.spec, layout: { ...cur } });
+      } catch (err) {
+        if (session === layoutTestSession) stopLayoutTestObs(SocketClient.connected());
+        throw err;
+      }
+      if (session !== layoutTestSession) return;
+      if (result !== 'sent') {
+        stopLayoutTestObs(false);
+        if (result === 'offline' || result === 'busy') {
+          return notify(t(result === 'offline' ? 'layoutTestOffline' : 'layoutTestBusy'), 'info');
+        }
+        return notify(t('failed'));
+      }
       testObsBtn.textContent = t('stopObsShow');
-      notify(t('layoutTestSent'), 'success');
+      notify(t('layoutTestSent'), 'info');
     }, 'btn btn-sm btn-primary');
+    testObsBtn.id = 'pc-layout-test';
 
     root.appendChild(el('div', 'pc-section-head',
       el('div', 'pc-section-title-group',
@@ -2726,6 +2733,9 @@
   }
 
   SocketClient.on('practice-card:changed', sync);
+  SocketClient.on('practice-card:layout-ended', session => {
+    if (session === layoutTestSession) stopLayoutTestObs(false);
+  });
   SocketClient.on('practice-card:shows', acceptShows);
   SocketClient.on('connection-change', (connected) => {
     if (connected) {
@@ -2736,6 +2746,7 @@
         else renderActivePage({ forceState: true }).catch(notify);
       }
     } else {
+      stopLayoutTestObs(false);
       for (const name of Object.keys(sideFields)) {
         const input = ui(name);
         if (input) input.disabled = true;

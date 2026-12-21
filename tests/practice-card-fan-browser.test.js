@@ -28,6 +28,7 @@ test('mobile album: batch restore and resume, controls, share and status', {
   const page = await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:360,height:640},locale:'zh-TW'});
   page.setDefaultTimeout(15000);
   const errors = [], batches = [];
+  let codeRequests = 0, statusRequests = 0;
   const shot = async name => {
     if (process.env.CARD_TEST_SCREENSHOTS) await page.screenshot({path:path.join(process.env.CARD_TEST_SCREENSHOTS,name+'.png')});
   };
@@ -41,10 +42,17 @@ test('mobile album: batch restore and resume, controls, share and status', {
       const cards = req.postDataJSON().cards;
       batches.push(cards.length);
       if (batches.length===2) return route.fulfill({status:429,headers:{'Retry-After':'4'}});
+      if (batches.length===4) return route.abort('internetdisconnected');
       return route.fulfill({json:{valid:cards.map(c=>c.signature!==hex(33,64))}});
     }
-    if (p === '/v1/show/code') return route.fulfill({json:{code:'ABCDZ234',expires:Date.now()+180000}});
-    if (p === '/v1/show/status') return route.fulfill({json:{state:'singing',position:3}});
+    if (p === '/v1/show/code') {
+      if (++codeRequests===1) return route.abort('internetdisconnected');
+      return route.fulfill({json:{code:'ABCDZ234',expires:Date.now()+180000}});
+    }
+    if (p === '/v1/show/status') {
+      if (++statusRequests===2) return route.abort('internetdisconnected');
+      return route.fulfill({json:{state:'singing',position:3}});
+    }
     if (p.startsWith('/v1/drops/')) return route.fulfill({json:{state:'full',singer:'夏音',song:'試唱',grade:'LR'}});
     if (p === '/viewer.js') return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(viewer,'viewer.js'),'utf8').replace('/*CATALOGUE*/{}',JSON.stringify(titles))});
     if (p.startsWith('/vendor/practice-cards/')) return route.fulfill({path:path.join(assets,p.slice('/vendor/practice-cards/'.length))});
@@ -64,6 +72,30 @@ test('mobile album: batch restore and resume, controls, share and status', {
   await page.waitForFunction(()=>document.querySelector('#count').textContent==='32');
   assert.match(await page.textContent('#transferInfo'),/重複 1 張 · 無效 1 張/);
   assert.deepEqual(batches,[20,13,13]);
+  const upload = async body => {
+    const picker = page.waitForEvent('filechooser');
+    await page.tap('#restore');
+    assert.ok(await page.locator('#transfer').evaluate(el=>el.getBoundingClientRect().bottom<0));
+    await (await picker).setFiles({name:'cards.json',mimeType:'application/json',buffer:Buffer.from(body)});
+  };
+  const panelVisible = async () => assert.ok(await page.locator('#transfer').evaluate(el=>{
+    const bounds = el.getBoundingClientRect();
+    return bounds.top>=0 && bounds.bottom<=innerHeight && bounds.height>0;
+  }));
+  await upload(JSON.stringify({version:1,cards:[entry(33)]}));
+  await page.waitForSelector('#continueImport');
+  await panelVisible();
+  assert.match(await page.textContent('#transferInfo'),/驗證中斷/);
+  await upload('{');
+  await page.getByText(/無法讀取檔案/).waitFor();
+  await panelVisible();
+  await page.tap('#continueImport');
+  await page.getByText(/完成.*無效 1 張/).waitFor();
+  await upload('null');
+  await page.getByText('請選擇聲嶼卡冊備份。').waitFor();
+  await panelVisible();
+  assert.doesNotMatch(await page.textContent('#transferInfo'),/完成/);
+  assert.equal(await page.isVisible('#continueImport'),false);
   await page.reload();
   await page.waitForFunction(()=>document.querySelector('#count').textContent==='32');
   await page.click('#viewMode');
@@ -88,8 +120,22 @@ test('mobile album: batch restore and resume, controls, share and status', {
   assert.equal(await page.textContent('#showCard'),'直播秀卡');
   await page.click('#showCard');
   assert.equal(await page.textContent('#showTitle'),'在直播中秀卡');
-  await page.click('#checkShow');
+  await page.getByText(/無法連線/).waitFor();
+  await page.tap('#newCode');
+  await page.tap('#checkShow');
   await page.getByText(/送出時排第 3 位/).waitFor();
+  assert.ok(await page.isDisabled('#checkShow'));
+  const rect = await page.locator('#checkShow').boundingBox();
+  await page.touchscreen.tap(rect.x+10,rect.y+10);
+  assert.equal(statusRequests,1);
+  assert.match(await page.textContent('#checkShow'),/秒後再查詢/);
+  assert.match(await page.textContent('#showResult'),/送出時排第 3 位/);
+  await shot('cooldown');
+  await page.tap('#checkShow');
+  await page.waitForSelector('#checkError');
+  assert.match(await page.textContent('#checkError'),/無法連線/);
+  assert.match(await page.textContent('#showResult'),/送出時排第 3 位/);
+  await shot('status-offline');
   await page.click('#closeShow');
   await page.click('#back');await page.waitForSelector('#obs-root',{state:'hidden'});
   await page.click('#filter');await page.check('#favorites');

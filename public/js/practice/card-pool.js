@@ -13,6 +13,42 @@
     || pool?.removed?.find(e => e.profileId === id);
   const member = profileId => ({ profileId, weight: 10, minGrade: 'N', series: 'all', limit: 0, hidden: false });
   let draft, baseline, trialGrade = 'LR', trialSeries = '0';
+  // Stock belongs to the account and active event, never to a copied draft.
+  const stockLifetime = 60_000;
+  let lastStock, expiryTimer;
+  function reusableStock(stock, pool, account, now = Date.now()) {
+    return !!stock && !!pool && stock.pool === pool.id && stock.revision === pool.revision &&
+      !!account?.bound && !!account.login && account.login === stock.login &&
+      now >= stock.checked && now - stock.checked < stockLifetime;
+  }
+  function hasChanges(value, original) {
+    return !!value && JSON.stringify(value) !== (value.id ? original : JSON.stringify(blank()));
+  }
+  function guardDraft(event) {
+    if (!hasChanges(draft, baseline)) return;
+    event.preventDefault();
+    event.returnValue = true;
+  }
+  // A native Electron reload can be cancelled silently by beforeunload.
+  // Keep only the editable form in this tab, never image bytes or stock.
+  if (window.ElitesandShell) {
+    const key = 'practice-card-pool-draft-v1';
+    try {
+      const pending = JSON.parse(sessionStorage.getItem(key) || 'null');
+      sessionStorage.removeItem(key);
+      if (typeof pending?.baseline === 'string' && Array.isArray(pending.draft?.entries)
+          && pending.draft.entries.length <= max && pending.draft.entries.every(r => typeof r?.profileId === 'string')) {
+        draft = editable(pending.draft);
+        baseline = pending.baseline;
+      }
+    } catch { /* Session storage may be unavailable. */ }
+    window.addEventListener('pagehide', () => {
+      try {
+        if (hasChanges(draft, baseline)) sessionStorage.setItem(key, JSON.stringify({ draft, baseline }));
+        else sessionStorage.removeItem(key);
+      } catch { /* The draft stays local to this window. */ }
+    });
+  }
 
   function eligible(rows, grades, grade, family) {
     return rows.filter(row => (row.series === 'all' || row.series === family) &&
@@ -54,8 +90,7 @@
     const saved = state.settings.artPool || null;
     const version = JSON.stringify(editable(saved));
     // A background refresh or a trip to another tab must not erase unsaved input.
-    const conflicted = draft && baseline !== version && JSON.stringify(draft) !== baseline
-      && JSON.stringify(draft) !== JSON.stringify(blank());
+    const conflicted = baseline !== version && hasChanges(draft, baseline);
     if (!draft || (baseline !== version && !conflicted)) {
       baseline = version;
       removed.clear();
@@ -90,7 +125,10 @@
     notes.setAttribute('role', 'status');
     const rates = new Map();
     const trial = el('div', 'pc-art-trial pc-controls-row');
+    clearTimeout(expiryTimer);
+    if (lastStock && (lastStock.pool !== saved?.id || !draft.id || conflicted)) lastStock = null;
     let inventory = null;
+    let needsCheck = !!lastStock;
     const balance = row => {
       const item = inventory?.counts.get(row.profileId);
       return row.limit ? Math.max(0,row.limit - (item?.issued || 0)) : Infinity;
@@ -99,32 +137,68 @@
     const simulateRemaining = (rows, n) => simulate(rows.map(e => ({...e, limit: e.limit ? balance(e) : 0})), n);
     const inventoryNotice = el('div','pc-section-sub pc-controls-row');
     inventoryNotice.setAttribute('role','status');
-    async function loadInventory() {
-      async function call(action, body) {
-        const resp = await PinAuth.fetchWithPin('/api/practice-cards/drop/' + action, {
-          method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
-        });
-        const data = await resp.json();
-        if(!resp.ok) throw Error(data.error || t('failed'));
-        return data;
+    async function call(action, body = {}) {
+      const resp = await PinAuth.fetchWithPin('/api/practice-cards/drop/' + action, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+      });
+      const data = await resp.json();
+      if(!resp.ok) throw Error(data.error || t('failed'));
+      return data;
+    }
+    function showStock(stock, recheck = false) {
+      clearTimeout(expiryTimer);
+      inventory = stock;
+      lastStock = recheck ? {pool:saved.id} : stock;
+      needsCheck = recheck;
+      inventoryNotice.replaceChildren();
+      if (stock || recheck) {
+        inventoryNotice.append(el('span','',stock
+          ? tr('asOf',{ login:stock.login, time:new Date(stock.at).toLocaleTimeString() })
+          : tr('recheckStock')));
+        if (recheck) inventoryNotice.append(makeBtn(t('retry'), loadInventory));
+        inventoryNotice.append(makeBtn(tr('resetStock'), () => showStock(null), ghost));
       }
-      const account = await call('status',{});
-      if(!account.bound) return helpers.manageDrop(null);
-      const {pool,stock,at} = await call('inventory',{login:account.login, pool:saved.id});
-      if(!group.isConnected || draft.id!==pool) return;
-      inventory = { counts:new Map(stock.map(v=>[v.profileId,v])) };
-      inventoryNotice.replaceChildren(el('span','',tr('asOf',{ login:account.login, time:new Date(at).toLocaleTimeString() })),
-        makeBtn(tr('resetStock'),()=>{
-          inventory = null;
-          inventoryNotice.replaceChildren();
-          refresh();
-        }, ghost));
+      if (stock) {
+        expiryTimer = setTimeout(() => {
+          if (group.isConnected && inventory === stock) showStock(null, true);
+        }, stock.checked + stockLifetime - Date.now());
+      }
+      trial.inert = recheck;
+      for (const control of trial.querySelectorAll('button, select')) control.disabled = recheck;
       refresh();
+    }
+    async function loadInventory() {
+      const account = await call('status');
+      if (!group.isConnected) return;
+      if (!account.bound) {
+        if (inventory) showStock(null, true);
+        return helpers.manageDrop(null);
+      }
+      if (inventory && inventory.login !== account.login) showStock(null, true);
+      const {pool,stock,at} = await call('inventory',{login:account.login, pool:saved.id});
+      if (!group.isConnected || draft?.id !== pool) return;
+      showStock({ pool, revision:saved.revision, login:account.login, at, checked:Date.now(),
+        counts:new Map(stock.map(v=>[v.profileId,v])) });
+    }
+    async function verifyStock(stock) {
+      let account;
+      try { account = await call('status'); }
+      catch (error) {
+        if (group.isConnected && stock === lastStock) showStock(null, true);
+        throw error;
+      }
+      if (!group.isConnected || stock !== lastStock) return false;
+      if (!reusableStock(stock, saved, account)) {
+        showStock(null, true);
+        return false;
+      }
+      if (!inventory) showStock(stock);
+      return true;
     }
     const total = list => list.reduce((s, r) => s + r.weight, 0);
     const fmt = value => Number(value.toFixed(2)) + '%';
     function refresh(n = 0) {
-      const list = matches();
+      const list = needsCheck ? [] : matches();
       const sum = total(list);
       const simulated = n ? simulateRemaining(list, n) : null;
       for (const row of draft.entries) {
@@ -134,11 +208,11 @@
         stats.textContent = !unit ? '' : tr('issued',{ n:unit.issued }) + ' · ' +
           (unit.limit ? (balance(row) ? tr('remaining',{n:balance(row)}) : tr('soldOut')) : tr('infinite'));
         stats.classList.toggle('pc-empty-stock',!!unit && !balance(row));
-        percent.textContent = rate ? fmt(rate * 100) : '—';
+        percent.textContent = rate ? tr('nextOdds', {rate:fmt(rate * 100)}) : '—';
         bar.style.width = rate * 100 + '%';
         result.textContent = n ? String(simulated.get(row.profileId) || 0) + ' / ' + n : '';
       }
-      notes.textContent = inventory ? (n ? tr('liveSim', {n}) : tr('liveOdds'))
+      notes.textContent = needsCheck ? '' : inventory ? (n ? tr('liveSim', {n}) : tr('liveOdds'))
         : n ? tr('simulated', { n }) : tr('oddsHint');
     }
 
@@ -151,7 +225,7 @@
       return true;
     }
     async function tryOne() {
-      if (!valid()) return;
+      if (needsCheck || !valid() || (inventory && !await verifyStock(inventory))) return;
       const list = matches();
       const counts = simulateRemaining(list, 1);
       const row = list.find(e => counts.get(e.profileId));
@@ -306,8 +380,15 @@
     }
     group.addEventListener('input', () => { confirm.hidden = true; });
     const changes = el('span', 'pc-card-sub', tr('draft'));
+    const activity = el('p', 'pc-section-sub');
+    activity.setAttribute('role', 'status');
     function markChanges() {
-      changes.hidden = !draft.id || JSON.stringify(draft) === baseline;
+      const dirty = hasChanges(draft, baseline);
+      changes.hidden = quickSave.hidden = !dirty;
+      activity.textContent = (dirty || (saved && !draft.id)) ? tr('draft') + '　｜　' + status : status;
+      if (window.ElitesandShell) return;
+      if (dirty) window.addEventListener('beforeunload', guardDraft);
+      else window.removeEventListener('beforeunload', guardDraft);
     }
     group.addEventListener('input', markChanges);
     group.addEventListener('change', markChanges);
@@ -318,14 +399,17 @@
       if (scroller) scroller.scrollTop = 0;
       reload().catch(notify);
     };
-    actions.append(makeBtn(saved && draft.id ? tr('apply') : tr('activate'), async () => {
+    const saveLabel = saved && draft.id ? tr('apply') : tr('activate');
+    const apply = async () => {
       for (const f of [name,start,end]) if (!f.reportValidity()) return;
       if (draft.startAt && draft.endAt && draft.startAt >= draft.endAt) throw Error(t('invalidPeriod'));
       if (!valid()) return;
       const snapshot = { artPool: structuredClone(draft) };
       if (saved && !draft.id) return ask('replace', () => saving(snapshot));
       return saving(snapshot);
-    }, primary));
+    };
+    const quickSave = makeBtn(saveLabel, apply, primary);
+    actions.append(makeBtn(saveLabel, apply, primary));
     if (saved && draft.id) {
       actions.append(makeBtn(tr(saved.paused ? 'resume' : 'stop'),
         () => ask(saved.paused ? 'resumeCheck' : 'stopCheck',
@@ -339,7 +423,9 @@
     }) : null;
     const revert = saved && !draft.id ? makeBtn(tr('discard'),
       () => ask('discardCheck', () => { draft = null; return reload(); }), ghost) : null;
-    const sim = n => { if (valid()) refresh(n); };
+    const sim = async n => {
+      if (!needsCheck && valid() && (!inventory || await verifyStock(inventory))) refresh(n);
+    };
     trial.append(el('strong','pc-section-title',tr('simulate')),
       makeSelect(t('rarityFilter'), grades.map(g => [g, g]), trialGrade, v => { trialGrade = v; refresh(); }),
       makeSelect(t('poolSeries'), families, trialSeries, v => { trialSeries = v; refresh(); }),
@@ -354,13 +440,16 @@
       query.dataset.newFeature = 'practice-card-inventory';
       trial.before(inventoryNotice);
     }
-    const header = el('div','pc-section-head', el('div','pc-section-title-group',el('h3','pc-section-title',tr('title')),
-      el('p','pc-section-sub',saved && !draft.id ? tr('draft') + ' · ' + status : status)),
-      el('div','pc-controls-row',query, revert, duplicate, newPool));
+    const header = el('div','pc-section-head', el('div','pc-section-title-group',el('h3','pc-section-title',tr('title')),activity),
+      el('div','pc-controls-row',quickSave, query, revert, duplicate, newPool));
     root.append(header, group);
     renderRows();
+    if (lastStock) {
+      trial.inert = true;
+      verifyStock(lastStock).catch(notify);
+    }
     if (conflicted) showConflict(saved);
     document.dispatchEvent(new CustomEvent('practice-cards:pool-ready'));
   }
-  window.PracticeArtPool = { render, compose, simulate, eligible };
+  window.PracticeArtPool = { render, compose, simulate, eligible, reusableStock, hasChanges };
 })();

@@ -77,6 +77,10 @@ function stopCurrent(io) {
   const last = active.get(io);
   if (!last) return;
   active.delete(io);
+  if (last.preview) {
+    clearTimeout(last.preview.timer);
+    last.preview.socket.emit('practice-card:layout-ended', last.session);
+  }
   last.shows?.host('obs:' + last.owner, false);
   emitShow(io, { kind: 'stop', session: last.session });
 }
@@ -88,9 +92,9 @@ function displayCard(card) {
   return shown;
 }
 
-function startShow(io, socket, store, msg, shows) {
+function startShow(io, socket, store, msg, shows, preview = false) {
   const { settings } = store.summary();
-  if (!settings.obs) return;
+  if (!settings.obs && !preview) return;
   let card;
   if (typeof msg.id === 'string' && msg.id) {
     card = displayCard(store.get(msg.id));
@@ -112,7 +116,16 @@ function startShow(io, socket, store, msg, shows) {
   }
   stopCurrent(io);
   shows?.host('obs:' + socket.id, true);
-  active.set(io, { owner: socket.id, session: msg.session, shows });
+  const current = { owner: socket.id, session: msg.session, shows };
+  active.set(io, current);
+  if (preview) {
+    // Match the overlay's safety timeout and release the audience queue too.
+    const timer = setTimeout(() => {
+      if (active.get(io) === current) stopCurrent(io);
+    }, 120000);
+    timer.unref();
+    current.preview = { socket, timer };
+  }
   const payload = {
     kind: 'start', session: msg.session, card,
     depth: Number.isFinite(msg.depth) ? Math.min(150, Math.max(0, msg.depth)) : settings.depth,
@@ -124,6 +137,7 @@ function startShow(io, socket, store, msg, shows) {
     payload.layout = layoutOf(settings, msg.layout);
   }
   emitShow(io, payload);
+  return true;
 }
 
 function attachShows(io, ctx, drops = publisher, store = getPracticeCards, install = installCardShows) {
@@ -197,9 +211,12 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
   shows.syncLayout = layout => {
     if (rendering) emitShow(io, { kind: 'layout', session: rendering.session, layout });
   };
+  shows.layoutAvailability = () => !sources.size ? 'offline'
+    : rendering || active.has(io) || ctx.playState.emergencyHide ? 'busy' : 'ready';
   shows.connect = socket => { sources.add(socket); shows.tick(); };
   shows.disconnect = socket => {
     if (!sources.delete(socket)) return;
+    if (!sources.size && active.get(io)?.preview) stopCurrent(io);
     if (rendering?.loaded.delete(socket) && !rendering.loaded.size) shows.offline(rendering.session);
     else shows.tick();
   };
@@ -221,6 +238,15 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
     });
   }
   if (shows) {
+    // Only a controller can explicitly request this one-shot sample. Never
+    // accept a record ID or portrait, or change automatic OBS forwarding.
+    add('layout-test', (s, {session, spec, layout}) => {
+      const status = shows.layoutAvailability();
+      if (status !== 'ready') return status;
+      if (typeof session !== 'string' || !session || session.length > 128) return 'invalid';
+      return startShow(io, socket, s, { session, card: { spec }, layout, play: false }, shows, true)
+        ? 'sent' : 'invalid';
+    });
     add('project-report', (_, {id}) => shows.projectReport(id));
     add('show-state', () => shows.snapshot());
     add('show-update', (_, patch) => shows.update(patch));
@@ -241,7 +267,7 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
   add('state', s => publisher.status().configured ? { ...s.state(), canPublish: true } : s.state());
   add('update', (s, patch) => {
     const settings = s.update(patch);
-    if (!settings.obs) stopCurrent(io);
+    if (!settings.obs && (patch.obs === false || !active.get(io)?.preview)) stopCurrent(io);
     if (patch.obsX !== undefined || patch.obsY !== undefined || patch.obsScale !== undefined) {
       const layout = layoutOf(settings);
       const current = active.get(io);

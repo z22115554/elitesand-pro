@@ -7171,7 +7171,7 @@ void main(){
     window.addEventListener("resize", onResize);
     unbindWindowResize = () => window.removeEventListener("resize", onResize);
   }
-  async function openInTheatre(record, { play = false, auto = false, relayObs = false, depth = null, remoteStartTime = null } = {}) {
+  async function openInTheatre(record, { play = false, auto = false, relayObs = false, depth = null, remoteStartTime = null, initialBack = false } = {}) {
     await init();
     if (!activeRefs.stage || !activeRefs.mount) return;
     if (locked) return;
@@ -7190,7 +7190,7 @@ void main(){
       resetInspectZoom();
       tear.reset();
       if (!isObsMode) SFX.stop();
-      backSide = false;
+      backSide = !play && !isObsMode && initialBack === true;
       mode = play ? "opening" : "focus";
       if ($("root")) {
         $("root").dataset.mode = mode;

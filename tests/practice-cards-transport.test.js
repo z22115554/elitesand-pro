@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { registerPracticeCards, mountPracticeCardRoutes } = require('../server/routes/practice-cards');
+const { registerPracticeCards, mountPracticeCardRoutes, attachShows } = require('../server/routes/practice-cards');
 const { ROOM, EVENT } = require('../server/services/practice-overlay');
 const { CONTROL_ROOM } = require('../server/utils/socket-broadcast');
 
@@ -45,7 +45,7 @@ test('panel sends a stable result ID and compact score only for scorable full mi
   assert.equal('lineFeedback' in sent[0].data.result, false);
 });
 
-function fixture() {
+function fixture(withShows = false) {
   const out = [];
   const io = { to: room => ({ emit: (event, data) => out.push({ room, event, data }) }) };
   const settings = { obs: true, depth: 100, holdSeconds: 9 };
@@ -62,12 +62,13 @@ function fixture() {
       return { card, reused };
     },
   };
+  const shows = withShows && attachShows(io, { playState: {} }, {}, () => store, () => ({ tick() {}, host() {} }));
   function connect(id, clientType = 'controller', readOnly = false) {
     const socket = Object.assign(new EventEmitter(), { id, clientType, readOnly });
-    registerPracticeCards(io, socket, () => store);
+    registerPracticeCards(io, socket, () => store, shows || undefined);
     return socket;
   }
-  return { connect, card, out };
+  return { connect, card, out, shows };
 }
 function rpc(socket, action, payload = {}) {
   let reply;
@@ -143,6 +144,35 @@ test('only labelled samples are previewed, never minted, and disabling OBS termi
   relay(socket, start);
   assert.deepEqual(out.filter(e => e.room === ROOM).map(e => e.data.message.kind), ['start', 'stop']);
   assert.equal(rpc(socket, 'issue').data.reused, false);
+});
+
+test('layout tests use a connected overlay without enabling automatic relay or projecting a saved card', () => {
+  const { connect, shows, out } = fixture(true);
+  const panel = connect('panel'), overlay = {};
+  const spec = { sample:true, score:99, stats:[98,99,100] };
+  const testPreview = () => rpc(panel, 'layout-test', { session:'first', id:'real', spec }).data;
+  const messages = () => out.filter(e => e.room === ROOM).map(e => e.data.message);
+  rpc(panel, 'update', { obs:false });
+  assert.equal(testPreview(), 'offline');
+  shows.connect(overlay);
+  assert.equal(rpc(panel, 'layout-test', {session:'first',spec:{...spec,sample:false}}).data, 'invalid');
+  assert.equal(messages().length, 0);
+  assert.equal(testPreview(), 'sent');
+  assert.deepEqual(messages()[0].card, {spec, portrait:null});
+  assert.equal(testPreview(), 'busy');
+  rpc(panel, 'update', { obsX:22 });
+  assert.equal(messages().at(-1).kind, 'layout');
+  relay(panel, { kind:'stop' });
+  assert.equal(messages().at(-1).kind, 'stop');
+  assert.equal(rpc(panel,'summary').data.settings.obs, false);
+  relay(panel, {kind:'start',id:'real'});
+  assert.equal(messages().length, 3);
+  rpc(panel, 'update', { obs:true });
+  assert.equal(testPreview(), 'sent');
+  shows.disconnect(overlay);
+  assert.equal(messages().at(-1).kind, 'stop');
+  assert.equal(rpc(panel,'summary').data.settings.obs, true);
+  assert.equal(testPreview(), 'offline');
 });
 
 test('portrait upload and management require PIN, OBS image uses the existing source guard', () => {

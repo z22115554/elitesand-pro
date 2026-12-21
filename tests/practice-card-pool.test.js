@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const window = {};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/practice/card-pool.js'), 'utf8'), { window, setTimeout });
-const { eligible, simulate, compose } = window.PracticeArtPool;
+const { eligible, simulate, compose, reusableStock, hasChanges } = window.PracticeArtPool;
 const rows = [35,30,30,5].map((weight,i) => ({
   profileId: String(i), slot: 'slot' + i, weight, series: i === 3 ? '2' : 'all',
   minGrade: i === 3 ? 'SSR' : 'N', hidden: i === 3, limit: i === 3 ? 2 : 0,
@@ -24,6 +24,37 @@ test('pool preview observes grade and series and replenishes simulated stock bet
     assert.equal(counts.get('2'),n-2);
   }
   assert.equal(simulate(rows,1,() => .35).get('1'),1);
+});
+
+test('only reuse a recent inventory check for the same event revision and bound account', () => {
+  const pool = {id: 'winter', revision: 3};
+  const account = {login: 'host', bound: true};
+  const stock = {pool: pool.id, revision: 3, login: account.login, checked: 100};
+  assert.ok(reusableStock(stock, pool, account, 60_099));
+  assert.equal(reusableStock(stock, pool, account, 60_100), false);
+  assert.equal(reusableStock(stock, pool, account, 50), false);
+  assert.equal(reusableStock(stock, {...pool, id: 'summer'}, account, 101), false);
+  assert.equal(reusableStock(stock, {...pool, revision: 4}, account, 101), false);
+  assert.equal(reusableStock(stock, pool, {...account, login: 'another'}, 101), false);
+  assert.equal(reusableStock(stock, pool, {...account, bound:false}, 101), false);
+  assert.equal(reusableStock(stock, pool, undefined, 101), false);
+  assert.equal(reusableStock({pool:pool.id}, pool, account, 101), false);
+});
+
+test('unsaved changes include first event, copies and edits, but exclude a blank or reverted editor', () => {
+  const blank = {id:'', name:'', startAt:'', endAt:'', entries:[]};
+  const saved = {...blank, id:'event1', name:'Winter', entries:rows};
+  const baseline = JSON.stringify(saved);
+  assert.equal(hasChanges(null, baseline), false);
+  assert.equal(hasChanges(blank, baseline), false);
+  assert.equal(hasChanges({...blank, name:'first'}, 'null'), true);
+  assert.equal(hasChanges({...blank, entries:rows}, baseline), true);
+  const draft = structuredClone(saved);
+  assert.equal(hasChanges(draft, baseline), false);
+  draft.entries[0].weight++;
+  assert.equal(hasChanges(draft, baseline), true);
+  draft.entries[0].weight--;
+  assert.equal(hasChanges(draft, baseline), false);
 });
 
 test('panel composes each portrait separately and sends only scoped baked materials', async () => {
