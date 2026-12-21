@@ -1,0 +1,270 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { create } = require('../public/js/vocal-recovery');
+
+function fixture(phones = false) {
+  const s = {
+    generation:7, state:phones ? 'running' : 'fault', gate:{fault:!phones},
+    devices:{input:'mic',inputChannel:1}, lastFault:{reason:'input_device_lost'},
+    monitor:{state:phones ? 'fault' : 'stopped',lastFault:{reason:'output_stalled'},output:'phones',wanted:true},
+    obsBridge:{armed:true,readers:[{pid:88}]}
+  };
+  const calls = [];
+  const commands = {
+    bridge_disarm() { s.obsBridge.armed = false; },
+    stop_monitor() { s.monitor.wanted = false; },
+    list_devices:() => ({inputs:[{id:'mic'}],outputs:[{id:'phones'}]}),
+    select_devices(args) {
+      assert.deepEqual(args,{input:'mic',inputChannel:1});
+      return s;
+    },
+    start() {
+      assert.equal(s.obsBridge.armed,false);
+      assert.equal(s.monitor.wanted,false);
+      ++s.generation;
+      s.state = 'running';
+      s.gate.fault = false;
+      return s;
+    },
+    status:() => s,
+    start_monitor:() => ({state:'running'})
+  };
+  let now = 0;
+  const r = create(async (cmd,args) => {
+    calls.push(cmd);
+    assert.ok(commands[cmd],'unexpected command ' + cmd);
+    return commands[cmd](args);
+  }, () => now);
+  return {r,s,calls,commands,advance: (ms=1000) => { now += ms; return r.step(s); }};
+}
+
+test('shared mic loss drops OBS send and restores the same mic and monitor separately',async () => {
+  const {r,s,calls,advance} = fixture();
+  assert.ok(r.disconnected(s,'mic','phones'));
+  assert.equal(r.status().state,'waiting');
+  await r.observe(s.obsBridge);
+  await advance(999);
+  assert.deepEqual(calls,['bridge_disarm']);
+  assert.equal(await advance(1),'mic');
+  assert.equal(r.kind,'phones');
+  assert.equal(await advance(),'phones');
+  assert.equal(r.status().state,'confirm');
+  assert.deepEqual(calls,['bridge_disarm','stop_monitor','list_devices','select_devices','start',
+    'list_devices','status','start_monitor']);
+  await r.observe(s.obsBridge);
+  assert.equal(r.status().state,'confirm');
+  await r.observe({armed:true,readers:[{pid:88}]});
+  assert.equal(r.status().state,'ok');
+});
+
+test('headphone loss does not restart or disarm live program and never follows defaults',async () => {
+  const {r,s,calls,commands,advance} = fixture(true);
+  assert.ok(r.disconnected(s,'mic','phones'));
+  await r.observe(s.obsBridge);
+  const connected = commands.list_devices;
+  commands.list_devices = () => ({inputs:[{id:'mic'}],outputs:[{id:'other',name:'phones',isDefault:true}]});
+  await advance();
+  await advance(1999);
+  assert.deepEqual(calls,['list_devices']);
+  commands.list_devices = connected;
+  assert.equal(await advance(1),'phones');
+  assert.equal(s.obsBridge.armed,true);
+  assert.equal(r.status().state,'ok');
+  assert.deepEqual(calls,['list_devices','list_devices','status','start_monitor']);
+});
+
+test('absent mic retries are bounded and need an explicit retry after exhaustion',async () => {
+  const {r,s,calls,commands,advance} = fixture();
+  const connected = commands.list_devices;
+  commands.list_devices = () => ({inputs:[{id:'other',name:'mic',isDefault:true}],outputs:[]});
+  for (let i=0; i<8; i++) {
+    assert.ok(r.disconnected(s,'mic',''));
+    await r.observe(s.obsBridge);
+    await advance(12000);
+  }
+  assert.equal(r.status().state,'failed');
+  assert.equal(calls.filter(cmd=>cmd==='list_devices').length,5);
+  assert.ok(!calls.includes('start'));
+  commands.list_devices = connected;
+  r.retry();
+  assert.equal(await advance(0),'mic');
+  assert.equal(r.kind,undefined);
+});
+
+test('stop or cancel while scanning prevents the pending automatic restart',async () => {
+  for (const phones of [false,true]) {
+    const {r,s,calls,commands,advance} = fixture(phones);
+    const result = commands.list_devices();
+    let scanned;
+    commands.list_devices = () => new Promise(resolve => { scanned = resolve; });
+    assert.ok(r.disconnected(s,'mic','phones'));
+    await r.observe(s.obsBridge);
+    const pending = advance();
+    await delay(0);
+    if (phones) r.cancel();
+    else r.reset();
+    scanned(result);
+    await pending;
+    await advance(60000);
+    assert.equal(r.status().state,'ok');
+    assert.equal(calls.at(-1),'list_devices');
+  }
+});
+
+test('a stopped or changed monitor during enumeration leaves the live mix alone',async () => {
+  for (const change of [{wanted:false},{output:'other'}]) {
+    const {r,s,calls,commands,advance} = fixture(true);
+    assert.ok(r.disconnected(s,'mic','phones'));
+    commands.status = () => ({...s,monitor:{...s.monitor,...change}});
+    assert.equal(await advance(),'cancelled');
+    assert.equal(r.kind,undefined);
+    assert.deepEqual(calls,['list_devices','status']);
+  }
+});
+
+test('a slow probe and a busy endpoint back off without restarting the program',async () => {
+  const {r,s,calls,commands,advance} = fixture(true);
+  const connected = commands.list_devices, start = commands.start_monitor;
+  commands.list_devices = () => { throw Object.assign(Error(),{code:'timeout'}); };
+  commands.start_monitor = () => { throw Object.assign(Error(),{code:'invalid_state'}); };
+  assert.ok(r.disconnected(s,'mic','phones'));
+  await advance();
+  commands.list_devices = connected;
+  await advance(2000);
+  commands.start_monitor = start;
+  assert.equal(await advance(4000),'phones');
+  assert.equal(s.obsBridge.armed,true);
+  assert.equal(calls.filter(cmd=>cmd==='start_monitor').length,2);
+});
+
+test('a rapidly flapping endpoint stops reopening even after apparent successes',async () => {
+  const {r,s,calls,advance} = fixture(true);
+  for (let i=0; i<6; i++) {
+    assert.ok(r.disconnected(s,'mic','phones'));
+    await advance();
+  }
+  assert.equal(r.status().state,'failed');
+  assert.equal(calls.filter(cmd=>cmd==='start_monitor').length,5);
+});
+
+test('mute during recovery or device enumeration never restores monitor sound',async () => {
+  for (const mutedBy of ['gate','obs','control','safety']) {
+    const {r,s,calls,commands,advance} = fixture(true);
+    assert.ok(r.disconnected(s,'mic','phones'));
+    commands.status = () => {
+      if (mutedBy === 'gate') s.gate.userMuted = true;
+      if (mutedBy === 'obs') s.obsBridge.readers[0].muteIntent = true;
+      if (mutedBy === 'control') s.gate.controlLost = true;
+      if (mutedBy === 'safety') s.gate.awaitingConfirm = true;
+      return s;
+    };
+    assert.equal(await advance(),'muted');
+    assert.equal(r.kind,undefined);
+    assert.ok(!calls.includes('start_monitor'));
+  }
+  const {r,s,calls,advance} = fixture();
+  assert.ok(r.disconnected(s,'mic','phones'));
+  await r.observe(s.obsBridge);
+  s.gate.userMuted = true;
+  assert.equal(await advance(),'mic');
+  assert.equal(r.kind,undefined);
+  assert.equal(s.gate.userMuted,true);
+  assert.ok(!calls.includes('start_monitor'));
+});
+
+test('exclusive, unrelated faults, unstable IDs and stale generations never reopen devices',async () => {
+  const {r,s,calls,advance} = fixture();
+  assert.equal(r.disconnected({...s,exclusive:{active:true}},'mic','phones'),false);
+  assert.equal(r.disconnected({...s,lastFault:{reason:'xrun_burst'}},'mic',''),false);
+  assert.equal(r.disconnected(s,'other',''),false);
+  assert.equal(r.disconnected({...s,devices:{input:'default'}},'default','phones'),false);
+  assert.ok(r.disconnected(s,'mic','phones'));
+  ++s.generation;
+  await assert.rejects(advance(),/工作階段/);
+  r.reset('請重新確認獨佔裝置。');
+  assert.equal(r.status().state,'confirm');
+  await advance();
+  assert.deepEqual(calls,[]);
+});
+
+test('OBS disappearing, restarting between polls or having conflicting readers requires a fresh send',async () => {
+  for (const readers of [[],[{pid:99}],[{pid:88},{pid:99}]]) {
+    const {r,s,calls} = fixture();
+    await r.observe(s.obsBridge);
+    assert.equal(await r.observe({armed:true,readers}),true);
+    assert.equal(r.status().state,readers.length===1 ? 'confirm' : 'waiting');
+    await r.observe({armed:false,readers:[{pid:99}]});
+    assert.equal(r.status().state,'confirm');
+    assert.deepEqual(calls,['bridge_disarm']);
+  }
+});
+
+test('native simulated voice: losing playback restores monitor only, losing capture restores both disarmed',{
+  skip: process.platform !== 'win32' || !fs.existsSync(path.join(__dirname,'../native/audio-engine/bin/elitesand-vocal-engine.exe')),
+},async t => {
+  const {createVocalHost} = require('../electron/vocal-ipc');
+  const {VocalEngineClient} = require('../native/audio-engine/client/vocal-engine-client');
+  let client, now = 0;
+  const host = createVocalHost({
+    shellRoot:path.join(__dirname,'..'),channel:'rc'+process.pid,
+    createClient(options) {
+      const c = new VocalEngineClient({...options,args:['--backend','sim','--sim-source','voice',...options.args]});
+      if (options.args.includes('obs-bridge')) client = c;
+      return c;
+    }
+  });
+  t.after(() => host.close());
+  async function call(cmd,args) {
+    const reply = await host.invoke(cmd,args);
+    assert.ok(reply.ok,cmd+': '+JSON.stringify(reply.error));
+    return reply.result;
+  }
+  const r = create(call,() => now);
+  await call('open');
+  const {inputs,outputs} = await call('list_devices');
+  const input = inputs[0].id, output = outputs[0].id;
+  assert.equal(input,'sim:capture');
+  assert.equal(output,'sim:playback');
+  await call('select_devices',{input});
+  await call('set_input_gain',{db:-4});
+  const initial = await call('start');
+  await call('select_monitor',{output,lowLatency:true});
+  await call('set_monitor_mix',{dry:0.25,processed:0.3,wet:0});
+  await call('start_monitor');
+
+  for (const [kind,muted] of [['monitor_output_lost',false],['input_lost',false],['input_lost',true]]) {
+    if (muted) await call('mute',{muted:true});
+    if (kind === 'input_lost') await call('bridge_arm');
+    await client.request('sim_fault',{kind});
+    let s;
+    for (let i=0; i<80; i++) {
+      await delay(50);
+      s = await call('status');
+      if (r.disconnected(s,input,output)) break;
+    }
+    assert.equal(r.kind,kind==='input_lost' ? 'mic' : 'phones');
+    await r.observe(s.obsBridge);
+    for (let i=0; i<5 && r.kind; i++) {
+      await delay(250);
+      now += 12000;
+      await r.step(await call('status'));
+    }
+    assert.equal(r.kind,undefined);
+    s = await call('status');
+    assert.equal(s.state,'running');
+    assert.equal(s.generation,initial.generation+(muted ? 2 : kind==='input_lost' ? 1 : 0));
+    assert.equal(s.obsBridge.armed,false);
+    assert.equal(s.gate.userMuted,muted);
+    assert.equal(s.devices.input,input);
+    assert.equal(s.fx.inputGainDb,-4);
+    assert.equal(s.monitor.output,output);
+    assert.equal(s.monitor.state,muted ? 'stopped' : 'running');
+    assert.equal(s.monitor.mix.processed,0.3);
+    assert.equal(s.monitor.lowLatencyRequested,true);
+  }
+});

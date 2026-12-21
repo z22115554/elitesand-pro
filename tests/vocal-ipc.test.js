@@ -1,0 +1,662 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { EventEmitter } = require('node:events');
+const path = require('node:path');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { createVocalHost, registerVocalIpc } = require('../electron/vocal-ipc');
+
+function fixture(overrides, devices = { inputs: ['mic'], outputs: ['phones'] }) {
+  const instances = [];
+  const host = createVocalHost({
+    shellRoot: '/app', platform: 'win32', exists: () => true,
+    makeInstaller: () => ({state: async () => 'absent'}),
+    createClient(options) {
+      const instance = Object.assign(new EventEmitter(), {
+        options, calls: [], closed: 0,
+        async start() { this.ready = true; },
+        async close() { this.ready = false; this.closed++; },
+        async request(cmd, args) {
+          this.calls.push([cmd, args]);
+          if (cmd === 'list_devices') return { inputs: devices.inputs, outputs: options.args.includes('device') ? devices.outputs : ['bridge'] };
+          if (cmd === 'start') return { state: 'running' };
+          return { cmd };
+        },
+      });
+      instances.push(instance);
+      return instance;
+    },
+    ...overrides,
+  });
+  return { host, instances };
+}
+
+test('OBS guide returns the running channel and reveals only the supplied installer', async () => {
+  const calls = [];
+  const { host,instances }=fixture({ channel:'rehearsal', reveal:f=>calls.push(f) });
+  assert.deepEqual((await host.invoke('obs_guide')).result,{channel:'rehearsal',installer:true,pluginState:'absent'});
+  assert.ok((await host.invoke('reveal_obs_plugin')).ok);
+  assert.deepEqual(calls,[path.join('/app','native','audio-engine','obs-bridge','windows','out','install-plugin.cmd')]);
+  assert.equal(instances.length,0);
+  const packaged=fixture({resourcesPath:'/resources',reveal:f=>calls.push(f)}).host;
+  assert.ok((await packaged.invoke('reveal_obs_plugin')).ok);
+  assert.equal(calls[1],path.join('/resources','tools','vocal','obs','install-plugin.cmd'));
+  for (const options of [{platform:'darwin'},{exists:()=>false}]) {
+    const missing=fixture({...options,reveal:f=>calls.push(f)}).host;
+    assert.equal((await missing.invoke('obs_guide')).result.installer,false);
+    assert.equal((await missing.invoke('reveal_obs_plugin')).error.code,'plugin_missing');
+    assert.equal((await missing.invoke('install_obs_plugin')).error.code,'plugin_missing');
+  }
+  assert.equal(calls.length,2);
+});
+
+test('OBS installer is explicit, fixed to the kit, idempotent and independent of the audio queue', async t => {
+  const { createObsInstaller } = require('../electron/obs-plugin-installer');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'vocal install-'));
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const resourcesPath = path.join(root,'resources');
+  const kit = path.join(resourcesPath,'tools','vocal','obs');
+  const src = path.join(kit,'obs-plugin','elitesand-vocal-bridge');
+  const dst = path.join(root,'obs-studio','plugins','elitesand-vocal-bridge');
+  for (const f of ['install-plugin.cmd','install-plugin.ps1',
+    ...['bin/64bit/elitesand-vocal-bridge.dll','data/locale/zh-TW.ini','data/locale/en-US.ini']
+      .map(f => path.relative(kit,path.join(src,f)))]) {
+    fs.mkdirSync(path.dirname(path.join(kit,f)),{recursive:true});
+    fs.writeFileSync(path.join(kit,f),f);
+  }
+  const env = {ProgramData:root};
+  let calls = 0, release, signal;
+  const started = new Promise(resolve=>{signal=resolve;});
+  const makeInstaller = dir => createObsInstaller(dir, {env,run:async (exe,args,opts)=>{
+    calls++;
+    assert.equal(exe,'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+    assert.equal(args.at(-1),path.join(kit,'install-plugin.ps1'));
+    assert.equal(opts.shell,false);
+    assert.equal(opts.windowsHide,true);
+    assert.equal(opts.env,env);
+    await new Promise(resolve=>{release=resolve;signal();});
+    fs.cpSync(src,dst,{recursive:true});
+    const manifest = path.join(dst,'data/install-manifest.txt');
+    const lines = ['bin/64bit/elitesand-vocal-bridge.dll','data/locale/zh-TW.ini','data/locale/en-US.ini'].map(file=>{
+      const to = path.join(dst,file);
+      return require('node:crypto').createHash('sha256').update(fs.readFileSync(to)).digest('hex')+'  '+to;
+    });
+    fs.writeFileSync(manifest,['\ufeff# test',...lines,'manifest  '+manifest,''].join('\r\n'));
+  }});
+  const {host,instances} = fixture({resourcesPath,exists:fs.existsSync,makeInstaller});
+  assert.equal((await host.invoke('obs_guide')).result.pluginState,'absent');
+  for (const args of [{path:'another.cmd'},{args:[]},{PortableObs:'elsewhere'}])
+    assert.equal((await host.invoke('install_obs_plugin',args)).error.code,'bad_request');
+  assert.equal(calls,0);
+  const pending = host.invoke('install_obs_plugin');
+  await started;
+  assert.equal((await host.invoke('install_obs_plugin')).result.pluginState,'busy');
+  assert.ok((await host.invoke('shutdown')).ok);
+  release();
+  assert.equal((await pending).result.pluginState,'installed');
+  assert.equal((await host.invoke('install_obs_plugin')).result.pluginState,'installed');
+  assert.equal(calls,1);
+  assert.equal(instances.length,0);
+  const manifest = path.join(dst,'data/install-manifest.txt');
+  const original = fs.readFileSync(manifest);
+  fs.unlinkSync(manifest);
+  assert.equal((await host.invoke('obs_guide')).result.pluginState,'different');
+  fs.writeFileSync(manifest,'manifest  '+manifest);
+  assert.equal((await host.invoke('obs_guide')).result.pluginState,'different');
+  fs.writeFileSync(manifest,original);
+  fs.writeFileSync(path.join(dst,'data/locale/zh-TW.ini'),'outdated');
+  assert.equal((await host.invoke('obs_guide')).result.pluginState,'different');
+  for (const [code,expected] of [[2,'obs_open'],[3,'unavailable'],[1,'install_failed'],[0,'verify_failed']]) {
+    const obs = createObsInstaller(kit,{env,run:async()=>{ if (code) throw Object.assign(new Error('private path'),{code}); }});
+    assert.equal(await obs.install(),expected);
+  }
+  fs.unlinkSync(path.join(src,'data/locale/en-US.ini'));
+  assert.equal((await host.invoke('install_obs_plugin')).error.code,'plugin_missing');
+  assert.equal(calls,1);
+});
+
+test('scene setup checks the OBS instance, program scene and device pair before requesting any write', async () => {
+  const { createObsSetup } = require('../electron/obs-scene-setup');
+  const pipe = 'Elitesand-Vocal-Setup-v1-77';
+  const names = ['ignored',pipe];
+  const writes = [];
+  let scene = {code:'ready',id:'scene-1',scene:'直播'};
+  const makeSetup = channel => createObsSetup(channel,{
+    list:async()=>names,
+    send:async(name,body)=>{
+      assert.equal(name,pipe);
+      if (body.action === 'inspect') return scene;
+      writes.push(body);
+      return {code:'linked'};
+    }
+  });
+  const inputs = [{id:'wasapi:mic'},{id:'wasapi:spare'}];
+  const {host} = fixture({channel:'rehearsal',makeSetup},{inputs,outputs:[]});
+  const get = async()=> (await host.invoke('obs_target')).result;
+  const perform = args=>host.invoke('setup_obs_scene',args);
+  const initial = await get();
+  assert.equal(initial.scene,'直播');
+  const request = {target:initial.target,input:inputs[0].id,backup:inputs[0].id,exclusive:false};
+  assert.equal((await perform(request)).error.code,'bad_request');
+  await host.invoke('open');
+  await host.invoke('list_devices');
+  for (const extra of [{channel:'custom'},{input:'wasapi:unknown'},{backup:inputs[1].id},{exclusive:true},
+    {exclusive:'false'},{target:null},{target:''},{backup:'wasapi:x',exclusive:true}])
+    assert.equal((await perform({...request,...extra})).error.code,'bad_request');
+  names.push('Elitesand-Vocal-Setup-v1-22');
+  assert.equal((await perform(request)).result.code,'multiple');
+  names.pop();
+  scene = {...scene,id:'scene-2'};
+  assert.equal((await perform(request)).result.code,'changed');
+  scene = {...scene,code:'live'};
+  assert.equal((await perform(request)).result.code,'live');
+  scene = {...scene,code:'ready'};
+  assert.equal(writes.length,0);
+  request.target=(await get()).target;
+  assert.equal((await perform(request)).result.code,'linked');
+  assert.deepEqual(writes[0],{action:'setup',id:'scene-2',scene:'直播',channel:'rehearsal',
+    input:'mic',backup:'mic',exclusive:false});
+  assert.equal((await perform({...request,exclusive:true,backup:inputs[1].id})).result.code,'linked');
+  assert.equal(writes[1].backup,'spare');
+  assert.equal((await perform({...request,backup:''})).error.code,'bad_request');
+  assert.equal((await perform({...request,exclusive:true,backup:''})).result.code,'linked');
+  assert.equal(writes[2].backup,'');
+  await host.invoke('select_devices',{input:inputs[0].id});
+  await host.invoke('start');
+  assert.equal((await perform({...request,exclusive:true,backup:inputs[1].id})).error.code,'bad_request');
+  names.pop();
+  assert.equal((await get()).code,'offline');
+  assert.equal((await fixture({platform:'darwin'}).host.invoke('obs_target')).error.code,'unsupported');
+  assert.equal(writes.length,3);
+  await host.close();
+});
+
+test('preflight is read-only and undo checks the instance, scene and live state again', async () => {
+  const {createObsSetup} = require('../electron/obs-scene-setup');
+  const names=['Elitesand-Vocal-Setup-v1-17'];
+  const scene={code:'ready',id:'abc',scene:'試播',bridge:'ok',rate:48000,streamTrack:1,live:true,
+    backup:'silent',backupDevice:'endpoint',canRestore:true,trackOk:true};
+  const writes=[];
+  const {host,instances}=fixture({channel:'qa',makeSetup:channel=>createObsSetup(channel,{
+    list:async()=>names,
+    send:async(name,body)=>{
+      if(body.action==='check') { assert.equal(body.channel,'qa'); return scene; }
+      if(body.action==='inspect') return scene.live ? {code:'live'} : scene;
+      writes.push(body);
+      return {code:'restored'};
+    }
+  })});
+  const check=async()=>(await host.invoke('check_obs_scene')).result;
+  const preview=await check();
+  assert.equal(preview.canRestore,false);
+  assert.equal(preview.backupDevice,'wasapi:endpoint');
+  const undo=async()=>(await host.invoke('restore_obs_scene',{target:preview.target})).result.code;
+  assert.equal(await undo(),'live');
+  scene.live=false;
+  assert.equal((await check()).canRestore,true);
+  names[0]='Elitesand-Vocal-Setup-v1-51';
+  assert.equal(await undo(),'changed');
+  names[0]='Elitesand-Vocal-Setup-v1-17';
+  scene.id='changed';
+  assert.equal(await undo(),'changed');
+  scene.id='abc';
+  assert.equal(writes.length,0);
+  assert.equal(await undo(),'restored');
+  assert.deepEqual(writes,[{action:'restore',id:'abc',scene:'試播',channel:'qa'}]);
+  scene.code='changed';
+  assert.equal((await check()).code,'outdated');
+  assert.equal(instances.length,0);
+  for (const target of ['',null,{},'x'.repeat(4097)])
+    assert.equal((await host.invoke('restore_obs_scene',{target})).error.code,'bad_request');
+  assert.equal((await host.invoke('check_obs_scene',{kind:'restore'})).error.code,'bad_request');
+  assert.equal((await fixture({platform:'darwin'}).host.invoke('check_obs_scene')).error.code,'unsupported');
+  await host.close();
+});
+
+test('preload exposes only the fixed vocal channel in the main frame', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../electron/preload.js'), 'utf8');
+  for (const isMainFrame of [false, true]) {
+    const apis = {};
+    vm.runInNewContext(source, { process: { isMainFrame }, require: () => ({
+      contextBridge: { exposeInMainWorld: (key, value) => { apis[key] = value; } },
+      ipcRenderer: { invoke: async (...args) => args },
+    }) });
+    if (!isMainFrame) assert.equal(apis.electronVocal, undefined);
+    else {
+      assert.deepEqual(Object.keys(apis.electronVocal), ['invoke']);
+      assert.deepEqual(await apis.electronVocal.invoke('meters', {}), ['elitesand:vocal', 'meters', {}]);
+      assert.equal((await apis.electronVocal.invoke('install_obs_plugin')).error.code,'forbidden');
+      assert.equal((await apis.electronVocal.invoke('setup_obs_scene')).error.code,'forbidden');
+      assert.equal((await apis.electronVocal.invoke('restore_obs_scene')).error.code,'forbidden');
+      const pcm = new ArrayBuffer(1920);
+      assert.deepEqual(await apis.electronVocal.invoke('exclusive_music', { pcm }), ['elitesand:vocal', 'exclusive_music', { pcm }]);
+    }
+  }
+});
+
+test('only the current desktop panel may open the audio engine, and losing it releases the mic', async () => {
+  const { host, instances } = fixture();
+  const window = new EventEmitter();
+  const mainFrame = { url: 'http://127.0.0.1:31946/panel?electronShell=1' };
+  const sender = window.webContents = Object.assign(new EventEmitter(), { mainFrame });
+  let permitted = true;
+  let handle;
+  registerVocalIpc({
+    window, host, port: 31946, canAccess: () => permitted,
+    ipcMain: { handle(channel, cb) { assert.equal(channel, 'elitesand:vocal'); handle = cb; } },
+  });
+  const event = { sender, senderFrame: mainFrame };
+  for (const bad of [null, { ...event, sender: {} }, { ...event, senderFrame: { ...mainFrame } }]) {
+    assert.equal((await handle(bad, 'open')).error.code, 'forbidden');
+    assert.equal((await handle(bad, 'install_obs_plugin')).error.code,'forbidden');
+    assert.equal((await handle(bad, 'setup_obs_scene')).error.code,'forbidden');
+    assert.equal((await handle(bad, 'restore_obs_scene')).error.code,'forbidden');
+    assert.equal((await handle(bad, 'check_obs_scene')).error.code,'forbidden');
+    assert.equal((await handle(bad, 'exclusive_music', { pcm: new ArrayBuffer(1920) })).error.code, 'forbidden');
+  }
+  for (const url of ['http://127.0.0.1:31946/display', 'http://10.0.0.1:31946/panel', 'http://127.0.0.1:3000/panel']) {
+    mainFrame.url = url;
+    assert.equal((await handle(event, 'open')).error.code, 'forbidden');
+  }
+  mainFrame.url = 'http://127.0.0.1:31946/panel';
+  permitted = false;
+  assert.equal((await handle(event, 'open')).error.code, 'forbidden');
+  assert.equal(instances.length, 0);
+  permitted = true;
+  for (const release of [
+    () => sender.emit('render-process-gone', {}, { reason: 'crashed' }),
+    () => sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false }),
+    () => window.emit('closed'),
+  ]) {
+    assert.ok((await handle(event, 'open')).ok);
+    sender.emit('did-start-navigation', { isMainFrame: false });
+    sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
+    assert.ok((await handle(event, 'status')).ok);
+    const start = handle(event, 'start');
+    release();
+    assert.equal((await start).error.code, 'cancelled');
+    assert.equal((await host.invoke('status')).error.code, 'not_running');
+    assert.equal(instances.at(-1).closed, 1);
+  }
+});
+
+test('vocal client keeps settings ephemeral, routes the program to OBS and enumerates headphones separately', async () => {
+  const { host, instances } = fixture({ resourcesPath: '/resources', channel: 'round2qa' });
+  const [a, b] = await Promise.all([host.invoke('open'), host.invoke('open')]);
+  assert.deepEqual(a, b);
+  assert.equal(a.result.channel, 'round2qa');
+  assert.equal(instances.length, 1);
+  const [client] = instances;
+  assert.equal(client.options.enginePath, path.join('/resources', 'tools/vocal/elitesand-vocal-engine.exe'));
+  assert.equal(client.options.maxRestarts, 0);
+  assert.deepEqual(client.options.args, ['--settings', 'none', '--output', 'obs-bridge', '--bridge-channel', 'round2qa', '--bridge-stereo']);
+  assert.deepEqual((await host.invoke('list_devices')).result, { inputs: ['mic'], outputs: ['phones'] });
+  assert.deepEqual(instances[1].calls.map(x => x[0]), ['list_devices']);
+  assert.equal(instances[1].closed, 1);
+  await host.invoke('select_devices', { input: 'mic', output: 'arbitrary' });
+  assert.deepEqual(client.calls.at(-1), ['select_devices', { input: 'mic', output: 'obs-bridge:round2qa' }]);
+  await host.invoke('select_monitor', { output: 'phones' });
+  assert.deepEqual(client.calls.at(-1), ['select_monitor', { output: 'phones' }]);
+  await Promise.all([host.close(), host.close()]);
+  assert.equal(client.closed, 1);
+  assert.equal(host.active(), false);
+});
+
+test('reject commands, injected envelope fields and unsafe argument types before launch', async () => {
+  const { host, instances } = fixture();
+  for (const [cmd, args] of [
+    ['start_preview',{retain:1}], ['start_preview',{retain:true,output:'wasapi:phones'}],
+    ['replay_preview',{preset:{chain:[]}}], ['replay_preview',{gain:13}],
+    ['start_preview',{retain:true,loop:true}], ['replay_preview',{loop:'true'}],
+    ['update_preview',{}], ['update_preview',{loop:1}], ['update_preview',{loop:undefined}],
+    ['update_preview',{loop:true,output:'wasapi:phones'}], ['update_preview',{gain:0,input:'wasapi:mic'}],
+    ['update_preview',{loop:false,preset:{chain:[{}]}}], ['update_preview',{gain:-25}],
+    ['update_preview',{gain:NaN}], ['update_preview',{gain:'0'}], ['update_preview',{gain:0,preset:{chain:[]}}],
+    ['update_preview',{gain:0,preset:{chain:Array(13).fill({})}}],
+    ['replay_preview',{output:'obs-bridge:main'}], ['stop_preview_input',{id:1}],
+    ['clear_preview',{output:'wasapi:x'}], ['replay_preview',{file:'untrusted'}],
+    ['start_preview',{seconds:999}], ['stop_preview',{path:'x'}],
+    ['start_preview',{output:'obs-bridge:main'}], ['start_preview',{output:1}], ['start_preview',{output:''}],
+    ['obs_guide',{channel:'other'}], ['reveal_obs_plugin',{path:'other'}],
+    ['sim_fault'], ['constructor'], ['__proto__'], ['save_settings'], ['open', { enginePath: '/tmp' }],
+    ['list_devices', { cmd: 'start' }], ['stop', { id: 1 }], ['stop', { v: 2 }],
+    ['set_bypass', { target: 'limiter', bypass: true }], ['set_input_gain', { db: NaN }],
+    ['apply_preset', { preset: 'x'.repeat(65536) }], ['select_monitor', { output: 'obs-bridge:main' }],
+    ['confirm_unmute', { generation: -1 }], ['select_devices', { input: '' }],
+    ['select_exclusive', { output: 'obs-bridge:main', dry: 0.15 }],
+    ['select_exclusive', { output: 'wasapi:', dry: 0.15 }],
+    ['select_exclusive', { output: 'wasapi:out\u0000other', dry: 0.15 }],
+    ['select_exclusive', { output: 'wasapi:out', input: 'wasapi:in', dry: 0.15 }],
+    ...[undefined, NaN, Infinity, -0.01, 1.01, '0.15'].flatMap(dry => [
+      ['select_exclusive', { output: 'wasapi:out', dry }], ['exclusive_gain', { dry }],
+    ]),
+    ['exclusive_music', { pcm: new ArrayBuffer(1920), cmd: 'start' }],
+    ...[new ArrayBuffer(1919), new Uint8Array(1921), new Int16Array(960), new SharedArrayBuffer(1920),
+      new Uint8Array(new SharedArrayBuffer(1920)), 'a'.repeat(2560), { byteLength: 1920 }, null]
+      .map(pcm => ['exclusive_music', { pcm }]),
+  ]) assert.equal((await host.invoke(cmd, args)).error.code, 'bad_request', cmd);
+  assert.equal(instances.length, 0);
+  assert.equal((await fixture({ platform: 'darwin' }).host.invoke('open')).error.code, 'unsupported');
+  assert.equal((await fixture({ exists: () => false }).host.invoke('open')).error.code, 'engine_missing');
+});
+
+async function exclusiveFixture() {
+  let clock = 0;
+  const [input, output] = ['wasapi:mic', 'wasapi:phones'];
+  const devices = {
+    inputs: [{ id: input, name: 'Microphone' }, { id: 'wasapi:capture', name: 'CABLE Output (VB-Audio Virtual Cable)' }],
+    outputs: [{ id: output, name: 'Headphones' }, { id: 'wasapi:render', name: 'CABLE In 16ch (VB-Audio Virtual Cable)' }],
+  };
+  const { host, instances } = fixture({ now: () => clock }, devices);
+  const select = () => host.invoke('select_exclusive', { output, dry: 0.15 });
+  const send = (pcm = new ArrayBuffer(1920)) => host.invoke('exclusive_music', { pcm });
+  await host.invoke('open');
+  const [client] = instances;
+  const prepare = async () => {
+    assert.ok((await host.invoke('list_devices')).ok);
+    assert.ok((await host.invoke('select_devices', { input })).ok);
+    assert.ok((await select()).ok);
+  };
+  return { host, client, devices, input, output, select, send, prepare, advance(ms) { clock += ms; } };
+}
+
+test('preview without monitoring accepts only a listed output and rejects cable feedback', async () => {
+  const { host, client, input, output } = await exclusiveFixture();
+  const preview = output => host.invoke('start_preview', { output });
+  await host.invoke('list_devices');
+  assert.equal((await preview(output)).error.code, 'bad_request');
+  await host.invoke('select_devices', {input:'wasapi:capture'});
+  await host.invoke('start');
+  assert.equal((await preview('wasapi:render')).error.code, 'bad_request');
+  assert.equal((await preview(input)).error.code, 'bad_request');
+  assert.equal((await preview('wasapi:missing')).error.code, 'bad_request');
+  assert.ok((await preview(output)).ok);
+  assert.deepEqual(client.calls.at(-1),['start_preview',{ output }]);
+  assert.ok((await host.invoke('start_preview',{retain:true})).ok);
+  assert.ok((await host.invoke('stop_preview_input')).ok);
+  assert.equal((await host.invoke('replay_preview',{output:'wasapi:render'})).error.code,'bad_request');
+  assert.equal((await host.invoke('replay_preview',{output:'wasapi:missing'})).error.code,'bad_request');
+  assert.ok((await host.invoke('replay_preview',{output,gain:-3})).ok);
+  assert.ok((await host.invoke('replay_preview',{output,gain:-3,loop:true})).ok);
+  assert.deepEqual(client.calls.at(-1),['replay_preview',{output,gain:-3,loop:true}]);
+  assert.equal((await host.invoke('update_preview',{output,loop:false})).error.code,'bad_request');
+  assert.ok((await host.invoke('update_preview',{loop:false})).ok);
+  assert.deepEqual(client.calls.at(-1),['update_preview',{loop:false}]);
+  assert.ok((await host.invoke('clear_preview')).ok);
+  assert.equal(client.calls.some(([cmd])=>cmd.includes('monitor')),false);
+  await host.close();
+});
+
+test('loop and tone updates use only the retained take, without routing or live effect commands', async () => {
+  const { host, client, output, prepare, send } = await exclusiveFixture();
+  await prepare();
+  await host.invoke('start');
+  assert.equal((await host.invoke('replay_preview',{output,loop:true})).error.code,'bad_request');
+  const lib = require('../public/js/vocal-library');
+  const preset = lib.chain(lib.create('radio'));
+  const commands = [
+    ['start_preview', {retain:true}],
+    ['replay_preview', {loop:true}],
+    ['update_preview', {preset,gain:-3}],
+    ['update_preview', {loop:false}],
+    ['update_preview', {gain:0,loop:true}],
+    ['stop_preview', {}],
+    ['clear_preview', {}],
+  ];
+  const before = client.calls.length;
+  for (const [cmd,args] of commands) assert.ok((await host.invoke(cmd,args)).ok,cmd);
+  assert.deepEqual(client.calls.slice(before),commands);
+  assert.ok((await send()).ok);
+  await host.close();
+});
+
+test('exclusive endpoints require a fresh native device pair and reject virtual cable feedback', async () => {
+  const { host, client, devices, input, output, select } = await exclusiveFixture();
+  await host.invoke('select_devices', { input });
+  assert.equal((await select()).error.code, 'bad_request');
+  await host.invoke('list_devices');
+  assert.equal((await select()).error.code, 'bad_request');
+  for (const [mic, phones] of [[output, input], [input, input], [output, output], ['wasapi:missing', output],
+    [input, 'wasapi:missing'], ['wasapi:capture', 'wasapi:render']]) {
+    await host.invoke('select_devices', { input: mic });
+    assert.equal((await host.invoke('select_exclusive', { output: phones, dry: 0.15 })).error.code, 'bad_request');
+  }
+  devices.outputs = [];
+  await host.invoke('list_devices');
+  await host.invoke('select_devices', { input });
+  assert.equal((await select()).error.code, 'bad_request');
+  assert.equal(client.calls.some(([cmd]) => cmd === 'select_exclusive'), false);
+  await host.close();
+});
+
+test('exclusive music accepts only an active session and preserves exact stereo bytes across realms', async () => {
+  const { host, client, output, select, prepare, send, advance } = await exclusiveFixture();
+  assert.equal((await send()).error.code, 'not_running');
+  await prepare();
+  assert.deepEqual(client.calls.at(-1), ['select_exclusive', { output, dry: 0.15 }]);
+  assert.equal((await send()).error.code, 'not_running');
+  assert.equal((await host.invoke('exclusive_gain', { dry: 0 })).error.code, 'invalid_state');
+  await host.invoke('start');
+  for (const dry of [0, 0.15, 1]) {
+    assert.ok((await host.invoke('exclusive_gain', { dry })).ok);
+    assert.deepEqual(client.calls.at(-1), ['exclusive_gain', { dry }]);
+  }
+  assert.equal((await host.invoke('start_preview',{output})).error.code,'bad_request');
+  assert.ok((await host.invoke('start_preview')).ok);
+  const pcm = vm.runInNewContext('new Uint8Array(1920).map((_, i) => i % 251).buffer');
+  const view = new Uint8Array(1930).subarray(5, 1925);
+  view.set(new Uint8Array(pcm));
+  for (let i = 0; i < 100; i++) {
+    advance(10);
+    assert.ok((await send(i % 2 ? pcm : view)).ok);
+    assert.deepEqual(client.calls.at(-1), ['exclusive_music', { pcm: Buffer.from(pcm).toString('base64') }]);
+  }
+  for (const [cmd, args] of [['select_monitor', { output }], ['start_monitor'], ['start']])
+    assert.equal((await host.invoke(cmd, args)).error.code, 'invalid_state');
+  await host.invoke('shutdown');
+  assert.equal(client.closed, 1);
+  assert.equal((await send()).error.code, 'not_running');
+  await host.invoke('open');
+  assert.equal((await select()).error.code, 'bad_request');
+  await host.close();
+});
+
+test('music backpressure is bounded independently of stop and stale replies are discarded', async () => {
+  const { host, client, send, prepare, advance } = await exclusiveFixture();
+  await prepare();
+  await host.invoke('start');
+  for (let n = 0; n < 8; ++n) assert.ok((await send()).ok);
+  assert.equal((await send()).error.code, 'busy');
+  advance(1000);
+  const resolve = [];
+  client.request = () => new Promise(done => resolve.push(done));
+  const inflight = Array.from({ length: 8 }, () => send());
+  advance(1000);
+  assert.equal((await send()).error.code, 'busy');
+  assert.equal(resolve.length, 8);
+  const closing = host.close();
+  assert.equal((await send()).error.code, 'not_running');
+  await closing;
+  assert.equal(client.closed, 1);
+  resolve.forEach(done => done({}));
+  assert.ok((await Promise.all(inflight)).every(r => r.error.code === 'cancelled'));
+});
+
+test('exclusive native fault shuts down without retry and music pipe failures surface', async () => {
+  const { host, client, send, prepare } = await exclusiveFixture();
+  await prepare();
+  await host.invoke('start');
+  client.child = { stdin: { writableNeedDrain: true } };
+  assert.equal((await send()).error.code, 'busy');
+  client.child.stdin.writableNeedDrain = false;
+  client.request = async () => { throw Object.assign(new Error('internal'), { code: 'EPIPE' }); };
+  assert.equal((await send()).error.code, 'EPIPE');
+  client.emit('fault', { reason: 'playbackLost' });
+  assert.equal((await send()).error.code, 'not_running');
+  assert.equal((await host.invoke('status')).error.code, 'not_running');
+  assert.equal(client.closed, 1);
+});
+
+test('failed exclusive setup or activation never leaks into a later ordinary start', async () => {
+  for (const step of ['select_exclusive', 'start', 'fault']) {
+    const { host, client, input, select, send } = await exclusiveFixture();
+    await host.invoke('list_devices');
+    await host.invoke('select_devices', { input });
+    if (step !== 'select_exclusive') assert.ok((await select()).ok);
+    client.request = async () => {
+      if (step === 'fault') return { state: 'fault' };
+      throw Object.assign(new Error('timeout'), { code: 'timeout' });
+    };
+    const reply = step === 'select_exclusive' ? await select() : await host.invoke('start');
+    assert.equal(reply.error.code, step === 'fault' ? 'device_error' : 'timeout');
+    assert.equal(client.closed, 1);
+    assert.equal((await send()).error.code, 'not_running');
+    assert.equal((await host.invoke('start')).error.code, 'not_running');
+  }
+});
+
+test('closing the panel during an exclusive start invalidates the in-flight response', async () => {
+  const { host, client, prepare, send } = await exclusiveFixture();
+  await prepare();
+  let finishStart;
+  client.request = () => new Promise(resolve => { finishStart = resolve; });
+  const started = host.invoke('start');
+  await new Promise(resolve => setImmediate(resolve));
+  const closing = host.close();
+  finishStart({ state: 'running' });
+  assert.equal((await started).error.code, 'cancelled');
+  await closing;
+  assert.equal(client.closed, 1);
+  assert.equal((await send()).error.code, 'not_running');
+});
+
+const skipNative = process.platform !== 'win32' || !fs.existsSync(path.join(__dirname, '../native/audio-engine/bin/elitesand-vocal-engine.exe'));
+
+async function simulatedVoice(t, speed = 1) {
+  const { VocalEngineClient } = require('../native/audio-engine/client/vocal-engine-client');
+  const host = createVocalHost({
+    shellRoot: path.join(__dirname, '..'), channel: 'qa' + process.pid,
+    createClient: options => new VocalEngineClient({ ...options,
+      args: ['--backend', 'sim', '--sim-source', 'voice', '--sim-speed', String(speed), ...options.args] }),
+  });
+  t.after(() => host.close());
+  async function call(cmd, args) {
+    const response = await host.invoke(cmd, args);
+    assert.ok(response.ok, cmd + ': ' + JSON.stringify(response.error));
+    return response.result;
+  }
+  await call('open');
+  const { inputs, outputs } = await call('list_devices');
+  assert.equal(inputs[0].id, 'sim:capture');
+  assert.equal(outputs[0].id, 'sim:playback');
+  await call('select_devices', { input: inputs[0].id });
+  return { call, host, outputs };
+}
+
+test('native voice preview loops and changes tone after releasing the simulated microphone', {skip:skipNative}, async t => {
+  const {call,host,outputs} = await simulatedVoice(t, 3);
+  const lib = require('../public/js/vocal-library');
+  async function waitFor(check) {
+    const until = performance.now() + 10000;
+    while (performance.now() < until) {
+      const s = await call('status');
+      assert.notEqual(s.previewState,'failed');
+      if (check(s)) return s;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    assert.fail('Timed out waiting for ' + check);
+  }
+  await call('set_input_gain', {db:-6});
+  await call('start');
+  await call('start_preview', {retain:true});
+  const idle = await waitFor(s => s.previewTake && s.previewState === 'idle');
+  assert.equal(idle.previewLoop,false);
+  assert.equal((await host.invoke('update_preview',{loop:true})).error.code,'invalid_state');
+  await call('stop_preview_input');
+  await waitFor(s => s.state === 'stopped');
+  await call('replay_preview', {output:outputs[0].id,loop:true});
+  await call('update_preview', {preset:lib.chain(lib.create('radio')),gain:-3});
+  await call('update_preview', {preset:lib.chain(lib.create('rock')),gain:-2});
+  await waitFor(s => !s.previewUpdating && s.previewSeconds <= 2);
+  // The countdown must wrap on the same standalone output.
+  const replay = await waitFor(s => s.previewSeconds >= 4);
+  assert.equal(replay.previewLoop,true);
+  assert.equal(replay.previewState,'playing');
+  assert.equal(replay.previewStandalone,true);
+  assert.equal(replay.monitor.state,'stopped');
+  assert.equal(replay.state,'stopped');
+  assert.equal(replay.fx.inputGainDb,-6);
+  await call('update_preview', {gain:0});
+  await waitFor(s => s.previewUpdating === false);
+  await call('update_preview', {loop:false});
+  const ended = await waitFor(s => s.previewState === 'idle');
+  assert.equal(ended.previewLoop,false);
+  assert.equal(ended.previewStandalone,false);
+  assert.equal(ended.previewTake,true);
+  await call('clear_preview');
+  assert.equal((await call('status')).previewTake,false);
+});
+
+test('native voice/monitor smoke uses only the simulated backend', {skip:skipNative}, async t => {
+  const {call,host,outputs} = await simulatedVoice(t);
+  const lib = require('../public/js/vocal-library');
+  const studio = lib.chain(lib.studio(lib.create('singing')));
+  for (const e of studio.chain) e.enabled = true;
+  studio.chain.at(-1).preLookaheadMs = 2;
+  await call('apply_preset', { preset: studio });
+  const { effects } = await call('get_fx');
+  assert.deepEqual(effects.map(e=>e.type),studio.chain.map(e=>e.type));
+  assert.equal(effects.find(e=>e.type==='eq').params.bands.length,8);
+  assert.equal(effects.at(-1).role,'final_safety_limiter');
+  assert.equal(effects.at(-1).params.preLookaheadMs,2);
+  studio.chain.find(e=>e.type==='deesser').listen = true;
+  assert.equal((await host.invoke('apply_preset',{preset:studio})).ok,false);
+  assert.deepEqual((await call('get_fx')).effects,effects);
+  await call('apply_preset', { preset: 'singing' });
+  await call('set_input_gain', { db: -2 });
+  await call('start');
+  await call('bridge_arm');
+  await call('select_monitor', { output: outputs[0].id });
+  await call('set_monitor_mix', { dry: 0.3, processed: 0.5, wet: 0 });
+  assert.equal((await host.invoke('start_preview')).ok, false);
+  await call('start_preview', { output:outputs[0].id });
+  const take = await call('status');
+  assert.equal(take.previewStandalone,true);
+  assert.equal(take.previewState,'recording');
+  assert.equal((await host.invoke('update_preview',{loop:true})).error.code,'invalid_state');
+  assert.equal(take.monitor.state,'stopped');
+  assert.equal((await host.invoke('stop_preview_input')).ok,false);
+  assert.equal((await call('status')).state,'running');
+  assert.equal((await call('bridge_status')).obsBridge.armed,true);
+  await call('stop_preview');
+  assert.equal((await call('status')).previewStandalone,false);
+  assert.equal((await call('start_monitor')).state, 'running');
+  await call('start_preview');
+  assert.equal((await call('status')).previewState, 'recording');
+  await call('stop_preview');
+  const afterPreview = await call('status');
+  assert.equal(afterPreview.previewState, 'idle');
+  assert.equal(afterPreview.monitor.state, 'running');
+  assert.equal(afterPreview.monitor.mix.dry, 0.3);
+  assert.equal(afterPreview.monitor.mix.processed, 0.5);
+  await call('set_bypass', { target: 'chain', bypass: true });
+  const status = await call('status');
+  assert.equal(status.fx.chainBypass, true);
+  assert.equal(status.fx.inputGainDb, -2);
+  assert.equal(status.monitor.mix.processed, 0.5);
+  assert.equal((await call('bridge_status')).obsBridge.armed, true);
+  await call('stop_monitor');
+  await call('bridge_disarm');
+  await call('shutdown');
+});
+
+test('vocal dialogs are parsed before the production panel bundle can run', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const start = html.indexOf('<dialog id="vocal-desk"');
+  const edit = html.indexOf('<dialog id="vx-edit"');
+  const scripts = html.indexOf('<script', html.indexOf('<body'));
+  assert.ok(start > 0 && edit > start && html.indexOf('</dialog>', edit) < scripts);
+  assert.ok(html.indexOf('/js/vocal-desk.js') > scripts);
+});

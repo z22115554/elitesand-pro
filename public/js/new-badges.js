@@ -28,6 +28,20 @@
     'practice-card-shows': '2026-12-16',
     'practice-drop-manager': '2026-12-16',
     'practice-card-drop': '2026-12-16',
+    'vocal-desk': '2026-12-16',
+    'vocal-exclusive': '2026-12-17',
+    'vocal-loop': '2026-12-21',
+    'vocal-obs-guide': '2026-12-17',
+    'vocal-obs-install': '2026-12-17',
+    'vocal-obs-setup': '2026-12-17',
+    'vocal-preflight': '2026-12-17',
+    'vocal-auto': '2026-12-21',
+    'vocal-routing': '2026-12-21',
+    'vocal-switch': '2026-12-21',
+    'vocal-signal': '2026-12-21',
+    'vocal-studio': '2026-12-21',
+    'vocal-song': '2026-12-21',
+    'vocal-take': '2026-12-21',
     'youtube-account-backup': '2026-12-10', // 直播匯入單次帳號備援
     'setlist-previews': '2026-12-12', // 歌單版型選擇器的靜態預覽縮圖與「預覽縮圖」開關
     'setlist-single-mode': '2026-12-12', // 歌單畫面所有一般模板的「顯示模式：完整清單／單曲」與切歌轉場

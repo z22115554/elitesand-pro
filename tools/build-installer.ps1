@@ -299,6 +299,40 @@ try {
   # Plain Node cannot read app.asar, so it ships as a plain tools file.
   Copy-Item -LiteralPath (Join-Path $Root "electron\uninstall-purge.js") -Destination (Join-Path $Resources "tools\uninstall-purge.js") -Force
 
+  # Keep the engine executable outside ASAR and its protocol client inside.
+  $VocalEngine = Join-Path $Root "native\audio-engine\bin\elitesand-vocal-engine.exe"
+  $VocalClientDir = Join-Path $AppStage "native\audio-engine\client"
+  New-Item -ItemType Directory -Path $VocalClientDir -Force | Out-Null
+  Copy-Item -LiteralPath (Join-Path $Root "native\audio-engine\client\vocal-engine-client.js") -Destination $VocalClientDir
+  if (Test-Path -LiteralPath $VocalEngine -PathType Leaf) {
+    $VocalTools = Join-Path $Resources "tools\vocal"
+    New-Item -ItemType Directory -Path $VocalTools -Force | Out-Null
+    Copy-Item -LiteralPath $VocalEngine -Destination $VocalTools
+    # Stage only the optional Windows bridge installer, never install it into OBS here.
+    $BridgeOut = Join-Path $Root "native\audio-engine\obs-bridge\windows\out"
+    $BridgeFiles = @(
+      "install-plugin.cmd", "install-plugin.ps1", "uninstall-plugin.cmd", "uninstall-plugin.ps1",
+      "obs-plugin\elitesand-vocal-bridge\bin\64bit\elitesand-vocal-bridge.dll",
+      "obs-plugin\elitesand-vocal-bridge\data\locale\zh-TW.ini",
+      "obs-plugin\elitesand-vocal-bridge\data\locale\en-US.ini",
+      "obs-plugin\elitesand-vocal-bridge\LICENSE.txt"
+    )
+    if (Test-Path -LiteralPath (Join-Path $BridgeOut $BridgeFiles[4]) -PathType Leaf) {
+      foreach ($Relative in $BridgeFiles) {
+        $BridgeTarget = Join-Path (Join-Path $VocalTools "obs") $Relative
+        New-Item -ItemType Directory -Path (Split-Path -Parent $BridgeTarget) -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $BridgeOut $Relative) -Destination $BridgeTarget -ErrorAction Stop
+      }
+    } else {
+      Write-Warning "OBS bridge installer missing. Build the bridge to include the optional installation kit."
+    }
+    foreach ($lib in @("miniaudio", "libsamplerate", "airwindows", "signalsmith-basics", "signalsmith-dsp")) {
+      Copy-Item -LiteralPath (Join-Path $Root "third-party-licenses\$lib") -Destination (Join-Path $Resources "licenses\$lib") -Recurse -Force
+    }
+  } else {
+    Write-Warning "No vocal engine binary; desktop mixing will be unavailable."
+  }
+
   foreach ($name in @("electron", "assets")) {
     $source = Join-Path $Root $name
     if (-not (Test-Path -LiteralPath $source)) { throw "Missing required Electron application directory: $source" }

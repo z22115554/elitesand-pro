@@ -1,0 +1,12 @@
+libsamplerate
+=============
+
+Version: 0.2.2
+License: BSD-2-Clause. The full upstream COPYING text is in LICENSE.txt and must
+accompany binary distributions (BSD-2-Clause clause 2).
+Upstream: https://github.com/libsndfile/libsamplerate
+
+Used by: Elitesand Audio Lab vocal engine (native/audio-engine/engine/resampler.cpp)
+for sample rate conversion and clock drift compensation.
+
+Current release status: LAB ONLY / NOT BUNDLED.

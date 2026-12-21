@@ -103,6 +103,8 @@ test-results/
 # repo 裡留著只會跟線上狀態不同步（現況是空計畫）。
 cloudflare/update-worker/control/
 
+# Audio Lab：引擎執行檔放這裡給 Lab 介面用，不進版控
+native/audio-engine/bin/
 # Python 執行時自動產生的位元組碼（不進版控）
 __pycache__/
 *.pyc

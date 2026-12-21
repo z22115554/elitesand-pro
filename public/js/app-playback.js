@@ -660,6 +660,10 @@
   // 對外入口（UI 接線在 public/js/nav.js，「連線與系統」頁的裝置選擇/校正卡片，不在這裡
   // 直接綁 DOM——那組控制項是獨立的一張卡片，不是 app-shared.js 的 dom 表既有成員）。
   async function setDualAudioMode(enabled) {
+    if (enabled && window.ExclusiveMusic?.active) {
+      AppShared.showToast('請先關閉獨佔監聽，再開啟雙路輸出。', 'info');
+      return false;
+    }
     clearOutputIssue();
     singleOutputEntry = null;
     dualAudioModeEnabled = !!enabled;
@@ -1434,6 +1438,9 @@
 
   function updatePlayButton() {
     if (isPlaying) pausedWaveSeek = null;
+    // Autoplay, output errors and remote controls also converge here. Repeated
+    // notifications are coalesced by the mixer, independently of BGM.
+    globalThis.VocalScenes?.syncWithPlayback(isPlaying, loadedTrackEntryId == null ? 'end' : 'pause', currentLoadedTrack());
     // 以 SVG 切換播放/暫停圖示
     const playIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     const pauseIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
@@ -1505,6 +1512,7 @@
     isPlaying = shouldPlay;
     cancelOutroPauseFinish();
     if (window.AppBgm) window.AppBgm.syncWithPlayback(shouldPlay, 'pause');
+    globalThis.VocalScenes?.syncWithPlayback(shouldPlay, 'pause', currentLoadedTrack());
     if (shouldPlay && !(desktopRouting && dualAudioModeEnabled)) markLocalTrackPlayed(state.playlist[state.currentTrackIndex]);
     if (!shouldPlay) {
       // 兩條鏈都停。只停「當前那條」的話，另一條若因載入競態還在跑，
@@ -1779,6 +1787,7 @@
     markLocalTrackPlayed(endedTrack);
     stopPlayback();
     if (window.AppBgm) window.AppBgm.syncWithPlayback(false, 'end');
+    globalThis.VocalScenes?.syncWithPlayback(false, 'end');
     state.currentTrackIndex = -1;
     window.dispatchEvent(new CustomEvent('track:unloaded'));
     AppShared.renderPlaylist();
@@ -1872,8 +1881,10 @@
   }
 
   function handleAudioError(error, source = 'play') {
+    globalThis.VocalScenes?.syncWithPlayback(false, 'pause', currentLoadedTrack());
     endChristmasVolume();
     if (desktopRouting && dualAudioModeEnabled) reportOutputFault({ code: 'decode' });
+    if (desktopRouting && window.ExclusiveMusic?.active) window.ExclusiveMusic.playbackFailed();
     if (separationActive && vocalsSTEngine) { try { vocalsSTEngine.pause(); } catch (e) { /* 靜默 */ } } // 伴奏出錯下線時，避免人聲引擎孤兒繼續播放
     audioErrorCount++;
     const msg = SharedUtils.getAudioErrorMessage(error, source);
@@ -2779,6 +2790,152 @@
     }
   });
 
+  // 只在 Windows 桌面版的獨佔監聽啟用期間使用。兩種播放方式沿用原本的
+  // 時鐘與處理鏈，AudioContext 改送無聲裝置，讓 native 能獨佔實體耳機。
+  function createExclusiveMusic() {
+    const modules = new WeakMap();
+    let session = null;
+
+    async function tap(s, outputs, soundTouch) {
+      const ctx = outputs[0]?.context;
+      if (!ctx?.setSinkId || !ctx.audioWorklet || ctx.state === 'closed')
+        throw Error('目前的播放器不支援獨佔監聽，請使用一般監聽。');
+
+      let target = ctx;
+      let sources = outputs;
+      if (ctx.sampleRate !== 48000) {
+        // 不改歌曲解碼、移調或歌詞時鐘。讓 Chromium 在 MediaStream 邊界轉換取樣率。
+        if (!s.converter) {
+          s.converter = new AudioContext({sampleRate:48000, sinkId:{type:'none'}});
+          if (s.converter.sampleRate !== 48000 || s.converter.sinkId?.type !== 'none')
+            throw Error('無法將聲嶼的音樂轉成 48 kHz，請使用一般監聽。');
+        }
+        target = s.converter;
+        const dest = ctx.createMediaStreamDestination();
+        s.cleanup.push(() => {
+          for (const output of outputs) { try { output.disconnect(dest); } catch (_) {} }
+          for (const track of dest.stream.getTracks()) track.stop();
+        });
+        for (const output of outputs) output.connect(dest);
+        sources = [target.createMediaStreamSource(dest.stream)];
+      }
+
+      if (!modules.has(target)) {
+        const loaded = target.audioWorklet.addModule('/js/exclusive-music-worklet.js');
+        modules.set(target, loaded);
+        loaded.catch(() => modules.delete(target));
+      }
+      await modules.get(target);
+      const node = new AudioWorkletNode(target, 'exclusive-music', {
+        numberOfInputs:1, numberOfOutputs:1, outputChannelCount:[2],
+        channelCount:2, channelCountMode:'explicit',
+      });
+      s.cleanup.push(() => {
+        node.port.onmessage = node.onprocessorerror = null;
+        node.port.postMessage('stop');
+        node.port.close();
+        for (const src of sources) { try { src.disconnect(node); } catch (_) {} }
+        node.disconnect();
+      });
+      const route = {ctx, last:0};
+      s.routes.push(route);
+      node.onprocessorerror = () => s.fault('音樂處理中斷，請重新開啟監聽。');
+      node.port.onmessage = ({data}) => {
+        route.last = performance.now();
+        if (!s.live || !isPlaying || stActive() !== soundTouch) return;
+        try { s.send(data); }
+        catch (_) { s.fault('音樂無法送至監聽引擎，請重新開啟監聽。'); }
+      };
+      for (const src of sources) src.connect(node);
+      node.connect(target.destination); // worklet 的輸出固定為零
+    }
+
+    async function restore(s) {
+      clearInterval(s.timer);
+      s.live = false;
+      for (const cleanup of s.cleanup.reverse()) { try { cleanup(); } catch (_) {} }
+      if (s.converter) await s.converter.close().catch(() => {});
+      let failed = false;
+      for (const [ctx, previous] of s.sinks) {
+        try { await ctx.setSinkId(previous); }
+        catch (_) {
+          failed = true;
+          try { await ctx.setSinkId(''); } catch (_) {}
+        }
+      }
+      session = null;
+      if (failed) throw Error('無法恢復原本的音訊輸出，請確認裝置連線。');
+    }
+
+    async function connect(s) {
+      // 等待上一次雙路裝置切換結束，避免晚到的 setSinkId 覆蓋無聲裝置。
+      await dualSinkApplyChain;
+      if (dualAudioModeEnabled || dualRoutingWired) throw Error('請先關閉雙路輸出，再開啟獨佔監聽。');
+      if (!stInitChain()) throw Error('無法建立聲嶼音樂輸出，請使用一般監聽。');
+      initAudioProcessorOnce();
+      await tap(s, [stGain], true);
+      await tap(s, AudioProcessor.getMusicOutputs(), false);
+      for (const {ctx} of s.routes) {
+        if (s.sinks.has(ctx)) continue;
+        s.sinks.set(ctx, ctx.sinkId || '');
+        await ctx.setSinkId({type:'none'});
+        if (ctx.sinkId?.type !== 'none') throw Error('播放器無法釋放耳機，請使用一般監聽。');
+        if (ctx.state === 'suspended') await ctx.resume();
+      }
+      if (s.converter?.state === 'suspended') await s.converter.resume();
+      // 先確認兩條鏈都在產生資料，才允許原生引擎取得耳機。
+      const deadline = performance.now() + 1500;
+      while (s.routes.some(r => !r.last)) {
+        if (s.cancelled || s.error || performance.now() >= deadline)
+          throw Error(s.error || '播放器無法啟動獨佔監聽，請使用一般監聽。');
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      if (s.cancelled || s.error) throw Error(s.error || '已取消獨佔監聽。');
+      s.live = true;
+      s.timer = setInterval(() => {
+        if (s.routes.some(({ctx,last}) => ctx.sinkId?.type !== 'none' ||
+            ctx.state !== 'running' || performance.now() - last > 1500))
+          s.fault('音樂輸出中斷，請檢查裝置後重新開啟監聽。');
+      }, 500);
+    }
+
+    return {
+      get active() { return !!session; },
+      playbackFailed() { session?.fault('聲嶼音樂播放失敗，請確認歌曲後重新開啟監聽。'); },
+      async start(send, onFault) {
+        if (session) throw Error('獨佔監聽已啟動或正在切換。');
+        const s = session = {
+          send, routes:[], sinks:new Map(), cleanup:[],
+          fault(message) {
+            if (s.error || s.cancelled) return;
+            s.error = message;
+            if (s.live) {
+              s.live = false;
+              onFault(message);
+            }
+          },
+        };
+        s.opening = connect(s).catch(async err => {
+          await restore(s);
+          if (err.name === 'Error') throw err;
+          throw Error('播放器無法切換至獨佔監聽，請使用一般監聽。');
+        });
+        await s.opening;
+      },
+      async stop() {
+        const s = session;
+        if (!s) return;
+        s.cancelled = true;
+        s.live = false;
+        try { await s.opening; } catch (_) { return; } // 啟動失敗已回復
+        if (!s.closing) s.closing = restore(s);
+        await s.closing;
+      },
+    };
+  }
+
+  if (window.electronVocal) window.ExclusiveMusic = createExclusiveMusic();
+
   // 供其他模組（app.js 的 state:sync 等跨模組 dispatch）呼叫
   AppShared.playTrack = playTrack;
   AppShared.stopPlayback = stopPlayback;
@@ -2786,6 +2943,14 @@
   AppShared.updateMiniPlayerInfo = updateMiniPlayerInfo;
   AppShared.updateOffsetDisplay = updateOffsetDisplay;
   AppShared.isPlaying = () => isPlaying;
+  // 混音面板只量播放器送出的音樂，不額外接入原唱引導或重新綁定 <audio>。
+  AppShared.readVocalBacking = () => {
+    if (!isPlaying || !stActive() || isSeeking || isDualAudioClickTestRunning() ||
+        stCtx?.state !== 'running' || !window.VocalAnalysis) return null;
+    if (dualRoutingWired && (!dualStreamAudioEl || dualStreamAudioEl.paused || dualStreamAudioEl.muted)) return null;
+    const peakDb = window.VocalAnalysis.readPeak(dualRoutingWired ? dualStreamGain : stGain);
+    return { peakDb, separated: separationActive, track: loadedTrackEntryId };
+  };
   AppShared.christmasCardPlayback = () => ({
     track: (state.playlist || [])[state.currentTrackIndex] || null, playing: isPlaying, adjustedMs: lastPlayTimeMs + currentOffsetMs,
   });

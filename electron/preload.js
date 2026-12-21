@@ -2,6 +2,16 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
+if (typeof process !== 'undefined' && process.isMainFrame) {
+  contextBridge.exposeInMainWorld('electronVocal', Object.freeze({
+    invoke(cmd, args = {}) {
+      if ((cmd === 'install_obs_plugin' || cmd === 'setup_obs_scene' || cmd === 'restore_obs_scene') && !globalThis.navigator?.userActivation?.isActive)
+        return Promise.resolve({ ok:false, error:{ code:'forbidden', message:'請直接點選操作按鈕。' } });
+      return ipcRenderer.invoke('elitesand:vocal', cmd, args);
+    },
+  }));
+}
+
 // Keep Electron-specific access deliberately tiny. The control panel retains
 // its existing localhost HTTP and Socket.io boundary, including PIN.
 contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({

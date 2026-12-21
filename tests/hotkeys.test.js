@@ -5,38 +5,37 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-
 const vm = require('node:vm');
+
 const H = require('../public/js/hotkeys');
 const desktop = require('../electron/global-hotkeys');
 const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const key = (code, mods = {}) => ({ code, key: '', ctrlKey: !!mods.ctrl, altKey: !!mods.alt, shiftKey: !!mods.shift, metaKey: !!mods.meta });
 
-test('a visible EULA dialog blocks in-app hotkeys but hidden or absent gates do not', () => {
-  const source = read('public/js/app-hotkeys.js');
-  const start = source.indexOf('  function modalOpen() {');
-  const end = source.indexOf('  function findInApp(', start);
-  assert.ok(start >= 0 && end > start);
-  let nodes = [];
-  const document = {
-    querySelectorAll(selector) {
-      const rules = selector.split(',').map(rule => rule.trim());
-      return nodes.filter(node => rules.includes(node.rule));
-    },
+test('a visible EULA dialog blocks in-app hotkeys but hidden or absent gates do not', async () => {
+  const { document, dialogs, press, roles } = await vocalPanel();
+  document.querySelectorAll = selector => {
+    const rules = selector.split(',').map(rule => rule.trim());
+    return dialogs.filter(node => rules.includes(node.rule));
   };
-  const open = require('node:vm').runInNewContext(source.slice(start, end) + 'modalOpen;', { document });
-  assert.equal(open(), false);
+  function checkKeys(enabled) {
+    assert.equal(press('ArrowRight', { shift: true }), enabled);
+    const before = roles.length;
+    assert.equal(press('KeyS', {}), enabled);
+    assert.equal(roles.length, before + Number(enabled));
+  }
+  checkKeys(true);
   const gate = { rule: '.eula-gate', hidden: false, getClientRects: () => [{}] };
-  nodes = [gate];
-  assert.equal(open(), true);
+  dialogs.push(gate);
+  checkKeys(false);
   gate.hidden = true;
-  assert.equal(open(), false);
+  checkKeys(true);
   gate.hidden = false;
   gate.getClientRects = () => [];
-  assert.equal(open(), false);
-  nodes = [{ rule: 'dialog[open]', hidden: false, getClientRects: () => [{}] }];
-  assert.equal(open(), true);
+  checkKeys(true);
+  dialogs.push({ rule: 'dialog[open]', hidden: false, getClientRects: () => [{}] });
+  checkKeys(false);
 });
 
 test('defaults follow Spotify: space plays, Ctrl+arrows skip and change volume, Shift+arrows seek, media keys work globally', () => {
@@ -128,6 +127,171 @@ test('single-key shortcuts never fire while typing in a field', () => {
   assert.equal(H.isTypingTarget({ tagName: 'DIV', isContentEditable: true }), true);
   assert.equal(H.isTypingTarget({ tagName: 'INPUT', type: 'range' }), false);
   assert.equal(H.isTypingTarget({ tagName: 'BUTTON' }), false);
+});
+
+const vocalIds = ['vocal-talk', 'vocal-sing', 'vocal-auto'];
+
+test('vocal roles are opt-in in both scopes and leave existing shortcuts intact', () => {
+  const previous = H.normalize({ inApp: { next: 'KeyS' }, global: { 'lyrics-hide': 'Alt+KeyT' } });
+  for (const scope of H.SCOPES) {
+    for (const id of vocalIds) assert.equal(previous[scope][id], '');
+  }
+  assert.equal(H.conflict(previous, 'inApp', 'KeyS', 'vocal-sing'), 'next');
+  assert.equal(H.conflict(previous, 'global', 'Alt+KeyT', 'vocal-talk'), 'lyrics-hide');
+});
+
+// 使用真正的兩端快捷鍵程式，僅替換 Electron 註冊、DOM 與人聲操作，不開麥克風。
+async function vocalPanel({ bridge = true, platform = 'Win32', shell = true, taken } = {}) {
+  const roles = [], buttons = [], dialogs = [];
+  const registered = new Map();
+  const keyListeners = new Set();
+  let onTrigger, onClick;
+  const config = H.normalize({
+    inApp: { 'vocal-talk': 'Ctrl+Alt+KeyT', 'vocal-sing': 'KeyS', 'vocal-auto': 'Alt+KeyA' },
+    global: { 'vocal-talk': 'Alt+KeyT', 'vocal-sing': 'Alt+KeyS', 'vocal-auto': 'Alt+KeyA' },
+  });
+  const host = desktop.createGlobalHotkeys({
+    globalShortcut: {
+      register(combo, fn) {
+        if (combo === taken) return false;
+        registered.set(combo, fn);
+        return true;
+      },
+      unregisterAll() { registered.clear(); },
+    },
+    onTrigger: (id) => onTrigger(id),
+  });
+  host.set({ config, accelerators: H.globalAccelerators(config) });
+  const table = {
+    addEventListener(type, fn) { if (type === 'click') onClick = fn; },
+    querySelector: (selector) => buttons.find(({ dataset: { action, scope } }) =>
+      selector === `.hotkey-key[data-action="${action}"][data-scope="${scope}"]`),
+    tBodies: [{
+      set textContent(value) { if (!value) buttons.length = 0; },
+      insertRow: () => ({ insertCell: () => ({ appendChild: (button) => buttons.push(button) }) }),
+    }],
+  };
+  const document = {
+    hasFocus: () => true,
+    addEventListener(type, fn) { if (type === 'keydown') keyListeners.add(fn); },
+    removeEventListener(type, fn) { if (type === 'keydown') keyListeners.delete(fn); },
+    getElementById: (id) => id === 'hotkeys-table' ? table : null,
+    createElement: () => ({ dataset: {}, classList: { toggle() {}, add() {}, remove() {} } }),
+    querySelectorAll: () => dialogs,
+  };
+  const window = {
+    Hotkeys: H, AppShared: {}, navigator: { platform }, addEventListener() {},
+    electronVocal: bridge ? { invoke() {} } : undefined,
+    ElitesandShell: shell ? { hotkeys: { get: host.get, set: host.set, onTrigger(fn) { onTrigger = fn; } } } : undefined,
+  };
+  const localStorage = { getItem: () => JSON.stringify(config), setItem() {} };
+  vm.runInNewContext(read('public/js/app-hotkeys.js'), { window, document, localStorage });
+  await new Promise(setImmediate);
+  window.VocalDesk = { switchRole: (role) => roles.push(role) };
+  function record(action, scope) {
+    const button = buttons.find((b) => b.dataset.action === action && b.dataset.scope === scope);
+    onClick({ target: { closest: (selector) => selector === '.hotkey-key' ? button : null } });
+  }
+  function press(code, mods, extra) {
+    let handled = false;
+    const event = { ...key(code, mods), target: document.activeElement, ...extra, preventDefault() { handled = true; }, stopPropagation() {} };
+    for (const listener of keyListeners) listener(event);
+    return handled;
+  }
+  return { roles, buttons, dialogs, document, registered, press, record, panel: window.AppHotkeys };
+}
+
+test('recording vocal shortcuts guards against live triggers, rejects conflicts and releases previous keys', async () => {
+  const { roles, registered, record, press, panel } = await vocalPanel();
+  record('vocal-talk', 'global');
+  registered.get('Alt+S')();
+  press('KeyS', { alt: true });
+  assert.equal(panel.getConfig().global['vocal-talk'], 'Alt+KeyT');
+  assert.deepEqual(roles, []);
+  press('KeyJ', { ctrl: true, alt: true });
+  await new Promise(setImmediate);
+  assert.equal(registered.has('Alt+T'), false);
+  assert.equal(panel.getConfig().global['vocal-talk'], 'Ctrl+Alt+KeyJ');
+  registered.get('Ctrl+Alt+J')();
+  assert.deepEqual(roles, ['talk']);
+});
+
+test('binding labels prefer panel keys and fall back only to registered global shortcuts', async () => {
+  const { record, press, panel } = await vocalPanel({ taken: 'Alt+S' });
+  assert.equal(panel.getBindingLabel('vocal-talk'), 'Ctrl + Alt + T');
+  assert.equal(panel.getBindingLabel('vocal-sing'), 'S');
+  for (const id of ['vocal-talk', 'vocal-sing']) {
+    record(id, 'inApp');
+    press('Delete');
+    await new Promise(setImmediate);
+  }
+  assert.equal(panel.getBindingLabel('vocal-talk'), 'Alt + T');
+  assert.equal(panel.getBindingLabel('vocal-sing'), '');
+  assert.equal(panel.getConfig().global['vocal-sing'], 'Alt+KeyS', '保留設定讓使用者修改');
+  assert.equal(panel.getBindingLabel('restart-track'), '');
+  assert.equal(panel.getBindingLabel('unknown'), '');
+});
+
+test('vocal role shortcuts switch directly, work with the desk open or closed, and avoid duplicate global triggers', async () => {
+  const { roles, buttons, dialogs, registered, press, panel } = await vocalPanel();
+  for (const id of vocalIds) {
+    for (const scope of H.SCOPES) {
+      const button = buttons.find((b) => b.dataset.action === id && b.dataset.scope === scope);
+      assert.equal(button.textContent, H.label(panel.getConfig()[scope][id]));
+    }
+  }
+  assert.equal(press('KeyT', { ctrl: true, alt: true }), true);
+  dialogs.push({ id: 'vocal-desk', getClientRects: () => [{}] });
+  assert.equal(press('KeyS'), true);
+  press('KeyS', {}, { repeat: true });
+  assert.equal(press('KeyA', { alt: true }), false);
+  registered.get('Alt+A')();
+  registered.get('Alt+T')();
+  registered.get('Alt+S')();
+  assert.deepEqual(roles, ['talk', 'sing', 'auto', 'talk', 'sing']);
+  assert.equal(press('Space'), false, '混音視窗不可放行播放鍵');
+  dialogs.push({ id: 'vx-confirm', getClientRects: () => [{}] });
+  assert.equal(press('KeyS'), false);
+  registered.get('Alt+T')();
+  assert.equal(roles.length, 5, '其他對話框仍攔截人聲鍵');
+});
+
+test('focused role selectors permit modified role shortcuts and keep ordinary select keys', async () => {
+  const { document, roles, registered, press } = await vocalPanel();
+  for (const id of ['vx-role', 'vx-quick-role']) {
+    document.activeElement = { tagName: 'SELECT', id };
+    assert.equal(press('KeyT', { ctrl: true, alt: true }), true);
+    assert.equal(press('KeyS'), false);
+    registered.get('Alt+S')();
+  }
+  assert.deepEqual(roles, ['talk', 'sing', 'talk', 'sing']);
+});
+
+test('typing blocks even modified vocal shortcuts until the desktop loses focus', async () => {
+  const { document, roles, registered, press } = await vocalPanel();
+  for (const target of [{ tagName: 'INPUT' }, { tagName: 'SELECT' }, { tagName: 'TEXTAREA' }, { isContentEditable: true }]) {
+    document.activeElement = target;
+    assert.equal(press('KeyT', { ctrl: true, alt: true }), false);
+    assert.equal(press('KeyS'), false);
+    registered.get('Alt+S')();
+  }
+  assert.deepEqual(roles, []);
+  document.hasFocus = () => false;
+  registered.get('Alt+S')();
+  assert.deepEqual(roles, ['sing']);
+});
+
+test('browsers, missing vocal bridges and unsupported desktops hide and ignore stored vocal shortcuts', async () => {
+  for (const options of [{ shell: false, bridge: false }, { bridge: false }, { platform: 'MacIntel' }]) {
+    const { roles, buttons, registered, panel, press } = await vocalPanel(options);
+    assert.ok(buttons.some((b) => b.dataset.action === 'vocals-toggle'), '原唱人聲功能不受影響');
+    assert.ok(!buttons.some((b) => vocalIds.includes(b.dataset.action)));
+    assert.equal(panel.getBindingLabel('vocal-talk'), '');
+    assert.equal(press('KeyS'), false);
+    assert.equal(panel.run('vocal-talk'), false);
+    if (options.shell !== false) registered.get('Alt+S')();
+    assert.deepEqual(roles, []);
+  }
 });
 
 test('the desktop side only registers known actions with safe accelerators, reports keys taken by other apps, and persists', () => {

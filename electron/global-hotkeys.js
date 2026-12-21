@@ -12,6 +12,7 @@ const ACTION_IDS = Object.freeze([
   'play-toggle', 'next', 'prev', 'seek-forward', 'seek-back', 'volume-up', 'volume-down',
   'mute-toggle', 'pitch-up', 'pitch-down', 'pitch-reset', 'lyrics-hide', 'align-first',
   'offset-plus', 'offset-minus', 'offset-reset', 'restart-track', 'vocals-toggle', 'metronome-toggle', 'christmas-card',
+  'vocal-talk', 'vocal-sing', 'vocal-auto',
   ...Array.from({ length: 20 }, (_, i) => `template-${i + 1}`),
   'show-help',
 ]);

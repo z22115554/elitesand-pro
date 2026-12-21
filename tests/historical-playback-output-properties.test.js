@@ -318,10 +318,19 @@ test('only local play gestures cross the mini player and hotkey click proxies', 
     record: (play, { localPlay = false } = {}) => targets.push([play, localPlay]),
   });
   let keydown, globalShortcut;
-  runInNewContext(excerpt(read('app-hotkeys.js'), '  let config = H.defaults()', '  // ─── 設定讀寫'), {
-    dom, shared, H: require('../public/js/hotkeys'),
-    shellApi: { onTrigger(fn) { globalShortcut = fn; } },
-    document: { addEventListener(_, fn) { keydown = fn; }, querySelectorAll: () => [], getElementById: () => null },
+  const Hotkeys = require('../public/js/hotkeys');
+  runInNewContext(read('app-hotkeys.js'), {
+    window: {
+      Hotkeys, AppShared: { ...shared, dom }, addEventListener: noop,
+      ElitesandShell: { hotkeys: {
+        get: async () => ({ config: Hotkeys.defaults() }),
+        onTrigger(fn) { globalShortcut = fn; },
+      } },
+    },
+    document: {
+      addEventListener(type, fn) { if (type === 'keydown') keydown = fn; },
+      querySelectorAll: () => [], getElementById: () => null,
+    },
   });
   const key = { code: 'Space', isTrusted: true, preventDefault: noop, stopPropagation: noop };
   dom.btnPlay.press({ isTrusted: true });

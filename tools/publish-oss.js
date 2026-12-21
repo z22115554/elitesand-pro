@@ -51,6 +51,10 @@ const ALLOW_FILES = [
   'LICENSE',
   'EULA.txt',
   'THIRD-PARTY-NOTICES.txt',
+  // Keep the attribution for the five vendored audio libraries with their sources.
+  ...['airwindows', 'libsamplerate', 'miniaudio', 'signalsmith-basics', 'signalsmith-dsp']
+    .flatMap(lib => ['LICENSE.txt', 'NOTICE.txt', 'SOURCE.txt'].map(file => `third-party-licenses/${lib}/${file}`)),
+  'third-party-licenses/signalsmith-basics/SUPPORT.txt',
   'announcement.json',
   '.gitignore',
 ];
@@ -65,6 +69,9 @@ const DENY_PATTERNS = [
   /(^|\/)\.git(\/|$)/,
   /^cloudflare(\/|$)/,            // 四支 Worker：伺服器端基礎設施，維持私有
   /^server\/config\.js$/,         // 本機設定：PIN／Twitch token
+  // Internal lab notes, verification reports and local device artifacts stay private.
+  /^native\/audio-engine\/(?!obs-bridge\/notes\/THIRD-PARTY\.txt$)(?!(?:.*\/)?CMakeLists\.txt$).*\.txt$/i,
+  /^native\/audio-engine\/(?:bin\/|obs-bridge\/windows\/out\/|.*\.(?:exe|dll|pdb|pyc|log|wav|flac|mp4|mkv)$)/i,
   /^(data|downloads|logs|dist|dist-release)(\/|$)/,
   /^data-preview-/,
   /^ai-experiments(\/|$)/,        // 曾夾帶螢幕錄影與 ffmpeg.dll

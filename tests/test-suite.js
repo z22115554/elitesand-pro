@@ -9,6 +9,7 @@ const { spawnSync } = require('child_process');
 const path = require('path');
 
 const STEPS = [
+  ['--test', 'tests/exclusive-music.test.js', 'tests/vocal-preflight.test.js', 'tests/vocal-recovery.test.js', 'tests/vocal-ipc.test.js', 'tests/vocal-library.test.js', 'tests/vocal-studio.test.js', 'tests/vocal-presets.test.js', 'tests/vocal-analysis.test.js'],
   ['--test', 'tests/ffmpeg-child-path.test.js'],
   ['--test', 'tests/lyric-timeline-properties.test.js', 'tests/lrc-interlude-properties.test.js', 'tests/playlist-insertion-properties.test.js'],
   ['--test', 'tests/columnflow-glyph-state.test.js'],

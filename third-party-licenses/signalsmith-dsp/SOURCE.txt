@@ -1,0 +1,31 @@
+Signalsmith DSP 1.7.0 - source and provenance
+=============================================
+
+Project: Signalsmith Audio's DSP library (header-only: delay lines, filters, mixing matrices, FFT)
+License: MIT (upstream LICENSE.txt, copied verbatim)
+Upstream repository: https://github.com/Signalsmith-Audio/dsp
+Upstream tag: v1.7.0 (commit c662bd4d1aad3106a9ec4072cbdfdf0a94d84eec), the version Signalsmith Basics 1.1.0 pins
+Fetched with: git clone --depth 1 -b v1.7.0 https://github.com/Signalsmith-Audio/dsp
+Download date: 2026-11-27
+
+Files taken (byte-identical to the tag), SHA-256:
+  common.h   d0a9055695090c4a217f684cadea8cc2c5343e93cdfd180125f941318b2f9366
+  delay.h    8404c2f3ece11314933d560a8fc6fd9c3220e2308492912b02ac6d1e834af24c
+  fft.h      fbc3360bf1736175ab4e1fc338c094e18da098b35a21e21f99da20f46b87c1b4
+  windows.h  e1ef72403301aed069f3d523cfde058e155f9c4054e4d19cbcefb38223ecbf3c
+  perf.h     8d8dcad667c4955da42468f55d13a854a14541bc68121a4ebd09a08cdb6e3814
+  filters.h  752215646c6d78701b3727023ca0dec2426f16725f88e3f56484ce4183ca98d0
+  mix.h      3bb1f307e5f79fd3aafd91fac41d33c29cf0b0c2a6a2a0b5041981e050ec5834
+  rates.h    17c70c9d2c123b2ec1823309ea4317aa711098aef874090c0c97901267dc8a1a
+  include/signalsmith-dsp/{delay,fft,windows,perf,filters,mix,rates}.h (one-line forwarding headers)
+             delay cc86e9804e50ca2b004c1023987cc5b8c9810fc6e2bc131cdc02f4ed874a4fdf
+             fft 98e7e64093b6fc8ccbba31f710370d5548243bad35beb489e8282de4dc25d76d
+             windows 773760bd60f1cbd7b3d2045b6ec9b9372721101673d351060f409ed6cd399789
+             perf 627bfa6eb4f050be429629db0a08324334979bde2428206f0400648f0df47365
+             filters bdd3dc5ad39524d2984ead6b9955c628ca1a3ce41c03c79ec18b567bd21b679d
+             mix 7387cb5794c15c7b6720e4a6fbc7b65fbb7b9f619259dfd39e5d54945ae757a2
+             rates a9149d5c6a4952d3c1a43e6f77c830b9a6ce70e0d49efad874c62b661e3dee5d
+  LICENSE.txt 8b7cb3437bcbe89c4bd5c51da3c1a67f71fa7e9026a89670e9e499189225aff8
+
+Location in this repository: native/audio-engine/third_party/signalsmith-basics/modules/dsp/
+Modifications: none.

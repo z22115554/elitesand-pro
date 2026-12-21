@@ -1,0 +1,9 @@
+# OBS 官方範本下載的相依套件與建置資料夾
+.deps/
+build_x64/
+build_x86_64/
+build_macos/
+release/
+
+# 倉庫根目錄的 data/ 規則是給主程式的；外掛的介面文字（data/locale）要進版本控制
+!data/

@@ -1,0 +1,185 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="lab-token" content="__LAB_TOKEN__">
+<title>人聲 Lab / Vocal Lab</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">人聲 Lab <span class="en">Vocal Lab</span> <span class="tag">試用版 / Lab build</span></div>
+  <div class="engine-pill" id="enginePill" data-state="starting">引擎啟動中</div>
+</header>
+
+<div class="engine-down" id="engineDown" hidden>
+  <strong id="engineDownTitle">引擎沒有回應</strong>
+  <span id="engineDownDetail"></span>
+  <span class="dim">引擎重新啟動後一律維持靜音，要你再確認一次才會出聲。 After a restart the output stays muted until you confirm.</span>
+  <button id="btnEngineRestart" class="btn" hidden>重新啟動引擎 / Restart engine</button>
+</div>
+
+<section class="gate" id="gate" data-gate="stopped" aria-live="polite">
+  <div class="gate-main">
+    <div class="gate-title" id="gateTitle">已停止</div>
+    <div class="gate-sub" id="gateSub">選好裝置後按「啟動」。啟動後會先保持靜音。</div>
+  </div>
+  <div class="gate-actions">
+    <button id="btnConfirm" class="btn btn-confirm" hidden>確認解除靜音<span class="en">Confirm unmute</span></button>
+    <button id="btnMute" class="btn btn-mute" hidden>靜音<span class="en">Mute</span></button>
+    <button id="btnUnmuteUser" class="btn" hidden>解除使用者靜音<span class="en">Unmute</span></button>
+  </div>
+</section>
+
+<main class="grid">
+  <section class="panel" id="panelScenario">
+    <h2>我的設備是哪一種 <span class="en">My setup</span></h2>
+    <div class="scenarios" id="scenarios" role="radiogroup" aria-label="設備情境"></div>
+    <div class="advice" id="scenarioAdvice" hidden></div>
+  </section>
+
+  <section class="panel" id="panelDevices">
+    <h2>裝置 <span class="en">Devices</span></h2>
+    <label class="field">麥克風 <span class="en">Microphone</span>
+      <select id="selInput"></select>
+    </label>
+    <label class="field">送進直播的輸出（Program）<span class="en">Program output (OBS captures this)</span>
+      <select id="selOutput"></select>
+    </label>
+    <p class="hint" id="outputHint">選一個「你耳朵聽不到」的播放端點，讓 OBS 用「音訊輸出擷取」抓它。不要選你正在聽的耳機，也不要選 Windows 預設輸出。</p>
+    <label class="field">輸入聲道 <span class="en">Input channel</span>
+      <select id="selChannel">
+        <option value="0">第 1 聲道 / ch 1</option>
+        <option value="1">第 2 聲道 / ch 2</option>
+        <option value="-1">所有聲道平均 / average</option>
+      </select>
+    </label>
+    <div class="row">
+      <button id="btnRefresh" class="btn btn-ghost">重新整理裝置 / Refresh</button>
+      <button id="btnStart" class="btn btn-primary">啟動 / Start</button>
+      <button id="btnStop" class="btn">停止 / Stop</button>
+    </div>
+    <p class="hint warn" id="sameDeviceHint" hidden></p>
+  </section>
+
+  <section class="panel" id="panelMeters">
+    <h2>音量表 <span class="en">Meters</span></h2>
+    <div class="meter-row"><span class="mlabel">輸入 In</span><div class="meter"><div class="bar" id="mIn"></div></div><span class="mval" id="vIn">-inf</span><span class="clip" id="clipIn" title="削波 / clipping">CLIP</span></div>
+    <div class="meter-row"><span class="mlabel">Program</span><div class="meter"><div class="bar" id="mOut"></div></div><span class="mval" id="vOut">-inf</span></div>
+    <div class="meter-row"><span class="mlabel">監聽 Mon</span><div class="meter"><div class="bar" id="mMon"></div></div><span class="mval" id="vMon">-inf</span></div>
+    <div class="meter-row"><span class="mlabel">限幅 GR</span><div class="meter gr"><div class="bar" id="mLim"></div></div><span class="mval" id="vLim">0.0</span></div>
+    <label class="field inline">輸入增益 <span class="en">Input gain</span>
+      <input type="range" id="inGain" min="-24" max="24" step="0.5" value="0"><span class="mval" id="vInGain">0.0 dB</span>
+    </label>
+  </section>
+
+  <section class="panel wide" id="panelFx">
+    <h2>效果 <span class="en">Effects</span></h2>
+    <div class="row presets" id="presetButtons"></div>
+    <div class="row">
+      <label class="toggle big"><input type="checkbox" id="chainBypass"> 整鏈旁通（聽處理前的聲音）<span class="en">Bypass all — compare before/after</span></label>
+      <span class="dim" id="fxLatency"></span>
+    </div>
+    <div class="effects" id="effects"></div>
+  </section>
+
+  <section class="panel wide" id="panelProfiles">
+    <h2>設定檔 <span class="en">Profiles</span></h2>
+    <p class="hint">設定檔 = 整條效果鏈、所有參數與輸入增益。出廠的三個不能改，可以複製一份再改。改壞了：每次成功套用都會留一份「最後良好」，套用失敗會自動回到上一個；每個設定檔也保留修改前的版本。</p>
+    <div class="profiles" id="profileList" role="list"></div>
+    <div class="row">
+      <button id="btnProfApply" class="btn btn-primary">套用 / Apply</button>
+      <button id="btnProfSave" class="btn">把目前的調整存進選取的設定檔 / Save current</button>
+      <button id="btnProfSaveNew" class="btn">存成新的設定檔 / Save as new</button>
+      <button id="btnProfDup" class="btn">複製 / Duplicate</button>
+      <button id="btnProfRename" class="btn">改名 / Rename</button>
+      <button id="btnProfDelete" class="btn">刪除 / Delete</button>
+    </div>
+    <div class="row">
+      <button id="btnProfExport" class="btn btn-ghost">匯出成檔案 / Export</button>
+      <label class="btn btn-ghost file">從檔案匯入 / Import<input type="file" id="profImportFile" accept=".json,application/json"></label>
+      <label class="field inline">歷史版本 <span class="en">History</span> <select id="selProfHistory"></select></label>
+      <button id="btnProfRestore" class="btn btn-ghost">還原這個版本 / Restore</button>
+      <button id="btnProfFactory" class="btn btn-ghost">還原出廠設定 / Factory reset</button>
+      <button id="btnProfBroken" class="btn btn-ghost" hidden>示範：套用一個壞掉的設定檔 / Demo rollback</button>
+    </div>
+    <label class="field inline">新名稱 <span class="en">Name</span> <input type="text" id="profName" maxlength="60" placeholder="例如：抒情慢歌"></label>
+    <div class="dim" id="profStatus"></div>
+  </section>
+
+  <section class="panel wide" id="panelAutomation">
+    <h2>自動切換（模擬事件）<span class="en">Automation — simulated song events</span></h2>
+    <p class="hint">這裡用按鈕模擬聲嶼之後會送來的歌曲事件，看規則怎麼切設定檔、怎麼平滑地調參數。真正接上聲嶼的播放器是之後的工作。</p>
+    <div class="row">
+      <label class="toggle"><input type="checkbox" id="autoEnabled"> 啟用自動切換 <span class="en">Enabled</span></label>
+      <span id="autoRules" class="rules"></span>
+    </div>
+    <div class="row">
+      <label class="field inline">歌曲 ID <span class="en">Song</span> <input type="text" id="autoSong" value="demo-song-1" maxlength="64"></label>
+      <label class="field inline">這首歌的設定檔 <span class="en">Song profile</span> <select id="autoSongProfile"></select></label>
+    </div>
+    <div class="row sim-buttons">
+      <button class="btn" data-ev="song_start">歌曲開始</button>
+      <button class="btn" data-ev="section" data-name="verse">主歌</button>
+      <button class="btn" data-ev="section" data-name="chorus">副歌</button>
+      <button class="btn" data-ev="section" data-name="bridge">橋段</button>
+      <button class="btn" data-ev="singing" data-active="true">開始唱</button>
+      <button class="btn" data-ev="singing" data-active="false">停止唱</button>
+      <button class="btn" data-ev="song_end">歌曲結束</button>
+      <label class="field inline">手動 <select id="autoManual"></select></label>
+      <button class="btn btn-ghost" data-ev="manual-off">回到自動</button>
+      <button class="btn btn-primary" id="btnAutoDemo">跑一段示範序列 / Run demo</button>
+    </div>
+    <div class="kv" id="autoState"></div>
+    <ol class="log" id="autoLog"></ol>
+  </section>
+
+  <section class="panel" id="panelMonitor">
+    <h2>耳機監聽（軟體）<span class="en">Software monitoring</span></h2>
+    <p class="hint" id="monitorIntro">三個音量預設都是 0（關閉）。只在你需要時才打開。</p>
+    <label class="field">監聽輸出 <span class="en">Monitor output</span>
+      <select id="selMonitor"></select>
+    </label>
+    <label class="toggle"><input type="checkbox" id="monLowLatency"> 嘗試低延遲（實驗；驅動不支援時會照實顯示一般週期）<span class="en">Try low latency (experimental)</span></label>
+    <div class="row">
+      <button id="btnMonStart" class="btn">開始監聽 / Start monitor</button>
+      <button id="btnMonStop" class="btn">停止監聽 / Stop</button>
+      <span class="dim" id="monState">-</span>
+    </div>
+    <div class="mix" id="monMix">
+      <label class="field inline" data-mix="wet">只送殘響 <span class="en">Reverb only (wet)</span>
+        <input type="range" id="mixWet" min="0" max="100" step="1" value="0"><span class="mval" id="vMixWet">關 off</span></label>
+      <label class="field inline" data-mix="processed">處理後人聲 <span class="en">Processed voice</span>
+        <input type="range" id="mixProc" min="0" max="100" step="1" value="0"><span class="mval" id="vMixProc">關 off</span></label>
+      <label class="field inline" data-mix="dry">乾聲 <span class="en">Dry voice</span>
+        <input type="range" id="mixDry" min="0" max="100" step="1" value="0"><span class="mval" id="vMixDry">關 off</span></label>
+    </div>
+    <p class="hint warn" id="monWarn"></p>
+    <div class="kv" id="monLatency"></div>
+  </section>
+
+  <section class="panel" id="panelHealth">
+    <h2>健康資訊 <span class="en">Health</span></h2>
+    <div class="kv" id="healthKv"></div>
+    <div class="row">
+      <button id="btnReport" class="btn">匯出試用報告 / Export report</button>
+      <button id="btnSave" class="btn btn-ghost">立即存設定 / Save settings</button>
+    </div>
+    <label class="field">報告備註（選填）<span class="en">Notes for the report</span>
+      <textarea id="reportNote" rows="2" maxlength="2000" placeholder="例如：第 3 分鐘有一次爆音"></textarea>
+    </label>
+    <div class="dim" id="settingsInfo"></div>
+  </section>
+
+  <section class="panel wide" id="panelLog">
+    <h2>事件 <span class="en">Events</span></h2>
+    <ol class="log" id="eventLog"></ol>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="lab.js"></script>
+</body>
+</html>

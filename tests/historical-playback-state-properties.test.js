@@ -622,6 +622,7 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
     const owned = run % 2 === 0;
     const spoutError = choose(2), gpuError = choose(2), force = choose(2);
     const normalQuit = run % 3 !== 0;
+    const mixing = run % 4 < 2, vocalError = mixing && run % 8 < 2;
     const shutdownTimeoutMs = 1000 + choose(9000);
     const id = 100 + choose(30000);
     const child = { pid: id,
@@ -633,6 +634,10 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
     const env = {
       isQuitting: false, quitAuthorized: true, ownsServer: owned, serverProcess: child, spoutDisplayOutput: {}, spoutBackOutput: null, webgpuEngineWindow: {},
       SHUTDOWN_MESSAGE: 'elitesand:shutdown', shutdownTimeoutMs, delay: noop,
+      vocalHost: {
+        active: () => mixing,
+        async close() { trace.push(['vocal']); if (vocalError) throw new Error('vocal failure'); },
+      },
       async waitForExit(pid, timeout) {
         trace.push(['wait', pid.pid, timeout]);
         if (!force) pid.pid = null;
@@ -655,11 +660,11 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
       await env.closeShell();
     }
     assert.equal(prevented, normalQuit ? 1 : 0);
-    assert.deepEqual(trace, [['spout'], ['gpu'],
+    assert.deepEqual(trace, [...(mixing ? [['vocal']] : []), ['spout'], ['gpu'],
       ...(owned ? [['message', 'elitesand:shutdown'], ['wait', id, shutdownTimeoutMs], ...(force ? [['kill', id]] : [])] : []),
       ...(normalQuit ? [['exit', 0]] : []),
     ]);
-    assert.deepEqual(warnings, [...(spoutError ? ['spout failure'] : []), ...(gpuError ? ['gpu failure'] : [])]);
+    assert.deepEqual(warnings, [...(vocalError ? ['vocal failure'] : []), ...(spoutError ? ['spout failure'] : []), ...(gpuError ? ['gpu failure'] : [])]);
     assert.equal(env.serverProcess, owned ? null : child);
     if (!owned) assert.equal(child.pid, id);
   }

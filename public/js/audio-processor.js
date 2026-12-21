@@ -367,6 +367,10 @@ const AudioProcessor = (() => {
 
   const api = {
     init,
+    // 降級播放沿用同一個 MediaElementSource，交叉淡化後才分接。隨附的 Tone.js
+    // 包裝了 Web Audio 節點，只有原生節點的 context 支援 setSinkId 與 AudioWorklet。
+    getMusicOutputs: () => mediaSource && dryGain
+      ? [dryGain, wetGain].filter(Boolean).map(node => node._nativeAudioNode || node) : [],
     setPitch,
     setRate,
     setVolume,

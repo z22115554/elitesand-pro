@@ -1,0 +1,31 @@
+Signalsmith Basics 1.1.0 - source and provenance
+================================================
+
+Project: Signalsmith Basics (basic audio effects as reusable C++ classes)
+License: MIT (upstream LICENSE.txt, copied verbatim). SUPPORT.txt is the upstream
+support-contact file the headers refer to; it adds no license terms.
+Upstream repository: https://github.com/Signalsmith-Audio/basics
+Upstream tag: 1.1.0 (commit c70d0d9f3cb28a3391a5b67281c7f9fc2e914f87)
+Fetched with: git clone --depth 1 -b 1.1.0 https://github.com/Signalsmith-Audio/basics
+Download date: 2026-11-27
+
+Files taken (byte-identical to the tag), SHA-256:
+  include/signalsmith-basics/reverb.h  ffa0160d7000afe3aecf2d72f0f2ef83bb43461d97f8ecde60584c80ad13a127
+  include/signalsmith-basics/chorus.h  a3760fcdae3f5e5304aef4c867a219310fe4936c0de3e1458e2f52c9a3155ac7
+  include/signalsmith-basics/crunch.h  e569e2cfe65edd6936c32caa80b90140ae996cefa2bfb8445f52423aa013648c
+  include/stfx/stfx-library.h          3d122070e0d9bbcc9c12350eebc6a1c0ded6a760516d3ea7dfa63fd51a5a1c76
+  LICENSE.txt                          b81eab3abab58e20eb74c74e70b8f3cbf7160ae3b3f1951b8f5e6692b52d10b5
+
+Not taken: analyser.h, freq-shifter.h, limiter.h, the plugin/build files and README.
+The headers include "../../modules/dsp/*.h"; that directory is Signalsmith DSP
+(see third-party-licenses/signalsmith-dsp/), placed at
+native/audio-engine/third_party/signalsmith-basics/modules/dsp/ to keep the upstream layout.
+
+Location in this repository: native/audio-engine/third_party/signalsmith-basics/
+Modifications: none.
+Used by: native/audio-engine/dsp/reverb.cpp (Reverb), dsp/doubler.cpp (Chorus),
+dsp/saturation.cpp (Crunch).
+Requires C++20 (std::atomic_flag::test). Only these three .cpp files are compiled
+as C++20; every header the rest of the engine sees stays C++17.
+MSVC: VS2019 16.11 or later with /std:c++20. M_PI is defined by the library itself
+when the platform headers do not define it.

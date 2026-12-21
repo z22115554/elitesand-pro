@@ -664,6 +664,13 @@ function createElectronShell({
   let serverListeningHint = null;
   let ownsServer = false;
   let isQuitting = false;
+  const { createVocalHost, registerVocalIpc } = require('./vocal-ipc');
+  const vocalHost = createVocalHost({
+    shellRoot,
+    resourcesPath: app.isPackaged ? processObject.resourcesPath || process.resourcesPath : undefined,
+    platform: processObject.platform,
+    channel: app.isPackaged ? 'main' : processObject.env.ELITESAND_VOCAL_CHANNEL || 'main',
+  });
   let serverReady = false;
   // Where AI components live for this app start. Resolved (with the
   // asynchronous folder check) once per start and cached: a server
@@ -1534,6 +1541,10 @@ function createElectronShell({
         && event.senderFrame === window.webContents.mainFrame
         && isTrustedLocalUrl(event.senderFrame?.url, port)
         && ['/', '/panel', '/index.html'].includes(new URL(event.senderFrame.url).pathname);
+      registerVocalIpc({
+        ipcMain, window, port, host: vocalHost,
+        canAccess: () => !isQuitting && mainWindow === window,
+      });
       // 預覽底圖「擷取視窗」：只給主面板用（見 window-capture.js）
       const isPanelFrame = (frame) => !!frame && frame === window.webContents.mainFrame && isTrustedLocalUrl(frame.url, port);
       require('./window-capture').registerWindowCapture({
@@ -2156,6 +2167,7 @@ function createElectronShell({
     isQuitting = true;
     if (!sessionEnding) {
       sessionEnding = true;
+      if (vocalHost.active()) void vocalHost.close();
       stopPowerSaveBlocker();
       globalHotkeys?.stop();
       if (ownsServer && serverProcess?.pid) {
@@ -2172,6 +2184,7 @@ function createElectronShell({
   }
 
   async function shutdown() {
+    if (vocalHost.active()) await vocalHost.close().catch(logShutdownStepError('人聲引擎'));
     await stopSpoutDisplayOutput().catch(logShutdownStepError('Spout 輸出'));
     await stopWebgpuEngineWindow().catch(logShutdownStepError('WebGPU 引擎視窗'));
     closeStartupUpdateProgressWindow();
@@ -2247,12 +2260,13 @@ function createElectronShell({
       // 卡住。這對「重用既有 server（ownsServer=false）」尤其關鍵：那條路徑本來不會
       // 設 isQuitting，於是系統匣「結束」與確認關閉都會被關窗攔截而永遠關不掉。
       isQuitting = true;
-      const needsAsyncCleanup = !!spoutDisplayOutput || !!spoutBackOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
+      const needsAsyncCleanup = vocalHost.active() || !!spoutDisplayOutput || !!spoutBackOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
       if (!needsAsyncCleanup) return;
       event.preventDefault();
       // 每一步各自接住錯誤：Spout／WebGPU 隱藏視窗關不掉時，仍一定要關掉自己啟動的伺服器，
       // 否則會留下孤兒伺服器、下次開啟還誤報「上次未正常關閉」（錯誤也不能變成未處理的 rejection）。
       Promise.resolve()
+        .then(() => vocalHost.active() ? vocalHost.close() : undefined).catch(logShutdownStepError('人聲引擎'))
         .then(stopSpoutDisplayOutput).catch(logShutdownStepError('Spout 輸出'))
         .then(stopWebgpuEngineWindow).catch(logShutdownStepError('WebGPU 引擎視窗'))
         .then(shutdownOwnedServer).catch(logShutdownStepError('伺服器'))

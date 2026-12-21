@@ -1,0 +1,22 @@
+miniaudio 0.11.26 - source and provenance
+==========================================
+
+Project: miniaudio (single-file audio playback and capture library)
+Version selected by Elitesand Pro Audio Lab: 0.11.26 (header banner: "v0.11.26 - 2026-10-31")
+Upstream repository: https://github.com/mackron/miniaudio
+Upstream tag: 0.11.26
+Upstream tag object: 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 (from `git ls-remote --tags`)
+Downloaded from:
+  https://raw.githubusercontent.com/mackron/miniaudio/0.11.26/miniaudio.h
+  https://raw.githubusercontent.com/mackron/miniaudio/0.11.26/LICENSE
+Download date: 2026-11-27
+
+SHA-256
+  miniaudio.h  6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e
+  LICENSE      457f1b500e0adf6bc059edddfa78a2f62012e7c3bb43476c20e0bd23b25ba0eb
+
+Location in this repository: native/audio-engine/third_party/miniaudio/miniaudio.h
+Modifications: none. The file is byte-identical to the upstream tag.
+Compile-time configuration lives in native/audio-engine/engine/miniaudio_impl.cpp
+(decoding, encoding, node graph, resource manager and high-level engine disabled;
+Windows builds enable only the WASAPI and null backends).

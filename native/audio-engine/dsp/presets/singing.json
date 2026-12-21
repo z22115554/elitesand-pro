@@ -1,0 +1,23 @@
+{
+  "format": "elitesand-vocal-chain",
+  "version": 1,
+  "name": "唱歌",
+  "description": "一般唱歌：溫和壓縮保留動態、輕微去齒音、加一點空氣感與中等長度的殘響。噪音門預設關閉（已調成不切字尾的設定，需要時再打開）。",
+  "chain": [
+    {"type": "highpass", "enabled": true, "frequencyHz": 75, "slopeDbPerOct": 12},
+    {"type": "gate", "enabled": false, "thresholdDb": -55, "hysteresisDb": 8, "rangeDb": -12, "ratio": 2, "attackMs": 2, "holdMs": 300, "releaseMs": 400},
+    {"type": "compressor", "enabled": true, "thresholdDb": -30, "ratio": 2.5, "kneeDb": 8, "attackMs": 12, "releaseMs": 200, "makeupDb": 5},
+    {"type": "deesser", "enabled": true, "frequencyHz": 6500, "thresholdDb": -26, "ratio": 3, "maxReductionDb": 6, "attackMs": 0.5, "releaseMs": 60},
+    {"type": "eq", "enabled": true, "outputGainDb": 0, "bands": [
+      {"type": "lowShelf", "enabled": true, "frequencyHz": 120, "gainDb": 0, "q": 0.7},
+      {"type": "bell", "enabled": true, "frequencyHz": 350, "gainDb": -1.5, "q": 1.0},
+      {"type": "bell", "enabled": true, "frequencyHz": 2800, "gainDb": 1.5, "q": 0.8},
+      {"type": "bell", "enabled": false, "frequencyHz": 5000, "gainDb": 0, "q": 1.0},
+      {"type": "highShelf", "enabled": true, "frequencyHz": 11000, "gainDb": 2.5, "q": 0.7}
+    ]},
+    {"type": "doubler", "enabled": false, "mix": 0.35, "depthMs": 12, "detuneCents": 6, "stereo": 1},
+    {"type": "echo", "enabled": false, "timeMs": 320, "feedback": 0.3, "toneHz": 2500, "flutter": 0, "mix": 0.25},
+    {"type": "reverb", "enabled": true, "preDelayMs": 30, "decaySec": 1.8, "hfDecayRatio": 0.5, "lowCutHz": 180, "highCutHz": 9000, "mix": 0.18, "width": 1.0, "wetOnly": false},
+    {"type": "limiter", "enabled": true, "ceilingDb": -1, "releaseMs": 80, "inputGainDb": 0, "lookaheadMs": 1.5, "truePeak": true}
+  ]
+}

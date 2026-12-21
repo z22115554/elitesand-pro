@@ -54,6 +54,33 @@ test('replay includes merge resolutions while omitting side branch commits', t =
   assert.equal(f.run().status, 0, 'repeat synchronization is a no-op');
 });
 
+test('audio sync keeps build inputs and library notices but omits lab notes and recordings', t => {
+  const f = fixture(t); f.seed();
+  const keep = [
+    'native/audio-engine/CMakeLists.txt', 'native/audio-engine/dsp/CMakeLists.txt',
+    'native/audio-engine/obs-bridge/notes/THIRD-PARTY.txt', 'native/audio-engine/engine/mix_preview.cpp',
+    'third-party-licenses/airwindows/LICENSE.txt', 'third-party-licenses/libsamplerate/NOTICE.txt',
+    'third-party-licenses/miniaudio/SOURCE.txt', 'third-party-licenses/signalsmith-basics/SUPPORT.txt',
+    'third-party-licenses/signalsmith-dsp/LICENSE.txt',
+  ];
+  const omit = [
+    'native/audio-engine/obs-bridge/notes/STATUS.txt', 'native/audio-engine/engine/manual/VERIFICATION.txt',
+    'native/audio-engine/bin/device.json', 'native/audio-engine/obs-bridge/windows/out/manifest.json',
+    'native/audio-engine/test.wav', 'third-party-licenses/airwindows/private.txt',
+    'third-party-licenses/other/LICENSE.txt', 'native/audio-engine/README.md',
+  ];
+  for (const file of [...keep, ...omit]) {
+    const dest = path.join(f.source, file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, 'sample\n');
+  }
+  f.commit(f.source, 'audio source and private files');
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  for (const file of keep) assert.equal(fs.readFileSync(path.join(f.target, file), 'utf8'), 'sample\n', file);
+  for (const file of omit) assert.equal(fs.existsSync(path.join(f.target, file)), false, file);
+});
+
 test('public annotation commits retain the preceding Source marker', t => {
   const f = fixture(t); f.seed();
   fs.writeFileSync(path.join(f.target, 'annotation.txt'), 'public annotation');

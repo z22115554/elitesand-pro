@@ -1,0 +1,33 @@
+libsamplerate 0.2.2 - source and provenance
+===========================================
+
+Project: libsamplerate (Secret Rabbit Code), band-limited sample rate converter
+License: BSD-2-Clause (upstream COPYING, copied verbatim to LICENSE.txt)
+Upstream repository: https://github.com/libsndfile/libsamplerate
+Upstream tag: 0.2.2 (tag object b9c20b93660c3683fda12e3c2a01f0021bf96c56,
+  commit c96f5e3de9c4488f4e6c97f59f5245f22fda22f7, 2021-09-05; latest release as of 2026-11-27)
+Fetched with: git clone --depth 1 -b 0.2.2 https://github.com/libsndfile/libsamplerate
+Download date: 2026-11-27
+
+Files taken (byte-identical to the tag), SHA-256:
+  src/samplerate.c       ecc11b6bec5bd8131a3dd510a7017a5b7b503573d9b49b7e02ee5c3c86568717
+  src/src_sinc.c         8e59137d758dae5027410af7f81010e7a9c33892070091866510f0f8b638237e
+  src/src_linear.c       f04a3e79b7150f2f6e6ad2b05979d874e03bf567a682bbb6507c797d4ea8a972
+  src/src_zoh.c          c089678c9e6463896507a8d476fc4a33641c46fbe94aa8243acf725d4c203adb
+  src/common.h           0826d52807152f5577ecb519c3df46f4453a9b7e55ad9b2880ff82a95977c3ca
+  src/fastest_coeffs.h   60b342165e7be7c58efd9002163c07b65ece52994ee839dbe06908991ef1fb1b
+  src/mid_qual_coeffs.h  22b2b75ef0344f60787f19c3bfd594d47303c0fafe7e13d0e7517612b8963d7d
+  include/samplerate.h   dfe5f4107782bcf6e9b8421a9e7c4772e19446a4c18727c73b22286d3fbb6626
+  COPYING                2c1f76ce2effdddb425018405d5690c0b1ab4e6976e35296b0a6db65c5e1a55d
+
+Not taken: the upstream build system, tests, examples, docs and
+src/high_qual_coeffs.h (SINC_BEST, not used).
+
+Location in this repository: native/audio-engine/third_party/libsamplerate/
+Build: native/audio-engine/third_party/CMakeLists.txt compiles the .c files
+directly with a project-written config/config.h (no upstream CMake/autotools).
+Modifications: none.
+Used by: native/audio-engine/engine/resampler.cpp (VarResampler adapter).
+
+MSVC: upstream supports MSVC (it ships its own CMake build for Visual Studio);
+the sources are plain C99 and need lrint/lrintf (available since VS2013).

@@ -1,0 +1,43 @@
+人聲橋接用到的現成元件（2026-11-27 確認）
+=========================================
+
+直接使用（隨原始碼散布）
+1. OBS 官方外掛範本 obs-plugintemplate
+   來源：https://github.com/obsproject/obs-plugintemplate
+   版本：commit 3e7d7ac3b5342cd7d9b88890b9c70b472d1520fc（2025-12-09）
+   該 commit 的 git archive（tar）SHA-256：3e3a4bbf97e748fcdf8615dc850115ab48b88047a258605b3cac9d6ebc071e33
+   授權：GPL-2.0（plugin/LICENSE 是範本附的全文）
+   取用：plugin/cmake/（全部，未修改）、CMakePresets.json（Windows 預設不釘 SDK 版本，改由建置腳本傳入）、
+        buildspec.json（改名稱與版本；相依套件版本與 SHA-256 原封不動）、src/plugin-support.h、src/plugin-support.c.in（未修改）。
+   未取用：.github/、build-aux/（格式化工具）、範本的 plugin-main.c。
+2. 範本 buildspec.json 指定、由範本 CMake 下載並驗證 SHA-256 的相依套件（Windows／macOS 建置時才下載，不進倉庫）
+   OBS Studio 原始碼 31.1.1（GPL-2.0-or-later）
+     windows-x64 2c8427c10b55ac6d68008df2e9a3e82f4647aaad18f105e30d4713c2de678ccf
+     macos       39751f067bacc13d44b116c5138491b5f1391f91516d3d590d874edd21292291
+   obs-deps 2025-07-11（各元件授權見 obs-deps 倉庫）
+     windows-x64 c8c642c1070dc31ce9a0f1e4cef5bb992f4bff4882255788b5da12129e85caa7
+     macos       495687e63383d1a287684b6e2e9bfe246bb8f156fe265926afb1a325af1edd2a
+   Qt6（obs-deps 2025-07-11）
+     windows-x64 0e76bf0555dd5382838850b748d3dcfab44a1e1058441309ab54e1a65b156d0a
+     macos       d3f5f04b6ea486e032530bdf0187cbda9a54e0a49621a4c8ba984c5023998867
+3. libobs API（OBS 官方標頭與匯入程式庫；Linux 用系統的 libobs-dev 30.2.3）：GPL-2.0-or-later
+4. FFmpeg 音訊重採樣：沒有用到（OBS 取樣率與引擎不同時，改由引擎下次啟動採用 OBS 的取樣率）
+
+只在測試用（不散布）
+- websocket-client 1.8.0（Apache-2.0）：端對端測試的 obs-websocket 用戶端
+- numpy（BSD-3-Clause）：端對端測試的錄音分析
+- obs-websocket 5.5.2（OBS 30.2.3 內建，GPL-2.0）
+
+查過但沒有用，自己寫的部分與理由
+- 共享記憶體包裝（shm_region_*，約 280 行）：Boost.Interprocess 有 windows_shared_memory／shared_memory_object，
+  但要帶進整套 Boost 標頭（數十 MB）只為了 CreateFileMapping／shm_open 這兩個系統呼叫；
+  而且「寫入者互斥＋程序死亡自動解鎖」我們要的是具名 mutex（Windows）與 flock（Linux），Boost 的 named_mutex 在 Linux
+  是放在共享記憶體裡的 pthread mutex，持有者被 SIGKILL 時不會自動解除（需要 robust mutex 另外處理）。
+- 無鎖環形緩衝（bridge_transport，約 300 行）：PortAudio 的 pa_ringbuffer（MIT）、JACK ringbuffer（LGPL）、
+  rigtorp SPSCQueue（MIT）、moodycamel ReaderWriterQueue（BSD）都是單一程序、單一讀取者，
+  結構裡存指標，不能放進兩個程序映射在不同位址的共享記憶體；也沒有「多個讀取者各自記游標、寫入者永不等待、
+  讀後驗證防撕裂」的模式。這個模式（序號鎖＋讀後驗證）是通用技術，程式很短，選擇自己寫並用併發與跨程序測試守住。
+- 交叉淡化、對齊、備援狀態機（core/failover_mixer，約 450 行）：這是這個功能本身（兩個參考產品都沒有），
+  沒有現成元件可用。
+- 外掛本體（約 600 行）：以官方範本與 libobs API 寫成；參考了 OBS 原始碼（audio capture callback、
+  obs_save_source、外掛載入與版本檢查、Windows 外掛位置）確認行為。

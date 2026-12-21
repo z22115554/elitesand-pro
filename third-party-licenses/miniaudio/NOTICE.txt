@@ -1,0 +1,14 @@
+miniaudio
+=========
+
+Version: 0.11.26
+License: choice of Public Domain (Unlicense) or MIT No Attribution (MIT-0).
+The full upstream LICENSE text is in LICENSE.txt. Neither option requires
+attribution; this notice is kept for provenance.
+Upstream: https://github.com/mackron/miniaudio
+
+Used by: Elitesand Audio Lab L1 vocal engine (native/audio-engine/engine/),
+as the first audio device backend (Windows: WASAPI shared mode).
+
+Current release status: LAB ONLY / NOT BUNDLED. The engine is not part of the
+Elitesand Pro installer, portable build or update packages.

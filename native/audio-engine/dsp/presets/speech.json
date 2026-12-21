@@ -1,0 +1,23 @@
+{
+  "format": "elitesand-vocal-chain",
+  "version": 1,
+  "name": "講話",
+  "description": "直播聊天用：切掉低頻、穩定音量、壓齒音、讓字更清楚。溫和的向下擴展器（最多 -12 dB）抵消壓縮補償增益在停頓時抬高的底噪。不加殘響（殘響保留在鏈上但關閉，可隨時打開）。",
+  "chain": [
+    {"type": "highpass", "enabled": true, "frequencyHz": 90, "slopeDbPerOct": 18},
+    {"type": "gate", "enabled": true, "thresholdDb": -48, "hysteresisDb": 6, "rangeDb": -12, "ratio": 2, "attackMs": 1, "holdMs": 150, "releaseMs": 200},
+    {"type": "compressor", "enabled": true, "thresholdDb": -30, "ratio": 3, "kneeDb": 6, "attackMs": 6, "releaseMs": 140, "makeupDb": 7},
+    {"type": "deesser", "enabled": true, "frequencyHz": 6000, "thresholdDb": -26, "ratio": 4, "maxReductionDb": 6, "attackMs": 0.5, "releaseMs": 50},
+    {"type": "eq", "enabled": true, "outputGainDb": 0, "bands": [
+      {"type": "lowShelf", "enabled": true, "frequencyHz": 160, "gainDb": -1, "q": 0.7},
+      {"type": "bell", "enabled": true, "frequencyHz": 320, "gainDb": -2, "q": 1.0},
+      {"type": "bell", "enabled": true, "frequencyHz": 3200, "gainDb": 2, "q": 0.9},
+      {"type": "bell", "enabled": false, "frequencyHz": 5000, "gainDb": 0, "q": 1.0},
+      {"type": "highShelf", "enabled": true, "frequencyHz": 10000, "gainDb": 1.5, "q": 0.7}
+    ]},
+    {"type": "doubler", "enabled": false, "mix": 0.35, "depthMs": 12, "detuneCents": 6, "stereo": 1},
+    {"type": "echo", "enabled": false, "timeMs": 320, "feedback": 0.3, "toneHz": 2500, "flutter": 0, "mix": 0.25},
+    {"type": "reverb", "enabled": false, "preDelayMs": 10, "decaySec": 0.6, "hfDecayRatio": 0.5, "lowCutHz": 200, "highCutHz": 8000, "mix": 0.08, "width": 0.8, "wetOnly": false},
+    {"type": "limiter", "enabled": true, "ceilingDb": -1, "releaseMs": 60, "inputGainDb": 0, "lookaheadMs": 1.5, "truePeak": true}
+  ]
+}

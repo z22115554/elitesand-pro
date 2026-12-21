@@ -1,0 +1,23 @@
+{
+  "format": "elitesand-vocal-chain",
+  "version": 1,
+  "name": "唱歌（重殘響）",
+  "description": "抒情慢歌：比「唱歌」壓得稍多、殘響更長更濕、預延遲拉開讓字不糊；殘響高頻衰減較快，聽起來比較暖。",
+  "chain": [
+    {"type": "highpass", "enabled": true, "frequencyHz": 80, "slopeDbPerOct": 12},
+    {"type": "gate", "enabled": false, "thresholdDb": -55, "hysteresisDb": 8, "rangeDb": -12, "ratio": 2, "attackMs": 2, "holdMs": 350, "releaseMs": 500},
+    {"type": "compressor", "enabled": true, "thresholdDb": -32, "ratio": 3, "kneeDb": 8, "attackMs": 10, "releaseMs": 220, "makeupDb": 6},
+    {"type": "deesser", "enabled": true, "frequencyHz": 6500, "thresholdDb": -26, "ratio": 4, "maxReductionDb": 7, "attackMs": 0.5, "releaseMs": 60},
+    {"type": "eq", "enabled": true, "outputGainDb": 0, "bands": [
+      {"type": "lowShelf", "enabled": true, "frequencyHz": 120, "gainDb": -1, "q": 0.7},
+      {"type": "bell", "enabled": true, "frequencyHz": 350, "gainDb": -2, "q": 1.0},
+      {"type": "bell", "enabled": true, "frequencyHz": 2800, "gainDb": 1, "q": 0.8},
+      {"type": "bell", "enabled": false, "frequencyHz": 5000, "gainDb": 0, "q": 1.0},
+      {"type": "highShelf", "enabled": true, "frequencyHz": 11000, "gainDb": 3, "q": 0.7}
+    ]},
+    {"type": "doubler", "enabled": false, "mix": 0.35, "depthMs": 12, "detuneCents": 6, "stereo": 1},
+    {"type": "echo", "enabled": false, "timeMs": 320, "feedback": 0.3, "toneHz": 2500, "flutter": 0, "mix": 0.25},
+    {"type": "reverb", "enabled": true, "preDelayMs": 60, "decaySec": 3.2, "hfDecayRatio": 0.4, "lowCutHz": 220, "highCutHz": 8000, "mix": 0.32, "width": 1.0, "wetOnly": false},
+    {"type": "limiter", "enabled": true, "ceilingDb": -1, "releaseMs": 100, "inputGainDb": 0, "lookaheadMs": 1.5, "truePeak": true}
+  ]
+}

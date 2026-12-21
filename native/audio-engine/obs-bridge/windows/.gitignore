@@ -1,0 +1,4 @@
+# 建置產物與紀錄（由 build-windows.ps1 產生）
+build-engine/
+out/
+logs/

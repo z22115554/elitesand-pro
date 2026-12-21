@@ -1,0 +1,27 @@
+airwindows (TapeDelay2) - source and provenance
+===============================================
+
+Project: airwindows (open-source audio plugins by Chris Johnson)
+License: MIT (upstream LICENSE, copied verbatim to LICENSE.txt)
+Upstream repository: https://github.com/airwindows/airwindows (no release tags; pinned by commit)
+Commit: 9ee15bc3f2d6461bdf2d7830c4544c71f300c341 (HEAD on 2026-11-27)
+Downloaded from:
+  https://raw.githubusercontent.com/airwindows/airwindows/9ee15bc3f2d6461bdf2d7830c4544c71f300c341/plugins/LinuxVST/src/TapeDelay2/TapeDelay2.h
+  .../TapeDelay2/TapeDelay2.cpp
+  .../TapeDelay2/TapeDelay2Proc.cpp
+  https://raw.githubusercontent.com/airwindows/airwindows/9ee15bc3f2d6461bdf2d7830c4544c71f300c341/LICENSE
+Download date: 2026-11-27
+
+SHA-256
+  TapeDelay2/TapeDelay2.h       f86a116b61ca2792cd5f17498e09cdafc1f21b0b6cf1d0bfb08eb6b855609f25
+  TapeDelay2/TapeDelay2.cpp     c9a8b6bf4f10b7eb9a2f1378d71b40f4a09b2a583ab51731ba346f0ade31d9e2
+  TapeDelay2/TapeDelay2Proc.cpp a822cba0eb1c6c9e3f8eb835ad220699d132ccca9c0facfbba800d7739605c6e
+  LICENSE                       b4f5719b00ba3fecf8c0ce651e843651bd80f08a10cf4cf1f00e673a5bcaf23b
+
+Location in this repository: native/audio-engine/third_party/airwindows/TapeDelay2/
+Modifications: none. The plugin sources expect the VST2 SDK's audioeffectx.h; the engine
+provides its own minimal replacement (native/audio-engine/dsp/airwindows_shim/audioeffectx.h,
+MPL-2.0, written for this project, no VST SDK code) and compiles the plugin inside a C++
+namespace in native/audio-engine/dsp/echo.cpp.
+Used by: native/audio-engine/dsp/echo.cpp (Echo effect).
+MSVC: plain C++; the shim defines _USE_MATH_DEFINES before <cmath> for M_PI.

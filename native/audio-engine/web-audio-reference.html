@@ -1,0 +1,58 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!doctype html>
+<meta charset="utf-8">
+<title>Elitesand Lab Web Audio reference</title>
+<h1>Elitesand Lab Web Audio reference</h1>
+<pre id="result" role="status">Rendering two offline buses…</pre>
+<script>
+'use strict';
+
+const sampleRate = 48000;
+const frames = 2 * sampleRate;
+const sources = [
+  { frequency: 440, gain: 1, toProgram: true },
+  { frequency: 880, gain: 0.22, toProgram: false },
+  { frequency: 220, gain: 0.43, toProgram: true },
+  { frequency: 1320, gain: 0.65, toProgram: true, window: [0.75, 1] },
+];
+
+async function render(programOnly) {
+  const context = new OfflineAudioContext(2, frames, sampleRate);
+  for (const source of sources) {
+    if (programOnly && !source.toProgram) continue;
+    const buffer = context.createBuffer(2, frames, sampleRate);
+    const left = buffer.getChannelData(0);
+    const right = buffer.getChannelData(1);
+    for (let i = 0; i < frames; ++i) {
+      const seconds = i / sampleRate;
+      if (source.window && (seconds < source.window[0] || seconds >= source.window[1])) continue;
+      left[i] = right[i] = Math.sin(2 * Math.PI * source.frequency * seconds) * 0.22;
+    }
+    const node = context.createBufferSource();
+    node.buffer = buffer;
+    const level = context.createGain();
+    level.gain.value = source.gain;
+    node.connect(level).connect(context.destination);
+    node.start();
+  }
+  const start = performance.now();
+  const rendered = await context.startRendering();
+  const elapsedMs = performance.now() - start;
+  const channel = rendered.getChannelData(0);
+  let peak = 0;
+  for (const sample of channel) peak = Math.max(peak, Math.abs(sample));
+  // Inspect the first half second before the effect source. Integer periods
+  // make the guide's isolation directly comparable to the native WAV.
+  let guideSum = 0;
+  for (let i = 0; i < sampleRate / 2; ++i) guideSum += channel[i] * Math.sin(2 * Math.PI * 880 * i / sampleRate);
+  return { elapsedMs, peak, guideAmplitude: 4 * Math.abs(guideSum) / sampleRate };
+}
+
+(async () => {
+  const program = await render(true);
+  const monitor = await render(false);
+  document.getElementById('result').textContent = JSON.stringify({ sampleRate, frames, program, monitor });
+})().catch((error) => {
+  document.getElementById('result').textContent = JSON.stringify({ error: String(error) });
+});
+</script>
