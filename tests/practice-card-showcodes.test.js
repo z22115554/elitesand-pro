@@ -36,7 +36,7 @@ async function setup(t) {
   const signed = async payload => ({ payload, signature: await sign(key,'card/' + JSON.stringify(payload)) });
   const code = (body=receipt) => post('show/code', body);
   const redeem = (value, token=owner) => post('show/redeem', {code:value}, token);
-  return { sql, owner, receipt, code, redeem, signed, cleanup: () => worker.scheduled(null,env) };
+  return { post, sql, owner, receipt, code, redeem, signed, cleanup: () => worker.scheduled(null,env) };
 }
 
 test('old signed audience receipt can show after cleanup, only once and only on original channel', { skip: !sqlite }, async t => {
@@ -90,4 +90,29 @@ test('show codes expire before scheduled cleanup, card, network and global budge
     assert.equal(sql.prepare("SELECT sum(n) n FROM counters WHERE scope LIKE 'show/%'").get().n,3);
   }
   assert.equal((await code()).status,200);
+});
+
+test('show results are channel scoped and a grade refusal leaves the proof valid', {skip:!sqlite}, async t => {
+  const {post,sql,owner,receipt,code}=await setup(t);
+  const ticket=(await (await code()).json()).code;
+  const state=async()=> (await post('show/status',receipt)).json();
+  const feedback=(s,user=owner)=>post('show/result',{code:ticket,state:s,position:2},user);
+  assert.equal((await post('show/redeem',{code:ticket,minGrade:'LR'},owner)).status,422);
+  assert.equal((await feedback('card','twitch:45')).status,200);
+  assert.equal((await state()).state,'pending');
+  assert.equal((await feedback('card')).status,200);
+  assert.equal((await state()).state,'card');
+  assert.equal((await post('show/redeem',{code:ticket},owner)).status,200);
+  await feedback('queued');
+  assert.equal((await state()).position,2);
+  // A long song outlasts the three-minute code. Playback can still finish,
+  // while the expired proof stays unusable for redemption.
+  sql.prepare('UPDATE show_codes SET expires=?').run(Date.now()-60000);
+  assert.equal((await post('show/redeem',{code:ticket},owner)).status,404);
+  await feedback('shown');
+  await feedback('queued');
+  assert.equal((await state()).state,'shown');
+  assert.equal((await post('show/status',{...receipt,signature:'b'.repeat(64)})).status,403);
+  sql.exec('UPDATE show_codes SET expires=1');
+  assert.equal((await post('show/status',receipt)).status,410);
 });

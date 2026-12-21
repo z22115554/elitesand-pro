@@ -1,0 +1,30 @@
+.pc-vault {
+  width: min(470px, calc(100vw - 28px));
+  max-height: calc(100dvh - 76px);
+  overflow: auto;
+  margin: auto;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  padding: 16px;
+  font-size: 13px;
+}
+.pc-vault::backdrop { background: rgb(0 0 0 / 56%); }
+.pc-vault fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.pc-vault-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pc-vault fieldset > .pc-vault-row:first-child { justify-content: space-between; }
+.pc-vault-summary { margin: 12px 0; }
+.pc-vault-summary dl { display: grid; gap: 4px 8px; grid-template-columns: 1fr auto; margin: 8px 0; }
+.pc-vault-summary dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.pc-vault-settings, .pc-vault-form { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+.pc-vault-form { display: grid; gap: 10px; }
+.pc-vault-form:empty, .pc-vault-summary:empty, .pc-vault-note:empty { display: none; }
+.pc-vault-form label { display: grid; align-items: center; grid-template-columns: 36% minmax(0,1fr); gap: 6px 14px; }
+.pc-vault-form .input { min-width: 0; width: 100%; }
+.pc-vault .btn { height: auto; min-height: 30px; white-space: normal; overflow-wrap: anywhere; }
+.pc-vault-note { margin-top: 10px; color: var(--accent); }
+.pc-vault-form label:has(input[type=checkbox]) { grid-template-columns: minmax(0,1fr) auto; }
+@media (max-width: 450px) {
+  .pc-vault-form label { grid-template-columns: minmax(0,1fr); }
+}

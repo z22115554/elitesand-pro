@@ -430,7 +430,7 @@
     const title = el('h3', '', t(dashboard ? 'drops.manage' : id ? 'drop' : 'shows.account'));
     if (dashboard) dialog.classList.add('pc-drop-manager');
     dialog.setAttribute('aria-label', title.textContent);
-    const back = makeBtn(t('back'), () => dialog.close(), 'btn btn-sm btn-ghost');
+    const back = makeBtn(dashboard ? window.I18n.t('common.close') : t('back'), () => dialog.close(), 'btn btn-sm btn-ghost');
     dialog.append(el('div', 'pc-controls-row', title, back), content);
     document.body.appendChild(dialog);
     let timer;
@@ -489,6 +489,11 @@
           active && makeBtn(t('dropEnd'), () => confirmStop(row.id), 'btn btn-sm btn-ghost')));
       }
       if (!history.childElementCount) history.append(el('p','pc-section-sub',t('drops.empty')));
+      const report = makeBtn(t('report.title'), () => window.PracticeCardReport.open(
+        { content, login, call, rpc, t, el, makeBtn, localTimeInput, start:data.streamStart,
+          back:() => renderManager(identity,login,data) }));
+      report.dataset.newFeature = 'practice-card-report';
+      controls.append(report);
       content.replaceChildren(identity, totals, controls);
       if (data.paused) content.append(el('strong','',t('drops.paused')));
       content.append(el('div','pc-controls-row',el('strong','',t('drops.history')),reload),history);
@@ -576,6 +581,11 @@
             data.artPool && el('span', 'pc-card-sub', t('art.publishing', { name: data.artPool.name, n: data.artPool.entries.length })),
             el('span', '', t('dropConsent')), el('label', 'pc-controls-row', t('dropLength'), select),
             el('label','pc-controls-row', t('drops.limit'), limit), publish);
+        } else if (data.full) {
+          content.append(el('strong','',t('drops.full')),makeBtn(t('drops.manage'),()=>{
+            dialog.close();
+            return manageDrop(null,true);
+          }));
         } else if (data.state === 'active') {
           const qr = el('img');
           qr.src = data.qr;
@@ -1124,7 +1134,7 @@
           owned: h.opened.length, unique: h.topByDesign.size, total: h.meta.catalogue.length,
         })),
       ),
-      el('div', 'pc-controls-row', ...(h.opened.length ? [search, gradeSel, sortSel, bestBtn] : []), manager),
+      el('div', 'pc-controls-row', ...(h.opened.length ? [search, gradeSel, sortSel, bestBtn] : []), manager, window.PracticeCardVault?.button()),
     ));
     window.NewBadges?.scan?.();
 
@@ -2640,7 +2650,7 @@
       else if (activePage === 'history') renderHistoryPage(body, engine, state, h);
       else if (activePage === 'profiles') renderProfilesPage(body, engine, state, h);
       else if (activePage === 'artpool') window.PracticeArtPool.render(body, engine, state, {
-        el, t, makeBtn, makeSelect, localTimeInput, notify, asset, rpc, upload, openTheatreRecord,
+        el, t, makeBtn, makeSelect, localTimeInput, notify, asset, rpc, upload, openTheatreRecord, manageDrop,
         reload: () => renderActivePage({ forceState: true }),
         edit(id) { editingPoolPortrait = true; editingProfileId = id; selectPage('profiles').catch(notify); },
       });
@@ -2706,7 +2716,11 @@
     playbackStarted() { generation++; closeTheatre(); },
   };
 
-  function sync() {
+  function sync(event) {
+    if (event?.action === 'restore' && viewActive && !theatreOpen) {
+      renderActivePage({ forceState:true }).catch(notify);
+      return;
+    }
     refreshSummary().catch(notify);
     if (viewActive) refreshFullState(true).catch(notify);
   }

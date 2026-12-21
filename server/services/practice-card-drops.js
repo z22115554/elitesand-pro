@@ -170,6 +170,31 @@ function createPublisher({
       if (token) await oauth('revoke', { token }).catch(() => {});
       return status();
     }
+    if (action === 'inventory' || action === 'report') {
+      if (!status().bound) reject(401, '請先綁定 Twitch 發卡帳號。');
+      const current = session;
+      if (input.login !== current.login) reject(409, '發卡帳號已變更，請重新整理。');
+      if (action === 'inventory') {
+        const pool = store.summary().settings.artPool;
+        if (!pool || input.pool !== pool.id) reject(409, '卡池已變更，請重新載入。');
+        const result = await remote(current, '/v1/manage/inventory', true, JSON.stringify({ pool: pool.id }));
+        if (result.pool !== pool.id || !Array.isArray(result.slots)) reject(502, '無法讀取庫存。');
+        const slots = new Map(result.slots.map(e => [e.slot, e]));
+        const stock = pool.entries.map(({profileId, limit}) => {
+          const entry = slots.get(require('node:crypto').createHash('sha256').update(profileId).digest('hex').slice(0,32));
+          if (entry && (limit !== entry.cap || !Number.isSafeInteger(entry.issued) || entry.issued < 0 ||
+              (limit && entry.issued > limit))) reject(409, '活動庫存與本機設定不一致，請更新卡池。');
+          return { profileId, limit, issued: entry?.issued ?? 0 };
+        });
+        return { pool: pool.id, stock, at: now() };
+      }
+      const { from, to } = input;
+      if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from >= to ||
+          from < now() - 30*86400000 - 300000 || to > now()+300000) reject(400,'請選擇最近 30 天內的時段。');
+      const report = await remote(current, '/v1/manage/report', true, JSON.stringify({from,to}));
+      if (!Array.isArray(report.songs) || !report.grades || !Number.isSafeInteger(report.claimed)) reject(502,'無法讀取戰報。');
+      return report;
+    }
     const management = ['history', 'stop', 'resume', 'end'].includes(action);
     if (!management && !['lookup', 'publish', 'close'].includes(action)) reject(404, '未知操作。');
     if (!status().bound) reject(401, '請先綁定 Twitch 發卡帳號。');
@@ -207,6 +232,7 @@ function createPublisher({
         !['active', 'closed', 'expired'].includes(data.state)) reject(502, '發卡服務回應異常。');
     const result = { state: data.state, expires: data.expires };
     if (result.state === 'active') {
+      if (data.full === true) return { ...result, full:true };
       result.url = endpoint + '/?drop=' + data.id;
       result.qr = await QRCode.toDataURL(result.url, { width: 360, margin: 4 });
     }
@@ -226,12 +252,12 @@ function createPublisher({
     return response.json();
   }
   function owner() { return status().bound ? session.issuer : null; }
-  async function redeem(code) {
+  async function redeem(code, minGrade = 'N') {
     const issuer = owner();
     if (!issuer) reject(401, '請先綁定發卡帳號。');
     const current = session;
     const response = await request(endpoint + '/v1/show/redeem', {
-      method: 'POST', body: JSON.stringify({ code }), redirect: 'error',
+      method: 'POST', body: JSON.stringify(minGrade === 'N' ? { code } : { code, minGrade }), redirect: 'error',
       headers: { Authorization: 'Bearer ' + current.token, 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(10000),
     });
@@ -242,6 +268,24 @@ function createPublisher({
     if (result.issuer !== issuer || owner() !== issuer) reject(403, '無法核對發卡頻道。');
     return result;
   }
-  return { handle, status, owner, redeem };
+  // Low-priority feedback has a separate local ceiling. A full queue or
+  // disabled chat cannot turn every incoming line into a Worker request.
+  const recent = [], tails = new Map();
+  function feedback(code, state, position = 0, seconds = 0, channel) {
+    if (!channel || owner() !== channel || !/^[A-HJ-NP-Z2-9]{8}$/.test(code)) return;
+    const t = now();
+    while (recent.length && recent[0] <= t - 60000) recent.shift();
+    const terminal = ['shown','removed','playing'].includes(state);
+    if (recent.length >= (terminal ? 30 : 12)) return;
+    recent.push(t);
+    const current = session;
+    const task = (tails.get(code) || Promise.resolve()).then(async () => {
+      if (current !== session) return;
+      await remote(current, '/v1/show/result', true, JSON.stringify({code,state,position,seconds}));
+    }).catch(() => {}).finally(() => { if (tails.get(code) === task) tails.delete(code); });
+    tails.set(code, task);
+    return task;
+  }
+  return { handle, status, owner, redeem, feedback };
 }
 module.exports = { createPublisher, editions };

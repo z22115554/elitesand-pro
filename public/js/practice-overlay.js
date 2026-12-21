@@ -100,10 +100,17 @@
     if (show.child) show.child.receive(message);
     else show.pending.set(message.kind, message);
   }
-  SocketClient.on('connection-change', connected => { if (!connected) clearCards(); });
+  SocketClient.on('connection-change', connected => { if (!connected) { clearCards(); window.PracticeCardReport?.clear(); } });
+  SocketClient.on('emergency:hide', () => window.PracticeCardReport?.clear());
   SocketClient.init('practice-overlay');
   SocketClient.on('practice:overlay', (message, ack) => {
     if (!message) return;
+    if (message.type === 'card-report') {
+      if (!show && message.report) window.PracticeCardReport?.present(message.report);
+      return;
+    }
+    if ((message.type === 'card-show' && message.message?.kind === 'start') ||
+        ['song','seek','clear'].includes(message.type) || message.clock?.playing) window.PracticeCardReport?.clear();
     if (message.type === 'card-show') return relay(message.message, ack);
     if (!show?.audience && ['song', 'clear', 'seek'].includes(message.type)) clearCards();
     if (show?.audience && message.type === 'frame' && message.clock?.playing) clearCards();

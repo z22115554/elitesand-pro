@@ -606,3 +606,136 @@ test('art pool deadline only shortens new links and expired campaigns cost no up
   const full = await (await send(now+3600000)).json();
   assert.ok(full.expires >= now+300000 && full.expires <= Date.now()+300000);
 });
+
+test('batch verification preserves order, bounds each batch, and never touches D1', async () => {
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const { signingKey, sign } = await import('../cloudflare/cards-worker/src/guard.mjs');
+  const worker = createWorker(assert.fail, assert.fail, () => {});
+  const env = { DB:{prepare:assert.fail}, CARD_SIGNING_KEY:'batch-test-only-'.repeat(3) };
+  const key = await signingKey(env);
+  const payload = { spec: { song:'測試' } };
+  const card = { payload, signature:await sign(key, 'card/' + JSON.stringify(payload)) };
+  const post = cards => worker.fetch(new Request(endpoint+'/v1/verify/batch', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({cards}),
+  }),env);
+  assert.equal((await post([])).status,400);
+  assert.equal((await post(Array(21).fill(card))).status,400);
+  assert.deepEqual((await (await post(Array(20).fill(card))).json()).valid, Array(20).fill(true));
+  assert.deepEqual((await (await post([card, {...card, payload:{}}, null, card])).json()).valid,[true,false,false,true]);
+});
+
+test('metadata, claims, backup, shows and dashboard each have distinct fixed budgets', async () => {
+  const { limit } = await import('../cloudflare/cards-worker/src/guard.mjs');
+  const groups = [];
+  const allow = { limit: () => ({success:true}) };
+  const env = {PUBLIC_HOST:'cards.example', PER_NETWORK:allow, CLAIMS:allow,
+    PER_LOCATION:{ limit: ({key}) => { groups.push(key); return {success:true}; } }};
+  for (const route of ['/drops/a','/drops/b','/drops/a/claim','/verify/batch','/show/code','/show/result',
+    '/show/redeem','/manage/stop','/manage/history','/publish/a']) {
+    await limit(new Request(endpoint+'/v1'+route,{method:route.endsWith('claim')?'POST':'GET'}),env);
+  }
+  assert.equal(groups[0],groups[1]);
+  assert.equal(new Set(groups).size,groups.length-1);
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const denied = await createWorker().fetch(new Request(endpoint+'/v1/verify/batch', {method:'POST'}),
+    {...env,PER_NETWORK:{limit:()=>({success:false})}});
+  assert.equal(denied.status,429);
+  assert.equal(denied.headers.get('Retry-After'),'60');
+});
+
+test('last admission invalidates active metadata, permits retry and distinguishes exhaustion from throttle', { skip: !sqlite }, async t => {
+  const { env, worker, post, claim } = await poolFixture(t);
+  const cache = new Map();
+  const saved = globalThis.caches;
+  globalThis.caches = {default:{
+    put: (key,res) => cache.set(key,res), match: key => cache.get(key)?.clone(), delete: key => cache.delete(key),
+  }};
+  t.after(() => { if (saved === undefined) delete globalThis.caches; else globalThis.caches=saved; });
+  const publishUrl = '/v1/publish/'+randomUUID();
+  const {id} = await (await post(publishUrl, {minutes:5,cards:poolCards(),claimLimit:1})).json();
+  const route = endpoint+'/v1/drops/'+id;
+  const meta = () => worker.fetch(new Request(route), env);
+  assert.equal((await (await meta()).json()).state,'active');
+  assert.equal(cache.size,1);
+  const receipt = await (await claim(id,'1'.repeat(32))).json();
+  assert.equal((await (await meta()).json()).state,'full');
+  const lookup = await worker.fetch(new Request(endpoint+publishUrl,{headers:{Authorization:'twitch:21'}}),env);
+  assert.equal((await lookup.json()).full,true);
+  const next = await worker.fetch(new Request(route+'/claim', {
+    method:'POST',headers:{'Content-Type':'application/json','X-Card-Status':'1'},
+    body:JSON.stringify({guest:'2'.repeat(32)}),
+  }),env);
+  assert.equal(next.status,409);
+  assert.deepEqual(await next.json(),{error:'full'});
+  assert.deepEqual(await (await claim(id,'1'.repeat(32))).json(),receipt);
+  assert.equal((await post('/v1/manage/end',{id})).status,200);
+  assert.equal((await meta()).status,410);
+  assert.equal((await (await meta()).json()).error,'closed');
+  const second = await (await post('/v1/publish/'+randomUUID(), {minutes:5,cards:poolCards()})).json();
+  const again = () => worker.fetch(new Request(endpoint+'/v1/drops/'+second.id),env);
+  assert.equal((await again()).status,200);
+  await post('/v1/manage/stop',{});
+  assert.equal((await again()).status,410);
+});
+
+test('issuer-only stock and reports preserve aggregate counts across retries, expiry and schema upgrades', { skip: !sqlite }, async t => {
+  const {env,publish,claim,post,guestFor} = await poolFixture(t);
+  const pool = 'b'.repeat(32), cards = poolCards(), grade=cards[0].spec.grade;
+  const from = Date.now()-1000, to = Date.now()+60000;
+  const a = await (await publish(cards)).json(), b = await (await publish(cards)).json();
+  await publish(cards,'twitch:55');
+  const rare = await guestFor(a.id,true);
+  for(const [id,g] of [[a.id,rare],[a.id,rare],[a.id,await guestFor(a.id,false)],[b.id,await guestFor(b.id,true)]]) {
+    assert.equal((await claim(id,g)).status,200);
+  }
+  const inventory = channel => post('/v1/manage/inventory',{pool},channel).then(r=>r.json());
+  const report = channel => post('/v1/manage/report',{from,to},channel).then(r=>r.json());
+  const stock = await inventory();
+  assert.deepEqual(stock.slots.sort((x,y)=>x.cap-y.cap),[
+    {slot:'0'.repeat(32),cap:0,issued:1},{slot:'1'.repeat(32),cap:2,issued:2},
+  ]);
+  assert.ok((await inventory('twitch:55')).slots.every(s=>s.issued===0));
+  const stats = await report();
+  assert.equal(stats.events,2);
+  assert.equal(stats.claimed,3);
+  assert.equal(stats.grades[grade],3);
+  assert.deepEqual(stats.songs,[{song:cards[0].spec.song,claimed:3,events:2}]);
+  assert.equal(stats.hidden,2);
+  assert.equal(stats.limited,2);
+  assert.equal(stats.partial,false);
+  assert.equal((await report('twitch:55')).claimed,0);
+  assert.equal((await post('/v1/manage/report',{from:0,to})).status,400);
+  assert.equal((await post('/v1/manage/inventory',{pool:'bad'})).status,400);
+  env.sql.exec("DELETE FROM redemptions; UPDATE drops SET payload='[]';");
+  env.sql.exec(fs.readFileSync(path.join(__dirname,'../cloudflare/cards-worker/schema.sql'),'utf8'));
+  assert.deepEqual(await report(),stats);
+  assert.deepEqual((await inventory()).slots.sort((x,y)=>x.cap-y.cap),stock.slots);
+  env.sql.exec('DELETE FROM drop_metrics');
+  assert.equal((await report()).partial,true);
+});
+
+test('additive migration keeps prior drops, signatures, current stock and download tickets', { skip: !sqlite }, async t => {
+  const {env,publish,claim,post,guestFor} = await poolFixture(t);
+  const source = fs.readFileSync(path.join(__dirname,'../cloudflare/cards-worker/schema.sql'),'utf8');
+  const split = source.indexOf('-- Additive upgrade');
+  assert.ok(split>0);
+  const old = new sqlite.DatabaseSync(':memory:');
+  t.after(()=>old.close());
+  old.exec(source.slice(0,split));
+  env.DB.prepare = query => {
+    const stmt = old.prepare(query);
+    return { bind(...args) { return { first:()=>stmt.get(...args), run:()=>stmt.run(...args) }; } };
+  };
+  const {id} = await (await publish(poolCards())).json();
+  const guest = await guestFor(id,true);
+  const receipt = await (await claim(id,guest)).json();
+  assert.equal(receipt.payload.spec.variant.number,1);
+  old.exec(source.slice(split));
+  old.exec(source.slice(split));
+  assert.equal((await (await post('/v1/verify',receipt)).json()).valid,true);
+  assert.deepEqual(await (await claim(id,guest)).json(),receipt);
+  assert.equal((await (await claim(id,await guestFor(id,true))).json()).payload.spec.variant.number,2);
+  const summary = await (await post('/v1/manage/report',{from:Date.now()-60000})).json();
+  assert.equal(summary.claimed,2);
+  assert.equal(summary.partial,true);
+});

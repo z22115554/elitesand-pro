@@ -54,7 +54,7 @@ function restoreArtPool(pool, profiles, limits = {}) {
       removed.push({ profileId, weight: 10, minGrade: 'N', series: 'all', hidden: false, limit: limits[profileId] });
     }
   }
-  return { ...pool, paused: pool.paused === true, removed };
+  return { ...pool, revision: pool.revision ?? 0, paused: pool.paused === true, removed };
 }
 
 function validateArtPool(input, current, profiles) {
@@ -90,7 +90,7 @@ function validateArtPool(input, current, profiles) {
     fail('至少保留一套全系列、N 起、不隱藏且不限量的形象。');
   }
   const removed = [...previous.values()].filter(e => !seen.has(e.profileId));
-  return { id, name, startAt, endAt, entries, paused: input.id ? current.paused : false, removed };
+  return { id, revision: (current?.revision ?? 0) + 1, name, startAt, endAt, entries, paused: input.id ? current.paused : false, removed };
 }
 
 // Node 20 has no built-in SQLite. Keep using a fallback library if it already
@@ -110,6 +110,7 @@ function openStorage(dir, sqlite) {
     };
     return {
       load: () => json,
+      merge: (meta, added) => write({ ...json, meta, records: [...json.records, ...added] }),
       saveMeta: meta => write({ ...json, meta }),
       insert: card => write({ ...json, records: [...json.records, card] }),
       reveal: id => write({ ...json, records: json.records.map(c => c.id === id ? { ...c, opened: true } : c) }),
@@ -133,6 +134,15 @@ function openStorage(dir, sqlite) {
         records: db.prepare('SELECT data, opened FROM packs ORDER BY rowid').all()
           .map(row => ({ ...JSON.parse(row.data), opened: !!row.opened })),
       }),
+      merge(meta, added) {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          set.run(JSON.stringify(meta));
+          for (const card of added) add.run(card.id, card.eventId, JSON.stringify(card));
+          for (const card of added) if (card.opened) open.run(card.id);
+          db.exec('COMMIT');
+        } catch (err) { db.exec('ROLLBACK'); throw err; }
+      },
       saveMeta: meta => set.run(JSON.stringify(meta)),
       insert: card => add.run(card.id, card.eventId, JSON.stringify(card)),
       reveal: id => open.run(id),
@@ -186,10 +196,18 @@ function createPracticeCards({
   }
   function update(patch = {}) {
     const next = { ...settings };
+    if (patch.artPoolPaused !== undefined || patch.artPool !== undefined) {
+      const revision = next.artPool?.revision ?? 0;
+      if ((patch.artPoolRevision !== undefined && patch.artPoolRevision !== revision) ||
+          (patch.artPool?.revision !== undefined && patch.artPool.revision !== revision) ||
+          (patch.artPoolId !== undefined && patch.artPoolId !== (next.artPool?.id ?? '') && patch.artPoolRevision !== undefined)) {
+        fail('立繪卡池已變更，請重新整理。', 'POOL_CONFLICT');
+      }
+    }
     if (patch.artPoolPaused !== undefined) {
       if (!next.artPool || typeof patch.artPoolPaused !== 'boolean') fail('請確認立繪卡池的暫停設定。');
       if (patch.artPoolId !== undefined && patch.artPoolId !== next.artPool.id) fail('立繪卡池已變更，請重新整理。');
-      next.artPool = { ...next.artPool, paused: patch.artPoolPaused };
+      next.artPool = { ...next.artPool, revision: next.artPool.revision + 1, paused: patch.artPoolPaused };
       persist(next);
       return structuredClone(settings);
     }
@@ -261,7 +279,7 @@ function createPracticeCards({
     // Historical prints reference immutable assets, never this editable profile.
     const next = { ...settings };
     if (next.profileId === id) next.profileId = '';
-    if (next.artPool) next.artPool = { ...next.artPool, removed: next.artPool.removed.filter(e => e.profileId !== id) };
+    if (next.artPool) next.artPool = { ...next.artPool, revision: next.artPool.revision + 1, removed: next.artPool.removed.filter(e => e.profileId !== id) };
     persist(next, profiles.filter(p => p.id !== id));
     return true;
   }
@@ -414,7 +432,19 @@ function createPracticeCards({
     }
     fail('本機缺少原卡立繪。');
   }
-  return { state, summary, update, issue, open, get, showCard, saveProfile, removeProfile, putAsset, assetPath, close: storage.close };
+  const vault = require('./practice-card-vault').createVault({
+    dir, rules, now, putAsset, assetPath, validateArtPool, defaults: SETTINGS_DEFAULT,
+    snapshot: () => ({ settings, profiles, records: [...byId.values()] }),
+    merge(next, list, added) {
+      const pool = next.artPool;
+      const artLimits = pool ? Object.fromEntries([...pool.entries, ...pool.removed].map(e => [e.profileId, e.limit])) : {};
+      storage.merge({ settings: next, profiles: list, artLimits }, added);
+      settings = next;
+      profiles = list;
+      for (const card of added) remember(card);
+    },
+  });
+  return { state, summary, update, issue, open, get, showCard, saveProfile, removeProfile, putAsset, assetPath, vault, close: storage.close };
 }
 
 let shared;

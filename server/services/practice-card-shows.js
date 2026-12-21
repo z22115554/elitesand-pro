@@ -38,8 +38,15 @@ const viewerKey = ({channelId, userId}) => createHash('sha256').update(channelId
 // The controller only decides admission. All scheduling, preemption and timekeeping
 // belong here. An OBS acknowledgement means the card has actually finished loading.
 function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedule = setTimeout, cancel = clearTimeout,
-  journal, reload = ({spec}) => ({spec}),
+  feedback = () => {}, history, journal, reload = ({spec}) => ({spec}),
   owner, redeem, playing, present, stop, online, stream = () => null, readyToShow = () => {}, changed = () => {} }) {
+  // Only completed presentations count. Retain a bounded local ledger,
+  // without audience identifiers, codes, titles, or artwork.
+  const completed = (history?.load()?.entries || []).filter(e => e?.at >= now()-30*86400000);
+  function outcome(item, state, position = 0, seconds = 0) {
+    if (disposed || !item?.code) return;
+    try { Promise.resolve(feedback(item.code,state,position,seconds,item.channel)).catch(() => {}); } catch {}
+  }
   let settings = sanitize(defaults, initial);
   let paused = false, active = null, wake, revision = 0, lastOwner = owner();
   let after = 0, cooldown = 0, lastBlocked = false;
@@ -128,6 +135,13 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
   }
   const settling = new Set();
   function settle(item, success) {
+    outcome(item, success ? 'shown' : 'removed');
+    if (success) {
+      const at = now();
+      completed.push({ at, channel: lastOwner });
+      while (completed.length > 50000 || completed[0]?.at < at-30*86400000) completed.shift();
+      try { history?.save({ entries:completed }); } catch { log.warn('無法更新秀卡次數'); }
+    }
     if (!item.settle) return;
     const task = Promise.resolve().then(() => item.settle(success))
       .catch(() => log.warn('秀卡點數需人工確認')).finally(() => settling.delete(task));
@@ -159,6 +173,7 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     active.visible = true;
     active.until = now() + active.duration;
     readyToShow(session);
+    outcome(active.item, 'playing');
     tick();
   }
   function tick() {
@@ -266,14 +281,21 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     if (active?.item.viewer === viewer || queue.some(x => x.viewer === viewer)) return 'duplicate';
     return null;
   }
+  function refusal(input, why) {
+    if (owner() && owner() === 'twitch:' + input.channelId && !codes.has(input.code)) {
+      const seconds = why === 'cooldown' ? Math.min(3600,Math.max(0,Math.ceil((Math.max(cooldown, users.get(viewerKey(input)) || 0)-now())/1000))) : 0;
+      outcome({code:input.code,channel:owner()}, why, 0, seconds);
+    }
+    return reject(why);
+  }
   async function submit(input) {
     const { userId, code } = input;
     if (typeof code !== 'string' || !/^[A-HJ-NP-Z2-9]{8}$/.test(code)) return reject('code');
     if (typeof userId !== 'string' || typeof input.channelId !== 'string') return reject('identity');
     tick();
     const denial = gate(input);
-    if (denial) return reject(denial);
-    if (queue.length + Number(!!active) + pending.size >= settings.maxQueue) return reject('full');
+    if (denial) return refusal(input,denial);
+    if (queue.length + Number(!!active) + pending.size >= settings.maxQueue) return refusal(input,'full');
     if (pending.has(userId) || codes.has(code)) return reject('duplicate');
     // Budget invalid attempts too. Do not turn chat spam into Worker requests.
     const t = now();
@@ -285,26 +307,32 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     pending.add(userId);
     codes.add(code);
     const version = revision;
+    const ref = {code,channel:owner()};
+    const fail = why => { outcome(ref, why === 'shown' ? 'repeated' : why); return reject(why); };
     try {
-      const card = await redeem(code);
-      if (revision !== version || gate(input)) return reject('changed');
+      const card = await redeem(code, settings.minGrade);
+      if (revision !== version || gate(input)) return fail('changed');
       const s = card?.spec;
       if (s?.source !== 'audience' || s.sample !== false || !/^[a-f0-9]{32}$/.test(s.mintId)
-          || grades.indexOf(s.grade) < grades.indexOf(settings.minGrade)) return reject('card');
-      if (settings.once && (seen.has(s.mintId) || active?.item.mint === s.mintId || queue.some(x => x.mint === s.mintId))) return reject('shown');
+          || grades.indexOf(s.grade) < grades.indexOf(settings.minGrade)) return fail('card');
+      if (settings.once && (seen.has(s.mintId) || active?.item.mint === s.mintId || queue.some(x => x.mint === s.mintId))) return fail('shown');
       // Once admitted the proof has already been consumed. Long songs do not expire tickets.
       const viewer = viewerKey(input);
       users.set(viewer, now() + settings.personalSeconds * 1000);
-      queue.push({ id: randomUUID(), mint: s.mintId, card, viewer, source: input.source, settle: input.settle,
+      queue.push({ ...ref, id: randomUUID(), mint: s.mintId, card, viewer, source: input.source, settle: input.settle,
         displayName: String(input.displayName || '').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, '').slice(0,40),
         song: s.song, grade: s.grade, approved: !settings.confirm });
+      outcome(ref, settings.confirm ? 'approval' : playing() ? 'singing' : !online() ? 'offline' : 'queued', queue.length);
       tick();
       return { ok: true };
-    } catch { return reject('invalid'); }
+    } catch (e) { return fail(e.status === 422 ? 'card' : 'invalid'); }
     finally { pending.delete(userId); codes.delete(code); }
   }
   if (saved) tick();
   return {
+    refusal,
+    countShows: (from,to) => completed.filter(e => e.channel === owner() && e.at >= from && e.at < to).length,
+    sessionStart: () => stream() || null,
     matchesChannel: id => owner() === 'twitch:' + id,
     settings: () => ({ ...settings }), snapshot, update, action, submit, tick,
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
@@ -332,7 +360,9 @@ function installCardShows(deps) {
     validate: s => s && typeof s.enabled === 'boolean' });
   const journal = createJsonStore({ file: path.join(dataDir, 'practice-card-queue.json'), label: '秀卡佇列', logger: log,
     mode: 0o600, retainPreviousBackup: false });
-  installed = createCardShows({ ...deps, initial: store.load(), save: s => store.save(s), journal,
+  const history = createJsonStore({file:path.join(dataDir,'practice-show-totals.json'),label:'秀卡計數',logger:log,
+    defaultValue:()=>({entries:[]}),validate:x=>Array.isArray(x?.entries)});
+  installed = createCardShows({ ...deps, history, initial: store.load(), save: s => store.save(s), journal,
     reload: data => require('./practice-cards').getPracticeCards().showCard(data) });
   return installed;
 }

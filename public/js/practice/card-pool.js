@@ -53,7 +53,10 @@
     const profiles = state.profiles || [];
     const saved = state.settings.artPool || null;
     const version = JSON.stringify(editable(saved));
-    if (!draft || baseline !== version) {
+    // A background refresh or a trip to another tab must not erase unsaved input.
+    const conflicted = draft && baseline !== version && JSON.stringify(draft) !== baseline
+      && JSON.stringify(draft) !== JSON.stringify(blank());
+    if (!draft || (baseline !== version && !conflicted)) {
       baseline = version;
       removed.clear();
       draft = saved ? structuredClone(editable(saved)) : blank();
@@ -87,21 +90,56 @@
     notes.setAttribute('role', 'status');
     const rates = new Map();
     const trial = el('div', 'pc-art-trial pc-controls-row');
-    const matches = () => eligible(draft.entries, grades, trialGrade, trialSeries);
+    let inventory = null;
+    const balance = row => {
+      const item = inventory?.counts.get(row.profileId);
+      return row.limit ? Math.max(0,row.limit - (item?.issued || 0)) : Infinity;
+    };
+    const matches = () => eligible(draft.entries, grades, trialGrade, trialSeries).filter(row => balance(row) > 0);
+    const simulateRemaining = (rows, n) => simulate(rows.map(e => ({...e, limit: e.limit ? balance(e) : 0})), n);
+    const inventoryNotice = el('div','pc-section-sub pc-controls-row');
+    inventoryNotice.setAttribute('role','status');
+    async function loadInventory() {
+      async function call(action, body) {
+        const resp = await PinAuth.fetchWithPin('/api/practice-cards/drop/' + action, {
+          method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+        });
+        const data = await resp.json();
+        if(!resp.ok) throw Error(data.error || t('failed'));
+        return data;
+      }
+      const account = await call('status',{});
+      if(!account.bound) return helpers.manageDrop(null);
+      const {pool,stock,at} = await call('inventory',{login:account.login, pool:saved.id});
+      if(!group.isConnected || draft.id!==pool) return;
+      inventory = { counts:new Map(stock.map(v=>[v.profileId,v])) };
+      inventoryNotice.replaceChildren(el('span','',tr('asOf',{ login:account.login, time:new Date(at).toLocaleTimeString() })),
+        makeBtn(tr('resetStock'),()=>{
+          inventory = null;
+          inventoryNotice.replaceChildren();
+          refresh();
+        }, ghost));
+      refresh();
+    }
     const total = list => list.reduce((s, r) => s + r.weight, 0);
     const fmt = value => Number(value.toFixed(2)) + '%';
     function refresh(n = 0) {
       const list = matches();
       const sum = total(list);
-      const simulated = n ? simulate(list, n) : null;
+      const simulated = n ? simulateRemaining(list, n) : null;
       for (const row of draft.entries) {
         const rate = list.includes(row) && sum ? row.weight / sum : 0;
-        const { percent, bar, result } = rates.get(row);
+        const { percent, bar, result, stats } = rates.get(row);
+        const unit = inventory?.counts.get(row.profileId);
+        stats.textContent = !unit ? '' : tr('issued',{ n:unit.issued }) + ' · ' +
+          (unit.limit ? (balance(row) ? tr('remaining',{n:balance(row)}) : tr('soldOut')) : tr('infinite'));
+        stats.classList.toggle('pc-empty-stock',!!unit && !balance(row));
         percent.textContent = rate ? fmt(rate * 100) : '—';
         bar.style.width = rate * 100 + '%';
         result.textContent = n ? String(simulated.get(row.profileId) || 0) + ' / ' + n : '';
       }
-      notes.textContent = n ? tr('simulated', { n }) : tr('oddsHint');
+      notes.textContent = inventory ? (n ? tr('liveSim', {n}) : tr('liveOdds'))
+        : n ? tr('simulated', { n }) : tr('oddsHint');
     }
 
     function valid() {
@@ -115,7 +153,7 @@
     async function tryOne() {
       if (!valid()) return;
       const list = matches();
-      const counts = simulate(list, 1);
+      const counts = simulateRemaining(list, 1);
       const row = list.find(e => counts.get(e.profileId));
       const p = profile(row);
       const designs = meta.catalogue.filter(d => String(d.b) === trialSeries);
@@ -208,7 +246,8 @@
         const percent = el('strong','');
         const bar = el('span','');
         const result = el('small','pc-card-sub');
-        rates.set(row, { percent, bar, result });
+        const stats = el('small','pc-art-stock');
+        rates.set(row, { percent, bar, result, stats });
         const remove = makeBtn(tr('remove'), () => {
           const index = draft.entries.indexOf(row);
           removed.set(row.profileId, { row, index });
@@ -220,6 +259,7 @@
         const editButton = p && makeBtn(tr('edit'), () => edit(p.id), ghost);
         if (editButton) editButton.dataset.profileId = p.id;
         const stock = field(tr('limit'), limit);
+        stock.append(stats);
         stock.classList.add('pc-art-limit');
         rows.append(el('div','pc-art-row',
           el('div','pc-art-person', pic, el('div','', title, editButton)),
@@ -230,13 +270,30 @@
       refresh();
       markChanges();
     }
+    function showConflict(current) {
+      confirm.hidden=false;
+      confirm.replaceChildren(el('span','',tr('conflict')),makeBtn(tr('loadLatest'),()=>{
+        draft=null;return reload();
+      }),makeBtn(tr('preserve'),()=>{
+        const copy = structuredClone(draft);
+        draft = {...copy,id:'',name:'',startAt:'',endAt:''};
+        baseline = JSON.stringify(editable(current || null));
+        return reload();
+      }));
+      confirm.scrollIntoView({block:'nearest'});
+    }
     const saving = async patch => {
+      if (conflicted) return showConflict(saved);
       group.inert = header.inert = true;
       try {
-        await rpc('update', patch);
+        await rpc('update', { ...patch, artPoolId:saved?.id || '', artPoolRevision:saved?.revision ?? 0 });
         if (patch.artPool) draft = null;
         notify(tr(patch.artPool ? 'saved' : patch.artPoolPaused ? 'off' : 'resumed'), 'success');
         if (group.isConnected) await reload();
+      } catch (err) {
+        const current = (await rpc('summary')).settings.artPool;
+        if (current?.id === saved?.id && current?.revision === saved?.revision) throw err;
+        showConflict(current);
       } finally { group.inert = header.inert = false; }
     };
     const confirm = el('div','pc-confirm-inline');
@@ -276,7 +333,7 @@
     }
     actions.append(changes);
     const newPool = makeBtn(tr('new'), () => ask('reset', reset), ghost);
-    const duplicate = saved && draft.id ? makeBtn(tr('duplicate'), () => {
+    const duplicate = saved && draft.id && !conflicted ? makeBtn(tr('duplicate'), () => {
       draft = { ...structuredClone(draft), id: '', name: '', startAt: '', endAt: '' };
       return reload();
     }) : null;
@@ -292,11 +349,17 @@
     group.append(el('div','pc-art-info',field(tr('name'), name),field(t('periodStart'), start),field(t('periodEnd'), end)),
       el('div','pc-card-sub',tr('window')), choices, rows, el('div','pc-card-sub',tr('capHint')),
       trial, notes, el('div', 'pc-art-actions', actions, confirm));
+    const query = saved && draft.id && !conflicted ? makeBtn(tr('inventory'),loadInventory) : null;
+    if (query) {
+      query.dataset.newFeature = 'practice-card-inventory';
+      trial.before(inventoryNotice);
+    }
     const header = el('div','pc-section-head', el('div','pc-section-title-group',el('h3','pc-section-title',tr('title')),
       el('p','pc-section-sub',saved && !draft.id ? tr('draft') + ' · ' + status : status)),
-      el('div','pc-controls-row',revert, duplicate, newPool));
+      el('div','pc-controls-row',query, revert, duplicate, newPool));
     root.append(header, group);
     renderRows();
+    if (conflicted) showConflict(saved);
     document.dispatchEvent(new CustomEvent('practice-cards:pool-ready'));
   }
   window.PracticeArtPool = { render, compose, simulate, eligible };

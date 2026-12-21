@@ -154,6 +154,7 @@ test('portrait upload and management require PIN, OBS image uses the existing so
     get(path, guard) { guards['GET ' + path] = guard; },
   });
   assert.deepEqual(guards, {
+    'POST /api/practice-cards/vault/:action': requirePin,
     'POST /api/practice-cards/portrait': requirePin,
     'POST /api/practice-cards/drop/:action': requirePin,
     'GET /api/practice-cards/portrait/:assetId': requirePin,

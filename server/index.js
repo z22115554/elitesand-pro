@@ -710,6 +710,7 @@ const socketApi = socketHandler(io, {
 });
 const { setLiveSafetyLock, finishProtectedShutdown } = require('./services/live-safety-runtime');
 setLiveSafetyLock(socketApi.liveSafety);
+app.locals.cardVaultChanged = () => require('./utils/socket-broadcast').emitToControlClients(io, 'practice-card:changed', { action: 'restore' });
 app.locals.isPlaybackActive = () => socketApi.isPlaybackActive();
 
 // ─── Twitch：本機 Device Code Flow + EventSub WebSocket ───

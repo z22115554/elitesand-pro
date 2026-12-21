@@ -27,11 +27,24 @@ function layoutOf(settings, override) {
 }
 
 function mountPracticeCardRoutes(app, store = getPracticeCards, drops = publisher) {
+  require('./practice-card-vault').mountVault(app, store);
   app.post('/api/practice-cards/drop/:action', requirePin, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!req.is('application/json')) return res.sendStatus(415);
     try {
-      return res.json(await drops.handle(req.params.action, req.body || {}, store()));
+      const data = await drops.handle(req.params.action, req.body || {}, store());
+      const shows = getCardShows();
+      if (req.params.action === 'history') data.streamStart = shows?.sessionStart?.();
+      if (req.params.action === 'report') {
+        const { from, to } = req.body;
+        data.shows = shows?.countShows?.(from,to) ?? 0;
+        data.performances = store().state().records.filter(row => {
+          const at = Date.parse(row.createdAt);
+          return at >= from && at < to;
+        }).length;
+        data.reportId = shows?.cacheReport?.(data);
+      }
+      return res.json(data);
     } catch (err) {
       return res.status(err.status || 502).json({ error: err.status ? err.message : '觀眾發卡服務無法連線。' });
     } finally { getCardShows()?.tick(); }
@@ -118,7 +131,8 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
   let rendering;
   const shows = install({
     owner: () => drops.owner(),
-    redeem: async code => store().showCard(await drops.redeem(code)),
+    redeem: async (code, grade) => store().showCard(await drops.redeem(code, grade)),
+    feedback: (...args) => drops.feedback?.(...args),
     playing: () => {
       const p = ctx.playState;
       // Pause retains currentTrackStarted. A new loaded-but-unstarted song is a gap.
@@ -151,6 +165,35 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
       emitShow(io, { kind: 'stop', session });
     },
   });
+  // The OBS message comes from a recent authenticated report, never from
+  // client-supplied artwork, paths or arbitrary controller HTML.
+  const reports = new Map();
+  shows.cacheReport = data => {
+    const id = require('node:crypto').randomUUID();
+    const { from, to, claimed, events, hidden, limited, partial, performances, shows: count } = data;
+    // Only project titles tied for the most claims. A zero-claim drop has no winner.
+    const highest = data.songs.reduce((n, row) => Math.max(n, row.claimed), 0);
+    const songs = claimed && highest > 0 ? data.songs
+      .filter(row => row.claimed === highest)
+      .map(row => ({song:String(row.song || '').slice(0,120), claimed:highest})) : [];
+    const summary = { from, to, claimed, events, hidden, limited, partial, performances, shows:count,
+      grades:{LR:data.grades.LR || 0}, songs };
+    reports.set(id,{ summary, owner:drops.owner(), at: Date.now() });
+    if (reports.size > 8) reports.delete(reports.keys().next().value);
+    return id;
+  };
+  shows.projectReport = id => {
+    const report = reports.get(id);
+    if (!report || !report.owner || report.owner !== drops.owner() || Date.now()-report.at > 600000)
+      throw Error('請重新產生戰報。');
+    if (!sources.size) throw Error('請先連接 OBS 練唱來源。');
+    const p = ctx.playState;
+    if (p.rendererRecoveryPending || p.isPlaying || p.emergencyHide || (p.currentTrack && p.currentTrackStarted)
+        || ctx.playerMode?.isActive?.() || rendering || active.get(io))
+      throw Error('請在演唱與秀卡結束後再播放戰報。');
+    for (const socket of sources) socket.emit(EVENT,{type:'card-report',report:report.summary});
+    return true;
+  };
   shows.syncLayout = layout => {
     if (rendering) emitShow(io, { kind: 'layout', session: rendering.session, layout });
   };
@@ -178,6 +221,7 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
     });
   }
   if (shows) {
+    add('project-report', (_, {id}) => shows.projectReport(id));
     add('show-state', () => shows.snapshot());
     add('show-update', (_, patch) => shows.update(patch));
     add('show-action', (_, action) => shows.action(action));

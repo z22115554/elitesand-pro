@@ -1626,7 +1626,7 @@ html.electron-shell .pc-theatre {
 .pc-art-person .btn { padding: 0; border: 0; height: 24px; font-size: 11px; }
 .pc-art-picture { width: 50px; height: 60px; border-radius: var(--r-md); background: var(--bg-raised); border: 1px solid var(--border); }
 .pc-art-name { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pc-art-rate { display: grid; gap: 5px; font: 13px var(--font-mono); color: var(--accent); }
+.pc-art-rate { display: grid; gap: 5px; font: 13px var(--font-mono); color: var(--accent-ink); }
 .pc-art-rate small:empty { display: none; }
 .pc-art-meter { height: 4px; background: var(--border-strong); border-radius: 2px; overflow: hidden; }
 .pc-art-meter span { display: block; height: 100%; background: var(--accent); }
@@ -1643,3 +1643,11 @@ html.electron-shell .pc-theatre {
   .pc-art-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .pc-art-tools select.input { min-width: 0; }
 }
+
+.pc-report-output { display:grid; gap:12px; min-width:0; }
+.pc-report-image { width:100%; height:auto; display:block; border-radius:var(--r-md); }
+.pc-report-range { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr)); gap:12px; }
+.pc-report-range input { width:100%; min-width:0; }
+.pc-art-stock { display:block; font:11px/1.4 var(--font-mono); white-space:normal; }
+.pc-art-stock:empty,.pc-art-editor > .pc-section-sub:empty { display:none; }
+.pc-art-stock.pc-empty-stock { color:var(--accent-ink); }

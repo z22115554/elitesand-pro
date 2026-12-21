@@ -256,10 +256,10 @@ test('art pool validates the whole patch and keeps audience limits fixed across 
   const revised = s.update({ artPool: saved }).artPool;
   assert.equal(revised.id, saved.id);
   assert.equal(revised.entries[0].weight, 1);
-  s.update({ artPool: { ...saved, entries: [normal] } });
+  const reduced = s.update({ artPool: { ...revised, entries: [normal] } }).artPool;
   const restored = c.reopen();
-  assert.throws(() => restored.update({ artPool: { ...saved, entries: [normal, { ...rare, limit: 0 }] } }), /限量/);
-  assert.throws(() => restored.update({ artPool: { ...saved, entries: [normal, { ...rare, limit: 5 }] } }), /限量/);
+  assert.throws(() => restored.update({ artPool: { ...reduced, entries: [normal, { ...rare, limit: 0 }] } }), /限量/);
+  assert.throws(() => restored.update({ artPool: { ...reduced, entries: [normal, { ...rare, limit: 5 }] } }), /限量/);
   const fresh = restored.update({ artPool: { ...pool, entries: [normal, { ...rare, limit: 5 }] } }).artPool;
   assert.notEqual(fresh.id, saved.id);
   assert.throws(() => restored.update({ artPool: saved }), /已變更/);
@@ -337,7 +337,7 @@ for (const backend of ['default', 'json']) {
     assert.throws(() => s.update({ artPoolPaused: 'false' }), { code: 'INVALID' });
     assert.throws(() => s.update({ artPoolPaused: true, artPoolId: 'stale' }), { code: 'INVALID' });
     const paused = s.update({ artPoolPaused: true, artPool: null, enabled: false, singer: '草稿' });
-    assert.deepEqual(paused, { ...initial, artPool: { ...initial.artPool, paused: true } });
+    assert.deepEqual(paused, { ...initial, artPool: { ...initial.artPool, revision: initial.artPool.revision + 1, paused: true } });
     const restored = c.reopen();
     assert.deepEqual(restored.summary().settings, paused);
     const plain = restored.issue(take('paused')).card;
@@ -345,10 +345,10 @@ for (const backend of ['default', 'json']) {
     assert.equal(plain.spec.variant, undefined);
     assert.equal(plain.artPool, undefined);
     assert.deepEqual(restored.issue(take('sealed')), { card: sealed, reused: true });
-    const revised = restored.update({ artPool: { ...initial.artPool, name: '修訂' } }).artPool;
+    const revised = restored.update({ artPool: { ...paused.artPool, name: '修訂' } }).artPool;
     assert.equal(revised.paused, true);
     assert.throws(() => restored.update({ artPool: { ...revised, entries: [normal, { ...rare, limit: 3 }] } }), /限量/);
-    assert.deepEqual(restored.update({ artPoolPaused: false }).artPool, { ...revised, paused: false });
+    assert.deepEqual(restored.update({ artPoolPaused: false }).artPool, { ...revised, revision: revised.revision + 1, paused: false });
     const active = c.reopen();
     const resumed = active.issue(take('resumed')).card;
     assert.equal(resumed.artPool.id, sealed.artPool.id);
@@ -356,7 +356,7 @@ for (const backend of ['default', 'json']) {
     assert.deepEqual(active.open(sealed.id), { ...sealed, opened: true });
     assert.deepEqual(active.get(plain.id), plain);
     active.update({ artPoolPaused: true });
-    const fresh = active.update({ artPool: { ...revised, id: '' } }).artPool;
+    const fresh = active.update({ artPool: { ...active.summary().settings.artPool, id: '' } }).artPool;
     assert.notEqual(fresh.id, revised.id);
     assert.equal(fresh.paused, false);
   });
@@ -368,10 +368,12 @@ for (const backend of ['default', 'json']) {
     const saved = s.update({ enabled: true, artPool: { ...pool, removed: [rare] } }).artPool;
     assert.deepEqual(saved.removed, []);
     const draft = { ...saved, entries: [normal], removed: [{ ...rare, limit: 0, hidden: false }] };
-    s.update({ artPool: draft });
+    draft.revision = s.update({ artPool: draft }).artPool.revision;
     const restored = c.reopen();
     assert.deepEqual(restored.summary().settings.artPool.removed, [rare]);
-    const removed = restored.update({ artPool: draft }).artPool.removed;
+    const updated = restored.update({ artPool: draft }).artPool;
+    const removed = updated.removed;
+    draft.revision = updated.revision;
     assert.deepEqual(removed, [rare]);
     const card = restored.issue(take('removed')).card;
     assert.equal(Object.hasOwn(card.artPool, 'removed'), false);
@@ -381,6 +383,7 @@ for (const backend of ['default', 'json']) {
     const changed = { ...removed[0], weight: 8 };
     const back = restored.update({ artPool: { ...draft, entries: [normal, changed] } }).artPool;
     assert.deepEqual(back.removed, []);
+    draft.revision = back.revision;
     assert.deepEqual(restored.update({ artPool: draft }).artPool.removed, [changed]);
     restored.removeProfile(secret.id);
     assert.deepEqual(c.reopen().summary().settings.artPool.removed, []);

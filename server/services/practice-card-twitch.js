@@ -83,7 +83,7 @@ function install(twitch, {
     const text = normalize(event?.message?.text);
     if (!/^!秀卡(?:\s|$)/.test(text)) return false;
     const settings = shows.settings();
-    if (!settings.enabled) return false;
+
     // Twitch mirrors reward text in channel.chat.message. Never treat it as a
     // second free request. A shared-chat neighbour cannot redeem here either.
     const channelId = event.broadcaster_user_id;
@@ -91,11 +91,16 @@ function install(twitch, {
     const code = text.slice(3).trim();
     if (stopped || event.channel_points_custom_reward_id || event.channel_points_animation_id ||
         (event.source_broadcaster_user_id && event.source_broadcaster_user_id !== channelId) ||
-        !['both', 'chat'].includes(settings.trigger) || !validId(channelId) ||
+        !validId(channelId) ||
         broadcaster() !== channelId || !validId(userId) || !validCode(code)) return true;
     const subscriber = userId === channelId || (Array.isArray(event.badges) &&
       event.badges.some(b => b?.set_id === 'subscriber' || b?.set_id === 'founder'));
-    if (settings.subOnly && !subscriber) return true;
+    const blocked = !settings.enabled ? 'disabled' : !['both','chat'].includes(settings.trigger)
+      ? 'trigger' : settings.subOnly && !subscriber ? 'subscriber' : null;
+    if (blocked) {
+      shows.refusal?.({code,channelId,userId},blocked);
+      return !!settings.enabled;
+    }
     try {
       await shows.submit({ source: 'chat', code, userId, channelId, subscriber, displayName: name(event.chatter_user_name) });
     } catch { log.warn('聊天室秀卡暫時無法送出。'); }
