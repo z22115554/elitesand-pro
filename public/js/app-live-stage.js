@@ -15,7 +15,7 @@
     return getState();
   }
   let running = false, tick, sectionPoll, pending, query, unsubscribe, version, ended;
-  let key, offset, revision = 0, seq = 0;
+  let key, offset, lastS2T = null, revision = 0, seq = 0;
   const id = track => track && JSON.stringify([track.id, track.entryId]);
   const current = () => window.VKState?.getCurrentTrack?.() || null;
   const send = packet => { if (running) shell.sendStageClock(packet); };
@@ -98,12 +98,27 @@
       const duration = Number(track.duration) || energy.length / energyRate;
       if (duration < 2 || duration > 86400 || energy.length > 1500000) throw Error('duration');
       const lines = track.parsedLyrics?.length ? track.parsedLyrics : SharedUtils.parseLrcLyrics(track.lyrics || '');
+      const s2t = window.AppShared?.lyricS2T;
+      const useS2T = !!s2t?.enabled?.();
+      lastS2T = useS2T;
+      if (useS2T) {
+        try { await s2t.ensure(); } catch {}
+        if (!running || n !== revision || key !== id(current())) return;
+      }
+      const toDisplay = (str, lineText) => (useS2T && s2t?.convert ? s2t.convert(str, lineText, lines) : str);
+      const displayTitle = toDisplay(title, null);
       const shift = Number(offset) || 0;
-      const lyrics = lines.map(line => ({
-        time: Number(line.time ?? line.ms) - shift,
-        duration: line.duration || line.d || 0, text: String(line.text || ''),
-        words: (line.words || []).map(({ text, start, duration }) => ({ text, start, duration })),
-      })).filter(l => l.text && l.time < duration * 1000 - 150);
+      const lyrics = lines.map(line => {
+        const rawText = String(line.text || '');
+        return {
+          time: Number(line.time ?? line.ms) - shift,
+          duration: line.duration || line.d || 0,
+          text: toDisplay(rawText, null),
+          words: (line.words || []).map(({ text, start, duration }) => ({
+            text: toDisplay(String(text || ''), rawText), start, duration,
+          })),
+        };
+      }).filter(l => l.text && l.time < duration * 1000 - 150);
       // The planner keeps the first usable zero-time cue. A real start at zero
       // takes precedence over expired rows that only become zero when clipped.
       if (shift > 0 && lyrics.some(l => l.time < 0) && lyrics.some(l => l.time === 0)) {
@@ -121,7 +136,7 @@
         : [];
       version = Date.now() + '-' + n;
       send({ type: 'track', version, explicitEnded: true, source: {
-        meta: { id: track.id, title, artist: String(track.artist || ''), duration },
+        meta: { id: track.id, title: displayTitle, artist: String(track.artist || ''), duration },
         beatmap: { duration, bpm, beats, energy, energyRate }, lyrics,
         ...(sections.length ? { sections } : {}),
       } });
@@ -285,6 +300,10 @@
   });
   window.SocketClient?.on('lyrics:updated', msg => {
     if (running && msg?.trackId === current()?.id) schedule();
+  });
+  window.SocketClient?.on('lyric-settings:update', settings => {
+    if (!running || typeof settings?.convertTraditional !== 'boolean') return;
+    if (lastS2T !== settings.convertTraditional && current()) schedule();
   });
   window.SocketClient?.on('sections:progress', msg => {
     if (!running) return;
