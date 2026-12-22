@@ -81,6 +81,31 @@ test('audio sync keeps build inputs and library notices but omits lab notes and 
   for (const file of omit) assert.equal(fs.existsSync(path.join(f.target, file)), false, file);
 });
 
+test('Live Stage sync keeps the client and build inputs without local device data or binaries', t => {
+  const f = fixture(t); f.seed();
+  const keep = [
+    'index.html', 'obs.html', 'desk.js', 'desk.css', 'LICENSES.txt', 'schema/live-stage-defaults.js',
+    'engine/theatre.js', 'engine/stages/lighting.js', 'engine/stages/tidal/model.js',
+    'integrations/host/stage-gpu.cjs', 'integrations/host/client.js', 'integrations/obs/live-stage-clock.lua',
+    'integrations/spout/gpu.cpp', 'integrations/spout/pgm-output.h', 'integrations/spout/build-native.cmd',
+  ];
+  const omit = [
+    'notes.txt', 'session.json', '.env', 'logs/stage.log', 'output/recording.mp4', 'output/preview.js',
+    'integrations/host/credentials.json', 'integrations/spout/build/stage_gpu.node',
+    'integrations/spout/build/private.js', 'integrations/spout/window-preview.exe',
+  ];
+  for (const file of [...keep, ...omit]) {
+    const dest = path.join(f.source, 'live-stage', file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, 'sample\n');
+  }
+  f.commit(f.source, 'stage source and local artifacts');
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  const published = f.git(f.target, 'ls-files', 'live-stage').split('\n');
+  assert.deepEqual(published, keep.map(file => 'live-stage/' + file).sort());
+});
+
 test('public annotation commits retain the preceding Source marker', t => {
   const f = fixture(t); f.seed();
   fs.writeFileSync(path.join(f.target, 'annotation.txt'), 'public annotation');

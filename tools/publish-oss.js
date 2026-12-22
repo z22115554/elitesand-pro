@@ -127,11 +127,7 @@ function lastSyncedSha(target) {
 function filesAtCommit(sha) {
   const listed = git(ROOT, ['ls-tree', '-r', '--name-only', sha], { stdio: ['ignore', 'pipe', 'ignore'] })
     .split('\n').map((s) => s.trim()).filter(Boolean);
-  return listed.filter((rel) => {
-    if (denied(rel)) return false;
-    const top = rel.split('/')[0];
-    return ALLOW_DIRS.includes(top) || ALLOW_FILES.includes(rel);
-  });
+  return listed.filter(isPublicFile);
 }
 
 function syncMode(args, target) {
@@ -210,15 +206,30 @@ function syncMode(args, target) {
   console.log('注意：本腳本不會 push。確認內容後自己推。');
 }
 
-function denied(rel) {
-  return DENY_PATTERNS.some((re) => re.test(rel)) || isForbiddenMarkdown(rel);
+// Live Stage stores source alongside local native builds, captures and device state.
+// Include only the client and build inputs in both replay and snapshot mode.
+const STAGE_SOURCE = [
+  /^(?:index\.html|obs\.html|LICENSES\.txt|schema\/live-stage-defaults\.js)$/,
+  /^[\w-]+\.(?:js|css)$/,
+  /^engine\/(?:stages\/(?:[\w-]+\/)?)?[\w-]+\.js$/,
+  /^integrations\/host\/[\w-]+\.c?js$/,
+  /^integrations\/obs\/(?:desk\.cjs|pgm\.js|live-stage-clock\.lua)$/,
+  /^integrations\/spout\/(?:[\w-]+\.(?:cjs|cpp|h)|build-(?:native|window)\.cmd)$/,
+];
+
+function isPublicFile(rel) {
+  if (!rel || DENY_PATTERNS.some((re) => re.test(rel)) || isForbiddenMarkdown(rel)) return false;
+  if (rel.startsWith('live-stage/')) {
+    const file = rel.slice('live-stage/'.length);
+    return STAGE_SOURCE.some(re => re.test(file));
+  }
+  return ALLOW_FILES.includes(rel) || ALLOW_DIRS.some(dir => rel.startsWith(dir + '/'));
 }
 
 /** 收集 ALLOW 範圍內、且沒被 DENY 擋掉的所有檔案（相對路徑，POSIX 分隔）。 */
 function collect() {
   return git(ROOT, ['ls-files', '-z']).split('\0').filter((rel) => {
-    if (!rel || denied(rel)) return false;
-    if (!ALLOW_FILES.includes(rel) && !ALLOW_DIRS.some((dir) => rel.startsWith(`${dir}/`))) return false;
+    if (!isPublicFile(rel)) return false;
     try { return fs.lstatSync(path.join(ROOT, rel)).isFile(); } catch (_) { return false; }
   }).sort();
 }
