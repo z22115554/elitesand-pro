@@ -41,21 +41,23 @@
     query?.abort();
     sectionPoll = query = version = key = ended = pending = null;
   }
+  let sectionDownloadError = '';
   function stopSectionPoll() {
     if (sectionPoll) { clearInterval(sectionPoll); sectionPoll = null; }
   }
   async function syncSectionsStatus() {
     if (!running || typeof PinAuth?.fetchWithPin !== 'function') return;
     try {
-      const res = await PinAuth.fetchWithPin('/api/section-analysis/runtime-status');
+      const res = await PinAuth.fetchWithPin('/api/section-analysis/runtime-status', { cache: 'no-store' });
       if (!res.ok || !running) return;
       const data = await res.json();
       const track = current();
       const downloading = !!data.active;
       const available = !!data.available;
+      if (available || downloading) sectionDownloadError = '';
       const percent = Number.isFinite(Number(data.overallPercent)) ? Math.max(0, Math.min(100, Math.round(Number(data.overallPercent)))) : 0;
       const stage = String(data.stage || '').slice(0, 40);
-      const message = String(data.error || '').slice(0, 160);
+      const message = String(data.error || sectionDownloadError || '').slice(0, 160);
       const trackAnalyzed = !!(Array.isArray(track?.sections) && track.sections.length);
       const trackProcessing = track?.sectionsStatus === 'processing';
       send({ type: 'sections-status', available, downloading, percent, stage, message, trackAnalyzed, trackProcessing });
@@ -187,17 +189,31 @@
     try {
       if (action === 'download-sections') {
         if (typeof PinAuth?.fetchWithPin !== 'function') return reply(false, '主控台尚未就緒。');
-        PinAuth.fetchWithPin('/api/section-analysis/runtime/download', { method: 'POST' })
-          .then(async res => {
-            const data = await res.json().catch(() => ({}));
-            if (res.ok || res.status === 409) {
-              reply(true);
-              void syncSectionsStatus();
-            } else {
-              reply(false, String(data.error || '無法開始下載段落分析元件。').slice(0, 160));
+        (async () => {
+          try {
+            const pre = await PinAuth.fetchWithPin('/api/ai-storage/preflight?component=section', { cache: 'no-store' });
+            if (pre.ok) {
+              const info = await pre.json().catch(() => null);
+              if (info?.low) return reply(false, 'AI 元件存放位置的磁碟空間不足，請先調整位置或清理空間。');
+              if (info?.mode === 'unsafe-configured') return reply(false, 'AI 元件存放位置目前無法寫入，請到主程式「設定」檢查。');
             }
-          })
-          .catch(() => reply(false, '無法連線主控台開始下載。'));
+          } catch {}
+          sectionDownloadError = '';
+          // The server holds /runtime/download open until the full 2.7 GB install finishes.
+          // Reply immediately so the 4s transport timeout never trips, and stream progress via runtime-status polling.
+          reply(true);
+          if (!sectionPoll) sectionPoll = setInterval(syncSectionsStatus, 1200);
+          void syncSectionsStatus();
+          PinAuth.fetchWithPin('/api/section-analysis/runtime/download', { method: 'POST' })
+            .then(async res => {
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok && res.status !== 409) {
+                sectionDownloadError = String(data.reason || data.error || '下載段落分析元件失敗。').slice(0, 160);
+              }
+            })
+            .catch(() => { sectionDownloadError = '無法連線主控台下載段落分析元件。'; })
+            .finally(() => { void syncSectionsStatus(); });
+        })();
         return;
       }
       if (action === 'analyze-sections') {

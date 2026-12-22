@@ -372,6 +372,20 @@
    password.value='';unsub?.();unsub=null;editingPort=false;
  };
  let sectionBusy=false,sectionError='';
+ const sectionStageText={
+   'disk-space-check':'檢查磁碟空間…',
+   'download-python':'下載 Python 環境…',
+   'extract-python':'解壓 Python 環境…',
+   'bootstrap-pip':'初始化套件管理…',
+   'install-packages':'安裝 PyTorch 與相依套件（需數分鐘）…',
+   'download-source':'下載 SongFormer 程式…',
+   'install-muq-package':'安裝 MuQ 模組…',
+   'download-muq-backbone':'下載 MuQ 骨幹權重…',
+   'download-weights':'下載段落模型權重…',
+   'verify-weights':'驗證模型檔案…',
+   'repair-packages':'修補套件中…',
+   'verify-packages':'檢查套件完整性…'
+ };
  function drawSectionRuntime(){
    const card=by('sectionRuntimeCard');
    if(!card)return;
@@ -390,7 +404,7 @@
    an.hidden=!canAnalyze;
    an.disabled=sectionBusy||!!s?.trackProcessing;
    put('sectionRuntimeAnalyze',s?.trackProcessing?'段落分析中…':s?.trackAnalyzed?'重新分析本曲段落':'分析目前歌曲段落');
-   const msg=sectionError||s?.message||'';
+   const msg=sectionError||(downloading&&sectionStageText[s?.stage])||s?.message||'';
    put('sectionRuntimeStatus',msg);
    st.hidden=!msg;
  }
