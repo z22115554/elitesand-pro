@@ -71,6 +71,10 @@ if (-not (Test-Path -LiteralPath $SpoutAddonSource -PathType Leaf) -or (Get-Item
   throw "Required Spout native addon is missing or empty: $SpoutAddonSource. Run tools/build-spout-native.ps1 before packaging."
 }
 $SpoutAddonHash = Get-Sha256Hex -LiteralPath $SpoutAddonSource
+$StageBuild = Join-Path $Root "tools\package-live-stage.js"
+$NodeCommand = Get-Command node -ErrorAction Stop
+& $NodeCommand.Source $StageBuild --check-native
+if ($LASTEXITCODE -ne 0) { throw "Live Stage native preflight failed." }
 $TestCommand = Get-Command npm.cmd -ErrorAction Stop
 Write-Host "Running required test gate before packaging..."
 & $TestCommand.Source --prefix $Root test
@@ -403,8 +407,10 @@ try {
   }
   [System.IO.File]::WriteAllText($StagedAppPackagePath, ($StagedAppPackage | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
 
-  $NodeCommand = Get-Command node -ErrorAction Stop
   $SourceMapOut = Join-Path $Root "dist\.source-maps\v$($Package.version)"
+  # Include the Windows desktop stage before sealing external tools into the ASAR manifest.
+  & $NodeCommand.Source $StageBuild $AppStage (Join-Path $Resources "tools") $SourceMapOut
+  if ($LASTEXITCODE -ne 0) { throw "Live Stage staging failed; installer build stopped." }
   & $NodeCommand.Source (Join-Path $Root "tools\build-production-bundles.js") $AppStage --electron-only --sourcemap-out $SourceMapOut
   if ($LASTEXITCODE -ne 0) { throw "Electron shell minification failed; Installer build stopped." }
   $PortableManifest = Get-Content -LiteralPath (Join-Path $PortableStage "portable-manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/panel.css">
   <link rel="stylesheet" href="/css/vocal-desk.css">
+  <link rel="stylesheet" href="/css/live-stage-ui.css">
   <link rel="stylesheet" href="/css/christmas-card-panel.css">
   <link rel="stylesheet" href="/css/practice-stage.css">
   <link rel="stylesheet" href="/css/practice.css">
@@ -366,6 +367,9 @@
       <div class="nav-group nav-group--primary">
         <button class="nav-item active" data-nav="karaoke" type="button" data-sub-i18n="nav.live">
           <span class="nav-label" data-i18n="nav.live">直播</span>
+        </button>
+        <button id="live-stage-nav" class="nav-item" data-nav="live-stage" type="button" data-new-feature="live-stage" aria-controls="view-live-stage">
+          <span class="nav-label" data-i18n-skip>Live Stage</span>
         </button>
         <button class="nav-item" data-nav="practice" type="button" data-sub-i18n="nav.practice" data-new-feature="practice">
           <span class="nav-label" data-i18n="nav.practice">練唱</span>
@@ -888,6 +892,17 @@
           </section>
 
           <aside class="live-col live-side" aria-label="點歌與直播工具" data-i18n-aria-label="livePrep.sideLabel">
+          <section id="live-stage-entry" aria-labelledby="live-stage-name" hidden>
+            <div class="stage-desk-row">
+              <strong id="live-stage-name" data-i18n-skip>Live Stage</strong>
+              <button id="live-stage-help" type="button" class="btn btn-sm btn-ghost" aria-haspopup="dialog" aria-controls="live-stage-guide" data-i18n="stage.help">舞台教學</button>
+              <button id="live-stage-open" type="button" class="btn btn-sm" data-new-feature="live-stage" aria-describedby="live-stage-status"><span data-i18n-skip>開啟舞台</span></button>
+            </div>
+            <div class="stage-desk-row">
+              <div id="live-stage-status" role="status" aria-atomic="true" data-i18n-skip></div>
+              <button id="live-stage-close" type="button" class="btn btn-sm btn-ghost" aria-haspopup="dialog" aria-controls="live-stage-stop" data-i18n="stage.stop" hidden>關閉舞台</button>
+            </div>
+          </section>
           <section id="twitch-requests" class="card twitch-requests-card">
             <div class="playlist-head">
               <div>
@@ -1032,7 +1047,49 @@
           </div><!-- /.live-desk -->
         </div>
 
-        <!-- ═══ 視圖：顯示設定 ═══ -->
+        <section id="view-live-stage" class="view" data-view="live-stage" aria-labelledby="stage-page-name">
+          <div class="stage-monitor">
+            <header class="stage-monitor-strip">
+              <span id="stage-monitor-mode" data-i18n-skip></span>
+              <strong id="stage-scene-name" data-i18n-skip></strong>
+              <span id="stage-monitor-count" data-i18n-skip></span>
+              <button id="stage-previous" class="btn btn-sm btn-ghost" type="button" data-i18n-aria-label="stage.previousScene"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
+              <button id="stage-following" class="btn btn-sm btn-ghost" type="button" data-i18n-aria-label="stage.nextScene"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+            </header>
+            <div class="stage-screen">
+              <img id="stage-preview" alt="" data-i18n-skip>
+              <span id="stage-wait" data-i18n="stage.frameWait" hidden>等待導播台畫面</span>
+            </div>
+            <div id="stage-gallery" role="group" data-i18n-aria-label="stage.gallery" data-i18n-skip></div>
+            <p class="stage-caption" id="stage-preview-note" data-i18n-skip></p>
+          </div>
+          <aside class="stage-desk" aria-labelledby="stage-page-name">
+            <header class="stage-desk-header">
+              <h2 id="stage-page-name" data-i18n-skip>Live Stage</h2>
+              <button class="btn btn-sm btn-ghost" id="stage-page-intro" type="button" aria-haspopup="dialog" data-i18n="stage.about">功能介紹</button>
+            </header>
+            <div class="stage-desk-controls">
+              <p id="stage-page-status" role="status" aria-atomic="true" data-i18n-skip></p>
+              <button id="stage-page-open" type="button" class="btn btn-primary" aria-describedby="stage-page-status" data-i18n-skip>
+                <span></span>
+              </button>
+              <div class="stage-desk-row">
+                <button id="stage-page-help" class="btn btn-sm" type="button" aria-haspopup="dialog" aria-controls="live-stage-guide" data-i18n="stage.guide">Live Stage 新手教學</button>
+                <button id="stage-page-close" type="button" class="btn btn-sm btn-ghost" aria-haspopup="dialog" aria-controls="live-stage-stop" data-i18n="stage.stop" hidden>關閉舞台</button>
+              </div>
+            </div>
+            <section class="stage-signals" aria-labelledby="stage-signals-title">
+              <h3 id="stage-signals-title" data-i18n="stage.connections">連線狀態</h3>
+              <button type="button" data-chapter="input" aria-haspopup="dialog"><span data-i18n-skip>VTube Studio</span><strong id="stage-vts" data-i18n-skip></strong></button>
+              <button type="button" data-chapter="position" aria-haspopup="dialog"><span data-i18n="stage.character">角色畫面</span><strong id="stage-character" data-i18n-skip></strong></button>
+              <button type="button" data-chapter="obs" aria-haspopup="dialog"><span data-i18n="stage.obs">OBS 控制</span><strong id="stage-obs" data-i18n-skip></strong></button>
+              <button type="button" data-chapter="scenes" aria-haspopup="dialog"><span data-i18n="stage.output">舞台輸出</span><strong id="stage-output" data-i18n-skip></strong></button>
+              <p class="stage-caption" data-i18n="stage.obsCheck">按各項查看設定步驟。請在 OBS 預覽確認實際畫面。</p>
+            </section>
+            <button class="btn btn-sm btn-ghost" id="stage-go-live" type="button" data-i18n="stage.pickSong">回直播頁選歌</button>
+          </aside>
+        </section>
+
         <!-- ═══ 視圖：練唱（頂層分頁）═══
              播放、暫停、進度沿用上方的迷你播放列；Key／變速走直播頁同一條滑桿（AppShared.stepPitch）。
              中間的 .pstage 與 OBS 練唱疊加層用同一套引擎（public/js/practice/practice-engine.js）。 -->
@@ -5021,6 +5078,64 @@
     </div>
   </div>
 
+  <!-- Live Stage controls and guide -->
+  <div id="stage-intro" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="stage-intro-title">
+      <div class="modal-head">
+        <h3 id="stage-intro-title" data-i18n="stage.about">功能介紹</h3>
+        <button id="stage-intro-close" type="button" class="btn btn-sm btn-ghost" data-modal-initial-focus data-i18n="common.close">關閉</button>
+      </div>
+      <section class="stage-feature">
+        <div class="stage-feature-copy">
+          <strong data-i18n-skip>Live Stage</strong>
+          <h3 data-i18n="stage.slogan">一個人，也能開一場演唱會。</h3>
+          <p data-i18n="stage.pitch">把 VTube Studio 角色帶上 13 座舞台。從主控台播放歌曲，鏡頭、燈光和歌詞會跟著音樂變化。</p>
+          <button class="btn btn-primary" type="button" data-i18n="stage.guide">Live Stage 新手教學</button>
+        </div>
+        <div class="stage-feature-art" aria-hidden="true"></div>
+      </section>
+    </div>
+  </div>
+  <div id="live-stage-guide" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="live-stage-guide-title">
+      <div class="modal-head">
+        <h3 id="live-stage-guide-title" data-i18n="stage.guide">Live Stage 新手教學</h3>
+        <button id="live-stage-guide-close" type="button" class="btn btn-sm btn-ghost" data-i18n="common.close">關閉</button>
+      </div>
+      <div class="stage-guide-layout">
+        <nav id="live-stage-chapters" aria-labelledby="live-stage-guide-title"></nav>
+        <section class="stage-guide-content" aria-labelledby="live-stage-topic" data-i18n-skip>
+          <div id="live-stage-progress" class="eyebrow"></div>
+          <h4 id="live-stage-topic" tabindex="-1" data-modal-initial-focus></h4>
+          <ol id="live-stage-steps"></ol>
+          <p id="live-stage-tip"></p>
+        </section>
+      </div>
+      <div class="stage-guide-footer">
+        <div class="stage-desk-row">
+          <button id="live-stage-guide-open" class="btn btn-sm" type="button" aria-describedby="live-stage-guide-status" data-i18n-skip></button>
+          <span id="live-stage-guide-status" role="status" data-i18n-skip></span>
+        </div>
+        <div class="stage-desk-row">
+          <button id="live-stage-prev" type="button" class="btn btn-sm btn-ghost" data-i18n="stage.prev">上一步</button>
+          <button id="live-stage-next" type="button" class="btn btn-sm btn-primary" data-i18n-skip></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="live-stage-stop" class="modal" hidden>
+    <div class="modal-card modal-card--medium" role="dialog" aria-modal="true" aria-labelledby="live-stage-stop-title" aria-describedby="live-stage-stop-note">
+      <div class="modal-head"><h3 id="live-stage-stop-title" data-i18n="stage.confirm">要關閉 Live Stage 嗎？</h3></div>
+      <div class="modal-body">
+        <p id="live-stage-stop-note" class="m-0" data-i18n="stage.warning">請先在 OBS 切回原場景或隱藏舞台來源。關閉會停止輸出舞台畫面，主控台仍會繼續播放。</p>
+        <div class="stage-desk-row">
+          <button id="live-stage-cancel" class="btn btn-sm btn-ghost" type="button" data-modal-initial-focus data-i18n="common.cancel">取消</button>
+          <button id="live-stage-confirm" class="btn btn-sm" type="button" data-i18n="stage.stop">關閉舞台</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ═══ Modal：新手教學（#help-modal，nav.js 開關）═══ -->
   <div id="help-modal" class="modal modal-wide" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
@@ -5066,6 +5181,7 @@
             <button id="guide-start-lyrics" class="btn btn-primary guide-route-action" type="button" data-i18n="tour.advanced.entry.lyrics">歌詞來源與同步</button>
             <button id="guide-start-obs" class="btn btn-primary guide-route-action" type="button" data-i18n="tour.advanced.entry.obs">OBS 連接</button>
             <button id="guide-start-live" class="btn btn-primary guide-route-action" type="button" data-i18n="tour.advanced.entry.live">伴奏與直播現場</button>
+            <button id="guide-start-stage" class="btn guide-route-action" type="button" aria-controls="live-stage-guide" aria-haspopup="dialog" data-i18n="stage.guide">Live Stage 新手教學</button>
           </div>
         </section>
 
@@ -5107,6 +5223,12 @@
 
         <section class="help-block help-faq" aria-labelledby="help-faq-title">
           <h4 id="help-faq-title" data-i18n="help2.faq.title">常見問題</h4>
+          <details class="help-faq-item">
+            <summary data-i18n="stage.faq">如何用 VTube Studio（VTS）和 OBS 播出 Live Stage？</summary>
+            <p><span data-i18n="stage.answer">在 Windows 桌面版「直播」頁開啟舞台。先設定 Spout2 透明角色與雙眼定位，再接 OBS 場景與音訊。</span>
+              <button id="live-stage-faq" class="btn btn-sm" type="button" aria-controls="live-stage-guide" aria-haspopup="dialog" data-i18n="stage.guide">Live Stage 新手教學</button>
+            </p>
+          </details>
           <details class="help-faq-item">
             <summary data-i18n="help2.faq.1.q">第一次用，最快怎麼確認一切正常？</summary>
             <p data-i18n="help2.faq.1.a">先不用開 OBS。在直播頁加一首歌（或用準備區「⋯」裡的「示範歌詞」），點歌名載入、按播放；準備區的歌詞有在跑，就代表核心流程正常，最後再接 OBS。</p>
@@ -5761,6 +5883,8 @@
   <script src="/js/lyric-offset-sync-settings.js"></script>
   <script src="/js/playlist-state.js"></script>
   <script src="/js/app.js"></script>
+  <script src="/js/app-live-stage.js"></script>
+  <script src="/js/live-stage-ui.js"></script>
   <script src="/js/missing-audio-core.js"></script>
   <script src="/js/missing-audio-recovery.js"></script>
   <script src="/js/hotkeys.js"></script>

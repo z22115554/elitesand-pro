@@ -4,7 +4,8 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { getRawHeader, listPackage } = require('@electron/asar');
+const { getRawHeader, listPackage, extractFile } = require('@electron/asar');
+const { verifyLiveStage } = require('./package-live-stage');
 const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
 const { FuseState } = require('@electron/fuses/dist/constants');
 const { NtExecutable, NtExecutableResource } = require('resedit');
@@ -82,6 +83,7 @@ async function verify(unpackedRoot) {
   if (protectedFiles === 0) throw new Error('app.asar has no per-file integrity hashes.');
   const files = listPackage(asarPath).map((file) => file.replace(/^[/\\]+/, '').replace(/\\/g, '/'));
   verifyBundledNotices(files);
+  verifyLiveStage(files, resources, file => extractFile(asarPath, path.normalize(file)).toString('utf8'));
   if (!files.includes('electron/packaged-resource-integrity.generated.js')) {
     throw new Error('The packaged external-resource integrity manifest is missing.');
   }

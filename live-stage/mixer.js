@@ -1,0 +1,420 @@
+'use strict';
+// The stage and clock are shared. Each camera is rendered through its own perspective.
+// A key pass renders just the alpha-bearing subject into a transparent framebuffer.
+function screen(id,w=W,h=H){
+ const node=$(id);node.width=w;node.height=h;return node.getContext('2d')
+}
+const pg=screen('pg'),pvw=screen('pv'),viewer=screen('viewer'),A=paper(W,H),B=paper(W,H),matte=paper(W,H),keyFill=paper(W,H),cleanFeed=paper(W,H),mixScratch=paper(W,H);
+const smallFeeds=[];
+// Soften only the scenery behind a second face. Never crop the performer.
+const softStage=paper(48,27),faceBackdrop=paper(W,H);
+function easeKeyBackdrop(composite,x,y,h,alpha){
+ const c=faceBackdrop,r=H*clamp(.38/h,.29,.68);
+ blit(softStage,composite.canvas);blit(c,softStage.canvas);
+ c.save();c.globalAlpha=world.scene==='lumen'?.48:.2;
+ c.fillStyle='#0a1021';c.fillRect(0,0,W,H);c.globalAlpha=1;
+ c.globalCompositeOperation='destination-in';
+ const g=c.createRadialGradient(x,y,r*.12,x,y,r);
+ g.addColorStop(0,'#000');g.addColorStop(.5,'#000c');g.addColorStop(1,'#0000');
+ c.fillStyle=g;c.fillRect(0,0,W,H);c.restore();
+ composite.save();composite.globalAlpha=clamp(alpha/.28)*.93;
+ composite.drawImage(c.canvas,0,0);composite.restore()
+}
+let thumbsNext=0,ledWall=null;
+function blit(out,el,clear=true){
+ const {width,height}=out.canvas;
+ if(clear)out.clearRect(0,0,width,height);
+ out.drawImage(el,0,0,width,height)
+}
+function feedCamera(t,p,out,key=false){
+ render(t,p,key);
+ blit(out,canvas);if(!key)wash(out,p,t)
+}
+function buildScreens(){
+ if(ledWall?.parent===scenery)return;
+ const group=new T.Group(),c=paper(512,720),map=texture(c.canvas);
+ reusable.push(map);scenery.add(group);
+ const panel=new T.PlaneGeometry(1.91,2.69);
+ for(const s of [-1,1]){
+   const obj=new T.Mesh(panel,new T.MeshBasicMaterial({map,fog:false,toneMapped:false}));
+   obj.rotation.y=-s*.21;obj.position.set(s*3.65,1.93,-3.53);group.add(obj);
+   const frame=new T.Mesh(new T.BoxGeometry(1.995,2.775,.079),new T.MeshBasicMaterial({color:0x10111c}));
+   frame.position.z=-.046;obj.add(frame);
+ }
+ ledWall={parent:scenery,group,c,map}
+}
+function updateScreens(t,poses,keyed){
+ if(!opts.led||frameLook?.talk){if(ledWall)ledWall.group.visible=false;return}
+ buildScreens();const {c,map,group}=ledWall;
+ for(const obj of group.children)obj.position.x=Math.sign(obj.position.x)*(frameLook.wall==='off'?3.65:5.88);
+ const p=poses[opts.ledSrc];
+ const portrait=!program60||keyed<1;
+ if(portrait)render(t,p,true);
+ let g=c.createLinearGradient(0,0,512,720);
+ g.addColorStop(0,'#272a61');g.addColorStop(.5,'#61538b');g.addColorStop(1,'#102247');
+ c.fillStyle=g;c.fillRect(0,0,512,720);
+ // Fade the IMAG feed to an abstract field when the same portrait is on the key bus.
+ c.globalAlpha=1-keyed;
+ if(portrait)c.drawImage(canvas,256-(.5+p.x*.5)*1280,0,1280,720);c.globalAlpha=1;
+ if(keyed>0){
+   c.strokeStyle='#77ddff3d';c.lineWidth=2;
+   for(let i=0;i<22;i++){
+     c.beginPath();c.moveTo(0,218+i*9);c.bezierCurveTo(156,300+i*19,211,590-i*26,512,110+i*13);c.stroke()
+   }
+ }
+ c.fillStyle='#0303144d';for(let i=0;i<720;i+=4)c.fillRect(0,i,512,1);
+ map.needsUpdate=true;group.visible=true
+}
+const wipeSkew=H*Math.tan(22*rad);
+function wipePose(p,f,incoming){
+ // Move the optical centre just far enough to clear the diagonal. This
+ // keeps a close-up and a full shot from splicing into a single body.
+ if(p.emptyStage)return p;
+ const edge=mix(-wipeSkew-3,W+3,f)+(incoming?0:wipeSkew);
+ const sign=incoming?-1:1;
+ const margin=Math.min(.34,.282/p.h+.017);
+ const delta=margin+sign*(edge/W-(1+p.x)*.5);
+ const shift=delta<-.08?0:delta>.08?delta:(delta+.08)**2/.32;
+ return {...p,x:p.x+sign*2*shift}
+}
+function mixCameras(c,effect,f,postDip=false){
+ c.save();blit(c,A.canvas);
+ if(f>0){
+   if(effect==='glyph'){
+     blit(matte,B.canvas);
+     matte.save();matte.globalCompositeOperation='destination-in';
+     glyphMask(f);matte.drawImage(maskFill.canvas,0,0);
+     matte.restore();blit(c,matte.canvas,false)
+   }
+   if(effect==='mix'){c.globalAlpha=f;blit(c,B.canvas,false)}
+   if(effect==='flash'){
+     // Crisp concert optical flash: cut cleanly from A to B at peak (f=0.45); post-DSK veil handles full-frame bloom
+     if(f>=.45)blit(c,B.canvas)
+   }
+   if(effect==='dip'){
+     if(f>.5)blit(c,B.canvas);
+     if(!postDip){c.globalAlpha=1-Math.abs(2*f-1);c.fillStyle='#000';c.fillRect(0,0,W,H)}
+   }
+   if(effect==='wipe'){
+     const skew=wipeSkew,x=mix(-skew-3,W+3,f);
+     c.save();
+     c.beginPath();c.moveTo(0,0);c.lineTo(x+skew,0);c.lineTo(x,H);c.lineTo(0,H);c.closePath();
+     c.clip();blit(c,B.canvas,false);c.restore();
+     c.beginPath();c.moveTo(x+skew,0);c.lineTo(x,H);
+     c.lineWidth=3;c.strokeStyle='#fff';c.stroke()
+   }
+   if(effect==='dve'){
+     const w=W*f,h=H*f;
+     c.fillStyle='#efebe0';c.fillRect(W-w-2,(H-h)*.5-2,w+4,h+4);
+     c.drawImage(B.canvas,W-w,(H-h)*.5,w,h)
+   }
+ }
+ c.restore()
+}
+function drawSplit1x3(t,shot,out,base){
+ const colW=Math.floor(W/3),sx=Math.floor((W-colW)/2);
+ const splitRigs=shot.splitRigs;
+ if(!Array.isArray(splitRigs)||splitRigs.length<3)return false;
+ out.save();
+ out.fillStyle='#10100e';
+ out.fillRect(0,0,W,H);
+ try{
+   for(let col=0;col<3;col++){
+     const rig=splitRigs[col];
+     const p=poseFor(rig,t,base);
+     // Same live input and timestamp in all three cameras, including the wings.
+     render(t,p,false);
+     const dx=col===2?colW*2:col*colW;
+     const dw=col===2?W-colW*2:colW;
+     out.drawImage(canvas,sx,0,colW,H,dx,0,dw,H);
+   }
+ }finally{
+   out.restore()
+ }
+ // Broadcast 1x3 hairline dividers (warm-black + subtle amber end ticks)
+ out.save();
+ out.fillStyle='#141412';
+ out.fillRect(colW-2,0,4,H);
+ out.fillRect(colW*2-2,0,4,H);
+ out.fillStyle='rgba(233,185,73,0.42)';
+ out.fillRect(colW-1,14,2,28);
+ out.fillRect(colW-1,H-42,2,28);
+ out.fillRect(colW*2-1,14,2,28);
+ out.fillRect(colW*2-1,H-42,2,28);
+ out.restore();
+ return true
+}
+// The two real lenses see the same out-of-focus grip stand. Swap the
+// picture behind its opaque centre, upstream of the on-air lyrics and keys.
+function studioObjectWipe(t,base,program){
+ if(opts.autoCut!=='style'||quickTweaks.lessFx||bus.locked||dispatch.next||bus.run)return false;
+ const index=atShot(t);
+ const incoming=t-plan[index].start<.33;
+ const j=incoming?index:index+1;
+ const prev=plan[j-1],next=plan[j];
+ if(!prev||!next||prev.section===next.section||prev.length||Math.abs(t-next.start)>=.33)return false;
+ if(!prev.rig.studioPortrait||!next.rig.studioPortrait||prev.cueEdit?.transition||
+    prev.cueEdit?.locked||next.cueEdit?.locked||prev.cueEdit?.cam!=null||next.cueEdit?.cam!=null)return false;
+ const alternative=poseFor(incoming?prev.rig:next.rig,t,base);
+ const p=(t-next.start+.33)/.66;
+ const forward=j%2===1;
+ const x=.5+(forward?1:-1)*(p-.5)*1.64;
+ drawStandWipe(t,program,alternative,x,incoming===forward);
+ return true
+}
+function drawStandWipe(t,program,alternative,x,right){
+ feedCamera(t,{...program,studioWipeX:x},A);
+ feedCamera(t,{...alternative,studioWipeX:x},B);
+ const split=Math.round(W*clamp(x));
+ A.save();A.beginPath();
+ if(right)A.rect(split,0,W-split,H);
+ else A.rect(0,0,split,H);
+ A.clip();A.drawImage(B.canvas,0,0);A.restore()
+}
+// Build a paired motion upstream of the ordinary buses. B is free until
+// the preview pass below and the two images share one set of lyrics.
+function drawCameraPair(t,base,pgm,pair){
+ if(!pair||t<pair.from||t>=pair.to)return false;
+ const next=FlyDesk.adjust(poseFor(pair.rig,t,base),FlyDesk.state.program);
+ if(pair.wipe)drawStandWipe(t,pgm,next,.5+((t-pair.from)/(pair.to-pair.from)-.5)*1.64,false);
+ else{
+   feedCamera(t,pgm,A);feedCamera(t,next,B);
+   A.save();A.globalAlpha=smooth(pair.from,pair.to,t);blit(A,B.canvas,false);A.restore()
+ }
+ return true
+}
+// Only the confidence monitors are sampled at a slower rate. Never cache
+// B across frames as a source for the programme, including same-camera cuts.
+const monitors={stamp:'',due:0,thumb:0,queue:[],frame:null,ui:true};
+if(program60)for(const name of ['input','change','click','keydown']){
+ document.addEventListener(name,()=>{monitors.due=0;monitors.ui=true},true)
+}
+function previewDue(now,index,t){
+ const {pending,preview,program}=FlyDesk.state;
+ const stamp=[index,bus.mode,bus.pg,bus.pv,bus.key,bus.autoKey>0,bus.level>0,!!bus.run,
+   bus.frozen,bus.locked,layers.auxPG,layers.auxPV,layers.preview,layers.lever,layers.me.level,
+   layers.fx.map(f=>f.value>0).join(''),pending?.slot,!!preview,!!program,audio.paused,
+   rescueBust.active,document.body.classList.contains('ldOpen')].join('/');
+ const last=monitors.frame;
+ const changed=stamp!==monitors.stamp;
+ // The loop clears ui before redraw. A zero deadline still identifies an
+ // operator request. Leave the old stamp intact until PVW actually runs.
+ if(program60&&last&&thumbTime>=0&&!bus.run&&!bus.level&&!layerMoving&&!audio.paused&&
+    !monitors.ui&&monitors.due>0&&window.ObsSync?.deferPreview?.(now,index,changed))return false;
+ const urgent=thumbTime<0||changed||!last||Math.abs(t-last.t)>.16;
+ monitors.stamp=stamp;
+ if(!urgent&&now<monitors.due&&bus.level===0&&!bus.run&&!layerMoving)return false;
+ monitors.due=now+1/16;
+ return true
+}
+function thumbnailVisible(){
+ return !document.body.classList.contains('ldOpen')||!!extMonitors.mv?.cams.length
+}
+function oneThumbnail(now,idle=false){
+ if(program60&&window.ObsSync?.deferThumbnail?.(now))return;
+ const frame=monitors.frame;
+ if(!frame||view!=='pro'||!thumbnailVisible()||bus.run||bus.level||layerMoving||document.hidden)return;
+ if(!idle&&nowSec()-now>.009&&now-monitors.thumb<.25)return;
+ if(!monitors.queue.length){
+   if(idle||now<monitors.thumb)return;
+   monitors.queue=channels.filter(i=>i!==bus.pg&&i!==bus.pv)
+ }
+ const i=monitors.queue.shift();
+ if(i==null||!frame.poses[i]||!smallFeeds[i]||i===bus.pg||i===bus.pv)return;
+ const cue=singerLighting.cue;
+ feedCamera(frame.t,frame.poses[i],smallFeeds[i]);
+ singerLighting.cue=cue;
+ monitors.thumb=now+.18
+}
+function idleMonitor(now){
+ if(monitors.queue.length&&view==='pro'&&!openEd()&&!bus.level&&!bus.run&&!layerMoving){
+   oneThumbnail(now,true);
+   if(extMonitors.mv)syncExternalMonitors()
+ }
+}
+function refreshMonitors(t,now,poses,pgm,next,preview,gotB){
+ const reset=thumbTime<0||!monitors.frame;
+ const visible=thumbnailVisible();
+ monitors.frame={t,poses};
+ if(reset||!visible)monitors.queue=visible?channels.filter(i=>i!==bus.pg&&i!==bus.pv):[];
+ thumbTime=now;
+ if(preview){
+   drawPreview(t,poses,pgm,next);
+   if(visible){
+     blit(smallFeeds[bus.pg],A.canvas);
+     if(gotB&&bus.pg!==bus.pv)blit(smallFeeds[bus.pv],B.canvas)
+   }
+   syncExternalMonitors()
+ }else if(reset||now>=monitors.thumb)oneThumbnail(now)
+}
+function redraw(t,now,still=null){
+ // Only replace PGM. A preflight render must still show the upcoming real shot.
+ const talk=!still&&window.TalkCamera?.active;
+ const rescue=talk?window.TalkCamera.rig:typeof rescueBust!=='undefined'&&rescueBust.active&&rescueBust.rig;
+ const index=atShot(t),shot=plan[index];
+ const move=window.ProCamera?.begin(shot,t,rescue,still);
+ const following=plan[index+1];
+ const incoming=window.ProCamera?.incoming(following);
+ const sameCam=bus.mode==='auto'&&!bus.locked&&!dispatch.next&&shot.length&&following?.id===shot.id;
+ const pvShot=incoming?.shot||(sameCam?following:null);
+ const activeShot=move?.shot||shot;
+ // Intro lighting opens on the performer. Never fade the subject out separately.
+ player.material.opacity=1;
+ const base=camera(t),poses=channels.map(i=>poseFor(programRig(i,t),t,base));
+ const pgPose=move?poseFor(activeShot.rig,t,base):poses[bus.pg];
+ const pvPose=pvShot?poseFor(pvShot.rig,t,base):poses[bus.pv];
+ const pgm=rescue?poseFor(rescue,t,base):FlyDesk.adjust(pgPose,FlyDesk.state.program),next=FlyDesk.preview(pvPose,t,base),pro=view==='pro'&&!still;
+ const manual=bus.mode!=='auto',level=rescue||move?.live&&!manual?0:mixLevel(),source=manual?opts.keySrc:bus.autoSrc;
+ const monitor=pro&&(!program60||previewDue(now,index,t));
+ const auxOnly=layers.auxPV==='me'||layers.auxPV==='still'&&hasStill;
+ const standby=layers.preview==='raw'||layers.preview==='full'||layers.preview==='rehearse'||
+   layers.preview==='still'&&!hasStill||layers.preview==='next'&&(bus.mode!=='auto'||!previewShot||dispatch.next);
+ const needsB=program60?level>0||monitor&&(standby||thumbnailVisible()):pro||(!rescue&&bus.level>0);
+ const composite=program60&&!still&&!bus.frozen?cleanFeed:mixScratch;
+ const customKey=manual&&(layers.fx[0].src==='media'||layers.fx[0].pin);
+ const keyed=rescue||customKey||move&&(activeShot.emptyStage||activeShot.split1x3||move.pair||activeShot.rig.defocus)?0:
+   (manual?opacityOf(0):bus.autoKey&&pairClear(pgm,poses[source])?bus.autoKey:0);
+ const keyAlpha=manual?opts.opacity:activeShot?.cueEdit?.opacity??opts.opacity;
+ const muteTalk=talk&&window.TalkCamera.settings.hideLyrics;
+ // Don't submit the lyric animation or build full-frame artwork for a silent chat.
+ frameLook=muteTalk?{shot:activeShot,i:index,active:false,time:t}:
+   planFrame(t,level>.5?next:pgm,keyAlpha?keyed:0,poses[source],move?.shot);
+ const useSplit1x3=!rescue&&(!manual||move)&&!keyed&&activeShot?.split1x3&&Array.isArray(activeShot.splitRigs);
+ // Keep singer's face completely unobstructed by kinetic lyrics during Rescue Bust and 1x3 Tri-Split (clean bottom subtitle only).
+ const directed=(!manual&&!bus.locked||move)&&!rescue&&!bus.frozen;
+ const wipe=level>0&&bus.transition==='wipe';
+ const dip=level>0&&bus.transition==='dip';
+ if(talk)frameLook={...frameLook,talk:true,type:opts.lyricLayout==='art'?'side':'sub',
+   spatial:false,glyph:false,light:'venue',intensity:1,wall:'off',wc:'off',atmosphere:'off',manualAir:false};
+ else if(rescue||useSplit1x3||wipe||pgm.eyeDetail||level>0&&next.eyeDetail||directed&&['mirrorFloor','coldOpen','crashPush','eyePush','beamOnly','linkedMotion'].includes(activeShot?.specialMove))
+   frameLook={...frameLook,type:'sub',spatial:false,glyph:false};
+ const holdLyrics=muteTalk||directed&&(activeShot?.specialMove==='beamOnly'||
+   wipe&&track.phrases.some(p=>p.start>t&&p.start<=t+.16));
+ if(program60&&!still&&!holdLyrics)prepareDSK(t,level>.5?next:pgm,frameLook);
+ updateWall(t,poses);
+ updateScreens(t,poses,Math.max(keyed*clamp(keyAlpha/24),['live','feed'].includes(frameLook.wall)?1:0));
+ stageShow(t,poses,pgm,keyed);
+ if(useSplit1x3){
+   drawSplit1x3(t,activeShot,A,base);
+ }else if(move){
+   if(!drawCameraPair(t,base,pgm,move.pair))feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A)
+ }else if(world.scene!=='studio'||incoming||manual||rescue||level||keyed||!studioObjectWipe(t,base,pgm)){
+   feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A);
+ }
+ if(!still&&!stageOutput.accept(A.canvas))return false;
+ if(needsB&&(!program60||!auxOnly||!pro&&!manual)){
+   const original=frameLook,pending=FlyDesk.state.pending;
+   if(pending&&!talk){
+     const light=pending.settings.light==='auto'?original.light:pending.settings.light;
+     frameLook={...original,light,intensity:lightAtTime(t,activeShot,atShot(t),light)}
+   }
+   if(program60&&manual&&pgm===next&&!pending&&!wipe&&!move&&!useSplit1x3)blit(B,A.canvas);
+   else if(pvShot?.split1x3)drawSplit1x3(t,pvShot,B,base);
+   else feedCamera(t,wipe?wipePose(next,level,true):next,B);
+   frameLook=original
+ }
+ if(pro||manual)routeSubmix(t,poses,monitor,needsB,talk);
+ if(needsB)FlyDesk.memoryFeed(t,poses);
+ mixCameras(composite,frameLook.glyph?'glyph':bus.transition,level,dip);
+ if(keyed>0&&keyAlpha>0){
+   const p=poses[source];
+   feedCamera(t,p,keyFill,true);
+   composite.save();
+   // Subtle contrast vignette behind the bust so bright stage lamps don't wash out the face.
+   if(bus.pg!==source && Math.abs(pgm.x-p.x)>.53){
+     const x=(1+p.x)*W*.5, y=H*clamp(.5-(1.78-p.y)/p.h,.19,.61);
+     easeKeyBackdrop(composite,x,y,p.h,keyed*keyAlpha/100);
+     const pool=composite.createRadialGradient(x,y,H*.04,x,y,H*.56);
+     pool.addColorStop(0,'#0406147a');pool.addColorStop(.55,'#0607183c');pool.addColorStop(1,'#09081f00');
+     composite.globalAlpha=clamp(keyed*keyAlpha/42)*(p.h>2.3?.42:.82);composite.fillStyle=pool;
+     composite.fillRect(0,0,W,H);
+   }
+   shadeKey(p,frameLook.blend);
+   // Half-body framing comes from true camera optics, never a leg-erasing gradient mask.
+   if(frameLook.blend==='screen')composite.globalCompositeOperation='screen';
+   FlyDesk.overlay(composite,keyFill.canvas,manual?FlyDesk.staged(0,bus.level):{x:0,y:0,scale:100},keyed*keyAlpha/100*(FlyDesk.state.pending?1-level:1));
+   composite.restore()
+ }
+ if(!rescue){
+   if(customKey)FlyDesk.paint(composite,0,FlyDesk.staged(0,bus.level),t,poses,artLevel(0,bus.level)*(FlyDesk.state.pending?1-level:1));
+   if(FlyDesk.state.pending)FlyDesk.paint(composite,1,layers.fx[1],t,poses,artLevel(1,bus.level)*(1-level));
+   else paintLayers(composite,t,poses,bus.level)
+ }
+ // The last fraction of the rack falls to black after captions, on both
+ // program and offline output. Leave manual FTB and the clean feed untouched.
+ const tailEnd=move?.end??activeShot.end;
+ const tail=directed&&activeShot?.rig.defocus?smooth(tailEnd-.29,tailEnd-.035,t):0;
+ // In auto, dip to a readable silhouette. Explicit dips and FTB stay full black.
+ const autoTransition=directed&&!manual&&!move&&!shot.cueEdit?.transition&&opts.autoCut==='style';
+ const black=dip?smooth(0,.4,Math.min(level,1-level))*(autoTransition?.56:1):tail;
+ const fadeOutput=(ctx,opacity)=>{
+   if(!opacity)return;
+   ctx.save();ctx.globalAlpha=opacity;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);ctx.restore()
+ };
+ if(still){
+    blit(still,composite.canvas);
+    if(!holdLyrics)drawDSK(still,t,pgm,0,frameLook);
+    fadeOutput(still,black);return
+ }
+ if(!bus.frozen&&composite!==cleanFeed)blit(cleanFeed,composite.canvas);
+ blit(pg,cleanFeed.canvas);
+ // Keep the lyrics above the optical flash and the insert bus.
+ if(bus.transition==='flash'&&level>0){
+   const peak=level<.45?smooth(0,.45,level):1-smooth(.45,1,level);
+   pg.save();
+   const glow=pg.createRadialGradient(W*.5,H*.42,H*.04,W*.5,H*.42,W*.82);
+   glow.addColorStop(0,'rgba(255,253,244,0.98)');
+   glow.addColorStop(.55,'rgba(255,245,222,0.88)');
+   glow.addColorStop(1,'rgba(246,232,202,0.72)');
+   pg.globalAlpha=clamp(peak*(autoTransition?.55:.92));
+   pg.fillStyle=glow;
+   pg.fillRect(0,0,W,H);
+   pg.restore()
+ }
+ const lyrics=opts.lyrics;
+ try{
+   if(holdLyrics)opts.lyrics=false;
+   FlyDesk.output(pg,t,poses,level>.5?next:pgm,frameLook,talk?0:bus.level)
+ }finally{if(holdLyrics)opts.lyrics=lyrics}
+ fadeOutput(pg,Math.max(bus.fade,black));
+ if(program60){
+   if(pro)refreshMonitors(t,now,poses,pgm,next,monitor,needsB);
+   else monitors.frame=null
+ }else if(pro){
+   drawPreview(t,poses,pgm,next);
+   blit(smallFeeds[bus.pg],A.canvas);
+   if(bus.pv!==bus.pg)blit(smallFeeds[bus.pv],B.canvas);
+   if(thumbTime<0){
+     for(const c of channels)if(c!==bus.pg&&c!==bus.pv)feedCamera(t,poses[c],smallFeeds[c]);
+     thumbTime=now
+   }else if(now-thumbTime>Math.max(dispatch.fps&&dispatch.fps<20?.23:.046,.56/channels.length)){
+     let c=thumbsNext++%channels.length;
+     while(c===bus.pg||c===bus.pv)c=thumbsNext++%channels.length;
+     feedCamera(t,poses[c],smallFeeds[c]);thumbTime=now
+   }
+   syncExternalMonitors()
+ }
+}
+const maskFill=paper(W,H);
+function glyphMask(f){
+ const c=maskFill,g=frameLook.focus||'光';
+ c.clearRect(0,0,W,H);c.save();c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';
+ c.font='900 '+H+'px "Noto Serif CJK TC",serif';
+ c.translate(W*.5,H*.5);const size=.04+f*f*6.7;c.scale(size,size);
+ c.fillText(g,0,.04*H,1.5*W);c.restore();
+ c.save();c.globalAlpha=smooth(.32,.95,f);c.fillStyle='white';c.fillRect(0,0,W,H);c.restore()
+}
+function shadeKey(p,blend){
+ const c=keyFill,x=(.5+p.x*.5)*W;
+ c.save();
+ if(blend==='mist'){
+    c.globalCompositeOperation='destination-in';
+    const g=c.createRadialGradient(x,H*.34,.18*H,x,H*.34,H*.64);
+    g.addColorStop(0,'white');g.addColorStop(1,'transparent');c.fillStyle=g;c.fillRect(0,0,W,H)
+ }else if(blend==='duo'){
+    c.globalCompositeOperation='source-atop';c.globalAlpha=.47;
+    const g=c.createLinearGradient(x-H*.34,0,x+H*.34,H);
+    g.addColorStop(0,'#72e2ff');g.addColorStop(1,'#bc74ff');c.fillStyle=g;c.fillRect(0,0,W,H)
+ }
+ c.restore()
+}

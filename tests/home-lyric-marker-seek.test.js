@@ -102,6 +102,8 @@ test('採用簡轉繁設定時，只有實際切換才補畫待命歌詞，原�
   const s2t = shared.lyricS2T;
   await s2t.ensure();
   const src = read('lyric-extras.js');
+  // The excerpt below starts after the real preset limit declaration.
+  vm.runInNewContext(src.match(/const MAX_LYRIC_PRESETS\s*=\s*\d+;/)[0], context);
   const { apply, adopt } = vm.runInNewContext(src.slice(src.indexOf('  function applyServerSettings('),
     src.indexOf('  function previewToIframe(')) +
     '\n({ apply: applyServerSettings, adopt: adoptServerSettings });', context);

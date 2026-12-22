@@ -495,6 +495,11 @@ function collectDiagnostics(options = {}) {
   try {
     diagnostics.logs = tailLogLines(options);
   } catch (_) { diagnostics.logs = null; }
+  try {
+    const stageLog = require('../utils/live-stage-log');
+    const rows = stageLog.supportLines(options.logDir || LOG_DIR,tailFile,options.fs);
+    if (rows.length) diagnostics.liveStage = stageLog.excerpt(rows,3600);
+  } catch (_) { /* optional local evidence */ }
 
   return diagnostics;
 }
@@ -656,6 +661,7 @@ function buildReport(input, options = {}) {
     '## 最近日誌（已清理）',
     '',
     ...formatLogBlock(diagnostics),
+    ...(diagnostics?.liveStage?.length ? ['', '## Live Stage 最近事件（UTC）', '', '```', ...diagnostics.liveStage, '```'] : []),
     '',
     ...(value.includeDiagnostics ? formatClientDiagnosticsBlock(value.clientDiagnostics) : []),
     ...(value.type === 'spout' && value.includeDiagnostics ? formatSpoutDiagnosticsBlock(value.spoutDiagnostics) : []),

@@ -446,6 +446,11 @@
   ];
 
   const UNRELEASED = [
+    {
+      feature: 'live-stage',
+      title: ['聲嶼 Live Stage', 'Live Stage', 'Live Stage', 'Live Stage', '声屿 Live Stage'],
+      desc: ["把 VTube Studio 角色帶上 13 座舞台。從主控台播放歌曲，鏡頭、燈光和歌詞會跟著音樂變化。","Take your VTube Studio avatar to 13 stages. Start a song and the cameras, lights and lyrics follow the music.","VTube Studio のアバターで 13 の舞台へ。曲を再生すると、音楽に合わせてカメラ、照明、歌詞が動きます。","VTube Studio 캐릭터로 13개 무대에 서세요. 곡을 재생하면 카메라와 조명, 가사가 음악에 맞춰 움직입니다.","把 VTube Studio 角色带上 13 座舞台。从主控台播放歌曲，镜头、灯光和歌词会跟着音乐变化。"],
+    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

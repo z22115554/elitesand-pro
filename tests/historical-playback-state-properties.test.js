@@ -632,7 +632,7 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
     let beforeQuit, finish;
     const exited = new Promise((resolve) => { finish = resolve; });
     const env = {
-      isQuitting: false, quitAuthorized: true, ownsServer: owned, serverProcess: child, spoutDisplayOutput: {}, spoutBackOutput: null, webgpuEngineWindow: {},
+      isQuitting: false, quitAuthorized: true, liveStage: null, ownsServer: owned, serverProcess: child, spoutDisplayOutput: {}, spoutBackOutput: null, webgpuEngineWindow: {},
       SHUTDOWN_MESSAGE: 'elitesand:shutdown', shutdownTimeoutMs, delay: noop,
       vocalHost: {
         active: () => mixing,

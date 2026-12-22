@@ -46,6 +46,12 @@
   function reveal(id) {
     const target = featureTarget(id);
     if (!target) return;
+    // A primary tab is its own destination. Never click an output or launch button here.
+    if (id === 'live-stage' && target.matches('.nav-item[data-nav]')) {
+      target.click();
+      target.focus({ preventScroll: true });
+      return;
+    }
     const doors = window.NewBadges && NewBadges.doorsFor ? NewBadges.doorsFor(target).reverse() : [];
     for (const door of doors) {
       if (door.tagName === 'SUMMARY') { door.parentElement.open = true; continue; }
@@ -93,6 +99,33 @@
     document.body.appendChild(chip);
   }
 
+  function visit(feature) {
+    visited.add(feature);
+    modal.hidden = true;
+    reveal(feature);
+    showChip();
+  }
+
+  function stageSpotlight(body) {
+    const source = document.querySelector('#stage-intro .stage-feature');
+    if (!source || !current.releases.some(release => release.items.some(item => item.feature === 'live-stage'))) return false;
+    const panel = source.cloneNode(true);
+    const button = panel.querySelector('button');
+    modal.classList.add('has-stage-intro');
+    if (document.body.classList.contains('is-player-mode')) {
+      // Changing player modes would interrupt playback.
+      const note = document.createElement('p');
+      note.textContent = t('stage.switchFirst');
+      button.replaceWith(note);
+    } else {
+      button.dataset.i18n = 'stage.visit';
+      button.textContent = t('stage.visit');
+      button.addEventListener('click', () => visit('live-stage'));
+    }
+    body.appendChild(panel);
+    return true;
+  }
+
   function build() {
     if (modal) modal.remove();
     modal = document.createElement('div');
@@ -118,6 +151,7 @@
     head.append(title, closeBtn);
     const body = document.createElement('div');
     body.className = 'modal-body whats-new-body';
+    const featured = stageSpotlight(body);
     for (const release of current.releases) {
       const section = document.createElement('section');
       section.className = 'whats-new-release';
@@ -127,6 +161,7 @@
       const list = document.createElement('ul');
       list.className = 'whats-new-list';
       for (const item of release.items) {
+        if (featured && item.feature === 'live-stage') continue;
         const li = document.createElement('li');
         li.className = 'whats-new-item';
         if (visited.has(item.feature)) li.classList.add('is-visited');
@@ -142,16 +177,12 @@
           go.type = 'button';
           go.className = 'btn btn-sm btn-ghost whats-new-go';
           go.textContent = t(visited.has(item.feature) ? 'whatsNew.goAgain' : 'whatsNew.go');
-          go.addEventListener('click', () => {
-            visited.add(item.feature);
-            modal.hidden = true; // 還沒看完：不記已讀，留回去的按鈕
-            reveal(item.feature);
-            showChip();
-          });
+          go.addEventListener('click', () => visit(item.feature));
           li.appendChild(go);
         }
         list.appendChild(li);
       }
+      if (!list.childElementCount) continue;
       section.append(label, list);
       body.appendChild(section);
     }

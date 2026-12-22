@@ -1,0 +1,100 @@
+#livePanel{width:min(608px,95vw);padding:0 21px 18px;overflow:auto;scroll-padding-block:62px 16px}
+#livePanel #trialInputHelp,#livePanel #trialOutput span,#livePanel #obsClock{color:var(--dim);font-size:13px;line-height:1.55}
+#livePanel #trialInput,#livePanel #trialOutput{align-items:center}
+#livePanel #trialInput button,#livePanel #trialOutput button{flex:none}
+#livePanel #trialSend{min-height:38px;padding-inline:18px;font-size:14px}
+#livePanel #obsClock{border:0;margin:0;padding:0}
+#livePanel #obsClock summary{cursor:pointer;width:fit-content;margin:0;padding:0}
+#livePanel #obsReceiving{margin-left:9px}
+#livePanel #obsClock p{margin:5px 0 0}
+#livePanel #obsOutputHelp{margin:0;min-width:0;overflow-wrap:anywhere}
+#livePanel #obsOutput[data-on=false]{color:var(--a)}
+#livePanel #obsOutput,#livePanel #obsConnected,#livePanel h3 small{font-size:13px;font-weight:400}
+#livePanel h3 small{color:var(--dim);margin-left:4px}
+#livePanel #obsEnterHint,#livePanel #vtsFitHint[data-changed=true]{color:var(--a)}
+#livePanel #vtsAccess{justify-content:space-between;font-size:13px;flex-wrap:wrap}
+#livePanel #vtsAccessHint{margin:0}
+#liveConsent{width:min(410px,94vw);padding:22px}
+#liveConsent::backdrop{background:rgba(0,0,0,.62)}
+#liveConsent h3{margin:0;color:var(--paper);font-size:16px;overflow-wrap:anywhere}
+#liveConsent p{margin:14px 0 20px;color:var(--dim);font-size:14px;line-height:1.7;white-space:pre-line;overflow-wrap:anywhere}
+#liveConsent>div{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+#liveConsent button:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+#livePanel .heading{margin:0;height:58px;position:sticky;top:0;background:var(--box);z-index:1}
+#livePanel #liveWelcome{margin-top:14px;font-size:13px;color:var(--paper)}
+#livePanel #vtsFraming{flex-wrap:wrap;gap:6px 12px;font-size:13px}
+#vtsFramingStatus{flex:1 1 180px;font-size:12px;overflow-wrap:anywhere}
+#livePanel #vtsFit{color:var(--a);border-color:var(--a)}
+#livePanel #vtsFit.primary{color:var(--bg,#12110f)}
+#livePanel #vtsAuthorization,#livePanel #vtsInputHint{margin:0}
+#livePanel #vtsCameraHint{margin-bottom:0}
+#livePanel:has(#vtsSource:not([hidden])){width:min(664px,95vw)}
+#livePanel #vtsSource{margin:0;grid-area:2/2/span 6/3;width:120px;align-self:start;text-align:center}
+#vtsSnapshot{display:block;width:100%;height:165px;object-fit:contain;border:1px solid var(--line);background:var(--raised)}
+#vtsSource figcaption{font-size:12px;color:var(--dim);margin-top:4px}
+@media(min-width:630px){
+ #liveNative section:has(#vtsSource:not([hidden])){grid-template-columns:minmax(0,1fr) 120px;column-gap:18px}
+ #liveNative section:has(#vtsSource:not([hidden]))>:not(:first-child,#vtsSource){grid-column:1}
+ #liveNative section:has(#vtsSource:not([hidden]))>:first-child{grid-column:1/-1}
+}
+@media(max-width:629px){
+ #livePanel #vtsSource{grid-area:auto;justify-self:center}
+}
+#livePanel [hidden]{display:none}
+#livePanel .liveTabs{display:flex;gap:20px;border-bottom:1px solid var(--line)}
+#livePanel .liveTabs button{font-size:14px;padding:10px 2px;background:none;border:0;border-radius:0;border-bottom:2px solid transparent;color:var(--dim)}
+#livePanel .liveTabs button:hover{color:var(--paper)}
+#livePanel .liveTabs button[aria-pressed=true]{color:var(--a);border-color:currentColor}
+#livePanel .talkFraming{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:4px 0}
+#livePanel .talkFraming label{display:grid;gap:6px}
+#livePanel #talkState{color:var(--paper)}
+#livePanel #obsTarget{min-width:0}
+#livePanel #obsAdd{min-width:108px}
+#livePanel .heading button,#livePanel .liveRow button,#livePanel select,#livePanel input:not([type=checkbox]){font-size:13px;min-height:32px;padding:4px 10px}
+#livePanel h3{margin:0;font-size:15px;font-weight:600}
+#livePanel section{display:grid;gap:10px;padding-top:15px}
+#livePanel section+section{border-top:1px solid var(--line);margin-top:16px}
+#livePanel .liveRow,#livePanel .liveAuto{display:flex;align-items:center;gap:10px}
+#livePanel .liveAuto{width:fit-content;gap:7px;font-size:13px;cursor:pointer}
+#livePanel .liveAuto input{min-height:0;padding:0;margin:0;width:15px;height:15px;cursor:pointer}
+#livePanel #vtsStabilityRow{flex-wrap:wrap;gap:5px 12px}
+#vtsStabilityRow label{flex:none;margin:0}
+#vtsStabilityStatus,#vtsNaturalHint{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+#vtsStabilityStatus{flex:1 1 135px}
+#livePanel #vtsStabilityRetry{min-height:auto;padding:0}
+@media(max-width:490px){
+ #vtsStabilityRow:has(#vtsStabilityRetry:not([hidden])) #vtsStabilityStatus{order:1;flex-basis:100%;padding-left:22px}
+ #vtsStabilityRetry{margin-left:auto}
+}
+#livePanel #vtsNaturalChatRow{flex-wrap:wrap}
+#livePanel .liveAuto:has(input:disabled),#livePanel .liveAuto input:disabled{cursor:default;color:var(--dim)}
+#livePanel select{flex:1}
+#livePanel h3{margin-right:auto}
+#livePanel label,#liveBusy,#livePanel .mono,#livePanel dl,#livePanel p{font-size:13px}
+#liveBusy,#livePanel .mono,#livePanel dt{color:var(--dim)}
+#livePanel [data-on=true]{color:var(--pv)}
+#livePanel [data-on]::before{content:'';display:inline-block;margin:0 7px 2px 0;width:6px;height:6px;border-radius:50%;background:currentColor}
+#livePanel p{line-height:1.65;margin:0;overflow-wrap:anywhere}
+#livePanel .liveNote{font-size:12px;margin:-5px 0 1px}
+#livePanel #obsLogin{align-items:flex-end}
+#livePanel #obsLogin label{display:grid;min-width:0;gap:5px;margin:0}
+#obsLogin label:first-child{width:89px}
+#obsLogin label+label{flex:1}
+#livePanel #obsLogin input{width:100%;color:var(--paper)}
+#livePanel #obsDisconnect{min-height:auto;padding:0}
+#obsScenes{display:grid;gap:12px;min-width:0}
+#livePanel .liveSwitch{border-top:1px solid var(--line);padding-top:12px}
+#obsScenes dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 15px;margin:0}
+#obsScenes dd{margin:0;overflow-wrap:anywhere}
+#livePanel .liveSwitch{flex-wrap:wrap;gap:8px}
+#livePanel .liveSwitch button{flex:1}
+#livePanel #liveError{color:var(--a);margin-top:14px}
+#liveWeb{display:grid;gap:15px;padding:17px 0 1px}
+#liveWeb button{justify-self:start}
+#deck .program .strip #cueName{min-width:0;text-overflow:ellipsis;overflow:hidden}
+#deck #talkCamera{margin-left:0;flex:none;font-size:12px;color:var(--paper)}
+#deck #talkCamera[aria-pressed=true]{color:var(--a);border-color:#79632e;background:#322b19}
+@media(max-width:1050px){body[data-mode=pro] header .tools{gap:4px}body[data-mode=pro] header .tools button{font-size:13px;padding-inline:6px}body[data-mode=pro] .brand{font-size:0;gap:2px}}
+@media(max-width:938px){body[data-mode=pro] header{height:auto;flex-wrap:wrap;padding:8px 10px}body[data-mode=pro] header .tools{grid-column:1/-1;flex-wrap:wrap;justify-content:flex-end}body[data-mode=pro] header #library{width:100%;flex-basis:32%}}
+@media(max-width:815px){#deck #talkCamera{margin-left:auto}#deck #talkCamera~#full,#deck #talkCamera~#calibrateSpout{margin-left:0}body[data-mode=basic] header .tools{grid-column:1/-1;margin-left:auto}}
+@media(max-width:490px){#livePanel{padding-inline:12px}#livePanel .liveSignals div{padding:0 8px}#livePanel .liveRow{gap:7px;flex-wrap:wrap}#obsLogin button{width:100%}#livePanel .liveQuality label{width:100%}#livePanel .mono{font-size:12px}}

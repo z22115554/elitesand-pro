@@ -1,0 +1,62 @@
+/* Lyrics use a movable, non-modal panel. Never resize or redraw the monitor grid. */
+#openLyricControls{
+ display:flex;align-items:center;gap:10px;flex:none;min-height:38px;width:100%;
+ text-align:left;font-size:13px;padding-inline:11px
+}
+#openLyricControls .lc-chips{display:inline-flex;gap:4px;margin-left:auto}
+#openLyricControls .lc-chips i{width:13px;height:13px;border:1px solid #ffffff40;border-radius:2px}
+#openLyricControls::after{content:'';display:inline-block;width:6px;height:6px;border-right:1px solid var(--dim);
+ border-top:1px solid var(--dim);transform:rotate(45deg);margin-inline:2px 4px}
+#lyricControls{
+ position:fixed;z-index:85;display:flex;flex-direction:column;
+ width:min(318px,calc(100vw - 12px));max-height:calc(100dvh - 84px);
+ background:var(--box);color:var(--paper);border:1px solid var(--edge);
+ border-radius:3px;box-shadow:0 10px 30px #0005;font-size:13px;
+}
+#lyricControls .lc-heading{
+ display:flex;align-items:center;gap:12px;min-height:46px;
+ padding:7px 13px;background:var(--raised);border-bottom:1px solid var(--edge);
+ cursor:move;touch-action:none;user-select:none
+}
+#lyricControls h2{margin-right:auto;font-size:15px}
+#lyricControls .lc-body{
+ padding-inline:14px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+}
+#lyricControls .lc-group{display:grid;gap:7px;padding:10px 0}
+#lyricControls .lc-group+.lc-group{border-top:1px solid var(--line)}
+#lyricControls .lc-row{display:grid;grid-template-columns:66px minmax(0,1fr);gap:8px;align-items:center;min-height:24px}
+#lyricControls .lc-slider{grid-template-columns:66px minmax(0,1fr) 42px}
+#lyricControls .lc-pigment{grid-template-columns:66px minmax(34px,1fr) 83px 34px}
+#lyricControls .lc-pigment label{white-space:nowrap}
+#lyricControls output{text-align:right;font-size:12px;line-height:1}
+#lyricControls select,#lyricControls button,#lyricControls input:not([type=range]){
+ padding:3px 8px;min-height:30px;height:30px;font-size:13px;
+}
+#lyricControls button.link{padding-inline:0}
+#lyricControls input[type=range]{width:100%;margin:0}
+#lyricControls input[type=color]{width:100%;cursor:pointer;padding:3px}
+#lyricControls input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+#lyricControls input[type=color]::-webkit-color-swatch{border:none;border-radius:1px}
+#lyricControls input.lc-hex{font:12px Mono,Consolas,monospace;text-align:center;padding-inline:2px}
+#lyricControls .font-picker{
+ --border-strong:var(--edge);--text:var(--paper);--text-dim:var(--dim);--select-popup-bg:var(--box);
+ --accent-soft:#322b19;--r-sm:3px;--shadow-lg:0 8px 20px #0006
+}
+#lyricControls button.font-picker-trigger{padding-right:26px}
+#lyricControls .font-picker-popup{left:auto;right:0;width:calc(100% + 74px);max-width:none}
+#lyricControls .font-picker-list{height:min(240px,31dvh);scrollbar-width:thin}
+#lyricControls .font-picker-option[aria-selected=true]{color:var(--a)}
+#lyricControls .font-picker-option{font-size:15px}
+#lyricControls .lc-row label{margin:0}
+#lyricControls #lc-close{background:var(--box);cursor:pointer}
+#lyricControls #lc-close:focus:not(:focus-visible){outline:0}
+@media(max-height:735px){
+ #lyricControls .lc-group{padding:9px 0;gap:6px}
+ #lyricControls{max-height:calc(100dvh - 68px)}
+}
+@media(max-width:815px){
+ #lyricControls{
+  width:calc(100vw - 16px);max-width:440px;
+  max-height:54dvh
+ }
+}

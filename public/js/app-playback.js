@@ -2984,6 +2984,7 @@
     return (Number(sec) || 0) * 1000;
   };
   // 跳到原曲的某一秒（跟拖進度條同一條路：OBS／遙控一起跟上）。還沒載入完成時先記住位置。
+  AppShared.getLoadedDurationMs = loadedDurationMs;
   AppShared.seekToSeconds = (seconds) => {
     const target = Math.max(0, Number(seconds) || 0);
     const dur = stActive() ? SoundTouchEngine.getDuration() : audioPlayer.duration;

@@ -1,0 +1,99 @@
+/* Same monitors and program bus in both professional workspaces. */
+body.ldOpen[data-mode=pro] :is(#operations,#panel,#sources){display:none}
+body.ldOpen[data-mode=pro] #deck .monitor canvas:not(:fullscreen){max-height:max(174px,calc(100dvh - 532px))}
+body.ldOpen[data-mode=pro] #deck .monitor canvas:fullscreen{max-height:none}
+body[data-mode=pro] #panel #fx{grid-template-columns:repeat(6,minmax(0,1fr))}
+body[data-mode=pro] header #library{width:min(25vw,370px);flex-shrink:1}
+#showRack{min-width:0;overflow:hidden;border:1px solid var(--edge);border-radius:3px;background:var(--box);font-size:13px}
+#showRack button,#showRack select{font-size:13px;min-height:30px;padding:3px 8px}
+#showRack .ldTop,#showRack .ldBottom,#showRack .ldNav,#ldChanges,#showRack .ldSelect,#showRack .ldRange{display:flex;align-items:center;gap:7px;min-width:0}
+#showRack .ldTop,#showRack .ldBottom{padding:7px 12px;background:#181816;white-space:nowrap}
+#showRack .ldTop{border-bottom:1px solid var(--line)}
+#showRack .ldBottom{border-top:1px solid var(--line)}
+#ldMeter,#ldChanges{min-width:0;flex:1}
+#ldMeter{overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+#ldChanges{overflow-x:auto;scrollbar-width:thin}
+#ldChanges small{margin-inline:8px}
+#ldMode{font-size:13px;margin:0 6px;color:var(--pv)}
+#ldMode.live,#showRack .ldValue.held,#ldShot{color:var(--a)}
+#ldShot{font:12px Mono,"Microsoft JhengHei",sans-serif}
+#ldStage{max-width:172px}
+#showRack #ldPrev,#showRack #ldNext{font-size:19px;line-height:18px;width:28px}
+#showRack .ldChip{color:var(--a);border-color:#604c28;background:#262218;font-size:12px;min-height:25px}
+#ldBody{margin:0;padding:0;min-width:0;border:0;display:grid;grid-template-columns:minmax(265px,1.08fr) minmax(458px,2.16fr) minmax(220px,.89fr)}
+#ldBody>div{min-width:0;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+#ldBody>div+div{border-left:1px solid var(--line)}
+#showRack .ldSection{min-width:0;display:flex;flex-direction:column;gap:7px}
+#showRack .ldSide{justify-content:space-between}
+#showRack .ldCaption{color:var(--dim);font-size:12px;letter-spacing:.045em}
+#showRack .ldGrid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:5px;min-width:0}
+#showRack .ldPad{min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;padding:5px;min-height:34px;overflow:hidden;white-space:normal;line-height:1.25;position:relative}
+#showRack .ldPad svg{flex-shrink:0;width:35px;height:24px;color:#bdb7a8;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#showRack .ldPad.lit:after{content:'';position:absolute;top:5px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--pv)}
+#showRack .ldPad.manual svg,#showRack .ldPad:hover:not(:disabled) svg{color:var(--a)}
+#showRack .ldPad[data-show-key=ld]{min-height:53px}
+#showRack .ldPad[data-show-key=palette]{font-size:12px;gap:6px;min-height:33px;white-space:nowrap}
+#showRack .ldSwatch{display:inline-block;width:21px;height:13px;flex-shrink:0;border-radius:2px;box-shadow:inset 0 0 0 1px #fff2}
+#showRack .ldRange{min-height:26px}
+#showRack .ldRange label,#showRack .ldSelect{font-size:12px;white-space:nowrap;margin:0}
+#showRack .ldRange input{min-width:24px;flex:1}
+#showRack .ldValue{color:var(--dim);font:12px Mono,monospace;background:transparent;border:0;min-height:22px;padding:1px;width:39px;flex-shrink:0}
+#showRack .ldSelect select{flex:1;color:var(--paper)}
+#showRack .ldHits .ldPad{flex-direction:column;gap:5px;min-height:58px;font-size:14px}
+#showRack .ldPad small{font-size:11px}
+#showRack .ldNav{gap:4px;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px}
+#showRack .ldNav button{flex:1;padding:3px 6px}
+#ldMain .ldNav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+#ldMain .ldNav button{min-width:0;white-space:normal;line-height:1.25}
+#ldMain .ldNav button{font-size:12px;min-height:26px;padding:2px 7px}
+#ldMain{max-height:230px;min-height:180px;overflow:auto;scrollbar-width:thin}
+#ldMain .ldPad[data-show-key=motion]{min-height:36px}
+#showRack #ldTabs{padding-bottom:7px;border-bottom:1px solid var(--line)}
+#showRack #ldTabs button{white-space:nowrap;padding-inline:4px}
+#ldMain .ldHall .ldNav{grid-template-columns:repeat(4,minmax(0,1fr))}
+#showRack .ldHall .ldGrid .ldPad{min-height:31px;font-size:12px;gap:4px}
+#showRack .ldHall .ldPad svg{width:25px;height:20px}
+#showRack .ldHall .ldRange label{width:54px}
+#showRack .ldHall .ldGrid:has(.ldRange){column-gap:18px}
+@media(max-width:1380px){#showRack .ldHall .ldPad svg{display:none}}
+#showRack .ldZones .ldRange>button:first-child{font-size:12px;width:80px;overflow:hidden;text-overflow:ellipsis}
+@media(max-height:840px),(max-width:1240px){
+ body.ldOpen[data-mode=pro] #deck .monitor canvas:not(:fullscreen){max-height:max(163px,calc(100dvh - 481px))}
+ #ldBody>div{padding:7px 9px}
+ #showRack .ldSection,#ldBody>div{gap:5px}
+ #showRack button,#showRack select{font-size:12px;min-height:27px;padding:2px 6px}
+ #showRack .ldNav button{padding:2px 4px}
+ #showRack .ldPad{font-size:12px;gap:4px;min-height:30px}
+ #showRack .ldPad svg{width:26px;height:19px}
+ #showRack .ldPad[data-show-key=ld]{min-height:48px}
+ #showRack .ldPad[data-show-key=palette]{min-height:28px}
+ #showRack .ldTop,#showRack .ldBottom{padding:5px 8px}
+ #ldMain{max-height:191px;min-height:160px}
+ #showRack .ldHits .ldPad{min-height:51px}
+ #showRack .ldSwatch{width:16px}
+ #showRack .ldRange{min-height:23px}
+}
+@media(max-width:1100px){
+ #ldMain .ldNav{grid-template-columns:repeat(4,minmax(0,1fr))}
+ body[data-mode=pro] header #library{width:14vw}
+ #ldBody{grid-template-columns:235px minmax(355px,1fr) 195px}
+ #showRack .ldNav{flex-wrap:wrap}
+ #showRack .ldPad[data-show-key=ld]{flex-direction:column;gap:2px}
+ #showRack .ldPad[data-show-key=palette]{gap:3px;font-size:11px}
+ #showRack .ldPad[data-show-key=wall]{flex-direction:column}
+}
+@media(max-width:920px){
+ #ldBody{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ #ldBody .ldCenter{grid-column:1/-1;grid-row:1;border-left:0;border-bottom:1px solid var(--line)}
+ #showRack .ldBottom,#showRack .ldTop{flex-wrap:wrap}
+ #ldChanges,#ldMeter{order:5;flex-basis:100%}
+ #showRack #ldMain{min-height:0;max-height:none}
+ #showRack .ldBottom #ldClear{margin-left:auto}
+}
+@media(max-width:560px){
+ #ldBody{grid-template-columns:100%}
+ #showRack .ldGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ body[data-mode=pro] header #library{width:100%}
+ body[data-mode=pro] header .tools{grid-column:1/-1;flex-wrap:wrap}
+ #showRack .ldZones .ldGrid{grid-template-columns:100%}
+}

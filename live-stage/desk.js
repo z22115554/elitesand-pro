@@ -1,0 +1,533 @@
+'use strict';
+function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
+function press(e,on){if(typeof e==='string')e=$(e);if(e.getAttribute('aria-pressed')!==String(on))e.setAttribute('aria-pressed',String(on))}
+function print(id,v){
+ const node=$(id);
+ if(window.StageLocale)return StageLocale.write(node,v);
+ if(node.textContent!==v)node.textContent=v
+}
+function on(id,fn){$(id).onclick=fn}
+function fill(select,items){
+ select.replaceChildren();for(const [k,v] of items)select.add(new Option(v,k))
+}
+let msgTimer;
+function notice(text){
+ clearTimeout(msgTimer);print('msg',text);$('msg').hidden=false;
+ msgTimer=setTimeout(()=>$('msg').hidden=true,2600)
+}
+const fmt=t=>Math.floor(t/60).toString().padStart(2,'0')+':'+Math.floor(t%60).toString().padStart(2,'0');
+const liveFieldKeys=['typeStyle','wall','light','showPalette','keyBlend','frequency','fx','roam','atmosphere'];
+const paletteChoices=[['auto','依歌曲'],...ProShow.catalog.palette];
+const fields=[
+ ['style','演出風格',Object.entries(styles).map(([k,s])=>[k,s.title])],
+ ['place','舞台場景',Object.entries(places)],
+ ['frame','鏡頭偏好',[['auto','自動構圖'],['face','臉部特寫為主'],['bust','半身為主'],['body','全身為主'],['wide','舞台遠景為主']]],
+ ['pace','運鏡速度',[[.45,'極慢'],[.72,'慢'],[1,'標準'],[1.36,'快']],true],
+ ['rate','切鏡頻率',[[.26,'長鏡'],[.4,'少'],[.64,'標準'],[1,'多']],true],
+ ['fx','演出效果',[[0,'簡約'],[1,'自然'],[2,'華麗']],true],
+ ['typeStyle','文字 PV',typeChoices],
+ ['wall','背景大螢幕',wallChoices],
+ ['light','舞台燈光',lightChoices],
+ ['showPalette','燈光色票',paletteChoices],
+ ['roam','預設機位運鏡',[['auto','每鏡變換'],['fixed','固定路徑']]],
+ ['keyBlend','疊影合成',blendChoices],
+ ['autoCut','轉場偏好',[['style','依演出風格'],['cut','直接切換'],['mix','交叉淡化'],['wipe','柔邊擦拭'],['dip','經過黑場'],['dve','畫面伸展']]],
+ ['frequency','雙重曝光',[['off','關閉'],['rare','偶爾'],['normal','自然'],['often','經常']],true],
+ ['atmosphere','舞台氣氛',[['auto','隨段落'],['off','關閉'],['mist','薄霧'],['dust','星塵'],['rays','光束'],['laser','雷射光網'],['laserBreak','暗場綠雷射'],['confetti','彩紙']]],
+ ['surface','地板反射',[['venue','依場景'],['dry','霧面'],['soft','微光'],['glass','鏡面']]],
+ ['bounce','人物跟隨節拍',[[0,'關閉'],[1,'開啟']],true],
+ ['led','兩側小螢幕',[[false,'關閉'],[true,'開啟']],true],
+ ['lyrics','歌詞',[[true,'顯示'],[false,'隱藏']],true]
+];
+const widgets={};
+function initFields(){
+ for(const [i,[key,title,list,seg]] of fields.entries()){
+   const area=el('div',undefined,'field'),lab=el('span',title);
+   area.append(lab);
+   const input=el(seg?'div':'select');input.id='pref-'+key;input.setAttribute('aria-label',title);
+   if(seg){
+     input.className='seg';
+     for(const [v,label] of list){
+       const b=el('button',label);b.onclick=()=>pref(key,v);input.append(b)
+     }
+     widgets[key]=()=>Array.from(input.children).forEach((b,j)=>press(b,list[j][0]===opts[key]))
+   }else{
+     fill(input,list);input.onchange=()=>pref(key,input.value);
+     widgets[key]=()=>input.value=opts[key]
+   }
+   area.append(input);$(i<8?'basics':'advanced').append(area)
+ }
+ window.StagePalettes?.wire();
+ const line=el('div',undefined,'slider'),lab=el('label','疊影濃度'),s=el('input'),out=el('output');
+ s.type='range';s.min=0;s.max=100;s.id='basicAlpha';lab.htmlFor=s.id;
+ s.oninput=()=>{opts.opacity=+s.value;dirty=true;syncControls()};
+ line.append(lab,s,out);$('pref-frequency').parentElement.after(line);line.style.marginBottom='13px';
+ widgets.opacity=()=>{s.value=opts.opacity;out.textContent=opts.opacity+'%'}
+}
+function pref(key,v){
+ if(key==='place'&&opts.place!==v)window.ProShow?.release();
+ if(['light','wall','typeStyle'].includes(key))window.ProShow?.drop(key);
+ if(key==='showPalette')window.ProShow?.drop('palette');
+ const lastStyle=activeStylePersonality();
+ opts[key]=v;
+ // The palette is read on the song clock. Leave live macros and shot timing intact.
+ if(key==='showPalette'){syncControls();invalidate();return}
+ if(editedStarts&&['rate','style'].includes(key))notice('已保留手動切點，可在專業時間軸按「重排切點」');
+ if(liveLook)setMacro(null);
+ if(key==='style'){
+    const sp=activeStylePersonality();
+    const {pace,rate,fx,transition,seconds}=sp;
+    Object.assign(opts,{pace,rate,fx,transition:transition==='cut'?'mix':transition,seconds,autoCut:'style',frequency:v==='minimal'?'off':'normal',led:v!=='auto'&&Boolean(sp.forceLed)})
+ }
+ if(key==='autoCut'&&transitions[v])opts.transition=v;
+ if(key==='autoCut'&&v==='style')opts.transition=styles[opts.style].transition;
+ if(['place','rate','style'].includes(key)){
+    makeShow(key==='place');
+    if(key==='place'&&opts.style==='auto'){
+       const style=activeStylePersonality();
+       if(style.key!==lastStyle.key){
+         // Follow the new venue unless the operator has adjusted this parameter.
+         for(const k of ['pace','rate','fx','seconds'])if(opts[k]===lastStyle[k])opts[k]=style[k];
+         makeShow();
+       }
+    }
+ }
+ else {resolveShowWall();plan=schedule();track.options.surface=opts.surface;track.options.bounce=opts.bounce}
+ if(bus.mode!=='auto')bus.transition=opts.transition;
+ syncControls();invalidate()
+}
+function syncControls(){
+ window.StagePalettes?.sync();
+ Object.values(widgets).forEach(fn=>fn());
+ for(const id of ['pref-atmosphere','live-atmosphere','q-atmosphere'])LiveLighting.setOptions($(id),track.world.scene);
+ paintCues();
+ for(const k of liveFieldKeys)$('live-'+k).value=opts[k];
+ const studio=track.world.scene==='studio';
+ for(const id of ['pref-showPalette','live-showPalette']){
+   const select=$(id);
+   if(select.disabled!==studio){
+     select.disabled=studio;
+     select.options[0].text=studio?'白棚固定':paletteChoices[0][1];
+   }
+   if(studio)select.value='auto';
+ }
+ $('quickWall').value=opts.wall;
+ for(const k of ['seconds','keySrc','ledSrc','wallSrc','lyricLayout'])$(k).value=opts[k];
+ $('opacity').value=opts.opacity;print('alpha',opts.opacity+'%');
+ press('led',opts.led);press('dsk',opts.lyrics);
+ print('stageText',track.stageName);print('shots',plan.length+' 鏡');
+ print('bpm',track.audio.bpm+' BPM');
+ if(typeof window.syncBasicOneClick==='function')window.syncBasicOneClick();
+ if(initDone&&!params.has("demo")&&!session.play)persist()
+}
+function changeView(name){
+ const changedMode=view!==name;
+ if(changedMode&&name==='basic')window.ShowConsole?.toggle(false);
+ view=name;
+ if(initDone){
+    // KEY clearance and crossfade checks must use the same timing as playback.
+    if(changedMode){
+       if(session.capture)finishPass();
+       // Opening a control surface must never recall a different shot.
+       paintCues()
+    }
+    const u=new URL(location);
+    if(view==='basic')u.searchParams.delete('mode');else u.searchParams.set('mode','pro');
+    for(const k of ['manual','mix','key','at','demo','score','edit','timeline'])u.searchParams.delete(k);
+    try{history.replaceState(null,'',u)}catch{}
+ }document.body.dataset.mode=view;
+ press('basic',view==='basic');press('pro',view==='pro');
+ print('tally',view==='basic'?'演出預覽':'PGM');
+ invalidate()
+}
+function camLabel(i){return 'CAM '+(i+1)+'　'+rigs[i].name}
+let lastReadout=-Infinity;
+function updateReadout(t,urgent=false){
+ if(program60){
+   const now=nowSec();
+   if(!urgent&&!bus.run&&!bus.level&&!layerMoving&&now-lastReadout<.045){
+     countProgramFrame(now);timelineMonitor(t);return
+   }
+   lastReadout=now
+ }
+ window.ShowConsole?.refresh(t);
+ scoreMonitor(t);
+ timelineMonitor(t);
+ if(bus.mode==='auto'&&layers.index===0&&layers.fx[0].src!=='media')$('keySrc').value=bus.autoKey>0?bus.autoSrc:opts.keySrc;
+ const v=bus.direction===1?bus.level:1-bus.level;
+ $('mode').value=bus.mode;
+ const f= Math.round(bus.level*100)+'%';
+ $('handle').style.top=(100-v*100)+'%';$('bar').value=Math.round(v*1000);
+ $('bar').setAttribute('aria-valuetext',f);print('percent',f);
+ const talk=window.TalkCamera?.active;
+ const special=bus.ftb?'黑場':bus.frozen?'定格':talk?'聊天模式':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':bus.transition.toUpperCase())+' '+f:'';
+ const auto=bus.mode==='auto'&&!bus.locked;
+ print('activity',special||(auto?(audio.paused?'自動導播':'自動導播中'):bus.mode==='assist'?'半自動':'手動控制'));
+ print('pvName',camLabel(bus.pv));
+ const s=plan[atShot(t)],info=view==='basic'&&auto;
+ const pvLabel=opts.lyrics&&frameLook?.active?typeChoices.find(([k])=>k===frameLook.type)?.[1]:'';
+ const summary=info?[sectionName[s.section],s.rig.take?moodLabels[s.feel.mood]:'',motionLabel(s.rig),pvLabel].filter(Boolean).join(' · '):'';
+ print('cueName',(liveLook?liveLook[0]+' · ':'')+(special||summary||(auto?'下一鏡　'+rigs[bus.pv].name:'手動切換')));
+ print('resume',auto?(audio.paused?'開始自動演出':'暫停演出'):'恢復自動導播');
+ print('tryKey',bus.key?'結束雙重曝光':'試看雙重曝光');
+ press('key1',bus.key||bus.autoKey>0);press('macro',bus.key||bus.autoKey>0);press('tryKey',bus.key);
+ press('freeze',bus.frozen);press('ftb',bus.ftb);press('lock',bus.locked);
+ press('autoBack',auto);press('take',!!bus.run);
+ $('cut').disabled=$('take').disabled=!!bus.run;
+ for(const btn of $('fx').children)press(btn,btn.dataset.type===bus.transition);
+ for(const id of channels){
+    const tally=bus.pg===id&&bus.pv===id?'PGM/PVW':bus.pg===id?'PGM':bus.pv===id?'PVW':'';
+    const cam=$('cam'+id);
+    if(cam.dataset.tally!==tally){cam.dataset.tally=bus.pg===id?'PGM':bus.pv===id?'PVW':'';cam.lastChild.lastChild.textContent=tally}
+    press('pg'+id,bus.pg===id);press('pv'+id,bus.pv===id)
+ }
+ if(view==='pro')FlyDesk.update();
+ if(seekPreview==null)paintPosition(audio.currentTime);
+ updateDispatch(t);
+ updateLayerTally();
+ if(talk)print('pgName',({waist:'腰上',chest:'胸上',close:'特寫'})[window.TalkCamera.settings.frame]);
+ if(extMonitors.pvw||extMonitors.mv)syncMonitorNames();
+ if(session.capture)takeTally();
+ if((!program60||view==='basic')&&typeof window.syncBasicOneClick==='function')window.syncBasicOneClick()
+}
+function renameCameras(){
+ for(const i of channels){
+  const cam=$('cam'+i);cam.lastChild.children[1].textContent=rigs[i].name;
+  cam.title='預備 '+camLabel(i);
+  $('pg'+i).title='預覽 · Shift 直切 '+camLabel(i);$('pv'+i).title=cam.title
+ }
+ for(const id of ['editCam','keySrc','ledSrc','wallSrc'])fill($(id),channels.map(i=>[i,camLabel(i)]))
+}
+function rebuildSources(){
+ smallFeeds.length=0;$('sources').replaceChildren();
+ for(const b of document.querySelectorAll('#busPg button,#busPv button'))b.remove();
+ for(const i of channels){
+    const b=el('button',undefined,'cam'),name=el('span'),c=el('canvas');
+    c.width=384;c.height=216;smallFeeds.push(c.getContext('2d'));
+    b.id='cam'+i;const label=el('b','CAM '+(i+1));label.dataset.i=i+1;
+    name.append(label,el('em'),el('i'));b.append(c,name);$('sources').append(b);
+    b.onclick=e=>assignCamera(!e.shiftKey,i);
+    for(const prev of [false,true]){
+       const button=el('button',String(i+1));button.id=(prev?'pv':'pg')+i;
+       button.onclick=e=>assignCamera(!e.shiftKey,i);
+       $(prev?'busPv':'busPg').append(button)
+    }
+ }
+ renameCameras();refreshCamBank();if(initDone){syncRigFields();readLayer();if(typeof rebuildExternalMultiview==='function')rebuildExternalMultiview()}
+}
+function initPanel(){
+ rebuildSources();
+ fill($('quickWall'),wallChoices.map(([k,label])=>[k,'大螢幕 · '+label]));
+ $('quickWall').onchange=e=>pref('wall',e.target.value);
+ fill($('seconds'),switchTimes.map(s=>[s,s+' 秒']));
+ for(const [k,v] of Object.entries({...transitions,glyph:'字形'})){
+   const b=el('button',v);b.dataset.type=k;b.onclick=()=>{
+     if(bus.run)return;
+     if(k==='glyph'){
+       if(bus.mode==='auto')takeover();
+       bus.transition=k;invalidate();return
+     }
+     bus.transition=opts.transition=opts.autoCut=k;plan=schedule();syncControls();dirty=true
+   };$('fx').append(b)
+ }
+ $('seconds').onchange=()=>{opts.seconds=+$('seconds').value;plan=schedule();syncControls();dirty=true};
+ $('mode').onchange=e=>{
+    const mode=e.target.value;
+    if(mode==='auto'){window.ProShow?.release();release()}
+    else{takeover(mode);if(mode==='assist'&&bus.level===0)bus.pv=planNext(audio.currentTime)}
+ };
+ $('bar').oninput=e=>{const n=+e.target.value/1000;setManualLevel(bus.direction===1?n:1-n)};
+ on('third',()=>setManualLevel(1/3));on('zero',()=>setManualLevel(0));
+ on('cut',()=>take(false));on('take',()=>take(true));on('autoBack',returnControl);
+ on('tryKey',()=>{if(bus.key)release();else keyMacro();plan=schedule();syncControls()});
+ on('lock',()=>{
+    if(bus.locked){release();return}
+    takeover();bus.locked=true;dirty=true
+ });
+ on('ftb',toggleBlack);on('freeze',()=>{bus.frozen=!bus.frozen;dirty=true});
+ on('key1',()=>{
+    const idx=layers.index<4?layers.index:0;
+    const cur=opacityOf(idx);
+    setLayer(idx,cur>=.5?0:1);readLayer()
+ });
+ on('dsk',()=>pref('lyrics',!opts.lyrics));on('led',()=>pref('led',!opts.led));
+ $('opacity').oninput=e=>{
+    const v=+e.target.value,idx=layers.index<4?layers.index:0;
+    if(idx===0){opts.opacity=v;layers.fx[0].alpha=v;syncControls()}
+    else {layers.fx[idx].alpha=v;print('alpha',Math.round(v)+'%');if($('ly-alpha'))$('ly-alpha').value=v}
+    dirty=true
+ };
+ for(const id of ['keySrc','ledSrc','lyricLayout'])$(id).onchange=e=>{
+    if(id==='keySrc'){
+      const idx=layers.index<4?layers.index:0,val=e.target.value;
+      if(idx===0){opts.keySrc=+val;if(bus.autoKey>0){takeover('manual',false);bus.key=true}plan=schedule()}
+      else {layers.fx[idx].src=isNaN(+val)?val:+val}
+      readLayer();dirty=true;return
+    }
+    opts[id]=id==='lyricLayout'?e.target.value:+e.target.value;
+    syncControls();dirty=true
+ };
+ on('macro',()=>{keyMacro();plan=schedule();syncControls()});
+ on('basic',()=>changeView('basic'));on('pro',()=>changeView('pro'));
+ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+ on('reset',()=>{
+   window.ProShow?.release();
+   setMacro(null);opts={...baseline};
+   if(typeof quickTweaks!=='undefined'){quickTweaks.steady=false;quickTweaks.moreSinger=false;quickTweaks.lessFx=false}
+   if(typeof rescueBust!=='undefined'){rescueBust.active=false;rescueBust.rig=null}
+   if(typeof pulseState!=='undefined')pulseState=pulseChoice('auto');
+   Object.assign(bus,{ftb:false,fade:0,blackRun:null});makeShow(true);release();syncControls()
+ });
+ on('resume',()=>{
+   if(window.StageHost?.active){
+     if(!deskHasSong()||bus.mode==='auto'&&!bus.locked)return playPause();
+     setMacro(null);release();if(bus.ftb)toggleBlack();
+     return
+   }
+   setMacro(null);
+   if(bus.mode==='auto'&&!audio.paused&&!bus.locked)audio.pause();
+   else {release();if(bus.ftb)toggleBlack();playSong()}
+ });
+}
+function drawWave(){
+ const wave=$('wave'),c=wave.getContext('2d');
+ wave.width=1600;wave.height=76;
+ const {energy}=track.audio;
+ for(let i=0;i<400;i++){
+   const u=i/400,j=Math.floor(u*energy.length),n=Math.max(1,Math.floor(energy.length/400));
+   let v=0;for(let k=0;k<n;k++)v+=energy[j+k]||0;
+   let h=3+v/n*.251;
+   c.fillStyle=track.hooks.some(q=>u*track.meta.duration>=q.start&&u*track.meta.duration<q.end)?'#cca44a':'#87847a';
+   c.fillRect(4*i,38-h*.5,2.8,h)
+ }
+}
+function playSong(){audio.play().catch(e=>{if(e.name!=='AbortError')notice('無法播放音檔，請換一首歌曲')})}
+// Only deliberate operator commands may cross into the main player. Local
+// audition, replay and editor calls to playSong() must never start a live song.
+let deskSending=false,seekPreview=null;
+function paintPosition(t){
+ print('now',fmt(t));
+ if(seekPreview==null)$('seek').value=t;
+ $('played').style.width=100*clamp(t/track.meta.duration)+'%'
+}
+function deskHasSong(){
+ return !window.StageHost?.active||(window.StageHost.hasTrack??(track?.meta?.id!=='standby'))
+}
+function paintPlayer(){
+ const hosted=window.StageHost?.active,hasSong=deskHasSong();
+ const action=!hasSong?'選歌':audio.paused?'播放':'暫停';
+ print('play',action);
+ $('play').setAttribute('aria-label',action);
+ if(hosted){
+   const placeholder=hasSong?'已選歌':'尚未選歌';
+   const song=(hasSong&&track?.meta?.title)||(window.StageLocale?.t(placeholder)??placeholder);
+   print('hostSong',song);$('hostSong').title=song;
+   $('hostSong').hidden=false;
+   $('hostIdle').hidden=hasSong;
+   $('openSong').hidden=!hasSong;
+   $('play').title=hasSong?action+'目前歌曲':'前往聲嶼主控台選歌';
+   for(const node of document.querySelectorAll('#transport .times,#transport .timeline,#bpm,#shots'))node.hidden=!hasSong;
+   for(const id of ['play','openSong','basicPrimaryPlay','resume']){
+     if($(id))$(id).disabled=deskSending
+   }
+ }
+ window.syncBasicOneClick?.()
+}
+async function deskCommand(action,seconds){
+ if(deskSending)return false;
+ const host=window.StageHost;
+ if(!host?.transport){notice('未連接聲嶼主控台，請重新啟動導播台。');return}
+ deskSending=true;paintPlayer();
+ try{
+   const result=await host.transport(action,seconds);
+   if(!result?.ok)notice(result?.error||'主控台未回應，請再試一次。')
+   return !!result?.ok
+ }catch{notice('無法連接聲嶼主控台，請重新開啟導播台。')}
+ finally{deskSending=false;paintPlayer()}
+}
+function playPause(){
+ if(window.StageHost?.active)return deskCommand(!deskHasSong()?'select':audio.paused?'play':'pause');
+ if(audio.paused)playSong();else audio.pause()
+}
+function fullscreen(){if(!document.fullscreenElement&&window.DeskMedia?.hasPage())return DeskMedia.fullscreen();if(document.fullscreenElement)document.exitFullscreen();else $('pg').requestFullscreen().catch(()=>notice('這個瀏覽器不支援全螢幕'))}
+// Preview only the ruler during a drag. The main player remains the sole
+// clock for the live programme until the operator releases the slider.
+function bindHostSeek(slider){
+ let dragging=false,pending=false,expiry;
+ function reset(){
+   dragging=pending=false;clearTimeout(expiry);seekPreview=null;
+   paintPosition(audio.currentTime)
+ }
+ function preview(){
+   seekPreview=+slider.value;
+   paintPosition(seekPreview)
+ }
+ slider.onpointerdown=e=>{
+   if(e.button!==0||deskSending||!deskHasSong()){e.preventDefault();return}
+   clearTimeout(expiry);dragging=true;pending=false;preview()
+ };
+ slider.oninput=preview;
+ slider.onchange=async()=>{
+   dragging=false;
+   if(!deskHasSong()||deskSending){reset();return}
+   preview();pending=true;
+   const ok=await deskCommand('seek',seekPreview);
+   if(!pending)return;
+   // A host acknowledgement can precede its next clock packet.
+   if(!ok||Math.abs(audio.currentTime-seekPreview)<.4)reset();
+   else expiry=setTimeout(reset,1200)
+ };
+ slider.onpointerup=()=>{if(dragging)setTimeout(()=>{if(dragging)reset()},0)};
+ slider.onpointercancel=reset;
+ addEventListener('blur',()=>{if(dragging)reset()});
+ addEventListener('stage-track-change',reset);
+ audio.onseeked=()=>{
+   if(pending&&Math.abs(audio.currentTime-seekPreview)<.4)reset();
+   window.TalkCamera?.clock('seeked');invalidate()
+ }
+}
+function initPlayer(){
+ const D=track.meta.duration;
+ print('duration',fmt(D));$('seek').max=D;
+ function seek(t){window.TalkCamera?.clock('seeking',t);audio.currentTime=t;invalidate()}
+ $('seek').oninput=e=>seek(+e.target.value);
+ audio.onseeking=()=>window.TalkCamera?.clock('seeking');
+ audio.onseeked=()=>{window.TalkCamera?.clock('seeked');invalidate()};
+ audio.onended=()=>{window.TalkCamera?.clock('ended');dirty=true};
+ on('play',playPause);on('pg',playPause);on('restart',()=>seek(0));
+ on('full',fullscreen);on('hook',()=>{
+    const next=track.hooks.find(h=>h.start>audio.currentTime+.65)||track.hooks[0];
+    if(next){seek(Math.max(0,next.start-.26));playSong()}
+ });
+ $('hook').disabled=!track.hooks.length;
+ audio.onplay=audio.onpause=()=>{
+   window.TalkCamera?.clock(audio.paused?'pause':'play');
+   paintPlayer();dirty=true
+ };
+ audio.volume=.64;
+ $('volume').oninput=e=>{audio.volume=+e.target.value/100;audio.muted=false};
+ audio.onvolumechange=()=>{press('mute',audio.muted||!audio.volume);$('mute').title=audio.muted?'取消靜音':'靜音'};
+ on('mute',()=>{if(audio.volume===0){audio.volume=.64;$('volume').value=64;audio.muted=false}else audio.muted=!audio.muted});
+ audio.onerror=()=>fail('找不到本機音檔，請切換歌曲或載入新歌');
+ audio.onloadedmetadata=()=>{if(+params.get('at')>0)audio.currentTime=clamp(+params.get('at'),0,D-.1)};
+ if(!window.StageHost?.active)audio.src=track.meta.url||'../../../downloads/'+encodeURIComponent(track.meta.filename);
+ else {
+   for(const id of ['library','restart','mute','volume','hook','cuePlay','cueSeek'])$(id).hidden=true;
+   bindHostSeek($('seek'));
+   $('seek').title='點選或拖曳波形，放開後同步跳轉';
+   window.addEventListener('stage-track-change',paintPlayer);
+   window.addEventListener('stage-language-change',paintPlayer);
+   paintPlayer();
+   $('pg').onclick=null;
+   $('pg').style.cursor='default';
+   $('pg').title='播放進度由聲嶼控台同步'
+ }
+ drawWave();
+ // Pointer-operated switches must not steal the next CUT shortcut.
+ addEventListener('click',e=>{
+   if(e.detail>0&&!document.querySelector('dialog[open]'))e.target.closest('button')?.blur()
+ });
+ initControl()
+}
+let lastTick=-1,lastPaused;
+// Keep phase across refresh rates. Reset after an idle/background gap,
+// never queue a burst of missed pictures or clear a pending input early.
+function makeFrameGate(hz){
+ const period=1000/hz;
+ let next=null;
+ return ms=>{
+   if(next!==null&&ms+.65<next)return false;
+   next=(next===null||ms-next>=period?ms:next)+period;
+   return true
+ }
+}
+const programDue=makeFrameGate(60);
+function scheduleStageLoop(){
+ if(program60&&window.ObsSync?.requestProgramFrame?.(loop))return;
+ requestAnimationFrame(loop)
+}
+function loop(stamp=performance.now()){
+ if(program60&&(document.hidden||!programDue(stamp))){
+   scheduleStageLoop();return
+ }
+ const now=nowSec();
+ if(typeof window.PerformerSource!=='undefined')window.PerformerSource.tick(now);
+ if(stageOutput.holding()){scheduleStageLoop();return}
+ if(!document.hidden&&(dirty||bus.run||bus.blackRun||layerBusy()||(!audio.paused||window.DeskMedia?.busy())&&(program60||now-lastTick>=1/32))){
+   const urgent=program60&&(audio.paused!==lastPaused||monitors.ui||bus.run||bus.blackRun||layerMoving||thumbTime<0);
+   if(program60){monitors.ui=false;if(view!=='pro')thumbTime=now}
+   const previousPG=bus.pg,previousPV=bus.pv;
+   lastPaused=audio.paused;
+   dirty=false;lastTick=now;
+   const t=audio.currentTime;
+   if(window.StageHost?.active&&!window.StageHost.explicitEnded)window.TalkCamera?.sample(t);
+   window.ProShow?.tick(t);
+   const preview=audio.paused&&t===0&&!window.ProShow?.active&&!plan[0].cueEdit?.show?Math.min(2.6,track.meta.duration*.28,plan[0].end*.46):t;
+   tickBus(now);tickLayers(now);follow(preview);dispatchTick(preview);setReplay(t);recordFrame(t);
+   try{
+     preflightNext(preview,now);
+     if(redraw(preview,now)===false){scheduleStageLoop();return}
+   }catch(error){
+     stageOutput.failed('render-failed',error);scheduleStageLoop();return
+   }
+   const renderMs=(nowSec()-now)*1000;
+   dispatch.ms=renderMs;
+   if(typeof window.ObsSync!=='undefined'){
+     window.ObsSync.recordPerfFrame(renderMs);
+     window.ObsSync.broadcast(false);
+   }
+   updateReadout(t,urgent||bus.pg!==previousPG||bus.pv!==previousPV);
+ }else if(program60)idleMonitor(now);
+ tickEditor(now);
+ scheduleStageLoop()
+}
+(async()=>{
+ if(window.StageHost?.active){
+   document.body.dataset.host='on';
+   on('openSong',()=>deskCommand('select'));
+ }else{
+   print('openSong','載入新歌');$('openSong').title='載入本機音檔與歌詞';
+   on('openSong',()=>{const u=new URL(location);u.searchParams.delete('id');u.searchParams.delete('at');u.searchParams.set('open','1');location.assign(u)});
+ }
+ if(!params.has('demo'))restoreConfig();
+ loadSignature();
+ if(Object.hasOwn(places,params.get('place')))opts.place=params.get('place');
+ if(window.StageHost?.active){
+    songSource=await window.StageHost.source()
+ }else if(params.has('open')){
+    track=await loadLocal();songSource=track.source
+ }else songSource={meta:input.meta,lyrics:input.lyrics,beatmap:input.audio};
+ initPulseSource();
+ makeShow();
+ if(opts.style==='auto'&&typeof activeStylePersonality==='function'){
+   const sp=activeStylePersonality();
+   Object.assign(opts,{pace:sp.pace,rate:sp.rate,fx:sp.fx,seconds:sp.seconds});
+   makeShow();
+ }
+ loadScore();restoreShots();plan=schedule();if(!track.musicOnly)await mountPV();await init();
+ if(typeof window.PerformerSource!=='undefined')window.PerformerSource.initDefaultFromPlayer();
+ document.title=track.meta.title+' · 聲嶼 Live Stage 導播台';
+ initFields();initPanel();initEditor();initScore();initPlayer();initDispatch();initLayers();initTakes();FlyDesk.init();
+ on('reroll',rerollShow);
+ initPulseUI();
+ initTimeline();
+ window.ShowConsole?.init();
+ if(typeof window.initBasicOneClick==='function')window.initBasicOneClick();
+ changeView(view);syncControls();
+ if(params.get('mix')==='33'){
+    bus.transition='mix';setManualLevel(1/3)
+ }
+ if(params.has('key')){keyMacro();plan=schedule();syncControls()}
+ if(view==='pro'&&params.get('manual')==='1')takeover();
+ $('load').hidden=true;initDone=true;
+ if(typeof window.ObsSync!=='undefined')window.ObsSync.init();
+ window.TalkCamera?.start();
+ loop();window.ready=true;window.dispatchEvent(new Event('stage-ready'));
+ if(params.has('edit')&&view==='pro'){
+   const id=Number(params.get('edit'))-1;
+   setEditCam(channels.includes(id)?id:bus.pv);$('editor').showModal()
+ }else if((params.has('score')||params.has('timeline'))&&view==='pro'){
+   const show=()=>{if(params.has('timeline'))$('timeline').click();else{$('score').click();chooseCue(atShot(audio.currentTime),false)}};
+   if(audio.readyState>=1)show();else audio.addEventListener('loadedmetadata',show,{once:true})
+ }
+})().catch(e=>{console.error(e);fail(e.message)})

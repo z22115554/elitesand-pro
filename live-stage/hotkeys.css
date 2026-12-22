@@ -1,0 +1,42 @@
+#hotkeys{width:min(840px,96vw);height:min(730px,92dvh);padding:0;overflow:hidden;border:1px solid var(--edge);background:var(--box);color:var(--paper)}
+#hotkeys[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#hotkeys button{font-size:13px;min-height:31px;padding:4px 10px}
+#hotkeys .hkTop,#hotkeys .hkBottom{display:flex;align-items:center;gap:10px;padding:13px 16px}
+#hotkeys .hkTop{border-bottom:1px solid var(--edge)}
+#hkCount{font:12px Mono,"Microsoft JhengHei",sans-serif;color:var(--dim);white-space:nowrap}
+#hotkeys #hkFind{width:min(44%,310px);margin-left:auto;min-height:32px;padding:4px 10px;background:#0f0f0e}
+#hotkeys .hkColumns{display:grid;grid-template-columns:156px minmax(0,1fr);min-height:0}
+#hkSections,#hotkeys #bindings{overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;scrollbar-color:var(--edge) transparent}
+#hkSections{padding:9px 8px;border-right:1px solid var(--line);background:#121210}
+#hotkeys #hkSections button{width:100%;text-align:left;background:none;border-color:transparent;color:var(--dim);min-height:35px;margin-bottom:1px}
+#hotkeys #hkSections button:nth-child(2){margin-bottom:10px}
+#hotkeys #hkSections button:hover{color:var(--paper);background:var(--raised)}
+#hotkeys #hkSections button[aria-pressed=true]{color:var(--a);background:#322b19}
+#hotkeys #bindings{display:block;padding:0 15px 14px;scroll-padding:46px 0 12px}
+#hotkeys .hkHeading{position:sticky;z-index:1;top:0;display:flex;align-items:center;justify-content:space-between;gap:4px;background:var(--box);min-height:39px;padding:5px 4px 0;border-bottom:1px solid var(--edge);color:var(--a);font-size:13px;font-weight:600}
+#hotkeys small{font:12px/1.45 Plex,"Microsoft JhengHei",sans-serif;color:var(--dim);margin-left:8px}
+#hotkeys .hkAction{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(135px,32%) 43px 43px;gap:7px;padding:5px 4px;min-height:44px;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+#hotkeys .hkAction:hover{background:var(--raised)}
+#hotkeys .hkBind{font:13px/1.4 Mono,"Microsoft JhengHei",sans-serif;white-space:normal;padding:4px;min-height:30px}
+#hotkeys .hkBind.hkEmpty{color:var(--dim);font-size:12px;background:transparent;border-color:var(--line)}
+#hotkeys .hkChanged .hkBind{color:var(--a);border-color:#79632e}
+#hotkeys .hkBind.hkWaiting{background:var(--a);border-color:var(--a);color:var(--box)}
+#hotkeys .hkClear,#hotkeys .hkDefault{font-size:12px;color:var(--dim);min-height:28px;background:none;border:0;padding:3px 2px}
+#hotkeys .hkClear:hover:not(:disabled),#hotkeys .hkDefault:hover:not(:disabled){color:var(--a);background:var(--raised)}
+#hotkeys .hkBottom{min-height:62px;border-top:1px solid var(--edge)}
+#hkNote{flex:1;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+#hotkeys .hkBottom:has(#hkConfirm:not([hidden])) #hkNote{color:var(--a)}
+@media(max-width:700px){
+ #hotkeys .hkColumns{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+ #hkSections{display:flex;min-width:0;border-bottom:1px solid var(--line);padding:4px}
+ #hotkeys #hkSections button{flex:none;width:auto}
+ #hotkeys #hkSections button:nth-child(2){margin-bottom:1px}
+ #hotkeys #bindings{padding-inline:6px}
+ #hotkeys .hkAction{grid-template-columns:minmax(0,1fr) minmax(85px,32%) 31px 31px;gap:4px;font-size:13px}
+ #hotkeys .hkTop,#hotkeys .hkBottom{gap:6px;padding:9px}
+ #hotkeys .hkBottom{flex-wrap:wrap;justify-content:flex-end}
+ #hotkeys #hkNote{flex-basis:100%}
+ #hkCount{display:none}
+ #hotkeys .hkHeading small{font-size:11px}
+ #hotkeys .hkBind{font-size:12px}
+}

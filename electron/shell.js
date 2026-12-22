@@ -235,6 +235,11 @@ function isNekoliveAuthorizeUrl(rawUrl) {
   }
 }
 
+function isSpoutGuideUrl(rawUrl) {
+  return rawUrl === 'https://github.com/Off-World-Live/obs-spout2-plugin/releases/latest'
+    || rawUrl === 'https://github.com/Off-World-Live/obs-spout2-plugin/releases/tag/1.13.0';
+}
+
 // 歌詞出處連結（lrc.red 的使用條款要求註明並連回）：只放行它的首頁與歌曲頁（/s/ISRC），交給系統瀏覽器開。
 function isLrcRedCreditUrl(rawUrl) {
   try {
@@ -657,6 +662,7 @@ function createElectronShell({
   // 全域快捷鍵：按下時把動作 id 送給面板執行（面板關在系統匣時也照樣收得到）。
   let globalHotkeys = null;
   let mainWindow = null;
+  let liveStage = null;
   // Keep the Tray instance in this closure. Electron will garbage-collect an
   // unreferenced tray icon, which would make a hidden window unrecoverable.
   let tray = null;
@@ -1541,6 +1547,10 @@ function createElectronShell({
         && event.senderFrame === window.webContents.mainFrame
         && isTrustedLocalUrl(event.senderFrame?.url, port)
         && ['/', '/panel', '/index.html'].includes(new URL(event.senderFrame.url).pathname);
+      liveStage = require('./live-stage').registerLiveStage({
+        app, window, ipcMain, platform: processObject.platform, logsDir: getRuntimePaths(app.getPath('userData')).logsDir,
+        trusted: event => !isQuitting && window === mainWindow && isLiveSafetyPanel(event),
+      });
       registerVocalIpc({
         ipcMain, window, port, host: vocalHost,
         canAccess: () => !isQuitting && mainWindow === window,
@@ -1883,7 +1893,7 @@ function createElectronShell({
       if (mainWindow === window) mainWindow = null;
     });
     window.webContents.setWindowOpenHandler(({ url }) => {
-      if (isOfficialLink(url) || isProjectReleaseUrl(url) || isLrcRedCreditUrl(url)) {
+      if (isOfficialLink(url) || isProjectReleaseUrl(url) || isLrcRedCreditUrl(url) || isSpoutGuideUrl(url)) {
         void liveSafetyControl.confirmOffline().then((status) => {
           if (!status.locked) return shell.openExternal(url);
         }).catch(() => {});
@@ -2184,6 +2194,7 @@ function createElectronShell({
   }
 
   async function shutdown() {
+    if (liveStage?.state().active) await liveStage.close().catch(logShutdownStepError('Live Stage'));
     if (vocalHost.active()) await vocalHost.close().catch(logShutdownStepError('人聲引擎'));
     await stopSpoutDisplayOutput().catch(logShutdownStepError('Spout 輸出'));
     await stopWebgpuEngineWindow().catch(logShutdownStepError('WebGPU 引擎視窗'));
@@ -2246,7 +2257,11 @@ function createElectronShell({
     // macOS：視窗收進選單列後，點 Dock 圖示要把面板叫回來。
     if (processObject.platform === 'darwin') app.on('activate', focusWindow);
     app.on('before-quit', (event) => {
-      if (isQuitting) return;
+      if (isQuitting) {
+        // A second quit during window teardown must not interrupt VTS restoration.
+        if (liveStage?.state().active) event.preventDefault();
+        return;
+      }
       if (!quitAuthorized && serverReady && !headless && ipcMain?.on && mainWindow
           && !mainWindow.isDestroyed?.() && typeof mainWindow.webContents?.send === 'function') {
         event.preventDefault();
@@ -2260,12 +2275,13 @@ function createElectronShell({
       // 卡住。這對「重用既有 server（ownsServer=false）」尤其關鍵：那條路徑本來不會
       // 設 isQuitting，於是系統匣「結束」與確認關閉都會被關窗攔截而永遠關不掉。
       isQuitting = true;
-      const needsAsyncCleanup = vocalHost.active() || !!spoutDisplayOutput || !!spoutBackOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
+      const needsAsyncCleanup = liveStage?.state().active || vocalHost.active() || !!spoutDisplayOutput || !!spoutBackOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
       if (!needsAsyncCleanup) return;
       event.preventDefault();
       // 每一步各自接住錯誤：Spout／WebGPU 隱藏視窗關不掉時，仍一定要關掉自己啟動的伺服器，
       // 否則會留下孤兒伺服器、下次開啟還誤報「上次未正常關閉」（錯誤也不能變成未處理的 rejection）。
       Promise.resolve()
+        .then(() => liveStage?.state().active ? liveStage.close() : undefined).catch(logShutdownStepError('Live Stage'))
         .then(() => vocalHost.active() ? vocalHost.close() : undefined).catch(logShutdownStepError('人聲引擎'))
         .then(stopSpoutDisplayOutput).catch(logShutdownStepError('Spout 輸出'))
         .then(stopWebgpuEngineWindow).catch(logShutdownStepError('WebGPU 引擎視窗'))
@@ -2456,6 +2472,7 @@ module.exports = {
   isRequiredInstallerHandoffPlan,
   isTwitchVerificationUrl,
   isLrcRedCreditUrl,
+  isSpoutGuideUrl,
   isPrompterUrl,
   readPrompterPin,
   writePrompterPin,

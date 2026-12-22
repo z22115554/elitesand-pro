@@ -1,0 +1,23 @@
+#calibrateSpout{flex:none;margin-left:0;color:var(--paper);font-size:12px}
+#spoutCalibration{position:fixed;inset:84px 16px auto auto;margin:0;width:min(304px,calc(100vw - 24px));max-height:calc(100dvh - 100px);padding:14px 16px 15px;font-size:13px;border-color:var(--edge);box-shadow:0 8px 24px #0007}
+[data-mode=pro] #spoutCalibration{inset:84px auto auto 16px}
+#spoutCalibration::backdrop{background:transparent}
+#spoutCalibration .heading{height:auto;gap:8px;margin:0;border-bottom:none;padding-bottom:10px}
+#spoutCalibration .heading h2{font-size:15px}
+#spoutCalibration button,#spoutCalibration select{min-height:30px;padding:3px 8px;font-size:13px}
+#spoutCalibration .calSource,#spoutCalibration .calAnchor{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#spoutCalibration .calSource{color:var(--dim);padding-top:10px;border-top:1px solid var(--line);margin-bottom:8px}
+#spoutCalibration [data-status]{color:var(--a)}
+#spoutCalibration select{width:70%;color:var(--paper)}
+#spoutCalibration [data-lock]{margin:13px 0 8px;width:100%}
+#spoutCalibration .calSliders label{display:grid;grid-template-columns:32px minmax(0,1fr) 54px;gap:6px;align-items:center;min-height:34px;margin:0}
+#spoutCalibration .calSliders input{margin:0;width:100%}
+#spoutCalibration output{color:var(--paper);text-align:right}
+#spoutCalibration p{font-size:12px;line-height:1.6;margin:9px 0 0}
+#spoutCalibration .calNote{border-top:1px solid var(--line);padding-top:10px}
+#spoutCalibration [role=alert]{color:var(--a)}
+@media(max-width:720px){
+  body[data-mode] #spoutCalibration{inset:auto 12px 12px auto;max-height:calc(100dvh - 24px)}
+  #deck #calibrateSpout{margin-left:auto}
+  #calibrateSpout:not([hidden])+#full{margin-left:0}
+}

@@ -1,0 +1,329 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const {utilityProcess}=require('electron');
+const {stateDir}=require('../spout/paths.cjs');
+function adjust(app,choice,widen){
+ return new Promise((resolve,reject)=>{
+   const child=utilityProcess.fork(require.resolve('../spout/adjust.cjs'),[],{
+     serviceName:'Live Stage VTS',stdio:'ignore',env:{...process.env,
+       ELITESAND_STAGE_STATE:stateDir,ELITESAND_STAGE_PACKAGED:app.isPackaged?'1':'0'}
+   });
+   let result;
+   const timer=setTimeout(()=>child.kill(),40000);
+   const finish=()=>{
+     clearTimeout(timer);
+     if(result?.ok)resolve();else reject(Error(result?.message||'VTS 視窗調整未完成，請確認 Spout2 與視窗狀態。'));
+   };
+   child.once('message',msg=>{result=msg});
+   child.once('error',finish);
+   child.once('exit',finish);
+   child.postMessage({choice,widen});
+ });
+}
+const quality=require('../spout/quality.cjs');
+const {RoleStability,settings}=require('./role-stability.cjs');
+const {ObsDesk}=require('../obs/desk.cjs');
+
+module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequested=()=>false,site,app,safeStorage,report=()=>{}}){
+ const obs=new ObsDesk();
+ obs.report=report;
+ const fullBody=require('./full-body.cjs');
+ const samples=fullBody.sampler();
+ obs.sampleFrame=samples.receive;
+ const guard=require('./recovery.cjs').desktop(app,safeStorage);
+ // Include automatic fit, failed preset rollback and shutdown in the same
+ // trace as manual controls. Never send the placement or model identity.
+ const capture=guard.capture.bind(guard),restore=guard.restore.bind(guard);
+ guard.capture=async()=>{
+   try{
+     const saved=await capture();
+     // Arm parent recovery only for the host that created the backup.
+     if(process.connected)process.send({type:'stage-placement-owned'},()=>{});
+     report('backup',{ok:true});return saved
+   }
+   catch(e){report('backup',{ok:false});throw e}
+ };
+ guard.restore=async()=>{
+   if(!guard.pending())return restore();
+   report('restore-start',{target:'vts'});
+   try{const result=await restore();report('restore-ready',{target:'vts'});return result}
+   catch(e){report('restore-error',{target:'vts',reason:reason(e)});throw e}
+ };
+ function reason(e){
+   const message=String(e?.message||'');
+   if(/逾時|timeout/i.test(message))return 'timeout';
+   if(/授權|密碼/.test(message))return 'auth';
+   if(/模型已切換/.test(message))return 'model';
+   if(/邊界|輪廓|取景/.test(message))return 'edge';
+   if(/連線|連接/.test(message))return 'offline';
+   if(/關閉|停止/.test(message))return 'cancelled';
+   return 'unknown';
+ }
+ const trusted=e=>{
+   if(desk.isDestroyed()||e.sender!==desk.webContents||!e.senderFrame||e.senderFrame!==desk.webContents.mainFrame)return false;
+   try{const u=new URL(e.senderFrame.url);return u.origin===site&&u.pathname==='/index.html'}catch{return false}
+ };
+ const role=obs.role=new RoleStability({prefs:settings(app,safeStorage),
+   notify:view=>{
+    report('role',{phase:view.phase,enabled:view.enabled,authorized:view.authorized,reused:view.reused,active:view.active});
+    if(desk.isDestroyed()||desk.webContents.isDestroyed())return;
+    const address=desk.webContents.getURL();
+    if(address.startsWith(site+'/index.html'))desk.webContents.send('stage-role-state',view);
+   }});
+ // Authorize at the original VTS size. The permission prompt can otherwise
+ // end up below the monitor when the input window is taller than the desktop.
+ let needsRecovery=guard.pending()||quality.hasBackup();
+ // Host lifetime only. A saved API token or preference never grants consent.
+ let consent=false,initialAuto=false;
+ report('consent',{target:'vts',enabled:false,reason:needsRecovery?'pending':undefined});
+ let framingPhase='idle',attempted=false;
+ const framingText={
+   idle:'等待 VTS 角色',checking:'正在確認角色輪廓',adjusting:'正在調整全身取景',
+   ready:'角色已入鏡',retry:'全身取景未完成，請確認模型後重試。',off:'已停用自動全身取景'
+ };
+ function framing(){
+   if(!consent)return {phase:'off',status:framingText.off,canRetry:false};
+   const available=role.enabled&&role.authorized&&role.live()&&!role.view.manual;
+   const phase=!role.enabled||role.view.manual||!auto&&framingPhase==='idle'?'off':framingPhase;
+   const status=role.view.manual?'已使用手動校準':phase==='idle'&&role.live()&&!role.authorized?'等待 VTS 授權':framingText[phase];
+   return {phase,status,canRetry:!!(available&&!active&&!closing&&phase!=='adjusting'&&phase!=='checking')};
+ }
+ function setPhase(phase){framingPhase=phase;report('framing',{phase})}
+ async function prepare(choice,refit=false){
+   if(!consent||needsRecovery)throw Error('請先確認本次 VTS 調整。');
+   const fitEnabled=role.enabled&&!role.view.manual;
+   if(!role.authorized||!role.live())throw Error('請先授權 VTS 角色穩定，並確認角色畫面。');
+   if(fitEnabled)attempted=true;
+   const cancelled=()=>closing||desk.isDestroyed()||role.closed||!role.enabled||role.view.manual;
+   // A manual maximize can leave the source too small to measure. For
+   // an existing preset, reapply its dimensions before sampling the pose.
+   // First-time auto-fit still measures before switching to portrait.
+   const reapply=refit&&choice&&preset!=='original'&&guard.pending();
+   let applying=false;
+   try{
+     if(reapply){
+       applying=true;
+       await resize(choice,latched&&choice.endsWith('-fit')&&quality.owned(),true);
+       applying=false;
+     }
+     if(fitEnabled)await fullBody.fit({guard,sample:samples.sample,cancelled,status:setPhase,refit});
+     if(closing)throw Error('導播台關閉中。');
+     if(choice&&!reapply)await resize(choice);
+     if(fitEnabled){
+       if(cancelled())throw Error('已停止全身取景。');
+       // Validate the final sender, including any change in aspect ratio.
+       if(!fullBody.clear(await samples.sample()))throw Error('取景後角色仍接近邊界，請確認模型後重試。');
+       role.release();role.revision++;
+       setPhase('ready');
+     }
+   }catch(error){
+     if(fitEnabled)setPhase('retry');
+     // A rejected native resize can leave the previous placement intact.
+     // Keep that original journal available for retry and normal shutdown.
+     if(applying&&guard.pending()&&quality.owned()){
+       if(/視窗調整未完成|無法調整視窗/.test(error.message))
+         throw Error('無法套用 VTS 尺寸。若已全螢幕，請先切回可調整大小的視窗，再重新取景。');
+       throw error;
+     }
+     if(guard.pending())await guard.restore();
+     if(!canRestore())preset='original';
+     throw error;
+   }
+ }
+ const view=(e,mode,w,h,safe,manual,planted)=>{
+   if(!consent||needsRecovery||closing||!trusted(e)||![w,h].every(n=>Number.isInteger(n)&&n>=0&&n<=16384))return;
+   if(role.view.mode!==mode||role.view.manual!==manual)
+     report('role',{mode,width:w,height:h,safe,manual,planted});
+   role.receive({mode,size:w+'x'+h,safe,manual,planted});
+   if(initialAuto&&auto&&!attempted&&role.authorized&&role.live()&&!active&&!closing){
+     initialAuto=false;
+     active=prepare('auto').catch(e=>{notice=/^[\p{Script=Han}]/u.test(e.message)?e.message:framingText.retry}).finally(()=>{active=null});
+   }
+ };
+ ipcMain.on('stage-role-view',view);
+ // This channel belongs only to the desk's top-level document. The OBS
+ // output and detached monitors are never allowed to consume VTS events.
+ ipcMain.handle('stage-eye',(e,action,type,data)=>{
+   if(!trusted(e)||closing||role.closed)return action==='request'?{ok:false,code:'closed'}:false;
+   const wc=desk.webContents,frame=e.senderFrame;
+   const send=message=>{
+    if(!desk.isDestroyed()&&!wc.isDestroyed()&&trusted({sender:wc,senderFrame:frame}))
+     wc.send('stage-eye-event',message);
+   };
+   switch(action){
+    case 'open':return role.eyes.open(send);
+    case 'resume':return role.eyes.resume(send);
+    case 'request':return role.eyes.request(type,data);
+    case 'close':role.eyes.close();return true;
+    default:return false;
+   }
+ });
+ desk.webContents.on('did-start-navigation',e=>{
+   if(e.isMainFrame&&!e.isSameDocument){role.eyes?.detach();role.receive({mode:'off'})}
+ });
+ desk.webContents.on('render-process-gone',()=>role.stop());
+ let preset='original',auto=quality.readAuto(),obsKey='';
+ let active=null,widening=false,poll=null,notice='';
+ let stale=!quality.hasBackup()&&fs.existsSync(quality.backup);
+ const canRestore=()=>guard.pending()||!stale&&fs.existsSync(quality.backup);
+ function state(){
+   const status=output();
+   const clockRate=status?.clockRate||0;
+   const result={consent:{vts:consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.errors,
+     clockRate,receiving:clockRate!==0},vts:{preset,auto,canRestore:canRestore()}};
+   const {connected,output:publishing,receiving,exists,canReturn}=result.obs;
+   const key=[connected,publishing,receiving,exists,canReturn].join('/');
+   if(key!==obsKey){obsKey=key;report('obs-state',{connected,output:publishing,receiving,exists,canReturn})}
+   if(notice){result.error=notice;notice=''}
+   return result;
+ }
+ function setAuto(value){
+   if(typeof value!=='boolean')throw Error('無效的啟動選項。');
+   try{quality.saveAuto(value);auto=value}catch{throw Error('無法儲存啟動選項。')}
+ }
+ async function resize(choice,widen=false,reapply=false){
+   if(choice!=='original'&&(!consent||needsRecovery))throw Error('請先確認本次 VTS 調整。');
+   if(!quality.presets.includes(choice)&&choice!=='original')throw Error('無效的角色畫質。');
+   report('resize',{preset:choice,auto});
+   if(choice!=='original'||canRestore()){
+     try{
+       if(choice==='original'&&guard.pending()){
+         await guard.restore();
+       }else{
+         if(choice!=='original')await guard.capture();
+         try{await adjust(app,choice,widen)}
+         catch(error){
+           if(guard.pending()&&!(reapply&&quality.owned()))await guard.restore();
+           throw error;
+         }
+       }
+     }catch(e){
+       report('resize-error',{preset:choice,reason:reason(e)});
+       stale=!quality.hasBackup()&&fs.existsSync(quality.backup);
+       if(!canRestore())preset='original';
+       const msg=e.message;
+       throw Error(msg&&/^[\p{Script=Han}]/u.test(msg)?msg.slice(0,120):'未完成視窗調整，請檢查 VTS 與 Spout2。');
+     }
+   }
+   stale=false;
+   if(choice==='original')needsRecovery=false;
+   preset=choice;
+   report('resize-ready',{preset});
+ }
+ async function perform(key,value){
+   if(poll)await poll;
+   if(closing||desk.isDestroyed())throw Error('導播台關閉中。');
+   if(key==='allowVtsChanges'){
+     if(needsRecovery)throw Error('已有還原紀錄，請先按「還原上次設定」。');
+     if(!consent){
+       consent=true;initialAuto=auto&&!attempted;
+       report('consent',{target:'vts',enabled:true});
+     }
+     return;
+   }
+   if(!consent&&['quality','fitFullBody','auto','stability','naturalChat','retryStability'].includes(key)
+      &&!(key==='quality'&&value==='original')&&!(['auto','stability'].includes(key)&&value===false)){
+     throw Error('請先確認本次 VTS 調整。');
+   }
+   if(key==='quality'&&value!=='auto'||key==='restore'||key==='auto'&&!value)initialAuto=false;
+   switch(key){
+     case 'fitFullBody':
+       if(!role.enabled||role.view.manual)throw Error('請先開啟角色穩定並解除手動校準。');
+       initialAuto=false;
+       return prepare(preset==='original'?(auto?'auto':null):preset,true);
+     case 'stability':return role.set('enabled',value);
+     case 'naturalChat':return role.set('naturalChat',value);
+     case 'retryStability':return role.retry();
+     case 'auto':
+       setAuto(value);
+       if(value&&!attempted&&!needsRecovery)initialAuto=true;
+       return;
+     case 'quality':
+       if(value==='auto'){
+         if(needsRecovery)throw Error('已有還原紀錄，請先按「還原上次設定」。');
+         setAuto(true);
+         // A quality choice can arrive before the very first Spout frame
+         // or before the VTS prompt. Keep the request armed until both.
+         if(!attempted&&(!role.authorized||!role.live())){
+           initialAuto=true;preset='auto';setPhase('idle');
+           return;
+         }
+         initialAuto=false;
+         if(!attempted)await prepare('auto');
+         else await resize(value);
+       }else{
+         await resize(value);
+         if(value==='original'){setPhase('idle');setAuto(false)}
+       }
+       latched=false;edgeHits=0;
+       return;
+     case 'restore':
+       await resize('original');
+       setPhase('idle');
+       return;
+     case 'startOutput':return startOutput();
+     case 'connect':return obs.connect(value);
+     case 'disconnect':return obs.disconnect();
+     case 'create':return obs.create();
+     case 'add':return obs.addToScene(value);
+     case 'enter':
+       if(!outputRequested())throw Error('請先在直播設定按『開始輸出舞台』並確認，再切換 OBS 場景。');
+       if(!state().obs.output)throw Error('正在等待舞台第一幀，請稍候再切換 OBS 場景。');
+       return obs.switchScene(false);
+     case 'return':return obs.switchScene(true);
+     default:throw Error('不支援的操作。');
+   }
+ }
+ ipcMain.handle('stage-controls',async(e,key,value)=>{
+   if(!trusted(e))throw Error('Invalid desk');
+   if(key==='state'){
+     if(!active&&!poll&&obs.client?.isOpen()&&Date.now()-obs.last>1500){
+       poll=obs.refresh().catch(e=>{report('obs-error',{reason:reason(e)});obs.status=e.message;obs.clear()}).finally(()=>{poll=null});
+     }
+     if(poll)await poll;
+     return state();
+   }
+   // The user may click in the interval between the GPU signal and
+   // the first UI poll. Finish the one-shot widening before their request.
+   if(widening&&active)await active;
+   const started=Date.now();
+   report('control',{action:key,enabled:typeof value==='boolean'?value:undefined});
+   const done=(ok,reason)=>report('control-result',{action:key,ok,reason,latencyMs:Date.now()-started});
+   if(closing||desk.isDestroyed()){done(false,'closed');throw Error('導播台關閉中。')}
+   if(active){done(false,'busy');return {...state(),error:'請等候目前操作完成。'}}
+   notice='';
+   try{active=perform(key,value);await active;active=null;done(true);return state()}
+   catch(e){active=null;done(false,reason(e));return {...state(),error:/^[\p{Script=Han}]/u.test(e.message)?e.message:framingText.retry}}
+   finally{active=null}
+ });
+ let closing=false,finished=false;
+ desk.on('close',event=>{
+   role.stop();
+   if(finished||!active&&(!consent||!guard.pending()))return;
+   event.preventDefault();
+   if(closing)return;
+   closing=true;
+   Promise.resolve(active).catch(()=>{}).then(()=>consent&&guard.pending()?guard.restore():undefined).catch(()=>{
+     // Parent retries after process exit. The encrypted baseline stays intact.
+   }).finally(()=>{
+     finished=true;
+     if(!desk.isDestroyed())desk.close();
+   });
+ });
+ desk.once('closed',()=>{role.stop();ipcMain.removeListener('stage-role-view',view);ipcMain.removeHandler('stage-controls');ipcMain.removeHandler('stage-eye');obs.disconnect()});
+ // A gesture may need more room than the initial pose. Widen once,
+ // never zoom the model or keep resizing the window on every movement.
+ let edgeHits=0,latched=false;
+ obs.watchEdges=({height,width,edge})=>{
+   const fit=preset===height+'-fit';
+   if(!consent||active||!fit||closing||width*2>=height){edgeHits=0;return}
+   if(!edge){edgeHits=0;return}
+   if(latched||++edgeHits<2||!canRestore()||!quality.owned())return;
+   latched=true;
+   if(width>=quality.maxFitWidth(height)){notice='配件或動作接近邊界，請選擇較寬的角色畫質。';return}
+   widening=true;
+   active=resize(preset,true).then(()=>{notice='配件或動作接近邊界，已加寬 '+height+' px 畫面。'})
+     .catch(e=>{notice=e.message}).finally(()=>{widening=false;active=null});
+ };
+ return obs;
+};

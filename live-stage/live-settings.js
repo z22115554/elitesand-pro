@@ -1,0 +1,432 @@
+'use strict';
+// The host owns OBS and the VTS window. This dialog only sends explicit
+// user actions. While it is closed no signal updates touch the DOM.
+(()=>{
+ const by=id=>document.getElementById(id);
+ const open=by('liveSettings'),panel=by('livePanel'),chat=by('talkCamera');
+ if(document.body.dataset.obs==='1'){open.hidden=chat.hidden=true;return}
+ const bridge=()=>window.StageControls;
+ const password=by('obsPassword'),port=by('obsPort');
+ const target=by('obsTarget'),addScene=by('obsAdd');
+ let selectedId=null;
+ const put=(id,value)=>{
+   const el=by(id),text=String(value??'');
+   if(window.StageLocale)return window.StageLocale.write(el,text);
+   if(el.textContent!==text)el.textContent=text
+ };
+ let state={},unsub=null,inFlight=false,localError='',editingPort=false;
+ // sessionStorage belongs to this window and survives the reload on a song
+ // change. A newly opened switcher always offers the connection check again.
+ const welcomeKey='live-stage.setup-in-window';
+ const reconnectKey='live-stage.receive-vts-on-open';
+ function remembersInput(){
+   try{return localStorage.getItem(reconnectKey)==='1'}catch{return false}
+ }
+ let framedSize='';
+ function rememberSize(size){
+   framedSize=size;
+   try{sessionStorage.setItem('live-stage.fit-size',size)}catch{}
+ }
+ try{framedSize=sessionStorage.getItem('live-stage.fit-size')||''}catch{}
+ let welcoming=false;
+ // Sample the actual input once when framing settles. No second stage render,
+ // frame loop or persisted image. Never leave a previous source on screen.
+ let shotKey='',shotToken=0;
+ function clearShot(){
+   shotKey='';shotToken++;
+   by('vtsSource').hidden=true;
+   by('vtsSnapshot').width=0
+ }
+ async function showSource(vts,framing){
+   const points=window.StagePoints;
+   const settled=framing?.phase==='ready'||framing?.phase==='retry';
+   if(!settled||!vts.ready||!points?.space?.()||by('liveConnections').hidden){
+     if(shotKey)clearShot();
+     return
+   }
+   const key=[vts.width,vts.height,framing.phase].join('/');
+   if(key===shotKey||inFlight||state.busy||!window.StageHost?.audio?.paused)return;
+   clearShot();shotKey=key;
+   const token=shotToken;
+   try{
+     const {canvas}=await points.capture(384);
+     if(token!==shotToken||!panel.open)return;
+     const result=by('vtsSnapshot');
+     result.width=canvas.width;result.height=canvas.height;
+     result.getContext('2d').drawImage(canvas,0,0);
+     by('vtsSource').hidden=false
+   }catch{/* Input changed during capture. The status row remains available. */}
+ }
+ function signal(id,on,yes,no=yes){
+   const el=by(id);
+   if(el.dataset.on!==String(!!on))el.dataset.on=String(!!on);
+   put(id,on?yes:no)
+ }
+ function drawTargets(obs,pending){
+   const scenes=obs.connected&&Array.isArray(obs.scenes)?obs.scenes:[];
+   if(!obs.connected)selectedId=null;
+   const selected=scenes.find(s=>s.id===selectedId)||
+     scenes.find(s=>s.id===obs.currentId)||scenes[0];
+   // Keep the select and its options stable while the native bridge polls.
+   if(scenes.length!==target.options.length||scenes.some((s,i)=>
+     target.options[i].value!==s.id||target.options[i].textContent!==s.name)){
+     target.replaceChildren(...scenes.map(s=>{
+       const option=document.createElement('option');
+       option.value=s.id;option.textContent=s.name;return option
+     }))
+   }
+   if(selected){
+     selectedId=selected.id;
+     if(target.value!==selectedId)target.value=selectedId;
+   }
+   target.disabled=!!pending||!selected;
+   addScene.disabled=target.disabled||!!selected?.hasStage||typeof bridge()?.addToScene!=='function';
+   put('obsAdd',selected?.hasStage?'已加入':'加入現有場景')
+ }
+ function draw(next){
+   if(next)state=next;
+   if(!panel.open)return;
+   const {native,busy,error,vts={},obs={}}=state;
+   const pending=inFlight||busy;
+   const framing=state.framing;
+   const sending=!!obs.output,starting=!!obs.outputRequested&&!sending;
+   if(welcoming){
+     put('liveWelcome',sending?'舞台已送出。請在 OBS 預覽確認畫面。':
+        starting?'正在準備第一幀舞台畫面…':
+        vts.ready||obs.connected?'要讓 OBS 收到畫面，請按下方「開始輸出舞台」。':
+        '可先用示範角色試看。要送到 OBS，請按「開始輸出舞台」。');
+     put('liveDone',vts.ready?'進入導播台':'先看舞台')
+   }
+   const lock=(id,fn,disabled=false)=>{by(id).disabled=!!pending||disabled||typeof bridge()?.[fn]!=='function'};
+   put('liveBusy',pending?'處理中…':'');
+   by('liveNative').hidden=!native;by('liveWeb').hidden=!!native;
+   put('liveError',localError||error||'');by('liveError').hidden=!localError&&!error;
+   // The host owns both preferences. Do not request VTS access on open.
+   const managed=native&&state.consent?.vts===true;
+   const joined=window.PerformerSource?.getState?.().mode==='spout';
+   by('trialLink').disabled=!!pending||!window.ready||!window.PerformerSource;
+   const granted=state.stability?.hasGrant||state.stability?.authorized;
+   put('trialLink',joined?'中斷 VTS':granted?'接回 VTS 畫面':'連接 VTS');
+   by('trialLink').classList.toggle('primary',!joined);
+   put('trialInputHelp',joined?(vts.ready?'已透過 Spout2 接收角色畫面。':'正在等待 Spout2。'):
+     granted?'已保留 VTS 外掛授權。接回畫面不會調整視窗。':'只接收 Spout2 畫面，不會調整 VTS 視窗。');
+   by('vtsRememberRow').hidden=!window.StageHost?.active||!joined&&!remembersInput();
+   by('vtsRemember').checked=remembersInput();
+   by('trialSend').hidden=sending;
+   lock('trialSend','startOutput',starting||sending);
+   put('trialSend',starting?'正在啟動…':'開始輸出舞台');
+   put('obsOutputHelp',sending?'在 OBS 新增「Spout2 擷取」，選擇 Elitesand Live Stage PGM，並確認預覽。':
+     starting?'正在等候舞台畫面。若持續無畫面，請確認導播台預覽能正常顯示。':
+     '透過 Spout2 將舞台送到 OBS。'+(obs.connected?'目前只連上場景控制。':'只傳畫面可略過下方場景控制。'));
+   const recover=!managed&&!!vts.canRestore;
+   const stability=managed&&state.stability;
+   by('vtsAccess').hidden=!joined&&!managed&&!recover;
+   by('vtsAccessHint').hidden=!managed&&!recover&&!vts.ready;
+   by('vtsManage').hidden=!!managed||recover||!vts.ready;
+   by('vtsRecover').hidden=!recover;
+   by('vtsQualityRow').hidden=by('vtsAutoRow').hidden=!managed;
+   lock('vtsManage','allowVtsChanges',state.consent?.vts!==false||recover);
+   lock('vtsRecover','restoreWindow',!recover);
+   put('vtsAccessStatus',managed?'本次已允許調整':'只接收畫面');
+   put('vtsAccessHint',managed?'換歌會沿用設定。重開導播台需再次確認才能調整視窗。':
+      recover?'上次的 VTS 設定尚未還原。請先還原，再設定畫質與取景。':
+      '要調整 VTS 視窗或角色大小，請按「設定畫質與取景」。');
+   const opaque=vts.ready&&window.PerformerSource?.getState()?.alphaStatus==='opaque';
+   by('vtsInputHint').hidden=!native||!joined||!!vts.ready&&!opaque;
+   put('vtsInputHint',opaque?'收到的畫面沒有透明背景，請在 VTS 開啟透明輸出。':'在 VTS 載入模型，開啟 Spout2 和透明背景。收到畫面後會自動更新。');
+   by('vtsAuthorization').hidden=!stability?.enabled;
+   by('vtsFraming').hidden=!managed||!framing;
+   by('vtsFitHint').hidden=true;
+   const quickInput=by('stageQuickVts');
+   if(quickInput)put('stageQuickVts',joined?'VTS 設定':'連接 VTS');
+   by('vtsCameraHint').hidden=!managed||!vts.ready||framing?.phase!=='ready'||!window.TalkCamera?.active;
+   showSource(vts,managed&&framing);
+   if(managed&&framing){
+     const retry=vts.ready&&framing.canRetry&&typeof bridge()?.fitFullBody==='function';
+     const ready=vts.ready&&!opaque&&framing.phase==='ready';
+     const size=vts.width+'x'+vts.height;
+     if(ready&&vts.width&&vts.height&&!framedSize&&!pending)rememberSize(size);
+     const changed=ready&&!!framedSize&&size!==framedSize&&!pending;
+     signal('vtsFramingStatus',ready&&!changed,'取景完成',changed?'VTS 尺寸已改變':opaque?'等待透明輸出':!vts.ready&&framing.phase==='ready'?'等待角色訊號':framing.status||'等待角色畫面');
+     by('vtsFitHint').hidden=!retry;
+     by('vtsFitHint').dataset.changed=String(changed);
+     put('vtsFitHint',changed?'按「重新取景」可恢復演出尺寸，讓角色全身入鏡。若 VTS 正在全螢幕顯示，請先退出全螢幕。':
+       '「重新取景」會調整 VTS 視窗，讓角色全身入鏡。「還原視窗」會恢復開台前的設定。');
+     by('vtsFit').classList.toggle('primary',changed);
+     by('vtsFit').hidden=!retry;
+     lock('vtsFit','fitFullBody',!retry)
+   }
+   by('vtsStabilityRow').hidden=by('vtsNaturalChatRow').hidden=!stability;
+   if(stability){
+     const {enabled,naturalChat,active,status,canRetry}=stability;
+     if(enabled)put('vtsAuthorization',stability.authorized?
+       '角色穩定與雙眼定位共用 VTS 授權（8001）。':
+       '在 VTS「設定 → 外掛程式」開啟 API。首次連線請允許「聲嶼 Live Stage 穩定」。');
+     by('vtsStability').checked=!!enabled;
+     by('vtsNaturalChat').checked=!!naturalChat;
+     by('vtsNaturalHint').hidden=!!enabled;
+     const retry=enabled&&canRetry&&typeof bridge()?.retryStability==='function';
+     by('vtsStabilityRetry').hidden=!retry;
+     signal('vtsStabilityStatus',active,status||(active?'穩定中':enabled?'等待 VTS 連線':'已關閉'));
+     lock('vtsStability','setStability');
+     lock('vtsNaturalChat','setNaturalChat',!enabled);
+     lock('vtsStabilityRetry','retryStability',!retry)
+   }
+   if(!native){
+     const local=location.origin==='http://127.0.0.1:17420';
+     by('launchGpu').hidden=!local;
+     put('liveWebHint',!local?'請開啟 integrations/spout/聲嶼 Live Stage.exe，再從 GPU 導播台調整角色畫質與 OBS 場景。':bridge()?.launchGpu?'開啟 GPU 導播台後，可調整 VTube Studio 畫質、連接 OBS 並切換場景。':'找不到本機直播服務，請確認導播台版本並重新載入。');
+     lock('launchGpu','launchGpu');
+     password.value='';
+     return
+   }
+   const size=vts.width&&vts.height?vts.width+' × '+vts.height:'已連接';
+   signal('vtsSignal',vts.ready,size+(vts.fps>0?' · '+Number(vts.fps).toFixed(1)+' FPS':''),joined?'等待角色訊號':'未連接');
+   if(by('vtsQuality').value!==vts.preset)by('vtsQuality').value=vts.preset||'auto';
+   by('vtsAuto').checked=!!vts.auto;
+   lock('vtsQuality','setQuality',!managed);lock('vtsAuto','setAuto',!managed);lock('vtsRestore','restoreWindow',!managed||!vts.canRestore);
+   const online=!!obs.connected;
+   signal('obsConnected',online,'已連接','未連接');
+   signal('obsOutput',sending,'Spout2 傳送中',starting?'啟動中':'尚未輸出');
+   const timing=obs.clockRate===59940?'自動同步 · 59.94 FPS':obs.clockRate===60000?'自動同步 · 60 FPS':'腳本同步';
+   signal('obsReceiving',obs.output&&obs.receiving,timing,obs.output?'獨立計時':'待輸出');
+   by('obsConnect').classList.toggle('primary',sending);
+   by('obsSetup').hidden=by('obsLogin').hidden=online;by('obsDisconnect').hidden=by('obsScenes').hidden=!online;
+   if(!editingPort)port.value=String(obs.port||4455);
+   port.disabled=password.disabled=!!pending||online;
+   if(online)password.value='';
+   drawTargets(obs,pending);
+   lock('obsConnect','connectObs',online);lock('obsDisconnect','disconnectObs',!online);
+   put('obsScene',obs.scene||'—');put('obsStage',obs.stage||'—');put('obsPrevious',obs.previous||'—');
+   by('obsPreviousLabel').hidden=by('obsPrevious').hidden=!obs.previous;
+   by('obsCreate').hidden=by('obsCreateHint').hidden=!!obs.exists;
+   lock('obsCreate','createScene',!online||!!obs.exists);
+   lock('obsEnter','enterStage',!online||!sending||!obs.exists||!!obs.stage&&obs.scene===obs.stage);
+   by('obsEnterHint').hidden=!online||sending;
+   put('obsEnterHint',starting?'舞台畫面送出後即可切換。':'請先按上方「開始輸出舞台」並確認，再切換場景。');
+   lock('obsReturn','returnScene',!online||!obs.canReturn);
+   put('obsStatus',obs.status);by('obsStatus').hidden=!obs.status||['未連線','未連接'].includes(obs.status)
+ }
+ const consent=by('liveConsent');
+ let request=null;
+ // Never queue a command on connect, a status update, or a song reload.
+ // Only a fresh confirmation click for the same target may send the action.
+ function promptFor(method,value){
+   const {vts={},obs={},stability={}}=state;
+   const changes='正在使用同一個 VTS 畫面的直播或錄影也會受到影響。';
+   const onAir='若正在直播或錄影，播出畫面會立即改變。';
+   const stage=obs.stage||'聲嶼 Live Stage';
+   if(method==='launchGpu'||method==='connectObs'||method==='disconnectObs')return null;
+   if(!state.native)return false;
+   if(method==='startOutput')return !obs.outputRequested&&['開始輸出舞台？','這次開啟導播台期間，Spout2 會持續傳送舞台畫面。正在使用此來源的 OBS 場景可能立即顯示畫面。','開始輸出'];
+   if(method==='dropVts')return window.PerformerSource?.getState?.().mode==='spout'&&['中斷 VTS？','舞台將改用示範角色，並取消下次自動接收。若正在輸出，觀眾也會看到變化。','中斷 VTS'];
+   if(method==='allowVtsChanges'){
+     if(state.consent?.vts!==false||vts.canRestore)return false;
+     const prefs=[vts.auto&&'自動調整視窗',stability.enabled&&'穩定角色'].filter(Boolean);
+     return ['允許本次調整 VTS？',
+       (prefs.length?'會套用「'+prefs.join('」和「')+'」。':'')+
+       '導播台可調整視窗大小、移動或縮放角色。'+changes+'\n\n首次使用可能需要在 VTS 授權。換歌沿用本次選擇，重開導播台會再詢問。','允許本次調整']
+   }
+   if(method==='restoreWindow')return !!vts.canRestore&&['還原 VTS 設定？','將還原先前的視窗大小。若有保存角色構圖，也會一併還原。'+changes,'還原設定'];
+   if(['createScene','addToScene','enterStage','returnScene'].includes(method)){
+     if(!obs.connected)return false;
+     if(method==='createScene')return !obs.exists&&['建立「'+stage+'」？','將在 OBS 建立獨立場景並加入 Spout2 擷取。目前播出的場景會保持不變。','建立場景'];
+     if(method==='addToScene'){
+       const scene=obs.scenes?.find(s=>s.id===value);
+       return !!scene&&!scene.hasStage&&selectedId===value&&['加入「'+scene.name+'」？','將把舞台加在這個 OBS 場景的最下層，可能被原背景遮住。若正在播出此場景，畫面可能立即改變。','加入場景']
+     }
+     const enter=method==='enterStage',dest=enter?stage:obs.previous;
+     return !!dest&&!!(enter?obs.exists&&obs.output:obs.canReturn)&&dest!==obs.scene&&
+       [(enter?'切換到':'返回')+'「'+dest+'」？','將切換 OBS 目前的「'+(obs.scene||'未知場景')+'」。'+onAir,enter?'切換場景':'返回場景']
+   }
+   if(state.consent?.vts!==true)return false;
+   switch(method){
+     case 'setQuality':{
+       const option=Array.from(by('vtsQuality').options).find(o=>o.value===value);
+       return !!option&&['將角色畫質改為「'+option.textContent+'」？', (value==='original'?'會停用自動調整並還原 VTS 視窗。':'VTS 視窗大小可能改變，畫面可能短暫中斷。')+changes,'套用畫質']
+     }
+     case 'setAuto':return value?['開啟自動調整？','角色訊號就緒後，可能調整 VTS 視窗與全身構圖。'+changes,'開啟自動調整']:null;
+     case 'setStability':return value?['開啟角色穩定？','會連接 VTS 外掛，可能移動或縮放角色。'+changes,'開啟穩定']:
+       ['關閉角色穩定？','VTS 角色會恢復自然縮放。'+changes,'關閉穩定'];
+     case 'retryStability':return !!stability.canRetry&&['重新連接 VTS？','將重新啟用角色穩定，可能調整角色構圖。'+changes,'重新連線'];
+     case 'setNaturalChat':return !!stability.enabled&&['聊天時'+(value?'恢復自然縮放':'保持角色穩定')+'？','切換時，VTS 角色的大小可能改變。'+changes,'套用設定'];
+     case 'fitFullBody':return !!vts.ready&&!!state.framing?.canRetry&&['重新調整全身取景？','將依角色畫質設定調整 VTS 視窗及全身構圖。若已全螢幕，請先切回視窗模式。'+changes,'重新取景'];
+     default:return false
+   }
+ }
+ function act(method,value){
+   if(inFlight||!panel.open||state.busy||consent.open){draw();return}
+   const prompt=promptFor(method,value);
+   if(prompt===null)return perform(method,value);
+   // The select or checkbox has already changed. Reflect the last committed
+   // value until the bridge acknowledges the operation, including on Escape.
+   draw();
+   if(!prompt)return;
+   request={method,value,signature:JSON.stringify(prompt)};
+   put('liveConsentTitle',prompt[0]);put('liveConsentText',prompt[1]);put('liveConsentApply',prompt[2]);
+   put('liveConsentCancel',method==='allowVtsChanges'?'只接收畫面':'取消');
+   consent.showModal()
+ }
+ function dismiss(){
+   request=null;
+   if(consent.open)consent.close()
+ }
+ consent.oncancel=()=>{request=null};
+ by('liveConsentCancel').onclick=dismiss;
+ by('liveConsentApply').onclick=()=>{
+   if(!consent.open||!request)return;
+   const {method,value,signature}=request;
+   dismiss();
+   if(!panel.open)return;
+   draw(bridge()?.getState());
+   if(state.busy||signature!==JSON.stringify(promptFor(method,value))){
+     localError='連線或設定已變更，未執行操作。請重新確認。';draw();return
+   }
+   if(method==='fitFullBody')clearShot();
+   if(method==='dropVts'){
+     window.clearStageInput();window.PerformerSource.useDefault();window.invalidate?.();draw();return
+   }
+   perform(method,value)
+ };
+ async function perform(method,value){
+   if(inFlight||!panel.open||state.busy||typeof bridge()?.[method]!=='function')return;
+   inFlight=true;localError='';
+   const host=bridge();
+   try{
+     const action=value===undefined?host[method]():host[method](value);
+     draw();
+     const result=await action;
+     state=result||host.getState();
+     if(!state.error&&['restoreWindow','setQuality','fitFullBody'].includes(method))rememberSize('')
+   }catch{
+     localError='無法完成操作，請確認本機直播服務後重試。'
+   }finally{
+     inFlight=false;
+     draw()
+   }
+ }
+ function showTalk(on){
+   by('liveConnectionTab').setAttribute('aria-pressed',String(!on));
+   by('liveTalkTab').setAttribute('aria-pressed',String(on));
+   by('liveConnections').hidden=on;by('liveTalk').hidden=!on;
+   if(on){password.value='';clearShot();syncChat()}
+   else if(panel.open)draw();
+   panel.scrollTop=0
+ }
+ by('liveConnectionTab').onclick=()=>showTalk(false);
+ by('liveTalkTab').onclick=()=>showTalk(true);
+ target.onchange=()=>{selectedId=target.value;draw()};
+ addScene.onclick=()=>{if(!addScene.disabled)act('addToScene',target.value)};
+ function showConnections(first=false){
+   if(panel.open)return;
+   welcoming=first;
+   by('liveWelcome').hidden=!first;
+   put('liveTitle',first?'演出前設定':'直播設定');
+   put('liveDone',first?'進入導播台':'完成');
+   by('liveDone').classList.toggle('primary',first);
+   editingPort=false;localError='';state={};selectedId=null;showTalk(false);
+   panel.showModal();
+   try{
+     draw(bridge()?.getState());
+     unsub=bridge()?.subscribe(draw)
+   }catch{
+     localError='讀取直播狀態失敗，請重新開啟直播設定。';
+     draw()
+   }
+ }
+ window.clearStageInput=()=>{
+   try{sessionStorage.setItem('trial.vtsInput','0');localStorage.removeItem(reconnectKey)}catch{}
+   window.StagePoints?.disconnect?.();rememberSize('')
+ };
+ by('vtsRemember').onchange=e=>{
+   try{
+     if(e.target.checked)localStorage.setItem(reconnectKey,'1');
+     else localStorage.removeItem(reconnectKey)
+   }catch{localError='無法儲存自動接收偏好。';draw()}
+ };
+ window.connectTrialInput=()=>{
+   if(!window.ready||!window.PerformerSource)return;
+   window.PerformerSource.connectSpout();
+   try{sessionStorage.setItem('trial.vtsInput','1')}catch{}
+   window.invalidate?.();draw();
+ };
+ by('trialLink').onclick=()=>{
+   if(window.PerformerSource?.getState().mode==='spout')act('dropVts');else window.connectTrialInput()
+ };
+ by('trialSend').onclick=()=>act('startOutput');
+ window.addEventListener('stage-ready',()=>{
+   const quick=by('stageQuickVts');
+   if(quick)quick.textContent=window.PerformerSource?.getState?.().mode==='spout'?'VTS 設定':'連接 VTS';
+   draw()
+ });
+ open.onclick=()=>showConnections();
+ panel.onclose=()=>{
+   dismiss();
+   clearShot();
+   if(welcoming){
+     try{sessionStorage.setItem(welcomeKey,'done')}catch{}
+     welcoming=false
+   }
+   password.value='';unsub?.();unsub=null;editingPort=false;
+ };
+ by('liveDone').onclick=()=>panel.close();
+ by('vtsFit').onclick=()=>act('fitFullBody');
+ by('vtsManage').onclick=()=>act('allowVtsChanges');
+ by('vtsRecover').onclick=()=>act('restoreWindow');
+ for(const [id,action] of Object.entries({launchGpu:'launchGpu',vtsRestore:'restoreWindow',
+    obsDisconnect:'disconnectObs',obsCreate:'createScene',obsEnter:'enterStage',obsReturn:'returnScene'})){
+   by(id).onclick=()=>act(action)
+ }
+ by('vtsQuality').onchange=e=>act('setQuality',e.target.value);
+ by('vtsAuto').onchange=e=>act('setAuto',e.target.checked);
+ by('vtsStability').onchange=e=>{
+   if(state.native&&state.stability)act('setStability',e.target.checked)
+ };
+ by('vtsNaturalChat').onchange=e=>{
+   if(state.native&&state.stability?.enabled)act('setNaturalChat',e.target.checked)
+ };
+ by('vtsStabilityRetry').onclick=()=>{
+   if(state.native&&state.stability?.enabled&&state.stability.canRetry)act('retryStability')
+ };
+ port.oninput=()=>{editingPort=true};
+ by('obsConnect').onclick=()=>{
+   if(!port.reportValidity())return;
+   const input={port:port.valueAsNumber,password:password.value};
+   password.value='';
+   act('connectObs',input)
+ };
+ by('obsLogin').onkeydown=e=>{
+   if(e.key==='Enter'&&!e.isComposing){e.preventDefault();by('obsConnect').click()}
+ };
+ const syncChat=()=>{
+   const camera=window.TalkCamera,active=!!camera?.active,settings=camera?.settings;
+   for(const button of [chat,by('talkToggle')]){
+     button.disabled=!window.ready||!camera;
+     button.setAttribute('aria-pressed',String(active));
+     button.title=active?'恢復原有鏡頭與演出設定':'切換為固定構圖與柔光，保留播放狀態';
+     put(button.id,active?'回到演出':'聊天模式')
+   }
+   put('talkState',chat.disabled?'等待舞台就緒':active?'聊天中':'演出模式');
+   if(settings){
+     by('talkFrame').value=settings.frame;
+     by('talkPosition').value=settings.position;
+     by('talkHideLyrics').checked=settings.hideLyrics;
+     by('talkAuto').checked=settings.auto
+   }
+ };
+ chat.onclick=by('talkToggle').onclick=()=>{window.TalkCamera?.toggle();syncChat()};
+ for(const [id,key] of Object.entries({talkFrame:'frame',talkPosition:'position',talkHideLyrics:'hideLyrics',talkAuto:'auto'})){
+   by(id).onchange=({target:input})=>{
+     window.TalkCamera?.configure({[key]:input.type==='checkbox'?input.checked:input.value});
+     syncChat()
+   }
+ }
+ window.addEventListener('stage-ready',syncChat,{once:true});
+ window.addEventListener('talk-camera-change',syncChat);
+ syncChat();
+ if(window.StageHost?.active&&bridge()?.getState()?.native){
+   let reviewed=false;
+   try{reviewed=sessionStorage.getItem(welcomeKey)==='done'}catch{}
+   if(!reviewed)showConnections(true)
+ }
+})();

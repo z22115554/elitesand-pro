@@ -1,0 +1,109 @@
+/* Use the same type and controls in the desk and in the separate reader. */
+#guide {
+  --guide-pad:clamp(18px,3vw,40px);
+  width:min(1000px,96vw);height:min(790px,93dvh);max-height:none;padding:0;
+  grid-template:54px minmax(0,1fr) / 230px minmax(0,1fr);
+  background:var(--box);color:var(--paper);overflow:hidden;
+}
+#guide[open],.manualPage #guide {display:grid}
+.manualPage #guide {width:min(1110px,100%);margin:auto;height:100dvh;border-inline:1px solid var(--line)}
+#guide .guideTop {display:flex;align-items:center;gap:9px;grid-column:1/-1;padding:0 16px 0 19px;border-bottom:1px solid var(--edge)}
+#guide h1 {font-size:17px;font-weight:650;margin:0 auto 0 0;letter-spacing:.05em}
+#guide .guideTop a {color:var(--dim);text-decoration:none;font-size:13px;margin-right:7px}
+#guide .guideTop a:hover {color:var(--paper);text-decoration:underline}
+#guide .guideTop button {font-size:13px;min-height:31px;padding:4px 11px}
+#guideKeys {color:var(--a)}
+#guide .guideLeft {display:grid;grid-template-rows:auto 1fr;background:#121210;border-right:1px solid var(--line);min-height:0}
+#guide .guideSearch {padding:15px 13px 6px}
+#guide input#guideFind {width:100%;font-size:13px;padding:5px 10px}
+#guideFind::-webkit-search-cancel-button {cursor:pointer}
+#guide .guideNav,#guide .guidePage {overflow-y:auto;scrollbar-width:thin;scrollbar-color:#514f47 transparent;overscroll-behavior:contain}
+#guide .guideNav {padding:0 7px 17px}
+#guide .guideGroup {font-size:12px;font-weight:600;color:var(--dim);padding:11px 12px 4px;letter-spacing:.07em}
+#guide .guideNav button {
+  text-align:left;padding:4px 10px;display:flex;align-items:baseline;gap:12px;
+  width:100%;min-height:30px;flex:none;border:0;border-left:2px solid transparent;border-radius:0;background:none;
+}
+#guide .guideNav button small {font:12px Mono,monospace;color:var(--dim)}
+#guide .guideNav button:hover {background:var(--raised)}
+#guide .guideNav [aria-current=page] {border-left-color:var(--a);color:var(--a);background:#2d2719}
+#guide .guideNav [aria-current=page] small {color:inherit}
+#guide .guideRight {display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0}
+#guide .guidePage {padding:28px var(--guide-pad) 30px;outline-offset:-2px}
+#guide .guideKicker {color:var(--a);font-size:12px;letter-spacing:.05em;white-space:pre-wrap}
+#guide h2 {margin:6px 0 10px;font-size:25px;font-weight:650;letter-spacing:.025em;color:inherit}
+#guide h3 {font-size:16px;margin:23px 0 9px;font-weight:650;color:inherit}
+#guide .guideLead,#guide .guideEmpty {font-size:15px;margin:0;line-height:1.75;color:#d0cdc3}
+#guide ol,#guide dl {margin:0;padding:0;line-height:1.7;overflow-wrap:anywhere}
+#guide ol {list-style:none;counter-reset:step}
+#guide ol li {display:grid;grid-template-columns:29px 1fr;counter-increment:step;padding:7px 0;row-gap:2px}
+#guide ol li::before {content:counter(step);font:13px/21px Mono,monospace;width:21px;height:21px;color:var(--a);text-align:center;border:1px solid #65502a;border-radius:50%;grid-row:1/3}
+#guide ol b,#guide dt {font-weight:600;color:#f0ede4}
+#guide ol span,#guide dd {color:#ccc9c0}
+#guide dl>div {display:grid;grid-template-columns:25% 1fr;border-top:1px solid var(--line);padding:10px 0}
+#guide dt {padding-right:12px}
+#guide dd {margin:0}
+#guide p.guideNote {margin:16px 0 0;padding:5px 14px;color:#d6c59e;border-left:2px solid var(--a);font-size:13px;line-height:1.75}
+#guide mark {background:#67511f;color:#fff4ce}
+#guide .guideFooter {border-top:1px solid var(--line);display:grid;align-items:center;grid-template-columns:1fr auto 1fr;padding:7px 14px}
+#guide .guideFooter span {font:12px Mono,monospace;color:var(--dim)}
+#guide .guideTurn {justify-self:start;min-height:30px;padding:4px 9px;font-size:13px;border-color:transparent;background:none}
+#guide .guideTurn:last-child {justify-self:end;color:var(--a)}
+#guide .guideTurn:hover {background:var(--raised)}
+.guideFlow,.guideColors,.guideKeys {display:grid;grid-template-columns:repeat(3,1fr);margin-top:20px;gap:12px}
+.guideFlow>div {display:grid;text-align:center;padding:10px 2px;gap:4px;background:var(--raised);border-top:2px solid currentColor;color:var(--a)}
+.guideFlow .pvw {color:var(--pv)}
+.guideFlow .pgm {color:#ff7561}
+.guideFlow span {font-size:13px;color:var(--paper)}
+.guideColors>div {display:flex;align-items:center;gap:9px}
+.guideColors i {height:30px;width:37px;border-radius:3px;border:1px solid var(--edge);print-color-adjust:exact}
+.guideColors code {color:var(--dim);font:12px Mono,monospace}
+.guideKeys {grid-template-columns:1fr 1fr;gap:0 28px;margin-top:6px}
+.guideKeys>div {display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);gap:6px;padding:7px 0}
+.guideKeys kbd {border:1px solid var(--edge);font:12px/19px Mono,"Microsoft JhengHei",monospace;background:var(--raised);border-radius:3px;padding:1px 7px;color:var(--a)}
+.guidePrint {display:none}
+@media (max-width:805px){
+  #guide {grid-template-columns:195px minmax(0,1fr)}
+  #guide .guidePage {padding:18px}
+  #guide .guideNav button {font-size:13px}
+  .guideColors>div {gap:4px;flex-wrap:wrap;font-size:13px}
+  .guideColors i {width:100%;height:20px}
+}
+@media (max-width:650px){
+  #guide {grid-template:48px auto minmax(0,1fr)/100%}
+  #guide .guideTop {padding:0 10px;gap:6px}
+  #guide .guideTop button,#guide .guideTop a {padding:3px 6px;font-size:12px;margin:0}
+  #guide h1 {font-size:15px}
+  #guide .guideSearch {padding:8px 10px}
+  #guide .guideNav {padding:0 6px 6px;display:flex;overflow:auto;border-bottom:1px solid var(--line)}
+  #guide .guideGroup {display:none}
+  #guide .guideNav button {width:auto;gap:5px}
+  #guide .guideFooter {padding:5px;display:flex;justify-content:space-between}
+  #guide .guideFooter span {display:none}
+  #guide .guideTurn {padding:4px;font-size:12px;max-width:50%;overflow:hidden;text-overflow:ellipsis}
+  #guide dl>div {display:block}
+  #guide dt {margin-bottom:3px}
+  .guideKeys {grid-template-columns:1fr}
+  .guideFlow {gap:5px}
+  .guideFlow b,.guideFlow span {font-size:12px}
+}
+@media print {
+  @page {size:A4;margin:19mm 20mm}
+  :root {color-scheme:light}
+  body.manualPage,.manualPage #guide {background:white;overflow:visible;display:block;width:100%;height:auto;margin:0;border:0;color:#211f1a}
+  .manualPage #guide>:not(.guidePrint) {display:none}
+  #guide .guidePrint {display:block}
+  #guide .guideCover {break-after:page}
+  #guide .guideCover h1 {font-size:32px;border-top:4px solid #bb862d;padding-top:12px}
+  #guide .guideCover h2 {font-size:16px;margin:19px 0 5px;color:#815613}
+  #guide .guideCover a {display:flex;gap:14px;color:inherit;text-decoration:none;border-bottom:1px solid #e4dfd4;padding:6px 0}
+  #guide .guideCover b {color:#815613;font-family:Mono,monospace}
+  #guide .guideCover span {margin-left:auto;color:#6c6659}
+  #guide .guideArticle {break-after:page}
+  #guide .guideArticle:last-child {break-after:auto}
+  #guide .guideArticle * {color:inherit;background-color:transparent;border-color:#ddd9ce}
+  #guide .guideArticle :is(.guideKicker,h3,p.guideNote,kbd) {color:#815613}
+  #guide .guideArticle p.guideNote {border-color:#bd9135}
+  #guide .guideArticle li::before {color:#815613}
+  #guide .guideArticle li,#guide .guideArticle dl>div {break-inside:avoid}
+}

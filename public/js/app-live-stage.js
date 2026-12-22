@@ -1,0 +1,202 @@
+'use strict';
+// Only the locally opened desktop panel owns audio, PIN and track lookup.
+(() => {
+  const shell = window.ElitesandShell;
+  const supported = !!(shell?.liveStageSupported && shell.liveStage);
+  let wantPreview = false;
+  let state = { supported, preview: null, phase: 'idle', active: false, title: '', message: '' };
+  const listeners = new Set();
+  const getState = () => ({ ...state, preview: state.preview && { ...state.preview } });
+  function update(changes) {
+    state = { ...state, ...changes };
+    for (const fn of listeners) {
+      try { fn(getState()); } catch (e) { console.warn('Live Stage', e.message); }
+    }
+    return getState();
+  }
+  let running = false, tick, pending, query, unsubscribe, version, ended;
+  let key, offset, revision = 0, seq = 0;
+  const id = track => track && JSON.stringify([track.id, track.entryId]);
+  const current = () => window.VKState?.getCurrentTrack?.() || null;
+  const send = packet => { if (running) shell.sendStageClock(packet); };
+  function syncPreview() {
+    const visible = wantPreview && !document.hidden;
+    const locale = window.I18n?.current?.();
+    send({ type: 'preview', visible, ...(locale ? { locale } : {}) });
+    if (!visible && state.preview?.image) update({ preview: { ...state.preview, image: '' } });
+  }
+  function setPreviewVisible(on) {
+    if (wantPreview === (on === true)) return;
+    wantPreview = on === true;
+    syncPreview();
+  }
+  function stopClock() {
+    running = false;
+    revision++;
+    unsubscribe?.();
+    unsubscribe = undefined;
+    clearInterval(tick);
+    clearTimeout(pending);
+    query?.abort();
+    query = version = key = ended = pending = null;
+  }
+  function progress() {
+    if (!running || pending) return;
+    const track = current();
+    if (key !== id(track)) return schedule();
+    if (!track || !version || !window.AppShared?.getPlaybackPositionMs) return;
+    if (offset !== AppShared.state.currentOffsetMs) return schedule();
+    send({ type: 'clock', version, playing: !!AppShared.isPlaying(), sentAt: Date.now(),
+      time: Math.max(0, AppShared.getPlaybackPositionMs() / 1000), rate: AppShared.getPlaybackRate() || 1 });
+  }
+  async function load() {
+    if (!running) return;
+    pending = null;
+    const n = ++revision;
+    query?.abort();
+    const track = current();
+    key = id(track);
+    version = null;
+    offset = window.AppShared?.state?.currentOffsetMs;
+    const title = String(track?.title || '');
+    update({ phase: 'waiting', title, message: track ? '讀取歌曲節拍中' : '等待選歌' });
+    send({ type: 'wait', idle: !track });
+    if (!track) return;
+    query = new AbortController();
+    try {
+      const res = await PinAuth.fetchWithPin('/beatmap/' + encodeURIComponent(track.id), { signal: query.signal });
+      if (!res.ok) throw Error('beatmap');
+      const data = await res.json();
+      if (!running || n !== revision || key !== id(current())) return;
+      const { bpm, beats, energy, energyRate } = data;
+      if (!data.ok || !energy?.length || !energyRate) throw Error('beatmap');
+      const duration = Number(track.duration) || energy.length / energyRate;
+      if (duration < 2 || duration > 86400 || energy.length > 1500000) throw Error('duration');
+      const lines = track.parsedLyrics?.length ? track.parsedLyrics : SharedUtils.parseLrcLyrics(track.lyrics || '');
+      const lyrics = lines.map(line => ({
+        time: Math.max(0, Number(line.time ?? line.ms) - (Number(offset) || 0)),
+        duration: line.duration || line.d || 0, text: String(line.text || ''),
+        words: (line.words || []).map(({ text, start, duration }) => ({ text, start, duration })),
+      })).filter(l => l.text && l.time < duration * 1000 - 150);
+      version = Date.now() + '-' + n;
+      send({ type: 'track', version, explicitEnded: true, source: {
+        meta: { id: track.id, title, artist: String(track.artist || ''), duration },
+        beatmap: { duration, bpm, beats, energy, energyRate }, lyrics,
+      } });
+      progress();
+      update({ phase: 'syncing', title, message: '' });
+    } catch (err) {
+      if (!running || err.name === 'AbortError' || n !== revision) return;
+      version = null;
+      send({ type: 'wait', idle: true, failed: true });
+      update({ phase: 'error', message: '無法讀取節拍，請確認音檔或切換歌曲。主控台仍可播放。' });
+    }
+  }
+  function schedule() {
+    if (!running) return;
+    revision++;
+    query?.abort();
+    clearTimeout(pending);
+    pending = setTimeout(load, 120);
+  }
+  function sync(next) {
+    if (!next) return getState();
+    if (next.phase === 'waiting') {
+      if (!running) {
+        running = true;
+        syncPreview();
+        update({ active: true, phase: 'waiting', message: '' });
+        unsubscribe = window.AppShared?.subscribePracticePlaybackBoundary?.(snapshot => {
+          if (version && snapshot.boundary === 'ended' && snapshot.wasPlaying) {
+            ended = version;
+            queueMicrotask(() => { ended = null; });
+          }
+        });
+        tick = setInterval(progress, 33);
+        load();
+      } else if (state.phase === 'error') load();
+      return getState();
+    }
+    stopClock();
+    return update({ ...next, title: '', preview: null });
+  }
+  async function invoke(action) {
+    if (!supported) return getState();
+    const request = ++seq;
+    try {
+      const data = await shell.liveStage(action);
+      if (seq !== request) return getState();
+      if (!data) return update({ message: '請直接點選導播台按鈕。' });
+      return sync(data);
+    } catch {
+      if (seq === request) update({ message: '無法連線至桌面程式。', phase: 'error' });
+      return getState();
+    }
+  }
+  window.LiveStageApp = Object.freeze({
+    getState, setPreviewVisible, open: () => invoke('open'), close: () => invoke('close'),
+    subscribe(fn) { listeners.add(fn); fn(getState()); return () => listeners.delete(fn); },
+  });
+  if (!supported) return;
+  // The desk can request an action, but only the existing local player
+  // changes state. The clock travels back along the normal playback path.
+  function transport({ request, action, seconds, version: requestedVersion }) {
+    const reply = (ok, error = '') => send({ type: 'transport-result', request, action, ok, error });
+    try {
+      if (action === 'select' || (action === 'play' && !current())) {
+        action = 'select';
+        const library = document.querySelector('.nav-item[data-nav="library"]');
+        if (!library || library.hidden || library.disabled) return reply(false, '無法開啟歌曲庫，請回主控台選歌。');
+        library.click();
+        return reply(true);
+      }
+      if (action === 'seek') {
+        if (!version || version !== requestedVersion || pending || !current() || key !== id(current()) ||
+            ended === version || !Number.isFinite(seconds) || seconds < 0 || seconds > 86400 ||
+            !window.AppShared?.seekToSeconds) return reply(false, '主控台尚未就緒。');
+        if (window.PlayerMode?.isActive?.()) return reply(false, '請先回到直播模式。');
+        const duration = AppShared.getLoadedDurationMs() / 1000;
+        if (!Number.isFinite(duration) || duration <= 0) return reply(false, '主控台尚未就緒。');
+        // Avoid the physical end event when releasing on the right edge.
+        const target = Math.min(seconds, Math.max(0,duration-.25));
+        if (!AppShared.seekToSeconds(target)) return reply(false, '主控台尚未就緒。');
+        progress();
+        return reply(true);
+      }
+      if (!['play', 'pause'].includes(action) || !window.AppShared?.requestPlayback)
+        return reply(false, '主控台尚未就緒。');
+      if (action === 'play' && window.PlayerMode?.isActive?.()) return reply(false, '請先回到直播模式。');
+      const play = action === 'play';
+      if (AppShared.isPlaying() !== play) AppShared.requestPlayback(play, { localPlay: true });
+      if (AppShared.isPlaying() !== play) return reply(false, '主控台無法播放，請檢查歌曲及音訊設定。');
+      progress();
+      reply(true);
+    } catch { reply(false, '請回主控台確認播放狀態。'); }
+  }
+  const off = shell.onLiveStageStatus(next => {
+    if (next?.type === 'transport') {
+      if (running) transport(next);
+      return;
+    }
+    if (next?.type === 'preview') {
+      if (running && next.preview) update({ preview: { ...next.preview, image: wantPreview && !document.hidden ? next.preview.image : '' } });
+      return;
+    }
+    seq++;
+    sync(next);
+  });
+  document.addEventListener?.('visibilitychange', syncPreview);
+  window.addEventListener?.('i18n:change', syncPreview);
+  window.addEventListener('pagehide', () => { setPreviewVisible(false); stopClock(); off(); }, { once: true });
+  window.addEventListener('track:loaded', schedule);
+  window.addEventListener('track:unloaded', () => {
+    if (version && ended === version) send({ type: 'ended', version });
+    ended = null;
+    schedule();
+  });
+  window.SocketClient?.on('lyrics:updated', msg => {
+    if (running && msg?.trackId === current()?.id) schedule();
+  });
+  if (document.readyState === 'complete') invoke('state');
+  else window.addEventListener('load', () => invoke('state'), { once: true });
+})();

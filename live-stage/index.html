@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="pro-show.css">
+<link rel="stylesheet" href="../../../public/css/font-picker.css">
+<title>聲嶼 Live Stage · 導播台</title><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="bank.css"><link rel="stylesheet" href="score.css"><link rel="stylesheet" href="booth.css"><link rel="stylesheet" href="timeline.css"><link rel="stylesheet" href="basic-ui.css"><link rel="stylesheet" href="lyric-controls.css"><link rel="stylesheet" href="fly-desk.css"><link rel="stylesheet" href="desk-media.css">
+<link rel="stylesheet" href="palettes.css"><link rel="stylesheet" href="hotkeys.css"><link rel="stylesheet" href="guide.css">
+<link rel="stylesheet" href="calibration-ui.css"><link rel="stylesheet" href="live-settings.css"><link rel="stylesheet" href="vts-points-ui.css"><link rel="stylesheet" href="stage-language.css"></head>
+<body data-mode="basic" data-jizura-placement="full" data-jizura-motion="smooth" data-jizura-typography="1" data-jizura-original="1" data-jizura-flair="ornate" data-jizura-parts="extended" data-jizura-flashy="0">
+<header>
+ <div class="brand"><span class="stageMark" aria-hidden="true"></span>聲嶼 Live Stage</div>
+ <nav class="seg"><button id="basic" aria-pressed="true">自動</button><button id="pro">專業</button></nav>
+ <select id="library" aria-label="曲庫"></select><span id="hostSong" hidden></span><button id="openSong" title="在聲嶼主控台選歌">選歌</button>
+ <div class="tools"><button id="showDesk" class="proOnly" aria-controls="showRack" aria-expanded="false">燈控與演出</button><button id="timeline" class="proOnly">時間軸</button><button id="score" class="proOnly">演出編排</button><button id="pack" title="儲存、匯入與匯出導播風格">風格庫</button><button id="liveSettings" aria-haspopup="dialog" aria-controls="livePanel" data-new-feature="live-stage-controls">直播設定</button><button id="help" title="操作手冊與快捷鍵設定" aria-label="操作手冊與快捷鍵設定" aria-haspopup="dialog">?</button></div>
+</header>
+<main>
+ <section id="deck">
+  <div class="screenRow">
+   <section class="monitor proOnly preview">
+    <div class="strip"><b>PVW</b><span id="pvName"></span><select id="pvMode" aria-label="預覽訊號"><option value="raw">預備機</option><option value="next">下鏡合成快照</option><option value="full">含合成</option><option value="rehearse">轉場預演</option><option value="clean">Clean Feed</option><option value="me">M/E 2</option><option value="quad">四分割</option><option value="still">定格庫</option></select><button id="popPVW" class="stripBtn" title="將 PVW 彈出至獨立視窗（可拖往第二螢幕）">獨立視窗</button></div>
+    <div class="picture"><canvas id="pv" aria-label="預備畫面"></canvas></div>
+   </section>
+   <section class="monitor program">
+    <div class="strip"><b id="tally">演出預覽</b><span id="pgName"></span><small id="cueName"></small>
+     <button id="talkCamera" class="stripBtn" aria-pressed="false" title="切換為固定構圖與柔光，保留播放狀態" disabled>聊天模式</button>
+     <button id="full" title="全螢幕輸出" aria-label="全螢幕輸出"><svg viewBox="0 0 20 20"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6"/></svg></button>
+    </div>
+    <div class="picture"><canvas id="pg" aria-label="節目輸出"></canvas><div id="load">建立舞台與機位…</div></div>
+   </section>
+  </div>
+  <div id="sources" class="proOnly"></div>
+  <div id="transport">
+    <button id="play" class="primary" aria-label="播放" title="播放 / 暫停">播放</button>
+    <span id="hostIdle" class="muted" hidden>還沒選歌。選好後就能在這裡播放。</span>
+    <button id="restart" title="回到開頭" aria-label="回到開頭"><svg viewBox="0 0 20 20"><path d="M4 4v12m12-12L7 10l9 6z"/></svg></button>
+    <div class="times"><b id="now">00:00</b><span id="duration">00:00</span></div>
+    <div class="timeline"><canvas id="wave"></canvas><div id="marks"></div><div id="played"></div><input type="range" id="seek" min="0" step=".01" value="0" aria-label="播放位置"></div>
+    <button id="hook" title="跳到下一段副歌">下一段高潮</button>
+    <button id="mute" aria-label="靜音" title="切換靜音"><svg viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2zM14 7q3 3 0 6m2-9q6 6 0 12"/></svg></button>
+    <input type="range" min="0" max="100" value="64" id="volume" aria-label="音量">
+  </div>
+  <div class="basicOnly status"><span id="stageText"></span><span id="bpm"></span><span id="shots"></span><span id="activity"></span></div>
+ </section>
+ <aside id="settings" class="basicOnly">
+  <div class="heading"><h2>自動導播</h2><button class="link" id="reset">重設</button></div>
+  <div id="basics"></div>
+  <details id="more"><summary>更多設定</summary><div id="advanced"></div><button class="wide" id="ownLook" hidden>我的導播風格</button><div id="pulsePanel"></div></details>
+  <div class="quick"><button id="reroll">換一版演出</button><button class="wide" id="tryKey">試看雙重曝光</button><button class="primary wide" id="resume">開始自動演出</button></div>
+ </aside>
+ <section id="showRack" class="proOnly" aria-label="燈控與演出" hidden></section>
+ <section id="operations" class="proOnly">
+   <div id="cueStrip"><div class="seg"><button data-work="camWork">機位調度</button><button data-work="layerWork">合成與 M/E 2</button><button id="recordTab" data-work="memoryWork">錄製</button></div>
+    <button id="popMultiview" title="開啟獨立多畫面監看視窗（適合第二螢幕）">獨立多畫面</button>
+    <output id="bars"></output><span id="coming"></span><output id="until"></output>
+    <button id="oneShot" title="點機位只指定下一鏡，完成後繼續自動導播">指定一鏡</button>
+    <select id="returnAt" aria-label="恢復自動時機"><option value="now">立即交還</option><option value="beat">下一拍</option><option value="bar">下一小節</option><option value="phrase">下一句</option></select><small id="perf"></small></div>
+   <div id="workFloat" class="workFloat" hidden>
+    <div class="workFloatHead" id="workDrag"><b id="workFloatTitle">設定面板</b><small>拖曳移動 · 不遮擋主監看</small><button id="workFloatClose" aria-label="關閉面板">關閉</button></div>
+    <div class="workRow" id="camWork" hidden>
+     <div><select id="operate" aria-label="調度機位"></select><button data-drive="preview">送 PVW</button>
+     <select id="support" aria-label="攝影機類型"></select><select id="trigger" aria-label="啟動時機"><option value="song">跟隨歌曲</option><option value="take">上線啟動</option><option value="pre">提前預跑</option></select>
+     <label>預跑 <input type="number" min=".1" max="5" step=".1" id="preSeconds"> 秒</label>
+     <label><input id="parkOff" type="checkbox"> 下線歸位</label></div>
+     <div><button data-drive="home">HOME</button><button data-drive="start">從頭跑</button><button data-drive="go">RUN</button>
+     <button data-drive="hold">HOLD</button><button data-drive="back">REVERSE</button><progress id="progressCam" max="1"></progress><output id="posNow"></output></div>
+    </div>
+    <div class="workRow" id="layerWork" hidden></div>
+    <div class="workRow" id="memoryWork" hidden></div>
+   </div>
+ </section>
+ <section id="panel" class="proOnly">
+  <div id="buses">
+   <div class="controlTitle"><h2>訊號切換</h2>
+    <select id="mode" aria-label="導播控制"><option value="auto">全自動導播</option><option value="assist">半自動 · 手動切換</option><option value="manual">手動接管</option></select>
+    <button id="addCam">＋ CAM</button><button id="edit">機位編輯</button>
+   </div>
+   <div id="busPg" class="bus"><b>PGM</b></div><div id="busPv" class="bus"><b>PVW</b></div>
+   <div class="shortcuts"><button id="macro">雙重曝光</button><button id="lock">鎖定鏡頭</button><button id="freeze">定格</button><button id="autoBack">恢復自動</button></div>
+  </div>
+  <div id="transitions">
+   <div class="transitionBody">
+    <div class="controlTitle"><h2>轉場</h2><select id="seconds" aria-label="轉場秒數"></select></div>
+    <div id="fx" class="two"></div>
+    <div class="two takes"><button id="cut">CUT</button><button id="take" class="primary">AUTO</button></div>
+    <div class="two"><button id="third">停在 ⅓</button><button id="zero">退回 0%</button></div>
+   </div>
+   <div class="lever"><label for="bar">T-BAR</label><div id="rail"><div id="handle"></div><input id="bar" type="range" min="0" max="1000" step="1" value="0" aria-label="轉場推桿"></div><output id="percent">0%</output></div>
+  </div>
+  <div id="keys">
+   <div class="controlTitle"><h2>M/E 1 KEY 與輸出</h2><select id="quickWall" aria-label="背景大螢幕" title="背景大螢幕"></select><button id="ftb">FTB</button></div>
+   <div id="keyBusStrip" class="keyBusStrip" aria-label="KEY 1 至 KEY 4 獨立預覽與播出"></div>
+   <div class="keyQuickBar">
+    <span id="keyEditBadge" class="keyBadge">KEY 1</span>
+    <select id="keySrc" aria-label="疊影來源"></select>
+    <button id="key1" title="直接切換目前選取 KEY 播出狀態">ON AIR</button>
+    <button id="keyQuickFade" title="淡入或淡出目前選取 KEY">淡入／出</button>
+   </div>
+   <div class="slider"><label for="opacity">濃度</label><input type="range" id="opacity" min="0" max="100"><output id="alpha"></output></div>
+   <div class="keyrow"><button id="dsk" title="僅切換前景文字與字幕">DSK　前景</button><select id="lyricLayout" aria-label="歌詞呈現"><option value="full">動態與字幕</option><option value="single">僅字幕</option><option value="art">僅動態</option></select></div>
+   <div class="keyrow"><button id="led">兩側小螢幕</button><select id="ledSrc" aria-label="LED 來源"></select></div>
+  </div>
+ </section>
+</main>
+<div id="msg" role="status" hidden></div>
+<dialog id="scoring">
+ <div class="heading"><h2>演出編排</h2><small id="lookState"></small><button data-close>回導播台</button></div>
+ <div class="scoreGrid"><section>
+ <div class="picture"><canvas id="scoreView" width="960" height="540"></canvas></div>
+ <div class="scorePlay"><button id="cuePlay">播放</button><output id="scoreTime"></output><input type="range" id="cueSeek" aria-label="演出位置" min="0" step=".01"><button id="cueCurrent">定位目前鏡頭</button></div>
+ <div class="controlTitle"><h2>Macro　即時演出</h2><button class="link" id="clearLook">解除 Macro</button></div>
+ <div id="looks"></div><div id="proPulsePanel"></div>
+ </section><section>
+ <div class="seg" id="sheetTabs"><button id="shotTab" aria-pressed="true">導播與 Cue</button><button id="textTab">逐句文字 PV</button></div>
+ <div id="cueSheet">
+ <div class="controlTitle"><h2>全局設定　<small>立即套用</small></h2><small id="paletteLabel">燈光色票</small><select id="live-showPalette" aria-labelledby="paletteLabel"></select></div>
+ <div class="options">
+ <label>文字 PV<select id="live-typeStyle"></select></label><label>背景大螢幕<select id="live-wall"></select></label><label>指定機位<select id="wallSrc"></select></label>
+ <label>演出效果<select id="live-fx"></select></label><label>舞台燈光<select id="live-light"></select></label><label>舞台氣氛<select id="live-atmosphere"></select></label>
+ <label>預設機位運鏡<select id="live-roam"></select></label><label>自動雙重曝光<select id="live-frequency"></select></label><label>疊影合成<select id="live-keyBlend"></select></label>
+ </div>
+ <div class="controlTitle"><h2>Cue　單鏡設定</h2><button class="link" id="showCue">燈控與運鏡</button><button class="link" id="removeCue">恢復這一鏡</button></div>
+ <div class="options">
+ <label>機位<select id="q-cam"></select></label><label>離場轉場<select id="q-transition"></select></label><label>自動疊影<select id="q-key"></select></label>
+ <label>文字 PV<select id="q-typeStyle"></select></label><label>燈光<select id="q-light"></select></label><label>舞台氣氛<select id="q-atmosphere"></select></label>
+ <label>背景大螢幕<select id="q-wall"></select></label>
+ </div>
+ <div class="scorePlay"><small id="result"></small><button class="primary" id="saveCue">寫入這一鏡</button></div>
+ </div>
+ <div id="textSheet" hidden>
+ <div class="controlTitle"><h2>歌詞分鏡</h2><button class="link" id="findLine">定位目前歌詞</button></div>
+ <div class="scorePlay"><button id="prevLine" aria-label="上一句">‹</button><select id="lineSelect" aria-label="選擇歌詞"></select><button id="nextLine" aria-label="下一句">›</button></div>
+ <canvas id="textSwatch" width="576" height="324" aria-label="獨立文字層預覽"></canvas>
+ <div class="options" id="lineControls"></div>
+ <div class="scorePlay"><button id="resetLine">還原這一句</button><small id="lineStatus"></small><button id="audition" class="primary">從句首播放</button></div>
+ </div>
+ </section></div>
+ <div class="scorePlay"><button id="prevCue">上一鏡</button><strong id="shotInfo"></strong><button id="nextCue">下一鏡</button></div>
+ <div id="shotList"></div>
+</dialog>
+<dialog id="editor">
+ <div class="heading"><h2>機位編輯</h2><select id="editCam" aria-label="編輯機位"></select><span class="muted" id="pathMode"></span><button id="undoCam" title="復原 Ctrl+Z">復原</button><button id="redoCam" title="重做 Ctrl+Y">重做</button><button data-close>取消</button><button class="primary" id="saveCam">儲存機位</button></div>
+ <div class="editorGrid">
+  <div><div class="picture"><canvas id="viewer" title="拖曳調整機位，滾輪推拉"></canvas></div>
+   <div class="controlTitle"><button id="testCam">試播</button><button id="record">錄製運鏡</button><span id="edTime" class="mono"></span><button id="insert">加關鍵影格</button><button id="remove">移除</button></div>
+   <div id="keysTrack"><input type="range" min="0" max="1000" step="1" value="0" id="position" aria-label="運鏡時間"><div id="dots"></div></div>
+   <div class="editorInfo">
+    <canvas id="map" width="360" height="185" title="俯視圖，拖曳調整方向與距離"></canvas>
+    <section id="curvePreview">
+     <div class="curveTop"><span class="seg"><button id="graphSpeed" aria-pressed="true">速度</button><button id="graphProgress">進度</button></span>
+      <span id="curveName"></span>
+      <span class="rangeNav"><button id="prevSpan" aria-label="上一段曲線">‹</button><small id="curveSpan"></small><button id="nextSpan" aria-label="下一段曲線">›</button></span>
+      <button id="peakSpan" title="起訖速度歸零，兩端影響各 96%">尖峰</button><button id="resetSpan">還原本段</button>
+     </div>
+     <div id="graphArea">
+      <canvas id="curvePlot" width="980" height="240" aria-label="本段運鏡曲線，點擊定位"></canvas>
+      <button id="curveIn" class="tangent" aria-label="起點速度"></button><button id="curveOut" class="tangent" aria-label="終點速度"></button>
+     </div>
+     <div class="curveRead">
+      <div id="readIn"><span>起點</span><label><input id="startVelocity" type="number" step="any" aria-label="起點速度倍率">×</label><label><input id="startWeight" type="number" min="0.1" max="100" step="any" aria-label="起點影響百分比">%</label></div>
+      <small id="peakValue" class="mono"></small>
+      <div id="readOut"><span>終點</span><label><input id="endVelocity" type="number" step="any" aria-label="終點速度倍率">×</label><label><input id="endWeight" type="number" min="0.1" max="100" step="any" aria-label="終點影響百分比">%</label></div>
+     </div>
+     <small id="edHint"></small>
+    </section>
+   </div>
+  </div>
+  <div class="editControls"><label>機位名稱<input id="camTitle" maxlength="10"></label><label>載入運鏡<select id="preset"></select></label>
+   <div class="two"><label>秒數<input type="number" id="length" min="2" max="60" step=".5"></label><label>預設速度曲線<select id="curve"></select></label></div>
+   <label>結束行為<select id="after"><option value="ping">來回</option><option value="hold">停留</option><option value="loop">循環</option></select></label>
+   <div id="sliders"></div>
+   <div class="two"><button id="still">設為定鏡</button><button id="factory">還原此機</button></div>
+  </div>
+ </div>
+</dialog>
+<dialog id="packs"><div class="heading"><h2>導播風格庫</h2><button data-close>關閉</button></div>
+<p>儲存導播偏好、轉場與所有機位。逐鏡 Cue 在這個瀏覽器依歌曲保存。可匯出 JSON 給另一台電腦。</p>
+<div class="keyrow"><input id="packName" placeholder="輸入風格名稱" maxlength="30" aria-label="風格名稱"><button id="savePack" class="primary">另存風格</button></div>
+<div id="saved"></div><div class="two"><button id="export">匯出目前風格</button><button id="import">匯入風格</button></div><input type="file" accept=".json" id="packFile" hidden><p id="packMsg"></p></dialog>
+<dialog id="guide" aria-labelledby="guideTitle"></dialog>
+<dialog id="importer"><h2>載入新歌</h2><small>可將音檔和同步歌詞一起拖入，只在本機分析。</small><label for="musicFile">音檔</label><input type="file" id="musicFile" accept="audio/*"><label for="lyricFile">同步歌詞　<small>LRC 或聲嶼 JSON，選填</small></label><input type="file" id="lyricFile" accept=".lrc,.txt,.json"><small id="feedback" role="status">省略歌詞時，依音樂強弱搭景和運鏡。</small><footer><button id="back">回曲庫</button><button id="generate">生成演出</button></footer></dialog><div id="buffer"></div>
+
+<dialog id="livePanel" aria-labelledby="liveTitle">
+ <div class="heading"><h2 id="liveTitle">直播設定</h2><span id="liveBusy" role="status"></span><button id="liveDone" autofocus>完成</button></div>
+ <div class="liveTabs" role="group" aria-label="設定分類">
+  <button id="liveConnectionTab" aria-controls="liveConnections" aria-pressed="true">直播連線</button>
+  <button id="liveEyes" aria-haspopup="dialog" aria-controls="eyePanel" data-new-feature="stage-eye-points">雙眼定位</button>
+  <button id="liveTalkTab" aria-controls="liveTalk" aria-pressed="false">聊天模式</button>
+ </div>
+ <div id="liveConnections">
+ <p id="liveWelcome" hidden>先確認角色入鏡，再連接 OBS。只試看舞台可以稍後再連。</p>
+ <div id="liveWeb" hidden>
+  <p id="liveWebHint">開啟 GPU 導播台後，可調整 VTube Studio 畫質、連接 OBS 並切換場景。</p>
+  <button id="launchGpu" class="primary">開啟 GPU 導播台</button>
+ </div>
+ <div id="liveNative" hidden>
+  <section aria-labelledby="liveVtsTitle">
+   <div class="liveRow"><h3 id="liveVtsTitle">VTS 角色畫面</h3><span id="vtsSignal" class="mono"></span></div>
+   <figure id="vtsSource" hidden>
+    <canvas id="vtsSnapshot" aria-label="VTS 角色取景快照"></canvas>
+    <figcaption>VTS 取景快照</figcaption>
+   </figure>
+   <p id="vtsInputHint" class="liveNote" hidden>在 VTS 載入模型，開啟 Spout2 和透明背景。收到畫面後會自動更新。</p>
+   <div class="liveRow" id="trialInput"><button id="trialLink" class="primary" disabled>連接 VTS</button><span id="trialInputHelp">僅接收 Spout2 畫面</span></div>
+   <label class="liveAuto" id="vtsRememberRow" hidden><input id="vtsRemember" type="checkbox">下次開啟導播台自動接收 VTS 畫面</label>
+   <div class="liveRow" id="vtsAccess">
+    <span id="vtsAccessStatus">只接收畫面</span>
+    <button id="vtsManage" hidden>設定畫質與取景</button>
+    <button id="vtsRecover" hidden>還原上次設定</button>
+   </div>
+   <p id="vtsAccessHint" class="liveNote">連線不會改變 VTS 視窗或角色構圖。</p>
+   <div id="vtsQualityRow" class="liveRow liveQuality" hidden>
+    <label for="vtsQuality">角色畫質</label>
+    <select id="vtsQuality" title="直式影像高度，超過 4096 px 的流暢度視顯示卡效能而定">
+     <option value="auto">自動</option>
+     <option value="1440">1440 px</option><option value="2160">2160 px</option>
+     <option value="2560">2560 px</option><option value="3072">3072 px</option>
+     <option value="3584">3584 px</option><option value="4096">4096 px</option>
+     <optgroup label="高負載 · 視顯示卡效能而定">
+      <option value="4608">4608 px</option><option value="5120">5120 px</option>
+      <option value="5760">5760 px</option><option value="6144">6144 px</option>
+      <option value="7168">7168 px</option><option value="8192">8192 px</option>
+      <option value="7680-fit">7680 px · 依角色寬度</option>
+      <option value="8192-fit">8192 px · 依角色寬度</option>
+      <option value="9216-fit">9216 px · 依角色寬度</option>
+     </optgroup>
+     <option value="original">原始尺寸（停用自動）</option>
+    </select>
+    <button id="vtsRestore" title="還原開台前的 VTS 視窗與已備份的角色構圖">還原視窗</button>
+   </div>
+   <label id="vtsAutoRow" class="liveAuto" hidden><input type="checkbox" id="vtsAuto">允許後自動調整 VTS 視窗</label>
+   <div id="vtsStabilityRow" class="liveRow" hidden>
+    <label class="liveAuto" title="首次啟用時，請在 VTube Studio 允許外掛連線。"><input type="checkbox" id="vtsStability" data-new-feature="stage-vts-stability" aria-describedby="vtsStabilityStatus">演出時穩定角色</label>
+    <span id="vtsStabilityStatus" role="status"></span>
+    <button id="vtsStabilityRetry" class="link" hidden>重新連線</button>
+   </div>
+   <p id="vtsAuthorization" class="liveNote" hidden></p>
+   <div class="liveRow" id="vtsFraming" hidden>
+    <span>全身取景</span>
+    <span id="vtsFramingStatus" role="status"></span>
+    <button id="vtsFit" aria-describedby="vtsFitHint" hidden>重新取景</button>
+   </div>
+   <p id="vtsFitHint" class="liveNote" hidden></p>
+   <p id="vtsCameraHint" class="liveNote" hidden>聊天模式會依你選的鏡頭顯示半身或特寫，不影響 VTS 的全身取景。</p>
+  </section>
+  <section aria-labelledby="liveObsTitle">
+   <div class="liveRow"><h3 id="liveObsTitle">舞台畫面輸出</h3><span id="obsOutput" role="status"></span></div>
+   <div class="liveRow" id="trialOutput"><button id="trialSend" class="primary" aria-describedby="obsOutputHelp">開始輸出舞台</button><span id="obsOutputHelp"></span></div>
+   <details id="obsClock"><summary>影格同步<span id="obsReceiving"></span></summary>
+    <p class="liveNote">輸出舞台並按「連接 OBS」後，導播台會自動配合 OBS 的 60 或 59.94 FPS，不需安裝腳本。</p>
+    <p class="liveNote">未連接或節奏不穩時，Spout2 仍會獨立送出畫面。請在 OBS 預覽確認收圖。</p>
+   </details>
+  </section>
+  <section aria-labelledby="obsControlTitle">
+   <div class="liveRow"><h3 id="obsControlTitle">OBS 場景控制 <small>選用</small></h3><span id="obsConnected"></span><button id="obsDisconnect" class="link" hidden>中斷控制</button></div>
+   <p id="obsSetup" class="liveNote">想從這裡建立或切換場景，請先開啟 OBS「工具 → WebSocket 伺服器設定」。</p>
+   <div id="obsLogin" class="liveRow">
+    <label>連接埠<input id="obsPort" inputmode="numeric" type="number" min="1024" max="65535" required value="4455"></label>
+    <label>WebSocket 密碼<input id="obsPassword" type="password" autocomplete="off" spellcheck="false" placeholder="未設定可留空"></label>
+    <button id="obsConnect">連接 OBS</button>
+   </div>
+   <div id="obsScenes" hidden>
+    <dl><dt>目前場景</dt><dd id="obsScene"></dd><dt>舞台場景</dt><dd id="obsStage"></dd><dt id="obsPreviousLabel">返回場景</dt><dd id="obsPrevious"></dd></dl>
+    <div class="liveRow liveTarget">
+     <label for="obsTarget">現有場景</label>
+     <select id="obsTarget" aria-describedby="obsAddHint"></select>
+     <button id="obsAdd" disabled>加入現有場景</button>
+    </div>
+    <p id="obsAddHint" class="liveNote">舞台會放在最下層，保留既有疊加。若被背景遮住，請在 OBS 調整來源順序。</p>
+    <div class="liveRow liveSwitch">
+     <button id="obsCreate" title="建立獨立舞台場景並掛上 Spout 來源，保留目前場景">建立獨立場景</button>
+     <button id="obsEnter" class="primary" aria-describedby="obsEnterHint">切到舞台</button>
+     <button id="obsReturn">返回原場景</button>
+    </div>
+    <p id="obsEnterHint" class="liveNote" hidden></p>
+    <p id="obsCreateHint" class="liveNote">建立時會加入 Spout 來源，保留目前場景。</p>
+   </div>
+   <p id="obsStatus" role="status"></p>
+  </section>
+ </div>
+ </div>
+ <section id="liveTalk" hidden aria-labelledby="talkState">
+  <div class="liveRow">
+   <h3 id="talkState" aria-live="polite">演出中</h3>
+   <button id="talkToggle" class="primary" aria-pressed="false" disabled>聊天模式</button>
+  </div>
+  <p class="liveNote">聊天時固定鏡頭與柔光，暫停演出特效。切換時保留歌曲播放狀態與 OBS 場景。</p>
+  <div class="talkFraming">
+   <label>取景<select id="talkFrame"><option value="waist">腰上</option><option value="chest">胸上</option><option value="close">特寫</option></select></label>
+   <label>人物位置<select id="talkPosition"><option value="left">靠左</option><option value="center">置中</option><option value="right">靠右</option></select></label>
+  </div>
+  <label class="liveAuto"><input id="talkHideLyrics" type="checkbox">聊天時隱藏歌詞</label>
+  <label class="liveAuto" id="vtsNaturalChatRow" hidden><input id="vtsNaturalChat" type="checkbox" aria-describedby="vtsNaturalHint">恢復自然縮放<span id="vtsNaturalHint" hidden>請先在直播連線開啟角色穩定</span></label>
+  <label class="liveAuto"><input id="talkAuto" type="checkbox">播放時進入演出，播畢自動回到聊天</label>
+ </section>
+ <p id="liveError" role="alert" hidden></p>
+</dialog>
+<dialog id="liveConsent" aria-labelledby="liveConsentTitle" aria-describedby="liveConsentText">
+ <h3 id="liveConsentTitle"></h3>
+ <p id="liveConsentText"></p>
+ <div><button id="liveConsentCancel" autofocus>取消</button><button id="liveConsentApply" class="primary">確認</button></div>
+</dialog>
+<div hidden><canvas id="stage"></canvas><audio id="audio" preload="auto"></audio></div>
+<script src="stage-locale.js"></script><script src="lang-desk.js"></script><script src="lang-live.js"></script><script src="lang-effects.js"></script><script src="lang-stage.js"></script>
+<script src="engine/three.js"></script><script src="engine/world.js"></script><script src="engine/sets.js"></script><script src="engine/meter.js"></script><script src="engine/timing.js"></script><script src="engine/moves.js"></script><script src="engine/optics.js"></script>
+<script>
+const params=new URLSearchParams(location.search), menu=document.getElementById('library');
+menu.hidden=true;
+function fail(msg){document.getElementById('load').hidden=false;document.getElementById('load').textContent=msg;window.err=msg}
+addEventListener('error',e=>fail(e.message||'載入失敗，請重新整理或切換歌曲'));
+
+</script>
+<script src="engine/rig.js"></script><script src="engine/portraits.js"></script><script src="engine/intake.js"></script><script>let track,cues;</script>
+<script src="../../../public/js/lyric-template-registry.js"></script>
+<script src="../../../public/vendor/jizura/jizura-engine.js"></script>
+<script src="../../../public/js/jizura-pack-elitesand.js"></script>
+<script src="../../../public/js/lyric-template-jizura-original.js"></script>
+<script src="../../../public/js/jizura-part-tables.js"></script>
+<script src="../../../public/js/lyric-template-jizura.js"></script>
+<script src="../../../public/js/font-picker.js"></script>
+<script src="lyric-controls.js"></script><script src="engine/lyrics.js"></script><script src="pv-labels.js"></script><script src="pv-variety.js"></script><script src="engine/singer.js"></script>
+<script src="engine/stages/lighting.js"></script><script src="engine/stages/stage.js"></script><script src="engine/stages/aurora.js"></script><script src="engine/stages/philharmonic.js"></script><script src="engine/stages/shore.js"></script><script src="engine/stages/atelier-kit.js"></script><script src="engine/stages/nocturne.js"></script><script src="engine/stages/kagura.js"></script><script src="engine/stages/lumen.js"></script><script src="engine/stages/ocean-life.js"></script><script src="engine/stages/abyss.js"></script><script src="engine/stages/foundry.js"></script><script src="engine/stages/pocket.js"></script>
+<script src="engine/ocean.js"></script><script src="engine/theatre.js"></script><script src="engine/craft.js"></script><script src="engine/venue.js"></script><script src="engine/stagecraft.js"></script><script src="engine/gardens.js"></script><script src="engine/city.js"></script><script src="engine/buildings.js"></script><script src="engine/perform.js"></script><script src="ink.js"></script><script src="engine/caption.js"></script>
+
+<script src="engine/stages/stage-mesh.js"></script>
+<script src="engine/stages/aurora/model.js"></script>
+<script src="engine/stages/shore/model.js"></script>
+<script src="engine/stages/abyss/model.js"></script>
+<script src="engine/stages/foundry/model.js"></script>
+<script src="engine/stages/pocket/model.js"></script>
+<script src="engine/stages/philharmonic/model.js"></script>
+<script src="engine/stages/nocturne/model.js"></script>
+<script src="engine/stages/kagura/model.js"></script>
+<script src="engine/stages/lumen/model.js"></script>
+<script src="schema/live-stage-defaults.js"></script><script src="direction.js"></script>
+<script src="engine/stages/studio/model.js"></script><script src="engine/stages/studio/studio.js"></script>
+<script src="engine/stages/vermilion/model.js"></script><script src="engine/stages/vermilion/vermilion.js"></script>
+<script src="engine/stages/glacier/model.js"></script><script src="engine/stages/glacier/glacier.js"></script>
+<script src="engine/stages/tidal/model.js"></script><script src="engine/stages/tidal/tidal.js"></script>
+<script src="palettes.js"></script>
+<script src="engine/stages/arena.js"></script>
+<script src="expression.js"></script><script src="curves.js"></script><script src="rules.js"></script><script src="integrations/host/client.js"></script><script src="director.js"></script><script src="space.js"></script><script src="show.js"></script><script src="score.js"></script><script src="lines.js"></script><script src="wall.js"></script><script src="mixer.js"></script><script src="performer.js"></script><script src="obs-sync.js"></script><script src="editor.js"></script><script src="bank.js"></script><script src="desk-media.js"></script><script src="layers.js"></script><script src="fly-desk.js"></script><script src="dispatch.js"></script><script src="pulse.js"></script><script src="timeline.js"></script><script src="takes.js"></script>
+<script src="integrations/host/stage-controls.js"></script>
+<script src="hotkeys.js"></script><script src="control.js"></script><script src="pro-camera.js"></script><script src="pro-show.js"></script><script src="show-console.js"></script>
+<script src="handbook.js"></script><script src="lang-guide.js"></script><script src="guide.js"></script><script src="talk-camera.js"></script><script src="desk.js"></script><script src="calibration-ui.js"></script><script src="basic-ui.js"></script>
+<script src="live-settings.js"></script><script src="vts-points-client.js"></script><script src="eye-estimate.js"></script><script src="vts-points.js"></script><script src="vts-points-ui.js"></script></body></html>

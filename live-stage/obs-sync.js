@@ -1,0 +1,520 @@
+'use strict';
+// BroadcastChannel live sync between Director Console (index.html) and pure OBS Browser Source output (obs.html),
+// plus optional lightweight FPS/frame-time HUD (?stats=1) for OBS + VTS GPU load benchmarking.
+
+(function () {
+  const CHANNEL_NAME = 'elitesand-live-stage-v1';
+  const isObsMode = document.body?.dataset?.obs === '1' || new URLSearchParams(location.search).get('obs') === '1';
+  if (isObsMode && document.body) document.body.dataset.obs = '1';
+  let channel = null;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') channel = new BroadcastChannel(CHANNEL_NAME);
+  } catch {}
+
+  // Only encode while a separate OBS browser is attached. Never send audio.
+  let output, watching = false, lastSent = -Infinity;
+  let closing = false, retry;
+  let nativePort, copying=false, outstanding=0;
+  const transfers={submitted:0,busy:0,full:0,acked:0,deferred:0};
+  let maxRenderMs=0,maxGapMs=0,statsAt=0,lastSource='';
+  const nativePgm=!!window.StageGpu&&new URLSearchParams(location.search).get('gpu')==='1';
+  if(nativePgm){
+    window.addEventListener('message',e=>{
+      if(e.source!==window||e.origin!==location.origin||e.data!=='stage-port'||!e.ports[0])return;
+      nativePort?.close();
+      nativePort=e.ports[0];
+      outstanding=0;
+      nativePort.onmessage=({data}={})=>{
+        if(data===false)window.StageDiagnostics?.report('bridge-error',{reason:'ack'});
+        else transfers.acked++;
+        outstanding=Math.max(0,outstanding-1);
+      };
+      window.StageDiagnostics?.report('bridge-ready');
+      // The user can start sending while the stage is idle or paused.
+      if (typeof invalidate === 'function') invalidate();
+    });
+  }
+  // The native output runs at 60 Hz even on a 165 Hz monitor. Give the
+  // desk's gate the requested presentation time, just as rAF does. Audio,
+  // animation and performance measurements continue using their own clocks.
+  const interval=1000/60;
+  let nextProgram=0,lastProgram=-Infinity,programTimer;
+  function requestProgramFrame(draw) {
+    if (!nativePgm || closing || document.hidden) {nextProgram=0;return false}
+    const now=performance.now();
+    if (!nextProgram) nextProgram=now+interval;
+    // Recover a single late frame at most. Never drain missed callbacks
+    // after a pause, and leave a compositor slot between actual draws.
+    if (now-nextProgram>=interval*2) nextProgram+=Math.floor((now-nextProgram)/interval)*interval;
+    const due=nextProgram;
+    nextProgram+=interval;
+    const delay=Math.round(Math.max(due,lastProgram+interval/2)-now);
+    programTimer=setTimeout(()=>{
+      if(closing)return;
+      lastProgram=performance.now();
+      draw(due);
+    },Math.max(0,delay));
+    return true;
+  }
+  // Only postpone a confidence monitor. mixer.js bypasses these hooks for
+  // live mixes, manual controls and any B image required on the programme.
+  let observedShot = -1, cutAt = -Infinity;
+  let pressureUntil=-Infinity, lastMonitor=-Infinity, lastStamp=-Infinity;
+  let holdUntil = -Infinity, blockedFrame = -Infinity;
+  function deferPreview(now, index, changed) {
+    if (!nativePgm || closing || document.hidden) return false;
+    const cut = changed && index !== observedShot && observedShot !== -1;
+    observedShot = index;
+    if (cut) {
+      cutAt = now;
+      holdUntil = now + .040;
+    }
+    // The old stamp remains pending in the mixer. Admit PVW after one
+    // frame, or after two on a heavy cut. Never starve monitor updates.
+    const defer = cut || (changed && now-cutAt < .026 && lastRenderMs > 8);
+    // Skip only unmodified monitor frames if the GPU is falling behind.
+    // User actions bypass this hook. Re-admit preview within 100 ms.
+    if (defer || (!changed && now<pressureUntil && now-lastMonitor<.095)) {
+      transfers.deferred++;
+      blockedFrame=now;
+      return true;
+    }
+    lastMonitor=now;
+    return false;
+  }
+  function deferThumbnail(now) {
+    return nativePgm && !closing && (now === blockedFrame || now < holdUntil ||
+      now<pressureUntil && typeof monitors!=='undefined' && now<monitors.thumb+.16);
+  }
+  function openPgm() {
+    if(nativePgm)return;
+    if (closing || isObsMode || location.hostname !== '127.0.0.1' || location.protocol !== 'http:') return;
+    encoder?.terminate();encoder=null;pending=0;
+    output = new WebSocket('ws://'+location.host+'/pgm');
+    output.onmessage = e => {
+      if(e.data==='ack')return;
+      watching=e.data==='watch';
+      if (watching) publish(true);
+    };
+    output.onclose=()=>{
+      watching=false;
+      if(!closing)retry=setTimeout(openPgm,1200);
+    };
+  }
+  // Offload JPEG encoding so a busy desk doesn't wait for the browser's idle encoder.
+  let encoder, pending=0, seq=0, delivered=0, legacy=false;
+  function encodeWorker() {
+    let sheet,paint;
+    self.onmessage=async ({data:{bitmap,n}})=>{
+      try {
+        if (!sheet || sheet.width!==bitmap.width || sheet.height!==bitmap.height) {
+          sheet=new OffscreenCanvas(bitmap.width,bitmap.height);
+          paint=sheet.getContext('2d',{alpha:false});
+        }
+        paint.drawImage(bitmap,0,0);
+        bitmap.close();
+        const blob=await sheet.convertToBlob({type:'image/jpeg',quality:.91});
+        postMessage({blob,n});
+      }catch{postMessage({error:true,n})}
+    };
+  }
+  function publish(force=false) {
+    const now=performance.now();
+    if(!watching || pending>=2 || output.readyState!==1 || output.bufferedAmount>500000 ||
+        !force && now-lastSent<15)return;
+    const pgm=document.getElementById('pg'), dest=output;
+    if(!pgm?.width || !window.ready)return;
+    lastSent=now;
+    const n=++seq;
+    function sendFrame(blob,id) {
+      pending=Math.max(0,pending-1);
+      if (id<=delivered || !blob || !watching || dest!==output || dest.readyState!==1 || dest.bufferedAmount>500000)return;
+      delivered=id;
+      dest.send(blob);
+    }
+    try {
+      if(legacy || typeof OffscreenCanvas==='undefined' || !window.createImageBitmap){
+        pending++;
+        pgm.toBlob(blob=>sendFrame(blob,n),'image/jpeg',.9);
+        return;
+      }
+      if(!encoder){
+        const url=URL.createObjectURL(new Blob(['(',encodeWorker.toString(),')()'],{type:'text/javascript'}));
+        encoder=new Worker(url);
+        URL.revokeObjectURL(url);
+        encoder.onmessage=({data})=>{
+          if(data.error)legacy=true;
+          sendFrame(data.blob,data.n);
+        };
+        encoder.onerror=()=>{legacy=true;pending=0};
+      }
+      pending++;
+      createImageBitmap(pgm).then(bitmap=>encoder.postMessage({bitmap,n},[bitmap]))
+        .catch(()=>{legacy=true;pending=Math.max(0,pending-1)});
+    }catch{legacy=true;pending=0}
+  }
+  addEventListener('pagehide',()=>{closing=true;clearTimeout(programTimer);nativePort?.close();clearTimeout(retry);output?.close();encoder?.terminate()});
+  setInterval(()=>{if(watching && performance.now()-lastSent>900)publish(true)},500);
+
+  let lastBroadcastAt = 0;
+  let fpsCount = 0;
+  let fpsStart = performance.now();
+  let lastRenderMs = 0;
+  let hudEl = null;
+
+  function ensureStatsHud() {
+    if (!new URLSearchParams(location.search).has('stats')) return null;
+    if (hudEl) return hudEl;
+    hudEl = document.createElement('div');
+    hudEl.id = 'obsStatsHud';
+    hudEl.style.cssText = [
+      'position:fixed', 'top:10px', 'left:10px', 'z-index:9999',
+      'padding:4px 9px', 'border-radius:3px',
+      'background:rgba(15,15,14,0.82)', 'border:1px solid rgba(233,185,73,0.45)',
+      'color:#edebe4', 'font:12px/1.35 Mono,Consolas,monospace',
+      'pointer-events:none', 'font-variant-numeric:tabular-nums'
+    ].join(';');
+    hudEl.textContent = 'OBS OUTPUT · -- FPS';
+    if (!isObsMode) {
+      const box = document.getElementById('pg')?.parentElement;
+      if (box) {
+        hudEl.style.position = 'absolute';
+        hudEl.style.zIndex = '3';
+        box.appendChild(hudEl);
+      } else document.body.appendChild(hudEl);
+    } else document.body.appendChild(hudEl);
+    return hudEl;
+  }
+
+  function recordPerfFrame(renderMs) {
+    if(nativePgm){
+      const stamp=performance.now()*.001;
+      const late=Number.isFinite(lastStamp)&&stamp-lastStamp>.023;
+      if(Number.isFinite(lastStamp))maxGapMs=Math.max(maxGapMs,(stamp-lastStamp)*1000);
+      if(Number.isFinite(renderMs))maxRenderMs=Math.max(maxRenderMs,renderMs);
+      if (late||renderMs>10||outstanding>1) pressureUntil=stamp+.44;
+      lastStamp=stamp;
+      // Transfer full-resolution GPU bitmaps over a private port. Never build
+      // a delayed backlog if the OBS surface has stopped consuming frames.
+      if(nativePort&&!copying&&outstanding<2){
+        copying=true;
+        const port=nativePort;
+        createImageBitmap(document.getElementById('pg')).then(frame=>{
+          if(port!==nativePort||closing){frame.close();return}
+          try{port.postMessage(frame,[frame]);outstanding++;transfers.submitted++}
+          catch(e){frame.close();throw e}
+        }).catch(()=>window.StageDiagnostics?.report('bridge-error',{reason:'bitmap'})).finally(()=>{copying=false});
+      }else if(nativePort){
+        if(copying)transfers.busy++;else transfers.full++;
+      }
+    }else publish();
+    lastRenderMs = renderMs;
+    fpsCount++;
+    const now = performance.now();
+    if (now - fpsStart >= 1000) {
+      const fps = Math.round(fpsCount * 1000 / (now - fpsStart));
+      fpsCount = 0;
+      fpsStart = now;
+      if(nativePgm&&window.StageDiagnostics){
+        const p=window.PerformerSource?.getState?.()||{};
+        const info={mode:p.mode,status:p.spoutStatus,width:p.srcW,height:p.srcH,ready:p.ready};
+        const key=JSON.stringify(info);
+        if(key!==lastSource){
+          window.StageDiagnostics.report('performer',info);lastSource=key;
+        }
+        if(!statsAt||now-statsAt>=4800||maxGapMs>=150){
+          window.StageDiagnostics.report('render-stats',{...transfers,...info,scene:typeof track!=='undefined'?track?.world?.scene:undefined,
+            fps,outstanding,maxGapMs,maxRenderMs,elapsedMs:now-statsAt,spoutFps:p.spoutFps,ageMs:p.frameAgeMs,
+            gpuSeq:p.gpuSeq,packets:p.packets,received:p.received,rejected:p.rejected,dropped:p.gpuDropped});
+          maxGapMs=maxRenderMs=0;statsAt=now;
+        }
+      }
+      const hud = ensureStatsHud();
+      if (hud) {
+        const pf = window.PerformerSource?.getState?.();
+        const pfTag = pf?.mode === 'spout'
+          ? (pf.ready ? ` · ${pf.label} ${pf.sourceWidth || pf.srcW}×${pf.srcH} ${pf.spoutFps}fps` : ` · ${pf.label}`)
+          : pf?.mode !== 'default' ? ` · ${pf.mode}` : '';
+        hud.textContent = `${W}x${H} · ${fps} FPS · ${lastRenderMs.toFixed(1)}ms${pfTag}`;
+      }
+    }
+  }
+
+  function broadcastSnapshot(force = false) {
+    if (isObsMode || !channel || typeof track === 'undefined' || !track) return;
+    const now = performance.now();
+    if (!force && now - lastBroadcastAt < 180) return;
+    lastBroadcastAt = now;
+    try {
+      channel.postMessage({
+        type: 'state',
+        songId: track.meta?.id || '',
+        time: audio?.currentTime || 0,
+        playing: audio ? !audio.paused : false,
+        place: opts?.place || 'tour',
+        style: opts?.style || 'auto',
+        lyricDetails: opts.lyricDetails || null,
+        rescueBust: Boolean(typeof rescueBust !== 'undefined' && rescueBust.active),
+        tweaks: typeof quickTweaks !== 'undefined' ? { ...quickTweaks } : null,
+        bpmMode: typeof pulseState !== 'undefined' ? pulseState.mode : 'auto',
+        busMode: bus?.mode || 'auto',
+        pg: bus?.pg ?? 0,
+        pv: bus?.pv ?? 2,
+        level: bus?.level ?? 0,
+        transition: bus?.transition || 'mix',
+        ftb: Boolean(bus?.ftb),
+        frozen: Boolean(bus?.frozen)
+      });
+    } catch {}
+  }
+
+  function applyIncomingSnapshot(msg) {
+    if (!isObsMode || !msg || msg.type !== 'state' || !window.ready) return;
+    if ('lyricDetails' in msg) window.LiveLyrics?.receive(msg.lyricDetails);
+    if (msg.place && msg.place !== opts.place && typeof pref === 'function') {
+      pref('place', msg.place);
+    }
+    if (msg.style && msg.style !== opts.style && typeof pref === 'function') {
+      pref('style', msg.style);
+    }
+    if (typeof msg.rescueBust === 'boolean' && typeof toggleRescueBust === 'function' && msg.rescueBust !== rescueBust.active) {
+      toggleRescueBust(msg.rescueBust);
+    }
+    if (msg.tweaks && typeof quickTweaks !== 'undefined') {
+      let changed = false;
+      for (const k of ['steady', 'moreSinger', 'lessFx']) {
+        if (Boolean(msg.tweaks[k]) !== Boolean(quickTweaks[k])) {
+          quickTweaks[k] = Boolean(msg.tweaks[k]);
+          changed = true;
+        }
+      }
+      if (changed && typeof prepareShow === 'function') {
+        prepareShow();
+        plan = schedule();
+      }
+    }
+    if (audio && Number.isFinite(msg.time)) {
+      if (Math.abs(audio.currentTime - msg.time) > 0.14) {
+        audio.currentTime = msg.time;
+      }
+      if (msg.playing && audio.paused) audio.play().catch(() => {});
+      else if (!msg.playing && !audio.paused) audio.pause();
+    }
+    if (msg.busMode && msg.busMode !== 'auto') {
+      bus.mode = msg.busMode;
+      bus.pg = msg.pg;
+      bus.pv = msg.pv;
+      bus.level = msg.level;
+      bus.transition = msg.transition;
+    } else if (bus.mode !== 'auto') {
+      if (typeof release === 'function') release();
+    }
+    if (typeof msg.ftb === 'boolean' && msg.ftb !== bus.ftb && typeof toggleBlack === 'function') {
+      toggleBlack();
+    }
+    if (typeof msg.frozen === 'boolean') bus.frozen = msg.frozen;
+    if (typeof invalidate === 'function') invalidate();
+  }
+
+  if (channel) {
+    channel.onmessage = (ev) => {
+      if (ev.data?.type === 'hello' && !isObsMode) {
+        broadcastSnapshot(true);
+      } else if (ev.data?.type === 'state' && isObsMode) {
+        applyIncomingSnapshot(ev.data);
+      }
+    };
+  }
+
+  // Pay for the first large CJK raster and alpha composition during native
+  // desk initialisation. These canvases never enter the show or seek its clock.
+  function warmNativeGraphics() {
+    if (!nativePgm || !window.LiveLyrics?.font || typeof track==='undefined' || !track || track.musicOnly) return;
+    const a=document.createElement('canvas'), b=document.createElement('canvas');
+    try {
+      a.width=2048;a.height=512;
+      b.width=960;b.height=540;
+      const ink=a.getContext('2d'),layer=b.getContext('2d');
+      const word=track.focal?.find?.(x=>typeof x==='string'&&x.trim()) || track.meta?.title || '聲嶼';
+      ink.font=LiveLyrics.font(750,438);
+      ink.letterSpacing=(LiveLyrics.state.spacing||0)*4.38+'px';
+      ink.textAlign='center';ink.textBaseline='middle';
+      ink.fillText(Array.from(word).slice(0,4).join(''),1024,273,1950);
+      ink.font=LiveLyrics.font(800,780);
+      ink.lineWidth=2;
+      ink.strokeText(Array.from(word).slice(0,3).join(''),1024,273,1910);
+      layer.drawImage(a,0,0,b.width,b.height);
+      layer.globalCompositeOperation='source-in';
+      layer.fillStyle='#fff';layer.fillRect(0,0,b.width,b.height);
+      ink.clearRect(0,0,a.width,a.height);
+      ink.shadowBlur=16;ink.shadowColor='#ffffff';
+      ink.drawImage(b,0,0,910,512);
+      // Exercise the Skia paths used by cut masks, inset feeds and PV.
+      // Submit the small scratch surfaces before any real bitmap is sent.
+      ink.shadowBlur=0;
+      const g=layer.createRadialGradient(293,214,46,293,214,283);
+      g.addColorStop(0,'#ffffff');g.addColorStop(.45,'#ffffffbf');g.addColorStop(1,'transparent');
+      for(const mode of ['destination-in','source-atop','screen','source-in']){
+        layer.globalCompositeOperation=mode;
+        layer.fillStyle=g;layer.fillRect(0,0,960,540);
+        layer.drawImage(a,0,0,960,540);
+      }
+      layer.globalCompositeOperation='source-over';
+      for(const radius of [1,3,6,11,18]){
+        layer.filter='blur('+radius+'px)';
+        layer.drawImage(a,0,0,640,160);
+      }
+      layer.filter='none';
+      ink.drawImage(b,0,0,48,27);
+      createImageBitmap(a).then(image=>image.close()).catch(()=>{});
+      warmLyricBuffer(ink);
+    } catch(e) { console.warn('Live Stage GPU warmup',String(e)) }
+  }
+  // Use the mixer's still-preview path once, before the first PGM. A real
+  // KEY needs the transparent WebGL pass as well as the 2D backdrop.
+  function warmKeyPreview() {
+    if (window.ready||audio.currentTime!==0||typeof plan==='undefined'||!plan?.length||
+        typeof bus==='undefined'||bus.mode!=='auto'||bus.locked||bus.frozen||bus.run||
+        typeof follow!=='function'||typeof redraw!=='function'||typeof paper!=='function'||
+        typeof session==='undefined'||session.play||window.ProShow?.active) return;
+    const shot=plan.find(s=>s.key && !s.cueEdit && s.end-s.length-s.start>.5);
+    if (!shot) return;
+    const scratch=paper(W,H);
+    const hold={...bus}, look=frameLook, previous=cur, opacity=player.material.opacity;
+    const cue=singerLighting.cue;
+    try {
+      for (const u of [.12,.4]) {
+        const time=shot.start+(shot.end-shot.length-shot.start)*u;
+        follow(time);
+        if (bus.autoKey>0) redraw(time,nowSec(),scratch);
+      }
+      createImageBitmap(scratch.canvas).then(image=>image.close()).catch(()=>{});
+    } finally {
+      Object.assign(bus,hold);
+      frameLook=look;
+      cur=previous;
+      player.material.opacity=opacity;
+      singerLighting.cue=cue;
+    }
+  }
+  // Before the first programme frame, exercise the actual transparent
+  // text layer (including clipped and blurred glyphs). Do not seek the
+  // player or render a programme frame. Skip split layers
+  // because their public draw callback can send a clock to another page.
+  function warmLyricBuffer(ink) {
+    if (typeof authored==='undefined'||!authored.length||typeof pv==='undefined'||
+        !pv?.debugState||typeof pvCanvas==='undefined'||!pvCanvas||typeof ctxt==='undefined'||
+        typeof audio==='undefined'||!audio.paused||window.StageHost?.active) return;
+    const saved=pv.debugState();
+    if (saved?.backOn!==false || saved.split || saved.role==='back' || !Number.isFinite(saved.t)) return;
+    const begin=performance.now(), seen=new Set();
+    let frames=0;
+    try {
+      warmKeyPreview();
+      // A cold first WebGL draw can take longer than the entire 2D
+      // allowance. Keep its one-time cost separate from the text budget.
+      const start=performance.now();
+      // Slow machines may hit the time budget part way through a song.
+      // Prime effects that need clipping, gradients and blur first, then
+      // fill the remaining budget in score order. Keep authored intact.
+      const priority=[],masked=[],rest=[];
+      for (const {cut} of authored) {
+        const heavy=/eraser|mask|wipe|blinds|blur|glow|shadow|glint|trace|glass|overexpose/i
+          .test([cut.enter,cut.hold,cut.exit,cut.treat].join(' '));
+        const wipe=typeof J!=='undefined'&&J.ENTER?.[cut.enter]?.ae==='wipe';
+        (heavy?priority:wipe?masked:rest).push(cut);
+      }
+      // Prioritise actual masked entrances identified by the template.
+      // Their exits can wait for the remaining budget.
+      const both=['enter','exit'];
+      const groups=[[priority,both],[masked,['enter']],[rest,both],[masked,['exit']]];
+      for(const [cuts,parts] of groups) for (const cut of cuts) {
+        if (!(cut.end>cut.start)) continue;
+        for(const part of parts){
+          if (frames>=72||performance.now()-start>900) return;
+          const key=part+':'+cut[part];
+          if(seen.has(key))continue;
+          seen.add(key);
+          const len=cut.end-cut.start;
+          const at=part==='enter'?cut.start+Math.min(len*.25,(cut.inDur||.4)*.5):
+            cut.end-Math.min(len*.15,(cut.outDur||.3)*.52);
+          pv.onSeek(Math.round(at*1000),ctxt);
+          ink.drawImage(pvCanvas,0,0,910,512);
+          if (frames===0&&typeof drawInk==='function') {
+            // The gradient + tinted shadow and strip masks have specialised
+            // draw paths distinct from the PV's own transparent bitmap.
+            ink.save();
+            try {
+              ink.globalAlpha=.82;
+              for (const type of ['gleam','slats','print','tide']) {
+                drawInk(ink,{type,art:pvCanvas,u:.4,alpha:.82,time:at,entry:.8,exit:0},740,256,900,false);
+              }
+            } finally {ink.restore()}
+          }
+          frames++;
+          // Clipped glyph shadows can use a different path close to the
+          // last visible stroke. Only sample an endpoint for masked text.
+          if(part==='exit' && /eraser|mask|wipe|blinds/i.test(cut.exit) &&
+              frames<72 && performance.now()-start<900) {
+            const end=cut.end-Math.min(len*.06,(cut.outDur||.3)*.19);
+            pv.onSeek(Math.round(end*1000),ctxt);
+            ink.drawImage(pvCanvas,0,0,910,512);
+            frames++;
+          }
+        }
+      }
+    } finally {
+      pv.onSeek(Math.round(saved.t*1000),ctxt);
+      console.info('GPU warmup',frames,Math.round(performance.now()-begin));
+    }
+  }
+  function initObsOutput() {
+    warmNativeGraphics();
+    ensureStatsHud();
+    if (hudEl) setInterval(() => {
+      const pf = window.PerformerSource?.getState();
+      if (pf?.mode === 'spout' && !pf.ready) hudEl.textContent = pf.label;
+    },500);
+    let spParam = new URLSearchParams(location.search).get('spout');
+    if(window.StageHost?.active){
+      spParam=null;
+      try{
+        const saved=sessionStorage.getItem('trial.vtsInput');
+        if(saved==='1'||saved===null&&localStorage.getItem('live-stage.receive-vts-on-open')==='1'){
+          spParam='1';
+          sessionStorage.setItem('trial.vtsInput','1')
+        }
+      }catch{}
+    }
+    if (spParam && spParam !== '0' && window.PerformerSource) {
+      const url = spParam === '1' || spParam === 'true' ? 'ws://127.0.0.1:17420' : spParam;
+      try { window.PerformerSource.connectSpout(url); }
+      catch (err) { if (hudEl) hudEl.textContent = err.message; }
+    }
+    if (!isObsMode) { openPgm();return; }
+    document.body.dataset.obs = '1';
+    // OBS Browser Source rule: mute audio by default so stream never echoes audio unless ?audio=1
+    const allowAudio = new URLSearchParams(location.search).get('audio') === '1';
+    if (typeof audio !== 'undefined' && audio && !allowAudio) {
+      audio.muted = true;
+      audio.volume = 0;
+    }
+    if (new URLSearchParams(location.search).get('autoplay') === '1' && typeof playSong === 'function') {
+      playSong();
+    }
+    if (channel) {
+      try { channel.postMessage({ type: 'hello' }); } catch {}
+    }
+  }
+
+  window.ObsSync = {
+    isObsMode,
+    init: initObsOutput,
+    broadcast: broadcastSnapshot,
+    requestProgramFrame,
+    deferPreview,
+    deferThumbnail,
+    getPgmStats:()=>({...transfers,outstanding}),
+    recordPerfFrame
+  };
+})();

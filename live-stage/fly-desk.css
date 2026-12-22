@@ -1,0 +1,88 @@
+/* Portable director, fit the full row of cameras without sacrificing preview. */
+[data-mode=pro] main{padding:8px 14px;gap:6px}
+[data-mode=pro] #deck{gap:6px}
+[data-mode=pro] .monitor canvas{max-height:max(181px,calc(100dvh - 533px))}
+[data-mode=pro] #pv{cursor:grab;touch-action:none}
+[data-mode=pro] #pv:active{cursor:grabbing}
+#panel{grid-template-columns:minmax(0,1.19fr) minmax(0,1fr) minmax(0,1.13fr)}
+#panel>div{gap:6px;padding:8px 12px}
+#panel #fx{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+#panel #fx button{padding:2px;font-size:12px}
+#panel #fx button,#speedRack button{white-space:nowrap}
+#speedRack{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+#panel #speedRack button{font:12px Plex,system-ui;padding:2px}
+#panel #buses,#panel #keys,#panel .transitionBody{align-content:space-between;gap:5px}
+#panel button:disabled{opacity:.45}
+#panel #keys .keyBusStrip{gap:5px}
+#panel #keys .kSel{padding:2px 5px;font-size:12px;gap:2px}
+#panel #keys .keySlot{min-width:0}
+#panel .controlTitle h2{white-space:nowrap}
+#panel #keys .controlTitle{flex-wrap:nowrap}
+#memHeader{display:flex;gap:6px;align-items:center}
+#memHeader b{font-weight:550;font-size:13px;white-space:nowrap;margin-right:auto}
+#memPads{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+#panel #memPads button{padding:1px;position:relative;font-size:12px}
+#memPads button.hasCue:before{content:'';position:absolute;bottom:2px;left:30%;width:40%;height:2px;background:var(--a)}
+#panel #deskRescue{border-color:#b58238;color:#ffce79;background:#322617}
+#panel #deskRescue[aria-pressed=true]{background:#e9b949;color:#161513}
+#keyTune{position:fixed;inset:auto;margin:0;color:var(--paper);background:var(--box);border:1px solid #735f35;border-radius:4px;box-shadow:0 12px 47px #000b;max-width:calc(100vw - 18px);width:381px;padding:11px;max-height:76vh;overflow:auto}
+#keyTune:popover-open{display:grid;gap:8px}
+#keyTune .controlTitle,#keyTune .tuneRow,#keyTune .keyQuickBar,#keyTune .slider,#keyTune .keyrow{display:flex;align-items:center;gap:8px}
+#keyTune #keyHeading{margin-right:auto;color:var(--a)}
+#keyTune #keySrc,#keyTune .slider input,#keyTune .keyrow select,#keyTune .tuneRow select{flex:1;min-width:0}
+#keyTune :is(button,select){padding:4px 9px;font-size:13px;min-height:29px}
+#keyTune label{display:flex;align-items:center;gap:6px;min-width:0;flex:1;font-size:12px;color:var(--dim)}
+#keyTune label{white-space:nowrap}
+#keyTune label input{min-width:0;flex:1;width:0}
+#keyTune #mediaIn{min-width:0;max-width:100%}
+#keyTune .tuneRow{min-width:0}
+#keyTune .keyQuickBar select{max-width:190px}
+#keyTune #keyTuneClose{min-width:48px}
+#keyTune #keyHeading{color:var(--a)}
+#keyTune .controlTitle{cursor:move;touch-action:none}
+#keyTune #keyEditBadge{display:none}
+#coverRow{flex-wrap:wrap}
+#zeroRoll{margin-left:auto}
+#pvMode{margin-left:0;min-width:0}
+#panel #buses .bus button{min-height:35px}
+#panel .takes button{min-height:39px}
+#panel #keys .kAir{font-size:11px}
+#panel #keys .kAir.live{font-weight:600}
+#panel #keys .kAir:disabled{opacity:1}
+#panel .shortcuts{gap:4px}
+#panel .shortcuts button{padding:3px 5px}
+#panel .controlTitle select{min-width:0}
+@media(min-width:1600px) and (min-height:940px){
+ [data-mode=pro] .monitor canvas{max-height:calc(100dvh - 500px)}
+ #panel>div{padding:12px 16px;gap:9px}
+}
+@media(max-height:820px),(max-width:1320px){
+ [data-mode=pro] main{padding:5px 10px;gap:5px}
+ [data-mode=pro] #deck{gap:4px}
+ [data-mode=pro] .monitor canvas{max-height:max(160px,calc(100dvh - 471px))}
+ #panel>div{padding:6px 8px}
+ #panel button,#panel select{padding:2px 6px;font-size:12px;min-height:26px}
+ #panel #fx button{font-size:11px}
+ #panel #memHeader{gap:4px}
+ #panel #buses .bus button{min-height:28px}
+ #transport{min-height:0}
+ #panel .lever{max-width:45px}
+ #panel #rail{width:44px;min-height:90px}
+ #panel .transitionBody{gap:4px}
+ #panel #keys .keySlot{padding:2px}
+ #panel #keys .kSel{padding:2px;font-size:11px}
+}
+@media(max-width:1130px){
+ #memHeader b,#panel .controlTitle h2,#keyTune .kDot{display:none}
+ #panel #keys .kSel .kDot{display:none}
+ #panel #transitions{grid-template-columns:minmax(0,1fr) 45px}
+ #panel #keys #memHeader{justify-content:space-between}
+}
+@media(max-width:940px){
+ #panel{grid-template-columns:100%}
+ #panel>div{border:0}
+ [data-mode=pro] .strip{gap:3px}
+ #popPVW{display:none}
+ #panel #transitions{grid-template-columns:1fr 60px}
+ #panel #buses #busPv,#panel #buses #busPg{grid-template-columns:40px repeat(6,1fr)}
+}

@@ -1,0 +1,114 @@
+#scoring{width:min(1320px,97vw);padding-bottom:12px}
+.scoreGrid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px}
+.scoreGrid section{min-width:0}
+#scoreView{max-height:45vh}
+@media(min-width:971px){
+ #scoring .scoreGrid:has(#cueSheet:not([hidden])){grid-template-columns:minmax(0,1fr) clamp(410px,38vw,480px)}
+ #cueSheet .options{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #cueSheet .options label{min-width:0}
+ #scoring .scoreGrid:has(#cueSheet:not([hidden])) #scoreView{max-height:clamp(220px,calc(96dvh - 460px),460px)}
+}
+.scorePlay,#looks,#shotList{display:flex;align-items:center;gap:8px}
+.scorePlay{margin:10px 0;justify-content:space-between}
+#shotInfo{color:var(--paper);text-align:center;font-size:14px;font-weight:500}
+#looks,.options{display:grid;gap:6px 10px}
+#looks{grid-template-columns:repeat(3,1fr)}
+.options{grid-template-columns:repeat(2,minmax(0,1fr))}
+.options select{width:100%;display:block;margin-top:3px;color:var(--paper)}
+#scoring button,#scoring select{font-size:13px;padding:4px 9px;min-height:31px}
+#scoring .controlTitle{margin-bottom:6px}
+#scoring .options+.controlTitle{border-top:1px solid var(--line);margin-top:8px;padding-top:9px}
+#lookState,#result{color:var(--a)}
+#marks{position:absolute;inset:0;pointer-events:none}
+#marks span{position:absolute;top:0;width:1px;height:7px;background:var(--dim)}
+#marks .set,#marks .key{width:4px;height:9px;background:var(--a)}
+#marks .key{background:var(--pv)}
+#shotList{overflow-x:auto;scrollbar-width:thin;padding-bottom:6px;gap:4px}
+#shotList button{flex:0 0 94px;display:grid;text-align:left;gap:2px;color:var(--dim);border-top:2px solid transparent}
+#shotList button strong{font:14px Mono;color:var(--paper)}
+#shotList button.current{border-top-color:var(--pg)}
+#shotList button[aria-pressed=true] strong,#shotList button[aria-pressed=true]{color:var(--a)}
+#shotList .authored small:after{content:' CUE';color:var(--a)}
+#shotList button span{font-size:12px}
+#score{color:var(--a)}
+#keys .controlTitle select{max-width:42%}
+#keys .controlTitle{gap:6px}
+#panel #keys .keyrow{grid-template-columns:.84fr 1.16fr}
+#keys .keyrow>*{min-width:0;width:100%}
+#keys button[aria-pressed=true]#key1{color:var(--a)}
+@media(min-width:981px){#library{min-width:115px;flex-shrink:1}}
+@media(max-width:970px){.scoreGrid{grid-template-columns:1fr}#lookState{display:none}#scoring{padding:0 10px 14px}}
+@media(max-width:815px){body[data-mode=pro] header{grid-template-columns:auto 1fr auto}body[data-mode=pro] .brand{font-size:0}body[data-mode=pro] .brand svg{display:none}#scoring .heading{margin-bottom:7px}}
+@media(max-width:510px){body[data-mode=pro] header{grid-template-columns:1fr auto;gap:6px}body[data-mode=pro] header .tools{grid-row:2;grid-column:1/3}body[data-mode=pro] header #library{grid-row:3;grid-column:1}body[data-mode=pro] header #openSong{grid-row:3;grid-column:2}#looks{grid-template-columns:1fr 1fr}#shotInfo{font-size:11px}}
+@media(min-width:816px){
+ #basics{display:grid;grid-template-columns:1fr 1fr;column-gap:9px}
+ #basics .field{min-width:0;margin-bottom:13px}
+ #basics .field:nth-child(n+3):nth-child(-n+6){grid-column:span 2}
+ #basics select{padding-inline:6px}
+ #settings .quick{position:sticky;bottom:-16px;padding:9px 0 15px;margin-bottom:-15px;background:var(--box);border-top:1px solid var(--line)}
+ #settings #more{margin-top:3px;margin-bottom:0;border-bottom:none}
+}
+#scoring .scorePlay input{min-width:25px;flex:1}
+#scoring .scorePlay button{flex-shrink:0}
+@media(max-width:1300px){#scoring .controlTitle{margin-bottom:4px}#scoring .options{gap:2px 8px}#scoring .options label{margin-bottom:3px}}
+#sheetTabs{margin-bottom:10px}
+#textSwatch{display:block;max-height:23vh;width:100%;object-fit:contain;background:#0c0c0b;border:1px solid var(--line);margin:9px 0}
+#lineSelect{flex:1;width:0;text-overflow:ellipsis}
+#textSheet #lineControls select{color:var(--paper)}
+#textSheet #lineStatus{color:var(--a)}
+#scoring .scoreGrid section:nth-child(2){min-height:0}
+#scoring .heading{height:48px;margin-bottom:10px}
+@media(min-width:971px) and (max-height:930px){
+ #scoring{max-height:97dvh}
+ #scoring .heading{height:39px;margin-bottom:6px}
+ #scoring .scorePlay{margin:5px 0}
+ #scoring button,#scoring select{min-height:27px;padding:3px 8px}
+ #scoring .options{gap:2px 8px}
+ #scoring .options label{margin-bottom:2px}
+ #scoring .controlTitle{min-height:26px}
+ #sheetTabs{margin-bottom:4px}
+ #scoring #shotList button{font-size:12px}
+}
+#curvePreview{flex:1;min-width:0;display:grid;gap:4px}
+#curvePreview>div{display:flex;align-items:center;justify-content:space-between}
+#curveName{color:var(--a);font-weight:600}
+#graphArea{position:relative;touch-action:none}
+#curvePlot{width:100%;height:clamp(102px,14vh,149px);display:block;background:#0b0b0a;cursor:crosshair}
+#editor .curveTop button{min-height:26px;height:26px;padding:0 8px;font-size:12px}
+.curveTop{gap:5px;white-space:nowrap}
+.rangeNav{display:flex;gap:6px;align-items:center}
+#editor .rangeNav button{font-size:18px;line-height:1}
+#readIn{color:#92cda4}#readOut{color:var(--a)}
+#editor .curveRead>div,#editor .curveRead label{display:flex;align-items:center;gap:4px;font-size:12px;margin:0}
+#editor .curveRead input{appearance:textfield;width:58px;min-height:25px;height:25px;padding:1px 3px;font:12px Mono,monospace;text-align:right;color:var(--paper)}
+#editor .curveRead input::-webkit-inner-spin-button,#editor .curveRead input::-webkit-outer-spin-button{appearance:none}
+#editor .curveRead input:focus{border-color:var(--a)}
+#peakValue{white-space:nowrap;color:var(--paper)}
+#editor .coincident #curveIn{margin-left:-12px}
+#editor .coincident #curveOut{margin-left:12px}
+#editor .curveTop{flex-wrap:wrap}
+#editor .tangent{position:absolute;width:24px;height:24px;min-height:0;padding:0;background:none;border:0;transform:translate(-50%,-50%);touch-action:none;cursor:grab}
+#editor .tangent:active{cursor:grabbing}
+#editor .tangent:after{content:"";display:block;margin:auto;width:10px;height:10px;border-radius:50%;border:2px solid #151410;background:var(--a);box-shadow:0 0 0 1px var(--a)}
+#editor #curveIn:after{background:#92cda4;box-shadow:0 0 0 1px #92cda4}
+#editor .tangent:hover:after,#editor .tangent:focus-visible:after{border-color:#fff0cd}
+#edHint{line-height:1.2}
+#editor #viewer{max-height:clamp(208px,calc(94dvh - 403px),432px)}
+#editor #map{width:29%}
+@media(max-width:655px){#editor .controlTitle{gap:6px}#editor .controlTitle button{font-size:12px;padding-inline:4px}#editor #edHint{display:block}}
+#curvePreview small{font-size:12px}
+#editor .two label{min-width:0}
+#editor #curve{padding-inline:6px}
+@media(max-width:980px){#editor .editorInfo{display:flex}#editor #curvePreview{display:grid}}
+@media(max-width:1040px){#editor #map{width:22%}.editorInfo{gap:10px}}
+@media(max-width:655px){#editor .editorInfo{display:grid;grid-template-columns:100%}#editor #map{width:130px;grid-row:2;justify-self:center}#curveName{display:none}#editor .curveTop button{padding-inline:6px}#editor .rangeNav{gap:3px}}
+@media(max-width:370px){.curveTop{flex-wrap:wrap}}
+@media(max-width:655px){
+ #editor .curveRead{flex-wrap:wrap}
+ #editor .curveRead input{width:43px;font-size:11px}
+ #editor .curveRead>div,#editor .curveRead label{gap:2px}
+ #editor #peakValue{order:3;width:100%;text-align:center}
+ #editor .curveTop{gap:3px}
+ #editor .curveTop button{padding-inline:4px}
+ #editor .curveTop .rangeNav button{padding-inline:5px}
+}

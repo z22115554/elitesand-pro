@@ -55,6 +55,12 @@ if (updateLock?.active) {
   } else {
     app.exit(0);
   }
+} else if (process.argv.includes('--elitesand-stage-restore') && process.platform === 'win32' && process.connected && typeof process.send === 'function') {
+  require('../live-stage/integrations/host/role-stability.cjs').configureProfile(app);
+  app.whenReady().then(() => require('../live-stage/integrations/host/recovery.cjs').desktop(app, electron.safeStorage).restore())
+    .then(() => app.exit(0), () => app.exit(1));
+} else if (process.argv.includes('--elitesand-live-stage') && process.platform === 'win32' && process.connected && typeof process.send === 'function') {
+  require('../live-stage/integrations/host/stage-gpu.cjs');
 } else {
   const { BrowserWindow, utilityProcess, dialog, shell, Tray, Menu, nativeImage, clipboard, powerSaveBlocker, ipcMain, screen, globalShortcut, desktopCapturer } = electron;
   const { createElectronShell, probeHealth } = require('./shell');

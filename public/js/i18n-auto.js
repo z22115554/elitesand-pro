@@ -9,6 +9,17 @@
   if (root) root.I18nAutoRows = rows;
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   return {
+    "VTS 設定尚未還原，請保持 VTS 開啟，重新開台後按「還原上次設定」。": ["VTS 設定尚未還原，請保持 VTS 開啟，重新開台後按「還原上次設定」。","VTS settings have not been restored. Keep VTS open, reopen Live Stage and choose Restore previous settings.","VTS の設定が未復元です。VTS を開いたまま Live Stage を開き直し、前回の設定を復元してください。","VTS 설정이 복원되지 않았습니다. VTS를 켜 둔 채 Live Stage를 다시 열고 이전 설정 복원을 선택하세요.","VTS 设置尚未还原。请保持 VTS 开启，重新打开导播台后点击“还原上次设置”。"],
+    "無法讀取節拍，請確認音檔或切換歌曲。主控台仍可播放。": ["無法讀取節拍，請確認音檔或切換歌曲。主控台仍可播放。","Cannot read the beat map. Check the file or switch songs. The main player is still available.","ビートを読み込めません。音源を確認するか曲を変えてください。メイン側では引き続き再生できます。","박자를 읽을 수 없습니다. 음원을 확인하거나 곡을 바꾸세요. 메인 패널에서 계속 재생할 수 있습니다.","无法读取节拍，请检查音频文件或切换歌曲。主控台仍可播放。"],
+    "無法連線至桌面程式。": ["無法連線至桌面程式。","Cannot connect to the desktop app.","デスクトップアプリに接続できません。","데스크톱 앱에 연결할 수 없습니다.","无法连接到桌面程序。"],
+    "請直接點選導播台按鈕。": ["請直接點選導播台按鈕。","Click the stage button directly.","舞台のボタンを直接押してください。","무대 버튼을 직접 클릭하세요.","请直接点击导播台按钮。"],
+    "舞台連線中斷，請重新開啟。": ["舞台連線中斷，請重新開啟。","Stage disconnected. Reopen it.","舞台との接続が切れました。開き直してください。","무대 연결이 끊겼습니다. 다시 여세요.","舞台连接中断，请重新打开。"],
+    "無法啟動 Live Stage。": ["無法啟動 Live Stage。","Could not start Live Stage.","Live Stage を起動できません。","Live Stage를 시작할 수 없습니다.","无法启动 Live Stage。"],
+    "導播台啟動逾時，請重新開啟。": ["導播台啟動逾時，請重新開啟。","Stage startup timed out. Reopen the stage.","起動がタイムアウトしました。舞台を開き直してください。","무대 시작 시간이 초과되었습니다. 다시 여세요.","导播台启动超时，请重新打开。"],
+    "Live Stage 已意外關閉，請再試一次。": ["Live Stage 已意外關閉，請再試一次。","Live Stage closed unexpectedly. Try again.","Live Stage が予期せず終了しました。もう一度お試しください。","Live Stage가 예기치 않게 종료되었습니다. 다시 시도하세요.","Live Stage 意外关闭，请重试。"],
+    "導播台連線失敗。": ["導播台連線失敗。","Could not connect to the switcher.","スイッチャーに接続できません。","스위처에 연결할 수 없습니다.","导播台连接失败。"],
+    "請先關閉已開啟的獨立 GPU 導播台。": ["請先關閉已開啟的獨立 GPU 導播台。","Close the standalone GPU switcher first.","先に単体版の GPU スイッチャーを閉じてください。","먼저 독립 실행 중인 GPU 스위처를 닫으세요.","请先关闭已打开的独立 GPU 导播台。"],
+    "導播台啟動失敗，請檢查安裝檔與顯示卡。": ["導播台啟動失敗，請檢查安裝檔與顯示卡。","Could not start the switcher. Check the installation and graphics card.","スイッチャーを起動できません。インストール状態とグラフィックカードを確認してください。","스위처를 시작할 수 없습니다. 설치 파일과 그래픽 카드를 확인하세요.","导播台启动失败，请检查安装文件与显卡。"],
     "找不到 yt-dlp，無法開始處理 YouTube 影片。": ["找不到 yt-dlp，無法開始處理 YouTube 影片。","yt-dlp was not found, so YouTube processing could not start.","yt-dlp が見つからないため、YouTube の処理を開始できません。","yt-dlp를 찾을 수 없어 YouTube 처리를 시작하지 못했습니다.","找不到 yt-dlp，无法开始处理 YouTube 视频。"],
     "yt-dlp 驗證未通過或無法執行，未開始處理 YouTube 影片。": ["yt-dlp 驗證未通過或無法執行，未開始處理 YouTube 影片。","yt-dlp failed verification or could not run. YouTube processing did not start.","yt-dlp の検証に失敗したか、実行できません。YouTube の処理は開始されませんでした。","yt-dlp를 검증하지 못했거나 실행할 수 없어 YouTube 처리가 시작되지 않았습니다.","yt-dlp 验证未通过或无法运行，未开始处理 YouTube 视频。"],
     "請到「設定 › 元件與更新」更新 yt-dlp。若仍無法修復，請重新安裝聲嶼後再試。": ["請到「設定 › 元件與更新」更新 yt-dlp。若仍無法修復，請重新安裝聲嶼後再試。","Update yt-dlp under Settings › Components & updates. If that does not fix it, reinstall Elitesand Pro and try again.","「設定 › コンポーネントと更新」で yt-dlp を更新してください。それでも直らない場合は、Elitesand Pro を再インストールしてからお試しください。","설정 › 구성 요소와 업데이트에서 yt-dlp를 업데이트하세요. 해결되지 않으면 Elitesand Pro를 다시 설치한 후 시도하세요.","请到“设置 › 组件与更新”更新 yt-dlp。若仍无法修复，请重新安装声屿后再试。"],

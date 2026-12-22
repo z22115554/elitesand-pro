@@ -1,0 +1,23 @@
+.dm-input{display:grid;gap:6px;min-width:0;width:100%;font-size:12px;grid-column:1/-1}
+.dm-input .dm-buttons,.dm-input .dm-row,.dm-input .dm-video{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap}
+.dm-input .dm-buttons>button{flex:1 0 auto}
+.dm-input .dm-row select,.dm-input .dm-row input[type=url]{flex:1 1 110px;min-width:0}
+.dm-input .dm-row small{flex:1 0 100%}
+.dm-input .dm-video small{margin-left:auto}
+.dm-input .dm-note{display:block;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+.dm-input .dm-error{color:var(--a);white-space:normal}
+.dm-input button,.dm-input select,.dm-input input[type=url],#panel .dm-input button,#panel .dm-input select{
+  font:inherit;font-size:12px;padding:3px 7px;min-height:28px;height:28px
+}
+.dm-input .dm-hint,.dm-input .dm-video small{font-size:11px}
+.dm-page,.dm-page *{pointer-events:none!important;user-select:none}
+.dm-page{position:absolute;overflow:hidden}
+.dm-web-body{position:absolute;transform:translate(-50%,-50%);overflow:hidden}
+.dm-frame,.dm-type{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}
+/* The dark desk would otherwise make Chromium paint an opaque fallback behind
+   a transparent overlay authored with the browser's default colour scheme. */
+.dm-page .dm-frame{color-scheme:normal}
+.dm-page canvas.dm-type{max-height:none;max-width:none;aspect-ratio:auto}
+.picture:has(> #pg):fullscreen{width:100%;height:100%;background:#000}
+.picture:has(> #pg):fullscreen::after{display:none}
+.picture:fullscreen #pg{width:100%;height:100%;max-height:none;object-fit:contain}

@@ -134,6 +134,12 @@ function createDiagnosticBundle(options = {}) {
   zip.addFile('runtime-evidence.json', Buffer.from(`${JSON.stringify(runtimeEvidence, null, 2)}\n`, 'utf8'));
   zip.addFile('runtime-evidence-summary.txt', Buffer.from(runtimeEvidenceSummary, 'utf8'));
 
+  const stageLog = require('../utils/live-stage-log');
+  const stageLines = stageLog.supportLines(logDir,tailFile,dependencies);
+  if (stageLines.length) {
+    zip.addFile('logs/live-stage.jsonl.txt',Buffer.from(stageLog.excerpt(stageLines,64*1024).join('\n'),'utf8'));
+    includedLogs.push('live-stage.jsonl');
+  }
   for (const logFile of logs) {
     const content = redactDiagnosticText(tailFile(logFile.filePath, MAX_LOG_BYTES_PER_FILE, dependencies));
     if (!content) continue;

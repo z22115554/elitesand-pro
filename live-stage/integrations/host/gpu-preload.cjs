@@ -1,0 +1,110 @@
+'use strict';
+const {contextBridge,ipcRenderer,sharedTexture}=require('electron');
+let enabled=false;
+// No generic log/IPC proxy. Neither renderer can forward a URL, console
+// string, track, image or input object through this surface.
+if(location.origin==='http://127.0.0.1:17420'&&['/index.html','/obs.html'].includes(location.pathname)){
+  const allowed=new Set(['scene-start','scene-ready','scene-error','scene-black','scene-recovered','surface-replaced',
+    'performer','render-stats','bridge-ready','bridge-error','receiver-error','pgm-error']);
+  function report(event,data={}){
+    if(!allowed.has(event)||!data)return;
+    const out={};
+    for(const k of ['scene','reason','status','mode'])if(typeof data[k]==='string'&&/^[a-z-]{1,24}$/.test(data[k]))out[k]=data[k];
+    for(const k of ['width','height','fps','spoutFps','ageMs','gpuSeq','packets','rejected','received','submitted','acked',
+      'full','busy','outstanding','deferred','maxRenderMs','maxGapMs','elapsedMs','dropped']){
+      if(Number.isFinite(data[k]))out[k]=data[k];
+    }
+    if(typeof data.ready==='boolean')out.ready=data.ready;
+    ipcRenderer.send('stage-diagnostic',event,out);
+  }
+  contextBridge.exposeInMainWorld('StageDiagnostics',{report});
+  // Capture on the document, so a replacement WebGL canvas is covered too.
+  for(const type of ['webglcontextlost','webglcontextrestored']){
+    document.addEventListener(type,e=>{
+      if(e.target?.id==='stage')ipcRenderer.send('stage-diagnostic',type==='webglcontextlost'?'surface-lost':'surface-restored',{});
+    },true);
+  }
+  window.addEventListener('stage-surface-replaced',()=>report('surface-replaced'));
+  window.addEventListener('error',e=>ipcRenderer.send('stage-diagnostic','renderer-error',
+    {reason:e.target===window?'uncaught':'resource',line:e.lineno}),true);
+  window.addEventListener('unhandledrejection',()=>ipcRenderer.send('stage-diagnostic','renderer-error',{reason:'rejection'}));
+}
+if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.html'){
+  // A long drag can outlive Chromium's transient activation. A trusted
+  // release grants just one short-lived seek, never another control.
+  let pointer=null,seekUntil=0;
+  window.addEventListener('pointerdown',e=>{
+    if(!e.isTrusted)return;
+    const slider=e.target?.id==='seek'||e.target?.closest?.('#tlSheet [data-track="ruler"],#tlSheet [data-track="wave"]');
+    pointer=e.button===0&&e.isPrimary&&slider?e.pointerId:null;seekUntil=0;
+  },true);
+  window.addEventListener('pointerup',e=>{
+    if(e.isTrusted&&e.pointerId===pointer){pointer=null;seekUntil=performance.now()+450}
+  },true);
+  for(const type of ['pointercancel','blur'])window.addEventListener(type,()=>{pointer=null;seekUntil=0});
+  if(!sharedTexture)ipcRenderer.send('stage-diagnostic','receiver-error',{reason:'unavailable'});
+  else{
+    sharedTexture.setSharedTextureReceiver(async ({importedSharedTexture:tex},meta)=>{
+      let frame;
+      try{
+        if(!enabled)return;
+        frame=tex.getVideoFrame();
+        window.postMessage({type:'elitesand-gpu-frame',...meta,frame},location.origin,[frame]);
+      }catch(e){frame?.close();ipcRenderer.send('stage-diagnostic','receiver-error',{reason:'import'})}
+      finally{tex.release()}
+    });
+    contextBridge.exposeInMainWorld('StageGpu',{
+      eyeOpen(){
+        if(!navigator.userActivation?.isActive)return Promise.resolve(false);
+        return ipcRenderer.invoke('stage-eye','open');
+      },
+      eyeResume(){return ipcRenderer.invoke('stage-eye','resume')},
+      eyeClose(){return ipcRenderer.invoke('stage-eye','close')},
+      eyeRequest(type,data){
+        if(type!=='CurrentModelRequest'&&type!=='EventSubscriptionRequest')
+          return Promise.resolve({ok:false,code:'invalid'});
+        return ipcRenderer.invoke('stage-eye','request',type,data);
+      },
+      onEye(fn){
+        if(typeof fn!=='function')return;
+        const receive=(_,message)=>fn(message);
+        ipcRenderer.on('stage-eye-event',receive);
+        return ()=>{ipcRenderer.removeListener('stage-eye-event',receive)};
+      },
+      reportPreview(value){ipcRenderer.send('stage-preview',value)},
+      onPlayback(fn){
+        if(typeof fn!=='function')return;
+        ipcRenderer.on('stage-playback',(_,packet)=>fn(packet));
+        ipcRenderer.send('stage-listening');
+      },
+      transport(action,seconds,version){
+        if(action==='seek'){
+          if((!navigator.userActivation?.isActive&&!(seekUntil>performance.now()))||
+              !Number.isFinite(seconds)||seconds<0||seconds>86400||typeof version!=='string'||version.length>64)
+            return Promise.resolve({ok:false,action,error:'主控台尚未就緒。'});
+          seekUntil=0;
+          return ipcRenderer.invoke('stage-transport',action,seconds,version);
+        }
+        if(!['play','pause','select'].includes(action)||!navigator.userActivation?.isActive)
+          return Promise.resolve({ok:false,action,error:'請直接點選播放、暫停或選歌。'});
+        return ipcRenderer.invoke('stage-transport',action);
+      },
+      control(action,arg){
+        if(action!=='state'&&!navigator.userActivation.isActive)return Promise.reject(Error('User action required'));
+        return ipcRenderer.invoke('stage-controls',action,arg);
+      },
+      // The automatic signal cannot invoke any general privileged command.
+      roleView(mode,width,height,safe,manual,planted){
+        if(!['off','chat','show'].includes(mode))return;
+        ipcRenderer.send('stage-role-view',mode,width,height,safe===true,manual===true,planted===true);
+      },
+      onRole(fn){
+        if(typeof fn==='function')ipcRenderer.on('stage-role-state',(_,view)=>fn(view));
+      },
+      receive(value){enabled=value===true;ipcRenderer.send('stage-gpu-enable',enabled)}
+    });
+  }
+}
+if(location.origin==='http://127.0.0.1:17420'){
+ ipcRenderer.on('stage-port',e=>window.postMessage('stage-port',location.origin,[e.ports[0]]));
+}

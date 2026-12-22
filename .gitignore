@@ -110,3 +110,7 @@ __pycache__/
 *.pyc
 
 /tools/alert-show/_out/xmas/
+
+# Live Stage native helpers are compiled locally and staged by the installer.
+/live-stage/integrations/spout/build/
+/live-stage/integrations/spout/window-preview.exe

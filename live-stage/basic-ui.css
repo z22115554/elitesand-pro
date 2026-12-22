@@ -1,0 +1,324 @@
+/* 聲嶼 Live PV · 基礎模式「一鍵演出優先」樣式
+   嚴格遵循「直播控台」設計系統，並完全限定於 body[data-mode=basic] */
+
+body[data-mode=basic] #settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 16px;
+}
+
+body[data-mode=basic] #settings > .heading {
+  margin-bottom: 2px;
+  flex-shrink: 0;
+}
+
+/* 隱藏原有底部重複按鈕列（#reroll / #tryKey 已移入微調次列，#resume 由主 CTA 代理） */
+body[data-mode=basic] #settings > .quick {
+  display: none;
+}
+
+/* ─── 1. Top Ready Card ─── */
+body[data-mode=basic] #basicReadyCard {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+body[data-mode=basic] .basicReadyMeta {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+body[data-mode=basic] .basicReadyDot {
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 1px;
+  background: var(--pv);
+  flex: none;
+}
+
+body[data-mode=basic] #basicReadyCard[data-playing=true] .basicReadyDot {
+  background: var(--a);
+}
+
+body[data-mode=basic] #basicReadyBadge {
+  font-family: Mono, "Microsoft JhengHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dim);
+  white-space: normal;
+  word-break: keep-all;
+}
+
+body[data-mode=basic] #basicReadyCard[data-playing=true] #basicReadyBadge {
+  color: var(--paper);
+}
+
+body[data-mode=basic] #basicPrimaryPlay {
+  width: 100%;
+  min-height: 42px;
+  font-size: 15px;
+  letter-spacing: .04em;
+}
+
+body[data-mode=basic] #basicPrimaryPlay[data-playing=true] {
+  background: #322b19;
+  color: var(--a);
+  border-color: var(--a);
+  font-weight: 700;
+}
+
+body[data-mode=basic] #basicPrimaryPlay[data-playing=true]:hover:not(:disabled) {
+  background: #3d341d;
+  filter: none;
+}
+
+/* ─── 2. Always-accessible Live Rescue Button ─── */
+body[data-mode=basic] #rescueBustBtn {
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  color: var(--paper);
+  border-radius: 3px;
+}
+
+body[data-mode=basic] #rescueBustBtn::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--dim);
+  flex: none;
+}
+
+body[data-mode=basic] #rescueBustBtn[aria-pressed=true] {
+  background: #322512;
+  border-color: var(--a);
+  color: var(--a);
+  box-shadow: inset 3px 0 0 var(--a);
+}
+
+body[data-mode=basic] #rescueBustBtn[aria-pressed=true]::before {
+  background: var(--a);
+}
+
+body[data-mode=basic] #rescueBustBtn[aria-pressed=true]:hover:not(:disabled) {
+  background: #3c2c15;
+  border-color: var(--a);
+}
+
+/* ─── 3. Collapsible Drawers (#quickTweaks & #fullBasicDetails) ─── */
+body[data-mode=basic] #quickTweaks,
+body[data-mode=basic] #fullBasicDetails {
+  margin: 0;
+  border-block: 0;
+  border-top: 1px solid var(--line);
+}
+
+body[data-mode=basic] #fullBasicDetails {
+  border-bottom: 1px solid var(--line);
+}
+
+body[data-mode=basic] #quickTweaks > summary,
+body[data-mode=basic] #fullBasicDetails > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 2px;
+  font-size: 13px;
+  color: var(--dim);
+  user-select: none;
+}
+
+body[data-mode=basic] #quickTweaks > summary::-webkit-details-marker,
+body[data-mode=basic] #fullBasicDetails > summary::-webkit-details-marker {
+  display: none;
+}
+
+body[data-mode=basic] #quickTweaks > summary::after,
+body[data-mode=basic] #fullBasicDetails > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--dim);
+  border-bottom: 1.5px solid var(--dim);
+  transform: rotate(-45deg);
+  transition: transform .15s ease;
+  margin-right: 4px;
+}
+
+body[data-mode=basic] #quickTweaks[open] > summary::after,
+body[data-mode=basic] #fullBasicDetails[open] > summary::after {
+  transform: rotate(45deg);
+}
+
+body[data-mode=basic] #quickTweaks[open] > summary,
+body[data-mode=basic] #fullBasicDetails[open] > summary {
+  color: var(--paper);
+}
+
+body[data-mode=basic] .basicTweaksBody {
+  display: grid;
+  gap: 12px;
+  padding: 2px 0 14px;
+}
+
+body[data-mode=basic] .basicStyleField {
+  display: grid;
+  gap: 6px;
+}
+
+body[data-mode=basic] #basicStyleSelect {
+  width: 100%;
+  min-height: 35px;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+
+body[data-mode=basic] .basicTweakGroup {
+  display: grid;
+  gap: 7px;
+}
+
+body[data-mode=basic] .basicTweakBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 35px;
+  padding: 6px 11px;
+  font-size: 13px;
+  text-align: left;
+}
+
+body[data-mode=basic] .basicTweakBtn::after {
+  content: '關';
+  font-family: Mono, "Microsoft JhengHei", sans-serif;
+  font-size: 11px;
+  color: var(--dim);
+  letter-spacing: .04em;
+}
+
+body[data-mode=basic] .basicTweakBtn[aria-pressed=true]::after {
+  content: '開';
+  color: var(--a);
+}
+
+/* 拍速感覺分段控制 */
+body[data-mode=basic] .basicTempoField {
+  display: grid;
+  gap: 6px;
+}
+
+body[data-mode=basic] .basicTempoLabel {
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+body[data-mode=basic] .basicTempoSeg {
+  display: flex;
+  gap: 0;
+}
+
+body[data-mode=basic] .basicTempoSeg button {
+  flex: 1;
+  min-width: 0;
+  min-height: 33px;
+  padding: 4px 2px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  font-family: Mono, "Microsoft JhengHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 換一版演出 & 試看雙重曝光 次要操作列 */
+body[data-mode=basic] .basicSecondaryRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+body[data-mode=basic] .basicSecondaryRow button {
+  width: 100%;
+  min-height: 35px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+}
+
+/* ─── 4. 完整自動參數抽屜 ─── */
+body[data-mode=basic] #fullBasicDetails .basicFullBody {
+  padding-top: 6px;
+  padding-bottom: 4px;
+}
+
+body[data-mode=basic] #fullBasicDetails #more {
+  margin: 12px 0 6px;
+  border-bottom: 0;
+}
+
+/* ─── 5. Pure OBS Browser Source Full-Bleed Mode (index.html?obs=1 / obs.html) ─── */
+body[data-obs="1"] {
+  background: #000 !important;
+  overflow: hidden !important;
+}
+
+body[data-obs="1"] header,
+body[data-obs="1"] #settings,
+body[data-obs="1"] #console,
+body[data-obs="1"] #transport,
+body[data-obs="1"] #sources,
+body[data-obs="1"] .status,
+body[data-obs="1"] .monitor.preview,
+body[data-obs="1"] .monitor.program .strip,
+body[data-obs="1"] #msg {
+  display: none !important;
+}
+
+body[data-obs="1"] main,
+body[data-obs="1"] #deck,
+body[data-obs="1"] .screenRow,
+body[data-obs="1"] .monitor.program,
+body[data-obs="1"] .monitor.program .picture {
+  display: block !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  background: #000 !important;
+}
+
+body[data-obs="1"] #pg {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 10 !important;
+  display: block !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: contain !important;
+  background: #000 !important;
+}

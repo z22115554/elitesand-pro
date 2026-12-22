@@ -15,6 +15,22 @@ if (typeof process !== 'undefined' && process.isMainFrame) {
 // Keep Electron-specific access deliberately tiny. The control panel retains
 // its existing localhost HTTP and Socket.io boundary, including PIN.
 contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
+  liveStageSupported: typeof process !== 'undefined' && process.platform === 'win32' && process.isMainFrame,
+  liveStage(action) {
+    if (action !== 'state' && (!['open', 'close'].includes(action) || !globalThis.navigator?.userActivation?.isActive)) {
+      return Promise.resolve(null);
+    }
+    return ipcRenderer.invoke('elitesand:live-stage', action);
+  },
+  onLiveStageStatus(callback) {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('elitesand:live-stage-status', listener);
+    return () => ipcRenderer.removeListener('elitesand:live-stage-status', listener);
+  },
+  sendStageClock(packet) {
+    ipcRenderer.send('elitesand:live-stage-clock', packet);
+  },
   onCloseRequested(callback) {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, installing) => callback(installing === true || installing === 'unknown' ? installing : false);

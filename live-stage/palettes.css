@@ -1,0 +1,59 @@
+#settings .field>.toneLabel,#showRack .ldSide:first-child .ldCaption,.toneHead,.toneActions,.toneFoot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#showRack .toneEdit,#scoring .toneEdit,#settings .toneEdit{min-height:18px;padding:0 2px;font-size:12px}
+#showRack .toneEdit:first-child:not(:last-child){margin-left:auto;color:var(--dim)}
+#scoring .controlTitle:has(#live-showPalette){flex-wrap:wrap}
+#scoring #live-showPalette{max-width:138px}
+#showRack .toneShelf{max-height:109px;overflow:auto;scrollbar-width:thin}
+#showRack .toneShelf button{height:33px}
+.toneTitle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#toneEditor{width:min(900px,96vw);padding:0}
+#toneEditor button{min-height:30px;font-size:13px}
+#toneEditor .toneHead,#toneEditor .toneFoot{padding:12px 18px;background:var(--box)}
+#toneEditor .toneHead{border-bottom:1px solid var(--edge);gap:16px}
+#toneCancel{margin-left:auto}
+#toneEditor .toneBody{display:grid;grid-template-columns:23% 33% 44%}
+#toneEditor .tonePanel{padding:16px 18px;border-left:1px solid var(--line);min-width:0}
+#toneList{padding:12px;max-height:336px;overflow:auto;scrollbar-width:thin}
+#toneList small{display:block;padding:1px 6px 7px}
+#toneList button+small{padding-top:12px}
+#toneEditor .toneRow{width:100%;display:flex;align-items:center;padding:6px;gap:9px;margin-bottom:2px;min-height:33px}
+#toneEditor .toneRow:not([aria-pressed=true]):not(:hover){background:transparent;border-color:transparent}
+.toneBars{width:48px;height:17px;flex:none;display:flex;overflow:hidden;border-radius:2px;outline:1px solid #fff2}
+.toneBars i{flex:1}
+#toneEditor .toneMonitor,#toneEditor label{font-size:13px;color:var(--dim);line-height:1.5;margin:0}
+#toneEditor input{min-height:34px;font:13px Mono,"Microsoft JhengHei",sans-serif;padding:4px 8px;width:100%}
+#toneEditor #toneName{margin-top:7px}
+#toneFields{margin:15px 0 14px;border-block:1px solid var(--line);padding:9px 0}
+#toneEditor .toneField{display:grid;grid-template-columns:auto 1fr 90px;align-items:center;gap:10px;padding:4px 0}
+#toneEditor input[type=color]{height:34px;padding:3px;cursor:pointer}
+#toneEditor input::-webkit-color-swatch-wrapper{padding:0}
+#toneEditor input::-webkit-color-swatch{border:0;border-radius:1px}
+#toneEditor input[aria-invalid=true]{border-color:var(--pg)}
+#toneEditor #toneMini{display:block;width:100%;aspect-ratio:16/9;margin:7px 0 15px;min-width:0;background:#000;border:1px solid var(--line)}
+#toneEditor .toneActions{flex-wrap:wrap}
+#toneStatus.on{color:var(--a)}
+#toneEditor .toneFoot{border-top:1px solid var(--edge);flex-wrap:wrap}
+#toneMessage{color:var(--a);margin-right:auto}
+#toneEditor #toneRemove{color:var(--dim)}
+#toneEditor #toneRemove:hover{color:var(--paper)}
+@media(max-height:840px),(max-width:1240px){
+ #showRack .toneShelf{max-height:94px}
+ #showRack .toneShelf button{height:28px}
+}
+@media(max-width:860px){
+ #toneEditor{width:min(600px,96vw)}
+ #toneEditor .toneBody{grid-template-columns:40% 60%}
+ #toneEditor .tonePanel:last-child{grid-column:1/-1;border:0;border-top:1px solid var(--line);display:grid;grid-template-columns:57% 1fr;gap:8px 16px}
+ #toneEditor .tonePanel .toneMonitor{grid-column:1/-1}
+ #toneEditor #toneMini{margin:0}
+ #toneEditor .tonePanel:last-child .toneActions{flex-direction:column;align-self:center;align-items:flex-start}
+}
+@media(max-width:505px){
+ #toneEditor .toneBody{grid-template-columns:100%}
+ #toneList{max-height:128px;border-bottom:1px solid var(--line)}
+ #toneEditor .toneHead,#toneEditor .toneFoot,#toneEditor .tonePanel{padding:9px 12px;gap:6px}
+ #toneEditor .tonePanel{border-left:0}
+ #toneFields{padding:4px 0;margin:8px 0}
+ #toneMessage:not(:empty){order:4;width:100%}
+ #toneEditor #toneScope{font-size:11px}
+}

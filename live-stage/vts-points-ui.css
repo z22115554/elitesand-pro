@@ -1,0 +1,35 @@
+#spoutCalibration #calibrateEyes{width:100%;margin-top:10px}
+#eyePanel{width:min(786px,96vw);max-height:94dvh;padding:0 20px 17px;overflow:auto;font-size:13px}
+#eyePanel [hidden]{display:none}
+#eyePanel .heading{margin-bottom:14px;height:56px;display:flex;align-items:center;gap:8px}
+#eyePanel h2{font-size:16px;margin:0;flex:none}
+#eyeModel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim);margin-right:auto}
+#eyePanel button,#eyePanel input,#eyePanel select{border-radius:3px;padding:5px 9px;font-size:13px;min-height:31px}
+#eyePanel .eyeLayout{display:grid;grid-template-columns:minmax(0,1fr) 284px;gap:19px}
+#eyePanel .eyeLine{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+#eyePanel .eyeLine strong,#eyeStep{margin-right:auto}
+#eyeMode{flex:1;margin-left:5px}
+#eyePanel .eyeStill{position:relative;background:var(--raised);border:1px solid var(--edge);overflow:hidden}
+#eyePreview{display:block;width:100%;height:auto;cursor:crosshair;touch-action:none}
+#eyePreview:focus-visible{outline-offset:-2px}
+#eyePanel #eyeEstimate,#eyePanel #eyeClear{padding:4px 7px;font-size:12px}
+#eyeEmpty{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);pointer-events:none}
+#eyePoints{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:9px}
+#eyePoints button[data-set=true]::before{display:inline-block;content:"";width:6px;height:6px;background:currentColor;border-radius:50%;margin:0 6px 2px 0}
+#eyePanel button[aria-pressed=true]{border-color:var(--a);color:var(--a);background:transparent}
+#eyePanel .eyeApi{border-top:1px solid var(--line);padding-top:14px}
+#eyePort{width:78px;min-width:0}
+#eyePanel p,#eyeStep{font-size:12px;line-height:1.6;color:var(--dim);margin:7px 0 0;overflow-wrap:anywhere}
+#eyeStep{margin:0 auto 0 0}
+#eyePanel #eyeFlip{width:fit-content;margin:10px 0 5px;cursor:pointer}
+#eyePanel #eyeMirror{min-height:0;margin:0}
+#eyeListen{width:100%;margin-top:7px}
+#eyeMeshRow{display:grid;gap:5px;margin-top:9px}
+#eyeMesh{width:100%;min-width:0}
+#eyePanel #eyeFeedback{color:var(--a)}
+@media(max-width:710px){
+ #eyePanel{width:min(454px,96vw);padding:0 12px 12px}
+ #eyePanel .heading{position:sticky;top:0;z-index:1;background:var(--raised);padding:0 4px}
+ #eyePanel .eyeLayout{grid-template-columns:minmax(0,1fr);gap:12px}
+ #eyePanel .eyeStill{width:min(100%,40dvh);margin:auto}
+}

@@ -1,0 +1,191 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { createLiveStage, validPacket, registerLiveStage } = require('../electron/live-stage');
+
+function fakeHost(recover) {
+  let count = 0;
+  const wire = [], notices = [];
+  const child = Object.assign(new EventEmitter(), {
+    pid: 17, connected: true,
+    send(msg, cb) { wire.push(msg); cb(); },
+    kill() { this.emit('exit', 1); },
+  });
+  const desk = createLiveStage({ app: { isPackaged: true }, platform: 'win32', recover,
+    start(exe, args, options) {
+      assert.equal(exe, process.execPath);
+      assert.deepEqual(args, ['--elitesand-live-stage']);
+      assert.equal(options.stdio.at(-1), 'ipc');
+      count++;
+      return child;
+    }, notify: state => notices.push(state) });
+  return { desk, child, wire, notices, starts: () => count };
+}
+const tick = { type: 'clock', time: 3, playing: true, rate: 1, version: '1', sentAt: 42 };
+
+test('Live Stage is opt-in, refocuses, and shuts down only its own sidecar', async () => {
+  const { desk, child, wire, starts } = fakeHost();
+  assert.equal(starts(), 0);
+  assert.equal(desk.open().phase, 'starting');
+  desk.forward(tick);
+  assert.equal(wire.length, 0);
+  child.emit('message', { type: 'ready' });
+  assert.equal(desk.open().phase, 'waiting');
+  assert.equal(starts(), 1);
+  desk.forward(tick);
+  const closing = desk.close();
+  desk.forward(tick);
+  assert.equal(desk.open().phase, 'stopping');
+  assert.deepEqual(wire, [{ type: 'focus' }, tick, { type: 'close' }]);
+  child.emit('exit', 0);
+  assert.equal((await closing).phase, 'idle');
+  assert.equal(desk.state().active, false);
+});
+test('Unexpected exit or busy standalone instance does not loop or close another desk', async () => {
+  const { desk, child, starts } = fakeHost();
+  desk.open();
+  child.emit('message', { type: 'failed', code: 'busy' });
+  child.emit('exit', 1);
+  assert.match(desk.state().message, /獨立/);
+  assert.equal(starts(), 1);
+  desk.open();
+  child.emit('exit', 1);
+  assert.equal(desk.state().active, false);
+  assert.equal(desk.state().phase, 'error');
+});
+test('Only panel messages are accepted and the transport has no OS or audio controls', async () => {
+  assert.equal(validPacket(tick), true);
+  for (const msg of [null, { type:'close' }, {type:'open'}, {...tick,time:-1}, {...tick,rate:Infinity},
+    {type:'track',version:'1',source:{meta:{},beatmap:{duration:3,beats:[],energy:[]},lyrics:[]}}]) {
+    assert.equal(validPacket(msg), false);
+  }
+  const ipcMain = new EventEmitter();
+  const win = Object.assign(new EventEmitter(), { webContents: {} });
+  let handler;
+  ipcMain.handle = (_, fn) => { handler = fn; };
+  const desk = registerLiveStage({ app: {}, ipcMain, window:win, platform:'darwin', trusted: e => e.isMain });
+  assert.equal(handler({},'open'), null);
+  assert.equal(handler({isMain:true},'open').supported, false);
+  assert.equal(desk.state().active, false);
+  win.emit('closed');
+  assert.equal(ipcMain.listenerCount('elitesand:live-stage-clock'), 0);
+});
+
+test('Preview strips private fields, images are opt-in and stop at close', async () => {
+  const { desk, child, wire, notices } = fakeHost();
+  const image = 'data:image/jpeg;base64,/9j/AA==';
+  const preview = { image, scene: 'studio', name: '攝影棚', width: 1280, height: 2560, obs: true, vts: true, password: 'secret', scenes: [] };
+  const report = () => child.emit('message', { type: 'preview', preview });
+  desk.open();
+  child.emit('message', { type: 'ready' });
+  report();
+  assert.equal(notices.at(-1).preview.image, '');
+  desk.forward({ type: 'preview', visible: 'yes' });
+  desk.forward({ type: 'preview', visible: true, locale: 'unsupported' });
+  assert.equal(wire.length, 0);
+  desk.forward({ type: 'preview', visible: true, locale: 'ko', extra: 1 });
+  assert.deepEqual(wire.at(-1), { type: 'preview', visible: true, locale: 'ko' });
+  desk.forward({ type: 'preview', visible: true, extra: 1 });
+  assert.deepEqual(wire.at(-1), { type: 'preview', visible: true });
+  report();
+  assert.deepEqual(notices.at(-1).preview, { image, scene: 'studio', name: '攝影棚', width: 1280,
+    height: 2560, obs: true, vts: true, output: false, receiving: false, character: false });
+  for (const url of ['https://example.org/p.jpg', image + 'a'.repeat(132000)]) {
+    preview.image = url;
+    report();
+    assert.equal(notices.at(-1).preview.image, '');
+  }
+  desk.forward({ type: 'preview', visible: false });
+  preview.image = image;
+  report();
+  assert.equal(notices.at(-1).preview.image, '');
+  const closed = desk.close();
+  report();
+  assert.equal(notices.at(-1).phase, 'stopping');
+  child.emit('exit', 0);
+  await closed;
+});
+
+test('Only the two OBS plugin guide release pages pass the shell check', () => {
+  const { isSpoutGuideUrl } = require('../electron/shell');
+  const base = 'https://github.com/Off-World-Live/obs-spout2-plugin/releases/';
+  for (const value of [base + 'latest', base + 'tag/1.13.0']) {
+    assert.equal(isSpoutGuideUrl(value), true);
+    for (const rejected of [value + '/', value + '?extra=1', value + '#x',
+      value.replace('https:', 'http:'), value.replace('github.com', 'github.com.invalid'),
+      value.replace('github.com', 'user@github.com'), base + 'tag/1.13.1', base, null]) {
+      assert.equal(isSpoutGuideUrl(rejected), false);
+    }
+  }
+});
+
+test('Crash recovery finishes before idle and does not run for a different desk', async () => {
+  let release, calls = 0;
+  const {desk, child} = fakeHost(() => { calls++; return new Promise(done => { release = done; }); });
+  desk.open();
+  child.emit('message', {type:'ready'});
+  child.emit('message', {type:'stage-placement-owned'});
+  child.emit('exit', 1);
+  assert.equal(desk.state().active, true);
+  assert.equal(calls, 1);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(desk.state().active, false);
+  assert.equal(desk.state().phase, 'error');
+});
+test('A read-only desk exit never takes over an older placement backup', async () => {
+  for(const code of [0,1]){
+    let calls=0;
+    const {desk,child}=fakeHost(()=>{calls++});
+    desk.open();child.emit('message',{type:'ready'});child.emit('exit',code);
+    assert.equal(calls,0);assert.equal(desk.state().active,false);
+  }
+});
+test('Original pose is immutable across presets, durable on failure, scoped to one model and process', async t => {
+  const {create} = require('../live-stage/integrations/host/recovery.cjs');
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'stage-journal-'));
+  const filename = path.join(dir, 'test.enc');
+  t.after(() => { if (fs.existsSync(filename)) fs.unlinkSync(filename); fs.rmdirSync(dir); });
+  const original = {positionX:0.57, positionY:-1.35, rotation:360, size:-70};
+  let position = original, id = 'A', instance = '1', moves = 0, offline = false, windows = 0;
+  const setup = () => create({
+    filename, instance: () => instance, canBegin: () => true, pause: async () => {},
+    seal: s => Buffer.from(s), unseal: b => b.toString(),
+    resetWindow: () => { windows++; },
+    withApi: callback => callback(async (type,data) => {
+      if (offline) throw Error('offline');
+      if (type === 'CurrentModelRequest') return {modelLoaded:true, modelID:id, modelPosition:position};
+      assert.equal(type,'MoveModelRequest');
+      assert.equal(data.valuesAreRelativeToModel,false);
+      assert.equal(data.timeInSeconds,0);
+      const {size,positionX,positionY,rotation} = data;
+      moves++;
+      position = {size, positionX, positionY, rotation:rotation ?? position.rotation};
+    }),
+  });
+  const first = setup();
+  await first.capture();
+  position = {...original,positionX:-.57,positionY:.1,rotation:14,size:-89};
+  await first.capture();
+  const fresh = setup();
+  offline = true;
+  await assert.rejects(fresh.restore(), /offline/);
+  assert.equal(windows,1);
+  offline = false;
+  id = 'B';
+  await assert.rejects(fresh.restore(), /角色/);
+  instance = '2';
+  await assert.rejects(fresh.restore(), /VTS/);
+  assert.equal(fresh.pending(),true);
+  assert.equal(moves,0);
+  id = 'A'; instance = '1';
+  await fresh.restore();
+  assert.equal(fresh.pending(),false);
+  assert.deepEqual(position,original);
+  assert.equal(moves,1);
+  await first.capture();
+  await first.restore();
+  assert.equal(moves,1);
+});

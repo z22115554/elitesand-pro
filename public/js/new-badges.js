@@ -18,6 +18,7 @@
   'use strict';
 
   const FEATURES = {
+    'live-stage': '2026-12-22',
     'mini-player-volume': '2026-12-17',
     'practice-cards': '2026-12-16',
     'practice-card-vault': '2026-12-21',
