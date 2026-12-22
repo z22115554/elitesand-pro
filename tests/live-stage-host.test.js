@@ -302,3 +302,121 @@ test('OBS enter and return preserve an intervening program selection during the 
   assert.deepEqual(enter.writes,[['b','stage']]);assert.equal(enter.previous,'臨時場景');
   const back=await run(true,'other',false,true);assert.ok(back.retryError);assert.deepEqual(back.writes,[]);
 });
+
+test('Live Stage track packet validates optional SongFormer sections and timing adopts them with safe fallback', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const baseTrack = {
+    type: 'track',
+    version: 'sf-1',
+    source: {
+      meta: { id: 'song-1', title: 'Test Song', artist: 'Singer', duration: 60 },
+      beatmap: { duration: 60, bpm: 120, beats: [0, 0.5, 1], energyRate: 10, energy: Array(600).fill(120) },
+      lyrics: [
+        { time: 6000, duration: 4000, text: '主歌第一句測試歌詞' },
+        { time: 18000, duration: 4000, text: '導歌蓄力上升句子' },
+        { time: 26000, duration: 4000, text: '副歌高潮爆發核心' },
+        { time: 44000, duration: 4000, text: '橋段情緒轉換收斂' },
+      ],
+    },
+  };
+  const validSections = [
+    { start: 0, end: 5, label: 'intro' },
+    { start: 5, end: 17, label: 'verse' },
+    { start: 17, end: 25, label: 'pre-chorus' },
+    { start: 25, end: 39, label: 'chorus' },
+    { start: 39, end: 43, label: 'inst' },
+    { start: 43, end: 52, label: 'bridge' },
+    { start: 52, end: 60, label: 'outro' },
+  ];
+  assert.equal(validPacket({ ...baseTrack, source: { ...baseTrack.source, sections: validSections } }), true);
+  for (const bad of [
+    'not-an-array',
+    [{ start: 10, end: 5, label: 'chorus' }],
+    [{ start: -1, end: 5, label: 'intro' }],
+    [{ start: 0, end: 99, label: 'outro' }],
+    [{ start: 0, end: 5, label: '' }],
+    [{ start: 0, end: 5, label: 'x'.repeat(41) }],
+  ]) {
+    assert.equal(validPacket({ ...baseTrack, source: { ...baseTrack.source, sections: bad } }), false);
+  }
+
+  const root = path.join(__dirname, '..', 'live-stage', 'engine');
+  const ctx = vm.createContext({ console, Math, Date, Number, String, Array, Object, Map, Set, Intl, Error, RegExp, JSON });
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  ctx.routeGroups = {};
+  ctx.centered = new Set();
+  ctx.byFamily = {};
+  ctx.stillGroup = new Set();
+  ctx.suits = () => false;
+  ctx.scheduleRigs = s => s;
+  for (const file of ['world.js', 'sets.js', 'timing.js', 'meter.js', 'moves.js', 'portraits.js', 'intake.js']) {
+    vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), ctx, { filename: file });
+  }
+  const withSections = ctx.LivePV.plan({ ...baseTrack.source, sections: validSections });
+  assert.equal(withSections.meta.sectionsSource, 'songformer');
+  assert.deepEqual(
+    Array.from(withSections.meta.sections, s => s.label),
+    ['intro', 'verse', 'pre_chorus', 'chorus', 'interlude', 'bridge', 'outro'],
+  );
+  assert.equal(withSections.source.sections.length, validSections.length);
+
+  const withoutSections = ctx.LivePV.plan(baseTrack.source);
+  assert.equal(withoutSections.meta.sectionsSource, 'heuristic');
+  assert.ok(withoutSections.meta.sections.length >= 1);
+
+  const sparseSections = ctx.LivePV.plan({ ...baseTrack.source, sections: [{ start: 0, end: 5, label: 'intro' }] });
+  assert.equal(sparseSections.meta.sectionsSource, 'heuristic');
+
+  // Verify pure-JS advanced heuristic catches varied-lyric final chorus, BPM pre_chorus, and climax scoring.
+  const energy = Array.from({ length: 1200 }, (_, i) => {
+    const t = i / 10;
+    if (t >= 34 && t <= 56) return 215;
+    if (t >= 86 && t <= 110) return 235 + (i % 4 === 0 ? 15 : -15);
+    if (t >= 26 && t < 34) return 155;
+    return 95;
+  });
+  const variedSong = {
+    meta: { id: 'song-2', title: '星光爆發', artist: 'Singer', duration: 120 },
+    beatmap: { duration: 120, bpm: 120, beats: Array.from({ length: 240 }, (_, i) => i * 0.5), energyRate: 10, energy },
+    lyrics: [
+      { time: 6000, duration: 4000, text: '安靜開場第一段主歌' },
+      { time: 13000, duration: 4000, text: '慢慢走進夜色街道' },
+      { time: 20000, duration: 4000, text: '微風吹過遠方窗口' },
+      { time: 27000, duration: 5000, text: '心跳開始加速往上推' },
+      { time: 35000, duration: 4000, text: '星光爆發照亮整片夜空' },
+      { time: 41000, duration: 5000, text: '星光爆發一起大聲歌唱' },
+      { time: 48000, duration: 5000, text: '直到世界盡頭也不停歇' },
+      { time: 62000, duration: 4000, text: '第二段主歌換上全新句子' },
+      { time: 72000, duration: 4000, text: '安靜喘口氣等待最後衝刺' },
+      { time: 87000, duration: 4500, text: '完全變詞的終極升調高音' },
+      { time: 93000, duration: 5500, text: '星光爆發衝破最高天際線' },
+      { time: 100000, duration: 5000, text: '燃燒最後一刻全部釋放' },
+    ],
+  };
+  const heuristicPlan = ctx.LivePV.plan(variedSong);
+  assert.equal(heuristicPlan.meta.sectionsSource, 'heuristic');
+  const heuristicLabels = Array.from(heuristicPlan.meta.sections, s => s.label);
+  assert.ok(heuristicLabels.includes('pre_chorus'));
+  assert.ok(heuristicLabels.filter(l => l === 'chorus').length >= 2);
+  assert.ok(heuristicPlan.meta.climaxes.length >= 1);
+  assert.equal(heuristicPlan.meta.climaxes.at(-1).isFinal, true);
+  assert.ok(heuristicPlan.phrases.every(p => Number.isFinite(p.peakScore) && p.peakScore >= 0 && p.peakScore <= 1));
+
+  assert.equal(validPacket({
+    type: 'sections-status', available: false, downloading: true, percent: 42,
+    stage: 'download-weights', message: '', trackAnalyzed: false, trackProcessing: false,
+  }), true);
+  assert.equal(validPacket({
+    type: 'sections-status', available: false, downloading: true, percent: 120,
+    stage: 'download-weights', message: '', trackAnalyzed: false, trackProcessing: false,
+  }), false);
+  assert.equal(validPacket({
+    type: 'transport-result', request: 1, action: 'download-sections', ok: true, error: '',
+  }), true);
+  assert.equal(validPacket({
+    type: 'transport-result', request: 2, action: 'analyze-sections', ok: true, error: '',
+  }), true);
+});

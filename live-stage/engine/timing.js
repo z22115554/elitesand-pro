@@ -1,5 +1,5 @@
 'use strict';
-function timing({meta,lyrics,audio,options}){
+function timing({meta,lyrics,audio,sections:externalSections,options}){
  const {bpm,energy,energyRate:hz,beats,duration:D}=audio;
  const limit=(v,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v)),round=x=>Math.round(1000*x)/1000;
  const beat=beats.length>1?(beats.at(-1)-beats[0])/(beats.length-1):60/bpm,zero=beats[0]||0;
@@ -67,60 +67,221 @@ function timing({meta,lyrics,audio,options}){
    }
    return max>.57?max:0
  });
- const force=phrases.map(l=>power((l.start+l.end)*.5));
- const density=phrases.map((l,i)=>avg(recur.slice(Math.max(0,i-1),i+2)));
- const impact=phrases.map((l,i)=>.43*density[i]+.12*recur[i]+.45*force[i]);
- const hot=impact.map((s,i)=>s>.63&&force[i]>.29||force[i]>.94&&s>.48);
- for(let i=1;i<hot.length-1;i++)if(hot[i-1]&&hot[i+1]&&force[i]>.36)hot[i]=true;
- const blocks=[];
- for(let i=0;i<hot.length;i++){
-   if(!hot[i])continue;
-   let j=i;
-   while(hot[j+1]&&phrases[j+1].start-phrases[j].end<5)j++;
-   let head=i,tail=j;
-   // Repeated verses and pre-choruses often share words with the hook.
-   // Keep the strongest run inside a long repeated passage.
-   if(phrases[j].end-phrases[i].start>30){
-     let best=-Infinity;
-     for(let k=i;k<=j;k++){
-       const t=phrases[k].start;
-       if(phrases[j].end-t<13)continue;
-       const e=avg([2,5,8,12].map(d=>power(t+d)));
-       const jump=e-avg([2,5].map(d=>power(t-d)));
-       const quality=e+.45*jump+.15*recur[k];
-       if(quality>best){best=quality;head=k}
+ function mapSectionLabel(raw,start,end){
+   const key=String(raw||'').trim().toLowerCase().replace(/[\s-]+/g,'_');
+   if(key==='intro'||key==='opening')return 'intro';
+   if(key==='pre_chorus'||key==='prechorus'||key==='build'||key==='buildup'||key==='build_up')return 'pre_chorus';
+   if(key==='ochisabi'||key==='drop_chorus')return 'ochisabi';
+   if(key==='chorus'||key==='hook'||key==='refrain'||key==='drop'||key==='post_chorus'||key==='postchorus'||key.startsWith('chorus_'))return 'chorus';
+   if(key==='bridge'||key==='c_part'||key==='middle_eight')return 'bridge';
+   if(key==='outro'||key==='coda'||key==='ending'||key==='end')return 'outro';
+   if(key==='inst'||key==='instrumental'||key==='interlude'||key==='solo'||key==='break'||key==='breakdown'||key==='transition'||key.endsWith('_solo'))return 'interlude';
+   if(key==='verse'||key.startsWith('verse_'))return 'verse';
+   if(start<5)return 'intro';
+   if(end>D-5)return 'outro';
+   return phrases.some(p=>p.end>start+.2&&p.start<end-.2)?'verse':'interlude';
+ }
+ function normalizeExternalSections(rawList){
+   if(!Array.isArray(rawList)||!rawList.length)return null;
+   const sorted=rawList
+     .map(s=>({start:limit(Number(s?.start),0,D),end:limit(Number(s?.end),0,D),raw:s?.label}))
+     .filter(s=>Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.end-s.start>=.25&&s.raw)
+     .sort((a,b)=>a.start-b.start);
+   if(!sorted.length)return null;
+   const out=[];
+   let covered=0;
+   for(const item of sorted){
+     const prev=out.at(-1);
+     const start=prev?Math.max(prev.end,item.start):item.start;
+     const end=item.end;
+     if(end-start<.25)continue;
+     const label=mapSectionLabel(item.raw,start,end);
+     covered+=end-start;
+     if(prev&&prev.label===label&&start-prev.end<=1.2){
+       prev.end=round(end);
+     }else{
+       if(prev&&start-prev.end>0&&start-prev.end<=1.5)prev.end=round(start);
+       out.push({start:round(start),end:round(end),label});
      }
-     while(tail>head&&phrases[tail].start-phrases[head].start>32)tail--;
    }
-   if(tail>head&&phrases[tail].end-phrases[head].start>=5)blocks.push([head,tail]);i=j;
+   if(!out.length||covered<D*.5)return null;
+   if(out[0].start>0&&out[0].start<=1.5)out[0].start=0;
+   else if(out[0].start>1.5)out.unshift({start:0,end:out[0].start,label:'intro'});
+   if(out.at(-1).end<D&&D-out.at(-1).end<=1.5)out.at(-1).end=round(D);
+   else if(out.at(-1).end<D-1.5)out.push({start:out.at(-1).end,end:round(D),label:'outro'});
+   for(let i=0;i<out.length-1;i++)out[i].end=out[i+1].start;
+   return out;
  }
- // No literal hook? Choose a sustained musical peak, mark it as an estimate.
- let inferred=false;
- if(!blocks.length&&phrases.length>=6){
-   inferred=true;
-   let best=-1,k=0;
-   for(let i=0;i<=phrases.length-4;i++){
-     let s=avg(force.slice(i,i+4))+.2*avg(density.slice(i,i+4));
-     if(s>best){best=s;k=i}
-   }
-   if(best>.46)blocks.push([k,k+3]);
- }
- const hook=i=>blocks.findIndex(([l,r])=>i>=l&&i<=r);
 
- const sections=[];
- function mark(start,label){
-   if(sections.at(-1)?.label===label)return;
-   if(sections.length&&start-sections.at(-1).start<.15)sections.pop();
-   sections.push({start:round(start),label});
- }
- if(phrases[0].start>1.75)mark(0,'intro');
- phrases.forEach((p,i)=>{
-   if(i&&p.start-phrases[i-1].end>6.2)mark(phrases[i-1].end+.45,'interlude');
-   let near=blocks.some(([k])=>i<k&&p.start>=phrases[k].start-10);
-   mark(!i&&!sections.length?0:p.start,hook(i)>=0?'chorus':near?'pre_chorus':'verse');
+ const external=normalizeExternalSections(externalSections);
+ const blocks=[];
+ let inferred=false;
+ let sections=[];
+ let sectionsSource='heuristic';
+
+ // Advanced pure-JS phrase features: energy lift, percussive attack density, title motif hit & vocal sustain.
+ const force=phrases.map(l=>power((l.start+l.end)*.5));
+ const onsetAt=(a,b)=>{
+   const i0=limit(Math.round(a*hz),2,Math.max(2,energy.length-2));
+   const i1=limit(Math.round(b*hz),i0,Math.max(i0,energy.length-2));
+   if(i1-i0<4)return 0;
+   let hits=0;
+   for(let i=i0;i<i1;i++){
+     const rise=(energy[i]+energy[i+1]-energy[i-1]-energy[i-2])*.5;
+     if(rise>=20)hits++;
+   }
+   return limit((hits/Math.max(.5,(i1-i0)/hz))/6.5);
+ };
+ const cleanTitle=norm(String(title||'').replace(/[（(【\[].*?[）)】\]]/g,''));
+ const titleHit=phrases.map((p,i)=>cleanTitle.length>=2&&tokens[i].includes(cleanTitle)?1:0);
+ const lift=phrases.map(p=>limit((power((p.start+p.end)*.5)-power(Math.max(0,p.start-4)))*1.8));
+ const attack=phrases.map(p=>onsetAt(p.start,p.end));
+ const speeds=phrases.map(p=>norm(p.text).length/Math.max(.4,p.end-p.start));
+ const medSpeed=speeds.slice().sort((a,b)=>a-b)[Math.floor(speeds.length/2)]||3;
+ const sustain=phrases.map((p,i)=>{
+   const dur=p.end-p.start;
+   return dur>=2.2&&speeds[i]<medSpeed*.82?limit((dur-1.8)/3.2):0;
  });
- if(D-phrases.at(-1).end>3.7)mark(phrases.at(-1).end+.36,'outro');
- sections.forEach((s,i)=>s.end=sections[i+1]?.start??D);
+ const peakScores=phrases.map((p,i)=>round(limit(
+   .42*force[i]+.20*lift[i]+.15*attack[i]+.13*sustain[i]+.10*Math.max(titleHit[i],recur[i])
+ )));
+ phrases.forEach((p,i)=>{p.peakScore=peakScores[i]});
+
+ if(external){
+   sections=external;
+   sectionsSource='songformer';
+   for(const s of sections){
+     if(s.label!=='chorus'&&s.label!=='ochisabi')continue;
+     let head=-1,tail=-1;
+     for(let i=0;i<phrases.length;i++){
+       const mid=(phrases[i].start+phrases[i].end)*.5;
+       if(mid>=s.start-.1&&mid<=s.end+.1){if(head<0)head=i;tail=i}
+     }
+     if(head>=0&&tail>=head)blocks.push([head,tail]);
+   }
+ }else{
+   const density=phrases.map((l,i)=>avg(recur.slice(Math.max(0,i-1),i+2)));
+   const impact=phrases.map((l,i)=>.38*density[i]+.11*recur[i]+.39*force[i]+.07*lift[i]+.05*Math.max(attack[i],titleHit[i]));
+   const hot=impact.map((s,i)=>s>.61&&force[i]>.28||force[i]>.90&&s>.44||force[i]>.76&&titleHit[i]>0);
+   for(let i=1;i<hot.length;i++)if(hot[i-1]&&force[i]>=.74&&phrases[i].start-phrases[i-1].end<5)hot[i]=true;
+   for(let i=1;i<hot.length-1;i++)if(hot[i-1]&&hot[i+1]&&force[i]>.34)hot[i]=true;
+   for(let i=0;i<hot.length;i++){
+     if(!hot[i])continue;
+     let j=i;
+     while(hot[j+1]&&phrases[j+1].start-phrases[j].end<5)j++;
+     let head=i,tail=j;
+     // Repeated verses and pre-choruses often share words with the hook.
+     // Keep the strongest run inside a long repeated passage.
+     if(phrases[j].end-phrases[i].start>30){
+       let best=-Infinity;
+       for(let k=i;k<=j;k++){
+         const t=phrases[k].start;
+         if(phrases[j].end-t<13)continue;
+         const e=avg([2,5,8,12].map(d=>power(t+d)));
+         const jump=e-avg([2,5].map(d=>power(t-d)));
+         const quality=e+.45*jump+.15*recur[k]+.12*titleHit[k];
+         if(quality>best){best=quality;head=k}
+       }
+       while(tail>head&&phrases[tail].start-phrases[head].start>32)tail--;
+     }
+     if(tail>head&&phrases[tail].end-phrases[head].start>=5)blocks.push([head,tail]);i=j;
+   }
+   // Catch modulated / varied-lyric final chorus in the last 35% of the song when literal lyrics change.
+   const lateStart=D*.65;
+   const hasLateChorus=blocks.some(([l,r])=>phrases[r].end>lateStart+8);
+   if(!hasLateChorus&&phrases.length>=6){
+     let runHead=-1,bestRun=null,bestRunScore=0;
+     for(let i=0;i<phrases.length;i++){
+       const high=phrases[i].start>=lateStart-6&&(force[i]>=.72||(force[i]>=.62&&(attack[i]>=.45||titleHit[i]>0)));
+       if(high){if(runHead<0)runHead=i}
+       else if(runHead>=0){
+         const dur=phrases[i-1].end-phrases[runHead].start;
+         if(i-1>runHead&&dur>=6&&dur<=34){
+           const sc=avg(force.slice(runHead,i))+.2*avg(attack.slice(runHead,i));
+           if(sc>bestRunScore){bestRunScore=sc;bestRun=[runHead,i-1]}
+         }
+         runHead=-1;
+       }
+     }
+     if(runHead>=0){
+       const dur=phrases.at(-1).end-phrases[runHead].start;
+       if(phrases.length-1>runHead&&dur>=6&&dur<=34){
+         const sc=avg(force.slice(runHead))+.2*avg(attack.slice(runHead));
+         if(sc>bestRunScore)bestRun=[runHead,phrases.length-1];
+       }
+     }
+     if(bestRun&&!blocks.some(([l,r])=>bestRun[0]<=r&&bestRun[1]>=l)){
+       blocks.push(bestRun);
+       blocks.sort((a,b)=>a[0]-b[0]);
+     }
+   }
+   // No literal hook? Choose the strongest sustained musical/vocal peak, mark it as an estimate.
+   if(!blocks.length&&phrases.length>=6){
+     inferred=true;
+     let best=-1,bestRange=null;
+     const win=Math.min(6,Math.max(4,Math.floor(phrases.length*.22)));
+     for(let i=0;i<=phrases.length-win;i++){
+       const s=avg(force.slice(i,i+win))+.22*avg(density.slice(i,i+win))+.18*avg(attack.slice(i,i+win))+.15*avg(titleHit.slice(i,i+win));
+       if(s>best){best=s;bestRange=[i,i+win-1]}
+     }
+     if(best>.45&&bestRange)blocks.push(bestRange);
+   }
+   // BPM-aware pre-chorus lead-in aligned to phrase gaps or rising energy instead of a fixed 10s window.
+   const preLeadSpan=limit(beat*24,8.5,16.5);
+   const preStartByChorus=new Map();
+   for(const [k] of blocks){
+     const chorusStart=phrases[k].start;
+     const minT=Math.max(0,chorusStart-preLeadSpan),maxT=chorusStart-2.5;
+     let bestIdx=-1,bestScore=-Infinity;
+     for(let i=k-1;i>=0;i--){
+       const p=phrases[i];
+       if(p.start<minT-.1)break;
+       if(p.start>maxT)continue;
+       if(blocks.some(([l,r])=>i>=l&&i<=r))break;
+       const gap=i?p.start-phrases[i-1].end:0;
+       const rise=avg(force.slice(i,k))-power(Math.max(0,p.start-4));
+       const ideal=Math.abs((chorusStart-p.start)-preLeadSpan*.65)/preLeadSpan;
+       const sc=(gap>=1.0?.7:0)+limit(rise*1.4,-.4,.9)-ideal*.55;
+       if(sc>bestScore){bestScore=sc;bestIdx=i}
+     }
+     if(bestIdx>=0)preStartByChorus.set(k,phrases[bestIdx].start);
+   }
+   const mark=(start,label)=>{
+     if(sections.at(-1)?.label===label)return;
+     if(sections.length&&start-sections.at(-1).start<.15)sections.pop();
+     sections.push({start:round(start),label});
+   };
+   const isHook=i=>blocks.findIndex(([l,r])=>i>=l&&i<=r);
+   if(phrases[0].start>1.75)mark(0,'intro');
+   phrases.forEach((p,i)=>{
+     if(i&&p.start-phrases[i-1].end>6.2)mark(phrases[i-1].end+.45,'interlude');
+     let near=false;
+     for(const [k] of blocks){
+       const ps=preStartByChorus.get(k);
+       if(ps!=null&&i<k&&p.start>=ps-.05){near=true;break}
+     }
+     mark(!i&&!sections.length?0:p.start,isHook(i)>=0?'chorus':near?'pre_chorus':'verse');
+   });
+   if(D-phrases.at(-1).end>3.7)mark(phrases.at(-1).end+.36,'outro');
+   sections.forEach((s,i)=>s.end=sections[i+1]?.start??D);
+ }
+ // Identify the golden climax phrase inside each chorus (used by both SongFormer and pure-JS paths).
+ const climaxes=[];
+ const chorusSections=sections.filter(s=>s.label==='chorus');
+ chorusSections.forEach((s,ci)=>{
+   let best=null;
+   for(const p of phrases){
+     const mid=(p.start+p.end)*.5;
+     if(mid<s.start-.1||mid>s.end+.1)continue;
+     if(!best||p.peakScore>best.peakScore)best=p;
+   }
+   if(best&&best.peakScore>=.45){
+     const climax={start:round(best.start),end:round(best.end),score:best.peakScore,isFinal:ci===chorusSections.length-1};
+     s.climax=climax;
+     climaxes.push(climax);
+   }
+ });
+ const hook=i=>blocks.findIndex(([l,r])=>i>=l&&i<=r);
  // Rank short pieces of the actual line: motifs, noun-like words, repeated phrases.
  const freq=new Map();
  for(const g of grams)for(let w of g)freq.set(w,1+(freq.get(w)||0));
@@ -213,5 +374,5 @@ function timing({meta,lyrics,audio,options}){
  });
  const focal=lines.map(l=>headline(l.text,''));
  return {zero,beat,lines,phrases,anchors,words,layouts,focal,drive,hooks,inferred,
-   meta:{...meta,sections,jizuraSalt:h%9999},audio}
+   meta:{...meta,sections,sectionsSource,climaxes,jizuraSalt:h%9999},audio}
 }

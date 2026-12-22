@@ -59,7 +59,7 @@ app.on('child-process-gone',(_,info)=>{
  if(info.type==='GPU')report('gpu-error',{target:'gpu',reason:info.reason,code:info.exitCode});
 });
 let gate,quality,initialOwner,listening=false;
-let source,clock,ending,waiting,preview={type:'preview',visible:false};
+let source,clock,ending,waiting,sectionsStatus,preview={type:'preview',visible:false};
 function reserve(){
  return new Promise((resolve,reject)=>{
    // Mutual exclusion with older standalone desks. No commands or data served.
@@ -74,7 +74,7 @@ ipcMain.on('stage-listening',event=>{
  if(!desk||desk.isDestroyed()||event.sender!==desk.webContents||event.senderFrame!==desk.webContents.mainFrame||
    !event.senderFrame.url.startsWith(site+'/index.html?'))return;
  listening=true;
- send(preview);send(source);send(clock);send(ending);send(waiting);
+ send(preview);send(sectionsStatus);send(source);send(clock);send(ending);send(waiting);
 });
 ipcMain.on('stage-preview',(event,data)=>{
  if(!listening||quitting||!process.connected||!desk||desk.isDestroyed()||event.sender!==desk.webContents||
@@ -84,7 +84,7 @@ ipcMain.on('stage-preview',(event,data)=>{
 let requestId=0,inFlight;
 ipcMain.handle('stage-transport',(event,action,seconds,version)=>{
  const fail=error=>({ok:false,action,error});
- if(!['play','pause','select','seek'].includes(action)||!listening||quitting||!process.connected||!desk||desk.isDestroyed()||
+ if(!['play','pause','select','seek','download-sections','analyze-sections'].includes(action)||!listening||quitting||!process.connected||!desk||desk.isDestroyed()||
    event.sender!==desk.webContents||event.senderFrame!==desk.webContents.mainFrame||
    !event.senderFrame?.url.startsWith(site+'/index.html?')){report('input-error',{target:'host',reason:'unavailable'});return fail('主控台尚未就緒。')}
  if(action==='seek'&&(!source||waiting||ending||version!==source.version||!Number.isFinite(seconds)||seconds<0||seconds>source.source.beatmap.duration)){
@@ -124,6 +124,7 @@ process.on('message',msg=>{
    return;
   case 'close':return closeStage();
   case 'preview':preview=msg;break;
+  case 'sections-status':sectionsStatus=msg;break;
   case 'wait':waiting=msg;clock=null;break;
   case 'track':source=msg;waiting=clock=ending=null;break;
   case 'clock':if(msg.version!==source?.version)return;clock=msg;ending=null;break;

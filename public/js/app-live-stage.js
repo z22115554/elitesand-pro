@@ -14,7 +14,7 @@
     }
     return getState();
   }
-  let running = false, tick, pending, query, unsubscribe, version, ended;
+  let running = false, tick, sectionPoll, pending, query, unsubscribe, version, ended;
   let key, offset, revision = 0, seq = 0;
   const id = track => track && JSON.stringify([track.id, track.entryId]);
   const current = () => window.VKState?.getCurrentTrack?.() || null;
@@ -36,9 +36,32 @@
     unsubscribe?.();
     unsubscribe = undefined;
     clearInterval(tick);
+    clearInterval(sectionPoll);
     clearTimeout(pending);
     query?.abort();
-    query = version = key = ended = pending = null;
+    sectionPoll = query = version = key = ended = pending = null;
+  }
+  function stopSectionPoll() {
+    if (sectionPoll) { clearInterval(sectionPoll); sectionPoll = null; }
+  }
+  async function syncSectionsStatus() {
+    if (!running || typeof PinAuth?.fetchWithPin !== 'function') return;
+    try {
+      const res = await PinAuth.fetchWithPin('/api/section-analysis/runtime-status');
+      if (!res.ok || !running) return;
+      const data = await res.json();
+      const track = current();
+      const downloading = !!data.active;
+      const available = !!data.available;
+      const percent = Number.isFinite(Number(data.overallPercent)) ? Math.max(0, Math.min(100, Math.round(Number(data.overallPercent)))) : 0;
+      const stage = String(data.stage || '').slice(0, 40);
+      const message = String(data.error || '').slice(0, 160);
+      const trackAnalyzed = !!(Array.isArray(track?.sections) && track.sections.length);
+      const trackProcessing = track?.sectionsStatus === 'processing';
+      send({ type: 'sections-status', available, downloading, percent, stage, message, trackAnalyzed, trackProcessing });
+      if (downloading && !sectionPoll) sectionPoll = setInterval(syncSectionsStatus, 1500);
+      else if (!downloading) stopSectionPoll();
+    } catch {}
   }
   function progress() {
     if (!running || pending) return;
@@ -88,12 +111,20 @@
         for (let i = 0; i < lyrics.length; i++) if (lyrics[i].time <= 0) lyrics[i] = openings[next++];
       }
       for (const line of lyrics) line.time = Math.max(0, line.time);
+      const sections = Array.isArray(track.sections)
+        ? track.sections
+          .map(s => ({ start: Number(s?.start), end: Number(s?.end), label: String(s?.label || '').trim() }))
+          .filter(s => Number.isFinite(s.start) && Number.isFinite(s.end) && s.start >= 0 && s.end > s.start && s.label)
+          .slice(0, 500)
+        : [];
       version = Date.now() + '-' + n;
       send({ type: 'track', version, explicitEnded: true, source: {
         meta: { id: track.id, title, artist: String(track.artist || ''), duration },
         beatmap: { duration, bpm, beats, energy, energyRate }, lyrics,
+        ...(sections.length ? { sections } : {}),
       } });
       progress();
+      void syncSectionsStatus();
       update({ phase: 'syncing', title, message: '' });
     } catch (err) {
       if (!running || err.name === 'AbortError' || n !== revision) return;
@@ -123,6 +154,7 @@
           }
         });
         tick = setInterval(progress, 33);
+        void syncSectionsStatus();
         load();
       } else if (state.phase === 'error') load();
       return getState();
@@ -153,6 +185,37 @@
   function transport({ request, action, seconds, version: requestedVersion }) {
     const reply = (ok, error = '') => send({ type: 'transport-result', request, action, ok, error });
     try {
+      if (action === 'download-sections') {
+        if (typeof PinAuth?.fetchWithPin !== 'function') return reply(false, '主控台尚未就緒。');
+        PinAuth.fetchWithPin('/api/section-analysis/runtime/download', { method: 'POST' })
+          .then(async res => {
+            const data = await res.json().catch(() => ({}));
+            if (res.ok || res.status === 409) {
+              reply(true);
+              void syncSectionsStatus();
+            } else {
+              reply(false, String(data.error || '無法開始下載段落分析元件。').slice(0, 160));
+            }
+          })
+          .catch(() => reply(false, '無法連線主控台開始下載。'));
+        return;
+      }
+      if (action === 'analyze-sections') {
+        const track = current();
+        if (!track?.id || typeof PinAuth?.fetchWithPin !== 'function') return reply(false, '請先在主控台選擇一首歌曲。');
+        PinAuth.fetchWithPin('/api/library/' + encodeURIComponent(track.id) + '/analyze-sections', { method: 'POST' })
+          .then(async res => {
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+              reply(true);
+              void syncSectionsStatus();
+            } else {
+              reply(false, String(data.error || '無法開始分析這首歌的段落。').slice(0, 160));
+            }
+          })
+          .catch(() => reply(false, '無法連線主控台執行段落分析。'));
+        return;
+      }
       if (action === 'select' || (action === 'play' && !current())) {
         action = 'select';
         const library = document.querySelector('.nav-item[data-nav="library"]');
@@ -206,6 +269,13 @@
   });
   window.SocketClient?.on('lyrics:updated', msg => {
     if (running && msg?.trackId === current()?.id) schedule();
+  });
+  window.SocketClient?.on('sections:progress', msg => {
+    if (!running) return;
+    if (msg?.trackId === current()?.id) {
+      void syncSectionsStatus();
+      if (msg?.stage === 'done') schedule();
+    }
   });
   if (document.readyState === 'complete') invoke('state');
   else window.addEventListener('load', () => invoke('state'), { once: true });

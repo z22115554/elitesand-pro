@@ -277,6 +277,18 @@
    </div>
    <p id="obsStatus" role="status"></p>
   </section>
+  <section id="sectionRuntimeCard" hidden aria-labelledby="sectionRuntimeTitle">
+   <div class="liveRow">
+    <h3 id="sectionRuntimeTitle">AI 歌曲段落分析 <small>選用</small></h3>
+    <span id="sectionRuntimeState">尚未安裝</span>
+   </div>
+   <p id="sectionRuntimeNote" class="liveNote">安裝位置跟隨主程式「設定 → AI 元件存放位置」（約 2.7 GB，需 NVIDIA 顯卡）。未安裝時自動以歌詞與音量估算段落。</p>
+   <div class="liveRow">
+    <button id="sectionRuntimeDownload" type="button">下載段落模型</button>
+    <button id="sectionRuntimeAnalyze" type="button" hidden>分析目前歌曲段落</button>
+   </div>
+   <p id="sectionRuntimeStatus" class="liveNote" role="status" hidden></p>
+  </section>
  </div>
  </div>
  <section id="liveTalk" hidden aria-labelledby="talkState">

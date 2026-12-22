@@ -102,6 +102,7 @@
    put('liveBusy',pending?'處理中…':'');
    by('liveNative').hidden=!native;by('liveWeb').hidden=!!native;
    put('liveError',localError||error||'');by('liveError').hidden=!localError&&!error;
+   drawSectionRuntime();
    // The host owns both preferences. Do not request VTS access on open.
    const managed=native&&state.consent?.vts===true;
    const joined=window.PerformerSource?.getState?.().mode==='spout';
@@ -370,6 +371,47 @@
    }
    password.value='';unsub?.();unsub=null;editingPort=false;
  };
+ let sectionBusy=false,sectionError='';
+ function drawSectionRuntime(){
+   const card=by('sectionRuntimeCard');
+   if(!card)return;
+   const hosted=!!window.StageHost?.active;
+   card.hidden=!hosted;
+   if(!hosted)return;
+   const s=window.StageHost.sectionsStatus;
+   const dl=by('sectionRuntimeDownload'),an=by('sectionRuntimeAnalyze'),st=by('sectionRuntimeStatus');
+   const available=!!s?.available,downloading=!!s?.downloading;
+   const stateText=!s?'檢查狀態中…':downloading?`下載中 ${s.percent||0}%`:available?(s.trackProcessing?'分析中…':s.trackAnalyzed?'已就緒（本曲已分析）':'已就緒'):'尚未安裝';
+   signal('sectionRuntimeState',available&&!downloading,stateText,stateText);
+   dl.hidden=available;
+   dl.disabled=!s||downloading||sectionBusy;
+   put('sectionRuntimeDownload',downloading?`下載中 ${s.percent||0}%`:'下載段落模型');
+   const canAnalyze=available&&!downloading&&!!window.StageHost.hasTrack;
+   an.hidden=!canAnalyze;
+   an.disabled=sectionBusy||!!s?.trackProcessing;
+   put('sectionRuntimeAnalyze',s?.trackProcessing?'段落分析中…':s?.trackAnalyzed?'重新分析本曲段落':'分析目前歌曲段落');
+   const msg=sectionError||s?.message||'';
+   put('sectionRuntimeStatus',msg);
+   st.hidden=!msg;
+ }
+ by('sectionRuntimeDownload')?.addEventListener('click',async()=>{
+   if(sectionBusy||!window.StageHost?.transport)return;
+   sectionBusy=true;sectionError='';drawSectionRuntime();
+   try{
+     const res=await window.StageHost.transport('download-sections');
+     if(!res?.ok)sectionError=res?.error||'無法開始下載段落分析元件。';
+   }finally{sectionBusy=false;drawSectionRuntime()}
+ });
+ by('sectionRuntimeAnalyze')?.addEventListener('click',async()=>{
+   if(sectionBusy||!window.StageHost?.transport)return;
+   sectionBusy=true;sectionError='';drawSectionRuntime();
+   try{
+     const res=await window.StageHost.transport('analyze-sections');
+     if(!res?.ok)sectionError=res?.error||'無法開始分析段落。';
+   }finally{sectionBusy=false;drawSectionRuntime()}
+ });
+ window.addEventListener('stage-sections-status',()=>{if(panel.open)drawSectionRuntime()});
+ window.addEventListener('stage-track-change',()=>{if(panel.open)drawSectionRuntime()});
  by('liveDone').onclick=()=>panel.close();
  by('vtsFit').onclick=()=>act('fitFullBody');
  by('vtsManage').onclick=()=>act('allowVtsChanges');

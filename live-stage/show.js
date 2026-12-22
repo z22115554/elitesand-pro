@@ -23,7 +23,7 @@ function showParts(){
  };
  // Bridge detection: quiet non-repeating passage in the 55-85% zone ahead of the final refrain.
  const hooks=parts.filter(s=>s.label==='chorus'),last=hooks.at(-1);
- if(hooks.length>1){
+ if(hooks.length>1&&!parts.some(s=>s.label==='bridge')){
    const gap=parts.filter(s=>s.start>=hooks.at(-2).end&&s.end<=last.start);
    const drop=gap.filter(s=>s.label==='verse'&&s.end-s.start>=6&&last.start-s.end<14).at(-1);
    if(drop){
@@ -153,6 +153,10 @@ function adaptiveCuts(parts){
      const n=nearest(s.start);
      const weight=s.label==='chorus'||s.label==='ochisabi'?7:s.label==='bridge'?6:4.5;
      pitch(Math.abs(n-s.start)<=snapWin?n:s.start,weight)
+   }
+   if(s.label==='chorus'&&s.climax&&s.climax.start-s.start>=2.45&&s.end-s.climax.start>=2.45){
+     const n=nearest(s.climax.start);
+     pitch(Math.abs(n-s.climax.start)<=snapWin?n:s.climax.start,s.climax.isFinal?6.4:5.6)
    }
    // Pre-chorus final ~3.2s forced push-in compression cut leading into chorus beat 1
    const nextS=parts[si+1];
