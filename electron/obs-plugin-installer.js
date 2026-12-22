@@ -7,7 +7,16 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 
 const plugin = 'elitesand-vocal-bridge';
-const files = ['bin/64bit/' + plugin + '.dll', 'data/locale/zh-TW.ini', 'data/locale/en-US.ini'];
+const files = Object.freeze([
+  'bin/64bit/' + plugin + '.dll',
+  ...['zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'zh-CN'].map(locale => 'data/locale/' + locale + '.ini'),
+]);
+
+// Require the same files before offering installation and when checking the manifest.
+function hasObsKit(kit, exists) {
+  return exists(path.join(kit, 'install-plugin.cmd')) && exists(path.join(kit, 'install-plugin.ps1')) &&
+    files.every(file => exists(path.join(kit, 'obs-plugin', plugin, file)));
+}
 
 // The renderer never supplies a location, command line or environment.
 function createObsInstaller(kit, { run = promisify(execFile), env = process.env } = {}) {
@@ -63,4 +72,4 @@ function createObsInstaller(kit, { run = promisify(execFile), env = process.env 
   return { state, install };
 }
 
-module.exports = { createObsInstaller };
+module.exports = { createObsInstaller, hasObsKit };

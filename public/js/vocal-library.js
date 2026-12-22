@@ -3,28 +3,29 @@
   'use strict';
   const presets = typeof module === 'object' ? require('./vocal-presets') : root.VocalPresets;
   const schema = typeof module === 'object' ? require('./vocal-fields') : root.VocalFields;
+  const vx = (key, tw, vars) => globalThis.I18n?.vocal?.(key, tw, vars) ?? tw.replace(/\{(\w+)\}/g, (token,k)=>vars?.[k] ?? token);
   const fields = { tone: 6, body: 6, compression: 10, space: 40, echo: 30, trim: 6 };
   function number(value, min, max) {
-    if (!Number.isFinite(value) || value < min || value > max) throw Error('設定值超出範圍');
+    if (!Number.isFinite(value) || value < min || value > max) throw Error(vx('studio.error.range', '設定值超出範圍'));
     return value;
   }
   function clean(raw) {
     const base = presets.list.find(p => p.id === raw?.id);
     if (!base || typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > 32 ||
         /[\u0000-\u001f\u007f]/.test(raw.name) || !raw.knobs || typeof raw.knobs !== 'object' || Array.isArray(raw.knobs))
-      throw Error('人聲預設格式錯誤');
+      throw Error(vx('studio.error.format', '人聲預設格式錯誤'));
     const knobs = {};
     for (const [key, max] of Object.entries(fields)) knobs[key] = number(raw.knobs[key] ?? 0, -max, max);
     const g = raw.gate;
-    if (g && typeof g.enabled !== 'boolean') throw Error('噪音門設定錯誤');
+    if (g && typeof g.enabled !== 'boolean') throw Error(vx('studio.error.gate', '噪音門設定錯誤'));
     const gate = g ? { enabled: g.enabled, thresholdDb: number(g.thresholdDb,-90,0), rangeDb: number(g.rangeDb,-90,0) } : null;
     const profile = { name: raw.name.trim(), id: base.id, knobs, gate, gain: number(raw.gain ?? 0,-24,12) };
     if (raw.studio !== undefined) profile.studio=cleanStudio(base.id,raw.studio);
     if (raw.detail !== undefined) {
-      if (!profile.studio || !raw.detail || typeof raw.detail !== 'object') throw Error('音色微調格式錯誤');
+      if (!profile.studio || !raw.detail || typeof raw.detail !== 'object') throw Error(vx('studio.error.detail', '音色微調格式錯誤'));
       profile.detail = {};
       for (const [k,v] of Object.entries(raw.detail)) {
-        if (!Object.hasOwn(detailFields,k)) throw Error('未知音色微調');
+        if (!Object.hasOwn(detailFields,k)) throw Error(vx('studio.error.unknownDetail', '未知音色微調'));
         const [,,lo,hi]=detailFields[k];
         profile.detail[k]=number(v,lo-hi,hi-lo);
       }
@@ -32,10 +33,10 @@
     return profile;
   }
   function decode(text) {
-    if (typeof text !== 'string' || text.length > 16384) throw Error('檔案過大');
+    if (typeof text !== 'string' || text.length > 16384) throw Error(vx('studio.error.size', '檔案過大'));
     let doc;
-    try { doc = JSON.parse(text); } catch { throw Error('無法讀取預設檔'); }
-    if (doc?.format !== 'elitesand-vocal-profile' || ![1,3].includes(doc.version) || (doc.version===3) !== !!doc.profile?.studio) throw Error('不支援的預設檔');
+    try { doc = JSON.parse(text); } catch { throw Error(vx('studio.error.read', '無法讀取預設檔')); }
+    if (doc?.format !== 'elitesand-vocal-profile' || ![1,3].includes(doc.version) || (doc.version===3) !== !!doc.profile?.studio) throw Error(vx('studio.error.unsupported', '不支援的預設檔'));
     return clean(doc.profile);
   }
   function encode(profile) {
@@ -43,6 +44,16 @@
   }
   function create(id, gain = 0) {
     return clean({ id, gain, name: presets.list.find(p => p.id === id)?.name, knobs: {} });
+  }
+  // Keep factory names stable in saved profiles and native DSP messages.
+  function toneName(profile) {
+    const base = presets.list.find(p => p.id === profile.id);
+    if (!base || profile.name !== base.name) return profile.name;
+    return vx('studio.tone.'+base.id, base.name);
+  }
+  function toneDescription(profile) {
+    const base = presets.list.find(p => p.id === profile.id);
+    return base ? vx('studio.description.'+base.id, base.description) : '';
   }
   const detailFields = {
     clarity:['eq','gainDb',-18,18,0.5], size:['reverb','sizeMs',10,200,1],
@@ -62,12 +73,12 @@
     const warnings = [];
     const nodes = effects === undefined ? list : schema.validateChain(effects,warnings);
     if (warnings.length || new Set(nodes.map(e=>e.type)).size !== list.length ||
-        nodes.length !== list.length || nodes.at(-1).type !== 'limiter') throw Error('效果器設定不完整或超出範圍');
+        nodes.length !== list.length || nodes.at(-1).type !== 'limiter') throw Error(vx('studio.error.effects', '效果器設定不完整或超出範圍'));
     return nodes.map(node=>{
       const type = node.type;
       const e = {...defaults[type],...find(list,type),...node};
       if (type==='limiter' && (!e.enabled || !e.truePeak || e.lookaheadMs!==1.5 || e.ceilingDb>-.5))
-        throw Error('請保留安全限幅');
+        throw Error(vx('studio.error.limiter', '請保留安全限幅'));
       if (type === 'eq') {
         const extra = [80,750,4500,12000].map(frequencyHz =>
           ({type:'bell',enabled:false,frequencyHz,gainDb:0,q:1}));
@@ -78,10 +89,10 @@
     });
   }
   function cleanStudio(id,raw) {
-    if (!raw || !Array.isArray(raw.chain)) throw Error('無法讀取專業音色');
+    if (!raw || !Array.isArray(raw.chain)) throw Error(vx('studio.error.pro', '無法讀取專業音色'));
     const tempo = number(raw.tempo ?? 120,40,260);
     const beats = raw.beats ?? 0;
-    if (![0,.25,.5,.75,1,1.5,2,3,4].includes(beats)) throw Error('拍值錯誤');
+    if (![0,.25,.5,.75,1,1.5,2,3,4].includes(beats)) throw Error(vx('studio.error.beat', '拍值錯誤'));
     return {chain:studioChain(id,raw.chain),tempo,beats};
   }
   function studio(raw) {
@@ -106,7 +117,7 @@
     return result;
   }
   function withDetail(profile,key,n) {
-    if (!Object.hasOwn(detailFields,key)) throw Error('未知音色參數');
+    if (!Object.hasOwn(detailFields,key)) throw Error(vx('studio.error.param', '未知音色參數'));
     const p = studio(profile);
     const {min,max,base} = details(p)[key];
     p.detail = {...p.detail,[key]:precise(number(n,min,max)-base)};
@@ -186,14 +197,14 @@
     return Object.fromEntries(Object.keys(fields).map(key => [key, rangeFor(key, base[key], knobs[key])]));
   }
   function withValue(profile, key, value) {
-    if (typeof key !== 'string' || !Object.hasOwn(fields, key)) throw Error('未知人聲參數');
+    if (typeof key !== 'string' || !Object.hasOwn(fields, key)) throw Error(vx('studio.error.voice', '未知人聲參數'));
     const next = clean(profile);
     const base = baseValues(next.id,next.studio)[key];
     const { min, max } = rangeFor(key, base, next.knobs[key]);
     next.knobs[key] = precise(direction(key) * (number(value, min, max) - base));
     return next;
   }
-  const api = { studio, flatten, details, withDetail, beatTime, fields, clean, create, encode, decode, chain, ranges, withValue };
+  const api = { toneName, toneDescription, studio, flatten, details, withDetail, beatTime, fields, clean, create, encode, decode, chain, ranges, withValue };
   if (typeof module === 'object') module.exports = api;
   else root.VocalLibrary = api;
 })(globalThis);

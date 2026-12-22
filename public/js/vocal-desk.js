@@ -1,6 +1,29 @@
 // Desktop only. Opening the panel enumerates devices, never opens a microphone.
 (() => {
   'use strict';
+  const vx = (key,tw,vars) => window.I18n?.vocal?.(key,tw,vars) ?? tw.replace(/\{(\w+)\}/g,(token,k)=>vars?.[k]??token);
+  function vocalError(message) {
+    switch (message) {
+      case '獨佔監聽尚未啟動或已中斷。': return vx('error.exclusive','獨佔監聽尚未啟動或已中斷。');
+      case '伴奏緩衝已滿。': return vx('error.buffer','伴奏緩衝已滿。');
+      case '伴奏傳送中斷，請重新開啟監聽。': return vx('error.music','伴奏傳送中斷，請重新開啟監聽。');
+      case '人聲引擎尚未啟動或已中斷': return vx('error.engine','人聲引擎尚未啟動或已中斷');
+      case '請先關閉獨佔監聽。': return vx('error.off','請先關閉獨佔監聽。');
+      case '請先開啟獨佔監聽。': return vx('error.on','請先開啟獨佔監聽。');
+      case '請重新選擇試聽輸出裝置。': return vx('error.out','請重新選擇試聽輸出裝置。');
+      case '試聽輸出和麥克風不能使用同一條虛擬線路。': return vx('error.cable','試聽輸出和麥克風不能使用同一條虛擬線路。');
+      case '請重新整理並選擇麥克風與耳機。': return vx('error.refresh','請重新整理並選擇麥克風與耳機。');
+      case '無法啟動獨佔監聽。': return vx('error.start','無法啟動獨佔監聽。');
+      case '無效的人聲引擎指令': return vx('error.bad','無效的人聲引擎指令');
+      case '請重新讀取要還原的場景。': return vx('error.restore','請重新讀取要還原的場景。');
+      case '請確認監聽模式，重新選擇麥克風與備援。': return vx('error.check','請確認監聽模式，重新選擇麥克風與備援。');
+      case '此版本未附 OBS 外掛安裝檔。': return vx('error.missing','此版本未附 OBS 外掛安裝檔。');
+      case '找不到 Windows 版聲嶼人聲外掛安裝檔。': return vx('error.win','找不到 Windows 版聲嶼人聲外掛安裝檔。');
+      case '引擎忙碌中': return vx('error.busy','引擎忙碌中');
+      case '輸入與監聽使用同一條虛擬線路會產生回授，請改選耳機。': return vx('mix.feedback','輸入與監聽使用同一條虛擬線路會產生回授，請改選耳機。');
+      default: return message;
+    }
+  }
   const host = window.electronVocal;
   if (!host) return;
   const lib = window.VocalLibrary, analysis = window.VocalAnalysis;
@@ -36,7 +59,8 @@
       queueAudition(current);
     } else if (!scenes.sameTone(scenes.snapshot().profile,live)) queueScene();
     render();
-    notice((dir==='undo'?'已復原':'已重做')+label+'。');
+    notice(dir==='undo'?vx('scene.undone','已復原{label}。',{label})
+      :vx('scene.redone','已重做{label}。',{label}));
   }
   function editingTone(key) {
     return key==='trial'?scenes.trialTone():draft[key];
@@ -54,7 +78,7 @@
     current=editingTone(slot);
     selected=-1;
     el('destination').value='';
-    if (!held) notice('試調音色 '+slot.toUpperCase()+'，調整會自動儲存，不改變目前輸出。');
+    if (!held) notice(vx('scene.editing','試調音色 {slot}，調整會自動儲存，不改變目前輸出。',{slot:slot.toUpperCase()}));
     render();
   }
   function forgetDraft() {
@@ -67,7 +91,10 @@
     current=live;
     selected=-1;
   }
-  const routeNames = {talk:'講話',sing:'唱歌'};
+  const routeNames = {
+    get talk() {return vx('scene.talk','講話');},
+    get sing() {return vx('scene.sing','唱歌');}
+  };
   const tones = window.VocalPresets.list.map(p=>lib.create(p.id));
   function fillPick(select, profile, groups, value, fallback) {
     const list=document.createDocumentFragment();
@@ -83,36 +110,36 @@
     const personal=profiles.findIndex(p=>p.name===profile.name && scenes.sameTone(p,profile));
     if (!value) value=personal>=0?'user:'+personal:stock?'stock:'+stock.id:'custom';
     if (value==='custom') {
-      const opt=new Option(fallback || profile.name+' · 已調整','custom');
+      const opt=new Option(fallback || lib.toneName(profile)+' · '+vx('scene.adjusted','已調整'),'custom');
       opt.disabled=true;
       list.prepend(opt);
     }
-    group('內建音色',tones.map(p=>['stock:'+p.id,p.name]));
-    group('個人預設',profiles.map((p,i)=>['user:'+i,p.name]));
+    group(vx('scene.stock','內建音色'),tones.map(p=>['stock:'+p.id,lib.toneName(p)]));
+    group(vx('scene.personal','個人預設'),profiles.map((p,i)=>['user:'+i,p.name]));
     select.replaceChildren(list);
     select.value=value;
     select.title=select.selectedOptions[0]?.textContent || '';
   }
   function renderPicks() {
     const {global,talk,sing,slots,links}=scenes.choices();
-    const ab=['a','b'].map(id=>[id,'音色 '+id.toUpperCase()+' · '+slots[id].name]);
+    const ab=['a','b'].map(id=>[id,vx('scene.slot','音色 {slot}',{slot:id.toUpperCase()})+' · '+lib.toneName(slots[id])]);
     for (const role of ['talk','sing']) {
       const s=el(role), ref=links[role], profile=role==='talk'?talk:sing;
       const pending=ref && scenes.pending(ref).includes(role);
-      const groups=[['試調音色',ab]];
-      if (role==='sing') groups.push(['預設規則',[['global','沿用全域 · '+global.name]]]);
+      const groups=[[vx('scene.trialPreset','試調音色'),ab]];
+      if (role==='sing') groups.push([vx('scene.rules','預設規則'),[['global',vx('scene.useGlobal','沿用全域')+' · '+lib.toneName(global)]]]);
       fillPick(s,profile || global,groups,pending?'custom':!profile?'global':ref,
-        pending?'音色 '+ref.toUpperCase()+' · '+profile.name+'（更新前）':'');
+        pending?vx('scene.pending','音色 {slot} · {name}（更新前）',{slot:ref.toUpperCase(),name:lib.toneName(profile)}):'');
     }
     for (const id of ['a','b']) {
-      fillPick(el('pick-'+id),slots[id],[['從目前複製',[['live',live.name+' · 目前音色']]]]);
+      fillPick(el('pick-'+id),slots[id],[[vx('scene.copyFrom','從目前複製'),[['live',lib.toneName(live)+' · '+vx('scene.current','目前音色')]]]]);
     }
   }
   function picked(value) {
     if (value==='live') return lib.clean(live);
     const p=value.startsWith('user:') ? profiles[Number(value.slice(5))] :
       tones.find(item=>'stock:'+item.id===value);
-    if (!p) throw Error('音色已變更，請重新選擇。');
+    if (!p) throw Error(vx('scene.changed','音色已變更，請重新選擇。'));
     return lib.clean({...p,gain:live.gain});
   }
   function assignRole(role, value) {
@@ -121,9 +148,9 @@
     const s=scenes.snapshot();
     if (s.scope===role) queueScene();
     render();
-    const info=!s.auto?'勾選「自動切換」後生效。':role==='sing' && s.bound?
-      '這首歌有指定音色，會優先使用。':'';
-    notice('已設定'+routeNames[role]+'音色。'+info);
+    const info=!s.auto?vx('scene.autoEnable','勾選「自動切換」後生效。'):role==='sing' && s.bound?
+      vx('scene.priority','這首歌有指定音色，會優先使用。'):'';
+    notice((vx('scene.assigned','已設定{role}音色。',{role:routeNames[role]}) + info).trim());
   }
   for (const role of ['talk','sing']) el(role).onchange=event=>{
     const value=event.target.value;
@@ -139,17 +166,17 @@
   };
   el('exit-edit').onclick=()=>run(async()=>{
     await clearTake();
-    notice('已結束試調，保留音色 A 和 B。');
+    notice(vx('scene.finish','已結束試調，保留音色 A 和 B。'));
   });
   function paintScene() {
     const s=scenes.snapshot();
-    const label=s.role==='talk'?'講話':s.role==='sing'?'演唱':'全域';
+    const label=s.role==='talk'?vx('scene.talk','講話'):s.role==='sing'?vx('scene.singing','演唱'):vx('scene.global','全域');
     el('auto').checked=s.auto;
     el('role').hidden=!s.auto;
     el('role').value=s.manual;
     for (const key of ['talk','sing']) el(key).parentElement.toggleAttribute('data-current',s.scope===key);
-    el('follow').textContent=(sceneFailed?'切換失敗 · ':appliedScope!==s.scope?'切換中 · ':'')+(sceneFailed?'仍使用':label)+
-      (!sceneFailed && s.scope.startsWith('song:')?' · 單曲':'')+' · '+live.name;
+    const status=sceneFailed?vx('scene.switchFail','切換失敗 · 仍使用'):(appliedScope!==s.scope?vx('scene.switching','切換中')+' · ':'')+label;
+    el('follow').textContent=status+(!sceneFailed && s.scope.startsWith('song:')?' · '+vx('scene.song','單曲'):'')+' · '+lib.toneName(live);
     el('follow').title=el('follow').textContent;
     if (s.auto || scenes.hasSettings()) el('quick-label').hidden=false;
     el('quick-role').value=s.auto?s.manual:'global';
@@ -164,23 +191,24 @@
     const scratch=draft && slot==='trial';
     const targets=draft && !scratch?scenes.pending(slot).map(k=>routeNames[k]):[];
     const name=slot.toUpperCase();
-    el('draft').textContent=scratch?'暫存試調 · 未寫入 A／B':
-      draft?'已存入 '+name+(targets.length?' · 尚未更新':' · 試調中'):'';
-    el('exit-edit').textContent=held?'清除錄音並結束':'結束試調';
+    el('draft').textContent=scratch?vx('scene.scratch','暫存試調 · 未寫入 A／B'):
+      draft?vx('scene.savedSlot','已存入 {slot}',{slot:name})+' · '+(targets.length?vx('scene.notUpdated','尚未更新'):vx('scene.draft','試調中')):'';
+    el('exit-edit').textContent=held?vx('scene.clearExit','清除錄音並結束'):vx('scene.exit','結束試調');
     const dest=el('destination');
     dest.hidden=!!targets.length;
     for (const id of ['a','b']) dest.querySelector('[value="'+id+'"]').hidden=!scratch;
     const to=dest.value;
     el('use').disabled=appliedScope!==s.scope || sceneFailed || (!targets.length && !to);
-    const labelTo={...routeNames,global:'全域',a:'音色 A',b:'音色 B'};
-    el('use').textContent=targets.length?'更新'+targets.join('和'):to?'套用到'+labelTo[to]:'套用';
+    const labelTo={...routeNames,global:vx('scene.global','全域'),a:vx('scene.slot','音色 {slot}',{slot:'A'}),b:vx('scene.slot','音色 {slot}',{slot:'B'})};
+    el('use').textContent=targets.length?vx('scene.update','更新{role}',{role:targets.join(vx('scene.and','和'))})
+      :to?vx('scene.applyTo','套用到{target}',{target:labelTo[to]}):vx('scene.apply','套用');
     el('copy-ab').hidden=!!scratch;
-    el('copy-ab').textContent='複製到 '+(slot==='a'?'B':'A');
+    el('copy-ab').textContent=vx('scene.copyTo','複製到 {slot}',{slot:slot==='a'?'B':'A'});
     for (const id of ['a','b']) el('slot-'+id).setAttribute('aria-pressed',String(!!draft && slot===id));
   }
   // The mixer owns no timers that inspect player position. Collapse commands
   // during quick transport changes. If IPC is occupied always apply the latest.
-  const editInterrupted='音色剛切換，請在新音色上重新調整。';
+  const editInterrupted=()=>vx('scene.interrupted','音色剛切換，請在新音色上重新調整。');
   let sceneTimer;
   function queueScene() {
     pendingScene=true;
@@ -204,7 +232,7 @@
         if (running) await sendProfile(live).catch(()=>stop());
         sceneFailed=true;
         paintScene();
-        throw Error('未能切換音色，請確認目前輸出。'+err.message);
+        throw Error(vx('scene.switchError','未能切換音色，請確認目前輸出。')+err.message);
       }
       appliedScope=s.scope;
       if (held && scenes.sameTone(scenes.trialTone(),live) && !scenes.history('trial').undo) {
@@ -216,8 +244,8 @@
       if (!draft) {current=live;selected=-1;}
       resetCalibration();
       render();
-      const retry=el('notice').textContent===editInterrupted;
-      notice('已切換至「'+live.name+'」。'+(retry?'請重新調整剛才的參數。':''));
+      const retry=el('notice').textContent===editInterrupted();
+      notice((vx('scene.switched','已切換至「{name}」。',{name:lib.toneName(live)}) + (retry?vx('scene.retry','請重新調整剛才的參數。'):'')).trim());
     });
   }
   scenes.subscribe((s,changed)=>{
@@ -225,19 +253,19 @@
     paintScene();
   });
   function showHotkeys() {
-    const names={talk:'講話',sing:'唱歌',auto:'跟隨'};
+    const names={talk:vx('scene.talk','講話'),sing:vx('scene.sing','唱歌'),auto:vx('scene.follow','跟隨')};
     const shown=[];
     for (const [key,name] of Object.entries(names)) {
       const binding=window.AppHotkeys?.getBindingLabel?.('vocal-'+key);
       if (binding) shown.push(name+' '+binding);
     }
-    el('shortcuts').textContent=shown.join('　') || '切換快捷鍵可在「設定 → 快捷鍵」指定';
+    el('shortcuts').textContent=shown.join('　') || vx('scene.hotkeys','切換快捷鍵可在「設定 → 快捷鍵」指定');
   }
   function switchRole(value) {
     if (!['auto','talk','sing','global'].includes(value)) return;
     if (temporary || sampling || recovery.kind==='mic') {
       paintScene();
-      const message='請等試聽、校準或麥克風重連完成再切換。';
+      const message=vx('scene.wait','請等試聽、校準或麥克風重連完成再切換。');
       if (desk.open) notice(message); else window.AppShared?.showToast?.(message);
       return;
     }
@@ -245,8 +273,9 @@
     else scenes.switchRole(value);
     el('destination').value='';
     paintScene();
-    const name={auto:'跟隨歌曲',talk:'固定講話',sing:'固定演唱',global:'全域音色'}[value];
-    const hint=name+(value==='talk'||value==='sing'?' · 本次使用':'')+' · '+scenes.snapshot().profile.name;
+    const name={auto:vx('scene.auto','跟隨歌曲'),talk:vx('scene.holdTalk','固定講話'),
+      sing:vx('scene.holdSing','固定演唱'),global:vx('scene.globalPreset','全域音色')}[value];
+    const hint=name+(value==='talk'||value==='sing'?' · '+vx('scene.session','本次使用'):'')+' · '+lib.toneName(scenes.snapshot().profile);
     if (desk.open) notice(hint);
     else window.AppShared?.showToast?.(hint);
   }
@@ -260,28 +289,37 @@
     if (songKey!==id) {songKey=id;songSource='';}
     const source=el('song-pick');
     el('song-source').hidden=el('song-hint').hidden=!id;
-    el('song-name').textContent=id?s.track.title:'載入歌曲後可指定演唱音色。';
+    el('song-name').textContent=id?s.track.title:vx('scene.loadSong','載入歌曲後可指定演唱音色。');
     el('unbind').hidden=!s.bound;
     el('unbind').disabled=!!draft;
     el('bind').disabled=true;
-    if (!id) return;
+    if (!id) {
+      el('bind').textContent=vx('ui.bind','設為這首歌的音色');
+      el('song-hint').textContent='';
+      source.replaceChildren();
+      source.removeAttribute('title');
+      return;
+    }
     const bound=scenes.songTone();
     const {sing,global,slots}=scenes.choices();
     const base=sing || global;
     // Never copy the currently active talk voice or a draft to a song.
     const saved=!!bound && !songSource;
-    fillPick(source,base,[['演唱音色',[['sing','一般唱歌 · '+base.name],
-      ['a','音色 A · '+slots.a.name],['b','音色 B · '+slots.b.name]]]],saved?'custom':songSource || 'sing',
-      saved?'單曲 · '+bound.name:'');
+    fillPick(source,base,[[vx('scene.songVoice','演唱音色'),[['sing',vx('scene.normal','一般唱歌')+' · '+lib.toneName(base)],
+      ['a',vx('scene.slot','音色 {slot}',{slot:'A'})+' · '+lib.toneName(slots.a)],
+      ['b',vx('scene.slot','音色 {slot}',{slot:'B'})+' · '+lib.toneName(slots.b)]]]],saved?'custom':songSource || 'sing',
+      saved?vx('scene.song','單曲')+' · '+lib.toneName(bound):'');
     if (!source.value) {songSource='';source.value='sing';}
     source.disabled=!!draft;
     const chosen=saved?bound:songVoice(source.value);
     const same=bound && scenes.sameTone(chosen,bound);
     el('bind').disabled=!!draft || !!same;
-    el('bind').textContent=bound?'更新單曲':'指定單曲';
-    el('song-hint').textContent=draft?'先結束試調，再指定單曲音色。':
-      (bound?'目前用「'+bound.name+'」'+(same?'':' → 「'+chosen.name+'」'):'將使用「'+chosen.name+'」')+
-      (!s.auto?' · 自動切換已關閉':s.role==='sing'&&!same?' · 立即生效':'');
+    el('bind').textContent=bound?vx('scene.updateSong','更新單曲'):vx('scene.assignSong','指定單曲');
+    el('song-hint').textContent=draft?vx('scene.finishFirst','先結束試調，再指定單曲音色。'):
+      (bound?vx('scene.songNow','目前用「{name}」',{name:lib.toneName(bound)})
+        +(same?'':' → '+vx('scene.quoted','「{name}」',{name:lib.toneName(chosen)}))
+        :vx('scene.songNext','將使用「{name}」',{name:lib.toneName(chosen)}))+
+      (!s.auto?' · '+vx('scene.autoOff','自動切換已關閉'):s.role==='sing'&&!same?' · '+vx('scene.immediate','立即生效'):'');
   }
   function songVoice(value) {
     const {sing,global,slots}=scenes.choices();
@@ -295,13 +333,14 @@
     songSource='';
     scenes.bind(next,false);
     if (s.role==='sing') queueScene();
-    notice('單曲已指定「'+next.name+'」。'+(!s.auto?'開啟自動切換後生效。':s.role==='talk'?'唱歌時生效。':''));
+    notice((vx('scene.bound','單曲已指定「{name}」。',{name:lib.toneName(next)})
+      + (!s.auto?vx('scene.enableToUse','開啟自動切換後生效。'):s.role==='talk'?vx('scene.whenSinging','唱歌時生效。'):'')).trim());
   });
   el('unbind').onclick=()=>run(()=>{
     if (draft) return;
     songSource='';
     scenes.unbind();
-    notice('已解除單曲音色。');
+    notice(vx('scene.unbound','已解除單曲音色。'));
   });
   for (const mode of ['quick','simple','pro']) el('mode-'+mode).onclick=()=>{
     scenes.mode(mode);
@@ -319,7 +358,7 @@
     scenes.setSlot(other,current);
     switchSlot(other);
     queueAudition(current);
-    notice('已複製到音色 '+other.toUpperCase()+'。');
+    notice(vx('scene.copied','已複製到音色 {slot}。',{slot:other.toUpperCase()}));
   };
   el('destination').onchange=paintScene;
   el('use').onclick=()=>run(async()=>{
@@ -329,24 +368,24 @@
     if (roles.length) {
       scenes.publish(slot);
       if (roles.includes(scenes.snapshot().scope)) queueScene();
-      notice('已更新'+roles.map(k=>routeNames[k]).join('和')+'音色。');
+      notice(vx('scene.updated','已更新{role}音色。',{role:roles.map(k=>routeNames[k]).join(vx('scene.and','和'))}));
     } else if (to==='talk' || to==='sing') {
       if (slot==='trial') {
         scenes.assign(to,current);
         if (scenes.snapshot().scope===to) queueScene();
-        notice('已設定'+routeNames[to]+'音色。'+(scenes.snapshot().auto?'':'勾選「自動切換」後生效。'));
+        notice((vx('scene.assigned','已設定{role}音色。',{role:routeNames[to]}) + (scenes.snapshot().auto?'':vx('scene.autoEnable','勾選「自動切換」後生效。'))).trim());
       } else assignRole(to,slot);
     } else if (slot==='trial' && (to==='a'||to==='b')) {
       scenes.setSlot(to,current);
       draft[to]=lib.clean(current);
       switchSlot(to);
       queueAudition(current);
-      notice('已存入音色 '+to.toUpperCase()+'，直播音色不變。');
+      notice(vx('scene.saved','已存入音色 {slot}，直播音色不變。',{slot:to.toUpperCase()}));
     } else if (to==='global') {
       const p=lib.clean({...current,gain:live.gain});
       scenes.update(p,'global');
       if (!scenes.sameTone(scenes.snapshot().profile,live)) queueScene();
-      notice('全域音色已更新為「'+p.name+'」。');
+      notice(vx('scene.globalChanged','全域音色已更新為「{name}」。',{name:lib.toneName(p)}));
     } else return;
     if (!held) forgetDraft();
     render();
@@ -362,7 +401,7 @@
       b.title=h[dir]?b.textContent+' · '+h[dir]:'';
     }
     el('range-gain').disabled=!!draft;
-    el('gain').title=draft?'輸入增益由麥克風共用，結束試調後可調整。':'';
+    el('gain').title=draft?vx('scene.gain','輸入增益由麥克風共用，結束試調後可調整。'):'';
     el('cal').disabled ||= !!draft;
     el('dry').disabled ||= !!draft;
     el('listen').disabled ||= held || !!audition;
@@ -377,19 +416,19 @@
     el('notice').textContent = text;
     el('notice').toggleAttribute('data-error',error);
   }
-  const messages = {
-    unsupported: '目前僅支援 Windows 桌面版。',
-    engine_missing: '未安裝人聲引擎，請使用含混音元件的桌面版。',
-    device_error: '無法開啟裝置，請確認裝置與系統音訊權限。',
-    forbidden: '請從聲嶼桌面主視窗操作。',
-    timeout: '人聲引擎未回應，請停止後重新啟動。'
-  };
+  const messages = () => ({
+    unsupported: vx('scene.unsupported','目前僅支援 Windows 桌面版。'),
+    engine_missing: vx('scene.missing','未安裝人聲引擎，請使用含混音元件的桌面版。'),
+    device_error: vx('scene.device','無法開啟裝置，請確認裝置與系統音訊權限。'),
+    forbidden: vx('scene.forbidden','請從聲嶼桌面主視窗操作。'),
+    timeout: vx('scene.timeout','人聲引擎未回應，請停止後重新啟動。')
+  });
   async function call(cmd,args = {}) {
     const reply = await host.invoke(cmd,args);
     if (!reply?.ok) {
       const err = reply?.error;
-      if (exclusive && err?.code === 'device_error') throw Error(err.message || '無法獨佔裝置，請使用一般監聽。');
-      throw Object.assign(Error(messages[err?.code] || err?.message || '引擎未連線'),{code:err?.code});
+      if (exclusive && err?.code === 'device_error') throw Error((err.message && vocalError(err.message)) || vx('scene.exclusiveError','無法獨佔裝置，請使用一般監聽。'));
+      throw Object.assign(Error(messages()[err?.code] || (err?.message && vocalError(err.message)) || vx('scene.offline','引擎未連線')),{code:err?.code});
     }
     return reply.result;
   }
@@ -411,45 +450,70 @@
         recovery.cancel();
         await call('stop_monitor');
       }
-      notice('已取消自動重連。');
+      notice(vx('scene.retryCancel','已取消自動重連。'));
     });
   }
-  function state(label) {
-    if (exclusive && running) label = '獨佔監聽 · ' + label;
-    if (el('state').textContent === label) return;
+  const stateLabels = {
+    idle:()=>vx('ui.idle','尚未啟動'),
+    wait:()=>vx('mix.wait','等待 OBS'),
+    released:()=>vx('mix.released','麥克風已釋放'),
+    releasing:()=>vx('mix.releasing','正在釋放麥克風'),
+    lost:()=>vx('mix.lost','麥克風中斷'),
+    retry:()=>vx('mix.retry','麥克風重連中'),
+    noObs:()=>vx('mix.noObs','尚未連接 OBS'),
+    mismatch:()=>vx('mix.mismatch','取樣率不同'),
+    muted:()=>vx('mix.muted','已靜音'),
+    backup:()=>vx('mix.backup','備援中'),
+    stable:()=>vx('mix.stable','等待穩定'),
+    pause:()=>vx('mix.pause','等待停頓'),
+    bypass:()=>vx('mix.bypass','原音比較中'),
+    active:()=>vx('mix.active','處理中'),
+    locked:()=>vx('mix.locked','已鎖定備援'),
+    unsent:()=>vx('mix.unsent','未傳送'),
+    noBackup:()=>vx('mix.noBackup','未設定備援'),
+    previewing:()=>vx('mix.previewing','試聽中')
+  };
+  let stateKey='idle';
+  function state(key,force=false) {
+    stateKey=key;
+    let label=stateLabels[key]();
+    if (exclusive && running) label = vx('scene.exclusive','獨佔監聽') + ' · ' + label;
+    if (el('state').textContent === label && entry.hasAttribute('data-running')===running && !force) return;
     el('state').textContent = label;
     el('state').toggleAttribute('data-active',running);
     entry.toggleAttribute('data-running',running);
     if (running && !temporary) el('quick-label').hidden=false;
-    const text = running ? '人聲混音 · ' + label : '人聲混音';
+    const text = vx('scene.mixer','人聲混音') + (running ? ' · ' + label : '');
     if (entry.firstChild?.nodeType === 3) entry.firstChild.nodeValue = text;
   }
   function sync() {
     const reconnecting = !!recovery.kind;
     for (const id of ['mic','refresh']) el(id).disabled = running || busy;
-    el('start').textContent = running ? (exclusive ? '停止獨佔監聽' : '停止引擎') : '啟動引擎';
+    el('start').textContent = running ? (exclusive ? vx('scene.stopExclusive','停止獨佔監聽') : vx('scene.stop','停止引擎')) : vx('scene.start','啟動引擎');
     desk.toggleAttribute('data-exclusive',!!exclusive);
     el('exclusive').hidden = !!exclusive;
     el('exclusive').disabled = busy || running || !el('mic').value || !el('out').value;
-    el('exclusive-hint').textContent = exclusive ? '獨佔中 · 監聽只使用原音，伴奏音量跟隨播放器。'
-      : running ? '切換至獨佔前，請先停止引擎。' : '請戴上耳機，選好麥克風和耳機後再開啟。';
+    el('exclusive-hint').textContent = exclusive ? vx('scene.exclusiveActive','獨佔中 · 監聽只使用原音，伴奏音量跟隨播放器。')
+      : running ? vx('scene.stopFirst','切換至獨佔前，請先停止引擎。') : vx('scene.headphones','請戴上耳機，選好麥克風和耳機後再開啟。');
     for (const key of ['processed','wet']) el('range-'+key).parentElement.hidden = !!exclusive;
     el('start').disabled = busy || temporary || (!running && !el('mic').value);
-    el('arm').textContent = armed ? (exclusive ? '停止傳送' : '切回備援') : (exclusive ? '送混音到 OBS' : '送到 OBS');
-    el('dry').title = armed ? '原音比較會同步影響 OBS 輸出' : '暫時略過音色效果，保留安全限幅';
+    el('arm').textContent = armed ? (exclusive ? vx('scene.stopSend','停止傳送') : vx('scene.fallback','切回備援'))
+      : (exclusive ? vx('scene.sendMix','送混音到 OBS') : vx('scene.send','送到 OBS'));
+    el('dry').title = armed ? vx('scene.bypassWarn','原音比較會同步影響 OBS 輸出') : vx('scene.bypassHint','暫時略過音色效果，保留安全限幅');
     el('arm').disabled = busy || temporary || !running || recovery.kind === 'mic' || (!armed && !linked) || !!sampling;
     if (!preview) el('audition').removeAttribute('data-active');
     el('playback').hidden = !held || !!exclusive || listening;
     el('preview-out').disabled = busy || preview;
     el('cal').disabled = busy || !running || armed || preview || recovery.kind === 'mic';
-    el('cal').textContent = sampling ? '取消校準' : '自動校準';
+    el('cal').textContent = sampling ? vx('scene.cancelCal','取消校準') : vx('scene.calibrate','自動校準');
     el('apply').hidden = !advice?.ok;
     el('dry').disabled = !running || busy || !!sampling || preview || recovery.kind === 'mic';
     el('dry').setAttribute('aria-pressed',String(dry));
-    el('dry').textContent = dry ? '恢復效果' : '直播旁通';
+    el('dry').textContent = dry ? vx('scene.restore','恢復效果') : vx('scene.bypass','直播旁通');
     el('out').disabled = !!exclusive || listening || busy || reconnecting;
     el('listen').disabled = busy || temporary || !running || recovery.kind === 'mic' || (!listening && !el('out').value);
-    el('listen').textContent = recovery.kind === 'phones' ? '取消重連' : listening ? '停止監聽' : '開啟監聽';
+    el('listen').textContent = recovery.kind === 'phones' ? vx('scene.cancelReconnect','取消重連')
+      : listening ? vx('scene.stopMonitor','停止監聽') : vx('scene.monitor','開啟監聽');
     if (!listening || exclusive) el('latency').hidden = true;
     for (const id of ['update','remove']) el(id).disabled = selected < 0;
     el('mix').inert = reconnecting;
@@ -483,9 +547,9 @@
     if (desk.dataset.mode==='pro') editor.draw(current,held,!!draft);
     for (const button of el('stock').children)
       button.setAttribute('aria-pressed',String(selected < 0 && current.id === button.dataset.id));
-    el('name').textContent = current.name;
-    el('desc').textContent = lib.chain(current).description;
-    el('user').replaceChildren(new Option(profiles.length ? '選擇我的預設' : '尚無個人預設',''));
+    el('name').textContent = selected >= 0 ? current.name : lib.toneName(current);
+    el('desc').textContent = lib.toneDescription(current);
+    el('user').replaceChildren(new Option(profiles.length ? vx('scene.chooseMine','選擇我的預設') : vx('scene.none','尚無個人預設'),''));
     profiles.forEach((profile,i) => el('user').add(new Option(profile.name,String(i))));
     el('user').value = selected < 0 ? '' : String(selected);
     const actual = {...lib.ranges(current),...lib.details(current)};
@@ -494,10 +558,25 @@
     }
     sync();
   }
+  function refreshSceneLocale() {
+    for (const button of el('stock').children) {
+      const tone=tones.find(p=>p.id===button.dataset.id);
+      if (tone) button.textContent=lib.toneName(tone);
+    }
+    showHotkeys();
+    render();
+  }
   function resetCalibration() {
     sampling = advice = null;
-    el('cal-note').textContent = armed ? '切回備援後可校準。' : '先安靜 2 秒，再用平常音量唱 6 秒。';
+    paintCalibration();
     sync();
+  }
+  function paintCalibration() {
+    if (advice) {
+      el('cal-note').textContent = advice.ok ? vx('mix.advice','增益 {gain} dB · 壓縮 +{comp} dB · 噪音門 {gate}',{gain:advice.inputGainDb,comp:advice.compression,gate:advice.gate?.enabled ? advice.gate.thresholdDb+' dB' : vx('mix.off','關閉')}) : advice.reason;
+      return;
+    }
+    el('cal-note').textContent = armed ? vx('scene.calWait','切回備援後可校準。') : vx('scene.calHint','先安靜 2 秒，再用平常音量唱 6 秒。');
   }
   async function sendProfile(next) {
     await call('apply_preset',{preset:lib.chain(next)});
@@ -511,7 +590,7 @@
       storeEdit(current);
       queueAudition(current);
       selected=index;
-      notice(slot==='trial'?'試調只供本次比較，套用後才會保留。':'音色 '+slot.toUpperCase()+' 已儲存。試調不會改變目前輸出。');
+      notice(slot==='trial'?vx('scene.temporary','試調只供本次比較，套用後才會保留。'):vx('scene.draftSaved','音色 {slot} 已儲存。試調不會改變目前輸出。',{slot:slot.toUpperCase()}));
       return render();
     }
     // Binding a song or switching roles changes the edit destination immediately.
@@ -520,7 +599,7 @@
     // A relative edit belongs to the tone the user saw. A complete preset
     // selected after a song binding intentionally targets the new scope.
     if (!absolute && (target.scope!==appliedScope || !scenes.sameTone(target.profile,live))) {
-      notice(editInterrupted);
+      notice(editInterrupted());
       return render();
     }
     try {
@@ -531,7 +610,7 @@
       scenes.update(live,target.scope);
       selected = index;
       resetCalibration();
-      notice(running ? '已套用「' + current.name + '」' : '啟動引擎後套用音色。');
+      notice(running ? vx('scene.applied','已套用「{name}」',{name:lib.toneName(current)}) : vx('scene.whenStarted','啟動引擎後套用音色。'));
     } catch (err) {
       if (running && !temporary) await sendProfile(live).catch(() => stop());
       throw err;
@@ -541,18 +620,24 @@
     const b = document.createElement('button');
     b.className = 'btn btn-ghost';
     b.dataset.id = p.id;
-    b.textContent = p.name;
+    b.textContent = lib.toneName(p);
     b.onclick = () => run(() => choose(lib.create(p.id,current.gain),-1,{absolute:true}));
     el('stock').append(b);
   }
   // A shared scale keeps thumb positions comparable across presets, even
   // where the safe relative adjustment limits differ.
   const limits = window.VocalPresets.list.map(p=>lib.ranges(lib.create(p.id)));
+  const localLabels = [];
   function addRange(group,key,name,min,max,unit) {
     const row = document.createElement('label'), slider = document.createElement('input'), value = document.createElement('output');
     row.className = 'vx-control';
     Object.assign(slider,{type:'range',id:'vx-range-'+key,min,max,step:1});
-    slider.setAttribute('aria-label',name);
+    localLabels.push(()=>{
+      const text=name();
+      row.firstChild.nodeValue=text;
+      slider.setAttribute('aria-label',text);
+      if (track) row.title=hints[key]();
+    });
     const track = group==='knobs' ? document.createElement('span') : null;
     if (track) {
       track.className = 'vx-track';
@@ -561,8 +646,8 @@
     const lo = track && (Object.hasOwn(lib.fields,key)?Math.min(...limits.map(p=>p[key].min)):min);
     const hi = track && (Object.hasOwn(lib.fields,key)?Math.max(...limits.map(p=>p[key].max)):max);
     if (track) {
-      row.title=hints[key];
-      slider.onfocus=row.onpointerenter=()=>{el('tips').textContent=hints[key];};
+      row.title=hints[key]();
+      slider.onfocus=row.onpointerenter=()=>{el('tips').textContent=hints[key]();};
     }
     controls[key] = (n,range) => {
       if (range) {
@@ -606,7 +691,7 @@
               scenes.setGain(n);
               current=live={...live,gain:n};
               resetCalibration();
-              notice('已調整共用輸入增益。');
+              notice(vx('mix.gainChanged','已調整共用輸入增益。'));
             } finally { render(); }
             return;
           }
@@ -614,31 +699,33 @@
         }
       });
     };
-    row.append(name,track || slider,value);
+    row.append(name(),track || slider,value);
+    slider.setAttribute('aria-label',name());
     el(group).append(row);
   }
   const hints = {
-    tone:'亮度提高會讓高音更明亮。',body:'厚度提高會讓低音更飽滿。',compression:'門檻越低，大小聲差距越小。',
-    space:'殘響量越高，尾音越明顯。',echo:'回音增加重複的聲音。',trim:'音量補償可平衡切換音色時的音量。',
-    clarity:'提高清晰度讓咬字更突出。',size:'空間越大，反射聽起來越遠。請搭配殘響。',
-    deess:'減少刺耳的齒音，設為零可關閉。',noise:'減少持續的環境噪音，會增加送出延遲。'
+    tone:()=>vx('mix.toneHelp','亮度提高會讓高音更明亮。'),body:()=>vx('mix.bodyHelp','厚度提高會讓低音更飽滿。'),compression:()=>vx('mix.compressionHelp','門檻越低，大小聲差距越小。'),
+    space:()=>vx('mix.spaceHelp','殘響量越高，尾音越明顯。'),echo:()=>vx('mix.echoHelp','回音增加重複的聲音。'),trim:()=>vx('mix.trimHelp','音量補償可平衡切換音色時的音量。'),
+    clarity:()=>vx('mix.clarityHelp','提高清晰度讓咬字更突出。'),size:()=>vx('mix.sizeHelp','空間越大，反射聽起來越遠。請搭配殘響。'),
+    deess:()=>vx('mix.deessHelp','減少刺耳的齒音，設為零可關閉。'),noise:()=>vx('mix.noiseHelp','減少持續的環境噪音，會增加送出延遲。')
   };
-  const labels = {tone:'亮度',body:'厚度',compression:'壓縮門檻',space:'殘響',echo:'回音',trim:'音量補償'};
+  const labels = {tone:()=>vx('mix.tone','亮度'),body:()=>vx('mix.body','厚度'),compression:()=>vx('mix.compression','壓縮門檻'),space:()=>vx('mix.space','殘響'),echo:()=>vx('mix.echo','回音'),trim:()=>vx('mix.trim','音量補償')};
   for (const [k,max] of Object.entries(lib.fields))
     addRange('knobs',k,labels[k],-max,max,['space','echo'].includes(k) ? '%' : ' dB');
-  for (const [k,label,unit] of [['clarity','清晰度',' dB'],['size','空間大小',' ms'],['deess','齒音抑制',' dB'],['noise','降噪',' dB']]) {
+  for (const [k,label,unit] of [['clarity',()=>vx('mix.clarity','清晰度'),' dB'],['size',()=>vx('mix.size','空間大小'),' ms'],['deess',()=>vx('mix.deess','齒音抑制'),' dB'],['noise',()=>vx('mix.noise','降噪'),' dB']]) {
     const {min,max}=lib.details(current)[k];
     addRange('knobs',k,label,min,max,unit);
   }
-  addRange('gain','gain','輸入增益',-24,12,' dB');
-  for (const [k,label] of Object.entries({dry:'原音',processed:'處理後',wet:'純效果'}))
+  addRange('gain','gain',()=>vx('mix.gain','輸入增益'),-24,12,' dB');
+  for (const [k,label] of Object.entries({dry:()=>vx('ui.dry','原音'),processed:()=>vx('mix.processed','處理後'),wet:()=>vx('mix.wet','純效果')}))
     addRange('mix',k,label,0,100,'%');
-  const meters = ['輸入','人聲','伴奏'].map(name => {
+  const meters = [()=>vx('mix.input','輸入'),()=>vx('ui.voice','人聲'),()=>vx('mix.backing','伴奏')].map(name => {
     const row = document.createElement('div'), bar = document.createElement('span');
     const fill = document.createElement('i'), text = document.createElement('output');
     row.className = 'vx-meter';
     bar.append(fill);
-    row.append(name,bar,text);
+    row.append(name(),bar,text);
+    localLabels.push(()=>{row.firstChild.nodeValue=name();});
     el('levels').append(row);
     return db => {
       fill.style.width = Math.min(100,Math.max(0,((db ?? -60)+60)*100/60)) + '%';
@@ -651,7 +738,7 @@
     meters[0](m?.inputPeakDb);
     meters[1](m?.outputPeakDb);
     meters[2](b?.backingDb);
-    el('advice').textContent = b?.reason || '啟動引擎並播放歌曲後可比較峰值。';
+    el('advice').textContent = b?.reason || vx('mix.compare','啟動引擎並播放歌曲後可比較峰值。');
   }
   function measure(m) {
     if (!sampling) return;
@@ -660,13 +747,12 @@
       const t = (performance.now()-sampling.start)/1000;
       if (t<8) {
         sampling[t<2?'quiet':'voice'].push(m);
-        el('cal-note').textContent = t<2 ? '保持安靜 · '+Math.ceil(2-t)+' 秒' : '請持續唱幾句 · '+Math.ceil(8-t)+' 秒';
+        el('cal-note').textContent = t<2 ? vx('mix.quiet','保持安靜 · {n} 秒',{n:Math.ceil(2-t)}) : vx('mix.sing','請持續唱幾句 · {n} 秒',{n:Math.ceil(8-t)});
         return;
       }
       advice = analysis.calibrate(sampling.quiet,sampling.voice);
       sampling = null;
-      el('cal-note').textContent = advice.ok ? '增益 '+advice.inputGainDb+' dB · 壓縮 +'+advice.compression+' dB · 噪音門 '+
-        (advice.gate?.enabled ? advice.gate.thresholdDb+' dB' : '關閉') : advice.reason;
+      paintCalibration();
       sync();
     }
   }
@@ -675,38 +761,43 @@
     resetCalibration();
     if (!cancel) {
       sampling = {quiet:[],voice:[]};
-      el('cal-note').textContent = '保持安靜 · 2 秒';
+      el('cal-note').textContent = vx('mix.quiet','保持安靜 · {n} 秒',{n:2});
       sync();
     }
   };
   el('apply').onclick = () => run(() => choose({...current, gain:advice.inputGainDb,gate:advice.gate,
     knobs:{...current.knobs,compression:advice.compression}},selected,{changeGain:true}));
+  let deviceList;
   function devices(select,items,empty) {
     const before = select.value;
     select.replaceChildren(new Option(empty,''));
-    for (const d of items || []) if (d.id) select.add(new Option(d.name + (d.isDefault ? '（預設）' : ''),d.id));
+    for (const d of items || []) if (d.id) select.add(new Option(d.name + (d.isDefault ? vx('mix.default','（預設）') : ''),d.id));
     select.value = [...select.options].some(o => o.value === before) ? before : '';
   }
   async function refresh() {
-    notice('正在尋找音訊裝置…');
+    notice(vx('mix.search','正在尋找音訊裝置…'));
     const {channel} = await call('open');
     const list = await call('list_devices');
-    devices(el('mic'),list.inputs,'選擇麥克風');
-    devices(el('out'),list.outputs,'選擇耳機');
+    deviceList=list;
+    populateDevices(list);
     const playback = el('preview-out');
-    const previous = playback.value;
-    devices(playback,list.outputs,'選擇試聽裝置');
-    if (!previous) playback.value = list.outputs.find(d=>d.isDefault)?.id || '';
+    if (!playback.value) playback.value = list.outputs.find(d=>d.isDefault)?.id || '';
     scanned = true;
-    notice('OBS 引擎頻道 '+channel+'。請先做「開播檢查」。');
+    notice(vx('mix.channel','OBS 引擎頻道 {channel}。請先做「開播檢查」。',{channel}));
+  }
+  function populateDevices(list) {
+    devices(el('mic'),list.inputs,vx('mix.chooseMic','選擇麥克風'));
+    devices(el('out'),list.outputs,vx('mix.chooseOut','選擇耳機'));
+    const playback = el('preview-out');
+    devices(playback,list.outputs,vx('mix.choosePreview','選擇試聽裝置'));
   }
   function showLatency(m) {
     const output = el('latency');
     const {bufferMs, totalEstimateMs} = m?.latency || {};
     output.hidden = !listening || !Number.isFinite(bufferMs) || !Number.isFinite(totalEstimateMs);
     if (output.hidden) return;
-    const note = m.xruns?.underruns > 0 ? ' · 已增加緩衝' : '';
-    const label = '監聽估計 ' + Math.round(totalEstimateMs) + ' ms（含引擎 ' + Math.round(bufferMs) + ' ms）' + note;
+    const note = m.xruns?.underruns > 0 ? vx('mix.buffer',' · 已增加緩衝') : '';
+    const label = vx('mix.latency','監聽估計 {ms} ms（含引擎 {engine} ms）',{ms:Math.round(totalEstimateMs),engine:Math.round(bufferMs)}) + note;
     if (output.textContent !== label) output.textContent = label;
   }
   function setMix(m) {
@@ -716,20 +807,20 @@
     if (recovery.kind === 'phones') {
       recovery.cancel();
       await call('stop_monitor');
-      return notice('已取消耳機重連。');
+      return notice(vx('mix.cancel','已取消耳機重連。'));
     }
     if (preview) await endPreview();
     if (listening) await call('stop_monitor');
     else {
       if (/CABLE Output \(VB-Audio/i.test(el('mic').selectedOptions[0]?.text) &&
           /CABLE In(?:put| 16ch) \(VB-Audio/i.test(el('out').selectedOptions[0]?.text))
-        throw Error('輸入與監聽使用同一條虛擬線路會產生回授，請改選耳機。');
+        throw Error(vx('mix.feedback','輸入與監聽使用同一條虛擬線路會產生回授，請改選耳機。'));
       await call('select_monitor',{output:el('out').value,lowLatency:true});
       await setMix(monitor);
       await call('start_monitor');
     }
     listening = !listening;
-    notice(listening ? '耳機監聽已開啟。' : '耳機監聽已關閉。');
+    notice(listening ? vx('mix.listenOn','耳機監聽已開啟。') : vx('mix.listenOff','耳機監聽已關閉。'));
   });
   // One explicit request, never persisted or restarted with the panel.
   el('exclusive').onclick = () => {
@@ -745,33 +836,33 @@
   };
   async function startExclusive() {
     const input = el('mic').value, output = el('out').value;
-    if (!input || !output || !window.ExclusiveMusic) throw Error('請選擇麥克風與耳機，並使用支援獨佔的 Windows 桌面版。');
+    if (!input || !output || !window.ExclusiveMusic) throw Error(vx('mix.chooseBoth','請選擇麥克風與耳機，並使用支援獨佔的 Windows 桌面版。'));
     const route = exclusive = {dry:15, live:false, error:'', skipped:0};
     function check() {
-      if (exclusive !== route || !desk.open || route.error) throw Error(route.error || '已取消獨佔監聽。');
+      if (exclusive !== route || !desk.open || route.error) throw Error(route.error || vx('mix.cancelExclusive','已取消獨佔監聽。'));
     }
     const fault = message => {
       if (exclusive !== route || route.error) return;
       route.error = message;
       if (!route.live) return;
       route.live = false;
-      stop(message+' 請再次確認獨佔監聽。').catch(()=>{}).finally(() => { sync(); notice(message,true); });
+      stop(message+vx('mix.reconfirm',' 請再次確認獨佔監聽。')).catch(()=>{}).finally(() => { sync(); notice(message,true); });
     };
     const send = pcm => {
       if (!route.live || exclusive !== route) return;
       host.invoke('exclusive_music',{pcm}).then(reply => {
         if (reply?.ok || !route.live || exclusive !== route) return;
         if (reply?.error?.code === 'busy') route.skipped++;
-        else fault('聲嶼音樂傳送中斷，已停止獨佔監聽。');
-      }).catch(()=>fault('聲嶼音樂傳送中斷，已停止獨佔監聽。'));
+        else fault(vx('mix.musicFault','聲嶼音樂傳送中斷，已停止獨佔監聽。'));
+      }).catch(()=>fault(vx('mix.musicFault','聲嶼音樂傳送中斷，已停止獨佔監聽。')));
     };
-    notice('正在確認裝置並校準獨佔監聽…');
+    notice(vx('mix.calibrating','正在確認裝置並校準獨佔監聽…'));
     try {
       await call('open');
       const devices = await call('list_devices');
       check();
       if (!devices.inputs.some(d=>d.id===input) || !devices.outputs.some(d=>d.id===output))
-        throw Error('音訊裝置已變更，請重新掃描。');
+        throw Error(vx('mix.rescan','音訊裝置已變更，請重新掃描。'));
       await call('select_devices',{input});
       await sendProfile(live);
       await call('select_exclusive',{output,dry:route.dry/100});
@@ -780,13 +871,13 @@
       check();
       const status = await call('start');
       check();
-      if (!status.exclusive?.active) throw Error('裝置無法啟動獨佔監聽，請使用一般監聽。');
+      if (!status.exclusive?.active) throw Error(vx('mix.fallback','裝置無法啟動獨佔監聽，請使用一般監聽。'));
       recovery.reset();
       running = route.live = true;
       guideStart(true);
       render();
-      state('等待 OBS');
-      notice('獨佔監聽已開啟。送到 OBS 時將包含伴奏，請避免重複收音。');
+      state('wait');
+      notice(vx('mix.exclusiveOn','獨佔監聽已開啟。送到 OBS 時將包含伴奏，請避免重複收音。'));
       poll(++session);
     } catch (error) {
       await stop();
@@ -807,7 +898,7 @@
     analysis.reset();
     balance(null);
     resetCalibration();
-    state('尚未啟動');
+    state('idle');
     try { await call('shutdown'); }
     finally {
       if (route) {
@@ -829,13 +920,13 @@
         const status = await call('status');
         if (epoch !== session || busy) return;
         const prior = recoveryStatus();
-        if (released && status.state==='stopped') state('麥克風已釋放');
+        if (released && status.state==='stopped') state('released');
         const broken = !released && (status.state !== 'running' || status.gate?.fault);
         if (held && !status.previewTake && !preview) {
           forgetDraft();
           if (temporary) return await stop();
           render();
-          notice('錄音已因裝置或靜音狀態變更而清除。');
+          notice(vx('mix.cleared','錄音已因裝置或靜音狀態變更而清除。'));
         }
         const recoveringMic = recovery.kind === 'mic';
         const canRetry = !exclusive && !temporary && (broken || (listening && status.monitor?.state !== 'running')) &&
@@ -861,16 +952,16 @@
         if (broken && !canRetry) {
           const reason = status.lastFault?.reason;
           if (reason === 'input_device_lost' || reason === 'input_stalled')
-            throw Error('麥克風已中斷，請確認裝置後再啟動。');
+            throw Error(vx('mix.micLost','麥克風已中斷，請確認裝置後再啟動。'));
           if (reason === 'output_device_lost' || reason === 'output_stalled')
-            throw Error('音訊輸出中斷，請確認輸出裝置後重試。');
-          if (reason === 'xrun_burst') throw Error('音訊連續斷音，請降低電腦負載後重試。');
-          throw Error('混音引擎已停止，請確認音訊裝置後重試。');
+            throw Error(vx('mix.outLost','音訊輸出中斷，請確認輸出裝置後重試。'));
+          if (reason === 'xrun_burst') throw Error(vx('mix.drop','音訊連續斷音，請降低電腦負載後重試。'));
+          throw Error(vx('mix.stopped','混音引擎已停止，請確認音訊裝置後重試。'));
         }
-        if (exclusive && !status.exclusive?.active) throw Error('獨佔監聽已中斷，請確認裝置後再開啟。');
+        if (exclusive && !status.exclusive?.active) throw Error(vx('mix.interrupted','獨佔監聽已中斷，請確認裝置後再開啟。'));
         if (listening && status.monitor?.state !== 'running') {
           listening = false;
-          notice('監聽已中斷，請檢查耳機。',true);
+          notice(vx('mix.phonesLost','監聽已中斷，請檢查耳機。'),true);
         }
         if (preview && reading===take) {
           const wasRecording=audition==='record';
@@ -882,7 +973,7 @@
             if (epoch!==session || reading!==take || !desk.open) return;
             released=true;
             balance(null);
-            state('正在釋放麥克風');
+            state('releasing');
           }
           if (!done && renderPending && !status.previewUpdating) {
             renderPending=false;
@@ -895,14 +986,14 @@
             if (held && wasRecording) {
               if (!scenes.trialTone()) scenes.resetTrial(live);
               switchSlot(draft?slot:'trial');
-              notice('乾聲已錄好。選擇原音、目前音色或 A／B，錄音不存檔。');
+              notice(vx('mix.ready','乾聲已錄好。選擇原音、目前音色或 A／B，錄音不存檔。'));
             } else if (!held) {
               forgetDraft();
               if (temporary) await stop();
               render();
-              notice('錄音或試聽已中斷，請檢查裝置。',true);
-            } else notice('回放結束，可繼續比較音色。');
-            if (status.previewState==='failed') notice('回放中斷，請確認試聽輸出裝置。',true);
+              notice(vx('mix.takeLost','錄音或試聽已中斷，請檢查裝置。'),true);
+            } else notice(vx('mix.ended','回放結束，可繼續比較音色。'));
+            if (status.previewState==='failed') notice(vx('mix.playLost','回放中斷，請確認試聽輸出裝置。'),true);
             if (epoch !== session) return;
             sync();
           } else if (tick%6 !== 0) return;
@@ -919,32 +1010,32 @@
         if (resumed === 'phones') listening = true;
         if (resumed === 'mic' && pendingScene) queueScene();
         const currentRecovery = recoveryStatus();
-        if (resumed === 'muted') notice('靜音中，請確認後再開啟監聽。');
-        else if (resumed === 'cancelled') notice('監聽設定已變更，請確認後再開啟。');
+        if (resumed === 'muted') notice(vx('mix.checkMute','靜音中，請確認後再開啟監聽。'));
+        else if (resumed === 'cancelled') notice(vx('mix.checkMonitor','監聽設定已變更，請確認後再開啟。'));
         else if (currentRecovery.state !== 'ok' && currentRecovery.message !== prior.message)
           notice(currentRecovery.message,currentRecovery.state === 'failed');
-        else if (resumed === 'phones' || resumed === 'mic') notice('裝置已重新連接。');
-        else if (prior.state === 'waiting' && !prior.action && currentRecovery.state === 'ok') notice('OBS 已重新連接。');
+        else if (resumed === 'phones' || resumed === 'mic') notice(vx('mix.connected','裝置已重新連接。'));
+        else if (prior.state === 'waiting' && !prior.action && currentRecovery.state === 'ok') notice(vx('mix.obsBack','OBS 已重新連接。'));
         if (recovery.kind === 'mic' || resumed === 'mic') {
           armed = linked = false;
-          state(resumed === 'mic' ? '等待 OBS' : currentRecovery.state === 'failed' ? '麥克風中斷' : '麥克風重連中');
+          state(resumed === 'mic' ? 'wait' : currentRecovery.state === 'failed' ? 'lost' : 'retry');
           sync();
           return;
         }
         const reader = b.readers.length === 1 && b.readers[0];
         linked = !!reader && (!!exclusive || reader.state !== 'no_backup') && !b.rateMismatch;
         armed = !disarmed && b.armed;
-        const label = !reader ? '尚未連接 OBS' : b.rateMismatch ? '取樣率不同' :
-          reader.muteIntent ? '已靜音' : ({
-            idle:'備援中', waiting_stable:'等待穩定', waiting_quiet:'等待停頓', processed:dry?'原音比較中':'處理中',
-            locked_out:'已鎖定備援', no_backup:exclusive ? (armed?'等待穩定':'未傳送') : '未設定備援'
-          }[reader.state] || '等待 OBS');
-        state(label);
+        const statusKey = !reader ? 'noObs' : b.rateMismatch ? 'mismatch' :
+          reader.muteIntent ? 'muted' : ({
+            idle:'backup', waiting_stable:'stable', waiting_quiet:'pause', processed:dry?'bypass':'active',
+            locked_out:'locked', no_backup:exclusive ? (armed?'stable':'unsent') : 'noBackup'
+          }[reader.state] || 'wait');
+        state(statusKey);
         sync();
       }
     } catch (e) {
       if (epoch !== session) return;
-      await stop(temporary ? '' : exclusive ? '獨佔監聽已停止，請重新確認原裝置後再開啟。' : e.message).catch(()=>{});
+      await stop(temporary ? '' : exclusive ? vx('mix.exclusiveStopped','獨佔監聽已停止，請重新確認原裝置後再開啟。') : e.message).catch(()=>{});
       notice(e.message,true);
       return;
     } finally {
@@ -954,7 +1045,7 @@
   async function startShared(forTake = false) {
     try {
       if (!scanned) await refresh();
-      if (!desk.open || !el('mic').value) throw Error('請選擇麥克風。');
+      if (!desk.open || !el('mic').value) throw Error(vx('mix.micRequired','請選擇麥克風。'));
       await call('select_devices',{input:el('mic').value});
       if (forTake) await call('bridge_disarm');
       await sendProfile(live);
@@ -963,8 +1054,8 @@
       running = true;
       temporary = forTake;
       if (!forTake) guideStart(false);
-      state(forTake ? '試聽中' : '等待 OBS');
-      notice(forTake ? '試聽結束後會自動停止引擎。' : '已啟動，可先校準或使用耳機監聽。');
+      state(forTake ? 'previewing' : 'wait');
+      notice(forTake ? vx('mix.autoStop','試聽結束後會自動停止引擎。') : vx('mix.started','已啟動，可先校準或使用耳機監聽。'));
       poll(++session);
     } catch (e) {
       await stop().catch(()=>{});
@@ -975,19 +1066,19 @@
   el('start').onclick = () => run(async () => {
     if (!running) return startShared();
     await stop();
-    notice('引擎已停止。');
+    notice(vx('mix.engineOff','引擎已停止。'));
   });
   el('arm').onclick = () => run(async () => {
     await call(armed ? 'bridge_disarm' : 'bridge_arm');
     armed = !armed;
     resetCalibration();
-    notice(armed ? '引擎穩定滿 10 秒後，OBS 將在停頓時切換。' :
-      exclusive ? '已停止傳送混音，耳機仍在獨佔監聽。' : 'OBS 已要求切回備援。');
+    notice(armed ? vx('mix.arm','引擎穩定滿 10 秒後，OBS 將在停頓時切換。') :
+      exclusive ? vx('mix.disarm','已停止傳送混音，耳機仍在獨佔監聽。') : vx('mix.back','OBS 已要求切回備援。'));
   });
   el('dry').onclick = () => run(async () => {
     await call('set_bypass',{target:'chain',bypass:!dry});
     dry = !dry;
-    notice(dry ? '原音比較中，保留安全限幅。此操作會影響直播輸出。' : '已恢復效果。');
+    notice(dry ? vx('mix.dryNotice','原音比較中，保留安全限幅。此操作會影響直播輸出。') : vx('mix.restore','已恢復效果。'));
   });
   el('mic').onchange = () => {
     live={...live,gain:0};
@@ -995,7 +1086,7 @@
     forgetDraft();
     resetCalibration();
     render();
-    notice(el('mic').value ? '可直接錄一段試聽，或啟動引擎持續混音。' : '請先選擇麥克風。');
+    notice(el('mic').value ? vx('mix.offer','可直接錄一段試聽，或啟動引擎持續混音。') : vx('mix.first','請先選擇麥克風。'));
   };
   el('out').onchange = sync;
   el('refresh').onclick = () => run(refresh);
@@ -1003,20 +1094,26 @@
   el('user').onchange = () => run(() => el('user').value === '' ? choose(lib.create(current.id),-1) :
     choose(profiles[+el('user').value],+el('user').value,{absolute:true}));
   function persist(next,index) {
-    if (next.length > 80) throw Error('最多可儲存 80 組個人預設');
+    if (next.length > 80) throw Error(vx('mix.max','最多可儲存 80 組個人預設'));
     localStorage.setItem(storeKey,JSON.stringify(next));
     profiles.splice(0,profiles.length,...next);
     selected = index;
     render();
   }
+  function paintEdit(mode) {
+    const remove = mode==='remove';
+    el('edit-title').textContent = remove ? vx('mix.delete','刪除「{name}」？',{name:profiles[selected].name}) :
+      mode === 'save' ? vx('ui.savePreset','另存個人預設') : vx('mix.update','更新個人預設');
+    el('ok').textContent = remove ? vx('ui.delete','刪除') : vx('ui.save','儲存');
+  }
   function edit(mode) {
     const remove = mode==='remove';
     const dlg = el('edit');
-    el('edit-title').textContent = remove ? '刪除「'+profiles[selected].name+'」？' :
-      mode === 'save' ? '另存個人預設' : '更新個人預設';
-    el('label').value = mode === 'save' && selected >= 0 ? current.name.slice(0,28)+' 副本' : current.name;
+    dlg.dataset.mode=mode;
+    paintEdit(mode);
+    const suffix=vx('mix.copy',' 副本');
+    el('label').value = mode === 'save' && selected >= 0 ? current.name.slice(0,32-suffix.length)+suffix : selected>=0 ? current.name : lib.toneName(current);
     el('label').disabled = el('label').hidden = remove;
-    el('ok').textContent = remove ? '刪除' : '儲存';
     dlg.returnValue = '';
     dlg.querySelector('form').onsubmit = event => {
       if (event.submitter?.value === 'cancel') return;
@@ -1027,18 +1124,18 @@
         if (remove) {
           next.splice(selected,1);
           persist(next,-1);
-          notice('已刪除，現在使用的音色暫時保留。');
+          notice(vx('mix.deleted','已刪除，現在使用的音色暫時保留。'));
         } else {
           const item = lib.clean({...current,name:el('label').value});
           const i = mode==='save' ? next.length : selected;
-          if (next.some((p,j)=>j!==i && p.name===item.name)) throw Error('已有同名預設，請使用其他名稱。');
+          if (next.some((p,j)=>j!==i && p.name===item.name)) throw Error(vx('mix.exists','已有同名預設，請使用其他名稱。'));
           next[i] = item;
           persist(next,i);
           current = lib.clean(item);
           if (draft) storeEdit(current);
           else {live=current;scenes.update(live,appliedScope);}
           render();
-          notice('已儲存到此電腦。');
+          notice(vx('mix.saved','已儲存到此電腦。'));
         }
       });
     };
@@ -1059,16 +1156,16 @@
     const file = el('file').files[0];
     el('file').value = '';
     if (!file) return;
-    if (file.size>16384) throw Error('檔案過大');
+    if (file.size>16384) throw Error(vx('mix.large','檔案過大'));
     const item = lib.decode(await file.text());
     let name=item.name;
     for (let n=2; profiles.some(p=>p.name===name); n++) name=item.name.slice(0,27)+' '+n;
     persist([...profiles,{...item,name}],selected);
-    notice('已匯入「'+name+'」，請從個人預設選取。');
+    notice(vx('mix.imported','已匯入「{name}」，請從個人預設選取。',{name}));
   });
   // The dry take and all its renders stay in the engine. Only parameter
   // changes travel over IPC. Never retune or restart a live output here.
-  const auditionLabels={raw:'原音',live:'目前音色',trial:'試調音色',a:'音色 A',b:'音色 B',solo:'齒音頻段'};
+  const auditionLabels=()=>({raw:vx('ui.dry','原音'),live:vx('ui.live','目前音色'),trial:vx('ui.trial','試調音色'),a:vx('ui.slotA','音色 A'),b:vx('ui.slotB','音色 B'),solo:vx('mix.solo','齒音頻段')});
   let previewSeconds=0;
   function syncTake() {
     const playing=playingTake(), recording=audition==='record';
@@ -1083,24 +1180,24 @@
       b.disabled=locked || !ready || (!!playing && !editableReplay);
       b.setAttribute('aria-pressed',String(audition===key));
       if (key==='trial') b.hidden=!ready || (audition!=='trial' && scenes.sameTone(scenes.trialTone(),live));
-      if (ready) b.title=key==='raw'?'未套用音色的人聲':(key==='live'?live:editingTone(key)).name;
+      if (ready) b.title=key==='raw'?vx('mix.rawTitle','未套用音色的人聲'):lib.toneName(key==='live'?live:editingTone(key));
     }
     const action=el('take');
     action.disabled=busy || (!preview && (locked || dry));
     action.setAttribute('aria-pressed',String(!!preview));
-    action.firstChild.nodeValue=recording?'取消錄音':playing?'停止試聽':ready?'重錄 5 秒':'錄音試聽 5 秒';
+    action.firstChild.nodeValue=recording?vx('mix.cancelRec','取消錄音'):playing?vx('mix.stopPlay','停止試聽'):ready?vx('mix.again','重錄 5 秒'):vx('ui.take','錄音試聽 5 秒');
     el('clear').hidden=!ready;
     el('clear').disabled=busy;
-    const status=recording?'正在錄音 · '+previewSeconds+' 秒':
-      playing?('正在播放 · '+auditionLabels[audition]+' · '+previewSeconds+' 秒'):
-      ready?'選擇音色回放，調整時只改試聽效果。':
-      dry?(draft?'先結束試調，再按「恢復效果」即可錄音。':'請先按「恢復效果」，再錄音試聽。'):
-      '錄一次乾聲，反覆比較同一句。';
+    const status=recording?vx('mix.recording','正在錄音 · {n} 秒',{n:previewSeconds}):
+      playing?(vx('mix.playing','正在播放 · {name} · {n} 秒',{name:auditionLabels()[audition],n:previewSeconds})):
+      ready?vx('mix.chooseTake','選擇音色回放，調整時只改試聽效果。'):
+      dry?(draft?vx('mix.exitTrial','先結束試調，再按「恢復效果」即可錄音。'):vx('mix.dryFirst','請先按「恢復效果」，再錄音試聽。')):
+      vx('mix.intro','錄一次乾聲，反覆比較同一句。');
     const note=el('take-note');
     if (note.textContent!==status) note.textContent=status;
     const hint=el('preview-note');
-    const message=ready?(exclusive?'只回放到獨佔耳機。':'OBS 擷取桌面音訊時可能收到回放。')+
-      (editableReplay?'':'更新人聲引擎後可循環與切換。'):'';
+    const message=ready?(exclusive?vx('mix.exclusivePlay','只回放到獨佔耳機。'):vx('mix.capture','OBS 擷取桌面音訊時可能收到回放。'))+
+      (editableReplay?'':vx('mix.upgrade','更新人聲引擎後可循環與切換。')):'';
     if (hint.textContent!==message) hint.textContent=message;
     hint.hidden=!message;
   }
@@ -1147,7 +1244,7 @@
       audition=next.which;
       syncTake();
     } catch (err) {
-      if (id===take && err.code!=='invalid_state') notice('試聽更新失敗。'+err.message,true);
+      if (id===take && err.code!=='invalid_state') notice(vx('mix.failed','試聽更新失敗。')+err.message,true);
     }
   }
   async function clearTake() {
@@ -1158,13 +1255,13 @@
     try {
       if (temporary) await stop();
       else if (hadAudio && running) await call('clear_preview');
-      if (hadAudio) notice('錄音已清除，保留音色 A 和 B。');
+      if (hadAudio) notice(vx('mix.clearedTake','錄音已清除，保留音色 A 和 B。'));
     } finally {render();}
   }
   async function recordTake() {
     if (audition) return endPreview();
     if (!el('mic').value) {
-      notice('請先選擇麥克風。');
+      notice(vx('mix.first','請先選擇麥克風。'));
       return el('mic').focus();
     }
     if (held) {
@@ -1181,7 +1278,7 @@
       if (id!==take || !desk.open) return clearTake();
       const status=await call('status');
       if (id!==take || !desk.open) return clearTake();
-      if (typeof status.previewTake!=='boolean') throw Error('請更新人聲引擎後再錄音。');
+      if (typeof status.previewTake!=='boolean') throw Error(vx('mix.updateEngine','請更新人聲引擎後再錄音。'));
       editableReplay=typeof status.previewLoop==='boolean';
       await call('start_preview',{retain:true});
       if (id!==take || !desk.open) {
@@ -1190,7 +1287,7 @@
       }
       audition='record';
       showPreview('recording',5);
-      notice('請唱一句，錄完後自行選擇試聽音色。');
+      notice(vx('mix.phrase','請唱一句，錄完後自行選擇試聽音色。'));
     } catch(e) {
       if (temporary) await stop().catch(()=>{});
       throw e;
@@ -1208,7 +1305,7 @@
     } else {
       if (!listening && !exclusive) {
         args.output=el('preview-out').value;
-        if (!args.output) throw Error('請選擇試聽輸出裝置。');
+        if (!args.output) throw Error(vx('mix.selectOut','請選擇試聽輸出裝置。'));
       }
       await call('replay_preview',args);
     }
@@ -1220,14 +1317,14 @@
     // the raw or live reference must not leave the previous slot armed.
     if (which!=='solo') switchSlot(which==='a'||which==='b'?which:'trial');
     showPreview('playing',switching?previewSeconds:5);
-    notice('試聽中 · '+auditionLabels[which]+'，直播音色不變。');
+    notice(vx('mix.listening','試聽中 · {name}，直播音色不變。',{name:auditionLabels()[which]}));
   }
   function endPreview() {
-    if (audition==='record') return clearTake().then(()=>notice('已取消錄音，保留音色 A 和 B。'));
+    if (audition==='record') return clearTake().then(()=>notice(vx('mix.cancelled','已取消錄音，保留音色 A 和 B。')));
     ++take;
     audition='';
     showPreview('idle',0);
-    return call('stop_preview').then(()=>notice('已停止回放，可繼續比較音色。'));
+    return call('stop_preview').then(()=>notice(vx('mix.stoppedTake','已停止回放，可繼續比較音色。')));
   }
   el('take').onclick=()=>run(recordTake);
   el('clear').onclick=()=>run(clearTake);
@@ -1241,7 +1338,7 @@
       el('loop').checked=!loop;
       throw err;
     }
-    notice(loop?'循環播放中，按「停止試聽」即可停止。':'播完這一輪後停止。');
+    notice(loop?vx('mix.looping','循環播放中，按「停止試聽」即可停止。'):vx('mix.last','播完這一輪後停止。'));
   });
 
   const preflight = window.VocalPreflight.create();
@@ -1267,53 +1364,53 @@
   function guideStart(mode,error) {
     const mic = el('mic').value;
     preferredGuide = {mic,mode};
-    startError = error ? {mic,message:(mode ? '獨佔啟動失敗' : '啟動失敗')+' · '+
-      (error.message || '請確認裝置與麥克風權限。')} : null;
+    startError = error ? {mic,get message() { return (mode ? vx('obs.exclusiveFailed', '獨佔啟動失敗') : vx('obs.failedStart', '啟動失敗'))+' · '+
+      (error.message || vx('obs.permissions', '請確認裝置與麥克風權限。')); }} : null;
   }
   el('mic').addEventListener('change',() => { startError = null; });
   function guideMode(isExclusive) {
     el('guide-exclusive').setAttribute('aria-pressed',String(isExclusive));
     el('guide-shared').setAttribute('aria-pressed',String(!isExclusive));
     el('guide-route').textContent = isExclusive
-      ? '獨佔時，人聲與伴奏一起傳送。請另選備援，再到「耳機監聽」開啟獨佔。'
-      : '一般監聽只送人聲。請分開擷取伴奏，用原麥克風備援。';
-    el('backup-title').textContent = isExclusive ? '釋放主麥克風，另選備援' : '用原本的 OBS 麥克風備援';
+      ? vx('obs.guideExclusive', '獨佔時，人聲與伴奏一起傳送。請另選備援，再到「耳機監聽」開啟獨佔。')
+      : vx('obs.guideShared', '一般監聽只送人聲。請分開擷取伴奏，用原麥克風備援。');
+    el('backup-title').textContent = isExclusive ? vx('obs.releaseMic', '釋放主麥克風，另選備援') : vx('obs.useOriginal', '用原本的 OBS 麥克風備援');
     el('backup-how').textContent = isExclusive
-      ? '先讓 OBS 釋放主麥克風，靜音仍會占用裝置。全域麥克風可在「設定 → 音訊」停用。有第二支麥克風，請用「來源 → ＋ → 音訊輸入擷取」加入並解除靜音，再到「聲嶼人聲 → 屬性 → 備援麥克風」選它。'
-      : '在「備援麥克風」選原本的麥克風來源，保留濾鏡並解除靜音。若清單裡沒有，先在「來源 → ＋ → 音訊輸入擷取」加入麥克風，再回到「聲嶼人聲 → 屬性」選它。';
+      ? vx('obs.backupExclusive', '先讓 OBS 釋放主麥克風，靜音仍會占用裝置。全域麥克風可在「設定 → 音訊」停用。有第二支麥克風，請用「來源 → ＋ → 音訊輸入擷取」加入並解除靜音，再到「聲嶼人聲 → 屬性 → 備援麥克風」選它。')
+      : vx('obs.backupShared', '在「備援麥克風」選原本的麥克風來源，保留濾鏡並解除靜音。若清單裡沒有，先在「來源 → ＋ → 音訊輸入擷取」加入麥克風，再回到「聲嶼人聲 → 屬性」選它。');
     el('backup-alert').textContent = isExclusive
-      ? '第二支麥克風只能接替人聲。未設備援時，引擎中斷會讓人聲和伴奏都無聲。'
-      : '聲嶼中斷時會自動切回原麥克風。待命時請勿手動勾回麥克風音軌，以免人聲重複。';
+      ? vx('obs.alertExclusive', '第二支麥克風只能接替人聲。未設備援時，引擎中斷會讓人聲和伴奏都無聲。')
+      : vx('obs.alertShared', '聲嶼中斷時會自動切回原麥克風。待命時請勿手動勾回麥克風音軌，以免人聲重複。');
     el('arm-how').textContent = isExclusive
-      ? '先停止一般引擎、關閉雙路輸出。選好麥克風和耳機，確認「獨佔低延遲監聽」後按「送混音到 OBS」。'
-      : '選好麥克風，按「啟動引擎」。確認已連上 OBS 並設好備援後，按「送到 OBS」。';
+      ? vx('obs.armExclusive', '先停止一般引擎、關閉雙路輸出。選好麥克風和耳機，確認「獨佔低延遲監聽」後按「送混音到 OBS」。')
+      : vx('obs.armShared', '選好麥克風，按「啟動引擎」。確認已連上 OBS 並設好備援後，按「送到 OBS」。');
     el('music-how').textContent = isExclusive
-      ? '這一路已含伴奏，不必再擷取聲嶼的音樂。其他程式在這副耳機上會暫時無聲。'
-      : '伴奏可用「來源 → ＋ → 應用程式音訊擷取」選聲嶼，或沿用桌面音訊，兩者擇一。直播前請確認沒有重複收到耳機監聽。';
+      ? vx('obs.musicExclusive', '這一路已含伴奏，不必再擷取聲嶼的音樂。其他程式在這副耳機上會暫時無聲。')
+      : vx('obs.musicShared', '伴奏可用「來源 → ＋ → 應用程式音訊擷取」選聲嶼，或沿用桌面音訊，兩者擇一。直播前請確認沒有重複收到耳機監聽。');
     el('backup-check').textContent = isExclusive
-      ? '有第二支麥克風時，按「停止傳送」測備援。未設備援時，停止傳送會讓這一路無聲。'
-      : '直播前按「切回備援」，確認原本的麥克風接手，再按「送到 OBS」。切換前請等待引擎穩定並短暫停頓。';
+      ? vx('obs.testExclusive', '有第二支麥克風時，按「停止傳送」測備援。未設備援時，停止傳送會讓這一路無聲。')
+      : vx('obs.testShared', '直播前按「切回備援」，確認原本的麥克風接手，再按「送到 OBS」。切換前請等待引擎穩定並短暫停頓。');
   }
   const wireNotes = {
-    restored: '接線已還原，原有來源已保留。',
-    no_restore: '這個場景沒有可還原的接線紀錄。',
-    outdated: '請先關閉 OBS，再安裝新版外掛。',
-    offline: '請開啟已安裝外掛的 OBS，再讀取場景。',
-    multiple: '開啟了多個支援接線的 OBS，請只保留一個再試。',
-    live: '請先停止直播、錄影、重播緩衝和虛擬攝影機，再設定來源。',
-    no_scene: '請先在 OBS 選好直播場景。',
-    changed: '請按「重新檢查」確認新場景。',
-    occupied: 'OBS 正占用主麥克風，獨佔模式需先釋放它。靜音無法釋放裝置。',
-    other_mic: 'OBS 正在使用另一支麥克風。請核對選擇，以免重複收音。',
-    check_mic: '已有同裝置來源。請確認它只有一個、正在收音、未靜音且未開 OBS 監聽。',
-    conflict: '已有其他人聲接線，已保留原設定。請展開手動接線說明。',
-    device: '找不到麥克風。請關閉檢查視窗，重新整理裝置。',
-    uncertain: 'OBS 沒有回覆。請重新讀取場景並核對來源。',
-    solo: '已設定人聲，不使用備援。引擎中斷時會無聲。',
-    busy: '正在讀取 OBS，請稍後再試。',
-    created: '已新增專用備援麥克風並接好人聲，備援不會單獨輸出。',
-    linked: '已接好人聲，沿用 OBS 原有的麥克風和濾鏡。',
-    already: '來源和備援已設定，無需重複新增。'
+    get restored() { return vx('obs.wiringRestored', '接線已還原，原有來源已保留。'); },
+    get no_restore() { return vx('obs.noRestore', '這個場景沒有可還原的接線紀錄。'); },
+    get outdated() { return vx('obs.update', '請先關閉 OBS，再安裝新版外掛。'); },
+    get offline() { return vx('obs.launch', '請開啟已安裝外掛的 OBS，再讀取場景。'); },
+    get multiple() { return vx('obs.closeOthers', '開啟了多個支援接線的 OBS，請只保留一個再試。'); },
+    get live() { return vx('obs.stopOutputs', '請先停止直播、錄影、重播緩衝和虛擬攝影機，再設定來源。'); },
+    get no_scene() { return vx('obs.pickScene', '請先在 OBS 選好直播場景。'); },
+    get changed() { return vx('obs.recheck', '請按「重新檢查」確認新場景。'); },
+    get occupied() { return vx('obs.occupied', 'OBS 正占用主麥克風，獨佔模式需先釋放它。靜音無法釋放裝置。'); },
+    get other_mic() { return vx('obs.otherMic', 'OBS 正在使用另一支麥克風。請核對選擇，以免重複收音。'); },
+    get check_mic() { return vx('obs.sameMic', '已有同裝置來源。請確認它只有一個、正在收音、未靜音且未開 OBS 監聽。'); },
+    get conflict() { return vx('obs.wireConflict', '已有其他人聲接線，已保留原設定。請展開手動接線說明。'); },
+    get device() { return vx('obs.micNotFound', '找不到麥克風。請關閉檢查視窗，重新整理裝置。'); },
+    get uncertain() { return vx('obs.uncertain', 'OBS 沒有回覆。請重新讀取場景並核對來源。'); },
+    get solo() { return vx('obs.soloSetup', '已設定人聲，不使用備援。引擎中斷時會無聲。'); },
+    get busy() { return vx('obs.retryLater', '正在讀取 OBS，請稍後再試。'); },
+    get created() { return vx('obs.created', '已新增專用備援麥克風並接好人聲，備援不會單獨輸出。'); },
+    get linked() { return vx('obs.linked', '已接好人聲，沿用 OBS 原有的麥克風和濾鏡。'); },
+    get already() { return vx('obs.already', '來源和備援已設定，無需重複新增。'); }
   };
   let target, pinned, guideTimer, note, startError;
   let wiring = false, installed = false, probing = false;
@@ -1334,7 +1431,7 @@
     const report = preflight.snapshot({key:session,active:running && !temporary,mic,obs:target,
       exclusive:checkMode,
       dry,armed,recovery,startError:failure});
-    el('signal-engine').textContent = running && temporary ? '試聽中 · 未傳送' : report.signal.engine;
+    el('signal-engine').textContent = running && temporary ? vx('obs.preview', '試聽中 · 未傳送') : report.signal.engine;
     el('signal-plugin').textContent = report.signal.plugin;
     const summary = el('check-summary');
     if (summary.textContent !== report.summary) summary.textContent = report.summary;
@@ -1342,16 +1439,16 @@
     for (const [id,row] of Object.entries(report.rows)) {
       const node = el('check-'+id);
       node.dataset.state = row.state;
-      node.dataset.label = {ok:'正常',warn:'注意',wait:'待測'}[row.state];
+      node.dataset.label = {ok:vx('obs.ok', '正常'),warn:vx('obs.warn', '注意'),wait:vx('obs.wait', '待測')}[row.state];
       node.textContent = row.text;
     }
     const start = el('check-start'), retry = el('check-retry'), go = el('check-go');
     start.hidden = running || !mic || checkMode || !!recovery.action;
-    start.textContent = failure ? '重試麥克風' : '啟動引擎檢查收音';
+    start.textContent = failure ? vx('obs.retryMic', '重試麥克風') : vx('obs.start', '啟動引擎檢查收音');
     start.disabled = busy || wiring || installing;
     go.hidden = running || !!recovery.action || (!!mic && !checkMode && !failure);
     go.disabled = start.disabled;
-    go.textContent = mic && checkMode ? '前往耳機監聽' : '選擇麥克風';
+    go.textContent = mic && checkMode ? vx('obs.goMonitor', '前往耳機監聽') : vx('obs.selectMic', '選擇麥克風');
     retry.hidden = !recovery.action;
     retry.textContent = recovery.action || '';
     retry.disabled = busy || wiring;
@@ -1359,12 +1456,12 @@
     const c = report.counts;
     el('stats').hidden = !c;
     if (c) {
-      el('stats-audio').textContent = '引擎缺樣或溢位 '+c.audio+' · 監聽異常 '+c.monitor+' · OBS 缺樣 '+c.obs+' · 備援缺樣 '+c.backup+' · 備援切換 '+c.swaps;
-      el('stats-music').textContent = 'OBS 中斷 '+c.recovery+' · 引擎重啟 '+c.restarts+' · 檢查中斷 '+c.gaps+
-        (exclusive && report.musicCorrection != null ? ' · 伴奏校正 '+report.musicCorrection+' ppm'
-          : report.drift == null ? '' : ' · 時鐘偏差 '+report.drift+' ppm')+
-        (exclusive ? ' · 伴奏重緩衝 '+c.rebuffers+' · 裁切 '+c.trims : '')+
-        (c.skipped ? ' · 忙碌略過 '+c.skipped+' 包伴奏' : '');
+      el('stats-audio').textContent = vx('obs.audioStats', '引擎缺樣或溢位 {audio} · 監聽異常 {monitor} · OBS 缺樣 {obs} · 備援缺樣 {backup} · 備援切換 {swaps}', c);
+      el('stats-music').textContent = vx('obs.musicStats', 'OBS 中斷 {recovery} · 引擎重啟 {restarts} · 檢查中斷 {gaps}', c)+
+        (exclusive && report.musicCorrection != null ? ' · ' + vx('obs.correction', '伴奏校正 {value} ppm', {value:report.musicCorrection})
+          : report.drift == null ? '' : ' · ' + vx('obs.drift', '時鐘偏差 {value} ppm', {value:report.drift}))+
+        (exclusive ? ' · ' + vx('obs.buffers', '伴奏重緩衝 {rebuffers} · 裁切 {trims}', c) : '')+
+        (c.skipped ? ' · ' + vx('obs.skipped', '忙碌略過 {skipped} 包伴奏', c) : '');
     }
     return report;
   }
@@ -1384,38 +1481,38 @@
     el('plugin-row').hidden = ready || target?.code === 'unsupported' || (show && !installed);
     el('guide-exclusive').disabled = el('guide-shared').disabled = wiring;
     el('recheck').disabled = wiring || installing;
-    el('scene').textContent = ready ? 'OBS 場景「'+target.scene+'」' : 'OBS 來源與備援';
+    el('scene').textContent = ready ? vx('obs.scene', 'OBS 場景「{scene}」', {scene:target.scene}) : vx('obs.sources', 'OBS 來源與備援');
     const undo = el('restore'), explain = el('restore-note');
     undo.hidden = !ready || !target.canRestore || target.live;
     undo.disabled = wiring || armed || stopping || busy || installing;
     explain.hidden = undo.hidden;
     explain.toggleAttribute('data-alert',armed);
-    explain.textContent = armed ? '請先回混音台按「'+el('arm').textContent+'」，再還原接線。'
-      : stopping ? '外掛正在切換，完成後即可還原。'
-      : '移除聲嶼自動新增的來源，保留原有來源並還原音軌。';
+    explain.textContent = armed ? vx('obs.disarm', '請先回混音台按「{button}」，再還原接線。', {button:el('arm').textContent})
+      : stopping ? vx('obs.waitRestore', '外掛正在切換，完成後即可還原。')
+      : vx('obs.remove', '移除聲嶼自動新增的來源，保留原有來源並還原音軌。');
     if (!show) return;
     const btn = el('wire');
     const writable = canSetUp(target);
     const connected = ready && !writable;
-    const hint = !mic.value ? '請先關閉檢查視窗，選擇主麥克風。'
-      : running && !!exclusive !== mode ? '請切回使用中的監聽模式，或先停止引擎。'
-      : mode && !spare.value ? '請選擇第二支麥克風，或明確選擇不使用備援。' : '';
+    const hint = !mic.value ? vx('obs.chooseMain', '請先關閉檢查視窗，選擇主麥克風。')
+      : running && !!exclusive !== mode ? vx('obs.activeMode', '請切回使用中的監聽模式，或先停止引擎。')
+      : mode && !spare.value ? vx('obs.chooseBackup', '請選擇第二支麥克風，或明確選擇不使用備援。') : '';
     spare.hidden = !writable || !mode || !mic.value;
     spare.disabled = wiring;
     btn.disabled = wiring || busy || !!hint || (solo && target?.bridge === 'ok');
     btn.hidden = !writable;
-    el('wire-label').textContent = wiring ? '設定中…' : solo ? '只設定人聲'
-      : target?.bridge === 'ok' ? '設定備援' : '設定來源與備援';
+    el('wire-label').textContent = wiring ? vx('obs.setting', '設定中…') : solo ? vx('obs.voiceOnly', '只設定人聲')
+      : target?.bridge === 'ok' ? vx('obs.setupBackup', '設定備援') : vx('obs.setup', '設定來源與備援');
     const name = Array.from(mic.options).find(opt => opt.value && opt.value.toLowerCase() === target?.backupDevice?.toLowerCase());
     const label = connected ? name?.textContent : !mode && writable && mic.value ? mic.selectedOptions[0]?.textContent : '';
-    el('target').textContent = label ? (connected ? '目前備援 · ' : '預定備援 · ')+label : '';
+    el('target').textContent = label ? (connected ? vx('obs.current', '目前備援') + ' · ' : vx('obs.planned', '預定備援') + ' · ')+label : '';
     const message = el('wire-note');
     message.toggleAttribute('data-alert',!!note && !done);
-    message.textContent = wiring ? '正在核對 OBS 場景…'
-      : !ready ? wireNotes[target?.code] || wireNotes.offline : target.live ? 'OBS 輸出中，僅檢查，不更改接線。'
-      : note ? wireNotes[note] || '設定未完成，請確認 OBS 外掛與來源。'
-      : connected ? (undo.hidden ? '已有接線，保留目前設定。' : '') : hint ||
-        (solo ? '只建立人聲來源，不會自動切回麥克風。' : '會啟用選定的麥克風收音。沿用現有來源，若沒有就新增一個。');
+    message.textContent = wiring ? vx('obs.checking', '正在核對 OBS 場景…')
+      : !ready ? wireNotes[target?.code] || wireNotes.offline : target.live ? vx('obs.readOnly', 'OBS 輸出中，僅檢查，不更改接線。')
+      : note ? wireNotes[note] || vx('obs.incomplete', '設定未完成，請確認 OBS 外掛與來源。')
+      : connected ? (undo.hidden ? vx('obs.keep', '已有接線，保留目前設定。') : '') : hint ||
+        (solo ? vx('obs.only', '只建立人聲來源，不會自動切回麥克風。') : vx('obs.selected', '會啟用選定的麥克風收音。沿用現有來源，若沒有就新增一個。'));
   }
   // The dialog follows levels, never a different write target. A scene or PID
   // change requires an explicit refresh before setup or undo becomes available.
@@ -1493,7 +1590,7 @@
     finishRestore?.(code === 'restored');
     if (code === 'restored') {
       configuredGuide = null;
-      notice('已還原 OBS 接線，原有來源已保留。');
+      notice(vx('obs.undoDone', '已還原 OBS 接線，原有來源已保留。'));
     }
     if (['linked','created','already','solo'].includes(code)) {
       preferredGuide = configuredGuide = {mic:input,mode,target:scene};
@@ -1509,28 +1606,29 @@
   el('wire').onclick = event => changeScene(event,false);
   el('restore').onclick = event => changeScene(event,true);
   const pluginNotes = {
-    absent: '先關閉 OBS。適用 Windows 標準安裝版。',
-    different: '版本或檔案不同。請先關閉 OBS，安裝前會備份舊版。',
-    installed: '已安裝聲嶼人聲外掛。',
-    installing: '正在安裝並核對外掛檔案…',
-    busy: '正在安裝，請稍後重新開啟教學確認。',
-    outdated: '請完整退出並重新開啟聲嶼，或使用下方的手動安裝。',
-    obs_open: '請完全關閉 OBS（包含系統匣），再按一次安裝。',
-    missing: '此版本未附安裝檔，請使用含聲嶼人聲外掛的 Windows 版。',
-    unavailable: '沒有外掛資料夾的存取權限，請改用下方的手動安裝。',
-    verify_failed: '外掛檔案核對失敗，請重新安裝。',
-    install_failed: '無法完成安裝，請改用下方的手動安裝。'
+    get absent() { return vx('obs.absent', '先關閉 OBS。適用 Windows 標準安裝版。'); },
+    get different() { return vx('obs.different', '版本或檔案不同。請先關閉 OBS，安裝前會備份舊版。'); },
+    get installed() { return vx('obs.installed', '已安裝聲嶼人聲外掛。'); },
+    get installing() { return vx('obs.installing', '正在安裝並核對外掛檔案…'); },
+    get busy() { return vx('obs.installBusy', '正在安裝，請稍後重新開啟教學確認。'); },
+    get outdated() { return vx('obs.restart', '請完整退出並重新開啟聲嶼，或使用下方的手動安裝。'); },
+    get obs_open() { return vx('obs.obsOpen', '請完全關閉 OBS（包含系統匣），再按一次安裝。'); },
+    get missing() { return vx('obs.missing', '此版本未附安裝檔，請使用含聲嶼人聲外掛的 Windows 版。'); },
+    get unavailable() { return vx('obs.unavailable', '沒有外掛資料夾的存取權限，請改用下方的手動安裝。'); },
+    get verify_failed() { return vx('obs.verifyFailed', '外掛檔案核對失敗，請重新安裝。'); },
+    get install_failed() { return vx('obs.installFailed', '無法完成安裝，請改用下方的手動安裝。'); }
   };
-  let installing = false, guideRead = 0;
+  let installing = false, guideRead = 0, pluginKey;
   function pluginStatus(key) {
+    pluginKey = key;
     installed = key === 'installed';
     renderSetup();
     const button = el('install-obs');
     button.hidden = ['installed','missing','unavailable','checking','outdated','busy'].includes(key);
     button.disabled = key === 'installing';
-    el('install-label').textContent = key === 'installing' ? '安裝中…'
-      : key === 'different' ? '重新安裝外掛' : '安裝 OBS 外掛';
-    el('kit-note').textContent = key === 'checking' ? '正在檢查外掛…' : pluginNotes[key] || pluginNotes.install_failed;
+    el('install-label').textContent = key === 'installing' ? vx('obs.installWorking', '安裝中…')
+      : key === 'different' ? vx('obs.reinstall', '重新安裝外掛') : vx('obs.install', '安裝 OBS 外掛');
+    el('kit-note').textContent = key === 'checking' ? vx('obs.checkingPlugin', '正在檢查外掛…') : pluginNotes[key] || pluginNotes.install_failed;
     el('kit-note').toggleAttribute('data-alert',['obs_open','unavailable','verify_failed','install_failed'].includes(key));
   }
   el('install-obs').onclick = async event => {
@@ -1542,7 +1640,8 @@
       pluginStatus(result.pluginState);
     } catch (e) {
       pluginStatus('install_failed');
-      el('kit-note').textContent = e.message;
+      if (e.code === 'plugin_missing') pluginStatus('missing');
+      else el('kit-note').textContent = e.message;
     } finally { installing = false; }
   };
   el('guide-close').onclick = () => guide.close();
@@ -1552,17 +1651,49 @@
     guideMode(mode);
     renderSetup();
   };
+  let channelError = false, copyResult = '';
+  function paintChannel() {
+    el('channel').textContent = channelError ? vx('obs.channelError', '讀取失敗，請重新開啟桌面版') : guideChannel;
+    el('copy').textContent = copyResult === 'copied' ? vx('obs.copied', '已複製')
+      : copyResult === 'manual' ? vx('obs.copyManually', '請選取頻道名稱複製') : vx('obs.copy', '複製頻道');
+  }
+  function localizeSpare() {
+    spare.options[0].text = vx('obs.spare', '選擇另一支備援麥克風');
+    spare.options[spare.options.length - 1].text = vx('obs.none', '不使用備援（中斷時無聲）');
+  }
+  function refreshObsLocale() {
+    if (!guide.open) {
+      el('scene').textContent=vx('ui.scene','OBS 來源與備援');
+      el('install-label').textContent=vx('ui.install','安裝 OBS 外掛');
+      el('wire-label').textContent=vx('ui.wire','設定來源與備援');
+      el('channel').textContent=vx('ui.load','讀取中');
+      el('copy').textContent=vx('ui.copyChannel','複製頻道');
+      return;
+    }
+    localizeSpare();
+    for (const opt of spare.options) {
+      const mic=opt.value && [...el('mic').options].find(o=>o.value===opt.value);
+      if (mic) opt.text=mic.text;
+    }
+    paintChannel();
+    guideMode(exclusiveGuide());
+    pluginStatus(pluginKey);
+  }
   el('how').onclick = async () => {
     resetRead();
     el('stats').open = false;
     el('manual').open = false;
-    spare.replaceChildren(new Option('選擇另一支備援麥克風',''));
+    spare.replaceChildren(new Option('',''));
     for (const opt of el('mic').options) {
       if (opt.value && opt.value !== el('mic').value) spare.add(new Option(opt.text, opt.value));
     }
-    spare.add(new Option('不使用備援（中斷時無聲）','none'));
+    spare.add(new Option('','none'));
+    localizeSpare();
     guideMode(running ? !!exclusive : preferredGuide?.mic === el('mic').value ? preferredGuide.mode : false);
-    el('copy').textContent = '複製頻道';
+    guideChannel = '';
+    copyResult = '';
+    channelError = false;
+    paintChannel();
     el('copy').disabled = true;
     const read = ++guideRead;
     el('install').hidden = true;
@@ -1574,7 +1705,7 @@
       const info = await call('obs_guide');
       if (read !== guideRead) return;
       guideChannel = info.channel;
-      el('channel').textContent = guideChannel;
+      paintChannel();
       el('copy').disabled = !guideChannel;
       el('install').hidden = !info.installer;
       if (!installing) {
@@ -1583,17 +1714,19 @@
       }
     } catch (_) {
       if (read !== guideRead) return;
-      el('channel').textContent = '讀取失敗，請重新開啟桌面版';
+      channelError = true;
+      paintChannel();
       if (!installing) pluginStatus('missing');
     }
   };
   el('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(guideChannel); el('copy').textContent = '已複製'; }
-    catch (_) { el('copy').textContent = '請選取頻道名稱複製'; }
+    try { await navigator.clipboard.writeText(guideChannel); copyResult = 'copied'; }
+    catch (_) { copyResult = 'manual'; }
+    paintChannel();
   };
   el('install').onclick = async () => {
     try { await call('reveal_obs_plugin'); }
-    catch (e) { el('kit-note').textContent = e.message; }
+    catch (e) { el('kit-note').textContent = e.code === 'plugin_missing' ? pluginNotes.missing : e.message; }
   };
   entry.onclick = () => {
     showHotkeys();
@@ -1607,13 +1740,30 @@
     else if (preview) endPreview().catch(()=>{}).finally(sync);
     resetCalibration();
     analysis.reset();
-    if (exclusive && !running) exclusive.error = '已取消獨佔監聽。';
+    if (exclusive && !running) exclusive.error = vx('obs.exclusiveCancelled', '已取消獨佔監聽。');
     if (!running) call('shutdown').catch(()=>{});
   };
   try {
     const saved = JSON.parse(localStorage.getItem(storeKey) || '[]');
     profiles.push(...saved.slice(0,80).map(lib.clean));
-  } catch { notice('無法讀取個人預設。',true); }
+  } catch { notice(vx('obs.profiles', '無法讀取個人預設。'),true); }
+  let locale=window.I18n?.current();
+  window.addEventListener('i18n:change',()=>{
+    const next=window.I18n.current();
+    for (const update of localLabels) update();
+    el('tips').textContent='';
+    if (deviceList) populateDevices(deviceList);
+    if (!running) balance(null);
+    if (locale!==next) {
+      el('notice').textContent='';
+      locale=next;
+    }
+    if (!sampling) paintCalibration();
+    state(stateKey,true);
+    paintEdit(el('edit').open ? el('edit').dataset.mode : 'save');
+    refreshSceneLocale();
+    refreshObsLocale();
+  });
   balance(null);
   render();
 })();

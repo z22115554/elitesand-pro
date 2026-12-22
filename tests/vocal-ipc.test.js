@@ -33,6 +33,30 @@ function fixture(overrides, devices = { inputs: ['mic'], outputs: ['phones'] }) 
   return { host, instances };
 }
 
+const bridgeLocales = ['zh-TW','en-US','ja-JP','ko-KR','zh-CN'];
+const kitFiles = ['bin/64bit/elitesand-vocal-bridge.dll',...bridgeLocales.map(tag=>'data/locale/'+tag+'.ini')];
+
+test('OBS bridge ships five complete translations with matching printf arguments', () => {
+  const dir = path.join(__dirname, '../native/audio-engine/obs-bridge/plugin/data/locale');
+  const build = fs.readFileSync(path.join(__dirname, '../tools/build-installer.ps1'),'utf8');
+  const read = tag => {
+    const text = fs.readFileSync(path.join(dir,tag+'.ini'),'utf8');
+    const messages = {};
+    for (const line of text.trimEnd().split(/\r?\n/)) {
+      const match = /^([\w.]+)="([^"]+)"$/.exec(line);
+      assert.ok(match, tag+' '+line);
+      assert.ok(!Object.hasOwn(messages, match[1]), tag+' duplicate '+match[1]);
+      messages[match[1]] = match[2].match(/%[\d.]*[a-z]+|\\n/g) || [];
+    }
+    return messages;
+  };
+  const reference = read('en-US');
+  for (const tag of bridgeLocales) {
+    assert.deepEqual(read(tag),reference,tag);
+    assert.ok(build.includes('obs-plugin\\elitesand-vocal-bridge\\data\\locale\\'+tag+'.ini'),tag);
+  }
+});
+
 test('OBS guide returns the running channel and reveals only the supplied installer', async () => {
   const calls = [];
   const { host,instances }=fixture({ channel:'rehearsal', reveal:f=>calls.push(f) });
@@ -61,7 +85,7 @@ test('OBS installer is explicit, fixed to the kit, idempotent and independent of
   const src = path.join(kit,'obs-plugin','elitesand-vocal-bridge');
   const dst = path.join(root,'obs-studio','plugins','elitesand-vocal-bridge');
   for (const f of ['install-plugin.cmd','install-plugin.ps1',
-    ...['bin/64bit/elitesand-vocal-bridge.dll','data/locale/zh-TW.ini','data/locale/en-US.ini']
+    ...kitFiles
       .map(f => path.relative(kit,path.join(src,f)))]) {
     fs.mkdirSync(path.dirname(path.join(kit,f)),{recursive:true});
     fs.writeFileSync(path.join(kit,f),f);
@@ -79,7 +103,7 @@ test('OBS installer is explicit, fixed to the kit, idempotent and independent of
     await new Promise(resolve=>{release=resolve;signal();});
     fs.cpSync(src,dst,{recursive:true});
     const manifest = path.join(dst,'data/install-manifest.txt');
-    const lines = ['bin/64bit/elitesand-vocal-bridge.dll','data/locale/zh-TW.ini','data/locale/en-US.ini'].map(file=>{
+    const lines = kitFiles.map(file=>{
       const to = path.join(dst,file);
       return require('node:crypto').createHash('sha256').update(fs.readFileSync(to)).digest('hex')+'  '+to;
     });
@@ -105,7 +129,24 @@ test('OBS installer is explicit, fixed to the kit, idempotent and independent of
   assert.equal((await host.invoke('obs_guide')).result.pluginState,'different');
   fs.writeFileSync(manifest,'manifest  '+manifest);
   assert.equal((await host.invoke('obs_guide')).result.pluginState,'different');
+  // A previous two-language installation must be offered an explicit upgrade.
+  const added = bridgeLocales.slice(2);
+  const old = original.toString().split('\r\n').filter(line=>!added.some(tag=>line.endsWith(tag+'.ini')));
+  fs.writeFileSync(manifest,old.join('\r\n'));
+  assert.equal((await host.invoke('obs_guide')).result.pluginState,'different');
   fs.writeFileSync(manifest,original);
+  for (const tag of added) {
+    const file = path.join('data','locale',tag+'.ini');
+    const bundled = path.join(src,file), installed = path.join(dst,file);
+    fs.unlinkSync(installed);
+    assert.equal((await host.invoke('obs_guide')).result.pluginState,'different',tag);
+    fs.copyFileSync(bundled,installed);
+    fs.unlinkSync(bundled);
+    assert.equal((await host.invoke('install_obs_plugin')).error.code,'plugin_missing',tag);
+    fs.copyFileSync(installed,bundled);
+  }
+  assert.equal((await host.invoke('obs_guide')).result.pluginState,'installed');
+  assert.equal(calls,1);
   fs.writeFileSync(path.join(dst,'data/locale/zh-TW.ini'),'outdated');
   assert.equal((await host.invoke('obs_guide')).result.pluginState,'different');
   for (const [code,expected] of [[2,'obs_open'],[3,'unavailable'],[1,'install_failed'],[0,'verify_failed']]) {

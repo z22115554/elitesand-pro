@@ -10,6 +10,29 @@ const path = require('path');
 const i18n = require('../public/js/i18n');
 const LOCALES = ['en', 'ja', 'ko', 'zh-CN'];
 
+test('混音五語涵蓋動態提示與內建音色，保留相同的插值參數', () => {
+  const js = path.join(__dirname, '../public/js');
+  const base = i18n.catalogs['zh-TW'];
+  const fields = text => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
+  for (const key of Object.keys(base).filter(k => k.startsWith('vocal.'))) {
+    for (const lang of LOCALES) {
+      const text = i18n.catalogs[lang][key];
+      assert.ok(text?.trim(), lang + ' ' + key);
+      assert.deepEqual(fields(text), fields(base[key]), lang + ' ' + key);
+      if (lang === 'en' || lang === 'ko') assert.doesNotMatch(text, /\p{Script=Han}/u, key);
+    }
+  }
+  for (const file of fs.readdirSync(js).filter(f => /^vocal-.*\.js$/.test(f) || f === 'app-playback.js')) {
+    const source = fs.readFileSync(path.join(js, file), 'utf8');
+    for (const [, key, tw] of source.matchAll(/\bvx\('([^']+)',\s*'([^']+)'/g))
+      assert.equal(base['vocal.' + key], tw, file + ' ' + key);
+  }
+  for (const preset of require('../public/js/vocal-presets').list) {
+    assert.equal(base['vocal.studio.tone.' + preset.id], preset.name);
+    assert.equal(base['vocal.studio.description.' + preset.id], preset.description);
+  }
+});
+
 function assertTranslates(text) {
   for (const locale of LOCALES) {
     i18n.setLocale(locale, { persist: false, updateQuery: false });

@@ -9,7 +9,7 @@ test.use({viewport:{width:1366,height:768}});
 // only the device boundary. Tests finish a capture explicitly instead of sleeping.
 test.beforeEach(async ({page})=>{
   const html=fs.readFileSync(path.join(__dirname,'../../public/index.html'),'utf8')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,tag=>/src="\/js\/(vocal-|new-badges)/.test(tag)?tag:'');
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,tag=>/src="\/js\/(i18n[.-]|vocal-|new-badges)/.test(tag)?tag:'');
   await page.route('**/panel',route=>route.fulfill({contentType:'text/html',body:html}));
   await page.addInitScript(()=>{
     const f=window.fixture={actions:[],armed:false,monitor:false,failPlayback:false};
@@ -88,6 +88,33 @@ async function screenshot(page,name) {
   await page.screenshot({path:test.info().outputPath(name+'.png')});
   expect(await section.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
 }
+
+test('changing language during preview leaves monitoring, OBS and the dry take alone',async({page})=>{
+  const q=controls(page);
+  await q('start').click();
+  await q('monitor').locator('summary').click();
+  await q('out').selectOption('wasapi:phones');
+  await q('listen').click();
+  await q('arm').click();
+  await record(page);
+  await q('loop').check();
+  await q('play-raw').click();
+  await expect(q('state')).toHaveText('處理中');
+  const before=await actions(page);
+  for (const locale of ['en','ja','ko','zh-CN','zh-TW']) {
+    const labels=await page.evaluate(locale=>{
+      I18n.setLocale(locale,{persist:false});
+      return ['mix.active','mix.stopPlay','scene.fallback'].map(k=>I18n.t('vocal.'+k));
+    },locale);
+    await expect(q('state')).toHaveText(labels[0]);
+    await expect(q('take')).toHaveText(labels[1]);
+    await expect(q('arm')).toHaveText(labels[2]);
+    await expect(q('play-raw')).toHaveAttribute('aria-pressed','true');
+    await expect(q('loop')).toBeChecked();
+    expect(await page.evaluate(()=>fixture.monitor && fixture.armed && fixture.status.previewTake)).toBe(true);
+  }
+  expect(await actions(page)).toEqual(before);
+});
 
 test('a slow render finishes before the latest slider or preset update gets sent',async({page})=>{
   const q=controls(page);

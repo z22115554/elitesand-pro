@@ -661,7 +661,7 @@
   // 直接綁 DOM——那組控制項是獨立的一張卡片，不是 app-shared.js 的 dom 表既有成員）。
   async function setDualAudioMode(enabled) {
     if (enabled && window.ExclusiveMusic?.active) {
-      AppShared.showToast('請先關閉獨佔監聽，再開啟雙路輸出。', 'info');
+      AppShared.showToast(vx('analysis.disableExclusive', '請先關閉獨佔監聽，再開啟雙路輸出。'), 'info');
       return false;
     }
     clearOutputIssue();
@@ -2800,7 +2800,7 @@
     async function tap(s, outputs, soundTouch) {
       const ctx = outputs[0]?.context;
       if (!ctx?.setSinkId || !ctx.audioWorklet || ctx.state === 'closed')
-        throw Error('目前的播放器不支援獨佔監聽，請使用一般監聽。');
+        throw Error(vx('analysis.unsupported', '目前的播放器不支援獨佔監聽，請使用一般監聽。'));
 
       let target = ctx;
       let sources = outputs;
@@ -2809,7 +2809,7 @@
         if (!s.converter) {
           s.converter = new AudioContext({sampleRate:48000, sinkId:{type:'none'}});
           if (s.converter.sampleRate !== 48000 || s.converter.sinkId?.type !== 'none')
-            throw Error('無法將聲嶼的音樂轉成 48 kHz，請使用一般監聽。');
+            throw Error(vx('analysis.conversion', '無法將聲嶼的音樂轉成 48 kHz，請使用一般監聽。'));
         }
         target = s.converter;
         const dest = ctx.createMediaStreamDestination();
@@ -2840,12 +2840,12 @@
       });
       const route = {ctx, last:0};
       s.routes.push(route);
-      node.onprocessorerror = () => s.fault('音樂處理中斷，請重新開啟監聽。');
+      node.onprocessorerror = () => s.fault(vx('analysis.processor', '音樂處理中斷，請重新開啟監聽。'));
       node.port.onmessage = ({data}) => {
         route.last = performance.now();
         if (!s.live || !isPlaying || stActive() !== soundTouch) return;
         try { s.send(data); }
-        catch (_) { s.fault('音樂無法送至監聽引擎，請重新開啟監聽。'); }
+        catch (_) { s.fault(vx('analysis.send', '音樂無法送至監聽引擎，請重新開啟監聽。')); }
       };
       for (const src of sources) src.connect(node);
       node.connect(target.destination); // worklet 的輸出固定為零
@@ -2865,14 +2865,14 @@
         }
       }
       session = null;
-      if (failed) throw Error('無法恢復原本的音訊輸出，請確認裝置連線。');
+      if (failed) throw Error(vx('analysis.restore', '無法恢復原本的音訊輸出，請確認裝置連線。'));
     }
 
     async function connect(s) {
       // 等待上一次雙路裝置切換結束，避免晚到的 setSinkId 覆蓋無聲裝置。
       await dualSinkApplyChain;
-      if (dualAudioModeEnabled || dualRoutingWired) throw Error('請先關閉雙路輸出，再開啟獨佔監聽。');
-      if (!stInitChain()) throw Error('無法建立聲嶼音樂輸出，請使用一般監聽。');
+      if (dualAudioModeEnabled || dualRoutingWired) throw Error(vx('analysis.disableDual', '請先關閉雙路輸出，再開啟獨佔監聽。'));
+      if (!stInitChain()) throw Error(vx('analysis.output', '無法建立聲嶼音樂輸出，請使用一般監聽。'));
       initAudioProcessorOnce();
       await tap(s, [stGain], true);
       await tap(s, AudioProcessor.getMusicOutputs(), false);
@@ -2880,7 +2880,7 @@
         if (s.sinks.has(ctx)) continue;
         s.sinks.set(ctx, ctx.sinkId || '');
         await ctx.setSinkId({type:'none'});
-        if (ctx.sinkId?.type !== 'none') throw Error('播放器無法釋放耳機，請使用一般監聽。');
+        if (ctx.sinkId?.type !== 'none') throw Error(vx('analysis.release', '播放器無法釋放耳機，請使用一般監聽。'));
         if (ctx.state === 'suspended') await ctx.resume();
       }
       if (s.converter?.state === 'suspended') await s.converter.resume();
@@ -2888,23 +2888,23 @@
       const deadline = performance.now() + 1500;
       while (s.routes.some(r => !r.last)) {
         if (s.cancelled || s.error || performance.now() >= deadline)
-          throw Error(s.error || '播放器無法啟動獨佔監聽，請使用一般監聽。');
+          throw Error(s.error || vx('analysis.start', '播放器無法啟動獨佔監聽，請使用一般監聽。'));
         await new Promise(resolve => setTimeout(resolve, 10));
       }
-      if (s.cancelled || s.error) throw Error(s.error || '已取消獨佔監聽。');
+      if (s.cancelled || s.error) throw Error(s.error || vx('analysis.cancel', '已取消獨佔監聽。'));
       s.live = true;
       s.timer = setInterval(() => {
         if (s.routes.some(({ctx,last}) => ctx.sinkId?.type !== 'none' ||
             ctx.state !== 'running' || performance.now() - last > 1500))
-          s.fault('音樂輸出中斷，請檢查裝置後重新開啟監聽。');
+          s.fault(vx('analysis.lost', '音樂輸出中斷，請檢查裝置後重新開啟監聽。'));
       }, 500);
     }
 
     return {
       get active() { return !!session; },
-      playbackFailed() { session?.fault('聲嶼音樂播放失敗，請確認歌曲後重新開啟監聽。'); },
+      playbackFailed() { session?.fault(vx('analysis.playback', '聲嶼音樂播放失敗，請確認歌曲後重新開啟監聽。')); },
       async start(send, onFault) {
-        if (session) throw Error('獨佔監聽已啟動或正在切換。');
+        if (session) throw Error(vx('analysis.active', '獨佔監聽已啟動或正在切換。'));
         const s = session = {
           send, routes:[], sinks:new Map(), cleanup:[],
           fault(message) {
@@ -2919,7 +2919,7 @@
         s.opening = connect(s).catch(async err => {
           await restore(s);
           if (err.name === 'Error') throw err;
-          throw Error('播放器無法切換至獨佔監聽，請使用一般監聽。');
+          throw Error(vx('analysis.switch', '播放器無法切換至獨佔監聽，請使用一般監聽。'));
         });
         await s.opening;
       },
@@ -2933,6 +2933,10 @@
         await s.closing;
       },
     };
+  }
+
+  function vx(key, tw) {
+    return window.I18n?.vocal?.(key, tw) ?? tw;
   }
 
   if (window.electronVocal) window.ExclusiveMusic = createExclusiveMusic();

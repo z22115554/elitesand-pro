@@ -77,7 +77,7 @@
 
   function build(id, knobs = {}) {
     const p = profiles.find(item => item.id === id);
-    if (!p) throw new RangeError('找不到人聲預設');
+    if (!p) throw new RangeError(globalThis.I18n?.vocal?.('studio.error.missing','找不到人聲預設') ?? '找不到人聲預設');
     const delta = (key, limit) => {
       const v = knobs[key];
       return Number.isFinite(v) ? Math.min(limit, Math.max(-limit, v)) : 0;

@@ -2,10 +2,12 @@
 (() => {
   'use strict';
   if (!window.electronVocal) return;
+  const vx = (key, tw, vars) => globalThis.I18n?.vocal?.(key, tw, vars) ?? tw.replace(/\{(\w+)\}/g, (token,k)=>vars?.[k] ?? token);
   const lib=window.VocalLibrary, schema=window.VocalFields;
   const names={highpass:'高通',gate:'噪音門',denoise:'降噪',compressor:'壓縮',deesser:'齒音',eq:'等化器',
     reverb:'混響',echo:'回音',doubler:'加倍',saturation:'飽和',limiter:'限幅'};
   const labels={
+    enabled:'此段啟用',
     thresholdDb:'門檻',hysteresisDb:'遲滯',rangeDb:'衰減範圍',ratio:'比例',attackMs:'起音',releaseMs:'釋放',
     holdMs:'保持',makeupDb:'補償',kneeDb:'轉折',frequencyHz:'頻率',maxReductionDb:'最大衰減',
     outputGainDb:'輸出增益',gainDb:'增益',q:'Q 值',slopeDbPerOct:'斜率',preDelayMs:'預延遲',decaySec:'衰減',
@@ -39,7 +41,7 @@
     return node;
   }
   function chart(eq) {
-    const s=svgNode('svg',{viewBox:'0 0 500 126',role:'img','aria-label':eq?'等化器響應預覽':'壓縮輸入輸出曲線'});
+    const s=svgNode('svg',{viewBox:'0 0 500 126',role:'img','aria-label':eq?vx('studio.eqChart', '等化器響應預覽'):vx('studio.compChart', '壓縮輸入輸出曲線')});
     for (const y of [12,62,112]) s.append(svgNode('line',{x1:10,y1:y,x2:490,y2:y}));
     for (let i=0;i<=6;i++) {
       const x=10+80*i;
@@ -85,7 +87,7 @@
       const dot=svgNode('circle',{cx:x(b.frequencyHz),cy:y(b.type.endsWith('pass')?0:b.gainDb),
         r:i===at?6:4.5,class:(i===at?'vx-chosen ':'')+(b.enabled?'':'vx-dormant')});
       const title=svgNode('title',{});
-      title.textContent='第 '+(i+1)+' 段 · '+b.frequencyHz+' Hz';
+      title.textContent=vx('studio.bandTitle', '第 {n} 段 · {hz} Hz', {n:i+1,hz:b.frequencyHz});
       dot.append(title);
       let start;
       dot.onpointerdown=e=>{
@@ -142,11 +144,11 @@
       const save=()=>change(p);
       const focus=document.activeElement?.dataset?.param;
       el('fx').replaceChildren(...list.map(e=>{
-        const b=create('button',{type:'button',textContent:names[e.type],className:'btn btn-sm btn-ghost'});
+        const b=create('button',{type:'button',textContent:vx('studio.fx.'+e.type,names[e.type]),className:'btn btn-sm btn-ghost'});
         b.dataset.fx=e.type;
         b.setAttribute('aria-pressed',String(e.type===active));
         b.toggleAttribute('data-on',e.enabled);
-        b.title=e.enabled?'已啟用':'已略過';
+        b.title=e.enabled?vx('studio.on', '已啟用'):vx('studio.bypass', '已略過');
         b.onclick=()=>{active=e.type;refresh();};
         return b;
       }));
@@ -159,7 +161,7 @@
         btn.disabled=active==='limiter' || pos+di<0 || pos+di>=list.length-1;
         btn.onclick=()=>{[list[pos],list[pos+di]]=[list[pos+di],list[pos]];save();};
       }
-      el('fx-hint').textContent=hints[active]||'';
+      el('fx-hint').textContent=hints[active]?vx('studio.hint.'+active,hints[active]):'';
       el('gr').textContent='';
       plot.replaceChildren();
       panel.replaceChildren();
@@ -174,12 +176,12 @@
       }
       function field(object,k,spec) {
         const [kind,min,limitMax]=spec;
+        const label=vx('studio.param.'+k,labels[k]||k);
         if (kind==='slope' || kind==='cutSlope') {
           const steps=kind==='slope'?[6,12,18,24]:[12,24];
-          select(labels[k],k,Object.fromEntries(steps.map(n=>[n,n+' dB/oct'])),object[k],v=>{object[k]=+v;save();});
+          select(label,k,Object.fromEntries(steps.map(n=>[n,n+' dB/oct'])),object[k],v=>{object[k]=+v;save();});
           return;
         }
-        const label=labels[k]||k;
         const wrap=create('label',{textContent:label});
         const input=create('input',{type:kind==='b'?'checkbox':'number'});
         input.dataset.param=k;
@@ -195,7 +197,7 @@
           const suffix=unit(k);
           Object.assign(input,{min,max,step,value:object[k]});
           range.dataset.slider=k;
-          range.setAttribute('aria-label',label+'滑桿');
+          range.setAttribute('aria-label',vx('studio.slider', '{label}滑桿', {label}));
           const commit=v=>{
             if (!Number.isFinite(v)) return refresh();
             object[k]=limit(v,min,max);
@@ -219,15 +221,19 @@
       if (active==='eq') {
         const item=fx.bands[band];
         equalizer(plot,fx.bands,band,i=>{band=i;refresh();},i=>{band=i;fx.enabled=true;save();});
-        select('頻段','band',Object.fromEntries(fx.bands.map((it,i)=>[i,(i+1)+' · '+it.frequencyHz+' Hz'+(it.enabled?'':' · 關')])),band,v=>{band=+v;refresh();});
-        select('類型','type',types,item.type,v=>{item.type=v;item.enabled=true;save();});
-        labels.enabled='此段啟用';
+        const bands=fx.bands.map((it,i)=>[i,(i+1)+' · '+it.frequencyHz+' Hz'+(it.enabled?'':' · '+vx('studio.off', '關'))]);
+        select(vx('studio.band', '頻段'),'band',Object.fromEntries(bands),band,v=>{band=+v;refresh();});
+        const filters=Object.fromEntries(Object.entries(types).map(([k,v])=>[k,vx('studio.filter.'+k,v)]));
+        select(vx('studio.type', '類型'),'type',filters,item.type,v=>{item.type=v;item.enabled=true;save();});
         for (const k of ['enabled','frequencyHz','q',item.type.endsWith('pass')?'slopeDbPerOct':'gainDb'])
           field(item,k,schema.BAND_FIELDS[k]);
       }
       if (active==='compressor') compression(plot,fx);
       if (active==='reverb') {
-        select('空間','room',{'':'自訂','hall':'Hall · 音樂廳','room':'Room · 房間','plate':'Plate · 板式'},'',v=>{
+        select(vx('studio.space', '空間'),'room',{
+          '':vx('studio.custom', '自訂'), hall:vx('studio.hall', 'Hall · 音樂廳'),
+          room:vx('studio.room', 'Room · 房間'), plate:vx('studio.plate', 'Plate · 板式')
+        },'',v=>{
           if (!v) return;
           [fx.preDelayMs,fx.decaySec,fx.hfDecayRatio,fx.sizeMs,fx.diffusion,fx.early]=rooms[v];
           fx.mix ||= .18;
@@ -237,16 +243,21 @@
       }
       if (active==='echo') {
         field(p.studio,'tempo',['n',40,260]);
-        select('拍速同步','beats',{'0':'關閉','.25':'十六分音符','.5':'八分音符','.75':'附點八分','1':'一拍','1.5':'一拍半','2':'兩拍','3':'三拍','4':'四拍'},
+        select(vx('studio.sync', '拍速同步'),'beats',{
+          '0':vx('studio.syncOff', '關閉'),'.25':vx('studio.sixteenth', '十六分音符'),'.5':vx('studio.eighth', '八分音符'),
+          '.75':vx('studio.dotted', '附點八分'),'1':vx('studio.beat1', '一拍'),
+          '1.5':vx('studio.beat15', '一拍半'),'2':vx('studio.beat2', '兩拍'),
+          '3':vx('studio.beat3', '三拍'),'4':vx('studio.beat4', '四拍')
+        },
           String(p.studio.beats).replace(/^0\./,'.'),v=>{p.studio.beats=+v;save();});
-        el('fx-hint').textContent='依指定 BPM 換算，限 70–1800 ms。手動改間隔會解除同步。';
+        el('fx-hint').textContent=vx('studio.hint.echo', '依指定 BPM 換算，限 70–1800 ms。手動改間隔會解除同步。');
       }
       for (const [k,spec] of Object.entries(schema.FIELDS[active])) {
         if (['enabled','bands','lookaheadMs','truePeak','wetOnly'].includes(k)) continue;
         field(fx,k,spec);
       }
       if (active==='deesser') {
-        const listen=create('button',{type:'button',className:'btn btn-sm',textContent:'單聽齒音',disabled:!hasTake});
+        const listen=create('button',{type:'button',className:'btn btn-sm',textContent:vx('studio.solo', '單聽齒音'),disabled:!hasTake});
         listen.onclick=solo;
         panel.append(listen);
       }
@@ -254,8 +265,8 @@
     }
     function meter(m) {
       const reading=m?.fx?.[index]?.grDb;
-      const label=editing?'試聽編輯中':Number.isFinite(reading)&&['limiter','gate','compressor','deesser','denoise'].includes(active)
-        ?'衰減 '+Math.abs(reading).toFixed(1)+' dB':'';
+      const label=editing?vx('studio.editing', '試聽編輯中'):Number.isFinite(reading)&&['limiter','gate','compressor','deesser','denoise'].includes(active)
+        ?vx('studio.reduction', '衰減 {db} dB', {db:Math.abs(reading).toFixed(1)}):'';
       if (el('gr').textContent!==label) el('gr').textContent=label;
     }
     return {draw,meter};

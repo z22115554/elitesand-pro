@@ -39,7 +39,7 @@
 #vx-user { width: 100%; margin-top: 10px; }
 .vx-bank .vx-row { margin-top: 8px; gap: 5px; }
 .vx-bank .vx-row button { flex: 1; }
-#vx-name { font-size: 16px; overflow-wrap: anywhere; }
+#vx-name { font-size: 16px; overflow-wrap: anywhere; flex-basis: 8em; }
 #vocal-desk .sub { color: var(--text-dim); line-height: 1.5; font-size: 12px; margin: 4px 0; }
 #vx-knobs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 20px; }
 #vocal-desk .vx-control, #vocal-desk .vx-meter {
@@ -89,9 +89,10 @@
 #vx-guide p { margin: 4px 0; color: var(--text-dim); }
 #vx-guide #vx-signal { color: var(--accent-ink); margin: 10px 0 0; }
 #vx-guide .vx-check-heading { margin: -4px 0 6px; }
+#vx-guide:is(:lang(en), :lang(ja), :lang(ko)) { --vx-check-width: 116px; }
 #vx-checks { margin: 0; }
 #vx-checks > div {
-  display: grid; grid-template-columns: 88px minmax(0,1fr); gap: 12px;
+  display: grid; grid-template-columns: var(--vx-check-width, 88px) minmax(0,1fr); gap: 12px;
   padding: 6px 0; border-top: 1px solid var(--border); align-items: baseline;
 }
 #vx-checks dt { color: var(--text-dim); }
@@ -129,7 +130,9 @@
 }
 #vocal-desk .btn:disabled { color: var(--text-faint); background: var(--bg-raised); border-color: var(--border); cursor: not-allowed; }
 #vocal-desk .btn:disabled:hover { color: var(--text-faint); }
-#vocal-desk .vx-control { grid-template-columns: 4.4em minmax(0,1fr) 5em; }
+#vocal-desk .vx-control { grid-template-columns: var(--vx-label-width, 4.4em) minmax(0,1fr) 5em; }
+#vocal-desk:is(:lang(en), :lang(ja), :lang(ko)) { --vx-label-width: 6.4em; }
+#vocal-desk:lang(en) .vx-meter { grid-template-columns: 6.4em minmax(0,1fr) 7em; }
 
 /* Mixer workbench, shared console tokens for dark and light themes. */
 #vocal-desk[open] { width: 888px; }
@@ -174,7 +177,7 @@
 #vx-chart .vx-dormant { fill:var(--bg-raised); stroke:var(--text-faint); }
 #vx-chart .vx-chosen { stroke:var(--text); stroke-width:2; }
 #vx-fx-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr)); gap:6px 18px; }
-#vx-fx-fields label { display:grid; grid-template-columns:5.3em minmax(36px,1fr) 66px 26px; align-items:center; gap:6px; font-size:12px; margin:0; min-height:30px; }
+#vx-fx-fields label { display:grid; grid-template-columns:var(--vx-label-width, 5.3em) minmax(36px,1fr) 66px 26px; align-items:center; gap:6px; font-size:12px; margin:0; min-height:30px; }
 #vx-fx-fields select { grid-column:2 / -1; min-width:0; }
 #vx-fx-fields input { min-width:0; margin:0; }
 #vx-fx-fields input[type="checkbox"] { justify-self:start; }
@@ -191,7 +194,7 @@
   .vx-slot-picks { gap:8px 12px; }
   #vocal-desk .vx-tools { grid-row:1; }
   .vx-bank { border-top:1px solid var(--border); }
-  #vocal-desk .vx-control {grid-template-columns:4.4em minmax(0,1fr) 4.6em;}
+  #vocal-desk .vx-control {grid-template-columns:var(--vx-label-width, 4.4em) minmax(0,1fr) 4.6em;}
 }
 @media(max-width:490px) {
   #vx-routing, .vx-slot-picks { grid-template-columns:minmax(0,1fr); }
@@ -203,7 +206,7 @@
 /* 開播檢查 · 即時引擎與 OBS 外掛回報 */
 #vx-guide #vx-signal { color: var(--text); margin: 0 0 6px; }
 #vx-guide #vx-signal > div {
-  display: grid; grid-template-columns: 88px minmax(0,1fr); align-items: baseline;
+  display: grid; grid-template-columns: var(--vx-check-width, 88px) minmax(0,1fr); align-items: baseline;
   gap: 12px; padding: 3px 0;
 }
 #vx-signal dt { color: var(--text-dim); }

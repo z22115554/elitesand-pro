@@ -3,6 +3,7 @@
 (function(root) {
 'use strict';
 const MAX_CHAIN = 12;
+const vx = (key, tw, vars) => globalThis.I18n?.vocal?.(key, tw, vars) ?? tw.replace(/\{(\w+)\}/g, (token,k)=>vars?.[k] ?? token);
 // 每種效果的欄位與範圍（與 dsp/preset.cpp 的 visitSpec 一致）。
 // [kind, lo, hi]；kind：'n' 數字、'b' 布林、'slope' 6/12/18/24、'bands' EQ 段落陣列
 const FIELDS = {
@@ -57,61 +58,64 @@ function cleanText(s) {
 }
 
 function checkNumber(path, v, lo, hi, warnings) {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new ProfileError('bad_type', `${path}：必須是有限的數字`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new ProfileError('bad_type', vx('studio.field.finite', '{path}：必須是有限的數字', {path}));
   if (v < lo || v > hi) {
     const c = Math.min(hi, Math.max(lo, v));
-    warnings.push(`${path} = ${fmt(v)} 超出範圍 ${fmt(lo)}–${fmt(hi)}，已夾成 ${fmt(c)}`);
+    warnings.push(vx('studio.field.clamp', '{path} = {value} 超出範圍 {min}–{max}，已夾成 {result}', {path, value:fmt(v), min:fmt(lo), max:fmt(hi), result:fmt(c)}));
     return c;
   }
   return v;
 }
 
 function validateEffect(e, path, warnings) {
-  if (!isObj(e)) throw new ProfileError('bad_type', `${path}：必須是物件`);
+  if (!isObj(e)) throw new ProfileError('bad_type', vx('studio.field.object', '{path}：必須是物件', {path}));
   const type = e.type;
   if (typeof type !== 'string' || !Object.prototype.hasOwnProperty.call(FIELDS, type)) {
-    throw new ProfileError('unknown_effect', `${path}.type：必須是 ${Object.keys(FIELDS).join('、')} 之一`);
+    const separator = ['en','ko'].includes(root.I18n?.current?.()) ? ', ' : '、';
+    throw new ProfileError('unknown_effect', vx('studio.field.choice', '{path}：必須是 {types} 之一', {
+      path:path+'.type', types:Object.keys(FIELDS).join(separator)
+    }));
   }
   const spec = FIELDS[type];
   const out = { type };
   for (const [k, v] of Object.entries(e)) {
     if (k === 'type') continue;
     const f = spec[k];
-    if (!Object.hasOwn(spec,k)) throw new ProfileError('unknown_field', `${path}.${k}：不認得的欄位`);
+    if (!Object.hasOwn(spec,k)) throw new ProfileError('unknown_field', vx('studio.field.unknown', '{path}：不認得的欄位', {path:path+'.'+k}));
     const p = `${path}.${k}`;
     if (f[0] === 'b') {
-      if (typeof v !== 'boolean') throw new ProfileError('bad_type', `${p}：必須是 true 或 false`);
+      if (typeof v !== 'boolean') throw new ProfileError('bad_type', vx('studio.field.boolean', '{path}：必須是 true 或 false', {path:p}));
       out[k] = v;
     } else if (f[0] === 'n') {
       out[k] = checkNumber(p, v, f[1], f[2], warnings);
     } else if (f[0] === 'slope') {
-      if (typeof v !== 'number' || !Number.isFinite(v)) throw new ProfileError('bad_type', `${p}：必須是數字`);
+      if (typeof v !== 'number' || !Number.isFinite(v)) throw new ProfileError('bad_type', vx('studio.field.number', '{path}：必須是數字', {path:p}));
       const allowed = [6, 12, 18, 24];
       let best = 12;
       for (const a of allowed) if (Math.abs(v - a) < Math.abs(v - best)) best = a;
-      if (best !== v) warnings.push(`${p} = ${fmt(v)} 不是 6／12／18／24，已改成 ${best}`);
+      if (best !== v) warnings.push(vx('studio.field.slope', '{path} = {value} 不是 6／12／18／24，已改成 {result}', {path:p, value:fmt(v), result:best}));
       out[k] = best;
     } else if (f[0] === 'bands') {
-      if (!Array.isArray(v)) throw new ProfileError('bad_type', `${p}：必須是陣列`);
-      if (v.length > 8) throw new ProfileError('too_many', `${p}：最多 8 段`);
+      if (!Array.isArray(v)) throw new ProfileError('bad_type', vx('studio.field.array', '{path}：必須是陣列', {path:p}));
+      if (v.length > 8) throw new ProfileError('too_many', vx('studio.field.bands', '{path}：最多 8 段', {path:p}));
       out[k] = v.map((b, i) => {
         const bp = `${p}[${i}]`;
-        if (!isObj(b)) throw new ProfileError('bad_type', `${bp}：必須是物件`);
+        if (!isObj(b)) throw new ProfileError('bad_type', vx('studio.field.object', '{path}：必須是物件', {path:bp}));
         const ob = {};
         for (const [bk, bv] of Object.entries(b)) {
-          const bf = BAND_FIELDS[bk];
-          if (!Object.hasOwn(BAND_FIELDS,bk)) throw new ProfileError('unknown_field', `${bp}.${bk}：不認得的欄位`);
+          const bf = BAND_FIELDS[bk], field = bp+'.'+bk;
+          if (!Object.hasOwn(BAND_FIELDS,bk)) throw new ProfileError('unknown_field', vx('studio.field.unknown', '{path}：不認得的欄位', {path:field}));
           if (bf[0] === 'b') {
-            if (typeof bv !== 'boolean') throw new ProfileError('bad_type', `${bp}.${bk}：必須是 true 或 false`);
+            if (typeof bv !== 'boolean') throw new ProfileError('bad_type', vx('studio.field.boolean', '{path}：必須是 true 或 false', {path:field}));
             ob[bk] = bv;
           } else if (bf[0] === 'bandType') {
-            if (!BAND_TYPES.has(bv)) throw new ProfileError('bad_value', `${bp}.${bk}：必須是 lowShelf、bell、highShelf、lowpass 或 highpass`);
+            if (!BAND_TYPES.has(bv)) throw new ProfileError('bad_value', vx('studio.field.filter', '{path}：必須是 lowShelf、bell、highShelf、lowpass 或 highpass', {path:field}));
             ob[bk] = bv;
           } else if (bf[0] === 'cutSlope') {
-            if (bv !== 12 && bv !== 24) throw new ProfileError('bad_value', `${bp}.${bk}：必須是 12 或 24`);
+            if (bv !== 12 && bv !== 24) throw new ProfileError('bad_value', vx('studio.field.cut', '{path}：必須是 12 或 24', {path:field}));
             ob[bk] = bv;
           } else {
-            ob[bk] = checkNumber(`${bp}.${bk}`, bv, bf[1], bf[2], warnings);
+            ob[bk] = checkNumber(field, bv, bf[1], bf[2], warnings);
           }
         }
         return ob;
@@ -122,8 +126,8 @@ function validateEffect(e, path, warnings) {
 }
 
 function validateChain(chain, warnings) {
-  if (!Array.isArray(chain)) throw new ProfileError('bad_type', 'chain：必須是陣列');
-  if (chain.length === 0 || chain.length > MAX_CHAIN) throw new ProfileError('bad_length', `chain：必須有 1–${MAX_CHAIN} 個效果`);
+  if (!Array.isArray(chain)) throw new ProfileError('bad_type', vx('studio.field.array', '{path}：必須是陣列', {path:'chain'}));
+  if (chain.length === 0 || chain.length > MAX_CHAIN) throw new ProfileError('bad_length', vx('studio.field.chain', 'chain：必須有 1–{max} 個效果', {max:MAX_CHAIN}));
   return chain.map((e, i) => validateEffect(e, `chain[${i}]`, warnings));
 }
 

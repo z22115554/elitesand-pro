@@ -315,6 +315,9 @@ try {
       "obs-plugin\elitesand-vocal-bridge\bin\64bit\elitesand-vocal-bridge.dll",
       "obs-plugin\elitesand-vocal-bridge\data\locale\zh-TW.ini",
       "obs-plugin\elitesand-vocal-bridge\data\locale\en-US.ini",
+      "obs-plugin\elitesand-vocal-bridge\data\locale\ja-JP.ini",
+      "obs-plugin\elitesand-vocal-bridge\data\locale\ko-KR.ini",
+      "obs-plugin\elitesand-vocal-bridge\data\locale\zh-CN.ini",
       "obs-plugin\elitesand-vocal-bridge\LICENSE.txt"
     )
     if (Test-Path -LiteralPath (Join-Path $BridgeOut $BridgeFiles[4]) -PathType Leaf) {

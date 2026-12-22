@@ -4,6 +4,7 @@
   else root.VocalRecovery = factory();
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
+  const vx = (key,tw,vars) => globalThis.I18n?.vocal?.(key,tw,vars) ?? tw.replace(/\{(\w+)\}/g,(_,k)=>vars?.[k]??_);
 
   const lost = new Set(['input_device_lost','input_stalled','output_device_lost','output_stalled']);
   const delays = [1000, 2000, 4000, 8000, 12000];
@@ -26,14 +27,14 @@
 
     function status() {
       if (job) {
-        const name = job.kind === 'mic' ? '麥克風' : '耳機';
-        if (job.failed) return {state:'failed',message:name+'未復原，請確認原裝置已接上。',action:'重新連線'};
-        return {state:'waiting',message:'正在重新連接原本的'+name+'。',action:'取消重連'};
+        const name = job.kind === 'mic' ? vx('obs.mic', '麥克風') : vx('obs.headphones', '耳機');
+        if (job.failed) return {state:'failed',message:vx('obs.failed', '{name}未復原，請確認原裝置已接上。', {name}),action:vx('obs.retry', '重新連線')};
+        return {state:'waiting',message:vx('obs.reconnecting', '正在重新連接原本的{name}。', {name}),action:vx('obs.cancel', '取消重連')};
       }
       if (stopped) return {state:'confirm',message:stopped};
-      if (missing) return {state:'waiting',message:'等待 OBS 重新連接，請確認只有一個人聲來源。'};
-      if (confirmSend) return {state:'confirm',message:'已重新連接，請確認備援後再按送到 OBS。'};
-      return {state:'ok',message:'沒有待復原的裝置。'};
+      if (missing) return {state:'waiting',message:vx('obs.waitingObs', '等待 OBS 重新連接，請確認只有一個人聲來源。')};
+      if (confirmSend) return {state:'confirm',message:vx('obs.verify', '已重新連接，請確認備援後再按送到 OBS。')};
+      return {state:'ok',message:vx('obs.noDevices', '沒有待復原的裝置。')};
     }
 
     function begin(kind, generation, input, output, wanted = false) {
@@ -80,7 +81,7 @@
       const mic = task.kind === 'mic';
       if (s.generation !== task.generation || s.devices?.input !== task.input || s.exclusive?.active ||
           s.state !== (mic ? 'fault' : 'running'))
-        throw Error('音訊裝置或工作階段已變更，請重新啟動。');
+        throw Error(vx('obs.sessionChanged', '音訊裝置或工作階段已變更，請重新啟動。'));
       if (!mic && !sameMonitor(s,task)) { job = null; return 'cancelled'; }
       if (muted(s) || (!mic && s.gate?.awaitingConfirm)) {
         task.output = '';

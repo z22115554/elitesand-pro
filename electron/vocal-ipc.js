@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { types } = require('node:util');
 const { isPanelUrl } = require('./ai-storage-ipc');
+const { createObsInstaller, hasObsKit } = require('./obs-plugin-installer');
 
 // Preserve the native v1 protocol, but the panel cannot choose the executable,
 // command envelope (v/id/cmd), settings file, IPC channel or program output.
@@ -93,7 +94,7 @@ function createVocalHost({
   now = () => performance.now(),
   reveal = file => require('electron').shell.showItemInFolder(file),
   makeSetup = require('./obs-scene-setup').createObsSetup,
-  makeInstaller = require('./obs-plugin-installer').createObsInstaller,
+  makeInstaller = createObsInstaller,
   createClient = (options) => {
     // Lazy: the Mac build and installations without the optional component
     // can still open the main panel.
@@ -110,10 +111,7 @@ function createVocalHost({
   const installer = path.join(kit,'install-plugin.cmd');
   const obs = makeInstaller(kit);
   const setup = makeSetup(channel);
-  const hasInstaller = () => platform === 'win32' && exists(installer) &&
-    exists(path.join(kit,'install-plugin.ps1')) &&
-    ['zh-TW','en-US'].every(lang => exists(path.join(kit,'obs-plugin','elitesand-vocal-bridge','data','locale',lang+'.ini'))) &&
-    exists(path.join(kit,'obs-plugin','elitesand-vocal-bridge','bin','64bit','elitesand-vocal-bridge.dll'));
+  const hasInstaller = () => platform === 'win32' && hasObsKit(kit, exists);
   let client = null;
   let generation = 0;
   let pending = 0;

@@ -6,6 +6,7 @@
   else if (root.electronVocal) root.VocalScenes = factory(root.VocalLibrary).create();
 })(globalThis, function(lib) {
   'use strict';
+  const vx = (key,tw,vars) => globalThis.I18n?.vocal?.(key,tw,vars) ?? tw.replace(/\{(\w+)\}/g,(_,k)=>vars?.[k]??_);
   const clean = lib.clean;
   const modes = ['quick','simple','pro'];
   const roles = ['auto','talk','sing'];
@@ -25,17 +26,17 @@
     function decode(text) {
       const o = JSON.parse(text);
       if (o?.version !== 1 || !modes.includes(o.mode) || typeof o.auto !== 'boolean' ||
-          !Array.isArray(o.songs) || o.songs.length > 500) throw Error('音色設定格式錯誤');
+          !Array.isArray(o.songs) || o.songs.length > 500) throw Error(vx('scene.badSettings','音色設定格式錯誤'));
       const profiles = [clean(o.global),clean(o.talk),o.sing && clean(o.sing)];
       const table = new Map(o.songs.map(([id, item]) => {
-        if (!validId(id)) throw Error('歌曲代碼不正確');
+        if (!validId(id)) throw Error(vx('scene.badId','歌曲代碼不正確'));
         return [id,clean(item)];
       }));
       const bank = o.slots === undefined ? {a:tone(profiles[1]),b:tone(profiles[2] || profiles[0])}
         : {a:tone(o.slots.a),b:tone(o.slots.b)};
       const refs = {talk:o.links?.talk ?? '',sing:o.links?.sing ?? ''};
       if (Object.values(refs).some(v=>v!=='' && !isSlot(v)) || (refs.sing && !profiles[2]))
-        throw Error('音色指派格式錯誤');
+        throw Error(vx('scene.badRouting','音色指派格式錯誤'));
       [global,talk,sing] = profiles;
       slots = bank;
       links = refs;
@@ -50,10 +51,10 @@
       if (prior) decode(prior);
     } catch {
       prior = null;
-      problem = '無法讀取混音設定，已使用內建音色。';
+      problem = ()=> vx('scene.useDefault','無法讀取混音設定，已使用內建音色。');
       try {
         const last = storage.getItem(key+'.good');
-        if (last) { decode(last); prior = last; problem = '混音設定損毀，已還原上次備份。'; }
+        if (last) { decode(last); prior = last; problem = ()=> vx('scene.backup','混音設定損毀，已還原上次備份。'); }
       } catch { /* Keep the safe defaults. */ }
     }
     function save() {
@@ -63,7 +64,7 @@
         if (prior) storage?.setItem(key+'.good',prior);
         storage?.setItem(key,data);
         prior = data;
-      } catch { problem = '儲存空間不足，音色變更只在這次有效。'; }
+      } catch { problem = ()=> vx('scene.noSpace','儲存空間不足，音色變更只在這次有效。'); }
     }
     function role() { return !auto ? 'global' : manual !== 'auto' ? manual : playing ? 'sing' : 'talk'; }
     function scope() {
@@ -124,12 +125,13 @@
         listener?.(snapshot(),previous!==scope());
       }
     }
+    // Resolve history labels when displayed, including edits made in a different UI language.
     function history(kind='live') {
       const h=historyFor(kind);
-      return {undo:h.undo.at(-1)?.label,redo:h.redo.at(-1)?.label};
+      return {undo:h.undo.at(-1)?.label(),redo:h.redo.at(-1)?.label()};
     }
     function travel(dir,kind='live') {
-      if (dir!=='undo' && dir!=='redo') throw Error('無效的復原操作。');
+      if (dir!=='undo' && dir!=='redo') throw Error(vx('scene.badHistory','無效的復原操作。'));
       const h=historyFor(kind);
       const action=h[dir].at(-1);
       if (!action) return;
@@ -148,37 +150,41 @@
         h[dir==='undo'?'redo':'undo'].push(action);
       };
       if (kind==='trial') restore(); else change(restore);
-      return action.label;
+      return action.label();
     }
     function setSlot(id, profile) {
-      if (!isSlot(id)) throw Error('請選擇音色 A 或 B。');
-      edit(['slot:'+id],'音色 '+id.toUpperCase(),()=>{slots[id]=tone(profile);});
+      if (!isSlot(id)) throw Error(vx('scene.needSlot','請選擇音色 A 或 B。'));
+      edit(['slot:'+id],()=>vx('scene.slot','音色 {slot}',{slot:id.toUpperCase()}),()=>{slots[id]=tone(profile);});
     }
     function pending(id) {
       return ['talk','sing'].filter(r=>links[r]===id && !sameTone(r==='talk'?talk:sing,slots[id]));
     }
     function assign(target, value) {
-      if (target!=='talk' && target!=='sing') throw Error('請選擇講話或唱歌。');
+      if (target!=='talk' && target!=='sing') throw Error(vx('scene.needRole','請選擇講話或唱歌。'));
       const ref=isSlot(value)?value:'';
       const p=ref ? tone(slots[ref]) : target==='sing' && value===null ? null : tone(value);
-      edit([target],target==='talk'?'講話音色':'唱歌音色',()=>{
+      edit([target],()=>target==='talk'?vx('scene.talkPreset','講話音色'):vx('scene.singPreset','唱歌音色'),()=>{
         links[target]=ref;
         if (target==='talk') talk=p;
         else sing=p;
       });
     }
     function publish(id) {
-      if (!isSlot(id)) throw Error('請選擇音色 A 或 B。');
+      if (!isSlot(id)) throw Error(vx('scene.needSlot','請選擇音色 A 或 B。'));
       const roles=pending(id);
       if (!roles.length) return;
-      edit(roles,'套用音色 '+id.toUpperCase(),()=>{
+      edit(roles,()=>vx('scene.publish','套用音色 {slot}',{slot:id.toUpperCase()}),()=>{
         if (links.talk===id) talk=tone(slots[id]);
         if (links.sing===id) sing=tone(slots[id]);
       });
     }
     function update(profile, target = scope()) {
       const p = clean(profile);
-      const label={talk:'講話音色',sing:'唱歌音色',global:'全域音色'}[target] || '單曲音色';
+      const label=()=>({
+        talk:vx('scene.talkPreset','講話音色'),
+        sing:vx('scene.singPreset','唱歌音色'),
+        global:vx('scene.globalPreset','全域音色')
+      }[target] || vx('scene.songPreset','單曲音色'));
       if (target.startsWith('song:') && !songs.has(target.slice(5))) return;
       edit([target],label,()=>{
         const changed=target==='sing' && !sameTone(sing || global,p);
@@ -208,7 +214,7 @@
       },
       trialTone:()=>trial && clean({...trial,gain:global.gain}),
       setTrial(profile) {
-        if (trial) edit(['trial'],'試調音色',()=>{trial=tone(profile);});
+        if (trial) edit(['trial'],()=>vx('scene.trialPreset','試調音色'),()=>{trial=tone(profile);});
       },
       setGain(db) {
         const p=clean({...global,gain:db});
@@ -222,21 +228,24 @@
         if (roles.includes(value)) change(()=>{auto=true;manual=value;});
       },
       subscribe(fn) { listener = fn; },
-      message() { const s = problem; problem = ''; return s; },
+      message() { const issue = problem; problem = ''; return issue ? issue() : ''; },
       mode(value) { if (modes.includes(value)) change(()=>{mode = value;}); },
       enable(value) { change(()=>{ auto = !!value; manual = 'auto'; }); },
       override(value) { if (auto && roles.includes(value)) change(()=>{manual = value;}); },
       bind(profile, activate=true) {
-        if (!track) throw Error('請先載入歌曲。');
-        if (!songs.has(track.id) && songs.size >= 500) throw Error('單曲音色已達 500 首。');
+        if (!track) throw Error(vx('scene.needSong','請先載入歌曲。'));
+        if (!songs.has(track.id) && songs.size >= 500) throw Error(vx('scene.limit','單曲音色已達 500 首。'));
         const p = tone(profile);
-        edit(['song:'+track.id],'單曲「'+track.title+'」',()=>{
+        const title=track.title;
+        edit(['song:'+track.id],()=>vx('scene.bindTitle','單曲「{title}」',{title}),()=>{
           songs.set(track.id,p);
           if (activate) auto=true;
         });
       },
       unbind() {
-        if (track) edit(['song:'+track.id],'解除「'+track.title+'」',()=>songs.delete(track.id));
+        if (!track) return;
+        const title=track.title;
+        edit(['song:'+track.id],()=>vx('scene.unbindTitle','解除「{title}」',{title}),()=>songs.delete(track.id));
       },
     };
   }
