@@ -84,6 +84,10 @@
       showToast(t('publicRequest.pendingSaveFailed'), 'warning');
       return;
     }
+    if (data.code === 'TWITCH_PENDING_SAVE_FAILED') {
+      showToast(t('twitch.pendingSaveFailed'), 'warning');
+      return;
+    }
     showToast(`${data.area || '伺服器'}失敗：${data.message || '請檢查 logs'}`, 'error');
   });
 

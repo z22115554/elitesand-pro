@@ -5321,6 +5321,7 @@
     'publicRequest.linkCopied': ['已複製連結', 'Link copied', 'リンクをコピーしました', '링크를 복사했습니다', '已复制链接'],
     'publicRequest.catalogFailed': ['更新公開歌單失敗', 'Could not update the public playlist', '公開用プレイリストを更新できませんでした', '공개 재생목록을 업데이트하지 못했습니다', '更新公开歌单失败'],
     'publicRequest.newRequest': ['收到新的點歌：{title}', 'New request: {title}', '新しいリクエスト：{title}', '새 신청곡: {title}', '收到新的点歌：{title}'],
+    'twitch.pendingSaveFailed': ['Twitch 待確認點歌仍可在本次執行中處理，但變更未寫入磁碟。重開後可能遺失變更，請檢查磁碟空間與資料夾寫入權限。', 'You can still review Twitch song requests in this session, but changes could not be saved to disk. They may be lost after restarting. Check disk space and folder write permissions.', 'Twitch の承認待ちリクエストは今回の起動中に引き続き処理できますが、変更を保存できませんでした。再起動すると変更が失われることがあります。空き容量とフォルダーの書き込み権限を確認してください。', '이번 실행 중에는 Twitch 대기 신청곡을 계속 처리할 수 있지만 변경 사항을 디스크에 저장하지 못했습니다. 다시 시작하면 변경 사항이 사라질 수 있습니다. 디스크 여유 공간과 폴더 쓰기 권한을 확인하세요.', 'Twitch 待确认点歌仍可在本次运行中处理，但更改未写入磁盘。重启后可能丢失更改，请检查磁盘空间与文件夹写入权限。'],
     'publicRequest.pendingSaveFailed': ['公開點歌清單已在這次執行中更新，但未寫入磁碟。重開後可能遺失變更，請檢查磁碟空間與資料夾寫入權限。', 'The public request queue was updated for this session, but could not be saved. Changes may be lost after restarting. Check disk space and folder write permissions.', '公開リクエスト一覧は今回の起動中には更新されましたが、保存できませんでした。再起動すると変更が失われることがあります。空き容量とフォルダーの書き込み権限を確認してください。', '공개 신청곡 목록이 이번 실행 중에는 변경되었지만 저장되지 않았습니다. 다시 시작하면 변경 사항이 사라질 수 있습니다. 디스크 여유 공간과 폴더 쓰기 권한을 확인하세요.', '公开点歌列表已在本次运行中更新，但未写入磁盘。重启后可能丢失变更，请检查磁盘空间与文件夹写入权限。'],
 
     // ─── 播放模式（2026-12-04 新增，player-mode.js）───

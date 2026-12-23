@@ -122,6 +122,7 @@ const STEPS = [
   ['--test', 'tests/song-request-relay.test.js'],
   ['--test', 'tests/practice-cards-store.test.js', 'tests/practice-cards-transport.test.js', 'tests/practice-card-drops.test.js', 'tests/practice-card-pool.test.js', 'tests/practice-card-portrait-publish.test.js', 'tests/practice-card-shows.test.js', 'tests/practice-card-vault.test.js', 'tests/practice-card-plus.test.js', 'tests/practice-card-fan-browser.test.js', 'tests/practice-card-showcodes.test.js', 'tests/practice-card-twitch.test.js'],
   ['--test', 'tests/twitch-request-latency.test.js', 'tests/twitch-redemption-recovery.test.js', 'tests/practice-diagnostics-report.test.js', 'tests/gpu-preference.test.js'],
+  ['--test', 'tests/twitch-pending-save-warning.test.js'],
   ['--test', 'tests/practice-card-demo-navigation.test.js'],
   ['--test', 'tests/practice-loop-controls.test.js'],
   ['--test', 'tests/spout-gpu-preference-feedback.test.js'],

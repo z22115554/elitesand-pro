@@ -20,7 +20,7 @@ const {
 const installMethods = require('./twitch-service/install-methods');
 
 class TwitchService {
-  constructor({ config, onStreamOnline, onStreamOffline, onRaid, onSupport, onSongRequest, onSongRequestExpired, onSongRequestCanceled, onSongRequestClosedExternally, onStatusChange, onRequestSettingsChange, onPanelAction, onPendingRequestsChanged, onHistoryChanged, getPlaybackSnapshot, songKeys = null, practiceHistoryService = null, getPracticeHistoryService = null, pendingStore = requestStore, sessionStore = requestSessionStore, historyStore = requestHistoryStore, authStore = store, refundStore = refundDiskStore, timers = globalThis }) {
+  constructor({ config, onStreamOnline, onStreamOffline, onRaid, onSupport, onSongRequest, onSongRequestExpired, onSongRequestCanceled, onSongRequestClosedExternally, onStatusChange, onRequestSettingsChange, onPanelAction, onPendingRequestsChanged, onPendingStorageFailure, onHistoryChanged, getPlaybackSnapshot, songKeys = null, practiceHistoryService = null, getPracticeHistoryService = null, pendingStore = requestStore, sessionStore = requestSessionStore, historyStore = requestHistoryStore, authStore = store, refundStore = refundDiskStore, timers = globalThis }) {
     this.config = config;
     this.onStreamOnline = onStreamOnline;
     this.onStreamOffline = onStreamOffline;
@@ -34,6 +34,8 @@ class TwitchService {
     this.onRequestSettingsChange = typeof onRequestSettingsChange === 'function' ? onRequestSettingsChange : null;
     this.onPanelAction = typeof onPanelAction === 'function' ? onPanelAction : null;
     this.onPendingRequestsChanged = typeof onPendingRequestsChanged === 'function' ? onPendingRequestsChanged : null;
+    this.onPendingStorageFailure = typeof onPendingStorageFailure === 'function' ? onPendingStorageFailure : null;
+    this.pendingStorageFailureReported = false;
     this.onHistoryChanged = typeof onHistoryChanged === 'function' ? onHistoryChanged : null;
     this.songKeys = songKeys;
     this.getPlaybackSnapshot = typeof getPlaybackSnapshot === 'function' ? getPlaybackSnapshot : () => ({});

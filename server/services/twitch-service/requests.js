@@ -415,12 +415,18 @@ module.exports = {
     };
   },
 
-  persistPendingRequests() {
+  persistPendingRequests({ notifyFailure = true } = {}) {
+    let saved;
     try {
-      this.pendingStore.save([...this.pendingRequests.values()].map(request => this.serializePendingRequest(request)));
-    } catch (err) {
-      log.warn(`Twitch 待確認點歌保存失敗：${err.message}`);
+      saved = this.pendingStore.save([...this.pendingRequests.values()].map(request => this.serializePendingRequest(request)));
+    } catch (_) {
+      log.warn('Twitch 待確認點歌保存失敗');
+      saved = false;
     }
+    if (saved === true) this.pendingStorageFailureReported = false;
+    if (saved !== false || !notifyFailure || this.pendingStorageFailureReported) return;
+    this.pendingStorageFailureReported = true;
+    try { this.onPendingStorageFailure?.(); } catch (_) { /* A notice must not interrupt the live queue. */ }
   },
 
   restorePendingRequests() {
@@ -447,7 +453,7 @@ module.exports = {
       this.requestHistory.push(...missingHistory);
       this.persistRequestHistory();
     }
-    this.persistPendingRequests();
+    this.persistPendingRequests({ notifyFailure: false });
     if (this.pendingRequests.size) log.info(`已還原 ${this.pendingRequests.size} 筆 Twitch 待確認點歌`);
   },
 

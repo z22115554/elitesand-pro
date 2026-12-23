@@ -749,6 +749,9 @@ const twitch = new TwitchService({
   onRequestSettingsChange: (settings) => socketApi.persistTwitchRequestSettingsFromService(settings),
   onPanelAction: (action) => socketApi.dispatchTwitchAdminAction(action),
   onPendingRequestsChanged: () => socketApi.broadcastTwitchRequests(),
+  onPendingStorageFailure: () => require('./utils/socket-broadcast').emitToControlClients(io, 'server:alert', {
+    type: 'warning', code: 'TWITCH_PENDING_SAVE_FAILED',
+  }),
   onHistoryChanged: (entries) => socketApi.broadcastTwitchHistory(entries),
   onStatusChange: (status) => {
     socketApi.recordTwitchStatus(status);
