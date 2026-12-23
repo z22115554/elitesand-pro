@@ -218,6 +218,72 @@ test('corrupt session restores last good settings, quota failure leaves an in-me
   assert.equal(restored.snapshot().profile.id,'radio');
   assert.match(restored.message(),/空間/);
 });
+test('an unread primary mixer store keeps both generations intact while edits work for this session',()=>{
+  const key='elitesand.vocal.scenes.1',good=key+'.good',other='elitesand.vocal.profiles.1';
+  const {m,db}=fixture();
+  m.update(lib.create('rnb'));m.syncWithPlayback(true,'play',a);m.bind(lib.create('rock'));
+  m.syncWithPlayback(true,'play',b);m.bind(lib.create('dream'));
+  const newest=db.get(key),backup=db.get(good);
+  assert.equal(JSON.parse(newest).songs.length,2);assert.equal(JSON.parse(backup).songs.length,1);
+  for(const backupState of ['valid','unreadable','missing','invalid']){
+    const saved=new Map([[key,newest],[other,'unrelated']]);
+    if(backupState!=='missing')saved.set(good,backupState==='invalid'?'{':backup);
+    const original=[...saved],writes=[];let denied=true;
+    const store={getItem(k){if(denied&&(k===key||k===good&&backupState==='unreadable'))throw Error('read unavailable');return saved.get(k)},
+      setItem(k,v){writes.push(k);saved.set(k,v)}};
+    const s=scenes.create(store),note=s.message();
+    assert.match(note,/本次混音設定不會存回/);assert.equal(s.message(),'');
+    assert.equal(s.storageWarning(),note);assert.equal(s.hasSettings(),backupState==='valid');
+    s.mode('pro');s.enable(true);s.switchRole('sing');s.override('talk');
+    s.syncWithPlayback(true,'play',a);s.override('sing');
+    assert.equal(s.snapshot().bound,backupState==='valid');
+    s.setSlot('a',lib.create('radio'));s.assign('talk','a');
+    s.setSlot('a',lib.create('ballad'));s.publish('a');
+    assert.equal(s.choices().talk.id,'ballad');
+    s.setGain(-3);s.bind(lib.create('rock'));s.update(lib.create('dream',-3));
+    assert.equal(s.snapshot().profile.id,'dream');s.unbind();
+    s.travel('undo');assert.equal(s.snapshot().profile.id,'dream');
+    s.travel('redo');assert.equal(s.snapshot().bound,false);
+    s.resetTrial(lib.create('radio'));s.setTrial(lib.create('dream'));
+    assert.equal(s.trialTone().id,'dream');assert.equal(s.snapshot().mode,'pro');
+    denied=false;s.mode('quick'); // A transient read is not a license to overwrite an unseen generation.
+    assert.equal(s.storageWarning(),note);assert.deepEqual(writes,[]);assert.deepEqual([...saved],original);
+    const reopened=scenes.create(store);assert.equal(reopened.storageWarning(),'');
+    reopened.syncWithPlayback(true,'play',b);assert.equal(reopened.songTone().id,'dream');
+    reopened.mode('quick');assert.deepEqual(writes,[good,key]);
+    assert.equal(JSON.parse(saved.get(key)).songs.length,2);assert.equal(saved.get(good),newest);
+    assert.equal(saved.get(other),'unrelated');
+  }
+  const fresh=fixture();assert.equal(fresh.m.storageWarning(),'');fresh.m.mode('quick');assert.ok(fresh.db.has(key));
+  db.set(key,'{');const recovered=scenes.create({getItem:k=>db.get(k),setItem:(k,v)=>db.set(k,v)});
+  assert.equal(recovered.storageWarning(),'');assert.match(recovered.message(),/還原/);
+  recovered.mode('quick');assert.equal(JSON.parse(db.get(key)).songs.length,1);assert.equal(db.get(good),backup);
+});
+
+test('the read-only mixer setting warning remains visible beside the live tone after other notices and locale changes',()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const locale={window:{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/js/i18n.js'),'utf8'),locale);
+  const i18n=locale.window.I18n;
+  const desk=fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const start=desk.indexOf('  function paintScene()'),end=desk.indexOf('    paintSong(s);',start);
+  assert.ok(start>=0&&end>start);
+  const catalog='vocal.scene.readOnly',labels=i18n.LOCALES.map(k=>i18n.catalogs[k][catalog]);
+  assert.ok(labels.every(v=>typeof v==='string'&&v.trim()));assert.equal(new Set(labels).size,5);
+  const fields=new Map(),el=id=>{if(!fields.has(id))fields.set(id,{parentElement:{toggleAttribute(){}}});return fields.get(id)};
+  let note='';
+  const paint=vm.runInNewContext(desk.slice(start,end)+'\n} paintScene',{
+    el,scenes:{snapshot:()=>({scope:'global',manual:'auto',role:'global',auto:false}),hasSettings:()=>false,storageWarning:()=>note},
+    vx:(key,fallback)=>fallback,live:{},lib:{toneName:()=>'voice'},sceneFailed:false,appliedScope:'global'
+  });
+  for(const label of labels){
+    note=label;paint();assert.ok(el('follow').textContent.includes(label));
+    el('notice').textContent='device status';paint();
+    assert.equal(el('notice').textContent,'device status');assert.equal(el('follow').title,el('follow').textContent);
+    assert.equal(el('quick-role').title,el('follow').textContent);
+  }
+  note='';paint();assert.equal(el('follow').textContent,'全域 · voice');
+});
+
 test('studio and desktop use the same 11 effect schema, eight EQ bands and a final true peak guard',()=>{
   assert.equal(fields.FIELDS,schema.FIELDS);
   for(const stock of presets.list){

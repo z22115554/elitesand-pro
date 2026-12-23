@@ -176,7 +176,8 @@
     el('role').value=s.manual;
     for (const key of ['talk','sing']) el(key).parentElement.toggleAttribute('data-current',s.scope===key);
     const status=sceneFailed?vx('scene.switchFail','切換失敗 · 仍使用'):(appliedScope!==s.scope?vx('scene.switching','切換中')+' · ':'')+label;
-    el('follow').textContent=status+(!sceneFailed && s.scope.startsWith('song:')?' · '+vx('scene.song','單曲'):'')+' · '+lib.toneName(live);
+    const storageWarning=scenes.storageWarning?.();
+    el('follow').textContent=status+(!sceneFailed && s.scope.startsWith('song:')?' · '+vx('scene.song','單曲'):'')+' · '+lib.toneName(live)+(storageWarning?' · '+storageWarning:'');
     el('follow').title=el('follow').textContent;
     if (s.auto || scenes.hasSettings()) el('quick-label').hidden=false;
     el('quick-role').value=s.auto?s.manual:'global';

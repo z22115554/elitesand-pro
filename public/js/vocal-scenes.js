@@ -44,10 +44,12 @@
       auto = o.auto;
       mode = o.mode;
     }
-    let prior;
+    let prior, primaryRead = false;
+    const storageWarning = () => primaryRead ? '' : vx('scene.readOnly','無法讀取原有混音設定。本次混音設定不會存回，請重新啟動聲嶼再試。');
     try {
       storage ??= globalThis.localStorage;
       prior = storage?.getItem(key);
+      primaryRead = true;
       if (prior) decode(prior);
     } catch {
       prior = null;
@@ -56,8 +58,10 @@
         const last = storage.getItem(key+'.good');
         if (last) { decode(last); prior = last; problem = ()=> vx('scene.backup','混音設定損毀，已還原上次備份。'); }
       } catch { /* Keep the safe defaults. */ }
+      if (!primaryRead) problem = storageWarning;
     }
     function save() {
+      if (!primaryRead) return; // An unread primary may be newer than the fallback.
       try {
         const data = JSON.stringify({version:1,mode,auto,global,talk,sing,slots,links,songs:[...songs]});
         if (prior === data) return;
@@ -207,7 +211,7 @@
     }
     return {
       syncWithPlayback, snapshot, update, choices, setSlot, assign, pending, publish, sameTone, history, travel,
-      hasSettings:()=>!!prior,
+      storageWarning, hasSettings:()=>!!prior,
       resetTrial(profile) {
         trial=profile?tone(profile):null;
         histories.trial.undo.length=histories.trial.redo.length=0;

@@ -2646,6 +2646,7 @@
     'vocal.scene.needRole': ["請選擇講話或唱歌。","Choose speaking or singing.","トークまたは歌唱を選んでください。","말하기 또는 노래를 선택하세요.","请选择讲话或唱歌。"],
     'vocal.scene.needSong': ["請先載入歌曲。","Load a song first.","先に曲を読み込んでください。","먼저 곡을 불러오세요.","请先加载歌曲。"],
     'vocal.scene.limit': ["單曲音色已達 500 首。","Song tones are limited to 500 songs.","曲別の音色は 500 曲までです。","곡별 음색은 500곡까지 저장할 수 있습니다.","单曲音色已达 500 首。"],
+    'vocal.scene.readOnly': ["無法讀取原有混音設定。本次混音設定不會存回，請重新啟動聲嶼再試。","Could not read the original mixer settings. Changes to mixer settings won’t be saved this session. Restart Elitesand and try again.","元のミキサー設定を読み込めません。今回のミキサー設定の変更は保存されません。Elitesand を再起動してお試しください。","기존 믹서 설정을 읽지 못했습니다. 이번 세션의 믹서 설정 변경 사항은 저장되지 않습니다. Elitesand를 다시 시작한 후 시도하세요.","无法读取原有混音设置。本次混音设置不会存回，请重启声屿再试。"],
     'vocal.scene.useDefault': ["無法讀取混音設定，已使用內建音色。","Mixer settings could not be read. Using built-in tones.","ミキサー設定を読み込めないため、内蔵の音色を使います。","믹서 설정을 읽을 수 없어 기본 음색을 사용합니다.","无法读取混音设置，已使用内置音色。"],
     'vocal.scene.backup': ["混音設定損毀，已還原上次備份。","Mixer settings were damaged. Restored the last backup.","ミキサー設定が破損したため、前回のバックアップから復元しました。","믹서 설정이 손상되어 최근 백업을 복원했습니다.","混音设置损坏，已恢复上次备份。"],
     'vocal.scene.noSpace': ["儲存空間不足，音色變更只在這次有效。","Storage full. Tone changes only last for this session.","空き容量がないため、音色の変更は今回のみ有効です。","저장 공간이 부족해 음색 변경은 이번에만 적용됩니다.","存储空间不足，音色更改仅在本次有效。"],
