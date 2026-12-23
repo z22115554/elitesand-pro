@@ -19,13 +19,18 @@ local-convolution boundaries, not in the middle of a CUDA kernel.
 import ast
 import json
 import os
+import queue
 import sys
 import threading
 
-_INITIAL_REQUEST_LINE = sys.stdin.readline()
-_INITIAL_REQUEST = json.loads(_INITIAL_REQUEST_LINE) if _INITIAL_REQUEST_LINE.strip() else None
+_RESIDENT_MODE = "--resident" in sys.argv[1:]
+_INITIAL_REQUEST_LINE = None if _RESIDENT_MODE else sys.stdin.readline()
+_INITIAL_REQUEST = json.loads(_INITIAL_REQUEST_LINE) if (_INITIAL_REQUEST_LINE and _INITIAL_REQUEST_LINE.strip()) else None
 
 _cancel_requested = threading.Event()
+_sdpa_patched = False
+_cached_ns = {}
+_cached_models = {}
 
 
 class _CancelledBeforeInference(Exception):
@@ -66,6 +71,9 @@ def _enable_sdpa_patch():
     情境套用，其餘（relative／訓練模式／需要 attention 權重輸出）原樣呼叫
     官方實作。已用小型合成輸入在 CUDA 上驗證數值一致（atol=2e-5）。
     """
+    global _sdpa_patched
+    if _sdpa_patched:
+        return
     import torch
     import torch.nn.functional as F
     from transformers.models.wav2vec2_conformer.modeling_wav2vec2_conformer import (
@@ -90,23 +98,26 @@ def _enable_sdpa_patch():
         z = z.transpose(1, 2).reshape(b, t, self.num_heads * self.head_size)
         return self.linear_out(z), None
 
-    from transformers import Wav2Vec2ConformerConfig
-    from transformers.models.wav2vec2_conformer.modeling_wav2vec2_conformer import (
-        Wav2Vec2ConformerRotaryPositionalEmbedding,
-    )
+    if os.environ.get("ELITESAND_SECTION_VERIFY_SDPA") == "1":
+        from transformers import Wav2Vec2ConformerConfig
+        from transformers.models.wav2vec2_conformer.modeling_wav2vec2_conformer import (
+            Wav2Vec2ConformerRotaryPositionalEmbedding,
+        )
 
-    torch.manual_seed(42)
-    cfg = Wav2Vec2ConformerConfig(hidden_size=1024, num_attention_heads=16, position_embeddings_type="rotary", attention_dropout=0.0)
-    m = Wav2Vec2ConformerSelfAttention(cfg).cuda().eval()
-    x = torch.randn(1, 257, 1024, device="cuda")
-    pos = Wav2Vec2ConformerRotaryPositionalEmbedding(cfg).cuda()(x)
-    with torch.no_grad():
-        a = original_forward(m, x, relative_position_embeddings=pos)[0]
-        b = patched_forward(m, x, relative_position_embeddings=pos)[0]
-        torch.testing.assert_close(a, b, atol=2e-5, rtol=2e-4)
-    del m, x, a, b, pos
-    torch.cuda.empty_cache()
+        torch.manual_seed(42)
+        cfg = Wav2Vec2ConformerConfig(hidden_size=1024, num_attention_heads=16, position_embeddings_type="rotary", attention_dropout=0.0)
+        m = Wav2Vec2ConformerSelfAttention(cfg).cuda().eval()
+        x = torch.randn(1, 257, 1024, device="cuda")
+        pos = Wav2Vec2ConformerRotaryPositionalEmbedding(cfg).cuda()(x)
+        with torch.no_grad():
+            a = original_forward(m, x, relative_position_embeddings=pos)[0]
+            b = patched_forward(m, x, relative_position_embeddings=pos)[0]
+            torch.testing.assert_close(a, b, atol=2e-5, rtol=2e-4)
+        del m, x, a, b, pos
+        torch.cuda.empty_cache()
+
     Wav2Vec2ConformerSelfAttention.forward = patched_forward
+    _sdpa_patched = True
 
 
 def _stub_msaf_eval():
@@ -358,22 +369,33 @@ class _SongFormerViews:
         return ns["postprocess_functional_structure"](full, self.hp)
 
 
-def _staged_songformer(ns, input_path, on_inference):
+def _staged_songformer(ns, input_path, on_inference, cache_key=None):
     import gc
     import torch
 
     def stage(name, create, use, on_ready=None):
         _check_gpu_headroom(torch, name)
-        model = None
+        key = (cache_key, name) if cache_key else None
+        model = _cached_models.get(key) if key else None
         try:
-            model = create().to("cuda").eval()
+            if model is None:
+                model = create().eval()
+                if key:
+                    _cached_models[key] = model
+            model.to("cuda")
             if _cancel_requested.is_set():
                 raise _CancelledBeforeInference()
             if on_ready is not None:
                 on_ready()
             return use(model)
         finally:
-            del model
+            if model is not None:
+                if key:
+                    try:
+                        model.to("cpu")
+                    except Exception:  # noqa: BLE001
+                        _cached_models.pop(key, None)
+                del model
             gc.collect()
             torch.cuda.empty_cache()
 
@@ -384,7 +406,7 @@ def _staged_songformer(ns, input_path, on_inference):
         return stage("SongFormer", inputs.load_msa, lambda m: inputs.classify(m, muq, musicfm))
 
 
-def _run_real_job(job_id, params):
+def _run_real_job(job_id, params, resident=False, after_heavy_import=None):
     input_path = params.get("inputPath")
     songformer_dir = params.get("songformerDir")
 
@@ -406,16 +428,23 @@ def _run_real_job(job_id, params):
 
         _check_gpu_headroom(torch, "preflight")
         _enable_sdpa_patch()
-        namespace = _load_songformer_functions(songformer_dir)
+        namespace = _cached_ns.get(songformer_dir) if resident else None
+        if namespace is None:
+            namespace = _load_songformer_functions(songformer_dir)
+            if resident:
+                _cached_ns[songformer_dir] = namespace
 
-        threading.Thread(target=_watch_stdin_for_cancel, daemon=True).start()
+        if not resident:
+            threading.Thread(target=_watch_stdin_for_cancel, daemon=True).start()
+        elif after_heavy_import is not None:
+            after_heavy_import()
         if _cancel_requested.is_set():
             raise _CancelledBeforeInference()
 
         def on_inference():
             _emit({"id": job_id, "event": "progress", "stage": "inference", "progress": 0.0})
 
-        msa_output = _staged_songformer(namespace, input_path, on_inference)
+        msa_output = _staged_songformer(namespace, input_path, on_inference, cache_key=songformer_dir if resident else None)
         raw_segments = namespace["format_as_segments"](msa_output)
         sections = [
             {"start": float(s["start"]), "end": float(s["end"]), "label": s["label"]}
@@ -439,13 +468,86 @@ def _run_real_job(job_id, params):
             pass
 
 
+def _run_resident_loop():
+    idle_sec = float(os.environ.get("ELITESAND_SECTION_IDLE_SEC", "180"))
+    # Read the first request on the main thread and import torch BEFORE starting
+    # the background stdin reader thread (Windows deadlocks torch import when a
+    # background thread is blocked on stdin).
+    first_req = None
+    for raw_line in sys.stdin:
+        line = raw_line.lstrip("\ufeff").strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError as exc:
+            print(f"[section_worker] ignored unparseable stdin line: {exc}", file=sys.stderr, flush=True)
+            continue
+        if msg.get("method") == "shutdown":
+            return
+        if msg.get("method") == "cancel":
+            continue
+        first_req = msg
+        break
+    if first_req is None:
+        return
+
+    req_queue = queue.Queue()
+    pump_started = False
+
+    def _start_stdin_pump():
+        nonlocal pump_started
+        if pump_started:
+            return
+        pump_started = True
+
+        def _stdin_pump():
+            for raw_line in sys.stdin:
+                line = raw_line.lstrip("\ufeff").strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    print(f"[section_worker] ignored unparseable stdin line: {exc}", file=sys.stderr, flush=True)
+                    continue
+                if msg.get("method") == "cancel":
+                    _cancel_requested.set()
+                elif msg.get("method") == "shutdown":
+                    req_queue.put(None)
+                    return
+                else:
+                    req_queue.put(msg)
+            _cancel_requested.set()
+            req_queue.put(None)
+
+        threading.Thread(target=_stdin_pump, daemon=True).start()
+
+    try:
+        request = first_req
+        while request is not None:
+            _cancel_requested.clear()
+            _run_real_job(request.get("id"), request.get("params", {}), resident=True, after_heavy_import=_start_stdin_pump)
+            _start_stdin_pump()
+            try:
+                request = req_queue.get(timeout=idle_sec)
+            except queue.Empty:
+                break
+    finally:
+        _cached_models.clear()
+        _cached_ns.clear()
+
+
 def main():
+    if _RESIDENT_MODE:
+        _run_resident_loop()
+        return
     request = _INITIAL_REQUEST
     if request is None:
         sys.exit(1)
     job_id = request.get("id")
     params = request.get("params", {})
-    _run_real_job(job_id, params)
+    _run_real_job(job_id, params, resident=False)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ CANCEL_GRACE_SECONDS = 2.0
 
 _stdout_lock = threading.Lock()
 _active_job = None  # dict: id, proc, cancel_initiated (bool)
+_resident_proc = None
 _active_lock = threading.Lock()
 
 
@@ -58,8 +59,8 @@ def _stderr_reader_thread_fn(proc):
         pass
 
 
-def _reader_thread_fn(job_id, proc):
-    terminal_seen = False
+def _resident_reader_thread_fn(proc):
+    global _resident_proc
     try:
         for line in proc.stdout:
             line = line.strip()
@@ -70,16 +71,22 @@ def _reader_thread_fn(job_id, proc):
             except json.JSONDecodeError:
                 continue
             if "result" in msg or "error" in msg:
-                terminal_seen = True
-                _clear_active_job(job_id)
+                _clear_active_job(msg.get("id"))
             with _stdout_lock:
                 sys.stdout.write(line + "\n")
                 sys.stdout.flush()
     finally:
         proc.wait()
-        cleared_job = _clear_active_job(job_id)
-        if not terminal_seen:
-            if cleared_job is not None and cleared_job.get("cancel_initiated"):
+        orphaned = None
+        with _active_lock:
+            if _resident_proc is proc:
+                _resident_proc = None
+            if _active_job is not None and _active_job["proc"] is proc:
+                orphaned = _active_job
+                _active_job = None
+        if orphaned is not None:
+            job_id = orphaned["id"]
+            if orphaned.get("cancel_initiated"):
                 _emit({"id": job_id, "error": {"code": "CANCELLED", "retryable": False}})
             else:
                 code = proc.returncode
@@ -107,6 +114,25 @@ def handle_probe(request):
         _emit({"id": request.get("id"), "result": {"implemented": True, "cudaAvailable": False, "error": str(exc)}})
 
 
+def _ensure_resident_worker_locked():
+    global _resident_proc
+    if _resident_proc is not None and _resident_proc.poll() is None:
+        return _resident_proc
+    proc = subprocess.Popen(
+        [sys.executable, WORKER_PATH, "--resident"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
+    )
+    _resident_proc = proc
+    threading.Thread(target=_resident_reader_thread_fn, args=(proc,), daemon=True).start()
+    threading.Thread(target=_stderr_reader_thread_fn, args=(proc,), daemon=True).start()
+    return proc
+
+
 def handle_analyze(request):
     job_id = request.get("id")
     global _active_job
@@ -117,25 +143,23 @@ def handle_analyze(request):
                 "error": {"code": "BUSY", "retryable": True, "message": "another job is already running"},
             })
             return
-        proc = subprocess.Popen(
-            [sys.executable, WORKER_PATH],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
-        )
+        proc = _ensure_resident_worker_locked()
         job = {"id": job_id, "proc": proc, "cancel_initiated": False}
         _active_job = job
 
-    proc.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
-    proc.stdin.flush()
-
-    reader = threading.Thread(target=_reader_thread_fn, args=(job_id, proc), daemon=True)
-    reader.start()
-    stderr_reader = threading.Thread(target=_stderr_reader_thread_fn, args=(proc,), daemon=True)
-    stderr_reader.start()
+    try:
+        proc.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
+        proc.stdin.flush()
+    except (BrokenPipeError, OSError):
+        # Resident worker exited between poll() and write(); spawn a fresh one once.
+        with _active_lock:
+            if _resident_proc is proc:
+                _resident_proc = None
+            proc = _ensure_resident_worker_locked()
+            if _active_job is not None and _active_job["id"] == job_id:
+                _active_job["proc"] = proc
+        proc.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
+        proc.stdin.flush()
 
 
 def handle_cancel(request):
@@ -156,7 +180,9 @@ def handle_cancel(request):
 
     def _escalate():
         time.sleep(CANCEL_GRACE_SECONDS)
-        if proc.poll() is None:
+        with _active_lock:
+            still_stuck = _active_job is not None and _active_job["id"] == target_id and _active_job["proc"] is proc
+        if still_stuck and proc.poll() is None:
             proc.terminate()
 
     threading.Thread(target=_escalate, daemon=True).start()
@@ -173,9 +199,14 @@ HANDLERS = {
 
 def _shutdown():
     with _active_lock:
-        job = _active_job
-    if job is not None and job["proc"].poll() is None:
-        job["proc"].terminate()
+        proc = _resident_proc or (_active_job["proc"] if _active_job is not None else None)
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.stdin.write(json.dumps({"method": "shutdown"}, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            pass
+        proc.terminate()
 
 
 def main():
