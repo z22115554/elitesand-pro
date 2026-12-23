@@ -131,7 +131,7 @@
     path.setAttribute('points',points.join(' '));
     host.append(s);
   }
-  function editor({el,change,solo,audition}) {
+  function editor({el,change,solo,audition,liveScope,interrupted}) {
     let active='eq', band=0, index=-1, editing=false;
     const panel=el('fx-fields'), plot=el('chart');
     function draw(profile,hasTake=false,inDraft=false) {
@@ -140,9 +140,13 @@
       // Legacy live presets insert denoise at the engine, but omit saturation.
       index=profile.studio?pos:list.filter(e=>e.type!=='saturation').findIndex(e=>e.type===active);
       editing=inDraft;
-      const refresh=()=>draw(profile,hasTake,inDraft);
-      const save=()=>change(p);
-      const focus=document.activeElement?.dataset?.param;
+      // A completed gesture belongs to the live role displayed when this form was drawn.
+      const owner=inDraft?null:liveScope?.();
+      const stale=()=>owner!=null && owner!==liveScope();
+      const refresh=()=>stale()?interrupted?.():draw(profile,hasTake,inDraft);
+      const save=()=>stale()?interrupted?.():change(p);
+      const focused=document.activeElement?.dataset;
+      const focusKey=focused?.param?'param':focused?.slider && panel.contains(document.activeElement)?'slider':null, focus=focused?.[focusKey];
       el('fx').replaceChildren(...list.map(e=>{
         const b=create('button',{type:'button',textContent:vx('studio.fx.'+e.type,names[e.type]),className:'btn btn-sm btn-ghost'});
         b.dataset.fx=e.type;
@@ -261,7 +265,7 @@
         listen.onclick=solo;
         panel.append(listen);
       }
-      if (focus) Array.from(panel.querySelectorAll('[data-param]')).find(n=>n.dataset.param===focus)?.focus({preventScroll:true});
+      if (focus) Array.from(panel.querySelectorAll('[data-'+focusKey+']')).find(n=>n.dataset[focusKey]===focus)?.focus({preventScroll:true});
     }
     function meter(m) {
       const reading=m?.fx?.[index]?.grDb;

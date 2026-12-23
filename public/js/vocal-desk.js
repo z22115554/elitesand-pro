@@ -42,6 +42,7 @@
   const controls = {};
   const scenes = window.VocalScenes;
   const editor = window.VocalStudio.editor({el,change:p=>run(()=>choose(p)),
+    liveScope:()=>appliedScope,interrupted:()=>notice(editInterrupted()),
     audition:p=>queueAudition(p),solo:()=>run(()=>replay('solo'))});
   let pendingScene = false, sceneFailed = false, appliedScope = scenes.snapshot().scope;
   let live = scenes.snapshot().profile, draft = null, slot = 'a', held = false, released = false, audition = '';
@@ -222,7 +223,9 @@
     sceneFailed=false;
     const s=scenes.snapshot();
     if (JSON.stringify(s.profile)===JSON.stringify(live)) {
+      const rebind=!draft && s.mode==='pro' && appliedScope!==s.scope;
       appliedScope=s.scope;
+      if (rebind) editor.draw(current,held,false);
       return paintScene();
     }
     await run(async()=>{

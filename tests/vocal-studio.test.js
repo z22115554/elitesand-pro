@@ -40,6 +40,71 @@ test('temporary audition edits stay out of live and A/B state and have independe
   assert.equal(m.history('trial').undo,undefined);
 });
 
+test('professional edits started on the talk voice cannot commit into singing when identical tones switch roles',async()=>{
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+  const read=file=>fs.readFileSync(path.join(__dirname,'../public/js/'+file+'.js'),'utf8');
+  const desk=read('vocal-desk');
+  function part(a,b){const i=desk.indexOf(a),j=desk.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return desk.slice(i,j);}
+  const {m,storage}=fixture();m.assign('talk','a');m.assign('sing','a');m.switchRole('auto');m.mode('pro');
+  const ids=new Map(),messages=[],sent=[],document={activeElement:null};
+  const node=tag=>({tag,children:[],dataset:{},style:{},attrs:{},classList:{remove(){},toggle(){}},
+    append(...v){this.children.push(...v);},replaceChildren(...v){this.children=v;},add(v){this.append(v);},
+    setAttribute(k,v){this.attrs[k]=v;},toggleAttribute(){},get valueAsNumber(){return Number(this.value);},
+    focus(){document.activeElement=this;},setPointerCapture(id){this.pointer=id;},hasPointerCapture(id){return this.pointer===id;},
+    getScreenCTM(){return {inverse:()=>({})};},
+    contains(n){return this===n||this.children.some(c=>c?.contains?.(n));},
+    querySelectorAll(sel){const key=sel.match(/^\[data-(.+)\]$/)?.[1];return this.children.flatMap(c=>
+      c?.dataset?[...(key in c.dataset?[c]:[]),...c.querySelectorAll(sel)]:[]);}
+  });
+  document.createElement=node;document.createElementNS=(_,tag)=>node(tag);
+  const el=k=>{if(!ids.has(k))ids.set(k,node('div'));return ids.get(k);};
+  const window={electronVocal:{},VocalLibrary:lib,VocalFields:fields};
+  const ctx={document,window,el,lib,scenes:m,messages,sent,Option:class{},DOMPoint:class{
+    constructor(x,y){Object.assign(this,{x,y});}matrixTransform(){return this;}},
+    OfflineAudioContext:class{createBiquadFilter(){return {frequency:{},Q:{},gain:{},getFrequencyResponse(f,v){v.fill(1);}};}}};
+  vm.runInNewContext(read('vocal-studio'),ctx);
+  const ui=vm.runInNewContext(`(()=>{
+    let current=scenes.snapshot().profile,live=current,draft=null,slot='a',audition='',selected=-1;
+    let held=false,running=true,temporary=false,busy=false,pendingScene=false,sceneFailed=false,appliedScope=scenes.snapshot().scope;
+    const recovery={},notice=s=>{messages.push(s);el('notice').textContent=s;},editInterrupted=()=>'role changed',vx=(k,s)=>s;
+    const paintScene=()=>{},resetCalibration=()=>{},queueAudition=()=>{},storeEdit=p=>scenes.setSlot(slot,p);
+    let work=Promise.resolve();const run=fn=>{busy=true;return work=Promise.resolve().then(fn).finally(()=>{busy=false;});};
+    const sendProfile=async p=>sent.push(p.name);
+    ${part('  const editor = window.VocalStudio.editor(','  let pendingScene =')}
+    const render=()=>editor.draw(current,held,!!draft);
+    ${part('  async function choose(','  for (const p of window.VocalPresets.list)')}
+    ${part('  async function applyScene()','  scenes.subscribe')}
+    render();
+    return {done:()=>work,async play(on){scenes.syncWithPlayback(on,on?'play':'pause',{id:'s',title:'S'});pendingScene=true;await applyScene();},
+      draftA(){draft=scenes.choices().slots;current=draft.a;render();}};
+  })()`,ctx);
+  const fx=k=>el('fx').children.find(b=>b.dataset.fx===k).onclick();
+  const control=(k,name)=>el('fx-fields').querySelectorAll('[data-'+k+']').find(b=>b.dataset[k]===name);
+  const threshold=p=>lib.chain(p).chain.find(f=>f.type==='compressor').thresholdDb;
+  const graph=el('chart').children[0],dot=graph.children.find(n=>n.tag==='circle');
+  dot.onpointerdown({button:0,pointerId:1,clientX:10,clientY:62});dot.onpointermove({pointerId:1,clientX:100,clientY:45});
+  await ui.play(true);dot.onpointerup({pointerId:1,clientX:100,clientY:45});await ui.done();
+  assert.equal(sent.length,0);assert.deepEqual(m.choices().links,{talk:'a',sing:'a'});
+  await ui.play(false);fx('compressor');
+  const old=control('slider','thresholdDb'),numeric=control('param','thresholdDb');old.focus();old.value=-49;old.oninput();
+  await ui.play(true);old.onchange();numeric.value=-45;numeric.onchange();await ui.done();
+  assert.equal(sent.length,0);assert.deepEqual(scenes.create(storage).choices().links,{talk:'a',sing:'a'});
+  assert.equal(threshold(m.choices().talk),-30);assert.equal(threshold(m.choices().sing),-30);
+  const fresh=control('slider','thresholdDb');assert.notEqual(fresh,old);assert.equal(document.activeElement,fresh);
+  assert.equal(messages.at(-1),'role changed');
+  const key=control('param','thresholdDb');key.value=-41;key.onchange();await ui.done();
+  assert.equal(sent.length,1);assert.equal(threshold(scenes.create(storage).choices().sing),-41);assert.equal(threshold(m.choices().talk),-30);
+  await ui.play(false);assert.equal(sent.length,2); // ordinary different-tone switch still sends the intended voice
+  fx('reverb');const room=control('param','room');room.value='hall';room.onchange();await ui.done();
+  assert.equal(sent.length,3);assert.equal(lib.chain(m.choices().talk).chain.find(x=>x.type==='reverb').sizeMs,130);
+  // A/B is independent of the on-air role, including a completed draft gesture.
+  m.assign('talk','a');m.assign('sing','a');await ui.play(false);ui.draftA();fx('compressor');
+  const draft=control('slider','thresholdDb');draft.value=-35;draft.oninput();const n=sent.length;
+  await ui.play(true);assert.equal(control('slider','thresholdDb'),draft);
+  draft.onchange();await ui.done();assert.equal(sent.length,n);assert.equal(threshold(m.choices().slots.a),-35);
+  assert.equal(threshold(m.choices().sing),-30);
+});
+
 test('undo and redo follow the selected A/B slot even after interleaved edits',()=>{
   const {m}=fixture();
   const before=m.choices().slots;
