@@ -187,7 +187,7 @@ LiveStages.add('abyss',k=>{
    gl_FragColor=vec4(ink,.083+.383*f+.151*channels+.37*edge+.137*heart);
  }`,{},{transparent:true,depthWrite:false,blending:T.AdditiveBlending,forceSinglePass:true}),
  'float squeeze=pow(.5+.5*sin(sec*2.384+m[3].x),3.);worldP.xz=m[3].xz+(worldP.xz-m[3].xz)*(1.-.27*squeeze*(1.-st.y));worldP.y+=.148*sin(.65*sec+m[3].z)+.079*squeeze;');
- const veil=wind(shader(`void main(){gl_FragColor=vec4(ink,.38*pow(st.y,.64));}`,
+ const veil=wind(shader(`void main(){gl_FragColor=vec4(ink,.38*pow(sat(st.y),.64));}`,
  {},{transparent:true,depthWrite:false,blending:T.AdditiveBlending,forceSinglePass:true}),
  'float lag=1.-st.y;worldP.y+=.148*sin(.65*sec+m[3].z)+.079*pow(.5+.5*sin(sec*2.384+m[3].x-2.*lag),3.);worldP.x+=.14*lag*sin(sec*1.21+lag*7.+m[3].x);');
  const dome=new T.SphereGeometry(1,42,27,0,tau,0,1.81);

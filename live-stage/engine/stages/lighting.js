@@ -4,9 +4,28 @@
 // place: height, depth, scale, mounted.
 const HazeWall={
  uniform:{value:new THREE.Vector4(0,0,1,0)},
+ clock:{value:0},
  set(pos,on){this.uniform.value.set(pos?.y||0,pos?.z||0,pos?.s||1,on?1:0)},
  vertex:'varying vec3 hazeAt;',
  clear:`uniform vec4 hazeWall;
+ uniform float hazeClock;
+ float hazeCell(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
+ float hazeNoise(vec3 p){
+   vec3 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+   vec4 k=vec4(mix(hazeCell(a),hazeCell(a+vec3(1.,0.,0.)),f.x),mix(hazeCell(a+vec3(0.,1.,0.)),hazeCell(a+vec3(1.,1.,0.)),f.x),
+     mix(hazeCell(a+vec3(0.,0.,1.)),hazeCell(a+vec3(1.,0.,1.)),f.x),mix(hazeCell(a+vec3(0.,1.,1.)),hazeCell(a+1.),f.x));
+   return mix(mix(k.x,k.y,f.y),mix(k.z,k.w,f.y),f.z);
+ }
+ // Hazer smoke hangs in the room, not on the lamp: every shaft reads one field.
+ float hazeSmoke(vec3 at){
+   return .66+.68*hazeNoise(at*vec3(.62,.46,.62)+vec3(-.11,-.05,.07)*hazeClock);
+ }
+ // Looking down a shaft stacks its whole length on the same pixels, and a cone
+ // around the camera covers the frame. Both used to burn the picture white.
+ float hazeSight(vec3 axis,vec3 eye,float near){
+   float along=abs(dot(normalize(axis),eye));
+   return (1.-.88*smoothstep(.30,.92,along))*smoothstep(.4,5.2,near);
+ }
  float hazeClear(vec3 at){
    if(hazeWall.w<.5)return 1.;
    vec3 q=(at-vec3(0.,hazeWall.xy))/hazeWall.z;
@@ -15,7 +34,26 @@ const HazeWall={
    return 1.-inside*(1.-smoothstep(.05,1.5,off));
  }
 `,
- get fragment(){return 'varying vec3 hazeAt;'+this.clear}
+ // hazeClear() on the CPU, for one point of a shaft.
+ clearAt(x,y,z){
+   const w=this.uniform.value,ramp=(a,b,v)=>{v=Math.min(1,Math.max(0,(v-a)/(b-a)));return v*v*(3-2*v)};
+   const qx=x/w.z,qy=(y-w.x)/w.z,qz=(z-w.y)/w.z;
+   return 1-(1-ramp(5.2,5.9,Math.abs(qx)))*(1-ramp(2.17,2.8,Math.abs(qy)))*(1-ramp(.05,1.5,qz-.041*qx*qx))
+ },
+ // A lamp hung just over the screen shines down its face: the middle of that
+ // shaft is cleared and its far end was left behind as a floating ball. Dim a
+ // shaft by as much as it comes back after having been cleared.
+ passes(from,to){
+   if(this.uniform.value.w<.5)return 1;
+   let ahead=0,keep=1;
+   for(let i=10;i>=0;i--){
+     const k=i/10,c=this.clearAt(from.x+(to.x-from.x)*k,from.y+(to.y-from.y)*k,from.z+(to.z-from.z)*k);
+     ahead=Math.max(ahead,c);keep=Math.min(keep,1-(ahead-c))
+   }
+   return keep
+ },
+ get fragment(){return 'varying vec3 hazeAt;'+this.clear},
+ get uniforms(){return {hazeWall:this.uniform,hazeClock:this.clock}}
 };
 // Concert lighting follows the music clock. No frame counters, accumulated beat
 // phases, camera-dependent random seeds or flash at each edit.
@@ -1100,6 +1138,115 @@ const LiveLighting=(()=>{
    return tint*flareGain*((streak+star)*flareShape.x+corona*flareShape.y+veil*flareShape.z);
  }
 `;
+ // Deck fixtures wear the materials of the house: x, z of the footlight pair,
+ // then housing, trim and accent. The optics inside are the same everywhere.
+ const dress={
+   tidal:       {x:1.795,z:.72,look:'inlay',body:0x141a2c,trim:0x8a7440,accent:0x4f8dff},
+   aurora:      {x:2.42,z:.62,look:'wedge',body:0x171a2e,trim:0x59658a,accent:0x57e6ff},
+   foundry:     {x:2.18,z:1.22,look:'cage',body:0x3a2219,trim:0x9a5a34,accent:0xffa033},
+   glacier:     {x:2.62,z:.36,look:'crystal',body:0x1c3350,trim:0x7fa9cc,accent:0x9fe2ff},
+   vermilion:   {x:2.30,z:.98,look:'lacquer',body:0x3a0d10,trim:0xc9963f,accent:0xffb868},
+   shore:       {x:2.12,z:1.02,look:'crate',body:0x7a4a2a,trim:0xb98a54,accent:0xffd79a},
+   lumen:       {x:1.56,z:.98,look:'pod',body:0xaeb6d8,trim:0xdfe5ff,accent:0xbfe4ff},
+   abyss:       {x:2.46,z:.46,look:'reef',body:0x17424c,trim:0x3f8b8c,accent:0x6ff2e0},
+   kagura:      {x:2.12,z:1.34,look:'andon',body:0x3b1a12,trim:0x8a3a22,accent:0xffb65e},
+   nocturne:    {x:1.92,z:1.08,look:'shade',body:0x3a2013,trim:0xb98945,accent:0xffc36b},
+   philharmonic:{x:2.36,z:1.28,look:'scallop',body:0x5a3820,trim:0xc79a4c,accent:0xffd08a},
+   pocket:      {x:1.20,z:.445,look:'toy',body:0xb8412f,trim:0xe9b04c,accent:0xffe3a0}
+ };
+ const plain={x:1.795,z:.72,look:'inlay',body:0x222835,trim:0x5a6675,accent:0x8fb8ff};
+ const dressed=name=>dress[name]||plain;
+ // The audience sees the housing first. With a blinder its front stays below the
+ // lens; every housing is open towards the singer and overhead.
+ function footHousing(name,k,x,y,z,side,dual){
+   const {V,Q,box,tube,drum,ball,ring,shell}=k,{look,body,trim,accent}=dressed(name);
+   const w=dual?.62:.40,f=z+.17,edge=x+side*(w/2+.035),inner=x-side*(w/2+.035);
+   const slab=(h=.044,d=.34,colour=body,finish=0)=>box(x,y+h/2,z,w+.05,h,d,colour,finish);
+   switch(look){
+     case 'wedge':{
+       slab(.05,.38);
+       for(const s of [edge,inner])box(s,y+.075,z,.028,.15,.38,body,1);
+       box(x,y+.045,f+.03,w+.10,.09,.022,body,1,Q(-.5));
+       box(x,y+.092,f+.012,w+.06,.008,.008,accent,3);
+       for(const s of [edge,inner])box(s,y+.153,z,.012,.006,.36,accent,3);
+       break
+     }
+     case 'cage':{
+       slab(.05,.40,body,1);
+       for(let i=0;i<7;i++)box(x-w/2+.03+i*(w-.06)/6,y+.028,f+.034,.045,.036,.006,i%2?0x15100e:accent,0,Q(0,0,.5));
+       for(const s of [edge,x,inner].slice(0,dual?3:2)){
+         tube(V(s,y+.05,f),V(s,y+.27,z+.06),.011,trim,1);tube(V(s,y+.27,z+.06),V(s,y+.27,z-.08),.011,trim,1);tube(V(s,y+.27,z-.08),V(s,y+.05,z-.17),.011,trim,1)
+       }
+       for(const q of [z+.06,z-.08])tube(V(Math.min(edge,inner),y+.27,q),V(Math.max(edge,inner),y+.27,q),.011,trim,1);
+       break
+     }
+     case 'crystal':{
+       slab(.04,.34,body,1);
+       const grow=(px,pz,h,r,lean)=>tube(V(px,y-.01,pz),V(px+lean,y+h,pz+.02),r,trim,1,5,.12);
+       for(const s of [1,-1]){const e=x+s*(w/2+.06);grow(e,z+.05,.30,.062,s*.07);grow(e+s*.07,z-.06,.20,.05,s*.09);grow(e-s*.015,f+.03,.15,.042,s*.02)}
+       for(let i=0;i<4;i++)grow(x-w*.32+i*w*.21,f+.045,.062+.018*(i%2),.034,.01*(i-1.5));
+       box(x,y+.044,f+.004,w,.005,.006,accent,3);
+       break
+     }
+     case 'lacquer':{
+       slab(.08,.36,body,1);for(const h of [.012,.076])box(x,y+h,f+.012,w+.07,.012,.014,trim,1);
+       for(const s of [edge,inner])box(s,y+.076,z,.014,.012,.37,trim,1);
+       for(const s of [edge,inner]){tube(V(s,y,f+.01),V(s,y+.16,f+.01),.017,trim,1);ball(V(s,y+.178,f+.01),.027,trim,1)}
+       for(let i=-1;i<=1;i++)ball(V(x+i*w*.27,y+.044,f+.014),.015,accent,3);
+       break
+     }
+     case 'crate':{
+       slab(.03,.40,body,2);
+       for(let i=0;i<2;i++)box(x,y+.045+i*.052,f+.035,w+.10,.040,.018,i?trim:body,2);
+       for(const s of [edge,inner]){box(s,y+.085,f+.030,.042,.17,.030,trim,2);box(s,y+.075,z,.018,.11,.36,body,2)}
+       tube(V(edge,y+.14,f+.05),V(edge,y+.14,z-.12),.012,0xe2cfa2,0);
+       break
+     }
+     case 'pod':{
+       tube(V(x,y,z),V(x,y+.034,z),w*.66,body,1,40);tube(V(x,y+.034,z),V(x,y+.040,z),w*.60,trim,1,40);
+       ring(V(x,y+.018,z),w*.665,.007,accent,3);
+       break
+     }
+     case 'reef':{
+       slab(.03,.34,body,0);
+       [[-.5,.10,.115,.72],[-.24,.17,.085,.6],[.05,.18,.10,.52],[.33,.15,.09,.66],[.56,.04,.11,.8],[-.62,-.05,.085,.7]].forEach(([u,v,r,h],i)=>ball(V(x+u*w,y+.018,z+v),r,i%2?body:0x23606a,0,h));
+       for(const s of [1,-1])for(let i=0;i<3;i++){const p=V(x+s*(w*.52+.03*i),y+.02,z+.02-.05*i);tube(p,p.clone().add(V(s*(.03+.02*i),.20-.03*i,.01)),.013,trim,0,6,.5);ball(p.clone().add(V(s*(.03+.02*i),.205-.03*i,.01)),.017,accent,3)}
+       break
+     }
+     case 'andon':{
+       slab(.03,.32,body,2);
+       box(x,y+.175,f,w,.25,.012,accent,3);
+       for(const s of [edge,inner])box(s,y+.17,f,.026,.32,.030,body,2);
+       for(const h of [.045,.175,.315])box(x,y+h,f+.008,w+.05,.018,.020,body,2);
+       box(x,y+.175,f+.008,.014,.25,.018,body,2);
+       box(x,y+.338,f-.02,w+.14,.022,.09,trim,1);
+       break
+     }
+     case 'shade':{
+       slab(.04,.30,body,2);
+       // Stepped brass reflectors, the profile of an old picture palace.
+       [[.44,.19,0],[.31,.26,.016],[.18,.32,.032]].forEach(([a,h,q])=>{box(x,y+.03+h/2,f-.02+q,a,h,.016,trim,1);box(x,y+.03+h,f-.012+q,a+.014,.012,.022,body,1)});
+       box(x,y+.17,f+.022,.012,.27,.008,accent,3);for(const s of [-1,1])box(x+s*.115,y+.13,f+.006,.010,.19,.008,accent,3);
+       break
+     }
+     case 'scallop':{
+       slab(.034,.30,body,2);
+       // Fluted shell footlight, the kind that lines an opera apron.
+       shell((u,v)=>{const a=Math.PI*(1-u),flute=1+.055*Math.abs(Math.sin(u*Math.PI*7)),q=.09+.91*v;
+         return V(x+.27*Math.cos(a)*q*flute,y+.034+.31*Math.sin(a)*q*flute,f+.035-.11*q*q)},56,8,trim,1);
+       ball(V(x,y+.045,f+.045),.032,trim,1);
+       break
+     }
+     case 'toy':{
+       box(x,y+.03,z,w+.03,.06,.30,body,0);box(x,y+.095,f-.02,w+.03,.07,.05,trim,0);
+       for(const s of [-1,1]){tube(V(x+s*w*.3,y+.095,f+.004),V(x+s*w*.3,y+.095,f+.028),.028,0xf4ead2,0,18)}
+       break
+     }
+     default:
+       box(x,y+.022,z,w+.03,.044,.322,body,1);box(x,y+.048,z+.158,w+.03,.008,.008,trim,1);
+       box(x,y+.022,f+.004,w*.7,.006,.004,accent,3)
+   }
+ }
  function hasBlinder(name){
    return !!apron[name]
  }
@@ -1141,7 +1288,7 @@ const LiveLighting=(()=>{
        gl_FragColor=vec4(col,1.);
      }`,{glassLight:glass});
    const windowGeo=geom('projector-window',()=>new T.PlaneGeometry(.21,.042));
-   const graphite=0x222835,steel=0x5a6675,black=0x090c12;
+   const {body:graphite,trim:steel}=dressed(k.venue),black=0x090c12;
    for(const bank of ['deck','truss']){
      if(!layout[bank])continue;
      const [x,y,z,radius]=layout[bank];
@@ -1219,6 +1366,7 @@ const LiveLighting=(()=>{
  };
  function installFollow(name,k){
    const {T,V,Y,Z,root,glowGroup,hooks,stageBeams,U,box,tube,black,iron,ink}=k;
+   const suit=dressed(name);
    const cfg=LiveStageDefaults.lighting.performer;
    const central=stageBeams.find(l=>l.followSource||l.id==='Grid C');
    function register(kind,head){
@@ -1258,9 +1406,9 @@ const LiveLighting=(()=>{
      const faceMat=k.ledFaceMat(0xffffff);
      const lens=new T.Mesh(k.geom('apron-glass',()=>new T.CircleGeometry(.069,24)),faceMat);
      lens.quaternion.setFromUnitVectors(Z,dir);lens.position.copy(at(.087));glowGroup.add(lens);
-     tube(at(-.087),at(.056),.081,ink,1,20);
-     for(let i=0;i<4;i++)tube(at(-.08+i*.019),at(-.074+i*.019),.084,iron,1,24);
-     tube(at(.056),at(.081),.091,iron,1,24);
+     tube(at(-.087),at(.056),.081,suit.body,1,20);
+     for(let i=0;i<4;i++)tube(at(-.08+i*.019),at(-.074+i*.019),.084,suit.trim,1,24);
+     tube(at(.056),at(.081),.091,suit.trim,1,24);
      // The lens points inwards, away from the audience. Light spilling onto
      // its metal lip still identifies the source from the front of the house.
      const lip=new T.Mesh(k.geom('apron-lip',()=>new T.CylinderGeometry(.095,.093,.026,28,1,true).rotateX(Math.PI/2)),
@@ -1292,18 +1440,18 @@ const LiveLighting=(()=>{
    const add={transparent:true,blending:T.AdditiveBlending,depthWrite:false};
    function shaft(){
      const colour={value:V()};
-     const cone=new T.Mesh(geometry,new T.ShaderMaterial({...add,uniforms:{colour,hazeWall:HazeWall.uniform},
-       vertexShader:HazeWall.vertex+`varying vec3 eye,n;varying float h;
+     const cone=new T.Mesh(geometry,new T.ShaderMaterial({...add,uniforms:{colour,...HazeWall.uniforms},
+       vertexShader:HazeWall.vertex+`varying vec3 eye,n,axis;varying float h;
          void main(){
            vec4 p=modelViewMatrix*vec4(position,1.);
-           h=uv.y;n=normalMatrix*normal;eye=-p.xyz;hazeAt=(modelMatrix*vec4(position,1.)).xyz;
+           h=uv.y;n=normalMatrix*normal;eye=-p.xyz;axis=modelViewMatrix[1].xyz;hazeAt=(modelMatrix*vec4(position,1.)).xyz;
            gl_Position=projectionMatrix*p;
          }`,
-       fragmentShader:HazeWall.fragment+`varying vec3 eye,n;varying float h;uniform vec3 colour;
+       fragmentShader:HazeWall.fragment+`varying vec3 eye,n,axis;varying float h;uniform vec3 colour;
          void main(){
            float edge=max(0.,dot(normalize(eye),normalize(n)));
            float beam=pow(edge,1.65)*(.12+.22*exp(-4.*h))*(1.-smoothstep(.85,1.,h));
-           gl_FragColor=vec4(colour*beam*hazeClear(hazeAt),1.);
+           gl_FragColor=vec4(colour*beam*hazeClear(hazeAt)*hazeSmoke(hazeAt)*hazeSight(axis,normalize(eye),length(eye)),1.);
          }`}));
      const pool=new T.Mesh(plane,new T.ShaderMaterial({...add,uniforms:{colour},
        vertexShader:`varying vec2 st;void main(){st=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -1325,9 +1473,9 @@ const LiveLighting=(()=>{
    const y=name==='tidal'?.002:name==='pocket'?-.0015:rig[name].deck[1];
    for(const side of [-1,1]){
      const dual=hasBlinder(name),w=dual?.55:.308;
-     const x=side*(name==='pocket'?1.20:1.795),z=name==='pocket'?.445:.72;
-     box(x,y+.022,z,w,.044,.302,ink,1);
+     const x=side*suit.x,z=suit.z;
      box(x,y+.053,z,w-.024,.026,.275,black,1);
+     footHousing(name,k,x,y,z,side,dual);
      k.foot(x,y,z,w*1.2,.39,.7);
      const pivot=V(x-(dual?side*.129:0),y+.174,z);
      const low=cell('foot',pivot,V(-side*.78,.54,-.35),side);
@@ -1377,7 +1525,7 @@ const LiveLighting=(()=>{
    return blinders
  }
  function install(name,k){
-   const layout=rig[name];
+   const layout=rig[name];k.venue=name;
    if(!layout)return;
    const blinders=installFollow(name,k);
    const {T,root,U,glowGroup,hooks,stageBeams}=k;
@@ -1445,8 +1593,8 @@ const LiveLighting=(()=>{
          float z=distance(cameraPosition,point);
          float dist=distance(point,emitter);
          float tail=(1.-smoothstep(.76,1.,st.y))*smoothstep(.28,1.3,z);
-         // Folded scan fields are straight triangular faces. Lighting comes from
-         // dwell near the scan boundaries, not a texture projected from the lens.
+         // Folded scan fields: a feathered curtain of haze with a few shafts
+         // standing in it. No hard triangle edge, and no texture from the lens.
          if(stripes< -2.5){
            vec3 eye=vec3(0.,1.62,0.)-cameraPosition;
            vec3 sight=(point-cameraPosition)/max(.01,z);
@@ -1458,13 +1606,16 @@ const LiveLighting=(()=>{
            // Perspective interpolation can round 1.0 down a ULP in the
            // fragment stage. A strict comparison would speckle the sheet.
            if(mode>.5){
-             float rim=exp(-7.*(1.-d));
-             float grain=noise(point.xz*.32+point.y*.18+vec2(-.065,.03)*seconds);
-             float face=.53+.25*fanU+.71*rim;
-             amp=profile.x*face*(.87+.23*grain)*(.72+1.46*exp(-.23*dist));
+             float feather=1.-smoothstep(.22,1.,d);
+             float smoke=noise(point.xz*.46+vec2(point.y*.31,0.)+vec2(-.11,.05)*seconds)*.62
+               +noise(point.xy*1.05+vec2(point.z*.4,0.)+vec2(.07,-.09)*seconds)*.38;
+             // Shafts dissolve to their mean before they can alias on a far throw.
+             float shafts=mix(.42,pow(.5+.5*cos(fanU*12.4+1.3*sin(seconds*.21)),2.6),1.-smoothstep(.10,.34,width*2.));
+             amp=profile.x*feather*(.46+.92*shafts)*(.42+1.12*smoke)*(.52+1.5*exp(-.21*dist));
            }else{
-             float sigma=sqrt(.013+.11*width*width);
-             amp=.35*exp(-d*d/(sigma*sigma))/sigma+.54*exp(-5.*d*d);
+             float sigma=sqrt(.034+.16*width*width);
+             float smoke=.55+.85*noise(point.xz*.5+vec2(point.y*.4,0.)+vec2(-.11,.05)*seconds);
+             amp=(.17*exp(-d*d/(sigma*sigma))/sigma+.34*exp(-3.6*d*d))*smoke;
            }
            gl_FragColor=vec4(tone*amp*tail,1.);
            return;
@@ -1500,7 +1651,7 @@ const LiveLighting=(()=>{
            }else{
              // Unified Volumetric Laser Curtain: glowing straight haze sheet + integrated straight
              // angular striations so beams melt organically into concert air instead of looking like sticks.
-             float edge=1.-smoothstep(.74,1.,d);
+             float edge=1.-smoothstep(.26,1.,d);
              float rib=stripes>1.5?pow(.5+.5*cos((fanU*.5+.5)*(stripes-1.)*6.2831853),5.):0.;
              float body=.48+.68*rib;
              float nearBoost=.55+1.35*exp(-dist*.20);
@@ -1781,5 +1932,5 @@ const LiveLighting=(()=>{
    }
    return false
  }
- return {score,timeline,install,rig,preview,setOptions,supports,hasLaserPass,computeBeamFlare,flareGLSL};
+ return {dressed,score,timeline,install,rig,preview,setOptions,supports,hasLaserPass,computeBeamFlare,flareGLSL};
 })();

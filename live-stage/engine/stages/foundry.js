@@ -88,7 +88,7 @@ LiveStages.add('foundry',k=>{
    vec3 n=normalize(norm);
    float spec=sat(dot(n,normalize(vec3(.45,.82,.69))));
    vec3 c=vec3(.087,.064,.076)+vec3(.287,.142,.092)*spec*spec*spec;
-   c+=vec3(.54,.24,.102)*pow(1.-st.y,13.);
+   c+=vec3(.54,.24,.102)*pow(sat(1.-st.y),13.);
    c*=.79+.31*noise(st*vec2(33.,6.));
    gl_FragColor=vec4(c*scenicLight,1.);
  }`),'float a=sec*.272;vec2 d=worldP.xy-vec2(-3.46,4.84);worldP.xy=vec2(-3.46,4.84)+mat2(cos(a),sin(a),-sin(a),cos(a))*d;norm.xy=mat2(cos(a),sin(a),-sin(a),cos(a))*norm.xy;');
@@ -273,7 +273,7 @@ LiveStages.add('foundry',k=>{
    float v=st.y;
    vec2 uv=vec2((st.x-.5)*3.,v*2.-.193*sec);
    float n=fbm(uv+worldP.xx*.36+fbm(uv*2.56+.27*sec));
-   float w=pow(1.-v,1.14)*smoothstep(.0,.11,v);
+   float w=pow(max(0.,1.-v),1.14)*smoothstep(.0,.11,v);
    float p=sin(sec*.66+worldP.x*.51)*.36+.64;
    float d=(st.x-.5+.091*sin(4.*v+sec*.39))/(.063+.211*v);
    gl_FragColor=vec4(ink,exp(-d*d)*w*p*smoothstep(.24,.79,n)*.63*scenicLight);

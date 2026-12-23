@@ -246,8 +246,8 @@ LiveStages.add('lumen',k=>{
      void main(){
        float facing=abs(dot(normalize(norm),normalize(cameraPosition-worldP)));
        float a=facing*facing*(1.-smoothstep(.0,.94,st.y));
-       gl_FragColor=vec4(colour,a*.245*pulse*haze*hazeClear(worldP));
-     }`,{colour,pulse,haze,hazeWall:HazeWall.uniform},{...add,side:T.FrontSide}));
+       gl_FragColor=vec4(colour,a*.245*pulse*haze*hazeClear(worldP)*hazeSmoke(worldP)*smoothstep(.4,5.2,distance(cameraPosition,worldP)));
+     }`,{colour,pulse,haze,...HazeWall.uniforms},{...add,side:T.FrontSide}));
    const halo=new T.Mesh(haloGeo,new T.ShaderMaterial({
      ...add,uniforms:{colour,pulse},
      vertexShader:`varying vec2 u;

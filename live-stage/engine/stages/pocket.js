@@ -197,7 +197,7 @@ LiveStages.add('pocket',k=>{
    vec3 n=normalize(norm);
    float v=sat(dot(n,normalize(vec3(-.518,.614,.56))));
    vec3 c=mix(vec3(.67,.291,.092),vec3(1.,.734,.346),v);
-   gl_FragColor=vec4(c+vec3(.38,.437,.356)*pow(v,32.),1.);
+   gl_FragColor=vec4(c+vec3(.38,.437,.356)*pow(max(0.,v),32.),1.);
  }`);
  for(let s of halves){
    const x=s*6.583,z=-7.622;

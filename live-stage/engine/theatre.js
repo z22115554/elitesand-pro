@@ -15,9 +15,12 @@ function stageRenderer(surface){
 let canvas=$('stage'),renderer=stageRenderer(canvas),gl=renderer.getContext();
 const environment=new T.Scene(),lens=new T.PerspectiveCamera(45,ratio,.06,130);
 const ctx=paper(W,H);
-const rt=(f,s=0,depth=true)=>new T.WebGLRenderTarget(Math.round(W*f),Math.round(H*f),{samples:s,depthBuffer:depth});
+// Scene light is linear and unclamped until the grade, so stacked haze keeps its
+// hue instead of burning to paper white. GPUs without float targets keep 8 bits.
+const hdrType=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')?T.HalfFloatType:T.UnsignedByteType;
+const rt=(f,s=0,depth=true,type=hdrType)=>new T.WebGLRenderTarget(Math.round(W*f),Math.round(H*f),{samples:s,depthBuffer:depth,type});
 const isLite=params.has('lite');
-const mirror=rt(.57),image=rt(1,isLite?0:Math.min(4,renderer.capabilities.maxSamples)),bloom=rt(.3,0,false),blur=rt(.3,0,false),bloomWideA=isLite?null:rt(.12,0,false),bloomWideB=isLite?null:rt(.12,0,false);
+const mirror=rt(.57,0,true,T.UnsignedByteType),image=rt(1,isLite?0:Math.min(4,renderer.capabilities.maxSamples)),bloom=rt(.3,0,false),blur=rt(.3,0,false),bloomWideA=isLite?null:rt(.12,0,false),bloomWideB=isLite?null:rt(.12,0,false);
 // Resolve scene depth with the colour target so focus also follows live seek and cut changes.
 image.depthTexture=new T.DepthTexture(W,H,T.UnsignedIntType);
 const blackTex=new T.DataTexture(new Uint8Array([0,0,0,255]),1,1);

@@ -173,7 +173,11 @@ void main(){
 
 }`;
 const bloomF=`in vec2 uv;out vec4 frag;uniform vec2 stepPx;uniform float threshold;
-vec3 readP(vec2 p){return max(vec3(0.),texture(screenTex,p).rgb-threshold);}
+// The first pass rolls off very hot sources, so one lens cannot flood the frame.
+vec3 readP(vec2 p){
+ vec3 c=max(vec3(0.),texture(screenTex,p).rgb-threshold);
+ return threshold>0.?c/(1.+.62*max(c.r,max(c.g,c.b))):c;
+}
 void main(){
  vec3 c=readP(uv)*.227;
  c+=.316*(readP(uv+1.385*stepPx)+readP(uv-1.385*stepPx));
@@ -216,11 +220,17 @@ uniform vec3 flareCol,flareShape;
 uniform float breakLevel;
 ${LiveLighting.flareGLSL}
 uniform float aperture,focusDist,bokehBoost,flareGain,studioWhite,mistGain,wideBloomGain;
+// Midtones pass through untouched. Above the knee the brightest channel is
+// compressed and the others follow it, which holds gel colours in the highlights.
 vec3 filmicShoulder(vec3 x){
- vec3 mapped=(x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);
+ const float knee=.58,room=.39;
  float peak=max(x.r,max(x.g,x.b));
- float k=smoothstep(.42,1.15,peak);
- return mix(x,clamp(mapped,0.,1.),k*.88);
+ if(peak<=knee)return x;
+ float top=knee+room*(1.-exp(-(peak-knee)/room));
+ vec3 held=x*(top/peak);
+ // A third of the per-channel response keeps hot cores whiter than their haze.
+ vec3 film=mix(x,knee+room*(1.-exp(-(x-knee)/room)),step(knee,x));
+ return mix(mix(held,film,.34),vec3(top),.5*smoothstep(1.1,5.5,peak));
 }
 float lensDepth(vec2 p){
  float z=textureLod(sceneDepth,p,0.).r;
@@ -318,7 +328,7 @@ void main(){
  col=applyGroundMist(col);
  vec3 g=texture(flares,uv).rgb;
  vec3 gw=wideBloomGain>.001?texture(flaresWide,uv).rgb:vec3(0.);
- float haloProtect=1.-smoothstep(.53,.92,max(max(col.r,col.g),col.b))*.88;
+ float haloProtect=1.-smoothstep(.53,.92,max(max(col.r,col.g),col.b))*.6;
  col+=(g*(.58+.18*kick)+gw*(.26+.06*kick)*wideBloomGain)*haloProtect;
  if(breakLevel>.001){
    float green=smoothstep(.01,.28,col.g-max(col.r,col.b*.66));

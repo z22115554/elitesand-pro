@@ -156,8 +156,8 @@ LiveStages.add('tidal',k=>{
       a=profile*(.93-.53*t)*(1.-smoothstep(.76,1.,t));
     }
     float veil=.9+.16*noise(vec2(worldP.y*2.+sec*.27,worldP.x*.76+worldP.z*.53));
-    gl_FragColor=vec4(ink*a*veil*hazeClear(worldP),1.);
-  }`,{hazeWall:HazeWall.uniform}, {...add,side:T.FrontSide}),lamps.length);
+    gl_FragColor=vec4(ink*a*veil*hazeClear(worldP)*hazeSmoke(worldP)*smoothstep(.4,5.2,distance(cameraPosition,worldP)),1.);
+  }`,HazeWall.uniforms, {...add,side:T.FrontSide}),lamps.length);
  // In beam mode keep the near aperture at the diameter of the actual lens.
  shafts.material.vertexShader='uniform float beamMode;\n'+shafts.material.vertexShader.replace('vec3 v=position;',`
    vec3 v=position;
@@ -479,7 +479,7 @@ LiveStages.add('tidal',k=>{
    float v=.5+.5*sin(u+2.2*sin(p.y*.75-x*.95+sec*.18));
    float streak=.46+.54*noise(vec2(x*1.42+sin(p.y*.84+.31*sec),p.y*.2+sec*.054));
    vec3 c=mix(vec3(.058,.044,.238),vec3(.255,.117,.595),1.-v);
-   c=mix(c,vec3(.0,.83,1.),pow(v,1.72)*streak);
+   c=mix(c,vec3(.0,.83,1.),pow(max(0.,v),1.72)*streak);
    c*=.68+.14*sin(p.y*.77+sec*.37)+.12*level;
    float raster=sin(p.y*165.)*(1.-smoothstep(.006,.024,fwidth(p.y)));
    vec3 panel=gel(dye(c)*(1.-.089*raster)*zones[6]+.009*shell.z);

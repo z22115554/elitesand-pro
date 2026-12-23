@@ -195,37 +195,21 @@ function drawImagFeed(c,cue,feed){
 }
 function buildWall(){
  if(backdrop?.parent===scenery)return backdrop;
- const panel=paper(1200,500),map=texture(panel.canvas),group=new T.Group();
- reusable.push(map);scenery.add(group);
- const arc=(w,h,z,options)=>{
-   const geo=new T.PlaneGeometry(w,h,52,1),v=geo.attributes.position;
-   for(let i=0;i<v.count;i++)v.setZ(i,z+.041*v.getX(i)**2);
-   geo.computeVertexNormals();
-   const m=new T.Mesh(geo,new T.MeshBasicMaterial({fog:false,...options}));
-   group.add(m);return m
- };
- const width=10.4,height=4.33;
- arc(width+.16,height+.16,-.052,{color:0x100f1c});
- const faceMesh=arc(width,height,0,{map});
- for(const side of [-1,1]){
-   arc(width+.07,.019,.008,{color:0x9eabec}).position.y=side*(height*.5+.024);
-   const mast=new T.Mesh(new T.BoxGeometry(.08,.88,.12),new T.MeshBasicMaterial({color:0x242336}));
-   mast.position.set(4.64*side,-height*.5-.4,.86);group.add(mast)
- }
+ const panel=paper(1200,500),map=texture(panel.canvas);
+ reusable.push(map);
+ const screen=CentreScreens.build(map),{group}=screen;
+ scenery.add(group);
  const wp=stageProfile().wallPos;
  group.position.set(0,wp.y,wp.z);group.scale.setScalar(wp.s||1);
  // The wall is drawn before the stage cue is evaluated. Read its current fader at render time.
  const light=scenery.userData.screenLight;
- for(const screen of group.children){
-   const base=screen.material.color.clone();
-   const isFace=screen===faceMesh;
-   screen.onBeforeRender=()=>{
-     const wc=frameLook?.wc;
-     const gain=wc==='auto'?(light?light.value:1):(isFace&&(wc==='media'||wc==='imag')?window.StageWallMedia.brightness:1);
-     screen.material.color.copy(base).multiplyScalar(gain)
-   }
- }
- backdrop={panel,map,group,parent:scenery,faceMesh};return backdrop
+ group.traverse(o=>{if(o.isMesh)o.onBeforeRender=()=>{
+   const wc=frameLook?.wc,house=light?light.value:1;
+   screen.gain.value=wc==='auto'?house:wc==='media'||wc==='imag'?window.StageWallMedia.brightness:1;
+   screen.trim.value=wc==='auto'?house:1;
+   for(const k of ['strip','frame','shell'])screen[k].color.copy(screen.base[k]).multiplyScalar(screen.trim.value)
+ }});
+ backdrop={panel,map,group,parent:scenery,screen};return backdrop
 }
 // One programme clock and one texture for all the surfaces, including multiview.
 // The LD score is sampled by song time, never by the current camera or frame count.
@@ -522,10 +506,12 @@ function updateWall(t,poses){
    HazeWall.set(null,false);
    if(backdrop)backdrop.group.visible=false;return
  }
- const {group,panel:c,map}=buildWall();group.visible=true;HazeWall.set(stageProfile().wallPos,true);
+ const {group,panel:c,map,screen}=buildWall();group.visible=true;HazeWall.set(stageProfile().wallPos,true);
  const clockPose=camera(t);
  const cue=LiveLighting.score(t,clockPose,look);
  const feed=mode==='media'?null:LiveVJ.feed(t,cue);
+ // Graphics leave the unlit mesh open. A camera or a file is a solid picture.
+ screen.clock.value=t;screen.mesh.value=mode==='media'||mode==='imag'||mode==='live'||mode==='feed'?0:mode==='text'?.55:1;
  c.fillStyle='#000';c.fillRect(0,0,1200,500);
  if(mode==='media'){
    drawExternalMedia(c,window.DeskMedia?.get(5),window.StageWallMedia.fit,cue)

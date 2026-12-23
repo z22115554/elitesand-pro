@@ -6,7 +6,7 @@ const spatialLetters=new Set(spatialChoices.map(item=>item[0]));
 
 // Shared stage spatial geometry: floor safe zones, 3D prop/instrument AABBs,
 // and LED wall architecture policy (never per-song hardcoded).
-// wallPos.s scales the centre cabinet. sides.narrow / sides.wide are the mirrored
+// wallPos.s scales the centre cabinet and screen.shape cuts it (centre-screens.js). sides.narrow / sides.wide are the mirrored
 // side screens: [x, y, z, yaw, scale, optional top of the steel lines]. `wide` is
 // used while the centre cabinet is mounted. Every slot was measured against the
 // real stage triangles: re-check both sides before moving one.
@@ -23,6 +23,7 @@ const STAGE_PROFILES={
  },
  vermilion:{
    wallDefault:false,wallPos:{y:3.5,z:-5.2},
+   screen:{shape:'fan'},
    sides:{finish:'gold',narrow:[4.85,2.7,-3,.2,1.06],wide:[6.3,2.6,-3.5,.24,1.06]},
    floorSafe:[{minX:-4,maxX:4,minZ:-2.3,maxZ:3}],
    obstacles:[{name:'steps',min:[-14,0,-12],max:[14,1.5,-2.7]},
@@ -35,6 +36,7 @@ const STAGE_PROFILES={
  },
  tidal:{
    wallDefault:false,wallPos:{y:3.5,z:-1.6,s:.76},
+   screen:{shape:'lens'},
    sides:{finish:'tech',narrow:[4.7,2.6,-2.25,.2,1.06],wide:[6.5,2.6,-1.75,.2,1.06]},floorSafe:[{minX:-1.95,maxX:1.95,minZ:-1.26,maxZ:1.3}],
    maxArcRadius:{cx:0,cz:0,r:2.32},
    obstacles:[{name:'risers',min:[-7,-.3,-4.7],max:[7,1.35,-2.04]},
@@ -50,6 +52,7 @@ const STAGE_PROFILES={
  },
  glacier:{
    wallDefault:false,wallPos:{y:3.8,z:-3.5},
+   screen:{shape:'shards',top:7.55},
    sides:{finish:'ice',narrow:[3.95,3,-3,.4,1.06],wide:[6.5,3,-1,.4,1.06]},
    floorSafe:[{minX:-3,maxX:3,minZ:-1.68,maxZ:3.1}],
    obstacles:[{name:'steps',min:[-14,0,-12],max:[14,1.55,-3.5]},
@@ -65,6 +68,7 @@ const STAGE_PROFILES={
  philharmonic:{
    wallDefault:false,
    wallPos:{y:3.7,z:-3.8},
+   screen:{shape:'arch',cover:0.58},
    sides:{finish:'gold',top:9.2,narrow:[3.95,3.5,-3.75,.2,1.04],wide:[6.55,3.15,-3,.2,1.04,8.9]},
    floorSafe:[
      {minX:-2.15,maxX:2.15,minZ:.72,maxZ:2.35},
@@ -86,6 +90,7 @@ const STAGE_PROFILES={
  aurora:{
    wallDefault:true,
    wallPos:{y:3.12,z:-4.18},
+   screen:{shape:'wings',cover:0.5},
    sides:{finish:'tech',top:8.2,narrow:[4.1,2.75,-3.4,.24,1.06],wide:[6.55,2.65,-3.4,.24,1.06]},
    floorSafe:[{minX:-3.2,maxX:3.2,minZ:-3.1,maxZ:2.6}],
    obstacles:[
@@ -102,6 +107,7 @@ const STAGE_PROFILES={
  shore:{
    wallDefault:false,
    wallPos:{y:3.6,z:-5.3},
+   screen:{shape:'horizon',cover:0.62},
    sides:{finish:'wood',mount:'stand',narrow:[4.7,2.75,-1.7,.28,1],wide:[6.5,2.7,-3.4,.28,1.06]},
    floorSafe:[{minX:-1.85,maxX:1.85,minZ:-1.95,maxZ:2.25}],
    obstacles:[
@@ -117,6 +123,7 @@ const STAGE_PROFILES={
  nocturne:{
    wallDefault:false,
    wallPos:{y:3.1,z:-5},
+   screen:{shape:'marquee',cover:0.56},
    sides:{finish:'gold',top:8.4,narrow:[4.1,2.9,-3,.4,1.06],wide:[6.5,2.65,-3.5,.2,1.06]},
    floorSafe:[{minX:-2.2,maxX:2.2,minZ:-1.6,maxZ:2.2}],
    obstacles:[
@@ -131,6 +138,7 @@ const STAGE_PROFILES={
  kagura:{
    wallDefault:false,
    wallPos:{y:2.9,z:-4.4,s:.76},
+   screen:{shape:'byobu',cover:0.55},
    sides:{finish:'lacquer',narrow:[3.95,2.55,-1.75,.4,1,6],wide:[4.85,2.7,-1.25,.2,1,5.55]},
    floorSafe:[{minX:-2.4,maxX:2.4,minZ:-1.8,maxZ:2.4}],
    obstacles:[
@@ -145,6 +153,7 @@ const STAGE_PROFILES={
  lumen:{
    wallDefault:false,
    wallPos:{y:3.3,z:-5.15},
+   screen:{shape:'lancets'},
    sides:{finish:'ice',narrow:[3.95,2.75,-4.1,.2,1.06],wide:[6.5,2.65,-2.75,.4,1.06]},
    floorSafe:[{minX:-3.2,maxX:3.2,minZ:-2.6,maxZ:2.6}],
    obstacles:[{name:'steps',min:[-10,0,-10],max:[10,1.4,-4.4]}],
@@ -156,6 +165,7 @@ const STAGE_PROFILES={
  foundry:{
    wallDefault:false,
    wallPos:{y:3.1,z:-3.8},
+   screen:{shape:'slats',top:7.1},
    sides:{finish:'rust',narrow:[3.95,2.6,-3,.2,1.04,6.9],wide:[6.2,2.75,-2.5,.2,.74,7.2]},
    floorSafe:[{minX:-2.6,maxX:2.6,minZ:-2.2,maxZ:2.4}],
    obstacles:[
@@ -170,6 +180,7 @@ const STAGE_PROFILES={
  abyss:{
    wallDefault:false,
    wallPos:{y:3.2,z:-5.45},
+   screen:{shape:'shell',cover:0.5},
    sides:{finish:'ice',mount:'stand',narrow:[4.1,2.75,-2.95,.28,1.06],wide:[6.5,2.7,-3.8,.28,1.06]},
    floorSafe:[{minX:-2.8,maxX:2.8,minZ:-2.2,maxZ:2.5}],
    obstacles:[
@@ -184,6 +195,7 @@ const STAGE_PROFILES={
  pocket:{
    wallDefault:false,
    wallPos:{y:3.1,z:-5},
+   screen:{shape:'television',cover:0.82},
    sides:{finish:'pop',mount:'stand',narrow:[4.4,2.7,-4.2,.28,1],wide:[6.8,2.75,-4.4,.28,1]},
    floorSafe:[{minX:-2.2,maxX:2.2,minZ:-1.6,maxZ:2.2}],
    obstacles:[
@@ -918,16 +930,16 @@ function stageWeather(root){
    // the plume origin follows the camera, and the LED flare stays on deck.
    const section=[[.109,0],[.109,.024],[.099,.034],[.087,.035],[.082,.084],[.071,.093],[.049,.093],[.047,.054],[0,.054]];
    const housing=new T.InstancedMesh(new T.LatheGeometry(section.map(p=>new T.Vector2(...p)),24),
-     new T.ShaderMaterial({uniforms:{spill,cold},vertexShader:`
+     new T.ShaderMaterial({uniforms:{spill,cold,metal:{value:new T.Color(LiveLighting.dressed(world.scene).trim)}},vertexShader:`
        varying vec3 n;varying float r,h;
        void main(){
          n=normal;h=position.y;r=length(position.xz);
          gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
        }`,fragmentShader:`
-       uniform float spill,cold;varying vec3 n;varying float r,h;
+       uniform float spill,cold;uniform vec3 metal;varying vec3 n;varying float r,h;
        void main(){
          float edge=.19+.63*max(0.,dot(n,normalize(vec3(.31,.8,.41))));
-         vec3 steel=vec3(.27,.31,.36)*edge;
+         vec3 steel=(metal*.8+.05)*edge;
          if(r<.049)steel=.01+spill*vec3(2.5,1.3,.36)+cold*vec3(.5,.93,1.);
          else if(h<.026||h>.037&&h<.082)steel*=.35;
          gl_FragColor=vec4(steel,1.);
@@ -1015,7 +1027,9 @@ function stageWeather(root){
        q.xy+=st*vec2(spread,.15+.81*spread);
        offset=birth.yw*73.;
        rim=birth.w;
-       fade=step(0.,dt)*(1.-smoothstep(.24,.65,dt))*(.54+.46*(1.-h));
+       // Forty puffs share the head of the plume. Each stays thin there, or
+       // they add up to one flat blot over the screen behind.
+       fade=step(0.,dt)*(1.-smoothstep(.20,.62,dt))*mix(.95,.17,h*h);
        gl_Position=projectionMatrix*q;
      }`,`
      uniform float time;uniform vec3 stageGel;varying vec2 offset;varying float rim;
@@ -1025,8 +1039,10 @@ function stageWeather(root){
        if(d>1.||fade<=0.)discard;
        float n=density(st*3.+offset-vec2(.44,2.6)*time);
        float edge=(1.-smoothstep(.04,1.,d))*smoothstep(.2,.81,n);
-       vec3 steam=mix(vec3(.42,.61,.8),vec3(1.21,1.28,1.34),.54*rim+.46*n);
-       gl_FragColor=vec4(stageGel*steam,fade*edge);
+       // White vapour, lit from below by the gel and grey where it folds.
+       float lit=clamp(.30*rim+.62*n-.26*st.y,0.,1.);
+       vec3 steam=mix(mix(stageGel,vec3(dot(stageGel,vec3(.3,.5,.2))),.25)*.38,mix(stageGel,vec3(1.),.52)*1.12,lit);
+       gl_FragColor=vec4(steam,fade*edge);
      }`,{blast,field},8,ports);
    return (s,t)=>{
      const fire=s.spark,jet=s.cryo;

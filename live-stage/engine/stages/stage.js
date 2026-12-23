@@ -328,7 +328,13 @@ function build(name,root,renderer){
    U.skylight.value.fromArray(rgb(ambient).toArray());U.keylight.value.fromArray(rgb(key).toArray());
    U.atmospheric.value.fromArray(rgb(air).toArray());U.direct.value.copy(dir.normalize())
  }
+ // MSAA can evaluate a varying just outside its edge, where pow() has no value.
+ // A float target would keep that pixel broken through bloom, so stop it here.
+ // Test the exponent bits: D3D compilers are free to drop isnan().
+ const finite=code=>code.replace(/void main\s*\(\s*\)/,'void paintSurface()')+
+   '\nvoid main(){paintSurface();vec4 o=gl_FragColor;gl_FragColor=any(equal(floatBitsToUint(o)&0x7f800000u,uvec4(0x7f800000u)))?vec4(0.):max(o,vec4(0.));}';
  function shader(code,extra={},opts={}){
+   code=finite(code);
    return new T.ShaderMaterial({uniforms:{...U,...extra},vertexShader:vertex,fragmentShader:common+(pair?hallSurface:'\n')+code,side:T.DoubleSide,...opts})
  }
  function mat(f){
@@ -540,14 +546,14 @@ function build(name,root,renderer){
    // Sweeping volumetric upward beam
    const cone=new T.Mesh(geom('fshaft',()=>new T.CylinderGeometry(.95,.095,1,32,1,true).translate(0,.5,0)),
     new T.ShaderMaterial({transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,
-      uniforms:{colour:{value:tint},strength:{value:.35},hard:{value:0},hazeWall:HazeWall.uniform},
-      vertexShader:HazeWall.vertex+`varying float k;varying vec3 n,v;void main(){
+      uniforms:{colour:{value:tint},strength:{value:.35},hard:{value:0},...HazeWall.uniforms},
+      vertexShader:HazeWall.vertex+`varying float k;varying vec3 n,v,axis;void main(){axis=modelViewMatrix[1].xyz;
        k=uv.y;vec4 view=modelViewMatrix*vec4(position,1.);v=-view.xyz;hazeAt=(modelMatrix*vec4(position,1.)).xyz;
        n=(modelViewMatrix*vec4(normal.x,0.,normal.z,0.)).xyz;gl_Position=projectionMatrix*view;}`,
-      fragmentShader:HazeWall.fragment+`varying float k;varying vec3 n,v;uniform vec3 colour;uniform float strength,hard;
+      fragmentShader:HazeWall.fragment+`varying float k;varying vec3 n,v,axis;uniform vec3 colour;uniform float strength,hard;
       void main(){float edge=abs(dot(normalize(n),normalize(v)));
        float a=mix(pow(edge,1.45),smoothstep(.0,.35,edge),hard)*smoothstep(0.,.08,k)*(1.-smoothstep(.35,1.,k));
-       gl_FragColor=vec4(mix(colour,vec3(1.),.22*(1.-k)),a*strength*hazeClear(hazeAt));}`}));
+       gl_FragColor=vec4(mix(colour,vec3(1.),.22*(1.-k)),a*strength*hazeClear(hazeAt)*hazeSmoke(hazeAt)*hazeSight(axis,normalize(v),length(v)));}`}));
    cone.position.y=head.lensOffset;rotor.add(cone);
    // Soft glowing corona at the lens aperture
    const corona=new T.Mesh(geom('fcorona',()=>new T.PlaneGeometry(1.15,1.15)),
@@ -608,7 +614,7 @@ function build(name,root,renderer){
    const tint=rgb(colour),colourVec=V(tint.r,tint.g,tint.b),baseTint=tint.toArray(),paint=[];
    const cone=new T.Mesh(geom('shaft',()=>new T.CylinderGeometry(1,1,1,36,1,true).translate(0,.5,0)),
     new T.ShaderMaterial({transparent:true,blending:T.AdditiveBlending,depthWrite:false,
-      uniforms:{colour:{value:tint},strength:{value:foam},scatter:{value:0},hard:{value:0},lens:{value:.113*size},width:{value:radius},reach:{value:1},hazeWall:HazeWall.uniform},
+      uniforms:{colour:{value:tint},strength:{value:foam},scatter:{value:0},hard:{value:0},lens:{value:.113*size},width:{value:radius},reach:{value:1},...HazeWall.uniforms},
       vertexShader:HazeWall.vertex+`varying float k;varying vec3 n,v,axis;uniform float lens,width,reach;
       void main(){
        k=1.-uv.y;vec3 p=position;p.xz*=mix(lens,width,uv.y);p.y*=reach;
@@ -626,12 +632,15 @@ function build(name,root,renderer){
        // projected axis. The core starts at the glass, even during a pan.
        vec3 lateral=cross(axis,eye);
        float d=dot(normal,lateral)*inversesqrt(max(.0001,dot(lateral,lateral)));
-       float core=exp(-d*d*6.)*smoothstep(.0,.15,k);
+       // Seen end on there is no core to draw: every ray would count as its
+       // middle and paint a flat disc over whatever hangs behind.
+       float side=smoothstep(.12,.62,length(lateral)/max(.0001,length(axis)));
+       float core=exp(-d*d*6.)*smoothstep(.0,.15,k)*side;
        float a=mix(pow(edge,1.65)*smoothstep(0.,.23,k)*(.38+.86*k*k),
                    smoothstep(.0,.44,edge)*(.32+.68*edge)*smoothstep(0.,.13,k)*(.52+.51*k),hard);
        float hot=scatter*core*(.74+1.19*k*k);
        vec3 light=mix(colour,vec3(1.),.28*hot/max(.0001,a+hot));
-       gl_FragColor=vec4(light,(a+hot)*strength*hazeClear(hazeAt));}`}));
+       gl_FragColor=vec4(light,(a+hot)*strength*hazeClear(hazeAt)*hazeSmoke(hazeAt)*hazeSight(axis,eye,length(v)));}`}));
    cone.position.y=head.lensOffset;cone.frustumCulled=false;rotor.add(cone);
    const bank=controlBank(),gains=bank.lampGains;
    const channel=name==='aurora'&&slot>=6?(slot<12?8:9):slot;
@@ -706,7 +715,7 @@ function build(name,root,renderer){
       const front=beamRec.frontBank&&(shape==='whiteMatrix'||shape==='layerBuild');
       uniforms.scatter.value=ld?.hard?0:front?.48:c?.rays||0;
       const scatter=ld?.hard&&pair?.47:front?.56:foam;
-      uniforms.strength.value=scatter*strengthNow*(c?.haze??1);
+      uniforms.strength.value=scatter*strengthNow*(c?.haze??1)*HazeWall.passes(origin,loc);
       beamRec.power=.45*strengthNow
    })
  }
@@ -819,7 +828,7 @@ function build(name,root,renderer){
        a?.still?Math.min(1,U.showLight.value*trim):1
    }
    if(cue)lvl=cue.energy;
-   U.sec.value=t;U.level.value=lvl;U.singer.value=actor?1:0;U.sheen.value=({dry:0,soft:.64,glass:1.66})[finish]??.36;
+   U.sec.value=HazeWall.clock.value=t;U.level.value=lvl;U.singer.value=actor?1:0;U.sheen.value=({dry:0,soft:.64,glass:1.66})[finish]??.36;
    for(const fn of hooks)fn(t,lvl,cue);
    if(pair)updateHall(t,cue);
    window.stageBeams=root.userData.opticalPaths||stageBeams
