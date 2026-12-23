@@ -2,7 +2,7 @@
 'use strict';
 const assert=require('node:assert/strict'),test=require('node:test'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {createPlayerQueue}=require('../server/services/player-mode-queue');
-const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8').replace(/\r\n/g,'\n');
 const ui=read('public/js/player-mode.js'), srv=read('server/services/player-mode.js');
 const store=read('server/services/library-store.js'), route=read('server/routes/handlers/player-mode.js');
 const html=read('public/index.html'), css=read('public/css/player-mode.css'), i18n=require('../public/js/i18n');
