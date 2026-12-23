@@ -165,6 +165,60 @@ test('song override follows stable song id and does not persist forced singing, 
   reloaded.enable(false);
   assert.equal(reloaded.snapshot().scope,'global');
 });
+test('deleting a personal preset preserves the pending per-song choice rather than binding its new neighbour',async()=>{
+  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const section=(start,end)=>{const i=source.indexOf(start),j=source.indexOf(end,i+1);assert.ok(i>=0&&j>i);return source.slice(i,j);};
+  class Option { constructor(textContent,value){Object.assign(this,{textContent,value});} }
+  const group=()=>({children:[],append(...x){this.children.push(...x);},prepend(x){this.children.unshift(x);}});
+  async function example({remove,accept=true,bound=false,fail=false,choice='user:1'}) {
+    const {m,storage,db}=fixture(),track={id:'song-key',title:'A song'};
+    m.syncWithPlayback(false,'load',track);
+    if(bound)m.bind(lib.create('ktv'),false);
+    const rows=['speech','rock','radio'].map((id,i)=>({...lib.create(id),name:i?'Same label':'First'}));
+    const form={},button={focus(){}},els=new Map();
+    function el(id){
+      if(!els.has(id))els.set(id,{dataset:{},children:[],querySelector:s=>s==='form'?form:button,
+        get selectedOptions(){return this.children.filter(o=>o.value===this.value);},
+        set value(s){this._value=id!=='song-pick'||this.children.some(o=>o.value===s)?s:'';},
+        get value(){return this._value||'';},replaceChildren(f){this.children=(f?.children||[]).flatMap(o=>o.children||[o]);},
+        removeAttribute(){},select(){},close(){this.open=false;},showModal(){this.open=true;}});
+      return els.get(id);
+    }
+    let job;
+    const ctx={el,Option,document:{createDocumentFragment:group,createElement:group},profiles:rows.slice(),scenes:m,lib,
+      current:rows[remove],selected:remove,live:lib.create('singing'),draft:null,tones:presets.list.map(p=>lib.create(p.id)),
+      vx:(k,s,v)=>s.replace(/\{(\w+)\}/g,(_,n)=>v?.[n]??''),notice(){},run:fn=>job=Promise.resolve().then(fn),
+      queueScene(){},storeKey:'profiles',localStorage:{setItem(k,v){if(fail)throw Error('write failed');storage.setItem(k,v);}}};
+    require('node:vm').runInNewContext([
+      section('  function fillPick(','  function renderPicks()'),section('  function picked(','  function assignRole('),
+      section("  let songKey, songSource='';","  el('unbind').onclick="),
+      section('  function persist(next,index)',"  el('export').onclick"),
+      'function render(){paintSong(scenes.snapshot());} render();'
+    ].join('\n'),ctx);
+    const pick=el('song-pick');
+    pick.value=choice;pick.onchange();
+    assert.equal(pick.value,choice);
+    const old=m.songTone()?.id;
+    el('remove').onclick();form.onsubmit({submitter:{value:accept?'ok':'cancel'},preventDefault(){}});
+    if(fail)await assert.rejects(job,/write failed/);else if(job)await job;
+    assert.equal(m.songTone()?.id,old,'deleting is never an implicit bind or unbind');
+    assert.equal(ctx.profiles.length,accept&&!fail?2:3);
+    if(accept&&!fail)assert.deepEqual(JSON.parse(db.get('profiles')).map(p=>p.id),rows.filter((_,i)=>i!==remove).map(p=>p.id));
+    const shown=pick.value;
+    if(!el('bind').disabled)await el('bind').onclick();
+    const again=scenes.create(storage);again.syncWithPlayback(false,'load',track);
+    return [shown,again.songTone()?.id];
+  }
+  assert.deepEqual(await example({remove:0}),['user:0','rock']); // surviving row has the same label as its neighbour
+  assert.deepEqual(await example({remove:2}),['user:1','rock']);
+  assert.deepEqual(await example({remove:1}),['sing','singing']);
+  assert.deepEqual(await example({remove:1,bound:true}),['custom','ktv']); // show the existing song assignment
+  assert.deepEqual(await example({remove:0,bound:true}),['user:0','rock']);
+  assert.deepEqual(await example({remove:0,accept:false}),['user:1','rock']);
+  assert.deepEqual(await example({remove:0,fail:true}),['user:1','rock']);
+  assert.deepEqual(await example({remove:0,choice:'stock:dream'}),['stock:dream','dream']);
+});
+
 test('direct role choices are independent of playback, global mode and microphone gain',()=>{
   const {m,storage}=fixture();
   m.update(lib.create('natural',-9));

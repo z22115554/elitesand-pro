@@ -1109,6 +1109,11 @@
   function persist(next,index) {
     if (next.length > 80) throw Error(vx('mix.max','最多可儲存 80 組個人預設'));
     localStorage.setItem(storeKey,JSON.stringify(next));
+    if (next.length===profiles.length-1 && songSource.startsWith('user:')) {
+      // A pending song choice follows its profile, not a reused menu position.
+      const survivor=next.indexOf(profiles[Number(songSource.slice(5))]);
+      songSource=survivor<0?'':'user:'+survivor;
+    }
     profiles.splice(0,profiles.length,...next);
     selected = index;
     render();
