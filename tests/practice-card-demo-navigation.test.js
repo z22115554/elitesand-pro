@@ -184,6 +184,7 @@ function fixture({ portrait = true } = {}) {
       for (const [id, fn] of timers) { timers.delete(id); fn(); }
       await settle();
     },
+    configureRenderer(fn) { fn(engine, state); },
   };
 }
 
@@ -198,6 +199,141 @@ async function initial() {
   assert.equal(f.body.querySelectorAll('.pc-demo-layout').length, 0);
   return f;
 }
+
+test('a pending temporary portrait cannot draw or inspect the old OBS-eligible card', async () => {
+  const shipped = fs.readFileSync(path.join(__dirname, '../public/vendor/practice-cards/card-engine.js'), 'utf8');
+  const part = (a, b) => {
+    const i = shipped.indexOf(a), j = shipped.indexOf(b, i);
+    assert.ok(i >= 0 && j > i);
+    return shipped.slice(i, j);
+  };
+  async function openDemo() {
+    const f = fixture(), decodes = [], opens = [], relay = [];
+    f.configureRenderer((engine, state) => {
+      state.settings.obs = true;
+      const api = vm.runInNewContext(part('function buildPreviewRecord(', 'async function renderThumb(')
+        + part('function buildRelayStartPayload(', 'function startInspectRelay(') + ';({buildPreviewRecord, buildRelayStartPayload})', {
+        catalogue: engine.getMeta().catalogue, depthValue: 100, theatreCallbacks: {},
+        Archive: { normaliseScore: Number, detailsFromTotal: n=>[n,n,n], gradeFor: ()=>({tier:0}),
+          EDITIONS: [{id:'test-edition'}], editionById: id=>({id}), makeSpec: x=>x },
+      });
+      engine.buildPreviewRecord = api.buildPreviewRecord;
+      engine.decodePortrait = file => new Promise((resolve, reject) => decodes.push({ file, resolve, reject }));
+      engine.openInTheatre = async (record, options) => {
+        opens.push({ name: record.portrait?.name, play: options.play });
+        if (options.relayObs) relay.push(api.buildRelayStartPayload(record));
+      };
+    });
+    await f.navigate('practice-cards'); await f.click('demo');
+    f.request[0].resolve({assetId:'saved-fixture', name:'Saved'}); await settle();
+    function controls() {
+      const button = label => f.body.querySelectorAll('button').find(b=>b.children.includes(label));
+      return { draw:button('simulateDraw'), zoom:button('zoomInspect'), remove:button('removeArt') };
+    }
+    function pick(name,drop=false) {
+      const files = name ? [{name}] : [];
+      if (drop) f.body.querySelector('.pc-demo-viewport').fire('drop', {dataTransfer:{files}});
+      else { const input=f.body.querySelectorAll('input').find(x=>x.type==='file'); input.files=files; input.fire('change'); }
+    }
+    return {f, controls, pick, decodes, opens, relay};
+  }
+
+  const a=await openDemo(), c=a.controls();
+  a.pick('Temporary B');
+  // Intentionally call the handlers as well: DOM appearance alone must not authorize a draw.
+  c.draw.fire('click'); await settle(); c.zoom.fire('click'); await settle();
+  assert.equal(a.relay.length, 0, 'the saved portrait must not produce a relay payload during replacement');
+  assert.equal(a.opens.length, 0); assert.equal(a.f.theatre.hidden, true);
+  assert.equal(c.draw.disabled, true); assert.equal(c.zoom.disabled, true);
+  a.pick(null,true); assert.equal(c.draw.disabled,true);
+  a.decodes[0].resolve({name:'Temporary B'}); await settle();
+  assert.equal(c.draw.disabled,false); assert.equal(c.zoom.disabled,false);
+  assert.equal(a.opens.length,0,'decoding never starts a presentation');
+  c.draw.fire('click'); await settle();
+  assert.deepEqual(a.opens,[{name:'Temporary B',play:true}]);
+  assert.deepEqual(a.relay,[null], 'the shipped relay builder keeps temporary portraits on the control desk');
+
+  const b=await openDemo(), d=b.controls();
+  b.pick('Slow'); b.pick('Latest',true);
+  b.decodes[0].reject(Error('synthetic first failure')); await settle();
+  assert.equal(d.draw.disabled,true,'old completion cannot unlock a newer selection');
+  b.decodes[1].reject(Error('synthetic current failure')); await settle();
+  assert.equal(d.zoom.disabled,false); assert.equal(b.opens.length,0);
+  d.zoom.fire('click'); await settle();
+  assert.equal(b.opens[0].play,false); assert.deepEqual(b.relay,[]);
+  b.f.back.fire('click'); await settle();
+  b.controls().draw.fire('click'); await settle();
+  assert.equal(b.relay[0].card.portrait.assetId,'saved-fixture','explicit retry can use the retained saved portrait');
+
+  const fast=await openDemo(), speed=fast.controls();
+  fast.pick('Older'); fast.pick('Latest',true);
+  fast.decodes[1].resolve({name:'Latest'}); await settle();
+  assert.equal(speed.draw.disabled,false,'the latest completed choice does not wait for the older decode');
+  speed.draw.fire('click'); await settle();
+  assert.equal(fast.opens[0].name,'Latest'); assert.deepEqual(fast.relay,[null]);
+  fast.decodes[0].reject(Error('obsolete old request')); await settle();
+  assert.equal(fast.opens.length,1,'no deferred request is replayed');
+
+  // A loading portrait and an in-flight inspection have independent owners.
+  // Exercise the real button handler/async mount with deferred local rendering, no actual output.
+  for (const clear of [false,true]) {
+    const z=await openDemo(), keys=z.controls();
+    let finish, attempts=0;
+    z.f.configureRenderer(engine=>{
+      const before=engine.openInTheatre;
+      engine.openInTheatre=async (record,options)=>{
+        attempts++;
+        await new Promise(resolve=>{finish=resolve;});
+        return before(record,options);
+      };
+    });
+    keys.zoom.fire('click'); await settle();
+    assert.equal(attempts,1); assert.equal(keys.zoom.disabled,true);
+    z.pick('Replacement');
+    if (clear) keys.remove.fire('click');
+    else z.decodes[0].resolve({name:'Replacement'});
+    await settle();
+    assert.equal(keys.zoom.disabled,true,'settling or removing a portrait cannot release an in-flight zoom');
+    assert.equal(keys.draw.disabled,false,'the other idle control has no remaining blocker');
+    keys.zoom.fire('click'); await settle();
+    assert.equal(attempts,1,'a direct activation cannot replace an already running zoom');
+    finish(); await settle(); assert.equal(keys.zoom.disabled,false);
+    if (clear) z.decodes[0].reject(Error('removed while zooming'));
+    await settle(); assert.equal(z.opens.length,1); assert.deepEqual(z.relay,[]);
+  }
+
+  // Reverse order: finishing the ongoing inspection cannot open the controls while the file is pending.
+  const z=await openDemo(), paired=z.controls(); let finish;
+  z.f.configureRenderer(engine=>{
+    const before=engine.openInTheatre;
+    engine.openInTheatre=async (...args)=>{await new Promise(resolve=>{finish=resolve;});return before(...args);};
+  });
+  paired.zoom.fire('click'); await settle(); z.pick('Still decoding');
+  finish(); await settle();
+  assert.equal(paired.zoom.disabled,true); assert.equal(paired.draw.disabled,true);
+  z.decodes[0].resolve({name:'Still decoding'}); await settle();
+  assert.equal(paired.zoom.disabled,false); assert.equal(paired.draw.disabled,false); assert.equal(z.opens.length,1);
+
+  const n=await openDemo();
+  n.pick('Old page'); await n.f.click('collection'); await n.f.click('demo');
+  const newer=n.controls(); assert.equal(!!newer.draw.disabled,false);
+  n.pick('Current page',true); n.decodes[0].reject(Error('obsolete page')); await settle();
+  assert.equal(newer.draw.disabled,true,'old view must not unlock this view');
+  n.decodes[1].resolve({name:'Current page'}); await settle();
+  assert.equal(newer.draw.disabled,false); assert.equal(n.opens.length,0);
+
+  const r=await openDemo(), e=r.controls();
+  r.pick('Slow draft'); e.remove.fire('click'); await settle();
+  assert.equal(e.draw.disabled,false,'explicit removal cancels the pending action lock');
+  assert.equal(r.opens.length,0);
+  r.pick('After removal',true);
+  r.decodes[0].resolve({name:'Removed old file'}); await settle();
+  assert.equal(e.draw.disabled,true,'an obsolete decode after remove cannot unlock the next file');
+  assert.equal(r.opens.length,0);
+  r.decodes[1].resolve({name:'After removal'}); await settle();
+  assert.equal(e.draw.disabled,false);
+  assert.ok(r.f.reads.every(x=>/:(summary|state)$/.test(x)));
+});
 
 test('leaving a pending card demo for Collection keeps just Collection after the late portrait', async (t) => {
   const f = await initial();

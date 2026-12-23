@@ -123,14 +123,19 @@
     node.append(...children.filter((v) => v !== null && v !== undefined && v !== false));
     return node;
   }
-  function makeBtn(label, onClick, cls = 'btn btn-sm') {
+  function makeBtn(label, onClick, cls = 'btn btn-sm', gate = null) {
     const b = el('button', cls, label);
     b.type = 'button';
+    let working = false;
+    const syncDisabled = () => { b.disabled = working || !!gate?.owner; };
+    gate?.controls.push(syncDisabled);
     b.addEventListener('click', async () => {
-      b.disabled = true;
+      if (gate && (working || gate.owner)) return;
+      working = true;
+      syncDisabled();
       try { await onClick(b); }
       catch (err) { notify(err, 'error'); }
-      finally { b.disabled = false; }
+      finally { working = false; syncDisabled(); }
     });
     return b;
   }
@@ -1961,7 +1966,8 @@
       }
     });
 
-    const drawBtn = makeBtn(t('simulateDraw'), () => runSimulatedDraw(), 'btn btn-sm btn-primary');
+    const artGate = { owner: null, controls: [] };
+    const drawBtn = makeBtn(t('simulateDraw'), runSimulatedDraw, 'btn btn-sm btn-primary', artGate);
 
     const formCard = el('div', 'pc-demo-form-card',
       el('div', 'pc-demo-basics',
@@ -2017,7 +2023,7 @@
     const flipBtn = makeBtn(t('viewBack'), () => engine.flip(), 'btn btn-sm btn-ghost');
     const zoomBtn = makeBtn(t('zoomInspect'), () => openTheatreRecord(buildDemoRecord(false), {
       play: false, initialBack: demoState.backSide, drawAgain: runSimulatedDraw,
-    }), 'btn btn-sm btn-ghost');
+    }), 'btn btn-sm btn-ghost', artGate);
 
     // 臨時立繪裁切面板
     const tempFileLabel = el('span', '', demoState.customArt?.name || '');
@@ -2061,6 +2067,7 @@
             demoState.customArt = null;
             adjustBox.hidden = true;
             uploadTempBtn.textContent = t('uploadArt');
+            setPendingArt(null);
             refresh3DPreview(30);
           }, 'btn btn-sm btn-ghost'),
         ),
@@ -2130,6 +2137,7 @@
     }
 
     function runSimulatedDraw() {
+      if (artGate.owner) return;
       const pickedIdx = randomDesign();
       demoState.designIdx = pickedIdx;
       const rec = buildDemoRecord(true, pickedIdx);
@@ -2214,13 +2222,28 @@
       }
     }
 
-    artFileInput.addEventListener('change', () => { loadTempPortrait(artFileInput.files[0]); artFileInput.value = ''; });
+    function setPendingArt(owner) {
+      artGate.owner = owner;
+      for (const sync of artGate.controls) sync();
+    }
+    async function selectTempArt(file) {
+      if (!file) return;
+      // A saved portrait can be relayed to OBS; its temporary replacement is local only.
+      // Don't use the previous portrait while the operator's latest choice is decoding.
+      const owner = {};
+      setPendingArt(owner);
+      try { await loadTempPortrait(file); }
+      finally {
+        if (artGate.owner === owner) setPendingArt(null);
+      }
+    }
+    artFileInput.addEventListener('change', () => { selectTempArt(artFileInput.files[0]); artFileInput.value = ''; });
     viewport.addEventListener('dragover', (e) => { e.preventDefault(); viewport.classList.add('is-over'); });
     viewport.addEventListener('dragleave', () => viewport.classList.remove('is-over'));
     viewport.addEventListener('drop', (e) => {
       e.preventDefault();
       viewport.classList.remove('is-over');
-      loadTempPortrait(e.dataTransfer.files[0]);
+      selectTempArt(e.dataTransfer.files[0]);
     });
 
     engine.setDepth(state.settings.depth ?? 100);
