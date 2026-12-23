@@ -238,3 +238,67 @@ test('Original pose is immutable across presets, durable on failure, scoped to o
   await first.restore();
   assert.equal(moves,1);
 });
+
+test('OBS enter and return preserve an intervening program selection during the forced scan',async()=>{
+  const {ObsDesk}=require('../live-stage/integrations/obs/desk.cjs');
+  const hint='連線或設定已變更，未執行操作。請重新確認。';
+  async function run(back,event,legacy=false,retry=false){
+    const desk=new ObsDesk(),writes=[],reads=[];
+    const names={home:'原場景',stage:'聲嶼 Live Stage',b:'臨時場景',pad:'Pad',last:'Last'};
+    let live='home',during=false,sent=false;
+    const program=()=>({currentProgramSceneName:names[live],...(!legacy&&{currentProgramSceneUuid:live})});
+    const scenes=Object.entries(names).map(([id,sceneName])=>({...(!legacy&&{sceneUuid:id}),sceneName}));
+    const getId=q=>q.sceneUuid||Object.keys(names).find(id=>q.sceneName===names[id]);
+    desk.client={isOpen:()=>true,request:async(cmd,q={})=>{
+      if(cmd==='GetSceneList')return {scenes,...program()};
+      if(cmd==='GetInputList')return {inputs:[{inputKind:'spout_capture',inputName:'capture'}]};
+      if(cmd==='GetInputSettings')return {inputSettings:{spoutsenders:'Elitesand Live Stage PGM'}};
+      if(cmd==='GetSceneItemList'){
+        const id=getId(q);
+        if(id==='last'&&during&&event&&!sent){
+          sent=true;
+          if(event==='other')live='b';
+          desk.changed(event==='meter'?'InputVolumeMeters':'CurrentProgramSceneChanged',live);
+        }
+        return {sceneItems:id==='stage'?[{inputKind:'spout_capture',sourceName:'capture',sceneItemEnabled:true}]:[]};
+      }
+      if(cmd==='GetCurrentProgramScene'){
+        const result=program();
+        if(during)reads.push(writes.length);
+        if(during&&event==='again'&&!writes.length){live='b';desk.changed('CurrentProgramSceneChanged',live)}
+        if(during&&event==='reconnect'&&!writes.length){desk.client={isOpen:()=>true};desk.clear()}
+        if(during&&event==='collection'&&!writes.length)desk.changed('CurrentSceneCollectionChanged');
+        if(during&&event==='failed'&&!writes.length)throw Error('not readable');
+        if(during&&event==='unknown'&&!writes.length)return {};
+        if(during&&event==='id-lost'&&!writes.length)return {currentProgramSceneName:names[live]};
+        return result;
+      }
+      if(cmd==='SetCurrentProgramScene'){writes.push([live,getId(q)]);live=getId(q);return {}}
+      throw Error(cmd);
+    }};
+    if(back)await desk.switchScene(false);
+    writes.length=0;during=true;
+    let error='';
+    try{await desk.switchScene(back)}catch(e){error=e.message}
+    let retryError='';
+    if(retry){try{await desk.switchScene(back)}catch(e){retryError=e.message}}
+    return {writes,live,error,retryError,reads:reads.filter(n=>n===0).length,previous:desk.state().previous};
+  }
+  const displaced=await run(false,'other');assert.deepEqual(displaced.writes,[],'manual Program selection must win');
+  for(const back of [false,true])for(const legacy of [false,true]){
+    const from=back?'stage':'home',to=back?'home':'stage';
+    for(const event of ['', 'meter','duplicate']){
+      const x=await run(back,event,legacy);
+      assert.equal(x.error,'');assert.deepEqual(x.writes,[[from,to]]);
+      assert.equal(x.previous,back?'':'原場景');assert.equal(x.reads,event==='duplicate'?1:0);
+    }
+    for(const event of ['other','again','reconnect','collection','failed','unknown',...(!legacy?['id-lost']:[])]){
+      const x=await run(back,event,legacy);
+      assert.deepEqual(x.writes,[],event);assert.equal(x.error,hint,event);assert.equal(x.reads,1,event);
+      if(event==='other'||event==='again')assert.equal(x.live,'b');
+    }
+  }
+  const enter=await run(false,'other',false,true);assert.equal(enter.retryError,'');
+  assert.deepEqual(enter.writes,[['b','stage']]);assert.equal(enter.previous,'臨時場景');
+  const back=await run(true,'other',false,true);assert.ok(back.retryError);assert.deepEqual(back.writes,[]);
+});

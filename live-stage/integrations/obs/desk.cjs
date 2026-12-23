@@ -122,7 +122,7 @@ class ObsDesk{
   constructor(){
     this.port=4455;this.status='未連線';this.client=null;this.previous=null;
     this.current=null;this.stage=null;this.last=0;this.connectionPort=null;
-    this.revision=0;this.entries=[];this.index=null;this.collection=0;
+    this.revision=0;this.programRevision=0;this.entries=[];this.index=null;this.collection=0;
     this.attached=new Set();
   }
   // Whichever comes last (first PGM frame or manual OBS connection)
@@ -138,7 +138,7 @@ class ObsDesk{
     if(type==='CurrentSceneCollectionChanging'||type==='CurrentSceneCollectionChanged'){
       this.previous=this.current=this.stage=null;
       this.collection++;this.entries=[];this.invalidate();
-    }else if(type==='CurrentProgramSceneChanged')this.last=0;
+    }else if(type==='CurrentProgramSceneChanged'){this.programRevision++;this.last=0}
     else if(/^(SceneItem(Created|Removed|EnableStateChanged)|Scene(Created|Removed|NameChanged|ListChanged)|Input(Created|Removed|NameChanged|SettingsChanged))$/.test(type))this.invalidate();
   }
   clear(){
@@ -284,7 +284,21 @@ class ObsDesk{
       throw Error('尚未確認 Spout2 來源，請先在 OBS 預覽檢查。');
   }
   async switchScene(back){
+    const program=this.programRevision;
     const {c,collection,index}=await this.refresh(true);
+    if(program!==this.programRevision){
+      // A PGM notification may just echo the same scene. Recheck only the
+      // interrupted scan, before sending either an enter or a return.
+      const stamp=this.programRevision,scanned=this.current;
+      let current;
+      try{if(c===this.client)current=await c.request('GetCurrentProgramScene')}catch{/* unconfirmed */}
+      const id=current?.currentProgramSceneUuid,name=current?.currentProgramSceneName;
+      const matches=scanned?.sceneUuid||id?!!id&&id===scanned?.sceneUuid:!!name&&name===scanned?.sceneName;
+      if(!matches||stamp!==this.programRevision||c!==this.client||collection!==this.collection){
+        this.last=0;
+        throw Error('連線或設定已變更，未執行操作。請重新確認。');
+      }
+    }
     if(!this.stage)throw Error('請先建立舞台場景。');
     if(back&&!this.state().canReturn)throw Error('沒有可返回的原場景，請確認 OBS 目前正在播出舞台。');
     if(!back&&same(this.current,this.stage))return;
