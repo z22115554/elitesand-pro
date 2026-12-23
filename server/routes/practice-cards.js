@@ -143,6 +143,14 @@ function startShow(io, socket, store, msg, shows, preview = false) {
 function attachShows(io, ctx, drops = publisher, store = getPracticeCards, install = installCardShows) {
   const sources = new Set();
   let rendering;
+  // Control-room feedback only. Keep the queue journal and audience protocol unchanged.
+  const controlState = state => state.active && rendering && !rendering.visible
+    ? { ...state, active: { ...state.active, awaitingObs: true } } : state;
+  const announce = state => {
+    const display = controlState(state);
+    if (display.active?.awaitingObs) rendering.announcedLoading = true;
+    io.to?.(CONTROL_ROOM).emit('practice-card:shows', display);
+  };
   const shows = install({
     owner: () => drops.owner(),
     redeem: async (code, grade) => store().showCard(await drops.redeem(code, grade)),
@@ -155,7 +163,7 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
     },
     online: () => sources.size > 0,
     stream: () => ctx.session?.active ? ctx.session.startedAt : null,
-    changed: state => io.to?.(CONTROL_ROOM).emit('practice-card:shows', state),
+    changed: announce,
     present({ session, card, settings: s, displayName, duration }, ready) {
       const message = { kind: 'start', session, card: displayCard(card), play: false, holdSeconds: duration/1000,
         // Resolve when dequeued so even requests held through a song use the latest OBS layout.
@@ -173,6 +181,7 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
     readyToShow(session) {
       rendering.visible = true;
       for (const source of rendering.loaded) source.emit(EVENT, { type: 'card-show', message: { kind: 'present', session } });
+      if (rendering.announcedLoading) announce(shows.snapshot());
     },
     stop(session) {
       rendering = null;
@@ -208,6 +217,7 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
     for (const socket of sources) socket.emit(EVENT,{type:'card-report',report:report.summary});
     return true;
   };
+  shows.controlState = controlState;
   shows.syncLayout = layout => {
     if (rendering) emitShow(io, { kind: 'layout', session: rendering.session, layout });
   };
@@ -255,9 +265,10 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
         ? 'sent' : 'invalid';
     });
     add('project-report', (_, {id}) => shows.projectReport(id));
-    add('show-state', () => shows.snapshot());
-    add('show-update', (_, patch) => shows.update(patch));
-    add('show-action', (_, action) => shows.action(action));
+    const controlState = shows.controlState || (state => state);
+    add('show-state', () => controlState(shows.snapshot()));
+    add('show-update', (_, patch) => controlState(shows.update(patch)));
+    add('show-action', (_, action) => controlState(shows.action(action)));
     socket.on('practice-card:host-busy', value => {
       if (typeof value === 'boolean') shows.host(socket.id, value);
     });

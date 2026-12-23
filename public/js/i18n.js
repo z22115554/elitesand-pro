@@ -577,6 +577,7 @@
     'practice.cards.shows.host': ["等待主播揭卡結束","Waiting for host reveal","配信者の開封待ち","스트리머 개봉 대기","等待主播揭卡结束"],
     'practice.cards.shows.cooldown': ["冷卻中","Cooling down","クールダウン中","대기 시간 적용 중","冷却中"],
     'practice.cards.shows.ready': ["已開放","Ready","受付中","신청 가능","已开放"],
+    'practice.cards.shows.awaitingObs': ["等待 OBS 來源載入卡片","Waiting for the OBS source to load the card","OBS ソースのカード読み込み待ち","OBS 소스의 카드 로딩 대기 중","等待 OBS 来源加载卡片"],
     'practice.cards.shows.playing': ["展示中","On air","表示中","표시 중","展示中"],
     'practice.cards.shows.offline': ["等待 OBS 練唱來源連線","Waiting for OBS practice source","OBS 練習ソースの接続待ち","OBS 연습 소스 연결 대기","等待 OBS 练唱来源连接"],
     'practice.cards.shows.unbound': ["尚未綁定 Twitch","Twitch not linked","Twitch 未連携","Twitch 미연결","尚未绑定 Twitch"],

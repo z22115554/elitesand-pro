@@ -379,6 +379,89 @@ test('real app-state pause boundary, standby transition and OBS readiness are en
   assert.equal(s.snapshot().reason,'offline');
 });
 
+test('the control room waits for this OBS load before reporting the audience card on air', async t => {
+  const events = [], sent = [], loads = [];
+  let clock = 1000, mint = 0, writes = 0;
+  const io = { to: room => ({emit: (name, data) => events.push({room, name, data})}) };
+  const states = () => events.filter(e => e.name === 'practice-card:shows').map(e => e.data);
+  const store = () => ({showCard: x => x, summary: () => ({settings:{}})});
+  const shows = attachShows(io, {playState:{}}, {owner: () => 'twitch:42', redeem: () => card(String(++mint))}, store, deps =>
+    createCardShows({...deps, initial:{enabled:true, confirm:false, globalSeconds:0, personalSeconds:0, once:false},
+      now:() => clock, schedule:() => null, cancel() {},
+      journal:{load:() => null, save() { writes++; return true; }, remove:() => true}}));
+  t.after(() => shows.dispose());
+  const source = { timeout() { return this; }, emit(_, data, cb) { sent.push(data.message); if (cb) loads.push(cb); } };
+  let detachedAck;
+  const other = {timeout() { return this; }, emit(_, _data, cb) { if (cb) detachedAck = cb; }};
+  shows.connect(source);
+  shows.connect(other);
+  const panel = () => {
+    const socket = Object.assign(new EventEmitter(), {clientType:'controller'});
+    registerPracticeCards(io, socket, store, shows);
+    return (op, input = {}) => {
+      let reply;
+      socket.emit('practice-card:' + op, input, result => { reply = result; });
+      assert.equal(reply?.ok, true);
+      return reply.data;
+    };
+  };
+  const read = panel(), count = () => sent.filter(m => m.kind === 'present').length;
+  assert.ok((await shows.submit(request('1'))).ok);
+  const a = read('show-state').active;
+  assert.equal(a.awaitingObs, true);
+  assert.equal(shows.snapshot().active.awaitingObs, undefined);
+  assert.equal(read('show-update', {sound:true}).active.awaitingObs, true);
+  assert.equal(panel()('show-state').active.awaitingObs, true); // Reopened controller.
+  assert.ok((await shows.submit(request('2'))).ok);
+  shows.disconnect(other);
+  detachedAck(null, true);
+  loads[0](null, false);
+  clock += 19999;
+  shows.tick();
+  assert.equal(states().at(-1).active.awaitingObs, true);
+  assert.equal(count(), 0);
+  const before = states().length, saved = writes;
+  loads[0](null, true);
+  assert.equal(states().length, before + 1);
+  assert.equal(states().at(-1).active.id, a.id);
+  assert.equal(states().at(-1).active.awaitingObs, undefined);
+  assert.equal(count(), 1);
+  assert.equal(writes, saved);
+  loads[0](null, true); // A repeated callback must not notify the panel twice.
+  assert.equal(states().length, before + 1);
+
+  clock += 7000;
+  shows.tick();
+  const b = read('show-state').active;
+  assert.notEqual(b.id, a.id);
+  assert.equal(b.awaitingObs, true);
+  const bPending = states().length, presented = count();
+  loads[0](null, true);
+  assert.equal(states().length, bPending);
+  assert.equal(count(), presented);
+  loads[1](null, true);
+  assert.equal(states().at(-1).active.awaitingObs, undefined);
+  assert.equal(count(), presented + 1);
+  read('show-action', {action:'stop', id:b.id});
+
+  assert.ok((await shows.submit(request('3'))).ok);
+  clock += 20000;
+  shows.tick();
+  assert.equal(states().at(-1).paused, true);
+  assert.equal(states().at(-1).active, null);
+  const stale = states().length, stalePresent = count();
+  loads[2](null, true);
+  assert.equal(states().length, stale);
+  assert.equal(count(), stalePresent);
+  assert.equal(read('show-action', {action:'resume'}).active.awaitingObs, true);
+  read('show-action', {action:'stop', id:read('show-state').active.id});
+  loads[3](null, true);
+  assert.equal(read('show-state').active, null);
+  assert.equal(count(), stalePresent);
+  assert.ok(events.filter(e => e.name === 'practice-card:shows').every(e => e.room === require('../server/utils/socket-broadcast').CONTROL_ROOM));
+  assert.ok(sent.every(m => !Object.hasOwn(m, 'awaitingObs')));
+});
+
 test('audience cards follow the shared OBS layout while queued, loading and on screen', async t => {
   const sent = [];
   const io = { to: () => ({ emit(_event, data) { if (data.type === 'card-show') sent.push(data.message); } }) };

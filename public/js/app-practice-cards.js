@@ -852,7 +852,10 @@
       showCount.hidden = !state.queue.length;
       showCount.textContent = String(state.queue.length);
     }
-    if (viewActive && activePage === 'shows') updateShows?.(state);
+    if (viewActive && activePage === 'shows') {
+      const waiting = state.reason === 'playing' && state.active?.awaitingObs;
+      updateShows?.(waiting ? { ...state, reason: 'awaitingObs' } : state);
+    }
   }
 
   async function renderShowsPage(root, engine, token) {
@@ -958,7 +961,7 @@
         buttons.append(makeBtn(t('shows.remove'), () => action('remove', item.id), 'btn btn-sm btn-ghost'));
       }
       return el('div', 'pc-shows-item',
-        position ? el('span', 'pc-summary-stat', String(position)) : el('span', 'pc-record-badge', t('shows.playing')),
+        position ? el('span', 'pc-summary-stat', String(position)) : el('span', 'pc-record-badge', t(item.awaitingObs ? 'shows.awaitingObs' : 'shows.playing')),
         el('div', 'pc-history-title', el('bdi', 'pc-card-song', item.displayName),
           el('div', 'pc-card-row', makeGradeBadge(engine, item.grade), el('bdi', 'pc-section-sub', item.song))), buttons);
     }
