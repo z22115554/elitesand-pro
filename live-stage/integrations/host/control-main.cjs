@@ -24,9 +24,11 @@ const quality=require('../spout/quality.cjs');
 const {RoleStability,settings}=require('./role-stability.cjs');
 const {ObsDesk}=require('../obs/desk.cjs');
 
-module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequested=()=>false,site,app,safeStorage,report=()=>{}}){
+module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequested=()=>false,outputGone=()=>false,site,app,safeStorage,report=()=>{}}){
  const obs=new ObsDesk();
  obs.report=report;
+ const goneHint='舞台輸出視窗已中斷。請先保留原場景，在不影響直播時重開導播台。';
+ obs.checkEnterOutput=()=>{if(outputGone())throw Error(goneHint)};
  const fullBody=require('./full-body.cjs');
  const samples=fullBody.sampler();
  obs.sampleFrame=samples.receive;
@@ -171,6 +173,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    const clockRate=status?.clockRate||0;
    const result={consent:{vts:consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.errors,
      clockRate,receiving:clockRate!==0},vts:{preset,auto,canRestore:canRestore()}};
+   if(outputGone()){result.obs.output=false;result.obs.outputIssue=goneHint}
    const {connected,output:publishing,receiving,exists,canReturn}=result.obs;
    const key=[connected,publishing,receiving,exists,canReturn].join('/');
    if(key!==obsKey){obsKey=key;report('obs-state',{connected,output:publishing,receiving,exists,canReturn})}
@@ -213,6 +216,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  async function perform(key,value){
    if(poll)await poll;
    if(closing||desk.isDestroyed())throw Error('導播台關閉中。');
+   if(key==='enter'&&outputRequested())obs.checkEnterOutput();
    if(key==='allowVtsChanges'){
      if(needsRecovery)throw Error('已有還原紀錄，請先按「還原上次設定」。');
      if(!consent){

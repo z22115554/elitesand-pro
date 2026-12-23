@@ -89,12 +89,13 @@
    const {native,busy,error,vts={},obs={}}=state;
    const pending=inFlight||busy;
    const framing=state.framing;
+   const issue=obs.outputRequested&&obs.outputIssue;
    const sending=!!obs.output,starting=!!obs.outputRequested&&!sending;
    if(welcoming){
-     put('liveWelcome',sending?'舞台已送出。請在 OBS 預覽確認畫面。':
+     put('liveWelcome',issue||(sending?'舞台已送出。請在 OBS 預覽確認畫面。':
         starting?'正在準備第一幀舞台畫面…':
         vts.ready||obs.connected?'要讓 OBS 收到畫面，請按下方「開始輸出舞台」。':
-        '可先用示範角色試看。要送到 OBS，請按「開始輸出舞台」。');
+        '可先用示範角色試看。要送到 OBS，請按「開始輸出舞台」。'));
      put('liveDone',vts.ready?'進入導播台':'先看舞台')
    }
    const lock=(id,fn,disabled=false)=>{by(id).disabled=!!pending||disabled||typeof bridge()?.[fn]!=='function'};
@@ -114,10 +115,10 @@
    by('vtsRemember').checked=remembersInput();
    by('trialSend').hidden=sending;
    lock('trialSend','startOutput',starting||sending);
-   put('trialSend',starting?'正在啟動…':'開始輸出舞台');
-   put('obsOutputHelp',sending?'在 OBS 新增「Spout2 擷取」，選擇 Elitesand Live Stage PGM，並確認預覽。':
+   put('trialSend',issue?'輸出已中斷':starting?'正在啟動…':'開始輸出舞台');
+   put('obsOutputHelp',issue||(sending?'在 OBS 新增「Spout2 擷取」，選擇 Elitesand Live Stage PGM，並確認預覽。':
      starting?'正在等候舞台畫面。若持續無畫面，請確認導播台預覽能正常顯示。':
-     '透過 Spout2 將舞台送到 OBS。'+(obs.connected?'目前只連上場景控制。':'只傳畫面可略過下方場景控制。'));
+     '透過 Spout2 將舞台送到 OBS。'+(obs.connected?'目前只連上場景控制。':'只傳畫面可略過下方場景控制。')));
    const recover=!managed&&!!vts.canRestore;
    const stability=managed&&state.stability;
    by('vtsAccess').hidden=!joined&&!managed&&!recover;
@@ -187,7 +188,7 @@
    lock('vtsQuality','setQuality',!managed);lock('vtsAuto','setAuto',!managed);lock('vtsRestore','restoreWindow',!managed||!vts.canRestore);
    const online=!!obs.connected;
    signal('obsConnected',online,'已連接','未連接');
-   signal('obsOutput',sending,'Spout2 傳送中',starting?'啟動中':'尚未輸出');
+   signal('obsOutput',sending,'Spout2 傳送中',issue?'輸出已中斷':starting?'啟動中':'尚未輸出');
    const timing=obs.clockRate===59940?'自動同步 · 59.94 FPS':obs.clockRate===60000?'自動同步 · 60 FPS':'腳本同步';
    signal('obsReceiving',obs.output&&obs.receiving,timing,obs.output?'獨立計時':'待輸出');
    by('obsConnect').classList.toggle('primary',sending);
@@ -203,7 +204,7 @@
    lock('obsCreate','createScene',!online||!!obs.exists);
    lock('obsEnter','enterStage',!online||!sending||!obs.exists||!!obs.stage&&obs.scene===obs.stage);
    by('obsEnterHint').hidden=!online||sending;
-   put('obsEnterHint',starting?'舞台畫面送出後即可切換。':'請先按上方「開始輸出舞台」並確認，再切換場景。');
+   put('obsEnterHint',issue||(starting?'舞台畫面送出後即可切換。':'請先按上方「開始輸出舞台」並確認，再切換場景。'));
    lock('obsReturn','returnScene',!online||!obs.canReturn);
    put('obsStatus',obs.status);by('obsStatus').hidden=!obs.status||['未連線','未連接'].includes(obs.status)
  }

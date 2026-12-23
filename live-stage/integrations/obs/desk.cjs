@@ -291,6 +291,8 @@ class ObsDesk{
     const target=back?this.previous:this.stage,prev=this.current;
     const req=this.client.request;
     const data=target.sceneUuid?{sceneUuid:target.sceneUuid}:{sceneName:target.sceneName};
+    // The native output renderer can exit while the forced scene scan is awaiting OBS.
+    if(!back)this.checkEnterOutput?.();
     await req('SetCurrentProgramScene',data);
     if(!back)this.previous=prev;
     for(let i=0;i<18;i++){

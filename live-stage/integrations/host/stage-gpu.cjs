@@ -132,7 +132,7 @@ process.on('message',msg=>{
  }
  send(msg);
 });
-let outputRequested=false;
+let outputRequested=false,outputGone=false;
 let desk,screenWin,rx,sender,enabled=false,active=false,quitting=false,timer,sendTimer;
 let generation=0;
 let metrics={cancelled:0,attempts:0,busy:0,reads:0,skips:0,sent:0,released:0,errors:0,osr:0,pgm:0,rxMs:0},pending=0;
@@ -292,7 +292,7 @@ app.whenReady().then(async()=>{
  observe(desk,'desk');
  const controls=hostControls=require('./control-main.cjs')({ipcMain,desk,site,app,safeStorage,report,
    startOutput(){if(!outputRequested){outputRequested=true;linkOutput()}},
-   outputRequested:()=>outputRequested,
+   outputRequested:()=>outputRequested,outputGone:()=>outputGone,
    output:()=>active&&!quitting?sender.getStatus():null});
  ipcMain.on('stage-gpu-enable',(e,yes)=>{
    if(e.sender!==desk.webContents || e.senderFrame!==desk.webContents.mainFrame)return;
@@ -321,6 +321,8 @@ app.whenReady().then(async()=>{
    child.webContents.startPainting();
    child.webContents.setWindowOpenHandler(()=>({action:'deny'}));
    child.webContents.on('will-navigate',(e,u)=>{if(u!==site+'/obs.html?native=1')e.preventDefault()});
+   // This sidecar creates a single hidden output window; reopening the desk starts a new sidecar.
+   child.webContents.once('render-process-gone',()=>{outputGone=true});
    observe(child,'output');
    await child.loadURL(site+'/obs.html?native=1');
  }
@@ -329,7 +331,7 @@ app.whenReady().then(async()=>{
  watchTimer=setInterval(watch,500);
  const mode='basic';
  function linkOutput(){
-   if(!outputRequested||screenWin.isDestroyed()||!desk.webContents.getURL().startsWith(site+'/index.html'))return;
+   if(!outputRequested||outputGone||screenWin.isDestroyed()||!desk.webContents.getURL().startsWith(site+'/index.html'))return;
    const {port1,port2}=new MessageChannelMain();
    sinceOutput=performance.now();lastPgm=0;pgmStall=false;
    screenWin.webContents.postMessage('stage-port',null,[port1]);

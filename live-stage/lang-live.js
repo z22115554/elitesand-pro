@@ -472,6 +472,8 @@ window.StageLocale.add({
   "無法讀取視窗，沒有變更。": ["Could not read the window. Nothing changed.","ウィンドウを読み取れません。変更はありません。","창을 읽을 수 없어 변경하지 않았습니다.","无法读取窗口，未做更改。"],
   "請先讓 VTS 回到可調大小的視窗模式。": ["Switch VTS back to a resizable window first.","先に VTS をサイズ変更できるウィンドウ表示に戻してください。","먼저 VTS를 크기 조정이 가능한 창 모드로 바꾸세요.","请先把 VTS 切回可调整大小的窗口模式。"],
   "另一個視窗已有還原記錄。": ["Another window already has a backup.","別のウィンドウの復元記録があります。","다른 창의 복원 기록이 있습니다.","已有另一窗口的还原记录。"],
+  "輸出已中斷": ["Output interrupted","出力中断","출력 중단","输出已中断"],
+  "舞台輸出視窗已中斷。請先保留原場景，在不影響直播時重開導播台。": ["The stage output window stopped. Keep the current scene and reopen the switcher when it is safe for your stream.","ステージ出力ウィンドウが停止しました。現在のシーンを維持し、配信に影響しないタイミングでスイッチャーを開き直してください。","무대 출력 창이 중단됐습니다. 현재 장면을 유지하고 방송에 지장이 없을 때 스위처를 다시 여세요.","舞台输出窗口已中断。请先保留当前场景，在不影响直播时重新打开导播台。"],
   "無法記錄原始位置，沒有變更。": ["Could not save the original position. Nothing changed.","元の位置を保存できません。変更はありません。","원래 위치를 저장할 수 없어 변경하지 않았습니다.","无法保存原始位置，未做更改。"],
   "無法確認已還原，請按「還原視窗」。": ["Restore not confirmed. Click “Restore Window”.","復元を確認できません。「ウィンドウを復元」を押してください。","복원을 확인할 수 없습니다. ‘창 복원’을 누르세요.","无法确认是否已还原，请按“还原窗口”。"],
   "VTS 未接受此尺寸，已恢復原視窗。": ["VTS rejected this size. Original window restored.","VTS がこのサイズを拒否したため元のウィンドウに戻しました。","VTS가 이 크기를 허용하지 않아 원래 창을 복원했습니다.","VTS 未接受此尺寸，已恢复原窗口。"],

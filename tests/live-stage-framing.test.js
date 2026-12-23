@@ -248,3 +248,95 @@ test('Auto before Spout, the stability switch and permission waits without resiz
   assert.equal(c.counts().moves,0);
   assert.equal(c.counts().resizes,0);
 });
+
+test('Only confirmed loss of the native output renderer vetoes OBS entry, including a loss during the scene scan',async()=>{
+  async function sidecar() {
+    let ready,callbacks={},live='chat',duringScan=noop,frames=0,quits=0;
+    const site='http://127.0.0.1:17420',windows=[],writes=[],events=[];
+    class Window extends EventEmitter {
+      constructor(){super();windows.push(this);
+        this.webContents=Object.assign(new EventEmitter(),{mainFrame:{url:''},getURL:()=>this.webContents.mainFrame.url,
+          postMessage:noop,setFrameRate:noop,startPainting:noop,setWindowOpenHandler:noop,isDestroyed:()=>false});
+      }
+      setPosition(){} setContentSize(){} isDestroyed(){return false}
+      async loadURL(url){this.webContents.mainFrame.url=url;this.webContents.emit('did-finish-load')}
+    }
+    const app=Object.assign(new EventEmitter(),{commandLine:{appendSwitch:noop},getGPUFeatureStatus:()=>({}),quit:()=>quits++,
+      whenReady:()=>({then(fn){ready=fn;return {catch:noop}}})});
+    const ipc=Object.assign(new EventEmitter(),{handle:(k,fn)=>{callbacks[k]=fn},removeHandler:noop});
+    const proc=Object.assign(new EventEmitter(),{env:{},connected:true,send:m=>events.push(m)});
+    const session={defaultSession:{setPermissionRequestHandler:noop}};
+    const native={sendPGM:()=>++frames,getStatus:()=>({framesSent:frames,errors:0,sourceCopyCompletedSequence:frames})};
+    const quality={readAuto:()=>false,ownerTime:()=>0,hasBackup:()=>false};
+    const deps={electron:{app,BrowserWindow:Window,ipcMain:ipc,session,MessageChannelMain:class{}},'node:path':path,
+      'node:fs':{existsSync:()=>false},'node:net':{createServer:()=>({once:noop,listen:(_p,_h,cb)=>cb()})},
+      './assets.cjs':{site,install:noop},'../spout/quality.cjs':quality,'../spout/paths.cjs':{nativeFile:()=> 'fixture'},fixture:native,
+      './role-stability.cjs':{configureProfile:noop,settings:noop,RoleStability:class{state(){return {}}stop(){}}},
+      './full-body.cjs':{sampler:()=>({})},'./recovery.cjs':{desktop:()=>({capture:noop,restore:noop,pending:()=>false})},
+      './monitor-windows.cjs':{install:noop},'../obs/desk.cjs':require('../live-stage/integrations/obs/desk.cjs')};
+    const mod={exports:{}};
+    const ctx={process:proc,require:k=>{if(!(k in deps))throw Error('Unexpected fixture import: '+k);return deps[k]},
+      module:mod,__dirname:'.',URL,performance,console,setTimeout:noop,clearTimeout:noop,setInterval:noop,clearInterval:noop};
+    vm.runInNewContext(host('control-main.cjs'),ctx);
+    deps['./control-main.cjs']=args=>{
+      const obs=mod.exports(args);obs.last=Date.now();
+      obs.client={isOpen:()=>true,request:async(cmd,q={})=>{
+        if(cmd==='GetSceneList')return {scenes:['chat','stage'].map(id=>({sceneUuid:id,sceneName:id==='stage'?'聲嶼 Live Stage':'Chat'})),currentProgramSceneUuid:live};
+        if(cmd==='GetInputList')return {inputs:[{inputKind:'spout_capture',inputName:'capture'}]};
+        if(cmd==='GetInputSettings')return {inputSettings:{spoutsenders:'Elitesand Live Stage PGM'}};
+        if(cmd==='GetSceneItemList'){const f=duringScan;duringScan=noop;f();return {sceneItems:q.sceneUuid==='stage'?[{inputKind:'spout_capture',sourceName:'capture',sceneItemEnabled:true}]:[]}}
+        if(cmd==='SetCurrentProgramScene'){writes.push(q.sceneUuid);live=q.sceneUuid;return {}}
+        if(cmd==='GetCurrentProgramScene')return {currentProgramSceneUuid:live};
+        throw Error('Unexpected fixture request: '+cmd);
+      }};return obs;
+    };
+    vm.runInNewContext(host('stage-gpu.cjs'),{...ctx});await ready();
+    const [desk,output]=windows;
+    const call=key=>callbacks['stage-controls']({sender:desk.webContents,senderFrame:desk.webContents.mainFrame},key);
+    function paint(){output.webContents.emit('paint',{texture:{textureInfo:{codedSize:{width:1920,height:1080},handle:{ntHandle:1}},release:noop}})}
+    function gone(win){win.webContents.emit('render-process-gone',{}, {reason:'crashed',exitCode:1})}
+    return {call,desk,output,paint,gone,events,writes,quits:()=>quits,whenScanned:f=>{duringScan=f}};
+  }
+  const a=await sidecar();
+  assert.match((await a.call('enter')).error,/開始輸出/);
+  await a.call('startOutput');assert.match((await a.call('enter')).error,/第一幀/);
+  a.paint();a.output.webContents.emit('unresponsive');
+  assert.equal((await a.call('state')).obs.output,true);
+  a.gone(a.output);assert.equal(a.quits(),0);
+  const lost=(await a.call('state')).obs;
+  assert.equal(lost.output,false);assert.match(lost.outputIssue,/輸出視窗已中斷/);
+  assert.equal((await a.call('enter')).error,lost.outputIssue);assert.deepEqual(a.writes,[]);
+  assert.ok(a.events.some(e=>e.event==='renderer-gone'&&e.data.target==='output'));
+  const b=await sidecar();await b.call('startOutput');b.paint();
+  b.whenScanned(()=>b.gone(b.output));
+  assert.match((await b.call('enter')).error,/輸出視窗已中斷/);assert.deepEqual(b.writes,[]);
+  const c=await sidecar();await c.call('startOutput');c.paint();await c.call('enter');
+  c.gone(c.output);await c.call('return');assert.deepEqual(c.writes,['stage','chat']);
+  c.gone(c.desk);assert.equal(c.quits(),1);
+});
+
+test('A lost Stage output has actionable translated guidance without sending a new scene or hiding Return',()=>{
+  const hint='舞台輸出視窗已中斷。請先保留原場景，在不影響直播時重開導播台。',copies=new Set(),labels=new Set();
+  for(const locale of [-1,0,1,2,3]){
+    const nodes=new Map(),phrases={},actions=[];let update;
+    const state={native:true,vts:{},obs:{connected:true,exists:true,stage:'stage',scene:'chat',canReturn:true}};
+    const el=id=>{
+      if(!nodes.has(id))nodes.set(id,{id,dataset:{},options:[],textContent:'',setAttribute:noop,
+        classList:{toggle:noop},showModal(){this.open=true}});
+      return nodes.get(id);
+    };
+    const document={body:{dataset:{}},getElementById:el};
+    const t=s=>locale<0?s:(phrases[s]?.[locale]??s);
+    const window={addEventListener:noop,StageHost:{active:true},StageLocale:{add:dict=>Object.assign(phrases,dict),write:(node,s)=>{node.textContent=t(s)}},
+      StageControls:{getState:()=>state,subscribe:fn=>{update=fn;return noop},startOutput:()=>actions.push('start'),
+        enterStage:()=>actions.push('enter'),returnScene:()=>actions.push('return')}};
+    vm.runInNewContext(read('live-stage/lang-live.js'),{window});
+    vm.runInNewContext(read('live-stage/live-settings.js'),{document,window,sessionStorage:{getItem:()=>null},localStorage:{getItem:()=>null}});
+    Object.assign(state.obs,{outputRequested:true,output:false,outputIssue:hint,outputError:true});update(state);update(state);
+    for(const id of ['liveWelcome','obsOutputHelp','obsEnterHint'])assert.equal(el(id).textContent,t(hint));
+    assert.equal(el('obsOutput').textContent,t('輸出已中斷'));assert.equal(el('trialSend').textContent,t('輸出已中斷'));
+    assert.equal(el('obsEnter').disabled,true);assert.equal(el('obsReturn').disabled,false);assert.deepEqual(actions,[]);
+    copies.add(t(hint));labels.add(el('obsOutput').textContent);
+  }
+  assert.equal(copies.size,5);assert.equal(labels.size,5);
+});
