@@ -294,7 +294,8 @@ window.LiveVJ=(()=>{
  function current(t,cue=singerLighting.cue,look=frameLook){
    if(!look||track.world.scene==='studio'||look.wc==='off')return 'off';
    const {wall}=look;
-   if(wall==='text'||wall==='imag'||wall==='media'||(wall==='live'||wall==='feed')&&!look.hasKey&&!look.emptyStage)return wall;
+   const explicitLive=look.wc==='live'||look.wc==='feed';
+   if(wall==='text'||wall==='imag'||wall==='media'||(wall==='live'||wall==='feed')&&(explicitLive||!look.hasKey&&!look.emptyStage))return wall;
    if(wall==='off'&&!integrated())return 'off';
    if(track.world.scene==='tidal'&&cue?.ld?.effect==='magentaOutro'&&look.wc==='auto')return 'off';
    return sample(t,cue,look.wc,look.shot).mode

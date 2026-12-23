@@ -176,7 +176,11 @@ function updateReadout(t,urgent=false){
    if(r.rig)busRig.set(r.ch,r.rig);else busRig.delete(r.ch)
  }
  if(wallFocus.active&&(bus.mode==='auto'||bus.locked||talk||rescueBust.active||(!bus.run&&bus.pg!==wallFocus.ch))){
-   wallFocus.active=false;wallFocus.prev=null;wallFocus.ch=-1
+   const prev=wallFocus.prev;
+   wallFocus.active=false;wallFocus.prev=null;wallFocus.ch=-1;
+   if(prev&&bus.mode!=='auto'){
+     if(prev.rig)busRig.set(prev.targetCh,prev.rig);else busRig.delete(prev.targetCh)
+   }
  }
  const special=bus.ftb?'黑場':bus.frozen?'定格':talk?'聊天模式':wallFocus.active?'大螢幕特寫':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':bus.transition.toUpperCase())+' '+f:'';
  const auto=bus.mode==='auto'&&!bus.locked;
@@ -299,6 +303,7 @@ function rebuildSources(){
    const fit=wmState?.fit||'cover',pct=Math.round((wmState?.brightness??1)*100);
    for(const b of $('wmFitSeg').children)press(b,b.dataset.wallFit===fit);
    $('wmBrightness').value=pct;print('wmBrightnessOut',pct+'%');
+   if($('wmMediaHint'))$('wmMediaHint').hidden=!!wmState?.ready;
    if($('wallMediaBtn'))press('wallMediaBtn',opts.wall==='media'||opts.wall==='imag'||!!wmState?.ready)
  }
  function openWallMediaDialog(){
