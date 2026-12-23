@@ -313,7 +313,8 @@ function redraw(t,now,still=null){
    else feedCamera(t,wipe?wipePose(next,level,true):next,B);
    frameLook=original
  }
- if(pro||manual)routeSubmix(t,poses,monitor,needsB,talk);
+ // Keep a requested rescue shot on air over M/E without changing the selected bus.
+ if(pro||manual)routeSubmix(t,poses,monitor,needsB,talk||(!still&&rescue&&layers.auxPG==='me'));
  if(needsB)FlyDesk.memoryFeed(t,poses);
  mixCameras(composite,frameLook.glyph?'glyph':bus.transition,level,dip);
  if(keyed>0&&keyAlpha>0){

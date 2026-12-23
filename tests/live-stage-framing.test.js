@@ -29,6 +29,62 @@ test('Alpha grid ignores a lower corner logo, blank and opaque senders, and old 
   for(let i=0;i<3;i++)give(1280,draw());
   assert.deepEqual(await p,clean);
 });
+test('Fixed half-body rescue keeps its PGM camera over an on-air M/E and restores the same M/E on release',()=>{
+  const readPart=(file,a,b)=>{
+    const src=read('live-stage/'+file), start=src.indexOf(a), end=src.indexOf(b,start);
+    assert.ok(start>=0 && end>start);
+    return src.slice(start,end);
+  };
+  const functions=readPart('director.js','const rescueBust=','const program60=')+
+    readPart('layers.js','function makeAux(','let snapPreview')+
+    readPart('mixer.js','function redraw(','const maskFill=');
+  for(const fast of [false,true]){
+    const nop=()=>{},W=1920,H=1080;
+    function surface(){
+      return {canvas:{ops:[]},save:nop,restore:nop,strokeRect:nop,fillText:nop,drawImage(img){this.canvas.ops.push(...img.ops)},
+        fillRect(x,y,w,h){if(x===0 && y===0 && w===W && h===H)this.canvas.ops=this.fillStyle==='#000'?['black']:[]}};
+    }
+    const A=surface(),B=surface(),pg=surface(),stillBus=surface();
+    const channels=[0,1,2,3], rigs=channels.map(i=>({x:0,camera:'cam'+i}));
+    const bus={mode:'manual',pg:0,pv:1,level:0,fade:0,frozen:false};
+    const layers={preview:'raw',me:{mode:'split',src:channels.slice(),level:.6},auxPG:'me',auxPV:'still',fx:[{}],next:[]};
+    const talk={active:false,rig:{camera:'talk'},settings:{hideLyrics:false},cancel(){this.active=false}};
+    const blit=(out,img)=>{out.canvas.ops=img.ops.slice()};
+    const captions=[];
+    const deps={window:{TalkCamera:talk},W,H,bus,layers,program60:fast,view:'pro',world:{scene:'studio'},dispatch:{},
+      audio:{currentTime:1},atShot:()=>0,plan:[{rig:{},end:10}],opts:{keySrc:0,opacity:0,lyrics:true},player:{material:{}},
+      camera:()=>({}),channels,programRig:i=>rigs[i],limitAxis:v=>v,
+      poseFor:r=>r.choice==='rescueBust'?{x:0,camera:'half-body'}:r,
+      FlyDesk:{state:{program:{},pending:null},adjust:p=>p,preview:p=>p,output:(_pg,_t,_p,_pos,look)=>captions.push(look.type),memoryFeed:nop},
+      mixLevel:()=>0,opacityOf:()=>0,previewDue:()=>true,thumbnailVisible:()=>false,previewShot:null,
+      A,B,pg,auxBus:surface(),auxFeed:surface(),stillBus,hasStill:true,cleanFeed:surface(),mixScratch:surface(),stageOutput:{accept:()=>true},
+      blit,clamp:(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),smallFeeds:rigs.map(surface),thumbTime:1,
+      stageShow:nop,updateWall:nop,updateScreens:nop,feedCamera:(_t,p,out)=>{out.canvas.ops=[p.camera]},
+      mixCameras:out=>blit(out,A.canvas),drawPreview:nop,refreshMonitors:nop,syncExternalMonitors:nop,
+      paintLayers:nop,prepareDSK:nop,planFrame:()=>({wall:'off'}),invalidate:nop,frameLook:{},notice:nop};
+    const api=vm.runInNewContext(functions+'\n;({redraw,toggleRescueBust})',deps);
+    const frame=()=>{api.redraw(1,1);return pg.canvas.ops.slice()};
+    const duo=['cam0','cam1'];
+    stillBus.canvas.ops=['still'];
+    assert.deepEqual(frame(),duo);
+    bus.frozen=true;assert.equal(api.toggleRescueBust(true),true);
+    assert.deepEqual(frame(),duo,'rescue must not release freeze');
+    bus.frozen=false;
+    assert.deepEqual(frame(),['half-body']);
+    assert.equal(captions.at(-1),'sub');
+    assert.deepEqual(B.canvas.ops,['still'],'preview bus still receives its own source');
+    assert.equal(layers.auxPG,'me');
+    bus.fade=1;assert.deepEqual(frame(),['black']);
+    bus.fade=0;assert.deepEqual(frame(),['half-body']);
+    layers.auxPG='still';assert.deepEqual(frame(),['still'],'the explicit still bus is not M/E');
+    layers.auxPG='';assert.deepEqual(frame(),['half-body']);
+    layers.auxPG='me';assert.equal(api.toggleRescueBust(false),false);assert.deepEqual(frame(),duo);
+    talk.active=true;assert.deepEqual(frame(),['talk']);
+    api.toggleRescueBust(true);assert.equal(talk.active,false);assert.deepEqual(frame(),['half-body']);
+    api.toggleRescueBust(false);assert.deepEqual(frame(),duo);
+  }
+});
+
 test('Standby half-body fit centres off-axis poses, keeps margins and leaves already complete bodies alone',async()=>{
   for (const x of [-.54,.54,0]) {
     let position={positionX:x,positionY:-1.35,size:-73}, captures=0, moves=0;
