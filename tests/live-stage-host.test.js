@@ -54,6 +54,55 @@ test('Unexpected exit or busy standalone instance does not loop or close another
   assert.equal(desk.state().active, false);
   assert.equal(desk.state().phase, 'error');
 });
+test('OBS enter never switches on an invalidated source scan; return remains available',async()=>{
+  const {ObsDesk}=require('../live-stage/integrations/obs/desk.cjs');
+  const home={sceneUuid:'home',sceneName:'Chat'},stage={sceneUuid:'s',sceneName:'聲嶼 Live Stage'};
+  function fixture(event,back=false){
+    const desk=new ObsDesk(),writes=[],scenes=[home,stage,...['a','b','c','d'].map(sceneUuid=>({sceneUuid,sceneName:sceneUuid}))];
+    let live=back?'s':'home',enabled=true,change=event;
+    if(back)desk.previous=home;
+    desk.client={isOpen:()=>true,request:async(cmd,q={})=>{
+      switch(cmd){
+        case 'GetSceneList':return {scenes,currentProgramSceneUuid:live};
+        case 'GetInputList':return {inputs:[{inputKind:'spout_capture',inputName:'capture'}]};
+        case 'GetInputSettings':return {inputSettings:{spoutsenders:'Elitesand Live Stage PGM'}};
+        case 'GetSceneItemList':{
+          // scan() batches four scenes: Stage in batch one, this event in batch two.
+          if(q.sceneUuid==='c'&&change){
+            if(change==='SceneItemEnableStateChanged')enabled=false;
+            if(change==='disconnect'){desk.clear();desk.client=null}
+            else desk.changed(change);
+            change='';
+          }
+          return {sceneItems:q.sceneUuid==='s'?[{inputKind:'spout_capture',sourceName:'capture',sceneItemEnabled:enabled}]:[]};
+        }
+        case 'SetCurrentProgramScene':writes.push(q.sceneUuid);live=q.sceneUuid;return {};
+        case 'GetCurrentProgramScene':return {currentProgramSceneUuid:live};
+        default:throw Error(cmd);
+      }
+    }};
+    return {desk,writes,enable(){enabled=true;desk.changed('SceneItemEnableStateChanged')}};
+  }
+  const changed=fixture('SceneItemEnableStateChanged');
+  await assert.rejects(changed.desk.switchScene(false),/OBS 來源剛變更/);
+  assert.deepEqual(changed.writes,[]);
+  await assert.rejects(changed.desk.switchScene(false),/請先建立舞台場景/);
+  assert.deepEqual(changed.writes,[]);
+  changed.enable();
+  await changed.desk.switchScene(false);
+  assert.deepEqual(changed.writes,['s']);
+  for(const event of ['CurrentSceneCollectionChanging','disconnect']){
+    const x=fixture(event);
+    await assert.rejects(x.desk.switchScene(false),/連線或場景集合已變更/);
+    assert.deepEqual(x.writes,[]);
+  }
+  for(const event of ['', 'InputVolumeMeters','CurrentProgramSceneChanged']){
+    const x=fixture(event);await x.desk.switchScene(false);assert.deepEqual(x.writes,['s']);
+  }
+  const rescue=fixture('SceneItemEnableStateChanged',true);await rescue.desk.switchScene(true);
+  assert.deepEqual(rescue.writes,['home']);
+});
+
 test('Only panel messages are accepted and the transport has no OS or audio controls', async () => {
   assert.equal(validPacket(tick), true);
   for (const msg of [null, { type:'close' }, {type:'open'}, {...tick,time:-1}, {...tick,rate:Infinity},

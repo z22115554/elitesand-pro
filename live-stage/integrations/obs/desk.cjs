@@ -284,10 +284,14 @@ class ObsDesk{
       throw Error('尚未確認 Spout2 來源，請先在 OBS 預覽檢查。');
   }
   async switchScene(back){
-    await this.refresh(true);
+    const {c,collection,index}=await this.refresh(true);
     if(!this.stage)throw Error('請先建立舞台場景。');
     if(back&&!this.state().canReturn)throw Error('沒有可返回的原場景，請確認 OBS 目前正在播出舞台。');
     if(!back&&same(this.current,this.stage))return;
+    // A catalog event may arrive after the Stage item was read, while the
+    // remaining scenes are still being scanned. Do not send a stale enter.
+    if(!back&&(c!==this.client||collection!==this.collection||index.revision!==this.revision))
+      throw Error('OBS 來源剛變更，請再試一次。');
     const target=back?this.previous:this.stage,prev=this.current;
     const req=this.client.request;
     const data=target.sceneUuid?{sceneUuid:target.sceneUuid}:{sceneName:target.sceneName};
