@@ -65,6 +65,7 @@ const STEPS = [
   ['--test', 'tests/hotkey-recording-cancel-focus.test.js'],
   ['--test', 'tests/player-mode-play-shortcut.test.js'],
   ['--test', 'tests/twitch-runtime-status-order.test.js'],
+  ['--test', 'tests/twitch-admin-skip-missing.test.js'],
   ['--test', 'tests/audio-setup-shared-waiters.test.js'],
   ['--test', 'tests/quick-template-button-reuse.test.js'],
   ['--test', 'tests/local-audio-overlapping-upload-ui.test.js', 'tests/live-local-upload-picker.test.js'],

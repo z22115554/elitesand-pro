@@ -1662,7 +1662,13 @@
       cursorIndex,
       delta,
     );
-    playTrack(newIndex);
+    const track = playlist[newIndex];
+    const selected = playTrack(newIndex);
+    if (selected === false && track?.audioMissing) {
+      const recovery = window.MissingAudioCore?.recoveryKind?.(track);
+      // 明確無法補檔時，不能回報聊天室已略過；仍保留可補檔歌曲原本的非同步接續。
+      if (recovery === 'reimport' || recovery === 'no-source') return false;
+    }
     return true;
   }
 
