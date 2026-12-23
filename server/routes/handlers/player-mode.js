@@ -88,7 +88,12 @@ function registerPlayerModeHandlers(io, socket, { getPlayerMode, getPlayerReques
   on('player:next', (service) => service.next({ auto: false }));
   on('player:prev', (service) => service.prev());
   on('player:ended', (service, data) => service.canReportOutput(socket.id) ? service.ended(String(obj(data).key || '')) : { ok: false, code: 'NOT_OUTPUT_PANEL' });
-  on('player:failed', (service, data) => service.failed(String(obj(data).key || ''), String(obj(data).reason || '').slice(0, 300)));
+  on('player:failed', (service, data) => {
+    const { key, reason, mediaOutput } = obj(data);
+    const trackKey = String(key || '');
+    const message = String(reason || '').slice(0, 300);
+    return mediaOutput === true ? service.failed(trackKey, message, socket.id) : service.failed(trackKey, message);
+  });
   on('player:start', (service, data) => {
     const result = service.start(String(obj(data).key || ''), socket.id);
     if (result && result.ok) {

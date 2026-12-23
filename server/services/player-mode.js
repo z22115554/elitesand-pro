@@ -978,7 +978,12 @@ function createPlayerMode({
   }
 
   /** 目前這首（或預先下載的下一首）下載／播放失敗。 */
-  function failed(key, reason = '') {
+  function failed(key, reason = '', mediaSocketId = null) {
+    // Before an output is chosen either panel can load the file. A late
+    // decode failure from another renderer must not stop the claimed output.
+    if (mediaSocketId && outputSocketId && mediaSocketId !== outputSocketId) {
+      return { ok: false, code: 'NOT_OUTPUT_PANEL' };
+    }
     playGen += 1;
     rememberFailed(key);
     const current = queue.current();

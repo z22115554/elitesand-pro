@@ -250,7 +250,7 @@
       if (error?.name === 'AbortError' && beforePause !== pauseVersion) return;
       // 瀏覽器不讓自動出聲（還沒點過頁面）：不算這首壞掉，停在暫停，等使用者按播放。
       if (error?.name === 'NotAllowedError') send('player:toggle', { playing: false });
-      else send('player:failed', { key, reason: t('playerMode.reason.cannotPlay') });
+      else send('player:failed', { key, reason: t('playerMode.reason.cannotPlay'), mediaOutput: true });
     }
     renderTransport();
   }
@@ -287,7 +287,7 @@
     if (!loadedKey || !audio.getAttribute('src')) return;
     const key = loadedKey;
     stopAudio();
-    send('player:failed', { key, reason: t('playerMode.reason.cannotPlay') });
+    send('player:failed', { key, reason: t('playerMode.reason.cannotPlay'), mediaOutput: true });
   });
   audio.addEventListener('play', renderTransport);
   audio.addEventListener('pause', renderTransport);
