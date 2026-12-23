@@ -120,6 +120,8 @@
   SocketClient.on('state:sync', state => {
     if (typeof state?.emergencyHide === 'boolean' && cardsHidden !== state.emergencyHide)
       setCardsHidden(state.emergencyHide);
+    // Main playback need not produce practice frames (no microphone or guide).
+    if (state?.isPlaying === true && state.currentTrack) window.PracticeCardReport?.clear();
   });
   SocketClient.init('practice-overlay');
   SocketClient.on('practice:overlay', (message, ack) => {

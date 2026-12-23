@@ -1866,8 +1866,23 @@
   }
 
   audioPlayer.addEventListener('ended', handlePlaybackEnded);
+  // Practice playback snapshots cover SoundTouch only. Match the native play intent
+  // to the current file/load and consume it once; a buffering 'playing' has no new intent.
+  let nativeCardIntent = null;
+  audioPlayer.addEventListener('play', () => {
+    nativeCardIntent = loadedTrackEntryId && !audioPlayer.muted && !stActive()
+      ? { token: stLoadToken, entry: loadedTrackEntryId, src: audioPlayer.src } : null;
+  });
   audioPlayer.addEventListener('playing', () => {
-    if (!audioPlayer.paused && !audioPlayer.muted && !stActive()) window.AppBgm?.observeLivePlayback?.(true);
+    const owner = nativeCardIntent;
+    nativeCardIntent = null;
+    if (!audioPlayer.paused && !audioPlayer.muted && !stActive()) {
+      window.AppBgm?.observeLivePlayback?.(true);
+      if (owner && owner.token === stLoadToken && owner.entry === loadedTrackEntryId && currentLoadedTrack()
+          && !audioPlayer.ended && !audioPlayer.error && audioPlayer.readyState >= 2
+          && owner.src && owner.src === audioPlayer.src && owner.src === audioPlayer.currentSrc)
+        window.PracticeCards?.nativePlaybackStarted?.();
+    }
   });
 
   // Phase 5: 音訊錯誤處理

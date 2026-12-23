@@ -403,6 +403,47 @@ async function exclusiveFixture() {
   return { host, client, devices, input, output, select, send, prepare, advance(ms) { clock += ms; } };
 }
 
+test('shared monitor refuses only matching named virtual-cable endpoints, before changing native routing', async () => {
+  const mic = { id:'wasapi:capture', name:'CABLE-A Output (VB-Audio Cable A)' };
+  const output = { id:'wasapi:render', name:'' };
+  const { host, instances } = fixture({}, {inputs:[mic],outputs:[output]});
+  const request = async (cmd,args) => {
+    const reply = await host.invoke(cmd,args);
+    assert.ok(reply.ok, cmd + ': ' + JSON.stringify(reply.error));
+  };
+  await request('open');
+  for (const [inputName, outputName, isLoop] of [
+    ['CABLE Output (VB-Audio Virtual Cable)','CABLE Input (VB-Audio Virtual Cable)',true],
+    ['CABLE-A Output (VB-Audio Cable A)','CABLE-A Input (VB-Audio Cable A)',true],
+    ['CABLE-B Output (2- VB-Audio Cable B)','CABLE-B In 16ch (2- VB-Audio Cable B)',true],
+    ['CABLE-A Output (VB-Audio Cable A)','CABLE-B Input (VB-Audio Cable B)',false],
+    ['CABLE-A Output (2- VB-Audio Cable A)','CABLE-A Input (3- VB-Audio Cable A)',false],
+    ['CABLE-A Output (VB-Audio Cable A)','Studio headphones',false],
+    ['USB headset','USB headset',false],
+    ['CABLE-A Output (USB Audio)','CABLE-A Input (USB Audio)',false],
+    ['Mic CABLE-A Output (VB-Audio Cable A)','CABLE-A Input (VB-Audio Cable A)',false],
+  ]) {
+    mic.name = inputName;
+    output.name = outputName;
+    await request('list_devices');
+    await request('select_devices',{input:mic.id});
+    await request('start');
+    const calls = instances[0].calls;
+    const before = calls.length;
+    const selected = await host.invoke('select_monitor',{output:output.id,lowLatency:true});
+    if (isLoop) {
+      assert.deepEqual(selected,{ok:false,error:{code:'bad_request',message:'輸入與監聽使用同一條虛擬線路會產生回授，請改選耳機。'}});
+      assert.equal(calls.length,before,'do not modify the running program or monitor');
+    } else {
+      assert.ok(selected.ok, inputName + ' → ' + outputName);
+      await request('start_monitor');
+      await request('stop_monitor');
+    }
+    await request('stop');
+  }
+  await host.close();
+});
+
 test('preview without monitoring accepts only a listed output and rejects cable feedback', async () => {
   const { host, client, input, output } = await exclusiveFixture();
   const preview = output => host.invoke('start_preview', { output });

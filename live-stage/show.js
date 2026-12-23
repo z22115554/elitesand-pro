@@ -649,7 +649,7 @@ function storyCameras(){
  const maxEmptyViews=!white&&!lessFx&&!steady&&!moreSinger&&opts.fx>=2&&profEmpty.length?Math.min(2,profEmpty.length):0;
  const {hot,cold,beams}=concertAccents();
  const lyrical=track.audio.visualPace!=='fast'&&sp.key!=='rock';
- const mirrored=['philharmonic','lumen','glacier','tidal'].includes(track.world.scene);
+ const mirrored=['philharmonic','lumen','glacier','tidal','noel'].includes(track.world.scene);
  const maxVenue=sp.maxVenueWide??2;
 
  for(const [i,c] of cues.entries()){

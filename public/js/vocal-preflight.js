@@ -36,9 +36,19 @@
     get busy() { return vx('obs.busy', '正在讀取 OBS…'); }
   };
 
+  // After a crash the new writer has no arm decision, but the surviving plugin
+  // can retain its previous send. Only accept a fresh, settled processed route;
+  // do not infer authorization from a waiting, transitioning or ambiguous reader.
+  function retainedSend(b) {
+    if (b?.armed !== false || b.armState !== 'unknown' || !b.writerOpen || !b.deliverable ||
+        b.rateMismatch !== false || b.readers?.length !== 1) return false;
+    const r=b.readers[0];
+    return r?.state === 'processed' && r.path === 'processed' && !r.lockedOut &&
+      Number.isFinite(r.ageMs) && r.ageMs >= 0 && r.ageMs <= 250;
+  }
   // An armed writer isn't proof that the OBS reader has switched. A reader
   // reports its path, not whether the stream contains audible samples.
-  function signals({active,current,exclusive,dry,armed,muted,status,bridge,reader,obs}) {
+  function signals({active,current,exclusive,dry,armed,muted,status,bridge,reader,obs,retained,sendEnabled}) {
     if (!active || !current) return {
       engine:active ? vx('obs.waitEngine', '等候引擎回報') : vx('obs.off', '尚未啟動 · 未傳送'),
       plugin:active ? vx('obs.waitPlugin', '等候外掛回報') : vx('obs.idle', '引擎未連線 · 路徑未確認')
@@ -49,7 +59,8 @@
     const sending = status.gate?.fault ? vx('obs.lost', '裝置中斷')
       : muted || status.gate?.outputSilent ? vx('obs.muted', '已靜音')
       : !bridge.writerOpen ? vx('obs.disconnected', '未連線')
-      : armed != null && armed !== bridge.armed ? vx('obs.pending', '等候確認')
+      : armed != null && armed !== sendEnabled ? vx('obs.pending', '等候確認')
+      : retained ? vx('obs.retainedSend', '外掛沿用上次的傳送設定')
       : !bridge.armed ? vx('obs.notSending', '未傳送') : bridge.deliverable === false ? vx('obs.blocked', '暫無法傳送') : vx('obs.enabled', '已啟用傳送');
     const engine = [exclusive ? vx('obs.exclusive', '獨佔') : vx('obs.shared', '一般'),voice,music,sending].join(' · ');
     const backup = obs?.code !== 'ready' ? vx('obs.backupUnknown', '備援未確認') : obs.backup === 'none' ? vx('obs.noBackup', '未設備援')
@@ -115,7 +126,7 @@
     // The source can disappear before the restore reply. Defer only that
     // disarmed reader's loss; a failed write must still count it as a gap.
     function beginRestore(key,target) {
-      if (key !== run || readerPid == null || bridge?.armed || bridge?.readers?.length !== 1) return;
+      if (key !== run || readerPid == null || bridge?.armed || retainedSend(bridge) || bridge?.readers?.length !== 1) return;
       const request = restore = {target,pid:readerPid,pending:true};
       return success => {
         if (request !== restore) return;
@@ -149,7 +160,7 @@
         baseline = {};
       }
       const reader = b.readers?.[0];
-      if (restore && (b.armed || (reader && (restore.detached || reader.pid !== restore.pid)) ||
+      if (restore && (b.armed || retainedSend(b) || (reader && (restore.detached || reader.pid !== restore.pid)) ||
           (!restore.detached && now > restore.until))) restore = null;
       if (readerPid != null && readerPid !== reader?.pid) {
         if (restore && !reader) restore.detached = true;
@@ -219,9 +230,11 @@
         : heard ? normal(vx('obs.heard', '收到聲音') + ' · '+peak+' dBFS') : wait(vx('obs.silent', '沒收到明顯聲音，請說一句話'));
       const online = obs?.code === 'ready';
       const reader = current && bridge.readers?.length === 1 ? bridge.readers[0] : null;
+      const retained = current && retainedSend(bridge);
+      const sendEnabled = retained || bridge?.armed;
       const stopping = current && armed === false && (bridge.armed === true ||
         ['processed','to_raw','to_processed'].includes(reader?.path ?? reader?.state));
-      const signal = signals({active,current,exclusive,dry,armed,muted,status,bridge,reader,obs});
+      const signal = signals({active,current,exclusive,dry,armed,muted,status,bridge,reader,obs,retained,sendEnabled});
       const connection = !obs ? wait(vx('obs.reading', '讀取中…')) : !online ? warn(obsIssues[obs.code] || vx('obs.readFailed', '無法讀取 OBS'))
         : restore && obs.target === restore.target && obs.bridge === 'missing' ? wait(vx('obs.undone', '接線已還原，尚未設定人聲來源'))
         : obs.bridge !== 'ok' ? warn(bridgeIssues[obs.bridge] || vx('obs.checkSource', '請確認人聲來源'))
@@ -234,7 +247,7 @@
           ? warn(exclusive ? vx('obs.mainLost', '主音中斷，伴奏暫停，請確認備援') : vx('obs.mixLost', '混音中斷，請確認備援收音'))
         : current && bridge.armed && bridge.deliverable === false ? warn(vx('obs.cannotSend', '引擎暫無法傳送，請確認裝置'))
         : stopping ? wait(vx('obs.waitStop', '等候外掛停止使用引擎路徑'))
-        : current && armed != null && armed !== bridge.armed ? wait(vx('obs.waitSend', '等候傳送狀態更新'))
+        : current && armed != null && armed !== sendEnabled ? wait(vx('obs.waitSend', '等候傳送狀態更新'))
         : reader && (reader.path === 'unknown' || reader.state === 'unknown') ? wait(vx('obs.pluginUnknown', '外掛路徑未確認'))
         : reader && ['to_raw','to_processed'].includes(reader.path) ? wait(vx('obs.pluginSwitch', '外掛正在切換路徑'))
         : current && bridge.armed && (reader.state !== 'processed' || reader.path === 'raw')
@@ -269,13 +282,13 @@
       const issues = Object.values(rows).filter(r=>r.state==='warn').length;
       const waiting = Object.values(rows).filter(r=>r.state==='wait').length;
       const summary = issues ? vx('obs.issues', '{count} 項需處理', {count:issues}) : waiting ? vx('obs.waiting', '{count} 項待確認', {count:waiting})
-        : !bridge.armed ? vx('obs.passed', '檢查通過 · 混音尚未送到 OBS')
+        : !sendEnabled ? vx('obs.passed', '檢查通過 · 混音尚未送到 OBS')
         : (status.fx?.chainBypass ?? dry) ? vx('obs.passedDry', '檢查通過 · 原音旁通中') : vx('obs.passedMix', '檢查通過 · 混音傳送中');
       return {rows,counts,drift,musicCorrection,issues,waiting,elapsed,summary,signal,stopping};
     }
     return {levels,sample,updateHealth,updateRoute,snapshot,beginRestore,recoveryView};
   }
-  const api = {create,duration};
+  const api = {create,duration,retainedSend};
   if (typeof module === 'object') module.exports=api;
   else root.VocalPreflight=api;
 })(globalThis);

@@ -36,6 +36,18 @@
   let running = false, dry = false, armed = false, listening = false, linked = false;
   let busy = false, sampling = null, advice = null, timer, session = 0;
   const monitor = { dry: 25, processed: 0, wet: 0 };
+  // The last device choice and headphone balance. Restoring them opens nothing.
+  const deviceKey = 'elitesand.vocal.devices.1';
+  let chosen = {};
+  try { chosen = JSON.parse(localStorage.getItem(deviceKey)) || {}; } catch {}
+  for (const key of Object.keys(monitor)) {
+    const n = chosen.monitor?.[key];
+    if (Number.isFinite(n) && n >= 0 && n <= 100) monitor[key] = n;
+  }
+  function remember(change) {
+    chosen = {...chosen,...change};
+    try { localStorage.setItem(deviceKey,JSON.stringify(chosen)); } catch {}
+  }
   let exclusive = null, preview = false, take = 0;
   let temporary = false, scanned = false;
   const confirm = el('confirm');
@@ -707,6 +719,7 @@
             } else {
               if (listening) await setMix(next);
               monitor[key] = n;
+              remember({monitor:{...monitor}});
             }
           } finally { render(); }
         } else {
@@ -814,6 +827,10 @@
     const list = await call('list_devices');
     deviceList=list;
     populateDevices(list);
+    for (const id of ['mic','out']) {
+      const select = el(id);
+      if (!select.value && [...select.options].some(o=>o.value===chosen[id])) select.value = chosen[id];
+    }
     const playback = el('preview-out');
     if (!playback.value) playback.value = list.outputs.find(d=>d.isDefault)?.id || '';
     scanned = true;
@@ -941,17 +958,28 @@
       }
     }
   }
-  async function poll(epoch,tick = 0) {
+  async function poll(epoch,tick = 0,missed = 0) {
     if (!running || session !== epoch) return;
+    // One slow reading is not a dead engine. The client's heartbeat ends a stuck
+    // process; only a run of unanswered readings may stop the live mix here.
+    let late = false;
+    const read = async cmd => {
+      try { return await call(cmd); }
+      catch (e) { late = e.code === 'timeout'; throw e; }
+    };
+    const answered = () => {
+      if (missed) notice(vx('mix.answered','人聲引擎已恢復回應。'));
+      missed = 0;
+    };
     try {
       if (!busy && !released && desk.open && recovery.kind !== 'mic') {
-        const m = await call('meters');
+        const m = await read('meters');
         if (epoch !== session) return;
         if (desk.open) { balance(m); measure(m); collectLevels(m); }
       }
       if (!busy && (!desk.open || preview || tick%6 === 0)) {
         const reading=take;
-        const status = await call('status');
+        const status = await read('status');
         if (epoch !== session || busy) return;
         const prior = recoveryStatus();
         if (released && status.state==='stopped') state('released');
@@ -1032,10 +1060,11 @@
             sync();
           } else if (tick%6 !== 0) return;
         }
-        if (temporary) return;
+        if (temporary) return answered();
         if (desk.open) showLatency(status.monitor);
-        const {obsBridge:b} = await call('bridge_status');
+        const {obsBridge:b} = await read('bridge_status');
         if (epoch !== session || busy) return;
+        answered();
         collectStability(status,b);
         const disarmed = await recovery.observe(b);
         if (epoch !== session || busy) return;
@@ -1058,7 +1087,7 @@
         }
         const reader = b.readers.length === 1 && b.readers[0];
         linked = !!reader && (!!exclusive || reader.state !== 'no_backup') && !b.rateMismatch;
-        armed = !disarmed && b.armed;
+        armed = !disarmed && (b.armed || window.VocalPreflight.retainedSend(b));
         const statusKey = !reader ? 'noObs' : b.rateMismatch ? 'mismatch' :
           reader.muteIntent ? 'muted' : ({
             idle:'backup', waiting_stable:'stable', waiting_quiet:'pause', processed:dry?'bypass':'active',
@@ -1069,11 +1098,15 @@
       }
     } catch (e) {
       if (epoch !== session) return;
+      if (late && ++missed < 3) {
+        if (missed === 1) notice(vx('mix.slow','人聲引擎回應較慢，混音維持不變，正在重試。'));
+        return;
+      }
       await stop(temporary ? '' : exclusive ? vx('mix.exclusiveStopped','獨佔監聽已停止，請重新確認原裝置後再開啟。') : e.message).catch(()=>{});
       notice(e.message,true);
       return;
     } finally {
-      if (epoch === session && running) timer = setTimeout(() => poll(epoch,tick+1),desk.open ? 125 : 1000);
+      if (epoch === session && running) timer = setTimeout(() => poll(epoch,tick+1,missed),desk.open ? 125 : 1000);
     }
   }
   async function startShared(forTake = false) {
@@ -1115,14 +1148,20 @@
     notice(dry ? vx('mix.dryNotice','原音比較中，保留安全限幅。此操作會影響直播輸出。') : vx('mix.restore','已恢復效果。'));
   });
   el('mic').onchange = () => {
-    live={...live,gain:0};
-    scenes.setGain(0);
+    // The gain belongs to one microphone. A system alias can point to another
+    // one at any time, so it never inherits the previous calibration.
+    const id = el('mic').value;
+    if (id && id !== chosen.mic) {
+      live={...live,gain:0};
+      scenes.setGain(0);
+      remember({mic:id==='default' || id==='communications' ? '' : id});
+    }
     forgetDraft();
     resetCalibration();
     render();
     notice(el('mic').value ? vx('mix.offer','可直接錄一段試聽，或啟動引擎持續混音。') : vx('mix.first','請先選擇麥克風。'));
   };
-  el('out').onchange = sync;
+  el('out').onchange = () => { remember({out:el('out').value}); sync(); };
   el('refresh').onclick = () => run(refresh);
   el('reset').onclick = () => run(() => choose(selected < 0 ? lib.create(current.id) : profiles[selected]));
   el('user').onchange = () => run(() => el('user').value === '' ? choose(lib.create(current.id),-1) :
@@ -1139,9 +1178,10 @@
     selected = index;
     render();
   }
+  let editing = null;
   function paintEdit(mode) {
     const remove = mode==='remove';
-    el('edit-title').textContent = remove ? vx('mix.delete','刪除「{name}」？',{name:profiles[selected].name}) :
+    el('edit-title').textContent = remove ? vx('mix.delete','刪除「{name}」？',{name:editing.name}) :
       mode === 'save' ? vx('ui.savePreset','另存個人預設') : vx('mix.update','更新個人預設');
     el('ok').textContent = remove ? vx('ui.delete','刪除') : vx('ui.save','儲存');
   }
@@ -1149,6 +1189,10 @@
     const remove = mode==='remove';
     const dlg = el('edit');
     dlg.dataset.mode=mode;
+    // A song may switch the tone while this dialog is open. Keep the preset and
+    // the sound the user saw instead of reading the selection again on submit.
+    const target = editing = profiles[selected];
+    const shown = {current,draft,slot,scope:appliedScope}, tone = lib.clean(current);
     paintEdit(mode);
     const suffix=vx('mix.copy',' 副本');
     el('label').value = mode === 'save' && selected >= 0 ? current.name.slice(0,32-suffix.length)+suffix : selected>=0 ? current.name : lib.toneName(current);
@@ -1160,20 +1204,26 @@
       dlg.close('ok');
       run(async () => {
         const next = profiles.slice();
+        const at = mode==='save' ? next.length : next.indexOf(target);
+        if (at < 0) throw Error(vx('scene.changed','音色已變更，請重新選擇。'));
+        const moved = current!==shown.current || draft!==shown.draft || slot!==shown.slot || appliedScope!==shown.scope;
+        const keep = profiles[selected];
         if (remove) {
-          next.splice(selected,1);
-          persist(next,-1);
+          next.splice(at,1);
+          persist(next,moved ? next.indexOf(keep) : -1);
           notice(vx('mix.deleted','已刪除，現在使用的音色暫時保留。'));
         } else {
-          const item = lib.clean({...current,name:el('label').value});
-          const i = mode==='save' ? next.length : selected;
-          if (next.some((p,j)=>j!==i && p.name===item.name)) throw Error(vx('mix.exists','已有同名預設，請使用其他名稱。'));
-          next[i] = item;
-          persist(next,i);
-          current = lib.clean(item);
-          if (draft) storeEdit(current);
-          else {live=current;scenes.update(live,appliedScope);}
-          render();
+          const item = lib.clean({...tone,name:el('label').value});
+          if (next.some((p,j)=>j!==at && p.name===item.name)) throw Error(vx('mix.exists','已有同名預設，請使用其他名稱。'));
+          next[at] = item;
+          persist(next,moved ? next.indexOf(keep) : at);
+          // Saving a library entry must not replace a tone that just went live.
+          if (!moved) {
+            current = lib.clean(item);
+            if (draft) storeEdit(current);
+            else {live=current;scenes.update(live,appliedScope);}
+            render();
+          }
           notice(vx('mix.saved','已儲存到此電腦。'));
         }
       });

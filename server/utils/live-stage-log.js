@@ -13,7 +13,7 @@ const events = words('open ready close exit failed timeout disconnected child-er
   + 'scene-start scene-ready scene-error scene-black scene-recovered surface-lost surface-restored surface-replaced '
   + 'monitor-open monitor-close monitor-error pgm-start pgm-error pgm-stall pgm-resumed bridge-ready bridge-error render-stats io-stats final overflow');
 const enums = {
-  scene: words('abyss aurora foundry glacier kagura lumen nocturne philharmonic pocket shore studio tidal vermilion'),
+  scene: words('abyss aurora foundry glacier kagura lumen nocturne noel philharmonic pocket shore studio tidal vermilion'),
   target: words('host desk output gpu obs vts pvw multiview'),
   action: words('play pause select seek allowVtsChanges fitFullBody stability naturalChat retryStability auto quality restore connect disconnect create add enter return'),
   mode: words('spout camera video image default static file chat show off'),

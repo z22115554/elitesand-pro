@@ -97,6 +97,8 @@ function displayCard(card) {
 function startShow(io, socket, store, msg, shows, preview = false) {
   const { settings } = store.summary();
   if (!settings.obs && !preview) return;
+  const recipients = shows?.hostRecipients?.();
+  if (recipients && !recipients.size) return; // Newcomers never get a replay.
   let card;
   if (typeof msg.id === 'string' && msg.id) {
     card = displayCard(store.get(msg.id));
@@ -121,6 +123,7 @@ function startShow(io, socket, store, msg, shows, preview = false) {
   shows?.host('obs:' + socket.id, true);
   const current = { owner: socket.id, session: msg.session, shows };
   active.set(io, current);
+  if (recipients) current.recipients = recipients;
   if (preview) {
     // Match the overlay's safety timeout and release the audience queue too.
     const timer = setTimeout(() => {
@@ -234,10 +237,14 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
   };
   shows.layoutAvailability = () => !sources.size ? 'offline'
     : rendering || active.has(io) || ctx.playState.emergencyHide ? 'busy' : 'ready';
+  shows.hostRecipients = () => new Set(sources);
   shows.connect = socket => { sources.add(socket); shows.tick(); };
   shows.disconnect = socket => {
     if (!sources.delete(socket)) return;
-    if (!sources.size && active.get(io)?.preview) stopCurrent(io);
+    // A connected newcomer never got this host start. Only the actual recipients
+    // can keep its OBS-only lock; the independent local-theatre hold stays intact.
+    const host = active.get(io);
+    if (host?.recipients?.delete(socket) && !host.recipients.size) stopCurrent(io);
     const wasRecipient = rendering?.recipients.delete(socket);
     if (wasRecipient && !rendering.visible && !rendering.recipients.size) {
       // A newcomer never received this start. Honor a due timeout or other gate

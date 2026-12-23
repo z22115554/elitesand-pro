@@ -422,3 +422,54 @@ test('a sole reader preserves reset, detach and different-PID counter semantics'
   bridge.readers[0].underruns+=3; bridge.readers[0].failovers++; tick();
   assert.deepEqual(counts(),[5,2,2]);
 });
+
+test('a restarted writer reports a retained processed route without treating waiting or ambiguous readers as sent',()=>{
+  const {p,tick,read,reader,bridge}=fixture();
+  Object.assign(bridge,{armState:'unknown',deliverable:true,rateMismatch:false});
+  Object.assign(reader,{state:'processed',path:'processed',ageMs:12,lockedOut:false});
+  for(let i=0;i<11;i++) tick();
+  p.levels(1,{inputPeakDb:-24});
+  const actual=read({armed:true});
+  assert.match(actual.signal.engine,/外掛沿用/);
+  assert.match(actual.signal.plugin,/引擎路徑/);
+  assert.match(actual.summary,/混音傳送中/);
+  assert.equal(actual.stopping,false);
+  assert.equal(typeof p.beginRestore(1,'old setup'),'undefined');
+  // The writer remains unknown. A manually requested disarm awaiting its next poll must not look complete.
+  assert.equal(read({armed:false}).stopping,true);
+  const {retainedSend}=require('../public/js/vocal-preflight');
+  const one=(props={},who={})=>({...bridge,...props,readers:[{...reader,...who}]});
+  for(const b of [one({armState:undefined}),one({armState:'disarmed'}),one({writerOpen:false}),
+    one({rateMismatch:true}),one({deliverable:false}),one({},{state:'waiting_stable',path:'raw'}),
+    one({},{state:'waiting_quiet',path:'raw'}),one({},{path:'to_processed'}),one({},{path:'to_raw'}),
+    one({},{state:'no_backup'}),one({},{lockedOut:true}),one({},{ageMs:2001}),one({},{ageMs:undefined}),
+    {...bridge,readers:[]},{...bridge,readers:[reader,{...reader,pid:82}]}])
+    assert.equal(retainedSend(b),false);
+  bridge.armState='disarmed';
+  assert.match(read({armed:false}).signal.engine,/未傳送/);
+});
+
+test('after reporter restart the mixer fallback button sends only one disarm, not a fresh authorization',async()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const src=fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const part=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j);};
+  const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{value:'mic'});return nodes.get(id);};
+  const bridge={armed:false,armState:'unknown',writerOpen:true,deliverable:true,rateMismatch:false,
+    readers:[{pid:7,state:'processed',path:'processed',ageMs:12,lockedOut:false}]};
+  const calls=[],call=async cmd=>{calls.push(cmd);if(cmd==='status')return {state:'running'};
+    if(cmd==='bridge_status')return {obsBridge:bridge};return {};};
+  const recovery=require('../public/js/vocal-recovery').create(call);
+  const env={window:{VocalPreflight:require('../public/js/vocal-preflight')},session:1,running:true,busy:false,released:false,
+    desk:{open:false},recovery,recoveryStatus:()=>recovery.status(),call,el,take:1,held:false,temporary:false,
+    preview:false,exclusive:null,listening:false,dry:false,armed:false,linked:false,timer:null,setTimeout(){},
+    collectStability(){},state(){},notice(){},resetCalibration(){},run:fn=>fn(),vx:(_,s)=>s};
+  vm.createContext(env);
+  env.sync=()=>vm.runInContext(part("    el('arm').textContent = armed","    el('dry').title"),env);
+  vm.runInContext(part('  async function poll','  async function startShared'),env);
+  vm.runInContext(part("  el('arm').onclick","  el('dry').onclick"),env);
+  await env.poll(1);
+  assert.deepEqual(calls,['status','bridge_status'],'a poll must never send, disarm or alter the source');
+  assert.equal(el('arm').textContent,'切回備援');
+  await el('arm').onclick();
+  assert.deepEqual(calls,['status','bridge_status','bridge_disarm']);
+});

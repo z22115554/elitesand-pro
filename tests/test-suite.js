@@ -7,10 +7,11 @@
 
 const { spawnSync } = require('child_process');
 const path = require('path');
+const { createIsolatedDirs } = require('./helpers/isolated-data');
 
 const STEPS = [
   ['--test', 'tests/live-stage-package.test.js', 'tests/live-stage-host.test.js', 'tests/live-stage-framing.test.js', 'tests/live-stage-diagnostics.test.js', 'tests/live-stage-side-screens.test.js', 'tests/live-stage-centre-screens.test.js'],
-  ['--test', 'tests/exclusive-music.test.js', 'tests/vocal-preflight.test.js', 'tests/vocal-recovery.test.js', 'tests/vocal-ipc.test.js', 'tests/vocal-library.test.js', 'tests/vocal-studio.test.js', 'tests/vocal-presets.test.js', 'tests/vocal-analysis.test.js'],
+  ['--test', 'tests/exclusive-music.test.js', 'tests/vocal-preflight.test.js', 'tests/vocal-recovery.test.js', 'tests/vocal-ipc.test.js', 'tests/vocal-library.test.js', 'tests/vocal-studio.test.js', 'tests/vocal-presets.test.js', 'tests/vocal-analysis.test.js', 'tests/vocal-package.test.js', 'tests/practice-card-fonts.test.js'],
   ['--test', 'tests/library-audio-drop-feedback.test.js'],
   ['--test', 'tests/ffmpeg-child-path.test.js'],
   ['--test', 'tests/lyric-timeline-properties.test.js', 'tests/lrc-interlude-properties.test.js', 'tests/playlist-insertion-properties.test.js'],
@@ -213,7 +214,10 @@ const root = path.join(__dirname, '..');
 
 function main() {
   for (const args of STEPS) {
-    const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', env: process.env });
+    // 每一步都用全新的空資料夾，不讀寫真實資料，步驟之間也不互相影響
+    const isolated = createIsolatedDirs();
+    const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', env: { ...process.env, ...isolated.env } });
+    isolated.cleanup();
     if (result.error) {
       console.error(`[test-suite] 無法執行 node ${args.join(' ')}：${result.error.message}`);
       return 1;

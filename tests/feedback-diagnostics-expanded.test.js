@@ -196,14 +196,25 @@ test('applyDualDeviceSinksNow records failure stage and errorName without breaki
   assert.deepEqual(recorded, { role: 'program', stage: 'setSinkId', errorName: 'NotAllowedError' });
 });
 
-test('EULA 2.5.0 discloses expanded problem-report diagnostics in both Chinese and English', () => {
+test('EULA 2.5.0 and later disclose expanded problem-report diagnostics in both Chinese and English', () => {
   const eula = fs.readFileSync(path.join(__dirname, '..', 'EULA.txt'), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(eula, /^Version: 2\.5\.0$/m);
+  const [major, minor] = eula.match(/^Version: (\d+)\.(\d+)\.\d+$/m).slice(1).map(Number);
+  assert.ok(major > 2 || (major === 2 && minor >= 5));
   assert.ok(eula.includes('自本版（2.5.0）起'));
   assert.ok(eula.includes('音訊裝置名稱、硬體識別碼或任何錄音'));
   assert.ok(eula.includes('NekoLive'));
   assert.ok(eula.includes('From this version (2.5.0)'));
   assert.ok(/never[\s\S]{0,80}audio device names,\s*hardware IDs,\s*or\s*recordings/.test(eula));
+});
+
+test('EULA discloses what a card drop uploads, in both Chinese and English', () => {
+  const eula = fs.readFileSync(path.join(__dirname, '..', 'EULA.txt'), 'utf8').replace(/\r\n/g, '\n');
+  for (const text of ['自本版（2.6.0）起', '含你放入卡片的立繪', '無法收回',
+    'From this version (2.6.0)', 'including the portrait you placed on the card', 'cannot be\nrecalled',
+    '於上傳約 4 天', '不會立即刪除', '不會自動刪除',
+    'about 4 days after upload', 'does not immediately delete', 'not deleted automatically']) {
+    assert.ok(eula.includes(text), text);
+  }
 });
 
 test('panel feedback collector queries .view.is-active[data-view] instead of stale .view.active', () => {

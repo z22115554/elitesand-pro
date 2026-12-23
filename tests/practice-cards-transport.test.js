@@ -268,6 +268,7 @@ test('emergency hide stops host OBS relay at the server, without changing local 
     const store = () => ({summary: () => ({settings}), get: id => ({id, spec:{score:90}}),
       update: patch => Object.assign(settings, patch)});
     const shows = attachShows(io, ctx, {}, store, () => ({tick(){}, host:(id, v) => busy.push([id, v])}));
+    shows.connect({}); // This host has an OBS source capable of receiving its start.
     const panel = Object.assign(new EventEmitter(), {id:'host', clientType:'controller'});
     registerPracticeCards(io, panel, store, shows);
     registerPlaybackHandlers(io, panel, ctx);
@@ -292,14 +293,91 @@ test('emergency hide stops host OBS relay at the server, without changing local 
 
 // Drive the shipped OBS page and its actual iframe controller. Only DOM/RAF,
 // the WebGL engine and sound output are replaced; no browser or audio device required.
+// Inert card engine/IPC. Drive the real main media listeners and desktop theatre owner together.
+async function nativePackPage(hold = 'portrait', holdManual = false) {
+  const fs = require('node:fs'), vm = require('node:vm');
+  const read = path => fs.readFileSync(require.resolve(path), 'utf8');
+  const gate = () => { let release; const done = new Promise(r=>{release=r;}); return {done,release}; };
+  const seen = gate(), resume = gate(), manualSeen = gate(), manualResume = gate();
+  const wait = async (phase,id) => {
+    if (id==='earned' && hold===phase) { seen.release(); await resume.done; }
+    if (id==='clicked' && holdManual && phase==='portrait') { manualSeen.release(); await manualResume.done; }
+  };
+  const opened=[],busy=[],issues=[],notices=[],root={hidden:true};
+  const engine={init:async()=>{},unmountPreview(){},unmountTheatre(){},mountTheatre(){},
+    async unpackCard(c){await wait('portrait',c.id);return {official:c.id};},
+    async openInTheatre(c,o){opened.push([c.official,o.play,o.relayObs]);}};
+  const nodes={'pc-enabled':{type:'checkbox',addEventListener(){}},'pc-theatre':root};
+  const document={getElementById:id=>nodes[id]||null};
+  const window={PracticeCardEngine:engine,AppShared:{showToast:s=>notices.push(s)},I18n:{t:k=>k},addEventListener(){}};
+  const SocketClient={on(){},connected:()=>true,send(e,x){if(e==='practice-card:host-busy')busy.push(x);},
+    sendWithCallback(e,d,ack){
+      const ok=data=>ack({ok:true,data});
+      if(e==='practice-card:summary')return ok({settings:{enabled:true,mode:'auto',obs:true},profiles:[],pending:0});
+      if(e==='practice-card:issue'){issues.push(d.eventId);wait('issue','earned').then(()=>ok({card:{id:'earned'},reused:false}));return;}
+      if(e==='practice-card:prepare'){wait('prepare',d.id).then(()=>ok({id:d.id}));return;}
+      throw Error(e);
+    }};
+  vm.runInNewContext(read('../public/js/app-practice-cards'),{window,document,SocketClient,setTimeout,clearTimeout,Option:class{}});
+  await new Promise(resolve=>setImmediate(resolve));
+  const api=window.PracticeCards,events=new EventEmitter(),src='https://fixture.invalid/audio/b.wav';
+  const media={addEventListener:(n,fn)=>events.on(n,fn),paused:false,muted:false,ended:false,error:null,readyState:4,src,currentSrc:src};
+  const ctx={audioPlayer:media,window,stLoadToken:2,loadedTrackEntryId:'b',stActive:()=>false,
+    currentLoadedTrack:()=>ctx.loadedTrackEntryId==='b'?{id:'b'}:null,handlePlaybackEnded(){}};
+  const player=read('../public/js/app-playback'),from=player.indexOf("  audioPlayer.addEventListener('ended', handlePlaybackEnded);");
+  const to=player.indexOf('  // Phase 5: ',from);
+  assert.ok(from>=0 && to>from); vm.runInNewContext(player.slice(from,to),ctx);
+  const issue=()=>api.issue({source:'mic',scope:{type:'full'},score:91,at:1,observedSeconds:20,voicedSeconds:19},{trackId:'a',song:'A'});
+  return {api,ctx,events,media,opened,busy,issues,notices,root,seen,resume,manualSeen,manualResume,issue};
+}
+
+test('confirmed native main playback retires a previous song’s pending earned pack, not the award',async()=>{
+  for(const phase of ['issue','prepare','portrait']){
+    const h=await nativePackPage(phase),pending=h.issue();await h.seen.done;
+    h.events.emit('play');h.events.emit('playing');h.resume.release();await pending;
+    assert.deepEqual(h.issues,['a:1']);assert.deepEqual(h.opened,[]);assert.equal(h.root.hidden,true);
+    assert.deepEqual(h.busy,phase==='issue'?[]:[true,false]);
+  }
+});
+
+test('a stale media/load or unconfirmed native play never retires the pending pack',async()=>{
+  for(const condition of ['no-play','no-playing','paused','muted','soundtouch','old-token','other-entry','other-source','ended','error','empty']){
+    const h=await nativePackPage(),pending=h.issue();await h.seen.done;
+    if(condition!=='no-play')h.events.emit('play');
+    if(condition==='paused')h.media.paused=true;
+    if(condition==='muted')h.media.muted=true;
+    if(condition==='soundtouch')h.ctx.stActive=()=>true;
+    if(condition==='old-token')h.ctx.stLoadToken++;
+    if(condition==='other-entry')h.ctx.loadedTrackEntryId='c';
+    if(condition==='other-source')h.media.currentSrc+='-old';
+    if(condition==='ended')h.media.ended=true;
+    if(condition==='error')h.media.error={code:3};
+    if(condition==='empty')h.media.readyState=0;
+    if(condition!=='no-playing')h.events.emit('playing');
+    h.resume.release();await pending;assert.deepEqual(h.opened,[['earned',true,true]],condition);
+  }
+});
+
+test('buffer recovery, manual opens and already mounted cards keep their existing owner',async()=>{
+  const h=await nativePackPage();h.events.emit('play');h.events.emit('playing');
+  const pending=h.issue();await h.seen.done;h.events.emit('playing');h.resume.release();await pending;
+  assert.deepEqual(h.opened,[['earned',true,true]]);
+  h.events.emit('play');h.events.emit('playing');assert.equal(h.root.hidden,false);
+  const m=await nativePackPage('portrait',true),old=m.issue();await m.seen.done;
+  const manual=m.api.show({page:'play',id:'clicked'});await m.manualSeen.done;
+  m.events.emit('play');m.events.emit('playing');m.resume.release();await old;
+  m.manualResume.release();await manual;assert.deepEqual(m.opened,[['clicked',true,true]]);
+  m.events.emit('playing');assert.equal(m.root.hidden,false);
+});
+
 function cardSourcePage() {
   const fs = require('node:fs'), vm = require('node:vm');
   const read = p => fs.readFileSync(require.resolve(p), 'utf8');
   const overlay = read('../public/js/practice-overlay.js'), studio = read('../public/vendor/practice-cards/obs.js');
   const events = new EventEmitter(), frames = [], active = new Set(), timers = new Map();
-  let nextTimer = 0, reports = 0;
+  let nextTimer = 0, reports = 0, reportVisible = false;
   const root = {classList:{add(){},remove(){}},querySelector:()=>null};
-  const window = {PracticeCardReport:{clear(){},present(){reports++;}}};
+  const window = {PracticeCardReport:{clear(){reportVisible=false;},present(){reports++;reportVisible=true;}}};
   const timer = (fn, ms) => {timers.set(++nextTimer, {fn,ms}); return nextTimer;};
   function newFrame() {
     const calls = [], raf = new Map(), init = Promise.withResolvers();
@@ -324,7 +402,7 @@ function cardSourcePage() {
   const send = (m,ack) => events.emit('practice:overlay',{type:'card-show',message:m},ack);
   const start = (session, sound=true, mode='standard', song='A') => ({kind:'start',session,t:0,holdSeconds:1,
     card:{spec:{grade:'UR',song,score:90}}, audience:{sound,mode,duration:1000,displayName:'fixture'}});
-  return {events, frames, active, send, start, reports:()=>reports,
+  return {events, frames, active, send, start, reports:()=>reports, reportVisible:()=>reportVisible,
     flushFades:()=>{for(const [id,t] of timers)if(t.ms===130){timers.delete(id);t.fn();}}};
 }
 
@@ -374,4 +452,46 @@ test('the OBS practice source clears visible, loading and fading cards immediate
     p.send({kind:'present',session:'fresh'}); next.step(500);
     assert.equal(next.calls.filter(x=>x==='sound').length,1);
   }
+});
+
+test('starting the already-loaded live song clears a projected card report without any practice clock', () => {
+  const p = cardSourcePage();
+  const source = {emit:(key,packet)=>p.events.emit(key,packet)};
+  const track = {id:'fixture-track',title:'Fixture'};
+  const playState = {isPlaying:false,currentTrack:track,currentTrackStarted:false};
+  const sync = () => source.emit('state:sync',{currentTrack:playState.currentTrack,isPlaying:playState.isPlaying});
+  const ctx = {playState,playerMode:{isActive:()=>false},recordSessionSong(){},emitSetlist(){},persistState(){},broadcastState:sync};
+  const shows = attachShows(source,ctx,{owner:()=>'fixture'},()=>({}),()=>({tick(){}}));
+  shows.connect(source);
+  const id = shows.cacheReport({from:1,to:2,claimed:0,grades:{},songs:[]});
+  const control = new EventEmitter();
+  require('../server/routes/handlers/playback')(source,control,ctx);
+  sync(); assert.equal(p.reportVisible(),false);
+  assert.equal(shows.projectReport(id),true); assert.equal(p.reportVisible(),true);
+  for (const packet of [{currentTrack:track,isPlaying:false,bgmSettings:{enabled:true}},
+    {currentTrack:track,isPlaying:'true'}, {currentTrack:null,isPlaying:true}]) {
+    p.events.emit('state:sync',packet); assert.equal(p.reportVisible(),true);
+  }
+  p.events.emit('practice:overlay',{type:'frame',clock:{playing:false}});
+  assert.equal(p.reportVisible(),true);
+  control.emit('play:toggle',true);
+  assert.equal(playState.currentTrackStarted,true); assert.equal(p.reportVisible(),false);
+  assert.throws(()=>shows.projectReport(id),/演唱與秀卡結束/);
+  sync(); control.emit('play:toggle',false); assert.equal(p.reportVisible(),false);
+  // A fresh gap still allows explicit projection. Reconnect doesn't replay a report.
+  playState.currentTrackStarted=false;
+  assert.equal(shows.projectReport(id),true);
+  p.events.emit('connection-change',false); assert.equal(p.reportVisible(),false);
+  p.events.emit('connection-change',true); sync(); assert.equal(p.reportVisible(),false);
+  assert.equal(p.reports(),2);
+});
+
+test('a main playing snapshot alone does not stop an operator card display', async () => {
+  const p = cardSourcePage();
+  p.send({...p.start('operator'),play:false,audience:undefined});
+  const frame = p.frames[0]; await frame.ready(); frame.loaded();
+  assert.equal(frame.style.visibility,'visible');
+  for (let i=0;i<2;i++) p.events.emit('state:sync',{isPlaying:true,currentTrack:{id:'fixture-track'}});
+  assert.equal(p.active.size,1); assert.equal(frame.style.visibility,'visible');
+  p.send({kind:'stop',session:'operator'}); assert.equal(p.active.size,0);
 });

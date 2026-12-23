@@ -27,7 +27,7 @@ function install(twitch, {
   // No codes or user names on disk. Anything left queued by an interrupted
   // desktop session is refundable. A completed show keeps its FULFILLED decision.
   const pending = new Map(Object.entries(saved.pending || {}));
-  const active = new Set();
+  const active = new Map();
   const save = () => store.save({ reward, pending: Object.fromEntries(pending) });
   let stopped = false, synced, retry, tail = Promise.resolve();
   function serial(fn) {
@@ -63,9 +63,10 @@ function install(twitch, {
       throw Error('秀卡點數無法儲存。');
     }
   }
-  function settlement(id, rewardId) {
+  function settlement(id, rewardId, signal) {
     let decision;
     return success => {
+      if (signal.aborted) return Promise.resolve(); // Already resolved by Twitch.
       if (!decision) {
         active.delete(id);
         if (stopped && !pending.has(id)) return Promise.resolve();
@@ -113,21 +114,38 @@ function install(twitch, {
     if (!id || String(event.status).toUpperCase() !== 'UNFULFILLED' ||
         pending.has(id) || twitch.seenRedemptions.has(id)) return true;
     twitch.seenRedemptions.set(id, Date.now());
-    const settle = settlement(id, reward.id);
+    const request = new AbortController();
+    const settle = settlement(id, reward.id, request.signal);
     const code = normalize(event.user_input).replace(/^!秀卡\s+/, '');
     const userId = event.user_id;
     // Point events have no subscriber badge. Sub-only mode accepts chat only.
     if (canOpen() && event.reward.title === reward.title && validCode(code) && validId(userId)) {
-      active.add(id);
+      active.set(id, request);
       pending.set(id, { rewardId: reward.id, status: 'CANCELED' });
       try {
         if (save() && (await shows.submit({
           source: 'points', code, userId, channelId: reward.channelId, subscriber: false,
-          displayName: name(event.user_name), settle,
+          displayName: name(event.user_name), settle, signal: request.signal,
         }))?.ok) return true;
       } catch { log.warn('秀卡排隊失敗，將嘗試退點。'); }
     }
     await settle(false);
+    return true;
+  }
+
+  // EventSub can deliver a moderator's refund before the add, during code
+  // lookup, while queued, or after OBS has already shown the card.
+  function canceled(event) {
+    if (stopped || !owns() || event?.broadcaster_user_id !== reward.channelId ||
+        event.reward?.id !== reward.id || typeof event.id !== 'string' || !event.id) return false;
+    const id = event.id, request = active.get(id);
+    twitch.seenRedemptions.set(id, Date.now());
+    if (!request) return true; // Duplicate, our own settlement, or an add still in transit.
+    request.abort();
+    active.delete(id);
+    pending.delete(id);
+    if (!save()) log.warn('秀卡點數無法保存，請至 Twitch 核對。');
+    shows.cancelUnshown?.(request.signal);
     return true;
   }
 
@@ -215,12 +233,14 @@ function install(twitch, {
   const previous = twitch.chatInterceptor;
   twitch.setChatInterceptor(async event => await twitch.runInterceptor(previous, '聊天', event) || chat(event));
   twitch.addRedemptionInterceptor(redeem);
+  twitch.onCardRedemptionCanceled = canceled;
   const unsubscribe = shows.onChange(sync);
   installed = {
     sync,
     create: input => serial(() => create(input)).catch(() => fail('無法同步秀卡獎勵，請確認 Twitch 連線與管理權限。')),
     shutdown() {
       stopped = true;
+      if (twitch.onCardRedemptionCanceled === canceled) twitch.onCardRedemptionCanceled = null;
       unsubscribe();
       clearTimeout(retry);
       active.clear();

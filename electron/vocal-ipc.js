@@ -40,6 +40,14 @@ function cableName(device) {
   return match?.[1].toUpperCase();
 }
 
+// Shared monitoring may intentionally route between different virtual cables.
+// Match the complete native endpoint labels, including the driver instance.
+function sharedCableKey(device, direction) {
+  const m = device?.name?.trim().match(/^(CABLE(?:-[A-Z])?)\s+(Out(?:put)?|In(?:put)?)(?:\s+\d+ch)?\s*\(((?:\d+-\s*)?VB-Audio\b[^()]*)\)$/i);
+  if (!m || !m[2].toLowerCase().startsWith(direction)) return '';
+  return (m[1] + ':' + m[3]).toLowerCase();
+}
+
 function fail(code, message = code) {
   return { ok: false, error: { code, message } };
 }
@@ -198,6 +206,11 @@ function createVocalHost({
       return fail('invalid_state', '請先關閉獨佔監聽。');
     if (cmd === 'exclusive_gain' && !exclusive?.running)
       return fail('invalid_state', '請先開啟獨佔監聽。');
+    if (cmd === 'select_monitor') {
+      const cable = sharedCableKey(activeInput, 'out');
+      if (cable && cable === sharedCableKey(devices?.outputs?.find(d => d.id === args.output), 'in'))
+        return fail('bad_request', '輸入與監聽使用同一條虛擬線路會產生回授，請改選耳機。');
+    }
     if ((cmd === 'start_preview' || cmd === 'replay_preview') && args.output) {
       // A standalone take may use only a known render endpoint. An active
       // monitor always owns playback, especially in exclusive mode.

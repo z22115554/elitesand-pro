@@ -70,7 +70,7 @@ function concertMove(s,kind,sign,variant=0){
  const focal=crane?.818:broad?.69:.555;
  if(crane){
    const maxEye=({tidal:5.98,lumen:5.15,vermilion:6.44,glacier:6.92,kagura:3.67,
-     nocturne:5.52,pocket:5.98})[scene]||6.53;
+     nocturne:5.52,pocket:5.98,noel:5.9})[scene]||6.53;
    const top=2.81+range*(maxEye-2.81);
    const wide=variant%2===1;
    const lo=wide?5.6:4.66;

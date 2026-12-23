@@ -305,3 +305,40 @@ test('playback failure keeps the dry take and allows retry on another output in 
   await expect.poll(()=>page.evaluate(()=>fixture.status.previewTake)).toBe(false);
   expect((await actions(page)).filter(c=>c==='start_preview')).toHaveLength(1);
 });
+
+test('the microphone, its gain and the headphone balance survive a restart without opening a device',async ({page})=>{
+  const q=controls(page);
+  const set=(id,value)=>q(id).evaluate((slider,value)=>{
+    slider.value=value;
+    slider.dispatchEvent(new Event('change',{bubbles:true}));
+  },value);
+  const reopen=async()=>{
+    await page.reload();
+    await page.locator('[data-prep-panel="audio"] summary').first().click();
+    await page.locator('#vocal-open').click();
+    await expect(q('refresh')).toBeEnabled();
+  };
+  await set('range-gain','-6');
+  await expect(q('range-gain')).toHaveValue('-6');
+  // The balance and output sit in the collapsed monitoring section.
+  await page.evaluate(()=>{for(const d of document.querySelectorAll('#vocal-desk details')) d.open=true;});
+  await q('out').selectOption('wasapi:other');
+  await set('range-dry','40');
+  await reopen();
+  await expect(q('mic')).toHaveValue('wasapi:mic');
+  await expect(q('out')).toHaveValue('wasapi:other');
+  await expect(q('range-dry')).toHaveValue('40');
+  await expect(q('range-gain')).toHaveValue('-6');
+  expect(await actions(page)).toEqual([]);
+  await q('mic').selectOption('');
+  await q('mic').selectOption('wasapi:mic');
+  await expect(q('range-gain')).toHaveValue('-6');
+  await page.evaluate(()=>{
+    const saved=JSON.parse(localStorage.getItem('elitesand.vocal.devices.1'));
+    localStorage.setItem('elitesand.vocal.devices.1',JSON.stringify({...saved,mic:'wasapi:unplugged'}));
+  });
+  await reopen();
+  await expect(q('mic')).toHaveValue('');
+  await q('mic').selectOption('wasapi:mic');
+  await expect(q('range-gain')).toHaveValue('0');
+});

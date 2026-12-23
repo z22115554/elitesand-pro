@@ -17,12 +17,12 @@ const chat = { chatter_user_id: '42', broadcaster_user_id: '21', chatter_user_na
 const point = { id: 'redemption', status: 'unfulfilled', user_id: '42', broadcaster_user_id: '21',
   reward: { id: 'dedicated', title: config.title }, user_input: 'ABCD2345', user_name: '觀眾' };
 
-function fixture(t, dir) {
+function fixture(t, dir, realShows) {
   const directory = dir || fs.mkdtempSync(path.join(root, 'reward-'));
   const calls = [], submissions = [], decisions = [];
   const settings = { enabled: true, trigger: 'both', rewardTitle: config.title, subOnly: false };
   const state = { settings, bound: true, paused: false };
-  const shows = {
+  const shows = realShows || {
     settings: () => settings,
     matchesChannel: id => id === '21',
     snapshot: () => state,
@@ -95,6 +95,63 @@ test('concurrent redemptions settle once and only after the queue finishes', asy
   await f.submissions[1].settle(false);
   assert.deepEqual(f.decisions, [['redemption', 'FULFILLED'], ['deny', 'CANCELED']]);
 });
+
+for (const phase of ['before-add', 'lookup', 'queued', 'loading', 'visible', 'visible-interrupted', 'own-cancel']) {
+  test('external Twitch card refund keeps the right show and settlement state: '+phase, async t => {
+    const {createCardShows} = require('../server/services/practice-card-shows');
+    let now=10000, singing=true, lookups=0, sequence=0;
+    const gate=Promise.withResolvers(), entered=Promise.withResolvers(), renders=[], stops=[];
+    const shows=createCardShows({ initial:{enabled:true,confirm:false,trigger:'both',rewardTitle:config.title},now:()=>now,
+      schedule:()=>null,cancel(){}, owner:()=>'twitch:21',playing:()=>singing,online:()=>true,
+      async redeem(code) {
+        const mint=code==='ABCD2345'?'1':'2';lookups++;
+        if (phase==='lookup' && mint==='1') {entered.resolve();await gate.promise;}
+        return {spec:{source:'audience',sample:false,mintId:mint.repeat(32),grade:'UR',song:mint}};
+      }, present:({session,card},ack)=>renders.push({session,mint:card.spec.mintId[0],ack}), stop:id=>stops.push(id)});
+    const f=fixture(t,null,shows);
+    f.twitch.pendingRequests=new Map();f.twitch.settlingRequests=new Set();f.twitch.seenNotifications=new Map();
+    const send=(type,status,e={})=>f.twitch.handleWebSocketMessage(JSON.stringify({
+      metadata:{message_type:'notification',message_id:String(++sequence)},
+      payload:{subscription:{type:'channel.channel_points_custom_reward_redemption.'+type}, event:{...point,status,...e}}}));
+    assert.equal((await f.bridge.create(config)).ok,true);
+    if (phase==='before-add') await send('update','canceled');
+    const admission=send('add','unfulfilled');
+    if (phase==='lookup') {await entered.promise;await send('update','canceled');gate.resolve();}
+    await admission;
+    const advance=ms=>{now+=ms;shows.tick();};
+    if (phase==='loading'||phase.startsWith('visible')) {
+      singing=false;shows.tick();advance(2001);
+      assert.equal(renders.length,1);if(phase.startsWith('visible'))renders[0].ack();
+    }
+    if (phase==='queued') {
+      const other={id:'other',user_id:'43',user_input:'CDEF2345'};
+      await send('add','unfulfilled',other);
+      for (const extra of [{reward:{id:'song'}},{broadcaster_user_id:'99'},{id:'unknown'}]) await send('update','canceled',extra);
+      await send('update','fulfilled');
+      assert.deepEqual(shows.snapshot().queue.map(x=>x.song),['1','2']);
+    }
+    if (phase==='own-cancel') {
+      const finish=f.twitch.updateRewardRedemptionStatus;
+      f.twitch.updateRewardRedemptionStatus=async (info,status)=>{await send('update','canceled');return finish(info,status);};
+      shows.action({action:'remove',id:shows.snapshot().queue[0].id});
+      await Promise.resolve();await f.bridge.sync();
+    }
+    await send('update','canceled');await send('update','canceled');await f.bridge.sync();
+    assert.deepEqual(shows.snapshot().queue.map(x=>x.song),phase==='queued'?['2']:[],phase);
+    if (phase==='loading') {renders[0].ack();assert.deepEqual(stops,[renders[0].session]);}
+    if (phase.startsWith('visible')) {assert.equal(stops.length,0);assert.ok(shows.snapshot().active);}
+    if (phase==='visible-interrupted') {singing=true;shows.tick();assert.equal(shows.snapshot().queue.length,0);}
+    singing=false;shows.tick();advance(2001);
+    if(phase==='queued') renders.find(r=>r.mint==='2').ack();
+    advance(8000);await Promise.resolve();await f.bridge.sync();
+    if (phase==='visible-interrupted') assert.equal(renders.length,1,'a later song must not requeue the already refunded show');
+    assert.equal(lookups,phase==='before-add'?0:phase==='queued'?2:1,phase);
+    assert.equal(shows.countShows(0,now+1),['visible','queued'].includes(phase)?1:0,phase);
+    assert.deepEqual(f.decisions,phase==='queued'?[['other','FULFILLED']]:phase==='own-cancel'?[['redemption','CANCELED']]:[],phase);
+    const saved=JSON.parse(fs.readFileSync(path.join(f.directory,'practice-card-reward.json'),'utf8'));
+    assert.deepEqual(saved.pending,{});await shows.dispose();await f.bridge.shutdown();
+  });
+}
 
 test('rejected, invalid, paused, sub-only and failed point submissions get refunded, not queued twice', async t => {
   const f = fixture(t);

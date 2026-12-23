@@ -8,6 +8,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { test } = require('node:test');
+require('./helpers/isolated-data').isolateThisProcess();
 
 const ROOT = path.join(__dirname, '..');
 const AUDIT = require('./fixtures/jizura-optin-audit.json');

@@ -94,7 +94,8 @@ const LiveLighting=(()=>{
    kagura:      {deck:[2.36,-.0015,-2.91]},
    nocturne:    {deck:[2.46,0,-1.42]},
    philharmonic:{deck:[4.28,-.0045,-.48]},
-   pocket:      {deck:[2.22,-.058,-2.72]}
+   pocket:      {deck:[2.22,-.058,-2.72]},
+   noel:        {deck:[2.85,0,-2.65],truss:[5.20,8.065,-2.79,.042]}
  };
  // Bold, musical 6-bar call-and-response choreography:
  //   Bars 0-2: Liquid Sky overhead canopy sweeps smoothly down & back up (clean overhead sheet)
@@ -1152,7 +1153,8 @@ const LiveLighting=(()=>{
    kagura:      {x:2.12,z:1.34,look:'andon',body:0x3b1a12,trim:0x8a3a22,accent:0xffb65e},
    nocturne:    {x:1.92,z:1.08,look:'shade',body:0x3a2013,trim:0xb98945,accent:0xffc36b},
    philharmonic:{x:2.36,z:1.28,look:'scallop',body:0x5a3820,trim:0xc79a4c,accent:0xffd08a},
-   pocket:      {x:1.20,z:.445,look:'toy',body:0xb8412f,trim:0xe9b04c,accent:0xffe3a0}
+   pocket:      {x:1.20,z:.445,look:'toy',body:0xb8412f,trim:0xe9b04c,accent:0xffe3a0},
+   noel:        {x:2.28,z:1.30,look:'gift',body:0x3e0d12,trim:0xd2a24c,accent:0xffd08a}
  };
  const plain={x:1.795,z:.72,look:'inlay',body:0x222835,trim:0x5a6675,accent:0x8fb8ff};
  const dressed=name=>dress[name]||plain;
@@ -1240,6 +1242,16 @@ const LiveLighting=(()=>{
      case 'toy':{
        box(x,y+.03,z,w+.03,.06,.30,body,0);box(x,y+.095,f-.02,w+.03,.07,.05,trim,0);
        for(const s of [-1,1]){tube(V(x+s*w*.3,y+.095,f+.004),V(x+s*w*.3,y+.095,f+.028),.028,0xf4ead2,0,18)}
+       break
+     }
+     case 'gift':{
+       // An open present: ribbon round the box, a bow on the lip, the lid behind.
+       slab(.04,.36,body,2);
+       box(x,y+.075,f+.022,w+.09,.13,.020,body,2);box(x,y+.142,f+.022,w+.12,.018,.032,trim,1);
+       for(const s of [edge,inner])box(s,y+.075,z,.020,.13,.37,body,2);
+       box(x,y+.072,f+.034,.055,.135,.008,trim,1);
+       for(const s of [-1,1]){tube(V(x,y+.158,f+.034),V(x+s*.085,y+.196,f+.026),.030,trim,1,10,.35);tube(V(x,y+.152,f+.038),V(x+s*.060,y+.092,f+.046),.013,trim,1,6,.8)}
+       ball(V(x,y+.160,f+.036),.021,trim,1);
        break
      }
      default:
@@ -1362,7 +1374,7 @@ const LiveLighting=(()=>{
  const followRail={
    shore:[6.93,1.13],foundry:[8.494,3.51],aurora:[8.685,-.22],glacier:[7.95,2.1],
    vermilion:[6.6,-2.05],nocturne:[6.4,-1.64],philharmonic:[8.71,1],
-   lumen:[7.48,4.29],kagura:[4.707,1.52],pocket:[7.82,1.16],abyss:[9.52,-5.72]
+   lumen:[7.48,4.29],kagura:[4.707,1.52],pocket:[7.82,1.16],abyss:[9.52,-5.72],noel:[8.65,1.25]
  };
  function installFollow(name,k){
    const {T,V,Y,Z,root,glowGroup,hooks,stageBeams,U,box,tube,black,iron,ink}=k;

@@ -210,3 +210,42 @@ test('keyboard arrows remain on the redrawn EQ slider after multiple edits',asyn
     await expect(slider).toHaveValue(String(start+i));
   }
 });
+
+test('a song starting behind the preset dialog cannot change which preset is deleted or saved',async({page})=>{
+  const q=id=>page.locator('#vx-'+id);
+  const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('elitesand.vocal.profiles.1')||'[]').map(p=>[p.name,p.id]));
+  const song=on=>page.evaluate(on=>VocalScenes.syncWithPlayback(on,on?'play':'pause',{id:'one',title:'歌曲一'}),on);
+  for (const [stock,name] of [['radio','我的講話'],['ballad','我的主歌'],['rock','我的最愛']]) {
+    await page.locator('#vx-stock [data-id="'+stock+'"]').click();
+    await q('save').click();
+    await q('label').fill(name);
+    await q('ok').click();
+    await expect(q('edit')).toBeHidden();
+  }
+  await q('pick-b').selectOption('stock:concert');
+  await q('exit-edit').click();
+  await q('sing').selectOption('b');
+  await q('auto').check();
+  await q('user').selectOption('0');
+  await q('update').click();
+  await q('label').fill('改名測試');
+  await song(true);
+  await expect(q('follow')).toContainText('演唱');
+  await page.waitForTimeout(150);
+  const live=await q('follow').textContent();
+  await q('ok').click();
+  await expect(q('notice')).toContainText('已儲存');
+  expect(await saved()).toEqual([['改名測試','radio'],['我的主歌','ballad'],['我的最愛','rock']]);
+  await expect(q('follow')).toHaveText(live);
+  await song(false);
+  await expect(q('follow')).toContainText('講話');
+  await page.waitForTimeout(150);
+  await q('user').selectOption('0');
+  await q('remove').click();
+  await song(true);
+  await page.waitForTimeout(150);
+  await expect(q('edit-title')).toContainText('改名測試');
+  await q('ok').click();
+  await expect(q('notice')).toContainText('已刪除');
+  expect((await saved()).map(p=>p[0])).toEqual(['我的主歌','我的最愛']);
+});

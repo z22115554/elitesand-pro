@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { getRawHeader, listPackage, extractFile } = require('@electron/asar');
 const { verifyLiveStage } = require('./package-live-stage');
+const { verifyVocalPackage } = require('./vocal-package');
 const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
 const { FuseState } = require('@electron/fuses/dist/constants');
 const { NtExecutable, NtExecutableResource } = require('resedit');
@@ -84,6 +85,7 @@ async function verify(unpackedRoot) {
   const files = listPackage(asarPath).map((file) => file.replace(/^[/\\]+/, '').replace(/\\/g, '/'));
   verifyBundledNotices(files);
   verifyLiveStage(files, resources, file => extractFile(asarPath, path.normalize(file)).toString('utf8'));
+  verifyVocalPackage(resources);
   if (!files.includes('electron/packaged-resource-integrity.generated.js')) {
     throw new Error('The packaged external-resource integrity manifest is missing.');
   }

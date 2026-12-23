@@ -28,6 +28,7 @@
   let theatreDrawFn = null;
   let holdTimer = 0;
   let generation = 0;
+  let pendingEarned = null;
   let summaryId = 0;
   let stateId = 0;
   let enginePromise = null;
@@ -2728,7 +2729,12 @@
       if (settings.mode === 'queue' || attempt !== generation || theatreOpen) {
         notify(t('earned'), 'success');
       } else {
-        await playCardById(card.id, true, settings.mode === 'auto');
+        const opening = playCardById(card.id, true, settings.mode === 'auto');
+        // openTheatreRecord assigns its ticket synchronously before preparing the art.
+        const ticket = theatreRequest;
+        pendingEarned = ticket;
+        try { await opening; }
+        finally { if (pendingEarned === ticket) pendingEarned = null; }
       }
     } catch (e) {
       notify(e, 'error');
@@ -2758,6 +2764,10 @@
       return openView(opts.page || 'collection');
     },
     relay: (message) => SocketClient.send('practice-card:relay', message),
+    nativePlaybackStarted() {
+      generation++; // An issue acknowledgement can also be in flight before prepare.
+      if (!theatreOpen && pendingEarned !== null && pendingEarned === theatreRequest) closeTheatre();
+    },
     playbackStarted() { generation++; closeTheatre(); },
   };
 

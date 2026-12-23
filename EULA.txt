@@ -2,8 +2,8 @@ Elitesand Pro
 END-USER LICENSE AGREEMENT AND DISCLAIMER
 最終使用者授權暨免責聲明
 
-Version: 2.5.0
-Effective Date / 生效日期：2026-12-12
+Version: 2.6.0
+Effective Date / 生效日期：2026-12-24
 
 IMPORTANT INFORMATION / 重要資訊
 --------------------------------
@@ -391,6 +391,37 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
     實際下載的更新內容於套用前，本軟體會驗證權利人簽章與檔案雜湊；驗證
     失敗、下載中斷、連線逾時或無法連線時，本軟體一律維持原有版本正常啟動，
     不套用任何內容，也不影響本軟體其他功能運作。
+
+11. 自本版（2.6.0）起：演唱收藏卡預設只儲存於你的電腦。只有在你綁定 Twitch
+    發卡帳號，並親自按下發放後，本軟體才會將該次發放的卡片傳送至權利人
+    控管的 Cloudflare 發卡服務，供取得連結或 QR Code 的觀眾領取。
+
+    發放時傳送的內容為：曲名、演唱者、分數、等級與評分細項、演唱時間、
+    你的文字署名與手寫簽名，以及合成後的卡面圖檔（含你放入卡片的立繪；
+    使用立繪卡池時為卡池內各張立繪的合成卡面，包含隱藏款）。立繪原檔、
+    錄音、歌詞、播放清單及電腦檔案路徑不會傳送。請只使用你有權公開的
+    立繪與簽名。
+
+    為確認發卡者身分，本軟體會傳送你發卡用的 Twitch 授權權杖；該權杖僅
+    用於向 Twitch 查驗，不寫入發卡資料庫。發卡服務會保存你的 Twitch 使用者
+    編號、發放的建立與截止時間、曲名、領取數量與各款式的發放統計，供你
+    管理發放、限量庫存與查看戰報。你可以隨時提前結束發放，但觀眾已領取
+    的卡片會保存在觀眾自己的裝置上，無法收回。
+
+    發卡服務的保存期限如下：卡面圖檔存放於不公開的儲存空間，於上傳約 4 天
+    後自動刪除；資料庫中的卡片內容於原定領取截止約 1 天後清除；曲名與領取
+    數量統計於約 30 天後清除。提前結束發放會使領取連結失效，但不會立即刪除
+    圖檔與卡片內容，兩者仍依上述期限清除。你的 Twitch 使用者編號、發放的
+    建立與截止時間、發放的暫停狀態，以及立繪卡池各款式的限量與已發數量會
+    持續保留，不會自動刪除，用於防止同一張卡重複發放、維持停止發放的設定
+    及接續限量編號；這些紀錄不含立繪、卡面圖檔或簽名。
+
+    觀眾領取時，發卡服務會處理其來源 IP 位址，以及 Cloudflare 的機器人
+    驗證結果，用於防止重複或大量領取；資料庫只保存以金鑰轉換後的代碼，
+    不保存原始 IP 位址。觀眾在聊天室或以點數秀卡時，本軟體會將秀卡碼與
+    排隊、演出的結果傳回發卡服務，不傳送觀眾的 Twitch 名稱或聊天內容。
+
+    不使用發卡與秀卡功能時，本項所述的資料不會傳送。
 
 八、更新、測試版與服務變更
 
@@ -944,6 +975,52 @@ holder's signature and file hashes. If verification fails, the download is
 interrupted, the connection times out, or no connection can be made, the
 Software always starts normally on the existing version, applies nothing,
 and no other feature is affected.
+
+7.11 From this version (2.6.0): performance collectible cards are stored only
+on your computer by default. Only after you link a Twitch account for card
+drops and press the button to publish a drop yourself does the Software send
+the cards in that drop to a Cloudflare-hosted card service controlled by the
+rights holder, where viewers who have the link or QR code can claim them.
+
+A drop sends: the song title, singer, score, grade and score details, the
+time of the performance, your typed and handwritten signatures, and the
+finished card images (including the portrait you placed on the card; for a
+portrait pool, the finished cards for every portrait in the pool, including
+hidden ones). Original portrait files, recordings, lyrics, playlists, and
+file paths on your computer are not sent. Use only portraits and signatures
+you are entitled to publish.
+
+To confirm who is publishing, the Software sends your Twitch access token
+for card drops. The token is used only to verify you with Twitch and is not
+written to the card database. The card service stores your Twitch user ID,
+when each drop was created and ends, the song title, the number of claims,
+and issue counts for each design, so that you can manage drops and limited
+stock and view reports. You can end a drop early at any time, but cards
+viewers have already claimed are kept on their own devices and cannot be
+recalled.
+
+The card service keeps data as follows. Card images are kept in private
+storage and are deleted automatically about 4 days after upload. Card contents
+in the database are cleared about 1 day after the drop's original end time.
+Song title and claim statistics are cleared after about 30 days. Ending a drop
+early disables its claim link but does not immediately delete the images or
+card contents, which are still cleared on the schedule above. Your Twitch user
+ID, when each drop was created and ends, whether your drops are paused, and
+the limit and issued count for each design in a portrait pool are kept and are
+not deleted automatically. They are used to prevent the same card from being
+published twice, to keep drops stopped when you stop them, and to continue
+limited numbering. These records do not contain portraits, card images, or
+signatures.
+
+When a viewer claims a card, the card service processes the source IP address
+and the result of a Cloudflare bot check to prevent repeated or bulk claims.
+The database keeps only a keyed code derived from the address, not the
+original address. When a viewer shows a card through chat or channel points,
+the Software sends the show code and the queue or display result back to the
+card service. It does not send the viewer's Twitch name or chat messages.
+
+If you do not use card drops or card shows, nothing described in this item is
+sent.
 
 8. UPDATES, PRE-RELEASES, AND SERVICE CHANGES
 

@@ -152,7 +152,7 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     const { session, item } = active;
     active = null;
     stop(session);
-    if (requeue) queue.unshift(item);
+    if (requeue && !item.signal?.aborted) queue.unshift(item);
     else {
       if (success) {
         seen.add(item.mint);
@@ -314,6 +314,7 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     const fail = why => { outcome(ref, why === 'shown' ? 'repeated' : why); return reject(why); };
     try {
       const card = await redeem(code, settings.minGrade);
+      if (input.signal?.aborted) return fail('removed');
       if (revision !== version || gate(input)) return fail('changed');
       const s = card?.spec;
       if (s?.source !== 'audience' || s.sample !== false || !/^[a-f0-9]{32}$/.test(s.mintId)
@@ -322,7 +323,7 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
       // Once admitted the proof has already been consumed. Long songs do not expire tickets.
       const viewer = viewerKey(input);
       users.set(viewer, now() + settings.personalSeconds * 1000);
-      queue.push({ ...ref, id: randomUUID(), mint: s.mintId, card, viewer, source: input.source, settle: input.settle,
+      queue.push({ ...ref, id: randomUUID(), mint: s.mintId, card, viewer, source: input.source, settle: input.settle, signal: input.signal,
         displayName: String(input.displayName || '').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, '').slice(0,40),
         song: s.song, grade: s.grade, approved: !settings.confirm });
       outcome(ref, settings.confirm ? 'approval' : playing() ? 'singing' : !online() ? 'offline' : 'queued', queue.length);
@@ -338,6 +339,18 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     sessionStart: () => stream() || null,
     matchesChannel: id => owner() === 'twitch:' + id,
     settings: () => ({ ...settings }), snapshot, update, action, submit, tick,
+    cancelUnshown(signal) {
+      if (!signal?.aborted) return;
+      if (active?.item.signal === signal) {
+        if (active.visible) return; // Don't interrupt an already visible performance or rewrite its history.
+        finish(false);
+      } else {
+        const i = queue.findIndex(item => item.signal === signal);
+        if (i < 0) return;
+        settle(queue.splice(i,1)[0], false);
+      }
+      tick();
+    },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     host(id, busy) { if (busy) hosts.add(id); else hosts.delete(id); tick(); },
     result() { after = Math.max(after, now() + 4000); tick(); },

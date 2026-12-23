@@ -14,7 +14,8 @@ const places={
  studio:'白境錄音棚',
  vermilion:'朱弦劇場',
  glacier:'冰川光譜',
- tidal:'月蝕潮汐'
+ tidal:'月蝕潮汐',
+ noel:'星夜聖誕'
 };
 // Backward-compatibility alias map for old bookmarks / saved localStorage packs.
 const LEGACY_STAGE_ALIAS={
@@ -22,7 +23,7 @@ const LEGACY_STAGE_ALIAS={
  jazz:'nocturne',platform:'nocturne',drive:'foundry',metro:'foundry',
  sakura:'kagura',bamboo:'kagura',festival:'kagura',
  sail:'lumen',ruin:'shore',pier:'shore',
- winter:'abyss',orrery:'pocket'
+ winter:'abyss',orrery:'pocket',christmas:'noel',xmas:'noel',santa:'noel',holly:'noel'
 };
 function interpret(w,input,choice='tour'){
  const F=w.features,words=input.lyrics.map(l=>l.text).join(' '),r=dice(w.seed^0xa725e2);
@@ -41,7 +42,8 @@ function interpret(w,input,choice='tour'){
    foundry:.85*F.fire+.74*w.pulse+.64*F.pulse+.56*F.road+.42*F.city+(/搖滾|燃|烈火|狂|爆|鋼|rock|fire|inferno|steel|bars/i.test(titleAll)?.95:0),
    abyss:.92*F.sea+.78*F.frost+.64*F.wet+.52*F.lost+.46*F.dream+(/深海|鯨|海底|沉|星海|雪|冰|abyss|whale|ocean|deep/i.test(titleAll)?1.05:0),
    pocket:.96*F.sky+.58*F.time+.56*F.room+.42*F.dream+.34*F.love+(/宇宙|銀河|唱片|房間|書桌|星|cosmos|star|pocket|galaxy/i.test(titleAll)?.95:0),
-   tidal:.54*F.moon+.49*F.sea+.37*F.night+.44*w.pulse+.35*F.pulse+(/月蝕|月食|潮汐|引力|満ち潮|波形|eclipse|tidal|gravity/i.test(titleAll)?1.8:0)
+   tidal:.54*F.moon+.49*F.sea+.37*F.night+.44*w.pulse+.35*F.pulse+(/月蝕|月食|潮汐|引力|満ち潮|波形|eclipse|tidal|gravity/i.test(titleAll)?1.8:0),
+   noel:.62*F.frost+.52*F.night+.46*F.love+.38*F.dream+(/聖誕|圣诞|平安夜|聖夜|圣夜|聖誕節|圣诞节|雪夜|鈴鐺|铃铛|christmas|xmas|noel|jingle|silent night|holy night/i.test(titleAll)?2.1:0)
  };
  const order=Object.keys(scores).map(k=>[k,scores[k]+.38*r()]).sort((a,b)=>b[1]-a[1]);
  const scene=(mapped!=='tour'&&places[mapped])?mapped:order[0][0];
@@ -60,7 +62,8 @@ function interpret(w,input,choice='tour'){
    lumen:[209,286,.19,.31,.016,'fan','',[],'motes'],
    foundry:[13,38,.85,.88,.033,'fan','',[],'ember'],
    abyss:[205,174,.84,.09,.014,'terrace','',[],'motes'],
-   pocket:[34,158,.28,.83,.016,'club','',[],'motes']
+   pocket:[34,158,.28,.83,.016,'club','',[],'motes'],
+   noel:[222,38,.95,.68,.024,'fan','',[],'snow']
  }[scene]||[231,185,.97,.29,.03,'fan','',[],'motes'];
  const [h,a,n,heat,wet,path,axis,parts,weather]=config;
  const traits=w.parts.filter(p=>!parts.includes(p)&&!['spires','arches','boughs','panes','beacons','orbits','rigging','clock','lights'].includes(p));

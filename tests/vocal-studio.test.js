@@ -186,7 +186,7 @@ test('deleting a personal preset preserves the pending per-song choice rather th
     }
     let job;
     const ctx={el,Option,document:{createDocumentFragment:group,createElement:group},profiles:rows.slice(),scenes:m,lib,
-      current:rows[remove],selected:remove,live:lib.create('singing'),draft:null,tones:presets.list.map(p=>lib.create(p.id)),
+      current:rows[remove],selected:remove,live:lib.create('singing'),draft:null,slot:'a',appliedScope:'global',tones:presets.list.map(p=>lib.create(p.id)),
       vx:(k,s,v)=>s.replace(/\{(\w+)\}/g,(_,n)=>v?.[n]??''),notice(){},run:fn=>job=Promise.resolve().then(fn),
       queueScene(){},storeKey:'profiles',localStorage:{setItem(k,v){if(fail)throw Error('write failed');storage.setItem(k,v);}}};
     require('node:vm').runInNewContext([
@@ -454,7 +454,7 @@ test('a simple live knob released after an automatic role change cannot detach t
     let current=scenes.snapshot().profile, live=current, draft=null, slot='a', audition='', selected=-1;
     let running=false,temporary=false,preview=false,busy=false,listening=false,exclusive=null,held=false;
     let pendingScene=false,sceneFailed=false,appliedScope=scenes.snapshot().scope,work=Promise.resolve(),calls=0;
-    const monitor={},controls={},localLabels=[],hints={space:()=>''},playingTake=()=>false,recovery={};
+    const monitor={},controls={},localLabels=[],hints={space:()=>''},playingTake=()=>false,recovery={},remember=()=>{};
     const vx=(k,msg)=>msg,notice=s=>notices.push(s),editInterrupted=()=>vx('scene.interrupted','音色剛切換，請在新音色上重新調整。');
     const resetCalibration=()=>{},render=()=>{},paintScene=()=>{},queueScene=()=>{pendingScene=true;};
     const run=fn=>{++calls;busy=true;return work=Promise.resolve(fn()).finally(()=>{busy=false;});};

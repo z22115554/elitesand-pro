@@ -163,6 +163,8 @@ module.exports = {
   async handleRewardRedemptionUpdate(redemptionEvent) {
     const status = String(redemptionEvent?.status || '').toUpperCase();
     if (status !== 'CANCELED' && status !== 'FULFILLED') return;
+    if (status === 'CANCELED' && this.onCardRedemptionCanceled &&
+        await this.runInterceptor(this.onCardRedemptionCanceled, '秀卡點數取消', redemptionEvent)) return;
     const redemptionId = String(redemptionEvent.id || '');
     const request = redemptionId
       ? [...this.pendingRequests.values()].find((item) => item.rewardRedemption?.id === redemptionId) : null;

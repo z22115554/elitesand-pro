@@ -13,6 +13,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const { loadJizura, fakeLayer, ROOT } = require('./helpers/jizura-vm');
+require('./helpers/isolated-data').isolateThisProcess();
 
 const AUDIT = require('./fixtures/jizura-backlayer-audit.json');
 const EXPOSE = ['BACK_BG', 'planBackgrounds', 'backgroundsAt', 'buildPlan', 'OPTIN_HORROR', 'OPTIN_HEAVY', 'OPTIN_LARGE'];

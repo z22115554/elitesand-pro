@@ -71,7 +71,12 @@ const CentreScreens=(()=>{
      const m=(a+b)/2,w=(b-a)/2,s=top-(w>1?.95:.86),pts=[[a,-Y],[b,-Y]];
      for(let i=0;i<=12;i++)pts.push([b-w*i/12,s+(top-s)*Math.sin(i/12*Math.PI/2)]);
      for(let i=11;i>=0;i--)pts.push([a+w*i/12,s+(top-s)*Math.sin(i/12*Math.PI/2)]);
-     return pts}),legs:[4.55]})
+     return pts}),legs:[4.55]}),
+   // A palace window with its shutters open, snow lying along the top.
+   casement:()=>{
+     const base=-Y+.1,wing=line([2.86,base],[5.16,base],[5.16,-.2],...arc(2.86,-.2,2.3,1.72,0,90,16).slice(1));
+     return {panels:[line([-2.7,base],[2.7,base],...arc(0,.72,2.7,1.3,0,180,36)),...mirror([wing])],legs:[4.64],bezel:.07,snow:true}
+   }
  };
  // The height span of an outline on one vertical line.
  function span(points,x){
@@ -182,6 +187,21 @@ const CentreScreens=(()=>{
        const a=Math.PI*(.02+.96*i/def.ribs),x=4.78*cos(a)*.945,y=-1.86+3.62*Math.pow(sin(a),.62)*.945,p=[];
        for(let j=0;j<=5;j++){const k=.82+.18*j/5,qx=x*k,qy=-1.86+(y+1.86)*k;p.push(V(qx,qy,bow(qx)+.012))}
        add(new T.TubeGeometry(new T.CatmullRomCurve3(p),8,.011,5,false),flute).renderOrder=1
+     }
+   }
+   if(def.snow){
+     // It settles on the level part of each frame and thins out where it is steep.
+     const white=new T.MeshPhongMaterial({color:0xdfe8f8,emissive:0x46587c,specular:0x8090b0,shininess:12,fog:false,side:T.DoubleSide});
+     for(const [k,points] of def.panels.entries()){
+       const xs=points.map(p=>p[0]),l=Math.min(...xs)-.03,r=Math.max(...xs)+.03,n=Math.ceil((r-l)/.05),m=8,pos=[],idx=[];
+       const top=x=>span(points,clamp(x,l+.031,r-.031))[1];
+       for(let i=0;i<=n;i++){
+         const x=l+(r-l)*i/n,slope=abs(top(x+.05)-top(x-.05))/.1,end=Math.sqrt(clamp(Math.min(x-l,r-x)/.12));
+         const h=(.128+.030*sin(x*3.1+k*2)+.014*sin(x*8.3+k))*clamp(1.45-.8*slope)*end+.002;
+         for(let j=0;j<=m;j++){const a=Math.PI*j/m;pos.push(x,top(x)+bezel*Math.sqrt(1+Math.min(4,slope*slope))-.012+h*sin(a),bow(x)-.010+(.075+.30*h)*cos(a))}
+         if(i)for(let j=0;j<m;j++){const p=(i-1)*(m+1)+j,q=p+m+1;idx.push(p,p+1,q,q,p+1,q+1)}
+       }
+       const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();add(g,white)
      }
    }
    if(def.knobs)for(const s of [-1,1]){

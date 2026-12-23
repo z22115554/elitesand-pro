@@ -134,7 +134,10 @@ function verifyLiveStage(files, resources, readAsar) {
 if (require.main === module) {
   const [appStage, toolsStage, sourcemapOut] = process.argv.slice(2);
   const root = path.resolve(__dirname, '..');
-  if (appStage === '--check-native') nativeFiles(root);
+  if (appStage === '--check-native') {
+    nativeFiles(root);
+    require('./vocal-package').requireVocalSources(root);
+  }
   else {
     const count = stageLiveStage(root, appStage, toolsStage, sourcemapOut);
     console.log('Staged Live Stage: ' + count + ' app files and ' + NATIVE.length + ' native helpers');

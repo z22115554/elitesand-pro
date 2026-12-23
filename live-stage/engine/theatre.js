@@ -211,7 +211,7 @@ function buildScenery(){
 const decks={
  aurora:[0,0,0,23],philharmonic:[1,0,0,25],shore:[1,0,0,18],
  nocturne:[1,0,0,16],kagura:[1,0,0,21],lumen:[0,0,0,29],
- foundry:[0,0,0,22],abyss:[0,0,0,22],pocket:[0,0,0,20]
+ foundry:[0,0,0,22],abyss:[0,0,0,22],pocket:[0,0,0,20],noel:[1,0,0,22]
 };
 const floorLighting={};
 const indoorVenues=new Set(['philharmonic','nocturne','foundry','abyss','pocket']);
@@ -277,7 +277,7 @@ function computeBeamFlare(){
 const stageClearance={
  studio:[9,12,15],vermilion:[6.9,10.1,15],glacier:[7.45,8.1,15],tidal:[6.34,9.28,20.1],
  nocturne:[5.96,7.54,14],kagura:[4.22,4.75,14],lumen:[5.48,7.23,13.87],
- foundry:[7.61,8.1,15],abyss:[8.4,8.2,15],pocket:[6.3,6.75,14]
+ foundry:[7.61,8.1,15],abyss:[8.4,8.2,15],pocket:[6.3,6.75,14],noel:[7.4,9.8,15.5]
 };
 const venueMargin=.96;
 function cameraInVenue(pose,scene){
@@ -296,7 +296,7 @@ function cameraInVenue(pose,scene){
 // Trace the reflected view ray into the billboard on polished decks. A
 // feathered footprint and increasing roughness keep the image in the floor.
 const _deckScale=V();
-const glossVenueSet=new Set(['philharmonic','glacier','lumen','tidal','aurora']);
+const glossVenueSet=new Set(['philharmonic','glacier','lumen','tidal','aurora','noel']);
 function polishedDeck(){
  const inverse={value:new T.Matrix4()},strength={value:0};
  const shadowAlpha={value:0},shadowDir={value:new T.Vector2(0,-1)},shadowYaw={value:new T.Vector2(1,0)},shadowLen={value:.75};
@@ -560,7 +560,7 @@ function renderStage(t,a,keyOnly){
  // The indoor TIDAL truss has an open back. Keep the same dark cyclorama
  // as the venue preview instead of projecting an outdoor horizon above it.
  let backdrop;
- if(world.scene==='tidal'){
+ if(world.scene==='tidal'||world.scene==='noel'){ // noel closes the view with its own sky dome
    renderer.setClearColor(0x030516,1);renderer.clear();renderer.setClearColor(0,0)
  }else{
    renderer.clear();backdrop=water(image,waterArgs,singlePass)

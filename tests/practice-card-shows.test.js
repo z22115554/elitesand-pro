@@ -258,9 +258,10 @@ function sourceHandoff(t) {
     if (data.type === 'card-show' && data.message.kind === 'stop') stops.push(data.message.session);
   } }) };
   const ctx = {playState:{}};
+  const local = {get:()=>({id:'fixture',spec:{score:98}}),showCard:x=>x,summary:()=>({settings:{obs:true}})};
   const shows = attachShows(io, ctx, {
     owner: () => 'twitch:42', redeem: async () => { state.redemptions++; return card('1'); },
-  }, () => ({ showCard:x=>x, summary:()=>({settings:{}}) }), deps =>
+  }, () => local, deps =>
     createCardShows({ ...deps, initial:{enabled:true,confirm:false,trigger:'both'},
       now:()=>state.now, schedule:()=>null, cancel() {} }));
   t.after(()=>shows.dispose());
@@ -269,7 +270,7 @@ function sourceHandoff(t) {
     if (message.kind === 'present') this.visible.push(message.session);
   } });
   const submit = () => shows.submit(request('1', {source:'points',settle:ok=>settled.push(ok)}));
-  return { shows, state, stops, settled, source, submit, ctx };
+  return { shows, state, stops, settled, source, submit, ctx, io, local };
 }
 
 for (const newFirst of [false,true]) test('one unshown request survives OBS replacement; newcomer first: '+newFirst, async t => {
@@ -528,5 +529,56 @@ test('hide invalidates both first and late OBS acknowledgments; paid card can fi
     fresh.ack(null,true); assert.equal(a.visible.at(-1),fresh.session);
     state.now+=7000; shows.tick(); await Promise.resolve();
     assert.deepEqual(settled,[true]); assert.equal(state.redemptions,1);
+  }
+});
+
+test('a host presentation releases the audience stage when its last original OBS source leaves', async t=>{
+  for (const order of ['new-first','old-first','offline-start','two-originals','local-theatre','layout-test']) {
+    const f=sourceHandoff(t), {shows,state,source,submit,io,local}=f;
+    const a=source(), b=source(), c=source();
+    const room=new Set(), delivered=new Map([[a,[]],[b,[]],[c,[]]]);
+    const originalTo=io.to;
+    io.to=key=>({emit(e,data){
+      originalTo(key).emit(e,data);
+      if(key===require('../server/services/practice-overlay').ROOM && data.type==='card-show')
+        for(const s of room) delivered.get(s).push(data.message);
+    }});
+    const connect=s=>{room.add(s);shows.connect(s);}, disconnect=s=>{room.delete(s);shows.disconnect(s);};
+    const panel=Object.assign(new EventEmitter(),{id:'host',clientType:'controller'});
+    registerPracticeCards(io,panel,()=>local,shows);
+    if(order!=='offline-start')connect(a);
+    if(order==='two-originals')connect(c);
+    const session='host-manual';
+    const ended=[];
+    panel.on('practice-card:layout-ended',s=>ended.push(s));
+    if(order==='local-theatre') panel.emit('practice-card:host-busy',true);
+    if(order==='layout-test') panel.emit('practice-card:layout-test',{session,spec:{sample:true,score:98,stats:[98,98,98]}},r=>assert.equal(r.data,'sent'));
+    else panel.emit('practice-card:relay',{kind:'start',session,id:'fixture',play:false});
+    assert.equal(delivered.get(a).some(m=>m.kind==='start'&&m.session===session),order!=='offline-start');
+    assert.equal((await submit()).ok,true);
+    if(['new-first','two-originals','local-theatre','layout-test'].includes(order))connect(b);
+    if(order!=='offline-start')disconnect(a);
+    if(order==='two-originals'){
+      state.now+=60000;shows.tick();
+      assert.equal(shows.snapshot().reason,'host','keep the show while a real recipient remains');
+      assert.deepEqual(c.starts,[]);assert.deepEqual(b.starts,[]);
+      disconnect(c);
+    }
+    if(order==='old-first'||order==='offline-start')connect(b);
+    shows.disconnect(a); // repeated departure cannot consume a viewer or create a new show
+    if(order==='local-theatre'){
+      state.now+=60000;shows.tick();assert.equal(shows.snapshot().reason,'host');
+      assert.equal(b.starts.length,0,'an independent local performance still owns its own hold');
+      panel.emit('practice-card:host-busy',false);
+    }
+    if(!b.starts.length){state.now+=2001;shows.tick();}
+    assert.equal(delivered.get(b).some(m=>m.kind==='start'&&m.session===session),false,'no old host replay');
+    assert.deepEqual(ended,order==='layout-test'?[session]:[]);
+    assert.equal(b.starts.length,1,order);
+    const viewer=b.starts[0];assert.notEqual(viewer.session,session);
+    assert.equal(state.redemptions,1); assert.deepEqual(f.settled,[]);
+    viewer.ack(null,true); state.now+=7000;shows.tick();await Promise.resolve();
+    assert.deepEqual(f.settled,[true]);assert.equal(shows.countShows(0,state.now+1),1);
+    assert.equal(f.stops.filter(x=>x===session).length,order==='offline-start'?0:1);
   }
 });

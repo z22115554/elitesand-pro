@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+require('./helpers/isolated-data').isolateThisProcess();
 const crypto = require('node:crypto');
 const { test } = require('node:test');
 

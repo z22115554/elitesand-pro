@@ -135,6 +135,26 @@ const STAGE_PROFILES={
      {name:'爵士暖燈散景',v:[2.4,2.8,24,-6,5.4,0,0],target:[2.6,2.6,-4.8],focus:2.0,bokeh:true}
    ]
  },
+ noel:{
+   wallDefault:false,
+   wallPos:{y:3.02,z:-5.2},
+   screen:{shape:'casement',cover:.52},
+   // Both pairs hang from the ironwork arch at z=-2.9: the steel lines end inside its lattice.
+   sides:{finish:'gold',narrow:[4,2.75,-2.82,.16,1.06,8.42],wide:[6.5,2.65,-2.82,.16,1.06,7.92]},
+   floorSafe:[{minX:-2.6,maxX:2.6,minZ:-2.2,maxZ:2.4}],
+   // Both flights curl away from the deck. Two boxes per side follow the curve.
+   obstacles:[
+     {name:'stairFootL',min:[-8.4,0,-7],max:[-5.2,3,-4.5]},{name:'stairFootR',min:[5.2,0,-7],max:[8.4,3,-4.5]},
+     {name:'stairHeadL',min:[-6.7,0,-9.8],max:[-3.2,4.2,-6.5]},{name:'stairHeadR',min:[3.2,0,-9.8],max:[6.7,4.2,-6.5]},
+     {name:'terrace',min:[-3.6,0,-14.2],max:[3.6,3.4,-7.4]},
+     {name:'tree',min:[-2.3,2.4,-13.3],max:[2.3,9.4,-8.9]}
+   ],
+   emptyViews:[
+     {name:'聖誕樹與雪夜露台',v:[5.4,4.6,14,5,8.6,0,0],target:[0,5.1,-10.6],focus:8.6},
+     {name:'冬宮暖窗與拱架',v:[6.6,4.0,-44,5,9.4,0,0],target:[8.4,4.3,-6.4],focus:9.4},
+     {name:'階梯燈籠散景',v:[1.9,2.0,-18,5,3.6,0,0],target:[6.2,1.8,-4.9],focus:3.6,bokeh:true}
+   ]
+ },
  kagura:{
    wallDefault:false,
    wallPos:{y:2.9,z:-4.4,s:.76},
@@ -672,7 +692,8 @@ const downstagePorts={
  abyss:    [[1.56,-.0005,.20],[3.22,-.0005,1]],
  nocturne: [[1.58,0,.22]],
  philharmonic:[[1.56,-.0045,.33]],
- pocket:   [[1.78,-.058,.22]] // vinyl surface, below the raised centre label
+ pocket:   [[1.78,-.058,.22]], // vinyl surface, below the raised centre label
+ noel:     [[1.52,0,.22],[3.10,0,.96]]
 };
 function stageBurstSeconds(kind){
  if(kind==='spark')return clamp(8*Math.max(.26,track.beat||.5),2.6,3.8);
