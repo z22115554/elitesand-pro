@@ -1017,6 +1017,145 @@ test('程式開著時音檔被刪／放回：伺服器只回報變了的那幾�
   assert.equal(m.state.playlist[1].audioMissing, undefined);
 });
 
+// Drive the real presence watcher and lookup with a real temporary directory,
+// but deliver watch events/timers deterministically and inject directory I/O errors only.
+function presenceReadFaultFixture(t, playlist) {
+  const media = fs.mkdtempSync(path.join(root, 'presence-read-'));
+  t.after(() => fs.rmSync(media, { recursive: true, force: true }));
+  const playState = { playlist };
+  let watch, scanError, reads = 0, nextTimer = 0;
+  const timers = new Map(), events = [], warnings = [];
+  const fsImpl = {
+    ...fs,
+    readdirSync(dir, ...args) {
+      if (dir !== media) return fs.readdirSync(dir, ...args);
+      reads++;
+      if (scanError) throw Object.assign(new Error('synthetic private local path ' + media), { code: scanError });
+      return fs.readdirSync(dir, ...args);
+    },
+    watch(dir, options, onChange) {
+      assert.equal(dir, media);
+      assert.equal(options.persistent, false);
+      watch = onChange;
+      return { on() {}, close() { watch = null; } };
+    },
+  };
+  const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+  const cut = (src, start, end) => {
+    const i = src.indexOf(start), j = src.indexOf(end, i + start.length);
+    assert.ok(i >= 0 && j > i);
+    return src.slice(i, j);
+  };
+  const libSrc = read('server/services/library-store.js');
+  const localLookup = vm.runInNewContext([
+    libSrc.match(/^const AUDIO_SNAPSHOT_TTL_MS = .*;$/m)[0],
+    libSrc.match(/^let _audioSnapshot = .*;$/m)[0],
+    cut(libSrc, 'function getAudioExistsLookup(', '/** 判斷某本機音檔是否仍存在'),
+    '({ getAudioExistsLookup, resetAudioStatusCache })',
+  ].join('\n'), { fs: fsImpl, DOWNLOADS_DIR: media });
+  const watcher = vm.runInNewContext([
+    cut(read('server/services/audio-restore.js'), 'const PRESENCE_DEBOUNCE_MS', 'module.exports ='),
+    '({ startPresenceWatch, stopPresenceWatch })',
+  ].join('\n'), {
+    fs: fsImpl, downloadsDir: media,
+    libraryStore: { ...localLookup, audioStatus: libraryStore.audioStatus, getLibrarySummary: () => ['inert summary'] },
+    deps: { io: {}, playState }, log: { warn: (s) => warnings.push(s), info() {} },
+    emitToControlClients: (_io, event, payload) => events.push([event, JSON.parse(JSON.stringify(payload))]),
+    setTimeout(fn, duration) { assert.equal(duration, 800); timers.set(++nextTimer, fn); return nextTimer; },
+    clearTimeout(id) { timers.delete(id); },
+  });
+  t.after(() => watcher.stopPresenceWatch());
+  return {
+    media, events, warnings, playState, watcher,
+    put: (file) => fs.writeFileSync(path.join(media, file), 'fixture only'),
+    remove: (file) => fs.unlinkSync(path.join(media, file)),
+    fault: (code = null) => { scanError = code; },
+    fire(event = 'change', filename = null) {
+      const before = reads;
+      watch(event, filename);
+      assert.equal(timers.size, 1);
+      while (timers.size) {
+        const [id, fn] = timers.entries().next().value;
+        timers.delete(id); fn();
+      }
+      assert.equal(reads - before, 1, 'exactly one directory read per existing watcher check');
+    },
+    take: () => events.splice(0),
+  };
+}
+
+for (const code of ['EIO', 'EACCES', 'EBUSY']) {
+  test('音檔目錄暫時讀不到不觸發直播缺檔或重抓：' + code, async (t) => {
+    const A = { ...ytTrack('aaaaaaaaaa1', 'A', 'entry-A'), filename: 'a.wav' };
+    const B = { ...ytTrack('bbbbbbbbbb2', 'B', 'entry-B'), filename: 'b.wav' };
+    delete A.audioMissing; delete B.audioMissing;
+    const f = presenceReadFaultFixture(t, [A, B, { ...A, entryId: 'encore-A' }]);
+    f.put(A.filename); f.put(B.filename);
+    f.watcher.startPresenceWatch();
+
+    const panel = loadPanelModule({ playlist: [A, B].map((row) => ({ ...row })), importImpl: () => deferred().promise });
+    f.fault(code);
+    f.fire('rename', 'ordinary unrelated change.wav');
+    f.fire('change', 'second ordinary change.wav');
+    for (const [event, payload] of f.events) {
+      if (event === 'playlist:audio-status') panel.socket[event].forEach((fn) => fn(payload));
+    }
+    // Mirrors the real playTrack guard; if falsely marked missing it sends the
+    // next-song attempt through the real missing-audio auto recovery flow.
+    if (panel.state.playlist[0].audioMissing) panel.api.onPlayMissing(0, true, { auto: true });
+    await tick();
+    assert.equal(panel.imports.length, 0, 'a still readable song must not enter the auto restore queue');
+    assert.deepEqual(f.take(), [], 'neither playlist nor Library gets a false missing update');
+    assert.equal(f.warnings.length, 1);
+    assert.match(f.warnings[0], /AUDIO_PRESENCE_READ_FAILED/);
+    assert.ok(!f.warnings[0].includes(f.media));
+    assert.equal(fs.readFileSync(path.join(f.media, 'a.wav'), 'utf8'), 'fixture only');
+
+    f.fault();
+    f.fire();
+    assert.deepEqual(f.take(), [], 'recovered read is not a phantom restore');
+    f.remove('a.wav');
+    f.fire('rename', 'a.wav');
+    assert.deepEqual(f.take(), [
+      ['playlist:audio-status', { tracks: [{ id: A.id, audioMissing: true, audioRecovery: 'redownload' }] }],
+      ['library:list', ['inert summary']],
+    ]);
+    f.put('a.wav');
+    f.fire('rename', 'a.wav');
+    assert.deepEqual(f.take()[0], ['playlist:audio-status', { tracks: [{ id: A.id, audioMissing: false }] }]);
+
+    f.fault(code);
+    f.fire();
+    assert.equal(f.warnings.length, 2, 'a new intermittent failure after recovery can be logged once');
+  });
+}
+
+test('目錄確實消失仍報遺失，重掛與新排入歌曲仍會得到正確狀態', (t) => {
+  const A = { id: 'local-watch-a', filename: 'a.wav', source: 'local' };
+  const B = { id: 'local-watch-b', filename: 'b.wav', source: 'local' };
+  const f = presenceReadFaultFixture(t, [A]);
+  f.put(A.filename);
+  f.watcher.startPresenceWatch();
+  const offline = f.media + '-offline';
+  fs.renameSync(f.media, offline);
+  try {
+    f.fire('rename', null); // actual native ENOENT from real temporary path
+    assert.deepEqual(f.take(), [
+      ['playlist:audio-status', { tracks: [{ id: A.id, audioMissing: true, audioRecovery: 'reimport' }] }],
+      ['library:list', ['inert summary']],
+    ]);
+    assert.deepEqual(f.warnings, []);
+  } finally { fs.renameSync(offline, f.media); }
+
+  f.put(B.filename);
+  f.playState.playlist.push(B);
+  f.fire('rename', 'b.wav');
+  assert.deepEqual(f.take()[0], ['playlist:audio-status', { tracks: [{ id: A.id, audioMissing: false }] }]);
+  f.remove('b.wav');
+  f.fire('rename', 'b.wav');
+  assert.deepEqual(f.take()[0], ['playlist:audio-status', { tracks: [{ id: B.id, audioMissing: true, audioRecovery: 'reimport' }] }]);
+});
+
 test('沒有線索的舊歌也會走「重新匯入」：提示不可以斷定「是你自己匯入的」', () => {
   const i18n = require('../public/js/i18n');
   for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {

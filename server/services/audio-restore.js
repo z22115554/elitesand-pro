@@ -211,6 +211,7 @@ function applyRestoredAudio(trackId, { filename, duration = 0, loudnessLufs, pre
 const PRESENCE_DEBOUNCE_MS = 800;
 let presenceWatcher = null;
 let presenceTimer = null;
+let presenceReadUnavailable = false;
 let presenceKnown = new Map(); // track id -> 'ok' | 'missing:<recovery>'
 
 function presenceKey(status) {
@@ -241,8 +242,22 @@ function collectPresenceChanges(exists) {
 function checkPresence() {
   presenceTimer = null;
   try {
+    let files = [];
+    try {
+      files = fs.readdirSync(downloadsDir);
+    } catch (error) {
+      // A failed listing is not evidence that every song disappeared.
+      // Keep the last published state until a subsequent watcher event.
+      if (typeof error?.code === 'string' && error.code !== 'ENOENT') {
+        if (!presenceReadUnavailable) log.warn('暫時無法檢查音檔資料夾 [AUDIO_PRESENCE_READ_FAILED]');
+        presenceReadUnavailable = true;
+        return;
+      }
+    }
+    presenceReadUnavailable = false;
     libraryStore.resetAudioStatusCache(); // 目錄剛變過，不能用 1 秒內的舊快照
-    const changed = collectPresenceChanges();
+    const exists = libraryStore.getAudioExistsLookup({ readDirectory: () => files });
+    const changed = collectPresenceChanges(exists);
     if (!changed.length || !deps || !deps.io) return;
     emitToControlClients(deps.io, 'playlist:audio-status', { tracks: changed });
     emitToControlClients(deps.io, 'library:list', libraryStore.getLibrarySummary());
@@ -273,6 +288,7 @@ function startPresenceWatch() {
 }
 
 function stopPresenceWatch() {
+  presenceReadUnavailable = false;
   if (presenceTimer) { clearTimeout(presenceTimer); presenceTimer = null; }
   if (presenceWatcher) { try { presenceWatcher.close(); } catch (_) { /* ignore */ } }
   presenceWatcher = null;
