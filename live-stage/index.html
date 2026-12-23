@@ -6,7 +6,19 @@
 <link rel="stylesheet" href="../../../public/css/font-picker.css">
 <title>聲嶼 Live Stage · 導播台</title><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="bank.css"><link rel="stylesheet" href="score.css"><link rel="stylesheet" href="booth.css"><link rel="stylesheet" href="timeline.css"><link rel="stylesheet" href="basic-ui.css"><link rel="stylesheet" href="lyric-controls.css"><link rel="stylesheet" href="fly-desk.css"><link rel="stylesheet" href="desk-media.css">
 <link rel="stylesheet" href="palettes.css"><link rel="stylesheet" href="hotkeys.css"><link rel="stylesheet" href="guide.css">
-<link rel="stylesheet" href="calibration-ui.css"><link rel="stylesheet" href="live-settings.css"><link rel="stylesheet" href="vts-points-ui.css"><link rel="stylesheet" href="stage-language.css"></head>
+<link rel="stylesheet" href="calibration-ui.css"><link rel="stylesheet" href="live-settings.css"><link rel="stylesheet" href="vts-points-ui.css"><link rel="stylesheet" href="stage-language.css">
+<style>
+#deck #wallFocusBtn{margin-left:0;flex:none;font-size:12px;color:var(--paper)}
+#deck #wallFocusBtn[aria-pressed=true]{color:var(--a);border-color:#79632e;background:#322b19}
+#wallMediaBtn{flex:none}
+.wallFieldRow{display:flex;align-items:center;gap:6px}.wallFieldRow select{flex:1;min-width:0}
+.wallFieldRow button{flex:none;padding:4px 9px}
+#wallMediaDialog{width:min(440px,96vw)}
+#wallMediaDialog .wm-grid{display:grid;gap:12px}
+#wallMediaDialog .wm-row{display:grid;gap:6px}
+#wallMediaDialog .wm-row>span,#wallMediaDialog .wm-row>label{font-size:12px;color:var(--dim);margin:0}
+#wallMediaDialog .wm-actions{display:flex;gap:8px;align-items:center;justify-content:space-between}
+</style></head>
 <body data-mode="basic" data-jizura-placement="full" data-jizura-motion="smooth" data-jizura-typography="1" data-jizura-original="1" data-jizura-flair="ornate" data-jizura-parts="extended" data-jizura-flashy="0">
 <header>
  <div class="brand"><span class="stageMark" aria-hidden="true"></span>聲嶼 Live Stage</div>
@@ -23,6 +35,7 @@
    </section>
    <section class="monitor program">
     <div class="strip"><b id="tally">演出預覽</b><span id="pgName"></span><small id="cueName"></small>
+     <button id="wallFocusBtn" class="stripBtn" aria-pressed="false" title="平滑切至大螢幕特寫機位，完整觀看 MV 或即時特寫畫面">大螢幕特寫</button>
      <button id="talkCamera" class="stripBtn" aria-pressed="false" title="切換為固定構圖與柔光，保留播放狀態" disabled>聊天模式</button>
      <button id="full" title="全螢幕輸出" aria-label="全螢幕輸出"><svg viewBox="0 0 20 20"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6"/></svg></button>
     </div>
@@ -88,7 +101,7 @@
    <div class="lever"><label for="bar">T-BAR</label><div id="rail"><div id="handle"></div><input id="bar" type="range" min="0" max="1000" step="1" value="0" aria-label="轉場推桿"></div><output id="percent">0%</output></div>
   </div>
   <div id="keys">
-   <div class="controlTitle"><h2>M/E 1 KEY 與輸出</h2><select id="quickWall" aria-label="背景大螢幕" title="背景大螢幕"></select><button id="ftb">FTB</button></div>
+   <div class="controlTitle"><h2>M/E 1 KEY 與輸出</h2><select id="quickWall" aria-label="背景大螢幕" title="背景大螢幕"></select><button id="wallMediaBtn" title="載入大螢幕影片、圖片或攝影機">媒體</button><button id="ftb">FTB</button></div>
    <div id="keyBusStrip" class="keyBusStrip" aria-label="KEY 1 至 KEY 4 獨立預覽與播出"></div>
    <div class="keyQuickBar">
     <span id="keyEditBadge" class="keyBadge">KEY 1</span>
@@ -180,6 +193,39 @@
 <dialog id="guide" aria-labelledby="guideTitle"></dialog>
 <dialog id="importer"><h2>載入新歌</h2><small>可將音檔和同步歌詞一起拖入，只在本機分析。</small><label for="musicFile">音檔</label><input type="file" id="musicFile" accept="audio/*"><label for="lyricFile">同步歌詞　<small>LRC 或聲嶼 JSON，選填</small></label><input type="file" id="lyricFile" accept=".lrc,.txt,.json"><small id="feedback" role="status">省略歌詞時，依音樂強弱搭景和運鏡。</small><footer><button id="back">回曲庫</button><button id="generate">生成演出</button></footer></dialog><div id="buffer"></div>
 
+<dialog id="wallMediaDialog" aria-labelledby="wallMediaTitle">
+ <div class="heading"><h2 id="wallMediaTitle">大螢幕媒體</h2><button data-close>關閉</button></div>
+ <div class="wm-grid">
+  <p class="liveNote" style="margin:0;font-size:12px">切換背景大螢幕顯示模式、外部媒體或虛擬攝影機</p>
+  <div class="wm-row">
+   <span>顯示模式</span>
+   <div class="seg" id="wmModeSeg" role="group" aria-label="顯示模式">
+    <button type="button" data-wall-mode="auto">跟隨演出</button>
+    <button type="button" data-wall-mode="imag">即時特寫</button>
+    <button type="button" data-wall-mode="media">自訂媒體</button>
+   </div>
+  </div>
+  <div class="wm-row">
+   <span>目前無媒體來源，可載入本機影片、圖片或虛擬攝影機。</span>
+   <div id="wallMediaMount"></div>
+  </div>
+  <div class="wm-row">
+   <span>畫面適應</span>
+   <div class="seg" id="wmFitSeg" role="group" aria-label="畫面適應">
+    <button type="button" data-wall-fit="cover" aria-pressed="true">填滿</button>
+    <button type="button" data-wall-fit="contain" aria-pressed="false">完整</button>
+   </div>
+  </div>
+  <div class="slider">
+   <label for="wmBrightness">螢幕亮度</label>
+   <input type="range" id="wmBrightness" min="20" max="150" step="1" value="100">
+   <output id="wmBrightnessOut">100%</output>
+  </div>
+  <div class="wm-actions">
+   <button type="button" id="wmFocusBtn" aria-pressed="false" title="平滑切至大螢幕特寫機位，完整觀看 MV 或即時特寫畫面">大螢幕特寫</button>
+  </div>
+ </div>
+</dialog>
 <dialog id="livePanel" aria-labelledby="liveTitle">
  <div class="heading"><h2 id="liveTitle">直播設定</h2><span id="liveBusy" role="status"></span><button id="liveDone" autofocus>完成</button></div>
  <div class="liveTabs" role="group" aria-label="設定分類">

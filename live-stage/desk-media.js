@@ -2,7 +2,7 @@
 // Browser-only input deck. Sources live for this session; opening a style pack
 // must never request camera permission, fetch a URL, or persist a local file.
 (() => {
- const slots=new Map([0,1,3,4].map(i=>[i,{index:i}]));
+ const slots=new Map([0,1,3,4,5].map(i=>[i,{index:i}]));
  const el=(tag,cls,text)=>{
    const n=document.createElement(tag);
    if(cls)n.className=cls;
@@ -18,6 +18,11 @@
  const wake=()=>{if(window.ready)invalidate()};
  const busy=()=>[...slots.values()].some(s=>s.current?.node instanceof HTMLVideoElement&&!s.current.node.paused);
  const hasPage=()=>slots.get(3).current?.kind==='page';
+ function meta(i){
+   const s=slots.get(i);if(!s)return null;
+   const r=s.current;
+   return {ready:!!r,loading:!!s.next,kind:r?.kind||'',name:r?.name||'',error:s.error||''}
+ }
  function notify(s){
    sync(s);wake();
    window.dispatchEvent(new CustomEvent('deskmediachange',{detail:{index:s.index,ready:!!s.current}}))
@@ -236,7 +241,7 @@
    const file=el('input');
    file.type='file';file.accept='image/png,image/jpeg,image/webp,video/mp4,video/webm,.m4v';file.hidden=true;
    file.onchange=()=>{fileSource(s,file.files[0]);file.value=''};
-   const pick=btn(i===4?'休息圖／短片':'圖片／短片','載入 PNG、JPEG、WebP、MP4 或透明 WebM',()=>file.click());
+   const pick=btn(i===4?'休息圖／短片':'圖片／短片',i===5?'載入 PNG、JPEG、WebP、MP4 或 WebM 至舞台大螢幕':'載入 PNG、JPEG、WebP、MP4 或 WebM',()=>file.click());
    const cameraRow=el('div','dm-row'),address=el('div','dm-row');
    const stop=btn('移除','停止並釋放這個來源',()=>clear(i));
    const list=el('select');list.setAttribute('aria-label','選擇攝影機');list.add(new Option('預設攝影機',''));
@@ -280,5 +285,6 @@
    sync(s);return root
  }
  window.addEventListener('pagehide',dispose);
- window.DeskMedia={mount,get,busy,clear,restart,dispose,hasPage,syncPage,top,fullscreen}
+ window.addEventListener('beforeunload',dispose);
+ window.DeskMedia={mount,get,meta,busy,clear,restart,dispose,hasPage,syncPage,top,fullscreen}
 })();

@@ -56,6 +56,12 @@ function initFields(){
      widgets[key]=()=>input.value=opts[key]
    }
    area.append(input);$(i<8?'basics':'advanced').append(area)
+   if(key==='wall'){
+     const row=el('div',undefined,'wallFieldRow');
+     const mb=el('button','媒體');mb.type='button';mb.id='basicWallMediaBtn';mb.title='載入大螢幕影片、圖片或攝影機';
+     mb.onclick=()=>openWallMediaDialog();
+     area.replaceChild(row,input);row.append(input,mb)
+   }
  }
  window.StagePalettes?.wire();
  const line=el('div',undefined,'slider'),lab=el('label','疊影濃度'),s=el('input'),out=el('output');
@@ -66,6 +72,7 @@ function initFields(){
 }
 function pref(key,v){
  if(key==='place'&&opts.place!==v)window.ProShow?.release();
+ if(key==='place'&&wallFocus.active&&v==='studio')toggleWallFocus(false);
  if(['light','wall','typeStyle'].includes(key))window.ProShow?.drop(key);
  if(key==='showPalette')window.ProShow?.drop('palette');
  const lastStyle=activeStylePersonality();
@@ -93,6 +100,9 @@ function pref(key,v){
     }
  }
  else {resolveShowWall();plan=schedule();track.options.surface=opts.surface;track.options.bounce=opts.bounce}
+ if(key==='place'&&wallFocus.active&&track?.world?.scene!=='studio'){
+   busRig.set(wallFocus.ch,buildWallFocusRig(audio.currentTime));invalidate()
+ }
  if(bus.mode!=='auto')bus.transition=opts.transition;
  syncControls();invalidate()
 }
@@ -112,6 +122,7 @@ function syncControls(){
    if(studio)select.value='auto';
  }
  $('quickWall').value=opts.wall;
+ syncWallControls();
  for(const k of ['seconds','keySrc','ledSrc','wallSrc','lyricLayout'])$(k).value=opts[k];
  $('opacity').value=opts.opacity;print('alpha',opts.opacity+'%');
  press('led',opts.led);press('dsk',opts.lyrics);
@@ -160,7 +171,14 @@ function updateReadout(t,urgent=false){
  $('handle').style.top=(100-v*100)+'%';$('bar').value=Math.round(v*1000);
  $('bar').setAttribute('aria-valuetext',f);print('percent',f);
  const talk=window.TalkCamera?.active;
- const special=bus.ftb?'黑場':bus.frozen?'定格':talk?'聊天模式':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':bus.transition.toUpperCase())+' '+f:'';
+ if(wallFocus.restore&&!bus.run){
+   const r=wallFocus.restore;wallFocus.restore=null;
+   if(r.rig)busRig.set(r.ch,r.rig);else busRig.delete(r.ch)
+ }
+ if(wallFocus.active&&(bus.mode==='auto'||bus.locked||talk||rescueBust.active||(!bus.run&&bus.pg!==wallFocus.ch))){
+   wallFocus.active=false;wallFocus.prev=null;wallFocus.ch=-1
+ }
+ const special=bus.ftb?'黑場':bus.frozen?'定格':talk?'聊天模式':wallFocus.active?'大螢幕特寫':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':bus.transition.toUpperCase())+' '+f:'';
  const auto=bus.mode==='auto'&&!bus.locked;
  print('activity',special||(auto?(audio.paused?'自動導播':'自動導播中'):bus.mode==='assist'?'半自動':'手動控制'));
  print('pvName',camLabel(bus.pv));
@@ -172,6 +190,8 @@ function updateReadout(t,urgent=false){
  print('tryKey',bus.key?'結束雙重曝光':'試看雙重曝光');
  press('key1',bus.key||bus.autoKey>0);press('macro',bus.key||bus.autoKey>0);press('tryKey',bus.key);
  press('freeze',bus.frozen);press('ftb',bus.ftb);press('lock',bus.locked);
+ if($('wallFocusBtn'))press('wallFocusBtn',wallFocus.active);
+ if($('wmFocusBtn'))press('wmFocusBtn',wallFocus.active);
  press('autoBack',auto);press('take',!!bus.run);
  $('cut').disabled=$('take').disabled=!!bus.run;
  for(const btn of $('fx').children)press(btn,btn.dataset.type===bus.transition);
@@ -215,8 +235,103 @@ function rebuildSources(){
  }
  renameCameras();refreshCamBank();if(initDone){syncRigFields();readLayer();if(typeof rebuildExternalMultiview==='function')rebuildExternalMultiview()}
 }
-function initPanel(){
+ const wallFocus={active:false,ch:-1,prev:null,restore:null};
+ function buildWallFocusRig(t){
+   const wp=typeof stageProfile==='function'?stageProfile().wallPos:{y:3.1,z:-4.6};
+   const ty=wp.y,tz=wp.z+.35,d=8.3,h=6.25;
+   return {
+     name:'大螢幕特寫',choice:'wallFocus',emptyStage:true,stationary:true,
+     target:[0,ty,tz],seconds:18,curve:'smooth',after:'ping',
+     clock:{u:0,dir:1,at:t},
+     keys:[
+       {at:0,v:[h,ty,-1.5,-.8,d,0,0]},
+       {at:500,v:[h*.98,ty,0,-.5,d-.2,0,0]},
+       {at:1000,v:[h,ty,1.5,-.8,d,0,0]}
+     ],
+     edited:false
+   }
+ }
+ function toggleWallFocus(force){
+   const next=typeof force==='boolean'?force:!wallFocus.active;
+   if(next){
+     if(track?.world?.scene==='studio'){notice('白棚場景沒有背景大螢幕');return false}
+     if(bus.run){notice('混合中，請先完成轉場或退回 0%');return wallFocus.active}
+     window.TalkCamera?.cancel();
+     if(rescueBust.active)toggleRescueBust(false);
+     const t=audio.currentTime||0;
+     const targetCh=(bus.pg+1)%channels.length;
+     wallFocus.prev={mode:bus.mode,pg:bus.pg,pv:bus.pv,transition:bus.transition,targetCh,rig:busRig.get(targetCh)||null};
+     wallFocus.restore=null;
+     takeover('manual',false);
+     if(typeof layers!=='undefined'&&!layers.next[0]){layers.next.fill(false);layers.next[0]=true}
+     busRig.set(targetCh,buildWallFocusRig(t));
+     bus.pv=targetCh;bus.transition='mix';
+     bus.run={start:nowSec(),from:0,duration:.55};
+     wallFocus.active=true;wallFocus.ch=targetCh;
+     dirty=true;syncWallControls();invalidate();return true
+   }
+   if(!wallFocus.active)return false;
+   const prev=wallFocus.prev;
+   wallFocus.active=false;wallFocus.prev=null;wallFocus.ch=-1;
+   if(!prev||prev.mode==='auto'){
+     if(prev){if(prev.rig)busRig.set(prev.targetCh,prev.rig);else busRig.delete(prev.targetCh)}
+     release()
+   }else{
+     wallFocus.restore={ch:prev.targetCh,rig:prev.rig};
+     if(!bus.run){
+       if(typeof layers!=='undefined'&&!layers.next[0]){layers.next.fill(false);layers.next[0]=true}
+       bus.pv=prev.pg;bus.transition='mix';
+       bus.run={start:nowSec(),from:0,duration:.55}
+     }
+   }
+   dirty=true;syncWallControls();invalidate();return false
+ }
+ function syncWallControls(){
+   const studio=track?.world?.scene==='studio';
+   for(const id of ['wallFocusBtn','wmFocusBtn']){
+     const b=$(id);if(!b)continue;
+     b.disabled=studio;press(b,wallFocus.active&&!studio)
+   }
+   const wm=$('wallMediaDialog');
+   if(!wm)return;
+   for(const b of $('wmModeSeg').children)press(b,b.dataset.wallMode===opts.wall);
+   const wmState=window.StageWallMedia?.getState?.();
+   const fit=wmState?.fit||'cover',pct=Math.round((wmState?.brightness??1)*100);
+   for(const b of $('wmFitSeg').children)press(b,b.dataset.wallFit===fit);
+   $('wmBrightness').value=pct;print('wmBrightnessOut',pct+'%');
+   if($('wallMediaBtn'))press('wallMediaBtn',opts.wall==='media'||opts.wall==='imag'||!!wmState?.ready)
+ }
+ function openWallMediaDialog(){
+   const dlg=$('wallMediaDialog');if(!dlg)return;
+   window.DeskMedia?.mount($('wallMediaMount'),5);
+   syncWallControls();
+   if(!dlg.open)dlg.showModal()
+ }
+ function initWallMedia(){
+   if($('wallFocusBtn'))on('wallFocusBtn',()=>toggleWallFocus());
+   if($('wmFocusBtn'))on('wmFocusBtn',()=>toggleWallFocus());
+   if($('wallMediaBtn'))on('wallMediaBtn',openWallMediaDialog);
+   if($('wmModeSeg'))for(const b of $('wmModeSeg').children){
+     b.onclick=()=>{pref('wall',b.dataset.wallMode);syncWallControls()}
+   }
+   if($('wmFitSeg'))for(const b of $('wmFitSeg').children){
+     b.onclick=()=>{window.StageWallMedia?.setFit(b.dataset.wallFit);syncWallControls()}
+   }
+   if($('wmBrightness'))$('wmBrightness').oninput=e=>{
+     window.StageWallMedia?.setBrightness(+e.target.value/100);
+     print('wmBrightnessOut',Math.round(+e.target.value)+'%')
+   };
+   window.addEventListener('deskmediachange',e=>{
+     if(e.detail?.index!==5)return;
+     if(e.detail.ready&&opts.wall!=='media')pref('wall','media');
+     else if(!e.detail.ready&&opts.wall==='media')pref('wall','auto');
+     syncWallControls()
+   });
+   window.WallFocus={toggle:toggleWallFocus,get active(){return wallFocus.active}}
+ }
+ function initPanel(){
  rebuildSources();
+ initWallMedia();
  fill($('quickWall'),wallChoices.map(([k,label])=>[k,'大螢幕 · '+label]));
  $('quickWall').onchange=e=>pref('wall',e.target.value);
  fill($('seconds'),switchTimes.map(s=>[s,s+' 秒']));
@@ -275,6 +390,7 @@ function initPanel(){
    setMacro(null);opts={...baseline};
    if(typeof quickTweaks!=='undefined'){quickTweaks.steady=false;quickTweaks.moreSinger=false;quickTweaks.lessFx=false}
    if(typeof rescueBust!=='undefined'){rescueBust.active=false;rescueBust.rig=null}
+   wallFocus.active=false;wallFocus.prev=null;wallFocus.restore=null;wallFocus.ch=-1;
    if(typeof pulseState!=='undefined')pulseState=pulseChoice('auto');
    Object.assign(bus,{ftb:false,fade:0,blackRun:null});makeShow(true);release();syncControls()
  });

@@ -1,7 +1,198 @@
 'use strict';
 // The centre IMAG wall is a curved LED cabinet fixed to the stage. Only its texture
 // updates. All cameras see the same feed, including the preview and multiview.
-let backdrop=null,frameLook=null;
+if(typeof wallChoices!=='undefined'&&Array.isArray(wallChoices)){
+ if(!wallChoices.some(([k])=>k==='imag'))wallChoices.push(['imag','即時特寫']);
+ if(!wallChoices.some(([k])=>k==='media'))wallChoices.push(['media','自訂媒體']);
+}
+window.StageWallMedia=(()=>{
+ const state={fit:'cover',brightness:1};
+ const wake=()=>{if(typeof invalidate==='function')invalidate()};
+ return {
+   get fit(){return state.fit},
+   get brightness(){return state.brightness},
+   setFit(mode){
+     if(mode!=='cover'&&mode!=='contain')return state.fit;
+     state.fit=mode;wake();return state.fit
+   },
+   setBrightness(val){
+     const n=Number(val);
+     if(!Number.isFinite(n))return state.brightness;
+     state.brightness=clamp(n,.2,1.5);wake();return state.brightness
+   },
+   clear(){
+     window.DeskMedia?.clear(5);wake()
+   },
+   getState(){
+     const meta=window.DeskMedia?.meta?.(5)||null;
+     return {fit:state.fit,brightness:state.brightness,ready:!!window.DeskMedia?.get(5),meta}
+   }
+ }
+})();
+let backdrop=null,frameLook=null,ledOverlay=null,imagRawCanvas=null,imagRawVersion=-1;
+function buildLedOverlay(){
+ if(ledOverlay)return ledOverlay;
+ const w=1200,h=500,g=paper(w,h);
+ // Subtle physical 4px pixel-pitch mask with delicate RGB diode feel.
+ g.fillStyle='rgba(0,2,14,0.20)';
+ for(let y=0;y<h;y+=4)g.fillRect(0,y,w,1);
+ g.fillStyle='rgba(0,2,14,0.14)';
+ for(let x=0;x<w;x+=4)g.fillRect(x,0,1,h);
+ // Faint horizontal scanline sheen alternating across diode rows.
+ g.fillStyle='rgba(255,255,255,0.022)';
+ for(let y=1;y<h;y+=8)g.fillRect(0,y,w,1);
+ // Touring LED cabinet seams (12 x 4 modular panels).
+ g.fillStyle='rgba(2,4,16,0.42)';
+ for(let x=100;x<w;x+=100)g.fillRect(x,0,1.2,h);
+ for(let y=125;y<h;y+=125)g.fillRect(0,y,w,1.1);
+ g.fillStyle='rgba(195,212,255,0.045)';
+ for(let x=101;x<w;x+=100)g.fillRect(x,0,.8,h);
+ for(let y=126;y<h;y+=125)g.fillRect(0,y,w,.7);
+ // Gentle curved-cabinet vignette & diagonal anti-glare sheen.
+ const sheen=g.createLinearGradient(0,0,w,h);
+ sheen.addColorStop(0,'rgba(255,255,255,0.045)');
+ sheen.addColorStop(.32,'rgba(255,255,255,0)');
+ sheen.addColorStop(.68,'rgba(255,255,255,0.028)');
+ sheen.addColorStop(1,'rgba(255,255,255,0)');
+ g.fillStyle=sheen;g.fillRect(0,0,w,h);
+ const vig=g.createRadialGradient(w*.5,h*.5,h*.36,w*.5,h*.5,w*.58);
+ vig.addColorStop(0,'rgba(0,0,0,0)');
+ vig.addColorStop(1,'rgba(2,3,12,0.34)');
+ g.fillStyle=vig;g.fillRect(0,0,w,h);
+ ledOverlay=g.canvas;return ledOverlay
+}
+function isMediaReady(src){
+ if(!src)return false;
+ if(typeof HTMLVideoElement!=='undefined'&&src instanceof HTMLVideoElement)return src.readyState>=2&&src.videoWidth>0&&src.videoHeight>0;
+ if(typeof HTMLImageElement!=='undefined'&&src instanceof HTMLImageElement)return src.complete&&src.naturalWidth>0&&src.naturalHeight>0;
+ if(typeof VideoFrame!=='undefined'&&src instanceof VideoFrame)return src.displayWidth>0&&src.displayHeight>0;
+ return (src.width>0||src.videoWidth>0)&&(src.height>0||src.videoHeight>0)
+}
+function mediaDimensions(src){
+ if(typeof HTMLVideoElement!=='undefined'&&src instanceof HTMLVideoElement)return [src.videoWidth,src.videoHeight];
+ if(typeof HTMLImageElement!=='undefined'&&src instanceof HTMLImageElement)return [src.naturalWidth,src.naturalHeight];
+ if(typeof VideoFrame!=='undefined'&&src instanceof VideoFrame)return [src.displayWidth,src.displayHeight];
+ return [src.videoWidth||src.naturalWidth||src.width||0,src.videoHeight||src.naturalHeight||src.height||0]
+}
+function drawWallStandby(c,cue){
+ const a=cue?.ld?.left||[.2,.4,.9],b=cue?.ld?.right||[.9,.62,.28];
+ const g=c.createLinearGradient(0,0,1200,500);
+ g.addColorStop(0,'rgba('+Math.round(a[0]*52)+','+Math.round(a[1]*52)+','+Math.round(a[2]*68)+',1)');
+ g.addColorStop(.5,'#090a14');
+ g.addColorStop(1,'rgba('+Math.round(b[0]*52)+','+Math.round(b[1]*52)+','+Math.round(b[2]*68)+',1)');
+ c.fillStyle=g;c.fillRect(0,0,1200,500);
+ c.strokeStyle='rgba(233,185,73,0.18)';c.lineWidth=1.5;
+ c.strokeRect(24,24,1152,452);
+ c.fillStyle='rgba(237,235,228,0.34)';
+ c.font='600 22px Mono,"Microsoft JhengHei",sans-serif';
+ c.textAlign='center';c.textBaseline='middle';
+ c.fillText('LED WALL STANDBY',600,250)
+}
+function drawExternalMedia(c,src,fit,cue){
+ if(!isMediaReady(src)){drawWallStandby(c,cue);return}
+ const [sw,sh]=mediaDimensions(src);
+ if(!(sw>0&&sh>0)){drawWallStandby(c,cue);return}
+ const dw=1200,dh=500,srcAspect=sw/sh,dstAspect=dw/dh;
+ c.fillStyle='#05050b';c.fillRect(0,0,dw,dh);
+ c.save();
+ c.imageSmoothingEnabled=true;
+ if('imageSmoothingQuality' in c)c.imageSmoothingQuality='high';
+ if(fit==='contain'){
+   let w=dw,h=dw/srcAspect;
+   if(h>dh){h=dh;w=dh*srcAspect}
+   c.drawImage(src,(dw-w)*.5,(dh-h)*.5,w,h)
+ }else{
+   let sx=0,sy=0,cw=sw,ch=sh;
+   if(srcAspect>dstAspect){cw=sh*dstAspect;sx=(sw-cw)*.5}
+   else{ch=sw/dstAspect;sy=(sh-ch)*.5}
+   c.drawImage(src,sx,sy,cw,ch,0,0,dw,dh)
+ }
+ c.restore()
+}
+// Direct performer texture access: zero extra 3D render pass, zero mirror recursion.
+function getPerformerDrawable(){
+ const tex=typeof player!=='undefined'&&player?.material?.map;
+ if(!tex?.image)return null;
+ const img=tex.image;
+ if(img.data&&(img.data instanceof Uint8Array||img.data instanceof Uint8ClampedArray)&&img.width>0&&img.height>0){
+   if(!imagRawCanvas)imagRawCanvas=paper(img.width,img.height);
+   if(imagRawCanvas.canvas.width!==img.width||imagRawCanvas.canvas.height!==img.height){
+     imagRawCanvas.canvas.width=img.width;imagRawCanvas.canvas.height=img.height;imagRawVersion=-1
+   }
+   if(imagRawVersion!==tex.version){
+     imagRawVersion=tex.version;
+     const bytes=img.data instanceof Uint8ClampedArray?img.data:new Uint8ClampedArray(img.data.buffer,img.data.byteOffset,img.data.byteLength);
+     try{imagRawCanvas.putImageData(new ImageData(bytes,img.width,img.height),0,0)}catch{return null}
+   }
+   return {source:imagRawCanvas.canvas,width:img.width,height:img.height}
+ }
+ if(!isMediaReady(img))return null;
+ const [w,h]=mediaDimensions(img);
+ return w>0&&h>0?{source:img,width:w,height:h}:null
+}
+function drawImagFeed(c,cue,feed){
+ const dw=1200,dh=500;
+ const left=cue?.ld?.left||[.22,.56,1],right=cue?.ld?.right||[1,.38,.52],back=cue?.ld?.back||[.06,.08,.18];
+ const rgb=(v,a)=>'rgba('+Math.round(clamp(v[0])*255)+','+Math.round(clamp(v[1])*255)+','+Math.round(clamp(v[2])*255)+','+clamp(a)+')';
+ const bg=c.createLinearGradient(0,0,dw,dh);
+ bg.addColorStop(0,rgb(left,.28));bg.addColorStop(.5,rgb(back,.92));bg.addColorStop(1,rgb(right,.28));
+ c.fillStyle='#05060e';c.fillRect(0,0,dw,dh);
+ c.fillStyle=bg;c.fillRect(0,0,dw,dh);
+ if(feed){
+   c.save();c.globalAlpha=.46;c.drawImage(feed.image,0,0,dw,dh);c.restore()
+ }
+ const drawable=getPerformerDrawable();
+ if(!drawable){drawWallStandby(c,cue);return}
+ const st=window.PerformerSource?.getState?.();
+ const b=st?.smooth?.valid?st.smooth:st?.bounds;
+ const topV=b?.found??true?clamp(b?.topV??.03,0,.6):0;
+ const footV=b?.found??true?clamp(b?.footV??.98,.3,1):1;
+ const hFrac=Math.max(.22,footV-topV);
+ const faceU=clamp(b?.faceU??b?.footU??.5,.15,.85);
+ const {source,width:sw,height:sh}=drawable;
+ // Crisp upper-body/face IMAG crop anchored to live silhouette bounds.
+ const cropH=clamp(sh*hFrac*.64,sh*.22,sh);
+ const cropY=clamp(sh*(topV-hFrac*.065),0,sh-cropH);
+ const panelW=760,panelH=dh,px=(dw-panelW)*.5;
+ const panelAspect=panelW/panelH;
+ let cropW=cropH*panelAspect;
+ if(cropW>sw){cropW=sw}
+ const cropX=clamp(sw*faceU-cropW*.5,0,sw-cropW);
+ const drawAspect=cropW/cropH;
+ const destW=drawAspect<panelAspect?panelH*drawAspect:panelW;
+ const destH=drawAspect<panelAspect?panelH:panelW/drawAspect;
+ const destX=(dw-destW)*.5,destY=(dh-destH)*.5;
+ // Soft centre luminance halo so the portrait separates cleanly from the LED wings.
+ const halo=c.createRadialGradient(dw*.5,dh*.44,40,dw*.5,dh*.5,440);
+ halo.addColorStop(0,rgb(left,.22));halo.addColorStop(.55,rgb(right,.10));halo.addColorStop(1,'rgba(0,0,0,0)');
+ c.fillStyle=halo;c.fillRect(0,0,dw,dh);
+ c.save();
+ c.beginPath();c.rect(px,0,panelW,panelH);c.clip();
+ // Stage colour grade kept subtle to preserve natural skin tones.
+ c.filter='contrast(1.07) saturate(1.08)';
+ try{c.drawImage(source,cropX,cropY,cropW,cropH,destX,destY,destW,destH)}catch{}
+ c.filter='none';
+ // Edge-only stage rim tint (never washes the face).
+ c.globalCompositeOperation='screen';
+ const rimL=c.createLinearGradient(px,0,px+panelW*.34,0);
+ rimL.addColorStop(0,rgb(left,.30));rimL.addColorStop(1,rgb(left,0));
+ c.fillStyle=rimL;c.fillRect(px,0,panelW*.34,panelH);
+ const rimR=c.createLinearGradient(px+panelW,0,px+panelW*.66,0);
+ rimR.addColorStop(0,rgb(right,.30));rimR.addColorStop(1,rgb(right,0));
+ c.fillStyle=rimR;c.fillRect(px+panelW*.66,0,panelW*.34,panelH);
+ c.globalCompositeOperation='source-over';
+ // Soft feather along the IMAG window flanks into the curved LED wings.
+ const fadeL=c.createLinearGradient(px,0,px+95,0);
+ fadeL.addColorStop(0,'rgba(4,5,14,0.88)');fadeL.addColorStop(1,'rgba(4,5,14,0)');
+ c.fillStyle=fadeL;c.fillRect(px,0,95,panelH);
+ const fadeR=c.createLinearGradient(px+panelW,0,px+panelW-95,0);
+ fadeR.addColorStop(0,'rgba(4,5,14,0.88)');fadeR.addColorStop(1,'rgba(4,5,14,0)');
+ c.fillStyle=fadeR;c.fillRect(px+panelW-95,0,95,panelH);
+ c.restore();
+ // Subtle arena IMAG wing trim lines.
+ c.fillStyle=rgb(left,.42);c.fillRect(px-1,0,2,panelH);
+ c.fillStyle=rgb(right,.42);c.fillRect(px+panelW-1,0,2,panelH)
+}
 function buildWall(){
  if(backdrop?.parent===scenery)return backdrop;
  const panel=paper(1200,500),map=texture(panel.canvas),group=new T.Group();
@@ -15,7 +206,7 @@ function buildWall(){
  };
  const width=10.4,height=4.33;
  arc(width+.16,height+.16,-.052,{color:0x100f1c});
- arc(width,height,0,{map});
+ const faceMesh=arc(width,height,0,{map});
  for(const side of [-1,1]){
    arc(width+.07,.019,.008,{color:0x9eabec}).position.y=side*(height*.5+.024);
    const mast=new T.Mesh(new T.BoxGeometry(.08,.88,.12),new T.MeshBasicMaterial({color:0x242336}));
@@ -25,13 +216,16 @@ function buildWall(){
  group.position.set(0,wp.y,wp.z);
  // The wall is drawn before the stage cue is evaluated. Read its current fader at render time.
  const light=scenery.userData.screenLight;
- if(light)for(const screen of group.children){
+ for(const screen of group.children){
    const base=screen.material.color.clone();
+   const isFace=screen===faceMesh;
    screen.onBeforeRender=()=>{
-     screen.material.color.copy(base).multiplyScalar(frameLook?.wc==='auto'?light.value:1)
+     const wc=frameLook?.wc;
+     const gain=wc==='auto'?(light?light.value:1):(isFace&&(wc==='media'||wc==='imag')?window.StageWallMedia.brightness:1);
+     screen.material.color.copy(base).multiplyScalar(gain)
    }
  }
- backdrop={panel,map,group,parent:scenery};return backdrop
+ backdrop={panel,map,group,parent:scenery,faceMesh};return backdrop
 }
 // One programme clock and one texture for all the surfaces, including multiview.
 // The LD score is sampled by song time, never by the current camera or frame count.
@@ -100,7 +294,7 @@ window.LiveVJ=(()=>{
  function current(t,cue=singerLighting.cue,look=frameLook){
    if(!look||track.world.scene==='studio'||look.wc==='off')return 'off';
    const {wall}=look;
-   if(wall==='text'||(wall==='live'||wall==='feed')&&!look.hasKey&&!look.emptyStage)return wall;
+   if(wall==='text'||wall==='imag'||wall==='media'||(wall==='live'||wall==='feed')&&!look.hasKey&&!look.emptyStage)return wall;
    if(wall==='off'&&!integrated())return 'off';
    if(track.world.scene==='tidal'&&cue?.ld?.effect==='magentaOutro'&&look.wc==='auto')return 'off';
    return sample(t,cue,look.wc,look.shot).mode
@@ -326,38 +520,45 @@ function updateWall(t,poses){
  }
  const {group,panel:c,map}=buildWall();group.visible=true;
  const clockPose=camera(t);
- const cue=LiveLighting.score(t,clockPose,look),feed=LiveVJ.feed(t,cue);
+ const cue=LiveLighting.score(t,clockPose,look);
+ const feed=mode==='media'?null:LiveVJ.feed(t,cue);
  c.fillStyle='#000';c.fillRect(0,0,1200,500);
- if(feed){
-   c.save();c.globalAlpha=['live','feed','text'].includes(mode)?.41:.83;
-   c.drawImage(feed.image,0,0,1200,500);c.restore()
+ if(mode==='media'){
+   drawExternalMedia(c,window.DeskMedia?.get(5),window.StageWallMedia.fit,cue)
+ }else if(mode==='imag'){
+   drawImagFeed(c,cue,feed)
+ }else{
+   if(feed){
+     c.save();c.globalAlpha=['live','feed','text'].includes(mode)?.41:.83;
+     c.drawImage(feed.image,0,0,1200,500);c.restore()
+   }
+   const explicitWall=look.wc==='live'||look.wc==='feed';
+   const suppressLive=!explicitWall&&(look.hasKey||look.emptyStage);
+   if((mode==='live'||mode==='feed')&&!suppressLive){
+      const p=mode==='feed'?poses[opts.wallSrc]:poseFor(shotTemplate(2,'facesStill'),t,clockPose);
+      feedCamera(t,p,wallFill,true);
+      const subject=(1+p.x)*.5;
+      c.save();
+      if(mode==='feed'){
+         const scale=500*ratio;
+         c.drawImage(wallFill.canvas,(1200-scale)/2,0,scale,500)
+      }else{
+         // Fixed physical centre IMAG framing inside the 1200x500 LED cabinet.
+         const scale=820;
+         const y=215-(.5-(1.74-p.y)/p.h)*scale/ratio;
+         c.drawImage(wallFill.canvas,600-subject*scale,y,scale,scale/ratio)
+      }
+      c.restore()
+   }else if(mode==='text'&&look.active&&look.art){
+      c.fillStyle='#05051d75';c.fillRect(0,0,1200,500);
+      if(look.type!=='sub'&&look.line){
+         drawWallType(c,look)
+      }else{
+         c.drawImage(look.art,237,4,726,408)
+      }
+   }
  }
- const suppressLive=look.hasKey||look.emptyStage;
- if((mode==='live'||mode==='feed')&&!suppressLive){
-    const p=mode==='feed'?poses[opts.wallSrc]:poseFor(shotTemplate(2,'facesStill'),t,clockPose);
-    feedCamera(t,p,wallFill,true);
-    const subject=(1+p.x)*.5;
-    c.save();
-    if(mode==='feed'){
-       const scale=500*ratio;
-       c.drawImage(wallFill.canvas,(1200-scale)/2,0,scale,500)
-    }else{
-       // Fixed physical centre IMAG framing inside the 1200x500 LED cabinet.
-       const scale=820;
-       const y=215-(.5-(1.74-p.y)/p.h)*scale/ratio;
-       c.drawImage(wallFill.canvas,600-subject*scale,y,scale,scale/ratio)
-    }
-    c.restore()
- }else if(mode==='text'&&look.active&&look.art){
-    c.fillStyle='#05051d75';c.fillRect(0,0,1200,500);
-    if(look.type!=='sub'&&look.line){
-       drawWallType(c,look)
-    }else{
-       c.drawImage(look.art,237,4,726,408)
-    }
- }
- c.fillStyle='#00011938';for(let y=0;y<500;y+=4)c.fillRect(0,y,1200,.85);
- for(let x=100;x<1200;x+=100)c.fillRect(x,0,1,500);
+ c.drawImage(buildLedOverlay(),0,0);
  map.needsUpdate=true
 }
 function stageTypography(a,t){
