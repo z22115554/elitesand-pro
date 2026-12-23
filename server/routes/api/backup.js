@@ -93,6 +93,7 @@ function createBackupRouter(options = {}) {
         ok: true,
         summary,
         pendingRestore: restore.pending ? restore.plan : null,
+        ...(restore.blocked ? { pendingRestoreBlocked: true } : {}),
         lastRestoreResult: restore.lastResult,
         pendingClientPrefs: isLoopback ? restore.pendingClientPrefs : null,
         isLoopback,
@@ -186,7 +187,8 @@ function createBackupRouter(options = {}) {
       }
       const staged = stageRestore({ dataDir, buffer, currentAppVersion: appVersion });
       if (!staged.ok) {
-        return res.status(400).json({ ok: false, code: staged.code, error: staged.error });
+        return res.status(staged.code === 'BACKUP_RESTORE_COMPLETION_UNVERIFIED' ? 503 : 400)
+          .json({ ok: false, code: staged.code, error: staged.error });
       }
       log.info(`已排程換機備份還原（來源版本 v${staged.preview.appVersion}，將於下次啟動前套用）`);
       try { require('../../services/usage-telemetry').recordFeature('machine_backup'); } catch (_) { /* 不影響備份還原 */ }
@@ -216,7 +218,9 @@ function createBackupRouter(options = {}) {
     try {
       const dismissLastResult = req.body?.dismissLastResult === true;
       const preservePending = dismissLastResult && req.body?.preservePending === true;
-      res.json(ackPendingClientPrefs({ dataDir, dismissLastResult, preservePending }));
+      const result = ackPendingClientPrefs({ dataDir, dismissLastResult, preservePending });
+      if (!result.ok) return res.status(503).json(result);
+      res.json(result);
     } catch (err) {
       log.warn(`清除待套用前端偏好失敗：${err.message}`);
       res.status(500).json({ ok: false, code: 'BACKUP_ACK_FAILED', error: '無法更新還原狀態。' });

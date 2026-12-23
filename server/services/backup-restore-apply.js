@@ -17,6 +17,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { createHash, randomUUID } = require('crypto');
 const AdmZip = require('adm-zip');
 const { atomicWriteRaw } = require('./atomic-store-file');
 const { safeRemove } = require('../utils/safe-remove');
@@ -38,6 +39,10 @@ const ARCHIVE_FILE_NAME = 'archive.zip';
 const PLAN_FILE_NAME = 'plan.json';
 const PENDING_CLIENT_PREFS_FILE_NAME = 'pending-client-prefs.json';
 const LAST_RESTORE_RESULT_FILE_NAME = 'last-restore-result.json';
+// Used only when the user dismisses the sole completion evidence while its plan may remain.
+const COMMITTED_RESTORE_FILE_NAME = 'committed-backup-restore.json';
+const RESTORE_COMPLETION_UNVERIFIED = 'BACKUP_RESTORE_COMPLETION_UNVERIFIED';
+const RESTORE_COMPLETION_MESSAGE = '無法確認換機還原狀態，本次不會套用。請檢查資料夾的檔案占用與讀取權限，再重新開啟此區確認。';
 const ROLLBACK_PREFIX = 'backup-pre-restore-';
 const MAX_ROLLBACK_FOLDERS = 2;
 
@@ -65,6 +70,7 @@ function pathsFor(dataDir) {
     planFile: path.join(pendingDir, PLAN_FILE_NAME),
     pendingClientPrefsFile: path.join(root, PENDING_CLIENT_PREFS_FILE_NAME),
     lastRestoreResultFile: path.join(root, LAST_RESTORE_RESULT_FILE_NAME),
+    committedRestoreFile: path.join(root, COMMITTED_RESTORE_FILE_NAME),
   };
 }
 
@@ -77,6 +83,66 @@ function readJsonIfExists(filePath, fsImpl = fs) {
   } catch (_) {
     return null;
   }
+}
+
+function isJsonRecord(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+const RESTORE_ID_RE = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const LEGACY_ID_RE = /^legacy:[a-f0-9]{64}$/;
+function isRestoreIdentity(value) {
+  return typeof value === 'string' && (RESTORE_ID_RE.test(value) || LEGACY_ID_RE.test(value));
+}
+
+function readRegularFileState(file, fsImpl) {
+  try {
+    const stat = fsImpl.lstatSync(file);
+    return stat.isFile() && !stat.isSymbolicLink() ? 'present' : 'unavailable';
+  } catch (err) {
+    return err?.code === 'ENOENT' ? 'missing' : 'unavailable';
+  }
+}
+
+function readRestoreRecord(file, fsImpl, valid) {
+  const state = readRegularFileState(file, fsImpl);
+  if (state !== 'present') return { state };
+  try {
+    const raw = fsImpl.readFileSync(file);
+    const record = JSON.parse(raw.toString('utf8'));
+    if (isJsonRecord(record) && valid(record)) return { state: 'present', raw, record };
+  } catch (_) { /* A read race or I/O failure is not proof of absence. */ }
+  return { state: 'unavailable' };
+}
+
+function readCompletionEvidence(paths, fsImpl) {
+  const result = readRestoreRecord(paths.lastRestoreResultFile, fsImpl, (record) =>
+    typeof record.ok === 'boolean'
+      && (!Object.hasOwn(record, 'restoreIdentity') || isRestoreIdentity(record.restoreIdentity)));
+  const marker = readRestoreRecord(paths.committedRestoreFile, fsImpl, (record) => isRestoreIdentity(record.restoreIdentity));
+  return { result, marker, unavailable: result.state === 'unavailable' || marker.state === 'unavailable' };
+}
+
+function pendingRestoreAuthority(paths, fsImpl) {
+  const plan = readRestoreRecord(paths.planFile, fsImpl, (record) =>
+    typeof record.stagedAt === 'string' && Number.isFinite(Date.parse(record.stagedAt))
+      && (!Object.hasOwn(record, 'restoreId')
+        || (typeof record.restoreId === 'string' && RESTORE_ID_RE.test(record.restoreId))));
+  if (plan.state === 'missing') return { state: 'none' };
+  const archiveState = readRegularFileState(paths.archiveFile, fsImpl);
+  if (archiveState === 'missing') return { state: 'none' };
+  if (plan.state !== 'present' || archiveState !== 'present') return { state: 'blocked' };
+  const evidence = readCompletionEvidence(paths, fsImpl);
+  if (evidence.unavailable) return { state: 'blocked' };
+  // Older versions have only plan metadata. Match the exact on-disk plan, never
+  // the archive alone: a failed newer staging can leave different archive bytes.
+  const identity = plan.record.restoreId || `legacy:${createHash('sha256').update(plan.raw).digest('hex')}`;
+  const receipt = evidence.result.record;
+  const markerOwns = evidence.marker.record?.restoreIdentity === identity;
+  if (markerOwns || (receipt?.ok === true && receipt.restoreIdentity === identity)) {
+    return { state: 'committed', identity, markerOwns, receipt };
+  }
+  return { state: 'pending', identity, plan: plan.record, receipt };
 }
 
 function formatStamp(date = new Date()) {
@@ -199,12 +265,17 @@ function stageRestore({ dataDir, buffer, currentAppVersion = '0.0.0', fsImpl = f
   const inspection = inspectBackupBuffer(buffer, { currentAppVersion });
   if (!inspection.ok) return inspection;
 
-  const { pendingDir, archiveFile, planFile } = pathsFor(dataDir);
+  const paths = pathsFor(dataDir);
+  if (readCompletionEvidence(paths, fsImpl).unavailable) {
+    return { ok: false, code: RESTORE_COMPLETION_UNVERIFIED, error: RESTORE_COMPLETION_MESSAGE };
+  }
+  const { pendingDir, archiveFile, planFile } = paths;
   const stagedAt = (now instanceof Date ? now : new Date(now)).toISOString();
   const preview = { ...inspection };
   delete preview._manifest;
 
   const plan = {
+    restoreId: randomUUID(),
     stagedAt,
     formatVersion: preview.formatVersion,
     sourceAppVersion: preview.appVersion,
@@ -233,15 +304,19 @@ function stageRestore({ dataDir, buffer, currentAppVersion = '0.0.0', fsImpl = f
 
 /** 查詢待套用排程、上次還原結果與待套用瀏覽器偏好。 */
 function getPendingRestoreStatus({ dataDir, fsImpl = fs } = {}) {
-  const { archiveFile, planFile, pendingClientPrefsFile, lastRestoreResultFile } = pathsFor(dataDir);
-  const plan = readJsonIfExists(planFile, fsImpl);
-  const hasArchive = !!(plan && fsImpl.existsSync(archiveFile));
-  const lastResult = readJsonIfExists(lastRestoreResultFile, fsImpl);
-  const pendingClientPrefs = readJsonIfExists(pendingClientPrefsFile, fsImpl);
+  const paths = pathsFor(dataDir);
+  const authority = pendingRestoreAuthority(paths, fsImpl);
+  const blocked = authority.state === 'blocked';
+  const result = blocked ? null : authority.receipt ?? readJsonIfExists(paths.lastRestoreResultFile, fsImpl);
+  const pendingClientPrefs = blocked ? null : readJsonIfExists(paths.pendingClientPrefsFile, fsImpl);
+  // Internal scheduling and completion IDs are not part of the public status.
+  const { restoreId, ...plan } = authority.plan || {};
+  const { restoreIdentity, ...publicResult } = result || {};
   return {
-    pending: hasArchive,
-    plan: hasArchive ? plan : null,
-    lastResult: lastResult || null,
+    pending: authority.state === 'pending',
+    plan: authority.state === 'pending' ? plan : null,
+    blocked,
+    lastResult: result ? publicResult : null,
     pendingClientPrefs: pendingClientPrefs && typeof pendingClientPrefs === 'object' ? pendingClientPrefs : null,
   };
 }
@@ -264,10 +339,23 @@ function cancelPendingRestore({ dataDir, fsImpl = fs } = {}) {
 
 /** 面板套用完待套用瀏覽器偏好後清除旗標（可一併收起上次還原通知）。 */
 function ackPendingClientPrefs({ dataDir, dismissLastResult = false, preservePending = false, fsImpl = fs } = {}) {
-  const { pendingClientPrefsFile, lastRestoreResultFile } = pathsFor(dataDir);
+  const paths = pathsFor(dataDir);
+  if (dismissLastResult) {
+    const failed = { ok: false, code: 'BACKUP_RESTORE_DISMISS_FAILED' };
+    const authority = pendingRestoreAuthority(paths, fsImpl);
+    if (authority.state === 'blocked') return failed;
+    // Never remove the only durable proof while its plan can still be applied.
+    if (authority.state === 'committed' && !authority.markerOwns) {
+      try {
+        atomicWriteRaw(paths.committedRestoreFile,
+          `${JSON.stringify({ restoreIdentity: authority.identity })}\n`, { fsImpl });
+      } catch (_) { return failed; }
+    }
+    safeRemove(paths.lastRestoreResultFile, { fsImpl });
+    if (readRegularFileState(paths.lastRestoreResultFile, fsImpl) !== 'missing') return failed;
+  }
   // Acknowledging the notice is not proof that browser preferences were written.
-  if (!dismissLastResult || !preservePending) safeRemove(pendingClientPrefsFile, { fsImpl });
-  if (dismissLastResult) safeRemove(lastRestoreResultFile, { fsImpl });
+  if (!dismissLastResult || !preservePending) safeRemove(paths.pendingClientPrefsFile, { fsImpl });
   return { ok: true };
 }
 
@@ -279,8 +367,15 @@ function ackPendingClientPrefs({ dataDir, dismissLastResult = false, preservePen
 function applyPendingRestoreIfNeeded({ dataDir, appVersion = '0.0.0', fsImpl = fs, now = new Date(), _beforeWriteHook = null } = {}) {
   if (!dataDir) return { applied: false, reason: 'no-data-dir' };
   const paths = pathsFor(dataDir);
-  if (!fsImpl.existsSync(paths.planFile) || !fsImpl.existsSync(paths.archiveFile)) {
-    return { applied: false, reason: 'none' };
+  const authority = pendingRestoreAuthority(paths, fsImpl);
+  if (authority.state === 'none') return { applied: false, reason: 'none' };
+  if (authority.state === 'blocked') {
+    return { applied: false, code: RESTORE_COMPLETION_UNVERIFIED, error: RESTORE_COMPLETION_MESSAGE };
+  }
+  if (authority.state === 'committed') {
+    // Do not assume the surviving archive is the one we applied: a later
+    // staging attempt may have replaced it without publishing a new plan.
+    return { applied: false, reason: 'already-committed' };
   }
 
   const appliedAt = (now instanceof Date ? now : new Date(now)).toISOString();
@@ -408,7 +503,8 @@ function applyPendingRestoreIfNeeded({ dataDir, appVersion = '0.0.0', fsImpl = f
       localOnlyCount: inspection.counts.localOnlyTracks,
       rollbackDir: path.basename(rollbackDir),
     };
-    atomicWriteRaw(paths.lastRestoreResultFile, `${JSON.stringify(result, null, 2)}\n`, { fsImpl });
+    atomicWriteRaw(paths.lastRestoreResultFile,
+      `${JSON.stringify({ ...result, restoreIdentity: authority.identity }, null, 2)}\n`, { fsImpl });
     safeRemove(paths.pendingDir, { fsImpl });
     return { applied: true, ...result };
   } catch (err) {

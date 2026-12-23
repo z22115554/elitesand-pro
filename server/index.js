@@ -31,6 +31,9 @@ try {
     dataDir,
     appVersion: APP_VERSION,
   });
+  if (backupRestoreOutcome?.code === 'BACKUP_RESTORE_COMPLETION_UNVERIFIED') {
+    log.warn('BACKUP_RESTORE_COMPLETION_UNVERIFIED：本次啟動未套用換機還原');
+  }
   if (backupRestoreOutcome?.applied) {
     if (backupRestoreOutcome.ok) log.info('已於啟動前套用排程的換機備份還原');
     else log.warn(`啟動前換機備份還原失敗（已回復原狀）：${backupRestoreOutcome.error || 'unknown'}`);

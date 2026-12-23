@@ -74,6 +74,7 @@
   let isLoopbackClient = true;
   let statusRequest = 0;
   let cancelWarning = null;
+  let restoreCompletionBlocked = false;
 
   function fetchApi(url, opts) {
     return typeof PinAuth !== 'undefined' ? PinAuth.fetchWithPin(url, opts) : fetch(url, opts);
@@ -233,11 +234,27 @@
     return text && text !== key ? text : '目前無法確認已取消。重新啟動前，請先排除檔案占用或權限問題，再按一次取消。';
   }
 
+  function backupStatusText(key, fallback) {
+    const text = window.I18n?.t?.(key);
+    return text && text !== key ? text : fallback;
+  }
+
+  function completionWarningText() {
+    return backupStatusText('backup.restoreCompletionUnverified',
+      '無法確認換機還原狀態，本次不會套用。請檢查資料夾的檔案占用與讀取權限，再重新開啟此區確認。');
+  }
+
   function renderPending(pendingRestore) {
     if (!pendingBox) return;
     // 權限不足也可能讓 status 回傳空排程；等本頁確認取消，或重新排程成功才解除警示。
     if (cancelWarning) {
       if (pendingText) pendingText.textContent = cancelWarningText();
+      if (restartBtn) restartBtn.hidden = true;
+      pendingBox.hidden = false;
+      return;
+    }
+    if (restoreCompletionBlocked) {
+      if (pendingText) pendingText.textContent = completionWarningText();
       if (restartBtn) restartBtn.hidden = true;
       pendingBox.hidden = false;
       return;
@@ -328,6 +345,7 @@
       if (restorePickBtn) restorePickBtn.disabled = !isLoopbackClient;
       if (data.summary) renderSummary(data.summary);
       else if (includeSummary) showSummaryUnavailable(request);
+      restoreCompletionBlocked = data.pendingRestoreBlocked === true;
       renderPending(data.pendingRestore);
       if (isLoopbackClient && data.pendingClientPrefs) {
         await applyPendingClientPrefsIfAny(data.pendingClientPrefs);
@@ -447,7 +465,9 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        const msg = data.code === 'stop_playback_first'
+        const unverified = data.code === 'BACKUP_RESTORE_COMPLETION_UNVERIFIED';
+        if (unverified) { restoreCompletionBlocked = true; renderPending(); }
+        const msg = unverified ? completionWarningText() : data.code === 'stop_playback_first'
           ? '目前正在播放歌曲，請先停止播放再排程還原。'
           : (data.error || '排程還原失敗，請稍後再試。');
         if (generation === previewGeneration) setStatus(msg, true);
@@ -484,6 +504,7 @@
         throw new Error(data.error || '無法取消排程。');
       }
       cancelWarning = null;
+      restoreCompletionBlocked = false;
       renderPending(null);
       showToast('已取消排程中的換機還原', 'info');
       await refreshStatus();
@@ -495,7 +516,7 @@
   }
 
   async function handleRestartNow() {
-    if (!canDesktopRestart()) return;
+    if (restoreCompletionBlocked || !canDesktopRestart()) return;
     if (restartBtn) restartBtn.disabled = true;
     try {
       const ok = await window.ElitesandShell.restartAfterMediaMigration();
@@ -516,17 +537,23 @@
       if (lastResultBox) lastResultBox.hidden = true;
       return;
     }
+    const noticeAtClick = lastRestoreToastedAt;
     try {
-      await fetchApi('/api/backup/ack-client-prefs', {
+      const res = await fetchApi('/api/backup/ack-client-prefs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dismissLastResult: true, preservePending: true }),
       });
-    } catch (_) { /* ignore */ }
-    if (lastResultBox) lastResultBox.hidden = true;
+      const result = await res.json();
+      if (!res.ok || result?.ok !== true) throw new Error('BACKUP_RESTORE_DISMISS_FAILED');
+      if (lastResultBox && noticeAtClick === lastRestoreToastedAt) lastResultBox.hidden = true;
+    } catch (_) {
+      showToast(backupStatusText('backup.restoreDismissUnconfirmed',
+        '目前無法關閉還原結果。請檢查資料夾的檔案占用與讀取權限後重試。'), 'warning');
+    }
   }
 
-  window.addEventListener?.('i18n:change', () => { if (cancelWarning) renderPending(); });
+  window.addEventListener?.('i18n:change', () => { if (cancelWarning || restoreCompletionBlocked) renderPending(); });
 
   if (card) {
     exportBtn?.addEventListener('click', handleExport);

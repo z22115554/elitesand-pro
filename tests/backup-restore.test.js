@@ -940,3 +940,239 @@ test('backup status resumed after the preference acknowledge cannot restore an o
   assert.equal(f.toasts.length, 0);
 });
 
+
+function restoreReplayFixture(t, { clientPrefs = {}, legacy = false } = {}) {
+  const root = makeTempDir('elitesand-restore-completion-');
+  t.after(() => assert.equal(safeRemove(root), true));
+  const srcDir = path.join(root, 'source'), dataDir = path.join(root, 'target');
+  const pending = path.join(dataDir, 'pending-backup-restore');
+  const plan = path.join(pending, 'plan.json'), archive = path.join(pending, 'archive.zip');
+  const receipt = path.join(dataDir, 'last-restore-result.json');
+  const marker = path.join(dataDir, 'committed-backup-restore.json');
+  const prefs = path.join(dataDir, 'pending-client-prefs.json');
+  const writeState = (dir, style) => writeJson(path.join(dir, 'state.json'), { schemaVersion: 3, style, playlist: [] });
+  const state = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).style;
+  const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const bundle = (style) => {
+    writeState(srcDir, style);
+    return createBackupBuffer({ dataDir: srcDir, appVersion: '1.3.4', clientPrefs }).buffer;
+  };
+  writeState(dataDir, 'pulse');
+  const original = bundle('classic');
+  const locked = new Set(), unreadable = new Set(), cleanupFailures = [];
+  const fsImpl = {
+    ...fs,
+    unlinkSync(file) {
+      if (locked.has(file)) {
+        cleanupFailures.push(path.basename(file));
+        throw Object.assign(new Error('busy fixture file'), { code: 'EBUSY' });
+      }
+      return fs.unlinkSync(file);
+    },
+    readFileSync(file, opts) {
+      if (unreadable.has(file)) throw Object.assign(new Error('I/O fixture error'), { code: 'EIO' });
+      return fs.readFileSync(file, opts);
+    },
+  };
+  function stage(buffer = original) {
+    const result = stageRestore({ dataDir, buffer, currentAppVersion: '1.3.4', fsImpl, now: new Date(2000) });
+    if (legacy && result.ok) {
+      const oldPlan = read(plan);
+      delete oldPlan.restoreId;
+      writeJson(plan, oldPlan);
+    }
+    return result;
+  }
+  const boot = () => applyPendingRestoreIfNeeded({ dataDir, appVersion: '1.3.4', fsImpl, now: new Date(3000) });
+  const status = () => getPendingRestoreStatus({ dataDir, fsImpl });
+  const dismiss = () => ackPendingClientPrefs({ dataDir, dismissLastResult: true, preservePending: true, fsImpl });
+  return { dataDir, pending, plan, archive, receipt, marker, prefs, stage, boot, status, dismiss, state, read,
+    bundle, locked, unreadable, cleanupFailures, fsImpl, edit: () => writeState(dataDir, 'aura') };
+}
+
+function failRestoreRenameFor(target, action) {
+  // The existing atomic writer uses real fs, not the injectable wrapper.
+  const rename = fs.renameSync;
+  fs.renameSync = (source, dest) => {
+    if (dest === target) throw Object.assign(new Error('fixture rename error'), { code: 'EIO' });
+    return rename(source, dest);
+  };
+  try { return action(); } finally { fs.renameSync = rename; }
+}
+
+test('restore completion survives two busy artifacts and dismissal, without replaying over new data', (t) => {
+  const f = restoreReplayFixture(t, { clientPrefs: { 'vk-theme': 'light' } });
+  assert.equal(f.stage().ok, true);
+  f.locked.add(f.plan).add(f.archive);
+  assert.equal(f.boot().ok, true);
+  assert.deepEqual(f.cleanupFailures.sort(), ['archive.zip', 'plan.json']);
+  assert.equal(f.state(), 'classic');
+  assert.equal(f.status().pending, false);
+  assert.equal(f.status().lastResult.ok, true);
+  assert.equal(Object.hasOwn(f.status().lastResult, 'restoreIdentity'), false);
+  assert.equal(fs.existsSync(f.marker), false, 'no extra success write');
+
+  f.edit();
+  assert.equal(f.boot().reason, 'already-committed');
+  assert.equal(f.state(), 'aura');
+  const prefsBefore = fs.readFileSync(f.prefs);
+  assert.deepEqual(failRestoreRenameFor(f.marker, f.dismiss), { ok: false, code: 'BACKUP_RESTORE_DISMISS_FAILED' });
+  assert.equal(f.status().lastResult.ok, true, 'sole success evidence is not dismissed on promotion failure');
+  assert.deepEqual(fs.readFileSync(f.prefs), prefsBefore);
+  assert.equal(f.boot().reason, 'already-committed');
+
+  const evidence = f.read(f.receipt).restoreIdentity;
+  assert.equal(f.dismiss().ok, true);
+  assert.equal(fs.existsSync(f.receipt), false);
+  assert.equal(f.read(f.marker).restoreIdentity, evidence);
+  assert.equal(f.status().lastResult, null);
+  assert.deepEqual(fs.readFileSync(f.prefs), prefsBefore);
+  f.locked.clear();
+  assert.equal(f.boot().reason, 'already-committed');
+  assert.equal(f.state(), 'aura');
+  assert.equal(fs.existsSync(f.plan) && fs.existsSync(f.archive), true, 'do not guess ownership during replay prevention');
+  assert.equal(cancelPendingRestore({ dataDir: f.dataDir, fsImpl: f.fsImpl }).ok, true);
+  assert.equal(f.boot().applied, false);
+  assert.equal(f.state(), 'aura');
+});
+
+test('failed staging cannot use a committed prior plan to apply a new archive; explicit restaging can', (t) => {
+  const f = restoreReplayFixture(t);
+  assert.equal(f.stage().ok, true);
+  const old = f.read(f.plan);
+  f.locked.add(f.plan).add(f.archive);
+  assert.equal(f.boot().ok, true);
+  const recorded = f.read(f.receipt);
+  f.edit();
+  const replacement = f.bundle('facet');
+  assert.throws(() => failRestoreRenameFor(f.plan, () => f.stage(replacement)), /fixture rename error/);
+  assert.deepEqual(f.read(f.plan), old);
+  assert.deepEqual(fs.readFileSync(f.archive), replacement);
+  assert.equal(f.boot().reason, 'already-committed');
+  assert.equal(f.state(), 'aura');
+  assert.deepEqual(f.read(f.receipt), recorded);
+  f.locked.clear();
+  assert.equal(f.stage(replacement).ok, true);
+  const next = f.read(f.plan);
+  assert.equal(next.stagedAt, old.stagedAt);
+  assert.notEqual(next.restoreId, old.restoreId);
+  assert.equal(f.boot().ok, true);
+  assert.equal(f.state(), 'facet');
+  assert.equal(f.boot().applied, false);
+  assert.equal(fs.existsSync(f.marker), false);
+});
+
+test('an otherwise identical archive and clock can be intentionally staged again', (t) => {
+  const f = restoreReplayFixture(t);
+  assert.equal(f.stage().ok, true);
+  const old = f.read(f.plan);
+  f.locked.add(f.plan).add(f.archive);
+  assert.equal(f.boot().ok, true);
+  assert.equal(f.dismiss().ok, true);
+  f.edit();
+  assert.equal(f.stage().ok, true);
+  assert.equal(f.read(f.plan).stagedAt, old.stagedAt);
+  assert.notEqual(f.read(f.plan).restoreId, old.restoreId);
+  f.locked.clear();
+  assert.equal(f.boot().ok, true);
+  assert.equal(f.state(), 'classic');
+});
+
+test('a readable legacy plan gets an exact completion identity without changing its bytes', (t) => {
+  const f = restoreReplayFixture(t, { legacy: true });
+  assert.equal(f.stage().ok, true);
+  const originalPlan = fs.readFileSync(f.plan);
+  f.locked.add(f.archive).add(f.plan);
+  assert.equal(f.boot().ok, true);
+  assert.deepEqual(fs.readFileSync(f.plan), originalPlan);
+  assert.match(f.read(f.receipt).restoreIdentity, /^legacy:[a-f0-9]{64}$/);
+  assert.equal(f.dismiss().ok, true);
+  f.edit();
+  assert.equal(f.boot().reason, 'already-committed');
+  assert.equal(f.state(), 'aura');
+});
+
+test('unknown completion authority does not write data, duplicate restore, or dismiss a notice', (t) => {
+  for (const target of ['plan', 'archive', 'receipt', 'marker']) {
+    const f = restoreReplayFixture(t);
+    assert.equal(f.stage().ok, true);
+    f.locked.add(f.plan).add(f.archive);
+    assert.equal(f.boot().ok, true);
+    if (target === 'marker') assert.equal(f.dismiss().ok, true);
+    f.edit();
+    f.unreadable.add(f[target]);
+    // For archive reads the application first verifies it is a regular file.
+    if (target === 'archive') {
+      const lstat = f.fsImpl.lstatSync;
+      f.fsImpl.lstatSync = (file) => {
+        if (f.unreadable.has(file)) throw Object.assign(new Error('cannot stat archive'), { code: 'EIO' });
+        return lstat(file);
+      };
+    }
+    const before = ['state.json', 'pending-backup-restore'].map((name) => fs.lstatSync(path.join(f.dataDir, name)).mtimeMs);
+    assert.equal(f.boot().code, 'BACKUP_RESTORE_COMPLETION_UNVERIFIED', target);
+    assert.equal(f.status().blocked, true, target);
+    assert.equal(f.status().pending, false, target);
+    assert.equal(f.dismiss().ok, false, target);
+    assert.deepEqual(['state.json', 'pending-backup-restore'].map((name) => fs.lstatSync(path.join(f.dataDir, name)).mtimeMs), before);
+    assert.equal(f.state(), 'aura');
+    f.unreadable.clear();
+    assert.equal(f.boot().reason, 'already-committed');
+  }
+  const malformed = restoreReplayFixture(t);
+  assert.equal(malformed.stage().ok, true);
+  writeJson(malformed.marker, { restoreIdentity: 'invalid' });
+  assert.equal(malformed.boot().code, 'BACKUP_RESTORE_COMPLETION_UNVERIFIED');
+  assert.equal(malformed.stage().code, 'BACKUP_RESTORE_COMPLETION_UNVERIFIED');
+  assert.equal(malformed.state(), 'pulse');
+});
+
+test('initial success receipt write failure rolls back and does not create a committed marker', (t) => {
+  const f = restoreReplayFixture(t);
+  assert.equal(f.stage().ok, true);
+  const result = failRestoreRenameFor(f.receipt, f.boot);
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(f.state(), 'pulse');
+  assert.equal(fs.existsSync(f.marker), false);
+  assert.equal(fs.existsSync(f.pending), false);
+  assert.equal(f.stage().ok, true);
+  assert.equal(f.boot().ok, true);
+  assert.equal(f.state(), 'classic');
+});
+
+test('uncertain restore status has a visible warning and no automatic restart action', async () => {
+  const f = createBackupStatusPanel();
+  const restart = f.node('backup-restart-btn');
+  restart.hidden = false;
+  f.respond('status', { pendingRestoreBlocked: true, pendingRestore: null });
+  await f.tick();
+  assert.equal(f.node('backup-pending-box').hidden, false);
+  assert.match(f.node('backup-pending-text').textContent, /無法確認換機還原狀態/);
+  assert.equal(restart.hidden, true);
+  const again = f.reauth();
+  f.respond('status', {});
+  await again;
+  assert.equal(f.node('backup-pending-box').hidden, true);
+  const translations = require('../public/js/i18n').catalogs;
+  for (const key of ['backup.restoreCompletionUnverified', 'backup.restoreDismissUnconfirmed']) {
+    assert.equal(new Set(['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map((lang) => translations[lang][key])).size, 5);
+    assert.ok(['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].every((lang) => translations[lang][key]?.trim()));
+  }
+});
+
+test('restore result remains visible when dismissal is not confirmed, and closes on retry', async () => {
+  const f = createBackupStatusPanel();
+  f.respond('status', { lastRestoreResult: { ok: true, appliedAt: '2026-12-23T08:00:00Z', counts: { songs: 1 } } });
+  await f.tick();
+  const dismiss = f.node('backup-dismiss-result-btn'), notice = f.node('backup-last-result-box');
+  const refused = dismiss.click();
+  f.respond('ack-client-prefs', { ok: false, code: 'BACKUP_RESTORE_DISMISS_FAILED' });
+  await refused;
+  assert.equal(notice.hidden, false);
+  assert.match(f.toasts.at(-1), /無法關閉還原結果/);
+  const retry = dismiss.click();
+  f.respond('ack-client-prefs', {});
+  await retry;
+  assert.equal(notice.hidden, true);
+});
