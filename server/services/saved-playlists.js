@@ -189,6 +189,24 @@ function remove(id) {
   return { ok: true };
 }
 
+// 先保存使用者明確確認的刪除，再發布。若失敗，不改現有清單或其他編輯的計時器。
+function removePersisted(id) {
+  const key = String(id || '');
+  const next = playlists.filter((item) => item.id !== key);
+  if (next.length === playlists.length) return { ok: false, error: 'not_found' };
+  try {
+    if (!diskStore.save(next)) return { ok: false, error: 'save_failed' };
+  } catch (_) {
+    log.warn('收藏歌單刪除未能儲存 [SAVED_PLAYLIST_DELETE_SAVE_FAILED]');
+    return { ok: false, error: 'save_failed' };
+  }
+  playlists = next;
+  // 同一份快照已包含其他已公布的編輯；待建立的歌單仍由自己的批次保存。
+  if (_saveTimer) clearTimeout(_saveTimer);
+  _saveTimer = null;
+  return { ok: true };
+}
+
 /** 附加到末端；已在歌單裡的 id 略過（歌單內不重複）。 */
 function addTracks(id, trackIds) {
   const item = playlists.find((entry) => entry.id === String(id || ''));
@@ -261,7 +279,7 @@ require('../utils/exit-hooks').onExit(() => { if (_saveTimer || _creationTimer) 
 function setErrorReporter(fn) { _errorReporter = typeof fn === 'function' ? fn : null; }
 
 module.exports = {
-  list, get, create, createPersisted, rename, remove, addTracks, removeTracks, setOrder, pruneTrackIds,
+  list, get, create, createPersisted, rename, remove, removePersisted, addTracks, removeTracks, setOrder, pruneTrackIds,
   saveNow, setErrorReporter,
   MAX_PLAYLISTS, MAX_NAME_LENGTH, MAX_TRACKS_PER_PLAYLIST,
 };

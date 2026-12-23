@@ -275,7 +275,7 @@ function registerLibraryHandlers(io, socket, ctx, {
   });
 
   socket.on('savedPlaylists:delete', (id, ack) => {
-    const result = savedPlaylists.remove(id);
+    const result = savedPlaylists.removePersisted(id);
     if (result.ok) broadcastSavedPlaylists();
     reply(ack, result);
   });
