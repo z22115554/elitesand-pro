@@ -11,18 +11,10 @@ section-analysis-jobs.js does not retry on another backend (there isn't one
 yet; SongFormer's CPU/WebGPU paths were never validated, see
 E:/music-section-poc-20260908/candidate-results/REPORT.md).
 
-Model loading takes ~7s (MuQ + MusicFM + SongFormer checkpoints), inference
-~6-14s on an RTX 3060 — both measured in the research POC. A fresh worker
-per job re-pays the ~7s load cost every time; that's an accepted V1
-trade-off for crash-isolation consistency with the AI-separation worker,
-not an oversight (usage is a manual, occasional button click, not a batch
-pipeline).
-
-Inference itself (process_audio) is one call into vendored SongFormer code
-with no chunk-level progress hook, so cancellation is only honored between
-stages (before model load finishes, before inference starts) — once
-process_audio() is running it cannot be interrupted mid-flight. Typical
-inference is ~10s, so this is an acceptable limitation, not a redesign target.
+The three neural networks are loaded one at a time. Waveform power-mel
+features and output postprocessing stay high precision; eligible network
+ops use CUDA FP16 autocast. Cancellation is observed at stage / window /
+local-convolution boundaries, not in the middle of a CUDA kernel.
 """
 import ast
 import json
@@ -177,6 +169,221 @@ def _load_songformer_functions(songformer_dir):
     return namespace
 
 
+_VRAM_MIN_FREE_BYTES = round(2.5 * (1 << 30))
+
+
+class _InsufficientGpuMemory(Exception):
+    pass
+
+
+def _check_gpu_headroom(torch, stage):
+    if _cancel_requested.is_set():
+        raise _CancelledBeforeInference()
+    free, _total = torch.cuda.mem_get_info()
+    if free < _VRAM_MIN_FREE_BYTES:
+        raise _InsufficientGpuMemory(
+            f"{stage}: {free / (1 << 30):.2f} GiB GPU memory free; "
+            f"at least {_VRAM_MIN_FREE_BYTES / (1 << 30):.1f} GiB needed. "
+            "Free GPU memory or close other GPU applications, then retry."
+        )
+
+
+def _bounded_subsample(conv, mel, tile=1024):
+    """Tile only the local two 3x3 residual front-end blocks, never the contextual encoder."""
+    import math
+    import torch
+
+    strides = []
+    for block in conv.conv:
+        # If upstream changes the receptive field, do not silently corrupt the seams.
+        for op in (block.conv1, block.conv2, block.conv3):
+            if (op.kernel_size, op.padding, op.dilation) != ((3, 3), (1, 1), (1, 1)):
+                raise ValueError("Unsupported SongFormer convolution geometry")
+        if block.conv2.stride != (1, 1) or block.conv3.stride != block.conv1.stride:
+            raise ValueError("Unsupported SongFormer convolution stride")
+        strides.append(block.conv1.stride[-1])
+    if len(strides) != 2:
+        raise ValueError("Unsupported SongFormer convolution layout")
+    stride = math.prod(strides)
+    if tile <= 0 or tile % stride:
+        raise ValueError("Convolution tile must align with the output grid")
+    # First conv +/-1 input, its second conv +/-s1; the next block adds
+    # +/-s1 and +/-s1*s2. Rounding overlap to the grid preserves phase.
+    halo = stride * math.ceil((1 + 2 * strides[0] + stride) / stride)
+    total = mel.shape[-1]
+    if total <= tile:
+        return conv(mel)
+    out = []
+    for a in range(0, total, tile):
+        if _cancel_requested.is_set():
+            raise _CancelledBeforeInference()
+        b = min(total, a + tile)
+        lo, hi = max(0, a - halo), min(total, b + halo)
+        piece = conv(mel[..., lo:hi])
+        first = (a - lo) // stride
+        last = (b - lo + stride - 1) // stride
+        out.append(piece[:, first:last, :])
+    return torch.cat(out, dim=1)
+
+
+def _encoder_hidden(core, waveform):
+    """The pinned MuQ and MusicFM get_predictions share exactly these stages.
+    Only their supervised training head (discarded by SongFormer) is omitted.
+    Keep power-mel + log/normalization in FP32: FP16 can overflow loud bins
+    and underflow the log floor in digital silence, poisoning all later layers.
+    """
+    import torch
+    with torch.amp.autocast("cuda", enabled=False):
+        mel = core.preprocessing(waveform.float(), features=["melspec_2048"])
+        mel = core.normalize(mel)["melspec_2048"]
+    with torch.amp.autocast("cuda", dtype=torch.float16):
+        encoded = _bounded_subsample(core.conv, mel)
+        # Full, uninterrupted contextual attention; the 420s and 30s views
+        # are unchanged, including the complete final partial window.
+        return core.conformer(encoded, output_hidden_states=True)["hidden_states"][10]
+
+
+def _combine_window_logits(rows, rate, win, sr, sample_count):
+    """Use the upstream frame grid even where a 420s boundary falls between frames."""
+    import math
+    import numpy as np
+    import torch
+
+    total = (sample_count // sr // win + 1) * win
+    frames = math.ceil(total * rate)
+    functions = np.zeros((frames, 128), np.float64)
+    boundaries = np.zeros(frames, np.float64)
+    counts = np.zeros(frames, np.int64)
+    length = 0
+    for start, func, boundary in rows:
+        first = int((start // sr) * rate)
+        width = min(math.ceil(win * rate), len(boundary))
+        span = slice(first, first + width)
+        functions[span] += func[:width].detach().cpu().numpy()
+        # Pinned app.py assigns the most recent boundary logit (not a sum).
+        boundaries[span] = boundary[:width].detach().cpu().numpy()
+        counts[span] += 1
+        length += width
+    divisor = np.maximum(counts[:length], 1)
+    return {
+        "function_logits": torch.from_numpy(functions[:length] / divisor[:, None]).unsqueeze(0),
+        "boundary_logits": torch.from_numpy(boundaries[:length] / divisor).unsqueeze(0),
+    }
+
+
+class _SongFormerViews:
+    """CPU waveform and the pinned upstream factories, feature views and decoder."""
+
+    def __init__(self, ns, input_path):
+        import torch
+        self.ns = ns
+        self.sr = ns["INPUT_SAMPLING_RATE"]
+        self.win = ns["TIME_DUR"]
+        self.rate = ns["AFTER_DOWNSAMPLING_FRAME_RATES"]
+        self.hp = ns["OmegaConf"].load(os.path.join("configs", "SongFormer.yaml"))
+        self.wav = torch.from_numpy(ns["librosa"].load(input_path, sr=self.sr)[0])
+        self.span = self.sr * self.win
+        self.starts = [a for a in range(0, len(self.wav), self.span)
+                       if min(self.span, len(self.wav) - a) > 1024]
+        if not self.starts:
+            raise ValueError("audio is too short for SongFormer")
+
+    def load_muq(self):
+        return self.ns["MuQ"].from_pretrained("OpenMuQ/MuQ-large-msd-iter")
+
+    def load_musicfm(self):
+        path = self.ns["MUSICFM_HOME_PATH"]
+        return self.ns["MusicFM25Hz"](
+            is_flash=False,
+            stat_path=os.path.join(path, "msd_stats.json"),
+            model_path=os.path.join(path, "pretrained_msd.pt"),
+        )
+
+    def load_msa(self):
+        ns = self.ns
+        model = ns["importlib"].import_module("models.SongFormer").Model(self.hp)
+        ckpt = ns["load_checkpoint"](os.path.join("ckpts", "SongFormer.safetensors"))
+        if ckpt.get("model_ema") is not None:
+            ema = ns["EMA"](model, include_online_model=False)
+            ema.load_state_dict(ckpt["model_ema"])
+            model.load_state_dict(ema.ema_model.state_dict())
+        else:
+            model.load_state_dict(ckpt["model"])
+        return model
+
+    def features(self, core):
+        import torch
+
+        def embed(a, b):
+            if _cancel_requested.is_set():
+                raise _CancelledBeforeInference()
+            out = _encoder_hidden(core, self.wav[a:b].unsqueeze(0).to("cuda")).detach().cpu()
+            if not torch.isfinite(out).all():
+                raise ValueError(f"Nonfinite {type(core).__name__} features at sample {a}")
+            return out
+
+        rows = []
+        for a in self.starts:
+            end = min(len(self.wav), a + self.span)
+            long_view = embed(a, end)
+            short_views = [embed(b, min(b + 30 * self.sr, end))
+                           for b in range(a, end, 30 * self.sr) if end - b > 1024]
+            rows.append((long_view, torch.cat(short_views, dim=1)))
+        return rows
+
+    def classify(self, model, muq, musicfm):
+        import torch
+        ns = self.ns
+        enabled = ns["DATASET_ID_ALLOWED_LABEL_IDS"][ns["DATASET_LABEL_TO_DATASET_ID"][ns["DATASET_LABEL"]]]
+        mask = torch.ones(128, dtype=torch.bool)
+        mask[enabled] = False
+        mask = mask.to("cuda")[None, None, :]
+        ids = torch.tensor(ns["DATASET_IDS"], device="cuda", dtype=torch.long)
+        rows = []
+        for start, (mql, mqs), (mfl, mfs) in zip(self.starts, muq, musicfm):
+            if _cancel_requested.is_set():
+                raise _CancelledBeforeInference()
+            views = [mfs, mqs, mfl, mql]
+            length = min(v.shape[1] for v in views)
+            feats = torch.cat([v[:, :length, :] for v in views], dim=-1).to("cuda")
+            with torch.amp.autocast("cuda", dtype=torch.float16):
+                _, logits = model.infer(input_embeddings=feats, dataset_ids=ids,
+                                        label_id_masks=mask, with_logits=True)
+            if not torch.isfinite(logits["boundary_logits"]).all():
+                raise ValueError("Nonfinite SongFormer boundary logits")
+            rows.append((start, logits["function_logits"][0].detach().cpu(),
+                         logits["boundary_logits"][0].detach().cpu()))
+            del logits, feats
+        full = _combine_window_logits(rows, self.rate, self.win, self.sr, len(self.wav))
+        return ns["postprocess_functional_structure"](full, self.hp)
+
+
+def _staged_songformer(ns, input_path, on_inference):
+    import gc
+    import torch
+
+    def stage(name, create, use, on_ready=None):
+        _check_gpu_headroom(torch, name)
+        model = None
+        try:
+            model = create().to("cuda").eval()
+            if _cancel_requested.is_set():
+                raise _CancelledBeforeInference()
+            if on_ready is not None:
+                on_ready()
+            return use(model)
+        finally:
+            del model
+            gc.collect()
+            torch.cuda.empty_cache()
+
+    inputs = _SongFormerViews(ns, input_path)
+    with torch.inference_mode():
+        muq = stage("MuQ", inputs.load_muq, lambda m: inputs.features(m.model), on_inference)
+        musicfm = stage("MusicFM25Hz", inputs.load_musicfm, inputs.features)
+        return stage("SongFormer", inputs.load_msa, lambda m: inputs.classify(m, muq, musicfm))
+
+
 def _run_real_job(job_id, params):
     input_path = params.get("inputPath")
     songformer_dir = params.get("songformerDir")
@@ -197,16 +404,18 @@ def _run_real_job(job_id, params):
             _emit({"id": job_id, "error": {"code": "PROVIDER_UNAVAILABLE", "retryable": False, "message": "CUDA not available (V1 has no CPU/WebGPU fallback for section analysis)"}})
             return
 
+        _check_gpu_headroom(torch, "preflight")
         _enable_sdpa_patch()
         namespace = _load_songformer_functions(songformer_dir)
-        namespace["initialize_models"]("SongFormer", "SongFormer.safetensors", "SongFormer.yaml")
 
         threading.Thread(target=_watch_stdin_for_cancel, daemon=True).start()
         if _cancel_requested.is_set():
             raise _CancelledBeforeInference()
 
-        _emit({"id": job_id, "event": "progress", "stage": "inference", "progress": 0.0})
-        _, msa_output = namespace["process_audio"](input_path)
+        def on_inference():
+            _emit({"id": job_id, "event": "progress", "stage": "inference", "progress": 0.0})
+
+        msa_output = _staged_songformer(namespace, input_path, on_inference)
         raw_segments = namespace["format_as_segments"](msa_output)
         sections = [
             {"start": float(s["start"]), "end": float(s["end"]), "label": s["label"]}
@@ -214,6 +423,8 @@ def _run_real_job(job_id, params):
         ]
         torch.cuda.synchronize()
         _emit({"id": job_id, "result": {"sections": sections}})
+    except _InsufficientGpuMemory as exc:
+        _emit({"id": job_id, "error": {"code": "GPU_OOM", "retryable": True, "message": str(exc)}})
     except _CancelledBeforeInference:
         _emit({"id": job_id, "error": {"code": "CANCELLED", "retryable": False}})
     except Exception as exc:  # noqa: BLE001 — 使用者不該看到 PyTorch stack trace

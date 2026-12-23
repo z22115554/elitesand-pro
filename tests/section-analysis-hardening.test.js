@@ -331,7 +331,7 @@ test.after(() => {
   safeRemove(ROOT);
 });
 
-test('SongFormer worker loads the upstream inference functions with optional training-only imports', { timeout: 25000 }, async (t) => {
+test('SongFormer worker stages one model at a time, keeps JSON/cancel, and guards before loads', { timeout: 25000 }, async (t) => {
   const { spawn, spawnSync } = require('node:child_process');
   const python = process.env.ELITESAND_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const probe = spawnSync(python, ['-I', '-c', 'import sys; assert sys.version_info >= (3, 9)'], { windowsHide: true, timeout: 3500 });
@@ -377,10 +377,17 @@ test('SongFormer worker loads the upstream inference functions with optional tra
     '    return sections',
   ].join('\n'));
   const launcher = [
-    'import builtins, os, runpy, sys, types',
+    'import builtins, contextlib, os, runpy, sys, types, weakref',
     'kind = os.environ["ELITESAND_WORKER_CASE"]',
     'torch = types.ModuleType("torch")',
-    'torch.cuda = types.SimpleNamespace(is_available=lambda: kind != "cpu", synchronize=lambda: None, empty_cache=lambda: None)',
+    "checks = 0",
+    "def free_memory():",
+    "    global checks",
+    "    checks += 1",
+    "    low = kind == \"preflight-low\" or (kind == \"later-low\" and checks == 3)",
+    "    return ((1 if low else 8) * 2**30, 15 * 2**30)",
+    "torch.cuda = types.SimpleNamespace(is_available=lambda: kind != \"cpu\", synchronize=lambda: None, empty_cache=lambda: None, mem_get_info=free_memory)",
+    "torch.inference_mode = contextlib.nullcontext",
     'sys.modules["torch"] = torch',
     'if kind == "native":',
     '    msaf = types.ModuleType("msaf")',
@@ -397,7 +404,35 @@ test('SongFormer worker loads the upstream inference functions with optional tra
     '    builtins.__import__ = fixture_import',
     'worker = runpy.run_path(sys.argv[1])',
     'worker["main"].__globals__["_enable_sdpa_patch"] = lambda: None',
-    'worker["main"]()',
+    "# Only the heavy weights/tensors are faked. The worker really runs each headroom",
+    "# check, stage transition, release, progress callback and cancellation monitor.",
+    "class Weight:",
+    "    def __init__(self, name): self.name = name",
+    "    def to(self, device): assert device == \"cuda\"; return self",
+    "    def eval(self): return self",
+    "    @property",
+    "    def model(self): return self",
+    "class Views:",
+    "    def __init__(self, ns, path):",
+    "        self.ns, self.path, self.last = ns, path, None",
+    "    def weight(self, name):",
+    "        assert self.last is None or self.last() is None, \"previous GPU module still retained\"",
+    "        m = Weight(name); self.last = weakref.ref(m); return m",
+    "    def load_muq(self):",
+    "        assert kind != \"preflight-low\", \"low VRAM must stop before the first load\"",
+    "        self.ns[\"initialize_models\"](\"SongFormer\", \"SongFormer.safetensors\", \"SongFormer.yaml\")",
+    "        if kind == \"cancel\": assert worker[\"_cancel_requested\"].wait(2)",
+    "        return self.weight(\"MuQ\")",
+    "    def load_musicfm(self):",
+    "        assert kind != \"later-low\", \"late low VRAM must stop before the next load\"",
+    "        return self.weight(\"MusicFM25Hz\")",
+    "    def load_msa(self): return self.weight(\"SongFormer\")",
+    "    def features(self, model): return \"CPU:\" + model.name",
+    "    def classify(self, model, muq, musicfm):",
+    "        assert (model.name, muq, musicfm) == (\"SongFormer\", \"CPU:MuQ\", \"CPU:MusicFM25Hz\")",
+    "        return self.ns[\"process_audio\"](self.path)[1]",
+    "worker[\"main\"].__globals__[\"_SongFormerViews\"] = Views",
+    "worker[\"main\"]()",
   ].join('\n');
   const file = path.join(__dirname, '../ai/section_worker.py');
   function run(kind, id, inputPath) {
@@ -421,15 +456,16 @@ test('SongFormer worker loads the upstream inference functions with optional tra
       // The worker interprets stdin EOF as supervisor cancellation. Keep the pipe
       // open until the process exits, just like section_supervisor.py does.
       child.stdin.write(JSON.stringify({ id, params: { inputPath, songformerDir: fixture } }) + '\n');
+      if (kind === 'cancel') child.stdin.write(JSON.stringify({ method: 'cancel' }) + '\n');
     });
   }
-  const kinds = ['native', 'missing', 'cpu', 'load-error', 'oom', 'bad-input'];
+  const kinds = ['native', 'missing', 'cpu', 'load-error', 'oom', 'bad-input', 'preflight-low', 'later-low', 'cancel'];
   let seed = 0x7e71fea9;
   const choose = (limit) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return Math.floor(seed / 0x100000000 * limit);
   };
-  for (let i = 0; i < 24; i += 1) {
+  for (let i = 0; i < 4 * kinds.length; i += 1) {
     const kind = kinds[i % kinds.length];
     const labels = ['verse', 'chorus', 'bridge', 'outro'];
     let time = 0;
@@ -449,11 +485,59 @@ test('SongFormer worker loads the upstream inference functions with optional tra
       assert.deepEqual(stages, ['load', 'inference'], JSON.stringify(messages));
       assert.deepEqual(last.result.sections, sections);
     } else {
-      assert.deepEqual(stages, kind === 'bad-input' ? [] : kind === 'oom' ? ['load', 'inference'] : ['load']);
-      assert.equal(last.error.code, { cpu: 'PROVIDER_UNAVAILABLE', 'load-error': 'INTERNAL', oom: 'GPU_OOM', 'bad-input': 'INPUT_UNREADABLE' }[kind]);
-      assert.equal(last.error.retryable, kind === 'load-error' || kind === 'oom');
+      assert.deepEqual(stages, kind === 'bad-input' ? [] : ['oom', 'later-low'].includes(kind) ? ['load', 'inference'] : ['load']);
+      assert.equal(last.error.code, { cpu: 'PROVIDER_UNAVAILABLE', 'load-error': 'INTERNAL', oom: 'GPU_OOM', 'bad-input': 'INPUT_UNREADABLE', 'preflight-low': 'GPU_OOM', 'later-low': 'GPU_OOM', cancel: 'CANCELLED' }[kind]);
+      assert.equal(last.error.retryable, ['load-error', 'oom', 'preflight-low', 'later-low'].includes(kind));
+      if (kind.endsWith('-low')) assert.match(last.error.message, kind === 'preflight-low' ? /preflight:.*2\.5 GiB/ : /MusicFM25Hz:.*2\.5 GiB/);
     }
   }
+});
+
+
+test('SongFormer tiled convolution preserves both seams and true padded ends on odd/even lengths', (t) => {
+  const { spawnSync } = require('node:child_process');
+  const python = process.env.ELITESAND_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  // No Torch or GPU dependency: use a deterministic local receptive-field operator
+  // with the same two-block geometry, and compare the worker's cropped tiles
+  // against a *full* evaluation of that operator, including partial final tiles.
+  const script = `
+import runpy, sys, types
+worker = runpy.run_path(sys.argv[1])
+class Tensor:
+    def __init__(self, v): self.v, self.shape = v, (1, 1, len(v))
+    def __getitem__(self, idx):
+        axis = idx[1] if len(idx) == 3 else idx[-1]
+        return Tensor(self.v[axis])
+torch = types.ModuleType("torch")
+torch.cat = lambda ts, dim: Tensor([x for t in ts for x in t.v])
+sys.modules["torch"] = torch
+def op(s):
+    return types.SimpleNamespace(kernel_size=(3,3),padding=(1,1),dilation=(1,1),stride=s)
+def block(s):
+    return types.SimpleNamespace(conv1=op((2,s)),conv2=op((1,1)),conv3=op((2,s)))
+class Conv:
+    def __init__(self, s1, s2):
+        self.conv = [block(s1), block(s2)]
+        self.stride, self.radius = s1*s2, 1 + 2*s1 + s1*s2
+    def __call__(self, x):
+        v, r = x.v, self.radius
+        return Tensor([sum(v[j] * (j-i+r+1) for j in range(max(0,i-r),min(len(v),i+r+1)))
+                       for i in range(0,len(v),self.stride)])
+for strides in ((2,2),(2,1)):
+    conv = Conv(*strides)
+    for n in (1,3,4,31,32,33,63,64,65,127,128,129,507,511,512,513):
+        inp = Tensor([(j * 73 + j*j) % 257 - 128 for j in range(n)])
+        tiled = worker["_bounded_subsample"](conv, inp, tile=32)
+        assert tiled.v == conv(inp).v, (strides,n)
+worker["_cancel_requested"].set()
+try: worker["_bounded_subsample"](Conv(2,2), Tensor(list(range(100))), tile=32)
+except worker["_CancelledBeforeInference"]: pass
+else: raise AssertionError("missing tiled cancellation")
+`;
+  const file = path.join(__dirname, '../ai/section_worker.py');
+  const result = spawnSync(python, ['-I', '-B', '-c', script, file], { input: '', encoding: 'utf8', timeout: 4000 });
+  if (result.error?.code === 'ENOENT') return t.skip('Python required for worker geometry test');
+  assert.equal(result.status, 0, result.stderr || String(result.error));
 });
 
 test('a previous section runtime only repairs packages and advances the marker after successful imports', async () => {
