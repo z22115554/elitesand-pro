@@ -29,6 +29,7 @@ const { createLogger } = require('../utils/logger');
 
 const STATE_SCHEMA_VERSION = 1;
 const TIMEOUT_MS = 3500;
+const UNREADABLE_STATE = Object.freeze({ enabled: false });
 // 標準 YouTube 影片 ID 形狀；同時也是「這個 trackId 值得送出去」的過濾條件——
 // 本機上傳的歌曲 track.id 是檔名，幾乎不可能剛好符合這個形狀。
 const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
@@ -106,6 +107,7 @@ function createLyricOffsetSync(options = {}) {
   };
   const stateFile = path.join(dependencies.dataDir, 'lyric-offset-sync.json');
   let stateCache = null;
+  let stateReadFailed = false;
 
   function newSecret() {
     return dependencies.randomBytes(32).toString('hex');
@@ -124,10 +126,25 @@ function createLyricOffsetSync(options = {}) {
     };
   }
 
-  function loadState() {
+  function loadState(retryRead = false) {
     if (stateCache) return stateCache;
+    if (stateReadFailed && !retryRead) return UNREADABLE_STATE;
+
+    let raw;
     try {
-      const parsed = JSON.parse(dependencies.fs.readFileSync(stateFile, 'utf8'));
+      raw = dependencies.fs.readFileSync(stateFile, 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        // A read error cannot tell us whether the user opted out. Keep the file
+        // and pause sharing; only a fresh settings read rechecks the disk.
+        if (!stateReadFailed) dependencies.log.warn('無法讀取歌詞偏移分享設定，暫停收送資料');
+        stateReadFailed = true;
+        return UNREADABLE_STATE;
+      }
+    }
+    stateReadFailed = false;
+    try {
+      const parsed = JSON.parse(raw);
       if (!parsed || parsed.schemaVersion !== STATE_SCHEMA_VERSION || typeof parsed.enabled !== 'boolean') {
         throw new Error('unsupported state');
       }
@@ -159,7 +176,10 @@ function createLyricOffsetSync(options = {}) {
   }
 
   function getSettings() {
-    const state = loadState();
+    const state = loadState(true);
+    if (state === UNREADABLE_STATE) {
+      return { enabled: false, available: false, eulaAccepted: dependencies.eulaAccepted(), settingsReadFailed: true };
+    }
     return {
       enabled: state.enabled,
       available: isAvailable(),
@@ -170,6 +190,7 @@ function createLyricOffsetSync(options = {}) {
   function setEnabled(enabled) {
     if (typeof enabled !== 'boolean') throw new TypeError('enabled must be boolean');
     const state = loadState();
+    if (state === UNREADABLE_STATE) throw new Error('無法讀取目前的歌詞偏移分享設定');
     state.enabled = enabled;
     if (enabled && !/^[a-f0-9]{64}$/.test(state.localSecret || '')) state.localSecret = newSecret();
     if (!enabled) state.localSecret = null;
@@ -266,7 +287,7 @@ function createLyricOffsetSync(options = {}) {
    */
   async function backfillFromExistingOffsets(offsets) {
     const state = loadState();
-    if (state.backfillDone) return { skipped: true };
+    if (state === UNREADABLE_STATE || state.backfillDone) return { skipped: true };
     state.backfillDone = true;
     saveState();
     if (!canUseNetwork()) return { skipped: true };

@@ -4024,6 +4024,7 @@
     'system.lyricOffsetSyncDisabled': ['已停用；本機匿名祕密已刪除', 'Disabled; the local anonymous secret was deleted', '無効です。端末内の匿名シークレットは削除されました', '사용 안 함; 로컬 익명 비밀값이 삭제되었습니다', '已停用；本地匿名密钥已删除'],
     'system.lyricOffsetSyncSaving': ['儲存中…', 'Saving…', '保存中…', '저장 중…', '保存中…'],
     'system.lyricOffsetSyncSaveFailed': ['儲存失敗，已還原原設定', 'Could not save; the previous setting was restored', '保存できなかったため、以前の設定に戻しました', '저장하지 못해 이전 설정으로 복원했습니다', '保存失败，已恢复原设置'],
+    'system.lyricOffsetSyncSettingsReadFailed': ['無法讀取歌詞偏移分享設定，目前不會收送資料。確認資料夾可讀取後，重新開啟聲嶼再試。', 'Could not read the lyric offset sharing settings. No data is being exchanged. Check that the data folder is readable, then reopen Elitesand Pro.', '歌詞タイミング共有の設定を読み取れないため、データの送受信を停止しています。データフォルダーを読み取れることを確認し、Elitesand Pro を開き直してください。', '가사 타이밍 공유 설정을 읽지 못해 데이터 송수신을 중단했습니다. 데이터 폴더를 읽을 수 있는지 확인한 뒤 Elitesand Pro를 다시 열어 주세요.', '无法读取歌词偏移分享设置，目前不会收发数据。确认数据文件夹可读取后，重新打开声屿再试。'],
     'system.lyricOffsetSyncUnavailable': ['回饋服務目前未設定；不會傳送資料', 'The offset-sharing service is not configured; no data will be sent', '共有サービスが未設定のため、データは送信されません', '공유 서비스가 설정되지 않아 데이터를 전송하지 않습니다', '回馈服务目前未设置；不会发送数据'],
     'system.twitchHintBefore': ['連接後會以 Twitch 的實際', 'Once connected, the live setlist starts from Twitch’s actual', '接続後、Twitch の実際の', '연결 후 Twitch의 실제', '连接后会以 Twitch 的实际'],
     'system.twitchHintMiddle': ['時間自動開始直播歌單；聊天室輸入', 'time; entering', '時刻から配信セットリストを自動開始します。チャットで', '시간을 기준으로 방송 세트리스트를 자동 시작합니다. 채팅에', '时间自动开始直播歌单；聊天室输入'],

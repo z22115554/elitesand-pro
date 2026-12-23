@@ -105,6 +105,7 @@ const STEPS = [
   ['--test', 'tests/obs-session-missing-clock.test.js', 'tests/obs-source-scene-groups.test.js'],
   ['--test', 'tests/ai-separation-supervisor-closure.test.js'],
   ['tests/lyric-offset-sync.test.js'],
+  ['--test', 'tests/lyric-offset-sync-read-failure.test.js'],
   ['--test', 'tests/christmas-signature-read-failure.test.js'],
   ['tests/onboarding-tour.test.js'],
   ['tests/updater-in-progress-lock.test.js'],

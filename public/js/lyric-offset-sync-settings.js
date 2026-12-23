@@ -13,6 +13,10 @@
     status.textContent = t(key || (toggle.checked ? 'system.lyricOffsetSyncEnabled' : 'system.lyricOffsetSyncDisabled'));
   }
 
+  function unavailableMessage() {
+    return state?.settingsReadFailed ? 'system.lyricOffsetSyncSettingsReadFailed' : 'system.lyricOffsetSyncUnavailable';
+  }
+
   async function load() {
     toggle.disabled = true;
     try {
@@ -21,7 +25,7 @@
       state = data;
       toggle.checked = !!data.enabled;
       toggle.disabled = !data.available;
-      render(data.available ? null : 'system.lyricOffsetSyncUnavailable');
+      render(data.available ? null : unavailableMessage());
     } catch (_) {
       toggle.disabled = true;
       render('system.lyricOffsetSyncUnavailable');
@@ -52,7 +56,7 @@
   });
 
   window.addEventListener('i18n:change', () => {
-    if (toggle.disabled && (!state || !state.available)) render('system.lyricOffsetSyncUnavailable');
+    if (toggle.disabled && (!state || !state.available)) render(unavailableMessage());
     else render();
   });
 
