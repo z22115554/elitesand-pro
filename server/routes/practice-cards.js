@@ -160,10 +160,10 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
       const message = { kind: 'start', session, card: displayCard(card), play: false, holdSeconds: duration/1000,
         // Resolve when dequeued so even requests held through a song use the latest OBS layout.
         layout: layoutOf(store().summary().settings), audience: { displayName, mode: s.mode, sound: s.sound, duration } };
-      rendering = { session, loaded: new Set(), visible: false };
-      for (const source of sources) {
+      rendering = { session, recipients: new Set(sources), loaded: new Set(), visible: false };
+      for (const source of rendering.recipients) {
         source.timeout(20000).emit(EVENT, { type: 'card-show', message }, (error, ok) => {
-          if (error || ok !== true || rendering?.session !== session || !sources.has(source)) return;
+          if (error || ok !== true || rendering?.session !== session || !rendering.recipients.has(source)) return;
           rendering.loaded.add(source);
           if (!rendering.visible) ready();
           else source.emit(EVENT, { type: 'card-show', message: { kind: 'present', session } });
@@ -217,7 +217,14 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
   shows.disconnect = socket => {
     if (!sources.delete(socket)) return;
     if (!sources.size && active.get(io)?.preview) stopCurrent(io);
-    if (rendering?.loaded.delete(socket) && !rendering.loaded.size) shows.offline(rendering.session);
+    const wasRecipient = rendering?.recipients.delete(socket);
+    if (wasRecipient && !rendering.visible && !rendering.recipients.size) {
+      // A newcomer never received this start. Honor a due timeout or other gate
+      // before requeueing the still-pending session for the remaining sources.
+      const session = rendering.session;
+      shows.tick();
+      if (rendering?.session === session) shows.offline(session);
+    } else if (rendering?.loaded.delete(socket) && !rendering.loaded.size) shows.offline(rendering.session);
     else shows.tick();
   };
   return shows;

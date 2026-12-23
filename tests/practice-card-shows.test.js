@@ -213,6 +213,97 @@ test('local controls limit spam before redemption, pending reservations and clea
   assert.equal((await m.submit(request())).ok,false);
 });
 
+function sourceHandoff(t) {
+  const stops = [], settled = [], state = { now: 1000, redemptions: 0 };
+  const io = { to: () => ({ emit(_event, data) {
+    if (data.type === 'card-show' && data.message.kind === 'stop') stops.push(data.message.session);
+  } }) };
+  const shows = attachShows(io, {playState:{}}, {
+    owner: () => 'twitch:42', redeem: async () => { state.redemptions++; return card('1'); },
+  }, () => ({ showCard:x=>x, summary:()=>({settings:{}}) }), deps =>
+    createCardShows({ ...deps, initial:{enabled:true,confirm:false,trigger:'both'},
+      now:()=>state.now, schedule:()=>null, cancel() {} }));
+  t.after(()=>shows.dispose());
+  const source = () => ({ starts:[], visible:[], timeout() { return this; }, emit(_event, {message}, ack) {
+    if (message.kind === 'start') this.starts.push({session:message.session,ack});
+    if (message.kind === 'present') this.visible.push(message.session);
+  } });
+  const submit = () => shows.submit(request('1', {source:'points',settle:ok=>settled.push(ok)}));
+  return { shows, state, stops, settled, source, submit };
+}
+
+for (const newFirst of [false,true]) test('one unshown request survives OBS replacement; newcomer first: '+newFirst, async t => {
+  const { shows, state, stops, settled, source, submit } = sourceHandoff(t);
+  const a = source(), b = source();
+  shows.connect(a);
+  assert.equal((await submit()).ok,true);
+  const id = shows.snapshot().active.id, old = a.starts[0];
+  state.now += 15000;
+  if (newFirst) shows.connect(b);
+  assert.equal(b.starts.length,0);
+  shows.disconnect(a);
+  if (!newFirst) shows.connect(b);
+  assert.equal(shows.snapshot().active.id,id);
+  assert.equal(b.starts.length,1);
+  const fresh = b.starts[0];
+  assert.notEqual(fresh.session,old.session);
+  assert.deepEqual(stops,[old.session]);
+  old.ack(null,true);
+  shows.disconnect(a); // repeated departure and the old deadline must not stop B
+  state.now += 5001;
+  shows.tick();
+  assert.equal(shows.snapshot().paused,false);
+  assert.deepEqual(b.visible,[]);
+  fresh.ack(null,true);
+  old.ack(null,true);
+  assert.deepEqual(a.visible,[]);
+  assert.deepEqual(b.visible,[fresh.session]);
+  state.now += 7000;
+  shows.tick();
+  await Promise.resolve();
+  assert.equal(shows.snapshot().active,null);
+  assert.deepEqual(stops,[old.session,fresh.session]);
+  assert.equal(shows.countShows(0,state.now+1),1);
+  assert.equal(state.redemptions,1);
+  assert.deepEqual(settled,[true]);
+});
+
+test('a remaining original loader or visible source keeps its session despite socket churn', async t => {
+  for (const visible of [false,true]) {
+    const { shows, stops, source, submit } = sourceHandoff(t);
+    const a = source(), b = source(), c = source();
+    shows.connect(a); shows.connect(c);
+    await submit();
+    const old = a.starts[0];
+    if (visible) { c.starts[0].ack(null,true); old.ack(null,true); }
+    shows.connect(b); shows.disconnect(a);
+    shows.disconnect(b); shows.connect(b); shows.tick();
+    old.ack(null,true);
+    if (!visible) c.starts[0].ack(null,true);
+    assert.deepEqual(c.visible,[old.session]);
+    assert.equal(c.starts.length,1);
+    assert.equal(b.starts.length,0);
+    assert.deepEqual(stops,[]);
+  }
+});
+
+test('losing the pending source does not bypass manual pause or the original load deadline', async t => {
+  for (const mode of ['pause','still-connected','at-deadline']) {
+    const { shows, state, source, submit, settled } = sourceHandoff(t);
+    const a = source(), b = source();
+    shows.connect(a); await submit(); shows.connect(b);
+    if (mode === 'pause') shows.action({action:'pause'});
+    else state.now += 20000;
+    if (mode !== 'still-connected') shows.disconnect(a);
+    shows.tick();
+    a.starts[0].ack(null,true);
+    assert.equal(shows.snapshot().paused,true);
+    assert.equal(shows.snapshot().queue.length,1);
+    assert.equal(b.starts.length,0);
+    assert.deepEqual(settled,[]);
+  }
+});
+
 test('real app-state pause boundary, standby transition and OBS readiness are enforced server side', async t => {
   const io = { to: () => ({emit() {}}) };
   const ctx = {playState:{currentTrack:{id:'1'},isPlaying:true,currentTrackStarted:true}};
