@@ -1,7 +1,7 @@
 'use strict';
 
 const QRCode = require('qrcode');
-const rules = require('./practice-cards-data.gen');
+const { audienceSeries } = require('./practice-card-audience-series');
 const durations = [5, 15, 30, 60, 1440];
 
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
@@ -11,11 +11,9 @@ function editions(card) {
     reject(400, '僅能發放已開封的正式演唱卡。');
   }
   const s = card.spec;
-  const at = rules.SERIES.findIndex(d => d.id === s.seriesId);
-  if (at < 0) reject(400, '找不到卡面。');
-  const start = at < 9 ? at - at % 3 : at;
-  return [0, 1, 2].map(i => {
-    const design = rules.SERIES[at < 9 ? start + i : 9 + (start - 9 + i) % (rules.SERIES.length - 9)];
+  const designs = audienceSeries(s.seriesId);
+  if (!designs.length) reject(400, '找不到卡面。');
+  return designs.map(design => {
     // Whitelist only the public performance. Never spread the card, profile, asset ID or local event.
     return {
       v: s.v, source: 'practice', sample: false, song: s.song, singer: s.singer, score: s.score,

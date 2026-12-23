@@ -132,6 +132,19 @@ test('newly issued pack stays sealed and duplicate receipt is silent', () => {
   assert.deepEqual(rpc(socket, 'prepare', { id: card.id }).data, card);
 });
 
+
+test('publisher prepare keeps the local crop snapshot; only the displayed crop goes to OBS', () => {
+  const { connect, card, out } = fixture();
+  card.spec.seriesId = 'S02-001';
+  const fields = { assetId: 'frozen', name: 'summer', signature: 'S', zoom: 1.5, x: 29, y: 0 };
+  card.portrait = { ...fields, overrides: { 'S02-002': { zoom: 2.1, x: -60, y: 7 } } };
+  const socket = connect('panel');
+  assert.deepEqual(rpc(socket, 'prepare', { id: card.id }).data.portrait, card.portrait);
+  relay(socket, { kind: 'start', id: card.id });
+  assert.deepEqual(out.at(-1).data.message.card.portrait, fields);
+  assert.equal(card.portrait.overrides['S02-002'].x, -60);
+});
+
 test('presentation and opening never broadcast the other local pool portraits', () => {
   const { connect, card, out } = fixture();
   card.artPool = { entries: [{ portrait: { assetId: 'private' } }] };

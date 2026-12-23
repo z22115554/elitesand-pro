@@ -9,6 +9,8 @@ const { CONTROL_ROOM } = require('../utils/socket-broadcast');
 const { ROOM, EVENT } = require('../services/practice-overlay');
 const { getPracticeCards, PORTRAIT_TYPES, MAX_PORTRAIT_BYTES } = require('../services/practice-cards');
 
+const { displayedPortrait } = require('../services/practice-card-audience-series');
+
 const assetPattern = /^[0-9a-f]{64}\.(?:jpg|webp|png)$/;
 const active = new WeakMap();
 const { installCardShows, getCardShows } = require('../services/practice-card-shows');
@@ -99,6 +101,7 @@ function startShow(io, socket, store, msg, shows, preview = false) {
   if (typeof msg.id === 'string' && msg.id) {
     card = displayCard(store.get(msg.id));
     if (!card) return;
+    if (card.portrait?.overrides) card = { ...card, portrait: displayedPortrait(card.portrait, card.spec.seriesId) };
   } else {
     const sample = msg.card;
     if (!sample || sample.spec?.sample !== true || !Array.isArray(sample.spec.stats) ||

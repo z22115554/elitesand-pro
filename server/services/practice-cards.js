@@ -8,6 +8,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { dataDir } = require('../utils/app-paths');
 const { atomicWriteRaw } = require('./atomic-store-file');
 const rules = require('./practice-cards-data.gen');
+const { audienceSeries, displayedPortrait } = require('./practice-card-audience-series');
 
 const SETTINGS_DEFAULT = Object.freeze({
   enabled: false, singer: '', mode: 'queue', obs: false, profileId: '', holdSeconds: 9,
@@ -342,6 +343,17 @@ function createPracticeCards({
       ...(profile.autographId ? { autographId: profile.autographId } : {}),
       assetId: profile.assetId, name: profile.name, signature: profile.signature, ...crop(profile.overrides[series.id], profile),
     } : null;
+    // The top-level pose is the host's print. Freeze only differing audience
+    // poses as local crop numbers; an uncustomized design uses the profile base.
+    if (portrait && !artPool && Object.keys(profile.overrides).length) {
+      for (const { id } of audienceSeries(series.id)) {
+        if (id === series.id) continue;
+        const pose = crop(profile.overrides[id], profile);
+        if (pose.zoom !== portrait.zoom || pose.x !== portrait.x || pose.y !== portrait.y) {
+          (portrait.overrides ??= {})[id] = pose;
+        }
+      }
+    }
     const { status, prev } = rules.collectOutcome(best, series.id, grade);
     const achievements = [];
     if (status === 'new') achievements.push('首次入藏「' + series.name + '」');
@@ -426,8 +438,8 @@ function createPracticeCards({
       if (!card.artPool && card.opened && card.portrait && card.spec.createdAt === spec.createdAt &&
           card.spec.seed === spec.seed && card.score === spec.score && card.song === spec.song &&
           assetPath(card.portrait.assetId)) {
-        const { assetId, zoom, x, y, overrides, autographId } = card.portrait;
-        return { spec, portrait: { assetId, zoom, x, y, overrides, ...(autographId ? { autographId } : {}) } };
+        const { assetId, zoom, x, y, autographId } = displayedPortrait(card.portrait, spec.seriesId);
+        return { spec, portrait: { assetId, zoom, x, y, ...(autographId ? { autographId } : {}) } };
       }
     }
     fail('本機缺少原卡立繪。');

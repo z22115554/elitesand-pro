@@ -132,7 +132,10 @@ test('immutable cropped artwork and signatures survive profile edits and deletio
   assert.equal(profile.overrides.bogus, undefined);
   s.update({ enabled: true, profileId: profile.id });
   const { card } = s.issue(take('first'));
-  assert.deepEqual(card.portrait, { assetId, name: '夏服', signature: '聲嶼', zoom: 1.5, x: 29, y: 0 });
+  assert.deepEqual(card.portrait, {
+    assetId, name: '夏服', signature: '聲嶼', zoom: 1.5, x: 29, y: 0,
+    overrides: Object.fromEntries(rules.SERIES.slice(1, 3).map(s => [s.id, { zoom: 1, x: 7, y: 0 }])),
+  });
   s.saveProfile({ id: profile.id, name: '新衣', overrides: {} });
   assert.equal(s.issue(take('second')).card.portrait.x, 7);
   s.removeProfile(profile.id);
@@ -141,6 +144,50 @@ test('immutable cropped artwork and signatures survive profile edits and deletio
   const reopened = c.reopen();
   assert.deepEqual(reopened.open(card.id).portrait, card.portrait);
   assert.deepEqual(fs.readFileSync(reopened.assetPath(assetId)), png);
+});
+
+
+test('ordinary audience editions keep their own local crops at issue, not a mutable profile', t => {
+  const { editions } = require('../server/services/practice-card-drops');
+  const c = collection(t, { sqlite: null }), s = c.store;
+  const { assetId } = s.putAsset(png, 'image/png');
+  const [a, b, d, elsewhere] = rules.SERIES;
+  const base = { zoom: 1, x: 7, y: 13 };
+  const first = { zoom: 1.5, x: 29, y: 13 }, second = { zoom: 2.1, x: -60, y: 13 };
+  const profile = s.saveProfile({ name: '服裝', assetId, signature: 'S', ...base, overrides: {
+    [a.id]: first, [b.id]: { ...second, y: 'invalid' }, [elsewhere.id]: { x: 95 }, bogus: { x: 81 },
+  } });
+  s.update({ enabled: true, profileId: profile.id });
+  const { card } = s.issue(take('show'));
+  assert.equal(card.spec.seriesId, a.id);
+  assert.deepEqual(card.portrait, { name: '服裝', assetId, signature: 'S', ...first,
+    overrides: { [b.id]: second, [d.id]: base } });
+  s.open(card.id);
+  s.saveProfile({ id: profile.id, x: 80, overrides: {} });
+  s.removeProfile(profile.id);
+  const restored = c.reopen();
+  const original = restored.get(card.id);
+  assert.deepEqual(original.portrait, card.portrait);
+  const variants = editions(original);
+  assert.deepEqual(variants.map(v => v.seriesId), [a.id, b.id, d.id]);
+  // The public specs don't change with private local crop/asset data.
+  assert.deepEqual(variants, editions({ ...original, portrait: { signature: 'S' } }));
+  function shown(store, spec) {
+    const { portrait } = store.showCard({ spec: { ...spec, source: 'audience' }, art: true });
+    assert.equal(Object.hasOwn(portrait, 'overrides'), false);
+    const { zoom, x, y } = portrait;
+    return { zoom, x, y };
+  }
+  assert.deepEqual(variants.map(v => shown(restored, v)), [first, second, base]);
+
+  // A pre-change card has no alternate crop snapshot. Keep its original
+  // single pose, even when the editable profile no longer exists.
+  const file = path.join(c.dir, 'collection.json');
+  const legacy = JSON.parse(fs.readFileSync(file, 'utf8'));
+  delete legacy.records[0].portrait.overrides;
+  fs.writeFileSync(file, JSON.stringify(legacy));
+  const old = c.reopen();
+  assert.deepEqual(variants.map(v => shown(old, v)), [first, first, first]);
 });
 
 test('handwritten and text signatures coexist, snapshot at issue, clear independently and survive recovery', t => {
