@@ -396,3 +396,51 @@ test('A lost Stage output has actionable translated guidance without sending a n
   }
   assert.equal(copies.size,5);assert.equal(labels.size,5);
 });
+
+test('host offset at an exact lyric boundary keeps the real opening cue ahead of clipped earlier rows',async()=>{
+  const ctx=vm.createContext({J:{ES_PACK:true,register(){}},window:{}});
+  for(const lib of ['world','sets','meter','timing','moves','optics','rig','portraits','intake'])
+    vm.runInContext(read('live-stage/engine/'+lib+'.js'),ctx);
+  const plan=source=>ctx.LivePV.plan(source), plain=x=>JSON.parse(JSON.stringify(x));
+  const beatmap={duration:18,bpm:120,energyRate:50,energy:Array(900).fill(130),beats:Array.from({length:36},(_,k)=>k/2)};
+  const words=[{text:'現',start:0,duration:180},{text:'在',start:220,duration:450}];
+  const old={time:0,text:'前句'},exact={time:400,text:'現在',duration:900,words},
+    duet={time:400,text:'和聲'},later={time:3000,text:'下一句'};
+  async function hostPacket(parsedLyrics,offset){
+    const before=plain(parsedLyrics),wire=[],ui=new EventTarget();
+    const track={id:'fixture',entryId:'entry',title:'測試曲',duration:18,parsedLyrics};
+    const AppShared={state:{currentOffsetMs:offset},isPlaying:()=>true,getPlaybackRate:()=>.85,getPlaybackPositionMs:()=>5125};
+    let status;
+    const shell={liveStageSupported:true,liveStage:async()=>({phase:'waiting'}),sendStageClock:p=>wire.push(p),
+      onLiveStageStatus:fn=>{status=fn;return noop;}};
+    Object.assign(ui,{ElitesandShell:shell,AppShared,VKState:{getCurrentTrack:()=>track}});
+    vm.runInNewContext(read('public/js/app-live-stage.js'),{window:ui,AppShared,document:{readyState:'loading'},
+      AbortController,PinAuth:{fetchWithPin:async()=>({ok:true,json:async()=>({...beatmap,ok:true})})},
+      SharedUtils:{parseLrcLyrics:()=>[]},setInterval:noop,clearInterval:noop,clearTimeout:noop,setTimeout:noop,console});
+    status({phase:'waiting'});await wait();
+    const packet=wire.find(p=>p.type==='track'),clock=wire.find(p=>p.type==='clock');
+    assert.ok(packet);assert.equal(clock.time,5.125);assert.equal(clock.rate,.85);assert.equal(clock.playing,true);
+    assert.deepEqual(plain(packet.source.beatmap),beatmap);assert.deepEqual(plain(parsedLyrics),before);
+    return {rows:packet.source.lyrics,show:plan(packet.source)};
+  }
+  const base=[old,exact,duet,later];
+  const p=await hostPacket(base,400);
+  assert.deepEqual(plain(p.show.phrases.map(r=>[r.start,r.text])),[[0,'現在'],[2.6,'下一句']]);
+  assert.deepEqual(plain(p.rows.map(r=>r.text)),['現在','和聲','前句','下一句']);
+  assert.deepEqual(plain(p.show.phrases[0].words),words);assert.equal(p.show.phrases[0].aligned,true);
+  const shuffled=await hostPacket([later,duet,old,exact],400);
+  assert.deepEqual(plain(shuffled.show.phrases.map(r=>r.text)),['和聲','下一句']);
+  assert.deepEqual(plain(shuffled.rows.map(r=>r.text)),['下一句','和聲','現在','前句']);
+  for(const rows of [[old,{time:400,text:'   '},later],[old,{time:400,text:''},later]]){
+    const x=await hostPacket(rows,400);
+    assert.deepEqual(plain(x.show.phrases.map(r=>r.text)),['前句','下一句']);
+  }
+  for(const offset of [0,-400,500]){
+    const x=await hostPacket(base,offset);
+    assert.deepEqual(plain(x.rows.map(r=>r.text)),base.map(r=>r.text));
+    assert.deepEqual(plain(x.rows.map(r=>r.time)),base.map(r=>Math.max(0,r.time-offset)));
+  }
+  const single=await hostPacket([old,later],400);
+  assert.deepEqual(plain(single.show.phrases.map(r=>r.text)),['前句','下一句']);
+  assert.equal((await hostPacket([],400)).show.musicOnly,true);
+});

@@ -73,11 +73,21 @@
       const duration = Number(track.duration) || energy.length / energyRate;
       if (duration < 2 || duration > 86400 || energy.length > 1500000) throw Error('duration');
       const lines = track.parsedLyrics?.length ? track.parsedLyrics : SharedUtils.parseLrcLyrics(track.lyrics || '');
+      const shift = Number(offset) || 0;
       const lyrics = lines.map(line => ({
-        time: Math.max(0, Number(line.time ?? line.ms) - (Number(offset) || 0)),
+        time: Number(line.time ?? line.ms) - shift,
         duration: line.duration || line.d || 0, text: String(line.text || ''),
         words: (line.words || []).map(({ text, start, duration }) => ({ text, start, duration })),
       })).filter(l => l.text && l.time < duration * 1000 - 150);
+      // The planner keeps the first usable zero-time cue. A real start at zero
+      // takes precedence over expired rows that only become zero when clipped.
+      if (shift > 0 && lyrics.some(l => l.time < 0) && lyrics.some(l => l.time === 0)) {
+        const openings = lyrics.filter(l => l.time <= 0);
+        openings.sort((a, b) => Number(b.time === 0) - Number(a.time === 0));
+        let next = 0;
+        for (let i = 0; i < lyrics.length; i++) if (lyrics[i].time <= 0) lyrics[i] = openings[next++];
+      }
+      for (const line of lyrics) line.time = Math.max(0, line.time);
       version = Date.now() + '-' + n;
       send({ type: 'track', version, explicitEnded: true, source: {
         meta: { id: track.id, title, artist: String(track.artist || ''), duration },
