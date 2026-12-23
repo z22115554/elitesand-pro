@@ -138,11 +138,11 @@ function createPreRestoreRollback(dataDir, { fsImpl = fs, now = new Date() } = {
     }
   }
 
-  pruneOldRollbackFolders(root, { fsImpl, keep: MAX_ROLLBACK_FOLDERS });
+  pruneOldRollbackFolders(root, { fsImpl, keep: MAX_ROLLBACK_FOLDERS, preserve: rollbackDir });
   return rollbackDir;
 }
 
-function pruneOldRollbackFolders(dataDir, { fsImpl = fs, keep = MAX_ROLLBACK_FOLDERS } = {}) {
+function pruneOldRollbackFolders(dataDir, { fsImpl = fs, keep = MAX_ROLLBACK_FOLDERS, preserve } = {}) {
   try {
     const root = path.resolve(dataDir);
     const folders = fsImpl.readdirSync(root)
@@ -159,7 +159,8 @@ function pruneOldRollbackFolders(dataDir, { fsImpl = fs, keep = MAX_ROLLBACK_FOL
 
     const excess = folders.length - keep;
     if (excess <= 0) return;
-    for (const item of folders.slice(0, excess)) {
+    // Reserve one of the existing slots for the rollback we might need now.
+    for (const item of folders.filter((folder) => folder.full !== preserve).slice(0, excess)) {
       safeRemove(item.full, { fsImpl });
     }
   } catch (_) { /* best effort */ }
