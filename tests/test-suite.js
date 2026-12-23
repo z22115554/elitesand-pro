@@ -173,6 +173,7 @@ const STEPS = [
   ['--test', 'tests/home-separation-missing-source.test.js'],
   ['--test', 'tests/missing-audio-recovery.test.js'],
   ['--test', 'tests/library-selection-preview.test.js'],
+  ['--test', 'tests/library-cleanup-directory-read.test.js'],
   ['--test', 'tests/saved-playlists-delete-durable.test.js'],
   ['--test', 'tests/missing-audio-drop-one-file.test.js'],
   ['--test', 'tests/session-marker-read.test.js'],

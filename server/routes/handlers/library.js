@@ -239,6 +239,11 @@ function registerLibraryHandlers(io, socket, ctx, {
     const currentId = ctx.playerMode?.currentLibraryId?.();
     if (currentId) libraryStore.collectMediaFilenames(libraryStore.peekEntry(currentId), keep);
     const result = libraryStore.cleanupAudio(keep, { dryRun, previewFiles: preview.files });
+    if (result.error === 'directory_read_failed') {
+      cleanupPreview = null;
+      ack({ ok: false, error: result.error });
+      return;
+    }
     if (dryRun) { ack({ ok: true, ...result, previewId: preview.id }); return; }
     emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
     onLibraryChanged();

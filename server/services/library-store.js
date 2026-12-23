@@ -928,9 +928,17 @@ function cleanupAudio(keepFilenames = new Set(), { dryRun = false, previewFiles 
   let deleted = 0, freedBytes = 0;
   const deletedNames = new Set();
   let repairedEntries = 0;
+  let names;
   try {
-    if (!fs.existsSync(DOWNLOADS_DIR)) return { deleted, freedBytes };
-    for (const name of fs.readdirSync(DOWNLOADS_DIR)) {
+    names = fs.readdirSync(DOWNLOADS_DIR);
+  } catch (err) {
+    if (err?.code === 'ENOENT') return { deleted, freedBytes };
+    // Enumeration failed before any file could be considered or removed.
+    log.warn('[MediaCleanup] DOWNLOADS_READ_FAILED');
+    return { error: 'directory_read_failed' };
+  }
+  try {
+    for (const name of names) {
       if ((!dryRun && previewFiles && !previewFiles.has(name))
         || keepFilenames.has(name) || !eligible.has(name) || name.startsWith('.')
         || !/\.(?:mp3|m4a|wav|flac|ogg|opus|aac|webm)$/i.test(name)

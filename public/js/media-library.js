@@ -1461,8 +1461,14 @@
   if (btnRefresh) btnRefresh.addEventListener('click', refresh);
   if (storageChoose) storageChoose.addEventListener('click', () => migrateStorage());
 
+  function reportCleanupDirectoryFailure(result) {
+    if (result?.error !== 'directory_read_failed') return false;
+    toast(tx('library.cleanup.directoryReadFailed'), 'error');
+    return true;
+  }
   if (btnCleanup) btnCleanup.addEventListener('click', async () => {
     const preview = await new Promise((resolve) => SocketClient.sendWithCallback('library:cleanupAudioPreview', null, resolve));
+    if (reportCleanupDirectoryFailure(preview)) return;
     if (!preview?.ok || !preview.previewId) { toast(tr('音檔清理失敗：伺服器沒有確認'), 'error'); return; }
     const confirmed = await window.DangerConfirm?.request({
       title: '確認清理音檔',
@@ -1473,6 +1479,7 @@
     });
     if (!confirmed) return;
     SocketClient.sendWithCallback('library:cleanupAudio', { previewId: preview.previewId }, (res) => {
+      if (reportCleanupDirectoryFailure(res)) return;
       if (res?.error === 'preview_required') {
         toast(tr('音檔清理預覽已失效，請再按一次「清理音檔」重新確認。'), 'warning');
       } else if (res?.ok && typeof res.deleted === 'number') {
