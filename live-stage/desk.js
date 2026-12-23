@@ -644,6 +644,13 @@ function loop(stamp=performance.now()){
  if(typeof window.ObsSync!=='undefined')window.ObsSync.init();
  window.TalkCamera?.start();
  loop();window.ready=true;window.dispatchEvent(new Event('stage-ready'));
+ window.addEventListener('stage-sections-update',e=>{
+   const next=e?.detail?.sections;
+   if(!songSource||!Array.isArray(next)||!next.length)return;
+   songSource={...songSource,sections:next};
+   makeShow(false);
+   syncControls();
+ });
  if(params.has('edit')&&view==='pro'){
    const id=Number(params.get('edit'))-1;
    setEditCam(channels.includes(id)?id:bus.pv);$('editor').showModal()

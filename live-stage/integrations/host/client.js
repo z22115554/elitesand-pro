@@ -119,6 +119,12 @@
       window.dispatchEvent(new CustomEvent('stage-sections-status', { detail: sectionsStatus }));
       return;
     }
+    if (msg.type === 'sections-update') {
+      if (msg.version === version && Array.isArray(msg.sections) && msg.sections.length) {
+        window.dispatchEvent(new CustomEvent('stage-sections-update', { detail: { version: msg.version, sections: msg.sections } }));
+      }
+      return;
+    }
     if (msg.type === 'wait') return wait(msg.idle);
     if (msg.type === 'track') {
       setTrack(true);

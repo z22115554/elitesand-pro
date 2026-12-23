@@ -125,6 +125,10 @@ process.on('message',msg=>{
   case 'close':return closeStage();
   case 'preview':preview=msg;break;
   case 'sections-status':sectionsStatus=msg;break;
+  case 'sections-update':
+   if(msg.version!==source?.version)return;
+   source={...source,source:{...source.source,sections:msg.sections}};
+   break;
   case 'wait':waiting=msg;clock=null;break;
   case 'track':source=msg;waiting=clock=ending=null;break;
   case 'clock':if(msg.version!==source?.version)return;clock=msg;ending=null;break;

@@ -18,6 +18,12 @@
   let key, offset, lastS2T = null, revision = 0, seq = 0;
   const id = track => track && JSON.stringify([track.id, track.entryId]);
   const current = () => window.VKState?.getCurrentTrack?.() || null;
+  const sanitizeSections = (raw) => (Array.isArray(raw)
+    ? raw
+      .map(s => ({ start: Number(s?.start), end: Number(s?.end), label: String(s?.label || '').trim() }))
+      .filter(s => Number.isFinite(s.start) && Number.isFinite(s.end) && s.start >= 0 && s.end > s.start && s.label)
+      .slice(0, 500)
+    : []);
   const send = packet => { if (running) shell.sendStageClock(packet); };
   function syncPreview() {
     const visible = wantPreview && !document.hidden;
@@ -137,12 +143,7 @@
         for (let i = 0; i < lyrics.length; i++) if (lyrics[i].time <= 0) lyrics[i] = openings[next++];
       }
       for (const line of lyrics) line.time = Math.max(0, line.time);
-      const sections = Array.isArray(track.sections)
-        ? track.sections
-          .map(s => ({ start: Number(s?.start), end: Number(s?.end), label: String(s?.label || '').trim() }))
-          .filter(s => Number.isFinite(s.start) && Number.isFinite(s.end) && s.start >= 0 && s.end > s.start && s.label)
-          .slice(0, 500)
-        : [];
+      const sections = sanitizeSections(track.sections);
       version = Date.now() + '-' + n;
       send({ type: 'track', version, explicitEnded: true, source: {
         meta: { id: track.id, title: displayTitle, artist: String(track.artist || ''), duration },
@@ -320,9 +321,14 @@
   socketClient?.on('sections:progress', msg => {
     if (!running || msg?.trackId !== current()?.id) return;
     if (msg.stage === 'done') {
-      const count = Array.isArray(msg.sections) ? msg.sections.length : undefined;
+      const sections = sanitizeSections(msg.sections || current()?.sections);
+      const count = sections.length || undefined;
       void syncSectionsStatus({ trackProcessing: false, trackAnalyzed: true, sectionCount: count, message: '' });
-      schedule();
+      if (version && sections.length) {
+        send({ type: 'sections-update', version, sections });
+      } else if (!version) {
+        schedule();
+      }
     } else if (msg.stage === 'error') {
       void syncSectionsStatus({ trackProcessing: false, message: msg.errorMessage || '段落分析失敗。' });
     } else if (msg.stage === 'cancelled') {
