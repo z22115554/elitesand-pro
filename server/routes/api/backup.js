@@ -126,6 +126,11 @@ function createBackupRouter(options = {}) {
         res.set('Cache-Control', 'no-store');
         return res.status(422).json({ ok: false, code: err.code, error: err.message });
       }
+      if (err.code === 'BACKUP_EXPORT_STATE_READ_FAILED') {
+        log.warn('BACKUP_EXPORT_STATE_READ_FAILED');
+        res.set('Cache-Control', 'no-store');
+        return res.status(503).json({ ok: false, code: err.code, error: err.message });
+      }
       if (err.code === 'BACKUP_EXPORT_LIBRARY_READ_FAILED') {
         log.warn('BACKUP_EXPORT_LIBRARY_READ_FAILED');
         res.set('Cache-Control', 'no-store');

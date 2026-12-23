@@ -356,6 +356,9 @@
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (err.code === 'BACKUP_EXPORT_STATE_READ_FAILED' && typeof window.I18n?.t === 'function') {
+          throw new Error(window.I18n.t('backup.stateReadFailed'));
+        }
         const readFailureKey = err.code === 'BACKUP_EXPORT_LIBRARY_READ_FAILED' ? 'backup.libraryReadFailed'
           : err.code === 'BACKUP_EXPORT_LYRICS_READ_FAILED' ? 'backup.libraryLyricsReadFailed' : '';
         const message = readFailureKey && typeof window.I18n?.t === 'function'

@@ -402,7 +402,9 @@ function collectDirectoryFiles(rootDir, { fsImpl = fs, maxBytes = MAX_ASSET_DIR_
 }
 
 /** 收集目前 dataDir 中所有白名單項目（供預覽統計與實際封裝共用）。 */
-function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs, requireLyricRead = false, requireLibraryRead = false } = {}) {
+function collectExportPlan({
+  dataDir, clientPrefs = {}, fsImpl = fs, requireLyricRead = false, requireLibraryRead = false, requireStateRead = false,
+} = {}) {
   if (!dataDir) throw new Error('dataDir is required');
   const resolvedDataDir = path.resolve(dataDir);
   const safeClientPrefs = sanitizeClientPrefs(clientPrefs);
@@ -422,7 +424,8 @@ function collectExportPlan({ dataDir, clientPrefs = {}, fsImpl = fs, requireLyri
   let cleanState = null;
 
   // 1. state.json（嚴格白名單欄位）
-  const rawState = readJsonSafe(path.join(resolvedDataDir, 'state.json'), fsImpl);
+  const rawState = readJsonSafe(path.join(resolvedDataDir, 'state.json'), fsImpl,
+    requireStateRead ? failStateExport : undefined);
   if (rawState) {
     cleanState = sanitizeStateForBackup(rawState);
     if (cleanState) {
@@ -612,6 +615,12 @@ function failLyricExport(stage) {
   throw err;
 }
 
+function failStateExport() {
+  const err = new Error('無法讀取主要設定與播放清單，未建立備份檔。請確認資料磁碟可存取後再試。');
+  err.code = 'BACKUP_EXPORT_STATE_READ_FAILED';
+  throw err;
+}
+
 function failLibraryExport() {
   const err = new Error('無法讀取歌曲庫資料，未建立備份檔。請確認資料磁碟可存取後再試。');
   err.code = 'BACKUP_EXPORT_LIBRARY_READ_FAILED';
@@ -620,7 +629,9 @@ function failLibraryExport() {
 
 /** 建立換機備份 ZIP Buffer。 */
 function createBackupBuffer({ dataDir, appVersion = '0.0.0', clientPrefs = {}, createdAt = new Date(), fsImpl = fs } = {}) {
-  const plan = collectExportPlan({ dataDir, clientPrefs, fsImpl, requireLyricRead: true, requireLibraryRead: true });
+  const plan = collectExportPlan({
+    dataDir, clientPrefs, fsImpl, requireLyricRead: true, requireLibraryRead: true, requireStateRead: true,
+  });
   if (plan.overBudgetCategories.length > 0) {
     const err = new Error(`備份超過容量上限（${plan.overBudgetCategories.join('、')}），未產生不完整的備份檔。請保留原始資料，減少這些項目的容量後再試。`);
     err.code = 'BACKUP_EXPORT_CATEGORY_LIMIT';

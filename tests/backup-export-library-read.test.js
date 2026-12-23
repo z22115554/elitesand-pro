@@ -163,3 +163,109 @@ test('export button reports the verified read error without downloading in each 
   assert.equal(ui.statusEl.error, false);
   assert.equal(archive.inspectBackupBuffer(ui.response().body, { currentAppVersion: '1.3.4' }).counts.songs, 2);
 });
+
+const STATE_READ_CODE = 'BACKUP_EXPORT_STATE_READ_FAILED';
+const STATE_READ_KEY = 'backup.stateReadFailed';
+
+function stateReadFixture(t) {
+  const f = fixture(t);
+  const stateFile = path.join(f.dataDir, 'state.json');
+  const stateBytes = JSON.stringify({
+    schemaVersion: 4,
+    playlist: [{ id: 'a', entryId: 'entry-a', title: 'Synthetic A' }],
+    setlistLayout: 'terminal',
+    isPlaying: true,
+  });
+  fs.writeFileSync(stateFile, stateBytes);
+  let stateFault;
+  const fsImpl = { ...f.fsImpl, readFileSync(filename, ...args) {
+    if (stateFault && filename === stateFile) throw Object.assign(new Error('fixture detail ' + stateFile), { code: stateFault });
+    return f.fsImpl.readFileSync(filename, ...args);
+  } };
+  return { ...f, stateFile, stateBytes, fsImpl, failState: code => { stateFault = code; } };
+}
+
+test('export refuses to omit a verified state file that cannot be read; status remains best effort', (t) => {
+  const f = stateReadFixture(t);
+  for (const code of ['EIO', 'EACCES', 'ENOENT']) {
+    f.failState(code);
+    const summary = archive.inspectCurrentData(f);
+    assert.equal(summary.counts.songs, 2);
+    assert.equal(summary.counts.savedPlaylists, 1);
+    assert.throws(() => archive.createBackupBuffer(f), error =>
+      error.code === STATE_READ_CODE && !error.message.includes('fixture detail') && !error.message.includes(f.stateFile));
+    assert.equal(fs.readFileSync(f.stateFile, 'utf8'), f.stateBytes);
+  }
+  f.failState(null);
+  const zip = new AdmZip(archive.createBackupBuffer(f).buffer);
+  const saved = JSON.parse(zip.readAsText('data/state.json'));
+  assert.deepEqual(saved.playlist.map(track => track.entryId), ['entry-a']);
+  assert.equal(saved.setlistLayout, 'terminal');
+  assert.equal(Object.hasOwn(saved, 'isPlaying'), false);
+  assert.ok(zip.getEntry('data/library.json'));
+  assert.ok(zip.getEntry('data/playlists.json'));
+});
+
+test('missing, non-regular, symlink and malformed state retain prior export behavior', (t) => {
+  const f = stateReadFixture(t);
+  const assertExcluded = options => {
+    const zip = new AdmZip(archive.createBackupBuffer(options).buffer);
+    assert.equal(zip.getEntry('data/state.json'), null);
+    assert.ok(zip.getEntry('data/playlists.json'));
+    assert.ok(zip.getEntry('data/library.json'));
+  };
+  fs.rmSync(f.stateFile);
+  f.failState('EIO');
+  assertExcluded(f);
+  f.failState(null);
+  fs.writeFileSync(f.stateFile, '{');
+  assertExcluded(f);
+  fs.writeFileSync(f.stateFile, f.stateBytes);
+  for (const stat of [
+    () => ({ isFile: () => false, isSymbolicLink: () => false }),
+    () => ({ isFile: () => true, isSymbolicLink: () => true }),
+    () => { throw Object.assign(new Error('unverified file'), { code: 'EIO' }); },
+  ]) {
+    const fsImpl = { ...f.fsImpl, lstatSync(filename, ...args) {
+      return filename === f.stateFile ? stat() : f.fsImpl.lstatSync(filename, ...args);
+    }, readFileSync(filename, ...args) {
+      assert.notEqual(filename, f.stateFile, 'unverified and excluded paths still cannot reach read');
+      return f.fsImpl.readFileSync(filename, ...args);
+    } };
+    assertExcluded({ ...f, fsImpl });
+  }
+});
+
+test('state read failure returns no ZIP or download in all five languages and a retry succeeds', async (t) => {
+  const f = stateReadFixture(t);
+  f.failState('EIO');
+  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][STATE_READ_KEY])).size, 5);
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale, { persist: false });
+    const ui = exportButton(f);
+    await ui.click();
+    const { status, headers, body } = ui.response();
+    assert.equal(status, 503);
+    assert.equal(headers.has('content-disposition'), false);
+    assert.equal(headers.get('content-type'), 'application/json');
+    assert.equal(headers.get('cache-control'), 'no-store');
+    assert.equal(body.code, STATE_READ_CODE);
+    assert.doesNotMatch(body.error, /fixture detail|state\.json/);
+    assert.deepEqual(ui.logs, [STATE_READ_CODE]);
+    const message = i18n.t(STATE_READ_KEY);
+    assert.notEqual(message, STATE_READ_KEY);
+    assert.equal(ui.statusEl.textContent, message);
+    assert.equal(ui.statusEl.error, true);
+    assert.deepEqual(ui.toasts, [[message, 'error']]);
+    assert.deepEqual(ui.downloads, []);
+    assert.deepEqual(ui.allocations(), [0, 0]);
+    assert.equal(ui.exportBtn.disabled, false);
+  }
+  f.failState(null);
+  const ui = exportButton(f);
+  await ui.click();
+  assert.equal(ui.response().status, 200);
+  assert.equal(ui.downloads.length, 1);
+  assert.deepEqual(ui.allocations(), [1, 1]);
+  assert.ok(new AdmZip(ui.response().body).getEntry('data/state.json'));
+});
