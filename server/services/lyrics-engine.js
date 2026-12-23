@@ -1200,8 +1200,13 @@ class LyricsEngine {
       try {
         const response = await fetchWithTimeout(url, {
           headers: { 'User-Agent': APP_USER_AGENT },
+          keepTimeoutThroughJson: true,
         }, 12000);
-        if (!response.ok) continue;
+        if (!response.ok) {
+          // This branch does not consume the rejected response body.
+          response.body?.destroy?.();
+          continue;
+        }
 
         const raw = await response.json();
         if (!Array.isArray(raw) || raw.length === 0) continue;

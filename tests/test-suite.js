@@ -179,6 +179,7 @@ const STEPS = [
   ['--test', 'tests/library-saved-playlist-create.test.js', 'tests/player-mode-seek-owner.test.js', 'tests/player-cache-eviction-retry.test.js', 'tests/player-cache-clear-feedback.test.js', 'tests/controller-playlist-press-owner.test.js', 'tests/twitch-reject-confirmation-scope.test.js', 'tests/playback-decode-seek.test.js', 'tests/ai-separation-audio-tools.test.js', 'tests/separation-audio-repair.test.js'],
   ['--test', 'tests/lyric-word-timing.test.js', 'tests/lyrics-editor-survival.test.js'],
   ['--test', 'tests/live-prep-wave-visibility.test.js', 'tests/lyrics-lrcred.test.js', 'tests/lyrics-picker-progressive.test.js', 'tests/lyrics-picker-progressive-ui.test.js'],
+  ['--test', 'tests/lrclib-body-deadline.test.js'],
   ['--test', 'tests/prompter-seek-highlight.test.js'],
   ['--test', 'tests/lyrics-lrcred.test.js', 'tests/lyrics-picker-progressive.test.js', 'tests/lyrics-picker-progressive-ui.test.js'],
   ['--test', 'tests/audio-viz.test.js'],
