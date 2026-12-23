@@ -14,7 +14,7 @@ const L = require('../public/js/preview-layout');
 const WhatsNew = require('../public/js/whats-new-data');
 
 const root = path.join(__dirname, '..');
-const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const FRAME = { width: 1920, height: 1080 };
 
 function previewSizeFixture() {

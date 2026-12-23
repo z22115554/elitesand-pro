@@ -30,7 +30,7 @@ test('yt-dlp missing, non-executable and unverified states receive distinct safe
 });
 
 test('a failed yt-dlp startup reaches the waiting import, rather than hiding behind metadata fallback', async () => {
-  const src = fs.readFileSync(path.join(__dirname, '../server/services/audio-processor.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '../server/services/audio-processor.js'), 'utf8').replace(/\r\n/g, '\n');
   const section = src.slice(src.indexOf('  static downloadWithMetadata('));
   const meta = section.slice(section.indexOf('    const rejectMetadata ='), section.indexOf('    // 單次 yt-dlp'));
   // 取 tryStrategy 整個函式（到它自己的結尾為止），不依賴後面第一個分支長什麼樣子。

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(require.resolve('../public/js/settings-slim.js'), 'utf8');
+const source = fs.readFileSync(require.resolve('../public/js/settings-slim.js'), 'utf8').replace(/\r\n/g, '\n');
 
 function setup() {
   let observer, observed, nextId = 0, reads = 0, renders = 0;

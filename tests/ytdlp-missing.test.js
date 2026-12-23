@@ -204,7 +204,7 @@ test('實際執行含中文與空格的路徑，並區分缺少直譯器與檔�
 });
 
 test('設定頁區分準備中、逾時、缺檔與可修復的失敗，五種語言均有提示', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-style-sync.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-style-sync.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('    let repairMode =');
   const end = source.indexOf('    const checkVersion', start);
   assert.ok(start >= 0 && end > start);
@@ -251,7 +251,7 @@ test('更新驗證失敗且回復舊檔失敗時，保留可修復的 error 狀�
 });
 
 function settingsFixture() {
-  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-style-sync.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-style-sync.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('    let repairMode =');
   const end = source.lastIndexOf('\n  }\n})();');
   assert.ok(start >= 0 && end > start);
