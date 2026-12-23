@@ -269,3 +269,96 @@ test('state read failure returns no ZIP or download in all five languages and a 
   assert.deepEqual(ui.allocations(), [1, 1]);
   assert.ok(new AdmZip(ui.response().body).getEntry('data/state.json'));
 });
+
+const PLAYER_MODE_READ_CODE = 'BACKUP_EXPORT_PLAYER_MODE_READ_FAILED';
+const PLAYER_MODE_READ_KEY = 'backup.playerModeReadFailed';
+const PLAYER_MODE_ENTRY = 'data/player-mode.json';
+
+function playerModeReadFixture(t) {
+  const f = fixture(t);
+  const playerFile = path.join(f.dataDir, 'player-mode.json');
+  const saved = {
+    schemaVersion: 1, mode: 'player', requestMode: 'review', autoplay: false,
+    playlists: [{ id: 'collection', title: 'Synthetic saved source', entries: [{ key: 'yt:synthetic' }] }],
+    memory: { synthetic: { offsetMs: 250 } },
+  };
+  const bytes = JSON.stringify({ ...saved, queue: { items: [{ key: 'transient' }] } });
+  fs.writeFileSync(playerFile, bytes);
+  let fault;
+  const fsImpl = { ...f.fsImpl, readFileSync(filename, ...args) {
+    if (fault && filename === playerFile) throw Object.assign(new Error('fixture detail ' + playerFile), { code: fault });
+    return f.fsImpl.readFileSync(filename, ...args);
+  } };
+  return { ...f, playerFile, saved, bytes, fsImpl, failPlayer: code => { fault = code; } };
+}
+
+test('a verified Player Mode file read failure aborts export but not the summary, and retry preserves the saved data', t => {
+  const f = playerModeReadFixture(t);
+  const summary = archive.inspectCurrentData(f);
+  for (const code of ['EIO', 'EACCES', 'EBUSY', 'ENOENT']) {
+    f.failPlayer(code);
+    assert.equal(archive.inspectCurrentData(f).counts.savedPlaylists, summary.counts.savedPlaylists);
+    assert.throws(() => archive.createBackupBuffer(f), e =>
+      e.code === PLAYER_MODE_READ_CODE && !e.message.includes(f.playerFile) && !e.message.includes('fixture detail'));
+    assert.equal(fs.readFileSync(f.playerFile, 'utf8'), f.bytes);
+  }
+  f.failPlayer(null);
+  const good = archive.createBackupBuffer(f);
+  const zip = new AdmZip(good.buffer);
+  assert.deepEqual(JSON.parse(zip.readAsText(PLAYER_MODE_ENTRY)), f.saved);
+  assert.ok(zip.getEntry('data/library.json'));
+  assert.ok(zip.getEntry('data/playlists.json'));
+});
+
+test('a not-yet-created, malformed, or non-regular Player Mode file keeps the existing export behavior', t => {
+  const f = playerModeReadFixture(t);
+  const assertExcluded = options => {
+    const zip = new AdmZip(archive.createBackupBuffer(options).buffer);
+    assert.equal(zip.getEntry(PLAYER_MODE_ENTRY), null);
+    assert.ok(zip.getEntry('data/playlists.json'));
+  };
+  fs.rmSync(f.playerFile);
+  f.failPlayer('EIO');
+  assertExcluded(f);
+  f.failPlayer(null);
+  fs.writeFileSync(f.playerFile, '{');
+  assertExcluded(f);
+  fs.rmSync(f.playerFile);
+  fs.mkdirSync(f.playerFile);
+  assertExcluded(f);
+});
+
+test('Player Mode read failure has no ZIP or download in all five locales, and Export can be retried', async t => {
+  const f = playerModeReadFixture(t);
+  f.failPlayer('EIO');
+  const oldLocale = i18n.current();
+  t.after(() => i18n.setLocale(oldLocale, { persist: false }));
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale, { persist: false });
+    const ui = exportButton(f);
+    await ui.click();
+    const { status, headers, body } = ui.response();
+    assert.equal(status, 503);
+    assert.equal(headers.has('content-disposition'), false);
+    assert.equal(headers.get('content-type'), 'application/json');
+    assert.equal(headers.get('cache-control'), 'no-store');
+    assert.equal(body.code, PLAYER_MODE_READ_CODE);
+    assert.doesNotMatch(body.error, /fixture detail|player-mode\.json/);
+    assert.deepEqual(ui.logs, [PLAYER_MODE_READ_CODE]);
+    const message = i18n.catalogs[locale][PLAYER_MODE_READ_KEY];
+    assert.equal(ui.statusEl.textContent, message);
+    assert.equal(ui.statusEl.error, true);
+    assert.deepEqual(ui.toasts, [[message, 'error']]);
+    assert.deepEqual(ui.downloads, []);
+    assert.deepEqual(ui.allocations(), [0, 0]);
+    assert.equal(ui.exportBtn.disabled, false);
+  }
+  const translations = i18n.LOCALES.map(locale => i18n.catalogs[locale][PLAYER_MODE_READ_KEY]);
+  assert.equal(new Set(translations).size, 5);
+  f.failPlayer(null);
+  const ui = exportButton(f);
+  await ui.click();
+  assert.equal(ui.response().status, 200);
+  assert.equal(ui.downloads.length, 1);
+  assert.ok(new AdmZip(ui.response().body).getEntry(PLAYER_MODE_ENTRY));
+});

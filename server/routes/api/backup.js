@@ -144,6 +144,11 @@ function createBackupRouter(options = {}) {
         res.set('Cache-Control', 'no-store');
         return res.status(503).json({ ok: false, code: err.code, error: err.message });
       }
+      if (err.code === 'BACKUP_EXPORT_PLAYER_MODE_READ_FAILED') {
+        log.warn('BACKUP_EXPORT_PLAYER_MODE_READ_FAILED');
+        res.set('Cache-Control', 'no-store');
+        return res.status(503).json({ ok: false, code: err.code, error: err.message });
+      }
       log.error('匯出換機備份檔失敗', err);
       res.status(500).json({ ok: false, code: 'BACKUP_EXPORT_FAILED', error: '無法建立備份檔，請稍後再試。' });
     }

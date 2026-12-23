@@ -377,6 +377,9 @@
         if (err.code === 'BACKUP_EXPORT_STATE_READ_FAILED' && typeof window.I18n?.t === 'function') {
           throw new Error(window.I18n.t('backup.stateReadFailed'));
         }
+        if (err.code === 'BACKUP_EXPORT_PLAYER_MODE_READ_FAILED' && typeof window.I18n?.t === 'function') {
+          throw new Error(window.I18n.t('backup.playerModeReadFailed'));
+        }
         const readFailureKey = err.code === 'BACKUP_EXPORT_LIBRARY_READ_FAILED' ? 'backup.libraryReadFailed'
           : err.code === 'BACKUP_EXPORT_LYRICS_READ_FAILED' ? 'backup.libraryLyricsReadFailed' : '';
         const message = readFailureKey && typeof window.I18n?.t === 'function'
