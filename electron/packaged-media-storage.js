@@ -59,10 +59,14 @@ function writeFileAtomic(file, contents, fsImpl = fs) {
   fsImpl.renameSync(temporary, file);
 }
 
-function visibleEntries(directory, fsImpl = fs) {
+function visibleEntries(directory, fsImpl = fs, { requireReadableSource = false } = {}) {
   try {
     return fsImpl.readdirSync(directory).filter((name) => name !== MEDIA_MARKER_NAME);
   } catch (_) {
+    if (requireReadableSource) {
+      // An unreadable library is not an empty library. Do not publish a blank copy.
+      throw Object.assign(new Error('無法讀取舊版歌曲資料夾。'), { code: 'MEDIA_STORAGE_LEGACY_SOURCE_READ_FAILED' });
+    }
     return [];
   }
 }
@@ -157,7 +161,7 @@ function verifyCopiedEntry(source, destination, fsImpl = fs) {
 }
 
 function copyVulnerableMedia(sourceDir, destinationDir, fsImpl = fs) {
-  const entries = visibleEntries(sourceDir, fsImpl);
+  const entries = visibleEntries(sourceDir, fsImpl, { requireReadableSource: true });
   if (visibleEntries(destinationDir, fsImpl).length > 0) {
     return { copied: false, reason: 'destination-not-empty', entries: 0 };
   }
@@ -251,7 +255,7 @@ function preparePackagedMediaStorage({ userDataPath, executablePath, fsImpl = fs
         onBeforeCopy({
           sourceDir: configuredMediaDir,
           destinationDir: destination,
-          entries: visibleEntries(configuredMediaDir, fsImpl).length,
+          entries: visibleEntries(configuredMediaDir, fsImpl, { requireReadableSource: true }).length,
         });
       }
       const result = copyVulnerableMedia(configuredMediaDir, destination, fsImpl);
