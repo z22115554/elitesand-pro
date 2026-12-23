@@ -12,6 +12,7 @@
 'use strict';
 
 const { spawn } = require('child_process');
+const { spawn: spawnOwned } = require('../utils/owned-process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -36,6 +37,7 @@ let chain = Promise.resolve();
 let idleTimer = null;
 let pcmFile = null;
 let pcmKey = null;
+let shuttingDown = false;
 
 function clearIdle() {
   if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
@@ -47,7 +49,10 @@ function stop(reason = 'idle') {
     log.info(`精準對時 worker 關閉（${reason}）`);
     try { proc.stdin.end(); } catch (_) { /* 已關 */ }
     const p = proc;
-    setTimeout(() => { try { p.kill(); } catch (_) { /* 已結束 */ } }, 3000).unref?.();
+    setTimeout(() => {
+      if (shuttingDown) return; // Windows shutdown already owns this child through the manager.
+      try { p.kill(); } catch (_) { /* 已結束 */ }
+    }, 3000).unref?.();
   }
   proc = null;
   procFiles = null;
@@ -57,6 +62,20 @@ function stop(reason = 'idle') {
   if (pcmFile) { try { fs.unlinkSync(pcmFile); } catch (_) { /* 不存在 */ } }
   pcmFile = null;
   pcmKey = null;
+}
+
+// On Windows the server's existing owned process shutdown closes this child.
+function beginShutdown() {
+  if (process.platform !== 'win32' || shuttingDown) return;
+  shuttingDown = true;
+  clearIdle();
+  // Retire local request ownership before the manager terminates the child.
+  // Do not remove the PCM file while an already-running worker may still read it.
+  proc = null;
+  procFiles = null;
+  buffer = '';
+  for (const { reject, timer } of pending.values()) { clearTimeout(timer); reject(new Error('WORKER_STOPPED')); }
+  pending.clear();
 }
 
 function armIdle() {
@@ -70,7 +89,9 @@ function ensureProcess(files) {
   if (proc) stop('restart');
   const script = provider.workerScript();
   if (!fs.existsSync(script)) throw new Error(`找不到 ${script}`);
-  const child = spawn(provider.PYTHON_EXE, [script], {
+  // Non-Windows precise alignment keeps its direct spawn options unchanged.
+  const spawnWorker = process.platform === 'win32' ? spawnOwned : spawn;
+  const child = spawnWorker(provider.PYTHON_EXE, [script], {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, ...provider.workerEnv(files) },
@@ -187,21 +208,25 @@ function senseFiles() {
 }
 
 async function request(op, payload, samples, cacheKey) {
+  if (shuttingDown) return null;
   let files;
   try {
     files = payload.language && payload.language !== 'zh' ? senseFiles() : provider.getInstalled();
   } catch (_) { return null; }
   if (!files) return null;
   return enqueue(async () => {
+    if (shuttingDown) return null;
     clearIdle();
     const startedAt = Date.now();
     try {
       ensureProcess(files);
       const pcm = writePcm(samples, cacheKey);
       const res = await send({ op, pcm, cacheKey, ...payload });
+      if (shuttingDown) return null;
       reportDiag(op, files, samples, startedAt, res, null);
       return res;
     } catch (err) {
+      if (shuttingDown) return null;
       log.warn(`精準對時 ${op} 失敗：${err.message}`);
       reportDiag(op, files, samples, startedAt, null, err);
       return null;
@@ -218,6 +243,7 @@ function notePreciseSyncUsed() {
 }
 
 async function analyzeGlobal(samples, cacheKey, versions, language = 'zh') {
+  if (shuttingDown) return null;
   notePreciseSyncUsed();
   const res = await request('global', { versions, language }, samples, cacheKey);
   return res ? res.results : null;
@@ -225,6 +251,7 @@ async function analyzeGlobal(samples, cacheKey, versions, language = 'zh') {
 
 /** 以整首偏移為中心逐句強制對齊。回傳 { onsets: {line: ms}, conf: {line: x} } 或 null。 */
 async function alignLines(samples, cacheKey, lines, offsetMs, bandSec = 8, lineBaseOffsets, language = 'zh') {
+  if (shuttingDown) return null;
   notePreciseSyncUsed();
   if (!['zh', 'ja', 'ko', 'en'].includes(language)) return null;
   if (lineBaseOffsets != null && (!Array.isArray(lineBaseOffsets) || lineBaseOffsets.length !== lines.length ||
@@ -237,4 +264,4 @@ function isRunning() {
   return !!proc;
 }
 
-module.exports = { hasSenseVoice: () => !!senseFiles(), analyzeGlobal, alignLines, stop, isRunning, IDLE_MS, _verdictOf: verdictOf };
+module.exports = { hasSenseVoice: () => !!senseFiles(), analyzeGlobal, alignLines, stop, beginShutdown, isRunning, IDLE_MS, _verdictOf: verdictOf };

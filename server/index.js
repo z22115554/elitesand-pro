@@ -848,6 +848,9 @@ async function gracefulShutdown({ reason = 'signal', exitCode = 0 } = {}) {
     try { require('./services/session-marker').markClean(reason); } catch (err) { log.warn(`關閉標記失敗：${err.message}`); }
     require('./services/ai-separation-bundle').cancelBundle();
     require('./services/ai-runtime-provider').stopInstallSteps();
+    if (process.platform === 'win32') {
+      try { require('./services/align-model-jobs').beginShutdown(); } catch (_) { log.warn('精準對時關閉失敗'); }
+    }
     try { await require('./services/audio-processor').shutdownImports(); } catch (err) { log.warn(`匯入關閉失敗：${err.message}`); }
     try { require('./services/state-store').saveNow(); } catch (err) { log.warn(`狀態 flush 失敗：${err.message}`); }
     try { require('./services/library-store').saveNow(); } catch (err) { log.warn(`媒體庫 flush 失敗：${err.message}`); }

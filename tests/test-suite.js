@@ -156,6 +156,7 @@ const STEPS = [
   ['--test', 'tests/lyric-preset-template-availability.test.js'],
   ['--test', 'tests/macos-support.test.js', 'tests/mac-beta-diagnostics.test.js', 'tests/mac-ai-separation.test.js', 'tests/mac-precise-sync.test.js'],
   ['--test', 'tests/align-model-status-polling.test.js'],
+  ['--test', 'tests/align-model-shutdown-owned.test.js'],
   ['--test', 'tests/lyric-phrases.test.js', 'tests/lyric-sections.test.js', 'tests/template-picker-previews.test.js'],
   ['--test', 'tests/template-preview-lifecycle.test.js'],
   ['--test', 'tests/home-separation-missing-source.test.js'],
