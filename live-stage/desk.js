@@ -242,7 +242,7 @@ function rebuildSources(){
  const wallFocus={active:false,ch:-1,prev:null,restore:null};
  function buildWallFocusRig(t){
    const wp=typeof stageProfile==='function'?stageProfile().wallPos:{y:3.1,z:-4.6};
-   const ty=wp.y,tz=wp.z+.35,d=8.3,h=6.25;
+   const s=wp.s||1,ty=wp.y,tz=wp.z+.35,d=8.3,h=6.25*s;
    return {
      name:'大螢幕特寫',choice:'wallFocus',emptyStage:true,stationary:true,
      target:[0,ty,tz],seconds:18,curve:'smooth',after:'ping',

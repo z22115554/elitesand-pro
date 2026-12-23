@@ -540,14 +540,14 @@ function build(name,root,renderer){
    // Sweeping volumetric upward beam
    const cone=new T.Mesh(geom('fshaft',()=>new T.CylinderGeometry(.95,.095,1,32,1,true).translate(0,.5,0)),
     new T.ShaderMaterial({transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,
-      uniforms:{colour:{value:tint},strength:{value:.35},hard:{value:0}},
-      vertexShader:`varying float k;varying vec3 n,v;void main(){
-       k=uv.y;vec4 view=modelViewMatrix*vec4(position,1.);v=-view.xyz;
+      uniforms:{colour:{value:tint},strength:{value:.35},hard:{value:0},hazeWall:HazeWall.uniform},
+      vertexShader:HazeWall.vertex+`varying float k;varying vec3 n,v;void main(){
+       k=uv.y;vec4 view=modelViewMatrix*vec4(position,1.);v=-view.xyz;hazeAt=(modelMatrix*vec4(position,1.)).xyz;
        n=(modelViewMatrix*vec4(normal.x,0.,normal.z,0.)).xyz;gl_Position=projectionMatrix*view;}`,
-      fragmentShader:`varying float k;varying vec3 n,v;uniform vec3 colour;uniform float strength,hard;
+      fragmentShader:HazeWall.fragment+`varying float k;varying vec3 n,v;uniform vec3 colour;uniform float strength,hard;
       void main(){float edge=abs(dot(normalize(n),normalize(v)));
        float a=mix(pow(edge,1.45),smoothstep(.0,.35,edge),hard)*smoothstep(0.,.08,k)*(1.-smoothstep(.35,1.,k));
-       gl_FragColor=vec4(mix(colour,vec3(1.),.22*(1.-k)),a*strength);}`}));
+       gl_FragColor=vec4(mix(colour,vec3(1.),.22*(1.-k)),a*strength*hazeClear());}`}));
    cone.position.y=head.lensOffset;rotor.add(cone);
    // Soft glowing corona at the lens aperture
    const corona=new T.Mesh(geom('fcorona',()=>new T.PlaneGeometry(1.15,1.15)),
@@ -608,17 +608,17 @@ function build(name,root,renderer){
    const tint=rgb(colour),colourVec=V(tint.r,tint.g,tint.b),baseTint=tint.toArray(),paint=[];
    const cone=new T.Mesh(geom('shaft',()=>new T.CylinderGeometry(1,1,1,36,1,true).translate(0,.5,0)),
     new T.ShaderMaterial({transparent:true,blending:T.AdditiveBlending,depthWrite:false,
-      uniforms:{colour:{value:tint},strength:{value:foam},scatter:{value:0},hard:{value:0},lens:{value:.113*size},width:{value:radius},reach:{value:1}},
-      vertexShader:`varying float k;varying vec3 n,v,axis;uniform float lens,width,reach;
+      uniforms:{colour:{value:tint},strength:{value:foam},scatter:{value:0},hard:{value:0},lens:{value:.113*size},width:{value:radius},reach:{value:1},hazeWall:HazeWall.uniform},
+      vertexShader:HazeWall.vertex+`varying float k;varying vec3 n,v,axis;uniform float lens,width,reach;
       void main(){
        k=1.-uv.y;vec3 p=position;p.xz*=mix(lens,width,uv.y);p.y*=reach;
-       vec4 view=modelViewMatrix*vec4(p,1.);
+       vec4 view=modelViewMatrix*vec4(p,1.);hazeAt=(modelMatrix*vec4(p,1.)).xyz;
        // Interpolate the widened radius, not the cylinder's unit normals.
        // Unit normals would stripe the two long triangles of each segment.
        v=-view.xyz;n=mat3(modelViewMatrix)*vec3(p.x,0.,p.z);
        axis=modelViewMatrix[1].xyz;gl_Position=projectionMatrix*view;
       }`,
-      fragmentShader:`varying float k;varying vec3 n,v,axis;uniform vec3 colour;uniform float strength,scatter,hard;
+      fragmentShader:HazeWall.fragment+`varying float k;varying vec3 n,v,axis;uniform vec3 colour;uniform float strength,scatter,hard;
       void main(){
        vec3 normal=normalize(n),eye=normalize(v);
        float edge=abs(dot(normal,eye));
@@ -631,7 +631,7 @@ function build(name,root,renderer){
                    smoothstep(.0,.44,edge)*(.32+.68*edge)*smoothstep(0.,.13,k)*(.52+.51*k),hard);
        float hot=scatter*core*(.74+1.19*k*k);
        vec3 light=mix(colour,vec3(1.),.28*hot/max(.0001,a+hot));
-       gl_FragColor=vec4(light,(a+hot)*strength);}`}));
+       gl_FragColor=vec4(light,(a+hot)*strength*hazeClear());}`}));
    cone.position.y=head.lensOffset;cone.frustumCulled=false;rotor.add(cone);
    const bank=controlBank(),gains=bank.lampGains;
    const channel=name==='aurora'&&slot>=6?(slot<12?8:9):slot;

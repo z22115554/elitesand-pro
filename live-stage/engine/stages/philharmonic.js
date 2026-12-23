@@ -79,7 +79,11 @@ LiveStages.add('philharmonic',kit=>{
    float gold=.37+.53*smoothstep(3.3,6.8,y)+.043*cos(.29*sec+worldP.x*.29);
    vec3 hue=mix(vec3(.76,.53,.38),vec3(1.,.96,.91),gold);
    float wash=.91+.15*exp(-sq((abs(worldP.x)-3.62-2.18*sin(sec*.24))*.6));
-   gl_FragColor=vec4(ink*hue*k*lift*wash*showLight,1.);
+   // Footlights in the case: amber at the mouths, a cooler moonlit crown.
+   float foot=exp(-max(0.,y-3.3)*.62)*(.72+.28*sin(worldP.x*1.18+sec*.21));
+   vec3 glowUp=vec3(1.,.50,.17)*foot*(.40+.26*level)*(.55+.45*k);
+   vec3 crown=vec3(.33,.40,.66)*smoothstep(5.6,8.4,y)*(.16+.10*sin(worldP.x*.7-sec*.17));
+   gl_FragColor=vec4(ink*(hue*k*lift*wash+glowUp+crown*k)*showLight,1.);
  }`);
  // Sweep each moulding with continuous normals, without overlapping cylinder caps.
  function moulding(profile,origin,fn,count,r,col,finish){
@@ -319,5 +323,36 @@ LiveStages.add('philharmonic',kit=>{
      spot(V(x,8.71,z),V(s*(.54+j*2.7),0,-.51-j*.99),j===0?0xffe7bb:0xffb965,2.18+j*.46,.46,.74,j*2+s,.112,.81)
    }
    reflectedPatch(s*3.7,-.91,4.12,3.31,0xffab50,.121)
+ }
+ // Gala dressing. Three crystal chandeliers hang between the reflectors and
+ // the terraces, clear of both side-screen hanging points.
+ const f=stageFinery(kit);
+ f.chandelier(V(0,6.15,-6.9),1.42,{tiers:3,top:9.1,arms:16,halo:1.15});
+ for(let s of halves){
+   f.chandelier(V(s*4.75,5.72,-6.35),.98,{tiers:3,top:9.0,arms:12});
+   f.chandelier(V(s*8.35,5.35,-4.1),.78,{tiers:2,top:9.0,arms:10})
+ }
+ // Cream and garnet roses line the foot of the first terrace.
+ const garland=[0xf6e6cf,0xf2d3bd,0xb5263a,0xe9b7a4,0xfff2df];
+ for(let i=-15;i<=15;i++){
+   const a=i*.063,p=arc(a,4.76,.0);
+   if(abs(i)<2)continue;
+   f.bouquet(p,.34,.118,garland,-a)
+ }
+ // Gilt candelabra stand at both ends of the garland.
+ for(let s of halves)for(const [x,z] of [[4.86,-1.02],[5.62,.38]]){
+   const px=s*x;
+   kit.foot(px,0,z,.74,.66,.7);
+   drum(px,.03,z,.17,.06,gold,1,24,.8);drum(px,.10,z,.10,.08,gold,1,20,.5);
+   tube(V(px,.1,z),V(px,1.36,z),.022,gold,1,14);
+   for(const h of [.42,.88,1.30])ball(V(px,h,z),.046,gold,1,.8);
+   for(let i=0;i<5;i++){
+     const t=tau*i/5,r=i?0:0,ex=px+.23*sin(t),ez=z+.23*cos(t);
+     pipe(u=>V(px+.23*sin(t)*sin(u*PI/2),1.18+.30*u*u-.05*sin(PI*u),z+.23*cos(t)*sin(u*PI/2)),7,.012,gold,1,8);
+     drum(ex,1.49,ez,.042,.026,gold,1,14,1.3);drum(ex,1.575,ez,.015,.15,0xfff0d8,3,10);
+     ball(V(ex,1.675,ez),.018,0xffedc4,3,1.8);glow(V(ex,1.675,ez+.02),.62,warm,.66)
+   }
+   drum(px,1.42,z,.015,.20,0xfff0d8,3,10);ball(V(px,1.54,z),.018,0xffedc4,3,1.8);glow(V(px,1.54,z+.02),.72,warm,.7);
+   reflectedPatch(px,z+.25,1.7,1.5,0xffa04a,.20)
  }
 });

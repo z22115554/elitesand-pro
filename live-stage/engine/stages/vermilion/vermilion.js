@@ -179,6 +179,9 @@ LiveStages.add('vermilion',k=>{
       c+=showLight*(vec3(.29,.074,.039)*gloss+vec3(.29,.09,.032)*grazing+vec3(.18,.055,.022)*rim);
       c+=shine*vec3(.53,.38,.27);
       c*=.49+.51*smoothstep(.74,1.75,p.y);
+      // Footlights in the lamp wells graze each sail from below.
+      float well=exp(-max(0.,p.y-.8)*.46)*(.70+.30*sin(p.x*.85+sec*.5));
+      c+=ink*vec3(1.55,1.05,.62)*well*(.62+.46*level)*showLight*(.35+.65*abs(n.z))+vec3(.20,.055,.012)*well*(.5+.5*level)*showLight;
     }else if(metal){
       float bar=pow(.5+.5*cos(ref.y*7.+ref.z*1.6),2.);
       float base=kind==7. ? .58+.34*smoothstep(.85,3.,p.y) : .64;
@@ -195,6 +198,9 @@ LiveStages.add('vermilion',k=>{
     // the foil inlays along the sides carry the answering wave.
     if(enamel||velvet)c*=.12+.88*mix(hall.y,hall.z,smoothstep(3.,6.,abs(p.x)));
     if(kind==7.||kind==3.)c*=.21+.79*response(.065*p.x+.05*p.y);
+    // Warm strip lights sit under the gilt nosing of every tread.
+    if(kind==3.&&p.y<1.6)c+=ink*vec3(1.15,.72,.36)*(.42+.30*level)*showLight*(.35+.65*hall.x)*(.72+.28*sin(p.x*1.1-sec*1.3+p.y*5.));
+    if(kind==7.)c+=ink*vec3(1.10,.62,.26)*(.20+.34*level*pow(.5+.5*sin(p.y*1.25-sec*1.4+abs(p.x)*.6),3.))*showLight;
     c=c/(vec3(1.)+max(vec3(.0),c-.65)*.58);
     vec3 air=atmospheric*showLight;
     c=mix(c,air,.46*(1.-exp(-.006*sq(max(0.,distance(p,cameraPosition)-8.)))));
@@ -274,4 +280,37 @@ LiveStages.add('vermilion',k=>{
    }
    k.place(geometry,V(),V(1,1,1),Q(),hex,variants.get(kind));
  }
+ // The golden sun of the house stands in the gap between the lacquer sails.
+ const f=stageFinery(k),PI=Math.PI,tau=PI*2,sunY=4.15,sunZ=-4.75,gold=0xf0b45e;
+ // When the centre LED cabinet is mounted the sun is flown out of its way.
+ const stow=k.root.userData.centrepiece={value:0};
+ const flown=m=>{m.uniforms.stow=stow;m.vertexShader='uniform float stow;\n'+m.vertexShader.replace('worldP=(m*vec4(v,1.)).xyz;','worldP=(m*vec4(v,1.)).xyz;worldP.y+=stow*14.;');return m};
+ const ray=flown(f.own(shader(`void main(){
+   vec3 n=normalize(norm),v=normalize(cameraPosition-worldP);
+   float r=length(worldP.xy-vec2(0.,${sunY.toFixed(2)})),a=atan(worldP.y-${sunY.toFixed(2)},worldP.x);
+   float run=pow(.5+.5*sin(r*3.1-sec*1.55),4.),turn=.5+.5*sin(a*3.+sec*.35);
+   float sheen=.24+.62*pow(.5+.5*dot(reflect(-v,n),normalize(vec3(-.35,.62,.70))),5.);
+   vec3 c=ink*sheen*(.42+.58*hall.y)+vec3(1.,.50,.16)*(.10+.62*run*(.35+.65*turn))*(.55+.62*level)*hall.y;
+   gl_FragColor=vec4(c*showLight,1.);
+ }`)));
+ const sunGem=flown(f.crystal.clone());sunGem.userData.skipBake=true;Object.assign(sunGem.uniforms,U);sunGem.uniforms.stow=stow;
+ for(let i=0;i<48;i++){
+   const a=tau*i/48,long=i%4===0?2.42:i%2===0?1.92:1.52,r0=.86;
+   k.place(k.geom('sun-ray',()=>new T.CylinderGeometry(.25,1,1,6)),V(Math.cos(a)*(r0+long)/2,sunY+Math.sin(a)*(r0+long)/2,sunZ+.02*(i%2)),
+     V(i%4===0?.030:.020,long-r0,.016),Q(0,0,a-PI/2),gold,ray);
+   if(i%2===0){
+     const p=V(Math.cos(a)*(long+.07),sunY+Math.sin(a)*(long+.07),sunZ+.03);
+     k.place(f.gem(),p,V(.042,.072,.042),Q(0,i),0xffdca6,sunGem)
+   }
+ }
+ for(const [r,t] of [[.80,.040],[.90,.014],[1.42,.016],[1.86,.012]])k.place(k.geom('sun-ring'+r,()=>new T.TorusGeometry(r,t,8,96)),V(0,sunY,sunZ+.03),V(1,1,1),Q(),gold,ray);
+ // Beaded strands: the red strings of the house, strung with running light.
+ for(const s of [-1,1])for(let i=0;i<13;i++){
+   const x=s*(3.0+i*.46),z=-3.05-.06*i-.10*(i%2),top=7.9,low=Math.max(4.55,5.15-.05*i+.42*Math.sin(i*.9));
+   k.tube(V(x,low,z),V(x,top,z),.0045,0x7d1c1c,0,5);
+   for(let y=low;y<top;y+=.165)f.light(V(x,y,z),.022+.008*((y*6|0)%2),(y*6|0)%3?0xffc27a:0xff6a4a);
+   f.cut(V(x,low-.09,z),.030,.085,0xffd8a0);
+   if(i%3===0)k.glow(V(x,low-.05,z+.04),.55,0xffa256,.5)
+ }
+ for(const s of [-1,1])f.chandelier(V(s*6.6,5.3,-1.15),.74,{tiers:2,top:8.6,arms:10,metal:gold,glass:0xffe0b8,flame:0xffb062});
 });

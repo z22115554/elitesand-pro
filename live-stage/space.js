@@ -6,9 +6,14 @@ const spatialLetters=new Set(spatialChoices.map(item=>item[0]));
 
 // Shared stage spatial geometry: floor safe zones, 3D prop/instrument AABBs,
 // and LED wall architecture policy (never per-song hardcoded).
+// wallPos.s scales the centre cabinet. sides.narrow / sides.wide are the mirrored
+// side screens: [x, y, z, yaw, scale, optional top of the steel lines]. `wide` is
+// used while the centre cabinet is mounted. Every slot was measured against the
+// real stage triangles: re-check both sides before moving one.
 const STAGE_PROFILES={
  studio:{
-   wallDefault:false,wallPos:{y:3,z:-5},floorSafe:[],
+   wallDefault:false,wallPos:{y:3,z:-5},
+   sides:{finish:'tech',mount:'stand',narrow:[3.8,2.7,-3.4,.28,1]},floorSafe:[],
    obstacles:[{name:'mic',min:[.195,1.05,.624],max:[2.225,1.89,1.014]},
               {name:'stand',min:[1.475,0,.634],max:[1.985,1.45,1.124]}],
    emptyViews:[
@@ -17,7 +22,8 @@ const STAGE_PROFILES={
    ]
  },
  vermilion:{
-   wallDefault:false,wallPos:{y:3,z:-4.5},
+   wallDefault:false,wallPos:{y:3.5,z:-5.2},
+   sides:{finish:'gold',narrow:[4.85,2.7,-3,.2,1.06],wide:[6.3,2.6,-3.5,.24,1.06]},
    floorSafe:[{minX:-4,maxX:4,minZ:-2.3,maxZ:3}],
    obstacles:[{name:'steps',min:[-14,0,-12],max:[14,1.5,-2.7]},
      {name:'foldL',min:[-11,0,-8],max:[-1.1,9,-3]},{name:'foldR',min:[1.1,0,-8],max:[11,9,-3]}],
@@ -28,7 +34,8 @@ const STAGE_PROFILES={
    ]
  },
  tidal:{
-   wallDefault:false,wallPos:{y:3.24,z:-4.18},floorSafe:[{minX:-1.95,maxX:1.95,minZ:-1.26,maxZ:1.3}],
+   wallDefault:false,wallPos:{y:3.5,z:-1.6,s:.76},
+   sides:{finish:'tech',narrow:[4.7,2.6,-2.25,.2,1.06],wide:[6.5,2.6,-1.75,.2,1.06]},floorSafe:[{minX:-1.95,maxX:1.95,minZ:-1.26,maxZ:1.3}],
    maxArcRadius:{cx:0,cz:0,r:2.32},
    obstacles:[{name:'risers',min:[-7,-.3,-4.7],max:[7,1.35,-2.04]},
     {name:'eclipse',min:[-3,.72,-5],max:[3,6.45,-4.31]},
@@ -42,7 +49,8 @@ const STAGE_PROFILES={
    ]
  },
  glacier:{
-   wallDefault:false,wallPos:{y:3,z:-3.55},
+   wallDefault:false,wallPos:{y:3.8,z:-3.5},
+   sides:{finish:'ice',narrow:[3.95,3,-3,.4,1.06],wide:[6.5,3,-1,.4,1.06]},
    floorSafe:[{minX:-3,maxX:3,minZ:-1.68,maxZ:3.1}],
    obstacles:[{name:'steps',min:[-14,0,-12],max:[14,1.55,-3.5]},
      {name:'prismL',min:[-14,0,-6],max:[-4.4,5.8,-.8]},{name:'prismR',min:[4.4,0,-6],max:[14,5.8,-.8]},
@@ -56,7 +64,8 @@ const STAGE_PROFILES={
  },
  philharmonic:{
    wallDefault:false,
-   wallPos:{y:2.85,z:-4.65},
+   wallPos:{y:3.7,z:-3.8},
+   sides:{finish:'gold',top:9.2,narrow:[3.95,3.5,-3.75,.2,1.04],wide:[6.55,3.15,-3,.2,1.04,8.9]},
    floorSafe:[
      {minX:-2.15,maxX:2.15,minZ:.72,maxZ:2.35},
      {minX:.78,maxX:1.92,minZ:-1.75,maxZ:1.15}
@@ -77,6 +86,7 @@ const STAGE_PROFILES={
  aurora:{
    wallDefault:true,
    wallPos:{y:3.12,z:-4.18},
+   sides:{finish:'tech',top:8.2,narrow:[4.1,2.75,-3.4,.24,1.06],wide:[6.55,2.65,-3.4,.24,1.06]},
    floorSafe:[{minX:-3.2,maxX:3.2,minZ:-3.1,maxZ:2.6}],
    obstacles:[
      {name:'steps',min:[-12,0,-11],max:[12,1.65,-4.15]},
@@ -91,7 +101,8 @@ const STAGE_PROFILES={
  },
  shore:{
    wallDefault:false,
-   wallPos:{y:2.95,z:-5.25},
+   wallPos:{y:3.6,z:-5.3},
+   sides:{finish:'wood',mount:'stand',narrow:[4.7,2.75,-1.7,.28,1],wide:[6.5,2.7,-3.4,.28,1.06]},
    floorSafe:[{minX:-1.85,maxX:1.85,minZ:-1.95,maxZ:2.25}],
    obstacles:[
      {name:'drums',min:[-.45,0,-5.65],max:[3.75,2.28,-2.72]},
@@ -105,7 +116,8 @@ const STAGE_PROFILES={
  },
  nocturne:{
    wallDefault:false,
-   wallPos:{y:2.85,z:-4.85},
+   wallPos:{y:3.1,z:-5},
+   sides:{finish:'gold',top:8.4,narrow:[4.1,2.9,-3,.4,1.06],wide:[6.5,2.65,-3.5,.2,1.06]},
    floorSafe:[{minX:-2.2,maxX:2.2,minZ:-1.6,maxZ:2.2}],
    obstacles:[
      {name:'bandL',min:[-5.2,0,-5.4],max:[-1.3,2.2,-1.6]},
@@ -118,7 +130,8 @@ const STAGE_PROFILES={
  },
  kagura:{
    wallDefault:false,
-   wallPos:{y:2.95,z:-5.4},
+   wallPos:{y:2.9,z:-4.4,s:.76},
+   sides:{finish:'lacquer',narrow:[3.95,2.55,-1.75,.4,1,6],wide:[4.85,2.7,-1.25,.2,1,5.55]},
    floorSafe:[{minX:-2.4,maxX:2.4,minZ:-1.8,maxZ:2.4}],
    obstacles:[
      {name:'pillarsL',min:[-5.2,0,-4.5],max:[-3.4,4.2,2.5]},
@@ -131,7 +144,8 @@ const STAGE_PROFILES={
  },
  lumen:{
    wallDefault:false,
-   wallPos:{y:3.1,z:-5.2},
+   wallPos:{y:3.3,z:-5.15},
+   sides:{finish:'ice',narrow:[3.95,2.75,-4.1,.2,1.06],wide:[6.5,2.65,-2.75,.4,1.06]},
    floorSafe:[{minX:-3.2,maxX:3.2,minZ:-2.6,maxZ:2.6}],
    obstacles:[{name:'steps',min:[-10,0,-10],max:[10,1.4,-4.4]}],
    emptyViews:[
@@ -141,7 +155,8 @@ const STAGE_PROFILES={
  },
  foundry:{
    wallDefault:false,
-   wallPos:{y:3.15,z:-5.2},
+   wallPos:{y:3.1,z:-3.8},
+   sides:{finish:'rust',narrow:[3.95,2.6,-3,.2,1.04,6.9],wide:[6.2,2.75,-2.5,.2,.74,7.2]},
    floorSafe:[{minX:-2.6,maxX:2.6,minZ:-2.2,maxZ:2.4}],
    obstacles:[
      {name:'tanksL',min:[-6.4,0,-6.5],max:[-2.6,3.4,-1.8]},
@@ -154,7 +169,8 @@ const STAGE_PROFILES={
  },
  abyss:{
    wallDefault:false,
-   wallPos:{y:3.15,z:-5.5},
+   wallPos:{y:3.2,z:-5.45},
+   sides:{finish:'ice',mount:'stand',narrow:[4.1,2.75,-2.95,.28,1.06],wide:[6.5,2.7,-3.8,.28,1.06]},
    floorSafe:[{minX:-2.8,maxX:2.8,minZ:-2.2,maxZ:2.5}],
    obstacles:[
      {name:'colonnadeL',min:[-6.8,0,-7.5],max:[-3.4,4.8,-1.8]},
@@ -167,7 +183,8 @@ const STAGE_PROFILES={
  },
  pocket:{
    wallDefault:false,
-   wallPos:{y:2.85,z:-4.8},
+   wallPos:{y:3.1,z:-5},
+   sides:{finish:'pop',mount:'stand',narrow:[4.4,2.7,-4.2,.28,1],wide:[6.8,2.75,-4.4,.28,1]},
    floorSafe:[{minX:-2.2,maxX:2.2,minZ:-1.6,maxZ:2.2}],
    obstacles:[
      {name:'tonearm',min:[1.6,0,-4.4],max:[5.4,2.6,-1.2]},
@@ -182,6 +199,7 @@ const STAGE_PROFILES={
 const DEFAULT_PROFILE={
  wallDefault:false,
  wallPos:{y:2.77,z:-4.93},
+ sides:{finish:'tech',narrow:[3.95,2.75,-3.4,.24,1],wide:[6.5,2.65,-3.4,.24,1]},
  floorSafe:[{minX:-2.8,maxX:2.8,minZ:-2.5,maxZ:2.3}],
  obstacles:[],
  emptyViews:[

@@ -175,4 +175,50 @@ LiveStages.add('aurora',kit=>{
      spot(V(x,h,z),V(s*(i*1.7-1),.1,1.7),i%2?arctic:lavender,1.21,.63,1.41,i+s*.22,.215)
    }
  }
+ // A kinetic ceiling: winch-hung orbs draw one continuous wave over the stage.
+ // Height is evaluated in the vertex shader, so a seek lands on the same shape.
+ const f=stageFinery(kit);
+ const wave=`
+   vec3 seat=m[3].xyz;
+   float lift=.46*sin(seat.x*.62+sec*.72)+.27*sin(seat.z*1.35-sec*.55+seat.x*.21)+.11*level*sin(seat.x*1.9-sec*2.1);`;
+ const orb=f.own(shader(`void main(){
+   vec3 n=normalize(norm),v=normalize(cameraPosition-worldP);
+   float face=sat(dot(n,v)),u=.5+.5*sin(worldP.x*.55+worldP.z*.9-sec*.6);
+   vec3 tone=mix(vec3(.10,.72,1.),vec3(.62,.30,1.),u);
+   float pulse=.74+.40*sin(worldP.x*.62+sec*.72)+.40*level;
+   vec3 c=tone*(.16+.95*pow(face,1.6))*max(.12,pulse)+vec3(.75,.9,1.)*pow(face,7.)*max(.1,pulse)*.8+tone*.35*pow(1.-face,3.);
+   gl_FragColor=vec4(c*mix(1.,scenicLight,.55)*sqrt(max(0.,showLight)),1.);
+ }`),wave+'worldP.y+=lift;');
+ const wire=f.own(shader('void main(){gl_FragColor=vec4(vec3(.12,.15,.24)*showLight,1.);}'),
+   wave+'if(v.y<0.)worldP.y+=lift+.08;');
+ for(const m of [orb,wire])m.vertexShader='uniform float level;\n'+m.vertexShader;
+ // Leave the two cable lanes of the side screens open.
+ for(const z of [-6.05,-5.4,-4.85,-2.55,-1.9])for(let i=-9;i<=9;i++){
+   const x=i*.62+((z*20|0)%2?.31:0);
+   if(abs(x)>(z<-6?1.9:z<-5.2?4.8:9))continue; // raked first electric
+   const y=5.36+.05*abs(x)+(z>-3?.46:0);
+   place(geom('orb',()=>new T.SphereGeometry(1,16,12)),V(x,y,z),V(.118,.118,.118),Q(),0xffffff,orb);
+   place(geom('orb-wire',()=>new T.BoxGeometry(1,1,1)),V(x,(y+8.35)/2,z),V(.007,8.35-y,.007),Q(),0xffffff,wire)
+ }
+ // An etched star map in the deck, brightest away from the singer's feet.
+ const chart=shader(`void main(){
+   vec2 p=worldP.xz-vec2(0.,-.35);
+   float r=length(p),a=atan(p.y,p.x),px=max(.0015,length(fwidth(p))*.7);
+   float line=0.;
+   for(int i=0;i<4;i++){
+     float R=1.62+float(i)*.56+(i==3?.10:0.);
+     line+=(1.-smoothstep(.007+px*.4,.012+px*1.6,abs(r-R)))*(i==1?1.:.62);
+   }
+   float turn=a+sec*.045,back=a-sec*.03;
+   float ticks=(1.-smoothstep(.10,.16,abs(fract(turn*11.459)-.5)))*smoothstep(1.70,1.74,r)*(1.-smoothstep(1.88,1.92,r));
+   float dash=step(.42,fract(back*5.7296))*(1.-smoothstep(.014,.024+px,abs(r-2.94)));
+   float spoke=abs(fract(turn*1.90986+.5)-.5)/1.90986*r;
+   float star=(1.-smoothstep(.006+px*.4,.012+px*1.7,spoke))*smoothstep(1.62,2.1,r)*(1.-smoothstep(3.0,3.42,r));
+   float travel=.45+.55*pow(.5+.5*sin(a*2.-sec*.9),3.);
+   float veil=exp(-sq((r-2.45)*.95))*.065;
+   vec3 tone=mix(vec3(.12,.80,1.),vec3(.60,.34,1.),.5+.5*sin(a+sec*.11));
+   float glowLine=(line*.80+ticks*.50+dash*.72+star*.46)*travel+veil;
+   gl_FragColor=vec4(tone*glowLine*(.50+.62*level)*mix(1.,scenicLight,.5)*showLight*hall.x*smoothstep(3.75,3.3,r),1.);
+ }`,{},{transparent:true,depthWrite:false,blending:T.AdditiveBlending,forceSinglePass:true});
+ place(new T.PlaneGeometry(7.6,7.6),V(0,.0065,-.35),V(1,1,1),Q(-PI/2),0xffffff,chart);
 });

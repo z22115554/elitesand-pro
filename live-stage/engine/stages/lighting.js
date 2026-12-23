@@ -1,4 +1,21 @@
 'use strict';
+// Volumetric cones may cross the centre LED cabinet. Thin the haze out just in
+// front of that bowed surface, or the depth test prints a hard ellipse on it.
+// place: height, depth, scale, mounted.
+const HazeWall={
+ uniform:{value:new THREE.Vector4(0,0,1,0)},
+ set(pos,on){this.uniform.value.set(pos?.y||0,pos?.z||0,pos?.s||1,on?1:0)},
+ vertex:'varying vec3 hazeAt;',
+ fragment:`varying vec3 hazeAt;uniform vec4 hazeWall;
+ float hazeClear(){
+   if(hazeWall.w<.5)return 1.;
+   vec3 q=(hazeAt-vec3(0.,hazeWall.xy))/hazeWall.z;
+   float off=q.z-.041*q.x*q.x;
+   float inside=(1.-smoothstep(5.2,5.9,abs(q.x)))*(1.-smoothstep(2.17,2.8,abs(q.y)));
+   return 1.-inside*(1.-smoothstep(.05,1.5,off));
+ }
+`
+};
 // Concert lighting follows the music clock. No frame counters, accumulated beat
 // phases, camera-dependent random seeds or flash at each edit.
 const LiveLighting=(()=>{
@@ -1274,18 +1291,18 @@ const LiveLighting=(()=>{
    const add={transparent:true,blending:T.AdditiveBlending,depthWrite:false};
    function shaft(){
      const colour={value:V()};
-     const cone=new T.Mesh(geometry,new T.ShaderMaterial({...add,uniforms:{colour},
-       vertexShader:`varying vec3 eye,n;varying float h;
+     const cone=new T.Mesh(geometry,new T.ShaderMaterial({...add,uniforms:{colour,hazeWall:HazeWall.uniform},
+       vertexShader:HazeWall.vertex+`varying vec3 eye,n;varying float h;
          void main(){
            vec4 p=modelViewMatrix*vec4(position,1.);
-           h=uv.y;n=normalMatrix*normal;eye=-p.xyz;
+           h=uv.y;n=normalMatrix*normal;eye=-p.xyz;hazeAt=(modelMatrix*vec4(position,1.)).xyz;
            gl_Position=projectionMatrix*p;
          }`,
-       fragmentShader:`varying vec3 eye,n;varying float h;uniform vec3 colour;
+       fragmentShader:HazeWall.fragment+`varying vec3 eye,n;varying float h;uniform vec3 colour;
          void main(){
            float edge=max(0.,dot(normalize(eye),normalize(n)));
            float beam=pow(edge,1.65)*(.12+.22*exp(-4.*h))*(1.-smoothstep(.85,1.,h));
-           gl_FragColor=vec4(colour*beam,1.);
+           gl_FragColor=vec4(colour*beam*hazeClear(),1.);
          }`}));
      const pool=new T.Mesh(plane,new T.ShaderMaterial({...add,uniforms:{colour},
        vertexShader:`varying vec2 st;void main(){st=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,

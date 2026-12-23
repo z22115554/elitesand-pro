@@ -213,7 +213,7 @@ function buildWall(){
    mast.position.set(4.64*side,-height*.5-.4,.86);group.add(mast)
  }
  const wp=stageProfile().wallPos;
- group.position.set(0,wp.y,wp.z);
+ group.position.set(0,wp.y,wp.z);group.scale.setScalar(wp.s||1);
  // The wall is drawn before the stage cue is evaluated. Read its current fader at render time.
  const light=scenery.userData.screenLight;
  for(const screen of group.children){
@@ -516,10 +516,13 @@ function updateWall(t,poses){
  // The native screens take all nine explicit VJ feeds. An automatic "silk"
  // can also be the generic cabinet chosen by the song's original layout.
  const native=LiveVJ.integrated()&&LiveVJ.allModes.includes(look.wc);
+ // A set piece hanging where the cabinet mounts flies out for the whole show.
+ if(scenery.userData.centrepiece)scenery.userData.centrepiece.value=mode==='off'?0:1;
  if(mode==='off'||track.world.scene==='studio'||native){
+   HazeWall.set(null,false);
    if(backdrop)backdrop.group.visible=false;return
  }
- const {group,panel:c,map}=buildWall();group.visible=true;
+ const {group,panel:c,map}=buildWall();group.visible=true;HazeWall.set(stageProfile().wallPos,true);
  const clockPose=camera(t);
  const cue=LiveLighting.score(t,clockPose,look);
  const feed=mode==='media'?null:LiveVJ.feed(t,cue);

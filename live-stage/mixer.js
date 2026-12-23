@@ -20,7 +20,7 @@ function easeKeyBackdrop(composite,x,y,h,alpha){
  composite.save();composite.globalAlpha=clamp(alpha/.28)*.93;
  composite.drawImage(c.canvas,0,0);composite.restore()
 }
-let thumbsNext=0,ledWall=null;
+let thumbsNext=0;
 function blit(out,el,clear=true){
  const {width,height}=out.canvas;
  if(clear)out.clearRect(0,0,width,height);
@@ -29,41 +29,6 @@ function blit(out,el,clear=true){
 function feedCamera(t,p,out,key=false){
  render(t,p,key);
  blit(out,canvas);if(!key)wash(out,p,t)
-}
-function buildScreens(){
- if(ledWall?.parent===scenery)return;
- const group=new T.Group(),c=paper(512,720),map=texture(c.canvas);
- reusable.push(map);scenery.add(group);
- const panel=new T.PlaneGeometry(1.91,2.69);
- for(const s of [-1,1]){
-   const obj=new T.Mesh(panel,new T.MeshBasicMaterial({map,fog:false,toneMapped:false}));
-   obj.rotation.y=-s*.21;obj.position.set(s*3.65,1.93,-3.53);group.add(obj);
-   const frame=new T.Mesh(new T.BoxGeometry(1.995,2.775,.079),new T.MeshBasicMaterial({color:0x10111c}));
-   frame.position.z=-.046;obj.add(frame);
- }
- ledWall={parent:scenery,group,c,map}
-}
-function updateScreens(t,poses,keyed){
- if(!opts.led||frameLook?.talk){if(ledWall)ledWall.group.visible=false;return}
- buildScreens();const {c,map,group}=ledWall;
- for(const obj of group.children)obj.position.x=Math.sign(obj.position.x)*(frameLook.wall==='off'?3.65:5.88);
- const p=poses[opts.ledSrc];
- const portrait=!program60||keyed<1;
- if(portrait)render(t,p,true);
- let g=c.createLinearGradient(0,0,512,720);
- g.addColorStop(0,'#272a61');g.addColorStop(.5,'#61538b');g.addColorStop(1,'#102247');
- c.fillStyle=g;c.fillRect(0,0,512,720);
- // Fade the IMAG feed to an abstract field when the same portrait is on the key bus.
- c.globalAlpha=1-keyed;
- if(portrait)c.drawImage(canvas,256-(.5+p.x*.5)*1280,0,1280,720);c.globalAlpha=1;
- if(keyed>0){
-   c.strokeStyle='#77ddff3d';c.lineWidth=2;
-   for(let i=0;i<22;i++){
-     c.beginPath();c.moveTo(0,218+i*9);c.bezierCurveTo(156,300+i*19,211,590-i*26,512,110+i*13);c.stroke()
-   }
- }
- c.fillStyle='#0303144d';for(let i=0;i<720;i+=4)c.fillRect(0,i,512,1);
- map.needsUpdate=true;group.visible=true
 }
 const wipeSkew=H*Math.tan(22*rad);
 function wipePose(p,f,incoming){

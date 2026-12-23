@@ -1,6 +1,6 @@
 'use strict';
 LiveStages.add('nocturne',k=>{
- const {T,V,Q,tau,PI,cos,sin,abs,pow,rand,halves,mood,shader,place,geom,shell,drum,tube,box,ring,ball,foot,cable,glow,spot,reflectedPatch,black,iron}=k;
+ const {T,V,Q,tau,PI,cos,sin,abs,pow,rand,halves,mood,shader,place,geom,shell,drum,tube,box,ring,ball,pipe,foot,cable,glow,spot,reflectedPatch,black,iron}=k;
  const {profile,arc,wind,stand,drums,amp,brass,steel,ebony}=atelierKit(k);
  const walnut=0x552c27,wine=0x782338,amber=0xffad59,ivory=0xffdfa1,velour=0x450f21;
  mood(0x79678b,0xd29873,0x21172b,V(-4,8,4));
@@ -256,5 +256,28 @@ LiveStages.add('nocturne',k=>{
    float f=fbm(p-vec2(.075*sec,.04*sec)+.29*noise(p+sec*.06));
    gl_FragColor=vec4(ink,.21*smoothstep(.3,.85,f)*sin(st.y*3.14159)*sin(st.x*3.14159));
  }`,{},{transparent:true,depthWrite:false,blending:T.AdditiveBlending,forceSinglePass:true});
- place(new T.PlaneGeometry(14,5.7),V(0,3,-4.97),V(1,1,1),Q(),0xb39eb8,mist)
+ place(new T.PlaneGeometry(14,5.7),V(0,3,-4.97),V(1,1,1),Q(),0xb39eb8,mist);
+ // Opening-night dressing. The chandelier sits between the two electrics.
+ const f=stageFinery(k);
+ f.chandelier(V(0,5.55,-3.35),1.02,{tiers:3,top:8.4,arms:14,metal:brass,glass:0xffecd2,flame:amber});
+ for(let s of halves)f.chandelier(V(s*6.75,4.75,-4.75),.62,{tiers:2,top:8.4,arms:9,metal:brass,glass:0xffecd2,flame:amber});
+ // Scalloped velvet valance with bullion fringe across the head of the arch.
+ const drop=u=>.62+.36*pow(abs(sin(u*PI*5)),.8)+.55*pow(abs(2*u-1),3.2);
+ const valance=(u,v)=>V((u-.5)*11.9,7.30-drop(u)*v,-5.45+.055*cos(u*150.)*(.35+.65*v)+.05*sin(v*PI));
+ shell(valance,220,8,0x8a1f3b,curtain,true);
+ for(const h of [.995,.955])pipe(u=>valance(u,h).add(V(0,0,.03)),150,h>.98?.022:.010,brass,1,6);
+ for(let i=0;i<=150;i++){
+   const p=valance(i/150,1);
+   tube(p.clone().add(V(0,-.01,.03)),p.clone().add(V(0,-.17,.03)),.013,i%2?0xd9a24f:0xb77f36,1,5)
+ }
+ for(let i=0;i<=5;i++){
+   const p=valance(i/5,.9).add(V(0,.02,.13));
+   ball(p,.085,brass,1,.9);
+   for(let j=0;j<5;j++)tube(p.clone().add(V((j-2)*.022,-.05,0)),p.clone().add(V((j-2)*.036,-.46,0)),.011,0xe2ab57,1,5)
+ }
+ // Warm strings run from the brick piers to the pipe above the band.
+ for(let s of halves){
+   f.festoon(V(s*8.55,5.15,-3.2),V(s*1.15,6.28,-4.35),.62,15,.043,0xffd08a,ebony,.52);
+   f.festoon(V(s*8.55,4.75,-1.0),V(s*1.35,6.28,-1.72),.58,14,.043,0xffc67c,ebony,.52)
+ }
 });

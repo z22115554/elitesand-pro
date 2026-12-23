@@ -362,4 +362,73 @@ LiveStages.add('kagura',k=>{
   'float t=sec*.282;vec3 base=m[3].xyz;float a=base.x+base.z;worldP.y+=mod(base.y-t+1.,7.)-1.-base.y;worldP.x+=.36*sin(a+t*2.);worldP.z+=.224*cos(a+t*2.8);');
  for(let j=0;j<51;j++)place(leaf,V((rand()-.5)*14,rand()*7,-4.27-rand()*10),V(.058,.061,.044),Q(rand()*3,rand()*3,rand()*6),j%3?0xff8a37:0xe84624,falling);
  reflectedPatch(0,-.6,6.81,4.3,0xbda2ff,.147);
+ // Toro nagashi. Paper boats drift between the galleries and out past the gate.
+ const f=stageFinery(k);
+ const drift='vec3 seat=m[3].xyz;float bob=sin(sec*.83+seat.x*2.1+seat.z)*.022;worldP.y+=bob;worldP.x+=.13*sin(sec*.11+seat.z*1.7);worldP.z+=.10*cos(sec*.09+seat.x*2.3);';
+ const boatPaper=f.own(shader(`void main(){
+   vec3 n=normalize(norm);
+   float h=sat(localP.y+.5),flick=.90+.07*sin(sec*3.1+floor(worldP.z)*2.7)+.05*sin(sec*5.3+floor(worldP.x*2.)*4.);
+   // The slats follow the box's own faces, whichever way it has turned.
+   vec3 a=abs(localP);
+   float frame=max(smoothstep(.435,.465,min(a.x,a.z)),smoothstep(.45,.475,a.y));
+   vec3 c=mix(vec3(1.42,.98,.46),vec3(1.12,.44,.15),smoothstep(.25,1.,h))*flick*ink;
+   if(n.y>.5){c=vec3(1.45,1.02,.52)*flick;frame=smoothstep(.40,.44,max(a.x,a.z));}
+   gl_FragColor=vec4(mix(c,vec3(.12,.045,.035),frame*.86)*sqrt(max(0.,showLight)),1.);
+ }`),drift);
+ const trail=f.own(shader(`void main(){
+   vec2 p=st*2.-1.;
+   float rip=.55+.45*noise(vec2(worldP.x*9.,worldP.z*21.+sec*1.7));
+   float a=exp(-p.x*p.x*5.5)*exp(-abs(p.y+.12)*2.4)*(1.-smoothstep(.72,1.,abs(p.y)));
+   gl_FragColor=vec4(vec3(1.,.47,.15)*a*rip*.72*showLight,1.);
+ }`,{},{transparent:true,depthWrite:false,blending:T.AdditiveBlending,forceSinglePass:true}),drift);
+ const boats=[];
+ for(let i=0;i<420&&boats.length<58;i++){
+   const near=boats.length<26,z=near?-5.3-rand()*9.5:-15-rand()*20;
+   const lane=near?3.9:z<-22?13:9,x=(rand()-.5)*2*lane;
+   if(boats.some(b=>Math.hypot(b.x-x,(b.z-z)*.6)<(near?.95:1.2)))continue;
+   if(abs(abs(x+2.47)-1.6)<.55&&abs(z+14)<1)continue;
+   if(!near&&abs(abs(x)-6.32)<2.1&&z>-22)continue;
+   if(x>4.5&&z<-24)continue;
+   boats.push(V(x,-.50,z))
+ }
+ boats.forEach((p,i)=>{
+   const s=.25+.07*(i%3),turn=rand()*PI;
+   place(geom('toro',()=>new T.BoxGeometry()),V(p.x,-.70+s*.62,p.z),V(s,s*1.22,s),Q(0,turn),i%5===0?0xffd9e2:0xffffff,boatPaper);
+   box(p.x,-.705,p.z,s*1.32,.035,s*1.32,cedar,2,turn);
+   glow(V(p.x,-.70+s*.66,p.z+s),1.05+.35*(i%2),flame,.34);
+   place(geom('toro-trail',()=>new T.PlaneGeometry()),V(p.x,-.716,p.z+.62),V(.62,2.5,1),Q(-PI/2),0xffffff,trail)
+ });
+ // Sky lanterns climb slowly above the far shore and fade before they wrap.
+ const rise=f.own(shader(`void main(){
+   float fade=smoothstep(.0,1.6,worldP.y)*(1.-smoothstep(8.6,11.6,worldP.y));
+   vec2 p=st*2.-1.;p.x*=1.+.22*p.y;
+   float body=(1.-smoothstep(.50,.62,abs(p.x)))*(1.-smoothstep(.66,.80,abs(p.y)));
+   float halo=exp(-dot(p,p)*3.2)*.30;
+   vec3 c=mix(vec3(1.25,.78,.32),vec3(.92,.27,.09),sat(p.y*.6+.42))*body+vec3(1.,.42,.13)*halo;
+   gl_FragColor=vec4(c*fade*(.90+.10*sin(sec*2.3+ink.x*50.))*showLight,1.);
+ }`,{},{transparent:true,depthWrite:false,blending:T.AdditiveBlending,forceSinglePass:true}),
+ 'vec3 seat=m[3].xyz;float dy=mod(seat.y+sec*(.12+.05*fract(seat.x*3.7)),12.)-seat.y;worldP.y+=dy;worldP.x+=.35*sin(sec*.13+seat.x*2.);');
+ for(let i=0;i<34;i++){
+   const z=-19-rand()*15,x=(rand()-.5)*(24+rand()*8),s=.36+rand()*.26;
+   place(geom('tenlight',()=>new T.PlaneGeometry()),V(x,rand()*12,z),V(s*1.5,s*2,1),Q(),(40+rand()*200|0)<<16|0xffff,rise)
+ }
+ // A gold-hemmed scarlet runner leads from the water to the audience.
+ const runner=f.own(shader(`void main(){
+   vec3 p=worldP;float x=abs(p.x),w=max(.0015,fwidth(p.x));
+   vec2 q=vec2(x,p.z)*vec2(5.2,5.2);vec2 c=fract(q)-.5;
+   float seigaiha=0.;
+   for(int j=0;j<2;j++){vec2 g=fract(q*vec2(1.,2.)*.5+vec2(float(j)*.5,float(j)*.5))-vec2(.5,0.);float r=length(g*vec2(1.,.5));seigaiha=max(seigaiha,(1.-smoothstep(.02,.05,abs(fract(r*6.)-.5)))*(1.-smoothstep(.40,.5,r)));}
+   seigaiha*=1.-smoothstep(.02,.09,w*5.);
+   float hem=(1.-smoothstep(.030,.030+w*1.5,abs(x-.885)))+.75*(1.-smoothstep(.008,.008+w*1.5,abs(x-.80)));
+   float weave=.93+.07*noise(p.xz*vec2(160.,90.));
+   vec3 base=mix(vec3(.31,.020,.036)*weave,vec3(.56,.27,.095),seigaiha*.62);
+   vec3 wash=vec3(0.);
+   for(int i=0;i<6;i++){vec3 d=p-dest[i].xyz;wash+=lightCol[i]*src[i].w*exp(-dot(d,d)/(dest[i].w*dest[i].w));}
+   vec3 col=base*(skylight*.95+keylight*.62*pcf(p,vec3(0.,1.,0.)))+base*wash*.9;
+   col=mix(col,vec3(.86,.55,.22)*(.42+.55*dot(wash,vec3(.4)))+.05,sat(hem));
+   vec2 s=p.xz;
+   col*=1.-singer*(.80*exp(-dot(s*vec2(10.,38.),s))+.22*exp(-dot(s*vec2(2.8,3.),s)));
+   gl_FragColor=vec4(col*sqrt(max(0.,showLight)),1.);
+ }`));
+ shell((u,v)=>V((u-.5)*1.86,.006,-3.86+v*6.62),2,24,0xffffff,runner);
 });
