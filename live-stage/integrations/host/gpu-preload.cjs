@@ -107,4 +107,5 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
 }
 if(location.origin==='http://127.0.0.1:17420'){
  ipcRenderer.on('stage-port',e=>window.postMessage('stage-port',location.origin,[e.ports[0]]));
+ ipcRenderer.on('stage-capture-port',e=>window.postMessage('stage-capture-port',location.origin,[e.ports[0]]));
 }

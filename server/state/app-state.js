@@ -870,6 +870,9 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
     if (includeLyrics) {
       payload.lyrics = effectiveLyrics == null ? null : effectiveLyrics;
       payload.parsedLyrics = effectiveParsedLyrics == null ? null : effectiveParsedLyrics;
+      if (Array.isArray(track.sections) && track.sections.length) {
+        payload.sections = track.sections;
+      }
     }
     return payload;
   }

@@ -19,7 +19,8 @@ function validPacket(packet) {
     && Number.isFinite(packet.percent) && packet.percent >= 0 && packet.percent <= 100
     && typeof packet.stage === 'string' && packet.stage.length <= 40
     && typeof packet.message === 'string' && packet.message.length <= 160
-    && typeof packet.trackAnalyzed === 'boolean' && typeof packet.trackProcessing === 'boolean';
+    && typeof packet.trackAnalyzed === 'boolean' && typeof packet.trackProcessing === 'boolean'
+    && (packet.sectionCount === undefined || (Number.isInteger(packet.sectionCount) && packet.sectionCount >= 0 && packet.sectionCount <= 500));
   if (packet.type === 'preview') return typeof packet.visible === 'boolean' &&
     (packet.locale === undefined || ['zh-TW','en','ja','ko','zh-CN'].includes(packet.locale));
   if (packet.type === 'wait') return typeof packet.idle === 'boolean';

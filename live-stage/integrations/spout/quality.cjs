@@ -71,12 +71,27 @@ async function sample(rx,width,height){
  throw Error('等不到對應尺寸的角色影格，請確認 VTS 已開啟 Spout2。');
 }
 const preferences=path.join(stateDir,'display.json');
+function readPrefs(){
+ try{const data=JSON.parse(fs.readFileSync(preferences,'utf8'));return data&&typeof data==='object'?data:{}}catch{return {}}
+}
+function writePrefs(patch){
+ const next={...readPrefs(),...patch};
+ fs.writeFileSync(preferences+'.tmp',JSON.stringify(next));
+ fs.renameSync(preferences+'.tmp',preferences);
+}
 function readAuto(){
- try{return JSON.parse(fs.readFileSync(preferences,'utf8')).auto!==false}catch{return true}
+ return readPrefs().auto!==false;
 }
 function saveAuto(auto){
- fs.writeFileSync(preferences+'.tmp',JSON.stringify({auto}));
- fs.renameSync(preferences+'.tmp',preferences);
+ writePrefs({auto:!!auto});
+}
+function readPreset(){
+ const p=readPrefs().preset;
+ return presets.includes(p)||p==='original'?p:'auto';
+}
+function savePreset(preset){
+ if(!presets.includes(preset)&&preset!=='original')throw Error('無效的角色畫質。');
+ writePrefs({preset});
 }
 function maxFitWidth(target){
  if(![7680,8192,9216].includes(target))throw Error('不支援該角色高度。');
@@ -155,4 +170,4 @@ async function apply({preset='auto',explicit=true,widen=false}={}){
   throw e;
  }finally{rx.stop()}
 }
-module.exports={identity,maxFitWidth,fitWidth,inspect,restore,apply,hasBackup,ownerTime,owned,backup,readAuto,saveAuto,presets};
+module.exports={identity,maxFitWidth,fitWidth,inspect,restore,apply,hasBackup,ownerTime,owned,backup,readAuto,saveAuto,readPreset,savePreset,presets};

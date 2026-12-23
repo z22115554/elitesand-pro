@@ -1390,7 +1390,10 @@
         autoSync: options.autoSeparate === true && options.autoSync === true,
         // 練唱音高同樣要靠分離出的人聲；沒指定時跟著「匯入後」偏好（每個匯入入口都一致）
         practice: options.autoSeparate === true
-          && (options.practice !== undefined ? options.practice === true : !!window.ImportPrefs?.get().practice),
+          && (options.practice !== undefined ? options.practice === true : !!globalThis.ImportPrefs?.get().practice),
+        // 段落分析不依賴伴奏分離，可獨立啟用；播放模式暫存（不進曲庫）不排程
+        sections: options.target !== 'player'
+          && (options.sections !== undefined ? options.sections === true : !!globalThis.ImportPrefs?.get().sections),
         isBatch: options.isBatch === true,
         skipPlaylistInsert: options.skipPlaylistInsert === true,
         onLibraryImported: options.skipPlaylistInsert === true && typeof options.onLibraryImported === 'function' ? options.onLibraryImported : null,
@@ -1679,6 +1682,11 @@
               status: 'completed', stage: '已完成', completedPlacement: placementKey,
               completedTitle: data.track.title, percent: 100, messageKey: '', errorMessage: '',
             });
+          }
+          if (job.sections && data.track?.id && job.target !== 'player' && typeof PinAuth !== 'undefined' && typeof PinAuth?.fetchWithPin === 'function') {
+            // 排入伺服器背景段落分析佇列，不阻塞下一首歌下載；未裝模型或已排程時安靜忽略。
+            PinAuth.fetchWithPin('/api/library/' + encodeURIComponent(data.track.id) + '/analyze-sections', { method: 'POST' })
+              .catch(() => {});
           }
           ok++;
           job.resolve(job.twitchRequestId && placement?.ok

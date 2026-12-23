@@ -24,7 +24,7 @@ const quality=require('../spout/quality.cjs');
 const {RoleStability,settings}=require('./role-stability.cjs');
 const {ObsDesk}=require('../obs/desk.cjs');
 
-module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequested=()=>false,outputGone=()=>false,site,app,safeStorage,report=()=>{}}){
+module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequested=()=>false,outputGone=()=>false,openCaptureWindow,closeCaptureWindow,captureOpen=()=>false,site,app,safeStorage,report=()=>{}}){
  const obs=new ObsDesk();
  obs.report=report;
  const goneHint='舞台輸出視窗已中斷。請先保留原場景，在不影響直播時重開導播台。';
@@ -139,7 +139,10 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    role.receive({mode,size:w+'x'+h,safe,manual,planted});
    if(initialAuto&&auto&&!attempted&&role.authorized&&role.live()&&!active&&!closing){
      initialAuto=false;
-     active=prepare('auto').catch(e=>{notice=/^[\p{Script=Han}]/u.test(e.message)?e.message:framingText.retry}).finally(()=>{active=null});
+     const targetPreset=preferredPreset&&preferredPreset!=='original'?preferredPreset:null;
+     if(targetPreset){
+       active=prepare(targetPreset).catch(e=>{notice=/^(?:VTS\s+|OBS\s+)?[\p{Script=Han}]/u.test(e.message)?e.message:framingText.retry}).finally(()=>{active=null});
+     }
    }
  };
  ipcMain.on('stage-role-view',view);
@@ -164,15 +167,26 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    if(e.isMainFrame&&!e.isSameDocument){role.eyes?.detach();role.receive({mode:'off'})}
  });
  desk.webContents.on('render-process-gone',()=>role.stop());
- let preset='original',auto=quality.readAuto(),obsKey='';
+ let preset='original',preferredPreset=quality.readPreset?.()||'auto',auto=quality.readAuto(),obsKey='';
  let active=null,widening=false,poll=null,notice='';
  let stale=!quality.hasBackup()&&fs.existsSync(quality.backup);
+ let recoveryStale=false,recoveryCheckedAt=0;
+ function checkRecoveryStale(force=false){
+   if(!needsRecovery){recoveryStale=false;return false}
+   const now=Date.now();
+   if(!force&&now-recoveryCheckedAt<2500)return recoveryStale||stale;
+   recoveryCheckedAt=now;
+   stale=!quality.hasBackup()&&fs.existsSync(quality.backup);
+   recoveryStale=!!guard.isStale?.();
+   return recoveryStale||stale;
+ }
  const canRestore=()=>guard.pending()||!stale&&fs.existsSync(quality.backup);
  function state(){
    const status=output();
    const clockRate=status?.clockRate||0;
+   const canDiscard=needsRecovery&&checkRecoveryStale();
    const result={consent:{vts:consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.errors,
-     clockRate,receiving:clockRate!==0},vts:{preset,auto,canRestore:canRestore()}};
+     clockRate,receiving:clockRate!==0,captureWindow:!!captureOpen()},vts:{preset,preferredPreset,auto,canRestore:canRestore()||canDiscard,canDiscard}};
    if(outputGone()){result.obs.output=false;result.obs.outputIssue=goneHint}
    const {connected,output:publishing,receiving,exists,canReturn}=result.obs;
    const key=[connected,publishing,receiving,exists,canReturn].join('/');
@@ -183,6 +197,10 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  function setAuto(value){
    if(typeof value!=='boolean')throw Error('無效的啟動選項。');
    try{quality.saveAuto(value);auto=value}catch{throw Error('無法儲存啟動選項。')}
+ }
+ function setPreferredPreset(value){
+   if(!quality.presets.includes(value)&&value!=='original')throw Error('無效的角色畫質。');
+   try{quality.savePreset?.(value);preferredPreset=value}catch{throw Error('無法儲存角色畫質偏好。')}
  }
  async function resize(choice,widen=false,reapply=false){
    if(choice!=='original'&&(!consent||needsRecovery))throw Error('請先確認本次 VTS 調整。');
@@ -202,10 +220,10 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
        }
      }catch(e){
        report('resize-error',{preset:choice,reason:reason(e)});
-       stale=!quality.hasBackup()&&fs.existsSync(quality.backup);
+       checkRecoveryStale(true);
        if(!canRestore())preset='original';
        const msg=e.message;
-       throw Error(msg&&/^[\p{Script=Han}]/u.test(msg)?msg.slice(0,120):'未完成視窗調整，請檢查 VTS 與 Spout2。');
+       throw Error(msg&&/^(?:VTS\s+|OBS\s+)?[\p{Script=Han}]/u.test(msg)?msg.slice(0,120):'未完成視窗調整，請檢查 VTS 與 Spout2。');
      }
    }
    stale=false;
@@ -231,10 +249,13 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    }
    if(key==='quality'&&value!=='auto'||key==='restore'||key==='auto'&&!value)initialAuto=false;
    switch(key){
+     case 'preferredQuality':
+       setPreferredPreset(value);
+       return;
      case 'fitFullBody':
        if(!role.enabled||role.view.manual)throw Error('請先開啟角色穩定並解除手動校準。');
        initialAuto=false;
-       return prepare(preset==='original'?(auto?'auto':null):preset,true);
+       return prepare(preset==='original'?(auto?(preferredPreset!=='original'?preferredPreset:'auto'):null):preset,true);
      case 'stability':return role.set('enabled',value);
      case 'naturalChat':return role.set('naturalChat',value);
      case 'retryStability':return role.retry();
@@ -246,6 +267,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
        if(value==='auto'){
          if(needsRecovery)throw Error('已有還原紀錄，請先按「還原上次設定」。');
          setAuto(true);
+         setPreferredPreset('auto');
          // A quality choice can arrive before the very first Spout frame
          // or before the VTS prompt. Keep the request armed until both.
          if(!attempted&&(!role.authorized||!role.live())){
@@ -257,6 +279,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
          else await resize(value);
        }else{
          await resize(value);
+         setPreferredPreset(value);
          if(value==='original'){setPhase('idle');setAuto(false)}
        }
        latched=false;edgeHits=0;
@@ -265,7 +288,21 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
        await resize('original');
        setPhase('idle');
        return;
+     case 'discardRecovery':
+       if(!needsRecovery&&!canRestore())return;
+       if(!checkRecoveryStale(true))throw Error('目前的還原紀錄仍有效，請先按「還原上次設定」。');
+       guard.discard?.();
+       if(quality.backup&&fs.existsSync(quality.backup))try{fs.unlinkSync(quality.backup)}catch{}
+       stale=false;
+       needsRecovery=false;
+       recoveryStale=false;
+       preset='original';
+       setPhase('idle');
+       report('recovery-discarded',{target:'vts'});
+       return;
      case 'startOutput':return startOutput();
+     case 'openCapture':return openCaptureWindow?.();
+     case 'closeCapture':return closeCaptureWindow?.();
      case 'connect':return obs.connect(value);
      case 'disconnect':return obs.disconnect();
      case 'create':return obs.create();
@@ -297,7 +334,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    if(active){done(false,'busy');return {...state(),error:'請等候目前操作完成。'}}
    notice='';
    try{active=perform(key,value);await active;active=null;done(true);return state()}
-   catch(e){active=null;done(false,reason(e));return {...state(),error:/^[\p{Script=Han}]/u.test(e.message)?e.message:framingText.retry}}
+   catch(e){active=null;done(false,reason(e));return {...state(),error:/^(?:VTS\s+|OBS\s+)?[\p{Script=Han}]/u.test(e.message)?e.message:framingText.retry}}
    finally{active=null}
  });
  let closing=false,finished=false;

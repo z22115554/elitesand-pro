@@ -207,6 +207,7 @@
     <span id="vtsAccessStatus">只接收畫面</span>
     <button id="vtsManage" hidden>設定畫質與取景</button>
     <button id="vtsRecover" hidden>還原上次設定</button>
+    <button id="vtsDiscard" hidden>清除過期紀錄</button>
    </div>
    <p id="vtsAccessHint" class="liveNote">連線不會改變 VTS 視窗或角色構圖。</p>
    <div id="vtsQualityRow" class="liveRow liveQuality" hidden>
@@ -246,6 +247,7 @@
   <section aria-labelledby="liveObsTitle">
    <div class="liveRow"><h3 id="liveObsTitle">舞台畫面輸出</h3><span id="obsOutput" role="status"></span></div>
    <div class="liveRow" id="trialOutput"><button id="trialSend" class="primary" aria-describedby="obsOutputHelp">開始輸出舞台</button><span id="obsOutputHelp"></span></div>
+   <div class="liveRow" id="captureOutput"><button id="captureWindowBtn" aria-describedby="captureOutputHelp">開啟純舞台視窗</button><span id="captureOutputHelp" class="liveNote">免裝 Spout2 外掛：開一個純淨視窗，在 OBS 用「視窗擷取」直接抓。</span></div>
    <details id="obsClock"><summary>影格同步<span id="obsReceiving"></span></summary>
     <p class="liveNote">輸出舞台並按「連接 OBS」後，導播台會自動配合 OBS 的 60 或 59.94 FPS，不需安裝腳本。</p>
     <p class="liveNote">未連接或節奏不穩時，Spout2 仍會獨立送出畫面。請在 OBS 預覽確認收圖。</p>

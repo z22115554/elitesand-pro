@@ -226,16 +226,22 @@ test('Original pose is immutable across presets, durable on failure, scoped to o
   id = 'B';
   await assert.rejects(fresh.restore(), /角色/);
   instance = '2';
+  assert.equal(fresh.isStale(),true);
   await assert.rejects(fresh.restore(), /VTS/);
   assert.equal(fresh.pending(),true);
   assert.equal(moves,0);
   id = 'A'; instance = '1';
+  assert.equal(fresh.isStale(),false);
   await fresh.restore();
   assert.equal(fresh.pending(),false);
   assert.deepEqual(position,original);
   assert.equal(moves,1);
   await first.capture();
-  await first.restore();
+  instance = '2';
+  assert.equal(fresh.isStale(),true);
+  fresh.discard();
+  assert.equal(fresh.pending(),false);
+  assert.equal(fresh.isStale(),false);
   assert.equal(moves,1);
 });
 

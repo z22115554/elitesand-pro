@@ -15,23 +15,32 @@
   let output, watching = false, lastSent = -Infinity;
   let closing = false, retry;
   let nativePort, copying=false, outstanding=0;
+  let capturePort, captureCopying=false, captureOutstanding=0;
   const transfers={submitted:0,busy:0,full:0,acked:0,deferred:0};
   let maxRenderMs=0,maxGapMs=0,statsAt=0,lastSource='';
   const nativePgm=!!window.StageGpu&&new URLSearchParams(location.search).get('gpu')==='1';
   if(nativePgm){
     window.addEventListener('message',e=>{
-      if(e.source!==window||e.origin!==location.origin||e.data!=='stage-port'||!e.ports[0])return;
-      nativePort?.close();
-      nativePort=e.ports[0];
-      outstanding=0;
-      nativePort.onmessage=({data}={})=>{
-        if(data===false)window.StageDiagnostics?.report('bridge-error',{reason:'ack'});
-        else transfers.acked++;
-        outstanding=Math.max(0,outstanding-1);
-      };
-      window.StageDiagnostics?.report('bridge-ready');
-      // The user can start sending while the stage is idle or paused.
-      if (typeof invalidate === 'function') invalidate();
+      if(e.source!==window||e.origin!==location.origin||!e.ports[0])return;
+      if(e.data==='stage-port'){
+        nativePort?.close();
+        nativePort=e.ports[0];
+        outstanding=0;
+        nativePort.onmessage=({data}={})=>{
+          if(data===false)window.StageDiagnostics?.report('bridge-error',{reason:'ack'});
+          else transfers.acked++;
+          outstanding=Math.max(0,outstanding-1);
+        };
+        window.StageDiagnostics?.report('bridge-ready');
+        // The user can start sending while the stage is idle or paused.
+        if (typeof invalidate === 'function') invalidate();
+      }else if(e.data==='stage-capture-port'){
+        capturePort?.close();
+        capturePort=e.ports[0];
+        captureOutstanding=0;
+        capturePort.onmessage=()=>{captureOutstanding=Math.max(0,captureOutstanding-1)};
+        if (typeof invalidate === 'function') invalidate();
+      }
     });
   }
   // The native output runs at 60 Hz even on a 165 Hz monitor. Give the
@@ -153,7 +162,7 @@
         .catch(()=>{legacy=true;pending=Math.max(0,pending-1)});
     }catch{legacy=true;pending=0}
   }
-  addEventListener('pagehide',()=>{closing=true;clearTimeout(programTimer);nativePort?.close();clearTimeout(retry);output?.close();encoder?.terminate()});
+  addEventListener('pagehide',()=>{closing=true;clearTimeout(programTimer);nativePort?.close();capturePort?.close();clearTimeout(retry);output?.close();encoder?.terminate()});
   setInterval(()=>{if(watching && performance.now()-lastSent>900)publish(true)},500);
 
   let lastBroadcastAt = 0;
@@ -206,6 +215,15 @@
         }).catch(()=>window.StageDiagnostics?.report('bridge-error',{reason:'bitmap'})).finally(()=>{copying=false});
       }else if(nativePort){
         if(copying)transfers.busy++;else transfers.full++;
+      }
+      if(capturePort&&!captureCopying&&captureOutstanding<2){
+        captureCopying=true;
+        const port=capturePort;
+        createImageBitmap(document.getElementById('pg')).then(frame=>{
+          if(port!==capturePort||closing){frame.close();return}
+          try{port.postMessage(frame,[frame]);captureOutstanding++}
+          catch(e){frame.close();capturePort=null}
+        }).catch(()=>{}).finally(()=>{captureCopying=false});
       }
     }else publish();
     lastRenderMs = renderMs;

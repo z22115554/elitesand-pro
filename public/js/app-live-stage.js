@@ -42,13 +42,15 @@
     sectionPoll = query = version = key = ended = pending = null;
   }
   let sectionDownloadError = '';
+  const getPinAuth = () => (typeof PinAuth !== 'undefined' ? PinAuth : window.PinAuth);
   function stopSectionPoll() {
     if (sectionPoll) { clearInterval(sectionPoll); sectionPoll = null; }
   }
-  async function syncSectionsStatus() {
-    if (!running || typeof window.PinAuth?.fetchWithPin !== 'function') return;
+  async function syncSectionsStatus(override = null) {
+    const auth = getPinAuth();
+    if (!running || typeof auth?.fetchWithPin !== 'function') return;
     try {
-      const res = await window.PinAuth.fetchWithPin('/api/section-analysis/runtime-status', { cache: 'no-store' });
+      const res = await auth.fetchWithPin('/api/section-analysis/runtime-status', { cache: 'no-store' });
       if (!res.ok || !running) return;
       const data = await res.json();
       const track = current();
@@ -57,10 +59,17 @@
       if (available || downloading) sectionDownloadError = '';
       const percent = Number.isFinite(Number(data.overallPercent)) ? Math.max(0, Math.min(100, Math.round(Number(data.overallPercent)))) : 0;
       const stage = String(data.stage || '').slice(0, 40);
-      const message = String(data.error || sectionDownloadError || '').slice(0, 160);
-      const trackAnalyzed = !!(Array.isArray(track?.sections) && track.sections.length);
-      const trackProcessing = track?.sectionsStatus === 'processing';
-      send({ type: 'sections-status', available, downloading, percent, stage, message, trackAnalyzed, trackProcessing });
+      const message = String(override?.message ?? (data.error || sectionDownloadError || '')).slice(0, 160);
+      const sectionCount = Number.isInteger(override?.sectionCount)
+        ? override.sectionCount
+        : (Array.isArray(track?.sections) && track.sections.length ? track.sections.length : (Number(track?.sectionCount) || 0));
+      const trackAnalyzed = typeof override?.trackAnalyzed === 'boolean'
+        ? override.trackAnalyzed
+        : (track?.sectionsStatus === 'done' || sectionCount > 0);
+      const trackProcessing = typeof override?.trackProcessing === 'boolean'
+        ? override.trackProcessing
+        : track?.sectionsStatus === 'processing';
+      send({ type: 'sections-status', available, downloading, percent, stage, message, trackAnalyzed, trackProcessing, sectionCount });
       if (downloading && !sectionPoll) sectionPoll = setInterval(syncSectionsStatus, 1500);
       else if (!downloading) stopSectionPoll();
     } catch {}
@@ -203,10 +212,11 @@
     const reply = (ok, error = '') => send({ type: 'transport-result', request, action, ok, error });
     try {
       if (action === 'download-sections') {
-        if (typeof window.PinAuth?.fetchWithPin !== 'function') return reply(false, '主控台尚未就緒。');
+        const auth = getPinAuth();
+        if (typeof auth?.fetchWithPin !== 'function') return reply(false, '主控台尚未就緒。');
         (async () => {
           try {
-            const pre = await window.PinAuth.fetchWithPin('/api/ai-storage/preflight?component=section', { cache: 'no-store' });
+            const pre = await auth.fetchWithPin('/api/ai-storage/preflight?component=section', { cache: 'no-store' });
             if (pre.ok) {
               const info = await pre.json().catch(() => null);
               if (info?.low) return reply(false, 'AI 元件存放位置的磁碟空間不足，請先調整位置或清理空間。');
@@ -219,7 +229,7 @@
           reply(true);
           if (!sectionPoll) sectionPoll = setInterval(syncSectionsStatus, 1200);
           void syncSectionsStatus();
-          window.PinAuth.fetchWithPin('/api/section-analysis/runtime/download', { method: 'POST' })
+          auth.fetchWithPin('/api/section-analysis/runtime/download', { method: 'POST' })
             .then(async res => {
               const data = await res.json().catch(() => ({}));
               if (!res.ok && res.status !== 409) {
@@ -233,13 +243,14 @@
       }
       if (action === 'analyze-sections') {
         const track = current();
-        if (!track?.id || typeof window.PinAuth?.fetchWithPin !== 'function') return reply(false, '請先在主控台選擇一首歌曲。');
-        window.PinAuth.fetchWithPin('/api/library/' + encodeURIComponent(track.id) + '/analyze-sections', { method: 'POST' })
+        const auth = getPinAuth();
+        if (!track?.id || typeof auth?.fetchWithPin !== 'function') return reply(false, '請先在主控台選擇一首歌曲。');
+        auth.fetchWithPin('/api/library/' + encodeURIComponent(track.id) + '/analyze-sections', { method: 'POST' })
           .then(async res => {
             const data = await res.json().catch(() => ({}));
             if (res.ok) {
               reply(true);
-              void syncSectionsStatus();
+              void syncSectionsStatus({ trackProcessing: true });
             } else {
               reply(false, String(data.error || '無法開始分析這首歌的段落。').slice(0, 160));
             }
@@ -298,18 +309,26 @@
     ended = null;
     schedule();
   });
-  window.SocketClient?.on('lyrics:updated', msg => {
+  const socketClient = typeof SocketClient !== 'undefined' ? SocketClient : window.SocketClient;
+  socketClient?.on('lyrics:updated', msg => {
     if (running && msg?.trackId === current()?.id) schedule();
   });
-  window.SocketClient?.on('lyric-settings:update', settings => {
+  socketClient?.on('lyric-settings:update', settings => {
     if (!running || typeof settings?.convertTraditional !== 'boolean') return;
     if (lastS2T !== settings.convertTraditional && current()) schedule();
   });
-  window.SocketClient?.on('sections:progress', msg => {
-    if (!running) return;
-    if (msg?.trackId === current()?.id) {
-      void syncSectionsStatus();
-      if (msg?.stage === 'done') schedule();
+  socketClient?.on('sections:progress', msg => {
+    if (!running || msg?.trackId !== current()?.id) return;
+    if (msg.stage === 'done') {
+      const count = Array.isArray(msg.sections) ? msg.sections.length : undefined;
+      void syncSectionsStatus({ trackProcessing: false, trackAnalyzed: true, sectionCount: count, message: '' });
+      schedule();
+    } else if (msg.stage === 'error') {
+      void syncSectionsStatus({ trackProcessing: false, message: msg.errorMessage || '段落分析失敗。' });
+    } else if (msg.stage === 'cancelled') {
+      void syncSectionsStatus({ trackProcessing: false, message: '' });
+    } else {
+      void syncSectionsStatus({ trackProcessing: true, message: '' });
     }
   });
   if (document.readyState === 'complete') invoke('state');

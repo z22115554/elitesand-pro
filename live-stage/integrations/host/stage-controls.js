@@ -7,8 +7,8 @@
   let current={native,busy:false,error:'',consent:{vts:false},
     framing:{phase:'idle',status:'等待 VTS 角色',canRetry:false},
     stability:{authorized:false,reused:false,enabled:false,naturalChat:true,active:false,canRetry:false,epoch:0,phase:'off',status:native?'連接導播台中':'請使用 GPU 導播台'},
-    vts:{preset:'original',auto:true,canRestore:false,width:0,height:0,ready:false,fps:0},
-    obs:{scenes:[],currentId:'',connected:false,output:false,receiving:false,scene:'',previous:'',stage:'聲嶼 Live Stage',
+    vts:{preset:'original',preferredPreset:'auto',auto:true,canRestore:false,canDiscard:false,width:0,height:0,ready:false,fps:0},
+    obs:{scenes:[],currentId:'',connected:false,output:false,receiving:false,captureWindow:false,scene:'',previous:'',stage:'聲嶼 Live Stage',
          exists:false,canReturn:false,port:4455,status:'未連線'}};
   const getState=()=>({...current,consent:{...current.consent},framing:{...current.framing},stability:{...current.stability},vts:{...current.vts},obs:{...current.obs,scenes:current.obs.scenes.map(s=>({...s}))}});
   function update(patch) {
@@ -66,11 +66,11 @@
   }
   window.StageControls=Object.freeze({
     getState,subscribe(fn){listeners.add(fn);fn(getState());return ()=>listeners.delete(fn)},
-    startOutput:()=>call('startOutput'),allowVtsChanges:()=>call('allowVtsChanges'),
+    startOutput:()=>call('startOutput'),openCaptureWindow:()=>call('openCapture'),closeCaptureWindow:()=>call('closeCapture'),allowVtsChanges:()=>call('allowVtsChanges'),
     setStability:value=>call('stability',value),setNaturalChat:value=>call('naturalChat',value),
     retryStability:()=>call('retryStability'),fitFullBody:()=>call('fitFullBody'),
-    launchGpu,setQuality:v=>call('quality',v),setAuto:v=>call('auto',v),
-    restoreWindow:()=>call('restore'),connectObs:o=>call('connect',o),
+    launchGpu,setQuality:v=>call('quality',v),setPreferredQuality:v=>call('preferredQuality',v),setAuto:v=>call('auto',v),
+    restoreWindow:()=>call('restore'),discardRecovery:()=>call('discardRecovery'),connectObs:o=>call('connect',o),
     disconnectObs:()=>call('disconnect'),createScene:()=>call('create'),addToScene:id=>call('add',id),
     enterStage:()=>call('enter'),returnScene:()=>call('return')
   });

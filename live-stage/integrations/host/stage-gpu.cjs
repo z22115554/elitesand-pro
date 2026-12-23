@@ -134,7 +134,7 @@ process.on('message',msg=>{
  send(msg);
 });
 let outputRequested=false,outputGone=false;
-let desk,screenWin,rx,sender,enabled=false,active=false,quitting=false,timer,sendTimer;
+let desk,screenWin,captureWin=null,rx,sender,enabled=false,active=false,quitting=false,timer,sendTimer;
 let generation=0;
 let metrics={cancelled:0,attempts:0,busy:0,reads:0,skips:0,sent:0,released:0,errors:0,osr:0,pgm:0,rxMs:0},pending=0;
 const held=[];
@@ -294,7 +294,9 @@ app.whenReady().then(async()=>{
  const controls=hostControls=require('./control-main.cjs')({ipcMain,desk,site,app,safeStorage,report,
    startOutput(){if(!outputRequested){outputRequested=true;linkOutput()}},
    outputRequested:()=>outputRequested,outputGone:()=>outputGone,
-   output:()=>active&&!quitting?sender.getStatus():null});
+   output:()=>active&&!quitting?sender.getStatus():null,
+   openCaptureWindow,closeCaptureWindow,
+   captureOpen:()=>!!(captureWin&&!captureWin.isDestroyed())});
  ipcMain.on('stage-gpu-enable',(e,yes)=>{
    if(e.sender!==desk.webContents || e.senderFrame!==desk.webContents.mainFrame)return;
    enabled=yes===true;report('receive',{enabled});due=lastRx=performance.now();rxStall=false;
@@ -327,7 +329,7 @@ app.whenReady().then(async()=>{
    observe(child,'output');
    await child.loadURL(site+'/obs.html?native=1');
  }
- desk.on('closed',()=>{if(screenWin&&!screenWin.isDestroyed())screenWin.destroy();app.quit()});
+ desk.on('closed',()=>{if(screenWin&&!screenWin.isDestroyed())screenWin.destroy();if(captureWin&&!captureWin.isDestroyed())captureWin.destroy();app.quit()});
  tick();
  watchTimer=setInterval(watch,500);
  const mode='basic';
@@ -338,7 +340,38 @@ app.whenReady().then(async()=>{
    screenWin.webContents.postMessage('stage-port',null,[port1]);
    desk.webContents.postMessage('stage-port',null,[port2]);
  }
- desk.webContents.on('did-finish-load',linkOutput);
+ function linkCapture(){
+   if(!captureWin||captureWin.isDestroyed()||!desk||desk.isDestroyed()||!desk.webContents.getURL().startsWith(site+'/index.html'))return;
+   const {port1,port2}=new MessageChannelMain();
+   captureWin.webContents.postMessage('stage-port',null,[port1]);
+   desk.webContents.postMessage('stage-capture-port',null,[port2]);
+ }
+ async function openCaptureWindow(){
+   if(quitting||!desk||desk.isDestroyed())return;
+   if(captureWin&&!captureWin.isDestroyed()){
+     if(captureWin.isMinimized())captureWin.restore();
+     captureWin.focus();
+     return;
+   }
+   const win=captureWin=new BrowserWindow({
+     icon:path.join(__dirname,'../../../assets/elitesand-pro.ico'),
+     title:'聲嶼 Live Stage · 純舞台輸出',
+     width:1280,height:720,useContentSize:true,show:true,resizable:true,
+     backgroundColor:'#000000',autoHideMenuBar:true,
+     webPreferences:{session:deskSession,preload:path.join(__dirname,'gpu-preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false},
+   });
+   win.setAspectRatio(16/9);
+   win.on('page-title-updated',e=>e.preventDefault());
+   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+   win.webContents.on('will-navigate',(e,u)=>{if(u!==site+'/obs.html?native=1')e.preventDefault()});
+   win.once('closed',()=>{if(captureWin===win)captureWin=null});
+   win.webContents.on('did-finish-load',()=>{if(captureWin===win)linkCapture()});
+   await win.loadURL(site+'/obs.html?native=1');
+ }
+ function closeCaptureWindow(){
+   if(captureWin&&!captureWin.isDestroyed())captureWin.close();
+ }
+ desk.webContents.on('did-finish-load',()=>{linkOutput();linkCapture()});
 
  const stats=process.env.ELITESAND_STAGE_STATS==='1'?'&stats=1':'';
  await desk.loadURL(site+'/index.html?host=1&width=1920&mode='+mode+'&spout=0&fps=60&gpu=1'+stats);

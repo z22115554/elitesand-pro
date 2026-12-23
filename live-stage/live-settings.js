@@ -120,17 +120,33 @@
    put('obsOutputHelp',issue||(sending?'在 OBS 新增「Spout2 擷取」，選擇 Elitesand Live Stage PGM，並確認預覽。':
      starting?'正在等候舞台畫面。若持續無畫面，請確認導播台預覽能正常顯示。':
      '透過 Spout2 將舞台送到 OBS。'+(obs.connected?'目前只連上場景控制。':'只傳畫面可略過下方場景控制。')));
+   const captureOn=!!obs.captureWindow;
+   if(by('captureWindowBtn')){
+     lock('captureWindowBtn',captureOn?'closeCaptureWindow':'openCaptureWindow');
+     put('captureWindowBtn',captureOn?'關閉純舞台視窗':'開啟純舞台視窗');
+     put('captureOutputHelp',captureOn?'純舞台視窗已開啟。在 OBS 新增「視窗擷取」選擇「聲嶼 Live Stage · 純舞台輸出」（請勿最小化）。':
+       '免裝 Spout2 外掛：開一個純淨視窗，在 OBS 用「視窗擷取」直接抓。');
+   }
    const recover=!managed&&!!vts.canRestore;
+   const canDiscard=recover&&!!vts.canDiscard;
    const stability=managed&&state.stability;
    by('vtsAccess').hidden=!joined&&!managed&&!recover;
    by('vtsAccessHint').hidden=!managed&&!recover&&!vts.ready;
    by('vtsManage').hidden=!!managed||recover||!vts.ready;
-   by('vtsRecover').hidden=!recover;
-   by('vtsQualityRow').hidden=by('vtsAutoRow').hidden=!managed;
+   by('vtsRecover').hidden=!recover||canDiscard;
+   if(by('vtsDiscard')){
+     by('vtsDiscard').hidden=!canDiscard;
+     lock('vtsDiscard','discardRecovery',!canDiscard);
+   }
+   const canPickQuality=managed||(joined&&!recover&&vts.ready);
+   by('vtsQualityRow').hidden=!canPickQuality;
+   by('vtsAutoRow').hidden=!managed;
+   by('vtsRestore').hidden=!managed;
    lock('vtsManage','allowVtsChanges',state.consent?.vts!==false||recover);
-   lock('vtsRecover','restoreWindow',!recover);
+   lock('vtsRecover','restoreWindow',!recover||canDiscard);
    put('vtsAccessStatus',managed?'本次已允許調整':'只接收畫面');
    put('vtsAccessHint',managed?'換歌會沿用設定。重開導播台需再次確認才能調整視窗。':
+      canDiscard?'偵測到 VTS 已重新啟動，上次的還原紀錄已失效。請按「清除過期紀錄」解除鎖定。':
       recover?'上次的 VTS 設定尚未還原。請先還原，再設定畫質與取景。':
       '要調整 VTS 視窗或角色大小，請按「設定畫質與取景」。');
    const opaque=vts.ready&&window.PerformerSource?.getState()?.alphaStatus==='opaque';
@@ -184,9 +200,10 @@
    }
    const size=vts.width&&vts.height?vts.width+' × '+vts.height:'已連接';
    signal('vtsSignal',vts.ready,size+(vts.fps>0?' · '+Number(vts.fps).toFixed(1)+' FPS':''),joined?'等待角色訊號':'未連接');
-   if(by('vtsQuality').value!==vts.preset)by('vtsQuality').value=vts.preset||'auto';
+   const shownQuality=managed?(vts.preset||'auto'):(vts.preferredPreset||'auto');
+   if(by('vtsQuality').value!==shownQuality)by('vtsQuality').value=shownQuality;
    by('vtsAuto').checked=!!vts.auto;
-   lock('vtsQuality','setQuality',!managed);lock('vtsAuto','setAuto',!managed);lock('vtsRestore','restoreWindow',!managed||!vts.canRestore);
+   lock('vtsQuality',managed?'setQuality':'setPreferredQuality',!canPickQuality);lock('vtsAuto','setAuto',!managed);lock('vtsRestore','restoreWindow',!managed||!vts.canRestore);
    const online=!!obs.connected;
    signal('obsConnected',online,'已連接','未連接');
    signal('obsOutput',sending,'Spout2 傳送中',issue?'輸出已中斷':starting?'啟動中':'尚未輸出');
@@ -218,18 +235,22 @@
    const changes='正在使用同一個 VTS 畫面的直播或錄影也會受到影響。';
    const onAir='若正在直播或錄影，播出畫面會立即改變。';
    const stage=obs.stage||'聲嶼 Live Stage';
-   if(method==='launchGpu'||method==='connectObs'||method==='disconnectObs')return null;
+   if(method==='launchGpu'||method==='connectObs'||method==='disconnectObs'||method==='openCaptureWindow'||method==='closeCaptureWindow'||method==='setPreferredQuality')return null;
    if(!state.native)return false;
    if(method==='startOutput')return !obs.outputRequested&&['開始輸出舞台？','這次開啟導播台期間，Spout2 會持續傳送舞台畫面。正在使用此來源的 OBS 場景可能立即顯示畫面。','開始輸出'];
    if(method==='dropVts')return window.PerformerSource?.getState?.().mode==='spout'&&['中斷 VTS？','舞台將改用示範角色，並取消下次自動接收。若正在輸出，觀眾也會看到變化。','中斷 VTS'];
    if(method==='allowVtsChanges'){
      if(state.consent?.vts!==false||vts.canRestore)return false;
-     const prefs=[vts.auto&&'自動調整視窗',stability.enabled&&'穩定角色'].filter(Boolean);
+     const chosen=vts.preferredPreset&&vts.preferredPreset!=='auto'&&vts.preferredPreset!=='original'
+       ? Array.from(by('vtsQuality').options).find(o=>o.value===vts.preferredPreset)?.textContent||vts.preferredPreset
+       : null;
+     const prefs=[vts.auto&&(chosen?'畫質 '+chosen:'自動調整視窗'),stability.enabled&&'穩定角色'].filter(Boolean);
      return ['允許本次調整 VTS？',
        (prefs.length?'會套用「'+prefs.join('」和「')+'」。':'')+
        '導播台可調整視窗大小、移動或縮放角色。'+changes+'\n\n首次使用可能需要在 VTS 授權。換歌沿用本次選擇，重開導播台會再詢問。','允許本次調整']
    }
    if(method==='restoreWindow')return !!vts.canRestore&&['還原 VTS 設定？','將還原先前的視窗大小。若有保存角色構圖，也會一併還原。'+changes,'還原設定'];
+   if(method==='discardRecovery')return !!vts.canDiscard&&['清除過期的 VTS 還原紀錄？','VTS 已重新啟動，舊紀錄無法套用到目前的視窗。清除後將解除鎖定，並以目前 VTS 視窗作為基準。','清除紀錄'];
    if(['createScene','addToScene','enterStage','returnScene'].includes(method)){
      if(!obs.connected)return false;
      if(method==='createScene')return !obs.exists&&['建立「'+stage+'」？','將在 OBS 建立獨立場景並加入 Spout2 擷取。目前播出的場景會保持不變。','建立場景'];
@@ -356,6 +377,7 @@
    if(window.PerformerSource?.getState().mode==='spout')act('dropVts');else window.connectTrialInput()
  };
  by('trialSend').onclick=()=>act('startOutput');
+ if(by('captureWindowBtn'))by('captureWindowBtn').onclick=()=>act(state.obs?.captureWindow?'closeCaptureWindow':'openCaptureWindow');
  window.addEventListener('stage-ready',()=>{
    const quick=by('stageQuickVts');
    if(quick)quick.textContent=window.PerformerSource?.getState?.().mode==='spout'?'VTS 設定':'連接 VTS';
@@ -395,7 +417,9 @@
    const s=window.StageHost.sectionsStatus;
    const dl=by('sectionRuntimeDownload'),an=by('sectionRuntimeAnalyze'),st=by('sectionRuntimeStatus');
    const available=!!s?.available,downloading=!!s?.downloading;
-   const stateText=!s?'檢查狀態中…':downloading?`下載中 ${s.percent||0}%`:available?(s.trackProcessing?'分析中…':s.trackAnalyzed?'已就緒（本曲已分析）':'已就緒'):'尚未安裝';
+   const analyzed=available&&!downloading&&!!s?.trackAnalyzed;
+   const count=Number.isInteger(s?.sectionCount)&&s.sectionCount>0?s.sectionCount:0;
+   const stateText=!s?'檢查狀態中…':downloading?`下載中 ${s.percent||0}%`:available?(s.trackProcessing?'分析中…':analyzed?(count?`本曲已分析 · ${count} 段`:'已就緒（本曲已分析）'):'已就緒'):'尚未安裝';
    signal('sectionRuntimeState',available&&!downloading,stateText,stateText);
    dl.hidden=available;
    dl.disabled=!s||downloading||sectionBusy;
@@ -403,8 +427,9 @@
    const canAnalyze=available&&!downloading&&!!window.StageHost.hasTrack;
    an.hidden=!canAnalyze;
    an.disabled=sectionBusy||!!s?.trackProcessing;
-   put('sectionRuntimeAnalyze',s?.trackProcessing?'段落分析中…':s?.trackAnalyzed?'重新分析本曲段落':'分析目前歌曲段落');
-   const msg=sectionError||(downloading&&sectionStageText[s?.stage])||s?.message||'';
+   put('sectionRuntimeAnalyze',s?.trackProcessing?'段落分析中…':analyzed?'重新分析本曲段落':'分析目前歌曲段落');
+   const analyzedNote=analyzed&&window.StageHost.hasTrack?(count?`本曲已套用 AI 段落分析（共 ${count} 段）。`:'本曲已套用 AI 段落分析。'):'';
+   const msg=sectionError||(downloading&&sectionStageText[s?.stage])||s?.message||analyzedNote;
    put('sectionRuntimeStatus',msg);
    st.hidden=!msg;
  }
@@ -432,11 +457,12 @@
  by('vtsFit').onclick=()=>act('fitFullBody');
  by('vtsManage').onclick=()=>act('allowVtsChanges');
  by('vtsRecover').onclick=()=>act('restoreWindow');
+ if(by('vtsDiscard'))by('vtsDiscard').onclick=()=>act('discardRecovery');
  for(const [id,action] of Object.entries({launchGpu:'launchGpu',vtsRestore:'restoreWindow',
     obsDisconnect:'disconnectObs',obsCreate:'createScene',obsEnter:'enterStage',obsReturn:'returnScene'})){
    by(id).onclick=()=>act(action)
  }
- by('vtsQuality').onchange=e=>act('setQuality',e.target.value);
+ by('vtsQuality').onchange=e=>act(state.consent?.vts===true?'setQuality':'setPreferredQuality',e.target.value);
  by('vtsAuto').onchange=e=>act('setAuto',e.target.checked);
  by('vtsStability').onchange=e=>{
    if(state.native&&state.stability)act('setStability',e.target.checked)

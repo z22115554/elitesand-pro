@@ -96,7 +96,18 @@ function create({ filename, seal, unseal, instance, withApi, resetWindow, canBeg
       });
     });
   }
-  return { pending, capture, restore, withModel };
+  function isStale() {
+    if (!pending()) return false;
+    try {
+      const saved = read();
+      if (!saved.id || !valid(saved.position)) return true;
+      try { return instance() !== saved.instance; } catch { return false; }
+    } catch { return true; }
+  }
+  function discard() {
+    if (pending()) fs.unlinkSync(filename);
+  }
+  return { pending, isStale, capture, restore, discard, withModel };
 }
 function desktop(app, safeStorage) {
   const quality = require('../spout/quality.cjs');
