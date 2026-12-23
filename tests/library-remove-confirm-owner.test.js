@@ -50,7 +50,7 @@ function fixture() {
     '../utils/app-paths': { dataDir: '/synthetic/data', downloadsDir: '/synthetic/downloads' },
     '../utils/exit-hooks': { onExit: noop },
     '../utils/japanese-song': { isJapaneseSong: () => false },
-    './json-store': { createJsonStore: ({ file }) => ({ load: () => copy(initial[file]), save: () => true }), atomicWrite: noop },
+    './json-store': { createJsonStore: ({ file }) => ({ load: () => copy(initial[String(file).replace(/\\/g, '/')]), save: () => true }), atomicWrite: noop },
   };
   modules['../utils/track-schema'] = load('server/utils/track-schema.js', modules);
   const library = load('server/services/library-store.js', modules);
