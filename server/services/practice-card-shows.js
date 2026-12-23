@@ -243,7 +243,10 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
       }
     }
     settings = next;
-    revision++;
+    // Mode and sound are read on presentation. Do not discard a one-use code
+    // already redeemed while the streamer was changing just those controls.
+    const keys = Object.keys(patch);
+    if (!keys.length || keys.some(k => k !== 'mode' && k !== 'sound')) revision++;
     if (!settings.enabled) { clear(); paused = false; }
     tick();
     return snapshot();

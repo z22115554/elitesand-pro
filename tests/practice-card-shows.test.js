@@ -10,7 +10,7 @@ function fixture(extra = {}) {
   const state = { playing: false, online: true, owner: 'twitch:42', t: 1000, live: null, ...extra.state };
   const starts = [], stops = [], visible = [], calls = [];
   const manager = createCardShows({
-    initial: { ...extra.settings, enabled: true, confirm: extra.confirm ?? false },
+    initial: { ...extra.settings, enabled: true, confirm: extra.confirm ?? false }, save: extra.save,
     now: () => state.t, schedule: () => null, cancel() {},
     stream: () => state.live, journal: extra.journal, reload: extra.reload,
     playing: () => state.playing, online: () => state.online, owner: () => state.owner,
@@ -32,6 +32,45 @@ function queueFile(t) {
   });
 }
 
+test('an in-flight viewer code survives only presentation settings and uses the latest show at dequeue', async () => {
+  for (const [source,patch] of [['chat',{sound:true}],['points',{mode:'grand'}],['chat',{mode:'light',sound:true}],['points',{sound:false}]]) {
+    let release;
+    const decisions=[];
+    const f=fixture({settings:{trigger:'both'},state:{playing:true},redeem:()=>new Promise(r=>{release=r})});
+    const {manager:m,starts,calls,state,advance}=f;
+    const pending=m.submit(request('1',{source,settle:ok=>decisions.push(ok)}));
+    m.update(patch);release(card('1'));
+    assert.deepEqual(await pending,{ok:true});assert.equal(calls.length,1);
+    assert.equal(m.snapshot().queue.length,1);assert.equal(starts.length,0);
+    m.update({mode:'grand',sound:true});state.playing=false;m.tick();advance(2000);
+    assert.equal(starts.length,1);assert.equal(starts[0].duration,12000);
+    assert.equal(starts[0].settings.mode,'grand');assert.equal(starts[0].settings.sound,true);
+    starts[0].ready();m.update({mode:'light',sound:false});advance(5000);
+    assert.ok(m.snapshot().active,'a running show keeps its original duration');advance(7000);
+    await Promise.resolve();assert.equal(m.snapshot().active,null);assert.deepEqual(decisions,[true]);assert.equal(calls.length,1);
+    await m.dispose();
+  }
+  for (const change of [m=>m.update({mode:'grand',confirm:true}),m=>m.update({sound:true,minGrade:'LR'}),
+    m=>m.update({mode:'light',enabled:false}),m=>m.update({sound:true,maxQueue:1}),m=>m.action({action:'clear'}),
+    m=>m.action({action:'pause'}),(m,state)=>{state.owner='twitch:77';m.tick();}]) {
+    let release;const f=fixture({redeem:()=>new Promise(r=>{release=r})});
+    const pending=f.manager.submit(request());f.manager.update({sound:true});change(f.manager,f.state);release(card('1'));
+    assert.equal((await pending).ok,false);assert.equal(f.calls.length,1);assert.equal(f.starts.length,0);
+    assert.equal(f.manager.snapshot().queue.length,0);await f.manager.dispose();
+  }
+  for (const fail of ['return','throw']) {
+    let release;const f=fixture({save:()=>{if(fail==='throw')throw Error('disk');return false;},
+      redeem:()=>new Promise(r=>{release=r})});
+    const pending=f.manager.submit(request());
+    assert.throws(()=>f.manager.update({sound:true}));release(card('1'));assert.deepEqual(await pending,{ok:true});
+    assert.equal(f.starts.length,1);assert.equal(f.starts[0].settings.sound,false);await f.manager.dispose();
+  }
+  for (const answer of [false,'error']) {
+    let finish;const f=fixture({redeem:()=>new Promise((ok,no)=>{finish=()=>answer==='error'?no(Error('offline')):ok(false)})});
+    const pending=f.manager.submit(request());f.manager.update({mode:'grand'});finish();
+    assert.equal((await pending).ok,false);assert.equal(f.starts.length,0);assert.equal(f.calls.length,1);await f.manager.dispose();
+  }
+});
 test('restart restores active chat first and keeps approvals and playback gates without redeeming again', async t => {
   const journal = queueFile(t);
   const state = {live: 300};
