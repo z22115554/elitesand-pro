@@ -1392,8 +1392,13 @@ function createPlayerMode({
         entries,
         updatedAt: now(),
       };
-      playlists.push(playlist);
-      saveNow();
+      const next = [...playlists, playlist];
+      // An explicit add is only confirmed once its snapshot is on disk.
+      if (!store.save({ ...snapshotForDisk(), playlists: next })) {
+        return { ok: false, code: 'PLAYLIST_ADD_SAVE_FAILED' };
+      }
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      playlists = next;
       emitState();
       return { ok: true, playlist: playlistSummary(playlist) };
     });

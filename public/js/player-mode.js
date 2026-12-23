@@ -741,6 +741,11 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
       });
       const data = await res.json().catch(() => ({}));
+      if (!res.ok && data.success === false && data.code === 'PLAYLIST_ADD_SAVE_FAILED') {
+        toast(t('playerMode.playlist.addSaveFailed'), 'error');
+        if (ownsView()) renderAll();
+        return;
+      }
       if (!res.ok || !data.success) throw new Error(data.error || data.code || String(res.status));
       toast(data.existing ? t('playerMode.playlist.exists') : t('playerMode.playlist.added', { title: data.playlist.title, count: data.playlist.count }), 'success');
       if (ownsView()) openPlaylist(data.playlist.id);

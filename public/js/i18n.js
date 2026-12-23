@@ -5351,6 +5351,7 @@
     'playerMode.playlist.removed': ['已移除「{title}」的連結', 'Removed the link to "{title}"', '「{title}」のリンクを削除しました', '"{title}" 링크를 제거했습니다', '已移除“{title}”的链接'],
     'playerMode.playlist.added': ['已加入「{title}」（{count} 首）', 'Added "{title}" ({count} songs)', '「{title}」を追加しました（{count} 曲）', '"{title}"을(를) 추가했습니다({count}곡)', '已添加“{title}”（{count} 首）'],
     'playerMode.playlist.exists': ['這個歌單已經在「我的歌單」裡', 'This playlist is already in My playlists', 'このプレイリストはすでにマイプレイリストにあります', '이 재생목록은 이미 내 재생목록에 있습니다', '这个歌单已经在我的歌单里'],
+    'playerMode.playlist.addSaveFailed': ['播放清單未能儲存到此電腦。確認可以寫入後，請重新加入連結。', 'Could not save the playlist on this computer. Once storage is writable, add the link again.', 'このパソコンにプレイリストを保存できませんでした。書き込めることを確認してから、リンクを追加し直してください。', '이 컴퓨터에 재생목록을 저장하지 못했습니다. 저장할 수 있는지 확인한 후 링크를 다시 추가하세요.', '未能将播放列表保存到此电脑。确认可以写入后，请重新添加链接。'],
     'playerMode.playlist.failed': ['讀不到這個播放清單：{message}', 'Could not read this playlist: {message}', 'このプレイリストを読み込めませんでした：{message}', '이 재생목록을 불러오지 못했습니다: {message}', '读取不到这个播放列表：{message}'],
     'playerMode.playlist.loading': ['正在讀取播放清單…', 'Reading the playlist…', 'プレイリストを読み込んでいます…', '재생목록을 불러오는 중…', '正在读取播放列表…'],
     'playerMode.playlist.refreshed': ['已更新「{title}」', 'Updated "{title}"', '「{title}」を更新しました', '"{title}"을(를) 업데이트했습니다', '已更新“{title}”'],

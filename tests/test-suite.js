@@ -27,6 +27,7 @@ const STEPS = [
   ['--test', 'tests/lyrics-paste-response-owner.test.js'],
   ['--test', 'tests/desktop-subtitle-text-preview.test.js'],
   ['--test', 'tests/player-playlist-add-view.test.js'],
+  ['--test', 'tests/player-playlist-add-durable.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js', 'tests/output-settings-search.test.js'],
   ['--test', 'tests/beat-analysis-pcm-buffer.test.js', 'tests/beat-analysis-shutdown.test.js'],
