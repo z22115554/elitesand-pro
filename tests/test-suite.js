@@ -205,6 +205,7 @@ const STEPS = [
   ['--test', 'tests/backup-export-category-limit.test.js', 'tests/backup-export-library-read.test.js'],
   ['--test', 'tests/setlist-single-mode.test.js'],
   ['--test', 'tests/feedback-diagnostics-expanded.test.js'],
+  ['--test', 'tests/feedback-submit-preview-ownership.test.js'],
 ];
 
 const root = path.join(__dirname, '..');

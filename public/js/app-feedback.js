@@ -333,6 +333,7 @@
     submitting = true;
     dom.submitBtn.disabled = true;
     setStatus('feedback.submitting');
+    const pendingStatus = statusState;
     try {
       const response = await PinAuth.fetchWithPin('/api/feedback/submit', {
         method: 'POST',
@@ -344,10 +345,12 @@
         if (previewId === submittedPreview) {
           clearDraft();
           discardPreview();
+          setStatus('feedback.submitted', { id: data.reportId });
+        } else if (statusState === pendingStatus) {
+          // The old request is done, but a replacement draft has taken over.
+          setStatus(null);
         }
-        setStatus('feedback.submitted', { id: data.reportId });
         toast(t('feedback.submitted', { id: data.reportId }), 'success');
-        dom.submitBtn.hidden = true;
         return;
       }
       const code = (data && data.code) || 'BACKEND_UNAVAILABLE';
