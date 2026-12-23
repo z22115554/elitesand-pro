@@ -88,11 +88,19 @@
   }
 
   // 短時峰值差僅供參考，不能推算 OBS 推流總響度。避免對休止段或單下鼓點給建議。
-  function balance(meters) {
+  function balance(meters, mixedOutput = false) {
     const backing = root.AppShared?.readVocalBacking?.();
-    const vocalDb = db(meters?.outputPeakDb) && !meters.muted ? meters.outputPeakDb : null;
+    const vocalDb = !mixedOutput && db(meters?.outputPeakDb) && !meters.muted ? meters.outputPeakDb : null;
     const backingDb = db(backing?.peakDb) ? backing.peakDb : null;
     const pending = reason => ({ ok: false, reason, vocalDb, backingDb, deltaDb: null, adviceDb: null });
+    // Exclusive program output already includes backing. Its peak cannot be
+    // separated into vocal and music levels, even if both meters are active.
+    if (mixedOutput) {
+      if (!backing) reset();
+      else pairs.length = 0;
+      return pending(meters?.muted ? vx('analysis.muted', '人聲已靜音')
+        : vx('analysis.mixedOutput', '獨佔監聽的輸出已含伴奏，無法分開估算人聲與伴奏的平衡。'));
+    }
     if (!backing) {
       reset();
       return pending(root.AppShared?.isPlaying?.() ? vx('analysis.unavailable', '目前無法量測播放器輸出') : vx('analysis.play', '播放伴奏後可估算平衡'));

@@ -721,24 +721,32 @@
   addRange('gain','gain',()=>vx('mix.gain','輸入增益'),-24,12,' dB');
   for (const [k,label] of Object.entries({dry:()=>vx('ui.dry','原音'),processed:()=>vx('mix.processed','處理後'),wet:()=>vx('mix.wet','純效果')}))
     addRange('mix',k,label,0,100,'%');
-  const meters = [()=>vx('mix.input','輸入'),()=>vx('ui.voice','人聲'),()=>vx('mix.backing','伴奏')].map(name => {
+  const meters = [()=>vx('mix.input','輸入'),outputMeterName,()=>vx('mix.backing','伴奏')].map(name => {
     const row = document.createElement('div'), bar = document.createElement('span');
     const fill = document.createElement('i'), text = document.createElement('output');
     row.className = 'vx-meter';
     bar.append(fill);
     row.append(name(),bar,text);
-    localLabels.push(()=>{row.firstChild.nodeValue=name();});
+    const updateLabel = () => {
+      const label = name();
+      if (row.firstChild.nodeValue !== label) row.firstChild.nodeValue = label;
+    };
+    localLabels.push(updateLabel);
     el('levels').append(row);
-    return db => {
+    return (db, refreshLabel = false) => {
+      if (refreshLabel) updateLabel();
       fill.style.width = Math.min(100,Math.max(0,((db ?? -60)+60)*100/60)) + '%';
       text.textContent = Number.isFinite(db) && db > -90 ? db.toFixed(1)+' dBFS' : '—';
     };
   });
+  function outputMeterName() {
+    return exclusive?.live === true ? vx('mix.programOutput','混音輸出') : vx('ui.voice','人聲');
+  }
   function balance(m) {
-    const b = m && analysis.balance(m);
+    const b = m && analysis.balance(m, exclusive?.live === true);
     editor.meter(m);
     meters[0](m?.inputPeakDb);
-    meters[1](m?.outputPeakDb);
+    meters[1](m?.outputPeakDb,true);
     meters[2](b?.backingDb);
     el('advice').textContent = b?.reason || vx('mix.compare','啟動引擎並播放歌曲後可比較峰值。');
   }

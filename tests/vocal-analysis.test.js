@@ -103,6 +103,76 @@ test('峰值計由單路切至串流路，保留原始輸出，重複輪詢不�
   assert.deepEqual(p.dualStreamGain.sinks, ['output']);
 });
 
+test('confirmed exclusive mix is never used as a vocal peak or balance recommendation', () => {
+  const p = player();
+  let backing = {track:'song',separated:true,peakDb:20*Math.log10(.25)};
+  p.AppShared.readVocalBacking = () => backing;
+  // Same input/output as test_singalong.cpp: silent mic and .25 backing
+  // at the production .30 program gain. No physical output is involved.
+  const sample = {inputPeakDb:-120,outputPeakDb:20*Math.log10(.075),muted:false};
+  const measure = mix => p.VocalAnalysis.balance(mix ? sample : {...sample,inputPeakDb:-22},mix);
+  for (let i=0;i<4;i++) measure(false);
+  assert.equal(measure(false).deltaDb,-10); // ordinary route still compares a voice-only output
+  for (let i=0;i<5;i++) {
+    const m=measure(true);
+    assert.equal(m.ok,false);
+    assert.equal(m.vocalDb,null);
+    assert.equal(m.deltaDb,null);
+    assert.equal(m.adviceDb,null);
+    assert.equal(m.backingDb,backing.peakDb);
+    assert.match(m.reason,/輸出已含伴奏/);
+  }
+  assert.match(p.VocalAnalysis.balance({...sample,muted:true},true).reason,/靜音/);
+  assert.equal(measure(false).ok,false); // no exclusive samples in a new ordinary estimate
+  measure(false); measure(false);
+  assert.equal(measure(false).deltaDb,-10);
+  backing=null;
+  assert.equal(measure(true).backingDb,null);
+  assert.match(measure(true).reason,/輸出已含伴奏/); // not "play music to estimate"
+});
+
+test('mixer meter switches its label only for confirmed exclusive output in every locale', () => {
+  const read = n => fs.readFileSync(path.join(__dirname,'../public/js',n),'utf8');
+  const src=read('vocal-desk.js'), catalog=read('i18n.js');
+  const a=src.indexOf('  const meters = ['), b=src.indexOf('  function measure(m)',a);
+  assert.ok(a>=0 && b>a);
+  const labels=Object.fromEntries(['mix.programOutput','analysis.mixedOutput','ui.voice'].map(key=>{
+    const line=catalog.split('\n').find(v=>v.startsWith("    'vocal."+key+"':"));
+    assert.ok(line,key);
+    const row=JSON.parse(line.slice(line.indexOf('['),line.lastIndexOf(']')+1));
+    assert.equal(row.length,5);
+    assert.ok(row.every(s=>typeof s==='string' && s.length>0));
+    return [key,row];
+  }));
+  const p=player(), nodes={};
+  const make=()=>({children:[],style:{},append(...xs){this.children.push(...xs.map(x=>typeof x==='string'?{nodeValue:x}:x));this.firstChild=this.children[0];}});
+  let lang=0;
+  p.el=id=>(nodes[id]??=make());
+  p.vx=(key,fallback)=>labels[key]?.[lang] || fallback;
+  p.I18n={vocal:p.vx};
+  p.document={createElement:make};p.editor={meter(){}};p.localLabels=[];p.exclusive=null;
+  p.analysis=p.VocalAnalysis;
+  p.AppShared.readVocalBacking=()=>({track:'one',separated:true,peakDb:20*Math.log10(.25)});
+  vm.runInNewContext(src.slice(a,b),p);
+  const m={inputPeakDb:-120,outputPeakDb:20*Math.log10(.075),muted:false};
+  const out=nodes.levels.children[1];
+  for (lang=0;lang<5;lang++) {
+    p.exclusive={live:false}; // selected or waiting for native start, not yet active
+    p.localLabels.forEach(fn=>fn());p.balance(m);
+    assert.equal(out.firstChild.nodeValue,labels['ui.voice'][lang]);
+    p.exclusive.live=true;
+    p.balance(m);
+    assert.equal(out.firstChild.nodeValue,labels['mix.programOutput'][lang]);
+    assert.equal(out.children[2].textContent,'-22.5 dBFS');
+    assert.equal(nodes.levels.children[0].children[2].textContent,'—');
+    assert.equal(nodes.levels.children[2].children[2].textContent,'-12.0 dBFS');
+    assert.equal(nodes.advice.textContent,labels['analysis.mixedOutput'][lang]);
+    p.exclusive=null;p.balance(null); // failed start or stopped session
+    assert.equal(out.firstChild.nodeValue,labels['ui.voice'][lang]);
+    assert.equal(out.children[2].textContent,'—');
+  }
+});
+
 test('平衡建議以短時多筆中位數估算，休止、靜音、換歌或降級時不沿用舊值', () => {
   const p = player();
   const read = (db, muted) => p.VocalAnalysis.balance({ outputPeakDb: db, muted });
