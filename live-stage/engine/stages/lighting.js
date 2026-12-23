@@ -71,9 +71,60 @@ const LiveLighting=(()=>{
    violet:[[.7,.29,1],[.96,.35,.61]],show:[[.09,.86,1],[1,.26,.53]],
    venue:[[1,1,1],[1,1,1]]
  };
+ // Module-level immutable constants and helpers to avoid per-frame allocations.
+ const TARGET_INTRO=Object.freeze([0,1.35,0]);
+ const TARGET_SOLO=Object.freeze([0,1.5,0]);
+ const TARGET_DEFAULT=Object.freeze([0,1.4,0]);
+ const WHITE_RGB=Object.freeze([1,1,1]);
+ const CODA_RGB=Object.freeze([1,.012,.45]);
+ const GREEN_RGB=Object.freeze([.18,.48,.72]);
+ const TALK_TARGET=Object.freeze([0,1.54,0]);
+ const isBreakCue=p=>!!p&&(p.label==='interlude'||p.label==='rap'||p.label==='solo')&&p.energy>.46;
+ function findLastPartIndex(parts,t){
+   if(!parts)return -1;
+   for(let i=parts.length-1;i>=0;i--)if(parts[i].start<=t)return i;
+   return -1
+ }
+ function findLastSnapPalette(snaps,t,fallback){
+   for(let i=snaps.length-1;i>=0;i--)if(snaps[i].at<=t)return snaps[i].palette;
+   return fallback
+ }
+ function findEventAt(events,t){
+   for(let i=0;i<events.length;i++){
+     const e=events[i];
+     if(e.start<=t&&t<e.end)return e;
+     if(e.start>t)break
+   }
+   return null
+ }
+ function findPhraseAt(phrases,t){
+   for(let i=0;i<phrases.length;i++){
+     const p=phrases[i];
+     if(p.start<=t&&t<p.end)return p;
+     if(p.start>t)break
+   }
+   return null
+ }
+ function findLastPunch(punches,t){
+   for(let i=punches.length-1;i>=0;i--)if(punches[i]<=t)return punches[i];
+   return undefined
+ }
+ function sampleEnv(envelope,hz,t,dt){
+   const len=envelope.length;
+   if(!len)return 118/255;
+   let i=Math.round((t+dt)*hz);
+   if(i<0)i=0;else if(i>=len)i=len-1;
+   return (envelope[i]??118)/255
+ }
+ function hasArenaBankPatch(patch){
+   if(!globalThis.ArenaLD?.banks)return false;
+   const banks=ArenaLD.banks;
+   for(const k in patch)if(Object.hasOwn(banks,k))return true;
+   return false
+ }
  // All trajectories are sampled from absolute song time, including during
  // scrubs, split previews and a second render for the key/fill output.
- function directLights(mode,bounds,t,beat,energy,fx,previous,crash,manualTail=false){
+ function directLights(mode,bounds,t,beat,energy,fx,previous,crash,manualTail=false,climax=0){
    const cfg=LiveStageDefaults.lighting.choreography;
    const dt=t-bounds.start,length=Math.max(.001,bounds.end-bounds.start);
    const progress=sat(dt/length);
@@ -83,13 +134,15 @@ const LiveLighting=(()=>{
    const row=cfg[mode]||cfg.interlude;
    const from=cfg[previous]||row;
    const change=fade(dt/(chorus?.22:solo?.31:.55));
-   const cross=(old,next)=>old+(next-old)*change;
+   const inv=1-change;
    const focusWeight=pre?fade(dt/Math.max(.001,length-cfg.lockSeconds)):0;
    const fanOut=chorus?fade(dt/Math.min(.36,.68*beat)):0;
-   const follow=intro||solo?1:previous==='ochisabi'||previous==='intro'?1-change:0,target=[0,intro?1.35:solo?1.5:1.4,0];
+   const follow=intro||solo?1:previous==='ochisabi'||previous==='intro'?inv:0;
+   const target=intro?TARGET_INTRO:solo?TARGET_SOLO:TARGET_DEFAULT;
    const phase=dt/beat*Math.PI/4,breath=cos(phase*.5),sweep=sin(phase);
    const swing=still?0:verse?.065:pre?1-focusWeight:chorus?fanOut:.72;
    const range=fx===0?.42:fx===1?.79:1;
+   const sweepRange=chorus?range*(1+.26*climax):range;
    // Some analyses classify an entire instrumental coda as an outro.
    // Keep the front key available through a fast ending's focus pull.
    const finalWord=manualTail?bounds.start:track.phrases?.at(-1)?.end??bounds.start;
@@ -97,37 +150,63 @@ const LiveLighting=(()=>{
    const fadeTime=Math.min(4,Math.max(.45,bounds.end-finalWord-cfg.holdSeconds));
    const tailFade=tail&&!crash?fade((bounds.end-t)/fadeTime):1;
    const top=tail?1-fade(elapsed/1.6):1;
-   const outerDim=pre?cfg.verse.outer+(row.outer-cfg.verse.outer)*focusWeight:cross(from.outer,row.outer);
-   const rim=pre?cfg.verse.rim+(row.rim-cfg.verse.rim)*focusWeight:
-     cross(from.rim,chorus?.55+.15*energy:row.rim);
-   const master=pre?.78+.17*focusWeight:tail?(.22+.5*top)*tailFade:
-     chorus?row.master:cross(from.master,row.master);
+   const outerDim=pre?cfg.verse.outer+(row.outer-cfg.verse.outer)*focusWeight:from.outer+(row.outer-from.outer)*change;
+   const targetRim=chorus?.55+.15*energy+.10*climax:row.rim;
+   const rim=pre?cfg.verse.rim+(row.rim-cfg.verse.rim)*focusWeight:from.rim+(targetRim-from.rim)*change;
+   const master=pre?cfg.verse.master+(row.master-cfg.verse.master)*focusWeight:
+     tail?(.22+.5*top)*tailFade:
+     chorus?row.master*(1+.06*climax):from.master+(row.master-from.master)*change;
+   const choreo={mode,progress,focusWeight,fanOut,target,follow,outerDim,still,swing,symmetry:!verse,
+     aim,group,master,tailFade,top,phase,frame:row,rim,key:from.key+(row.key-from.key)*change,
+     // Optional flat modifiers populated by score() to avoid wrapping closures per frame.
+     _fest:0,_hit:0,_rich:0,_swBank:-1,_swAmt:0,_swWave:0,_inMix:0,_inSide:0};
    // pivot is the physical head centre. Do not mirror a random scan phase
    // or constrain the floor units to a plane behind the performer.
    function aim(out,pivot,base,floor=false){
      const x=pivot.x,side=Math.sign(x),span=Math.abs(x);
-     if(bridge)return out.set(x,floor?pivot.y+6:0,pivot.z+.06);
-     if(pre||chorus){
+     if(bridge)out.set(x,floor?pivot.y+6:0,pivot.z+.06);
+     else if(pre||chorus){
        const spread=pre?1-focusWeight:fanOut;
-       const reach=pre?1.6+span*.90:1.25+span*.95+range*(1.26+.97*sweep);
+       const reach=pre?1.6+span*.90:1.25+span*.95+sweepRange*(1.26+.97*sweep);
        const height=floor?5.5+(chorus?.9*breath:0):0;
-       const depth=(floor?-1.8:.45)+(chorus?range*1.55*cos(phase):0);
-       return out.set(side*reach*spread,1.4+(height-1.4)*spread,depth*spread)
+       const depth=(floor?-1.8:.45)+(chorus?sweepRange*1.55*cos(phase):0);
+       out.set(side*reach*spread,1.4+(height-1.4)*spread,depth*spread)
+     }else if(tail)out.set(x*.66,floor?2.4:0,floor?-1.3:0);
+     else if(intro||solo)out.set(x*1.14,floor?4:0,pivot.z+.8);
+     else if(verse)out.set(base.x+side*.075*range*breath,base.y,base.z+.055*range*sin(phase*.5));
+     else out.set(side*(span*.8+1.1+range*sweep),floor?5.1:0,.9*range*cos(phase));
+     if(choreo._fest){
+       const travel=choreo.swing*(choreo._rich?1:.68);
+       out.x+=travel*(1.07*sin(phase*1.5)-side*.63);
+       out.z+=travel*.82*cos(phase)
      }
-     if(tail)return out.set(x*.66,floor?2.4:0,floor?-1.3:0);
-     if(intro||solo)return out.set(x*1.14,floor?4:0,pivot.z+.8);
-     if(verse)return out.set(base.x+side*.075*range*breath,base.y,base.z+.055*range*sin(phase*.5));
-     return out.set(side*(span*.8+1.1+range*sweep),floor?5.1:0,.9*range*cos(phase))
+     const swAmt=choreo._swAmt;
+     if(swAmt>0){
+       const bank=choreo._swBank,wave=choreo._swWave;
+       const tx=bank===1?x+wave*2.7:bank===2?x*.58+side*(1.05+.85*wave):x*1.3;
+       out.x+=(tx-out.x)*swAmt;
+       out.z+=swAmt*(floor?-.86:.94)*wave
+     }
+     const inMix=choreo._inMix;
+     if(inMix>0&&!floor&&addresses.get(pivot)?.inner){
+       const k=1.64/(pivot.y-1.64);
+       const ix=side*(.69+.34*sin(phase+side*.48));
+       out.x+=inMix*(ix+(ix-x)*k-out.x);
+       out.z+=inMix*(-.97+(-.97-pivot.z)*k-out.z)
+     }
+     return out
    }
    function group(lane,floor=false){
-     if(tail)return floor?(1.15+.8*(1-top))*tailFade:(1-fade((elapsed-.38*(lane%3))/.78))*row.outer;
-     if(still)return outerDim;
-     if(verse)return outerDim*(.94+.06*breath);
-     if(pre)return outerDim*(.80+.24*focusWeight)*(1-LiveStageDefaults.lighting.library.focusTrim*focusWeight**3);
-     return outerDim*(.89+.20*energy+.09*range*cos(phase*4))
+     let v;
+     if(tail)v=floor?(1.15+.8*(1-top))*tailFade:(1-fade((elapsed-.38*(lane%3))/.78))*row.outer;
+     else if(still)v=outerDim;
+     else if(verse)v=outerDim*(.94+.06*breath);
+     else if(pre)v=outerDim*(.80+.24*focusWeight)*(1-LiveStageDefaults.lighting.library.focusTrim*focusWeight**3);
+     else v=outerDim*(.89+.20*energy+.08*climax+.09*sweepRange*cos(phase*4));
+     if(choreo._fest)v*=1.08+.31*choreo._hit;
+     return v
    }
-   return {mode,progress,focusWeight,fanOut,target,follow,outerDim,still,swing,symmetry:!verse,
-     aim,group,master,tailFade,top,phase,frame:row,rim,key:cross(from.key,row.key)}
+   return choreo
  }
  // Cue sheets are immutable over the life of a song. A seek (or a second
  // camera in preview) simply samples the same sheet, including the freezes.
@@ -217,7 +296,12 @@ const LiveLighting=(()=>{
    const read=t=>samples[Math.round(t*hz)]||0;
    const hits=[];
    for(const p of peaks){
-     if(!slow&&p.label==='chorus')punches.push(p.start);
+     if(!slow&&p.label==='chorus'){
+       punches.push(p.start);
+       if(p.climax?.isFinal&&p.climax.start-p.start>=Math.max(4,bar*2)){
+         punches.push(p.climax.start)
+       }
+     }
      for(let at=down(p.start)+bar;at+cfg.freezeDuration<p.end;at+=beat){
        const level=Math.max(read(at),read(at+.04),read(at+.08));
        if(level>=165)hits.push({at,weight:level+.6*Math.max(0,level-read(at-.09))})
@@ -407,7 +491,7 @@ const LiveLighting=(()=>{
    const choreo={mode:'talk',frame:row,still:true,symmetry:true,
      phase:0,progress:0,focusWeight:0,fanOut:0,swing:0,blinderBurst:0,
      outerDim:row.outer,master:row.master,key:row.key,rim:row.rim,
-     follow:.16,target:[0,1.54,0],aim:talkAim,group:talkLevel,tailFade:1,top:1};
+     follow:.16,target:TALK_TARGET,aim:talkAim,group:talkLevel,tailFade:1,top:1};
    // Null LD also disarms the native VJ feeds and the independent SFX bus.
    return {talk:true,sec:'talk',choreo,master:row.master,group:talkLevel,color:talkColor,
      rimLeft:row.left,rimRight:row.right,ld:null,showPalette:null,fx:0,sfx:{events:[]},
@@ -423,34 +507,36 @@ const LiveLighting=(()=>{
    const less=quickTweaks.lessFx,fx=less||opts.style==='minimal'?0:opts.fx,rich=fx===2;
    const beat=Math.max(.26,track.beat||.5),beats=(t-(track.zero||0))/beat;
    const envelope=track.audio?.energy||[],hz=track.audio?.energyRate||50;
-   const sample=dt=>(envelope[Math.max(0,Math.min(envelope.length-1,Math.round((t+dt)*hz)))]??118)/255;
    let sum=0;
-   for(let j=-6;j<=6;j++)sum+=sample(j*.055)*(7-Math.abs(j));
-   const energy=sat(sum/49),onset=sat((sample(0)-sample(-.105))*2.6);
+   for(let j=-6;j<=6;j++)sum+=sampleEnv(envelope,hz,t,j*.055)*(7-Math.abs(j));
+   const energy=sat(sum/49),onset=sat((sampleEnv(envelope,hz,t,0)-sampleEnv(envelope,hz,t,-.105))*2.6);
    const hit=Math.exp(-5*(beats-Math.floor(beats)))*(.43+.57*energy)+.17*onset;
    const parts=typeof sourceShots!=='undefined'?sourceShots?.parts:null;
-   const index=parts?.findLastIndex(p=>p.start<=t)??-1;
-   const part=parts?.[index];
+   const index=findLastPartIndex(parts,t);
+   const part=index>=0?parts[index]:undefined;
    const patch=globalThis.ProShow?.read?.(s,t)||emptyPatch;
-   const masterTrim=trim(patch.master),hazeTrim=trim(patch.haze);
-   const speed=trim(patch.speed,.25),motionBeat=beat/speed;
-   const use=(key)=>(!less||key==='section')&&patch[key]&&patch[key]!=='auto'&&
-     supports(name,key,patch[key])?patch[key]:null;
-   const laserMode=use('laser'),manualLaser=laserMode&&laserMode!=='off';
-   const sweep=use('sweep'),ldMode=use('ld'),blinderMode=use('blinder');
+   const hasPatch=patch!==emptyPatch;
+   const masterTrim=hasPatch?trim(patch.master):1,hazeTrim=hasPatch?trim(patch.haze):1;
+   const speed=hasPatch?trim(patch.speed,.25):1,motionBeat=beat/speed;
+   const laserOpt=hasPatch&&!less&&patch.laser&&patch.laser!=='auto'&&supports(name,'laser',patch.laser)?patch.laser:null;
+   const manualLaser=laserOpt&&laserOpt!=='off';
+   const sweep=hasPatch&&!less&&patch.sweep&&patch.sweep!=='auto'&&supports(name,'sweep',patch.sweep)?patch.sweep:null;
+   const ldMode=hasPatch&&!less&&patch.ld&&patch.ld!=='auto'&&supports(name,'ld',patch.ld)?patch.ld:null;
+   const blinderMode=hasPatch&&!less&&patch.blinder&&patch.blinder!=='auto'&&supports(name,'blinder',patch.blinder)?patch.blinder:null;
+   const secOverride=hasPatch&&patch.section&&patch.section!=='auto'&&supports(name,'section',patch.section)?patch.section:null;
    const atmosphere=s.cueEdit?.atmosphere||opts.atmosphere||'auto';
-   const requested=laserMode||atmosphere;
+   const requested=laserOpt||atmosphere;
    const manual=manualLaser||requested==='laser'||requested==='laserBreak';
    const auto=requested==='auto'&&fx>0&&LiveStageDefaults.lighting.automaticLaserVenues.includes(name);
    const plan=timeline();
-   const manualFan=!less&&patch.fan&&patch.fan!=='off'&&!laserMode;
-   const pin=globalThis.StagePalettes?.preview||(swatch(patch.palette)?patch.palette:null)||
+   const manualFan=hasPatch&&!less&&patch.fan&&patch.fan!=='off'&&!laserOpt;
+   const pin=globalThis.StagePalettes?.preview||(hasPatch&&swatch(patch.palette)?patch.palette:null)||
      (globalThis.StagePalettes?.custom(plan.palette)?plan.palette:null);
-   const palette=pin||plan.snaps.findLast(s=>s.at<=t)?.palette||plan.palette;
+   const palette=pin||findLastSnapPalette(plan.snaps,t,plan.palette);
    const override=ldMode&&manualEvent(patch,s,t,beat);
    let event=override||((!ldMode||ldMode==='strobeFreeze')&&!manualLaser&&
-     atmosphere==='auto'&&fx>0&&plan.events.find(e=>e.start<=t&&t<e.end));
-   if(lineEffect(event?.effect)&&(laserMode==='off'||patch.fan))event=null;
+     atmosphere==='auto'&&fx>0?findEventAt(plan.events,t):null);
+   if(event&&lineEffect(event.effect)&&(laserOpt==='off'||hasPatch&&patch.fan))event=null;
    if(manualFan&&!override)event=null;
    // Keep odd/even and flashes on the actual beat even when movers slow down.
    const ld=samplePlan(plan,t,event?.effect==='checkerBeat'?beat:motionBeat,event,palette);
@@ -460,7 +546,7 @@ const LiveLighting=(()=>{
    const solo=effect==='soloFollow';
    const special=ice||green||ld.hard||coda||build||dance||solo;
    const tail=override&&(effect==='warmOutro'||coda);
-   const section=tail?'outro':use('section');
+   const section=tail?'outro':secOverride;
    let bounds=part&&t<=part.end+.001?part:sectionBoundsFor(s);
    if(section){
      const start=tail?override.start:patch.sectionStart??s.start;
@@ -469,8 +555,13 @@ const LiveLighting=(()=>{
    }
    const sec=bounds.label||s.arc?.part||s.section||'verse';
    const dt=t-bounds.start,left=bounds.end-t;
+   const isChorus=sec==='chorus';
+   const isFinalChorus=isChorus&&(bounds.last===true||bounds.climax?.isFinal===true);
+   const inClimaxPeak=!!(isChorus&&bounds.climax&&t>=bounds.climax.start&&t<=bounds.climax.end);
+   const isFinalDownbeat=isFinalChorus&&dt>=0&&dt<Math.max(beat*2,1.2);
+   const climax=fx>0&&isChorus?(isFinalChorus?(inClimaxPeak||isFinalDownbeat?1:.5):(inClimaxPeak&&rich?.35:0))*(rich?1:.55):0;
    const choreo=directLights(sec,bounds,t,motionBeat,energy,fx,section?null:parts?.[index-1]?.label,
-     !section&&s.specialMove==='crashPush',section==='outro'),row=choreo.frame;
+     !section&&s.specialMove==='crashPush',section==='outro',climax),row=choreo.frame;
    if(override&&!tail){
      // A take during a sparse intro or fading outro must also bring up
      // the appropriate bank. Keep the original angles until the LD pattern.
@@ -487,27 +578,17 @@ const LiveLighting=(()=>{
      }
    }
    const drive=sat(.52*choreo.outerDim+.36*energy+.12*hit);
-   const breakCue=p=>p&&['interlude','rap','solo'].includes(p.label)&&p.energy>.46;
-   const dense=!!breakCue(bounds),chorus=sec==='chorus';
-   const autoMotion=(chorus||dense||sec==='interlude')&&fx>0&&!section&&!ldMode&&!sweep&&!manual&&
+   const dense=isBreakCue(bounds);
+   const autoMotion=(isChorus||dense||sec==='interlude')&&fx>0&&!section&&!ldMode&&!sweep&&!manual&&
      !s.cueEdit?.locked&&requested==='auto'&&!['ballad','studio','cinema'].includes(plan.style);
-   const livePeak=autoMotion&&(chorus||dense);
+   const livePeak=autoMotion&&(isChorus||dense);
    const festival=livePeak&&!LiveStageDefaults.lighting.automaticLaserVenues.includes(name);
    if(festival&&!ld.hard){
-     const base=choreo.group;
      // A two-head bank reads more clearly with a broader throw and a fast
      // downbeat followed by a soft release, not additional phantom sources.
-     choreo.group=(lane,floor)=>base(lane,floor)*(1.08+.31*hit);
-     const aim=choreo.aim;
-     choreo.aim=(out,pivot,home,floor)=>{
-       aim(out,pivot,home,floor);
-       const travel=choreo.swing*(rich?1:.68);
-       out.x+=travel*(1.07*sin(choreo.phase*1.5)-Math.sign(pivot.x)*.63);
-       out.z+=travel*.82*cos(choreo.phase);
-       return out
-     }
+     choreo._fest=1;choreo._hit=hit;choreo._rich=rich?1:0
    }
-   const spread=choreo.swing*(rich?1.18:fx?.86:.4),phase=choreo.phase;
+   const spread=choreo.swing*(rich?1.18:fx?.86:.4)*(1+.18*climax),phase=choreo.phase;
    if(solo)choreo.follow=1;
    if(coda){
      // With the key off the performer should fade into the four rim-lit pools.
@@ -517,75 +598,74 @@ const LiveLighting=(()=>{
    if(build)choreo.follow=+ld.centreFollow;
    if(effect==='strobeFreeze'){
      // Hold the actual motors on the same downbeat as the single white hit.
-     choreo.aim=directLights(sec,bounds,event.start,motionBeat,energy,fx).aim
+     choreo.aim=directLights(sec,bounds,event.start,motionBeat,energy,fx,null,false,false,climax).aim
    }
    const deep=hasLaser&&(override&&lineEffect(effect)?green:requested==='laserBreak'||auto&&(green||!special&&rich&&dense));
-   const scan=pattern(beats*speed,deep,laserMode);
+   const scan=pattern(beats*speed,deep,laserOpt);
    // Music-driven release of the fan into a parallel rake, then open
    // into a deeper sweep. The aim remains the common motor/beam target.
-   const phrase=!sweep&&(chorus||dense)&&requested==='auto'&&fx?plan.phrases.find(p=>p.start<=t&&t<p.end):null;
+   const phrase=!sweep&&(isChorus||dense)&&requested==='auto'&&fx?findPhraseAt(plan.phrases,t):null;
    const forceSweep=sweep&&sweep!=='off';
    if((forceSweep||phrase?.index)&&(!special||dance||forceSweep&&build)){
-     const aim=choreo.aim,bank=forceSweep?sweepBanks[sweep]:phrase.index%3;
+     const bank=forceSweep?sweepBanks[sweep]:phrase.index%3;
      const amount=forceSweep?1:fade((t-phrase.start)/(.85*beat))*fade((phrase.end-t)/(.8*beat));
      const start=forceSweep?patch.sweepStart??s.start:phrase.start;
-     const wave=sin((t-start)*Math.PI/(motionBeat*4));
-     choreo.aim=(out,pivot,base,floor=false)=>{
-       aim(out,pivot,base,floor);
-       const x=bank===1?pivot.x+wave*2.7:bank===2?pivot.x*.58+Math.sign(pivot.x)*(1.05+.85*wave):pivot.x*1.3;
-       out.x+=(x-out.x)*amount;
-       out.z+=amount*(floor?-.86:.94)*wave;
-       return out
-     }
+     choreo._swBank=bank;choreo._swAmt=amount;choreo._swWave=sin((t-start)*Math.PI/(motionBeat*4))
    }
    const ramp=Math.max(.15,optics.laser.fadeSeconds);
    const shotCue=manual&&!manualLaser&&s.cueEdit?.atmosphere;
    const entry=shotCue?t-s.start:dt,exit=shotCue?s.end-t:left;
    const laserFade=manual&&!shotCue?1:fade(entry/ramp)*fade(exit/ramp);
+   const finalLaserBoost=isFinalChorus?(inClimaxPeak||isFinalDownbeat?1.14:1.06):(inClimaxPeak&&rich?1.05:1);
    let laser=0;
-   if(hasLaser&&!less&&(manual||auto&&(chorus||dense))){
-     const level=manual?1:(rich?1:.78)*(chorus?.86+energy*.14:.82);
-     laser=laserFade*level*(.82+.24*hit)
+   if(hasLaser&&!less&&(manual||auto&&(isChorus||dense))){
+     const level=manual?1:(rich?1:.78)*(isChorus?.86+energy*.14:.82);
+     laser=Math.min(1.25,laserFade*level*(.82+.24*hit)*(manual?1:finalLaserBoost))
    }
    const release=LiveStageDefaults.lighting.choreography.releaseSeconds;
-   const recovery=auto&&rich&&chorus&&breakCue(parts?.[index-1])?1-fade(dt/release):0;
+   const recovery=auto&&rich&&isChorus&&isBreakCue(parts?.[index-1])?1-fade(dt/release):0;
    if(ice||green)laser=(override||auto)?(rich?1.12:.82)*(override?1:laserFade):0;
    else if(special&&!manualLaser){
      const layer=dance||effect==='whiteMatrix'||effect==='eclipsePillars';
-     laser=auto&&livePeak&&layer?laserFade*(.69+.17*sat(hit)+.04*energy)*(rich?1:.78):0
+     laser=auto&&livePeak&&layer?Math.min(1.2,laserFade*(.69+.17*sat(hit)+.04*energy)*(rich?1:.78)*finalLaserBoost):0
    }
    const dark=green?.47:less||special&&!manualLaser?0:deep?(!manual&&parts?.[index+1]?.label==='chorus'?fade(dt/ramp):laserFade):recovery;
    const cue=optics.blinder;
    const burst=blinderMode==='on';
-   const punch=livePeak&&concert?plan.punches.findLast(at=>at<=t):undefined;
+   const punch=livePeak&&concert?findLastPunch(plan.punches,t):undefined;
    const age=burst?t-(patch.blinderStart??s.start):punch!=null?t-punch:dt;
    const autoBurst=!section&&!blinderMode&&(!special||dance)&&fx&&!less&&requested!=='off'&&!deep&&
-     (chorus||dense&&punch!=null);
+     (isChorus||dense&&punch!=null);
+   const climaxBlinder=isFinalChorus&&(isFinalDownbeat||inClimaxPeak)?(rich?1.16:1.08):1;
    const blinder=concert&&age>=0&&(burst||autoBurst)?
      fade(age/cue.rise)*fade((cue.rise+cue.hold+cue.decay-age)/cue.decay)*cue.peak*
-       (rich?1:.75)*(.77+.23*energy)*(hasKey?.54:1):0;
+       (rich?1:.75)*(.77+.23*energy)*(hasKey?.54:1)*climaxBlinder:0;
    choreo.blinderBurst=blinder;
-   const selected=patch.light||s.cueEdit?.light||opts.light;
+   const selected=(hasPatch?patch.light:null)||s.cueEdit?.light||opts.light;
    const gel=Object.hasOwn(hues,selected)&&!ld.hard&&!green&&!coda&&!ice&&!tail;
    const base=hues[gel?selected:light]||hues.venue;
    const amount=light&&light!=='venue'?(fx===0?.12:rich?.58:.34):0;
    const tint=sec==='verse'?.28:sec==='pre_chorus'?.31+.61*choreo.focusWeight:
-     sec==='chorus'?.93:choreo.still?1:.75;
+     isChorus?.93:choreo.still?1:.75;
    function color(arr,side){
      const i=side>0?1:0;
-     const palette=ld.hard?[1,1,1]:coda?[1,.012,.45]:green?[.18,.48,.72]:
+     const pal=ld.hard?WHITE_RGB:coda?CODA_RGB:green?GREEN_RGB:
        tail||choreo.still&&!build&&!pin?(i?row.right:row.left):(i?ld.right:ld.left);
+     const wash=optics.laserBreak.redWash[i],bi=base[i];
+     const mixAmt=pin||special||isChorus?1:tint;
      for(let j=0;j<3;j++){
+       let v=arr[j];
        if(gel){
          // Give explicit lamp gels priority over the underlying song wash.
          // House mode keeps each fixture's original colour.
-         if(selected!=='venue')arr[j]=base[i][j];
-         if(pin)arr[j]+=(palette[j]-arr[j])*.34
+         if(selected!=='venue')v=bi[j];
+         if(pin)v+=(pal[j]-v)*.34
        }else{
-         arr[j]+=(base[i][j]-arr[j])*amount;
-         arr[j]+=(palette[j]-arr[j])*(pin||special||chorus?1:tint)
+         v+=(bi[j]-v)*amount;
+         v+=(pal[j]-v)*mixAmt
        }
-       if(!green)arr[j]+=(optics.laserBreak.redWash[i][j]-arr[j])*dark
+       if(!green)v+=(wash[j]-v)*dark;
+       arr[j]=v
      }
      return arr
    }
@@ -603,41 +683,30 @@ const LiveLighting=(()=>{
    let haze=ice||coda?0:green?2.2:ld.hard?1.75:build||dance?1.63:(row.haze*(fx===0?.31:rich?1:.8)*(1-.20*laser+.28*dark)+blinder*.27)*(1+.65*rays);
    if(festival)haze*=1.26+.26*hit;
    const result={fx,ld,showPalette:ld.palette,scan,phase,drive,energy,hit,spread,laser,blinder,blinderBurst:blinder,dark,haze,rays,color,master,
-     autoMotion:autoMotion&&!patch.hall&&!patch.solo,
-     backFan:auto&&!patch.fan&&!override&&!section&&!s.cueEdit?.locked,
+     autoMotion:autoMotion&&!(hasPatch&&(patch.hall||patch.solo)),
+     backFan:auto&&!(hasPatch&&patch.fan)&&!override&&!section&&!s.cueEdit?.locked,
      group:choreo.group,deep,sec,beat,choreo,rimLeft,rimRight};
    // Let the venue lamps fade independently of the singer. Apply manual
    // dimmers afterwards so the operator can still take the key to zero.
-   if(choreo.mode==='outro'&&!override&&!section&&!patch.solo){
+   if(choreo.mode==='outro'&&!override&&!section&&!(hasPatch&&patch.solo)){
      choreo.performerFade=1;
      choreo.key=Math.max(.48,choreo.key*choreo.tailFade);
      choreo.rim=Math.max(.26,choreo.rim*choreo.tailFade)
    }
-   if(!less&&!patch.solo&&globalThis.ArenaLD){
+   if(!less&&!(hasPatch&&patch.solo)&&globalThis.ArenaLD){
      const active=auto&&!section&&!override&&!sweep;
-     const controllable=patch.fan||patch.hall||patch.accent||patch.gobo||
-       Object.keys(patch).some(k=>Object.hasOwn(ArenaLD.banks,k));
-     if(active||controllable)ArenaLD.sample(result,t,s,patch,name,active,!!(manualFan||active&&!laserMode));
+     const controllable=hasPatch&&(patch.fan||patch.hall||patch.accent||patch.gobo||hasArenaBankPatch(patch));
+     if(active||controllable)ArenaLD.sample(result,t,s,patch,name,active,!!(manualFan||active&&!laserOpt));
    }
    if(result.autoMotion&&(!special||dance||green)){
      // Aim two real beams just upstage of the shoulders. Project each
      // centreline to the floor before the fixture computes pan and tilt.
-     const baseAim=choreo.aim;
-     const mix=fade(dt/(beat*.82))*fade(left/(beat*.8));
+     choreo._inMix=fade(dt/(beat*.82))*fade(left/(beat*.8));
      // Keep the inside pair at a dim pilot level between chase peaks.
      // Console dimmers and the song envelope still act downstream.
      if(effect==='rippleChase'&&festival){
-       const level=ld.level;
-       ld.level=(value,pivot)=>Math.max(level(value,pivot),addresses.get(pivot)?.inner?.23*mix:0)
-     }
-     choreo.aim=(out,pivot,home,floor)=>{
-       baseAim(out,pivot,home,floor);
-       if(floor||!addresses.get(pivot)?.inner)return out;
-       const k=1.64/(pivot.y-1.64),side=Math.sign(pivot.x);
-       const x=side*(.69+.34*sin(choreo.phase+side*.48));
-       out.x+=mix*(x+(x-pivot.x)*k-out.x);
-       out.z+=mix*(-.97+(-.97-pivot.z)*k-out.z);
-       return out
+       const level=ld.level,inMix=choreo._inMix;
+       ld.level=(value,pivot)=>Math.max(level(value,pivot),addresses.get(pivot)?.inner?.23*inMix:0)
      }
    }
    if(masterTrim!==1){
@@ -654,19 +723,26 @@ const LiveLighting=(()=>{
  // The paired downstage blinders share their respective console circuits.
  const apron={tidal:[0,1],aurora:[6,7],foundry:[2,5],shore:[1,4],
    glacier:[0,3],vermilion:[1,4],lumen:[1,4]};
+ let flareDelta=null,flareProj=null;
+ const flareRgb=[0,0,0],EMPTY_FLARE=Object.freeze({gain:0,pos:Object.freeze([.5,.5]),col:Object.freeze([1,.92,.8]),kind:'none'});
  function computeBeamFlare(lens,beams){
+  if(!beams||!beams.length)return EMPTY_FLARE;
   const {abs,sqrt}=Math,smooth=(lo,hi,v)=>fade((v-lo)/(hi-lo));
   const cfg=LiveStageDefaults.lighting.optics;
-  const delta=lens.position.clone(),proj=lens.position.clone(),cam=lens.position;
+  const cam=lens.position;
+  if(!flareDelta||flareDelta.constructor!==cam.constructor){
+    flareDelta=cam.clone();flareProj=cam.clone()
+  }
   let peak=0,kind='none',sum=0,sx=0,sy=0;
-  const rgb=[0,0,0];
+  flareRgb[0]=0;flareRgb[1]=0;flareRgb[2]=0;
   const ghost=v=>abs(v)<.62?v:Math.sign(v)*(.62+.245*Math.tanh((abs(v)-.62)/.245));
-  for(const beam of beams||[]){
+  for(let i=0;i<beams.length;i++){
+    const beam=beams[i];
     if(beam.power<=.005)continue;
-    delta.copy(cam).sub(beam.origin);
-    const dist=delta.length();
+    flareDelta.copy(cam).sub(beam.origin);
+    const dist=flareDelta.length();
     if(dist<.25||dist>29)continue;
-    const along=delta.dot(beam.dir);
+    const along=flareDelta.dot(beam.dir);
     if(along<=0)continue;
     const alignment=along/dist;
     const cold=beam.kind==='blinder',ray=beam.kind==='laser';
@@ -674,21 +750,23 @@ const LiveLighting=(()=>{
     const angle=1-smooth(.006,width,sqrt(Math.max(0,1-alignment*alignment)));
     const reach=beam.length?Math.exp(-.052*Math.max(0,along-beam.length)):1;
     if(!angle||!reach)continue;
-    proj.copy(beam.origin).project(lens);
-    if(proj.z>1||proj.z< -1)continue;
-    const border=Math.max(abs(proj.x),abs(proj.y));
+    flareProj.copy(beam.origin).project(lens);
+    if(flareProj.z>1||flareProj.z< -1)continue;
+    const border=Math.max(abs(flareProj.x),abs(flareProj.y));
     const edge=cold||ray?1-.77*smooth(.83,2.8,border):1-smooth(.55,1.35,border);
     const strength=angle*reach*edge*beam.power*Math.min(1,13/dist)*(cold?.70:ray?.82:.75);
     if(strength<.0001)continue;
     if(strength>peak){peak=strength;kind=beam.kind||'spot'}
     const weight=strength*strength;
     sum+=weight;
-    sx+=(cold||ray?ghost(proj.x):proj.x)*weight;
-    sy+=(cold||ray?ghost(proj.y):proj.y)*weight;
-    for(let j=0;j<3;j++)rgb[j]+=beam.color[j]*weight
+    sx+=(cold||ray?ghost(flareProj.x):flareProj.x)*weight;
+    sy+=(cold||ray?ghost(flareProj.y):flareProj.y)*weight;
+    flareRgb[0]+=beam.color[0]*weight;
+    flareRgb[1]+=beam.color[1]*weight;
+    flareRgb[2]+=beam.color[2]*weight
   }
-  if(!sum)return {gain:0,pos:[.5,.5],col:[1,.92,.8],kind};
-  return {gain:Math.min(cfg.flare.cutoff,.81*peak+.24*sqrt(sum)),pos:[.5+.5*sx/sum,.5+.5*sy/sum],col:rgb.map(x=>x/sum),kind}
+  if(!sum)return EMPTY_FLARE;
+  return {gain:Math.min(cfg.flare.cutoff,.81*peak+.24*sqrt(sum)),pos:[.5+.5*sx/sum,.5+.5*sy/sum],col:[flareRgb[0]/sum,flareRgb[1]/sum,flareRgb[2]/sum],kind}
  }
  const flareGLSL=`
  vec3 anamorphic(vec2 uv,float ratio,vec2 flarePos,vec3 flareCol,float flareGain,vec3 flareShape){

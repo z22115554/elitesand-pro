@@ -211,11 +211,14 @@ function adaptiveCuts(parts){
    const profile=directorProfileFor(sp.key),white=track.world.scene==='studio';
    const hold=secRule.holdSeconds;
    const breathing=white||steady||opts.rate<.6;
+   const lessFx=typeof quickTweaks!=='undefined'&&quickTweaks.lessFx;
+   const inClimax=hook&&!!(p.climax&&t>=p.climax.start&&t<=p.climax.end);
+   const peakPace=!white&&!steady&&!lessFx&&opts.fx>=2&&hook?(inClimax?.82:(feel>.52||p.last)?.88:1):1;
    const secMin=Math.max(hold.min,minimum,profile.holdRangeSec.min,white?5:0);
    const secMax=Math.max(secMin,breathing?Math.max(hold.max,profile.holdRangeSec.max):Math.min(hold.max,profile.holdRangeSec.max));
    const phraseFirst=!track.musicOnly&&!hook&&p.label!=='interlude';
    const target=clamp(
-     secBase*(.64/opts.rate)**.68*(1.14-.22*feel)*
+     secBase*peakPace*(.64/opts.rate)**.68*(1.14-.22*feel)*
      (sp.holdScale||1)*
      (steady?1.35:1)*(signature?.selected?signature.durationScale:1),
      secMin,
@@ -638,8 +641,12 @@ function storyCameras(){
  const white=track.world.scene==='studio';
  const mixMinJump=typeof DIRECTOR_RULES!=='undefined'?DIRECTOR_RULES.constraints.mixMinScaleJump:2;
  const specialCooldown=sp.flashCooldown??(typeof DIRECTOR_RULES!=='undefined'?DIRECTOR_RULES.constraints.specialMoveCooldownShots:4);
- let venueCount=0,linkedCount=0,splitCount=0,lastSpecialShot=-specialCooldown,lastSplitShot=-6;
+ let venueCount=0,linkedCount=0,splitCount=0,emptyViewCount=0,lastSpecialShot=-specialCooldown,lastSplitShot=-6,lastEmptyShot=-4;
  let usedGlyph=false,dips=0,wipes=0,mirrorUsed=false,lastHit='';
+ const usedEmptyViews=new Set();
+ const profEmpty=(typeof stageProfile==='function'?stageProfile(track?.world?.scene||world?.scene):null)?.emptyViews||
+   (typeof DEFAULT_PROFILE!=='undefined'?DEFAULT_PROFILE.emptyViews:[]);
+ const maxEmptyViews=!white&&!lessFx&&!steady&&!moreSinger&&opts.fx>=2&&profEmpty.length?Math.min(2,profEmpty.length):0;
  const {hot,cold,beams}=concertAccents();
  const lyrical=track.audio.visualPace!=='fast'&&sp.key!=='rock';
  const mirrored=['philharmonic','lumen','glacier','tidal'].includes(track.world.scene);
@@ -720,7 +727,9 @@ function storyCameras(){
      rig=shotTemplate(id,name);rig.name=base.name;
      if(!steady)rig.curve=curveForShot(arc.part,group,sp.key,fxLevel,shotRng);
      if(!steady&&fxLevel>=2&&['chorus','pre_chorus','interlude'].includes(arc.part)){
-       rig.seconds=Math.max(4.5,(rig.seconds||12)*.82);
+       const inClimax=arc.part==='chorus'&&!!(arc.partObj?.climax&&start>=arc.partObj.climax.start&&start<=arc.partObj.climax.end);
+       const snappyPeak=arc.part==='chorus'&&(arc.emphasis||feel.drive>.62||inClimax);
+       rig.seconds=snappyPeak?Math.max(3.6,(rig.seconds||12)*.74):Math.max(4.5,(rig.seconds||12)*.82);
      }
      const pos=previous?.rig.keys.at(-1).v[5]||.4;
      const side=group==='figures'?1:group==='halves'?-1:Math.sign(pos)*(random()<.59?-1:1);
@@ -826,7 +835,28 @@ function storyCameras(){
    const reserve=sourceShots.beamGap?.start>start?1:0;
    const regular=duration>=3.8&&(arc.part==='interlude'||(arc.part==='intro'&&duration>=5.2)||
      (arc.part==='outro'&&i===cues.length-1&&duration>=7.5));
-   if(!white&&!specialMove&&!(arc.part==='intro'&&nextPart?.label!=='intro')&&
+   // Tasteful architectural detail cutaways (max 1-2 per song, fx>=2, pure instrumental only).
+   const canEmptyDetail=!white&&!specialMove&&!previous?.emptyStage&&!previous?.venueShot&&
+     rule.allowVenueWide!==false&&sp.allowVenueWide!==false&&canAutoRig&&!locks[opts.frame]&&
+     pureInstrumental&&emptyViewCount<maxEmptyViews&&(i-lastEmptyShot)>=3&&
+     !beam&&!arc.partObj.beamOnly&&duration>=3.2&&duration<=9.5&&
+     (arc.part==='interlude'||
+       (arc.part==='intro'&&!cold&&(nextPart?.label==='intro'||i>0))||
+       (arc.part==='outro'&&i<cues.length-1));
+   if(canEmptyDetail&&!laser){
+     const fresh=profEmpty.filter(v=>!usedEmptyViews.has(v.name));
+     const arch=fresh.filter(v=>v.lampTilt==null);
+     const detailPool=(emptyViewCount===0&&arch.length)?arch:(fresh.length?fresh:profEmpty);
+     const picked=detailPool[Math.abs(seed+i*3)%detailPool.length];
+     if(picked){
+       shot.rig=emptyCutawayRig(id,start,duration,seed+i,shot,false,picked);
+       shot.emptyStage=true;shot.role='vistas';shot.specialMove='emptyStage';
+       shot.split1x3=false;shot.key=false;
+       if(!edit?.transition){shot.transition='cut';shot.length=0}
+       usedEmptyViews.add(picked.name);
+       emptyViewCount++;lastEmptyShot=i
+     }
+   }else if(!white&&!specialMove&&!(arc.part==='intro'&&nextPart?.label!=='intro')&&
       rule.allowVenueWide&&rule.shotPool.includes('vistas')&&sp.allowVenueWide!==false&&opts.fx>0&&
       venueCount<maxVenue-reserve&&!moreSinger&&pureInstrumental&&canAutoRig&&!locks[opts.frame]&&
       !previous?.venueShot&&(regular||beam||laser&&duration>=2.35)){
