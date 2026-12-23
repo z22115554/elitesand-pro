@@ -6,6 +6,8 @@ window.ProShow=(()=>{
   hall:ArenaLD.looks,accent:ArenaLD.accents,gobo:ArenaLD.gobos,fan:ArenaLD.fans,
   ld:[['whiteMatrix','白光矩陣'],['eclipsePillars','月蝕護柱'],['iceLattice','冰白線網'],['emeraldBlades','單側綠刃'],
    ['checkerBeat','奇偶交閃'],['rippleChase','波浪追光'],['layerBuild','逐層亮燈'],['soloFollow','單束追光'],
+   ['crownFan','皇冠展扇'],['crossSlash','雙側光刃'],['skySearch','巨蛋掃天'],['heartbeatPulse','心跳脈動'],
+   ['prismWave','極光掃色'],['ballyhoo','軌道狂歡'],['strobeCascade','流星瀑布'],['cathedralBeams','聖殿光柱'],
    ['warmOutro','暖橘餘光'],['magentaOutro','洋紅餘光'],['strobeFreeze','白光頓點'],['off','略過陣型']],
   section:[['intro','開場追光'],['verse','主歌輕擺'],['pre_chorus','導歌聚攏'],['chorus','副歌展扇'],
    ['ochisabi','落副歌獨照'],['bridge','冷光定柱'],['interlude','間奏掃動'],['outro','尾奏收光']],

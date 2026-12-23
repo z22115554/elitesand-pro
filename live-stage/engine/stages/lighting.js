@@ -320,12 +320,17 @@ const LiveLighting=(()=>{
    // Give each song its own alternating geometry and rhythmic response.
    // Never ask a wing-only rig for a truss or an auto ILDA look.
    const rhythm=fast||rock?'checkerBeat':'rippleChase';
-   const geometry=dark?(salt%2?'eclipsePillars':'whiteMatrix'):'rippleChase';
-   const other=dark?(salt%2?'whiteMatrix':'eclipsePillars'):'checkerBeat';
+   const geometry=dark?(salt%2?'eclipsePillars':'whiteMatrix'):'cathedralBeams';
+   const other=dark?(salt%2?'whiteMatrix':'eclipsePillars'):'skySearch';
    const line=rock||salt%2?'iceLattice':'emeraldBlades';
-   const chorusOrder=dark?[rhythm,geometry,line,other,rhythm==='checkerBeat'?'rippleChase':'checkerBeat',line==='iceLattice'?'emeraldBlades':'iceLattice']:
-      ['rippleChase','checkerBeat'];
+   const kinetic=fast||rock?['crossSlash','strobeCascade','crownFan','ballyhoo','prismWave','skySearch']:
+     ['crownFan','prismWave','ballyhoo','skySearch','crossSlash','cathedralBeams'];
+   const chorusOrder=dark
+     ? [kinetic[0],rhythm,kinetic[1],geometry,kinetic[2],line,kinetic[3],other,kinetic[4],kinetic[5]]
+     : [kinetic[0],rhythm,kinetic[1],'cathedralBeams',kinetic[2],'checkerBeat',kinetic[3],kinetic[4]];
    let sequence=salt%chorusOrder.length;
+   const lastChorusIdx=Math.max(0,choruses.length-1);
+   const finalSpecials=['prismWave','crownFan','skySearch','crossSlash'];
    for(const slot of phrases){
      const first=!slot.index,hook=slot.chorus>=0;
      // Keep a clean attack, then answer it on a bar boundary. Slow songs
@@ -335,8 +340,14 @@ const LiveLighting=(()=>{
      const start=Math.max(slot.start,down(slot.start+offset));
      const end=slot.end;
      if(end-start<bar*.8)continue;
-     const select=!hook&&dark?(sequence%2?'emeraldBlades':'iceLattice'):
-       slow?geometry:chorusOrder[sequence%chorusOrder.length];
+     const isFinalHook=hook&&slot.chorus===lastChorusIdx&&choruses.length>1;
+     const select=isFinalHook&&!first
+       ? finalSpecials[(salt+slot.index)%finalSpecials.length]
+       : !hook
+       ? (dark&&sequence%3===0?(sequence%2?'emeraldBlades':'iceLattice'):['crossSlash','ballyhoo','skySearch','cathedralBeams'][sequence%4])
+       : slow
+       ? ['cathedralBeams','skySearch','prismWave',geometry][sequence%4]
+       : chorusOrder[sequence%chorusOrder.length];
      sequence++;
      const effect=moves.length<cfg.moveLimit||moves.includes(select)?select:
        chorusOrder.slice(sequence%chorusOrder.length).concat(chorusOrder).find(k=>moves.includes(k));
@@ -351,10 +362,20 @@ const LiveLighting=(()=>{
    }
    const builds=sections.filter(p=>p.label==='intro'||p.label==='pre_chorus')
      .map(p=>p.label==='intro'?p:{...p,end:p.end-LiveStageDefaults.lighting.choreography.lockSeconds})
-     .filter(p=>p.end-p.start>=3.8*bar);
-   if(supports(name,'ld','layerBuild')&&builds.length&&!reduced){
-     const build=builds.find(p=>p.label==='pre_chorus')||builds[0];
-     add('layerBuild',build.start,Math.min(build.end,build.start+bar*cfg.barsPerLook))
+     .filter(p=>p.end-p.start>=3.2*bar);
+   if(builds.length&&!reduced){
+     builds.slice(0,2).forEach((build,idx)=>{
+       const pick=(idx+salt)%2===0&&supports(name,'ld','layerBuild')?'layerBuild':'heartbeatPulse';
+       add(pick,build.start,Math.min(build.end,build.start+bar*cfg.barsPerLook));
+     });
+   }
+   const bridges=by('bridge');
+   if(bridges.length&&!reduced){
+     const br=bridges[0];
+     if(br.end-br.start>=2.5*bar){
+       const pick=salt%2?'cathedralBeams':'skySearch';
+       add(pick,br.start,Math.min(br.end,br.start+bar*cfg.barsPerLook));
+     }
    }
    if(!reduced&&moves.length<2){
      for(const p of [...by('verse'),...breaks,...choruses]){
@@ -391,11 +412,26 @@ const LiveLighting=(()=>{
      if(p)addresses.get(p).inner=true
    }
  }
+ const _prismL=[1,1,1],_prismR=[1,1,1];
+ function prismHue(h,out){
+   const k=((h%1)+1)%1*6,i=Math.floor(k),f=k-i,q=1-f;
+   let r=0,g=0,b=0;
+   if(i===0){r=1;g=f;b=.08}else if(i===1){r=q;g=1;b=.08}else if(i===2){r=.08;g=1;b=f}
+   else if(i===3){r=.08;g=q;b=1}else if(i===4){r=f;g=.08;b=1}else{r=1;g=.08;b=q}
+   out[0]=r;out[1]=g;out[2]=b;return out;
+ }
+ const concertShows=new Set(['crownFan','crossSlash','skySearch','heartbeatPulse','prismWave','ballyhoo','strobeCascade','cathedralBeams']);
  function samplePlan(plan,t,beat,event,palette){
    const cfg=LiveStageDefaults.lighting.library;
    const effect=event?.effect||'',dt=event?t-event.start:0;
    const hard=['whiteMatrix','eclipsePillars','strobeFreeze'].includes(effect);
-   const {left,right,back}=swatch(palette);
+   const baseSwatch=swatch(palette);
+   let {left,right,back}=baseSwatch;
+   if(effect==='prismWave'){
+     const h=t*.16;
+     left=prismHue(h,_prismL);
+     right=prismHue(h+.33,_prismR);
+   }
    const freeze=effect==='strobeFreeze';
    const envelope=effect==='magentaOutro'?1-fade(dt/(event.end-event.start)):
      freeze?fade(dt/.045)*fade((event.end-t)/.085):1;
@@ -420,6 +456,39 @@ const LiveLighting=(()=>{
        const d=phase-Math.round(phase);
        return 1.28*Math.exp(-d*d*75)+.055
      }
+     if(effect==='crownFan'){
+       const cyc=((clock%8)+8)%8;
+       const burst=cyc<1.2?1.24:.76+.34*Math.exp(-(cyc-1.2)*.6);
+       return value*burst
+     }
+     if(effect==='crossSlash'){
+       const half=Math.floor(clock*2);
+       const active=(pivot.x>=0)===(half%2===0);
+       return value*(active?1.26:.28)
+     }
+     if(effect==='skySearch'){
+       return value*(.82+.32*sin(clock*.55+addr.x*Math.PI))
+     }
+     if(effect==='heartbeatPulse'){
+       const f=((clock*.5)%1+1)%1;
+       const p1=Math.exp(-26*f*f),p2=.76*Math.exp(-32*(f-.24)*(f-.24));
+       return value*(.14+1.18*Math.min(1,p1+p2))
+     }
+     if(effect==='prismWave'){
+       return value*(.68+.46*sin(clock*.9-addr.x*Math.PI*2))
+     }
+     if(effect==='ballyhoo'){
+       return value*(.78+.42*sin(clock*1.4+addr.slot*1.1))
+     }
+     if(effect==='strobeCascade'){
+       const lane=plan.side<0?addr.x:1-addr.x;
+       const ph=((clock*2-lane*1.4)%1+1)%1;
+       return value*(.08+1.32*Math.exp(-ph*11))
+     }
+     if(effect==='cathedralBeams'){
+       const wave=.5+.5*sin(clock*.45+addr.slot*Math.PI);
+       return value*(.48+.72*wave)
+     }
      return value
    }
    return {plan,palette,effect,centreFollow,side:plan.side,left,right,back,laserLeft:left,laserRight:right,hard,envelope,level}
@@ -442,7 +511,9 @@ const LiveLighting=(()=>{
        case 'iceLattice':case 'emeraldBlades':return !!rig[name].truss;
        case 'eclipsePillars':case 'magentaOutro':return LiveStageDefaults.lighting.automaticLaserVenues.includes(name);
        case 'whiteMatrix':case 'layerBuild':return !['abyss','kagura','pocket'].includes(name);
-       case 'rippleChase':case 'checkerBeat':case 'strobeFreeze':case 'warmOutro':case 'soloFollow':return true;
+       case 'rippleChase':case 'checkerBeat':case 'strobeFreeze':case 'warmOutro':case 'soloFollow':
+       case 'crownFan':case 'crossSlash':case 'skySearch':case 'heartbeatPulse':
+       case 'prismWave':case 'ballyhoo':case 'strobeCascade':case 'cathedralBeams':return true;
        default:return false
      }
    }
@@ -542,7 +613,7 @@ const LiveLighting=(()=>{
    const ld=samplePlan(plan,t,event?.effect==='checkerBeat'?beat:motionBeat,event,palette);
    const effect=ld.effect,ice=effect==='iceLattice',green=effect==='emeraldBlades';
    const coda=effect==='magentaOutro',build=effect==='layerBuild';
-   const dance=effect==='checkerBeat'||effect==='rippleChase';
+   const dance=effect==='checkerBeat'||effect==='rippleChase'||concertShows.has(effect);
    const solo=effect==='soloFollow';
    const special=ice||green||ld.hard||coda||build||dance||solo;
    const tail=override&&(effect==='warmOutro'||coda);
@@ -562,6 +633,49 @@ const LiveLighting=(()=>{
    const climax=fx>0&&isChorus?(isFinalChorus?(inClimaxPeak||isFinalDownbeat?1:.5):(inClimaxPeak&&rich?.35:0))*(rich?1:.55):0;
    const choreo=directLights(sec,bounds,t,motionBeat,energy,fx,section?null:parts?.[index-1]?.label,
      !section&&s.specialMove==='crashPush',section==='outro',climax),row=choreo.frame;
+   if(concertShows.has(effect)){
+     const evDt=event?t-event.start:dt;
+     const evClk=evDt/motionBeat;
+     const evPh=evClk*Math.PI*.5;
+     if(effect==='crownFan'){
+       const cyc=((evClk%8)+8)%8;
+       const open=cyc<1.2?fade(cyc/.35):1-fade((cyc-5.2)/2.8)*.78;
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1,span=Math.abs(pivot.x);
+         const spreadX=side*(.25+open*(3.8+span*1.1));
+         const y=floor?2.2+open*4.4:open*1.8;
+         return out.set(spreadX,y,floor?-1.6+open*2.4:1.2-open*1.6);
+       };
+     }else if(effect==='crossSlash'){
+       const sv=sin(evPh*1.5);
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1;
+         return out.set(-side*(2.4+2.1*Math.abs(sv)),floor?4.8+1.4*sv:.6+.8*Math.abs(sv),1.1*cos(evPh*1.5));
+       };
+     }else if(effect==='skySearch'){
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1,idx=addresses.get(pivot)?.slot||0;
+         const w=evPh*.45+idx*.9;
+         return out.set(side*(1.8+3.6*sin(w)),floor?7.2+1.6*cos(w*.7):4.6+1.8*sin(w*.6),-2.4+2.2*cos(w));
+       };
+     }else if(effect==='heartbeatPulse'){
+       const f=((evClk*.5)%1+1)%1;
+       const beatEnv=Math.min(1,Math.exp(-24*f*f)+.72*Math.exp(-30*(f-.24)*(f-.24)));
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1,span=Math.abs(pivot.x);
+         const expand=.22+.78*beatEnv;
+         return out.set(side*(.35+span*1.1*expand),floor?1.8+3.4*expand:1.15*(1-expand),floor?-1.1:(.4-.9*expand));
+       };
+     }else if(effect==='ballyhoo'){
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const idx=addresses.get(pivot)?.slot||0;
+         const w=evPh*1.1+idx*.85;
+         return out.set(pivot.x*.85+2.9*sin(w),floor?4.6+2.2*cos(w*.8):.8+1.1*Math.abs(sin(w)),1.8*cos(w*2));
+       };
+     }else if(effect==='cathedralBeams'){
+       choreo.aim=(out,pivot,base,floor=false)=>out.set(pivot.x*1.04,floor?pivot.y+7.5:0,pivot.z+.12);
+     }
+   }
    if(override&&!tail){
      // A take during a sparse intro or fading outro must also bring up
      // the appropriate bank. Keep the original angles until the LD pattern.
@@ -680,7 +794,7 @@ const LiveLighting=(()=>{
      const rise=look.manualAir?1:fade((dt+.1)/1.25)*fade((left+.1)/1.25);
      rays=rise*(.68+.32*energy)*(.90+.1*hit)*(1-.56*choreo.focusWeight)*(1-.5*laser)
    }
-   let haze=ice||coda?0:green?2.2:ld.hard?1.75:build||dance?1.63:(row.haze*(fx===0?.31:rich?1:.8)*(1-.20*laser+.28*dark)+blinder*.27)*(1+.65*rays);
+   let haze=ice||coda?0:green?2.2:effect==='cathedralBeams'||effect==='skySearch'?1.92:ld.hard?1.75:build||dance?1.63:(row.haze*(fx===0?.31:rich?1:.8)*(1-.20*laser+.28*dark)+blinder*.27)*(1+.65*rays);
    if(festival)haze*=1.26+.26*hit;
    const result={fx,ld,showPalette:ld.palette,scan,phase,drive,energy,hit,spread,laser,blinder,blinderBurst:blinder,dark,haze,rays,color,master,
      autoMotion:autoMotion&&!(hasPatch&&(patch.hall||patch.solo)),
