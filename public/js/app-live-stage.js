@@ -46,9 +46,9 @@
     if (sectionPoll) { clearInterval(sectionPoll); sectionPoll = null; }
   }
   async function syncSectionsStatus() {
-    if (!running || typeof PinAuth?.fetchWithPin !== 'function') return;
+    if (!running || typeof window.PinAuth?.fetchWithPin !== 'function') return;
     try {
-      const res = await PinAuth.fetchWithPin('/api/section-analysis/runtime-status', { cache: 'no-store' });
+      const res = await window.PinAuth.fetchWithPin('/api/section-analysis/runtime-status', { cache: 'no-store' });
       if (!res.ok || !running) return;
       const data = await res.json();
       const track = current();
@@ -203,10 +203,10 @@
     const reply = (ok, error = '') => send({ type: 'transport-result', request, action, ok, error });
     try {
       if (action === 'download-sections') {
-        if (typeof PinAuth?.fetchWithPin !== 'function') return reply(false, '主控台尚未就緒。');
+        if (typeof window.PinAuth?.fetchWithPin !== 'function') return reply(false, '主控台尚未就緒。');
         (async () => {
           try {
-            const pre = await PinAuth.fetchWithPin('/api/ai-storage/preflight?component=section', { cache: 'no-store' });
+            const pre = await window.PinAuth.fetchWithPin('/api/ai-storage/preflight?component=section', { cache: 'no-store' });
             if (pre.ok) {
               const info = await pre.json().catch(() => null);
               if (info?.low) return reply(false, 'AI 元件存放位置的磁碟空間不足，請先調整位置或清理空間。');
@@ -219,7 +219,7 @@
           reply(true);
           if (!sectionPoll) sectionPoll = setInterval(syncSectionsStatus, 1200);
           void syncSectionsStatus();
-          PinAuth.fetchWithPin('/api/section-analysis/runtime/download', { method: 'POST' })
+          window.PinAuth.fetchWithPin('/api/section-analysis/runtime/download', { method: 'POST' })
             .then(async res => {
               const data = await res.json().catch(() => ({}));
               if (!res.ok && res.status !== 409) {
@@ -233,8 +233,8 @@
       }
       if (action === 'analyze-sections') {
         const track = current();
-        if (!track?.id || typeof PinAuth?.fetchWithPin !== 'function') return reply(false, '請先在主控台選擇一首歌曲。');
-        PinAuth.fetchWithPin('/api/library/' + encodeURIComponent(track.id) + '/analyze-sections', { method: 'POST' })
+        if (!track?.id || typeof window.PinAuth?.fetchWithPin !== 'function') return reply(false, '請先在主控台選擇一首歌曲。');
+        window.PinAuth.fetchWithPin('/api/library/' + encodeURIComponent(track.id) + '/analyze-sections', { method: 'POST' })
           .then(async res => {
             const data = await res.json().catch(() => ({}));
             if (res.ok) {

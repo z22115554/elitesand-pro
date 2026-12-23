@@ -408,24 +408,26 @@
    put('sectionRuntimeStatus',msg);
    st.hidden=!msg;
  }
- by('sectionRuntimeDownload')?.addEventListener('click',async()=>{
+ const sectionDlBtn=by('sectionRuntimeDownload');
+ if(sectionDlBtn)sectionDlBtn.onclick=async()=>{
    if(sectionBusy||!window.StageHost?.transport)return;
    sectionBusy=true;sectionError='';drawSectionRuntime();
    try{
      const res=await window.StageHost.transport('download-sections');
      if(!res?.ok)sectionError=res?.error||'無法開始下載段落分析元件。';
    }finally{sectionBusy=false;drawSectionRuntime()}
- });
- by('sectionRuntimeAnalyze')?.addEventListener('click',async()=>{
+ };
+ const sectionAnBtn=by('sectionRuntimeAnalyze');
+ if(sectionAnBtn)sectionAnBtn.onclick=async()=>{
    if(sectionBusy||!window.StageHost?.transport)return;
    sectionBusy=true;sectionError='';drawSectionRuntime();
    try{
      const res=await window.StageHost.transport('analyze-sections');
      if(!res?.ok)sectionError=res?.error||'無法開始分析段落。';
    }finally{sectionBusy=false;drawSectionRuntime()}
- });
- window.addEventListener('stage-sections-status',()=>{if(panel.open)drawSectionRuntime()});
- window.addEventListener('stage-track-change',()=>{if(panel.open)drawSectionRuntime()});
+ };
+ window.addEventListener?.('stage-sections-status',()=>{if(panel.open)drawSectionRuntime()});
+ window.addEventListener?.('stage-track-change',()=>{if(panel.open)drawSectionRuntime()});
  by('liveDone').onclick=()=>panel.close();
  by('vtsFit').onclick=()=>act('fitFullBody');
  by('vtsManage').onclick=()=>act('allowVtsChanges');
