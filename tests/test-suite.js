@@ -75,6 +75,7 @@ const STEPS = [
   ['--test', 'tests/help-search.test.js', 'tests/official-links.test.js'],
   ['--test', 'tests/missing-audio-batch-cancel-owner.test.js'],
   ['--test', 'tests/library-import-retry.test.js'],
+  ['--test', 'tests/library-remove-confirm-owner.test.js'],
   ['--test', 'tests/practice-card-collection-select.test.js'],
   ['--test', 'tests/announcement-locale-refresh.test.js'],
   ['--test', 'tests/runtime-audit.test.js'],

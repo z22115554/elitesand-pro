@@ -975,6 +975,7 @@
     'library.lyrics.manualHint': ['這份歌詞是你手動選的，批次升級逐字不會動它；點一下換歌詞', 'You picked these lyrics yourself, so batch upgrades leave them alone. Click to change lyrics', 'この歌詞は手動で選んだものなので、一括更新では変更しません。クリックで歌詞を変更', '직접 고른 가사라 일괄 업그레이드에서 바꾸지 않습니다. 클릭해서 가사 변경', '这份歌词是你手动选的，批次升级逐字不会动它；点一下换歌词'],
     'library.lyrics.suspect': ['歌詞待確認', 'Check lyrics', '歌詞を確認', '가사 확인 필요', '歌词待确认'],
     'library.lyrics.suspectHint': ['線上找到的同一首歌詞跟現在這份對不上，現在這份可能是別首歌的；點一下檢查或換歌詞', 'The lyrics found online for this song do not match the current ones, which may belong to a different song. Click to check or change them', 'オンラインで見つかった同じ曲の歌詞と一致しません。今の歌詞は別の曲のものかもしれません。クリックで確認・変更', '온라인에서 찾은 같은 곡의 가사와 맞지 않습니다. 지금 가사가 다른 곡의 것일 수 있어요. 클릭해서 확인하거나 바꾸기', '线上找到的同一首歌词跟现在这份对不上，现在这份可能是别首歌的；点一下检查或换歌词'],
+    'library.removeStale': ['這筆媒體庫紀錄已被移除，未執行本次刪除。如需移除重新加入的曲目，請重新確認。', 'This library entry was already removed. Nothing was deleted by this confirmation. If the song was added again, confirm the removal again.', 'このライブラリ項目はすでに削除されているため、今回は削除していません。再追加された曲を削除するには、もう一度確認してください。', '이 라이브러리 항목은 이미 제거되어 이번 확인으로 삭제하지 않았습니다. 다시 추가된 곡을 삭제하려면 다시 확인해 주세요.', '这条媒体库记录已被移除，未执行本次删除。如需移除重新添加的曲目，请重新确认。'],
     'library.edit.button': ['修改歌名／歌手', 'Edit song title/artist', '曲のタイトル/歌手を変更する', '노래 제목/가수 수정', '修改歌名／歌手'],
     'library.edit.saved': ['已更新歌名／歌手', 'Title / artist updated', '曲名・歌手を更新しました', '곡명/가수를 업데이트했습니다', '已更新歌名／歌手'],
     'library.edit.failed': ['更新失敗：{error}', 'Update failed: {error}', '更新に失敗しました：{error}', '업데이트 실패: {error}', '更新失败：{error}'],

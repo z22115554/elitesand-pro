@@ -972,14 +972,38 @@
     // 刪除前先確認（媒體庫紀錄含播放次數/歌詞記憶，誤刪要重新匯入）
     const item = cache.find((x) => x.id === id);
     const title = item ? (item.title || '這首歌') : '這首歌';
-    const confirmed = await window.PanelConfirm?.request({
-      title: `從媒體庫移除「${title}」？`,
-      summary: '這首歌的媒體庫紀錄會被移除。',
-      impact: '播放紀錄與媒體庫記憶會一併清除；目前播放清單與已下載音檔不受影響。',
-      tone: 'danger',
-      confirmLabel: '移除紀錄',
-    });
+    const fullLibraryEvent = 'library:list';
+    const targetId = String(id);
+    let retired = false;
+    function observeLibrary(list) {
+      if (retired || !Array.isArray(list)) return;
+      // This push is the server's complete Library summary, not the active filter.
+      let present = false;
+      for (const entry of list) {
+        const entryId = entry?.id;
+        if (!(typeof entryId === 'string' && entryId) && !Number.isFinite(entryId)) return;
+        if (String(entryId) === targetId) present = true;
+      }
+      if (!present) retired = true;
+    }
+    SocketClient.on(fullLibraryEvent, observeLibrary);
+    let confirmed;
+    try {
+      confirmed = await window.PanelConfirm?.request({
+        title: `從媒體庫移除「${title}」？`,
+        summary: '這首歌的媒體庫紀錄會被移除。',
+        impact: '播放紀錄與媒體庫記憶會一併清除；目前播放清單與已下載音檔不受影響。',
+        tone: 'danger',
+        confirmLabel: '移除紀錄',
+      });
+    } finally {
+      SocketClient.off(fullLibraryEvent, observeLibrary);
+    }
     if (!confirmed) return;
+    if (retired) {
+      toast(tx('library.removeStale'), 'warning');
+      return;
+    }
     SocketClient.sendWithCallback('library:remove', id, (res) => {
       if (!res?.ok) return toast(tr(`刪除失敗：${res?.error || tr('伺服器沒有確認')}`), 'error');
       cache = cache.filter((x) => x.id !== id); render(cache); toast(tr('已從媒體庫移除'), 'success');
