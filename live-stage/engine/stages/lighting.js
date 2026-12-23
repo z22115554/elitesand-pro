@@ -178,21 +178,27 @@ const LiveLighting=(()=>{
        start=end;barAt=Math.round((end-grid)/bar)
      }
    }
-   // Two complementary gels recur across the song. A new camera, scrub or
-   // preview never changes the palette. Honour both built-in and custom pins.
+   // Three-act complementary gel arc across the song so chorus 1, bridge/interlude
+   // and final chorus each feel distinct while staying harmonically cohesive.
    if(!pin&&!reduced){
-     const opposite={iceMono:rock?'crimsonWhite':'emeraldVoid',crimsonWhite:'iceMono',
-       amberMidnight:'violetMagenta',emeraldVoid:'iceMono',violetMagenta:slow?'amberMidnight':'iceMono',
-       neonDuo:'crimsonWhite'}[main];
+     const arcs={
+       iceMono:       rock?['iceMono','crimsonWhite','neonDuo']:['iceMono','emeraldVoid','violetMagenta'],
+       crimsonWhite:  ['crimsonWhite','iceMono','amberMidnight'],
+       amberMidnight: ['amberMidnight','violetMagenta','iceMono'],
+       emeraldVoid:   ['emeraldVoid','iceMono','neonDuo'],
+       violetMagenta: slow?['violetMagenta','amberMidnight','iceMono']:['violetMagenta','neonDuo','iceMono'],
+       neonDuo:       ['neonDuo','crimsonWhite','violetMagenta']
+     };
+     const ring=arcs[main]||[main,'iceMono','violetMagenta'];
      const turn=choruses[1]||by('bridge')[0]||choruses[0];
      const changes=slow?[turn,choruses.at(-1)].filter((p,i)=>p&&(!i||p.start>turn.start+bar*8)):
-       sections.filter(p=>p.label==='chorus'||breaks.includes(p));
-     let prev=main;
+       sections.filter(p=>p.label==='chorus'||p.label==='bridge'||breaks.includes(p));
+     let stepIdx=0;
      for(const part of changes){
        const at=Math.max(0,down(part.start));
        if(at-(snaps.at(-1)?.at??-Infinity)<bar)continue;
-       prev=prev===main?opposite:main;
-       snaps.push({at,palette:prev})
+       stepIdx=(stepIdx+1)%ring.length;
+       snaps.push({at,palette:ring[stepIdx]})
      }
    }
    function add(effect,start,end){
@@ -205,7 +211,7 @@ const LiveLighting=(()=>{
    }
    // Reserve isolated downbeats before assigning long looks. A freeze cannot
    // collide with a blinder, another freeze or an LD phrase on the same bank.
-   const accent=!slow&&(rock||fast&&(track.audio?.pulse?.hotRms||0)>=.8);
+   const accent=!slow&&(rock||fast&&(track.audio?.pulse?.hotRms||0)>=.78||style==='concert'&&(track.audio?.pulse?.hotRms||0)>=.74);
    const punches=[];
    const samples=track.audio?.energy||[],hz=track.audio?.energyRate||50;
    const read=t=>samples[Math.round(t*hz)]||0;
@@ -233,9 +239,9 @@ const LiveLighting=(()=>{
    const geometry=dark?(salt%2?'eclipsePillars':'whiteMatrix'):'rippleChase';
    const other=dark?(salt%2?'whiteMatrix':'eclipsePillars'):'checkerBeat';
    const line=rock||salt%2?'iceLattice':'emeraldBlades';
-   const chorusOrder=dark?[rhythm,geometry,line,other,rhythm==='checkerBeat'?'rippleChase':'checkerBeat']:
+   const chorusOrder=dark?[rhythm,geometry,line,other,rhythm==='checkerBeat'?'rippleChase':'checkerBeat',line==='iceLattice'?'emeraldBlades':'iceLattice']:
       ['rippleChase','checkerBeat'];
-   let sequence=salt%2;
+   let sequence=salt%chorusOrder.length;
    for(const slot of phrases){
      const first=!slot.index,hook=slot.chorus>=0;
      // Keep a clean attack, then answer it on a bar boundary. Slow songs

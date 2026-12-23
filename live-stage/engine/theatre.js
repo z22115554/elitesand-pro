@@ -16,7 +16,7 @@ let canvas=$('stage'),renderer=stageRenderer(canvas),gl=renderer.getContext();
 const environment=new T.Scene(),lens=new T.PerspectiveCamera(45,ratio,.06,130);
 const ctx=paper(W,H);
 const rt=(f,s=0,depth=true)=>new T.WebGLRenderTarget(Math.round(W*f),Math.round(H*f),{samples:s,depthBuffer:depth});
-const mirror=rt(.57),image=rt(1,params.has('lite')?0:Math.min(4,renderer.capabilities.maxSamples)),bloom=rt(.3,0,false),blur=rt(.3,0,false);
+const mirror=rt(.57),image=rt(1,params.has('lite')?0:Math.min(4,renderer.capabilities.maxSamples)),bloom=rt(.3,0,false),blur=rt(.3,0,false),bloomWideA=rt(.12,0,false),bloomWideB=rt(.12,0,false);
 // Resolve scene depth with the colour target so focus also follows live seek and cut changes.
 image.depthTexture=new T.DepthTexture(W,H,T.UnsignedIntType);
 function texture(source){
@@ -79,7 +79,7 @@ const stageOutput=(()=>{
    // Remove dispose listeners while their original context is still current.
    // The shadow map is baked at construction and must be rendered again.
    releaseScenery();
-   for(const item of [mirror,image,bloom,blur,water,filterGlow,grade,lampBokeh,HUD])item.dispose();
+   for(const item of [mirror,image,bloom,blur,bloomWideA,bloomWideB,water,filterGlow,grade,lampBokeh,HUD])item.dispose();
    player?.geometry.dispose();player?.material.dispose()
  }
  function onLost(e){
@@ -190,7 +190,7 @@ function buildScenery(){
    const performance=LiveStages.build(world.scene,scenery,renderer);
    reusable.push(performance);
    singerLighting.stage=performance.lights;
-   if(['philharmonic','glacier','lumen','tidal'].includes(world.scene))polishedDeck();
+   if(world.scene!=='studio')polishedDeck();
    animated.push((t,a)=>performance.update(t,a.energy,!a.emptyStage,track.options.surface,frameLook?.intensity??1,singerLighting.cue));
    createDynamics();
    return
@@ -287,12 +287,18 @@ function polishedDeck(){
  surface.renderOrder=1;surface.visible=false;
  scenery.add(surface);
  scenery.userData.floorEcho=(pose,cue)=>{
-   surface.visible=!!cue&&!cue.talk&&!pose.emptyStage&&frameLook?.shot?.specialMove==='mirrorFloor'&&
-     track.options.surface!=='dry'&&lens.position.y>2.2;
+   const mirrorMove=frameLook?.shot?.specialMove==='mirrorFloor';
+   const glossVenue=['philharmonic','glacier','lumen','tidal','aurora'].includes(world.scene);
+   surface.visible=!!cue&&!pose.emptyStage&&track.options.surface!=='dry'&&
+     (mirrorMove?lens.position.y>2.2:lens.position.y>.35&&!cue.talk);
    if(!surface.visible)return;
    player.updateWorldMatrix(true,false);
    inverse.value.copy(player.matrixWorld).scale(V(player.geometry.parameters.width,player.geometry.parameters.height,1)).invert();
-   strength.value=player.material.opacity*({glass:.58,soft:.27}[track.options.surface]??.39)
+   const baseStrength=mirrorMove
+     ? ({glass:.58,soft:.27}[track.options.surface]??.39)
+     : ({glass:.34,soft:.16}[track.options.surface]??(glossVenue?.24:.17));
+   const angleFade=mirrorMove?1:smooth(.35,1.35,lens.position.y);
+   strength.value=player.material.opacity*baseStrength*angleFade;
  }
 }
 // The stage and the keyed performer sample exactly the same light records.
@@ -451,6 +457,10 @@ function renderStage(t,a,keyOnly){
  filterGlow(blur,{screenTex:bloom.texture,threshold:0,stepPx:[0,4.5/H]});
  filterGlow(bloom,{screenTex:blur.texture,threshold:0,stepPx:[9/W,0]});
  filterGlow(blur,{screenTex:bloom.texture,threshold:0,stepPx:[0,9/H]});
+ filterGlow(bloomWideA,{screenTex:image.texture,threshold:studioWhite?.995:.82,stepPx:[16/W,0]});
+ filterGlow(bloomWideB,{screenTex:bloomWideA.texture,threshold:0,stepPx:[0,16/H]});
+ filterGlow(bloomWideA,{screenTex:bloomWideB.texture,threshold:0,stepPx:[28/W,0]});
+ filterGlow(bloomWideB,{screenTex:bloomWideA.texture,threshold:0,stepPx:[0,28/H]});
  // Caption graphics are keyed downstream, once per output frame.
  const beamFlare=frameLook?.talk?{gain:0,col:[1,1,1],pos:[.5,.5]}:computeBeamFlare(),optics=LiveStageDefaults.lighting.optics.flare;
  const sweepGain=Math.max(beamFlare.gain,a.lightSweep||0);
@@ -465,7 +475,7 @@ function renderStage(t,a,keyOnly){
  if(lampPull)lampBokeh(bloom,{screenTex:image.texture,sceneDepth:image.depthTexture,
    planes:[lens.near,lens.far],aperture:ap,focusDist:fDist,bokehBoost:bBoost});
  grade(null,{
-   screenTex:image.texture,flares:blur.texture,hud:HUD,sceneDepth:image.depthTexture,
+   screenTex:image.texture,flares:blur.texture,flaresWide:bloomWideB.texture,hud:HUD,sceneDepth:image.depthTexture,
    lampDisc:lampPull?bloom.texture:image.texture,
    planes:[lens.near,lens.far],aperture:ap,focusDist:fDist,bokehBoost:bBoost,studioWhite,
    flareGain:sweepGain,flarePos:sweepPos,flareCol:sweepCol,

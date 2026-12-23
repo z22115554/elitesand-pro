@@ -398,10 +398,32 @@ function eyeRail(id,name,start,duration,from){
  rig.cueClock.duration*=.84;
  return rig
 }
-function preChorusPushRig(start,duration,side){
+function preChorusPushRig(start,duration,side,variant=0,fx=1){
  const sgn=side>=0?1:-1;
  const span=Math.min(duration,DIRECTOR_RULES.sections.pre_chorus.preChorusPushSeconds||3);
- return eyeRail('prePush','副歌前推近',start+duration-span,span,[1.36,1.48,sgn*8,1,5.1,sgn*.22,0])
+ const mode=Math.abs(variant)%4;
+ if(mode===0)return eyeRail('prePush','副歌前推近',start+duration-span,span,[1.36,1.48,sgn*8,1,5.1,sgn*.22,0]);
+ const bold=fx>=2;
+ const curve=bold?(mode===2?'reveal':'gather'):'ease';
+ const defs=[
+   null,
+   {name:'副歌前仰升蓄力',from:[1.95,1.18,sgn*14,-8,4.6,sgn*.28,0],to:[.66,1.72,-sgn*4,4,2.85,-sgn*.12,0]},
+   {name:'副歌前斜切收臉',from:[1.62,1.42,sgn*32,8,4.4,sgn*.36,bold?sgn*4:0],to:[.62,1.73,-sgn*6,1,2.65,sgn*.18,0]},
+   {name:'副歌前壓縮蓄力',from:[1.42,1.48,sgn*10,3,2.55,sgn*.24,0],to:[.72,1.70,-sgn*3,1,6.4,sgn*.14,0]}
+ ];
+ const pick=defs[mode];
+ if(typeof motionNames!=='undefined'&&!motionNames.prePush)motionNames.prePush='副歌前推近';
+ return {
+   name:pick.name,choice:'prePush',
+   seconds:Math.max(2.2,span/(bold?1.12:1)),
+   curve,after:'hold',
+   clock:{u:0,dir:1,at:start+duration-span},
+   keys:[
+     {at:0,v:pick.from.map(limitAxis)},
+     {at:1000,v:pick.to.map(limitAxis)}
+   ],
+   edited:false
+ }
 }
 // Dedicated Ochisabi front backlit CU lock rig (6s+ unbroken breathing push, roll=0)
 function ochisabiLockRig(start,duration){
@@ -420,20 +442,27 @@ function ochisabiLockRig(start,duration){
    edited:false
  }
 }
-// Dedicated Chorus Beat-1 high-angle WS / pull-out release rig
-function chorusReleaseRig(start,duration,seed){
+// Dedicated Chorus Beat-1 release rig (rotates across 3 distinct concert releases)
+function chorusReleaseRig(start,duration,seed,fx=1){
  if(typeof motionNames!=='undefined'&&!motionNames.chorusRelease)motionNames.chorusRelease='高角廣角釋放';
- const sgn=seed%2?1:-1;
+ const sgn=seed%2?1:-1,bold=fx>=2,mode=Math.abs(seed)%3;
+ const curve=bold?'brake':'ease';
+ const defs=[
+   {name:'高角廣角釋放',from:[4.9,1.24,sgn*14,17,8.4,0,0],to:[5.85,1.38,-sgn*10,22,10.4,0,0]},
+   {name:'低角大弧展開',from:[3.4,1.08,sgn*34,-4,5.6,sgn*.22,bold?sgn*4:0],to:[5.6,1.45,-sgn*26,12,9.8,-sgn*.18,0]},
+   {name:'高空俯衝展開',from:[6.8,1.82,-sgn*20,34,11.2,0,0],to:[4.4,1.34,sgn*14,8,7.6,0,0]}
+ ];
+ const pick=defs[mode];
  return {
-   name:'高角廣角釋放',
+   name:pick.name,
    choice:'chorusRelease',
-   seconds:Math.max(4.5,duration/Math.max(.45,opts.pace)),
-   curve:'ease',
+   seconds:Math.max(bold?3.4:4.5,duration/Math.max(.45,opts.pace)),
+   curve,
    after:'hold',
    clock:{u:0,dir:1,at:start},
    keys:[
-     {at:0,v:[4.9,1.24,sgn*14,17,8.4,0,0].map(limitAxis)},
-     {at:1000,v:[5.85,1.38,-sgn*10,22,10.4,0,0].map(limitAxis)}
+     {at:0,v:pick.from.map(limitAxis)},
+     {at:1000,v:pick.to.map(limitAxis)}
    ],
    edited:false
  }
@@ -531,19 +560,70 @@ const phraseViews={
    halves:['Shoulder','Pan','Fan','High']},
  outro:{vistas:['Back','Crane','Hall','Zoom'],halves:['Ease','Breathe','Zoom','Pan']}
 };
-function phraseView(part,group,history,random){
+// Match rig.js dramatic trajectory routes to their natural shot scale, section & flair (fx 0/1/2).
+const rigRoutesFor=(part,group,fx=1)=>{
+ if(typeof routes==='undefined'||typeof routeGroups==='undefined'||fx<=0)return [];
+ const calm=['bridge','ochisabi','outro'].includes(part);
+ const hot=['chorus','pre_chorus','interlude'].includes(part);
+ const bold=fx>=2;
+ if(group==='halves'){
+   const base=[...(routeGroups.settle||[])];
+   if(hot)base.push('inWaist','inProfile','scanBreath','scanBow');
+   else if(calm)base.push('inProfile','scanBow');
+   if(bold&&hot)base.push('scanTurn','inShoulderL','inShoulderR');
+   return base.filter(id=>routes[id]);
+ }
+ if(group==='figures'){
+   const base=[...(routeGroups.unfold||[])];
+   if(hot)base.push('inLow','inHigh','scanFall','scanCrown');
+   if(bold&&hot)base.push('scanToe','scanHem','inFoot');
+   return base.filter(id=>routes[id]);
+ }
+ if(group==='faces'){
+   const base=['inHead','inShoulderL','inShoulderR'];
+   if(hot)base.push('scanRise','scanTurn');
+   else if(!calm)base.push('scanRise');
+   if(bold&&hot)base.push('inHigh','inLow');
+   return base.filter(id=>routes[id]);
+ }
+ return [];
+};
+// Musical speed-curve palette scaled by flair (opts.fx: 0 calm, 1 standard, 2 bold/aggressive).
+function curveForShot(part,group,styleKey,fx,random){
+ if(typeof cameraCurves==='undefined')return 'smooth';
+ if(fx<=0)return ['smooth','ease','glide'][Math.floor(random()*3)];
+ const bold=fx>=2;
+ const slow=['ballad','cinema','minimal'].includes(styleKey)||['bridge','ochisabi','outro'].includes(part);
+ const high=['rock','fast'].includes(styleKey)||part==='chorus';
+ const pool=part==='pre_chorus'
+   ? (bold?['gather','reveal','brake','rush']:['gather','reveal','brake','ease'])
+   : slow
+   ? (bold?['glide','coast','ease','double']:['glide','ease','smooth','coast'])
+   : high
+   ? (bold
+     ? (group==='faces'?['brake','rush','coast','reveal','double']:['brake','rush','double','reveal','coast'])
+     : (group==='faces'?['brake','coast','ease','smooth']:['brake','coast','rush','double','smooth']))
+   : (bold?['coast','brake','double','gather','ease']:['smooth','ease','coast','glide','double']);
+ const pick=pool[Math.floor(random()*pool.length)];
+ return cameraCurves[pick]?pick:'smooth';
+}
+function phraseView(part,group,history,random,fx=1){
  const preferred=phraseViews[part]?.[group]||[];
- const pool=routeGroups[group].map(name=>{
+ const rigList=rigRoutesFor(part,group,fx);
+ const rigSet=new Set(rigList);
+ const combined=[...(routeGroups[group]||[]),...rigList];
+ const seen=new Set();
+ const unique=combined.filter(name=>!seen.has(name)&&seen.add(name));
+ const boldBoost=fx>=2&&['chorus','pre_chorus','interlude'].includes(part)?.38:0;
+ const pool=unique.map(name=>{
    const recent=history.lastIndexOf(name);
    const age=recent<0?Infinity:history.length-recent;
    const uses=history.filter(id=>id===name).length;
-   return {name,local:preferred.includes(name.slice(group.length)),
-     score:random()-uses*.48-(age<=6?3+(6-age)*.28:0)}
+   const local=preferred.includes(name.slice(group.length));
+   return {name,
+     score:random()+(local?.25:0)+(rigSet.has(name)?boldBoost:0)-uses*.68-(age<=10?3.2+(10-age)*.32:0)}
  }).sort((a,b)=>b.score-a.score);
- const candidates=pool.filter(item=>item.local);
- if(!candidates.length)return pool[0].name;
- const guest=pool.find(item=>!item.local);
- return guest&&guest.score>candidates[0].score+.18?guest.name:candidates[0].name
+ return pool[0]?.name||routeGroups[group][0];
 }
 function storyCameras(){
  if(typeof motionNames!=='undefined'&&!motionNames.emptyStage)motionNames.emptyStage='舞台空景';
@@ -626,14 +706,22 @@ function storyCameras(){
      rig=ochisabiLockRig(start,duration);specialMove='ochisabiLock'
    }else if(!white&&canAutoRig&&!locks[opts.frame]&&isPreChorusFinalPush){
      const prevX=previous?.rig.keys.at(-1).v[5]||.3;
-     rig=preChorusPushRig(start,duration,-Math.sign(prevX||1));specialMove='prePush'
+     const fxLevel=lessFx?0:(opts.fx??sp.fx??1);
+     rig=preChorusPushRig(start,duration,-Math.sign(prevX||1),(seed>>>3)+arc.index,fxLevel);specialMove='prePush'
    }else if(!white&&canAutoRig&&!locks[opts.frame]&&arc.part==='chorus'&&arc.lead&&rule.beat1Release&&rule.shotPool.includes('vistas')){
-     rig=chorusReleaseRig(start,duration,(seed>>>7)+i);specialMove='chorusRelease'
+     const fxLevel=lessFx?0:(opts.fx??sp.fx??1);
+     rig=chorusReleaseRig(start,duration,(seed>>>7)+i,fxLevel);specialMove='chorusRelease'
    }else if(!white&&canAutoRig&&!locks[opts.frame]&&rule.shotPool.includes('halves')&&arc.part==='bridge'&&arc.lead&&duration>=5.5){
      rig=bridgeCooldownRig(start,duration,(seed>>>11)+i);specialMove='bridgePush'
    }else if(canAutoRig&&group){
-     const name=phraseView(arc.part,group,paths,dice(seed^Math.imul(i+1,197347)));
+     const fxLevel=lessFx?0:(opts.fx??sp.fx??1);
+     const shotRng=dice(seed^Math.imul(i+1,197347));
+     const name=phraseView(arc.part,group,paths,shotRng,fxLevel);
      rig=shotTemplate(id,name);rig.name=base.name;
+     if(!steady)rig.curve=curveForShot(arc.part,group,sp.key,fxLevel,shotRng);
+     if(!steady&&fxLevel>=2&&['chorus','pre_chorus','interlude'].includes(arc.part)){
+       rig.seconds=Math.max(4.5,(rig.seconds||12)*.82);
+     }
      const pos=previous?.rig.keys.at(-1).v[5]||.4;
      const side=group==='figures'?1:group==='halves'?-1:Math.sign(pos)*(random()<.59?-1:1);
      for(const k of rig.keys){

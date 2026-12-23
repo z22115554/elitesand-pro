@@ -210,12 +210,18 @@ void main(){
  }
  frag=vec4(sum/weights,1.);
 }`;
-const gradeF=`in vec2 uv;out vec4 frag;uniform sampler2D flares,hud,sceneDepth,lampDisc;
+const gradeF=`in vec2 uv;out vec4 frag;uniform sampler2D flares,flaresWide,hud,sceneDepth,lampDisc;
 uniform vec2 planes,flarePos;
 uniform vec3 flareCol,flareShape;
 uniform float breakLevel;
 ${LiveLighting.flareGLSL}
 uniform float aperture,focusDist,bokehBoost,flareGain,studioWhite;
+vec3 filmicShoulder(vec3 x){
+ vec3 mapped=(x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);
+ float peak=max(x.r,max(x.g,x.b));
+ float k=smoothstep(.42,1.15,peak);
+ return mix(x,clamp(mapped,0.,1.),k*.88);
+}
 float lensDepth(vec2 p){
  float z=textureLod(sceneDepth,p,0.).r;
  float d=planes.x*planes.y/(planes.y-z*(planes.y-planes.x));
@@ -267,16 +273,19 @@ void main(){
  col.b=mix(col.b,texture(screenTex,uv-s).b,.68);
  col=defocus(col);
  vec3 g=texture(flares,uv).rgb;
- col+=g*(.62+.21*kick)*(1.-smoothstep(.53,.92,max(max(col.r,col.g),col.b))*.88);
+ vec3 gw=texture(flaresWide,uv).rgb;
+ float haloProtect=1.-smoothstep(.53,.92,max(max(col.r,col.g),col.b))*.88;
+ col+=(g*(.58+.18*kick)+gw*(.26+.06*kick))*haloProtect;
  if(breakLevel>.001){
    float green=smoothstep(.01,.28,col.g-max(col.r,col.b*.66));
    col=mix(col,col*vec3(.89,.45,.59)+vec3(.05,.0,.008)*col.r,breakLevel*(1.-green)*.64);
  }
  col+=anamorphic(uv,ratio,flarePos,flareCol,flareGain,flareShape);
  col*=mix(1.038-.85*dot(p,p),1.-.14*dot(p,p),studioWhite);
+ if(studioWhite<.5)col=filmicShoulder(max(col,vec3(0.)));
  col=pow(max(col,vec3(0.)),vec3(1.04,1.04,1.01));
  float luma=dot(col,vec3(.21,.72,.07));
- col=mix(vec3(luma),col,1.015);
+ col=mix(vec3(luma),col,studioWhite<.5?1.045:1.015);
  vec4 layer=texture(hud,vec2(uv.x,1.-uv.y));col=mix(col,layer.rgb,layer.a);
  col+=(hash(uv/pixel+float(int(t*12.)))-.5)*.006;
  col+=ice()*.054*phase;
