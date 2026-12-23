@@ -51,8 +51,8 @@ test('haze cones never print a cut edge on a lit screen', () => {
   const module = read('side-screens.js');
   assert.match(module, /for\(const m of \[face,strip,shell,frame\]\)m\.transparent=true/);
   assert.match(module, /renderOrder=ORDER/);
-  const cones = (read('engine/stages/stage.js') + read('engine/stages/lighting.js')).match(/\*hazeClear\(\)/g);
-  assert.equal(cones.length, 3);
+  const cones = ['stage.js', 'lighting.js', 'tidal/tidal.js', 'lumen.js'].map(f => read('engine/stages/' + f)).join('').match(/\*hazeClear\(\w+\)/g);
+  assert.equal(cones.length, 5);
   const wall = read('wall.js');
   assert.match(wall, /HazeWall\.set\(null,false\)/);
   assert.match(wall, /HazeWall\.set\(stageProfile\(\)\.wallPos,true\)/);

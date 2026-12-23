@@ -143,7 +143,7 @@ LiveStages.add('tidal',k=>{
  // The six brightest washes are also applied to the singer by theatre.js.
  const keys=['Grid C','Grid L · 01','Grid R · 01','Grid L · 04','Grid R · 04','Grid L · 02'].map(id=>lamps.find(l=>l.id===id));
  const shafts=new T.InstancedMesh(new T.CylinderGeometry(1,.065,1,24,1,true).translate(0,.5,0),
-  finish(`void main(){
+  finish(HazeWall.clear+`void main(){
     float t=st.y;
     vec3 E=normalize(cameraPosition-worldP);
     float core=pow(sat(abs(dot(E,normalize(norm)))),2.3);
@@ -156,8 +156,8 @@ LiveStages.add('tidal',k=>{
       a=profile*(.93-.53*t)*(1.-smoothstep(.76,1.,t));
     }
     float veil=.9+.16*noise(vec2(worldP.y*2.+sec*.27,worldP.x*.76+worldP.z*.53));
-    gl_FragColor=vec4(ink*a*veil,1.);
-  }`,{}, {...add,side:T.FrontSide}),lamps.length);
+    gl_FragColor=vec4(ink*a*veil*hazeClear(worldP),1.);
+  }`,{hazeWall:HazeWall.uniform}, {...add,side:T.FrontSide}),lamps.length);
  // In beam mode keep the near aperture at the diameter of the actual lens.
  shafts.material.vertexShader='uniform float beamMode;\n'+shafts.material.vertexShader.replace('vec3 v=position;',`
    vec3 v=position;

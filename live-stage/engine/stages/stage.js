@@ -547,7 +547,7 @@ function build(name,root,renderer){
       fragmentShader:HazeWall.fragment+`varying float k;varying vec3 n,v;uniform vec3 colour;uniform float strength,hard;
       void main(){float edge=abs(dot(normalize(n),normalize(v)));
        float a=mix(pow(edge,1.45),smoothstep(.0,.35,edge),hard)*smoothstep(0.,.08,k)*(1.-smoothstep(.35,1.,k));
-       gl_FragColor=vec4(mix(colour,vec3(1.),.22*(1.-k)),a*strength*hazeClear());}`}));
+       gl_FragColor=vec4(mix(colour,vec3(1.),.22*(1.-k)),a*strength*hazeClear(hazeAt));}`}));
    cone.position.y=head.lensOffset;rotor.add(cone);
    // Soft glowing corona at the lens aperture
    const corona=new T.Mesh(geom('fcorona',()=>new T.PlaneGeometry(1.15,1.15)),
@@ -631,7 +631,7 @@ function build(name,root,renderer){
                    smoothstep(.0,.44,edge)*(.32+.68*edge)*smoothstep(0.,.13,k)*(.52+.51*k),hard);
        float hot=scatter*core*(.74+1.19*k*k);
        vec3 light=mix(colour,vec3(1.),.28*hot/max(.0001,a+hot));
-       gl_FragColor=vec4(light,(a+hot)*strength*hazeClear());}`}));
+       gl_FragColor=vec4(light,(a+hot)*strength*hazeClear(hazeAt));}`}));
    cone.position.y=head.lensOffset;cone.frustumCulled=false;rotor.add(cone);
    const bank=controlBank(),gains=bank.lampGains;
    const channel=name==='aurora'&&slot>=6?(slot<12?8:9):slot;

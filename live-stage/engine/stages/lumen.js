@@ -240,14 +240,14 @@ LiveStages.add('lumen',k=>{
    const {rotor,lensOffset,faceMat,origin,dir}=head;
    const {colour,pulse}=faceMat.uniforms;
    backOrigins.value.push(origin);backAxes.value.push(dir);backTints.value.push(colour.value);
-   const cone=new T.Mesh(beamGeo,shader(`
+   const cone=new T.Mesh(beamGeo,shader(HazeWall.clear+`
      uniform vec3 colour;
      uniform float pulse,haze;
      void main(){
        float facing=abs(dot(normalize(norm),normalize(cameraPosition-worldP)));
        float a=facing*facing*(1.-smoothstep(.0,.94,st.y));
-       gl_FragColor=vec4(colour,a*.245*pulse*haze);
-     }`,{colour,pulse,haze},{...add,side:T.FrontSide}));
+       gl_FragColor=vec4(colour,a*.245*pulse*haze*hazeClear(worldP));
+     }`,{colour,pulse,haze,hazeWall:HazeWall.uniform},{...add,side:T.FrontSide}));
    const halo=new T.Mesh(haloGeo,new T.ShaderMaterial({
      ...add,uniforms:{colour,pulse},
      vertexShader:`varying vec2 u;
