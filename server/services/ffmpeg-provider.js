@@ -815,6 +815,8 @@ function transcodeMp3ThroughPipes(inputPath, signal = null, {
     });
     const input = fs.createReadStream(inputPath);
     const output = fs.createWriteStream(outputPath, { flags: 'w' });
+    const filesClosed = Promise.all([input, output].map((stream) =>
+      new Promise((resolve) => stream.once('close', resolve))));
     let stderr = '';
     let childClosed = false;
     let childCode = null;
@@ -832,8 +834,12 @@ function transcodeMp3ThroughPipes(inputPath, signal = null, {
       try { input.destroy(); } catch (_) {}
       try { output.destroy(); } catch (_) {}
       try { child.kill(); } catch (_) {}
-      safeRemove(outputPath);
-      reject(error);
+      // destroy() can leave a native write pending. Keep ownership until the
+      // file descriptors close so cleanup can unlink the partial output.
+      void filesClosed.then(() => {
+        safeRemove(outputPath);
+        reject(error);
+      });
     };
     const maybeResolve = () => {
       if (settled || !childClosed || !outputFinished) return;

@@ -89,6 +89,7 @@ const STEPS = [
   ['tests/app-updater-v2.test.js'],
   ['--test', 'tests/app-updater-recovery.test.js'],
   ['--test', 'tests/issues-15-18-recovery.test.js'],
+  ['--test', 'tests/ffmpeg-unicode-file-owner.test.js'],
   ['--test', 'tests/port-occupancy-recovery.test.js'],
   ['tests/update-policy.test.js'],
   ['tests/update-provider.test.js'],
