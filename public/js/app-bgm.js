@@ -142,10 +142,11 @@
 
   function startPlayback({ automaticSwitch = false } = {}) {
     clearPendingResume();
-    clearTimeout(pauseAfterFadeTimer);
-    pauseAfterFadeTimer = null;
     if (!enabled || !tracks.length || songIsPlaying || isPlaybackHeld()) return;
     if (alertActive && alertTiming.bgm === 'pause') { pausedForAlert = true; return; } // 演出結束後再接回來
+    // 只有真的要起播，才能取消前一次淡出後排好的暫停。
+    clearTimeout(pauseAfterFadeTimer);
+    pauseAfterFadeTimer = null;
     ensureAudioGraph();
     if (currentIndex === -1 || !audioEl.src) loadTrack(0, false);
     const automaticSource = automaticSwitch ? audioEl.src : '';

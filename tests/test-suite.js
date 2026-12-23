@@ -71,6 +71,7 @@ const STEPS = [
   ['--test', 'tests/local-audio-overlapping-upload-ui.test.js', 'tests/live-local-upload-picker.test.js'],
   ['--test', 'tests/lyric-file-drop-formats.test.js'],
   ['--test', 'tests/overlay-settings-field-patch.test.js'],
+  ['--test', 'tests/bgm-alert-fade-ownership.test.js'],
   ['--test', 'tests/settings-overview-row-order.test.js'],
   ['--test', 'tests/guide-checklist-accessible-status.test.js'],
   ['--test', 'tests/settings-search-mutations.test.js'],
