@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const I18n = require('../public/js/i18n');
-const src = fs.readFileSync(require.resolve('../public/js/app-lyrics-timeline.js'), 'utf8');
+const src = fs.readFileSync(require.resolve('../public/js/app-lyrics-timeline.js'), 'utf8').replace(/\r\n/g, '\n');
 const html = fs.readFileSync(require.resolve('../public/index.html'), 'utf8');
 const accept = html.match(/id="lyrics-file-input"[^>]*accept="([^"]+)"/)?.[1];
 assert.ok(accept);
