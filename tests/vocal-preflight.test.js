@@ -268,6 +268,80 @@ test('a failed microphone start is actionable even while the scene is being refr
   assert.match(read().rows.input.text,/接回原裝置/);
 });
 
+
+function openCheckFixture() {
+  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const part=(a,b)=>{const i=src.indexOf(a), j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j);};
+  const nodes=new Map(), scans=[], infos=[], timers=new Set(), commands=[];
+  const el=id=>{if(!nodes.has(id))nodes.set(id,{options:[],value:''});return nodes.get(id);};
+  const call=cmd=>{
+    commands.push(cmd);
+    const list=cmd==='obs_guide'?infos:cmd==='check_obs_scene'?scans:null;
+    if (!list) throw Error('unexpected command '+cmd);
+    return new Promise((ok,fail)=>list.push({ok,fail}));
+  };
+  const timer=()=>{const id={};timers.add(id);return id;};
+  // Exercise the real dialog, recheck, pinned-scene and channel-result handlers.
+  // Only asynchronous IPC, clock and nonessential layout are substituted.
+  const handlers=Function('el','call','setInterval','clearInterval',`
+    const guide={open:false,showModal(){this.open=true;},querySelector(){return {}}};
+    const Option=class {}, spare={replaceChildren(){},add(){}}, localizeSpare=()=>{},guideMode=()=>{};
+    const renderSetup=()=>{}, pluginStatus=k=>{pluginKey=k;}, vx=(key,fallback)=>fallback;
+    let guideTimer,guideChannel='',running=false,temporary=false,exclusive=false,preferredGuide;
+    let probing=false,target=null,note='',pinned='',wiring=false;
+  `+part('  let installing = false, guideRead','  function pluginStatus(')+
+    part('  let channelError = false','  function localizeSpare(')+
+    part('  async function probeScene()',"  el('check-start').onclick")+
+    part("  el('how').onclick","  el('copy').onclick")+
+    'return {guide,state:()=>({pluginKey,target,pinned})};'
+  )(el,call,timer,id=>timers.delete(id));
+  return {...handlers,el,scans,infos,commands,timers,open:()=>el('how').onclick(),recheck:()=>el('recheck').onclick()};
+}
+
+test('rechecking the OBS scene cannot suppress the open guide channel, installer or original failure',async()=>{
+  const f=openCheckFixture(), first=f.open();
+  f.recheck();f.recheck();
+  f.scans[1].ok({code:'ready',target:'B'});await Promise.resolve();
+  f.scans[0].ok({code:'ready',target:'A'});await Promise.resolve();
+  f.infos[0].ok({channel:'local-fixture',installer:true,pluginState:'absent'});await first;
+  assert.equal(f.el('channel').textContent,'local-fixture');
+  assert.equal(f.el('copy').disabled,false);
+  assert.equal(f.el('install').hidden,false);
+  assert.equal(f.state().pluginKey,'absent');
+  assert.equal(f.state().pinned,'B');
+  assert.equal(f.state().target.target,'B');
+  assert.deepEqual(f.commands,['obs_guide','check_obs_scene','check_obs_scene']); // no extra scan or write
+  f.guide.open=false;f.guide.onclose();
+  const second=f.open();f.recheck();f.infos[1].fail(Error('fixture'));await second;
+  assert.equal(f.el('copy').disabled,true);
+  assert.match(f.el('channel').textContent,/讀取失敗/);
+  assert.equal(f.state().pluginKey,'missing');
+});
+
+test('only this open guide may paint its host result, whether closing normally or reopening before a queued close',async()=>{
+  const f=openCheckFixture(), old=f.open();
+  f.guide.open=false;f.guide.onclose();
+  const fresh=f.open();
+  f.infos[1].ok({channel:'B',installer:false,pluginState:'missing'});await fresh;
+  f.infos[0].ok({channel:'A',installer:true,pluginState:'installed'});await old;
+  assert.equal(f.el('channel').textContent,'B'); assert.equal(f.el('install').hidden,true);
+  assert.equal(f.state().pluginKey,'missing');assert.equal(f.scans.length,1);
+  f.guide.open=false; // dialog.close(); close event delivered after another open
+  const latest=f.open();f.guide.onclose();
+  f.infos[2].ok({channel:'C',installer:true,pluginState:'installed'});await latest;
+  assert.equal(f.el('channel').textContent,'C');
+  assert.equal(f.state().pluginKey,'installed');
+  assert.equal(f.timers.size,1);assert.equal(f.scans.length,2);
+  f.guide.open=false;f.guide.onclose();assert.equal(f.timers.size,0);
+  const staleError=f.open();f.guide.open=false;f.guide.onclose();const last=f.open();
+  f.infos[3].fail(Error('old failure'));await staleError;
+  assert.equal(f.state().pluginKey,'checking');
+  f.recheck();f.infos[4].ok({channel:'D',installer:true,pluginState:'installed'});await last;
+  assert.equal(f.el('channel').textContent,'D');
+  f.scans.at(-1).ok({code:'ready',target:'latest'});await Promise.resolve();
+  assert.equal(f.state().pinned,'latest');
+});
+
 test('intentional source removal is scoped to one reader and cannot hide another loss or device fault',()=>{
   for (const beforeReply of [true,false]) {
     const {p,read,tick,bridge,obs,reader}=fixture();

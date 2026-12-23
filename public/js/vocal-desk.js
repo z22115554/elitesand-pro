@@ -1542,6 +1542,8 @@
     note = pinned = '';
   }
   guide.onclose = () => {
+    if (guide.open) return; // A queued close event can follow a quick reopen.
+    ++guideView;
     clearInterval(guideTimer);
     resetRead();
   };
@@ -1619,7 +1621,7 @@
     get verify_failed() { return vx('obs.verifyFailed', '外掛檔案核對失敗，請重新安裝。'); },
     get install_failed() { return vx('obs.installFailed', '無法完成安裝，請改用下方的手動安裝。'); }
   };
-  let installing = false, guideRead = 0, pluginKey;
+  let installing = false, guideRead = 0, guideView = 0, pluginKey;
   function pluginStatus(key) {
     pluginKey = key;
     installed = key === 'installed';
@@ -1681,6 +1683,7 @@
     pluginStatus(pluginKey);
   }
   el('how').onclick = async () => {
+    clearInterval(guideTimer);
     resetRead();
     el('stats').open = false;
     el('manual').open = false;
@@ -1696,7 +1699,8 @@
     channelError = false;
     paintChannel();
     el('copy').disabled = true;
-    const read = ++guideRead;
+    // Plugin and channel information belongs to the open dialog, not to one scene scan.
+    const view = ++guideView, read = guideRead;
     el('install').hidden = true;
     pluginStatus(installing ? 'installing' : 'checking');
     guide.showModal();
@@ -1704,17 +1708,17 @@
     guide.querySelector('.vx-guide-body').scrollTop=0;
     try {
       const info = await call('obs_guide');
-      if (read !== guideRead) return;
+      if (!guide.open || view !== guideView) return;
       guideChannel = info.channel;
       paintChannel();
       el('copy').disabled = !guideChannel;
       el('install').hidden = !info.installer;
       if (!installing) {
         pluginStatus(info.pluginState || (info.installer ? 'outdated' : 'missing'));
-        void probeScene();
+        if (read === guideRead) void probeScene();
       }
     } catch (_) {
-      if (read !== guideRead) return;
+      if (!guide.open || view !== guideView) return;
       channelError = true;
       paintChannel();
       if (!installing) pluginStatus('missing');
