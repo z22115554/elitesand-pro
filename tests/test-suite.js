@@ -29,7 +29,7 @@ const STEPS = [
   ['--test', 'tests/player-playlist-add-view.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js'],
   ['--test', 'tests/new-badges-reachable.test.js', 'tests/output-settings-search.test.js'],
-  ['--test', 'tests/beat-analysis-pcm-buffer.test.js'],
+  ['--test', 'tests/beat-analysis-pcm-buffer.test.js', 'tests/beat-analysis-shutdown.test.js'],
   ['--test', 'tests/auto-sync-decode-buffer.test.js', 'tests/auto-sync-mv.test.js', 'tests/align-pack.test.js'],
   ['--test', 'tests/track-volume-debounce.test.js'],
   ['--test', 'tests/playlist-marquee-layout.test.js'],

@@ -18,7 +18,7 @@ function decoder({ little = endianness() === 'LE' } = {}) {
     module: mod, Buffer, Float32Array, process,
     setTimeout, clearTimeout,
     require(name) {
-      if (name === 'child_process') return { spawn: () => child };
+      if (name === '../utils/owned-process') return { spawn: () => child, waitForTermination: async () => undefined };
       if (name === 'os') return { endianness: () => little ? 'LE' : 'BE' };
       return require(name);
     },

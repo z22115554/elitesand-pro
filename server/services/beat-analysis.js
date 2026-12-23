@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { endianness } = require('os');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, waitForTermination } = require('../utils/owned-process');
 
 const SAMPLE_RATE = 22050;
 const RATE = 50;              // 能量／起音的取樣率（跟引擎一樣）
@@ -160,8 +160,15 @@ function decodeMono(sourcePath, ffmpegPath, { reportSpawnError = false } = {}) {
     const chunks = [];
     let total = 0, aborted = false;
     const limit = MAX_SECONDS * SAMPLE_RATE * 4;
-    const child = spawn(ffmpegPath, ['-hide_banner', '-nostats', '-i', sourcePath, '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 'f32le', '-'],
-      { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let child;
+    try {
+      child = spawn(ffmpegPath, ['-hide_banner', '-nostats', '-i', sourcePath, '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 'f32le', '-'],
+        { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch (error) {
+      // The shared manager stops accepting queued decodes during app shutdown.
+      if (error?.code === 'IMPORT_CANCELLED') { resolve(null); return; }
+      throw error;
+    }
     const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
     child.stdout.on('data', (c) => {
       if (aborted) return;
@@ -169,15 +176,18 @@ function decodeMono(sourcePath, ffmpegPath, { reportSpawnError = false } = {}) {
       if (total > limit) { aborted = true; child.kill(); return; }
       chunks.push(c);
     });
-    child.on('error', (err) => {
+    child.on('error', async (err) => {
       clearTimeout(timer);
+      if (await waitForTermination(child)) { resolve(null); return; }
       // 調性分析需要區分執行檔無法啟動和音檔解碼失敗。
       if (reportSpawnError) reject(err);
       else resolve(null);
     });
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       clearTimeout(timer);
-      if (aborted || code !== 0) { resolve(null); return; }
+      const termination = await waitForTermination(child);
+      // A managed stop is not a complete PCM result, even if the child exits zero.
+      if (termination || aborted || code !== 0) { resolve(null); return; }
       const n = Math.floor(total / 4);
       const buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, n * 4);
       // FFmpeg emits f32le. On aligned little-endian hosts, retain one
