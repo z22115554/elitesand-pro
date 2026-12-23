@@ -63,6 +63,8 @@
     return new Promise((resolve, reject) => {
       SocketClient.sendWithCallback('practice-card:' + action, payload, (reply) => {
         if (reply?.ok) resolve(reply.data);
+        else if (action === 'project-report' && reply?.error === '目前為緊急隱藏。若要投影戰報，請先解除隱藏，再按一次投影。')
+          reject(new Error(t('report.emergencyHidden')));
         else reject(new Error(reply?.error || t('failed')));
       }, { notifyIfDisconnectedAfterSend: true, reportTransportError: false,
         ...(action === 'show-reward' ? { timeoutMs: 30000 } : {}) });

@@ -211,9 +211,10 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
       throw Error('請重新產生戰報。');
     if (!sources.size) throw Error('請先連接 OBS 練唱來源。');
     const p = ctx.playState;
-    if (p.rendererRecoveryPending || p.isPlaying || p.emergencyHide || (p.currentTrack && p.currentTrackStarted)
+    if (p.rendererRecoveryPending || p.isPlaying || (p.currentTrack && p.currentTrackStarted)
         || ctx.playerMode?.isActive?.() || rendering || active.get(io))
       throw Error('請在演唱與秀卡結束後再播放戰報。');
+    if (p.emergencyHide) throw Error('目前為緊急隱藏。若要投影戰報，請先解除隱藏，再按一次投影。');
     for (const socket of sources) socket.emit(EVENT,{type:'card-report',report:report.summary});
     return true;
   };

@@ -449,6 +449,7 @@
     'practice.cards.report.save': ["儲存 PNG","Save PNG","PNGを保存","PNG 저장","保存 PNG"],
     'practice.cards.report.failed': ["無法儲存圖片。","Could not save image.","画像を保存できません。","이미지를 저장할 수 없습니다.","无法保存图片。"],
     'practice.cards.report.project': ["投影到 OBS（12 秒）","Show in OBS (12 s)","OBS に表示（12秒）","OBS에 표시 (12초)","投影到 OBS（12 秒）"],
+    'practice.cards.report.emergencyHidden': ["目前為緊急隱藏。若要投影戰報，請先解除隱藏，再按一次投影。","Emergency hide is on. To show this recap, turn it off first, then select “Show in OBS” again.","緊急非表示中です。レポートを表示するには、非表示を解除してから、もう一度「OBS に表示」を押してください。","긴급 숨김이 켜져 있습니다. 요약을 표시하려면 숨김을 해제한 뒤 ‘OBS에 표시’를 다시 누르세요.","目前为紧急隐藏。若要投影战报，请先解除隐藏，再按一次投影。"],
     'practice.cards.report.sent': ["已送至 OBS 練唱來源","Sent to the OBS practice source","OBS 練習ソースに送信済み","OBS 연습 소스에 전송됨","已发送至 OBS 练唱来源"],
     'practice.cards.report.explain': ["依發卡開始時間統計各場累計領取數。演唱卡和秀卡採用這台電腦在時段內的紀錄。","Claim totals include drops started in this range. Performances and shows use this computer’s records for the period.","期間中に開始した配布の累計受取数です。歌唱と紹介はこの端末の期間内の記録です。","기간 내 시작한 배포의 누적 수령량입니다. 공연 및 공개는 이 기기의 기간 내 기록입니다.","依发卡开始时间统计各场累计领取数。演唱卡和秀卡采用这台电脑在时段内的记录。"],
     'practice.cards.report.back': ["返回","Back","戻る","뒤로","返回"],
