@@ -155,12 +155,15 @@
         if (restore && !reader) restore.detached = true;
         else count('recovery');
       }
-      if (!reader || readerPid !== reader.pid) {
+      // Counters belong to a source, not its OBS PID. With multiple sources
+      // there is no comparable pair; rebaseline when a sole reader returns.
+      const soleReader = b.readers?.length === 1 && reader;
+      if (!soleReader || readerPid !== reader.pid) {
         delete baseline.obs;
         delete baseline.swaps;
       }
       readerPid = reader?.pid;
-      if (reader) {
+      if (soleReader) {
         observe('obs',reader.underruns,reader.underruns);
         observe('swaps',reader.failovers,reader.failovers,['disarmed','stopping'].includes(reader.lastReason));
       }

@@ -384,3 +384,41 @@ test('failed restore, preserved manual sources, and unrelated PID changes still 
     assert.equal(read().counts.recovery,1,scenario);
   }
 });
+
+test('ambiguous OBS sources do not mix per-source histories from the same PID',()=>{
+  for (const keep of ['other','original']) {
+    const {p,read,reader,bridge,tick,status}=fixture();
+    for (let i=0;i<11;i++) tick();
+    const other={...reader,underruns:105,failovers:60};
+    // Both counters are source-local. The two sources run inside the same OBS process.
+    bridge.readers=[reader,other]; tick();
+    assert.match(read().rows.connection.text,/重複/);
+    assert.equal(p.beginRestore(1,'qa'),undefined);
+    if (keep==='original') { reader.underruns+=2; reader.failovers++; }
+    tick(); tick(); // the selected source is ambiguous throughout this interval
+    status.monitor.xruns.underruns++;
+    const winner=keep==='original'?reader:other;
+    bridge.readers=[winner]; tick();
+    let c=read().counts;
+    assert.deepEqual([c.obs,c.swaps,c.recovery,c.monitor],[0,0,0,1],keep);
+    winner.underruns++; winner.failovers++; tick();
+    c=read().counts;
+    assert.deepEqual([c.obs,c.swaps,c.recovery,c.monitor],[1,1,0,1],keep);
+    tick();
+    assert.equal(read().counts.swaps,1);
+  }
+});
+
+test('a sole reader preserves reset, detach and different-PID counter semantics',()=>{
+  const {read,reader,bridge,tick}=fixture();
+  const counts=()=>{const c=read().counts;return [c.obs,c.swaps,c.recovery];};
+  reader.underruns=2; reader.failovers=1; tick();
+  assert.deepEqual(counts(),[2,1,0]); // same sole source's counters reset
+  bridge.readers=[]; tick(); tick();
+  bridge.readers=[{...reader,underruns:42,failovers:40}]; tick();
+  assert.deepEqual(counts(),[2,1,1]); // no history from a first observation
+  bridge.readers=[{...reader,pid:73,underruns:93,failovers:81}]; tick();
+  assert.deepEqual(counts(),[2,1,2]);
+  bridge.readers[0].underruns+=3; bridge.readers[0].failovers++; tick();
+  assert.deepEqual(counts(),[5,2,2]);
+});
