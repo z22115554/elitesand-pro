@@ -184,6 +184,15 @@
     if (isVocalAction(id) && (!vocalAvailable || (typing && !roleSelector(event.target)))) return;
     // 焦點在緊急隱藏時，Space 要按下這顆原生按鈕，不能誤觸播放／暫停。
     if (combo === 'Space' && id === 'play-toggle' && dom.btnEmergency && event.target === dom.btnEmergency) return;
+    if (id === 'play-toggle') {
+      const playerAction = window.PlayerMode?.handlePanelPlayShortcut?.(event, combo === 'Space');
+      if (playerAction === 'native') return;
+      if (playerAction === true) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat && recordedPresses.has(parsed.code)) return;

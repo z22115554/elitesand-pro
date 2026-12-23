@@ -61,6 +61,7 @@ const STEPS = [
   ['--test', 'tests/section-analysis-late-start-ack.test.js'],
   ['--test', 'tests/home-ai-collapsed-render.test.js'],
   ['--test', 'tests/hotkey-recording-cancel-focus.test.js'],
+  ['--test', 'tests/player-mode-play-shortcut.test.js'],
   ['--test', 'tests/twitch-runtime-status-order.test.js'],
   ['--test', 'tests/audio-setup-shared-waiters.test.js'],
   ['--test', 'tests/quick-template-button-reuse.test.js'],

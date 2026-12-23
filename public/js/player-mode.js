@@ -1302,6 +1302,24 @@
     SocketClient.send('player:sync', { key: loadedKey, currentTime: time, duration: audio.duration || 0, seeking: true });
   });
 
+  // Only the in-window play/pause shortcut uses this; the desktop media key is separate.
+  function handlePanelPlayShortcut(event, nativeSpace) {
+    const pending = switcher.pending();
+    if (!pending && mode !== 'player') return false;
+    const committed = !pending && switcher.knowsServer();
+    const control = nativeSpace && event.target?.closest?.(
+      'button, input, select, textarea, a[href], summary, [role="button"], [role="checkbox"], [role="radio"], [role="switch"]');
+    if (control) {
+      const live = window.AppShared?.dom;
+      // Live may still hold focus just after a mode switch. Never activate either hidden transport.
+      if (control === live?.btnPlay || control === live?.miniBtnPlay) return true;
+      if (control !== els.play || committed) return 'native';
+      return true;
+    }
+    if (committed && !event.repeat && els.play && !els.play.disabled) els.play.click();
+    return true;
+  }
+
   els.play.addEventListener('click', async () => {
     if (state?.playback.started) {
       if (state.playback.isPlaying) {
@@ -1999,6 +2017,7 @@
 
   window.PlayerMode = Object.freeze({
     isActive: () => mode === 'player',
+    handlePanelPlayShortcut,
     mode: () => mode,
     getAudioDiagnostics: () => ({
       playerAudioPaused: audio.paused,
