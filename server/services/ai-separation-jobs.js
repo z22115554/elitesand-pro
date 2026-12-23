@@ -189,18 +189,21 @@ function startPython(job, { forceCpu }) {
   });
 }
 
+function retryCpuAdmission(job) {
+  if (job.cancelled || activeJob !== job || job.retryTimer || (job.cpuBusyRetries || 0) >= 10) return false;
+  job.cpuBusyRetries = (job.cpuBusyRetries || 0) + 1;
+  job.retryTimer = setTimeout(() => { job.retryTimer = null; startCpu(job); }, 500);
+  job.retryTimer.unref?.();
+  return true;
+}
+
 function startCpu(job) {
   if (job.cancelled || activeJob !== job) return;
   emitProgress(job, 'fallback-cpu', 0);
   try {
     startPython(job, { forceCpu: true });
   } catch (error) {
-    if (error.code === 'BUSY' && (job.cpuBusyRetries || 0) < 10) {
-      job.cpuBusyRetries = (job.cpuBusyRetries || 0) + 1;
-      job.retryTimer = setTimeout(() => { job.retryTimer = null; startCpu(job); }, 500);
-      job.retryTimer.unref?.();
-      return;
-    }
+    if (error.code === 'BUSY' && retryCpuAdmission(job)) return;
     // CPU 備援跟 Python GPU 是同一個 supervisor：它起不來的話這裡也起不來。
     finalizeError(job, { code: error.code || 'ENGINE_UNAVAILABLE', message: error.message });
   }
@@ -522,6 +525,13 @@ function wireDependencies({ io, playState, persistState, broadcastState, updateL
       return;
     }
 
+    // The Python supervisor reports BUSY asynchronously before spawning a worker.
+    // After Cancel, the previous worker may still be leaving its grace period.
+    if (attempt.mode === 'cpu' && error.code === 'BUSY' && error.retryable === true) {
+      if (job.currentAttemptId !== message.id || job.cancelled) return;
+      job.currentAttemptId = null; // There is no worker for this rejected attempt.
+      if (retryCpuAdmission(job)) return;
+    }
     finalizeError(job, error);
   });
 
