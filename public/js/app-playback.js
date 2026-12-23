@@ -2525,7 +2525,10 @@
   }
   function applyTrackVolume(track) {
     if (perSongVolume && dom.volumeSlider) {
-      const target = track && typeof track.volume === 'number' ? track.volume : defaultVolumePercent();
+      // Another song's state snapshot can arrive before this song's debounced save.
+      // A local, not-yet-sent edit still owns that song's volume on this panel.
+      const pendingVolume = pendingTrackVolumeSaves.get(track?.id)?.volume;
+      const target = pendingVolume ?? (track && typeof track.volume === 'number' ? track.volume : defaultVolumePercent());
       // 靜音中換歌：維持靜音，只換掉取消靜音後要回到的音量
       if (volumeBeforeMute !== null && parseInt(dom.volumeSlider.value, 10) === 0) volumeBeforeMute = target;
       else setVolumeTransient(target);
@@ -2537,9 +2540,9 @@
     renderTrackVolumeMemory();
   }
   function cancelTrackVolumeSave(trackId) {
-    const timer = pendingTrackVolumeSaves.get(trackId);
-    if (timer === undefined) return;
-    clearTimeout(timer);
+    const pending = pendingTrackVolumeSaves.get(trackId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
     pendingTrackVolumeSaves.delete(trackId);
   }
   function rememberTrackVolume(pct) {
@@ -2549,10 +2552,10 @@
     const trackId = track.id;
     cancelTrackVolumeSave(trackId);
     // 同一首拖滑桿停手後只存一次；切去另一首不會取消這首尚待儲存的音量。
-    pendingTrackVolumeSaves.set(trackId, setTimeout(() => {
+    pendingTrackVolumeSaves.set(trackId, { volume: pct, timer: setTimeout(() => {
       pendingTrackVolumeSaves.delete(trackId);
       SocketClient.sendWithCallback('track-volume:set', { trackId, volume: pct }, () => {});
-    }, 400));
+    }, 400) });
     return true;
   }
 

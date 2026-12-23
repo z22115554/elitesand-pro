@@ -33,6 +33,7 @@ const STEPS = [
   ['--test', 'tests/beat-analysis-pcm-buffer.test.js', 'tests/beat-analysis-shutdown.test.js'],
   ['--test', 'tests/auto-sync-decode-buffer.test.js', 'tests/auto-sync-mv.test.js', 'tests/align-pack.test.js'],
   ['--test', 'tests/track-volume-debounce.test.js'],
+  ['--test', 'tests/track-volume-pending-reload.test.js'],
   ['--test', 'tests/playlist-marquee-layout.test.js'],
   ['--test', 'tests/controller-lyrics-upload-target.test.js'],
   ['--test', 'tests/playlist-rename-row.test.js'],
