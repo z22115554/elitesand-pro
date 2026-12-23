@@ -83,6 +83,7 @@ const STEPS = [
   ['tests/run-tests.js'],
   ['--test', 'tests/state-recovery-write-failure.test.js'],
   ['tests/p0-installer-media-loss.test.js'],
+  ['--test', 'tests/packaged-media-config-read.test.js'],
   ['tests/pin-first-setup.test.js'],
   ['tests/device-access.test.js'],
   ['tests/webgpu-separation-upload.test.js'],

@@ -15,7 +15,7 @@ const crypto = require('crypto');
 const { SHELL_HEALTH_KEY_ENV, SHELL_SERVER_LISTENING, verifyShellHealthProof } = require('../server/utils/shell-health-proof');
 const { execFileSync } = require('child_process');
 const { validateUpdatePlanShape, OFFICIAL_GITHUB_OWNER, OFFICIAL_GITHUB_REPOSITORY } = require('../server/services/update-policy');
-const { preparePackagedMediaStorage } = require('./packaged-media-storage');
+const { preparePackagedMediaStorage, readConfiguredMediaDir, MEDIA_CONFIG_READ_FAILED } = require('./packaged-media-storage');
 const { isOfficialLink } = require('../public/js/official-links');
 const { fallbackPortsFor } = require('../server/utils/port-candidates');
 const { packagedYtdlpName, bundledNodeName } = require('../server/utils/platform-binaries');
@@ -61,6 +61,13 @@ const OBS_BACK_LAUNCHER_FILES = Object.freeze({
 });
 const MEDIA_FOLDER_NAME = 'Elitesand Pro Media';
 const MEDIA_MARKER_NAME = '.elitesand-pro-media-root';
+const MEDIA_CONFIG_READ_HINTS = Object.freeze({
+  'zh-TW': '暫時無法讀取歌曲儲存位置的設定。為避免使用錯誤的資料夾，程式已停止。請確認磁碟可用後，再重新開啟 Elitesand Pro。',
+  en: 'Elitesand Pro could not read the song storage setting. The app stopped to avoid using the wrong folder. Make sure the drive is available, then reopen the app.',
+  ja: '曲の保存場所の設定を読み込めませんでした。誤ったフォルダーを使用しないよう、アプリを停止しました。ドライブが利用できることを確認してから、Elitesand Pro を開き直してください。',
+  ko: '곡 저장 위치 설정을 읽지 못했습니다. 잘못된 폴더를 사용하지 않도록 앱을 중지했습니다. 드라이브를 사용할 수 있는지 확인한 후 Elitesand Pro를 다시 열어 주세요.',
+  'zh-CN': '暂时无法读取歌曲存储位置的设置。为避免使用错误的文件夹，程序已停止。请确认磁盘可用后，再重新打开 Elitesand Pro。',
+});
 const MUTABLE_YTDLP_DIR_NAME = 'yt-dlp';
 const MUTABLE_YTDLP_STATE_NAME = 'runtime-state.json';
 
@@ -100,21 +107,9 @@ function hasFiles(directory, fsImpl = fs) {
   try { return fsImpl.readdirSync(directory).length > 0; } catch (_) { return false; }
 }
 
-function readConfiguredMediaDir(userDataPath, fsImpl = fs) {
-  try {
-    const file = path.join(path.resolve(userDataPath), 'data', 'media-storage.json');
-    const parsed = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
-    return typeof parsed?.mediaDir === 'string' && path.isAbsolute(parsed.mediaDir)
-      ? path.resolve(parsed.mediaDir)
-      : null;
-  } catch (_) {
-    return null;
-  }
-}
-
 function resolveMediaRuntime(userDataPath, { isPackaged = false, executablePath = '', fsImpl = fs, platform = process.platform } = {}) {
   const legacyDir = path.join(path.resolve(userDataPath), 'downloads');
-  const configuredDir = readConfiguredMediaDir(userDataPath, fsImpl);
+  const configuredDir = readConfiguredMediaDir(userDataPath, fsImpl, { failOnReadError: isPackaged });
   // A migration writes this setting for both the development shell and the
   // packaged app. Ignoring it in development made a successful move appear
   // to revert after relaunch, with every new import returning to userData.
@@ -1988,6 +1983,11 @@ function createElectronShell({
     throw new Error(`Elitesand Pro server did not become ready on port ${port} (${lastState})`);
   }
 
+  function mediaConfigReadHint(error) {
+    if (error?.code !== MEDIA_CONFIG_READ_FAILED) return null;
+    return MEDIA_CONFIG_READ_HINTS[resolveUpdateLocale(app.getLocale?.() || 'zh-TW')];
+  }
+
   async function handleUnexpectedServerExit(code) {
     if (!serverReady || isQuitting) return;
     serverReady = false;
@@ -2032,7 +2032,7 @@ function createElectronShell({
       dialog.showMessageBoxSync({
         type: 'error',
         title: 'Elitesand Pro 無法重新啟動',
-        message: `${error.message}\n\n請查看記錄後重新開啟程式。`,
+        message: mediaConfigReadHint(error) || `${error.message}\n\n請查看記錄後重新開啟程式。`,
         buttons: ['結束'],
         defaultId: 0,
         noLink: true,
@@ -2208,6 +2208,11 @@ function createElectronShell({
   }
 
   function showStartupError(error) {
+    const mediaReadHint = mediaConfigReadHint(error);
+    if (mediaReadHint) {
+      dialog.showErrorBox('Elitesand Pro', mediaReadHint);
+      return;
+    }
     if (/already occupied by another application/.test(error?.message || '')) {
       // 走到這裡代表預設 port 與所有備援都被別的程式占住（健康的 Elitesand 會被重用、
       // 自家孤兒會被回收、空 port 會被拿來用，都不會到這）。文案給一般使用者看，不提開發實例。

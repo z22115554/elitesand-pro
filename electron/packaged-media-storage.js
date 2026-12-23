@@ -8,6 +8,7 @@ const { safeRemove } = require('../server/utils/safe-remove');
 const MEDIA_FOLDER_NAME = 'Elitesand Pro Media';
 const MEDIA_MARKER_NAME = '.elitesand-pro-media-root';
 const RECOVERY_REFERENCE_NAME = 'media-preserve.ini';
+const MEDIA_CONFIG_READ_FAILED = 'MEDIA_STORAGE_CONFIG_READ_FAILED';
 
 function samePath(left, right) {
   const a = path.resolve(left);
@@ -26,10 +27,20 @@ function readIniPath(file, fsImpl = fs) {
   }
 }
 
-function readConfiguredMediaDir(userDataPath, fsImpl = fs) {
+function readConfiguredMediaDir(userDataPath, fsImpl = fs, { failOnReadError = false } = {}) {
+  const file = path.join(path.resolve(userDataPath), 'data', 'media-storage.json');
+  let raw;
   try {
-    const file = path.join(path.resolve(userDataPath), 'data', 'media-storage.json');
-    const parsed = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
+    raw = fsImpl.readFileSync(file, 'utf8');
+  } catch (error) {
+    // A temporarily unreadable packaged setting is not a fresh install.
+    if (failOnReadError && typeof error?.code === 'string' && error.code !== 'ENOENT') {
+      throw Object.assign(new Error(MEDIA_CONFIG_READ_FAILED), { code: MEDIA_CONFIG_READ_FAILED });
+    }
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
     return typeof parsed?.mediaDir === 'string' && path.isAbsolute(parsed.mediaDir)
       ? path.resolve(parsed.mediaDir)
       : null;
@@ -195,7 +206,7 @@ function preparePackagedMediaStorage({ userDataPath, executablePath, fsImpl = fs
   }
 
   if (platform === 'darwin') {
-    const configured = readConfiguredMediaDir(userDataPath, fsImpl);
+    const configured = readConfiguredMediaDir(userDataPath, fsImpl, { failOnReadError: true });
     // 使用者在面板自選的位置永遠優先；macOS 從來沒有「放在安裝資料夾內」的舊版本，
     // 不需要 Windows 那套搬移流程。
     if (configured) return { mediaDir: configured, action: 'kept-configured' };
@@ -206,7 +217,7 @@ function preparePackagedMediaStorage({ userDataPath, executablePath, fsImpl = fs
   }
 
   const vulnerableMediaDir = getVulnerableInstallMediaDir(executablePath);
-  const configuredMediaDir = readConfiguredMediaDir(userDataPath, fsImpl);
+  const configuredMediaDir = readConfiguredMediaDir(userDataPath, fsImpl, { failOnReadError: true });
   const recoveryMediaDir = readRecoveryMediaDir(userDataPath, fsImpl);
 
   // Fresh installs keep large, unbounded media on the same parent location as
@@ -293,6 +304,7 @@ module.exports = {
   MEDIA_FOLDER_NAME,
   MEDIA_MARKER_NAME,
   RECOVERY_REFERENCE_NAME,
+  MEDIA_CONFIG_READ_FAILED,
   samePath,
   readConfiguredMediaDir,
   readRecoveryMediaDir,
