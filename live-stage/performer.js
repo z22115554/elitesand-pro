@@ -16,21 +16,28 @@
   // untouched. The HD launcher shares the same test before resizing VTS.
   function createAlignmentMask() {
     let cells = new Uint8Array(0), queue = new Uint32Array(0);
+    const out = { cells, w: 0, h: 0, total: 0, kept: 0, ignoredCorners: 0, uncertain: false, lowerOverlay: 0, overlayBottom: 0 };
     return function classify(data, width, height, step, threshold) {
       const w = Math.ceil(width / step), h = Math.ceil(height / step);
       const size = w * h;
       if (cells.length < size) {
         cells = new Uint8Array(size);
         queue = new Uint32Array(size);
+        out.cells = cells;
       }
       let total = 0;
       for (let y = 0, i = 0; y < height; y += step) {
+        const rowBase = y * width;
         for (let x = 0; x < width; x += step, i++) {
-          cells[i] = data[4 * (y * width + x) + 3] >= threshold ? 1 : 0;
-          total += cells[i];
+          const hit = data[4 * (rowBase + x) + 3] >= threshold ? 1 : 0;
+          cells[i] = hit;
+          total += hit;
         }
       }
       let ignoredCorners = 0, kept = total, tallest = 0, runnerUp = 0, lowerOverlay = 0, overlayBottom = 0;
+      const wMax = w - 1, hMax = h - 1;
+      const cornerLeft = w * .40, cornerRight = w * .60, cornerTop = h * .30, cornerBot = h * .70;
+      const lowTall = h * .50, lowTop = h * .67, lowBot = h * .80, lowMinH = h * .09, lowMaxH = h * .29, lowMaxW = w * .48;
       // Eight neighbours keep diagonal strands, shoes and props attached.
       // A tall body is visited before isolated objects along the bottom.
       for (let i = 0; i < size; i++) {
@@ -40,21 +47,26 @@
         queue[0] = i;
         for (let k = 0; k < end; k++) {
           const a = queue[k], x = a % w, y = (a - x) / w;
-          l = Math.min(l, x); r = Math.max(r, x);
-          top = Math.min(top, y); bottom = Math.max(bottom, y);
-          for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) {
-            const last = j * w + Math.min(w - 1, x + 1);
-            for (let n = j * w + Math.max(0, x - 1); n <= last; n++) {
+          if (x < l) l = x;
+          if (x > r) r = x;
+          if (y < top) top = y;
+          if (y > bottom) bottom = y;
+          const y0 = y > 0 ? y - 1 : 0, y1 = y < hMax ? y + 1 : hMax;
+          const x0 = x > 0 ? x - 1 : 0, x1 = x < wMax ? x + 1 : wMax;
+          for (let j = y0; j <= y1; j++) {
+            const jw = j * w, last = jw + x1;
+            for (let n = jw + x0; n <= last; n++) {
               if (cells[n] !== 1) continue;
               cells[n] = 2;
               queue[end++] = n;
             }
           }
         }
-        const corner = (r < w * .40 || l >= w * .60) && (bottom < h * .30 || top >= h * .70);
-        const low = tallest >= h * .50 && top >= h * .67 && bottom >= h * .80 &&
-          bottom - top + 1 >= h * .09 && bottom - top + 1 <= h * .29 && r - l + 1 <= w * .48 &&
-          end >= Math.max(6, kept * .005);
+        const corner = (r < cornerLeft || l >= cornerRight) && (bottom < cornerTop || top >= cornerBot);
+        const span = bottom - top + 1;
+        const low = tallest >= lowTall && top >= lowTop && bottom >= lowBot &&
+          span >= lowMinH && span <= lowMaxH && r - l + 1 <= lowMaxW &&
+          end >= (kept * .005 > 6 ? kept * .005 : 6);
         if (corner || low) {
           if (low && end > lowerOverlay) {
             lowerOverlay = end;
@@ -64,13 +76,19 @@
           kept -= end;
           ignoredCorners++;
         } else {
-          const span = bottom + 1 - top;
           if (span > tallest) { runnerUp = tallest; tallest = span; }
-          else runnerUp = Math.max(runnerUp, span);
+          else if (span > runnerUp) runnerUp = span;
         }
       }
-      const uncertain = total > 0 && (!kept || runnerUp > .48 * h && runnerUp > tallest * .78);
-      return { cells, w, h, total, kept, ignoredCorners, uncertain, lowerOverlay, overlayBottom };
+      out.w = w;
+      out.h = h;
+      out.total = total;
+      out.kept = kept;
+      out.ignoredCorners = ignoredCorners;
+      out.uncertain = total > 0 && (!kept || runnerUp > .48 * h && runnerUp > tallest * .78);
+      out.lowerOverlay = lowerOverlay;
+      out.overlayBottom = overlayBottom;
+      return out;
     };
   }
   if (typeof window === 'undefined' && typeof module === 'object') {
@@ -133,6 +151,48 @@
   let lockedHeight = 0, changedAt = 0, wasClipped = false;
   let baseline = null, override = null, anchor = 'auto', dimensions = '';
   let ignoredCorners = 0, uncertain = false, separateFeet = null, heldFeet = false, autoHead = false;
+  const alignedOut = { found: false, footU: 0.5, footV: 0.99, topV: 0.02, faceU: 0.5, heightFrac: 0.97 };
+  const heldOut = { found: false, footU: 0.5, footV: 0.99, topV: 0.02, faceU: 0.5, heightFrac: 0.97 };
+  const measureOut = { found: false, footU: 0.5, footV: 0.99, topV: 0.02, faceU: 0.5, heightFrac: 0.97 };
+  const emptyBounds = { found: false };
+  const placeholderBounds = { found: true, placeholder: true, footU: .5, faceU: .5, topV: 0, footV: 1, heightFrac: 1 };
+  const lastGridAlpha = new Uint8Array(SCAN_SIZE * SCAN_SIZE);
+  let lastGridValid = false, lastGridKey = '', lastGridAlphaStatus = 'opaque';
+  const frameWDesc = { value: 0 }, frameHDesc = { value: 0 };
+  const frameSizeDescs = { width: frameWDesc, height: frameHDesc };
+  let lastLabelKey = '';
+  function copyBounds(dst, src) {
+    dst.found = src.found;
+    if (src.found) {
+      dst.footU = src.footU;
+      dst.footV = src.footV;
+      dst.topV = src.topV;
+      dst.faceU = src.faceU;
+      dst.heightFrac = src.heightFrac;
+    }
+    if (src.placeholder) dst.placeholder = true;
+    else if ('placeholder' in dst) delete dst.placeholder;
+    return dst;
+  }
+  function stepSmooth(cur, target, alpha) {
+    return Math.abs(target - cur) < DEADBAND ? cur : cur + (target - cur) * alpha;
+  }
+  function centerOf(data, cells, y0, y1) {
+    let sum = 0;
+    let weight = 0;
+    for (let y = y0; y <= y1; y++) {
+      const rowOff = y * SCAN_SIZE * 4;
+      const cellOff = y * SCAN_SIZE;
+      for (let x = 0; x < SCAN_SIZE; x++) {
+        const a = data[rowOff + x * 4 + 3];
+        if (cells ? cells[cellOff + x] : a >= EDGE_ALPHA) {
+          sum += (x + 0.5) * a;
+          weight += a;
+        }
+      }
+    }
+    return weight > 0 ? (sum / weight) / SCAN_SIZE : 0.5;
+  }
   // Automatic floor calibration never replaces a manual lock. Sample only
   // when a new GPU grid arrives, not once per render of the same frame.
   let plant = null;
@@ -156,8 +216,20 @@
       const a = plant.heights;
       a.push(b.heightFrac);
       if (a.length < 5) return;
-      if (Math.max(...a) - Math.min(...a) > .045) { a.shift(); return; }
-      plant.height = a.sort((x,y) => x-y)[2];
+      let minV = a[0], maxV = a[0];
+      for (let i = 1; i < a.length; i++) {
+        if (a[i] < minV) minV = a[i];
+        if (a[i] > maxV) maxV = a[i];
+      }
+      if (maxV - minV > .045) { a.shift(); return; }
+      // Insertion sort 5 elements in place to avoid comparator allocation.
+      for (let i = 1; i < 5; i++) {
+        const key = a[i];
+        let j = i - 1;
+        while (j >= 0 && a[j] > key) { a[j + 1] = a[j]; j--; }
+        a[j + 1] = key;
+      }
+      plant.height = a[2];
       plant.foot = b.footV;
       changedAt = 0;
     }
@@ -174,20 +246,22 @@
     ignoredCorners = 0;
     uncertain = false;
     changedAt = lockedHeight = 0;
+    lastGridValid = false;
+    lastGridKey = '';
   }
   function headAnchor() {
     return anchor === 'head' || (anchor === 'auto' && autoHead);
   }
   function alignedBounds(b) {
     if (!override && !headAnchor()) return b;
-    const out = { ...b };
+    copyBounds(alignedOut, b);
     if (override) {
-      out.topV = override.topV;
-      out.footV = override.footV;
-      out.footU = override.centerU;
-      out.heightFrac = out.footV - out.topV;
-    } else if (headAnchor()) out.footU = out.faceU;
-    return out;
+      alignedOut.topV = override.topV;
+      alignedOut.footV = override.footV;
+      alignedOut.footU = override.centerU;
+      alignedOut.heightFrac = alignedOut.footV - alignedOut.topV;
+    } else if (headAnchor()) alignedOut.footU = alignedOut.faceU;
+    return alignedOut;
   }
   function calibrationState() {
     const s = state.smooth.valid ? state.smooth : state.bounds;
@@ -216,7 +290,7 @@
     override = manual;
     anchor = next;
     lockedHeight = changedAt = 0;
-    state.bounds = alignedBounds(baseline);
+    copyBounds(state.bounds, alignedBounds(baseline));
     calibrate(state.bounds, performance.now());
     applyBoundsToPlayer(0, true);
     requestLiveRepaint();
@@ -239,24 +313,27 @@
     if (!count) { separateFeet = null; return b; }
     const core = sum / count;
     if (mask.lowerOverlay) {
-      separateFeet = { core, count, low, b, time: now, area: mask.lowerOverlay, bottom: mask.overlayBottom };
+      separateFeet = { core, count, low, footU: b.footU, footV: b.footV, topV: b.topV, time: now, area: mask.lowerOverlay, bottom: mask.overlayBottom };
       return b;
     }
     const ref = separateFeet;
     // A zoom, new pose or source change must not inherit stale measurements.
     if (now - ref.time > 12000 || Math.abs(core - ref.core) > 1.5 ||
         Math.abs(count - ref.count) > Math.max(6, ref.count * .12) ||
-        Math.abs(b.topV - ref.b.topV) > .04 || b.footV < ref.b.footV - .015) {
+        Math.abs(b.topV - ref.topV) > .04 || b.footV < ref.footV - .015) {
       separateFeet = null;
       return b;
     }
     // No overlap with the bottom 5% used to measure the feet. In this
     // case follow the real shoes, including the user's distance to camera.
-    if (Math.min(b.footV, ref.b.footV) >= ref.bottom + .05) return b;
+    if (Math.min(b.footV, ref.footV) >= ref.bottom + .05) return b;
     if (low - ref.low < Math.max(3, ref.area * .12)) return b;
     heldFeet = true;
-    return { ...b, footU: ref.b.footU, footV: ref.b.footV,
-      heightFrac: Math.max(.16, ref.b.footV - b.topV) };
+    copyBounds(heldOut, b);
+    heldOut.footU = ref.footU;
+    heldOut.footV = ref.footV;
+    heldOut.heightFrac = Math.max(.16, ref.footV - b.topV);
+    return heldOut;
   }
   function measureSpout(data, width, height) {
     const key = width + 'x' + height;
@@ -269,13 +346,15 @@
     heldFeet = false;
     ignoredCorners = result.ignoredCorners;
     uncertain = result.uncertain;
-    if (!result.total) return {found:false};
+    if (!result.total) return emptyBounds;
     if (!uncertain) {
       if (baseline?.placeholder && !override) {
         lockedHeight = 0;
         state.smooth.valid = false;
       }
-      baseline = trackLowerOverlap(measure(data, result.cells), result);
+      const measured = trackLowerOverlap(measure(data, result.cells), result);
+      if (!baseline || baseline === placeholderBounds) baseline = copyBounds({}, measured);
+      else copyBounds(baseline, measured);
       sampleFloor(baseline);
       // Avoid switching reference back and forth when face tracking makes
       // the last row of the shoes repeatedly cross the capture boundary.
@@ -283,7 +362,7 @@
       else if (baseline.footV <= .96) autoHead = false;
     }
     // A corner logo alone must never be treated as a very short performer.
-    baseline ||= {found:true, placeholder:true, footU:.5, faceU:.5, topV:0, footV:1, heightFrac:1};
+    baseline ||= placeholderBounds;
     return alignedBounds(baseline);
   }
   function calibrate(b, now) {
@@ -306,10 +385,24 @@
   function scanPacket(bytes, width, height, fullW=width, fullH=height) {
     if (width === SCAN_SIZE && height === SCAN_SIZE) {
       // Native DX11 has already sampled these exact texels.
-      alphaStatus = 'opaque';
-      for (let i=3;i<bytes.length;i+=4) {
-        if (bytes[i]<32) {alphaStatus='transparent';break}
+      const key = fullW + 'x' + fullH;
+      const canReuse = lastGridValid && lastGridKey === key && baseline && (!plant || !!plant.height);
+      let same = canReuse;
+      let status = 'opaque';
+      const nCells = SCAN_SIZE * SCAN_SIZE;
+      for (let i = 0, aIdx = 3; i < nCells; i++, aIdx += 4) {
+        const a = bytes[aIdx];
+        if (a < 32) status = 'transparent';
+        if (same && a !== lastGridAlpha[i]) same = false;
+        if (!same) lastGridAlpha[i] = a;
       }
+      alphaStatus = status;
+      if (same && status === lastGridAlphaStatus) {
+        return alignedBounds(baseline);
+      }
+      lastGridValid = true;
+      lastGridKey = key;
+      lastGridAlphaStatus = status;
       return measureSpout(bytes, fullW, fullH);
     }
     let transparent = 0;
@@ -322,6 +415,7 @@
       }
     }
     alphaStatus = transparent ? 'transparent' : 'opaque';
+    lastGridValid = false;
     return measureSpout(sample, fullW, fullH);
   }
 
@@ -342,43 +436,30 @@
     let bottom = -1;
     for (let y = 0; y < SCAN_SIZE; y++) {
       const rowOff = y * SCAN_SIZE * 4;
+      const cellOff = y * SCAN_SIZE;
       for (let x = 0; x < SCAN_SIZE; x++) {
-        if (cells ? cells[y * SCAN_SIZE + x] : data[rowOff + x * 4 + 3] >= EDGE_ALPHA) {
+        if (cells ? cells[cellOff + x] : data[rowOff + x * 4 + 3] >= EDGE_ALPHA) {
           if (y < top) top = y;
           bottom = y;
           break;
         }
       }
     }
-    if (bottom < top) return { found: false };
+    if (bottom < top) return emptyBounds;
 
     const spanRows = bottom - top + 1;
     const footBand = Math.max(2, Math.ceil(spanRows * 0.05));
     const footStart = Math.max(top, bottom - footBand + 1);
     const faceEnd = Math.min(bottom, top + Math.max(2, Math.floor(spanRows * 0.28)));
 
-    const centerOf = (y0, y1) => {
-      let sum = 0;
-      let weight = 0;
-      for (let y = y0; y <= y1; y++) {
-        const rowOff = y * SCAN_SIZE * 4;
-        for (let x = 0; x < SCAN_SIZE; x++) {
-          const a = data[rowOff + x * 4 + 3];
-          if (cells ? cells[y * SCAN_SIZE + x] : a >= EDGE_ALPHA) {
-            sum += (x + 0.5) * a;
-            weight += a;
-          }
-        }
-      }
-      return weight > 0 ? (sum / weight) / SCAN_SIZE : 0.5;
-    };
-
-    const footU = centerOf(footStart, bottom);
-    const faceU = centerOf(top, faceEnd);
-    const topV = top / SCAN_SIZE;
-    const footV = (bottom + 1) / SCAN_SIZE;
-    const heightFrac = Math.max(0.16, footV - topV);
-    return { found: true, footU, footV, topV, faceU, heightFrac };
+    measureOut.found = true;
+    measureOut.footU = centerOf(data, cells, footStart, bottom);
+    measureOut.faceU = centerOf(data, cells, top, faceEnd);
+    measureOut.topV = top / SCAN_SIZE;
+    measureOut.footV = (bottom + 1) / SCAN_SIZE;
+    measureOut.heightFrac = Math.max(0.16, measureOut.footV - measureOut.topV);
+    if ('placeholder' in measureOut) delete measureOut.placeholder;
+    return measureOut;
   }
 
   function applyBoundsToPlayer(dt, immediate = false) {
@@ -392,13 +473,12 @@
       s.footV = b.footV;
       s.topV = b.topV;
       s.faceU = b.faceU;
-    } else {
+    } else if (s.footU !== b.footU || s.footV !== b.footV || s.topV !== b.topV || s.faceU !== b.faceU) {
       const alpha = 1 - Math.exp(-Math.max(0.016, dt) / FOLLOW_TAU);
-      const step = (cur, target) => Math.abs(target - cur) < DEADBAND ? cur : cur + (target - cur) * alpha;
-      s.footU = step(s.footU, b.footU);
-      s.footV = step(s.footV, b.footV);
-      s.topV = step(s.topV, b.topV);
-      s.faceU = step(s.faceU, b.faceU);
+      s.footU = stepSmooth(s.footU, b.footU, alpha);
+      s.footV = stepSmooth(s.footV, b.footV, alpha);
+      s.topV = stepSmooth(s.topV, b.topV, alpha);
+      s.faceU = stepSmooth(s.faceU, b.faceU, alpha);
     }
 
     // Lock scale to the first live silhouette. Follow resting feet, never pump zoom with a nod.
@@ -418,10 +498,12 @@
     const aspect = state.srcW / Math.max(1, state.srcH);
     const planeW = planeH * aspect;
     // Plant feet cleanly at world (0, 0, 0) and top of head at y = TARGET_HEIGHT_M (2.01m)
+    const sx = planeW / BASE_PLANE_W;
+    const sy = planeH / BASE_PLANE_H;
     const posX = (0.5 - s.footU) * planeW;
     const posY = (s.footV - 0.5) * planeH;
-    player.scale.set(planeW / BASE_PLANE_W, planeH / BASE_PLANE_H, 1);
-    player.position.set(posX, posY, 0);
+    if (player.scale.x !== sx || player.scale.y !== sy) player.scale.set(sx, sy, 1);
+    if (player.position.x !== posX || player.position.y !== posY) player.position.set(posX, posY, 0);
   }
 
   function swapPlayerTexture(tex) {
@@ -448,9 +530,11 @@
     generation++;
     clearTimeout(retryTimer);
     clearTimeout(staleTimer);
+    staleTimer = 0;
     lockedHeight = lastFrameAt = received = rejected = 0;
     spoutStatus = 'idle';
     sender = alphaStatus = '';
+    lastLabelKey = '';
     matte=null;
     state.lastScanAt = -1;
     if (state.ws) {
@@ -501,7 +585,8 @@
       }
       workCtx.putImageData(imgData, 0, 0);
     }
-    return { w, h };
+    state.srcW = w;
+    state.srcH = h;
   }
 
   function bindStaticImage(img, label = '自訂透明立繪', mode = 'image') {
@@ -518,7 +603,7 @@
     swapPlayerTexture(tex);
     const scanned = scanAlphaSource(img, srcW, srcH);
     if (scanned && scanned.found) {
-      state.bounds = scanned;
+      copyBounds(state.bounds, scanned);
       applyBoundsToPlayer(0, true);
     }
     return getState();
@@ -542,9 +627,14 @@
       const img = state.defaultTex.image;
       const scanned = scanAlphaSource(img, state.srcW, state.srcH);
       if (scanned && scanned.found) {
-        state.bounds = scanned;
+        copyBounds(state.bounds, scanned);
         applyBoundsToPlayer(0, true);
       }
+    } else if (state.liveTex) {
+      const old = state.liveTex;
+      state.liveTex = null;
+      if (typeof player !== 'undefined' && player?.material?.map === old) player.material.map = null;
+      old.dispose();
     }
     return getState();
   }
@@ -568,10 +658,15 @@
     v.loop = true;
     v.playsInline = true;
     v.src = URL.createObjectURL(file);
-    await new Promise((resolve, reject) => {
-      v.onloadeddata = resolve;
-      v.onerror = () => reject(new Error('無法解碼影片檔案'));
-    });
+    try {
+      await new Promise((resolve, reject) => {
+        v.onloadeddata = resolve;
+        v.onerror = () => reject(new Error('無法解碼影片檔案'));
+      });
+    } catch (err) {
+      URL.revokeObjectURL(v.src);
+      throw err;
+    }
     await v.play().catch(() => {});
     if (token !== generation) { v.pause(); URL.revokeObjectURL(v.src); return getState(); }
     state.mode = 'video';
@@ -586,7 +681,7 @@
     swapPlayerTexture(tex);
     const scanned = scanAlphaSource(v, state.srcW, state.srcH);
     if (scanned && scanned.found) {
-      state.bounds = scanned;
+      copyBounds(state.bounds, scanned);
       applyBoundsToPlayer(0, true);
     }
     return getState();
@@ -627,7 +722,7 @@
     swapPlayerTexture(tex);
     const scanned = scanAlphaSource(workCanvas, state.srcW, state.srcH);
     if (scanned && scanned.found) {
-      state.bounds = scanned;
+      copyBounds(state.bounds, scanned);
       applyBoundsToPlayer(0, true);
     }
     return getState();
@@ -782,8 +877,16 @@
       window.StageGpu.receive(false);
       drain();
       // Release the old context's texture before Three rebuilds its state.
-      if(state.liveTex?.userData?.stageGPU&&state.defaultTex)swapPlayerTexture(state.defaultTex);
+      if(state.liveTex?.userData?.stageGPU){
+        if(state.defaultTex)swapPlayerTexture(state.defaultTex);
+        else{
+          const old=state.liveTex;state.liveTex=null;
+          if(typeof player!=='undefined'&&player?.material?.map===old)player.material.map=null;
+          old.dispose();
+        }
+      }
       clearTimeout(staleTimer);
+      staleTimer = 0;
       state.ready=false;
       state.spoutFps=0;
       state.label='GPU 畫面中斷，等候恢復';
@@ -825,12 +928,12 @@
       const m=event.data;
       if(event.source!==window||event.origin!==location.origin||m?.type!=='elitesand-gpu-frame')return;
       if(!m.frame||!(m.frame instanceof VideoFrame))return;
-      if(lost||pipe.readyState!==1){m.frame.close();return}
+      const fw=m.frame.displayWidth,fh=m.frame.displayHeight;
+      if(lost||pipe.readyState!==1||!fw||!fh){m.frame.close();return}
       // A 60 Hz desk can catch up after a single missed interval. Avoid
       // retaining a third large texture or a previous resolution.
-      const limit = m.frame.displayWidth*m.frame.displayHeight <= 5000000 ? 3 : 2;
-      if(queue.length && (queue[0].frame.displayWidth!==m.frame.displayWidth ||
-         queue[0].frame.displayHeight!==m.frame.displayHeight)) drain();
+      const limit = fw*fh <= 5000000 ? 3 : 2;
+      if(queue.length && (queue[0].frame.displayWidth!==fw || queue[0].frame.displayHeight!==fh)) drain();
       if(queue.length>=limit){
         gpuDropped++;
         const old=queue.shift();
@@ -857,30 +960,47 @@
   function gpuInput(frame,meta){
     const w=frame.displayWidth,h=frame.displayHeight;
     if(!w||!h||w>8192||h>9216||w*h>33554432){frame.close();return null}
+    let scanned=false;
     if(meta.grid?.byteLength===SCAN_SIZE*SCAN_SIZE*4){
       const bytes=new Uint8Array(meta.grid.buffer||meta.grid,meta.grid.byteOffset||0,meta.grid.byteLength);
       gpuBounds=scanPacket(bytes,SCAN_SIZE,SCAN_SIZE,w,h);
+      scanned=true;
     }
     if(!gpuBounds?.found){frame.close();return null}
     sourceWidth=w;sourceLeft=0;
     matte=meta.matte?[meta.matte>>16&255,meta.matte>>8&255,meta.matte&255]:null;
     packets++;gpuSeq=meta.seq;
     // This project's Three revision uses width/height to allocate its texture.
-    if(!frame.width)Object.defineProperties(frame,{width:{value:w},height:{value:h}});
+    if(!frame.width){
+      frameWDesc.value=w;frameHDesc.value=h;
+      Object.defineProperties(frame,frameSizeDescs);
+    }
     if(!state.ready||w!==state.srcW||h!==state.srcH||!state.liveTex?.userData?.stageGPU){
-      const tex=new THREE.Texture(frame);
-      tex.userData.stageGPU=true;
-      tex.colorSpace=THREE.NoColorSpace;
-      tex.minFilter=tex.magFilter=THREE.LinearFilter;
-      tex.generateMipmaps=false;tex.flipY=true;
-      tex.addEventListener('dispose',()=>tex.image?.close());
-      state.srcW=w;state.srcH=h;
-      swapPlayerTexture(tex);
+      let tex;
+      try{
+        tex=new THREE.Texture(frame);
+        tex.userData.stageGPU=true;
+        tex.colorSpace=THREE.NoColorSpace;
+        tex.minFilter=tex.magFilter=THREE.LinearFilter;
+        tex.generateMipmaps=false;tex.flipY=true;
+        tex.addEventListener('dispose',()=>{
+          const img=tex.image;
+          if(img){tex.image=null;try{img.close()}catch{}}
+        });
+        state.srcW=w;state.srcH=h;
+        swapPlayerTexture(tex);
+      }catch(err){
+        if(tex?.image){tex.image=null;tex.dispose()}
+        try{frame.close()}catch{}
+        throw err;
+      }
       lockedHeight=0;state.smooth.valid=false;spoutFpsTimer=performance.now();spoutFrameCounter=0;
     }else{
-      const old=state.liveTex.image;state.liveTex.image=frame;old?.close();
+      const old=state.liveTex.image;
+      state.liveTex.image=frame;
+      if(old&&old!==frame){try{old.close()}catch{}}
     }
-    return alignedBounds(baseline);
+    return scanned?gpuBounds:alignedBounds(baseline);
   }
   function openTransport(url) {
     if(window.StageGpu && url==='ws://127.0.0.1:17420/') {gpuBounds=null;gpuSeq=0;return openGpuTransport()}
@@ -916,6 +1036,7 @@
     let delay = 400;
     function standby(status, label) {
       clearTimeout(staleTimer);
+      staleTimer = 0;
       if (state.liveTex !== state.defaultTex) restoreDefault();
       state.mode = 'spout';
       state.label = label;
@@ -935,6 +1056,13 @@
       const ws = state.ws = openTransport(addr.href);
       const current = () => state.ws === ws && token === generation;
       let ack = false;
+      const onStale = () => {
+        staleTimer = 0;
+        if (!current()) return;
+        const remain = 1500 - (performance.now() - lastFrameAt);
+        if (remain > 0) { staleTimer = setTimeout(onStale, remain); return; }
+        standby('stalled','影格中斷，等候角色恢復');
+      };
       ws.binaryType = 'arraybuffer';
       ws.onopen = () => {
         if (!current()) return;
@@ -943,7 +1071,10 @@
         standby('waiting','橋接已連線，等候 VTS 影格');
       };
       ws.onmessage = ({data,corrected,native}) => {
-        if (!current()) return;
+        if (!current()) {
+          if (native && data && typeof data.close === 'function') { try { data.close(); } catch {} }
+          return;
+        }
         if (typeof data === 'string') {
           try {
             const msg = JSON.parse(data);
@@ -1000,11 +1131,16 @@
           } else state.liveTex.image.data = bytes;
           }
           calibrate(b,now);
-          state.bounds = b;
+          copyBounds(state.bounds, b);
           state.liveTex.needsUpdate = true;
           state.ready = true;
           lastFrameAt = now;
-          state.label = (sender || 'Spout2') + (alphaStatus === 'opaque' ? ' · 無透明背景' : b.footV >= 0.999 ? ' · 下緣裁切' : ' · 已收到角色');
+          const clipped = b.footV >= 0.999;
+          const labelKey = sender + '|' + alphaStatus + '|' + (clipped ? 1 : 0);
+          if (lastLabelKey !== labelKey) {
+            lastLabelKey = labelKey;
+            state.label = (sender || 'Spout2') + (alphaStatus === 'opaque' ? ' · 無透明背景' : clipped ? ' · 下緣裁切' : ' · 已收到角色');
+          }
           spoutStatus = 'live';
           received++;
           spoutFrameCounter++;
@@ -1013,10 +1149,7 @@
             spoutFrameCounter = 0;
             spoutFpsTimer = now;
           }
-          clearTimeout(staleTimer);
-          staleTimer = setTimeout(() => {
-            if (current()) standby('stalled','影格中斷，等候角色恢復');
-          },1500);
+          if (!staleTimer) staleTimer = setTimeout(onStale, 1500);
           requestLiveRepaint();
         } finally {
           if (ack && ws.readyState === WebSocket.OPEN) ws.send('ack');
@@ -1039,9 +1172,7 @@
     const dt = state.lastTickAt < 0 ? 0.033 : Math.min(0.2, Math.max(0.001, nowSec - state.lastTickAt));
     state.lastTickAt = nowSec;
     if (state.mode === 'camera' && state.videoEl && state.videoEl.readyState >= 2) {
-      const { w, h } = applyChromaKeyToWorkCanvas(state.videoEl);
-      state.srcW = w;
-      state.srcH = h;
+      applyChromaKeyToWorkCanvas(state.videoEl);
       if (state.liveTex) state.liveTex.needsUpdate = true;
       requestLiveRepaint();
     }
@@ -1054,7 +1185,7 @@
       state.lastScanAt = nowSec;
       const src = state.mode === 'video' ? state.videoEl : workCanvas;
       const scanned = scanAlphaSource(src, state.srcW, state.srcH);
-      if (scanned && scanned.found) state.bounds = scanned;
+      if (scanned && scanned.found) copyBounds(state.bounds, scanned);
     }
     if (state.ready && state.bounds.found) {
       applyBoundsToPlayer(dt, false);
@@ -1069,7 +1200,7 @@
     state.srcH = img.naturalHeight || img.height || 1279;
     const scanned = scanAlphaSource(img, state.srcW, state.srcH);
     if (scanned && scanned.found) {
-      state.bounds = scanned;
+      copyBounds(state.bounds, scanned);
       applyBoundsToPlayer(0, true);
     }
     state.ready = true;

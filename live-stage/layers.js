@@ -115,7 +115,14 @@ function makeAux(t,poses,monitor=true,needsB=true){
  const wantQuad=layers.preview==='quad';
  if(program60){
    if(layers.auxPG!=='me'&&!(needsB&&layers.auxPV==='me')&&!(monitor&&(wantQuad||layers.preview==='me')))return
- }else if(!wantQuad&&![layers.auxPV,layers.auxPG,layers.preview,...layers.fx.filter((l,i)=>i<4&&(l.value||l.fade||layers.next[i+1])).map(l=>l.src)].includes('me'))return;
+ }else if(!wantQuad&&layers.auxPV!=='me'&&layers.auxPG!=='me'&&layers.preview!=='me'){
+   let used=false;
+   for(let i=0;i<4&&i<layers.fx.length;i++){
+     const l=layers.fx[i];
+     if((l.value||l.fade||layers.next[i+1])&&l.src==='me'){used=true;break}
+   }
+   if(!used)return
+ }
  c.fillStyle='#030306';c.fillRect(0,0,W,H);
  const show=(i,x,y,w,h,alpha=1)=>{
    const p=poses[src[i]]||poses[0];feedCamera(t,p,auxFeed);
@@ -146,10 +153,13 @@ function makeAux(t,poses,monitor=true,needsB=true){
 }
 function routeSubmix(t,poses,monitor=true,needsB=true,keepProgram=false){
  makeAux(t,poses,monitor,needsB);
- for(const [out,mode] of [[A,layers.auxPG],[B,layers.auxPV]]){
-    if(out===A&&keepProgram||out===B&&!needsB)continue;
-    if(mode==='me')blit(out,auxBus.canvas);
-    if(mode==='still'&&hasStill)blit(out,stillBus.canvas)
+ if(!keepProgram){
+   if(layers.auxPG==='me')blit(A,auxBus.canvas);
+   else if(layers.auxPG==='still'&&hasStill)blit(A,stillBus.canvas)
+ }
+ if(needsB){
+   if(layers.auxPV==='me')blit(B,auxBus.canvas);
+   else if(layers.auxPV==='still'&&hasStill)blit(B,stillBus.canvas)
  }
 }
 let snapPreview,previewShot,previewPlan;
@@ -185,24 +195,45 @@ function drawPreview(t,poses,pgm,next){
 }
 // External pop-out PVW & second-screen Multiview monitors
 const extMonitors={pvw:null,mv:null};
+const monitorDom={pvName:null,pgName:null,pvMode:null};
+const tallyDom={key1:null,layerToggle:null,layerInfo:null,layerWork:null,slots:[],pvws:[],airs:[],tabs:[],ties:[],lastTitle:'',lastInfo:'',lastKey1:'',lastAir:[]};
+function activeMonitor(key){
+ const m=extMonitors[key];
+ if(!m)return null;
+ if(m.win.closed){extMonitors[key]=null;return null}
+ return m
+}
+function cachedMonitorEl(prop,id){
+ const cur=monitorDom[prop];
+ if(cur&&cur.isConnected!==false)return cur;
+ return monitorDom[prop]=$(id)
+}
 // The detached monitor documents share the desk's language, not its DOM.
 // Update labels in place so a language change preserves the live canvases.
 const monitorText=s=>window.StageLocale?.t(s)??s;
 function labelMonitor(m){
  if(!m||m.win.closed)return;
  const doc=m.win.document;
- doc.documentElement.lang=window.StageLocale?.current()||'zh-TW';
- doc.title=monitorText(m.cams?'聲嶼 Live Stage · 獨立多畫面監看（第二螢幕）':'聲嶼 Live Stage · 獨立 PVW 監看');
+ const lang=window.StageLocale?.current()||'zh-TW';
+ if(doc.documentElement.lang!==lang)doc.documentElement.lang=lang;
+ const title=monitorText(m.cams?'聲嶼 Live Stage · 獨立多畫面監看（第二螢幕）':'聲嶼 Live Stage · 獨立 PVW 監看');
+ if(doc.title!==title)doc.title=title;
  if(!m.cams)return;
- doc.querySelector('.bar span').textContent=monitorText('點機位送 PVW · Shift + 點機位直接切 PGM');
- doc.getElementById('mvModeStd').textContent=monitorText('標準全覽');
- doc.getElementById('mvModeCams').textContent=monitorText('純多機牆 ('+m.count+' 機最大)');
- doc.getElementById('mvModeBig').textContent=monitorText('PVW / PGM 雙大監看');
- for(const [i,tile] of m.cams.entries())monitorCamera(tile,rigs[i]);
+ const barSpan=doc.querySelector('.bar span'),hint=monitorText('點機位送 PVW · Shift + 點機位直接切 PGM');
+ if(barSpan&&barSpan.textContent!==hint)barSpan.textContent=hint;
+ const std=doc.getElementById('mvModeStd'),stdText=monitorText('標準全覽');
+ if(std&&std.textContent!==stdText)std.textContent=stdText;
+ const cams=doc.getElementById('mvModeCams'),camsText=monitorText('純多機牆 ('+m.count+' 機最大)');
+ if(cams&&cams.textContent!==camsText)cams.textContent=camsText;
+ const big=doc.getElementById('mvModeBig'),bigText=monitorText('PVW / PGM 雙大監看');
+ if(big&&big.textContent!==bigText)big.textContent=bigText;
+ for(let i=0;i<m.cams.length;i++)monitorCamera(m.cams[i],rigs[i],lang);
 }
-function monitorCamera(tile,rig){
- const name=rig?.name||'';
- const shown=rig?.customName?name:monitorText(name);
+function monitorCamera(tile,rig,lang=window.StageLocale?.current()||'zh-TW'){
+ const raw=rig?.name||'',custom=!!rig?.customName;
+ if(tile.lastRaw===raw&&tile.lastCustom===custom&&tile.lastLang===lang)return;
+ tile.lastRaw=raw;tile.lastCustom=custom;tile.lastLang=lang;
+ const shown=custom?raw:monitorText(raw);
  if(tile.name.textContent!==shown)tile.name.textContent=shown;
 }
 addEventListener('stage-language-change',()=>{
@@ -310,29 +341,53 @@ addEventListener('pagehide',()=>{
  for(const monitor of Object.values(extMonitors))if(monitor&&!monitor.win.closed)monitor.win.close()
 });
 function syncMonitorNames(){
- const {pvw:preview,mv}=extMonitors;
- if(preview&&!preview.win.closed)preview.nameEl.textContent=monitorText($('pvName').textContent)+' · '+monitorText($('pvMode').selectedOptions[0]?.textContent);
- if(mv&&!mv.win.closed){
-   if(mv.pvN)mv.pvN.textContent=monitorText($('pvName').textContent);
-   if(mv.pgN)mv.pgN.textContent=monitorText($('pgName').textContent)
+ const preview=activeMonitor('pvw'),mv=activeMonitor('mv');
+ if(!preview&&!mv)return;
+ const pvNameEl=cachedMonitorEl('pvName','pvName');
+ const pvText=pvNameEl?pvNameEl.textContent:'';
+ if(preview){
+   const pvModeEl=cachedMonitorEl('pvMode','pvMode');
+   const modeText=pvModeEl?.selectedOptions?.[0]?.textContent;
+   const full=monitorText(pvText)+' · '+monitorText(modeText);
+   if(preview.lastName!==full){preview.lastName=full;preview.nameEl.textContent=full}
+ }
+ if(mv){
+   if(mv.pvN){
+     const shown=monitorText(pvText);
+     if(mv.lastPvN!==shown){mv.lastPvN=shown;mv.pvN.textContent=shown}
+   }
+   if(mv.pgN){
+     const pgNameEl=cachedMonitorEl('pgName','pgName');
+     const shown=monitorText(pgNameEl?pgNameEl.textContent:'');
+     if(mv.lastPgN!==shown){mv.lastPgN=shown;mv.pgN.textContent=shown}
+   }
  }
 }
 function syncExternalMonitors(){
- if(extMonitors.pvw&&!extMonitors.pvw.win.closed){
-   blit(extMonitors.pvw.ctx,pvw.canvas);
- }
- if(extMonitors.mv&&!extMonitors.mv.win.closed){
-   const m=extMonitors.mv;
-   if(m.count!==channels.length){renderMultiviewDOM(m.win,m.mode);return}
-   if(m.pv)blit(m.pv,pvw.canvas);
-   if(m.pg)blit(m.pg,pg.canvas);
-   for(const [i,tile] of m.cams.entries()){
+ const preview=activeMonitor('pvw'),mv=activeMonitor('mv');
+ if(!preview&&!mv)return;
+ const pvwCanvas=pvw.canvas;
+ if(preview)blit(preview.ctx,pvwCanvas);
+ if(mv){
+   if(mv.count!==channels.length){renderMultiviewDOM(mv.win,mv.mode);return}
+   if(mv.pv)blit(mv.pv,pvwCanvas);
+   if(mv.pg)blit(mv.pg,pg.canvas);
+   const lang=window.StageLocale?.current()||'zh-TW';
+   const cams=mv.cams,curPg=bus.pg,curPv=bus.pv;
+   for(let i=0;i<cams.length;i++){
+     const tile=cams[i];
      if(smallFeeds[i])blit(tile.ctx,smallFeeds[i].canvas);
-     const isPg=bus.pg===i,isPv=bus.pv===i;
-     tile.box.className='box'+(isPg&&isPv?' both':isPg?' pg':isPv?' pv':'');
-     monitorCamera(tile,rigs[i]);
-     tile.tag.textContent=isPg&&isPv?'PGM/PVW':isPg?'PGM':isPv?'PVW':'';
-     tile.tag.style.display=isPg||isPv?'':'none'
+     const isPg=curPg===i,isPv=curPv===i;
+     const cls=isPg&&isPv?'box both':isPg?'box pg':isPv?'box pv':'box';
+     if(tile.lastCls!==cls){
+       tile.lastCls=cls;
+       tile.box.className=cls;
+       const tag=isPg&&isPv?'PGM/PVW':isPg?'PGM':isPv?'PVW':'';
+       const disp=isPg||isPv?'':'none';
+       if(tile.lastTag!==tag){tile.lastTag=tag;tile.tag.textContent=tag}
+       if(tile.lastDisp!==disp){tile.lastDisp=disp;tile.tag.style.display=disp}
+     }
+     monitorCamera(tile,rigs[i],lang);
    }
  }
 }
@@ -379,31 +434,54 @@ function readLayer(){
  for(let i=0;i<7;i++)press('tie'+i,layers.next[i]);
  updateLayerTally()
 }
+function cacheTallyDom(){
+ tallyDom.key1=$('key1');
+ tallyDom.layerToggle=$('layerToggle');
+ tallyDom.layerInfo=$('layerInfo');
+ tallyDom.layerWork=$('layerWork');
+ tallyDom.slots.length=4;tallyDom.pvws.length=4;tallyDom.airs.length=4;
+ for(let i=0;i<4;i++){
+   tallyDom.slots[i]=$('kSlot'+i);
+   tallyDom.pvws[i]=$('kPvw'+i);
+   tallyDom.airs[i]=$('kAir'+i);
+ }
+ tallyDom.tabs.length=6;tallyDom.ties.length=6;
+ for(let i=0;i<6;i++){
+   tallyDom.tabs[i]=$('kTab'+i);
+   tallyDom.ties[i]=$('tie'+(i+1));
+ }
+ tallyDom.lastTitle=tallyDom.lastInfo=tallyDom.lastKey1='';
+ tallyDom.lastAir.length=0
+}
 function updateLayerTally(){
+ if(!tallyDom.layerWork||tallyDom.layerWork.isConnected===false)cacheTallyDom();
  const index=layers.index,l=layers.fx[index],v=opacityOf(index);
  const title=layerNames[index]+' '+Math.round(v*100)+'%';
- print('layerToggle',title);
- $('layerToggle').classList.toggle('hot',v>0);
+ if(tallyDom.lastTitle!==title){tallyDom.lastTitle=title;print('layerToggle',title)}
+ tallyDom.layerToggle?.classList.toggle('hot',v>0);
  if(layers.auxPG)print('pgName',layers.auxPG==='me'?'M/E 2':'STILL');
  if(layers.auxPV)print('pvName',layers.auxPV==='me'?'M/E 2':'STILL');
  // Always update the direct KEY 1-4 bus strip on the main console AND in the floating panel
  const activeKeyIdx=index<4?index:0;
  const activeLive=opacityOf(activeKeyIdx)>.01;
- if($('key1')){
-   print('key1',activeKeyIdx===0&&bus.autoKey>0?'自動 ON':'KEY '+(activeKeyIdx+1)+(activeLive?' ON':' OFF'));
+ if(tallyDom.key1){
+   const kText=activeKeyIdx===0&&bus.autoKey>0?'自動 ON':'KEY '+(activeKeyIdx+1)+(activeLive?' ON':' OFF');
+   if(tallyDom.lastKey1!==kText){tallyDom.lastKey1=kText;print('key1',kText)}
    press('key1',activeLive);
  }
  for(let i=0;i<4;i++){
    const live=opacityOf(i)>.01;
    const pvwArmed=!!layers.next[i+1];
-   const slot=$('kSlot'+i);
+   const slot=tallyDom.slots[i];
    if(slot){
      slot.classList.toggle('selected',activeKeyIdx===i);
-     $('kPvw'+i).classList.toggle('pvw',pvwArmed);
-     $('kAir'+i).classList.toggle('live',live);
-     $('kAir'+i).textContent=live?'ON AIR':'OFF';
+     tallyDom.pvws[i].classList.toggle('pvw',pvwArmed);
+     const airEl=tallyDom.airs[i];
+     airEl.classList.toggle('live',live);
+     const airText=live?'ON AIR':'OFF';
+     if(tallyDom.lastAir[i]!==airText){tallyDom.lastAir[i]=airText;airEl.textContent=airText}
    }
-   const tab=$('kTab'+i);
+   const tab=tallyDom.tabs[i];
    if(tab){
      tab.classList.toggle('selected',index===i);
      tab.classList.toggle('live',live);
@@ -411,16 +489,17 @@ function updateLayerTally(){
    }
  }
  for(let i=4;i<6;i++){
-   const tab=$('kTab'+i);
+   const tab=tallyDom.tabs[i];
    if(tab){
      tab.classList.toggle('selected',index===i);
      tab.classList.toggle('live',opacityOf(i)>.01);
      tab.classList.toggle('pvw',!!layers.next[i+1]);
    }
  }
- if(!$('layerWork').hidden){
-   print('layerInfo',Math.round(index===0?opts.opacity:l.alpha)+'%');
-   for(let i=0;i<6;i++)$('tie'+(i+1)).classList.toggle('live',opacityOf(i)>.01)
+ if(tallyDom.layerWork&&!tallyDom.layerWork.hidden){
+   const info=Math.round(index===0?opts.opacity:l.alpha)+'%';
+   if(tallyDom.lastInfo!==info){tallyDom.lastInfo=info;print('layerInfo',info)}
+   for(let i=0;i<6;i++)tallyDom.ties[i]?.classList.toggle('live',opacityOf(i)>.01)
  }
 }
 function initLayers(){
@@ -525,5 +604,6 @@ function initLayers(){
  };
  on('subPV',()=>send('me'));on('stillPV',()=>send('still'));
  on('stillStore',()=>{blit(stillBus,pg.canvas);hasStill=true;readLayer();notice('已擷取 PGM 至定格庫')});
+ cacheTallyDom();
  readLayer()
 }

@@ -4,7 +4,9 @@
 
 (function () {
   const CHANNEL_NAME = 'elitesand-live-stage-v1';
-  const isObsMode = document.body?.dataset?.obs === '1' || new URLSearchParams(location.search).get('obs') === '1';
+  const searchParams = new URLSearchParams(location.search);
+  const isObsMode = document.body?.dataset?.obs === '1' || searchParams.get('obs') === '1';
+  const hasStats = searchParams.has('stats');
   if (isObsMode && document.body) document.body.dataset.obs = '1';
   let channel = null;
   try {
@@ -17,8 +19,19 @@
   let nativePort, copying=false, outstanding=0;
   let capturePort, captureCopying=false, captureOutstanding=0;
   const transfers={submitted:0,busy:0,full:0,acked:0,deferred:0};
-  let maxRenderMs=0,maxGapMs=0,statsAt=0,lastSource='';
-  const nativePgm=!!window.StageGpu&&new URLSearchParams(location.search).get('gpu')==='1';
+  let maxRenderMs=0,maxGapMs=0,statsAt=0;
+  const nativePgm=!!window.StageGpu&&searchParams.get('gpu')==='1';
+  let pgEl=null;
+  function getPgCanvas(){
+    if(pgEl&&pgEl.isConnected!==false)return pgEl;
+    pgEl=document.getElementById('pg');
+    return pgEl;
+  }
+  const diagInfo={mode:undefined,status:undefined,width:undefined,height:undefined,ready:undefined};
+  const diagStats={submitted:0,busy:0,full:0,acked:0,deferred:0,mode:undefined,status:undefined,width:undefined,height:undefined,ready:undefined,
+    scene:undefined,fps:0,outstanding:0,maxGapMs:0,maxRenderMs:0,elapsedMs:0,spoutFps:undefined,ageMs:undefined,
+    gpuSeq:undefined,packets:undefined,received:undefined,rejected:undefined,dropped:undefined};
+  let lastSrcMode,lastSrcStatus,lastSrcW,lastSrcH,lastSrcReady,hasLastSource=false;
   if(nativePgm){
     window.addEventListener('message',e=>{
       if(e.source!==window||e.origin!==location.origin||!e.ports[0])return;
@@ -131,7 +144,7 @@
     const now=performance.now();
     if(!watching || pending>=2 || output.readyState!==1 || output.bufferedAmount>500000 ||
         !force && now-lastSent<15)return;
-    const pgm=document.getElementById('pg'), dest=output;
+    const pgm=getPgCanvas(), dest=output;
     if(!pgm?.width || !window.ready)return;
     lastSent=now;
     const n=++seq;
@@ -172,7 +185,7 @@
   let hudEl = null;
 
   function ensureStatsHud() {
-    if (!new URLSearchParams(location.search).has('stats')) return null;
+    if (!hasStats) return null;
     if (hudEl) return hudEl;
     hudEl = document.createElement('div');
     hudEl.id = 'obsStatsHud';
@@ -185,7 +198,7 @@
     ].join(';');
     hudEl.textContent = 'OBS OUTPUT · -- FPS';
     if (!isObsMode) {
-      const box = document.getElementById('pg')?.parentElement;
+      const box = getPgCanvas()?.parentElement;
       if (box) {
         hudEl.style.position = 'absolute';
         hudEl.style.zIndex = '3';
@@ -195,37 +208,91 @@
     return hudEl;
   }
 
+  function deliverNative(port, frame) {
+    if (port !== nativePort || closing) { frame.close(); return; }
+    try { port.postMessage(frame, [frame]); outstanding++; transfers.submitted++; }
+    catch (e) { frame.close(); throw e; }
+  }
+
+  function deliverCapture(port, frame) {
+    if (port !== capturePort || closing) { frame.close(); return; }
+    try { port.postMessage(frame, [frame]); captureOutstanding++; }
+    catch { frame.close(); if (port === capturePort) capturePort = null; }
+  }
+
+  function dispatchProgramBitmap(wantNative, wantCapture) {
+    const pgCanvas = getPgCanvas();
+    if (!pgCanvas || !pgCanvas.width) return;
+    if (wantNative && wantCapture) {
+      copying = true;
+      captureCopying = true;
+      const nPort = nativePort;
+      const cPort = capturePort;
+      createImageBitmap(pgCanvas).then(frame => {
+        if (cPort !== capturePort || closing) {
+          captureCopying = false;
+          try { deliverNative(nPort, frame); }
+          catch { window.StageDiagnostics?.report('bridge-error', { reason: 'bitmap' }); }
+          finally { copying = false; }
+          return;
+        }
+        // Clone from the captured immutable ImageBitmap to avoid a second GPU readback of #pg.
+        createImageBitmap(frame).then(copy => {
+          try { deliverCapture(cPort, copy); }
+          catch { copy.close(); }
+          finally { captureCopying = false; }
+          try { deliverNative(nPort, frame); }
+          catch { window.StageDiagnostics?.report('bridge-error', { reason: 'bitmap' }); }
+          finally { copying = false; }
+        }).catch(() => {
+          captureCopying = false;
+          try { deliverNative(nPort, frame); }
+          catch { window.StageDiagnostics?.report('bridge-error', { reason: 'bitmap' }); }
+          finally { copying = false; }
+        });
+      }).catch(() => {
+        copying = false;
+        captureCopying = false;
+        window.StageDiagnostics?.report('bridge-error', { reason: 'bitmap' });
+      });
+    } else if (wantNative) {
+      copying = true;
+      const nPort = nativePort;
+      createImageBitmap(pgCanvas).then(frame => deliverNative(nPort, frame))
+        .catch(() => window.StageDiagnostics?.report('bridge-error', { reason: 'bitmap' }))
+        .finally(() => { copying = false; });
+    } else if (wantCapture) {
+      captureCopying = true;
+      const cPort = capturePort;
+      createImageBitmap(pgCanvas).then(frame => deliverCapture(cPort, frame))
+        .catch(() => {})
+        .finally(() => { captureCopying = false; });
+    }
+  }
+
   function recordPerfFrame(renderMs) {
-    if(nativePgm){
-      const stamp=performance.now()*.001;
-      const late=Number.isFinite(lastStamp)&&stamp-lastStamp>.023;
-      if(Number.isFinite(lastStamp))maxGapMs=Math.max(maxGapMs,(stamp-lastStamp)*1000);
-      if(Number.isFinite(renderMs))maxRenderMs=Math.max(maxRenderMs,renderMs);
-      if (late||renderMs>10||outstanding>1) pressureUntil=stamp+.44;
-      lastStamp=stamp;
+    if (!nativePgm && !watching && !hasStats) return;
+    if (nativePgm) {
+      const stamp = performance.now() * .001;
+      const late = Number.isFinite(lastStamp) && stamp - lastStamp > .023;
+      if (Number.isFinite(lastStamp)) maxGapMs = Math.max(maxGapMs, (stamp - lastStamp) * 1000);
+      if (Number.isFinite(renderMs)) maxRenderMs = Math.max(maxRenderMs, renderMs);
+      if (late || renderMs > 10 || outstanding > 1) pressureUntil = stamp + .44;
+      lastStamp = stamp;
       // Transfer full-resolution GPU bitmaps over a private port. Never build
       // a delayed backlog if the OBS surface has stopped consuming frames.
-      if(nativePort&&!copying&&outstanding<2){
-        copying=true;
-        const port=nativePort;
-        createImageBitmap(document.getElementById('pg')).then(frame=>{
-          if(port!==nativePort||closing){frame.close();return}
-          try{port.postMessage(frame,[frame]);outstanding++;transfers.submitted++}
-          catch(e){frame.close();throw e}
-        }).catch(()=>window.StageDiagnostics?.report('bridge-error',{reason:'bitmap'})).finally(()=>{copying=false});
-      }else if(nativePort){
-        if(copying)transfers.busy++;else transfers.full++;
+      const wantNative = !!(nativePort && !copying && outstanding < 2);
+      const wantCapture = !!(capturePort && !captureCopying && captureOutstanding < 2);
+      if (wantNative || wantCapture) {
+        dispatchProgramBitmap(wantNative, wantCapture);
+      } else if (nativePort) {
+        if (copying) transfers.busy++; else transfers.full++;
       }
-      if(capturePort&&!captureCopying&&captureOutstanding<2){
-        captureCopying=true;
-        const port=capturePort;
-        createImageBitmap(document.getElementById('pg')).then(frame=>{
-          if(port!==capturePort||closing){frame.close();return}
-          try{port.postMessage(frame,[frame]);captureOutstanding++}
-          catch(e){frame.close();capturePort=null}
-        }).catch(()=>{}).finally(()=>{captureCopying=false});
-      }
-    }else publish();
+    } else if (watching) publish();
+    if (!hasStats && !(nativePgm && window.StageDiagnostics)) {
+      lastRenderMs = renderMs;
+      return;
+    }
     lastRenderMs = renderMs;
     fpsCount++;
     const now = performance.now();
@@ -233,23 +300,55 @@
       const fps = Math.round(fpsCount * 1000 / (now - fpsStart));
       fpsCount = 0;
       fpsStart = now;
-      if(nativePgm&&window.StageDiagnostics){
-        const p=window.PerformerSource?.getState?.()||{};
-        const info={mode:p.mode,status:p.spoutStatus,width:p.srcW,height:p.srcH,ready:p.ready};
-        const key=JSON.stringify(info);
-        if(key!==lastSource){
-          window.StageDiagnostics.report('performer',info);lastSource=key;
+      const wantDiag = nativePgm && !!window.StageDiagnostics;
+      const hud = hasStats ? ensureStatsHud() : null;
+      const pf = (wantDiag || hud) ? window.PerformerSource?.getState?.() : null;
+      if (wantDiag) {
+        diagInfo.mode = pf?.mode;
+        diagInfo.status = pf?.spoutStatus;
+        diagInfo.width = pf?.srcW;
+        diagInfo.height = pf?.srcH;
+        diagInfo.ready = pf?.ready;
+        if (!hasLastSource || diagInfo.mode !== lastSrcMode || diagInfo.status !== lastSrcStatus ||
+            diagInfo.width !== lastSrcW || diagInfo.height !== lastSrcH || diagInfo.ready !== lastSrcReady) {
+          hasLastSource = true;
+          lastSrcMode = diagInfo.mode;
+          lastSrcStatus = diagInfo.status;
+          lastSrcW = diagInfo.width;
+          lastSrcH = diagInfo.height;
+          lastSrcReady = diagInfo.ready;
+          window.StageDiagnostics.report('performer', diagInfo);
         }
-        if(!statsAt||now-statsAt>=4800||maxGapMs>=150){
-          window.StageDiagnostics.report('render-stats',{...transfers,...info,scene:typeof track!=='undefined'?track?.world?.scene:undefined,
-            fps,outstanding,maxGapMs,maxRenderMs,elapsedMs:now-statsAt,spoutFps:p.spoutFps,ageMs:p.frameAgeMs,
-            gpuSeq:p.gpuSeq,packets:p.packets,received:p.received,rejected:p.rejected,dropped:p.gpuDropped});
-          maxGapMs=maxRenderMs=0;statsAt=now;
+        if (!statsAt || now - statsAt >= 4800 || maxGapMs >= 150) {
+          diagStats.submitted = transfers.submitted;
+          diagStats.busy = transfers.busy;
+          diagStats.full = transfers.full;
+          diagStats.acked = transfers.acked;
+          diagStats.deferred = transfers.deferred;
+          diagStats.mode = diagInfo.mode;
+          diagStats.status = diagInfo.status;
+          diagStats.width = diagInfo.width;
+          diagStats.height = diagInfo.height;
+          diagStats.ready = diagInfo.ready;
+          diagStats.scene = typeof track !== 'undefined' ? track?.world?.scene : undefined;
+          diagStats.fps = fps;
+          diagStats.outstanding = outstanding;
+          diagStats.maxGapMs = maxGapMs;
+          diagStats.maxRenderMs = maxRenderMs;
+          diagStats.elapsedMs = now - statsAt;
+          diagStats.spoutFps = pf?.spoutFps;
+          diagStats.ageMs = pf?.frameAgeMs;
+          diagStats.gpuSeq = pf?.gpuSeq;
+          diagStats.packets = pf?.packets;
+          diagStats.received = pf?.received;
+          diagStats.rejected = pf?.rejected;
+          diagStats.dropped = pf?.gpuDropped;
+          window.StageDiagnostics.report('render-stats', diagStats);
+          maxGapMs = maxRenderMs = 0;
+          statsAt = now;
         }
       }
-      const hud = ensureStatsHud();
       if (hud) {
-        const pf = window.PerformerSource?.getState?.();
         const pfTag = pf?.mode === 'spout'
           ? (pf.ready ? ` · ${pf.label} ${pf.sourceWidth || pf.srcW}×${pf.srcH} ${pf.spoutFps}fps` : ` · ${pf.label}`)
           : pf?.mode !== 'default' ? ` · ${pf.mode}` : '';
@@ -493,7 +592,7 @@
       const pf = window.PerformerSource?.getState();
       if (pf?.mode === 'spout' && !pf.ready) hudEl.textContent = pf.label;
     },500);
-    let spParam = new URLSearchParams(location.search).get('spout');
+    let spParam = searchParams.get('spout');
     if(window.StageHost?.active){
       spParam=null;
       try{
@@ -512,12 +611,12 @@
     if (!isObsMode) { openPgm();return; }
     document.body.dataset.obs = '1';
     // OBS Browser Source rule: mute audio by default so stream never echoes audio unless ?audio=1
-    const allowAudio = new URLSearchParams(location.search).get('audio') === '1';
+    const allowAudio = searchParams.get('audio') === '1';
     if (typeof audio !== 'undefined' && audio && !allowAudio) {
       audio.muted = true;
       audio.volume = 0;
     }
-    if (new URLSearchParams(location.search).get('autoplay') === '1' && typeof playSong === 'function') {
+    if (searchParams.get('autoplay') === '1' && typeof playSong === 'function') {
       playSong();
     }
     if (channel) {
