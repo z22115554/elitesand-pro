@@ -16,6 +16,16 @@
   // Stock belongs to the account and active event, never to a copied draft.
   const stockLifetime = 60_000;
   let lastStock, expiryTimer;
+  // Look up the currently mounted header at delivery time: a long campaign must
+  // not retain its old editor, or update a replacement using the old saved dates.
+  let periodTimer;
+  function schedulePeriod() {
+    clearTimeout(periodTimer);
+    if (document.hidden) return;
+    const next = document.getElementById?.('pc-art-pool-period')?.readPeriod?.(Date.now());
+    if (Number.isFinite(next)) periodTimer = setTimeout(schedulePeriod, Math.min(2147483647, Math.max(1, next - Date.now())));
+  }
+  if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', schedulePeriod);
   function reusableStock(stock, pool, account, now = Date.now()) {
     return !!stock && !!pool && stock.pool === pool.id && stock.revision === pool.revision &&
       !!account?.bound && !!account.login && account.login === stock.login &&
@@ -112,11 +122,11 @@
     start.oninput = () => { draft.startAt = iso(start); };
     end.oninput = () => { draft.endAt = iso(end); };
 
-    const now = Date.now();
+    const opens = Date.parse(saved?.startAt), closes = Date.parse(saved?.endAt);
     const fallback = profiles.find(p => p.id === state.settings.profileId)?.name || t('default');
-    const status = !saved ? tr('inactive') : saved.name + ' · ' +
+    const status = now => !saved ? tr('inactive') : saved.name + ' · ' +
       (saved.paused ? tr('paused', { name: fallback }) :
-        Date.parse(saved.startAt) > now ? t('periodUpcoming') : Date.parse(saved.endAt) <= now ? t('periodEnded') : tr('active'));
+        opens > now ? t('periodUpcoming') : closes <= now ? t('periodEnded') : tr('active'));
     const rows = el('div', 'pc-art-rows');
     const actions = el('div','pc-controls-row');
     const group = el('div', 'pc-pool-card pc-art-editor');
@@ -382,10 +392,18 @@
     const changes = el('span', 'pc-card-sub', tr('draft'));
     const activity = el('p', 'pc-section-sub');
     activity.setAttribute('role', 'status');
+    let prefix = '';
+    activity.id = 'pc-art-pool-period';
+    activity.readPeriod = now => {
+      const label = prefix + status(now);
+      if (activity.textContent !== label) activity.textContent = label;
+      return !saved || saved.paused ? Infinity : opens > now ? opens : closes > now ? closes : Infinity;
+    };
     function markChanges() {
       const dirty = hasChanges(draft, baseline);
       changes.hidden = quickSave.hidden = !dirty;
-      activity.textContent = (dirty || (saved && !draft.id)) ? tr('draft') + '　｜　' + status : status;
+      prefix = dirty || (saved && !draft.id) ? tr('draft') + '　｜　' : '';
+      activity.readPeriod(Date.now());
       if (window.ElitesandShell) return;
       if (dirty) window.addEventListener('beforeunload', guardDraft);
       else window.removeEventListener('beforeunload', guardDraft);
@@ -444,6 +462,7 @@
       el('div','pc-controls-row',quickSave, query, revert, duplicate, newPool));
     root.append(header, group);
     renderRows();
+    schedulePeriod();
     if (lastStock) {
       trial.inert = true;
       verifyStock(lastStock).catch(notify);

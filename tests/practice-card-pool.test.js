@@ -57,6 +57,63 @@ test('unsaved changes include first event, copies and edits, but exclude a blank
   assert.equal(hasChanges(draft, baseline), false);
 });
 
+test('open card pool follows saved campaign boundaries without changing an unsaved form', () => {
+  const source=fs.readFileSync(path.join(__dirname,'../public/js/practice/card-pool.js'),'utf8');
+  const at=Date.parse('2026-12-21T12:00:00Z'),end=at+3600000;
+  let clock=at-30000,seq=0;
+  const timers=new Map(),listeners={},requests=[];
+  class Clock extends Date {static now(){return clock}}
+  class N {
+    constructor(tag,cls,...kids){Object.assign(this,{tag,cls,kids:[],events:{},dataset:{},style:{},
+      classList:{add(){},toggle(){}}});this.append(...kids);}
+    append(...kids){this.kids.push(...kids.filter(Boolean));}
+    replaceChildren(...kids){this.kids=[];this.append(...kids);}
+    setAttribute(key,val){this[key]=val;}
+    addEventListener(k,fn){(this.events[k]??=[]).push(fn);}
+    before(){} scrollIntoView(){}
+    find(pred){if(pred(this))return this;for(const k of this.kids)if(k instanceof N){const hit=k.find(pred);if(hit)return hit}}
+  }
+  const root=new N('main'),doc={hidden:false,dispatchEvent(){},addEventListener:(k,fn)=>{listeners[k]=fn;},
+    getElementById:id=>root.find(n=>n.id===id)};
+  const w={addEventListener(){},removeEventListener(){}};
+  vm.runInNewContext(source,{window:w,document:doc,Date:Clock,structuredClone,CustomEvent:class{},
+    setTimeout:(fn,ms)=>{timers.set(++seq,{fn,at:clock+ms});return seq;},clearTimeout:id=>timers.delete(id)});
+  const el=(tag,cls,...kids)=>new N(tag,cls,...kids);
+  const helpers={el,t:k=>k,makeBtn:(k,fn)=>Object.assign(el('button'),{onclick:fn}),
+    makeSelect:()=>el('select'),localTimeInput:s=>s||'',rpc:(...args)=>requests.push(args),
+    reload:()=>requests.push('reload'),asset:()=>Promise.resolve(null)};
+  const pool={id:'winter',name:'Winter',startAt:new Date(at).toISOString(),endAt:new Date(end).toISOString(),
+    entries:[{profileId:'p',weight:10,minGrade:'N',series:'all',limit:0,hidden:false}],removed:[]};
+  const render=p=>{root.replaceChildren();w.PracticeArtPool.render(root,{getMeta:()=>({grades:[{id:'N'}],series:[{index:0,title:'x'}]})},
+    {settings:{artPool:p},profiles:[]},helpers);return root.find(n=>n.role==='status'&&n.cls==='pc-section-sub'&&n.textContent);};
+  const now=n=>{clock=n;for(const [id,timer] of [...timers])if(timer.at<=clock){timers.delete(id);timer.fn();}};
+  const header=render(pool);assert.equal(header.textContent,'Winter · periodUpcoming');
+  const group=root.find(n=>n.cls==='pc-pool-card pc-art-editor'),name=root.find(n=>n.placeholder==='art.placeholder');
+  const start=root.find(n=>n.type==='datetime-local'&&n.value===pool.startAt),finish=root.find(n=>n.type==='datetime-local'&&n.value===pool.endAt);
+  start.value='2027-01-01T10:00';start.oninput();finish.value='2027-01-01T11:00';finish.oninput();
+  name.value='unsaved name';name.oninput();for(const cb of group.events.input)cb();
+  const draft='art.draft　｜　Winter · ';
+  assert.equal(header.textContent,draft+'periodUpcoming');
+  const scheduledStart=[...timers.values()][0]?.at;
+  now(at-1);assert.equal(header.textContent,draft+'periodUpcoming');
+  now(at);assert.equal(header.textContent,draft+'art.active');assert.equal(scheduledStart,at);
+  assert.equal([...timers.values()][0].at,end);
+  now(end-1);assert.equal(header.textContent,draft+'art.active');
+  doc.hidden=true;listeners.visibilitychange?.();now(end+4000);
+  doc.hidden=false;listeners.visibilitychange?.();assert.equal(header.textContent,draft+'periodEnded');
+  assert.equal(name.value,'unsaved name');assert.equal(start.value,'2027-01-01T10:00');assert.equal(finish.value,'2027-01-01T11:00');assert.deepEqual(requests,[]);assert.equal(timers.size,0);
+  clock=at+1000;const reopened=render(pool);assert.ok(reopened.textContent.endsWith('Winter · art.active'));
+  now(end-1);assert.ok(reopened.textContent.endsWith('art.active'));
+  now(end);assert.ok(reopened.textContent.endsWith('periodEnded'));assert.equal(timers.size,0);
+  const paused=render({...pool,paused:true});now(end+5000);assert.ok(paused.textContent.endsWith('art.paused'));
+  assert.equal(timers.size,0);
+  clock=at-30000;const prior=render(pool);const late=[...timers.values()][0].fn;
+  const other=render({...pool,id:'summer',name:'Summer',startAt:'',endAt:''});
+  now(at);late();assert.ok(other.textContent.endsWith('Summer · art.active'));
+  assert.ok(prior.textContent.endsWith('Winter · periodUpcoming'),'detached header is never changed');
+  root.replaceChildren();late();assert.equal(timers.size,0);assert.deepEqual(requests,[]);
+});
+
 test('panel composes each portrait separately and sends only scoped baked materials', async () => {
   const variants = ['a','b','c'].map(seriesId => ({ seriesId, signature:'host' }));
   const engine = { async audienceMaterials({portrait}, options) {
