@@ -948,18 +948,18 @@ function createPlayerMode({
     return { ok: true };
   }
 
-  function next({ auto = false } = {}) {
+  function next({ auto = false, wantPlay = true } = {}) {
     playGen += 1;
     const item = queue.next({ auto });
     if (!item) {
       // 清單走到底（沒開循環）：開著自動播放就接推薦的歌；沒得接才停下來，OBS 清掉歌詞。
-      const continued = continueWithRecommendation({ auto });
+      const continued = wantPlay ? continueWithRecommendation({ auto }) : null;
       if (continued === 'landed') return { ok: true, recommended: true };
       if (continued === 'pending') return { ok: true, pending: true };
       if (auto) { queue.stop(); stopPlayback('end'); scheduleSave(); emitState(); emitNow(); }
       return { ok: false, code: 'END' };
     }
-    landOn(item, { auto });
+    landOn(item, { auto, wantPlay });
     return { ok: true };
   }
 
@@ -1207,6 +1207,12 @@ function createPlayerMode({
     return { ok: true, item };
   }
 
+  // An import can discover a newly matched blacklist rule after Pause or after
+  // leaving Player Mode. Skip the blocked item, but do not create play intent.
+  function advanceAfterImportBlock() {
+    return next({ auto: true, wantPlay: mode === 'player' && playback.wantPlay });
+  }
+
   // 先播、歌詞晚到：音檔好了就交給面板播，歌名校正與歌詞在背景找（AudioProcessor 的 lateDetails）。
   // 找的期間面板顯示「正在找歌詞」；找到時正在播這首就直接補到 OBS（跟手動換歌詞同一套事件）。
   function attachLateDetails(entry, task) {
@@ -1237,7 +1243,8 @@ function createPlayerMode({
         if (block) {
           queue.markBlocked(current.key, block.reason);
           emitState(); emitNow();
-          notice('blocked', current, block.reason); next({ auto: true });
+          notice('blocked', current, block.reason);
+          advanceAfterImportBlock();
           return;
         }
         if (playback.started && mode === 'player') {
@@ -1269,7 +1276,7 @@ function createPlayerMode({
       const current = queue.current();
       if (check.code === 'PLAYER_BLOCKED' && current?.key === key) {
         notice('blocked', current, check.reason);
-        next({ auto: true });
+        advanceAfterImportBlock();
       } else emitState();
       return check;
     }
@@ -1307,7 +1314,7 @@ function createPlayerMode({
     emitState();
     if (queue.current()?.key === key) {
       emitNow();
-      if (block) { notice('blocked', latest, block.reason); next({ auto: true }); }
+      if (block) { notice('blocked', latest, block.reason); advanceAfterImportBlock(); }
     }
     return { ok: true, cached: false, item: publicItem(latest) };
   }

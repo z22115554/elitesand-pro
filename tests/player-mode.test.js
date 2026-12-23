@@ -1795,3 +1795,100 @@ test('靜音面板不能用 0 秒覆寫歌詞對齊，仍可手動微調及重�
   assert.equal(send('audio', 'player:offset', { key, op: 'set', value: -300 }).offsetMs, -300);
   assert.equal(count(), before + 3);
 });
+
+async function importBlockFixture({ action = 'playing', phase = 'late', blocked = true, hasNext = true } = {}) {
+  const videoId = 'aaaaaaaaaaa', key = 'yt:' + videoId, next = 'yt:bbbbbbbbbbb';
+  const ctx = fakeCtx();
+  const rule = { id: 'local-test-title', enabled: true, type: 'title', value: 'forbidden corrected title',
+    reason: 'Fixture title rule', expiresAt: null, moderatorExempt: false };
+  ctx.playState.twitchRequestSettings.blacklist = phase === 'before-fetch' ? [] : [rule];
+  const audio = fakeAudioProcessor();
+  const original = audio.fetchForPlayer;
+  let finish;
+  const result = new Promise(resolve => { finish = resolve; });
+  audio.fetchForPlayer = async (url, options) => {
+    const track = await original.call(audio, url, options);
+    if (track.videoId !== videoId) return track;
+    if (phase === 'late') return { ...track, lateDetails: result };
+    return { ...track, ...(await result) };
+  };
+  const f = makePlayer({ ctx, audio });
+  const { player, io } = f;
+  const socketId = 'fixture-output-panel';
+  const events = new Map();
+  registerPlayerModeHandlers(io, { id: socketId, clientType: 'controller',
+    on: (name, handler) => events.set(name, handler) }, { getPlayerMode: () => player });
+  const send = (name, data) => new Promise(resolve => events.get('player:' + name)(data, resolve));
+  assert.equal((await send('mode:set', { mode: 'player' })).ok, true);
+  // Tail tests use the recommendation branch, but fakeAudioProcessor supplies no external source.
+  player.setAutoplay(!hasNext);
+  assert.equal((await send('play-items', { items: hasNext ? [yt(videoId), yt('bbbbbbbbbbb')] : [yt(videoId)], startKey: key })).ok, true);
+  if (hasNext) assert.equal((await player.fetchToCache(next)).ok, true);
+  if (phase === 'late') {
+    assert.equal((await player.fetchToCache(key)).ok, true);
+    // Same service call and owner used by the Socket start command, without
+    // exercising the command's unrelated usage-telemetry hook.
+    assert.equal(player.start(key, socketId).ok, true);
+  }
+  const downloading = phase === 'during-fetch' ? player.fetchToCache(key) : null;
+  if (action === 'pause') {
+    assert.equal((await send('toggle', { playing: false })).ok, true);
+    assert.equal(player.panelState().playback.wantPlay, false);
+  } else if (action === 'leave') {
+    assert.equal((await send('mode:set', { mode: 'live' })).ok, true);
+  }
+  const displayCount = io.count(READ_ONLY_ROOM, 'play:track');
+  if (phase === 'before-fetch') {
+    ctx.playState.twitchRequestSettings.blacklist = [{ ...rule, type: 'video', value: videoId }];
+    assert.equal((await player.fetchToCache(key)).code, 'PLAYER_BLOCKED');
+    assert.ok(!audio.calls.fetch.includes(videoId));
+  } else {
+    finish({ title: blocked ? 'Forbidden corrected title' : 'Allowed corrected title', artist: 'Fixture artist' });
+    if (downloading) await downloading;
+    await new Promise(setImmediate);
+  }
+  return { ...f, send, key, next, socketId, displayCount };
+}
+
+test('late import blacklist result advances indexing but cannot autoplay after pause or while outside Player Mode', async () => {
+  for (const action of ['pause', 'leave']) {
+    const f = await importBlockFixture({ action });
+    const { player, io, send, next, socketId, displayCount } = f;
+    const paused = player.panelState();
+    assert.equal(paused.queue.currentKey, next);
+    assert.equal(paused.queue.items.find(item => item.key === f.key).status, 'blocked');
+    assert.equal(paused.playback.wantPlay, false);
+    assert.equal(io.count(READ_ONLY_ROOM, 'play:track'), displayCount);
+    if (action === 'leave') assert.equal((await send('mode:set', { mode: 'player' })).ok, true);
+    assert.equal(player.panelState().playback.wantPlay, false);
+    assert.equal(player.start(next, socketId).code, 'STALE');
+    assert.equal((await send('toggle', { playing: true })).ok, true);
+    assert.equal(player.start(next, socketId).ok, true, 'explicit resume starts the ready successor');
+    assert.equal(io.count(READ_ONLY_ROOM, 'play:track'), displayCount + 1);
+  }
+});
+
+test('blacklist discovered when the import begins or finishes keeps a manual pause', async () => {
+  for (const phase of ['before-fetch', 'during-fetch']) {
+    const { player, io, key, next, displayCount } = await importBlockFixture({ action: 'pause', phase });
+    assert.equal(player.panelState().queue.currentKey, next);
+    assert.equal(player.panelState().queue.items.find(item => item.key === key).status, 'blocked');
+    assert.equal(player.panelState().playback.wantPlay, false);
+    assert.equal(io.count(READ_ONLY_ROOM, 'play:track'), displayCount);
+  }
+});
+
+test('import blacklist transition still follows active play and leaves non-matching corrections alone', async () => {
+  const playing = await importBlockFixture();
+  assert.equal(playing.player.panelState().queue.currentKey, playing.next);
+  assert.equal(playing.player.panelState().playback.wantPlay, true);
+  assert.equal(playing.player.start(playing.next, playing.socketId).ok, true);
+  const allowed = await importBlockFixture({ action: 'pause', blocked: false });
+  assert.equal(allowed.player.panelState().queue.currentKey, allowed.key);
+  assert.equal(allowed.player.panelState().playback.wantPlay, false);
+  assert.notEqual(allowed.player.panelState().queue.items.find(item => item.key === allowed.key).status, 'blocked');
+  const tail = await importBlockFixture({ action: 'pause', hasNext: false });
+  assert.equal(tail.player.panelState().queue.currentKey, null);
+  assert.equal(tail.player.panelState().playback.wantPlay, false);
+  assert.equal(tail.player._pendingAutoContinue(), null, 'do not let the tail recommendation recreate play intent');
+});
