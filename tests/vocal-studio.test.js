@@ -437,6 +437,72 @@ test('simple overlays are reversible and flattening preserves the audible chain'
   assert.equal(lib.beatTime(50,4),1800);
   assert.equal(lib.beatTime(260,.25),70);
 });
+test('a simple live knob released after an automatic role change cannot detach the new role from slot A', async()=>{
+  const vm=require('node:vm'), fs=require('node:fs'), path=require('node:path');
+  const desk=fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  function part(start,end) {
+    const i=desk.indexOf(start), j=desk.indexOf(end,i+start.length);
+    assert.ok(i>=0 && j>i);
+    return desk.slice(i,j);
+  }
+  const node=()=>({style:{setProperty(){}},append(...items){this.items=items;},setAttribute(){},
+    get valueAsNumber(){return Number(this.value);}});
+  const {m,storage}=fixture(), ids=new Map(), callbacks=[], notices=[];
+  const el=k=>{if(!ids.has(k)) ids.set(k,node());return ids.get(k);};
+  m.assign('talk','a');m.assign('sing','a');m.switchRole('auto');
+  const ui=vm.runInNewContext(`(()=>{
+    let current=scenes.snapshot().profile, live=current, draft=null, slot='a', audition='', selected=-1;
+    let running=false,temporary=false,preview=false,busy=false,listening=false,exclusive=null,held=false;
+    let pendingScene=false,sceneFailed=false,appliedScope=scenes.snapshot().scope,work=Promise.resolve(),calls=0;
+    const monitor={},controls={},localLabels=[],hints={space:()=>''},playingTake=()=>false,recovery={};
+    const vx=(k,msg)=>msg,notice=s=>notices.push(s),editInterrupted=()=>vx('scene.interrupted','音色剛切換，請在新音色上重新調整。');
+    const resetCalibration=()=>{},render=()=>{},paintScene=()=>{},queueScene=()=>{pendingScene=true;};
+    const run=fn=>{++calls;busy=true;return work=Promise.resolve(fn()).finally(()=>{busy=false;});};
+    const storeEdit=p=>scenes.setSlot(slot,p),queueAudition=()=>{};
+    ${part('  const limits =','  const localLabels =')}
+    ${part('  function addRange(','  const hints =')}
+    ${part('  async function choose(','  for (const p of window.VocalPresets.list)')}
+    ${part('  async function applyScene()','  function showHotkeys()')}
+    function mount(group,key){addRange(group,key,()=>key,0,100,'%');
+      const row=el(group).items[0],s=group==='knobs'?row.items[1].items[0]:row.items[1];
+      const pointer={button:0,isPrimary:true,pointerId:7};
+      return {down:()=>s.onpointerdown?.(pointer), up:()=>s.onpointerup?.(pointer),cancel:()=>s.onpointercancel?.(pointer),
+        key:()=>s.onkeydown?.({key:'ArrowRight'}),input:n=>{s.value=n;s.oninput();},change:async()=>{s.onchange();await work;}};
+    }
+    return {knob:mount('knobs','space'),gain:mount('gain','gain'),mix:mount('mix','dry'),monitor,
+      draft:()=>{draft=scenes.choices().slots;current=draft.a;}, calls:()=>calls,
+      playback:async on=>{scenes.syncWithPlayback(on,on?'play':'pause',{id:'song',title:'song'});await applyScene();}};
+  })()`,{lib,scenes:m,window:{VocalPresets:presets},document:{createElement:node},el,notices,
+    setTimeout:fn=>{callbacks.push(fn);return callbacks.length;}});
+  const {knob}=ui, value=p=>lib.ranges(p).space.value, initial=value(m.choices().talk);
+  const x=initial<lib.ranges(m.choices().talk).space.max?initial+1:initial-1;
+  const releaseTimers=()=>{while(callbacks.length) callbacks.shift()();};
+  // The equal-tone applyScene path changes appliedScope without an inert lock or a redraw.
+  knob.down();knob.input(x);await ui.playback(true);assert.equal(ui.calls(),0);
+  knob.up();await knob.change();releaseTimers();
+  assert.equal(value(m.choices().sing),initial);assert.equal(value(m.choices().talk),initial);
+  assert.deepEqual(m.choices().links,{talk:'a',sing:'a'});
+  assert.equal(scenes.create(storage).choices().links.sing,'a');
+  assert.match(notices.at(-1),/剛切換/);
+  // An old release timer must not clear the next drag. Native change can precede pointerup, too.
+  knob.down();knob.up();knob.down();knob.input(x);releaseTimers();await ui.playback(false);
+  await knob.change();knob.up();releaseTimers();
+  assert.equal(value(m.choices().talk),initial);assert.deepEqual(m.choices().links,{talk:'a',sing:'a'});
+  // No stale lock after cancellation, no action for a bare tap, a new keyboard edit still commits.
+  knob.down();knob.cancel();releaseTimers();await ui.playback(true);
+  knob.key();knob.input(x);await knob.change();assert.equal(value(m.choices().sing),x);
+  assert.equal(m.choices().links.talk,'a');assert.equal(m.choices().links.sing,'');
+  // A fresh pointer on the same scope is legal. Shared gain and monitoring never belong to a role.
+  await ui.playback(false);knob.down();knob.input(x);await knob.change();knob.up();releaseTimers();
+  assert.equal(value(m.choices().talk),x);
+  ui.gain.down();ui.gain.input(-7);ui.mix.down();ui.mix.input(18);await ui.playback(true);
+  await ui.gain.change();await ui.mix.change();
+  assert.equal(m.snapshot().profile.gain,-7);assert.equal(ui.monitor.dry,18);
+  // A/B audition knobs retain their own destination when playback changes.
+  ui.draft();knob.down();knob.input(x);await ui.playback(false);await knob.change();
+  assert.equal(value(m.choices().slots.a),x);
+});
+
 test('profile import rejects malformed, unbounded or duplicate processors and preview-only fields',()=>{
   const invalid=[
     c=>c.push(c[0]),c=>c.reverse(),c=>{c[0].type='input';},

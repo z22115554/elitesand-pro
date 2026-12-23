@@ -667,13 +667,34 @@
       slider.setAttribute('aria-valuetext',value.textContent);
     };
     const adjusted=n=>Object.hasOwn(lib.fields,key)?lib.withValue(current,key,n):lib.withDetail(current,key,n);
+    // A playback boundary may switch roles while a relative knob is held,
+    // even without a redraw when both roles currently use the same sound.
+    let knobDrag = null;
+    if (group === 'knobs') {
+      slider.onpointerdown = e => {
+        if (e.button === 0 && e.isPrimary !== false)
+          knobDrag = draft ? null : { id:e.pointerId, scope:appliedScope };
+      };
+      slider.onkeydown = () => { knobDrag = null; };
+      slider.onpointerup = slider.onpointercancel = e => {
+        const drag = knobDrag;
+        // Allow the native range change for this release, before or after pointerup.
+        if (drag && drag.id === e.pointerId)
+          setTimeout(() => { if (knobDrag === drag) knobDrag = null; }, 0);
+      };
+    }
     slider.oninput = () => {
       controls[key](slider.valueAsNumber);
       if (playingTake() && group!=='mix' && key!=='gain') queueAudition(adjusted(slider.valueAsNumber));
     };
     slider.onchange = () => {
-      const n = slider.valueAsNumber;
+      const n = slider.valueAsNumber, drag = knobDrag;
+      knobDrag = null;
       if (busy || (preview && !playingTake() && group!=='mix')) return render();
+      if (!draft && drag && drag.scope !== appliedScope) {
+        notice(editInterrupted());
+        return render();
+      }
       run(async () => {
         if (group === 'mix') {
           const next = {...monitor,[key]:n};
