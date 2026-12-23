@@ -165,8 +165,11 @@ function page(liveState) {
     const list = fs.readFileSync(path.join(__dirname, '../public/js/app-playlist.js'), 'utf8');
     const start = list.indexOf("  dom.playlist.addEventListener('click',");
     const end = list.indexOf("  dom.playlist.addEventListener('change',", start);
-    assert.ok(start > 0 && end > start);
-    vm.runInContext(list.slice(start, end), ctx);
+    const rowKeysStart = list.indexOf('  let selectionKeySerial =');
+    const rowKeysEnd = list.indexOf('  // 暫停、繼續和換曲', rowKeysStart);
+    const resolveStart = list.indexOf('  function indexOfRenderedPlayTarget(');
+    assert.ok(rowKeysStart > 0 && rowKeysEnd > rowKeysStart && resolveStart > 0 && start > resolveStart && end > start);
+    vm.runInContext(list.slice(rowKeysStart, rowKeysEnd) + list.slice(resolveStart, end), ctx);
   }
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   return {
@@ -175,8 +178,11 @@ function page(liveState) {
       i18n.setLocale(locale, { persist: false, updateQuery: false });
       (events.get('i18n:change') || []).forEach(fn => fn());
     },
-    badge(index) {
-      const target = { closest: sel => sel === '[data-lyrics-fix]' ? { dataset: { lyricsFix: String(index) } } : null };
+    badge(index, track = liveState.playlist[index]) {
+      const row = { dataset: { index: String(index), trackKey: String(track.id), playEntryId: track.entryId || '',
+        selectionKey: ctx.getSelectionKey(track) } };
+      const target = { dataset: { lyricsFix: String(index) },
+        closest: sel => sel === '[data-lyrics-fix]' ? target : (sel === '.playlist-item' ? row : null) };
       doc.ids.playlist.listeners.click.forEach(fn => fn({ target, stopPropagation() {} }));
     },
     playbackLoaded(index) {
@@ -575,4 +581,30 @@ test('inline destination description is localized, statically associated and all
   h.locale('en');
   assert.equal(label.hidden, true);
   assert.equal(label.textContent, '');
+});
+
+test('a painted lyric action searches and applies to its original row before a reorder repaints', async () => {
+  const live = { id: 'live', entryId: 'live-row', title: 'Live song' };
+  const a = { id: 'A', entryId: 'row-A', title: 'Originally painted A', artist: 'Artist A' };
+  const b = { id: 'B', entryId: 'row-B', title: 'New occupant B', artist: 'Artist B' };
+  const state = { playlist: [live, a, b], currentTrackIndex: 0 };
+  const h = page(state);
+  state.playlist = [live, b, a];
+  h.badge(1, a);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].payload.title, a.title);
+  assert.equal(h.AppShared.prepTargetIndex(), 2);
+  assert.equal(h.doc.ids['lyrics-picker-apply-target'].textContent, '歌詞會套用到：' + a.title + ' · ' + a.artist);
+  h.requests[0].send({ type: 'done', success: true,
+    candidates: [candidate('fixture-a', 'kugou', 'Synthetic candidate', 2)] });
+  h.requests[0].close();
+  await h.tick();
+  h.cards()[0].click();
+  assert.deepEqual(h.applied.map(args => args[0]), ['A']);
+  assert.equal(state.currentTrackIndex, 0);
+  state.playlist = [live, b];
+  h.badge(1, a);
+  assert.equal(h.requests.length, 1);
+  assert.deepEqual(h.applied.map(args => args[0]), ['A']);
+  assert.equal(state.currentTrackIndex, 0);
 });

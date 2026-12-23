@@ -237,7 +237,10 @@
     const lyricsFixBtn = e.target.closest('[data-lyrics-fix]');
     if (lyricsFixBtn) {
       e.stopPropagation();
-      const idx = parseInt(lyricsFixBtn.dataset.lyricsFix, 10);
+      if (!item) return;
+      const { playEntryId, trackKey, selectionKey } = item.dataset;
+      const idx = indexOfRenderedPlayTarget(playEntryId, trackKey, selectionKey, parseInt(item.dataset.index, 10));
+      if (idx < 0) return;
       const track = state.playlist[idx];
       if (track && window.LivePrep) window.LivePrep.select(track.id, track.entryId);
       if (track && window.LyricPicker) window.LyricPicker.open(track);

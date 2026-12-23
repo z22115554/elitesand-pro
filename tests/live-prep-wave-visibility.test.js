@@ -108,22 +108,34 @@ test('點同首安可的歌詞徽章依該列載入待命，移除後不改載�
     assert.ok(i >= 0 && j > i);
     return code.slice(i, j);
   };
-  const badge = segment(rows, '    const lyricsFixBtn = ', "    if (e.target.closest('.pi-handle'))");
+  const playlist = { addEventListener(type, callback) { this[type] = callback; } };
   const ctx = {
     state: { playlist: [{ id: 'a', entryId: 'start' }, { id: 'b', entryId: 'first' }, { id: 'b', entryId: 'encore' }], currentTrackIndex: 0 },
     AppShared: { playTrack: (idx, autoplay) => loaded.push([idx, autoplay]) },
     els: { load: { addEventListener(type, callback) { this[type] = callback; } } },
     document: { dispatchEvent() {} }, $: () => null, CustomEvent: class {}, render() {},
-    window: {},
+    window: {}, dom: { playlist },
   };
   const loaded = [];
   vm.runInNewContext([
+    segment(rows, "  let playlistFilterQuery = '';", '  // 暫停、繼續和換曲'),
+    segment(rows, '  function indexOfRenderedPlayTarget(', '  // ═══════════════════════════════════════════'),
+    segment(rows, "  dom.playlist.addEventListener('click'", "  dom.playlist.addEventListener('change'"),
     segment(source, '  let pinned', '  function lyricsLevel('),
     segment(source, '  function select(', '  els.aiMake?.addEventListener('),
     'window.LivePrep = { select };',
-    'window.pick = function (e) { ' + badge + ' };',
   ].join('\n'), ctx);
-  const pick = idx => ctx.window.pick({ target: { closest: () => ({ dataset: { lyricsFix: String(idx) } }) }, stopPropagation() {} });
+  const pick = idx => {
+    const track = ctx.state.playlist[idx];
+    const item = { dataset: { index: String(idx), trackKey: String(track.id), playEntryId: track.entryId,
+      selectionKey: ctx.getSelectionKey(track) } };
+    const badge = { dataset: { lyricsFix: String(idx) } };
+    playlist.click({ target: { closest(selector) {
+      if (selector === '.playlist-item') return item;
+      if (selector === '[data-lyrics-fix]') return badge;
+      return null;
+    } }, stopPropagation() {} });
+  };
   pick(2);
   assert.equal(ctx.AppShared.prepTargetIndex(), 2);
   ctx.els.load.click();

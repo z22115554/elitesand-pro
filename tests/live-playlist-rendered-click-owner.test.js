@@ -18,6 +18,7 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture({rows=[live,a,b],active=live,playing=false}={}){
   const events=new Map(), socket=new Map(), frames=[], asks=[], plays=[], toasts=[], clears=[];
   let stops=0;
+  const preps=[],pickers=[];
   function node(){
     const classes=new Set();
     return {dataset:{},children:[],textContent:'',setAttribute(){}, querySelector:()=>null,
@@ -43,7 +44,9 @@ function fixture({rows=[live,a,b],active=live,playing=false}={}){
     requestAnimationFrame(cb){frames.push(cb);return frames.length;},
     SocketClient:{on:(e,h)=>socket.set(e,h),send(){assert.fail('unexpected outbound fire-and-forget');},
       sendWithCallback(event,data,ack){assert.equal(event,'playlist:update');assert.equal(data.length,0);clears.push(event);ack({ok:true});}},
-    window:{PanelConfirm:{request(opts){ return new Promise(resolve=>asks.push({opts,resolve})); }}},
+    window:{LivePrep:{select:(id,entryId)=>preps.push([id,entryId])},
+      LyricPicker:{open:track=>pickers.push([track.id,track.entryId])},
+      PanelConfirm:{request(opts){ return new Promise(resolve=>asks.push({opts,resolve})); }}},
     document:{createElement:node},t:(k,v)=>v?k+': '+v.title:k,
     formatTime:String,escapeHtml:String,panelClickPayload:null,extrasSourceByRow:new WeakMap(),
     playlistExtrasMarkup:()=>'',playlistItemMarkup:t=>t.title,
@@ -81,7 +84,7 @@ function fixture({rows=[live,a,b],active=live,playing=false}={}){
   }
   function frame(){for(const cb of frames.splice(0))cb();}
   publish(rows);frame();
-  return {publish,move,frame,dom,frames,asks,plays,toasts,shared,clears,stopCount:()=>stops,
+  return {publish,move,frame,dom,frames,asks,plays,toasts,shared,clears,preps,pickers,stopCount:()=>stops,
     click(target){events.get('click')({target,stopPropagation(){}});},
   };
 }
@@ -177,4 +180,54 @@ test('same-position refreshed identity is still clickable and legacy unchanged c
  const legacy=row('legacy',null,'合成舊列'),g=fixture({rows:[live,legacy,b]});
  g.click(g.dom.playlist.children[1]);
  assert.deepEqual(g.plays,[[legacy.id,null,1,false,true]]);
+});
+
+function clickLyrics(f,node) {
+  const badge={dataset:{lyricsFix:node.dataset.index},closest(sel){return sel==='[data-lyrics-fix]'?this:node.closest(sel);}};
+  f.click(badge);
+}
+
+test('Live lyric badge follows its painted row through reorder without loading a live track',()=>{
+  const f=fixture(),node=f.dom.playlist.children[1];
+  assert.equal(node.markup,a.title);
+  f.move(1,2);
+  assert.equal(f.dom.playlist.children[1],node);
+  assert.equal(f.shared.state.playlist[1].entryId,b.entryId);
+  assert.equal(f.frames.length,1);
+  clickLyrics(f,node);
+  f.frame();
+  clickLyrics(f,f.dom.playlist.children[2]);
+  clickLyrics(f,f.dom.playlist.children[1]);
+  const exact=[[a.id,a.entryId],[a.id,a.entryId],[b.id,b.entryId]];
+  assert.deepEqual(f.preps,exact);
+  assert.deepEqual(f.pickers,exact);
+  assert.deepEqual(f.plays,[]);
+  assert.equal(f.shared.state.currentTrackIndex,0);
+});
+
+test('a lyric badge on one of two occurrences of the same song follows that occurrence',()=>{
+  const encore=row(a.id,'entry-encore',a.title), f=fixture({rows:[live,a,encore]});
+  const node=f.dom.playlist.children[1];
+  f.move(1,2);
+  clickLyrics(f,node);
+  assert.deepEqual(f.preps,[[a.id,a.entryId]]);
+  assert.deepEqual(f.pickers,[[a.id,a.entryId]]);
+  assert.deepEqual(f.plays,[]);
+});
+
+test('a removed, ambiguous or unidentifiable painted lyric row cannot open a different song',()=>{
+  const wrongSameId={...b,entryId:a.entryId};
+  const legacy=row(a.id,undefined,a.title);
+  for (const [initial,after] of [
+    [[live,a,b],[live,b]],
+    [[live,a,b],[live,a,wrongSameId]],
+    [[live,legacy,b],[live,b,legacy]],
+  ]) {
+    const f=fixture({rows:initial}),node=f.dom.playlist.children[1];
+    f.publish(after);
+    clickLyrics(f,node);
+    assert.deepEqual(f.preps,[]);
+    assert.deepEqual(f.pickers,[]);
+    assert.deepEqual(f.plays,[]);
+  }
 });
