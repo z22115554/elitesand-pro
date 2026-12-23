@@ -420,6 +420,7 @@
   const messages = () => ({
     unsupported: vx('scene.unsupported','目前僅支援 Windows 桌面版。'),
     engine_missing: vx('scene.missing','未安裝人聲引擎，請使用含混音元件的桌面版。'),
+    device_probe_unavailable: vx('scene.outputProbe','無法列出輸出裝置。請稍後按「重新掃描」；若仍失敗，請檢查混音元件。'),
     device_error: vx('scene.device','無法開啟裝置，請確認裝置與系統音訊權限。'),
     forbidden: vx('scene.forbidden','請從聲嶼桌面主視窗操作。'),
     timeout: vx('scene.timeout','人聲引擎未回應，請停止後重新啟動。')

@@ -242,13 +242,20 @@ function createVocalHost({
     if (cmd === 'list_devices') {
       // BridgeBackend intentionally lists only its virtual program output.
       // Query the existing device backend once, without opening any streams.
-      const probe = await launch(['--output', 'device', '--no-monitor']);
+      let probe;
       try {
+        probe = await launch(['--output', 'device', '--no-monitor']);
         const { outputs } = await probe.request('list_devices');
         devices = { inputs: result.inputs, outputs };
         return { ok: true, result: { ...result, outputs } };
+      } catch (e) {
+        // Only the separate output probe failed. The live program's request
+        // above is intentionally outside this catch, even for the same code.
+        if (['hello_timeout','protocol_mismatch','engine_exited','not_running','timeout'].includes(e?.code))
+          return fail('device_probe_unavailable','無法列出輸出裝置。請稍後按「重新掃描」；若仍失敗，請檢查混音元件。');
+        throw e;
       } finally {
-        await probe.close();
+        await probe?.close();
       }
     }
     return { ok: true, result };

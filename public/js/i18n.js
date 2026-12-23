@@ -2733,6 +2733,7 @@
     'vocal.scene.device': ["無法開啟裝置，請確認裝置與系統音訊權限。","Could not open the device. Check your device and system audio permissions.","デバイスを開けません。機器とシステムの音声アクセス権を確認してください。","장치를 열 수 없습니다. 장치와 시스템 오디오 권한을 확인하세요.","无法打开设备，请确认设备与系统音频权限。"],
     'vocal.scene.forbidden': ["請從聲嶼桌面主視窗操作。","Use the main Elitesand Pro desktop window.","Elitesand Pro デスクトップ版のメイン画面で操作してください。","Elitesand Pro 데스크톱의 기본 창에서 실행하세요.","请从声屿桌面主窗口操作。"],
     'vocal.scene.timeout': ["人聲引擎未回應，請停止後重新啟動。","Vocal engine unresponsive. Stop and restart it.","音声エンジンが応答していません。停止して再起動してください。","보컬 엔진이 응답하지 않습니다. 중지한 후 다시 시작하세요.","人声引擎未响应，请停止后重新启动。"],
+    'vocal.scene.outputProbe': ["無法列出輸出裝置。請稍後按「重新掃描」；若仍失敗，請檢查混音元件。","Could not list output devices. Use Rescan to try again. If this keeps happening, check the mixer component.","出力デバイスの一覧を取得できませんでした。しばらくしてから「再スキャン」を押してください。解決しない場合はミキサーコンポーネントを確認してください。","출력 장치 목록을 불러오지 못했습니다. 잠시 후 ‘다시 검색’을 누르세요. 계속 실패하면 믹서 구성 요소를 확인하세요.","无法列出输出设备。请稍后点击“重新扫描”；若仍失败，请检查混音组件。"],
     'vocal.scene.exclusiveError': ["無法獨佔裝置，請使用一般監聽。","Device unavailable for exclusive use. Use shared monitoring.","デバイスを排他利用できません。通常のモニターを使ってください。","장치를 단독으로 사용할 수 없습니다. 일반 모니터링을 사용하세요.","无法独占设备，请使用普通监听。"],
     'vocal.scene.offline': ["引擎未連線","Engine disconnected","エンジン未接続","엔진 연결 끊김","引擎未连接"],
     'vocal.scene.retryCancel': ["已取消自動重連。","Auto-reconnect canceled.","自動再接続を取り消しました。","자동 재연결을 취소했습니다.","已取消自动重连。"],

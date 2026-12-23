@@ -142,6 +142,56 @@ test('a slow probe and a busy endpoint back off without restarting the program',
   assert.equal(calls.filter(cmd=>cmd==='start_monitor').length,2);
 });
 
+test('a separate output-device probe can fail without stopping the live program or changing its mute/arm state',async()=>{
+  const {createVocalHost}=require('../electron/vocal-ipc');
+  for(const [stage,code,isolated] of [
+    ['launch','hello_timeout',true],['launch','protocol_mismatch',true],['launch','engine_exited',true],
+    ['probe','not_running',true],['probe','engine_exited',true],['probe','timeout',true],
+    ['main','engine_exited',false],['probe','unexpected_error',false],
+  ]){
+    const f=fixture(true),program=[],observed=[];let fail=true,probeCloses=0,programCloses=0,now=0;
+    const err=()=>Object.assign(Error('synthetic'),{code});
+    const host=createVocalHost({shellRoot:'/fixture',platform:'win32',exists:()=>true,
+      makeInstaller:()=>({}),makeSetup:()=>({}),createClient:({args})=>{
+        const probe=args.includes('device');
+        return {
+          async start(){
+            if(probe&&fail&&stage==='launch')throw err();
+            this.ready=true;
+          },
+          async close(){if(probe)probeCloses++;else programCloses++},
+          async request(cmd,args){
+            if(!probe)program.push(cmd);
+            if(fail&&cmd==='list_devices'&&stage===(probe?'probe':'main'))throw err();
+            return f.commands[cmd](args);
+          }
+        };
+      }});
+    const call=async(cmd,args)=>{
+      const result=await host.invoke(cmd,args);
+      if(!result.ok){observed.push(result.error);throw Object.assign(Error(result.error.message),{code:result.error.code})}
+      return result.result;
+    };
+    await call('open');const recovery=create(call,()=>now);
+    assert.ok(recovery.disconnected(f.s,'mic','phones'));await recovery.observe(f.s.obsBridge);
+    now=1000;
+    if(isolated){
+      await recovery.step(f.s);
+      assert.deepEqual(program,['list_devices']);assert.equal(recovery.status().state,'waiting');
+      assert.equal(observed[0].code,'device_probe_unavailable');assert.match(observed[0].message,/重新掃描/);
+      assert.equal(probeCloses,stage==='probe'?1:0);
+      fail=false;now=2999;await recovery.step(f.s);assert.equal(program.length,1);
+      now=3000;assert.equal(await recovery.step(f.s),'phones');
+      assert.deepEqual(program,['list_devices','list_devices','status','start_monitor']);
+    }else{
+      await assert.rejects(recovery.step(f.s),e=>e.code===code);
+      assert.deepEqual(program,['list_devices']);assert.notEqual(observed[0].code,'device_probe_unavailable');
+    }
+    assert.equal(programCloses,0);assert.equal(f.s.obsBridge.armed,true);assert.equal(f.s.gate.fault,false);
+    await host.close();assert.equal(programCloses,1);
+  }
+});
+
 test('a rapidly flapping endpoint stops reopening even after apparent successes',async () => {
   const {r,s,calls,advance} = fixture(true);
   for (let i=0; i<6; i++) {

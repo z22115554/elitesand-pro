@@ -103,7 +103,7 @@
         catch (e) {
           // Enumeration uses a separate render-device probe. A failed probe
           // must not shut down a healthy program mix.
-          if (e.code === 'engine_error' || e.code === 'timeout') return;
+          if (e.code === 'device_probe_unavailable' || e.code === 'engine_error' || e.code === 'timeout') return;
           throw e;
         }
         if (task !== job) return;
