@@ -16,14 +16,19 @@ let canvas=$('stage'),renderer=stageRenderer(canvas),gl=renderer.getContext();
 const environment=new T.Scene(),lens=new T.PerspectiveCamera(45,ratio,.06,130);
 const ctx=paper(W,H);
 const rt=(f,s=0,depth=true)=>new T.WebGLRenderTarget(Math.round(W*f),Math.round(H*f),{samples:s,depthBuffer:depth});
-const mirror=rt(.57),image=rt(1,params.has('lite')?0:Math.min(4,renderer.capabilities.maxSamples)),bloom=rt(.3,0,false),blur=rt(.3,0,false),bloomWideA=rt(.12,0,false),bloomWideB=rt(.12,0,false);
+const isLite=params.has('lite');
+const mirror=rt(.57),image=rt(1,isLite?0:Math.min(4,renderer.capabilities.maxSamples)),bloom=rt(.3,0,false),blur=rt(.3,0,false),bloomWideA=isLite?null:rt(.12,0,false),bloomWideB=isLite?null:rt(.12,0,false);
 // Resolve scene depth with the colour target so focus also follows live seek and cut changes.
 image.depthTexture=new T.DepthTexture(W,H,T.UnsignedIntType);
+const blackTex=new T.DataTexture(new Uint8Array([0,0,0,255]),1,1);
+blackTex.minFilter=T.NearestFilter;blackTex.magFilter=T.NearestFilter;blackTex.generateMipmaps=false;blackTex.needsUpdate=true;
 function texture(source){
  const o=new T.CanvasTexture(source);o.colorSpace=T.NoColorSpace;o.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return o
 }
 const HUD=texture(ctx.canvas);HUD.flipY=false;HUD.generateMipmaps=false;HUD.minFilter=T.LinearFilter;HUD.anisotropy=1;
-const env={pixel:[1/W,1/H],ratio};
+const env={pixel:[1/W,1/H],ratio,R:[1,0,0],U:[0,1,0],N:[0,0,1],eye:[0,0,0],
+ coolTint:[0,0,0],hotTint:[0,0,0],zenith:[0,0,0],air:[0,0,0],haze:[0,0,0],rock:[0,0,0],sunlight:[0,0,0],
+ skyMix:[0,0,0,0],skyBody:[0,0,0,0],groundMix:[0,0,0,0]};
 const postLens=new T.OrthographicCamera(-1,1,1,-1,.01,2);
 function pass(src){
  const attrs={};for(const [,names] of (uniforms+src).matchAll(/uniform \w+ ([\w,]+);/g))for(let key of names.split(','))attrs[key]={value:null};
@@ -79,7 +84,7 @@ const stageOutput=(()=>{
    // Remove dispose listeners while their original context is still current.
    // The shadow map is baked at construction and must be rendered again.
    releaseScenery();
-   for(const item of [mirror,image,bloom,blur,bloomWideA,bloomWideB,water,filterGlow,grade,lampBokeh,HUD])item.dispose();
+   for(const item of [mirror,image,bloom,blur,bloomWideA,bloomWideB,water,filterGlow,grade,lampBokeh,HUD,blackTex])item?.dispose();
    player?.geometry.dispose();player?.material.dispose()
  }
  function onLost(e){
@@ -206,30 +211,58 @@ const decks={
  foundry:[0,0,0,22],abyss:[0,0,0,22],pocket:[0,0,0,20]
 };
 const floorLighting={};
+const indoorVenues=new Set(['philharmonic','nocturne','foundry','abyss','pocket']);
+const daylightVenues=new Set(['lumen','pocket']);
+const transitVenues=new Set(['metro','drive','platform']);
+const surfaceReflect={dry:0,soft:.098,glass:.51};
+const warmWhite=[1,.93,.77],daySkyTint=[.31,.66,.88],dayHorizonTint=[1,.788,.645];
+const tmpEdge=[0,0,0],tmpShine=[0,0,0],tmpFogCol=[0,0,0];
+const mix3=(out,a,b,k)=>{out[0]=a[0]+(b[0]-a[0])*k;out[1]=a[1]+(b[1]-a[1])*k;out[2]=a[2]+(b[2]-a[2])*k;return out};
+const mul3=(out,a,k)=>{out[0]=a[0]*k;out[1]=a[1]*k;out[2]=a[2]*k;return out};
+function tintInto(out,h,l=.63,s=.77){
+ const a=s*Math.min(l,1-l),f=n=>{const k=(n+h/30)%12;return l-a*Math.max(-1,Math.min(k-3,9-k,1))};
+ out[0]=f(0);out[1]=f(8);out[2]=f(4);return out
+}
 function lighting(a,t){
  const w=world,m=a.m,prev=track.moves[Math.max(0,a.i-1)];
- let k=smooth(0,.7,t-a.s),level=mix(prev.color,m.color,k);
- let v=n=>mix(Math.min(1,prev.local[n]||0),Math.min(1,m.local[n]||0),k);
- const night=clamp(w.night-.1*level+.064*v('night')-.14*v('day'));
- const shine=tint((w.hue+7*level+360)%360,.31+.27*(1-night),.83);
- const warm=clamp(w.heat*.76+.19*level+.21*v('fire')-.13*v('wet'));
- const edge=blend(inkB,[1,.93,.77],.41);
- const fog=mul(blend(shine,edge,.26+.43*warm),.265+.48*(1-night));
- const sun=blend(edge,inkA,clamp(night*.24+.25*w.depth-.11*level));
- const indoor=['philharmonic','nocturne','foundry','abyss','pocket'].includes(w.scene);
- const [kind,gloss,waterEdge,fade]=decks[w.scene]||[0,0,0,22],reflect=({dry:0,soft:.098,glass:.51})[track.options.surface]??gloss;
- const daylight=['lumen','pocket'].includes(w.scene);
- const skyTop=daylight?blend(inkA,[.31,.66,.88],.6):mul(shine,.061+.315*(1-night));
- const horizon=daylight?blend([1,.788,.645],inkB,.14):mul(blend(shine,edge,warm*.77),.286+.45*(1-night));
- Object.assign(env,{t,focus:2*a.d/a.h,distanceTo:a.d,fire:a.fire,kick:a.pulse,phase:a.phase,anchor:a.x,
-   total:track.meta.duration,tempo:track.drive,mirror:1,footlights:floorLighting[w.scene]||0,
-   coolTint:inkA,hotTint:inkB,zenith:skyTop,air:horizon,
-   haze:fog,rock:mul(shine,indoor?.048:.074),sunlight:sun,
-   skyMix:[clamp(w.depth+.18*v('sky')),w.cloud*.78,w.city,night],
-   skyBody:[w.slant*.59+.19,.205,indoor?0:daylight?.042:w.scene==='orrery'?.014:.055,.48-.43*w.depth],
-   groundMix:[kind,reflect,waterEdge,fade],motion:w.scene==='metro'?1:w.scene==='drive'?2:w.scene==='ruin'?3:w.scene==='sail'?4:0});
- environment.fog.color.setRGB(...(daylight?blend(skyTop,horizon,.52):mul(fog,indoor?.24:.57)));
- environment.fog.density=LiveStages.has(world.scene)?.009:['metro','drive','platform'].includes(w.scene)?.019:indoor?.029:daylight?.033:.032;
+ const k=smooth(0,.7,t-a.s),level=mix(prev.color,m.color,k);
+ const pl=prev.local,ml=m.local;
+ const vn=mix(Math.min(1,pl.night||0),Math.min(1,ml.night||0),k);
+ const vd=mix(Math.min(1,pl.day||0),Math.min(1,ml.day||0),k);
+ const vf=mix(Math.min(1,pl.fire||0),Math.min(1,ml.fire||0),k);
+ const vw=mix(Math.min(1,pl.wet||0),Math.min(1,ml.wet||0),k);
+ const vs=mix(Math.min(1,pl.sky||0),Math.min(1,ml.sky||0),k);
+ const night=clamp(w.night-.1*level+.064*vn-.14*vd);
+ tintInto(tmpShine,(w.hue+7*level+360)%360,.31+.27*(1-night),.83);
+ const warm=clamp(w.heat*.76+.19*level+.21*vf-.13*vw);
+ mix3(tmpEdge,inkB,warmWhite,.41);
+ mix3(env.haze,tmpShine,tmpEdge,.26+.43*warm);
+ mul3(env.haze,env.haze,.265+.48*(1-night));
+ mix3(env.sunlight,tmpEdge,inkA,clamp(night*.24+.25*w.depth-.11*level));
+ const indoor=indoorVenues.has(w.scene);
+ const deck=decks[w.scene],kind=deck?deck[0]:0,gloss=deck?deck[1]:0,waterEdge=deck?deck[2]:0,fade=deck?deck[3]:22;
+ const surf=surfaceReflect[track.options.surface],reflect=surf!==undefined?surf:gloss;
+ const daylight=daylightVenues.has(w.scene);
+ if(daylight){
+   mix3(env.zenith,inkA,daySkyTint,.6);
+   mix3(env.air,dayHorizonTint,inkB,.14);
+   mix3(tmpFogCol,env.zenith,env.air,.52);
+ }else{
+   mul3(env.zenith,tmpShine,.061+.315*(1-night));
+   mix3(env.air,tmpShine,tmpEdge,warm*.77);
+   mul3(env.air,env.air,.286+.45*(1-night));
+   mul3(tmpFogCol,env.haze,indoor?.24:.57);
+ }
+ mul3(env.rock,tmpShine,indoor?.048:.074);
+ env.t=t;env.focus=2*a.d/a.h;env.distanceTo=a.d;env.fire=a.fire;env.kick=a.pulse;env.phase=a.phase;env.anchor=a.x;
+ env.total=track.meta.duration;env.tempo=track.drive;env.mirror=1;env.footlights=floorLighting[w.scene]||0;
+ env.coolTint=inkA;env.hotTint=inkB;
+ const sm=env.skyMix;sm[0]=clamp(w.depth+.18*vs);sm[1]=w.cloud*.78;sm[2]=w.city;sm[3]=night;
+ const sb=env.skyBody;sb[0]=w.slant*.59+.19;sb[1]=.205;sb[2]=indoor?0:daylight?.042:w.scene==='orrery'?.014:.055;sb[3]=.48-.43*w.depth;
+ const gm=env.groundMix;gm[0]=kind;gm[1]=reflect;gm[2]=waterEdge;gm[3]=fade;
+ env.motion=w.scene==='metro'?1:w.scene==='drive'?2:w.scene==='ruin'?3:w.scene==='sail'?4:0;
+ environment.fog.color.setRGB(tmpFogCol[0],tmpFogCol[1],tmpFogCol[2]);
+ environment.fog.density=LiveStages.has(world.scene)?.009:transitVenues.has(w.scene)?.019:indoor?.029:daylight?.033:.032;
  lights.rim.intensity=1.72+.44*level+.29*a.pulse;
  lights.key.position.set(3*sin(t*.1),6,3.7);
 }
@@ -259,8 +292,11 @@ function cameraInVenue(pose,scene){
 }
 // Trace the reflected view ray into the billboard on polished decks. A
 // feathered footprint and increasing roughness keep the image in the floor.
+const _deckScale=V();
+const glossVenueSet=new Set(['philharmonic','glacier','lumen','tidal','aurora']);
 function polishedDeck(){
  const inverse={value:new T.Matrix4()},strength={value:0};
+ const shadowAlpha={value:0},shadowDir={value:new T.Vector2(0,-1)},shadowYaw={value:new T.Vector2(1,0)},shadowLen={value:.75};
  const surface=new T.Mesh(new T.PlaneGeometry(3.6,4),new T.ShaderMaterial({
    transparent:true,depthWrite:false,uniforms:{face:{value:player.material.map},inverseSinger:inverse,strength},
    vertexShader:`varying vec3 floorPoint;void main(){
@@ -286,17 +322,56 @@ function polishedDeck(){
  surface.rotation.x=-Math.PI/2;surface.position.set(0,.011,1.5);
  surface.renderOrder=1;surface.visible=false;
  scenery.add(surface);
+ // Soft directional contact shadow under the performer's feet on non-studio decks.
+ const shadowMesh=new T.Mesh(new T.PlaneGeometry(3.4,3.8),new T.ShaderMaterial({
+   transparent:true,depthWrite:false,
+   uniforms:{alpha:shadowAlpha,lightDir:shadowDir,yawAxis:shadowYaw,shadowLen},
+   vertexShader:`varying vec2 floorXZ;void main(){
+     vec4 p=modelMatrix*vec4(position,1.);floorXZ=p.xz;
+     gl_Position=projectionMatrix*viewMatrix*p;
+   }`,
+   fragmentShader:`varying vec2 floorXZ;
+     uniform float alpha,shadowLen;uniform vec2 lightDir,yawAxis;
+     void main(){
+       vec2 yawPerp=vec2(-yawAxis.y,yawAxis.x);
+       float cA=dot(floorXZ,yawAxis)/.37;
+       float cB=dot(floorXZ,yawPerp)/.19;
+       float sole=exp(-(cA*cA+cB*cB)*1.9);
+       vec2 perpDir=vec2(-lightDir.y,lightDir.x);
+       vec2 shift=floorXZ-lightDir*(.38*shadowLen);
+       float sAlong=dot(shift,lightDir)/max(.32,.76*shadowLen);
+       float sSide=dot(shift,perpDir)/.41;
+       float castShade=exp(-(sAlong*sAlong+sSide*sSide)*1.45)*(1.-smoothstep(.15,1.25,dot(floorXZ,lightDir)));
+       float a=clamp(sole*.56+castShade*.28,0.,.72)*alpha;
+       if(a<.002)discard;
+       gl_FragColor=vec4(.014,.011,.028,a);
+     }`
+ }));
+ shadowMesh.rotation.x=-Math.PI/2;shadowMesh.position.set(0,.012,-.35);
+ shadowMesh.renderOrder=2;shadowMesh.visible=false;
+ scenery.add(shadowMesh);
  scenery.userData.floorEcho=(pose,cue)=>{
    const mirrorMove=frameLook?.shot?.specialMove==='mirrorFloor';
-   const glossVenue=['philharmonic','glacier','lumen','tidal','aurora'].includes(world.scene);
+   const showShadow=!!cue&&!pose.emptyStage;
+   shadowMesh.visible=showShadow;
+   if(showShadow){
+     const kp=lights.key.position,kh=hypot(kp.x,kp.z);
+     if(kh>.001)shadowDir.value.set(-kp.x/kh,-kp.z/kh);else shadowDir.value.set(0,-1);
+     shadowLen.value=clamp(kh/Math.max(1.5,kp.y),.35,1.35);
+     const ry=cast.rotation.y;
+     shadowYaw.value.set(cos(ry),-sin(ry));
+     shadowAlpha.value=player.material.opacity*(1-.55*singerLighting.dark.value)*(mirrorMove?.72:1);
+   }
+   const glossVenue=glossVenueSet.has(world.scene);
    surface.visible=!!cue&&!pose.emptyStage&&track.options.surface!=='dry'&&
      (mirrorMove?lens.position.y>2.2:lens.position.y>.35&&!cue.talk);
    if(!surface.visible)return;
    player.updateWorldMatrix(true,false);
-   inverse.value.copy(player.matrixWorld).scale(V(player.geometry.parameters.width,player.geometry.parameters.height,1)).invert();
+   _deckScale.set(player.geometry.parameters.width,player.geometry.parameters.height,1);
+   inverse.value.copy(player.matrixWorld).scale(_deckScale).invert();
    const baseStrength=mirrorMove
-     ? ({glass:.58,soft:.27}[track.options.surface]??.39)
-     : ({glass:.34,soft:.16}[track.options.surface]??(glossVenue?.24:.17));
+     ? (track.options.surface==='glass'?.58:track.options.surface==='soft'?.27:.39)
+     : (track.options.surface==='glass'?.34:track.options.surface==='soft'?.16:(glossVenue?.24:.17));
    const angleFade=mirrorMove?1:smooth(.35,1.35,lens.position.y);
    strength.value=player.material.opacity*baseStrength*angleFade;
  }
@@ -306,8 +381,11 @@ const singerLighting={
  stage:null,cue:null,dark:{value:0},blend:{value:0},
  lamps:{value:Array.from({length:6},()=>new T.Vector4())},
  aims:{value:Array.from({length:6},()=>new T.Vector4())},colors:{value:Array.from({length:6},()=>V())},
- left:{value:V()},right:{value:V()},key:{value:new T.Vector4()},follow:{value:new T.Vector4()},axis:{value:V()}
+ left:{value:V()},right:{value:V()},wrapCool:{value:V()},wrapHot:{value:V()},wrapGain:{value:0},
+ key:{value:new T.Vector4()},follow:{value:new T.Vector4()},axis:{value:V()}
 };
+const _breakRimL=V(),_breakRimR=V();
+let _breakRimReady=false;
 function updateSinger(cue){
  const l=singerLighting,rig=l.stage,a=cue?.choreo;
  l.dark.value=cue?.dark??0;
@@ -319,26 +397,36 @@ function updateSinger(cue){
  l.follow.value.set(spot.origin.x,spot.origin.y,spot.origin.z,spot.power);
  l.axis.value.copy(spot.dir);
  const cfg=LiveStageDefaults.lighting;
+ if(!_breakRimReady){
+   _breakRimL.fromArray(cfg.optics.laserBreak.rimLeft);
+   _breakRimR.fromArray(cfg.optics.laserBreak.rimRight);
+   _breakRimReady=true;
+ }
  const level=a.mode==='outro'?(a.performerFade??a.tailFade):1;
  l.key.value.set(a.key*level,a.frame.mix,a.rim*level,a.mode==='bridge'?cfg.performer.bridgeTint:0);
- l.left.value.fromArray(cue.rimLeft).lerp(V(...cfg.optics.laserBreak.rimLeft),l.dark.value);
- l.right.value.fromArray(cue.rimRight).lerp(V(...cfg.optics.laserBreak.rimRight),l.dark.value)
+ l.left.value.fromArray(cue.rimLeft).lerp(_breakRimL,l.dark.value);
+ l.right.value.fromArray(cue.rimRight).lerp(_breakRimR,l.dark.value);
+ // Steady stage-colored ambient wrap for performer darks/edges (no beat strobe).
+ const ct=env.coolTint,ht=env.hotTint,hz=env.haze;
+ l.wrapCool.value.set(ct[0]*.65+hz[0]*.35,ct[1]*.65+hz[1]*.35,ct[2]*.65+hz[2]*.35);
+ l.wrapHot.value.set(ht[0]*.6+hz[0]*.4,ht[1]*.6+hz[1]*.4,ht[2]*.6+hz[2]*.4);
+ l.wrapGain.value=(frameLook?.talk?0:1)*level*(1-l.dark.value);
 }
 function illuminateSinger(material){
  material.onBeforeCompile=shader=>{
-   const {blend,lamps,aims,colors,left,right,key,follow,axis,dark}=singerLighting;
+   const {blend,lamps,aims,colors,left,right,wrapCool,wrapHot,wrapGain,key,follow,axis,dark}=singerLighting;
    const {performer, optics}=LiveStageDefaults.lighting;
    const cfg=optics.laserBreak;
    Object.assign(shader.uniforms,{liveWash:blend,liveOrigins:lamps,liveTargets:aims,liveColors:colors,
-     liveDark:dark,rimPort:left,rimStarboard:right,sectionKey:key,followSource:follow,followAxis:axis,
+     liveDark:dark,rimPort:left,rimStarboard:right,wrapCool,wrapHot,wrapGain,sectionKey:key,followSource:follow,followAxis:axis,
      followRGB:{value:V(...performer.followColour)},followRadius:{value:performer.followRadius},
      knee:{value:performer.knee},ceiling:{value:performer.ceiling},
      edgeWidth:{value:cfg.edgeWidth},silhouetteKey:{value:cfg.key}});
    shader.vertexShader='varying vec3 stagePosition;\n'+shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\n stagePosition=(modelMatrix*vec4(transformed,1.)).xyz;');
    shader.fragmentShader=`varying vec3 stagePosition;
-     uniform float liveWash,liveDark,edgeWidth,silhouetteKey,knee,ceiling,followRadius;
-     uniform vec3 rimPort,rimStarboard,followAxis,followRGB;
+     uniform float liveWash,liveDark,wrapGain,edgeWidth,silhouetteKey,knee,ceiling,followRadius;
+     uniform vec3 rimPort,rimStarboard,wrapCool,wrapHot,followAxis,followRGB;
      uniform vec4 sectionKey,followSource;
      uniform vec4 liveOrigins[6],liveTargets[6];
      uniform vec3 liveColors[6];\n`+shader.fragmentShader.replace('#include <map_fragment>',`
@@ -373,10 +461,18 @@ function illuminateSinger(material){
        float b=texture2D(map,vMapUv-dv).a;
        float soft=texture2D(map,vMapUv-du*2.+dv).a*texture2D(map,vMapUv+du*2.+dv).a;
        float edge=smoothstep(.025,.86,diffuseColor.a-min(min(l,rSide),min(u,b)));
-       vec3 rim=mix(rimPort,rimStarboard,smoothstep(-.57,.57,l-rSide));
+       float sideMix=smoothstep(-.57,.57,l-rSide);
+       vec3 rim=mix(rimPort,rimStarboard,sideMix);
+       // Subtle ambient stage wrap on darks and edges so skin tones stay clean.
+       float baseLuma=dot(diffuseColor.rgb,vec3(.21,.72,.07));
+       float darkMask=1.-smoothstep(.16,.62,baseLuma);
+       float edgeWrap=clamp(edge*.7+(1.-soft)*.55,0.,1.);
+       float floorBounce=(1.-smoothstep(0.,.92,stagePosition.y))*.45;
+       vec3 wrapHue=mix(wrapCool,wrapHot,sideMix*.65+.15);
+       vec3 ambientWrap=wrapHue*wrapGain*(darkMask*(.05+.10*edgeWrap)+floorBounce*.05*(1.-smoothstep(.42,.82,baseLuma)));
        vec3 low=diffuseColor.rgb*vec3(1.,.39,.49)*silhouetteKey+vec3(.018,.009,.019);
        float hair=1.+.18*spot*smoothstep(1.1,1.8,stagePosition.y);
-       diffuseColor.rgb=mix(diffuseColor.rgb,low,liveDark)
+       diffuseColor.rgb=mix(diffuseColor.rgb+ambientWrap,low,liveDark)
           +rim*mix(sectionKey.z*hair,1.,liveDark)*(edge*.91+.16*(1.-soft));
        #endif
      }`);
@@ -394,6 +490,22 @@ function render(t,a=camera(t),keyOnly=false){
    if(saved)for(let i=0;i<saved.length;i++)gains[i]=saved[i]
  }
 }
+const waterArgs={screenTex:mirror.texture};
+const glow1Args={screenTex:image.texture,threshold:.53,stepPx:[2.3/W,0]};
+const glow2Args={screenTex:bloom.texture,threshold:0,stepPx:[0,4.5/H]};
+const glow3Args={screenTex:blur.texture,threshold:0,stepPx:[9/W,0]};
+const glow4Args={screenTex:bloom.texture,threshold:0,stepPx:[0,9/H]};
+const wide1Args={screenTex:image.texture,threshold:.82,stepPx:[16/W,0]};
+const wide2Args={screenTex:bloomWideA?bloomWideA.texture:blackTex,threshold:0,stepPx:[0,16/H]};
+const wide3Args={screenTex:bloomWideB?bloomWideB.texture:blackTex,threshold:0,stepPx:[28/W,0]};
+const wide4Args={screenTex:bloomWideA?bloomWideA.texture:blackTex,threshold:0,stepPx:[0,28/H]};
+const lensPlanes=[0,0],flareShapeVec=[0,0,0];
+const noFlare={gain:0,col:[1,1,1],pos:[.5,.5]};
+const sweepFallbackCol=[1,.9,.72],sweepFallbackPos=[.5,.38];
+const bokehArgs={screenTex:image.texture,sceneDepth:image.depthTexture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0};
+const gradeArgs={screenTex:image.texture,flares:blur.texture,flaresWide:blackTex,hud:HUD,sceneDepth:image.depthTexture,
+ lampDisc:image.texture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0,studioWhite:0,mistGain:0,wideBloomGain:0,
+ flareGain:0,flarePos:sweepFallbackPos,flareCol:sweepFallbackCol,flareShape:flareShapeVec,breakLevel:0};
 function renderStage(t,a,keyOnly){
  a=cameraInVenue(a,world.scene);
  const {yaw,elev,d,h,x,roll,y}=a;
@@ -401,8 +513,12 @@ function renderStage(t,a,keyOnly){
  lens.position.set(tx+sin(yaw)*cos(elev)*d,ty+sin(elev)*d,tz+cos(yaw)*cos(elev)*d);
  lens.fov=2*Math.atan(h/(2*d))/rad;lens.lookAt(tx,ty,tz);lens.rotateZ(roll);lens.updateMatrixWorld();
  lens.updateProjectionMatrix();lens.projectionMatrix.elements[8]=-x;lens.projectionMatrixInverse.copy(lens.projectionMatrix).invert();
- const e=lens.matrixWorld.elements;
- env.R=e.slice(0,3);env.U=e.slice(4,7);env.N=e.slice(8,11);env.eye=lens.position.toArray();
+ const e=lens.matrixWorld.elements,lp=lens.position;
+ const er=env.R,eu=env.U,en=env.N,ee=env.eye;
+ er[0]=e[0];er[1]=e[1];er[2]=e[2];
+ eu[0]=e[4];eu[1]=e[5];eu[2]=e[6];
+ en[0]=e[8];en[1]=e[9];en[2]=e[10];
+ ee[0]=lp.x;ee[1]=lp.y;ee[2]=lp.z;
  lighting(a,t);
  if(world.scene==='studio')cast.rotation.set(0,0,0);
  else cast.rotation.set(-elev*.56,yaw,0,'YXZ');
@@ -410,7 +526,7 @@ function renderStage(t,a,keyOnly){
  const cue=singerLighting.cue=LiveStages.has(world.scene)?LiveLighting.score(t,a,frameLook):null;
  if(!frameLook?.talk)globalThis.ProShow?.applyBanks(scenery,frameLook?.shot,t);
  if(cue&&a.bokehBoost>=1)cue.lightStudy=true;
- for(const f of animated)f(t,a);
+ for(let i=0;i<animated.length;i++)animated[i](t,a);
  updateSinger(cue);
  if(keyOnly){
    renderer.setRenderTarget(null);renderer.setClearColor(0,0);renderer.clear();
@@ -444,7 +560,7 @@ function renderStage(t,a,keyOnly){
  if(world.scene==='tidal'){
    renderer.setClearColor(0x030516,1);renderer.clear();renderer.setClearColor(0,0)
  }else{
-   renderer.clear();backdrop=water(image,{screenTex:mirror.texture},singlePass)
+   renderer.clear();backdrop=water(image,waterArgs,singlePass)
  }
  scenery.userData.studioWipe?.(lens,t,a);
  try{renderer.render(environment,lens)}
@@ -453,33 +569,47 @@ function renderStage(t,a,keyOnly){
    cast.visible=savedCast
  }
  const studioWhite=world.scene==='studio'?1:0;
- filterGlow(bloom,{screenTex:image.texture,threshold:studioWhite?.985:.53,stepPx:[2.3/W,0]});
- filterGlow(blur,{screenTex:bloom.texture,threshold:0,stepPx:[0,4.5/H]});
- filterGlow(bloom,{screenTex:blur.texture,threshold:0,stepPx:[9/W,0]});
- filterGlow(blur,{screenTex:bloom.texture,threshold:0,stepPx:[0,9/H]});
- filterGlow(bloomWideA,{screenTex:image.texture,threshold:studioWhite?.995:.82,stepPx:[16/W,0]});
- filterGlow(bloomWideB,{screenTex:bloomWideA.texture,threshold:0,stepPx:[0,16/H]});
- filterGlow(bloomWideA,{screenTex:bloomWideB.texture,threshold:0,stepPx:[28/W,0]});
- filterGlow(bloomWideB,{screenTex:bloomWideA.texture,threshold:0,stepPx:[0,28/H]});
+ const fxLevel=(typeof opts!=='undefined'&&opts)?opts.fx:1;
+ const useWideBloom=!studioWhite&&!isLite&&fxLevel!==0&&bloomWideA&&bloomWideB;
+ glow1Args.threshold=studioWhite?.985:.53;
+ filterGlow(bloom,glow1Args);
+ filterGlow(blur,glow2Args);
+ filterGlow(bloom,glow3Args);
+ filterGlow(blur,glow4Args);
+ if(useWideBloom){
+   filterGlow(bloomWideA,wide1Args);
+   filterGlow(bloomWideB,wide2Args);
+   filterGlow(bloomWideA,wide3Args);
+   filterGlow(bloomWideB,wide4Args);
+ }
  // Caption graphics are keyed downstream, once per output frame.
- const beamFlare=frameLook?.talk?{gain:0,col:[1,1,1],pos:[.5,.5]}:computeBeamFlare(),optics=LiveStageDefaults.lighting.optics.flare;
- const sweepGain=Math.max(beamFlare.gain,a.lightSweep||0);
- const sweepCol=beamFlare.gain>=(a.lightSweep||0)?beamFlare.col:[1,.9,.72];
- const sweepPos=beamFlare.gain>=(a.lightSweep||0)?beamFlare.pos:[.2+.6*smooth(0,1,(t%6)/6),.38];
+ const beamFlare=frameLook?.talk?noFlare:computeBeamFlare(),optics=LiveStageDefaults.lighting.optics.flare;
+ const lightSweep=a.lightSweep||0,useBeam=beamFlare.gain>=lightSweep;
+ sweepFallbackPos[0]=.2+.6*smooth(0,1,(t%6)/6);
+ const sweepGain=useBeam?beamFlare.gain:lightSweep;
+ const sweepCol=useBeam?beamFlare.col:sweepFallbackCol;
+ const sweepPos=useBeam?beamFlare.pos:sweepFallbackPos;
  // Low-res preview only pays for DOF on a lens explicitly pulling focus.
- const autoAp=params.has('lite')?0:Math.min(3.7,1.26+2.4/h);
+ const autoAp=isLite?0:Math.min(3.7,1.26+2.4/h);
  const ap=a.aperture??autoAp;
  const fDist=a.focusDist!=null&&a.focusDist>0?a.focusDist:a.d;
  const bBoost=a.bokehBoost!=null?a.bokehBoost:(ap>4.2?.85:.35);
  const lampPull=ap>0&&bBoost>1.001;
- if(lampPull)lampBokeh(bloom,{screenTex:image.texture,sceneDepth:image.depthTexture,
-   planes:[lens.near,lens.far],aperture:ap,focusDist:fDist,bokehBoost:bBoost});
- grade(null,{
-   screenTex:image.texture,flares:blur.texture,flaresWide:bloomWideB.texture,hud:HUD,sceneDepth:image.depthTexture,
-   lampDisc:lampPull?bloom.texture:image.texture,
-   planes:[lens.near,lens.far],aperture:ap,focusDist:fDist,bokehBoost:bBoost,studioWhite,
-   flareGain:sweepGain,flarePos:sweepPos,flareCol:sweepCol,
-   flareShape:[optics.streak,optics.bloom,optics.veil],breakLevel:cue?.dark??0});
+ lensPlanes[0]=lens.near;lensPlanes[1]=lens.far;
+ if(lampPull){
+   bokehArgs.aperture=ap;bokehArgs.focusDist=fDist;bokehArgs.bokehBoost=bBoost;
+   lampBokeh(bloom,bokehArgs);
+ }
+ flareShapeVec[0]=optics.streak;flareShapeVec[1]=optics.bloom;flareShapeVec[2]=optics.veil;
+ gradeArgs.flaresWide=useWideBloom?bloomWideB.texture:blackTex;
+ gradeArgs.wideBloomGain=useWideBloom?1:0;
+ gradeArgs.lampDisc=lampPull?bloom.texture:image.texture;
+ gradeArgs.aperture=ap;gradeArgs.focusDist=fDist;gradeArgs.bokehBoost=bBoost;
+ gradeArgs.studioWhite=studioWhite;
+ gradeArgs.mistGain=studioWhite||fxLevel===0?0:(fxLevel===2?1:.72);
+ gradeArgs.flareGain=sweepGain;gradeArgs.flarePos=sweepPos;gradeArgs.flareCol=sweepCol;
+ gradeArgs.breakLevel=cue?.dark??0;
+ grade(null,gradeArgs);
 }
 async function init(){
  const img=new Image();img.src=portrait;await img.decode();

@@ -215,7 +215,7 @@ uniform vec2 planes,flarePos;
 uniform vec3 flareCol,flareShape;
 uniform float breakLevel;
 ${LiveLighting.flareGLSL}
-uniform float aperture,focusDist,bokehBoost,flareGain,studioWhite;
+uniform float aperture,focusDist,bokehBoost,flareGain,studioWhite,mistGain,wideBloomGain;
 vec3 filmicShoulder(vec3 x){
  vec3 mapped=(x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);
  float peak=max(x.r,max(x.g,x.b));
@@ -265,6 +265,49 @@ vec3 defocus(vec3 original){
  }
  return sum/weight;
 }
+const float MIST_TOP=.65;
+const float MIST_K=4.6;
+// Analytic exponential height fog strictly bounded to [0, 0.65m] with zero raymarching.
+// Rays that terminate above y=0.65m (performer waist-up) exit immediately with zero cost.
+vec3 applyGroundMist(vec3 col){
+ if(mistGain<=.001||studioWhite>.5)return col;
+ vec2 clip=uv*2.-1.;
+ vec3 vDir=(R*((clip.x-anchor)*ratio)+clip.y*U)/focus-N;
+ float dy=vDir.y;
+ float sMax=min(lensDepth(uv),32.);
+ float y0=eye.y,y1=y0+dy*sMax;
+ if(min(y0,y1)>=MIST_TOP||max(y0,y1)<=0.)return col;
+ float sA,sB;
+ if(abs(dy)<1e-4){
+   if(y0<=0.||y0>=MIST_TOP)return col;
+   sA=0.;sB=sMax;
+ }else{
+   float t0=-y0/dy,t1=(MIST_TOP-y0)/dy;
+   sA=max(0.,min(t0,t1));
+   sB=min(sMax,max(t0,t1));
+ }
+ if(sB<=sA)return col;
+ float yA=clamp(y0+dy*sA,0.,MIST_TOP);
+ float yB=clamp(y0+dy*sB,0.,MIST_TOP);
+ float segLen=(sB-sA)*length(vDir);
+ float yDiff=MIST_K*(yB-yA);
+ float avgExp=abs(yDiff)<.001?exp(-MIST_K*.5*(yA+yB)):(exp(-MIST_K*yA)-exp(-MIST_K*yB))/yDiff;
+ float floorExp=exp(-MIST_K*MIST_TOP);
+ float density=max(0.,(avgExp-floorExp)/(1.-floorExp));
+ if(density<=.0001)return col;
+ vec2 pMid=eye.xz+vDir.xz*mix(sA,sB,.65);
+ float stageMask=exp(-dot(pMid,pMid)*.011);
+ vec2 dA=pMid*.32+vec2(t*.16,-t*.09);
+ vec2 dB=pMid*.61+vec2(-t*.11,t*.07)+vec2(4.1,1.7);
+ float wisp=.56+.44*(noise(dA)*.66+noise(dB)*.34);
+ float opt=segLen*density*stageMask*wisp*(.24*mistGain);
+ float alpha=clamp(1.-exp(-opt),0.,.52)*(1.-breakLevel*.7);
+ if(alpha<=.0005)return col;
+ float pool=smoothstep(-.45,.55,sin(pMid.x*.38+t*.22)*.48+fire*.58);
+ vec3 mistCol=mix(haze*1.08+coolTint*.30,hotTint*.88+haze*.44,pool);
+ mistCol*=.82+.08*kick;
+ return mix(col,mistCol,alpha);
+}
 void main(){
  vec2 p=uv-.5;
  vec2 s=p*pixel*.58;
@@ -272,10 +315,11 @@ void main(){
  col.r=mix(col.r,texture(screenTex,uv+s).r,.68);
  col.b=mix(col.b,texture(screenTex,uv-s).b,.68);
  col=defocus(col);
+ col=applyGroundMist(col);
  vec3 g=texture(flares,uv).rgb;
- vec3 gw=texture(flaresWide,uv).rgb;
+ vec3 gw=wideBloomGain>.001?texture(flaresWide,uv).rgb:vec3(0.);
  float haloProtect=1.-smoothstep(.53,.92,max(max(col.r,col.g),col.b))*.88;
- col+=(g*(.58+.18*kick)+gw*(.26+.06*kick))*haloProtect;
+ col+=(g*(.58+.18*kick)+gw*(.26+.06*kick)*wideBloomGain)*haloProtect;
  if(breakLevel>.001){
    float green=smoothstep(.01,.28,col.g-max(col.r,col.b*.66));
    col=mix(col,col*vec3(.89,.45,.59)+vec3(.05,.0,.008)*col.r,breakLevel*(1.-green)*.64);
