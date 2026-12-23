@@ -241,3 +241,124 @@ test('OBS layout updates broadcast live and inspect mode relays with play=false'
   const lastObs = out.filter(e => e.room === ROOM).at(-1).data.message;
   assert.deepEqual(lastObs, { kind: 'layout', session: 'first', layout: { x: -24, y: 4, scale: 75 } });
 });
+
+test('emergency hide stops host OBS relay at the server, without changing local cards or replaying on show', () => {
+  const registerPlaybackHandlers = require('../server/routes/handlers/playback');
+  const { createDeckCommands } = require('../server/routes/deck-commands');
+  for (const useDeck of [false, true]) {
+    const room = [], busy = [];
+    const io = { emit() {}, to: name => ({emit: (event, value) => {
+      if (name === ROOM && event === EVENT) room.push(value.message);
+    }}) };
+    const ctx = {playState: {}, broadcastState() {}};
+    const settings = {obs: true};
+    const store = () => ({summary: () => ({settings}), get: id => ({id, spec:{score:90}}),
+      update: patch => Object.assign(settings, patch)});
+    const shows = attachShows(io, ctx, {}, store, () => ({tick(){}, host:(id, v) => busy.push([id, v])}));
+    const panel = Object.assign(new EventEmitter(), {id:'host', clientType:'controller'});
+    registerPracticeCards(io, panel, store, shows);
+    registerPlaybackHandlers(io, panel, ctx);
+    const deck = createDeckCommands(io, ctx);
+    const setHide = on => useDeck ? deck(on ? 'hide' : 'hide-toggle') : panel.emit(on ? 'emergency:hide' : 'emergency:show');
+    const send = (kind, session) => relay(panel, {kind, session, id:'same-card'});
+    send('start','first');
+    setHide(true);
+    send('flip','first'); send('start','blocked'); send('finish','blocked');
+    rpc(panel, 'update', { obsX: 3 });
+    assert.deepEqual(room.map(m=>[m.kind,m.session]), [['start','first'],['stop','first']]);
+    assert.deepEqual(busy, [['obs:host',true],['obs:host',false]]);
+    assert.equal(rpc(panel,'prepare',{id:'same-card'}).data.id, 'same-card');
+    assert.equal(settings.obs,true);
+    setHide(false);
+    send('flip','first'); send('tilt','blocked');
+    assert.equal(room.length,2,'show is not a replay');
+    send('start','fresh'); send('flip','fresh'); send('stop','fresh');
+    assert.deepEqual(room.slice(2).map(m=>[m.kind,m.session]), [['start','fresh'],['flip','fresh'],['stop','fresh']]);
+  }
+});
+
+// Drive the shipped OBS page and its actual iframe controller. Only DOM/RAF,
+// the WebGL engine and sound output are replaced; no browser or audio device required.
+function cardSourcePage() {
+  const fs = require('node:fs'), vm = require('node:vm');
+  const read = p => fs.readFileSync(require.resolve(p), 'utf8');
+  const overlay = read('../public/js/practice-overlay.js'), studio = read('../public/vendor/practice-cards/obs.js');
+  const events = new EventEmitter(), frames = [], active = new Set(), timers = new Map();
+  let nextTimer = 0, reports = 0;
+  const root = {classList:{add(){},remove(){}},querySelector:()=>null};
+  const window = {PracticeCardReport:{clear(){},present(){reports++;}}};
+  const timer = (fn, ms) => {timers.set(++nextTimer, {fn,ms}); return nextTimer;};
+  function newFrame() {
+    const calls = [], raf = new Map(), init = Promise.withResolvers();
+    let n = 0, tick = 0, load;
+    const el = () => ({dataset:{},style:{},append(){},replaceChildren(){},animate(){}});
+    const child = {PracticeCardEngine:{
+      mountTheatre(){}, init:()=>init.promise, flip:()=>calls.push('flip'),
+      async receiveObs(msg,_asset,visible){ if(msg.kind==='start') load=()=>visible(msg.session); }
+    }, SFX:{enable(){},enter:()=>calls.push('enter'),flip:()=>calls.push('sound'),stop:()=>calls.push('stop')}};
+    const frame = {contentWindow:child, style:{}, calls, animate(){}, removeAttribute(){}, remove(){active.delete(frame);},
+      ready: async () => { init.resolve(); await init.promise; }, loaded: () => load?.(),
+      step: p => { tick = p; const queue = [...raf.values()]; raf.clear(); for (const cb of queue) cb(p); }};
+    frames.push(frame);
+    vm.runInNewContext(studio,{window:child,parent:window,document:{getElementById:el,createElement:el},
+      requestAnimationFrame:fn=>{raf.set(++n,fn);return n;},cancelAnimationFrame:id=>raf.delete(id),
+      performance:{now:()=>tick}, console});
+    return frame;
+  }
+  vm.runInNewContext(overlay,{window,document:{getElementById:()=>root,createElement:newFrame,body:{append:f=>active.add(f)}},
+    SocketClient:{init(){},on:(e,fn)=>events.on(e,fn)},PracticeEngine:{createPracticeEngine:()=>({receive(){}})},
+    performance:{now:()=>0},setTimeout:timer,clearTimeout:id=>timers.delete(id)});
+  const send = (m,ack) => events.emit('practice:overlay',{type:'card-show',message:m},ack);
+  const start = (session, sound=true, mode='standard', song='A') => ({kind:'start',session,t:0,holdSeconds:1,
+    card:{spec:{grade:'UR',song,score:90}}, audience:{sound,mode,duration:1000,displayName:'fixture'}});
+  return {events, frames, active, send, start, reports:()=>reports,
+    flushFades:()=>{for(const [id,t] of timers)if(t.ms===130){timers.delete(id);t.fn();}}};
+}
+
+test('each real OBS card start makes a fresh iframe; repeated card art still flips and cues on a later show', async () => {
+  for (const secondSource of [false,true]) {
+    const source = cardSourcePage();
+    for (const [i,sound,mode,song] of [[1,true,'standard','A'],[2,true,'grand','A'],
+      [3,false,'standard','B'],[4,true,'light','B']]) {
+      const p = secondSource && i===2 ? cardSourcePage() : source;
+      const session = 's'+i;
+      let ack = 0;
+      p.send(p.start(session,sound,mode,song),ok=>{if(ok)ack++;});
+      const frame = p.frames.at(-1);
+      await frame.ready(); frame.loaded(); assert.equal(ack,1);
+      p.send({kind:'present',session}); p.send({kind:'present',session});
+      frame.step(500);frame.step(800);frame.step(1001);
+      const flips = mode==='light'?0:2;
+      assert.equal(frame.calls.filter(x=>x==='enter').length, Number(sound));
+      assert.equal(frame.calls.filter(x=>x==='flip').length, flips);
+      assert.equal(frame.calls.filter(x=>x==='sound').length, sound?flips:0);
+      p.send({kind:'stop',session}); p.flushFades(); assert.equal(p.active.size,0);
+    }
+  }
+});
+
+test('the OBS practice source clears visible, loading and fading cards immediately on hide, dropping late callbacks', async () => {
+  for (const phase of ['before-load','before-present','visible','fading']) {
+    const p = cardSourcePage(), session = 'old'; let ack = 0;
+    p.send(p.start(session),ok=>{if(ok)ack++;});
+    const frame=p.frames[0]; await frame.ready();
+    if(phase!=='before-load')frame.loaded();
+    if(['visible','fading'].includes(phase))p.send({kind:'present',session});
+    if(phase==='fading')p.send({kind:'stop',session});
+    p.events.emit('emergency:hide');
+    assert.equal(p.active.size,0,phase);
+    const seen=ack; frame.loaded(); p.send({kind:'present',session});
+    frame.step(600);
+    assert.equal(ack,seen);
+    assert.equal(frame.calls.filter(x=>x==='sound').length,0);
+    p.send(p.start('hidden')); p.events.emit('practice:overlay',{type:'card-report',report:{}});
+    assert.equal(p.frames.length,1); assert.equal(p.reports(),0);
+    if (phase==='before-load') p.events.emit('state:sync',{emergencyHide:false}); // song load clears the flag
+    else p.events.emit('emergency:show');
+    p.send({kind:'present',session});
+    assert.equal(p.active.size,0);
+    p.send(p.start('fresh')); const next=p.frames.at(-1); await next.ready(); next.loaded();
+    p.send({kind:'present',session:'fresh'}); next.step(500);
+    assert.equal(next.calls.filter(x=>x==='sound').length,1);
+  }
+});

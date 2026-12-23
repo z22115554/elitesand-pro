@@ -366,6 +366,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
     playState.emergencyHide = true;
     log.info('緊急隱藏: 啟用');
     io.emit('emergency:hide');
+    ctx.onCardEmergencyHide?.();
   });
 
   socket.on('emergency:show', () => {

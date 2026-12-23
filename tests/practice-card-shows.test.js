@@ -257,7 +257,8 @@ function sourceHandoff(t) {
   const io = { to: () => ({ emit(_event, data) {
     if (data.type === 'card-show' && data.message.kind === 'stop') stops.push(data.message.session);
   } }) };
-  const shows = attachShows(io, {playState:{}}, {
+  const ctx = {playState:{}};
+  const shows = attachShows(io, ctx, {
     owner: () => 'twitch:42', redeem: async () => { state.redemptions++; return card('1'); },
   }, () => ({ showCard:x=>x, summary:()=>({settings:{}}) }), deps =>
     createCardShows({ ...deps, initial:{enabled:true,confirm:false,trigger:'both'},
@@ -268,7 +269,7 @@ function sourceHandoff(t) {
     if (message.kind === 'present') this.visible.push(message.session);
   } });
   const submit = () => shows.submit(request('1', {source:'points',settle:ok=>settled.push(ok)}));
-  return { shows, state, stops, settled, source, submit };
+  return { shows, state, stops, settled, source, submit, ctx };
 }
 
 for (const newFirst of [false,true]) test('one unshown request survives OBS replacement; newcomer first: '+newFirst, async t => {
@@ -501,4 +502,31 @@ test('audience cards follow the shared OBS layout while queued, loading and on s
   shows.action({action:'stop',id:shows.snapshot().active.id});
   update({obsX:0});
   assert.equal(sent.at(-1).kind,'stop');
+});
+
+test('hide invalidates both first and late OBS acknowledgments; paid card can finish once in a fresh session', async t => {
+  for (const alreadyVisible of [false,true]) {
+    const {shows,ctx,state,stops,settled,source,submit} = sourceHandoff(t);
+    const a = source(), late = source();
+    shows.connect(a); shows.connect(late);
+    assert.equal((await submit()).ok, true);
+    const first = a.starts[0], other = late.starts[0];
+    if (alreadyVisible) first.ack(null,true);
+    const panel = new EventEmitter();
+    require('../server/routes/handlers/playback')({emit(){}}, panel, ctx);
+    panel.emit('emergency:hide');
+    first.ack(null,true); other.ack(null,true);
+    assert.deepEqual(late.visible,[]);
+    assert.deepEqual(a.visible, alreadyVisible?[first.session]:[]);
+    assert.deepEqual(stops,[first.session]);
+    assert.equal(shows.snapshot().queue.length,1);
+    assert.deepEqual(settled,[]);
+    panel.emit('emergency:show');
+    shows.tick(); state.now+=1999; shows.tick(); assert.equal(a.starts.length,1);
+    state.now++; shows.tick(); const fresh=a.starts[1]; assert.notEqual(fresh.session,first.session);
+    other.ack(null,true); assert.deepEqual(late.visible,[]);
+    fresh.ack(null,true); assert.equal(a.visible.at(-1),fresh.session);
+    state.now+=7000; shows.tick(); await Promise.resolve();
+    assert.deepEqual(settled,[true]); assert.equal(state.redemptions,1);
+  }
 });

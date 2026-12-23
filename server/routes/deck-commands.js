@@ -76,6 +76,7 @@ function createDeckCommands(io, ctx) {
           playState.emergencyHide = (action === 'hide');
         }
         io.emit(playState.emergencyHide ? 'emergency:hide' : 'emergency:show');
+        if (playState.emergencyHide) ctx.onCardEmergencyHide?.();
         broadcastState();
         log.info(`緊急隱藏: ${playState.emergencyHide ? '隱藏' : '顯示'}`);
         return { ok: true, message: playState.emergencyHide ? 'hidden' : 'visible' };

@@ -18,13 +18,25 @@
 
   // Mount the WebGL view only during a show. Cache the latest pose while fonts
   // load and keep the original clock, so a slow source can catch up directly.
-  let show = null;
+  let show = null, cardsHidden = false;
+  const fading = new Set();
   function clearCards() {
     if (!show) return;
     clearTimeout(show.timer);
+    show.child?.stop?.();
     show.frame.remove();
     show = null;
     root.classList.remove('card-showing');
+  }
+  function clearAllCards() {
+    clearCards();
+    for (const frame of fading) frame.remove();
+    fading.clear();
+    window.PracticeCardReport?.clear();
+  }
+  function setCardsHidden(hidden) {
+    cardsHidden = hidden;
+    if (hidden) clearAllCards();
   }
   function expire(ms) {
     clearTimeout(show.timer);
@@ -40,7 +52,7 @@
       return response.blob();
     },
     ready() {
-      if (!show) return;
+      if (!show?.frame.contentWindow?.CardStudio) return;
       show.child = show.frame.contentWindow.CardStudio;
       for (const message of show.pending.values()) {
         if (message.kind === 'start') message.t += performance.now() - show.at;
@@ -79,7 +91,8 @@
         frame.removeAttribute('id');
         frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:none;pointer-events:none;visibility:visible';
         frame.animate([{opacity:1},{opacity:0}], {duration:110,fill:'forwards'});
-        setTimeout(() => frame.remove(), 130);
+        fading.add(frame);
+        setTimeout(() => { fading.delete(frame); frame.remove(); }, 130);
         clearTimeout(show.timer);
         show = null;
         root.classList.remove('card-showing');
@@ -100,11 +113,18 @@
     if (show.child) show.child.receive(message);
     else show.pending.set(message.kind, message);
   }
-  SocketClient.on('connection-change', connected => { if (!connected) { clearCards(); window.PracticeCardReport?.clear(); } });
-  SocketClient.on('emergency:hide', () => window.PracticeCardReport?.clear());
+  SocketClient.on('connection-change', connected => { if (!connected) clearAllCards(); });
+  SocketClient.on('emergency:hide', () => setCardsHidden(true));
+  SocketClient.on('emergency:show', () => setCardsHidden(false));
+  // Loading a new track also resets the server flag, without an emergency:show.
+  SocketClient.on('state:sync', state => {
+    if (typeof state?.emergencyHide === 'boolean' && cardsHidden !== state.emergencyHide)
+      setCardsHidden(state.emergencyHide);
+  });
   SocketClient.init('practice-overlay');
   SocketClient.on('practice:overlay', (message, ack) => {
     if (!message) return;
+    if (cardsHidden && (message.type === 'card-report' || message.type === 'card-show')) return;
     if (message.type === 'card-report') {
       if (!show && message.report) window.PracticeCardReport?.present(message.report);
       return;

@@ -218,6 +218,13 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
     for (const socket of sources) socket.emit(EVENT,{type:'card-report',report:report.summary});
     return true;
   };
+  // Host relay is independent of audience queue admission. Drop the active
+  // host session (including a layout test) rather than reviving it on show.
+  shows.emergencyHidden = () => !!ctx.playState.emergencyHide;
+  ctx.onCardEmergencyHide = () => {
+    stopCurrent(io);
+    shows.tick(); // A paid audience entry keeps the existing requeue policy.
+  };
   shows.controlState = controlState;
   shows.syncLayout = layout => {
     if (rendering) emitShow(io, { kind: 'layout', session: rendering.session, layout });
@@ -306,6 +313,7 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
 
   socket.on('practice-card:relay', msg => {
     if (typeof msg?.session !== 'string' || !msg.session || msg.session.length > 128) return;
+    if (msg.kind !== 'stop' && shows?.emergencyHidden?.()) return;
     if (msg.kind === 'start') {
       try { startShow(io, socket, store(), msg, shows); } catch (_) { /* A missing record cannot start a show. */ }
       return;

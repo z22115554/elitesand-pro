@@ -777,6 +777,8 @@ module.exports = function socketHandler(io, {
       } else if (type === 'practice-overlay') {
         // 練唱疊加層不需要整份 state：只要目前的練唱歌曲、外觀與時鐘
         practiceOverlay.greet(socket);
+        // Sync the gate before the source can receive its first card.
+        socket.emit(ctx.playState.emergencyHide ? 'emergency:hide' : 'emergency:show');
         cardShows.connect(socket);
       } else if (type !== 'webgpu-engine' && type !== AUDIENCE_CLIENT_TYPE) {
         // webgpu-engine 不需要完整 state（歌詞、播放清單等）——它只回應伺服器主動
