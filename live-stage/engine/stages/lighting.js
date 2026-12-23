@@ -323,14 +323,17 @@ const LiveLighting=(()=>{
    const geometry=dark?(salt%2?'eclipsePillars':'whiteMatrix'):'cathedralBeams';
    const other=dark?(salt%2?'whiteMatrix':'eclipsePillars'):'skySearch';
    const line=rock||salt%2?'iceLattice':'emeraldBlades';
-   const kinetic=fast||rock?['crossSlash','strobeCascade','crownFan','ballyhoo','prismWave','skySearch']:
-     ['crownFan','prismWave','ballyhoo','skySearch','crossSlash','cathedralBeams'];
+   const kinetic=fast||rock
+     ? ['crossSlash','thunderStomp','scissorSweep','strobeCascade','lightningSplit','cyberGrid','crownFan','laserCage','mirrorPulse','ballyhoo','spotlightDuel','horizonBurst','vortexSpin','prismWave','phoenixRise','grandFinale']
+     : ['budokanHalo','phoenixRise','crownFan','starburstBloom','horizonBurst','prismWave','helixTwirl','dominoDrop','ballyhoo','vortexSpin','mirrorPulse','skySearch','crossSlash','tidalSwell','pendulumSwing','grandFinale'];
+   const slowPool=['cathedralBeams','pendulumSwing','tidalSwell','fireflyDrift','budokanHalo','skySearch','prismWave','phoenixRise',geometry];
+   const breakPool=['crossSlash','ballyhoo','scissorSweep','spotlightDuel','laserCage','cyberGrid','dominoDrop','helixTwirl','vortexSpin','skySearch','cathedralBeams'];
    const chorusOrder=dark
-     ? [kinetic[0],rhythm,kinetic[1],geometry,kinetic[2],line,kinetic[3],other,kinetic[4],kinetic[5]]
-     : [kinetic[0],rhythm,kinetic[1],'cathedralBeams',kinetic[2],'checkerBeat',kinetic[3],kinetic[4]];
+     ? [kinetic[0],rhythm,kinetic[1],geometry,kinetic[2],line,kinetic[3],other,kinetic[4],kinetic[5],kinetic[6],kinetic[7],kinetic[8],kinetic[9],kinetic[10],kinetic[11],kinetic[12],kinetic[13],kinetic[14],kinetic[15]]
+     : [kinetic[0],rhythm,kinetic[1],'cathedralBeams',kinetic[2],'checkerBeat',kinetic[3],kinetic[4],kinetic[5],kinetic[6],kinetic[7],kinetic[8],kinetic[9],kinetic[10],kinetic[11],kinetic[12],kinetic[13],kinetic[14],kinetic[15]];
    let sequence=salt%chorusOrder.length;
    const lastChorusIdx=Math.max(0,choruses.length-1);
-   const finalSpecials=['prismWave','crownFan','skySearch','crossSlash'];
+   const finalSpecials=['grandFinale','phoenixRise','prismWave','budokanHalo','starburstBloom','crownFan','horizonBurst','skySearch'];
    for(const slot of phrases){
      const first=!slot.index,hook=slot.chorus>=0;
      // Keep a clean attack, then answer it on a bar boundary. Slow songs
@@ -344,9 +347,9 @@ const LiveLighting=(()=>{
      const select=isFinalHook&&!first
        ? finalSpecials[(salt+slot.index)%finalSpecials.length]
        : !hook
-       ? (dark&&sequence%3===0?(sequence%2?'emeraldBlades':'iceLattice'):['crossSlash','ballyhoo','skySearch','cathedralBeams'][sequence%4])
+       ? (dark&&sequence%4===0?(sequence%2?'emeraldBlades':'iceLattice'):breakPool[(salt+sequence)%breakPool.length])
        : slow
-       ? ['cathedralBeams','skySearch','prismWave',geometry][sequence%4]
+       ? slowPool[(salt+sequence)%slowPool.length]
        : chorusOrder[sequence%chorusOrder.length];
      sequence++;
      const effect=moves.length<cfg.moveLimit||moves.includes(select)?select:
@@ -364,8 +367,10 @@ const LiveLighting=(()=>{
      .map(p=>p.label==='intro'?p:{...p,end:p.end-LiveStageDefaults.lighting.choreography.lockSeconds})
      .filter(p=>p.end-p.start>=3.2*bar);
    if(builds.length&&!reduced){
+     const buildChoices=['heartbeatPulse','layerBuild','phoenixRise','dominoDrop','horizonBurst'];
      builds.slice(0,2).forEach((build,idx)=>{
-       const pick=(idx+salt)%2===0&&supports(name,'ld','layerBuild')?'layerBuild':'heartbeatPulse';
+       let pick=buildChoices[(salt+idx)%buildChoices.length];
+       if(pick==='layerBuild'&&!supports(name,'ld','layerBuild'))pick='heartbeatPulse';
        add(pick,build.start,Math.min(build.end,build.start+bar*cfg.barsPerLook));
      });
    }
@@ -373,8 +378,8 @@ const LiveLighting=(()=>{
    if(bridges.length&&!reduced){
      const br=bridges[0];
      if(br.end-br.start>=2.5*bar){
-       const pick=salt%2?'cathedralBeams':'skySearch';
-       add(pick,br.start,Math.min(br.end,br.start+bar*cfg.barsPerLook));
+       const brPool=['cathedralBeams','skySearch','fireflyDrift','pendulumSwing','tidalSwell','budokanHalo'];
+       add(brPool[salt%brPool.length],br.start,Math.min(br.end,br.start+bar*cfg.barsPerLook));
      }
    }
    if(!reduced&&moves.length<2){
@@ -420,17 +425,28 @@ const LiveLighting=(()=>{
    else if(i===3){r=.08;g=q;b=1}else if(i===4){r=f;g=.08;b=1}else{r=1;g=.08;b=q}
    out[0]=r;out[1]=g;out[2]=b;return out;
  }
- const concertShows=new Set(['crownFan','crossSlash','skySearch','heartbeatPulse','prismWave','ballyhoo','strobeCascade','cathedralBeams']);
+ const concertShows=new Set([
+   'crownFan','crossSlash','skySearch','heartbeatPulse','prismWave','ballyhoo','strobeCascade','cathedralBeams',
+   'budokanHalo','scissorSweep','dominoDrop','helixTwirl','horizonBurst','vortexSpin',
+   'lightningSplit','pendulumSwing','starburstBloom','laserCage','tidalSwell','mirrorPulse',
+   'phoenixRise','cyberGrid','spotlightDuel','fireflyDrift','thunderStomp','grandFinale'
+ ]);
+ const _cyberL=Object.freeze([.04,.94,1]),_cyberR=Object.freeze([1,.08,.58]);
+ const _boltL=Object.freeze([.88,.96,1]),_boltR=Object.freeze([.45,.72,1]);
  function samplePlan(plan,t,beat,event,palette){
    const cfg=LiveStageDefaults.lighting.library;
    const effect=event?.effect||'',dt=event?t-event.start:0;
    const hard=['whiteMatrix','eclipsePillars','strobeFreeze'].includes(effect);
    const baseSwatch=swatch(palette);
    let {left,right,back}=baseSwatch;
-   if(effect==='prismWave'){
-     const h=t*.16;
+   if(effect==='prismWave'||effect==='grandFinale'){
+     const h=t*(effect==='grandFinale'?.24:.16);
      left=prismHue(h,_prismL);
      right=prismHue(h+.33,_prismR);
+   }else if(effect==='cyberGrid'){
+     left=_cyberL;right=_cyberR;
+   }else if(effect==='lightningSplit'){
+     left=_boltL;right=_boltR;
    }
    const freeze=effect==='strobeFreeze';
    const envelope=effect==='magentaOutro'?1-fade(dt/(event.end-event.start)):
@@ -489,6 +505,82 @@ const LiveLighting=(()=>{
        const wave=.5+.5*sin(clock*.45+addr.slot*Math.PI);
        return value*(.48+.72*wave)
      }
+     if(effect==='budokanHalo'){
+       return value*(.76+.42*(.5+.5*cos(clock*.78+addr.x*Math.PI*2)))
+     }
+     if(effect==='scissorSweep'){
+       const f=((clock*.5)%1+1)%1;
+       return value*(.34+.96*Math.exp(-f*5.5))
+     }
+     if(effect==='dominoDrop'){
+       const lane=plan.side<0?addr.x:1-addr.x;
+       const ph=((clock*.5-lane*.85)%1+1)%1;
+       return value*(.18+1.14*Math.exp(-ph*7))
+     }
+     if(effect==='helixTwirl'){
+       const dir=pivot.x>=0?1:-1;
+       return value*(.56+.62*(.5+.5*sin(clock*1.2*dir+addr.slot*1.2)))
+     }
+     if(effect==='horizonBurst'){
+       const cyc=((clock%4)+4)%4;
+       return value*(cyc<.65?1.32:.48+.52*(1-fade((cyc-.65)/2.4)))
+     }
+     if(effect==='vortexSpin'){
+       return value*(.66+.52*(.5+.5*sin(clock*1.5-addr.x*Math.PI*2)))
+     }
+     if(effect==='lightningSplit'){
+       const cyc=((clock%4)+4)%4;
+       const sideHit=(Math.floor(clock/4)%2===0)?pivot.x<0:pivot.x>=0;
+       const bolt=Math.exp(-36*cyc*cyc)+.85*Math.exp(-42*(cyc-.18)*(cyc-.18));
+       return value*(sideHit?.12+1.36*Math.min(1,bolt):.08)
+     }
+     if(effect==='pendulumSwing'){
+       return value*(.68+.38*(.5+.5*cos(clock*.78)))
+     }
+     if(effect==='starburstBloom'){
+       const dist=Math.abs(addr.x-.5)*2;
+       const ph=((clock*.75-dist*.65)%1+1)%1;
+       return value*(.26+1.06*Math.exp(-ph*6.5))
+     }
+     if(effect==='laserCage'){
+       const off=((clock+.5)%1+1)%1;
+       return value*(.32+.96*Math.exp(-off*8))
+     }
+     if(effect==='tidalSwell'){
+       const wave=.5+.5*sin(clock*.62-addr.x*Math.PI*1.6);
+       return value*(.28+.92*wave*wave)
+     }
+     if(effect==='mirrorPulse'){
+       const outer=Math.abs(addr.x-.5)>.26;
+       const beatEven=n%2===0;
+       return value*((outer===beatEven)?1.26:.18)
+     }
+     if(effect==='phoenixRise'){
+       const cyc=((clock%8)+8)%8;
+       const lift=fade(cyc/3.2);
+       return value*(.32+.98*lift)
+     }
+     if(effect==='cyberGrid'){
+       const tick=Math.floor(clock*4);
+       return value*((addr.slot+tick)%3===0?1.28:.24)
+     }
+     if(effect==='spotlightDuel'){
+       const turn=Math.floor(clock)%3;
+       const active=(addr.slot%3)===turn;
+       return value*(active?1.34:.10)
+     }
+     if(effect==='fireflyDrift'){
+       const w=.5+.5*sin(clock*.42+addr.slot*2.37);
+       return value*(.14+.94*w*w*w)
+     }
+     if(effect==='thunderStomp'){
+       const f=((clock%1)+1)%1;
+       return value*(.16+1.32*Math.exp(-f*9.5))
+     }
+     if(effect==='grandFinale'){
+       const shimmer=.86+.40*(.5+.5*sin(clock*2.2+addr.slot*1.4));
+       return value*shimmer
+     }
      return value
    }
    return {plan,palette,effect,centreFollow,side:plan.side,left,right,back,laserLeft:left,laserRight:right,hard,envelope,level}
@@ -511,10 +603,8 @@ const LiveLighting=(()=>{
        case 'iceLattice':case 'emeraldBlades':return !!rig[name].truss;
        case 'eclipsePillars':case 'magentaOutro':return LiveStageDefaults.lighting.automaticLaserVenues.includes(name);
        case 'whiteMatrix':case 'layerBuild':return !['abyss','kagura','pocket'].includes(name);
-       case 'rippleChase':case 'checkerBeat':case 'strobeFreeze':case 'warmOutro':case 'soloFollow':
-       case 'crownFan':case 'crossSlash':case 'skySearch':case 'heartbeatPulse':
-       case 'prismWave':case 'ballyhoo':case 'strobeCascade':case 'cathedralBeams':return true;
-       default:return false
+       case 'rippleChase':case 'checkerBeat':case 'strobeFreeze':case 'warmOutro':case 'soloFollow':return true;
+       default:return concertShows.has(value)
      }
    }
    if(key==='laser')return ['flat','prism'].includes(value)?!!rig[name].truss:
@@ -674,6 +764,103 @@ const LiveLighting=(()=>{
        };
      }else if(effect==='cathedralBeams'){
        choreo.aim=(out,pivot,base,floor=false)=>out.set(pivot.x*1.04,floor?pivot.y+7.5:0,pivot.z+.12);
+     }else if(effect==='budokanHalo'){
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const idx=addresses.get(pivot)?.slot||0,ang=evPh*.5+idx*1.05;
+         return out.set(1.35*cos(ang),floor?3.4+.55*sin(ang):2.75+.35*cos(ang),1.35*sin(ang)-.6);
+       };
+     }else if(effect==='scissorSweep'){
+       const cut=sin(evPh*1.25);
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1;
+         return out.set(side*(cut>0?4.6:-3.2)*Math.abs(cut),floor?4.2+1.8*cut:.9+.7*Math.abs(cut),.6*cos(evPh*1.25));
+       };
+     }else if(effect==='dominoDrop'){
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const lane=addresses.get(pivot)?.x??.5;
+         const ph=((evClk*.5-lane*.85)%1+1)%1;
+         const drop=fade(ph/.28);
+         return out.set(pivot.x*(.9+.3*drop),floor?6.8-5.4*drop:4.2-4.2*drop,pivot.z+1.4*drop);
+       };
+     }else if(effect==='helixTwirl'){
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1,idx=addresses.get(pivot)?.slot||0;
+         const w=evPh*1.05*side+idx*.9;
+         return out.set(2.6*cos(w),floor?3.6+2.2*sin(w):1.6+1.4*sin(w),2.1*sin(w)-.4);
+       };
+     }else if(effect==='horizonBurst'){
+       const cyc=((evClk%4)+4)%4;
+       const burst=cyc<.7?fade(cyc/.22):1-fade((cyc-2.4)/1.6);
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1;
+         return out.set(side*(1.6+3.8*burst),floor?1.4+5.6*burst:1.4+2.6*burst,floor?-2.6+2.2*burst:1.6-2.4*burst);
+       };
+     }else if(effect==='vortexSpin'){
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const lane=addresses.get(pivot)?.x??.5,ang=evPh*1.35+lane*Math.PI*2;
+         return out.set(3.2*cos(ang),floor?4.5+1.8*sin(ang*2):1.8+1.2*cos(ang),2.4*sin(ang));
+       };
+     }else if(effect==='lightningSplit'){
+       const sideHit=(Math.floor(evClk/4)%2===0)?-1:1;
+       choreo.aim=(out,pivot,base,floor=false)=>out.set(sideHit*2.4+pivot.x*.35,floor?5.4:.2,pivot.z+.8);
+     }else if(effect==='pendulumSwing'){
+       const sw=sin(evPh*.5);
+       choreo.aim=(out,pivot,base,floor=false)=>out.set(pivot.x*.75+4.2*sw,floor?5.8-1.2*Math.abs(sw):.8+.9*Math.abs(sw),floor?-1.4:.9);
+     }else if(effect==='starburstBloom'){
+       const pulse=.5+.5*sin(evPh*1.2);
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1,span=Math.abs(pivot.x);
+         return out.set(side*(span*(1.25+.75*pulse)),floor?3.2+4.4*pulse:1.2+2.4*pulse,-1.8+1.5*pulse);
+       };
+     }else if(effect==='laserCage'){
+       const tilt=sin(evPh*.65);
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1;
+         return out.set(-side*1.35+.65*tilt,floor?4.2+1.2*tilt:0,floor?-1.2+.8*cos(evPh*.65):1.1);
+       };
+     }else if(effect==='tidalSwell'){
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const lane=addresses.get(pivot)?.x??.5,w=.5+.5*sin(evPh*.65-lane*Math.PI*1.6);
+         return out.set(pivot.x*(.85+.45*w),floor?2.2+5.2*w:.4+2.8*w,floor?-1.8+1.4*w:1.2-1.4*w);
+       };
+     }else if(effect==='mirrorPulse'){
+       const snap=Math.floor(evClk)%2===0?1:0;
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1,span=Math.abs(pivot.x);
+         return out.set(side*(snap?span*1.45+2.2:span*.35+.3),floor?3.4+2.8*snap:.4+1.4*snap,floor?-1.4+1.6*snap:.8-1.2*snap);
+       };
+     }else if(effect==='phoenixRise'){
+       const cyc=((evClk%8)+8)%8,lift=fade(cyc/3.2);
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1,span=Math.abs(pivot.x);
+         return out.set(side*(.4+lift*(3.6+span*1.1)),floor?1.2+6.4*lift:.2+3.4*lift,floor?-1.2-.8*lift:1.2-2.0*lift);
+       };
+     }else if(effect==='cyberGrid'){
+       const step=Math.floor(evClk*2)%2?1:-1;
+       choreo.aim=(out,pivot,base,floor=false)=>out.set(pivot.x*.9+step*1.6,floor?5.2:.4,pivot.z+step*1.2);
+     }else if(effect==='spotlightDuel'){
+       const w=sin(evPh*1.1);
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1;
+         return out.set(-side*(1.8+1.8*w),floor?3.8+1.6*cos(evPh*1.1):1.1+.7*w,.9*cos(evPh*1.1));
+       };
+     }else if(effect==='fireflyDrift'){
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const idx=addresses.get(pivot)?.slot||0,w=evPh*.32+idx*1.7;
+         return out.set(pivot.x*.8+1.6*sin(w),floor?3.6+1.6*cos(w*.8):1.4+.9*sin(w*.7),1.1*cos(w*.6));
+       };
+     }else if(effect==='thunderStomp'){
+       const f=((evClk%1)+1)%1,slam=Math.exp(-f*7);
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1;
+         return out.set(side*(1.2+2.6*(1-slam)),floor?2.2+4.8*(1-slam):2.6*(1-slam),floor?-.8+1.8*slam:.9*slam);
+       };
+     }else if(effect==='grandFinale'){
+       choreo.aim=(out,pivot,base,floor=false)=>{
+         const side=Math.sign(pivot.x)||1,idx=addresses.get(pivot)?.slot||0;
+         const w=evPh*.9+idx*.7;
+         return out.set(side*(2.6+2.8*sin(w)),floor?5.4+2.4*cos(w*.8):1.8+1.6*Math.abs(sin(w)),-1.2+2.2*cos(w));
+       };
      }
    }
    if(override&&!tail){
@@ -794,7 +981,7 @@ const LiveLighting=(()=>{
      const rise=look.manualAir?1:fade((dt+.1)/1.25)*fade((left+.1)/1.25);
      rays=rise*(.68+.32*energy)*(.90+.1*hit)*(1-.56*choreo.focusWeight)*(1-.5*laser)
    }
-   let haze=ice||coda?0:green?2.2:effect==='cathedralBeams'||effect==='skySearch'?1.92:ld.hard?1.75:build||dance?1.63:(row.haze*(fx===0?.31:rich?1:.8)*(1-.20*laser+.28*dark)+blinder*.27)*(1+.65*rays);
+   let haze=ice||coda?0:green?2.2:effect==='cathedralBeams'||effect==='skySearch'||effect==='budokanHalo'||effect==='grandFinale'||effect==='phoenixRise'?1.96:ld.hard?1.75:build||dance?1.63:(row.haze*(fx===0?.31:rich?1:.8)*(1-.20*laser+.28*dark)+blinder*.27)*(1+.65*rays);
    if(festival)haze*=1.26+.26*hit;
    const result={fx,ld,showPalette:ld.palette,scan,phase,drive,energy,hit,spread,laser,blinder,blinderBurst:blinder,dark,haze,rays,color,master,
      autoMotion:autoMotion&&!(hasPatch&&(patch.hall||patch.solo)),
