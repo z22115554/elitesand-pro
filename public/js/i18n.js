@@ -604,6 +604,7 @@
     'practice.cards.shows.cost': ["兌換點數","Point cost","引き換えポイント数","포인트 사용","兑换点数"],
     'practice.cards.shows.create': ["建立／更新獎勵","Create / update reward","報酬を作成・更新","보상 생성 또는 수정","创建／更新奖励"],
     'practice.cards.shows.created': ["已同步 Twitch 獎勵","Twitch reward synced","Twitch 報酬を同期しました","Twitch 보상을 동기화했습니다","已同步 Twitch 奖励"],
+    'practice.cards.shows.createdUnconfirmed': ["已建立新獎勵。舊獎勵已不在 Twitch 上，有 {count} 筆點數無法確認，請到 Twitch 核對","New reward created. The old reward is gone from Twitch and {count} redemption(s) could not be confirmed. Please check them on Twitch","新しい報酬を作成しました。以前の報酬は Twitch 上になく、{count} 件のポイントを確認できません。Twitch でご確認ください","새 보상을 만들었습니다. 이전 보상이 Twitch에 없어 {count}건의 포인트를 확인할 수 없습니다. Twitch에서 확인해 주세요","已创建新奖励。旧奖励已不在 Twitch 上，有 {count} 笔点数无法确认，请到 Twitch 核对"],
     'practice.cards.shows.minGrade': ["最低稀有度","Minimum rarity","最低レア度","최소 등급","最低稀有度"],
     'practice.cards.shows.subOnly': ["限訂閱者","Subscribers only","サブスク限定","구독자 전용","限订阅者"],
     'practice.cards.shows.confirm': ["需主播核准","Require approval","承認制","승인 필요","需主播批准"],

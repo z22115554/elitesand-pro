@@ -30,6 +30,9 @@ function install(twitch, {
   const active = new Map();
   const save = () => store.save({ reward, pending: Object.fromEntries(pending) });
   let stopped = false, synced, retry, tail = Promise.resolve();
+  // Redemptions may have been missed: set when the subscription drops, cleared
+  // only once the unfulfilled list was read. Independent of the pause state.
+  let missed = true, gone;
   function serial(fn) {
     const task = tail.then(fn);
     tail = task.catch(() => {});
@@ -55,7 +58,8 @@ function install(twitch, {
     const { rewardId, status } = entry;
     twitch.seenRedemptions.set(id, Date.now());
     const result = await twitch.updateRewardRedemptionStatus({ id, rewardId }, status);
-    if (!result?.confirmed) throw Error('秀卡點數尚未確認。');
+    if (!result?.confirmed)
+      throw Object.assign(Error('秀卡點數尚未確認。'), { unknown: result?.status === 'UNKNOWN' });
     if (result.status !== status) log.warn('秀卡點數已在外部結案，請至 Twitch 核對。');
     pending.delete(id);
     if (!save()) {
@@ -156,7 +160,8 @@ function install(twitch, {
     const open = !!canOpen();
     const shouldSync = synced !== open;
     const decisions = [...pending.keys()].filter(id => !active.has(id));
-    if (!shouldSync && !decisions.length) return;
+    const shouldLookup = () => missed && twitch.rewardSubscriptionReady && gone !== reward;
+    if (!shouldSync && !shouldLookup() && !decisions.length) return;
     await twitch.requireRedemptionAuthorization();
     if (!owns()) return;
     // One unresolved redemption must not block other refunds, even when the
@@ -167,26 +172,56 @@ function install(twitch, {
     }
     if (shouldSync) {
       const res = await twitch.helix(byId(), { method: 'PATCH', body: { is_paused: !open } });
-      if (res.status === 404) { synced = open; log.warn('找不到專屬秀卡獎勵，請重新建立。'); return; }
+      if (res.status === 404) { gone = reward; synced = open; log.warn('找不到專屬秀卡獎勵，請重新建立。'); return; }
       if (!res.ok) throw Error('reward');
+      gone = null;
       synced = open;
+      missed = true;
     }
-    if (!shouldSync || stopped || !twitch.rewardSubscriptionReady || !owns()) return;
+    if (stopped || !shouldLookup() || !owns()) return;
     // Refund missed redemptions on reconnect. Do not replay old codes.
     const url = '/channel_points/custom_rewards/redemptions?' + new URLSearchParams({
       broadcaster_id: reward.channelId, reward_id: reward.id, status: 'UNFULFILLED', first: '50',
     });
-    const res = await twitch.helix(url, { method: 'GET' });
-    if (!res.ok) { synced = undefined; throw Error('lookup'); }
-    for (const item of (await res.json()).data || []) {
+    // Cleared first, so a drop while the request is in flight asks again.
+    missed = false;
+    let items;
+    try {
+      const res = await twitch.helix(url, { method: 'GET' });
+      if (res.status === 404) { gone = reward; log.warn('找不到專屬秀卡獎勵，請重新建立。'); return; }
+      if (!res.ok) throw Error('lookup');
+      items = (await res.json()).data;
+      if (!Array.isArray(items)) throw Error('lookup');
+    } catch (e) { missed = true; throw e; }
+    // Record every refund before sending any: one failure must not lose the rest.
+    const found = [];
+    for (const item of items) {
       if (!item.id || active.has(item.id) || pending.has(item.id) || twitch.seenRedemptions.has(item.id) || !owns()) continue;
       twitch.seenRedemptions.set(item.id, Date.now());
       pending.set(item.id, { rewardId: reward.id, status: 'CANCELED' });
-      save();
-      await sendDecision(item.id);
+      found.push(item.id);
+    }
+    if (found.length && !save()) log.warn('秀卡點數無法保存，請至 Twitch 核對。');
+    for (const id of found) {
+      try { await sendDecision(id); }
+      catch { log.warn('秀卡點數尚未結案，稍後重試。'); later(); }
     }
   }
+  // Once a reward is deleted, Twitch no longer reports its open redemptions, so
+  // they can never be confirmed. List only those it says it cannot find.
+  async function findOrphans() {
+    const ids = [];
+    for (const id of [...pending.keys()]) {
+      if (active.has(id)) continue;
+      try { await sendDecision(id); }
+      catch (e) { if (e?.unknown) ids.push(id); }
+    }
+    return ids;
+  }
   function sync() {
+    // Note the drop when it is reported. A quick reconnect can be over before
+    // a queued reconcile gets to run.
+    if (!twitch.rewardSubscriptionReady) missed = true;
     if (!reward || stopped) return Promise.resolve();
     return serial(reconcile).catch(() => {
       log.warn('秀卡點數同步失敗，請確認 Twitch 管理權限。');
@@ -211,24 +246,28 @@ function install(twitch, {
       title, cost, is_user_input_required: true, should_redemptions_skip_request_queue: false,
       prompt: '貼上收藏卡冊的 8 碼秀卡碼，演唱結束後依序展示。',
     };
-    let res;
+    let res, orphans = [];
     if (reward) res = await twitch.helix(byId(), { method: 'PATCH', body: { ...body, is_enabled: true, is_paused: true } });
     if (!res || res.status === 404) {
-      if (broadcaster() !== channelId || pending.size) return fail('請先核對原有秀卡獎勵與未結點數。');
+      if (res && broadcaster() === channelId) orphans = await findOrphans();
+      if (broadcaster() !== channelId || pending.size > orphans.length) return fail('請先核對原有秀卡獎勵與未結點數。');
       // Twitch titles are unique. Never adopt a same-named manual reward.
       res = await twitch.helix(endpoint(channelId), { method: 'POST', body: { ...body, is_enabled: false } });
     }
     if (!res.ok) return fail('無法同步秀卡獎勵，請確認點數管理權限及名稱是否重複。');
     const id = (await res.json())?.data?.[0]?.id;
     if (!id || id === twitch.rewardSettings?.rewardId) return fail('無法確認秀卡專屬獎勵。');
+    const kept = orphans.map(key => [key, pending.get(key)]);
+    for (const key of orphans) pending.delete(key);
     reward = { id, channelId, title, cost };
     synced = undefined;
-    if (!save()) { reward = null; return fail('無法儲存專屬獎勵，已暫停開放。'); }
+    if (!save()) { reward = null; for (const [key, entry] of kept) pending.set(key, entry); return fail('無法儲存專屬獎勵，已暫停開放。'); }
     if (!owns()) return fail('Twitch 身分已變更。');
     const enabled = await twitch.helix(byId(), { method: 'PATCH', body: { is_enabled: true, is_paused: true } });
     if (!enabled.ok) return fail('無法啟用秀卡獎勵，請稍後再試。');
+    if (orphans.length) log.warn(`原秀卡獎勵已不存在，${orphans.length} 筆點數無法確認，請至 Twitch 核對。`);
     await reconcile();
-    return { ok: true };
+    return { ok: true, ...(orphans.length ? { unconfirmed: orphans.length } : {}) };
   }
   const previous = twitch.chatInterceptor;
   twitch.setChatInterceptor(async event => await twitch.runInterceptor(previous, '聊天', event) || chat(event));

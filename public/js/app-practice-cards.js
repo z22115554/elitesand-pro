@@ -941,8 +941,9 @@
       const amount = cost.valueAsNumber;
       rewardTitle.disabled = cost.disabled = true;
       try {
-        await rpc('show-reward', { title, cost: amount });
-        notify(t('shows.created'), 'success');
+        const result = await rpc('show-reward', { title, cost: amount });
+        if (result?.unconfirmed) notify(t('shows.createdUnconfirmed', { count: result.unconfirmed }), 'warning');
+        else notify(t('shows.created'), 'success');
         acceptShows(await rpc('show-state'));
       } finally { rewardTitle.disabled = cost.disabled = false; }
     });
@@ -1260,7 +1261,7 @@
           state.canPublish
             ? makeBtn(t('drop'), () => manageDrop(c.id), 'btn btn-sm')
             : makeBtn(t('inspect'), inspect, 'btn btn-sm btn-ghost'),
-          makeBtn(t('replay'), () => playCardById(c.id, true, true), 'btn btn-sm btn-ghost'),
+          makeBtn(t('replay'), () => playCardById(c.id, true, true, { fromAlbum: true }), 'btn btn-sm btn-ghost'),
         );
         return el('article', 'pc-card-cell', trigger, foot);
       });

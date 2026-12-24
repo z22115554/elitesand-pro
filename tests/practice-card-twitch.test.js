@@ -241,3 +241,102 @@ test('reconnecting refunds missed events but preserves shows accepted before a d
   await f.submissions[0].settle(true);
   assert.deepEqual(f.decisions[1], ['redemption', 'FULFILLED']);
 });
+
+const savedPending = f => JSON.parse(fs.readFileSync(path.join(f.directory, 'practice-card-reward.json'), 'utf8')).pending;
+
+test('one failed refund does not lose the other redemptions missed while disconnected', async t => {
+  const f = fixture(t);
+  await createShowReward(config);
+  f.twitch.rewardSubscriptionReady = false;
+  await f.bridge.sync();
+  const settle = f.twitch.updateRewardRedemptionStatus;
+  f.twitch.updateRewardRedemptionStatus = async (item, status) => {
+    if (item.id === 'a') throw Error('offline');
+    return settle(item, status);
+  };
+  f.twitch.helix = async (url, { method }) =>
+    Response.json({ data: method === 'GET' ? [{ id: 'a' }, { id: 'b' }, { id: 'c' }] : [] });
+  f.twitch.rewardSubscriptionReady = true;
+  await f.bridge.sync();
+  assert.deepEqual(f.decisions, [['b', 'CANCELED'], ['c', 'CANCELED']]);
+  assert.deepEqual(Object.keys(savedPending(f)), ['a'], 'the failed one stays on disk for the retry');
+  f.twitch.updateRewardRedemptionStatus = settle;
+  await f.bridge.sync();
+  assert.deepEqual(f.decisions.at(-1), ['a', 'CANCELED']);
+  assert.deepEqual(savedPending(f), {});
+  await f.bridge.shutdown();
+});
+
+test('a failed or malformed lookup of missed redemptions is asked again until it succeeds, then left alone', async t => {
+  const f = fixture(t);
+  await createShowReward(config);
+  f.twitch.rewardSubscriptionReady = false;
+  await f.bridge.sync();
+  const replies = [
+    () => Promise.reject(Error('offline')), () => Response.json({}, { status: 503 }),
+    () => new Response('<html>'), () => Response.json({}), () => Response.json({ data: [{ id: 'missed' }] }),
+  ];
+  let lookups = 0;
+  f.twitch.helix = async (url, { method }) => method === 'GET' ? replies[lookups++]() : Response.json({ data: [] });
+  f.twitch.rewardSubscriptionReady = true;
+  for (let i = 1; i <= 4; i++) {
+    await f.bridge.sync();
+    assert.equal(lookups, i);
+    assert.deepEqual(f.decisions, []);
+  }
+  await f.bridge.sync();
+  assert.deepEqual(f.decisions, [['missed', 'CANCELED']]);
+  await f.bridge.sync();
+  assert.equal(lookups, 5, 'no polling once the list was read');
+  await f.bridge.shutdown();
+});
+
+test('a disconnect shorter than a slow settlement still looks up missed redemptions', async t => {
+  const f = fixture(t);
+  await createShowReward(config);
+  await f.twitch.handleRewardRedemption(point);
+  const gate = Promise.withResolvers(), settle = f.twitch.updateRewardRedemptionStatus;
+  f.twitch.updateRewardRedemptionStatus = async (item, status) => {
+    if (item.id === point.id) await gate.promise;
+    return settle(item, status);
+  };
+  const done = f.submissions[0].settle(true);
+  f.twitch.helix = async (url, { method }) => Response.json({ data: method === 'GET' ? [{ id: 'missed' }] : [] });
+  f.twitch.rewardSubscriptionReady = false;
+  const dropped = f.bridge.sync();
+  f.twitch.rewardSubscriptionReady = true;
+  const back = f.bridge.sync();
+  gate.resolve();
+  await Promise.all([done, dropped, back]);
+  assert.deepEqual(f.decisions, [['redemption', 'FULFILLED'], ['missed', 'CANCELED']]);
+  await f.bridge.shutdown();
+});
+
+test('a reward deleted on Twitch can be rebuilt and reports the redemptions nobody can confirm', async t => {
+  const f = fixture(t);
+  await createShowReward(config);
+  const settle = f.twitch.updateRewardRedemptionStatus;
+  let mode = 'offline';
+  f.twitch.updateRewardRedemptionStatus = async (item, status) => {
+    if (mode === 'offline') throw Error('offline');
+    return item.id === 'lost' ? { status: 'UNKNOWN', confirmed: false } : settle(item, status);
+  };
+  await f.twitch.handleRewardRedemption({ ...point, id: 'lost', user_input: 'bad' });
+  await f.twitch.handleRewardRedemption({ ...point, id: 'known', user_input: 'bad' });
+  let refused = true;
+  f.twitch.helix = async (url, { method }) => {
+    if (method === 'POST') return refused ? Response.json({}, { status: 400 }) : Response.json({ data: [{ id: 'rebuilt' }] });
+    if (method === 'GET') return Response.json({ data: [] });
+    return Response.json({ data: [{ id: 'rebuilt' }] }, { status: url.includes('id=dedicated') ? 404 : 200 });
+  };
+  assert.equal((await createShowReward(config)).ok, false, 'a network failure is not proof that a redemption is gone');
+  assert.deepEqual(Object.keys(savedPending(f)), ['lost', 'known']);
+  mode = 'online';
+  assert.equal((await createShowReward(config)).ok, false);
+  assert.deepEqual(Object.keys(savedPending(f)), ['lost'], 'keep the record until a new reward exists');
+  refused = false;
+  assert.deepEqual(await createShowReward(config), { ok: true, unconfirmed: 1 });
+  assert.deepEqual(savedPending(f), {});
+  assert.deepEqual(await createShowReward(config), { ok: true });
+  await f.bridge.shutdown();
+});
