@@ -184,6 +184,8 @@ async function playPass(macro=false){
 function replayRig(r,delta){
  if(!delta)return r;
  const out={...r};
+ // Directed rigs measure their path (and studio focus) against the song cue.
+ if(r.cueClock)out.cueClock={...r.cueClock,start:r.cueClock.start+delta};
  if(r.take)out.take={...r.take,start:r.take.start+delta};
  else if(r.clock)out.clock={...r.clock,at:r.clock.at+delta};
  else out.clock={at:delta,dir:1,u:0};

@@ -909,3 +909,54 @@ test('Selecting the real FLASH transition can round-trip the existing desk and e
   const real=vm.runInNewContext(formula+';[transition,length]',{opts:exported.opts,edit:null,duration:10});
   assert.deepEqual(Array.from(real),['flash',exported.opts.seconds]);
 });
+test('A recorded studio camera move keeps its phase and focus when a macro replays earlier or later',async()=>{
+  const takes=read('live-stage/takes.js'),director=read('live-stage/director.js'),direction=read('live-stage/direction.js');
+  const part=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)+a.length));
+  const controls={rangeFrom:{value:10},rangeTo:{value:14},passLabel:{value:'Studio'}};
+  const session={bank:[],capture:null,play:null,memo:new Map(),selected:0}, busRig=new Map(), bus={mode:'auto',pg:0,pv:0,level:0,transition:'mix',autoSrc:0,fade:0};
+  const plan=[], layers={auxPG:'',auxPV:'',next:[true],me:{mode:'mix',src:[0,0]},fx:[]};
+  const opts={place:'studio',pace:1,bounce:false},rigs=[{}],audio={ended:false,currentTime:10};
+  const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),mix=(a,b,u)=>a+(b-a)*u;
+  const ctx={session,bus,busRig,opts,rigs,layers,plan,audio,channels:[0],dispatch:{},world:{scene:'studio'},rad:Math.PI/180,
+    clamp,mix,smooth:(a,b,x)=>{const u=clamp((x-a)/(b-a));return u*u*(3-2*u)},safeLens:p=>p,cameraCurves:{},
+    window:{},atShot:()=>0,opacityOf:()=>0,macros:[],liveLook:null,showSeed:7,preparedLevel:-1,authored:[],
+    lineOverrides:new Map(),copy:x=>JSON.parse(JSON.stringify(x)),rebuildSources:noop,reindexCameras:noop,
+    makeShow:noop,release:noop,syncControls:noop,prepareLetters:noop,playSong:noop,invalidate:noop,
+    cancelDispatch:noop,persistPass:noop,notice:noop,print:noop,takeTally:noop,
+    pickPass:id=>{session.selected=id},$:id=>controls[id]};
+  const api=vm.runInNewContext(part(direction,'function studioTake(','function cutTo(')+
+    part(director,'function interp(','function railFrame(')+part(director,'function baseMotion(','// A 0.15')+
+    part(read('live-stage/dispatch.js'),'function mountedFrame(','function cancelDispatch(')+
+    part(director,'function poseFor(','const locks=')+part(director,'function programRig(','function makeShow(')+
+    part(takes,'function saveSegment(','async function openTakes(')+part(takes,'function intern(','function pickPass(')+
+    part(takes,'function loadLetters(','function takeTally(')+
+    ';({studioTake,startPass,recordFrame,finishPass,saveSegment,playPass,setReplay,replayRig,phase,poseFor})',ctx);
+  const studio=api.studioTake(0,'faces',10,4,2,true);
+  plan.push({id:0,rig:studio,start:10,end:14,section:'verse',length:0});
+  api.startPass();api.recordFrame(14);api.finishPass();
+  assert.equal(session.bank.length,1);
+  const original=session.bank[0];api.saveSegment();const macro=session.bank[0];
+  assert.equal(macro.macro,true);assert.equal(macro.data,original.data);
+  const source=original.data[original.events[0].rig][0],json=JSON.stringify(original);
+  for(const [when,asMacro,from,to] of [[40,true,10,14],[2,true,10,14],[10,true,10,14],[10,false,10,14],[44,true,11,13]]){
+    controls.rangeFrom.value=from;controls.rangeTo.value=to;
+    session.selected=asMacro?0:1;audio.currentTime=when;
+    await api.playPass(asMacro);
+    const delta=when-from, active=busRig.get(0);
+    assert.equal(session.play.take,asMacro?macro:original);
+    assert.equal(active.cueClock.start,10+delta);
+    assert.equal(active.cueClock.duration,4);
+    if(delta)assert.ok(active.cueClock!==source.cueClock);
+    else assert.equal(active,source);
+    for(const dt of [0,.5,1,2,3,4].filter(d=>d<=to-from)){
+      api.setReplay(when+dt);assert.equal(api.phase(active,when+dt),(from-10+dt)/4);
+      const a=api.poseFor(active,when+dt,{}),b=api.poseFor(studio,from+dt,{});
+      assert.equal(a.h,b.h);assert.equal(a.x,b.x);assert.equal(a.focusDist,b.focusDist);assert.equal(a.aperture,b.aperture);
+    }
+    api.setReplay(when+5);assert.equal(session.play,null);assert.equal(source.cueClock.start,10);assert.equal(JSON.stringify(original),json);
+  }
+  const spare={keys:[],seconds:4},clock={u:.1,dir:-1,at:12},take={start:10,end:14};
+  assert.equal(api.replayRig(spare,0),spare);
+  assert.equal(api.replayRig({...spare,clock},5).clock.at,17);assert.equal(clock.at,12);
+  assert.equal(api.replayRig({...spare,take},5).take.start,15);assert.equal(take.start,10);
+});
