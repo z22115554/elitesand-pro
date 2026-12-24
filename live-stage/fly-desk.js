@@ -266,11 +266,16 @@ const FlyDesk=(()=>{
    $('pvMode').before(Object.assign(el('button','0°','stripBtn'),{id:'zeroRoll',title:'預覽傾角回正'}),Object.assign(el('button','復位','stripBtn'),{id:'resetPv',title:'還原預覽構圖'}));
    pvEvents();
    $('fx').after(Object.assign(el('div'),{id:'speedRack'}));
+   const seconds=$('seconds'),applyDeskSeconds=seconds.onchange;
+   function setSeconds(v){
+     // A recalled memory is a PVW draft; only a desk edit recompiles and saves the show.
+     if(state.pending)state.pending.settings.seconds=v;
+     else if(v!==opts.seconds){seconds.value=String(v);applyDeskSeconds.call(seconds)}
+     update();invalidate()
+   }
    for(const [v,n] of [[.15,'快'],[.5,'中'],[1.5,'慢']]){
      const b=el('button',n+' '+v+'s');b.dataset.speed=v;
-     b.onclick=()=>{if(!waiting())return;if(state.pending)state.pending.settings.seconds=v;
-       else{opts.seconds=v;$('seconds').value=v;syncControls()}
-       update();invalidate()};$('speedRack').append(b)
+     b.onclick=()=>{if(waiting())setSeconds(v)};$('speedRack').append(b)
    }
    const keys=$('keys'),pop=el('div');pop.id='keyTune';pop.popover='manual';
    pop.innerHTML='<div class="controlTitle"><b id="keyHeading"></b><button id="keyTuneClose" aria-label="關閉圖層細項">關閉</button></div><div id="mediaIn"></div><div class="tuneRow"><button id="posKey">PVW 定位</button><button id="pipKey">子畫面</button><button id="lyricGear">歌詞樣式</button><select id="key-blend" aria-label="混合模式"><option value="normal">正常</option><option value="screen">濾色</option><option value="add">加亮</option></select></div><div class="tuneRow"><label>裁切<input id="key-crop" type="range" min="0" max="40"></label><label>羽化<input id="key-feather" type="range" min="0" max="40"></label></div>';
@@ -349,7 +354,7 @@ const FlyDesk=(()=>{
    $('pvMode').addEventListener('change',()=>{state.editKey=false});
    $('autoBack').textContent='交還自動';$('autoBack').onclick=()=>{if(rescueBust.active)toggleRescueBust(false);returnControl()};
    $('buses').querySelector('h2').textContent='訊號切換';
-   $('seconds').onchange=()=>{if(state.pending)state.pending.settings.seconds=+$('seconds').value;else opts.seconds=+$('seconds').value;update();invalidate()};
+   seconds.onchange=()=>setSeconds(+seconds.value);
    $('play').title='播放 / 暫停（專業模式 P）';$('take').title='自動轉場（專業模式空白鍵）';
    $('memStore').title='再選 M1 至 M8，儲存目前播出的機位、圖層、燈光和轉場';
    update()

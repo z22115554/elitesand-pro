@@ -1141,3 +1141,54 @@ test('Space on a focused timeline button does not issue a second command to live
   assert.equal(await space(node('sheet','div')),true);assert.deepEqual(changes,[false,true,'select']);
   const close=ctl.close();child.emit('exit',0);await close;
 });
+test('Desk transition seconds recompile the automatic programme and survive restart without committing PVW memories',()=>{
+  const src=name=>read('live-stage/'+name+'.js');
+  const section=(text,a,b)=>{const i=text.indexOf(a),j=text.indexOf(b,i);assert.ok(i>=0&&j>i);return text.slice(i,j);};
+  const fly=src('fly-desk'),desk=src('desk'),dir=src('director'),edit=src('editor'),theatre=src('engine/theatre');
+  assert.ok(desk.indexOf('initPanel();')<desk.indexOf('FlyDesk.init();'));
+  const storage=new Map(),ui=new Map(),buttons=[];
+  const $=id=>{if(!ui.has(id))ui.set(id,{options:[{}],append:b=>buttons.push(b)});return ui.get(id);};
+  const data={window:{},$,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},
+    params:new URLSearchParams(),
+    el:(tag,text)=>({textContent:text,dataset:{}}),print:noop,press:noop,update:noop,invalidate:noop,
+    sourceCapabilitiesFor:()=>({allowDoubleExposure:false}),LiveLighting:{setOptions:noop},paintCues:noop,
+    opts:{seconds:.5,transition:'mix',typeStyle:'mask',autoCut:'mix',lyricLayout:'full',ledSrc:0,wallSrc:0,keySrc:0,opacity:100},
+    track:{musicOnly:true,world:{scene:'shore'},audio:{bpm:120}},bus:{mode:'auto',level:0,pg:0,pv:1},state:{pending:null},
+    session:{play:null},fields:[],widgets:{},liveFieldKeys:[],paletteChoices:[['auto','auto']],initDone:true,
+    channels:[0,1],dirty:false,BASE_CAMS:6,MAX_CAMS:12,transitions:{mix:'MIX'},switchTimes:[.15,.5,1.5,2.4,4,6,8],
+    motionNames:{wide:'wide'},cameraCurves:{ease:1},mounts:{},limitAxis:x=>x,reindexCameras:noop,
+    copy:x=>JSON.parse(JSON.stringify(x)),notices:[],notice:msg=>data.notices.push(msg)};
+  data.baseline={...data.opts};data.FlyDesk={state:data.state};data.layers={next:[false]};
+  data.nowSec=()=>7;data.takeover=noop;let cuts=0;data.swapBuses=()=>{cuts++;};
+  data.rigs=Array.from({length:6},(_,i)=>({name:'CAM'+i,choice:'wide',curve:'ease',after:'hold',seconds:6,keys:[{at:0,v:[1,1,0,0,3,0,0]}]}));
+  data.shotTemplate=i=>data.copy(data.rigs[i]);
+  let schedules=0;
+  data.storyCameras=()=>{schedules++;return [{id:0,start:0,end:16},{id:1,start:16,end:32}];};
+  data.waiting=()=>!data.bus.level&&!data.bus.run;
+  const ctx=vm.createContext(data),run=s=>vm.runInContext(s,ctx);
+  run(theatre.split('\n').find(l=>l.startsWith('const clamp='))+'\n'+theatre.split('\n').find(l=>l.startsWith('function smooth(')));
+  run(section(dir,'function schedule()','function programRig(')+section(dir,'function atShot(','function takeover('));
+  run(section(edit,'const storePrefix=','function applyPack(')+section(desk,'function syncControls()','function changeView('));
+  run(section(dir,'function take(auto)','function keyMacro()'));
+  run('let plan=schedule();');
+  run(desk.split('\n').find(l=>l.includes("$('seconds').onchange=")));
+  run(section(fly,"   $('fx').after", '   const keys=').split('\n').slice(1).join('\n')+
+    section(fly,"   $('buses').querySelector","   $('play').title").split('\n').slice(1).join('\n'));
+  const duration=v=>{$('seconds').value=String(v);$('seconds').onchange();};
+  const saved=()=>JSON.parse(storage.get('livepv.switcher.demo.v1.desk')).opts.seconds;
+  const length=()=>run('plan[0].length');
+  run('persist();');duration(4);
+  assert.equal(length(),4);assert.equal(saved(),4);assert.equal(schedules,2);
+  run('follow(15)');assert.equal(data.bus.level,.84375);data.bus.level=0;
+  run('opts.seconds=.5;restoreConfig()');assert.equal(data.opts.seconds,4);assert.deepEqual(data.notices,[]);
+  for(const [i,n] of [.15,.5,1.5].entries()){buttons[i].onclick();assert.equal(length(),n);assert.equal(saved(),n);}
+  const count=schedules,stored=storage.get('livepv.switcher.demo.v1.desk');
+  data.state.pending={settings:{seconds:.5}};duration(4);assert.equal(data.state.pending.settings.seconds,4);
+  buttons[0].onclick();assert.equal(data.state.pending.settings.seconds,.15);assert.equal(data.opts.seconds,1.5);
+  assert.equal(length(),1.5);assert.equal(schedules,count);assert.equal(storage.get('livepv.switcher.demo.v1.desk'),stored);
+  run('take(true)');assert.equal(data.bus.run.duration,.15);data.bus.run=null;
+  data.state.pending=null;run('take(false)');assert.equal(cuts,1);
+  run('take(true)');const active=data.bus.run;assert.equal(active.duration,1.5);
+  buttons[0].onclick();assert.equal(schedules,count);
+  duration(2.4);assert.equal(data.bus.run,active);assert.equal(active.duration,1.5);assert.equal(length(),2.4);assert.equal(saved(),2.4);
+});
