@@ -128,7 +128,7 @@ function baseMotion(rig,i,k){
  })
 }
 function phase(rig,t){
- if(rig.cueClock)return clamp((t-rig.cueClock.start)/rig.cueClock.duration);
+ if(rig.cueClock&&!rig.clock?.manualCue)return clamp((t-rig.cueClock.start)/rig.cueClock.duration);
  if(rig.clock){
    const {u,dir,at}=rig.clock;
    const pos=u+Math.max(0,t-at)*opts.pace/rig.seconds*dir;
@@ -235,7 +235,7 @@ function poseFor(rig,t,base,u=phase(rig,t)){
    out.bokehBoost=.95*f;
  }
  if(rig.studioPortrait&&world.scene==='studio'){
-   const elapsed=t-rig.cueClock.start;
+   const elapsed=rig.clock?.manualCue?u*rig.cueClock.duration:t-rig.cueClock.start;
    const blend=rig.studioRack?smooth(1.52,2.72,elapsed):1;
    const eye=out.d-(1.819-out.y)*Math.sin(out.elev);
    const shield=out.d-(1.790-out.y)*Math.sin(out.elev)-.755*Math.cos(out.elev);

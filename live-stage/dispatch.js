@@ -61,7 +61,9 @@ function drive(i,action){
  let dir=action==='back'?-1:action==='hold'||action==='home'||action==='park'?0:1;
  const position=fresh?0:dir<0&&u<.001?1:dir>0&&u>.999?0:u;
  const next={...motion,take:null,clock:{u:position,dir,at:t}};
- if(motion.clock?.dir===0&&action==='hold')next.clock=motion.clock;
+ // A scored rig may carry an ordinary clock too; only this drive takes ownership.
+ if(motion.clock?.dir===0&&action==='hold'&&(!motion.cueClock||motion.clock.manualCue))next.clock=motion.clock;
+ else if(motion.cueClock)next.clock.manualCue=true;
  busRig.set(i,next);invalidate()
 }
 function cueOnce(i){

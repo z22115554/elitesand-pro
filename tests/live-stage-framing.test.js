@@ -403,6 +403,55 @@ test('Unfit models roll back once and a manual lock vetoes automatic model movem
   assert.equal((await m.state()).framing.phase,'off');
 });
 
+test('manual camera drive holds and reverses a scored studio shot, then hands its clock back to the song',()=>{
+  const d=read('live-stage/director.js'),f=read('live-stage/dispatch.js'),s=read('live-stage/direction.js');
+  const part=(src,a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+  const bus={pg:0,pv:1,mode:'auto',level:0,autoKey:0},busRig=new Map(),opts={pace:1,bounce:false},audio={currentTime:10};
+  const plan=[],rigs=[],buttons=['hold','back','go','start','home'].map(drive=>({dataset:{drive}}));
+  const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),mix=(a,b,k)=>a+(b-a)*k;
+  const ctx={audio,bus,busRig,opts,plan,rigs,channels:[0,1],dispatch:{},layers:{fx:[{}]},
+    window:{},FlyDesk:{reset:noop},resetManualLayers:noop,follow:noop,invalidate:noop,atShot:()=>0,
+    smooth:(a,b,x)=>{const u=clamp((x-a)/(b-a));return u*u*(3-2*u)},clamp,mix,safeLens:v=>v,
+    world:{scene:'studio'},rad:Math.PI/180,cameraCurves:{},document:{querySelectorAll:()=>buttons},$:()=>({value:'0'})};
+  const api=vm.runInNewContext('let dirty=false;'+part(s,'function studioTake(','function cutTo(')+
+    part(d,'function interp(','function railFrame(')+part(d,'function baseMotion(','// A 0.15')+
+    part(f,'function mountedFrame(','function armCamera(')+part(f,'function drive(','function cueOnce(')+
+    part(d,'function poseFor(','const locks=')+part(d,'function programRig(','function makeShow(')+
+    part(d,'function takeover(','function setManualLevel(')+part(read('live-stage/takes.js'),'function replayRig(','function setReplay(')+part(f," for(const b of document.querySelectorAll('[data-drive]'))"," on('oneShot'")+
+    ';({studioTake,phase,poseFor,programRig,release,replayRig})',ctx);
+  const studio=api.studioTake(0,'faces',10,4,0,true),other=api.studioTake(1,'figures',10,4,1,false);
+  // Some generated rigs have two clocks. Neither an old run nor a stale park takes precedence without a desk drive.
+  studio.clock={at:2,u:0,dir:0};other.clock={at:3,u:0,dir:1};
+  const base={...studio,cueClock:undefined,studioPortrait:false,clock:undefined,name:'Custom',after:'ping'};
+  rigs.push(base,other);plan.push({id:0,rig:studio,start:10},{id:1,rig:other,start:14});
+  const saved=JSON.stringify([studio,other,base]);
+  const click=(action,t)=>{audio.currentTime=t;buttons.find(b=>b.dataset.drive===action).onclick()};
+  const check=(when,expected)=>{
+    const active=api.programRig(0,when),src=api.poseFor(studio,10+4*expected,{}),p=api.poseFor(active,when,{});
+    assert.equal(api.phase(active,when),expected);
+    for(const key of ['h','x','d','focusDist','aperture'])assert.equal(p[key],src[key]);
+  };
+  check(12,.5);click('hold',12);check(12,.5);check(13,.5);check(18,.5);
+  const hold=busRig.get(0).clock;click('hold',18);assert.equal(busRig.get(0).clock,hold);
+  click('back',18);check(18,.5);check(19,.25);check(20,0);
+  click('go',20);check(21,.25);check(22,.5);
+  click('hold',22);opts.pace=.5;const u=api.phase(busRig.get(0),22);
+  click('go',23);check(24,u+.125);
+  const recorded=JSON.parse(JSON.stringify(busRig.get(0))),json=JSON.stringify(recorded);
+  for(const delta of [-5,0,11]){
+    const shifted=api.replayRig(recorded,delta),a=api.poseFor(shifted,24+delta,{}),b=api.poseFor(busRig.get(0),24,{});
+    assert.equal(api.phase(shifted,24+delta),u+.125);
+    for(const key of ['h','x','d','focusDist','aperture'])assert.equal(a[key],b[key]);
+  }
+  assert.equal(JSON.stringify(recorded),json);
+  assert.equal(api.phase(api.programRig(1,12),12),.5);
+  assert.equal(JSON.stringify([studio,other,base]),saved);
+  api.release();assert.equal(busRig.size,0);assert.equal(bus.mode,'auto');check(13,.75);
+  click('home',13);assert.equal(api.programRig(0,13).name,'Custom');assert.equal(api.phase(busRig.get(0),15),0);
+  click('start',15);assert.equal(api.phase(busRig.get(0),17),.25);
+  assert.equal(JSON.stringify([studio,other,base]),saved);
+});
+
 test('Model change between a fitted sample and a move cancels the VTS write and preserves the original',async t=>{
   const {create}=require('../live-stage/integrations/host/recovery.cjs');
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'es-frame-'));
