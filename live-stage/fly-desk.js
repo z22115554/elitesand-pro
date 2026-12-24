@@ -186,13 +186,23 @@ const FlyDesk=(()=>{
    let start;
    pv.oncontextmenu=e=>e.preventDefault();
    pv.onpointerdown=e=>{
-     if(![0,2].includes(e.button)||!prep())return;
+     if(start||![0,2].includes(e.button)||!okCue())return;
      const r=pv.getBoundingClientRect();
-     start={x:e.clientX,y:e.clientY,alt:e.button===2,ref:copy(state.preview),l:copy(staged(layers.index)),w:Math.min(r.width,r.height*16/9)};
+     const song=track,paused=audio.paused,pg=bus.pg,cam=bus.pv,mode=bus.mode,
+       pending=state.pending,aux=layers.auxPV,view=layers.preview,key=state.editKey,index=layers.index;
+     start={id:e.pointerId,x:e.clientX,y:e.clientY,alt:e.button===2,w:Math.min(r.width,r.height*16/9),
+       current:()=>track===song&&audio.paused===paused&&bus.pg===pg&&bus.pv===cam&&bus.mode===mode&&
+         state.pending===pending&&layers.auxPV===aux&&layers.preview===view&&state.editKey===key&&(!key||layers.index===index)};
      pv.setPointerCapture(e.pointerId);e.preventDefault()
    };
    pv.onpointermove=e=>{
-     if(!start)return;
+     if(!start||e.pointerId!==start.id)return;
+     if(start.current){
+       // A click only selects/focuses the canvas. Take over only for a drag on the same preview.
+       if(Math.max(Math.abs(e.clientX-start.x),Math.abs(e.clientY-start.y))<3)return;
+       if(!start.current()||!prep()){start=null;return}
+       start.current=null;start.ref=copy(state.preview);start.l=copy(staged(layers.index))
+     }
      const dx=(e.clientX-start.x)/start.w,dy=(e.clientY-start.y)*16/9/start.w;
      if(state.editKey){
        const l=stagePosition();
@@ -203,7 +213,7 @@ const FlyDesk=(()=>{
      }
      invalidate()
    };
-   pv.onlostpointercapture=()=>{start=null;readLayer()};
+   pv.onlostpointercapture=e=>{if(start&&e.pointerId!==start.id)return;start=null;readLayer()};
    pv.addEventListener('wheel',e=>{
       e.preventDefault();if(!prep())return;
       const amount=Math.exp(clamp(e.deltaY,-180,180)*.0013);

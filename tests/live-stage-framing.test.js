@@ -132,6 +132,58 @@ test('Fixed half-body rescue keeps its PGM camera over an on-air M/E and restore
   }
 });
 
+test('A PVW canvas click does not take the next scheduled PGM shot away from the automatic director',()=>{
+  const part=(path,first,last)=>{
+    const s=read('live-stage/'+path), a=s.indexOf(first), b=s.indexOf(last,a);
+    assert.ok(a>=0&&b>a); return s.slice(a,b);
+  };
+  const code=part('fly-desk.js',' const waiting=',' function adjust(')+
+    part('director.js','function follow(t)','function release()')+
+    part('fly-desk.js',' function pvEvents(){',' function syncTools(){');
+  function setup(){
+    const bus={mode:'auto',pg:0,pv:1,level:0,run:null,key:false,locked:false,transition:'mix',autoKey:0};
+    const state={editKey:false,preview:null,pending:null}, layers={index:0,auxPV:'cam',preview:'full',fx:[{value:0}]};
+    const song={musicOnly:true},audio={paused:false,currentTime:2},session={play:null},api={},handlers={},controls={};
+    const events=[],pos={x:0,y:0,scale:100};
+    const pv={getBoundingClientRect:()=>({width:640,height:360}),setPointerCapture:id=>events.push(id),addEventListener:(k,f)=>handlers[k]=f};
+    const plan=[{id:0,start:0,end:10,length:0,transition:'mix'},{id:1,start:10,end:20,length:0,transition:'mix'}];
+    const opts={keySrc:0,transition:'mix'},rigs=[{},{}],channels=[0,1],busRig=new Map();
+    vm.runInNewContext('let track=song,dirty=false;'+code+';pvEvents();Object.assign(api,{follow,switchSong(){track={musicOnly:true}}})',{
+      bus,state,layers,audio,session,api,opts,rigs,channels,busRig,plan,song,window:{},
+      atShot:t=>Number(t>=10),planNext:t=>1-Number(t>=10),programRig:c=>rigs[c],
+      copy:x=>JSON.parse(JSON.stringify(x)),staged:()=>pos,stagePosition:()=>pos,snapshot:()=>({h:1}),
+      cancelDispatch:noop,readLayer:noop,notice:noop,invalidate:noop,smooth:()=>0,clamp:(x,a,b)=>Math.max(a,Math.min(x,b)),
+      $:id=>id==='pv'?pv:controls,on:(id,f)=>handlers[id]=f,
+    });
+    const down=(button=0,id=1)=>pv.onpointerdown({button,clientX:20,clientY:20,pointerId:id,preventDefault:noop});
+    const move=(x,y,id=1)=>pv.onpointermove({clientX:20+x,clientY:20+y,pointerId:id});
+    const up=(id=1)=>pv.onlostpointercapture({pointerId:id});
+    api.follow(2);
+    return {bus,state,layers,audio,session,api,handlers,controls,pos,down,move,up,events};
+  }
+  // Click, incidental jitter, double-click (two pointer sequences), and right click leave the next cut live.
+  for(const button of [0,2]){
+    const q=setup();
+    for(let i=0;i<2;i++){q.down(button);q.move(1,1);q.up()}
+    q.api.follow(12);
+    assert.equal(q.bus.mode,'auto');assert.equal(q.bus.pg,1);assert.equal(q.state.preview,null);assert.equal(q.layers.preview,'full');
+  }
+  // Real drag still uses the full delta from the initial press; only its pointer may drive/release it.
+  const p=setup();p.down();p.down(0,2);p.move(64,0,2);p.up(2);assert.equal(p.bus.mode,'auto');
+  p.move(64,0);assert.equal(p.bus.mode,'manual');assert.equal(p.state.preview.dx,.2);assert.equal(p.events.join(','),'1');
+  p.up();p.move(128,0);assert.equal(p.state.preview.dx,.2);
+  const r=setup();r.down(2);r.move(64,0);assert.ok(Math.abs(r.state.preview.roll-.091)<1e-9);
+  const k=setup();k.state.editKey=true;k.down();k.move(64,0);assert.equal(k.pos.x,10);assert.equal(k.state.preview,null);
+  const wheel=setup();wheel.handlers.wheel({deltaY:45,preventDefault:noop});assert.ok(wheel.state.preview.zoom>1);
+  const level=setup();level.handlers.zeroRoll();assert.equal(level.state.preview.level,true);
+  const cut=setup();cut.down();cut.api.follow(12);cut.move(64,0);assert.equal(cut.bus.mode,'auto');assert.equal(cut.bus.pg,1);
+  for(const invalidate of [q=>q.bus.pv=0,q=>q.state.pending={},q=>q.layers.auxPV='still',
+    q=>q.api.switchSong(),q=>q.audio.paused=true,q=>q.session.play={},q=>q.bus.run={}]){
+    const q=setup();q.down();invalidate(q);q.move(64,0);assert.equal(q.bus.mode,'auto');assert.equal(q.state.preview,null);
+  }
+  const cancel=setup();cancel.down();cancel.up();cancel.move(64,0);assert.equal(cancel.bus.mode,'auto');
+  const manual=setup();manual.bus.mode='manual';manual.down();manual.move(64,0);assert.equal(manual.state.preview.dx,.2);
+});
 test('Standby half-body fit centres off-axis poses, keeps margins and leaves already complete bodies alone',async()=>{
   for (const x of [-.54,.54,0]) {
     let position={positionX:x,positionY:-1.35,size:-73}, captures=0, moves=0;
