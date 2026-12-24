@@ -64,6 +64,7 @@
         },
         {
           feature: 'mini-player-volume',
+          title: ["迷你播放器音量","Mini player volume","ミニプレーヤーの音量","미니 플레이어 음량","迷你播放器音量"],
           desc: [
             "底部迷你播放器可以直接調音量，不用切回直播頁。",
             "Adjust the volume right from the mini player at the bottom, without going back to the Live page.",
@@ -73,6 +74,7 @@
           ],
         },
         {
+          title: ["修正與穩定性","Fixes and stability","不具合の修正と安定性","오류 수정과 안정성","修正与稳定性"],
           desc: [
             "修正點歌排隊、歌詞對時、OBS 歌單、備份還原與手機遙控等問題，並改善長時間直播的穩定性。",
             "Fixes for request queues, lyric timing, OBS setlists, backup and restore, and the phone remote, plus better stability on long streams.",
