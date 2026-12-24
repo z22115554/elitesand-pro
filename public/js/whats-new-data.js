@@ -15,6 +15,79 @@
 
   const RELEASES = [
     {
+      version: '1.4.0',
+      date: '2026-12-25',
+      items: [
+        {
+          feature: 'live-stage',
+          title: ["聲嶼 Live Stage", "Live Stage", "Live Stage", "Live Stage", "声屿 Live Stage"],
+          desc: [
+            "把 VTube Studio 角色帶上 15 座 3D 舞台。從主控台播放歌曲，鏡頭、燈光和歌詞會跟著音樂變化，畫面直接送進 OBS。第一次使用請從「Live Stage 新手教學」開始。",
+            "Take your VTube Studio avatar to 15 3D stages. Start a song and the cameras, lights and lyrics follow the music, with the picture sent straight to OBS. New here? Start with the Live Stage guide.",
+            "VTube Studio のアバターで 15 の 3D ステージへ。曲を再生すると、音楽に合わせてカメラ、照明、歌詞が動き、映像はそのまま OBS に届きます。はじめての方は Live Stage のガイドからどうぞ。",
+            "VTube Studio 캐릭터로 15개 3D 무대에 서세요. 곡을 재생하면 카메라와 조명, 가사가 음악에 맞춰 움직이고 화면은 바로 OBS로 전달됩니다. 처음이라면 Live Stage 가이드부터 시작하세요.",
+            "把 VTube Studio 角色带上 15 座 3D 舞台。从主控台播放歌曲，镜头、灯光和歌词会跟着音乐变化，画面直接送进 OBS。第一次使用请从「Live Stage 新手教学」开始。",
+          ],
+        },
+        {
+          feature: 'vocal-desk',
+          title: ["人聲混音", "Vocal mixer", "ボーカルミックス", "보컬 믹싱", "人声混音"],
+          desc: [
+            "麥克風直接在聲嶼裡加效果再送進 OBS。內建 12 種音色，講話和唱歌可以各用一種，打開自動切換後會跟著歌曲換；錄 5 秒就能反覆比較音色，不影響直播。需要安裝 OBS 外掛，僅支援 Windows。",
+            "Add effects to your mic inside Elitesand Pro and send it to OBS. Choose from 12 built-in tones, use one for talking and another for singing (turn on auto switch to change with the song), and compare tones on a 5-second take without touching your live sound. Requires the OBS plugin; Windows only.",
+            "マイクの音にアプリ内でエフェクトをかけて OBS へ送れます。内蔵の音色は 12 種類。トークと歌に別の音色を割り当て、自動切替をオンにすると曲に合わせて切り替わります。5 秒録音すれば、配信の音を変えずに聴き比べられます。OBS プラグインが必要です（Windows のみ）。",
+            "마이크 소리에 앱에서 바로 효과를 입혀 OBS로 보냅니다. 기본 음색은 12가지이며, 토크와 노래에 서로 다른 음색을 지정하고 자동 전환을 켜면 곡에 맞춰 바뀝니다. 5초만 녹음하면 방송 소리를 바꾸지 않고 음색을 비교할 수 있습니다. OBS 플러그인이 필요하며 Windows 전용입니다.",
+            "麦克风直接在声屿里加效果再送进 OBS。内置 12 种音色，讲话和唱歌可以各用一种，打开自动切换后会跟着歌曲换；录 5 秒就能反复比较音色，不影响直播。需要安装 OBS 插件，仅支持 Windows。",
+          ],
+        },
+        {
+          feature: 'practice-cards',
+          title: ["演唱收藏卡", "Performance cards", "歌唱コレクション", "노래 컬렉션 카드", "演唱收藏卡"],
+          desc: [
+            "用麥克風唱完整首並取得分數，就能拆一包收藏卡，卡面可以換成自己的立繪。也能把卡片發給觀眾收進卡冊，觀眾再用聊天室或頻道點數在你的直播上秀卡。",
+            "Finish a scored song with your mic to open a card pack, with your own artwork on the cards if you like. Share cards with viewers for their albums, and let them show a card on your stream through chat or Channel Points.",
+            "マイクで 1 曲歌い切って採点されると、カードパックを開封できます。カードの絵柄は自分のイラストに変えられます。視聴者に配ってアルバムに集めてもらい、チャットやチャンネルポイントで配信に表示してもらうこともできます。",
+            "마이크로 한 곡을 끝까지 부르고 점수를 받으면 카드 팩을 열 수 있습니다. 카드 그림은 내 일러스트로 바꿀 수 있습니다. 시청자에게 카드를 나눠 주고, 시청자는 채팅이나 채널 포인트로 방송에 카드를 띄울 수 있습니다.",
+            "用麦克风唱完整首并取得分数，就能拆一包收藏卡，卡面可以换成自己的立绘。也能把卡片发给观众收进卡册，观众再用聊天室或频道点数在你的直播上秀卡。",
+          ],
+        },
+        {
+          feature: 'template-dewdrop',
+          title: ["兩款新歌詞模板", "Two new lyric templates", "歌詞テンプレート 2 種を追加", "새 가사 템플릿 2종", "两款新歌词模板"],
+          desc: [
+            "「露珠匯流」讓每個詞像水珠落下，匯成一句；「撞拍積木」讓每個詞踩著拍子撞上來，咬合成一整塊。",
+            "In Dewdrop Confluence, each word falls like a drop and pools into the line. In Beat Blocks, each word slams in on the beat and locks into one block.",
+            "「露の合流」は言葉がしずくになって落ち、集まって一行になります。「ビートブロック」は言葉が拍に乗ってぶつかり、ひとつの塊に組み上がります。",
+            "‘이슬의 합류’는 낱말이 물방울처럼 떨어져 한 줄로 모입니다. ‘비트 블록’은 낱말이 박자에 맞춰 부딪혀 하나의 덩어리로 맞물립니다.",
+            "「露珠汇流」让每个词像水珠落下，汇成一句；「撞拍积木」让每个词踩着拍子撞上来，咬合成一整块。",
+          ],
+        },
+        {
+          feature: 'mini-player-volume',
+          desc: [
+            "底部迷你播放器可以直接調音量，不用切回直播頁。",
+            "Adjust the volume right from the mini player at the bottom, without going back to the Live page.",
+            "画面下のミニプレーヤーから直接音量を調整できます。ライブページに戻る必要はありません。",
+            "아래쪽 미니 플레이어에서 바로 음량을 조절할 수 있어 라이브 페이지로 돌아가지 않아도 됩니다.",
+            "底部迷你播放器可以直接调音量，不用切回直播页。",
+          ],
+        },
+        {
+          desc: [
+            "修正點歌排隊、歌詞對時、OBS 歌單、備份還原與手機遙控等問題，並改善長時間直播的穩定性。",
+            "Fixes for request queues, lyric timing, OBS setlists, backup and restore, and the phone remote, plus better stability on long streams.",
+            "リクエストの待ち順、歌詞のタイミング、OBS セットリスト、バックアップと復元、スマホリモコンなどの不具合を修正し、長時間配信の安定性を改善しました。",
+            "신청곡 대기열, 가사 싱크, OBS 세트리스트, 백업과 복원, 휴대폰 리모컨 등의 문제를 고치고 긴 방송에서의 안정성을 개선했습니다.",
+            "修正点歌排队、歌词对时、OBS 歌单、备份还原与手机遥控等问题，并改善长时间直播的稳定性。",
+          ],
+        },
+        {
+          title: ['匿名使用統計加入新功能', 'Anonymous usage statistics cover the new features', '匿名利用統計に新機能を追加', '익명 사용 통계에 새 기능 추가', '匿名使用统计加入新功能'],
+          desc: ['每日匿名統計新增 Live Stage、人聲混音與演唱收藏卡：有沒有用到、開啟是否成功、用了哪座舞台。不含裝置名稱、混音設定、聲音或卡片內容，也可以在「設定」關閉。', 'The daily anonymous statistics now cover Live Stage, the vocal mixer and collectible cards: whether they were used, whether they started successfully, and which stage was used. Device names, mixer settings, audio and card contents are never included, and you can turn this off in Settings.', '毎日の匿名統計に Live Stage、ボーカルミックス、歌唱コレクションカードを追加しました。使ったかどうか、正常に開始できたか、どの舞台を使ったかだけを記録します。デバイス名、ミックス設定、音声、カードの内容は含まれず、「設定」でオフにできます。', '매일 익명 통계에 Live Stage, 보컬 믹싱, 공연 수집 카드를 추가했습니다. 사용 여부, 정상 시작 여부, 사용한 무대만 기록합니다. 장치 이름, 믹싱 설정, 소리, 카드 내용은 포함되지 않으며 「설정」에서 끌 수 있습니다.', '每日匿名统计新增 Live Stage、人声混音与演唱收藏卡：有没有用到、开启是否成功、用了哪座舞台。不含设备名称、混音设置、声音或卡片内容，也可以在「设置」关闭。'],
+        },
+      ],
+    },
+    {
       version: '1.3.4',
       date: '2026-12-12',
       items: [
@@ -446,15 +519,6 @@
   ];
 
   const UNRELEASED = [
-    {
-      title: ['匿名使用統計加入新功能', 'Anonymous usage statistics cover the new features', '匿名利用統計に新機能を追加', '익명 사용 통계에 새 기능 추가', '匿名使用统计加入新功能'],
-      desc: ['每日匿名統計新增 Live Stage、人聲混音與演唱收藏卡：有沒有用到、開啟是否成功、用了哪座舞台。不含裝置名稱、混音設定、聲音或卡片內容，也可以在「設定」關閉。', 'The daily anonymous statistics now cover Live Stage, the vocal mixer and collectible cards: whether they were used, whether they started successfully, and which stage was used. Device names, mixer settings, audio and card contents are never included, and you can turn this off in Settings.', '毎日の匿名統計に Live Stage、ボーカルミックス、歌唱コレクションカードを追加しました。使ったかどうか、正常に開始できたか、どの舞台を使ったかだけを記録します。デバイス名、ミックス設定、音声、カードの内容は含まれず、「設定」でオフにできます。', '매일 익명 통계에 Live Stage, 보컬 믹싱, 공연 수집 카드를 추가했습니다. 사용 여부, 정상 시작 여부, 사용한 무대만 기록합니다. 장치 이름, 믹싱 설정, 소리, 카드 내용은 포함되지 않으며 「설정」에서 끌 수 있습니다.', '每日匿名统计新增 Live Stage、人声混音与演唱收藏卡：有没有用到、开启是否成功、用了哪座舞台。不含设备名称、混音设置、声音或卡片内容，也可以在「设置」关闭。'],
-    },
-    {
-      feature: 'live-stage',
-      title: ['聲嶼 Live Stage', 'Live Stage', 'Live Stage', 'Live Stage', '声屿 Live Stage'],
-      desc: ["把 VTube Studio 角色帶上 15 座舞台。從主控台播放歌曲，鏡頭、燈光和歌詞會跟著音樂變化。","Take your VTube Studio avatar to 15 stages. Start a song and the cameras, lights and lyrics follow the music.","VTube Studio のアバターで 15 の舞台へ。曲を再生すると、音楽に合わせてカメラ、照明、歌詞が動きます。","VTube Studio 캐릭터로 15개 무대에 서세요. 곡을 재생하면 카메라와 조명, 가사가 음악에 맞춰 움직입니다.","把 VTube Studio 角色带上 15 座舞台。从主控台播放歌曲，镜头、灯光和歌词会跟着音乐变化。"],
-    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

@@ -7,7 +7,7 @@
 **為 VTuber 歌回與直播演出打造的本機歌詞演出系統**
 *A local lyric-performance system for VTubers, singing streamers, and live performers*
 
-**最新版本 / Latest：`v1.3.4`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
+**最新版本 / Latest：`v1.4.0`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
 
 繁體中文 · [English](#english) · [日本語](#日本語) · [한국어](#한국어) · [简体中文](#简体中文)
 
@@ -131,6 +131,12 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 訂閱／贈訂／揪團全畫面演出：43 種，依份數分級，每一級的門檻、開關與演出都可自訂；可換成自己的角色與吉祥物（圖只存在本機）；唱歌中收到會等這首唱完再演，演出時背景音樂自動讓路；面板可模擬 Twitch 事件試播。
 - 觀眾演出獨立整理在「畫面 → 觀眾演出」分頁，支援斗內全畫面演出（可連結 NekoLive 自動讀取斗內紀錄，或手動輸入），以及限時聖誕活動（聖誕樹與吊飾進度、即時預覽手寫簽名聖誕卡與卡牆謝幕）。
 
+#### Live Stage、人聲混音與收藏卡
+
+- Live Stage：把 VTube Studio 角色帶上 15 座 3D 舞台，鏡頭、燈光和歌詞跟著音樂變化；導播台可以切鏡、換舞台，畫面直接送進 OBS。附逐步新手教學。
+- 人聲混音：麥克風在聲嶼裡加效果再送進 OBS，內建 12 種音色並可細調；講話和唱歌可各用一種，打開自動切換後會跟著歌曲換。錄 5 秒就能反覆比較音色，不影響直播。需要安裝 OBS 外掛，僅支援 Windows。
+- 演唱收藏卡：用麥克風唱完整首並取得分數就能拆卡包，卡面可用自己的立繪；可把卡片發給觀眾收進卡冊，觀眾用聊天室或頻道點數在直播上秀卡。
+
 #### AI 人聲分離（實驗性，預設關閉）
 
 - 離線把歌曲分成純伴奏與純人聲，第一次使用會下載模型。
@@ -173,7 +179,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 請只從官方 GitHub Releases 下載，並核對隨附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
 ```
 
 ### OBS 設定
@@ -335,6 +341,12 @@ Fourteen performance templates, each with independent style settings (font, size
 - Full-screen sub / gift sub / raid shows: 43 shows tiered by count, with thresholds, on/off and the show chosen per tier; swap in your own character and mascot (images stay on your computer); shows wait until the current song ends and background music ducks while they play; simulate Twitch events from the panel to preview.
 - Viewer shows live under their own Overlays › Viewer Shows tab, including tiered donation shows (auto-synced from NekoLive or entered manually) and the limited-time Christmas event (tree and hanging ornaments, live-preview signed Christmas cards, and a sign-off card wall).
 
+#### Live Stage, vocal mixer & performance cards
+
+- Live Stage: take your VTube Studio avatar to 15 3D stages where cameras, lights and lyrics follow the music. Cut cameras and change stages from the control desk, and send the picture straight to OBS. Includes a step-by-step guide.
+- Vocal mixer: add effects to your mic inside Elitesand Pro and send it to OBS. Fine-tune 12 built-in tones, use one for talking and another for singing (turn on auto switch to change with the song), and compare tones on a 5-second take without touching your live sound. Requires the OBS plugin; Windows only.
+- Performance cards: finish a scored song with your mic to open a card pack, with your own artwork if you like. Share cards with viewers for their albums, and let them show a card on stream through chat or Channel Points.
+
 #### AI vocal separation (experimental, off by default)
 
 - Offline split into instrumental-only and vocal-only; a model downloads on first use.
@@ -377,7 +389,7 @@ The build is **currently unsigned**, so Windows SmartScreen shows a blue warning
 Download only from the official GitHub Releases page and verify the bundled `.sha256`:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
 ```
 
 ### OBS setup
@@ -479,7 +491,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 
 #### OBS 動く歌詞
 
-12 種類のテンプレート。フォント・サイズ・色・縁取り・不透明度・位置・間隔・整列・表示範囲・動きの強さを個別に保存し、名前付きプリセットも作成できます。
+14 種類のテンプレート。フォント・サイズ・色・縁取り・不透明度・位置・間隔・整列・表示範囲・動きの強さを個別に保存し、名前付きプリセットも作成できます。
 
 | テンプレート | ひとこと |
 |---|---|
@@ -492,6 +504,9 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 | タイプライター | メッセージアプリ風タイピング、長間奏にスタンプ |
 | ライトボード | LED ドットマトリクス、歌った点は点灯、他は消灯 |
 | 風が文字を結ぶ | 風に散った粒子が歌っている行へ集まる。字幕サイズ、縦組みや左右振り分けが可能 |
+| 露の合流 | 言葉がしずくになって落ち、集まって一行になる |
+| ビートブロック | 言葉が拍に乗ってぶつかり、ひとつの塊に組み上がる |
+| 文字PV | 日本の文字PV風に、セクションごとにレイアウトと動きを自動で組み立てる。既定では配信者を避けて端に配置（試験的。演出エンジン [JIZURA](https://github.com/852wa/JIZURA)、MIT） |
 
 - 透明背景の Browser Source、設定変更を即時同期。
 - 単語ハイライト、行切り替え、間奏カウントダウン、時計同期。
@@ -536,6 +551,12 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - サブスク／ギフトサブ／レイドの全画面演出：43 種類を数量で段階分け。段階ごとにしきい値・オンオフ・演出を設定でき、自分のキャラクターやマスコットに差し替え可能（画像は PC 内にのみ保存）。歌唱中に届いた演出はその曲が終わってから再生し、演出中は BGM が自動で下がります。パネルから Twitch イベントを模擬して試せます。
 - 視聴者演出を「画面 → 視聴者演出」タブにまとめ、投げ銭の全画面演出（NekoLive 自動連携または手動入力）と期間限定のクリスマスイベント（ツリーと飾り、手書きサイン対応のクリスマスカードとカード一覧）に対応。
 
+#### Live Stage・ボーカルミックス・歌唱コレクション
+
+- Live Stage：VTube Studio のアバターで 15 の 3D ステージへ。カメラ、照明、歌詞が音楽に合わせて動きます。操作卓でカメラやステージを切り替え、映像はそのまま OBS へ。手順ガイド付き。
+- ボーカルミックス：マイクの音にエフェクトをかけて OBS へ送れます。12 種類の音色を内蔵し、細かい調整も可能。トークと歌に別の音色を割り当て、自動切替をオンにすると曲に合わせて切り替わります。5 秒録音すれば、配信の音を変えずに聴き比べられます。OBS プラグインが必要です（Windows のみ）。
+- 歌唱コレクション：マイクで 1 曲歌い切って採点されるとカードパックを開封。絵柄は自分のイラストに変更できます。視聴者に配ってアルバムに集めてもらい、チャットやチャンネルポイントで配信に表示してもらえます。
+
 #### AI ボーカル分離（試験的・既定オフ）
 
 - オフラインで伴奏のみ／ボーカルのみに分離（初回にモデルをダウンロード）。
@@ -578,7 +599,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 配布元は公式 GitHub Releases のみ。同梱の `.sha256` を照合してください：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
 ```
 
 ### OBS 設定
@@ -680,7 +701,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 
 #### OBS 동적 가사
 
-12가지 템플릿. 글꼴·크기·색상·외곽선·불투명도·위치·간격·정렬·표시 범위·모션 강도를 개별 저장하고 이름 있는 프리셋도 만들 수 있습니다.
+14가지 템플릿. 글꼴·크기·색상·외곽선·불투명도·위치·간격·정렬·표시 범위·모션 강도를 개별 저장하고 이름 있는 프리셋도 만들 수 있습니다.
 
 | 템플릿 | 한 줄 |
 |---|---|
@@ -693,6 +714,9 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 | 타자기 | 메신저 스타일 타이핑, 긴 간주에 스티커 |
 | 라이트보드 | LED 도트 매트릭스, 부른 점은 켜지고 나머지는 꺼짐 |
 | 바람 입자 글자 | 바람에 흩어진 입자가 부르는 줄로 모임; 자막 크기, 세로쓰기 또는 좌우 분산 |
+| 이슬의 합류 | 낱말이 물방울이 되어 떨어지고 모여 한 줄이 됨 |
+| 비트 블록 | 낱말이 박자에 맞춰 부딪혀 하나의 덩어리로 맞물림 |
+| 텍스트 PV | 일본식 가사 PV처럼 섹션마다 배치와 움직임을 자동으로 구성. 기본 위치는 방송인을 피한 옆쪽(실험적, 연출 엔진 [JIZURA](https://github.com/852wa/JIZURA), MIT) |
 
 - 투명 배경 Browser Source, 설정 변경 즉시 동기화.
 - 단어 하이라이트, 줄 전환, 간주 카운트다운, 시계 동기화.
@@ -737,6 +761,12 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 구독/선물 구독/레이드 전체 화면 연출: 수량별 단계로 나뉜 43종. 단계마다 기준값·켜기/끄기·연출을 설정하고, 내 캐릭터와 마스코트로 바꿀 수 있습니다(이미지는 내 PC에만 저장). 노래 중에 받은 연출은 그 곡이 끝난 뒤 재생하며, 연출 중에는 BGM이 자동으로 줄어듭니다. 패널에서 Twitch 이벤트를 모의로 보내 미리 볼 수 있습니다.
 - 시청자 연출을 ‘화면 → 시청자 연출’ 탭으로 분리하고 후원 전체 화면 연출(NekoLive 자동 연동 또는 직접 입력)과 기간 한정 크리스마스 이벤트(트리·장식, 손글씨 서명 크리스마스 카드와 카드 월)를 지원합니다.
 
+#### Live Stage·보컬 믹싱·노래 컬렉션 카드
+
+- Live Stage: VTube Studio 캐릭터로 15개 3D 무대에 서면 카메라, 조명, 가사가 음악에 맞춰 움직입니다. 콘솔에서 카메라와 무대를 바꾸고 화면은 바로 OBS로 보냅니다. 단계별 가이드가 있습니다.
+- 보컬 믹싱: 마이크 소리에 효과를 입혀 OBS로 보냅니다. 기본 음색 12가지를 세밀하게 조정할 수 있고, 토크와 노래에 다른 음색을 지정하고 자동 전환을 켜면 곡에 맞춰 바뀝니다. 5초만 녹음하면 방송 소리를 바꾸지 않고 비교할 수 있습니다. OBS 플러그인이 필요하며 Windows 전용입니다.
+- 노래 컬렉션 카드: 마이크로 한 곡을 끝까지 부르고 점수를 받으면 카드 팩을 엽니다. 카드 그림은 내 일러스트로 바꿀 수 있습니다. 시청자에게 나눠 준 카드는 앨범에 모이고, 채팅이나 채널 포인트로 방송에 띄울 수 있습니다.
+
 #### AI 보컬 분리(실험적, 기본 꺼짐)
 
 - 오프라인으로 반주 전용/보컬 전용 분리(최초 사용 시 모델 다운로드).
@@ -779,7 +809,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 공식 GitHub Releases에서만 내려받고 동봉된 `.sha256`을 확인하세요:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
 ```
 
 ### OBS 설정
@@ -881,7 +911,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 
 #### OBS 动态歌词
 
-十二种演出模板，各自独立保存字体／字级／颜色／描边／透明度、位置／间距／对齐／显示范围、动画强度与具名预设：
+十四种演出模板，各自独立保存字体／字级／颜色／描边／透明度、位置／间距／对齐／显示范围、动画强度与具名预设：
 
 | 模板 | 一句话 |
 |---|---|
@@ -894,6 +924,9 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 | 对话气泡 | 消息对话风逐字打字，长间奏跳贴图 |
 | 跑马灯牌 | LED 点阵灯牌，唱过的灯亮、没唱的暗 |
 | 风息成字 | 粒子随风散开，再聚成正在唱的字；字幕尺度，可竖排或左右分散 |
+| 露珠汇流 | 每个词是一颗水珠，落下来汇成一句 |
+| 撞拍积木 | 每个词踩着拍子撞上来，咬合成一整块 |
+| 文字PV | 日系文字 PV 风格，按段落自动编排版面与动作，默认在侧栏避开主播（实验性；演出引擎 [JIZURA](https://github.com/852wa/JIZURA)，MIT） |
 
 - OBS 透明背景 Browser Source，改设置即时同步。
 - 逐字扫光、逐句切换、间奏倒计时与时钟同步。
@@ -938,6 +971,12 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 订阅／赠订／揪团全屏演出：43 种，依份数分级，每一级的门槛、开关与演出都可自定义；可换成自己的角色与吉祥物（图只存在本机）；唱歌中收到会等这首唱完再演，演出时背景音乐自动让路；面板可模拟 Twitch 事件试播。
 - 观众演出独立整理在「画面 → 观众演出」分页，支持打赏全屏演出（可连接 NekoLive 自动读取打赏记录，或手动输入），以及限时圣诞活动（圣诞树与挂饰进度、实时预览手写签名圣诞卡与卡墙谢幕）。
 
+#### Live Stage、人声混音与收藏卡
+
+- Live Stage：把 VTube Studio 角色带上 15 座 3D 舞台，镜头、灯光和歌词跟着音乐变化；导播台可以切镜、换舞台，画面直接送进 OBS。附逐步新手教学。
+- 人声混音：麦克风在声屿里加效果再送进 OBS，内置 12 种音色并可细调；讲话和唱歌可各用一种，打开自动切换后会跟着歌曲换。录 5 秒就能反复比较音色，不影响直播。需要安装 OBS 插件，仅支持 Windows。
+- 演唱收藏卡：用麦克风唱完整首并取得分数就能拆卡包，卡面可用自己的立绘；可把卡片发给观众收进卡册，观众用聊天室或频道点数在直播上秀卡。
+
 #### AI 人声分离（实验性，默认关闭）
 
 - 离线把歌曲分成纯伴奏与纯人声，第一次使用会下载模型。
@@ -980,7 +1019,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 请只从官方 GitHub Releases 下载，并核对随附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.3.4.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
 ```
 
 ### OBS 设置
