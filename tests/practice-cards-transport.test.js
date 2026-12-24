@@ -132,7 +132,6 @@ test('newly issued pack stays sealed and duplicate receipt is silent', () => {
   assert.deepEqual(rpc(socket, 'prepare', { id: card.id }).data, card);
 });
 
-
 test('publisher prepare keeps the local crop snapshot; only the displayed crop goes to OBS', () => {
   const { connect, card, out } = fixture();
   card.spec.seriesId = 'S02-001';
@@ -495,3 +494,77 @@ test('a main playing snapshot alone does not stop an operator card display', asy
   assert.equal(p.active.size,1); assert.equal(frame.style.visibility,'visible');
   p.send({kind:'stop',session:'operator'}); assert.equal(p.active.size,0);
 });
+
+for (const file of ['practice-cards/studio/engine.js','public/vendor/practice-cards/card-engine.js']) {
+  test('reopening a busy theatre renders the second card: '+file, async () => {
+    const src = require('node:fs').readFileSync(require('node:path').resolve(__dirname,'..',file),'utf8');
+    await verifyTheatre(src, file.startsWith('public/'), assert);
+  });
+}
+
+function theatreFixture(source) {
+  // The pack's browser build is an IIFE. Exercise the same lifecycle functions
+  // from both shipped code and authoring source, with no GPU, image, audio or OBS.
+  function fn(name) {
+    const match = source.match(new RegExp('^( *)(?:async )?function ' + name + '\\(', 'm'));
+    if (!match) throw Error(name);
+    const end = source.indexOf('\n' + match[1] + '}\n', match.index);
+    if (end < 0) throw Error(name);
+    return source.slice(match.index, end + match[1].length + 2);
+  }
+  const code = [fn('unmountTheatre'),fn('openInTheatre'),fn('finishTheatre')].join('\n');
+  const pending = new Map(), builds = [], placed = [], disposed = [], revealed = [];
+  const model = record => {
+    builds.push(record.id);
+    return new Promise((ok,fail) => pending.set(record.id, rejected => rejected
+      ? fail(Error(record.id)) : ok({ record, dispose: () => disposed.push(record.id) })));
+  };
+  const api = Function('model','placed','revealed', `
+    let locked=false,theatreJob=0,hostMode='idle',current=null,mode='gallery',activeRefs={},theatreCallbacks=null;
+    let isObsMode=false,remote=null,renderPouch,unbindTheatreSpin,unbindSeam,unbindWindowResize,env,spark;
+    let backSide=false,dirty=false,drawTime,automatic,releaseSent,lastMove,lastTilt,lastPose;
+    const noop=()=>{}, resetInspectZoom=noop,stopRelay=noop,cancelSpin=noop,resizeTheatre=noop,emitRelay=noop,
+      SFX={stop:noop,enter:noop,enable:noop},sound=false,tear={reset:noop},pouch=()=>({refresh:noop}),
+      openingStep=noop,fitModel=noop,announce=noop,$=()=>null,init=async()=>{},
+      artData=()=>({title:'',grade:'',score:'',serial:''}),performance={now:()=>0};
+    const place=card=>{current=card;placed.push(card.record.id);};
+    ` + code + `
+    return {
+      mount(){unmountTheatre();activeRefs={stage:{},mount:{}};theatreCallbacks={onReveal:r=>revealed.push(r.id)};},
+      close:unmountTheatre,
+      open:(id,play=false,initialBack=false)=>openInTheatre({id,spec:{}},{play,initialBack}),
+      reveal:()=>finishTheatre(true), front:()=>!backSide,
+    };
+  `)(model, placed, revealed);
+  return { ...api, builds, placed, disposed, revealed, finish:(id,reject=false)=>pending.get(id)(reject) };
+}
+
+async function verifyTheatre(source, shipped, assert) {
+  const drain = async () => { for(let i=0;i<5;i++) await Promise.resolve(); };
+  for(const late of [false,true]) for(const staleError of [false,true]) {
+    const t = theatreFixture(source);
+    t.mount(); const a = t.open('A'); await drain();
+    t.close(); t.mount(); const b = t.open('B',true); await drain();
+    assert.deepEqual(t.builds,['A','B']);
+    if (!late) { t.finish('A',staleError); await a; }
+    // An old completion must not unlock the still-loading B.
+    await t.open('duplicate'); assert.deepEqual(t.builds,['A','B']);
+    t.finish('B'); await b; t.reveal();
+    if (late) { t.finish('A',staleError); await a; }
+    assert.deepEqual(t.placed,['B']); assert.deepEqual(t.revealed,['B']);
+    assert.deepEqual(t.disposed, staleError ? [] : ['A']);
+    t.close(); assert.equal(t.disposed.at(-1),'B');
+  }
+  const t = theatreFixture(source);
+  t.mount(); const a=t.open('cancelled',true); await drain(); t.close();
+  t.finish('cancelled'); await a; assert.deepEqual(t.placed,[]); assert.deepEqual(t.revealed,[]);
+  t.mount(); const bad=t.open('broken'); await drain(); t.finish('broken',true);
+  await assert.rejects(bad,/broken/);
+  t.close(); t.mount(); const b=t.open('back',false,true); await drain(); t.finish('back'); await b;
+  assert.deepEqual(t.placed,['back']); if(shipped) assert.equal(t.front(),false);
+  assert.deepEqual(t.revealed,[]); t.close();
+  // Closing during init, before model() is called, cannot steal the next mount.
+  t.mount(); const old=t.open('old-init'); t.close(); t.mount(); const newer=t.open('new-init');
+  await drain(); t.finish('new-init'); await Promise.all([old,newer]);
+  assert.deepEqual(t.builds,['cancelled','broken','back','new-init']);
+}

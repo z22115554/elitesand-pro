@@ -7094,6 +7094,7 @@ void main(){
   let unbindWindowResize = null;
   function unmountTheatre() {
     theatreJob++;
+    locked = false;
     if (hostMode === "theatre") cancelSpin();
     resetInspectZoom();
     stopRelay();
@@ -7172,8 +7173,9 @@ void main(){
     unbindWindowResize = () => window.removeEventListener("resize", onResize);
   }
   async function openInTheatre(record, { play = false, auto = false, relayObs = false, depth = null, remoteStartTime = null, initialBack = false } = {}) {
+    const generation = theatreJob;
     await init();
-    if (!activeRefs.stage || !activeRefs.mount) return;
+    if (generation !== theatreJob || !activeRefs.stage || !activeRefs.mount) return;
     if (locked) return;
     locked = true;
     const ticket = ++theatreJob;
@@ -7228,8 +7230,10 @@ void main(){
       } else {
         finishTheatre(false);
       }
+    } catch (error) {
+      if (ticket === theatreJob) throw error;
     } finally {
-      locked = false;
+      if (ticket === theatreJob) locked = false;
     }
   }
   async function receiveObs(msg, loadAsset, onVisible) {
