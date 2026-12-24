@@ -259,6 +259,8 @@ function sanitizeLibraryForBackup(raw) {
     if (id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
     const clean = sanitizeTrackForBackup(entry);
     if (!clean) continue;
+    // 舊手編歌詞可能只剩曲庫記錄；換機後仍不可被批次升級或重洗覆寫。
+    if (Object.hasOwn(entry, 'lyricsEdited') && entry.lyricsEdited === true) clean.lyricsEdited = true;
     entries[id] = clean;
     const hasYoutubeUrl = typeof clean.url === 'string' && /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(clean.url);
     if (clean.source === 'local' || (!hasYoutubeUrl && !clean.videoId)) {
