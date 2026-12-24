@@ -118,7 +118,8 @@ app.whenReady().then(async()=>{
     const loaded=new Promise(r=>wc.once('did-finish-load',r));
     await run("dispatchEvent(new Event('stage-reload'));location.reload();true").catch(()=>{});
     await loaded;
-    if(ready)await run("dispatchEvent(new Event('stage-ready'));true");
+    // No user gesture, exactly like the end of a song change on air.
+    if(ready)await wc.executeJavaScript("dispatchEvent(new Event('stage-ready'));true");
     await delay(160);
   }
   await run("dispatchEvent(new Event('stage-ready'));true");

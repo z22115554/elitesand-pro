@@ -14,7 +14,7 @@ function planFrame(t,a,keyed,keyPose,activeShot){
  const i=track.lines.findLastIndex(l=>l.time/1000<=t+.17),line=track.lines[i];
  const cross=mixLevel();
  const mixing=smooth(.015,.34,cross)*smooth(.985,.66,cross);
- const focus=track.focal[i]||track.words[look.i]||track.meta.title.slice(0,2);
+ const focus=track.focal[i]||track.words[look.i]||[...track.meta.title].slice(0,2).join('');
  const level=look.fc==='auto'?Math.min(opts.fx,quickTweaks.lessFx?1:2):Math.max(opts.fx,1);
  prepareLetters(level);
  const art=feed(t,Math.abs(cur-t*1000)>280);

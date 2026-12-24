@@ -107,6 +107,13 @@ test('rare kanji outside the basic plane stay in titles and lyrics, emoji are st
   assert.match(text, /𠮟られて泣いた/);
   assert.ok(text.includes('"title":"𠮟られて"') && text.includes('"artist":"𠮷田"'));
   assert.doesNotMatch(text, /\u{1f3b5}|\u{1f622}/u);
+
+  // Long lines are divided and short key words are picked by position.
+  const long = ctx.LivePV.plan({ meta: { title: 'あ𠮟られて' }, beatmap: { duration: 60, bpm: 120, beats: [], energyRate: 10, energy: Array(600).fill(120) },
+    lyrics: ['あ𠮟', 'ん' + '𠮟'.repeat(18), '𠮟'.repeat(17) + 'ん'].map((text, i) => ({ time: 5000 + i * 15000, duration: 12000, text })) });
+  assert.ok(long.lines.length > 3, 'the fixture really divides a line');
+  const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  for (const value of [...long.lines.map(l => l.text), ...long.focal, ...long.words]) assert.doesNotMatch(value || '', lone);
 });
 
 test('every scene bokeh and prop name in the desk has its four translations', () => {

@@ -41,6 +41,7 @@ function timing({meta,lyrics,audio,options}){
    const parts=limit(Math.ceil(len/(latin?31:13)),1,Math.max(1,Math.floor(span/1.55)));
    for(let k=1;k<parts;k++){
      let pos=Math.round(len*k/parts);
+     if(/[\udc00-\udfff]/.test(l.text[pos]))pos++; // Never cut a rare kanji in half.
      if(latin){let sp=l.text.indexOf(' ',pos-2);if(sp>0&&sp<pos+7)pos=sp+1}
      if(wordTimes.size)pos=[...wordTimes.keys()].reduce((a,b)=>Math.abs(a-pos)<Math.abs(b-pos)?a:b);
      if(/[a-zA-Z]/.test(l.text[pos-1])&&/[a-zA-Z]/.test(l.text[pos]))continue;
@@ -241,7 +242,7 @@ function timing({meta,lyrics,audio,options}){
    if(opts.length)return opts.sort((a,b)=>b[1]-a[1])[0][0];
    const kanji=text.match(/\p{Script=Han}{1,3}/u);
    if(kanji)return kanji[0];
-   return norm(text).slice(0,2)||norm(title).slice(0,2)||'光'
+   return [...norm(text)].slice(0,2).join('')||[...norm(title)].slice(0,2).join('')||'光'
  }
  const anchors=[];
  const pace=beat;
