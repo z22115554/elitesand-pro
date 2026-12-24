@@ -253,6 +253,13 @@
       const { playEntryId, trackKey, selectionKey } = item.dataset;
       const index = indexOfRenderedPlayTarget(playEntryId, trackKey, selectionKey, parseInt(item.dataset.index, 10));
       if (index < 0) return;
+      const row = state.playlist[index];
+      // Reclicking the visibly playing live row is not a request to reload it in standby.
+      // If the rendered row is stale or has no confirmed occurrence, keep the existing path.
+      if (index === state.currentTrackIndex && row && selectionKey
+          && selectionKeyByTrack.get(row) === selectionKey
+          && item.closest('[data-view="karaoke"].is-active')
+          && AppShared.isLiveEntryPlaying?.(row.entryId)) return;
       if (AppShared.isPlaying && AppShared.isPlaying() && index !== state.currentTrackIndex && window.PanelConfirm) {
         const next = state.playlist[index];
         const playing = state.playlist[state.currentTrackIndex];

@@ -789,6 +789,8 @@
   // 只給準備區重畫：暫停時工作執行緒不再定時回報，剛下達的跳轉也可能還沒生效。
   let pausedWaveSeek = null;
   let loadedTrackEntryId = null;
+  // The transport token above also falls back to a song ID for legacy rows.
+  let loadedQueueEntryId = null;
   let practiceSourceEntryId = null;
   let lastRecoverySignature = null;
   const practicePlaybackSubscribers = new Set();
@@ -1191,6 +1193,7 @@
     christmasVolume?.cancel();
     const loadToken = ++stLoadToken;
     setAudioErrorSkipIntent(autoplay);
+    loadedQueueEntryId = null;
     stDesiredStartTime = startTime;
     lastPlayTimeMs = startTime * 1000;
     state.currentTrackIndex = index;
@@ -1261,6 +1264,7 @@
     if (masterFilename) {
       audioErrorCount = 0;
       audioPlayer.src = `/audio/${encodeURIComponent(masterFilename)}`;
+      loadedQueueEntryId = typeof track.entryId === 'string' && track.entryId ? track.entryId : null;
       audioPlayer.playbackRate = currentPlaybackRate;
       // 切歌：先停掉並銷毀上一首的 SoundTouch 節點，避免舊節點變孤兒繼續播放、停不下來。
       // 注意：load 只在下方各分支「呼叫一次」——重複 stLoadCurrent 會讓兩個 load 競態、產生孤兒節點。
@@ -1382,6 +1386,7 @@
     loadedTrackEntryId = null;
     loadedMasterFilename = null;
     instrumentalReady = null;
+    loadedQueueEntryId = null;
     singleOutputEntry = null;
     clearOutputIssue();
     practiceSourceEntryId = null;
@@ -2979,6 +2984,18 @@
     if (dualRoutingWired && (!dualStreamAudioEl || dualStreamAudioEl.paused || dualStreamAudioEl.muted)) return null;
     const peakDb = window.VocalAnalysis.readPeak(dualRoutingWired ? dualStreamGain : stGain);
     return { peakDb, separated: separationActive, track: loadedTrackEntryId };
+  };
+  AppShared.isLiveEntryPlaying = (entryId) => {
+    // The queue cursor or the logical play flag alone may be ahead of the actual transport.
+    if (typeof entryId !== 'string' || !entryId || entryId !== loadedQueueEntryId || !isPlaying
+        || stPendingLoad || outputFault || AppShared.rendererRecoveryPending || window.PlayerMode?.isActive?.()) return false;
+    if (stActive()) {
+      const applied = SoundTouchEngine.getPlaybackSnapshot?.();
+      return SoundTouchEngine.isPlaying?.() === true && applied?.valid === true && applied.playing === true
+        && applied.audioContext?.state === 'running';
+    }
+    return audioPlayer.paused === false && !audioPlayer.ended && !audioPlayer.seeking && !audioPlayer.error
+      && audioPlayer.readyState >= 3; // HAVE_FUTURE_DATA
   };
   AppShared.christmasCardPlayback = () => ({
     track: (state.playlist || [])[state.currentTrackIndex] || null, playing: isPlaying, adjustedMs: lastPlayTimeMs + currentOffsetMs,

@@ -23,6 +23,7 @@ const STEPS = [
   ['--test', 'tests/nekolive-panel-notices.test.js'],
   ['--test', 'tests/christmas-held.test.js', 'tests/christmas-event.test.js', 'tests/christmas-candle.test.js', 'tests/christmas-cards.test.js', 'tests/christmas-overlay.test.js'],
   ['--test', 'tests/playback-metadata-seek.test.js'],
+  ['--test', 'tests/playlist-active-reclick.test.js'],
   ['--test', 'tests/controller-progress-track.test.js'],
   ['--test', 'tests/controller-pitch-step.test.js'],
   ['--test', 'tests/lyrics-paste-response-owner.test.js'],
