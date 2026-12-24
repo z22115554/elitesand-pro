@@ -305,6 +305,8 @@
       requestAnimationFrame(() => {
         const target = document.getElementById(targetId);
         if (!target) return;
+        // Route to the card's settings category before attempting scroll and focus.
+        if (nav === 'general') document.dispatchEvent(new CustomEvent('ui:reveal', { detail: { target } }));
         if (target.tagName === 'DETAILS') target.open = true;
         target.classList.remove('guide-target-highlight');
         void target.offsetWidth;
