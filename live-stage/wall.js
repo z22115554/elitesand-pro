@@ -524,7 +524,7 @@ function updateWall(t,poses){
    }
    const explicitWall=look.wc==='live'||look.wc==='feed';
    const suppressLive=!explicitWall&&(look.hasKey||look.emptyStage);
-   if((mode==='live'||mode==='feed')&&!suppressLive){
+   if(!suppressLive&&(mode==='live'||mode==='feed'&&poses[opts.wallSrc])){
       const p=mode==='feed'?poses[opts.wallSrc]:poseFor(shotTemplate(2,'facesStill'),t,clockPose);
       feedCamera(t,p,wallFill,true);
       const subject=(1+p.x)*.5;

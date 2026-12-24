@@ -237,7 +237,7 @@ function redraw(t,now,still=null){
  const needsB=program60?level>0||monitor&&(standby||thumbnailVisible()):pro||(!rescue&&bus.level>0);
  const composite=program60&&!still&&!bus.frozen?cleanFeed:mixScratch;
  const customKey=manual&&(layers.fx[0].src==='media'||layers.fx[0].pin);
- const keyed=rescue||customKey||move&&(activeShot.emptyStage||activeShot.split1x3||move.pair||activeShot.rig.defocus)?0:
+ const keyed=rescue||customKey||!poses[source]||move&&(activeShot.emptyStage||activeShot.split1x3||move.pair||activeShot.rig.defocus)?0:
    (manual?opacityOf(0):bus.autoKey&&pairClear(pgm,poses[source])?bus.autoKey:0);
  const keyAlpha=manual?opts.opacity:activeShot?.cueEdit?.opacity??opts.opacity;
  const muteTalk=talk&&window.TalkCamera.settings.hideLyrics;

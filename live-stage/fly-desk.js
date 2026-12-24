@@ -66,6 +66,8 @@ const FlyDesk=(()=>{
    bus.key=!!layers.fx[0].value;layers.next=baseLayers().next;
    layers.auxPG=p.aux;bus.transition=opts.transition;state.pending=null;
    syncControls();readLayer();update();
+   if((opts.led&&!channels.includes(opts.ledSrc))||(opts.wall==='feed'&&!channels.includes(opts.wallSrc)))
+     notice('記憶中的螢幕機位已不存在，請重新選擇螢幕來源。');
    return true // The confirmed memory rig now owns PGM.
  }
  function save(i){

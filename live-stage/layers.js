@@ -195,8 +195,8 @@ function drawPreview(t,poses,pgm,next){
  const f=mode==='rehearse'?layers.lever:1,level=layers.next[0]?f:0;
  mixCameras(switchMatte,bus.transition,level);
  paintLayers(switchMatte,t,poses,f,true);
- const pose=level>.5?next:pgm;
- FlyDesk.output(switchMatte,t,poses,pose,{...frameLook,hasKey:opacityOf(0,f)>0,keyPose:poses[bus.mode==='auto'?bus.autoSrc:opts.keySrc]},f,true);
+ const pose=level>.5?next:pgm,keyPose=poses[bus.mode==='auto'?bus.autoSrc:opts.keySrc];
+ FlyDesk.output(switchMatte,t,poses,pose,{...frameLook,hasKey:!!keyPose&&opacityOf(0,f)>0,keyPose},f,true);
  blit(pvw,switchMatte.canvas)
 }
 // External pop-out PVW & second-screen Multiview monitors

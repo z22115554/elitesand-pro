@@ -208,6 +208,106 @@ test('A PVW canvas click does not take the next scheduled PGM shot away from the
   const cancel=setup();cancel.down();cancel.up();cancel.move(64,0);assert.equal(cancel.bus.mode,'auto');
   const manual=setup();manual.bus.mode='manual';manual.down();manual.move(64,0);assert.equal(manual.state.preview.dx,.2);
 });
+test('Missing camera feeds in memories do not interrupt PGM or select a replacement for screens or KEY1',()=>{
+  const part=(file,start,stop)=>{
+    const s=read('live-stage/'+file+'.js'),a=s.indexOf(start),b=stop?s.indexOf(stop,a+1):s.length;
+    assert.ok(a>=0&&b>a,start);return s.slice(a,b);
+  };
+  const code=[
+    part('fly-desk',' const slotsKey=',' const buffer='),
+    part('fly-desk',' const waiting=',' function adjust('),part('fly-desk',' function chosen(',' function reset('),
+    part('fly-desk',' function finish(',' function update('),
+    part('layers','function baseLayers(','let layers=baseLayers()'),part('layers','function opacityOf(','function resetManualLayers('),
+    part('director','function takeover(','function release('),part('director','function swapBuses(','function keyMacro('),
+    part('bank','function reindexCameras(','function freshCamera('),part('bank','function commitCameras(','function saveCamera('),part('bank','function removeCamera('),
+    part('mixer','function feedCamera(','const wipeSkew='),
+    'const CW=512,CH=720,rig={c:side,map};',part('side-screens',' function portraitPose(',' // Scenic cutaways'),part('side-screens',' function paintFeed(',' const tintA='),
+    'function updateScreens(t,poses,keyed){if(!opts.led)return;group.visible=true;paintFeed(t,portraitPose(poses[opts.ledSrc],t),keyed,null)}',
+    part('wall','function updateWall(','function stageTypography('),part('mixer','function redraw(','const maskFill='),
+    'const layers=baseLayers();Object.assign(FlyDesk,{state,chosen,finish});',
+    "function directKey(){const i=0,airBtn={};"+part('layers','     airBtn.onclick=','     slot.append')+"airBtn.onclick()}\n;({save,recall,removeCamera,redraw,take,memory,state,layers,directKey})"
+  ].join('\n');
+  const missing='記憶中的螢幕機位已不存在，請重新選擇螢幕來源。';
+  for(const kind of ['led','wall','key'])for(const fast of [false,true])for(const timing of ['before','pending','dormant','valid']){
+    const nop=()=>{},surface=()=>({canvas:{},drawImage:nop,fillRect:nop,save:nop,restore:nop,beginPath:nop,
+      moveTo:nop,bezierCurveTo:nop,stroke:nop,setTransform:nop,createLinearGradient:()=>({addColorStop:nop}),createRadialGradient:()=>({addColorStop:nop})});
+    const side=surface(),wall=surface(),wallFill=surface(),A=surface(),B=surface(),pg=surface(),canvas={},ops=[],notices=[];
+    const map={},group={children:[]},wallMap={},wallGroup={},db=[];
+    const rigs=Array.from({length:7},(_,id)=>({id,x:0,y:1.5,h:1,keys:[]})),channels=rigs.map(r=>r.id);
+    const bus={pg:0,pv:1,key:false,mode:'manual',level:0,run:null,fade:0,frozen:false},opts={led:kind==='led'&&timing!=='dormant',
+      wall:kind==='wall'&&timing!=='dormant'?'feed':'off',ledSrc:kind==='led'?6:1,wallSrc:kind==='wall'?6:2,keySrc:2,opacity:0,transition:'mix',seconds:.5};
+    const srcKey=kind==='key'?'keySrc':kind==='led'?'ledSrc':'wallSrc';
+    const panelFeeding=()=>ops.filter(o=>o[0]===kind).map(o=>o[1]);
+    side.fillRect=(x,y,w,h)=>{if(x===0&&y===0&&w===512&&h===720)ops.push(['led-background'])};
+    wall.fillRect=(x,y,w,h)=>{if(x===0&&y===0&&w===1200&&h===500)ops.push(['wall-background'])};
+    side.drawImage=img=>ops.push(['led',img.id]);
+    wall.drawImage=img=>ops.push([img===wallFill.canvas?'wall':'wall-vj',img.id]);
+    const blit=(out,img)=>{out.canvas.id=img.id};
+    const d={window:{},session:{play:null},BASE_CAMS:6,editedIndex:6,baseline:{ledSrc:1,wallSrc:2,keySrc:2},
+      camLabel:i=>'CAM'+(i+1),confirm:()=>true,layerNames:Array(6).fill(''),copy:v=>v==null?v:JSON.parse(JSON.stringify(v)),
+      localStorage:{setItem:(_k,v)=>db.push(v)},audio:{currentTime:1},rigs,channels,bus,opts,busRig:new Map(),dirty:false,
+      $:id=>({value:id==='memoryMode'?'preview':'',close:nop}),notice:m=>notices.push(m),applyPosition:nop,update:nop,
+      videos:()=>({}),hasStill:false,dispatch:{},cancelDispatch:nop,armCamera:nop,onAirCamera:nop,readLayer:nop,rebuildSources:nop,
+      remapShowCams:nop,schedule:()=>[{rig:{},end:10}],plan:[{rig:{},end:10}],syncControls:nop,invalidate:nop,resolveShowWall:nop,layerMoving:false,
+      FlyDesk:{applyPosition:nop,staged:()=>({}),overlay:(_out,im)=>ops.push(['key',im.id]),adjust:p=>p,preview:p=>p,output:()=>ops.push(['output',pg.canvas.id])},programRig:i=>rigs[i],poseFor:p=>p,
+      player:{material:{}},atShot:()=>0,view:'program',program60:fast,world:{scene:'concert'},track:{world:{scene:'concert'}},
+      camera:()=>({}),frameLook:{},planFrame:()=>({wall:opts.wall,wc:'off'}),mixLevel:()=>0,clamp:n=>Math.max(0,Math.min(n,1)),
+      W:1920,H:1080,ratio:16/9,canvas,render:(_t,p)=>{canvas.id=p?.id},blit,wash:nop,buildScreens:nop,
+      side,map,group,backdrop:{group:wallGroup},buildWall:()=>({group:wallGroup,panel:wall,map:wallMap,screen:{clock:{},mesh:{}}}),wallFill,
+      scenery:{userData:{}},stageProfile:()=>({}),HazeWall:{set:nop},buildLedOverlay:()=>({id:'overlay'}),mix:(a,b,f)=>a+(b-a)*f,
+      LiveVJ:{integrated:()=>false,feed:()=>({image:{id:'vj'}}),allModes:[]},LiveLighting:{score:()=>({})},
+      A,B,pg,cleanFeed:surface(),mixScratch:surface(),mixCameras:o=>blit(o,A.canvas),stageShow:nop,prepareDSK:nop,paintLayers:nop,
+      routeSubmix:nop,stageOutput:{accept:()=>true},monitors:{},shotTemplate:()=>({id:'live',x:0,y:1.5,h:1})};
+    Object.assign(d,{keyFill:surface(),shadeKey:nop,easeKeyBackdrop:nop});
+    const api=vm.runInNewContext(code,d);
+    if(kind==='key'){opts.keySrc=6;opts.opacity=33;api.layers.fx[0].src=6;if(timing!=='dormant')api.directKey()}
+    api.save(0);const saved=db[0];assert.equal(api.memory[0].settings[srcKey],6);
+    if(timing==='pending')api.recall(0);
+    if(timing!=='valid')api.removeCamera();
+    if(timing!=='pending')api.recall(0);
+    if(kind==='key'&&timing==='before'){
+      assert.equal(api.state.pending,null,'an already-active missing KEY1 still rejects recall');continue;
+    }
+    assert.ok(api.state.pending);api.take(false);
+    assert.equal(opts[srcKey],6);assert.equal(api.state.pending,null);
+    const renderFrame=()=>{ops.length=0;api.redraw(1,1);assert.deepEqual(ops.at(-1),['output',0])};
+    renderFrame();
+    if(timing==='dormant'){assert.deepEqual(panelFeeding(),[]);if(kind==='led')opts.led=true;else if(kind==='key')api.directKey();else opts.wall='feed'}
+    for(let i=0;i<2;i++){
+      renderFrame();// Side screens fall back to the fixed bust; the centre wall and KEY1 leave the feed out.
+      assert.deepEqual(panelFeeding(),timing==='valid'?[6]:kind==='led'?['live']:[]);
+      if(kind!=='key')assert.ok(ops.some(o=>o[0]===kind+'-background'));
+      if(kind==='led')assert.ok(group.visible&&map.needsUpdate);
+      else if(kind==='key')assert.equal(api.layers.fx[0].value,1,'do not modify operator level');
+      else{assert.ok(wallGroup.visible&&wallMap.needsUpdate);assert.ok(ops.some(o=>o[0]==='wall-vj'&&o[1]==='vj'))}
+    }
+    assert.equal(notices.filter(n=>n===missing).length,kind!=='key'&&['before','pending'].includes(timing)?1:0);
+    opts[srcKey]=3;renderFrame();assert.deepEqual(panelFeeding(),[3]);
+    if(kind==='wall'){opts[srcKey]=90;opts.wall='live';renderFrame();assert.ok(ops.some(o=>o[0]==='wall'&&o[1]==='live'))}
+    assert.equal(d.audio.currentTime,1);assert.equal(bus.level,0);assert.equal(bus.run,null);
+    assert.equal(db.length,1);assert.equal(JSON.stringify(api.memory),saved);
+  }
+});
+
+test('Composited and rehearsal PVW keep drawing lyrics with a retired KEY1 camera',()=>{
+  const section=(f,start,stop)=>{const s=read('live-stage/'+f+'.js');return s.slice(s.indexOf(start),s.indexOf(stop,s.indexOf(start)))};
+  const draw=section('engine/caption','function drawArtwork(','// Song cards keep');
+  const preview=section('layers','function drawPreview(','// External pop-out');
+  for(const mode of ['full','rehearse'])for(const route of ['manual','auto']){
+    const nop=()=>{},wrote=[],ink=[],pvw={},matte={save:nop,restore:nop,canvas:{}},opts={keySrc:6,lyricLayout:'full'};
+    const d={layers:{preview:mode,lever:.25,next:[true]},bus:{mode:route,transition:'mix',autoSrc:6},opts,pvw,switchMatte:matte,
+      frameLook:{type:'side',u:.5,alpha:1,strength:1,wall:'off'},spatialLetters:new Set(),LiveLyrics:{state:{pvSize:100}},
+      blit:(out,img)=>wrote.push(out===pvw&&img===matte.canvas),opacityOf:()=>1,mixCameras:nop,paintLayers:nop,
+      sideShade:nop,drawInk:(_c,look)=>ink.push(look.hasKey?look.keyPose.id:null)};
+    const shoot=vm.runInNewContext(draw+'\n'+preview+
+      '\nconst FlyDesk={output:(canvas,t,poses,pose,look)=>drawArtwork(canvas,pose,look,{layout:"ordinary"})};drawPreview',d);
+    const poses=Array.from({length:6},(_,id)=>({id,x:0,h:1}));
+    shoot(2,poses,poses[0],poses[1]);assert.deepEqual(ink,[null]);assert.deepEqual(wrote,[true]);
+    opts.keySrc=d.bus.autoSrc=4;
+    shoot(2,poses,poses[0],poses[1]);assert.deepEqual(ink,[null,4]);assert.deepEqual(wrote,[true,true]);assert.equal(d.layers.lever,.25);
+  }
+});
+
 test('Standby half-body fit centres off-axis poses, keeps margins and leaves already complete bodies alone',async()=>{
   for (const x of [-.54,.54,0]) {
     let position={positionX:x,positionY:-1.35,size:-73}, captures=0, moves=0;
