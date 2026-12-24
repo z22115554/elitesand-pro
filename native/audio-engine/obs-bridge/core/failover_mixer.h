@@ -65,6 +65,8 @@ class ProcessedFeed {
 struct ExternalIntent {
   bool backupConfigured = false;  // 使用者有指定備援來源，且該來源存在
   bool backupMuted = false;       // obs_source_muted(備援來源) 或停用
+  // 備援來源開了按住說話／按住靜音：這種靜音只看得到封包旗標。不確定時當作有開。
+  bool backupPushKeys = true;
 };
 
 enum class MixState { raw, toProcessed, processed, toRaw };

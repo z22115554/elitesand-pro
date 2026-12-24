@@ -909,6 +909,30 @@ static void testPacketMuteSurvivesStaleBackup() {
     s.run(0.6);
     CHECK(recentPeak(s) > 0.3);
   }
+  // 沒有按住說話／按住靜音：麥克風被獨佔而不再有封包後，使用者在 OBS 解除靜音必須有效，
+  // 且不能放出解除之前的內容。開著按鍵時同樣的情況維持靜音。
+  for (const bool keys : {false, true}) {
+    Sim s(keys ? "pttkeys" : "pttplain");
+    s.ext.backupPushKeys = keys;
+    s.startWriter(kArmArmed, 113);
+    s.run(16.0);
+    CHECK(s.mix.stats().state == MixState::processed && recentPeak(s) > 0.3);
+    s.ext.backupMuted = s.rawMuted = true;
+    s.run(0.25);
+    CHECK(recentPeak(s) == 0.0);
+    s.rawAlive = false;
+    s.run(1.2);
+    CHECK(recentPeak(s) == 0.0 && s.raw.state().lastMuted);
+    const std::uint64_t unmuteAt = s.t;
+    const std::size_t release = s.out.size();
+    s.ext.backupMuted = false;
+    s.run(0.6);
+    CHECKF(keys ? recentPeak(s) == 0.0 : recentPeak(s) > 0.3, "stale unmute peak %.6f", recentPeak(s));
+    bool leak = false;
+    for (std::size_t i = release; i < s.out.size(); ++i)
+      if (s.outContent[i] < unmuteAt / 1e9 - 0.001 && s.out[i] != 0.0f) leak = true;
+    CHECK(!leak);
+  }
   std::fprintf(stderr, "stale packet mute intent checked\n");
 }
 

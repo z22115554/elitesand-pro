@@ -447,6 +447,7 @@ void workerMain(VocalBridge *b)
 		if (obs_source_t *src = backupStrong(*b)) {
 			ext.backupConfigured = true;
 			ext.backupMuted = obs_source_muted(src) || !obs_source_enabled(src);
+			ext.backupPushKeys = obs_source_push_to_talk_enabled(src) || obs_source_push_to_mute_enabled(src);
 			obs_source_release(src);
 		}
 		// 備援來源還沒綁上（OBS 載入順序、來源後來才建立）：每秒請 UI 執行緒試一次
