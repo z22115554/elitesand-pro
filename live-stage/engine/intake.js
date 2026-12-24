@@ -13,8 +13,10 @@ function makePlan({meta={},lyrics=[],beatmap,sections=null,settings={}}){
    .map(s=>({start:Number(s?.start),end:Number(s?.end),label:label(s?.label).toLowerCase()}))
    .filter(s=>Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.start>=0&&s.end>s.start&&s.label)
    .slice(0,500):null;
- const rows=lyrics.map(l=>({ms:Number(l.ms??l.time),d:Number(l.d??l.duration)||0,text:label(l.text),w:l.w||(l.words||[]).map(w=>[label(w.text),Number(w.start)||0,Number(w.duration)||0])})).filter(l=>Number.isFinite(l.ms)&&l.ms>=0&&l.ms<duration*1000-150&&l.text)
- .sort((a,b)=>a.ms-b.ms).filter((p,i,a)=>!i||p.ms-a[i-1].ms>=150);
+ const ordered=lyrics.map(l=>({ms:Number(l.ms??l.time),d:Number(l.d??l.duration)||0,text:label(l.text),w:l.w||(l.words||[]).map(w=>[label(w.text),Number(w.start)||0,Number(w.duration)||0])})).filter(l=>Number.isFinite(l.ms)&&l.ms>=0&&l.ms<duration*1000-150&&l.text)
+ .sort((a,b)=>a.ms-b.ms);
+ const rows=[];
+ for(const row of ordered)if(!rows.length||row.ms-rows.at(-1).ms>=150)rows.push(row);
  const musicOnly=!rows.length;
  if(musicOnly){
    if(lyrics.length)throw Error('時間軸沒有落在這段音樂裡，請檢查歌詞檔');

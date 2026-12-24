@@ -65,6 +65,30 @@ function draw({x=.5,y=.5,width=.19,height=.88,logo=true,empty=false}={}) {
   }
   return data;
 }
+test('Live Stage spaces lyric starts against retained rows, not discarded rows',()=>{
+  const engine=vm.createContext({});
+  for(const name of ['world','sets','meter','timing','moves','optics','rig','portraits','intake'])
+    vm.runInContext(read('live-stage/engine/'+name+'.js'),engine);
+  const beatmap={duration:12,bpm:120,energyRate:50,energy:Array(600).fill(140),beats:Array.from({length:24},(_,i)=>i/2)};
+  const plan=lyrics=>engine.LivePV.plan({lyrics,beatmap});
+  const row=(time,text)=>({time,text});
+  const kept=[row(1000,'第一拍'),{time:1150,text:'保留',duration:100,words:[
+    {text:'保',start:0,duration:50},{text:'留',start:50,duration:50}]},row(1300,'第三拍'),row(2500,'尾句')];
+  const dirty=[kept[3],row(999,' '),kept[0],row(1000,'同刻'),row(1149,'過近'),
+    kept[1],row(1299,'也過近'),kept[2],row(-1,'負數'),row(11850,'超出有效範圍')];
+  const result=plan(dirty);
+  assert.deepEqual(Array.from(result.source.lyrics,r=>r.ms),[1000,1150,1300,2500]);
+  assert.deepEqual(Array.from(result.lines,l=>l.text),kept.map(r=>r.text));
+  assert.deepEqual(Array.from(result.phrases[1].words,w=>[w.text,w.start,w.duration]),[['保',0,50],['留',50,50]]);
+  assert.equal(result.source.lyrics[1].d,100);
+  assert.deepEqual(result,plan(kept));
+  const fast=Array.from({length:25},(_,i)=>row(1000+i*125,'拍'+i));
+  assert.deepEqual(Array.from(plan(fast).lines,l=>l.text),fast.filter((_,i)=>i%2===0).map(r=>r.text));
+  const plain=plan([row(1000,'一'),row(2000,'二')]), music=plan([]);
+  assert.deepEqual(Array.from(plain.source.lyrics,r=>r.ms),[1000,2000]);
+  assert.equal(music.musicOnly,true);assert.equal(music.source.lyrics.length,0);
+});
+
 test('Alpha grid ignores a lower corner logo, blank and opaque senders, and old resolutions',async()=>{
   const clean=outline(draw({logo:false}));
   assert.deepEqual(outline(draw()),clean);
