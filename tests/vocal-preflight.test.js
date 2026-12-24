@@ -251,6 +251,7 @@ test('native mode, bypass and OBS path stay distinct from an armed writer and a 
   assert.match(check().signal.plugin,/靜音/);
   bridge.readers.push({...reader,pid:73});
   assert.match(check().signal.plugin,/多個來源/);
+  assert.match(check().rows.connection.text,/可能重複收音，請檢查 OBS 來源/);
   advance(5001);
   assert.match(check().signal.plugin,/等候外掛/);
   assert.doesNotMatch(check().signal.engine,/傳送/);

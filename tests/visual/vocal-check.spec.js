@@ -34,7 +34,7 @@ test.beforeEach(async ({page})=>{
         case 'meters': return ok({inputPeakDb:-14,outputPeakDb:-12,inputClipSamples:0});
         case 'health': return ok({xruns:{total:0},drift:{estimatePpm:0}});
         case 'bridge_status': return ok({obsBridge:{armed:f.armed,writerOpen:true,sampleRate:48000,
-          readers:f.source?[{pid:91,state:f.armed?'processed':'idle',path:f.armed?'processed':'raw',underruns:0,failovers:0}]:[]}});
+          readers:f.source?Array.from({length:f.readerCount ?? 1},(_,i)=>({pid:91+i,state:f.armed?'processed':'idle',path:f.armed?'processed':'raw',underruns:0,failovers:0})):[]}});
       }
       return ok();
     }};
@@ -113,4 +113,23 @@ test('a microphone failure survives OBS refresh and closing the guide until an e
   await q('check-start').click();
   await expect(q('check-input')).toHaveAttribute('data-state','ok');
   expect(await page.evaluate(()=>window.fixture.actions.filter(cmd=>cmd==='start'))).toHaveLength(2);
+});
+
+test('the desk distinguishes disconnected and duplicate OBS readers without arming or modifying OBS',async ({page})=>{
+  const q=id=>page.locator('#vx-'+id);
+  await page.evaluate(()=>{window.fixture.readerCount=0});
+  await q('start').click();
+  await expect(q('state')).toHaveText('尚未連接 OBS');
+  await expect(q('arm')).toBeDisabled();
+  await page.evaluate(()=>{window.fixture.readerCount=2});
+  await expect(q('state')).toHaveText('可能重複收音，請檢查 OBS 來源');
+  await expect(q('arm')).toBeDisabled();
+  await q('how').click();
+  await expect(q('check-connection')).toContainText('可能重複收音，請檢查 OBS 來源');
+  await q('guide-close').click();
+  await page.evaluate(()=>{window.fixture.readerCount=1});
+  await expect(q('state')).toHaveText('備援中');
+  await expect(q('arm')).toBeEnabled();
+  const calls=await page.evaluate(()=>window.fixture.actions);
+  expect(calls.filter(c=>['bridge_arm','setup_obs_scene','restore_obs_scene'].includes(c))).toEqual([]);
 });

@@ -478,6 +478,7 @@
     lost:()=>vx('mix.lost','麥克風中斷'),
     retry:()=>vx('mix.retry','麥克風重連中'),
     noObs:()=>vx('mix.noObs','尚未連接 OBS'),
+    multipleSources:()=>vx('obs.duplicate','可能重複收音，請檢查 OBS 來源'),
     mismatch:()=>vx('mix.mismatch','取樣率不同'),
     muted:()=>vx('mix.muted','已靜音'),
     backup:()=>vx('mix.backup','備援中'),
@@ -1115,7 +1116,7 @@
         const reader = b.readers.length === 1 && b.readers[0];
         linked = !!reader && (!!exclusive || reader.state !== 'no_backup') && !b.rateMismatch;
         armed = !disarmed && (b.armed || window.VocalPreflight.retainedSend(b));
-        const statusKey = !reader ? 'noObs' : b.rateMismatch ? 'mismatch' :
+        const statusKey = b.readers.length > 1 ? 'multipleSources' : !reader ? 'noObs' : b.rateMismatch ? 'mismatch' :
           reader.muteIntent ? 'muted' : ({
             idle:'backup', waiting_stable:'stable', waiting_quiet:'pause', processed:dry?'bypass':'active',
             locked_out:'locked', no_backup:exclusive ? (armed?'stable':'unsent') : 'noBackup'
