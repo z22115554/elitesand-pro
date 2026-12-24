@@ -363,6 +363,7 @@
       if (scroller) scroller.scrollTop = 0;
     }
     if (target === activePage && !forceState && fullState) return;
+    if (activePage === 'collection' && target !== 'collection') cancelPendingCollectionInspect();
     if (target !== 'layout') stopLayoutTestObs();
     if (target !== 'profiles') editingPoolPortrait = false;
     activePage = target;
@@ -633,6 +634,14 @@
 
   // 從載入卡面開始保留主播舞台，包含沒有同步到 OBS 的本機開封。
   let theatreRequest = 0;
+  let pendingCollectionInspect = null;
+  // An inspection that has not opened yet belongs to the Collection view that started it.
+  function cancelPendingCollectionInspect() {
+    if (pendingCollectionInspect !== theatreRequest) return;
+    pendingCollectionInspect = null;
+    theatreRequest++;
+    returnFocus = null;
+  }
   let hostBusy = false;
   function setHostBusy(busy) {
     if (hostBusy === busy) return;
@@ -640,6 +649,7 @@
     if (SocketClient.connected()) SocketClient.send('practice-card:host-busy', busy);
   }
   function closeTheatre() {
+    pendingCollectionInspect = null;
     theatreRequest++;
     setHostBusy(false);
     clearTimeout(holdTimer);
@@ -666,6 +676,7 @@
 
   async function openTheatreRecord(record, options = {}) {
     const request = ++theatreRequest;
+    pendingCollectionInspect = options.collectionInspect && !theatreOpen ? request : null;
     if (!theatreOpen) returnFocus = document.activeElement;
     clearTimeout(holdTimer);
     setHostBusy(!!options.play);
@@ -674,6 +685,7 @@
       if (request !== theatreRequest) return;
       const resolved = typeof record === 'function' ? await record(engine) : record;
       if (request !== theatreRequest) return;
+      pendingCollectionInspect = null;
       await mountRecord(engine, resolved, options);
     } catch (err) {
       if (request !== theatreRequest) return;
@@ -756,11 +768,11 @@
     updateTheatreObsButton();
   }
 
-  async function playCardById(id, play = true, auto = false) {
+  async function playCardById(id, play = true, auto = false, { collectionInspect = false } = {}) {
     return openTheatreRecord(async engine => {
       const card = await rpc('prepare', { id });
       return engine.unpackCard(card, asset);
-    }, { play, auto });
+    }, { play, auto, collectionInspect });
   }
 
   function updateNextPack() {
@@ -1233,12 +1245,13 @@
           ),
         );
         trigger.type = 'button';
-        trigger.addEventListener('click', () => playCardById(c.id, false, false).catch(notify));
+        const inspect = () => playCardById(c.id, false, false, { collectionInspect: true });
+        trigger.addEventListener('click', () => inspect().catch(notify));
 
         const foot = el('div', 'pc-card-foot',
           state.canPublish
             ? makeBtn(t('drop'), () => manageDrop(c.id), 'btn btn-sm')
-            : makeBtn(t('inspect'), () => playCardById(c.id, false, false), 'btn btn-sm btn-ghost'),
+            : makeBtn(t('inspect'), inspect, 'btn btn-sm btn-ghost'),
           makeBtn(t('replay'), () => playCardById(c.id, true, true), 'btn btn-sm btn-ghost'),
         );
         return el('article', 'pc-card-cell', trigger, foot);
@@ -2740,6 +2753,7 @@
     if (on) {
       renderActivePage({ forceState: true }).catch(notify);
     } else {
+      cancelPendingCollectionInspect();
       stopThumbs();
       stopLayoutTestObs();
       window.PracticeCardEngine?.unmountPreview();

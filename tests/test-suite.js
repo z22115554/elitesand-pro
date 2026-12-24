@@ -82,6 +82,7 @@ const STEPS = [
   ['--test', 'tests/library-import-retry.test.js'],
   ['--test', 'tests/library-remove-confirm-owner.test.js'],
   ['--test', 'tests/practice-card-collection-select.test.js'],
+  ['--test', 'tests/practice-card-collection-inspect-navigation.test.js'],
   ['--test', 'tests/announcement-locale-refresh.test.js'],
   ['--test', 'tests/runtime-audit.test.js'],
   ['--test', 'tests/controller-lyrics-paste.test.js'],
