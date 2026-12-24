@@ -960,3 +960,52 @@ test('A recorded studio camera move keeps its phase and focus when a macro repla
   assert.equal(api.replayRig({...spare,clock},5).clock.at,17);assert.equal(clock.at,12);
   assert.equal(api.replayRig({...spare,take},5).take.start,15);assert.equal(take.start,10);
 });
+test('Putting the on-air camera on PVW preserves its running, reversed or held pose',()=>{
+  const director=read('live-stage/director.js'),dispatchJs=read('live-stage/dispatch.js'),desk=read('live-stage/desk.js');
+  function def(src,name){
+    const start=src.indexOf('function '+name+'(');
+    assert.notEqual(start,-1);const end=src.indexOf('\n}',start);
+    assert.notEqual(end,-1);return src.slice(start,end+2);
+  }
+  const src=[...['interp','baseMotion','phase','snapshot','programRig','takeover','assignCamera','take','swapBuses','tickBus','release'].map(n=>def(director,n)),
+    ...['mountedFrame','cancelDispatch','armCamera','onAirCamera','runIn','drive'].map(n=>def(dispatchJs,n)),def(desk,'rebuildSources')].join('\n');
+  function fixture(trigger,dir=1,mode='manual'){
+    const audio={currentTime:6},bus={pg:0,pv:1,mode,level:0,transition:'mix'},busRig=new Map(),ids=new Map();
+    const node=()=>({dataset:{},children:[],append(...nodes){this.children.push(...nodes);for(const n of nodes)if(n.id)ids.set(n.id,n);},
+      replaceChildren(){this.children=[];},getContext(){return {};},remove:noop});
+    const $=id=>{if(!ids.has(id))ids.set(id,node());return ids.get(id);};
+    const keys=[{at:0,v:[2,1,0,0,4,0,0]},{at:1000,v:[2,1,10,0,4,0,0]}];
+    const rigs=[0,1,2].map(()=>({seconds:10,after:'hold',curve:'linear',trigger,preRoll:.5,keys}));
+    const active={...rigs[0],clock:{u:.6,at:6,dir}};
+    busRig.set(0,active);
+    const layers={next:[true],fx:[{}],auxPG:'',auxPV:''};
+    const q={audio,bus,busRig,rigs,layers,dispatch:{once:false},channels:[0,1,2],opts:{pace:1,transition:'mix',seconds:1},
+      $: $,el:node,document:{querySelectorAll:()=>[]},smallFeeds:[],initDone:false,renameCameras:noop,refreshCamBank:noop,
+      window:{},FlyDesk:{chosen:noop,finish:noop,reset:noop,state:{}},cameraCurves:{},nowSec:()=>audio.currentTime,
+      finishLayers:()=>layers.next[0],follow:noop,resetManualLayers:noop,atShot:()=>0,plan:[{id:0,rig:active},{id:1,rig:rigs[1]}],
+      clamp:(v,l=0,h=1)=>Math.max(l,Math.min(h,v)),mix:(a,b,t)=>a+(b-a)*t,rad:Math.PI/180,dirty:false,invalidate:noop};
+    vm.runInNewContext(src,q);q.rebuildSources();
+    return {q,active,click:(id,shiftKey=false)=>$(id).onclick({shiftKey}),angle:(i,t)=>q.snapshot(q.programRig(i,t),t).yaw};
+  }
+  for(const tr of ['pre','take','song'])for(const motion of [1,0,-1]){
+    const {q,click,active,angle}=fixture(tr,motion);
+    assert.equal(angle(0,6),6);click('pv0');
+    assert.deepEqual([q.bus.pg,q.bus.pv],[0,0]);assert.equal(q.programRig(0,6),active);
+    assert.equal(angle(0,6),6);assert.equal(angle(0,7),6+motion);
+    click('cam2');assert.deepEqual([q.bus.pg,q.bus.pv],[0,2]);
+    assert.equal(q.programRig(0,6),active);
+    if(tr!=='song')assert.equal(q.programRig(2,6).clock.dir,0);
+    q.drive(0,'home');assert.equal(angle(0,6),0,'explicit HOME remains available');
+  }
+  const auto=fixture('pre',1,'auto');auto.click('cam0');
+  assert.equal(auto.q.bus.mode,'manual');assert.equal(auto.q.programRig(0,6),auto.active);
+  auto.q.layers.next[0]=false;auto.q.take(false);assert.equal(auto.q.programRig(0,6),auto.active,'KEY-only CUT preserves the background');
+  auto.q.release();assert.equal(auto.q.bus.mode,'auto');assert.equal(auto.q.busRig.size,0);
+  for(const tr of ['pre','take']){
+    const {q,click}=fixture(tr);q.rigs[0].park=true;click('pv2');q.take(true);
+    assert.equal(q.bus.pg,0);assert.equal(q.busRig.get(2).clock.dir,1,'selected off-air camera rolls for AUTO');
+    q.audio.currentTime=8;q.tickBus(8);
+    assert.deepEqual([q.bus.pg,q.bus.pv],[2,0]);assert.equal(q.busRig.get(0).clock.dir,0,'outgoing camera parks');
+    click('pg1',true);assert.equal(q.bus.pg,1,'explicit PGM cut still works');
+  }
+});

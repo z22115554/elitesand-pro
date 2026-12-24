@@ -470,7 +470,8 @@ function assignCamera(preview,id){
  if(preview)layers.auxPV='';else layers.auxPG='';
  const old=bus[side];bus[side]=id;
  if(!preview){window.ProCamera?.cut();onAirCamera(old,id)}
- else armCamera(id);
+ // Both buses can use one camera. Preparing it for KEY must not home the on-air motion.
+ else if(id!==bus.pg)armCamera(id);
  if(bus.transition!=='glyph')bus.transition=opts.transition;
  invalidate()
 }
