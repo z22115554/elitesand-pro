@@ -524,6 +524,8 @@
     el('cal').disabled = busy || !running || armed || preview || recovery.kind === 'mic';
     el('cal').textContent = sampling ? vx('scene.cancelCal','取消校準') : vx('scene.calibrate','自動校準');
     el('apply').hidden = !advice?.ok;
+    el('apply').disabled = !!draft;
+    if (advice?.ok) paintCalibration();
     el('dry').disabled = !running || busy || !!sampling || preview || recovery.kind === 'mic';
     el('dry').setAttribute('aria-pressed',String(dry));
     el('dry').textContent = dry ? vx('scene.restore','恢復效果') : vx('scene.bypass','直播旁通');
@@ -590,7 +592,9 @@
   }
   function paintCalibration() {
     if (advice) {
-      el('cal-note').textContent = advice.ok ? vx('mix.advice','增益 {gain} dB · 壓縮 +{comp} dB · 噪音門 {gate}',{gain:advice.inputGainDb,comp:advice.compression,gate:advice.gate?.enabled ? advice.gate.thresholdDb+' dB' : vx('mix.off','關閉')}) : advice.reason;
+      const message = advice.ok && draft ? vx('scene.gain','輸入增益由麥克風共用，結束試調後可調整。')
+        : advice.ok ? vx('mix.advice','增益 {gain} dB · 壓縮 +{comp} dB · 噪音門 {gate}',{gain:advice.inputGainDb,comp:advice.compression,gate:advice.gate?.enabled ? advice.gate.thresholdDb+' dB' : vx('mix.off','關閉')}) : advice.reason;
+      if (el('cal-note').textContent!==message) el('cal-note').textContent=message;
       return;
     }
     el('cal-note').textContent = armed ? vx('scene.calWait','切回備援後可校準。') : vx('scene.calHint','先安靜 2 秒，再用平常音量唱 6 秒。');
@@ -812,8 +816,11 @@
       sync();
     }
   };
-  el('apply').onclick = () => run(() => choose({...current, gain:advice.inputGainDb,gate:advice.gate,
-    knobs:{...current.knobs,compression:advice.compression}},selected,{changeGain:true}));
+  el('apply').onclick = () => {
+    if (draft || !advice?.ok) return;
+    return run(() => choose({...current, gain:advice.inputGainDb,gate:advice.gate,
+      knobs:{...current.knobs,compression:advice.compression}},selected,{changeGain:true}));
+  };
   let deviceList;
   function devices(select,items,empty) {
     const before = select.value;

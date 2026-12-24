@@ -192,3 +192,51 @@ test('平衡建議以短時多筆中位數估算，休止、靜音、換歌或�
   p.isPlaying = false;
   assert.match(read(-6).reason, /播放伴奏/);
 });
+
+test('live calibration advice cannot silently edit an A/B or trial sound instead of shared mic gain',async()=>{
+  const src=fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const cut=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+  const lib=require('../public/js/vocal-library'),create=require('../public/js/vocal-scenes').create;
+  const sends=[],db=new Map(),scenes=create({getItem:k=>db.get(k),setItem:(k,v)=>db.set(k,v)});
+  const nodes=new Map(),noop=()=>{};
+  const el=k=>{if(!nodes.has(k))nodes.set(k,{disabled:false,parentElement:{},setAttribute:noop,removeAttribute:noop});
+    return nodes.get(k)};
+  const catalog=fs.readFileSync(path.join(__dirname,'../public/js/i18n.js'),'utf8');
+  const help=JSON.parse(catalog.match(/'vocal\.scene\.gain':\s*(\[[^\n]+?\]),/)[1]);
+  assert.equal(new Set(help).size,5);
+  let lang=0;
+  const vx=(k,s,v)=>k==='scene.gain'?help[lang]:s.replace(/\{(\w+)\}/g,(_,i)=>v?.[i]??_);
+  const ctx={el,scenes,lib,vx,run:f=>f(),desk:{toggleAttribute:noop},recovery:{kind:''},notice:noop,
+    cancelUpdate:noop,syncTake:noop,queueAudition:noop,sendProfile:async p=>sends.push(p)};
+  const init=`let draft=null,live=scenes.snapshot().profile,current=live,slot='a',selected=-1,
+    held=false,preview=false,audition='',temporary=false,running=true,armed=false,dry=false,listening=false,
+    exclusive=null,linked=false,sampling=null,advice=null,busy=false,sceneFailed=false,appliedScope='global';
+    const historyKind=()=>draft?slot:'live',playingTake=()=>false,render=()=>sync();`;
+  const api=vm.runInNewContext(init+cut('  function editingTone(','  const routeNames =')+
+    cut('  function syncStudio()', "  document.getElementById('vocal-live')")+
+    cut('  function sync()','  async function run(')+cut('  function resetCalibration()','  async function sendProfile(')+
+    cut('  async function choose(','  for (const p of window.VocalPresets')+
+    cut("  el('apply').onclick", '  let deviceList;')+
+    ';({switchSlot,forgetDraft,sync,resetCalibration,set(v){advice=v;paintCalibration();sync()}})',ctx);
+  const measured=calibrate(samples([-56],12),samples([-28,-14,-14,-14],40));
+  assert.equal(measured.ok,true);assert.equal(measured.inputGainDb,2);
+  api.set(measured);const apply=el('apply'),note=el('cal-note'),liveNote=note.textContent;
+  assert.equal(apply.hidden,false);assert.equal(apply.disabled,false);
+  scenes.resetTrial(scenes.snapshot().profile);
+  const slots=JSON.stringify(scenes.choices().slots),trial=scenes.trialTone(),store=[...db];
+  for(const target of ['b','a','trial']) {
+    api.switchSlot(target);
+    for(lang=0;lang<5;lang++){api.sync();assert.equal(note.textContent,help[lang])}
+    lang=0;assert.equal(apply.disabled,true);
+    await apply.onclick();
+    assert.equal(JSON.stringify(scenes.choices().slots),slots);assert.deepEqual(scenes.trialTone(),trial);
+    assert.deepEqual([...db],store);assert.equal(scenes.snapshot().profile.gain,0);assert.equal(sends.length,0);
+  }
+  api.forgetDraft();api.sync();
+  assert.equal(apply.disabled,false);assert.equal(note.textContent,liveNote);
+  await apply.onclick();assert.equal(sends.length,1);assert.equal(sends[0].gain,2);
+  assert.deepEqual(sends[0].gate,measured.gate);assert.equal(scenes.snapshot().profile.gain,2);
+  assert.equal(apply.hidden,true);await apply.onclick();assert.equal(sends.length,1);
+  api.set(measured);api.switchSlot('a');api.resetCalibration();api.forgetDraft();api.sync();
+  assert.equal(apply.hidden,true);await apply.onclick();assert.equal(sends.length,1,'reset advice cannot be revived');
+});
