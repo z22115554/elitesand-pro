@@ -93,7 +93,7 @@ class El {
   }
 }
 
-function page(liveState) {
+function page(liveState, { fetcher = null } = {}) {
   const doc = { ids: {}, focusCalls: [], listeners: {} };
   doc.createElement = (tag) => new El(tag, doc);
   doc.getElementById = (id) => doc.ids[id] || null;
@@ -113,6 +113,8 @@ function page(liveState) {
     }
   }
   for (const id of ['picker-artist', 'picker-title']) { const el = new El('input', doc); el.id = id; modal.appendChild(el); }
+  const search = new El('button', doc); search.id = 'picker-search-btn';
+  modal.appendChild(search);
   const body = new El('div', doc); body.id = 'lyrics-picker-body';
   modal.appendChild(body);
 
@@ -146,7 +148,7 @@ function page(liveState) {
     window: { AppShared, I18n: i18n, VKState: { applyManualLyrics: (...args) => applied.push(args) },
       addEventListener: (type, fn) => { if (!events.has(type)) events.set(type, []); events.get(type).push(fn); } },
     setInterval() {},
-    PinAuth: { fetchWithPin },
+    PinAuth: { fetchWithPin: fetcher || fetchWithPin },
     SocketClient: { send() {} },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
     requestAnimationFrame: (fn) => fn(),
@@ -171,9 +173,12 @@ function page(liveState) {
     assert.ok(rowKeysStart > 0 && rowKeysEnd > rowKeysStart && resolveStart > 0 && start > resolveStart && end > start);
     vm.runInContext(list.slice(rowKeysStart, rowKeysEnd) + list.slice(resolveStart, end), ctx);
   }
+  else vm.runInContext('initPicker();', ctx);
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   return {
     doc, modal, body, requests, applied, picker: ctx.picker, tick, AppShared,
+    clickSearch: () => search.click(),
+    enterSearch: (id) => (doc.ids[id].listeners.keydown || []).forEach((fn) => fn({ key: 'Enter' })),
     locale(locale) {
       i18n.setLocale(locale, { persist: false, updateQuery: false });
       (events.get('i18n:change') || []).forEach(fn => fn());
@@ -303,6 +308,47 @@ test('候選依到達順序接在最後、已在畫面上的不動；還在等�
   assert.equal(h.body.children[0].classList.contains('picker-health-notice'), true, '快取畫法跟以前一樣：提示在最上面');
 });
 
+// A manual retry after incomplete results is different from merely reopening the picker.
+for (const status of ['failure', 'timeout', 'skipped']) {
+  test(`same query can be explicitly retried after source ${status}; reopen, in-flight retry and clean cache do not fetch again`, async () => {
+    const h = page();
+    h.picker.open(TRACK);
+    const first = h.requests[0];
+    const line = candidate('line', 'kugou', '酷狗音樂', 2);
+    const word = candidate('word', 'betterlyrics', 'BetterLyrics', 0, { type: 'krc', isWordByWord: true });
+    first.send({ type: 'update', success: true, source: 'betterlyrics', status, candidates: [], pending: [] });
+    first.send({ type: 'done', success: true, providerHealth: [], candidates: [line] });
+    first.close();
+    await h.tick();
+    assert.deepEqual(h.sources(), ['酷狗音樂']);
+
+    h.picker.close();
+    h.picker.open(TRACK);
+    assert.equal(h.requests.length, 1, 'opening still reuses the partial snapshot');
+    assert.deepEqual(h.sources(), ['酷狗音樂']);
+
+    if (status === 'timeout') h.enterSearch('picker-title');
+    else if (status === 'skipped') h.enterSearch('picker-artist');
+    else h.clickSearch();
+    assert.equal(h.requests.length, 2, 'the visible Search control really submits the same query again');
+    assert.deepEqual(h.requests[0].payload, h.requests[1].payload);
+    h.clickSearch();
+    h.picker.close();
+    h.picker.open(TRACK);
+    assert.equal(h.requests.length, 2, 'same in-flight retry is not duplicated');
+    assert.equal(h.requests[1].aborted, false);
+    h.requests[1].send({ type: 'update', success: true, source: 'betterlyrics', status: 'success', candidates: [word], pending: [] });
+    h.requests[1].send({ type: 'done', success: true, providerHealth: [], candidates: [word, line] });
+    h.requests[1].close();
+    await h.tick();
+    h.picker.close();
+    h.picker.open(TRACK);
+    h.clickSearch();
+    assert.equal(h.requests.length, 2, 'finished successful retry returns to ordinary cache use');
+    assert.deepEqual(h.sources(), ['BetterLyrics', '酷狗音樂']);
+  });
+}
+
 test('都沒有命中：全部回來後才顯示原本的「沒有找到」', async () => {
   const h = page();
   h.picker.open({ ...TRACK, id: 't-none' });
@@ -393,7 +439,6 @@ test('伺服器兩分鐘內查過同樣的字（只送一次 done）：整批畫
   assert.ok(h.body.children[0].classList.contains('picker-health-notice'));
   assert.equal(h.status(), null);
 });
-
 
 test('updated track duration does not reuse candidates cached before the duration was known', async () => {
   const h = page();
@@ -607,4 +652,41 @@ test('a painted lyric action searches and applies to its original row before a r
   assert.equal(h.requests.length, 1);
   assert.deepEqual(h.applied.map(args => args[0]), ['A']);
   assert.equal(state.currentTrackIndex, 0);
+});
+
+test('ordinary miss and previous cumulative provider timeouts alone do not invalidate a complete candidate cache', async () => {
+  const h = page();
+  h.picker.open(TRACK);
+  h.requests[0].send({ type: 'update', success: true, source: 'betterlyrics', status: 'miss', candidates: [], pending: [] });
+  h.requests[0].send({ type: 'done', success: true, providerHealth: [{ name: 'betterlyrics', state: 'available', timeouts: 4 }],
+    candidates: [candidate('line', 'kugou', '酷狗音樂', 2)] });
+  h.requests[0].close();
+  await h.tick();
+  h.clickSearch();
+  assert.equal(h.requests.length, 1, 'only per-query source failure marks its own result incomplete');
+  assert.deepEqual(h.sources(), ['酷狗音樂']);
+});
+
+test('an interrupted manual retry leaves the earlier partial cache available on reopen and still allows another manual retry', async () => {
+  const h = page();
+  h.picker.open(TRACK);
+  const line = candidate('first-line', 'kugou', '酷狗音樂', 2);
+  h.requests[0].send({ type: 'update', success: true, source: 'betterlyrics', status: 'failure', candidates: [], pending: [] });
+  h.requests[0].send({ type: 'done', success: true, candidates: [line] });
+  h.requests[0].close();
+  await h.tick();
+  h.clickSearch();
+  assert.equal(h.requests.length, 2);
+  h.requests[1].close();
+  await h.tick();
+  assert.match(h.body.textContent, /查詢失敗/);
+  h.picker.close(); h.picker.open(TRACK);
+  assert.equal(h.requests.length, 2);
+  assert.deepEqual(h.sources(), ['酷狗音樂']);
+  h.clickSearch();
+  assert.equal(h.requests.length, 3);
+  h.requests[2].send({ type: 'done', success: true, candidates: [line] });
+  h.requests[2].close();
+  await h.tick();
+  assert.deepEqual(h.sources(), ['酷狗音樂']);
 });

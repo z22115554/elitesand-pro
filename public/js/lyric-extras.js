@@ -2248,7 +2248,7 @@
   // - 全部回來後存進快取；之後從快取打開是一次全部畫出，照原本的排序。
   // - 關掉選擇器時搜尋繼續在背景跑（結果只收進記憶，不畫）；同一首同樣的搜尋字再打開就接回去，不重問一次。
   //   換別首歌或改搜尋字才中斷舊的連線。
-  function runPickerSearch() {
+  function runPickerSearch({ retryIncomplete = false } = {}) {
     const body = document.getElementById('lyrics-picker-body');
     if (!body) return;
     const artist = (document.getElementById('picker-artist') || {}).value || '';
@@ -2268,13 +2268,15 @@
     const cacheKey = pickerSearchKey(pickerCurrentTrack, payload.artist, payload.title, payload.duration);
     pickerActiveSearchKey = cacheKey;
     const cached = pickerSearchCache.get(cacheKey);
-    if (cached) {
+    const searching = pickerLive?.key === cacheKey && !pickerLive.done && !pickerLive.failed && !pickerLive.finished;
+    // 某個來源沒查完時保留已到的候選，但手動按搜尋應能再試同樣的歌名。
+    // 如果已在重查，收起又開啟也接回同一次搜尋，而不是回到已完成的部分結果。
+    if (cached && (!cached.incomplete || (!retryIncomplete && !searching))) {
       stopPickerLiveSearch();
       renderCandidates(body, cached.candidates, cached.providerHealth);
       return;
     }
-    // 同一個搜尋還在跑（例如關掉又打開）：接回去畫目前收到的，不再問一次
-    if (pickerLive && pickerLive.key === cacheKey && !pickerLive.finished) {
+    if (searching) {
       renderPickerLive(body, pickerLive);
       return;
     }
@@ -2287,6 +2289,7 @@
       pending: null,
       done: false,
       finished: false,
+      incomplete: false,
       failed: '',
       health: null,
     };
@@ -2300,12 +2303,15 @@
       const fresh = Array.isArray(data.candidates) && data.type !== 'done'
         ? data.candidates.filter(c => c && !live.candidates.some(x => x.id === c.id)) : [];
       if (Array.isArray(data.pending)) live.pending = data.pending;
+      if (data.type === 'update' && ['failure', 'timeout', 'skipped'].includes(data.status)) live.incomplete = true;
       if (data.type === 'done') {
         live.done = true;
         live.pending = [];
         live.health = data.providerHealth;
         const all = Array.isArray(data.candidates) ? data.candidates : [];
-        if (all.length) pickerSearchCache.set(live.key, { candidates: all, providerHealth: data.providerHealth });
+        if (all.length) pickerSearchCache.set(live.key, {
+          candidates: all, providerHealth: data.providerHealth, incomplete: live.incomplete,
+        });
         // 全部一次交出（伺服器兩分鐘內查過同樣的字、或不支援串流）：沒有先到的候選，就跟以前一樣照原本排序整批畫出
         if (!live.candidates.length) {
           live.candidates = all.slice();
@@ -2589,12 +2595,13 @@
 
     // 自訂搜尋：按鈕 + 兩個輸入框 Enter
     const searchBtn = document.getElementById('picker-search-btn');
-    if (searchBtn) searchBtn.addEventListener('click', runPickerSearch);
+    const searchManually = () => runPickerSearch({ retryIncomplete: true });
+    if (searchBtn) searchBtn.addEventListener('click', searchManually);
     ['picker-artist', 'picker-title'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('keydown', (e) => {
         // 選字和按住 Enter 不取消仍在查詢的候選；放開後再按才搜尋。
-        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !e.repeat) runPickerSearch();
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !e.repeat) searchManually();
       });
     });
   }
