@@ -91,7 +91,6 @@ bool EngineSession::start(std::string& error) {
   if (onConfigured) onConfigured();
   // configure() 內的 arm() 已設安全靜音；故障旗標也已清除。控制逾時狀態保留為靜音條件之一。
   if (controlLost_) engine_.setGateFlag(kGateControlLost, true);
-  ++generation_;
   startedAt_ = now_();
   lastCapCount_ = lastPbCount_ = 0;
   lastCapChange_ = lastPbChange_ = startedAt_;
@@ -103,6 +102,9 @@ bool EngineSession::start(std::string& error) {
     finishDeviceStop();
     return false;
   }
+  // 只有成功開始串流才建立可確認的新工作階段。失敗的啟動不應讓
+  // 仍屬同一故障／裝置的重連工作失去原有 generation。
+  ++generation_;
   devicesRunning_ = true;
   setState(RunState::running, "generation " + std::to_string(generation_) + " started muted; awaiting confirm_unmute");
   return true;

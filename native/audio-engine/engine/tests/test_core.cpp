@@ -638,6 +638,116 @@ TEST(protocol_start_requires_generation_confirm) {
   CHECK(!lastOk());  // 舊的 generation 無效
 }
 
+TEST(protocol_failed_start_keeps_fault_generation_without_allowing_confirmation) {
+  // 模擬裝置開啟成功，開始串流時卻被拔除或被其他程式占用。
+  struct StartFailureBackend final : DeviceBackend {
+    SimBackend sim{toneConfig()};
+    bool failOpen = false, failStart = false;
+    int closes = 0;
+    std::string name() const override { return sim.name(); }
+    bool listDevices(std::vector<DeviceInfo>& out, std::string& error) override {
+      return sim.listDevices(out, error);
+    }
+    bool open(const StreamRequest& c, const StreamRequest& p, StreamCallbacks* cb, StreamInfo& ci,
+              StreamInfo& pi, std::string& error) override {
+      if (failOpen) { error = "simulated open failure"; return false; }
+      return sim.open(c, p, cb, ci, pi, error);
+    }
+    bool start(std::string& error) override {
+      if (!sim.start(error)) return false;
+      if (!failStart) return true;
+      // 即使後端失敗前已觸發部分回呼，也不得在安全靜音期間出聲。
+      sim.runFor(0.04);
+      sim.stop();
+      error = "simulated start failure after open";
+      return false;
+    }
+    void stop() override { sim.stop(); }
+    void close() override { ++closes; sim.close(); }
+  } backend;
+  EngineSession session(backend, [&] { return backend.sim.now(); });
+  session.engine().setClock([](void* p) noexcept { return static_cast<SimBackend*>(p)->now(); }, &backend.sim);
+  session.setGenerationBase(100);
+  std::vector<std::string> out;
+  Protocol proto(session, [&](const std::string& l) { out.push_back(l); }, &backend.sim);
+  OutputStats stats;
+  backend.sim.setOutputTap([&](const float* x, std::uint32_t frames, std::uint32_t ch, double) {
+    stats.frames += frames;
+    for (std::uint32_t i = 0; i < frames * ch; ++i) {
+      if (!std::isfinite(x[i])) stats.nonFinite = true;
+      else stats.maxAbs = std::max(stats.maxAbs, static_cast<double>(std::fabs(x[i])));
+    }
+  });
+  int id = 0;
+  const auto cmd = [&](const std::string& fields) {
+    proto.handleLine("{\"v\":1,\"id\":" + std::to_string(++id) + "," + fields + "}");
+    Json j;
+    std::string e;
+    for (auto it = out.rbegin(); it != out.rend(); ++it)
+      if (parseJson(*it, j, e) && j.get("type") && j.get("type")->asString() == "response" &&
+          j.get("id") && j.get("id")->asNumber() == id)
+        return j.get("ok") && j.get("ok")->asBool();
+    return false;
+  };
+  const auto run = [&](double seconds) {
+    backend.sim.runFor(seconds, [&](double) { session.heartbeat(); proto.tick(); }, 0.01);
+  };
+  const auto confirm = [&](std::uint64_t generation) {
+    return cmd("\"cmd\":\"confirm_unmute\",\"generation\":" + std::to_string(generation));
+  };
+  CHECK(cmd(R"("cmd":"select_devices","input":"sim:capture","output":"sim:playback")"));
+  CHECK(cmd(R"("cmd":"set_input_gain","db":-6)"));
+  backend.failOpen = true;
+  CHECK(!cmd(R"("cmd":"start")"));
+  CHECK(session.state() == RunState::stopped && session.generation() == 100);
+  backend.failOpen = false;
+  backend.failStart = true;
+  CHECK(!cmd(R"("cmd":"start")"));
+  CHECK(session.state() == RunState::stopped && !session.audioActive() && session.generation() == 100);
+  CHECK(backend.closes == 1 && !backend.sim.running());
+  CHECK(stats.frames > 0 && stats.maxAbs == 0.0 && !stats.nonFinite);
+  CHECK(!confirm(100)); // 沒有成功啟動，不能用舊 token 開啟音訊
+
+  backend.failStart = false;
+  CHECK(cmd(R"("cmd":"start")"));
+  const auto gen = session.generation();
+  CHECK(gen == 101 && session.awaitingConfirm());
+  CHECK(!confirm(100));
+  CHECK(confirm(gen));
+  stats.reset();
+  run(0.3);
+  CHECK(stats.maxAbs > 0.1);
+  const double beforeFaultPeak = stats.maxAbs;
+  backend.sim.injectCaptureLost();
+  run(0.4);
+  CHECK(session.state() == RunState::fault && !session.audioActive());
+  CHECK(session.lastFault().reason == "input_device_lost");
+  backend.failStart = true;
+  for (int i = 0; i < 2; ++i) {
+    const int closed = backend.closes;
+    stats.reset();
+    CHECK(!cmd(R"("cmd":"start")"));
+    CHECK(session.generation() == gen && session.state() == RunState::fault && !session.audioActive());
+    CHECK(session.lastFault().reason == "input_device_lost");
+    CHECK_NEAR(proto.statusJson().get("fx")->get("inputGainDb")->asNumber(), -6, 0.01);
+    CHECK(backend.closes == closed + 1 && !backend.sim.running());
+    CHECK(stats.frames > 0 && stats.maxAbs == 0.0 && !stats.nonFinite);
+    CHECK(!confirm(gen));
+  }
+  backend.failStart = false;
+  stats.reset();
+  CHECK(cmd(R"("cmd":"start")"));
+  CHECK(session.generation() == gen + 1 && session.awaitingConfirm());
+  run(0.2);
+  CHECK(stats.frames > 0 && stats.maxAbs == 0.0);
+  CHECK(!confirm(gen));
+  CHECK(confirm(gen + 1));
+  stats.reset();
+  run(0.3);
+  CHECK(stats.maxAbs > 0.1 && !stats.nonFinite);
+  CHECK_NEAR(stats.maxAbs, beforeFaultPeak, 0.02);
+}
+
 TEST(engine_output_silent_until_confirm_then_audible) {
   Rig rig(toneConfig(44100, 48000));
   CHECK(rig.startDefault());

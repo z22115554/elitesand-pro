@@ -96,6 +96,33 @@ test('absent mic retries are bounded and need an explicit retry after exhaustion
   assert.equal(r.kind,undefined);
 });
 
+test('an opened device that fails to start keeps the same fault generation and bounded retry schedule',async()=>{
+  const {r,s,calls,commands,advance}=fixture();
+  const good=commands.start, generation=s.generation;
+  commands.start=()=>{throw Object.assign(Error('device failed to start'),{code:'device_error'});};
+  assert.ok(r.disconnected(s,'mic',''));
+  await r.observe(s.obsBridge);
+  let attempts=0;
+  for(const delayMs of [1000,2000,4000,8000,12000]){
+    assert.ok(r.disconnected(s,'mic',''));
+    await advance(delayMs-1);
+    assert.equal(calls.filter(c=>c==='start').length,attempts);
+    await advance(1);attempts++;
+    assert.equal(calls.filter(c=>c==='start').length,attempts);
+    assert.equal(s.generation,generation);
+    assert.equal(s.state,'fault');
+    assert.equal(r.kind,'mic');
+  }
+  assert.equal(r.status().state,'failed');
+  await advance(30000);assert.equal(calls.filter(c=>c==='start').length,5);
+  commands.start=good;r.retry();
+  assert.equal(await advance(0),'mic');
+  assert.equal(s.generation,generation+1);assert.equal(s.state,'running');
+  assert.equal(r.kind,undefined);
+  assert.equal(calls.filter(c=>c==='start').length,6);
+  assert.ok(!calls.includes('bridge_arm'));
+});
+
 test('stop or cancel while scanning prevents the pending automatic restart',async () => {
   for (const phones of [false,true]) {
     const {r,s,calls,commands,advance} = fixture(phones);
