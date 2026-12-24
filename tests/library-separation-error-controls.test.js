@@ -240,3 +240,131 @@ test('列表：新進度更新有初值的填色元素，文字同步且不搶�
     assert.equal(f.document.activeElement, cancel);
   }
 });
+
+function confirmedPlayerModeFixture() {
+  const { createModeSwitch, modeEffects } = require('../public/js/player-mode-switch.js');
+  const playerSource = read('player-mode.js');
+  const librarySource = read('media-library.js');
+  const motionSource = read('player-mode-motion.js');
+  const document = Object.assign(new EventTarget(), { hidden: false });
+  const effects = [], requests = [], panels = [];
+  const stub = () => ({
+    classList: { add() {}, remove() {}, toggle() {} }, dataset: {}, style: { setProperty() {} },
+    addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 200 }),
+    contains: () => false, querySelector: () => null, setAttribute() {},
+  });
+  document.body = stub();
+  const main = stub(), screen = stub(), modeSwitch = stub();
+  document.querySelector = name => name === '.app > .main' ? main : null;
+  const window = {
+    PlayerModeSwitch: { createModeSwitch, modeEffects },
+    addEventListener() {},
+    AppBgm: { syncWithPlayback: (...args) => effects.push(['bgm', ...args]) },
+  };
+  const listEl = { querySelectorAll(selector) {
+    const remaining = panels.filter(panel => !panel.removed);
+    if (selector === '.lib-separate-preview-panel audio') return remaining.flatMap(panel => panel.audio);
+    assert.equal(selector, '.lib-separate-preview-panel');
+    return remaining;
+  } };
+  const enterPanel = () => {
+    const panel = {
+      audio: [0, 1].map(() => ({ paused: false, pauses: 0, pause() { this.paused = true; this.pauses++; } })),
+      remove() { this.removed = true; },
+    };
+    panels.push(panel);
+    return panel;
+  };
+  const nextFrame = () => Promise.resolve();
+  const f = vm.runInNewContext([
+    cut(librarySource, '  function pausePreviewPanels(', '  function virtualSpacer('),
+    cut(librarySource, '  // ─── 事件：切到媒體庫視圖時自動刷新；伺服器推播時更新 ───', "  SocketClient.on('library:list'"),
+    cut(motionSource, '  function createTransition(', '  /** 背景兩團光'),
+    'const transition = createTransition({ screen, switchEl: modeSwitch, live: [main] });',
+    "let mode = 'live';",
+    cut(playerSource, '  function applyMode(', "  modeSwitch.querySelectorAll('[data-pm-mode]').forEach((button) => {"),
+    '({ switcher });',
+  ].join('\n'), {
+    window, document, Event, screen, modeSwitch, main, listEl, nextFrame, reduced: () => true,
+    REDUCED_MS: 0, ENTER_MS: 0, LEAVE_MS: 0,
+    setTimeout: () => 1, clearTimeout() {}, getComputedStyle: () => ({}),
+    readRememberedMode: () => 'live', MODE_KEY: 'fixture', localStorage: { setItem() {} },
+    send: (name, payload) => new Promise(resolve => { requests.push({ name, mode: payload.mode, resolve }); }),
+    t: key => key, toast() {}, stopAudio: () => effects.push(['player-stop']), cancelJobs() {},
+    renderSwitch() {}, renderAll() {}, reconcile: () => effects.push(['reconcile']), setFull() {},
+    scheduleVirtualRender() {}, refresh() {}, refreshStorage() {}, refreshSavedPlaylists() {}, refreshBgmMembership() {},
+  });
+  const navigate = view => { const event = new Event('view:change'); event.detail = { view }; document.dispatchEvent(event); };
+  return { ...f, main, screen, enterPanel, navigate, effects, requests };
+}
+
+test('confirmed Playback Mode retires both hidden Library preview tracks, not the optimistic switch', async () => {
+  const f = confirmedPlayerModeFixture();
+  const a = f.enterPanel(), b = f.enterPanel();
+  f.navigate('settings');
+  assert.deepEqual(a.audio.map(track => track.pauses), [0, 0]);
+  const request = f.switcher.request('player');
+  await Promise.resolve();
+  assert.equal(f.main.inert, true);
+  assert.equal(f.screen.inert, false);
+  assert.deepEqual(a.audio.map(track => track.pauses), [0, 0]);
+  f.switcher.fromServer('player'); // broadcast can precede the response to our latest click
+  assert.deepEqual(a.audio.map(track => track.pauses), [0, 0]);
+  assert.equal(f.requests[0].name, 'player:mode:set');
+  f.requests[0].resolve({ ok: true, mode: 'player' });
+  await request;
+  for (const panel of [a, b]) {
+    assert.equal(panel.removed, true);
+    assert.deepEqual(panel.audio.map(track => track.pauses), [1, 1]);
+  }
+  f.switcher.fromServer('player');
+  f.switcher.fromServer('live');
+  assert.equal(f.main.inert, false);
+  assert.deepEqual(a.audio.map(track => track.pauses), [1, 1]);
+  assert.ok(a.audio.every(track => track.paused), 'returning does not restart preview');
+});
+
+test('rejected and superseded switch requests do not stop a foreground Library preview', async () => {
+  const f = confirmedPlayerModeFixture();
+  const panel = f.enterPanel();
+  const rejected = f.switcher.request('player');
+  await Promise.resolve();
+  f.requests[0].resolve({ ok: false, code: 'DISCONNECTED' });
+  await rejected;
+  assert.equal(f.main.inert, false);
+  assert.deepEqual(panel.audio.map(track => track.pauses), [0, 0]);
+  const older = f.switcher.request('player');
+  const newer = f.switcher.request('live');
+  await Promise.resolve();
+  f.requests[2].resolve({ ok: true, mode: 'live' });
+  await newer;
+  f.requests[1].resolve({ ok: true, mode: 'player' });
+  await older;
+  assert.equal(f.main.inert, false);
+  assert.equal(!!panel.removed, false);
+  assert.deepEqual(panel.audio.map(track => track.pauses), [0, 0]);
+});
+
+test('authoritative Playback Mode push closes an already open Library preview once', () => {
+  const f = confirmedPlayerModeFixture();
+  const panel = f.enterPanel();
+  f.switcher.fromServer('player');
+  f.switcher.fromServer('player');
+  assert.equal(f.main.inert, true);
+  assert.equal(panel.removed, true);
+  assert.deepEqual(panel.audio.map(track => track.pauses), [1, 1]);
+});
+
+test('a confirmed Player reversion closes a new preview opened while Live was visible', async () => {
+  const f = confirmedPlayerModeFixture();
+  f.switcher.fromServer('player');
+  const request = f.switcher.request('live');
+  await Promise.resolve();
+  assert.equal(f.main.inert, false);
+  const panel = f.enterPanel();
+  f.requests[0].resolve({ ok: false, code: 'REJECTED' });
+  await request;
+  assert.equal(f.main.inert, true);
+  assert.equal(panel.removed, true);
+  assert.deepEqual(panel.audio.map(track => track.pauses), [1, 1]);
+});

@@ -26,13 +26,16 @@
    * @param {(mode: string) => Promise<{ok: boolean, mode?: string, code?: string}>} options.send
    * @param {(mode: string, info: { from: string, cause: 'user'|'server'|'revert'|'initial' }) => void} options.apply
    * @param {(result: object) => void} [options.onError]
+   * @param {(mode: 'live'|'player') => void} [options.onConfirmedMode]
    */
-  function createModeSwitch({ initial = 'live', send, apply, onError } = {}) {
+  function createModeSwitch({ initial = 'live', send, apply, onError, onConfirmedMode } = {}) {
     if (typeof send !== 'function' || typeof apply !== 'function') throw new Error('createModeSwitch 需要 send 與 apply');
     let shown = norm(initial);
     let serverMode = shown;
     let seq = 0;
     let waitingForLatest = false;
+    let hasAuthoritativeMode = false;
+    let confirmedWhileShown = false;
     let known = false; // 伺服器第一次告訴我們模式之前，畫面是用記住的模式先頂著
 
     function show(next, cause) {
@@ -40,8 +43,15 @@
       if (mode === shown) return false;
       const from = shown;
       shown = mode;
+      confirmedWhileShown = false;
       apply(mode, { from, cause });
       return true;
+    }
+
+    function notifyConfirmedMode() {
+      if (!hasAuthoritativeMode || shown !== serverMode || confirmedWhileShown) return;
+      confirmedWhileShown = true;
+      onConfirmedMode?.(shown);
     }
 
     function request(next) {
@@ -57,7 +67,10 @@
           if (id !== seq) return result; // 舊請求不能覆寫已確認的模式（例如跨重連逾時）
           waitingForLatest = false;
           const ok = !!(result && result.ok);
-          if (ok && MODES.includes(result.mode)) serverMode = result.mode;
+          if (ok && MODES.includes(result.mode)) {
+            serverMode = result.mode;
+            hasAuthoritativeMode = true;
+          }
           known = known || ok;
           if (!ok) {
             onError?.(result || { ok: false });
@@ -65,6 +78,7 @@
           } else {
             show(serverMode, 'server');
           }
+          notifyConfirmedMode();
           return result;
         });
     }
@@ -73,10 +87,12 @@
     function fromServer(mode) {
       if (!MODES.includes(mode)) return;
       serverMode = mode;
+      hasAuthoritativeMode = true;
       if (waitingForLatest) return;
       const first = !known;
       known = true;
       show(mode, first ? 'initial' : 'server');
+      notifyConfirmedMode();
     }
 
     return {

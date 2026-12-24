@@ -172,6 +172,9 @@
     initial: readRememberedMode(),
     send: (next) => send('player:mode:set', { mode: next }),
     apply: applyMode,
+    onConfirmedMode(next) {
+      if (next === 'player') document.dispatchEvent(new Event('player-mode:confirmed-entry'));
+    },
     onError: (result) => toast(t('playerMode.toast.failed', { message: result.code || '' }), 'error'),
   });
 

@@ -119,6 +119,11 @@
     listEl.querySelectorAll('.lib-separate-preview-panel audio').forEach((audio) => audio.pause());
   }
 
+  function closePreviewPanels() {
+    pausePreviewPanels();
+    listEl.querySelectorAll('.lib-separate-preview-panel').forEach((panel) => panel.remove());
+  }
+
   function virtualSpacer(rowCount, metrics = layoutMetrics()) {
     if (rowCount <= 0) return null;
     const height = Math.max(0, rowCount * metrics.step - metrics.gap);
@@ -1927,6 +1932,7 @@
   renderPlaylistChips();
 
   // ─── 事件：切到媒體庫視圖時自動刷新；伺服器推播時更新 ───
+  document.addEventListener('player-mode:confirmed-entry', closePreviewPanels);
   document.addEventListener('view:change', (e) => {
     if (e.detail && e.detail.view === 'library') {
       scheduleVirtualRender(true);
@@ -1936,8 +1942,7 @@
       refreshBgmMembership();
     } else if (e.detail?.view === 'karaoke') {
       // 回到直播後沒有試聽控制列，別讓人聲和伴奏在背景跟著直播一起播。
-      pausePreviewPanels();
-      listEl.querySelectorAll('.lib-separate-preview-panel').forEach((panel) => panel.remove());
+      closePreviewPanels();
     }
   });
   SocketClient.on('library:list', (list) => { render(list || []); renderPlaylistChips(); renderMissingBatch(); });
