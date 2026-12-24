@@ -1009,3 +1009,38 @@ test('Putting the on-air camera on PVW preserves its running, reversed or held p
     click('pg1',true);assert.equal(q.bus.pg,1,'explicit PGM cut still works');
   }
 });
+test('Timeline to single-shot editor preserves hosted manual output without seeking the main clock',()=>{
+  const timeline=read('live-stage/timeline.js'),score=read('live-stage/score.js'),director=read('live-stage/director.js');
+  const part=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)+a.length));
+  const actions=[part(timeline,' function seek(t){',' function center('),
+    part(timeline,' function locateTime(t,locate=false){',' function capture('),
+    part(score,'function setMacro(k){','function sceneIntent('),
+    part(director,'function release(){','function setManualLevel('),
+    part(timeline," on('tlToScore',"," on('tlClose',"),
+    ';({locateTime})'].join('\n');
+  for(const hosted of [true,false])for(const manual of [true,false])for(const same of [false,true]){
+    const shots=[{start:0,end:5},{start:5,end:10}],index=0;
+    let time=same?2:7,closes=0,opens=0,resets=0,command;
+    const seeks=[],picks=[],audio={get currentTime(){return time;},set currentTime(v){seeks.push(v);if(!hosted)time=v;}};
+    const bus={mode:manual?'manual':'auto',locked:manual,frozen:manual,key:manual,level:manual ? .33 : 0};
+    const macro=manual?{}:null,rigs=new Map([[0,{}]]);
+    const q={window:hosted?{StageHost:{active:true}}:{},index,shot:()=>shots[index],distance:s=>s.end-s.start,
+      atShot:t=>t<5?0:1,duration:10,clamp:(x,lo,hi)=>Math.max(lo,Math.min(hi,x)),audio,bus,liveLook:macro,
+      panel:{close(){closes++;}},$:k=>k==='score'?{click(){opens++;}}:{children:[]},
+      on:(id,fn)=>{if(id==='tlToScore')q.toScore=fn;},chooseCue:(n,jump)=>picks.push([n,jump]),invalidate:noop,
+      FlyDesk:{reset(){resets++;}},dispatch:{},cancelDispatch:noop,resetManualLayers:noop,busRig:rigs,follow:noop,
+      deskHasSong:()=>true,deskSending:false,selectShot:noop,deskCommand:(cmd,t)=>{command=[cmd,t];}};
+    const api=vm.runInNewContext(actions,q);
+    q.toScore();
+    assert.equal(closes,1);assert.equal(opens,1);assert.deepEqual(picks,[[0,false]]);
+    assert.equal(command,undefined,'editor navigation is not a main-panel command');
+    const audition=!hosted&&!same,release=audition&&manual;
+    assert.deepEqual(seeks,audition?[1.9]:[]);
+    assert.equal(time,audition?1.9:same?2:7);
+    assert.equal(resets,release?1:0);assert.equal(rigs.size,release?0:1);
+    assert.equal(bus.mode,manual&&!release?'manual':'auto');
+    assert.equal(bus.locked,manual&&!release);assert.equal(bus.frozen,manual&&!release);assert.equal(bus.key,manual&&!release);
+    assert.equal(bus.level,manual&&!release ? .33 : 0);assert.equal(q.liveLook,release?null:macro);
+    if(hosted){api.locateTime(3);assert.deepEqual(command,['seek',3]);}
+  }
+});

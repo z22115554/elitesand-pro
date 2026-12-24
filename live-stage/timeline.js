@@ -675,7 +675,7 @@ function initTimeline(){
  on('tlToScore',()=>{
    panel.close();
    const s=shot();
-   if(atShot(audio.currentTime)!==index)seek(s.start+.38*distance(s));
+   if(!window.StageHost?.active&&atShot(audio.currentTime)!==index)seek(s.start+.38*distance(s));
    $('score').click();chooseCue(index,false)
  });
  on('tlClose',()=>panel.close());
