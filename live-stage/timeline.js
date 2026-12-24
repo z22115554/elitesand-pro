@@ -696,6 +696,8 @@ function initTimeline(){
  };
  panel.onkeydown=e=>{
    if(e.target.matches('input,select,textarea'))return;
+   // Space activates the focused toolbar button; away from a button it toggles playback.
+   if(e.code==='Space'&&e.target.closest('button'))return;
    const ctrl=e.ctrlKey||e.metaKey;
    const handlers=ctrl?{KeyZ:e.shiftKey?'tlRedo':'tlUndo',KeyY:'tlRedo',KeyC:'tlCopy',KeyV:'tlPaste'}:
       {Space:'tlPlay',KeyL:'tlLock',KeyM:'tlJoin',KeyS:'tlSplit'};

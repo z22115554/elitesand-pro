@@ -1091,3 +1091,53 @@ test('Renaming a built-in camera preserves automatic direction after saving and 
     assert.equal(r.curve,check==='curve'?'linear':'smooth');
   }
 });
+test('Space on a focused timeline button does not issue a second command to live playback',async()=>{
+  const timeline=read('live-stage/timeline.js'),desk=read('live-stage/desk.js'),hostUI=new EventTarget(),stage=new EventTarget();
+  const part=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return s.slice(i,j)};
+  let playing=true,selected=false,receive,observe,wire=[],changes=[],request=0;
+  const child=Object.assign(new EventEmitter(),{connected:true,pid:511,send:(p,cb)=>{wire.push(p);cb()},kill:noop});
+  const ctl=createLiveStage({app:{isPackaged:true},platform:'win32',start:()=>child,notify:p=>observe(p),focusPanel:noop});
+  const AppShared={state:{},isPlaying:()=>playing,requestPlayback:v=>{changes.push(v);playing=v}};
+  const VKState={getCurrentTrack:()=>selected?{id:'A'}:null};
+  hostUI.ElitesandShell={liveStageSupported:true,liveStage:async()=>ctl.state(),onLiveStageStatus(fn){observe=fn;return noop},sendStageClock:p=>ctl.forward(p)};
+  Object.assign(hostUI,{AppShared,VKState});
+  vm.runInNewContext(read('public/js/app-live-stage.js'),{window:hostUI,AppShared,VKState,setInterval:noop,clearInterval:noop,
+    setTimeout:noop,clearTimeout:noop,document:{readyState:'loading',querySelector:()=>({click:()=>changes.push('select')})}});
+  ctl.open();child.emit('message',{type:'ready'});selected=true;
+  stage.StageGpu={onPlayback(fn){receive=fn},transport:async action=>{
+    child.emit('message',{type:'transport',action,request:++request});return wire.at(-1);
+  }};
+  vm.runInNewContext(host('client.js'),{window:stage,setInterval:noop,location:{reload:noop},performance,CustomEvent,EventTarget});
+  receive({type:'track',version:'V',source:{beatmap:{duration:100}}});
+  const panel={close(){this.closed=true}},nodes=new Map(),node=(id,tag='button')=>{
+    if(!nodes.has(id))nodes.set(id,{id,matches:s=>s.split(',').includes(tag),closest:s=>s.split(',').includes(tag)?nodes.get(id):null,
+      click(){this.onclick?.()}});
+    return nodes.get(id);
+  };
+  const env={window:stage,panel,audio:stage.StageHost.audio,notice:noop,paintPlayer:noop,$:node,on:(id,fn)=>{node(id).onclick=fn},press:(id,v)=>{node(id).pressed=v}};
+  vm.runInNewContext('let followTime=false,snap=true,deskSending=false;'+part(desk,'function deskHasSong(){','function paintPlayer(){')+
+    part(desk,'async function deskCommand(','function fullscreen(){')+
+    ['tlPlay','tlClose','tlSnap'].map(id=>part(timeline,"on('"+id+"'",'\n')).join('\n')+
+    part(timeline,'panel.onkeydown=e=>{'," on('timeline'"),env);
+  async function space(target,repeat=false){
+    const e={target,code:'Space',repeat,preventDefault(){this.defaultPrevented=true}};
+    panel.onkeydown(e);
+    // A real button gets its native activation on keyup only when keydown was not consumed.
+    if(!repeat&&!e.defaultPrevented&&target.closest('button'))target.click();await wait();return !!e.defaultPrevented;
+  }
+  const sync=()=>receive({type:'clock',version:'V',playing,time:5,rate:1,sentAt:Date.now()});
+  async function enter(target){
+    const e={target,code:'Enter',preventDefault(){this.defaultPrevented=true}};
+    panel.onkeydown(e);assert.ok(!e.defaultPrevented);target.click();await wait();
+  }
+  sync();const consumed=await space(node('tlClose'));
+  assert.deepEqual({consumed,closed:!!panel.closed,mainPlayback:changes.slice()},{consumed:false,closed:true,mainPlayback:[]});
+  assert.equal(await space(node('tlSnap')),false);assert.equal(node('tlSnap').pressed,false);assert.deepEqual(changes,[]);
+  await enter(node('tlSnap'));assert.equal(node('tlSnap').pressed,true);assert.deepEqual(changes,[]);
+  assert.equal(await space(node('tlPlay')),false);assert.deepEqual(changes,[false]);sync();
+  assert.equal(await space(node('sheet','div')),true);assert.deepEqual(changes,[false,true]);sync();
+  assert.equal(await space(node('sheet','div'),true),true);assert.equal(await space(node('input','input')),false);assert.deepEqual(changes,[false,true]);
+  selected=false;receive({type:'wait',idle:true});assert.equal(await space(node('tlSnap')),false);assert.deepEqual(changes,[false,true]);
+  assert.equal(await space(node('sheet','div')),true);assert.deepEqual(changes,[false,true,'select']);
+  const close=ctl.close();child.emit('exit',0);await close;
+});
