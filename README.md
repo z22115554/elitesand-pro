@@ -275,7 +275,7 @@ Everything runs on your own machine; OBS loads transparent lyrics and setlist ov
 
 #### Animated OBS lyrics
 
-Twelve performance templates, each with independent style settings (font, size, color, stroke, opacity, position, spacing, alignment, range, motion intensity) and named presets:
+Fourteen performance templates, each with independent style settings (font, size, color, stroke, opacity, position, spacing, alignment, range, motion intensity) and named presets:
 
 | Template | In one line |
 |---|---|
@@ -289,6 +289,8 @@ Twelve performance templates, each with independent style settings (font, size, 
 | Light Board | LED dot-matrix sign — sung dots lit, the rest dark |
 | Windborne Particles | Particles scatter in the wind, then gather into the sung line; subtitle scale, vertical or split-sides |
 | Lyric PV | Japanese lyric-video style that plans layouts and motion per song section; sits in a side column by default (experimental; engine: [JIZURA](https://github.com/852wa/JIZURA), MIT) |
+| Dewdrop Confluence | Each word is a drop that falls and pools into the line |
+| Beat Blocks | Each word slams in on the beat and locks into one block |
 
 - Transparent Browser Sources with instant sync on setting changes.
 - Word highlighting, line transitions, interlude countdowns, and clock sync.

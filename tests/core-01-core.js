@@ -270,7 +270,7 @@ test('歌詞預覽只接受同源父視窗的訊息，正式 OBS 仍透過 socke
     window.parent = framed ? { postMessage: window.postMessage } : window;
     vm.runInNewContext(source, {
       window, location, URLSearchParams, performance, requestAnimationFrame() {}, setTimeout() {}, clearTimeout() {},
-      document: { getElementById: () => null, body: { className: '', classList: { add() {} } },
+      document: { getElementById: () => null, querySelector: () => null, body: { className: '', classList: { add() {} } },
         documentElement: { dataset: {}, style: { setProperty: (...args) => css.set(...args), getPropertyValue: key => css.get(key) } } },
       SocketClient: { init() {}, on: (...args) => socketEvents.set(...args) },
       KaraokeEngine: { init() {}, loadLyrics() { samples += 1; }, update() {} },

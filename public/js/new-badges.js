@@ -20,6 +20,8 @@
 
   const FEATURES = {
     'live-stage': '2026-12-22',
+    'template-dewdrop': '2026-12-24', // 歌詞模板「露珠匯流」
+    'template-beatblocks': '2026-12-24', // 歌詞模板「撞拍積木」
     'mini-player-volume': '2026-12-17',
     'practice-cards': '2026-12-16',
     'vocal-desk': '2026-12-16',

@@ -14,6 +14,7 @@ const cut = (source, start, end) => {
 };
 const playback = read('app-playback.js');
 const exportsSource = cut(playback, '  AppShared.isPlaying = ', '  AppShared.christmasCardPlayback =');
+const resolveSource = cut(read('app-playlist.js'), '  function indexOfRenderedPlayTarget(', "  dom.playlist.addEventListener('click',");
 const clickSource = cut(read('app-playlist.js'), "  dom.playlist.addEventListener('click',", "  dom.playlist.addEventListener('change',");
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -29,12 +30,12 @@ function fixture(options = {}) {
   let click;
   const noops = Object.fromEntries([
     'cancelOutroPauseFinish', 'cancelPendingAudioMetadataSeek', 'clearOutputIssue', 'notifyPracticePlayback', 'markLocalTrackPlayed',
-    'updateMiniPlayerInfo', 'updateOffsetDisplay', 'applyTrackPitchSpeed', 'applyTrackLoudness', 'applyTrackVolume', 'wireDualRouting',
-    'updateSeparationUiForTrack', 'updatePlayButton', 'retireVocalsChain', 'stopDualAudioClickTest', 'seekLoadedTrack',
+    'updateMiniPlayerInfo', 'updateOffsetDisplay', 'applyTrackPitchSpeed', 'applyTrackVolume', 'wireDualRouting',
+    'updateSeparationUiForTrack', 'updatePlayButton', 'retireVocalsChain', 'setAudioErrorSkipIntent', 'stopDualAudioClickTest', 'seekLoadedTrack',
   ].map(name => [name, () => {}]));
   const cls = { add() {}, remove() {} };
   const app = {
-    playTrack: (...args) => calls.push(args), showToast() {}, setMarqueeText() {}, renderPlaylist() {}, renderLyricsPreview() {},
+    playTrack: (...args) => calls.push(JSON.parse(JSON.stringify(args))), showToast() {}, setMarqueeText() {}, renderPlaylist() {}, renderLyricsPreview() {},
     rendererRecoveryPending: options.recovery === true,
   };
   const scope = {
@@ -50,6 +51,8 @@ function fixture(options = {}) {
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
     SocketClient: { send: (event, data) => wire.push([event, { ...data }]) },
     selectionMode: false, selectionKeyByTrack: new WeakMap(playlist.map((row, i) => [row, 'painted-' + i])),
+    applyTrackLoudness: track => ({ hasStems: false, masterFilename: track.filename }),
+    getSelectionKey: row => scope.selectionKeyByTrack.get(row),
     isPlaying: options.playing !== false, loadedQueueEntryId: loading,
     loadedTrackEntryId: loading ?? playlist[0].id, stPendingLoad: options.pendingLoad === true ? {} : null,
     outputFault: options.fault ? { code: 'device' } : null,
@@ -67,11 +70,11 @@ function fixture(options = {}) {
     t: key => key, openTrackEditModal: i => calls.push(['edit', i]), removeTrack: i => calls.push(['remove', i]),
   };
   const functions = cut(playback, '  function playTrack(', '  function restorePlaybackState(');
-  vm.runInNewContext(exportsSource + '\n' + functions + '\n' + clickSource, scope);
+  vm.runInNewContext(exportsSource + '\n' + functions + '\n' + resolveSource + '\n' + clickSource, scope);
   return { state, calls, wire, recordedConfirm, scope, app,
     click(index, subcontrol) {
       const item = {
-        dataset: { index: String(index), selectionKey: options.stale ? 'obsolete' : 'painted-' + index },
+        dataset: { index: String(index), playEntryId: playlist[index].entryId || '', trackKey: String(playlist[index].id), selectionKey: options.stale ? 'obsolete' : 'painted-' + index },
         closest: selector => selector === '[data-view="karaoke"].is-active' && !options.otherView ? {} : null,
       };
       const action = { dataset: { edit: String(index), remove: String(index), lyricsFix: String(index), syncToggle: String(index) } };
@@ -103,21 +106,21 @@ test('ambiguous/legacy row, native or SoundTouch transition and non-live view ke
     const f = fixture(options);
     if (options.owner === null) f.scope.loadedTrackEntryId = 'row1'; // fallback string aliases the displayed entry
     f.click(0);
-    assert.deepEqual(f.calls, [[0, false]], JSON.stringify(options));
+    assert.deepEqual(f.calls, [[0, false, { restoreInStandby: true }]], JSON.stringify(options));
   }
 });
 
 test('paused same-row loading and a duplicate song in another row keep the original choices', async () => {
   const paused = fixture({ playing: false });
   paused.click(0);
-  assert.deepEqual(paused.calls, [[0, false]]);
+  assert.deepEqual(paused.calls, [[0, false, { restoreInStandby: true }]]);
   assert.deepEqual(paused.recordedConfirm, []);
   for (const confirm of [false, true]) {
     const f = fixture({ confirm });
     f.click(1);
     await tick();
     assert.equal(f.recordedConfirm.length, 1);
-    assert.deepEqual(f.calls, confirm ? [[1, false]] : []);
+    assert.deepEqual(f.calls, confirm ? [[1, false, { restoreInStandby: true }]] : []);
   }
 });
 

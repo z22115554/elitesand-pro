@@ -383,10 +383,10 @@ test('Refreshing the director desk keeps source and opacity owned by the selecte
     const ctx={$,opts,bus,layers,window:hosted?{StageHost:{active:true}}:{},channels:[0,1,2,3],camLabel:String,
       hasStill:true,layerNames:values,clamp:(v,l,h)=>Math.min(h,Math.max(l,v)),press:noop,invalidate:noop,updateLayerTally:noop,
       print:(k,t)=>$(k).textContent=t,fill:(n,items)=>{n.allowed=new Set(items.map(([v])=>String(v)))},
-      LiveLighting:{setOptions:noop},widgets:{},paintCues:noop,track:{world:{scene:'tidal'},audio:{bpm:100}},
+      LiveLighting:{setOptions:noop},widgets:{},paintCues:noop,switchTimes:[.5,1],DEFAULT_DIRECTOR_RULES:{profiles:{}},syncWallControls:noop,track:{world:{scene:'tidal'},audio:{bpm:100}},
       liveFieldKeys:[],paletteChoices:[['auto','依歌曲']],plan:[],schedule:()=>[],initDone:false};
     const api=vm.runInNewContext('let dirty=false;'+part(layersSrc,'function selectKeyLayer(','function updateLayerTally(')+
-      part(desk,'function syncControls(','function changeView(')+part(desk," $('seconds').onchange="," $('mode').onchange=")+
+      part(desk,'let styleDurationOption=null;','function changeView(')+part(desk," $('seconds').onchange="," $('mode').onchange=")+
       part(desk," $('opacity').oninput="," on('macro',")+';({select:i=>selectKeyLayer(i),refresh:syncControls})',ctx);
     const label=()=>[$('keyEditBadge').textContent,$('keySrc').value,$('opacity').value,$('alpha').textContent];
     for(const [idx,want] of [[1,['KEY 2','3','78','78%']],[3,['KEY 4','still','64','64%']],[2,['KEY 3','','100','100%']]]){
@@ -768,12 +768,12 @@ test('Returning to Follow Style preserves the live desk and saved style pack acr
   function open(){
     const nodes=new Map(),all=[],messages=[];let exported;
     function el(tag,text){const n={tag,textContent:text,children:[],options:[{}],value:'',disabled:false,style:{},after:noop,click:noop,add(x){this.options.push(x)},
-      setAttribute:noop,replaceChildren(...v){this.children=v},append(...v){for(const x of v)if(x&&typeof x==='object')x.parentElement=this;this.children.push(...v)},close:noop,showModal:noop};all.push(n);return n}
+      setAttribute:noop,replaceChildren(...v){this.children=v},replaceChild(x,o){this.children[this.children.indexOf(o)]=x;x.parentElement=this},append(...v){for(const x of v)if(x&&typeof x==='object')x.parentElement=this;this.children.push(...v)},close:noop,showModal:noop};all.push(n);return n}
     const $=id=>all.find(n=>n.id===id)||(nodes.has(id)?nodes.get(id):(nodes.set(id,el('div')),nodes.get(id)));
     const track={audio:{bpm:120},world:{scene:'tidal'},options:{}};
     const env={window:{},track,places:{tidal:'tidal'},typeChoices:[['auto']],wallChoices:[['auto']],lightChoices:[['auto']],blendChoices:[['auto']],
       Blob,setTimeout:noop,URL:{createObjectURL(b){exported=b;return 'blob:test'},revokeObjectURL:noop},
-      ProShow:{catalog:{palette:[]}},editedStarts:false,liveLook:null,bus:{mode:'manual'},makeShow:noop,schedule:()=>[],resolveShowWall:noop,paintCues:noop,
+      ProShow:{catalog:{palette:[]}},editedStarts:false,liveLook:null,bus:{mode:'manual'},makeShow:noop,schedule:()=>[],layers:{index:0,fx:[{}]},syncWallControls:noop,resolveShowWall:noop,paintCues:noop,
       LiveLighting:{setOptions:noop},setMacro:noop,shotTemplate:baseRig,BASE_CAMS:6,copy:x=>JSON.parse(JSON.stringify(x)),baseRig,
       clamp:(n,a,b)=>Math.min(b,Math.max(a,n)),motionNames:{},mounts:{free:1},cameraCurves:{smooth:true},localStorage:store,notice:s=>messages.push(s),
       reindexCameras:noop,remapShowCams:noop,release:noop,rebuildSources:noop,$,el,print:(id,s)=>{$(id).textContent=s},press:noop,fill:noop,
@@ -978,13 +978,13 @@ test('Selecting the real FLASH transition can round-trip the existing desk and e
   function open(){
     const nodes=new Map(),all=[],notices=[];let exported;
     function el(tag,text){const n={tag,textContent:text,children:[],dataset:{},options:[{}],value:'',disabled:false,style:{},after:noop,click:noop,add(x){this.options.push(x)},
-      setAttribute:noop,replaceChildren(...v){this.children=v},append(...v){for(const x of v)if(x&&typeof x==='object')x.parentElement=this;this.children.push(...v)},
+      setAttribute:noop,replaceChildren(...v){this.children=v},replaceChild(x,o){this.children[this.children.indexOf(o)]=x;x.parentElement=this},append(...v){for(const x of v)if(x&&typeof x==='object')x.parentElement=this;this.children.push(...v)},
       close:noop,showModal:noop};all.push(n);return n}
     const $=id=>all.find(n=>n.id===id)||(nodes.has(id)?nodes.get(id):(nodes.set(id,el('div')),nodes.get(id)));
     const track={audio:{bpm:120},world:{scene:'tidal'},options:{}},bus={mode:'manual',run:null};
     const env={window:{},track,bus,places:{tidal:'tidal'},typeChoices:[['auto']],wallChoices:[['auto']],lightChoices:[['auto']],blendChoices:[['auto']],
       Blob,setTimeout:noop,URL:{createObjectURL(b){exported=b;return 'blob:test'},revokeObjectURL:noop},
-      ProShow:{catalog:{palette:[]}},editedStarts:false,liveLook:null,makeShow:noop,schedule:()=>[],resolveShowWall:noop,paintCues:noop,
+      ProShow:{catalog:{palette:[]}},editedStarts:false,liveLook:null,makeShow:noop,schedule:()=>[],layers:{index:0,fx:[{}]},syncWallControls:noop,resolveShowWall:noop,paintCues:noop,
       LiveLighting:{setOptions:noop},setMacro:noop,shotTemplate:rig,BASE_CAMS:6,copy:plain,rig,
       clamp:(n,a,b)=>Math.min(b,Math.max(a,n)),motionNames:{},mounts:{free:1},cameraCurves:{smooth:true},
       localStorage:{get length(){return data.size},key:i=>[...data.keys()][i],getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)},
@@ -1192,7 +1192,7 @@ test('Renaming a built-in camera preserves automatic direction after saving and 
   for(const check of ['label','blank','edited','extra','curve']){
     const r=JSON.parse(vm.runInNewContext(`(()=>{
       const ui={},$=id=>ui[id]??={},copy=x=>JSON.parse(JSON.stringify(x)),pathCache=new WeakMap(),busRig=new Map();
-      const names=Array.from({length:7},(_,i)=>'CAM'+(i+1)),BASE_CAMS=6,MAX_CAMS=12;
+      const names=Array.from({length:7},(_,i)=>'CAM'+(i+1)),BASE_CAMS=6,MAX_CAMS=12,DEFAULT_DIRECTOR_RULES={profiles:{}};
       const shotTemplate=i=>({name:names[i],choice:'base',curve:'smooth',after:'ping',seconds:5,edited:false,keys:[{at:0,v:[1,1,1,1,1,1,1]}]});
       let rigs=names.map((_,i)=>shotTemplate(i)),editedIndex=check==='extra'?6:0,draft,changed=false,edDirty=false;
       if(check==='edited')rigs[editedIndex].edited=true;
@@ -1283,14 +1283,14 @@ test('Desk transition seconds recompile the automatic programme and survive rest
   const data={window:{},$,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},
     params:new URLSearchParams(),
     el:(tag,text)=>({textContent:text,dataset:{}}),print:noop,press:noop,update:noop,invalidate:noop,
-    sourceCapabilitiesFor:()=>({allowDoubleExposure:false}),LiveLighting:{setOptions:noop},paintCues:noop,
+    sourceCapabilitiesFor:()=>({allowDoubleExposure:false}),LiveLighting:{setOptions:noop},paintCues:noop,syncWallControls:noop,DEFAULT_DIRECTOR_RULES:{profiles:{}},
     opts:{seconds:.5,transition:'mix',typeStyle:'mask',autoCut:'mix',lyricLayout:'full',ledSrc:0,wallSrc:0,keySrc:0,opacity:100},
     track:{musicOnly:true,world:{scene:'shore'},audio:{bpm:120}},bus:{mode:'auto',level:0,pg:0,pv:1},state:{pending:null},
     session:{play:null},fields:[],widgets:{},liveFieldKeys:[],paletteChoices:[['auto','auto']],initDone:true,
     channels:[0,1],dirty:false,BASE_CAMS:6,MAX_CAMS:12,transitions:{mix:'MIX'},switchTimes:[.15,.5,1.5,2.4,4,6,8],
     motionNames:{wide:'wide'},cameraCurves:{ease:1},mounts:{},limitAxis:x=>x,reindexCameras:noop,
     copy:x=>JSON.parse(JSON.stringify(x)),notices:[],notice:msg=>data.notices.push(msg)};
-  data.baseline={...data.opts};data.FlyDesk={state:data.state};data.layers={next:[false]};
+  data.baseline={...data.opts};data.FlyDesk={state:data.state};data.layers={next:[false],index:0,fx:[{}]};
   data.nowSec=()=>7;data.takeover=noop;let cuts=0;data.swapBuses=()=>{cuts++;};
   data.rigs=Array.from({length:6},(_,i)=>({name:'CAM'+i,choice:'wide',curve:'ease',after:'hold',seconds:6,keys:[{at:0,v:[1,1,0,0,3,0,0]}]}));
   data.shotTemplate=i=>data.copy(data.rigs[i]);
@@ -1300,7 +1300,7 @@ test('Desk transition seconds recompile the automatic programme and survive rest
   const ctx=vm.createContext(data),run=s=>vm.runInContext(s,ctx);
   run(theatre.split('\n').find(l=>l.startsWith('const clamp='))+'\n'+theatre.split('\n').find(l=>l.startsWith('function smooth(')));
   run(section(dir,'function schedule()','function programRig(')+section(dir,'function atShot(','function takeover('));
-  run(section(edit,'const storePrefix=','function applyPack(')+section(desk,'function syncControls()','function changeView('));
+  run(section(edit,'const storePrefix=','function applyPack(')+section(desk,'let styleDurationOption=null;','function changeView('));
   run(section(dir,'function take(auto)','function keyMacro()'));
   run('let plan=schedule();');
   run(desk.split('\n').find(l=>l.includes("$('seconds').onchange=")));
@@ -1376,11 +1376,11 @@ test('The desk reset can persist its own baseline motion speed and restore every
   function open(){
     const nodes=new Map(),all=[],messages=[];
     function el(tag,text){const n={tag,textContent:text,children:[],options:[{}],value:'',disabled:false,style:{},after:noop,setAttribute:noop,
-      add(x){this.options.push(x)},append(...v){v.forEach(x=>{if(x&&typeof x==='object')x.parentElement=this;this.children.push(x)})},close:noop};all.push(n);return n}
+      replaceChild(x,o){this.children[this.children.indexOf(o)]=x;x.parentElement=this},add(x){this.options.push(x)},append(...v){v.forEach(x=>{if(x&&typeof x==='object')x.parentElement=this;this.children.push(x)})},close:noop};all.push(n);return n}
     const $=id=>all.find(n=>n.id===id)||(nodes.has(id)?nodes.get(id):(nodes.set(id,el('div')),nodes.get(id)));
     const env={window:{},track:{audio:{bpm:120},world:{scene:'tidal'},options:{}},places:{tidal:'tidal'},
       typeChoices:[['auto']],wallChoices:[['auto']],lightChoices:[['auto']],blendChoices:[['auto']],ProShow:{catalog:{palette:[]}},
-      editedStarts:false,liveLook:null,bus:{mode:'manual'},makeShow:noop,schedule:()=>[],rebuildSources:noop,resolveShowWall:noop,paintCues:noop,
+      editedStarts:false,liveLook:null,bus:{mode:'manual'},makeShow:noop,schedule:()=>[],rebuildSources:noop,layers:{index:0,fx:[{}]},wallFocus:{active:false},syncWallControls:noop,resolveShowWall:noop,paintCues:noop,
       LiveLighting:{setOptions:noop},setMacro:noop,shotTemplate:rig,BASE_CAMS:6,copy:plain,rig,
       clamp:(n,a,b)=>Math.min(b,Math.max(a,n)),motionNames:{},mounts:{free:1},cameraCurves:{smooth:true},
       localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)},notice:s=>messages.push(s),
@@ -1495,6 +1495,7 @@ function stageDurationFixture(){
     set textContent(s){this.replaceChildren(new TextNode(s))}
     append(...nodes){for(const n of nodes){n.remove?.();n.parentElement=this;this.childNodes.push(n)}emit(this,'childList',{addedNodes:nodes})}
     replaceChildren(...nodes){for(const n of this.childNodes)n.parentElement=null;this.childNodes=[];this.append(...nodes)}
+    replaceChild(x,o){const i=this.childNodes.indexOf(o);x.remove?.();o.parentElement=null;x.parentElement=this;this.childNodes[i]=x;return o}
     setAttribute(k,v){this.attrs.set(k,String(v));emit(this,'attributes',{attributeName:k})}
     getAttribute(k){return this.attrs.get(k)??null}
     hasAttribute(k){return this.attrs.has(k)}
@@ -1546,7 +1547,7 @@ test('Factory style durations remain visible in the ordinary pro preference sele
   track,LiveStageDefaults,ProShow:{catalog:{palette:[['iceMono','冰白 × 冷青']]}},places:{tidal:'潮汐',studio:'白棚'},
   typeChoices:[['auto','自動']],wallChoices:[['auto','跟隨演出']],lightChoices:[['auto','跟隨段落']],blendChoices:[['auto','依段落合成']],
   makeShow:rebuild=>{showCalls++;if(rebuild&&model)track.world.scene=model.get().place},resolveShowWall:noop,schedule:()=>{scheduleCalls++;return[]},paintCues:noop,LiveLighting:{setOptions:noop},
-  rebuildSources:noop,setMacro:noop,editedStarts:false,liveLook:null,plan:[],bus:{mode:'auto'},audio:{paused:true,currentTime:0},
+  initWallMedia:noop,syncWallControls:noop,wallFocus:{active:false},layers:{index:0,fx:[{}]},rebuildSources:noop,setMacro:noop,editedStarts:false,liveLook:null,plan:[],bus:{mode:'auto'},audio:{paused:true,currentTime:0},
   session:{play:null},params:new URLSearchParams(),invalidate:noop,persist:()=>persistCalls++,dirty:false,notice:noop,
   returnControl:noop,toggleBlack:noop,setManualLevel:noop,take:noop,release:noop,takeover:noop,keyMacro:noop,
   requestAnimationFrame:()=>{throw Error('unexpected animation request')},queueMicrotask:noop,setTimeout:noop,clearTimeout:noop};

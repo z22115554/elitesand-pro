@@ -378,7 +378,7 @@ test('a missing audition output stays unselected across rescans until the operat
   const selects=Object.fromEntries(['mic','out','preview-out'].map(id=>[id,new Select()]));
   const ctx={
     Option,el:id=>selects[id],vx:(_key,fallback)=>fallback,notice(){},scanned:false,
-    held:true,draft:{},desk:{open:true},take:0,listening:false,exclusive:null,editableReplay:false,
+    held:true,draft:{},chosen:{},desk:{open:true},take:0,listening:false,exclusive:null,editableReplay:false,
     renderPending:false,audition:'',playingTake:()=>false,cancelUpdate(){},soundArgs:()=>({}),
     showPreview(){},auditionLabels:()=>({solo:'solo'}),
   };

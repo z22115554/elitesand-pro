@@ -103,7 +103,7 @@ function fixture() {
     updateSoundButton() {}, updateTheatreObsButton() {}, theatreRefs: () => ({}), settings: { obs: false },
     fullState: { canPublish: false, records: [] }, renderActivePage: async () => { renders.push('render'); },
     t: key => key, Option: function(text) { return node('option', text); }, makeThumbCanvas: () => node('canvas'),
-    formatTime: String, formatScore: String, filters: { search: '', grade: '', order: 'time', collection: 'all' },
+    canRecoverOfflinePage: () => false, formatTime: String, formatScore: String, filters: { search: '', grade: '', order: 'time', collection: 'all' },
     notify: error => errors.push(error),
   };
   const api = runInNewContext(cardCode + '\n' + navCode +
