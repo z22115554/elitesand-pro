@@ -111,11 +111,11 @@ function drawDSK(out,t,a,f,look){
  if(sub){typeset(t,a,dskBuffer,'single',look);pasteLayer(out,dskBuffer.canvas,layers.fx[5],sub)}
 }
 function makeAux(t,poses,monitor=true,needsB=true){
- const {mode,src,level}=layers.me,c=auxBus;
- const wantQuad=layers.preview==='quad';
+ const mode=layers.me.mode;
+ const monitorMix=monitor&&(layers.preview==='me'||layers.preview==='quad'&&mode==='quad');
  if(program60){
-   if(layers.auxPG!=='me'&&!(needsB&&layers.auxPV==='me')&&!(monitor&&(wantQuad||layers.preview==='me')))return
- }else if(!wantQuad&&layers.auxPV!=='me'&&layers.auxPG!=='me'&&layers.preview!=='me'){
+   if(layers.auxPG!=='me'&&!(needsB&&layers.auxPV==='me')&&!monitorMix)return
+ }else if(!monitorMix&&layers.auxPV!=='me'&&layers.auxPG!=='me'){
    let used=false;
    for(let i=0;i<4&&i<layers.fx.length;i++){
      const l=layers.fx[i];
@@ -123,6 +123,10 @@ function makeAux(t,poses,monitor=true,needsB=true){
    }
    if(!used)return
  }
+ drawAux(t,poses,mode)
+}
+function drawAux(t,poses,activeMode){
+ const {src,level}=layers.me,c=auxBus;
  c.fillStyle='#030306';c.fillRect(0,0,W,H);
  const show=(i,x,y,w,h,alpha=1)=>{
    const p=poses[src[i]]||poses[0];feedCamera(t,p,auxFeed);
@@ -131,7 +135,6 @@ function makeAux(t,poses,monitor=true,needsB=true){
    const cw=Math.min(W,H*ratio),ch=Math.min(H,W/ratio);
    c.drawImage(auxFeed.canvas,clamp((W-cw)*.5+p.x*W*.5,0,W-cw),(H-ch)*.5,cw,ch,x,y,w,h);c.restore()
  };
- const activeMode=wantQuad?'quad':mode;
  if(activeMode==='quad'){
    for(let i=0;i<4;i++){
      const qx=(i%2)*W/2,qy=Math.floor(i/2)*H/2;
@@ -161,6 +164,9 @@ function routeSubmix(t,poses,monitor=true,needsB=true,keepProgram=false){
    if(layers.auxPV==='me')blit(B,auxBus.canvas);
    else if(layers.auxPV==='still'&&hasStill)blit(B,stillBus.canvas)
  }
+ // A and B now contain their own copies of the routed mix. The scratch can
+ // serve a different operator preview without changing either output.
+ if(monitor&&layers.preview==='quad'&&layers.me.mode!=='quad')drawAux(t,poses,'quad')
 }
 let snapPreview,previewShot,previewPlan;
 function preflightNext(t,now){
@@ -561,7 +567,7 @@ function initLayers(){
  for(let i=0;i<layerNames.length;i++){
    on('kTab'+i,()=>selectKeyLayer(i,false))
  }
- on('subQuadPV',()=>{layers.me.mode='quad';layers.preview='quad';readLayer();invalidate()});
+ on('subQuadPV',()=>{layers.preview='quad';readLayer();invalidate()});
  on('tieReset',()=>{if(!bus.run&&!bus.level){layers.next=baseLayers().next;readLayer();invalidate()}});
  fill($('keyPick'),layerNames.map((n,i)=>[i,n]));
  fill($('ly-ease'),Object.entries(cameraCurves).filter(([id])=>id!=='smooth').map(([id,x])=>[id,x.title]));

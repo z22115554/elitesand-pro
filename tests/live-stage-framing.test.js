@@ -604,6 +604,70 @@ test('Model change between a fitted sample and a move cancels the VTS write and 
   id='a';await guard.restore();assert.equal(guard.pending(),false);
 });
 
+test('PVW-only quad is independent of the M/E sent to air or cued for CUT/AUTO',()=>{
+  const src=read('live-stage/layers.js'),director=read('live-stage/director.js'),mixer=read('live-stage/mixer.js');
+  const cut=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
+  const bindings=src.split('\n').filter(l=>l.includes("on('subQuadPV'")||l.includes("$('pvMode').onchange=")||
+    l.includes("$('subLayout').onchange=")).join('\n');
+  function fixture(program60){
+    const nodes={},handlers={},nop=()=>{},W=1920,H=1080;
+    const $=id=>nodes[id]||={};
+    function ctx2(initial){
+      return {canvas:{ops:initial.slice(),labels:[]},fillRect(x,y,w,h){
+        if(x===0&&y===0&&w===W&&h===H){this.canvas.ops=[];this.canvas.labels=[];if(this.fillStyle==='#000')this.canvas.ops.push('black')}
+      },strokeRect:nop,save:nop,restore:nop,drawImage(input){this.canvas.ops.push(input.camera)},fillText(word){this.canvas.labels.push(word)}};
+    }
+    const a=ctx2(['normal-PGM']),b=ctx2(['normal-PVW']),pv=ctx2([]),scratch=ctx2([]),auxFeed=ctx2([]),stillBus=ctx2(['still']);
+    const layers={preview:'me',auxPG:'me',auxPV:'',me:{mode:'pip',src:[1,2,3,4],level:.4},fx:[],next:[true]};
+    const bus={mode:'manual',pg:0,pv:1,level:0,run:null,fade:0};let feeds=0;
+    const poses=Array.from({length:6},(_,camera)=>({x:0,camera}));
+    const blit=(out,img)=>{out.canvas.ops=img.ops.slice();out.canvas.labels=img.labels.slice()};
+    const opts={seconds:.5};
+    const ctx={A:a,B:b,pvw:pv,auxBus:scratch,auxFeed,stillBus,hasStill:true,bus,opts,layers,W,H,program60,
+      $,on:(id,f)=>{handlers[id]=f},readLayer:nop,invalidate:nop,notice:nop,feedCamera:(_t,p,out)=>{feeds++;out.canvas.camera=p.camera},blit,
+      clamp:(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),mix:(a,b,k)=>a+(b-a)*k,window:{},dirty:false,rigs:[{},{}],
+      FlyDesk:{finish:nop,state:{pending:null}},onAirCamera:nop,takeover:nop,nowSec:()=>0,smooth:(_a,_b,v)=>v};
+    const api=vm.runInNewContext(cut(src,'function makeAux(','let snapPreview')+
+      cut(src,'function drawPreview(','// External pop-out')+cut(src,'function finishLayers(','function resetManualLayers(')+
+      cut(director,'function swapBuses(','function assignCamera(')+cut(director,'function take(auto)','function keyMacro(')+
+      cut(director,'function tickBus(','// Public Live Stage API')+
+      cut(mixer,'const fadeOutput=','if(still){')+bindings+"\n;({routeSubmix,drawPreview,take,tickBus,fadeOutput})",ctx);
+    const frame=(monitor=true,needsB=true,keep=false)=>{
+      const before=feeds;api.routeSubmix(1,poses,monitor,needsB,keep);
+      if(monitor)api.drawPreview(1,poses,{},{});
+      return feeds-before;
+    };
+    return {a:a.canvas,b:b.canvas,pv:pv.canvas,frame,layers,bus,api,handlers,$,aCtx:a};
+  }
+  const duo=[1,2],quad=[1,2,3,4],labels=['CAM 2','CAM 3','CAM 4','CAM 5'];
+  for(const fast of [false,true])for(const mode of ['pip','split','mix','quad']){
+    const f=fixture(fast);f.layers.me.mode=mode;f.frame();
+    const routed=mode==='quad'?quad:duo;
+    assert.deepEqual(f.a.ops,routed);assert.deepEqual(f.pv.ops,routed);
+    f.$('pvMode').onchange({target:{value:'quad'}});
+    const rendered=f.frame();
+    assert.deepEqual(f.a.ops,routed);assert.deepEqual(f.pv.ops,quad);assert.deepEqual(f.pv.labels,labels);
+    assert.equal(rendered,mode==='quad'?4:6);assert.deepEqual(f.a.labels,mode==='quad'?labels:[]);assert.equal(f.layers.me.mode,mode);
+    f.handlers.subQuadPV();assert.equal(f.layers.me.mode,mode);f.frame();
+    assert.deepEqual(f.a.ops,routed);
+    assert.equal(f.frame(false,false),routed.length,'no separate quad preview on a skipped monitor frame');
+    f.a.ops=['talk'];f.frame(true,true,true);assert.deepEqual(f.a.ops,['talk']);
+    f.api.fadeOutput(f.aCtx,1);assert.deepEqual(f.a.ops,['black']);
+    f.$('subLayout').onchange({target:{value:'quad'}});assert.equal(f.frame(),4);
+    assert.deepEqual(f.a.ops,quad,'an explicitly selected quad mix still goes to air');
+  }
+  for(const auto of [false,true]){
+    const f=fixture(true);f.layers.auxPG='';f.layers.auxPV='me';f.handlers.subQuadPV();
+    assert.equal(f.frame(),6);assert.deepEqual(f.a.ops,['normal-PGM']);assert.deepEqual(f.b.ops,duo);assert.deepEqual(f.pv.ops,quad);
+    f.api.take(auto);
+    if(auto){assert.equal(f.layers.auxPG,'');f.api.tickBus(1)}
+    assert.equal(f.layers.auxPG,'me');f.frame();assert.deepEqual(f.a.ops,duo);assert.deepEqual(f.a.labels,[]);
+  }
+  const f=fixture(true);f.layers.auxPG='';f.handlers.subQuadPV();
+  assert.equal(f.frame(false,false),0);assert.equal(f.frame(),4);assert.deepEqual(f.a.ops,['normal-PGM']);
+  f.layers.auxPG='still';f.frame();assert.deepEqual(f.a.ops,['still']);assert.deepEqual(f.pv.ops,quad);
+});
+
 test('Auto before Spout, the stability switch and permission waits without resizing and consumes the request once',async()=>{
   for (const checkAuto of [false,true]) {
     const c=await controller({initiallyAllowed:false,initiallyEnabled:false,consent:true});
