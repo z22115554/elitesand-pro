@@ -361,3 +361,57 @@ test('one late reading keeps the live mix; repeated silence or a real engine err
     assert.equal(r.faults.length,1,'引擎停掉記一次事故');
   }
 });
+
+test('a missing audition output stays unselected across rescans until the operator selects a replacement', async () => {
+  const source = fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const part = (first,last) => {
+    const start=source.indexOf(first), end=source.indexOf(last,start);
+    assert.ok(start>=0 && end>start);
+    return source.slice(start,end);
+  };
+  class Option { constructor(text,value){this.text=text;this.value=value;} }
+  class Select {
+    constructor(){this.options=[];this.value='';}
+    replaceChildren(...rows){this.options=rows;this.value=rows[0]?.value||'';}
+    add(row){this.options.push(row);}
+  }
+  const selects=Object.fromEntries(['mic','out','preview-out'].map(id=>[id,new Select()]));
+  const ctx={
+    Option,el:id=>selects[id],vx:(_key,fallback)=>fallback,notice(){},scanned:false,
+    held:true,draft:{},desk:{open:true},take:0,listening:false,exclusive:null,editableReplay:false,
+    renderPending:false,audition:'',playingTake:()=>false,cancelUpdate(){},soundArgs:()=>({}),
+    showPreview(){},auditionLabels:()=>({solo:'solo'}),
+  };
+  let outputs=[]; const commands=[];
+  ctx.call=async(cmd,args)=>{
+    if(cmd==='open') return {channel:'test'};
+    if(cmd==='list_devices') return {inputs:[],outputs:outputs.map(id=>({id,name:id,isDefault:id==='speakers'}))};
+    assert.equal(cmd,'replay_preview');commands.push(args);
+  };
+  const {refresh,replay}=require('node:vm').runInNewContext(
+    part('  let deviceList;', '  function showLatency')+
+    part('  async function replay(which)', '  function endPreview')+';({refresh,replay})',ctx);
+  const pick=selects['preview-out'];
+  await refresh();
+  assert.equal(pick.value,'');
+  outputs=['speakers','headphones']; await refresh();
+  assert.equal(pick.value,'speakers');
+  pick.value='headphones';
+  outputs.reverse(); await refresh();
+  assert.equal(pick.value,'headphones');
+  outputs=['speakers']; await refresh();
+  assert.equal(pick.value,'');
+  await assert.rejects(replay('solo'),/請選擇試聽輸出裝置/);
+  assert.equal(commands.length,0);
+  // Reopening this same panel calls refresh again. Reappearance is not consent.
+  ctx.desk.open=false;ctx.desk.open=true;
+  outputs.push('headphones'); await refresh(); await refresh();
+  assert.equal(pick.value,'');
+  for (const prop of ['listening','exclusive']) {
+    ctx[prop]=true; await replay('solo'); ctx[prop]=false;
+  }
+  assert.ok(commands.every(args=>!Object.hasOwn(args,'output')));
+  pick.value='headphones'; await refresh(); await replay('solo');
+  assert.equal(commands.length,3);
+  assert.equal(commands[2].output,'headphones');
+});

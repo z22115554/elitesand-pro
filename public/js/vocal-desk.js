@@ -823,6 +823,7 @@
       knobs:{...current.knobs,compression:advice.compression}},selected,{changeGain:true}));
   };
   let deviceList;
+  let reselectPreviewOutput = false;
   function devices(select,items,empty) {
     const before = select.value;
     select.replaceChildren(new Option(empty,''));
@@ -834,13 +835,15 @@
     const {channel} = await call('open');
     const list = await call('list_devices');
     deviceList=list;
+    const playback = el('preview-out'), previous = playback.value;
     populateDevices(list);
     for (const id of ['mic','out']) {
       const select = el(id);
       if (!select.value && [...select.options].some(o=>o.value===chosen[id])) select.value = chosen[id];
     }
-    const playback = el('preview-out');
-    if (!playback.value) playback.value = list.outputs.find(d=>d.isDefault)?.id || '';
+    if (previous) reselectPreviewOutput = !playback.value;
+    // A missing headphone output is not permission to send the next audition to the speakers.
+    if (!playback.value && !reselectPreviewOutput) playback.value = list.outputs.find(d=>d.isDefault)?.id || '';
     scanned = true;
     notice(vx('mix.channel','OBS 引擎頻道 {channel}。請先做「開播檢查」。',{channel}));
   }
