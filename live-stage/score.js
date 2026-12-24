@@ -94,7 +94,8 @@ function chooseCue(i,jump=true){
  print('result','');selectedShot=clamp(i,0,plan.length-1);const s=plan[selectedShot];
  const q=s.cueEdit;
  for(const k of ['cam','typeStyle','light','wall','transition','key','atmosphere'])$('q-'+k).value=q?.[k]??'';
- if(jump){audio.currentTime=s.start+Math.min(.9,(s.end-s.start)*.42);setMacro(null);release()}
+ // Picking a Cue edits its shot. Only the standalone clock can audition it here.
+ if(jump&&!window.StageHost?.active){audio.currentTime=s.start+Math.min(.9,(s.end-s.start)*.42);setMacro(null);release()}
  $('removeCue').disabled=!q;
  if($('showCue'))$('showCue').textContent=globalThis.ProShow?.authored(q)?'燈控與運鏡 · 已寫入':'燈控與運鏡';
  const take=window.ProShow?.cameras().find(([k])=>k===q?.show?.motion)?.[1];

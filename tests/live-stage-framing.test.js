@@ -334,6 +334,52 @@ test('Opening and closing with a prior backup never moves the model; explicit re
   d.pulse();await d.ready();
   assert.deepEqual(d.counts(),{moves:0,resets:1,resizes:0,pending:false});
 });
+test('Selecting or writing a score Cue is not a TAKE or a hosted player command',()=>{
+  function setup(hosted){
+    const noop=()=>{},nodes=new Map(),calls=[],resets=[],storage=new Map();
+    const el=()=>({children:[],value:'',dataset:{},style:{},classList:{add:noop},showModal(){this.open=true},
+      append(...items){this.children.push(...items)},replaceChildren(){this.children=[]},scrollIntoView:noop});
+    const $=id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id)};
+    $('textSheet').hidden=true;
+    const rows=[{start:0,end:20,id:0,rig:{choice:'a'}},{start:20,end:40,id:1,rig:{choice:'b'}}];
+    const bus={mode:'manual',locked:true,frozen:true,key:true,ftb:true,fade:1,level:.5,direction:-1};
+    const ctx={window:hosted?{StageHost:{active:true}}:{},EventTarget:class{},performance:{now:()=>0},
+      $,el,clamp:(x,a,b)=>Math.max(a,Math.min(x,b)),fmt:String,print:(id,v)=>{$(id).textContent=v},press:noop,
+      rows,bus,FlyDesk:{reset:()=>resets.push('fly')},cancelDispatch:noop,dispatch:{},resetManualLayers:()=>resets.push('layers'),
+      busRig:new Map(),follow:noop,invalidate:noop,fields:[['atmosphere','',[]]],transitions:{},spatialChoices:[],
+      liveFieldKeys:[],track:{meta:{duration:40}},params:{has:()=>false},localStorage:{setItem:(k,v)=>storage.set(k,v)},
+      fill:noop,on:(id,fn)=>{$(id).onclick=fn},setupLinePanel:noop,switchSheet:noop,channels:[0,1],camLabel:String,
+      motionNames:{a:'A',b:'B'},motionLabel:()=>'',atShot:t=>t<20?0:1,playPause:()=>calls.push('play'),selectLineAt:noop};
+    const source=read('live-stage/score.js'),director=read('live-stage/director.js'),client=host('client.js');
+    const part=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i);assert.ok(i>=0&&j>i);return s.slice(i,j)};
+    const clock=hosted?part(client,'  const audio = new EventTarget();','  function pause()')+
+      '\nclock.time=3;clock.duration=40;':'const audio={currentTime:3}';
+    const api=vm.runInNewContext(clock+';\n'+part(director,'function release(){','function setManualLevel')+source+
+      '\nlet plan=rows;cueKey="score";function schedule(){return rows.map(r=>({...r,cueEdit:cuesByTime.get(r.start)}))}'+
+      '\ninitScore();setMacro(2);({now:()=>audio.currentTime,selected:()=>selectedShot,macro:()=>liveLook===macros[2]})',ctx);
+    return {$,bus,calls,resets,storage,api};
+  }
+  const s=setup(true),{bus,api}=s;
+  const check=()=>{
+    assert.equal(api.now(),3);assert.equal(api.macro(),true);assert.equal(bus.mode,'manual');
+    assert.equal(bus.locked,true);assert.equal(bus.frozen,true);assert.equal(bus.key,true);
+    assert.equal(bus.ftb,true);assert.equal(bus.fade,1);assert.equal(bus.level,.5);
+    assert.deepEqual(s.resets,[]);assert.deepEqual(s.calls,[]);
+  };
+  s.$('score').onclick();check();
+  s.$('shotList').children[1].onclick();assert.equal(api.selected(),1);check();
+  s.$('prevCue').onclick();assert.equal(api.selected(),0);check();
+  s.$('nextCue').onclick();assert.equal(api.selected(),1);check();
+  s.$('q-typeStyle').value='mark';s.$('saveCue').onclick();
+  assert.deepEqual(JSON.parse(s.storage.get('score')),[[20,{typeStyle:'mark'}]]);assert.equal(api.selected(),1);check();
+  s.$('removeCue').onclick();assert.deepEqual(JSON.parse(s.storage.get('score')),[]);check();
+  s.$('cueCurrent').onclick();assert.equal(api.selected(),0);check();
+  s.$('cuePlay').onclick();assert.deepEqual(s.calls,['play']);
+  const local=setup(false);local.$('score').onclick();assert.equal(local.api.macro(),true);
+  local.$('shotList').children[1].onclick();assert.equal(local.api.selected(),1);
+  assert.equal(local.api.now(),20.9);assert.equal(local.api.macro(),false);assert.equal(local.bus.mode,'auto');
+  assert.deepEqual(local.resets,['fly','layers']);
+});
 test('Standby waits for permission, fits once, allows explicit retry and keeps restore manual',async()=>{
   const c=await controller({initiallyAllowed:false,consent:true});
   c.pulse();await c.ready();assert.equal(c.counts().moves,0);
