@@ -145,18 +145,42 @@ function registerSetlistHandlers(io, socket, ctx) {
     }
   });
 
-  socket.on('session:reset', () => {
-    session.active = false;
-    session.startedAt = null;
-    session.source = null;
-    session.songs = [];
-    // 「重設直播」就是使用者可預期的清除入口；同步清除 setlist 真正依賴的持久化
-    // 播放進度，否則畫面雖然 songs=[]，已唱欄位仍會從 playedEntryIds 立刻長回來。
-    resetPlayedHistory(ctx);
-    log.info('直播 session 重設（已清除已唱進度）');
-    emitSetlist();
-    broadcastState();
-    persistState();
+  socket.on('session:reset', (payload, cb) => {
+    const ack = typeof payload === 'function' ? payload : cb;
+    try {
+      // 直播還在進行（面板已向 OBS／Twitch 確認）：只清歌單，開台時間照舊。收掉場次的話，之後唱的歌
+      // 時間點全是 0，而且 OBS 一重連就會被當成新的一場，把重設後才唱的歌再清一次。
+      const keepLive = payload?.keepLive === true && session.active && session.startedAt > 0;
+      if (!keepLive) {
+        session.active = false;
+        session.startedAt = null;
+        session.source = null;
+      }
+      session.songs = [];
+      // 「重設直播」就是使用者可預期的清除入口；同步清除 setlist 真正依賴的持久化
+      // 播放進度，否則畫面雖然 songs=[]，已唱欄位仍會從 playedEntryIds 立刻長回來。
+      resetPlayedHistory(ctx);
+      log.info(`直播 session 重設（已清除已唱進度${keepLive ? '，直播計時照舊' : ''}）`);
+      emitSetlist();
+      broadcastState();
+      persistState();
+      if (typeof ack === 'function') {
+        ack({
+          ok: true,
+          session: {
+            active: session.active,
+            startedAt: session.startedAt,
+            source: session.source,
+            songs: [...session.songs],
+          },
+        });
+      }
+    } catch (err) {
+      log.warn(`直播 session 重設失敗：${err && err.message ? err.message : err}`);
+      if (typeof ack === 'function') {
+        ack({ ok: false, error: (err && err.message) || 'SESSION_RESET_FAILED' });
+      }
+    }
   });
 
   // 已唱歌單單獨刪一筆——不用整場清空。常見情境：點錯歌被誤記進已唱、切歌太快連點兩次。

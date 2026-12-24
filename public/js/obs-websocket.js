@@ -435,6 +435,15 @@ const ObsWs = (() => {
     if (!state?.connected) SocketClient.send('session:observer-unknown');
   });
   ObsWs.on('stream', syncSessionWithStream);
+  // 開機時 OBS 可能比 Socket.io 先連上，初次 session:start / session:stop 會被丟棄；
+  // Socket 連線就緒後主動重查一次 OBS 推流狀態並補送，避免按鈕卡在舊場次狀態。
+  if (typeof SocketClient !== 'undefined' && typeof SocketClient.on === 'function') {
+    SocketClient.on('connection-change', (connected) => {
+      if (connected && ObsWs.isConnected()) {
+        ObsWs.refreshStreamStatus();
+      }
+    });
+  }
 
   connectBtn.addEventListener('click', () => {
     if (ObsWs.isConnected() || ObsWs.isReconnecting()) { ObsWs.disconnect(); return; }

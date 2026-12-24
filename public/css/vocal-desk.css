@@ -10,16 +10,16 @@
 #vx-draft-row > #vx-destination { width:auto; }
 #vx-routing .vx-switch, #vx-follow, #vx-song-hint { line-height:1.5; }
 #vocal-open[data-running] { color: var(--accent-ink); }
-#vocal-desk, #vx-edit, #vx-confirm, #vx-guide {
+#vocal-desk, #vx-edit, #vx-confirm, #vx-ask, #vx-guide {
   margin: auto; padding: 0; border: 1px solid var(--border-strong);
   background: var(--bg-surface); color: var(--text); border-radius: var(--r-lg);
   font-size: 13px; max-height: calc(100dvh - 32px); max-width: calc(100vw - 24px);
 }
 #vocal-desk[open] { width: 812px; display: flex; flex-direction: column; overflow: hidden; }
-#vocal-desk::backdrop, #vx-edit::backdrop, #vx-confirm::backdrop, #vx-guide::backdrop { background: rgb(0 0 0 / 55%); }
+#vocal-desk::backdrop, #vx-edit::backdrop, #vx-confirm::backdrop, #vx-ask::backdrop, #vx-guide::backdrop { background: rgb(0 0 0 / 55%); }
 #vocal-desk [hidden] { display: none !important; }
 .vx-scroll { overflow-y: auto; min-height: 0; }
-#vocal-desk h2, #vocal-desk h3, #vx-edit h3, #vx-confirm h3 { margin: 0; font-size: 13px; font-weight: 600; }
+#vocal-desk h2, #vocal-desk h3, #vx-edit h3, #vx-confirm h3, #vx-ask h3 { margin: 0; font-size: 13px; font-weight: 600; }
 #vocal-desk h2 { font-size: 16px; }
 .vx-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .vx-edge > :first-child { flex: 1; min-width: 0; }
@@ -56,10 +56,10 @@
 #vx-monitor summary { cursor:pointer; font-weight:600; }
 #vx-monitor .vx-row { margin-top: 10px; }
 #vx-edit form { display: grid; gap: 16px; padding: 20px; width: min(330px,88vw); }
-#vx-edit .vx-row, #vx-confirm .vx-row { justify-content: flex-end; }
-#vx-confirm form { display: grid; gap: 12px; padding: 20px; width: min(396px, 88vw); }
-#vx-confirm h3 { font-size: 16px; }
-#vx-confirm p, #vx-devices, #vx-exclusive-note { margin: 0; line-height: 1.65; overflow-wrap: anywhere; }
+#vx-edit .vx-row, #vx-confirm .vx-row, #vx-ask .vx-row { justify-content: flex-end; }
+#vx-confirm form, #vx-ask form { display: grid; gap: 12px; padding: 20px; width: min(396px, 88vw); }
+#vx-confirm h3, #vx-ask h3 { font-size: 16px; }
+#vx-confirm p, #vx-ask p, #vx-devices, #vx-exclusive-note { margin: 0; line-height: 1.65; overflow-wrap: anywhere; }
 #vx-confirm .sub, #vx-devices { font-size: 12px; color: var(--text-dim); }
 #vx-exclusive-note { margin-top: 6px; }
 #vocal-desk[data-exclusive] #vx-exclusive-note { color: var(--accent-ink); }

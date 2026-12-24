@@ -117,3 +117,30 @@ test('空白工作階段第一次收到 OBS 推流時，仍可先建立開台紀
   assert.equal(f.session.startedAt, NOW);
   assert.equal(f.session.source, 'obs');
 });
+
+test('直播中重設：開台時間照舊，之後唱的歌在 OBS 重連後仍保留', async () => {
+  for (const keepLive of [true, false]) {
+    const f = setup();
+    const replies = [];
+    f.actions.get('session:reset')({ keepLive }, (reply) => replies.push(reply));
+    assert.equal(replies[0].ok, true);
+    assert.equal(f.session.songs.length, 0);
+    assert.equal(f.playState.playedEntryIds.size, 0);
+    assert.equal(f.session.active, keepLive);
+    assert.equal(f.session.startedAt, keepLive ? began : null);
+    f.session.songs.push({ title: '重設後唱的', offset: 900000 });
+    await f.connect();
+    await f.respond({ outputActive: true, outputDuration: 900000 });
+    assert.equal(f.session.active, true);
+    assert.equal(f.session.startedAt, began);
+    // 沒有保留開台時間時，重連會被當成新的一場而清空並跳詢問；這正是要避免的情況。
+    assert.equal(f.session.songs.length, keepLive ? 1 : 0);
+    assert.equal(f.serverEvents.includes('session:new-start'), !keepLive);
+  }
+});
+
+test('沒有進行中的場次時，保留直播的要求不會憑空開台', () => {
+  const f = setup(false);
+  f.actions.get('session:reset')({ keepLive: true });
+  assert.deepEqual({ ...f.session }, { active: false, startedAt: null, source: null, songs: [] });
+});

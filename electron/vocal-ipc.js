@@ -10,8 +10,8 @@ const { createObsInstaller, hasObsKit } = require('./obs-plugin-installer');
 // command envelope (v/id/cmd), settings file, IPC channel or program output.
 const fields = new Map(Object.entries({
   obs_guide: [], reveal_obs_plugin: [], install_obs_plugin: [], obs_target: [],
-  check_obs_scene: [], restore_obs_scene: ['target'],
-  setup_obs_scene: ['target','input','backup','exclusive'],
+  check_obs_scene: [], restore_obs_scene: ['target','allowLive'],
+  setup_obs_scene: ['target','input','backup','exclusive','allowLive','createMic'],
   open: [], shutdown: [], list_devices: [], start: [], stop: [],
   select_devices: ['input', 'inputChannel', 'output'], confirm_unmute: ['generation'],
   mute: ['muted'], bridge_arm: [], bridge_disarm: [], bridge_status: [],
@@ -56,6 +56,7 @@ function validArgs(cmd, args) {
   const allowed = fields.get(cmd);
   if (!allowed || !args || typeof args !== 'object' || Array.isArray(args)
       || Object.keys(args).some(key => !allowed.includes(key))) return false;
+  if (['allowLive','createMic'].some(key => Object.hasOwn(args,key) && typeof args[key] !== 'boolean')) return false;
   if (cmd === 'select_devices' && (typeof args.input !== 'string' || !args.input)) return false;
   if (cmd === 'select_monitor' && (typeof args.output !== 'string' || args.output.startsWith('obs-bridge:'))) return false;
   if (cmd === 'start_preview' && Object.hasOwn(args,'retain') &&
@@ -284,7 +285,7 @@ function createVocalHost({
       const restore = cmd === 'restore_obs_scene';
       if (restore && (typeof args.target !== 'string' || !args.target || args.target.length > 4096))
         return Promise.resolve(fail('bad_request','請重新讀取要還原的場景。'));
-      return setup(restore ? {kind:'restore',target:args.target} : {kind:'check'}).then(result => ({ok:true,result}));
+      return setup(restore ? {kind:'restore',target:args.target,allowLive:args.allowLive} : {kind:'check'}).then(result => ({ok:true,result}));
     }
     if (cmd === 'obs_target' || cmd === 'setup_obs_scene') {
       if (platform !== 'win32') return Promise.resolve(fail('unsupported'));

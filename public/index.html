@@ -5324,7 +5324,7 @@
   </div>
 
   <!-- ═══ Modal：直播中的程式內確認（danger-confirm.js；可要求輸入或一般確認）═══ -->
-  <div id="danger-confirm-modal" class="modal danger-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="danger-confirm-title" aria-describedby="danger-confirm-summary danger-confirm-impact" hidden>
+  <dialog id="danger-confirm-modal" class="modal danger-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="danger-confirm-title" aria-describedby="danger-confirm-summary danger-confirm-impact" hidden>
     <div class="modal-card" role="document">
       <div class="modal-head danger-confirm-head"><h3 id="danger-confirm-title">確認此操作</h3></div>
       <div class="modal-body">
@@ -5342,7 +5342,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <div id="app-toast" class="toast"></div>
 
@@ -5768,6 +5768,7 @@
         <summary data-i18n="vocal.ui.issues">無法送出、沒聲音、重複收音或移除外掛</summary>
         <p data-i18n="vocal.ui.fix">到「聲嶼人聲 → 屬性」按「重新整理狀態」，核對頻道與取樣率。確認已啟動引擎，並讓 OBS 和聲嶼使用相同的執行權限。聲嶼人聲或備援麥克風被靜音時，兩路都可能無聲。若已鎖定備援，確認引擎穩定後按「重新啟用自動切換」。</p>
         <p data-i18n="vocal.ui.remove">用聲嶼監聽時，請在 OBS 關閉人聲的音訊監聽。移除外掛前先刪除「聲嶼人聲」來源，確認原麥克風的音軌已還原。</p>
+        <p data-i18n="vocal.ui.rescue">外掛被停用、刪除，或更新 OBS 後載不進來時，原麥克風可能沒有聲音。請在 OBS「編輯 → 進階音訊屬性」找到原麥克風，把音軌勾回來（通常是 1）。</p>
       </details>
     </div>
   </dialog>
@@ -5778,6 +5779,13 @@
       <p id="vx-confirm-note" data-i18n="vocal.ui.warning">其他程式在這副耳機上會暫時無聲，你只能聽到聲嶼的音樂和監聽人聲。建議必要時再開啟。</p>
       <p class="sub" data-i18n="vocal.ui.safe">請戴上耳機、調低音量，並先讓 OBS 等程式釋放麥克風。停止獨佔後，部分程式可能需要重新播放。</p>
       <div class="vx-row"><button type="submit" class="btn btn-ghost" value="cancel" autofocus data-i18n="vocal.ui.cancel">取消</button><button type="submit" class="btn btn-primary" value="ok" id="vx-confirm-ok" data-i18n="vocal.ui.enable">開啟獨佔監聽</button></div>
+    </form>
+  </dialog>
+  <dialog id="vx-ask" data-i18n-skip aria-labelledby="vx-ask-title" aria-describedby="vx-ask-note">
+    <form method="dialog">
+      <h3 id="vx-ask-title"></h3>
+      <p id="vx-ask-note"></p>
+      <div class="vx-row"><button type="submit" class="btn btn-ghost" value="no" id="vx-ask-no" autofocus></button><button type="submit" class="btn btn-primary" value="yes" id="vx-ask-yes"></button></div>
     </form>
   </dialog>
   <dialog id="vx-edit" data-i18n-skip aria-labelledby="vx-edit-title">

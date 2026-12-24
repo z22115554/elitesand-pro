@@ -79,6 +79,10 @@ bool FxHost::busy() const noexcept {
 
 bool FxHost::swap(std::unique_ptr<FxBundle>& bundle, bool audioRunning) {
   if (!bundle) return false;
+  if (audioRunning) {
+    collect();
+    if (busy()) return false;  // 退件留待重試，不配置這次用不到的效果鏈緩衝。
+  }
   if (hasSpec_ && !bundle->prepared) prepareBundle(*bundle);
   if (!audioRunning) {
     settle();
@@ -97,8 +101,6 @@ bool FxHost::swap(std::unique_ptr<FxBundle>& bundle, bool audioRunning) {
     swaps_.fetch_add(1);
     return true;
   }
-  collect();
-  if (busy()) return false;
   if (!bundle->prepared) return false;  // 還沒有格式：不能交給音訊端
   FxBundle* nb = bundle.get();
   nb->chain.reset();

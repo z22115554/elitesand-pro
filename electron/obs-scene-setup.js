@@ -6,6 +6,8 @@ const fs = require('node:fs/promises');
 const net = require('node:net');
 const prefix = '\\\\.\\pipe\\';
 const pattern = /^Elitesand-Vocal-Setup-v1-\d+$/;
+const outputKinds = ['stream','record','replay','virtualcam'];
+const running = info => Array.isArray(info.outputs) ? outputKinds.filter(kind => info.outputs.includes(kind)) : [];
 
 function request(name, data) {
   return new Promise((resolve, reject) => {
@@ -38,36 +40,40 @@ function createObsSetup(channel, { list = () => fs.readdir(prefix), send = reque
     const checking = selection?.kind === 'check';
     if (pending) return {code:'busy'};
     if (!checking) pending = true;
+    let sent = false;
     try {
       const names = (await list()).filter(name => pattern.test(name));
       if (names.length !== 1) return { code:names.length ? 'multiple' : 'offline' };
       const [name] = names;
-      const info = await send(name, checking ? {action:'check', channel} : {action:'inspect'});
+      const info = await send(name, selection ? {action:'check', channel} : {action:'inspect'});
       const {code, scene, id} = info;
-      if (checking && code === 'changed') return {code:'outdated'};
+      if (selection && code === 'changed') return {code:'outdated'};
       if (code !== 'ready') return {code};
       if (!scene || !id || typeof scene !== 'string' || typeof id !== 'string') return {code:'offline'};
       const target = JSON.stringify([name,id,scene]);
+      // An older plugin ignores allowLive and createMic, so it must be updated before any write.
+      if (selection && (info.api !== 2 || typeof info.live !== 'boolean' || !Number.isInteger(info.rate) ||
+          typeof info.bridge !== 'string')) return {code:'outdated'};
       if (checking) {
-        if (typeof info.live !== 'boolean' || !Number.isInteger(info.rate) || typeof info.bridge !== 'string')
-          return {code:'outdated'};
         const {live,rate,streamTrack,bridge,trackOk,duplicate,backup,backupLevelDb,backupDevice,canRestore} = info;
-        return {code,scene,target,live,rate,streamTrack,bridge,trackOk:trackOk===true,duplicate:duplicate===true,
+        return {code,scene,target,live,outputs:running(info),rate,streamTrack,bridge,trackOk:trackOk===true,duplicate:duplicate===true,
           backup,backupLevelDb,backupGaps:info.backupGaps,backupDevice:typeof backupDevice === 'string' && backupDevice ? 'wasapi:'+backupDevice : '',
-          canRestore:!live && canRestore===true};
+          canRestore:canRestore===true};
       }
       if (!selection) return {code,scene,target};
       if (target !== selection.target) return {code:'changed'};
-      if (selection.kind === 'restore') {
-        const restored = await send(name, {action:'restore',id,scene,channel});
-        return {code:restored.code};
-      }
+      // The plugin has the last word: it re-reads the outputs right before writing and
+      // answers 'live' or 'need_mic' without touching anything until the user has agreed.
+      const allowLive = selection.allowLive === true;
       const {input,backup,exclusive} = selection;
-      const result = await send(name, {action:'setup',id,scene,channel,exclusive,
-        input:input.slice(7), backup:backup.slice(7)});
-      return {code:result.code};
+      sent = true;
+      const result = await send(name, selection.kind === 'restore'
+        ? {action:'restore',id,scene,channel,allowLive}
+        : {action:'setup',id,scene,channel,exclusive,allowLive,createMic:selection.createMic === true,
+          input:input.slice(7), backup:backup.slice(7)});
+      return result.code === 'live' ? {code:'live',outputs:running(result),silent:result.silent === true} : {code:result.code};
     } catch {
-      return {code:selection && !checking ? 'uncertain' : 'offline'};
+      return {code:sent ? 'uncertain' : 'offline'};
     } finally { if (!checking) pending = false; }
   }
   return perform;

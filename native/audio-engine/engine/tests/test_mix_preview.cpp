@@ -2,6 +2,8 @@
 #include "mix_preview.h"
 #include "device_sim.h"
 #include "engine.h"
+#include "fx_state.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -12,6 +14,55 @@
 
 using namespace es::engine;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#x); return 1; } } while(false)
+
+// Compare the public A/B audition to the actual programme path without opening
+// endpoints. Peak and RMS are measured over whole 1 kHz cycles after startup;
+// realtime path lookahead and offline latency compensation need not be in phase.
+static int auditionMatchesProgram(int trim, int preMs, double& level) {
+  auto program=std::make_unique<VocalEngine>();
+  CHECK(program->configureDuplexProgram({48000,1,144},{48000,2,144}));
+  program->setGateFlag(kGateSafety,false);
+  FxState fx;
+  fx.attachProgram(program.get(),[]{return false;});
+  const std::string profile=std::string(R"({"format":"elitesand-vocal-chain","version":1,"name":"same PCM","chain":[{"type":"limiter","ceilingDb":-1,"releaseMs":80,"inputGainDb":)")+
+      std::to_string(trim)+R"(,"preLookaheadMs":)"+std::to_string(preMs)+"}]}";
+  std::string error;std::vector<std::string> warnings;
+  CHECK(fx.applyPresetText(profile,"probe",error,warnings));
+  MixPreview preview;
+  CHECK(preview.recordDry(48000,1));
+  std::array<float,144> mic{};
+  for(int j=0;j<144;++j) mic[j]=.3f*std::sin(2.0f*3.14159265f*(j%48)/48.0f);
+  for(int j=0;j<1667;++j) preview.capture(mic.data(),144,1,mic.data());
+  preview.service(true);
+  CHECK(preview.hasTake() && preview.replay(48000,profile,0));
+  for(int j=0;j<5000 && !preview.replaying() && !preview.available();++j){
+    preview.service(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  CHECK(preview.replaying());
+  double programSq=0,previewSq=0,programPeak=0,previewPeak=0;int samples=0;
+  for(int block=0;block<600;++block){
+    std::array<float,288> out{},phones{};
+    CHECK(program->onDuplex(mic.data(),1,out.data(),2,144));
+    preview.play(phones.data(),144,2,.25f);preview.service(true);
+    if(block<400) continue;
+    for(std::size_t i=0;i<out.size();++i){
+      CHECK(std::isfinite(out[i]) && std::isfinite(phones[i]) && std::abs(phones[i])<=.25001f);
+      // The preview's intentional quarter-level headphone mix is not a DSP mismatch.
+      const double a=out[i], b=4.0*phones[i];
+      programSq+=a*a;previewSq+=b*b;
+      programPeak=std::max(programPeak,std::abs(a));previewPeak=std::max(previewPeak,std::abs(b));
+      ++samples;
+    }
+  }
+  CHECK(samples>0 && programSq>0 && previewSq>0 && programPeak>0 && previewPeak>0);
+  const double rmsDb=10.0*std::log10(previewSq/programSq), peakDb=20.0*std::log10(previewPeak/programPeak);
+  std::printf("audition trim=%d dB pre=%d ms: programme peak=%.6f rms=%.6f; preview x4 peak=%.6f rms=%.6f; difference peak=%+.3f RMS=%+.3f dB\n",
+      trim,preMs,programPeak,std::sqrt(programSq/samples),previewPeak,std::sqrt(previewSq/samples),peakDb,rmsDb);
+  level=10.0*std::log10(programSq/samples);
+  CHECK(std::abs(rmsDb)<.15 && std::abs(peakDb)<.15);
+  return 0;
+}
 
 int main() {
   MixPreview p;
@@ -272,5 +323,14 @@ int main() {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   CHECK(!p.hasTake() && !p.standalone() && !p.looping() && state()=="failed");
+  int mismatch=0;
+  double normal=0,edge=0,plain=0,capped=0;
+  mismatch+=auditionMatchesProgram(6,5,normal);   // normal input compensation
+  mismatch+=auditionMatchesProgram(12,5,edge);    // exact safety-ceiling boundary
+  mismatch+=auditionMatchesProgram(20,0,plain);   // shared +12 dB final cap, no pre-limiter
+  mismatch+=auditionMatchesProgram(20,5,capped);  // pre-limiter uses the same cap
+  // Asking for more makeup must never turn the programme down.
+  CHECK(edge>=normal-.15 && capped>=edge-.15 && std::abs(capped-plain)<.15);
+  CHECK(mismatch==0);
   std::puts("PASS mix, A/B, loop, retune, stop, playback loss, SRC, direct monitor and program isolation");
 }

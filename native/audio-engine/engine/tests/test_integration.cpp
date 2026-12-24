@@ -512,6 +512,39 @@ TEST(dry_monitor_skips_effects_without_changing_program_or_replaying_tails) {
   CHECK(d.mon.engine().monitorFxIdle() && d.mtap.maxAbs == 0.0);
 }
 
+TEST(busy_live_fx_swap_leaves_rejected_bundle_unprepared_until_retry) {
+  FxHost host;
+  host.prepare({48000, 480, 2});
+  const auto preset = es::dsp::loadPresetFromString(builtinPresets().back().text);
+  CHECK(preset.ok);
+  std::string error;
+  auto first = FxHost::build(preset.preset, false, &error);
+  CHECK(first && host.swap(first, false));
+  auto second = FxHost::build(preset.preset, false, &error);
+  CHECK(second && host.swap(second, true));
+  float left[480]{}, right[480]{};
+  float* io[] = {left, right};
+  int rejected = 0, preparedOnReject = 0;
+  std::unique_ptr<FxBundle> retry;
+  for (int i = 0; i < 12; ++i) {
+    retry = FxHost::build(preset.preset, false, &error);
+    auto* id = retry.get();
+    CHECK(id && !id->prepared);
+    CHECK(!host.swap(retry, true) && retry.get() == id);
+    ++rejected;
+    if (retry->prepared) ++preparedOnReject;
+    host.process(io, 2, 480, nullptr);
+  }
+  for (int i = 0; i < 32; ++i) host.process(io, 2, 480, nullptr);
+  auto* last = retry.get();
+  CHECK(host.swap(retry, true) && !retry && host.current() == last && last->prepared);
+  for (int i = 0; i < 32; ++i) host.process(io, 2, 480, nullptr);
+  host.collect();
+  CHECK(!host.busy());
+  CHECK_MSG(rejected == 12 && preparedOnReject == 0,
+            "prepared %d of %d rejected live bundles", preparedOnReject, rejected);
+}
+
 TEST(dry_monitor_accepts_pending_and_mid_fade_chain_swaps) {
   FxHost host;
   host.prepare({48000, 480, 1});

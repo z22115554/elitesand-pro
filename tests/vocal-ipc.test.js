@@ -183,12 +183,16 @@ test('scene setup checks the OBS instance, program scene and device pair before 
   const pipe = 'Elitesand-Vocal-Setup-v1-77';
   const names = ['ignored',pipe];
   const writes = [];
-  let scene = {code:'ready',id:'scene-1',scene:'直播'};
+  let needMic = false;
+  let scene = {code:'ready',api:2,id:'scene-1',scene:'直播',live:false,rate:48000,bridge:'missing'};
   const makeSetup = channel => createObsSetup(channel,{
     list:async()=>names,
     send:async(name,body)=>{
       assert.equal(name,pipe);
-      if (body.action === 'inspect') return scene;
+      if (body.action === 'inspect' || body.action === 'check') return scene;
+      // The plugin refuses without touching OBS until each question was answered.
+      if (needMic && !body.createMic) return {code:'need_mic'};
+      if (scene.live && !body.allowLive) return {code:'live',outputs:['stream','unknown']};
       writes.push(body);
       return {code:'linked'};
     }
@@ -211,14 +215,31 @@ test('scene setup checks the OBS instance, program scene and device pair before 
   names.pop();
   scene = {...scene,id:'scene-2'};
   assert.equal((await perform(request)).result.code,'changed');
-  scene = {...scene,code:'live'};
-  assert.equal((await perform(request)).result.code,'live');
-  scene = {...scene,code:'ready'};
-  assert.equal(writes.length,0);
   request.target=(await get()).target;
+  // Streaming started after the panel last looked: nothing is written until the user agrees.
+  scene = {...scene,live:true};
+  assert.deepEqual((await perform(request)).result,{code:'live',outputs:['stream'],silent:false});
+  needMic = true;
+  assert.equal((await perform({...request,allowLive:true})).result.code,'need_mic');
+  assert.equal((await perform({...request,createMic:true})).result.code,'live');
+  for (const flag of ['allowLive','createMic']) for (const value of ['true',1,null])
+    assert.equal((await perform({...request,[flag]:value})).error.code,'bad_request');
+  // An older plugin would add a mic silently or refuse forever. Update it first.
+  for (const old of [{api:undefined},{api:1},{live:'false'},{rate:undefined},{bridge:null}]) {
+    const kept = scene;
+    scene = {...scene,...old};
+    assert.equal((await perform({...request,allowLive:true,createMic:true})).result.code,'outdated');
+    scene = kept;
+  }
+  assert.equal(writes.length,0);
+  assert.equal((await perform({...request,allowLive:true,createMic:true})).result.code,'linked');
+  assert.deepEqual(writes.pop(),{action:'setup',id:'scene-2',scene:'直播',channel:'rehearsal',
+    input:'mic',backup:'mic',exclusive:false,allowLive:true,createMic:true});
+  scene = {...scene,live:false};
+  needMic = false;
   assert.equal((await perform(request)).result.code,'linked');
   assert.deepEqual(writes[0],{action:'setup',id:'scene-2',scene:'直播',channel:'rehearsal',
-    input:'mic',backup:'mic',exclusive:false});
+    input:'mic',backup:'mic',exclusive:false,allowLive:false,createMic:false});
   assert.equal((await perform({...request,exclusive:true,backup:inputs[1].id})).result.code,'linked');
   assert.equal(writes[1].backup,'spare');
   assert.equal((await perform({...request,backup:''})).error.code,'bad_request');
@@ -237,26 +258,32 @@ test('scene setup checks the OBS instance, program scene and device pair before 
 test('preflight is read-only and undo checks the instance, scene and live state again', async () => {
   const {createObsSetup} = require('../electron/obs-scene-setup');
   const names=['Elitesand-Vocal-Setup-v1-17'];
-  const scene={code:'ready',id:'abc',scene:'試播',bridge:'ok',rate:48000,streamTrack:1,live:true,
+  const scene={code:'ready',api:2,id:'abc',scene:'試播',bridge:'ok',rate:48000,streamTrack:1,live:true,outputs:['record'],
     backup:'silent',backupDevice:'endpoint',canRestore:true,trackOk:true};
   const writes=[];
   const {host,instances}=fixture({channel:'qa',makeSetup:channel=>createObsSetup(channel,{
     list:async()=>names,
     send:async(name,body)=>{
       if(body.action==='check') { assert.equal(body.channel,'qa'); return scene; }
-      if(body.action==='inspect') return scene.live ? {code:'live'} : scene;
+      if(body.action==='inspect') return scene;
+      if(scene.live && !body.allowLive) return {code:'live',outputs:scene.outputs,silent:true};
       writes.push(body);
       return {code:'restored'};
     }
   })});
   const check=async()=>(await host.invoke('check_obs_scene')).result;
   const preview=await check();
-  assert.equal(preview.canRestore,false);
+  assert.equal(preview.canRestore,true);
+  assert.deepEqual(preview.outputs,['record']);
   assert.equal(preview.backupDevice,'wasapi:endpoint');
-  const undo=async()=>(await host.invoke('restore_obs_scene',{target:preview.target})).result.code;
+  const undo=async extra=>(await host.invoke('restore_obs_scene',{target:preview.target,...extra})).result.code;
   assert.equal(await undo(),'live');
+  assert.equal(await undo({allowLive:false}),'live');
+  assert.equal((await host.invoke('restore_obs_scene',{target:preview.target})).result.silent,true);
+  assert.equal(writes.length,0);
+  assert.equal(await undo({allowLive:true}),'restored');
+  assert.deepEqual(writes.pop(),{action:'restore',id:'abc',scene:'試播',channel:'qa',allowLive:true});
   scene.live=false;
-  assert.equal((await check()).canRestore,true);
   names[0]='Elitesand-Vocal-Setup-v1-51';
   assert.equal(await undo(),'changed');
   names[0]='Elitesand-Vocal-Setup-v1-17';
@@ -265,15 +292,36 @@ test('preflight is read-only and undo checks the instance, scene and live state 
   scene.id='abc';
   assert.equal(writes.length,0);
   assert.equal(await undo(),'restored');
-  assert.deepEqual(writes,[{action:'restore',id:'abc',scene:'試播',channel:'qa'}]);
+  assert.deepEqual(writes,[{action:'restore',id:'abc',scene:'試播',channel:'qa',allowLive:false}]);
   scene.code='changed';
   assert.equal((await check()).code,'outdated');
   assert.equal(instances.length,0);
+  assert.equal((await host.invoke('restore_obs_scene',{target:preview.target,allowLive:'yes'})).error.code,'bad_request');
+  assert.equal((await host.invoke('restore_obs_scene',{target:preview.target,createMic:true})).error.code,'bad_request');
   for (const target of ['',null,{},'x'.repeat(4097)])
     assert.equal((await host.invoke('restore_obs_scene',{target})).error.code,'bad_request');
   assert.equal((await host.invoke('check_obs_scene',{kind:'restore'})).error.code,'bad_request');
   assert.equal((await fixture({platform:'darwin'}).host.invoke('check_obs_scene')).error.code,'unsupported');
   await host.close();
+});
+
+test('a lost reply is uncertain only when a write was actually sent', async () => {
+  const {createObsSetup} = require('../electron/obs-scene-setup');
+  const ready={code:'ready',api:2,id:'a',scene:'s',live:false,rate:48000,bridge:'missing'};
+  let failOn='';
+  const perform=createObsSetup('qa',{list:async()=>['Elitesand-Vocal-Setup-v1-9'],send:async(_,body)=>{
+    if(body.action===failOn) throw new Error();
+    return ready;
+  }});
+  const {target}=await perform({kind:'check'});
+  const setup={target,input:'wasapi:m',backup:'wasapi:m',exclusive:false};
+  failOn='check';
+  assert.equal((await perform(setup)).code,'offline');
+  assert.equal((await perform({kind:'restore',target})).code,'offline');
+  failOn='setup';
+  assert.equal((await perform(setup)).code,'uncertain');
+  failOn='restore';
+  assert.equal((await perform({kind:'restore',target})).code,'uncertain');
 });
 
 test('preload exposes only the fixed vocal channel in the main frame', async () => {

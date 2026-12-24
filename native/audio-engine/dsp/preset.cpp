@@ -378,7 +378,8 @@ EffectSpec preLimiter(const EffectSpec& finalLimiter) {
     pre.limiterConfig.truePeak = true;
     pre.limiter.enabled = true;
     // 只調整前級門檻。切換延遲或整鏈旁通時保留末端的原有補償增益。
-    pre.limiter.ceilingDb = clampv(pre.limiter.ceilingDb - pre.limiter.inputGainDb, -24.0f, 0.0f);
+    // 末端安全限幅最多只補 +12 dB（engine.cpp）。門檻用同一個上限，否則補償調過 12 之後直播反而變小聲。
+    pre.limiter.ceilingDb = clampv(pre.limiter.ceilingDb - std::min(pre.limiter.inputGainDb, 12.0f), -24.0f, 0.0f);
     pre.limiter.inputGainDb = 0.0f;
     return pre;
 }

@@ -1717,10 +1717,12 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
    frameless title bar so their buttons never become visually unreachable. */
 .danger-confirm-modal,
 .electron-close-modal { z-index: 800; }
+dialog.danger-confirm-modal,
 dialog.electron-close-modal {
   box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none;
   margin: 0; border: 0; color: var(--text);
 }
+dialog.danger-confirm-modal::backdrop,
 .electron-close-modal::backdrop { background: transparent; }
 .electron-close-modal .modal-card { max-width: 450px; }
 .electron-close-modal-head { border-bottom-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }

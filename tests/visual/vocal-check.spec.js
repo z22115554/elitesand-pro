@@ -20,11 +20,18 @@ test.beforeEach(async ({page})=>{
         case 'list_devices': return ok({inputs:[{id:'wasapi:mic',name:'主麥克風'},{id:'wasapi:spare',name:'備用麥克風'}],
           outputs:[{id:'wasapi:phones',name:'耳機',isDefault:true}]});
         case 'obs_guide': return ok({channel:'fixture',pluginState:'installed'});
-        case 'check_obs_scene': return ok({code:'ready',scene:'測試',target:'scene-1',live:false,rate:48000,
+        case 'check_obs_scene': return ok({code:'ready',scene:'測試',target:'scene-1',live:!!f.outputs?.length,outputs:f.outputs||[],rate:48000,
           bridge:f.source?'ok':'missing',trackOk:f.source,streamTrack:1,backup:f.backup?'signal':'none',
           backupLevelDb:-20,backupDevice:f.backup,canRestore:f.source});
-        case 'setup_obs_scene': f.source=true; f.backup=args.backup; return ok({code:'linked'});
-        case 'restore_obs_scene': f.source=false; f.backup=''; return ok({code:'restored'});
+        case 'setup_obs_scene':
+          (f.requests ||= []).push(args);
+          if (f.noMic && !args.createMic) return ok({code:'need_mic'});
+          if (f.outputs?.length && !args.allowLive) return ok({code:'live',outputs:f.outputs});
+          f.source=true; f.backup=args.backup; return ok({code:args.createMic?'created':'linked'});
+        case 'restore_obs_scene':
+          (f.requests ||= []).push(args);
+          if (f.outputs?.length && !args.allowLive) return ok({code:'live',outputs:f.outputs,silent:!!f.noMic});
+          f.source=false; f.backup=''; return ok({code:'restored'});
         case 'start': return f.fail?{ok:false,error:{code:'device_error'}}:ok();
         case 'bridge_arm': f.armed=true; break;
         case 'bridge_disarm': case 'shutdown': f.armed=false; break;
@@ -72,6 +79,61 @@ test('opening another wiring guide never switches the live mix; undo stays guard
   await q('guide').screenshot({path:test.info().outputPath('restore.png')});
   await q('guide-close').click();
   await expect(q('notice')).toContainText('已還原 OBS 接線');
+});
+
+test('while OBS is live, wiring and undo each ask once more and cancelling writes nothing',async ({page})=>{
+  const q=id=>page.locator('#vx-'+id);
+  await page.evaluate(()=>Object.assign(window.fixture,{source:false,backup:'',outputs:['stream','record']}));
+  await q('how').click();
+  await expect(q('wire-note')).toContainText('變更前會再確認一次');
+  await q('wire').click();
+  await expect(q('ask-title')).toHaveText('OBS 正在直播、錄影，確定要變更嗎？');
+  await expect(q('ask-no')).toBeFocused();
+  await page.screenshot({path:test.info().outputPath('live-ask.png')});
+  await page.keyboard.press('Escape');
+  await expect(q('ask')).toBeHidden();
+  await expect(q('guide')).toBeVisible();
+  await expect(q('wire-note')).toContainText('OBS 沒有變更');
+  expect(await page.evaluate(()=>window.fixture.source)).toBe(false);
+  await q('wire').click();
+  await q('ask-yes').click();
+  await expect(q('wire-note')).toContainText('已接好');
+  await q('restore').click();
+  await expect(q('ask-note')).toContainText('還原麥克風音軌');
+  await page.screenshot({path:test.info().outputPath('live-undo.png')});
+  await q('ask-no').click();
+  expect(await page.evaluate(()=>window.fixture.source)).toBe(true);
+  await q('restore').click();
+  await q('ask-yes').click();
+  await expect(q('wire-note')).toContainText('接線已還原');
+  expect(await page.evaluate(()=>window.fixture.requests.filter(r=>r.allowLive).length)).toBe(2);
+});
+
+test('without a usable backup mic the user chooses who adds it',async ({page})=>{
+  const q=id=>page.locator('#vx-'+id);
+  await page.evaluate(()=>Object.assign(window.fixture,{source:false,backup:'',noMic:true,outputs:['stream']}));
+  await q('how').click();
+  await q('wire').click();
+  await expect(q('ask-title')).toHaveText('OBS 裡沒有可用的備援麥克風');
+  await expect(q('ask-note')).toContainText('主麥克風');
+  await page.screenshot({path:test.info().outputPath('mic-ask.png')});
+  await q('ask-no').click();
+  await expect(q('wire-note')).toContainText('音訊輸入擷取');
+  await page.screenshot({path:test.info().outputPath('mic-self.png')});
+  expect(await page.evaluate(()=>window.fixture.requests)).toHaveLength(1);
+  await q('wire').click();
+  await q('ask-yes').click();
+  await expect(q('ask-title')).toContainText('正在直播');
+  expect(await page.evaluate(()=>window.fixture.source)).toBe(false);
+  await q('ask-yes').click();
+  await expect(q('wire-note')).toContainText('已新增專用備援麥克風');
+  expect(await page.evaluate(()=>window.fixture.requests.at(-1))).toMatchObject({createMic:true,allowLive:true});
+  // Undo would take away the only mic. Say so instead of promising a short gap.
+  await q('restore').click();
+  await expect(q('ask-note')).toContainText('直播會沒有人聲');
+  await page.screenshot({path:test.info().outputPath('undo-silent.png')});
+  await q('ask-no').click();
+  expect(await page.evaluate(()=>window.fixture.source)).toBe(true);
 });
 
 test('an exclusive setup survives reopening without starting a device or reverting its backup check',async ({page})=>{

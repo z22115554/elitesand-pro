@@ -44,6 +44,20 @@
     modal.classList.remove('is-neutral');
   }
 
+  function showModalDialog() {
+    modal.hidden = false;
+    if (typeof modal.showModal === 'function' && !modal.open) {
+      try { modal.showModal(); } catch (_) { /* 測試替身或已開啟時沿用 hidden = false */ }
+    }
+  }
+
+  function closeModalDialog() {
+    if (typeof modal.close === 'function' && modal.open) {
+      try { modal.close(); } catch (_) { /* 靜默 */ }
+    }
+    modal.hidden = true;
+  }
+
   function openEntry(entry) {
     pending = entry;
     requiresPhrase = entry.requirePhrase;
@@ -58,14 +72,16 @@
     input.placeholder = requiresPhrase ? t('common.enterPhrase', { phrase: expectedPhrase }) : '';
     submit.textContent = tr(String(entry.confirmLabel || (requiresPhrase ? expectedPhrase : '確認')));
     submit.disabled = requiresPhrase;
-    if (entry.isChoose) {
+    if (entry.isChoose && alternate) {
       alternate.textContent = tr(String(entry.alternateLabel || ''));
       alternate.hidden = !entry.alternateLabel;
+    }
+    if (warning) {
       const text = entry.warning ? tr(String(entry.warning)) : '';
       warning.textContent = text;
       warning.hidden = !text;
     }
-    modal.hidden = false;
+    showModalDialog();
     requestAnimationFrame(() => {
       if (pending !== entry) return;
       if (entry.isChoose && entry.focusAlternate && entry.alternateLabel) {
@@ -96,7 +112,7 @@
     if (next) {
       openEntry(next);
     } else {
-      modal.hidden = true;
+      closeModalDialog();
       const focusTarget = previousFocus;
       previousFocus = null;
       if (focusTarget && document.contains(focusTarget)) focusTarget.focus();
@@ -216,6 +232,11 @@
   });
   if (modal) modal.addEventListener('click', (event) => {
     if (event.target === modal) close(false);
+  });
+  if (modal) modal.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    if (!pending || isPhraseCompositionOrRepeat(event)) return;
+    close(false);
   });
   document.addEventListener('keydown', (event) => {
     if (!pending || event.key !== 'Escape' || isPhraseCompositionOrRepeat(event)) return;

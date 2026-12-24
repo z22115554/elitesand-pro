@@ -1520,7 +1520,8 @@
     get outdated() { return vx('obs.update', '請先關閉 OBS，再安裝新版外掛。'); },
     get offline() { return vx('obs.launch', '請開啟已安裝外掛的 OBS，再讀取場景。'); },
     get multiple() { return vx('obs.closeOthers', '開啟了多個支援接線的 OBS，請只保留一個再試。'); },
-    get live() { return vx('obs.stopOutputs', '請先停止直播、錄影、重播緩衝和虛擬攝影機，再設定來源。'); },
+    get live() { return vx('obs.notChanged', '已取消，OBS 沒有變更。'); },
+    get need_mic() { return vx('obs.addMic', '請在 OBS「來源 → ＋ → 音訊輸入擷取」加入這支麥克風並解除靜音，再按一次「設定來源與備援」。'); },
     get no_scene() { return vx('obs.pickScene', '請先在 OBS 選好直播場景。'); },
     get changed() { return vx('obs.recheck', '請按「重新檢查」確認新場景。'); },
     get occupied() { return vx('obs.occupied', 'OBS 正占用主麥克風，獨佔模式需先釋放它。靜音無法釋放裝置。'); },
@@ -1591,14 +1592,14 @@
   function canSetUp(info) {
     // An unbound manual source may accept a new backup. A previous automatic
     // setup must first be undone, so its original receipt isn't overwritten.
-    return info?.code === 'ready' && !info.live && (info.bridge === 'missing' ||
+    return info?.code === 'ready' && (info.bridge === 'missing' ||
       (info.bridge === 'ok' && info.backup === 'none' && !info.canRestore));
   }
   function renderSetup() {
     const {stopping} = paintChecks();
     const mode = exclusiveGuide(), mic = el('mic'), ready = target?.code === 'ready';
     const solo = mode && spare.value === 'none';
-    const done = ['created','linked','already','solo','restored'].includes(note);
+    const done = ['created','linked','already','solo','restored','live'].includes(note);
     const show = ready || installed || ['live','multiple','changed'].includes(target?.code);
     el('wiring').hidden = !show;
     el('plugin-row').hidden = ready || target?.code === 'unsupported' || (show && !installed);
@@ -1606,7 +1607,7 @@
     el('recheck').disabled = wiring || installing;
     el('scene').textContent = ready ? vx('obs.scene', 'OBS 場景「{scene}」', {scene:target.scene}) : vx('obs.sources', 'OBS 來源與備援');
     const undo = el('restore'), explain = el('restore-note');
-    undo.hidden = !ready || !target.canRestore || target.live;
+    undo.hidden = !ready || !target.canRestore;
     undo.disabled = wiring || armed || stopping || busy || installing;
     explain.hidden = undo.hidden;
     explain.toggleAttribute('data-alert',armed);
@@ -1632,10 +1633,10 @@
     const message = el('wire-note');
     message.toggleAttribute('data-alert',!!note && !done);
     message.textContent = wiring ? vx('obs.checking', '正在核對 OBS 場景…')
-      : !ready ? wireNotes[target?.code] || wireNotes.offline : target.live ? vx('obs.readOnly', 'OBS 輸出中，僅檢查，不更改接線。')
-      : note ? wireNotes[note] || vx('obs.incomplete', '設定未完成，請確認 OBS 外掛與來源。')
+      : !ready ? wireNotes[target?.code] || wireNotes.offline      : note ? wireNotes[note] || vx('obs.incomplete', '設定未完成，請確認 OBS 外掛與來源。')
       : connected ? (undo.hidden ? vx('obs.keep', '已有接線，保留目前設定。') : '') : hint ||
-        (solo ? vx('obs.only', '只建立人聲來源，不會自動切回麥克風。') : vx('obs.selected', '會啟用選定的麥克風收音。沿用現有來源，若沒有就新增一個。'));
+        (target.live ? vx('obs.liveHint', 'OBS 正在{outputs}，變更前會再確認一次。', {outputs:outputNames(target.outputs)})
+          : solo ? vx('obs.only', '只建立人聲來源，不會自動切回麥克風。') : vx('obs.selected', '會啟用選定的麥克風收音，沿用 OBS 現有的來源。'));
   }
   // The dialog follows levels, never a different write target. A scene or PID
   // change requires an explicit refresh before setup or undo becomes available.
@@ -1694,8 +1695,34 @@
     if (guide.open) renderSetup();
   };
   spare.onchange = () => { note = ''; renderSetup(); };
+  function outputNames(list = []) {
+    const names = {stream:vx('obs.streaming','直播'),record:vx('obs.recording','錄影'),
+      replay:vx('obs.replay','使用重播緩衝'),virtualcam:vx('obs.virtualcam','使用虛擬攝影機')};
+    return list.map(kind => names[kind]).filter(Boolean).join(vx('obs.listSep','、')) || vx('obs.output','輸出');
+  }
+  // Resolves true only for the affirmative button. Esc and Cancel leave OBS alone.
+  function ask(title,text,no,yes) {
+    const box = el('ask');
+    el('ask-title').textContent = title;
+    el('ask-note').textContent = text;
+    el('ask-no').textContent = no;
+    el('ask-yes').textContent = yes;
+    box.returnValue = '';
+    box.showModal();
+    return new Promise(resolve => { box.onclose = () => resolve(box.returnValue === 'yes'); });
+  }
+  const askLive = ({outputs,silent},restore) => ask(
+    vx('obs.liveTitle','OBS 正在{outputs}，確定要變更嗎？',{outputs:outputNames(outputs)}),
+    silent ? vx('obs.liveSilent','聲嶼加的麥克風也會一起移除。OBS 沒有其他麥克風的話，直播會沒有人聲。')
+      : restore ? vx('obs.liveRestore','會移除聲嶼加的來源並還原麥克風音軌，人聲可能短暫中斷。')
+      : vx('obs.liveSetup','會在目前場景加入來源並切換麥克風音軌，人聲可能短暫中斷。'),
+    vx('ui.cancel','取消'), vx('obs.liveYes','確定變更'));
+  const askMic = mic => ask(
+    vx('obs.micTitle','OBS 裡沒有可用的備援麥克風'),
+    vx('obs.micText','聲嶼中斷時，要靠備援麥克風接手人聲。你可以自己在 OBS 加入「{mic}」，或由聲嶼幫你加。',{mic}),
+    vx('obs.micSelf','我自己加'), vx('obs.micAdd','由聲嶼新增'));
   async function changeScene(event,restore) {
-    if (!event.isTrusted || !guide.open || wiring || installing || busy || target?.code !== 'ready' || target.live) return;
+    if (!event.isTrusted || !guide.open || wiring || installing || busy || target?.code !== 'ready') return;
     const input = el('mic').value, mode = exclusiveGuide();
     if (restore ? !target.canRestore || armed : !canSetUp(target) || !input ||
         (running && !!exclusive !== mode) || (mode && !spare.value)) return;
@@ -1705,14 +1732,29 @@
     wiring = true;
     renderSetup();
     const scene = target.target;
-    const finishRestore = restore ? preflight.beginRestore(session,scene) : null;
-    let code;
-    try {
-      const response = restore ? await call('restore_obs_scene',{target:target.target})
-        : await call('setup_obs_scene',{input,backup,exclusive:mode,target:target.target});
-      code = response.code;
-    } catch { code = 'uncertain'; }
-    finishRestore?.(code === 'restored');
+    const micName = [...el('mic').options].find(opt => opt.value === backup)?.textContent || '';
+    const send = async consent => {
+      const finishRestore = restore ? preflight.beginRestore(session,scene) : null;
+      let reply;
+      try {
+        reply = restore ? await call('restore_obs_scene',{target:scene,...consent})
+          : await call('setup_obs_scene',{input,backup,exclusive:mode,target:scene,...consent});
+      } catch { reply = {code:'uncertain'}; }
+      finishRestore?.(reply.code === 'restored');
+      return reply;
+    };
+    // OBS writes nothing until each question it raises has been answered here.
+    const consent = {};
+    let reply = await send(consent);
+    if (reply.code === 'need_mic' && await askMic(micName)) {
+      consent.createMic = true;
+      reply = await send(consent);
+    }
+    if (reply.code === 'live' && await askLive(reply,restore)) {
+      consent.allowLive = true;
+      reply = await send(consent);
+    }
+    const {code} = reply;
     if (code === 'restored') {
       configuredGuide = null;
       notice(vx('obs.undoDone', '已還原 OBS 接線，原有來源已保留。'));

@@ -17,6 +17,9 @@
 
   let sessionState = { active: false, startedAt: null, source: null, songs: [] };
   const sessionSummaryStatus = document.getElementById('session-summary-status');
+  const sessionNewStart = document.getElementById('session-new-start');
+  let newSessionInFlight = false;
+  let sessionResetInFlight = false;
 
   // YouTube 章節時間戳：超過 1 小時必須是 H:MM:SS，否則貼上去不會被辨識成章節
   // （直播常常一開就是好幾小時，MM:SS 撐不住三位數分鐘）。
@@ -32,10 +35,22 @@
   // EventSub 漏收 stream.offline、當機）留下的殭屍狀態。伺服器端在還原與 Twitch 對帳時
   // 會自動修掉，這裡是給「一直沒重開程式」的使用者一個手動出口：不鎖死清除按鈕。
   const STALE_ACTIVE_SESSION_MS = 24 * 60 * 60 * 1000;
+  const FUTURE_STARTED_AT_GRACE_MS = 60 * 1000;
   function sessionLooksStale() {
-    return !!sessionState.active
-      && !!sessionState.startedAt
-      && (Date.now() - sessionState.startedAt) > STALE_ACTIVE_SESSION_MS;
+    if (!sessionState.active) return false;
+    const startedAt = sessionState.startedAt;
+    if (!Number.isFinite(startedAt) || startedAt <= 0) return true;
+    const now = Date.now();
+    return (now - startedAt) > STALE_ACTIVE_SESSION_MS || startedAt > now + FUTURE_STARTED_AT_GRACE_MS;
+  }
+
+  function syncSessionActionButtons() {
+    const songs = sessionState.songs || [];
+    // 「開始新場次」與「清除歌單」不再因 session.active 鎖死（直播中改由確認視窗明顯警告），
+    // 僅在請求執行中（inFlight）暫時停用；「清除歌單」另在沒有已唱歌曲時停用。
+    if (dom.sessionReset) dom.sessionReset.disabled = sessionResetInFlight || songs.length === 0;
+    if (sessionNewStart) sessionNewStart.disabled = newSessionInFlight;
+    if (dom.btnCopyChapters) dom.btnCopyChapters.disabled = songs.length === 0;
   }
 
   // 只更新狀態列（含每秒計時器），不重建清單 DOM → 計時器可每秒跳動而不閃爍/不打斷捲動
@@ -74,6 +89,7 @@
     } else {
       applyStatus(workspaceText('home.session.statusNotLive', '尚未開台 · 已唱 0 首'), false);
     }
+    syncSessionActionButtons();
   }
 
   // 首頁重構：本場直播（Session 狀態 + 已唱歌曲）已從獨立 Modal 攤平成「本場直播」分頁，
@@ -84,13 +100,10 @@
   function renderSetlistPanel(data) {
     sessionState = data || { active: false, startedAt: null, source: null, songs: [] };
     const songs = sessionState.songs || [];
-    // 殭屍「開台中」不算真的在直播 → 不鎖死清除／開新場次，讓使用者自救。
     const active = sessionState.active && !sessionLooksStale();
 
     // 按鈕狀態
-    if (dom.sessionReset) dom.sessionReset.disabled = active || songs.length === 0;
-    if (sessionNewStart) sessionNewStart.disabled = active;
-    if (dom.btnCopyChapters) dom.btnCopyChapters.disabled = songs.length === 0;
+    syncSessionActionButtons();
 
     // 狀態文字（含計時器，另由每秒 timer 單獨刷新）
     updateSessionStatus();
@@ -291,35 +304,115 @@
       }
     });
   }
+  // 直播真的還在進行才保留開台時間：OBS 連著（狀態隨時同步）或場次由伺服器端的 Twitch 監看。
+  // OBS 沒連上的「開台中」可能是上次沒收掉的殘留，照舊整個重設。
+  function liveIsConfirmed() {
+    if (!sessionState.active || sessionLooksStale()) return false;
+    return sessionState.source === 'twitch' || (typeof ObsWs !== 'undefined' && ObsWs.isConnected());
+  }
+
+  function requestSessionReset() {
+    const payload = { keepLive: liveIsConfirmed() };
+    return new Promise((resolve) => {
+      if (typeof SocketClient.sendWithCallback === 'function') {
+        SocketClient.sendWithCallback('session:reset', payload, (result, transport) => {
+          if (result && typeof result === 'object') {
+            resolve(result);
+            return;
+          }
+          const code = transport?.code;
+          const error = code === 'DISCONNECTED' || code === 'DISCONNECTED_AFTER_SEND'
+            ? workspaceText('home.session.newDisconnected', '伺服器未連線，請稍後再試')
+            : workspaceText('twitch.error.noResponse', '伺服器沒有回應');
+          resolve({ ok: false, error, code });
+        }, { notifyIfDisconnectedAfterSend: true, reportTransportError: false });
+      } else {
+        const sent = SocketClient.send('session:reset', payload);
+        resolve(sent ? { ok: true } : { ok: false, error: workspaceText('home.session.newDisconnected', '伺服器未連線，請稍後再試') });
+      }
+    });
+  }
+
   if (dom.sessionReset) {
     dom.sessionReset.addEventListener('click', async () => {
-      const confirmed = await window.PanelConfirm?.request({
-        title: workspaceText('home.session.confirmTitle', '清除整個直播歌單？'),
-        summary: workspaceText('home.session.confirmSummary', '本次直播已唱歌曲與 YouTube 章節將被清除。'),
-        impact: workspaceText('home.session.confirmImpact', '播放清單、音檔、媒體庫與 OBS 版型設定都會保留。'),
-        tone: 'danger',
-        confirmLabel: workspaceText('home.session.confirmLabel', '清除直播歌單'),
-      });
-      if (!confirmed) return;
-      SocketClient.send('session:reset');
+      if (sessionResetInFlight) return;
+      if (typeof SocketClient.connected === 'function' && !SocketClient.connected()) {
+        AppShared.showToast(workspaceText('home.session.newDisconnected', '伺服器未連線，請稍後再試'), 'error');
+        return;
+      }
+      sessionResetInFlight = true;
+      syncSessionActionButtons();
+      try {
+        const isLiveNow = !!sessionState.active && !sessionLooksStale();
+        const confirmOpts = {
+          title: workspaceText('home.session.confirmTitle', '清除整個直播歌單？'),
+          summary: workspaceText('home.session.confirmSummary', '本次直播已唱歌曲與 YouTube 章節將被清除。'),
+          impact: workspaceText('home.session.confirmImpact', '播放清單、音檔、媒體庫與 OBS 版型設定都會保留。'),
+          tone: 'danger',
+          confirmLabel: workspaceText('home.session.confirmLabel', '清除直播歌單'),
+        };
+        if (isLiveNow) {
+          confirmOpts.warning = workspaceText('home.session.confirmLiveWarning', '目前偵測到直播中：本場已唱記錄會清空，直播不受影響。');
+        }
+        const confirmed = await window.PanelConfirm?.request(confirmOpts);
+        if (!confirmed) return;
+        const result = await requestSessionReset();
+        if (!result?.ok) {
+          const reason = result?.error || workspaceText('twitch.error.noResponse', '伺服器沒有回應');
+          AppShared.showToast(workspaceText('home.session.clearFailed', `無法清除歌單：${reason}`, { reason }), 'error');
+        }
+      } finally {
+        sessionResetInFlight = false;
+        syncSessionActionButtons();
+      }
     });
   }
 
   // 「開始新場次」：session-reset（已唱歌單）＋ 清空播放清單，一次備妥下一場的乾淨起點。
-  // 跟 session-reset 一樣，直播中不給按——避免收播前手滑把還在用的清單跟已唱記錄一起清掉。
-  const sessionNewStart = document.getElementById('session-new-start');
+  // 隨時可點擊；若當下偵測到直播中，在確認視窗顯示醒目警告，並須兩項 ACK 皆成功才顯示完成。
   async function runStartNewSession() {
-    const confirmed = await window.PanelConfirm?.request({
-      title: workspaceText('home.session.newTitle', '開始新場次？'),
-      summary: workspaceText('home.session.newSummary', '會清空目前的播放清單與本場已唱記錄，準備好唱新的一場。'),
-      impact: workspaceText('home.session.newImpact', '歌曲音檔、媒體庫紀錄與歌詞設定都會保留；播放清單與已唱歌單清空後可從媒體庫重新加入歌曲。'),
-      tone: 'danger',
-      confirmLabel: workspaceText('home.session.newConfirmLabel', '開始新場次'),
-    });
-    if (!confirmed) return;
-    SocketClient.send('session:reset');
-    if (AppShared.clearPlaylist) await AppShared.clearPlaylist();
-    AppShared.showToast(workspaceText('home.session.newDone', '已開始新場次'), 'success');
+    if (newSessionInFlight) return;
+    if (typeof SocketClient.connected === 'function' && !SocketClient.connected()) {
+      AppShared.showToast(workspaceText('home.session.newDisconnected', '伺服器未連線，請稍後再試'), 'error');
+      return;
+    }
+    newSessionInFlight = true;
+    syncSessionActionButtons();
+    try {
+      const isLiveNow = !!sessionState.active && !sessionLooksStale();
+      const confirmOpts = {
+        title: workspaceText('home.session.newTitle', '開始新場次？'),
+        summary: workspaceText('home.session.newSummary', '會清空目前的播放清單與本場已唱記錄，準備好唱新的一場。'),
+        impact: workspaceText('home.session.newImpact', '歌曲音檔、媒體庫紀錄與歌詞設定都會保留；播放清單與已唱歌單清空後可從媒體庫重新加入歌曲。'),
+        tone: 'danger',
+        confirmLabel: workspaceText('home.session.newConfirmLabel', '開始新場次'),
+      };
+      if (isLiveNow) {
+        confirmOpts.warning = workspaceText('home.session.newLiveWarning', '目前偵測到直播中：本場已唱歌單與待唱播放清單都會清空，正在播放的歌會停止。');
+      }
+      const confirmed = await window.PanelConfirm?.request(confirmOpts);
+      if (!confirmed) return;
+      if (typeof SocketClient.connected === 'function' && !SocketClient.connected()) {
+        AppShared.showToast(workspaceText('home.session.newDisconnected', '伺服器未連線，請稍後再試'), 'error');
+        return;
+      }
+      const resetResult = await requestSessionReset();
+      if (!resetResult?.ok) {
+        const reason = resetResult?.error || workspaceText('twitch.error.noResponse', '伺服器沒有回應');
+        AppShared.showToast(workspaceText('home.session.newFailed', `無法開始新場次：${reason}`, { reason }), 'error');
+        return;
+      }
+      const playlistResult = AppShared.clearPlaylist ? await AppShared.clearPlaylist() : { ok: true };
+      if (!playlistResult?.ok) {
+        const reason = playlistResult?.error || workspaceText('twitch.error.noResponse', '伺服器沒有回應');
+        AppShared.showToast(workspaceText('home.session.newPartialFailed', `已唱歌單已清除，但播放清單未清空：${reason}`, { reason }), 'error');
+        return;
+      }
+      AppShared.showToast(workspaceText('home.session.newDone', '已開始新場次'), 'success');
+    } finally {
+      newSessionInFlight = false;
+      syncSessionActionButtons();
+    }
   }
   if (sessionNewStart) sessionNewStart.addEventListener('click', runStartNewSession);
 

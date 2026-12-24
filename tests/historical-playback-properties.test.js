@@ -232,8 +232,7 @@ function liveStatusFixture() {
   const now = 180000000;
   const context = {
     AppShared: { dom: { sessionStatus: list, sessionReset: reset } },
-    document: { getElementById: () => summary },
-    sessionNewStart: restart,
+    document: { getElementById: (id) => (id === 'session-new-start' ? restart : summary) },
     I18n: { t: (key, data) => 'test:' + key + (data?.source ? ' ' + data.source : '') },
     Date: class extends Date { static now() { return now; } },
   };
@@ -267,8 +266,8 @@ test('both panel status badges and reset gates follow the received session snaps
     assert.equal(list.textContent, summary.textContent);
     assert.equal(list.active, active && !stale && !!source);
     assert.equal(list.active, summary.active);
-    assert.equal(reset.disabled, (active && !stale) || songs.length === 0);
-    assert.equal(restart.disabled, active && !stale);
+    assert.equal(reset.disabled, songs.length === 0);
+    assert.equal(restart.disabled, false);
   }
 });
 

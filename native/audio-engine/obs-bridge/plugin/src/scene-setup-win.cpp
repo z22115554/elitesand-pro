@@ -8,6 +8,7 @@
 #include <obs.hpp>
 #include <util/config-file.h>
 #include <plugin-support.h>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -69,10 +70,28 @@ uint32_t streamTrack()
 	return index >= 1 && index <= MAX_AUDIO_MIXES ? 1u << (index - 1) : 0;
 }
 
-bool busy()
+// What is running right now. The panel names these when it asks for a second confirmation.
+QJsonArray outputs()
 {
-	return obs_frontend_streaming_active() || obs_frontend_recording_active() ||
-	       obs_frontend_replay_buffer_active() || obs_frontend_virtualcam_active();
+	QJsonArray list;
+	if (obs_frontend_streaming_active()) list.append("stream");
+	if (obs_frontend_recording_active()) list.append("record");
+	if (obs_frontend_replay_buffer_active()) list.append("replay");
+	if (obs_frontend_virtualcam_active()) list.append("virtualcam");
+	return list;
+}
+
+// Decided here, on the UI thread, right before the first write: an output may have
+// started after the panel last looked. Only an explicit confirmation gets past it.
+bool needsConfirm(bool allowLive)
+{
+	return !allowLive && !outputs().isEmpty();
+}
+
+// silent: undoing also removes the only microphone this setup knows about.
+QJsonObject liveResult(bool silent = false)
+{
+	return {{"code", "live"}, {"outputs", outputs()}, {"silent", silent}};
 }
 
 struct Inputs {
@@ -196,11 +215,12 @@ bool restorable(obs_source_t *program, obs_source_t *bridge, obs_source_t *mic, 
 	return tracks > 0 && (current == tracks || (!current && saved == tracks));
 }
 
-QJsonObject restore(obs_source_t *program, obs_source_t *bridge, obs_source_t *mic, const QJsonObject &record)
+QJsonObject restore(obs_source_t *program, obs_source_t *bridge, obs_source_t *mic, const QJsonObject &record,
+		    bool allowLive)
 {
 	if (record.isEmpty()) return result("no_restore");
 	if (!restorable(program, bridge, mic, record)) return result("conflict");
-	if (busy()) return result("live");
+	if (needsConfirm(allowLive)) return liveResult(!mic || record.contains("newMic"));
 	auto scene = obs_scene_from_source(program);
 	OBSSceneItem bridgeItem = obs_scene_find_source(scene, obs_source_get_name(bridge));
 	OBSSceneItem micItem = mic ? obs_scene_find_source(scene, obs_source_get_name(mic)) : nullptr;
@@ -233,7 +253,7 @@ QJsonObject restore(obs_source_t *program, obs_source_t *bridge, obs_source_t *m
 	return result("restored");
 }
 
-QJsonObject inspectRouting(obs_source_t *program, const QString &channel, bool undo)
+QJsonObject inspectRouting(obs_source_t *program, const QString &channel, bool undo, bool allowLive = false)
 {
 	Inputs inputs;
 	obs_enum_sources(Inputs::collect, &inputs);
@@ -242,7 +262,7 @@ QJsonObject inspectRouting(obs_source_t *program, const QString &channel, bool u
 	for (auto bits = mask; bits; bits >>= 1) ++track;
 	obs_audio_info info{};
 	obs_get_audio_info(&info);
-	const bool live = busy();
+	const auto running = outputs();
 	obs_source_t *bridge = nullptr;
 	int active = 0, matching = 0;
 	for (auto &item : inputs.bridges) {
@@ -260,7 +280,7 @@ QJsonObject inspectRouting(obs_source_t *program, const QString &channel, bool u
 	const auto record = bridge ? readRecord(bridge) : QJsonObject{};
 	if (undo) {
 		if (matching > 1 || shared) return result("conflict");
-		return restore(program, bridge, mic, record);
+		return restore(program, bridge, mic, record, allowLive);
 	}
 
 	const bool monitoring = bridge && obs_source_get_monitoring_type(bridge) != OBS_MONITORING_TYPE_NONE;
@@ -297,10 +317,12 @@ QJsonObject inspectRouting(obs_source_t *program, const QString &channel, bool u
 			backup = "muted";
 		else backup = es_check_backup(bridge, obs_source_get_uuid(mic), level, gaps);
 	}
-	return {{"code", "ready"}, {"id", id(program)}, {"scene", obs_source_get_name(program)}, {"live", live},
+	// api 2: writes accept allowLive / createMic. Older plugins must be reinstalled first.
+	return {{"code", "ready"}, {"api", 2}, {"id", id(program)}, {"scene", obs_source_get_name(program)},
+		{"live", !running.isEmpty()}, {"outputs", running},
 		{"rate", int(info.samples_per_sec)}, {"streamTrack", track}, {"bridge", state}, {"trackOk", routed},
 		{"duplicate", duplicate}, {"backup", backup}, {"backupLevelDb", level}, {"backupDevice", device}, {"backupGaps", double(gaps)},
-		{"canRestore", !live && matching == 1 && !shared && restorable(program, bridge, mic, record)}};
+		{"canRestore", matching == 1 && !shared && restorable(program, bridge, mic, record)}};
 }
 
 QJsonObject setup(const QJsonObject &request)
@@ -310,14 +332,14 @@ QJsonObject setup(const QJsonObject &request)
 	if (!scene) return result("no_scene");
 	const auto sceneName = QString::fromUtf8(obs_source_get_name(program));
 	const auto action = request["action"].toString();
-	if (action != "check" && busy()) return result("live");
 	if (action == "inspect")
 		return {{"code", "ready"}, {"scene", sceneName}, {"id", id(program)}};
 	const auto channel = request["channel"].toString().toUtf8();
 	if (!es::bridge::validChannelName(channel.constData()) || channel.contains('\0')) return result("invalid");
 	if (action == "check") return inspectRouting(program, QString::fromUtf8(channel), false);
 	if (request["id"] != id(program) || request["scene"] != sceneName) return result("changed");
-	if (action == "restore") return inspectRouting(program, QString::fromUtf8(channel), true);
+	const bool allowLive = request["allowLive"].toBool();
+	if (action == "restore") return inspectRouting(program, QString::fromUtf8(channel), true, allowLive);
 	if (action != "setup") return result("invalid");
 	const auto primary = request["input"].toString();
 	const auto selected = request["backup"].toString();
@@ -366,6 +388,9 @@ QJsonObject setup(const QJsonObject &request)
 	const uint32_t tracks = mic ? obs_source_get_audio_mixers(mic) : streamTrack();
 	if (!tracks) return result("check_mic");
 	if (!obs_source_get_display_name(micId) || !obs_source_get_display_name(bridgeId)) return result("missing");
+	// Adding a second capture of the microphone is the broadcaster's choice, never a silent default.
+	if (!mic && !solo && !request["createMic"].toBool()) return result("need_mic");
+	if (needsConfirm(allowLive)) return liveResult();
 	// Save before attaching. Existing mic filters, volume, mute and original tracks stay
 	// under the bridge's normal standby/restore mechanism. Never unmute a source.
 	obs_frontend_save();
