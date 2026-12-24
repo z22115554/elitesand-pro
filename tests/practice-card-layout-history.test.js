@@ -421,3 +421,62 @@ test('reconnecting after leaving a waiting layout cannot render it behind the ne
   assert.ok(f.body.querySelector('.pc-section-head'));
   assert.ok(!f.body.querySelector('.pc-layout-canvas')); assert.deepEqual(f.layoutWrites,[]);
 });
+test('focused OBS card layout owns its Shift+horizontal nudge instead of seeking live playback', async () => {
+  const hotkeys = fs.readFileSync(path.join(__dirname, '../public/js/app-hotkeys.js'), 'utf8');
+  const playback = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const actual = signature => {
+    const start = playback.indexOf('  function ' + signature);
+    const end = playback.indexOf('\n  }', start);
+    assert.ok(start >= 0 && end > start);
+    return playback.slice(start, end + 4);
+  };
+  async function setup(inApp = {}) {
+    const f = await layout();
+    const canvas = f.body.querySelector('.pc-layout-canvas'), outside = f.document.createElement('div');
+    canvas.matches = selector => selector === '#pc-view-body .pc-layout-canvas'
+      && f.document.getElementById('pc-view-body').querySelectorAll('.pc-layout-canvas').includes(canvas);
+    const audio = {duration:180, currentTime:30}, wire = [], emergency = [];
+    const seekBy = vm.runInNewContext(
+      'let stDesiredStartTime=0,lastSeekBroadcast=0;'+actual('applySeek(ratio, finalize)')+actual('seekBy(deltaSeconds)')+';seekBy',
+      {stActive:()=>false, audioPlayer:audio, isPlaying:true, previewSeekUI() {}, currentTrackId:()=>'synthetic-song',
+        SocketClient:{send:(key,data)=>wire.push([key,data.time ?? data.currentTime])}});
+    let capture;
+    const document = {get activeElement(){return f.document.activeElement;},getElementById:()=>null,querySelectorAll:()=>[],
+      addEventListener:(key,fn,useCapture)=>{if(key==='keydown' && useCapture===true)capture=fn;}};
+    const window = {Hotkeys:require('../public/js/hotkeys'),AppShared:{seekBy,dom:{btnEmergency:{click:()=>emergency.push(1)}}},addEventListener(){}};
+    vm.runInNewContext(hotkeys,{window,document,localStorage:{getItem:()=>JSON.stringify({inApp})},console});
+    assert.equal(typeof capture,'function');
+    async function dispatch(target,code,extras={}) {
+      let stopped=false;
+      const event={type:'keydown',target,code,key:code.startsWith('Key')?code.slice(3).toLowerCase():code,
+        preventDefault(){this.defaultPrevented=true;},stopPropagation(){stopped=true;},...extras};
+      capture(event);
+      if(!stopped)await target.fire('keydown',event);
+      await settle();
+    }
+    return {f,canvas,outside,audio,wire,emergency,dispatch};
+  }
+  const {f,canvas,outside,audio,wire,dispatch} = await setup();
+  canvas.focus();
+  await dispatch(canvas,'ArrowRight',{shiftKey:true});
+  assert.deepEqual(geometry(f),[17.5,-4,112]);assert.equal(audio.currentTime,30);assert.deepEqual(wire,[]);
+  await dispatch(canvas,'ArrowRight',{shiftKey:true,repeat:true});
+  await dispatch(canvas,'ArrowLeft',{shiftKey:true});
+  assert.deepEqual(geometry(f),[17.5,-4,112]);assert.equal(writes(f).length,3);
+  await dispatch(canvas,'KeyZ',{ctrlKey:true});assert.equal(geometry(f)[0],22.5);
+  await dispatch(canvas,'KeyY',{ctrlKey:true});assert.equal(geometry(f)[0],17.5);
+  await dispatch(canvas,'ArrowDown');assert.deepEqual(geometry(f),[17.5,-3,112]);assert.deepEqual(wire,[]);
+  outside.focus();await dispatch(outside,'ArrowRight',{shiftKey:true});
+  await dispatch(outside,'ArrowLeft',{shiftKey:true});
+  assert.deepEqual(wire,[['play:seek',35],['lyrics:sync',35],['play:seek',30],['lyrics:sync',30]]);
+  assert.deepEqual(geometry(f),[17.5,-3,112]);
+  // A target object left over after focus moved is not the focused layout owner.
+  await dispatch(canvas,'ArrowRight',{shiftKey:true});assert.equal(audio.currentTime,35);assert.equal(geometry(f)[0],17.5);
+
+  const custom=await setup({'seek-forward':'Ctrl+Shift+ArrowRight','lyrics-hide':'Shift+ArrowRight'});
+  custom.canvas.focus();
+  await custom.dispatch(custom.canvas,'ArrowRight',{shiftKey:true});
+  assert.equal(custom.emergency.length,1);assert.deepEqual(geometry(custom.f),[12.5,-4,112]);
+  await custom.dispatch(custom.canvas,'ArrowRight',{ctrlKey:true,shiftKey:true});
+  assert.equal(custom.audio.currentTime,35);assert.deepEqual(geometry(custom.f),[12.5,-4,112]);
+});

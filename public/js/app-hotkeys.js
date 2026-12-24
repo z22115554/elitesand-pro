@@ -181,6 +181,10 @@
     if (combo === 'Space' && event.target?.matches?.('#tpl-preview-toggle, #sl-tpl-preview-toggle')) return;
     const id = findInApp(combo);
     if (!id || modalOpen(id)) return;
+    // The focused OBS card-layout canvas already uses Shift+Left/Right to nudge 5%.
+    if ((id === 'seek-forward' || id === 'seek-back') &&
+        (combo === 'Shift+ArrowLeft' || combo === 'Shift+ArrowRight') &&
+        event.target === document.activeElement && event.target?.matches?.('#pc-view-body .pc-layout-canvas')) return;
     if (isVocalAction(id) && (!vocalAvailable || (typing && !roleSelector(event.target)))) return;
     // 焦點在緊急隱藏時，Space 要按下這顆原生按鈕，不能誤觸播放／暫停。
     if (combo === 'Space' && id === 'play-toggle' && dom.btnEmergency && event.target === dom.btnEmergency) return;
