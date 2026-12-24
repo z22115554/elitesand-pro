@@ -984,7 +984,6 @@ function createPlayerMode({
     if (mediaSocketId && outputSocketId && mediaSocketId !== outputSocketId) {
       return { ok: false, code: 'NOT_OUTPUT_PANEL' };
     }
-    playGen += 1;
     rememberFailed(key);
     const current = queue.current();
     if (!current || current.key !== key) {
@@ -993,6 +992,8 @@ function createPlayerMode({
       emitState();
       return { ok: true, current: false };
     }
+    // Only a failure of the current song supersedes a pending playback continuation.
+    playGen += 1;
     // 壞檔仍跳過，但待命、暫停或已取消時不替使用者按下播放。
     const wantPlay = playback.wantPlay;
     stopPlayback('failed');
