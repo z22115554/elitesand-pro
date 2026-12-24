@@ -76,11 +76,11 @@
         {
           title: ["修正與穩定性","Fixes and stability","不具合の修正と安定性","오류 수정과 안정성","修正与稳定性"],
           desc: [
-            "修正點歌排隊、歌詞對時、OBS 歌單、備份還原與手機遙控等問題，並改善長時間直播的穩定性。",
-            "Fixes for request queues, lyric timing, OBS setlists, backup and restore, and the phone remote, plus better stability on long streams.",
-            "リクエストの待ち順、歌詞のタイミング、OBS セットリスト、バックアップと復元、スマホリモコンなどの不具合を修正し、長時間配信の安定性を改善しました。",
-            "신청곡 대기열, 가사 싱크, OBS 세트리스트, 백업과 복원, 휴대폰 리모컨 등의 문제를 고치고 긴 방송에서의 안정성을 개선했습니다.",
-            "修正点歌排队、歌词对时、OBS 歌单、备份还原与手机遥控等问题，并改善长时间直播的稳定性。",
+            "修正點歌排隊、歌詞對時、OBS 歌單、備份還原與手機遙控等問題，並改善長時間直播的穩定性。「開始新場次」現在直播中也能按，不會再卡住。",
+            "Fixes for request queues, lyric timing, OBS setlists, backup and restore, and the phone remote, plus better stability on long streams. “Start new session” no longer gets stuck and now works while you are live.",
+            "リクエストの待ち順、歌詞のタイミング、OBS セットリスト、バックアップと復元、スマホリモコンなどの不具合を修正し、長時間配信の安定性を改善しました。「新しいセッションを開始」は配信中でも押せるようになり、押せないままになることもなくなりました。",
+            "신청곡 대기열, 가사 싱크, OBS 세트리스트, 백업과 복원, 휴대폰 리모컨 등의 문제를 고치고 긴 방송에서의 안정성을 개선했습니다. ‘새 세션 시작’은 이제 방송 중에도 누를 수 있고, 눌리지 않는 상태로 남지 않습니다.",
+            "修正点歌排队、歌词对时、OBS 歌单、备份还原与手机遥控等问题，并改善长时间直播的稳定性。「开始新场次」现在直播中也能按，不会再卡住。",
           ],
         },
         {
