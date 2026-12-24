@@ -40,6 +40,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "core/failover_mixer.h"
@@ -255,18 +256,40 @@ void onBackupMixers(void *param, calldata_t *cd)
 
 void unbindLocked(VocalBridge &b, bool restore);
 
-void onBackupRemoved(void *param, calldata_t *)
+void onBackupRemoved(void *param, calldata_t *cd)
 {
 	auto *b = static_cast<VocalBridge *>(param);
-	if (BridgePtr s = b->weak_from_this().lock())
-		queueUi(s, [](VocalBridge &bb) {
-			std::lock_guard<std::mutex> lk(bb.bindM);
-			if (bb.destroyed)
-				return;
-			obs_log(LOG_WARNING, "backup source '%s' was removed", bb.boundName.c_str());
-			unbindLocked(bb, false);
-			bb.bindError = obs_module_text("Status.BackupRemoved");
-		});
+	auto *source = static_cast<obs_source_t *>(calldata_ptr(cd, "source"));
+	if (!source)
+		return;
+	if (BridgePtr s = b->weak_from_this().lock()) {
+		// The UI task can run after rebind. Keep this exact source's weak
+		// identity alive (not just its UUID), without keeping the source alive.
+		using WeakSource = std::unique_ptr<obs_weak_source_t, decltype(&obs_weak_source_release)>;
+		WeakSource removed(obs_source_get_weak_source(source), obs_weak_source_release);
+		if (!removed)
+			return;
+		struct P {
+			std::weak_ptr<VocalBridge> w;
+			WeakSource source;
+		};
+		auto *p = new P{s, std::move(removed)};
+		obs_queue_task(
+			OBS_TASK_UI,
+			[](void *x) {
+				std::unique_ptr<P> pp(static_cast<P *>(x));
+				BridgePtr bb = pp->w.lock();
+				if (!bb)
+					return;
+				std::lock_guard<std::mutex> lk(bb->bindM);
+				if (bb->destroyed || bb->backupWeak != pp->source.get())
+					return;
+				obs_log(LOG_WARNING, "backup source '%s' was removed", bb->boundName.c_str());
+				unbindLocked(*bb, false);
+				bb->bindError = obs_module_text("Status.BackupRemoved");
+			},
+			p, false);
+	}
 }
 
 void onSelfMute(void *param, calldata_t *cd)

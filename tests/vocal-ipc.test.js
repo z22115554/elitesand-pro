@@ -57,6 +57,26 @@ test('OBS bridge ships five complete translations with matching printf arguments
   }
 });
 
+// The native plugin's removal callback is delivered asynchronously. This
+// source contract runs even when libobs/the native plugin are not installed.
+test('queued native backup removal retains the exact weak source and checks ownership before unbind', () => {
+  const plugin = fs.readFileSync(path.join(__dirname, '../native/audio-engine/obs-bridge/plugin/src/vocal-bridge-source.cpp'), 'utf8');
+  const start = plugin.indexOf('void onBackupRemoved(');
+  const end = plugin.indexOf('void onSelfMute(', start);
+  assert.ok(start >= 0 && end > start);
+  const removed = plugin.slice(start, end);
+  assert.match(removed, /calldata_ptr\(cd, "source"\)/);
+  assert.match(removed, /std::unique_ptr<obs_weak_source_t, decltype\(&obs_weak_source_release\)>/);
+  assert.match(removed, /obs_source_get_weak_source\(source\)/);
+  assert.match(removed, /std::weak_ptr<VocalBridge> w/);
+  assert.match(removed, /std::move\(removed\)/);
+  const ownership = removed.indexOf('bb->backupWeak != pp->source.get()');
+  const unbind = removed.indexOf('unbindLocked(*bb, false)');
+  assert.ok(ownership >= 0 && unbind > ownership);
+  assert.match(removed.slice(0, ownership), /std::lock_guard<std::mutex> lk\(bb->bindM\)/);
+  assert.match(removed.slice(ownership, unbind), /return;/);
+});
+
 test('OBS guide returns the running channel and reveals only the supplied installer', async () => {
   const calls = [];
   const { host,instances }=fixture({ channel:'rehearsal', reveal:f=>calls.push(f) });
