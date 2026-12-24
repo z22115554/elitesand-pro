@@ -5,4 +5,5 @@ License: MIT. The full upstream license text is in LICENSE.txt and must accompan
 source and binary distributions.
 Provenance (version, URLs, SHA-256): SOURCE.txt.
 
-Current release status: LAB ONLY / NOT BUNDLED.
+Current release status: BUNDLED in the Windows installer since 1.4.0 as part of
+the vocal mixer engine (resources/tools/vocal/elitesand-vocal-engine.exe).

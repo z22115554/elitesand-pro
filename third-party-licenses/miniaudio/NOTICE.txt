@@ -10,5 +10,5 @@ Upstream: https://github.com/mackron/miniaudio
 Used by: Elitesand Audio Lab L1 vocal engine (native/audio-engine/engine/),
 as the first audio device backend (Windows: WASAPI shared mode).
 
-Current release status: LAB ONLY / NOT BUNDLED. The engine is not part of the
-Elitesand Pro installer, portable build or update packages.
+Current release status: BUNDLED in the Windows installer since 1.4.0 as part of
+the vocal mixer engine (resources/tools/vocal/elitesand-vocal-engine.exe).

@@ -229,6 +229,38 @@ f49e2f469f8cb25f559a6eaa61a3f5b8173fc100. The complete license from that
 commit ships as public/vendor/licenses/Spout2-BSD-2-Clause.txt.
 Source: https://github.com/leadedge/Spout2
 
+Vocal mixer engine (Windows; resources/tools/vocal)
+--------------------------------------------------
+The bundled engine is built from native/audio-engine and links:
+  miniaudio 0.11.26 - Public Domain (Unlicense) or MIT No Attribution.
+    Source: https://github.com/mackron/miniaudio
+  libsamplerate 0.2.2 - BSD 2-Clause.
+    Source: https://github.com/libsndfile/libsamplerate
+  airwindows, signalsmith-basics and signalsmith-dsp - MIT.
+The complete license texts and source records ship under resources/licenses/
+(third-party-licenses/ in the source tree).
+
+Elitesand vocal bridge for OBS Studio (Windows; installed only on request)
+--------------------------------------------------------------------------
+This optional OBS plugin is based on the official obs-plugintemplate and links
+against libobs. The plugin is licensed under GNU GPL v2 or later; the license
+text ships beside it as resources/tools/vocal/obs/obs-plugin/
+elitesand-vocal-bridge/LICENSE.txt. Its complete source is in
+native/audio-engine/obs-bridge of the public source repository.
+Sources: https://github.com/z22115554/elitesand-pro
+         https://github.com/obsproject/obs-plugintemplate
+         https://github.com/obsproject/obs-studio
+
+Live Stage and performance cards
+--------------------------------
+Both use three.js (Copyright 2010-2024 three.js authors, MIT). Live Stage also
+uses the Spout2 SDK listed above. Performance cards also include material from
+RuiC-card-skill (Copyright 2026 HRuiCcc, MIT) and fonts under the SIL Open Font
+License 1.1. Full texts: live-stage/LICENSES.txt and
+public/vendor/practice-cards/LICENSES.txt.
+Sources: https://github.com/mrdoob/three.js
+         https://github.com/HRuiCcc/RuiC-card-skill
+
 Additional bundled fonts
 ------------------------
 IBM Plex Sans and IBM Plex Mono: Copyright 2019 IBM Corp.; SIL OFL 1.1.
