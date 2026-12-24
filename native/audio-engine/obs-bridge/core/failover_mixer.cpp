@@ -283,7 +283,10 @@ std::uint64_t FailoverMixer::process(std::uint64_t now, ProcessedFeed& feed, Raw
   // ---- 備援與靜音意圖 ----
   const RawRing::State r = raw.state();
   const bool rawFresh = ext.backupConfigured && r.packets > 0 && now < r.lastPacketNs + static_cast<std::uint64_t>(cfg_.rawStaleMs * 1e6);
-  muteActiveNow_ = (ext.backupConfigured && ext.backupMuted) || (rawFresh && r.lastMuted) || engineMuteLatched_;
+  // rawFresh 只判斷音訊是否可用。仍綁定同一來源時，沒有新封包
+  // 不代表使用者解除靜音（例如按住說話）；重新綁定由 RawRing::reset 清除舊旗標。
+  const bool packetMuted = ext.backupConfigured && r.packets > 0 && r.lastMuted;
+  muteActiveNow_ = (ext.backupConfigured && ext.backupMuted) || packetMuted || engineMuteLatched_;
   // 靜音期間（含「看到解除」的這一刻之前）擷取的內容一律不放出
   if (muteActiveNow_ || wasMuted_) mutedUntilNs_ = std::max(mutedUntilNs_, now);
   wasMuted_ = muteActiveNow_;

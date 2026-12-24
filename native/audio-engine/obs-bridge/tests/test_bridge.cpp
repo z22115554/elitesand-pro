@@ -814,6 +814,103 @@ static void testMutePrivacy() {
   std::fprintf(stderr, "mute privacy ok\n");
 }
 
+// PTT / 按住靜音的意圖可能只存在封包旗標中。音訊過期並非解除靜音。
+static void testPacketMuteSurvivesStaleBackup() {
+  const auto recentPeak = [](const Sim& s) { return peakIn(s, s.out.size() - 4800); };
+  {
+    Sim s("pttg");
+    s.startWriter(kArmArmed, 111);
+    s.run(16.0);
+    CHECK(s.mix.stats().state == MixState::processed && recentPeak(s) > 0.3);
+    // 未靜音的備援封包過期：處理後路徑應維持正常，不因過期本身擅自靜音。
+    s.rawAlive = false;
+    s.run(0.9);
+    CHECK(s.mix.stats().state == MixState::processed && recentPeak(s) > 0.3);
+    s.rawAlive = true;
+    s.rawMuted = true;
+    s.run(0.25);
+    CHECK(recentPeak(s) == 0.0 && s.mix.stats().muteGate);
+    CHECK(s.ext.backupConfigured && !s.ext.backupMuted); // 只靠封包的 PTT 旗標
+    const auto last = s.raw.state();
+    const auto writerEpoch = s.rd.snapshot().epoch;
+    const std::size_t from = s.out.size();
+    s.rawAlive = false;
+    s.run(1.2);
+    const auto stale = s.raw.state();
+    CHECK(stale.generation == last.generation && stale.packets == last.packets && stale.lastMuted);
+    CHECK(s.t - stale.lastPacketNs > s.mix.config().rawStaleMs * kMs);
+    CHECK(s.rd.snapshot().epoch == writerEpoch && s.rd.snapshot().heartbeatNs == s.t);
+    CHECK(s.mix.stats().state == MixState::processed);
+    CHECKF(peakIn(s, from) == 0.0 && s.mix.stats().muteGate, "stale muted peak %.6f", peakIn(s, from));
+
+    // 同一備援來源，不因聲嶼當掉又重啟的 epoch 變更取消明確靜音。
+    s.killWriter();
+    s.run(0.8);
+    s.startWriter(kArmUnknown, 0);
+    s.run(16.0);
+    CHECK(s.rd.snapshot().epoch != writerEpoch && s.mix.stats().state == MixState::processed);
+    CHECK(s.raw.state().generation == last.generation && s.raw.state().lastMuted);
+    CHECKF(recentPeak(s) == 0.0 && s.mix.stats().muteGate, "restarted writer muted peak %.6f", recentPeak(s));
+
+    // 新的未靜音封包才解除此意圖，且不能放出解除之前的內容。
+    const std::uint64_t unmuteAt = s.t;
+    const std::size_t release = s.out.size();
+    s.rawMuted = false;
+    s.rawAlive = true;
+    s.run(0.6);
+    CHECK(s.raw.state().generation == last.generation && !s.raw.state().lastMuted);
+    CHECK(recentPeak(s) > 0.3);
+    bool leak = false;
+    for (std::size_t i = release; i < s.out.size(); ++i)
+      if (s.outContent[i] < unmuteAt / 1e9 - 0.001 && s.out[i] != 0.0f) leak = true;
+    CHECK(!leak);
+
+    // 明確更換來源：外掛重新綁定時重設 RawRing，不能保留舊來源的封包意圖。
+    s.rawMuted = true;
+    s.run(0.25);
+    s.rawAlive = false;
+    s.run(0.15);
+    CHECK(recentPeak(s) == 0.0);
+    const auto gen = s.raw.state().generation;
+    s.raw.reset();
+    s.run(0.6);
+    CHECK(s.raw.state().generation > gen && s.raw.state().packets == 0);
+    CHECK(recentPeak(s) > 0.3);
+    s.rawMuted = false;
+    s.rawAlive = true;
+    s.run(0.4);
+    CHECK(recentPeak(s) > 0.3);
+
+    // 不再綁定備援，即使舊緩衝尚待清除，也不屬於目前來源。
+    s.rawMuted = true;
+    s.run(0.25);
+    s.rawAlive = false;
+    s.run(0.12);
+    CHECK(recentPeak(s) == 0.0);
+    s.ext.backupConfigured = false;
+    s.run(0.6);
+    CHECK(s.raw.state().lastMuted && recentPeak(s) > 0.3);
+    s.raw.reset();
+  }
+  // 原本就沒有收到封包的來源，不可因為沒有資料而自行靜音。
+  // OBS 直接提供的靜音／解除仍照舊有效。
+  {
+    Sim s("pttnone");
+    s.rawAlive = false;
+    s.startWriter(kArmArmed, 112);
+    s.run(16.0);
+    CHECK(s.raw.state().packets == 0 && s.mix.stats().state == MixState::processed);
+    CHECK(recentPeak(s) > 0.3);
+    s.ext.backupMuted = true;
+    s.run(0.25);
+    CHECK(recentPeak(s) == 0.0);
+    s.ext.backupMuted = false;
+    s.run(0.6);
+    CHECK(recentPeak(s) > 0.3);
+  }
+  std::fprintf(stderr, "stale packet mute intent checked\n");
+}
+
 // 對齊：兩條路徑送同一個訊號，切換前後輸出與「該內容時間的訊號」差異應該很小
 static void testAlignment() {
   Sim s("align");
@@ -893,6 +990,7 @@ int main(int argc, char** argv) {
   testCleanStop();
   testStaleArmAfterObsRestart();
   testMutePrivacy();
+  testPacketMuteSurvivesStaleBackup();
   testAlignment();
   const char* h = std::getenv("ES_BRIDGE_DRIFT_HOURS");
   const double hours = h ? std::atof(h) : 0.25;
