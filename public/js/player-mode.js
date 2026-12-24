@@ -161,6 +161,9 @@
       cancelPlayerJobs: () => cancelJobs(new Set()),
       bgm: window.AppBgm,
     });
+    // The handoff can pause the live song in its outro (or find a pause already
+    // pending). That pause is not an end: keep the standby song and BGM hold.
+    if (isPlayer && from !== mode) window.AppShared?.cancelOutroPauseFinish?.();
     document.body.classList.toggle('is-player-mode', isPlayer);
     renderSwitch();
     transition.go(mode, { instant: info.cause === 'initial' || info.cause === 'boot' });

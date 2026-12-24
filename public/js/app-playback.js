@@ -3020,6 +3020,7 @@
     return true;
   };
   AppShared.requestPlayback = requestPlayback;
+  AppShared.cancelOutroPauseFinish = cancelOutroPauseFinish;
   AppShared.cancelAudioErrorSkip = () => setAudioErrorSkipIntent(false);
   AppShared.adjustVolume = adjustVolume;
   AppShared.toggleMute = toggleMute;
