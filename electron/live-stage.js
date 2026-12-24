@@ -16,6 +16,7 @@ function validPacket(packet) {
     && typeof packet.error === 'string' && packet.error.length <= 160;
   if (packet.type === 'preview') return typeof packet.visible === 'boolean' &&
     (packet.locale === undefined || ['zh-TW','en','ja','ko','zh-CN'].includes(packet.locale));
+  if (packet.type === 'lyrics') return typeof packet.hidden === 'boolean';
   if (packet.type === 'wait') return typeof packet.idle === 'boolean';
   if (typeof packet.version !== 'string' || packet.version.length > 64) return false;
   if (packet.type === 'ended') return true;
@@ -207,6 +208,7 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
       if (ok && action === 'select') focusPanel?.();
       return send(instance, { type: 'transport-result', request, action, ok, error });
     }
+    if (packet.type === 'lyrics') return send(instance, { type: 'lyrics', hidden: packet.hidden });
     if (packet.type === 'preview') {
       instance.visible = packet.visible;
       return send(instance, { type: 'preview', visible: packet.visible, ...(packet.locale ? { locale: packet.locale } : {}) });

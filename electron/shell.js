@@ -665,6 +665,7 @@ function createElectronShell({
   let serverListeningHint = null;
   let ownsServer = false;
   let isQuitting = false;
+  let quitCleanupInFlight = false;
   const { createVocalHost, registerVocalIpc } = require('./vocal-ipc');
   const vocalHost = createVocalHost({
     shellRoot,
@@ -2263,8 +2264,8 @@ function createElectronShell({
     if (processObject.platform === 'darwin') app.on('activate', focusWindow);
     app.on('before-quit', (event) => {
       if (isQuitting) {
-        // A second quit during window teardown must not interrupt VTS restoration.
-        if (liveStage?.state().active) event.preventDefault();
+        // A second quit must not skip the already accepted async cleanup.
+        if (quitCleanupInFlight || liveStage?.state().active) event.preventDefault();
         return;
       }
       if (!quitAuthorized && serverReady && !headless && ipcMain?.on && mainWindow
@@ -2282,6 +2283,7 @@ function createElectronShell({
       isQuitting = true;
       const needsAsyncCleanup = liveStage?.state().active || vocalHost.active() || !!spoutDisplayOutput || !!spoutBackOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
       if (!needsAsyncCleanup) return;
+      quitCleanupInFlight = true;
       event.preventDefault();
       // 每一步各自接住錯誤：Spout／WebGPU 隱藏視窗關不掉時，仍一定要關掉自己啟動的伺服器，
       // 否則會留下孤兒伺服器、下次開啟還誤報「上次未正常關閉」（錯誤也不能變成未處理的 rejection）。
@@ -2291,6 +2293,7 @@ function createElectronShell({
         .then(stopSpoutDisplayOutput).catch(logShutdownStepError('Spout 輸出'))
         .then(stopWebgpuEngineWindow).catch(logShutdownStepError('WebGPU 引擎視窗'))
         .then(shutdownOwnedServer).catch(logShutdownStepError('伺服器'))
+        .finally(() => { quitCleanupInFlight = false; })
         .finally(() => app.exit(0));
     });
     try {

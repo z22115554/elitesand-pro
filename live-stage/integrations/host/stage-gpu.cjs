@@ -63,7 +63,7 @@ app.on('child-process-gone',(_,info)=>{
  if(info.type==='GPU')report('gpu-error',{target:'gpu',reason:info.reason,code:info.exitCode});
 });
 let gate,quality,initialOwner,listening=false;
-let source,clock,ending,waiting,preview={type:'preview',visible:false};
+let source,clock,ending,waiting,preview={type:'preview',visible:false},lyrics={type:'lyrics',hidden:false};
 function reserve(){
  return new Promise((resolve,reject)=>{
    // Mutual exclusion with older standalone desks. No commands or data served.
@@ -78,7 +78,8 @@ ipcMain.on('stage-listening',event=>{
  if(!desk||desk.isDestroyed()||event.sender!==desk.webContents||event.senderFrame!==desk.webContents.mainFrame||
    !event.senderFrame.url.startsWith(site+'/index.html?'))return;
  listening=true;
- send(preview);send(source);send(clock);send(ending);send(waiting);
+ // The page reloads for every song. Restore a hidden state before the source.
+ send(lyrics);send(preview);send(source);send(clock);send(ending);send(waiting);
 });
 ipcMain.on('stage-preview',(event,data)=>{
  if(!listening||quitting||!process.connected||!desk||desk.isDestroyed()||event.sender!==desk.webContents||
@@ -128,6 +129,7 @@ process.on('message',msg=>{
    return;
   case 'close':return closeStage();
   case 'preview':preview=msg;break;
+  case 'lyrics':lyrics=msg;break;
   case 'wait':waiting=msg;clock=null;break;
   case 'track':source=msg;waiting=clock=ending=null;break;
   case 'clock':if(msg.version!==source?.version)return;clock=msg;ending=null;break;

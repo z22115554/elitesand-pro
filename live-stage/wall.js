@@ -356,7 +356,7 @@ window.LiveVJ=(()=>{
  function monolith(c,s){
    const {primary:a,secondary:b,clock:f,accent:k}=s;
    const title=String(track.meta?.title||track.phrases?.[0]?.text||'').trim();
-   if(!title)return;
+   if(!title||window.StageHost?.lyricsHidden)return;
    c.textAlign='center';c.textBaseline='middle';c.font='900 154px "Yu Gothic","Microsoft JhengHei",sans-serif';
    const w=clamp(c.measureText(title).width,154,427),step=w+46;
    for(let row=-2;row<=2;row++){
@@ -466,7 +466,7 @@ window.LiveVJ=(()=>{
      owner=scenery;canvas=paper(width,height);map=texture(canvas.canvas);
      map.generateMipmaps=false;map.minFilter=T.LinearFilter;map.anisotropy=1;reusable.push(map);stamp=null
    }
-   const key=[t,s.mode,s.palette,s.section,s.power,s.gain,s.clock,s.accent].join('/');
+   const key=[t,window.StageHost?.lyricsHidden===true,s.mode,s.palette,s.section,s.power,s.gain,s.clock,s.accent].join('/');
    if(stamp===key)return map;
    stamp=key;
    const c=canvas,{mode,primary:a,secondary:b,back,clock:f,power:p,accent:k}=s;

@@ -23,7 +23,7 @@ app.whenReady().then(async()=>{
     'function blit(ctx,c){ctx.drawImage(c,0,0)}',
     'const pg=paper(W,H),pvw=paper(W,H),smallFeeds=[pg,pvw];',
     'pg.fillStyle="#ef1234";pg.fillRect(0,0,W,H);pvw.fillStyle="#126734";pvw.fillRect(0,0,W,H);',
-    'const press=()=>{},notice=console.error,invalidate=()=>{},camLabel=i=>"cam"+i;',
+    'window.StageHost={active:true};const press=()=>{},notice=console.error,invalidate=()=>{},camLabel=i=>"cam"+i;',
     'const $=()=>({textContent:"腰上",selectedOptions:[{textContent:"預備機"}]});',
   ].join('\n');
   const source=['stage-locale.js','lang-desk.js','lang-live.js','lang-stage.js','layers.js']
@@ -101,9 +101,43 @@ app.whenReady().then(async()=>{
   await run('openPopoutPVW();true');
   await delay(120);
   assert.equal(children.length,3);
+  // A song change reloads the desk. Only the open windows return, in the same
+  // place and layout, and the note is used once.
+  const live=()=>children.filter(c=>!c.isDestroyed());
+  const shown=[];
+  for(const name of ['focus','show'])BrowserWindow.prototype[name]=function(){shown.push(name)};
+  BrowserWindow.prototype.showInactive=function(){shown.push('showInactive')};
+  await run(`openPopoutMultiview();rebuildMonitorLayout(extMonitors.mv.win,'cams');true`);
+  const [mvWin,pvWin]=live();
+  mvWin.setBounds({x:140,y:90,width:900,height:520});
+  await run('extMonitors.pvw.win.close();true');
+  await delay(120);
+  assert.ok(pvWin.isDestroyed());
+  const before=mvWin.getBounds();
+  async function song(ready){
+    const loaded=new Promise(r=>wc.once('did-finish-load',r));
+    await run("dispatchEvent(new Event('stage-reload'));location.reload();true").catch(()=>{});
+    await loaded;
+    if(ready)await run("dispatchEvent(new Event('stage-ready'));true");
+    await delay(160);
+  }
+  await run("dispatchEvent(new Event('stage-ready'));true");
+  await song(false);
+  assert.equal(live().length,0,'nothing to paint before the stage is ready');
+  await song(true);
+  assert.equal(live().length,1,'a second song before the first was ready keeps the note');
+  assert.deepEqual(live()[0].getBounds(),before);
+  assert.equal(await run('extMonitors.pvw===null&&extMonitors.mv.mode==="cams"'),true);
+  assert.deepEqual(shown,['showInactive'],'the new window must not take the focus');
+  await run('extMonitors.mv.win.close();true');
+  await delay(120);
+  await song(true);
+  assert.equal(live().length,0,'a window closed by the operator stays closed');
+  await run('openPopoutPVW();true');
+  await delay(120);
   desk.close();
   await delay(200);
   assert.ok(children.every(c=>c.isDestroyed()));
-  console.log('PASS monitors, paint, focus calls, navigation, reopening and teardown',JSON.stringify(events));
+  console.log('PASS monitors, paint, focus calls, navigation, reopening, song changes and teardown',JSON.stringify(events));
   clearTimeout(timeout);app.exit(0);
 }).catch(e=>{console.error(e.stack);app.exit(1)});

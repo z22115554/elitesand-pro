@@ -67,7 +67,13 @@ function removeCamera(){
  bus.pg=move(bus.pg,bus.pv===0?1:0);
  bus.pv=move(bus.pv,bus.pg===0?1:0);
  if(onAir){bus.level=0;bus.run=null}
- if(opts.keySrc===i)bus.key=false;
+ if(opts.keySrc===i){
+   // Disarm the removed manual camera layer, not just its panel indicator.
+   const key=layers.fx[0];
+   if((bus.mode==='manual'||bus.mode==='assist')&&Number.isInteger(key?.src)&&
+      (key.value||key.fade||layers.next?.[1]))setLayer(0,0);
+   else bus.key=false
+ }
  for(const k of ['keySrc','ledSrc','wallSrc'])opts[k]=move(opts[k],baseline[k]);
  for(const entry of layers.fx)if(Number.isInteger(entry.src))entry.src=move(entry.src,0);
  layers.me.src=layers.me.src.map(id=>move(id,0));

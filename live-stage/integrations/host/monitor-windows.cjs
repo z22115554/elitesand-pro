@@ -8,6 +8,9 @@ const prevent=event=>event.preventDefault();
 function install(desk,site,icon,report=()=>{}){
   const owner=desk.webContents;
   const children=new Map();
+  // Loading a song reloads the desk, and that takes its windows along. Remember
+  // where they were, so the page can put them back without taking the focus.
+  const places=new Map();
   owner.setWindowOpenHandler(({url,frameName,postBody})=>{
     const target=monitors.get(frameName);
     if(!target||url!=='about:blank'||postBody||owner.isDestroyed()||
@@ -22,7 +25,7 @@ function install(desk,site,icon,report=()=>{}){
       return deny();
     }
     return {action:'allow',outlivesOpener:false,overrideBrowserWindowOptions:{
-      icon,autoHideMenuBar:true,backgroundColor:'#151513',resizable:true,
+      show:!places.has(target),icon,autoHideMenuBar:true,backgroundColor:'#151513',resizable:true,
       webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,nodeIntegrationInSubFrames:false,
         webviewTag:false,webSecurity:true,backgroundThrottling:false},
     }};
@@ -31,6 +34,17 @@ function install(desk,site,icon,report=()=>{}){
     const target=monitors.get(frameName);
     if(!target||url!=='about:blank'||children.has(target)){child.destroy();return}
     children.set(target,child);
+    const place=places.get(target);
+    if(place){
+      places.delete(target);
+      child.setBounds(place.bounds);
+      if(place.minimized)child.minimize();
+      else{
+        child.showInactive();
+        if(place.fullScreen)child.setFullScreen(true);
+        else if(place.maximized)child.maximize();
+      }
+    }
     const wc=child.webContents;
     wc.setWindowOpenHandler(deny);
     for(const name of ['will-navigate','will-frame-navigate','will-redirect','will-attach-webview'])wc.on(name,prevent);
@@ -39,7 +53,11 @@ function install(desk,site,icon,report=()=>{}){
     report('monitor-open',{target});
   });
   const closeAll=()=>{
-    for(const child of children.values())if(!child.isDestroyed())child.destroy();
+    for(const [target,child] of children)if(!child.isDestroyed()){
+      places.set(target,{bounds:child.getNormalBounds(),minimized:child.isMinimized(),
+        maximized:child.isMaximized(),fullScreen:child.isFullScreen()});
+      child.destroy()
+    }
     children.clear();
   };
   owner.on('did-start-navigation',e=>{if(e.isMainFrame&&!e.isSameDocument)closeAll()});

@@ -1,5 +1,8 @@
 // DSK is downstream of the whole stage. A screen is free to use the same timed
 // source while the foreground stays independent, including during a long dissolve.
+// Emergency hide from the main panel. Keep the stage, singer and cameras on air
+// and only take away what spells out the song.
+const stageLyricsHidden=()=>typeof window!=='undefined'&&window.StageHost?.lyricsHidden===true;
 function planFrame(t,a,keyed,keyPose,activeShot){
  const look=activeShot?sceneIntent(t,activeShot,atShot(t)):sceneIntent(t),hasKey=keyed>0;
  look.emptyStage=!!a.emptyStage;
@@ -7,7 +10,7 @@ function planFrame(t,a,keyed,keyPose,activeShot){
  const wide=a.h>=2.55;
  if(look.wc==='auto'&&(!front||!wide)&&['live','text'].includes(look.wall))look.wall='silk';
  if(hasKey&&look.wc==='auto'&&['live','feed'].includes(look.wall))look.wall='silk';
- if(track.musicOnly){look.active=false;return look}
+ if(track.musicOnly||stageLyricsHidden()){look.active=false;return look}
  const i=track.lines.findLastIndex(l=>l.time/1000<=t+.17),line=track.lines[i];
  const cross=mixLevel();
  const mixing=smooth(.015,.34,cross)*smooth(.985,.66,cross);
@@ -175,7 +178,7 @@ function captionText(c,text,x,y,w,colour,white=false,subtitle=false){
 }
 function typeset(t,a,c,layout="full",look){
  c.setTransform(W/1920,0,0,H/1080,0,0);c.clearRect(0,0,1920,1080);
- if(track.musicOnly||!track.phrases.length)return;
+ if(track.musicOnly||!track.phrases.length||stageLyricsHidden())return;
  const style=LiveLyrics.state;
  const D=track.meta.duration;
  const i=track.phrases.findLastIndex(l=>t>=l.start-.16),l=track.phrases[i];

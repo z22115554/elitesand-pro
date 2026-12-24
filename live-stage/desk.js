@@ -205,7 +205,7 @@ function updateReadout(t,urgent=false){
      if(prev.rig)busRig.set(prev.targetCh,prev.rig);else busRig.delete(prev.targetCh)
    }
  }
- const special=bus.ftb?'黑場':bus.frozen?'定格':talk?'聊天模式':wallFocus.active?'大螢幕特寫':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':bus.transition.toUpperCase())+' '+f:'';
+ const special=bus.ftb?'黑場':bus.frozen?'定格':window.StageHost?.lyricsHidden?'歌詞已緊急隱藏':talk?'聊天模式':wallFocus.active?'大螢幕特寫':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':bus.transition.toUpperCase())+' '+f:'';
  const auto=bus.mode==='auto'&&!bus.locked;
  print('activity',special||(auto?(audio.paused?'自動導播':'自動導播中'):bus.mode==='assist'?'半自動':'手動控制'));
  print('pvName',camLabel(bus.pv));

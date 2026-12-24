@@ -57,7 +57,7 @@ function perform(a,t){
  airFX.time0.value=t;airFX.power0.value=a.fire;
  airFX.mode.value=w.weather==='rain'?1:w.weather==='petal'?2:w.weather==='snow'?3:0;
  const {round,tail,rowCanvas:row,map}=lettering;
- if(track.musicOnly){round.visible=tail.visible=mark.visible=false;return}
+ if(track.musicOnly||window.StageHost?.lyricsHidden){round.visible=tail.visible=mark.visible=false;return}
  const p=track.phrases[Math.max(0,track.phrases.findLastIndex(l=>l.start<=t+.12))];
  if(p.text!==lettering.prev){
     row.clearRect(0,0,2048,192);row.font='600 100px "Noto Serif CJK TC",serif';row.textAlign='center';row.textBaseline='middle';row.fillStyle='#fff8e4';

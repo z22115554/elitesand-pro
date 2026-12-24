@@ -444,6 +444,52 @@ test('CUT and AUTO to a previewed memory keep its rig without restarting the cur
     assert.equal(p.busRig.get(0).clock.dir,0,'outgoing park is independent');
   }
 });
+test('Removing the selected manual KEY 1 camera also takes its layer off the program mix',()=>{
+  const bank=read('live-stage/bank.js'),ly=read('live-stage/layers.js'),desk=read('live-stage/desk.js'),mix=read('live-stage/mixer.js');
+  const section=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)+a.length));
+  function setup(mode='manual',src=2){
+    const rigs=Array.from({length:9},(_,i)=>({id:i,x:0})),handlers={},nodes={},draws=[];
+    const layers={index:0,next:[true,false,false],me:{src:[0,1,2,3]},fx:[{src,value:0,duration:1,ease:'linear'},{src:1,value:1}]};
+    const bus={mode,pg:0,pv:1,level:0,key:false,autoKey:0},opts={keySrc:2,opacity:33};
+    const ctx={rigs,layers,bus,opts,handlers,draws,BASE_CAMS:6,editedIndex:6,baseline:{keySrc:2,ledSrc:0,wallSrc:0},
+      dirty:false,layerMoving:false,answer:true,readLayer:noop,rebuildSources:noop,reindexCameras:noop,remapShowCams:noop,
+      plan:[],schedule:()=>[],syncControls:noop,invalidate:noop,cancelDispatch:noop,notice:noop,camLabel:i=>'CAM '+(i+1),
+      confirm:()=>ctx.answer,$:id=>nodes[id]??=(id==='editor'?{close:noop}:{}),on:(id,fn)=>{handlers[id]=fn},
+      nowSec:()=>0,cameraCurves:{},clamp:n=>Math.max(0,Math.min(1,n)),mix:(a,b,p)=>a+(b-a)*p,
+      FlyDesk:{applyPosition:noop,staged:()=>({}),state:{},overlay:(_out,image,_layer,amount)=>draws.push([image.id,amount])},
+      shadeKey:noop,keyFill:{canvas:{}},feedCamera:(_t,pose,out)=>{out.canvas.id=pose.id},frameLook:{},composite:{save:noop,restore:noop}};
+    const api=vm.runInNewContext(section(ly,'function tickLayers(','function finishLayers(')+
+      section(bank,'function commitCameras(','function saveCamera(')+bank.slice(bank.indexOf('function removeCamera('))+
+      section(desk,"on('key1',","on('dsk',")+section(desk,"for(const id of ['keySrc','ledSrc','lyricLayout'])","on('macro',")+
+      ';({removeCamera,setLayer,tickLayers,draw(){const t=0,level=bus.level,pgm=rigs[bus.pg],poses=rigs,source=opts.keySrc,'+
+      'manual=true,rescue=null,move=null,customKey=false;'+section(mix,'const keyed=','const muteTalk=')+
+      section(mix,'if(keyed>0&&keyAlpha>0){','if(!rescue){')+'}})',ctx);
+    const choose=i=>nodes.keySrc.onchange({target:{value:String(i)}});
+    return {api,rigs,layers,bus,opts,ctx,choose,toggle:handlers.key1,draw(){draws.length=0;api.draw();return draws.slice()}};
+  }
+  for(const mode of ['manual','assist']){
+    const f=setup(mode);f.choose(6);f.toggle();assert.deepEqual(f.draw(),[[6,.33]]);
+    const old=f.rigs[6],other=JSON.stringify(f.layers.fx[1]),run={};f.bus.run=run;
+    f.ctx.answer=false;f.api.removeCamera();assert.equal(f.rigs[6],old);assert.deepEqual(f.draw(),[[6,.33]]);
+    f.ctx.answer=true;f.api.removeCamera();assert.equal(f.bus.key,false);
+    assert.deepEqual(f.draw(),[],'fallback CAM 3 must not appear while KEY 1 reports off');
+    assert.equal(f.opts.keySrc,2);assert.deepEqual([f.bus.pg,f.bus.pv],[0,1]);assert.equal(f.bus.run,run);
+    assert.equal(JSON.stringify(f.layers.fx[1]),other);
+    f.choose(3);f.toggle();assert.deepEqual(f.draw(),[[3,.33]]);
+  }
+  const pending=setup();pending.choose(6);pending.api.setLayer(0,1,true);
+  pending.layers.next=[false,true,true];pending.bus.level=.25;pending.api.removeCamera();pending.api.tickLayers(2);
+  assert.deepEqual(pending.draw(),[]);assert.equal(pending.layers.fx[0].fade,undefined);
+  assert.deepEqual(pending.layers.next,[false,false,true],'leave the adjacent layer armed');
+  const armed=setup();armed.choose(6);armed.layers.next=[false,true,false];armed.api.removeCamera();
+  assert.deepEqual(armed.layers.next,[true,false,false]);armed.bus.level=.75;assert.deepEqual(armed.draw(),[]);
+  const unrelated=setup();unrelated.choose(7);unrelated.toggle();unrelated.api.removeCamera();
+  assert.equal(unrelated.bus.key,true);assert.deepEqual(unrelated.draw(),[[7,.33]],'same physical camera after renumbering');
+  for(const [mode,src] of [['manual','media'],['auto',2]]){
+    const f=setup(mode,src);f.opts.keySrc=6;f.bus.key=true;f.layers.fx[0].value=1;f.layers.next[1]=true;
+    f.api.removeCamera();assert.equal(f.layers.fx[0].value,1);assert.equal(f.layers.next[1],true);assert.equal(f.bus.mode,mode);
+  }
+});
 test('Desk playback has no audio player; it publishes standby/track changes and forwards explicit gestures',async()=>{
   const ui = new EventTarget(), calls=[], events=[];
   let receive;

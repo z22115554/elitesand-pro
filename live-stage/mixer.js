@@ -212,6 +212,12 @@ function refreshMonitors(t,now,poses,pgm,next,preview,gotB){
    syncExternalMonitors()
  }else if(reset||now>=monitors.thumb)oneThumbnail(now)
 }
+// A frozen picture may carry a title on the LED wall. Take one new frame when
+// the lyrics are hidden, then hold that one.
+let refreeze=false;
+window.addEventListener?.('stage-lyrics',()=>{
+ refreeze=bus.frozen&&window.StageHost.lyricsHidden;invalidate()
+});
 function redraw(t,now,still=null){
  // Only replace PGM. A preflight render must still show the upcoming real shot.
  const talk=!still&&window.TalkCamera?.active;
@@ -322,7 +328,8 @@ function redraw(t,now,still=null){
     if(!holdLyrics)drawDSK(still,t,pgm,0,frameLook);
     fadeOutput(still,black);return
  }
- if(!bus.frozen&&composite!==cleanFeed)blit(cleanFeed,composite.canvas);
+ if((!bus.frozen||refreeze)&&composite!==cleanFeed)blit(cleanFeed,composite.canvas);
+ refreeze=false;
  blit(pg,cleanFeed.canvas);
  // Keep the lyrics above the optical flash and the insert bus.
  if(bus.transition==='flash'&&level>0){

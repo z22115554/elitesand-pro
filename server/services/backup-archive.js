@@ -98,6 +98,8 @@ const CLIENT_PREFS_WHITELIST = Object.freeze([
   'sls-custom-styles',
   'elitesand:obs-live-backdrop',
   'elitesand-season-theme',
+  'elitesand.vocal.profiles.1', // 人聲混音：自訂音色（不含裝置）
+  'elitesand.vocal.scenes.1', // 人聲混音：講話／唱歌／單曲的音色指派
 ]);
 const CLIENT_PREFS_SET = new Set(CLIENT_PREFS_WHITELIST);
 

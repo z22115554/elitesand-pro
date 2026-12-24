@@ -370,6 +370,27 @@ function rebuildExternalMultiview(){
 function openPopoutMultiview(){
  openMonitor('mv','popMultiview',()=>window.open('','elitesand-multiview','width=1440,height=840,resizable=yes'),renderMultiviewDOM)
 }
+// A new song reloads this page and closes its windows. Reopen the ones that were
+// open, never one the operator closed. A second song may arrive before the first
+// is ready, so an unused note stays until then.
+const monitorNote='livepv.monitors.reopen';
+let monitorsRestored=false;
+addEventListener('stage-reload',()=>{
+ if(!monitorsRestored)return;
+ const open=key=>extMonitors[key]&&!extMonitors[key].win.closed;
+ try{sessionStorage.setItem(monitorNote,JSON.stringify({pvw:!!open('pvw'),mv:open('mv')?extMonitors.mv.mode||'std':''}))}catch{}
+});
+addEventListener('stage-ready',()=>{
+ monitorsRestored=true;
+ let note;
+ try{note=JSON.parse(sessionStorage.getItem(monitorNote));sessionStorage.removeItem(monitorNote)}catch{}
+ if(!window.StageHost?.active||!note)return;
+ if(note.pvw)openPopoutPVW();
+ if(note.mv){
+   openPopoutMultiview();
+   if(['cams','big'].includes(note.mv)&&extMonitors.mv)rebuildMonitorLayout(extMonitors.mv.win,note.mv)
+ }
+},{once:true});
 addEventListener('pagehide',()=>{
  for(const monitor of Object.values(extMonitors))if(monitor&&!monitor.win.closed)monitor.win.close()
 });

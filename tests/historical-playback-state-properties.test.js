@@ -563,6 +563,7 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
   const choose = randomFor(0x5fa7de1a);
   const source = read('electron/shell');
   const code = [
+    section(source, '  let isQuitting = false;', '  const { createVocalHost'),
     section(source, '  async function shutdownOwnedServer()', '  // 見 settleSessionMarkerSync'),
     section(source, '  function logShutdownStepError(', '  function showStartupError('),
     section(source, "    app.on('before-quit'", '    try {\n      await app.whenReady()'),
@@ -573,17 +574,25 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
     const owned = run % 2 === 0;
     const spoutError = choose(2), gpuError = choose(2), force = choose(2);
     const normalQuit = run % 3 !== 0;
-    const mixing = run % 4 < 2, vocalError = mixing && run % 8 < 2;
+    const stageOn = normalQuit && run % 7 === 0;
+    const synchronousQuit = normalQuit && !owned && !stageOn && run % 5 === 0;
+    const beginAsyncCleanup = normalQuit && !synchronousQuit;
+    const mixing = !synchronousQuit && run % 4 < 2, vocalError = mixing && run % 8 < 2;
     const shutdownTimeoutMs = 1000 + choose(9000);
     const id = 100 + choose(30000);
     const child = { pid: id,
       postMessage: (packet) => trace.push(['message', packet.type]),
       kill() { trace.push(['kill', this.pid]); this.pid = null; },
     };
-    let beforeQuit, finish;
+    let beforeQuit, finish, beginWait, releaseWait;
     const exited = new Promise((resolve) => { finish = resolve; });
+    const waiting = new Promise((resolve) => { beginWait = resolve; });
+    const canFinish = new Promise((resolve) => { releaseWait = resolve; });
+    let stageActive = stageOn;
     const env = {
-      isQuitting: false, quitAuthorized: true, liveStage: null, ownsServer: owned, serverProcess: child, spoutDisplayOutput: {}, spoutBackOutput: null, webgpuEngineWindow: {},
+      quitAuthorized: true,
+      liveStage: stageOn ? { state: () => ({ active: stageActive }), async close() { trace.push(['stage']); stageActive = false; } } : null,
+      ownsServer: owned, serverProcess: child, spoutDisplayOutput: synchronousQuit ? null : {}, spoutBackOutput: null, webgpuEngineWindow: synchronousQuit ? null : {},
       SHUTDOWN_MESSAGE: 'elitesand:shutdown', shutdownTimeoutMs, delay: noop,
       vocalHost: {
         active: () => mixing,
@@ -591,6 +600,7 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
       },
       async waitForExit(pid, timeout) {
         trace.push(['wait', pid.pid, timeout]);
+        if (beginAsyncCleanup) { beginWait(); await canFinish; }
         if (!force) pid.pid = null;
       },
       async stopSpoutDisplayOutput() { trace.push(['spout']); if (spoutError) throw new Error('spout failure'); },
@@ -602,20 +612,30 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
         exit(status) { trace.push(['exit', status]); finish(); } },
     };
     runInNewContext(code, env);
-    let prevented = 0;
+    const quit = () => {
+      let prevented = false;
+      beforeQuit({ preventDefault() { prevented = true; } });
+      return prevented;
+    };
     if (normalQuit) {
-      beforeQuit({ preventDefault() { prevented += 1; } });
-      beforeQuit({ preventDefault() { prevented += 1; } });
-      await exited;
+      assert.equal(quit(), beginAsyncCleanup);
+      assert.equal(quit(), beginAsyncCleanup, 'a second Quit must wait for pending cleanup');
+      if (beginAsyncCleanup && owned) {
+        await waiting;
+        assert.equal(quit(), true, 'a later Quit must still wait for the owned server');
+        assert.ok(!trace.some(([step]) => step === 'exit'));
+        releaseWait();
+      }
+      if (beginAsyncCleanup) await exited;
+      assert.equal(quit(), false, 'finished cleanup must not block a later native Quit');
     } else {
       await env.closeShell();
     }
-    assert.equal(prevented, normalQuit ? 1 : 0);
-    assert.deepEqual(trace, [...(mixing ? [['vocal']] : []), ['spout'], ['gpu'],
+    assert.deepEqual(trace, synchronousQuit ? [] : [...(stageOn ? [['stage']] : []), ...(mixing ? [['vocal']] : []), ['spout'], ['gpu'],
       ...(owned ? [['message', 'elitesand:shutdown'], ['wait', id, shutdownTimeoutMs], ...(force ? [['kill', id]] : [])] : []),
-      ...(normalQuit ? [['exit', 0]] : []),
+      ...(beginAsyncCleanup ? [['exit', 0]] : []),
     ]);
-    assert.deepEqual(warnings, [...(vocalError ? ['vocal failure'] : []), ...(spoutError ? ['spout failure'] : []), ...(gpuError ? ['gpu failure'] : [])]);
+    assert.deepEqual(warnings, synchronousQuit ? [] : [...(vocalError ? ['vocal failure'] : []), ...(spoutError ? ['spout failure'] : []), ...(gpuError ? ['gpu failure'] : [])]);
     assert.equal(env.serverProcess, owned ? null : child);
     if (!owned) assert.equal(child.pid, id);
   }

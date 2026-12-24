@@ -26,7 +26,7 @@
     clock.playing = false;
     if (window.ready) audio.onpause?.();
   }
-  let hasTrack = false;
+  let hasTrack = false, lyricsHidden = false;
   function setTrack(on) {
     if (on === hasTrack) return;
     hasTrack = on;
@@ -57,6 +57,7 @@
   window.StageHost = Object.freeze({
     active: true, explicitEnded: true, audio, transport,
     get hasTrack() { return hasTrack; },
+    get lyricsHidden() { return lyricsHidden; },
     source: () => first,
   });
   // Only sample the already painted program. Drop a late JPEG on tab
@@ -113,11 +114,24 @@
       void report();
       return;
     }
+    if (msg.type === 'lyrics') {
+      if (lyricsHidden === (msg.hidden === true)) return;
+      lyricsHidden = msg.hidden === true;
+      generation++; // A thumbnail in flight still shows the previous state.
+      prior = '';
+      window.dispatchEvent(new Event('stage-lyrics'));
+      return;
+    }
     if (msg.type === 'wait') return wait(msg.idle);
     if (msg.type === 'track') {
       setTrack(true);
       if (msg.version === version) return;
-      if (version) { stale = true; location.reload(); return; }
+      if (version) {
+        stale = true;
+        window.dispatchEvent(new Event('stage-reload'));
+        location.reload();
+        return;
+      }
       version = msg.version;
       clock.duration = msg.source.beatmap.duration;
       resolve(msg.source);

@@ -25,6 +25,16 @@
     send({ type: 'preview', visible, ...(locale ? { locale } : {}) });
     if (!visible && state.preview?.image) update({ preview: { ...state.preview, image: '' } });
   }
+  // Same rule as the panel button: live events, plus every full state. Loading a
+  // new track clears the server flag without an emergency:show.
+  // Unknown until the server says so. A reloaded panel must not un-hide the stage.
+  let lyricsHidden = null;
+  const syncLyrics = () => { if (lyricsHidden !== null) send({ type: 'lyrics', hidden: lyricsHidden }); };
+  function setLyricsHidden(on) {
+    if (lyricsHidden === on) return;
+    lyricsHidden = on;
+    syncLyrics();
+  }
   function setPreviewVisible(on) {
     if (wantPreview === (on === true)) return;
     wantPreview = on === true;
@@ -129,6 +139,7 @@
     if (next.phase === 'waiting') {
       if (!running) {
         running = true;
+        syncLyrics();
         syncPreview();
         update({ active: true, phase: 'waiting', message: '' });
         unsubscribe = window.AppShared?.subscribePracticePlaybackBoundary?.(snapshot => {
@@ -234,6 +245,11 @@
     schedule();
   });
   const socketClient = typeof SocketClient !== 'undefined' ? SocketClient : window.SocketClient;
+  socketClient?.on('emergency:hide', () => setLyricsHidden(true));
+  socketClient?.on('emergency:show', () => setLyricsHidden(false));
+  socketClient?.on('state:sync', next => {
+    if (typeof next?.emergencyHide === 'boolean') setLyricsHidden(next.emergencyHide);
+  });
   socketClient?.on('lyrics:updated', msg => {
     if (running && msg?.trackId === current()?.id) schedule();
   });

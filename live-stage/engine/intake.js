@@ -4,7 +4,7 @@
 function makePlan({meta={},lyrics=[],beatmap,settings={}}){
  if(!beatmap?.energy?.length||!Number.isFinite(beatmap.duration)||beatmap.duration<2)throw Error('需要至少兩秒的音樂分析');
  const {duration}=beatmap;
- const label=x=>String(x||'').normalize('NFC').replace(/[\u0000-\u001f]/g,' ').replace(/[\u{10000}-\u{10ffff}]/gu,'').trim();
+ const label=x=>String(x||'').normalize('NFC').replace(/[\u0000-\u001f]/g,' ').replace(/(?!\p{Script=Han})[\u{10000}-\u{10ffff}]/gu,'').trim();
  const bpm=beatmap.bpm>0?beatmap.bpm:110;
  const beats=beatmap.beats?.length>1?Array.from(beatmap.beats):Array.from({length:Math.ceil(duration*bpm/60)},(_,i)=>i*60/bpm);
  const audio={ok:true,bpm,beats,energyRate:beatmap.energyRate||50,energy:Array.from(beatmap.energy,n=>Math.round(bounded(n,0,255))),duration};
