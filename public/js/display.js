@@ -1157,10 +1157,10 @@
   }
 
   // 清除全部可能只送狀態快照，未另送 play:stop。缺欄、待命或示範預覽都不是停播。
+  // 即使沒有歌詞，燈牌銘牌與音波還可能持有這首歌。
   function clearStoppedTrackSnapshot(state) {
     if (!currentTrackData || previewSampleActive || state.currentTrack !== null
-      || state.currentTrackStarted !== false || state.isPlaying !== false || state.currentTime !== 0
-      || !KaraokeEngine.getLyrics()?.length) return;
+      || state.currentTrackStarted !== false || state.isPlaying !== false || state.currentTime !== 0) return;
     currentTrackData = null;
     sectionAwareLastApplied = null;
     syncTrackMetaDataset(null);

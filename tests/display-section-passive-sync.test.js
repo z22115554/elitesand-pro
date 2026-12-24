@@ -213,6 +213,14 @@ test('Classic repaint skips entrance effects, restores existing fast mode and ne
 
 function lightboardHarness() {
   const sockets = new Map(), calls = [];
+  const audioViz = readFileSync(join(__dirname, '../public/js/display-audio-viz.js'), 'utf8');
+  const vizStart = audioViz.indexOf('  function setTrack(track)');
+  const vizEnd = audioViz.indexOf('  function setHidden(', vizStart);
+  assert.ok(vizStart >= 0 && vizEnd > vizStart);
+  const viz = vm.runInNewContext('let trackId = "";\n' + audioViz.slice(vizStart, vizEnd)
+    + '\n({ setTrack, id: () => trackId });', {
+    host: {}, settings: { on: true }, wake() {}, requestSpectrum() {},
+  });
   const style = () => ({ setProperty(k, v) { this[k] = v; }, getPropertyValue(k) { return this[k] || ''; } });
   function element() {
     const selectors = new Map(), classes = new Set();
@@ -253,7 +261,7 @@ function lightboardHarness() {
       clearDisplay() { calls.push('clearDisplay'); lyrics = []; context.activeTemplateObj.onLyricsLoaded(lyrics, context.buildTemplateContext()); },
     },
     buildTemplateContext: () => ({ getLyrics: () => lyrics, getCurrentTimeMs: () => time }),
-    DisplayAudioViz: { applySettings() {}, setTrack(t) { calls.push(['viz', t?.title]); } },
+    DisplayAudioViz: { applySettings() {}, setTrack(t) { calls.push(['viz', t?.title]); viz.setTrack(t); } },
     applyBackgroundSettings() {}, applyEmergencyHide() {}, clearEmergencyHide() {},
     hideMetronome() {}, updateProgressBar() {}, applyLocalFontAssets: async () => null,
   });
@@ -267,6 +275,7 @@ function lightboardHarness() {
     slice('  // 曲名／演出者給模板用', '  // ─── 歌詞外觀'),
     slice('  function applyLyricSettings', '  // ─── 自訂背景'),
     slice("  SocketClient.on('play:track'", '  // 播放/暫停'),
+    slice("  SocketClient.on('state:recovery'", '  function restorePlaybackClock'),
     slice('  function restorePlaybackClock', '  // ─── 啟動動畫迴圈'),
   ].join('\n'), context);
   context.syncTrackMetaDataset(track);
@@ -278,6 +287,11 @@ function lightboardHarness() {
     marquee: () => labelFor('.lb-idle').textContent,
     shown: () => context.isControllerPlaying,
     hasName: () => Object.hasOwn(document.body.dataset, 'lbTitle') || Object.hasOwn(document.body.dataset, 'lbArtist'),
+    vizTrack: viz.id,
+    snapshot: (event, state) => sockets.get(event)(state),
+    showSample: () => { context.previewSampleActive = true; },
+    current: () => context.currentTrackData,
+    lyrics: () => lyrics,
     sync: (t, isPlaying) => sockets.get('state:sync')({ currentTrack: t, lyricSettings: settings, isPlaying, currentTime: 1.5 }),
     frame(at) { time = at; context.activeTemplateObj.onFrame(at, context.buildTemplateContext()); },
     play: (t) => sockets.get('play:track')(t),
@@ -317,4 +331,61 @@ test('normal new-track loading still sees the new identity and lyrics in its ori
   assert.deepEqual(f.plate(), ['下一首', '新歌手']);
   assert.deepEqual(f.calls, [['viz', '下一首'], ['metadata', '下一首', '新歌手'], 'loadLyrics']);
   assert.equal(f.shown(), false);
+});
+
+test('a complete stopped snapshot clears the Lightboard plate and spectrum track even without lyrics', () => {
+  const stopped = { currentTrack: null, currentTrackStarted: false, currentTime: 0, isPlaying: false };
+  for (const event of ['state:sync', 'state:recovery']) {
+    const f = lightboardHarness();
+    const instrumental = { ...f.track, title: '無詞曲', lyrics: null, parsedLyrics: [], hasLyrics: false, autoplay: false };
+    f.play(instrumental);
+    assert.equal(f.lyrics().length, 0);
+    assert.deepEqual(f.plate(), ['無詞曲', '原歌手']);
+    assert.equal(f.vizTrack(), 'song');
+    f.calls.length = 0;
+    for (const state of [
+      { currentTrack: null },
+      { ...stopped, currentTrack: undefined },
+      { ...stopped, currentTrackStarted: true },
+      { ...stopped, isPlaying: true },
+      { ...stopped, currentTime: 4 },
+      { ...stopped, currentTrack: instrumental }, // confirmed standby is not cleared
+    ]) {
+      f.snapshot(event, state);
+      assert.equal(f.plate()[0], '無詞曲');
+      assert.equal(f.vizTrack(), 'song');
+      assert.equal(f.current().id, 'song');
+    }
+    assert.equal(f.calls.filter(call => call === 'clearDisplay').length, 0);
+    f.calls.length = 0;
+
+    f.snapshot(event, stopped);
+    assert.deepEqual(f.plate(), ['', '']);
+    assert.equal(f.hasName(), false);
+    assert.equal(f.current(), null);
+    assert.equal(f.vizTrack(), '');
+    assert.deepEqual(f.calls, [['viz', undefined], ['metadata', undefined, undefined], 'clearDisplay']);
+    f.snapshot(event, stopped);
+    assert.equal(f.calls.length, 3, 'no repeat cleanup from an unchanged stopped snapshot');
+
+    f.play({ ...f.track, id: 'new', entryId: 'new-row', title: '新曲', autoplay: true });
+    assert.equal(f.plate()[0], '新曲');
+    assert.equal(f.vizTrack(), 'new');
+    assert.equal(f.shown(), true);
+    assert.ok(f.lyrics().length);
+  }
+});
+
+test('an active preview is preserved even with an otherwise complete stopped snapshot', () => {
+  for (const event of ['state:sync', 'state:recovery']) {
+    const f = lightboardHarness();
+    f.play({ ...f.track, autoplay: false, lyrics: null, parsedLyrics: [] });
+    f.showSample();
+    f.calls.length = 0;
+    f.snapshot(event, { currentTrack: null, currentTrackStarted: false, currentTime: 0, isPlaying: false });
+    assert.equal(f.current().id, f.track.id);
+    assert.equal(f.vizTrack(), f.track.id);
+    assert.deepEqual(f.plate(), ['原曲名', '原歌手']);
+    assert.deepEqual(f.calls, []);
+  }
 });
