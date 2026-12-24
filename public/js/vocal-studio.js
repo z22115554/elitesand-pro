@@ -92,24 +92,35 @@
       let start;
       dot.onpointerdown=e=>{
         if (e.button!==0) return;
-        start={x:e.clientX,y:e.clientY,b:{...b}};
+        start={id:e.pointerId,x:e.clientX,y:e.clientY,b:{...b}};
         dot.setPointerCapture(e.pointerId);
       };
-      dot.onpointermove=e=>{
-        if (!start || !dot.hasPointerCapture(e.pointerId)) return;
-        if (Math.hypot(e.clientX-start.x,e.clientY-start.y)<2) return;
-        const pos=new DOMPoint(e.clientX,e.clientY).matrixTransform(s.getScreenCTM().inverse());
-        b.frequencyHz=limit(Math.round(20*10**((pos.x-10)/160)),20,20000);
-        if (!b.type.endsWith('pass')) b.gainDb=limit(Math.round((62-pos.y)*18/5)/10,-18,18);
-        b.enabled=true;
+      function sample(e) {
+        if (Math.hypot(e.clientX-start.x,e.clientY-start.y)<2) {
+          if (start.lastX===undefined) return;
+          // Back at the grab point, including its click offset: restore without quantizing.
+          Object.assign(b,start.b);
+          start.lastX=undefined;
+        } else {
+          if (start.lastX===e.clientX && start.lastY===e.clientY) return;
+          const pos=new DOMPoint(e.clientX,e.clientY).matrixTransform(s.getScreenCTM().inverse());
+          b.frequencyHz=limit(Math.round(20*10**((pos.x-10)/160)),20,20000);
+          if (!b.type.endsWith('pass')) b.gainDb=limit(Math.round((62-pos.y)*18/5)/10,-18,18);
+          b.enabled=true;
+          start.lastX=e.clientX;start.lastY=e.clientY;
+        }
         dot.setAttribute('cx',x(b.frequencyHz));
         dot.setAttribute('cy',y(b.type.endsWith('pass')?0:b.gainDb));
-        dot.classList.remove('vx-dormant');
+        dot.classList.toggle('vx-dormant',!b.enabled);
         draw();
+      }
+      dot.onpointermove=e=>{
+        if (start && start.id===e.pointerId && dot.hasPointerCapture(e.pointerId)) sample(e);
       };
       dot.onpointercancel=()=>{if(start) Object.assign(b,start.b); start=null;select(at);};
-      dot.onpointerup=()=>{
-        if (!start) return;
+      dot.onpointerup=e=>{
+        if (!start || e.pointerId!==start.id) return;
+        sample(e);
         const moved=JSON.stringify(start.b)!==JSON.stringify(b);
         start=null;
         if (moved) commit(i); else select(i);

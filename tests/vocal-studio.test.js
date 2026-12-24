@@ -420,6 +420,75 @@ test('studio and desktop use the same 11 effect schema, eight EQ bands and a fin
     assert.deepEqual(lib.decode(lib.encode(p)),p);
   }
 });
+// Run the shipped editor. Only SVG coordinates, pointer capture and the preview filter are inert.
+function eqGestureFixture(enabled=true) {
+  const root={}, saves=[];
+  const node=tag=>({
+    tag,children:[],dataset:{},attrs:{},classes:new Set(),
+    append(...v){this.children.push(...v);}, replaceChildren(...v){this.children=v;},
+    add(v){this.append(v);},toggleAttribute(){},
+    setAttribute(k,v){this.attrs[k]=String(v);if(k==='class')this.classes=new Set(String(v).split(/\s+/));},
+    get classList(){return {remove:k=>this.classes.delete(k),toggle:(k,on)=>on?this.classes.add(k):this.classes.delete(k)};},
+    setPointerCapture(id){this.capture=id;},hasPointerCapture(id){return this.capture===id;},
+    getScreenCTM(){return {inverse:()=>({})};}
+  });
+  const el=k=>root[k]??=node('div');
+  const window={electronVocal:{},VocalLibrary:lib,VocalFields:fields};
+  const document={createElement:node,createElementNS:(_,tag)=>node(tag)};
+  const DOMPoint=class{constructor(x,y){Object.assign(this,{x,y});}matrixTransform(){return this;}};
+  const OfflineAudioContext=class{createBiquadFilter(){return {frequency:{},Q:{},gain:{},getFrequencyResponse:(_,v)=>v.fill(1)};}};
+  const source=require('node:fs').readFileSync(require.resolve('../public/js/vocal-studio'),'utf8');
+  require('node:vm').runInNewContext(source,{window,document,DOMPoint,OfflineAudioContext,Option:class{}});
+  const profile=lib.flatten(lib.create('natural')), eq=profile.studio.chain.find(e=>e.type==='eq');
+  Object.assign(eq.bands[1],{frequencyHz:200.25,gainDb:.23,q:1.14,enabled,type:'bell'});
+  eq.enabled=false;
+  const editor=window.VocalStudio.editor({el,change:p=>saves.push(p)});
+  editor.draw(profile);
+  const dot=()=>el('chart').children[0].children.filter(n=>n.tag==='circle')[1];
+  const field=k=>el('fx-fields').children.flatMap(n=>n.children).find(n=>n.dataset?.param===k);
+  const send=(type,x,y)=>dot()['onpointer'+type]({button:0,pointerId:4,clientX:x,clientY:y});
+  const saved=()=>saves.at(-1)?.studio.chain.find(e=>e.type==='eq');
+  return {dot,field,send,saved,saves,original:{...eq.bands[1]}};
+}
+
+test('EQ dragging away and back restores the exact band without committing, including dormant bands',()=>{
+  for (const enabled of [true,false]) {
+    const g=eqGestureFixture(enabled), xy=[g.dot().attrs.cx,g.dot().attrs.cy];
+    g.send('down',171,62);g.send('move',330,42);
+    assert.deepEqual([g.dot().attrs.cx,g.dot().attrs.cy],['330','42']);
+    assert.equal(g.dot().classes.has('vx-dormant'),false);
+    g.send('move',172,62);
+    assert.deepEqual([g.dot().attrs.cx,g.dot().attrs.cy],xy);
+    assert.equal(g.dot().classes.has('vx-dormant'),!enabled);
+    g.send('up',171,62);
+    assert.equal(g.saves.length,0);
+    assert.equal(g.field('band').value,'1');
+    assert.equal(g.field('frequencyHz').value,200.25);
+    assert.equal(g.field('gainDb').value,.23);
+    assert.equal(g.field('enabled').checked,enabled);
+  }
+});
+
+test('EQ uses the release position, keeps click jitter and cancel unsaved, and leaves numeric edits independent',()=>{
+  const g=eqGestureFixture(false);
+  g.send('down',171,62);g.send('move',172.99,62);g.send('up',172.99,62);
+  assert.equal(g.saves.length,0);
+  g.send('down',171,62);g.send('move',330,42);g.send('up',171,62); // last move was far away
+  assert.equal(g.saves.length,0);
+  g.send('down',171,62);g.send('move',330,42);g.send('cancel',330,42);
+  assert.equal(g.saves.length,0);assert.equal(g.dot().classes.has('vx-dormant'),true);
+  g.send('down',171,62);g.send('move',330,42);g.send('move',171,62);g.send('up',250,52);
+  assert.equal(g.saves.length,1);assert.equal(g.saved().enabled,true);
+  assert.deepEqual({...g.saved().bands[1]},{...g.original,frequencyHz:632,gainDb:3.6,enabled:true});
+  const exact=eqGestureFixture(false);
+  exact.send('down',171,62);exact.send('up',173,62); // 2 px is not click jitter
+  assert.equal(exact.saves.length,1);
+  const key=eqGestureFixture();key.send('down',171,62);key.send('up',171,62);
+  const freq=key.field('frequencyHz');freq.valueAsNumber=735;freq.onchange();
+  assert.equal(key.saved().bands[1].frequencyHz,735);
+  assert.equal(key.saved().bands[1].gainDb,key.original.gainDb);
+});
+
 test('simple overlays are reversible and flattening preserves the audible chain',()=>{
   const p=lib.studio(lib.create('singing'));
   p.studio.chain.find(e=>e.type==='eq').bands[2].gainDb=5;
