@@ -184,6 +184,11 @@
     if (isVocalAction(id) && (!vocalAvailable || (typing && !roleSelector(event.target)))) return;
     // 焦點在緊急隱藏時，Space 要按下這顆原生按鈕，不能誤觸播放／暫停。
     if (combo === 'Space' && id === 'play-toggle' && dom.btnEmergency && event.target === dom.btnEmergency) return;
+    // The card theatre focuses native Flip / Skip buttons as its phase changes.
+    // Let Space activate the focused theatre button, not the live transport below.
+    if (combo === 'Space' && id === 'play-toggle' && event.target === document.activeElement &&
+        event.target?.matches?.('#pc-theatre button:enabled') && !event.target.closest('[hidden], [inert]') &&
+        event.target.getClientRects().length) return;
     if (id === 'play-toggle') {
       const playerAction = window.PlayerMode?.handlePanelPlayShortcut?.(event, combo === 'Space');
       if (playerAction === 'native') return;

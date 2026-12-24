@@ -457,6 +457,81 @@ test('every action has a five-language name, and the panel can run every action'
   }
 });
 
+test('card theatre focused native buttons keep Space without disabling live or custom shortcuts', () => {
+  const theatre = read('public/js/app-practice-cards.js');
+  const layout = read('public/index.html');
+  const nodes = new Map();
+  const out = [];
+  const handlers = {};
+  let inside = true, hidden = false, inert = false, painted = true;
+  const document = {
+    activeElement: null, getElementById: () => null, querySelectorAll: () => [],
+    addEventListener(type, fn, capture) { handlers[type] = fn; if (type === 'keydown') assert.equal(capture, true); },
+  };
+  const ui = (name) => nodes.get(name);
+  for (const kind of ['flip', 'skip']) {
+    const name = 'theatre-' + kind;
+    assert.match(layout, new RegExp('<button id="pc-' + name + '"[^>]*type="button"'));
+    const callbacks = {};
+    nodes.set(name, {
+      tagName: 'BUTTON', disabled: false,
+      matches(selector) { return selector === '#pc-theatre button:enabled' && inside && !this.disabled; },
+      closest(selector) { return selector === '[hidden], [inert]' && (hidden || inert) ? {} : null; },
+      getClientRects: () => painted ? [{}] : [],
+      focus() { document.activeElement = this; },
+      addEventListener(type, fn) { callbacks[type] = fn; }, click() { callbacks.click(); },
+    });
+  }
+  const window = {
+    PracticeCardEngine: { flip() { out.push('flip'); }, skip() { out.push('skip'); } },
+    Hotkeys: H, AppShared: { dom: { btnPlay: { click() { out.push('play'); } },
+      btnEmergency: { click() { out.push('emergency'); } } }, seekBy(seconds) { out.push(seconds); } },
+    addEventListener() {},
+  };
+  const focusStart = theatre.indexOf("if (mode === 'focus') ui('theatre-flip')");
+  const bindStart = theatre.indexOf("  ui('theatre-flip')?.addEventListener('click'");
+  assert.ok(focusStart > 0 && bindStart > 0);
+  const focusLines = theatre.slice(focusStart).split('\n').slice(0, 2).join('\n');
+  vm.runInNewContext(theatre.slice(bindStart).split('\n').slice(0, 2).join('\n'), { window, ui });
+  const phase = mode => vm.runInNewContext(focusLines, { mode, ui });
+  function bind(config) {
+    vm.runInNewContext(read('public/js/app-hotkeys.js'), {
+      document, window, console, localStorage: { getItem: () => config ? JSON.stringify(config) : null },
+    });
+  }
+  function press(code, mods = {}, target = document.activeElement) {
+    let prevented = false;
+    handlers.keydown({ ...key(code, mods), target, repeat: !!mods.repeat,
+      preventDefault() { prevented = true; }, stopPropagation() {} });
+    return prevented;
+  }
+  bind();
+  for (const [mode, name] of [['focus', 'flip'], ['opening', 'skip']]) {
+    phase(mode);
+    assert.equal(document.activeElement, ui('theatre-' + name));
+    assert.equal(press('Space'), false);
+    assert.equal(press('Space', { repeat: true }), false);
+    assert.deepEqual(out, []);
+    document.activeElement.click(); // Model the native button's one activation on release.
+    assert.deepEqual(out.splice(0), [name]);
+  }
+  assert.equal(press('KeyH', { ctrl: true }), true);
+  assert.deepEqual(out.splice(0), ['emergency']);
+  const button = document.activeElement;
+  for (const set of [v => { inside = !v; }, v => { hidden = v; }, v => { inert = v; },
+    v => { painted = !v; }, v => { button.disabled = v; },
+    v => { document.activeElement = v ? null : button; }]) {
+    set(true);
+    assert.equal(press('Space', {}, button), true);
+    assert.deepEqual(out.splice(0), ['play']);
+    set(false);
+  }
+  bind({ inApp: { 'play-toggle': 'KeyP', 'seek-forward': 'Space' } });
+  assert.equal(press('KeyP'), true);
+  assert.equal(press('Space'), true);
+  assert.deepEqual(out, ['play', 5]);
+});
+
 test('the panel loads the card and scripts in order, and the desktop bridge is fixed and sender-checked', () => {
   const html = read('public/index.html');
   for (const id of ['hotkeys-card', 'hotkeys-table', 'hotkeys-reset', 'hotkeys-global-note', 'hotkeys-error']) assert.ok(html.includes(`id="${id}"`), `缺少 #${id}`);
