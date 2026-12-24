@@ -228,12 +228,16 @@ function validatePack(data){
  if(data.version===2&&values.transition==='cut'&&values.autoCut==='style'&&Object.hasOwn(styles,values.style)&&styles[values.style].transition==='cut')
    values.transition='mix';
  const cfg={...baseline};
+ // Factory styles and the reset baseline can emit values between manual button stops.
+ const factoryProfiles=Object.values(DEFAULT_DIRECTOR_RULES.profiles);
  for(const [key,,list] of fields){
    // The switcher's FLASH button already sets this persisted transition.
-   valid(list.some(([v])=>v===values[key])||key==='autoCut'&&values[key]==='flash'||key==='showPalette'&&window.StagePalettes?.custom(values[key]));cfg[key]=values[key]
+   valid(list.some(([v])=>v===values[key])||key==='autoCut'&&values[key]==='flash'||
+     key==='pace'&&(values[key]===baseline.pace||factoryProfiles.some(p=>p.motionSpeed===values[key]))||
+     key==='showPalette'&&window.StagePalettes?.custom(values[key]));cfg[key]=values[key]
  }
  for(const [id,allowed] of Object.entries({seconds:switchTimes,transition:Object.keys(transitions),lyricLayout:['full','art','single']})){
-    valid(allowed.includes(values[id]));cfg[id]=values[id]
+    valid(allowed.includes(values[id])||id==='seconds'&&factoryProfiles.some(p=>p.transitionSec===values[id]));cfg[id]=values[id]
  }
  for(const id of ['keySrc','ledSrc','wallSrc']){
     valid(Number.isInteger(values[id])&&values[id]>=0&&values[id]<count);cfg[id]=values[id]

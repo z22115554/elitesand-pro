@@ -109,6 +109,21 @@ function pref(key,v){
  if(bus.mode!=='auto')bus.transition=opts.transition;
  syncControls();invalidate()
 }
+// Factory styles can have a duration between the manual menu stops. Display
+// that existing value without adding another selectable manual preference.
+let styleDurationOption=null;
+function syncDurationChoice(){
+ const select=$('seconds'),value=String(opts.seconds);
+ const extra=!switchTimes.includes(opts.seconds)&&Object.values(DEFAULT_DIRECTOR_RULES.profiles).some(p=>p.transitionSec===opts.seconds);
+ if(styleDurationOption&&(!extra||styleDurationOption.value!==value)){
+   styleDurationOption.remove();styleDurationOption=null
+ }
+ if(extra&&!styleDurationOption){
+   styleDurationOption=el('option',value+' 秒');
+   styleDurationOption.value=value;styleDurationOption.disabled=true;select.add(styleDurationOption)
+ }
+ select.value=value
+}
 function syncControls(){
  window.StagePalettes?.sync();window.StageQualityUI?.sync();
  Object.values(widgets).forEach(fn=>fn());
@@ -126,7 +141,8 @@ function syncControls(){
  }
  $('quickWall').value=opts.wall;
  syncWallControls();
- for(const k of ['seconds','ledSrc','wallSrc','lyricLayout'])$(k).value=opts[k];
+ syncDurationChoice();
+ for(const k of ['ledSrc','wallSrc','lyricLayout'])$(k).value=opts[k];
  // The quick KEY strip edits the selected key, not necessarily KEY 1.
  const key=layers.index<4?layers.index:0,layer=layers.fx[key];
  $('keySrc').value=key===0?(bus.mode==='auto'&&bus.autoKey>0?bus.autoSrc:opts.keySrc):layer.src;

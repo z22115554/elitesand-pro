@@ -1324,3 +1324,307 @@ test('Desk transition seconds recompile the automatic programme and survive rest
   buttons[0].onclick();assert.equal(schedules,count);
   duration(2.4);assert.equal(data.bus.run,active);assert.equal(active.duration,1.5);assert.equal(length(),2.4);assert.equal(saved(),2.4);
 });
+
+test('Factory director styles round-trip with custom cameras through desk storage and style packs',()=>{
+  const desk=read('live-stage/desk.js'),director=read('live-stage/director.js'),editor=read('live-stage/editor.js'),rules=read('live-stage/rules.js');
+  const part=(src,a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+  const nop=()=>{},data=new Map(),messages=[];
+  const baseRig=i=>({name:i===6?'自訂側機':'CAM'+(i+1),choice:'custom',seconds:14,curve:'smooth',after:'ping',
+    keys:[{at:0,v:[1,1,0,0,3,0,0]},{at:1000,v:[1,1,i,2,3,0,0]}],edited:true,mount:'free',trigger:'song',park:false,preRoll:.5});
+  const seed=()=>Array.from({length:7},(_,i)=>baseRig(i)),track={audio:{bpm:100},world:{scene:'tidal'}};
+  const ctx={window:{},track,places:{tidal:'tidal'},typeChoices:[['auto']],wallChoices:[['auto']],lightChoices:[['auto']],
+    blendChoices:[['auto']],ProShow:{catalog:{palette:[]}},editedStarts:false,liveLook:null,bus:{mode:'auto'},makeShow:nop,
+    syncControls:nop,invalidate:nop,shotTemplate:baseRig,BASE_CAMS:6,copy:x=>JSON.parse(JSON.stringify(x)),seed,
+    clamp:(n,a,b)=>Math.min(b,Math.max(a,n)),motionNames:{},mounts:{free:1},cameraCurves:{smooth:true},
+    localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},notice:s=>messages.push(s),
+    reindexCameras:nop,remapShowCams:nop,release:nop,rebuildSources:nop,$:()=>({close:nop})};
+  const src=read('live-stage/schema/live-stage-defaults.js')+part(director,'const styles={','function shotTemplate(')+
+    part(director,'const baseline=','let opts=')+'let opts={...baseline},rigs=seed();'+
+    part(rules,'const DEFAULT_DIRECTOR_RULES','const quickTweaks')+part(rules,'function directorProfileFor','function hardCutMinFor')+
+    part(desk,'const paletteChoices=','const widgets=')+part(desk,'function pref(','function syncControls(')+
+    part(editor,'const storePrefix=','function initPacks()')+
+    ';({pref,config,persist,restoreConfig,applyPack,validatePack,styles:Object.keys(styles),reset(){opts={...baseline};rigs=seed().slice(0,6)}})';
+  const api=vm.runInNewContext(src,ctx);
+  for(const style of [...api.styles,'auto']){
+    track.world.scene=style==='auto'&&data.size?'studio':'tidal';
+    api.pref('style',style);api.persist();
+    const exported=JSON.stringify(api.config(true)),expected=JSON.parse(exported);
+    api.reset();api.restoreConfig();
+    assert.equal(api.config().rigs.length,7,style+' desk restore');
+    assert.deepEqual(JSON.parse(JSON.stringify(api.config())),expected);
+    api.reset();api.applyPack(JSON.parse(exported));
+    assert.deepEqual(JSON.parse(JSON.stringify(api.config())),expected);
+    assert.equal(expected.rigs[6].name,'自訂側機');
+  }
+  assert.ok(!messages.some(s=>s.includes('未能讀取')));
+  const before=JSON.stringify(api.config()),reject=alter=>{
+    const bad=JSON.parse(before);alter(bad);let failed=false;
+    try{api.applyPack(bad)}catch{failed=true}
+    assert.equal(failed,true);assert.equal(JSON.stringify(api.config()),before);
+  };
+  for(const [k,v] of [['pace',.861],['pace','.86'],['seconds',1.41],['seconds','1.4'],['rate',.633],['transition','other']])
+    reject(bad=>{bad.opts[k]=v});
+  reject(bad=>{bad.rigs[6].keys[0].v[2]=100;});
+});
+
+test('The desk reset can persist its own baseline motion speed and restore every camera on reopen',()=>{
+  const desk=read('live-stage/desk.js'),director=read('live-stage/director.js'),editor=read('live-stage/editor.js'),rules=read('live-stage/rules.js');
+  const part=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return s.slice(i,j)};
+  const data=new Map(),key='livepv.switcher.demo.v1.desk',rig=i=>({name:i===6?'自訂側機':'CAM'+(i+1),choice:'custom',seconds:14,curve:'smooth',after:'ping',
+    keys:[{at:0,v:[1,1,0,0,3,0,0]},{at:1000,v:[1,1,i,2,3,0,0]}],edited:true,mount:'free',trigger:'song',park:false,preRoll:.5});
+  const plain=x=>JSON.parse(JSON.stringify(x));
+  function open(){
+    const nodes=new Map(),all=[],messages=[];
+    function el(tag,text){const n={tag,textContent:text,children:[],options:[{}],value:'',disabled:false,style:{},after:noop,setAttribute:noop,
+      add(x){this.options.push(x)},append(...v){v.forEach(x=>{if(x&&typeof x==='object')x.parentElement=this;this.children.push(x)})},close:noop};all.push(n);return n}
+    const $=id=>all.find(n=>n.id===id)||(nodes.has(id)?nodes.get(id):(nodes.set(id,el('div')),nodes.get(id)));
+    const env={window:{},track:{audio:{bpm:120},world:{scene:'tidal'},options:{}},places:{tidal:'tidal'},
+      typeChoices:[['auto']],wallChoices:[['auto']],lightChoices:[['auto']],blendChoices:[['auto']],ProShow:{catalog:{palette:[]}},
+      editedStarts:false,liveLook:null,bus:{mode:'manual'},makeShow:noop,schedule:()=>[],rebuildSources:noop,resolveShowWall:noop,paintCues:noop,
+      LiveLighting:{setOptions:noop},setMacro:noop,shotTemplate:rig,BASE_CAMS:6,copy:plain,rig,
+      clamp:(n,a,b)=>Math.min(b,Math.max(a,n)),motionNames:{},mounts:{free:1},cameraCurves:{smooth:true},
+      localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)},notice:s=>messages.push(s),
+      reindexCameras:noop,remapShowCams:noop,release:noop,$,el,print:(id,s)=>{$(id).textContent=s},press:noop,fill:noop,
+      on:(id,fn)=>{$(id).onclick=fn},invalidate:noop,session:{play:null},params:new URLSearchParams(),dirty:false,confirm:()=>false};
+    const src=read('live-stage/schema/live-stage-defaults.js')+part(director,'const styles={','function shotTemplate(')+
+      part(director,'const baseline=','let opts=')+'let opts={...baseline},rigs=Array.from({length:6},(_,i)=>rig(i)),plan=[],initDone=false;'+
+      part(rules,'const DEFAULT_DIRECTOR_RULES','const quickTweaks')+part(rules,'function directorProfileFor','function hardCutMinFor')+
+      part(desk,'const liveFieldKeys=','function changeView(')+part(editor,'const storePrefix=','function initPacks(')+
+      part(desk," on('reset',()=>{"," on('resume',")+
+      'restoreConfig();initFields();syncControls();initDone=true;({config,validatePack,persist,applyPack,addRig(){rigs.push(rig(6))},pace:()=>baseline.pace})';
+    const api=vm.runInNewContext(src,env);
+    return {api,messages,$,reset:()=>$('reset').onclick(),style:v=>{const node=$('pref-style');node.value=v;node.onchange()},opacity:v=>{const node=$('basicAlpha');node.value=String(v);node.oninput()}};
+  }
+  const first=open();first.style('concert');first.api.addRig();first.opacity(72);
+  // Actual reset button (not an artificial variable reset to prepare a restore).
+  first.reset();first.opacity(61);
+  const baselinePack=JSON.parse(data.get(key));assert.equal(baselinePack.opts.pace,first.api.pace());
+  assert.equal(baselinePack.opts.pace,.88);assert.equal(baselinePack.opts.opacity,61);assert.equal(baselinePack.rigs.length,7);
+  const reopened=open();
+  assert.equal(reopened.api.config().opts.pace,.88);
+  assert.equal(reopened.api.config().opts.opacity,61);
+  assert.equal(reopened.api.config().rigs[6].name,'自訂側機');
+  assert.deepEqual(plain(reopened.api.config()),{version:baselinePack.version,opts:baselinePack.opts,rigs:baselinePack.rigs});
+  assert.ok(!reopened.messages.some(s=>s.includes('未能讀取')||s.includes('無法完整讀取')));
+  // The same legitimate factory speed is valid in explicitly exported/imported
+  // v1/v2 profiles. No general numeric range is added by the validation change.
+  for(const version of [1,2]){
+    const pack={...plain(baselinePack),version};
+    assert.equal(reopened.api.validatePack(pack).opts.pace,.88);
+    reopened.api.applyPack(pack);assert.equal(reopened.api.config().opts.opacity,61);
+  }
+  for(const [i,v] of [.45,.72,1,1.36].entries()){
+    // Existing visible manual speed controls are still valid.
+    reopened.$('pref-pace').children[i].onclick();
+    const visible=JSON.parse(data.get(key));assert.equal(visible.opts.pace,v);
+    assert.equal(open().api.config().opts.pace,v);
+  }
+  reopened.style('lyricpv');reopened.opacity(66);
+  const lyric=JSON.parse(data.get(key));assert.equal(lyric.opts.pace,.86);
+  const lyricReload=open();assert.deepEqual([lyricReload.api.config().opts.pace,lyricReload.api.config().opts.opacity,lyricReload.api.config().rigs.length],[.86,66,7]);
+  assert.equal(lyricReload.api.config().opts.seconds,1);
+  assert.equal(lyricReload.$('seconds').value,'1');
+  assert.equal(lyricReload.$('seconds').options.find(o=>o.value==='1')?.disabled,true);
+  for(const invalid of [.89,.881,.861,0,4,Infinity,NaN,'.88',null]){
+    assert.throws(()=>reopened.api.validatePack({...plain(baselinePack),opts:{...baselinePack.opts,pace:invalid}}),/風格檔格式或機位數值有誤/);
+  }
+  for(const invalid of [{rate:.63},{seconds:.89},{transition:'other'},{opacity:101}]){
+    assert.throws(()=>reopened.api.validatePack({...plain(baselinePack),opts:{...baselinePack.opts,...invalid}}),/風格檔格式或機位數值有誤/);
+  }
+});
+
+function stageDurationFixture(){
+  const pending=[];let callback=null,observing=false,attributeFilter=[],body;
+  const emit=(target,type,other={})=>{if(observing&&target.isConnected&&(type!=='attributes'||attributeFilter.includes(other.attributeName)))pending.push({type,target,...other})};
+  class TextNode{
+    constructor(s){this.nodeType=3;this._data=String(s);this.parentElement=null}
+    get data(){return this._data}set data(s){this._data=String(s);emit(this,'characterData')}
+    get isConnected(){return !!this.parentElement?.isConnected}
+    get nextSibling(){const nodes=this.parentElement?.childNodes||[];return nodes[nodes.indexOf(this)+1]||null}
+    get textContent(){return this.data}
+  }
+  class Element{
+    constructor(tag,text){
+      this.tagName=tag.toUpperCase();this.nodeType=1;this.childNodes=[];this.attrs=new Map();this.parentElement=null;this.open=false;this._value='';this.hidden=false;this.dataset={};this.style={setProperty:noop};
+      this.classList={add:(...v)=>{this.className=[...new Set([...this.className.split(' ').filter(Boolean),...v])].join(' ')},contains:v=>this.className.split(' ').includes(v),toggle:(v,on)=>{const a=new Set(this.className.split(' ').filter(Boolean));if(on??!a.has(v))a.add(v);else a.delete(v);this.className=[...a].join(' ')}};
+      if(text!=null)this.append(new TextNode(text))
+    }
+    get className(){return this.getAttribute('class')||''}set className(s){this.setAttribute('class',s)}
+    get title(){return this.getAttribute('title')||''}set title(s){this.setAttribute('title',s)}
+    get options(){return this.children.filter(n=>n.tagName==='OPTION')}
+    get text(){return this.textContent}set text(s){this.textContent=s}
+    get value(){return this.tagName==='SELECT'?this.options.find(o=>o.value===this._value)?.value||'':this._value}
+    set value(s){this._value=String(s)}
+    get selectedOptions(){return this.options.filter(n=>n.value===this.value)}
+    get previousSibling(){return this.parentElement?.childNodes[this.parentElement.childNodes.indexOf(this)-1]||null}
+    get valueAsNumber(){return +this.value}
+    get childElementCount(){return this.children.length}
+    get previousElementSibling(){const nodes=this.parentElement?.children||[];return nodes[nodes.indexOf(this)-1]||null}
+    add(n){this.append(n)}
+    before(...nodes){const p=this.parentElement;if(!p)return;let i=p.childNodes.indexOf(this);for(const n of nodes){n.remove?.();n.parentElement=p;p.childNodes.splice(i++,0,n)}emit(p,'childList',{addedNodes:nodes})}
+    remove(){const p=this.parentElement;if(p){p.childNodes.splice(p.childNodes.indexOf(this),1);this.parentElement=null}}
+    addEventListener(){}
+    getBoundingClientRect(){return {left:0,right:200,bottom:200,top:20,width:200,height:50}}
+    showPopover(){this.popOpen=true} hidePopover(){this.popOpen=false}
+    insertBefore(n,b){const i=this.childNodes.indexOf(b);assert.ok(i>=0);const nodes=n.tagName==='#FRAGMENT'?[...n.children]:[n];for(const child of nodes)child.remove();this.childNodes.splice(i,0,...nodes);for(const child of nodes)child.parentElement=this;emit(this,'childList',{addedNodes:nodes})}
+    after(...nodes){const p=this.parentElement;if(!p)return;const i=p.childNodes.indexOf(this)+1;p.childNodes.splice(i,0,...nodes);nodes.forEach(n=>n.parentElement=p);emit(p,'childList',{addedNodes:nodes})}
+    prepend(...nodes){for(const n of nodes)n.remove?.();this.childNodes.unshift(...nodes);nodes.forEach(n=>n.parentElement=this);emit(this,'childList',{addedNodes:nodes})}
+    removeAttribute(k){this.attrs.delete(k);emit(this,'attributes',{attributeName:k})}
+    getContext(){return {drawImage:noop}}
+    scrollIntoView(){} focus(){} select(){}
+    querySelectorAll(selector){const out=[];for(const n of this.children){if(n.matches(selector))out.push(n);out.push(...n.querySelectorAll(selector))}return out}
+    querySelector(selector){return this.querySelectorAll(selector)[0]||null}
+    set innerHTML(markup){
+      // The two trusted production panels use plain static HTML. Represent their
+      // element tree, text and attributes; this is not a browser parsing test.
+      this.replaceChildren();const stack=[this],voids=new Set(['INPUT','BR','HR','IMG','META','LINK']);
+      for(const token of markup.match(/<[^>]+>|[^<]+/g)||[]){
+        if(token.startsWith('</')){stack.pop();continue}
+        if(!token.startsWith('<')){stack.at(-1).append(new TextNode(token));continue}
+        const m=/^<([\w-]+)([^>]*)>/.exec(token);if(!m)continue;
+        const child=new Element(m[1]);
+        for(const a of m[2].matchAll(/([\w:-]+)(?:="([^"]*)")?/g)){child.setAttribute(a[1],a[2]??'');if(a[1]==='hidden')child.hidden=true;if(a[1]==='disabled')child.disabled=true;if(a[1].startsWith('data-'))child.dataset[a[1].slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=a[2]??'';if(a[1]==='value')child.value=a[2]??''}
+        stack.at(-1).append(child);if(!voids.has(child.tagName))stack.push(child)
+      }
+    }
+    get isConnected(){return this===body||!!this.parentElement?.isConnected}
+    get firstChild(){return this.childNodes[0]||null}
+    get nextSibling(){const nodes=this.parentElement?.childNodes||[];return nodes[nodes.indexOf(this)+1]||null}
+    get children(){return this.childNodes.filter(n=>n.nodeType===1)}
+    get textContent(){return this.childNodes.map(n=>n.textContent).join('')}
+    set textContent(s){this.replaceChildren(new TextNode(s))}
+    append(...nodes){for(const n of nodes){n.remove?.();n.parentElement=this;this.childNodes.push(n)}emit(this,'childList',{addedNodes:nodes})}
+    replaceChildren(...nodes){for(const n of this.childNodes)n.parentElement=null;this.childNodes=[];this.append(...nodes)}
+    setAttribute(k,v){this.attrs.set(k,String(v));emit(this,'attributes',{attributeName:k})}
+    getAttribute(k){return this.attrs.get(k)??null}
+    hasAttribute(k){return this.attrs.has(k)}
+    get id(){return this.getAttribute('id')||''}set id(v){this.setAttribute('id',v)}
+    matches(selector){
+      // Relevant actual selector semantics for this synthetic ordinary HTML tree;
+      // there are no :is(...) option descendants or editing/script/svg nodes here.
+      return selector.replace(/:is\([^)]*\) option/g,'').split(',').some(s=>{
+        s=s.trim();if(!s)return false;
+        if(s===':popover-open')return !!this.popOpen;
+        if(s.startsWith('#'))return this.id===s.slice(1);
+        if(s.startsWith('.'))return (this.getAttribute('class')||'').split(' ').includes(s.slice(1));
+        const a=/^\[([^=\]]+)(?:="?([^"\]]+)"?)?\]$/.exec(s);
+        if(a){const v=a[1].startsWith('data-')?this.dataset[a[1].slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]:this.getAttribute(a[1]);return a[2]===undefined?v!=null:v===a[2]}
+        return this.tagName===s.toUpperCase()
+      })
+    }
+    closest(s){for(let n=this;n;n=n.parentElement)if(n.matches(s))return n;return null}
+    showModal(){this.open=true}close(){this.open=false;this.onclose?.()}click(){this.onclick?.()}
+  }
+  class Observer{
+    constructor(fn){callback=fn}
+    observe(_node,options){observing=true;attributeFilter=options.attributeFilter||[]}disconnect(){observing=false;pending.length=0}
+  }
+  const flush=()=>{let limit=30;while(pending.length){assert.ok(limit--,'locale observer is bounded');callback(pending.splice(0))}};
+  body=new Element('body');const events=new Map();const listen=(name,fn)=>{const list=events.get(name)||[];list.push(fn);events.set(name,list)};
+  const document={body,createElement:tag=>new Element(tag),createElementNS:(_ns,tag)=>new Element(tag),documentElement:new Element('html'),createDocumentFragment:()=>new Element('#fragment'),querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s),getElementById:id=>body.querySelector('#'+id),addEventListener:listen,dispatchEvent:e=>{for(const f of events.get(e.type)||[])f(e)}};
+  function Option(text,value){const n=new Element('option',text);n.value=String(value);n.setAttribute('value',value);return n}
+  const window={dispatchEvent:noop,addEventListener:listen},location={search:'?lang=en'};
+  const locale=vm.createContext({window,document,location,URLSearchParams,CustomEvent:class{},MutationObserver:Observer});
+  for(const file of ['stage-locale','lang-desk','lang-live','lang-effects','lang-stage','lang-guide'])vm.runInContext(read('live-stage/'+file+'.js'),locale);
+  window.StageLocale.apply();
+  return {Element,Option,body,document,window,flush,listen};
+
+}
+
+test('Factory style durations remain visible in the ordinary pro preference selector',()=>{
+ const {Element,Option,body,document,window,flush}=stageDurationFixture();
+ const html=read('live-stage/index.html'),css=read('live-stage/desk.css'),desk=read('live-stage/desk.js'),director=read('live-stage/director.js'),rules=read('live-stage/rules.js');
+ const part=(s,a,b)=>{const x=s.indexOf(a),y=s.indexOf(b,x+1);assert.ok(x>=0&&y>x,a);return s.slice(x,y)};
+ body.innerHTML=part(html,'<header','<script src="stage-locale.js"');
+ document.readyState='complete';window.ready=true;
+ const $=id=>document.getElementById(id),track={world:{scene:'tidal'},audio:{bpm:120},options:{},stageName:'Fixture'};
+ assert.match(css,/body\[data-mode=basic\] \.proOnly,body\[data-mode=pro\] \.basicOnly,\[hidden\]\{display:none!important\}/);
+ assert.ok($('seconds').closest('.proOnly'));assert.equal($('seconds').hidden,false);
+ const LiveStageDefaults=require('../live-stage/schema/live-stage-defaults.js'),location=new URL('file:///synthetic/index.html');
+ let persistCalls=0,showCalls=0,scheduleCalls=0,model;
+ const ctx={window,document,Option,$,StageLocale:window.StageLocale,location,URL,URLSearchParams,history:{replaceState:noop},view:'basic',initDone:false,
+  track,LiveStageDefaults,ProShow:{catalog:{palette:[['iceMono','冰白 × 冷青']]}},places:{tidal:'潮汐',studio:'白棚'},
+  typeChoices:[['auto','自動']],wallChoices:[['auto','跟隨演出']],lightChoices:[['auto','跟隨段落']],blendChoices:[['auto','依段落合成']],
+  makeShow:rebuild=>{showCalls++;if(rebuild&&model)track.world.scene=model.get().place},resolveShowWall:noop,schedule:()=>{scheduleCalls++;return[]},paintCues:noop,LiveLighting:{setOptions:noop},
+  rebuildSources:noop,setMacro:noop,editedStarts:false,liveLook:null,plan:[],bus:{mode:'auto'},audio:{paused:true,currentTime:0},
+  session:{play:null},params:new URLSearchParams(),invalidate:noop,persist:()=>persistCalls++,dirty:false,notice:noop,
+  returnControl:noop,toggleBlack:noop,setManualLevel:noop,take:noop,release:noop,takeover:noop,keyMacro:noop,
+  requestAnimationFrame:()=>{throw Error('unexpected animation request')},queueMicrotask:noop,setTimeout:noop,clearTimeout:noop};
+ const api=vm.runInNewContext(
+  part(director,'const styles={','function shotTemplate(')+part(director,'const baseline=','let opts=')+'let opts={...baseline};'+
+  part(rules,'const DEFAULT_DIRECTOR_RULES','const quickTweaks')+part(rules,'function directorProfileFor','function hardCutMinFor')+
+  part(desk,'function el(','function camLabel(')+part(desk,'function initPanel(','function drawWave(')+
+  '\nwindow.LiveStageAPI={'+part(director,' setStyle(key){',' getState(){')+'};'+
+  '\ninitFields();initPanel(); for(const k of liveFieldKeys){const list=fields.find(f=>f[0]===k)[2];fill($("live-"+k),list)}\n'+
+  read('live-stage/basic-ui.js')+'\nchangeView(view);syncControls();initDone=true;({get:()=>({...opts}),sync:syncControls})',ctx);
+ model=api;
+ window.StageLocale.set('zh-TW');flush();
+ const style=$('basicStyleSelect'),seconds=$('seconds'),observed=[];
+ function switchStyle(value){
+   $('basic').click();$('quickTweaks').open=true;
+   assert.equal(body.dataset.mode,'basic');assert.equal(style.closest('details').open,true);
+   style.value=value;style.onchange();flush();
+   assert.equal(style.value,value);assert.equal(api.get().style,value);
+   $('pro').click();flush();assert.equal(body.dataset.mode,'pro');
+   assert.equal(seconds.hidden,false);assert.equal(seconds.disabled??false,false)
+ }
+ const normal=seconds.options.map(x=>x.value);
+ assert.ok(normal.includes('0.8'));assert.ok(!normal.includes('1'));assert.ok(!normal.includes('1.4'));
+ const original=seconds.options.slice();
+ for(const [name,want] of [['lyricpv',1],['minimal',1.4]]){
+   switchStyle(name);assert.equal(api.get().seconds,want);
+   observed.push({style:name,seconds:want,selected:seconds.value,count:seconds.options.length})
+ }
+ console.log('factory duration ordinary UI',JSON.stringify(observed));
+
+ for(const row of observed)assert.equal(row.selected,String(row.seconds),'display the actual legal style duration');
+ assert.equal(observed[0].count,normal.length+1);assert.equal(observed[1].count,normal.length+1);
+ const current=(want)=>{
+   assert.equal(seconds.value,String(want));assert.equal(api.get().seconds,want);
+   const options=seconds.options,extra=options.filter(o=>!normal.includes(o.value));
+   assert.equal(extra.length,1);assert.equal(extra[0].value,String(want));assert.equal(extra[0].disabled,true);
+   assert.equal(seconds.selectedOptions.length,1);assert.ok(seconds.selectedOptions[0]===extra[0]);
+   for(const [j,o] of original.entries()){assert.ok(options[j]===o);assert.equal(o.disabled??false,false)}
+   return extra[0]
+ };
+ // Normal manual choices retain their original values and identity, while
+ // the reported nonmanual setting is selected but not an added manual stop.
+ const locales=[['en',v=>v+' s'],['ja',v=>v+' 秒'],['ko',v=>v+'초'],['zh-CN',v=>v+' 秒'],['zh-TW',v=>v+' 秒']];
+ const before=current(1.4);
+ for(const [lang,label] of locales){
+   window.StageLocale.set(lang);flush();
+   assert.ok(current(1.4)===before);assert.equal(before.textContent,label(1.4))
+ }
+ const allBefore=JSON.stringify(api.get()),showBefore=showCalls,planBefore=scheduleCalls;
+ api.sync();api.sync();flush();
+ assert.ok(current(1.4)===before,'ordinary sync reuses current-only option');
+ assert.equal(JSON.stringify(api.get()),allBefore);assert.equal(showCalls,showBefore);assert.equal(scheduleCalls,planBefore);
+ assert.ok(persistCalls>0,'normal editor sync continues to persist as before');
+ // Select another ordinary stage using the actual existing local field.
+ $('basic').click();$('fullBasicDetails').open=true;
+ assert.equal($('pref-place').closest('details').open,true);
+ $('pref-place').value='studio';$('pref-place').onchange();$('pro').click();flush();
+ assert.equal(track.world.scene,'studio');assert.ok(current(1.4)===before);
+ // Switch back to a standard style; no stale disabled menu entry.
+ switchStyle('concert');assert.equal(api.get().seconds,.8);assert.equal(seconds.value,'0.8');
+ assert.deepEqual(seconds.options.map(o=>o.value),normal);assert.ok(!before.isConnected);
+ // A second factory-only value replaces, rather than accumulating with, the first.
+ switchStyle('lyricpv');const newer=current(1);
+ for(const [lang,label] of locales){window.StageLocale.set(lang);flush();assert.ok(current(1)===newer);assert.equal(newer.textContent,label(1))}
+ switchStyle('minimal');const newest=current(1.4);assert.ok(newest!==newer);assert.ok(!newer.isConnected);
+ // All existing native manual choices remain selectable through the same
+ // onchange handler; the transient option disappears immediately, not after re-open.
+ seconds.value='0.5';assert.ok(!seconds.selectedOptions[0].disabled);
+ const manualBefore=api.get();seconds.onchange();flush();
+ assert.equal(seconds.value,'0.5');assert.equal(api.get().seconds,.5);assert.ok(!newest.isConnected);
+ assert.deepEqual(seconds.options.map(o=>o.value),normal);assert.equal(JSON.stringify({...api.get(),seconds:manualBefore.seconds}),JSON.stringify(manualBefore));
+ for(const value of normal){
+   seconds.value=value;seconds.onchange();flush();assert.equal(api.get().seconds,+value);assert.equal(seconds.value,value);
+   assert.deepEqual(seconds.options.map(o=>o.value),normal)
+ }
+ switchStyle('auto');current(1.4); // Auto in a studio resolves the actual minimal profile.
+ $('basic').click();$('pref-place').value='tidal';$('pref-place').onchange();$('pro').click();flush();
+ assert.equal(track.world.scene,'tidal');assert.equal(api.get().style,'auto');assert.equal(api.get().seconds,.8);
+ assert.equal(seconds.value,'0.8');assert.deepEqual(seconds.options.map(o=>o.value),normal);
+
+});
