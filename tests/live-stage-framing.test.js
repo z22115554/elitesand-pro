@@ -326,6 +326,61 @@ test('Standby half-body fit centres off-axis poses, keeps margins and leaves alr
     assert.equal(captures,1);
   }
 });
+test('Camera editor can return only bokeh to Auto after reopening a saved rig; zero, cancel and undo stay distinct',()=>{
+  const editor=read('live-stage/editor.js'), bank=read('live-stage/bank.js'), control=read('live-stage/control.js');
+  const nodes=new Map(),handlers={},persisted=new Map();
+  const el=()=>({options:[{}],append:noop,add:noop,classList:{toggle:noop},querySelector:()=>({}),open:false,disabled:false,
+    set id(value){this.nodeId=value;nodes.set(value,this)},get id(){return this.nodeId}});
+  const $=id=>nodes.get(id)??(nodes.set(id,el()),nodes.get(id));
+  const original={name:'Custom',choice:'custom',curve:'smooth',after:'ping',seconds:10,edited:false,focusDist:2.8,aperture:0,
+    keys:[{at:0,v:[1,1,0,0,4,0,0]},{at:1000,v:[1,2,0,0,4,0,0]}]};
+  const copy=o=>JSON.parse(JSON.stringify(o));
+  const baseline={seconds:.8,transition:'mix',lyricLayout:'full',opacity:33,keySrc:0,ledSrc:0,wallSrc:0};
+  const ctx={window:{addEventListener:noop},document:{},$,el,on:(name,fn)=>handlers[name]=fn,copy,rigs:Array.from({length:6},()=>copy(original)),opts:{...baseline},baseline,
+    cameraCurves:{smooth:{}},transitions:{mix:'Mix'},switchTimes:[.8],mounts:{},fields:[],motionNames:{},limitAxis:v=>v,
+    names:[],portraitFamilies:{},families:{},routeGroups:{},tracks:{},BASE_CAMS:6,MAX_CAMS:12,bounds:Array(7).fill([0,1]),Option:class{},DEFAULT_DIRECTOR_RULES:{profiles:{}},
+    plan:null,schedule:()=>[],rebuildSources:noop,
+    clamp:(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),busRig:new Map(),shotTemplate:()=>copy(original),camLabel:()=>'CAM 1',
+    initCameraBank:noop,setupGraph:noop,fill:noop,showCameraActions:noop,notice:noop,invalidate:noop,reindexCameras:noop,
+    localStorage:{getItem:k=>persisted.get(k)??null,setItem:(k,v)=>persisted.set(k,v)}};
+  // Keep only the device-free editor lifecycle, not a synthetic approximation of its save/undo handlers.
+  const save=bank.slice(bank.indexOf('function commitCameras('),bank.indexOf('function removeCamera()'));
+  $('editor').close=()=>$('editor').onclose();
+  const history=control.slice(0,control.indexOf('function initControl()'));
+  const display=editor.slice(editor.indexOf(" if($('edAperture'))"),editor.indexOf(" print('edTime'"));
+  vm.runInNewContext(editor+'\n'+save+'\n'+history+`
+    function syncControls(){return persist()}
+    initEditor();
+    this.api={open(){setEditCam(0)},undo(){rewindDraft(-1)},redo(){rewindDraft(1)},checkpoint,restoreConfig,
+      show(){`+display+`},rig(){return JSON.stringify(rigs[0])},draft(){return JSON.stringify(draft)}};
+  `,ctx);
+  const a=ctx.api,rig=()=>JSON.parse(a.rig()),draft=()=>JSON.parse(a.draft());
+  a.open();a.show();
+  assert.equal($('edApertureOut').textContent,'0.0');
+  assert.equal(typeof handlers.edApertureAuto,'function');
+  assert.equal($('edApertureAuto').disabled,false);
+  handlers.edApertureAuto();a.checkpoint();a.show();
+  assert.equal(draft().aperture,null);assert.equal($('edApertureOut').textContent,'自動');
+  assert.equal($('edApertureAuto').disabled,true);assert.deepEqual(draft(),{...original,aperture:null});
+  a.undo();assert.deepEqual(draft(),original);a.redo();assert.equal(draft().aperture,null);
+  $('editor').onclose();assert.deepEqual(rig(),original);assert.equal(persisted.size,0);
+  a.open();handlers.edApertureAuto();handlers.saveCam();a.restoreConfig();a.open();a.show();
+  assert.equal(draft().aperture,undefined);assert.equal(draft().focusDist,2.8);
+  assert.deepEqual(draft().keys,original.keys);assert.equal($('edApertureOut').textContent,'自動');
+  const slider=$('edAperture');slider.value='0';slider.oninput();handlers.saveCam();a.restoreConfig();a.open();a.show();
+  assert.equal(draft().aperture,0);assert.equal($('edApertureOut').textContent,'0.0');assert.equal($('edApertureAuto').disabled,false);
+  const [,label,short]=read('live-stage/index.html').match(/<button[^>]*id="edApertureAuto"[^>]*title="([^"]+)"[^>]*>([^<]+)<\/button>/);
+  assert.equal(label,'散景強度 · 恢復自動');assert.equal(short,'散景自動');
+  const locale={window:{dispatchEvent:noop},location:{search:''},URLSearchParams,CustomEvent:class{},
+    document:{documentElement:{},body:{nodeType:0},querySelector:()=>null,addEventListener:noop},MutationObserver:class{disconnect(){}observe(){}}};
+  for(const file of ['stage-locale','lang-desk','lang-live'])vm.runInNewContext(read('live-stage/'+file+'.js'),locale);
+  const dict=locale.window.StageLocale;
+  for(const code of ['zh-TW','en','ja','ko','zh-CN']){
+    dict.set(code);assert.equal(dict.t(label),dict.t('散景強度')+' · '+dict.t('恢復自動'));
+    if(code!=='zh-TW'){assert.notEqual(dict.t(label),label);assert.notEqual(dict.t(short),short)}
+  }
+});
+
 test('Cancellation before VTS write and an irreducible crop stop safely',async()=>{
   const sample=async()=>outline(draw({height:2}));
   let count=0, stop=false;
@@ -1954,4 +2009,471 @@ test('Detached monitor diagnostics carry only a known monitor target and failure
   ipcMain.emit('stage-diagnostic',{sender:screenWin.webContents,senderFrame:screenWin.webContents.mainFrame},'monitor-error',{target:'pvw',reason:'unavailable'});
   ipcMain.emit('stage-diagnostic',{sender:desk.webContents,senderFrame:{url:site+'/index.html?host=1'}},'monitor-error',{target:'pvw',reason:'unavailable'});
   assert.deepEqual(records,expected);assert.equal(wire.length,2);
+});
+function stageStrokeWidthFixture(){
+  const pending=[];let callback=null,observing=false,attributeFilter=[],body;
+  const emit=(target,type,other={})=>{if(observing&&target.isConnected&&(type!=='attributes'||attributeFilter.includes(other.attributeName)))pending.push({type,target,...other})};
+  class TextNode{
+    constructor(s){this.nodeType=3;this._data=String(s);this.parentElement=null}
+    get data(){return this._data}set data(s){this._data=String(s);emit(this,'characterData')}
+    get isConnected(){return !!this.parentElement?.isConnected}
+    get nextSibling(){const nodes=this.parentElement?.childNodes||[];return nodes[nodes.indexOf(this)+1]||null}
+    get textContent(){return this.data}
+  }
+  class Element{
+    constructor(tag,text){
+      this.tagName=tag.toUpperCase();this.nodeType=1;this.childNodes=[];this.attrs=new Map();this.parentElement=null;this.open=false;this._value='';this.hidden=false;this.dataset={};this.events=new Map();this.offsetWidth=318;this.offsetHeight=400;this.style={setProperty:noop};
+      this.classList={add:(...v)=>{this.className=[...new Set([...this.className.split(' ').filter(Boolean),...v])].join(' ')},contains:v=>this.className.split(' ').includes(v),toggle:(v,on)=>{const a=new Set(this.className.split(' ').filter(Boolean));if(on??!a.has(v))a.add(v);else a.delete(v);this.className=[...a].join(' ')}};
+      if(text!=null)this.append(new TextNode(text))
+    }
+    get className(){return this.getAttribute('class')||''}set className(s){this.setAttribute('class',s)}
+    get title(){return this.getAttribute('title')||''}set title(s){this.setAttribute('title',s)}
+    get options(){return this.children.filter(n=>n.tagName==='OPTION')}
+    get text(){return this.textContent}set text(s){this.textContent=s}
+    get value(){return this.tagName==='OUTPUT'?this.textContent:this.tagName==='SELECT'?this.options.find(o=>o.value===this._value)?.value||'':this._value}
+    set value(s){if(this.tagName==='OUTPUT')this.textContent=s;else this._value=String(s)}
+    get selectedOptions(){return this.options.filter(n=>n.value===this.value)}
+    get valueAsNumber(){return +this.value}
+    get childElementCount(){return this.children.length}
+    get nextElementSibling(){const nodes=this.parentElement?.children||[];return nodes[nodes.indexOf(this)+1]||null}
+    get previousElementSibling(){const nodes=this.parentElement?.children||[];return nodes[nodes.indexOf(this)-1]||null}
+    add(n){this.append(n)}
+    before(...nodes){const p=this.parentElement;if(!p)return;let i=p.childNodes.indexOf(this);for(const n of nodes){n.remove?.();n.parentElement=p;p.childNodes.splice(i++,0,n)}emit(p,'childList',{addedNodes:nodes})}
+    remove(){const p=this.parentElement;if(p){p.childNodes.splice(p.childNodes.indexOf(this),1);this.parentElement=null}}
+    addEventListener(name,fn){const list=this.events.get(name)||[];list.push(fn);this.events.set(name,list)}
+    getBoundingClientRect(){return {x:10,y:20,left:10,right:328,bottom:420,top:20,width:318,height:400}}
+    showPopover(){this.popOpen=true} hidePopover(){this.popOpen=false}
+    insertBefore(n,b){const i=this.childNodes.indexOf(b);assert.ok(i>=0);this.childNodes.splice(i,0,n);n.parentElement=this;emit(this,'childList',{addedNodes:[n]})}
+    after(...nodes){const p=this.parentElement;if(!p)return;const i=p.childNodes.indexOf(this)+1;p.childNodes.splice(i,0,...nodes);nodes.forEach(n=>n.parentElement=p);emit(p,'childList',{addedNodes:nodes})}
+    prepend(...nodes){for(const n of nodes)n.remove?.();this.childNodes.unshift(...nodes);nodes.forEach(n=>n.parentElement=this);emit(this,'childList',{addedNodes:nodes})}
+    removeAttribute(k){this.attrs.delete(k);emit(this,'attributes',{attributeName:k})}
+    getContext(){return {drawImage:noop}}
+    scrollIntoView(){} focus(){} select(){}
+    querySelectorAll(selector){if(selector==='.font-picker-toolbar button')return this.querySelectorAll('.font-picker-toolbar').flatMap(n=>n.querySelectorAll('button'));const out=[];for(const n of this.children){if(n.matches(selector))out.push(n);out.push(...n.querySelectorAll(selector))}return out}
+    querySelector(selector){return this.querySelectorAll(selector)[0]||null}
+    set innerHTML(markup){
+      // The two trusted production panels use plain static HTML. Represent their
+      // element tree, text and attributes; this is not a browser parsing test.
+      this.replaceChildren();const stack=[this],voids=new Set(['INPUT','BR','HR','IMG','META','LINK']);
+      for(const token of markup.match(/<[^>]+>|[^<]+/g)||[]){
+        if(token.startsWith('</')){stack.pop();continue}
+        if(!token.startsWith('<')){stack.at(-1).append(new TextNode(token));continue}
+        const m=/^<([\w-]+)([^>]*)>/.exec(token);if(!m)continue;
+        const child=new Element(m[1]);
+        for(const a of m[2].matchAll(/([\w:-]+)(?:="([^"]*)")?/g)){child.setAttribute(a[1],a[2]??'');if(a[1]==='hidden')child.hidden=true;if(a[1]==='disabled')child.disabled=true;if(a[1].startsWith('data-'))child.dataset[a[1].slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=a[2]??'';if(a[1]==='value')child.value=a[2]??''}
+        stack.at(-1).append(child);if(!voids.has(child.tagName))stack.push(child)
+      }
+    }
+    get isConnected(){return this===body||!!this.parentElement?.isConnected}
+    get firstChild(){return this.childNodes[0]||null}
+    get nextSibling(){const nodes=this.parentElement?.childNodes||[];return nodes[nodes.indexOf(this)+1]||null}
+    get children(){return this.childNodes.filter(n=>n.nodeType===1)}
+    get textContent(){return this.childNodes.map(n=>n.textContent).join('')}
+    set textContent(s){this.replaceChildren(new TextNode(s))}
+    append(...nodes){for(const n of nodes){n.remove?.();n.parentElement=this;this.childNodes.push(n)}emit(this,'childList',{addedNodes:nodes})}
+    replaceChildren(...nodes){for(const n of this.childNodes)n.parentElement=null;this.childNodes=[];this.append(...nodes)}
+    setAttribute(k,v){this.attrs.set(k,String(v));emit(this,'attributes',{attributeName:k})}
+    getAttribute(k){return this.attrs.get(k)??null}
+    hasAttribute(k){return this.attrs.has(k)}
+    get id(){return this.getAttribute('id')||''}set id(v){this.setAttribute('id',v)}
+    matches(selector){
+      // Relevant actual selector semantics for this synthetic ordinary HTML tree;
+      // there are no :is(...) option descendants or editing/script/svg nodes here.
+      return selector.replace(/:is\([^)]*\) option/g,'').split(',').some(s=>{
+        s=s.trim();if(!s)return false;
+        if(s===':popover-open')return !!this.popOpen;
+        if(s.startsWith('#'))return this.id===s.slice(1);
+        if(s.startsWith('.'))return (this.getAttribute('class')||'').split(' ').includes(s.slice(1));
+        const a=/^\[([^=\]]+)(?:="?([^"\]]+)"?)?\]$/.exec(s);
+        if(a){const v=a[1].startsWith('data-')?this.dataset[a[1].slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]:this.getAttribute(a[1]);return a[2]===undefined?v!=null:v===a[2]}
+        return this.tagName===s.toUpperCase()
+      })
+    }
+    closest(s){for(let n=this;n;n=n.parentElement)if(n.matches(s))return n;return null}
+    showModal(){this.open=true}close(){this.open=false;this.onclose?.()}click(){this.onclick?.();for(const fn of this.events.get('click')||[])fn({target:this})}
+  }
+  class Observer{
+    constructor(fn){callback=fn}
+    observe(_node,options){observing=true;attributeFilter=options.attributeFilter||[]}disconnect(){observing=false;pending.length=0}
+  }
+  const flush=()=>{let limit=30;while(pending.length){assert.ok(limit--,'locale observer is bounded');callback(pending.splice(0))}};
+  body=new Element('body');const events=new Map();const listen=(name,fn)=>{const list=events.get(name)||[];list.push(fn);events.set(name,list)};
+  const document={body,createElement:tag=>new Element(tag),documentElement:new Element('html'),querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s),getElementById:id=>body.querySelector('#'+id),addEventListener:listen,dispatchEvent:e=>{for(const f of events.get(e.type)||[])f(e)}};
+  function Option(text,value){const n=new Element('option',text);n.value=String(value);n.setAttribute('value',value);return n}
+  const window={dispatchEvent:noop,addEventListener:listen},location={search:'?lang=en'};
+  const locale=vm.createContext({window,document,location,URLSearchParams,CustomEvent:class{},MutationObserver:Observer});
+  for(const file of ['stage-locale','lang-desk','lang-live','lang-effects','lang-stage','lang-guide'])vm.runInContext(read('live-stage/'+file+'.js'),locale);
+  window.StageLocale.apply();
+  return {Element,Option,body,document,window,flush,listen};
+
+}
+
+
+test('Local lyric inspector distinguishes automatic stroke width from explicit Off across venues and reopening',()=>{
+ const {body,document,window,Option,flush,listen}=stageStrokeWidthFixture();
+ const html=read('live-stage/index.html'),desk=read('live-stage/desk.js'),src=read('live-stage/lyric-controls.js');
+ const part=(s,a,b)=>{const x=s.indexOf(a),y=s.indexOf(b,x);assert.ok(x>=0&&y>x,a);return s.slice(x,y)};
+ body.innerHTML=part(html,'<header','<div id="msg"');
+ const $=id=>document.getElementById(id),opts={},track={world:{scene:'tidal'}};
+ const J={faceOf:()=>({}),layoutText:noop,metrics:new Map(),glyphs:new Map()};
+ let writes=0,invalidated=0;
+ const ctx={window,document,Option,$,StageLocale:window.StageLocale,view:'basic',initDone:false,opts,track,J,authored:[],
+  session:{},params:new URLSearchParams(),letterPlans:new WeakMap(),innerWidth:1100,innerHeight:760,
+  addEventListener:listen,persist:()=>writes++,invalidate:()=>invalidated++,fetch:()=>{throw Error('No network allowed')},
+  localStorage:{getItem:()=>null,setItem:()=>{throw Error('No real persistence')}},requestAnimationFrame:()=>{throw Error('No real renderer')}};
+ // Exact vendor colour math only; no font probe, graphics asset, rendering or song data.
+ const engine=read('public/vendor/jizura/jizura-engine.js');
+ const fn=k=>{const i=engine.indexOf(k),j=engine.indexOf('\n};',i);assert.ok(i>=0&&j>i);return engine.slice(i,j+3)};
+ const script=part(desk,'function el(','let msgTimer;')+part(desk,'function changeView(','function camLabel(')+fn('J.hex =')+'\n'+fn('J.contrast =')+
+  '\n'+read('public/js/font-picker.js')+'\n'+src+'\nchangeView("basic");';
+ vm.runInNewContext(script,ctx);
+ document.dispatchEvent({type:'DOMContentLoaded'});
+ const api=window.LiveLyrics;api.prepare();window.StageLocale.set('zh-TW');flush();
+ const launcher=$('openLyricControls'),panel=$('lyricControls'),slider=$('lc-strokeWidth'),out=slider.nextElementSibling;
+ assert.ok(launcher&&panel&&slider&&out?.tagName==='OUTPUT');
+ assert.equal(panel.hidden,true);assert.equal(body.dataset.mode,'basic');
+ launcher.click();flush();assert.equal(panel.hidden,false);assert.equal(launcher.getAttribute('aria-expanded'),'true');
+ const state=()=>({preference:api.state.strokeWidth,resolved:api.outlineWidth(),slider:+slider.value,label:out.value});
+ const auto=state();assert.equal(auto.preference,null);assert.equal(auto.resolved,0);assert.equal(auto.slider,0);
+ const change=n=>{slider.value=n;slider.oninput();flush()};
+ change(2);assert.equal(api.state.strokeWidth,2);assert.equal(out.value,'2 px');
+ change(0);assert.equal(api.state.strokeWidth,0);assert.equal(opts.lyricDetails.strokeWidth,0);
+ $('lc-close').click();assert.equal(panel.hidden,true);
+ launcher.click();flush();assert.equal(panel.hidden,false);const off=state();
+ assert.equal(off.preference,0);assert.equal(off.resolved,0);assert.equal(off.slider,0);assert.equal(off.label,'關閉');
+ // The production preference resolves from the current venue; use a synthetic local state marker, no actual stage render.
+ track.world.scene='studio';api.prepare();flush();const studioOff=state();
+ assert.equal(studioOff.preference,0);assert.equal(studioOff.resolved,0);assert.equal(studioOff.label,'關閉');
+ slider.ondblclick();flush();const studioAuto=state();
+ assert.equal(studioAuto.preference,null);assert.equal(opts.lyricDetails.strokeWidth,null);assert.equal(studioAuto.resolved,3);assert.equal(studioAuto.slider,3);
+ $('lc-close').click();launcher.click();flush();assert.equal(api.state.strokeWidth,null);assert.equal(api.outlineWidth(),3);
+ track.world.scene='tidal';api.prepare();flush();const darkAuto=state();
+ assert.equal(darkAuto.preference,null);assert.equal(darkAuto.resolved,0);
+ assert.equal(writes,3,'existing slider gestures and reset are the only persisted settings actions');
+ console.log('Stroke setting UI proof',JSON.stringify({auto,off,studioOff,studioAuto,darkAuto}));
+ for(const s of [auto,studioAuto,darkAuto])assert.equal(s.label,'自動','automatic stays a single line whatever it resolves to');
+ assert.equal(out.htmlFor,'lc-strokeWidth','preserve the existing control association');
+ const localized=[['en','Auto'],['ja','自動'],['ko','자동'],['zh-CN','自动'],['zh-TW','自動']];
+ for(const [lang,label] of localized){
+   window.StageLocale.set(lang);flush();
+   assert.equal(out.value,label);assert.equal(+slider.value,0);
+   const same=out.firstChild,revision=api.revision,n=writes;
+   api.prepare();api.prepare();$('lc-close').click();launcher.click();flush();
+   assert.ok(out.firstChild===same,'unchanged localized automatic status must not rebuild text when reopened');
+   assert.equal(api.revision,revision);assert.equal(writes,n);
+   track.world.scene='studio';api.prepare();flush();assert.equal(out.value,label);assert.equal(+slider.value,3);
+   track.world.scene='tidal';api.prepare();flush();assert.equal(out.value,label);assert.equal(+slider.value,0);
+ }
+ change(0);assert.equal(out.value,'關閉');assert.equal(api.state.strokeWidth,0);
+ window.StageLocale.set('en');flush();assert.equal(out.value,'Off');assert.equal(+slider.value,0);assert.equal(api.state.strokeWidth,0);
+ assert.equal($('lc-subSize').nextElementSibling.value,'100%','other range labels remain unchanged');
+ slider.ondblclick();flush();assert.equal(out.value,'Auto');assert.equal(api.state.strokeWidth,null);
+ assert.match(read('live-stage/lyric-controls.css'),/\.lc-slider\{grid-template-columns:66px minmax\(0,1fr\) 42px\}/);
+});
+
+
+test('New stage light formations keep their IDs and localized labels in the ordinary pro console',()=>{
+ const {Option,body,document,window,flush,listen}=stageDurationFixture();
+ const readPart=(s,a,b)=>{const x=s.indexOf(a),y=s.indexOf(b,x+1);assert.ok(x>=0&&y>x,a);return s.slice(x,y)};
+ const html=read('live-stage/index.html'),desk=read('live-stage/desk.js'),lighting=read('live-stage/engine/stages/lighting.js');
+ // Actual static mounting table and support predicate only; never instantiate
+ // stage geometry, sample effects, trigger a pad or create an output canvas.
+ const LiveStageDefaults=require('../live-stage/schema/live-stage-defaults.js');
+ const LiveLighting=vm.runInNewContext(
+   readPart(lighting,' const rig={','\n };')+'\n };'+
+   readPart(lighting,' const concertShows=new Set([','\n ]);')+'\n ]);'+
+   readPart(lighting,' const sections=[',' const trim=')+'\n({supports})',
+   {LiveStageDefaults,swatch:key=>LiveStageDefaults.lighting.palettes[key],hasBlinder:()=>false});
+ body.innerHTML=readPart(html,'<header','<dialog id="editor"');
+ const $=id=>document.getElementById(id),opts={place:'celestia'},track={world:{scene:'celestia'},musicOnly:false,stageName:'星穹歌劇院'};
+ const plan=[{start:0,end:4,cueEdit:null}],audio={currentTime:0,paused:true},singerLighting={cue:{showPalette:'iceMono'}};
+ const ctx={window,document,Option,$,StageLocale:window.StageLocale,view:'basic',initDone:false,opts,track,quickTweaks:{lessFx:false},plan,audio,
+  LiveStageDefaults,session:{play:null},singerLighting,stageBurstSeconds:()=>1,
+  downstagePorts:{},ArenaLD:{looks:[],accents:[],gobos:[],fans:[],banks:{},supports:()=>true},
+  typeChoices:[['auto','自動'],['stage','舞台']],wallChoices:[['auto','自動'],['off','關閉']],lightChoices:[['auto','依舞台'],['warm','暖光']],
+  LiveLighting,nowSec:()=>0,atShot:()=>0,frameLook:{type:'stage'},scenery:null,LiveVJ:{current:()=> 'off'},
+  places:{celestia:'星穹歌劇院'},params:new URLSearchParams(),addEventListener:listen,
+  setTimeout:noop,clearTimeout:noop,invalidate:noop,pref:noop,clamp:(x,a=0,b=1)=>Math.max(a,Math.min(b,x))};
+ vm.runInNewContext(readPart(desk,'function el(','const liveFieldKeys=')+
+   readPart(desk,'function changeView(','function camLabel(')+
+   read('live-stage/pro-show.js')+read('live-stage/show-console.js')+
+   '\nwindow.ShowConsole.init();changeView("pro");',ctx);
+ const P=window.ProShow,consoleUI=window.ShowConsole;
+ const rows=[
+  ["crownFan","皇冠展扇","Crown fan","王冠ファン","왕관 부채꼴","皇冠展扇"],
+  ["crossSlash","雙側光刃","Cross blades","交差ブレード","교차 광선","双侧光刃"],
+  ["skySearch","巨蛋掃天","Dome scan","ドームスキャン","돔 스캔","巨蛋扫天"],
+  ["heartbeatPulse","心跳脈動","Heartbeat","ハートビート","심장 박동","心跳脉动"],
+  ["prismWave","極光掃色","Aurora wave","オーロラウェーブ","오로라 물결","极光扫色"],
+  ["ballyhoo","軌道狂歡","Ballyhoo","旋回スイープ","궤도 회전","轨道狂欢"],
+  ["strobeCascade","流星瀑布","Meteor cascade","流星カスケード","유성 폭포","流星瀑布"],
+  ["cathedralBeams","聖殿光柱","Cathedral beams","聖堂の光柱","성당 빛기둥","圣殿光柱"],
+  ["budokanHalo","武道館聖環","Budokan halo","武道館の光輪","부도칸 빛고리","武道馆圣环"],
+  ["scissorSweep","雙翼剪刀斬","Scissor sweep","シザースイープ","가위 스윕","双翼剪刀斩"],
+  ["dominoDrop","骨牌連落","Domino cascade","ドミノ連鎖","도미노 연쇄","骨牌连落"],
+  ["helixTwirl","雙螺旋光柱","Double helix","二重らせん","이중 나선","双螺旋光柱"],
+  ["horizonBurst","地平線爆裂","Horizon burst","地平線バースト","수평선 버스트","地平线爆裂"],
+  ["vortexSpin","漩渦星雲","Nebula vortex","星雲の渦","성운 소용돌이","漩涡星云"],
+  ["lightningSplit","雷霆裂空","Lightning split","稲妻スプリット","번개 분열","雷霆裂空"],
+  ["pendulumSwing","巨擺鐘擺","Pendulum swing","大振り子","큰 진자","巨摆钟摆"],
+  ["starburstBloom","星爆放射","Starburst","スターバースト","별빛 방사","星爆放射"],
+  ["laserCage","立體光牢","Laser cage","レーザーケージ","레이저 케이지","立体光牢"],
+  ["tidalSwell","潮汐湧浪","Tidal swell","潮のうねり","조수 물결","潮汐涌浪"],
+  ["mirrorPulse","鏡像爆衝","Mirror pulse","ミラーパルス","미러 펄스","镜像爆冲"],
+  ["phoenixRise","鳳凰展翼","Phoenix wings","鳳凰の翼","봉황의 날개","凤凰展翼"],
+  ["cyberGrid","賽博光網","Cyber grid","サイバーグリッド","사이버 격자","赛博光网"],
+  ["spotlightDuel","雙光對決","Spot duel","スポット対決","스폿라이트 대결","双光对决"],
+  ["fireflyDrift","星火漫舞","Firefly drift","蛍の舞","반딧불 춤","星火漫舞"],
+  ["thunderStomp","重鼓踏擊","Thunder stomp","雷鳴ストンプ","천둥 스톰프","重鼓踏击"],
+  ["grandFinale","武道館終章","Budokan finale","武道館フィナーレ","부도칸 피날레","武道馆终章"]
+ ];
+ const expectedIds=Array.from(P.catalog.ld,x=>x[0]);
+ const newIds=rows.map(row=>row[0]);
+ const cards=()=>$('ldMain').querySelectorAll('[data-show-key]').filter(b=>b.dataset.showKey==='ld');
+ function open(){
+   $('showDesk').click();flush();
+   assert.equal(body.dataset.mode,'pro');assert.equal($('showRack').hidden,false);
+   assert.equal($('showDesk').getAttribute('aria-expanded'),'true');
+   assert.deepEqual(cards().map(b=>b.dataset.value),expectedIds);
+   assert.equal(cards().length,38);
+   assert.equal(cards().filter(b=>newIds.includes(b.dataset.value)&&!b.disabled).length,26);
+ }
+ const codes=['zh-TW','en','ja','ko','zh-CN'];
+ window.StageLocale.set('zh-TW');flush();open();
+ const original=cards(),problems=[];
+ for(let i=0;i<codes.length;i++){
+   const locale=codes[i];window.StageLocale.set(locale);flush();
+   assert.ok(cards().every((b,n)=>b===original[n]),'language change keeps the actual controls');
+   const catalog=new Map(Array.from(cards(),b=>[b.dataset.value,b]));
+   for(const [id,...labels] of rows){
+     const card=catalog.get(id);
+     if(card.textContent!==labels[i])problems.push({locale,id,shown:card.textContent});
+   }
+   assert.equal(catalog.get('whiteMatrix').textContent,['白光矩陣','White matrix','白光マトリクス','백색 매트릭스','白光矩阵'][i]);
+   assert.equal(catalog.get('off').textContent,window.StageLocale.t('略過陣型'));
+   // Pure display of an already-known formation, not issuing lighting commands.
+   singerLighting.cue.ld={effect:'crownFan'};consoleUI.refresh(0);flush();
+   assert.equal(catalog.get('crownFan').classList.contains('lit'),true);
+   const current=$('ldMeter').textContent;
+   if(!current.includes(rows[0][i+1]))problems.push({locale,id:'meter',shown:current});
+ }
+ // Reopening a dynamic menu in English also passes through the actual observer.
+ window.StageLocale.set('en');flush();
+ $('showDesk').click();flush();assert.equal($('showRack').hidden,true);open();
+ const rebuilt=new Map(Array.from(cards(),b=>[b.dataset.value,b]));
+ for(const [id,,label] of rows)if(rebuilt.get(id).textContent!==label)problems.push({locale:'en-reopen',id,shown:rebuilt.get(id).textContent});
+ assert.equal(P.version,0,'opening, translating and reading do not take over a light');
+ assert.equal(Object.keys(P.snapshot()).length,0);
+ assert.deepEqual(Array.from(P.catalog.ld,x=>x[0]),expectedIds);
+ console.log('New light formation locale evidence',JSON.stringify({visible:expectedIds.length,newItems:newIds.length,mismatchCount:problems.length,examples:problems.slice(0,5)}));
+ assert.deepEqual(problems,[]);
+});
+function stageLyricHexFixture(){
+  const pending=[];let callback=null,observing=false,attributeFilter=[],body;
+  const emit=(target,type,other={})=>{if(observing&&target.isConnected&&(type!=='attributes'||attributeFilter.includes(other.attributeName)))pending.push({type,target,...other})};
+  class TextNode{
+    constructor(s){this.nodeType=3;this._data=String(s);this.parentElement=null}
+    get data(){return this._data}set data(s){this._data=String(s);emit(this,'characterData')}
+    get isConnected(){return !!this.parentElement?.isConnected}
+    get nextSibling(){const nodes=this.parentElement?.childNodes||[];return nodes[nodes.indexOf(this)+1]||null}
+    get textContent(){return this.data}
+  }
+  class Element{
+    constructor(tag,text){
+      this.tagName=tag.toUpperCase();this.nodeType=1;this.childNodes=[];this.attrs=new Map();this.parentElement=null;this.open=false;this._value='';this.hidden=false;this.dataset={};this.events=new Map();this.offsetWidth=318;this.offsetHeight=400;this.style={setProperty:noop};
+      this.classList={add:(...v)=>{this.className=[...new Set([...this.className.split(' ').filter(Boolean),...v])].join(' ')},contains:v=>this.className.split(' ').includes(v),toggle:(v,on)=>{const a=new Set(this.className.split(' ').filter(Boolean));if(on??!a.has(v))a.add(v);else a.delete(v);this.className=[...a].join(' ')}};
+      if(text!=null)this.append(new TextNode(text))
+    }
+    get className(){return this.getAttribute('class')||''}set className(s){this.setAttribute('class',s)}
+    get title(){return this.getAttribute('title')||''}set title(s){this.setAttribute('title',s)}
+    get options(){return this.children.filter(n=>n.tagName==='OPTION')}
+    get text(){return this.textContent}set text(s){this.textContent=s}
+    get value(){return this.tagName==='OUTPUT'?this.textContent:this.tagName==='SELECT'?this.options.find(o=>o.value===this._value)?.value||'':this._value}
+    set value(s){if(this.tagName==='OUTPUT')this.textContent=s;else this._value=String(s)}
+    get selectedOptions(){return this.options.filter(n=>n.value===this.value)}
+    get valueAsNumber(){return +this.value}
+    get childElementCount(){return this.children.length}
+    get nextElementSibling(){const nodes=this.parentElement?.children||[];return nodes[nodes.indexOf(this)+1]||null}
+    get previousElementSibling(){const nodes=this.parentElement?.children||[];return nodes[nodes.indexOf(this)-1]||null}
+    add(n){this.append(n)}
+    before(...nodes){const p=this.parentElement;if(!p)return;let i=p.childNodes.indexOf(this);for(const n of nodes){n.remove?.();n.parentElement=p;p.childNodes.splice(i++,0,n)}emit(p,'childList',{addedNodes:nodes})}
+    remove(){const p=this.parentElement;if(p){p.childNodes.splice(p.childNodes.indexOf(this),1);this.parentElement=null}}
+    addEventListener(name,fn){const list=this.events.get(name)||[];list.push(fn);this.events.set(name,list)}
+    getBoundingClientRect(){return {x:10,y:20,left:10,right:328,bottom:420,top:20,width:318,height:400}}
+    showPopover(){this.popOpen=true} hidePopover(){this.popOpen=false}
+    insertBefore(n,b){const i=this.childNodes.indexOf(b);assert.ok(i>=0);this.childNodes.splice(i,0,n);n.parentElement=this;emit(this,'childList',{addedNodes:[n]})}
+    after(...nodes){const p=this.parentElement;if(!p)return;const i=p.childNodes.indexOf(this)+1;p.childNodes.splice(i,0,...nodes);nodes.forEach(n=>n.parentElement=p);emit(p,'childList',{addedNodes:nodes})}
+    prepend(...nodes){for(const n of nodes)n.remove?.();this.childNodes.unshift(...nodes);nodes.forEach(n=>n.parentElement=this);emit(this,'childList',{addedNodes:nodes})}
+    removeAttribute(k){this.attrs.delete(k);emit(this,'attributes',{attributeName:k})}
+    getContext(){return {drawImage:noop}}
+    scrollIntoView(){}
+    focus(){const before=document.activeElement;if(before===this)return;document.activeElement=this;before?.onblur?.();this.onfocus?.()}
+    blur(){if(document.activeElement===this){document.activeElement=body;this.onblur?.()}}
+    select(){this.selections=(this.selections||0)+1}
+    querySelectorAll(selector){if(selector==='.font-picker-toolbar button')return this.querySelectorAll('.font-picker-toolbar').flatMap(n=>n.querySelectorAll('button'));const out=[];for(const n of this.children){if(n.matches(selector))out.push(n);out.push(...n.querySelectorAll(selector))}return out}
+    querySelector(selector){return this.querySelectorAll(selector)[0]||null}
+    set innerHTML(markup){
+      // The two trusted production panels use plain static HTML. Represent their
+      // element tree, text and attributes; this is not a browser parsing test.
+      this.replaceChildren();const stack=[this],voids=new Set(['INPUT','BR','HR','IMG','META','LINK']);
+      for(const token of markup.match(/<[^>]+>|[^<]+/g)||[]){
+        if(token.startsWith('</')){stack.pop();continue}
+        if(!token.startsWith('<')){stack.at(-1).append(new TextNode(token));continue}
+        const m=/^<([\w-]+)([^>]*)>/.exec(token);if(!m)continue;
+        const child=new Element(m[1]);
+        for(const a of m[2].matchAll(/([\w:-]+)(?:="([^"]*)")?/g)){child.setAttribute(a[1],a[2]??'');if(a[1]==='hidden')child.hidden=true;if(a[1]==='disabled')child.disabled=true;if(a[1].startsWith('data-'))child.dataset[a[1].slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=a[2]??'';if(a[1]==='value')child.value=a[2]??''}
+        stack.at(-1).append(child);if(!voids.has(child.tagName))stack.push(child)
+      }
+    }
+    get isConnected(){return this===body||!!this.parentElement?.isConnected}
+    get firstChild(){return this.childNodes[0]||null}
+    get nextSibling(){const nodes=this.parentElement?.childNodes||[];return nodes[nodes.indexOf(this)+1]||null}
+    get children(){return this.childNodes.filter(n=>n.nodeType===1)}
+    get textContent(){return this.childNodes.map(n=>n.textContent).join('')}
+    set textContent(s){this.replaceChildren(new TextNode(s))}
+    append(...nodes){for(const n of nodes){n.remove?.();n.parentElement=this;this.childNodes.push(n)}emit(this,'childList',{addedNodes:nodes})}
+    replaceChildren(...nodes){for(const n of this.childNodes)n.parentElement=null;this.childNodes=[];this.append(...nodes)}
+    setAttribute(k,v){this.attrs.set(k,String(v));emit(this,'attributes',{attributeName:k})}
+    getAttribute(k){return this.attrs.get(k)??null}
+    hasAttribute(k){return this.attrs.has(k)}
+    get id(){return this.getAttribute('id')||''}set id(v){this.setAttribute('id',v)}
+    matches(selector){
+      // Relevant actual selector semantics for this synthetic ordinary HTML tree;
+      // there are no :is(...) option descendants or editing/script/svg nodes here.
+      return selector.replace(/:is\([^)]*\) option/g,'').split(',').some(s=>{
+        s=s.trim();if(!s)return false;
+        if(s===':popover-open')return !!this.popOpen;
+        if(s.startsWith('#'))return this.id===s.slice(1);
+        if(s.startsWith('.'))return (this.getAttribute('class')||'').split(' ').includes(s.slice(1));
+        const a=/^\[([^=\]]+)(?:="?([^"\]]+)"?)?\]$/.exec(s);
+        if(a){const v=a[1].startsWith('data-')?this.dataset[a[1].slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]:this.getAttribute(a[1]);return a[2]===undefined?v!=null:v===a[2]}
+        return this.tagName===s.toUpperCase()
+      })
+    }
+    closest(s){for(let n=this;n;n=n.parentElement)if(n.matches(s))return n;return null}
+    showModal(){this.open=true}close(){this.open=false;this.onclose?.()}click(){this.onclick?.();for(const fn of this.events.get('click')||[])fn({target:this})}
+  }
+  class Observer{
+    constructor(fn){callback=fn}
+    observe(_node,options){observing=true;attributeFilter=options.attributeFilter||[]}disconnect(){observing=false;pending.length=0}
+  }
+  const flush=()=>{let limit=30;while(pending.length){assert.ok(limit--,'locale observer is bounded');callback(pending.splice(0))}};
+  body=new Element('body');const events=new Map();const listen=(name,fn)=>{const list=events.get(name)||[];list.push(fn);events.set(name,list)};
+  const document={body,activeElement:body,createElement:tag=>new Element(tag),documentElement:new Element('html'),querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s),getElementById:id=>body.querySelector('#'+id),addEventListener:listen,dispatchEvent:e=>{for(const f of events.get(e.type)||[])f(e)}};
+  function Option(text,value){const n=new Element('option',text);n.value=String(value);n.setAttribute('value',value);return n}
+  const window={dispatchEvent:noop,addEventListener:listen},location={search:'?lang=en'};
+  const locale=vm.createContext({window,document,location,URLSearchParams,CustomEvent:class{},MutationObserver:Observer});
+  for(const file of ['stage-locale','lang-desk','lang-live','lang-effects','lang-stage','lang-guide'])vm.runInContext(read('live-stage/'+file+'.js'),locale);
+  window.StageLocale.apply();
+  return {Element,Option,body,document,window,flush,listen};
+
+}
+
+test('Local lyric inspector explains an invalid submitted hex colour without changing the preference',()=>{
+ const {body,document,window,Option,flush,listen}=stageLyricHexFixture();
+ const html=read('live-stage/index.html'),desk=read('live-stage/desk.js'),src=read('live-stage/lyric-controls.js'),css=read('live-stage/lyric-controls.css');
+ const part=(s,a,b)=>{const x=s.indexOf(a),y=s.indexOf(b,x);assert.ok(x>=0&&y>x,a);return s.slice(x,y)};
+ body.innerHTML=part(html,'<header','<div id="msg"');
+ const $=id=>document.getElementById(id),opts={},track={world:{scene:'tidal'}};
+ const J={faceOf:()=>({}),layoutText:noop,metrics:new Map(),glyphs:new Map()};
+ let writes=0,invalidated=0;
+ const ctx={window,document,Option,$,StageLocale:window.StageLocale,view:'basic',initDone:false,opts,track,J,authored:[],
+  session:{},params:new URLSearchParams(),letterPlans:new WeakMap(),innerWidth:1100,innerHeight:760,
+  addEventListener:listen,persist:()=>writes++,invalidate:()=>invalidated++,fetch:()=>{throw Error('No network allowed')},
+  localStorage:{getItem:()=>null,setItem:()=>{throw Error('No real persistence')}},requestAnimationFrame:()=>{throw Error('No real renderer')}};
+ // Exact vendor colour math; no rendering, font scan or song data.
+ const engine=read('public/vendor/jizura/jizura-engine.js');
+ const fn=k=>{const i=engine.indexOf(k),j=engine.indexOf('\n};',i);assert.ok(i>=0&&j>i);return engine.slice(i,j+3)};
+ const script=part(desk,'function el(','let msgTimer;')+part(desk,'function changeView(','function camLabel(')+fn('J.hex =')+'\n'+fn('J.contrast =')+
+  '\n'+read('public/js/font-picker.js')+'\n'+src+'\nchangeView("basic");';
+ vm.runInNewContext(script,ctx);document.dispatchEvent({type:'DOMContentLoaded'});
+ const api=window.LiveLyrics;api.prepare();window.StageLocale.set('zh-TW');flush();
+ const launcher=$('openLyricControls'),panel=$('lyricControls');
+ launcher.focus();launcher.click();flush();assert.equal(panel.hidden,false);assert.equal(body.dataset.mode,'basic');
+ const getColour=k=>{const input=$('lc-'+k),row=input.parentElement,hex=row.querySelector('.lc-hex');assert.ok(hex);return {input,row,hex}};
+ const {hex,row}=getColour('text'),before=JSON.stringify(api.state),initialColour=hex.value,startWrites=writes,startInvalid=invalidated;
+ hex.focus();hex.value='#FFF';assert.equal(hex.oninput(),false);
+ assert.equal(writes,startWrites);assert.equal(JSON.stringify(api.state),before);
+ hex.onkeydown({key:'Enter',stopPropagation:noop,preventDefault:noop});flush();
+ const shown=row.querySelector('[role=status]');
+ const observed={entered:hex.value,selectCalls:hex.selections,ariaInvalid:hex.getAttribute('aria-invalid'),shown:!shown?.hidden&&!!shown,actual:api.colour('text'),writes:writes-startWrites,label:row.textContent};
+ hex.blur();flush();assert.equal(hex.value,initialColour);
+ assert.equal(invalidated,startInvalid);assert.equal(JSON.stringify(api.state),before);
+ console.log('lyric hex invalid submit',JSON.stringify(observed));
+ assert.ok(observed.shown,'an explicitly submitted invalid six-digit colour has visible format guidance');
+ assert.equal(observed.ariaInvalid,'true');
+
+ assert.match(observed.label,/請輸入六位色碼/);
+ assert.match(css,/#lyricControls \.lc-hex-error\{grid-column:1\/-1;/);
+ const submit=field=>{field.onkeydown({key:'Enter',stopPropagation:noop,preventDefault:noop});flush()};
+ function fieldError(k){const f=getColour(k);const hint=f.row.querySelector('[role=status]');assert.ok(hint);return {...f,hint}}
+ function assertClear({hex,hint}){
+   assert.equal(hint.hidden,true);assert.equal(hint.textContent,'');
+   assert.equal(hex.getAttribute('aria-invalid'),null);assert.equal(hex.getAttribute('aria-describedby'),null)
+ }
+ function assertVisible({hex,hint},message){
+   assert.equal(hint.hidden,false);assert.equal(hex.getAttribute('aria-invalid'),'true');
+   assert.equal(hex.getAttribute('aria-describedby'),hint.id);assert.ok(hint.id);assert.equal(hint.textContent,message);
+   assert.equal(document.activeElement,hex);
+ }
+ const canonical='請輸入六位色碼，例如 #F4B855',languages=[
+   ['en','Enter six hex digits, e.g. #F4B855.'],
+   ['ja','6桁の色コードを入力してください（例 #F4B855）。'],
+   ['ko','6자리 색상 코드를 입력하세요(예 #F4B855).'],
+   ['zh-CN','请输入六位色码，例如 #F4B855'],['zh-TW',canonical]
+ ];
+ // All four actual rows, unsupported partial input does not distract while
+ // typing, explicit Enter gives an explanation without preference writes.
+ for(const key of ['text','accent','progress','stroke']){
+   const field=fieldError(key);const current=JSON.stringify(api.state),currentRevision=api.revision,swatch=field.input.value,prior=field.hex.value,w=writes,d=invalidated;
+   assertClear(field);field.hex.focus();field.hex.value='G12345';
+   assert.equal(field.hex.oninput(),false);assertClear(field);
+   submit(field.hex);assertVisible(field,canonical);
+   const node=field.hint.firstChild,selectionCount=field.hex.selections;
+   submit(field.hex);assertVisible(field,canonical);
+   assert.ok(field.hint.firstChild===node,'repeat invalid Enter reuses the visible explanation');
+   assert.equal(field.hex.selections,selectionCount+1);
+   for(const [locale,message] of languages){
+     window.StageLocale.set(locale);flush();assertVisible(field,message);
+     assert.ok(field.hint.firstChild===node)
+   }
+   assert.equal(field.hex.value,'G12345');assert.equal(field.input.value,swatch);
+   assert.equal(JSON.stringify(api.state),current);assert.equal(api.revision,currentRevision);assert.equal(writes,w);assert.equal(invalidated,d);
+   assert.equal(api.state[key],null,'an invalid manual value never disables the automatic colour');
+   field.hex.blur();flush();assertClear(field);assert.equal(field.hex.value,prior);assert.equal(writes,w)
+ }
+ const text=fieldError('text'),accent=fieldError('accent'),progress=fieldError('progress'),stroke=fieldError('stroke');
+ // Correcting invalid input to the existing valid format applies exactly
+ // through the original input/Enter handlers. No new storage or validation semantics.
+ text.hex.focus();text.hex.value='#xyzxyz';assert.equal(text.hex.oninput(),false);submit(text.hex);
+ assertVisible(text,canonical);const w=writes;
+ text.hex.value='#A1b2C3';assert.equal(text.hex.oninput(),true);flush();assertClear(text);
+ assert.equal(api.state.text,'#a1b2c3');assert.equal(opts.lyricDetails.text,'#a1b2c3');assert.equal(writes,w+1);
+ assert.equal(text.input.value,'#a1b2c3');
+ submit(text.hex);assertClear(text);assert.equal(text.hex.value,'#A1B2C3');assert.equal(document.activeElement,body);
+ // Manual six digits without # remain valid, blur is still just the original
+ // resolved-value display; invalid cancelled input must never become a manual value.
+ accent.hex.focus();accent.hex.value='012345';assert.equal(accent.hex.oninput(),true);flush();accent.hex.blur();assertClear(accent);
+ assert.equal(api.state.accent,'#012345');assert.equal(accent.hex.value,'#012345');
+ accent.hex.focus();accent.hex.value='#ABC';accent.hex.oninput();submit(accent.hex);assertVisible(accent,canonical);
+ const beforeCancel=JSON.stringify(api.state),cancelWrites=writes;
+ progress.hex.focus();flush();assertClear(accent);assert.equal(accent.hex.value,'#012345');assertClear(progress);
+ assert.equal(JSON.stringify(api.state),beforeCancel);assert.equal(writes,cancelWrites);
+ // Keyboard Escape retains the original stopPropagation + blur cancellation.
+ progress.hex.value='#FFF';progress.hex.oninput();submit(progress.hex);assertVisible(progress,canonical);
+ let stopped=0;progress.hex.onkeydown({key:'Escape',stopPropagation:()=>stopped++});flush();
+ assert.equal(stopped,1);assertClear(progress);assert.equal(progress.hex.value,api.colour('progress').toUpperCase());assert.equal(writes,cancelWrites);
+ // Incomplete typing then ordinary blur without explicit Enter remains the old quiet reset.
+ stroke.hex.focus();stroke.hex.value='#1';assert.equal(stroke.hex.oninput(),false);assertClear(stroke);
+ stroke.hex.blur();assertClear(stroke);assert.equal(stroke.hex.value,api.colour('stroke').toUpperCase());assert.equal(writes,cancelWrites);
+ // Close while an error is showing and reopen; no stale invalid guidance.
+ stroke.hex.focus();stroke.hex.value='#F';stroke.hex.oninput();submit(stroke.hex);assertVisible(stroke,canonical);
+ $('lc-close').click();flush();assert.equal(panel.hidden,true);assertClear(stroke);
+ launcher.focus();launcher.click();flush();assert.equal(panel.hidden,false);assertClear(stroke);
+ assert.equal(stroke.hex.value,api.colour('stroke').toUpperCase());assert.equal(JSON.stringify(api.state),beforeCancel);assert.equal(writes,cancelWrites);
+ // Existing color picker and Auto reset still operate unaffected.
+ stroke.input.focus();stroke.input.value='#112233';stroke.input.oninput();flush();
+ assert.equal(api.state.stroke,'#112233');assertClear(stroke);
+ stroke.row.querySelector('button').click();flush();assert.equal(api.state.stroke,null);assertClear(stroke);
+
 });

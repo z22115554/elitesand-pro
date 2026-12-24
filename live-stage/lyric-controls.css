@@ -38,6 +38,7 @@
 #lyricControls input[type=color]::-webkit-color-swatch-wrapper{padding:0}
 #lyricControls input[type=color]::-webkit-color-swatch{border:none;border-radius:1px}
 #lyricControls input.lc-hex{font:12px Mono,Consolas,monospace;text-align:center;padding-inline:2px}
+#lyricControls .lc-hex-error{grid-column:1/-1;color:var(--a);font-size:12px;line-height:1.35}
 #lyricControls .font-picker{
  --border-strong:var(--edge);--text:var(--paper);--text-dim:var(--dim);--select-popup-bg:var(--box);
  --accent-soft:#322b19;--r-sm:3px;--shadow-lg:0 8px 20px #0006

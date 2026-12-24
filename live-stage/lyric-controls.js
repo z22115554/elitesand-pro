@@ -42,6 +42,7 @@
  let source,state={...defaults},version=0,prepared=-1,lastAuthored,first=true;
  const schemes=new WeakMap();
  let panel,launcher,prevFocus,drag,position,fields={},studio=false;
+ const hexFeedback=[];
  const colour=(key,white=studio)=>key==='stroke'?outlineColour(colour('text',white)):state[key]||palette[key][white?2:1];
  const darkText=fill=>J.contrast(fill,'#101014')<3.5;
  const outlineColour=fill=>state.stroke||palette.stroke[darkText(fill)?2:1];
@@ -205,24 +206,37 @@
      hex.setAttribute('aria-label',label.textContent+'色碼');
      const reset=button('自動','link',()=>commit({[key]:null}));
      reset.title=key==='stroke'?'依字幕明暗自動配色':'恢復依舞台配色';reset.setAttribute('aria-label',label.textContent+'恢復自動');
-     row.append(hex,reset);
+     const hint=make('small','lc-hex-error');hint.id=id+'-hex-error';hint.hidden=true;
+     hint.setAttribute('role','status');
+     row.append(hex,reset,hint);
+     function feedback(show){
+       if(hint.hidden===!show)return;
+       hint.hidden=!show;
+       if(show){
+         hint.textContent='請輸入六位色碼，例如 #F4B855';
+         hex.setAttribute('aria-invalid','true');hex.setAttribute('aria-describedby',hint.id)
+       }else{
+         hint.textContent='';hex.removeAttribute('aria-invalid');hex.removeAttribute('aria-describedby')
+       }
+     }
+     hexFeedback.push(feedback);
      function read(){
        const value='#'+hex.value.trim().replace(/^#/,'');
        if(!isColor(value))return false;
-       commit({[key]:value});return true
+       feedback(false);commit({[key]:value});return true
      }
      hex.onfocus=()=>hex.select();
      hex.oninput=read;
      hex.onkeydown=e=>{
        if(e.key==='Enter'){
-         if(!read())hex.select();else hex.blur()
+         if(!read()){feedback(true);hex.select()}else hex.blur()
        }
        if(e.key==='Escape'){e.stopPropagation();hex.blur()}
      };
-     hex.onblur=()=>{hex.value=colour(key).toUpperCase()};
+     hex.onblur=()=>{feedback(false);hex.value=colour(key).toUpperCase()};
      fields[key]=()=>{
        input.value=colour(key);reset.disabled=!state[key];
-       if(document.activeElement!==hex)hex.value=input.value.toUpperCase()
+       if(document.activeElement!==hex){feedback(false);hex.value=input.value.toUpperCase()}
      }
    }else if(choices[key]){
      for(const [k,name] of choices[key][1])input.add(new Option(name,k));
@@ -234,7 +248,12 @@
      const out=make('output');out.htmlFor=id;row.append(out);
      fields[key]=()=>{
        const value=key==='strokeWidth'?outlineWidth():state[key];
-       input.value=value;out.value=key==='strokeWidth'&&!value?'關閉':value+unit
+       input.value=value;
+       if(key==='strokeWidth'){
+         const display=state.strokeWidth===null?'自動':value?value+unit:'關閉';
+         if(window.StageLocale)window.StageLocale.write(out,display);
+         else if(out.value!==display)out.value=display
+       }else out.value=value+unit
      };
      if(key==='strokeWidth')input.title='設為 0 關閉，雙擊恢復自動粗細';
      input.ondblclick=()=>commit({[key]:original})
@@ -258,6 +277,7 @@
    panel.style.top=Math.max(0,Math.min(innerHeight-panel.offsetHeight-6,y))+'px';
  }
  function close(){
+   for(const feedback of hexFeedback)feedback(false);
    panel.hidden=true;position=drag=null;
    launcher.setAttribute('aria-expanded','false');
    if(prevFocus?.isConnected)prevFocus.focus({preventScroll:true})

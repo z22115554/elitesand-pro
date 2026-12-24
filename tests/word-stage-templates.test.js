@@ -115,3 +115,39 @@ for (const id of IDS) {
     assert.ok(auto.includes(JSON.stringify(ui[1]) + ': [') && auto.includes(JSON.stringify(ui[2]) + ': ['), '說明文字要有翻譯');
   });
 }
+
+test('word-stage：帶重音的拉丁字母依實際字寬排版，不會被當成直書漢字', () => {
+  const s = stage([]), { env } = s;
+  // 使用真共用分詞、度量和撞拍積木的布局入口，不需要下載字型或畫出像素。
+  vm.runInContext(SOURCES[0].replace('  root.LyricWordStage = {', '  root.fixtureMeasure = measure;\n  root.LyricWordStage = {'), env);
+  const kit = env.LyricWordStage;
+  let spec;
+  kit.define = value => { spec = value; };
+  vm.runInContext(SOURCES[2].replace('  K.define({', '  K.fixtureLayout = layout;\n  K.define({'), env);
+  const measured = [];
+  const measure = text => {
+    const lines = kit.buildLines([{ time: 1000, text, duration: 1600 }]);
+    measured.length = 0;
+    const S = { lines, W: 1920, H: 1080, opt: { place: 'left', size: 1, maxWidth: 1, power: 1, weight: 400, family: 'Fixture' },
+      g: { save() {}, restore() {}, measureText(c) { measured.push(c); return { width: 55 }; } } };
+    env.fixtureMeasure(S); spec.build(S); for (const L of lines) kit.fixtureLayout(S, L);
+    return lines;
+  };
+  for (const text of ['Élan', 'Über', 'Łódź', 'Árbol', 'A\u0301rbol', 'Elan']) {
+    const [L] = measure(text);
+    assert.equal(L.words.length, 1);
+    assert.equal(L.words[0].latin, true, text);
+    assert.deepEqual(measured, Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text), x => x.segment));
+    assert.ok(L.chars.every(c => c.flow === 'h' && Math.abs(c.w - 0.58) < 1e-9), text);
+    assert.equal(L.chars.map(c => c.c).join(''), text);
+  }
+  const normal = measure('Elan Uber Lodz Arbol'), accents = measure('Élan Über Łódź Árbol');
+  const geometry = lines => JSON.stringify(lines.map(L => ({ words: L.words.length, steps: L.steps, chars: L.chars.map(c => [c.w, c.t, c.e, c.x, c.y, c.em, c.flow]) })));
+  assert.equal(geometry(accents), geometry(normal), '相同測得字寬的詞應保留同一布局');
+  for (const text of ['漢字', 'かな', '한글']) {
+    const [L] = measure(text);
+    assert.ok(L.words.every(w => !w.latin));
+    assert.ok(L.chars.every(c => c.w === 1));
+    assert.deepEqual(measured, []);
+  }
+});

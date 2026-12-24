@@ -72,6 +72,7 @@ const STEPS = [
   ['--test', 'tests/audio-setup-shared-waiters.test.js'],
   ['--test', 'tests/quick-template-button-reuse.test.js'],
   ['--test', 'tests/local-audio-overlapping-upload-ui.test.js', 'tests/live-local-upload-picker.test.js'],
+  ['--test', 'tests/live-audio-drop-feedback.test.js'],
   ['--test', 'tests/lyric-file-drop-formats.test.js'],
   ['--test', 'tests/overlay-settings-field-patch.test.js'],
   ['--test', 'tests/bgm-alert-fade-ownership.test.js'],

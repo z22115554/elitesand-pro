@@ -17,8 +17,8 @@ function fixture(s){
       const handlers=new Map();
       const fields={value:'',checked:false,hidden:false,disabled:false,textContent:'',dataset:{},
         tagName:id==='feedback-type'?'SELECT':'INPUT',classList:{toggle:noop,remove:noop},
-        addEventListener(type,fn){handlers.set(type,fn);},
-        emit(type){return handlers.get(type)?.({target:fields});},
+        addEventListener(type,fn){handlers.set(type,[...(handlers.get(type)||[]),fn]);},
+        emit(type){return (handlers.get(type)||[]).map(fn=>fn({target:fields}))[0];},
         contains:()=>false,focus:noop,
       };
       nodes.set(id,fields);
@@ -55,6 +55,8 @@ function fixture(s){
     optOut(){diagnostics.checked=false;diagnostics.emit('change');},
     edit(value){title.value=value;title.emit('input');},
     title:()=>title.value,
+    pickType(value){const type=element('feedback-type');type.value=value;type.emit('change');},
+    hintHidden:()=>element('feedback-suggestion-text').hidden,
     draft:()=>JSON.parse(localStorage.getItem('elitesand-feedback-draft-v1')||'null'),
     previewNow:()=>element('feedback-preview-btn').emit('click'),
     submitNow:()=>submit.emit('click'),
@@ -145,4 +147,14 @@ test('failure and manual same-preview retry retain the existing acknowledgement 
   assert.equal(f.status.textContent, 'feedback.submitted:manual-retry');
   assert.equal(f.submit.hidden, true);
   assert.equal(f.draft(), null);
+});
+
+test('the feature-suggestion hint shows only while that report type is selected', () => {
+  const f = fixture(source);
+  assert.equal(f.hintHidden(), true, 'another type starts without the hint');
+  f.pickType('feature-request');
+  assert.equal(f.hintHidden(), false);
+  assert.equal(f.draft().type, 'feature-request', 'the draft is still saved');
+  f.pickType('lyrics');
+  assert.equal(f.hintHidden(), true);
 });

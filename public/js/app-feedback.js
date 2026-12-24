@@ -21,6 +21,7 @@
     openBtn: document.getElementById('feedback-open-btn'),
     launchBtn: document.getElementById('feedback-launch-btn'),
     type: document.getElementById('feedback-type'),
+    suggestionText: document.getElementById('feedback-suggestion-text'),
     title: document.getElementById('feedback-title'),
     description: document.getElementById('feedback-description'),
     steps: document.getElementById('feedback-steps'),
@@ -161,6 +162,11 @@
   }
 
   // ─── 草稿：送出失敗時使用者填的東西絕不能不見 ───
+  // 這段提示只對「功能建議」有意義；其他類型照原本的欄位名稱填就好。
+  function syncSuggestionHint() {
+    if (dom.suggestionText) dom.suggestionText.hidden = dom.type.value !== 'feature-request';
+  }
+
   function saveDraft() {
     try {
       const draft = {};
@@ -396,6 +402,7 @@
     previewBytes = null;
     discardPreview();
     clearDraft();
+    syncSuggestionHint();
   }
 
   // select 在部分瀏覽器只發 change 不發 input，兩個都接才不會漏存問題類型。
@@ -403,6 +410,8 @@
     dom[field].addEventListener('input', () => { discardPreview(); saveDraft(); });
     dom[field].addEventListener('change', () => { discardPreview(); saveDraft(); });
   });
+  dom.type.addEventListener('input', syncSuggestionHint);
+  dom.type.addEventListener('change', syncSuggestionHint);
   dom.includeDiagnostics.addEventListener('change', () => { discardPreview(); saveDraft(); });
   dom.previewBtn.addEventListener('click', requestPreview);
   dom.clearBtn.addEventListener('click', clearForm);
@@ -465,6 +474,7 @@
   });
 
   loadDraft();
+  syncSuggestionHint();
 
   // ─── 上次未正常關閉的提示 ───
   // 刻意只有「查看內容」與「不用了」，**沒有「直接傳送」**：直接傳送等於在使用者
@@ -485,6 +495,7 @@
   // 一律要按預覽才送得出去，絕不因為是「自動偵測到的問題」就跳過確認。
   function openPrefilled({ type, title, actual, includeDiagnostics = true } = {}) {
     if (type) dom.type.value = type;
+    syncSuggestionHint();
     if (title && !dom.title.value.trim()) dom.title.value = title;
     if (actual && !dom.actual.value.trim()) dom.actual.value = actual;
     if (includeDiagnostics) dom.includeDiagnostics.checked = true;

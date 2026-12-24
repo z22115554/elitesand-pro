@@ -43,6 +43,7 @@ function refreshEditor(){
  if($('edAperture')){
    const ap=draft.aperture!=null?draft.aperture:-1;
    $('edAperture').value=ap<0?2.4:ap;$('edApertureOut').textContent=ap<0?'自動':ap.toFixed(1);
+   const reset=$('edApertureAuto');if(reset.disabled!==(ap<0))reset.disabled=ap<0;
  }
  print('edTime',(draft.seconds*at/1000).toFixed(1)+' / '+draft.seconds+' s');
  print('testCam',playAt===null?'試播':'暫停');
@@ -172,6 +173,7 @@ function initEditor(){
    addOpt('edAperture','散景強度',0,10,.2,ap=>{
      draft.aperture=ap;touchDraft()
    });
+   on('edApertureAuto',()=>{if(draft?.aperture!=null){draft.aperture=null;changed=edDirty=true}});
  }
  on('edit',()=>{setEditCam(bus.pv);$('editor').showModal()});
  $('editor').onclose=()=>{endTest();draft=null;invalidate()};

@@ -49,7 +49,7 @@ function fixture({rows=[live,a,b],active=live,playing=false}={}){
       PanelConfirm:{request(opts){ return new Promise(resolve=>asks.push({opts,resolve})); }}},
     document:{createElement:node},t:(k,v)=>v?k+': '+v.title:k,
     formatTime:String,escapeHtml:String,panelClickPayload:null,extrasSourceByRow:new WeakMap(),
-    playlistExtrasMarkup:()=>'',playlistItemMarkup:t=>t.title,
+    playlistExtrasMarkup:()=>'',playlistItemMarkup:t=>t.title,playlistArtistText:t=>t.artist||'',
     reconcileSelectedTracks(){},isTrackPlayed:()=>false,trackMatchesFilter:()=>true,
     syncPlaylistTools(){},normalizeFilterText:s=>s,schedulePlaylistMarqueeUpdate(){},renderLyricsPreview(){},
   });

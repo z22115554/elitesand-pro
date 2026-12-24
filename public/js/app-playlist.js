@@ -466,6 +466,16 @@
   // 都把相同的按鈕拆掉，讓已停在上面的鍵盤焦點消失。
   const extrasSourceByRow = new WeakMap();
 
+  function playlistArtistText(track) {
+    const artist = track.artist || (track.needsArtistConfirmation
+      ? (window.I18n ? t('playlist.originalArtistUnconfirmed') : '原唱待確認')
+      : (window.I18n ? t('player.unknownArtist') : '未知歌手'));
+    const cover = track.performer ? (window.I18n
+      ? t('playlist.coverArtist', { name: track.performer })
+      : `翻唱：${track.performer}`) : '';
+    return `${artist}${cover ? ` · ${cover}` : ''}`;
+  }
+
   function playlistItemMarkup(track, i, selectionKey, isActive, isSelected, extrasMarkup) {
     const coverUrl = safeHttpUrl(track.cover);
     const coverImg = coverUrl
@@ -478,7 +488,7 @@
         ${coverImg}
         <div class="pi-meta">
           <div class="pi-title marquee-text"><span>${escapeHtml(track.title)}</span></div>
-          <div class="pi-artist marquee-text"><span>${escapeHtml(track.artist || (track.needsArtistConfirmation ? '原唱待確認' : '未知歌手'))}${track.performer ? ` · 翻唱：${escapeHtml(track.performer)}` : ''}</span></div>
+          <div class="pi-artist marquee-text"><span>${escapeHtml(playlistArtistText(track))}</span></div>
         </div>
         <span class="pi-extras">${extrasMarkup}</span>
         <button class="pi-edit" data-edit="${i}" title="${escapeHtml(t('playlist.editRow', { title: track.title || '' }))}" aria-label="${escapeHtml(t('playlist.editRow', { title: track.title || '' }))}">✎</button>
@@ -634,7 +644,7 @@
         const titleSpan = node.querySelector('.pi-title span');
         if (titleSpan && titleSpan.textContent !== track.title) { titleSpan.textContent = track.title; }
         const artistSpan = node.querySelector('.pi-artist span');
-        const artistText = `${track.artist || (track.needsArtistConfirmation ? '原唱待確認' : '未知歌手')}${track.performer ? ` · 翻唱：${track.performer}` : ''}`;
+        const artistText = playlistArtistText(track);
         if (artistSpan && artistSpan.textContent !== artistText) { artistSpan.textContent = artistText; }
         // 補檔進度會直接更新 DOM，缺檔列仍照原本方式核對。
         if (track.audioMissing || extrasSourceByRow.get(node) !== extrasMarkup) {

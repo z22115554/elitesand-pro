@@ -82,7 +82,7 @@
     const parts = typeof LyricPhrases !== 'undefined' ? LyricPhrases.analyze(raw).phrases.map((p) => p.text) : raw.split(/(?<=\s)/);
     let i = 0;
     parts.forEach((p) => { const n = graphemes(p).filter((x) => /\S/.test(x)).length; if (n) out.push(L.chars.slice(i, i += n)); });
-    const long = (w) => w[w.length - 1].e - w[w.length - 1].t > 0.8, latin = (w) => /[A-Za-z]/.test(w[0].c);
+    const long = (w) => w[w.length - 1].e - w[w.length - 1].t > 0.8, latin = (w) => /\p{Script=Latin}/u.test(w[0].c);
     for (let k = 0; k < out.length; k++) {
       const w = out[k], next = out[k + 1], prev = out[k - 1];
       if (w.length > 1 || latin(w) || long(w)) continue;
@@ -199,7 +199,7 @@
     g.restore();
   }
   /** 量每個字的寬（em） */
-  function measure(S) { S.g.save(); S.g.font = `${S.opt.weight} 100px ${S.opt.family}`; S.lines.forEach((L) => L.chars.forEach((c) => { c.w = /[A-Za-z0-9'’.,!?]/.test(c.c) ? S.g.measureText(c.c).width / 100 + 0.03 : 1; })); S.g.restore(); }
+  function measure(S) { S.g.save(); S.g.font = `${S.opt.weight} 100px ${S.opt.family}`; S.lines.forEach((L) => L.chars.forEach((c) => { c.w = /[\p{Script=Latin}0-9'’.,!?]/u.test(c.c) ? S.g.measureText(c.c).width / 100 + 0.03 : 1; })); S.g.restore(); }
   function define(spec) { if (typeof LyricTemplates !== 'undefined') LyricTemplates.register(createTemplate(spec)); }
 
   root.LyricWordStage = { define, clamp, lerp, smooth, outCubic, inOut, hash, mix, rgb, indexAt, buildLines, drawChar };

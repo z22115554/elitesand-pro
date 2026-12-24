@@ -81,13 +81,21 @@
     dom.dropZone.classList.remove('dragover');
   });
 
+  const liveDropAudioExtensions = ['mp3', 'flac', 'wav', 'm4a', 'ogg', 'aac', 'wma'];
+  const liveDropAudioPattern = new RegExp('\\.(' + liveDropAudioExtensions.join('|') + ')$', 'i');
   dom.dropZone.addEventListener('drop', (e) => {
     e.preventDefault();
     dom.dropZone.classList.remove('dragover');
-    const files = Array.from(e.dataTransfer.files).filter((f) =>
-      /\.(mp3|flac|wav|m4a|ogg|aac|wma)$/i.test(f.name)
-    );
-    if (files.length > 0) uploadFiles(files);
+    const dropped = Array.from(e.dataTransfer.files);
+    const files = dropped.filter((file) => liveDropAudioPattern.test(file.name));
+    if (files.length > 0) {
+      uploadFiles(files);
+    } else if (dropped.length > 0 && Array.from(e.dataTransfer.types || []).includes('Files')) {
+      AppShared.showToast(t('import.audioDropUnsupported', {
+        count: dropped.length,
+        formats: liveDropAudioExtensions.map((extension) => '.' + extension).join(', '),
+      }), 'warning');
+    }
   });
 
   dom.fileInput.addEventListener('change', () => {
