@@ -20,12 +20,14 @@ function fixture({ portrait = true } = {}) {
   const unexpected = [];
   const timers = new Map();
   let timerId = 0;
+  const edit = arguments[0]?.edit;
   let activeHost = null;
   let activeElement = null;
 
   class Element {
     constructor(tagName = 'div') {
       this.tagName = tagName.toUpperCase();
+      this.disabled = false;
       this.children = [];
       this.dataset = {};
       this.attrs = new Map();
@@ -70,6 +72,7 @@ function fixture({ portrait = true } = {}) {
         if (!(x instanceof Element)) return [];
         const found = selector === '[data-pc-page]' ? !!x.dataset.pcPage
           : selector[0] === '.' ? x.className.split(' ').includes(selector.slice(1))
+            : selector === 'select' ? x.tagName === 'SELECT'
             : selector === 'input' ? x.tagName === 'INPUT'
               : selector === 'button' ? x.tagName === 'BUTTON' : false;
         return [...(found ? [x] : []), ...x.querySelectorAll(selector)];
@@ -77,6 +80,7 @@ function fixture({ portrait = true } = {}) {
     }
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
     get isConnected() { return this === mainView || Boolean(this.parent?.isConnected); }
+    getContext() { return {}; } // Unmarked, synthetic autograph pad.
     focus() { activeElement = this; }
     fire(type, extras = {}, target = this) {
       for (const action of this.events.get(type) || []) {
@@ -94,7 +98,7 @@ function fixture({ portrait = true } = {}) {
   const flip = theatre.appendChild(new Element('button'));
   const enabled = new Element('input');
   enabled.type = 'checkbox';
-  const tab = Object.fromEntries(['collection', 'demo'].map(page => {
+  const tab = Object.fromEntries(['collection', 'demo', 'profiles'].map(page => {
     const b = tabs.appendChild(new Element('button'));
     b.dataset.pcPage = page;
     return [page, b];
@@ -103,6 +107,7 @@ function fixture({ portrait = true } = {}) {
     events: new Map(),
     get activeElement() { return activeElement; },
     createElement: tag => new Element(tag),
+    createElementNS: (_, tag) => new Element(tag),
     getElementById: id => ({ 'pc-view-body': body, 'pc-view-tabs': tabs, 'pc-enabled': enabled, 'pc-theatre': theatre,
       'pc-theatre-back': back, 'pc-theatre-flip': flip })[id] || null,
     addEventListener(type, action) { this.events.set(type, action); },
@@ -144,6 +149,12 @@ function fixture({ portrait = true } = {}) {
     records: [],
     profiles: portrait ? [{ id: 'synthetic-profile', name: 'Synthetic singer', assetId: 'fixture-image' }] : [],
   };
+  if (edit) {
+    engine.decodePortrait = file => edit.decode(file);
+    edit.state = state;
+    state.profiles = [{ id: 'a', name: 'A', assetId: 'old-A' }, { id: 'b', name: 'B', assetId: 'old-B' }];
+    state.settings.profileId = 'a';
+  }
   const window = {
     PracticeCardEngine: engine,
     I18n: { t: key => key.split('.').pop() },
@@ -153,7 +164,15 @@ function fixture({ portrait = true } = {}) {
   const SocketClient = {
     connected: () => true,
     on() {},
-    sendWithCallback(event, _payload, callback) {
+    sendWithCallback(event, payload, callback) {
+      if (edit && /^practice-card:(save-profile|update)$/.test(event)) {
+        edit.calls.push([event, { ...payload }]);
+        if (event.endsWith(':update')) state.settings.profileId = payload.profileId;
+        const reply = () => callback({ ok: true, data: { id: payload.id || 'new' } });
+        if (edit.holdSave && event.endsWith(':save-profile')) edit.finishSave = reply;
+        else queueMicrotask(reply);
+        return;
+      }
       assert.match(event, /^practice-card:(summary|state)$/, 'fixture permits synthetic reads only');
       reads.push(event);
       queueMicrotask(() => callback({ ok: true, data: state }));
@@ -161,7 +180,8 @@ function fixture({ portrait = true } = {}) {
     send(event) { unexpected.push(event); },
   };
   vm.runInNewContext(source, {
-    window, document, SocketClient,
+    window, document, SocketClient, structuredClone,
+    PinAuth: { fetchWithPin: (url, opts) => edit.upload(url, opts) },
     Option: class Option extends Element {
       constructor(label, value) { super('option'); this.textContent = label; this.value = value; }
     },
@@ -187,6 +207,77 @@ function fixture({ portrait = true } = {}) {
     configureRenderer(fn) { fn(engine, state); },
   };
 }
+
+
+async function profileUpload(id = 'b') {
+  const uploads = [], decodes = [], calls = [];
+  const gate = q => new Promise((resolve, reject) => q.push({ resolve, reject }));
+  const edit = { calls, decode: () => gate(decodes), upload: (url, opts) => {
+    assert.equal(url, '/api/practice-cards/portrait'); assert.equal(opts.method, 'POST');
+    return gate(uploads);
+  }};
+  const f = fixture({ edit });
+  await f.navigate('practice-cards'); await f.click('profiles');
+  const select = async value => {
+    const s = f.body.querySelectorAll('select').find(n => n.getAttribute('aria-label') === 'selectProfile');
+    assert.ok(s); s.value = value; s.fire('change'); await settle();
+  };
+  await select(id);
+  const send = (file = { name: 'replacement.png', type: 'image/png', size: 10 }) => {
+    const input = f.body.querySelectorAll('input').find(n => n.type === 'file');
+    input.files = file === null ? [] : [file]; input.fire('change');
+  };
+  const button = key => f.body.querySelectorAll('button').find(b => b.children.includes(key));
+  const complete = async assetId => {
+    decodes.at(-1).resolve(); await settle();
+    uploads.at(-1).resolve({ ok: true, json: async () => ({ assetId }) }); await settle();
+  };
+  return { ...f, select, send, edit, button, uploads, decodes, calls, complete };
+}
+
+test('both portrait save actions wait for decode and upload; save only keeps the live profile', async () => {
+  const f = await profileUpload();
+  f.send(); const only = f.button('saveOnly'), use = f.button('saveAndUse');
+  assert.equal(only.disabled, true); assert.equal(use.disabled, true);
+  // Even dispatching directly, bypassing native disabled buttons, must not save stale art.
+  only.fire('click'); use.fire('click'); await settle();
+  assert.equal(f.calls.length, 0);
+  f.decodes[0].resolve(); await settle();
+  only.fire('click'); await settle(); assert.equal(f.calls.length, 0);
+  f.uploads[0].resolve({ ok: true, json: async () => ({ assetId: 'new-B' }) }); await settle();
+  assert.equal(only.disabled, false); only.fire('click'); await settle();
+  assert.deepEqual(f.calls.map(([action, p]) => [action, p.id, p.assetId]), [['practice-card:save-profile', 'b', 'new-B']]);
+  assert.equal(f.edit.state.settings.profileId, 'a');
+});
+
+test('cancelling, failing and retrying a new portrait never activates or saves it early', async () => {
+  const f = await profileUpload('');
+  f.send(null); assert.equal(f.decodes.length, 0); assert.notEqual(f.button('saveOnly').disabled, true);
+  f.send(); f.decodes[0].reject(new Error('synthetic decode failed')); await settle();
+  assert.equal(f.uploads.length, 0); assert.equal(f.calls.length, 0);
+  assert.equal(f.button('saveOnly').disabled, false);
+  f.send(); f.decodes[1].resolve(); await settle(); f.uploads[0].reject(new Error('synthetic connection lost'));
+  await settle(); assert.equal(f.button('saveAndUse').disabled, false); assert.equal(f.calls.length, 0);
+  f.send(); await f.complete('new-file'); f.button('saveAndUse').fire('click'); await settle();
+  assert.deepEqual(f.calls.map(([action, p]) => [action, p.assetId || p.profileId]),
+    [['practice-card:save-profile', 'new-file'], ['practice-card:update', 'new']]);
+});
+
+test('late portrait upload completion is scoped to its editor and a pending save blocks dropped files', async () => {
+  for (const mode of ['before-upload', 'success', 'failure']) {
+    const f = await profileUpload(); f.send();
+    if (mode !== 'before-upload') { f.decodes[0].resolve(); await settle(); }
+    await f.select('a'); const fresh = f.button('saveAndUse');
+    if (mode === 'before-upload') { f.decodes[0].resolve(); await settle(); assert.equal(f.uploads.length, 0); }
+    else if (mode === 'success') f.uploads[0].resolve({ ok: true, json: async () => ({ assetId: 'late-B' }) });
+    else f.uploads[0].reject(new Error('stale B error'));
+    await settle(); assert.equal(f.button('saveAndUse'), fresh); assert.deepEqual(f.unexpected, []);
+    assert.equal(f.calls.length, 0);
+    f.edit.holdSave = true; fresh.fire('click'); await settle();
+    f.send(); await settle(); assert.equal(f.decodes.length, 1);
+    assert.equal(f.calls[0][1].assetId, 'old-A'); f.edit.finishSave(); await settle();
+  }
+});
 
 async function initial() {
   const f = fixture();

@@ -1708,15 +1708,22 @@
     }
 
     let uploading = false;
+    const ownsEditor = () => profileEditor === editorOwner && editingProfileId === editorOwner.id;
+    function setUploading(value) {
+      uploading = value;
+      saveBtn.disabled = uploadBtn.disabled = value;
+      if (saveOnly) saveOnly.disabled = value;
+    }
     async function handleFile(file) {
-      if (!file || uploading) return;
-      uploading = true;
-      saveBtn.disabled = uploadBtn.disabled = true;
+      if (!file || uploading || formCard.inert || !ownsEditor()) return;
+      setUploading(true);
       statusNote.textContent = t('readingArt');
       try {
         if (file.size > 15 * 1024 * 1024) throw new Error(t('artTooLarge'));
         await engine.decodePortrait(file);
+        if (!ownsEditor()) return;
         const { assetId } = await upload(file);
+        if (!ownsEditor()) return;
         draft.assetId = assetId;
         showSide(false);
         if (!nameInput.value.trim()) nameInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 32);
@@ -1725,11 +1732,12 @@
         syncSliders();
         schedulePreview();
       } catch (err) {
-        statusNote.textContent = err.message || t('loadArtFailed');
-        notify(err, 'error');
+        if (ownsEditor()) {
+          statusNote.textContent = err.message || t('loadArtFailed');
+          notify(err, 'error');
+        }
       } finally {
-        uploading = false;
-        saveBtn.disabled = uploadBtn.disabled = false;
+        setUploading(false);
       }
     }
 
@@ -1743,6 +1751,7 @@
     });
 
     const saveProfile = async (activate) => {
+      if (uploading || formCard.inert || !ownsEditor()) return;
       if (!draft.assetId) throw new Error(t('needArt'));
       if (!nameInput.value.trim()) { nameInput.focus(); throw new Error(t('needProfileName')); }
       formCard.inert = true;
@@ -1871,7 +1880,7 @@
       poolHint,
     );
     if (!fromPool) root.appendChild(poolPanel);
-    profileEditor = {
+    const editorOwner = profileEditor = {
       fromPool,
       id: editingProfileId, version: version(), nodes: Array.from(root.children),
       resume() {
