@@ -10,6 +10,53 @@ const host = name => read('live-stage/integrations/host/'+name);
 const noop = () => {};
 const wait = () => new Promise(resolve=>setImmediate(resolve));
 
+test('recording picker selects the take used for editing, replay, segment range and JSON export',async()=>{
+  const nodes=new Map(),files=[],snapshots=[];
+  const node=()=>({value:'',disabled:false,options:[],click(){if(!this.disabled)this.onclick?.();},
+    classList:{toggle(){}},append(){},showModal(){this.open=true;},close(){this.open=false;}});
+  const $=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};
+  const ctx={$,el:tag=>tag==='a'?{click(){files.push(this.download);}}:node(),params:{has:k=>k==='demo'},
+    document:{body:{append(){}}},audio:{currentTime:0,addEventListener(){}},on:(id,fn)=>{$(id).onclick=fn;},
+    fill:(n,items)=>{n.options=items;},fmt:String,print:(id,v)=>{$(id).textContent=v;},press:()=>{},signature:null,
+    clamp:(n,a,b)=>Math.max(a,Math.min(n,b)),Blob:class {constructor(parts){this.data=parts.join('');}},
+    URL:{createObjectURL(blob){snapshots.push(JSON.parse(blob.data));return 'blob:fixture';},revokeObjectURL(){}},
+    setTimeout(){},opts:{},rigs:[],layers:{},liveLook:null,lineOverrides:new Map(),showSeed:0,
+    invalidate(){},playSong(){},notice(){},roleAt(){return 'fixture';}};
+  const api=vm.runInNewContext(read('live-stage/takes.js')+
+    '\n;setReplay=()=>{};loadLetters=()=>{};({session,initTakes,pickPass,currentPass,takeTally})',{...ctx});
+  api.initTakes();
+  const pick=i=>{const n=$('passPick');n.selectedIndex=i;n.value=String(i);n.onchange?.({target:n});};
+  pick(-1);
+  assert.equal(api.currentPass(),undefined);
+  const take=(name,start,end,marker)=>({name,start,end,marker,data:[[{name:'CAM'}]],letters:[],seed:1,
+    events:[{t:start,pg:0,pv:0,rig:0,transition:'cut',level:0},{t:end,pg:0,pv:0,rig:0,transition:'cut',level:0}]});
+  const newer=take('Version',21,32,'new'),older=take('Version',3,13,'old'),third=take('Third',40,50,'third');
+  api.session.bank.push(newer,older);api.pickPass(0);
+  const range=()=>[$('rangeFrom').value,$('rangeTo').value];
+  pick(1);
+  assert.equal(api.currentPass(),older);assert.deepEqual(range(),[3,13]);
+  $('exportPass').click();
+  assert.equal(files[0],'LivePV-Version.json');assert.equal(snapshots[0].marker,'old');
+  $('editPass').click();assert.equal($('eventTime').value,3);
+  $('closeEdit').click();
+  await $('playPass').onclick();
+  assert.equal(api.session.play.take,older);assert.equal(api.session.play.from,3);assert.equal(api.session.play.to,13);
+  assert.equal($('passPick').disabled,true);
+  pick(0);assert.equal(api.currentPass(),older);
+  api.session.play=null;api.session.capture={events:[],start:0,end:0};api.takeTally();
+  pick(0);assert.equal(api.currentPass(),older);
+  api.session.capture=null;api.takeTally();
+  $('rangeFrom').value=5;$('rangeTo').value=9;$('saveSegment').click();
+  assert.equal(api.currentPass().macro,true);assert.equal(api.currentPass().marker,'old');
+  assert.deepEqual(range(),[5,9]);
+  api.session.bank.unshift(third);api.pickPass(0);
+  pick(3);assert.equal(api.currentPass(),older);
+  pick(2);assert.equal(api.currentPass(),newer);
+  pick(0);assert.deepEqual(range(),[40,50]);$('exportPass').click();
+  assert.equal(files[1],'LivePV-Third.json');assert.equal(snapshots[1].marker,'third');
+  api.session.bank.splice(1);api.pickPass(0);pick(-1);pick(3);assert.equal(api.currentPass(),third);
+});
+
 function draw({x=.5,y=.5,width=.19,height=.88,logo=true,empty=false}={}) {
   const data = new Uint8Array(96*96*4);
   for (let row=0;row<96;row++) for (let col=0;col<96;col++) {

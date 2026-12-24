@@ -275,6 +275,10 @@ function initTakes(){
  <label>T-BAR<input type="range" id="eventFader" min="0" max="1000"></label>
  <footer><button id="dropEvent">移除並另存</button><button class="primary" id="keepEvent">另存修改版</button></footer>`;
  on('closeEdit',()=>edit.close());
+ $('passPick').onchange=e=>{
+   const i=e.target.selectedIndex;
+   if(!session.capture&&!session.play&&session.bank[i])pickPass(i)
+ };
  on('recPass',startPass);on('playPass',()=>playPass());on('macroPass',()=>playPass(true));on('editPass',editEvents);
  on('saveSegment',saveSegment);on('learnPass',learnPass);on('signature',()=>setSignature(!signature?.selected));on('ownLook',()=>setSignature(!signature?.selected));
  on('exportPass',()=>{
