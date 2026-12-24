@@ -180,7 +180,7 @@ function initEditor(){
    setEditCam(+e.target.value)
  };
  preset.onchange=()=>{switchDraft({...shotTemplate(editedIndex,preset.value),name:draft.name,customName:draft.customName,mount:draft.mount,trigger:draft.trigger,preRoll:draft.preRoll,park:draft.park});touchDraft()};
- $('camTitle').oninput=e=>{draft.name=e.target.value;draft.customName=!!draft.name.trim();touchDraft()};
+ $('camTitle').oninput=e=>{draft.name=e.target.value;draft.customName=!!draft.name.trim();changed=edDirty=true};
  $('position').oninput=e=>{endTest();setTime(+e.target.value/1000)};
  for(const [id,prop] of [['curve','curve'],['after','after'],['length','seconds']]){
     $(id).onchange=e=>{endTest();draft[prop]=id==='length'?clamp(+e.target.value||2,2,60):e.target.value;e.target.value=draft[prop];pathCache.delete(draft);touchDraft()}

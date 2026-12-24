@@ -1044,3 +1044,50 @@ test('Timeline to single-shot editor preserves hosted manual output without seek
     if(hosted){api.locateTime(3);assert.deepEqual(command,['seek',3]);}
   }
 });
+test('Renaming a built-in camera preserves automatic direction after saving and reopening its settings',()=>{
+  const editor=read('live-stage/editor.js'), bank=read('live-stage/bank.js'), direction=read('live-stage/direction.js');
+  const section=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)+a.length));
+  const logic=[
+    section(editor,'function touchDraft(){','function insertFrame('),
+    section(editor,'function cameraTitle(){','window.addEventListener('),
+    section(editor,'function switchDraft(rig){','function beginTest('),
+    section(editor," $('camTitle').oninput="," $('position').oninput="),
+    section(editor," for(const [id,prop] of [['curve'"," on('testCam',"),
+    section(editor,'function config(includeLive=false){','function persist(){'),
+    section(bank,'function saveCamera(){','function removeCamera(){'),
+    direction.slice(direction.indexOf('function finishDirection(list){')),
+  ].join('\n');
+  for(const check of ['label','blank','edited','extra','curve']){
+    const r=JSON.parse(vm.runInNewContext(`(()=>{
+      const ui={},$=id=>ui[id]??={},copy=x=>JSON.parse(JSON.stringify(x)),pathCache=new WeakMap(),busRig=new Map();
+      const names=Array.from({length:7},(_,i)=>'CAM'+(i+1)),BASE_CAMS=6,MAX_CAMS=12;
+      const shotTemplate=i=>({name:names[i],choice:'base',curve:'smooth',after:'ping',seconds:5,edited:false,keys:[{at:0,v:[1,1,1,1,1,1,1]}]});
+      let rigs=names.map((_,i)=>shotTemplate(i)),editedIndex=check==='extra'?6:0,draft,changed=false,edDirty=false;
+      if(check==='edited')rigs[editedIndex].edited=true;
+      const endTest=()=>{},setTime=()=>{},showCameraActions=()=>{},checkpoint=()=>{},commitCameras=()=>{},notice=()=>{},camLabel=()=>'';
+      const freshCamera=shotTemplate,fields=[],motionNames={base:'base'},cameraCurves={smooth:1,linear:1},mounts={free:1};
+      const clamp=(n,a,b)=>Math.min(b,Math.max(a,n)),limitAxis=x=>x,switchTimes=[.8],transitions={mix:'Mix'};
+      const baseline={seconds:.8,transition:'mix',lyricLayout:'full',keySrc:0,ledSrc:0,wallSrc:0,opacity:33,roam:'auto'},opts={...baseline};
+      const track={world:{scene:'studio',seed:1}},showSeed=0,arenaEnabled=()=>false,sourceCapabilitiesFor=()=>({});
+      const DIRECTOR_RULES={constraints:{}},quickTweaks={},activeStylePersonality=()=>({key:'minimal'}),dice=()=>()=>.5;
+      const formationTakes=()=>new Set(),directorRuleFor=()=>({}),studioTake=()=>({...shotTemplate(0),choice:'studioAuto'}),compositions={};
+      const roleAt=()=>'halves',hardCutMinFor=()=>0,window={};
+      ${logic}
+      const pass=()=>finishDirection([{id:editedIndex,start:0,end:5,role:'halves',rig:copy(rigs[editedIndex])}])[0].rig.choice;
+      const label=value=>$('camTitle').oninput({target:{value}});
+      setEditCam(editedIndex);label('discard');setEditCam(editedIndex);const cancelled=draft.name;
+      edDirty=false;label(check==='blank'?'   ':'Close');
+      if(check==='curve')$('curve').onchange({target:{value:'linear'}});
+      const dirty=[changed,edDirty];saveCamera();
+      const first=pass();
+      rigs=validatePack(JSON.parse(JSON.stringify(config()))).rigs;
+      setEditCam(editedIndex);
+      return JSON.stringify({first,next:pass(),dirty,name:draft.name,custom:!!draft.customName,edited:draft.edited,cancelled,curve:draft.curve})
+    })()`,{check}));
+    const fixed=['edited','extra','curve'].includes(check), physical=check==='extra'?'CAM7':'CAM1';
+    assert.equal(r.first,fixed?'base':'studioAuto');assert.equal(r.next,r.first);
+    assert.equal(r.name,check==='blank'?physical:'Close');assert.equal(r.custom,check!=='blank');
+    assert.equal(r.edited,fixed);assert.equal(r.cancelled,physical);assert.deepEqual(r.dirty,[true,true]);
+    assert.equal(r.curve,check==='curve'?'linear':'smooth');
+  }
+});
