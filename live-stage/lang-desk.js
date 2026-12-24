@@ -830,6 +830,7 @@ window.StageLocale.add({
   "定格送 PVW": ["Still to PVW","静止画を PVW へ","정지 화면 PVW 전송","定格送 PVW"],
   "DSK 字效": ["DSK Text FX","DSK 文字効果","DSK 글자 효과","DSK 字效"],
   "DSK 字幕": ["DSK Captions","DSK 字幕","DSK 자막","DSK 字幕"],
+  "獨立監看無法更新，請重新開啟監看視窗。": ["The detached monitor cannot update. Please reopen the monitor window.", "独立モニターを更新できません。モニターウィンドウを開き直してください。", "독립 모니터를 갱신할 수 없습니다. 모니터 창을 다시 여세요.", "独立监看无法更新，请重新开启监看窗口。"],
   "無法開啟監看視窗，請重新開啟導播台再試。": ["Cannot open monitor. Reopen the switcher and try again.","モニターを開けません。スイッチャーを再起動してください。","모니터를 열 수 없습니다. 스위처를 다시 열고 시도하세요.","无法开启监看窗口，请重新开启导播台再试。"],
   "瀏覽器已封鎖監看視窗，請允許本頁開啟彈出視窗。": ["Allow pop-up windows to open the monitor.","モニターを開くにはポップアップを許可してください。","모니터 창을 열려면 팝업을 허용하세요.","浏览器已封锁监看窗口，请允许本页开启弹出窗口。"],
   "自動 ON": ["Auto ON","自動 ON","자동 ON","自动 ON"],

@@ -5,9 +5,14 @@ let enabled=false;
 // string, track, image or input object through this surface.
 if(location.origin==='http://127.0.0.1:17420'&&['/index.html','/obs.html'].includes(location.pathname)){
   const allowed=new Set(['scene-start','scene-ready','scene-error','scene-black','scene-recovered','surface-replaced',
-    'performer','render-stats','bridge-ready','bridge-error','receiver-error','pgm-error']);
+    'performer','render-stats','bridge-ready','bridge-error','receiver-error','pgm-error','monitor-error']);
   function report(event,data={}){
     if(!allowed.has(event)||!data)return;
+    if(event==='monitor-error'){
+      if(location.pathname!=='/index.html'||!['pvw','multiview'].includes(data.target)||
+         !['unavailable','render-failed'].includes(data.reason))return;
+      ipcRenderer.send('stage-diagnostic',event,{target:data.target,reason:data.reason});return
+    }
     const out={};
     for(const k of ['scene','reason','status','mode'])if(typeof data[k]==='string'&&/^[a-z-]{1,24}$/.test(data[k]))out[k]=data[k];
     for(const k of ['width','height','fps','spoutFps','ageMs','gpuSeq','packets','rejected','received','submitted','acked',

@@ -34,12 +34,16 @@ function flushErrors(){
  repeats.clear();
 }
 const allowed=new Set(['scene-start','scene-ready','scene-error','scene-black','scene-recovered','surface-lost',
- 'surface-restored','surface-replaced','performer','render-stats','bridge-ready','bridge-error','receiver-error','pgm-error','renderer-error']);
+ 'surface-restored','surface-replaced','performer','render-stats','bridge-ready','bridge-error','receiver-error','pgm-error','renderer-error','monitor-error']);
 ipcMain.on('stage-diagnostic',(e,event,data)=>{
  if(!allowed.has(event)||!data||quitting)return;
  const win=e.sender===desk?.webContents?desk:e.sender===screenWin?.webContents?screenWin:null;
  if(!win||win.isDestroyed()||!e.senderFrame||e.senderFrame!==win.webContents.mainFrame||
     !e.senderFrame.url.startsWith(site+(win===desk?'/index.html?':'/obs.html?')))return;
+ if(event==='monitor-error'){
+   if(win!==desk||!['pvw','multiview'].includes(data.target)||!['unavailable','render-failed'].includes(data.reason))return;
+   return report(event,{target:data.target,reason:data.reason})
+ }
  report(event,{...data,target:win===desk?'desk':'output'});
 });
 function observe(win,target){

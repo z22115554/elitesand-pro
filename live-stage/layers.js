@@ -214,6 +214,25 @@ function cachedMonitorEl(prop,id){
  if(cur&&cur.isConnected!==false)return cur;
  return monitorDom[prop]=$(id)
 }
+const monitorFailureHint='獨立監看無法更新，請重新開啟監看視窗。';
+function monitorContext(canvas){
+ const ctx=canvas?.getContext('2d');
+ if(!ctx)throw Error('Monitor canvas unavailable');
+ return ctx
+}
+function monitorFailure(key,reason){
+ try{window.StageDiagnostics?.report?.('monitor-error',{target:key==='pvw'?'pvw':'multiview',reason})}catch{}
+ notice(monitorFailureHint)
+}
+function failedMonitor(key,w,reason){
+ // An optional confidence window must never stop the programme renderer.
+ // Do not retire a replacement window when a stale layout/copy fails.
+ if(extMonitors[key]?.win!==w)return;
+ extMonitors[key]=null;
+ press(key==='pvw'?'popPVW':'popMultiview',false);
+ try{if(!w.closed)w.close()}catch{}
+ monitorFailure(key,reason)
+}
 // The detached monitor documents share the desk's language, not its DOM.
 // Update labels in place so a language change preserves the live canvases.
 const monitorText=s=>window.StageLocale?.t(s)??s;
@@ -260,7 +279,10 @@ function openMonitor(key,button,open,init){
    press(button,true);syncExternalMonitors();invalidate()
  }catch{
    extMonitors[key]=null;press(button,false);
-   if(w&&!w.closed)w.close();
+   if(w&&!w.closed){
+     try{w.close()}catch{}
+     monitorFailure(key,'unavailable');return
+   }
    notice(window.StageHost?.active?'無法開啟監看視窗，請重新開啟導播台再試。':'瀏覽器已封鎖監看視窗，請允許本頁開啟彈出視窗。')
  }
 }
@@ -271,7 +293,7 @@ function renderPVW(w){
  w.document.head.innerHTML='<style>*{box-sizing:border-box}body{margin:0;background:#0a0a09;color:#edebe4;font:13px/1.4 sans-serif;display:grid;grid-template-rows:auto 1fr;height:100vh}.bar{display:flex;align-items:center;gap:10px;padding:6px 12px;background:#151513;border-bottom:1px solid #2a2a26}.bar b{color:#8fcb9b;font-family:monospace}.bar span{color:#a8a59b;font-size:12px}.wrap{display:grid;place-items:center;padding:8px;min-height:0}canvas{width:100%;height:100%;object-fit:contain;border:1px solid #8fcb9b;background:#000}</style>';
  w.document.body.innerHTML='<div class="bar"><b>PVW</b><span id="extPvName">預備畫面</span></div><div class="wrap"><canvas id="c"></canvas></div>';
  const c=w.document.getElementById('c');c.width=W;c.height=H;
- extMonitors.pvw={win:w,ctx:c.getContext('2d'),nameEl:w.document.getElementById('extPvName')};
+ extMonitors.pvw={win:w,ctx:monitorContext(c),nameEl:w.document.getElementById('extPvName')};
  labelMonitor(extMonitors.pvw);
 }
 function renderMultiviewDOM(w,mode='std'){
@@ -319,25 +341,30 @@ function renderMultiviewDOM(w,mode='std'){
  const cams=mode==='big'?[]:channels.map(i=>{
    const box=w.document.getElementById('mv'+i);
    box.onclick=e=>assignCamera(!e.shiftKey,i);
-   return {box,ctx:w.document.getElementById('mvC'+i).getContext('2d'),name:w.document.getElementById('mvN'+i),tag:w.document.getElementById('mvT'+i)}
+   return {box,ctx:monitorContext(w.document.getElementById('mvC'+i)),name:w.document.getElementById('mvN'+i),tag:w.document.getElementById('mvT'+i)}
  });
  const pvEl=w.document.getElementById('mvPv'),pgEl=w.document.getElementById('mvPg');
  extMonitors.mv={
    win:w,mode,count:n,
-   pv:pvEl?pvEl.getContext('2d'):null,pg:pgEl?pgEl.getContext('2d'):null,
+   pv:mode==='cams'?null:monitorContext(pvEl),pg:mode==='cams'?null:monitorContext(pgEl),
    pvN:w.document.getElementById('mvPvN'),pgN:w.document.getElementById('mvPgN'),
    cams
  };
  labelMonitor(extMonitors.mv);
  for(const layout of ['Std','Cams','Big']){
    w.document.getElementById('mvMode'+layout).onclick=()=>{
-     renderMultiviewDOM(w,layout.toLowerCase());syncExternalMonitors();invalidate()
+     if(rebuildMonitorLayout(w,layout.toLowerCase())){syncExternalMonitors();invalidate()}
    }
  }
 }
+function rebuildMonitorLayout(w,mode){
+ if(extMonitors.mv?.win!==w)return false;
+ try{renderMultiviewDOM(w,mode);return true}
+ catch{failedMonitor('mv',w,'unavailable');return false}
+}
 function rebuildExternalMultiview(){
  if(extMonitors.mv&&!extMonitors.mv.win.closed){
-   renderMultiviewDOM(extMonitors.mv.win,extMonitors.mv.mode||'std');invalidate()
+   if(rebuildMonitorLayout(extMonitors.mv.win,extMonitors.mv.mode||'std'))invalidate()
  }
 }
 function openPopoutMultiview(){
@@ -373,9 +400,10 @@ function syncExternalMonitors(){
  const preview=activeMonitor('pvw'),mv=activeMonitor('mv');
  if(!preview&&!mv)return;
  const pvwCanvas=pvw.canvas;
- if(preview)blit(preview.ctx,pvwCanvas);
- if(mv){
-   if(mv.count!==channels.length){renderMultiviewDOM(mv.win,mv.mode);return}
+ if(preview)try{blit(preview.ctx,pvwCanvas)}
+ catch{failedMonitor('pvw',preview.win,'render-failed')}
+ if(mv)try{
+   if(mv.count!==channels.length){rebuildMonitorLayout(mv.win,mv.mode);return}
    if(mv.pv)blit(mv.pv,pvwCanvas);
    if(mv.pg)blit(mv.pg,pg.canvas);
    const lang=window.StageLocale?.current()||'zh-TW';
@@ -395,7 +423,7 @@ function syncExternalMonitors(){
      }
      monitorCamera(tile,rigs[i],lang);
    }
- }
+ }catch{failedMonitor('mv',mv.win,'render-failed')}
 }
 function selectKeyLayer(i,alsoPreview=false){
  layers.index=clamp(i,0,layerNames.length-1);

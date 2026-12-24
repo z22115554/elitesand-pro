@@ -1727,5 +1727,185 @@ test('Factory style durations remain visible in the ordinary pro preference sele
  $('basic').click();$('pref-place').value='tidal';$('pref-place').onchange();$('pro').click();flush();
  assert.equal(track.world.scene,'tidal');assert.equal(api.get().style,'auto');assert.equal(api.get().seconds,.8);
  assert.equal(seconds.value,'0.8');assert.deepEqual(seconds.options.map(o=>o.value),normal);
+});
 
+test('A failed detached Multiview canvas rebuild cannot stop the director programme loop',()=>{
+  const part=(file,a,b)=>{const s=read('live-stage/'+file),i=s.indexOf(a),j=s.indexOf(b,i);assert.ok(i>=0&&j>i);return s.slice(i,j)};
+  // Real detached window handlers, monitor updates, canonical redraw, and the
+  // native-frequency director loop. The only faulty platform result is a
+  // null Canvas2D context at a real monitor layout rebuild.
+  const source=part('layers.js','const extMonitors=','function selectKeyLayer(')+
+    part('mixer.js','function blit(','function feedCamera(')+
+    part('mixer.js','function mixCameras(','function drawSplit1x3(')+
+    part('mixer.js','const monitors=','const maskFill=')+
+    part('desk.js','let lastTick=-1','(async()=>{');
+  function fixture(paused){
+    const W=1920,H=1080,nop=()=>{};
+    let now=0,drawn=0,failures=0,layoutFault='',lastFault,drawFault='',rebuilds=0;
+    const scheduled=[],notices=[],children=[],pressed=new Map(),logs=[];
+    function surface(name=''){
+      const canvas={name,width:W,height:H,ops:[],addEventListener:nop};
+      const ctx={canvas,save:nop,restore:nop,clearRect(){canvas.ops=[]},drawImage(img){
+        if(drawFault&&name===drawFault){drawFault='';throw Error('fixture monitor context unavailable')}
+        canvas.ops.push(...img.ops)
+      },fillRect:nop};
+      return ctx
+    }
+    function monitorWin(type){
+      const nodes=new Map();
+      const node=id=>{
+        const ctx=surface(id),el={id,textContent:'',style:{},className:'',getContext:k=>{
+          assert.equal(k,'2d');if(layoutFault&&id===layoutFault){layoutFault='';return null}return ctx
+        }};
+        nodes.set(id,el);return el
+      };
+      const body={},doc={head:{},body,documentElement:{},getElementById:id=>nodes.get(id)||null,querySelector:()=>nodes.get('bar')};
+      Object.defineProperty(body,'innerHTML',{set(html){
+        rebuilds++;nodes.clear();node('bar');
+        for(const m of html.matchAll(/id="([^"]+)"/g))node(m[1])
+      }});
+      const w=Object.assign(new EventTarget(),{document:doc,type,closed:false,focus:nop,close(){
+        if(this.closed)return;this.closed=true;this.dispatchEvent(new Event('pagehide'))
+      }});
+      children.push(w);return w
+    }
+    const window=Object.assign(new EventTarget(),{StageHost:{active:true,explicitEnded:true},
+      TalkCamera:{active:false},StageDiagnostics:{report:(event,data)=>logs.push({event,...data})},
+      ObsSync:{recordPerfFrame(){drawn++},broadcast:nop},open:(_,key)=>monitorWin(key)});
+    const channels=[0,1,2,3],rigs=channels.map(i=>({x:0,camera:'cam'+i,name:'Cam '+i}));
+    const B=surface('B'),A=surface('A'),pg=surface('pg'),pvw=surface('pvw');
+    const bus={mode:'manual',pg:0,pv:1,level:0,fade:0,frozen:false,transition:'mix',run:null};
+    const layers={preview:'raw',me:{mode:'split',src:channels.slice(),level:.6},auxPG:'',auxPV:'',fx:[{}],next:[true]};
+    const audio={paused,currentTime:1};
+    const deps={W,H,window,document:{hidden:false,body:{classList:{contains:()=>false}},addEventListener:nop},
+      addEventListener:window.addEventListener.bind(window),requestAnimationFrame:fn=>scheduled.push(fn),
+      performance:{now:()=>now},nowSec:()=>now/1000,program60:true,view:'pro',thumbTime:-1,dirty:true,
+      bus,layers,audio,channels,rigs,dispatch:{},rescueBust:{active:false},preflightNext:nop,
+      stageOutput:{holding:()=>false,accept:()=>true,failed(why,error){failures++;lastFault=error?.message}},openEd:()=>false,
+      layerBusy:()=>false,layerMoving:false,tickLayers:nop,tickBus:nop,follow:nop,dispatchTick:nop,setReplay:nop,recordFrame:nop,
+      updateReadout:nop,tickEditor:nop,previewShot:null,world:{scene:'studio'},opts:{keySrc:0,opacity:0,lyrics:true},
+      atShot:()=>0,plan:[{rig:{},end:10}],camera:()=>({}),player:{material:{}},
+      programRig:i=>rigs[i],poseFor:r=>r};
+    Object.assign(deps,{A,B,pg,pvw,FlyDesk:{state:{program:{},pending:null},adjust:p=>p,preview:p=>p,output(out){out.canvas.ops.push('captions')},memoryFeed:nop},
+      mixLevel:()=>0,opacityOf:()=>0,hasStill:false,cleanFeed:surface(),mixScratch:surface(),smallFeeds:rigs.map((_,i)=>surface('small'+i)),
+      clamp:(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),stageShow:nop,updateWall:nop,updateScreens:nop,studioObjectWipe:()=>false,
+      feedCamera:(_t,p,out)=>{out.canvas.ops=[p.camera]},routeSubmix:nop,drawPreview(){pvw.canvas.ops=B.canvas.ops.slice()},
+      paintLayers:nop,prepareDSK:nop,planFrame:()=>({wall:'off'}),frameLook:{},singerLighting:{cue:null},
+      notice:v=>notices.push(v),press:(id,v)=>pressed.set(id,v),invalidate:()=>{deps.dirty=true},
+      $:id=>({textContent:id,selectedOptions:[{textContent:'raw'}]})});
+    const api=vm.runInNewContext(source+'\n;({openPopoutPVW,openPopoutMultiview,rebuildExternalMultiview,extMonitors,monitors,loop,syncExternalMonitors})',deps);
+    api.openPopoutPVW();api.openPopoutMultiview();
+    const good=api.extMonitors.pvw.win,original=api.extMonitors.mv.win;
+    assert.equal(good.closed,false);assert.equal(original.closed,false);
+    api.loop(0);assert.equal(drawn,1);assert.deepEqual(pg.canvas.ops,['cam0','captions']);
+    const step=()=>{now+=20;const fn=scheduled.shift();assert.ok(fn,'director must keep scheduling');fn(now)};
+    const change=layout=>original.document.getElementById('mvMode'+layout).onclick();
+    // Start on a healthy two-picture layout, then allocate new camera tiles.
+    change('Cams');assert.equal(api.extMonitors.mv.mode,'cams');
+    assert.equal(api.extMonitors.mv.pg,null);assert.equal(api.extMonitors.mv.pv,null);
+    change('Big');assert.equal(api.extMonitors.mv.mode,'big');
+    const staleLayoutClick=original.document.getElementById('mvModeStd').onclick;
+    layoutFault='mvC2';
+    let clickError='',frameError='';
+    try{change('Std')}catch(e){clickError=e.message}
+    deps.dirty=!paused;api.monitors.due=0;api.monitors.ui=true;
+    try{step()}catch(e){frameError=e.message}
+    return {window,deps,api,good,original,children,pressed,notices,logs,pg,pvw,audio,step,
+      clickError,frameError,staleLayoutClick,drawn:()=>drawn,failed:()=>failures,lastFault:()=>lastFault,scheduled,
+      allocFail:id=>{layoutFault=id},drawFail:id=>{drawFault=id},rebuilds:()=>rebuilds,
+      addCamera(){const i=channels.length;channels.push(i);rigs.push({x:0,camera:'cam'+i,name:'Cam '+i});deps.smallFeeds.push(surface('small'+i))}}
+  }
+  for(const paused of [true,false]){
+    const f=fixture(paused);
+    assert.equal(f.clickError,'','layout click must isolate monitor allocation failure');
+    assert.equal(f.frameError,'','optional paused thumbnail must not end the director frame loop');
+    assert.equal(f.failed(),0,'a detached monitor failure is not a programme WebGL failure');
+    assert.equal(f.drawn(),paused?1:2,'running programme sends the next complete frame; pause keeps the current picture');
+    assert.deepEqual(f.pg.canvas.ops,['cam0','captions']);assert.deepEqual(f.pvw.canvas.ops,['cam1']);
+    assert.deepEqual(f.api.extMonitors.pvw.ctx.canvas.ops,['cam1']);
+    assert.ok(f.scheduled.length,'next director frame must remain scheduled');
+    assert.equal(f.api.extMonitors.mv,null);
+    assert.equal(f.original.closed,true);assert.equal(f.good.closed,false);
+    assert.equal(f.pressed.get('popMultiview'),false);
+    assert.match(f.notices.at(-1),/監看.*重新開啟/);
+    assert.deepEqual(f.logs,[{event:'monitor-error',target:'multiview',reason:'unavailable'}]);
+    f.audio.paused=false;f.deps.dirty=true;f.step();
+    assert.deepEqual(f.pg.canvas.ops,['cam0','captions']);
+    assert.ok(f.drawn()>=2,'main programme sends subsequent complete frames');
+    assert.equal(f.api.extMonitors.pvw.win,f.good);
+    // Explicit reopen recovers only the failed monitor.
+    f.api.openPopoutMultiview();
+    assert.ok(f.api.extMonitors.mv);assert.notEqual(f.api.extMonitors.mv.win,f.original);
+    assert.equal(f.pressed.get('popMultiview'),true);
+    const replacement=f.api.extMonitors.mv.win;
+    f.staleLayoutClick();f.original.dispatchEvent(new Event('pagehide'));
+    assert.equal(f.api.extMonitors.mv.win,replacement,'stale layout and close cannot retire the new monitor');
+    assert.equal(f.pressed.get('popMultiview'),true);
+    // Adding/removing a camera uses this separate production rebuild entry.
+    f.addCamera();f.allocFail('mvC4');f.api.rebuildExternalMultiview();
+    assert.equal(f.api.extMonitors.mv,null);assert.equal(f.api.extMonitors.pvw.win,f.good);
+    f.api.openPopoutMultiview();assert.ok(f.api.extMonitors.mv);
+    f.addCamera();f.allocFail('mvC5');f.api.syncExternalMonitors();
+    assert.equal(f.api.extMonitors.mv,null);assert.equal(f.api.extMonitors.pvw.win,f.good);
+    f.api.openPopoutMultiview();assert.ok(f.api.extMonitors.mv);
+    // A later explicit initial allocation failure must not publish a broken
+    // monitor or disturb the healthy remaining monitor.
+    f.api.extMonitors.mv.win.close();f.allocFail('mvC1');f.api.openPopoutMultiview();
+    assert.equal(f.api.extMonitors.mv,null);assert.equal(f.api.extMonitors.pvw.win,f.good);
+    f.api.openPopoutMultiview();assert.ok(f.api.extMonitors.mv);
+    // A copy failing later also affects only that external window.
+    f.drawFail('mvPg');f.api.syncExternalMonitors();
+    assert.equal(f.api.extMonitors.mv,null);assert.equal(f.api.extMonitors.pvw.win,f.good);
+    assert.equal(f.failed(),0);f.step();
+    // Both optional windows are independent: initial and later PVW failures
+    // cannot stop a healthy Multiview, and explicit reopen recovers PVW.
+    f.api.openPopoutMultiview();const mv=f.api.extMonitors.mv.win;
+    f.drawFail('c');f.api.syncExternalMonitors();
+    assert.equal(f.api.extMonitors.pvw,null);assert.equal(f.api.extMonitors.mv.win,mv);
+    f.allocFail('c');f.api.openPopoutPVW();assert.equal(f.api.extMonitors.pvw,null);
+    assert.equal(f.api.extMonitors.mv.win,mv);f.api.openPopoutPVW();assert.ok(f.api.extMonitors.pvw);
+    assert.deepEqual(f.logs.map(r=>[r.target,r.reason]),[
+      ['multiview','unavailable'],['multiview','unavailable'],['multiview','unavailable'],['multiview','unavailable'],['multiview','render-failed'],['pvw','render-failed'],['pvw','unavailable']]);
+    // A genuine primary-render failure must still use the existing game
+    // surface recovery rather than being dismissed as a monitor fault.
+    f.deps.feedCamera=()=>{throw Error('fixture primary rendering failure')};
+    f.deps.dirty=true;f.step();assert.equal(f.failed(),1);
+    assert.equal(f.lastFault(),'fixture primary rendering failure')
+  }
+  const hint='獨立監看無法更新，請重新開啟監看視窗。',copies=new Set();
+  for(const locale of ['zh-TW','en','ja','ko','zh-CN']){
+    const window={},ctx={window,URLSearchParams,location:{search:'?lang='+locale},document:{documentElement:{},addEventListener:noop},MutationObserver:class{}};
+    vm.runInNewContext(read('live-stage/stage-locale.js'),ctx);vm.runInNewContext(read('live-stage/lang-desk.js'),ctx);
+    copies.add(window.StageLocale.t(hint))
+  }
+  assert.equal(copies.size,5);
+});
+
+test('Detached monitor diagnostics carry only a known monitor target and failure reason through the desk bridge',()=>{
+  const {clean}=require('../server/utils/live-stage-log');
+  const ipcMain=new EventEmitter(),ipcRenderer=new EventEmitter(),records=[],wire=[];
+  const site='http://127.0.0.1:17420';
+  const mk=pathname=>{const mainFrame={url:site+pathname};return {isDestroyed:()=>false,webContents:{mainFrame}}};
+  const desk=mk('/index.html?host=1'),screenWin=mk('/obs.html?native=1');
+  const event={sender:desk.webContents,senderFrame:desk.webContents.mainFrame};
+  const gpu=host('stage-gpu.cjs'),i=gpu.indexOf('const allowed=new Set('),j=gpu.indexOf('function observe(',i);assert.ok(i>=0&&j>i);
+  vm.runInNewContext(gpu.slice(i,j),{ipcMain,desk,screenWin,site,quitting:false,report:(name,data)=>records.push(clean(name,data))});
+  const window=new EventEmitter(),document=new EventEmitter();
+  window.addEventListener=window.on;document.addEventListener=document.on;
+  ipcRenderer.send=(channel,name,data)=>{wire.push({channel,name,data});ipcMain.emit(channel,event,name,data)};
+  const electron={contextBridge:{exposeInMainWorld(k,v){window[k]=v}},ipcRenderer,sharedTexture:{setSharedTextureReceiver(){}}};
+  vm.runInNewContext(host('gpu-preload.cjs'),{require:()=>electron,window,document,
+    location:{origin:site,pathname:'/index.html'}});
+  for(const [target,reason] of [['multiview','unavailable'],['pvw','render-failed']])
+    window.StageDiagnostics.report('monitor-error',{target,reason,scene:'secret',password:'secret',line:999});
+  const expected=[{event:'monitor-error',target:'multiview',reason:'unavailable'},{event:'monitor-error',target:'pvw',reason:'render-failed'}];
+  assert.deepEqual(records,expected);
+  assert.deepEqual(wire.map(x=>JSON.parse(JSON.stringify(x.data))),expected.map(({event,...data})=>data));
+  window.StageDiagnostics.report('monitor-error',{target:'secret',reason:'unavailable'});
+  window.StageDiagnostics.report('monitor-error',{target:'pvw',reason:'secret'});
+  ipcMain.emit('stage-diagnostic',event,'monitor-error',{target:'secret',reason:'unavailable'});
+  ipcMain.emit('stage-diagnostic',event,'monitor-error',{target:'pvw',reason:'secret'});
+  ipcMain.emit('stage-diagnostic',{sender:screenWin.webContents,senderFrame:screenWin.webContents.mainFrame},'monitor-error',{target:'pvw',reason:'unavailable'});
+  ipcMain.emit('stage-diagnostic',{sender:desk.webContents,senderFrame:{url:site+'/index.html?host=1'}},'monitor-error',{target:'pvw',reason:'unavailable'});
+  assert.deepEqual(records,expected);assert.equal(wire.length,2);
 });
