@@ -159,6 +159,39 @@ test('Cancellation before VTS write and an irreducible crop stop safely',async()
   await assert.rejects(fit({guard,sample,cancelled:()=>false,status:noop,wait:noop}),/未完整/);
   assert.equal(count,8);
 });
+test('Live Stage removes an opening title header, not a lyric containing a later separator',()=>{
+  const engine=vm.createContext({});
+  for(const name of ['world','sets','meter','timing','moves','optics','rig','portraits','intake'])
+    vm.runInContext(read('live-stage/engine/'+name+'.js'),engine);
+  const api=engine.LivePV, beatmap={duration:16,bpm:120,energyRate:50,energy:Array(800).fill(110),beats:Array.from({length:32},(_,i)=>i/2)};
+  function plan(title,rows){
+    const lrc=rows.map(([stamp,text])=>'[00:'+stamp+']'+text).join('\n');
+    return api.plan({meta:{title},lyrics:lrc?api.parseText(lrc):[],beatmap});
+  }
+  const texts=p=>Array.from(p.phrases,r=>r.text);
+  const opening=[['00.00','Stay with me, oh-oh'],['01.80','Side-by-side we go'],['03.60','Re-write our ending'],
+    ['05.40','Hold on now'],['07.20','Home at last']];
+  for(const title of ['', '   ', 'Stay']){
+    const result=plan(title,opening);
+    assert.deepEqual(texts(result),opening.map(r=>r[1]));
+    assert.deepEqual(Array.from(result.lines,r=>r.text),opening.map(r=>r[1]));
+    assert.deepEqual(Array.from(result.source.lyrics,r=>r.ms),[0,1800,3600,5400,7200]);
+  }
+  const header=[['00.00','CAFÉ　／　歌手'],['01.20','作詞：筆名'],['02.40','Café 的街口 / 再見'],
+    ['04.00','下一站'],['06.00','最後一站']];
+  assert.deepEqual(texts(plan('Cafe\u0301',header)),['Café 的街口 / 再見','下一站','最後一站']);
+  for(const sep of ['-','/','／','—','•','|']){
+    assert.deepEqual(texts(plan('Stay',[['00','Stay '+sep+' Artist'],...opening.slice(2)])),opening.slice(2).map(r=>r[1]));
+  }
+  assert.deepEqual(texts(plan('Stay',[['00','Stay'],['05','下一句'],['07','下一站']])),['下一句','下一站']);
+  assert.deepEqual(texts(plan('Stay',[['00','Stay / Artist'],['05','唯一一句']])),['Stay / Artist','唯一一句']);
+  const edges=[['00','甲'],['03','乙'],['08.499','Stay / Artist'],['08.700','Stay / Artist 2'],['10','丙']];
+  assert.deepEqual(texts(plan('Stay',edges)),['甲','乙','Stay / Artist 2','丙']);
+  edges[2][0]='08.500';
+  assert.deepEqual(texts(plan('Stay',edges)),edges.map(r=>r[1]));
+  assert.equal(plan('Stay',[]).musicOnly,true);
+});
+
 test('Transport crosses only the active child; replies are one-shot. Empty play selects library, playback stays on main',async()=>{
   const ui=new EventTarget(), wire=[], calls=[];
   let panel,track=null,playing=false,raised=0;

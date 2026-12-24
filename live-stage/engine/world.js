@@ -32,7 +32,7 @@ function clean(input){
  const rows=input.lyrics.filter((l,i)=>{
    if(credits.test(l.text.trim()))return false;
    const s=l.text.replace(/\s/g,'').toLowerCase();
-   if(i<3&&l.ms<8500&&s.startsWith(title)&&/[-／/—•|]/.test(s.slice(title.length)))return false;
+   if(title&&i<3&&l.ms<8500&&s.startsWith(title)&&/^[-／/—•|]/.test(s.slice(title.length)))return false;
    if(!i&&l.ms===0&&s===title&&input.lyrics[1]?.ms>4500)return false;
    return !/^[：:\s─\-]{2,}$/.test(l.text)
  });
