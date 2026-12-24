@@ -27,6 +27,13 @@ test('mobile album: batch restore and resume, controls, share and status', {
   t.after(()=>browser.close());
   const page = await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:360,height:640},locale:'zh-TW'});
   page.setDefaultTimeout(15000);
+  // 雲端機器沒有顯示卡，軟體繪圖一格要好幾秒，每次點擊都會逾時。只省掉上色這一步，
+  // 著色器編譯、開卡流程、操作與分享圖照跑；有顯示卡的電腦（發版前的本機測試）仍完整繪圖。
+  if (process.env.GITHUB_ACTIONS) await page.addInitScript(()=>{
+    for (const gl of [WebGLRenderingContext,WebGL2RenderingContext]) for (const draw of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']) {
+      if (gl.prototype[draw]) gl.prototype[draw] = ()=>{};
+    }
+  });
   const errors = [], batches = [];
   let codeRequests = 0, statusRequests = 0;
   const shot = async name => {
