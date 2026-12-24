@@ -626,6 +626,77 @@ test('Auto before Spout, the stability switch and permission waits without resiz
   assert.equal(c.counts().resizes,0);
 });
 
+test('Returning to Follow Style preserves the live desk and saved style pack across a fresh Stage open',async()=>{
+  const data=new Map(),store={get length(){return data.size},key:i=>[...data.keys()][i],
+    getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)};
+  const desk=read('live-stage/desk.js'),director=read('live-stage/director.js'),editor=read('live-stage/editor.js'),rules=read('live-stage/rules.js');
+  const part=(src,a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+  const baseRig=i=>({name:i===6?'側面手持':'CAM'+(i+1),choice:'custom',seconds:14,curve:'smooth',after:'ping',
+    keys:[{at:0,v:[1,1,0,0,3,0,0]},{at:1000,v:[1,1,i,2,3,0,0]}],edited:true,mount:'free',trigger:'song',park:false,preRoll:.5});
+  function open(){
+    const nodes=new Map(),all=[],messages=[];let exported;
+    function el(tag,text){const n={tag,textContent:text,children:[],options:[{}],value:'',disabled:false,style:{},after:noop,click:noop,add(x){this.options.push(x)},
+      setAttribute:noop,replaceChildren(...v){this.children=v},append(...v){for(const x of v)if(x&&typeof x==='object')x.parentElement=this;this.children.push(...v)},close:noop,showModal:noop};all.push(n);return n}
+    const $=id=>all.find(n=>n.id===id)||(nodes.has(id)?nodes.get(id):(nodes.set(id,el('div')),nodes.get(id)));
+    const track={audio:{bpm:120},world:{scene:'tidal'},options:{}};
+    const env={window:{},track,places:{tidal:'tidal'},typeChoices:[['auto']],wallChoices:[['auto']],lightChoices:[['auto']],blendChoices:[['auto']],
+      Blob,setTimeout:noop,URL:{createObjectURL(b){exported=b;return 'blob:test'},revokeObjectURL:noop},
+      ProShow:{catalog:{palette:[]}},editedStarts:false,liveLook:null,bus:{mode:'manual'},makeShow:noop,schedule:()=>[],resolveShowWall:noop,paintCues:noop,
+      LiveLighting:{setOptions:noop},setMacro:noop,shotTemplate:baseRig,BASE_CAMS:6,copy:x=>JSON.parse(JSON.stringify(x)),baseRig,
+      clamp:(n,a,b)=>Math.min(b,Math.max(a,n)),motionNames:{},mounts:{free:1},cameraCurves:{smooth:true},localStorage:store,notice:s=>messages.push(s),
+      reindexCameras:noop,remapShowCams:noop,release:noop,rebuildSources:noop,$,el,print:(id,s)=>{$(id).textContent=s},press:noop,fill:noop,
+      on:(id,fn)=>{$(id).onclick=fn},invalidate:noop,session:{},params:new URLSearchParams(),confirm:()=>true};
+    const src=read('live-stage/schema/live-stage-defaults.js')+part(director,'const styles={','function shotTemplate(')+
+      part(director,'const baseline=','let opts=')+'let opts={...baseline},rigs=Array.from({length:6},(_,i)=>baseRig(i)),plan=[],initDone=true;'+
+      part(rules,'const DEFAULT_DIRECTOR_RULES','const quickTweaks')+part(rules,'function directorProfileFor','function hardCutMinFor')+
+      part(desk,'const liveFieldKeys=','function changeView(')+editor.slice(editor.indexOf('const storePrefix='))+
+      part(desk,"if(!params.has('demo'))restoreConfig();",' loadSignature();')+
+      'initFields();initPacks();({config})';
+    const api=vm.runInNewContext(src,env);
+    const choose=(id,v)=>{const field=$('pref-'+id);field.value=v;field.onchange()};
+    const load=async data=>{const file={size:1000,text:async()=>JSON.stringify(data)};await $('packFile').onchange({target:{files:[file],value:'x'}})};
+    return {api,$,choose,load,messages,export:async()=>{$('export').onclick();return JSON.parse(await exported.text())}};
+  }
+  const first=open();
+  first.choose('style','concert'); // An ordinary, already valid factory pace and time, independent of #1395.
+  const authored=JSON.parse(JSON.stringify(first.api.config()));authored.rigs.push(baseRig(6));authored.opts.lyrics=false;
+  await first.load(authored);assert.equal(first.api.config().rigs.length,7);
+  first.choose('autoCut','wipe');assert.equal(first.api.config().opts.transition,'wipe');
+  const witness=open();assert.equal(witness.api.config().rigs[6].name,'側面手持');assert.equal(witness.api.config().opts.lyrics,false);
+  first.choose('autoCut','style');
+  first.$('packName').value='場次';first.$('savePack').onclick();
+  const reopened=open(),config=reopened.api.config();
+  assert.deepEqual([config.rigs.length,config.rigs[6]?.name||null,config.opts.lyrics,config.opts.style],
+    [7,'側面手持',false,'concert'],'fresh launch must use the saved desk, not factory cameras / visible lyrics');
+  assert.equal(config.rigs[6].name,'側面手持');assert.equal(config.opts.lyrics,false);assert.equal(config.opts.style,'concert');
+  assert.equal(config.opts.autoCut,'style');assert.equal(config.opts.transition,'mix');
+  const saved=JSON.parse(data.get('livepv.switcher.demo.v1.user.場次'));
+  assert.equal(saved.opts.transition,'mix');
+  const exported=await first.export();assert.deepEqual(exported,saved);
+  await reopened.load(exported);assert.equal(reopened.messages.at(-1),'已套用風格');
+  // The director's real cold open remains a zero-length hard cut; mix is only its valid manual AUTO fallback.
+  const planTransition=part(read('live-stage/show.js'),'let transition=opts.transition,length=0;','   const shot={');
+  const cold=vm.runInNewContext(planTransition+';[transition,length]',{opts:config.opts,edit:null,arc:{part:'intro',partObj:{}},
+    nextPart:null,nextStart:null,automatic:true,steady:false,lessFx:false,i:0,lastSpecialShot:0,specialCooldown:8,sp:{key:'concert'},
+    track:{beat:.5},clamp:(n,a,b)=>Math.min(b,Math.max(a,n)),specialMove:'coldOpen',sourceShots:{}});
+  assert.deepEqual(Array.from(cold),['cut',0]);
+  const legacy=JSON.parse(JSON.stringify(saved));legacy.opts.transition='cut';
+  data.set('livepv.switcher.demo.v1.desk',JSON.stringify(legacy));
+  const old=open();assert.equal(old.api.config().rigs[6].name,'側面手持');assert.equal(old.api.config().opts.transition,'mix');
+  await old.load(legacy);assert.equal(old.api.config().opts.transition,'mix');assert.equal(old.api.config().opts.lyrics,false);
+  // Genuine manual choices survive unchanged, including a hard-cut preference with an independently valid AUTO type.
+  const manual=JSON.parse(JSON.stringify(saved));manual.opts.autoCut='cut';manual.opts.transition='wipe';
+  await old.load(manual);assert.equal(old.api.config().opts.autoCut,'cut');assert.equal(old.api.config().opts.transition,'wipe');
+  for(const mutate of [s=>{s.opts.autoCut='cut'},s=>{s.opts.style='ballad'},s=>{s.opts.style='not-a-style'},
+    s=>{s.opts.transition='other'},s=>{s.version=1},s=>{s.rigs[6].keys[0].v[0]=50}]){
+    const bad=JSON.parse(JSON.stringify(legacy));mutate(bad);const kept=JSON.stringify(old.api.config());
+    await old.load(bad);assert.match(old.$('packMsg').textContent,/無法匯入/);assert.equal(JSON.stringify(old.api.config()),kept);
+  }
+  old.choose('style','ballad');old.choose('autoCut','wipe');old.choose('autoCut','style');
+  assert.equal(old.api.config().opts.autoCut,'style');assert.equal(old.api.config().opts.transition,'mix');
+  assert.equal(open().api.config().rigs[6].name,'側面手持');
+});
+
 test('Only confirmed loss of the native output renderer vetoes OBS entry, including a loss during the scene scan',async()=>{
   async function sidecar() {
     let ready,callbacks={},live='chat',duringScan=noop,frames=0,quits=0;
@@ -764,4 +835,77 @@ test('host offset at an exact lyric boundary keeps the real opening cue ahead of
   const single=await hostPacket([old,later],400);
   assert.deepEqual(plain(single.show.phrases.map(r=>r.text)),['前句','下一句']);
   assert.equal((await hostPacket([],400)).show.musicOnly,true);
+});
+
+test('Selecting the real FLASH transition can round-trip the existing desk and exported style without losing cameras',async()=>{
+  const desk=read('live-stage/desk.js'),director=read('live-stage/director.js'),editor=read('live-stage/editor.js'),rules=read('live-stage/rules.js');
+  const part=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return s.slice(i,j)};
+  const data=new Map(),key='livepv.switcher.demo.v1.desk',plain=x=>JSON.parse(JSON.stringify(x));
+  const rig=i=>({name:i===6?'側面手持':'CAM'+(i+1),choice:'custom',seconds:14,curve:'smooth',after:'ping',
+    keys:[{at:0,v:[1,1,0,0,3,0,0]},{at:1000,v:[1,1,i,2,3,0,0]}],edited:true,mount:'free',trigger:'song',park:false,preRoll:.5});
+  function open(){
+    const nodes=new Map(),all=[],notices=[];let exported;
+    function el(tag,text){const n={tag,textContent:text,children:[],dataset:{},options:[{}],value:'',disabled:false,style:{},after:noop,click:noop,add(x){this.options.push(x)},
+      setAttribute:noop,replaceChildren(...v){this.children=v},append(...v){for(const x of v)if(x&&typeof x==='object')x.parentElement=this;this.children.push(...v)},
+      close:noop,showModal:noop};all.push(n);return n}
+    const $=id=>all.find(n=>n.id===id)||(nodes.has(id)?nodes.get(id):(nodes.set(id,el('div')),nodes.get(id)));
+    const track={audio:{bpm:120},world:{scene:'tidal'},options:{}},bus={mode:'manual',run:null};
+    const env={window:{},track,bus,places:{tidal:'tidal'},typeChoices:[['auto']],wallChoices:[['auto']],lightChoices:[['auto']],blendChoices:[['auto']],
+      Blob,setTimeout:noop,URL:{createObjectURL(b){exported=b;return 'blob:test'},revokeObjectURL:noop},
+      ProShow:{catalog:{palette:[]}},editedStarts:false,liveLook:null,makeShow:noop,schedule:()=>[],resolveShowWall:noop,paintCues:noop,
+      LiveLighting:{setOptions:noop},setMacro:noop,shotTemplate:rig,BASE_CAMS:6,copy:plain,rig,
+      clamp:(n,a,b)=>Math.min(b,Math.max(a,n)),motionNames:{},mounts:{free:1},cameraCurves:{smooth:true},
+      localStorage:{get length(){return data.size},key:i=>[...data.keys()][i],getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)},
+      notice:s=>notices.push(s),reindexCameras:noop,remapShowCams:noop,release:noop,rebuildSources:noop,$,el,print:(id,s)=>{$(id).textContent=s},press:noop,
+      fill:(node,list)=>{node.options=list.map(([value,text])=>({value,text}))},
+      on:(id,fn)=>{$(id).onclick=fn},invalidate:noop,takeover:()=>{bus.mode='manual'},session:{play:null},params:new URLSearchParams(),dirty:false,confirm:()=>true};
+    const src=read('live-stage/schema/live-stage-defaults.js')+part(director,'const styles={','function shotTemplate(')+
+      part(director,'const baseline=','let opts=')+'let opts={...baseline},rigs=Array.from({length:6},(_,i)=>rig(i)),plan=[],initDone=false;'+
+      part(rules,'const DEFAULT_DIRECTOR_RULES','const quickTweaks')+part(rules,'function directorProfileFor','function hardCutMinFor')+
+      part(desk,'const liveFieldKeys=','function changeView(')+editor.slice(editor.indexOf('const storePrefix='))+
+      'restoreConfig();initFields();initPacks();'+
+      part(desk,' for(const [k,v] of Object.entries({...transitions,glyph:'," $('seconds').onchange=")+
+      'syncControls();initDone=true;({config,validatePack,addRig(){rigs.push(rig(6))}})';
+    const api=vm.runInNewContext(src,env);
+    return {api,$,bus,notices,style:v=>{const field=$('pref-style');field.value=v;field.onchange()},
+      button:k=>$('fx').children.find(b=>b.dataset.type===k).onclick(),
+      opacity:v=>{const field=$('basicAlpha');field.value=String(v);field.oninput()},
+      export:async()=>{$('export').onclick();return JSON.parse(await exported.text())},
+      load:async pack=>{$('pack').onclick();await $('packFile').onchange({target:{files:[{size:1000,text:async()=>JSON.stringify(pack)}],value:'x'}})}};
+  }
+  const first=open();first.style('concert');first.api.addRig();first.opacity(61);
+  first.button('flash');
+  const saved=JSON.parse(data.get(key)),exported=await first.export();
+  assert.deepEqual([saved.opts.autoCut,saved.opts.transition,first.bus.transition],['flash','flash','flash']);
+  assert.deepEqual([saved.rigs.length,saved.opts.opacity],[7,61]);
+  assert.deepEqual(exported,{version:saved.version,opts:saved.opts,rigs:saved.rigs});
+  const fresh=open();
+  assert.deepEqual([fresh.api.config().opts.autoCut,fresh.api.config().opts.transition,fresh.api.config().opts.opacity,fresh.api.config().rigs[6]?.name],
+    ['flash','flash',61,'側面手持']);
+  assert.ok(!fresh.notices.some(s=>s.includes('未能讀取')||s.includes('無法完整讀取')));
+  assert.equal(first.api.validatePack({...plain(exported),version:1}).opts.autoCut,'flash');
+  fresh.button('wipe');assert.equal(fresh.api.config().opts.autoCut,'wipe');
+  await fresh.load(exported);
+  assert.deepEqual(plain(fresh.api.config()),exported);
+  // Each actual manual transition button already writes a supported style.
+  for(const v of ['mix','flash','wipe','dip','dve']){
+    fresh.button(v);const next=open();
+    assert.equal(next.api.config().opts.autoCut,v);
+    assert.equal(next.api.config().opts.transition,v);
+    assert.equal(next.api.config().rigs.length,7);
+  }
+  // Glyph is a temporary bus-only transition. Do not permit it as a stored
+  // autoCut or cast arbitrary values into a valid mode during import.
+  fresh.button('mix');const before=data.get(key);fresh.bus.run={};fresh.button('flash');assert.equal(data.get(key),before);fresh.bus.run=null;fresh.button('glyph');
+  assert.equal(fresh.bus.transition,'glyph');assert.equal(data.get(key),before);
+  assert.equal(fresh.api.config().opts.autoCut,'mix');
+  for(const invalid of [{autoCut:'glyph'},{autoCut:'other'},{transition:'glyph'},{transition:'cut'},{rate:.633},{opacity:101}]){
+    const pack={...plain(exported),opts:{...exported.opts,...invalid}};
+    assert.throws(()=>fresh.api.validatePack(pack),/風格檔格式或機位數值有誤/);
+  }
+  // The stored manual FLASH preference already routes through the real
+  // schedule's explicit transition path, not through factory random choice.
+  const formula=part(read('live-stage/show.js'),'let transition=opts.transition,length=0;','   const shot={');
+  const real=vm.runInNewContext(formula+';[transition,length]',{opts:exported.opts,edit:null,duration:10});
+  assert.deepEqual(Array.from(real),['flash',exported.opts.seconds]);
 });

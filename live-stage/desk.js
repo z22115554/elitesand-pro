@@ -87,7 +87,10 @@ function pref(key,v){
     Object.assign(opts,{pace,rate,fx,transition:transition==='cut'?'mix':transition,seconds,autoCut:'style',frequency:v==='minimal'?'off':'normal',led:v!=='auto'&&Boolean(sp.forceLed)})
  }
  if(key==='autoCut'&&transitions[v])opts.transition=v;
- if(key==='autoCut'&&v==='style')opts.transition=styles[opts.style].transition;
+ if(key==='autoCut'&&v==='style'){
+    const transition=styles[opts.style].transition;
+    opts.transition=transition==='cut'?'mix':transition; // Cut stays a directing preference, not an AUTO transition type.
+ }
  if(['place','rate','style'].includes(key)){
     makeShow(key==='place');
     if(key==='place'&&opts.style==='auto'){

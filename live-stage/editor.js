@@ -224,9 +224,13 @@ function validatePack(data){
  // Prior packs have no wall or typography fields. Keep existing source choices.
  const values=data.version===1?{...baseline,...data.opts}:{atmosphere:'auto',showPalette:'auto',...data.opts};
  if(['windowText','riseText','tunnelText'].includes(values.typeStyle))values.typeStyle='auto';
+ // Earlier v2 desks saved a factory hard cut as the manual AUTO transition when returning to Follow Style.
+ if(data.version===2&&values.transition==='cut'&&values.autoCut==='style'&&Object.hasOwn(styles,values.style)&&styles[values.style].transition==='cut')
+   values.transition='mix';
  const cfg={...baseline};
  for(const [key,,list] of fields){
-   valid(list.some(([v])=>v===values[key])||key==='showPalette'&&window.StagePalettes?.custom(values[key]));cfg[key]=values[key]
+   // The switcher's FLASH button already sets this persisted transition.
+   valid(list.some(([v])=>v===values[key])||key==='autoCut'&&values[key]==='flash'||key==='showPalette'&&window.StagePalettes?.custom(values[key]));cfg[key]=values[key]
  }
  for(const [id,allowed] of Object.entries({seconds:switchTimes,transition:Object.keys(transitions),lyricLayout:['full','art','single']})){
     valid(allowed.includes(values[id]));cfg[id]=values[id]
