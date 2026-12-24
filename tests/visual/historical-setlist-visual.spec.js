@@ -11,7 +11,7 @@ const styles = (extra) => ({ ...styleSchema.getDefaultStyle(), ...extra });
 test.beforeEach(async ({ page }) => {
   await page.route('**/socket.io/socket.io.js', route => route.fulfill({
     contentType: 'application/javascript',
-    body: "window.io = () => {\n  const events = new Map();\n  window.setlistRequests = [];\n  window.signalSocket = name => events.get(name)?.();\n  return { auth: {}, on(name, fn) { events.set(name, fn); return this; },\n    onAny(push) { window.pushSetlist = push; return this; },\n    emit(name) { window.setlistRequests.push(name); } };\n};",
+    body: "window.io = () => {\n  const events = new Map();\n  window.setlistRequests = [];\n  window.signalSocket = name => [...(events.get(name) || [])].forEach(fn => fn());\n  return { auth: {}, on(name, fn) { events.set(name, [...(events.get(name) || []), fn]); return this; },\n    off(name, fn) { events.set(name, (events.get(name) || []).filter(item => item !== fn)); return this; },\n    onAny(push) { window.pushSetlist = push; return this; },\n    emit(name) { window.setlistRequests.push(name); } };\n};",
   }));
   await page.goto('/setlist', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof window.pushSetlist === 'function');

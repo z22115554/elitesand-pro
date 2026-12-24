@@ -37,6 +37,7 @@ async function openDesk(page, recovery = false) {
       if (key === 'allowVtsChanges') state.consent.vts = true;
       if (key === 'restore') state.vts.canRestore = false;
       if (key === 'quality') state.vts.preset = value;
+      if (key === 'preferredQuality') state.vts.preferredPreset = value;
       return structuredClone(state);
     } };
   }, recovery);
@@ -90,7 +91,8 @@ test('OBS frame sync reports the active clock without a Lua setup step or contro
 
 test('VTS stays receive-only until this window is explicitly allowed', async ({ page }) => {
   await openDesk(page);
-  await expect(page.locator('#vtsQuality')).toBeHidden();
+  await expect(page.locator('#vtsAuto')).toBeHidden();
+  await expect(page.locator('#vtsRestore')).toBeHidden();
   for (const key of ['Enter', 'Escape']) {
     await page.click('#vtsManage');
     await expect(page.locator('#liveConsentCancel')).toBeFocused();
@@ -101,9 +103,16 @@ test('VTS stays receive-only until this window is explicitly allowed', async ({ 
   await page.click('#liveDone');
   await page.click('#liveSettings');
   expect(await actions(page)).toEqual([]);
+  // Choosing a size before permission only remembers it; nothing may resize VTS.
+  await page.selectOption('#vtsQuality', '8192-fit');
+  await expect(page.locator('#vtsQuality')).toHaveValue('8192-fit');
+  await page.selectOption('#vtsQuality', 'auto');
+  await expect(page.locator('#vtsQuality')).toHaveValue('auto');
+  expect(await actions(page)).toEqual(['preferredQuality', 'preferredQuality']);
+  await page.evaluate(() => { window.actions.length = 0; });
   await page.click('#vtsManage');
   await page.click('#liveConsentApply');
-  await expect(page.locator('#vtsQuality')).toBeVisible();
+  await expect(page.locator('#vtsAuto')).toBeVisible();
   await page.selectOption('#vtsQuality', '8192-fit');
   await page.click('#liveConsentCancel');
   await expect(page.locator('#vtsQuality')).toHaveValue('auto');
