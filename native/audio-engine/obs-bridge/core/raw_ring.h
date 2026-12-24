@@ -25,6 +25,9 @@ class RawRing {
     std::uint64_t anchorNs = 0;     // 該封包的時間戳（擷取時間）
     std::uint64_t lastPacketNs = 0; // 收到最新封包時的「現在」時間（呼叫者給的）
     bool lastMuted = false;         // 最新封包的 muted（含按住靜音／按住說話／停用）
+    // 同一 generation 內已完成的靜音→解除，不能因兩個封包都在輸出執行緒讀取前抵達而遺失。
+    std::uint64_t muteReleases = 0;
+    std::uint64_t lastMuteReleaseNs = 0; // 第一次收到解除靜音封包的單調時鐘
     std::uint64_t packets = 0;
     std::uint64_t generation = 0;   // reset() 次數
   };

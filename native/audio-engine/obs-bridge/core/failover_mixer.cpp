@@ -290,6 +290,13 @@ std::uint64_t FailoverMixer::process(std::uint64_t now, ProcessedFeed& feed, Raw
   // 靜音期間（含「看到解除」的這一刻之前）擷取的內容一律不放出
   if (muteActiveNow_ || wasMuted_) mutedUntilNs_ = std::max(mutedUntilNs_, now);
   wasMuted_ = muteActiveNow_;
+  // 輸出執行緒可能漏看整次封包靜音（例如排程暫停時 PTT 放開又按下）。
+  // 保留目前來源真正解除靜音的時間，而不是把它延長到現在或套用到下一個來源。
+  const bool newPacketRelease = ext.backupConfigured && r.muteReleases > 0 &&
+                                (r.generation != muteRawGeneration_ || r.muteReleases != seenMuteReleases_);
+  muteRawGeneration_ = r.generation;
+  seenMuteReleases_ = r.muteReleases;
+  if (newPacketRelease) mutedUntilNs_ = std::max(mutedUntilNs_, r.lastMuteReleaseNs);
 
   std::uint32_t why = kRrNone;
   const bool healthy = procHealthy(s, now, why);
@@ -407,6 +414,9 @@ std::uint64_t FailoverMixer::process(std::uint64_t now, ProcessedFeed& feed, Raw
 
   // ---- 混音 ----
   const bool contentMuted = tC < static_cast<std::int64_t>(mutedUntilNs_);
+  // 解除已發生時，舊的禁止播出內容不可再以 5 ms 淡出方式漏出；
+  // 正常「現在按下靜音」的淡出不變。
+  if (contentMuted && (!muteActiveNow_ || newPacketRelease)) gate_ = 0.0f;
   const float gateTarget = (muteActiveNow_ || contentMuted) ? 0.0f : 1.0f;
   const float gateDown = 1.0f / std::max<float>(1.0f, static_cast<float>(msToFrames(cfg_.muteFadeMs)));
   const float gateUp = 1.0f / std::max<float>(1.0f, static_cast<float>(msToFrames(cfg_.unmuteFadeMs)));

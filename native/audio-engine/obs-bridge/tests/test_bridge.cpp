@@ -340,7 +340,7 @@ struct Sim {
   std::function<float(double)> sigA = [](double tc) { return 0.5f * static_cast<float>(std::sin(2 * M_PI * 1000.0 * tc)); };
   std::function<float(double)> sigB = [](double tc) { return 0.5f * static_cast<float>(std::sin(2 * M_PI * 3000.0 * tc)); };
   // 備援來源
-  bool rawAlive = true, rawMuted = false;
+  bool rawAlive = true, rawMuted = false, outputPaused = false;
   double rawLatMs = 12.0;
   std::uint64_t nextRaw = 0;
   ExternalIntent ext{true, false};
@@ -402,6 +402,7 @@ struct Sim {
       const float* planes[2] = {pl.data(), pl.data()};
       raw.push(planes, stereoWithMonoBackup ? 1 : 2, 480, static_cast<std::uint64_t>(tc0 * 1e9), rawMuted, 1.0f);
     }
+    if (outputPaused) return; // 模擬只有輸出執行緒被耽擱，兩個音訊來源照常送封包
     rd.publishHeartbeat(t);
     while (mix.due(t)) {
       std::vector<float> l(mix.config().blockFrames), r(mix.config().blockFrames);
@@ -911,6 +912,101 @@ static void testPacketMuteSurvivesStaleBackup() {
   std::fprintf(stderr, "stale packet mute intent checked\n");
 }
 
+// 輸出執行緒沒讀取封包狀態時，PTT 可能已完成一次靜音及解除；
+// 之後仍需拒絕這段已緩衝的音訊，但不要因消費者晚醒而延長明確已解除的靜音。
+static void testMissedPacketMute() {
+  const auto exercise = [](Sim& s, double mutedSeconds, double unmutedSeconds, bool rebind = false) {
+    const auto path = s.mix.stats().state;
+    CHECK(path == MixState::processed || path == MixState::raw);
+    CHECK(peakIn(s, s.out.size() - 4800) > 0.3);
+    const auto from = s.out.size();
+    const auto start = s.t;
+    s.outputPaused = true;
+    if (rebind) s.raw.reset(); // 新 generation 的兩個轉換可能都發生在消費者下次讀取前
+    const auto before = s.raw.state();
+    const auto epoch = s.rd.snapshot().epoch;
+    s.rawMuted = true;
+    s.run(mutedSeconds);
+    const auto positive = s.raw.state();
+    CHECK(positive.lastMuted && positive.packets > before.packets);
+    const auto unmute = s.t;
+    s.rawMuted = false;
+    s.run(unmutedSeconds);
+    const auto after = s.raw.state();
+    const auto resume = s.t;
+    CHECK(!after.lastMuted && after.packets > positive.packets && after.generation == before.generation);
+    CHECK(s.out.size() == from && s.rd.snapshot().epoch == epoch && s.rd.snapshot().heartbeatNs == s.t);
+    s.outputPaused = false;
+    s.run(0.45);
+    std::size_t seen = 0, afterRelease = 0;
+    double leaked = 0.0, released = 0.0;
+    for (std::size_t i = from; i < s.out.size(); ++i) {
+      const double tc = s.outContent[i];
+      if (tc >= start / 1e9 + 0.001 && tc < unmute / 1e9 - 0.001) {
+        ++seen;
+        leaked = std::max(leaked, static_cast<double>(std::fabs(s.out[i])));
+      }
+      // 封包 10 ms 一次，解除淡入 10 ms；仍在輸出暫停期間、已解除的內容應有聲音。
+      if (tc >= unmute / 1e9 + 0.025 && tc < resume / 1e9 - 0.001) {
+        ++afterRelease;
+        released = std::max(released, static_cast<double>(std::fabs(s.out[i])));
+      }
+    }
+    CHECK(seen > 100 && afterRelease > 100); // 不可藉由丟掉整段來通過
+    CHECKF(leaked == 0.0, "missed mute leaked peak %.6f", leaked);
+    CHECKF(released > 0.3, "post-release peak %.6f", released);
+    CHECK(peakIn(s, s.out.size() - 4800) > 0.3 && s.mix.stats().state == path);
+  };
+  {
+    Sim s("pttproc");
+    s.startWriter(kArmArmed, 113);
+    s.run(16.0);
+    CHECK(s.mix.stats().state == MixState::processed);
+    exercise(s, 0.05, 0.05);
+    // 重新綁定來源會重設封包序列；另一個 generation 裡的第一次解除不能被舊序列蓋掉。
+    const auto oldGen = s.raw.state().generation;
+    exercise(s, 0.05, 0.05, true);
+    CHECK(s.raw.state().generation > oldGen);
+    // 新混音器讀到已經過去的解除事件，不能重新延長靜音。
+    s.mix = FailoverMixer(s.mix.config());
+    const auto restarted = s.out.size();
+    s.run(0.06);
+    CHECK(peakIn(s, restarted) > 0.3);
+  }
+  {
+    Sim s("pttraw");
+    s.startWriter(kArmDisarmed, 114);
+    s.run(16.0);
+    CHECK(s.mix.stats().state == MixState::raw);
+    exercise(s, 0.05, 0.05);
+  }
+  {
+    Sim s("pttjump");
+    s.startWriter(kArmArmed, 115);
+    s.run(16.0);
+    CHECK(s.mix.stats().state == MixState::processed);
+    const auto jumps = s.mix.stats().jumps;
+    exercise(s, 0.24, 0.04);
+    CHECK(s.mix.stats().jumps > jumps); // 重新對齊時第一個區塊也不可漏出舊內容
+  }
+  // 已移除備援，尚待清除的舊 generation 封包不能額外靜音現在的處理後路徑。
+  {
+    Sim s("pttaway");
+    s.startWriter(kArmArmed, 116);
+    s.run(16.0);
+    s.outputPaused = true;
+    s.rawMuted = true;
+    s.run(0.05);
+    s.rawMuted = false;
+    s.run(0.05);
+    s.ext.backupConfigured = false;
+    s.outputPaused = false;
+    s.run(0.2);
+    CHECK(s.mix.stats().state == MixState::processed && peakIn(s, s.out.size() - 4800) > 0.3);
+  }
+  std::fprintf(stderr, "missed packet mute checked\n");
+}
+
 // 對齊：兩條路徑送同一個訊號，切換前後輸出與「該內容時間的訊號」差異應該很小
 static void testAlignment() {
   Sim s("align");
@@ -991,6 +1087,7 @@ int main(int argc, char** argv) {
   testStaleArmAfterObsRestart();
   testMutePrivacy();
   testPacketMuteSurvivesStaleBackup();
+  testMissedPacketMute();
   testAlignment();
   const char* h = std::getenv("ES_BRIDGE_DRIFT_HOURS");
   const double hours = h ? std::atof(h) : 0.25;

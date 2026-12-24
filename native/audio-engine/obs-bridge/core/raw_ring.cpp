@@ -32,6 +32,10 @@ void RawRing::push(const float* const* planes, std::uint32_t channels, std::uint
   st_.anchorNs = tsNs;
   st_.writeIndex = w + frames;
   st_.lastPacketNs = arrival;
+  if (st_.lastMuted && !muted) {
+    ++st_.muteReleases;
+    st_.lastMuteReleaseNs = arrival;
+  }
   st_.lastMuted = muted;
   ++st_.packets;
 }

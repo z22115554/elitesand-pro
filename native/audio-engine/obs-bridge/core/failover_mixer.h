@@ -152,6 +152,7 @@ class FailoverMixer {
   // 靜音
   bool engineMuteLatched_ = false;
   std::uint64_t mutedUntilNs_ = 0;  // 內容時間早於這個值的一律靜音
+  std::uint64_t muteRawGeneration_ = 0, seenMuteReleases_ = 0;
   bool muteActiveNow_ = false;
   bool wasMuted_ = false;
   float gate_ = 1.0f;
