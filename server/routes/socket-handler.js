@@ -264,16 +264,6 @@ module.exports = function socketHandler(io, {
   // 程式開著時音檔被刪掉／放回來，面板不用重新整理就會更新「音檔遺失」狀態。
   require('../services/audio-restore').startPresenceWatch();
 
-  // ─── 歌曲段落分析（SongFormer，實驗性）：V1 只有 CUDA，跟 AI 分離共用 GPU 互斥檢查
-  // （ai-separation-jobs.isGpuBusy() / section-analysis-jobs.isGpuBusy() 互相查詢）───
-  require('../services/section-analysis-jobs').wireDependencies({
-    io,
-    playState: ctx.playState,
-    persistState: ctx.persistState,
-    broadcastState: ctx.broadcastState,
-    updateLibraryMeta: libraryStore.updateMeta,
-  });
-
   // ─── WebGPU 人聲分離（實驗性，§13 musetric 路線）：跟上面 CUDA 路徑平行的另一個引擎，
   // 由 Electron 隱藏視窗以 webgpu-engine client 的身分連進來（見下面 io.on('connection')）。
   const webgpuSeparationJobs = require('../services/webgpu-separation-jobs');
@@ -1138,11 +1128,6 @@ module.exports = function socketHandler(io, {
         Object.assign(ls, classic, { template: 'classic' });
         delete ls.customOptions;
         changed = true;
-      }
-      if (ls.sectionTemplateMap && typeof ls.sectionTemplateMap === 'object') {
-        for (const [section, tpl] of Object.entries(ls.sectionTemplateMap)) {
-          if (tpl === id) { ls.sectionTemplateMap[section] = '__follow__'; changed = true; }
-        }
       }
       if (!changed) return false;
       io.emit('lyric-settings:update', ls);

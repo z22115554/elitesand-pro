@@ -418,7 +418,7 @@ function runPythonStep(args, { cwd, pythonExe = PYTHON_EXE, onOutput, spawnImpl 
       // withFfmpegOnPath：audio-separator 的 Separator.__init__ 無條件用裸指令檢查 ffmpeg，
       // 只認 PATH。少了這層，連 --download_model_only 這種根本不用 ffmpeg 的步驟也會被
       // FileNotFoundError 擋掉（使用者用程式內按鈕下載的 ffmpeg 在 dataDir/bin，不在 PATH 上）。
-      // env 參數：其他呼叫端（例如 section-runtime-provider.js 需要另外設 HF_HOME/TORCH_HOME）
+      // env 參數：其他呼叫端（align-runtime-provider.js）
       // 可以疊加自己的變數，預設值不變，不影響既有呼叫。
       env: withFfmpegOnPath(childEnv),
     }); } catch (error) { cleanScratch(); reject(error); return; }
@@ -901,7 +901,7 @@ module.exports = {
   getDownloadStatus,
   parseToolProgress,
   enableSitePackages,
-  runPythonStep, // section-runtime-provider.js 重用這個跑 pip/get-pip 等步驟，不要漏掉
+  runPythonStep, // align-runtime-provider.js 重用這個跑 pip/get-pip 等步驟，不要漏掉
 
   safeExtractAll, // 匯出供測試：audit:release 對 GHSA-vwc7-r8mq-g2x9 的豁免以它成立為前提
   fetchToFile,

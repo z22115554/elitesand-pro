@@ -32,7 +32,6 @@ function fixture({ cuda = false, webgpu = true, audioSeconds = 240, readable = t
       if (name === './webgpu-runtime-provider') return { isAvailable: () => webgpu };
       if (name === './library-store') return { getLibrary: () => [], getLibrarySummary: () => [] };
       if (name === './usage-telemetry') return { recordAiSeparation(info) { recorded.push(info); } };
-      if (name === './section-analysis-jobs') return { isGpuBusy: () => false };
       if (name === './mac-beta-diagnostics') return { collecting: () => false, milestone() {}, separation() {} };
       if (name === '../utils/logger') return { createLogger: () => ({ info() {}, warn() {} }) };
       if (name === '../utils/socket-broadcast') return { emitToControlClients() {} };

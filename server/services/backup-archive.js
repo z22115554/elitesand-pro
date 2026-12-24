@@ -189,7 +189,7 @@ function sanitizeTrackForBackup(raw) {
     'lyrics', 'lyricsType', 'lyricsSource', 'lyricsSuspect', 'parsedLyrics',
     'lrcOffset', 'lyricsDurationVerified', 'loudnessLufs',
     'pitchShift', 'playbackRate', 'songKey',
-    'sections', 'sectionsStatus', 'playCount', 'lastPlayed',
+    'playCount', 'lastPlayed',
   ];
   for (const field of KEEP_FIELDS) {
     if (!Object.prototype.hasOwnProperty.call(raw, field)) continue;

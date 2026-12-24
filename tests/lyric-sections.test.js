@@ -1,5 +1,5 @@
 'use strict';
-// 段落推估（public/js/lyric-sections.js）與文字PV 的接法：沒有段落分析的歌也有主歌／副歌的強弱。
+// 段落推估（public/js/lyric-sections.js）與文字PV 的接法：從歌詞推估主歌／副歌的強弱。
 // 評估集是自編歌詞（tests/fixtures/lyric-sections-corpus.js），不是真實歌曲。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -103,7 +103,7 @@ const REPEATING = strip(corpus().find((s) => s.name === 'zh V-C-V-C-B-C').lines)
 const FLAT = strip(corpus().find((s) => s.name === 'no repeats at all').lines);
 const sig = (p) => JSON.stringify(p.cuts.map((c) => [c.text, c.layout, c.enter, c.exit, c.hold, +c.start.toFixed(3), (c.decor || []).map((d) => d.id)]));
 
-test('文字PV：沒有段落分析的歌，主歌安靜、副歌高潮；段落分析存在時照分析、推估完全不介入', () => {
+test('文字PV：主歌安靜、副歌高潮；直接給段落（測速工具用）時照給的、推估不介入', () => {
   const p = env().t.buildPlan(REPEATING, { id: 'rep', title: 'T' });
   const prof = p.__jzLines.lineProfile;
   assert(prof.includes('quiet') && prof.includes('loud'), prof.join(','));
@@ -113,7 +113,7 @@ test('文字PV：沒有段落分析的歌，主歌安靜、副歌高潮；段落
   const before = env({ noSections: true }).t.buildPlan(REPEATING, { id: 'rep', title: 'T' });
   assert(before.__jzLines.lineProfile.every((x) => x === 'build'));
   assert.notEqual(sig(p), sig(before), '主歌與副歌的版面／動作改變了');
-  // 有真的段落分析：跟沒載入推估時逐 cut 相同
+  // 直接給段落：跟沒載入推估時逐 cut 相同
   const real = [{ start: 0, end: 30, label: 'verse' }, { start: 30, end: 60, label: 'chorus' }, { start: 60, end: 999, label: 'bridge' }];
   const a = env().t.buildPlan(REPEATING, { id: 'rep', title: 'T', sections: real });
   const b = env({ noSections: true }).t.buildPlan(REPEATING, { id: 'rep', title: 'T', sections: real });

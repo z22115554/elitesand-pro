@@ -5,14 +5,14 @@
  * 處理 Elitesand 這邊的轉接與搭配政策；可選的引擎規劃擴充由 tools/vendor-jizura.js 維護：
  *
  *   1. 歌詞 → LRC 文字 → J.plan()：整首歌一次規劃成一串 cut（版面／進場／退場／裝飾）。
- *   2. 段落分析（track.sections）→ 三種強度 profile（安靜／蓄力／高潮）。引擎的強度與
+ *   2. 段落（lyric-sections.js 從歌詞推估）→ 三種強度 profile（安靜／蓄力／高潮）。引擎的強度與
  *      可用部品是整首共用的，所以每種 profile 各規劃一次，再依「這句落在哪個段落」挑 cut
  *      合併成一份 plan；每個 cut 記著自己 profile 的 fx，繪製前換上。
  *   3. 每幀 J.Renderer#frame(ctx, plan, t, {transparent:true}) 畫進自己的 canvas。
  *   4. 「統一感」（unify）與「文字整列」（typeset）一律開啟：以 4～8 句為一組輪替版面與動作；
  *      重複歌詞保留構圖、更新動作，真實段落首句仍有キメ；假名字距、助詞縮小、
  *      歌詞提早 0.2 秒出現、每個 cut 最多一個畫面特效。unify 的「段落」是看歌詞裡的空行，
- *      所以把 SongFormer 的段落交界翻成 LRC 空行餵進去（見 buildPlan）。
+ *      所以把推估的段落交界翻成 LRC 空行餵進去（見 buildPlan）。
  *
  * 直播疊加的限制（鐵則 #11、不可搶主播的戲）：
  *   - transparent 模式本來就不畫背景圖形（61 個 bg 自動排除）；HUD、轉場也關掉。
@@ -102,13 +102,13 @@
     build: { fx: { motion: 0.42, glitch: 0.06, chroma: 0.3, decor: 0.22, density: 0.35, koma: 12 }, quietOnly: true },
     loud: { fx: { motion: 0.5, glitch: 0.08, chroma: 0.4, decor: 0.28, density: 0.4, koma: 12 }, quietOnly: true, impactFirst: true },
   };
-  // 沒有段落分析的歌：整首用中間強度
+  // 推估不出段落的歌：整首用中間強度
   const DEFAULT_PROFILE = 'build';
   // 動畫強度（面板的沉穩／標準／狂放）：不只調速度，也決定能用哪些版面（見 buildPlan）
   const INTENSITY_SCALE = { calm: 1, normal: 1, chaotic: 1.25 };
   const SMOOTH_KOMA = 30;
 
-  // 段落用相同配色／書體／強度維持風格；調色盤定期更新，沒有段落分析也不會鎖住整首。
+  // 段落用相同配色／書體／強度維持風格；調色盤定期更新，沒有段落也不會鎖住整首。
   const COMPOSITION_OPTIONS = {
     quiet: { paletteSpan: 8, avoidAdjacent: true, repeatMotion: false,
       layout: { size: 4, reuse: 0.45 }, enter: { size: 3, reuse: 0.45 }, exit: { size: 3, reuse: 0.45 },
@@ -2021,7 +2021,7 @@
       .map((line) => ({ time: Number(line.time) || 0, text: escapeLyricText(line.text), words: Array.isArray(line.words) ? line.words : null }))
       .filter((line) => !isInterludeText(line.text));
     if (!usable.length) return null;
-    // 沒有段落分析：用歌詞重複與長空檔推估段落（lyric-sections.js，只看文字與時間，前後景一致；信心不夠時維持整首一段）
+    // 用歌詞重複與長空檔推估段落（lyric-sections.js，只看文字與時間，前後景一致；信心不夠時維持整首一段）
     if (!sections && window.LyricSections) sections = window.LyricSections.forPlan(usable);
     const hasWords = original ? original.songHasWords(usable) : false;
     // 濃厚：語言要在規劃前知道（決定要不要拿掉點陣字）；用引擎自己的偵測
@@ -2035,7 +2035,7 @@
       const probe = line.time + Math.min(1500, Math.max(0, next - line.time) / 2);
       return profileAt(sections, probe / 1000);
     });
-    // unify 靠空行切段：段落交界（SongFormer 的段落，不是 profile——主歌一和主歌二是不同段）前插一個空行
+    // unify 靠空行切段：段落交界（段落編號，不是 profile——主歌一和主歌二是不同段）前插一個空行
     const lineSection = usable.map((line, i) => {
       const next = usable[i + 1] ? usable[i + 1].time : line.time + 3000;
       return sectionIndexAt(sections, (line.time + Math.min(1500, Math.max(0, next - line.time) / 2)) / 1000);

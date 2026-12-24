@@ -133,8 +133,6 @@
     delete out[PRESET_KEY];
     delete out.convertTraditional;
     delete out.showProgressBar;
-    delete out.sectionAwareEnabled;
-    delete out.sectionTemplateMap;
     return out;
   }
 

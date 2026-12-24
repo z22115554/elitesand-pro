@@ -293,19 +293,6 @@ async function dispatch(trackId, params, publicJobId = null, sourceDuration = 0)
   try { require('./mac-beta-diagnostics').milestone('separation_start'); } catch (_) { /* 診斷不影響分離 */ }
   emitProgress(job, 'preparing', 0);
 
-  // 反向的 GPU 互斥檢查（另一半在 section-analysis-jobs.js 的 dispatch()）：兩個功能
-  // 都是重度 GPU 推論，同時跑會互相 OOM。段落分析一首只要十幾秒（且有看門狗上限），
-  // 這邊等它跑完就好，不收成失敗——以前直接 GPU_BUSY，連 CPU/WebGPU 路線也被擋掉，
-  // 還被記成一次分離失敗遙測。用延遲 require 避免兩支模組循環 require 在載入當下互卡。
-  // eslint-disable-next-line global-require
-  const sectionJobs = require('./section-analysis-jobs');
-  while (sectionJobs.isGpuBusy()) {
-    emitProgress(job, 'waiting-gpu', 0);
-    await sectionJobs.whenGpuIdle();
-    if (activeJob !== job || job.cancelled) return job.publicJobId;
-    emitProgress(job, 'preparing', 0);
-  }
-
   let cudaAvailable = false;
   let engineUp = true;
   let engineError = null;
@@ -626,13 +613,6 @@ async function startJobForTrack(trackId, params) {
   return dispatch(trackId, params, publicJobId, sourceDuration);
 }
 
-// section-analysis-jobs.js（歌曲段落分析）在 dispatch 前呼叫這個，避免兩個不同的 GPU
-// 推論工作同時搶顯存互相 OOM——跟鐵則 #12（yt-dlp/ffmpeg 併發會 OOM）同一類風險，只是這次
-// 是兩個不同的 AI 功能互撞，不是同一個佇列內部的問題，所以用跨模組查詢而不是共用佇列。
-function isGpuBusy() {
-  return activeJob !== null;
-}
-
 function getActiveJobs() {
   const jobs = [];
   if (activeJob) jobs.push({
@@ -654,4 +634,4 @@ function _resetForTests() {
   activeJob = null;
 }
 
-module.exports = { wireDependencies, startJobForTrack, cancelJobForTrack, getActiveJobs, isGpuBusy, _resetForTests };
+module.exports = { wireDependencies, startJobForTrack, cancelJobForTrack, getActiveJobs, _resetForTests };

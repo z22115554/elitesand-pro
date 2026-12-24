@@ -56,7 +56,7 @@ test('approved zh-TW wording for the hint, the in-panel confirm and the queued s
 });
 
 test('panel code uses the in-panel confirm, CSS classes and existing components only', () => {
-  for (const file of ['public/js/ai-storage-client.js', 'public/js/section-analysis-client.js', 'public/js/ai-separation-client.js', 'public/js/align-model-client.js']) {
+  for (const file of ['public/js/ai-storage-client.js', 'public/js/ai-separation-client.js', 'public/js/align-model-client.js']) {
     const text = read(file);
     assert.ok(!/window\.confirm|window\.alert|window\.prompt|[^.\w]confirm\(|[^.\w]alert\(/.test(text), `${file}: native dialog`);
     // CSS custom properties for progress bars are the existing pattern; fixed inline styles are not.

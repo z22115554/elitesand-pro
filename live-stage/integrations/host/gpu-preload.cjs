@@ -85,7 +85,7 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
           seekUntil=0;
           return ipcRenderer.invoke('stage-transport',action,seconds,version);
         }
-        if(!['play','pause','select','download-sections','analyze-sections'].includes(action)||!navigator.userActivation?.isActive)
+        if(!['play','pause','select'].includes(action)||!navigator.userActivation?.isActive)
           return Promise.resolve({ok:false,action,error:'請直接點選操作按鈕。'});
         return ipcRenderer.invoke('stage-transport',action);
       },

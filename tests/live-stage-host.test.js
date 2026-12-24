@@ -309,7 +309,7 @@ test('OBS enter and return preserve an intervening program selection during the 
   const back=await run(true,'other',false,true);assert.ok(back.retryError);assert.deepEqual(back.writes,[]);
 });
 
-test('Live Stage track packet validates optional SongFormer sections and timing adopts them with safe fallback', () => {
+test('Live Stage estimates sections from lyrics and loudness only, whatever an older panel sends', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const vm = require('node:vm');
@@ -327,26 +327,7 @@ test('Live Stage track packet validates optional SongFormer sections and timing 
       ],
     },
   };
-  const validSections = [
-    { start: 0, end: 5, label: 'intro' },
-    { start: 5, end: 17, label: 'verse' },
-    { start: 17, end: 25, label: 'pre-chorus' },
-    { start: 25, end: 39, label: 'chorus' },
-    { start: 39, end: 43, label: 'inst' },
-    { start: 43, end: 52, label: 'bridge' },
-    { start: 52, end: 60, label: 'outro' },
-  ];
-  assert.equal(validPacket({ ...baseTrack, source: { ...baseTrack.source, sections: validSections } }), true);
-  for (const bad of [
-    'not-an-array',
-    [{ start: 10, end: 5, label: 'chorus' }],
-    [{ start: -1, end: 5, label: 'intro' }],
-    [{ start: 0, end: 99, label: 'outro' }],
-    [{ start: 0, end: 5, label: '' }],
-    [{ start: 0, end: 5, label: 'x'.repeat(41) }],
-  ]) {
-    assert.equal(validPacket({ ...baseTrack, source: { ...baseTrack.source, sections: bad } }), false);
-  }
+  assert.equal(validPacket(baseTrack), true);
 
   const root = path.join(__dirname, '..', 'live-stage', 'engine');
   const ctx = vm.createContext({ console, Math, Date, Number, String, Array, Object, Map, Set, Intl, Error, RegExp, JSON });
@@ -361,20 +342,10 @@ test('Live Stage track packet validates optional SongFormer sections and timing 
   for (const file of ['world.js', 'sets.js', 'timing.js', 'meter.js', 'moves.js', 'portraits.js', 'intake.js']) {
     vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), ctx, { filename: file });
   }
-  const withSections = ctx.LivePV.plan({ ...baseTrack.source, sections: validSections });
-  assert.equal(withSections.meta.sectionsSource, 'songformer');
-  assert.deepEqual(
-    Array.from(withSections.meta.sections, s => s.label),
-    ['intro', 'verse', 'pre_chorus', 'chorus', 'interlude', 'bridge', 'outro'],
-  );
-  assert.equal(withSections.source.sections.length, validSections.length);
-
-  const withoutSections = ctx.LivePV.plan(baseTrack.source);
-  assert.equal(withoutSections.meta.sectionsSource, 'heuristic');
-  assert.ok(withoutSections.meta.sections.length >= 1);
-
-  const sparseSections = ctx.LivePV.plan({ ...baseTrack.source, sections: [{ start: 0, end: 5, label: 'intro' }] });
-  assert.equal(sparseSections.meta.sectionsSource, 'heuristic');
+  const plan = ctx.LivePV.plan(baseTrack.source);
+  assert.ok(plan.meta.sections.length >= 1);
+  const stale = { ...baseTrack.source, sections: [{ start: 0, end: 60, label: 'chorus' }] };
+  assert.equal(JSON.stringify(ctx.LivePV.plan(stale)), JSON.stringify(plan));
 
   // Verify pure-JS advanced heuristic catches varied-lyric final chorus, BPM pre_chorus, and climax scoring.
   const energy = Array.from({ length: 1200 }, (_, i) => {
@@ -403,7 +374,6 @@ test('Live Stage track packet validates optional SongFormer sections and timing 
     ],
   };
   const heuristicPlan = ctx.LivePV.plan(variedSong);
-  assert.equal(heuristicPlan.meta.sectionsSource, 'heuristic');
   const heuristicLabels = Array.from(heuristicPlan.meta.sections, s => s.label);
   assert.ok(heuristicLabels.includes('pre_chorus'));
   assert.ok(heuristicLabels.filter(l => l === 'chorus').length >= 2);
@@ -411,18 +381,7 @@ test('Live Stage track packet validates optional SongFormer sections and timing 
   assert.equal(heuristicPlan.meta.climaxes.at(-1).isFinal, true);
   assert.ok(heuristicPlan.phrases.every(p => Number.isFinite(p.peakScore) && p.peakScore >= 0 && p.peakScore <= 1));
 
-  assert.equal(validPacket({
-    type: 'sections-status', available: false, downloading: true, percent: 42,
-    stage: 'download-weights', message: '', trackAnalyzed: false, trackProcessing: false,
-  }), true);
-  assert.equal(validPacket({
-    type: 'sections-status', available: false, downloading: true, percent: 120,
-    stage: 'download-weights', message: '', trackAnalyzed: false, trackProcessing: false,
-  }), false);
-  assert.equal(validPacket({
-    type: 'transport-result', request: 1, action: 'download-sections', ok: true, error: '',
-  }), true);
-  assert.equal(validPacket({
-    type: 'transport-result', request: 2, action: 'analyze-sections', ok: true, error: '',
-  }), true);
+  for (const action of ['download-sections', 'analyze-sections']) {
+    assert.equal(validPacket({ type: 'transport-result', request: 1, action, ok: true, error: '' }), false);
+  }
 });

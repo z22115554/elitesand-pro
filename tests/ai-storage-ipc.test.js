@@ -166,7 +166,7 @@ test('preflight HTTP: paths only for direct loopback peers, never trusting forwa
   const handler = createPreflightHandler({
     aiDataDir: 'D:\\Elitesand-Pro-AI-x', inspect: () => ({ known: true, freeBytes: 1, thresholdBytes: 2, low: true }),
     separationPreflight: () => ({ known: true, freeBytes: 5, thresholdBytes: 9, low: true }),
-    thresholds: { align: () => 1, section: () => 2 }, env: { ELITESAND_AI_STORAGE_MODE: 'install-drive' },
+    thresholds: { align: () => 1 }, env: { ELITESAND_AI_STORAGE_MODE: 'install-drive' },
   });
   const call = (remoteAddress, query = {}, headers = {}) => {
     const res = { code: 200, body: null, headers: {}, set(k, v) { this.headers[k] = v; }, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
@@ -174,7 +174,7 @@ test('preflight HTTP: paths only for direct loopback peers, never trusting forwa
     return res;
   };
   for (const peer of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
-    const res = call(peer, { component: 'section' });
+    const res = call(peer, { component: 'align' });
     assert.equal(res.code, 200);
     assert.equal(res.body.directory, 'D:\\Elitesand-Pro-AI-x');
     assert.equal(res.headers['Cache-Control'], 'no-store');
@@ -207,19 +207,13 @@ test('server verification channel answers only well-formed private requests', as
     fs.mkdirSync(path.join(root, 'ai-runtime'));
     const providers = {
       ai: { isAvailable: () => true, isModelAvailable: () => false }, webgpu: { isAvailable: () => false },
-      align: { isAvailable: () => true }, section: { isAvailable: () => true, verifyWeights: async () => false },
+      align: { isAvailable: () => true },
     };
     fs.mkdirSync(path.join(root, 'ai-models'));
     fs.writeFileSync(path.join(root, 'ai-models', 'vocals_mel_band_roformer.ckpt'), 'small');
     // Per artefact: a present-but-failing model is false, absent ones are not listed.
-    assert.deepEqual(await verifyInstalledComponents({ root, providers }), { 'ai-runtime': true, 'ai-models/primary': false, 'section-runtime': false });
-    // Section analysis from before a package revision bump: intact, only not
-    // the newest package set. It counts as verified when its weights pass.
-    const outdated = (weights) => ({ ...providers, section: { isAvailable: () => false, needsPackageRepair: () => true, verifyWeights: async () => weights } });
-    assert.equal((await verifyInstalledComponents({ root, providers: outdated(true) }))['section-runtime'], true, 'older package set, weights intact');
-    assert.equal((await verifyInstalledComponents({ root, providers: outdated(false) }))['section-runtime'], false, 'older package set, damaged weights');
-    const broken = { ...providers, section: { isAvailable: () => false, needsPackageRepair: () => false, verifyWeights: async () => true } };
-    assert.equal((await verifyInstalledComponents({ root, providers: broken }))['section-runtime'], false, 'neither installed nor repairable: not verified');
+    // Retired section analysis is on disk but has nothing left to check.
+    assert.deepEqual(await verifyInstalledComponents({ root, providers }), { 'ai-runtime': true, 'ai-models/primary': false });
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

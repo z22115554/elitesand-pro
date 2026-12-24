@@ -26,7 +26,7 @@
     clock.playing = false;
     if (window.ready) audio.onpause?.();
   }
-  let hasTrack = false, sectionsStatus = null;
+  let hasTrack = false;
   function setTrack(on) {
     if (on === hasTrack) return;
     hasTrack = on;
@@ -49,7 +49,7 @@
     if (!stale && action==='seek' && bridge.transport && hasTrack && version && !ended &&
         Number.isFinite(seconds) && seconds>=0 && seconds<=clock.duration) {
       try { return await bridge.transport(action,seconds,version); } catch {}
-    } else if (!stale && bridge.transport && ['play', 'pause', 'select', 'download-sections', 'analyze-sections'].includes(action)) {
+    } else if (!stale && bridge.transport && ['play', 'pause', 'select'].includes(action)) {
       try { return await bridge.transport(action); } catch {}
     }
     return { ok: false, action, error: '主控台尚未就緒。' };
@@ -57,7 +57,6 @@
   window.StageHost = Object.freeze({
     active: true, explicitEnded: true, audio, transport,
     get hasTrack() { return hasTrack; },
-    get sectionsStatus() { return sectionsStatus; },
     source: () => first,
   });
   // Only sample the already painted program. Drop a late JPEG on tab
@@ -112,17 +111,6 @@
       prior = '';
       if (!visible) thumb = null;
       void report();
-      return;
-    }
-    if (msg.type === 'sections-status') {
-      sectionsStatus = { ...msg };
-      window.dispatchEvent(new CustomEvent('stage-sections-status', { detail: sectionsStatus }));
-      return;
-    }
-    if (msg.type === 'sections-update') {
-      if (msg.version === version && Array.isArray(msg.sections) && msg.sections.length) {
-        window.dispatchEvent(new CustomEvent('stage-sections-update', { detail: { version: msg.version, sections: msg.sections } }));
-      }
       return;
     }
     if (msg.type === 'wait') return wait(msg.idle);

@@ -102,7 +102,6 @@
    put('liveBusy',pending?'處理中…':'');
    by('liveNative').hidden=!native;by('liveWeb').hidden=!!native;
    put('liveError',localError||error||'');by('liveError').hidden=!localError&&!error;
-   drawSectionRuntime();
    // The host owns both preferences. Do not request VTS access on open.
    const managed=native&&state.consent?.vts===true;
    const joined=window.PerformerSource?.getState?.().mode==='spout';
@@ -393,66 +392,6 @@
    }
    password.value='';unsub?.();unsub=null;editingPort=false;
  };
- let sectionBusy=false,sectionError='';
- const sectionStageText={
-   'disk-space-check':'檢查磁碟空間…',
-   'download-python':'下載 Python 環境…',
-   'extract-python':'解壓 Python 環境…',
-   'bootstrap-pip':'初始化套件管理…',
-   'install-packages':'安裝 PyTorch 與相依套件（需數分鐘）…',
-   'download-source':'下載 SongFormer 程式…',
-   'install-muq-package':'安裝 MuQ 模組…',
-   'download-muq-backbone':'下載 MuQ 骨幹權重…',
-   'download-weights':'下載段落模型權重…',
-   'verify-weights':'驗證模型檔案…',
-   'repair-packages':'修補套件中…',
-   'verify-packages':'檢查套件完整性…'
- };
- function drawSectionRuntime(){
-   const card=by('sectionRuntimeCard');
-   if(!card)return;
-   const hosted=!!window.StageHost?.active;
-   card.hidden=!hosted;
-   if(!hosted)return;
-   const s=window.StageHost.sectionsStatus;
-   const dl=by('sectionRuntimeDownload'),an=by('sectionRuntimeAnalyze'),st=by('sectionRuntimeStatus');
-   const available=!!s?.available,downloading=!!s?.downloading;
-   const analyzed=available&&!downloading&&!!s?.trackAnalyzed;
-   const count=Number.isInteger(s?.sectionCount)&&s.sectionCount>0?s.sectionCount:0;
-   const stateText=!s?'檢查狀態中…':downloading?`下載中 ${s.percent||0}%`:available?(s.trackProcessing?'分析中…':analyzed?(count?`本曲已分析 · ${count} 段`:'已就緒（本曲已分析）'):'已就緒'):'尚未安裝';
-   signal('sectionRuntimeState',available&&!downloading,stateText,stateText);
-   dl.hidden=available;
-   dl.disabled=!s||downloading||sectionBusy;
-   put('sectionRuntimeDownload',downloading?`下載中 ${s.percent||0}%`:'下載段落模型');
-   const canAnalyze=available&&!downloading&&!!window.StageHost.hasTrack;
-   an.hidden=!canAnalyze;
-   an.disabled=sectionBusy||!!s?.trackProcessing;
-   put('sectionRuntimeAnalyze',s?.trackProcessing?'段落分析中…':analyzed?'重新分析本曲段落':'分析目前歌曲段落');
-   const analyzedNote=analyzed&&window.StageHost.hasTrack?(count?`本曲已套用 AI 段落分析（共 ${count} 段）。`:'本曲已套用 AI 段落分析。'):'';
-   const msg=sectionError||(downloading&&sectionStageText[s?.stage])||s?.message||analyzedNote;
-   put('sectionRuntimeStatus',msg);
-   st.hidden=!msg;
- }
- const sectionDlBtn=by('sectionRuntimeDownload');
- if(sectionDlBtn)sectionDlBtn.onclick=async()=>{
-   if(sectionBusy||!window.StageHost?.transport)return;
-   sectionBusy=true;sectionError='';drawSectionRuntime();
-   try{
-     const res=await window.StageHost.transport('download-sections');
-     if(!res?.ok)sectionError=res?.error||'無法開始下載段落分析元件。';
-   }finally{sectionBusy=false;drawSectionRuntime()}
- };
- const sectionAnBtn=by('sectionRuntimeAnalyze');
- if(sectionAnBtn)sectionAnBtn.onclick=async()=>{
-   if(sectionBusy||!window.StageHost?.transport)return;
-   sectionBusy=true;sectionError='';drawSectionRuntime();
-   try{
-     const res=await window.StageHost.transport('analyze-sections');
-     if(!res?.ok)sectionError=res?.error||'無法開始分析段落。';
-   }finally{sectionBusy=false;drawSectionRuntime()}
- };
- window.addEventListener?.('stage-sections-status',()=>{if(panel.open)drawSectionRuntime()});
- window.addEventListener?.('stage-track-change',()=>{if(panel.open)drawSectionRuntime()});
  by('liveDone').onclick=()=>panel.close();
  by('vtsFit').onclick=()=>act('fitFullBody');
  by('vtsManage').onclick=()=>act('allowVtsChanges');

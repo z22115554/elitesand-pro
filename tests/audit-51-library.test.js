@@ -78,7 +78,7 @@ function auditImportFixture({ previous = null, lyricsResult } = {}) {
   return { audio, saved };
 }
 
-test('#25 從歌曲庫加入清單／BGM／公開點歌的歌，不可掉響度、段落、歌詞來源等欄位', () => {
+test('#25 從歌曲庫加入清單／BGM／公開點歌的歌，不可掉響度、歌詞來源等欄位', () => {
   const fs = require('fs');
   const os = require('os');
   const path = require('path');
@@ -88,13 +88,11 @@ test('#25 從歌曲庫加入清單／BGM／公開點歌的歌，不可掉響度�
   const entry = {
     id: 'yt1', title: '歌', artist: '手', filename: 'yt1.m4a', duration: 200,
     album: '專輯', originalName: 'orig.mp3', lyricsSource: 'kugou', lyricsDurationVerified: false, lrcOffset: 350,
-    loudnessLufs: -9.5, sections: [{ start: 0, end: 30, label: 'intro' }], sectionsStatus: 'done',
+    loudnessLufs: -9.5,
     lyrics: '[00:01.00]a', lyricsType: 'lrc',
   };
   const track = sanitizeTrack(buildTrackFromEntry(entry));
   assert.equal(track.loudnessLufs, -9.5, '統一音量要用得到');
-  assert.deepEqual(track.sections, [{ start: 0, end: 30, label: 'intro' }]);
-  assert.equal(track.sectionsStatus, 'done');
   assert.equal(track.lyricsSource, 'kugou');
   assert.equal(track.lrcOffset, 350);
   assert.equal(track.lyricsDurationVerified, false);

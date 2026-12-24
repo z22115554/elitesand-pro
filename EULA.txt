@@ -310,8 +310,9 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
        變調、變速、媒體庫、AI 人聲分離、歌詞偏移調整等特定功能，僅記錄
        「當天用過／沒用過」，不含使用次數與時間點。自本版（2.4.0）起，另含
        公開點歌頁、OBS 觀眾演出來源、訂閱與揪團演出、斗內演出、匯入客製歌詞
-       模板、雙路音訊輸出、練唱、歌曲段落分析、自動對時、精準對時、
-       跟唱視圖、Spout 輸出、快捷歌詞模板與背景音樂。自本版（2.5.0）起，另含
+       模板、雙路音訊輸出、練唱、歌曲段落分析（該功能自 2.6.0 起已移除，
+       不再記錄）、自動對時、精準對時、跟唱視圖、Spout 輸出、
+       快捷歌詞模板與背景音樂。自本版（2.5.0）起，另含
        播放模式、聖誕活動、聖誕卡、歌單單曲模式、歌曲調性快速變調、換機備份還
        原，以及 YouTube 帳號單次備援。自本版（2.6.0）起，另含 Live Stage 及其
        畫面輸出、人聲混音及混音是否送進 OBS，以及演唱收藏卡的開卡、發放與
@@ -868,7 +869,8 @@ categorized or bucketed counts are added:
     this version (2.4.0) this also covers the public song-request page, the
     OBS audience show source, subscription and raid shows, donation shows,
     importing custom lyric templates, dual audio output, practice, song
-    section analysis, automatic sync, precise sync, the
+    section analysis (removed as of 2.6.0 and no longer recorded),
+    automatic sync, precise sync, the
     sing-along view, Spout output, quick lyric templates, and background
     music. From this version (2.5.0) this also covers player mode, the
     Christmas event, Christmas cards, setlist single-song mode, song key

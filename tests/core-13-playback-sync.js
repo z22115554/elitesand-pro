@@ -1158,7 +1158,7 @@ test('文字PV（JIZURA）：統一感／文字整列吃真實段落，兩側模
   // 統一感／文字整列一律開；兩側＝centerFree；段落交界翻成空行讓 unify 切段
   ok(/unify: true,/.test(tpl) && /typeset: true,/.test(tpl) && /centerFree: sides,/.test(tpl), 'plan 要開 unify／typeset，兩側模式開 centerFree: ');
   ok(tpl.includes("lineSection[i] !== lineSection[i - 1] ? '\\n' : ''"), '段落交界要插空行（unify 靠空行切段）: ');
-  ok(/function sectionIndexAt\(/.test(tpl), '要用 SongFormer 的段落編號切段，不是 profile（主歌一、主歌二是不同段）: ');
+  ok(/function sectionIndexAt\(/.test(tpl), '要用段落編號切段，不是 profile（主歌一、主歌二是不同段）: ');
   // 兩側模式的另一半要跟著逐字對齊移動
   ok(/function syncCompanion\(c, tl\)/.test(tpl) && tpl.includes('for (const c of list) syncCompanion(c, tl);'), '另一半（附屬 cut）要跟主 cut 一起對齊逐字時間: ');
   // 字型只載這份 plan 用到的

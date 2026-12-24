@@ -10,7 +10,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCKS = ROOT / 'server/services/python-locks'
-GROUPS = ('bootstrap', 'ai', 'section', 'practice-pitch')
+GROUPS = ('bootstrap', 'ai', 'practice-pitch')
 # macOS arm64 / CPython 3.12 (python-build-standalone). diffq is Demucs-only and has no
 # cp312 macOS wheel, so it is excluded; the app installs these locks with --no-deps --only-binary.
 # align-mac is the precise-sync runtime (CPU onnxruntime); it does not need the AI separation lock.
@@ -39,10 +39,8 @@ def generate(uv):
                    '--python-version', '3.11', '--python-platform', 'x86_64-pc-windows-msvc',
                    '--default-index', 'https://pypi.org/simple', '--generate-hashes',
                    '--no-header', '--no-annotate', '--output-file', str(LOCKS / f'{group}-win-py311.lock')]
-        if group in ('ai', 'section'):
+        if group == 'ai':
             command += ['--torch-backend', 'cu124', '--constraint', str(LOCKS / 'bootstrap.in')]
-        if group == 'section':
-            command += ['--constraint', str(LOCKS / 'section-constraints.in')]
         if group == 'practice-pitch':
             command += ['--no-deps']
         subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)

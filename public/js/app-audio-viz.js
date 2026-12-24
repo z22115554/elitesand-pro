@@ -93,7 +93,7 @@
   }
 
   if (typeof SocketClient !== 'undefined') {
-    // 即時變更走 lyric-settings:update；連線當下的初始值在 state:sync 裡（兩個都要接，同 app-section-design.js）
+    // 即時變更走 lyric-settings:update；連線當下的初始值在 state:sync 裡（兩個都要接）
     SocketClient.on('lyric-settings:update', applyFromServer);
     SocketClient.on('state:sync', (state) => applyFromServer(state && state.lyricSettings));
     SocketClient.on('back-layer:status', (s) => {

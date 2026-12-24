@@ -76,7 +76,6 @@ function fixture({ cudaAvailable = false, busyRetryable = true } = {}) {
     './usage-telemetry': { recordAiSeparation: payload => telemetry.push(payload) },
     './webgpu-audio-admission': { inspectWebgpuAudio: async () => ({ ok: false }), readAudioSeconds: async () => 90 },
     '../utils/socket-broadcast': { emitToControlClients: noop },
-    './section-analysis-jobs': { isGpuBusy: () => false },
     './mac-beta-diagnostics': { milestone: noop, collecting: () => false },
     './separation-timing': { formatSeparationTiming: () => null },
   };

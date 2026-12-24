@@ -422,7 +422,6 @@
           current: Core.formatDuration(info.newDuration),
         })];
         if (info.separation === 'reset') notes.push(t('missingAudio.mismatch.separationReset'));
-        if (info.sections === 'reset') notes.push(t('missingAudio.mismatch.sectionsReset'));
         toast(notes.join(' '), 'warning');
       } else if (info.separation === 'reset') {
         toast(t('missingAudio.separationMissing', { title: info.title || '' }), 'info');

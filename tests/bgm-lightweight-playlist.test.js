@@ -29,8 +29,7 @@ function fixture(ids, tracks) {
 test('BGM projects playable metadata without hydrating or serializing lyrics', () => {
   const song = { id: 'local-1', title: 'Track', filename: 'local.mp3', artist: 'test', source: 'local', duration: 91,
     lyrics: '[00:00.00]Words', parsedLyrics: [{ time: 0, text: 'Words' }], lyricsType: 'lrc',
-    loudnessLufs: -16, pitchShift: 2, vocalsFile: 'vocals.wav', instrumentalFile: 'backing.wav',
-    sections: [{ start: 0, end: 5, label: 'intro' }], sectionsStatus: 'done' };
+    loudnessLufs: -16, pitchShift: 2, vocalsFile: 'vocals.wav', instrumentalFile: 'backing.wav' };
   const f = fixture(['local-1'], [song]);
   const out = f.build();
   assert.deepEqual(f.reads, { hydrated: 0, peeked: 1 });

@@ -9,42 +9,23 @@ const clockChannel = channel + '-clock';
 const statusChannel = channel + '-status';
 const limit = 6 * 1024 * 1024;
 
-function validSections(sections, maxDuration = 86400) {
-  if (!Array.isArray(sections) || sections.length > 500) return false;
-  for (const s of sections) {
-    if (!s || typeof s !== 'object' || !Number.isFinite(s.start) || !Number.isFinite(s.end) ||
-        s.start < 0 || s.end <= s.start || s.end > maxDuration + 5 ||
-        typeof s.label !== 'string' || !s.label.trim() || s.label.length > 40) return false;
-  }
-  return true;
-}
-
 function validPacket(packet) {
   if (!packet || typeof packet !== 'object') return false;
   if (packet.type === 'transport-result') return Number.isSafeInteger(packet.request) && packet.request > 0
-    && ['select', 'play', 'pause', 'seek', 'download-sections', 'analyze-sections'].includes(packet.action) && typeof packet.ok === 'boolean'
+    && ['select', 'play', 'pause', 'seek'].includes(packet.action) && typeof packet.ok === 'boolean'
     && typeof packet.error === 'string' && packet.error.length <= 160;
-  if (packet.type === 'sections-status') return typeof packet.available === 'boolean'
-    && typeof packet.downloading === 'boolean'
-    && Number.isFinite(packet.percent) && packet.percent >= 0 && packet.percent <= 100
-    && typeof packet.stage === 'string' && packet.stage.length <= 40
-    && typeof packet.message === 'string' && packet.message.length <= 160
-    && typeof packet.trackAnalyzed === 'boolean' && typeof packet.trackProcessing === 'boolean'
-    && (packet.sectionCount === undefined || (Number.isInteger(packet.sectionCount) && packet.sectionCount >= 0 && packet.sectionCount <= 500));
   if (packet.type === 'preview') return typeof packet.visible === 'boolean' &&
     (packet.locale === undefined || ['zh-TW','en','ja','ko','zh-CN'].includes(packet.locale));
   if (packet.type === 'wait') return typeof packet.idle === 'boolean';
   if (typeof packet.version !== 'string' || packet.version.length > 64) return false;
   if (packet.type === 'ended') return true;
-  if (packet.type === 'sections-update') return validSections(packet.sections) && packet.sections.length > 0;
   if (packet.type === 'clock') return Number.isFinite(packet.time) && packet.time >= 0
     && Number.isFinite(packet.sentAt) && Number.isFinite(packet.rate) && packet.rate > 0 && packet.rate <= 16 && typeof packet.playing === 'boolean';
   if (packet.type !== 'track') return false;
-  const { meta, lyrics, beatmap, sections } = packet.source || {};
+  const { meta, lyrics, beatmap } = packet.source || {};
   if (!meta || !Number.isFinite(beatmap?.duration) || beatmap.duration < 2 || beatmap.duration > 86400 ||
       !Array.isArray(lyrics) || !Array.isArray(beatmap.beats) || !Array.isArray(beatmap.energy) ||
       !beatmap.energy.length || beatmap.energy.length > 1500000 || lyrics.length > 50000) return false;
-  if (sections !== undefined && !validSections(sections, beatmap.duration)) return false;
   try { return Buffer.byteLength(JSON.stringify(packet)) <= limit; } catch { return false; }
 }
 
@@ -182,7 +163,7 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
       }
       if (session.closing) return;
       if (msg?.type === 'transport' && session.ready && Number.isSafeInteger(msg.request)
-        && msg.request > (session.lastRequest || 0) && ['select', 'play', 'pause', 'seek', 'download-sections', 'analyze-sections'].includes(msg.action)) {
+        && msg.request > (session.lastRequest || 0) && ['select', 'play', 'pause', 'seek'].includes(msg.action)) {
         const seek = msg.action === 'seek';
         if (seek && (!session.track || msg.version !== session.track.version ||
             !Number.isFinite(msg.seconds) || msg.seconds < 0 || msg.seconds > session.track.duration)) {

@@ -55,7 +55,7 @@ for (let i = 0; i < N; i++) {
     filename, originalName: `${artist} - ${title} (Official MV)`, url: `https://www.youtube.com/watch?v=${id}`,
     source: 'youtube', lyricsType: 'krc', lyricsSource: 'kugou', lyricsOffsetsBySource: null,
     loudnessLufs: -9.5 - (i % 10), pitchShift: 0, playbackRate: 1, offset: 0, lrcOffset: 0, autoplay: true,
-    vocalsFile: null, instrumentalFile: null, separationStatus: 'none', sections: null, sectionsStatus: 'none',
+    vocalsFile: null, instrumentalFile: null, separationStatus: 'none',
     playCount: i % 17, lastPlayed: 1760000000000 + i * 1000,
   };
   const blob = makeLyrics();

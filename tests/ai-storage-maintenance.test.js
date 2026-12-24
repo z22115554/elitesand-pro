@@ -116,7 +116,7 @@ test('two diverged copies: "keep the copy in use" deletes the other only when th
   await fsp.writeFile(path.join(moved.directory, 'ai-runtime', 'sample.bin'), 'updated runtime');
   const keep = await m.fingerprint(moved.directory);
   assert.deepEqual(keep.groups, ['align', 'section', 'separation']);
-  assert.deepEqual(keep.artefacts, ['ai-models/sample.bin', 'ai-runtime', 'align-runtime', 'section-runtime']);
+  assert.deepEqual(keep.artefacts, ['ai-models/sample.bin', 'ai-runtime', 'align-runtime']);
   const op = { action: 'discard', source: moved.directory, backup: f.data, keep };
   // The kept copy changes after verification: refused, nothing deleted.
   await fsp.writeFile(path.join(moved.directory, 'ai-models', 'sample.bin'), 'tampered later');
@@ -334,9 +334,12 @@ test('switch back refuses an incomplete other copy: interrupted delete, snapshot
   // b) files missing compared with the snapshot
   const g = await fixture(t);
   const moved2 = await m.apply(g.data, g.data, g.install, { action: 'move', source: g.data, parent: g.parent }, opts);
+  // Song section analysis was retired: losing its files does not make a copy incomplete.
   await fsp.rm(path.join(g.data, 'section-runtime'), { recursive: true });
+  assert.equal((await m.completeness(g.data, g.data)).state, 'ok');
+  await fsp.rm(path.join(g.data, 'align-runtime'), { recursive: true });
   const state = await m.completeness(g.data, g.data);
-  assert.deepEqual([state.state, state.items], ['incomplete', ['section-runtime']]);
+  assert.deepEqual([state.state, state.items], ['incomplete', ['align-runtime']]);
   await assert.rejects(m.apply(g.data, moved2.directory, g.install, { action: 'restore', source: moved2.directory, backup: g.data }, opts), { code: 'OTHER_INCOMPLETE' });
   assert.equal(config(g.data).directory, moved2.directory, 'not switched');
   // c) no snapshot: the components' own markers are required
@@ -412,7 +415,7 @@ test('faster move: the recorded digest equals the one the hashed listing gives, 
   const r = await m.apply(f.data, f.data, f.install, { action: 'move', source: f.data, parent: f.parent }, f.options);
   assert.equal(config(f.data).backupDigest, expected, 'same digest as hashing the source with manifest()');
   assert.deepEqual(await m.manifest(r.directory), await m.manifest(f.data), 'every file copied byte for byte');
-  // Timestamps are kept: section-runtime recognises verified weights by size and mtime.
+  // Timestamps are kept: fingerprint() recognises a verified copy by size and mtime.
   const a = await m.manifest(f.data, undefined, { hashes: false, times: true });
   const b = await m.manifest(r.directory, undefined, { hashes: false, times: true });
   assert.deepEqual(b, a, 'size and modification time kept for every file');

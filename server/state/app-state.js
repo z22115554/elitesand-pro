@@ -314,6 +314,9 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
     if (saved.outroPauseFinishSec !== undefined) playState.outroPauseFinishSec = PlaybackSequence.normalizeOutroPauseFinishSec(saved.outroPauseFinishSec);
     if (saved.lyricSettings && typeof saved.lyricSettings === 'object') {
       const settings = sanitizeJsonObject(saved.lyricSettings) || {};
+      // 已收掉的「段落搭配」留在舊設定檔裡的欄位
+      delete settings.sectionAwareEnabled;
+      delete settings.sectionTemplateMap;
       sanitizeLyricPosition(settings, settings.template, true);
       for (const [id, snapshot] of Object.entries(settings.lyricTemplateSettings || {})) {
         if (snapshot && typeof snapshot === 'object') sanitizeLyricPosition(snapshot, id, true);
@@ -860,19 +863,12 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
       ...(track.vocalsFile ? { vocalsFile: track.vocalsFile } : {}),
       ...(track.instrumentalFile ? { instrumentalFile: track.instrumentalFile } : {}),
       ...(track.separationStatus && track.separationStatus !== 'none' ? { separationStatus: track.separationStatus } : {}),
-      // 段落分析：清單只帶狀態與段落數（面板按鈕／結果文字用）；段落本身跟著 currentTrack 完整送。
-      // 以前白名單漏了這兩個，面板永遠看不到「已分析」（2026-09-25 實測）。
-      ...(track.sectionsStatus && track.sectionsStatus !== 'none' ? { sectionsStatus: track.sectionsStatus } : {}),
-      ...(Array.isArray(track.sections) && track.sections.length ? { sectionCount: track.sections.length } : {}),
       ...(manual ? { manualLyrics: true } : {}),
       ...(audio.audioMissing ? { audioMissing: true, ...(audio.audioRecovery ? { audioRecovery: audio.audioRecovery } : {}) } : {}),
     };
     if (includeLyrics) {
       payload.lyrics = effectiveLyrics == null ? null : effectiveLyrics;
       payload.parsedLyrics = effectiveParsedLyrics == null ? null : effectiveParsedLyrics;
-      if (Array.isArray(track.sections) && track.sections.length) {
-        payload.sections = track.sections;
-      }
     }
     return payload;
   }

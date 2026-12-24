@@ -54,37 +54,6 @@ test('OBS recovery remains continuous across wall-clock jumps and changes of pla
   }
 });
 
-test('OBS chooses the first section during an intro gap and the nearest previous section during later gaps', () => {
-  const source = readFileSync(require.resolve('../public/js/display'), 'utf8');
-  const start = source.indexOf('  function findSectionLabel(');
-  const end = source.indexOf('  function applySectionAwareTemplate(', start);
-  assert.ok(start >= 0 && end > start);
-  const sectionAt = runInNewContext(source.slice(start, end) + '\nfindSectionLabel');
-  const pick = randomFor(0xf044e6df);
-
-  assert.equal(sectionAt([], 0), null);
-  for (let run = 0; run < 60; run += 1) {
-    let nextStart = 1 + pick(20);
-    const sections = Array.from({ length: 2 + pick(16) }, (_, index) => {
-      const segment = { start: nextStart, end: nextStart + 1 + pick(12), label: 'section-' + index };
-      nextStart = segment.end + pick(6);
-      return segment;
-    });
-    assert.equal(sectionAt(sections, 0), sections[0].label);
-    sections.forEach((segment, i) => {
-      assert.equal(sectionAt(sections, segment.start), segment.label);
-      assert.equal(sectionAt(sections, segment.end - 0.25), segment.label);
-      const following = sections[i + 1];
-      if (!following || following.start > segment.end) {
-        assert.equal(sectionAt(sections, segment.end), segment.label);
-        assert.equal(sectionAt(sections, (segment.end + (following?.start ?? segment.end + 100)) / 2), segment.label);
-      } else {
-        assert.equal(sectionAt(sections, segment.end), following.label);
-      }
-    });
-  }
-});
-
 test('outro continuation starts only at the last musical boundary and wraps only on an explicit next action', () => {
   const pick = randomFor(0x831c0de2);
   for (let run = 0; run < 100; run += 1) {
@@ -200,26 +169,23 @@ function displaySettingsFixture(base) {
       },
       notifyTemplateSettings(settings) { rendererSettings.push(settings); },
     },
-    currentTrackData: { sections: [{ start: 0, end: 5, label: 'chorus' }] },
     SocketClient: { on: (name, listener) => handlers.set(name, listener) },
   };
   context.window = context;
   runInNewContext([
-    browserChunk(source, '  const SECTION_LABEL_ALIAS', '  let previewSampleActive'),
+    '  let lastLyricSettings = null;',
     browserChunk(source, '  function applyLyricSettings(', '  // ─── 自訂背景（Phase 4）───'),
     browserChunk(source, '  function applyIncomingLyricSettings(', '  // ─── 排版模式（只有面板'),
   ].join('\n'), context);
   const patch = (value) => handlers.get('lyric-settings:update')(structuredClone(value));
-  const frame = () => context.applySectionAwareTemplate(2500);
   patch(base);
-  frame();
   mounts.length = rendererSettings.length = 0;
-  return { css, rendererSettings, mounts, patch, frame, current: () => mounted };
+  return { css, rendererSettings, mounts, patch, current: () => mounted };
 }
 
 test('DOM-template position drags update CSS without restarting the renderer', () => {
   const pick = randomFor(0xc9ad4a94);
-  const base = { template: 'classic', sectionAwareEnabled: false, offsetX: 0, offsetY: 0, fontSize: 42 };
+  const base = { template: 'classic', offsetX: 0, offsetY: 0, fontSize: 42 };
   const { css, rendererSettings, mounts, patch } = displaySettingsFixture(base);
   for (let i = 0; i < 96; i += 1) {
     const offsetX = i + 1;
@@ -232,27 +198,25 @@ test('DOM-template position drags update CSS without restarting the renderer', (
   }
   patch({ ...base, offsetX: 130, fontSize: 58 });
   assert.equal(css.get('--display-font-size'), '58px');
-  assert.equal(rendererSettings.length, 1, 'a real style change still reaches a non-section renderer');
+  assert.equal(rendererSettings.length, 1, 'a real style change still reaches the renderer');
   assert.deepEqual(mounts, [], 'an in-place style change must not remount the same template');
 });
 
-test('position changes reach section-aware and special renderers instead of taking the DOM shortcut', () => {
+test('position changes reach special renderers instead of taking the DOM shortcut', () => {
   const pick = randomFor(0x8956b9df);
   for (const base of [
-    { template: 'classic', sectionAwareEnabled: true, sectionTemplateMap: { chorus: 'ktv' } },
-    { template: 'particle', sectionAwareEnabled: false },
-    { template: 'spellbook', sectionAwareEnabled: false },
+    { template: 'particle' },
+    { template: 'spellbook' },
   ]) {
     const initial = { ...base, offsetX: 0, offsetY: 0 };
-    const { rendererSettings, patch, frame, css, current } = displaySettingsFixture(initial);
+    const { rendererSettings, patch, css, current } = displaySettingsFixture(initial);
     for (let i = 0; i < 40; i += 1) {
       const updated = { ...initial, offsetX: i + 1, offsetY: pick(600) - 300 };
       patch(updated);
-      frame();
       assert.equal(rendererSettings.length, i + 1);
       assert.equal(rendererSettings.at(-1).offsetY, updated.offsetY);
       assert.equal(css.get('--lyric-offset-x'), updated.offsetX + 'px');
-      assert.equal(current(), base.sectionAwareEnabled ? 'ktv' : base.template);
+      assert.equal(current(), base.template);
     }
   }
 });

@@ -257,68 +257,7 @@
   let currentTrackData = null;
   let currentOffsetMs = 0; // Phase 5: 當前歌曲的時間偏移
 
-  // ── 段落感知模板切換：實驗性，2026-09-08 使用者要求「直接用現用模板，不同段落套不同
-  // 模板試看看」。2026-09-21 接上正式資料流（SongFormer，見 section-analysis-jobs.js）：
-  // 優先用 track.sections（真的分析過的歌），沒有的話退回 SECTION_TEST_DATA 那筆手動
-  // 測試曲（Ado - 唱，videoId pgXpM4l_MwI），不影響其他歌曲。setTemplate() 中途換模板
-  // 的能力本來就有，不用重寫。
-  const SECTION_TEST_DATA = {
-    'pgXpM4l_MwI': [
-      { start: 0, end: 0.23, label: 'start' },
-      { start: 0.23, end: 22.6, label: 'intro' },
-      { start: 22.6, end: 51.71, label: 'verse' },
-      { start: 51.71, end: 66.24, label: 'pre_chorus' },
-      { start: 66.24, end: 95.34, label: 'chorus' },
-      { start: 95.34, end: 126.24, label: 'verse' },
-      { start: 126.24, end: 140.79, label: 'bridge' },
-      { start: 140.79, end: 155.34, label: 'pre_chorus' },
-      { start: 155.34, end: 173.51, label: 'chorus' },
-      { start: 173.51, end: 188.08, label: 'post_chorus' },
-      { start: 188.08, end: 189.370354, label: 'end' },
-    ],
-  };
-  // 段落標籤正規化：start/end 是幾乎零長度的邊界標記，沒有獨立設計的必要，
-  // 併到最靠近的 intro/outro 語意上，面板的段落搭配頁只需要暴露 7 種可設定的段落。
-  const SECTION_LABEL_ALIAS = { start: 'intro', end: 'outro' };
-  let lastUserSelectedTemplateId = null; // 面板實際存的設定值，不是「目前掛載中」（可能被段落切換蓋掉）
-  let lastLyricSettings = null; // applyLyricSettings() 收到的最新一份，段落搭配要讀 sectionAwareEnabled/sectionTemplateMap
-  let sectionAwareBaseTemplateId = null;
-  let sectionAwareLastApplied = null;
-
-  // 段落之間有空隙（太短的段落被 sanitizeSections 丟掉）或第一段不是從 0 秒開始時，
-  // 不可退回「最後一段」（通常是 outro）——那會讓主歌中間或前奏閃一下尾奏模板。
-  // 跟 jizura 的 profileAt 一致：還沒到第一段用第一段，空隙沿用最近開始的那一段。
-  function findSectionLabel(sections, tSec) {
-    let label = sections.length ? sections[0].label : null;
-    let latestStart = -Infinity;
-    for (const s of sections) {
-      if (tSec >= s.start && tSec < s.end) return s.label;
-      if (tSec >= s.start && s.start >= latestStart) { latestStart = s.start; label = s.label; }
-    }
-    return label;
-  }
-
-  function applySectionAwareTemplate(timeMs) {
-    const realSections = currentTrackData && Array.isArray(currentTrackData.sections) && currentTrackData.sections.length
-      ? currentTrackData.sections : null;
-    const sections = currentTrackData && (realSections || SECTION_TEST_DATA[currentTrackData.id]);
-    const enabled = !!(lastLyricSettings && lastLyricSettings.sectionAwareEnabled);
-    if (!sections || !enabled || !KaraokeEngine.setTemplate) {
-      sectionAwareBaseTemplateId = null; sectionAwareLastApplied = null;
-      return;
-    }
-    if (sectionAwareBaseTemplateId === null) sectionAwareBaseTemplateId = lastUserSelectedTemplateId || 'classic';
-    const rawLabel = findSectionLabel(sections, timeMs / 1000);
-    const label = SECTION_LABEL_ALIAS[rawLabel] || rawLabel;
-    const map = (lastLyricSettings && lastLyricSettings.sectionTemplateMap) || {};
-    const chosen = map[label];
-    const target = (chosen && chosen !== '__follow__' && typeof LyricTemplates !== 'undefined' && LyricTemplates.has(chosen))
-      ? chosen : sectionAwareBaseTemplateId;
-    if (target !== sectionAwareLastApplied) {
-      KaraokeEngine.setTemplate(target);
-      sectionAwareLastApplied = target;
-    }
-  }
+  let lastLyricSettings = null; // applyLyricSettings() 收到的最新一份（比對「只改了位置」用）
   let previewSampleActive = false;
   let previewMotionTimer = null;
   window.addEventListener('i18n:change', () => {
@@ -386,7 +325,6 @@
         const timeMs = getSmoothTimeMs();
         // 拖曳/連續跳轉期間，重繪交給節流的同步事件處理，rAF 這幾幀不重複 render（避免雙重工作）
         if (!seekDriving) KaraokeEngine.update(timeMs);
-        applySectionAwareTemplate(timeMs);
 
         // Phase 7: 更新前奏倒數視覺節拍器
         if (!emergencyOverlayHidden) updateIntroMetronome(timeMs);
@@ -531,8 +469,6 @@
   SocketClient.on('play:track', (track) => {
     console.log('[Display] 收到播放指令:', track.title);
     currentTrackData = track;
-    // Even a replay of the same playlist entry starts a new section selection.
-    sectionAwareLastApplied = null;
     syncTrackMetaDataset(currentTrackData);
     audioDuration = Number.isFinite(track.duration) ? Math.max(0, track.duration) : 0;
     updateProgressBar(0);
@@ -573,7 +509,6 @@
     audioDuration = 0;
     updateProgressBar(0);
     currentTrackData = null;
-    sectionAwareLastApplied = null;
     syncTrackMetaDataset(null);
     // hard：整首播完，連歌詞來源一起清掉並停時鐘，殘留的一幀 onFrame 也不會把最後一句畫回來
     KaraokeEngine.clearDisplay({ hard: true });
@@ -590,8 +525,6 @@
     KaraokeEngine.update(syncTimeMs, { pausedSeekFromMs: pausedFromMs });
     updateProgressBar(syncTimeMs);
     hideMetronome();
-    // 暫停時不執行播放動畫幀，仍要採用跳轉落點所在段落。
-    if (!isControllerPlaying) applySectionAwareTemplate(syncTimeMs);
   });
 
   // 歌詞時間同步
@@ -783,7 +716,6 @@
         id: track.id != null ? String(track.id) : '',
         title,
         artist,
-        sections: Array.isArray(track.sections) ? track.sections : null,
         // 文字PV「換一組演出」的變化號（前景頁與後景頁都從同一首的這個欄位拿，規劃才會一致）
         jizuraSalt: Number.isInteger(track.jizuraSalt) && track.jizuraSalt > 0 ? track.jizuraSalt : 0,
       } : null);
@@ -794,18 +726,17 @@
   function applyLyricSettings(s) {
     if (!s || typeof s !== 'object') return;
     const previous = lastLyricSettings;
-    lastLyricSettings = s; // 段落搭配需要最新的 sectionAwareEnabled / sectionTemplateMap。
+    lastLyricSettings = s;
     const root = document.documentElement.style;
     root.setProperty('--lyric-offset-x', `${Number.isFinite(s.offsetX) ? s.offsetX : 0}px`);
     root.setProperty('--lyric-offset-y', `${Number.isFinite(s.offsetY) ? s.offsetY : 0}px`);
 
     // DOM 模板僅移動 CSS 圖層，拖曳微調不必重建當前歌詞或重新播放進場。
     if (previous && (previous.offsetX !== s.offsetX || previous.offsetY !== s.offsetY)
-        && !s.sectionAwareEnabled && s.template !== 'particle' && s.template !== 'spellbook') {
+        && s.template !== 'particle' && s.template !== 'spellbook') {
       const keys = new Set([...Object.keys(previous), ...Object.keys(s)]);
       const skip = ['offsetX', 'offsetY', 'lyricTemplateSettings', 'lyricPresets'];
-      const positionOnly = [...keys].every(key => skip.includes(key) || previous[key] === s[key]
-        || (key === 'sectionTemplateMap' && JSON.stringify(previous[key]) === JSON.stringify(s[key])));
+      const positionOnly = [...keys].every(key => skip.includes(key) || previous[key] === s[key]);
       if (positionOnly) return;
     }
     const map = {
@@ -906,8 +837,6 @@
     }
     // 排版模板（v4）：setTemplate 內部已對同值早退，高頻重送設定不會反覆重建畫面
     if (typeof s.template === 'string' && KaraokeEngine.setTemplate) {
-      lastUserSelectedTemplateId = s.template; // 段落感知切換要記住「使用者實際選的」，不是目前掛載中的
-      sectionAwareBaseTemplateId = null; sectionAwareLastApplied = null; // 使用者手動換過模板，下一幀重新判斷基準
       KaraokeEngine.setTemplate(s.template);
     }
     // 通知目前模板「設定更新了」，讓純設定驅動、跟播放進度無關的畫面（例如直書句流的
@@ -1164,23 +1093,11 @@
     if (!currentTrackData || previewSampleActive || state.currentTrack !== null
       || state.currentTrackStarted !== false || state.isPlaying !== false || state.currentTime !== 0) return;
     currentTrackData = null;
-    sectionAwareLastApplied = null;
     syncTrackMetaDataset(null);
     KaraokeEngine.clearDisplay({ hard: true });
     hideMetronome();
     audioDuration = 0;
     updateProgressBar(0);
-  }
-
-  function isUnchangedSectionSnapshot(state) {
-    const current = currentTrackData;
-    const next = state.currentTrack;
-    return !previewSampleActive && lastLyricSettings?.sectionAwareEnabled
-      && sectionAwareBaseTemplateId !== null && sectionAwareLastApplied !== null
-      && sectionAwareLastApplied !== sectionAwareBaseTemplateId
-      && current?.id && current.id === next?.id && current.entryId === next.entryId
-      && JSON.stringify(current.sections ?? null) === JSON.stringify(next.sections ?? null)
-      && JSON.stringify(lastLyricSettings) === JSON.stringify(state.lyricSettings);
   }
 
   SocketClient.on('state:sync', (state) => {
@@ -1211,10 +1128,7 @@
     // The Lightboard plate reads these names in the existing settings render.
     // Keep the playback metadata/lyric handling below in its original order.
     const trackLabel = state.currentTrack && syncTrackLabelDataset(state.currentTrack);
-    // An unrelated playlist/transport snapshot also carries settings. Don't
-    // remount the base template while an unchanged section override is showing,
-    // especially when paused and there will be no animation frame to restore it.
-    if (state.lyricSettings && typeof state.lyricSettings === 'object' && !isUnchangedSectionSnapshot(state)) {
+    if (state.lyricSettings && typeof state.lyricSettings === 'object') {
       applyLyricSettings(state.lyricSettings);
     }
 

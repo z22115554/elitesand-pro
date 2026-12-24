@@ -183,6 +183,9 @@
       if (sub) sub.textContent = current.sizes ? (size ? fmt(size) : t('aiStorage.notInstalled')) : '—';
       const remove = moreEl.querySelector(`[data-ai-storage="remove"][data-ai-group="${group}"]`);
       if (remove) remove.hidden = !!current.sizes && !size;
+      // 段落分析已經收掉：只有電腦裡還留著它的檔案時才列出來，讓人刪掉。
+      const row = group === 'section' && moreEl.querySelector('[data-ai-group-row="section"]');
+      if (row) row.hidden = !size;
     }
   }
 

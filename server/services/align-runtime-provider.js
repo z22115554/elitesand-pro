@@ -12,7 +12,7 @@
  * 安裝時先裝 fp16 並在顯示卡上空跑一次（同時讓驅動把編好的顯示卡程式存起來，使用者第一次
  * 對時不用再等那一分鐘）；顯示卡跑不起來才改下載 int8。
  *
- * 獨立環境 dataDir/align-runtime/，不跟 AI 分離或段落分析共用（理由同 section-runtime-provider.js）。
+ * 獨立環境 dataDir/align-runtime/，不跟 AI 分離共用。
  *
  * macOS（Apple Silicon＋macOS 14 以上）：Python 用跟 AI 分離同一個釘死的 python-build-standalone
  * （python-mac-runtime-trust.js），但裝在 align-runtime 自己的資料夾——沒裝 1.2GB 人聲分離元件包的人

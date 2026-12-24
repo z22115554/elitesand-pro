@@ -163,7 +163,6 @@ function coordinatorFixture({admission=async()=>({ok:true,audioSeconds:60})}={})
       if(name==='./webgpu-runtime-provider')return{isAvailable:()=>true};
       if(name==='./library-store')return{getLibrary:()=>[],getLibrarySummary:()=>[]};
       if(name==='./usage-telemetry')return{recordAiSeparation(){}};
-      if(name==='./section-analysis-jobs')return{isGpuBusy:()=>false};
       if(name==='../utils/logger')return{createLogger:()=>({info(){},warn(){}})};
       if(name==='../utils/socket-broadcast')return{emitToControlClients(){}};
       throw Error('unexpected require '+name);

@@ -139,9 +139,8 @@ WebGPU engine:
 CUDA / CPU engine (via python-audio-separator):
   python-audio-separator — MIT.
   Runtime package versions and artifact hashes are recorded in the packaged
-  server/services/python-locks directory. AI, section-analysis and bootstrap
-  installers use app-pinned package trust data, including transitive
-  dependencies; existing legacy environments are not retroactively verified.
+  server/services/python-locks directory. AI and bootstrap installers
+  use app-pinned package trust data, including transitive dependencies; existing legacy environments are not retroactively verified.
   Source: https://github.com/nomadkaraoke/python-audio-separator
   Model "vocals_mel_band_roformer.ckpt" — Mel-Band RoFormer vocal weights by
   Kimberley Jensen, MIT.
@@ -152,33 +151,6 @@ CUDA / CPU engine (via python-audio-separator):
 Both model families implement the architecture described in:
   Wang, Ju-Chiang; Lu, Wei-Tsung; Won, Minz. "Mel-Band RoFormer for Music
   Source Separation." arXiv:2310.01809 (2023).
-
-Song-section analysis (not bundled; downloaded on demand)
-----------------------------------------------------------
-This optional feature downloads SongFormer, MuQ and MusicFM separately from
-the vocal-separation models above. Their source and checkpoint licenses
-must not be treated as interchangeable.
-
-SongFormer source at 139b2aa3b14bd1c6d961d0994e9fc975f1ef7fd5 declares
-CC BY 4.0; retain upstream attribution and identify application-side changes.
-Source/license: https://github.com/ASLP-lab/SongFormer/blob/139b2aa3b14bd1c6d961d0994e9fc975f1ef7fd5/LICENSE
-
-MuQ source at 28847ea50cd31ac4b8b6a7dacc051ad7d1c7606a is MIT licensed
-(Copyright Tencent). Its OpenMuQ/MuQ-large-msd-iter MODEL WEIGHTS are
-CC BY-NC 4.0 (non-commercial), as stated in LICENSE_weights and the official
-model card checked on 2026-11-14. The source-code MIT license does not grant
-commercial rights to those weights. Any needed additional permission must
-come from the rights holder before commercial deployment of this feature.
-Source/license: https://github.com/tencent-ailab/MuQ/tree/28847ea50cd31ac4b8b6a7dacc051ad7d1c7606a
-Weights: https://huggingface.co/OpenMuQ/MuQ-large-msd-iter
-
-MusicFM source at b83ebedb401bcef639b26b05c0c8bee1dc2dfe71 uses MIT
-(Copyright 2023 ByteDance Inc.), except modules/flash_conformer.py under
-Apache-2.0. Its official checkpoint repository currently labels itself MIT;
-that metadata alone does not resolve all terms for checkpoints rehosted by
-SongFormer, training datasets or other third-party material.
-Source/license: https://github.com/minzwon/musicfm/blob/b83ebedb401bcef639b26b05c0c8bee1dc2dfe71/LICENSE
-Weights: https://huggingface.co/minzwon/MusicFM
 
 Precise sync component (not bundled; downloaded on demand)
 ----------------------------------------------------------

@@ -475,12 +475,6 @@ function recordPlay(track) {
     ...(prev?.instrumentalLoudness ? { instrumentalLoudness: prev.instrumentalLoudness } : {}),
     separationStatus: (track.separationStatus && track.separationStatus !== 'none')
       ? track.separationStatus : (prev && prev.separationStatus) || 'none',
-    // 歌曲段落分析：同一個坑，同一個修法——面板送來的 play:track payload 通常沒有這兩個
-    // 欄位，一律優先保留 prev 已經分析過的結果，不然播放一次就會被重置成「未分析」。
-    sections: (Array.isArray(track.sections) && track.sections.length)
-      ? track.sections : (prev && prev.sections) || null,
-    sectionsStatus: (track.sectionsStatus && track.sectionsStatus !== 'none')
-      ? track.sectionsStatus : (prev && prev.sectionsStatus) || 'none',
     // 匯入時（rememberImport）存進來、播放時的 payload 常常沒帶的欄位：重建時同樣要保留，
     // 否則播一次專輯名、原始檔名就不見。LRC 內建 offset 與「時長不符」只屬於那份歌詞，
     // 歌詞換掉了才跟著新歌詞走。
@@ -544,10 +538,6 @@ function rememberImport(track) {
     instrumentalFile: track.instrumentalFile || prev.instrumentalFile || null,
     separationStatus: (track.separationStatus && track.separationStatus !== 'none')
       ? track.separationStatus : (prev.separationStatus || 'none'),
-    sections: (Array.isArray(track.sections) && track.sections.length)
-      ? track.sections : prev.sections || null,
-    sectionsStatus: (track.sectionsStatus && track.sectionsStatus !== 'none')
-      ? track.sectionsStatus : (prev.sectionsStatus || 'none'),
     // 重新匯入換了歌詞：舊歌詞的「待確認」標記不再成立
     lyricsSuspect: prev.lyricsSuspect === true && (!track.lyrics || track.lyrics === prev.lyrics),
   };
@@ -822,7 +812,6 @@ function toLibrarySummary(entry, exists = null) {
     separationStatus: entry.separationStatus || 'none',
     vocalsFile: entry.vocalsFile || null,
     instrumentalFile: entry.instrumentalFile || null,
-    sectionsStatus: entry.sectionsStatus || 'none',
     // 歌曲庫的「缺歌詞」篩選與歌詞狀態欄只需要有沒有、哪一種；歌詞內容仍不送（見上方說明）。
     // 未 hydrate 的 entry 記憶體裡沒有歌詞欄位，要看分檔在不在（2026-09-28：原本只看記憶體，
     // 導致沒讀進來的歌全被標成「無歌詞」）。lyricsType 不屬於歌詞分檔，一直留在 entry 上。
@@ -850,11 +839,11 @@ function collectMediaFilenames(track, target = new Set()) {
   return target;
 }
 
-/** 分離中／段落分析中的工作仍可能正在讀來源音檔；cleanup 不可把它從腳下刪掉。 */
+/** 分離中的工作仍可能正在讀來源音檔；cleanup 不可把它從腳下刪掉。 */
 function getProcessingMediaFilenames() {
   const keep = new Set();
   for (const entry of Object.values(library)) {
-    if (entry?.separationStatus === 'processing' || entry?.sectionsStatus === 'processing') {
+    if (entry?.separationStatus === 'processing') {
       collectMediaFilenames(entry, keep);
     }
   }

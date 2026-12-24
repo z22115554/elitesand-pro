@@ -25,7 +25,7 @@
  * 「仍要打開」，或用 DMG 裡的「第一次開啟請點我」小工具移除隔離屬性（小工具本身第一次
  * 也可能要先放行，見 DMG 裡的「請先讀我」）；之後有開發者帳號再改成正式簽章＋公證。
  *
- * 不含的 Windows 專用元件：Spout（DirectX）、AI 分離／精準對時／段落分析／日文
+ * 不含的 Windows 專用元件：Spout（DirectX）、AI 分離／精準對時／日文
  * 諧音 v2 的 Python runtime、增量更新器。這些功能在 macOS 會顯示「只支援 Windows」
  * 或走既有的 fallback。
  */
@@ -127,7 +127,7 @@ function download(url, { headers = {}, maxBytes = 300 * 1024 * 1024, redirects =
  * 裡面的東西（Windows 版 2026-08-30 實機踩過）。跟 Windows 一樣放在 Resources/tools/ai，
  * 由 write-packaged-resource-integrity.js 的雜湊清單涵蓋；shell.js 用 ELITESAND_AI_SCRIPT_DIR 指過去。
  */
-const AI_SIDECAR_SCRIPTS = ['supervisor.py', 'worker.py', 'pitch_guide_worker.py', 'haqumei_sidecar.py', 'align_worker.py', 'section_supervisor.py', 'section_worker.py'];
+const AI_SIDECAR_SCRIPTS = ['supervisor.py', 'worker.py', 'pitch_guide_worker.py', 'haqumei_sidecar.py', 'align_worker.py'];
 function stageAiSidecar() {
   const target = path.join(TOOLS_STAGE, 'ai');
   fs.mkdirSync(target, { recursive: true });

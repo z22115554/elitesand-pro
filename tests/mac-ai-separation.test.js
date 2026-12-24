@@ -206,21 +206,15 @@ test('預檢：不支援的 Mac 或空間不足時，在打開安裝視窗前就
   assert.match(client, /if \(status\.platform === 'darwin'\) return true;/, 'Mac 不預熱 WebGPU（不然會自動下載 WebGPU 模型）');
 });
 
-test('五語訊息：Mac 不支援、空間不足、Mac 安裝說明、段落分析與精準對時的暫不支援', () => {
+test('五語訊息：Mac 不支援、空間不足、Mac 安裝說明與精準對時的暫不支援', () => {
   const I18n = require('../public/js/i18n.js');
   const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n.js'), 'utf8');
   for (const key of ['aiInstall.summaryMac', 'aiInstall.pythonMac', 'aiInstall.sharedMac', 'aiInstall.macUnsupportedIntel',
-    'aiInstall.macUnsupportedOs', 'aiInstall.diskFull', 'aiInstall.diskFullMac', 'alignModel.unsupported', 'sections.unsupportedMac']) {
+    'aiInstall.macUnsupportedOs', 'aiInstall.diskFull', 'aiInstall.diskFullMac', 'alignModel.unsupported']) {
     const line = source.split('\n').find((l) => l.startsWith(`    '${key}': [`));
     assert.ok(line, key);
     assert.equal(JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1)).length, 5, key);
     assert.notEqual(I18n.t(key), key);
   }
   assert.doesNotMatch(I18n.t('aiInstall.summaryMac'), /7\.3/);
-});
-
-test('段落分析在非 Windows 直接回 UNSUPPORTED_PLATFORM，不會觸發 Windows 專用的下載', () => {
-  const route = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'api', 'separation.js'), 'utf8');
-  const handler = route.slice(route.indexOf("router.post('/library/:id/analyze-sections'"));
-  assert.ok(handler.indexOf("error: 'UNSUPPORTED_PLATFORM'") < handler.indexOf('sectionRuntimeProvider'));
 });

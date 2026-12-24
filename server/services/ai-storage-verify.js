@@ -4,8 +4,8 @@
 // in use must pass the components' own checks, the same ones every feature
 // relies on before running: install markers that pin the runtime and package
 // versions (pip installed them with --require-hashes from the locks in
-// python-package-trust.js), the primary model's size and format check, the
-// WebGPU model marker, and section analysis' MD5 check of its weights.
+// python-package-trust.js), the primary model's size and format check and the
+// WebGPU model marker.
 // Electron asks for this over the private utility-process channel only; there
 // is no HTTP or Socket.io surface.
 const fs = require('fs');
@@ -23,7 +23,6 @@ async function verifyInstalledComponents({ root = aiDataDir, providers = null } 
     ai: require('./ai-runtime-provider'),
     webgpu: require('./webgpu-runtime-provider'),
     align: require('./align-runtime-provider'),
-    section: require('./section-runtime-provider'),
   };
   const has = (...parts) => fs.existsSync(path.join(root, ...parts));
   const artefacts = {};
@@ -36,14 +35,6 @@ async function verifyInstalledComponents({ root = aiDataDir, providers = null } 
   if (has('ai-models', 'vocals_mel_band_roformer.ckpt')) artefacts['ai-models/primary'] = p.ai.isModelAvailable() === true;
   if (has('ai-models', 'webgpu')) artefacts['ai-models/webgpu'] = p.webgpu.isAvailable() === true;
   if (has('align-runtime')) artefacts['align-runtime'] = p.align.isAvailable() === true;
-  // This answers "is the copy intact", not "is it the newest package set": an
-  // install from before a package revision bump (needsPackageRepair) is the
-  // same in both copies, so deleting the other one loses nothing. Its
-  // weights must still pass their MD5 check.
-  if (has('section-runtime')) {
-    const installed = p.section.isAvailable() === true || p.section.needsPackageRepair?.() === true;
-    artefacts['section-runtime'] = installed && (await p.section.verifyWeights()) === true;
-  }
   return artefacts;
 }
 

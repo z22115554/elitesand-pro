@@ -13,145 +13,6 @@ function slice(start, end) {
   return display.slice(i, j);
 }
 
-function harness() {
-  const calls = [];
-  const applied = [];
-  const hooks = [];
-  const sockets = new Map();
-  const css = new Map();
-  let mounted;
-  const track = {
-    id: 'song', entryId: 'playlist-slot', lyrics: '歌詞',
-    sections: [{ start: 0, end: 1, label: 'intro' }, { start: 1, end: 3, label: 'chorus' }],
-  };
-  const settings = {
-    template: 'classic', sectionAwareEnabled: true,
-    sectionTemplateMap: { chorus: 'ktv' }, fontSize: 42,
-  };
-  const context = vm.createContext({
-    console: { log() {} },
-    clearTimeout() {}, displayFontProbeTimer: null,
-    applyLocalFontAssets: async () => ({}), fontAssetApplyVersion: 0,
-    applyBackgroundSettings() {}, updateProgressBar() {}, obsProgressBar: null,
-    previewSampleActive: false, missedEmergencyShow: false, audioDuration: 0, metronomeEnabled: true,
-    isPreview: false, isControllerPlaying: false, currentPlaybackRate: 1,
-    currentTrackData: track, syncTimeMs: 0, lastSyncTimestamp: 0, currentOffsetMs: 0,
-    SECTION_TEST_DATA: {},
-    performance: { now: () => 1234 },
-    StylePresets: { setStyle() {}, setOverrides() {} },
-    SocketClient: { on: (name, fn) => sockets.set(name, fn) },
-    KaraokeEngine: {
-      setTemplate(id) {
-        if (id !== mounted) calls.push(id);
-        mounted = id;
-      },
-      notifyTemplateSettings() { hooks.push(mounted); },
-      update() {},
-      getLyrics: () => ['歌詞'],
-      setOffset() {},
-      loadLyrics() {},
-      setRomanizationMode() {},
-    },
-    LyricTemplates: { has: (id) => ['classic', 'ktv', 'facet'].includes(id) },
-    LyricTemplateSettings: { apply: (s) => applied.push(s.template) },
-    document: {
-      body: { dataset: {}, classList: { add() {}, remove() {} } },
-      documentElement: { style: { setProperty: (k, v) => css.set(k, v), getPropertyValue: (k) => css.get(k) || '' } },
-    },
-    applyEmergencyHide() {}, clearEmergencyHide() {}, hideMetronome() {},
-  });
-  context.window = context;
-  vm.runInContext([
-    slice('  const SECTION_LABEL_ALIAS', '  let previewSampleActive'),
-    slice("  SocketClient.on('play:track'", '  // 播放/暫停'),
-    slice("  SocketClient.on('play:seek'", '  // 歌詞時間同步'),
-    slice('  // 曲名／演出者給模板用', '  // ─── 歌詞外觀'),
-    slice('  function applyLyricSettings', '  // ─── 自訂背景'),
-    slice('  function restorePlaybackClock', '  // ─── 啟動動畫迴圈'),
-  ].join('\n'), context);
-  context.applyLyricSettings(structuredClone(settings));
-  context.applySectionAwareTemplate(1500);
-  assert.equal(mounted, 'ktv');
-  calls.length = applied.length = hooks.length = 0;
-  return {
-    calls, applied, hooks, css, track, settings,
-    sync(overrides = {}) {
-      sockets.get('state:sync')({
-        currentTrack: structuredClone(track),
-        lyricSettings: structuredClone(settings),
-        isPlaying: false, currentTime: 1.5, ...overrides,
-      });
-    },
-    seek: (t) => sockets.get('play:seek')(t),
-    start: (t) => sockets.get('play:track')(t),
-    restore: (s) => context.applyRecoveryState(s),
-    frame: (ms) => context.applySectionAwareTemplate(ms),
-    showSample: () => { context.previewSampleActive = true; },
-    clock: () => context.syncTimeMs,
-  };
-}
-
-test('same song and settings keep the current section template through passive and paused snapshots', () => {
-  const f = harness();
-  f.sync({ isPlaying: true, currentTime: 1.6, playbackAgeMs: 20 });
-  assert.equal(f.clock(), 1620, 'playback reconciliation still runs');
-  f.sync({ playlist: [{ id: 'next' }] });
-  assert.equal(f.clock(), 1500, 'pause clock is not skipped');
-  f.frame(1500);
-  assert.deepEqual(f.calls, []);
-  assert.deepEqual(f.applied, [], 'the base schema does not clear section fields');
-  assert.deepEqual(f.hooks, [], 'passive snapshots do not replay settings callbacks');
-});
-
-test('changed settings are applied and new section routing can run normally', () => {
-  const f = harness();
-  f.sync({ lyricSettings: { ...f.settings, fontSize: 62, sectionTemplateMap: { chorus: 'facet' } } });
-  assert.equal(f.css.get('--display-font-size'), '62px');
-  assert.deepEqual(f.calls, ['classic']);
-  f.frame(1500);
-  assert.deepEqual(f.calls, ['classic', 'facet']);
-});
-
-test('a changed song, playlist entry or section timeline still reconciles back to the base', () => {
-  for (const changed of [{ id: 'new-song' }, { entryId: 'other-slot' }, { sections: [] }]) {
-    const f = harness();
-    f.sync({ currentTrack: { ...f.track, ...changed } });
-    assert.deepEqual(f.calls, ['classic']);
-  }
-});
-
-test('a play event for the same entry invalidates the old section selection', () => {
-  const f = harness();
-  f.start(structuredClone(f.track));
-  f.sync({ currentTime: 0 });
-  assert.deepEqual(f.calls, ['classic']);
-});
-
-test('full recovery and preview sample switches keep their existing reset paths', () => {
-  const recovery = harness();
-  recovery.restore({ currentTrack: recovery.track, lyricSettings: recovery.settings });
-  assert.deepEqual(recovery.calls, ['classic']);
-  const sample = harness();
-  sample.showSample();
-  sample.sync();
-  assert.deepEqual(sample.calls, ['classic']);
-});
-
-
-test('paused seeking updates the section template in both directions without a frame', () => {
-  const f = harness();
-  f.seek(0.5);
-  assert.deepEqual(f.calls, ['classic']);
-  f.seek(1.5);
-  f.seek(1.7);
-  assert.deepEqual(f.calls, ['classic', 'ktv']);
-  f.sync({ lyricSettings: { ...f.settings, sectionAwareEnabled: false } });
-  f.calls.length = 0;
-  f.seek(0.5);
-  f.seek(1.5);
-  assert.deepEqual(f.calls, [], 'no overrides when section routing is disabled');
-});
-
 test('same-track lyric edits repaint the frozen positive position, not playing or standby clocks', () => {
   const updateHandler = slice("  SocketClient.on('lyrics:updated'", '  // ══');
   for (const [overrides, trackId, shouldDraw] of [
@@ -240,14 +101,13 @@ function lightboardHarness() {
   let lyrics = [{ time: 1000, text: '前句', duration: 600 }, { time: 6500, text: '後句' }];
   let time = 1500;
   const track = { id: 'song', entryId: 'row-a', title: '原曲名', artist: '原歌手', lyrics: 'raw', parsedLyrics: lyrics };
-  const settings = { template: 'lightboard', sectionAwareEnabled: false, fontSize: 44 };
+  const settings = { template: 'lightboard', fontSize: 44 };
   const labelFor = (path) => stage.children[0].querySelector(path);
   const context = vm.createContext({
     document, getComputedStyle: (el) => el.style, performance: { now: () => 1000 },
     console: { log() {}, warn() {} }, clearTimeout() {},
     currentTrackData: null, previewSampleActive: false, isPreview: false, isControllerPlaying: false,
     syncTimeMs: 0, lastSyncTimestamp: 0, currentOffsetMs: 0, currentPlaybackRate: 1, audioDuration: 0,
-    sectionAwareBaseTemplateId: null, sectionAwareLastApplied: null, lastUserSelectedTemplateId: null,
     lastLyricSettings: null, displayFontProbeTimer: null, fontAssetApplyVersion: 1, obsProgressBar: null, missedEmergencyShow: false,
     StylePresets: { setStyle() {}, setOverrides() {} },
     SocketClient: { on: (event, fn) => sockets.set(event, fn) },

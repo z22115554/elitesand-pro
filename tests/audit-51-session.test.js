@@ -78,25 +78,6 @@ function auditImportFixture({ previous = null, lyricsResult } = {}) {
   return { audio, saved };
 }
 
-test('#20 OBS 顯示端段落搭配：段落空隙／第一段之前不可跳到最後一段（尾奏）的模板', () => {
-  const fs = require('fs');
-  const path = require('path');
-  const source = fs.readFileSync(path.join(__dirname, '../public/js/display.js'), 'utf8');
-  const match = source.match(/function findSectionLabel\(sections, tSec\) \{[\s\S]*?\n  \}/);
-  assert.ok(match, 'findSectionLabel');
-  const findSectionLabel = new Function(`${match[0]}; return findSectionLabel;`)();
-  const sections = [
-    { start: 4, end: 20, label: 'verse' },
-    { start: 25, end: 40, label: 'chorus' },
-    { start: 40, end: 50, label: 'outro' },
-  ];
-  assert.equal(findSectionLabel(sections, 1), 'verse', '第一段之前');
-  assert.equal(findSectionLabel(sections, 10), 'verse');
-  assert.equal(findSectionLabel(sections, 22), 'verse', '空隙沿用前一段');
-  assert.equal(findSectionLabel(sections, 30), 'chorus');
-  assert.equal(findSectionLabel(sections, 55), 'outro', '最後一段之後');
-  assert.equal(findSectionLabel([], 3), null);
-});
 
 test('#21 已唱歌單刪掉誤記的那首：要回到「接下來」，不可兩邊都消失', () => {
   const fs = require('fs');

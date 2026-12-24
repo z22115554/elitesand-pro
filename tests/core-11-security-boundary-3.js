@@ -213,69 +213,25 @@ test('大型媒體庫摘要不傳歌詞／原始來源，但保留 AI 分離試�
   eq(summary.vocalsFile, 'track.vocals.wav');
   eq(summary.instrumentalFile, 'track.instrumental.wav');
   eq(summary.separationStatus, 'done');
-  eq(summary.sectionsStatus, 'done', '媒體庫摘要要能顯示段落分析狀態（給按鈕/徽章用）: ');
   eq(summary.hasLyrics, true, '歌曲庫要能篩出缺歌詞的歌：摘要帶 hasLyrics: ');
   eq(summary.lyricsType, 'lrc', '摘要帶歌詞類型（逐字／逐句）: ');
   ok(!('lyrics' in summary) && !('parsedLyrics' in summary), '摘要仍不可帶歌詞內容: ');
   eq(libraryStore.toLibrarySummary({ id: 'no-lyrics', title: 'x', lyrics: '  ' }).hasLyrics, false, '空白歌詞視為沒有歌詞: ');
-  ok(!Object.prototype.hasOwnProperty.call(summary, 'sections'), '摘要不傳完整段落陣列，只傳狀態，避免 1 萬首媒體庫爆量: ');
+  ok(!Object.prototype.hasOwnProperty.call(summary, 'sections') && !('sectionsStatus' in summary), '段落分析已收掉，舊紀錄的欄位不外送: ');
   ok(!Object.prototype.hasOwnProperty.call(summary, 'lyrics'));
   ok(!Object.prototype.hasOwnProperty.call(summary, 'parsedLyrics'));
   ok(!Object.prototype.hasOwnProperty.call(summary, 'filename'));
   ok(!Object.prototype.hasOwnProperty.call(summary, 'url'));
 });
 
-test('sanitizeTrack：段落分析結果 label 統一轉底線小寫，時間非法的段落整筆丟棄', () => {
+test('段落分析已收掉：舊歌曲留著的分析結果與「分析中」狀態都不再帶出來', () => {
   const { sanitizeTrack } = require('../server/utils/track-schema');
-  const track = sanitizeTrack({
-    id: 't1', title: '測試曲',
-    sections: [
-      { start: 0, end: 10, label: 'Intro' },
-      { start: 10, end: 25.5, label: 'pre-chorus' },
-      { start: 25.5, end: 25.5, label: 'chorus' }, // end == start，非法
-      { start: 40, end: 30, label: 'bridge' }, // end < start，非法
-      { start: 60, end: 80 }, // 沒有 label，非法
-    ],
-    sectionsStatus: 'done',
-  });
-  eq(track.sections.length, 2, '只有兩筆合法段落應該留下: ');
-  eq(track.sections[0].label, 'intro', 'label 應轉小寫: ');
-  eq(track.sections[1].label, 'pre_chorus', '連字號應轉底線，才對得上段落搭配頁的鍵值: ');
-  eq(track.sectionsStatus, 'done');
-
-  const untouched = sanitizeTrack({ id: 't2', title: '未分析' });
-  eq(untouched.sections, null, '沒有 sections 欄位時應該是 null，不是空陣列（區分「沒分析過」跟「分析出零段」）: ');
-  eq(untouched.sectionsStatus, 'none');
-});
-
-test('library-store：play/import 重建 track 時保留既有段落分析結果，不會被沒帶欄位的 payload 洗掉', () => {
-  const libraryStore = require('../server/services/library-store');
-  const id = 'section-keep-' + Date.now();
-  libraryStore.rememberImport({
-    id, title: '段落測試曲', filename: `${id}.mp3`,
-    sections: [{ start: 0, end: 5, label: 'intro' }], sectionsStatus: 'done',
-  });
-  // 面板送來的 play:track payload 通常不帶這兩個欄位，recordPlay() 不可把它們重置成未分析。
-  libraryStore.recordPlay({ id, title: '段落測試曲', filename: `${id}.mp3` });
-  const entry = libraryStore.getEntry(id);
-  eq(entry.sectionsStatus, 'done', '播放一次不應該把已分析的段落重置成未分析: ');
-  eq(entry.sections.length, 1);
-});
-
-// 2026-09-22 使用者實測回報：段落分析按鈕永遠顯示「尚未載入歌曲」、點了沒反應。
-// 根因是 section-analysis-client.js 讀的是 window.AppShared.getCurrentTrack()，但目前
-// 歌曲其實只掛在 window.VKState（app.js 對外暴露當前歌曲用的舊代號全域，見該檔第 69 行
-// `window.VKState = { getCurrentTrack: ... }`）——AppShared 上根本沒有這個方法，永遠讀到
-// undefined。這個測試釘住正確的全域來源，不讓同一種錯誤悄悄回來。
-test('section-analysis-client.js 讀目前歌曲要用 window.VKState，不是 window.AppShared（後者沒有這個方法）', () => {
-  const client = fs.readFileSync(path.join(__dirname, '../public/js/section-analysis-client.js'), 'utf8');
-  ok(client.includes('window.VKState') && client.includes('window.VKState.getCurrentTrack'),
-    '必須讀 window.VKState.getCurrentTrack()：');
-  ok(!client.includes('window.AppShared.getCurrentTrack') && !client.includes('AppShared.getCurrentTrack'),
-    'AppShared 上沒有 getCurrentTrack，不可再誤用這個來源：');
-  const appJs = fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8');
-  ok(appJs.includes('window.VKState') && appJs.includes('getCurrentTrack:'),
-    '基本假設檢查：目前歌曲真的是掛在 window.VKState 上（如果這行未來被搬走，上面兩個斷言要跟著改）：');
+  const old = { id: 't1', title: '測試曲', sections: [{ start: 0, end: 10, label: 'intro' }], sectionsStatus: 'processing' };
+  const track = sanitizeTrack(old);
+  ok(!('sections' in track) && !('sectionsStatus' in track), JSON.stringify(track));
+  const { buildTrackFromEntry } = require('../server/routes/handlers/library');
+  const fromLibrary = buildTrackFromEntry({ ...old, filename: 't1.mp3' });
+  ok(!('sections' in fromLibrary) && !('sectionsStatus' in fromLibrary));
 });
 
 // 2026-09-22：`fs.rm*` 的同步 API 在含中文字元的路徑上，只要真的執行到刪除動作就會讓

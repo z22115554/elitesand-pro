@@ -260,42 +260,6 @@ test('emergency hide stays scoped to the emitted OBS layers through arbitrary se
   }
 });
 
-test('passive OBS snapshots preserve the active section template and explicit changes apply immediately', () => {
-  const choose = randomFor(0x0456bbba);
-  for (let run = 0; run < 30; run += 1) {
-    const f = displayFixture();
-    const intro = 1 + choose(5);
-    const change = intro + 4;
-    const timeline = [
-      { start: 0, end: intro, label: 'intro' }, { start: intro, end: change, label: 'verse' },
-      { start: change, end: change + 30, label: 'chorus' },
-    ];
-    const track = { id: 'song', entryId: 'repeated', autoplay: true,
-      lyrics: 'First line\nSecond line', lyricsType: 'txt', sections: timeline };
-    const settings = { template: 'base', sectionAwareEnabled: true, sectionTemplateMap: { verse: 'verse', chorus: 'chorus' }, fontSize: 42 };
-    f.send('lyric-settings:update', settings);
-    f.send('play:track', track);
-    const chorusStart = change + 0.2;
-    f.send('lyrics:sync', { currentTime: chorusStart, seeking: true });
-    f.tick(1);
-    assert.equal(f.mounted.at(-1), 'chorus');
-    const mountCount = f.mounted.length, settingCount = f.hooks.length;
-    for (let step = 0; step < 14; step += 1) {
-      f.send('state:sync', { currentTrack: structuredClone(track), currentTime: chorusStart + choose(80) / 100,
-        lyricSettings: structuredClone(settings), isPlaying: false, playlist: [{ id: String(step) }] });
-      f.tick(20);
-      assert.equal(f.mounted.at(-1), 'chorus');
-      assert.equal(f.mounted.length, mountCount);
-      assert.equal(f.hooks.length, settingCount);
-    }
-    const fontSize = 20 + choose(60);
-    f.send('state:sync', { currentTrack: track, currentTime: chorusStart,
-      lyricSettings: { ...settings, fontSize: fontSize === 42 ? 43 : fontSize }, isPlaying: false });
-    assert.equal(f.mounted.at(-1), 'base');
-    assert.equal(f.hooks.length, settingCount + 1);
-  }
-});
-
 test('OBS recovery accepts parsed-only songs and clears only confirmed missing lyrics', () => {
   const f = displayFixture();
   f.engine.setFastMode(true);

@@ -16,7 +16,7 @@
 
   const KEY = 'elitesand.importPrefs';
   const T = (k, v) => (window.I18n ? window.I18n.t(k, v) : k);
-  let prefs = { separate: false, sync: false, practice: false, sections: false };
+  let prefs = { separate: false, sync: false, practice: false };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (saved && typeof saved === 'object') {
@@ -25,7 +25,6 @@
         separate,
         sync: separate && saved.sync === true,
         practice: separate && saved.practice === true,
-        sections: saved.sections === true,
       };
     }
   } catch (_) { /* 讀不到就用預設（都關） */ }
@@ -43,14 +42,12 @@
       if (c.sep && c.sep !== original) c.sep.checked = prefs.separate;
       if (c.sync) c.sync.checked = prefs.sync;
       if (c.practice) c.practice.checked = prefs.practice;
-      if (c.sections) c.sections.checked = prefs.sections;
     }
     if (summary) {
       const steps = [
         prefs.separate && 'importPrefs.separate',
         prefs.sync && 'importPrefs.autoSync',
         prefs.practice && 'importPrefs.practice',
-        prefs.sections && 'importPrefs.sections',
       ].filter(Boolean).map((key) => T(key));
       summary.textContent = steps.length ? T('importPrefs.summary', { steps: steps.join(T('importPrefs.joiner')) }) : T('importPrefs.summaryNone');
     }
@@ -66,31 +63,13 @@
     }
   }
 
-  async function ensureSectionRuntime() {
-    try {
-      const auth = typeof PinAuth !== 'undefined' ? PinAuth : window.PinAuth;
-      const fetchFn = typeof auth?.fetchWithPin === 'function' ? auth.fetchWithPin.bind(auth) : fetch;
-      const res = await fetchFn('/api/section-analysis/runtime-status', { cache: 'no-store' });
-      const data = res.ok ? await res.json().catch(() => null) : null;
-      if (data?.available) return true;
-      AppShared?.showToast?.(T('importPrefs.sectionsNotReady'), 'warning');
-      return false;
-    } catch (_) {
-      AppShared?.showToast?.(T('importPrefs.sectionsNotReady'), 'warning');
-      return false;
-    }
-  }
-
   async function set(next) {
     const wantsSeparation = next.separate || next.sync || next.practice;
     if (wantsSeparation && !prefs.separate && !await ensureComponents()) { render(); return; }
-    const wantsSections = !!next.sections;
-    if (wantsSections && !prefs.sections && !await ensureSectionRuntime()) { render(); return; }
     prefs = {
       separate: !!wantsSeparation,
       sync: !!next.sync && !!wantsSeparation,
       practice: !!next.practice && !!wantsSeparation,
-      sections: wantsSections,
     };
     save();
     render();
@@ -114,8 +93,8 @@
     return { label, input };
   }
 
-  // 原本的開關（不論在匯入區還是被搬到設定頁）：接手它的 change，並在旁邊補上自動對時、練唱音高與段落分析
-  const keep = (separate) => ({ separate, sync: separate && prefs.sync, practice: separate && prefs.practice, sections: prefs.sections });
+  // 原本的開關（不論在匯入區還是被搬到設定頁）：接手它的 change，並在旁邊補上自動對時與練唱音高
+  const keep = (separate) => ({ separate, sync: separate && prefs.sync, practice: separate && prefs.practice });
   original.addEventListener('change', () => { set(keep(original.checked)); });
   const originalLabel = original.closest('label');
   const settingsSync = option('importPrefs.autoSyncSetting', 'importPrefs.autoSyncHint', prefs.sync);
@@ -126,11 +105,7 @@
   settingsPractice.input.addEventListener('change', () => set({ ...prefs, practice: settingsPractice.input.checked }));
   settingsPractice.label.dataset.newFeature = 'import-practice';
   settingsSync.label.after(settingsPractice.label);
-  const settingsSections = option('importPrefs.sectionsSetting', 'importPrefs.sectionsHint', prefs.sections);
-  settingsSections.input.addEventListener('change', () => set({ ...prefs, sections: settingsSections.input.checked }));
-  settingsSections.label.dataset.newFeature = 'import-sections';
-  settingsPractice.label.after(settingsSections.label);
-  controls.push({ sep: original, sync: settingsSync.input, practice: settingsPractice.input, sections: settingsSections.input });
+  controls.push({ sep: original, sync: settingsSync.input, practice: settingsPractice.input });
 
   // 加歌輸入框下方的快捷：一行目前狀態，點開勾選後處理項目
   const addRow = document.querySelector('.lslim-add');
@@ -146,18 +121,15 @@
     const sep = option('importPrefs.separate', 'youtubeSearch.autoSeparateHint', prefs.separate, 'import-prefs-option');
     const sync = option('importPrefs.autoSync', 'importPrefs.autoSyncHint', prefs.sync, 'import-prefs-option');
     const practice = option('importPrefs.practice', 'importPrefs.practiceHint', prefs.practice, 'import-prefs-option');
-    const sections = option('importPrefs.sections', 'importPrefs.sectionsHint', prefs.sections, 'import-prefs-option');
     sep.input.addEventListener('change', () => set(keep(sep.input.checked)));
     sync.input.addEventListener('change', () => set({ ...prefs, sync: sync.input.checked }));
     practice.input.addEventListener('change', () => set({ ...prefs, practice: practice.input.checked }));
-    sections.input.addEventListener('change', () => set({ ...prefs, sections: sections.input.checked }));
-    body.append(sep.label, sync.label, practice.label, sections.label);
+    body.append(sep.label, sync.label, practice.label);
     sync.label.dataset.newFeature = 'auto-sync';
     practice.label.dataset.newFeature = 'import-practice';
-    sections.label.dataset.newFeature = 'import-sections';
     box.append(summaryEl, body);
     addRow.after(box);
-    controls.push({ sep: sep.input, sync: sync.input, practice: practice.input, sections: sections.input });
+    controls.push({ sep: sep.input, sync: sync.input, practice: practice.input });
   }
 
   window.addEventListener('i18n:change', render);

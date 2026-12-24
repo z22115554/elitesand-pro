@@ -294,6 +294,4 @@ test('路由、打包與介面：Mac 依支援條件開放下載，align_worker.
   assert.match(i18nSource, /'alignModel\.unsupportedOs': \["[^"]*macOS 14/, '提示的最低版本要跟預檢（Darwin 23＝macOS 14）一致');
   const client = read('public', 'js', 'align-model-client.js');
   for (const key of ['alignModel.hintMac', 'alignModel.installedCpuMac', 'alignModel.unsupportedIntel', 'alignModel.unsupportedOs', 'alignModel.diskFull']) assert.ok(client.includes(key), key);
-  // 段落分析這輪仍是「Mac 版暫不支援」
-  assert.ok(routes.includes("if (process.platform !== 'win32') return res.status(409).json({ ok: false, error: 'UNSUPPORTED_PLATFORM' });"));
 });

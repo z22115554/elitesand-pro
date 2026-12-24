@@ -25,14 +25,14 @@ function node(){
 function fixture({isPreview=false,withBackground=true,currentOffsetMs=0,firstLine=10000}={}){
  const events=new Map(),body=node(),metronomeEl=node(),lyricsContainer=node(),obsProgressFill=node(),metronomeCountdown=node();
  const backgroundEl=withBackground?node():null;
- const counts={karaoke:0,section:0,raf:0};
+ const counts={karaoke:0,raf:0};
  let time=9000;
  const box={isPreview,window:{},document:{body},SocketClient:{on:(event,handler)=>events.set(event,handler)},
   metronomeEl,metronomeCountdown,lyricsContainer,obsProgressFill,backgroundEl,
   lastDisplayBgOpacity:0.4,currentTrackData:{id:'a'},currentOffsetMs,isControllerPlaying:true,seekDriving:false,
   audioDuration:20,lastRafWall:0,performance:{now:()=>300},getSmoothTimeMs:()=>time,
   KaraokeEngine:{getFirstLineTime:()=>firstLine,getLyricsEndTime:()=>20000,update(){counts.karaoke++;}},
-  applySectionAwareTemplate(){counts.section++;},requestAnimationFrame(){counts.raf++;},
+  requestAnimationFrame(){counts.raf++;},
   console:{warn(...args){throw Error(args.join(' '));}}
  };
  vm.runInNewContext(source,box);
@@ -91,7 +91,7 @@ test('while emergency-hidden, a real animation frame cannot restore the metronom
  f.emit('emergency:hide');assert.equal(f.shown(),false);
  f.frame(8500);f.frame(9600);
  assert.equal(f.shown(),false);
- assert.deepEqual(f.counts,{karaoke:3,section:3,raf:3});
+ assert.deepEqual(f.counts,{karaoke:3,raf:3});
  assert.equal(f.lyricsContainer.style.opacity,'0');assert.equal(f.obsProgressFill.style.opacity,'0');
  assert.equal(f.body.style.background,undefined); 
  f.emit('emergency:show');f.frame();assert.equal(f.shown(),true);

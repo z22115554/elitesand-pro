@@ -51,16 +51,14 @@ function buildTrackFromEntry(entry, { includeLyrics = true } = {}) {
     instrumentalFile: entry.instrumentalFile || null,
     separationStatus: entry.separationStatus || 'none',
     // 同一個坑又漏了這幾個（2026-11-13 稽核）：從歌曲庫加入清單／BGM／核准公開點歌的歌
-    // 原本都會掉——統一音量失效（BGM 永遠沒有響度值）、段落搭配與自動直書抓不到段落、
-    // 歌詞來源（社群偏移的分類、換來源的偏移記憶）、LRC 內建 offset、時長不符的提示。
+    // 原本都會掉——統一音量失效（BGM 永遠沒有響度值）、歌詞來源（社群偏移的分類、換來源的偏移記憶）、
+    // LRC 內建 offset、時長不符的提示。
     album: entry.album || '',
     originalName: entry.originalName || '',
     lyricsSource: entry.lyricsSource || null,
     lyricsDurationVerified: typeof entry.lyricsDurationVerified === 'boolean' ? entry.lyricsDurationVerified : null,
     lrcOffset: Number.isFinite(entry.lrcOffset) ? entry.lrcOffset : 0,
     loudnessLufs: typeof entry.loudnessLufs === 'number' && Number.isFinite(entry.loudnessLufs) ? entry.loudnessLufs : null,
-    sections: Array.isArray(entry.sections) && entry.sections.length ? entry.sections : null,
-    sectionsStatus: entry.sectionsStatus || 'none',
   };
 }
 

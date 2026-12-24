@@ -72,11 +72,4 @@ function macInstallArgs(name, directory, { forceReinstall = false } = {}) {
     '-r', materializeLock(name, directory)];
 }
 
-function installLocalArgs(directory) {
-  // MuQ's source archive is separately pinned. Its runtime and build
-  // dependencies have already been installed from the packaged hash locks.
-  return ['-m', 'pip', '--isolated', 'install', '--no-cache-dir', '--no-deps', '--no-build-isolation', '--no-index',
-    '--disable-pip-version-check', '--no-warn-script-location', directory];
-}
-
-module.exports = { readLock, materializeLock, bootstrapPackages, installArgs, macInstallArgs, installLocalArgs };
+module.exports = { readLock, materializeLock, bootstrapPackages, installArgs, macInstallArgs };

@@ -423,14 +423,6 @@
           <span id="halloween-nav-new" class="nav-new-badge" hidden>NEW</span>
           <span class="nav-sub" data-i18n="nav.halloweenLimited">（限時開放）</span>
         </button>
-        <!-- 段落分析：改版期間只預留、不開放（docs/UIUX-REDESIGN.md §3.1）。
-             2026-09-27 1.1.0 發版前也已收起（2026-09-25 的修正尚未完成實機驗收）。
-             段落功能完成後移除 hidden，入口會出現在「歌曲庫」的子分頁。 -->
-        <button class="nav-item nav-item--sub" data-nav="sections" data-parent="library" type="button" hidden>
-          <span class="nav-label" data-i18n="nav.sections">段落設計</span>
-          <span class="pi-badge" data-i18n="sections.experimentalBadge">實驗性</span>
-        </button>
-
         <!-- ═══ 預留導覽項（之後上線商城/會員時，移除 hidden 即啟用）═══ -->
         <button class="nav-item" data-nav="templates" type="button" title="模板" hidden>
           <span class="nav-label">模板</span>
@@ -3602,7 +3594,7 @@
                一般情況只看到位置、空間與一顆按鈕；搬移與移除收在下方「變更位置與移除元件」。 -->
           <section class="card" id="ai-storage-card" data-new-feature="ai-storage" hidden>
             <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M5.5 13 8 4h8l2.5 9"/><line x1="6" y1="17" x2="6.01" y2="17"/><line x1="10" y1="17" x2="10.01" y2="17"/></svg><span data-i18n="aiStorage.title">AI 元件存放位置</span><span data-new-badge-slot></span></p>
-            <p class="sub section-intro" data-i18n="aiStorage.intro">AI 伴奏製作、精準對時與歌曲段落分析的元件都放在這裡，合計可能好幾 GB。解除安裝聲嶼時會詢問要保留哪些資料，預設全部保留。</p>
+            <p class="sub section-intro" data-i18n="aiStorage.intro">AI 伴奏製作與精準對時的元件都放在這裡，合計可能好幾 GB。解除安裝聲嶼時會詢問要保留哪些資料，預設全部保留。</p>
             <div class="switch-row">
               <div class="ai-storage-where">
                 <div class="label" data-i18n="aiStorage.location">目前位置</div>
@@ -3631,8 +3623,8 @@
                   <div><div class="label" data-i18n="alignModel.featureName">精準對時</div><div class="sub" id="ai-storage-size-align">—</div></div>
                   <button class="btn btn-sm btn-ghost btn-danger" type="button" data-ai-storage="remove" data-ai-group="align" data-i18n="aiStorage.remove">移除</button>
                 </div>
-                <div class="switch-row" data-ai-group-row="section">
-                  <div><div class="label" data-i18n="aiStorage.section">歌曲段落分析</div><div class="sub" id="ai-storage-size-section">—</div></div>
+                <div class="switch-row" data-ai-group-row="section" hidden>
+                  <div><div class="label" data-i18n="aiStorage.section">歌曲段落分析（已停用）</div><div class="sub" id="ai-storage-size-section">—</div></div>
                   <button class="btn btn-sm btn-ghost btn-danger" type="button" data-ai-storage="remove" data-ai-group="section" data-i18n="aiStorage.remove">移除</button>
                 </div>
                 <p id="ai-storage-move-hint" class="val mt-8" data-i18n="aiStorage.hint">搬移需要重新啟動聲嶼，過程中會大量讀寫硬碟，請避開直播時段。</p>
@@ -3878,36 +3870,6 @@
                 <button id="lib-clear" class="btn btn-sm btn-ghost btn-danger" type="button">清空媒體庫</button>
               </div>
             </details>
-          </section>
-        </div>
-
-        <!-- ═══ 視圖：段落設計（實驗性分支）═══ -->
-        <div class="view content-col" data-view="sections">
-          <section class="card">
-            <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span data-i18n="sections.analysisTitle">段落分析</span></p>
-            <p class="sub section-intro" data-i18n="sections.analysisDesc">自動判斷主歌／副歌／間奏等段落（SongFormer 模型，需要 NVIDIA CUDA 顯卡；第一次使用會下載約 2.7GB 的元件）。</p>
-            <div id="section-analysis-current-track" class="val" data-i18n="sections.noCurrentTrack">尚未載入歌曲</div>
-            <div class="section-analysis-actions">
-              <button id="section-analysis-run-btn" class="btn btn-sm btn-primary" type="button" data-i18n="sections.runButton">分析段落</button>
-              <button id="section-analysis-cancel-btn" class="btn btn-sm btn-ghost" type="button" data-i18n="common.cancel" hidden>取消</button>
-            </div>
-            <div id="section-analysis-progress" class="ai-install-progress" hidden aria-live="polite">
-              <div class="ai-install-progress-copy"><span id="section-analysis-stage" data-i18n="sections.preparing">準備中…</span><strong id="section-analysis-percent">0%</strong></div>
-              <div class="ai-install-progress-track"><span></span></div>
-            </div>
-            <p id="section-analysis-result" class="field-hint"></p>
-          </section>
-
-          <section class="card">
-            <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="18" height="4" rx="1"/><rect x="3" y="16" width="10" height="4" rx="1"/></svg><span data-i18n="sections.pairingTitle">段落搭配</span></p>
-            <p class="sub section-intro" data-i18n="sections.pairingDesc">依段落切換不同的歌詞模板，例如副歌換一個比較有存在感的版面、主歌維持安靜。</p>
-            <label class="lib-filter-toggle">
-              <input id="section-aware-enable" type="checkbox">
-              <span data-i18n="sections.enableToggle">啟用段落搭配（測試中）</span>
-            </label>
-            <p class="field-hint" id="section-test-track-note" data-i18n="sections.testTrackNote">只對已經用上方「段落分析」分析過的歌曲有作用；沒分析過的歌照常使用目前模板。</p>
-            <div id="section-template-map" class="section-map-list"></div>
-            <p class="field-hint" data-i18n="sections.viewHint">這裡不做即時預覽，效果請直接開 /display 分頁或 OBS 來源觀察。</p>
           </section>
         </div>
 
@@ -5871,8 +5833,6 @@
   <script src="/js/app-christmas-cards.js"></script>
   <script src="/js/song-key-format.js"></script>
   <script src="/js/app-song-key.js"></script>
-  <script src="/js/app-section-design.js"></script>
-  <script src="/js/section-analysis-client.js"></script>
   <script src="/js/app-lyrics-timeline.js"></script>
   <script src="/js/app-setlist-panel.js"></script>
   <script src="/js/app-toast-utils.js"></script>

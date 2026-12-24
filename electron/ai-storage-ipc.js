@@ -139,7 +139,7 @@ function createAiStorageIpc({
     if (before.digest !== after.digest) return failure('KEEP_CHANGED');
     // Artefacts without a dedicated check (unknown extra model files) count
     // as verified by presence; every known one must pass.
-    const failed = after.artefacts.filter(key => Object.hasOwn(verdicts, key) ? verdicts[key] !== true : ['ai-runtime', 'ai-runtime/practice-pitch', 'ai-models/primary', 'ai-models/webgpu', 'align-runtime', 'section-runtime'].includes(key));
+    const failed = after.artefacts.filter(key => Object.hasOwn(verdicts, key) ? verdicts[key] !== true : ['ai-runtime', 'ai-runtime/practice-pitch', 'ai-models/primary', 'ai-models/webgpu', 'align-runtime'].includes(key));
     if (failed.length) return { ...failure('VERIFY_FAILED'), items: failed };
     return { ok: true, keep: { digest: after.digest, artefacts: after.artefacts } };
   }

@@ -300,55 +300,6 @@ test('an offset the socket did not send never becomes the visible or queued adju
   }
 });
 
-test('a late section-analysis ACK cannot rewind running, failed or terminal status for the track', async () => {
-  const choose = randomFor(0x51628d85);
-  const source = section(read('public/js/section-analysis-client'), '  let currentJob =', '  async function cancelAnalysis()');
-  const phases = [
-    ['load', 'sections.stage.load', '8%'],
-    ['inference', 'sections.stage.inference', '50%'],
-    ['done', 'sections.doneCount', undefined],
-    ['cancelled', 'sections.cancelled', undefined],
-    ['error', 'sections.failedOom', undefined],
-    [null, 'sections.preparing', '2%'],
-  ];
-  for (let run = 0; run < 72; run += 1) {
-    const dom = { progress: {}, runBtn: {}, cancelBtn: {}, stage: {}, percent: {}, result: {}, trackLabel: {} };
-    const track = { id: 'song-' + run, title: 'Song' };
-    const handlers = new Map();
-    let response;
-    const label = (key, vars) => key + (vars?.count !== undefined ? ':' + vars.count : '');
-    const scope = {
-      dom, window: { VKState: { getCurrentTrack: () => track } }, t: label, performance: { now: () => 1000 },
-      setInterval: () => 1, clearInterval: noop,
-      SocketClient: { on: (event, fn) => handlers.set(event, fn) },
-      PinAuth: { fetchWithPin: () => new Promise((resolve) => { response = resolve; }) },
-    };
-    const start = runInNewContext(source + '\nrunAnalysis', scope);
-    let pending = start();
-    const event = handlers.get('sections:progress');
-    const [phase, reason, pct] = phases[run % phases.length];
-    const count = 1 + choose(90);
-    const queued = choose(2) > 0;
-    event({ trackId: 'other-song', stage: 'done', sectionCount: 5000 });
-    if (phase) event({ trackId: track.id, stage: phase, sectionCount: count, error: 'GPU_OOM' });
-    response({ ok: true, json: async () => ({ ok: true, queued }) });
-    await pending;
-    if (pct !== undefined) {
-      assert.equal(dom.progress.hidden, false);
-      assert.equal(dom.stage.textContent, !phase && queued ? 'aiJob.queued' : reason);
-      assert.equal(dom.percent.textContent, !phase && queued ? '0%' : pct);
-    } else {
-      assert.equal(dom.progress.hidden, true);
-      assert.equal(dom.result.textContent, phase === 'done' ? reason + ':' + count : reason);
-      pending = start();
-      response({ ok: false, json: async () => ({ ok: false, error: 'INPUT_UNREADABLE' }) });
-      await pending;
-      assert.equal(dom.progress.hidden, true);
-      assert.equal(dom.result.textContent, 'sections.failedInput');
-    }
-  }
-});
-
 test('large restored playlists retain full lyrics without serializing durable word arrays again', () => {
   const choose = randomFor(0xdb41b34a);
   const { MAX_PLAYLIST_SIZE } = require('../server/utils/track-schema');

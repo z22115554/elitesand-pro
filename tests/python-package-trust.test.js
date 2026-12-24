@@ -4,13 +4,11 @@ const {spawnSync}=require('node:child_process');
 const trust=require('../server/services/python-package-trust');
 function temporary(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'elitesand-python-trust-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
 
-test('all dependency locks pin versions and hashes, including MuQ and practice prerequisites',()=>{
-  for(const name of ['bootstrap','ai','section','practice-pitch']){
+test('all dependency locks pin versions and hashes, including practice prerequisites',()=>{
+  for(const name of ['bootstrap','ai','practice-pitch']){
     const lines=trust.readLock(name).toString().replace(/\\\r?\n/g,' ').split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith('#'));
     for(const line of lines){assert.match(line,/^[A-Za-z0-9_.-]+==[^\s]+\s+/);assert.match(line,/--hash=sha256:[a-f0-9]{64}/);assert.ok(!line.includes(' @ '));}
   }
-  const section=trust.readLock('section').toString();
-  for(const name of ['nnaudio','easydict','x-clip'])assert.match(section,new RegExp(`^${name}==`,'m'));
   const ai=trust.readLock('ai').toString();
   for(const name of ['librosa','resampy','scipy','torch','torchaudio','tqdm'])assert.match(ai,new RegExp(`^${name}==`,'m'));
   assert.match(ai,/^torch==2\.6\.0\+cu124 /m);
@@ -25,13 +23,11 @@ test('changed packaged locks and bootstrap wheels fail before any execution',asy
   assert.equal(executed,false);assert.deepEqual(fs.readdirSync(directory),[]);
 });
 
-test('cancellation and local source installation cannot fetch unchecked packages',async t=>{
+test('cancellation and hashed installs cannot fetch unchecked packages',async t=>{
   const directory=temporary(t),controller=new AbortController();controller.abort();let fetched=false;
   await assert.rejects(trust.bootstrapPackages(directory,async()=>{fetched=true;},async()=>{}, {abortSignal:controller.signal}),{code:'CANCELLED'});
   assert.equal(fetched,false);
-  const local=trust.installLocalArgs(path.join(directory,'MuQ'));
-  for(const flag of ['--no-index','--no-deps','--no-build-isolation','--isolated'])assert.ok(local.includes(flag));
-  for(const name of ['ai','section','practice-pitch']){
+  for(const name of ['ai','practice-pitch']){
     const args=trust.installArgs(name,directory);
     for(const flag of ['--require-hashes','--no-build-isolation','--isolated'])assert.ok(args.includes(flag));
     assert.deepEqual(fs.readFileSync(args.at(-1)),trust.readLock(name));

@@ -55,8 +55,6 @@ function snapshotEntry(trackId) {
     vocalsFile: entry.vocalsFile || null,
     instrumentalFile: entry.instrumentalFile || null,
     separationStatus: entry.separationStatus || 'none',
-    sections: Array.isArray(entry.sections) ? entry.sections : null,
-    sectionsStatus: entry.sectionsStatus || 'none',
     lyricsDurationVerified: typeof entry.lyricsDurationVerified === 'boolean' ? entry.lyricsDurationVerified : null,
   };
 }
@@ -69,14 +67,13 @@ function fileExists(name, exists) {
  * 依舊紀錄＋長度比對結果，決定衍生資料怎麼處理。純函式，方便測試。
  * - 人聲分離（vocalsFile/instrumentalFile）：兩個檔都還在、而且長度沒變 → 保留；
  *   否則清掉並回到「未分離」，讓使用者重做（長度變了的 stem 跟新音檔對不上）。
- * - 段落分析（sections）：長度沒變 → 保留；變了 → 回到「未分析」。
  * - 歌詞時長驗證：長度變了 → false（面板顯示「時長未驗證」），沒變 → 沿用舊值。
  * - 練唱音高線、波形：不在紀錄裡，分別用人聲檔指紋與音檔 size/mtime 自動失效，不必處理。
  */
 function restoreDerivedPatch(previous, duration, { exists = libraryStore.audioExists } = {}) {
   const prev = previous || {};
   const patch = {};
-  const effects = { separation: 'none', sections: 'none', staleStems: [] };
+  const effects = { separation: 'none', staleStems: [] };
   const hadStems = !!(prev.vocalsFile || prev.instrumentalFile || prev.separationStatus === 'done');
   if (prev.separationStatus === 'processing') {
     effects.separation = 'processing';
@@ -88,16 +85,6 @@ function restoreDerivedPatch(previous, duration, { exists = libraryStore.audioEx
       effects.separation = 'reset';
       effects.staleStems = [prev.vocalsFile, prev.instrumentalFile].filter((name) => fileExists(name, exists));
       Object.assign(patch, { vocalsFile: null, instrumentalFile: null, separationStatus: 'none' });
-    }
-  }
-  const hadSections = (Array.isArray(prev.sections) && prev.sections.length > 0) || prev.sectionsStatus === 'done';
-  if (prev.sectionsStatus === 'processing') effects.sections = 'processing';
-  else if (hadSections) {
-    if (duration.mismatch) {
-      effects.sections = 'reset';
-      Object.assign(patch, { sections: null, sectionsStatus: 'none' });
-    } else {
-      effects.sections = 'kept';
     }
   }
   if (duration.mismatch) patch.lyricsDurationVerified = false;
@@ -137,17 +124,11 @@ function applyRestoredAudio(trackId, { filename, duration = 0, loudnessLufs, pre
   if (typeof filename !== 'string' || !filename || path.basename(filename) !== filename) throw new Error('音檔名稱無效');
   const prev = previous || snapshotEntry(id) || {};
   const durationCheck = compareDuration(prev.duration, duration);
-  const retiredSections = current.sectionsStatus === 'processing' && current.filename && current.filename !== filename
-    && libraryStore.audioExists(filename)
-    && require('./section-analysis-jobs').retireReplacedInput(id, path.join(downloadsDir, current.filename));
-  const sectionStatus = Array.isArray(current.sections) && current.sections.length ? 'done' : 'none';
-  const deriveFrom = retiredSections ? { ...prev, sections: current.sections, sectionsStatus: sectionStatus } : prev;
-  const { patch: derived, effects } = restoreDerivedPatch(deriveFrom, durationCheck);
+  const { patch: derived, effects } = restoreDerivedPatch(prev, durationCheck);
   const patch = {
     filename,
     duration: durationCheck.current > 0 ? durationCheck.current : (prev.duration || 0),
     ...(typeof loudnessLufs === 'number' && Number.isFinite(loudnessLufs) ? { loudnessLufs } : {}),
-    ...(retiredSections ? { sectionsStatus: sectionStatus } : {}),
     ...derived,
   };
   libraryStore.updateMeta(id, patch);
@@ -184,7 +165,6 @@ function applyRestoredAudio(trackId, { filename, duration = 0, loudnessLufs, pre
     previousDuration: durationCheck.previous,
     newDuration: durationCheck.current,
     separation: effects.separation,
-    sections: effects.sections,
     playlistRows,
   };
   if (deps) {

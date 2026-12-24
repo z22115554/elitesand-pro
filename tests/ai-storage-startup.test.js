@@ -179,7 +179,7 @@ test('startup texts: five languages, the approved zh-TW wording, no product name
   assert.equal(createCatalog('ja-JP').t('later'), '後で');
   assert.equal(createCatalog('zh-Hans-CN').t('later'), '稍后再说');
   assert.equal(createCatalog('fr').t('later'), 'Later');
-  assert.equal(createCatalog('en').question({ action: 'remove', group: 'section' }).message, 'Remove the "Song section analysis" components now?');
+  assert.equal(createCatalog('en').question({ action: 'remove', group: 'section' }).message, 'Remove the "Song section analysis (retired)" components now?');
 });
 
 test('progress window: escaped, self-contained, named steps and components', () => {

@@ -38,11 +38,11 @@ function setup() {
     StylePresets: { init() {}, getParams: () => ({ animation: { lineRemove: {} } }) },
     gsap: { set() {}, killTweensOf() {}, fromTo() {}, to() {} },
     SocketClient: { on: (event, handler) => handlers.set(event, handler) },
-    currentTrackData: null, sectionAwareLastApplied: null, obsProgressFill,
+    currentTrackData: null, obsProgressFill,
     previewSampleActive: false, isControllerPlaying: false, audioDuration: 0,
     currentOffsetMs: 0, syncTimeMs: 0, lastSyncTimestamp: 0,
     displayPositionKnown: false, savedMetadata: null,
-    syncTrackMetaDataset(meta) { context.savedMetadata=meta; }, hideMetronome() {}, applySectionAwareTemplate() {},
+    syncTrackMetaDataset(meta) { context.savedMetadata=meta; }, hideMetronome() {},
   });
   context.window = context;
   vm.runInContext(read('shared-utils.js'), context);

@@ -240,12 +240,12 @@ function seedKeep(extra = {}) {
     filename: 'keep-old.mp3', duration: 200, lyrics: '[00:01.00]自己寫的第一句', lyricsType: 'lrc', lyricsSource: 'manual',
     parsedLyrics: [{ time: 1000, text: '自己寫的第一句' }], lrcOffset: 300, pitchShift: 2, playbackRate: 1.1,
     vocalsFile: 'keep_vocals.mp3', instrumentalFile: 'keep_inst.mp3', separationStatus: 'done',
-    sections: [{ start: 0, end: 30, label: 'intro' }], sectionsStatus: 'done', lyricsDurationVerified: true, ...extra,
+    lyricsDurationVerified: true, ...extra,
   });
   libraryStore.updateMeta('keep-1', { playCount: 7 });
 }
 
-test('重新下載成功：掛回同一筆，歌詞／偏移／變調／播放次數都保留；長度相同時分離與段落也保留', () => {
+test('重新下載成功：掛回同一筆，歌詞／偏移／變調／播放次數都保留；長度相同時分離也保留', () => {
   const fake = wireFake();
   seedKeep();
   touch('keep_vocals.mp3'); touch('keep_inst.mp3'); touch('keep-new.mp3');
@@ -261,7 +261,6 @@ test('重新下載成功：掛回同一筆，歌詞／偏移／變調／播放�
   assert.equal(entry.loudnessLufs, -11);
   assert.equal(entry.separationStatus, 'done');
   assert.equal(entry.vocalsFile, 'keep_vocals.mp3');
-  assert.equal(entry.sectionsStatus, 'done');
   assert.equal(entry.lyricsDurationVerified, true);
   assert.equal(result.durationMismatch, false);
   assert.equal(result.separation, 'kept');
@@ -277,7 +276,7 @@ test('重新下載成功：掛回同一筆，歌詞／偏移／變調／播放�
   assert.equal(libraryStore.audioStatus(entry).audioMissing, false);
 });
 
-test('長度差超過 2 秒：照樣掛回，但標「時長未驗證」、取消已對時、分離與段落要重做（失效的分離檔刪掉）', () => {
+test('長度差超過 2 秒：照樣掛回，但標「時長未驗證」、取消已對時、分離要重做（失效的分離檔刪掉）', () => {
   const fake = wireFake();
   seedKeep({ filename: 'keep-old.mp3' });
   touch('keep_vocals.mp3'); touch('keep_inst.mp3'); touch('keep-cut.mp3');
@@ -286,12 +285,10 @@ test('長度差超過 2 秒：照樣掛回，但標「時長未驗證」、取�
   assert.equal(result.previousDuration, 200);
   assert.equal(result.newDuration, 215);
   assert.equal(result.separation, 'reset');
-  assert.equal(result.sections, 'reset');
   const entry = libraryStore.getEntry('keep-1');
   assert.equal(entry.lyricsDurationVerified, false);
   assert.equal(entry.separationStatus, 'none');
   assert.equal(entry.vocalsFile, null);
-  assert.equal(entry.sections, null);
   assert.equal(entry.duration, 215);
   assert.equal(entry.lyrics, '[00:01.00]自己寫的第一句', '歌詞本身不動，只提示可能對不上');
   assert.equal(fs.existsSync(path.join(DL, 'keep_vocals.mp3')), false, '對不上的人聲檔不留著誤導');
@@ -308,13 +305,11 @@ test('衍生資料一致性：長度相同但分離檔其實不在了 → 不能
   remove('keep_vocals.mp3'); remove('keep_inst.mp3'); touch('keep-again.mp3');
   const result = audioRestore.applyRestoredAudio('keep-1', { filename: 'keep-again.mp3', duration: 200 });
   assert.equal(result.separation, 'reset');
-  assert.equal(result.sections, 'kept');
   const entry = libraryStore.getEntry('keep-1');
   assert.equal(entry.separationStatus, 'none');
   assert.equal(entry.instrumentalFile, null);
-  assert.equal(entry.sectionsStatus, 'done');
   // 純函式：處理中的工作不動
-  const { patch, effects } = audioRestore.restoreDerivedPatch({ separationStatus: 'processing', sectionsStatus: 'processing' }, { mismatch: true }, { exists: () => false });
+  const { patch, effects } = audioRestore.restoreDerivedPatch({ separationStatus: 'processing' }, { mismatch: true }, { exists: () => false });
   assert.equal(effects.separation, 'processing');
   assert.equal(Object.hasOwn(patch, 'separationStatus'), false);
 });

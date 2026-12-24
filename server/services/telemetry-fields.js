@@ -53,7 +53,7 @@ function featuresSince240() {
     'custom_template_import', // 匯入客製歌詞模板：安裝成功
     'dual_audio',          // 雙路音訊輸出：以雙路路由開始播一首歌
     'practice',            // 練唱：完成或停止一次練唱（任何長度、任何來源）
-    'section_analysis',    // 歌曲段落分析：分析工作已啟動
+    'section_analysis',    // 已收掉（2026-12-24）：新版不再送；舊版仍會送，白名單不可刪，否則舊版整包統計被拒收
     'auto_sync',           // 自動對時：對一首有人聲檔的歌執行自動對時
     'precise_sync',        // 精準對時：自動對時時真的用到逐句對齊模型
     'prompter',            // 跟唱視圖：跟唱頁連上

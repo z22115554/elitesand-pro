@@ -665,7 +665,6 @@ test('伺服器端的功能記錄點都只送固定名字、都包在不會往�
   const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
   const checks = [
     ['server/routes/api/custom-templates.js', "recordFeature('custom_template_import')"],
-    ['server/routes/api/separation.js', "recordFeature('section_analysis')"],
     ['server/routes/handlers/lyrics.js', "recordFeature('auto_sync')"],
     ['server/services/align-model-jobs.js', "recordFeature('precise_sync')"],
     ['server/routes/handlers/bgm.js', "recordFeature('bgm')"],

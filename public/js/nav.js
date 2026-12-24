@@ -29,7 +29,6 @@
     practice: 'nav.practice',
     'practice-cards': 'nav.practice',
     library: 'nav.songLibrary',
-    sections: 'nav.songLibrary',
     settings: 'nav.output',
     setlist: 'nav.output',
     'overlay-show': 'nav.output',

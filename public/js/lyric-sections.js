@@ -1,8 +1,8 @@
 /**
  * Elitesand Pro 歌詞段落推估（LyricSections）
  *
- * 沒有段落分析（track.sections）的歌，只靠歌詞文字與每句時間猜出主歌／副歌／橋段，
- * 輸出跟段落分析一樣的形狀，讓文字PV 的安靜／蓄力／高潮照段落變化。不用 AI、不聽音檔。
+ * 只靠歌詞文字與每句時間猜出主歌／副歌／橋段，
+ * 讓文字PV 的安靜／蓄力／高潮照段落變化。不用 AI、不聽音檔。
  *
  *   LyricSections.infer(lines, options?) →
  *     { sections: [{ start, end, label }] | null,   // 秒；信心不夠時是 null（照舊：整首一個段落）
