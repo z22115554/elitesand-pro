@@ -154,6 +154,8 @@ function initTimeline(){
    if(locate)center(audio.currentTime);
    updateSelection();invalidate()
  }
+ // Picking a shot on a content row is an editor selection, not a hosted transport gesture.
+ function selectContent(i,t){selectShot(i,window.StageHost?.active?null:t)}
  function step(d){
    const i=clamp(index+d,0,plan.length-1);
    locateTime(plan[i].start,true)
@@ -516,7 +518,7 @@ function initTimeline(){
      action={type:'tap',value:t};
    }else{
      action={type:'seek'};
-     selectShot(atShot(t),t);
+     selectContent(atShot(t),t);
      scroll.focus({preventScroll:true})
    }
    sheet.setPointerCapture(e.pointerId)
@@ -530,7 +532,7 @@ function initTimeline(){
    if(a.type==='tap')return;
    if(a.type==='seek'){
      const t=timeAt(e);
-     if(atShot(t)!==index)selectShot(atShot(t),t);else seek(t);
+     if(atShot(t)!==index)selectContent(atShot(t),t);else if(!window.StageHost?.active)seek(t);
      return
    }
    if(Math.abs(e.clientX-a.x)<2&&!a.moved)return;
@@ -549,8 +551,8 @@ function initTimeline(){
    guide.hidden=true;action=null;
    if(!a||!commit||a.type==='seek')return;
    if(a.type==='scrub'){locateTime(a.value);return}
-   if(a.type==='tap'){selectShot(atShot(a.value),a.value);return}
-   if(!a.moved){selectShot(a.i,a.value);return}
+   if(a.type==='tap'){selectContent(atShot(a.value),a.value);return}
+   if(!a.moved){selectContent(a.i,a.value);return}
    if(a.type==='cut'){
      update(()=>{
        const cue=cues[a.i];cue[0]=a.value;

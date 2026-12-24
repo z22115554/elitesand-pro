@@ -276,6 +276,53 @@ test('Saved preferences and authorization never grant permission to change VTS. 
     c.close();await wait();assert.equal(c.counts().resets,1);
   }
 });
+test('Hosted timeline content picks keep the manual program; only explicit navigation seeks',()=>{
+  const timeline=read('live-stage/timeline.js'),director=read('live-stage/director.js'),hostClient=read('live-stage/integrations/host/client.js');
+  const part=(src,a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+  function setup(hosted){
+    const bus={mode:'manual',locked:true,frozen:true,key:true,level:.5,direction:-1},calls=[],resets=[],selected=[];
+    const window=hosted?{StageHost:{active:true}}:{},nop=()=>{},scroll={focus:nop,clientWidth:100};
+    const sheet={getBoundingClientRect:()=>({left:0}),clientWidth:300,setPointerCapture:nop,hasPointerCapture:()=>true};
+    const ctx={bus,window,EventTarget:class {},performance:{now:()=>1000},FlyDesk:{reset:nop},
+      cancelDispatch:nop,dispatch:{},busRig:new Map(),resetManualLayers:()=>resets.push('layers'),follow:nop,
+      setMacro:nop,liveLook:false,invalidate:nop,sheet,scroll,pps:1,panel:{},
+      plan:[{start:0,end:20,length:1},{start:20,end:40,length:1},{start:40,end:60,length:1}],
+      duration:60,clamp:(n,a,b)=>Math.max(a,Math.min(b,n)),atShot:t=>t>=40?2:t>=20?1:0,
+      guide:{hidden:true,style:{},classList:{toggle:nop},dataset:{}},pct:n=>100*n+'%',ss:String,
+      round:n=>Math.round(n*1000)/1000,deskHasSong:()=>true,deskSending:false,deskCommand:(...v)=>calls.push(v),
+      onSelection:i=>selected.push(i)};
+    const facade=hosted?part(hostClient,'  const audio = new EventTarget();','  function pause()')+'\nclock.time=3;clock.duration=60;':'';
+    if(!hosted)ctx.audio={currentTime:3};
+    const api=vm.runInNewContext(facade+part(director,'function release(){','function setManualLevel')+
+      '\nlet index=0,action=null;const shot=()=>plan[index],updateSelection=()=>onSelection(index);'+
+      part(timeline,' function seek(t){',' function capture(){')+
+      part(timeline,' function timeAt(e){',' sheet.ondblclick')+
+      part(timeline,' panel.onkeydown=e=>{'," on('timeline',")+ '\n;({sheet,panel,getTime:()=>audio.currentTime})',ctx);
+    function click(x,type='mouse',row='content',extra={},end=x){
+      const evt=pos=>({button:0,pointerType:type,pointerId:1,clientX:pos,target:{dataset:extra,
+        closest:s=>s.includes('[data-track="'+row+'"]')},altKey:false});
+      api.sheet.onpointerdown(evt(x));
+      if(end!==x)api.sheet.onpointermove(evt(end));
+      api.sheet.onpointerup();
+    }
+    return {bus,calls,resets,selected,api,click};
+  }
+  const a=setup(true);
+  a.click(24);a.click(27,'mouse','content',{},31);a.click(25,'mouse','content',{},45);
+  a.click(5,'touch');a.click(20,'mouse','content',{cut:'1'});a.click(39,'mouse','content',{fade:'1'});
+  assert.deepEqual(a.selected,[1,1,1,2,0,1,1]);assert.deepEqual(a.calls,[]);assert.deepEqual(a.resets,[]);
+  assert.equal(a.api.getTime(),3);assert.equal(a.bus.mode,'manual');assert.equal(a.bus.locked,true);
+  assert.equal(a.bus.frozen,true);assert.equal(a.bus.key,true);assert.equal(a.bus.level,.5);
+  for(const row of ['ruler','wave']){
+    const b=setup(true);b.click(6,'mouse',row,{},26);
+    assert.deepEqual(b.calls,[['seek',26]]);assert.deepEqual(b.selected,[1]);assert.equal(b.api.getTime(),3);
+  }
+  const k=setup(true);k.api.panel.onkeydown({target:{matches:()=>false},shiftKey:true,code:'ArrowRight',preventDefault(){}});
+  assert.deepEqual(k.calls,[['seek',20]]);assert.deepEqual(k.selected,[1]);
+  const b=setup(false);b.click(24);assert.equal(b.api.getTime(),24);assert.equal(b.bus.mode,'auto');
+  b.click(27,'mouse','content',{},31);assert.equal(b.api.getTime(),31);b.click(6,'touch');assert.equal(b.api.getTime(),6);
+  assert.deepEqual(b.calls,[]);
+});
 test('Opening and closing with a prior backup never moves the model; explicit restore is always accessible',async()=>{
   const c=await controller({backup:true});
   assert.equal((await c.state()).vts.canRestore,true);
