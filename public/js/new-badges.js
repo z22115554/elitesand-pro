@@ -1,6 +1,7 @@
 /**
  * 新功能的 NEW 標記（2026-10-28 使用者要求：新功能都要標 NEW，讓使用者知道更新了什麼）
  *
+ * 範圍（2026-12-24）：跟上一個正式版比。整個功能還沒發布過就只標總入口，裡面的項目不另外標。
  * 用法：在元素加 data-new-feature="<功能代號>"，並在下面 FEATURES 登記上線日期。
  * - 標記是紅色小圓點（2026-12-07 擁有者：NEW 一律改成圓點，而且不能把旁邊的東西擠開）。
  *   一律放進元素最後面：按鈕、分頁這類方塊疊在右上角、不佔版面（panel.css），文字標籤則緊跟在字後面。
@@ -21,28 +22,7 @@
     'live-stage': '2026-12-22',
     'mini-player-volume': '2026-12-17',
     'practice-cards': '2026-12-16',
-    'practice-card-vault': '2026-12-21',
-    'practice-card-inventory': '2026-12-21',
-    'practice-card-report': '2026-12-21',
-    'practice-card-pool': '2026-12-20',
-    'practice-card-autograph': '2026-12-17',
-    'practice-card-shows': '2026-12-16',
-    'practice-drop-manager': '2026-12-16',
-    'practice-card-drop': '2026-12-16',
     'vocal-desk': '2026-12-16',
-    'vocal-exclusive': '2026-12-17',
-    'vocal-loop': '2026-12-21',
-    'vocal-obs-guide': '2026-12-17',
-    'vocal-obs-install': '2026-12-17',
-    'vocal-obs-setup': '2026-12-17',
-    'vocal-preflight': '2026-12-17',
-    'vocal-auto': '2026-12-21',
-    'vocal-routing': '2026-12-21',
-    'vocal-switch': '2026-12-21',
-    'vocal-signal': '2026-12-21',
-    'vocal-studio': '2026-12-21',
-    'vocal-song': '2026-12-21',
-    'vocal-take': '2026-12-21',
     'youtube-account-backup': '2026-12-10', // 直播匯入單次帳號備援
     'setlist-previews': '2026-12-12', // 歌單版型選擇器的靜態預覽縮圖與「預覽縮圖」開關
     'setlist-single-mode': '2026-12-12', // 歌單畫面所有一般模板的「顯示模式：完整清單／單曲」與切歌轉場

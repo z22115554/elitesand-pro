@@ -960,7 +960,7 @@
               <summary data-i18n="home.tab.audio">音訊</summary>
               <div id="vocal-live" data-i18n-skip class="vx-row" hidden>
                 <button hidden id="vocal-open" class="btn btn-sm" type="button" data-new-feature="vocal-desk">人聲混音</button>
-                <label id="vx-quick-label" class="vx-pick" data-new-feature="vocal-switch" hidden>
+                <label id="vx-quick-label" class="vx-pick" hidden>
                   <span data-i18n="vocal.ui.voice">人聲</span>
                   <select id="vx-quick-role" aria-label="快速切換人聲" data-i18n-aria-label="vocal.ui.quickRole">
                     <option value="global" data-i18n="vocal.ui.global">使用全域</option><option value="auto" data-i18n="vocal.ui.auto">跟隨歌曲</option>
@@ -1389,7 +1389,7 @@
                 <button type="button" role="tab" data-pc-page="catalog" aria-selected="false" data-i18n="practice.cards.navCatalog">系列圖鑑</button>
                 <button type="button" role="tab" data-pc-page="history" aria-selected="false" data-i18n="practice.cards.navHistory">演唱紀錄</button>
                 <button type="button" role="tab" data-pc-page="profiles" aria-selected="false" data-i18n="practice.cards.navProfiles">形象與系列</button>
-                <button type="button" role="tab" data-pc-page="artpool" aria-selected="false" data-new-feature="practice-card-pool" data-i18n="practice.cards.art.title">立繪卡池</button>
+                <button type="button" role="tab" data-pc-page="artpool" aria-selected="false" data-i18n="practice.cards.art.title">立繪卡池</button>
                 <button type="button" role="tab" data-pc-page="demo" aria-selected="false" data-i18n="practice.cards.navDemo">試抽</button>
                 <button type="button" role="tab" data-pc-page="layout" aria-selected="false" data-i18n="practice.cards.navLayout">OBS 排版</button>
               </div>
@@ -5583,15 +5583,15 @@
         <div class="vx-tabs" id="vx-modes" role="group" aria-label="操作模式" data-i18n-aria-label="vocal.ui.mode">
           <button type="button" id="vx-mode-quick" data-i18n="vocal.ui.quick">快速</button>
           <button type="button" id="vx-mode-simple" data-i18n="vocal.ui.simple">簡易</button>
-          <button type="button" id="vx-mode-pro" data-new-feature="vocal-studio" data-i18n="vocal.ui.pro">專業</button>
+          <button type="button" id="vx-mode-pro" data-i18n="vocal.ui.pro">專業</button>
         </div>
         <span id="vx-shortcuts" class="sub"></span>
       </div>
       <div id="vx-routing" role="group" aria-label="講話與唱歌音色" data-i18n-aria-label="vocal.ui.roles">
-        <label class="vx-pick" for="vx-talk"><span data-new-feature="vocal-routing" data-i18n="vocal.ui.talk">講話時</span><select id="vx-talk"></select></label>
+        <label class="vx-pick" for="vx-talk"><span data-i18n="vocal.ui.talk">講話時</span><select id="vx-talk"></select></label>
         <label class="vx-pick" for="vx-sing"><span data-i18n="vocal.ui.sing">唱歌時</span><select id="vx-sing"></select></label>
         <div class="vx-row">
-          <label class="vx-switch" data-new-feature="vocal-auto"><input type="checkbox" id="vx-auto"><span data-i18n="vocal.ui.switch">自動切換</span></label>
+          <label class="vx-switch"><input type="checkbox" id="vx-auto"><span data-i18n="vocal.ui.switch">自動切換</span></label>
           <select id="vx-role" aria-label="演唱與講話切換" data-i18n-aria-label="vocal.ui.change" hidden>
             <option value="auto" data-i18n="vocal.ui.auto">跟隨歌曲</option><option value="talk" data-i18n="vocal.ui.talkOnly">固定講話</option><option value="sing" data-i18n="vocal.ui.singOnly">固定演唱</option>
           </select>
@@ -5614,7 +5614,7 @@
             <button class="btn btn-sm btn-ghost" id="vx-export" data-i18n="vocal.ui.export">匯出</button>
           </div>
           <div id="vx-song" class="vx-divider">
-            <h3 data-new-feature="vocal-song" data-i18n="vocal.ui.song">單曲音色</h3>
+            <h3 data-i18n="vocal.ui.song">單曲音色</h3>
             <p id="vx-song-name" class="sub"></p>
             <label hidden id="vx-song-source" class="vx-pick"><span data-i18n="vocal.ui.apply">套用</span><select id="vx-song-pick" aria-label="單曲要使用的音色" data-i18n-aria-label="vocal.ui.songTone"></select></label>
             <p id="vx-song-hint" class="sub" hidden></p>
@@ -5676,13 +5676,13 @@
               <label id="vx-playback" hidden><span data-i18n="vocal.ui.out">試聽輸出</span><select id="vx-preview-out" aria-label="試聽輸出" data-i18n-aria-label="vocal.ui.out"></select></label>
             </div>
             <div class="vx-row" id="vx-ab">
-              <button type="button" class="btn btn-sm" id="vx-take" aria-describedby="vx-take-note" data-new-feature="vocal-take">錄音試聽 5 秒</button>
+              <button type="button" class="btn btn-sm" id="vx-take" aria-describedby="vx-take-note">錄音試聽 5 秒</button>
               <button type="button" class="btn btn-sm btn-ghost" id="vx-play-raw" data-i18n="vocal.ui.dry">原音</button>
               <button type="button" class="btn btn-sm btn-ghost" id="vx-play-live" data-i18n="vocal.ui.live">目前音色</button>
               <button type="button" class="btn btn-sm btn-ghost" id="vx-play-trial" hidden data-i18n="vocal.ui.trial">試調音色</button>
               <button type="button" class="btn btn-sm btn-ghost" id="vx-play-a" data-i18n="vocal.ui.slotA">音色 A</button>
               <button type="button" class="btn btn-sm btn-ghost" id="vx-play-b" data-i18n="vocal.ui.slotB">音色 B</button>
-              <label class="vx-switch" id="vx-loop-label" hidden data-new-feature="vocal-loop"><input type="checkbox" id="vx-loop"><span data-i18n="vocal.ui.loop">循環播放</span></label>
+              <label class="vx-switch" id="vx-loop-label" hidden><input type="checkbox" id="vx-loop"><span data-i18n="vocal.ui.loop">循環播放</span></label>
               <button type="button" class="btn btn-sm btn-ghost" id="vx-clear" hidden data-i18n="vocal.ui.clear">清除</button>
               <span class="sub" id="vx-take-note" role="status"></span>
             </div>
@@ -5703,7 +5703,7 @@
             <div class="vx-row"><select id="vx-out" aria-label="耳機輸出" data-i18n-aria-label="vocal.ui.phones"></select><button class="btn btn-sm" id="vx-listen">開啟監聽</button></div>
             <div class="vx-row vx-edge vx-exclusive-choice">
               <span class="sub" id="vx-exclusive-hint">請先戴好耳機，避免回授。</span>
-              <button type="button" class="btn btn-sm" id="vx-exclusive" aria-describedby="vx-exclusive-note" aria-haspopup="dialog" data-new-feature="vocal-exclusive" data-i18n="vocal.ui.exclusive">獨佔低延遲監聽</button>
+              <button type="button" class="btn btn-sm" id="vx-exclusive" aria-describedby="vx-exclusive-note" aria-haspopup="dialog" data-i18n="vocal.ui.exclusive">獨佔低延遲監聽</button>
             </div>
             <p class="sub" id="vx-exclusive-note" data-i18n="vocal.ui.exclusiveNote">獨佔時，其他程式在這副耳機上會暫時無聲，只能聽到聲嶼的音樂和監聽人聲。建議必要時再開啟。</p>
             <p class="sub" id="vx-latency" hidden title="依引擎緩衝和驅動回報的週期估算，實際聽到的延遲可能不同。" data-i18n-title="vocal.ui.latency"></p>
@@ -5714,7 +5714,7 @@
     </div>
     <footer class="vx-row vx-edge">
       <span id="vx-notice" role="status"></span>
-      <button type="button" class="btn btn-sm" id="vx-how" aria-haspopup="dialog" data-new-feature="vocal-preflight" data-i18n="vocal.ui.check">開播檢查</button>
+      <button type="button" class="btn btn-sm" id="vx-how" aria-haspopup="dialog" data-i18n="vocal.ui.check">開播檢查</button>
       <button id="vx-arm" class="btn btn-primary">送到 OBS</button>
     </footer>
   </dialog>
@@ -5729,7 +5729,7 @@
         <button type="button" class="btn btn-ghost btn-sm" id="vx-recheck" data-i18n="vocal.ui.recheck">重新檢查</button>
       </div>
       <dl id="vx-signal" aria-label="目前訊號" data-i18n-aria-label="vocal.ui.signal">
-        <div><dt data-new-feature="vocal-signal" data-i18n="vocal.ui.engine">目前引擎</dt><dd id="vx-signal-engine"></dd></div>
+        <div><dt data-i18n="vocal.ui.engine">目前引擎</dt><dd id="vx-signal-engine"></dd></div>
         <div><dt data-i18n="vocal.ui.plugin">OBS 外掛</dt><dd id="vx-signal-plugin"></dd></div>
       </dl>
       <dl id="vx-checks">
@@ -5764,20 +5764,20 @@
         </div>
         <p class="sub" id="vx-guide-route"></p>
         <div class="vx-row" id="vx-plugin-row">
-          <button class="btn btn-sm btn-primary" id="vx-install-obs" type="button" aria-describedby="vx-kit-note" data-new-feature="vocal-obs-install" hidden><span id="vx-install-label">安裝 OBS 外掛</span></button>
+          <button class="btn btn-sm btn-primary" id="vx-install-obs" type="button" aria-describedby="vx-kit-note" hidden><span id="vx-install-label">安裝 OBS 外掛</span></button>
           <span class="sub" id="vx-kit-note" role="status"></span>
         </div>
         <div id="vx-wiring" hidden>
           <p id="vx-target" class="sub"></p>
           <div class="vx-row">
             <select id="vx-spare" aria-label="獨佔模式的備援麥克風" data-i18n-aria-label="vocal.ui.spare" hidden></select>
-            <button class="btn btn-sm btn-primary" id="vx-wire" type="button" data-new-feature="vocal-obs-setup" aria-describedby="vx-target vx-wire-note"><span id="vx-wire-label">設定來源與備援</span></button>
+            <button class="btn btn-sm btn-primary" id="vx-wire" type="button" aria-describedby="vx-target vx-wire-note"><span id="vx-wire-label">設定來源與備援</span></button>
           </div>
           <p id="vx-wire-note" role="status"></p>
         </div>
       </section>
       <details id="vx-manual">
-        <summary data-new-feature="vocal-obs-guide" data-i18n="vocal.ui.manual">OBS 接線教學與手動安裝</summary>
+        <summary data-i18n="vocal.ui.manual">OBS 接線教學與手動安裝</summary>
         <p data-i18n="vocal.ui.source">在 OBS 直播場景按「來源」下方的 ＋，選「聲嶼人聲（處理後，含自動備援）」。</p>
         <p><span data-i18n="vocal.ui.cmd1">關閉 OBS 後執行</span> <code>install-plugin.cmd</code><span data-i18n="vocal.ui.cmd2">。可攜版請用安裝腳本的</span> <code>-PortableObs</code> <span data-i18n="vocal.ui.cmd3">指定 OBS 資料夾。若曾停用外掛，請在 OBS「工具 → 外掛管理員」啟用 Elitesand Vocal Bridge。</span></p>
         <button class="btn btn-sm" id="vx-install" type="button" hidden data-i18n="vocal.ui.show">顯示安裝檔</button>

@@ -501,7 +501,6 @@
       const report = makeBtn(t('report.title'), () => window.PracticeCardReport.open(
         { content, login, call, rpc, t, el, makeBtn, localTimeInput, start:data.streamStart,
           back:() => renderManager(identity,login,data) }));
-      report.dataset.newFeature = 'practice-card-report';
       controls.append(report);
       content.replaceChildren(identity, totals, controls);
       if (data.paused) content.append(el('strong','',t('drops.paused')));
@@ -718,9 +717,7 @@
         if (visible && !drop && anchor) {
           drop = makeBtn(t('drop'), () => manageDrop(theatreRecord.official), 'btn btn-sm btn-ghost');
           drop.id = 'pc-theatre-drop';
-          drop.dataset.newFeature = 'practice-card-drop';
           anchor.before(drop);
-          window.NewBadges?.scan?.();
         }
         if (drop) { drop.hidden = !visible; }
         if (mode === 'focus') ui('theatre-flip')?.focus?.({ preventScroll: true });
@@ -848,10 +845,8 @@
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', 'false');
     tab.dataset.pcPage = 'shows';
-    tab.dataset.newFeature = 'practice-card-shows';
     ui('view-tabs').classList.add('wrap');
     ui('view-tabs').append(tab);
-    window.NewBadges?.scan?.();
   }
 
   function acceptShows(state) {
@@ -1132,7 +1127,6 @@
     ], filters.order, (val) => { filters.order = val; paintList(); });
 
     const manager = makeBtn(t('drops.manage'), () => manageDrop(null, true));
-    manager.dataset.newFeature = 'practice-drop-manager';
     const bestBtn = makeBtn(t('bestPerDesign'), () => {
       filters.best = !filters.best;
       bestBtn.setAttribute('aria-pressed', filters.best ? 'true' : 'false');
@@ -1150,7 +1144,6 @@
       ),
       el('div', 'pc-controls-row', ...(h.opened.length ? [search, gradeSel, sortSel, bestBtn] : []), manager, window.PracticeCardVault?.button()),
     ));
-    window.NewBadges?.scan?.();
 
     if (!h.opened.length) {
       root.appendChild(el('div', 'pc-empty',
@@ -1434,7 +1427,6 @@
     const clear = el('button', 'btn btn-sm btn-ghost', t('clearInk'));
     undo.type = clear.type = 'button';
     const summary = el('summary', '', t('autograph'));
-    summary.dataset.newFeature = 'practice-card-autograph';
     const panel = el('details', 'pc-autograph', summary, pad,
       el('div', 'pc-controls-row', undo, clear, el('span', 'pc-card-sub', t('inkPublic'))));
     function refresh() {
@@ -1800,7 +1792,6 @@
     );
 
     root.appendChild(el('div', 'pc-profiles-layout', previewCard, formCard));
-    window.NewBadges?.scan?.();
 
     // 下方：發卡系列與期間限定卡片
     const cfg = state.settings;

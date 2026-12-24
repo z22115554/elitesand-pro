@@ -455,7 +455,6 @@
       trial, notes, el('div', 'pc-art-actions', actions, confirm));
     const query = saved && draft.id && !conflicted ? makeBtn(tr('inventory'),loadInventory) : null;
     if (query) {
-      query.dataset.newFeature = 'practice-card-inventory';
       trial.before(inventoryNotice);
     }
     const header = el('div','pc-section-head', el('div','pc-section-title-group',el('h3','pc-section-title',tr('title')),activity),

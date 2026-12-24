@@ -192,7 +192,6 @@
   }
   function button() {
     const b = btn('title',open,'pc-vault-entry');
-    b.dataset.newFeature = 'practice-card-vault';
     return b;
   }
   function mount() {
