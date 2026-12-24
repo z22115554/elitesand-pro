@@ -31,6 +31,7 @@
   let pendingEarned = null;
   let summaryId = 0;
   let stateId = 0;
+  let confirmedStateId = 0;
   let enginePromise = null;
 
   // 各頁籤介面狀態
@@ -290,7 +291,7 @@
     const id = ++stateId;
     if (!SocketClient.connected()) return null;
     const data = await rpc('state');
-    if (id !== stateId) return null;
+    if (id !== stateId || !SocketClient.connected()) return null;
     // Cards are immutable once opened. A settings broadcast must not reset the
     // user's search, loaded batches, or focus just to refresh the top bar.
     listChanged ||= !fullState || fullState.records.length !== data.records.length ||
@@ -298,10 +299,11 @@
       fullState.settings.singer !== data.settings.singer ||
       (activePage === 'packs' && fullState.settings.enabled !== data.settings.enabled);
     fullState = data;
+    confirmedStateId = id;
     updateSummaryUI(data);
     if (theatreOpen && nextPack) updateNextPack();
     if (rerender && viewActive && !theatreOpen) {
-      if (listChanged && ['collection', 'packs', 'catalog', 'history'].includes(activePage)) renderActivePage();
+      if (canRecoverOfflinePage() || (listChanged && ['collection', 'packs', 'catalog', 'history'].includes(activePage))) renderActivePage();
     }
     return data;
   }
@@ -666,7 +668,7 @@
     // Only the demo shares its live preview renderer with the reveal stage.
     const focus = returnFocus;
     returnFocus = null;
-    if (viewActive && (activePage === 'demo' ||
+    if (viewActive && (canRecoverOfflinePage() || activePage === 'demo' ||
         (listChanged && ['packs', 'collection', 'catalog', 'history'].includes(activePage)))) {
       renderActivePage().then(() => {
         if (!theatreOpen && viewActive) ui('view-tabs')?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
@@ -2663,11 +2665,15 @@
     window.ObsLiveBackdrop?.refresh?.();
   }
 
-  let renderToken = 0;
+  let renderToken = 0, offlinePage = null;
+  function canRecoverOfflinePage() {
+    return offlinePage?.token === renderToken && confirmedStateId > offlinePage.after && SocketClient.connected();
+  }
   async function renderActivePage({ forceState = false } = {}) {
     const body = ui('view-body');
     if (!body || !viewActive) return;
-    const token = ++renderToken;
+    const token = ++renderToken, beforeRead = stateId;
+    offlinePage = null;
     updateShows = null;
     stopThumbs();
     window.PracticeCardEngine?.unmountPreview();
@@ -2677,12 +2683,15 @@
     }
 
     try {
-      const [engine, state] = await Promise.all([
+      const [engine, reply] = await Promise.all([
         ensureEngine(),
         (!fullState || forceState) ? refreshFullState(false) : Promise.resolve(fullState),
       ]);
       if (token !== renderToken || !viewActive) return;
+      // A background refresh may have already superseded this read. Use only a newer confirmed reply.
+      const state = reply || (SocketClient.connected() && confirmedStateId > beforeRead ? fullState : null);
       if (!state) {
+        offlinePage = { token, after: beforeRead };
         body.replaceChildren(el('div', 'pc-empty', el('h3', '', t('offlineTitle')), el('p', '', t('offlineHint'))));
         return;
       }

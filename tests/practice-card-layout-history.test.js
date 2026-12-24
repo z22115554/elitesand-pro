@@ -130,9 +130,11 @@ function fixture({ sharedHistory = true, initial = { obsX: 12.5, obsY: -4, obsSc
     AppShared: { showToast: (...args) => unexpected.push(args) },
     addEventListener() {},
   };
+  const connectionEvents = new Map(), heldState = [];
+  let online = true, deferState = false;
   const SocketClient = {
-    connected: () => true,
-    on() {},
+    connected: () => online,
+    on(name, callback) { connectionEvents.set(name, callback); },
     sendWithCallback(event, payload, callback) {
       if (event === 'practice-card:update') {
         assert.deepEqual(Object.keys(payload).sort(), ['obsScale', 'obsX', 'obsY']);
@@ -143,6 +145,7 @@ function fixture({ sharedHistory = true, initial = { obsX: 12.5, obsY: -4, obsSc
       }
       assert.match(event, /^practice-card:(summary|state)$/, 'fixture permits visual-only actions');
       reads.push(event);
+      if (deferState && event === 'practice-card:state') { heldState.push(callback); return; }
       queueMicrotask(() => callback({ ok: true, data: state }));
     },
     send(event) { unexpected.push(event); },
@@ -159,6 +162,9 @@ function fixture({ sharedHistory = true, initial = { obsX: 12.5, obsY: -4, obsSc
 
   return {
     body, document, tab, layoutWrites, reads, unexpected, previewLayout: window.PreviewLayout,
+    async connection(on) { online = on; connectionEvents.get('connection-change')(on); await settle(); },
+    holdState(on) { deferState = on; },
+    async finishState(ok=true) { assert.ok(heldState.length); heldState.shift()({ok,data:state,error:ok?null:'fixture unavailable'}); await settle(); },
     async navigate(view) {
       document.events.get('view:change')({ detail: { view } });
       await settle();
@@ -386,4 +392,32 @@ test('without the shared script fallback, slider/preset undo and a new branch re
   await preset(f, 'layoutUndo');
   assert.deepEqual(geometry(f), orig);
   assert.deepEqual(f.unexpected, []);
+});
+
+for (const cached of [false,true]) test('a confirmed reconnect replaces only the offline card layout, cached='+cached,async()=>{
+  const f=fixture();
+  if(cached) { await f.navigate('practice-cards'); await f.click('layout'); await f.navigate('other'); }
+  await f.connection(false); await f.navigate('practice-cards');
+  if(!cached) await f.click('layout');
+  assert.ok(f.body.querySelector('.pc-empty'));
+  assert.ok(!f.body.querySelector('.pc-layout-canvas'));
+  f.holdState(true); await f.connection(true); await f.finishState(false);
+  assert.ok(!f.body.querySelector('.pc-layout-canvas'),'failed read cannot paint an editor');
+  await f.connection(false); await f.connection(true); await f.finishState();
+  const canvas=f.body.querySelector('.pc-layout-canvas');
+  assert.ok(canvas,'layout recovers without switching tabs');
+  f.holdState(false);
+  await f.connection(false); await f.connection(true);
+  assert.equal(f.body.querySelector('.pc-layout-canvas'),canvas,'already-editable layout is not rebuilt');
+  assert.deepEqual(f.layoutWrites,[]);
+});
+
+test('reconnecting after leaving a waiting layout cannot render it behind the new view',async()=>{
+  const f=fixture();
+  await f.connection(false); await f.navigate('practice-cards'); await f.click('layout');
+  f.holdState(true); await f.connection(true); await f.navigate('other');
+  await f.finishState(); assert.ok(!f.body.querySelector('.pc-layout-canvas'));
+  f.holdState(false); await f.navigate('practice-cards'); await f.click('collection');
+  assert.ok(f.body.querySelector('.pc-section-head'));
+  assert.ok(!f.body.querySelector('.pc-layout-canvas')); assert.deepEqual(f.layoutWrites,[]);
 });
