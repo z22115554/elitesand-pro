@@ -13,7 +13,7 @@ const events = words('open ready close exit failed timeout disconnected child-er
   + 'scene-start scene-ready scene-error scene-black scene-recovered surface-lost surface-restored surface-replaced '
   + 'monitor-open monitor-close monitor-error pgm-start pgm-error pgm-stall pgm-resumed bridge-ready bridge-error render-stats io-stats final overflow');
 const enums = {
-  scene: words('abyss aurora foundry glacier kagura lumen nocturne noel philharmonic pocket shore studio tidal vermilion'),
+  scene: words('abyss aurora celestia foundry glacier kagura lumen nocturne noel philharmonic pocket shore studio tidal vermilion'),
   target: words('host desk output gpu obs vts pvw multiview'),
   action: words('play pause select seek allowVtsChanges fitFullBody stability naturalChat retryStability auto quality restore connect disconnect create add enter return'),
   mode: words('spout camera video image default static file chat show off'),
@@ -22,7 +22,7 @@ const enums = {
   reason: words('timeout unavailable rejected invalid busy startup closed context-lost context-restored context-replaced webgl shader gpu '
     + 'uncaught rejection script resource crashed killed oom launch-failed integrity-failure abnormal-exit clean-exit '
     + 'no-texture size copy import transfer bitmap ack port restore pending cancelled auth offline model edge '
-    + 'surface-replaced empty-frame build-failed render-failed recovery-failed black blank exception render build verify failed unknown'),
+    + 'surface-replaced empty-frame build-failed render-failed model-failed recovery-failed black blank exception render build verify failed unknown'),
 };
 const numbers = words('session seq song songMs seekMs clockAgeMs durationMs elapsedMs request code line width height attempts reads busy skips '
   + 'sent cancelled released errors empty pending held osr pgm rxMs maxReadMs maxGapMs maxRenderMs maxTransferMs '

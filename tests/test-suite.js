@@ -10,7 +10,7 @@ const path = require('path');
 const { createIsolatedDirs } = require('./helpers/isolated-data');
 
 const STEPS = [
-  ['--test', 'tests/live-stage-package.test.js', 'tests/live-stage-host.test.js', 'tests/live-stage-framing.test.js', 'tests/live-stage-diagnostics.test.js', 'tests/live-stage-side-screens.test.js', 'tests/live-stage-centre-screens.test.js'],
+  ['--test', 'tests/live-stage-package.test.js', 'tests/live-stage-host.test.js', 'tests/live-stage-framing.test.js', 'tests/live-stage-diagnostics.test.js', 'tests/live-stage-side-screens.test.js', 'tests/live-stage-centre-screens.test.js', 'tests/live-stage-quality.test.js'],
   ['--test', 'tests/exclusive-music.test.js', 'tests/vocal-preflight.test.js', 'tests/vocal-recovery.test.js', 'tests/vocal-ipc.test.js', 'tests/vocal-library.test.js', 'tests/vocal-studio.test.js', 'tests/vocal-presets.test.js', 'tests/vocal-analysis.test.js', 'tests/vocal-package.test.js', 'tests/practice-card-fonts.test.js'],
   ['--test', 'tests/library-audio-drop-feedback.test.js'],
   ['--test', 'tests/ffmpeg-child-path.test.js'],
@@ -112,7 +112,7 @@ const STEPS = [
   ['--test', 'tools/update-publisher/test/publish-hotfix.test.js', 'tools/update-publisher/test/r2-s3-store.test.js', 'tools/update-publisher/test/renew-plans.test.js', 'tools/update-publisher/test/renew-local.test.js'],
   ['tests/usage-telemetry.test.js'],
   ['tests/telemetry-daily.test.js'],
-  ['--test', 'tests/usage-stats-v2.test.js', 'tests/ai-separation-speed-telemetry.test.js'],
+  ['--test', 'tests/usage-stats-v2.test.js', 'tests/usage-new-features.test.js', 'tests/ai-separation-speed-telemetry.test.js'],
   ['--test', 'tests/obs-session-missing-clock.test.js', 'tests/obs-source-scene-groups.test.js'],
   ['--test', 'tests/ai-separation-supervisor-closure.test.js'],
   ['--test', 'tests/ai-separation-cpu-busy-admission.test.js'],

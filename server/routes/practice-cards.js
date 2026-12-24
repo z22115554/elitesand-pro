@@ -28,6 +28,18 @@ function layoutOf(settings, override) {
   };
 }
 
+// 發放失敗 → 匿名統計的封閉分類（EULA §7.9(a)）。只看狀態碼與錯誤類型，不看訊息，
+// 也不帶卡片內容、曲名或 Twitch 帳號。
+const dropFailures = { 401: 'auth', 409: 'stopped', 413: 'too_large', 429: 'limited', 502: 'service', 503: 'service' };
+function dropFailure(err) {
+  if (err?.status) return dropFailures[err.status] || 'other';
+  if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return 'timeout';
+  return err?.cause?.code ? 'network' : 'other';
+}
+function usage(method, ...args) {
+  try { require('../services/usage-telemetry')[method](...args); } catch (_) { /* 統計不影響收藏卡 */ }
+}
+
 function mountPracticeCardRoutes(app, store = getPracticeCards, drops = publisher) {
   require('./practice-card-vault').mountVault(app, store);
   app.post('/api/practice-cards/drop/:action', requirePin, async (req, res) => {
@@ -35,6 +47,10 @@ function mountPracticeCardRoutes(app, store = getPracticeCards, drops = publishe
     if (!req.is('application/json')) return res.sendStatus(415);
     try {
       const data = await drops.handle(req.params.action, req.body || {}, store());
+      if (req.params.action === 'publish' && data.state === 'active') {
+        usage('recordFeature', 'card_drop');
+        usage('recordOutcome', 'carddrop', true);
+      }
       const shows = getCardShows();
       if (req.params.action === 'history') data.streamStart = shows?.sessionStart?.();
       if (req.params.action === 'report') {
@@ -48,6 +64,7 @@ function mountPracticeCardRoutes(app, store = getPracticeCards, drops = publishe
       }
       return res.json(data);
     } catch (err) {
+      if (req.params.action === 'publish') usage('recordOutcome', 'carddrop', false, dropFailure(err));
       return res.status(err.status || 502).json({ error: err.status ? err.message : '觀眾發卡服務無法連線。' });
     } finally { getCardShows()?.tick(); }
   });
@@ -186,6 +203,7 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
     },
     readyToShow(session) {
       rendering.visible = true;
+      usage('recordFeature', 'card_show');
       for (const source of rendering.loaded) source.emit(EVENT, { type: 'card-show', message: { kind: 'present', session } });
       if (rendering.announcedLoading) announce(shows.snapshot());
     },
@@ -317,7 +335,11 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
     return { card: { id: card.id }, reused };
   }, true);
   add('prepare', (s, { id }) => displayCard(s.get(id)));
-  add('open', (s, { id }) => displayCard(s.open(id)), true);
+  add('open', (s, { id }) => {
+    const card = displayCard(s.open(id));
+    usage('recordFeature', 'card_open');
+    return card;
+  }, true);
   add('save-profile', (s, profile) => s.saveProfile(profile), true);
   add('remove-profile', (s, { id }) => s.removeProfile(id), true);
 
@@ -341,4 +363,4 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
     if (active.get(io)?.owner === socket.id) stopCurrent(io);
   });
 }
-module.exports = { mountPracticeCardRoutes, registerPracticeCards, attachShows };
+module.exports = { mountPracticeCardRoutes, registerPracticeCards, attachShows, dropFailure };

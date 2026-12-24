@@ -447,9 +447,13 @@
 
   const UNRELEASED = [
     {
+      title: ['匿名使用統計加入新功能', 'Anonymous usage statistics cover the new features', '匿名利用統計に新機能を追加', '익명 사용 통계에 새 기능 추가', '匿名使用统计加入新功能'],
+      desc: ['每日匿名統計新增 Live Stage、人聲混音與演唱收藏卡：有沒有用到、開啟是否成功、用了哪座舞台。不含裝置名稱、混音設定、聲音或卡片內容，也可以在「設定」關閉。', 'The daily anonymous statistics now cover Live Stage, the vocal mixer and collectible cards: whether they were used, whether they started successfully, and which stage was used. Device names, mixer settings, audio and card contents are never included, and you can turn this off in Settings.', '毎日の匿名統計に Live Stage、ボーカルミックス、歌唱コレクションカードを追加しました。使ったかどうか、正常に開始できたか、どの舞台を使ったかだけを記録します。デバイス名、ミックス設定、音声、カードの内容は含まれず、「設定」でオフにできます。', '매일 익명 통계에 Live Stage, 보컬 믹싱, 공연 수집 카드를 추가했습니다. 사용 여부, 정상 시작 여부, 사용한 무대만 기록합니다. 장치 이름, 믹싱 설정, 소리, 카드 내용은 포함되지 않으며 「설정」에서 끌 수 있습니다.', '每日匿名统计新增 Live Stage、人声混音与演唱收藏卡：有没有用到、开启是否成功、用了哪座舞台。不含设备名称、混音设置、声音或卡片内容，也可以在「设置」关闭。'],
+    },
+    {
       feature: 'live-stage',
       title: ['聲嶼 Live Stage', 'Live Stage', 'Live Stage', 'Live Stage', '声屿 Live Stage'],
-      desc: ["把 VTube Studio 角色帶上 13 座舞台。從主控台播放歌曲，鏡頭、燈光和歌詞會跟著音樂變化。","Take your VTube Studio avatar to 13 stages. Start a song and the cameras, lights and lyrics follow the music.","VTube Studio のアバターで 13 の舞台へ。曲を再生すると、音楽に合わせてカメラ、照明、歌詞が動きます。","VTube Studio 캐릭터로 13개 무대에 서세요. 곡을 재생하면 카메라와 조명, 가사가 음악에 맞춰 움직입니다.","把 VTube Studio 角色带上 13 座舞台。从主控台播放歌曲，镜头、灯光和歌词会跟着音乐变化。"],
+      desc: ["把 VTube Studio 角色帶上 15 座舞台。從主控台播放歌曲，鏡頭、燈光和歌詞會跟著音樂變化。","Take your VTube Studio avatar to 15 stages. Start a song and the cameras, lights and lyrics follow the music.","VTube Studio のアバターで 15 の舞台へ。曲を再生すると、音楽に合わせてカメラ、照明、歌詞が動きます。","VTube Studio 캐릭터로 15개 무대에 서세요. 곡을 재생하면 카메라와 조명, 가사가 음악에 맞춰 움직입니다.","把 VTube Studio 角色带上 15 座舞台。从主控台播放歌曲，镜头、灯光和歌词会跟着音乐变化。"],
     },
   ];
 

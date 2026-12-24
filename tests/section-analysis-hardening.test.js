@@ -605,3 +605,300 @@ test('a previous section runtime only repairs packages and advances the marker a
     assert.ok(calls.every(({ python }) => python === runtime.PYTHON_EXE));
   }
 });
+
+
+// Exercise the Python protocol with actual pipes and very short fixture timing.
+// The worker's job body is synthetic: no torch, models, files, or GPU.
+const RESIDENT_PIPE_PROBE = String.raw`import json,os,queue,subprocess,sys,threading,time
+if os.name != 'nt':
+ import resource
+ resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+worker,supervisor=json.loads(sys.stdin.readline())
+w_launch="""import sys,os,time,json
+g={"__name__":"sf_worker","__file__":"/synthetic/ai/section_worker.py"}
+sys.argv.append("--resident")
+exec(compile(json.loads(sys.stdin.readline()),"section_worker.py","exec"),g)
+def synthetic(id, params, resident=False, after_heavy_import=None):
+    after_heavy_import()
+    g["_emit"]({"id":id,"event":"progress","stage":"load","pid":os.getpid()})
+    if params.get("mode")=="terminal-less-exit":
+        os._exit(17)
+    if params.get("mode")=="noncooperative":
+        time.sleep(5)
+    g["_emit"]({"id":id,"result":{"sections":[{"start":0,"end":1,"label":"verse"}],"pid":os.getpid()}})
+g["_run_real_job"]=synthetic
+g["main"]()
+"""
+s_launch="""import json,subprocess,sys
+worker,supervisor,worker_launch=json.loads(sys.stdin.readline())
+g={"__name__":"sf_supervisor","__file__":"/synthetic/ai/section_supervisor.py"}
+exec(compile(supervisor,"section_supervisor.py","exec"),g)
+real_popen=subprocess.Popen
+def substitute(args,**kw):
+    assert __import__("os").path.basename(args[1])=="section_worker.py" and args[-1]=="--resident"
+    proc=real_popen([sys.executable,"-I","-B","-c",worker_launch],**kw)
+    proc.stdin.write(json.dumps(worker)+chr(10))
+    proc.stdin.flush()
+    return proc
+g["subprocess"].Popen=substitute
+g["CANCEL_GRACE_SECONDS"]=0.05
+read_resident=g["_resident_reader_thread_fn"]
+def signal_reaped(proc):
+    try:
+        read_resident(proc)
+    finally:
+        g["_emit"]({"fixture":"reaped","pid":proc.pid})
+g["_resident_reader_thread_fn"]=signal_reaped
+g["main"]()
+# The pipe readers are daemon threads and the reap marker above writes to stdout.
+# Let them finish, or interpreter shutdown can abort on the held stdout lock.
+for thread in g["threading"].enumerate():
+    if thread is not g["threading"].main_thread():
+        thread.join(2)
+"""
+def run(mode):
+ argv=[sys.executable,'-I','-B','-c',s_launch]
+ p=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={**os.environ,'ELITESAND_SECTION_IDLE_SEC':'0.35','PYTHONUTF8':'1'},text=True,encoding='utf8')
+ p.stdin.write(json.dumps([worker,supervisor,w_launch])+chr(10))
+ p.stdin.flush()
+ inbox=queue.Queue(); messages=[]
+ def read_lines():
+  for line in p.stdout:
+   inbox.put(json.loads(line))
+ reader=threading.Thread(target=read_lines,daemon=True)
+ reader.start()
+ def send(id,method,params={}):
+  p.stdin.write(json.dumps(dict(id=id,method=method,params=params))+'\n');p.stdin.flush()
+ def get(pred,timeout):
+  deadline=time.monotonic()+timeout
+  while time.monotonic()<deadline:
+   try:
+    msg=inbox.get(timeout=max(0, deadline-time.monotonic()))
+   except queue.Empty:
+    return None
+   messages.append(msg)
+   if pred(msg):return msg
+  return None
+ try:
+  send('A','analyze',{'mode':mode})
+  started=get(lambda m:m.get('event')=='progress',2)
+  if mode=='noncooperative':
+   send('cancel-A','cancel',{'jobId':'A'})
+   assert get(lambda m:m.get('id')=='cancel-A',2)['result']['cancelled']
+  terminal=get(lambda m:m.get('id')=='A' and ('result' in m or 'error' in m),2)
+  send('B','analyze')
+  after=get(lambda m:m.get('id')=='B' and ('result' in m or 'error' in m),2)
+  fresh=None
+  if mode=='normal':
+   assert get(lambda m:m.get('fixture')=='reaped',3) is not None, messages
+   send('C','analyze')
+   fresh=get(lambda m:m.get('id')=='C' and 'result' in m,3)
+  p.stdin.close();p.wait(3);reader.join(1)
+  while not inbox.empty():
+   messages.append(inbox.get_nowait())
+  return dict(started=started,terminal=terminal,next=after,fresh=fresh,stderr=p.stderr.read(),rc=p.returncode,terminals=[m.get('id') for m in messages if 'result' in m or 'error' in m])
+ finally:
+  if p.poll() is None:
+   try:
+    p.stdin.close()
+    p.wait(2)
+   except (OSError,subprocess.TimeoutExpired):
+    p.kill();p.wait(3)
+  reader.join(1)
+  p.stdout.close();p.stderr.close()
+print(json.dumps(run(sys.argv[1])))
+`;
+const RESIDENT_OWNERSHIP_PROBE = String.raw`import json,sys,types
+_,src=json.loads(sys.stdin.readline())
+
+def new():
+    ns={"__name__":"sf_native","__file__":"/synthetic/ai/section_supervisor.py"}
+    exec(compile(src,"section_supervisor.py","exec"),ns)
+    sent=[]; ns["_emit"]=sent.append
+    return ns,sent
+def request(id):
+    return {"id":id,"method":"analyze","params":{}}
+def as_proc(on_write=lambda:None):
+    messages=[]; trace=[]; check=lambda:None
+    class Proc:
+        def __init__(self):
+            self.stdin = types.SimpleNamespace(write=self.write,flush=lambda:None)
+            self.ended=False
+        def poll(self):
+            check()
+            return -15 if self.ended else None
+        def write(self,line):
+            on_write()
+            messages.append(json.loads(line))
+        def terminate(self):
+            trace.append(("terminate", [m.get("id") for m in messages]))
+            self.ended=True
+    proc=Proc()
+    return proc,messages,trace
+
+def cancellation_owner():
+    ns,out=new()
+    p,msg,trace=as_proc()
+    ns["_resident_proc"]=p
+    ns["handle_analyze"](request("A"))
+    timers=[]
+    ns["threading"]=types.SimpleNamespace(Thread=lambda target,daemon:types.SimpleNamespace(start=lambda:timers.append(target)))
+    ns["time"]=types.SimpleNamespace(sleep=lambda _:None)
+    ns["handle_cancel"]({"id":"ack-A","params":{"jobId":"A"}})
+    real_poll=p.poll
+    def crossing():
+        if ns["_active_lock"].locked():
+            return real_poll()
+        # In production the stdout reader receives A's terminal message at this boundary,
+        # then the Node controller is free to submit B to this same live worker.
+        p.poll=real_poll
+        with ns["_active_lock"]:
+            ns["_active_job"] = None
+        ns["handle_analyze"](request("B"))
+        return real_poll()
+    p.poll=crossing
+    timers[0]()
+    if ns["_active_job"]["id"] == "A":
+        # Even if A's result was buffered when terminate ran, the worker must
+        # be reaped before the successor can get the single GPU slot.
+        p.stdout=[json.dumps({"id":"A","result":{"late":True}})]
+        p.wait=lambda: None
+        p.returncode=-15
+        ns["_resident_reader_thread_fn"](p)
+        replacement,newmsgs,_=as_proc()
+        ns["_resident_proc"]=replacement
+        ns["handle_analyze"](request("B"))
+        return {"newOwner":ns["_active_job"]["id"],"workerAfterB":replacement.ended,"trace":trace,"acks":out,"freshWrites":[m["id"] for m in newmsgs]}
+    return {"newOwner":ns["_active_job"]["id"],"workerAfterB":p.ended,"trace":trace,"acks":out}
+
+def pipe_retry_owner():
+    ns,out=new()
+    def gone():
+        old.ended=True
+        # The identical _resident_reader_thread_fn finally branch performs this
+        # while first write returns EPIPE and before the sender reacquires _active_lock.
+        ns["_resident_reader_thread_fn"](old)
+        raise BrokenPipeError("synthetic pipe raced idle exit")
+    old,oldmsg,_=as_proc(gone); newproc,newmsg,_=as_proc()
+    old.stdout=[]
+    old.wait=lambda:None
+    old.returncode=0
+    ns["_resident_proc"]=old
+    actual=ns["_ensure_resident_worker_locked"]
+    def spawn_stub():
+        if ns["_resident_proc"] is None:
+            ns["_resident_proc"]=newproc
+            return newproc
+        return actual()
+    ns["_ensure_resident_worker_locked"]=spawn_stub
+    ns["handle_analyze"](request("A"))
+    ns["handle_analyze"](request("B"))
+    return {"jobsWrittenToSameReplacement":[m["id"] for m in newmsg],"jobInSupervisor":ns["_active_job"]["id"],"earlyError":out}
+
+def owned_pipe_retry():
+    ns,out=new()
+    def close_before_first_write():
+        old.ended=True
+        raise BrokenPipeError("test: idle old worker died")
+    old,_,_=as_proc(close_before_first_write); replacement,nmsg,_=as_proc()
+    old.stdout=[]
+    old.wait=lambda:None
+    old.returncode=0
+    ns["_resident_proc"]=old
+    actual=ns["_ensure_resident_worker_locked"]
+    def spawn_stub():
+        if ns["_resident_proc"] is None:
+            ns["_resident_proc"]=replacement
+            return replacement
+        return actual()
+    ns["_ensure_resident_worker_locked"]=spawn_stub
+    ns["handle_analyze"](request("A"))
+    ns["_resident_reader_thread_fn"](old)
+    return {"actual":ns["_active_job"]["proc"] is replacement,"writes":[m["id"] for m in nmsg],"oldOutput":out}
+
+def run_safe(f):
+    try:
+        return f()
+    except Exception as exc:
+        return {"fixtureError": type(exc).__name__, "message": str(exc)}
+print(json.dumps({"cancel_check_then_B":run_safe(cancellation_owner),"broken_pipe_receiver_race":run_safe(pipe_retry_owner),"owned_retry":run_safe(owned_pipe_retry)}))
+
+`;
+
+function runResidentProbe(t, script, mode) {
+  const { spawnSync } = require('node:child_process');
+  const python = process.env.ELITESAND_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const sources = ['section_worker.py', 'section_supervisor.py'].map((name) =>
+    fs.readFileSync(path.join(__dirname, '../ai', name), 'utf8'));
+  const result = spawnSync(python, ['-I', '-B', '-X', 'utf8', '-c', script, mode], {
+    input: JSON.stringify(sources) + '\n', encoding: 'utf8', windowsHide: true, timeout: 15000,
+  });
+  if (result.error?.code === 'ENOENT') {
+    t.skip('Python is required for the resident worker protocol test');
+    return null;
+  }
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+test('resident SongFormer worker crash ends its own job and lets the next song run', (t) => {
+  const result = runResidentProbe(t, RESIDENT_PIPE_PROBE, 'terminal-less-exit');
+  if (!result) return;
+  assert.equal(result.started.event, 'progress');
+  assert.equal(result.terminal?.id, 'A');
+  assert.equal(result.terminal.error.code, 'INTERNAL');
+  assert.equal(result.terminal.error.retryable, true);
+  assert.equal(result.next.id, 'B');
+  assert.ok(result.next.result?.sections.length);
+  assert.notEqual(result.next.result.pid, result.started.pid);
+  assert.deepEqual(result.terminals, ['A', 'B']);
+  assert.equal(result.stderr, '');
+});
+
+test('resident SongFormer cancel escalation reaps the worker, then queues another song', (t) => {
+  const result = runResidentProbe(t, RESIDENT_PIPE_PROBE, 'noncooperative');
+  if (!result) return;
+  assert.deepEqual(result.terminal, { id: 'A', error: { code: 'CANCELLED', retryable: false } });
+  assert.equal(result.next.id, 'B');
+  assert.ok(result.next.result?.sections.length);
+  assert.notEqual(result.next.result.pid, result.started.pid);
+  assert.deepEqual(result.terminals, ['cancel-A', 'A', 'B']);
+  assert.equal(result.stderr, '');
+});
+
+test('resident SongFormer reuses a warm worker, then quietly releases and recreates it after idle', (t) => {
+  const result = runResidentProbe(t, RESIDENT_PIPE_PROBE, 'normal');
+  if (!result) return;
+  assert.equal(result.terminal.result.pid, result.next.result.pid);
+  assert.notEqual(result.fresh.result.pid, result.next.result.pid);
+  assert.deepEqual(result.terminals, ['A', 'B', 'C']);
+  assert.equal(result.rc, 0);
+  assert.equal(result.stderr, '');
+});
+
+test('resident SongFormer never terminates B after checking A, or announces A complete before reap', (t) => {
+  const result = runResidentProbe(t, RESIDENT_OWNERSHIP_PROBE, 'races');
+  if (!result) return;
+  const cancellation = result.cancel_check_then_B;
+  assert.equal(cancellation.newOwner, 'B');
+  assert.equal(cancellation.workerAfterB, false);
+  assert.deepEqual(cancellation.trace, [['terminate', ['A', null]]]);
+  assert.deepEqual(cancellation.freshWrites, ['B']);
+  assert.deepEqual(cancellation.acks, [
+    { id: 'ack-A', result: { cancelled: true } },
+    { id: 'A', error: { code: 'CANCELLED', retryable: false } },
+  ]);
+});
+
+test('resident SongFormer retries only while the same request is owned, ignoring the old worker exit', (t) => {
+  const result = runResidentProbe(t, RESIDENT_OWNERSHIP_PROBE, 'races');
+  if (!result) return;
+  const finished = result.broken_pipe_receiver_race;
+  assert.deepEqual(finished.jobsWrittenToSameReplacement, ['B']);
+  assert.equal(finished.jobInSupervisor, 'B');
+  assert.equal(finished.earlyError.length, 1);
+  assert.equal(finished.earlyError[0].id, 'A');
+  assert.equal(finished.earlyError[0].error.code, 'INTERNAL');
+  assert.deepEqual(result.owned_retry, { actual: true, writes: ['A'], oldOutput: [] });
+});

@@ -622,8 +622,10 @@ test('新功能旗標：都在白名單、都是當日布林、都標 2.4.0；�
     assert.strictEqual(fields.disclosedSince(`feature.${name}`), '2.5.0', name);
     assert.strictEqual(fields.isDailyBooleanKey(`feature.${name}`), true, name);
   }
-  assert.strictEqual(fields.FEATURES.length, 9 + added.length + added250.length);
-  for (const name of fields.PANEL_REPORTED_FEATURES) assert.ok(added.includes(name), name);
+  const added260 = ['live_stage', 'live_stage_output', 'vocal_mixer', 'vocal_obs', 'card_open', 'card_drop', 'card_show'];
+  for (const name of added260) assert.strictEqual(fields.disclosedSince(`feature.${name}`), '2.6.0', name);
+  assert.strictEqual(fields.FEATURES.length, 9 + added.length + added250.length + added260.length);
+  for (const name of fields.PANEL_REPORTED_FEATURES) assert.ok([...added, ...added260].includes(name), name);
 });
 
 test('面板回報的功能名稱只在桌面面板的區塊收、只收白名單', () => {

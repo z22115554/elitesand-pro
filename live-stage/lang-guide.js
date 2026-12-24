@@ -1,6 +1,8 @@
 'use strict';
 // Chapter text and controls. Guide.js localizes before indexing and printing.
 window.StageLocale.add({
+  "星穹歌劇院變慢": ["Celestia Opera runs slowly","星穹オペラ座が重いとき","별하늘 오페라하우스가 느릴 때","星穹歌剧院变慢"],
+  "在「自動」面板的「舞台畫質」選「高效能」，專業模式按「畫質」。會關閉鏡面倒影並減少水晶與雕花，構圖和段落變化保留。也能只關倒影，或設定變慢時自動切換。": ["Set Stage quality to Performance in the Auto panel, or press Quality in Pro. It turns off the mirror floor and thins out crystals and carving while keeping the composition and section changes. You can also turn off only the reflection, or switch automatically when frames drop.","「自動」パネルの「ステージ画質」で「軽量」を選びます。プロモードでは「画質」を押します。鏡面反射を切り、クリスタルと彫刻を減らしますが、構図とセクションごとの変化はそのままです。反射だけを切ることも、重いときに自動で切り替えることもできます。","‘자동’ 패널의 ‘무대 화질’에서 ‘고성능’을 고르세요. 프로 모드에서는 ‘화질’을 누릅니다. 거울 반사를 끄고 크리스털과 조각 장식을 줄이지만 구도와 구간별 변화는 유지됩니다. 반사만 끄거나 느려질 때 자동으로 바꾸게 할 수도 있습니다.","在「自动」面板的「舞台画质」选「高性能」，专业模式按「画质」。会关闭镜面倒影并减少水晶与雕花，构图和段落变化保留。也能只关倒影，或设置变慢时自动切换。"],
   "第一次演出": ["Your first show","初めてのライブ","첫 공연","第一次演出"],
   "開始 選歌 音檔 LRC 自動導播 新手": ["start song audio LRC auto beginner","開始 選曲 音源 LRC 自動 初心者","시작 선곡 음원 LRC 자동 입문","开始 选歌 音频文件 LRC 自动导播 新手"],
   "先用自動模式播一段副歌，確認人物、拍點與歌詞，再決定要接手哪些部分。": ["Play a chorus in Auto. Check the performer, beat and lyrics before taking over any controls.","まず自動でサビを流し、人物・拍・歌詞を確認してから、手動で操作する部分を決めます。","자동 모드에서 후렴을 재생하고 캐릭터, 박자, 가사를 확인한 뒤 직접 조작할 부분을 정하세요.","先用自动模式播一段副歌，确认人物、拍点与歌词，再决定要接手哪些部分。"],

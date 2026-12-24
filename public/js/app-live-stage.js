@@ -289,12 +289,26 @@
       reply(true);
     } catch { reply(false, '請回主控台確認播放狀態。'); }
   }
+  // 匿名統計（EULA §7.9(a)(b)(d)(m)）：桌面程式只給成敗、固定代碼與舞台代號
+  function recordUsage({ ok, code, incident }) {
+    const usage = window.UsageFeatures;
+    if (incident) return usage?.incident(incident);
+    if (ok) usage?.report('live_stage');
+    usage?.outcome('stage', ok === true, code);
+  }
+  function recordStageShown({ scene, output }) {
+    if (!version || !window.AppShared?.isPlaying?.()) return;
+    if (scene) window.UsageFeatures?.scene(scene);
+    if (output) window.UsageFeatures?.report('live_stage_output');
+  }
   const off = shell.onLiveStageStatus(next => {
+    if (next?.type === 'usage') return recordUsage(next);
     if (next?.type === 'transport') {
       if (running) transport(next);
       return;
     }
     if (next?.type === 'preview') {
+      if (running && next.preview) recordStageShown(next.preview);
       if (running && next.preview) update({ preview: { ...next.preview, image: wantPreview && !document.hidden ? next.preview.image : '' } });
       return;
     }

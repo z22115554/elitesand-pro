@@ -84,31 +84,34 @@ function fixture(plans) {
     module, ...timerApi, AbortController,
     require(id) { assert.equal(id, 'node-fetch'); return mockFetch; },
   });
-  const providerTransport = { current: null, getStore() { return this.current; } };
+  const providerTransport = { current: null, getStore() { return this.current; }, run(context, fn) { this.current = context; return fn(); } };
   const date = { now: () => now };
   const healthModule = { exports: {} };
   vm.runInNewContext(health, { module: healthModule, ...timerApi, Date: date });
   const providerHealth = new healthModule.exports.ProviderHealthRegistry();
-  const transport = section(engine, 'async function fetchWithTimeout(', 'const { romanize');
+  const transport = section(engine, 'const ISSUE_PRIORITY', 'const { romanize');
   const lookup = section(engine, '  static async searchLrclib(', '  // 來源 4: 網易雲音樂');
   const progressive = section(engine, '  static async _searchAllSourcesProgressive(', '  /**\n');
-  const lookupClass = vm.runInNewContext(transport + '\n(class LyricsEngine {\n' + lookup + progressive + '\n' +
-    "static _pickerSources(...args) { return [{ name: 'lrclib', fn: () => this.searchLrclib(...args) }]; }\n" +
-    "static _pickerCandidate(_name, _title, outcome) { return outcome.result; }\n" +
-    "static scoreMatch() { return 1; }\n" +
-    "static _isDuplicatePickerCandidate() { return false; }\n" +
-    "static _collectPickerCandidates(settled) { return settled.flatMap(entry => entry.outcome.result ? [{ ...entry.outcome.result, preview: [] }] : []); }\n" +
-    '})', {
+  const sandbox = {
+    asProvider: null,
     transportFetch: module.exports.fetchWithTimeout, providerTransport, providerHealth,
     Date: date, URLSearchParams, cleanQuery: (value) => value, APP_USER_AGENT: 'fixture', DURATION_TOLERANCE: 5,
     pickerMemo: new Map(), PICKER_MEMO_MAX: 50, BRIEF_MEMO_TTL_MS: 120000,
     LYRICS_SOURCE_PRIORITY: ['lrclib'], PICKER_SOURCE_LABELS: {}, lrcredClient: { coolingDown: () => false },
     log: { info() {}, warn() {} },
-  });
+  };
+  const lookupClass = vm.runInNewContext(transport + '\nasProvider = runProvider;\n(class LyricsEngine {\n' + lookup + progressive + '\n' +
+    "static _pickerSources(...args) { return [{ name: 'lrclib', fn: () => this.searchLrclib(...args) }]; }\n" +
+    "static _pickerCandidate(_name, _title, outcome) { return outcome.result; }\n" +
+    "static scoreMatch() { return 1; }\n" +
+    "static _isDuplicatePickerCandidate() { return false; }\n" +
+    "static _collectPickerCandidates(settled) { return settled.flatMap(entry => entry.outcome.result ? [{ ...entry.outcome.result, preview: [] }] : []); }\n" +
+    '})', sandbox);
   return {
     advance, providerTransport, updates, requests, jobs,
     fetch: (options) => module.exports.fetchWithTimeout('https://lrclib.net/api/search?q=fixture', options, 12000),
-    lookup: () => lookupClass.searchLrclib('Fixture Artist', 'Fixture Song', 60),
+    // 跟正式流程一樣包在 runProvider 裡：沒有歌詞又遇到異常時會丟出帶 issue 的錯誤
+    lookup: () => sandbox.asProvider(() => lookupClass.searchLrclib('Fixture Artist', 'Fixture Song', 60)),
     progressive: (signal) => lookupClass._searchAllSourcesProgressive('Fixture Artist', 'Fixture Song', 60, {
       signal, onUpdate: ({ status }) => updates.push([now, status]),
     }),
@@ -118,12 +121,13 @@ function fixture(plans) {
 test('LRCLIB JSON closes each stalled body at its original deadline and uses only the existing four lookups', async () => {
   const f = fixture(['body-stall', 'body-stall', 'body-stall', 'body-stall']);
   const pending = f.lookup();
+  pending.catch(() => {});
   await f.advance(11999);
   assert.deepEqual(f.requests.map(r => r.phase), ['body']);
   await f.advance(12000);
   assert.deepEqual(f.requests.map(r => r.phase), ['aborted', 'body']);
   await f.advance(48000);
-  assert.equal(await pending, null);
+  await assert.rejects(pending, { code: 'PROVIDER_TIMEOUT', issue: 'timeout' });
   assert.deepEqual(f.requests.map(r => r.closedAt), [12000, 24000, 36000, 48000]);
   assert.ok(f.requests.every(r => r.signal.aborted && r.reads === 1));
   assert.equal(new Set(f.requests.map(r => r.url)).size, 4);
@@ -177,7 +181,6 @@ test('closing picker still stops delivery, and does not leave the abandoned body
 
 test('LRCLIB header deadline, correct result and fallback order stay intact', async () => {
   const f = fixture(['headers-stall', 'malformed', 'hit']);
-  f.providerTransport.current = { failed: false };
   const pending = f.lookup();
   await f.advance(12000);
   const result = await pending;
@@ -190,27 +193,24 @@ test('LRCLIB header deadline, correct result and fallback order stay intact', as
   assert.ok(f.requests[1].url.includes('track_name=Fixture+Song'));
   assert.ok(!f.requests[1].url.includes('duration='));
   assert.ok(f.requests[2].url.includes('q=Fixture%20Artist%20Fixture%20Song'));
-  assert.equal(f.providerTransport.current.failed, true);
+  assert.equal(f.providerTransport.current.issue, 'timeout');
   assert.equal(f.jobs.size, 0);
 });
 
 test('failed LRCLIB HTTP bodies are not read, are closed, and preserve 404 versus service failure and healthy fallback', async () => {
   for (const status of [404, 503]) {
     const f = fixture([status, 'hit']);
-    f.providerTransport.current = { failed: false };
     assert.equal((await f.lookup()).source, 'lrclib');
     assert.deepEqual(f.requests.map(r => r.phase), ['destroyed', 'closed']);
     assert.deepEqual(f.requests.map(r => r.reads), [0, 1]);
-    assert.equal(f.providerTransport.current.failed, status === 503);
+    assert.equal(f.providerTransport.current.issue, status === 503 ? 'source_error' : 'no_match');
     assert.equal(f.jobs.size, 0);
   }
 });
 
 test('normal JSON success and malformed body fallback release the deadline without a spurious provider failure', async () => {
   const f = fixture(['malformed', 'hit']);
-  f.providerTransport.current = { failed: false };
   assert.equal((await f.lookup()).lyrics, hit[0].syncedLyrics);
-  assert.equal(f.providerTransport.current.failed, false);
   assert.equal(f.jobs.size, 0);
   assert.ok(f.requests.every(r => !r.signal.aborted));
 });

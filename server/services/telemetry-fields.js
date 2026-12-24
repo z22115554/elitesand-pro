@@ -36,6 +36,8 @@ const FEATURES = Object.freeze([
   ...featuresSince240(),
   // EULA §7.9(b)（2.5.0 起）：v1.3.3／v1.3.4 新增的功能。
   ...featuresSince250(),
+  // EULA §7.9(b)（2.6.0 起）：Live Stage、人聲混音、演唱收藏卡。
+  ...featuresSince260(),
 ]);
 
 /**
@@ -74,11 +76,29 @@ function featuresSince250() {
   ];
 }
 
+/** 2.6.0 起新增的功能旗標（1.3.4 之後的版本）。 */
+function featuresSince260() {
+  return [
+    'live_stage',         // Live Stage：導播台開啟成功
+    'live_stage_output',  // Live Stage：播歌時舞台畫面正在輸出給 OBS
+    'vocal_mixer',        // 人聲混音：引擎啟動成功（只錄一段試聽不算）
+    'vocal_obs',          // 人聲混音：處理後的聲音真的送進 OBS
+    'card_open',          // 演唱收藏卡：開封一張正式卡
+    'card_drop',          // 演唱收藏卡：成功開始發放給觀眾
+    'card_show',          // 演唱收藏卡：觀眾秀卡真的在 OBS 演出（排版測試不算）
+  ];
+}
+
 /** 只能由桌面控制面板回報的功能（只有面板自己知道有沒有發生）；伺服器只收這幾個名字。 */
-const PANEL_REPORTED_FEATURES = Object.freeze(['dual_audio', 'practice', 'quick_templates']);
+const PANEL_REPORTED_FEATURES = Object.freeze([
+  'dual_audio', 'practice', 'quick_templates',
+  'live_stage', 'live_stage_output', 'vocal_mixer', 'vocal_obs',
+]);
 
 /** 有成功／失敗率的功能族。每族都必須同時有 attempt 與 ok，否則算不出率。 */
-const OUTCOME_FAMILIES = Object.freeze(['import', 'lyrics', 'twitch', 'ai']);
+const OUTCOME_FAMILIES = Object.freeze(['import', 'lyrics', 'twitch', 'ai', 'stage', 'mixer', 'carddrop']);
+/** 成敗只有桌面面板知道的功能族：開啟 Live Stage、啟動混音引擎。發卡由伺服器自己記。 */
+const PANEL_REPORTED_FAMILIES = Object.freeze(['stage', 'mixer']);
 
 /** 封閉錯誤碼。對不上的一律 'other'，不可夾帶原文。 */
 const ERROR_CODES = Object.freeze({
@@ -93,6 +113,12 @@ const ERROR_CODES = Object.freeze({
     'runtime_missing', 'oom', 'device_lost', 'unsupported_gpu',
     'timeout', 'cancelled', 'other',
   ]),
+  // 開啟導播台：startup 啟動失敗／timeout 太久沒準備好／busy 已開著獨立導播台／crashed 準備好之前就結束
+  stage: Object.freeze(['startup', 'timeout', 'busy', 'crashed', 'other']),
+  // 啟動混音引擎：使用者還沒選麥克風、自己取消這類情況不算失敗，面板端就不送
+  mixer: Object.freeze(['engine_missing', 'device_error', 'timeout', 'not_running', 'other']),
+  // 發放收藏卡：auth 要重新綁定／stopped 頻道已停止發卡／limited 達到上限／too_large 圖檔過大／service 發卡服務異常
+  carddrop: Object.freeze(['auth', 'stopped', 'limited', 'too_large', 'service', 'timeout', 'network', 'other']),
 });
 
 /**
@@ -111,6 +137,30 @@ const INCIDENTS = Object.freeze([
   'obs_setlist_disconnect',
   'playback_aborted',
   'ai_resource_exhausted',
+  ...incidentsSince260(),
+]);
+
+/** 2.6.0 起新增的事故（當天是否發生），全部由桌面面板回報 */
+function incidentsSince260() {
+  return [
+    'stage_crashed',         // 導播台準備好之後意外關閉，或畫面程序當掉
+    'stage_gpu_error',       // 導播台的顯示卡程序出錯
+    'stage_restore_failed',  // 關閉後沒能還原 VTube Studio 的角色位置
+    'mixer_input_lost',      // 混音中麥克風中斷
+    'mixer_output_lost',     // 混音中監聽或輸出裝置中斷
+    'mixer_dropout',         // 混音連續斷音
+    'mixer_stopped',         // 混音引擎因其他原因停止
+  ];
+}
+const PANEL_REPORTED_INCIDENTS = Object.freeze(incidentsSince260());
+
+/**
+ * Live Stage 的內建舞台（EULA §7.9(m)）。必須與導播台的舞台清單一致（測試會比對）；
+ * 認不得的代號不記。
+ */
+const STAGE_SCENES = Object.freeze([
+  'abyss', 'aurora', 'celestia', 'foundry', 'glacier', 'kagura', 'lumen', 'nocturne', 'noel',
+  'philharmonic', 'pocket', 'shore', 'studio', 'tidal', 'vermilion',
 ]);
 
 /** 必要依賴初始化狀態 */
@@ -143,7 +193,8 @@ const LYRIC_TEMPLATES = Object.freeze([
 ]);
 /** 文字PV（jizura）各設定的值，照 lyric-template-defaults.js 的實際選項 */
 const PV_SETTINGS = Object.freeze({
-  placement: Object.freeze(['left', 'right', 'sides', 'full']),
+  // left／right 已拿掉，只有舊版程式還會送
+  placement: Object.freeze(['left', 'right', 'sides', 'full', 'bottom']),
   flair: Object.freeze(['auto', 'restrained', 'ornate', 'full']),
   parts: Object.freeze(['base', 'extended']),
   back_layer: Object.freeze(['on', 'off']),
@@ -370,6 +421,8 @@ function buildAllowedKeys() {
   keys.push('template.custom');
   for (const [name, values] of Object.entries(PV_SETTINGS)) for (const value of values) keys.push(`pv.${name}.${value}`);
   for (const name of PV_OPTINS) keys.push(`pv.optin.${name}`);
+  // EULA §7.9(m)（2.6.0 起）：Live Stage 舞台
+  for (const id of STAGE_SCENES) keys.push(`stage.scene.${id}`);
   // EULA §7.9(k)（2.4.0 起）：電腦等級、平台與介面語言
   for (const name of ENV_OS) keys.push(`env.os.${name}`);
   for (const name of ENV_ARCH) keys.push(`env.arch.${name}`);
@@ -418,6 +471,7 @@ function isDailyBooleanKey(key) {
   if (key.startsWith('dep.')) return true;
   if (key.startsWith('update.')) return true;
   if (/^(startup|lock|template|pv|env|install)\./.test(key)) return true;
+  if (key.startsWith('stage.scene.')) return true;
   if (key === 'lyrics.auto_result_edited') return true;
   if (/^ai\.(backend|gpu|vram|rtf|duration)\./.test(key)) return true;
   if (key === 'ai.fallback_to_cpu' || key === 'ai.retried') return true;
@@ -430,6 +484,12 @@ function isDailyBooleanKey(key) {
  * 同意的版本還沒到，就算其他欄位照送，這些欄位也一個都不收。
  */
 const KEY_DISCLOSED_SINCE = Object.freeze([
+  // 2.6.0：Live Stage、人聲混音、演唱收藏卡——§7.9(a) 成敗次數、(b) 功能旗標、(d) 事故、(m) 舞台。
+  ...featuresSince260().map((name) => [`feature.${name}`, '2.6.0']),
+  ...incidentsSince260().map((name) => [`incident.${name}`, '2.6.0']),
+  ['stage.', '2.6.0'],
+  ['mixer.', '2.6.0'],
+  ['carddrop.', '2.6.0'],
   // 2.5.0：§7.9(b) v1.3.3／v1.3.4 新增功能旗標。
   ...featuresSince250().map((name) => [`feature.${name}`, '2.5.0']),
   // 2.4.0：§7.9(b) 新功能旗標、(e) 依賴檢查細分、(i)～(l)。update.ok／update.failed 與
@@ -472,6 +532,9 @@ module.exports = {
   DEPENDENCIES,
   DEPENDENCY_STATES,
   PANEL_REPORTED_FEATURES,
+  PANEL_REPORTED_FAMILIES,
+  PANEL_REPORTED_INCIDENTS,
+  STAGE_SCENES,
   UPDATE_FAILURE_CODES,
   UPDATE_EVENTS,
   STARTUP_STATES,

@@ -326,7 +326,7 @@ test('one late reading keeps the live mix; repeated silence or a real engine err
   assert.ok(from>=0 && to>from);
   const bridge={armed:true,rateMismatch:false,readers:[{pid:7,state:'processed',path:'processed'}]};
   async function live(failures) {
-    const notices=[], stops=[], rounds=[];
+    const notices=[], stops=[], rounds=[], faults=[];
     const call=async cmd=>{
       const code=failures[cmd]?.shift();
       if (code) throw Object.assign(Error(cmd),{code});
@@ -338,21 +338,26 @@ test('one late reading keeps the live mix; repeated silence or a real engine err
       desk:{open:true},recovery,recoveryStatus:()=>recovery.status(),call,el:()=>({value:'mic'}),take:1,held:false,temporary:false,
       preview:false,exclusive:null,listening:false,dry:false,armed:true,linked:true,timer:null,
       setTimeout(fn){rounds.push(fn);},collectStability(){},collectLevels(){},balance(){},measure(){},showLatency(){},
-      state(){},sync(){},resetCalibration(){},notice:m=>notices.push(m),vx:(_,s)=>s,
+      state(){},sync(){},resetCalibration(){},notice:m=>notices.push(m),recordFault:r=>faults.push(r),vx:(_,s)=>s,
       async stop(reason){stops.push(reason);env.running=false;}};
     vm.createContext(env);
     vm.runInContext(src.slice(from,to),env);
     await env.poll(1);
     for (let i=0;i<14 && rounds.length;i++) await rounds.shift()();
-    return {notices,stops,armed:env.armed};
+    return {notices,stops,faults,armed:env.armed};
   }
   for (const cmd of ['meters','status','bridge_status']) {
-    const {notices,stops,armed}=await live({[cmd]:['timeout','timeout']});
+    const {notices,stops,faults,armed}=await live({[cmd]:['timeout','timeout']});
+    assert.deepEqual(faults,[],'短暫延遲不算事故');
     assert.deepEqual(stops,[],cmd);
     assert.equal(armed,true,cmd);
     assert.equal(notices.filter(m=>/正在重試/.test(m)).length,1,cmd);
     assert.match(notices.at(-1),/恢復回應/,cmd);
   }
   assert.equal((await live({meters:['timeout','timeout','timeout']})).stops.length,1);
-  for (const code of ['engine_exited','not_running']) assert.equal((await live({status:[code]})).stops.length,1,code);
+  for (const code of ['engine_exited','not_running']) {
+    const r=await live({status:[code]});
+    assert.equal(r.stops.length,1,code);
+    assert.equal(r.faults.length,1,'引擎停掉記一次事故');
+  }
 });

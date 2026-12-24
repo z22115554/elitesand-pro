@@ -1,14 +1,29 @@
 'use strict';
 // Offline model registry. Only decode the active set. Theatre disposes its GPU buffers on a stage change.
 const StageMesh=(()=>{
- const sets=new Map();
+ const sets=new Map(),loading=new Map();
+ // Large venues are listed as <link rel="stage-model"> so the packager still
+ // sees them, but the file is only read when the venue is first staged.
+ const source=id=>document.querySelector('link[rel="stage-model"][data-stage="'+id+'"]');
+ const pending=id=>!sets.has(id)&&!!source(id);
+ function load(id){
+   if(!pending(id))return Promise.resolve();
+   if(!loading.has(id))loading.set(id,new Promise((done,fail)=>{
+     const script=document.createElement('script');
+     script.onload=()=>sets.has(id)?done():fail(Error('Empty stage model '+id));
+     script.onerror=()=>fail(Error('Missing stage model '+id));
+     script.src=source(id).getAttribute('href');
+     document.head.append(script)
+   }).finally(()=>loading.delete(id)));
+   return loading.get(id)
+ }
  function bytes(data){
    const a=atob(data),b=new Uint8Array(a.length);
    for(let i=0;i<a.length;i++)b[i]=a.charCodeAt(i);
    return b;
  }
  function parts(id){
-   return sets.get(id).map(([name,object,hex,v,f])=>{
+   return sets.get(id).map(([name,object,hex,v,f,occlusion])=>{
      const input=new DataView(bytes(v).buffer),count=input.byteLength/22;
      const positions=new Float32Array(count*3), normals=new Int16Array(count*3), uv=new Float32Array(count*2);
      for(let i=0,b=0;i<count;i++,b+=22){
@@ -23,7 +38,10 @@ const StageMesh=(()=>{
      geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
      geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3,true));
      geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
-     geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(bytes(f).buffer),1));
+     // Models with a baked occlusion channel also use the short index when it fits.
+     if(occlusion)geometry.setAttribute('occ',new THREE.BufferAttribute(bytes(occlusion),1,true));
+     const Index=occlusion&&count<65536?Uint16Array:Uint32Array;
+     geometry.setIndex(new THREE.BufferAttribute(new Index(bytes(f).buffer),1));
      return {name,object,hex,geometry};
    });
  }
@@ -34,5 +52,5 @@ const StageMesh=(()=>{
      k.place(geometry,k.V(),k.V(1,1,1),k.Q(),hex,mat??0);
    }
  }
- return {has:id=>sets.has(id),define:(id,data)=>sets.set(id,data),parts,mount};
+ return {pending,load,has:id=>sets.has(id),define:(id,data)=>sets.set(id,data),parts,mount};
 })();

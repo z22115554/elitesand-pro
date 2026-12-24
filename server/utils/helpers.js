@@ -21,6 +21,7 @@ function delay(ms) {
  */
 async function fetchWithTimeout(url, options = {}, timeout = 10000) {
   const controller = new AbortController();
+  const timedOut = () => Object.assign(new Error(`network timeout at: ${url}`), { code: 'ETIMEDOUT' });
   const externalSignal = options.signal;
   const forwardAbort = () => controller.abort(externalSignal?.reason);
   if (externalSignal?.aborted) forwardAbort();
@@ -47,7 +48,15 @@ async function fetchWithTimeout(url, options = {}, timeout = 10000) {
       // still stop observing the deadline as soon as headers arrive.
       const readJson = response.json.bind(response);
       response.json = async (...args) => {
-        try { return await readJson(...args); } finally { cleanup(); }
+        try {
+          return await readJson(...args);
+        } catch (err) {
+          // 內容讀到一半才到期限，跟等不到標頭一樣是逾時，不是對方回了壞內容
+          if (controller.signal.aborted && !externalSignal?.aborted) throw timedOut();
+          throw err;
+        } finally {
+          cleanup();
+        }
       };
       jsonOwnsDeadline = true;
     }
@@ -55,7 +64,7 @@ async function fetchWithTimeout(url, options = {}, timeout = 10000) {
   } catch (err) {
     if (err.name === 'AbortError') {
       if (externalSignal?.aborted) throw err;
-      throw new Error(`network timeout at: ${url}`);
+      throw timedOut();
     }
     throw err;
   } finally {

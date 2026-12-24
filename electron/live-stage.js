@@ -84,11 +84,19 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
       if (!session.closing) void close('舞台連線中斷，請重新開啟。');
     }
   }
-  function close(reason = '') {
+  // 給面板記匿名統計用的一次性訊息：只有成敗與固定代碼，不帶歌曲或角色資訊。
+  function usage(data) { notify({ type: 'usage', ...data }); }
+  function incident(session, name) {
+    if (session.reported?.has(name)) return;
+    (session.reported ||= new Set()).add(name);
+    usage({ incident: name });
+  }
+  function close(reason = '', failure = '') {
     const session = instance;
     if (!session) return Promise.resolve(state());
     if (!session.closing) {
       session.closing = true;
+      session.failure = failure || (reason ? 'crashed' : '');
       session.trace?.record('close',{ok:!reason});
       session.reason = reason;
       clearTimeout(session.timer);
@@ -120,11 +128,11 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
       child = start(process.execPath, [...args, '--elitesand-live-stage'], {
         windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       });
-    } catch { trace?.record('failed',{reason:'startup'}); return publish('error', '無法啟動 Live Stage。'); }
+    } catch { trace?.record('failed',{reason:'startup'}); usage({ ok: false, code: 'startup' }); return publish('error', '無法啟動 Live Stage。'); }
     const session = instance = { child, trace };
     session.done = new Promise(resolve => { session.resolve = resolve; });
     session.timer = setTimeout(() => {
-      if (instance === session) { trace?.record('timeout',{target:'host'}); void close('導播台啟動逾時，請重新開啟。'); }
+      if (instance === session) { trace?.record('timeout',{target:'host'}); void close('導播台啟動逾時，請重新開啟。', 'timeout'); }
     }, timeout);
     session.timer.unref?.();
     async function finish(code) {
@@ -134,11 +142,17 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
       // If the GPU child crashed, its close handler could never run.
       if (session.ready && recover && session.ownsPlacement) {
         try { await recover(trace); }
-        catch { trace?.record('restore-error',{target:'host'}); session.reason = 'VTS 設定尚未還原，請保持 VTS 開啟，重新開台後按「還原上次設定」。'; }
+        catch { trace?.record('restore-error',{target:'host'}); incident(session, 'stage_restore_failed'); session.reason = 'VTS 設定尚未還原，請保持 VTS 開啟，重新開台後按「還原上次設定」。'; }
       }
       instance = null;
       const error = session.reason || (!session.closing && (code !== 0 || !session.ready) ? 'Live Stage 已意外關閉，請再試一次。' : '');
       trace?.record('exit',{code,ok:!error && code===0});
+      const crashed = session.closing ? session.failure === 'crashed' : code !== 0 || !session.ready;
+      if (!session.ready) {
+        // 使用者在準備好之前自己關掉不算失敗
+        const failure = session.failure || (crashed ? child.pid ? 'crashed' : 'startup' : '');
+        if (failure) usage({ ok: false, code: failure });
+      } else if (crashed) incident(session, 'stage_crashed');
       session.resolve(publish(error ? 'error' : 'idle', error));
     }
     child.once('exit', finish);
@@ -156,10 +170,13 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
       if (msg?.type === 'stage-log') {
         trace?.check();
         trace?.record(msg.event,msg.data);
+        if (!session.closing && msg.event === 'gpu-error') incident(session, 'stage_gpu_error');
+        if (!session.closing && msg.event === 'renderer-gone' && msg.data?.reason !== 'clean-exit') incident(session, 'stage_crashed');
         return;
       }
       if (msg?.type === 'restoreFailed') {
         trace?.record('restore-error',{target:'gpu'});
+        incident(session, 'stage_restore_failed');
         session.reason = 'VTS 設定尚未還原，請保持 VTS 開啟，重新開台後按「還原上次設定」。';
         return;
       }
@@ -187,10 +204,11 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
         trace?.record('ready');
         clearTimeout(session.timer);
         session.ready = true;
+        usage({ ok: true });
         publish('waiting');
       } else if (msg?.type === 'failed') {
         trace?.record('failed',{reason:msg.code});
-        void close(msg.code === 'busy' ? '請先關閉已開啟的獨立 GPU 導播台。' : '導播台啟動失敗，請檢查安裝檔與顯示卡。');
+        void close(msg.code === 'busy' ? '請先關閉已開啟的獨立 GPU 導播台。' : '導播台啟動失敗，請檢查安裝檔與顯示卡。', msg.code === 'busy' ? 'busy' : 'startup');
       }
     });
     return publish('starting');

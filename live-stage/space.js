@@ -34,6 +34,23 @@ const STAGE_PROFILES={
      {name:'吊架全景',v:[6.4,1,10,-6,11,0,0],target:[0,6.6,-2.05],focus:11}
    ]
  },
+ celestia:{
+   wallDefault:false,wallPos:{y:3.3,z:-3.95},
+   screen:{shape:'orbits',top:7.9},
+   // The dome is open above the deck, so both pairs stand on it.
+   sides:{finish:'gold',mount:'stand',narrow:[4.15,2.7,-2.9,.2,1.04],wide:[6.4,2.7,-2.9,.2,1.04]},
+   floorSafe:[{minX:-3.4,maxX:3.4,minZ:-2.7,maxZ:3}],
+   obstacles:[{name:'stairs',min:[-7.4,0,-14],max:[7.4,.96,-4.95]},
+     {name:'sphere',min:[-3.2,.9,-10.2],max:[3.2,7,-4.1]},
+     {name:'balustradeL',min:[-6.95,0,-7.8],max:[-4.4,1.3,-5.6]},{name:'balustradeR',min:[4.4,0,-7.8],max:[6.95,1.3,-5.6]},
+     {name:'boxesL',min:[-14,0,-11],max:[-7.1,9,2]},{name:'boxesR',min:[7.1,0,-11],max:[14,9,2]}],
+   emptyViews:[
+     {name:'天球與綻放之窗',v:[9.6,3.4,0,2,15.5,0,0],target:[0,3.55,-4.6],focus:15.5},
+     {name:'水晶吊燈仰望',v:[5.2,5.6,16,-24,9.2,0,0],target:[0,6.1,-5.2],focus:9.2},
+     {name:'包廂燭光',v:[4.1,3.3,-24,5,8.2,0,0],target:[7.6,3.7,-6.6],focus:8.2},
+     {name:'星穹聚光燈珠',v:[2.9,2.1,32,-14,5.1,0,0],target:[-2.85,7.35,-1.61],lampTilt:-42,bokeh:true}
+   ]
+ },
  tidal:{
    wallDefault:false,wallPos:{y:3.5,z:-1.6,s:.76},
    screen:{shape:'lens'},
@@ -254,7 +271,7 @@ function resolveShowWall(){
  const prof=stageProfile(world?.scene||track?.world?.scene);
  // Keep natural concert-hall aesthetics when style is 'auto'; only force LED wall when user explicitly chooses concert/rock.
  const explicitForce=opts.style!=='auto'&&Boolean(sp?.forceWall);
- showHasWall=!!(prof.wallDefault||explicitForce&&!['glacier','vermilion','tidal'].includes(track.world.scene));
+ showHasWall=!!(prof.wallDefault||explicitForce&&!['glacier','vermilion','tidal','celestia'].includes(track.world.scene));
  return showHasWall
 }
 function boxHitsObstacles(cx,cy,cz,hw,hh,hd,prof,pad=.16){
@@ -684,6 +701,7 @@ const downstagePorts={
  glacier:  [[1.54,0,.24],[3.28,0,1.08]],
  foundry:  [[1.52,0,.16],[3.16,0,1.04]],
  vermilion:[[1.48,0,.20],[3.22,0,1.08]],
+ celestia: [[1.52,0,.20],[3.26,0,1.06]],
  tidal:    [[1.34,.002,.22],[2.69,-.238,-.44]],
  // Keep the festival wedges clear and leave space at the apron for the
  // house footlights. Smaller sets use one pair, outside the singer's lane.

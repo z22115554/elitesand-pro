@@ -17,13 +17,65 @@ const { annotateSingerParts, parsePrefix: parseSingerPrefix } = require('./singe
 const { fetchWithTimeout: transportFetch } = require('../utils/helpers');
 const { AsyncLocalStorage } = require('async_hooks');
 const providerTransport = new AsyncLocalStorage();
-async function fetchWithTimeout(...args) {
+
+// 每個來源保留結構化訊號，避免內層 catch 退回 null 後誤記為「查無相符」。
+// 只在整次查詢沒有歌詞時採用。多種異常共存時按固定順序取一個，不隨並行完成順序改變。
+const ISSUE_PRIORITY = { no_match: 0, other: 1, source_error: 2, network: 3, timeout: 4 };
+const NETWORK_CODES = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH',
+  'ENETDOWN', 'EPIPE', 'UND_ERR_SOCKET',
+]);
+function transportIssue(error, fallback = 'source_error') {
+  const code = error?.cause?.code || error?.code;
+  if (['PROVIDER_TIMEOUT', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT',
+    'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(code) || error?.name === 'TimeoutError') return 'timeout';
+  if (NETWORK_CODES.has(code) || error?.type === 'system') return 'network';
+  return fallback;
+}
+function rememberIssue(issue) {
   const context = providerTransport.getStore();
+  if (context && ISSUE_PRIORITY[issue] > ISSUE_PRIORITY[context.issue]) context.issue = issue;
+}
+async function fetchWithTimeout(url, options, timeout, expectedStatus) {
   try {
-    const response = await transportFetch(...args);
-    if (context && !response.ok && response.status !== 404) context.failed = true;
+    const response = await transportFetch(url, options, timeout);
+    if (!response.ok && response.status !== 404 && response.status !== expectedStatus) {
+      rememberIssue([408, 504].includes(response.status) ? 'timeout' : 'source_error');
+    }
     return response;
-  } catch (error) { if (context) context.failed = true; throw error; }
+  } catch (error) {
+    rememberIssue(transportIssue(error, 'network'));
+    throw error;
+  }
+}
+
+async function readProviderBody(response, format = 'json') {
+  try {
+    return await response[format]();
+  } catch (error) {
+    rememberIssue(transportIssue(error));
+    throw error;
+  }
+}
+
+async function runProvider(fn) {
+  const context = { issue: 'no_match' };
+  return providerTransport.run(context, async () => {
+    let result;
+    try {
+      result = await fn();
+    } catch (error) {
+      rememberIssue(transportIssue(error));
+    }
+    if (!result && context.issue !== 'no_match') {
+      // 不把 URL、歌名或原始錯誤傳進遙測或來源健康快照。
+      const error = new Error('歌詞來源暫時無法使用');
+      error.code = context.issue === 'timeout' ? 'PROVIDER_TIMEOUT' : 'PROVIDER_ERROR';
+      error.issue = context.issue;
+      throw error;
+    }
+    return result;
+  });
 }
 const { romanize, addRomanization, needsRomanization } = require('./romanizer');
 const { createLogger } = require('../utils/logger');
@@ -242,15 +294,26 @@ let lyricsPlusLastWorking = null;
 const BRIEF_MEMO_TTL_MS = 2 * 60 * 1000;
 const BRIEF_MEMO_MAX = 300;
 const briefMemo = new Map();
-function rememberBriefly(key, fn) {
+async function rememberBriefly(key, fn) {
   const now = Date.now();
-  const hit = briefMemo.get(key);
-  if (hit && now - hit.at < BRIEF_MEMO_TTL_MS) return hit.promise;
-  const promise = Promise.resolve().then(fn);
-  briefMemo.set(key, { at: now, promise });
-  promise.catch(() => { if (briefMemo.get(key)?.promise === promise) briefMemo.delete(key); });
-  while (briefMemo.size > BRIEF_MEMO_MAX) briefMemo.delete(briefMemo.keys().next().value);
-  return promise;
+  let entry = briefMemo.get(key);
+  if (!entry || now - entry.at >= BRIEF_MEMO_TTL_MS) {
+    // 共用 Promise 的每位等待者都要看得到錯誤；異常的空回覆不能進下一輪快取。
+    const context = { issue: 'no_match' };
+    const promise = providerTransport.run(context, () => Promise.resolve().then(fn));
+    entry = { at: now, promise, context };
+    briefMemo.set(key, entry);
+    while (briefMemo.size > BRIEF_MEMO_MAX) briefMemo.delete(briefMemo.keys().next().value);
+  }
+  let completed = false;
+  try {
+    const value = await entry.promise;
+    completed = true;
+    return value;
+  } finally {
+    rememberIssue(entry.context.issue);
+    if ((!completed || entry.context.issue !== 'no_match') && briefMemo.get(key) === entry) briefMemo.delete(key);
+  }
 }
 // 換歌詞選擇器：同一組搜尋字兩分鐘內再問一次（例如面板重新整理後再開），直接一次交出上次的候選。
 // 只記全部來源都正常回答（命中或沒有）的那次；有來源逾時或出錯就不記，下次照常重問。
@@ -348,7 +411,12 @@ class LyricsEngine {
     }
 
     if (pendingSearches.has(cacheKey)) return pendingSearches.get(cacheKey);
-    const pending = this._searchUncached(artist, title, duration, autoRomanize, query, cacheKey, cacheGeneration);
+    const pending = this._searchUncached(artist, title, duration, autoRomanize, query, cacheKey, cacheGeneration)
+      .catch((error) => {
+        // 合併中的查詢只結算一次，既有呼叫端仍能處理非預期的解析例外。
+        usageTelemetry.recordOutcome('lyrics', false, 'other');
+        throw error;
+      });
     pendingSearches.set(cacheKey, pending);
     try {
       return await pending;
@@ -389,7 +457,15 @@ class LyricsEngine {
       ];
     }));
 
-    const outcomes = [];
+    let failure = 'no_match';
+    const noteIssue = (issue) => {
+      if (ISSUE_PRIORITY[issue] > ISSUE_PRIORITY[failure]) failure = issue;
+    };
+    const noteOutcome = (outcome) => {
+      if (outcome.status === 'timeout') noteIssue('timeout');
+      else if (outcome.status === 'skipped') noteIssue('source_error');
+      else if (outcome.status === 'failure') noteIssue(outcome.error?.issue || 'source_error');
+    };
     // 每個來源在這次搜尋內只記一次最終結果，不逐個 title variant 重複記——
     // 同一來源可能因為多個 title variant 被試好幾次，command 命中率若逐次記錄
     // 會被灌水。'skipped'（circuit breaker 冷卻中）不算真的試過，不記。
@@ -431,11 +507,8 @@ class LyricsEngine {
     };
     const runSource = (source) => (source.skip && source.skip()
       ? Promise.resolve({ status: 'skipped', result: null, durationMs: 0 })
-      : providerHealth.execute(source.name, () => providerTransport.run({ failed: false }, async () => {
-        const result = await source.fn();
-        if (!result && providerTransport.getStore().failed) throw new Error('歌詞來源暫時無法使用');
-        return result;
-      }), source.timeoutMs ? { timeoutMs: source.timeoutMs } : undefined)).catch((error) => ({ status: 'failure', error, durationMs: 0 }));
+      : providerHealth.execute(source.name, () => runProvider(source.fn),
+        source.timeoutMs ? { timeoutMs: source.timeoutMs } : undefined)).catch((error) => ({ status: 'failure', error, durationMs: 0 }));
     // BetterLyrics 只回它已快取的歌，其他一律要 API key（官方已停發），實測華語／日文歌幾乎全是
     // 「沒有」，每次白等約 0.8 秒。所以問它的同時先把下一格 Apple Music 也問下去：順位不變
     // （BetterLyrics 有結果照樣先用），只是不再排隊等它回「沒有」。
@@ -449,7 +522,7 @@ class LyricsEngine {
         prefetched.set(index + 1, runSource(next));
       }
       const outcome = await current;
-      outcomes.push(outcome.status);
+      noteOutcome(outcome);
       if (outcome.status !== 'skipped') sourceVerdicts.set(source.name, outcome.status === 'success');
       try {
         const result = outcome.result;
@@ -484,13 +557,15 @@ class LyricsEngine {
           log.warn(`來源 ${source.name} 失敗 (${sourceDuration}ms): ${outcome.error?.message || outcome.status}`);
         }
       } catch (err) {
+        sourceVerdicts.set(source.name, false);
+        noteIssue('other');
         log.warn(`處理來源 ${source.name} 結果失敗: ${err.message}`);
       }
     }
 
     // 前面都沒有逐字歌詞：問 lrc.red。它有逐字版就用它；只有逐句時，前面已經有逐句的照舊用前面的。
     const lrcredOutcome = await runSource(lrcredStep);
-    outcomes.push(lrcredOutcome.status);
+    noteOutcome(lrcredOutcome);
     if (lrcredOutcome.status !== 'skipped') sourceVerdicts.set('lrcred', lrcredOutcome.status === 'success');
     lrcredSettled = lrcredOutcome.status === 'success' || lrcredOutcome.status === 'miss';
     let lrcredResult = lrcredOutcome.status === 'success' ? lrcredOutcome.result : null;
@@ -515,7 +590,7 @@ class LyricsEngine {
     const totalDuration = Date.now() - searchStart;
     log.info(`✗ 所有來源均未找到歌詞 (${totalDuration}ms)`);
     log.perf('lyrics-total', totalDuration, { query, result: 'not_found' });
-    if (generation === cacheGeneration && outcomes.length > 0 && outcomes.every(status => status === 'miss')) {
+    if (generation === cacheGeneration && failure === 'no_match' && sourceVerdicts.size > 0) {
       lyricsCache.set(cacheKey, { result: null, timestamp: Date.now(), negative: true, lrcred: true });
       scheduleCacheSave();
     }
@@ -524,7 +599,7 @@ class LyricsEngine {
     // sourceVerdicts 會是空的、什麼來源計數都不記——但這次搜尋本身確實嘗試過、
     // 也確實沒拿到結果，family 層的 attempt/fail 一定要記，否則這輪失敗完全
     // 不會反映在任何統計裡。
-    usageTelemetry.recordOutcome('lyrics', false, 'no_match');
+    usageTelemetry.recordOutcome('lyrics', false, failure);
     return null;
   }
 
@@ -1012,7 +1087,7 @@ class LyricsEngine {
         hits = await lrcredClient.search(q, quota);
       } catch (error) {
         if (error && error.code === 'LRCRED_SKIP' && error.reason === 'budget') continue;
-        if (error && error.code === 'LRCRED_SKIP') return null;
+        if (error && error.code === 'LRCRED_SKIP') { rememberIssue('source_error'); return null; }
         throw error;
       }
       for (const entry of this.rankLrcRedHits(hits, variant.artist, variant.title, duration)) {
@@ -1023,7 +1098,10 @@ class LyricsEngine {
         try {
           ttml = await lrcredClient.fetchTtml(isrc, quota);
         } catch (error) {
-          if (error && error.code === 'LRCRED_SKIP') return null;
+          if (error && error.code === 'LRCRED_SKIP') {
+            if (error.reason !== 'budget') rememberIssue('source_error');
+            return null;
+          }
           throw error;
         }
         const converted = lrcredTtmlToLyrics(ttml, { parseKrc: (text) => this.parseKrc(text) });
@@ -1070,10 +1148,10 @@ class LyricsEngine {
     // boidu 對「未快取」的歌回 401 並要求 X-API-Key；有設 key 才帶（沒 key 仍可抓已快取的熱門歌）。
     const apiKey = process.env.BETTERLYRICS_API_KEY || _config.betterLyricsApiKey;
     if (apiKey) headers['X-API-Key'] = apiKey;
-    const response = await fetchWithTimeout(url, { headers }, 15000);
+    const response = await fetchWithTimeout(url, { headers }, 15000, apiKey ? undefined : 401);
 
     if (!response.ok) return null;
-    const data = await response.json();
+    const data = await readProviderBody(response);
     if (!data.ttml) return null;
 
     const krcText = parseTTML(data.ttml);
@@ -1097,7 +1175,7 @@ class LyricsEngine {
     let atRelay = false; // 只有「向 paxsenix 拿歌詞」這一步逾時才算它塞車；Apple 搜尋失敗不算
     try {
       const token = await this.getAppleMusicToken();
-      if (!token) return null;
+      if (!token) { rememberIssue('source_error'); return null; }
 
       const searchQuery = encodeURIComponent(`${cleanQuery(artist)} ${cleanQuery(title)}`.trim());
       const searchUrl = `https://amp-api.music.apple.com/v1/catalog/us/search?term=${searchQuery}&types=songs&limit=25&l=en-US&platform=web&format[resources]=map&include[songs]=artists&extend=artistUrl`;
@@ -1115,7 +1193,7 @@ class LyricsEngine {
 
       if (!searchRes.ok) return null;
 
-      const searchData = await searchRes.json();
+      const searchData = await readProviderBody(searchRes);
       const songs = searchData.results?.songs?.data;
       if (!songs || songs.length === 0) return null;
 
@@ -1140,7 +1218,7 @@ class LyricsEngine {
         }
         return null;
       }
-      const lyricsData = await lyricsRes.json();
+      const lyricsData = await readProviderBody(lyricsRes);
 
       if (lyricsData.ttmlContent) {
         const krcText = parseTTML(lyricsData.ttmlContent);
@@ -1208,8 +1286,9 @@ class LyricsEngine {
           continue;
         }
 
-        const raw = await response.json();
-        if (!Array.isArray(raw) || raw.length === 0) continue;
+        const raw = await readProviderBody(response);
+        if (!Array.isArray(raw)) { rememberIssue('source_error'); continue; }
+        if (raw.length === 0) continue;
         // 跟其他來源一樣先過「看起來是同一首」：最後兩種查法（整串關鍵字、只用歌名）會回一堆同名的別首歌，
         // 舊版沒過濾，時長也對不上時就直接拿第一筆有時間軸的，常常是別的歌手的同名歌。
         // 同樣合格的再依分數排（歌手、歌名、時長、Live／DJ 版扣分）。
@@ -1266,7 +1345,7 @@ class LyricsEngine {
           const response = await fetchWithTimeout(endpoint, {
             headers: { 'Referer': 'https://music.163.com/', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
           }, 10000);
-          return response.ok ? response.json() : null;
+          return response.ok ? readProviderBody(response) : null;
         });
         if (!data || !data.result?.songs?.length) continue;
 
@@ -1292,7 +1371,7 @@ class LyricsEngine {
         }, 10000);
         if (!lyricRes.ok) continue;
 
-        const lyricData = await lyricRes.json();
+        const lyricData = await readProviderBody(lyricRes);
         let lrcText = lyricData.lrc?.lyric || '';
         if (!lrcText) continue;
 
@@ -1319,7 +1398,7 @@ class LyricsEngine {
       const mobileUrl = `https://mobileservice.kugou.com/api/v3/search/song?keyword=${searchQuery}&page=1&pagesize=10`;
       const mobileRes = await fetchWithTimeout(mobileUrl, {}, 10000);
       if (mobileRes.ok) {
-        const mobileData = await mobileRes.json();
+        const mobileData = await readProviderBody(mobileRes);
         const plausible = (mobileData.data?.info || []).filter((song) => this.isPlausibleMatch({
           artist, title, duration,
           songArtist: song.singername || '',
@@ -1353,7 +1432,7 @@ class LyricsEngine {
         const krcsUrl = `https://krcs.kugou.com/search?ver=1&man=yes&client=pc&hash=${hash}&album_audio_id=0`;
         const krcsRes = await fetchWithTimeout(krcsUrl, {}, 10000);
         if (krcsRes.ok) {
-          const krcsData = await krcsRes.json();
+          const krcsData = await readProviderBody(krcsRes);
           if (krcsData.candidates?.length > 0) candidates = krcsData.candidates;
         }
       } catch (e) {
@@ -1366,7 +1445,7 @@ class LyricsEngine {
         const searchUrl = `https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=${searchQuery}&duration=${duration > 0 ? Math.round(duration * 1000) : 0}`;
         const searchRes = await fetchWithTimeout(searchUrl, {}, 10000);
         if (searchRes.ok) {
-          const searchData = await searchRes.json();
+          const searchData = await readProviderBody(searchRes);
           const plausible = (searchData.candidates || []).filter((c) => this.isPlausibleMatch({
             artist, title, duration,
             songArtist: c.singer || '',
@@ -1397,7 +1476,7 @@ class LyricsEngine {
     const lrcRes = await fetchWithTimeout(lrcUrl, {}, 10000);
     if (!lrcRes.ok) return null;
 
-    const lrcData = await lrcRes.json();
+    const lrcData = await readProviderBody(lrcRes);
     if (!lrcData.content) return null;
 
     try {
@@ -1434,7 +1513,7 @@ class LyricsEngine {
       }, 10000);
       if (!searchRes.ok) return null;
 
-      const searchData = await searchRes.json();
+      const searchData = await readProviderBody(searchRes);
       const songs = (searchData.data?.song?.list || []).filter((song) => this.isPlausibleMatch({
         artist, title, duration,
         songArtist: (song.singer || []).map((x) => x.name).join(' '),
@@ -1480,10 +1559,10 @@ class LyricsEngine {
       }, 10000);
       if (!lyricRes.ok) return null;
 
-      const lyricData = await lyricRes.json();
+      const lyricData = await readProviderBody(lyricRes);
       const hasError = (lyricData.retcode !== undefined && lyricData.retcode !== 0) ||
                        (lyricData.code !== undefined && lyricData.code !== 0);
-      if (hasError && !lyricData.lyric) return null;
+      if (hasError && !lyricData.lyric) { rememberIssue('source_error'); return null; }
 
       let lrcText = lyricData.lyric || '';
       if (!lrcText) return null;
@@ -1615,7 +1694,7 @@ class LyricsEngine {
     }, 12000);
     if (!response.ok) return null;
 
-    const data = await response.json();
+    const data = await readProviderBody(response);
     const songs = data.results?.songs?.data || [];
     const resources = data.resources?.songs || {};
     let best = null;
@@ -1676,7 +1755,7 @@ class LyricsEngine {
       }, 10000);
       if (!pageRes.ok) return null;
 
-      const pageHtml = await pageRes.text();
+      const pageHtml = await readProviderBody(pageRes, 'text');
       const jsMatch = pageHtml.match(/src="([^"]*index~[^"]*\.js)"/);
       if (!jsMatch) return null;
 
@@ -1686,7 +1765,7 @@ class LyricsEngine {
       }, 10000);
       if (!jsRes.ok) return null;
 
-      const jsText = await jsRes.text();
+      const jsText = await readProviderBody(jsRes, 'text');
       // 完整 JWT 三段式（header.payload.signature），比舊版 /eyJh([^"]*)/ 穩，避免抓到截斷或非 token 字串
       const tokenMatch = jsText.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
       if (!tokenMatch) return null;
@@ -1722,7 +1801,7 @@ class LyricsEngine {
         }),
       }, 10000);
       if (!res.ok) return null;
-      const data = await res.json();
+      const data = await readProviderBody(res);
       const info = data && data.req && data.req.data;
       // qrc_t 是 0 代表這首只有逐句，回來的內容不是 QRC
       if (!info || !info.lyric || !info.qrc_t) return null;
@@ -1768,7 +1847,7 @@ class LyricsEngine {
         headers: { Referer: 'https://music.163.com/', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
       }, 10000);
       if (!res.ok) return null;
-      const data = await res.json();
+      const data = await readProviderBody(res);
       const krc = this.yrcToKrc(data && data.yrc && data.yrc.lyric);
       if (!krc) return null;
       // 同一個回應裡就有翻譯（ytlrc 對齊逐字時間、tlyric 對齊逐句時間）：跟 QQ 逐字一樣接上，
@@ -1794,7 +1873,7 @@ class LyricsEngine {
         headers: { 'User-Agent': APP_USER_AGENT, Accept: 'text/plain, application/xml' },
       }, 8000);
       if (!res.ok) return null;
-      const ttml = await res.text();
+      const ttml = await readProviderBody(res, 'text');
       // 正常一首歌幾十 KB；異常大的回應不解析
       if (!ttml || ttml.length > AMLL_TTML_MAX_CHARS) return null;
       return parseTTML(ttml);
@@ -1841,7 +1920,7 @@ class LyricsEngine {
         }, 10000);
         if (res.status === 404) return null; // 鏡像都查同一批來源，一台說沒有就是沒有
         if (!res.ok) continue;
-        const data = await res.json();
+        const data = await readProviderBody(res);
         const converted = this.lyricsPlusToLyrics(data && data.lyrics);
         if (!converted) continue;
         lyricsPlusLastWorking = base;

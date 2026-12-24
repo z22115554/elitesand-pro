@@ -12,7 +12,7 @@
   const page = document.getElementById('view-live-stage');
   const at = id => document.getElementById('stage-' + id);
   const intro = at('intro');
-  const scenes = ['noel', 'tidal', 'shore', 'abyss', 'foundry', 'nocturne', 'studio', 'kagura',
+  const scenes = ['celestia', 'noel', 'tidal', 'shore', 'abyss', 'foundry', 'nocturne', 'studio', 'kagura',
     'aurora', 'philharmonic', 'pocket', 'glacier', 'vermilion', 'lumen'];
   const sceneImage = id => '/img/live-stage/' + id + '.jpg';
   const preview = at('preview');

@@ -30,9 +30,9 @@ function loadModule(relative, overrides = {}) {
   }, { filename });
   return module.exports;
 }
-function lyricsFixture(fetch = async () => { throw new Error('unexpected network call'); }) {
+function lyricsFixture(fetch = async () => { throw new Error('unexpected network call'); }, keep = []) {
   const events = [];
-  const { LyricsEngine: engine } = loadModule('server/services/lyrics-engine.js', {
+  const { LyricsEngine: engine, lrcredClient } = loadModule('server/services/lyrics-engine.js', {
     '../utils/helpers': { fetchWithTimeout: fetch },
     '../utils/logger': { createLogger: () => silentLog },
     './json-store': { createJsonStore: () => ({ load: () => [], save() {} }) },
@@ -41,11 +41,104 @@ function lyricsFixture(fetch = async () => { throw new Error('unexpected network
     './usage-telemetry': { recordLyricSource: (...args) => events.push(args), recordOutcome: (...args) => events.push(args) },
   });
   for (const method of ['searchBetterLyrics', 'searchPaxsenix', 'searchKugou', 'searchQQMusic', 'searchLrclib', 'searchNetease', 'lookupLrcRed']) {
-    engine[method] = async () => null;
+    if (!keep.includes(method)) engine[method] = async () => null;
   }
-  return { engine, events };
+  return { engine, events, lrcredClient };
 }
 const hit = (text = 'hello') => ({ lyrics: `[00:01.00]${text}`, type: 'lrc', source: 'betterlyrics' });
+
+const outcomes = events => events.filter(([family]) => family === 'lyrics');
+test('歌詞失敗分類：空結果與來源異常分開，HTTP、DNS、逾時、壞回應不洩漏原始錯誤', async () => {
+  for (const [reason, fetch] of [
+    ['no_match', async () => ({ ok: false, status: 404 })],
+    ['no_match', async () => ({ ok: true, json: async () => [] })],
+    ['source_error', async () => ({ ok: false, status: 429 })],
+    ['source_error', async () => ({ ok: false, status: 503 })],
+    ['source_error', async () => ({ ok: true, json: async () => { throw new SyntaxError('secret'); } })],
+    ['source_error', async () => ({ ok: true, json: async () => ({ error: 'secret' }) })],
+    ['timeout', async () => ({ ok: false, status: 504 })],
+    ['timeout', async () => { throw Object.assign(new Error('secret'), { code: 'ETIMEDOUT' }); }],
+    ['network', async () => { throw Object.assign(new Error('secret'), { cause: { code: 'ENOTFOUND' } }); }],
+  ]) {
+    const { engine, events } = lyricsFixture(fetch, ['searchLrclib']);
+    const run = () => engine.search('Artist', 'secret', 120, false);
+    await Promise.all([run(), run(), run()]);
+    assert.deepEqual(outcomes(events), [['lyrics', false, reason]]);
+    assert.doesNotMatch(JSON.stringify([events, engine.getProviderHealth()]), /secret/);
+    await run();
+    assert.equal(outcomes(events).length, reason === 'no_match' ? 1 : 2);
+  }
+});
+
+test('歌詞失敗分類：只有 BetterLyrics 未設金鑰的 401 是一般未命中', async () => {
+  const original = process.env.BETTERLYRICS_API_KEY;
+  try {
+    for (const [key, reason] of [['', 'no_match'], ['fixture', 'source_error']]) {
+      process.env.BETTERLYRICS_API_KEY = key;
+      const { engine, events } = lyricsFixture(async () => ({ ok: false, status: 401 }), ['searchBetterLyrics']);
+      await engine.search('A', 'B', 180, false);
+      assert.deepEqual(outcomes(events), [['lyrics', false, reason]]);
+    }
+  } finally {
+    if (original === undefined) delete process.env.BETTERLYRICS_API_KEY;
+    else process.env.BETTERLYRICS_API_KEY = original;
+  }
+});
+
+test('歌詞失敗分類：後續命中仍成功，多種異常固定採逾時、網路、來源的順序', async () => {
+  const { engine, events } = lyricsFixture();
+  engine.searchBetterLyrics = async () => { throw new Error('bad response'); };
+  engine.searchPaxsenix = async () => { throw Object.assign(new Error(), { code: 'ECONNRESET' }); };
+  engine.searchKugou = async () => { throw Object.assign(new Error(), { code: 'PROVIDER_TIMEOUT' }); };
+  engine.searchQQMusic = async () => hit();
+  await engine.search('Artist', 'First', 120, false);
+  engine.searchQQMusic = async () => null;
+  await engine.search('Artist', 'Second', 120, false);
+  engine.searchKugou = async () => null;
+  await engine.search('Artist', 'Third', 120, false);
+  assert.deepEqual(outcomes(events), [['lyrics', true], ['lyrics', false, 'timeout'], ['lyrics', false, 'network']]);
+});
+
+test('歌詞失敗分類：來源全部冷卻時不記來源 miss，也不寫負快取', async () => {
+  const { engine, events } = lyricsFixture();
+  for (const key of ['searchBetterLyrics','searchPaxsenix','searchKugou','searchQQMusic','searchLrclib','searchNetease','lookupLrcRed']) {
+    engine[key] = async () => { throw new Error('offline'); };
+  }
+  for (let i = 0; i < 3; i++) await engine.search('Artist', 'Pause ' + i, 120, false);
+  events.length = 0;
+  await engine.search('Artist', 'Paused', 120, false);
+  assert.deepEqual(events, [['lyrics', false, 'source_error']]);
+  engine.resetProviderHealth();
+  engine.searchBetterLyrics = async () => hit();
+  assert.ok(await engine.search('Artist', 'Paused', 120, false));
+});
+
+test('歌詞失敗分類：網易雲異常的空回應不可重用成正常未命中', async () => {
+  let calls = 0;
+  const { engine, events } = lyricsFixture(async () => { calls++; return { ok: false, status: 503 }; }, ['searchNetease']);
+  await engine.search('Artist', 'Retry', 120, false);
+  const before = calls;
+  await engine.search('Artist', 'Retry', 120, false);
+  assert.ok(before > 0 && calls > before);
+  assert.deepEqual(outcomes(events), [['lyrics', false, 'source_error'], ['lyrics', false, 'source_error']]);
+});
+
+test('歌詞失敗分類：lrc.red 忙碌與正常用完請求額度分開', async () => {
+  for (const [reason, expected] of [['busy', 'source_error'], ['cooldown', 'source_error'], ['budget', 'no_match']]) {
+    const { engine, events, lrcredClient } = lyricsFixture(undefined, ['lookupLrcRed']);
+    lrcredClient.search = async () => { throw Object.assign(new Error(), { code: 'LRCRED_SKIP', reason }); };
+    await engine.search('Artist', 'Song', 120, false);
+    assert.deepEqual(outcomes(events), [['lyrics', false, expected]]);
+  }
+});
+
+test('歌詞失敗分類：合併中的非預期解析例外只記一筆 other 並傳回錯誤', async () => {
+  const { engine, events } = lyricsFixture();
+  engine.searchBetterLyrics = async () => hit();
+  engine.parseByType = () => { throw new Error('parse failed'); };
+  await Promise.all([1, 2].map(() => assert.rejects(engine.search('A', 'B', 150, false), /parse failed/)));
+  assert.deepEqual(outcomes(events), [['lyrics', false, 'other']]);
+});
 
 test('concurrent identical lyric searches share requests, parsing and telemetry; completed hits stay cached', async () => {
   const { engine, events } = lyricsFixture();

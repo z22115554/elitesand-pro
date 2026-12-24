@@ -515,6 +515,21 @@ function createUsageTelemetry(options = {}) {
   }
 
   /**
+   * 桌面面板回報的 Live Stage 與混音狀況（EULA §7.9(a)(d)(m)，2.6.0 起）。三種形狀，
+   * 每一個值都要在封閉清單裡，其他欄位一律忽略：
+   *   { family, ok, code } 開啟／啟動的成敗；{ incident } 事故；{ scene } 舞台代號。
+   */
+  function recordPanelReport(input) {
+    const data = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+    if (fields.PANEL_REPORTED_FAMILIES.includes(data.family) && typeof data.ok === 'boolean') {
+      return recordOutcome(data.family, data.ok, data.code);
+    }
+    if (fields.PANEL_REPORTED_INCIDENTS.includes(data.incident)) return recordIncident(data.incident);
+    if (fields.STAGE_SCENES.includes(data.scene)) return record('stage.scene.' + data.scene);
+    return false;
+  }
+
+  /**
    * count 是「今天到目前為止累計的重連次數」，不是這次事件的增量——呼叫端
    * 每次重連都要傳當天累計總數，這裡只重算它落在哪一桶。
    *
@@ -735,6 +750,7 @@ function createUsageTelemetry(options = {}) {
     getSettings, setEnabled, start, markCoreUsed, isAvailable,
     flushPending, dailyDisclosed,
     recordFeature, recordOutcome, recordIncident, recordSocketReconnects,
+    recordPanelReport: safely(recordPanelReport),
     recordLyricSource, recordAutoResultEdited, recordDependency: safely(recordDependency),
     recordUpdateResult, recordAiSeparation, recordPracticeScore, recordPracticeVerdict,
     recordUpdateFailure: safely(recordUpdateFailure),

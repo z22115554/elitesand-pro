@@ -15,7 +15,8 @@ const places={
  vermilion:'朱弦劇場',
  glacier:'冰川光譜',
  tidal:'月蝕潮汐',
- noel:'星夜聖誕'
+ noel:'星夜聖誕',
+ celestia:'星穹歌劇院'
 };
 // Backward-compatibility alias map for old bookmarks / saved localStorage packs.
 const LEGACY_STAGE_ALIAS={
@@ -43,9 +44,12 @@ function interpret(w,input,choice='tour'){
    abyss:.92*F.sea+.78*F.frost+.64*F.wet+.52*F.lost+.46*F.dream+(/深海|鯨|海底|沉|星海|雪|冰|abyss|whale|ocean|deep/i.test(titleAll)?1.05:0),
    pocket:.96*F.sky+.58*F.time+.56*F.room+.42*F.dream+.34*F.love+(/宇宙|銀河|唱片|房間|書桌|星|cosmos|star|pocket|galaxy/i.test(titleAll)?.95:0),
    tidal:.54*F.moon+.49*F.sea+.37*F.night+.44*w.pulse+.35*F.pulse+(/月蝕|月食|潮汐|引力|満ち潮|波形|eclipse|tidal|gravity/i.test(titleAll)?1.8:0),
-   noel:.62*F.frost+.52*F.night+.46*F.love+.38*F.dream+(/聖誕|圣诞|平安夜|聖夜|圣夜|聖誕節|圣诞节|雪夜|鈴鐺|铃铛|christmas|xmas|noel|jingle|silent night|holy night/i.test(titleAll)?2.1:0)
+   noel:.62*F.frost+.52*F.night+.46*F.love+.38*F.dream+(/聖誕|圣诞|平安夜|聖夜|圣夜|聖誕節|圣诞节|雪夜|鈴鐺|铃铛|christmas|xmas|noel|jingle|silent night|holy night/i.test(titleAll)?2.1:0),
+   celestia:.50*F.sky+.46*F.dream+.36*F.love+.34*F.time+.30*w.pulse+(/歌劇|オペラ|星穹|天球|綻放|王冠|女王|opera|celestial|diva|queen|crown|bloom/i.test(titleAll)?1.7:0)
  };
- const order=Object.keys(scores).map(k=>[k,scores[k]+.38*r()]).sort((a,b)=>b[1]-a[1]);
+ // Later additions roll their own dice, so every existing song keeps its colours.
+ const late=dice(w.seed^90527);
+ const order=Object.keys(scores).map(k=>[k,scores[k]+.38*(k==='celestia'?late():r())]).sort((a,b)=>b[1]-a[1]);
  const scene=(mapped!=='tour'&&places[mapped])?mapped:order[0][0];
  // Each stage supplies its material palette and starting atmosphere while keeping
  // lyric-driven motion, colour accents, and energy dynamics alive.
@@ -53,6 +57,7 @@ function interpret(w,input,choice='tour'){
    studio:[32,42,.02,.59,0,'club','',[],'none'],
    vermilion:[354,37,.91,.88,.02,'fan','',[],'none'],
    tidal:[216,29,.96,.22,.02,'fan','',[],'none'],
+   celestia:[236,36,.94,.52,.02,'fan','',[],'none'],
    glacier:[211,254,.89,.18,.02,'fan','',[],'none'],
    aurora:[231,185,.97,.29,.03,'fan','',[],'motes'],
    philharmonic:[30,42,.92,.78,.02,'fan','',[],'motes'],

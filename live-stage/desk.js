@@ -107,7 +107,7 @@ function pref(key,v){
  syncControls();invalidate()
 }
 function syncControls(){
- window.StagePalettes?.sync();
+ window.StagePalettes?.sync();window.StageQualityUI?.sync();
  Object.values(widgets).forEach(fn=>fn());
  for(const id of ['pref-atmosphere','live-atmosphere','q-atmosphere'])LiveLighting.setOptions($(id),track.world.scene);
  paintCues();
@@ -161,7 +161,7 @@ function updateReadout(t,urgent=false){
    }
    lastReadout=now
  }
- window.ShowConsole?.refresh(t);
+ window.ShowConsole?.refresh(t);window.StageQualityUI?.sync();
  scoreMonitor(t);
  timelineMonitor(t);
  if(bus.mode==='auto'&&layers.index===0&&layers.fx[0].src!=='media')$('keySrc').value=bus.autoKey>0?bus.autoSrc:opts.keySrc;

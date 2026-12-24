@@ -5,7 +5,23 @@
   // 用到時告訴伺服器一個名字，收不收、記不記由伺服器的白名單與統計開關決定。
   // 同一天同一個名字只送一次；沒連上就不送（不跳「操作沒有送出」的提示）。
   const reportedFeatures = new Set();
+  function send(data) {
+    try {
+      if (typeof SocketClient === 'undefined') return false;
+      if (typeof SocketClient.connected === 'function' && !SocketClient.connected()) return false;
+      return SocketClient.send('usage:report', data);
+    } catch (_) { return false; }
+  }
+  // 事故與舞台只記「當天有沒有」，同一天同一項只送一次
+  function once(kind, name) {
+    const key = new Date().toISOString().slice(0, 10) + ':' + kind + ':' + name;
+    if (!reportedFeatures.has(key) && send({ [kind]: name })) reportedFeatures.add(key);
+  }
   window.UsageFeatures = Object.freeze({
+    // 開啟 Live Stage、啟動混音的成敗；code 是固定代碼，不可帶錯誤訊息
+    outcome(family, ok, code) { send(ok ? { family, ok: true } : { family, ok: false, code: String(code || 'other') }); },
+    incident(name) { once('incident', name); },
+    scene(id) { once('scene', id); },
     report(name) {
       try {
         const key = new Date().toISOString().slice(0, 10) + ':' + name;

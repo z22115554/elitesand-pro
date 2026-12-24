@@ -72,6 +72,10 @@ const CentreScreens=(()=>{
      for(let i=0;i<=12;i++)pts.push([b-w*i/12,s+(top-s)*Math.sin(i/12*Math.PI/2)]);
      for(let i=11;i>=0;i--)pts.push([a+w*i/12,s+(top-s)*Math.sin(i/12*Math.PI/2)]);
      return pts}),legs:[4.55]}),
+   // A disc between the rings of an armillary sphere, hung from the round truss.
+   orbits:()=>({panels:[Array.from({length:60},(_,i)=>{const a=i/60*tau-Math.PI/2;return [2.1*cos(a),2.1*sin(a)]}),
+     ...mirror([[...arc(0,0,3.55,2.75,-50,50,24),...arc(0,0,2.36,2.75,50,-50,24)],
+       [...arc(0,0,5.18,2.9,-42,42,24),...arc(0,0,3.76,2.9,42,-42,24)]])],hang:4.29}),
    // A palace window with its shutters open, snow lying along the top.
    casement:()=>{
      const base=-Y+.1,wing=line([2.86,base],[5.16,base],[5.16,-.2],...arc(2.86,-.2,2.3,1.72,0,90,16).slice(1));

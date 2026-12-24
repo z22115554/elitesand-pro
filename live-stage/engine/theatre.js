@@ -74,7 +74,7 @@ function releaseScenery(){
 // The 3D surface is shared by every venue. Keep the last complete programme
 // on air while it is unavailable, including when the transport is paused.
 const stageOutput=(()=>{
- let lost=false,waiting=false,verify=false,replaced=false,reason='',timer,misses=0;
+ let lost=false,waiting=false,verify=false,replaced=false,fetching=false,reason='',timer,misses=0;
  let probe,awaitActor=false,actorHint;
  function report(event,why){
    window.StageDiagnostics?.report?.(event,{scene:track?.world?.scene,reason:why})
@@ -153,7 +153,7 @@ const stageOutput=(()=>{
    return true
  }
  function holding(){
-   if(waiting||gl.isContextLost())return true;
+   if(waiting||fetching||gl.isContextLost())return true;
    if(awaitActor){
      const source=window.PerformerSource?.getState();
      awaitActor=source?.mode==='spout'&&!source.ready;
@@ -182,13 +182,25 @@ const stageOutput=(()=>{
    return true
  }
  bind(canvas);
- return {begin,holding,accept,failed}
+ return {begin,holding,accept,failed,loading:on=>{fetching=on}}
 })();
 function arrange(){
  world=track.world;
+ if(StageMesh.pending(world.scene)){fetchModel(world.scene);return}
+ stageOutput.loading(false);
  if(!stageOutput.begin())return;
  try{releaseScenery();buildScenery()}
  catch(error){stageOutput.failed('build-failed',error)}
+}
+// Read a large venue on first use. The last complete picture stays on air.
+function fetchModel(scene){
+ stageOutput.loading(true);
+ return StageMesh.load(scene).then(()=>{
+   if(track.world.scene===scene){arrange();invalidate()}
+ },error=>{
+   if(track.world.scene!==scene)return;
+   stageOutput.loading(false);stageOutput.failed('model-failed',error)
+ })
 }
 function buildScenery(){
  scenery=new T.Group();environment.add(scenery);
@@ -211,7 +223,7 @@ function buildScenery(){
 const decks={
  aurora:[0,0,0,23],philharmonic:[1,0,0,25],shore:[1,0,0,18],
  nocturne:[1,0,0,16],kagura:[1,0,0,21],lumen:[0,0,0,29],
- foundry:[0,0,0,22],abyss:[0,0,0,22],pocket:[0,0,0,20],noel:[1,0,0,22]
+ foundry:[0,0,0,22],abyss:[0,0,0,22],pocket:[0,0,0,20],noel:[1,0,0,22],celestia:[0,0,0,30]
 };
 const floorLighting={};
 const indoorVenues=new Set(['philharmonic','nocturne','foundry','abyss','pocket']);
@@ -277,7 +289,8 @@ function computeBeamFlare(){
 const stageClearance={
  studio:[9,12,15],vermilion:[6.9,10.1,15],glacier:[7.45,8.1,15],tidal:[6.34,9.28,20.1],
  nocturne:[5.96,7.54,14],kagura:[4.22,4.75,14],lumen:[5.48,7.23,13.87],
- foundry:[7.61,8.1,15],abyss:[8.4,8.2,15],pocket:[6.3,6.75,14],noel:[7.4,9.8,15.5]
+ foundry:[7.61,8.1,15],abyss:[8.4,8.2,15],pocket:[6.3,6.75,14],noel:[7.4,9.8,15.5],
+ celestia:[7.35,8.6,17]
 };
 const venueMargin=.96;
 function cameraInVenue(pose,scene){
@@ -296,7 +309,7 @@ function cameraInVenue(pose,scene){
 // Trace the reflected view ray into the billboard on polished decks. A
 // feathered footprint and increasing roughness keep the image in the floor.
 const _deckScale=V();
-const glossVenueSet=new Set(['philharmonic','glacier','lumen','tidal','aurora','noel']);
+const glossVenueSet=new Set(['philharmonic','glacier','lumen','tidal','aurora','noel','celestia']);
 function polishedDeck(){
  const inverse={value:new T.Matrix4()},strength={value:0};
  const shadowAlpha={value:0},shadowDir={value:new T.Vector2(0,-1)},shadowYaw={value:new T.Vector2(1,0)},shadowLen={value:.75};
@@ -366,7 +379,8 @@ function polishedDeck(){
      shadowAlpha.value=player.material.opacity*(1-.55*singerLighting.dark.value)*(mirrorMove?.72:1);
    }
    const glossVenue=glossVenueSet.has(world.scene);
-   surface.visible=!!cue&&!pose.emptyStage&&track.options.surface!=='dry'&&
+   // A venue with a planar mirror already reflects the performer.
+   surface.visible=!!cue&&!scenery.userData.mirrorActive?.()&&!pose.emptyStage&&track.options.surface!=='dry'&&
      (mirrorMove?lens.position.y>2.2:lens.position.y>.35&&!cue.talk);
    if(!surface.visible)return;
    player.updateWorldMatrix(true,false);
@@ -547,7 +561,9 @@ function renderStage(t,a,keyOnly){
  lights.key.color.set(frameLook?.light==='warm'?0xffbf83:frameLook?.light==='blue'?0xbddeff:0xffe1ae);
  if(frameLook?.light==='show')lights.rim.intensity+=.35+1.26*a.pulse;
  const singlePass=params.get('fps')==='60'&&LiveStages.has(world.scene);
- if(!singlePass||world.scene!=='tidal'){
+ // These venues close the whole view with their own cyclorama.
+ const enclosed=world.scene==='tidal'||world.scene==='celestia';
+ if(!singlePass||!enclosed){
    renderer.setRenderTarget(mirror);renderer.setClearColor(0x000000,0);renderer.clear()
  }
  if(!LiveStages.has(world.scene)&&(env.groundMix[1]>.001||env.groundMix[2]>0)){
@@ -556,11 +572,15 @@ function renderStage(t,a,keyOnly){
     environment.scale.y=-1;renderer.render(environment,lens);environment.scale.y=1;
     bits.forEach((o,i)=>o.visible=saved[i]);
  }
+ if(scenery.userData.mirrorPass){
+   const words=[lettering?.round,lettering?.tail,headline?.mark,lettering?.show].filter(Boolean);
+   scenery.userData.mirrorPass(environment,lens,words)
+ }
  renderer.setRenderTarget(image);
  // The indoor TIDAL truss has an open back. Keep the same dark cyclorama
  // as the venue preview instead of projecting an outdoor horizon above it.
  let backdrop;
- if(world.scene==='tidal'||world.scene==='noel'){ // noel closes the view with its own sky dome
+ if(enclosed||world.scene==='noel'){ // noel closes the view with its own sky dome
    renderer.setClearColor(0x030516,1);renderer.clear();renderer.setClearColor(0,0)
  }else{
    renderer.clear();backdrop=water(image,waterArgs,singlePass)
@@ -624,5 +644,6 @@ async function init(){
  // A billboard is a single plane with no overlapping transparent faces.
  if(params.get('fps')==='60')player.material.forceSinglePass=true;
  player.position.set(-.047,.981,0);player.renderOrder=9;cast.add(player);
- arrange()
+ if(StageMesh.pending(track.world.scene)){world=track.world;await fetchModel(track.world.scene)}
+ else arrange()
 }

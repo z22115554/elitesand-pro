@@ -260,6 +260,7 @@ function build(name,root,renderer){
    foundry:{pair:[2,5],order:[1,2,0]},
    lumen:{pair:[1,4],order:[2,1,0]},
    glacier:{pair:[2,5],order:[0,1,2]},
+   celestia:{pair:[2,5],order:[0,2,1]},
    vermilion:{pair:[2,5],order:[1,0,2]}
  }[name]||{};
  if(pair){
@@ -714,7 +715,8 @@ function build(name,root,renderer){
       uniforms.hard.value=ld?.hard?1:0;
       const front=beamRec.frontBank&&(shape==='whiteMatrix'||shape==='layerBuild');
       uniforms.scatter.value=ld?.hard?0:front?.48:c?.rays||0;
-      const scatter=ld?.hard&&pair?.47:front?.56:foam;
+      // Celestia is a bright gilded room, so its beams need less haze to read.
+      const scatter=(ld?.hard&&pair?.47:front?.56:foam)*(name==='celestia'?.46:1);
       uniforms.strength.value=scatter*strengthNow*(c?.haze??1)*HazeWall.passes(origin,loc);
       beamRec.power=.45*strengthNow
    })

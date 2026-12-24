@@ -978,6 +978,8 @@ module.exports = function socketHandler(io, {
           if (!telemetryFields.PANEL_REPORTED_FEATURES.includes(name)) return;
           usageTelemetry.recordFeature(name);
         });
+        // Live Stage 與混音的成敗、事故、舞台：每個值都由 recordPanelReport 對封閉清單，其餘丟掉。
+        socket.on('usage:report', (data) => { usageTelemetry.recordPanelReport(data); });
       }
       registerHalloweenEventHandlers(io, socket, { getInteractions: () => halloweenInteractions, getCauldron: () => halloweenCauldron });
     }

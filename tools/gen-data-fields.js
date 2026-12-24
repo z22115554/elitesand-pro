@@ -66,8 +66,10 @@ const groups = [
     ...f.RTF_BUCKETS.map((v) => `ai.rtf.${v}`),
     ...f.SPEED_BACKENDS.flatMap((b) => f.SPEED_BUCKETS.map((v) => `ai.rtf.${b}.${v}`)),
     ...f.DURATION_BUCKETS.map((v) => `ai.duration.${v}`),
-    'ai.fallback_to_cpu',
+    'ai.fallback_to_cpu', 'ai.retried',
   ]],
+  ['練唱分數分布與判定回饋', f.ALLOWED_KEYS.filter((k) => k.startsWith('practice.'))],
+  ['Live Stage 舞台', f.STAGE_SCENES.map((id) => `stage.scene.${id}`)],
 ];
 
 let total = 0;

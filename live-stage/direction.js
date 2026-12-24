@@ -69,7 +69,7 @@ function concertMove(s,kind,sign,variant=0){
  // changes the *length of the rail*, not the zoom or the song clock.
  const focal=crane?.818:broad?.69:.555;
  if(crane){
-   const maxEye=({tidal:5.98,lumen:5.15,vermilion:6.44,glacier:6.92,kagura:3.67,
+   const maxEye=({celestia:6.78,tidal:5.98,lumen:5.15,vermilion:6.44,glacier:6.92,kagura:3.67,
      nocturne:5.52,pocket:5.98,noel:5.9})[scene]||6.53;
    const top=2.81+range*(maxEye-2.81);
    const wide=variant%2===1;

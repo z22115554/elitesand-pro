@@ -8,8 +8,8 @@ shared base class, matching this project's existing convention of one
 independent supervisor/worker pair per ML feature (see japanese-g2p-provider.js
 for the other precedent).
 
-Every `analyze` request gets its own short-lived worker process (section_worker.py)
-so a crash in one job can never take the supervisor down with it.
+One resident worker (section_worker.py) runs a single `analyze` at a time.
+It can keep CPU weights between songs; a worker crash does not take down the supervisor.
 
 V1 scope: CUDA only, single job at a time (鐵則 #12 的同一類理由——GPU 記憶體
 禁不起併發推論）。沒有 WebGPU/CPU 降級鏈；section-analysis-jobs.js 沒有 CUDA
@@ -37,10 +37,11 @@ def _emit(obj):
         sys.stdout.flush()
 
 
-def _clear_active_job(job_id):
+def _clear_active_job(job_id, proc):
     global _active_job
     with _active_lock:
-        if _active_job is not None and _active_job["id"] == job_id:
+        if (_active_job is not None and _active_job["id"] == job_id
+                and _active_job["proc"] is proc and not _active_job.get("terminating")):
             job = _active_job
             _active_job = None
             return job
@@ -60,7 +61,7 @@ def _stderr_reader_thread_fn(proc):
 
 
 def _resident_reader_thread_fn(proc):
-    global _resident_proc
+    global _resident_proc, _active_job
     try:
         for line in proc.stdout:
             line = line.strip()
@@ -71,7 +72,10 @@ def _resident_reader_thread_fn(proc):
             except json.JSONDecodeError:
                 continue
             if "result" in msg or "error" in msg:
-                _clear_active_job(msg.get("id"))
+                if _clear_active_job(msg.get("id"), proc) is None:
+                    # An escalated cancel still owns this slot until wait() confirms exit.
+                    # Output from a replaced worker likewise cannot finish its successor.
+                    continue
             with _stdout_lock:
                 sys.stdout.write(line + "\n")
                 sys.stdout.flush()
@@ -135,7 +139,7 @@ def _ensure_resident_worker_locked():
 
 def handle_analyze(request):
     job_id = request.get("id")
-    global _active_job
+    global _active_job, _resident_proc
     with _active_lock:
         if _active_job is not None:
             _emit({
@@ -151,15 +155,23 @@ def handle_analyze(request):
         proc.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
         proc.stdin.flush()
     except (BrokenPipeError, OSError):
-        # Resident worker exited between poll() and write(); spawn a fresh one once.
         with _active_lock:
+            # The reader may already have completed this request. Never retry
+            # an unowned job or move it while the original worker might still run.
+            if _active_job is not job or proc.poll() is None:
+                return
             if _resident_proc is proc:
                 _resident_proc = None
-            proc = _ensure_resident_worker_locked()
-            if _active_job is not None and _active_job["id"] == job_id:
-                _active_job["proc"] = proc
-        proc.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
-        proc.stdin.flush()
+            try:
+                proc = _ensure_resident_worker_locked()
+            except OSError:
+                return  # The original reader still owns the single terminal event.
+            job["proc"] = proc
+        try:
+            proc.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            pass  # The replacement reader owns completion; no second replay.
 
 
 def handle_cancel(request):
@@ -181,9 +193,14 @@ def handle_cancel(request):
     def _escalate():
         time.sleep(CANCEL_GRACE_SECONDS)
         with _active_lock:
-            still_stuck = _active_job is not None and _active_job["id"] == target_id and _active_job["proc"] is proc
-        if still_stuck and proc.poll() is None:
-            proc.terminate()
+            if _active_job is not job or job["proc"] is not proc or job.get("terminating"):
+                return
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                except OSError:
+                    return
+                job["terminating"] = True
 
     threading.Thread(target=_escalate, daemon=True).start()
     _emit({"id": request.get("id"), "result": {"cancelled": True}})

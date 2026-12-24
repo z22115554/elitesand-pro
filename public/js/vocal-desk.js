@@ -444,7 +444,7 @@
     const reply = await host.invoke(cmd,args);
     if (!reply?.ok) {
       const err = reply?.error;
-      if (exclusive && err?.code === 'device_error') throw Error((err.message && vocalError(err.message)) || vx('scene.exclusiveError','無法獨佔裝置，請使用一般監聽。'));
+      if (exclusive && err?.code === 'device_error') throw Object.assign(Error((err.message && vocalError(err.message)) || vx('scene.exclusiveError','無法獨佔裝置，請使用一般監聽。')),{code:'device_error'});
       throw Object.assign(Error(messages()[err?.code] || (err?.message && vocalError(err.message)) || vx('scene.offline','引擎未連線')),{code:err?.code});
     }
     return reply.result;
@@ -885,6 +885,21 @@
     confirm.returnValue = '';
     run(startExclusive);
   };
+  // 匿名統計（EULA §7.9(a)(b)(d)）：只送成敗與固定代碼，不送裝置名稱、混音設定或訊息。
+  // 沒有代碼的錯誤是還沒選麥克風、裝置清單變了這類提示；使用者取消或操作衝突也不算啟動失敗。
+  const notFailures = new Set(['cancelled','busy','forbidden','unsupported','bad_request','invalid_state','shutdown']);
+  function recordLaunch(error) {
+    if (!error) window.UsageFeatures?.report('vocal_mixer');
+    else if (!error.code || notFailures.has(error.code)) return;
+    const code = { device_probe_unavailable:'device_error', engine_exited:'not_running' }[error?.code] || error?.code;
+    window.UsageFeatures?.outcome('mixer',!error,code);
+  }
+  function recordFault(reason) {
+    window.UsageFeatures?.incident({
+      input_device_lost:'mixer_input_lost', input_stalled:'mixer_input_lost',
+      output_device_lost:'mixer_output_lost', output_stalled:'mixer_output_lost', xrun_burst:'mixer_dropout',
+    }[reason] || 'mixer_stopped');
+  }
   async function startExclusive() {
     const input = el('mic').value, output = el('out').value;
     if (!input || !output || !window.ExclusiveMusic) throw Error(vx('mix.chooseBoth','請選擇麥克風與耳機，並使用支援獨佔的 Windows 桌面版。'));
@@ -922,15 +937,17 @@
       check();
       const status = await call('start');
       check();
-      if (!status.exclusive?.active) throw Error(vx('mix.fallback','裝置無法啟動獨佔監聽，請使用一般監聽。'));
+      if (!status.exclusive?.active) throw Object.assign(Error(vx('mix.fallback','裝置無法啟動獨佔監聽，請使用一般監聽。')),{code:'device_error'});
       recovery.reset();
       running = route.live = true;
+      recordLaunch();
       guideStart(true);
       render();
       state('wait');
       notice(vx('mix.exclusiveOn','獨佔監聽已開啟。送到 OBS 時將包含伴奏，請避免重複收音。'));
       poll(++session);
     } catch (error) {
+      recordLaunch(error);
       await stop();
       guideStart(true,error);
       throw error;
@@ -984,6 +1001,8 @@
         const prior = recoveryStatus();
         if (released && status.state==='stopped') state('released');
         const broken = !released && (status.state !== 'running' || status.gate?.fault);
+        if (broken && !temporary && recovery.kind !== 'mic') recordFault(status.lastFault?.reason);
+        else if (listening && status.monitor?.state !== 'running') recordFault('output_device_lost');
         if (held && !status.previewTake && !preview) {
           forgetDraft();
           if (temporary) return await stop();
@@ -1020,6 +1039,7 @@
           if (reason === 'xrun_burst') throw Error(vx('mix.drop','音訊連續斷音，請降低電腦負載後重試。'));
           throw Error(vx('mix.stopped','混音引擎已停止，請確認音訊裝置後重試。'));
         }
+        if (exclusive && !status.exclusive?.active) recordFault(status.lastFault?.reason || 'output_device_lost');
         if (exclusive && !status.exclusive?.active) throw Error(vx('mix.interrupted','獨佔監聽已中斷，請確認裝置後再開啟。'));
         if (listening && status.monitor?.state !== 'running') {
           listening = false;
@@ -1094,6 +1114,7 @@
             locked_out:'locked', no_backup:exclusive ? (armed?'stable':'unsent') : 'noBackup'
           }[reader.state] || 'wait');
         state(statusKey);
+        if (statusKey === 'active') window.UsageFeatures?.report('vocal_obs');
         sync();
       }
     } catch (e) {
@@ -1102,6 +1123,7 @@
         if (missed === 1) notice(vx('mix.slow','人聲引擎回應較慢，混音維持不變，正在重試。'));
         return;
       }
+      if (!temporary && e.code) recordFault(); // 沒有代碼的是上面已經記過的裝置中斷
       await stop(temporary ? '' : exclusive ? vx('mix.exclusiveStopped','獨佔監聽已停止，請重新確認原裝置後再開啟。') : e.message).catch(()=>{});
       notice(e.message,true);
       return;
@@ -1120,11 +1142,12 @@
       recovery.reset();
       running = true;
       temporary = forTake;
-      if (!forTake) guideStart(false);
+      if (!forTake) { recordLaunch(); guideStart(false); }
       state(forTake ? 'previewing' : 'wait');
       notice(forTake ? vx('mix.autoStop','試聽結束後會自動停止引擎。') : vx('mix.started','已啟動，可先校準或使用耳機監聽。'));
       poll(++session);
     } catch (e) {
+      if (!forTake) recordLaunch(e);
       await stop().catch(()=>{});
       if (!forTake) guideStart(false,e);
       throw e;

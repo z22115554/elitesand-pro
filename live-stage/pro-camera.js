@@ -43,7 +43,7 @@ window.ProCamera=(()=>{
    catalog.set(scene,scene==='studio'?[...studio,...eyes,...empty]:[
      ...moves,...drive,...(LiveStageDefaults.lighting.automaticLaserVenues.includes(scene)?[...arena,...audience]:[]),
      ...(LiveLighting.rig[scene]?.truss?stands:[]),...accents,
-     ...(['philharmonic','lumen','glacier','tidal','noel'].includes(scene)?mirror:[]),
+     ...(['philharmonic','lumen','glacier','tidal','noel','celestia'].includes(scene)?mirror:[]),
      ...pairs,...beams,...empty,...eyes,...routesForDesk
    ])
  }

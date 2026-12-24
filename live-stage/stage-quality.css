@@ -1,0 +1,19 @@
+#qualityNote{position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:9;width:min(560px,94vw);padding:13px 16px;background:var(--raised);border:1px solid var(--a);border-radius:3px;box-shadow:0 8px 26px #000a}
+#qualityNote p{margin:0 0 11px;color:var(--paper);font-size:14px}
+#qualityNote div{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+#qualityNote .qualityMore{margin-right:auto}
+#qualityNote[data-kind=slow]{border-color:var(--pg)}
+#qualityRow{margin-top:14px}
+#qualityRow .toneLabel{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#qualityRow .qualityMore{min-height:18px;padding:0 2px;font-size:12px}
+#qualityPro{min-height:28px;padding:2px 9px;font-size:12px}
+#qualityBox{width:min(440px,94vw);padding:0 18px 18px;color:var(--paper)}
+#qualityBox::backdrop{background:#0008}
+#qualityBox .heading{display:flex}
+#qualityBox p{font-size:13px;margin:10px 0 16px;min-height:3em}
+.qualityCheck{display:flex;gap:10px;align-items:flex-start;padding:9px 0;margin:0;border-top:1px solid var(--line);cursor:pointer}
+.qualityCheck input{margin-top:4px;flex:none}
+.qualityCheck b{display:block;color:var(--paper);font-weight:500}
+.qualityCheck small{display:block}
+.qualityCheck:has(:disabled){opacity:.45;cursor:default}
+.qualityFoot{display:block;padding-top:12px;border-top:1px solid var(--line)}

@@ -83,6 +83,8 @@ const LiveLighting=(()=>{
  // against root.children at that point would miss the stage floor.
  const rig={
    tidal:       {deck:[2.80,-.238,-1.28],truss:[3.10,4.99,-3.85],ring:true},
+   // The front chord of the round chandelier truss.
+   celestia:    {deck:[2.85,0,-2.20],truss:[3.60,7.90,-2.2758,.05]},
    aurora:      {deck:[3.15,-.0065,-3.55],truss:[4.47,8.295,-3.645,.042]},
    // The downstage chord clears the cable loom crossing the rear apertures.
    foundry:     {deck:[2.60,0,-2.50],truss:[3.12,8.494,-1.734,.042]},
@@ -213,7 +215,7 @@ const LiveLighting=(()=>{
    const master=pre?cfg.verse.master+(row.master-cfg.verse.master)*focusWeight:
      tail?(.22+.5*top)*tailFade:
      chorus?row.master*(1+.06*climax):from.master+(row.master-from.master)*change;
-   const choreo={mode,progress,focusWeight,fanOut,target,follow,outerDim,still,swing,symmetry:!verse,
+   const choreo={mode,previous,since:dt,finale:false,progress,focusWeight,fanOut,target,follow,outerDim,still,swing,symmetry:!verse,
      aim,group,master,tailFade,top,phase,frame:row,rim,key:from.key+(row.key-from.key)*change,
      // Optional flat modifiers populated by score() to avoid wrapping closures per frame.
      _fest:0,_hit:0,_rich:0,_swBank:-1,_swAmt:0,_swWave:0,_inMix:0,_inSide:0};
@@ -920,6 +922,9 @@ const LiveLighting=(()=>{
        };
      }
    }
+   // Venues with moving scenery save their largest picture for the last refrain.
+   choreo.finale=!section&&sec==='chorus'&&index>0&&
+     parts.some((p,i)=>i<index&&p.label==='chorus')&&!parts.some((p,i)=>i>index&&p.label==='chorus');
    if(override&&!tail){
      // A take during a sparse intro or fading outro must also bring up
      // the appropriate bank. Keep the original angles until the LD pattern.
@@ -1080,7 +1085,7 @@ const LiveLighting=(()=>{
  }
  // The paired downstage blinders share their respective console circuits.
  const apron={tidal:[0,1],aurora:[6,7],foundry:[2,5],shore:[1,4],
-   glacier:[0,3],vermilion:[1,4],lumen:[1,4]};
+   glacier:[0,3],vermilion:[1,4],lumen:[1,4],celestia:[1,4]};
  let flareDelta=null,flareProj=null;
  const flareRgb=[0,0,0],EMPTY_FLARE=Object.freeze({gain:0,pos:Object.freeze([.5,.5]),col:Object.freeze([1,.92,.8]),kind:'none'});
  function computeBeamFlare(lens,beams){
@@ -1154,7 +1159,8 @@ const LiveLighting=(()=>{
    nocturne:    {x:1.92,z:1.08,look:'shade',body:0x3a2013,trim:0xb98945,accent:0xffc36b},
    philharmonic:{x:2.36,z:1.28,look:'scallop',body:0x5a3820,trim:0xc79a4c,accent:0xffd08a},
    pocket:      {x:1.20,z:.445,look:'toy',body:0xb8412f,trim:0xe9b04c,accent:0xffe3a0},
-   noel:        {x:2.28,z:1.30,look:'gift',body:0x3e0d12,trim:0xd2a24c,accent:0xffd08a}
+   noel:        {x:2.28,z:1.30,look:'gift',body:0x3e0d12,trim:0xd2a24c,accent:0xffd08a},
+   celestia:    {x:2.34,z:1.18,look:'scallop',body:0x1a1f4a,trim:0xd9a452,accent:0xffd9a6}
  };
  const plain={x:1.795,z:.72,look:'inlay',body:0x222835,trim:0x5a6675,accent:0x8fb8ff};
  const dressed=name=>dress[name]||plain;
@@ -1372,7 +1378,7 @@ const LiveLighting=(()=>{
  // The suspension points are on structural members, not coordinates inferred
  // from a camera crop. TIDAL already has a working centre follow on its grid.
  const followRail={
-   shore:[6.93,1.13],foundry:[8.494,3.51],aurora:[8.685,-.22],glacier:[7.95,2.1],
+   celestia:[7.90,-.70],shore:[6.93,1.13],foundry:[8.494,3.51],aurora:[8.685,-.22],glacier:[7.95,2.1],
    vermilion:[6.6,-2.05],nocturne:[6.4,-1.64],philharmonic:[8.71,1],
    lumen:[7.48,4.29],kagura:[4.707,1.52],pocket:[7.82,1.16],abyss:[9.52,-5.72],noel:[8.65,1.25]
  };
