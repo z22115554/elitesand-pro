@@ -189,7 +189,7 @@ const STARTUP_STATES = Object.freeze(['clean', 'unclean']);
  */
 const LYRIC_TEMPLATES = Object.freeze([
   'classic', 'pulse', 'facet', 'drift', 'aura', 'ktv', 'columnflow', 'paperstrip',
-  'mirror', 'lightboard', 'typewriter', 'jizura', 'particle', 'spellbook',
+  'mirror', 'lightboard', 'typewriter', 'jizura', 'particle', 'spellbook', 'dewdrop', 'beatblocks',
 ]);
 /** 文字PV（jizura）各設定的值，照 lyric-template-defaults.js 的實際選項 */
 const PV_SETTINGS = Object.freeze({

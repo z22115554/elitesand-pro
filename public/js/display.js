@@ -228,7 +228,9 @@
     // 播完第一句的退場、第二句進場後才停住（面板點效果時會再要求播一次）。
     const replayMirrorEntry = Boolean(document.getElementById('mirror-root'));
     const replaySpellbook = Boolean(document.getElementById('spellbook-root'));
-    const replayMs = replayMirrorEntry ? 5100 : (replaySpellbook ? 6600 : 0);
+    // 露珠匯流／撞拍積木：一次只登場一個詞，停在固定一格只看得到半句。播到第一句排好、換到第二句。
+    const replayWordStage = Boolean(document.querySelector('.word-stage-canvas'));
+    const replayMs = replayMirrorEntry ? 5100 : (replaySpellbook ? 6600 : (replayWordStage ? 7600 : 0));
     syncTimeMs = replayMs ? 0 : 1800;
     lastSyncTimestamp = performance.now();
     isControllerPlaying = replayMs > 0;
@@ -990,7 +992,7 @@
               const k = id === 'head' ? ['jizuraHeadX', 'jizuraHeadY', 'jizuraHeadW', 'jizuraHeadH'] : ['jizuraAvatarX', 'jizuraAvatarY', 'jizuraAvatarW', 'jizuraAvatarH'];
               applyLyricSettings({ ...lastLyricSettings, [k[0]]: z.x, [k[1]]: z.y, [k[2]]: z.w, [k[3]]: z.h });
             },
-            hasCanvasLyrics: () => Boolean(document.querySelector('#particle-root, #spellbook-root, #jizura-root')),
+            hasCanvasLyrics: () => Boolean(document.querySelector('#particle-root, #spellbook-root, #jizura-root, .word-stage-canvas')),
             isPlaying: () => isControllerPlaying && !previewSampleActive,
             showSample: renderPreviewSample,
             post: (data) => window.parent.postMessage(data, window.location.origin),

@@ -42,6 +42,8 @@
     typewriter: { label: '對話氣泡', description: '仿 iMessage 聊天室：每句歌詞在對話泡泡裡逐字打出、游標貼著剛打出的字閃爍。已唱不消失、往上疊。合唱歌曲一邊固定代表一個聲部；非合唱時可選全左／全右／左右分散（分散＝1–5 句一段隨機交替）。長間奏會像聊天室冷場一樣跳一張貼圖（可上傳自己的，支援透明 PNG／GIF）。', scope: '可調：字型、文字色、左右對話泡泡底色、左右邊距、靠邊方式（全左／全右／左右分散）、長間奏貼圖（開關／門檻／自訂圖庫）。上下位置與堆疊構圖固定。此模板不支援拼音／諧音／翻譯；需要雙語請選「經典疊層」。', positionMode: 'fixed', supportsIntensity: false, supportsClassicControls: false },
     jizura: { label: '文字PV', description: '日系文字 PV 風格：每句自動挑版面、進場、退場與小裝飾，整首歌預先規劃好。分析過段落的歌會依段落調整：主歌安靜、蓄力段加強、副歌最熱鬧（沒分析過的歌整首用中等強度）。為了不擋到主播，只用不會大面積蓋住畫面的版面，預設偏右（裝飾仍鋪滿全畫面，只把歌詞盡量往右推、不超出畫面）。演出引擎：JIZURA（hakoniwa，MIT 授權）。實驗性。', scope: '可調：歌詞位置（偏左／偏右／兩側／置中）、動作節奏（流暢／作畫感）、文字色、強調色、動畫強度（沉穩＝整首只用安靜的版面與動作；標準＝依段落變化、不用滿版飛字；狂放＝連滿版飛字的版面都用）。字型與字級預設由引擎依版面決定，可開啟自訂字體覆寫。此模板不支援拼音／諧音／翻譯；需要雙語請選「經典疊層」。', positionMode: 'fixed', supportsIntensity: true, supportsClassicControls: false },
     particle: { label: '風息成字', description: '粒子隨風散開，再聚成正在唱的文字。字級走一般字幕尺度、留安全邊距，進出場是粒子聚散。', scope: '可調：動畫強度、字型／字級／字重、陰影、左右位置（左右分散＝整句交替左右）、上下位置、水平／垂直微調、直書、左右／上下邊距、左右分散時的中央安全距離。粒子進場方向固定為自動。不支援拼音／諧音／翻譯。', positionMode: 'fixed', supportsIntensity: true, supportsClassicControls: false },
+    dewdrop: { label: '露珠匯流', description: '句子不會先擺出來：每個詞是一顆水珠，在眼前鼓起來，再拉長、掉下去、濺起水花，字沉進水裡再浮上來，排進句子。長音會把水珠一直吹大；換句時一滴從水灘跳出去，變成下一句的第一個字。適合輕快、可愛的歌。', scope: '可調：歌詞位置（左右分散＝逐句換邊）、字型、字級、文字色、水珠顏色（「正在唱那一行」的顏色）、最大寬度、動畫強度與背景。此模板不支援拼音／諧音；需要雙語請選「經典疊層」。', positionMode: 'stage', supportsIntensity: true, supportsClassicControls: false },
+    beatblocks: { label: '撞拍積木', description: '句子不會先擺出來：新的詞踩著拍子撞上目前這一整塊，對齊邊長黏住，鏡頭往後退，退到最後才看見整句咬合成一塊。長音時鏡頭慢慢推近；換句時整塊縮成一球滾到另一邊，被下一句的第一個字撞碎。適合搖滾、饒舌、節奏強的歌。', scope: '可調：歌詞位置（左右分散＝逐句換邊）、字型、字級、配色、最大寬度、動畫強度與背景。此模板不支援拼音／諧音；需要雙語請選「經典疊層」。', positionMode: 'stage', supportsIntensity: true, supportsClassicControls: false },
     spellbook: { label: '萬聖咒字', description: '七種萬聖節逐字效果任選：魔法陣、通靈板、蝙蝠聚字、滴落、符札、月影、蛛絲，或每句輪流。每個字都比唱出來早一點開始進場、在唱的那一格到位；裝飾全部綁在字上，字走它就走。', scope: '可調：逐字效果、上下位置、左右位置（置中／偏左／偏右／左右分散）、位置微調、左右邊距、字型／字級／字重／字距、文字色、唱中色、動畫強度。此模板不支援拼音／諧音；需要雙語請選「經典疊層」。', positionMode: 'stage', supportsIntensity: true, supportsClassicControls: false },
   };
 
@@ -1395,6 +1397,7 @@
     refreshControls();
     pushSettings();
     if (nextTemplate === 'spellbook') requestSpellbookDemo();
+    else if (nextTemplate === 'dewdrop' || nextTemplate === 'beatblocks') requestSpellbookDemo(); // 一樣要動起來才看得出是什麼
     announce();
     return 'ok';
   }

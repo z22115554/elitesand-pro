@@ -70,7 +70,7 @@
     xieyinColor: '#ffd6a5',
     xieyinSize: 0.92,     // 相對主字級的倍率（em）
     // ── 排版模板（v4/v5）──
-    template: 'classic',  // 'classic' | 'pulse' | 'facet' | 'drift' | 'aura' | 'ktv' | 'columnflow' | 'paperstrip' | 'mirror' | 'particle'
+    template: 'classic',  // 'classic' | 'pulse' | 'facet' | 'drift' | 'aura' | 'ktv' | 'columnflow' | 'paperstrip' | 'mirror' | 'particle' | 'dewdrop' | 'beatblocks'
     animationIntensity: 'normal', // folia 系模板的散射強度：'calm' | 'normal' | 'chaotic'
     lyricPosition: 'center', // 歌詞水平位置：'center' | 'left' | 'right' | 'split'（左右分散＝逐行交替）
     columnflowVariant: 'sen', // 直書句流外觀：'sen' 素筆 | 'fuda' 字札
@@ -137,6 +137,9 @@
     // 文字 PV 目前由引擎選字體與字級。
     jizura: { template: 'jizura', verticalPosition: 'center', paddingX: 0, paddingY: 0, maxWidth: 100, color: '#ffffff', activeColor: '#ffd166', animationIntensity: 'normal', jizuraPlacement: 'sides', jizuraMotion: 'smooth', jizuraParts: 'base', jizuraHeavy: false, jizuraLarge: false, jizuraHorror: false, jizuraHorrorLevel: 'accent', jizuraHorrorPalette: true, jizuraInterlude: 'auto', jizuraBackLayer: false, jizuraBackOpacity: 100, jizuraBgSwitch: 'section', jizuraBackMode: 'depth', jizuraBackSeed: 'same', jizuraBackInterlude: 'follow', jizuraFrontScale: 100, jizuraBackScale: 100, jizuraHeadX: 400, jizuraHeadY: 200, jizuraHeadW: 200, jizuraHeadH: 260, jizuraAvatarX: 330, jizuraAvatarY: 200, jizuraAvatarW: 340, jizuraAvatarH: 800, jizuraOriginal: false, jizuraFlair: 'auto', jizuraFlashy: false },
     particle: { template: 'particle', fontFamily: '', fontWeight: 400, fontSize: 64, color: '#f6f0e5', activeColor: '#e97855', verticalPosition: 'center', lyricPosition: 'center', paddingX: 96, paddingY: 90, stageSafeMargin: 13, particleOrient: 'vertical', particleEntrance: 'auto', animationIntensity: 'normal' },
+    // 詞先登場、句子後來才排成：預設左右分散（逐句換邊）、讓開中間的主播；字級 56＝設計尺寸的 1 倍
+    dewdrop: { template: 'dewdrop', fontFamily: "'Huninn', 'Noto Sans SC', 'Noto Sans JP', 'Noto Sans KR', sans-serif", fontWeight: 400, fontSize: 56, color: '#ffffff', activeColor: '#f0386b', shadow: 'none', verticalPosition: 'center', lyricPosition: 'split', maxWidth: 100, animationIntensity: 'normal' },
+    beatblocks: { template: 'beatblocks', fontFamily: "'Noto Serif TC', 'Noto Serif JP', 'Noto Serif KR', 'Noto Sans SC', serif", fontWeight: 900, fontSize: 56, color: '#ffffff', activeColor: '#ff5a3c', shadow: 'none', verticalPosition: 'center', lyricPosition: 'split', maxWidth: 100, animationIntensity: 'normal' },
     spellbook: { template: 'spellbook', fontSize: 60, fontWeight: 900, color: '#f4ead6', activeColor: '#ff9a3c', shadow: 'none', verticalPosition: 'center', lyricPosition: 'center', letterSpacing: 2, animationIntensity: 'normal', spellbookEffect: 'rune', spellbookPosition: 'bottom' },
   };
   // 內建模板 id 固定不變；TEMPLATE_IDS 另外會在執行期加上「已安裝的客製模板」
@@ -177,7 +180,7 @@
   }
   // 置中構圖的模板（含紙帶逐字）位置一律用 X/Y 微調：上下左右邊距在這些模板只會對稱內縮
   // 或完全不讀，面板也不給調。因此鎖回模板預設值，避免舊快照裡看不到、也改不掉的邊距繼續作用。
-  const PADDING_LOCKED_TEMPLATES = Object.freeze(['pulse', 'facet', 'drift', 'aura', 'paperstrip', 'mirror']);
+  const PADDING_LOCKED_TEMPLATES = Object.freeze(['pulse', 'facet', 'drift', 'aura', 'paperstrip', 'mirror', 'dewdrop', 'beatblocks']);
   // 只鎖左右邊距的模板：燈牌是固定寬度、置中的一台機器，寬度由字級與最大寬度決定，
   // 左右邊距的調整範圍（0～300px）在一般畫面寬度下碰不到機身，滑桿完全不會動畫面。上下邊距仍然有用。
   const PADDING_X_LOCKED_TEMPLATES = Object.freeze(['lightboard']);

@@ -2426,6 +2426,12 @@ a.candidate-source { color: var(--text); }
   100% { opacity: 0; transform: translate(-14px, 10px) scale(1); }
 }
 
+/* 露珠匯流／撞拍積木：預覽短片載不到時的後備縮圖 */
+#template-buttons [data-template="dewdrop"] .style-thumb-dewdrop { background: #35606c; }
+#template-buttons [data-template="dewdrop"] .style-thumb-char { padding: 3px 7px; border-radius: 999px; background: #f0386b; color: #fff; opacity: 1; }
+#template-buttons [data-template="beatblocks"] .style-thumb-beatblocks { background: #35606c; }
+#template-buttons [data-template="beatblocks"] .style-thumb-char { color: #ff5a3c; font-family: 'Noto Serif TC', serif; font-weight: 900; text-shadow: 2px 2px 0 #1b1426; opacity: 1; }
+
 /* 對話氣泡：間奏貼圖圖庫 */
 .tw-sticker-gallery {
   display: flex; flex-wrap: wrap; gap: 8px;

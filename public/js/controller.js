@@ -118,7 +118,7 @@
   const TEMPLATE_SETTING_KEY = 'lyricTemplateSettings';
   const PRESET_KEY = 'lyricPresets';
   function templateSupportsIntensity(template) {
-    return ['pulse', 'facet', 'aura', 'mirror', 'columnflow', 'particle', 'spellbook'].includes(template);
+    return ['pulse', 'facet', 'aura', 'mirror', 'columnflow', 'dewdrop', 'beatblocks', 'particle', 'spellbook'].includes(template);
   }
 
   function normalizeColumnflowMaxLines(value) {

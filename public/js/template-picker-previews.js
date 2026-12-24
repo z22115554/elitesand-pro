@@ -39,6 +39,8 @@
     typewriter: ['original', 'settings'],
     lightboard: ['original', 'settings'],
     particle: ['original', 'vertical', 'settings'],
+    dewdrop: ['original'],
+    beatblocks: ['original'],
     spellbook: ['original', 'settings'],
     jizura: ['original', 'settings', 'experimental'],
   };

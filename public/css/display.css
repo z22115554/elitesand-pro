@@ -1991,6 +1991,13 @@ body.template-jizura #lyrics-container {
 #jizura-root { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
 #jizura-root .jizura-canvas { position: absolute; display: block; transform: translate(var(--lyric-offset-x), var(--lyric-offset-y)); }
 
+/* 露珠匯流／撞拍積木：整個畫面一張 canvas，版位與微調由 lyric-word-stage.js 處理 */
+body.template-dewdrop #lyrics-container,
+body.template-beatblocks #lyrics-container {
+  position: absolute; inset: 0; width: 100%; max-width: none; height: 100%;
+  min-height: 0; padding: 0; margin: 0; transform: none;
+}
+
 /* ─── 萬聖咒字：整個畫面一張 canvas，位置／微調／邊距由模板自己依設定計算 ─── */
 body.template-spellbook #lyrics-container {
   position: absolute; inset: 0; width: 100%; max-width: none; height: 100%;

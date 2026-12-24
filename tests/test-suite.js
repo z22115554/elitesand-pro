@@ -15,6 +15,7 @@ const STEPS = [
   ['--test', 'tests/library-audio-drop-feedback.test.js'],
   ['--test', 'tests/ffmpeg-child-path.test.js'],
   ['--test', 'tests/lyric-timeline-properties.test.js', 'tests/lrc-interlude-properties.test.js', 'tests/playlist-insertion-properties.test.js'],
+  ['--test', 'tests/word-stage-templates.test.js'],
   ['--test', 'tests/columnflow-glyph-state.test.js', 'tests/particle-settings-repaint.test.js'],
   ['--test', 'tests/columnflow-word-spacing.test.js', 'tests/mirror-singing-highlight.test.js', 'tests/display-emergency-layer-visibility.test.js', 'tests/display-next-song-lyrics.test.js', 'tests/display-section-passive-sync.test.js', 'tests/facet-lyric-cache-ux.test.js', 'tests/local-upload-queue-confirmation.test.js', 'tests/media-storage-migration-wait.test.js', 'tests/playback-diagnostic.test.js', 'tests/playlist-single-row-remove.test.js', 'tests/twitch-reward-local-save-status.test.js', 'tests/youtube-cookie-retry-cancel.test.js', 'tests/youtube-duplicate-cancel.test.js', 'tests/danger-confirm-queue.test.js', 'tests/youtube-playlist-scan-draft.test.js', 'tests/youtube-risk-cancel.test.js'],
   ['--test', 'tests/update-pending-badge-order.test.js'],

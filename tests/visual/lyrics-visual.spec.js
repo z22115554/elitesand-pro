@@ -321,7 +321,7 @@ test.describe('OBS lyric template visual regression', () => {
   test('canvas templates paint parameterized width, spacing and position changes on the same lyric', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const at = 1800;
-    const footprint = (template) => page.locator(template === 'particle' ? '#particle-root' : '.sb-canvas')
+    const footprint = (template) => page.locator({ particle: '#particle-root', spellbook: '.sb-canvas' }[template] || '.word-stage-canvas')
       .evaluate((canvas) => {
         const { width, height } = canvas;
         const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
@@ -365,6 +365,40 @@ test.describe('OBS lyric template visual regression', () => {
       const layout = await footprint(template);
       if (template === 'particle') expect(layout.width).toBeLessThan(first.width * 0.84);
       else expect(layout.width).toBeGreaterThan(first.width + 24);
+    }
+  });
+
+  test('word-stage templates follow position, size and offset settings on the same lyric', async ({ page }) => {
+    const at = 1800;
+    const apply = (template, settings) => page.evaluate(({ template, settings, at }) => {
+      window.__visualSocket('lyric-settings:update', {
+        template, lyricPosition: 'center', verticalPosition: 'center', fontFamily: 'sans-serif', fontWeight: 600, fontSize: 56,
+        color: '#ffffff', activeColor: '#ee18cc', animationIntensity: 'calm', maxWidth: 100, offsetX: 0, offsetY: 0, ...settings,
+      });
+      window.__visualUpdateAt(at);
+    }, { template, settings, at });
+    const ink = () => page.locator('.word-stage-canvas').evaluate((canvas) => {
+      const { width, height } = canvas, { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+      let count = 0, sumX = 0;
+      for (let y = 0; y < height; y += 3) for (let x = 0; x < width; x += 3) if (data[(y * width + x) * 4 + 3] > 200) { count++; sumX += x; }
+      return { count, x: sumX / count / width };
+    });
+    for (const template of ['dewdrop', 'beatblocks']) {
+      await apply(template, {});
+      await renderVisualFrame(page, template, { timeMs: at });
+      const center = await ink();
+      expect(center.count, template + ' ink').toBeGreaterThan(400);
+      expect(Math.abs(center.x - 0.5), template + ' centered').toBeLessThan(0.08);
+      await apply(template, { lyricPosition: 'left' });
+      expect((await ink()).x, template + ' left').toBeLessThan(0.36);
+      await apply(template, { lyricPosition: 'right' });
+      const right = await ink();
+      expect(right.x, template + ' right').toBeGreaterThan(0.64);
+      await apply(template, { lyricPosition: 'right', fontSize: 34 });
+      expect((await ink()).count, template + ' smaller type').toBeLessThan(right.count * 0.8);
+      const left = await page.locator('.word-stage-canvas').evaluate((el) => el.getBoundingClientRect().left);
+      await apply(template, { lyricPosition: 'right', fontSize: 34, offsetX: 40 });
+      expect(await page.locator('.word-stage-canvas').evaluate((el) => el.getBoundingClientRect().left), template + ' x offset').toBe(left + 40);
     }
   });
 

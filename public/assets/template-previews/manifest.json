@@ -14,6 +14,14 @@
       "width": 640,
       "height": 360
     },
+    "beatblocks": {
+      "video": "beatblocks.webm",
+      "poster": "beatblocks.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
     "classic": {
       "video": "classic.webm",
       "poster": "classic.webp",
@@ -25,6 +33,14 @@
     "columnflow": {
       "video": "columnflow.webm",
       "poster": "columnflow.webp",
+      "frames": 228,
+      "fps": 30,
+      "width": 640,
+      "height": 360
+    },
+    "dewdrop": {
+      "video": "dewdrop.webm",
+      "poster": "dewdrop.webp",
       "frames": 228,
       "fps": 30,
       "width": 640,
