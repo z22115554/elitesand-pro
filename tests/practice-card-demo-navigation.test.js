@@ -204,10 +204,9 @@ function fixture({ portrait = true } = {}) {
       for (const [id, fn] of timers) { timers.delete(id); fn(); }
       await settle();
     },
-    configureRenderer(fn) { fn(engine, state); },
+    configureRenderer(fn) { fn(engine, state, SocketClient, window); },
   };
 }
-
 
 async function profileUpload(id = 'b') {
   const uploads = [], decodes = [], calls = [];
@@ -574,4 +573,60 @@ test('already-loaded demo art, edits and Zoom/Back behave as before', async () =
   assert.equal(f.painted.at(-1).record.portrait.fixtureColor, 'sample-green');
   assert.equal(f.painted.at(-1).record.song, 'Edited synthetic title');
   assert.deepEqual(f.unexpected, []);
+});
+
+test('only a still-current album opening can mount or reserve the host stage after navigation', async () => {
+  const deferred = () => { let done, fail; const promise = new Promise((resolve, reject) => {
+    done = resolve; fail = reject; }); return { promise, done, fail }; };
+  for (const scenario of ['late-prepare', 'late-art', 'bad-art', 'same-view', 'declined-navigation', 'return-for-retry', 'external-play', 'already-open']) {
+    const f = fixture({ portrait: false }), prep = deferred(), art = deferred();
+    const busy = [], starts = [], ledgerWrites = [];
+    const card = { id: 'stored-pack', score: 85, grade: 'UR', song: 'Test', opened: false, createdAt: '2026-01-04T00:00:00Z' };
+    const prepared = { ...card, spec: { stats: [85, 85, 85], score: 85, grade: 'UR' } };
+    let numPrep = 0, numUnpack = 0, app;
+    f.configureRenderer((engine, state, transport, window) => {
+      state.records = [card]; state.pending = 1; state.settings.obs = true; app = window.PracticeCards;
+      const send = transport.sendWithCallback;
+      transport.sendWithCallback = (evt, data, ack) => {
+        if (evt === 'practice-card:prepare') {
+          assert.equal(data.id, card.id); ++numPrep;
+          prep.promise.then(() => ack({ ok: true, data: prepared }));
+        } else if (evt === 'practice-card:open') ledgerWrites.push(data.id);
+        else send(evt, data, ack);
+      };
+      transport.send = (evt, value) => {
+        assert.equal(evt, 'practice-card:host-busy'); busy.push(value);
+      };
+      engine.unpackCard = async input => { ++numUnpack; await art.promise; return { official: input.id, spec: input.spec }; };
+      engine.openInTheatre = async (record, opts) => { starts.push([record.official, opts.play, opts.relayObs]); };
+    });
+    await f.navigate('practice-cards');
+    const open = () => f.body.querySelectorAll('button').find(btn => btn.children.includes('openManual')).fire('click');
+    if (scenario === 'external-play') app.show({ page: 'play', id: card.id });
+    else open();
+    await settle();
+    assert.equal(numPrep, 1); assert.deepEqual(busy, [true]);
+    if (scenario !== 'late-prepare') { prep.done(); await settle(); assert.equal(numUnpack, 1); }
+    if (scenario === 'already-open') { art.done(); await settle(); assert.equal(f.theatre.hidden, false); }
+    if (scenario === 'same-view') await f.navigate('practice-cards');
+    else if (scenario === 'declined-navigation') { /* No confirmed view:change is dispatched. */ }
+    else if (scenario === 'bad-art') await f.click('collection');
+    else await f.navigate('live-stage');
+    if (['late-prepare', 'late-art', 'bad-art', 'return-for-retry'].includes(scenario)) assert.deepEqual(busy, [true, false]);
+    if (scenario === 'late-prepare') prep.done();
+    if (scenario === 'bad-art') art.fail(Error('obsolete fixture')); else art.done();
+    await settle();
+    if (['late-prepare', 'late-art', 'bad-art', 'return-for-retry'].includes(scenario)) {
+      assert.equal(f.theatre.hidden, true); assert.deepEqual(starts, []);
+      if (scenario === 'late-prepare') assert.equal(numUnpack, 0);
+      if (scenario === 'return-for-retry') {
+        await f.navigate('practice-cards'); open(); await settle();
+        assert.deepEqual(starts, [[card.id, true, true]]); assert.deepEqual(busy, [true, false, true]);
+      }
+    } else {
+      assert.equal(f.theatre.hidden, false); assert.deepEqual(starts, [[card.id, true, true]]);
+      assert.deepEqual(busy, [true]);
+    }
+    assert.deepEqual(ledgerWrites, []); assert.equal(card.opened, false); assert.deepEqual(f.unexpected, []);
+  }
 });

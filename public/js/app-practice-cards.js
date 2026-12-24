@@ -366,6 +366,7 @@
     }
     if (target === activePage && !forceState && fullState) return;
     if (activePage === 'collection' && target !== 'collection') cancelPendingCollectionInspect();
+    if (target !== activePage && pendingAlbumCard) closeTheatre();
     if (target !== 'layout') stopLayoutTestObs();
     if (target !== 'profiles') editingPoolPortrait = false;
     activePage = target;
@@ -636,6 +637,7 @@
 
   // 從載入卡面開始保留主播舞台，包含沒有同步到 OBS 的本機開封。
   let theatreRequest = 0;
+  let pendingAlbumCard = false;
   let pendingCollectionInspect = null;
   // An inspection that has not opened yet belongs to the Collection view that started it.
   function cancelPendingCollectionInspect() {
@@ -653,6 +655,7 @@
   function closeTheatre() {
     pendingCollectionInspect = null;
     theatreRequest++;
+    pendingAlbumCard = false;
     setHostBusy(false);
     clearTimeout(holdTimer);
     holdTimer = 0;
@@ -679,15 +682,17 @@
   async function openTheatreRecord(record, options = {}) {
     const request = ++theatreRequest;
     pendingCollectionInspect = options.collectionInspect && !theatreOpen ? request : null;
+    pendingAlbumCard = options.fromAlbum === true && viewActive && !theatreOpen;
     if (!theatreOpen) returnFocus = document.activeElement;
     clearTimeout(holdTimer);
     setHostBusy(!!options.play);
     try {
       const engine = await ensureEngine();
       if (request !== theatreRequest) return;
-      const resolved = typeof record === 'function' ? await record(engine) : record;
+      const resolved = typeof record === 'function' ? await record(engine, () => request === theatreRequest) : record;
       if (request !== theatreRequest) return;
       pendingCollectionInspect = null;
+      pendingAlbumCard = false; // from here the theatre, not the originating page, owns it
       await mountRecord(engine, resolved, options);
     } catch (err) {
       if (request !== theatreRequest) return;
@@ -770,11 +775,12 @@
     updateTheatreObsButton();
   }
 
-  async function playCardById(id, play = true, auto = false, { collectionInspect = false } = {}) {
-    return openTheatreRecord(async engine => {
+  async function playCardById(id, play = true, auto = false, { collectionInspect = false, fromAlbum = false } = {}) {
+    return openTheatreRecord(async (engine, current) => {
       const card = await rpc('prepare', { id });
+      if (fromAlbum && !current()) return; // skip unpacking assets after a confirmed departure
       return engine.unpackCard(card, asset);
-    }, { play, auto, collectionInspect });
+    }, { play, auto, collectionInspect, fromAlbum });
   }
 
   function updateNextPack() {
@@ -1076,7 +1082,7 @@
     const headActions = [
       makeBtn(t('navDemo'), () => selectPage('demo'), 'btn btn-sm btn-ghost'),
       h.pending.length
-        ? makeBtn(t('openOldest'), () => playCardById(h.pending[h.pending.length - 1].id, true, false), 'btn btn-sm btn-primary')
+        ? makeBtn(t('openOldest'), () => playCardById(h.pending[h.pending.length - 1].id, true, false, { fromAlbum: true }), 'btn btn-sm btn-primary')
         : null,
     ];
     root.appendChild(el('div', 'pc-section-head',
@@ -1111,11 +1117,11 @@
       );
       trigger.type = 'button';
       trigger.title = t('openManual');
-      trigger.addEventListener('click', () => playCardById(c.id, true, false).catch(notify));
+      trigger.addEventListener('click', () => playCardById(c.id, true, false, { fromAlbum: true }).catch(notify));
 
       const foot = el('div', 'pc-card-foot',
-        makeBtn(t('openManual'), () => playCardById(c.id, true, false), 'btn btn-sm'),
-        makeBtn(t('openAuto'), () => playCardById(c.id, true, true), 'btn btn-sm btn-ghost'),
+        makeBtn(t('openManual'), () => playCardById(c.id, true, false, { fromAlbum: true }), 'btn btn-sm'),
+        makeBtn(t('openAuto'), () => playCardById(c.id, true, true, { fromAlbum: true }), 'btn btn-sm btn-ghost'),
       );
       return el('article', 'pc-card-cell', trigger, foot);
     });
@@ -1247,7 +1253,7 @@
           ),
         );
         trigger.type = 'button';
-        const inspect = () => playCardById(c.id, false, false, { collectionInspect: true });
+        const inspect = () => playCardById(c.id, false, false, { collectionInspect: true, fromAlbum: true });
         trigger.addEventListener('click', () => inspect().catch(notify));
 
         const foot = el('div', 'pc-card-foot',
@@ -1332,7 +1338,7 @@
           );
           trigger.type = 'button';
           trigger.addEventListener('click', () => {
-            if (card) playCardById(card.id, false, false).catch(notify);
+            if (card) playCardById(card.id, false, false, { fromAlbum: true }).catch(notify);
             else jumpToDemo(d.idx, filters.trial);
           });
           const foot = el('div', 'pc-card-foot',
@@ -1406,7 +1412,7 @@
           const metaLine = formatTime(c.createdAt) + ' · ' + modeLabel + ' · Key ' + (c.key || '0');
           const actionBtn = makeBtn(
             c.opened ? t('viewCard') : t('openPack'),
-            () => (c.opened ? playCardById(c.id, false, false) : playCardById(c.id, true, false)),
+            () => (c.opened ? playCardById(c.id, false, false, { fromAlbum: true }) : playCardById(c.id, true, false, { fromAlbum: true })),
             c.opened ? 'btn btn-sm btn-ghost' : 'btn btn-sm btn-primary',
           );
           listEl.appendChild(el('div', 'pc-history-row',
@@ -2772,6 +2778,7 @@
       renderActivePage({ forceState: true }).catch(notify);
     } else {
       cancelPendingCollectionInspect();
+      if (pendingAlbumCard) closeTheatre();
       stopThumbs();
       stopLayoutTestObs();
       window.PracticeCardEngine?.unmountPreview();
