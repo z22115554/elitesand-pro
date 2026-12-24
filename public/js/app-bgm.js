@@ -307,7 +307,9 @@
     if (!tracks.length) return;
     const next = (currentIndex + 1) % tracks.length;
     const shouldPlay = localPlaying || (!songIsPlaying && !manualPause && enabled);
-    if (loadTrack(next, false) && shouldPlay) startPlayback();
+    if (!loadTrack(next, false)) return;
+    if (shouldPlay) startPlayback();
+    else renderTransportState();
   }
 
   // ─── UI ───
