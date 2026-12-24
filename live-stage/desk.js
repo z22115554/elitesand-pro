@@ -126,8 +126,12 @@ function syncControls(){
  }
  $('quickWall').value=opts.wall;
  syncWallControls();
- for(const k of ['seconds','keySrc','ledSrc','wallSrc','lyricLayout'])$(k).value=opts[k];
- $('opacity').value=opts.opacity;print('alpha',opts.opacity+'%');
+ for(const k of ['seconds','ledSrc','wallSrc','lyricLayout'])$(k).value=opts[k];
+ // The quick KEY strip edits the selected key, not necessarily KEY 1.
+ const key=layers.index<4?layers.index:0,layer=layers.fx[key];
+ $('keySrc').value=key===0?(bus.mode==='auto'&&bus.autoKey>0?bus.autoSrc:opts.keySrc):layer.src;
+ const alpha=key?layer.alpha:opts.opacity;
+ $('opacity').value=alpha;print('alpha',Math.round(alpha)+'%');
  press('led',opts.led);press('dsk',opts.lyrics);
  print('stageText',track.stageName);print('shots',plan.length+' 鏡');
  print('bpm',track.audio.bpm+' BPM');

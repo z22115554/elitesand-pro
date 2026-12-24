@@ -340,6 +340,50 @@ test('Desk playback has no audio player; it publishes standby/track changes and 
   assert.ok(gpu.includes("process.env.ELITESAND_STAGE_STATS==='1'?'&stats=1':''"));
 });
 
+test('Refreshing the director desk keeps source and opacity owned by the selected quick KEY',()=>{
+  const desk=read('live-stage/desk.js'),layersSrc=read('live-stage/layers.js');
+  const part=(src,a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+  for(const hosted of [false,true]){
+    const nodes=new Map(),$=id=>{
+      if(!nodes.has(id)){
+        let value='';nodes.set(id,{options:[{}],querySelector:()=>({}),allowed:null,
+          set value(v){const s=String(v);value=!this.allowed||this.allowed.has(s)?s:''},
+          get value(){return value}});
+      }
+      return nodes.get(id);
+    };
+    const values=[30,78,100,64,90,80],src=[2,3,'lyrics','still',0,0];
+    const layers={index:0,fx:values.map((alpha,i)=>({alpha,src:src[i]})),next:[true],preview:'raw',lever:.5,
+      me:{src:[0,1,2,3],mode:'quad',level:.5}};
+    const opts={keySrc:2,opacity:30,lyrics:true,seconds:.5},bus={mode:'manual',autoSrc:1,autoKey:0};
+    const ctx={$,opts,bus,layers,window:hosted?{StageHost:{active:true}}:{},channels:[0,1,2,3],camLabel:String,
+      hasStill:true,layerNames:values,clamp:(v,l,h)=>Math.min(h,Math.max(l,v)),press:noop,invalidate:noop,updateLayerTally:noop,
+      print:(k,t)=>$(k).textContent=t,fill:(n,items)=>{n.allowed=new Set(items.map(([v])=>String(v)))},
+      LiveLighting:{setOptions:noop},widgets:{},paintCues:noop,track:{world:{scene:'tidal'},audio:{bpm:100}},
+      liveFieldKeys:[],paletteChoices:[['auto','依歌曲']],plan:[],schedule:()=>[],initDone:false};
+    const api=vm.runInNewContext('let dirty=false;'+part(layersSrc,'function selectKeyLayer(','function updateLayerTally(')+
+      part(desk,'function syncControls(','function changeView(')+part(desk," $('seconds').onchange="," $('mode').onchange=")+
+      part(desk," $('opacity').oninput="," on('macro',")+';({select:i=>selectKeyLayer(i),refresh:syncControls})',ctx);
+    const label=()=>[$('keyEditBadge').textContent,$('keySrc').value,$('opacity').value,$('alpha').textContent];
+    for(const [idx,want] of [[1,['KEY 2','3','78','78%']],[3,['KEY 4','still','64','64%']],[2,['KEY 3','','100','100%']]]){
+      api.select(idx);assert.deepEqual(label(),want);
+      $('seconds').value='1';$('seconds').onchange();assert.deepEqual(label(),want);
+    }
+    api.select(1);api.refresh();
+    $('opacity').value=+$('opacity').value+1;$('opacity').oninput({target:$('opacity')});
+    assert.equal(layers.fx[1].alpha,79);assert.equal($('ly-alpha').value,'79');
+    assert.equal(opts.opacity,30);assert.equal(layers.fx[3].alpha,64);
+    $('keySrc').value='still';$('keySrc').onchange({target:$('keySrc')});api.refresh();
+    assert.deepEqual(label(),['KEY 2','still','79','79%']);assert.equal(layers.fx[1].src,'still');assert.equal(opts.keySrc,2);
+    for(const idx of [0,4,5]){
+      api.select(idx);api.refresh();assert.deepEqual(label(),['KEY 1','2','30','30%']);
+      bus.mode='auto';bus.autoKey=1;api.refresh();assert.deepEqual(label(),['KEY 1','1','30','30%']);
+      api.select(3);api.refresh();assert.deepEqual(label(),['KEY 4','still','64','64%']);
+      bus.mode='manual';bus.autoKey=0;
+    }
+  }
+});
+
 // Exercise the same control state machine a standby GPU window runs.
 // No real Electron, VTS credentials, native receivers, or OBS connection.
 async function controller({fail=false,manual=false,initiallyAllowed=true,initiallyEnabled=true,consent=false,backup=false}={}) {
