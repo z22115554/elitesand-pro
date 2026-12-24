@@ -96,12 +96,22 @@ function stopCurrent(io) {
   const last = active.get(io);
   if (!last) return;
   active.delete(io);
+  clearTimeout(last.inspectTimer);
   if (last.preview) {
     clearTimeout(last.preview.timer);
     last.preview.socket.emit('practice-card:layout-ended', last.session);
   }
   last.shows?.host('obs:' + last.owner, false);
   emitShow(io, { kind: 'stop', session: last.session });
+}
+
+function expireInspect(io, current, ms) {
+  clearTimeout(current.inspectTimer);
+  const timer = setTimeout(() => {
+    if (active.get(io) === current && current.inspectTimer === timer) stopCurrent(io);
+  }, ms);
+  timer.unref();
+  current.inspectTimer = timer;
 }
 
 // Only the PIN-protected publisher lookup needs the other candidate portraits.
@@ -160,6 +170,12 @@ function startShow(io, socket, store, msg, shows, preview = false) {
     payload.layout = layoutOf(settings, msg.layout);
   }
   emitShow(io, payload);
+  if (msg.play === false && !preview) {
+    // The practice source already expires these inspect presentations after
+    // two minutes. Keep its server-owned hold aligned with that safety limit.
+    current.inspectHoldMs = settings.holdSeconds * 1000;
+    expireInspect(io, current, 120000);
+  }
   return true;
 }
 
@@ -357,6 +373,10 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
     for (const key of numeric) if (Number.isFinite(msg[key])) message[key] = msg[key];
     if (typeof msg.back === 'boolean') message.back = msg.back;
     emitShow(io, message);
+    if (current.inspectHoldMs !== undefined) {
+      if (msg.kind === 'move') expireInspect(io, current, 120000);
+      if (msg.kind === 'finish') expireInspect(io, current, current.inspectHoldMs);
+    }
   });
   socket.on('disconnect', () => {
     shows?.host(socket.id, false);
