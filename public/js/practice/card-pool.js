@@ -321,7 +321,7 @@
         if (limit.disabled) limit.title = tr('locked');
         const hidden = input('checkbox', 'yes', { checked:row.hidden });
         weight.oninput = () => { row.weight = weight.valueAsNumber || 0; refresh(); };
-        limit.oninput = () => { row.limit = limit.valueAsNumber || 0; refresh(); };
+        limit.oninput = () => { row.limit = Number.isFinite(limit.valueAsNumber) ? limit.valueAsNumber : ''; refresh(); };
         hidden.onchange = () => { row.hidden = hidden.checked; refresh(); };
         const grade = makeSelect(tr('minGrade'), grades.map(id => [id, id + '+']), row.minGrade,
           value => { row.minGrade = value; refresh(); });

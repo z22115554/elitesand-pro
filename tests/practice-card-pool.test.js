@@ -41,6 +41,57 @@ test('only reuse a recent inventory check for the same event revision and bound 
   assert.equal(reusableStock({pool:pool.id}, pool, account, 101), false);
 });
 
+test('an unfinished edition limit stays required across row edits and a restored draft; explicit zero still means unlimited',async()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../public/js/practice/card-pool.js'),'utf8');
+  // The only simulated validity rules here are those on the shipped number inputs.
+  class Node {
+    constructor(tag,cls,...kids){Object.assign(this,{tag,cls,children:[],dataset:{},events:{},style:{},classList:{add(){},toggle(){}}});this.append(...kids);}
+    append(...kids){this.children.push(...kids.filter(Boolean));}
+    replaceChildren(...kids){this.children=[];this.append(...kids);}
+    nodes(){return this.children.filter(n=>n instanceof Node).flatMap(n=>[n,...n.nodes()]);}
+    addEventListener(k,f){this.events[k]=f;} setAttribute(){} before(){} scrollIntoView(){}
+    get isConnected(){return true;}
+    set value(v){this.raw=String(v??'');} get value(){return this.raw??'';}
+    get valueAsNumber(){return this.value===''?NaN:Number(this.value);}
+    reportValidity(){return this.disabled||(this.type!=='number'?(!this.required||!!this.value):
+      this.value!==''&&Number.isInteger(this.valueAsNumber)&&this.valueAsNumber>=this.min&&this.valueAsNumber<=this.max);}
+    querySelectorAll(sel){return sel==='input[type=number]'?this.nodes().filter(n=>n.type==='number'):[];}
+  }
+  for(const explicit of [0,7]){
+    const el=(tag,cls,...kids)=>new Node(tag,cls,...kids);
+    const root=el('div'), saved=[],session=new Map(),events={};
+    const profiles=['base','rare','extra'].map(id=>({id,name:id})),settings={artPool:{id:'live',revision:1,name:'Test',startAt:'',endAt:'',
+      entries:[{profileId:'base',minGrade:'N',series:'all',hidden:false,weight:10,limit:0}]}};
+    const helpers={el,t:k=>k,notify(){},localTimeInput:v=>v,asset:async()=>{throw Error('no art');},
+      makeSelect:(name,_opts,value,select)=>Object.assign(el('select'),{name,value,select}),
+      makeBtn:(name,act)=>Object.assign(el('button'),{name,act}),reload:async()=>paint(),
+      rpc:async(key,p)=>{assert.equal(key,'update');saved.push(p.artPool);settings.artPool={...p.artPool,revision:2};}};
+    let win;
+    function boot(){
+      win={ElitesandShell:{},I18n:{t:k=>k},addEventListener:(k,f)=>{events[k]=f}};
+      vm.runInNewContext(source,{window:win,document:{dispatchEvent(){}},CustomEvent:class{},structuredClone,clearTimeout,
+        sessionStorage:{getItem:k=>session.get(k),setItem:(k,v)=>session.set(k,v),removeItem:k=>session.delete(k)}});
+      paint();
+    }
+    function paint(){root.replaceChildren();win.PracticeArtPool.render(root,{getMeta:()=>({grades:[{id:'N'},{id:'LR'}],series:[{index:0,title:'All'}]})},
+      {profiles,settings},helpers);}
+    const find=name=>root.nodes().filter(n=>n.name===name),add=id=>find('art.add')[0].select(id);
+    const limits=()=>root.nodes().filter(n=>n.type==='number'&&n.max===500);
+    const input=v=>{const n=limits()[1];n.value=v;n.oninput();};
+    boot();assert.equal(limits()[0].disabled,true);add('rare');input(10);input('');
+    for(const b of find('art.apply'))await b.act();
+    assert.equal(saved.length,0);
+    add('extra');assert.equal(limits()[1].value,'');
+    find('art.remove')[2].act();assert.equal(limits()[1].value,'');
+    events.pagehide();boot();assert.equal(limits()[1].value,'');
+    for(const v of ['',-1,501,2.5]){input(v);for(const b of find('art.apply'))await b.act();}
+    assert.equal(saved.length,0);
+    input(explicit);await find('art.apply')[explicit===0?0:1].act();
+    assert.equal(saved.length,1);assert.equal(saved[0].entries.find(e=>e.profileId==='rare').limit,explicit);
+    assert.equal(limits()[1].disabled,true);assert.equal(limits()[1].value,String(explicit));
+  }
+});
+
 test('unsaved changes include first event, copies and edits, but exclude a blank or reverted editor', () => {
   const blank = {id:'', name:'', startAt:'', endAt:'', entries:[]};
   const saved = {...blank, id:'event1', name:'Winter', entries:rows};
