@@ -150,3 +150,128 @@ test('點同首安可的歌詞徽章依該列載入待命，移除後不改載�
   ctx.window.LivePrep.select('b');
   assert.equal(ctx.AppShared.prepTargetIndex(), 1);
 });
+
+
+function prepTimingFixture(aChecked, bChecked) {
+  const read = (name) => fs.readFileSync(path.join(__dirname, '../public/js', name + '.js'), 'utf8');
+  const cut = (text, start, end) => {
+    const i = text.indexOf(start), j = text.indexOf(end, i);
+    assert.ok(i >= 0 && j > i);
+    return text.slice(i, j);
+  };
+  const i18n = require('../public/js/i18n');
+  const playlist = [
+    { id: 'a', entryId: 'row-a', title: 'Alpha', hasLyrics: true, lyricsType: 'lrc', syncConfirmed: aChecked },
+    { id: 'b', entryId: 'row-b', title: 'Beta', hasLyrics: true, lyricsType: 'lrc', syncConfirmed: bChecked },
+    { id: 'b', entryId: 'encore-b', title: 'Beta (encore)', hasLyrics: true, lyricsType: 'lrc', syncConfirmed: bChecked },
+  ];
+  const state = { playlist, currentTrackIndex: 0 };
+  const packets = [], pickerTargets = [], listeners = new Map();
+  const listen = (name, fn) => listeners.set(name, [...listeners.get(name) || [], fn]);
+  const fire = (type, detail) => { for (const fn of listeners.get(type) || []) fn({ type, detail }); };
+  const element = () => ({
+    hidden: false, dataset: {}, attrs: {}, classList: { toggle() {} },
+    querySelector() { return null; }, querySelectorAll() { return []; }, hasAttribute() { return true; },
+    getAttribute(name) { return this.attrs[name]; }, setAttribute(name, value) { this.attrs[name] = value; },
+    addEventListener(type, fn) { this[type] = fn; },
+  });
+  const ids = new Map('live-prep live-prep-title live-prep-sub live-prep-load live-prep-ready lyrics-picker-modal playlist'
+    .split(' ').map(id => [id, element()]));
+  const document = { getElementById: id => ids.get(id) || null, addEventListener: listen,
+    dispatchEvent: event => fire(event.type, event.detail) };
+  const shared = { state, isPlaying: () => true };
+  const confirm = element();
+  const window = { AppShared: shared, I18n: i18n, addEventListener: listen, LyricPicker: {
+    open(track) { pickerTargets.push(track.entryId); ids.get('lyrics-picker-modal').hidden = false; },
+  } };
+  const ctx = vm.createContext({ window, document, AppShared: shared, state, selectionMode: false,
+    dom: { playlist: ids.get('playlist') }, confirm, T: key => i18n.t(key),
+    CustomEvent: class { constructor(type) { this.type = type; } },
+    setInterval() { return 1; },
+    setTimeout(fn) { fn(); return 1; },
+    SocketClient: { send(name, body) { packets.push([name, { ...body }]); return true; } },
+  });
+  vm.runInContext(source, ctx);
+  const player = read('app-playlist'), slim = read('live-slim');
+  vm.runInContext(cut(player, '  function indexOfRenderedPlayTarget(', '  // ═══════════════════════════════════════════'), ctx);
+  vm.runInContext(cut(player, "  dom.playlist.addEventListener('click'", "  dom.playlist.addEventListener('change'"), ctx);
+  vm.runInContext(cut(slim, '  function i18n(', '  const hide') +
+      cut(slim, '      const prepTrack = () => {', "      const more = iconBtn('lslim-more-btn'"), ctx);
+  const active = () => ({
+    title: ids.get('live-prep-title').textContent, target: window.LivePrep.targetId(),
+    pressed: confirm.getAttribute('aria-pressed'), label: confirm.textContent, hidden: confirm.hidden,
+  });
+  return { state, packets, pickerTargets, i18n, active, click: () => confirm.click(), fire,
+    clear: () => window.LivePrep.select(null),
+    hidePicker: () => { ids.get('lyrics-picker-modal').hidden = true; },
+    pick(index) {
+      const track = playlist[index];
+      const row = { dataset: { index: String(index), playEntryId: track.entryId, trackKey: track.id } };
+      ids.get('playlist').click({ target: { closest(selector) {
+        if (selector === '.playlist-item') return row;
+        if (selector === '[data-lyrics-fix]') return { dataset: { lyricsFix: String(index) } };
+        return null;
+      } }, stopPropagation() {} });
+    },
+  };
+}
+
+for (const [a, b] of [[true, false], [false, true]]) {
+  test('selecting a different prepared song updates the right-side timing toggle before click (' + b + ')', () => {
+    const i18n = require('../public/js/i18n');
+    const previous = i18n.current();
+    try {
+      for (const locale of i18n.LOCALES) {
+        i18n.setLocale(locale, { persist: false, updateQuery: false });
+        const f = prepTimingFixture(a, b);
+        assert.equal(f.active().pressed, String(a));
+        f.pick(1);
+        const whilePickerOpen = f.active();
+        f.hidePicker();
+        const afterPickerClose = f.active();
+        assert.deepEqual(f.pickerTargets, ['row-b']);
+        assert.deepEqual(f.packets, []);
+        assert.equal(f.state.currentTrackIndex, 0);
+        f.click();
+        const expected = { title: 'Beta', target: 'b', pressed: String(b), hidden: false,
+          label: f.i18n.t(b ? 'liveSlim.syncConfirmed' : 'liveSlim.syncConfirm') };
+        assert.deepEqual({ whilePickerOpen, afterPickerClose, packets: f.packets }, {
+          whilePickerOpen: expected, afterPickerClose: expected,
+          packets: [['sync:confirm', { trackId: 'b', confirmed: !b }]],
+        });
+      }
+    } finally { i18n.setLocale(previous, { persist: false, updateQuery: false }); }
+  });
+}
+
+test('the prepared timing toggle follows shared song status, clear, and the usual state updates', () => {
+  const f = prepTimingFixture(false, true);
+  f.pick(1);
+  f.pick(2);
+  const encore = f.active();
+  assert.equal(encore.title, 'Beta (encore)');
+  assert.equal(encore.target, 'b');
+  f.fire('view:change', { view: 'library' });
+  f.hidePicker();
+  assert.deepEqual(f.packets, []);
+  f.fire('view:change', { view: 'karaoke' });
+  assert.deepEqual(f.active(), encore);
+  f.click();
+  assert.deepEqual(f.packets, [['sync:confirm', { trackId: 'b', confirmed: false }]]);
+  f.state.playlist[1].syncConfirmed = f.state.playlist[2].syncConfirmed = false;
+  f.fire('sync:confirmed');
+  assert.equal(f.active().pressed, 'false');
+  f.clear();
+  assert.equal(f.active().title, 'Alpha');
+  assert.equal(f.active().pressed, 'false');
+  f.state.playlist[0].syncConfirmed = true;
+  f.fire('playlist:rendered');
+  assert.equal(f.active().pressed, 'true');
+  f.state.currentTrackIndex = -1;
+  f.clear();
+  assert.equal(f.active().target, null);
+  assert.equal(f.active().hidden, true);
+  f.click(); // Even a retained node cannot emit a command once no target exists.
+  assert.equal(f.packets.length, 1);
+  assert.equal(encore.pressed, 'true');
+});

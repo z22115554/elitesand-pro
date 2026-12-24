@@ -355,6 +355,7 @@
         if (track && track.id) SocketClient.send('sync:confirm', { trackId: track.id, confirmed: !track.syncConfirmed });
       });
       document.addEventListener('sync:confirmed', syncConfirm);
+      document.addEventListener('live-prep:target', syncConfirm);
       document.addEventListener('playlist:rendered', syncConfirm);
       window.addEventListener('i18n:change', syncConfirm);
       syncConfirm();
