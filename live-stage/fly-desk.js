@@ -65,7 +65,8 @@ const FlyDesk=(()=>{
    layers.me=copy(p.me);
    bus.key=!!layers.fx[0].value;layers.next=baseLayers().next;
    layers.auxPG=p.aux;bus.transition=opts.transition;state.pending=null;
-   syncControls();readLayer();update()
+   syncControls();readLayer();update();
+   return true // The confirmed memory rig now owns PGM.
  }
  function save(i){
    if(!okCue())return;

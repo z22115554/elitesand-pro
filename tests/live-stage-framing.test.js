@@ -188,6 +188,53 @@ test('Transport crosses only the active child; replies are one-shot. Empty play 
   ask('select',5);assert.equal(raised,2);
   const close=desk.close();child.emit('exit',0);await close;
 });
+test('CUT and AUTO to a previewed memory keep its rig without restarting the current camera preset over it',()=>{
+  const readStage=name=>read('live-stage/'+name+'.js');
+  const d=readStage('director'),x=readStage('dispatch'),f=readStage('fly-desk');
+  const def=(s,name)=>{const i=s.indexOf('function '+name+'(');assert.notEqual(i,-1);return s.slice(i,s.indexOf('\n}',i)+2);};
+  const source=[...['assignCamera','programRig','takeover','take','swapBuses','tickBus','phase','snapshot','interp','baseMotion'].map(n=>def(d,n)),
+    ...['drive','armCamera','onAirCamera','runIn','cancelDispatch','mountedFrame'].map(n=>def(x,n)),
+    'const poseFor=(rig,t)=>snapshot(rig,t);',f.slice(0,f.indexOf(' function pvEvents(){'))+'return {state,save,recall,chosen,preview,finish,cancelPending};})();',
+    '({desk:FlyDesk,assignCamera,take,swapBuses,tickBus,programRig,snapshot})'].join('\n');
+  function fixture(trigger,moving=false){
+    const make=(yaw,to=yaw)=>({name:'CAM 2',trigger,seconds:10,after:'hold',curve:'linear',preRoll:.5,
+      keys:[{at:0,v:[2,1,yaw,0,4,0,0]},{at:1000,v:[2,1,to,0,4,0,0]}]});
+    const rigs=[{...make(0),trigger:'song',park:true},make(12,moving?22:12),{...make(4),trigger:'take'}],busRig=new Map();
+    if(moving)busRig.set(1,{...rigs[1],clock:{u:.25,dir:1,at:3}});
+    const audio={currentTime:3},bus={pg:1,pv:0,mode:'manual',level:0,direction:1,transition:'mix'};
+    const baseLayers=()=>({fx:Array.from({length:6},()=>({value:0,src:0})),me:{src:[0,1]},next:[true],auxPG:'',auxPV:''});
+    const layers=baseLayers(),copy=o=>JSON.parse(JSON.stringify(o));
+    const q={audio,bus,busRig,rigs,layers,baseLayers,copy,opts:{pace:1,transition:'mix',seconds:1},channels:[0,1,2],
+      window:{},session:{},hasStill:false,dispatch:{once:false},cameraCurves:{},dirty:false,rad:Math.PI/180,mix:(a,b,t)=>a+(b-a)*t,
+      clamp:(v,l=0,h=1)=>Math.max(l,Math.min(h,v)),nowSec:()=>audio.currentTime,finishLayers:()=>layers.next[0],
+      $:id=>id==='memPads'?null:{value:'pv'},localStorage:{setItem:noop},opacityOf:()=>0,paper:noop,W:10,H:10};
+    for(const key of ['notice','invalidate','readLayer','syncControls','resolveShowWall'])q[key]=noop;
+    const p=vm.runInNewContext(source,q);
+    p.desk.save(0);rigs[1]=make(-9);p.assignCamera(false,0);
+    p.desk.recall(0);
+    return {...p,audio,bus,busRig,layers,angle:(i,t)=>p.snapshot(p.programRig(i,t),t).yaw,
+      preview:t=>p.desk.preview({yaw:0},t,{}).yaw};
+  }
+  for(const trigger of ['pre','take','song'])for(const auto of [false,true])for(const moving of [false,true]){
+    const p=fixture(trigger,moving),cutAt=auto?6:3;
+    const confirmed=p.preview(cutAt),later=p.preview(cutAt+1);
+    assert.ok(confirmed>=12);assert.equal(p.bus.pg,0);
+    p.take(auto);if(auto){p.audio.currentTime=cutAt;p.tickBus(cutAt);}
+    assert.equal(p.bus.pg,1);assert.equal(p.angle(1,cutAt),confirmed);
+    assert.equal(p.angle(1,cutAt+1),later,'use the previewed motion, do not invent a different clock');
+    assert.equal(p.busRig.get(0).clock.dir,0);assert.equal(p.desk.state.pending,null);
+  }
+  const keyOnly=fixture('take');keyOnly.layers.next[0]=false;keyOnly.take(false);
+  assert.equal(keyOnly.bus.pg,0);assert.equal(keyOnly.desk.state.pending.slot,0);
+  keyOnly.layers.next[0]=true;keyOnly.swapBuses(true);assert.equal(keyOnly.angle(1,3),12);
+  for(const replace of [false,true]){
+    const p=fixture('take');if(replace)p.assignCamera(true,2);else p.desk.cancelPending();
+    p.take(false);assert.equal(p.bus.pg,replace?2:1);
+    assert.equal(p.angle(p.bus.pg,3),replace?4:-9);
+    assert.equal(p.busRig.get(p.bus.pg).clock.dir,1,'ordinary incoming trigger still starts');
+    assert.equal(p.busRig.get(0).clock.dir,0,'outgoing park is independent');
+  }
+});
 test('Desk playback has no audio player; it publishes standby/track changes and forwards explicit gestures',async()=>{
   const ui = new EventTarget(), calls=[], events=[];
   let receive;

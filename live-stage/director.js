@@ -450,8 +450,8 @@ function swapBuses(reverse=false){
    [bus.pg,bus.pv]=[bus.pv,bus.pg];
    window.ProCamera?.cut()
  }
- FlyDesk.finish(change);
- if(old!==bus.pg)onAirCamera(old,bus.pg);
+ const recalled=FlyDesk.finish(change);
+ if(old!==bus.pg)onAirCamera(old,bus.pg,recalled);
  bus.level=0;bus.run=null;bus.autoKey=0;bus.locked=false;
  if(reverse)bus.direction*=-1;
  if(bus.mode==='assist')bus.pv=planNext(audio.currentTime);

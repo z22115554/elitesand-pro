@@ -43,9 +43,9 @@ function cancelDispatch(){
 function armCamera(i){
  if(rigs[i]?.trigger==='take'||rigs[i]?.trigger==='pre')drive(i,'home')
 }
-function onAirCamera(from,i){
+function onAirCamera(from,i,recalled=false){
  const r=rigs[i],before=busRig.get(i);
- if(dispatch.onAir!==i&&(r.trigger==='take'||r.trigger==='pre'&&!before?.clock?.dir))drive(i,'start');
+ if(!recalled&&dispatch.onAir!==i&&(r.trigger==='take'||r.trigger==='pre'&&!before?.clock?.dir))drive(i,'start');
  dispatch.onAir=null;
  if(from!==i&&rigs[from]?.park)drive(from,'home')
 }
