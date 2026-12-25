@@ -104,7 +104,7 @@ if (updateLock?.active) {
     });
     const plan = gpuPreference.plan({ env: process.env, saved: gpuPreference.load(userDataDir), adapters });
     if (plan.switch) app.commandLine.appendSwitch(...plan.switch);
-    process.env.ELITESAND_APPLIED_GPU = JSON.stringify({ key: plan.key, name: plan.name, native: plan.native });
+    process.env.ELITESAND_APPLIED_GPU = JSON.stringify({ key: plan.key, name: plan.name, native: plan.native, mode: plan.mode });
     // 匿名統計的電腦等級：只有「廠牌:顯示記憶體區間」，伺服器端再驗一次白名單
     try { process.env.ELITESAND_GPU_CLASS = gpuPreference.usageClass(adapters, plan.key); } catch (_) { /* 不影響啟動 */ }
   }

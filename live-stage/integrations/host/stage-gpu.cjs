@@ -4,13 +4,24 @@ const {app,BrowserWindow,MessageChannelMain,sharedTexture,ipcMain,session,safeSt
 const path=require('node:path');
 const local=require('./assets.cjs'),site=local.site;
 require('./role-stability.cjs').configureProfile(app);
-app.commandLine.appendSwitch('force-high-performance-gpu');
 app.commandLine.appendSwitch('force-device-scale-factor','1');
 app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+
+// A shared texture opens only on the graphics adapter that made it. Chromium has
+// to pick one before it starts, so look at VTS now if it is already running.
+let rx=null,gpuPlan={auto:true,followed:false,switch:null};
+try{
+ const {stagePlan}=require('../../../electron/gpu-preference');
+ let applied={},vts=null;
+ try{applied=JSON.parse(process.env.ELITESAND_APPLIED_GPU||'{}')||{}}catch{}
+ try{rx=require(require('../spout/paths.cjs').nativeFile('stage_gpu.node'));vts=rx.findSender?.()}catch{rx=null}
+ gpuPlan=stagePlan({applied,sender:vts});
+ if(gpuPlan.switch)app.commandLine.appendSwitch(...gpuPlan.switch);
+}catch{/* The system default still works on a single adapter. */}
 
 // Forward bounded events over the existing private parent channel. No raw
 // Chromium console, stack, URL, video frame or control parameters are logged.
@@ -60,6 +71,8 @@ function observe(win,target){
  });
 }
 app.on('child-process-gone',(_,info)=>{
+ // Chromium may come back on another adapter.
+ if(info.type==='GPU'){matched=false;matchTries=0;matchAt=0}
  if(info.type==='GPU')report('gpu-error',{target:'gpu',reason:info.reason,code:info.exitCode});
 });
 let gate,quality,initialOwner,listening=false;
@@ -139,7 +152,7 @@ process.on('message',msg=>{
  send(msg);
 });
 let outputRequested=false,outputGone=false;
-let desk,screenWin,captureWin=null,rx,sender,enabled=false,active=false,quitting=false,timer,sendTimer;
+let desk,screenWin,captureWin=null,sender,enabled=false,active=false,quitting=false,timer,sendTimer;
 let generation=0;
 let metrics={cancelled:0,attempts:0,busy:0,reads:0,skips:0,sent:0,released:0,errors:0,osr:0,pgm:0,rxMs:0},pending=0;
 const held=[];
@@ -157,7 +170,8 @@ function sample(final=false){
  report(final?'final':'io-stats',{...metrics,pending,held:held.length,maxReadMs,maxTransferMs,
    width:inputW,height:inputH,enabled,active,elapsedMs:now-sampleAt,framesSent:native.framesSent,
    framesDropped:native.framesDropped,missedSlots:native.missedSlots,pulses:native.pulses,
-   latePublished:native.latePublished,adjustments:native.adjustments,nativeErrors:native.errors});
+   latePublished:native.latePublished,adjustments:native.adjustments,nativeErrors:native.errors,
+   openFails:native.openFails,formatFails:native.formatFails,lockFails:native.lockFails});
  sampleAt=now;maxReadMs=maxTransferMs=0;
 }
 function watch(){
@@ -165,12 +179,45 @@ function watch(){
  if(enabled&&now-lastRx>1800&&!rxStall){rxStall=true;report('input-stall',{ageMs:now-lastRx,pending})}
  if(sinceOutput&&now-(lastPgm||sinceOutput)>1800&&!pgmStall){pgmStall=true;report('pgm-stall',{ageMs:now-(lastPgm||sinceOutput)})}
  if(now-sampleAt>=4800)sample();
+ diagnose(now);
+}
+// Which adapter Chromium really uses is known only from its own texture. The
+// receiver and the sender then open on that one, whatever was asked for above.
+let matched=false,matchBy=0,matchAt=0,matchTries=0;
+function match(handle){
+ const now=performance.now();
+ // Trying every adapter is slow, and paints arrive 60 times a second.
+ if(!rx?.matchAdapter||matchTries>=3||now<matchAt)return;
+ matchTries++;matchAt=now+2000;asked=null;
+ try{matched=!!rx.matchAdapter(handle)}catch{}
+ report('gpu-adapter',{matched,followed:gpuPlan.followed});
+}
+// Why no performer arrives. Asked only while nothing does: opening the VTS
+// texture on each adapter in turn takes a moment, so one sender is tried once.
+let inputIssue='',askAt=0,asked=null;
+function diagnose(now){
+ let next='';
+ if(enabled&&matched&&now-lastRx>1800&&rx.findSender){
+   if(now<askAt)return;
+   askAt=now+2500;
+   try{
+     const at=rx.findSender(asked?.found?asked.share:0);
+     if(!at.unchanged)asked=at;
+     next=!asked.found?'none':!asked.adapter?'blocked':asked.adapter.current?'quiet':gpuPlan.auto?'gpu':'gpu-fixed';
+     // Keep trying one that would not open. VTS may still be starting.
+     if(next==='blocked')asked=null;
+   }catch{next=''}
+ }
+ // Following VTS to a slower card works, but the streamer should know why.
+ if(!next&&enabled&&gpuPlan.followed&&now-lastRx<1800)next='followed';
+ if(next===inputIssue)return;
+ inputIssue=next;report('input-source',{source:next||'ready'});
 }
 // Native code resolves frame changes before a texture crosses into Chromium.
 let largeInput=false,midInput=false,hostControls;
 function pump(){
  metrics.attempts++;
- if(!enabled || quitting || !desk||desk.isDestroyed())return;
+ if(!enabled || quitting || !desk||desk.isDestroyed()||!matched&&performance.now()<matchBy)return;
  // A 4096 x 8192 texture holds 128 MiB. Never queue several behind
  // a blocked renderer during first paint or an interactive preset change.
  if(pending>=(largeInput?1:5)){metrics.busy++;return}
@@ -233,6 +280,7 @@ function releaseFrames(force=false){
 }
 function paint(event){
  const texture=event.texture;
+ if(!matched&&!quitting&&texture)match(texture.textureInfo.handle.ntHandle);
  if(quitting||!outputRequested){texture?.release();return}
  if(!texture){report('pgm-error',{reason:'no-texture'});metrics.empty=(metrics.empty||0)+1;return;}
  metrics.osr++;
@@ -254,7 +302,7 @@ function paint(event){
      if(pgmStall){pgmStall=false;report('pgm-resumed',{ageMs:now-(lastPgm||sinceOutput)})}
      lastPgm=now;
      hold=true;held.push({texture,id});
-   }else if(sender.getStatus().errors)throw Error('Spout PGM GPU copy failed');
+   }else if(sender.getStatus().stopped)throw Error('Spout PGM GPU copy failed');
  }catch(e){failure(e,'pgm-error','copy')}
  finally{if(!hold)texture.release()}
 }
@@ -288,7 +336,7 @@ app.whenReady().then(async()=>{
  initialOwner=quality.ownerTime();
  // Leave previous unresolved placements for the explicit restore control.
  report('gpu-ready',{ready:!!sharedTexture});
- rx=require(require('../spout/paths.cjs').nativeFile('stage_gpu.node'));
+ rx||=require(require('../spout/paths.cjs').nativeFile('stage_gpu.node'));
  const deskSession=session.defaultSession;
  local.install(deskSession,app.isPackaged);
  deskSession.setPermissionRequestHandler((wc,permission,cb)=>cb(false));
@@ -300,11 +348,13 @@ app.whenReady().then(async()=>{
    startOutput(){if(!outputRequested){outputRequested=true;linkOutput()}},
    outputRequested:()=>outputRequested,outputGone:()=>outputGone,
    output:()=>active&&!quitting?sender.getStatus():null,
+   inputIssue:()=>inputIssue,
    openCaptureWindow,closeCaptureWindow,
    captureOpen:()=>!!(captureWin&&!captureWin.isDestroyed())});
  ipcMain.on('stage-gpu-enable',(e,yes)=>{
    if(e.sender!==desk.webContents || e.senderFrame!==desk.webContents.mainFrame)return;
    enabled=yes===true;report('receive',{enabled});due=lastRx=performance.now();rxStall=false;
+   matchBy=due+3000;
  });
  desk.webContents.on('did-start-navigation',e=>{
    if(!e.isMainFrame||e.isSameDocument)return;

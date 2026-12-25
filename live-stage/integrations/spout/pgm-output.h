@@ -7,6 +7,7 @@
 #include <mutex>
 #include <deque>
 #include <chrono>
+#include "adapter.h"
 
 namespace stagepgm {
 using Microsoft::WRL::ComPtr;
@@ -89,9 +90,9 @@ class Output {
  std::thread thread;
  bool capture(ID3D11Device1* dev,ID3D11DeviceContext* ctx,Surface& s,Item item){
    s.id=item.id;s.valid=false;s.source.Reset();
-   if(FAILED(dev->OpenSharedResource1(item.handle,IID_PPV_ARGS(&s.source))))return false;
+   if(FAILED(dev->OpenSharedResource1(item.handle,IID_PPV_ARGS(&s.source)))){openFails++;return false;}
    D3D11_TEXTURE2D_DESC d{};s.source->GetDesc(&d);
-   if(d.Width!=1920||d.Height!=1080||d.SampleDesc.Count!=1||d.Format!=DXGI_FORMAT_B8G8R8A8_UNORM)return false;
+   if(d.Width!=1920||d.Height!=1080||d.SampleDesc.Count!=1||d.Format!=DXGI_FORMAT_B8G8R8A8_UNORM){formatFails++;return false;}
    const bool keyed=(d.MiscFlags&D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)!=0;
    if(!s.copy){
      D3D11_QUERY_DESC q={D3D11_QUERY_EVENT,0};
@@ -101,7 +102,7 @@ class Output {
    }
    ComPtr<IDXGIKeyedMutex> key;
    if(keyed){
-     if(FAILED(s.source.As(&key))||key->AcquireSync(0,2)!=S_OK)return false;
+     if(FAILED(s.source.As(&key))||key->AcquireSync(0,2)!=S_OK){lockFails++;return false;}
    }
    ctx->CopyResource(s.copy.Get(),s.source.Get());
    ctx->End(s.fence.Get());ctx->Flush();
@@ -114,7 +115,9 @@ class Output {
    tx.SetSenderName("Elitesand Live Stage PGM");
    tx.SetSenderFormat(DXGI_FORMAT_B8G8R8A8_UNORM);
    ComPtr<ID3D11Device1> dev;
-   if(!tx.OpenDirectX11()||FAILED(tx.GetDX11Device()->QueryInterface(IID_PPV_ARGS(&dev)))){errors++;return;}
+   // Spout releases the pointer it is given.
+   if(auto adapter=stageadapter::pointer())tx.SetAdapterPointer(adapter.Detach());
+   if(!tx.OpenDirectX11()||FAILED(tx.GetDX11Device()->QueryInterface(IID_PPV_ARGS(&dev)))){errors++;stopped=true;return;}
    auto* ctx=tx.GetDX11Context();
    Surface pool[7];
    std::deque<Surface*> free,ready,inFlight;
@@ -132,7 +135,9 @@ class Output {
         if(queue.empty())break;
         item=queue.front();queue.pop_front();}
        auto* s=free.front();free.pop_front();
-       if(!capture(dev.Get(),ctx,*s,item))errors++;
+       // Only an unbroken run of failures is final. A busy lock now and then is not.
+       if(capture(dev.Get(),ctx,*s,item))streak=0;
+       else {errors++;if(++streak>3)stopped=true;}
        inFlight.push_back(s);
      }
      while(!inFlight.empty()){
@@ -198,12 +203,15 @@ public:
  PhaseFilter filter;
  std::atomic<unsigned> clockRate{0};
  std::atomic<unsigned> latePublished{0},missedSlots{0},pulses{0},corrections{0},completed{0},dropped{0},sent{0},errors{0};
+ std::atomic_bool stopped{false};
+ unsigned streak=0;
+ std::atomic<unsigned> openFails{0},formatFails{0},lockFails{0};
  unsigned last=0;
- Output(){if(wake&&timer)thread=std::thread(&Output::run,this);else errors++;}
+ Output(){if(wake&&timer)thread=std::thread(&Output::run,this);else {errors++;stopped=true;}}
  ~Output(){stop();if(tick)CloseHandle(tick);if(wake)CloseHandle(wake);if(timer)CloseHandle(timer);}
  void stop(){quit=true;SetEvent(wake);if(thread.joinable())thread.join();}
  unsigned push(HANDLE h){
-   if(quit||errors>3||last-completed>=5)return 0;
+   if(quit||stopped||last-completed>=5)return 0;
    {std::lock_guard<std::mutex> guard(lock);queue.push_back({h,++last});}
    SetEvent(wake);return last;
  }
@@ -232,6 +240,9 @@ napi_value status(napi_env env,napi_callback_info){
  put("latePublished",out?out->latePublished.load():0);put("missedSlots",out?out->missedSlots.load():0);
  put("pulses",out?out->pulses.load():0);put("adjustments",out?out->corrections.load():0);
  put("clockRate",out?out->clockRate.load():0);
+ put("openFails",out?out->openFails.load():0);put("formatFails",out?out->formatFails.load():0);
+ put("stopped",out&&out->stopped?1:0);
+ put("lockFails",out?out->lockFails.load():0);
  put("errors",out?out->errors.load():0);return obj;
 }
 napi_value stop(napi_env,napi_callback_info){if(out)out->stop();return nullptr;}

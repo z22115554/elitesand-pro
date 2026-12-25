@@ -7,7 +7,7 @@ const file = 'live-stage.jsonl';
 const words = s => new Set(s.trim().split(/\s+/));
 const events = words('open ready close exit failed timeout disconnected child-error restore-start restore-ready restore-error '
   + 'wait track track-error play pause seek ended clock-lost clock-recovered transport transport-result preview '
-  + 'gpu-ready gpu-error renderer-gone renderer-error renderer-hang renderer-ready load-error '
+  + 'gpu-ready gpu-adapter gpu-error input-source renderer-gone renderer-error renderer-hang renderer-ready load-error '
   + 'consent role framing control control-result backup resize resize-ready resize-error obs-state obs-error '
   + 'receive input-size input-stall input-resumed input-error import-error transfer-error receiver-error performer '
   + 'scene-start scene-ready scene-error scene-black scene-recovered surface-lost surface-restored surface-replaced '
@@ -18,6 +18,7 @@ const enums = {
   action: words('play pause select seek allowVtsChanges fitFullBody stability naturalChat retryStability auto quality restore connect disconnect create add enter return'),
   mode: words('spout camera video image default static file chat show off'),
   phase: words('off source connecting authorize denied offline chat face model sampling framing manual fixed settling conflict unsupported release idle checking adjusting ready retry'),
+  source: words('none quiet gpu gpu-fixed blocked followed ready'),
   status: words('idle waiting connecting live empty stale stalled retrying disconnected error closed context-lost'),
   reason: words('timeout unavailable rejected invalid busy startup closed context-lost context-restored context-replaced webgl shader gpu '
     + 'uncaught rejection script resource crashed killed oom launch-failed integrity-failure abnormal-exit clean-exit '
@@ -26,9 +27,9 @@ const enums = {
 };
 const numbers = words('session seq song songMs seekMs clockAgeMs durationMs elapsedMs request code line width height attempts reads busy skips '
   + 'sent cancelled released errors empty pending held osr pgm rxMs maxReadMs maxGapMs maxRenderMs maxTransferMs '
-  + 'framesSent framesDropped latePublished missedSlots pulses adjustments nativeErrors submitted acked deferred full outstanding '
+  + 'framesSent framesDropped latePublished missedSlots pulses adjustments nativeErrors openFails formatFails lockFails submitted acked deferred full outstanding '
   + 'rejected received packets gpuSeq ageMs fps spoutFps dropped count latencyMs beats lyrics');
-const flags = words('playing enabled authorized reused active safe manual planted auto connected receiving output exists canReturn ready ok visible idle webgl');
+const flags = words('playing enabled authorized reused active safe manual planted auto connected receiving output exists canReturn matched followed ready ok visible idle webgl');
 function clean(event, data) {
   if (!events.has(event)) return null;
   const row = { event };

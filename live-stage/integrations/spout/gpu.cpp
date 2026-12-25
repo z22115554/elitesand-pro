@@ -14,6 +14,7 @@
 #include <cmath>
 #include <algorithm>
 #include "SpoutDX.h"
+#include "adapter.h"
 #include "pgm-output.h"
 
 using Microsoft::WRL::ComPtr;
@@ -97,6 +98,24 @@ struct Receiver{
  Params p;
  unsigned char pixels[S*S*4]{};
  std::string error;
+ const std::string source="VTubeStudioSpout";
+ stageadapter::Info pinned;
+ // Reopen on the adapter Chromium uses. Textures made elsewhere cannot be shown.
+ bool open(){
+   pinned=stageadapter::current();
+   auto adapter=stageadapter::pointer();
+   // Without a match keep the previous behaviour of following the sender.
+   rx.SetAdapterAuto(!adapter);
+   // Spout releases the pointer it is given.
+   if(adapter)rx.SetAdapterPointer(adapter.Detach());
+   rx.SetReceiverName(source.c_str());
+   return rx.OpenDirectX11()&&rx.GetDX11Device();
+ }
+ bool moved()const{
+   const auto now=stageadapter::current();
+   return now.known&&(!pinned.known||!stageadapter::same(now.luid,pinned.luid));
+ }
+ bool idle()const{for(auto& s:pool)if(s.used)return false;return true;}
  bool check(HRESULT hr,const char* op){
    if(SUCCEEDED(hr))return true;
    char msg[128];snprintf(msg,sizeof(msg),"%s failed 0x%08X",op,unsigned(hr));error=msg;return false;
@@ -203,8 +222,8 @@ struct Receiver{
      first=true;pending.clear();return nullptr;
    }
    bool updated=rx.IsUpdated();
-   if(strcmp(rx.GetSenderName(),"VTubeStudioSpout")!=0){
-     rx.ReleaseReceiver();rx.SetReceiverName("VTubeStudioSpout");
+   if(source!=rx.GetSenderName()){
+     rx.ReleaseReceiver();rx.SetReceiverName(source.c_str());
      configured=false;pending.clear();return nullptr;
    }
    if(device!=rx.GetDX11Device()){
@@ -277,9 +296,15 @@ std::unique_ptr<Receiver> live;
 void cleanup(void*){stagepgm::out.reset();live.reset();}
 napi_value fail(napi_env env,const char* msg){napi_throw_error(env,nullptr,msg);return nullptr;}
 napi_value getFrame(napi_env env,napi_callback_info){
+ unsigned sequence=0;
+ if(live&&live->moved()){
+   if(!live->idle())return nullptr;
+   // Sequence numbers name slots across the restart. Never reuse one.
+   sequence=live->seq;live.reset();
+ }
  if(!live){
-   live=std::make_unique<Receiver>();live->rx.SetReceiverName("VTubeStudioSpout");live->rx.SetAdapterAuto(true);
-   if(!live->rx.OpenDirectX11()){live.reset();return fail(env,"DX11 unavailable");}
+   live=std::make_unique<Receiver>();live->seq=sequence;
+   if(!live->open()){live.reset();return fail(env,"DX11 unavailable");}
  }
  bool sampled=false;
  Slot* s=live->next(sampled);
@@ -294,6 +319,56 @@ napi_value getFrame(napi_env env,napi_callback_info){
  if(sampled)setBuf("grid",live->pixels,sizeof live->pixels);
  return obj;
 }
+napi_value describe(napi_env env,const stageadapter::Info& info){
+ napi_value obj,x;napi_create_object(env,&obj);
+ char luid[32];snprintf(luid,sizeof luid,"%lx:%lx",(unsigned long)info.luid.HighPart,(unsigned long)info.luid.LowPart);
+ napi_create_string_utf8(env,luid,NAPI_AUTO_LENGTH,&x);napi_set_named_property(env,obj,"luid",x);
+ napi_create_uint32(env,info.vendor,&x);napi_set_named_property(env,obj,"vendorId",x);
+ napi_create_uint32(env,info.device,&x);napi_set_named_property(env,obj,"deviceId",x);
+ napi_create_string_utf16(env,reinterpret_cast<const char16_t*>(info.name.c_str()),info.name.size(),&x);napi_set_named_property(env,obj,"name",x);
+ return obj;
+}
+// One texture from Chromium settles which adapter this process must share.
+napi_value matchAdapter(napi_env env,napi_callback_info info){
+ size_t n=1,len=0;napi_value arg;void* raw=nullptr;HANDLE handle=nullptr;
+ napi_get_cb_info(env,info,&n,&arg,nullptr,nullptr);
+ if(n!=1||napi_get_buffer_info(env,arg,&raw,&len)!=napi_ok||len!=sizeof(handle))return nullptr;
+ memcpy(&handle,raw,sizeof(handle));
+ const auto found=stageadapter::find([&](ID3D11Device* device){
+   ComPtr<ID3D11Device1> dev;ComPtr<ID3D11Texture2D> tex;
+   return SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dev)))&&SUCCEEDED(dev->OpenSharedResource1(handle,IID_PPV_ARGS(&tex)));
+ });
+ if(!found.known)return nullptr;
+ stageadapter::choose(found);
+ return describe(env,found);
+}
+// Slow, so callers ask only while no picture arrives. Never touches a live receiver.
+// Pass back the last share to skip the search for a sender already looked at.
+// { found:false } | { unchanged:true } | { found:true, adapter } | { found:true, adapter:null } when nothing can open it.
+napi_value findSender(napi_env env,napi_callback_info info){
+ size_t argc=1;napi_value arg;uint32_t last=0;
+ napi_get_cb_info(env,info,&argc,&arg,nullptr,nullptr);
+ if(argc)napi_get_value_uint32(env,arg,&last);
+ spoutDX probe;
+ unsigned w=0,h=0;HANDLE share=nullptr;DWORD format=0;
+ const bool found=probe.GetSenderInfo("VTubeStudioSpout",w,h,share,format)&&share;
+ napi_value obj,x;napi_create_object(env,&obj);
+ napi_get_boolean(env,found,&x);napi_set_named_property(env,obj,"found",x);
+ if(!found)return obj;
+ const uint32_t id=HandleToULong(share);
+ if(last&&last==id){napi_get_boolean(env,true,&x);napi_set_named_property(env,obj,"unchanged",x);return obj;}
+ napi_create_uint32(env,id,&x);napi_set_named_property(env,obj,"share",x);
+ const auto at=stageadapter::find([&](ID3D11Device* device){
+   ComPtr<ID3D11Texture2D> tex;
+   return SUCCEEDED(device->OpenSharedResource(share,IID_PPV_ARGS(&tex)));
+ });
+ if(at.known){
+   const auto now=stageadapter::current();napi_value mine;x=describe(env,at);
+   napi_get_boolean(env,now.known&&stageadapter::same(now.luid,at.luid),&mine);napi_set_named_property(env,x,"current",mine);
+ }else napi_get_null(env,&x);
+ napi_set_named_property(env,obj,"adapter",x);
+ return obj;
+}
 napi_value release(napi_env env,napi_callback_info info){
  size_t n=1;napi_value arg;uint32_t seq;
  napi_get_cb_info(env,info,&n,&arg,nullptr,nullptr);
@@ -305,8 +380,10 @@ napi_value release(napi_env env,napi_callback_info info){
 NAPI_MODULE_INIT(){
  napi_property_descriptor api[]={{"frame",nullptr,getFrame},{"release",nullptr,release},
    {"sendPGM",nullptr,stagepgm::push},{"getStatus",nullptr,stagepgm::status},{"closePGM",nullptr,stagepgm::stop}};
+ napi_property_descriptor adapterApi[]={{"matchAdapter",nullptr,matchAdapter},{"findSender",nullptr,findSender}};
  napi_property_descriptor clockApi={"observeOBSClock",nullptr,stagepgm::observeClock};
  napi_define_properties(env,exports,sizeof(api)/sizeof(*api),api);
+ napi_define_properties(env,exports,2,adapterApi);
  napi_define_properties(env,exports,1,&clockApi);
  napi_add_env_cleanup_hook(env,cleanup,nullptr);return exports;
 }

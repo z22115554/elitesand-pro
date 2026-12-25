@@ -14,6 +14,14 @@
    if(window.StageLocale)return window.StageLocale.write(el,text);
    if(el.textContent!==text)el.textContent=text
  };
+ const inputIssues={
+   none:'找不到 VTS 的 Spout2。請在 VTS 的設定裡開啟 Spout2 和透明背景，不用另外開啟 Spout2 程式。',
+   gpu:'VTS 和導播台用了不同的顯示卡，所以收不到畫面。請讓 VTS 開著，把導播台關掉再打開，就會改用同一張。',
+   'gpu-fixed':'VTS 和導播台用了不同的顯示卡，所以收不到畫面。請到主控台的 Spout 輸出設定，把「輸出用的顯示卡」改成 VTS 用的那張，再重新開啟聲嶼。',
+   blocked:'找到 VTS 的 Spout2，但打不開畫面。請重開 VTS 和導播台，並且不要用系統管理員身分執行 VTS。',
+   followed:'VTS 用的是另一張顯示卡，導播台已跟著使用。如果畫面不順，請到 Windows「設定 › 系統 › 顯示器 › 圖形」把 VTube Studio 設成高效能，再重開 VTS 和導播台。',
+   quiet:'已找到 VTS 的 Spout2，正在等新畫面。請確認 VTS 沒有最小化，而且已載入模型。'
+ };
  let state={},unsub=null,inFlight=false,localError='',editingPort=false;
  // sessionStorage belongs to this window and survives the reload on a song
  // change. A newly opened switcher always offers the connection check again.
@@ -149,8 +157,8 @@
       recover?'上次的 VTS 設定尚未還原。請先還原，再設定畫質與取景。':
       '要調整 VTS 視窗或角色大小，請按「設定畫質與取景」。');
    const opaque=vts.ready&&window.PerformerSource?.getState()?.alphaStatus==='opaque';
-   by('vtsInputHint').hidden=!native||!joined||!!vts.ready&&!opaque;
-   put('vtsInputHint',opaque?'收到的畫面沒有透明背景，請在 VTS 開啟透明輸出。':'在 VTS 載入模型，開啟 Spout2 和透明背景。收到畫面後會自動更新。');
+   by('vtsInputHint').hidden=!native||!joined||!!vts.ready&&!opaque&&vts.inputIssue!=='followed';
+   put('vtsInputHint',opaque?'收到的畫面沒有透明背景，請在 VTS 開啟透明輸出。':inputIssues[vts.inputIssue]||'在 VTS 載入模型，開啟 Spout2 和透明背景。收到畫面後會自動更新。');
    by('vtsAuthorization').hidden=!stability?.enabled;
    by('vtsFraming').hidden=!managed||!framing;
    by('vtsFitHint').hidden=true;

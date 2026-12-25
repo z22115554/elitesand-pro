@@ -24,7 +24,7 @@ const quality=require('../spout/quality.cjs');
 const {RoleStability,settings}=require('./role-stability.cjs');
 const {ObsDesk}=require('../obs/desk.cjs');
 
-module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequested=()=>false,outputGone=()=>false,openCaptureWindow,closeCaptureWindow,captureOpen=()=>false,site,app,safeStorage,report=()=>{}}){
+module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequested=()=>false,outputGone=()=>false,inputIssue=()=>'',openCaptureWindow,closeCaptureWindow,captureOpen=()=>false,site,app,safeStorage,report=()=>{}}){
  const obs=new ObsDesk();
  obs.report=report;
  const goneHint='舞台輸出視窗已中斷。請先保留原場景，在不影響直播時重開導播台。';
@@ -185,9 +185,10 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    const status=output();
    const clockRate=status?.clockRate||0;
    const canDiscard=needsRecovery&&checkRecoveryStale();
-   const result={consent:{vts:consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.errors,
-     clockRate,receiving:clockRate!==0,captureWindow:!!captureOpen()},vts:{preset,preferredPreset,auto,canRestore:canRestore()||canDiscard,canDiscard}};
+   const result={consent:{vts:consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.stopped,
+     clockRate,receiving:clockRate!==0,captureWindow:!!captureOpen()},vts:{inputIssue:inputIssue(),preset,preferredPreset,auto,canRestore:canRestore()||canDiscard,canDiscard}};
    if(outputGone()){result.obs.output=false;result.obs.outputIssue=goneHint}
+   else if(status?.stopped)result.obs.outputIssue='舞台畫面送不進 Spout2。請在不影響直播時重開導播台，或改用下方的「開啟純舞台視窗」。';
    const {connected,output:publishing,receiving,exists,canReturn}=result.obs;
    const key=[connected,publishing,receiving,exists,canReturn].join('/');
    if(key!==obsKey){obsKey=key;report('obs-state',{connected,output:publishing,receiving,exists,canReturn})}

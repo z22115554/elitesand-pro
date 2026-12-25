@@ -86,13 +86,30 @@ function nativePreference(luid) {
 function plan({ env = {}, saved = { mode: 'auto' }, adapters = null } = {}) {
   const forced = env.ELITESAND_SPOUT_GPU_PREFERENCE;
   if (forced === 'low-power' || forced === 'high-performance') {
-    return { switch: forced === 'low-power' ? ['force_low_power_gpu'] : ['force_high_performance_gpu'], native: forced, key: '', name: '' };
+    return { switch: forced === 'low-power' ? ['force_low_power_gpu'] : ['force_high_performance_gpu'], native: forced, key: '', name: '', mode: 'forced' };
   }
-  if (saved.mode === 'system') return { switch: null, native: '', key: 'system', name: '' };
+  if (saved.mode === 'system') return { switch: null, native: '', key: 'system', name: '', mode: 'system' };
   const picked = Array.isArray(adapters) ? choose(adapters, saved) : null;
   const value = picked && luidSwitchValue(picked.luid);
-  if (picked && value) return { switch: ['use-adapter-luid', value], native: nativePreference(picked.luid), key: picked.key, name: picked.name };
-  return { switch: ['force_high_performance_gpu'], native: 'high-performance', key: '', name: '' };
+  if (picked && value) return { switch: ['use-adapter-luid', value], native: nativePreference(picked.luid), key: picked.key, name: picked.name, mode: saved.mode };
+  return { switch: ['force_high_performance_gpu'], native: 'high-performance', key: '', name: '', mode: saved.mode };
+}
+
+/**
+ * 導播台是另一個 Electron 程序，自己也要在啟動前選卡。使用者指定過就照用；自動模式下
+ * VTS 已經開著就跟 VTS 同一張（共享畫面不能跨顯示卡），否則沿用主程式這次選的那張。
+ */
+function stagePlan({ applied = {}, sender = null } = {}) {
+  const auto = !applied.mode || applied.mode === 'auto';
+  const vts = auto && sender && sender.adapter ? nativePreference(sender.adapter.luid) : '';
+  const native = vts || (typeof applied.native === 'string' ? applied.native : '');
+  const luid = native.startsWith('luid:') && luidSwitchValue(native.slice(5));
+  return {
+    auto, followed: !!vts && !!applied.native && vts !== applied.native,
+    switch: luid ? ['use-adapter-luid', luid]
+      : native === 'high-performance' ? ['force_high_performance_gpu']
+        : native === 'low-power' ? ['force_low_power_gpu'] : null,
+  };
 }
 
 /**
@@ -133,4 +150,4 @@ function usageClass(adapters, appliedKey = '') {
   return `${vendor}:${vramBucket(adapter.dedicatedMemoryMb)}`;
 }
 
-module.exports = { FILE, listAdapters, usageClass, MODES, normalize, load, save, withOrdinals, recommended, choose, luidSwitchValue, nativePreference, plan };
+module.exports = { FILE, listAdapters, usageClass, MODES, normalize, load, save, withOrdinals, recommended, choose, luidSwitchValue, nativePreference, plan, stagePlan };
