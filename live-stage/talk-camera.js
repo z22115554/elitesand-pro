@@ -4,14 +4,14 @@
 window.TalkCamera=(()=>{
  const key='livepv.switcher.talk.1',demo=params.has('demo'),host=!!window.StageHost?.active;
  const native=typeof window.StageGpu?.control==='function'||window.StageControls?.getState?.().native===true;
- const defaults={frame:'waist',position:'center',size:100,lift:0,motion:true,light:'drift',hideLyrics:true,auto:!demo&&(native||host)};
+ const defaults={frame:'waist',position:'center',size:100,lift:0,motion:true,light:'drift',transition:'tide',hideLyrics:true,auto:!demo&&(native||host)};
  // [view height, centre] in metres. Hold the 2.01 m head anchor below
  // the upper edge for moving hair and accessories, even in a close-up.
  const framing={waist:[.94,1.62],chest:[.69,1.735],close:[.50,1.82],face:[.37,1.875]};
  // Unattended moves stay between the chosen framing (never wider) and this share of it.
  const tight={waist:.745,chest:.80,close:.91,face:.94};
  // Operator trims: performer size in percent, and height in percent of the picture.
- const trims={size:[80,120],lift:[-10,10]},lights=['drift','soft','off'];
+ const trims={size:[80,120],lift:[-10,10]},lights=['drift','soft','off'],transitions=['tide','drape','star','slash','focus'];
  const offsets={left:-.38,center:0,right:.38};
  function clean(input){
    const out={};
@@ -19,6 +19,7 @@ window.TalkCamera=(()=>{
    if(typeof input.frame==='string'&&Object.hasOwn(framing,input.frame))out.frame=input.frame;
    if(typeof input.position==='string'&&Object.hasOwn(offsets,input.position))out.position=input.position;
    if(lights.includes(input.light))out.light=input.light;
+   if(transitions.includes(input.transition))out.transition=input.transition;
    for(const [k,[lo,hi]] of Object.entries(trims))
      if(Number.isFinite(input[k]))out[k]=Math.round(Math.min(hi,Math.max(lo,input[k])));
    for(const k of ['motion','hideLyrics','auto'])if(typeof input[k]==='boolean')out[k]=input[k];
@@ -69,10 +70,55 @@ window.TalkCamera=(()=>{
    rig.extent=settings.motion?[0,1].map(p=>({v:[...frameAt(p),0,0,3.6,x,0]})):rig.keys
  }
  compose();
+ // The performer steps off while the VTS window changes hands. A slow venue shot
+ // stays on air, so no viewer sees the avatar being resized or moved.
+ const vacant={name:'舞台空景',choice:'emptyStage',emptyStage:true,stationary:true,
+   cueClock:{start:0,duration:1},keys:[{at:0,v:[]}]};
+ let away='off',leftAt=0;
+ function roam(s){
+   const u=quickTweaks.steady?0:s;
+   vacant.keys[0].v=[4.9,2.15,7*Math.sin(u*.055),2.5,9.4,0,0];
+   return vacant
+ }
+ // 'empty' is on air, 'cover' closes the picture around an OBS scene change, 'parked'
+ // waits off air without drawing, 'off' brings the performer back. An animated wipe
+ // stays closed through all three, so one wipe spans the whole visit.
+ // The next three draw the wipe over nothing at all. OBS shows the streamer's own live
+ // scene through it: 'reveal' uncovers that scene, 'clear' leaves it alone, 'shut' covers it.
+ const glass=()=>away==='reveal'||away==='clear'||away==='shut';
+ function vacate(next){
+   if(!['off','empty','cover','parked','reveal','clear','shut'].includes(next)||next===away)return;
+   if((next==='off')!==(away==='off')&&next!=='off')leftAt=mode?entered:clockNow();
+   // Before the first picture there is nothing to leave. A page that reloads for
+   // a new song must open on the empty stage. Off air, a change needs no picture.
+   const sheer=away==='reveal'||away==='clear';
+   dissolve=!window.ready||next==='parked'||next==='clear'?null:
+     next==='reveal'?job('open',.9,veil()):next==='shut'?job('close',.8,veil()):
+     sheer||away==='shut'&&next!=='off'||away==='parked'&&next!=='off'?null:
+     wiping()?next==='off'?job('open'):away==='off'?job('close'):null:
+       next==='cover'?job('close',.55):away==='cover'&&next==='empty'?job('open',.7):job('full',next==='off'?1.1:.9);
+   away=next;
+   if(!window.ready)return;
+   invalidate();
+   window.dispatchEvent(new Event('talk-camera-change'))
+ }
  // Chat has its own clock: the song may be paused, finished or still running.
  let entered=0,dissolve=null;
+ // Fewer effects means the quiet change, whatever the operator picked. So does a
+ // graphics driver that cannot draw the wipe.
+ const style=()=>quickTweaks.lessFx||!window.StageStinger?.has(settings.transition)?'focus':settings.transition;
+ const wiping=()=>style()!=='focus';
+ // Only an animated wipe can hide a scene it has no picture of.
+ const veil=()=>wiping()?style():'tide';
+ // Seconds to close and to open. Cloth is heavier than water or paper.
+ const beats={tide:[.78,.9],drape:[.95,1.15],star:[.85,.95],slash:[.8,.85]};
+ function job(part,seconds,kind=style()){
+   const [close,open]=beats[kind]||[seconds,seconds];
+   return {start:clockNow(),kind,part,turn:part==='full'&&beats[kind]?close/(close+open):0,
+     seconds:!beats[kind]?seconds:part==='full'?close+open:part==='close'?close:open}
+ }
  const clockNow=()=>performance.now()*.001;
- const seconds=()=>mode?Math.max(.001,clockNow()-entered):0;
+ const seconds=()=>away!=='off'?Math.max(.001,clockNow()-leftAt):mode?Math.max(.001,clockNow()-entered):0;
  // Camera and lights are separate choices. The desk-wide quick tweaks win over both.
  const cameraClock=()=>settings.motion&&!quickTweaks.steady?seconds():0;
  const lightClock=()=>settings.light==='drift'&&!quickTweaks.lessFx?seconds():0;
@@ -82,8 +128,9 @@ window.TalkCamera=(()=>{
    if(mode!==next||refresh){
      if(!mode!==!next){
        if(next)entered=clockNow();
-       // Going in or out of chat is a soft dissolve. An operator's TAKE stays a cut.
-       dissolve=cut?null:{start:clockNow(),seconds:next?.9:.5}
+       // Going in or out of chat uses the chosen transition. An operator's TAKE stays a cut.
+       // Behind an absent performer the picture stays the same.
+       if(cut||away==='off')dissolve=cut?null:job('full',next?1.1:.75)
      }
      mode=next;
      invalidate();
@@ -102,9 +149,11 @@ window.TalkCamera=(()=>{
    // silently turn off native auto mode when both use the localhost origin.
    Object.assign(saved,patch);
    if(!demo)try{localStorage.setItem(key,JSON.stringify(saved))}catch{}
-   const before=settings.auto;
+   const before=settings.auto,{frame,position}=settings;
    settings=Object.freeze({...defaults,...saved});
+   if(started)window.StageStinger?.prepare(settings.transition);
    compose();
+   if(window.ready&&mode&&away==='off'&&!dissolve&&(frame!==settings.frame||position!==settings.position))dissolve=job('full',.45,'mix');
    if(before!==settings.auto)automatic(true);
    else change(mode,true);
    return settings
@@ -123,6 +172,7 @@ window.TalkCamera=(()=>{
  function start(){
    if(started)return;
    started=true;
+   window.StageStinger?.prepare(settings.transition);
    ran=!audio.paused;
    idle=!ran&&audio.currentTime===0&&!(+params.get('at')>0);
    automatic()
@@ -160,24 +210,90 @@ window.TalkCamera=(()=>{
    if(dissolve&&clockNow()-dissolve.start>=dissolve.seconds)dissolve=null;
    return dissolve
  }
- // Going in or out dissolves from the last program picture, below the captions.
- let from=null,held=null;
+ // Every change starts from the last program picture, captions included, and is
+ // painted over the finished new one. Two performers never overlap.
+ let from=null,held=null,heldHidden=false,shownHidden=false,scratch=null,small=null;
+ const hiding=()=>!!window.StageHost?.lyricsHidden;
  function hold(program){
-   const job=fading();
-   // That picture may carry a title on the LED wall. Never bring hidden lyrics back.
-   if(!job||bus.frozen||window.StageHost?.lyricsHidden){dissolve=held=null;return null}
-   if(held!==job){
+   const now=fading(),hidden=hiding();
+   if(glass()&&!bus.frozen){held=now;return !!now}
+   // An opening wipe uncovers the new picture only. There is no old one to keep.
+   if(now&&!bus.frozen&&beats[now.kind]&&now.part==='open'){held=now;return true}
+   // Never bring hidden lyrics back, neither on screen nor on the LED wall.
+   if(!now||bus.frozen||hidden&&!(held===now?heldHidden:shownHidden)){dissolve=held=null;return false}
+   if(held!==now){
      from??=paper(program.width,program.height);
      from.clearRect(0,0,program.width,program.height);
-     from.drawImage(program,0,0);held=job
+     from.drawImage(program,0,0);held=now;heldHidden=hidden
    }
-   return {canvas:from.canvas,alpha:1-smooth(0,job.seconds,clockNow()-job.start)}
+   return true
  }
- return {get active(){return !!mode},get settings(){return settings},
-   get rig(){compose(cameraClock());return rig},
+ function shade(ctx,dark){
+   if(dark<=0)return;
+   ctx.save();ctx.globalAlpha=Math.min(1,dark);ctx.fillStyle='#000';
+   ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);ctx.restore()
+ }
+ // A lens racked out of focus. Blur a quarter-size copy, a little oversized so
+ // the picture edges do not darken.
+ function soften(ctx,image,amount){
+   if(amount<=.01)return;
+   const {width:w,height:h}=ctx.canvas,sw=w>>2,sh=h>>2;
+   small??=paper(sw,sh);
+   small.save();small.filter='blur('+(amount*13).toFixed(2)+'px)';
+   small.drawImage(image,-sw*.04,-sh*.04,sw*1.08,sh*1.08);small.restore();
+   ctx.save();ctx.globalAlpha=Math.min(1,amount*5);ctx.imageSmoothingQuality='high';
+   ctx.drawImage(small.canvas,0,0,w,h);ctx.restore()
+ }
+ // What an absent performer leaves on screen: a closed wipe, or a defocused stage.
+ function dress(ctx){
+   if(away==='off')return;
+   if(wiping())return window.StageStinger.draw(ctx,style(),1,0,clockNow());
+   if(away==='cover'){soften(ctx,ctx.canvas,1);shade(ctx,.35)}
+ }
+ function paint(ctx){
+   shownHidden=hiding();
+   if(bus.frozen)return;
+   if(glass()){
+     ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);ctx.restore();
+     const run=held&&held===fading()?held:null;
+     if(run&&!run.shown){run.shown=true;run.start=clockNow()}
+     const p=run?Math.min(1,(clockNow()-run.start)/run.seconds):1,shut=away==='shut';
+     if(run||shut)window.StageStinger?.draw(ctx,run?run.kind:veil(),shut?p:1,shut?0:p,clockNow());
+     return
+   }
+   dress(ctx);
+   if(!held||held!==fading())return;
+   // The first new picture may take a moment to prepare. It must not eat the opening.
+   if(!held.shown){held.shown=true;held.start=clockNow()}
+   const p=Math.min(1,(clockNow()-held.start)/held.seconds),old=from?.canvas;
+   const over=alpha=>{ctx.save();ctx.globalAlpha=alpha;ctx.drawImage(old,0,0);ctx.restore()};
+   if(held.kind==='mix')over(1-smooth(0,1,p));
+   else if(beats[held.kind]){
+     const closing=held.part==='open'?1:held.part==='close'?p:Math.min(1,p/held.turn);
+     const opening=held.part==='open'?p:held.part==='close'?0:Math.max(0,(p-held.turn)/(1-held.turn));
+     // The pictures change places only behind a fully closed wipe.
+     if(closing<1)over(1);
+     window.StageStinger.draw(ctx,held.kind,closing,opening,clockNow())
+   }else{
+     // Change over inside the deepest blur, where no outline can be told apart.
+     const amount=p<.5?smooth(0,.42,p):1-smooth(.58,1,p);
+     const next=1-smooth(.4,.6,p);
+     soften(ctx,ctx.canvas,amount);
+     if(next>0){
+       scratch??=paper(ctx.canvas.width,ctx.canvas.height);
+       scratch.save();scratch.globalCompositeOperation='copy';scratch.drawImage(old,0,0);scratch.restore();
+       soften(scratch,old,amount);
+       ctx.save();ctx.globalAlpha=next;ctx.drawImage(scratch.canvas,0,0);ctx.restore()
+     }
+   }
+ }
+ return {get active(){return !!mode||away!=='off'},get settings(){return settings},
+   // What the operator chose, underneath an empty stage.
+   get chatting(){return !!mode},get away(){return away},get glass(){return glass()&&!bus.frozen},get wipe(){return wiping()},vacate,
+   get rig(){if(away!=='off')return roam(seconds());compose(cameraClock());return rig},
    // Drives the lights and the venue. Zero holds both exactly still.
    get lightClock(){return lightClock()},
-   get dissolve(){return fading()},hold,
-   get animating(){return cameraClock()>0||lightClock()>0||!!fading()},
+   get dissolve(){return fading()},hold,paint,
+   get animating(){return !!fading()||away!=='parked'&&(away!=='off'&&wiping()||away==='empty'&&!quickTweaks.steady||cameraClock()>0||lightClock()>0)},
    configure,set,toggle:()=>set(!mode),cancel,start,clock,sample}
 })();

@@ -17,6 +17,8 @@
   let output, watching = false, lastSent = -Infinity;
   let closing = false, retry;
   let nativePort, copying=false, outstanding=0;
+  // Whether the picture being copied lets OBS through, and what the output was last told.
+  let copyGlass=false, sentGlass=false;
   let capturePort, captureCopying=false, captureOutstanding=0;
   const transfers={submitted:0,busy:0,full:0,acked:0,deferred:0};
   let maxRenderMs=0,maxGapMs=0,statsAt=0;
@@ -38,7 +40,7 @@
       if(e.data==='stage-port'){
         nativePort?.close();
         nativePort=e.ports[0];
-        outstanding=0;
+        outstanding=0;sentGlass=false;
         nativePort.onmessage=({data}={})=>{
           if(data===false)window.StageDiagnostics?.report('bridge-error',{reason:'ack'});
           else transfers.acked++;
@@ -210,7 +212,11 @@
 
   function deliverNative(port, frame) {
     if (port !== nativePort || closing) { frame.close(); return; }
-    try { port.postMessage(frame, [frame]); outstanding++; transfers.submitted++; }
+    try {
+      // Ahead of its picture on the same ordered port, so both change together.
+      if (copyGlass !== sentGlass) { port.postMessage({ glass: copyGlass }); sentGlass = copyGlass; }
+      port.postMessage(frame, [frame]); outstanding++; transfers.submitted++;
+    }
     catch (e) { frame.close(); throw e; }
   }
 
@@ -223,6 +229,7 @@
   function dispatchProgramBitmap(wantNative, wantCapture) {
     const pgCanvas = getPgCanvas();
     if (!pgCanvas || !pgCanvas.width) return;
+    if (wantNative) copyGlass = !!window.TalkCamera?.glass;
     if (wantNative && wantCapture) {
       copying = true;
       captureCopying = true;

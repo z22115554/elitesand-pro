@@ -29,6 +29,7 @@ window.StageKeys=(()=>{
    add('pack','風格庫','pack','',both);
    add('liveSettings','直播設定','liveSettings','',both,safe);
    add('talkCamera','聊天模式／回到演出','talkCamera','',both);
+   add('homeScene','回到我的場景／切到舞台','homeScene','',both);
    add('lights','燈控與演出','showDesk');
    add('rescue','固定半身','deskRescue');
    section='切換與轉場';

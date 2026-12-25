@@ -219,7 +219,7 @@ const labels={
  sampling:'正在校準距離與腳底',framing:'請讓頭頂及腳底留有空間',manual:'距離已固定，沿用手動定位',
  fixed:'已固定距離及校準腳底',settling:'已固定距離，正在校準腳底',
  conflict:'距離控制未生效，請確認其他 VTS 外掛後重試',unsupported:'目前無法讀取 VTS 前後距離',
- release:'交還臉捕控制中'
+ release:'交還臉捕控制中',home:'已還原，回到舞台後再穩定'
 };
 class RoleStability{
  constructor({prefs,open=connect,now=Date.now,notify=()=>{},telemetry,disabled=false,auto=true}){
@@ -229,7 +229,7 @@ class RoleStability{
   this.eyes=new EyeSession(this);
   this.socket=null;this.token=prefs.readToken();this.prompted=false;this.authorized=false;
   this.active=false;this.lastWrite=-Infinity;this.nextTry=0;this.releaseAt=0;
-  this.view={mode:'off'};this.pending=false;this.closed=false;this.blocked=false;
+  this.view={mode:'off'};this.paused=false;this.pending=false;this.closed=false;this.blocked=false;
   this.history=[];this.retryDelay=1000;this.model='';this.misses=0;
   if(auto){this.timer=setInterval(()=>this.tick(),220);this.timer.unref?.()}
  }
@@ -278,13 +278,22 @@ class RoleStability{
     planted:view.planted===true,at:this.now()};
   this.refresh();
  }
- live(){return !this.closed&&this.enabled&&this.view.mode!=='off'&&this.now()-this.view.at<1700}
+ // Off Stage the avatar belongs to its owner. Heartbeats keep the view current.
+ pause(on){
+  if(this.paused===on)return;
+  this.paused=on;this.revision++;this.nextTry=0;this.refresh();
+ }
+ // VTS keeps an injected value for about a second after the last write.
+ async quiet(wait=ms=>new Promise(r=>setTimeout(r,ms))){
+  while(this.pending||this.now()<this.releaseAt)await wait(60);
+ }
+ live(){return !this.closed&&!this.paused&&this.enabled&&this.view.mode!=='off'&&this.now()-this.view.at<1700}
  wanted(){return this.live()&&(!this.naturalChat||this.view.mode==='show')}
  refresh(){
   if(!this.live()){
    this.release();
-   if(!this.enabled||this.view.mode==='off')this.disconnect();
-   this.publish(this.enabled?'source':'off');return;
+   if(!this.enabled||this.paused||this.view.mode==='off')this.disconnect();
+   this.publish(!this.enabled?'off':this.paused?'home':'source');return;
   }
   if(!this.wanted()){
    this.release();
@@ -346,9 +355,9 @@ class RoleStability{
  async tick(){
   if(this.closed)return;
   if(!this.live()){
-   if(this.view.mode!=='off'){this.view={mode:'off'};this.revision++}
+   if(this.view.mode!=='off'&&!this.paused){this.view={mode:'off'};this.revision++}
    if(this.socket)this.disconnect();
-   this.release();this.publish(this.enabled?'source':'off');return;
+   this.release();this.publish(!this.enabled?'off':this.paused?'home':'source');return;
   }
   if(this.pending||this.blocked||this.now()<this.nextTry)return;
   if(this.active&&this.now()-this.lastWrite>960)this.release();

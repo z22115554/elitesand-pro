@@ -372,7 +372,7 @@ app.whenReady().then(async()=>{
  });
  require('./monitor-windows.cjs').install(desk,site,path.join(__dirname,'../../../assets/elitesand-pro.ico'),report);
  {
-   const child=screenWin=new BrowserWindow({show:false,frame:false,useContentSize:true,enableLargerThanScreen:true,width:1920,height:1080,
+   const child=screenWin=new BrowserWindow({show:false,frame:false,transparent:true,useContentSize:true,enableLargerThanScreen:true,width:1920,height:1080,
     webPreferences:{session:deskSession,preload:path.join(__dirname,'gpu-preload.cjs'),offscreen:{useSharedTexture:true},contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});
    child.setPosition(0,-40);child.setContentSize(1920,1080);child.webContents.setFrameRate(120);
    child.webContents.on('paint',paint);

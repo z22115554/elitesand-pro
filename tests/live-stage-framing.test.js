@@ -2488,7 +2488,10 @@ test('Chat drifts slowly inside the chosen framing, holds still on request, and 
       localStorage:{getItem:()=>store.value,setItem:(_k,v)=>{store.value=v}},rescueBust:{active:false},bus:{frozen:false},
       audio:{paused:true,currentTime:0,duration:100},track:{world:{scene:'aurora'}},quickTweaks:{steady:false,lessFx:false},
       mix:(a,b,u)=>a+(b-a)*u,smooth:(a,b,v)=>{const u=Math.max(0,Math.min(1,(v-a)/(b-a)));return u*u*(3-2*u)},
-      paper:()=>({canvas:{},clearRect(){},drawImage:img=>drawn.push(img)})};
+      paper:()=>({canvas:{},save(){},restore(){},clearRect(){},drawImage:img=>drawn.push(img)})};
+    vm.runInNewContext(read('live-stage/stinger.js'),{window});
+    const {has}=window.StageStinger;
+    window.StageStinger={has,prepare(){},draw:(ctx,kind,closing,opening)=>ctx.log.push(['wipe',+closing.toFixed(2),+opening.toFixed(2),kind])};
     vm.runInNewContext(read('live-stage/talk-camera.js'),context);
     return {talk:window.TalkCamera,context,window,store,drawn,wait:s=>{now+=s*1000}};
   }
@@ -2530,14 +2533,47 @@ test('Chat drifts slowly inside the chosen framing, holds still on request, and 
   far.configure({size:NaN,lift:Infinity});assert.deepEqual([far.settings.size,far.settings.lift],[120,-10]);
   const f=boot(),program={width:1920,height:1080};
   f.talk.set(true);
-  assert.equal(f.talk.hold(program).alpha,1);
-  f.wait(.45);const half=f.talk.hold(program).alpha;assert.ok(half>.4&&half<.6);
-  assert.equal(f.drawn.length,1,'one held picture for the whole dissolve');
-  f.wait(.5);assert.equal(f.talk.hold(program),null);
-  f.talk.cancel();assert.equal(f.talk.hold(program),null,'a TAKE is a cut');
+  assert.equal(f.talk.hold(program),true);
+  f.wait(.5);assert.equal(f.talk.hold(program),true);
+  assert.equal(f.drawn.length,1,'one held picture for the whole transition');
+  f.wait(1.3);assert.equal(f.talk.hold(program),false);
+  f.talk.cancel();assert.equal(f.talk.hold(program),false,'a TAKE is a cut');
   f.talk.set(true);f.window.StageHost={lyricsHidden:true};
-  assert.equal(f.talk.hold(program),null,'an old picture cannot bring hidden lyrics back');
-  f.window.StageHost=null;assert.equal(f.talk.hold(program),null);
+  assert.equal(f.talk.hold(program),false,'an old picture cannot bring hidden lyrics back');
+  f.window.StageHost=null;assert.equal(f.talk.hold(program),false);
+  // Hiding lyrics halfway drops the old picture. One drawn while hidden is safe.
+  const ink=()=>{const log=[];return {log,canvas:program,save(){},restore(){},fillRect(){log.push(['fill',this.globalAlpha])},drawImage(image){log.push(['old',this.globalAlpha,image])}}};
+  f.talk.set(false);assert.equal(f.talk.hold(program),true);
+  f.window.StageHost={lyricsHidden:true};assert.equal(f.talk.hold(program),false);
+  f.talk.paint(ink());f.talk.set(true);assert.equal(f.talk.hold(program),true,'lyrics stay hidden, the transition still plays');
+  // An animated wipe closes over the old picture and opens on the new one. Never both.
+  for(const kind of ['tide','drape','star','slash']){
+    const d=boot({transition:kind}),shot=()=>{const c=ink();d.talk.hold(program);d.talk.paint(c);return c.log};
+    d.talk.set(true);assert.deepEqual(shot().map(x=>x[0]),['old','wipe']);
+    const seen=[];for(let i=0;i<80;i++){d.wait(.03);seen.push(shot())}
+    assert.deepEqual(seen.at(-1),[]);
+    for(const log of seen.filter(x=>x.length)){
+      const [,closing,opening,name]=log.at(-1);
+      assert.equal(name,kind);assert.equal(log.length,closing<1?2:1);assert.ok(closing===1||opening===0)
+    }
+    // Leaving for the streamer's scene is one wipe: it closes, waits, and opens at the very end.
+    d.talk.vacate('empty');shot();d.wait(1.3);assert.deepEqual(shot(),[['wipe',1,0,kind]]);assert.equal(d.talk.dissolve,null);
+    assert.equal(d.talk.animating,true,'a closed wipe keeps moving while VTS changes');
+    for(const next of ['cover','parked','cover','empty']){
+      d.talk.vacate(next);assert.equal(d.talk.dissolve,null,'already closed, so the host may go on at once');
+      assert.deepEqual(shot(),[['wipe',1,0,kind]])
+    }
+    d.talk.set(false);assert.equal(d.talk.dissolve,null,'show or chat makes no difference behind a closed wipe');
+    d.talk.vacate('off');assert.deepEqual(shot(),[['wipe',1,0,kind]]);d.wait(.5);
+    const [part]=shot();assert.ok(part[1]===1&&part[2]>0&&part[2]<1);d.wait(1);assert.deepEqual(shot(),[])
+  }
+  const calm=boot({transition:'star'});calm.context.quickTweaks.lessFx=true;calm.talk.set(true);
+  assert.equal(calm.talk.dissolve.kind,'focus','fewer effects also means the quiet change');
+  const old=boot({transition:'star'});old.window.StageStinger.has=()=>false;old.talk.set(true);
+  assert.equal(old.talk.dissolve.kind,'focus','a lost graphics context falls back as well');old.talk.vacate('empty');
+  assert.equal(old.talk.dissolve.kind,'focus');
+  const reload=boot();reload.window.ready=false;reload.talk.vacate('empty');assert.equal(reload.talk.dissolve,null);
+  assert.equal(boot({transition:'spin'}).talk.settings.transition,'tide');
   const off=boot({motion:false});
   off.talk.configure({position:'left'});
   assert.equal(JSON.parse(off.store.value).motion,false)

@@ -4,16 +4,17 @@
 (() => {
   const host=window.StageGpu?.control, native=typeof host==='function';
   const listeners=new Set();
-  let current={native,busy:false,error:'',consent:{vts:false},
+  let current={native,busy:false,away:'off',error:'',consent:{vts:false},
     framing:{phase:'idle',status:'等待 VTS 角色',canRetry:false},
     stability:{authorized:false,reused:false,enabled:false,naturalChat:true,active:false,canRetry:false,epoch:0,phase:'off',status:native?'連接導播台中':'請使用 GPU 導播台'},
     vts:{preset:'original',preferredPreset:'auto',auto:true,canRestore:false,canDiscard:false,width:0,height:0,ready:false,fps:0},
     obs:{scenes:[],currentId:'',connected:false,output:false,receiving:false,captureWindow:false,scene:'',previous:'',stage:'聲嶼 Live Stage',
-         exists:false,canReturn:false,port:4455,status:'未連線'}};
+         exists:false,canReturn:false,canEnter:false,target:'',port:4455,status:'未連線'}};
   const getState=()=>({...current,consent:{...current.consent},framing:{...current.framing},stability:{...current.stability},vts:{...current.vts},obs:{...current.obs,scenes:current.obs.scenes.map(s=>({...s}))}});
   function update(patch) {
     const before=JSON.stringify(current);
     current={...current,...patch};
+    if(patch.away&&native)follow(patch.away);
     const p=window.PerformerSource?.getState?.();
     if(patch.stability&&native)window.PerformerSource?.setStageStability?.(current.stability.active,current.stability.epoch);
     const live=p?.mode==='spout'&&p.ready&&p.received>0&&p.frameAgeMs<2000;
@@ -24,7 +25,7 @@
     }
     return getState();
   }
-  let generation=0,polling=false;
+  let generation=0,polling=false,first;
   async function poll(){
     if((current.busy&&!current.resizing)||polling)return;
     if(!native){update({});return}
@@ -72,7 +73,13 @@
     launchGpu,setQuality:v=>call('quality',v),setPreferredQuality:v=>call('preferredQuality',v),setAuto:v=>call('auto',v),
     restoreWindow:()=>call('restore'),discardRecovery:()=>call('discardRecovery'),connectObs:o=>call('connect',o),
     disconnectObs:()=>call('disconnect'),createScene:()=>call('create'),addToScene:id=>call('add',id),
-    enterStage:()=>call('enter'),returnScene:()=>call('return')
+    enterStage:()=>call('enter'),returnScene:()=>call('return'),
+    // The first picture must already know whether the performer is away.
+    async settled(){
+      if(!native)return;
+      await Promise.race([first,new Promise(r=>setTimeout(r,2000))]);
+      follow(current.away)
+    }
   });
   // TalkCamera is the only authority for show/chat transitions. Its event
   // also fires on composition changes. A repeated mode must not reset a lock.
@@ -82,9 +89,11 @@
       p.gpuSeq>0&&p.frameAgeMs<1300&&p.alphaStatus==='transparent';
     const b=p?.bounds;
     const visible=!!(live&&b?.found&&!b.placeholder&&b.topV>=.01&&b.footV<=.99&&b.heightFrac>=.35&&!p.calibration?.uncertain);
-    window.StageGpu?.roleView?.(live?(window.TalkCamera.active?'chat':'show'):'off',live?p.srcW:0,live?p.srcH:0,
+    window.StageGpu?.roleView?.(live?(window.TalkCamera.chatting?'chat':'show'):'off',live?p.srcW:0,live?p.srcH:0,
        visible,!!p?.calibration?.locked,!!p?.calibration?.planted);
     if(live&&current.stability.active)source.setStageStability?.(true,current.stability.epoch);
+    // No request has this number. It only tells the host whether an animated wipe is set.
+    window.StageGpu.awayReady?.(-1,window.TalkCamera?.wipe===true);
   };
   let heartbeat;
   if(native&&window.StageGpu.roleView){
@@ -93,7 +102,28 @@
     window.addEventListener('stage-ready',sendView);
     heartbeat=setInterval(sendView,330);
   }
+  // The performer leaves and returns under the host's direction. A song change
+  // reloads this page, so the polled state restores an empty stage as well.
+  function follow(mode){window.TalkCamera?.vacate?.(mode)}
+  if(native&&window.StageGpu.onAway){
+    window.StageGpu.onAway((mode,token)=>{
+      current={...current,away:mode};
+      follow(mode);
+      const started=performance.now();
+      const check=()=>{
+        if(performance.now()-started>4500)return;
+        const camera=window.TalkCamera;
+        // A frozen program already hides the change. Otherwise wait out the dissolve.
+        if(window.ready&&camera&&camera.away===mode&&(bus.frozen||!camera.dissolve))
+          return setTimeout(()=>window.StageGpu.awayReady(token,camera.wipe===true),120);
+        if(window.ready&&camera?.away!==mode)follow(mode);
+        setTimeout(check,50)
+      };
+      check()
+    });
+    window.addEventListener('stage-ready',()=>{if(current.away)follow(current.away)});
+  }
   const timer=setInterval(poll,800);
   window.addEventListener('pagehide',()=>{clearInterval(timer);clearInterval(heartbeat);window.StageGpu?.roleView?.('off',0,0,false,false,false);listeners.clear()},{once:true});
-  poll();
+  first=poll();
 })();

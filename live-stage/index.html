@@ -36,6 +36,7 @@
    <section class="monitor program">
     <div class="strip"><b id="tally">演出預覽</b><span id="pgName"></span><small id="cueName"></small>
      <button id="wallFocusBtn" class="stripBtn" aria-pressed="false" title="平滑切至大螢幕特寫機位，完整觀看 MV 或即時特寫畫面">大螢幕特寫</button>
+     <button id="homeScene" class="stripBtn" hidden disabled>切到舞台</button>
      <button id="talkCamera" class="stripBtn" aria-pressed="false" title="切換為聊天鏡頭與柔光，保留播放狀態" disabled>聊天模式</button>
      <button id="full" title="全螢幕輸出" aria-label="全螢幕輸出"><svg viewBox="0 0 20 20"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6"/></svg></button>
     </div>
@@ -322,6 +323,7 @@
     </div>
     <p id="obsEnterHint" class="liveNote" hidden></p>
     <p id="obsCreateHint" class="liveNote">建立時會加入 Spout 來源，保留目前場景。</p>
+    <p id="obsHomeHint" class="liveNote" hidden>切場時角色會先淡出，在空舞台後面還原或套用 VTS 設定，觀眾看不到角色跳動。</p>
    </div>
    <p id="obsStatus" role="status"></p>
   </section>
@@ -340,6 +342,7 @@
    <label title="雙擊恢復預設"><span>人物高低<output id="talkLiftValue" for="talkLift"></output></span><input id="talkLift" type="range" min="-10" max="10" step="1"></label>
    <label title="鏡頭慢慢換角度，最遠不超過所選取景">鏡頭動態<select id="talkMotion"><option value="move">慢慢移動</option><option value="still">固定不動</option></select></label>
    <label title="只改身後的舞台燈，臉上的光不變">舞台燈光<select id="talkLight"><option value="drift">慢慢變化</option><option value="soft">固定柔光</option><option value="off">關閉</option></select></label>
+   <label title="進出聊天、切換 OBS 場景時使用">轉場<select id="talkTransition"><option value="tide">浪潮</option><option value="drape">布幕</option><option value="star">星星</option><option value="slash">斜切</option><option value="focus">失焦（安靜）</option></select></label>
   </div>
   <p id="talkHeld" class="liveNote" hidden></p>
   <label class="liveAuto"><input id="talkHideLyrics" type="checkbox">聊天時隱藏歌詞</label>
@@ -396,5 +399,6 @@ addEventListener('error',e=>fail(e.message||'載入失敗，請重新整理或�
 <script src="expression.js"></script><script src="curves.js"></script><script src="rules.js"></script><script src="integrations/host/client.js"></script><script src="director.js"></script><script src="space.js"></script><script src="show.js"></script><script src="score.js"></script><script src="lines.js"></script><script src="centre-screens.js"></script><script src="wall.js"></script><script src="side-screens.js"></script><script src="mixer.js"></script><script src="performer.js"></script><script src="obs-sync.js"></script><script src="editor.js"></script><script src="bank.js"></script><script src="desk-media.js"></script><script src="layers.js"></script><script src="fly-desk.js"></script><script src="dispatch.js"></script><script src="pulse.js"></script><script src="timeline.js"></script><script src="takes.js"></script>
 <script src="integrations/host/stage-controls.js"></script>
 <script src="hotkeys.js"></script><script src="control.js"></script><script src="pro-camera.js"></script><script src="pro-show.js"></script><script src="show-console.js"></script>
-<script src="handbook.js"></script><script src="lang-guide.js"></script><script src="guide.js"></script><script src="talk-camera.js"></script><script src="desk.js"></script><script src="calibration-ui.js"></script><script src="basic-ui.js"></script>
+<script src="handbook.js"></script><script src="lang-guide.js"></script><script src="guide.js"></script><script src="stinger.js"></script>
+<script src="talk-camera.js"></script><script src="desk.js"></script><script src="calibration-ui.js"></script><script src="basic-ui.js"></script>
 <script src="live-settings.js"></script><script src="vts-points-client.js"></script><script src="eye-estimate.js"></script><script src="vts-points.js"></script><script src="vts-points-ui.js"></script></body></html>

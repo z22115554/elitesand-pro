@@ -205,7 +205,7 @@ function updateReadout(t,urgent=false){
      if(prev.rig)busRig.set(prev.targetCh,prev.rig);else busRig.delete(prev.targetCh)
    }
  }
- const special=bus.ftb?'黑場':bus.frozen?'定格':window.StageHost?.lyricsHidden?'歌詞已緊急隱藏':talk?'聊天模式':wallFocus.active?'大螢幕特寫':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':bus.transition.toUpperCase())+' '+f:'';
+ const special=bus.ftb?'黑場':bus.frozen?'定格':window.StageHost?.lyricsHidden?'歌詞已緊急隱藏':talk?(window.TalkCamera.away!=='off'?'角色已退場':'聊天模式'):wallFocus.active?'大螢幕特寫':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':bus.transition.toUpperCase())+' '+f:'';
  const auto=bus.mode==='auto'&&!bus.locked;
  print('activity',special||(auto?(audio.paused?'自動導播':'自動導播中'):bus.mode==='assist'?'半自動':'手動控制'));
  print('pvName',camLabel(bus.pv));
@@ -232,7 +232,7 @@ function updateReadout(t,urgent=false){
  if(seekPreview==null)paintPosition(audio.currentTime);
  updateDispatch(t);
  updateLayerTally();
- if(talk)print('pgName',({waist:'腰上',chest:'胸上',close:'特寫',face:'臉部特寫'})[window.TalkCamera.settings.frame]);
+ if(talk)print('pgName',window.TalkCamera.away!=='off'?'舞台空景':({waist:'腰上',chest:'胸上',close:'特寫',face:'臉部特寫'})[window.TalkCamera.settings.frame]);
  if(extMonitors.pvw||extMonitors.mv)syncMonitorNames();
  if(session.capture)takeTally();
  if((!program60||view==='basic')&&typeof window.syncBasicOneClick==='function')window.syncBasicOneClick()
@@ -663,6 +663,7 @@ function loop(stamp=performance.now()){
  }
  if(params.has('key')){keyMacro();plan=schedule();syncControls()}
  if(view==='pro'&&params.get('manual')==='1')takeover();
+ await window.StageControls?.settled?.();
  $('load').hidden=true;initDone=true;
  if(typeof window.ObsSync!=='undefined')window.ObsSync.init();
  window.TalkCamera?.start();

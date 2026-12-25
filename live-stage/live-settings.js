@@ -227,7 +227,8 @@
    by('obsPreviousLabel').hidden=by('obsPrevious').hidden=!obs.previous;
    by('obsCreate').hidden=by('obsCreateHint').hidden=!!obs.exists;
    lock('obsCreate','createScene',!online||!!obs.exists);
-   lock('obsEnter','enterStage',!online||!sending||!obs.exists||!!obs.stage&&obs.scene===obs.stage);
+   lock('obsEnter','enterStage',!online||!sending||!obs.canEnter);
+   by('obsHomeHint').hidden=!managed;
    by('obsEnterHint').hidden=!online||sending;
    put('obsEnterHint',issue||(starting?'舞台畫面送出後即可切換。':'請先按上方「開始輸出舞台」並確認，再切換場景。'));
    lock('obsReturn','returnScene',!online||!obs.canReturn);
@@ -265,9 +266,9 @@
        const scene=obs.scenes?.find(s=>s.id===value);
        return !!scene&&!scene.hasStage&&selectedId===value&&['加入「'+scene.name+'」？','將把舞台加在這個 OBS 場景的最下層，可能被原背景遮住。若正在播出此場景，畫面可能立即改變。','加入場景']
      }
-     const enter=method==='enterStage',dest=enter?stage:obs.previous;
-     return !!dest&&!!(enter?obs.exists&&obs.output:obs.canReturn)&&dest!==obs.scene&&
-       [(enter?'切換到':'返回')+'「'+dest+'」？','將切換 OBS 目前的「'+(obs.scene||'未知場景')+'」。'+onAir,enter?'切換場景':'返回場景']
+     const enter=method==='enterStage',dest=enter?obs.target||stage:obs.previous;
+     return !!dest&&!!(enter?obs.canEnter&&obs.output:obs.canReturn)&&dest!==obs.scene&&
+       [(enter?'切換到':'返回')+'「'+dest+'」？','將切換 OBS 目前的「'+(obs.scene||'未知場景')+'」。'+(state.consent?.vts===true?'角色會先淡出，等 VTS 就緒再出現。':'')+onAir,enter?'切換場景':'返回場景']
    }
    if(state.consent?.vts!==true)return false;
    switch(method){
@@ -430,6 +431,30 @@
  by('obsLogin').onkeydown=e=>{
    if(e.key==='Enter'&&!e.isComposing){e.preventDefault();by('obsConnect').click()}
  };
+ // One button beside the program picture. It names the scene it goes to, so a
+ // second confirmation is not needed on air.
+ const home=by('homeScene');
+ let homeError='';
+ function syncHome(next){
+   const {native,busy,away,error,obs={}}=next,back=!!obs.canReturn;
+   const alone=!!obs.parked&&!obs.connected;
+   const usable=alone||!!obs.connected&&(back||obs.canEnter&&(obs.output||obs.parked));
+   home.hidden=!native||!usable&&!(busy&&away!=='off');
+   home.disabled=!!busy||!usable;
+   home.dataset.action=back?'returnScene':'enterStage';
+   put('homeScene',busy&&away!=='off'?'切場中…':alone?'角色回到舞台':back?'回到「'+obs.previous+'」':'切到舞台');
+   home.title=alone?'OBS 控制已中斷。先在 OBS 切到舞台，再讓角色出場。':
+     back?'角色先淡出，再切到你的 OBS 場景':'OBS 切到舞台，角色再出場';
+   // The panel already shows errors. With it closed they would go unseen.
+   if(error&&error!==homeError&&!panel.open)window.notice?.(error);
+   homeError=error||''
+ }
+ home.onclick=async()=>{
+   if(home.disabled)return;
+   home.disabled=true;homeError='';
+   await bridge()?.[home.dataset.action]?.()
+ };
+ bridge()?.subscribe?.(syncHome);
  const syncChat=()=>{
    const camera=window.TalkCamera,active=!!camera?.active,settings=camera?.settings;
    for(const button of [chat,by('talkToggle')]){
@@ -442,6 +467,7 @@
    if(settings){
      by('talkFrame').value=settings.frame;
      by('talkPosition').value=settings.position;
+     by('talkTransition').value=settings.transition;
      by('talkSize').value=settings.size;by('talkSizeValue').value=settings.size+'%';
      by('talkLift').value=settings.lift;by('talkLiftValue').value=(settings.lift>0?'+':'')+settings.lift;
      // Desk-wide quick tweaks win. Show what is really on air, and say why.
@@ -456,7 +482,7 @@
    }
  };
  chat.onclick=by('talkToggle').onclick=()=>{window.TalkCamera?.toggle();syncChat()};
- for(const [id,key] of Object.entries({talkFrame:'frame',talkPosition:'position',talkLight:'light',talkHideLyrics:'hideLyrics',talkAuto:'auto'})){
+ for(const [id,key] of Object.entries({talkFrame:'frame',talkPosition:'position',talkLight:'light',talkTransition:'transition',talkHideLyrics:'hideLyrics',talkAuto:'auto'})){
    by(id).onchange=({target:input})=>{
      window.TalkCamera?.configure({[key]:input.type==='checkbox'?input.checked:input.value});
      syncChat()

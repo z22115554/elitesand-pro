@@ -220,7 +220,8 @@ window.addEventListener?.('stage-lyrics',()=>{
 });
 function redraw(t,now,still=null){
  // Only replace PGM. A preflight render must still show the upcoming real shot.
- const talk=!still&&window.TalkCamera?.active,held=still?null:window.TalkCamera?.hold?.(cleanFeed.canvas);
+ const talk=!still&&window.TalkCamera?.active;
+ if(!still)window.TalkCamera?.hold?.(pg.canvas);
  const rescue=talk?window.TalkCamera.rig:typeof rescueBust!=='undefined'&&rescueBust.active&&rescueBust.rig;
  const index=atShot(t),shot=plan[index];
  const move=window.ProCamera?.begin(shot,t,rescue,still);
@@ -246,7 +247,7 @@ function redraw(t,now,still=null){
  const keyed=rescue||customKey||!poses[source]||move&&(activeShot.emptyStage||activeShot.split1x3||move.pair||activeShot.rig.defocus)?0:
    (manual?opacityOf(0):bus.autoKey&&pairClear(pgm,poses[source])?bus.autoKey:0);
  const keyAlpha=manual?opts.opacity:activeShot?.cueEdit?.opacity??opts.opacity;
- const muteTalk=talk&&window.TalkCamera.settings.hideLyrics;
+ const muteTalk=talk&&(window.TalkCamera.settings.hideLyrics||window.TalkCamera.away!=='off');
  // Don't submit the lyric animation or build full-frame artwork for a silent chat.
  frameLook=muteTalk?{shot:activeShot,i:index,active:false,time:t}:
    planFrame(t,level>.5?next:pgm,keyAlpha?keyed:0,poses[source],move?.shot);
@@ -329,9 +330,6 @@ function redraw(t,now,still=null){
     fadeOutput(still,black);return
  }
  if((!bus.frozen||refreeze)&&composite!==cleanFeed)blit(cleanFeed,composite.canvas);
- if(held){
-   cleanFeed.save();cleanFeed.globalAlpha=held.alpha;cleanFeed.drawImage(held.canvas,0,0);cleanFeed.restore()
- }
  refreeze=false;
  blit(pg,cleanFeed.canvas);
  // Keep the lyrics above the optical flash and the insert bus.
@@ -352,6 +350,8 @@ function redraw(t,now,still=null){
    if(holdLyrics)opts.lyrics=false;
    FlyDesk.output(pg,t,poses,level>.5?next:pgm,frameLook,talk?0:bus.level)
  }finally{if(holdLyrics)opts.lyrics=lyrics}
+ // Chat and scene changes take the captions with them. Emergency black stays on top.
+ window.TalkCamera?.paint?.(pg);
  fadeOutput(pg,Math.max(bus.fade,black));
  if(program60){
    if(pro)refreshMonitors(t,now,poses,pgm,next,monitor,needsB);

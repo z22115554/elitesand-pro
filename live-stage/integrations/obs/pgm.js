@@ -12,16 +12,28 @@
   const canvas=document.querySelector('canvas'),ctx=canvas.getContext(q.get('native')==='1'?'bitmaprenderer':'2d');
   if(q.get('native')==='1'){
     canvas.width=1920;canvas.height=1080;
+    // The stage is always solid. Only a wipe over the streamer's own OBS scene
+    // lets it show through, and never one frame before or after.
+    let glass=false,solidNext=false;
+    const back=clear=>{glass=clear;solidNext=false;document.documentElement.style.background=clear?'transparent':'#000'};
+    back(false);
     window.addEventListener('message',e=>{
       if(e.source!==window||e.origin!==location.origin||e.data!=='stage-port'||!e.ports[0])return;
       window.stagePaint?.close();
       const port=window.stagePaint=e.ports[0];
+      back(false);
       window.StageDiagnostics?.report('bridge-ready');
       // Chromium coalesces multiple canvas changes within one paint. Keep
       // transferred bitmaps until separate compositor frames can present them.
       const frames=[];
       const present=()=>{
+        while(typeof frames[0]?.glass==='boolean'){
+          const next=frames.shift().glass;
+          // The last see-through frame is still up. Turn solid with the picture that replaces it.
+          if(next)back(true);else solidNext=glass;
+        }
         const frame=frames.shift();
+        if(!frame)return;
         let presented=false;
         try{
           if(port!==window.stagePaint)return;
@@ -29,6 +41,7 @@
             window.StageDiagnostics?.report('pgm-error',{reason:'size'});return;
           }
           ctx.transferFromImageBitmap(frame);
+          if(solidNext)back(false);
           presented=true;
           window.countDraw=(window.countDraw||0)+1;
         }catch{

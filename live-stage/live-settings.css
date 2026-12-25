@@ -45,6 +45,8 @@
 #livePanel .liveTabs button{font-size:14px;padding:10px 2px;background:none;border:0;border-radius:0;border-bottom:2px solid transparent;color:var(--dim)}
 #livePanel .liveTabs button:hover{color:var(--paper)}
 #livePanel .liveTabs button[aria-pressed=true]{color:var(--a);border-color:currentColor}
+#homeScene{flex:none;max-width:168px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:980px){#deck .program .strip :is(#homeScene,#wallFocusBtn){flex:0 1 auto;min-width:56px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#deck .program .strip :is(#pgName,#cueName){flex-shrink:99}}
 #livePanel .talkFraming{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:4px 0}
 #livePanel .talkFraming label{display:grid;gap:6px}
 #livePanel .talkFraming span{display:flex;justify-content:space-between}

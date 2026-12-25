@@ -106,6 +106,11 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
       onRole(fn){
         if(typeof fn==='function')ipcRenderer.on('stage-role-state',(_,view)=>fn(view));
       },
+      // The host owns this state. A page can only report that its picture is ready.
+      onAway(fn){
+        if(typeof fn==='function')ipcRenderer.on('stage-away',(_,mode,token)=>fn(mode,token));
+      },
+      awayReady(token,wipe){if(Number.isSafeInteger(token))ipcRenderer.send('stage-away-ready',token,wipe===true)},
       receive(value){enabled=value===true;ipcRenderer.send('stage-gpu-enable',enabled)}
     });
   }

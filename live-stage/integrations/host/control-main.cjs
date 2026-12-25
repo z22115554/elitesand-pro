@@ -21,6 +21,7 @@ function adjust(app,choice,widen){
  });
 }
 const quality=require('../spout/quality.cjs');
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const {RoleStability,settings}=require('./role-stability.cjs');
 const {ObsDesk}=require('../obs/desk.cjs');
 
@@ -31,7 +32,13 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  obs.checkEnterOutput=()=>{if(outputGone())throw Error(goneHint)};
  const fullBody=require('./full-body.cjs');
  const samples=fullBody.sampler();
- obs.sampleFrame=samples.receive;
+ // The last size VTS sent, and since when. A resize is over once it holds still.
+ let input={size:'',at:0,since:0};
+ obs.sampleFrame=item=>{
+   const size=item.width+'x'+item.height,now=Date.now();
+   input={size,at:now,since:size===input.size&&now-input.at<700?input.since:now};
+   samples.receive?.(item);
+ };
  const guard=require('./recovery.cjs').desktop(app,safeStorage);
  // Include automatic fit, failed preset rollback and shutdown in the same
  // trace as manual controls. Never send the placement or model identity.
@@ -137,7 +144,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    if(role.view.mode!==mode||role.view.manual!==manual)
      report('role',{mode,width:w,height:h,safe,manual,planted});
    role.receive({mode,size:w+'x'+h,safe,manual,planted});
-   if(initialAuto&&auto&&!attempted&&role.authorized&&role.live()&&!active&&!closing){
+   if(!parked&&initialAuto&&auto&&!attempted&&role.authorized&&role.live()&&!active&&!closing){
      initialAuto=false;
      const targetPreset=preferredPreset&&preferredPreset!=='original'?preferredPreset:null;
      if(targetPreset){
@@ -146,6 +153,191 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    }
  };
  ipcMain.on('stage-role-view',view);
+ // Going home and back. VTS has one window and one pose, shared with the
+ // streamer's own scene. Every change happens while Stage is on air with no
+ // performer in it, and OBS moves only before or after, never during.
+ let wipe=false,away='off',awayToken=0,awayReady=null,parked=null,rescan=false,scanning=false;
+ function stage(mode){
+   away=mode;
+   const token=++awayToken;
+   awayReady?.(false);awayReady=null;
+   if(desk.isDestroyed()||desk.webContents.isDestroyed())return Promise.reject(Error('導播台關閉中。'));
+   desk.webContents.send('stage-away',mode,token);
+   if(mode==='parked')return Promise.resolve();
+   return new Promise((resolve,reject)=>{
+     const timer=setTimeout(()=>awayReady?.(false),5000);
+     awayReady=(ok,id=token)=>{
+       if(id!==token)return;
+       clearTimeout(timer);awayReady=null;
+       if(ok)resolve();else reject(Error('導播台畫面沒有回應，已停止切換。'));
+     };
+   });
+ }
+ const onReady=(e,token,animated)=>{if(trusted(e)){wipe=animated===true;awayReady?.(true,token)}};
+ ipcMain.on('stage-away-ready',onReady);
+ // Wait for the picture itself, not a fixed time. A stalled source has nothing
+ // left to jump, so it must not trap the show on an empty stage. A move keeps
+ // the frame size, so its last old frames only pass with time.
+ async function steady(limit=4500){
+   await delay(350);
+   const end=Date.now()+limit;
+   while(Date.now()<end){
+     const now=Date.now();
+     if(now-input.at<600&&now-input.since>=450)return;
+     await delay(60);
+   }
+ }
+ async function performerReady(limit=7000){
+   const end=Date.now()+limit;
+   // Stability cannot settle in these phases. The show goes on without it.
+   const stuck=new Set(['face','model','framing','offline','denied','conflict','unsupported']);
+   for(let good=0;good<5&&Date.now()<end&&!closing;){
+     const v=role.view;
+     const fresh=v.mode!=='off'&&Date.now()-v.at<1000&&(v.safe||v.manual);
+     good=fresh&&(!role.wanted()||role.blocked||v.manual||v.planted||stuck.has(role.phase))?good+1:0;
+     await delay(90);
+   }
+ }
+ // The picture that OBS captures trails the page by a few frames.
+ const passed=()=>delay(260);
+ // From a closed Stage to the streamer's scene. With an animated wipe the curtain opens on
+ // their live scene; otherwise OBS changes scenes behind the closed picture.
+ async function leave(){
+   const link=wipe&&await obs.bridge(true).catch(e=>{report('obs-error',{reason:reason(e)});return null});
+   if(!link){await obs.switchScene(true);await obs.settle();return true}
+   await obs.hop(link.scene,link,obs.current);
+   // Their scene is on air from here on. Nothing below may bring the performer back.
+   try{await stage('reveal')}catch{/* The change below still gets them home. */}
+   await passed();
+   const land=()=>obs.hop(link.home,link,link.scene);
+   let landed=true;
+   try{await land()}catch{await delay(400);await land().catch(e=>{landed=false;notice=e.message})}
+   obs.previous=null;
+   await obs.refresh().catch(()=>{});
+   // Refused: they stay visible through the open curtain, so it must not close again.
+   return landed;
+ }
+ // The other way round: cover their live scene, then change to Stage behind the wipe.
+ async function arrive(){
+   const here=wipe&&obs.bridged;
+   const link=!here&&wipe&&await obs.bridge(false).catch(e=>{report('obs-error',{reason:reason(e)});return null});
+   if(!link&&!here)return false;
+   await stage('clear');await passed();
+   if(link)await obs.hop(link.scene,link,link.home);
+   try{
+     await stage('shut');await passed();
+     await obs.unseen(obs.venue||obs.stage,()=>obs.switchScene(false));
+   }catch(error){
+     await stage('reveal').catch(()=>{});await passed();
+     if(link)await obs.hop(link.home,link,link.scene).catch(()=>{});
+     throw error;
+   }
+   return true;
+ }
+ async function goHome(){
+   // Nothing in VTS is ours yet, so a plain scene change has nothing to hide.
+   const plain=!consent||!guard.pending()&&!role.enabled;
+   await obs.refresh(true);
+   if(!obs.state().canReturn)throw Error('沒有可返回的原場景，請確認 OBS 目前正在播出舞台。');
+   if(plain){
+     // A lost output has no picture left to close. Getting out comes first.
+     if(outputGone())return obs.switchScene(true);
+     await stage('cover').catch(()=>{});
+     let landed=true;
+     try{landed=await leave()}
+     finally{if(landed)stage('off').catch(()=>{})}
+     return;
+   }
+   try{await stage('empty')}catch(error){stage('off').catch(()=>{});throw error}
+   let landed=true;
+   parked={preset,wide:latched,pose:null,moved:guard.pending()};
+   try{
+     role.pause(true);
+     await role.quiet();
+     if(parked.moved){
+       parked.pose=await guard.withModel(async pose=>({...pose})).catch(()=>null);
+       // Outside this process, so the live output never waits for Windows.
+       if(quality.owned())await adjust(app,'original');
+       await resize('original');
+       setPhase('idle');
+     }
+     await steady();
+     await stage('cover');
+     landed=await leave();
+   }catch(error){
+     await enterPerformer().catch(()=>{});
+     throw error;
+   }
+   if(!obs.onAir&&landed)stage('parked');
+ }
+ // Put Stage's own framing back behind an empty stage, then bring the performer on.
+ async function enterPerformer(){
+   const plan=parked;
+   let problem;
+   try{
+     if(plan?.moved){
+       if(plan.preset!=='original'){
+         await resize(plan.preset);
+         if(plan.wide&&plan.preset.endsWith('-fit'))await resize(plan.preset,true);
+       }else await guard.capture();
+       if(plan.pose)await guard.withModel((_,move)=>move(plan.pose,()=>{}));
+       await steady();
+       const cancelled=()=>closing||desk.isDestroyed();
+       if(role.enabled&&!role.view.manual&&(!plan.pose||!fullBody.clear(await samples.sample())))
+         await fullBody.fit({guard,sample:samples.sample,cancelled,status:setPhase,refit:true});
+       setPhase('ready');
+     }
+   }catch(error){
+     problem=error;setPhase('retry');
+     if(guard.pending())await guard.restore().catch(()=>{});
+     if(!canRestore())preset='original';
+   }
+   // Whatever happened, never leave viewers with an empty stage.
+   parked=null;
+   if(role.pause){role.pause(false);await performerReady()}
+   await stage('off').catch(()=>{});
+   if(problem)throw problem;
+ }
+ async function goStage(){
+   if(!parked){
+     await obs.refresh(true);
+     if(obs.onAir)return;
+     // Off air the page can close and open unseen, so the first visit gets a curtain too.
+     if(wipe)try{
+       if(!await arrive())await obs.switchScene(false);
+     }finally{stage('off').catch(()=>{})}
+     else await obs.switchScene(false);
+     return;
+   }
+   // With OBS disconnected the streamer changes scenes there and only needs the performer back.
+   if(obs.client?.isOpen()){
+     try{if(!await arrive()){await stage('cover');await obs.switchScene(false);await obs.settle()}}
+     catch(error){stage('parked');throw error}
+     // The stage opens while VTS changes. No performer is in it either way.
+     stage('empty').catch(()=>{});
+   }else await stage('empty');
+   await enterPerformer();
+ }
+ // A hotkey or a control deck may bring Stage back from OBS. It arrives empty,
+ // so the performer still enters behind the finished transition.
+ obs.onProgram=()=>{
+   if(closing)return;
+   if(!parked){
+     // Stage came on air while it was left see-through.
+     if(!active&&['reveal','clear','shut'].includes(away))obs.refresh(true).then(()=>{if(obs.onAir&&!active)return stage('off')}).catch(()=>{});
+     return;
+   }
+   if(active){rescan=true;return}
+   rescan=false;scanning=true;
+   active=(async()=>{
+     await obs.refresh(true);
+     if(!parked||!obs.onAir)return;
+     await stage('empty').catch(()=>{});
+     await obs.settle();
+     await enterPerformer();
+   })().catch(e=>{notice=/^(?:VTS\s+|OBS\s+)?[\p{Script=Han}]/u.test(e.message)?e.message:framingText.retry})
+     .finally(()=>{active=null;scanning=false;if(rescan)obs.onProgram()});
+ };
  // This channel belongs only to the desk's top-level document. The OBS
  // output and detached monitors are never allowed to consume VTS events.
  ipcMain.handle('stage-eye',(e,action,type,data)=>{
@@ -185,7 +377,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    const status=output();
    const clockRate=status?.clockRate||0;
    const canDiscard=needsRecovery&&checkRecoveryStale();
-   const result={consent:{vts:consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.stopped,
+   const result={away,consent:{vts:consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.stopped,parked:!!parked,
      clockRate,receiving:clockRate!==0,captureWindow:!!captureOpen()},vts:{inputIssue:inputIssue(),preset,preferredPreset,auto,canRestore:canRestore()||canDiscard,canDiscard}};
    if(outputGone()){result.obs.output=false;result.obs.outputIssue=goneHint}
    else if(status?.stopped)result.obs.outputIssue='舞台畫面送不進 Spout2。請在不影響直播時重開導播台，或改用下方的「開啟純舞台視窗」。';
@@ -248,6 +440,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
       &&!(key==='quality'&&value==='original')&&!(['auto','stability'].includes(key)&&value===false)){
      throw Error('請先確認本次 VTS 調整。');
    }
+   if(parked&&['quality','fitFullBody','auto','restore'].includes(key))throw Error('VTS 已還給你的場景。請先切到舞台，再調整畫質與取景。');
    if(key==='quality'&&value!=='auto'||key==='restore'||key==='auto'&&!value)initialAuto=false;
    switch(key){
      case 'preferredQuality':
@@ -304,15 +497,19 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
      case 'startOutput':return startOutput();
      case 'openCapture':return openCaptureWindow?.();
      case 'closeCapture':return closeCaptureWindow?.();
-     case 'connect':return obs.connect(value);
+     case 'connect':
+       await obs.connect(value);
+       if(parked)rescan=true;
+       return;
      case 'disconnect':return obs.disconnect();
      case 'create':return obs.create();
      case 'add':return obs.addToScene(value);
      case 'enter':
+       if(parked&&!obs.client?.isOpen())return goStage();
        if(!outputRequested())throw Error('請先在直播設定按『開始輸出舞台』並確認，再切換 OBS 場景。');
        if(!state().obs.output)throw Error('正在等待舞台第一幀，請稍候再切換 OBS 場景。');
-       return obs.switchScene(false);
-     case 'return':return obs.switchScene(true);
+       return goStage();
+     case 'return':return goHome();
      default:throw Error('不支援的操作。');
    }
  }
@@ -327,7 +524,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    }
    // The user may click in the interval between the GPU signal and
    // the first UI poll. Finish the one-shot widening before their request.
-   if(widening&&active)await active;
+   while((widening||scanning)&&active)await active;
    const started=Date.now();
    report('control',{action:key,enabled:typeof value==='boolean'?value:undefined});
    const done=(ok,reason)=>report('control-result',{action:key,ok,reason,latencyMs:Date.now()-started});
@@ -336,7 +533,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    notice='';
    try{active=perform(key,value);await active;active=null;done(true);return state()}
    catch(e){active=null;done(false,reason(e));return {...state(),error:/^(?:VTS\s+|OBS\s+)?[\p{Script=Han}]/u.test(e.message)?e.message:framingText.retry}}
-   finally{active=null}
+   finally{active=null;if(rescan)obs.onProgram()}
  });
  let closing=false,finished=false;
  desk.on('close',event=>{
@@ -352,13 +549,13 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
      if(!desk.isDestroyed())desk.close();
    });
  });
- desk.once('closed',()=>{role.stop();ipcMain.removeListener('stage-role-view',view);ipcMain.removeHandler('stage-controls');ipcMain.removeHandler('stage-eye');obs.disconnect()});
+ desk.once('closed',()=>{role.stop();ipcMain.removeListener('stage-role-view',view);ipcMain.removeListener('stage-away-ready',onReady);ipcMain.removeHandler('stage-controls');ipcMain.removeHandler('stage-eye');obs.disconnect()});
  // A gesture may need more room than the initial pose. Widen once,
  // never zoom the model or keep resizing the window on every movement.
  let edgeHits=0,latched=false;
  obs.watchEdges=({height,width,edge})=>{
    const fit=preset===height+'-fit';
-   if(!consent||active||!fit||closing||width*2>=height){edgeHits=0;return}
+   if(!consent||active||parked||!fit||closing||width*2>=height){edgeHits=0;return}
    if(!edge){edgeHits=0;return}
    if(latched||++edgeHits<2||!canRestore()||!quality.owned())return;
    latched=true;
