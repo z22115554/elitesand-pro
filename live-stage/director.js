@@ -217,9 +217,10 @@ function poseFor(rig,t,base,u=phase(rig,t)){
  else if(!rig.edited&&!rig.emptyStage&&!rig.take&&rig.choice&&window.StagePoints)framePortrait(out,rig);
  // Use the whole path to choose a single caption margin, including pushes that
  // start wide. Crossing the centre of the screen must not flip the text mid-line.
- if(!rig.emptyStage&&rig.keys.some(({v})=>v[0]<3.9)){
+ const extent=rig.extent||rig.keys;
+ if(!rig.emptyStage&&extent.some(({v})=>v[0]<3.9)){
    let left=1920,right=1920;
-   for(const {v} of rig.keys){
+   for(const {v} of extent){
      const radius=285/Math.max(.4,v[0])+52;
      left=Math.min(left,960*(1+v[5])-radius);
      right=Math.min(right,960*(1-v[5])-radius)

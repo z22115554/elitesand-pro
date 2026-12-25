@@ -232,7 +232,7 @@ function updateReadout(t,urgent=false){
  if(seekPreview==null)paintPosition(audio.currentTime);
  updateDispatch(t);
  updateLayerTally();
- if(talk)print('pgName',({waist:'腰上',chest:'胸上',close:'特寫'})[window.TalkCamera.settings.frame]);
+ if(talk)print('pgName',({waist:'腰上',chest:'胸上',close:'特寫',face:'臉部特寫'})[window.TalkCamera.settings.frame]);
  if(extMonitors.pvw||extMonitors.mv)syncMonitorNames();
  if(session.capture)takeTally();
  if((!program60||view==='basic')&&typeof window.syncBasicOneClick==='function')window.syncBasicOneClick()
@@ -597,7 +597,7 @@ function loop(stamp=performance.now()){
  const now=nowSec();
  if(typeof window.PerformerSource!=='undefined')window.PerformerSource.tick(now);
  if(stageOutput.holding()){scheduleStageLoop();return}
- if(!document.hidden&&(dirty||bus.run||bus.blackRun||layerBusy()||(!audio.paused||window.DeskMedia?.busy())&&(program60||now-lastTick>=1/32))){
+ if(!document.hidden&&(dirty||bus.run||bus.blackRun||layerBusy()||(!audio.paused||window.DeskMedia?.busy()||window.TalkCamera?.animating)&&(program60||now-lastTick>=1/32))){
    const urgent=program60&&(audio.paused!==lastPaused||monitors.ui||bus.run||bus.blackRun||layerMoving||thumbTime<0);
    if(program60){monitors.ui=false;if(view!=='pro')thumbTime=now}
    const previousPG=bus.pg,previousPV=bus.pv;

@@ -2477,3 +2477,68 @@ test('Local lyric inspector explains an invalid submitted hex colour without cha
  stroke.row.querySelector('button').click();flush();assert.equal(api.state.stroke,null);assertClear(stroke);
 
 });
+
+test('Chat drifts slowly inside the chosen framing, holds still on request, and dissolves except on a TAKE',()=>{
+  function boot(saved){
+    let now=1000;
+    const store={value:saved?JSON.stringify(saved):null};
+    const window={ready:true,StageHost:null,dispatchEvent(){}};
+    const drawn=[];
+    const context={window,params:new URLSearchParams(),performance:{now:()=>now},Event:class{},invalidate(){},
+      localStorage:{getItem:()=>store.value,setItem:(_k,v)=>{store.value=v}},rescueBust:{active:false},bus:{frozen:false},
+      audio:{paused:true,currentTime:0,duration:100},track:{world:{scene:'aurora'}},quickTweaks:{steady:false,lessFx:false},
+      mix:(a,b,u)=>a+(b-a)*u,smooth:(a,b,v)=>{const u=Math.max(0,Math.min(1,(v-a)/(b-a)));return u*u*(3-2*u)},
+      paper:()=>({canvas:{},clearRect(){},drawImage:img=>drawn.push(img)})};
+    vm.runInNewContext(read('live-stage/talk-camera.js'),context);
+    return {talk:window.TalkCamera,context,window,store,drawn,wait:s=>{now+=s*1000}};
+  }
+  const presets=[['waist',.94,2.09],['chest',.69,2.08],['close',.50,2.07],['face',.37,2.06]];
+  for(const [frame,preset,air] of presets)for(const [position,size,lift] of [['left',80,-10],['center',100,0],['right',120,10]]){
+    const {talk,wait}=boot({frame,position,size,lift}),home=preset*100/size,top=air-home*lift/100;
+    talk.set(true);
+    const x={left:-.38,center:0,right:.38}[position];
+    let before,yaw=[0,0];
+    for(let i=0;i<200*30;i++){
+      wait(1/30);
+      const v=[...talk.rig.keys[0].v];
+      assert.ok(v[0]<=home+1e-9,'never wider than the operator chose');
+      assert.ok(Math.abs(v[1]+v[0]/2-top)<1e-9,'the air above the hair is fixed');
+      assert.equal(v[5],x,'the space kept for overlays does not move');
+      if(before)assert.ok(Math.abs(v[2]-before[2])*30<8&&Math.abs(v[0]-before[0])*30<.12,'no jump between setups');
+      yaw=[Math.min(yaw[0],v[2]),Math.max(yaw[1],v[2])];before=v
+    }
+    assert.ok(yaw[0]<-8&&yaw[1]>8&&yaw[0]>-16&&yaw[1]<16);
+    assert.ok(talk.rig.extent.every(({v})=>v[0]<=home+1e-9&&v[5]===x),'captions clear the trimmed framing');
+    talk.configure({motion:false});
+    const still=JSON.stringify(talk.rig.keys[0].v);
+    wait(20);assert.equal(JSON.stringify(talk.rig.keys[0].v),still);
+    assert.ok(talk.lightClock>0&&talk.animating,'the lights do not need a moving camera');
+    talk.configure({light:'soft'});assert.equal(talk.lightClock,0);assert.equal(talk.animating,false,'nothing moves, nothing redraws');
+    talk.configure({motion:true});wait(5);const a=talk.rig.keys[0].v[2];wait(5);
+    assert.notEqual(talk.rig.keys[0].v[2],a,'the camera does not need moving lights');
+    assert.equal(talk.lightClock,0);
+    talk.configure({light:'off'});assert.equal(talk.lightClock,0)
+  }
+  const desk=boot();desk.talk.set(true);desk.wait(2);
+  desk.context.quickTweaks.steady=true;assert.ok(desk.talk.lightClock>0&&desk.talk.rig.keys[0].v[2]===0);
+  desk.context.quickTweaks.lessFx=true;assert.equal(desk.talk.lightClock,0);assert.equal(desk.talk.animating,false);
+  assert.equal(desk.talk.settings.motion,true,'quick tweaks never rewrite the saved choice');
+  const odd=boot({frame:'toString',size:'110',lift:null,light:'strobe',motion:1}).talk.settings;
+  assert.deepEqual([odd.frame,odd.size,odd.lift,odd.light,odd.motion],['waist',100,0,'drift',true]);
+  const far=boot({size:900,lift:-99.4}).talk;
+  assert.deepEqual([far.settings.size,far.settings.lift],[120,-10]);
+  far.configure({size:NaN,lift:Infinity});assert.deepEqual([far.settings.size,far.settings.lift],[120,-10]);
+  const f=boot(),program={width:1920,height:1080};
+  f.talk.set(true);
+  assert.equal(f.talk.hold(program).alpha,1);
+  f.wait(.45);const half=f.talk.hold(program).alpha;assert.ok(half>.4&&half<.6);
+  assert.equal(f.drawn.length,1,'one held picture for the whole dissolve');
+  f.wait(.5);assert.equal(f.talk.hold(program),null);
+  f.talk.cancel();assert.equal(f.talk.hold(program),null,'a TAKE is a cut');
+  f.talk.set(true);f.window.StageHost={lyricsHidden:true};
+  assert.equal(f.talk.hold(program),null,'an old picture cannot bring hidden lyrics back');
+  f.window.StageHost=null;assert.equal(f.talk.hold(program),null);
+  const off=boot({motion:false});
+  off.talk.configure({position:'left'});
+  assert.equal(JSON.parse(off.store.value).motion,false)
+});

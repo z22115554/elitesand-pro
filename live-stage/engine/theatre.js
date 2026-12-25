@@ -497,12 +497,12 @@ function illuminateSinger(material){
 }
 function render(t,a=camera(t),keyOnly=false){
  if(!frameLook?.talk)return renderStage(t,a,keyOnly);
- // Hold only the venue clock. The performer texture and the downstream
- // captions still receive their own live input and song time every frame.
+ // The venue runs on the chat clock, or holds still with fixed lights. The performer
+ // texture and downstream captions still receive live input and song time every frame.
  const gains=scenery.userData.lampGains,saved=gains?.slice();
  try{
-   gains?.fill(1);
-   return renderStage(1,{...a,i:0,s:0,m:track.moves[0],fire:0,pulse:0,energy:0,phase:0,lightSweep:0},keyOnly)
+   gains?.fill(frameLook.unlit&&track.world.scene!=='studio'?0:1);
+   return renderStage(1+(frameLook.chat||0),{...a,i:0,s:0,m:track.moves[0],fire:0,pulse:0,energy:0,phase:0,lightSweep:0},keyOnly)
  }finally{
    if(saved)for(let i=0;i<saved.length;i++)gains[i]=saved[i]
  }

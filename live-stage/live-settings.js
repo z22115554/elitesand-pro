@@ -427,23 +427,37 @@
    for(const button of [chat,by('talkToggle')]){
      button.disabled=!window.ready||!camera;
      button.setAttribute('aria-pressed',String(active));
-     button.title=active?'恢復原有鏡頭與演出設定':'切換為固定構圖與柔光，保留播放狀態';
+     button.title=active?'恢復原有鏡頭與演出設定':'切換為聊天鏡頭與柔光，保留播放狀態';
      put(button.id,active?'回到演出':'聊天模式')
    }
    put('talkState',chat.disabled?'等待舞台就緒':active?'聊天中':'演出模式');
    if(settings){
      by('talkFrame').value=settings.frame;
      by('talkPosition').value=settings.position;
+     by('talkSize').value=settings.size;by('talkSizeValue').value=settings.size+'%';
+     by('talkLift').value=settings.lift;by('talkLiftValue').value=(settings.lift>0?'+':'')+settings.lift;
+     // Desk-wide quick tweaks win. Show what is really on air, and say why.
+     const {steady,lessFx}=quickTweaks,motion=by('talkMotion'),light=by('talkLight');
+     motion.value=settings.motion&&!steady?'move':'still';motion.options[0].disabled=steady;
+     light.value=lessFx&&settings.light==='drift'?'soft':settings.light;light.options[0].disabled=lessFx;
+     by('talkHeld').hidden=!steady&&!lessFx;
+     put('talkHeld',steady&&lessFx?'已啟用「鏡頭穩一點」和「少一點特效」，鏡頭與燈光維持固定。':
+       steady?'已啟用「鏡頭穩一點」，鏡頭維持固定。':lessFx?'已啟用「少一點特效」，燈光維持固定。':'');
      by('talkHideLyrics').checked=settings.hideLyrics;
      by('talkAuto').checked=settings.auto
    }
  };
  chat.onclick=by('talkToggle').onclick=()=>{window.TalkCamera?.toggle();syncChat()};
- for(const [id,key] of Object.entries({talkFrame:'frame',talkPosition:'position',talkHideLyrics:'hideLyrics',talkAuto:'auto'})){
+ for(const [id,key] of Object.entries({talkFrame:'frame',talkPosition:'position',talkLight:'light',talkHideLyrics:'hideLyrics',talkAuto:'auto'})){
    by(id).onchange=({target:input})=>{
      window.TalkCamera?.configure({[key]:input.type==='checkbox'?input.checked:input.value});
      syncChat()
    }
+ }
+ by('talkMotion').onchange=({target})=>{window.TalkCamera?.configure({motion:target.value==='move'});syncChat()};
+ for(const [id,key,original] of [['talkSize','size',100],['talkLift','lift',0]]){
+   by(id).oninput=({target})=>{window.TalkCamera?.configure({[key]:+target.value});syncChat()};
+   by(id).ondblclick=()=>{window.TalkCamera?.configure({[key]:original});syncChat()}
  }
  window.addEventListener('stage-ready',syncChat,{once:true});
  window.addEventListener('talk-camera-change',syncChat);

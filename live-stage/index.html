@@ -36,7 +36,7 @@
    <section class="monitor program">
     <div class="strip"><b id="tally">演出預覽</b><span id="pgName"></span><small id="cueName"></small>
      <button id="wallFocusBtn" class="stripBtn" aria-pressed="false" title="平滑切至大螢幕特寫機位，完整觀看 MV 或即時特寫畫面">大螢幕特寫</button>
-     <button id="talkCamera" class="stripBtn" aria-pressed="false" title="切換為固定構圖與柔光，保留播放狀態" disabled>聊天模式</button>
+     <button id="talkCamera" class="stripBtn" aria-pressed="false" title="切換為聊天鏡頭與柔光，保留播放狀態" disabled>聊天模式</button>
      <button id="full" title="全螢幕輸出" aria-label="全螢幕輸出"><svg viewBox="0 0 20 20"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6"/></svg></button>
     </div>
     <div class="picture"><canvas id="pg" aria-label="節目輸出"></canvas><div id="load">建立舞台與機位…</div></div>
@@ -332,11 +332,16 @@
    <h3 id="talkState" aria-live="polite">演出中</h3>
    <button id="talkToggle" class="primary" aria-pressed="false" disabled>聊天模式</button>
   </div>
-  <p class="liveNote">聊天時固定鏡頭與柔光，暫停演出特效。切換時保留歌曲播放狀態與 OBS 場景。</p>
+  <p class="liveNote">聊天時用近景與柔光，暫停演出特效。切換時保留歌曲播放狀態與 OBS 場景。</p>
   <div class="talkFraming">
-   <label>取景<select id="talkFrame"><option value="waist">腰上</option><option value="chest">胸上</option><option value="close">特寫</option></select></label>
+   <label>取景<select id="talkFrame"><option value="waist">腰上</option><option value="chest">胸上</option><option value="close">特寫</option><option value="face">臉部特寫</option></select></label>
    <label>人物位置<select id="talkPosition"><option value="left">靠左</option><option value="center">置中</option><option value="right">靠右</option></select></label>
+   <label title="雙擊恢復預設"><span>人物大小<output id="talkSizeValue" for="talkSize"></output></span><input id="talkSize" type="range" min="80" max="120" step="1"></label>
+   <label title="雙擊恢復預設"><span>人物高低<output id="talkLiftValue" for="talkLift"></output></span><input id="talkLift" type="range" min="-10" max="10" step="1"></label>
+   <label title="鏡頭慢慢換角度，最遠不超過所選取景">鏡頭動態<select id="talkMotion"><option value="move">慢慢移動</option><option value="still">固定不動</option></select></label>
+   <label title="只改身後的舞台燈，臉上的光不變">舞台燈光<select id="talkLight"><option value="drift">慢慢變化</option><option value="soft">固定柔光</option><option value="off">關閉</option></select></label>
   </div>
+  <p id="talkHeld" class="liveNote" hidden></p>
   <label class="liveAuto"><input id="talkHideLyrics" type="checkbox">聊天時隱藏歌詞</label>
   <label class="liveAuto" id="vtsNaturalChatRow" hidden><input id="vtsNaturalChat" type="checkbox" aria-describedby="vtsNaturalHint">恢復自然縮放<span id="vtsNaturalHint" hidden>請先在直播連線開啟角色穩定</span></label>
   <label class="liveAuto"><input id="talkAuto" type="checkbox">播放時進入演出，播畢自動回到聊天</label>

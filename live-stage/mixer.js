@@ -220,7 +220,7 @@ window.addEventListener?.('stage-lyrics',()=>{
 });
 function redraw(t,now,still=null){
  // Only replace PGM. A preflight render must still show the upcoming real shot.
- const talk=!still&&window.TalkCamera?.active;
+ const talk=!still&&window.TalkCamera?.active,held=still?null:window.TalkCamera?.hold?.(cleanFeed.canvas);
  const rescue=talk?window.TalkCamera.rig:typeof rescueBust!=='undefined'&&rescueBust.active&&rescueBust.rig;
  const index=atShot(t),shot=plan[index];
  const move=window.ProCamera?.begin(shot,t,rescue,still);
@@ -255,7 +255,7 @@ function redraw(t,now,still=null){
  const directed=(!manual&&!bus.locked||move)&&!rescue&&!bus.frozen;
  const wipe=level>0&&bus.transition==='wipe';
  const dip=level>0&&bus.transition==='dip';
- if(talk)frameLook={...frameLook,talk:true,type:opts.lyricLayout==='art'?'side':'sub',
+ if(talk)frameLook={...frameLook,talk:true,chat:window.TalkCamera.lightClock||0,unlit:window.TalkCamera.settings.light==='off',type:opts.lyricLayout==='art'?'side':'sub',
    spatial:false,glyph:false,light:'venue',intensity:1,wall:'off',wc:'off',atmosphere:'off',manualAir:false};
  else if(rescue||useSplit1x3||wipe||pgm.eyeDetail||level>0&&next.eyeDetail||directed&&['mirrorFloor','coldOpen','crashPush','eyePush','beamOnly','linkedMotion'].includes(activeShot?.specialMove))
    frameLook={...frameLook,type:'sub',spatial:false,glyph:false};
@@ -329,6 +329,9 @@ function redraw(t,now,still=null){
     fadeOutput(still,black);return
  }
  if((!bus.frozen||refreeze)&&composite!==cleanFeed)blit(cleanFeed,composite.canvas);
+ if(held){
+   cleanFeed.save();cleanFeed.globalAlpha=held.alpha;cleanFeed.drawImage(held.canvas,0,0);cleanFeed.restore()
+ }
  refreeze=false;
  blit(pg,cleanFeed.canvas);
  // Keep the lyrics above the optical flash and the insert bus.

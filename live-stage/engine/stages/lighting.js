@@ -706,20 +706,48 @@ const LiveLighting=(()=>{
      out.set(.82*pivot.x,0,Math.min(-.85,pivot.z+.42))
  }
  const talkLevel=(lane,floor=false)=>floor?.14:.32;
- function talkCue(){
-   const row=talkWash;
+ // Lights off: no fixtures or shafts. The face keeps its key against a dimmer venue.
+ const talkUnlit=Object.freeze({...talkWash,rim:.05,master:.34,outer:.2});
+ const noLevel=()=>0;
+ // When drifting, the back light breathes and drifts through soft gel pairs behind
+ // the performer. The face light never moves, so skin stays the same all evening.
+ const talkGels=[[talkWash.left,talkWash.right],[[1,.70,.56],[.74,.66,1]],
+   [[.62,.88,1],[.70,1,.90]],[[1,.72,.82],[.60,.76,1]]];
+ const talkMoving=Object.freeze({...talkWash,rim:.34,haze:1.75});
+ function talkDrift(s){
+   const hold=26,at=s/hold,k=Math.floor(at),w=fade((at-k-.62)/.38);
+   const a=talkGels[k%talkGels.length],b=talkGels[(k+1)%talkGels.length];
+   const [left,right]=a.map((rgb,i)=>rgb.map((v,j)=>v+(b[i][j]-v)*w));
+   return {left,right,
+     color(out,side){
+       const rgb=side>0?right:left;
+       for(let j=0;j<3;j++)out[j]+=(rgb[j]-out[j])*.72;
+       return out
+     },
+     aim(out,pivot,base,floor=false){
+       const swing=Math.sin(s*.19+pivot.x*.55);
+       if(floor)return out.set(pivot.x*.72+1.5*swing,pivot.y+5,pivot.z-.55);
+       // The shafts lean in and cross behind the shoulders, never over the face.
+       return out.set(pivot.x*.34+1.15*swing,0,Math.min(-1.7,pivot.z+.2)-.35*Math.sin(s*.13))
+     },
+     group:(lane,floor=false)=>(floor?.34:.92)*(1+.34*Math.sin(s*.27+lane*1.7))}
+ }
+ function talkCue(chat=0,unlit=false){
+   const drift=chat>0&&!unlit?talkDrift(chat):null;
+   // The studio is lit by its own cyclorama. Dimming that would only turn white into grey.
+   const row=unlit&&track?.world?.scene!=='studio'?talkUnlit:drift?talkMoving:talkWash,group=unlit?noLevel:drift?drift.group:talkLevel;
    const choreo={mode:'talk',frame:row,still:true,symmetry:true,
      phase:0,progress:0,focusWeight:0,fanOut:0,swing:0,blinderBurst:0,
      outerDim:row.outer,master:row.master,key:row.key,rim:row.rim,
-     follow:.16,target:TALK_TARGET,aim:talkAim,group:talkLevel,tailFade:1,top:1};
+     follow:.16,target:TALK_TARGET,aim:drift?drift.aim:talkAim,group,tailFade:1,top:1};
    // Null LD also disarms the native VJ feeds and the independent SFX bus.
-   return {talk:true,sec:'talk',choreo,master:row.master,group:talkLevel,color:talkColor,
-     rimLeft:row.left,rimRight:row.right,ld:null,showPalette:null,fx:0,sfx:{events:[]},
+   return {talk:true,sec:'talk',choreo,master:row.master,group,color:drift?drift.color:talkColor,
+     rimLeft:drift?drift.left:row.left,rimRight:drift?drift.right:row.right,ld:null,showPalette:null,fx:0,sfx:{events:[]},
      phase:0,drive:0,energy:0,hit:0,spread:0,laser:0,blinder:0,blinderBurst:0,
-     dark:0,deep:false,haze:0,hazeTrim:0,rays:0}
+     dark:0,deep:false,haze:row.haze,hazeTrim:0,rays:0}
  }
  function score(t,a,look){
-   if(look?.talk===true)return talkCue();
+   if(look?.talk===true)return talkCue(look.chat,look.unlit);
    if(!look?.shot||track.world.scene==='studio')return null;
    const {shot:s,light,hasKey}=look;
    const optics=LiveStageDefaults.lighting.optics;
