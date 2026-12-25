@@ -259,7 +259,26 @@ function formationRail(s,sign,effect,reverse){
  rail.aperture=2.8;rail.formation=effect;
  return rail
 }
+// Two of the designed openings move enough to stand in for the crane: the low
+// arc that opens out and the dive. The low ceilings pull a high lens in until
+// the wide becomes a body shot, so only offer one that the venue leaves intact.
+function releaseTake(s,used){
+ const seed=track.world.seed,duration=s.end-s.start;
+ const yawCap=Math.min(42,sourceCapabilitiesFor().maxYawDeg),rollCap=rollCapFor();
+ for(let k=0;k<2;k++){
+   const rig=chorusReleaseRig(s.start,duration,1+(seed+k)%2+(seed>>>7)%2*3,opts.fx);
+   if(used.has(rig.name))continue;
+   rig.cueClock={start:s.start,duration};
+   for(const {v} of rig.keys){v[2]=clamp(v[2],-yawCap,yawCap);v[6]=clamp(v[6],-rollCap,rollCap)}
+   const open=[0,.25,.5,.75,1].every(f=>{
+     const t=s.start+duration*f,pose={...snapshot(rig,t),d:interp(rig,phase(rig,t))[4]};
+     return cameraInVenue(pose,track.world.scene).d>=pose.d*.94
+   });
+   if(open){used.add(rig.name);return rig}
+ }
+}
 function finishDirection(list){
+ const refrains=list.filter(s=>s.specialMove==='chorusRelease'),releaseNames=new Set();
  let rises=0,tracksUsed=0,lastTrack=-5,formationSide=0;
  const arena=arenaEnabled(),aprons=new Set();
  let audienceUsed=false;
@@ -302,7 +321,13 @@ function finishDirection(list){
      s.rig.cueClock??={start:s.end-span,duration:span};
      if(s.specialMove==='chorusRelease'&&!quickTweaks.steady&&(!s.rig.mount||s.rig.mount==='free')){
        const sign=s.rig.keys[0].v[2]<0?-1:1;
-       if(arena){
+       // Refrains take turns between the crane and a designed opening, counted
+       // back so the last one gets the crane. So does any that carries a light
+       // formation, and the big venues: the openings crop their arches and rings.
+       const turn=!arena&&(refrains.length-refrains.indexOf(s))%2===0&&!formations.has(s);
+       const release=turn&&releaseTake(s,releaseNames);
+       if(release)s.rig=release;
+       else if(arena){
          const choice=s.arc.index>0?'arenaBalcony':'arenaRise';
          const right=((track.world.seed^s.arc.index)&1)!==0;
          s.rig=arenaRig(s,choice+(right?'R':''))
