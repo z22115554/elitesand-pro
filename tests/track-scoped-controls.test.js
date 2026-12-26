@@ -81,6 +81,7 @@ function server(current = { id: 'b', entryId: 'entry-b' }) {
       if (id === '../../services/romanizer') return {};
       if (id === '../../utils/track-schema') return {};
       if (id === '../../services/usage-telemetry') return {};
+      if (id === '../emergency-hide') return require('../server/routes/emergency-hide');
       if (id === './lyrics') return { LYRIC_TEMPLATES: [] };
       if (id === '../../../public/js/lyric-template-defaults') return require('../public/js/lyric-template-defaults');
       if (id === '../../../public/js/playback-sequence') return require('../public/js/playback-sequence');

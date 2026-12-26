@@ -16,6 +16,8 @@
  * - 唱歌時收到的演出（全畫面演出、揪團小卡）預設先排進「等待中」，歌曲暫停或唱完、
  *   再等設定的秒數才演（跟 BGM 的兩個恢復延遲同一套概念）。點歌明信片跟著歌走，不受影響。
  *   試播不等，模擬 Twitch 事件照真實規則等。
+ * - 緊急隱藏時收掉正在演的那一個（不補演，主播按隱藏可能就是因為它），之後進來的先放「等待中」，
+ *   解除後才接著演。
  */
 
 const path = require('path');
@@ -316,6 +318,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   const lastVariant = new Map(); // 等級 -> 上一次演的第幾種（同一級不連續重複）
   const waiting = [];            // 唱歌中先擱著的演出（還沒進佇列）
   let songPlaying = false;
+  let hidden = false;            // 緊急隱藏中
   let releaseTimer = null;
   let releaseAt = 0;
 
@@ -364,7 +367,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   }
 
   function status() {
-    return { waiting: waiting.length, releaseAt: releaseAt || null, songPlaying, serverNow: now() };
+    return { waiting: waiting.length, releaseAt: releaseAt || null, songPlaying, hidden, serverNow: now() };
   }
 
   function emitStatus() {
@@ -379,12 +382,37 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   /** 等待中的全部移進佇列，一個接一個演。 */
   function releaseWaiting() {
     clearReleaseTimer();
-    if (waiting.length) {
+    if (waiting.length && !hidden) {
       queue.push(...waiting.splice(0));
       playNext();
     }
     emitStatus();
-    return true;
+    return !hidden;
+  }
+
+  /** 還沒開演的退回等待（明信片跟著歌走，不退）。 */
+  function holdQueued() {
+    const held = [];
+    for (let i = queue.length - 1; i >= 0; i -= 1) {
+      if (holdsForSong(queue[i])) held.unshift(queue.splice(i, 1)[0]);
+    }
+    if (held.length) waiting.unshift(...held);
+  }
+
+  /** 緊急隱藏開關。解除時若還在唱歌或倒數中，照原本的時機等。 */
+  function setHidden(next) {
+    if (hidden === !!next) return;
+    hidden = !!next;
+    if (hidden) {
+      holdQueued();
+      // 試播不留到解除後才突然演出
+      for (let i = queue.length - 1; i >= 0; i -= 1) if (queue[i].bypassWait) queue.splice(i, 1);
+      finishActive();
+    } else if (releaseTimer === null && !(songPlaying && settings.alerts.timing.singing === 'wait')) {
+      releaseWaiting();
+    }
+    playNext();
+    emitStatus();
   }
 
   function clearWaiting() {
@@ -402,13 +430,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     const next = !!playing;
     if (next) {
       clearReleaseTimer();
-      if (settings.alerts.timing.singing === 'wait') {
-        const held = [];
-        for (let i = queue.length - 1; i >= 0; i -= 1) {
-          if (holdsForSong(queue[i])) held.unshift(queue.splice(i, 1)[0]);
-        }
-        if (held.length) waiting.unshift(...held);
-      }
+      if (settings.alerts.timing.singing === 'wait') holdQueued();
       songPlaying = true;
       emitStatus();
       return;
@@ -435,7 +457,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   }
 
   function playNext() {
-    if (active || !queue.length) return;
+    if (hidden || active || !queue.length) return;
     // 已開演的項目留在原來源；切換設定從下一場開始，clear 仍送回原來源。
     active = { ...queue.shift(), output: settings.output };
     if (active.kind === KIND_DONATION) {
@@ -458,7 +480,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   function enqueue(show) {
     // Keep newly arriving shows in the same FIFO while held shows count down.
     // A preview or a request postcard still bypasses this wait.
-    if ((songPlaying || releaseTimer !== null) && settings.alerts.timing.singing === 'wait' && holdsForSong(show)) {
+    if ((hidden || ((songPlaying || releaseTimer !== null) && settings.alerts.timing.singing === 'wait')) && holdsForSong(show)) {
       if (waiting.length >= MAX_WAITING) return null;
       const held = { id: nextId(), ...show };
       waiting.push(held);
@@ -750,6 +772,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   /** 測試演出：不看啟用開關、不看人數門檻，也不進去重表。 */
   function test(kind, options = {}) {
+    if (hidden) return null; // 隱藏中看不到，排進去只會在解除時突然演出
     if (kind === KIND_ALERT) {
       const tier = TIER_BY_ID.get(String(options.tier || ''));
       if (!tier) return null;
@@ -806,7 +829,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     getSettings, updateSettings,
     handleRaid, handleSupport, handleDonation, armPostcard, dropPostcard, onTrackChanged, onTrackPlaying,
     skip, clearAll, test, snapshot,
-    setSongState, releaseWaiting, clearWaiting, status,
+    setSongState, setHidden, releaseWaiting, clearWaiting, status,
   };
 }
 

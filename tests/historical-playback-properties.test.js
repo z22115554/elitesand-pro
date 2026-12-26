@@ -527,6 +527,7 @@ function observedPlaybackStop(playState) {
     '../../services/romanizer': {},
     '../../utils/track-schema': {},
     '../../services/usage-telemetry': {},
+    '../emergency-hide': require('../server/routes/emergency-hide'),
     './lyrics': { LYRIC_TEMPLATES: [] },
     '../../../public/js/lyric-template-defaults': require('../public/js/lyric-template-defaults'),
     '../../../public/js/playback-sequence': require('../public/js/playback-sequence'),

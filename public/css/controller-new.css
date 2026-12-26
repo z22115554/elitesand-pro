@@ -98,13 +98,15 @@ body.controller {
 #ctrl-lyric-position-group[hidden], #ctrl-columnflow-variant-group[hidden], #ctrl-columnflow-placement-group[hidden], #ctrl-columnflow-max-lines-group[hidden], #ctrl-intensity-group[hidden], #ctrl-classic-style-group[hidden] { display: none; }
 .ctrl-preset-row { display: flex; gap: 8px; margin-top: 14px; }
 .ctrl-preset-row .input { min-width: 0; flex: 1; }
-.ctrl-style-btn, .ctrl-mode-btn, .ctrl-template-btn, .ctrl-position-btn, .ctrl-intensity-btn, .ctrl-columnflow-variant-btn, .ctrl-columnflow-placement-btn, .ctrl-columnflow-max-lines-btn {
+.ctrl-style-btn, .ctrl-mode-btn, .ctrl-template-btn, .ctrl-position-btn, .ctrl-intensity-btn, .ctrl-columnflow-variant-btn, .ctrl-columnflow-placement-btn, .ctrl-columnflow-max-lines-btn,
+.ctrl-columnflow-entrance-btn, .ctrl-particle-orient-btn, .ctrl-particle-entrance-btn {
   min-height: 44px; padding: 0 16px;
   border: 1px solid var(--border-strong); background: var(--bg-raised); color: var(--text-dim);
   border-radius: var(--r-md); font-size: 13px; font-weight: 500; cursor: pointer; touch-action: manipulation;
 }
 .ctrl-style-btn.active, .ctrl-mode-btn.active, .ctrl-template-btn.active, .ctrl-position-btn.active,
-.ctrl-intensity-btn.active, .ctrl-columnflow-variant-btn.active, .ctrl-columnflow-placement-btn.active, .ctrl-columnflow-max-lines-btn.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.ctrl-intensity-btn.active, .ctrl-columnflow-variant-btn.active, .ctrl-columnflow-placement-btn.active, .ctrl-columnflow-max-lines-btn.active,
+.ctrl-columnflow-entrance-btn.active, .ctrl-particle-orient-btn.active, .ctrl-particle-entrance-btn.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 
 /* 變調變速 */
 

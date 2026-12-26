@@ -213,12 +213,11 @@
         let body = await res.json().catch(() => null);
         if (myToken !== token) return;
         // 程式重開後面板只在本地載入歌曲、不會通知伺服器，伺服器就不會自己排分析：由這裡請求一次。
-        // 背景動作不跳 PIN 視窗；被擋就維持現狀，等下一次切歌。
-        if (body && body.status === 'not_analyzed' && !requested) {
+        // 開了 PIN 要帶上 PIN；背景動作不跳 PIN 視窗，被擋就維持現狀，等下一次切歌。
+        if (body && body.status === 'not_analyzed' && !requested && typeof PinAuth !== 'undefined') {
           requested = true;
-          const post = await fetch('/api/song-keys/' + encodeURIComponent(id) + '/analyze', {
+          const post = await PinAuth.fetchWithPin('/api/song-keys/' + encodeURIComponent(id) + '/analyze', {
             method: 'POST',
-            headers: typeof AccessAuth !== 'undefined' ? AccessAuth.headers() : {},
             cache: 'no-store',
           }).catch(() => null);
           const posted = post && post.ok ? await post.json().catch(() => null) : null;

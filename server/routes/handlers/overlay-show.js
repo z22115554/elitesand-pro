@@ -110,6 +110,7 @@ function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
     let options = {};
     if (kind === 'alert') options = { tier: payload.tier, variant: payload.variant, count: payload.count, name: typeof payload.name === 'string' ? payload.name : '' };
     if (kind === 'donation') options = donationInput(payload);
+    if (service.status().hidden) { reply(ack, { ok: false, code: 'OVERLAY_TEST_HIDDEN', error: '緊急隱藏中，解除後才能試播' }); return; }
     const id = service.test(kind, options);
     if (!id) {
       reply(ack, { ok: false, code: 'OVERLAY_TEST_NOT_ACCEPTED', error: '未能排入試播，請確認演出設定或稍後再試' });

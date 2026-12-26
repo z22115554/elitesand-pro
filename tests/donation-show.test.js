@@ -290,6 +290,7 @@ test('手動斗內與試播的 socket 入口：只給桌面面板，欄位清洗
   const handlers = {};
   const calls = [];
   const fakeService = {
+    status: () => ({ hidden: false }),
     handleDonation: (input) => { calls.push(['donate', input]); return { ok: true, tier: 'd1' }; },
     test: (kind, options) => { calls.push(['test', kind, options]); return 'id'; },
   };

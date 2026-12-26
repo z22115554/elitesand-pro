@@ -119,7 +119,7 @@
 
   function test(kind) {
     SocketClient.sendWithCallback('overlay-show:test', { kind }, (result) => {
-      if (!result?.ok) toast(t('overlayShow.testFailed'), 'error');
+      if (!result?.ok) toast(t(result?.code === 'OVERLAY_TEST_HIDDEN' ? 'overlayShow.testHidden' : 'overlayShow.testFailed'), 'error');
     });
   }
   el('overlay-show-test-postcard')?.addEventListener('click', () => test('postcard'));

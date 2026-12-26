@@ -11,6 +11,7 @@ const libraryStore = require('../../services/library-store');
 const { addRomanization, needsRomanization, needsFurigana } = require('../../services/romanizer');
 const { sanitizeTrack, sanitizeJsonObject, lrcDefaultOffset } = require('../../utils/track-schema');
 const usageTelemetry = require('../../services/usage-telemetry');
+const { setEmergencyHide } = require('../emergency-hide');
 // 每首記憶與外觀設定共用伺服器當下可選的模板，包含啟動後安裝的客製模板。
 const { TEMPLATE_IDS: LYRIC_TEMPLATES } = require('../../../public/js/lyric-template-defaults');
 // 文字PV「換一組演出」的變化號上限（跟 server/state/app-state.js 的 JIZURA_SALT_MAX 一致；測試會比對）
@@ -115,6 +116,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
     playState.currentOffset = offset;
     playState.pitchShift = savedPitch;
     playState.playbackRate = savedSpeed;
+    const wasHidden = playState.emergencyHide;
     playState.emergencyHide = false;
     playState.lastStateUpdateTimestamp = Date.now();
     if (autoplay && typeof markTrackPlayed === 'function') markTrackPlayed(track);
@@ -152,6 +154,8 @@ function registerPlaybackHandlers(io, socket, ctx) {
     // 廣播該首記憶的變調/變速，讓面板與顯示端套用（每首切換時自動還原）
     io.emit('pitch:update', savedPitch);
     io.emit('speed:update', savedSpeed);
+    // 載入新歌會解除緊急隱藏：等新歌送出後才通知，畫面不會閃出上一首。
+    if (wasHidden) setEmergencyHide(ctx, io, false);
     broadcastState();
 
     // 切歌只發一次完整歌單：先記入已唱，再一起同步「現在／未唱」。待命時先不記。
@@ -363,16 +367,13 @@ function registerPlaybackHandlers(io, socket, ctx) {
   // ─── 緊急隱藏（最高優先權，即時回應）───
 
   socket.on('emergency:hide', () => {
-    playState.emergencyHide = true;
     log.info('緊急隱藏: 啟用');
-    io.emit('emergency:hide');
-    ctx.onCardEmergencyHide?.();
+    setEmergencyHide(ctx, io, true);
   });
 
   socket.on('emergency:show', () => {
-    playState.emergencyHide = false;
     log.info('緊急隱藏: 停用');
-    io.emit('emergency:show');
+    setEmergencyHide(ctx, io, false);
   });
 
   // ─── 音訊錯誤通知（轉播給所有端）───

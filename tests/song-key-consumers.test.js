@@ -194,8 +194,10 @@ function panelKeyFixture() {
     removeAttribute() {},
   };
   const window = { SongKeyFormat: require('../public/js/song-key-format'), addEventListener() {} };
-  runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app-song-key.js'), 'utf8'), {
-    window, document: { getElementById: () => null },
+  const scripts = ['pin-auth.js', 'app-song-key.js'].map(file => fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8'));
+  runInNewContext(scripts.join('\n;\n'), {
+    window, document: { getElementById: () => null, addEventListener() {}, readyState: 'loading' },
+    localStorage: { getItem: key => (key === 'es-pin' ? '2468' : null) },
     SocketClient: { on: (event, cb) => listeners.set(event, cb) },
     fetch: (url, options) => new Promise(resolve => req.push({
       url, options, resolve(body) { resolve({ ok: true, json: async () => body }); },
@@ -229,6 +231,7 @@ test('送出調性分析後，舊 POST 回覆不得把已完成的調性改回�
   f.req[0].resolve({ status: 'not_analyzed' });
   await flushKeyPanel();
   assert.equal(f.req[1].options.method, 'POST');
+  assert.equal(f.req[1].options.headers['X-Pin'], '2468', '開了 PIN 時背景分析要帶 PIN，不然會被自己的伺服器擋掉');
   f.push({ trackId: 'live', ...ready });
   f.req[1].resolve({ status: 'queued' });
   await flushKeyPanel();

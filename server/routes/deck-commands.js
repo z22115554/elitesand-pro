@@ -7,6 +7,7 @@
 
 const { createLogger } = require('../utils/logger');
 const { MAX_OFFSET_MS, lrcDefaultOffset } = require('../utils/track-schema');
+const { setEmergencyHide } = require('./emergency-hide');
 
 const log = createLogger('Deck');
 
@@ -70,13 +71,7 @@ function createDeckCommands(io, ctx) {
       case 'hide':
       case 'show':
       case 'hide-toggle': {
-        if (action === 'hide-toggle') {
-          playState.emergencyHide = !playState.emergencyHide;
-        } else {
-          playState.emergencyHide = (action === 'hide');
-        }
-        io.emit(playState.emergencyHide ? 'emergency:hide' : 'emergency:show');
-        if (playState.emergencyHide) ctx.onCardEmergencyHide?.();
+        setEmergencyHide(ctx, io, action === 'hide-toggle' ? !playState.emergencyHide : action === 'hide');
         broadcastState();
         log.info(`緊急隱藏: ${playState.emergencyHide ? '隱藏' : '顯示'}`);
         return { ok: true, message: playState.emergencyHide ? 'hidden' : 'visible' };

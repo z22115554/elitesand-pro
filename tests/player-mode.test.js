@@ -116,13 +116,13 @@ function fakeCtx(overrides = {}) {
   };
 }
 
-function makePlayer({ ctx = fakeCtx(), io = fakeIo(), dataDir = freshDir('data'), audio = fakeAudioProcessor(), library = fakeLibraryStore(), saveRequestSettings, downloadsDir = process.env.ELITESAND_DOWNLOADS_DIR } = {}) {
+function makePlayer({ ctx = fakeCtx(), io = fakeIo(), dataDir = freshDir('data'), audio = fakeAudioProcessor(), library = fakeLibraryStore(), saveRequestSettings, downloadsDir = process.env.ELITESAND_DOWNLOADS_DIR, romanizer = { needsRomanization: () => false, addRomanization: async (pl) => pl } } = {}) {
   const player = createPlayerMode({
     io, ctx, dataDir, downloadsDir,
     libraryStore: library,
     getAudioProcessor: () => audio,
     getLyricsEngine: () => fakeLyricsEngine,
-    getRomanizer: () => ({ needsRomanization: () => false, addRomanization: async (pl) => pl }),
+    getRomanizer: () => romanizer,
     saveRequestSettings: saveRequestSettings || (async (settings) => { ctx.playState.twitchRequestSettings = settings; }),
     saveDebounceMs: 1,
   });
@@ -1100,6 +1100,43 @@ test('轉存同 id 的重新下載：前後兩次補詞不論完成順序，只�
     if (oldFirst) assert.equal(afterOld.lyricsPending, true);
     else assert.equal(afterOld.title, '重抓版');
   }
+});
+
+test('歌曲庫的歌補好拼音後，OBS 重新連線也拿得到，而且不寫回歌曲庫', async () => {
+  const line = (text) => [{ time: 1000, text }];
+  const library = fakeLibraryStore([{ id: 'jp', filename: 'jp.mp3', lyrics: '[00:01.00]あい', lyricsType: 'lrc', parsedLyrics: line('あい') }]);
+  library.audioExists = () => true;
+  // 真的歌曲庫每次讀檔都是新物件，所以不能靠同一個參考認歌詞。
+  const { getEntry } = library;
+  library.getEntry = (id) => structuredClone(getEntry(id));
+  let finish;
+  const romanizer = { needsRomanization: () => true, addRomanization: (pl) => new Promise((resolve) => { finish = () => resolve(pl.map((l) => ({ ...l, phonetic: 'a i' }))); }) };
+  let projection;
+  const ctx = fakeCtx({ setReadOnlyProjection(next) { projection = next; } });
+  const { player, io } = makePlayer({ ctx, library, romanizer });
+  const reconnect = () => projection.state({}).currentTrack.parsedLyrics[0].phonetic;
+  player.setMode('player');
+  player.playItems([{ key: 'lib:jp' }], 'lib:jp');
+  player.toggle(true);
+  assert.equal(player.start('lib:jp', 'panel').ok, true);
+  finish();
+  await new Promise(setImmediate);
+  assert.equal(io.last(READ_ONLY_ROOM, 'lyrics:romanized').payload.parsedLyrics[0].phonetic, 'a i');
+  assert.equal(io.last(CONTROL_ROOM, 'player:now').payload.parsedLyrics[0].phonetic, 'a i');
+  assert.equal(reconnect(), 'a i');
+  assert.equal(library.library.get('jp').parsedLyrics[0].phonetic, undefined);
+
+  // 歌詞換掉後不可以繼續拿舊的拼音，補拼音補到一半換歌詞也不可以把舊的推出去。
+  library.library.get('jp').parsedLyrics = line('うえ');
+  assert.equal(reconnect(), undefined);
+  player.playItems([{ key: 'lib:jp' }], 'lib:jp');
+  player.toggle(true);
+  assert.equal(player.start('lib:jp', 'panel').ok, true);
+  const before = io.count(READ_ONLY_ROOM, 'lyrics:romanized');
+  library.library.get('jp').parsedLyrics = line('おか');
+  finish();
+  await new Promise(setImmediate);
+  assert.equal(io.count(READ_ONLY_ROOM, 'lyrics:romanized'), before);
 });
 
 // ════════════════════════ 不變量（真的 app-state） ════════════════════════

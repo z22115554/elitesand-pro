@@ -28,7 +28,8 @@ window.StageLocale = (() => {
       const re=new RegExp('^'+chunks.map(attrEscape).join('([\\s\\S]*?)')+'$');
       // Re-enter the dictionary only for slots containing UI vocabulary.
       // Scene names, song text, filenames and other user values stay literal.
-      const labels=/^(?:原始 |自動（|預備 |預覽 · Shift|大螢幕 · |下一鏡|就緒 · |待機 · |預覽與調整 KEY |調度機位|選擇轉場|自動 · )/.test(key)||key.endsWith('交還自動');
+      const labels=/^(?:原始 |自動（|預備 |預覽 · Shift|大螢幕 · |下一鏡|就緒 · |待機 · |預覽與調整 KEY |調度機位|選擇轉場|自動 · )/.test(key)||key.endsWith('交還自動')||
+        /改綁到|^播放／暫停（|^\{0\}（|^\{0\} · (?:增加|減少|接管|已鎖定|目前設定|本次有效|快照)/.test(key);
       patterns.set(key,{re,slots,fixed,row,labels,weight:chunks.join('').length});
     }
     // Prefer complete messages over short, generic suffixes such as “{0} 秒”.
@@ -56,7 +57,9 @@ window.StageLocale = (() => {
     }
     if(!translated) {
       const parts=s.split(/(\s+·\s+|\n+|　+|(?<=。)(?=.)|(?<=！)(?=.)|(?<=？)(?=.))/);
-      translated=parts.length>1?parts.map((part,i)=>i%2?part:lookup(part,depth+1)).join(''):s;
+      // English and Korean separate sentences with a space; the source does not.
+      const gap=locale==='en'||locale==='ko'?' ':'';
+      translated=parts.length>1?parts.map((part,i)=>i%2?part||gap:lookup(part,depth+1)).join(''):s;
     }
     if(depth===0){
       if(cache.size>=1200)cache.clear();

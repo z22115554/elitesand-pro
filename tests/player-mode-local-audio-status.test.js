@@ -33,13 +33,14 @@ function fixture(name) {
   [A,B,C].forEach(makeWav);
   const stateContext={queue,mode:'player',playback:{started:false,isPlaying:false,wantPlay:false,currentTime:0},outputSocketId:null,playlists:[],autoplay:false,
     requestMode:'review',playGen:0, libraryStore:{...realLibrary,peekEntry:id=>disk[id],getEntry:id=>disk[id],readLyricLevel:()=> 'none'},
-    memory:new Map(),lyricsPending:new WeakSet(),ctx:{playState:{}},now:()=>10,
+    memory:new Map(),libraryRomanized:null,lyricsPending:new WeakSet(),ctx:{playState:{}},now:()=>10,
     lyricLevelOf:()=> 'none',lrcDefaultOffset:()=>0,findNeverPlayMatch:()=>null,cache:{usage:()=>({bytes:0}),get:key=>usableVideo.has(key)?{meta:{}}:null,has:key=>usableVideo.has(key),readLyrics:()=>({}),readLyricLevel:()=> 'none'},
     toControl(e,p){events.push([e,copy(p)]);if(e==='player:state'||e==='player:now') front.handlers.get(e)(copy(p));else notices.push([e,copy(p)]);},
     toReadOnly(){},syncRecommendations(){},scheduleSave(){},emitDisplayState(){},recommendationsPanel:()=>({items:[]}),continueWithRecommendation:()=>null};
   const s=vm.createContext(stateContext);
   vm.runInContext([match(srv,/^const MAX_TITLE = .*;$/m),match(srv,/^const VIDEO_ID_RE = .*;$/m),
     cut(srv,'function clip(','function itemFromVideoId('),
+    cut(srv,'  function sameLines(','  /** 這首現在用哪一份歌詞'),
     cut(srv,'  function lyricsFor(','  // ═══════════════════════ 廣播'),
     cut(srv,'  function panelState(','  /** OBS 要的歌曲資料'),
     cut(srv,'  function stopPlayback(','  /** 面板送來的項目'),

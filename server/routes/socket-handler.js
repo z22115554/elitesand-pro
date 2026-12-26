@@ -755,6 +755,7 @@ module.exports = function socketHandler(io, {
         socket.emit('state:sync', ctx.getReadOnlyState());
       } else if (seasonalOverlays.has(type)) {
         const seasonal = seasonalOverlays.get(type);
+        socket.emit(ctx.playState.emergencyHide ? 'emergency:hide' : 'emergency:show');
         if (seasonal.isActive()) {
           // 謝幕名單的「糖果王」要用到排行，必須比 update 先到：?autoplay=1 收到第一份 update 就開始捲。
           if (type === 'halloween' && halloweenInteractions) socket.emit('halloween:board', halloweenInteractions.board());

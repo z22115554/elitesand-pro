@@ -292,7 +292,7 @@ test('訂閱演出：舞台與外層頁面之間只收同源、而且只收彼�
   ok(display.includes('event.origin !== window.location.origin || event.source !== stage.frame.contentWindow'));
   ok(display.includes("if (kind === 'alert' || kind === 'donation') { playAlert(message, payload); return; }"));
   ok(display.includes("SocketClient.on('overlay-show:settings', prepareStage)"), '有開演出才預先載入舞台');
-  ok(/connection-change[\s\S]{0,160}stopAlert\(''\)/.test(display), '斷線時收掉演出');
+  ok(/function dropNow\(\) \{[^}]*stopAlert\(''\);/.test(display) && /connection-change[^\n]*!connected\) dropNow\(\)/.test(display), '斷線時收掉演出');
   const css = read('public/css/overlay-show.css');
   ok(/#overlay-show-stage \{[^}]*pointer-events: none;[^}]*\}/.test(css) && /#overlay-show-stage \{[^}]*background: transparent;/.test(css), '舞台透明、不吃滑鼠事件');
   ok(read('public/alert-show/stage.css').includes('background: transparent'));

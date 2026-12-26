@@ -282,7 +282,7 @@
       name: t('alertShow.sampleName'),
       message: t('donation.sampleMessage'),
     }, (result) => {
-      ui.result.textContent = result?.ok ? t('donation.resultPlayed', { tier: tierName(button.dataset.donationTest) }) : (result?.error || t('donation.resultFailed'));
+      ui.result.textContent = result?.ok ? t('donation.resultPlayed', { tier: tierName(button.dataset.donationTest) }) : (result?.code === 'OVERLAY_TEST_HIDDEN' ? t('overlayShow.testHidden') : (result?.error || t('donation.resultFailed')));
     });
   });
 

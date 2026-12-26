@@ -383,7 +383,8 @@
         return;
       }
       const code = result?.code;
-      if (code === 'OVERLAY_TEST_UNAVAILABLE') toast(t('alertShow.obsTestUnavailable'), 'warning');
+      if (code === 'OVERLAY_TEST_HIDDEN') toast(t('overlayShow.testHidden'), 'warning');
+      else if (code === 'OVERLAY_TEST_UNAVAILABLE') toast(t('alertShow.obsTestUnavailable'), 'warning');
       else if (code === 'OVERLAY_TEST_NOT_ACCEPTED' || code === 'OVERLAY_TEST_INVALID') toast(t('alertShow.obsTestNotAccepted'), 'warning');
       else toast(t('overlayShow.testFailed'), 'error');
     });
@@ -757,7 +758,7 @@
   });
 
   // ─── 卡片上的「等待中」：唱歌時進來的演出 ───
-  let waitStatus = { waiting: 0, releaseAt: null, songPlaying: false };
+  let waitStatus = { waiting: 0, releaseAt: null, songPlaying: false, hidden: false };
   let waitTick = 0;
   let statusOffset = 0; // 伺服器時鐘跟面板時鐘的差（倒數用）
 
@@ -766,7 +767,9 @@
     ui.waiting.hidden = n === 0;
     clearInterval(waitTick);
     if (!n) return;
+    ui.release.disabled = waitStatus.hidden;
     const draw = () => {
+      if (waitStatus.hidden) { ui.waitingText.textContent = t('alertShow.waitingHidden', { n }); return; }
       const left = waitStatus.releaseAt ? Math.max(0, Math.ceil((waitStatus.releaseAt - (Date.now() + statusOffset)) / 1000)) : null;
       ui.waitingText.textContent = waitStatus.songPlaying
         ? t('alertShow.waitingSinging', { n })
@@ -779,8 +782,8 @@
   function applyStatus(next) {
     if (!next || typeof next !== 'object') return;
     if (typeof next.serverNow === 'number') statusOffset = next.serverNow - Date.now();
-    const grew = (next.waiting || 0) > (waitStatus.waiting || 0) && next.songPlaying;
-    waitStatus = { waiting: next.waiting || 0, releaseAt: next.releaseAt || null, songPlaying: !!next.songPlaying };
+    const grew = (next.waiting || 0) > (waitStatus.waiting || 0) && next.songPlaying && !next.hidden;
+    waitStatus = { waiting: next.waiting || 0, releaseAt: next.releaseAt || null, songPlaying: !!next.songPlaying, hidden: !!next.hidden };
     renderWaiting();
     if (grew) toast(t('alertShow.waitingToast'));
   }

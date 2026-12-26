@@ -301,6 +301,9 @@
   SocketClient.on('overlay-show:clear', clear);
   // 換歌、停止時伺服器會送 clear；斷線時直接收掉，避免畫面卡一張卡。
   SocketClient.on('overlay-show:settings', prepareStage);
-  SocketClient.on('connection-change', (connected) => { if (!connected) { if (current) remove(current); stopAlert(''); } });
+  function dropNow() { if (current) remove(current); stopAlert(''); }
+  SocketClient.on('connection-change', (connected) => { if (!connected) dropNow(); });
+  // 緊急隱藏：不跑退場動畫，當下就收掉。之後要不要開演由伺服器決定（隱藏中不會送 play）。
+  SocketClient.on('emergency:hide', dropNow);
   if (output === 'standalone') SocketClient.init('audience-overlay');
 })();
