@@ -469,6 +469,29 @@
     lag:()=>exclusive?.live?.085:0,
     changed:()=>paintTune()
   });
+  // How late viewers hear the voice, and so their copy of the backing. Only
+  // counts while OBS really plays the engine's voice, not the backup microphone.
+  let onAir=false;
+  const obsSocket=typeof ObsWs==='object' ? ObsWs : null;
+  const backing=window.VocalBacking.create({
+    request:(type,data)=>obsSocket.request(type,data),
+    connected:()=>!!obsSocket?.isConnected(),
+    dual:{
+      enabled:()=>!!window.AppShared?.getDualAudioState?.().enabled,
+      // A song sent to one output only never reaches the audience's route.
+      active:()=>!!window.AppShared?.getDualAudioState?.().active || !window.AppShared?.isPlaying?.(),
+      set:ms=>window.AppShared?.setAudienceBackingDelay?.(ms)
+    },
+    changed:()=>paintBacking()
+  });
+  let obsUp=!!obsSocket?.isConnected();
+  if (obsUp) backing.refresh(true);
+  obsSocket?.on('status',s=>{
+    if (!!s?.connected===obsUp) return;
+    obsUp=!!s?.connected;
+    backing.refresh(obsUp);
+  });
+  for (const last of ['pagehide','elitesand:quitting']) window.addEventListener(last,()=>backing.leave());
   const tuneButtons=[...desk.querySelectorAll('[data-tune]')];
   for (const b of tuneButtons) b.onclick=()=>tune.setMode(b.dataset.tune);
   function tuneNote(s) {
@@ -498,11 +521,38 @@
     go.hidden=!on || !(build || ['vocals','failed'].includes(s.phase));
     go.dataset.action=build?'build':'practice';
     text(go,build?vx('tune.build','建立旋律'):vx('tune.practice','前往練唱'));
-    const ms=Math.round(s.latencyMs), delay=el('tune-delay');
-    delay.hidden=!on || !(ms>0);
-    if (!delay.hidden) text(delay,exclusive?vx('tune.together','歌聲和伴奏會一起晚 {ms} 毫秒送出，不用另外調整。',{ms})
-      :vx('tune.delay','歌聲會晚 {ms} 毫秒送出。伴奏若由 OBS 另外擷取，請把那個來源的同步偏移加 {ms} 毫秒。',{ms}));
+    paintBacking();
   }
+  function paintBacking() {
+    const s=tune.state(), ms=s.live && s.supported && s.mode!=='off' ? Math.round(s.latencyMs) : 0;
+    backing.update(exclusive?0:ms,onAir);
+    const b=backing.state(), delay=el('tune-delay'), row=el('tune-source-row'), pick=el('tune-source');
+    const note=()=>{
+      if (exclusive) return vx('tune.together','歌聲和伴奏會一起晚 {ms} 毫秒送出，不用另外調整。',{ms});
+      if (!b.live && ['dual','obs'].includes(b.way)) return vx('tune.soon','歌聲送到 OBS 後會晚 {ms} 毫秒，屆時會自動對齊伴奏。',{ms});
+      switch (b.way) {
+        case 'dual': return vx('tune.dual','歌聲會晚 {ms} 毫秒送出，觀眾那一路的伴奏已一起延後。',{ms});
+        case 'obs': {
+          const said=vx('tune.obs','歌聲會晚 {ms} 毫秒送出，已把 OBS 的「{name}」一起延後，關閉修音就還原。',{ms,name:b.names.join('、')});
+          return b.shared?said+(said.endsWith('。')?'':' ')+vx('tune.shared','這個來源的其他聲音也會一起晚。'):said;
+        }
+        case 'choose': return vx('tune.choose','歌聲會晚 {ms} 毫秒送出。請選擇 OBS 用哪個來源收伴奏，聲嶼會自動對齊。',{ms});
+        case 'offline': return vx('tune.offline','歌聲會晚 {ms} 毫秒送出。到「設定」連上 OBS，聲嶼就會自動對齊伴奏。',{ms});
+        default: return vx('tune.delay','歌聲會晚 {ms} 毫秒送出。伴奏若由 OBS 另外擷取，請把那個來源的同步偏移加 {ms} 毫秒。',{ms});
+      }
+    };
+    delay.hidden=!(ms>0);
+    if (!delay.hidden && delay.textContent!==note()) delay.textContent=note();
+    row.hidden=delay.hidden || !!exclusive || !b.options.length;
+    if (row.hidden) return;
+    const list=[['',vx('tune.pick','請選擇')],...b.options.map(o=>[o.id,o.name]),['none',vx('tune.none','都不是')]];
+    if (JSON.stringify(list)!==pick.dataset.list) {
+      pick.dataset.list=JSON.stringify(list);
+      pick.replaceChildren(...list.map(([value,label])=>new Option(label,value)));
+    }
+    pick.value=list.some(([id])=>id===b.choice)?b.choice:'';
+  }
+  el('tune-source').onchange=()=>backing.choose(el('tune-source').value);
   el('tune-go').onclick=()=>{
     if (el('tune-go').dataset.action==='build') return void tune.build();
     desk.close();
@@ -1031,6 +1081,7 @@
     exclusive = null;
     ++session;
     clearTimeout(timer);
+    onAir = false;
     running = dry = armed = listening = linked = preview = temporary = scanned = released = false;
     tune.setLive(false);
     if (held || draft || audition) {forgetDraft();render();}
@@ -1186,6 +1237,9 @@
             idle:'backup', waiting_stable:'stable', waiting_quiet:'pause', processed:dry?'bypass':'active',
             locked_out:'locked', no_backup:exclusive ? (armed?'stable':'unsent') : 'noBackup'
           }[reader.state] || 'wait');
+        // A muted source says nothing about the route, so keep the last answer.
+        if (!reader?.muteIntent) onAir = reader?.state === 'processed';
+        paintBacking();
         state(statusKey);
         if (statusKey === 'active') window.UsageFeatures?.report('vocal_obs');
         sync();

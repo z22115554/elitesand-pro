@@ -353,3 +353,33 @@ test('重新選裝置要先在設定頁顯示雙路卡片，再捲動並聚焦�
   frame();
   assert.equal(steps.at(-1), 'focus', '已切到其他頁面時不再捲動');
 });
+
+test('修音對齊只延後觀眾那一路：耳機不變、滑桿與存檔不變、校正兩路時暫停', () => {
+  const body = sliceBetween(source, '  // 送給觀眾的歌聲因修音而變晚時', '  // 對外入口（UI 接線在 public/js/nav.js');
+  const node = () => ({ value: null, delayTime: { setTargetAtTime(v) { this.owner.value = Math.round(v * 1000); } } });
+  const stream = node(), headphones = node();
+  stream.delayTime.owner = stream; headphones.delayTime.owner = headphones;
+  const gain = () => ({ gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} });
+  const env = {
+    dualSyncOffsetMs: 0, dualStreamDelay: null, dualHeadphoneDelay: null, dualRoutingWired: true, stGain: gain(), stInitChain() {},
+    stCtx: { currentTime: 1, createGain: gain, createOscillator: () => ({ ...gain(), frequency: {}, start() {}, stop() {} }) },
+    setInterval: () => 7, clearInterval() {}, Event, window: { dispatchEvent() {} },
+  };
+  vm.runInNewContext(body, env);
+  env.setAudienceBackingDelay(35); // 還沒接上雙路時先記住，接上才套用
+  Object.assign(env, { dualStreamDelay: stream, dualHeadphoneDelay: headphones });
+  for (const [offset, program, monitor] of [[0, 35, 0], [-180, 215, 0], [120, 35, 120], [-1000, 1035, 0]]) {
+    env.applyDualSyncOffset(offset);
+    assert.deepEqual([stream.value, headphones.value, env.dualSyncOffsetMs], [program, monitor, offset]);
+  }
+  env.applyDualSyncOffset(-180);
+  env.startDualAudioClickTest();
+  assert.equal(stream.value, 180);
+  env.stopDualAudioClickTest();
+  assert.equal(stream.value, 215);
+  env.setAudienceBackingDelay(0);
+  assert.equal(stream.value, 180);
+  assert.doesNotMatch(body.slice(0, body.indexOf('手動同步偏移')), /localStorage/);
+  const room = Number(source.match(/dualStreamDelay = stCtx\.createDelay\(([\d.]+)\)/)[1]);
+  assert.ok(room >= 1.2, '延遲節點要容得下手動上限加自動對齊');
+});

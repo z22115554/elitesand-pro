@@ -88,6 +88,8 @@ if (shell?.onCloseRequested && shell?.decideClose) {
     });
     quit.addEventListener('click', () => {
       hide();
+      // 結束時視窗直接消失，不會有 pagehide；要在這裡先收尾（例如還原 OBS 的同步偏移）。
+      window.dispatchEvent(new Event('elitesand:quitting'));
       shell.decideClose('quit');
     });
   });

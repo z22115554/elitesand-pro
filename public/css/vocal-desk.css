@@ -156,6 +156,8 @@
 #vx-tune .vx-tabs { margin:0; }
 #vx-tune-note { flex:1 1 200px; }
 #vocal-desk #vx-tune-delay { flex-basis:100%; margin:0 0 9px; }
+#vocal-desk #vx-tune-source-row { flex:0 1 420px; margin:0 0 9px; }
+#vocal-desk #vx-tune-source-row[hidden] { display:none; }
 #vocal-desk .vx-pick { display:flex; align-items:center; gap:8px; margin:0; font-size:13px; font-weight:600; color:var(--text-dim); }
 #vocal-desk .vx-pick > span { white-space:nowrap; }
 #vocal-desk .vx-pick[data-current] > span { color:var(--accent-ink); }

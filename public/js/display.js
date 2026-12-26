@@ -285,7 +285,7 @@
     return syncTimeMs + elapsedMusic;
   }
 
-  // 雙路輸出可把觀眾那一路延後（同步偏移為負值），面板隨 lyrics:sync 報告實際延後多少。
+  // 雙路輸出可把觀眾那一路延後（同步偏移為負值，或伴奏要對齊修音後的歌聲），面板隨 lyrics:sync 報告實際延後多少。
   // 歌詞是給觀眾看的，要跟他們聽到的位置，不是主播耳機的位置。
   let streamDelayMs = 0;
   // 跳轉後那一路先放完舊的聲音，才輪到新位置；這段時間歌詞停在新位置等，不往回退。
@@ -579,7 +579,7 @@
       // KTV 的掃色就退化成離散更新。面板拖曳時明確帶 seeking。
       const isScrubbing = data.seeking === true;
       const held = data.streamDelayMs;
-      streamDelayMs = typeof held === 'number' && held > 0 && held <= 1000 ? held : 0;
+      streamDelayMs = typeof held === 'number' && held > 0 && held <= 1200 ? held : 0;
       setPlayerTime(data.currentTime * 1000, isScrubbing);
       // 純視覺顯示端沒有本地音訊 → 用面板同步來的 duration 驅動 OBS 進度條
       if (Number.isFinite(data.duration) && data.duration > 0) audioDuration = data.duration;

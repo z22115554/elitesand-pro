@@ -421,7 +421,7 @@
     if (dualStreamDelay) return;
     stInitChain(); // 確保 stCtx 存在（idempotent，可安全重複呼叫）
     if (!stCtx) return;
-    dualStreamDelay = stCtx.createDelay(1); // 上限 1000ms，跟文件量到的基準偏移（150-180ms 等級）留足餘裕
+    dualStreamDelay = stCtx.createDelay(1.2); // 手動偏移上限 1000ms，再留給修音的自動對齊（最多 200ms）
     dualHeadphoneDelay = stCtx.createDelay(1);
     dualStreamGain = stCtx.createGain();
     dualStreamGain.gain.value = dualStreamVolume;
@@ -602,14 +602,26 @@
     }
   }
 
+  // 送給觀眾的歌聲因修音而變晚時，觀眾那一路的伴奏跟著延後（毫秒）。由人聲混音自動設定，
+  // 不存檔、不改使用者的滑桿；主播耳機不能跟著延後，否則會跟著晚唱，等於沒對齊。
+  let dualBackingDelayMs = 0;
+  function setAudienceBackingDelay(ms) {
+    const next = Math.max(0, Math.min(200, Number(ms) || 0));
+    if (next === dualBackingDelayMs) return;
+    dualBackingDelayMs = next;
+    applyDualSyncOffset(dualSyncOffsetMs);
+  }
+
   /** 手動同步偏移（毫秒）。正值延遲主播路、負值延遲觀眾路，跟文件校正 UI 的正負號慣例
    * 一致；setTargetAtTime 平滑過渡，播放中就能調，不用停止重播。 */
   function applyDualSyncOffset(ms) {
     dualSyncOffsetMs = Math.max(-1000, Math.min(1000, Number(ms) || 0));
     if (!dualStreamDelay || !stCtx) return;
     const sec = Math.abs(dualSyncOffsetMs) / 1000;
+    // 校正兩路時先拿掉自動對齊，否則使用者會把它一起調掉。
+    const backing = isDualAudioClickTestRunning() ? 0 : dualBackingDelayMs / 1000;
     const now = stCtx.currentTime;
-    dualStreamDelay.delayTime.setTargetAtTime(dualSyncOffsetMs < 0 ? sec : 0, now, 0.05);
+    dualStreamDelay.delayTime.setTargetAtTime((dualSyncOffsetMs < 0 ? sec : 0) + backing, now, 0.05);
     dualHeadphoneDelay.delayTime.setTargetAtTime(dualSyncOffsetMs > 0 ? sec : 0, now, 0.05);
   }
 
@@ -647,11 +659,13 @@
     try { dualClickGain.connect(stGain); } catch (e) { /* 靜默 */ }
     _emitDualClick();
     dualClickTimer = setInterval(_emitDualClick, 1000);
+    if (dualBackingDelayMs) applyDualSyncOffset(dualSyncOffsetMs);
     return true;
   }
   function stopDualAudioClickTest() {
     const wasRunning = isDualAudioClickTestRunning();
     if (dualClickTimer) { clearInterval(dualClickTimer); dualClickTimer = null; }
+    if (wasRunning && dualBackingDelayMs) applyDualSyncOffset(dualSyncOffsetMs);
     if (dualClickGain) { try { dualClickGain.disconnect(); } catch (e) { /* 靜默 */ } }
     // 播完、遠端停播或輸出異常也可能終止測試，讓設定頁同步按鈕狀態。
     if (wasRunning) window.dispatchEvent(new Event('dual-audio:click-test-stopped'));
@@ -3024,7 +3038,7 @@
   // 歌詞時間軸編輯器的「邊聽邊敲」要讀按鍵當下的真實播放位置：state.lastPlayTimeMs 是 timeupdate（約 250ms）
   // 或 SoundTouch 回呼（60ms）才更新一次，不夠準。這裡直接讀播放器：SoundTouch 走 worklet 回報位置＋
   // AudioContext 時鐘推算（毫秒級），一般 <audio> 讀 currentTime。單位：原曲毫秒（未加歌詞偏移）。
-  // 觀眾那一路目前實際延後多少（毫秒）。只有雙路真的接上、且同步偏移為負值時才大於 0；
+  // 觀眾那一路目前實際延後多少（毫秒）。只有雙路真的接上，且同步偏移為負值或正在對齊修音時才大於 0；
   // 讀節點的實際值，不讀設定；單路、退回單路，或改用不經過這些節點的一般播放器時都是 0。
   AppShared.getStreamDelayMs = () =>
     (stActive() && dualRoutingWired && dualStreamDelay ? Math.max(0, dualStreamDelay.delayTime.value || 0) * 1000 : 0);
@@ -3056,6 +3070,7 @@
   AppShared.setDualAudioDevices = setDualAudioDevices;
   AppShared.rememberAudioOutputLabels = rememberAudioOutputLabels;
   AppShared.setDualAudioSyncOffset = setDualAudioSyncOffset;
+  AppShared.setAudienceBackingDelay = setAudienceBackingDelay;
   AppShared.setDualAudioHeadphoneVolume = setDualAudioHeadphoneVolume;
   AppShared.setDualAudioStreamVolume = setDualAudioStreamVolume;
   AppShared.getDualAudioState = getDualAudioState;

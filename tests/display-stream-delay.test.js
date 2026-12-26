@@ -103,6 +103,12 @@ test('removing the hold brings the lyrics back, and bad values are ignored', () 
   }
 });
 
+test('the largest manual offset still leaves room for the pitch-correction hold', () => {
+  const f = start(1035);
+  f.run(5000);
+  assert.equal(f.d.clock(), 3965);
+});
+
 test('the panel reports the hold on every position it sends', () => {
   const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
   const sends = source.match(/SocketClient\.send\('lyrics:sync',.*/g);

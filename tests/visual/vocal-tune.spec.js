@@ -34,6 +34,19 @@ test.beforeEach(async({page})=>{
       if (cmd==='bridge_status') return ok({obsBridge:{armed:false,readers:[]}});
       return ok({state:'running'});
     }};
+    // OBS is not connected until a test says so.
+    const listeners=[], inputs=window.obsInputs=[{id:'a',name:'喇叭',offset:20},{id:'b',name:'直播用',offset:0}];
+    window.obsStatus=connected=>{ window.obsUp=connected; for (const fn of listeners) fn({connected}); };
+    window.ObsWs={on:(_,fn)=>listeners.push(fn),isConnected:()=>!!window.obsUp,async request(type,data){
+      const i=inputs.find(x=>x.id===data?.inputUuid);
+      if (type==='GetInputList') return {inputs:inputs.map(x=>({inputUuid:x.id,inputName:x.name,inputKind:'wasapi_output_capture'}))};
+      if (type==='GetPersistentData') return {slotValue:window.obsSlot||null};
+      if (type==='SetPersistentData') { window.obsSlot=structuredClone(data.slotValue); return {}; }
+      if (type==='GetInputMute') return {inputMuted:!!i.muted};
+      if (type==='GetInputAudioSyncOffset') return {inputAudioSyncOffset:i.offset};
+      if (type==='SetInputAudioSyncOffset') { i.offset=data.inputAudioSyncOffset; return {}; }
+      throw Error(type);
+    }};
     const born=performance.now();
     const context={get currentTime(){return (performance.now()-born)/1000;}};
     window.player={valid:false,playing:false,track:null};
@@ -128,4 +141,46 @@ test('the row fits narrow windows and every language, and its NEW dot is reachab
     if (locale==='en' || locale==='ko') expect(await row.innerText()).not.toMatch(/\p{Script=Han}/u);
     if (locale==='en') await shot(page,'4-en-420');
   }
+});
+
+// A simulated OBS: the mixer finds the backing source, shifts it while viewers hear the
+// corrected voice, and puts it back. Real OBS behaviour is checked separately.
+test('the backing in OBS follows the corrected voice, and only while it is on air',async({page})=>{
+  await page.evaluate(()=>{
+    window.reader='idle';
+    const invoke=window.electronVocal.invoke;
+    window.electronVocal.invoke=(cmd,args)=>cmd!=='bridge_status' ? invoke(cmd,args)
+      : Promise.resolve({ok:true,result:{obsBridge:{armed:true,deliverable:true,writerOpen:true,rateMismatch:false,
+        readers:[{state:window.reader,path:window.reader==='processed'?'processed':'raw',ageMs:10}]}}});
+  });
+  const q=id=>page.locator('#vx-'+id), offsets=()=>page.evaluate(()=>window.obsInputs.map(i=>i.offset));
+  await q('start').click();
+  await expect(q('start')).toHaveText('停止引擎');
+  await page.locator('[data-tune="light"]').click();
+  await expect(q('tune-delay')).toContainText('連上 OBS，聲嶼就會自動對齊');
+  await expect(q('tune-source-row')).toBeHidden();
+  await shot(page,'5-offline');
+  await page.evaluate(()=>window.obsStatus(true));
+  await expect(q('tune-delay')).toContainText('請選擇 OBS 用哪個來源收伴奏');
+  await expect(q('tune-source').locator('option')).toHaveText(['請選擇','喇叭','直播用','都不是']);
+  await shot(page,'6-choose');
+  await q('tune-source').selectOption('b');
+  await expect(q('tune-delay')).toContainText('送到 OBS 後會晚 35 毫秒');
+  expect(await offsets()).toEqual([20,0]);
+  await page.evaluate(()=>{ window.reader='processed'; });
+  await expect.poll(offsets).toEqual([20,35]);
+  await expect(q('tune-delay')).toContainText('已把 OBS 的「直播用」一起延後');
+  await expect(q('tune-delay')).toContainText('其他聲音也會一起晚');
+  await shot(page,'7-aligned');
+  for (const width of [700,420]) {
+    await page.setViewportSize({width,height:860});
+    const box=await page.locator('#vx-tune').evaluate(el=>[el.scrollWidth,el.clientWidth]);
+    expect(box[0]).toBeLessThanOrEqual(box[1]+1);
+  }
+  await shot(page,'8-aligned-420');
+  await page.setViewportSize({width:1366,height:860});
+  await page.locator('[data-tune="off"]').click();
+  await expect.poll(offsets).toEqual([20,0]);
+  await expect(q('tune-delay')).toBeHidden();
+  expect(await page.pageErrors()).toEqual([]);
 });

@@ -494,7 +494,7 @@ test('two-output calibration shares a graph pulse and stops scheduling after the
     const sandbox = {
       Event, window: { dispatchEvent(event) { notifications.push(event.type); } },
       stCtx: ctx, stGain: gain, stInitChain() {},
-      dualRoutingWired: false, dualSyncOffsetMs: 0, dualStreamDelay: delay('program'), dualHeadphoneDelay: delay('headphones'),
+      dualRoutingWired: false, dualSyncOffsetMs: 0, dualBackingDelayMs: 0, dualStreamDelay: delay('program'), dualHeadphoneDelay: delay('headphones'),
       setInterval(fn, time) { assert.equal(time, 1000); const id = Symbol(); timers.set(id, fn); return id; },
       clearInterval: (id) => timers.delete(id),
     };

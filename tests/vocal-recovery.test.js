@@ -363,7 +363,7 @@ test('one late reading keeps the live mix; repeated silence or a real engine err
     const recovery=create(call);
     const env={window:{VocalPreflight:require('../public/js/vocal-preflight')},session:1,running:true,busy:false,released:false,
       desk:{open:true},recovery,recoveryStatus:()=>recovery.status(),call,el:()=>({value:'mic'}),take:1,held:false,temporary:false,
-      preview:false,exclusive:null,listening:false,dry:false,armed:true,linked:true,timer:null,
+      preview:false,exclusive:null,listening:false,dry:false,armed:true,linked:true,onAir:false,paintBacking(){},timer:null,
       setTimeout(fn){rounds.push(fn);},collectStability(){},collectLevels(){},balance(){},measure(){},showLatency(){},
       state(){},sync(){},resetCalibration(){},tune:{observe(){}},notice:m=>notices.push(m),recordFault:r=>faults.push(r),vx:(_,s)=>s,
       async stop(reason){stops.push(reason);env.running=false;}};

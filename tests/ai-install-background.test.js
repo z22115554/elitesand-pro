@@ -388,7 +388,9 @@ test('面板關閉確認顯示安裝警語，並把兩個選擇送回 Electron',
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/electron-shell-chrome.js'), 'utf8'), {
     URLSearchParams,
     document: { getElementById: element },
+    Event,
     window: {
+      dispatchEvent: (event) => { decisions.push(event.type); },
       location: { search: '' },
       I18n: { t: (key) => key },
       addEventListener: (name, listener) => windowEvents.set(name, listener),
