@@ -56,8 +56,10 @@
     if (key !== id(track)) return schedule();
     if (!track || !version || !window.AppShared?.getPlaybackPositionMs) return;
     if (offset !== AppShared.state.currentOffsetMs) return schedule();
-    send({ type: 'clock', version, playing: !!AppShared.isPlaying(), sentAt: Date.now(),
-      time: Math.max(0, AppShared.getPlaybackPositionMs() / 1000), rate: AppShared.getPlaybackRate() || 1 });
+    const rate = AppShared.getPlaybackRate() || 1;
+    // The stage is for the audience. Follow their copy of the music when it is held back.
+    const heard = AppShared.getPlaybackPositionMs() - (AppShared.getStreamDelayMs?.() || 0) * rate;
+    send({ type: 'clock', version, playing: !!AppShared.isPlaying(), sentAt: Date.now(), time: Math.max(0, heard / 1000), rate });
   }
   async function load() {
     if (!running) return;

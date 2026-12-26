@@ -3018,6 +3018,10 @@
   // 歌詞時間軸編輯器的「邊聽邊敲」要讀按鍵當下的真實播放位置：state.lastPlayTimeMs 是 timeupdate（約 250ms）
   // 或 SoundTouch 回呼（60ms）才更新一次，不夠準。這裡直接讀播放器：SoundTouch 走 worklet 回報位置＋
   // AudioContext 時鐘推算（毫秒級），一般 <audio> 讀 currentTime。單位：原曲毫秒（未加歌詞偏移）。
+  // 觀眾那一路目前實際延後多少（毫秒）。只有雙路真的接上、且同步偏移為負值時才大於 0；
+  // 讀節點的實際值，不讀設定，單路或退回單路時自然是 0。
+  AppShared.getStreamDelayMs = () =>
+    (dualRoutingWired && dualStreamDelay ? Math.max(0, dualStreamDelay.delayTime.value || 0) * 1000 : 0);
   AppShared.getPlaybackPositionMs = () => {
     const sec = stActive()
       ? (SoundTouchEngine.getProjectedTime ? SoundTouchEngine.getProjectedTime() : SoundTouchEngine.getTime())

@@ -158,7 +158,12 @@ test('A paused or playing seek uses the host clock; stale, invalid and post-song
   playing=true;
   assert.equal(jump(280),true);
   assert.equal(packets.at(-2).playing,true);assert.equal(packets.at(-2).time,279.75);
+  // The audience's copy of the music can be held back. The stage follows that copy.
+  let held=180;AppShared.getStreamDelayMs=()=>held;AppShared.getPlaybackRate=()=>1.5;
+  assert.equal(jump(100),true);assert.equal(packets.at(-2).time,99.73);
+  assert.equal(jump(0),true);assert.equal(packets.at(-2).time,0);
+  held=0;assert.equal(jump(100),true);assert.equal(packets.at(-2).time,100);
   desk.forward({type:'ended',version});assert.equal(jump(40),false);
-  assert.deepEqual(calls,[199,279.75]);
+  assert.deepEqual(calls,[199,279.75,100,0,100]);
   const closed=desk.close();child.emit('exit',0);await closed;
 });
