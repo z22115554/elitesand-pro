@@ -90,7 +90,7 @@ globalThis.StageQualityUI=(()=>{
    const heavy=Q.isHeavy();
    parts.about.textContent=(heavy?aboutHeavy:about)[state.mode];parts.extras.hidden=!heavy;
    for(const id of ['mirror','crystals','auto'])parts[id].checked=state[id];
-   parts.mirror.disabled=parts.crystals.disabled=!full;parts.auto.disabled=!Q.relief();
+   parts.mirror.disabled=parts.crystals.disabled=!full;parts.auto.disabled=!full&&state.fps===30;
    parts.pro.textContent=full?'畫質 · 精緻':'畫質 · 高效能';
    if(state.fps===30)parts.pro.append(' · 30 FPS');
    if(parts.note.dataset.kind==='slow'?Q.relief()!==asking:!full)hide();
@@ -110,6 +110,8 @@ globalThis.StageQualityUI=(()=>{
    const rate=Q.frame(now,playing,target);
    if(rate==null||!built)return;
    const step=asking=Q.relief();
+   // Last resort once 30 FPS is in use or was declined. Performance mode stays on.
+   if(step==='lean'||step==='rate'&&!Q.state.auto&&hushed(step)){if(Q.sample().scale>.5)Q.save();return}
    if(Q.state.auto){
      if(step==='performance'){Q.set({mode:step});notice('畫面變慢，已自動切換為高效能模式')}
      else{Q.set({fps:30});notice('畫面變慢，已自動降到 30 FPS')}

@@ -60,7 +60,9 @@ function pass(src){
  return draw
 }
 const water=pass(waterF),filterGlow=pass(bloomF),grade=pass(gradeF);
-const lampBokeh=pass(lampBokehF);
+const lampBokeh=pass(lampBokehF),enlargePass=pass(enlargeF),sharpenPass=pass(sharpenF);
+// Only performance mode uses these two. Three allocates them on first use.
+const lowPicture=rt(1,0,false),fullPicture=rt(1,0,false,T.UnsignedByteType);
 let scenery,world,atlas,player,cast,airFX,lettering,headline,lights,inkA,inkB,animated=[],reusable=[],marks=[],wordKey='',mapped=new Map();
 const camera=t=>motionAt(track,t);
 function cleanup(set){
@@ -90,7 +92,7 @@ const stageOutput=(()=>{
    // Remove dispose listeners while their original context is still current.
    // The shadow map is baked at construction and must be rendered again.
    releaseScenery();
-   for(const item of [mirror,image,bloom,blur,bloomWideA,bloomWideB,water,filterGlow,grade,lampBokeh,HUD,blackTex])item?.dispose();
+   for(const item of [mirror,image,bloom,blur,bloomWideA,bloomWideB,water,filterGlow,grade,lampBokeh,enlargePass,sharpenPass,lowPicture,fullPicture,HUD,blackTex])item?.dispose();
    player?.geometry.dispose();player?.material.dispose()
  }
  function onLost(e){
@@ -524,15 +526,17 @@ const noFlare={gain:0,col:[1,1,1],pos:[.5,.5]};
 const sweepFallbackCol=[1,.9,.72],sweepFallbackPos=[.5,.38];
 const bokehArgs={screenTex:image.texture,sceneDepth:image.depthTexture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0};
 const gradeArgs={screenTex:image.texture,flares:blur.texture,flaresWide:blackTex,hud:HUD,sceneDepth:image.depthTexture,
- lampDisc:image.texture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0,lensTaps:16,studioWhite:0,mistGain:0,wideBloomGain:0,
+ lampDisc:image.texture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0,lensTaps:16,grain:.006,studioWhite:0,mistGain:0,wideBloomGain:0,
  flareGain:0,flarePos:sweepFallbackPos,flareCol:sweepFallbackCol,flareShape:flareShapeVec,breakLevel:0};
-// Performance mode draws the 3D scene on five sixths of the raster with lighter edge
-// smoothing. Light, effects and layout stay. The captions are composited later at full size.
+const enlargeArgs={screenTex:lowPicture.texture},sharpenArgs={screenTex:fullPicture.texture,sharpness:.45,grain:.006};
+// Performance mode draws and grades the 3D scene on a smaller raster with lighter edge
+// smoothing, then enlarges it. Light, effects and layout stay. The captions are
+// composited later at full size.
 function fitQuality(){
  if(isLite)return true;
- const full=globalThis.StageQuality?.sample().full!==false,k=full?1:5/6;
+ const quality=globalThis.StageQuality?.sample(),full=quality?.full!==false,k=full?1:quality.scale;
  const w=Math.round(W*k),h=Math.round(H*k);
- if(image.width!==w){image.samples=Math.min(full?4:2,renderer.capabilities.maxSamples);image.setSize(w,h)}
+ if(image.width!==w){image.samples=Math.min(full?4:2,renderer.capabilities.maxSamples);image.setSize(w,h);lowPicture.setSize(w,h)}
  return full
 }
 function renderStage(t,a,keyOnly){
@@ -645,7 +649,11 @@ function renderStage(t,a,keyOnly){
  gradeArgs.mistGain=studioWhite||fxLevel===0?0:(fxLevel===2?1:.72);
  gradeArgs.flareGain=sweepGain;gradeArgs.flarePos=sweepPos;gradeArgs.flareCol=sweepCol;
  gradeArgs.breakLevel=cue?.dark??0;
- grade(null,gradeArgs);
+ gradeArgs.grain=fullQuality?.006:0;
+ if(fullQuality)return grade(null,gradeArgs);
+ grade(lowPicture,gradeArgs);
+ enlargePass(fullPicture,enlargeArgs);
+ sharpenPass(null,sharpenArgs);
 }
 async function init(){
  const img=new Image();img.src=portrait;await img.decode();

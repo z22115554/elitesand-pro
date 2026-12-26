@@ -254,11 +254,13 @@ Sources: https://github.com/z22115554/elitesand-pro
 Live Stage and performance cards
 --------------------------------
 Both use three.js (Copyright 2010-2024 three.js authors, MIT). Live Stage also
-uses the Spout2 SDK listed above. Performance cards also include material from
+uses the Spout2 SDK listed above and a shader adapted from AMD FidelityFX Super
+Resolution 1.0 (Copyright 2021 Advanced Micro Devices, Inc., MIT). Performance cards also include material from
 RuiC-card-skill (Copyright 2026 HRuiCcc, MIT) and fonts under the SIL Open Font
 License 1.1. Full texts: live-stage/LICENSES.txt and
 public/vendor/practice-cards/LICENSES.txt.
 Sources: https://github.com/mrdoob/three.js
+         https://github.com/GPUOpen-Effects/FidelityFX-FSR
          https://github.com/HRuiCcc/RuiC-card-skill
 
 Additional bundled fonts

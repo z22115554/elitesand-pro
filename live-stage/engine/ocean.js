@@ -219,7 +219,7 @@ uniform vec2 planes,flarePos;
 uniform vec3 flareCol,flareShape;
 uniform float breakLevel;
 ${LiveLighting.flareGLSL}
-uniform float aperture,focusDist,bokehBoost,lensTaps,flareGain,studioWhite,mistGain,wideBloomGain;
+uniform float aperture,focusDist,bokehBoost,lensTaps,grain,flareGain,studioWhite,mistGain,wideBloomGain;
 // Midtones pass through untouched. Above the knee the brightest channel is
 // compressed and the others follow it, which holds gel colours in the highlights.
 vec3 filmicShoulder(vec3 x){
@@ -341,7 +341,7 @@ void main(){
  float luma=dot(col,vec3(.21,.72,.07));
  col=mix(vec3(luma),col,studioWhite<.5?1.045:1.015);
  vec4 layer=texture(hud,vec2(uv.x,1.-uv.y));col=mix(col,layer.rgb,layer.a);
- col+=(hash(uv/pixel+float(int(t*12.)))-.5)*.006;
+ col+=(hash(uv/pixel+float(int(t*12.)))-.5)*grain;
  col+=ice()*.054*phase;
  // The programme bus owns fades. A finished or paused song still has a live singer.
  frag=vec4(col,1.);

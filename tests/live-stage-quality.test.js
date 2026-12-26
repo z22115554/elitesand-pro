@@ -30,11 +30,11 @@ function play(Q, fps, seconds, target = 60, from = 100) {
 
 test('fine quality is the default and performance mode turns every heavy layer off', () => {
   const { Q, store } = boot();
-  assert.deepEqual({ ...Q.sample() }, { full: true, mirror: true, crystals: true });
+  assert.deepEqual({ ...Q.sample() }, { full: true, scale: 1, mirror: true, crystals: true });
   Q.set({ mirror: false });
-  assert.deepEqual({ ...Q.sample() }, { full: true, mirror: false, crystals: true });
+  assert.deepEqual({ ...Q.sample() }, { full: true, scale: 1, mirror: false, crystals: true });
   Q.set({ mode: 'performance', mirror: true });
-  assert.deepEqual({ ...Q.sample() }, { full: false, mirror: false, crystals: false });
+  assert.deepEqual({ ...Q.sample() }, { full: false, scale: 2 / 3, mirror: false, crystals: false });
   assert.equal(boot(store.get('livepv.stage.quality.1')).Q.state.mode, 'performance');
 });
 
@@ -68,8 +68,13 @@ test('relief steps down from fine quality to performance to 30 fps, then stops a
   assert.equal(Q.relief(), 'rate');
   assert.equal(play(Q, 30, 30), 30, 'a stage that is still slow is reported again');
   Q.set({ fps: 30 });
+  assert.equal(Q.relief(), 'lean');
+  Q.save();
+  assert.equal(Q.sample().scale, 1 / 2, 'the soft picture is the last resort');
   assert.equal(Q.relief(), null);
   assert.equal(play(Q, 10, 30, 30, 200), null, 'nothing left to offer');
+  Q.set({ mode: 'performance' });
+  assert.equal(Q.sample().scale, 2 / 3, 'choosing a mode starts over');
   Q.set({ mode: 'full' });
   assert.equal(play(Q, 30, 30, 30, 300), null, '30 fps is the target now');
   assert.equal(play(Q, 15, 30, 30, 400), 15);

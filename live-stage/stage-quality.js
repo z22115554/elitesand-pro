@@ -6,6 +6,12 @@ globalThis.StageQuality=(()=>{
  const key='livepv.stage.quality.1',heavy=new Set(['celestia']);
  const demo=typeof params!=='undefined'&&params.has('demo');
  const state={mode:'full',fps:60,mirror:true,crystals:true,auto:false,seen:false};
+ // Performance mode has an even smaller, visibly softer raster as the last resort.
+ // The desk reloads for every song, so it is remembered until the desk closes.
+ const leanKey='livepv.stage.quality.lean';
+ let lean=false;
+ try{lean=!demo&&sessionStorage.getItem(leanKey)==='1'}catch{}
+ function setLean(on){lean=on;if(!demo)try{sessionStorage.setItem(leanKey,on?'1':'0')}catch{}}
  const clean=data=>{
    if(!data||typeof data!=='object')return;
    if(['full','performance'].includes(data.mode))state.mode=data.mode;
@@ -15,22 +21,24 @@ globalThis.StageQuality=(()=>{
  if(!demo)try{clean(JSON.parse(localStorage.getItem(key)))}catch{}
  // Immutable per change. The scenery reads it on every rendered camera.
  let sample;
- const settle=()=>{const full=state.mode==='full';sample=Object.freeze({full,mirror:full&&state.mirror,crystals:full&&state.crystals})};
+ const settle=()=>{const full=state.mode==='full';sample=Object.freeze({full,scale:full?1:lean?1/2:2/3,mirror:full&&state.mirror,crystals:full&&state.crystals})};
  settle();
  const listeners=new Set();
  function set(change){
+   if(change.mode)setLean(false);
    clean({...change});settle();
    if(!demo)try{localStorage.setItem(key,JSON.stringify(state))}catch{}
    for(const fn of listeners)fn(state)
  }
  const scene=()=>typeof track!=='undefined'?track?.world?.scene:null;
  // What is left to give up when the picture cannot keep up.
- const relief=()=>state.mode==='full'?'performance':state.fps===60?'rate':null;
+ const relief=()=>state.mode==='full'?'performance':state.fps===60?'rate':!lean?'lean':null;
+ const save=()=>{setLean(true);settle()};
  // Judge delivered frames, since a busy GPU never shows up in script time.
  // Two readings a second, and nothing is judged right after a change or a stall.
  const watch={from:0,frames:0,slow:0,rest:0,rate:0,on:null};
  function frame(now,playing,target){
-   const on=playing&&scene()&&relief()?[scene(),state.mode,target].join():null;
+   const on=playing&&scene()&&relief()?[scene(),state.mode,lean,target].join():null;
    if(!on){watch.from=0;watch.slow=0;watch.on=null;return null}
    if(watch.on!==on){watch.on=on;watch.rest=now+3;watch.from=0;watch.slow=0}
    if(now<watch.rest)return null;
@@ -64,7 +72,7 @@ globalThis.StageQuality=(()=>{
    const sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
    if(sync){flight.list.push({sync,at:now});gl.flush()}
  }
- return {heavy,state,set,frame,relief,busy,sent,sample:()=>sample,isHeavy:()=>heavy.has(scene()),
+ return {heavy,state,set,frame,relief,save,busy,sent,sample:()=>sample,isHeavy:()=>heavy.has(scene()),
    watch(fn){listeners.add(fn);return()=>listeners.delete(fn)}}
 })();
 if(typeof module!=='undefined')module.exports=globalThis.StageQuality;
