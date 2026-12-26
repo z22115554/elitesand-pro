@@ -86,7 +86,7 @@ function fixture(separated = false) {
   });
   context.window.dispatchEvent = noop;
   context.stActive = () => context.useSoundTouch && context.stReady;
-  vm.runInContext(['seekLoadedTrack', 'setAudioErrorSkipIntent', 'playTrack', 'applySeek'].map(pick).join('\n'), context);
+  vm.runInContext(['seekLoadedTrack', 'setAudioErrorSkipIntent', 'playTrack', 'syncPosition', 'applySeek'].map(pick).join('\n'), context);
   const finish = async i => {
     context.stReady = true;
     pending[i]('ok');

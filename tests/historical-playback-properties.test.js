@@ -103,6 +103,7 @@ test('KTV soft correction converges over elapsed time independently of OBS frame
         performance: { now: () => clock },
         getCurrentTimeMs: () => 1000 + (clock - 1) * rate + targetOffset,
         isControllerPlaying: true,
+        streamDelayMs: 0,
         currentPlaybackRate: rate,
       });
       assert.equal(smooth(), 1000);

@@ -89,6 +89,7 @@ const STEPS = [
   ['--test', 'tests/runtime-audit.test.js'],
   ['--test', 'tests/controller-lyrics-paste.test.js'],
   ['--test', 'tests/display-clock-skew.test.js'],
+  ['--test', 'tests/display-stream-delay.test.js'],
   ['tests/run-tests.js'],
   ['--test', 'tests/state-recovery-write-failure.test.js'],
   ['tests/p0-installer-media-loss.test.js'],

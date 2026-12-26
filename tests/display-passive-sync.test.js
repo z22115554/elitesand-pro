@@ -38,6 +38,7 @@ test('same-track lyric edits repaint the frozen positive position, not playing o
         loadLyrics: (raw) => seen.push(['lyrics', raw]),
         drawPausedLyricsEdit: (at) => seen.push(['frame', at]),
       },
+      getCurrentTimeMs: () => context.syncTimeMs,
     });
     vm.runInContext(updateHandler, context);
     update({ trackId, lyrics: '已修正', parsedLyrics: [{ time: 1200, text: '已修正' }] });
@@ -132,6 +133,7 @@ function lightboardHarness() {
   assert.match(hook, /activeTemplateObj.onSettings/);
   vm.runInContext([
     hook,
+    slice('  function getPlayerTimeMs()', '  /**\n   * 平滑顯示時鐘'),
     slice('  // 曲名／演出者給模板用', '  // ─── 歌詞外觀'),
     slice('  function applyLyricSettings', '  // ─── 自訂背景'),
     slice("  SocketClient.on('play:track'", '  // 播放/暫停'),

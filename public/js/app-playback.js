@@ -1024,6 +1024,12 @@
   }
   let scheduledStemStart = null;
 
+  /** 送給 OBS 歌詞頁的播放位置，附上觀眾那一路目前被延後多少（毫秒）。 */
+  function syncPosition(currentTime, duration, extra) {
+    const held = Math.round(AppShared.getStreamDelayMs?.() || 0);
+    return { currentTime, duration, trackId: currentTrackId(), ...extra, ...(held > 0 ? { streamDelayMs: held } : {}) };
+  }
+
   // SoundTouch 播放時的時間回呼：更新進度條 + 廣播 lyrics:sync（取代 audioPlayer 的 timeupdate）
   function stOnTime(t) {
     const dur = SoundTouchEngine.getDuration() || 0;
@@ -1038,7 +1044,7 @@
     const now = Date.now();
     if (now - lastSyncTime >= SYNC_INTERVAL) {
       lastSyncTime = now;
-      SocketClient.send('lyrics:sync', { currentTime: t, duration: dur, trackId: currentTrackId() });
+      SocketClient.send('lyrics:sync', syncPosition(t, dur));
     }
   }
 
@@ -1734,7 +1740,7 @@
     const now = Date.now();
     if (now - lastSyncTime >= SYNC_INTERVAL) {
       lastSyncTime = now;
-      SocketClient.send('lyrics:sync', { currentTime: audioPlayer.currentTime, duration: audioPlayer.duration || 0, trackId: currentTrackId() });
+      SocketClient.send('lyrics:sync', syncPosition(audioPlayer.currentTime, audioPlayer.duration || 0));
     }
   });
 
@@ -1983,7 +1989,7 @@
       lastSeekBroadcast = now;
       SocketClient.send('play:seek', { time: t, trackId: currentTrackId() });
       // 同步推播位置：讓 OBS 顯示端即時跟著移動（暫停時也是）
-      SocketClient.send('lyrics:sync', { currentTime: t, duration: dur || 0, seeking: !finalize, trackId: currentTrackId() });
+      SocketClient.send('lyrics:sync', syncPosition(t, dur || 0, { seeking: !finalize }));
     }
     if (finalize && !isPlaying && window.LivePrep?.refreshPausedSeek) {
       pausedWaveSeek = { token: stLoadToken, seconds: t };
@@ -3019,9 +3025,9 @@
   // 或 SoundTouch 回呼（60ms）才更新一次，不夠準。這裡直接讀播放器：SoundTouch 走 worklet 回報位置＋
   // AudioContext 時鐘推算（毫秒級），一般 <audio> 讀 currentTime。單位：原曲毫秒（未加歌詞偏移）。
   // 觀眾那一路目前實際延後多少（毫秒）。只有雙路真的接上、且同步偏移為負值時才大於 0；
-  // 讀節點的實際值，不讀設定，單路或退回單路時自然是 0。
+  // 讀節點的實際值，不讀設定；單路、退回單路，或改用不經過這些節點的一般播放器時都是 0。
   AppShared.getStreamDelayMs = () =>
-    (dualRoutingWired && dualStreamDelay ? Math.max(0, dualStreamDelay.delayTime.value || 0) * 1000 : 0);
+    (stActive() && dualRoutingWired && dualStreamDelay ? Math.max(0, dualStreamDelay.delayTime.value || 0) * 1000 : 0);
   AppShared.getPlaybackPositionMs = () => {
     const sec = stActive()
       ? (SoundTouchEngine.getProjectedTime ? SoundTouchEngine.getProjectedTime() : SoundTouchEngine.getTime())

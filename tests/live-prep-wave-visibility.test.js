@@ -31,7 +31,7 @@ test('暫停後從主條或快捷鍵定位只重畫一次，先前的波形落�
     targetIndex: () => env.target, targetTrack: () => state.playlist[env.target], target: 0,
     cssVar: (name, fallback) => fallback, requestWave() {}, select() {}, scheduleRender() {},
   };
-  vm.runInNewContext([get('currentLoadedTrack'), get('applySeek'), get('setCurrentTime'), position, wave, api].join('\n'), env);
+  vm.runInNewContext([get('currentLoadedTrack'), get('syncPosition'), get('applySeek'), get('setCurrentTime'), position, wave, api].join('\n'), env);
   env.applySeek(.72, false);
   assert.deepEqual(cursors, []);
   env.applySeek(.72, true);

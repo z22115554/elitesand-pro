@@ -277,12 +277,30 @@
    * Phase 7: 取得當前播放時間（毫秒）
    * 關鍵：考慮 playbackRate，當速率不為 1.0 時，時間推進速率也會改變
    */
-  function getCurrentTimeMs() {
+  function getPlayerTimeMs() {
     if (!isControllerPlaying) return syncTimeMs;
     const elapsedReal = performance.now() - lastSyncTimestamp;
     // elapsedReal 是真實經過時間，乘以 playbackRate 得到音樂時間
     const elapsedMusic = elapsedReal * currentPlaybackRate;
     return syncTimeMs + elapsedMusic;
+  }
+
+  // 雙路輸出可把觀眾那一路延後（同步偏移為負值），面板隨 lyrics:sync 報告實際延後多少。
+  // 歌詞是給觀眾看的，要跟他們聽到的位置，不是主播耳機的位置。
+  let streamDelayMs = 0;
+  // 跳轉後那一路先放完舊的聲音，才輪到新位置；這段時間歌詞停在新位置等，不往回退。
+  let heardFloorMs = 0;
+  function getCurrentTimeMs() {
+    const playerMs = getPlayerTimeMs();
+    if (!streamDelayMs) return playerMs;
+    return Math.max(Math.min(heardFloorMs, playerMs), playerMs - streamDelayMs * currentPlaybackRate);
+  }
+
+  /** 換上新的同步位置。沒有另外通知的跳轉（練唱循環、狀態還原）靠位置落差認出來。 */
+  function setPlayerTime(ms, jumped) {
+    if (jumped || ms < heardFloorMs || Math.abs(ms - getPlayerTimeMs()) > 300) heardFloorMs = ms;
+    syncTimeMs = ms;
+    lastSyncTimestamp = performance.now();
   }
 
   /**
@@ -306,7 +324,7 @@
     smoothClockWall = now;
     smoothClockMs += dt * currentPlaybackRate;
     const diff = target - smoothClockMs;
-    if (Math.abs(diff) > 300) smoothClockMs = target;
+    if (Math.abs(diff) > 300 || (streamDelayMs && target === heardFloorMs)) smoothClockMs = target;
     // 6% 是以 60fps 一幀（16.67ms）為基準；按實際 dt 換算，OBS 30fps 來源與高更新率
     // 螢幕的收斂時間才一致（固定每幀 6% 會讓 30fps 慢一倍、144Hz 快 2.4 倍）。
     else smoothClockMs += diff * (1 - Math.pow(1 - 0.06, dt / (1000 / 60)));
@@ -490,8 +508,7 @@
 
     // 尊重 autoplay：載入待命（autoplay=false）時不要讓歌詞自走，等使用者按播放
     isControllerPlaying = track.autoplay !== false;
-    syncTimeMs = 0;
-    lastSyncTimestamp = performance.now();
+    setPlayerTime(0, true);
 
     // Phase 7: 重置節拍器狀態
     hideMetronome();
@@ -520,8 +537,7 @@
     if (typeof time !== 'number' || !isFinite(time)) return;
     // Capture the previous authoritative clock before applying an explicit seek.
     const pausedFromMs = isControllerPlaying === false && !previewSampleActive ? syncTimeMs : undefined;
-    syncTimeMs = Math.max(0, time) * 1000;
-    lastSyncTimestamp = performance.now();
+    setPlayerTime(Math.max(0, time) * 1000, true);
     KaraokeEngine.update(syncTimeMs, { pausedSeekFromMs: pausedFromMs });
     updateProgressBar(syncTimeMs);
     hideMetronome();
@@ -562,8 +578,9 @@
       // 不要用封包間隔猜測拖曳：正常同步被誤判為 seek 時，rAF 會被停掉，
       // KTV 的掃色就退化成離散更新。面板拖曳時明確帶 seeking。
       const isScrubbing = data.seeking === true;
-      syncTimeMs = data.currentTime * 1000;
-      lastSyncTimestamp = now;
+      const held = data.streamDelayMs;
+      streamDelayMs = typeof held === 'number' && held > 0 && held <= 1000 ? held : 0;
+      setPlayerTime(data.currentTime * 1000, isScrubbing);
       // 純視覺顯示端沒有本地音訊 → 用面板同步來的 duration 驅動 OBS 進度條
       if (Number.isFinite(data.duration) && data.duration > 0) audioDuration = data.duration;
 
@@ -1015,7 +1032,7 @@
       // Loading lyrics clears their frame. At the frozen position there is no next playing frame.
       if (!isControllerPlaying && syncTimeMs > 0 && !previewSampleActive
           && !isBackLayer && !isSpoutBack && data.trackId && data.trackId === currentTrackData?.id) {
-        KaraokeEngine.drawPausedLyricsEdit?.(syncTimeMs);
+        KaraokeEngine.drawPausedLyricsEdit?.(getCurrentTimeMs());
       }
     }
   });
@@ -1045,12 +1062,12 @@
     const nextRate = Math.max(0.5, Math.min(1.5, rate));
 
     // 關鍵：速率變更時，必須重新校準 syncTimeMs
-    // 因為 getCurrentTimeMs() 依賴 playbackRate 計算已過時間
+    // 因為 getPlayerTimeMs() 依賴 playbackRate 計算已過時間
     // 切換速率的瞬間，要將目前計算出的時間固定為新的 syncTimeMs
     if (oldRate !== nextRate) {
       // Capture elapsed music time at the OLD rate before changing the slope.
       // Otherwise the whole interval since the last sync is rescaled, causing a jump.
-      syncTimeMs = getCurrentTimeMs();
+      syncTimeMs = getPlayerTimeMs();
       lastSyncTimestamp = performance.now();
     }
     currentPlaybackRate = nextRate;
@@ -1083,8 +1100,7 @@
     // timestamp with this machine's Date.now(). Old servers safely omit age.
     const age = Number.isFinite(state.playbackAgeMs)
       && state.playbackAgeMs >= 0 && state.playbackAgeMs <= 30000 ? state.playbackAgeMs : 0;
-    syncTimeMs = state.currentTime * 1000 + (state.isPlaying ? age * currentPlaybackRate : 0);
-    lastSyncTimestamp = performance.now();
+    setPlayerTime(state.currentTime * 1000 + (state.isPlaying ? age * currentPlaybackRate : 0));
   }
 
   // 清除全部可能只送狀態快照，未另送 play:stop。缺欄、待命或示範預覽都不是停播。

@@ -40,7 +40,7 @@ function setup() {
     SocketClient: { on: (event, handler) => handlers.set(event, handler) },
     currentTrackData: null, obsProgressFill,
     previewSampleActive: false, isControllerPlaying: false, audioDuration: 0,
-    currentOffsetMs: 0, syncTimeMs: 0, lastSyncTimestamp: 0,
+    currentOffsetMs: 0, syncTimeMs: 0, lastSyncTimestamp: 0, currentPlaybackRate: 1,
     displayPositionKnown: false, savedMetadata: null,
     syncTrackMetaDataset(meta) { context.savedMetadata=meta; }, hideMetronome() {},
   });
@@ -50,6 +50,7 @@ function setup() {
   k.init({ active, history, container });
   k.setFastMode(true);
   vm.runInContext([
+    grab('  function getPlayerTimeMs()', '  /**\n   * 平滑顯示時鐘'),
     grab("  function updateProgressBar", "  // ─── Socket 事件處理"),
     grab("  SocketClient.on('play:track'", '  // 歌詞時間同步'),
     grab("  SocketClient.on('lyrics:romanized'", "  // Phase 7: 變速更新"),
