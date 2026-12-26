@@ -165,6 +165,9 @@ test('正常關閉時當場還原，下次啟動不會多扣一次', async () =>
   await r.go(35);
   r.b.leave(); await settle();
   assert.equal(obs.get('桌面').offset,80);
+  await r.go(35,false); await r.go(35); await r.go(0,false);
+  assert.equal(obs.get('桌面').offset,80,'結束途中引擎停下，不可又加回去');
+  await r.go(35);
   await r.pass(15000);
   assert.equal(obs.get('桌面').offset,115,'沒有真的關閉就繼續對齊');
   r.b.leave(); await settle();
@@ -189,6 +192,7 @@ test('補償期間使用者自己改了偏移：保留他的調整，不蓋回�
   await r.pass(15000);
   r.b.leave(); await settle();
   assert.equal(obs.get('桌面').offset,95,'關閉時不確定就留給下次處理');
+  await r.pass(15000);
   await r.off();
   assert.equal(obs.get('桌面').offset,60);
   for (const [base,value] of [[50,50],[50,0]]) {

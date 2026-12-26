@@ -39,7 +39,7 @@
     // Written before each change: {id,name,ms,base,applied,confirmed,undo}
     let journal = [], choice = '', loaded = false, chosen = null;
     let delay = 0, target = 0, live = false, route = '', hold = null, recheck = null;
-    let busy = false, again = false, fresh = false, failed = false;
+    let busy = false, again = false, fresh = false, failed = false, leaving = false;
     let view = {way:'none',names:[],shared:false,options:[],choice:'',ms:0,live:false};
 
     async function load() {
@@ -59,7 +59,11 @@
     }
     const seen = new Map(); // last value read back from OBS
     const offset = async id => (await request('GetInputAudioSyncOffset',{inputUuid:id})).inputAudioSyncOffset;
-    const write = (id,ms) => request('SetInputAudioSyncOffset',{inputUuid:id,inputAudioSyncOffset:ms});
+    const set = (id,ms) => request('SetInputAudioSyncOffset',{inputUuid:id,inputAudioSyncOffset:ms});
+    async function write(id,ms) {
+      if (leaving) throw Error('closing');
+      await set(id,ms);
+    }
 
     // OBS shows a change away from zero but keeps playing the source unshifted
     // (measured on 32.2). Once it has played a little at 1 ms, changes are heard.
@@ -118,6 +122,7 @@
       if (!(applied > 0)) return;
       const entry = {id:source.id,name:source.name,ms,base,applied,confirmed:false};
       journal.push(entry);
+      journal.splice(0,journal.length - 20); // records of sources deleted long ago
       await save(); // no record, no way back: a failure here leaves OBS alone
       await move(source.id,base,applied + base);
       entry.confirmed = true;
@@ -161,13 +166,14 @@
         names:known.map(s => s.name),shared:known.some(s => !s.app),options});
     }
     async function run() {
+      if (leaving) return;
       if (busy) { again = true; return; }
       busy = true;
       do {
         again = false;
         try { await pass(); failed = false; }
         catch { failed = true; loaded = false; if (delay && !dual.enabled()) show({way:connected() ? 'manual' : 'offline'}); }
-      } while (again);
+      } while (again && !leaving);
       busy = false;
       cancel(recheck);
       recheck = delay || failed ? later(run,recheckMs) : null;
@@ -201,11 +207,13 @@
       // next start finds the source back at its base and drops the record.
       leave() {
         if (!connected()) return;
-        fresh = true; // should the app stay open after all, shift it again
+        // The engine stopping must not start another pass that shifts it again.
+        leaving = true;
+        later(() => { leaving = false; fresh = true; run(); },recheckMs); // it stayed open after all
         for (const entry of journal) {
           // Edited by hand: the next start works out what to keep.
           if (!entry.confirmed || entry.undo !== undefined || seen.get(entry.id) !== entry.base + entry.applied) continue;
-          Promise.resolve(write(entry.id,entry.base)).catch(() => {});
+          Promise.resolve(set(entry.id,entry.base)).catch(() => {});
         }
       },
     };

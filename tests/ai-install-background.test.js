@@ -417,7 +417,7 @@ test('面板關閉確認顯示安裝警語，並把兩個選擇送回 Electron',
   incomingRequest('unknown');
   assert.equal(warning.textContent, 'aiInstall.quitUnknown');
   quit.click();
-  assert.deepEqual(decisions, ['cancel', 'quit']);
+  assert.deepEqual(decisions, ['cancel', 'elitesand:quitting', 'quit']);
   incomingRequest(false);
   assert.equal(warning.textContent, 'electron-close-description');
   assert.equal(element('electron-close-to-tray').hidden, false);
