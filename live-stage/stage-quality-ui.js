@@ -46,7 +46,7 @@ globalThis.StageQualityUI=(()=>{
    if(built)return;
    built=true;
    const box=parts.box=el('dialog');box.id='qualityBox';box.setAttribute('aria-labelledby','qualityTitle');
-   const head=el('div',undefined,'heading'),title=el('h2','畫質與幀率'),shut=el('button','關閉');
+   const head=el('div',undefined,'heading'),title=el('h2','畫質與幀率'),shut=el('button','完成');
    title.id='qualityTitle';shut.type='button';shut.onclick=()=>box.close();head.append(title,shut);
    parts.about=el('p');
    parts.extras=el('div');
