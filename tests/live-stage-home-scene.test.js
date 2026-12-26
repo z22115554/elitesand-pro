@@ -9,7 +9,7 @@ const HOME='1920x1080',STAGE='1280x2560',homePose={positionX:.3,positionY:-.4,si
 const same=(a,b)=>a.positionX===b.positionX&&a.positionY===b.positionY&&a.size===b.size;
 const RATE=12;
 
-async function rig({consent=true,chat=true,transition=300,fail={},untouched=false,poseOnly=false,framing,curtain=false,obsKind='fade_transition',composite=4}={}){
+async function rig({consent=true,chat=true,transition=300,fail={},untouched=false,poseOnly=false,safe=true,framing,curtain=false,obsKind='fade_transition',composite=4}={}){
   const t0=Date.now(),now=()=>1e6+(Date.now()-t0)*RATE,timers=new Set();
   const later=(fn,ms=0,...a)=>{const t=setTimeout(()=>{timers.delete(t);fn(...a)},ms/RATE);timers.add(t);return t};
   const every=(fn,ms)=>{const t=setInterval(fn,ms/RATE);timers.add(t);return t};
@@ -170,7 +170,7 @@ async function rig({consent=true,chat=true,transition=300,fail={},untouched=fals
   let planted=0;
   if(curtain)every(()=>ipc.emit('stage-away-ready',e,-1,true),330);
   every(()=>{planted=obs.role.active?planted+1:0;const [w,h]=vts.size.split('x').map(Number);
-    ipc.emit('stage-role-view',e,chat?'chat':'show',w,h,true,vts.manual,planted>2)},330);
+    ipc.emit('stage-role-view',e,chat?'chat':'show',w,h,safe,vts.manual,planted>2)},330);
   every(()=>{const [width,height]=shown().size.split('x').map(Number);obs.sampleFrame({width,height,grid:1})},100);
   const call=(key,value)=>ipc['stage-controls'](e,key,value);
   const until=async(fn,label,ms=30000)=>{const end=now()+ms;while(!fn()){if(now()>end)throw Error('timeout: '+label);await pause(30)}};
@@ -184,7 +184,7 @@ async function rig({consent=true,chat=true,transition=300,fail={},untouched=fals
     await call('fitFullBody');assert.ok(same(vts.pose,stagePose));
     if(framing){Object.assign(vts.pose,framing);record();vts.manual=true;await until(()=>obs.role.view.manual,'manual')}
   }
-  if(!chat)await until(()=>obs.role.active,'stability');
+  if(!chat&&safe)await until(()=>obs.role.active,'stability');
   }
   broken.length=writes.length=0;
   return {now,overrides,items,input,program,scenes,air,vts,obs,call,cut,broken,writes,until,pause,fail,connect,close(){for(const t of timers){clearTimeout(t);clearInterval(t)}obs.role.stop();fs.rmSync(dir,{recursive:true})}};
@@ -218,6 +218,31 @@ test('With only the camera distance held, the own scene waits until it is releas
     const back=await x.call('enter');
     assert.ok(!back.error,back.error);assert.equal(x.air.performer,'on');
     assert.deepEqual([x.broken,x.writes],[[],[]]);
+  }finally{x.close()}
+});
+
+test('An avatar kept to one side is centred before the window turns portrait',async()=>{
+  const x=await rig();
+  try{
+    // Outside the portrait window there is nobody to measure, so the real resize refuses.
+    x.fail.resize=choice=>choice!=='original'&&!same(x.vts.pose,stagePose);
+    for(let round=0;round<2;round++){
+      assert.ok(!(await x.call('return')).error);assert.ok(same(x.vts.pose,homePose));
+      const back=await x.call('enter');
+      assert.ok(!back.error,back.error);assert.equal(x.vts.size,STAGE);assert.ok(same(x.vts.pose,stagePose));
+    }
+    assert.deepEqual(x.broken,[]);
+  }finally{x.close()}
+});
+
+for(const chat of [true,false])test('A half-body framing does not hold the show: '+(chat?'chat':'show'),async()=>{
+  const x=await rig({chat,untouched:true,safe:false});
+  try{
+    assert.ok(!(await x.call('return')).error);await x.pause(1500);
+    const from=x.now(),back=await x.call('enter');
+    assert.ok(!back.error,back.error);assert.equal(x.air.performer,'on');
+    assert.ok(x.now()-from<6000,'took '+(x.now()-from)+' ms');
+    assert.deepEqual(x.broken,[]);
   }finally{x.close()}
 });
 

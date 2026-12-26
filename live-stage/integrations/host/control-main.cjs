@@ -193,8 +193,8 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    const stuck=new Set(['face','model','framing','offline','denied','conflict','unsupported']);
    for(let good=0;good<5&&Date.now()<end&&!closing;){
      const v=role.view;
-     const fresh=v.mode!=='off'&&Date.now()-v.at<1000&&(v.safe||v.manual);
-     good=fresh&&(!role.wanted()||role.blocked||v.manual||v.planted||stuck.has(role.phase))?good+1:0;
+     // A half-body framing is never "safe", and needs no more than a live picture.
+     good=v.mode!=='off'&&Date.now()-v.at<1000&&(!role.wanted()||role.blocked||v.manual||v.planted||stuck.has(role.phase))?good+1:0;
      await delay(90);
    }
  }
@@ -276,11 +276,17 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    let problem;
    try{
      if(plan?.moved){
+       const pose=()=>plan.pose&&guard.withModel((_,move)=>move(plan.pose,()=>{}));
+       // Pose first. An avatar kept to one side of a wide window is outside a
+       // portrait one, and the resize gives up when it finds nobody there.
+       await guard.capture();
+       await pose();
        if(plan.preset!=='original'){
+         await delay(255);
          await resize(plan.preset);
          if(plan.wide&&plan.preset.endsWith('-fit'))await resize(plan.preset,true);
-       }else await guard.capture();
-       if(plan.pose)await guard.withModel((_,move)=>move(plan.pose,()=>{}));
+         await pose();
+       }
        await steady();
        const cancelled=()=>closing||desk.isDestroyed();
        if(role.enabled&&!role.view.manual&&(!plan.pose||!fullBody.clear(await samples.sample())))
