@@ -566,7 +566,7 @@ function renderStage(t,a,keyOnly){
  scenery.userData.floorEcho?.(a,cue);
  const savedCast=cast.visible;
  if(a.emptyStage)cast.visible=false;
- airFX.time0.value=t;airFX.power0.value=a.fire;
+ airFX.time0.value=t;airFX.height.value=image.height;airFX.power0.value=a.fire;
  airFX.mode.value=world.weather==='rain'?1:world.weather==='petal'?2:world.weather==='snow'?3:0;
  stageTypography(a,t);
  const gel=gels[frameLook?.light];
