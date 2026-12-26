@@ -5,8 +5,12 @@ globalThis.StageQuality=(()=>{
  // Venues in `heavy` carry extra layers of their own that can be switched off.
  const key='livepv.stage.quality.1',heavy=new Set(['celestia']);
  const demo=typeof params!=='undefined'&&params.has('demo');
- const state={mode:'full',fps:60,mirror:true,crystals:true,auto:false,seen:false};
- // Performance mode has an even smaller, visibly softer raster as the last resort.
+ // Nothing here changes by itself unless `adapt` was ticked. A choice saved by 1.4.0 was
+ // offered for the heavy venues only, so it stays there until a mode is picked again.
+ let chosen='full',everywhere=true;
+ const scene=()=>typeof track!=='undefined'?track?.world?.scene:null;
+ const state={get mode(){return everywhere||heavy.has(scene())?chosen:'full'},fps:60,mirror:true,crystals:true,adapt:false,seen:false};
+ // With `adapt`, an even smaller and visibly softer raster is the last resort.
  // The desk reloads for every song, so it is remembered until the desk closes.
  const leanKey='livepv.stage.quality.lean';
  let lean=false;
@@ -14,25 +18,28 @@ globalThis.StageQuality=(()=>{
  function setLean(on){lean=on;if(!demo)try{sessionStorage.setItem(leanKey,on?'1':'0')}catch{}}
  const clean=data=>{
    if(!data||typeof data!=='object')return;
-   if(['full','performance'].includes(data.mode))state.mode=data.mode;
+   if(['full','performance'].includes(data.mode))chosen=data.mode;
    if([30,60].includes(data.fps))state.fps=data.fps;
-   for(const id of ['mirror','crystals','auto','seen'])if(typeof data[id]==='boolean')state[id]=data[id]
+   for(const id of ['mirror','crystals','adapt','seen'])if(typeof data[id]==='boolean')state[id]=data[id]
  };
- if(!demo)try{clean(JSON.parse(localStorage.getItem(key)))}catch{}
+ if(!demo)try{const saved=JSON.parse(localStorage.getItem(key));clean(saved);if(saved)everywhere=saved.everywhere===true}catch{}
+ if(!state.adapt)lean=false;
  // Immutable per change. The scenery reads it on every rendered camera.
- let sample;
- const settle=()=>{const full=state.mode==='full';sample=Object.freeze({full,scale:full?1:lean?1/2:2/3,mirror:full&&state.mirror,crystals:full&&state.crystals})};
+ let samples;
+ const settle=()=>{samples={
+   full:Object.freeze({full:true,scale:1,mirror:state.mirror,crystals:state.crystals}),
+   performance:Object.freeze({full:false,scale:lean?1/2:2/3,mirror:false,crystals:false})}};
  settle();
  const listeners=new Set();
  function set(change){
-   if(change.mode)setLean(false);
+   if(change.mode)everywhere=true;
+   if(change.mode||change.adapt===false)setLean(false);
    clean({...change});settle();
-   if(!demo)try{localStorage.setItem(key,JSON.stringify(state))}catch{}
+   if(!demo)try{localStorage.setItem(key,JSON.stringify({...state,mode:chosen,everywhere}))}catch{}
    for(const fn of listeners)fn(state)
  }
- const scene=()=>typeof track!=='undefined'?track?.world?.scene:null;
  // What is left to give up when the picture cannot keep up.
- const relief=()=>state.mode==='full'?'performance':state.fps===60?'rate':!lean?'lean':null;
+ const relief=()=>state.mode==='full'?'performance':state.fps===60?'rate':state.adapt&&!lean?'lean':null;
  const save=()=>{setLean(true);settle()};
  // Judge delivered frames, since a busy GPU never shows up in script time.
  // Two readings a second, and nothing is judged right after a change or a stall.
@@ -72,7 +79,7 @@ globalThis.StageQuality=(()=>{
    const sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
    if(sync){flight.list.push({sync,at:now});gl.flush()}
  }
- return {heavy,state,set,frame,relief,save,busy,sent,sample:()=>sample,isHeavy:()=>heavy.has(scene()),
+ return {heavy,state,set,frame,relief,save,busy,sent,sample:()=>samples[state.mode],isHeavy:()=>heavy.has(scene()),
    watch(fn){listeners.add(fn);return()=>listeners.delete(fn)}}
 })();
 if(typeof module!=='undefined')module.exports=globalThis.StageQuality;

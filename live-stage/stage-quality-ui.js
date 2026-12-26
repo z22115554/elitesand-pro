@@ -55,7 +55,7 @@ globalThis.StageQualityUI=(()=>{
    box.append(head,modeSeg(),parts.about,parts.extras,
      el('h3','畫面幀率'),seg(rates,'畫面幀率','fps',chooseRate),
      el('p','30 FPS 約省一半負擔，動作會比較不滑順。歌詞和燈光仍跟著音樂。'),
-     check('auto','變慢時自動調整','連續幾秒跟不上時先切高效能，還是不夠再降到 30 FPS，不再詢問。'),
+     check('adapt','變慢時自動調整','勾選後不再詢問，依序切高效能、降到 30 FPS、降低場景解析度。'),
      el('small','設定存在這台電腦，不會寫進演出風格。所有舞台共用。','qualityFoot'));
    box.addEventListener('click',e=>{if(e.target===box)box.close()});
    document.body.append(box);
@@ -89,8 +89,8 @@ globalThis.StageQualityUI=(()=>{
    for(const {box,id} of segs)for(const b of box.children)press(b,b.dataset[id]===String(state[id]));
    const heavy=Q.isHeavy();
    parts.about.textContent=(heavy?aboutHeavy:about)[state.mode];parts.extras.hidden=!heavy;
-   for(const id of ['mirror','crystals','auto'])parts[id].checked=state[id];
-   parts.mirror.disabled=parts.crystals.disabled=!full;parts.auto.disabled=!full&&state.fps===30;
+   for(const id of ['mirror','crystals','adapt'])parts[id].checked=state[id];
+   parts.mirror.disabled=parts.crystals.disabled=!full;
    parts.pro.textContent=full?'畫質 · 精緻':'畫質 · 高效能';
    if(state.fps===30)parts.pro.append(' · 30 FPS');
    if(parts.note.dataset.kind==='slow'?Q.relief()!==asking:!full)hide();
@@ -110,11 +110,10 @@ globalThis.StageQualityUI=(()=>{
    const rate=Q.frame(now,playing,target);
    if(rate==null||!built)return;
    const step=asking=Q.relief();
-   // Last resort once 30 FPS is in use or was declined. Performance mode stays on.
-   if(step==='lean'||step==='rate'&&!Q.state.auto&&hushed(step)){if(Q.sample().scale>.5)Q.save();return}
-   if(Q.state.auto){
+   if(Q.state.adapt){
      if(step==='performance'){Q.set({mode:step});notice('畫面變慢，已自動切換為高效能模式')}
-     else{Q.set({fps:30});notice('畫面變慢，已自動降到 30 FPS')}
+     else if(step==='rate'){Q.set({fps:30});notice('畫面變慢，已自動降到 30 FPS')}
+     else{Q.save();notice('畫面變慢，已自動降低場景解析度')}
      return hide()
    }
    if(hushed(step))return;

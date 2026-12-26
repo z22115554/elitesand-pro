@@ -68,18 +68,43 @@ test('relief steps down from fine quality to performance to 30 fps, then stops a
   assert.equal(Q.relief(), 'rate');
   assert.equal(play(Q, 30, 30), 30, 'a stage that is still slow is reported again');
   Q.set({ fps: 30 });
+  assert.equal(Q.relief(), null, 'the softer picture is never used unless automatic steps were ticked');
+  Q.set({ adapt: true });
   assert.equal(Q.relief(), 'lean');
   Q.save();
-  assert.equal(Q.sample().scale, 1 / 2, 'the soft picture is the last resort');
+  assert.equal(Q.sample().scale, 1 / 2);
   assert.equal(Q.relief(), null);
   assert.equal(play(Q, 10, 30, 30, 200), null, 'nothing left to offer');
-  Q.set({ mode: 'performance' });
-  assert.equal(Q.sample().scale, 2 / 3, 'choosing a mode starts over');
+  Q.set({ adapt: false });
+  assert.equal(Q.sample().scale, 2 / 3, 'unticking brings the picture back');
   Q.set({ mode: 'full' });
   assert.equal(play(Q, 30, 30, 30, 300), null, '30 fps is the target now');
   assert.equal(play(Q, 15, 30, 30, 400), 15);
   assert.equal(boot(store.get('livepv.stage.quality.1')).Q.state.fps, 30);
   assert.equal(boot('{"fps":24}').Q.state.fps, 60);
+});
+
+test('a choice saved by 1.4.0 keeps its old reach until a mode is picked again', () => {
+  const { Q, context, store } = boot('{"mode":"performance","mirror":true,"crystals":true,"auto":true,"seen":true}');
+  assert.equal(Q.state.mode, 'performance');
+  assert.equal(Q.state.adapt, false, 'the old tick never agreed to a lower frame rate');
+  context.track.world.scene = 'shore';
+  assert.equal(Q.state.mode, 'full');
+  assert.equal(Q.sample().scale, 1);
+  Q.set({ fps: 30 });
+  assert.equal(boot(store.get('livepv.stage.quality.1')).Q.state.mode, 'performance', 'still remembered for celestia');
+  assert.equal(Q.state.mode, 'full');
+  Q.set({ mode: 'performance' });
+  assert.equal(Q.sample().scale, 2 / 3);
+});
+
+test('a slow stage never changes a setting by itself', () => {
+  const { Q, store } = boot();
+  assert.equal(play(Q, 15, 120), 15);
+  assert.equal(Q.state.mode, 'full');
+  assert.equal(Q.state.fps, 60);
+  assert.equal(store.size, 0);
+  assert.match(read('stage-quality-ui.js'), /if\(Q\.state\.adapt\)\{/);
 });
 
 // Fences finish only when the test says so.
