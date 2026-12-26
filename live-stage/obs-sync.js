@@ -61,11 +61,11 @@
   // The native output runs at 60 Hz even on a 165 Hz monitor. Give the
   // desk's gate the requested presentation time, just as rAF does. Audio,
   // animation and performance measurements continue using their own clocks.
-  const interval=1000/60;
+  const frameTime=()=>1000/(globalThis.StageQuality?.state.fps||60);
   let nextProgram=0,lastProgram=-Infinity,programTimer;
   function requestProgramFrame(draw) {
     if (!nativePgm || closing || document.hidden) {nextProgram=0;return false}
-    const now=performance.now();
+    const now=performance.now(), interval=frameTime();
     if (!nextProgram) nextProgram=now+interval;
     // Recover a single late frame at most. Never drain missed callbacks
     // after a pause, and leave a compositor slot between actual draws.
@@ -281,7 +281,7 @@
     if (!nativePgm && !watching && !hasStats) return;
     if (nativePgm) {
       const stamp = performance.now() * .001;
-      const late = Number.isFinite(lastStamp) && stamp - lastStamp > .023;
+      const late = Number.isFinite(lastStamp) && stamp - lastStamp > frameTime() * .00138;
       if (Number.isFinite(lastStamp)) maxGapMs = Math.max(maxGapMs, (stamp - lastStamp) * 1000);
       if (Number.isFinite(renderMs)) maxRenderMs = Math.max(maxRenderMs, renderMs);
       if (late || renderMs > 10 || outstanding > 1) pressureUntil = stamp + .44;

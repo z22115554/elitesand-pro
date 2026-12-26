@@ -41,16 +41,19 @@ function pass(src){
  function draw(target,args,background=false){
     for(let key in attrs)attrs[key].value=args[key]??env[key]??0;
     if(background){
-      // Draw the same full-screen triangle before the opaque scene in
-      // the same MSAA render pass. It neither tests nor writes depth.
+      // Draw the same full-screen triangle in the same MSAA render pass, after
+      // the opaque set and before anything see-through. It sits on the far plane,
+      // so the sky and floor are only shaded where the set leaves them in view.
       if(!obj.parent){
         const group=new T.Group();
-        group.renderOrder=-1000000;obj.renderOrder=-1000000;
+        group.renderOrder=1000000;obj.renderOrder=1000000;
         group.add(obj);environment.add(group)
       }
+      mat.depthTest=true;
       obj.visible=true;
       return obj
     }
+    mat.depthTest=false;
     renderer.setRenderTarget(target);renderer.render(obj,postLens);
  }
  draw.dispose=()=>{obj.geometry.dispose();mat.dispose()};
@@ -521,9 +524,19 @@ const noFlare={gain:0,col:[1,1,1],pos:[.5,.5]};
 const sweepFallbackCol=[1,.9,.72],sweepFallbackPos=[.5,.38];
 const bokehArgs={screenTex:image.texture,sceneDepth:image.depthTexture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0};
 const gradeArgs={screenTex:image.texture,flares:blur.texture,flaresWide:blackTex,hud:HUD,sceneDepth:image.depthTexture,
- lampDisc:image.texture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0,studioWhite:0,mistGain:0,wideBloomGain:0,
+ lampDisc:image.texture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0,lensTaps:16,studioWhite:0,mistGain:0,wideBloomGain:0,
  flareGain:0,flarePos:sweepFallbackPos,flareCol:sweepFallbackCol,flareShape:flareShapeVec,breakLevel:0};
+// Performance mode draws the 3D scene on five sixths of the raster with lighter edge
+// smoothing. Light, effects and layout stay. The captions are composited later at full size.
+function fitQuality(){
+ if(isLite)return true;
+ const full=globalThis.StageQuality?.sample().full!==false,k=full?1:5/6;
+ const w=Math.round(W*k),h=Math.round(H*k);
+ if(image.width!==w){image.samples=Math.min(full?4:2,renderer.capabilities.maxSamples);image.setSize(w,h)}
+ return full
+}
 function renderStage(t,a,keyOnly){
+ const fullQuality=fitQuality();
  a=cameraInVenue(a,world.scene);
  const {yaw,elev,d,h,x,roll,y}=a;
  const tx=a.target?a.target[0]:0,ty=a.target?a.target[1]:y,tz=a.target?a.target[2]:0;
@@ -628,7 +641,7 @@ function renderStage(t,a,keyOnly){
  gradeArgs.wideBloomGain=useWideBloom?1:0;
  gradeArgs.lampDisc=lampPull?bloom.texture:image.texture;
  gradeArgs.aperture=ap;gradeArgs.focusDist=fDist;gradeArgs.bokehBoost=bBoost;
- gradeArgs.studioWhite=studioWhite;
+ gradeArgs.studioWhite=studioWhite;gradeArgs.lensTaps=(studioWhite?32:16)/(fullQuality?1:2);
  gradeArgs.mistGain=studioWhite||fxLevel===0?0:(fxLevel===2?1:.72);
  gradeArgs.flareGain=sweepGain;gradeArgs.flarePos=sweepPos;gradeArgs.flareCol=sweepCol;
  gradeArgs.breakLevel=cue?.dark??0;

@@ -630,7 +630,7 @@ LiveStages.add('celestia',k=>{
    X.rain.value=rain;goldLeaf.visible=rain>.004;
    shafts.visible=q.full&&state.open>.35&&state.eclipse<.98;
    halo.visible=star.visible=state.eclipse<.995;
-   X.mirrorOn.value=+q.mirror;X.fine.value=+q.full;
+   X.mirrorOn.value=+q.mirror;X.frame.value.set(image.width,image.height);X.fine.value=+q.full;
    const mode=[q.full,q.crystals].join();
    if(mode!==layout){
      layout=mode;

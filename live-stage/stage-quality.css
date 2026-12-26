@@ -10,7 +10,8 @@
 #qualityBox{width:min(440px,94vw);padding:0 18px 18px;color:var(--paper)}
 #qualityBox::backdrop{background:#0008}
 #qualityBox .heading{display:flex}
-#qualityBox p{font-size:13px;margin:10px 0 16px;min-height:3em}
+#qualityBox p{font-size:13px;margin:10px 0 16px}
+#qualityBox h3{margin:16px 0 8px;font-size:13px;font-weight:500;color:var(--paper)}
 .qualityCheck{display:flex;gap:10px;align-items:flex-start;padding:9px 0;margin:0;border-top:1px solid var(--line);cursor:pointer}
 .qualityCheck input{margin-top:4px;flex:none}
 .qualityCheck b{display:block;color:var(--paper);font-weight:500}

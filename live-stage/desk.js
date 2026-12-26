@@ -577,15 +577,15 @@ let lastTick=-1,lastPaused;
 // Keep phase across refresh rates. Reset after an idle/background gap,
 // never queue a burst of missed pictures or clear a pending input early.
 function makeFrameGate(hz){
- const period=1000/hz;
  let next=null;
  return ms=>{
+   const period=1000/hz();
    if(next!==null&&ms+.65<next)return false;
    next=(next===null||ms-next>=period?ms:next)+period;
    return true
  }
 }
-const programDue=makeFrameGate(60);
+const programDue=makeFrameGate(()=>globalThis.StageQuality?.state.fps||60);
 function scheduleStageLoop(){
  if(program60&&window.ObsSync?.requestProgramFrame?.(loop))return;
  requestAnimationFrame(loop)
@@ -598,6 +598,7 @@ function loop(stamp=performance.now()){
  if(typeof window.PerformerSource!=='undefined')window.PerformerSource.tick(now);
  if(stageOutput.holding()){scheduleStageLoop();return}
  if(!document.hidden&&(dirty||bus.run||bus.blackRun||layerBusy()||(!audio.paused||window.DeskMedia?.busy()||window.TalkCamera?.animating)&&(program60||now-lastTick>=1/32))){
+   if(program60&&globalThis.StageQuality?.busy(gl,now)){scheduleStageLoop();return}
    const urgent=program60&&(audio.paused!==lastPaused||monitors.ui||bus.run||bus.blackRun||layerMoving||thumbTime<0);
    if(program60){monitors.ui=false;if(view!=='pro')thumbTime=now}
    const previousPG=bus.pg,previousPV=bus.pv;
@@ -614,6 +615,7 @@ function loop(stamp=performance.now()){
    }catch(error){
      stageOutput.failed('render-failed',error);scheduleStageLoop();return
    }
+   if(program60)globalThis.StageQuality?.sent(gl,now);
    const renderMs=(nowSec()-now)*1000;
    dispatch.ms=renderMs;
    if(typeof window.ObsSync!=='undefined'){

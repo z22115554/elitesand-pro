@@ -15,7 +15,7 @@ vec3 mist(){return haze;}
 vec3 depthFog(vec3 rgb,float z,float y){return mix(rgb,mist()*.83,1.-exp(-max(0.,z-distanceTo+1.)*.045));}
 `;
 const flatV=`out vec2 uv;
-void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(uv*2.-1.,0,1);}`;
+void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(uv*2.-1.,1,1);}`;
 const waterF=`in vec2 uv;out vec4 frag;
 float ripples(vec2 v){
  float d=length(v); vec2 p=vec2(v.x*.73,v.y*2.7);
@@ -219,7 +219,7 @@ uniform vec2 planes,flarePos;
 uniform vec3 flareCol,flareShape;
 uniform float breakLevel;
 ${LiveLighting.flareGLSL}
-uniform float aperture,focusDist,bokehBoost,flareGain,studioWhite,mistGain,wideBloomGain;
+uniform float aperture,focusDist,bokehBoost,lensTaps,flareGain,studioWhite,mistGain,wideBloomGain;
 // Midtones pass through untouched. Above the knee the brightest channel is
 // compressed and the others follow it, which holds gel colours in the highlights.
 vec3 filmicShoulder(vec3 x){
@@ -260,7 +260,7 @@ vec3 defocus(vec3 original){
  vec3 sum=original;float weight=1.;
  const mat2 turn=mat2(-.737368879,.675490294,-.675490294,-.737368879);
  vec2 axis=vec2(1.,0.);
- int taps=studio?32:16;
+ int taps=int(lensTaps);
  for(int i=0;i<taps;i++){
    float r=sqrt((float(i)+.5)/float(taps));
    vec2 coord=uv+axis*stepUV*r;

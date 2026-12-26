@@ -46,7 +46,7 @@ test('damaged settings fall back and demo mode leaves the saved choice alone', (
   assert.equal(store.size, 0);
 });
 
-test('slow frames are reported only when they persist on a heavy stage', () => {
+test('slow frames are reported only when they persist, on every stage', () => {
   assert.equal(play(boot().Q, 60, 30), null);
   assert.equal(play(boot().Q, 50, 30), null, 'small dips are tolerated');
   assert.equal(play(boot().Q, 30, 4), null, 'the first seconds after a stage change do not count');
@@ -55,9 +55,57 @@ test('slow frames are reported only when they persist on a heavy stage', () => {
 
   const light = boot();
   light.context.track.world.scene = 'shore';
-  assert.equal(play(light.Q, 20, 30), null);
-  const saving = boot('{"mode":"performance"}');
-  assert.equal(play(saving.Q, 20, 30), null);
+  assert.equal(play(light.Q, 20, 30), 20);
+  light.context.track.world.scene = null;
+  assert.equal(play(light.Q, 20, 30, 60, 200), null, 'no stage, nothing to judge');
+});
+
+test('relief steps down from fine quality to performance to 30 fps, then stops asking', () => {
+  const { Q, store } = boot();
+  assert.equal(Q.state.fps, 60);
+  assert.equal(Q.relief(), 'performance');
+  Q.set({ mode: 'performance' });
+  assert.equal(Q.relief(), 'rate');
+  assert.equal(play(Q, 30, 30), 30, 'a stage that is still slow is reported again');
+  Q.set({ fps: 30 });
+  assert.equal(Q.relief(), null);
+  assert.equal(play(Q, 10, 30, 30, 200), null, 'nothing left to offer');
+  Q.set({ mode: 'full' });
+  assert.equal(play(Q, 30, 30, 30, 300), null, '30 fps is the target now');
+  assert.equal(play(Q, 15, 30, 30, 400), 15);
+  assert.equal(boot(store.get('livepv.stage.quality.1')).Q.state.fps, 30);
+  assert.equal(boot('{"fps":24}').Q.state.fps, 60);
+});
+
+// Fences finish only when the test says so.
+function fakeGL() {
+  return {
+    SYNC_STATUS: 1, SIGNALED: 2, SYNC_GPU_COMMANDS_COMPLETE: 3, lost: false, live: new Set(),
+    isContextLost() { return this.lost; }, flush() {},
+    fenceSync() { const s = { done: false }; this.live.add(s); return s; },
+    getSyncParameter(s) { return s.done ? 2 : 0; },
+    deleteSync(s) { this.live.delete(s); }
+  };
+}
+
+test('pictures never queue more than two deep on a saturated graphics card', () => {
+  const { Q } = boot();
+  const gl = fakeGL();
+  for (let i = 0; i < 2; i++) {
+    assert.equal(Q.busy(gl, 1), false);
+    Q.sent(gl, 1);
+  }
+  assert.equal(Q.busy(gl, 1.1), true);
+  [...gl.live][0].done = true;
+  assert.equal(Q.busy(gl, 1.2), false, 'one finished picture makes room');
+  assert.equal(gl.live.size, 1);
+  Q.sent(gl, 1.2);
+  assert.equal(Q.busy(gl, 1.3), true);
+  assert.equal(Q.busy(gl, 2.3), false, 'a driver that stopped answering cannot freeze the show');
+  assert.equal(gl.live.size, 0, 'fences are released');
+  Q.sent(gl, 3);
+  gl.lost = true;
+  assert.equal(Q.busy(gl, 3), false);
 });
 
 test('a report is followed by a quiet period', () => {
@@ -80,8 +128,9 @@ test('quality wording is translated in every language', () => {
     vm.runInNewContext(read(file), { window: { StageLocale: { add: t => Object.assign(rows, t) } } });
   const ui = read('stage-quality-ui.js');
   const phrases = [...ui.matchAll(/'([^'\n]*[\u3400-\u9fff][^'\n]*)'/g)].map(m => m[1])
-    .filter(s => !/^(?:「|」|）|畫面跟不上| FPS)/.test(s)); // assembled sentences are listed below
-  phrases.push('畫面跟不上，目前約 {0} FPS（目標 {1}）。切換高效能可減輕顯示卡負擔。',
+    .filter(s => !/^(?:「|」|）|畫面跟不上|畫面還是跟不上| FPS)/.test(s)); // assembled sentences are listed below
+  phrases.push('畫面跟不上，目前約 {0} FPS（目標 {1}）。可以切換高效能，或把幀率降到 30 FPS。',
+    '畫面還是跟不上，目前約 {0} FPS（目標 {1}）。把幀率降到 30 FPS 可再減輕負擔。',
     '「星穹歌劇院」是最精緻的舞台，比其他舞台更吃顯示卡。開播前先播一段副歌，不順就用高效能模式。');
   assert.ok(phrases.length > 15);
   for (const phrase of phrases) assert.equal(rows[phrase]?.length, 4, phrase);

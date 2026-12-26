@@ -94,7 +94,7 @@ function dispatchTick(t){
  else {bus.pg=once.i;bus.pv=planNext(t);bus.autoKey=0;bus.level=0}
 }
 function countProgramFrame(now){
- globalThis.StageQualityUI?.frame(now,!audio.paused&&!document.hidden,program60?60:30);
+ globalThis.StageQualityUI?.frame(now,!audio.paused&&!document.hidden,program60?globalThis.StageQuality?.state.fps||60:30);
  if(!audio.paused){
    if(dispatch.last&&now-dispatch.last>.058)dispatch.late++;
    dispatch.last=now;
