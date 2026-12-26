@@ -190,19 +190,23 @@ window.ArenaLD=(()=>{
    // the lens, footprint, light on the singer and shafts stay co-axial.
    if(!protectedLook&&mode!=='off'&&mode!=='rest'&&mode!=='isolate'&&!patch.sweep){
      if(c.sec==='verse'||c.sec==='interlude'||c.sec==='solo'||c.sec==='rap'){
-       const orig=c.choreo.aim;
-       const openness=.52-.46*Math.cos(2*Math.PI*cycle);
        const relay=mode==='relay'||mode==='echo';
        const scale=relay?1:.56;
-       c.choreo.aim=(out,pivot,base,floor)=>{
-         orig(out,pivot,base,floor);
-         const side=Math.sign(pivot.x),width=Math.abs(pivot.x);
-         const x=side*(floor?.98+width*.53+2.5*openness:1.32+width*(.43+.46*openness));
-         out.x+=(x-out.x)*scale;
-         out.z+=((floor?-.86:1.2)+.68*Math.sin(cycle*2*Math.PI)-out.z)*scale;
-         if(floor)out.y+=(5.45-out.y)*scale;
-         return out
+       // Heads waiting their turn hold the same rake, half open.
+       const rake=(orig,at)=>{
+         const openness=.52-.46*Math.cos(2*Math.PI*at);
+         return (out,pivot,base,floor)=>{
+           orig(out,pivot,base,floor);
+           const side=Math.sign(pivot.x),width=Math.abs(pivot.x);
+           const x=side*(floor?.98+width*.53+2.5*openness:1.32+width*(.43+.46*openness));
+           out.x+=(x-out.x)*scale;
+           out.z+=((floor?-.86:1.2)+.68*Math.sin(at*2*Math.PI)-out.z)*scale;
+           if(floor)out.y+=(5.45-out.y)*scale;
+           return out
+         }
        };
+       c.choreo.aim=rake(c.choreo.aim,cycle);
+       if(c.choreo.anchor)c.choreo.anchor.aim=rake(c.choreo.anchor.aim,.5);
        const hazeTrim=c.hazeTrim??1;
        c.haze+=hazeTrim*(relay?.88:.51)*(.68+.32*wave);
        if(c.deep&&section){

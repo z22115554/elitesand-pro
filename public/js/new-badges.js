@@ -19,6 +19,7 @@
   'use strict';
 
   const FEATURES = {
+    'vocal-tune': '2026-12-26', // 人聲混音的即時修音（關閉／輕修／重修）
     'live-stage': '2026-12-22',
     'template-dewdrop': '2026-12-24', // 歌詞模板「露珠匯流」
     'template-beatblocks': '2026-12-24', // 歌詞模板「撞拍積木」
@@ -165,6 +166,10 @@
       if (more) doors.push(more);
     }
     for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+      if (node.tagName === 'DIALOG') {
+        const opener = openerOf(node);
+        return opener ? [...doors, opener, ...doorsFor(opener)] : doors;
+      }
       // 收合區塊 <details>：摘要列
       if (node.tagName === 'DETAILS') {
         const summary = node.querySelector(':scope > summary');
@@ -207,6 +212,9 @@
     return doors;
   }
 
+  // 獨立視窗（例如人聲混音）：門是用 aria-controls 指到它的那顆按鈕
+  const openerOf = (dialog) => dialog.id && document.querySelector(`[aria-haspopup="dialog"][aria-controls="${dialog.id}"]`);
+
   const visibleBadge = (node) => [...node.querySelectorAll('.new-badge:not(.new-badge--door), .nav-new-badge')]
     .some((badge) => !badge.hidden && badge.getClientRects().length > 0);
 
@@ -219,6 +227,10 @@
   // 其他原因（依模板／平台／季節的條件隱藏）一律不可達。
   function hiddenByDoor(node) {
     const parent = node.parentElement;
+    if (node.tagName === 'DIALOG') {
+      const opener = openerOf(node);
+      return !!opener && reachable(opener);
+    }
     // 收合的 <details> 內容不會有 display:none，這裡處理的是 CSS 把內容區整塊藏起來的情況（例如 .oslim-intent-body）
     if (parent && parent.tagName === 'DETAILS' && !parent.open) return true;
     if (node.classList.contains('view')) return !!node.dataset.view && !node.hidden && !!document.querySelector(`.nav-item[data-nav="${node.dataset.view}"]`);
@@ -253,7 +265,9 @@
         // 已經選著的分頁：它的內容就攤在底下，裡面的 NEW（或更深一層的門）自己會顯示，分頁不再掛
         if (door.getAttribute('aria-selected') === 'true' || door.classList.contains('oslim-tab') && door.classList.contains('is-active')) return;
         // 門本身已經看得到自己的 NEW（例如摘要列就是另一個新功能）就不再疊一個
-        if (door.matches('[data-new-feature]') || visibleBadge(door)) return;
+        // （開啟視窗的按鈕例外：自己的 NEW 看過以後，視窗裡又有新功能時仍要提示）
+        const seenOpener = door.matches('[aria-haspopup="dialog"]') && !active(door.dataset.newFeature);
+        if ((door.matches('[data-new-feature]') && !seenOpener) || visibleBadge(door)) return;
         marked.add(door);
         const badge = document.createElement('span');
         badge.className = 'new-badge new-badge--door';

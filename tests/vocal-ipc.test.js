@@ -684,12 +684,12 @@ test('closing the panel during an exclusive start invalidates the in-flight resp
 
 const skipNative = process.platform !== 'win32' || !fs.existsSync(path.join(__dirname, '../native/audio-engine/bin/elitesand-vocal-engine.exe'));
 
-async function simulatedVoice(t, speed = 1) {
+async function simulatedVoice(t, speed = 1, source = 'voice') {
   const { VocalEngineClient } = require('../native/audio-engine/client/vocal-engine-client');
   const host = createVocalHost({
     shellRoot: path.join(__dirname, '..'), channel: 'qa' + process.pid,
     createClient: options => new VocalEngineClient({ ...options,
-      args: ['--backend', 'sim', '--sim-source', 'voice', '--sim-speed', String(speed), ...options.args] }),
+      args: ['--backend', 'sim', '--sim-source', source, '--sim-speed', String(speed), ...options.args] }),
   });
   t.after(() => host.close());
   async function call(cmd, args) {
@@ -749,6 +749,46 @@ test('native voice preview loops and changes tone after releasing the simulated 
   assert.equal((await call('status')).previewTake,false);
 });
 
+test('native pitch correction follows the song sent by the panel module, and stops with it', {skip:skipNative}, async t => {
+  // 225 Hz is 39 cents above A3, the only note of this melody.
+  const {call,host} = await simulatedVoice(t, 1, 'tone:225');
+  const {create} = require('../public/js/vocal-tune');
+  const seconds = () => performance.now() / 1000, begin = seconds();
+  const player = {valid:true,playing:true,track:{id:'song'},playbackRate:1,pitchShift:0,
+    get audioContext() { return {currentTime:seconds()}; },
+    get effectiveContextTime() { return seconds(); },
+    get sourceTime() { return player.playing ? 30 + seconds() - begin : 30; }};
+  const contour = Array.from({length:6000},(_,i)=>[i*.02,57]);
+  const tune = create({invoke:host.invoke,snapshot:()=>player,subscribe:()=>()=>{},
+    load:async()=>({status:'ready',guide:{contourSeconds:.02,tuning:0,contour}}),storage:{getItem:()=>'heavy',setItem(){}}});
+  t.after(() => tune.setLive(false));
+  async function until(check) {
+    const end = performance.now() + 6000;
+    let last;
+    while (performance.now() < end) {
+      last = (await call('status')).tune;
+      tune.observe(last);
+      if (check(last)) return last;
+      await new Promise(done => setTimeout(done,60));
+    }
+    assert.fail(JSON.stringify(last) + ' never met ' + check);
+  }
+  await tune.arm();
+  await call('start');
+  tune.setLive(true);
+  const on = await until(s => s.following && Math.abs(s.cents + 39) < 4);
+  assert.deepEqual([on.mode,on.melody,Math.round(on.latencyMs)],['heavy',1,35]);
+  // Four semitones up: the same voice is now too far from the melody to touch.
+  player.pitchShift = 4;
+  await until(s => !s.following && Math.abs(s.cents) < 1);
+  player.pitchShift = 0;
+  await until(s => s.following);
+  player.playing = false;
+  await until(s => !s.following && Math.abs(s.cents) < 1);
+  tune.setMode('off');
+  await until(s => s.mode === 'off' && s.latencyMs === 0);
+});
+
 test('native voice/monitor smoke uses only the simulated backend', {skip:skipNative}, async t => {
   const {call,host,outputs} = await simulatedVoice(t);
   const lib = require('../public/js/vocal-library');
@@ -800,6 +840,41 @@ test('native voice/monitor smoke uses only the simulated backend', {skip:skipNat
   await call('stop_monitor');
   await call('bridge_disarm');
   await call('shutdown');
+});
+
+test('pitch correction validates its input, and its clock never waits behind a slow command', async () => {
+  const { host, instances } = fixture();
+  assert.equal((await host.invoke('tune_clock',{melody:0,position:0,rate:1,key:0,playing:false})).error.code,'not_running');
+  await host.invoke('open');
+  const [client] = instances;
+  const clock = {melody:1,position:12.5,rate:1,key:-2,playing:true};
+  const melody = {melody:1,runs:[0,40,6000],first:true,last:true};
+  for (const [cmd,args] of [
+    ['set_tune',{}],['set_tune',{mode:'max'}],['set_tune',{mode:'light',cmd:'start'}],
+    ['tune_melody',{...melody,melody:0}],['tune_melody',{...melody,runs:[0,40]}],['tune_melody',{...melody,runs:[0,40,NaN]}],
+    ['tune_melody',{...melody,runs:Array(2703).fill(1)}],['tune_melody',{...melody,runs:new Array(3)}],['tune_melody',{melody:1,runs:[]}],
+    ['tune_clock',{...clock,position:Infinity}],['tune_clock',{...clock,rate:0}],['tune_clock',{...clock,key:25}],
+    ['tune_clock',{...clock,melody:1.5}],['tune_clock',{...clock,playing:1}],['tune_clock',{melody:0}],
+  ]) assert.equal((await host.invoke(cmd,args)).error.code,'bad_request',cmd+' '+JSON.stringify(args));
+  assert.deepEqual(client.calls,[]);
+  assert.ok((await host.invoke('set_tune',{mode:'heavy'})).ok);
+  assert.ok((await host.invoke('tune_melody',melody)).ok);
+
+  let release;
+  const request = client.request;
+  client.request = function(cmd,args) {
+    return cmd === 'set_input_gain' ? new Promise(done => { release = done; }) : request.call(this,cmd,args);
+  };
+  const slow = host.invoke('set_input_gain',{db:0});
+  assert.ok((await host.invoke('tune_clock',clock)).ok);
+  assert.deepEqual(client.calls.at(-1),['tune_clock',clock]);
+  release({});
+  assert.ok((await slow).ok);
+
+  // A stalled engine cannot collect an unlimited number of positions.
+  client.request = () => new Promise(() => {});
+  for (let i=0;i<4;i++) void host.invoke('tune_clock',clock);
+  assert.equal((await host.invoke('tune_clock',clock)).error.code,'busy');
 });
 
 test('vocal dialogs are parsed before the production panel bundle can run', () => {

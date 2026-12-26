@@ -951,7 +951,7 @@
             <details class="live-side-section" data-prep-panel="audio">
               <summary data-i18n="home.tab.audio">音訊</summary>
               <div id="vocal-live" data-i18n-skip class="vx-row" hidden>
-                <button hidden id="vocal-open" class="btn btn-sm" type="button" data-new-feature="vocal-desk">人聲混音</button>
+                <button hidden id="vocal-open" class="btn btn-sm" type="button" aria-haspopup="dialog" aria-controls="vocal-desk" data-new-feature="vocal-desk">人聲混音</button>
                 <label id="vx-quick-label" class="vx-pick" hidden>
                   <span data-i18n="vocal.ui.voice">人聲</span>
                   <select id="vx-quick-role" aria-label="快速切換人聲" data-i18n-aria-label="vocal.ui.quickRole">
@@ -5567,6 +5567,17 @@
           </select>
         </div>
       </div>
+      <div id="vx-tune" role="group" aria-labelledby="vx-tune-title" data-new-feature="vocal-tune">
+        <span data-new-badge-slot><span id="vx-tune-title" data-i18n="vocal.ui.tune">修音</span></span>
+        <div class="vx-tabs">
+          <button type="button" data-tune="off" aria-pressed="true" data-i18n="vocal.ui.tuneOff">關閉</button>
+          <button type="button" data-tune="light" aria-pressed="false" data-i18n="vocal.ui.tuneLight">輕修</button>
+          <button type="button" data-tune="heavy" aria-pressed="false" data-i18n="vocal.ui.tuneHeavy">重修</button>
+        </div>
+        <span class="sub" id="vx-tune-note" role="status"></span>
+        <button type="button" class="btn btn-sm" id="vx-tune-go" hidden></button>
+        <p class="sub" id="vx-tune-delay" hidden></p>
+      </div>
       <div class="vx-grid">
         <section class="vx-bank" aria-label="音色" data-i18n-aria-label="vocal.ui.tone">
           <h3 data-i18n="vocal.ui.stock">內建音色</h3>
@@ -5906,6 +5917,7 @@
   <script src="/js/vocal-analysis.js"></script>
   <script src="/js/vocal-recovery.js"></script>
   <script src="/js/vocal-preflight.js"></script>
+  <script src="/js/vocal-tune.js"></script>
   <script src="/js/vocal-desk.js"></script>
   <script src="/js/player-mode-switch.js"></script>
   <script src="/js/player-mode-motion.js"></script>

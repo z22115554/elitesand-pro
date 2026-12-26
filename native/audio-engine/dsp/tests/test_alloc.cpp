@@ -5,6 +5,7 @@
 #include "active_specs.h"
 #include "chain.h"
 #include "signals.h"
+#include "tuner.h"
 
 #include <algorithm>
 #include <atomic>
@@ -143,6 +144,38 @@ int main() {
                 std::printf("%-14s fs=%-6.0f ch=%d 區塊 %4d 個：禁止區內配置／釋放 %ld 次\n", p.name.c_str(), fs, nch, blocks, v);
                 if (v != 0) ++failures;
             }
+    for (double fs : {44100.0, 48000.0, 192000.0}) {
+        Tuner t;
+        t.prepare(fs);
+        std::vector<float> sig = synthSinging(fs, 4.0, 3);
+        auto first = std::make_unique<TuneMelody>(), second = std::make_unique<TuneMelody>();
+        first->id = second->id = 1;
+        first->cents.assign(400, 5700);
+        second->cents.assign(400, 6000);
+        t.setMelody(std::move(first));
+        g_forbid = true;
+        for (std::size_t off = 0, b = 0; off < sig.size(); off += 480, ++b) {
+            if (b == 5) t.setMode(TuneMode::Light);
+            if (b == 100) t.setMode(TuneMode::Heavy);
+            if (b == 150) t.reset();
+            if (b == 180) t.setMode(TuneMode::Off);
+            if (b == 250) t.setMode(TuneMode::Light);
+            if (b == 120) {
+                g_forbid = false;
+                t.setMelody(std::move(second));
+                g_forbid = true;
+            }
+            TuneSong song;
+            song.active = true;
+            song.melodyId = 1;
+            song.position = off / fs;
+            t.process(sig.data() + off, static_cast<int>(std::min<std::size_t>(480, sig.size() - off)), song);
+        }
+        g_forbid = false;
+        const long v = g_violations.exchange(0);
+        std::printf("即時修音 fs=%-6.0f：禁止區內配置／釋放 %ld 次\n", fs, v);
+        if (v != 0) ++failures;
+    }
     std::printf("%s\n", failures ? "失敗" : "通過：process／reset／參數交接／讀音量表都沒有配置記憶體");
     return failures ? 1 : 0;
 }

@@ -55,7 +55,43 @@ static int backingClock() {
   return 0;
 }
 
+// 修音讓人聲晚 35 ms，伴奏必須晚同樣的時間。讓伴奏剛好是人聲的反相：對齊時兩者相消，差一個樣本都聽得到。
+static int backingFollowsVoiceLatency() {
+  auto live = std::make_unique<es::engine::VocalEngine>();
+  auto mix = std::make_unique<SingAlong>();
+  std::string error;
+  CHECK(live->configureDuplexProgram({48000,1,144},{48000,2,144}));
+  CHECK(mix->prepareLive(*live,error));
+  mix->setBackingGains(.1f,1.f);
+  live->setGateFlag(es::engine::kGateSafety,false);
+  SingAlong::Stereo mic{}, music{}, out{};
+  SingAlong::ProgramBlock program{};
+  std::uint32_t seed=1;
+  float worst=0, voice=0;
+  const double before=live->processingLatencyMs();
+  for (int n=0;n<1200;++n) {
+    for (int i=0;i<144;++i) {
+      seed=seed*1664525u+1013904223u;
+      const float v=.1f*(static_cast<float>(seed>>8)/8388608.f-1.f);
+      mic[2*i]=mic[2*i+1]=v;
+      music[2*i]=music[2*i+1]=-v;
+      voice=std::max(voice,std::abs(v));
+    }
+    if (n==300) live->tuner().setMode(es::dsp::TuneMode::Light);
+    if (n==800) live->tuner().setMode(es::dsp::TuneMode::Off);
+    CHECK(mix->monitor(mic.data(),music.data(),out.data(),n) && mix->nextProgram(program));
+    // 開關當下會淡出淡入，只檢查穩定之後
+    const bool steady=(n>40 && n<300) || (n>400 && n<800) || n>840;
+    if (steady) for (float x:program.samples) worst=std::max(worst,std::abs(x));
+    if (n==700) CHECK(std::abs(live->processingLatencyMs()-before-35.0)<.01);
+  }
+  CHECK(voice>.09f && worst<1e-5f);
+  CHECK(std::abs(live->processingLatencyMs()-before)<.01);
+  return 0;
+}
+
 int main() {
+  CHECK(backingFollowsVoiceLatency()==0);
   CHECK(backingClock()==0);
   auto mix = std::make_unique<SingAlong>();
   SingAlong::Stereo mic{}, music{}, out{};

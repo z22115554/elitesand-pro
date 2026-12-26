@@ -110,6 +110,10 @@ void VocalEngine::prepare(const StreamFormat& in, const StreamFormat& out, bool 
   chain_.prepare(spec);
   fx_.prepare(spec);
   finalLimiter_.prepare(spec);
+  if (settings_.role == EngineRole::program) {
+    tuner_.prepare(out_.sampleRate);
+    if (duplex_) backing_.prepare(out_.sampleRate, FxHost::kMaxLatencyFrames + static_cast<int>(0.05 * out_.sampleRate));
+  }
   monDryBuf_.assign(static_cast<std::size_t>(maxBlock_) * 2, 0.0f);
   monWetBuf_.assign(static_cast<std::size_t>(maxBlock_) * 2, 0.0f);
   for (int c = 0; c < 2; ++c) {
@@ -142,6 +146,11 @@ void VocalEngine::arm() noexcept {
   chain_.reset();
   fx_.reset();
   finalLimiter_.reset();
+  if (settings_.role == EngineRole::program) {
+    tuner_.reset();
+    backing_.reset();
+  }
+  blockTime_ = -1.0;
   monDryG_.snapTo(0.0f);
   monProcG_.snapTo(0.0f);
   monWetG_.snapTo(0.0f);
@@ -207,7 +216,7 @@ double VocalEngine::processingLatencyMs() const noexcept {
   const double ringMs = duplex_ ? 0.0 :
       ((fill > 0 ? fill : targetFillFrames()) - 0.5 * inPeriodFrames_) * 1000.0 / in_.sampleRate;
   const double chainMs =
-      (chain_.latencyFrames() + fx_.latencyFrames() + finalLimiterLatencyFrames()) * 1000.0 / out_.sampleRate;
+      (chain_.latencyFrames() + tuner_.latencyFrames() + fx_.latencyFrames() + finalLimiterLatencyFrames()) * 1000.0 / out_.sampleRate;
   return ringMs + chainMs;
 }
 
@@ -322,7 +331,8 @@ bool VocalEngine::onDuplex(const float* in, std::uint32_t inChannels, float* out
     flow_ = Flow::running;
   }
   for (std::uint32_t i = 0; i < frames; ++i) captureMono_[i] *= resume_.next();
-  renderBlock(captureMono_.data(), out, static_cast<int>(frames), static_cast<int>(outChannels), flags, stereoMusic);
+  renderBlock(captureMono_.data(), out, static_cast<int>(frames), static_cast<int>(outChannels), flags,
+              frames / in_.sampleRate, stereoMusic);
   health_.playbackFrames.fetch_add(frames, std::memory_order_relaxed);
   health_.playbackCallbacks.fetch_add(1, std::memory_order_release);
   health_.playbackTimer.record(elapsedUs(t0), 1.0e6 * frames / out_.sampleRate);
@@ -347,6 +357,7 @@ void VocalEngine::playbackBlock(float* out, int n, int outCh) noexcept {
   double fill = static_cast<double>(ring_.available()) + (direct ? 0.0 : resampler_.bufferedAhead()) +
                 sinceCap * in_.sampleRate;
   bool produced = false;
+  const double age = std::max(0.0, fill) / in_.sampleRate;
   if (hardStop && flushedAfterFade_) {
     ring_.clear();  // 故障／停止後不累積舊資料
   } else if (flow_ == Flow::priming) {
@@ -454,10 +465,28 @@ void VocalEngine::playbackBlock(float* out, int n, int outCh) noexcept {
   if (!produced) std::fill(mono, mono + n, 0.0f);
   health_.fillFrames.store(fill, std::memory_order_relaxed);
   health_.targetFrames.store(target, std::memory_order_relaxed);
-  renderBlock(mono, out, n, outCh, flags);
+  renderBlock(mono, out, n, outCh, flags, age);
 }
 
-void VocalEngine::renderBlock(const float* mono, float* out, int n, int outCh, std::uint32_t flags, const float* stereoMusic) noexcept {
+// 這個區塊對應到歌曲的哪裡。回呼的時間會抖動，所以以樣本數推進、只慢慢修正；差太多才直接對齊。
+dsp::TuneSong VocalEngine::songAt(double age, int n) noexcept {
+  songClockMail_.read(songClock_);
+  const double t = now(), measured = t - age;
+  if (blockTime_ < 0.0 || std::fabs(measured - blockTime_) > 0.050) blockTime_ = measured;
+  else blockTime_ += 0.05 * (measured - blockTime_);
+  dsp::TuneSong s;
+  s.melodyId = songClock_.melodyId;
+  s.rate = songClock_.rate;
+  s.key = songClock_.key;
+  s.position = songClock_.position + (blockTime_ - songClock_.at) * songClock_.rate;
+  // 介面關閉、當掉或換頁後不會再更新：超過 1.5 秒就停止修音，不可以拿舊位置繼續修
+  s.active = songClock_.playing && songClock_.melodyId != 0 && t - songClock_.at < 1.5;
+  blockTime_ += n / out_.sampleRate;
+  return s;
+}
+
+void VocalEngine::renderBlock(const float* mono, float* out, int n, int outCh, std::uint32_t flags, double age,
+                              const float* stereoMusic) noexcept {
   const bool hardStop = (flags & (kGateFault | kGateStopping)) != 0;
   // 2) 單聲道 → 處理鏈聲道
   for (int c = 0; c < chainCh_; ++c) std::memcpy(planarPtrs_[c], mono, sizeof(float) * static_cast<std::size_t>(n));
@@ -465,12 +494,22 @@ void VocalEngine::renderBlock(const float* mono, float* out, int n, int outCh, s
   // 3) 前級 → 效果鏈（可旁通）→ program：安全限幅器（不可旁通）／monitor：三路混音＋硬上限 → 靜音閘
   chain_.process(planarPtrs_, chainCh_, n);
   if (settings_.role == EngineRole::program) {
+    // 修音放在效果之前（殘響、延遲不該被拿去偵測音高）；前級只有增益，左右聲道相同
+    // 已靜音時不把聲音放進修音的延遲裡，否則解除靜音會漏出按下之前 35 ms 的內容
+    if ((flags & kGateUser) && gateClosed() && tuner_.latencyFrames() > 0)
+      std::memset(planarPtrs_[0], 0, sizeof(float) * static_cast<std::size_t>(n));
+    tuner_.setHold(fx_.chainBypassed());
+    tuner_.process(planarPtrs_[0], n, songAt(age, n));
+    if (chainCh_ == 2) std::memcpy(planarPtrs_[1], planarPtrs_[0], sizeof(float) * static_cast<std::size_t>(n));
     fx_.process(planarPtrs_, chainCh_, n, nullptr);
     // Already post-fader: leave music out of vocal FX, but limit and gate the sum.
     if (stereoMusic && !hardStop) {
-      for (int i = 0; i < n; ++i)
-        for (int c = 0; c < chainCh_; ++c)
-          planarPtrs_[c][i] += sanitize(stereoMusic[2*i+c]);
+      backing_.setDelay(tuner_.latencyFrames() + fx_.latencyFrames());
+      for (int i = 0; i < n; ++i) {
+        float bed[2];
+        backing_.next(sanitize(stereoMusic[2*i]), sanitize(stereoMusic[2*i+1]), bed);
+        for (int c = 0; c < chainCh_; ++c) planarPtrs_[c][i] += bed[c];
+      }
     }
     finalLimiter_.process(planarPtrs_, chainCh_, n);
   } else {
@@ -523,6 +562,10 @@ void VocalEngine::renderBlock(const float* mono, float* out, int n, int outCh, s
     chain_.reset();
     if (settings_.role != EngineRole::monitor || !monitorFxIdle()) fx_.reset();
     finalLimiter_.reset();
+    if (settings_.role == EngineRole::program) {
+      tuner_.reset();
+      backing_.reset();
+    }
     resampler_.reset();
     ring_.clear();
     drift_.rebase();

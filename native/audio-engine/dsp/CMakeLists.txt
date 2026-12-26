@@ -62,6 +62,7 @@ add_library(es_dsp STATIC
   json.cpp
   preset.cpp
   chain.cpp
+  tuner.cpp
 )
 target_include_directories(es_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(es_dsp PUBLIC cxx_std_17)
@@ -102,6 +103,7 @@ if(BUILD_TESTING)
     tests/test_denoiser.cpp
     tests/test_preset.cpp
     tests/test_new_effects.cpp
+    tests/test_tuner.cpp
   )
   target_link_libraries(es-dsp-tests PRIVATE es_dsp_tools)
   target_compile_options(es-dsp-tests PRIVATE ${ES_DSP_WARNINGS})

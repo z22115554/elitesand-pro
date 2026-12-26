@@ -183,6 +183,7 @@
   });
   function paintScene() {
     const s=scenes.snapshot();
+    paintTune();
     const label=s.role==='talk'?vx('scene.talk','講話'):s.role==='sing'?vx('scene.singing','演唱'):vx('scene.global','全域');
     el('auto').checked=s.auto;
     el('role').hidden=!s.auto;
@@ -450,6 +451,63 @@
     return reply.result;
   }
   const recovery = window.VocalRecovery.create(call);
+  // Pitch correction keeps its own small state: it follows the player, not the
+  // mixer's edits, and must keep running while this dialog is busy or closed.
+  const tune = window.VocalTune.create({
+    invoke:(cmd,args)=>host.invoke(cmd,args),
+    snapshot:()=>window.AppShared?.getPracticePlaybackSnapshot?.(),
+    subscribe:fn=>window.AppShared?.subscribePracticePlayback?.(fn),
+    async load(id) {
+      const res=await PinAuth.fetchWithPin('/api/practice/guides/'+encodeURIComponent(id));
+      const body=await res.json().catch(()=>({}));
+      if (!res.ok) throw Object.assign(Error(body.error || 'HTTP '+res.status),{code:body.code});
+      return body;
+    },
+    prepare:id=>window.PracticePrep.prepare(id),
+    talking:()=>scenes.snapshot().role==='talk',
+    // Backing buffered between the player and the exclusive headphones.
+    lag:()=>exclusive?.live?.085:0,
+    changed:()=>paintTune()
+  });
+  const tuneButtons=[...desk.querySelectorAll('[data-tune]')];
+  for (const b of tuneButtons) b.onclick=()=>tune.setMode(b.dataset.tune);
+  function tuneNote(s) {
+    if (s.mode==='off') return vx('tune.off','只修送給觀眾的歌聲，耳機裡仍是原音。');
+    if (!s.supported) return vx('tune.old','請更新人聲引擎後再使用修音。');
+    if (!s.live) return vx('tune.idle','啟動引擎後生效。');
+    if (!s.track) return vx('tune.noSong','播放歌曲後，會跟著它的旋律修音。');
+    switch (s.phase) {
+      case 'busy': return vx('tune.busy','正在分析這首歌的旋律… {progress}%',{progress:s.progress});
+      case 'missing': return vx('tune.missing','這首歌還沒有旋律，不會修音。');
+      case 'stale': return vx('tune.stale','歌詞改過，請重新建立旋律。');
+      case 'vocals': return vx('tune.vocals','要先製作 AI 伴奏，才能取得這首歌的旋律。');
+      case 'failed': return vx('tune.failed','旋律沒有建立成功，請到練唱頁查看原因。');
+      case 'error': return vx('tune.error','讀取旋律失敗，稍後會自動再試。');
+      case 'empty': return vx('tune.empty','這首歌分析不到清楚的旋律，不會修音。');
+      case 'ready': return s.talking?vx('tune.talk','講話中，暫不修音。')
+        :s.playing?vx('tune.on','正在跟著這首歌的旋律修音。'):vx('tune.ready','旋律已備妥，播放後開始修音。');
+      default: return vx('tune.loading','正在讀取這首歌的旋律…');
+    }
+  }
+  function paintTune() {
+    const s=tune.state(), text=(node,value)=>{ if (node.textContent!==value) node.textContent=value; };
+    for (const b of tuneButtons) b.setAttribute('aria-pressed',String(b.dataset.tune===s.mode));
+    text(el('tune-note'),tuneNote(s));
+    const on=s.live && s.supported && s.mode!=='off';
+    const go=el('tune-go'), build=['missing','stale'].includes(s.phase);
+    go.hidden=!on || !(build || ['vocals','failed'].includes(s.phase));
+    go.dataset.action=build?'build':'practice';
+    text(go,build?vx('tune.build','建立旋律'):vx('tune.practice','前往練唱'));
+    const ms=Math.round(s.latencyMs), delay=el('tune-delay');
+    delay.hidden=!on || !(ms>0);
+    if (!delay.hidden) text(delay,exclusive?vx('tune.together','歌聲和伴奏會一起晚 {ms} 毫秒送出，不用另外調整。',{ms})
+      :vx('tune.delay','歌聲會晚 {ms} 毫秒送出。伴奏若由 OBS 另外擷取，請把那個來源的同步偏移加 {ms} 毫秒。',{ms}));
+  }
+  el('tune-go').onclick=()=>{
+    if (el('tune-go').dataset.action==='build') return void tune.build();
+    desk.close();
+    document.querySelector('.nav-item[data-nav="practice"]')?.click();
+  };
   function recoveryStatus() { return guideRecovery(recovery.status()); }
   async function retryRecovery(action) {
     if (!recovery.kind || busy) return;
@@ -942,6 +1000,7 @@
         throw Error(vx('mix.rescan','音訊裝置已變更，請重新掃描。'));
       await call('select_devices',{input});
       await sendProfile(live);
+      await tune.arm();
       await call('select_exclusive',{output,dry:route.dry/100});
       check();
       await window.ExclusiveMusic.start(send,fault);
@@ -951,6 +1010,7 @@
       if (!status.exclusive?.active) throw Object.assign(Error(vx('mix.fallback','裝置無法啟動獨佔監聽，請使用一般監聽。')),{code:'device_error'});
       recovery.reset();
       running = route.live = true;
+      tune.setLive(true);
       recordLaunch();
       guideStart(true);
       render();
@@ -972,6 +1032,7 @@
     ++session;
     clearTimeout(timer);
     running = dry = armed = listening = linked = preview = temporary = scanned = released = false;
+    tune.setLive(false);
     if (held || draft || audition) {forgetDraft();render();}
     ++take;
     analysis.reset();
@@ -1009,6 +1070,7 @@
         const reading=take;
         const status = await read('status');
         if (epoch !== session || busy) return;
+        if (!temporary) tune.observe(status.tune);
         const prior = recoveryStatus();
         if (released && status.state==='stopped') state('released');
         const broken = !released && (status.state !== 'running' || status.gate?.fault);
@@ -1149,10 +1211,12 @@
       await call('select_devices',{input:el('mic').value});
       if (forTake) await call('bridge_disarm');
       await sendProfile(live);
+      if (!forTake) await tune.arm();
       await call('start');
       recovery.reset();
       running = true;
       temporary = forTake;
+      tune.setLive(!forTake);
       if (!forTake) { recordLaunch(); guideStart(false); }
       state(forTake ? 'previewing' : 'wait');
       notice(forTake ? vx('mix.autoStop','試聽結束後會自動停止引擎。') : vx('mix.started','已啟動，可先校準或使用耳機監聽。'));
@@ -1901,6 +1965,7 @@
     showHotkeys();
     el('quick-label').hidden=false;
     desk.showModal();
+    tune.refresh();
     if (!running) run(refresh);
   };
   el('close').onclick = () => desk.close();
@@ -1932,7 +1997,9 @@
     paintEdit(el('edit').open ? el('edit').dataset.mode : 'save');
     refreshSceneLocale();
     refreshObsLocale();
+    paintTune();
   });
+  paintTune();
   balance(null);
   render();
 })();

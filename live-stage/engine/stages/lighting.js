@@ -183,7 +183,8 @@ const LiveLighting=(()=>{
  }
  // All trajectories are sampled from absolute song time, including during
  // scrubs, split previews and a second render for the key/fill output.
- function directLights(mode,bounds,t,beat,energy,fx,previous,crash,manualTail=false,climax=0){
+ // resting: the same frame with the sweep parked, for heads waiting their turn.
+ function directLights(mode,bounds,t,beat,energy,fx,previous,crash,manualTail=false,climax=0,resting=false){
    const cfg=LiveStageDefaults.lighting.choreography;
    const dt=t-bounds.start,length=Math.max(.001,bounds.end-bounds.start);
    const progress=sat(dt/length);
@@ -198,7 +199,7 @@ const LiveLighting=(()=>{
    const fanOut=chorus?fade(dt/Math.min(.36,.68*beat)):0;
    const follow=intro||solo?1:previous==='ochisabi'||previous==='intro'?inv:0;
    const target=intro?TARGET_INTRO:solo?TARGET_SOLO:TARGET_DEFAULT;
-   const phase=dt/beat*Math.PI/4,breath=cos(phase*.5),sweep=sin(phase);
+   const phase=resting?0:dt/beat*Math.PI/4,breath=cos(phase*.5),sweep=sin(phase);
    const swing=still?0:verse?.065:pre?1-focusWeight:chorus?fanOut:.72;
    const range=fx===0?.42:fx===1?.79:1;
    const sweepRange=chorus?range*(1+.26*climax):range;
@@ -224,7 +225,12 @@ const LiveLighting=(()=>{
    function aim(out,pivot,base,floor=false){
      const x=pivot.x,side=Math.sign(x),span=Math.abs(x);
      if(bridge)out.set(x,floor?pivot.y+6:0,pivot.z+.06);
-     else if(pre||chorus){
+     else if(resting&&!still&&!pre&&!verse){
+       // Parked columns frame the singer from upstage, inside the wide shot and
+       // clear of the face, instead of leaving the picture or washing the skin.
+       const open=chorus?fanOut:1;
+       out.set(side*Math.max(1.6,span*.66+.7)*open,1.4+((floor?7:0)-1.4)*open,(floor?-1.6:-.9)*open)
+     }else if(pre||chorus){
        const spread=pre?1-focusWeight:fanOut;
        const reach=pre?1.6+span*.90:1.25+span*.95+sweepRange*(1.26+.97*sweep);
        const height=floor?5.5+(chorus?.9*breath:0):0;
@@ -386,6 +392,8 @@ const LiveLighting=(()=>{
      ? ['crossSlash','thunderStomp','scissorSweep','strobeCascade','lightningSplit','cyberGrid','crownFan','laserCage','mirrorPulse','ballyhoo','spotlightDuel','horizonBurst','vortexSpin','prismWave','phoenixRise','grandFinale']
      : ['budokanHalo','phoenixRise','crownFan','starburstBloom','horizonBurst','prismWave','helixTwirl','dominoDrop','ballyhoo','vortexSpin','mirrorPulse','skySearch','crossSlash','tidalSwell','pendulumSwing','grandFinale'];
    const slowPool=['cathedralBeams','pendulumSwing','tidalSwell','fireflyDrift','budokanHalo','skySearch','prismWave','phoenixRise',geometry];
+   // The last refrain opens the whole rig, so it never lands on parked columns.
+   const parked=k=>['cathedralBeams','eclipsePillars','whiteMatrix'].includes(k);
    const breakPool=['crossSlash','ballyhoo','scissorSweep','spotlightDuel','laserCage','cyberGrid','dominoDrop','helixTwirl','vortexSpin','skySearch','cathedralBeams'];
    const chorusOrder=dark
      ? [kinetic[0],rhythm,kinetic[1],geometry,kinetic[2],line,kinetic[3],other,kinetic[4],kinetic[5],kinetic[6],kinetic[7],kinetic[8],kinetic[9],kinetic[10],kinetic[11],kinetic[12],kinetic[13],kinetic[14],kinetic[15]]
@@ -403,16 +411,17 @@ const LiveLighting=(()=>{
      const end=slot.end;
      if(end-start<bar*.8)continue;
      const isFinalHook=hook&&slot.chorus===lastChorusIdx&&choruses.length>1;
-     const select=isFinalHook&&!first
+     let select=isFinalHook&&!first
        ? finalSpecials[(salt+slot.index)%finalSpecials.length]
        : !hook
        ? (dark&&sequence%4===0?(sequence%2?'emeraldBlades':'iceLattice'):breakPool[(salt+sequence)%breakPool.length])
        : slow
        ? slowPool[(salt+sequence)%slowPool.length]
        : chorusOrder[sequence%chorusOrder.length];
+     if(isFinalHook&&parked(select))select=finalSpecials[(salt+slot.index)%finalSpecials.length];
      sequence++;
      const effect=moves.length<cfg.moveLimit||moves.includes(select)?select:
-       chorusOrder.slice(sequence%chorusOrder.length).concat(chorusOrder).find(k=>moves.includes(k));
+       chorusOrder.slice(sequence%chorusOrder.length).concat(chorusOrder).find(k=>moves.includes(k)&&!(isFinalHook&&parked(k)));
      if(!effect)continue;
      // Leave breathing room after a hit without restarting the phrase clock.
      let cursor=start;
@@ -475,6 +484,34 @@ const LiveLighting=(()=>{
      const p=rank.find(p=>p.y>2.8&&p.x*side>.1&&(!front.size||front.has(p))&&!projectors.has(p));
      if(p)addresses.get(p).inner=true
    }
+   // Three teams of mirrored pairs take turns to move: the floor, then the
+   // inner and outer overheads. Neighbours stay together so a wave still reads.
+   const pairs=[...new Set(all.filter(p=>p.y>2&&Math.abs(p.x)>.1).map(p=>Math.abs(p.x).toFixed(2)))].map(Number).sort((a,b)=>a-b);
+   const floor=all.some(p=>p.y<=2)?1:0,split=Math.min(3-floor,pairs.length);
+   for(const p of all){
+     const a=addresses.get(p),i=pairs.findIndex(x=>Math.abs(x-Math.abs(p.x))<.011);
+     a.team=p.y>2?floor+Math.max(0,Math.floor(i*split/Math.max(1,pairs.length))):0;
+     // A lone pair answers itself: two bars moving, two bars held.
+     a.teams=Math.max(2,floor+split)
+   }
+ }
+ const BAR_PAIR=8,_rest=new THREE.Vector3();
+ // How far each team is released from its parked angle. A pure function of song
+ // time, back at zero wherever the look or the section changes under the heads.
+ function takeTurns(plan,event,bounds,t,beat,everyone){
+   let from=bounds.start,to=bounds.end;
+   if(event){from=Math.max(from,event.start);to=Math.min(to,event.end)}
+   else for(const e of plan.events){
+     if(e.end<=t)from=Math.max(from,e.end);
+     else if(e.start>t){to=Math.min(to,e.start);break}
+   }
+   const edge=(a,b)=>fade((t-a)/beat)*fade((b-t)/beat);
+   if(everyone)return ()=>edge(from,to);
+   const span=BAR_PAIR*beat,count=Math.max(1,Math.round((to-from)/span));
+   const k=Math.min(count-1,Math.max(0,Math.floor((t-from)/span)));
+   const w=edge(from+k*span,k===count-1?to:from+(k+1)*span);
+   const lead=k+Math.round((from-bounds.start)/span)+(plan.side>0?1:0);
+   return a=>!a||a.team===lead%a.teams?w:0
  }
  const _prismL=[1,1,1],_prismR=[1,1,1];
  function prismHue(h,out){
@@ -950,6 +987,11 @@ const LiveLighting=(()=>{
        };
      }
    }
+   // The operator's own picks always use the whole rig. Otherwise the last
+   // refrain is the only one where every head moves at once.
+   const relay=!override&&!section&&!sweep&&!patch.hall&&!patch.accent;
+   if(relay)choreo.anchor=directLights(sec,bounds,t,motionBeat,energy,fx,parts?.[index-1]?.label,
+     s.specialMove==='crashPush',false,climax,true);
    // Venues with moving scenery save their largest picture for the last refrain.
    choreo.finale=!section&&sec==='chorus'&&index>0&&
      parts.some((p,i)=>i<index&&p.label==='chorus')&&!parts.some((p,i)=>i>index&&p.label==='chorus');
@@ -1098,6 +1140,22 @@ const LiveLighting=(()=>{
      if(effect==='rippleChase'&&festival){
        const level=ld.level,inMix=choreo._inMix;
        ld.level=(value,pivot)=>Math.max(level(value,pivot),addresses.get(pivot)?.inner?.23*inMix:0)
+     }
+   }
+   if(relay){
+     const free=choreo.aim,hold=choreo.anchor.aim;
+     const lastRefrain=isChorus&&!parts?.some((p,i)=>i>index&&p.label==='chorus');
+     const turn=takeTurns(plan,event,bounds,effect==='strobeFreeze'?event.start:t,beat,lastRefrain||effect==='cathedralBeams');
+     choreo.turn=pivot=>turn(addresses.get(pivot));
+     choreo.aim=(out,pivot,base,floor=false)=>{
+       const w=choreo.turn(pivot);
+       if(w<=0)return hold(out,pivot,base,floor);
+       free(out,pivot,base,floor);
+       if(w<1){
+         hold(_rest,pivot,base,floor);
+         out.x+=(_rest.x-out.x)*(1-w);out.y+=(_rest.y-out.y)*(1-w);out.z+=(_rest.z-out.z)*(1-w)
+       }
+       return out
      }
    }
    if(masterTrim!==1){

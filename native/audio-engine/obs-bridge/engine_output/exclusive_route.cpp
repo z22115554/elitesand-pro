@@ -123,7 +123,10 @@ bool ExclusiveRoute::writeOne(BridgeWriter& writer) noexcept {
   if (!mix_.nextProgram(p)) return false;
   if (!anchor_) anchor_=p.captureNs;
   // Use the sample count for timestamps, not the jitter of each capture wake.
-  const auto delay=static_cast<std::uint64_t>(program_.processingLatencyMs()*1000000.);
+  // Tuning delays voice and backing together. Leave its fixed delay out of
+  // the timestamp, as in shared mode, so switching it does not make OBS slip.
+  const double tuneMs=1000.*program_.tuner().latencyFrames()/Mixer::kRate;
+  const auto delay=static_cast<std::uint64_t>(std::max(0.,program_.processingLatencyMs()-tuneMs)*1000000.);
   writer.write(p.samples.data(),frames,anchor_+p.firstFrame*1000000000ULL/Mixer::kRate-delay);
   return true;
 }

@@ -272,6 +272,132 @@ TEST(effect_params_and_per_effect_bypass) {
   CHECK(d.prog.state() == RunState::running);
 }
 
+// 即時修音走完整的控制流程：旋律、歌曲時鐘、模式都由協定送入。
+// 麥克風是固定的 226.45 Hz（A3 高 50 音分）；歌曲前 6 秒的目標是 A3，之後是 B♭3。
+TEST(tune_follows_melody_clock_and_releases_when_the_song_stops) {
+  for (int kind = 0; kind < 3; ++kind) {
+    SimConfig c = baseConfig(SimSource::Kind::tone);
+    c.source.frequency = 226.45;
+    if (kind == 1) c.capture.nominalRate = 44100, c.capture.periodFrames = 441, c.capture.ppm = 300, c.capture.jitterMs = 3;
+    if (kind == 2) c.playback.nominalRate = 44100, c.playback.periodFrames = 256, c.playback.jitterMs = 2;
+    const double rate = c.playback.nominalRate;
+    Dual d(c, sameClockMonitor(c));
+    std::vector<float> rec;
+    d.psim.setOutputTap([&](const float* x, std::uint32_t f, std::uint32_t ch, double) {
+      for (std::uint32_t i = 0; i < f; ++i) rec.push_back(x[static_cast<std::size_t>(i) * ch]);
+    });
+    // 最後 sec 秒的音高（相對 A3 的音分）
+    const auto cents = [&](double sec) {
+      const std::size_t n = static_cast<std::size_t>(sec * rate), a = rec.size() - n;
+      double first = -1, last = -1;
+      int cycles = -1;
+      for (std::size_t i = a + 1; i < rec.size(); ++i)
+        if (rec[i - 1] < 0 && rec[i] >= 0) {
+          last = static_cast<double>(i) - rec[i] / (rec[i] - rec[i - 1]);
+          if (first < 0) first = last;
+          ++cycles;
+        }
+      return 1200 * std::log2(cycles * rate / (last - first) / 220.0);
+    };
+    const auto tune = [&] { return d.cmd(R"("cmd":"status")").get("result")->get("tune")->get("cents")->asNumber(); };
+    double t0 = 0;
+    const auto clock = [&](bool playing, int melody = 5, double key = 0) {
+      return d.ok(d.cmd("\"cmd\":\"tune_clock\",\"melody\":" + std::to_string(melody) + ",\"position\":" +
+                        std::to_string(d.psim.now() - t0) + ",\"rate\":1,\"key\":" + std::to_string(key) +
+                        ",\"playing\":" + (playing ? "true" : "false")));
+    };
+    const auto play = [&](double sec, double key = 0) {
+      for (double t = 0; t < sec - 1e-9; t += 0.5) { CHECK(clock(true, 5, key)); d.run(0.5); }
+    };
+    // 分兩段送
+    CHECK(d.ok(d.cmd(R"("cmd":"tune_melody","melody":5,"first":true,"last":false,"runs":[0,600,5700])")));
+    CHECK(d.ok(d.cmd(R"("cmd":"tune_melody","melody":5,"first":false,"last":true,"runs":[600,2400,5800])")));
+    CHECK(d.startProgram());
+    d.run(8.0);  // 兩張音效卡的時脈不同時，先等校時穩定
+    CHECK_NEAR(cents(0.5), 50, 1.5);
+    const auto added = [&] { return d.prog.engine().tuner().latencyFrames() * 1000.0 / rate; };
+    CHECK(added() == 0);
+    // 沒開時送旋律與時鐘也不可以有任何改變
+    t0 = d.psim.now();
+    play(1.0);
+    CHECK_NEAR(cents(0.5), 50, 1.5);
+    CHECK(d.ok(d.cmd(R"("cmd":"set_tune","mode":"heavy")")));
+    play(3.0);  // 持續有聲音：最多等 2 秒的空檔
+    CHECK_NEAR(cents(0.5), 0, 4);
+    CHECK_NEAR(added(), 35.0, 0.05);
+    // 換到下一個音的時間要準：歌曲 6 秒處換音，前後容許 120 ms ＋ 偵測與平滑的時間
+    play(1.5);
+    CHECK_MSG(tune() < -40, "still on the first note, %f", tune());
+    clock(true);
+    d.run(6.35 - (d.psim.now() - t0));
+    CHECK_MSG(tune() > 40, "on the second note, %f", tune());
+    play(1.0);
+    CHECK_NEAR(cents(0.5), 100, 4);
+    play(1.0, -1);  // 降一個半音播放
+    CHECK_NEAR(cents(0.4), 0, 4);
+    CHECK(d.ok(d.cmd(R"("cmd":"set_tune","mode":"light")")));
+    play(2.0);
+    CHECK_NEAR(cents(0.5), 50 + 0.65 * 50, 6);
+    // 比較原音：放手但延遲不變
+    d.cmd(R"("cmd":"set_bypass","target":"chain","bypass":true)");
+    play(1.0);
+    CHECK_NEAR(cents(0.5), 50, 1.5);
+    CHECK_NEAR(added(), 35.0, 0.05);
+    d.cmd(R"("cmd":"set_bypass","target":"chain","bypass":false)");
+    play(1.0);
+    CHECK(tune() > 20);
+    CHECK(clock(false));  // 暫停
+    d.run(1.0);
+    CHECK_NEAR(cents(0.5), 50, 1.5);
+    play(1.0);
+    CHECK(tune() > 20);
+    CHECK(clock(true, 6));  // 時鐘已換歌、旋律還沒到
+    d.run(1.0);
+    CHECK_NEAR(cents(0.5), 50, 1.5);
+    play(1.0);
+    CHECK(tune() > 20);
+    d.run(2.5);  // 介面沒再更新：1.5 秒後自動放手
+    CHECK_NEAR(cents(0.5), 50, 1.5);
+    CHECK(d.ok(d.cmd(R"("cmd":"set_tune","mode":"off")")));
+    d.run(2.5);
+    CHECK(added() == 0);
+    CHECK(d.prog.engine().tuner().lateGrains() == 0);
+    CHECK(d.mon.engine().tuner().latencyFrames() == 0);
+  }
+}
+
+TEST(tune_delay_never_leaks_audio_from_before_unmute) {
+  Dual d(baseConfig(SimSource::Kind::tone), sameClockMonitor(baseConfig()));
+  CHECK(d.startProgram());
+  d.cmd(R"("cmd":"set_tune","mode":"light")");
+  d.run(1.0);
+  CHECK(d.ptap.maxAbs > 0.2);
+  d.cmd(R"("cmd":"mute","muted":true)");
+  d.run(0.5);
+  d.ptap.reset();
+  d.cmd(R"("cmd":"mute","muted":false)");
+  d.run(0.030);
+  CHECK(d.ptap.frames > 1000 && d.ptap.maxAbs == 0.0);
+  d.run(0.5);
+  CHECK(d.ptap.maxAbs > 0.2);
+}
+
+TEST(tune_rejects_bad_requests) {
+  Dual d(baseConfig(), sameClockMonitor(baseConfig()));
+  for (const char* bad : {R"("cmd":"set_tune")", R"("cmd":"set_tune","mode":"max")", R"("cmd":"tune_melody","melody":0,"runs":[])",
+                          R"("cmd":"tune_melody","melody":1)", R"("cmd":"tune_melody","melody":1,"runs":[0,5])",
+                          R"("cmd":"tune_melody","melody":1,"runs":[10,5,6000,12,5,6000])", R"("cmd":"tune_melody","melody":1,"runs":[0,5,0])",
+                          R"("cmd":"tune_melody","melody":1,"runs":[0,900000,6000])", R"("cmd":"tune_melody","melody":1,"runs":["a",5,6000])",
+                          R"("cmd":"tune_clock")", R"("cmd":"tune_clock","melody":1,"rate":0,"playing":true)",
+                          R"("cmd":"tune_clock","melody":1,"key":99,"playing":true)", R"("cmd":"tune_clock","melody":-1)"})
+    CHECK_MSG(d.code(d.cmd(bad)) == "bad_request", "%s", bad);
+  CHECK(d.code(d.cmd(R"("cmd":"tune_melody","melody":3,"first":false,"last":true,"runs":[0,5,6000])")) == "invalid_state");
+  const Json hello = d.cmd(R"("cmd":"hello","protocol":1)");
+  bool found = false;
+  for (const auto& f : hello.get("result")->get("features")->items()) found = found || f.asString() == "tune";
+  CHECK(found);
+}
+
 TEST(preset_switching_is_click_free) {
   // 參考：每個預設組各自連續跑時的最大樣本差分
   double refDiff = 0.0;

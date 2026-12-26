@@ -33,7 +33,9 @@ struct Registrar {
 
 inline int runAll(const char* suite) {
   int failedCases = 0;
+  const char* only = std::getenv("ES_TEST_ONLY");  // 開發時只跑名稱包含這段文字的案例
   for (auto& c : registry()) {
+    if (only && std::string(c.name).find(only) == std::string::npos) continue;
     const int before = failures();
     std::printf("[ RUN  ] %s\n", c.name);
     std::fflush(stdout);

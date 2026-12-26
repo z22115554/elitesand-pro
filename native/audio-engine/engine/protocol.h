@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "fx_state.h"
@@ -43,6 +44,7 @@ class Protocol {
 
   Json statusJson();
   Json metersJson();
+  Json tuneJson();
 
   // ---- 擴充（OBS 橋接等獨立模組用；不設定就沒有任何作用）----
   // 內建指令都不認得時才會呼叫；回傳 true＝已處理（errCode 空字串＝成功，result 是回應內容）
@@ -79,6 +81,8 @@ class Protocol {
   bool monitorWanted_ = false;
   float monDry_ = 0.0f, monProc_ = 0.0f, monWet_ = 0.0f;
   float inputGainDb_ = 0.0f;
+  std::unique_ptr<dsp::TuneMelody> melodyDraft_;  // 分段收到一半的參考旋律
+  std::uint32_t melodyId_ = 0;
   bool lastProgramConfirmed_ = false;
   // 設定檔
   std::string settingsPath_;

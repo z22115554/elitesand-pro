@@ -392,7 +392,7 @@ test('the read-only mixer setting warning remains visible beside the live tone a
   let note='';
   const paint=vm.runInNewContext(desk.slice(start,end)+'\n} paintScene',{
     el,scenes:{snapshot:()=>({scope:'global',manual:'auto',role:'global',auto:false}),hasSettings:()=>false,storageWarning:()=>note},
-    vx:(key,fallback)=>fallback,live:{},lib:{toneName:()=>'voice'},sceneFailed:false,appliedScope:'global'
+    vx:(key,fallback)=>fallback,live:{},lib:{toneName:()=>'voice'},sceneFailed:false,appliedScope:'global',paintTune(){}
   });
   for(const label of labels){
     note=label;paint();assert.ok(el('follow').textContent.includes(label));

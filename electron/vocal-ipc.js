@@ -24,10 +24,14 @@ const fields = new Map(Object.entries({
   update_preview: ['preset','gain','loop'],
   start_monitor: [], stop_monitor: [], set_monitor_mix: ['dry', 'processed', 'wet'],
   select_exclusive: ['output', 'dry'], exclusive_gain: ['dry'], exclusive_music: ['pcm'],
+  set_tune: ['mode'], tune_melody: ['melody', 'runs', 'first', 'last'],
+  tune_clock: ['melody', 'position', 'rate', 'key', 'playing'],
 }));
 
 const musicBytes = 480 * 2 * 2; // 10 ms, 48 kHz stereo s16le
 const maxMusicPackets = 8;
+const maxClocks = 4;            // unanswered tune_clock updates
+const maxMelodyValues = 900 * 3; // [start, length, cents] runs in one message
 const sharedMonitorCommands = new Set(['select_monitor', 'start_monitor', 'stop_monitor', 'set_monitor_mix']);
 
 function wasapiId(id) {
@@ -81,6 +85,20 @@ function validArgs(cmd, args) {
     return (types.isArrayBuffer(pcm) || (types.isUint8Array(pcm) && types.isArrayBuffer(pcm.buffer))) &&
       pcm.byteLength === musicBytes;
   }
+  if (cmd === 'set_tune') return ['off', 'light', 'heavy'].includes(args.mode);
+  if (cmd === 'tune_melody') {
+    const { melody, runs, first, last } = args;
+    return Number.isInteger(melody) && melody >= 1 && melody <= 0xffffffff &&
+      typeof first === 'boolean' && typeof last === 'boolean' &&
+      Array.isArray(runs) && runs.length <= maxMelodyValues && runs.length % 3 === 0 &&
+      Array.from(runs).every(n => Number.isInteger(n) && n >= 0 && n <= 360000);
+  }
+  if (cmd === 'tune_clock') {
+    const within = (n, low, high) => Number.isFinite(n) && n >= low && n <= high;
+    return Number.isInteger(args.melody) && within(args.melody, 0, 0xffffffff) &&
+      within(args.position, -360000, 360000) && within(args.rate, .25, 4) && within(args.key, -24, 24) &&
+      typeof args.playing === 'boolean';
+  }
   if (cmd === 'set_bypass' && args.target !== 'chain') return false;
   if (cmd === 'set_effect' || cmd === 'set_effect_enabled') {
     if (!Number.isInteger(args.index) || args.index < 0 || args.index >= 12) return false;
@@ -126,6 +144,7 @@ function createVocalHost({
   let pending = 0;
   let queue = Promise.resolve();
   let devices = null, input = null, activeInput = null, exclusive = null;
+  let clocks = 0;
 
   async function releaseClient() {
     const old = client;
@@ -156,6 +175,24 @@ function createVocalHost({
       return fail(e.code || 'engine_error', '伴奏傳送中斷，請重新開啟監聽。');
     } finally {
       stream.pending--;
+    }
+  }
+
+  // The song position is only true at the moment it was read. Like the backing
+  // audio, it must not wait behind a slow control command. The panel keeps one
+  // update in flight and sends the latest state next; this is only a ceiling.
+  async function sendClock(args) {
+    const instance = client, epoch = generation;
+    if (!instance?.ready) return fail('not_running', '人聲引擎尚未啟動或已中斷');
+    if (clocks >= maxClocks || instance.child?.stdin?.writableNeedDrain) return fail('busy', '引擎忙碌中');
+    clocks++;
+    try {
+      const result = await instance.request('tune_clock', args);
+      return epoch === generation ? { ok: true, result } : fail('cancelled');
+    } catch (e) {
+      return epoch === generation ? fail(e.code || 'engine_error', e.message) : fail('cancelled');
+    } finally {
+      clocks--;
     }
   }
 
@@ -305,6 +342,7 @@ function createVocalHost({
       return obs.install().then(pluginState => ({ok:true,result:{pluginState}}));
     }
     if (cmd === 'exclusive_music') return sendMusic(args.pcm);
+    if (cmd === 'tune_clock') return sendClock(args);
     if (cmd === 'stop' && exclusive) cmd = 'shutdown';
     if (cmd === 'shutdown') generation++;
     else if (pending >= 32) return Promise.resolve(fail('busy', '引擎忙碌中'));

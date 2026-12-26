@@ -23,7 +23,10 @@
 #include <cstdint>
 #include <vector>
 
+#include "../dsp/dsp_common.h"
 #include "../dsp/limiter.h"
+#include "../dsp/tuner.h"
+#include "backing_delay.h"
 #include "chain.h"
 #include "device.h"
 #include "fx_host.h"
@@ -60,6 +63,16 @@ struct EngineSettings {
   float monitorCeiling = 0.891f;   // monitor 輸出的硬上限（-1 dBFS）
 };
 
+// 歌曲播到哪裡（控制端每次變更、以及固定間隔送來）。給即時修音查參考旋律用。
+struct SongClock {
+  std::uint32_t melodyId = 0;  // 0 = 沒有歌
+  double position = 0.0;       // 演唱者此刻聽到的歌曲秒數
+  double rate = 1.0;
+  double key = 0.0;            // 升降調（半音）
+  bool playing = false;
+  double at = 0.0;             // 收到的時間（引擎時鐘；由 setSongClock 填）
+};
+
 // gate 旗標：任何一個成立，輸出就淡出到靜音。
 enum GateFlag : std::uint32_t {
   kGateSafety = 1u << 0,  // 啟動／重啟後的安全靜音（只能由明確確認解除）
@@ -90,6 +103,13 @@ class VocalEngine final : public StreamCallbacks {
   float finalLimiterGainReductionDb() const noexcept { return finalLimiter_.meter().gainReductionDb; }
   int finalLimiterLatencyFrames() const noexcept { return role() == EngineRole::program ? finalLimiter_.latencyFrames() : 0; }
   EngineRole role() const noexcept { return settings_.role; }
+  // 即時修音（只有 program 使用；監聽永遠是原音）
+  dsp::Tuner& tuner() noexcept { return tuner_; }
+  const dsp::Tuner& tuner() const noexcept { return tuner_; }
+  void setSongClock(SongClock c) noexcept {
+    c.at = now();
+    songClockMail_.write(c);
+  }
   // monitor 混音（線性增益；任何執行緒）
   void setMonitorMix(float dry, float processed, float wet) noexcept {
     monDry_.store(dry);
@@ -149,7 +169,10 @@ class VocalEngine final : public StreamCallbacks {
   MixPreview* preview_=nullptr;
   void prepare(const StreamFormat& in, const StreamFormat& out, bool duplex);
   void captureInput(const float* in, std::uint32_t frames, std::uint32_t channels) noexcept;
-  void renderBlock(const float* mono, float* out, int n, int outCh, std::uint32_t flags, const float* stereoMusic = nullptr) noexcept;
+  // age：這個區塊第一個樣本在多久以前收到（秒）
+  void renderBlock(const float* mono, float* out, int n, int outCh, std::uint32_t flags, double age,
+                   const float* stereoMusic = nullptr) noexcept;
+  dsp::TuneSong songAt(double age, int n) noexcept;
   void playbackBlock(float* out, int frames, int outChannels) noexcept;
   double targetFillFrames() const noexcept;
   bool duplex_ = false;
@@ -172,6 +195,11 @@ class VocalEngine final : public StreamCallbacks {
   ProcessorChain chain_;
   FxHost fx_;
   dsp::Limiter finalLimiter_;
+  dsp::Tuner tuner_;
+  BackingDelay backing_;
+  dsp::ParamMailbox<SongClock> songClockMail_;
+  SongClock songClock_;
+  double blockTime_ = -1.0;  // 平滑後的「這個區塊的收音時間」
   MuteProcessor gateProc_;
   LinearSmoother resume_;
   std::vector<float> mono_;

@@ -258,7 +258,10 @@ void BridgeBackend::updateFromSession(EngineSession& session, bool muteKnown) {
     // 以模擬裝置的 timecode 校正過（tools/bridge_probe --calibrate）；實體裝置本身的緩衝不在內（見 notes）。
     // 平滑（時間常數約 1 秒）：估計值隨水位跳動，直接用會讓外掛端頻繁插補樣本
     const double capPeriodMs = ci.sampleRate ? 1000.0 * ci.periodFrames / ci.sampleRate : 10.0;
-    const double ms = e.processingLatencyMs() + 0.5 * capPeriodMs;
+    // 修音的固定延遲不算進時間戳：直播中開關時，外掛才不會為了追上 35 ms 而連續插補十幾秒。
+    // 代價是開啟修音時人聲固定晚 35 ms（介面有說明，伴奏來源的同步偏移要加上同樣的值）。
+    const double tuneMs = 1000.0 * e.tuner().latencyFrames() / e.outputFormat().sampleRate;
+    const double ms = e.processingLatencyMs() - tuneMs + 0.5 * capPeriodMs;
     latencyEmaMs_ = latencyEmaMs_ <= 0.0 ? ms : latencyEmaMs_ + 0.01 * (ms - latencyEmaMs_);
     latencyNs_.store(static_cast<std::int64_t>(latencyEmaMs_ * 1e6), std::memory_order_relaxed);
     writer_.setLatencyNs(static_cast<std::int64_t>(latencyEmaMs_ * 1e6));

@@ -151,6 +151,11 @@
 #vx-song-name { overflow-wrap:anywhere; }
 #vx-routing, .vx-slot-picks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; gap:8px 18px; }
 #vx-routing { grid-template-columns:repeat(2,minmax(0,1fr)) auto; padding:10px 18px; border-bottom:1px solid var(--border); }
+#vx-tune { display:flex; flex-wrap:wrap; align-items:center; gap:0 10px; padding:0 18px; min-height:42px; border-bottom:1px solid var(--border); }
+#vx-tune > :first-child { font-weight:600; color:var(--text-dim); white-space:nowrap; }
+#vx-tune .vx-tabs { margin:0; }
+#vx-tune-note { flex:1 1 200px; }
+#vocal-desk #vx-tune-delay { flex-basis:100%; margin:0 0 9px; }
 #vocal-desk .vx-pick { display:flex; align-items:center; gap:8px; margin:0; font-size:13px; font-weight:600; color:var(--text-dim); }
 #vocal-desk .vx-pick > span { white-space:nowrap; }
 #vocal-desk .vx-pick[data-current] > span { color:var(--accent-ink); }
@@ -191,6 +196,7 @@
   .vx-scenes {padding:4px 12px; gap:6px;}
   #vx-routing { padding:8px 12px; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; }
   #vx-routing > .vx-row { grid-column:1/-1; }
+  #vx-tune { padding:4px 12px; }
   .vx-slot-picks { gap:8px 12px; }
   #vocal-desk .vx-tools { grid-row:1; }
   .vx-bank { border-top:1px solid var(--border); }

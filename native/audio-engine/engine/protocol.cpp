@@ -295,6 +295,7 @@ Json Protocol::metersJson() {
   j.set("inputClipSamples", h.inputClipSamples.load());
   j.set("muted", session_.engine().gateClosed());
   j.set("fx", fx_.meters());
+  j.set("tune", tuneJson());
   if (monitor_) {
     auto& mh = monitor_->engine().healthMutable();
     j.set("monitorOutputPeakDb", toDb(mh.outputPeak.exchange(0.0f)));
@@ -360,6 +361,18 @@ Json Protocol::healthJson() {
   return j;
 }
 
+Json Protocol::tuneJson() {
+  const auto& t = session_.engine().tuner();
+  const double fs = session_.engine().outputFormat().sampleRate;
+  Json j = Json::makeObject();
+  j.set("mode", t.mode() == dsp::TuneMode::Heavy ? "heavy" : t.mode() == dsp::TuneMode::Light ? "light" : "off");
+  j.set("melody", static_cast<double>(melodyId_));
+  j.set("following", t.following());
+  j.set("cents", r2(t.correctionCents()));
+  j.set("latencyMs", r2(t.latencyFrames() * 1000.0 / std::max(1.0, fs)));
+  return j;
+}
+
 Json Protocol::statusJson() {
   Json j = Json::makeObject();
   j.set("state", runStateName(session_.state()));
@@ -400,6 +413,7 @@ Json Protocol::statusJson() {
     if (!lastSaveError_.empty()) st.set("lastError", lastSaveError_);
     j.set("settings", std::move(st));
   }
+  j.set("tune", tuneJson());
   if (extensionStatus) extensionStatus(j);
   return j;
 }
@@ -441,7 +455,7 @@ void Protocol::dispatch(const Json& msg, const Json* id, const std::string& cmd)
     r.set("heartbeatTimeoutMs", session_.settings().controlTimeoutMs);
     if (monitor_) monitor_->settings().controlTimeoutMs = session_.settings().controlTimeoutMs;
     Json feats = Json::makeArray();
-    for (const char* f : {"fx_chain", "presets", "settings_file"}) feats.push(Json::makeString(f));
+    for (const char* f : {"fx_chain", "presets", "settings_file", "tune"}) feats.push(Json::makeString(f));
     if (monitor_) feats.push(Json::makeString("monitor"));
     r.set("features", std::move(feats));
     respondOk(id, std::move(r));
@@ -696,6 +710,70 @@ void Protocol::dispatch(const Json& msg, const Json* id, const std::string& cmd)
     Json r = Json::makeObject();
     r.set("inputGainDb", static_cast<double>(inputGainDb_));
     respondOk(id, std::move(r));
+  } else if (cmd == "set_tune") {
+    const std::string* m = str("mode");
+    if (!m || (*m != "off" && *m != "light" && *m != "heavy")) {
+      respondError(id, "bad_request", "mode must be off, light or heavy");
+      return;
+    }
+    session_.engine().tuner().setMode(*m == "heavy" ? dsp::TuneMode::Heavy : *m == "light" ? dsp::TuneMode::Light : dsp::TuneMode::Off);
+    respondOk(id, tuneJson());
+  } else if (cmd == "tune_melody") {
+    double mid = 0;
+    bool first = true, last = true;
+    boolean("first", first);
+    boolean("last", last);
+    const Json* runs = msg.get("runs");
+    if (!num("melody", mid) || !(mid >= 1 && mid <= 4294967295.0) || mid != std::floor(mid) || !runs || !runs->isArray() ||
+        runs->items().size() % 3 != 0) {
+      respondError(id, "bad_request", "melody (positive integer) and runs [start, length, cents, ...] are required");
+      return;
+    }
+    const auto melodyId = static_cast<std::uint32_t>(mid);
+    if (first) {
+      melodyDraft_ = std::make_unique<dsp::TuneMelody>();
+      melodyDraft_->id = melodyId;
+    } else if (!melodyDraft_ || melodyDraft_->id != melodyId) {
+      respondError(id, "invalid_state", "melody chunks must start with first: true");
+      return;
+    }
+    const auto& v = runs->items();
+    auto& cents = melodyDraft_->cents;
+    for (std::size_t i = 0; i < v.size(); i += 3) {
+      const double at = v[i].isNumber() ? v[i].asNumber() : -1, len = v[i + 1].isNumber() ? v[i + 1].asNumber() : -1,
+                   pitch = v[i + 2].isNumber() ? v[i + 2].asNumber() : -1;
+      // 上限一小時；每一段必須接在前一段之後
+      if (!(at >= static_cast<double>(cents.size()) && len >= 1 && at + len <= 360000 && pitch >= 1 && pitch <= 12700)) {
+        melodyDraft_.reset();
+        respondError(id, "bad_request", "runs must be ordered, within one hour, with cents in 1..12700");
+        return;
+      }
+      cents.resize(static_cast<std::size_t>(at), 0);
+      cents.resize(static_cast<std::size_t>(at) + static_cast<std::size_t>(len), static_cast<std::int16_t>(pitch));
+    }
+    if (last) {
+      melodyId_ = melodyId;
+      session_.engine().tuner().setMelody(std::move(melodyDraft_));
+    }
+    respondOk(id, tuneJson());
+  } else if (cmd == "tune_clock") {
+    SongClock c;
+    double mid = 0;
+    if (!num("melody", mid) || !(mid >= 0 && mid <= 4294967295.0) || mid != std::floor(mid)) {
+      respondError(id, "bad_request", "melody (integer; 0 = none) is required");
+      return;
+    }
+    c.melodyId = static_cast<std::uint32_t>(mid);
+    num("position", c.position);
+    num("rate", c.rate);
+    num("key", c.key);
+    boolean("playing", c.playing);
+    if (!(std::fabs(c.position) <= 360000) || !(c.rate >= 0.25 && c.rate <= 4) || !(std::fabs(c.key) <= 24)) {
+      respondError(id, "bad_request", "position, rate or key out of range");
+      return;
+    }
+    session_.engine().setSongClock(c);
+    respondOk(id, tuneJson());
   } else if (cmd == "select_monitor") {
     if (!monitor_) {
       respondError(id, "unsupported", "this engine was started without monitor support");
@@ -867,6 +945,7 @@ void Protocol::tick() {
       emitEvent(std::move(j));
     }
   }
+  session_.engine().tuner().collect();
   for (auto& e : fx_.tick()) emitEvent(std::move(e));
   if (dirty_ && !settingsPath_.empty() && session_.now() - dirtySince_ > 1.0) {
     std::string err;

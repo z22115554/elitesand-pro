@@ -521,6 +521,17 @@
   ];
 
   const UNRELEASED = [
+    {
+      feature: 'vocal-tune',
+      title: ["即時修音", "Live pitch correction", "リアルタイム音程補正", "실시간 음정 보정", "实时修音"],
+      desc: [
+        "人聲混音多了「修音」，可選關閉、輕修或重修。它會跟著這首歌的旋律修正送給觀眾的歌聲，你的耳機裡仍是原音。歌曲要先有練唱旋律，沒有的歌不會修。僅支援 Windows 桌面版。",
+        "The vocal mixer now has pitch correction: Off, Light or Heavy. It follows the song’s melody and corrects the vocal your viewers hear, while your headphones keep the original sound. The song needs a practice melody first; songs without one are left as they are. Windows desktop app only.",
+        "ボーカルミキサーに「音程補正」が加わりました。オフ・弱め・強めから選べます。曲のメロディーに合わせて配信に送る歌声だけを補正し、ヘッドホンの音は元のままです。先に練習用メロディーが必要で、ない曲は補正しません。Windows デスクトップ版のみ。",
+        "보컬 믹서에 음정 보정이 추가되었습니다. 끄기, 약하게, 강하게 중에서 고를 수 있습니다. 곡의 멜로디에 맞춰 시청자에게 보내는 노래만 보정하고, 헤드폰에서는 원음이 그대로 들립니다. 먼저 연습용 멜로디가 필요하며, 없는 곡은 보정하지 않습니다. Windows 데스크톱 앱 전용입니다.",
+        "人声混音新增「修音」，可选关闭、轻修或重修。它会跟着这首歌的旋律修正送给观众的歌声，你的耳机里仍是原声。歌曲要先有练唱旋律，没有的歌不会修。仅支持 Windows 桌面版。",
+      ],
+    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

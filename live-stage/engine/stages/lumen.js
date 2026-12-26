@@ -284,9 +284,9 @@ LiveStages.add('lumen',k=>{
    haze.value=c?.haze??1;
    for(const [i,head] of row.entries()){
      const {pivot,faceMat}=head;
-     const x=pivot.x*spread;
+     const turn=a?.turn?.(pivot)??1,x=pivot.x*(1+(spread-1)*turn);
      const z=-9.465+7.28*(1-Math.sqrt(1-(x/10.42)**2));
-     axis.set(x,3.28+.228*abs(x)+.28*lift,z).sub(pivot).normalize();
+     axis.set(x,3.28+.228*abs(x)+.28*lift*turn,z).sub(pivot).normalize();
      head.point(axis);
      const hard=c?.ld?.hard,off=c?.ld?.effect==='magentaOutro'||hard&&c.ld.effect!=='strobeFreeze';
      backGain.value[i]=off?0:bank.lampGains[id]*(c?.arena?.wings??1)*(c?.ld?.level(level,pivot)??level);

@@ -463,7 +463,7 @@ test('after reporter restart the mixer fallback button sends only one disarm, no
   const env={window:{VocalPreflight:require('../public/js/vocal-preflight')},session:1,running:true,busy:false,released:false,
     desk:{open:false},recovery,recoveryStatus:()=>recovery.status(),call,el,take:1,held:false,temporary:false,
     preview:false,exclusive:null,listening:false,dry:false,armed:false,linked:false,timer:null,setTimeout(){},
-    collectStability(){},state(){},notice(){},resetCalibration(){},run:fn=>fn(),vx:(_,s)=>s};
+    collectStability(){},state(){},notice(){},resetCalibration(){},tune:{observe(){}},run:fn=>fn(),vx:(_,s)=>s};
   vm.createContext(env);
   env.sync=()=>vm.runInContext(part("    el('arm').textContent = armed","    el('dry').title"),env);
   vm.runInContext(part('  async function poll','  async function startShared'),env);
