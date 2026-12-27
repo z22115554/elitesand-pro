@@ -479,7 +479,13 @@ test('unconfirmed separation keeps the song in the playlist and advances the nex
       AutoSync:{syncTrack(){syncCalls++;}},PracticePrep:{prepare(){practiceCalls++;}}},
     AppShared:{showToast:text=>notes.push(text),renderPlaylist(){}},
     SocketClient:{on:(e,f)=>listeners.set(e,f),off:e=>listeners.delete(e),connected:()=>online,
-      send:(name,payload)=>placements.push([name,payload])},
+      sendWithCallback(name,payload,reply){
+        assert.equal(name,'playlist:add');
+        placements.push([name,payload]);
+        const added=payload.map(track=>({...track,entryId:'entry-'+track.id}));
+        trackList.push(...added);
+        reply({ok:true,tracks:added,added:added.length});
+      }},
     fetch:async()=>{assert.equal(online,true);probeCount++;return {ok:true,json:async()=>({jobs:[]})};},
     AbortSignal,setTimeout:()=>1,clearTimeout(){},t:k=>k,tr:x=>x,
     renderWorkCenter(){},setYtProgressQueue(){},setYtProgressQueueResult(){},setYtProgress(){},

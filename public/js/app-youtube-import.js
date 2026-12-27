@@ -1596,56 +1596,47 @@
         } else if (imported) {
           let placement = null;
           if (job.requestedBy) data.track.requestedBy = { name: job.requestedBy };
-          if (job.replaceTrackId) {
-            const index = state.playlist.findIndex((track) => track.id === job.replaceTrackId);
-            if (index >= 0) {
-              const previous = state.playlist[index];
-              data.track = {
-                ...data.track,
-                ...previous,
-                filename: data.track.filename,
-                duration: data.track.duration || previous.duration,
-                cover: data.track.cover || previous.cover,
-              };
-              state.playlist.splice(index, 1, data.track);
-              SocketClient.sendWithCallback('playlist:update', state.playlist, (result) => {
-                if (!result?.ok) AppShared.showToast(t('import.error.playlistUpdateFailed', { message: result?.error || t('import.error.serverUnconfirmed') }), 'error');
-              });
-            } else {
-              state.playlist.push(data.track);
-              SocketClient.send('playlist:add', [data.track]);
-            }
-          } else if (job.twitchRequestId) {
+          const replaceIndex = job.replaceTrackId ? state.playlist.findIndex((track) => track.id === job.replaceTrackId) : -1;
+          if (replaceIndex >= 0) {
+            const previous = state.playlist[replaceIndex];
+            data.track = {
+              ...data.track,
+              ...previous,
+              filename: data.track.filename,
+              duration: data.track.duration || previous.duration,
+              cover: data.track.cover || previous.cover,
+            };
+            state.playlist.splice(replaceIndex, 1, data.track);
+            SocketClient.sendWithCallback('playlist:update', state.playlist, (result) => {
+              if (!result?.ok) AppShared.showToast(t('import.error.playlistUpdateFailed', { message: result?.error || t('import.error.serverUnconfirmed') }), 'error');
+            });
+            AppShared.renderPlaylist();
+            if (state.currentTrackIndex === -1 && !AppShared.isPlaying?.()) AppShared.playTrack(replaceIndex, false);
+          } else {
+            // 等清單廣播和 ACK 給出正式 entryId 才待命，否則 state:sync 會把同首音檔載入兩次。
             const next = job.placement === 'next';
-            const payload = next
-              ? { track: data.track, twitchRequestId: job.twitchRequestId }
-              : { tracks: [data.track], twitchRequestId: job.twitchRequestId };
+            let payload = next ? data.track : [data.track];
+            if (job.twitchRequestId) {
+              payload = next
+                ? { track: data.track, twitchRequestId: job.twitchRequestId }
+                : { tracks: [data.track], twitchRequestId: job.twitchRequestId };
+            }
             placement = await new Promise((resolve) => SocketClient.sendWithCallback(
               next ? 'playlist:insert-next' : 'playlist:add', payload, resolve,
               { reportTransportError: false, notifyIfDisconnectedAfterSend: true }
             ));
-            if (!placement?.ok || !placement.track?.entryId || placement.track.id !== data.track.id) {
+            const row = next || job.twitchRequestId ? placement?.track : placement?.tracks?.[0];
+            // 舊版插播 ACK 只有位置，視為已加入，但不能拿舊索引選歌。
+            const legacyNext = next && !job.twitchRequestId && !row;
+            if (!placement?.ok || (!legacyNext && (!row?.entryId || row.id !== data.track.id))) {
               const error = new Error(placement?.error ? tr(placement.error) : t('import.error.serverUnconfirmed'));
-              error.code = placement?.ok === false ? 'PLAYLIST_INSERT_FAILED' : 'PLAYLIST_INSERT_UNCONFIRMED';
+              const fallback = placement?.ok === false ? 'PLAYLIST_INSERT_FAILED' : 'PLAYLIST_INSERT_UNCONFIRMED';
+              error.code = job.twitchRequestId ? fallback : placement?.code || fallback;
               throw error;
             }
-          } else if (job.placement === 'next') {
-            placement = await new Promise((resolve) => {
-              SocketClient.sendWithCallback('playlist:insert-next', data.track, resolve);
-            });
-            if (!placement?.ok) {
-              const error = new Error(placement?.error || '無法把歌曲插到下一首');
-              error.code = placement?.code || 'PLAYLIST_INSERT_FAILED';
-              throw error;
-            }
-          } else {
-            state.playlist.push(data.track);
-            SocketClient.send('playlist:add', [data.track]);
+            if (!next && !job.twitchRequestId) placement = { ...placement, track: row };
           }
-          AppShared.renderPlaylist();
-          if (state.currentTrackIndex === -1 && !job.twitchRequestId && job.placement !== 'next') {
-            AppShared.playTrack(state.playlist.length - 1, false); // 匯入後載入待命，不自動播放
-          } else if (state.currentTrackIndex === -1 && placement?.ok && !placement.replayed && !AppShared.isPlaying?.()) {
+          if (state.currentTrackIndex === -1 && placement?.ok && !placement.replayed && !AppShared.isPlaying?.()) {
             // The insert index describes the server's earlier snapshot. A later push
             // may reorder or remove that row before this acknowledgement arrives.
             const inserted = placement.track;

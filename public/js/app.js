@@ -101,26 +101,22 @@
     // 一律附加到清單末端（允許重複，由呼叫端先確認）；重複曲沿用同一 id＝共享該首的變調/歌詞記憶。
     addLibraryTrack: (track) => new Promise((resolve) => {
       if (!track || !track.id) { resolve({ ok: false, error: '歌曲資料無效' }); return; }
-      const previousPlaylist = playlist.slice();
-      const previousIndex = currentTrackIndex;
-      const shouldLoadFirstTrack = currentTrackIndex === -1;
-      playlist.push(track);
-      AppShared.renderPlaylist();
+      const wasIdle = currentTrackIndex === -1;
       // 先送加入、再載入第一首，維持伺服器收到 playlist:add → play:track 的順序。
       // 媒體庫端會逐首等到這個 ack，避免多個完整歌詞物件同時堆在 Socket / state:sync。
       SocketClient.sendWithCallback('playlist:add', [track], (result) => {
         if (result?.ok) {
-          // 只有伺服器真的接受第一首後才載入。若清單剛好滿了或連線逾時，
-          // 前端會回滾而不會留下「目前歌曲不在播放清單中」的跨端殘影。
-          if (shouldLoadFirstTrack) AppShared.playTrack(playlist.length - 1, false);
+          // 伺服器先廣播清單再回 ACK。等待期間可能有人重排、刪除、選歌或加入另一首。
+          const added = result.tracks?.[0];
+          const index = added?.entryId && added.id === track.id
+            ? playlist.findIndex(row => row.entryId === added.entryId && row.id === track.id) : -1;
+          const shouldLoadFirstTrack = wasIdle && index >= 0 && currentTrackIndex === -1 && !AppShared.isPlaying?.();
+          if (shouldLoadFirstTrack) AppShared.playTrack(index, false);
           resolve(result);
           return;
         }
-        playlist = previousPlaylist;
-        currentTrackIndex = previousIndex;
-        AppShared.renderPlaylist();
         resolve({ ok: false, error: result?.error || '伺服器沒有確認加入播放清單' });
-      });
+      }, { notifyIfDisconnectedAfterSend: true });
     }),
     // 媒體庫用來判斷是否要跳「重複加入」確認
     isInPlaylist: (id) => playlist.some((t) => t.id === id),

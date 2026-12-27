@@ -39,13 +39,54 @@ function fixture(){
   setYtProgressQueue(){},setYtProgressQueueResult(){},setYtProgress(){},
  });
  vm.runInContext(client,ctx);
- return {state,old,calls,steps,start:()=>ctx.queueYouTubeImport('https://example.org/fixture',{placement:'next'}),
+ return {state,old,calls,steps,start:(placement='next')=>ctx.queueYouTubeImport('https://example.org/fixture',{placement}),
   async pending(){
     await new Promise(resolve=>setImmediate(resolve));
     assert.ok(pending?.result.ok);
     return pending.result;
   },reply:result=>pending.callback(result),playing:()=>{playing=true;}};
 }
+
+test('normal import cues once after the server assigns the final row, even when reordered',async()=>{
+ for(const mode of ['reordered','deleted','playing','rejected','unknown']){
+  const f=fixture(),job=f.start('end'),ack=await f.pending();
+  assert.deepEqual(f.calls,[]);
+  const [added]=ack.tracks;
+  assert.ok(added.entryId);
+  f.state.playlist=mode==='deleted' ? f.old : [added,...f.old];
+  if(mode==='playing') f.playing();
+  if(mode==='rejected'||mode==='unknown'){
+   f.reply(mode==='rejected'?{ok:false}:null);
+   await assert.rejects(job,{code:mode==='rejected'?'PLAYLIST_INSERT_FAILED':'PLAYLIST_INSERT_UNCONFIRMED'});
+  }else{
+   f.reply(ack);await job;
+  }
+  assert.deepEqual(f.calls,mode==='reordered'?[{index:0,autoplay:false,entryId:added.entryId}]:[]);
+ }
+});
+
+test('library admission waits for its own row and cannot roll back a newer playlist',async()=>{
+ const app=read('public/js/app.js');
+ const body=app.slice(app.indexOf('addLibraryTrack: (track)'),app.indexOf('// 媒體庫用來判斷'));
+ for (const mode of ['moved','rejected','deleted','selected']){
+  const plays=[],ctx=vm.createContext({
+   playlist:[],currentTrackIndex:-1,
+   SocketClient:{sendWithCallback(event,tracks,cb){assert.equal(event,'playlist:add');ctx.reply=cb;}},
+   AppShared:{playTrack(...args){plays.push(args);}},
+  });
+  const added={...SONG,entryId:'added'},other={...SONG,entryId:'same-id'};
+  const action=vm.runInContext('({'+body+'})',ctx).addLibraryTrack(SONG);
+  assert.equal(ctx.playlist.length,0);
+  const newer=mode==='deleted'?[other]:[added,other];
+  ctx.playlist=newer;
+  if(mode==='selected')ctx.currentTrackIndex=1;
+  ctx.reply({ok:mode!=='rejected',tracks:[added]});
+  const result=await action;
+  assert.equal(result.ok,mode!=='rejected');
+  assert.equal(ctx.playlist,newer);
+  assert.deepEqual(plays,mode==='moved'?[[0,false]]:[]);
+ }
+});
 
 test('acknowledgement for an inserted duplicate cues its live row instead of stale insertion index',async()=>{
  const f=fixture(),job=f.start(),ack=await f.pending();
