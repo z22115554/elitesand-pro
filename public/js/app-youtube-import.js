@@ -1001,7 +1001,9 @@
     });
     const data = await response.json();
     if (response.ok && data.success && data.assessment) {
-      if (allowLibraryHit && data.cachedTrack && !data.assessment.warning) job.cachedTrack = data.cachedTrack;
+      if (allowLibraryHit && data.cachedTrack && !data.assessment.warning) {
+        job.localImport = { response, track: data.cachedTrack };
+      }
       return data.assessment;
     }
     if (data.code === 'IMPORT_CANCELLED') {
@@ -1505,8 +1507,8 @@
           continue;
         }
         const assessment = await inspectWithAuthFallback(job);
-        const cachedTrack = job.cachedTrack;
-        delete job.cachedTrack;
+        const localImport = job.localImport;
+        delete job.localImport;
         throwIfImportCancelled(job);
         let allowed;
         if (assessment?.warning && !riskWarningsDisabled()) {
@@ -1525,7 +1527,7 @@
         if (!allowed) {
           const skipped = new Error(t('import.stage.skipped')); skipped.code = 'IMPORT_SKIPPED'; throw skipped;
         }
-        if (!cachedTrack && window.AudioComponentSetup) {
+        if (!localImport && window.AudioComponentSetup) {
           updateJob(job, { stage: '準備音訊處理元件', messageKey: 'audioSetup.title' });
           job.audioSetupController = new AbortController();
           let audioReady = false;
@@ -1544,8 +1546,9 @@
           }
         }
         let res, data;
-        if (cachedTrack) {
-          data = { success: true, track: cachedTrack };
+        if (localImport) {
+          res = localImport.response;
+          data = { success: true, track: localImport.track };
         } else {
           updateJob(job, { status: 'active', stage: '準備下載', messageKey: 'import.stage.checkPassed' });
           throwIfImportCancelled(job);
@@ -1604,11 +1607,10 @@
         }
         // BGM 匯入：只要下載進媒體庫、不進目前播放清單／不自動載入待命——BGM 是旁路
         // 待機清單，跟正在唱的歌完全分開（鐵則：不可污染 playState.playlist）。
-        const imported = (cachedTrack || res.ok) && data.success && data.track;
-        if (imported && job.skipPlaylistInsert) {
+        if (res.ok && data.success && data.track && job.skipPlaylistInsert) {
           await finishLibraryOnlyImport(job, data.track);
           ok++;
-        } else if (imported) {
+        } else if (res.ok && data.success && data.track) {
           let placement = null;
           if (job.requestedBy) data.track.requestedBy = { name: job.requestedBy };
           const replaceIndex = job.replaceTrackId ? state.playlist.findIndex((track) => track.id === job.replaceTrackId) : -1;
