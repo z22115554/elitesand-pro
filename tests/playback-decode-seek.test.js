@@ -137,6 +137,20 @@ function fixture(separated = false) {
   return { context, finish, master, vocal, audioPlayer, emitted };
 }
 
+test('a zero offset stays zero when loading a file with an embedded offset', async () => {
+  const f = fixture(false);
+  const row = f.context.state.playlist[0];
+  row.offset = 0;
+  row.lrcOffset = 750;
+  f.context.playTrack(0, false, { notifyServer: false });
+  assert.equal(f.context.currentOffsetMs, 0);
+  await f.finish(0);
+  delete row.offset;
+  f.context.playTrack(0, false, { notifyServer: false });
+  assert.equal(f.context.currentOffsetMs, 750);
+  await f.finish(1);
+});
+
 function pausedOutro() {
   const row = { id: 'a', entryId: 'second', parsedLyrics: [{ text: 'sing', time: 12000, duration: 6000 }] };
   const finishes = [], listeners = new Set();

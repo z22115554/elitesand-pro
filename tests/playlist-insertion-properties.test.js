@@ -273,6 +273,37 @@ test('the same song on separate playlist rows is recorded, and removing history 
   }
 });
 
+test('remaining time subtracts the loaded row once, even after a seek, reordering or repeated requests', () => {
+  const view = loadPlaylist();
+  const { state, dom } = view;
+  let writes = 0, label;
+  dom.playlistCount = { get textContent() { return label; }, set textContent(v) { writes++; label = v; } };
+  state.playedEntryIdsSynced = true;
+  const rows = ['first', 'repeat', 'next'].map((entryId, index) =>
+    ({ id: index === 2 ? 'other' : 'same', title: entryId, entryId, duration: index === 2 ? 60 : 24 }));
+  view.syncRows(rows, 1);
+  assert.match(label, /"time":"84"/);
+  view.elapsed('repeat', 12.2);
+  assert.match(label, /"time":"72"/);
+  const oldWrites = writes;
+  for (const value of [12.5, 12.99, -1, NaN, Infinity]) view.elapsed('repeat', value);
+  view.elapsed('first', 23);
+  assert.equal(writes, oldWrites);
+  view.syncRows([rows[1], rows[0], rows[2]], 0);
+  assert.match(label, /"time":"96"/);
+  view.elapsed('repeat', 1);
+  assert.match(label, /"time":"107"/);
+  view.elapsed('repeat', 500);
+  assert.match(label, /"time":"84"/);
+  view.syncRows(rows, 0);
+  assert.match(label, /"time":"108"/);
+  view.elapsed('repeat', 8);
+  assert.match(label, /"time":"108"/);
+  view.syncRows([{ ...rows[0], duration: null }, rows[2]], 0);
+  view.elapsed('first', 9);
+  assert.match(label, /"time":"60"/);
+});
+
 test('played filters use actual row progress even when a later track is loaded in standby', () => {
   const view = loadPlaylist();
   const { state, dom } = view;

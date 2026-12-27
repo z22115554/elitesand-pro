@@ -900,7 +900,7 @@
     const target = Number.isFinite(Number(seconds)) ? Math.max(0, Number(seconds)) : 0;
     stDesiredStartTime = target;
     lastPlayTimeMs = target * 1000;
-    setCurrentTime(formatTime(target));
+    setCurrentTime(target);
     if (stReady && typeof SoundTouchEngine !== 'undefined') {
       const wf = Number.isFinite(options.atFrame) ? options.atFrame : (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05) : undefined;
       SoundTouchEngine.seek(target, wf);
@@ -1052,7 +1052,7 @@
     setTotalTime(formatTime(dur));
     if (!isSeeking) {
       setProgressFill((t / dur) * 100);
-      setCurrentTime(formatTime(t));
+      setCurrentTime(t);
     }
     lastPlayTimeMs = (t || 0) * 1000; // SoundTouch 播放位置（給「對齊第一句」用）
     renderHomeLyricNow();
@@ -1220,6 +1220,7 @@
     lastPlayTimeMs = startTime * 1000;
     state.currentTrackIndex = index;
     loadedTrackEntryId = track.entryId || track.id || null;
+    AppShared.updatePlaylistElapsed?.(loadedTrackEntryId, startTime);
     cancelPendingAudioMetadataSeek();
     if (window.MissingAudio) window.MissingAudio.onTrackLoaded(track);
     if (options.singleOutput && outputFault && outputFault.code !== 'decode') singleOutputEntry = loadedTrackEntryId;
@@ -1252,7 +1253,7 @@
     }
 
     // Phase 5: 重置 offset
-    currentOffsetMs = track.offset || track.lrcOffset || 0;
+    currentOffsetMs = track.offset ?? track.lrcOffset ?? 0;
     updateOffsetDisplay();
 
     // 每首記憶的變調/變速：載入此歌時還原（沒記錄＝回預設 0 / 1.0，每首獨立）。
@@ -1752,7 +1753,7 @@
     if (isSeeking) return; // 拖曳中由拖曳邏輯控制進度條，避免互相打架
     const progress = (audioPlayer.currentTime / audioPlayer.duration) * 100;
     setProgressFill(progress);
-    setCurrentTime(formatTime(audioPlayer.currentTime));
+    setCurrentTime(audioPlayer.currentTime);
 
     const now = Date.now();
     if (now - lastSyncTime >= SYNC_INTERVAL) {
@@ -1778,7 +1779,7 @@
           lastPlayTimeMs = target * 1000;
           renderHomeLyricNow(true);
           if (pausedWaveSeek?.token === stLoadToken && pausedWaveSeek.seconds === target) return;
-          setCurrentTime(formatTime(target));
+          setCurrentTime(target);
           setProgressFill(target / dur * 100);
           pausedWaveSeek = { token: stLoadToken, seconds: target };
           window.LivePrep?.refreshPausedSeek?.(currentLoadedTrack());
@@ -1978,7 +1979,9 @@
     if (dom.miniProgressFill) dom.miniProgressFill.style.width = `${pct}%`;
     if (dom.miniProgressThumb) dom.miniProgressThumb.style.left = `${pct}%`;
   }
-  function setCurrentTime(text) {
+  function setCurrentTime(seconds) {
+    const text = formatTime(seconds);
+    AppShared.updatePlaylistElapsed?.(loadedTrackEntryId, seconds);
     pausedWaveSeek = null; // 實際進度、切歌／復原定位或下一次拖曳已接手。
     if (dom.timeCurrent) dom.timeCurrent.textContent = text;
     if (dom.miniTimeCurrent) dom.miniTimeCurrent.textContent = text;
@@ -1997,7 +2000,7 @@
   function previewSeekUI(ratio) {
     setProgressFill(ratio * 100);
     const dur = stActive() ? SoundTouchEngine.getDuration() : audioPlayer.duration;
-    if (dur) setCurrentTime(formatTime(ratio * dur));
+    if (dur) setCurrentTime(ratio * dur);
   }
   let lastSeekBroadcast = 0;
   function applySeek(ratio, finalize) {

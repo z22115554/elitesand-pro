@@ -23,7 +23,7 @@ test('暫停後從主條或快捷鍵定位只重畫一次，先前的波形落�
   let current = 5;
   const env = {
     window: {}, state, isPlaying: false, loadedTrackEntryId: 'a', lastSeekBroadcast: 0, stLoadToken: 4, pausedWaveSeek: null, dom: {},
-    stActive: () => true, stDesiredStartTime: 0, separationActive: false,
+    stActive: () => true, stDesiredStartTime: 0, separationActive: false, formatTime: String,
     SoundTouchEngine: { getDuration: () => 25, seek(s) { calls.push(s); current = s; } },
     SocketClient: { send: k => packets.push(k) }, currentTrackId: () => track.id,
     AppShared: { isPlaying: () => env.isPlaying, getPlaybackPositionMs: () => current * 1000 },
@@ -58,7 +58,7 @@ test('暫停後從主條或快捷鍵定位只重畫一次，先前的波形落�
   assert.equal(env.AppShared.getPausedWaveSeconds(), null);
   env.applySeek(0, true);
   assert.equal(env.AppShared.getPausedWaveSeconds(), 0);
-  env.setCurrentTime('0:07'); // 播放器已復原到其他位置
+  env.setCurrentTime(7); // 播放器已復原到其他位置
   assert.equal(env.AppShared.getPausedWaveSeconds(), null);
 });
 

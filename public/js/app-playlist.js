@@ -16,6 +16,29 @@
   const state = AppShared.state;
   const t = (key, vars) => window.I18n ? window.I18n.t(key, vars) : key;
 
+  // 歌單變動時才加總，每秒只扣掉正在播的那一列已走過的時間。
+  let remainingEstimate = null;
+  let elapsedRow = null;
+  let elapsedSeconds = 0;
+  function paintRemainingTime() {
+    if (!dom.playlistCount || !remainingEstimate) return;
+    const { count, entryId, duration, total } = remainingEstimate;
+    const used = entryId && elapsedRow === entryId ? Math.min(elapsedSeconds, duration) : 0;
+    const time = total - used;
+    const label = t('playlist.count', { count }) + (time > 0 ? t('playlist.remaining', { time: formatTime(time) }) : '');
+    if (dom.playlistCount.textContent !== label) dom.playlistCount.textContent = label;
+  }
+
+  function updatePlaylistElapsed(entryId, seconds) {
+    if (!entryId || state.playlist[state.currentTrackIndex]?.entryId !== entryId ||
+        !Number.isFinite(seconds) || seconds < 0) return;
+    const elapsed = Math.floor(seconds);
+    if (elapsedRow === entryId && elapsedSeconds === elapsed) return;
+    elapsedRow = entryId;
+    elapsedSeconds = elapsed;
+    if (remainingEstimate?.entryId === entryId && remainingEstimate.duration > 0) paintRemainingTime();
+  }
+
   // 搜尋／篩選與批次選取只存在目前控制台，絕不寫進 state.json 或廣播給 OBS。
   // 選取 key 綁在記憶體中的歌曲物件。同步換掉物件時，只承接可確認是同首、同一列的勾選；
   // 不以歌曲 id 將勾選套到另一筆重複歌曲。
@@ -567,17 +590,15 @@
     const filterQuery = normalizeFilterText(playlistFilterQuery).trim();
     reconcileSelectedTracks();
     // 剩餘時間仍從目前列往後估算：跳過的前排雖未唱，連續播放不會往前補播。
-    let remainingSec = 0;
-    for (let i = 0; i < playlist.length; i++) {
-      if (currentTrackIndex >= 0 && i < currentTrackIndex) continue;
-      if (i === currentTrackIndex || !isTrackPlayed(playlist[i], i, currentTrackIndex)) {
-        remainingSec += (playlist[i].duration || 0);
-      }
+    remainingEstimate = { count: playlist.length, entryId: playlist[currentTrackIndex]?.entryId, duration: 0, total: 0 };
+    for (let i = Math.max(0, currentTrackIndex); i < playlist.length; i++) {
+      if (i !== currentTrackIndex && isTrackPlayed(playlist[i], i, currentTrackIndex)) continue;
+      const duration = Number(playlist[i]?.duration);
+      if (!Number.isFinite(duration) || duration <= 0) continue;
+      if (i === currentTrackIndex) remainingEstimate.duration = duration;
+      remainingEstimate.total += duration;
     }
-    if (dom.playlistCount) {
-      const remTxt = remainingSec > 0 ? t('playlist.remaining', { time: formatTime(remainingSec) }) : '';
-      dom.playlistCount.textContent = t('playlist.count', { count: playlist.length }) + remTxt;
-    }
+    paintRemainingTime();
     if (playlist.length === 0) {
       selectedTrackKeys.clear();
       selectionMode = false;
@@ -1003,6 +1024,7 @@
   // 供其他模組（app.js 目前仍持有的播放邏輯、之後的 app-playback.js）呼叫
   AppShared.carryPlaylistSelection = carryPlaylistSelection;
   AppShared.renderPlaylist = renderPlaylist;
+  AppShared.updatePlaylistElapsed = updatePlaylistElapsed;
   AppShared.setMarqueeText = setMarqueeText;
   AppShared.measureMarquee = measureMarquee;
   AppShared.updateMarquee = updateMarquee;
