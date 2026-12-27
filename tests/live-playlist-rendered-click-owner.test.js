@@ -56,6 +56,7 @@ function fixture({rows=[live,a,b],active=live,playing=false}={}){
   vm.runInContext([
    cut(app,'  let playlist = [];','  // 對外暴露當前歌曲'),
    cut(app,"  Object.defineProperty(AppShared.state, 'playlist',", '  // 跨模組會呼叫到'),
+   cut(src,'  let remainingEstimate =','  // 搜尋／篩選與批次選取'),
    cut(src,"  let playlistFilterQuery = '';",'  function normalizeFilterText('),
    cut(src,'  function setSelectionMode(','  // ── 拖曳排序'),
    cut(src,'  function setMarqueeText(','  const pendingPlaylistRowRemovals'),
