@@ -1,5 +1,5 @@
 'use strict';
-// 歌詞來源：BetterLyrics 與 Apple Music 同時問，順位不變。
+// 歌詞來源可以先問順位靠後的備援，最後仍依原順位選詞。
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { LyricsEngine } = require('../server/services/lyrics-engine');
@@ -7,7 +7,7 @@ const { LyricsEngine } = require('../server/services/lyrics-engine');
 const KRC = '[00:01.00]<900>第一句<0,900>\n[00:02.00]<900>第二句<0,900>\n[00:03.00]<900>第三句<0,900>\n[00:04.00]<900>第四句<0,900>';
 const nextTurn = () => new Promise(setImmediate);
 
-function stubSources(t, { better, apple, betterWait, appleWait }) {
+function stubSources(t, { better, apple, betterWait, appleWait }, engine = LyricsEngine) {
   const calls = [];
   const fakes = {
     searchBetterLyrics: async () => { calls.push('betterlyrics'); await betterWait; return better; },
@@ -18,12 +18,13 @@ function stubSources(t, { better, apple, betterWait, appleWait }) {
     searchNetease: async () => { calls.push('netease'); return null; },
     lookupLrcRed: async () => { calls.push('lrcred'); return null; },
   };
-  for (const [name, fn] of Object.entries(fakes)) t.mock.method(LyricsEngine, name, fn);
-  LyricsEngine.resetProviderHealth();
+  for (const [name, fn] of Object.entries(fakes)) t.mock.method(engine, name, fn);
+  engine.resetProviderHealth();
+  engine.clearCache();
   return calls;
 }
 
-const search = (title) => LyricsEngine._searchUncached('某歌手', title, 0, false, `某歌手 ${title}`, `prefetch-test-${title}-${Math.random()}`, -1);
+const search = (title) => LyricsEngine.search('某歌手', title, 0, false);
 
 test('BetterLyrics 沒有時，不用排隊等它：Apple Music 同時開始問', async (t) => {
   const gate = Promise.withResolvers();
@@ -97,4 +98,161 @@ test('佔位判斷不誤傷：有正文的歌詞、沒有佔位行的怪格式�
   assert.equal(LyricsEngine.isNoLyricsPlaceholder('[00:01.00]纯音乐\n[00:05.00]我愛你\n[00:08.00]你愛我', 'lrc'), false);
   assert.equal(LyricsEngine.isNoLyricsPlaceholder('hello world', 'lrc'), false);
   assert.equal(LyricsEngine.isNoLyricsPlaceholder('此歌曲為沒有填詞的純音樂', 'txt'), true);
+});
+
+
+const KUGOU_HIT = { lyrics: KRC.replace(/第/g, '甲'), type: 'krc', source: 'kugou' };
+const QQ_HIT = { lyrics: KRC, type: 'krc', source: 'qqmusic' };
+
+test('酷狗慢時先問同一組歌手和歌名，QQ 先回也不能搶先選定', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = stubSources(t, {});
+  const kugou = Promise.withResolvers();
+  const requests = [];
+  t.mock.method(LyricsEngine, 'searchKugou', (...args) => {
+    calls.push('kugou');
+    requests.push(args);
+    return kugou.promise;
+  });
+  t.mock.method(LyricsEngine, 'searchQQMusic', async (...args) => {
+    calls.push('qqmusic');
+    requests.push(args);
+    return QQ_HIT;
+  });
+  let selected = false;
+  const pending = search('慢速同組後備').then((result) => { selected = true; return result; });
+  try {
+    await nextTurn();
+    t.mock.timers.tick(299);
+    await nextTurn();
+    assert.deepEqual(calls, ['betterlyrics', 'paxsenix', 'kugou']);
+    t.mock.timers.tick(1);
+    await nextTurn();
+    assert.deepEqual(calls, ['betterlyrics', 'paxsenix', 'kugou', 'qqmusic']);
+    assert.deepEqual(requests, [['某歌手', '慢速同組後備', 0], ['某歌手', '慢速同組後備', 0]]);
+    assert.equal(selected, false);
+    kugou.resolve(KUGOU_HIT);
+    assert.equal((await pending).source, 'kugou');
+    assert.equal(calls.includes('lrcred'), false);
+  } finally {
+    kugou.resolve(null);
+    await pending;
+  }
+});
+
+test('酷狗快速命中時，計時到期後也不多問 QQ 或 lrc.red', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = stubSources(t, {});
+  const kugou = Promise.withResolvers();
+  t.mock.method(LyricsEngine, 'searchKugou', () => { calls.push('kugou'); return kugou.promise; });
+  const pending = search('快速命中後不補問');
+  await nextTurn();
+  t.mock.timers.tick(200);
+  kugou.resolve(KUGOU_HIT);
+  assert.equal((await pending).source, 'kugou');
+  t.mock.timers.tick(150);
+  await nextTurn();
+  assert.deepEqual(calls, ['betterlyrics', 'paxsenix', 'kugou']);
+  assert.equal(LyricsEngine.getProviderHealth().find(({ name }) => name === 'qqmusic').attempts, 0);
+});
+
+test('酷狗慢回失敗後沿用已完成的 QQ，也保留來源健康狀態', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = stubSources(t, {});
+  const kugou = Promise.withResolvers();
+  t.mock.method(LyricsEngine, 'searchKugou', () => { calls.push('kugou'); return kugou.promise; });
+  t.mock.method(LyricsEngine, 'searchQQMusic', async () => { calls.push('qqmusic'); return QQ_HIT; });
+  const pending = search('慢速來源失敗');
+  try {
+    await nextTurn();
+    t.mock.timers.tick(300);
+    await nextTurn();
+    assert.deepEqual(calls, ['betterlyrics', 'paxsenix', 'kugou', 'qqmusic']);
+    kugou.reject(new Error('offline fixture'));
+    assert.equal((await pending).source, 'qqmusic');
+    assert.deepEqual(calls, ['betterlyrics', 'paxsenix', 'kugou', 'qqmusic']);
+    const health = LyricsEngine.getProviderHealth();
+    assert.equal(health.find(({ name }) => name === 'kugou').failures, 1);
+    assert.equal(health.find(({ name }) => name === 'qqmusic').successes, 1);
+  } finally {
+    kugou.resolve(null);
+    await pending;
+  }
+});
+
+test('前一個來源逾時但底層仍未結束時，不再啟動第三個查詢', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const apple = Promise.withResolvers();
+  const kugou = Promise.withResolvers();
+  const calls = stubSources(t, { appleWait: apple.promise });
+  t.mock.method(LyricsEngine, 'searchKugou', () => { calls.push('kugou'); return kugou.promise; });
+  const pending = search('還有前一來源未結束');
+  try {
+    await nextTurn();
+    t.mock.timers.tick(7000);
+    await nextTurn();
+    assert.deepEqual(calls, ['betterlyrics', 'paxsenix', 'kugou']);
+    t.mock.timers.tick(350);
+    await nextTurn();
+    assert.deepEqual(calls, ['betterlyrics', 'paxsenix', 'kugou']);
+    kugou.resolve(KUGOU_HIT);
+    assert.equal((await pending).source, 'kugou');
+  } finally {
+    apple.resolve(null);
+    kugou.resolve(null);
+    await pending;
+  }
+});
+
+test('QQ 延遲備援仍用本來的版本比對，同名翻唱未通過就不抓歌詞', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { createRequire } = require('node:module');
+  const { readFileSync } = require('node:fs');
+  const { runInNewContext } = require('node:vm');
+  const filename = require.resolve('../server/services/lyrics-engine');
+  const realRequire = createRequire(filename);
+  const module = { exports: {} };
+  const requests = [];
+  const log = { info() {}, warn() {}, perf() {} };
+  const mocks = {
+    '../utils/helpers': { async fetchWithTimeout(url) {
+      requests.push(url);
+      if (!url.includes('search_for_qq_cp')) throw new Error('unexpected request in offline fixture');
+      return { ok: true, json: async () => ({ data: { song: { list: [{
+        songname: 'Synthetic Song (Live Cover)', singer: [{ name: 'Unrelated Performer' }],
+        interval: 310, songid: 999, songmid: 'synthetic-cover',
+      }] } } }) };
+    } },
+    '../utils/logger': { createLogger: () => log },
+    './json-store': { createJsonStore: () => ({ load: () => [], save() {} }) },
+    './usage-telemetry': { recordLyricSource() {}, recordOutcome() {} },
+    '../utils/exit-hooks': { onExit() {} },
+  };
+  runInNewContext(readFileSync(filename, 'utf8'), {
+    module, process, Buffer, URL, URLSearchParams, setTimeout, clearTimeout,
+    require: (name) => Object.hasOwn(mocks, name) ? mocks[name] : realRequire(name),
+  }, { filename });
+  const { LyricsEngine: offlineEngine } = module.exports;
+  const originalQQ = offlineEngine.searchQQMusic;
+  const calls = stubSources(t, {}, offlineEngine);
+  const kugou = Promise.withResolvers();
+  t.mock.method(offlineEngine, 'searchKugou', () => { calls.push('kugou'); return kugou.promise; });
+  t.mock.method(offlineEngine, 'searchQQMusic', (...args) => originalQQ.call(offlineEngine, ...args));
+  t.mock.method(offlineEngine, 'searchLrclib', async () => ({ lyrics: '[00:01.00]Synthetic lyric', type: 'lrc', source: 'lrclib' }));
+  const pending = offlineEngine.search('Synthetic Artist', 'Synthetic Song', 180, false);
+  try {
+    await nextTurn();
+    t.mock.timers.tick(300);
+    await nextTurn();
+    assert.equal(requests.length, 1);
+    assert.equal(offlineEngine.getProviderHealth().find(({ name }) => name === 'qqmusic').misses, 1);
+    assert.equal(calls.includes('lrcred'), false);
+    kugou.resolve(null);
+    assert.equal((await pending).source, 'lrclib');
+    assert.equal(requests.length, 1);
+    assert.equal(calls.filter((name) => name === 'lrcred').length, 1);
+  } finally {
+    kugou.resolve(null);
+    await pending;
+  }
 });

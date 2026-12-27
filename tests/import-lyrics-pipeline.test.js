@@ -30,13 +30,13 @@ function loadModule(relative, overrides = {}) {
   }, { filename });
   return module.exports;
 }
-function lyricsFixture(fetch = async () => { throw new Error('unexpected network call'); }, keep = []) {
+function lyricsFixture(fetch = async () => { throw new Error('unexpected network call'); }, keep = [], options = {}) {
   const events = [];
   const { LyricsEngine: engine, lrcredClient } = loadModule('server/services/lyrics-engine.js', {
     '../utils/helpers': { fetchWithTimeout: fetch },
     '../utils/logger': { createLogger: () => silentLog },
-    './json-store': { createJsonStore: () => ({ load: () => [], save() {} }) },
-    './romanizer': { needsRomanization: () => false },
+    './json-store': { createJsonStore: () => ({ load: () => options.stored || [], save() {} }) },
+    './romanizer': options.romanizer || { needsRomanization: () => false },
     '../utils/load-config': {},
     './usage-telemetry': { recordLyricSource: (...args) => events.push(args), recordOutcome: (...args) => events.push(args) },
   });
@@ -168,11 +168,95 @@ test('concurrent misses run the quality-first waterfall once and retain the nega
   assert.equal(order.length, 7);
 });
 
-test('duration and romanization options keep independent in-flight searches', async () => {
-  const { engine } = lyricsFixture(); let calls = 0;
-  engine.searchBetterLyrics = async () => { calls++; await tick(); return hit(); };
-  await Promise.all([engine.search('A', 'S', 100, false), engine.search('A', 'S', 101, false), engine.search('A', 'S', 100, true)]);
+test('same-duration requests share provider work without sharing generated readings', async () => {
+  const lyrics = '[00:01.00]<500>かな<0,500>';
+  const conversion = deferred();
+  let calls = 0, conversions = 0;
+  const { engine, events } = lyricsFixture(undefined, [], { romanizer: {
+    needsRomanization: () => true,
+    async addRomanization(lines) {
+      conversions++;
+      await conversion.promise;
+      return lines.map((line) => ({
+        ...line, phonetic: 'kana', xieyin: 'generated', words: line.words.map((word) => ({
+          ...word, phonetic: 'kana', xieyin: 'generated',
+        })),
+      }));
+    },
+  } });
+  engine.searchBetterLyrics = async () => { calls++; await tick(); return { lyrics, type: 'krc', source: 'betterlyrics' }; };
+  const [raw, otherRecording, enriched, simultaneous] = await Promise.all([
+    engine.search('A', 'S', 100, false), engine.search('A', 'S', 101, false),
+    engine.search('A', 'S', 100, true), engine.search('A', 'S', 100, true),
+  ]);
+  assert.equal(calls, 2);
+  assert.equal(conversions, 1);
+  assert.deepEqual(outcomes(events), [['lyrics', true], ['lyrics', true]]);
+  assert.equal(enriched, simultaneous);
+  assert.notEqual(raw.parsedLyrics, enriched.parsedLyrics);
+  assert.notEqual(raw.parsedLyrics[0].words[0], enriched.parsedLyrics[0].words[0]);
+  assert.equal(enriched.parsedLyrics[0].phonetic, '');
+  conversion.resolve();
+  await tick();
+  assert.equal(enriched.parsedLyrics[0].phonetic, 'kana');
+  assert.equal(enriched.parsedLyrics[0].words[0].xieyin, 'generated');
+  assert.equal(raw.parsedLyrics[0].phonetic, '');
+  assert.equal(raw.parsedLyrics[0].words[0].xieyin, undefined);
+  assert.equal(otherRecording.parsedLyrics[0].phonetic, '');
+  assert.equal(await engine.search('A', 'S', 100, true), enriched);
+  assert.equal(await engine.search('A', 'S', 100, false), raw);
+  assert.equal(calls, 2);
+});
+
+test('both reading modes reuse a completed match and a definitive no-match', async () => {
+  const { engine } = lyricsFixture();
+  let calls = 0;
+  engine.searchBetterLyrics = async (_artist, title) => {
+    calls++;
+    return title.startsWith('Hit') ? hit(title) : null;
+  };
+  for (const [first, second] of [[true, false], [false, true]]) {
+    const title = 'Hit ' + first;
+    assert.ok(await engine.search('Artist', title, 180, first));
+    assert.ok(await engine.search('Artist', title, 180, second));
+  }
+  assert.equal(calls, 2);
+  assert.equal(await engine.search('Artist', 'Miss', 180, false), null);
+  assert.equal(await engine.search('Artist', 'Miss', 180, true), null);
   assert.equal(calls, 3);
+});
+
+test('the old combined cache key is reused only in its original reading mode', async () => {
+  const lyrics = '[00:01.00]<500>かな<0,500>';
+  const cached = {
+    result: {
+      lyrics, type: 'krc', source: 'betterlyrics',
+      parsedLyrics: [{ time: 1000, text: 'かな', phonetic: 'kana', words: [{ text: 'かな', xieyin: 'legacy reading' }] }],
+    },
+    timestamp: Date.now(),
+  };
+  const { engine, events } = lyricsFixture(undefined, [], { stored: [['v11-krc-spaces:Artist - Song:180:true', cached]] });
+  let calls = 0;
+  engine.searchBetterLyrics = async () => {
+    calls++;
+    return { lyrics, type: 'krc', source: 'betterlyrics' };
+  };
+  assert.equal((await engine.search('Artist', 'Song', 180, true)).parsedLyrics[0].words[0].xieyin, 'legacy reading');
+  assert.equal(calls, 0);
+  assert.deepEqual(events, []);
+  assert.equal((await engine.search('Artist', 'Song', 180, false)).parsedLyrics[0].words[0].xieyin, undefined);
+  assert.equal((await engine.search('Artist', 'Song', 180, true)).parsedLyrics[0].words[0].xieyin, undefined);
+  assert.equal(calls, 1);
+});
+
+test('ambiguous display labels cannot share results across different artist and title pairs', async () => {
+  const { engine } = lyricsFixture();
+  let calls = 0;
+  engine.searchBetterLyrics = async (artist) => { calls++; return hit(artist); };
+  const first = await engine.search('Ada - Bea', 'Cleo', 180, false);
+  const second = await engine.search('Ada', 'Bea - Cleo', 180, false);
+  assert.equal(calls, 2);
+  assert.notEqual(first.lyrics, second.lyrics);
 });
 
 test('transient provider errors are not negatively cached and can be retried', async () => {
