@@ -168,7 +168,7 @@ test('generated plain-text upgrade responses neither update timed tracks nor fla
 });
 
 
-for (const state of ['live', 'empty player', 'other song', 'shared library lyrics', 'player manual lyrics']) {
+for (const state of ['live', 'empty player', 'other song', 'shared library lyrics', 'player manual lyrics', 'only in player', 'waiting in player']) {
   test(`late word upgrade keeps the projected lyric source correct: ${state}`, async () => {
     const { createPlayerMode } = require('../server/services/player-mode');
     const { CONTROL_ROOM, READ_ONLY_ROOM } = require('../server/utils/socket-broadcast');
@@ -190,9 +190,13 @@ for (const state of ['live', 'empty player', 'other song', 'shared library lyric
       await f.searching;
       if (state !== 'live') assert.equal(player.setMode('player').ok, true);
       if (state !== 'live' && state !== 'empty player') {
+        if (state === 'only in player' || state === 'waiting in player') {
+          f.playState.currentTrack = null;
+          f.playState.playlist = [];
+        }
         const key = state === 'other song' ? 'lib:other' : 'lib:song';
         assert.equal(player.playNow({ key }).ok, true);
-        assert.equal(player.start(key).ok, true);
+        if (state !== 'waiting in player') assert.equal(player.start(key).ok, true);
         if (state === 'player manual lyrics') {
           assert.equal(player.setLyrics(key, { lyrics: '[00:00.00]別の歌詞', source: 'manual' }).ok, true);
         }
@@ -203,11 +207,15 @@ for (const state of ['live', 'empty player', 'other song', 'shared library lyric
       f.release(false);
       assert.equal((await upgrading).status, 'upgraded');
       assert.equal(f.entries.get('song').lyrics, providerLyrics);
-      assert.equal(f.playState.currentTrack.lyrics, providerLyrics);
+      if (f.playState.currentTrack) assert.equal(f.playState.currentTrack.lyrics, providerLyrics);
       const updates = f.packets.filter(message => message.event === 'lyrics:updated');
-      assert.equal(updates.filter(message => message.room == null || message.room === CONTROL_ROOM).length, 1);
+      assert.equal(updates.filter(message => message.room == null || message.room === CONTROL_ROOM).length, f.playState.currentTrack ? 1 : 0);
       const readOnly = updates.filter(message => message.room == null || message.room === READ_ONLY_ROOM);
-      assert.equal(readOnly.length, state === 'live' || state === 'shared library lyrics' ? 1 : 0);
+      assert.equal(readOnly.length, ['live', 'shared library lyrics', 'only in player'].includes(state) ? 1 : 0);
+      const panel = f.packets.filter(message => message.room === CONTROL_ROOM && message.event === 'player:now');
+      const followsLibrary = ['shared library lyrics', 'only in player', 'waiting in player'].includes(state);
+      assert.equal(panel.length, followsLibrary ? 1 : 0);
+      if (followsLibrary) assert.equal(panel[0].payload.lyricsType, 'krc');
       if (readOnly.length) {
         assert.equal(readOnly[0].payload.trackId, 'song');
         assert.equal(readOnly[0].payload.lyrics, providerLyrics);
@@ -219,4 +227,30 @@ for (const state of ['live', 'empty player', 'other song', 'shared library lyric
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
+}
+
+for (const phase of ['search', 'romanization']) {
+  for (const action of ['delete', 'edit', 'replace']) {
+    test(`逐字升級等待 ${phase} 時歌曲異動 ${action}，不把舊結果寫回`, async () => {
+      const f = fixture({ pauseSearch: true });
+      const upgrading = f.upgrade();
+      await f.searching;
+      if (phase === 'romanization') {
+        f.releaseSearch();
+        await f.romanizing;
+      }
+      if (action === 'delete') f.entries.delete('song');
+      if (action === 'edit') f.entries.set('song', { ...f.entries.get('song'), lyricsEdited: true });
+      if (action === 'replace') f.entries.set('song', { ...f.entries.get('song'), title: '新歌', lyrics: '新版' });
+      const before = f.entries.get('song');
+      f.releaseSearch();
+      f.release(false);
+      const reply = await upgrading;
+      assert.notEqual(reply.status, 'upgraded');
+      assert.equal(f.entries.get('song'), before);
+      assert.deepEqual(f.writes, []);
+      assert.deepEqual(f.events, []);
+      assert.equal(f.playState.currentTrack.lyricsType, 'lrc');
+    });
+  }
 }

@@ -292,6 +292,28 @@ test('自動播放：等推薦期間使用者換了歌（或加了歌）→ 放�
   assert.equal(other._queue.current().key, 'yt:seedCCCCCCC', '停在原地，等使用者');
 });
 
+test('手動按下一首等推薦時，拖回原曲會取消切歌，正常進度同步則不會', async () => {
+  for (const seek of [true, false]) {
+    let release;
+    const mixes = { seedAAAAAAA: { promise: new Promise(resolve => { release = resolve; }) } };
+    const { player, dataDir } = makePlayer({ mixes });
+    const id = 'seedAAAAAAA';
+    const key = 'yt:' + id;
+    const filename = id + '.mp3';
+    fs.writeFileSync(path.join(dataDir, 'player-cache', filename), Buffer.alloc(40, 1));
+    player._cache.add(id, { filename, title: id });
+    player.playItems([yt(id)], key);
+    assert.ok(player.start(key).ok);
+    assert.equal(player.next().pending, true);
+    const pending = player._pendingAutoContinue();
+    if (seek) player.seek(key, 15);
+    player.sync(key, { currentTime: 15, duration: 100 });
+    release({ title: 'Mix', entries: [entry('recEEEEEEEE')] });
+    await pending;
+    assert.equal(player._queue.current().key, seek ? key : 'yt:recEEEEEEEE');
+  }
+});
+
 test('自動播放：推薦抓不到（失敗、逾時、全被濾掉）→ 照原本停下', async () => {
   const { player } = makePlayer({ mixes: { seedAAAAAAA: new Error('網路斷了') } });
   player.playItems([yt('seedAAAAAAA')], 'yt:seedAAAAAAA');

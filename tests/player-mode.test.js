@@ -1102,6 +1102,31 @@ test('轉存同 id 的重新下載：前後兩次補詞不論完成順序，只�
   }
 });
 
+for (const late of [true, false]) {
+  test(`逐字時間改過後，${late ? '晚到' : '已快取'}的拼音不能把舊字軌帶回來`, async () => {
+    const line = { time: 0, text: 'あい', words: [{ start: 0, duration: 500, text: 'あい' }] };
+    const library = fakeLibraryStore([{ id: 'jp', filename: 'jp.mp3', lyrics: '原文', lyricsType: 'krc', parsedLyrics: [line] }]);
+    library.audioExists = () => true;
+    const get = library.getEntry;
+    library.getEntry = id => structuredClone(get(id));
+    let finish;
+    const romanizer = {
+      needsRomanization: () => true,
+      addRomanization: lines => new Promise(resolve => { finish = () => resolve([{ ...lines[0], phonetic: 'a i' }]); }),
+    };
+    const { player, io } = makePlayer({ library, romanizer });
+    player.setMode('player');
+    player.playNow({ key: 'lib:jp' });
+    assert.ok(player.start('lib:jp').ok);
+    if (!late) { finish(); await new Promise(setImmediate); }
+    const before = io.count(READ_ONLY_ROOM, 'lyrics:romanized');
+    library.library.get('jp').parsedLyrics = [{ ...line, words: [{ ...line.words[0], duration: 900 }] }];
+    if (late) { finish(); await new Promise(setImmediate); }
+    assert.equal(player.nowPayload().parsedLyrics[0].words[0].duration, 900);
+    assert.equal(io.count(READ_ONLY_ROOM, 'lyrics:romanized'), before);
+  });
+}
+
 test('歌曲庫的歌補好拼音後，OBS 重新連線也拿得到，而且不寫回歌曲庫', async () => {
   const line = (text) => [{ time: 1000, text }];
   const library = fakeLibraryStore([{ id: 'jp', filename: 'jp.mp3', lyrics: '[00:01.00]あい', lyricsType: 'lrc', parsedLyrics: line('あい') }]);

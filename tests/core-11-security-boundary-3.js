@@ -310,7 +310,7 @@ test('換歌詞（lyrics:manual）會立刻寫回歌曲庫並通知歌曲庫頁'
   const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'handlers', 'lyrics.js'), 'utf8');
   const i = src.indexOf("socket.on('lyrics:manual'");
   const body = src.slice(i, src.indexOf("socket.on('xieyin:override'", i));
-  ok(/libraryStore\.updateMeta\(trackId, \{ lyrics, lyricsType/.test(body), 'lyrics:manual 要把歌詞寫回歌曲庫：');
+  ok(/libraryStore\.updateMeta\(trackId, \{\s+lyrics, lyricsType/.test(body), 'lyrics:manual 要把歌詞寫回歌曲庫：');
   ok(body.includes("io.emit('library:lyrics-updated'"), '寫回後要通知歌曲庫頁更新狀態：');
 });
 

@@ -36,7 +36,7 @@ function fixture() {
   const { createPlayerQueue } = loadModule(queueSource, {});
   const library = new Map(['a', 'b'].map((id) => [id, { id, title: id, filename: id + '.wav', duration: 90 }]));
   const { createPlayerMode } = loadModule(serverSource, {
-    'fs': {}, 'path': path, 'crypto': {},
+    'fs': {}, 'path': path, 'crypto': {}, 'node:util': require('node:util'),
     './json-store': { createJsonStore: () => ({ load: () => ({}), save: () => true }) },
     './player-mode-queue': { createPlayerQueue },
     './player-mode-cache': {

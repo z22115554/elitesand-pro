@@ -37,10 +37,9 @@ function fixture(name) {
     lyricLevelOf:()=> 'none',lrcDefaultOffset:()=>0,findNeverPlayMatch:()=>null,cache:{usage:()=>({bytes:0}),get:key=>usableVideo.has(key)?{meta:{}}:null,has:key=>usableVideo.has(key),readLyrics:()=>({}),readLyricLevel:()=> 'none'},
     toControl(e,p){events.push([e,copy(p)]);if(e==='player:state'||e==='player:now') front.handlers.get(e)(copy(p));else notices.push([e,copy(p)]);},
     toReadOnly(){},syncRecommendations(){},scheduleSave(){},emitDisplayState(){},recommendationsPanel:()=>({items:[]}),continueWithRecommendation:()=>null};
-  const s=vm.createContext(stateContext);
+  const s=vm.createContext({...stateContext, isDeepStrictEqual:require('node:util').isDeepStrictEqual});
   vm.runInContext([match(srv,/^const MAX_TITLE = .*;$/m),match(srv,/^const VIDEO_ID_RE = .*;$/m),
     cut(srv,'function clip(','function itemFromVideoId('),
-    cut(srv,'  function sameLines(','  /** 這首現在用哪一份歌詞'),
     cut(srv,'  function lyricsFor(','  // ═══════════════════════ 廣播'),
     cut(srv,'  function panelState(','  /** OBS 要的歌曲資料'),
     cut(srv,'  function stopPlayback(','  /** 面板送來的項目'),

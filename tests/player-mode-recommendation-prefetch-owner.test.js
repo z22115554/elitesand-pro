@@ -33,7 +33,7 @@ async function scenarioResult(src, scenario) {
    '../utils/socket-broadcast':{CONTROL_ROOM:'test-control',READ_ONLY_ROOM:'test-observer'},
    './player-mode-queue':queue,'./player-mode-cache':{createPlayerCache:()=>cache,lyricLevelOf:()=>0},'./player-mode-blacklist':{findNeverPlayMatch:()=>null},
    './player-mode-sources':{anonymousFirst:(fn)=>fn([])},'./lrc-parser':{},'./json-store':{createJsonStore:()=>({load:()=>({}),save:()=>true})},
-   fs:{},path:{join:(...p)=>p.join('/')},crypto:{}};
+   fs:{},path:{join:(...p)=>p.join('/')},crypto:{},'node:util':require('node:util')};
  const service=module(src.svc,hygiene);
  const player=service.createPlayerMode({io:{emit:(name,payload)=>reports.push([name,payload])},ctx:{playState:{playlist:[],isPlaying:false}},
     dataDir:'/inert',downloadsDir:'/inert',libraryStore:{getLibraryCount:()=>0},

@@ -34,6 +34,7 @@ test('restored, queued, and manually adjusted offsets all follow the same file b
   const choose = randomFor(0x0d0d3acf);
   const file = read('server/routes/handlers/lyrics');
   const source = [
+    section(file, '  const emitLiveTrackChange', "  socket.on('offset:adjust'"),
     section(file, "  socket.on('offset:adjust'", "  socket.on('offset:set'"),
     section(file, "  socket.on('offset:reset'", "  socket.on('lyric-settings:update'"),
   ].join('\n');
@@ -55,6 +56,8 @@ test('restored, queued, and manually adjusted offsets all follow the same file b
       ...state, MAX_OFFSET_MS, lrcDefaultOffset, ctx: state,
       socket: { on: (event, fn) => callbacks.set(event, fn) }, log: { info: noop, warn: noop },
       io: { emit(event, packet) { changes.push([event, plain(packet)]); } },
+      autoSyncRunning: new Map(), autoSyncUndo: new Map(),
+      emitToControlClients: require('../server/utils/socket-broadcast').emitToControlClients,
       rememberOffsetForSource: noop, lyricsSourceOf: () => 'lrc',
       scheduleLyricOffsetSync: noop, cancelLyricOffsetSync: noop,
       lyricOffsetSync: { lyricsKeyFor: noop }, tracksById: (trackId) => state.playState.playlist.filter((track) => track.id === trackId),

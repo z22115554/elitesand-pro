@@ -560,6 +560,24 @@ test('!下一首：播放模式指定末首等待起播，不把清單第一首�
   assert.equal(f.player.panelState().queue.currentKey, 'yt:' + ids[2]);
 });
 
+test('!下一首：單曲循環和只有一首的全部循環，都回報將重播的歌', async () => {
+  for (const repeat of ['one', 'all']) {
+    const f = setup();
+    const id = 'aaaaaaaaaa1';
+    f.player.setMode('player');
+    startQueue(f, repeat === 'one' ? [id, 'bbbbbbbbbb2'] : [id]);
+    f.player.setRepeat(repeat);
+    const filename = id + '.mp3';
+    fs.writeFileSync(path.join(f.dataDir, 'player-cache', filename), Buffer.alloc(40, 1));
+    f.player._cache.add(id, { filename, title: VIDEOS[id].title });
+    assert.ok(f.player.start('yt:' + id).ok);
+    await f.twitch.handleChatMessage({ message_id: 'ask-' + repeat, chatter_user_id: 'viewer1', chatter_user_name: 'viewer1', message: { text: '!下一首' } });
+    assert.deepEqual(f.replies.map(r => [r.key, r.values.nextTitle]), [['nextSong', VIDEOS[id].title]]);
+    f.player.ended('yt:' + id);
+    assert.equal(f.player.panelState().queue.currentKey, 'yt:' + id);
+  }
+});
+
 test('!下一首：隨機播放走完，不把後面的實體列當成還沒播的歌', async () => {
   const f = setup();
   const ids = ['aaaaaaaaaa1', 'bbbbbbbbbb2', 'ccccccccccc'];

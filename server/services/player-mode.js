@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { createJsonStore } = require('./json-store');
 const { createPlayerQueue } = require('./player-mode-queue');
 const { createPlayerCache, lyricLevelOf } = require('./player-mode-cache');
@@ -139,7 +140,7 @@ function createPlayerMode({
   };
   const chosenFileOffsets = new WeakMap(); // 以這次選用的歌詞物件為準，只讀一次原始標頭，不寫入偏移記憶。
   let parsedCache = new Map(); // key -> parsedLyrics（記憶裡的手動歌詞只存原文，用到才解析）
-  let libraryRomanized = null;  // { id, lines }：正在播的歌曲庫歌曲補好拼音的歌詞，只放記憶體、不寫回歌曲庫
+  let libraryRomanized = null;  // { id, original, lines }：只保留一份歌曲庫歌詞和補好的拼音，不寫回歌曲庫
   const lyricsPending = new WeakSet(); // 找詞屬於某次下載，不屬於可重用的影片 id。
   const accountPlaylistCache = new Map(); // 帳號歌單 id -> { title, entries }（只在記憶體）
   let saveTimer = null;
@@ -252,7 +253,11 @@ function createPlayerMode({
 
   function rememberFor(key) {
     if (!memory.has(key)) {
-      if (memory.size >= MAX_MEMORY_ENTRIES) memory.delete(memory.keys().next().value);
+      if (memory.size >= MAX_MEMORY_ENTRIES) {
+        const oldest = memory.keys().next().value;
+        memory.delete(oldest);
+        parsedCache.delete(oldest);
+      }
       memory.set(key, {});
     }
     return memory.get(key);
@@ -264,12 +269,6 @@ function createPlayerMode({
 
   function parseLyrics(text, type) {
     try { return sanitizeParsedLyrics(getLyricsEngine().parseByType(text, type)) || []; } catch (_) { return []; }
-  }
-
-  /** 兩份逐行歌詞是不是同一份（歌曲庫每次讀檔都是新物件，不能比參考）。 */
-  function sameLines(a, b) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
-      && a.every((line, i) => line?.time === b[i]?.time && line?.text === b[i]?.text);
   }
 
   /** 這首現在用哪一份歌詞：播放模式手動選的 > 歌曲庫／暫存裡的。 */
@@ -295,7 +294,8 @@ function createPlayerMode({
       // 直播那邊手動選過的歌詞（只讀，不改）。
       const liveManual = ctx.manualLyricsCache?.get?.(item.libraryId);
       const source = liveManual || entry;
-      const readings = libraryRomanized?.id === item.libraryId && sameLines(libraryRomanized.lines, source.parsedLyrics) ? libraryRomanized.lines : null;
+      // 同一句在不同來源可能有不同字軌或手改諧音。只用產生這份拼音時的原始資料比對。
+      const readings = libraryRomanized?.id === item.libraryId && isDeepStrictEqual(libraryRomanized.original, source.parsedLyrics) ? libraryRomanized.lines : null;
       return { lyrics: source.lyrics || null, lyricsType: source.lyricsType || null, parsedLyrics: readings || source.parsedLyrics || null, lyricsSource: liveManual ? liveManual.source : entry.lyricsSource, lrcOffset: entry.lrcOffset, manual: false };
     }
     return null;
@@ -1110,6 +1110,7 @@ function createPlayerMode({
   function seek(key, time) {
     const item = queue.current();
     if (!item || item.key !== key || !Number.isFinite(time)) return;
+    playGen += 1; // 拖回原曲後，不再接手動「下一首」尚未回來的推薦。
     playback.currentTime = Math.max(0, time);
     playback.lastUpdateAt = now();
     if (playback.started) toReadOnly('play:seek', playback.currentTime);
@@ -1136,14 +1137,17 @@ function createPlayerMode({
     const pl = lyrics?.parsedLyrics;
     if (!Array.isArray(pl) || !pl.length || !romanizer.needsRomanization?.(pl)) return;
     if (pl.some((line) => line && (line.phonetic || line.xieyin))) return;
+    const original = structuredClone(pl);
     Promise.resolve(romanizer.addRomanization(pl)).then((romanized) => {
       if (!Array.isArray(romanized)) return;
-      if (!sameLines(lyricsFor(item)?.parsedLyrics, pl)) return; // 補拼音期間換了歌詞：舊的不可蓋上去
+      const latest = lyricsFor(item);
+      if (!latest || latest.manual !== lyrics.manual || latest.lyricsType !== lyrics.lyricsType
+        || latest.lyrics !== lyrics.lyrics || !isDeepStrictEqual(latest.parsedLyrics, original)) return;
       if (lyrics.manual) parsedCache.set(item.key, romanized);
       else if (item.videoId && !item.libraryId) {
         const stored = cache.readLyrics(item.videoId) || {};
         cache.writeLyrics(item.videoId, { ...stored, parsedLyrics: romanized });
-      } else if (item.libraryId) libraryRomanized = { id: item.libraryId, lines: romanized }; // 播放模式不改歌曲庫
+      } else if (item.libraryId) libraryRomanized = { id: item.libraryId, original, lines: romanized };
       else return;
       if (queue.current()?.key === item.key && playback.started) {
         toReadOnly('lyrics:romanized', { parsedLyrics: romanized, type: lyrics.lyricsType || 'lrc', query: `player:${item.key}` });
@@ -1177,11 +1181,28 @@ function createPlayerMode({
     return { ok: true, offsetMs };
   }
 
-  function onLibraryWordLyricsUpdated(update) {
+  function onLibraryOffsetUpdated(trackId) {
     const item = queue.current();
-    if (mode !== 'player' || !playback.started || !item?.libraryId || item.libraryId !== update.trackId
-      || memory.get(item.key)?.lyrics) return;
-    toReadOnly('lyrics:updated', { ...update, trackId: displayIdOf(item) });
+    if (mode !== 'player' || !item?.libraryId || item.libraryId !== trackId) return;
+    const offsetMs = offsetFor(item);
+    toControl('player:offset', { key: item.key, offsetMs });
+    if (playback.started) toReadOnly('offset:update', { trackId: displayIdOf(item), offset: offsetMs });
+  }
+
+  function onLibraryLyricsUpdated({ trackId }) {
+    const item = queue.current();
+    if (mode !== 'player' || !item?.libraryId || item.libraryId !== trackId || memory.get(item.key)?.lyrics) return;
+    emitNow(); // 待播放時面板也已顯示歌詞，OBS 要等到真正起播。
+    if (!playback.started) return;
+    const lyrics = lyricsFor(item);
+    if (!lyrics?.lyrics) return;
+    const id = displayIdOf(item);
+    toReadOnly('offset:update', { trackId: id, offset: offsetFor(item, lyrics) });
+    toReadOnly('lyrics:updated', {
+      trackId: id, lyrics: lyrics.lyrics, lyricsType: lyrics.lyricsType,
+      parsedLyrics: lyrics.parsedLyrics, source: lyrics.lyricsSource,
+    });
+    ctx.emitReadOnlySetlist?.();
   }
 
   function setLyrics(key, data = {}) {
@@ -1598,14 +1619,8 @@ function createPlayerMode({
     };
     // 待載入的指定曲才是下一首；走到播放順序的尾端也不能再按清單實體位置猜。
     // 明確 null 表示目前清單沒有下一首（含等待推薦），不把上一首算成待播。
-    if (current && !playback.started && playback.wantPlay) {
-      snapshot.playerNext = snapshot.playlist[ordered.findIndex((it) => it.key === current.key)];
-    } else if (current && !upNext) {
-      snapshot.playerNext = null;
-    } else if (current && !playback.started && upNext.key !== current.key) {
-      // 起播已取消，保留這一列不等於即將播放；ordered 第二列才是下一首。
-      snapshot.playerNext = snapshot.playlist[1];
-    }
+    const next = current && !playback.started && playback.wantPlay ? current : upNext;
+    snapshot.playerNext = next ? snapshot.playlist[ordered.indexOf(next)] : null;
     return snapshot;
   }
 
@@ -1806,7 +1821,8 @@ function createPlayerMode({
     // 歌詞輸出
     setOffset,
     setLyrics,
-    onLibraryWordLyricsUpdated,
+    onLibraryLyricsUpdated,
+    onLibraryOffsetUpdated,
     // 來源
     classifyUrl,
     addPlaylist,
