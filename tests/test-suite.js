@@ -213,6 +213,7 @@ const STEPS = [
   ['--test', 'tests/feedback-diagnostics-expanded.test.js'],
   ['--test', 'tests/feedback-submit-preview-ownership.test.js'],
   ['--test', 'tests/session-new-start-fix.test.js'],
+  ['--test', 'tests/bgm-late-playback.test.js', 'tests/deep-lyrics-update-races.test.js', 'tests/live-queue-recovery.test.js', 'tests/saved-playlists-edits-durable.test.js'],
 ];
 
 const root = path.join(__dirname, '..');

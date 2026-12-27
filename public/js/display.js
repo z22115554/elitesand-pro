@@ -1043,8 +1043,13 @@
 
   SocketClient.on('offset:update', (data) => {
     if (data && currentTrackData && data.trackId === currentTrackData.id) {
+      const previous = currentOffsetMs;
       currentOffsetMs = data.offset || 0;
       KaraokeEngine.setOffset(currentOffsetMs);
+      if (previous !== currentOffsetMs && !isControllerPlaying && syncTimeMs > 0
+          && !previewSampleActive && !isBackLayer && !isSpoutBack) {
+        KaraokeEngine.drawPausedLyricsEdit?.(getCurrentTimeMs(), { offsetChanged: true });
+      }
       console.log(`[Display] 時間偏移更新: ${currentOffsetMs}ms`);
     }
   });
@@ -1094,13 +1099,18 @@
     applyRecoveryState(state);
   });
 
-  function restorePlaybackClock(state) {
+  function restorePlaybackClock(state, lyricsLoaded) {
     if (!Number.isFinite(state.currentTime * 1000) || typeof state.currentTime !== 'number' || state.currentTime < 0) return;
     // The server measures age using its own clock. Never compare its absolute
     // timestamp with this machine's Date.now(). Old servers safely omit age.
     const age = Number.isFinite(state.playbackAgeMs)
       && state.playbackAgeMs >= 0 && state.playbackAgeMs <= 30000 ? state.playbackAgeMs : 0;
     setPlayerTime(state.currentTime * 1000 + (state.isPlaying ? age * currentPlaybackRate : 0));
+    // 暫停中沒有下一幀。只補畫剛載入的歌詞，日常狀態廣播不能重跑入場。
+    if (lyricsLoaded && state.isPlaying === false && syncTimeMs > 0
+        && !previewSampleActive && !isBackLayer && !isSpoutBack) {
+      KaraokeEngine.drawPausedLyricsEdit?.(getCurrentTimeMs(), { recovery: true });
+    }
   }
 
   // 清除全部可能只送狀態快照，未另送 play:stop。缺欄、待命或示範預覽都不是停播。
@@ -1149,6 +1159,7 @@
     }
 
     // 同步當前歌曲（僅在沒有歌詞時恢復）
+    let lyricsLoaded = false;
     if (state.currentTrack) {
       currentTrackData = state.currentTrack;
       syncTrackMetaDataset(currentTrackData, trackLabel);
@@ -1161,6 +1172,7 @@
       if (state.currentTrack.lyrics && (!KaraokeEngine.getLyrics().length || previewSampleActive)) {
         previewSampleActive = false;
         KaraokeEngine.loadLyrics(state.currentTrack.lyrics, state.currentTrack.lyricsType || 'lrc', state.currentTrack.parsedLyrics);
+        lyricsLoaded = true;
       }
     }
 
@@ -1168,7 +1180,7 @@
       isControllerPlaying = state.isPlaying;
     }
 
-    restorePlaybackClock(state);
+    restorePlaybackClock(state, lyricsLoaded);
   });
 
   /**
@@ -1214,6 +1226,7 @@
     }
 
     // 當前歌曲 + 歌詞
+    let lyricsLoaded = false;
     if (state.currentTrack) {
       currentTrackData = state.currentTrack;
       syncTrackMetaDataset(currentTrackData, trackLabel);
@@ -1232,6 +1245,7 @@
       if (lyrics || parsedOnly) {
         previewSampleActive = false;
         KaraokeEngine.loadLyrics(lyrics, lyricsType || 'lrc', parsedLyrics);
+        lyricsLoaded = true;
       } else if (noRaw && !previewSampleActive && hasLyrics === false
         && (parsedLyrics === null || (Array.isArray(parsedLyrics) && parsedLyrics.length === 0))
         && KaraokeEngine.getLyrics()?.length) {
@@ -1245,7 +1259,7 @@
       isControllerPlaying = state.isPlaying;
     }
 
-    restorePlaybackClock(state);
+    restorePlaybackClock(state, lyricsLoaded);
     const recoveredDuration = state.currentTrack?.duration;
     audioDuration = Number.isFinite(recoveredDuration) ? Math.max(0, recoveredDuration) : 0;
     updateProgressBar(state.currentTrack ? syncTimeMs : 0);

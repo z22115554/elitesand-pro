@@ -108,6 +108,7 @@ function lightboardHarness() {
     document, getComputedStyle: (el) => el.style, performance: { now: () => 1000 },
     console: { log() {}, warn() {} }, clearTimeout() {},
     currentTrackData: null, previewSampleActive: false, isPreview: false, isControllerPlaying: false,
+    isBackLayer: false, isSpoutBack: false,
     syncTimeMs: 0, lastSyncTimestamp: 0, currentOffsetMs: 0, currentPlaybackRate: 1, audioDuration: 0,
     lastLyricSettings: null, displayFontProbeTimer: null, fontAssetApplyVersion: 1, obsProgressBar: null, missedEmergencyShow: false,
     StylePresets: { setStyle() {}, setOverrides() {} },

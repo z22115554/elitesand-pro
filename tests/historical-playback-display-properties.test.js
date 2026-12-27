@@ -260,6 +260,51 @@ test('emergency hide stays scoped to the emitted OBS layers through arbitrary se
   }
 });
 
+test('a cold paused OBS source restores the current line once without revealing a standby or back layer', () => {
+  const track = { id: 'A', lyrics: 'raw', parsedLyrics: [{ time: 0, text: 'First' }, { time: 8000, text: 'Second' }] };
+  for (const template of ['classic', 'columnflow']) {
+    for (const event of ['state:recovery', 'state:sync']) {
+      const f = displayFixture();
+      const state = { currentTrack: track, currentTime: 12, isPlaying: false, lyricSettings: { template } };
+      f.send(event, state);
+      assert.equal(f.visible(), 'Second', template + ' ' + event);
+      const line = f.element('lyrics-active').children[0];
+      f.send('state:sync', state);
+      f.tick(250);
+      assert.equal(f.element('lyrics-active').children[0], line, 'ordinary sync does not restart entrance');
+      const standby = displayFixture();
+      standby.send(event, { ...state, currentTime: 0 });
+      assert.equal(standby.visible(), '');
+    }
+  }
+  const parsed = displayFixture();
+  parsed.send('state:recovery', { currentTrack: { ...track, hasLyrics: true, lyrics: null }, currentTime: 12, isPlaying: false });
+  assert.equal(parsed.visible(), 'Second');
+  const back = displayFixture('?layer=back');
+  back.send('state:recovery', { currentTrack: track, currentTime: 12, isPlaying: false });
+  assert.equal(back.visible(), '');
+});
+
+test('paused OBS follows explicit offset corrections on either side of a line boundary, including a 200 ms rewind', () => {
+  for (const template of ['classic', 'columnflow']) {
+    const f = displayFixture();
+    f.engine.setFastMode(true);
+    f.send('lyric-settings:update', { template });
+    f.send('play:track', { id: 'one', autoplay: false, lyrics: 'raw',
+      parsedLyrics: [{ time: 0, text: 'Before' }, { time: 16000, text: 'After' }] });
+    f.send('offset:update', { trackId: 'one', offset: 100 });
+    assert.equal(f.visible(), '', 'standby must stay empty');
+    f.send('play:seek', 12);
+    assert.equal(f.visible(), 'Before');
+    f.send('offset:update', { trackId: 'one', offset: 4100 });
+    assert.equal(f.visible(), 'After', template);
+    f.send('offset:update', { trackId: 'other', offset: 3900 });
+    assert.equal(f.visible(), 'After');
+    f.send('offset:update', { trackId: 'one', offset: 3900 });
+    assert.equal(f.visible(), 'Before', template);
+  }
+});
+
 test('OBS recovery accepts parsed-only songs and clears only confirmed missing lyrics', () => {
   const f = displayFixture();
   f.engine.setFastMode(true);

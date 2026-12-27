@@ -555,7 +555,7 @@ const KaraokeEngine = (() => {
         const pausedSeekFromMs = source?.pausedSeekFromMs;
         const pausedRewind = isClassic && Number.isFinite(pausedSeekFromMs)
           && pausedSeekFromMs - currentTimeMs >= BACKWARD_JITTER_MS;
-        const isJitter = !pausedRewind && newLineIndex === currentLineIndex - 1
+        const isJitter = !pausedRewind && !source?.offsetChanged && newLineIndex === currentLineIndex - 1
           && (curStart - adjustedTimeMs) < BACKWARD_JITTER_MS;
         if (!isJitter) {
           const prevIndex = currentLineIndex;
@@ -878,8 +878,8 @@ const KaraokeEngine = (() => {
       const srcPhChars = lineEl.querySelectorAll('.phonetic-char');
       const srcPhLines = lineEl.querySelectorAll('.phonetic-line');
       gsap.killTweensOf(srcChars); gsap.killTweensOf(srcPhChars); gsap.killTweensOf(srcPhLines);
-      gsap.set(srcChars, { opacity: 1, scale: 1, x: 0, y: 0, filter: 'none' });
-      gsap.set(srcPhLines, { opacity: 1, y: 0 });
+      if (srcChars.length) gsap.set(srcChars, { opacity: 1, scale: 1, x: 0, y: 0, filter: 'none' });
+      if (srcPhLines.length) gsap.set(srcPhLines, { opacity: 1, y: 0 });
     }
 
     const style = StylePresets.getParams();
@@ -1293,14 +1293,13 @@ const KaraokeEngine = (() => {
 
   function getRequestedTemplate() { return requestedTemplateId; }
 
-  // loadLyrics reset the active line; repaint it without replaying Classic's entrance effects.
-  // Other templates own their redraw lifecycle; never paint a temporary Classic fallback.
-  function drawPausedLyricsEdit(timeMs) {
-    if (templateId !== requestedTemplateId || templateId !== 'classic') return;
+  // 換詞後經典版要補畫，其他模板自行處理。重新連線與手動對時要把時間送給已掛載的模板。
+  function drawPausedLyricsEdit(timeMs, { recovery = false, offsetChanged = false } = {}) {
+    if (templateId !== requestedTemplateId || (!recovery && !offsetChanged && templateId !== 'classic')) return;
     const previousFastMode = fastMode;
     fastMode = true;
     try {
-      update(timeMs);
+      update(timeMs, { offsetChanged });
     } finally {
       fastMode = previousFastMode;
     }
