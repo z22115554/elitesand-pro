@@ -978,11 +978,17 @@
     if (job.assessment) return job.assessment;
     updateJob(job, { stage: '正在檢查影片', messageKey: 'import.stage.inspectDetails' });
     throwIfImportCancelled(job);
+    const allowLibraryHit = !job.restoreTrackId && !job.replaceTrackId && !job.isBatch && !job.twitchRequestId
+      && !job.requestedBy && !job.autoSeparate && !job.useAccount && !job.cookieBrowser;
     const response = await PinAuth.fetchWithPin('/api/youtube/inspect', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(youtubeRequestBody(job)),
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(youtubeRequestBody(job, allowLibraryHit ? { allowLibraryHit: true } : {})),
     });
     const data = await response.json();
-    if (response.ok && data.success && data.assessment) return data.assessment;
+    if (response.ok && data.success && data.assessment) {
+      if (allowLibraryHit && data.cachedTrack && !data.assessment.warning) job.cachedTrack = data.cachedTrack;
+      return data.assessment;
+    }
     if (data.code === 'IMPORT_CANCELLED') {
       const cancelled = new Error(data.error || t('import.stage.cancelled'));
       cancelled.code = 'IMPORT_CANCELLED';
@@ -1484,6 +1490,8 @@
           continue;
         }
         const assessment = await inspectWithAuthFallback(job);
+        const cachedTrack = job.cachedTrack;
+        delete job.cachedTrack;
         throwIfImportCancelled(job);
         let allowed;
         if (assessment?.warning && !riskWarningsDisabled()) {
@@ -1502,7 +1510,7 @@
         if (!allowed) {
           const skipped = new Error(t('import.stage.skipped')); skipped.code = 'IMPORT_SKIPPED'; throw skipped;
         }
-        if (window.AudioComponentSetup) {
+        if (!cachedTrack && window.AudioComponentSetup) {
           updateJob(job, { stage: '準備音訊處理元件', messageKey: 'audioSetup.title' });
           job.audioSetupController = new AbortController();
           let audioReady = false;
@@ -1520,24 +1528,28 @@
             throw skipped;
           }
         }
-        updateJob(job, { status: 'active', stage: '準備下載', messageKey: 'import.stage.checkPassed' });
-        throwIfImportCancelled(job);
-        activeRequestIds.add(requestId);
-        let res = await PinAuth.fetchWithPin('/api/youtube', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(youtubeRequestBody(job)),
-        });
-        let data = await res.json();
-
-        if (!res.ok && data?.code === 'YOUTUBE_AUTH_REQUIRED' && await authorizeImportRetry(job, data)) {
+        let res, data;
+        if (cachedTrack) {
+          data = { success: true, track: cachedTrack };
+        } else {
+          updateJob(job, { status: 'active', stage: '準備下載', messageKey: 'import.stage.checkPassed' });
           throwIfImportCancelled(job);
+          activeRequestIds.add(requestId);
           res = await PinAuth.fetchWithPin('/api/youtube', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(youtubeRequestBody(job)),
           });
           data = await res.json();
+          if (!res.ok && data?.code === 'YOUTUBE_AUTH_REQUIRED' && await authorizeImportRetry(job, data)) {
+            throwIfImportCancelled(job);
+            res = await PinAuth.fetchWithPin('/api/youtube', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(youtubeRequestBody(job)),
+            });
+            data = await res.json();
+          }
         }
         // 落地前去重：伺服器發現「歌手+歌名」跟既有一首歌相符（不同 YouTube 上傳的同一首歌）。
         // 批次匯入時伺服器直接沿用既有版本，不會走到這裡；只有單首匯入才需要問使用者
@@ -1577,10 +1589,11 @@
         }
         // BGM 匯入：只要下載進媒體庫、不進目前播放清單／不自動載入待命——BGM 是旁路
         // 待機清單，跟正在唱的歌完全分開（鐵則：不可污染 playState.playlist）。
-        if (res.ok && data.success && data.track && job.skipPlaylistInsert) {
+        const imported = (cachedTrack || res.ok) && data.success && data.track;
+        if (imported && job.skipPlaylistInsert) {
           await finishLibraryOnlyImport(job, data.track);
           ok++;
-        } else if (res.ok && data.success && data.track) {
+        } else if (imported) {
           let placement = null;
           if (job.requestedBy) data.track.requestedBy = { name: job.requestedBy };
           if (job.replaceTrackId) {

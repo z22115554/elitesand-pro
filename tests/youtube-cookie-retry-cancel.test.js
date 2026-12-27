@@ -97,6 +97,36 @@ async function start(f,stage,options={}){
 }
 const retrySent=f=>f.args.some(x=>Object.hasOwn(x.data,'cookieBrowser')||Object.hasOwn(x.data,'useAccount'));
 
+test('local import completes through the original queue without setup or a download',async()=>{
+  const f=fixture();
+  let setup=0, imported;
+  f.ctx.window.AudioComponentSetup={ensureReady:async()=>{setup++;return false;}};
+  const {result,initial}=await start(f,'inspect',{onLibraryImported:track=>{imported=track;}});
+  assert.equal(initial.data.allowLibraryHit,true);
+  initial.reply(true,{...passed,cachedTrack:success.track});
+  assert.equal((await result).id,'fixture');
+  assert.equal(imported.id,'fixture');
+  assert.equal(setup,0);
+  assert.equal(f.args.length,1);
+  assert.equal(f.ctx.activeRequestIds.size,0);
+});
+
+test('local hits cannot revive cancelled requests or bypass restore, batch or processing',async()=>{
+  const f=fixture(), {result,initial}=await start(f,'inspect');
+  await f.cancel();
+  initial.reply(true,{...passed,cachedTrack:success.track});
+  assert.equal((await result).code,'IMPORT_CANCELLED');
+  for(const opts of [{isBatch:true},{restoreTrackId:'r'},{replaceTrackId:'a'},{autoSeparate:true},{requestedBy:'viewer'}]){
+    const flow=fixture(), job=await start(flow,'inspect',opts);
+    assert.equal(job.initial.data.allowLibraryHit,undefined);
+    job.initial.reply(true,{...passed,cachedTrack:success.track});
+    await tick();
+    assert.equal(flow.args[1].route,'/api/youtube');
+    flow.args[1].reply(false,{code:'IMPORT_CANCELLED'});
+    await job.result;
+  }
+});
+
 test('late auth-required responses at both stages do not open a chooser after cancellation',async()=>{
   for(const stage of ['inspect','download']){
     const f=fixture(), {result,initial}=await start(f,stage);

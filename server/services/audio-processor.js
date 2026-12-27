@@ -747,6 +747,21 @@ class AudioProcessor {
   static shouldResolveAppleMetadata(info, identity, cover) {
     return !cover && Number(info?.duration) >= 60;
   }
+
+  // 已匯入且仍可播放的同一支影片，直接用本機版本。檔案、來源或時長不明就照常預檢。
+  static findLocalYouTubeTrack(url) {
+    const id = extractVideoId(url);
+    if (!id) return null;
+    const library = require('./library-store');
+    const entry = library.peekEntry(id);
+    if (entry?.id !== id || entry.source !== 'youtube' || !(entry.duration > 0) || !entry.title
+      || (entry.videoId && entry.videoId !== id) || (entry.url && extractVideoId(entry.url) !== id)
+      || !isUsableAudioFile(entry.filename, downloadsDir)) return null;
+    const assessment = assessYouTubeImport({ ...entry, title: entry.originalName || entry.title, thumbnail: entry.cover });
+    if (assessment.warning || assessYouTubeImport(entry).warning) return null;
+    return { assessment, track: library.getEntry(id) };
+  }
+
   /**
    * 處理 YouTube 連結
    */
@@ -781,7 +796,7 @@ class AudioProcessor {
       } finally { clearRequestController(requestId, controller); }
     }
     const cached = videoId && libraryStore.getEntry(videoId);
-    if (cached?.filename && libraryStore.audioExists(cached.filename)) {
+    if (cached?.filename && isUsableAudioFile(cached.filename, downloadsDir)) {
       log.info(`本機快取命中: ${videoId}`);
       log.perf('youtube-cache', 0, { videoId, hit: true });
       clearRequestController(requestId, controller);
@@ -869,7 +884,7 @@ class AudioProcessor {
       if (typeof options.onProgress === 'function') options.onProgress({ requestId: options.requestId, stage, percent });
     };
     // 播放模式：清單上已經有歌名、歌手（搜尋結果／歌單），點下去就先拿它搜歌詞，跟 yt-dlp 取資訊同時跑。
-    // 等影片資訊回來、解析出的歌手歌名一樣才採用；不一樣就丟掉照常再搜，不拿可能配錯的歌詞。
+    // 等影片資訊回來、歌手歌名和時長都一樣才採用，避免把短版歌詞配到完整版。
     let lyricsHintTask = null;
     let lyricsHintKey = '';
     const hint = options.lyricsHint;
@@ -953,7 +968,8 @@ class AudioProcessor {
     const deferLyrics = options.deferLyrics === true;
     let audioDelivered = false;
     const startLyrics = (artist, title) => {
-      if (lyricsHintTask && lyricsMatchKey(artist, title) === lyricsHintKey) {
+      if (lyricsHintTask && lyricsMatchKey(artist, title) === lyricsHintKey
+        && (Number(hint.duration) || 0) === (Number(info.duration) || 0)) {
         const early = lyricsHintTask;
         lyricsHintTask = null;
         log.info('歌詞：沿用點歌時先搜的結果');

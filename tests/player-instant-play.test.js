@@ -137,6 +137,24 @@ test('先搜歌詞：點下去就用清單上的歌名搜，不等影片資訊�
   assert.equal(late.lyricsSource, 'lrclib');
 });
 
+test('先搜歌詞：歌名和歌手相同但時長不同，短版與未知時長不能蓋掉完整版', async (t) => {
+  for (const duration of [120, 0]) {
+    const dir = freshDir('early-version-' + duration);
+    const stub = stubEarlyLyrics(t, { videoId: 'vidVersion1', dir });
+    const running = AudioProcessor._processYouTube('https://www.youtube.com/watch?v=vidVersion1', {
+      playerCacheDir: dir, deferLyrics: true, lyricsHint: { artist: '虛構歌手', title: '虛構的歌', duration },
+    });
+    await new Promise((r) => setImmediate(r));
+    stub.calls[0].resolve({ lyrics: '[00:01.00]短版', type: 'lrc', source: 'kugou' });
+    stub.releaseInfo();
+    const track = await running;
+    assert.deepEqual(stub.calls.map((call) => call.duration), [duration, 200]);
+    stub.calls[1].resolve({ lyrics: LRC, type: 'lrc', source: 'lrclib' });
+    assert.equal((await track.lateDetails).lyrics, LRC);
+    t.mock.restoreAll();
+  }
+});
+
 test('先搜歌詞：解析出來的歌名跟清單上不同，就丟掉先搜的結果、用解析的再搜', async (t) => {
   const dir = freshDir('early-miss');
   const stub = stubEarlyLyrics(t, { videoId: 'vidEEEEEEE1', dir });

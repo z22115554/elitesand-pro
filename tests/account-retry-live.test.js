@@ -318,6 +318,47 @@ test('備援下載若在收到 metadata 前失敗，不可再借帳號或把 429
   assert.equal(p.calls.checks, 0);
 });
 
+test('明確允許時預檢可取同影片的本機音軌，其他情形仍照常檢查', async (t) => {
+  const api = require('../server/routes/api');
+  const library = require('../server/services/library-store');
+  const { downloadsDir } = require('../server/utils/app-paths');
+  const route = api.stack.find(item => item.route?.path === '/youtube/inspect').route;
+  assert.equal(route.stack[0].handle, require('../server/middleware/require-pin'));
+  const id = 'localReady1', url = 'https://www.youtube.com/watch?v=' + id;
+  const filename = 'local-ready-' + process.pid + '.mp3';
+  const file = path.join(downloadsDir, filename);
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  fs.writeFileSync(file, Buffer.alloc(2048, 1), { flag: 'wx' });
+  t.after(() => fs.unlinkSync(file));
+  const stored = { id, url, title: '模擬歌曲', filename, source: 'youtube', videoId: id, duration: 180 };
+  let meta = stored;
+  const calls = t.mock.method(AudioProcessor, 'inspectYouTube', async () => ({ warning: false, remote: true }));
+  t.mock.method(library, 'peekEntry', () => meta);
+  t.mock.method(library, 'getEntry', () => ({ ...meta, lyrics: '[00:01.00]手動校正', privateField: 'omit' }));
+  const post = async (extra = {}) => {
+    const res = { status() { return this; }, json(value) { this.data = value; } };
+    await route.stack.at(-1).handle({ body: { url, allowLibraryHit: true, ...extra }, socket: { remoteAddress: '127.0.0.1' } }, res);
+    return res.data;
+  };
+  const hit = await post();
+  assert.equal(hit.cachedTrack?.id, id);
+  assert.equal(hit.cachedTrack.lyrics, '[00:01.00]手動校正');
+  assert.equal(hit.cachedTrack.privateField, undefined);
+  assert.equal(calls.mock.callCount(), 0);
+  for (const extra of [{ allowLibraryHit: undefined }, { allowLibraryHit: 'true' }, { useAccount: true },
+    { cookieBrowser: 'edge' }, { restoreTrackId: id }, { forceReplace: true }, { isBatch: true }, { twitchRequestId: 't' }]) {
+    assert.equal((await post(extra)).assessment?.remote, true, JSON.stringify(extra));
+  }
+  for (const override of [{ source: 'local' }, { id: 'other' }, { videoId: 'other' }, { url: url + '0' },
+    { duration: 12 }, { duration: 0 }, { originalName: 'podcast 演示' }, { filename: filename + '.missing' }]) {
+    meta = { ...stored, ...override };
+    assert.equal((await post()).assessment?.remote, true, JSON.stringify(override));
+  }
+  meta = stored;
+  fs.truncateSync(file);
+  assert.equal((await post()).assessment?.remote, true, '零長度檔案無法播放');
+});
+
 test('三條 API 都要 PIN、本機、明確布林、單一來源；匿名失敗才回傳備援選項', async (t) => {
   const api = require('../server/routes/api');
   const pin = require('../server/middleware/require-pin');

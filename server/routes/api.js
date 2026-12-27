@@ -462,6 +462,17 @@ router.post('/youtube/inspect', requirePin, async (req, res) => {
     const auth = liveYouTubeAuth(req, res);
     if (!auth) return;
     if (auth.useAccount) usageTelemetry.recordFeature('youtube_account_backup');
+    const { allowLibraryHit, restoreTrackId, forceReplace, isBatch, twitchRequestId, requestedBy } = req.body;
+    if (allowLibraryHit === true && !auth.useAccount && !auth.cookieBrowser &&
+        !restoreTrackId && !forceReplace && !isBatch && !twitchRequestId && !requestedBy) {
+      const local = AudioProcessor.findLocalYouTubeTrack(url);
+      const cachedTrack = local && sanitizeTrack(local.track);
+      if (cachedTrack?.filename) {
+        log.perf('youtube-cache', 0, { videoId: cachedTrack.id, hit: true });
+        usageTelemetry.recordOutcome('import', true);
+        return res.json({ success: true, assessment: local.assessment, cachedTrack });
+      }
+    }
     const assessment = await AudioProcessor.inspectYouTube(url, { requestId: req.body.requestId, ...auth });
     res.json({ success: true, assessment });
   } catch (err) {
