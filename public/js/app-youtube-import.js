@@ -268,7 +268,11 @@
     if (searchMode) dom.youtubeSearchQuery?.focus();
   }
 
-  function renderYouTubeSearch() {
+  // 串流每次帶回整批結果。只重畫資料真的變動的列，保留焦點、縮圖與佇列按鈕。
+  const renderedSearchRows = new WeakMap();
+  const searchRowFields = ['title', 'channel', 'duration', 'viewCount', 'metadataPending', 'thumbnail',
+    'unavailable', 'liveStatus', 'isShort', 'isCompilation'];
+  function renderYouTubeSearch(force = false) {
     if (!dom.youtubeSearchStatus || !dom.youtubeSearchResults) return;
     dom.youtubeSearchStatus.textContent = youtubeSearchUi.key ? t(youtubeSearchUi.key, youtubeSearchUi.vars) : '';
     youtubeSourcePicker?.update(youtubeSearchUi.results, !!youtubeSearchUi.musicPending, !!youtubeSearchUi.key);
@@ -286,7 +290,17 @@
     for (const [id, row] of existingRows) if (!visibleIds.has(id)) row.remove();
     for (const result of youtubeSearchUi.results) {
       const existing = existingRows.get(result.videoId);
-      if (existing) { existing.hidden = !youtubeSourcePicker.matches(result); updateSearchResultRow(existing, result); continue; }
+      if (existing) {
+        const hidden = !youtubeSourcePicker.matches(result);
+        if (existing.hidden !== hidden) existing.hidden = hidden;
+        const previous = renderedSearchRows.get(existing);
+        if (force || !previous || (result.metadataPending && previous.complete !== youtubeSearchUi.complete)
+          || searchRowFields.some(key => previous.result[key] !== result[key])) {
+          updateSearchResultRow(existing, result);
+          renderedSearchRows.set(existing, { result, complete: youtubeSearchUi.complete });
+        }
+        continue;
+      }
       const row = document.createElement('article');
       row.className = 'youtube-search-result';
       row.dataset.videoId = result.videoId;
@@ -349,6 +363,7 @@
         });
       });
       row.append(thumbnail, copy, choose);
+      renderedSearchRows.set(row, { result, complete: youtubeSearchUi.complete });
       dom.youtubeSearchResults.appendChild(row);
     }
   }
@@ -1906,7 +1921,7 @@
   window.addEventListener('i18n:change', () => {
     renderWorkCenter();
     renderYtProgress();
-    renderYouTubeSearch();
+    renderYouTubeSearch(true);
     if (activeRiskAssessment) renderRiskAssessment(activeRiskAssessment);
     if (dom.ytFetchBtn) dom.ytFetchBtn.textContent = dom.ytFetchBtn.disabled ? t('import.playlist.processing') : t('source.importAudio');
     const uploadingHint = dom.dropZone?.querySelector('.hint');

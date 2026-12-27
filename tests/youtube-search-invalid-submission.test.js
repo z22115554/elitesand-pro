@@ -32,6 +32,39 @@ function fixture() {
 }
 const page = (id, more = false) => ({ type: 'done', results: [{ videoId: id }], hasMore: more });
 
+test('streamed snapshots leave unchanged rows alone, including across source switches', () => {
+  const rows = ['music', 'other'].map(videoId => ({ dataset: { videoId } }));
+  const changed = [];
+  const ui = { results: [
+    { videoId: 'music', title: 'M', metadataPending: true },
+    { videoId: 'other', title: 'Y', viewCount: 0 },
+  ] };
+  let source = 'music';
+  const render = runInNewContext(
+    cut('  const renderedSearchRows', '  function updateSearchResultRow(') + '\nrenderYouTubeSearch',
+    { youtubeSearchUi: ui, dom: { youtubeSearchStatus: {}, youtubeSearchResults: { children: rows } },
+      youtubeSourcePicker: { update() {}, matches: result => result.videoId === source },
+      updateSearchResultRow: row => changed.push(row.dataset.videoId) });
+  render();
+  assert.deepEqual(changed.splice(0), ['music', 'other']);
+  ui.results = ui.results.map(row => ({ ...row }));
+  source = 'other';
+  render();
+  assert.deepEqual(changed.splice(0), []);
+  assert.deepEqual(rows.map(row => row.hidden), [true, false]);
+  ui.complete = true;
+  render();
+  assert.deepEqual(changed.splice(0), ['music']);
+  for (const update of [{ channel: 'channel' }, { viewCount: 1 }, { title: 'updated' },
+    { isShort: true }, { thumbnail: 'img' }, { unavailable: true }, { liveStatus: 'is_live' }]) {
+    ui.results[1] = { ...ui.results[1], ...update };
+    render();
+    assert.deepEqual(changed.splice(0), ['other']);
+  }
+  render(true);
+  assert.deepEqual(changed, ['music', 'other'], 'language changes refresh all labels');
+});
+
 test('too-short and too-long submissions invalidate old search, including a late error or result', async () => {
   for (const input of ['x', 'x'.repeat(101)]) {
     const f = fixture();

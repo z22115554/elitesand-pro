@@ -1048,8 +1048,9 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
 .youtube-search-results:not(:empty) { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .youtube-search-result { display: grid; grid-template-columns: 96px minmax(0,1fr) auto; gap: 9px; align-items: center; padding: 7px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-raised); }
 .youtube-search-thumb { width: 96px; aspect-ratio: 16/9; border-radius: 3px; object-fit: cover; background: var(--bg-hover); }
-.youtube-search-thumb[hidden] { display: block; visibility: hidden; }
-.youtube-search-copy { min-width: 0; }
+.youtube-search-thumb[hidden] + .youtube-search-copy { grid-column: 1 / 3; }
+/* 保留 16:9 縮圖的高度，補上縮圖時不把下一首的選歌按鈕推開。 */
+.youtube-search-copy { min-width: 0; min-height: 54px; display: flex; flex-direction: column; justify-content: center; }
 .youtube-search-title { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-size: 11px; font-weight: 650; line-height: 1.35; }
 .youtube-search-meta { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: 11px; }
 .youtube-search-badge { display: inline-flex; margin-top: 5px; padding: 2px 5px; border-radius: 3px; background: color-mix(in srgb, var(--warning, #d59b36) 13%, transparent); color: var(--warning, #d59b36); font-size: 10px; font-weight: 700; }
