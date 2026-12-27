@@ -59,6 +59,8 @@ test.before(async () => {
       return res.end();
     }
     if (url.pathname === '/music') return html('<p>music</p>');
+    if (url.pathname === '/leftover') return html('<script>onload = () => fetch("/leftover-ready")</script>');
+    if (url.pathname === '/leftover-ready') { res.writeHead(204); return res.end(); }
     if (url.pathname === '/never') return html('<p>waiting forever</p>');
     res.writeHead(404); res.end();
   });
@@ -466,16 +468,28 @@ test('as root without the explicit opt-in, --no-sandbox is never added', () => {
   assert.equal(args.some((a) => a.startsWith('--headless')), false);
 });
 
-test('a browser leaked by a hard-killed server is closed on next start', { skip, timeout: 30000 }, async () => {
+test('a browser leaked by a hard-killed server is closed on next start', { skip, timeout: 30000 }, async t => {
   const { spawn } = require('node:child_process');
   const dataDir = fs.mkdtempSync(path.join(runtime, 'leak-'));
   const account = makeAccount(dataDir, { startUrl: `http://127.0.0.1:${port}/music` });
   const { profileDir } = account.paths;
   fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });
-  // What a hard-killed server leaves behind: the browser, still listening.
-  const leaked = spawn(CHROMIUM, [`--user-data-dir=${profileDir}`, '--remote-debugging-port=0', '--headless=new', '--no-sandbox', `http://127.0.0.1:${port}/never`], { stdio: 'ignore', detached: true });
+  // Model a previously running window. The port file alone can appear while
+  // Chromium is still starting up and before it has opened the fixture page.
+  let loaded = false;
+  const onRequest = req => { if (req.url === '/leftover-ready') loaded = true; };
+  server.on('request', onRequest);
+  t.after(() => server.off('request', onRequest));
+  const { buildArgs } = require('../server/services/youtube-account/sign-in-flow');
+  const args = buildArgs({ profileDir, startUrl: `http://127.0.0.1:${port}/leftover`, headless: true, noSandbox: true });
+  const leaked = spawn(CHROMIUM, args, { stdio: 'ignore', detached: true });
   leaked.unref();
-  assert.ok(await waitFor(() => { try { return portFile(profileDir).port > 0; } catch (_) { return false; } }, 10000));
+  // The recovery assertion itself can fail. Do not leave the detached
+  // fixture running in that case. Only own the child we spawned here.
+  t.after(() => {
+    if (leaked.exitCode === null && leaked.signalCode === null) leaked.kill();
+  });
+  assert.ok(await waitFor(() => loaded, 10000), 'the leftover browser loaded the local test page');
   const leakedPort = portFile(profileDir).port;
   assert.equal(await connectRefused(leakedPort), false);
 
