@@ -1045,6 +1045,11 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
 .youtube-search-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .youtube-search-sources[hidden], .youtube-search-result[hidden] { display: none; }
 .youtube-search-sources [aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 1px var(--accent); }
+.youtube-search-sources .has-new-results { position: relative; }
+.youtube-search-sources .has-new-results::after {
+  content: ""; position: absolute; top: 3px; right: 3px;
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+}
 .youtube-search-results:not(:empty) { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .youtube-search-result { display: grid; grid-template-columns: 96px minmax(0,1fr) auto; gap: 9px; align-items: center; padding: 7px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-raised); }
 .youtube-search-thumb { width: 96px; aspect-ratio: 16/9; border-radius: 3px; object-fit: cover; background: var(--bg-hover); }
