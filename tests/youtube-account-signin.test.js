@@ -332,11 +332,16 @@ test('timeout ends the flow with timed-out and cleans up', { skip, timeout: 3000
 });
 
 test('user closing the window reads as cancelled (window-closed)', { skip, timeout: 30000 }, async () => {
-  const account = makeAccount(fs.mkdtempSync(path.join(runtime, 'closed-')));
   const WebSocket = require('ws');
-  const result = await account.signIn({
-    onEvent: (name) => {
-      if (name !== 'protocol-connected') return;
+  // Chromium can accept connections before its first page exists. Simulate
+  // closing the window once the test page is visible, not on process startup.
+  const fixture = `http://127.0.0.1:${port}/never`;
+  let closing = false;
+  const account = makeAccount(fs.mkdtempSync(path.join(runtime, 'closed-')), {
+    startUrl: fixture,
+    isSignedIn: ({ pageUrls }) => {
+      if (closing || !pageUrls.includes(fixture)) return false;
+      closing = true;
       // Act as the user: close every page through a second protocol client.
       const { port: p, browserPath } = portFile(account.paths.profileDir);
       const ws = new WebSocket(`ws://127.0.0.1:${p}${browserPath}`);
@@ -348,8 +353,11 @@ test('user closing the window reads as cancelled (window-closed)', { skip, timeo
           .forEach((t, i) => ws.send(JSON.stringify({ id: 10 + i, method: 'Target.closeTarget', params: { targetId: t.targetId } })));
       });
       ws.on('error', () => {});
+      return false;
     },
   });
+  const result = await account.signIn({ timeoutMs: 15000 });
+  assert.equal(closing, true, 'the local fixture was displayed');
   assert.deepEqual(result, { ok: false, code: 'cancelled', reason: 'window-closed' });
   assert.ok(await waitFor(() => browserPids(account.paths.profileDir).length === 0));
 });
