@@ -66,7 +66,7 @@ function withAlertChain() {
   const timers = new Map();
   const ctx = {
     alertActive: '', pausedForAlert: false, pendingResumeTimer: null, alertSafetyTimer: null, alertResumeTimer: null,
-    localPlaying: true, manualPause: false, songIsPlaying: false,
+    localPlaying: true, pendingPlay: null, manualPause: false, songIsPlaying: false,
     alertTiming: { bgm: 'pause', bgmDuck: 25 },
     rampDuck() {},
     pausePlayback() { ctx.localPlaying = false; },
@@ -257,9 +257,12 @@ test('library-only placement stays pending until confirmed and keeps downloaded 
 function withPendingMedia(controls) {
   const events = new Map(), actions = new Map(), statuses = [], attempts = [];
   const audio = {
-    src: '', style: {}, pauses: 0,
-    addEventListener(name, callback) { if (name === 'ended') this.end = callback; },
+    src: '', style: {}, pauses: 0, ended: false,
+    addEventListener(name, callback) {
+      if (name === 'ended') this.end = () => { this.ended = true; callback(); };
+    },
     play() {
+      this.ended = false;
       return new Promise((resolve, reject) => attempts.push({ src: this.src, resolve, reject }));
     },
     pause() { this.pauses++; },

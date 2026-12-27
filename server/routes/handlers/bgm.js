@@ -14,6 +14,8 @@ const libraryStore = require('../../services/library-store');
 const { buildTrackFromEntry } = require('./library');
 const { sanitizePlaylist } = require('../../utils/track-schema');
 
+const lastPlayingSocket = new WeakMap();
+
 function buildPlayableList() {
   const exists = libraryStore.getAudioExistsLookup();
   const trackIds = bgmPlaylist.list();
@@ -54,6 +56,7 @@ function registerBgmHandlers(io, socket, ctx, { onMembershipChanged } = {}) {
     if (playState.bgmSettings.enabled) {
       playState.bgmSettings.enabled = false;
       playState.bgmSettings.playing = false;
+      lastPlayingSocket.delete(playState);
       broadcastSettings();
       persistState();
     }
@@ -64,7 +67,12 @@ function registerBgmHandlers(io, socket, ctx, { onMembershipChanged } = {}) {
   // 這裡純粹轉播給其他端顯示，不驅動任何邏輯，也不因此觸發 persistState（高頻事件，
   // 且「正在播放」本來就不該持久化，見 app-state.js 的 restore 註解）。
   socket.on('bgm:status', (data) => {
-    const playing = !playState.rendererRecoveryPending && data?.playing === true;
+    // 重連補送的暫停只可撤回原連線的回報，不能覆蓋較新的其他面板。
+    if (typeof data?.stoppedOnSocket === 'string' &&
+        (data.playing !== false || data.stoppedOnSocket !== lastPlayingSocket.get(playState))) return;
+    const playing = playState.bgmSettings.enabled === true && !playState.rendererRecoveryPending && data?.playing === true;
+    if (playing) lastPlayingSocket.set(playState, socket.id);
+    else lastPlayingSocket.delete(playState);
     if (playState.bgmSettings.playing === playing) return;
     playState.bgmSettings.playing = playing;
     // 匿名統計（EULA §7.9(b)，2.4.0 起）：BGM 真的開始播

@@ -28,6 +28,7 @@
   let tracks = [];          // 可播放清單（伺服器端已過濾出音檔還在的）
   let currentIndex = -1;
   let localPlaying = false; // BGM 引擎目前實際是不是在播
+  let reportedPlayingOnSocket = null;
   let songIsPlaying = false; // 目前是不是正在唱歌（由 app-playback.js 回報）
   let manualPause = false;  // 使用者在 BGM 頁自己按暫停（跟「唱歌中被自動暫停」分開）
   let pendingResumeTimer = null;
@@ -113,11 +114,28 @@
     renderStatus();
   }
 
+  function cancelAlertResume() {
+    clearTimeout(alertResumeTimer);
+    alertResumeTimer = null;
+    pausedForAlert = false;
+  }
+
   function reportStatus(playing) {
-    if (localPlaying === playing) return;
-    localPlaying = playing;
-    SocketClient.send('bgm:status', { playing });
+    if (localPlaying !== playing) {
+      localPlaying = playing;
+      if (SocketClient.send('bgm:status', { playing })) {
+        reportedPlayingOnSocket = playing ? SocketClient.getId() : null;
+      }
+    }
     renderStatus();
+  }
+
+  function reconcileReportedStop(serverPlaying) {
+    if (localPlaying || !reportedPlayingOnSocket || typeof serverPlaying !== 'boolean') return;
+    // 面板斷線時漏送暫停，重連後只撤回此面板自己送出的播放中回報。
+    if (!serverPlaying || SocketClient.send('bgm:status', { playing: false, stoppedOnSocket: reportedPlayingOnSocket })) {
+      reportedPlayingOnSocket = null;
+    }
   }
 
   function loadTrack(index, autoplay) {
@@ -142,9 +160,10 @@
 
   function startPlayback({ automaticSwitch = false } = {}) {
     clearPendingResume();
-    if (!enabled || !tracks.length || songIsPlaying || isPlaybackHeld()) return;
+    if (!enabled || !tracks.length || songIsPlaying || manualPause || isPlaybackHeld()) return;
     if (alertActive && alertTiming.bgm === 'pause') { pausedForAlert = true; return; } // 演出結束後再接回來
     // 只有真的要起播，才能取消前一次淡出後排好的暫停。
+    cancelAlertResume();
     clearTimeout(pauseAfterFadeTimer);
     pauseAfterFadeTimer = null;
     ensureAudioGraph();
@@ -152,14 +171,15 @@
     const automaticSource = automaticSwitch ? audioEl.src : '';
     const attempt = audioEl.play();
     pendingPlay = attempt;
+    renderTransportState();
     attempt.then(() => {
       if (pendingPlay !== attempt) return;
       pendingPlay = null;
-      // play() 要等音檔載入才 resolve（幾百毫秒）。這段時間內開始唱歌、關掉 BGM、手動暫停或演出要求暫停時，
-      // pausePlayback() 看到 localPlaying 還是 false 就直接略過——舊版這裡照樣淡入，BGM 疊在歌上一起播。
+      // 載入完成前播放條件可能改變，仍要確認目前可以淡入。
       if (songIsPlaying || !enabled || manualPause || isPlaybackHeld() || (alertActive && alertTiming.bgm === 'pause')) {
         try { audioEl.pause(); } catch (e) { /* 靜默 */ }
         if (alertActive && alertTiming.bgm === 'pause') pausedForAlert = true;
+        reportStatus(false);
         return;
       }
       fadeTo(1);
@@ -167,6 +187,7 @@
     }).catch(() => {
       if (pendingPlay !== attempt) return;
       pendingPlay = null;
+      renderTransportState();
       // 自動接續保留上首的播放中狀態。只有本次來源確定失敗才撤掉，不處理手動操作或載入中斷。
       if (!automaticSource || !localPlaying || !audioEl.paused
         || audioEl.src !== automaticSource || audioEl.currentSrc !== automaticSource
@@ -178,13 +199,21 @@
   }
 
   function pausePlayback() {
-    if (!localPlaying) return;
+    const wasStarting = pendingPlay !== null;
+    if (!localPlaying && !wasStarting) return;
+    pendingPlay = null;
     fadeTo(0);
     clearTimeout(pauseAfterFadeTimer);
-    pauseAfterFadeTimer = setTimeout(() => {
+    if (wasStarting) {
+      // 音檔還在載入時就撤銷這次起播，避免較晚完成的 play() 跳過恢復等待。
       pauseAfterFadeTimer = null;
-      try { audioEl.pause(); } catch (e) { /* 靜默 */ }
-    }, FADE_SECONDS * 1000 + 30);
+      audioEl.pause();
+    } else {
+      pauseAfterFadeTimer = setTimeout(() => {
+        pauseAfterFadeTimer = null;
+        try { audioEl.pause(); } catch (e) { /* 靜默 */ }
+      }, FADE_SECONDS * 1000 + 30);
+    }
     reportStatus(false);
   }
 
@@ -192,7 +221,10 @@
     manualPause = true;
     songIsPlaying = false;
     clearPendingResume();
+    cancelAlertResume();
+    pendingPlay = null;
     clearTimeout(pauseAfterFadeTimer);
+    pauseAfterFadeTimer = null;
     audioEl.pause();
     reportStatus(false);
   }
@@ -206,9 +238,11 @@
   }
 
   audioEl.addEventListener('ended', () => {
-    if (!tracks.length) return;
+    if (!audioEl.ended || pendingPlay !== null || !tracks.length || currentIndex === -1) return;
     const next = (currentIndex + 1) % tracks.length;
-    loadTrack(next, true);
+    // 淡出期間播完可以先選下一首，起播仍由原本的暫停或恢復流程決定。
+    loadTrack(next, localPlaying);
+    renderTransportState();
   });
 
   // ─── 觀眾演出（訂閱／贈訂／揪團）時 BGM 讓路 ───
@@ -231,7 +265,10 @@
     clearTimeout(alertSafetyTimer);
     alertSafetyTimer = setTimeout(() => onAlertEnd({ id: alertActive }), Math.max(3000, Number(message.durationMs) || 8000) + 3000);
     if (alertTiming.bgm === 'duck') rampDuck(alertTiming.bgmDuck / 100, 0.3);
-    else if (alertTiming.bgm === 'pause' && localPlaying) { pausedForAlert = true; pausePlayback(); }
+    else if (alertTiming.bgm === 'pause' && (localPlaying || pendingPlay !== null)) {
+      pausedForAlert = true;
+      pausePlayback();
+    }
   }
 
   function onAlertEnd(message) {
@@ -275,7 +312,7 @@
     if (!enabled) return;
     if (isSongPlaying) {
       clearPendingResume();
-      if (localPlaying) pausePlayback();
+      pausePlayback();
     } else {
       scheduleResume(reason);
     }
@@ -293,7 +330,7 @@
   // ─── 手動播放/暫停/下一首（BGM 頁自己的傳輸控制，跟自動跟隨唱歌狀態分開） ───
   function manualTogglePlay() {
     if (songIsPlaying) return; // 唱歌中不可手動搶播，傳輸鍵本來就會被停用
-    if (localPlaying) {
+    if (localPlaying || pendingPlay !== null) {
       manualPause = true;
       clearPendingResume();
       pausePlayback();
@@ -332,7 +369,7 @@
     const disabled = !enabled || !tracks.length || songIsPlaying;
     if (playBtn) {
       playBtn.disabled = disabled;
-      playBtn.textContent = localPlaying ? t('bgm.transportPause') : t('bgm.transportPlay');
+      playBtn.textContent = localPlaying || pendingPlay !== null ? t('bgm.transportPause') : t('bgm.transportPlay');
     }
     if (nextBtn) nextBtn.disabled = disabled;
     const nowPlaying = el('bgm-now-playing');
@@ -550,7 +587,14 @@
     applyVolume();
     renderSettingsUi();
     renderStatus();
-    if (wasEnabled && !enabled) { manualPause = false; clearPendingResume(); pausePlayback(); }
+    if (enabled) reconcileReportedStop(settings.playing);
+    else reportedPlayingOnSocket = null;
+    if (wasEnabled && !enabled) {
+      manualPause = false;
+      clearPendingResume();
+      cancelAlertResume();
+      pausePlayback();
+    }
     if (!wasEnabled && enabled) requestPlaylist();
   });
   SocketClient.on('bgm:playlist', applyPlaylist);

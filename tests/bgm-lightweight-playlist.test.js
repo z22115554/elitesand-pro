@@ -91,6 +91,7 @@ test('public catalog refresh follows BGM membership, not reordering or player se
   };
   const ctx = {
     bgmPlaylist,
+    lastPlayingSocket: new WeakMap(),
     libraryStore: { hasEntry: id => id === 'a' || id === 'b' },
     buildPlayableList: () => ({ trackIds: playlist.slice() }),
   };
