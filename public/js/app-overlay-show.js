@@ -132,5 +132,5 @@
   });
   window.addEventListener('i18n:change', renderRaidSummary);
   SocketClient.on('connection-change', (connected) => { if (connected) load(); });
-  load();
+  if (SocketClient.connected()) load();
 })();

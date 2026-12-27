@@ -392,6 +392,6 @@
   }
 
   window.DonationShowPanel = { render: () => { render(); loadNeko(); } };
-  loadSettings();
+  if (SocketClient.connected()) loadSettings();
   loadNeko();
 })();

@@ -7,10 +7,10 @@ const vm = require('node:vm');
 const { normalizeSettings } = require('../server/services/overlay-show');
 
 const source = fs.readFileSync(require.resolve('../public/js/app-overlay-show.js'), 'utf8');
-function setup() {
+function setup(connected = true) {
   let server = normalizeSettings({});
   const nodes = new Map();
-  const requests = [], toasts = [];
+  const requests = [], toasts = [], reads = [];
   const events = new Map();
   const document = { activeElement: null, querySelectorAll: () => [], getElementById(id) {
     if (!nodes.has(id)) {
@@ -27,9 +27,13 @@ function setup() {
     return nodes.get(id);
   } };
   const socket = {
+    connected: () => connected,
     on(event, fn) { events.set(event, fn); },
     sendWithCallback(event, patch, callback) {
-      if (event === 'overlay-show:settings:get') callback({ ok: true, settings: server });
+      if (event === 'overlay-show:settings:get') {
+        reads.push(event);
+        callback({ ok: true, settings: server });
+      }
       if (event === 'overlay-show:settings:update') requests.push({
         patch: JSON.parse(JSON.stringify(patch)), reply: callback,
       });
@@ -39,11 +43,22 @@ function setup() {
     document, SocketClient: socket, AccessAuth: { sourceUrl: () => '/audience-overlay' },
     window: { addEventListener() {}, AppShared: { showToast: (...args) => toasts.push(args) } },
   });
-  return { toasts, requests, push: (event) => events.get(event)?.(), node: (id) => document.getElementById('overlay-show-' + id),
+  return { toasts, requests, reads, push: (event, data) => events.get(event)?.(data), node: (id) => document.getElementById('overlay-show-' + id),
     remote(patch) { server = normalizeSettings(patch, server); },
     apply() { const req = requests.at(-1); server = normalizeSettings(req.patch, server); req.reply({ ok: true, settings: server }); return server; },
   };
 }
+
+test('overlay settings wait for a live socket and refresh on reconnect or late panel initialization', () => {
+  const ui = setup(false);
+  assert.equal(ui.reads.length, 0);
+  ui.push('connection-change', true);
+  ui.push('connection-change', false);
+  assert.equal(ui.reads.length, 1);
+  ui.push('connection-change', true);
+  assert.equal(ui.reads.length, 2);
+  assert.equal(setup().reads.length, 1);
+});
 
 test('changing a local raid option cannot overwrite a newer raid threshold or postcard style', () => {
   const ui = setup();

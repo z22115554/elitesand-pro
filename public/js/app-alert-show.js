@@ -836,6 +836,8 @@
     if (!modal.hidden) renderTiers();
     renderWaiting();
   });
-  load();
-  loadStatus();
+  if (SocketClient.connected()) {
+    load();
+    loadStatus();
+  }
 })();

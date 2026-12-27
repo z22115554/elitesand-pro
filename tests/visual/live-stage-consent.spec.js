@@ -25,6 +25,7 @@ async function openDesk(page, recovery = false) {
       stability: { enabled: true, authorized: true, reused: true, naturalChat: true },
       framing: { phase: 'retry', canRetry: true },
       obs: { connected: true, output: true, outputRequested: true, currentId: 'a', scene: 'Chat', stage: 'Concert', exists: true,
+        target: 'Concert', canEnter: true,
         scenes: [{ id: 'a', name: 'Chat' }] }
     };
     window.actions = [];
@@ -140,7 +141,9 @@ test('restoring a pending backup does not grant permission to resize again', asy
 
 test('OBS refuses a stale scene confirmation and accepts only the reviewed scene', async ({ page }) => {
   await openDesk(page);
+  await expect(page.locator('#obsEnter')).toBeEnabled();
   await page.click('#obsEnter');
+  await expect(page.locator('#liveConsentTitle')).toContainText('Concert');
   await page.click('#liveConsentCancel');
   await page.click('#obsAdd');
   await expect(page.locator('#liveConsentTitle')).toContainText('Chat');
