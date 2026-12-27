@@ -81,14 +81,13 @@
   const VIEW_MODE_KEY = 'elite-library-view-mode';
   let viewMode = 'grid';
   try { if (localStorage.getItem(VIEW_MODE_KEY) === 'list') viewMode = 'list'; } catch (_) { /* 靜默 */ }
-  let gridCols = 0;
+  let gridCols = 1;
   function layoutMetrics() {
     if (viewMode === 'grid') {
       const width = listEl.clientWidth || 0;
-      const cols = Math.max(1, Math.floor((width + GRID_GAP) / (GRID_MIN_CARD + GRID_GAP)));
-      if (gridCols !== cols) {
-        gridCols = cols;
-        listEl.style.setProperty('--lib-grid-cols', String(cols));
+      gridCols = Math.max(1, Math.floor((width + GRID_GAP) / (GRID_MIN_CARD + GRID_GAP)));
+      if (listEl.style.getPropertyValue?.('--lib-grid-cols') !== String(gridCols)) {
+        listEl.style.setProperty('--lib-grid-cols', String(gridCols));
       }
     }
     return currentLayoutMetrics();
@@ -282,8 +281,8 @@
     if (!force || previousView) {
       const prior = previousView || viewCache;
       let index = previousStart;
-      for (const row of listEl.children) {
-        if (!row.classList.contains('lib-row')) continue;
+      for (const row of listEl.childNodes) {
+        if (!row.classList?.contains('lib-row')) continue;
         // NEW 標記跟著目前第一張，兩個視窗交界的首列重新畫。
         if (index !== previousStart) reusable.set(prior[index], row);
         index++;
