@@ -429,7 +429,7 @@ router.post('/youtube/search', requirePin, async (req, res) => {
       offset: req.body?.offset,
       requestId,
       includeMusic: req.body?.more !== true,
-      ...(streaming ? { onUpdate: (update) => send({ type: 'update', success: true, ...update }) } : {}),
+      ...(streaming ? { preferPublicPage: true, onUpdate: (update) => send({ type: 'update', success: true, ...update }) } : {}),
     });
     if (streaming) {
       send({ type: 'done', success: true, ...result });

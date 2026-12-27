@@ -26,6 +26,8 @@ const { getYtdlpCommand } = require('../utils/ytdlp-command');
 const ytdlpUpdater = require('./ytdlp-updater');
 const { PREFERRED_POT_PROVIDER } = require('./ytdlp-pot-provider-candidates');
 const ytdlpCaps = require('../utils/ytdlp-capabilities');
+const { publicResults, clearPublicResults } = require('./youtube-public-search');
+const { prepareAudio, takeAudio } = require('./youtube-prepared-audio');
 
 const execFileAsync = promisify(execFile);
 const YTDLP_COMMAND = getYtdlpCommand();
@@ -37,6 +39,12 @@ const YOUTUBE_MUSIC_SEARCH_TIMEOUT = 30000; // Music needs discovery plus per-so
 const YTDLP_DOWNLOAD_TIMEOUT = 300000; // 下載音訊超時: 5min
 const YTDLP_MAX_BUFFER = 10 * 1024 * 1024; // 10MB
 const YTDLP_METADATA_PRINT = 'before_dl:__ES_META__%()j';
+// A full dump can contain megabytes of unused formats, storyboards and
+// subtitles per video. Keep the fields used by cards, inspection and audio.
+const YTDLP_INSPECTION_PRINT = '%(.{id,title,duration,thumbnail,album,track,artist,artists,album_artist,channel,channel_id,'
+  + 'uploader,uploader_id,description,categories,availability,is_live,live_status,view_count,webpage_url,'
+  + 'extractor,has_drm,url,format_id,protocol,ext,container,acodec,vcodec,abr,asr,tbr,audio_channels,filesize,'
+  + 'downloader_options,http_headers})j';
 // YouTube 匯入的安全退路：先維持匿名、預設 client 與最佳 audio-only。
 //
 // EJS fallback 只從 yt-dlp 官方的 yt-dlp/ejs GitHub component 來源取 challenge solver；
@@ -530,6 +538,7 @@ function rememberSearchInspection(raw) {
     || !info.categories.some(value => typeof value === 'string' && value.trim())
     || (raw.availability && !['public', 'unlisted'].includes(raw.availability))
     || raw.is_live || ['is_live', 'is_upcoming'].includes(raw.live_status)) return;
+  prepareAudio(info, raw);
   searchInspectionCache.delete(info.id);
   searchInspectionCache.set(info.id, { info, expiresAt: Date.now() + YOUTUBE_SEARCH_CACHE_TTL_MS });
   if (searchInspectionCache.size > 100) searchInspectionCache.delete(searchInspectionCache.keys().next().value);
@@ -722,6 +731,7 @@ class AudioProcessor {
   static _clearYouTubeSearchCacheForTest() {
     youtubeSearchCache.clear();
     searchInspectionCache.clear();
+    clearPublicResults();
   }
   // 一般 ytsearch 的 yt-dlp 參數（metadata-only）。YT Music 偏好排序另走
   // _runYouTubeMusicSearchIds（music.youtube.com/search URL）。
@@ -1497,7 +1507,10 @@ class AudioProcessor {
     const signals = [controller?.signal, options.signal].filter(Boolean);
     const signal = signals.length ? AbortSignal.any(signals) : null;
     try {
-      const key = JSON.stringify([normalizedQuery, pageSize, offset, includeMusic, timeoutMs]);
+      // Viewer requests keep their own extractor ranking and never consume a
+      // public-page result from a manual search, even on a warm cache hit.
+      params.preferPublicPage = options.preferPublicPage === true;
+      const key = JSON.stringify([normalizedQuery, pageSize, offset, includeMusic, timeoutMs, params.preferPublicPage]);
       return await subscribeDesktopSearch(key, signal, options.onUpdate, (sharedSignal, onUpdate) =>
         this._runYouTubeSearchProgressive(params, { signal: sharedSignal, onUpdate }));
     } finally {
@@ -1522,7 +1535,7 @@ class AudioProcessor {
     const timeoutError = () => Object.assign(new Error('YouTube 搜尋逾時'), { code: 'YOUTUBE_SEARCH_TIMEOUT' });
     try {
       throwIfCancelled(userSignal);
-      const cacheKey = JSON.stringify([normalizedQuery, pageSize, offset, 'progressive', includeMusic]);
+      const cacheKey = JSON.stringify([normalizedQuery, pageSize, offset, 'progressive', includeMusic, !!params.preferPublicPage]);
       cached = cachedYouTubeSearch(cacheKey);
       if (cached && !cached.partial) return cached;
       if (cached) options.onUpdate(cached);
@@ -1593,7 +1606,7 @@ class AudioProcessor {
         });
         const generalTask = (async () => {
           try {
-            const entries = await this._runYoutubeSearchStream(normalizedQuery, fetchCount, signal, acceptGeneral);
+            const entries = await this._runYoutubeSearchStream(normalizedQuery, fetchCount, signal, acceptGeneral, params);
             // The streaming decoder returns the same entries it already emitted.
             for (const entry of entries.slice(generalEntriesSeen)) acceptGeneral(entry);
           } catch (error) { generalError = error; }
@@ -1612,8 +1625,10 @@ class AudioProcessor {
             const selectedIds = ids.slice(0, pageSize);
             const selected = new Set(selectedIds);
             const acceptEnriched = (entry) => {
-              if (closed || signal.aborted) return;
-              if (options.priority !== 'request-search' && selected.has(entry?.id)) rememberSearchInspection(entry);
+              // The streaming reader returns its emitted rows again on close.
+              // A replay must not refresh the lifetime of a prepared format.
+              if (closed || signal.aborted || !selected.delete(entry?.id)) return;
+              if (options.priority !== 'request-search') rememberSearchInspection(entry);
               accept(entry);
             };
             const entries = await this._enrichYouTubeIdsStream(selectedIds, signal, acceptEnriched);
@@ -1694,9 +1709,24 @@ class AudioProcessor {
     });
   }
 
-  static _runYoutubeSearchStream(query, limit, signal, onEntry) {
+  static async _runYoutubeSearchStream(query, limit, signal, onEntry, { preferPublicPage, offset } = {}) {
+    throwIfCancelled(signal);
+    const prefix = preferPublicPage ? await publicResults(query, limit, offset, signal) : [];
+    throwIfCancelled(signal);
+    if (prefix.length >= limit) return prefix;
     const args = this._youtubeSearchArgs(query, limit).map(arg => arg === '--dump-single-json' ? '--dump-json' : arg);
-    return this._readYouTubeSearchLines(args, signal, onEntry);
+    if (!prefix.length) return this._readYouTubeSearchLines(args, signal, onEntry);
+    // A public page can end between two "more" clicks. The extractor can
+    // rank the same videos differently. Count each prefix video only once.
+    const seen = new Set(prefix.map(row => row.id));
+    for (const row of prefix) onEntry(row);
+    await this._readYouTubeSearchLines(args, signal, row => {
+      if (seen.has(row.id) || prefix.length >= limit) return;
+      seen.add(row.id);
+      prefix.push({ ...row, playlist_index: prefix.length + 1 });
+      onEntry(prefix.at(-1));
+    });
+    return prefix;
   }
 
   static async _enrichYouTubeIdsStream(videoIds, signal, onEntry) {
@@ -1705,7 +1735,8 @@ class AudioProcessor {
     await ytdlpCaps.ensure();
     throwIfCancelled(signal);
     const urls = videoIds.map(id => `https://www.youtube.com/watch?v=${id}`);
-    return this._readYouTubeSearchLines([...ytdlpCaps.commonArgs(), '--dump-json', '--skip-download', '--no-warnings', ...urls], signal, onEntry, YOUTUBE_MUSIC_SEARCH_TIMEOUT);
+    return this._readYouTubeSearchLines([...ytdlpCaps.commonArgs(), '-f', YTDLP_PRIMARY_DOWNLOAD_STRATEGY.format,
+      '--print', YTDLP_INSPECTION_PRINT, '--skip-download', '--no-warnings', ...urls], signal, onEntry, YOUTUBE_MUSIC_SEARCH_TIMEOUT);
   }
 
   // music.youtube.com/search 的「歌曲」區塊 → 依序的 videoId 陣列（只留真的單曲，且
@@ -1902,7 +1933,7 @@ class AudioProcessor {
     throwIfCancelled(signal);
     const cookieBrowser = normalizeCookieBrowser(options.cookieBrowser);
     const sessionArgs = sessionCookieArgs(options.sessionCookieArgs);
-    const infoTail = ['--dump-json', '--no-download', '--no-playlist'];
+    const infoTail = ['--no-download', '--no-playlist'];
     let lastError = null;
     const attemptErrors = [];
     let sawAuthRequired = false;
@@ -1911,16 +1942,21 @@ class AudioProcessor {
       if (id === 'ejs-github' && !ytdlpCaps.current().remoteComponents) return null;
       const strategyStart = Date.now();
       try {
+        const prepare = id === 'anonymous-default' && options.prepareDownload && !cookieArgs.length;
+        const formatArgs = prepare
+          ? ['-f', YTDLP_PRIMARY_DOWNLOAD_STRATEGY.format, '--print', YTDLP_INSPECTION_PRINT] : ['--dump-json'];
         const { stdout } = await execFileAsync(
           YTDLP_COMMAND,
-          [...ytdlpCaps.commonArgs(), ...ytdlpCaps.stripUnsupported(extraArgs), ...cookieArgs, ...extractorArgs, ...infoTail, '--', url],
+          [...ytdlpCaps.commonArgs(), ...ytdlpCaps.stripUnsupported(extraArgs), ...cookieArgs, ...extractorArgs, ...formatArgs, ...infoTail, '--', url],
           { ...YTDLP_BASE_OPTS, timeout: YTDLP_INFO_TIMEOUT, maxBuffer: YTDLP_MAX_BUFFER, signal },
         );
         const data = JSON.parse(stdout);
         const strategyDuration = Date.now() - strategyStart;
         log.info(`yt-dlp 取得影片資訊成功 (${id}, ${strategyDuration}ms)`);
         log.perf('ytdlp-info', strategyDuration, { strategy: id });
-        return videoInfo(data);
+        const info = videoInfo(data);
+        if (prepare && info.id === parsed.videoId) prepareAudio(info, data);
+        return info;
       } catch (err) {
         if (signal?.aborted) throw new ImportCancelledError();
         if (isYouTubeMusicPremiumError(err)) throw createYouTubeMusicPremiumError();
@@ -2059,10 +2095,14 @@ class AudioProcessor {
       throwIfCancelled(signal);
       const info = (reuse && cached.info) || searched || await runLiveYouTube({ ...options, signal }, scope, async (session) => {
         options.onStarted?.();
+        // Music enrichment may have completed while both worker slots were busy.
+        const ready = !scope && !request && getSearchInspection(videoId);
+        if (ready) return ready;
         // Limit all attempts together. Viewer requests must not trigger an
         // updater or start an authenticated retry.
         const inspectSignal = request ? AbortSignal.any([signal, AbortSignal.timeout(6000)].filter(Boolean)) : signal;
         const inspected = await this.getVideoInfo(url, inspectSignal, {
+          prepareDownload: !scope && !request,
           cookieBrowser: options.cookieBrowser, allowNightly: !request && !options.cookieBrowser && !session.length,
           ...(session.length ? { sessionCookieArgs: session } : {}),
         });
@@ -2107,14 +2147,21 @@ class AudioProcessor {
     // 單次 yt-dlp 下載嘗試；策略決定格式與 client。metadata 是跨嘗試共用狀態
     // （resolveMeta/rejectMeta/metaDone 皆在外層閉包），只要任一次嘗試印出 __ES_META__
     // 就會定案，之後的嘗試不會再改動它。
-    const runAttempt = (strategy) => new Promise((resolve, reject) => {
+    const runAttempt = (strategy, prepared) => new Promise((resolve, reject) => {
       const args = [...ytdlpCaps.commonArgs(), ...ytdlpCaps.stripUnsupported(strategy.extraArgs), ...(strategy.cookieArgs || []), ...strategy.extractorArgs, '-f', strategy.format,
         '--concurrent-fragments', String(strategy.concurrentFragments), '--no-playlist',
-        '-o', outputTemplate, '--print', YTDLP_METADATA_PRINT, '--print', 'after_move:__ES_FILE__%(filepath)s',
+        '-o', outputTemplate, ...(metaDone ? [] : ['--print', YTDLP_METADATA_PRINT]), '--print', 'after_move:__ES_FILE__%(filepath)s',
         '--print', YTDLP_SOURCE_FORMAT_PRINT,
-        '--progress', '--newline', '--progress-template', 'download:__ES_PROGRESS__%(progress._percent_str)s', '--', url];
+        '--progress', '--newline', '--progress-template', 'download:__ES_PROGRESS__%(progress._percent_str)s',
+        ...(prepared ? ['--load-info-json', '-'] : ['--', url])];
       const started = Date.now();
-      const child = spawn(YTDLP_COMMAND, args, { env: YTDLP_ENV, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(YTDLP_COMMAND, args, { env: YTDLP_ENV, windowsHide: true, stdio: [prepared ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+      if (prepared) {
+        // The child may close stdin early on cancellation or on an older CLI.
+        // The existing exit handler owns cleanup and the normal URL retry.
+        child.stdin.on('error', () => {});
+        child.stdin.end(prepared, 'utf8');
+      }
       let stderr = '', rawPath = '', sourceFormat = '', timedOut = false;
       const onAbort = () => { void terminate(child); };
       signal?.addEventListener('abort', onAbort, { once: true });
@@ -2167,7 +2214,8 @@ class AudioProcessor {
         signal?.removeEventListener('abort', onAbort);
         if (signal?.aborted) return reject(new ImportCancelledError());
         if (code !== 0 || !rawPath) {
-          return reject(new Error(timedOut ? 'yt-dlp 下載逾時' : (stderr.trim().split('\n').pop() || `yt-dlp exit ${code}`)));
+          const detail = prepared ? stderr.replace(/https?:\/\/\S+/gi, '[url]') : stderr;
+          return reject(new Error(timedOut ? 'yt-dlp 下載逾時' : (detail.trim().split('\n').pop() || `yt-dlp exit ${code}`)));
         }
         const downloadMs = Date.now() - started;
         // yt-dlp 在 Windows 印出的 filepath 目錄段（含中文的專案路徑）是經 mbcs/surrogateescape
@@ -2190,11 +2238,11 @@ class AudioProcessor {
       const cookieBrowser = normalizeCookieBrowser(options.cookieBrowser);
       const sessionArgs = sessionCookieArgs(options.sessionCookieArgs);
 
-      const tryStrategy = async (strategy, message) => {
+      const tryStrategy = async (strategy, message, prepared = null) => {
         throwIfCancelled(signal);
         if (strategy.id === 'ejs-audio' && !ytdlpCaps.current().remoteComponents) return false;
         try {
-          downloaded = await runAttempt(strategy);
+          downloaded = await runAttempt(strategy, prepared);
           return true;
         } catch (err) {
           if (signal?.aborted || err instanceof ImportCancelledError) {
@@ -2217,7 +2265,7 @@ class AudioProcessor {
           }
           if (isYouTubeAuthRequiredError(err)) sawAuthRequired = true;
           if (isYouTubeMusicPremiumError(err)) return false;
-          log.warn(`yt-dlp ${strategy.id} 失敗，${message}: ${strategy.cookieArgs?.length ? classified.code : err.message}`);
+          log.warn(`yt-dlp ${strategy.id} 失敗，${message}: ${prepared || strategy.cookieArgs?.length ? classified.code : err.message}`);
           // 每次重試前清掉留下的半套檔案（.part/.webm…），避免和下一策略混淆。
           cleanupOwnedTemporaryDownload(tempImport?.videoId, outputDir);
           return false;
@@ -2236,7 +2284,16 @@ class AudioProcessor {
           cookieArgs: browserCookieArgs(cookieBrowser),
         }, '使用瀏覽器登入狀態進行單次重試');
       } else {
-        let primarySucceeded = await tryStrategy(YTDLP_PRIMARY_DOWNLOAD_STRATEGY, '匿名標準路徑');
+        const prepared = takeAudio(fallbackInfo, parsed.videoId);
+        let primarySucceeded = false;
+        if (prepared) {
+          primarySucceeded = await tryStrategy({ ...YTDLP_PRIMARY_DOWNLOAD_STRATEGY, id: 'prepared-audio' },
+            '預檢資料無法沿用', prepared);
+        }
+        if (!prepared || (!primarySucceeded && !isYouTubeRateLimitError(lastError)
+            && !isYouTubeMusicPremiumError(lastError) && !sawAuthRequired)) {
+          primarySucceeded = await tryStrategy(YTDLP_PRIMARY_DOWNLOAD_STRATEGY, '匿名標準路徑');
+        }
 
         // 429 / rate limit 不做 client shotgun：冷卻一次、同一路徑只重試一次；仍受限就停止。
         if (!primarySucceeded && isYouTubeRateLimitError(lastError)) {
