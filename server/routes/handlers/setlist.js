@@ -195,7 +195,17 @@ function registerSetlistHandlers(io, socket, ctx) {
     // 同一列在這場被唱過不只一次（還有別筆紀錄指向它）時，保留已唱。
     const rowEntryId = typeof removed.playlistEntryId === 'string' ? removed.playlistEntryId : '';
     const stillRecorded = rowEntryId && session.songs.some((s) => s && s.playlistEntryId === rowEntryId);
-    const progressChanged = !!rowEntryId && !stillRecorded && playState.playedEntryIds.delete(rowEntryId);
+    let progressChanged = false;
+    if (rowEntryId && !stillRecorded) {
+      progressChanged = playState.playedEntryIds.delete(rowEntryId);
+      if (playState.lastPlayedEntryId === rowEntryId) {
+        // 單曲唱完會依這個游標選「下一首」。游標回到最近仍算已唱的列，避免跳過剛還原的歌曲。
+        playState.lastPlayedEntryId = session.songs.findLast(
+          (song) => playState.playedEntryIds.has(song?.playlistEntryId),
+        )?.playlistEntryId ?? null;
+        progressChanged = true;
+      }
+    }
     log.info(`已唱歌單移除單筆：${removed.title || removed.id}`);
     emitSetlist();
     if (progressChanged) broadcastState();

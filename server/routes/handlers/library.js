@@ -272,7 +272,7 @@ function registerLibraryHandlers(io, socket, ctx, {
   });
 
   socket.on('savedPlaylists:rename', (data, ack) => {
-    const result = savedPlaylists.rename(data?.id, data?.name);
+    const result = savedPlaylists.rename(data?.id, data?.name, { persist: true });
     if (result.ok) broadcastSavedPlaylists();
     reply(ack, result);
   });
@@ -287,20 +287,20 @@ function registerLibraryHandlers(io, socket, ctx, {
     // 只收媒體庫裡真的存在的 id，避免面板送來過期快取的 id 變成永遠載不出來的幽靈項目
     const trackIds = (Array.isArray(data?.trackIds) ? data.trackIds : [])
       .filter((id) => libraryStore.hasEntry(id));
-    const result = savedPlaylists.addTracks(data?.id, trackIds);
+    const result = savedPlaylists.addTracks(data?.id, trackIds, { persist: true });
     // 歌單滿了但前面幾首已加入（ok:false、added>0）也要廣播，面板才不會跟伺服器不一致
     if (result.added) broadcastSavedPlaylists();
     reply(ack, result);
   });
 
   socket.on('savedPlaylists:removeTracks', (data, ack) => {
-    const result = savedPlaylists.removeTracks(data?.id, data?.trackIds);
+    const result = savedPlaylists.removeTracks(data?.id, data?.trackIds, { persist: true });
     if (result.ok && result.removed) broadcastSavedPlaylists();
     reply(ack, result);
   });
 
   socket.on('savedPlaylists:setOrder', (data, ack) => {
-    const result = savedPlaylists.setOrder(data?.id, data?.trackIds);
+    const result = savedPlaylists.setOrder(data?.id, data?.trackIds, { persist: true });
     if (result.ok && result.changed) broadcastSavedPlaylists();
     reply(ack, result);
   });

@@ -833,9 +833,15 @@ test('partially accepted collection additions are broadcast and survive reopenin
     const notices = f.events.filter(({ event }) => event === 'savedPlaylists:list');
     assert.equal(notices.length, reply.added ? 1 : 0);
     if (reply.added) assert.deepEqual(structuredClone(notices[0].payload[0].trackIds), expected);
-    const [timer, save] = jobs.entries().next().value;
-    jobs.delete(timer);
-    assert.equal(save(), true);
+    if (reply.added) {
+      // The socket ACK means the additions are already on disk. The original
+      // creation timer is obsolete because the same commit included its data.
+      assert.equal(jobs.size, 0);
+    } else {
+      const [timer, save] = jobs.entries().next().value;
+      jobs.delete(timer);
+      assert.equal(save(), true);
+    }
     assert.deepEqual(structuredClone(open().get(created.id).trackIds), expected);
   }
 });

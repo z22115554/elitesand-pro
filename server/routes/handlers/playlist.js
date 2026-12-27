@@ -447,14 +447,18 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
       if (typeof ack === 'function') ack({ ok: false, error: '無效的播放清單格式' }); return;
     }
 
-    // 驗證播放清單長度上限（500 首）
+    // 驗證播放清單長度上限。
     if (data.playlist.length > MAX_PLAYLIST_SIZE) {
       log.warn(`playlist:import 播放清單過大: ${data.playlist.length} 首 (上限 ${MAX_PLAYLIST_SIZE})`);
       if (typeof ack === 'function') ack({ ok: false, error: `播放清單超過 ${MAX_PLAYLIST_SIZE} 首上限` }); return;
     }
 
     const clean = sanitizePlaylist(data.playlist);
-    if (!clean) { if (typeof ack === 'function') ack({ ok: false, error: '播放清單內容無效' }); return; }
+    // 檔案含有歌曲列卻沒有一首可用時，不能把損壞的匯出當成刻意匯入空清單。
+    if (!clean || (data.playlist.length > 0 && clean.length === 0)) {
+      if (typeof ack === 'function') ack({ ok: false, error: '播放清單內容無效' });
+      return;
+    }
     // 匯入整份清單一律視為全新的列（就算是重新匯入自己先前匯出的檔案），
     // 避免不同來源匯入的 entryId 剛好相同造成混淆。
     const unload = !!playState.currentTrack || !!playState.isPlaying;

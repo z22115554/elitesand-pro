@@ -133,9 +133,16 @@ function get(id) {
   return found ? clone(found) : null;
 }
 
-function touch(item) {
-  item.updatedAt = Date.now();
-  scheduleSave();
+function editPlaylist(item, changes, persist) {
+  const updatedAt = Date.now();
+  if (!persist) {
+    Object.assign(item, changes, { updatedAt });
+    scheduleSave();
+    return item;
+  }
+  const updated = { ...item, ...changes, updatedAt };
+  const next = playlists.map((entry) => entry === item ? updated : entry);
+  return commitPlaylists(next) ? updated : null;
 }
 
 /** @returns {{ok:true, playlist:object}|{ok:false, error:string}} */
@@ -171,14 +178,14 @@ async function createPersisted(input) {
   });
 }
 
-function rename(id, name) {
+function rename(id, name, { persist = false } = {}) {
   const item = playlists.find((entry) => entry.id === String(id || ''));
   if (!item) return { ok: false, error: 'not_found' };
   const cleaned = cleanName(name);
   if (!cleaned) return { ok: false, error: 'name_required' };
-  item.name = cleaned;
-  touch(item);
-  return { ok: true, playlist: clone(item) };
+  const updated = editPlaylist(item, { name: cleaned }, persist);
+  if (!updated) return { ok: false, error: 'save_failed' };
+  return { ok: true, playlist: clone(updated) };
 }
 
 function remove(id) {
@@ -189,63 +196,60 @@ function remove(id) {
   return { ok: true };
 }
 
-// 先保存使用者明確確認的刪除，再發布。若失敗，不改現有清單或其他編輯的計時器。
-function removePersisted(id) {
-  const key = String(id || '');
-  const next = playlists.filter((item) => item.id !== key);
-  if (next.length === playlists.length) return { ok: false, error: 'not_found' };
+// 先保存使用者的編輯或刪除，再發布。寫入失敗時保留目前清單與其他操作的計時器。
+function commitPlaylists(next) {
   try {
-    if (!diskStore.save(next)) return { ok: false, error: 'save_failed' };
+    if (!diskStore.save(next)) return false;
   } catch (_) {
-    log.warn('收藏歌單刪除未能儲存 [SAVED_PLAYLIST_DELETE_SAVE_FAILED]');
-    return { ok: false, error: 'save_failed' };
+    log.warn('收藏歌單未能儲存 [SAVED_PLAYLIST_SAVE_FAILED]');
+    return false;
   }
   playlists = next;
   // 同一份快照已包含其他已公布的編輯；待建立的歌單仍由自己的批次保存。
   if (_saveTimer) clearTimeout(_saveTimer);
   _saveTimer = null;
-  return { ok: true };
+  return true;
+}
+
+function removePersisted(id) {
+  const key = String(id || '');
+  const next = playlists.filter((item) => item.id !== key);
+  if (next.length === playlists.length) return { ok: false, error: 'not_found' };
+  return commitPlaylists(next) ? { ok: true } : { ok: false, error: 'save_failed' };
 }
 
 /** 附加到末端；已在歌單裡的 id 略過（歌單內不重複）。 */
-function addTracks(id, trackIds) {
+function addTracks(id, trackIds, { persist = false } = {}) {
   const item = playlists.find((entry) => entry.id === String(id || ''));
   if (!item) return { ok: false, error: 'not_found' };
-  const incoming = cleanTrackIds(trackIds);
   const existing = new Set(item.trackIds);
-  let added = 0;
-  for (const trackId of incoming) {
-    if (existing.has(trackId)) continue;
-    if (item.trackIds.length >= MAX_TRACKS_PER_PLAYLIST) {
-      // 加到一半滿了：已經放進去的那幾首仍要存檔並回報，否則記憶體裡多了、磁碟上沒有，
-      // 面板也以為一首都沒加（重開程式後那幾首又憑空消失）。
-      if (added) touch(item);
-      return { ok: false, error: 'playlist_full', added, playlist: clone(item) };
-    }
-    item.trackIds.push(trackId);
-    existing.add(trackId);
-    added++;
-  }
-  if (added) touch(item);
-  return { ok: true, added, playlist: clone(item) };
+  const incoming = cleanTrackIds(trackIds).filter((trackId) => !existing.has(trackId));
+  const accepted = incoming.slice(0, MAX_TRACKS_PER_PLAYLIST - item.trackIds.length);
+  const added = accepted.length;
+  const updated = added ? editPlaylist(item, { trackIds: item.trackIds.concat(accepted) }, persist) : item;
+  if (!updated) return { ok: false, error: 'save_failed' };
+  // 部分加入時回報已實際接受的首數與歌單，讓面板有正確的資料可同步。
+  const playlist = clone(updated);
+  if (added < incoming.length) return { ok: false, error: 'playlist_full', added, playlist };
+  return { ok: true, added, playlist };
 }
 
-function removeTracks(id, trackIds) {
+function removeTracks(id, trackIds, { persist = false } = {}) {
   const item = playlists.find((entry) => entry.id === String(id || ''));
   if (!item) return { ok: false, error: 'not_found' };
   const drop = new Set(cleanTrackIds(trackIds));
-  const before = item.trackIds.length;
-  item.trackIds = item.trackIds.filter((trackId) => !drop.has(trackId));
-  const removed = before - item.trackIds.length;
-  if (removed) touch(item);
-  return { ok: true, removed, playlist: clone(item) };
+  const remaining = item.trackIds.filter((trackId) => !drop.has(trackId));
+  const removed = item.trackIds.length - remaining.length;
+  const updated = removed ? editPlaylist(item, { trackIds: remaining }, persist) : item;
+  if (!updated) return { ok: false, error: 'save_failed' };
+  return { ok: true, removed, playlist: clone(updated) };
 }
 
 /**
  * 整份重排：只接受既有 id 的排列；不認識的 id 丟掉、漏掉的既有 id 依原順序補在末端。
  * 面板拖曳時只看得到「還在媒體庫」的那些，已不在庫的 id 會經由這條補回去不遺失。
  */
-function setOrder(id, trackIds) {
+function setOrder(id, trackIds, { persist = false } = {}) {
   const item = playlists.find((entry) => entry.id === String(id || ''));
   if (!item) return { ok: false, error: 'not_found' };
   const existing = new Set(item.trackIds);
@@ -253,8 +257,9 @@ function setOrder(id, trackIds) {
   const placed = new Set(ordered);
   for (const trackId of item.trackIds) if (!placed.has(trackId)) ordered.push(trackId);
   const changed = ordered.some((trackId, index) => item.trackIds[index] !== trackId);
-  if (changed) { item.trackIds = ordered; touch(item); }
-  return { ok: true, changed, playlist: clone(item) };
+  const updated = changed ? editPlaylist(item, { trackIds: ordered }, persist) : item;
+  if (!updated) return { ok: false, error: 'save_failed' };
+  return { ok: true, changed, playlist: clone(updated) };
 }
 
 /** 媒體庫刪歌／清空後同步：把不再存在的 id 從所有歌單移除。傳 null 代表全部清掉。 */
