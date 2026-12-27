@@ -23,7 +23,7 @@ function fixture() {
     PinAuth: { fetchWithPin(path, options) { cancels.push([path, JSON.parse(options.body).requestId]); return Promise.resolve({ ok: true }); } },
   };
   const f = runInNewContext([
-    cut('  let youtubeSearchGeneration', '  // Only desktop live search'),
+    cut('  let youtubeSearchGeneration', '  function createYouTubeSourcePicker'),
     cut('  function cancelActiveYouTubeSearch', '  function youtubeSearchErrorMessage'),
     cut('  function applyYouTubeSearchUpdate', "  dom.youtubeModeLink?.addEventListener"),
     '({ searchYouTube, loadMoreYouTubeSearch, clearYouTubeSearchResults, state: () => ({ ...youtubeSearchUi, activeSearchRequestId, loadingMoreYouTube, lastYouTubeSearchQuery }) })',
@@ -106,12 +106,13 @@ test('invalid submission cancels only old pagination, with no interference in a 
   assert.deepEqual(Array.from(f.state().results, row => row.videoId), ['new']);
 });
 
-test('more is available once ten general positions arrive and late Music cannot rewind the cursor', async () => {
+test('more is available after the first Music title, and enrichment cannot rewind the cursor', async () => {
   const f = fixture();
   const first = f.start('page one');
   const rows = Array.from({ length: 10 }, (_, i) => ({ videoId: 'v' + i, source: 'youtube' }));
-  const update = { type: 'update', musicPending: true, hasMore: true, results: rows, nextOffset: 10 };
-  f.calls[0].push({ ...update, nextOffset: 9, results: rows.slice(0, 9) });
+  const song = { videoId: 'v10', source: 'youtube-music', metadataPending: true };
+  const update = { type: 'update', musicPending: false, hasMore: true, results: [song, ...rows], nextOffset: 10 };
+  f.calls[0].push({ ...update, nextOffset: 9, results: [song, ...rows.slice(0, 9)] });
   await f.loadMoreYouTubeSearch();
   assert.equal(f.calls.length, 1);
   f.calls[0].push(update);
@@ -122,7 +123,7 @@ test('more is available once ten general positions arrive and late Music cannot 
   f.calls[1].push({ ...page('v10', true), nextOffset: 20 });
   f.calls[1].resolve();
   await second;
-  assert.equal(f.state().musicPending, true);
+  assert.equal(f.state().results[0].metadataPending, true);
   assert.equal(f.state().complete, false);
   const music = { videoId: 'v10', source: 'youtube-music', title: 'Enriched' };
   f.calls[0].push({ ...update, type: 'done', musicPending: false, results: [music, ...rows] });
@@ -258,12 +259,18 @@ async function desktopSearchFixture(t) {
     window.calls = [];
     window.cancels = [];
     window.queued = [];
-    window.requestYouTubeSearch = (body, push, controller) => new Promise(resolve => {
-      calls.push({ body, push, signal: controller.signal, resolve });
-    });
-    window.PinAuth = { fetchWithPin(_path, options) {
-      cancels.push(JSON.parse(options.body).requestId);
-      return Promise.resolve();
+    window.PinAuth = { async fetchWithPin(path, options) {
+      const body = JSON.parse(options.body);
+      if (path === '/api/youtube/cancel') {
+        cancels.push(body.requestId);
+        return;
+      }
+      const signal = options.signal;
+      const stream = new ReadableStream({ start(out) {
+        const push = data => out.enqueue(new TextEncoder().encode(JSON.stringify({ success: true, ...data }) + '\n'));
+        calls.push({ body, signal, push, resolve: () => out.close() });
+      } });
+      return new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson' } });
     } };
     window.queueYouTubeImport = (url, options) => {
       queued.push({ url, options });
@@ -271,8 +278,7 @@ async function desktopSearchFixture(t) {
     };
   }, localized);
   await tab.addScriptTag({ content: [
-    cut('  let youtubeSearchGeneration', '  function youtubeSearchErrorMessage'),
-    cut('  function applyYouTubeSearchUpdate', '  dom.ytFetchBtn.addEventListener'),
+    cut('  let youtubeSearchGeneration', '  dom.ytFetchBtn.addEventListener'),
     'window.setFixtureLocale = value => { window.locale = value; renderYouTubeSearch(true); };',
   ].join('\n') });
   return {
@@ -281,11 +287,11 @@ async function desktopSearchFixture(t) {
       await tab.locator('#query').fill(query);
       await tab.locator('#submit').click();
     },
-    async push(index, results, { pending = true, done = false } = {}) {
-      await tab.evaluate(({ index, results, pending, done }) => {
-        calls[index].push({ results, musicPending: pending, type: done ? 'done' : 'results' });
+    async push(index, results, { pending = true, done = false, partial = false } = {}) {
+      await tab.evaluate(({ index, results, pending, done, partial }) => {
+        calls[index].push({ results, musicPending: pending, partial, type: done ? 'done' : 'update' });
         if (done) calls[index].resolve();
-      }, { index, results, pending, done });
+      }, { index, results, pending, done, partial });
     },
     select: source => tab.locator('.youtube-search-sources [data-source="' + source + '"]').click(),
     visible: () => tab.locator('#results article:visible').evaluateAll(articles => articles.map(row => row.dataset.videoId)),
@@ -294,7 +300,7 @@ async function desktopSearchFixture(t) {
   };
 }
 
-test('desktop exposes the first selectable general row without shifting it when Music arrives', {
+test('only a selectable Music title unlocks other versions, and a manual choice stays put', {
   skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30_000,
 }, async (t) => {
   const f = await desktopSearchFixture(t);
@@ -303,6 +309,17 @@ test('desktop exposes the first selectable general row without shifting it when 
   const music = fixtureVideo('music-only', 'youtube-music', { metadataPending: true });
   await f.start('test song');
   await f.push(0, [general, generalTwo]);
+  assert.equal(await f.available(), 0);
+  assert.equal(await f.tab.locator('#results article').count(), 0, 'early videos do not enter the DOM');
+  assert.equal(await f.tab.locator('.youtube-search-sources').isVisible(), false);
+  assert.equal(await f.tab.locator('[data-source="youtube"]').isDisabled(), true);
+  assert.equal(await f.tab.locator('#more').isVisible(), false);
+  assert.equal(await f.tab.locator('#status').textContent(), f.localized['zh-TW']['youtubeSearch.searching']);
+  await f.push(0, [{ ...music, metadataPending: true, duration: 0 }, general, generalTwo], { pending: false });
+  assert.equal(await f.source(), 'youtube-music');
+  assert.deepEqual(await f.visible(), ['music-only']);
+  assert.equal(await f.available(), 1, 'do not wait for the per-video extractor');
+  await f.select('youtube');
   assert.equal(await f.source(), 'youtube');
   assert.equal(await f.available(), 2);
   assert.deepEqual(await f.visible(), ['general-one', 'general-two']);
@@ -317,10 +334,7 @@ test('desktop exposes the first selectable general row without shifting it when 
   assert.deepEqual(await button.boundingBox(), hit);
   assert.equal(await button.evaluate(node => document.activeElement === node), true, 'keyboard focus stays on the same choice');
   const tip = f.tab.locator('.youtube-search-sources [data-source="youtube-music"]');
-  assert.match(await tip.getAttribute('class'), /\bhas-new-results\b/);
-  assert.doesNotMatch(await tip.getAttribute('class'), /\bbtn-primary\b/);
   assert.equal(await tip.getAttribute('aria-pressed'), 'false');
-  assert.equal(await tip.getAttribute('aria-live'), 'polite');
   assert.equal(await button.evaluate(node => {
     const rect = node.getBoundingClientRect();
     return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === node;
@@ -351,12 +365,12 @@ test('Music keeps priority when ready, and manual selection and cancellation bel
   assert.deepEqual(await f.visible(), ['early-music']);
 
   await f.start('manual choice');
-  await f.select('youtube-music');
   await f.push(1, [ordinary]);
   assert.equal(await f.source(), 'youtube-music');
   assert.equal(await f.available(), 0);
-  await f.select('youtube');
   await f.push(1, [lateMusic, ordinary], { pending: false });
+  assert.deepEqual(await f.visible(), ['late-music']);
+  await f.select('youtube');
   assert.deepEqual(await f.visible(), ['ordinary']);
 
   await f.tab.locator('#clear').click();
@@ -379,30 +393,48 @@ test('Music keeps priority when ready, and manual selection and cancellation bel
   'the song library keeps the existing default behavior');
 });
 
-test('untouched fallback yields to available Music, while pointing or scrolling keeps general visible', {
+test('general results stay buffered on a partial cache hit or an unavailable Music row', {
   skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30_000,
 }, async (t) => {
   const f = await desktopSearchFixture(t);
   const general = fixtureVideo('general', 'youtube');
   const music = fixtureVideo('music', 'youtube-music');
-  for (const [i, interaction] of ['', 'pointer', 'scroll'].entries()) {
-    await f.start('separate search ' + i);
-    await f.push(i, [general]);
-    assert.deepEqual(await f.visible(), ['general']);
-    assert.equal(await f.available(), 1);
-    if (interaction === 'pointer') {
-      await f.tab.mouse.move(1, 1);
-      const hit = await f.tab.locator('#results article:visible > button').boundingBox();
-      await f.tab.mouse.move(hit.x + hit.width / 2, hit.y + hit.height / 2);
-    } else if (interaction === 'scroll') {
-      await f.tab.evaluate(() => document.dispatchEvent(new Event('scroll')));
-    }
-    await f.push(i, [{ ...music, unavailable: true }, general], { pending: false });
-    assert.deepEqual(await f.visible(), ['general'], 'disabled Music is not a selectable replacement');
-    await f.push(i, [music, general], { pending: false, done: true });
-    assert.equal(await f.source(), interaction ? 'youtube' : 'youtube-music');
-    assert.deepEqual(await f.visible(), [interaction ? 'general' : 'music']);
-  }
+  await f.start('retry a partial search');
+  await f.push(0, [general], { pending: false, partial: true });
+  await f.tab.evaluate(() => {
+    document.dispatchEvent(new Event('scroll'));
+    document.querySelector('[data-source="youtube"]').click();
+  });
+  assert.deepEqual(await f.visible(), []);
+  await f.push(0, [{ ...music, unavailable: true }, general], { pending: false });
+  assert.equal(await f.available(), 0);
+  await f.push(0, [music, general], { pending: false, done: true });
+  assert.deepEqual(await f.visible(), ['music']);
+});
+
+test('no Music, interrupted streams and Clear keep distinct fallback behaviour', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30_000,
+}, async (t) => {
+  const f = await desktopSearchFixture(t);
+  const general = fixtureVideo('general', 'youtube');
+  await f.start('no Music');
+  await f.push(0, [general]);
+  assert.deepEqual(await f.visible(), []);
+  await f.push(0, [general], { pending: false, done: true });
+  assert.deepEqual(await f.visible(), ['general']);
+  await f.start('interruption');
+  await f.push(1, [general]);
+  await f.tab.evaluate(() => calls[1].resolve());
+  assert.deepEqual(await f.visible(), ['general']);
+  await f.start('cancel pending');
+  await f.push(2, [general]);
+  await f.tab.locator('#clear').click();
+  await f.tab.evaluate(() => calls[2].resolve());
+  assert.deepEqual(await f.visible(), []);
+  await f.start('only disabled Music');
+  await f.push(3, [fixtureVideo('live', 'youtube-music', { unavailable: true }), general],
+    { pending: false, done: true });
+  assert.deepEqual(await f.visible(), ['general']);
 });
 
 test('early results and source labels keep all five locales without changing selection', {
@@ -410,7 +442,17 @@ test('early results and source labels keep all five locales without changing sel
 }, async (t) => {
   const f = await desktopSearchFixture(t);
   await f.start('translated search');
-  await f.push(0, [fixtureVideo('ordinary', 'youtube')]);
+  const ordinary = fixtureVideo('ordinary', 'youtube');
+  const music = fixtureVideo('music', 'youtube-music');
+  await f.push(0, [ordinary]);
+  for (const [locale, messages] of Object.entries(f.localized)) {
+    await f.tab.evaluate(value => setFixtureLocale(value), locale);
+    assert.equal(await f.tab.locator('#status').textContent(), messages['youtubeSearch.searching']);
+    assert.match(messages['youtubeSearch.searching'], /YouTube Music/);
+    assert.deepEqual(await f.visible(), []);
+  }
+  await f.push(0, [music, ordinary], { pending: false });
+  await f.select('youtube');
   for (const [locale, messages] of Object.entries(f.localized)) {
     await f.tab.evaluate(value => setFixtureLocale(value), locale);
     assert.equal(await f.source(), 'youtube');
@@ -419,5 +461,5 @@ test('early results and source labels keep all five locales without changing sel
       messages['youtubeSearch.otherSource'].replace('{count}', '1'));
     assert.equal(await f.tab.locator('#results article:visible > button').textContent(), messages['youtubeSearch.choose']);
   }
-  await f.push(0, [fixtureVideo('ordinary', 'youtube')], { pending: false, done: true });
+  await f.push(0, [music, ordinary], { pending: false, done: true });
 });

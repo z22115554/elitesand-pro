@@ -219,25 +219,17 @@
   let lastYouTubeSearchQuery = '';
   let youtubeSearchUi = { key: '', vars: {}, results: [], hasMore: false };
 
-  // Only desktop live search reveals usable general results ahead of Music.
-  // Give Music priority until the user engages with the shown general results.
-  function createYouTubeSourcePicker(resultsNode, onChange, { showEarlyGeneral = false } = {}) {
+  const isMusicResult = row => row?.source === 'youtube-music';
+  const hasMusicChoice = rows => rows.some(row => isMusicResult(row) && !row.unavailable);
+
+  function createYouTubeSourcePicker(resultsNode, onChange) {
     const controls = document.createElement('div');
     controls.className = 'youtube-search-sources';
     controls.setAttribute('role', 'group');
     const empty = document.createElement('p');
     empty.className = 'youtube-search-status';
     let source = 'youtube-music', chosen = false;
-    let earlyGeneral = false, engagedWithGeneral = false;
     const shownGeneral = new Set();
-    if (showEarlyGeneral) {
-      const keepGeneral = () => { if (earlyGeneral) engagedWithGeneral = true; };
-      for (const event of ['pointerenter', 'pointerdown', 'focusin', 'wheel']) {
-        resultsNode.addEventListener(event, keepGeneral, { passive: true });
-      }
-      document.addEventListener('scroll', keepGeneral, true);
-    }
-    const isMusic = (row) => row.source === 'youtube-music';
     const isGeneral = (row) => (row.source || 'youtube') === 'youtube';
     const inGeneral = (row) => isGeneral(row) || shownGeneral.has(row.videoId);
     const buttons = ['youtube-music', 'youtube'].map(value => {
@@ -248,10 +240,8 @@
         const changed = source !== value;
         source = value;
         chosen = true;
-        earlyGeneral = false;
         onChange(changed);
       });
-      if (showEarlyGeneral && value === 'youtube-music') button.setAttribute('aria-live', 'polite');
       controls.appendChild(button); return button;
     });
     controls.hidden = true; empty.hidden = true;
@@ -259,58 +249,42 @@
     return {
       reset() {
         source = 'youtube-music';
-        chosen = earlyGeneral = engagedWithGeneral = false;
+        chosen = false;
         shownGeneral.clear();
       },
-      keepGeneral() { if (earlyGeneral) engagedWithGeneral = true; },
       get source() { return source; },
-      matches(result) { return source === 'youtube-music' ? isMusic(result) : inGeneral(result); },
+      matches(result) { return source === 'youtube-music' ? isMusicResult(result) : inGeneral(result); },
       update(results, pending, active) {
-        const musicCount = results.filter(isMusic).length;
-        const musicAvailable = showEarlyGeneral && results.some(row => isMusic(row) && !row.unavailable);
+        const musicCount = results.filter(isMusicResult).length;
+        const musicAvailable = hasMusicChoice(results);
+        const waiting = pending && !musicAvailable;
         if (!chosen) {
-          if (earlyGeneral) {
-            // Also check the current pointer and focus: a row may have appeared
-            // under a stationary pointer while the Music response was in flight.
-            if (musicAvailable && !engagedWithGeneral && !resultsNode.matches(':hover')
-              && !resultsNode.contains(document.activeElement)) {
-              source = 'youtube-music';
-              earlyGeneral = false;
-            }
-          } else if (showEarlyGeneral && musicCount === 0 && results.some(row => isGeneral(row) && !row.unavailable)) {
-            source = 'youtube';
-            earlyGeneral = true;
-          } else if (!pending) {
-            source = musicCount ? 'youtube-music' : 'youtube';
-          }
+          source = waiting || musicAvailable || (musicCount && !results.some(isGeneral)) ? 'youtube-music' : 'youtube';
         }
-        if (showEarlyGeneral && source === 'youtube') {
+        if (source === 'youtube') {
           // Server de-duplicates by video ID and may relabel a visible general
           // result as Music. It is still the same choice in the current tab.
           for (const row of results) {
             if (isGeneral(row)) shownGeneral.add(row.videoId);
           }
         }
-        const generalCount = showEarlyGeneral ? results.filter(inGeneral).length : results.length - musicCount;
-        controls.hidden = !active;
+        const generalCount = waiting ? 0 : results.filter(inGeneral).length;
+        controls.hidden = !active || waiting;
         controls.setAttribute('aria-label', t('youtubeSearch.sources'));
         buttons.forEach((button, index) => {
+          button.disabled = waiting;
           const label = t(index === 0 ? 'youtubeSearch.musicSource' : 'youtubeSearch.otherSource', { count: formatNumber(index === 0 ? musicCount : generalCount) });
           if (button.textContent !== label) button.textContent = label;
           button.setAttribute('aria-pressed', String(button.dataset.source === source));
-          if (showEarlyGeneral && index === 0) {
-            button.classList.toggle('has-new-results', earlyGeneral && musicAvailable);
-          }
         });
-        empty.hidden = !active || source !== 'youtube-music' || musicCount > 0;
-        empty.textContent = t(pending ? 'youtubeSearch.musicWaiting' : 'youtubeSearch.musicEmpty');
+        empty.hidden = !active || waiting || source !== 'youtube-music' || musicCount > 0;
+        empty.textContent = t('youtubeSearch.musicEmpty');
       },
     };
   }
   AppShared.createYouTubeSourcePicker = createYouTubeSourcePicker;
   const youtubeSourcePicker = dom.youtubeSearchResults
-    ? createYouTubeSourcePicker(dom.youtubeSearchResults, (sourceChanged) => renderYouTubeSearch(false, sourceChanged),
-      { showEarlyGeneral: true })
+    ? createYouTubeSourcePicker(dom.youtubeSearchResults, (sourceChanged) => renderYouTubeSearch(false, sourceChanged))
     : null;
 
   function setYouTubeMode(mode) {
@@ -483,10 +457,26 @@
       body: JSON.stringify({ ...body, stream: true }),
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]),
     });
+    // Each update is a cumulative snapshot. Keep early YouTube results out
+    // of all three search views until a Music title can be selected. Detailed
+    // metadata can arrive later. Paging is already an explicit user choice.
+    let released = body.more === true || body.offset > 0;
+    let held = null;
     const accept = (data) => {
       if (!response.ok || !data.success) {
         const error = new Error(youtubeSearchErrorMessage(data, response));
         error.code = data.code || 'YOUTUBE_SEARCH_FAILED'; throw error;
+      }
+      if (!released) {
+        const rows = Array.isArray(data.results) ? data.results : [];
+        // A cached partial result may be followed by a fresh Music lookup.
+        const musicEmpty = data.musicPending === false && !data.partial && !rows.some(isMusicResult);
+        if (data.type !== 'done' && !musicEmpty && !hasMusicChoice(rows)) {
+          if (rows.length) held = data;
+          return;
+        }
+        held = null;
+        released = true;
       }
       onResults(data);
     };
@@ -511,6 +501,10 @@
         if (done) { if (buffer.trim()) line(buffer); break; }
       }
       if (!completed) throw new Error(t('youtubeSearch.unavailable', { status: response.status }));
+    } catch (error) {
+      // Keep a usable fallback on a broken stream, never on Clear or a new search.
+      if (!held || controller.signal.aborted || error?.code === 'IMPORT_CANCELLED') throw error;
+      onResults({ ...held, type: 'done', musicPending: false, partial: true });
     } finally { reader.releaseLock(); }
   }
   AppShared.requestYouTubeSearch = requestYouTubeSearch;
@@ -599,7 +593,6 @@
     if (loadingMoreYouTube || (activeSearchRequestId && youtubeSearchUi.nextOffset < searchPageSize)
       || !youtubeSearchUi.hasMore || !lastYouTubeSearchQuery || !youtubeSearchUi.results.length) return;
     loadingMoreYouTube = true;
-    youtubeSourcePicker?.keepGeneral?.();
     const generation = youtubeSearchGeneration;
     const offset = youtubeSearchUi.nextOffset ?? youtubeSearchUi.results.length;
     const requestId = `yt-search-more-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
