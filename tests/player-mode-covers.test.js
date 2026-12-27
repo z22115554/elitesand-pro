@@ -1,12 +1,12 @@
 'use strict';
 
-// 播放模式的真封面（Phase 2 C）：縮圖跟音檔在同一個佇列工作裡抓、存在播放暫存、算進大小上限、
-// 跟音檔一起被清掉；面板只拿得到本機的封面網址。不連網：網路請求換成假的。
+// 播放模式的封面使用本機暫存，和音檔一起計入容量及清除。網路請求使用替身。
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('node:vm');
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-player-covers-'));
 process.env.ELITESAND_DATA_DIR = path.join(ROOT, 'data');
@@ -66,8 +66,8 @@ test('暫存：沒登記的孤兒縮圖（下載到一半關程式）在載入�
   assert.equal(fs.existsSync(path.join(dir, 'vidDDDDDDD4.thumb.jpg')), false);
 });
 
-function makePlayer({ fetchForPlayer }) {
-  const io = { emit() {}, to() { return { emit() {} }; } };
+function makePlayer({ fetchForPlayer, fetchPlayerThumbnailAsset, emit = () => {} }) {
+  const io = { emit, to() { return { emit }; } };
   const ctx = { playState: { isPlaying: false, playlist: [], twitchRequestSettings: TwitchRequestSettings.getDefaults() }, trackOffsets: new Map(), manualLyricsCache: new Map(), persistState() {}, broadcastState() {}, emitSetlist() {} };
   const library = new Map([['lib1', { id: 'lib1', title: '庫裡的歌', filename: 'x.mp3', cover: '/api/cover/abc.jpg' }], ['lib2', { id: 'lib2', title: '遠端封面', filename: 'y.mp3', cover: 'https://i.ytimg.com/vi/zzz/hqdefault.jpg' }]]);
   return createPlayerMode({
@@ -75,6 +75,7 @@ function makePlayer({ fetchForPlayer }) {
     libraryStore: { getEntry: (id) => library.get(id) || null, getLibrary: () => [], audioExists: () => false, deriveYouTubeVideoId: () => '' },
     getAudioProcessor: () => ({
       fetchForPlayer,
+      fetchPlayerThumbnailAsset,
       getPlaylistDetails: async () => ({ title: '清單', entries: [{ id: 'vidEEEEEEE5', title: 'a', channel: 'b' }, { id: 'vidFFFFFFF6', title: 'c', channel: 'd' }] }),
     }),
     getLyricsEngine: () => ({ parseByType: () => [] }),
@@ -177,4 +178,182 @@ test('縮圖跟音檔在同一個佇列工作裡：fetchForPlayer 等音檔完�
     AudioProcessor._processYouTube = originalProcess;
     globalThis.fetch = originalFetch;
   }
+});
+
+const turn = () => new Promise(resolve => setImmediate(resolve));
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+test('播放模式在同一張縮圖未返回時即允許起播並釋放匯入佇列', async (t) => {
+  const AudioProcessor = require('../server/services/audio-processor');
+  const id = 'vidSlowArt1';
+  const key = 'yt:' + id;
+  const audio = deferred(), fetchStarted = deferred(), picture = deferred(), published = deferred();
+  const events = [];
+  let downloads = 0, requests = 0;
+  t.mock.method(AudioProcessor, '_processYouTube', async (_url, options) => {
+    downloads++;
+    await audio.promise;
+    fs.mkdirSync(options.playerCacheDir, { recursive: true });
+    return writeTrack(options.playerCacheDir, id, { thumb: false });
+  });
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++;
+    fetchStarted.resolve();
+    await picture.promise;
+    return { ok: true, headers: { get: () => null }, arrayBuffer: async () => JPEG };
+  });
+  const player = makePlayer({
+    fetchForPlayer: AudioProcessor.fetchForPlayer.bind(AudioProcessor),
+    fetchPlayerThumbnailAsset: AudioProcessor.fetchPlayerThumbnailAsset.bind(AudioProcessor),
+    emit(event, payload) {
+      events.push(event);
+      if (event === 'player:cover:update') published.resolve(payload);
+    },
+  });
+  player.setMode('player');
+  player.setAutoplay(false);
+  player.playItems([{ key }], key);
+  let settled = false;
+  const completed = Promise.all([player.fetchToCache(key), player.fetchToCache(key)]).then(() => { settled = true; });
+  try {
+    audio.resolve();
+    await fetchStarted.promise;
+    await turn();
+    assert.equal(settled, true);
+    assert.equal(downloads, 1);
+    assert.equal(requests, 1);
+    const audioPath = player.audioPathFor(key);
+    assert.ok(audioPath);
+    assert.equal(player.coverPathFor(key), null);
+    assert.equal(player.start(key, 'fixture-panel').ok, true);
+    assert.equal(player.isPlaying(), true);
+
+    let jobsStarted = 0;
+    const probes = [1, 2].map(() => AudioProcessor._runQueuedForTest(() => { jobsStarted++; }, 'interactive'));
+    await turn();
+    assert.equal(jobsStarted, 2);
+    await Promise.all(probes);
+
+    const nowCount = events.filter(event => event === 'player:now').length;
+    picture.resolve();
+    const update = await published.promise;
+    assert.equal(update.key, key);
+    assert.match(update.cover, /\/api\/player\/cover\//);
+    assert.equal(update.cache.bytes, 4000 + JPEG.length);
+    assert.equal(path.basename(player.coverPathFor(key)), id + '.thumb.jpg');
+    assert.equal(events.filter(event => event === 'player:now').length, nowCount);
+    assert.equal(player.audioPathFor(key), audioPath);
+    assert.equal(player.isPlaying(), true);
+  } finally {
+    audio.resolve();
+    picture.resolve();
+    await Promise.allSettled([completed]);
+    player.setMode('live');
+  }
+});
+
+test('清除暫存會取消正在抓的封面，也會撤下還沒開始的封面請求', async () => {
+  const dir = freshDir('cleared');
+  const cache = createPlayerCache({ dir });
+  const first = cache.add('vidClear001', writeTrack(dir, 'vidClear001', { thumb: false }));
+  const queued = cache.add('vidClear002', writeTrack(dir, 'vidClear002', { thumb: false }));
+  const started = deferred(), asset = deferred();
+  const finished = [];
+  let signal, queuedRequests = 0;
+  cache.queueThumbnail(first, (value) => {
+    signal = value;
+    started.resolve();
+    return asset.promise;
+  }, () => finished.push(first.videoId));
+  cache.queueThumbnail(queued, () => { queuedRequests++; }, () => finished.push(queued.videoId));
+  await started.promise;
+  assert.deepEqual(cache.clear(), [first.videoId, queued.videoId]);
+  assert.equal(signal.aborted, true);
+  asset.resolve({ filename: first.videoId + '.thumb.jpg', buffer: JPEG });
+  await turn();
+  assert.equal(queuedRequests, 0);
+  assert.deepEqual(finished, []);
+  assert.equal(fs.existsSync(path.join(dir, first.videoId + '.thumb.jpg')), false);
+});
+
+test('替換同影片暫存時，舊封面完成也不會污染新項目', async () => {
+  const dir = freshDir('replaced');
+  const cache = createPlayerCache({ dir });
+  const id = 'vidReplace1';
+  const filename = id + '.thumb.jpg';
+  const old = cache.add(id, writeTrack(dir, id, { thumb: false }));
+  const oldStarted = deferred(), oldAsset = deferred(), newStarted = deferred(), newAsset = deferred(), stored = deferred();
+  let oldSignal;
+  const events = [];
+  cache.queueThumbnail(old, (signal) => { oldSignal = signal; oldStarted.resolve(); return oldAsset.promise; }, () => events.push('old'));
+  await oldStarted.promise;
+  const replacement = cache.add(id, writeTrack(dir, id, { thumb: false }));
+  cache.queueThumbnail(replacement, () => { newStarted.resolve(); return newAsset.promise; }, () => { events.push('new'); stored.resolve(); });
+  assert.equal(oldSignal.aborted, true);
+  oldAsset.resolve({ filename, buffer: JPEG });
+  await newStarted.promise;
+  assert.equal(fs.existsSync(path.join(dir, filename)), false);
+  const fresh = Buffer.concat([JPEG, Buffer.from([29])]);
+  newAsset.resolve({ filename, buffer: fresh });
+  await stored.promise;
+  assert.deepEqual(events, ['new']);
+  assert.equal(cache.get(id), replacement);
+  assert.deepEqual(fs.readFileSync(cache.thumbPath(id)), fresh);
+});
+
+test('縮圖晚到時剩餘容量不足，保留音檔並略過縮圖', async () => {
+  const dir = freshDir('cap');
+  const cache = createPlayerCache({ dir, capBytes: 8000 });
+  const id = 'vidCapArt01';
+  const entry = cache.add(id, writeTrack(dir, id, { thumb: false }));
+  const started = deferred(), asset = deferred();
+  let notified = false;
+  cache.queueThumbnail(entry, () => { started.resolve(); return asset.promise; }, () => { notified = true; });
+  await started.promise;
+  cache.setCap(5000);
+  asset.resolve({ filename: id + '.thumb.jpg', buffer: JPEG });
+  await turn();
+  assert.equal(notified, false);
+  assert.equal(cache.thumbPath(id), null);
+  assert.equal(cache.usage().bytes, 4000);
+  assert.ok(fs.existsSync(cache.filePath(id)));
+});
+
+test('縮圖事件只更新所屬曲目的封面，換歌後不重開音訊或更新歌詞預覽', () => {
+  const file = fs.readFileSync(path.join(__dirname, '..', 'public/js/player-mode.js'), 'utf8');
+  const start = file.indexOf("  SocketClient.on('player:cover:update',");
+  const end = file.indexOf("  SocketClient.on('player:state',", start);
+  assert.ok(end > start && start >= 0);
+  const first = { key: 'yt:first' };
+  const next = { key: 'yt:next', parsedLyrics: [{ text: '目前這首' }] };
+  const updates = [];
+  let receive;
+  const context = {
+    state: { queue: { items: [first, next], currentKey: next.key }, playlists: [{ id: 'playlist' }] },
+    known: new Map([[first.key, first], [next.key, next]]), now: next, mode: 'player',
+    Motion: { sameOrigin: url => url.startsWith('/') },
+    SocketClient: { on(_event, listener) { receive = listener; } },
+    updatePlaylistCovers() { updates.push('sources'); },
+    renderCacheUsage() { updates.push('usage'); },
+    renderNowCover() { updates.push('now'); },
+    renderList() { assert.fail('cover does not rebuild the song list'); },
+    renderOutput() { assert.fail('cover does not affect playback output'); },
+    renderPreview() { assert.fail('cover does not rebuild lyrics'); },
+    reconcile() { assert.fail('cover does not take transport actions'); },
+  };
+  vm.runInNewContext(file.slice(start, end), context);
+  receive({ key: first.key, cover: '/old.jpg', playlistCovers: [['playlist', '/old.jpg']], cache: { bytes: 4000 } });
+  assert.equal(context.known.get(first.key).cover, '/old.jpg');
+  assert.equal(context.state.playlists[0].cover, '/old.jpg');
+  assert.equal(context.now, next);
+  assert.deepEqual(updates, ['sources', 'usage']);
+  receive({ key: next.key, cover: '/current.jpg', playlistCovers: [], cache: { bytes: 5000 } });
+  assert.equal(context.now.cover, '/current.jpg');
+  assert.equal(context.state.queue.currentKey, next.key);
+  assert.equal(context.now.parsedLyrics, next.parsedLyrics);
+  assert.equal(updates.at(-1), 'now');
 });

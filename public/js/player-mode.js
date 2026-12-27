@@ -411,6 +411,29 @@
     reconcile();
   }
 
+  SocketClient.on('player:cover:update', ({ key, cover, playlistCovers, cache }) => {
+    if (!state || !cover || !Motion.sameOrigin(cover)) return;
+    const withCover = (item) => item.key === key ? { ...item, cover } : item;
+    if (known.has(key)) known.set(key, withCover(known.get(key)));
+    state.queue.items = state.queue.items.map(withCover);
+    const sourceCovers = new Map(playlistCovers);
+    const changed = new Map();
+    state.playlists = state.playlists.map(playlist => {
+      const cover = sourceCovers.get(playlist.id);
+      if (!sourceCovers.has(playlist.id) || (playlist.cover || null) === cover) return playlist;
+      changed.set(playlist.id, cover);
+      return { ...playlist, cover };
+    });
+    state.cache = cache;
+    const current = now?.key === key && state.queue.currentKey === key;
+    if (current) now = withCover(now);
+    if (mode === 'player') {
+      updatePlaylistCovers(changed);
+      renderCacheUsage();
+      if (current) renderNowCover();
+    }
+  });
+
   SocketClient.on('player:state', (next) => {
     // 順序或循環切換不含新歌詞。重建整首會讓目前唱字縮回去再進場一次。
     const sameTrack = now?.key && now.key === state?.queue.currentKey && now.key === next.queue.currentKey;
@@ -492,6 +515,20 @@
     art.append(img);
   }
 
+  function updatePlaylistCovers(changed) {
+    if (!changed.size) return;
+    for (const art of els.playlists.querySelectorAll('[data-cover-playlist-id]')) {
+      if (!changed.has(art.dataset.coverPlaylistId)) continue;
+      art.querySelector('.pm-src-img')?.remove();
+      addSourceCover(art, changed.get(art.dataset.coverPlaylistId));
+    }
+  }
+
+  function renderCacheUsage() {
+    const usage = state.cache || { bytes: 0, capBytes: 0 };
+    els.cacheUsage.textContent = t('playerMode.cache.usage', { used: fmtBytes(usage.bytes || 0), cap: fmtBytes(usage.capBytes || 0) });
+  }
+
   function renderSources() {
     if (!state) return;
     els.queueCount.textContent = state.queue.items.length ? String(state.queue.items.length) : '';
@@ -519,6 +556,7 @@
       const open = el('button', 'pm-src-open');
       open.type = 'button';
       const art = el('span', `pm-src-art pm-src-art--${index % 6}`);
+      art.dataset.coverPlaylistId = playlist.id;
       art.setAttribute('aria-hidden', 'true');
       // 第一首已經在暫存裡的歌的封面（本機路由；伺服器只給本機的）。沒有就是漸層底色。
       addSourceCover(art, playlist.cover);
@@ -537,8 +575,7 @@
       button.classList.toggle('is-active', button.dataset.pmView === view.kind);
     });
     renderAccount();
-    const usage = state.cache || { bytes: 0, capBytes: 0 };
-    els.cacheUsage.textContent = t('playerMode.cache.usage', { used: fmtBytes(usage.bytes || 0), cap: fmtBytes(usage.capBytes || 0) });
+    renderCacheUsage();
   }
 
   screen.querySelectorAll('[data-pm-view]').forEach((button) => {
@@ -1217,21 +1254,25 @@
   }
 
   let shownTrackKey;
+  function renderNowCover() {
+    // 只用本機的封面（播放暫存裡的縮圖）；不是同源的網址一律不載入，用穩定的底色。
+    const coverUrl = now?.cover && Motion.sameOrigin(now.cover) ? now.cover : '';
+    Motion.swapCover(els.art, coverUrl);
+    [els.barArt, els.fullArt].forEach((art) => { if (art) Motion.swapCover(art, coverUrl); });
+    const trackKey = now ? `${now.key}|${now.cover || ''}` : null;
+    if (trackKey !== shownTrackKey) { shownTrackKey = trackKey; ambient.setTrack(now); }
+  }
+
   function renderNow() {
     const has = !!now;
     screen.classList.toggle('pm-has-now', has);
     Motion.swapText(els.title, has ? now.title : t('playerMode.now.none'));
     Motion.swapText(els.artist, has ? (now.artist || '') : t('playerMode.empty.hint'));
-    // 只用本機的封面（播放暫存裡的縮圖）；不是同源的網址一律不載入，用穩定的底色。
-    const coverUrl = has && now.cover && Motion.sameOrigin(now.cover) ? now.cover : '';
-    Motion.swapCover(els.art, coverUrl);
-    [els.barArt, els.fullArt].forEach((art) => { if (art) Motion.swapCover(art, coverUrl); });
+    renderNowCover();
     if (els.barTitle) els.barTitle.textContent = has ? now.title : t('playerMode.now.none');
     if (els.barArtist) els.barArtist.textContent = has ? (now.artist || '') : '';
     if (els.fullTitle) els.fullTitle.textContent = has ? now.title : t('playerMode.now.none');
     if (els.fullArtist) els.fullArtist.textContent = has ? (now.artist || '') : '';
-    const trackKey = has ? `${now.key}|${now.cover || ''}` : null;
-    if (trackKey !== shownTrackKey) { shownTrackKey = trackKey; ambient.setTrack(has ? now : null); }
     els.nowAdd.hidden = !(has && now.key.startsWith('yt:') && now.ready);
     renderNowState();
     renderTransport();

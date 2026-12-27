@@ -1321,18 +1321,22 @@ function createPlayerMode({
     if (cache.has(item.videoId)) return { ok: true, cached: true, item: publicItem(item) };
     // 先匿名下載；匿名因為「需要登入」失敗、又登入著，才用帳號重試一次（player-mode-sources.js）。
     const processor = getAudioProcessor();
+    const deferThumbnail = typeof processor.fetchPlayerThumbnailAsset === 'function';
     const track = await sources.anonymousFirst(
       (cookieArgs) => processor.fetchForPlayer(item.url, {
         requestId,
         cacheDir,
+        deferThumbnail,
         // 清單上的歌名歌手：拿來先搜歌詞，跟 yt-dlp 取資訊同時跑（對不上會自己重搜）。
         ...(item.artist && item.title ? { lyricsHint: { artist: item.artist, title: item.title, duration: item.duration || 0 } } : {}),
         ...(cookieArgs.length ? { cookieArgs } : {}),
       }),
       { needsAccount: (error) => typeof processor.isYouTubeAuthRequiredError === 'function' && processor.isYouTubeAuthRequiredError(error) },
     );
-    const added = cache.add(item.videoId, track);
-    if (track.lateDetails) attachLateDetails(added, track.lateDetails);
+    // 同影片的進行中下載共用結果，先回來的請求已登記時沿用同一筆暫存。
+    const existing = cache.get(item.videoId);
+    const added = existing || cache.add(item.videoId, track);
+    if (!existing && track.lateDetails) attachLateDetails(added, track.lateDetails);
     const meta = added.meta;
     queue.updateItem(item.key, {
       title: meta.title || item.title,
@@ -1342,6 +1346,16 @@ function createPlayerMode({
       ...(meta.channel ? { channel: meta.channel } : {}),
     });
     cache.evict({ protect: protectedVideoIds() });
+    if (!existing && deferThumbnail) {
+      cache.queueThumbnail(added, (signal) => processor.fetchPlayerThumbnailAsset(item.videoId, signal), () => {
+        toControl('player:cover:update', {
+          key: item.key,
+          cover: localCoverUrl(item),
+          playlistCovers: playlists.map(playlist => [playlist.id, playlistCover(playlist)]),
+          cache: cache.usage(),
+        });
+      });
+    }
     scheduleSave();
     // 下載後才知道頻道與完整標題：再檢查一次黑名單。
     const latest = queue.items().find((it) => it.key === key) || item;

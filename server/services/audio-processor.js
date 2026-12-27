@@ -405,8 +405,8 @@ function sniffImageType(buffer) {
   return null;
 }
 
-async function fetchPlayerThumbnail(videoId, cacheDir, signal = null, { fetchImpl = globalThis.fetch } = {}) {
-  if (!/^[A-Za-z0-9_-]{6,20}$/.test(String(videoId || '')) || !cacheDir || typeof fetchImpl !== 'function') return null;
+async function fetchPlayerThumbnailAsset(videoId, signal = null, { fetchImpl = globalThis.fetch } = {}) {
+  if (!/^[A-Za-z0-9_-]{6,20}$/.test(String(videoId || '')) || typeof fetchImpl !== 'function') return null;
   if (signal?.aborted) return null;
   const controller = new AbortController();
   const onAbort = () => controller.abort();
@@ -418,18 +418,27 @@ async function fetchPlayerThumbnail(videoId, cacheDir, signal = null, { fetchImp
     const declared = Number(response.headers?.get?.('content-length'));
     if (Number.isFinite(declared) && declared > PLAYER_THUMBNAIL_MAX_BYTES) return null;
     const buffer = Buffer.from(await response.arrayBuffer());
-    if (!buffer.length || buffer.length > PLAYER_THUMBNAIL_MAX_BYTES) return null;
+    if (controller.signal.aborted || !buffer.length || buffer.length > PLAYER_THUMBNAIL_MAX_BYTES) return null;
     const type = sniffImageType(buffer);
-    if (!type) return null;
-    const filename = `${videoId}.thumb.${type}`;
-    fs.mkdirSync(cacheDir, { recursive: true });
-    fs.writeFileSync(path.join(cacheDir, filename), buffer);
-    return filename;
+    return type ? { filename: `${videoId}.thumb.${type}`, buffer } : null;
   } catch (_) {
     return null;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener?.('abort', onAbort);
+  }
+}
+
+async function fetchPlayerThumbnail(videoId, cacheDir, signal, options) {
+  if (!cacheDir) return null;
+  const asset = await fetchPlayerThumbnailAsset(videoId, signal, options);
+  if (!asset || signal?.aborted) return null;
+  try {
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, asset.filename), asset.buffer);
+    return asset.filename;
+  } catch (_) {
+    return null;
   }
 }
 
@@ -702,6 +711,7 @@ class AudioProcessor {
   static _ytdlpRuntimeArgsForTest(caps = { jsRuntimes: true, remoteComponents: true }) { return ytdlpCaps.commonArgs(caps); }
   static normalizeCookieBrowser(value) { return normalizeCookieBrowser(value); }
   static fetchPlayerThumbnail(videoId, cacheDir, signal, options) { return fetchPlayerThumbnail(videoId, cacheDir, signal, options); }
+  static fetchPlayerThumbnailAsset(videoId, signal, options) { return fetchPlayerThumbnailAsset(videoId, signal, options); }
   /** 這個下載錯誤是不是「要登入才看得到」（播放模式用來決定要不要用登入的帳號重試一次）。 */
   static isYouTubeAuthRequiredError(error) { return isYouTubeAuthRequiredError(error); }
   static _isPlaylistAccountNeededErrorForTest(error) { return isPlaylistAccountNeededError(error); }
@@ -854,9 +864,13 @@ class AudioProcessor {
       deferLyrics: true,
       ...(options.lyricsHint ? { lyricsHint: options.lyricsHint } : {}),
     };
-    // 封面縮圖也在同一個佇列工作裡、音檔之後才抓（不另開同時進行的下載）；抓不到不影響這首。
     const promise = runQueued(async () => {
       const track = await this._processYouTube(url, runOptions);
+      // 播放模式先取得音檔，封面交由暫存項目排隊處理。
+      if (options.deferThumbnail === true) {
+        throwIfCancelled(runOptions.signal);
+        return track;
+      }
       const thumbnailFile = await fetchPlayerThumbnail(videoId, options.cacheDir, runOptions.signal);
       return thumbnailFile ? { ...track, thumbnailFile } : track;
     }, runOptions.priority, runOptions.signal);

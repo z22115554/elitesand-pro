@@ -53,6 +53,8 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
   if (!dir) throw new Error('player cache 需要 dir');
   const entries = new Map();
   const lyricLevels = new WeakMap(); // entries evicted/reloaded also release their cached labels.
+  const thumbnailQueue = new Map();
+  let activeThumbnail = null;
   let cap = Number.isFinite(capBytes) && capBytes > 0 ? capBytes : DEFAULT_CAP_BYTES;
   let store = null;
 
@@ -94,6 +96,11 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     return true;
   }
 
+  function discardThumbnail(entry) {
+    thumbnailQueue.delete(entry);
+    if (activeThumbnail?.entry === entry) activeThumbnail.controller.abort();
+  }
+
   function removeFiles(videoId, entry, { requireAudioRemoval = false } = {}) {
     const audio = entry ? audioPath(entry) : null;
     if (audio && !unlink(audio) && requireAudioRemoval) return false;
@@ -104,6 +111,7 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
   }
 
   function load() {
+    for (const entry of entries.values()) discardThumbnail(entry);
     entries.clear();
     const disk = diskStore();
     const saved = disk.load() || {};
@@ -154,7 +162,10 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     const filename = path.basename(track.filename);
     const bytes = fs.statSync(path.join(dir, filename)).size;
     const previous = entries.get(videoId);
-    if (previous && previous.filename !== filename) removeFiles(videoId, previous);
+    if (previous) {
+      discardThumbnail(previous);
+      if (previous.filename !== filename) removeFiles(videoId, previous);
+    }
     const lyrics = {
       lyrics: typeof track.lyrics === 'string' ? track.lyrics : null,
       lyricsType: track.lyricsType || null,
@@ -162,7 +173,7 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
       lyricsSource: track.lyricsSource || null,
     };
     fs.writeFileSync(lyricsPath(videoId), JSON.stringify(lyrics));
-    // 封面縮圖（fetchForPlayer 在同一個佇列工作裡抓好放在暫存資料夾）：只收這首自己的、大小合理的。
+    // 兼容已隨音檔交付的封面：只收這首自己的、大小合理的。
     let thumb = null;
     let thumbBytes = 0;
     const thumbName = typeof track.thumbnailFile === 'string' ? path.basename(track.thumbnailFile) : '';
@@ -191,6 +202,60 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     entries.set(videoId, entry);
     save();
     return entry;
+  }
+
+  function storeThumbnail(entry, asset) {
+    if (entries.get(entry.videoId) !== entry || entry.thumb || !asset) return false;
+    const { filename, buffer } = asset;
+    if (typeof filename !== 'string' || THUMB_FILE_RE.exec(filename)?.[1] !== entry.videoId || !Buffer.isBuffer(buffer)
+      || !buffer.length || buffer.length > MAX_THUMB_BYTES || totalBytes() + buffer.length > cap) return false;
+
+    const file = path.join(dir, filename);
+    let created = false;
+    try {
+      const audio = fs.statSync(audioPath(entry));
+      if (!audio.isFile() || audio.size !== entry.bytes) return false;
+      const fd = fs.openSync(file, 'wx');
+      created = true;
+      try { fs.writeFileSync(fd, buffer); } finally { fs.closeSync(fd); }
+    } catch (_) {
+      if (created) unlink(file, '播放暫存封面');
+      return false;
+    }
+    entry.thumb = filename;
+    entry.thumbBytes = buffer.length;
+    if (save()) return true;
+    delete entry.thumb;
+    delete entry.thumbBytes;
+    unlink(file, '播放暫存封面');
+    return false;
+  }
+
+  // 音檔交付後才排縮圖，一次只抓一張。未驗明暫存項目還在之前，縮圖不落地。
+  async function drainThumbnails() {
+    if (activeThumbnail || !thumbnailQueue.size) return;
+    const [entry, { loadAsset, onReady }] = thumbnailQueue.entries().next().value;
+    thumbnailQueue.delete(entry);
+    const controller = new AbortController();
+    activeThumbnail = { entry, controller };
+    try {
+      await Promise.resolve();
+      if (controller.signal.aborted || totalBytes() >= cap) return;
+      const asset = await loadAsset(controller.signal);
+      if (!controller.signal.aborted && storeThumbnail(entry, asset)) onReady();
+    } catch (_) {
+      // 封面失敗仍可播放。
+    } finally {
+      activeThumbnail = null;
+      void drainThumbnails();
+    }
+  }
+
+  function queueThumbnail(entry, loadAsset, onReady) {
+    if (entries.get(entry.videoId) !== entry || entry.thumb || activeThumbnail?.entry === entry
+      || thumbnailQueue.has(entry) || totalBytes() >= cap) return;
+    thumbnailQueue.set(entry, { loadAsset, onReady });
+    void drainThumbnails();
   }
 
   /**
@@ -268,6 +333,7 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
   function remove(videoId, options) {
     const entry = entries.get(videoId);
     if (!entry || !removeFiles(videoId, entry, options)) return false;
+    discardThumbnail(entry);
     entries.delete(videoId);
     return true;
   }
@@ -295,6 +361,7 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     const removed = [];
     for (const [videoId, entry] of entries) {
       if (protect.has(videoId)) continue;
+      discardThumbnail(entry);
       // 音檔最後刪，避免只剩清除按鈕無法再找到的孤兒；能清的其他首繼續清。
       const thumb = thumbFile(entry);
       if (thumb && !unlink(thumb, '播放暫存封面')) { onError?.(); continue; }
@@ -325,6 +392,7 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
     get: (videoId) => entries.get(videoId) || null,
     filePath: (videoId) => (entries.has(videoId) ? audioPath(entries.get(videoId)) : null),
     thumbPath: (videoId) => thumbFile(entries.get(videoId)),
+    queueThumbnail,
     applyDetails,
     readLyrics,
     readLyricLevel,
