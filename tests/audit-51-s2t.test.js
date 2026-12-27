@@ -91,15 +91,21 @@ test('#66 歌曲庫搜尋：全形半形、簡體繁體都要找得到（告白�
   const path = require('path');
   const OpenCC = require('opencc-js');
   const src = fs.readFileSync(path.join(__dirname, '../public/js/media-library.js'), 'utf8');
-  const body = src.slice(src.indexOf('  function applyView() {'), src.indexOf('    renderFilterCounts(view);'));
-  const conv = OpenCC.Converter({ from: 'cn', to: 'tw' });
-  const AppShared = { lyricS2T: { ready: () => true, fold: (t) => conv(t), ensure: async () => conv } };
+  const body = src.slice(src.indexOf('  function foldLibrarySearch('), src.indexOf('  function scheduleSearchView('));
+  const dictionary = { fold: OpenCC.Converter({ from: 'cn', to: 'tw' }) };
   const cache = [{ title: '告白氣球', artist: '周杰倫' }, { title: '夜に駆ける', artist: 'YOASOBI' }, { title: '晴天', artist: '周杰倫' }];
-  const run = (query) => new Function('window', 'AppShared', 'cache', 'searchQuery', 'foldedSearchText',
-    `${body.replace('  function applyView() {', '')}\nreturn view.map((it) => it.title);`)({ AppShared }, AppShared, cache, query, new WeakMap());
-  assert.deepEqual(run('告白气球'), ['告白氣球']);
-  assert.deepEqual(run('ＹＯＡＳＯＢＩ'), ['夜に駆ける']);
-  assert.deepEqual(run('周杰伦'), ['告白氣球', '晴天']);
+  const run = new Function('foldedSearchText', 'cache', body
+    + 'return (query, dictionary) => searchLibrary(cache, foldLibrarySearch(query, dictionary), dictionary).map(item => item.title);')
+    (new WeakMap(), cache);
+  assert.deepEqual(run('告白气球', null), []);
+  assert.deepEqual(run('告白气球', dictionary), ['告白氣球']);
+  assert.deepEqual(run('ＹＯＡＳＯＢＩ', dictionary), ['夜に駆ける']);
+  assert.deepEqual(run('周杰伦', dictionary), ['告白氣球', '晴天']);
+  cache[0].title = '新的樂章';
+  cache[0].artist = '測試樂手';
+  assert.deepEqual(run('告白气球', dictionary), []);
+  assert.deepEqual(run('周杰伦', dictionary), ['晴天']);
+  assert.deepEqual(run('测试乐手', dictionary), ['新的樂章']);
 });
 
 test('#71 翻唱找原唱：三個來源一繁兩簡（周杰倫／周杰伦／周杰伦）要算同一個人，名字用繁體', async () => {

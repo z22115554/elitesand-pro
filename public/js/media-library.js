@@ -48,8 +48,14 @@
   }
 
   let searchQuery = '';
+  let searchViewRaf = 0;
+  let dictionaryRequested = false;
   const foldedSearchText = new WeakMap();
   let sortBy = 'plays';
+  let libraryCollator;
+  let sortedFor;
+  let sortedLibrary = null;
+  let reorderableView = false;
   // 歌曲庫篩選（2026-09-27 改版 P4）：all／no-lyrics／backing／no-backing
   let filterMode = 'all';
   const selectedIds = new Set(); // 多選批次：媒體庫 id（字串）
@@ -75,13 +81,23 @@
   const VIEW_MODE_KEY = 'elite-library-view-mode';
   let viewMode = 'grid';
   try { if (localStorage.getItem(VIEW_MODE_KEY) === 'list') viewMode = 'list'; } catch (_) { /* 靜默 */ }
-  let gridCols = 1;
+  let gridCols = 0;
   function layoutMetrics() {
-    if (viewMode !== 'grid') return { cols: 1, step: VIRTUAL_ROW_STEP, gap: VIRTUAL_ROW_GAP };
-    const width = listEl.clientWidth || 0;
-    gridCols = Math.max(1, Math.floor((width + GRID_GAP) / (GRID_MIN_CARD + GRID_GAP)));
-    listEl.style.setProperty('--lib-grid-cols', String(gridCols));
-    return { cols: gridCols, step: GRID_CARD_HEIGHT + GRID_GAP, gap: GRID_GAP };
+    if (viewMode === 'grid') {
+      const width = listEl.clientWidth || 0;
+      const cols = Math.max(1, Math.floor((width + GRID_GAP) / (GRID_MIN_CARD + GRID_GAP)));
+      if (gridCols !== cols) {
+        gridCols = cols;
+        listEl.style.setProperty('--lib-grid-cols', String(cols));
+      }
+    }
+    return currentLayoutMetrics();
+  }
+
+  function currentLayoutMetrics() {
+    return viewMode === 'grid'
+      ? { cols: gridCols, step: GRID_CARD_HEIGHT + GRID_GAP, gap: GRID_GAP }
+      : { cols: 1, step: VIRTUAL_ROW_STEP, gap: VIRTUAL_ROW_GAP };
   }
 
   let virtualStart = 0;
@@ -104,14 +120,23 @@
   // 收到伺服器清單→存快取後套用目前的搜尋/排序再渲染
   function render(list) {
     cache = Array.isArray(list) ? list : [];
+    sortedLibrary = null;
+    if (selectedIds.size) {
+      const known = new Set(cache.map((item) => String(item.id)));
+      for (const id of selectedIds) {
+        if (!known.has(id)) selectedIds.delete(id);
+      }
+    }
     applyView();
   }
 
   function sortView(arr) {
     const byPlays = (a, b) => (b.playCount || 0) - (a.playCount || 0) || (b.lastPlayed || 0) - (a.lastPlayed || 0);
     if (sortBy === 'recent') return arr.sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
-    if (sortBy === 'title') return arr.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh-Hant'));
-    if (sortBy === 'artist') return arr.sort((a, b) => String(a.artist || '').localeCompare(String(b.artist || ''), 'zh-Hant'));
+    if (sortBy === 'title' || sortBy === 'artist') {
+      libraryCollator ||= new Intl.Collator('zh-Hant');
+      return arr.sort((a, b) => libraryCollator.compare(a[sortBy] || '', b[sortBy] || ''));
+    }
     return arr.sort(byPlays);
   }
 
@@ -231,7 +256,7 @@
     return row;
   }
 
-  function renderVirtualWindow(force = false) {
+  function renderVirtualWindow(force = false, previousView = null) {
     if (!viewCache.length) {
       virtualStart = 0;
       virtualEnd = 0;
@@ -252,25 +277,54 @@
     if (!force && withinCurrentWindow) return;
     if (!force && range.start === virtualStart && range.end === virtualEnd) return;
 
+    const previousStart = virtualStart;
+    const reusable = new Map();
+    if (!force || previousView) {
+      const prior = previousView || viewCache;
+      let index = previousStart;
+      for (const row of listEl.children) {
+        if (!row.classList.contains('lib-row')) continue;
+        // NEW 標記跟著目前第一張，兩個視窗交界的首列重新畫。
+        if (index !== previousStart) reusable.set(prior[index], row);
+        index++;
+      }
+    }
+
     virtualStart = range.start;
     virtualEnd = range.end;
-    pausePreviewPanels();
+    const reuseRows = reusable.size > 0;
+    if (reuseRows) closePreviewPanels();
+    else pausePreviewPanels();
 
     // 先量版面、在離線的 fragment 組好整批卡片，最後一次換上。
     // 舊寫法先清空 listEl 再量寬度 → 瀏覽器被迫排版一個空清單，捲動位置被夾回頂端：
     // 在第五排按「做伴奏」或伴奏做完時整頁彈回最上面（2026-09-28 使用者回報）。
-    const metrics = layoutMetrics();
+    const metrics = currentLayoutMetrics();
     const scroller = scrollParent(listEl);
     const keepTop = scroller ? scroller.scrollTop : 0;
     const nodes = [];
     const topSpacer = virtualSpacer(Math.ceil(virtualStart / metrics.cols), metrics);
     if (topSpacer) nodes.push(topSpacer);
     for (let i = virtualStart; i < virtualEnd; i += 1) {
-      nodes.push(renderLibraryRow(viewCache[i], i === virtualStart));
+      const item = viewCache[i];
+      const first = i === virtualStart;
+      const retained = !first && reusable.get(item);
+      if (retained) reusable.delete(item); // 同首若出現多次，每列仍有自己的 DOM。
+      nodes.push(retained || renderLibraryRow(item, first));
     }
     const bottomSpacer = virtualSpacer(Math.ceil(viewCache.length / metrics.cols) - Math.ceil(virtualEnd / metrics.cols), metrics);
     if (bottomSpacer) nodes.push(bottomSpacer);
-    if (typeof listEl.replaceChildren === 'function') {
+    if (reuseRows && typeof listEl.insertBefore === 'function') {
+      const retained = new Set(nodes);
+      for (const child of Array.from(listEl.children)) {
+        if (!retained.has(child)) child.remove();
+      }
+      let cursor = listEl.firstElementChild;
+      for (const node of nodes) {
+        if (node === cursor) cursor = cursor.nextElementSibling;
+        else listEl.insertBefore(node, cursor);
+      }
+    } else if (typeof listEl.replaceChildren === 'function') {
       listEl.replaceChildren(...nodes);
     } else {
       listEl.innerHTML = '';
@@ -327,20 +381,28 @@
 
   function renderFilterCounts(base) {
     const filterRoot = document.getElementById('lib-filter');
-    if (filterRoot && filterRoot.querySelectorAll) filterRoot.querySelectorAll('[data-count]').forEach((el) => {
-      const fn = FILTERS[el.dataset.count];
-      el.textContent = fn ? String(base.filter(fn).length) : '';
-    });
+    if (filterRoot) {
+      const counts = { all: base.length, 'no-lyrics': 0, 'line-lyrics': 0, backing: 0, 'no-backing': 0, 'missing-audio': 0 };
+      for (const item of base) {
+        if (FILTERS['no-lyrics'](item)) counts['no-lyrics']++;
+        if (FILTERS['line-lyrics'](item)) counts['line-lyrics']++;
+        if (hasBacking(item)) counts.backing++;
+        if (item.audioMissing) counts['missing-audio']++;
+      }
+      counts['no-backing'] = base.length - counts.backing;
+      filterRoot.querySelectorAll('[data-count]').forEach((el) => {
+        const text = String(counts[el.dataset.count] ?? '');
+        if (el.textContent !== text) el.textContent = text;
+      });
+    }
     const countEl = document.getElementById('lib-count');
-    if (countEl) countEl.textContent = tx('library.countSongs', { count: cache.length });
+    const total = tx('library.countSongs', { count: cache.length });
+    if (countEl && countEl.textContent !== total) countEl.textContent = total;
   }
 
   function renderBatchBar() {
     const bar = document.getElementById('lib-batch');
     if (!bar) return;
-    // 選取只保留目前還在媒體庫裡的歌（清空、移除、重新整理後自動收斂）
-    const known = new Set(cache.map((it) => String(it.id)));
-    Array.from(selectedIds).forEach((id) => { if (!known.has(id)) selectedIds.delete(id); });
     const n = selectedIds.size;
     const countEl = document.getElementById('lib-batch-count');
     if (countEl) countEl.textContent = n ? tx('library.batch.selected', { count: n }) : '';
@@ -356,48 +418,79 @@
     bar.classList.toggle('has-selection', n > 0);
     const all = document.getElementById('lib-select-all');
     if (all) {
-      const visible = viewCache.map((it) => String(it.id));
-      const picked = visible.filter((id) => selectedIds.has(id)).length;
-      all.checked = visible.length > 0 && picked === visible.length;
-      all.indeterminate = picked > 0 && picked < visible.length;
+      let picked = 0;
+      if (n) {
+        for (const item of viewCache) {
+          if (selectedIds.has(String(item.id))) picked++;
+        }
+      }
+      all.checked = viewCache.length > 0 && picked === viewCache.length;
+      all.indeterminate = picked > 0 && picked < viewCache.length;
     }
   }
 
-  // 套用搜尋過濾 + 排序 → 渲染
-  function applyView() {
-    // 全形／半形、簡體／繁體都當成一樣（「告白气球」找得到「告白氣球」）。簡繁字典第一次需要時才載入，
-    // 載好後重排一次；載入前先用全半形＋大小寫比。
-    const s2t = window.AppShared && AppShared.lyricS2T;
-    const fold = (value) => {
-      const text = String(value || '').normalize('NFKC').toLowerCase();
-      return s2t && s2t.ready() ? s2t.fold(text) : text;
-    };
-    const q = fold(searchQuery.trim());
-    if (q && s2t && !s2t.ready() && /\p{Script=Han}/u.test(q)) s2t.ensure().then((conv) => { if (conv) applyView(); });
-    // 每打一個字都要掃整個歌曲庫：轉好的字串記在項目上（同一個物件只轉一次）。
-    const folded = (it) => {
-      const tag = s2t && s2t.ready() ? 't' : 'n';
-      let entry = foldedSearchText.get(it);
-      if (!entry || entry.tag !== tag) {
-        entry = { tag, title: fold(it.title), artist: fold(it.artist) };
-        foldedSearchText.set(it, entry);
+  function foldLibrarySearch(value, dictionary) {
+    const text = String(value || '').normalize('NFKC').toLowerCase();
+    return dictionary ? dictionary.fold(text) : text;
+  }
+
+  function searchLibrary(base, query, dictionary) {
+    if (!query) return base;
+    const useDictionary = !!dictionary;
+    return base.filter((item) => {
+      const { title, artist } = item;
+      let entry = foldedSearchText.get(item);
+      if (!entry || entry.useDictionary !== useDictionary || entry.title !== title || entry.artist !== artist) {
+        entry = {
+          useDictionary, title, artist,
+          searchTitle: foldLibrarySearch(title, dictionary),
+          searchArtist: foldLibrarySearch(artist, dictionary),
+        };
+        foldedSearchText.set(item, entry);
       }
-      return entry;
-    };
-    let view = q
-      ? cache.filter((it) => { const f = folded(it); return f.title.includes(q) || f.artist.includes(q); })
-      : cache.slice();
-    renderFilterCounts(view);
-    view = view.filter(FILTERS[filterMode] || FILTERS.all);
+      return entry.searchTitle.includes(query) || entry.searchArtist.includes(query);
+    });
+  }
+
+  function scheduleSearchView() {
+    if (!searchViewRaf) searchViewRaf = requestAnimationFrame(() => applyView(true));
+  }
+
+  // 套用搜尋過濾 + 排序 → 渲染
+  function applyView(queryOnly = false) {
+    if (searchViewRaf) cancelAnimationFrame(searchViewRaf);
+    searchViewRaf = 0;
+    const s2t = window.AppShared?.lyricS2T;
+    const dictionary = s2t?.ready() ? s2t : null;
+    const q = foldLibrarySearch(searchQuery.trim(), dictionary);
+    if (s2t && !dictionary && !dictionaryRequested && /\p{Script=Han}/u.test(q)) {
+      dictionaryRequested = true;
+      s2t.ensure().then((converter) => {
+        if (converter && searchQuery.trim()) scheduleSearchView();
+      });
+    }
     const activePlaylist = getActivePlaylist();
+    if (!activePlaylist && (!sortedLibrary || sortedFor !== sortBy)) {
+      sortedFor = sortBy;
+      sortedLibrary = sortView(cache.slice());
+    }
+    // 排序不改變篩選語義，同一份歌庫及排序方式只排序一次。
+    const base = activePlaylist ? cache : sortedLibrary;
+    let view = searchLibrary(base, q, dictionary);
+    renderFilterCounts(view);
+    if (filterMode !== 'all' && FILTERS[filterMode]) view = view.filter(FILTERS[filterMode]);
     if (activePlaylist) {
       // 依歌單順序，不套排序選單；歌單裡已不在媒體庫的 id 自然被略過（摘要列會標出數量）
       const byId = new Map(view.map((it) => [String(it.id), it]));
       view = activePlaylist.trackIds.map((id) => byId.get(String(id))).filter(Boolean);
-      viewCache = view;
-    } else {
-      viewCache = sortView(view);
     }
+
+    const previousView = viewCache;
+    const reorderable = canReorderCollection();
+    const reuse = queryOnly && reorderableView === reorderable;
+    reorderableView = reorderable;
+    if (reuse && previousView.length === view.length && view.every((item, index) => item === previousView[index])) return;
+    viewCache = view;
     if (sortSelect) sortSelect.disabled = !!activePlaylist;
     if (!view.length) {
       renderVirtualWindow(true);
@@ -413,7 +506,7 @@
       return;
     }
     if (emptyEl) emptyEl.hidden = true;
-    renderVirtualWindow(true);
+    renderVirtualWindow(true, reuse ? previousView : null);
     renderBatchBar();
   }
 
@@ -831,6 +924,7 @@
           }
           item.title = res.title;
           item.artist = res.artist;
+          sortedLibrary = null;
           window.TrackEditDialog.close();
           toast(tx('library.edit.saved'), 'success');
           applyView();
@@ -1156,7 +1250,10 @@
   const searchInput = document.getElementById('lib-search');
   const sortSelect = document.getElementById('lib-sort');
 
-  if (searchInput) searchInput.addEventListener('input', () => { searchQuery = searchInput.value; applyView(); });
+  if (searchInput) searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value;
+    scheduleSearchView();
+  });
   if (sortSelect) sortSelect.addEventListener('change', () => { sortBy = sortSelect.value; applyView(); });
   // 清單／格狀切換：純顯示偏好，記在這台裝置（不是歌詞／歌單設定，不涉及鐵則 4）
   const viewToggle = document.getElementById('lib-view-toggle');

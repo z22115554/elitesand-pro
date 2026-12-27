@@ -193,3 +193,115 @@ test('missing-audio action count keeps its existing full-library scope and react
  f.click('all');
  assert.equal(f.at('missingBatchEl.hidden'),true);
 });
+
+test('瀏覽器搜尋延用卡片並保留簡繁、排序、篩選數量和改名後的對應', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30_000,
+}, async (t) => {
+  const { chromium } = require('playwright');
+  const executablePath = process.env.ELITESAND_TEST_BROWSER;
+  const browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1100, height: 720 } });
+  await page.route('**/*', route => route.abort());
+
+  const libraryMarkup = cut(html, '<div class="view content-col" data-view="library">', '<!-- ═══ 視圖：直播歌單 ═══ -->')
+    .replace('class="view content-col"', 'class="view content-col is-active"');
+  await page.setContent('<main class="content" style="height:100vh;overflow-y:auto">' + libraryMarkup + '</main>');
+  await page.addStyleTag({ content: read('public/css/base.css') + '\n' + read('public/css/panel.css') });
+  await page.addScriptTag({ content: read('public/js/shared-utils.js') });
+  await page.evaluate(() => {
+    let ready = false;
+    window.dictionaryCalls = 0;
+    window.AppShared = { lyricS2T: {
+      ready: () => ready,
+      fold: text => text.replaceAll('测', '測').replaceAll('试', '試').replaceAll('乐', '樂'),
+      ensure() {
+        window.dictionaryCalls++;
+        return new Promise(resolve => {
+          window.finishDictionary = () => { ready = true; resolve(this.fold); };
+        });
+      },
+    } };
+    window.SocketClient = {
+      on(event, callback) { if (event === 'library:list') window.loadSongs = callback; },
+      sendWithCallback(event, payload, callback) {
+        if (event === 'library:update-meta') callback({ ok: true, title: payload.title, artist: payload.artist });
+      },
+    };
+    window.TrackEditDialog = {
+      open(data) { window.saveMetadata = data.onSave; },
+      close() {},
+    };
+  });
+  await page.addScriptTag({ content: panel });
+
+  await page.evaluate(() => {
+    const songs = [
+      { id: 'b', title: '測試 2', artist: '樂手', hasLyrics: true, lyricsType: 'krc', separationStatus: 'done' },
+      { id: 'a', title: '測試 1', artist: '樂手', hasLyrics: false },
+      ...Array.from({ length: 350 }, (_, index) => ({
+        id: 'long-' + index, title: 'ZZ ' + String(index).padStart(3, '0'), artist: 'YOASOBI',
+      })),
+    ];
+    window.loadSongs(songs);
+    const input = document.getElementById('lib-search');
+    window.setQuery = text => {
+      input.value = text;
+      input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    };
+  });
+  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const rows = page.locator('#library-list > .lib-row');
+  const count = name => page.locator('[data-count="' + name + '"]').textContent();
+  await page.locator('#lib-sort').selectOption('title');
+  await page.evaluate(() => ['测', '测试'].forEach(query => window.setQuery(query)));
+  await settle();
+  await page.evaluate(() => window.setQuery('测试 1'));
+  await settle();
+  assert.equal(await page.evaluate(() => window.dictionaryCalls), 1);
+  assert.equal(await count('all'), '0');
+  await page.evaluate(() => window.finishDictionary());
+  await settle();
+  assert.equal(await count('all'), '1');
+  assert.deepEqual(await rows.locator('.lib-title').allTextContents(), ['測試 1']);
+
+  await page.evaluate(() => window.setQuery('测试'));
+  await settle();
+  assert.equal(await count('all'), '2');
+  assert.equal(await count('backing'), '1');
+  assert.equal(await count('no-lyrics'), '1');
+  assert.deepEqual(await rows.locator('.lib-title').allTextContents(), ['測試 1', '測試 2']);
+  await page.locator('[data-filter="backing"]').click();
+  assert.equal(await count('all'), '2');
+  assert.deepEqual(await rows.locator('.lib-title').allTextContents(), ['測試 2']);
+  await page.locator('[data-filter="all"]').click();
+
+  await page.locator('[data-id="a"] .lib-edit').click();
+  await page.evaluate(() => window.saveMetadata('新名字', '歌手'));
+  assert.equal(await count('all'), '1');
+  assert.deepEqual(await rows.locator('.lib-title').allTextContents(), ['測試 2']);
+  await page.evaluate(() => window.setQuery('新名字'));
+  await settle();
+  assert.deepEqual(await rows.locator('.lib-title').allTextContents(), ['新名字']);
+
+  await page.evaluate(() => window.setQuery('ＹＯＡＳＯＢＩ'));
+  await settle();
+  assert.equal(await count('all'), '350');
+  await page.locator('[data-view-mode="list"]').click();
+  await settle();
+  const overlap = await page.evaluate(async () => {
+    const scroller = document.querySelector('.content');
+    const before = new Map(Array.from(document.querySelectorAll('.lib-row'), row => [row.dataset.id, row]));
+    scroller.scrollTop = 3000;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const after = Array.from(document.querySelectorAll('.lib-row'));
+    return {
+      reused: after.filter(row => before.get(row.dataset.id) === row).length,
+      newCount: after.filter(row => !before.has(row.dataset.id)).length,
+      top: scroller.scrollTop,
+    };
+  });
+  assert.ok(overlap.reused > 0);
+  assert.ok(overlap.newCount > 0);
+  assert.equal(overlap.top, 3000);
+});
