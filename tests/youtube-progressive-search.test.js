@@ -394,3 +394,141 @@ test('missing or conflicting indices after a source gap cannot drop subsequent r
   assert.equal(final.nextOffset, 23);
   assert.equal(final.hasMore, false);
 });
+
+test('matching desktop searches share a queue slot, replay results and cancel independently', async (t) => {
+  const firstRow = defer(), finishMusic = defer();
+  let sourceSignal, generalCalls = 0, musicCalls = 0, enrichCalls = 0;
+  t.mock.method(Audio, '_runYoutubeSearchStream', async (_q, _n, signal, publish) => {
+    generalCalls++;
+    sourceSignal = signal;
+    publish(general);
+    return [general];
+  });
+  t.mock.method(Audio, '_runYouTubeMusicSearchIds', async () => { musicCalls++; return [music.id]; });
+  t.mock.method(Audio, '_enrichYouTubeIdsStream', async () => { enrichCalls++; await finishMusic.promise; return [music]; });
+
+  let firstFrames = 0;
+  const first = Audio.searchYouTube('test   song', {
+    requestId: 'joined-first',
+    onUpdate(update) {
+      firstFrames++;
+      update.results[0].title = 'a caller changed its snapshot';
+      firstRow.resolve();
+    },
+  });
+  await firstRow.promise;
+  const frames = [];
+  const second = Audio.searchYouTube(' test song ', {
+    requestId: 'joined-second',
+    onUpdate(update) { frames.push(update); },
+  });
+  let queuedWorkStarted = false;
+  const selectedSong = Audio._runQueuedForTest(() => { queuedWorkStarted = true; }, 'single');
+  try {
+    assert.equal(frames[0]?.results[0].title, general.title);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queuedWorkStarted, true, 'an unrelated selected song can use the second slot');
+    const framesBeforeCancel = firstFrames;
+    Audio.cancelImport('joined-first');
+    await assert.rejects(first, { code: 'IMPORT_CANCELLED' });
+    assert.equal(sourceSignal.aborted, false);
+    finishMusic.resolve();
+    const result = await second;
+    assert.deepEqual(result.results.map(row => row.videoId), [music.id, general.id]);
+    assert.deepEqual([generalCalls, musicCalls, enrichCalls], [1, 1, 1]);
+    assert.equal(firstFrames, framesBeforeCancel, 'the cancelled subscriber gets no later frames');
+    await selectedSong;
+  } finally {
+    finishMusic.resolve();
+    await Promise.allSettled([first, second, selectedSong]);
+  }
+});
+
+test('cancelling the last matching desktop search aborts its source and permits an immediate retry', async (t) => {
+  const firstSource = defer();
+  const client = new AbortController();
+  let calls = 0, sourceSignal;
+  t.mock.method(Audio, '_runYoutubeSearchStream', async (_q, _n, signal) => {
+    if (++calls !== 1) return [general];
+    sourceSignal = signal;
+    firstSource.resolve();
+    return stall(signal);
+  });
+  const options = { includeMusic: false, onUpdate() {} };
+  const first = Audio.searchYouTube('cancel all desktop', { ...options, requestId: 'cancel-a' });
+  const second = Audio.searchYouTube('cancel all desktop', { ...options, requestId: 'cancel-b', signal: client.signal });
+  await firstSource.promise;
+  Audio.cancelImport('cancel-a');
+  assert.equal(sourceSignal.aborted, false);
+  client.abort();
+  assert.equal(sourceSignal.aborted, true);
+  const retry = Audio.searchYouTube('cancel all desktop', options);
+  await Promise.all([first, second].map(promise => assert.rejects(promise, { code: 'IMPORT_CANCELLED' })));
+  assert.equal((await retry).results[0].videoId, general.id);
+  assert.equal(calls, 2);
+});
+
+test('viewer lookup cannot join a desktop job, and a later partial result cannot replace a complete cache', async (t) => {
+  const slowStarted = defer(), viewerStarted = defer();
+  let calls = 0;
+  t.mock.method(Audio, '_runYoutubeSearchStream', async (_q, _n, signal, publish) => {
+    if (++calls === 1) {
+      publish({ ...general, title: 'Slow partial' });
+      slowStarted.resolve();
+      return stall(signal);
+    }
+    return [general];
+  });
+  const common = { includeMusic: false, onUpdate() {} };
+  const slow = Audio.searchYouTube('same separate priority', { ...common, timeoutMs: 100 });
+  await slowStarted.promise;
+  const finished = await Audio.searchYouTube('same separate priority', {
+    ...common, timeoutMs: 100, priority: 'request-search', signal: new AbortController().signal,
+    onStarted: () => viewerStarted.resolve(),
+  });
+  await viewerStarted.promise;
+  assert.equal(finished.results[0].title, general.title);
+  assert.equal((await slow).partial, true);
+  const cached = await Audio.searchYouTube('same separate priority', common);
+  assert.equal(cached.results[0].title, general.title);
+  assert.equal(cached.partial, false);
+  assert.equal(calls, 2);
+});
+
+test('anonymous inspection uses fresh complete metadata for its selected Music video and still warns', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const official = {
+    ...music, title: 'Synthetic education clip', duration: 45, channel: 'Tester',
+    channel_id: 'fixture-channel', categories: ['Education'], availability: 'public',
+  };
+  const unexpected = { ...official, id: 'z0000000001' };
+  const incomplete = { ...official, id: 'i0000000001', categories: [] };
+  const restricted = { ...official, id: 'r0000000001', availability: 'subscriber_only' };
+  const regular = { ...official, id: general.id };
+  t.mock.method(Audio, '_runYoutubeSearchStream', async () => [regular]);
+  t.mock.method(Audio, '_runYouTubeMusicSearchIds', async () => [official.id, incomplete.id, restricted.id]);
+  t.mock.method(Audio, '_enrichYouTubeIdsStream', async () => [official, unexpected, incomplete, restricted]);
+  const extracted = t.mock.method(Audio, 'getVideoInfo', async () => ({
+    title: 'Freshly inspected', channelId: 'fresh-channel', channel: 'Fresh channel', duration: 210, categories: ['Music'],
+  }));
+  const url = id => 'https://www.youtube.com/watch?v=' + id;
+  await Audio.searchYouTube('metadata fixture search', { onUpdate() {} });
+
+  const assessed = await Audio.inspectYouTube(url(official.id));
+  assert.equal(assessed.channelId, official.channel_id);
+  assert.deepEqual(assessed.warningTypes, ['too-short', 'non-music']);
+  assert.equal(extracted.mock.callCount(), 0);
+  await Audio.inspectYouTube(url(official.id), { cookieBrowser: 'edge' });
+  for (const row of [unexpected, incomplete, restricted, regular]) await Audio.inspectYouTube(url(row.id));
+  assert.equal(extracted.mock.callCount(), 5);
+  assert.equal(extracted.mock.calls[0].arguments[2].cookieBrowser, 'edge');
+  const cancelled = new AbortController();
+  cancelled.abort();
+  await assert.rejects(Audio.inspectYouTube(url(official.id), {
+    requestId: 'cached-inspect-cancel', signal: cancelled.signal,
+  }), { code: 'IMPORT_CANCELLED' });
+  now += 60_000;
+  assert.equal((await Audio.inspectYouTube(url(official.id))).title, 'Freshly inspected');
+  assert.equal(extracted.mock.callCount(), 6);
+});

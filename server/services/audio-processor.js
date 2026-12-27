@@ -136,6 +136,54 @@ const YOUTUBE_MUSIC_SEARCH_GRACE_MS = 500;
 const YOUTUBE_SEARCH_CACHE_TTL_MS = 60000;
 const YOUTUBE_SEARCH_CACHE_MAX = 32;
 const youtubeSearchCache = new Map();
+const activeDesktopSearches = new Map();
+const searchInspectionCache = new Map();
+
+function subscribeDesktopSearch(key, signal, onUpdate, run) {
+  let search = activeDesktopSearches.get(key);
+  const start = !search;
+  if (start) {
+    search = { controller: new AbortController(), subscribers: new Set(), latest: null };
+    activeDesktopSearches.set(key, search);
+  }
+  const removeSearch = () => {
+    if (activeDesktopSearches.get(key) !== search) return false;
+    activeDesktopSearches.delete(key);
+    return true;
+  };
+  return new Promise((resolve, reject) => {
+    const finish = (callback, result) => {
+      if (!search.subscribers.delete(subscriber)) return;
+      signal?.removeEventListener('abort', onAbort);
+      if (!search.subscribers.size && removeSearch()) search.controller.abort();
+      callback(result);
+    };
+    const subscriber = {
+      update(update) {
+        try { onUpdate(cloneYouTubeSearchResult(update)); }
+        catch (error) { finish(reject, error); }
+      },
+      resolve: (result) => finish(resolve, cloneYouTubeSearchResult(result)),
+      reject: (error) => finish(reject, error),
+    };
+    const onAbort = () => subscriber.reject(new ImportCancelledError());
+    search.subscribers.add(subscriber);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    else if (search.latest) subscriber.update(search.latest);
+    if (!start || search.controller.signal.aborted) return;
+    const complete = (method, value) => {
+      removeSearch();
+      for (const listener of search.subscribers) listener[method](value);
+    };
+    run(search.controller.signal, (snapshot) => {
+      search.latest = snapshot;
+      for (const listener of [...search.subscribers]) {
+        if (search.subscribers.has(listener)) listener.update(snapshot);
+      }
+    }).then((result) => complete('resolve', result), (error) => complete('reject', error));
+  });
+}
 
 function cloneYouTubeSearchResult(result) {
   return { ...result, results: result.results.map(entry => ({ ...entry })) };
@@ -157,6 +205,8 @@ function cachedYouTubeSearch(key) {
 
 function cacheYouTubeSearch(key, result) {
   if (!result.results.length) return;
+  const existing = youtubeSearchCache.get(key);
+  if (result.partial && existing?.expiresAt > Date.now() && !existing.result.partial) return;
   youtubeSearchCache.delete(key);
   youtubeSearchCache.set(key, {
     result: cloneYouTubeSearchResult(result), expiresAt: Date.now() + YOUTUBE_SEARCH_CACHE_TTL_MS,
@@ -464,6 +514,25 @@ function completeRequestInfo(info) {
     && Number(info.duration) > 0 && info.categories?.length;
 }
 
+function rememberSearchInspection(raw) {
+  const info = videoInfo(raw);
+  if (!completeRequestInfo(info) || !Number.isFinite(Number(info.duration))
+    || ![info.title, info.channelId, info.channel || info.uploader].every(value => typeof value === 'string' && value.trim())
+    || !info.categories.some(value => typeof value === 'string' && value.trim())
+    || (raw.availability && !['public', 'unlisted'].includes(raw.availability))
+    || raw.is_live || ['is_live', 'is_upcoming'].includes(raw.live_status)) return;
+  searchInspectionCache.delete(info.id);
+  searchInspectionCache.set(info.id, { info, expiresAt: Date.now() + YOUTUBE_SEARCH_CACHE_TTL_MS });
+  if (searchInspectionCache.size > 100) searchInspectionCache.delete(searchInspectionCache.keys().next().value);
+}
+
+function getSearchInspection(videoId) {
+  const cached = searchInspectionCache.get(videoId);
+  if (cached && cached.expiresAt > Date.now()) return cached.info;
+  searchInspectionCache.delete(videoId);
+  return null;
+}
+
 function importCacheKey(id, scope) {
   return id && scope ? id + ':' + scope : id;
 }
@@ -640,7 +709,10 @@ class AudioProcessor {
   static _preferredPotProviderForTest() { return { ...PREFERRED_POT_PROVIDER }; }
   static _normalizeYouTubeSearchQueryForTest(value) { return normalizeYouTubeSearchQuery(value); }
   static _sanitizeYouTubeSearchPayloadForTest(payload, limit) { return sanitizeYouTubeSearchPayload(payload, limit); }
-  static _clearYouTubeSearchCacheForTest() { youtubeSearchCache.clear(); }
+  static _clearYouTubeSearchCacheForTest() {
+    youtubeSearchCache.clear();
+    searchInspectionCache.clear();
+  }
   // 一般 ytsearch 的 yt-dlp 參數（metadata-only）。YT Music 偏好排序另走
   // _runYouTubeMusicSearchIds（music.youtube.com/search URL）。
   static _youtubeSearchArgs(normalizedQuery, normalizedLimit) {
@@ -1383,6 +1455,28 @@ class AudioProcessor {
     const offset = Math.max(0, Math.min(YOUTUBE_SEARCH_FETCH_MAX - 1, Number.parseInt(options.offset, 10) || 0));
     const fetchCount = Math.min(YOUTUBE_SEARCH_FETCH_MAX, offset + pageSize);
     const includeMusic = offset === 0 && options.includeMusic !== false;
+    const searchBudget = includeMusic ? YOUTUBE_MUSIC_SEARCH_TIMEOUT : YTDLP_SEARCH_TIMEOUT;
+    const timeoutMs = Math.max(1, Math.min(searchBudget, Number(options.timeoutMs) || searchBudget));
+    const params = { normalizedQuery, pageSize, offset, fetchCount, includeMusic, timeoutMs };
+    // 觀眾點歌有獨立的優先序與提前選歌條件，沿用自己的工作和時限。
+    if (options.priority === 'request-search' || typeof options.onStarted === 'function') {
+      return this._runYouTubeSearchProgressive(params, options);
+    }
+    const requestId = options.requestId ? String(options.requestId) : '';
+    const controller = registerRequestController(requestId);
+    const signals = [controller?.signal, options.signal].filter(Boolean);
+    const signal = signals.length ? AbortSignal.any(signals) : null;
+    try {
+      const key = JSON.stringify([normalizedQuery, pageSize, offset, includeMusic, timeoutMs]);
+      return await subscribeDesktopSearch(key, signal, options.onUpdate, (sharedSignal, onUpdate) =>
+        this._runYouTubeSearchProgressive(params, { signal: sharedSignal, onUpdate }));
+    } finally {
+      clearRequestController(requestId, controller);
+    }
+  }
+
+  static async _runYouTubeSearchProgressive(params, options) {
+    const { normalizedQuery, pageSize, offset, fetchCount, includeMusic, timeoutMs } = params;
     const requestId = options.requestId ? String(options.requestId) : '';
     const controller = registerRequestController(requestId);
     const userSignals = [controller?.signal, options.signal].filter(Boolean);
@@ -1392,8 +1486,6 @@ class AudioProcessor {
     // Panel searches include queueing in their budget. Twitch has a separate
     // end-to-end deadline, so a busy queue must not consume its search budget.
     const requestSearch = options.priority === 'request-search' && !!options.signal;
-    const searchBudget = includeMusic ? YOUTUBE_MUSIC_SEARCH_TIMEOUT : YTDLP_SEARCH_TIMEOUT;
-    const timeoutMs = Math.max(1, Math.min(searchBudget, Number(options.timeoutMs) || searchBudget));
     let timedOut = false, closed = false, cached = null;
     const startTimer = () => setTimeout(() => { timedOut = true; deadline.abort(); }, timeoutMs);
     let timer = requestSearch ? null : startTimer();
@@ -1487,8 +1579,15 @@ class AudioProcessor {
             throwIfCancelled(signal);
             musicDiscoveryDone = true;
             if (rows.size || !ids.length) options.onUpdate(snapshot());
-            const entries = await this._enrichYouTubeIdsStream(ids.slice(0, pageSize), signal, entry => accept(entry));
-            for (const entry of entries) accept(entry);
+            const selectedIds = ids.slice(0, pageSize);
+            const selected = new Set(selectedIds);
+            const acceptEnriched = (entry) => {
+              if (closed || signal.aborted) return;
+              if (options.priority !== 'request-search' && selected.has(entry?.id)) rememberSearchInspection(entry);
+              accept(entry);
+            };
+            const entries = await this._enrichYouTubeIdsStream(selectedIds, signal, acceptEnriched);
+            for (const entry of entries) acceptEnriched(entry);
           } catch (error) { musicError = error; }
           finally {
             musicDiscoveryDone = true;
@@ -1916,16 +2015,19 @@ class AudioProcessor {
     const requestId = options.requestId ? String(options.requestId) : '';
     const controller = registerRequestController(requestId);
     try {
-      const signal = controller?.signal || options.signal;
+      const inspectSignals = [controller?.signal, options.signal].filter(Boolean);
+      const signal = inspectSignals.length ? AbortSignal.any(inspectSignals) : null;
       // 必須與 processYouTube 共用 runQueued：Twitch 點歌不經過瀏覽器的
       // queueYouTubeImport()，若直接查 metadata 便會繞過全域 yt-dlp 併發上限。
       // runQueued 也會在尚未開始時正確移除已取消的 /youtube/inspect 工作。
       const scope = liveImportScope(options);
       const request = options.priority === 'request-info' && !scope && options.accountRetry === false;
-      const cached = request && prefetchedInfo.get(extractVideoId(url));
+      const videoId = extractVideoId(url);
+      const cached = request && prefetchedInfo.get(videoId);
       const reuse = cached && cached.expiresAt > Date.now() && completeRequestInfo(cached.info);
+      const searched = !scope && !request && getSearchInspection(videoId);
       throwIfCancelled(signal);
-      const info = reuse ? cached.info : await runLiveYouTube({ ...options, signal }, scope, async (session) => {
+      const info = (reuse && cached.info) || searched || await runLiveYouTube({ ...options, signal }, scope, async (session) => {
         options.onStarted?.();
         // Limit all attempts together. Viewer requests must not trigger an
         // updater or start an authenticated retry.
