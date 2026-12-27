@@ -32,6 +32,19 @@ function registerPlaybackHandlers(io, socket, ctx) {
     markTrackPlayed, redactTrackForReadOnly = (track) => track,
   } = ctx;
 
+  // 直播暫停和背景補拼音可能晚於切換播放模式。此時 OBS 只跟播放器走。
+  function emitLiveEvent(event, data) {
+    if (ctx.isReadOnlyProjected?.()) emitToControlClients(io, event, data);
+    else io.emit(event, data);
+  }
+
+  // 同一首可能點過好幾次。新面板帶列 id，舊版仍可只帶歌曲 id 或數字。
+  function targetsCurrentTrack(data) {
+    const current = playState.currentTrack;
+    return (!data?.trackId || data.trackId === current?.id)
+      && (!data?.entryId || data.entryId === current?.entryId);
+  }
+
   socket.on('play:track', (track) => {
     if (playState.rendererRecoveryPending) return;
     // 驗證 track 必須有 id 和 title
@@ -202,7 +215,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
             }
             // 只在仍是當前歌時推播，避免快速切歌時把舊歌詞蓋上去
             if (playState.currentTrack && playState.currentTrack.id === trackId) {
-              io.emit('lyrics:romanized', { parsedLyrics: pl, type: track.lyricsType || 'lrc', query: track.title });
+              emitLiveEvent('lyrics:romanized', { parsedLyrics: pl, type: track.lyricsType || 'lrc', query: track.title });
               log.info(`播放時補羅馬化完成並推播: ${track.title}`);
             }
             // 把已羅馬化的歌詞存回媒體庫，之後拉回來即時還原、不必再羅馬化
@@ -226,7 +239,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
     log.info(`播放切換: ${playState.isPlaying ? '播放' : '暫停'}`);
     // 標來源同 play:track：面板不該對「另一個面板分頁」的廣播有反應，
     // 否則兩個面板本地播放狀態一旦不同步，會無窮迴圈互送 play:toggle。
-    io.emit('play:toggle', {
+    emitLiveEvent('play:toggle', {
       playing: playState.isPlaying,
       _originSocketId: socket.id,
       _originClientType: socket.clientType,
@@ -244,14 +257,13 @@ function registerPlaybackHandlers(io, socket, ctx) {
   socket.on('play:seek', (payload) => {
     // 面板送物件帶 trackId；deck-commands 等舊來源可能仍送純數字，兩者都接受。
     const time = (payload && typeof payload === 'object') ? payload.time : payload;
-    const trackId = (payload && typeof payload === 'object') ? payload.trackId : undefined;
     if (typeof time !== 'number' || !Number.isFinite(time)) {
       log.warn(`play:seek 收到無效時間: ${time}`);
       return;
     }
     // 快速切歌時，拖曳中殘留的舊 seek 訊息可能晚到；trackId 對不上目前歌曲就丟棄，
     // 避免把舊歌的秒數蓋到新歌的 playState.currentTime 上（同「播放時補羅馬化」用的判斷）。
-    if (trackId && playState.currentTrack && trackId !== playState.currentTrack.id) return;
+    if (!targetsCurrentTrack(payload)) return;
     const duration = Number(playState.currentTrack?.duration);
     const clampedTime = Math.max(0, Number.isFinite(duration) && duration > 0 ? Math.min(time, duration) : time);
     playState.currentTime = clampedTime;
@@ -314,7 +326,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
     }
     // 同 play:seek：trackId 對不上目前歌曲的舊訊息（快速切歌時殘留）整包丟棄，不落地也不轉播，
     // 否則顯示端會跟著跳到不屬於目前這首歌的秒數。
-    if (data?.trackId && playState.currentTrack && data.trackId !== playState.currentTrack.id) return;
+    if (!targetsCurrentTrack(data)) return;
     const currentTime = Math.max(0, data.currentTime);
     playState.currentTime = currentTime;
     playState.lastStateUpdateTimestamp = Date.now();
@@ -323,7 +335,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
 
   // 羅馬化歌詞即時更新（來自 LyricsEngine 後台處理）
   socket.on('lyrics:romanized', (data) => {
-    io.emit('lyrics:romanized', data);
+    emitLiveEvent('lyrics:romanized', data);
   });
 
   // ─── 動畫風格 ───

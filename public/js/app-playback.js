@@ -25,7 +25,7 @@
 
   let lastSyncTime = 0;
   const SYNC_INTERVAL = 200;
-  let isSeeking = false; // 進度條拖曳中
+  let isSeeking = null; // 正在拖曳的進度條、指標和音軌載入序號
 
   // Phase 7: 變調與變速狀態
   let currentPitchShift = 0;   // 半音偏移，-12 ~ +12
@@ -1041,7 +1041,8 @@
   /** 送給 OBS 歌詞頁的播放位置，附上觀眾那一路目前被延後多少（毫秒）。 */
   function syncPosition(currentTime, duration, extra) {
     const held = Math.round(AppShared.getStreamDelayMs?.() || 0);
-    return { currentTime, duration, trackId: currentTrackId(), ...extra, ...(held > 0 ? { streamDelayMs: held } : {}) };
+    const entryId = state.playlist[state.currentTrackIndex]?.entryId;
+    return { currentTime, duration, trackId: currentTrackId(), ...(entryId ? { entryId } : {}), ...extra, ...(held > 0 ? { streamDelayMs: held } : {}) };
   }
 
   // SoundTouch 播放時的時間回呼：更新進度條 + 廣播 lyrics:sync（取代 audioPlayer 的 timeupdate）
@@ -1212,6 +1213,7 @@
 
     christmasVolume?.cancel();
     const loadToken = ++stLoadToken;
+    isSeeking = null;
     setAudioErrorSkipIntent(autoplay);
     loadedQueueEntryId = null;
     stDesiredStartTime = startTime;
@@ -1401,6 +1403,7 @@
     cancelOutroPauseFinish();
     ++stLoadToken;
     audioPlayer.pause();
+    isSeeking = null;
     cancelPendingAudioMetadataSeek();
     audioPlayer.src = '';
     loadedTrackEntryId = null;
@@ -1760,25 +1763,37 @@
 
   // 來自遙控器的拖曳跳轉（秒）→ 套用到本地播放器（面板才是音訊來源）
   SocketClient.on('play:seek', (time) => {
-    if (typeof time !== 'number' || !isFinite(time)) return;
+    if (isSeeking || typeof time !== 'number' || !isFinite(time)) return;
     if (stActive()) {
       const dur = SoundTouchEngine.getDuration();
       if (dur) {
         const target = Math.max(0, Math.min(dur, time));
-        if (!isPlaying && pausedWaveSeek?.token === stLoadToken) pausedWaveSeek.seconds = target;
-        {
-          const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05, 'seek') : undefined;
-          SoundTouchEngine.seek(target, wf);
-          if (separationActive && vocalsSTEngine) vocalsSTEngine.seek(target, wf);
-          AppShared.onPracticeManualSeek?.(target);
+        stDesiredStartTime = target;
+        const wf = (separationActive && vocalsSTEngine) ? sepSharedFrame(0.05, 'seek') : undefined;
+        SoundTouchEngine.seek(target, wf);
+        if (separationActive && vocalsSTEngine) vocalsSTEngine.seek(target, wf);
+        AppShared.onPracticeManualSeek?.(target);
+        // 暫停時 SoundTouch 沒有定期的時間回報。讓遙控跳轉也能立即對詞、續播。
+        if (!isPlaying) {
+          lastPlayTimeMs = target * 1000;
+          renderHomeLyricNow(true);
+          if (pausedWaveSeek?.token === stLoadToken && pausedWaveSeek.seconds === target) return;
+          setCurrentTime(formatTime(target));
+          setProgressFill(target / dur * 100);
+          pausedWaveSeek = { token: stLoadToken, seconds: target };
+          window.LivePrep?.refreshPausedSeek?.(currentLoadedTrack());
         }
       }
       return;
     }
-    if (!audioPlayer.duration) return;
-    // 差距夠大才套用，避免與自身發出的跳轉回音互相干擾
-    if (Math.abs(audioPlayer.currentTime - time) < 0.4) return;
-    audioPlayer.currentTime = Math.max(0, Math.min(audioPlayer.duration, time));
+    if (!audioPlayer.duration) {
+      if (currentLoadedTrack()) seekLoadedTrack(time);
+      return;
+    }
+    // 播放中過濾自己的跳轉回音，暫停對時則要保留不到 0.4 秒的微調。
+    if (isPlaying && Math.abs(audioPlayer.currentTime - time) < 0.4) return;
+    stDesiredStartTime = Math.max(0, Math.min(audioPlayer.duration, time));
+    if (audioPlayer.currentTime !== stDesiredStartTime) audioPlayer.currentTime = stDesiredStartTime;
   });
 
   // 歌曲「唱完」的邊界先給練唱：它可能要結算分數或接手（回傳 true＝練唱接手，不收尾）。
@@ -2001,9 +2016,10 @@
     const now = Date.now();
     if (finalize || now - lastSeekBroadcast >= 60) {
       lastSeekBroadcast = now;
-      SocketClient.send('play:seek', { time: t, trackId: currentTrackId() });
+      const position = syncPosition(t, dur || 0, { seeking: !finalize });
+      SocketClient.send('play:seek', { time: t, trackId: position.trackId, entryId: position.entryId });
       // 同步推播位置：讓 OBS 顯示端即時跟著移動（暫停時也是）
-      SocketClient.send('lyrics:sync', syncPosition(t, dur || 0, { seeking: !finalize }));
+      SocketClient.send('lyrics:sync', position);
     }
     if (finalize && !isPlaying && window.LivePrep?.refreshPausedSeek) {
       pausedWaveSeek = { token: stLoadToken, seconds: t };
@@ -2013,27 +2029,36 @@
   // 把一條 track 綁上拖曳跳轉（主/迷你共用；isSeeking 是共享旗標，同時只會有一條在拖）
   function bindSeekTrack(trackEl) {
     if (!trackEl) return;
+    const ownsDrag = (e) => {
+      if (isSeeking?.trackEl !== trackEl || isSeeking.pointerId !== e.pointerId) return false;
+      if (isSeeking.token === stLoadToken) return true;
+      isSeeking = null;
+      return false;
+    };
     trackEl.addEventListener('pointerdown', (e) => {
-      if (!(stActive() ? SoundTouchEngine.getDuration() : audioPlayer.duration)) return;
-      isSeeking = true;
-      try { trackEl.setPointerCapture(e.pointerId); } catch (_) { /* 靜默 */ }
+      if (isSeeking || !(stActive() ? SoundTouchEngine.getDuration() : audioPlayer.duration)) return;
       const r = seekRatioFromEvent(e, trackEl);
+      isSeeking = { trackEl, pointerId: e.pointerId, token: stLoadToken, ratio: r };
+      try { trackEl.setPointerCapture(e.pointerId); } catch (_) { /* 靜默 */ }
       previewSeekUI(r); applySeek(r, false);
     });
     trackEl.addEventListener('pointermove', (e) => {
-      if (!isSeeking) return;
+      if (!ownsDrag(e)) return;
       const r = seekRatioFromEvent(e, trackEl);
+      isSeeking.ratio = r;
       previewSeekUI(r); applySeek(r, false);
     });
-    const endSeek = (e) => {
-      if (!isSeeking) return;
-      isSeeking = false;
+    const endSeek = (e, cancelled) => {
+      if (!ownsDrag(e)) return;
+      // pointercancel 的座標可能歸零，拖曳期間已經跳轉，沿用最後的預覽位置。
+      const r = cancelled ? isSeeking.ratio : seekRatioFromEvent(e, trackEl);
+      isSeeking = null;
       try { trackEl.releasePointerCapture(e.pointerId); } catch (_) { /* 靜默 */ }
-      const r = seekRatioFromEvent(e, trackEl);
       previewSeekUI(r); applySeek(r, true);
     };
-    trackEl.addEventListener('pointerup', endSeek);
-    trackEl.addEventListener('pointercancel', endSeek);
+    trackEl.addEventListener('pointerup', (e) => endSeek(e, false));
+    trackEl.addEventListener('pointercancel', (e) => endSeek(e, true));
+    trackEl.addEventListener('lostpointercapture', (e) => endSeek(e, true));
   }
   bindSeekTrack(dom.progressTrack);
   bindSeekTrack(dom.miniProgressTrack);

@@ -113,15 +113,59 @@ test('the panel reports the hold on every position it sends', () => {
   const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
   const sends = source.match(/SocketClient\.send\('lyrics:sync',.*/g);
   assert.equal(sends.length, 3);
-  for (const line of sends) assert.match(line, /syncPosition\(/);
+  assert.equal(sends.filter(line => line.includes('syncPosition(')).length, 2);
   const from = source.indexOf('  function syncPosition(');
   const body = source.slice(from, source.indexOf('\n  }', from) + 4);
   let held = 0;
-  const env = { AppShared: { getStreamDelayMs: () => held }, currentTrackId: () => 'a' };
+  const env = { AppShared: { getStreamDelayMs: () => held }, currentTrackId: () => 'a', state: { playlist: [{ id: 'a' }], currentTrackIndex: 0 } };
   vm.runInNewContext(body, env);
   const plain = (value) => JSON.parse(JSON.stringify(value));
   assert.deepEqual(plain(env.syncPosition(1, 2)), { currentTime: 1, duration: 2, trackId: 'a' });
   held = 179.98;
+  env.state.playlist[0].entryId = 'encore';
   assert.deepEqual(plain(env.syncPosition(1, 0, { seeking: true })),
-    { currentTime: 1, duration: 0, seeking: true, trackId: 'a', streamDelayMs: 180 });
+    { currentTime: 1, duration: 0, seeking: true, trackId: 'a', entryId: 'encore', streamDelayMs: 180 });
+});
+
+test('the panel sends the row and real output delay together, discarding other pointers and drags left over from a previous load', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const part = (begin, end) => source.slice(source.indexOf(begin), source.indexOf(end, source.indexOf(begin)));
+  const events = {}, sends = [];
+  const bar = {
+    addEventListener: (name, action) => { events[name] = action; },
+    getBoundingClientRect: () => ({ left: 0, width: 100 }),
+  };
+  const env = {
+    AppShared: { getStreamDelayMs: () => 150 }, currentTrackId: () => 'same',
+    state: { playlist: [{ id: 'same', entryId: 'first' }, { id: 'same', entryId: 'second' }], currentTrackIndex: 0 },
+    SocketClient: { send: (event, payload) => sends.push([event, JSON.parse(JSON.stringify(payload))]) },
+    audioPlayer: { duration: 60 }, stActive: () => false, stLoadToken: 1, isPlaying: true,
+    isSeeking: null, setCurrentTime() {}, formatTime: String, setProgressFill() {},
+  };
+  vm.runInNewContext(part('  function syncPosition(', '\n  // SoundTouch') +
+    part('  function seekRatioFromEvent(', '  bindSeekTrack(dom.progressTrack)'), env);
+  env.bindSeekTrack(bar);
+  events.pointerdown({ pointerId: 1, clientX: 50 });
+  events.pointerup({ pointerId: 2, clientX: 20 });
+  assert.equal(env.audioPlayer.currentTime, 30);
+  assert.equal(sends.length, 2);
+  env.stLoadToken++;
+  env.state.currentTrackIndex = 1;
+  env.audioPlayer.currentTime = 0;
+  events.pointerup({ pointerId: 1, clientX: 75 });
+  assert.equal(env.audioPlayer.currentTime, 0);
+  assert.equal(sends.length, 2);
+  events.pointerdown({ pointerId: 3, clientX: 40 });
+  events.pointerup({ pointerId: 3, clientX: 60 });
+  assert.deepEqual(sends.slice(-2), [
+    ['play:seek', { time: 36, trackId: 'same', entryId: 'second' }],
+    ['lyrics:sync', { currentTime: 36, duration: 60, trackId: 'same', entryId: 'second', seeking: false, streamDelayMs: 150 }],
+  ]);
+  events.pointerdown({ pointerId: 4, clientX: 40 });
+  events.pointermove({ pointerId: 4, clientX: 75 });
+  events.pointercancel({ pointerId: 4, clientX: 0 });
+  assert.equal(sends.at(-1)[1].currentTime, 45);
+  assert.equal(sends.at(-1)[1].seeking, false);
+  assert.equal(env.audioPlayer.currentTime, 45);
+  assert.equal(env.isSeeking, null);
 });

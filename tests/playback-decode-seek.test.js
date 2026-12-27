@@ -15,6 +15,47 @@ const pickFrom = script => name => {
 
 const pick = pickFrom(source);
 
+test('paused remote jumps immediately refresh both clocks, lyric alignment and waveform without echoing a seek', () => {
+  const dom = { progressFill: { style: {} }, miniProgressFill: { style: {} }, timeCurrent: {}, miniTimeCurrent: {} };
+  const track = { entryId: 'encore' };
+  const positions = [], lyrics = [], waves = [];
+  let remote;
+  const env = {
+    SocketClient: { on: (_, callback) => { remote = callback; } },
+    dom, AppShared: {}, isPlaying: false, isSeeking: null, formatTime: String,
+    stLoadToken: 12, pausedWaveSeek: null, stDesiredStartTime: 0, lastPlayTimeMs: 0,
+    currentLoadedTrack: () => track, stActive: () => true, separationActive: false,
+    SoundTouchEngine: { getDuration: () => 24, seek: value => positions.push(value) },
+    renderHomeLyricNow: force => { if (force) lyrics.push(env.lastPlayTimeMs); },
+    window: { LivePrep: { refreshPausedSeek: row => waves.push(row) } },
+  };
+  const handler = source.slice(source.indexOf("  SocketClient.on('play:seek'"), source.indexOf('  // 歌曲「唱完」'));
+  vm.runInNewContext(['setCurrentTime', 'setProgressFill'].map(pick).join('\n') + '\n' + handler, env);
+  remote(12);
+  assert.deepEqual(positions, [12]);
+  assert.equal(dom.timeCurrent.textContent, '12');
+  assert.equal(dom.miniTimeCurrent.textContent, '12');
+  assert.equal(dom.progressFill.style.width, '50%');
+  assert.equal(dom.miniProgressFill.style.width, '50%');
+  assert.equal(env.stDesiredStartTime, 12);
+  assert.deepEqual(lyrics, [12000]);
+  assert.deepEqual(waves, [track]);
+  remote(12);
+  assert.equal(waves.length, 1, 'a local echo must not redraw the same waveform');
+  remote(0);
+  assert.equal(dom.timeCurrent.textContent, '0');
+  assert.equal(env.lastPlayTimeMs, 0);
+  env.isSeeking = { pointerId: 7 };
+  remote(7);
+  assert.equal(positions.at(-1), 0);
+  env.isSeeking = null;
+  env.stActive = () => false;
+  env.audioPlayer = { currentTime: 0, duration: 24 };
+  remote(0.2);
+  assert.equal(env.audioPlayer.currentTime, 0.2, 'do not drop short remote jumps when stopped');
+  assert.equal(env.stDesiredStartTime, 0.2, 'decode completion retains the new position');
+});
+
 test('accepted manual jumps past B leave practice loops, unlike range seeks and rejected jumps', () => {
   const f = fixture(true), c = f.context, notified = [];
   let looping = true, exits = 0;

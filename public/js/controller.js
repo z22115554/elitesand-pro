@@ -397,7 +397,7 @@
     const rect = dom.progressTrack.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const seconds = ratio * lastDuration;
-    SocketClient.send('play:seek', { time: seconds, trackId: currentTrackId });
+    SocketClient.send('play:seek', { time: seconds, trackId: currentTrackId, entryId: currentEntryId });
     renderProgress(seconds);
   });
 
@@ -870,7 +870,8 @@
   // 歌詞時間同步（同時驅動進度條填色與總時長）
   SocketClient.on('lyrics:sync', (data) => {
     if (!currentTrackId || !Number.isFinite(data?.currentTime)
-      || (data.trackId && data.trackId !== currentTrackId)) return;
+      || (data.trackId && data.trackId !== currentTrackId)
+      || (data.entryId && data.entryId !== currentEntryId)) return;
     if (Number.isFinite(data.duration) && data.duration > 0) updateSeekDuration(data.duration);
     renderProgress(data.currentTime);
   });

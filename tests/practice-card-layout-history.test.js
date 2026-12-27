@@ -438,7 +438,7 @@ test('focused OBS card layout owns its Shift+horizontal nudge instead of seeking
     const audio = {duration:180, currentTime:30}, wire = [], emergency = [];
     const seekBy = vm.runInNewContext(
       'let stDesiredStartTime=0,lastSeekBroadcast=0;'+actual('syncPosition(')+actual('applySeek(ratio, finalize)')+actual('seekBy(deltaSeconds)')+';seekBy',
-      {stActive:()=>false, AppShared:{}, audioPlayer:audio, isPlaying:true, previewSeekUI() {}, currentTrackId:()=>'synthetic-song',
+      {stActive:()=>false, AppShared:{}, state:{playlist:[{entryId:'row-a'}],currentTrackIndex:0}, audioPlayer:audio, isPlaying:true, previewSeekUI() {}, currentTrackId:()=>'synthetic-song',
         SocketClient:{send:(key,data)=>wire.push([key,data.time ?? data.currentTime])}});
     let capture;
     const document = {get activeElement(){return f.document.activeElement;},getElementById:()=>null,querySelectorAll:()=>[],

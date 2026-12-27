@@ -695,7 +695,7 @@ test('跟唱視圖點歌詞跳到那一句的起點，並正確扣掉 offset', (
   // 不能直接拿 line.time 送出去，否則歌詞/音訊有偏移時點下去會跳到偏移過的位置。
   ok(promptSource.includes('const seconds = Math.max(0, (line.time - currentOffsetMs) / 1000);'),
     '換算音訊秒數必須扣掉 currentOffsetMs，直接用 line.time 會忽略偏移：');
-  ok(promptSource.includes("const payload = currentTrackId != null ? { time: seconds, trackId: currentTrackId } : seconds;") ,
+  ok(promptSource.includes("const payload = currentTrackId != null ? { time: seconds, trackId: currentTrackId, entryId: currentEntryId } : seconds;") ,
     '送出的 seek payload 格式必須跟其他地方（commitScrub）一致，帶 trackId 避免快速切歌後舊 seek 晚到污染新歌：');
   ok(promptSource.includes("SocketClient.send('play:seek', payload);"), '必須真的送出 play:seek，不能只更新本地畫面：');
 
@@ -900,7 +900,7 @@ test('跟唱視圖進度條支援滑鼠／觸控拖曳與鍵盤跳轉', () => {
   });
   ok(promptJs.includes('setPointerCapture?.(event.pointerId)') && promptCss.includes('touch-action: none;'),
     '拖曳必須持續捕捉指標並停用瀏覽器原生觸控捲動：');
-  ok(promptJs.includes("? { time: scrubSeconds, trackId: currentTrackId }") && promptJs.includes("SocketClient.send('play:seek', payload)"),
+  ok(promptJs.includes("? { time: scrubSeconds, trackId: currentTrackId, entryId: currentEntryId }") && promptJs.includes("SocketClient.send('play:seek', payload)"),
     '拖曳放開後必須帶目前 trackId 送出 seek，避免快速切歌時舊 seek 汙染新歌：');
   ok(promptJs.includes("if (event.key === 'Home') target = 0;") && promptJs.includes("if (event.key === 'End') target = lastDuration;"),
     '鍵盤必須支援方向鍵與 Home／End：');

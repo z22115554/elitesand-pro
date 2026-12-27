@@ -241,6 +241,31 @@ test('Jizura salt mutations persist for every occurrence and reject invalid valu
   }
 });
 
+test('the live panel refreshes all repeated offsets and hydrates only the active encore on a lyric notification', () => {
+  const app = read('public/js/app');
+  const playlist = [{ id: 'song', entryId: 'a' }, { id: 'other', offset: 8 }, { id: 'song', entryId: 'b', lyrics: 'old' }];
+  const listeners = new Map(), previews = [], renders = [];
+  const state = {};
+  runInNewContext(section(app, "  SocketClient.on('offset:update'", '  // ═') +
+    section(app, "  SocketClient.on('lyrics:updated'", "  SocketClient.on('audio:error'"), {
+    playlist, currentTrackIndex: 2, SocketClient: { on: (event, fn) => listeners.set(event, fn) },
+    AppShared: { state, renderPlaylist: () => renders.push(1), updateOffsetDisplay: noop, renderHomeLyricNow: noop },
+    renderLyricsPreview: text => previews.push(text),
+  });
+  listeners.get('offset:update')({ trackId: 'song', offset: 4100 });
+  assert.deepEqual(playlist.map(t => t.offset), [4100, 8, 4100]);
+  assert.equal(state.currentOffsetMs, 4100);
+  const lines = [{ time: 200, text: 'new' }];
+  listeners.get('lyrics:updated')({ trackId: 'song', lyrics: 'new', lyricsType: 'lrc', parsedLyrics: lines, source: 'manual' });
+  assert.equal(playlist[0].parsedLyrics, undefined);
+  assert.equal(playlist[0].manualLyrics, true);
+  assert.equal(playlist[1].manualLyrics, undefined);
+  assert.equal(playlist[2].lyrics, 'new');
+  assert.equal(playlist[2].parsedLyrics, lines);
+  assert.deepEqual(previews, ['new']);
+  assert.equal(renders.length, 2);
+});
+
 test('an offset the socket did not send never becomes the visible or queued adjustment', () => {
   const choose = randomFor(0xafeea527);
   const source = section(playback, '  function prepTargetIndex(', '  // Live Bar');
@@ -768,7 +793,7 @@ test('the prompter handles alternate readings and offset-aware lyric seeks indep
     const events = [], progress = [], saved = [], notes = [];
     const dom = { lyrics: node(), setRomaji: node(), setXieyin: node(), setFurigana: node() };
     const env = {
-      dom, parsedLines, currentTrackId: trackId, currentOffsetMs: offset, syncTimeMs: 0, lastSyncTimestamp: 0, isScrubbing: true,
+      dom, parsedLines, currentTrackId: trackId, currentEntryId: 'target-row', currentOffsetMs: offset, syncTimeMs: 0, lastSyncTimestamp: 0, isScrubbing: true,
       activeLineIndex: 0, appearance: {}, lineNoteEditor: null, xieyinEditor: null, performance: { now: () => 1090 },
       SocketClient: { send: (...args) => events.push(plain(args)) }, setProgressDisplay: (value) => progress.push(value),
       t: String, escapeHtml: String, isJapaneseSong: () => false, KANA_RE: /[\u3040-\u30ff]/, s2t: String,
@@ -792,7 +817,7 @@ test('the prompter handles alternate readings and offset-aware lyric seeks indep
     assert.deepEqual(events, []);
     dom.lyrics.click({ target: { closest: (selector) => selector === '.pt-line' ? line : null } });
     const target = Math.max(0, time - offset) / 1000;
-    assert.deepEqual(events, [['play:seek', trackId ? { time: target, trackId } : target]]);
+    assert.deepEqual(events, [['play:seek', trackId ? { time: target, trackId, entryId: 'target-row' } : target]]);
     assert.deepEqual(progress, [target]);
     assert.equal(env.syncTimeMs, target * 1000);
     assert.equal(env.lastSyncTimestamp, 1090);

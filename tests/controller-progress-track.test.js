@@ -96,7 +96,7 @@ test('重連缺有效暫停位置、已收到播放器時間或已點跳轉，�
     f.send('connection-change', true);
     f.send('state:sync', { currentTrack: b, currentTime: 4, isPlaying: false });
     assert.equal(f.dom.timeCurrent.textContent, first === 'tap' ? '20' : first === 'update' ? '18' : '6');
-    assert.deepEqual(f.seeks, first === 'tap' ? [{ time: 20, trackId: 'b' }] : []);
+    assert.deepEqual(f.seeks, first === 'tap' ? [{ time: 20, trackId: 'b', entryId: b.entryId }] : []);
   }
 });
 
@@ -108,10 +108,20 @@ test('switching a paused remote to a shorter track uses the new duration immedia
   assert.equal(f.dom.timeTotal.textContent, '40');
   assert.equal(f.dom.timeCurrent.textContent, '0');
   f.tap();
-  assert.deepEqual(f.seeks, [{ time: 20, trackId: 'b' }]);
+  assert.deepEqual(f.seeks, [{ time: 20, trackId: 'b', entryId: b.entryId }]);
   f.send('lyrics:sync', { trackId: 'a', duration: 200, currentTime: 150 });
   assert.equal(f.dom.timeTotal.textContent, '40');
   assert.equal(f.dom.timeCurrent.textContent, '20');
+});
+
+test('手機遙控同曲重複點歌時用目前列跳轉，忽略上一列晚到的進度', () => {
+  const f = fixture();
+  f.send('play:track', a);
+  f.send('play:track', { ...a, entryId: 'encore', autoplay: false });
+  f.send('lyrics:sync', { trackId: a.id, entryId: a.entryId, duration: 999, currentTime: 50 });
+  assert.equal(f.dom.timeCurrent.textContent, '0');
+  f.tap();
+  assert.deepEqual(f.seeks, [{ time: 100, trackId: a.id, entryId: 'encore' }]);
 });
 
 test('an unknown duration or stopped track cannot reuse the previous track as a seek target', () => {
@@ -128,7 +138,7 @@ test('an unknown duration or stopped track cannot reuse the previous track as a 
   f.send('play:stop');
   f.send('lyrics:sync', { trackId: 'b', duration: 40, currentTime: 39 });
   f.tap();
-  assert.deepEqual(f.seeks, [{ time: 20, trackId: 'b' }]);
+  assert.deepEqual(f.seeks, [{ time: 20, trackId: 'b', entryId: b.entryId }]);
   assert.equal(f.dom.timeTotal.textContent, '0');
   assert.equal(f.dom.timeCurrent.textContent, '0');
 });
@@ -143,7 +153,7 @@ test('the first state sync establishes progress and same-track snapshots preserv
   assert.equal(f.dom.timeTotal.textContent, '42');
   assert.equal(f.dom.timeCurrent.textContent, '17');
   f.tap();
-  assert.deepEqual(f.seeks, [{ time: 21, trackId: 'b' }]);
+  assert.deepEqual(f.seeks, [{ time: 21, trackId: 'b', entryId: b.entryId }]);
   f.send('state:sync', { currentTrack: { ...b, entryId: 'repeat-b' }, currentTime: 0, isPlaying: false });
   assert.equal(f.dom.timeTotal.textContent, '40');
   assert.equal(f.dom.timeCurrent.textContent, '0');

@@ -147,6 +147,15 @@
 
   let appearance = loadAppearance();
 
+  // 舊版會把預設白色跟著字級一起存下來。新選的同色則保留使用者的明確選擇。
+  function customLyricColor() {
+    return appearance.customColor || appearance.color !== DEFAULT_APPEARANCE.color ? appearance.color : '';
+  }
+
+  function syncColorInput() {
+    dom.setColor.value = customLyricColor() || getComputedStyle(document.documentElement).getPropertyValue('--text').trim();
+  }
+
   let fontAssetApplyVersion = 0;
 
   function applyAppearance() {
@@ -166,7 +175,7 @@
       });
     }
     r.setProperty('--pt-size', `${appearance.size}px`);
-    r.setProperty('--pt-color', appearance.color);
+    r.setProperty('--pt-color', customLyricColor() || 'var(--text)');
     r.setProperty('--pt-stroke-w', `${appearance.strokeWidth}px`);
     r.setProperty('--pt-stroke-c', appearance.strokeColor);
   }
@@ -176,7 +185,7 @@
     dom.setFont.value = appearance.font;
     dom.setSize.value = appearance.size;
     dom.setSizeVal.textContent = `${appearance.size}px`;
-    dom.setColor.value = appearance.color;
+    syncColorInput();
     dom.setStrokeW.value = appearance.strokeWidth;
     dom.setStrokeWVal.textContent = `${appearance.strokeWidth}px`;
     dom.setStrokeC.value = appearance.strokeColor;
@@ -274,6 +283,7 @@
   // 跟 Escape 都能關閉（跟專案其他 modal 的 Escape 慣例一致）。
   function closeSettingsPopover() { dom.settingsModal.hidden = true; }
   dom.settingsBtn.addEventListener('click', () => {
+    syncColorInput();
     dom.settingsModal.hidden = false;
     loadSystemFonts();
   });
@@ -306,7 +316,7 @@
     dom.setSizeVal.textContent = `${dom.setSize.value}px`;
     updateAppearance({ size: Number(dom.setSize.value) });
   });
-  dom.setColor.addEventListener('input', () => updateAppearance({ color: dom.setColor.value }));
+  dom.setColor.addEventListener('input', () => updateAppearance({ color: dom.setColor.value, customColor: true }));
   dom.setStrokeW.addEventListener('input', () => {
     dom.setStrokeWVal.textContent = `${dom.setStrokeW.value}px`;
     updateAppearance({ strokeWidth: Number(dom.setStrokeW.value) });
@@ -338,6 +348,7 @@
   let activeLineIndex = -1;
   let lastDuration = 0;
   let isScrubbing = false;
+  let scrubPointerId = null;
   let scrubSeconds = 0;
 
   // 輪詢時鐘：syncTimeMs 是「上次同步當下」的音樂時間，lastSyncTimestamp 是那一刻的
@@ -881,7 +892,7 @@
     const line = parsedLines[idx];
     if (!line || typeof line.time !== 'number') return;
     const seconds = Math.max(0, (line.time - currentOffsetMs) / 1000);
-    const payload = currentTrackId != null ? { time: seconds, trackId: currentTrackId } : seconds;
+    const payload = currentTrackId != null ? { time: seconds, trackId: currentTrackId, entryId: currentEntryId } : seconds;
     SocketClient.send('play:seek', payload);
     isScrubbing = false;
     syncTimeMs = seconds * 1000;
@@ -950,7 +961,7 @@
     isScrubbing = false;
     dom.progressTrack.classList.remove('is-scrubbing');
     const payload = currentTrackId != null
-      ? { time: scrubSeconds, trackId: currentTrackId }
+      ? { time: scrubSeconds, trackId: currentTrackId, entryId: currentEntryId }
       : scrubSeconds;
     SocketClient.send('play:seek', payload);
     syncTimeMs = scrubSeconds * 1000;
@@ -958,27 +969,33 @@
   }
 
   dom.progressTrack.addEventListener('pointerdown', (event) => {
+    if (isScrubbing) return;
     const seconds = secondsFromPointer(event.clientX);
     if (seconds == null) return;
     event.preventDefault();
     isScrubbing = true;
+    scrubPointerId = event.pointerId;
     dom.progressTrack.classList.add('is-scrubbing');
     dom.progressTrack.setPointerCapture?.(event.pointerId);
     previewScrub(seconds);
   });
   dom.progressTrack.addEventListener('pointermove', (event) => {
-    if (!isScrubbing) return;
+    if (!isScrubbing || event.pointerId !== scrubPointerId) return;
     previewScrub(secondsFromPointer(event.clientX));
   });
   dom.progressTrack.addEventListener('pointerup', (event) => {
-    if (!isScrubbing) return;
+    if (!isScrubbing || event.pointerId !== scrubPointerId) return;
     previewScrub(secondsFromPointer(event.clientX));
-    dom.progressTrack.releasePointerCapture?.(event.pointerId);
     commitScrub();
+    dom.progressTrack.releasePointerCapture?.(event.pointerId);
   });
-  dom.progressTrack.addEventListener('pointercancel', () => commitScrub());
+  const finishPointerScrub = (event) => {
+    if (event.pointerId === scrubPointerId) commitScrub();
+  };
+  dom.progressTrack.addEventListener('pointercancel', finishPointerScrub);
+  dom.progressTrack.addEventListener('lostpointercapture', finishPointerScrub);
   dom.progressTrack.addEventListener('keydown', (event) => {
-    if (!lastDuration) return;
+    if (!lastDuration || isScrubbing) return;
     const current = Math.max(0, Math.min(lastDuration, getCurrentTimeMs() / 1000));
     const step = event.shiftKey ? 10 : 5;
     let target = null;
@@ -1055,6 +1072,7 @@
     isPlaying = false;
     syncTimeMs = 0;
     isScrubbing = false;
+    dom.progressTrack.classList.remove('is-scrubbing');
     scrubSeconds = 0;
     setProgressDisplay(0);
     setPlayIcon();
@@ -1078,6 +1096,7 @@
     renderLyricsSkeleton();
     isPlaying = track.autoplay !== false;
     lastDuration = Number(track.duration) > 0 ? Number(track.duration) : 0;
+    if (isScrubbing) dom.progressTrack.classList.remove('is-scrubbing');
     isScrubbing = false;
     scrubSeconds = 0;
     syncTimeMs = 0;
@@ -1207,6 +1226,15 @@
       const track = state.currentTrack;
       const sameEntry = track.id != null && track.id === currentTrackId
         && track.entryId != null && track.entryId === currentEntryId;
+      // 斷線時可能錯過換歌。上一列的拖曳和長度不可套到重連後的歌。
+      if (track.id !== currentTrackId || (track.entryId ?? null) !== currentEntryId) {
+        if (isScrubbing) dom.progressTrack.classList.remove('is-scrubbing');
+        isScrubbing = false;
+        scrubSeconds = 0;
+        lastDuration = 0;
+        syncTimeMs = 0;
+        lastSyncTimestamp = performance.now();
+      }
       const previousOffset = currentOffsetMs;
       reconcileCurrentTrackIndex(track);
       dom.npTitle.textContent = track.title || t('player.noTrack');

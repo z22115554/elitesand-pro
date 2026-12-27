@@ -381,16 +381,18 @@
 
   // Socket offset 更新
   SocketClient.on('offset:update', (data) => {
-    if (playlist[currentTrackIndex] && data.trackId === playlist[currentTrackIndex].id) {
-      AppShared.state.currentOffsetMs = data.offset || 0;
-      AppShared.updateOffsetDisplay();
-    }
-    // 更新 playlist 中的 offset
-    const track = playlist.find(t => t.id === data.trackId);
-    if (track) {
+    if (!data?.trackId) return;
+    let changed = false;
+    for (const track of playlist) {
+      if (track?.id !== data.trackId) continue;
       track.offset = data.offset || 0;
-      AppShared.renderPlaylist();
+      changed = true;
     }
+    if (!changed) return;
+    const current = playlist[currentTrackIndex]?.id === data.trackId;
+    if (current) AppShared.state.currentOffsetMs = data.offset || 0;
+    if (current || playlist[AppShared.prepTargetIndex?.()]?.id === data.trackId) AppShared.updateOffsetDisplay();
+    AppShared.renderPlaylist();
   });
 
 
@@ -537,19 +539,27 @@
 
   // Phase 5: 歌詞更新（手動覆蓋後）
   SocketClient.on('lyrics:updated', (data) => {
-    const track = playlist.find(t => t.id === data.trackId);
-    if (track) {
-      track.lyrics = data.lyrics;
+    if (!data?.trackId) return;
+    const current = playlist[currentTrackIndex];
+    let changed = false;
+    for (const track of playlist) {
+      if (track?.id !== data.trackId) continue;
+      // 重複點唱共用歌曲資料，完整歌詞只留在正在使用的那一列。
+      if (track === current) {
+        track.lyrics = data.lyrics;
+        track.parsedLyrics = data.parsedLyrics;
+      }
       track.lyricsType = data.lyricsType;
-      track.parsedLyrics = data.parsedLyrics;
+      track.hasLyrics = !!data.lyrics || !!data.parsedLyrics?.length;
       track.manualLyrics = true;
       if (typeof data.source === 'string' && data.source) track.lyricsSource = data.source;
-      if (playlist[currentTrackIndex] && playlist[currentTrackIndex].id === data.trackId) {
-        renderLyricsPreview(data.lyrics, data);
-        if (typeof AppShared.renderHomeLyricNow === 'function') AppShared.renderHomeLyricNow(true);
-      }
-      AppShared.renderPlaylist();
+      changed = true;
     }
+    if (current?.id === data.trackId) {
+      renderLyricsPreview(data.lyrics, data);
+      if (typeof AppShared.renderHomeLyricNow === 'function') AppShared.renderHomeLyricNow(true);
+    }
+    if (changed) AppShared.renderPlaylist();
   });
 
   // Phase 5: 音訊錯誤通知

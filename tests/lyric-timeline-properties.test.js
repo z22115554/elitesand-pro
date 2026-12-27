@@ -342,7 +342,9 @@ function prompterFixture({ loadFont = async () => ({ family: 'LocalInternal' }) 
 
   const context = vm.createContext({
     console: { log() {} },
+    getComputedStyle: () => ({ getPropertyValue: key => key === '--text' ? '#EDEBE4' : '' }),
     document: {
+      documentElement: makeElement(),
       body: makeElement(),
       getElementById(id) {
         if (!elements.has(id)) elements.set(id, makeElement());

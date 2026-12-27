@@ -75,7 +75,7 @@ test('one real server snapshot restores identically in clients one day apart', (
   assert.deepEqual(displays.map(display => display.clock()), [45600, 45600]);
 });
 
-function bindHandlers(relative, ctx) {
+function bindHandlers(relative, ctx, io) {
   const fs = require('node:fs');
   const vm = require('node:vm');
   const { createRequire } = require('node:module');
@@ -97,7 +97,7 @@ function bindHandlers(relative, ctx) {
     class extends Date { static now() { return 100000; } },
   );
   const commands = new Map();
-  module.exports({ emit: noop }, { on: (name, cb) => commands.set(name, cb) }, ctx);
+  module.exports(io || { emit: noop }, { on: (name, cb) => commands.set(name, cb) }, ctx);
   return commands;
 }
 
@@ -136,6 +136,41 @@ for (const [rate, age] of [[1, 400], [1.5, 250]]) {
     assert.equal(f.display.clock(), elapsed + 10 * rate);
   });
 }
+
+for (const event of ['play:seek', 'lyrics:sync']) {
+  test(`${event} rejects a prior request of the same song and packets after stop`, () => {
+    const { state } = playbackFixture(1, 2);
+    const sent = [];
+    const playback = bindHandlers('../server/routes/handlers/playback', state, { emit: (...args) => sent.push(args) });
+    const send = (entryId, time) => playback.get(event)({ trackId: 'playing', entryId, time, currentTime: time });
+    send('old-row', 152);
+    assert.equal(state.playState.currentTime, 45);
+    assert.equal(sent.length, 0);
+    send('current-row', 12);
+    assert.equal(state.playState.currentTime, 12);
+    send(undefined, 6);
+    assert.equal(state.playState.currentTime, 6, 'older clients still work');
+    state.playState.currentTrack = null;
+    state.playState.currentTime = 0;
+    send('current-row', 90);
+    send(undefined, 93);
+    assert.equal(state.playState.currentTime, 0);
+    assert.equal(sent.length, 2);
+  });
+}
+
+test('live pause and late readings do not reach a running player projection', () => {
+  const { state } = playbackFixture(1, 0);
+  state.isReadOnlyProjected = () => true;
+  const sent = [];
+  const playback = bindHandlers('../server/routes/handlers/playback', state, {
+    emit: event => sent.push(['all', event]),
+    to: room => ({ emit: event => sent.push([room, event]) }),
+  });
+  playback.get('play:toggle')(false);
+  playback.get('lyrics:romanized')({ parsedLyrics: [] });
+  assert.deepEqual(sent, [['access:control', 'play:toggle'], ['access:control', 'lyrics:romanized']]);
+});
 
 test('a real backward seek reanchors the sample, while pause still holds it', () => {
   const f = playbackFixture(1.5, 250);
