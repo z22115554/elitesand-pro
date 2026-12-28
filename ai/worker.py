@@ -167,6 +167,170 @@ def _install_progress_and_cancel_hook(job_id, stage_ref):
     return lambda: setattr(tqdm_module.tqdm, "update", original_update)
 
 
+def _known_windows_runtime():
+    # 這些最佳化依賴套件的載入順序和編碼設定。不同版本維持套件預設行為。
+    if sys.platform != "win32":
+        return False
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return (version("audio-separator") in ("0.30.2", "0.44.5", "0.47.2")
+                and version("librosa") == "0.11.0" and version("einops") == "0.8.2"
+                and version("numba") in ("0.67.0", "0.68.1") and version("pydub") == "0.25.1"
+                and version("torch").split("+")[0] == "2.6.0")
+    except (PackageNotFoundError, OSError):
+        return False
+
+
+def _defer_librosa_kernels(factory):
+    """Keep the original signatures and compile only if the kernel is called."""
+    from functools import wraps
+
+    targets = {
+        "librosa.core.audio": {"_zc_wrapper"},
+        "librosa.util.utils": {"_localmax", "_localmin", "__peak_pick", "_cabs2", "_phasor_angles"},
+    }
+
+    @wraps(factory)
+    def deferred(*args, **kwargs):
+        decorate = factory(*args, **kwargs)
+        if args and callable(args[0]):
+            return decorate
+
+        def register(fn):
+            if fn.__name__ not in targets.get(fn.__module__, ()):
+                return decorate(fn)
+            compiled = None
+
+            @wraps(fn)
+            def invoke(*values, **options):
+                nonlocal compiled
+                if compiled is None:
+                    compiled = decorate(fn)
+                return compiled(*values, **options)
+
+            return invoke
+        return register
+    return deferred
+
+
+def _prepare_separation_imports():
+    # 每首歌各用一個行程，僅在分離前的單執行緒載入期間延後未用到的分析核心。
+    import numba
+    vectorize, guvectorize = numba.vectorize, numba.guvectorize
+    try:
+        numba.vectorize = _defer_librosa_kernels(vectorize)
+        numba.guvectorize = _defer_librosa_kernels(guvectorize)
+        import librosa.core.audio
+        import librosa.util.utils
+    finally:
+        numba.vectorize, numba.guvectorize = vectorize, guvectorize
+    librosa.core.audio.guvectorize = guvectorize
+
+    # 這個 worker 只用 eager 推論，不用 torch.compile。einops 在載入時會選擇性
+    # 向 Dynamo 登記，避免為了這個登記把整個編譯器載入。
+    if "torch._dynamo" not in sys.modules:
+        sys.modules["torch._dynamo"] = None
+        try:
+            import einops._torch_specific
+        except ImportError:
+            pass
+        finally:
+            sys.modules.pop("torch._dynamo", None)
+
+
+def _can_pair_mp3(model, input_path):
+    # 僅限原本就會由 pydub 以 16-bit PCM 送給 FFmpeg 的預設雙軌輸出。
+    if (not getattr(model, "output_dir", None) or str(getattr(model, "output_format", "")).lower() != "mp3"
+            or getattr(model, "output_bitrate", None) is not None or getattr(model, "use_soundfile", True)):
+        return False
+    import shutil
+    import soundfile
+
+    try:
+        info = soundfile.info(input_path)
+        # 預留兩軌 44.1 kHz 雙聲道 PCM、兩軌 320k MP3、轉檔暫存及檔頭空間。
+        required = (44100 * 2 * 2 * 4 + 40000 * 2) * info.duration + 64 * 1024**2
+        return (info.subtype in ("MPEG_LAYER_III", "PCM_16") and info.channels in (1, 2)
+                and 0 < info.duration < 3600 and shutil.disk_usage(model.output_dir).free > required)
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _run_stem_encoder(command):
+    import subprocess
+
+    # 取消時要在 supervisor 強制終止 worker 前關閉 FFmpeg，讓暫存可以正常清理。
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+        deadline = time.monotonic() + 180
+        while process.poll() is None:
+            if _cancel_requested.wait(0.05):
+                process.kill()
+                raise _CancelledDuringInference()
+            if time.monotonic() >= deadline:
+                process.kill()
+                raise subprocess.TimeoutExpired(command, 180)
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command)
+
+
+def _encode_stems(outputs, temp_dir, output_dir):
+    """Encode the separator's two PCM stems in a single FFmpeg process."""
+    import subprocess
+    from pydub import AudioSegment
+
+    wavs = [os.path.join(temp_dir, os.path.basename(name)) for name in outputs]
+    names = [os.path.splitext(os.path.basename(src))[0] + ".mp3" for src in wavs]
+    encoded = [os.path.join(temp_dir, name) for name in names]
+    if (len(names) != 2 or len(set(names)) != 2
+            or any(not src.endswith(".wav") or not os.path.isfile(src) for src in wavs)):
+        raise OSError("missing separation output")
+    command = [AudioSegment.converter, "-nostdin", "-y", "-v", "error"]
+    for src in wavs:
+        command.extend(["-f", "wav", "-i", src])
+    for index, target in enumerate(encoded):
+        command.extend(["-map", f"{index}:a:0", "-b:a", "320k", "-f", "mp3", target])
+    try:
+        _run_stem_encoder(command)
+        if any(os.path.getsize(path) == 0 for path in encoded):
+            raise OSError("empty encoded stem")
+    except (OSError, subprocess.SubprocessError):
+        # 保留原本逐軌輸出的退路，不必再跑一整次推論。
+        for src, target in zip(wavs, encoded):
+            if _cancel_requested.is_set():
+                raise _CancelledDuringInference()
+            AudioSegment.from_wav(src).export(target, format="mp3", bitrate="320k").close()
+    if _cancel_requested.is_set():
+        raise _CancelledDuringInference()
+    for src, name in zip(encoded, names):
+        os.replace(src, os.path.join(output_dir, name))
+    return names
+
+
+def _separate_mp3(sep, input_path, output_dir, timings):
+    import tempfile
+
+    model = sep.model_instance
+    original_format, original_dir = model.output_format, model.output_dir
+    try:
+        scratch = tempfile.TemporaryDirectory(prefix=".stems-", dir=output_dir)
+    except OSError:
+        return sep.separate(input_path)
+    with scratch as tmp:
+        model.output_format, model.output_dir = "wav", tmp
+        try:
+            outputs = sep.separate(input_path)
+        finally:
+            model.output_format, model.output_dir = original_format, original_dir
+        if not outputs or _cancel_requested.is_set():
+            return outputs
+        start = time.perf_counter()
+        names = _encode_stems(outputs, tmp, output_dir)
+        timings["writeS"] = round(timings.get("writeS", 0.0) + time.perf_counter() - start, 2)
+        return names
+
+
 def _load_separation_model(sep, model_filename, model_dir):
     """Read the Kim checkpoint on CPU before the loader moves the model to CUDA."""
     if (model_filename != "vocals_mel_band_roformer.ckpt" or not model_dir
@@ -259,6 +423,10 @@ def _run_real_job(job_id, params):
         # stdin 會直接卡死。這代表 import/load 這幾秒鐘理論上「取消」還沒有效，
         # 可接受：這段本來就短（正常 3-5 秒），沒有人需要在這裡按取消。
         from audio_separator.separator import Separator
+        optimize = (model_filename == "vocals_mel_band_roformer.ckpt" and model_file_dir
+                    and _known_windows_runtime())
+        if optimize:
+            _prepare_separation_imports()
         lap("importS")
 
         # 2026-08-22：第一次真的分離某首歌時，Separator()/load_model() 會自己下載
@@ -305,7 +473,10 @@ def _run_real_job(job_id, params):
         stage_ref[0] = "inference"
         _emit({"id": job_id, "event": "progress", "stage": "inference", "progress": 0.0})
         mark = time.perf_counter()
-        outputs = sep.separate(input_path)
+        if optimize and _can_pair_mp3(model_instance, input_path):
+            outputs = _separate_mp3(sep, input_path, output_dir, timings)
+        else:
+            outputs = sep.separate(input_path)
         # 分離套件可能攔下進度回呼的取消例外，回傳空陣列。取消不能誤報為可重試的失敗。
         if _cancel_requested.is_set():
             raise _CancelledDuringInference()

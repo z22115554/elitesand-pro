@@ -82,6 +82,100 @@ assert messages[-1]["error"] == dict(code="CANCELLED", retryable=False)
 `);
 });
 
+test('延後編譯僅限已知 librosa 核心，第一次呼叫時才用原簽名編譯一次', t => {
+  runWorkerCheck(t, `
+compiled = []
+def factory(signature, cache):
+    def decorate(fn):
+        compiled.append((signature, cache, fn.__module__))
+        return lambda v, offset=0: fn(v) + offset
+    return decorate
+lazy = worker._defer_librosa_kernels(factory)
+def _localmax(v): return v*2
+_localmax.__module__ = "librosa.util.utils"
+kernel = lazy("sig", cache=True)(_localmax)
+assert not compiled
+assert kernel(3, offset=1) == 7 and kernel(2) == 4
+assert compiled == [("sig", True, "librosa.util.utils")]
+_localmax.__module__ = "other"
+lazy("another", cache=False)(_localmax)
+assert compiled[-1] == ("another", False, "other")
+`);
+});
+
+test('不熟悉的音訊格式、非預設位元率或磁碟空間不足都走原本輸出', t => {
+  runWorkerCheck(t, `
+from unittest.mock import patch
+model = SimpleNamespace(output_format="MP3", output_dir="dest", output_bitrate=None, use_soundfile=False)
+audio = SimpleNamespace(subtype="MPEG_LAYER_III", channels=2, duration=200)
+sys.modules["soundfile"] = SimpleNamespace(info=lambda path: audio)
+with patch("shutil.disk_usage", return_value=SimpleNamespace(free=1024**3)):
+    assert worker._can_pair_mp3(model, "song")
+    for obj, key, value in [(audio,"subtype","PCM_24"),(audio,"channels",6),(model,"output_format","wav"),
+                            (model,"output_bitrate","192k"),(model,"use_soundfile",True)]:
+        with patch.object(obj,key,value):
+            assert not worker._can_pair_mp3(model,"song")
+with patch("shutil.disk_usage", return_value=SimpleNamespace(free=1024)):
+    assert not worker._can_pair_mp3(model,"song")
+`);
+});
+
+test('合併寫出維持兩軌順序與位元率，失敗可沿用原音軌，取消不覆蓋原檔', t => {
+  runWorkerCheck(t, `
+from pathlib import Path
+from unittest.mock import patch
+import subprocess, tempfile
+class Segment:
+    converter = "ffmpeg"
+    @staticmethod
+    def from_wav(src):
+        def export(target, **kwargs):
+            assert kwargs == dict(format="mp3", bitrate="320k")
+            Path(target).write_bytes(Path(src).read_bytes() + b"-serial")
+            return open(target, "rb")
+        return SimpleNamespace(export=export)
+sys.modules["pydub"] = SimpleNamespace(AudioSegment=Segment)
+calls = []
+def encode(cmd):
+    calls.append(cmd)
+    assert cmd[0] == "ffmpeg"
+    for i, pos in enumerate(p for p, arg in enumerate(cmd) if arg == "-map"):
+        assert cmd[pos+1:pos+6] == [str(i)+":a:0", "-b:a", "320k", "-f", "mp3"]
+        Path(cmd[pos+6]).write_bytes(str(i).encode())
+class Separator:
+    def separate(self, src):
+        assert model.output_format == "wav"
+        names = ["song_(other).wav", "song_(vocals).wav"]
+        for i, name in enumerate(names):
+            (Path(model.output_dir)/name).write_bytes(str(i).encode())
+        return names
+with tempfile.TemporaryDirectory() as folder:
+    sep = Separator()
+    model = sep.model_instance = SimpleNamespace(output_format="mp3", output_dir=folder)
+    timings = {}
+    with patch.object(worker, "_run_stem_encoder", encode):
+        names = worker._separate_mp3(sep, "input", folder, timings)
+    assert len(calls) == 1 and names == ["song_(other).mp3", "song_(vocals).mp3"]
+    def results(): return [(Path(folder)/name).read_bytes() for name in names]
+    assert results() == [b"0", b"1"] and "writeS" in timings
+    with patch.object(worker, "_run_stem_encoder", side_effect=subprocess.TimeoutExpired("ffmpeg", 1)):
+        worker._separate_mp3(sep, "input", folder, timings)
+    assert results() == [b"0-serial", b"1-serial"]
+    def cancel(cmd):
+        encode(cmd)
+        worker._cancel_requested.set()
+    with patch.object(worker, "_run_stem_encoder", cancel):
+        try:
+            worker._separate_mp3(sep, "input", folder, timings)
+            raise AssertionError("lost cancellation")
+        except worker._CancelledDuringInference:
+            pass
+    assert results() == [b"0-serial", b"1-serial"]
+    assert model.output_format == "mp3" and model.output_dir == folder
+    assert sorted(p.name for p in Path(folder).iterdir()) == names
+`);
+});
+
 test('每個階段各列一項，沒被算到的時間歸在「其他」，總計含開始前的等待', () => {
   const line = formatSeparationTiming({
     timing: { importS: 9.81, initS: 2.1, loadModelS: 6.02, readAudioS: 3.1, inferenceS: 21.4, writeS: 9.9, separateS: 34.6, totalS: 53 },
