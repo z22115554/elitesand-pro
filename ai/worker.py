@@ -20,6 +20,7 @@ retry a GPU_OOM job with forceCpu=true, spawning a brand new worker).
 import json
 import os
 import sys
+from contextlib import nullcontext
 
 # 一定要在 import torch（透過 audio_separator）之前就讀到 request 並視情況設好
 # CUDA_VISIBLE_DEVICES——這個環境變數只有在 torch 第一次建立 CUDA context 之前
@@ -239,16 +240,22 @@ def _prepare_separation_imports():
             sys.modules.pop("torch._dynamo", None)
 
 
-def _can_pair_mp3(model, input_path):
+def _source_info(input_path):
+    try:
+        import soundfile
+        return soundfile.info(input_path)
+    except (ImportError, OSError, RuntimeError, ValueError):
+        return None
+
+
+def _can_pair_mp3(model, info):
     # 僅限原本就會由 pydub 以 16-bit PCM 送給 FFmpeg 的預設雙軌輸出。
-    if (not getattr(model, "output_dir", None) or str(getattr(model, "output_format", "")).lower() != "mp3"
+    if (info is None or not getattr(model, "output_dir", None) or str(getattr(model, "output_format", "")).lower() != "mp3"
             or getattr(model, "output_bitrate", None) is not None or getattr(model, "use_soundfile", True)):
         return False
     import shutil
-    import soundfile
 
     try:
-        info = soundfile.info(input_path)
         # 預留兩軌 44.1 kHz 雙聲道 PCM、兩軌 320k MP3、轉檔暫存及檔頭空間。
         required = (44100 * 2 * 2 * 4 + 40000 * 2) * info.duration + 64 * 1024**2
         return (info.subtype in ("MPEG_LAYER_III", "PCM_16") and info.channels in (1, 2)
@@ -329,6 +336,26 @@ def _separate_mp3(sep, input_path, output_dir, timings):
         names = _encode_stems(outputs, tmp, output_dir)
         timings["writeS"] = round(timings.get("writeS", 0.0) + time.perf_counter() - start, 2)
         return names
+
+
+def _kim_cuda_context(sep, info):
+    import importlib.util
+
+    # 短片段省下的運算時間不足以抵銷每個行程的 CUDA 核心編譯成本。
+    if (info is None or info.duration < 30
+            or getattr(getattr(sep, "torch_device", None), "type", None) != "cuda"):
+        return nullcontext()
+    # 嵌入版 Python 的搜尋路徑不包含腳本目錄。舊安裝若缺此選用元件，沿用套件原版。
+    try:
+        path = os.path.join(os.path.dirname(__file__), "kim_cuda.py")
+        spec = importlib.util.spec_from_file_location("kim_cuda", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        # 這個短命 worker 只處理一首。避免在 Windows 每首留下一份 Jiterator 暫存。
+        os.environ.setdefault("USE_PYTORCH_KERNEL_CACHE", "0")
+        return module.optimized(sep.model_instance)
+    except (ImportError, OSError, AttributeError):
+        return nullcontext()
 
 
 def _load_separation_model(sep, model_filename, model_dir):
@@ -427,6 +454,7 @@ def _run_real_job(job_id, params):
                     and _known_windows_runtime())
         if optimize:
             _prepare_separation_imports()
+        use_kim_cuda = optimize and use_autocast and not params.get("forceCpu")
         lap("importS")
 
         # 2026-08-22：第一次真的分離某首歌時，Separator()/load_model() 會自己下載
@@ -473,10 +501,12 @@ def _run_real_job(job_id, params):
         stage_ref[0] = "inference"
         _emit({"id": job_id, "event": "progress", "stage": "inference", "progress": 0.0})
         mark = time.perf_counter()
-        if optimize and _can_pair_mp3(model_instance, input_path):
-            outputs = _separate_mp3(sep, input_path, output_dir, timings)
-        else:
-            outputs = sep.separate(input_path)
+        info = _source_info(input_path) if optimize else None
+        with _kim_cuda_context(sep, info) if use_kim_cuda else nullcontext():
+            if _can_pair_mp3(model_instance, info):
+                outputs = _separate_mp3(sep, input_path, output_dir, timings)
+            else:
+                outputs = sep.separate(input_path)
         # 分離套件可能攔下進度回呼的取消例外，回傳空陣列。取消不能誤報為可重試的失敗。
         if _cancel_requested.is_set():
             raise _CancelledDuringInference()

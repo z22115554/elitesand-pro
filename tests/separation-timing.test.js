@@ -110,13 +110,14 @@ model = SimpleNamespace(output_format="MP3", output_dir="dest", output_bitrate=N
 audio = SimpleNamespace(subtype="MPEG_LAYER_III", channels=2, duration=200)
 sys.modules["soundfile"] = SimpleNamespace(info=lambda path: audio)
 with patch("shutil.disk_usage", return_value=SimpleNamespace(free=1024**3)):
-    assert worker._can_pair_mp3(model, "song")
+    assert worker._can_pair_mp3(model, worker._source_info("song"))
+    assert not worker._can_pair_mp3(model, None)
     for obj, key, value in [(audio,"subtype","PCM_24"),(audio,"channels",6),(model,"output_format","wav"),
                             (model,"output_bitrate","192k"),(model,"use_soundfile",True)]:
         with patch.object(obj,key,value):
-            assert not worker._can_pair_mp3(model,"song")
+            assert not worker._can_pair_mp3(model, audio)
 with patch("shutil.disk_usage", return_value=SimpleNamespace(free=1024)):
-    assert not worker._can_pair_mp3(model,"song")
+    assert not worker._can_pair_mp3(model, audio)
 `);
 });
 
@@ -173,6 +174,76 @@ with tempfile.TemporaryDirectory() as folder:
     assert results() == [b"0-serial", b"1-serial"]
     assert model.output_format == "mp3" and model.output_dir == folder
     assert sorted(p.name for p in Path(folder).iterdir()) == names
+`);
+});
+
+test('Kim CUDA 核心須逐位元一致才能沿用，編譯失敗或比對不同就停用，OOM 仍交給原有降級流程', t => {
+  runWorkerCheck(t, `
+import os
+from unittest.mock import Mock
+path = os.path.join(os.path.dirname(sys.argv[1]), "kim_cuda.py")
+spec = importlib.util.spec_from_file_location("kim_cuda", path)
+gpu = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gpu)
+torch = SimpleNamespace(uint8="u8", equal=lambda a,b: a == b, OutOfMemoryError=MemoryError)
+class Bits:
+    def __init__(self, value): self.value = value
+    def view(self, dtype):
+        assert dtype == "u8"
+        return self.value
+kernel = Mock(return_value=Bits(0))
+check = gpu._CheckedKernel(torch, kernel)
+assert check.call((), lambda x: (x, Bits(1))) is None
+assert check.call((), None) is None and kernel.call_count == 1
+good = gpu._CheckedKernel(torch, kernel)
+assert good.call((), lambda x: (x, Bits(0))).value == 0
+assert good.call((), None).value == 0
+kernel.side_effect = RuntimeError("compile failed")
+assert good.call((), None) is None and good.kernel is None
+for error in (MemoryError(), RuntimeError("CUDA out of memory")):
+    kernel.side_effect = error
+    try:
+        gpu._CheckedKernel(torch, kernel).call((), None)
+        raise AssertionError("lost OOM")
+    except type(error) as exc:
+        assert exc is error
+`);
+});
+
+test('離開分離工作或載入加速失敗都還原原版，CPU 和已編譯模型不安裝 CUDA 快速路徑', t => {
+  runWorkerCheck(t, `
+import os
+spec = importlib.util.spec_from_file_location("kim_cuda", os.path.join(os.path.dirname(sys.argv[1]), "kim_cuda.py"))
+gpu = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gpu)
+class MelBandRoformer:
+    training = False
+net = MelBandRoformer()
+model = SimpleNamespace(model_run=net)
+calls = []
+def setup(net, stack):
+    calls.append("install")
+    stack.callback(calls.append, "restore")
+    if fail: raise ImportError("optional")
+gpu._install = setup
+for fail in (False, True):
+    calls.clear()
+    try:
+        with gpu.optimized(model):
+            assert calls == (["install", "restore"] if fail else ["install"])
+            raise worker._CancelledDuringInference()
+    except worker._CancelledDuringInference:
+        pass
+    assert calls == ["install", "restore"]
+calls.clear()
+model.is_torch_compiled = True
+with gpu.optimized(model): pass
+assert not calls
+for device, duration in [("cpu", 178), ("mps", 178), ("cuda", 6), ("cuda", 29.9)]:
+    sep = SimpleNamespace(torch_device=SimpleNamespace(type=device))
+    ctx = worker._kim_cuda_context(sep, SimpleNamespace(duration=duration))
+    assert isinstance(ctx, worker.nullcontext)
+assert isinstance(worker._kim_cuda_context(None, None), worker.nullcontext)
 `);
 });
 
