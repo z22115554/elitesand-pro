@@ -7,6 +7,81 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { formatSeparationTiming } = require('../server/services/separation-timing');
 
+function runWorkerCheck(t, script) {
+  const python = ['python3', 'python'].find((cmd) => spawnSync(cmd, ['--version']).status === 0);
+  if (!python) { t.skip('這台機器沒有 Python'); return; }
+  const result = spawnSync(python, ['-B', '-c', `
+import importlib.util, sys
+from types import SimpleNamespace
+spec = importlib.util.spec_from_file_location("worker_under_test", sys.argv[1])
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+${script}`, path.join(__dirname, '..', 'ai', 'worker.py')], { input: '', encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+}
+
+test('CUDA 僅映射指定的 Kim 權重，映射不支援可退回一般讀取，出錯也還原 torch.load', t => {
+  runWorkerCheck(t, `
+import os, zipfile, tempfile
+calls = []
+def original(path, **kw):
+    calls.append(kw)
+    if failed and kw.get("mmap"):
+        raise RuntimeError(failed)
+    return 7
+torch = sys.modules["torch"] = SimpleNamespace(load=original)
+name = "vocals_mel_band_roformer.ckpt"
+class Separator:
+    torch_device = SimpleNamespace(type="cuda")
+    def load_model(self, model_filename):
+        torch.load("elsewhere", map_location="cuda")
+        return torch.load(os.path.join(folder, model_filename), map_location="cuda:0", weights_only=True)
+with tempfile.TemporaryDirectory() as folder:
+    with zipfile.ZipFile(os.path.join(folder, name), "w") as z:
+        z.writestr("fixture", b"123")
+    sep = Separator()
+    failed = ""
+    assert worker._load_separation_model(sep, name, folder) == 7
+    assert calls == [dict(map_location="cuda"), dict(map_location="cpu", weights_only=True, mmap=True)]
+    assert torch.load is original
+    failed = "mmap unsupported"
+    worker._load_separation_model(sep, name, folder)
+    assert calls[-1] == dict(map_location="cpu", weights_only=True)
+    failed = "broken weights"
+    try:
+        worker._load_separation_model(sep, name, folder)
+        raise AssertionError("checkpoint error swallowed")
+    except RuntimeError as e:
+        assert str(e) == failed
+    assert torch.load is original
+    for device, model in [("cpu", name), ("mps", name), ("cuda", "other.ckpt")]:
+        sep.torch_device.type = device
+        worker._load_separation_model(sep, model, folder)
+        assert calls[-1]["map_location"] == "cuda:0"
+`);
+});
+
+test('套件吞掉取消訊號回傳空結果時，worker 仍回報取消，不觸發重試', t => {
+  runWorkerCheck(t, `
+import tempfile
+messages = []
+worker._emit = messages.append
+worker._install_progress_and_cancel_hook = lambda *args: lambda: None
+worker._watch_stdin_for_cancel = lambda: None
+class Separator:
+    def __init__(self, **kwargs): pass
+    def load_model(self, **kwargs): pass
+    def separate(self, path):
+        worker._cancel_requested.set()
+        return []
+sys.modules["audio_separator"] = SimpleNamespace()
+sys.modules["audio_separator.separator"] = SimpleNamespace(Separator=Separator)
+with tempfile.TemporaryDirectory() as folder:
+    worker._run_real_job("stop", dict(inputPath=sys.argv[1], outputDir=folder))
+assert messages[-1]["error"] == dict(code="CANCELLED", retryable=False)
+`);
+});
+
 test('每個階段各列一項，沒被算到的時間歸在「其他」，總計含開始前的等待', () => {
   const line = formatSeparationTiming({
     timing: { importS: 9.81, initS: 2.1, loadModelS: 6.02, readAudioS: 3.1, inferenceS: 21.4, writeS: 9.9, separateS: 34.6, totalS: 53 },

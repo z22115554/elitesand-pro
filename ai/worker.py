@@ -167,6 +167,42 @@ def _install_progress_and_cancel_hook(job_id, stage_ref):
     return lambda: setattr(tqdm_module.tqdm, "update", original_update)
 
 
+def _load_separation_model(sep, model_filename, model_dir):
+    """Read the Kim checkpoint on CPU before the loader moves the model to CUDA."""
+    if (model_filename != "vocals_mel_band_roformer.ckpt" or not model_dir
+            or getattr(getattr(sep, "torch_device", None), "type", None) != "cuda"):
+        return sep.load_model(model_filename=model_filename)
+
+    import torch
+    import zipfile
+
+    # audio_separator 先在 CPU 建模型，再把 checkpoint 複製進去、整顆搬上顯卡。
+    # 直接載入 CUDA 會讓權重多走一次來回，載入時還會同時佔用兩份顯存。
+    # 每個 worker 只跑一首，此時取消監聽也尚未啟動。只攔截這一個檔案。
+    checkpoint = os.path.abspath(os.path.join(model_dir, model_filename))
+    original_load = torch.load
+
+    def load(path, *args, **kwargs):
+        if (not args and isinstance(path, (str, os.PathLike))
+                and os.path.abspath(path) == checkpoint
+                and str(kwargs.get("map_location")).split(":")[0] == "cuda"):
+            kwargs["map_location"] = "cpu"
+            if "mmap" not in kwargs and zipfile.is_zipfile(path):
+                try:
+                    return original_load(path, **kwargs, mmap=True)
+                except (OSError, RuntimeError, TypeError) as exc:
+                    # 舊版 PyTorch 或不支援映射的檔案系統，照原本的方式讀入。
+                    if not isinstance(exc, OSError) and "mmap" not in str(exc).lower():
+                        raise
+        return original_load(path, *args, **kwargs)
+
+    torch.load = load
+    try:
+        return sep.load_model(model_filename=model_filename)
+    finally:
+        torch.load = original_load
+
+
 def _run_real_job(job_id, params):
     input_path = params.get("inputPath")
     output_dir = params.get("outputDir")
@@ -251,7 +287,7 @@ def _run_real_job(job_id, params):
             use_autocast=bool(use_autocast),
         )
         lap("initS")
-        sep.load_model(model_filename=model_filename)
+        _load_separation_model(sep, model_filename, model_file_dir)
         lap("loadModelS")
         model_instance = getattr(sep, "model_instance", None)
         if model_instance is not None:
@@ -270,6 +306,9 @@ def _run_real_job(job_id, params):
         _emit({"id": job_id, "event": "progress", "stage": "inference", "progress": 0.0})
         mark = time.perf_counter()
         outputs = sep.separate(input_path)
+        # 分離套件可能攔下進度回呼的取消例外，回傳空陣列。取消不能誤報為可重試的失敗。
+        if _cancel_requested.is_set():
+            raise _CancelledDuringInference()
         lap("separateS")
         timings["totalS"] = round(time.perf_counter() - _T_PROCESS_START, 2)
         if not outputs:
